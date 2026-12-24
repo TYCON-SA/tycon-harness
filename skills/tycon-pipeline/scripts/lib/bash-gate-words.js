@@ -32,7 +32,7 @@ const TEXTOS = (() => {
   const alLado = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse-texts.js');
   const t = fs.existsSync(alLado) ? require(alLado) : require('./harness-path.js').lib('scripts/lib/shell-parse-texts.js');
   const usadas = ['anotarFallas', 'guionDeSedSinEfectos', 'programaDePerlSoloSustituye', 'paraVerSiCorreTexto', 'sinMayoresDeEcho',
-    'editorQueCorre', 'carpetasDelEditor', 'forDelShell', 'palabrasDeSedsSinI', 'rutasDePowerShell'];
+    'sinOrdenesDeEcho', 'editorQueCorre', 'carpetasDelEditor', 'forDelShell', 'palabrasDeSedsSinI', 'rutasDePowerShell'];
   const faltan = t ? usadas.filter((n) => typeof t[n] !== 'function') : usadas;
   if (faltan.length) throw new Error(`scripts/lib/shell-parse-texts.js, lo que el lector común lee de los textos, no está entero: falta ${faltan.join(', ')}`);
   t.anotarFallas(logHookError);

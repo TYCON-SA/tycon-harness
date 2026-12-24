@@ -397,6 +397,7 @@ function posicionales(args, conValor) {
 // las constancias que un comando de git trae de otra ref viven en su propio módulo; ésta las re-exporta
 const origen = require('./bash-gate-origin.js');
 const { constanciasDeOtraRama } = require('./bash-gate-merge-records.js');
+const { recordado } = require('./bash-gate-decision-memo.js');
 
 /** El archivo que lee un `tar` (`-f x`, `-xzf x`, `-fx`, `--file=x`, `xzf x`), o null si lee la entrada estándar. */
 function archivoDeTar(args) {
@@ -717,15 +718,15 @@ function comodinDelShell(glob) {
 // expandirComodin y sus tramos viven en bash-gate-zones.js (el tope de letras de este archivo); se piden al llamar
 const expandirComodin = (...a) => require('./bash-gate-zones.js').expandirComodin(...a);
 
-/** Los `.md` adentro de una carpeta cuyo nombre cumple `cumple`, hasta cuatro niveles y 500 archivos. */
-function mdAdentro(dir, cumple = () => true) {
+/** Los `.md` adentro de una carpeta cuyo nombre cumple `cumple`, hasta `hasta` niveles y 500 archivos. */
+function mdAdentro(dir, cumple = () => true, hasta = 4) {
   const out = [];
   const ver = (d, nivel) => {
     let entradas = [];
     try { entradas = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of entradas) {
       if (out.length >= 500) return;
-      if (e.isDirectory() && nivel < 4 && !NEVER_CODE_SEGMENTS.has(e.name) && e.name !== '.git') ver(path.join(d, e.name), nivel + 1);
+      if (e.isDirectory() && nivel < hasta && !NEVER_CODE_SEGMENTS.has(e.name) && e.name !== '.git') ver(path.join(d, e.name), nivel + 1);
       else if (e.isFile() && /\.md$/i.test(e.name) && cumple(e.name)) out.push(path.join(d, e.name));
     }
   };
@@ -860,6 +861,13 @@ function cumplePatronDeFind(patron, sinMayusculas) {
   } catch { return () => true; }
 }
 
+// Un `find` cuyo tope y cuyo nombre se saben: una carpeta, después sólo `-maxdepth`, `-type` y al menos un `-name` (no un
+// número: `-maxdepth 1>-name 3` llega sin el `>`), y a lo sumo una acción al final. Con `-L`, `-follow`, un `-name` detrás
+// de una acción, otra carpeta o una variable, lo que alcanza puede ser más hondo
+const FIND_CON_TOPE = /^[^\0]+\0[\w./~][^\0$`{]*(?=.*\0-i?name\0)(?:\0(?:-maxdepth\0\d+|-i?name\0(?!\W?\d+(?:\0|$))[^\0$`{]+|-type\0[a-z]))+(?:\0-(?:print0?|delete))?$/s;
+/** ¿La orden de un `-exec` es lo último del `find`, sin una variable ni otra condición detrás? */
+const terminaElFind = (w) => w.findIndex((x) => FIN_DE_EXEC.has(x)) === w.length - 1 && !w.some((x) => /[$`]|^-(?:maxdepth|follow)$/.test(x));
+
 /**
  * Las historias que alcanza un `find`: sus carpetas de partida (resueltas con `absoluta`) filtradas por sus `-name`. Con
  * `recursivo` (lo que corre borra carpetas enteras: `-exec rm -rf {}`, `-delete`), también las historias de adentro de
@@ -892,41 +900,56 @@ function alcanzadasPorFind(words, absoluta, { recursivo = false } = {}) {
   const cumple = filtros.length ? (nombre) => filtros.some((f) => f(nombre)) : () => true;
   // las carpetas que cumplen el `-name` (hasta cuatro niveles), con todas las historias de adentro
   // hasta cuatro niveles (o los de `-maxdepth`) y dos mil carpetas: una limpieza grande no recorre el disco entero
-  const md = Number(words[words.indexOf('-maxdepth') + 1]);
-  const niveles = words.includes('-maxdepth') && Number.isFinite(md) ? Math.min(4, md - 1) : 4;
+  // (lo que sigue a un `-exec` es de la orden que corre, no del `find`)
+  const corre = words.findIndex((w) => /^-(?:exec|execdir|ok|okdir)$/.test(w));
+  const suyas = corre < 0 ? words : words.slice(0, corre);
+  const topes = suyas.flatMap((w, k) => (w === '-maxdepth' ? [/^\d+$/.test(suyas[k + 1] || '') ? Number(suyas[k + 1]) : Infinity] : []));
+  const niveles = topes.length ? Math.min(4, Math.max(...topes) - 1) : 4;
+  // Con tope y `-name`, lo más hondo se alcanza sólo por una carpeta que cumple el `-name`: adentro de ésas se miran todas
+  // las historias si se borran carpetas enteras (`recursivo`), y si no, las que cumplen el `-name`. Lo demás se mira hasta
+  // el tope. Con una forma que no se conoce, hasta cuatro niveles
+  const recorta = niveles < 4 && filtros.length > 0 && FIND_CON_TOPE.test(suyas.join('\0')) && (corre < 0 || terminaElFind(words.slice(corre)));
+  const adentro = recursivo ? () => true : cumple;
   // Se recorre por niveles; al pasar el tope no se sabe qué carpeta cumple, y se miran todas las historias de la carpeta
   // de partida (lo mismo que sin filtro), que dejar de mirar dejaría pasar
   const deCarpetas = (abs) => {
     const out = [];
     let visitadas = 0;
     let cumplidas = 0;
-    if (cumple(path.basename(abs))) return mdAdentro(abs, () => true);
+    let enlace = false;
+    if (cumple(path.basename(abs))) return mdAdentro(abs, adentro);
     let nivel = [abs];
     for (let n = 0; n <= niveles && nivel.length; n++) {
       const siguiente = [];
       for (const d of nivel) {
-        if (++visitadas > 2000) return mdAdentro(abs, () => true);
+        if (++visitadas > 2000) return mdAdentro(abs, adentro);
         let hijos = [];
         try { hijos = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
         for (const h of hijos) {
+          // (un enlace que cumple el nombre lleva a otra carpeta: `rm -rf {}/` borra lo que hay ahí)
+          if (recorta && !enlace && h.isSymbolicLink() && cumple(h.name)) { enlace = true; out.push(...mdAdentro(abs, cumple)); }
           if (!h.isDirectory() || h.name === '.git' || h.name === 'node_modules') continue;
           const sub = path.join(d, h.name);
           if (!cumple(h.name)) { siguiente.push(sub); continue; }
-          if (++cumplidas > 200) return mdAdentro(abs, () => true);
-          out.push(...mdAdentro(sub, () => true));
+          if (++cumplidas > 200) return mdAdentro(abs, adentro);
+          out.push(...mdAdentro(sub, adentro));
         }
       }
       nivel = siguiente;
     }
     return out;
   };
-  const soloArchivos = words[words.indexOf('-type') + 1] === 'f' && words.includes('-type');
-  const porCarpeta = recursivo && filtros.length && !soloArchivos ? carpetas.flatMap(absoluta).flatMap(deCarpetas) : [];
-  if (patrones.length && !patrones.some(puedeSerMd)) return porCarpeta;
-  return [...new Set([...porCarpeta, ...carpetas.flatMap(absoluta).flatMap((abs) => {
+  const soloArchivos = suyas[suyas.indexOf('-type') + 1] === 'f' && suyas.includes('-type');
+  // el mismo `find` se pregunta en cada lectura del comando: cada carpeta se recorre una vez por decisión. Se puede guardar
+  // porque el freno nunca escribe un `.md`
+  const unaVez = (que, ver) => (abs) => recordado('historias-de-find', JSON.stringify([que, recursivo, abs, words]), () => ver(abs));
+  const sinMd = patrones.length && !patrones.some(puedeSerMd);
+  const porCarpeta = (recursivo || (recorta && !sinMd)) && filtros.length && !soloArchivos ? carpetas.flatMap(absoluta).flatMap(unaVez('carpetas', deCarpetas)) : [];
+  if (sinMd) return porCarpeta;
+  return [...new Set([...porCarpeta, ...carpetas.flatMap(absoluta).flatMap(unaVez('historias', (abs) => {
     try { if (fs.statSync(abs).isFile()) return cumple(path.basename(abs)) ? [abs] : []; } catch { return []; }
-    return mdAdentro(abs, cumple);
-  })])];
+    return mdAdentro(abs, cumple, recorta ? niveles : 4);
+  }))])];
 }
 
 /** Lo que corre cada `-exec`, `-execdir`, `-ok` y `-okdir` de un `find`, con `{}` reemplazado por las historias que alcanza. */

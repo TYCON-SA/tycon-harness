@@ -1071,10 +1071,11 @@ function tramosEnElDisco(tramos, carpetas, banderas) {
 }
 
 // Los archivos y las carpetas de adentro de `raiz` (`{ rel, carpeta }`, sin `.git` ni `node_modules`), por raíz una vez
-// por proceso: un comando con muchos destinos con comodín recorre el repo una sola vez. Más allá de un tope tira
+// por proceso: un comando con muchos destinos con comodín recorre el repo una sola vez. Más allá de un tope tira, y eso
+// también se guarda: si no, un repo que lo pasa se recorre de nuevo por cada destino
 const recorridos = new Map();
 function recorrerConCarpetas(raiz, tope = 40000) {
-  if (recorridos.has(raiz)) return recorridos.get(raiz);
+  if (recorridos.has(raiz)) { const v = recorridos.get(raiz); if (v instanceof Error) throw v; return v; }
   const out = [];
   // cada carpeta pendiente con las carpetas reales de su camino: un enlace a una carpeta (`docs/ganchos` → .githooks) se
   // recorre por su nombre, salvo que vuelva a una de arriba (`ln -s . d/a`), que daría vueltas sin fin
@@ -1091,7 +1092,7 @@ function recorrerConCarpetas(raiz, tope = 40000) {
       const carpeta = !!real && !camino.includes(real);
       out.push({ rel: r, carpeta });
       if (carpeta) pendientes.push({ rel: r, camino: [...camino, real] });
-      if (out.length > tope) throw new Error(`la carpeta ${raiz} tiene más de ${tope} entradas`);
+      if (out.length > tope) { const e = new Error(`la carpeta ${raiz} tiene más de ${tope} entradas`); recorridos.set(raiz, e); throw e; }
     }
   }
   recorridos.set(raiz, out);

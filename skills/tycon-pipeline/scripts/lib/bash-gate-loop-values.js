@@ -333,6 +333,18 @@ const puedeSerUnGancho = (f) => f.split(/\s+/).some((x) => ES_UN_GANCHO.test(pat
 const CARPETA_DE_GANCHOS = /hooks[\\/.]*(?=["'`\s;&|)}]|$)/i;
 // `awk` corre o escribe algo con `system`, una tubería, `getline`, una salida de `print` o lo que carga con `@`
 const awkHaceAlgo = (p) => /system|getline|@|\\\n|\|/.test(p.replace(/\|\|/g, ' ')) || (p.includes('print') && p.includes('>', p.indexOf('print')));
+/** Las palabras sin las de bloque de adelante (`do`, `then`, `{`, `!`…): corre lo que sigue. */
+function sinBloque(w) {
+  let n = 0;
+  while (w.length > n + 1 && w[n].literal && !w[n].citada && /^(?:do|then|else|elif|if|while|until|!|\{)$/.test(w[n].texto)) n++;
+  return w.slice(n);
+}
+/** ¿El comando define una función (`f() …`, `function f …`), fuera de las comillas? */
+function defineUnaFuncion(comando) {
+  const cmd = comando.replace(/\\\n/g, '');
+  const es = require('./bash-gate-words.js').posicionesDeComando(cmd);
+  return [...cmd.matchAll(/\(\s*\)|(?<![\w./-])function\s+\w/g)].some((m) => es[m.index]);
+}
 /** Las palabras sin el reloj de adelante (`time`, `timeout 600`): corre lo que sigue. */
 function sinReloj(w) {
   const n = !w[0] || !w[0].literal ? 0 : w[0].texto === 'time' ? 1 : w[0].texto === 'timeout' && w[1] && /^\d+[smh]?$/.test(w[1].texto) ? 2 : 0;
@@ -510,7 +522,7 @@ function correLoQueEscribe(cmd) {
     // (un `$(…)` sin comillas puede dar varias palabras, con cualquier nombre)
     const visto = (x) => (!x.literal && ((x.citada && CORRE_ADENTRO.test(texto)) || /\$\(…\)|`…`/.test(x.texto)) ? '\0' : x.texto);
     for (const t of lista) {
-      const w = sinReloj(t.palabras[0] && t.palabras[0].texto === 'do' ? t.palabras.slice(1) : t.palabras);
+      const w = sinReloj(sinBloque(t.palabras));
       if (!w.length) continue;
       const asignada = /^([A-Za-z_]\w*)(\+?)=/.exec(w[0].texto);
       const vale = asignada ? [asignada[1], [asignada[2] ? '\0' : visto(w[0]).slice(asignada[0].length) || '\0']]
@@ -569,7 +581,9 @@ function correLoQueEscribe(cmd) {
 /**
  * ¿Ningún programa del comando, ni de lo que corre adentro (`$(…)`, `<(…)`), puede correr por su `#!` un archivo que el
  * comando nombra? Cada tramo tiene que ser una forma conocida; lo que no se conoce o no se lee entero no es quieto:
- * - una asignación que no cambia qué programa corre, o un `for` sobre una lista de nombres, con su `do` y su `done`;
+ * - una asignación que no cambia qué programa corre, un `for` sobre una lista de nombres, o las palabras de un bloque
+ *   (`do`, `if`, `{`, `done`…) con lo que corre adentro, que también se mira. Sin definir funciones: una puede tomar el
+ *   nombre de un lector;
  * - un programa de `VECINOS` por su nombre: así tampoco corre una copia que el comando deje (`cp x.js y && ./y`). No
  *   cuentan las formas que corren otra cosa: una orden de git que no sólo nombra (un `-c`, `bisect run`, `grep -O`), node
  *   por la entrada, con algo detrás de un `--` o con un guion que el mismo comando escribe (`correLoQueEscribe`), `sort
@@ -580,11 +594,13 @@ function correLoQueEscribe(cmd) {
  * Tampoco si nombra los ganchos o la configuración de git. Una variable donde va la orden o el guion puede valer varias
  * palabras: sólo se aceptan `$HOME/…` y `$PWD/…`, y en `node -e` la de un `for` sobre nombres de archivo.
  */
-function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
-  const { tramos: lista, subs, abierta } = require('./marker-command.js').tramos(sinRedireccionesDeSalida(cmd), 'bash');
-  if (abierta || hondo > 3 || CAMBIA_LO_QUE_CORRE.test(cmd) || !seLeeComoBash(cmd)) return false;
+function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0, sinNode = false) {
+  const { tramos: lista, abierta } = require('./marker-command.js').tramos(sinRedireccionesDeSalida(cmd), 'bash');
+  // (con las salidas: el destino también puede correr algo, `> $($f).log`)
+  const { subs } = require('./marker-command.js').tramos(cmd, 'bash');
+  if (abierta || hondo > 3 || CAMBIA_LO_QUE_CORRE.test(cmd) || defineUnaFuncion(cmd) || !seLeeComoBash(cmd)) return false;
   const { VECINOS } = require('./bash-gate-scripts.js');
-  const conocido = (n) => VECINOS.has(n) || /^(?:gh|cp|mv|rm|mkdir|uptime|awk|pgrep|memory_pressure|wait|python[\d.]*)$/.test(n);
+  const conocido = (n) => VECINOS.has(n) || /^(?:gh|cp|mv|rm|mkdir|uptime|awk|column|pgrep|memory_pressure|wait|python[\d.]*)$/.test(n);
   // el lector saca de una palabra entre comillas dobles el `$(…)` que lleva adentro, sin dejar rastro: no se ve entera
   const recortada = (x) => !x.literal && x.citada && CORRE_ADENTRO.test(cmd);
   const seSabe = (x) => x.literal || !recortada(x) && /^\$(?:HOME|PWD|\{HOME\}|\{PWD\})\/[^$`]*$/.test(x.texto);
@@ -593,7 +609,7 @@ function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
   // un archivo que queda escrito no toma el nombre de un programa ni cae en una carpeta de programas
   const archivoSuelto = (x) => x.literal && /^[\w./~:@+,-]+$/.test(x.texto) && !EN_CARPETA_DE_PROGRAMAS.test(x.texto)
     && !conocido(nombreDeComando(x.texto).toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, ''));
-  const nuevos = lista.map((t) => ({ ...t, w: sinReloj(t.palabras[0] && t.palabras[0].texto === 'do' ? t.palabras.slice(1) : t.palabras) }));
+  const nuevos = lista.map((t) => ({ ...t, w: sinReloj(sinBloque(t.palabras)) }));
   // las variables de un `for` que sólo pueden valer un nombre de archivo
   const listas = new Set(deAfuera);
   const otras = new Set();
@@ -615,7 +631,7 @@ function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
   const esUnaRuta = (x) => { const m = !recortada(x) && /^\$(?:(\w+)|\{(\w+)\})(?:\/[\w./@+-]*)?$/.exec(x.texto); return Boolean(m) && rutas.get(m[1] || m[2]) === true; };
   const deLista = (texto) => (texto.match(/\$\w*/g) || []).every((v) => listas.has(v.slice(1)));
   const tramoQuieto = ({ w, heredocs: entradas }) => {
-    if (!w.length || (w.length === 1 && w[0].texto === 'done')) return true;
+    if (!w.length || (w.length === 1 && /^(?:done|fi|\}|continue|break)$/.test(w[0].texto))) return true;
     const cambia = (n) => VARIABLE_DEL_SHELL.test(n) || VARIABLE_QUE_CORRE.test(n);
     if (w[0].texto === 'for') return w.length > 3 && w[2].texto === 'in' && !cambia(w[1].texto) && !w.some((x) => x.literal && CORRE_ADENTRO.test(x.texto));
     const asignada = /^([A-Za-z_]\w*)\+?=/.exec(w[0].texto);
@@ -637,13 +653,16 @@ function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
           && !/[/:]/.test((w.slice(i + 1).find((x) => !x.texto.startsWith('-')) || { texto: '' }).texto);
       }
       if (w[i].texto === 'merge') return w.slice(i + 1).every((x) => x.literal && /^(?:-q|--quiet|--no-edit|--ff-only|--no-ff|--no-commit|--abort|--continue|\w[\w./~^-]*)$/.test(x.texto));
-      if (w[i].texto === 'grep' && w.some((x) => puedeSerOpcion(x) || x.partida)) return false;
+      // (detrás de un `--` que no es el valor de otra opción, nada es una opción)
+      const corte = w.findIndex((x, k) => k > i && x.texto === '--' && /^(?:grep|-[lwniEFhHcqI]+)$/.test(w[k - 1].texto));
+      if (w[i].texto === 'grep' && (corte < 0 ? w : w.slice(0, corte)).some((x) => puedeSerOpcion(x) || x.partida)) return false;
       return GIT_SOLO_NOMBRA.test(w[i].texto) && !w.some((x) => /^(?:-\w*O|--op|--ou(?!r)|--cacheinfo|--index-info)/.test(x.texto));
     }
     if (programa === 'node' || programa === 'nodejs') {
       if (resto.length > 1 && /^(?:-e|-p)$/.test(resto[0].texto)) {
         return resto.length === 2 && nodeQueLee(resto[1].texto) && (resto[1].literal || (!recortada(resto[1]) && deLista(resto[1].texto)));
       }
+      if (sinNode) return false;
       const guion = resto.find((x) => !NODE_SIN_PROGRAMA.test(x.texto));
       return Boolean(guion) && !guion.texto.startsWith('-') && seSabe(guion)
         && !w.some((x) => x.texto === '--' || (x.partida && x.texto.startsWith('--test')));
@@ -680,11 +699,12 @@ function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
     }
     return true;
   };
-  return nuevos.every(tramoQuieto) && subs.every((s) => comandoQuieto(s, listas, hondo + 1)) && (hondo > 0 || !correLoQueEscribe(cmd));
+  return nuevos.every(tramoQuieto) && subs.every((s) => comandoQuieto(s, listas, hondo + 1, sinNode)) && (hondo > 0 || !correLoQueEscribe(cmd));
 }
 // (si la lectura se cae, el comando no es quieto: lo que nombra cuenta como que corre)
-function esQuieto(cmd) {
-  try { return comandoQuieto(cmd); } catch (e) { logHookError(e); return false; }
+// `sinNode`: tampoco es quieto el que corre un guion con node, que puede correr lo que recibe
+function esQuieto(cmd, sinNode = false) {
+  try { return comandoQuieto(cmd, new Set(), 0, sinNode); } catch (e) { logHookError(e); return false; }
 }
 
 /**

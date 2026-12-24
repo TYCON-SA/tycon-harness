@@ -140,7 +140,8 @@ function carpetasDeSubshells(cmd, cwd) {
   return [...new Set(out)];
 }
 
-function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura = RECORRIDO_BYTES) {
+// `escrito`: `cmd` es el comando que se escribió, entero (un renglón de un guion del disco no muestra lo que corre después)
+function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura = RECORRIDO_BYTES, escrito = false) {
   // también las carpetas de los `(cd X && …)`: un guion hallado ahí lleva su carpeta, para resolver lo que escribe
   const deSubshells = carpetasDeSubshells(cmd, basesDelComando[0]).filter((c) => !basesDelComando.includes(c));
   const anidados = comandosAnidados(sinContinuaciones(cmd));
@@ -325,11 +326,14 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   };
   const noTocaElShell = comandoNoTocaElShell(cmd);
   const sinBit = { quieto: PLATAFORMA.sinBit && comandoQuieto(cmd), memo: new Map() };
+  // la lista de un `for` nombra archivos: cuentan como programas salvo que el comando entero no pueda correr lo que nombra
+  let quieto = escrito ? null : false;
+  const listaQueNoCorre = (tramo) => /^\s*(?:(?:do|then|else|\{)\s+)*for\s+\w+\s+in\s/.test(tramo) && (quieto === null ? (quieto = comandoQuieto(cmd, true)) : quieto);
   for (const tramo of todosLosTramos) {
     const words = palabrasDe(tramo);
     const soloNombra = noTocaElShell && tramoQueSoloNombra(cmd, tramo, esGuionInstalado);
     // el ejecutable directo con su línea `#!` (`./x.py`, `bin/x`), también en una variable (`G=./x.py; "$G"`)
-    for (let k = 0; k < words.length && !soloNombra; k++) {
+    for (let k = 0; k < words.length && !soloNombra && !listaQueNoCorre(tramo); k++) {
       const valor = expandirRuta(cmd, words[k]).valor;
       if (!String(valor).includes('/')) continue;
       for (const base of bases) {

@@ -738,3 +738,32 @@ test('T25 JoinPath_DecideComoLaRutaQueArma @ficha-T-2114', () => {
   assert.strictEqual(decide('PowerShell', 'Set-Content -Path (Join-Path $HOME ".claude/.tycon-pipeline/x.json") -Value x'), 'frena', 'el estado frena');
   assert.strictEqual(decide('PowerShell', 'Set-Content -Path (Join-Path $HOME "notas.txt") -Value x'), 'pasa', 'un archivo suelto en la casa pasa');
 });
+
+// OrdenDePowerShellEnUnTexto_NoEscribeNada
+// 🔴 Falla con: tomar la palabra que sigue a Set-Content, Out-File o Add-Content en el texto de un `printf` o un `echo` de
+//    bash como un archivo que se escribe; o dejar de ver la orden cuando algo puede correr ese texto, cuando está fuera de
+//    él, o cuando el comando lo lee PowerShell, que cierra las comillas en otros lugares.
+test('OrdenDePowerShellEnUnTexto_NoEscribeNada', () => {
+  const { extractWriteTargets } = require(path.join(__dirname, '..', 'lib', 'bash-gate-targets.js'));
+  const enBash = (c) => extractWriteTargets(c, { keep: () => true, cuentas: true });
+  const enPowerShell = (c) => extractWriteTargets(c, { keep: () => true });
+  for (const c of ["printf 'el freno busca Set-Content adentro de las comillas\\n'", 'echo "usa Out-File dentro de la VM"', "if true; then echo 'Add-Content dentro'; fi"]) {
+    assert.deepStrictEqual(enBash(c), [], `es un texto que se imprime: ${c}`);
+  }
+  assert.deepStrictEqual(enBash("printf '%s\\n' 'nota (#12): el aviso sale por Out-File dentro de un guion de PowerShell' >> /tmp/bitacora/notas.md"),
+    ['/tmp/bitacora/notas.md'], 'nombrar PowerShell en la frase no la corre, y la redirección sigue contando');
+  const S = 'specs/story-9.1-x.md';
+  const escribe = `Set-Content ${S} x`;
+  const cuenta = (destinos, c) => assert.ok(destinos(c).includes(S), `sigue contando: ${c} → ${destinos(c)}`);
+  for (const c of [escribe, `pwsh -c '${escribe}'`, `powershell -Command "${escribe}"`, `echo '${escribe}' | pwsh -Command -`, `pwsh -c "$(echo '${escribe}')"`,
+    `{ echo '${escribe}'; } | $P`, `for i in 1; do echo '${escribe}'; done | $P`, `echo '${escribe}' 2>&1 | $P`, `echo '${escribe}' > p; $P p`, `eval "$(echo '${escribe}')"`,
+    `echo '${escribe}' > p.ps1`, `echo '${escribe}' > p.ps1; ./p.ps1`, `echo '${escribe}' > 'p.ps1'; . './p.ps1'`, `echo '${escribe}' > p; "pw"sh p`, `echo '${escribe}' > p; pw\\\nsh p`, `echo "a\\"" ; pwsh -c '${escribe}' ; echo "z"`,
+    `echo a ;#'\necho '\necho ' ; pwsh -c "${escribe}" ; echo '\n'`, `echo a ||#'\necho '\necho ' ; pwsh -c "${escribe}" ; echo '\n'`, `echo 'pwsh -c "${escribe}"' > r.sh; sh r.sh`, `printf 'pw%s -c "${escribe}"' sh > r.sh && bash r.sh`, `echo 'pwsh -c "${escribe}"' > r.sh\nsh r.sh`, `echo 'pwsh -c "${escribe}"' > >(sh)`,
+    `echo 'x'; Set-Content ${S} 'y'`, `echo "$(${escribe})"`, `echo 'x' (${escribe})`, `node -e 'require("fs").writeFileSync("${S}", "Out-File x")'`]) cuenta(enBash, c);
+  // lo que para bash es un texto, en PowerShell corre: ahí no se saca nada
+  for (const c of [`echo "C:\\" ; & 'pwsh' -c '${escribe}' ; echo "z"`, `echo "x” ; ${escribe} ; echo “z"`, `echo <#'#> '\necho ' ; ${escribe} ; echo '\n'`,
+    `echo @'\nx'x\n'@ ; echo '\necho ' ; ${escribe} ; echo '\n'`, `echo a ;#'\necho '\necho ' ; ${escribe} ; echo '\n'`, `echo '${escribe}' > p.txt; & ([scriptblock]::Create((gc p.txt -Raw)))`]) cuenta(enPowerShell, c);
+  // con el freno entero, la historia sigue frenando
+  const e = escena();
+  for (const c of [`echo 'x'; ${escribe}`, `echo '${escribe}' | pwsh -Command -`]) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
+});
