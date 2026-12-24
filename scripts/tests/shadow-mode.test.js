@@ -147,7 +147,7 @@ const TABLA = JSON.parse(fs.readFileSync(SM.RULES_FILE, 'utf8')).rules;
 // el código de cada freno, donde viven hoy los textos de sus reglas sin conectar
 const CODIGO = {
   'safety-guard': ['scripts/hooks/safety-guard-pre.sh'],
-  'test-scope-guard': ['scripts/hooks/test-scope-guard-pre.sh', 'scripts/lib/pass-open-tests.js', 'scripts/lib/test-output-cut.js'],
+  'test-scope-guard': ['scripts/hooks/test-scope-guard-pre.sh', 'scripts/lib/test-scope.js', 'scripts/lib/pass-open-tests.js', 'scripts/lib/test-output-cut.js'],
   'on-pre-commit': ['skills/tycon-pipeline/scripts/on-pre-commit.js', 'skills/tycon-pipeline/scripts/lib/shared-clone-rule.js'],
 };
 const fuente = (guard) => CODIGO[guard].map((f) => fs.readFileSync(path.join(RAIZ, f), 'utf8'))
