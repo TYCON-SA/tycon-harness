@@ -74,9 +74,9 @@ test('T3 SoloAvisa_UnaVezPorSesion — nunca frena; avisa la primera vez de la s
   const uno = r.decidir(ev('node --test a.test.js | tail -3'), { env: {}, home });
   assert.equal(uno.frena, false);
   assert.equal(uno.avisa, true);
-  assert.match(uno.motivo, /tapa el rojo/);
-  assert.match(uno.motivo, /mandá la salida a un archivo/);
-  assert.match(uno.motivo, /no frena/);
+  assert.equal(uno.motivo, 'ℹ️ TYCON test-scope-guard [salida-cortada]: las pruebas pasan por «tail». El tubo devuelve el código de salida de «tail» y tapa el rojo, y no se ve nada hasta el final. '
+    + 'Mejor: mandá la salida a un archivo y leé el archivo: <comando> > /tmp/run.log 2>&1; echo "salida=$?"; y después tail o grep sobre /tmp/run.log (guides/test-execution-discipline.md). '
+    + 'Esto no frena, y no se repite en esta sesión.');
   const dos = r.decidir(ev('npm test -- x | head -5'), { env: {}, home });
   assert.equal(dos.frena, false);
   assert.equal(dos.avisa, false, 'la segunda vez de la misma sesión no avisa');

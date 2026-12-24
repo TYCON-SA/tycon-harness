@@ -84,7 +84,7 @@ const BRAKE_SUITE_CAP_S = 600;
 // El tope de cada suite en la noche y en las nombradas a mano: con los 900 s del corredor las más largas salían cortadas
 // estando sanas. La más lenta medida en Windows, de a cuatro a la vez, tarda 1318 s (T-2163).
 const NIGHT_SUITE_CAP_S = 1800;
-const BRAKE_SUITES = /^(shell-parse|shell-readers|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage)/;
+const BRAKE_SUITES = /^(shell-parse|shell-readers|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage|startup-notices)/;
 // los escenarios de la matriz del pedido (ci.yml, job windows-pr); las partes de la noche se aceptan aparte
 const BRAKE_PARTS = 4;
 const BRAKE_SCENARIOS = Object.freeze(Array.from({ length: BRAKE_PARTS }, (_, i) => `brake-suites-${i + 1}-of-${BRAKE_PARTS}`));

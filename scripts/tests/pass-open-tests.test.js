@@ -36,9 +36,11 @@ const frena = () => true;
 test('T1 PaseAbierto_FrenaLasPruebasDeLaSesion — node --test, npm test acotado, dotnet test con filtro, test-gate', () => {
   for (const c of ['node --test scripts/tests/a.test.js', 'cd x && npm test -- combo', 'dotnet test --filter "FullyQualifiedName~A"',
     'for f in a b; do node --test $f.test.js; done', 'bash skills/tycon-pipeline/scripts/test-gate.sh . s.md', 'go test ./...', 'HOME=/tmp/c node --test a.test.js']) {
-    const r = p.decidir(ev(c), { marker: abierto, ahora: AHORA, blocks: frena, env: {}, modo: 'frena' });
+    const r = p.decidir(ev(c), { marker: abierto, ahora: AHORA, blocks: frena, env: {}, shadow: false });
     assert.equal(r.frena, true, c);
-    assert.match(r.motivo, /pase adversarial de esta ejecución está corriendo/);
+    assert.equal(r.motivo, '🛑 TYCON test-scope-guard [pase-abierto]: el pase adversarial de esta ejecución está corriendo (lanzado hace 10 min, wf_x). '
+      + 'Sus cazadores corren sus pruebas ahora; las tuyas les quitan la máquina, la herramienta los corta y sus lentes quedan sin medir. '
+      + 'Cómo seguir: esperá la notificación del pase (o anotá su resultado) y corré tus pruebas después.');
   }
 });
 
@@ -52,7 +54,7 @@ test('T2 NoFrena_LoQueNoEsSuyo — un subagente, un texto, un heredoc, un commit
     [ev("cat > nota.md <<'EOF'\nnode --test a.test.js\nEOF"), 'heredoc'],
     [ev('git status'), 'otro'],
   ];
-  for (const [e, que] of casos) assert.equal(p.decidir(e, { marker: abierto, ahora: AHORA, blocks: frena, env: {}, modo: 'frena' }).frena, false, que);
+  for (const [e, que] of casos) assert.equal(p.decidir(e, { marker: abierto, ahora: AHORA, blocks: frena, env: {}, shadow: false }).frena, false, que);
 });
 
 // T3 PaseCerradoOMuerto_NoFrena
@@ -63,7 +65,7 @@ test('T3 PaseCerradoOMuerto_NoFrena — con su resultado anotado, pasado el tope
   const relanzado = { ...abierto, adversarialPasses: [{ tipo: '5b', ts: hace(30) }] };
   for (const [m, que, esperado] of [[anotado, 'anotado', false], [viejo, 'viejo', false], [null, 'sin marcador', false], [{ storyId: 'x' }, 'sin pase', false],
     [relanzado, 'un resultado de un lanzamiento anterior no cierra el nuevo', true]]) {
-    assert.equal(p.decidir(ev('node --test a.test.js'), { marker: m, ahora: AHORA, blocks: frena, env: {}, modo: 'frena' }).frena, esperado, que);
+    assert.equal(p.decidir(ev('node --test a.test.js'), { marker: m, ahora: AHORA, blocks: frena, env: {}, shadow: false }).frena, esperado, que);
   }
 });
 
@@ -72,16 +74,15 @@ test('T3 PaseCerradoOMuerto_NoFrena — con su resultado anotado, pasado el tope
 test('T4 Sombra_Y_Apagado — en sombra deja pasar; TYCON_PASS_OPEN_TESTS=0 no mira', () => {
   const visto = [];
   const sombra = (o) => { visto.push(o); return false; };
-  const r = p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: sombra, env: {}, modo: 'frena' });
+  const r = p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: sombra, env: {}, shadow: false });
   assert.deepEqual([r.frena, r.sombra], [false, true]);
   assert.deepEqual([visto[0].guard, visto[0].rule, visto[0].session], ['test-scope-guard', 'pase-abierto', 's1']);
-  assert.equal(p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: frena, env: { TYCON_PASS_OPEN_TESTS: '0' }, modo: 'frena' }).frena, false);
+  assert.equal(p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: frena, env: { TYCON_PASS_OPEN_TESTS: '0' }, shadow: false }).frena, false);
 });
 
 // T5 Gancho_DePuntaAPunta_EnSombra
 // 🔴 Falla con: la regla escrita y el freno de pruebas sin llamarla, o una regla en sombra que frena.
 test('T5 Gancho_DePuntaAPunta_EnSombra — con el pase abierto deja pasar y anota «sombra»; con el pase anotado, nada', () => {
-  assert.equal(p.MODO, 'sombra', 'medida con falsos positivos: entra en sombra');
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pass-open-home-')));
   const { markerPath } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'open-runs.js'));
   const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
@@ -164,7 +165,7 @@ test('T9 ResultadoEscrito_DeEstaEjecucion — con runDir, sólo cuenta el result
 test('T10 Sombra_DeclaradaEnElModoSombra — con fecha y quién decide; anota la línea y la muestra', () => {
   const SM = require(path.join(ROOT, 'scripts', 'lib', 'shadow-mode.js'));
   const e = SM.IN_CODE.find((x) => x.guard === p.GUARD && x.rule === p.RULE);
-  assert.equal(!!e, p.MODO === 'sombra', 'en sombra en el código ⇔ declarada en el modo sombra');
+  assert.ok(e, 'medida con falsos positivos: sigue declarada en el modo sombra, y por eso no frena');
   assert.ok(e.decides && e.until && e.from);
   assert.ok((Date.parse(e.until) - Date.parse(e.from)) / 864e5 <= 30, 'fecha de salida a 30 días como mucho');
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pass-open-home-')));
