@@ -32,7 +32,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('./clean-git-env.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const OBJECTS = Object.freeze(['harness', 'team', 'config', 'modes']);
@@ -60,8 +60,10 @@ function manifiesto(tree) {
 }
 
 function commitDelClon(tree) {
+  // sin árbol, null: sin `-C`, git contestaría por la carpeta del proceso
+  if (typeof tree !== 'string') return null;
   try {
-    return sha7(execFileSync('git', ['-C', tree, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim());
+    return sha7(gitOrThrow(tree, ['rev-parse', 'HEAD'], { timeout: 5000 }).trim());
   } catch (_e) { return null; }
 }
 

@@ -20,8 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./state-dir.js');   // la carpeta del estado, de una sola pieza
-const { execFileSync } = require('child_process');
-const { nativeRecord } = require('./path-resolver.js');
+const { gitOrThrow, nativeRecord } = require('./path-resolver.js');
 
 // Resolución PEREZOSA del directorio de estado: `os.homedir()` congelado al cargar el módulo hace
 // que un HOME de laboratorio no tenga efecto, y un test que no puede aislar el estado real o lo
@@ -35,11 +34,7 @@ function stateDir() {
 /** Raíz del repo git que contiene `cwd`, o null. */
 function gitRoot(cwd) {
   try {
-    const out = execFileSync('git', ['-C', cwd || process.cwd(), 'rev-parse', '--show-toplevel'], {
-      windowsHide: true,
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000,
-    }).trim();
-    return out || null;
+    return gitOrThrow(cwd, ['rev-parse', '--show-toplevel'], { timeout: 3000 }).trim() || null;
   } catch (_e) { return null; }
 }
 
