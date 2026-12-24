@@ -153,8 +153,8 @@ function lockMkdir() {
   if (lockMkdirChoice) return lockMkdirChoice;
   // la que falta, no carga o no trae la función: la que sigue
   let why = null;
-  // el motivo, en un renglón corto: va al registro tal cual
-  const reasonOf = (e) => String((e && e.message) || e || 'sin motivo').replace(/[\r\n][\s\S]*/, '').slice(0, 200);
+  // el motivo, en un renglón corto (el primero con letras): va al registro tal cual
+  const reasonOf = (e) => (String((e && e.message) || e || '').split(/[\r\n]+/).find((l) => l.trim()) || 'sin motivo').slice(0, 200);
   const from = (load) => { try { const m = load(); if (m && typeof m.mkdirExclusive === 'function') return m.mkdirExclusive; why = 'no trae mkdirExclusive'; } catch (e) { why = reasonOf(e); } return null; };
   const fromProgram = from(() => require(path.join(__dirname, 'program', 'harness', 'lock.js')));
   const programWhy = why;

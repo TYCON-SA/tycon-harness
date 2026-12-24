@@ -988,6 +988,11 @@ test('T8e BootstrapLock_WithoutUsableLockJs_OwnMkdirNoRetry @T-2237 — sin lock
   const startupLog = fs.readFileSync(path.join(programDir, '..', '..', 'startup.log'), 'utf8');
   assert.match(startupLog, /no sirve \(roto\): el candado se toma con el lock\.js de al lado\n/, `el registro no lo dice en un renglón: ${startupLog}`);
   assert.doesNotMatch(startupLog, /segundo renglón/, 'el registro copió el error entero');
+  // un mensaje que arranca con un salto de renglón: el motivo es el primer renglón con letras, no queda vacío
+  const salto = fixedBootstrapFor(casa('t8e-2237-salto'), { 'lock.js': 'throw new Error("\\nroto abajo");\n' });
+  assert.strictEqual(salto.boot.lockMkdir().from, 'propia');
+  const saltoLog = fs.readFileSync(path.join(salto.programDir, '..', '..', 'startup.log'), 'utf8');
+  assert.match(saltoLog, /no sirve \(roto abajo\): el candado se toma con el mkdir propio/, `el motivo quedó vacío: ${saltoLog}`);
 });
 
 test('T10 Lock_DisplacedOwner_ReleaseKeepsNewLock_WriteAborts @story-8.223 @ac-4 — el desplazado no suelta el candado del nuevo', () => {
