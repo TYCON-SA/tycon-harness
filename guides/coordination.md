@@ -648,6 +648,15 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   reserva ni «arrancá» vigente), `owner-wait` se lo da a la primera de la fila: la reserva si espera un pase, el «arrancá»
   si espera un portón. La coordinadora le avisa que arranque. `coordination.js status` muestra la reserva, el «arrancá»
   vigente y la fila.
+- **El «arrancá» promete lo que el turno da, y el segundo lugar también se da solo.** El 23/12 `grant` dijo varias veces
+  «es suyo por 10 min» y después `take` dio 77, y la coordinadora repartió el turno a mano más de quince veces (T-2192).
+  Ahora `grant` y `take` hacen la misma pregunta (`heavy-turn.js fits`): van dos como mucho, la segunda con la memoria
+  libre en el piso o arriba, y un «arrancá» sin tomar ocupa un lugar. El que no entra se niega con el motivo y la hora.
+  Con sólo ejecuciones grandes corriendo, `owner-wait` le da el segundo lugar a la primera de la fila que espera un
+  portón, con la primera corriendo hace cinco minutos y la carga en dos por núcleo o menos; en Windows, que no mide la
+  memoria, no lo da solo. El turno de sesión ya no ocupa lugar entre tandas: ese día, con dos dados, nadie corría con la
+  máquina libre. Cada tanda toma un lugar libre al correr. Y un portón chico saca a su sesión de la fila: una que ya había
+  corrido sus pruebas así recibió tres veces el «arrancá» sin usarlo.
 - **El pase sin el pipeline también pide turno.** Una sesión sin una ejecución del pipeline (la que abrió la coordinadora para
   un arreglo, o una suelta) lanza su pase con la herramienta Agent o Workflow, sin marcador que lo cuente. El 23/11 a las
   05:45, con varios de esos a la vez, la máquina se quedó sin procesos. El gancho `agile-pass-turn.js` mira cada
