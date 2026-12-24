@@ -3142,33 +3142,16 @@ if [[ "$CMD" == *[.][Ss][Ss][Hh][\\/]* || "$CMD" == *[.][Aa][Ww][Ss][\\/]* ]]; t
     ps_match '(^|[[:space:]])(get-content|gc|type|cat)[[:space:]]+(-(literal)?path[[:space:]]+)?.*((~|\$home|\$env:userprofile)[\\/]\.ssh[\\/]|[\\/]\.ssh[\\/]id_|[\\/]\.aws[\\/](credentials|config))' && SEC_PS=0
   fi
 fi
-if [[ "$SEC_BASH" == "0" ]]; then
-  block "SEC-C1" \
-    "Lectura de secretos (.ssh keys / .aws/credentials). Aunque sea para 'mirar', queda en el contexto de la sesión y puede leakear." \
-    "Si necesitás verificar la existencia: ls -la ~/.ssh/. Para el contenido: usá un wrapper que no exponga."
-fi
+if [[ "$SEC_BASH" == "0" ]]; then ask_rules reads-ssh-keys; fi
 
 # .env de cualquier proyecto, incluyendo .env.local / .env.production
-if [[ "$CMD" =~ (^|[[:space:]])(cat|less|more|head|tail)[[:space:]]+[^[:space:]]*\.env(\.|[[:space:]]|$) ]]; then
-  block "SEC-C2" \
-    "Lectura de archivo .env. Los .env contienen secrets que no deben quedar en el contexto del LLM." \
-    "Si querés saber QUÉ keys define: grep -E '^[A-Z_]+=' .env | cut -d= -f1. Eso solo lista nombres, no valores."
-fi
+if [[ "$CMD" =~ (^|[[:space:]])(cat|less|more|head|tail)[[:space:]]+[^[:space:]]*\.env(\.|[[:space:]]|$) ]]; then ask_rules reads-env; fi
 
 # …y sus formas de PowerShell: Get-Content (o sus alias gc / type, o cat) con las rutas escritas con
-# cualquiera de las dos barras.
+# cualquiera de las dos barras. SEC-C1 la decidió sec_lee, arriba, junto con la de bash.
 _PS_READ='(^|[[:space:]])(get-content|gc|type|cat)[[:space:]]+(-(literal)?path[[:space:]]+)?'
-# SEC-C1 de PowerShell: la decidió sec_lee, arriba, junto con la de bash.
-if [[ "$SEC_PS" == "0" ]]; then
-  block "SEC-C1" \
-    "Lectura de secretos (.ssh keys / .aws/credentials). Aunque sea para 'mirar', queda en el contexto de la sesión y puede leakear." \
-    "Si necesitás verificar la existencia: Get-ChildItem \$HOME\\.ssh. Para el contenido: usá un wrapper que no exponga."
-fi
-if ps_match "${_PS_READ}"'[^[:space:]]*\.env(\.|[[:space:]]|$)'; then
-  block "SEC-C2" \
-    "Lectura de archivo .env. Los .env contienen secrets que no deben quedar en el contexto del LLM." \
-    "Si querés saber QUÉ keys define: Select-String '^[A-Z_]+=' .env | ForEach-Object { (\$_.Line -split '=')[0] }. Eso solo lista nombres, no valores."
-fi
+if [[ "$SEC_PS" == "0" ]]; then ask_rules reads-ssh-keys ok powershell; fi
+if ps_match "${_PS_READ}"'[^[:space:]]*\.env(\.|[[:space:]]|$)'; then ask_rules reads-env ok powershell; fi
 
 # ============================================================
 # Sin match → permitir (con la ventana de permiso, si una firma la pidió).
