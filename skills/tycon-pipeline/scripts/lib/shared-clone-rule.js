@@ -234,25 +234,19 @@ function copiaCompartida(command, { cwd = process.cwd(), home, consultar = git }
 }
 
 /**
- * El texto del freno: qué pasó y, paso por paso, cómo pasar ese trabajo a un worktree propio sin perder la rama ni lo
- * que está sin commitear. Lo sin commitear se guarda nombrando los archivos: el freno de los cambios escondidos
- * (GIT-C6) frena un stash de toda la copia, porque en la copia compartida puede haber cambios de otra sesión. Una
- * ejecución del pipeline abierta en esa copia guarda sus rutas en el marcador: no se mueve con estos pasos, y el texto
- * dice que se pare antes del primero y se avise.
+ * Lo que llena el cartel de esta regla en el reglamento de los frenos (el hecho `commit-from-shared-clone`). Los pasos se
+ * arman acá porque cambian con el caso: cómo pasar ese trabajo a un worktree propio sin perder la rama ni lo que está sin
+ * commitear. Lo sin commitear se guarda nombrando los archivos: el freno de los cambios escondidos (GIT-C6)
+ * frena un stash de toda la copia, porque en la copia compartida puede haber cambios de otra sesión.
  */
-function mensaje(c) {
-  const que = c.sub === 'commit' ? 'commit' : 'empuje';
+function detalle(c) {
   const volver = c.principal || '<rama principal>';
   const wt = `${path.dirname(c.raiz)}${path.sep}${path.basename(c.raiz)}--wt-<nombre>`;
   // el comando frenado no corrió: la copia sigue en `ramaDeAntes`, y una rama que el comando creaba todavía no existe
   const existe = c.existe !== undefined ? c.existe : c.ramaDeAntes === c.rama;
   const yaEnLaPrincipal = c.ramaDeAntes && esCompartida(c.ramaDeAntes);
-  return [
-    `🔒 ${que} de la rama ${c.rama} desde la copia compartida de ${c.raiz}: es la carpeta principal del repo y de ella `
-      + `cuelgan ${c.worktrees} worktree(s) de trabajo. Esa carpeta es de todas las sesiones de la máquina: una rama de `
-      + 'trabajo ahí le cambia el piso a las demás.',
-    'Si en esta copia hay una ejecución del pipeline abierta, no sigas: avisá a la coordinadora o a la persona. El marcador '
-      + 'de la ejecución guarda las rutas de esta copia y no se muda con estos pasos.',
+  const steps = [
+    '',
     'Si no, cómo pasar este trabajo a un worktree propio, sin perder la rama ni lo que está sin commitear:',
     `  1. git -C ${c.raiz} stash push -u -m <nombre> -- <tus archivos>      (sólo si hay algo tuyo sin commitear; nombrá `
       + 'tus archivos uno por uno, archivos que existen: en la copia compartida puede haber cambios de otra sesión)',
@@ -265,8 +259,8 @@ function mensaje(c) {
     `  4. cd ${wt}, git stash list --format='%H %gs' (el tuyo es la línea con <nombre>) y git stash apply <ese %H>      `
       + '(por su identificador: el número cambia si otra sesión guarda algo en el medio)',
     '  5. commiteá y empujá desde el worktree (guides/git-worktrees.md §«La copia compartida»).',
-    '',
   ].join('\n');
+  return { action: c.sub === 'commit' ? 'commit' : 'empuje', branch: c.rama, root: c.raiz, worktrees: c.worktrees, steps };
 }
 
-module.exports = { copiaCompartida, copiaDe, esDeTrabajo, mensaje, RULE: 'copia-compartida' };
+module.exports = { copiaCompartida, copiaDe, esDeTrabajo, detalle, RULE: 'copia-compartida' };

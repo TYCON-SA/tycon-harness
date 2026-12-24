@@ -37,6 +37,10 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { stateDir } = require('./state-dir.js');
 
+// git se carga al arrancar y no al usarlo: quien corta una corrida borra la copia del repo, y los tiempos se anotan después
+const CLEAN_GIT = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js');
+const { gitOut } = require(fs.existsSync(CLEAN_GIT) ? CLEAN_GIT : './path-resolver.js');
+
 const MAX_RUNS = 200;
 const LOCK_WAIT_MS = 10000;
 const LOCK_STALE_MS = 60000;
@@ -54,10 +58,9 @@ function target(env = process.env, { byDefault = env.TYCON_SUITE_RUNNER === 'tes
   return { file: path.join(stateDir(home), 'suite-times.jsonl'), why: 'la carpeta de estado' };
 }
 
-/** El sha de 12 de HEAD del repo, o null. */
+/** El sha de 12 de HEAD del repo, o null: también sin el arnés que trae la función de git, para no perder los tiempos. */
 function headOf(repo) {
-  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--short=12', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  return r.status === 0 ? r.stdout.trim() || null : null;
+  try { return gitOut(repo, ['rev-parse', '--short=12', 'HEAD']); } catch (_) { return null; }
 }
 
 // La máquina de mentira de las pruebas que lanzan un proceso: TYCON_FAKE_MACHINE=<núcleos>/<carga>[/<carga después>].
@@ -337,7 +340,7 @@ const slowGatesDir = (home) => path.join(stateDir(home), 'slow-gates');
 function processStart(pid) {
   if (process.platform === 'win32') return null;
   // con el idioma y la zona fijos: quien escribe el aviso y quien lo lee pueden tener otro ambiente
-  const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo(process.env, { TZ: 'UTC' });
+  const env = require(CLEAN_GIT).idiomaFijo(process.env, { TZ: 'UTC' });
   const r = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { windowsHide: true, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'] });
   return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
 }

@@ -856,7 +856,7 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
     // declarar o cambiar el arreglo rápido; mirarlo o terminarlo, no. El subcomando en una variable cuenta como `set`
     if (sub === 'adhoc' && a[0] === 'set') {
       const carpeta = donde ? carpetaDelPedido({ palabras: [guion, sub, ...a], cwd: donde.cwd || null, casa: donde.casa, sesion: donde.sesion }) : null;
-      const f = firmaDelPedidoAdhoc(args.slice(1), (topes || topesDelCaminoCorto()).maximo, { cwd: carpeta });
+      const f = firmaDelPedidoAdhoc(args.slice(1), (topes || topesDelCaminoCorto()).maximo, { cwd: carpeta, esCodigo: (ruta, o) => require(path.join(LIB, 'adhoc-list.js')).esCodigoRel(ruta, o) });
       // el arreglo del rojo de CI de su propio pedido no se firma, pero se lee como su firma: `decidir` lo suelta después
       // de mirar la forma y la sesión del evento (`rojoPropio`)
       return f;

@@ -19,6 +19,7 @@ const screen = require(path.join(SCRIPTS, 'lib', 'adhoc-screen.js'));
 const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const espera = require(path.join(SCRIPTS, 'lib', 'pr-build-wait.js'));
 const firmas = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
+const LANE_LIST = require(path.join(SCRIPTS, 'lib', 'adhoc-list.js'));
 const MARKER = path.join(SCRIPTS, 'marker.js');
 // las rutas dentro del texto de un comando: en Windows, con `/` (lib/shell-path.js); el proceso recibe la misma ruta
 const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
@@ -84,11 +85,11 @@ test('CiRedLane_Opens_OnRedPr (T13) @story-8.322 @ac-11', (t) => {
 // 🔴 Falla con: la firma común o la de sobre cupo para el arreglo de un rojo, o una firma que la coordinadora no puede delegar.
 test('CiRedLane_Signature_OwnerOrDelegated (T14) @story-8.322 @ac-12', () => {
   const pedido = (...extra) => ['--ci-red', '6910', '--check', 'Manifest check', '--reason', 'saca la clave', '--data', 'sin-cambio', ...extra];
-  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--file', 'plugin.json', '--file', 'src/a.js')), firmas.CI_ROJO);
-  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--file', 'src/a.js', '--file', 'src/b.js', '--file', 'src/c.js', '--file', 'src/a.test.js')), firmas.SOBRE_CUPO, 'una prueba cuenta');
-  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--file', 'src/a.js', '--file', 'src/a.test.js', '--file', 'README.md')), firmas.CI_ROJO);
-  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--file', 'src/a.js', '--file', 'src/b.js', '--file', 'src/c.js', '--file', 'src/d.js')), firmas.SOBRE_CUPO);
-  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--max-files', '2', '--file', 'src/a.js')), firmas.SOBRE_CUPO);
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--file', 'plugin.json', '--file', 'src/a.js'), firmas.TOPE, { esCodigo: LANE_LIST.esCodigoRel }), firmas.CI_ROJO);
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--file', 'src/a.js', '--file', 'src/b.js', '--file', 'src/c.js', '--file', 'src/a.test.js'), firmas.TOPE, { esCodigo: LANE_LIST.esCodigoRel }), firmas.SOBRE_CUPO, 'una prueba cuenta');
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--file', 'src/a.js', '--file', 'src/a.test.js', '--file', 'README.md'), firmas.TOPE, { esCodigo: LANE_LIST.esCodigoRel }), firmas.CI_ROJO);
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--file', 'src/a.js', '--file', 'src/b.js', '--file', 'src/c.js', '--file', 'src/d.js'), firmas.TOPE, { esCodigo: LANE_LIST.esCodigoRel }), firmas.SOBRE_CUPO);
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc(pedido('--max-files', '2', '--file', 'src/a.js'), firmas.TOPE, { esCodigo: LANE_LIST.esCodigoRel }), firmas.SOBRE_CUPO);
   const s = firmas.SIGNATURES.find((x) => x.id === firmas.CI_ROJO);
   assert.deepStrictEqual([s.level, s.otherSession, Boolean(s.clickDelDueno), Boolean(s.soloClick)], [1, 'yes', false, false]);
   assert.ok(firmas.delegable(firmas.CI_ROJO), 'la coordinadora la puede firmar si el perfil la delega');
