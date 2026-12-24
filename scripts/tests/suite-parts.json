@@ -384,7 +384,6 @@
         "Exporter_TermHasPair_TheTableDecides": 0.1,
         "Exporter_ReplaceShortcut_SameResultInEveryCase": 0.1,
         "T64 PreC1_ExporterExplainBeforeAfter — la guía privada movida sin tocar su glob, con y sin el reemplazo en la ruta vieja": 1.8,
-        "T64 PreC1_ExporterExplainBeforeAfter — las guías privadas reales, cada una cubierta por su archivo": 0.8,
         "R5_Probe_MovedPrivateGuideWithoutGlob_Exit2 — el inventario movido a decisions/ con su reemplazo atrás y el glob viejo": 1.7,
         "BatchC0_CrossRepoOldPath_TranslatedInTheCopy": 1.4,
         "T41 R6_Exporter_HomonymsAndBareRootNameAcrossRepos": 1.3,
