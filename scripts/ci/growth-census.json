@@ -33,9 +33,9 @@
 
     "command-reader-copies": { "ceiling": 1, "day4": 1 },
 
-    "upward-dependencies": { "ceiling": 269 },
+    "upward-dependencies": { "ceiling": 246 },
 
-    "unread-loads": { "ceiling": 371 },
+    "unread-loads": { "ceiling": 374 },
 
     "giant-production-guard": { "ceiling": 10691, "margin": 200 },
 
@@ -78,8 +78,10 @@
       "scripts/lib/owner-*.js", "scripts/lib/shadow-mode.js", "scripts/lib/signature-forms.js",
       "scripts/lib/signature-list.js", "scripts/lib/signature-sources.js", "scripts/lib/suspension.js",
       "scripts/lib/who-signs.js", "scripts/lib/work-mode-gate.js", "skills/tycon-pipeline/scripts/lib/adhoc-*.js",
-      "skills/tycon-pipeline/scripts/lib/bash-gate-*.js", "skills/tycon-pipeline/scripts/lib/save-brake.js",
-      "skills/tycon-pipeline/scripts/lib/save-ok.js"
+      "skills/tycon-pipeline/scripts/lib/autonomy-decision.js", "skills/tycon-pipeline/scripts/lib/bash-gate-*.js",
+      "skills/tycon-pipeline/scripts/lib/critical-waivers.js", "skills/tycon-pipeline/scripts/lib/runtime-waiver.js",
+      "skills/tycon-pipeline/scripts/lib/save-brake.js", "skills/tycon-pipeline/scripts/lib/save-ok.js",
+      "skills/tycon-pipeline/scripts/lib/story-gate.js", "skills/tycon-pipeline/scripts/lib/story-gate-io.js"
     ] },
     { "name": "instalador", "what": "instalar, poner al día y sacar el arnés", "paths": ["scripts/setup/**"] },
     { "name": "pipeline", "what": "las bibliotecas: pasos, revisores, cierre de la historia, conectores", "paths": [

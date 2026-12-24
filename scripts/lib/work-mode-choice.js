@@ -51,14 +51,9 @@ const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
 
 // apagado hasta la salida de los modos: lo cambia un commit, nunca una variable
 const LIVE = false;
-const VERSION = 1;
 const CARPETA = path.join('.tycon', 'work-mode-choices');
-const FIRMA = 'work-mode';
 const VENCE_MIN = 30;
 const MAX_OPCIONES = 4;
-const CLAVES = Object.freeze(['version', 'cambio', 'tanda', 'modo', 'nombre', 'como', 'eligio', 'propuso', 'nota', 'sin_persona_por', 'copia', 'huella_modo', 'sesion', 'en', 'cuadro']);
-const COMOS = Object.freeze(['click', 'terminal', 'propuesta', 'sin-persona']);
-const CAUSAS = Object.freeze(['owner-away', 'proceso']);
 // lo que no cuenta como código para bajar de modo: el registro, las historias y la carpeta de la corrida
 const NO_ES_CODIGO = [/^\.tycon\/work-mode-choices\//, /^specs\//, /^\.advisors\/pipeline-runs\//];
 
@@ -73,6 +68,8 @@ const una = (s, n) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' '
 const on = (o) => (o && typeof o.live === 'boolean' ? o.live : LIVE);
 const ahoraDe = (o) => (o && o.ahora != null ? Number(o.ahora) : Date.now());
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+// el formato del registro y su renglón viven en el portón que los lee: así el portón no carga este archivo
+const { VERSION, FIRMA, CLAVES, COMOS, CAUSAS, renglonDe, vigentesDe } = require('./work-mode-gate.js');
 const sra = () => require('./signed-record-approval.js');
 const oa = () => require('./owner-approvals.js');
 const casaDe = (o) => (o && o.casa) || require('./real-home.js').casaDeLaCuenta();
@@ -456,22 +453,6 @@ function read(o = {}) {
 
 // --- el renglón del pedido -------------------------------------------------------------------------------------------
 
-const dos = (n) => String(n).padStart(2, '0');
-// en UTC: la máquina que arma el pedido y la CI que lo compara pueden estar en zonas distintas
-const fecha = (iso) => { const d = new Date(iso); return `${d.getUTCFullYear()}-${dos(d.getUTCMonth() + 1)}-${dos(d.getUTCDate())} ${dos(d.getUTCHours())}:${dos(d.getUTCMinutes())} UTC`; };
-function quien(r) {
-  if (r.como === 'propuesta') return `propuso la coordinadora, aprobó ${r.eligio || 'la persona'}`;
-  if (r.como === 'sin-persona') return `predeterminado, sin persona presente (${r.sin_persona_por})`;
-  return `eligió ${r.eligio || 'la persona'} (${r.como === 'terminal' ? 'terminal' : 'click'})`;
-}
-/** El renglón de un registro: el mismo texto en el pedido (`prLine`) y en el portón de CI (work-mode-gate.js). */
-const renglonDe = (r) => `Modo de trabajo${r.tanda == null ? '' : `, tanda ${r.tanda}`}: ${r.nombre}${r.copia && r.copia.priority === true ? ' (con prioridad)' : ''} · ${quien(r)} · ${fecha(r.en)}`;
-/** El vigente de cada tanda (el de `en` más reciente), ordenado por tanda. */
-function vigentesDe(aceptados) {
-  const porTanda = new Map();
-  for (const r of [...aceptados].sort((a, b) => Date.parse(a.en) - Date.parse(b.en))) porTanda.set(r.tanda, r);
-  return [...porTanda.keys()].sort((a, b) => String(a).localeCompare(String(b))).map((t) => porTanda.get(t));
-}
 
 /** El renglón del modo para el pedido: uno, o uno por tanda. `{ code: 0, lines }`, o `{ code: 1 }` sin registro aceptado. */
 function prLine(o = {}) {

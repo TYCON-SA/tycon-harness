@@ -607,3 +607,19 @@ test('T345 Transcript_CitaDeLaOficinaNoEsLoQueHace: desde la cita de un mensaje 
   // un mensaje sin cita, como siempre
   assert.strictEqual(leer('Voy por el paso 5 de la tanda.\n\nDespués miro el tablero.'), 'Voy por el paso 5 de la tanda.');
 });
+
+const loadedAlone = (file) => {
+  const r = require('child_process').spawnSync(process.execPath, ['-e', 'require(process.argv[1]); process.stdout.write(JSON.stringify(Object.keys(require.cache)));', file], { encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout).map((f) => f.split(path.sep).join('/'));
+};
+
+test('T346 Transcript_TextosLlanos_SinCargarLaOficina @epica-11: los textos llanos son los mismos por la oficina y por esta pieza, y esta pieza no carga la oficina', () => {
+  const transcript = require(path.join(ROOT, 'scripts', 'lib', 'session-transcript.js'));
+  const office = require(path.join(ROOT, 'scripts', 'tools', 'office.js'));
+  for (const name of ['plain', 'plainWhole']) assert.strictEqual(office[name], transcript[name], `${name} es el mismo por office.js y por session-transcript.js`);
+  assert.strictEqual(typeof transcript.unnumbered, 'function', 'unnumbered sale de session-transcript.js');
+  assert.strictEqual(transcript.plain('mirá scripts/lib/x.js y el #1234'), 'mirá y', 'el texto llano no cambió');
+  const loaded = loadedAlone(path.join(ROOT, 'scripts', 'lib', 'session-transcript.js'));
+  assert.ok(!loaded.some((f) => f.endsWith('/scripts/tools/office.js')), 'session-transcript.js, cargado solo, no carga office.js');
+});

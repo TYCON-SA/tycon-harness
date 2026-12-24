@@ -185,6 +185,20 @@ test('T11b SensitivePaths_AtajoDelConector_EsSensible @T-737: los dos lectores, 
   assert.deepStrictEqual([...ci].sort(), ['integrations/github/scripts/ci-fast-path.js', 'integrations/github/scripts/pr-quality-gate.js']);
 });
 
+test('T13 SensitivePaths_TablaDeLosPasos_PideConstancia @T-2235: la tabla de los pasos es sensible, en la máquina y en la CI: de ahí sale qué pasos no se apagan', () => {
+  assert.ok(saveOk.esSensible('skills/tycon-pipeline/scripts/lib/steps.json'), 'la tabla de los pasos es sensible');
+  assert.ok(!saveOk.esSensible('skills/tycon-pipeline/scripts/lib/steps.md'), 'otro archivo con el mismo nombre no cuenta');
+  const u = lab('pasos');
+  const w = (rel, texto) => { const f = path.join(u.repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto); };
+  w('scripts/lib/sensitive-paths.json', fs.readFileSync(LISTA, 'utf8'));
+  w('skills/tycon-pipeline/scripts/lib/steps.json', '{}\n');
+  w('skills/tycon-pipeline/scripts/lib/steps.md', 'nada\n');
+  u.git('add', '-A');
+  u.git('commit', '-qm', 'pasos');
+  const ci = comparar(u, ['skills/tycon-pipeline/scripts/lib/steps.json', 'skills/tycon-pipeline/scripts/lib/steps.md']);
+  assert.deepStrictEqual([...ci], ['skills/tycon-pipeline/scripts/lib/steps.json']);
+});
+
 test('T12 RequiereSensible_RutaArmada_PathJoin @T-574: cargar un archivo de firmas armando la ruta con path.join o path.resolve también cuenta, en la máquina y en la CI', () => {
   const si = [
     "const a = require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', 'approvals.js'));",

@@ -62,6 +62,18 @@
 
 const { parseEvidenceConfig, discoverRepoRoot } = require('./evidence-config.js');
 
+/**
+ * ¿Es este AC de pantalla? Es la regla de la matriz, que runtime-matrix.js toma de acá. `@pantalla` en su texto: sí.
+ * `@sin-pantalla`: no. Sin marca, el de la story: en una story que cablea interfaz todo AC es de pantalla, en una que no,
+ * ninguno. Con las dos marcas hay duda, y la duda es de pantalla.
+ */
+function esDePantalla(acText, storyEsUi) {
+  const t = String(acText || '');
+  if (/@pantalla\b/i.test(t)) return true;
+  if (/@sin-pantalla\b/i.test(t)) return false;
+  return !!storyEsUi;
+}
+
 const UI_FM_FILES_RE = /^\s*-\s*["']?[^"'\n]*\.(tsx|jsx|vue|svelte)\b/mi;
 const UI_FM_PATHS_RE = /front-?end|src\/app\/|src\/components\//i;
 const UI_BODY_RE = /tests\/e2e\/|Playwright E2E/;
@@ -460,8 +472,6 @@ function screenScope(content, repoRoot, { changed, batches } = {}) {
   const universo = new Set(sc.parseAcsFromSpec(content));
   for (const row of sc.parseTestsTable(content).rows) for (const n of row.acRefs) universo.add(n);
   const textos = sc.acTextsFromSpec(content, { maxChars: Infinity });
-  // La regla de la matriz se carga al llamar: runtime-matrix.js carga este módulo.
-  const { esDePantalla } = require('../runtime-matrix.js');
   if ([...universo].some((n) => !pendientes.has(n) && esDePantalla(textos[n], true))) return same;
   const blocked = bloqueadas.map((t) => t.name);
   const pantallas = Array.isArray(changed) ? changed.filter((f) => UI_EXT_RE.test(String(f)) || hit(String(f))) : [];
@@ -495,7 +505,6 @@ function screenScopeDeTanda(content, { story, same, medidas, conPantalla, change
   const universo = new Set(sc.parseAcsFromSpec(content));
   for (const row of sc.parseTestsTable(content).rows) for (const n of row.acRefs) universo.add(n);
   const textos = sc.acTextsFromSpec(content, { maxChars: Infinity });
-  const { esDePantalla } = require('../runtime-matrix.js');
   if ([...universo].some((n) => !ajenos.has(n) && esDePantalla(textos[n], true))) return same;
   if (changed.some((c) => UI_EXT_RE.test(String(c)) || hit(String(c)))) return same;
   const nombres = otras.map((t) => t.name);
@@ -555,6 +564,6 @@ function fileTouchesUi(rel, repoRoot, rule = 'ui', repoName = null) {
 }
 
 module.exports = {
-  storyTouchesUi, touchesUiParts, uiSignalDetail, proseDropNotice, applyScreenRule, screenScope, changedFiles, blockedScreenTouched, fileTouchesUi,
+  esDePantalla, storyTouchesUi, touchesUiParts, uiSignalDetail, proseDropNotice, applyScreenRule, screenScope, changedFiles, blockedScreenTouched, fileTouchesUi,
   UI_FM_FILES_RE, UI_FM_PATHS_RE, UI_BODY_RE,
 };
