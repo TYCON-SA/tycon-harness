@@ -16,10 +16,9 @@
 //     `skillRenames` (`outsideMatcher`). Un sintético nuevo en la lista blanca se reconoce solo;
 //     si la lista blanca no se puede leer, se dice por qué y lo de sólo afuera sigue como hallazgo;
 //   · y la otra mitad de la compatibilidad: un `add` que ese commit interno PUBLICA (un archivo nuevo en una
-//     carpeta pública, que la copia todavía no trae) también es «capa de otra versión». Qué publica el commit lo dice la
-//     clasificación del exportador (`whatShips`, la misma del freno de nombres), con la lista blanca, la tabla y el mapa
-//     de renombres de ESE commit leídos de git: sin exportar y sin escribir nada. Las listas privadas se leen en memoria
-//     y su contenido no sale en ningún mensaje. Si no se puede saber, la capa no es compatible («no pude mirar»).
+//     carpeta pública, que la copia todavía no trae) también es «capa de otra versión». Qué publica el commit lo dice
+//     quien llama (`publishable`); el arnés ya no clasifica lo que publica un commit interno, así que sin eso no se puede
+//     saber y la capa no es compatible («no pude mirar»).
 //   Un version.json sin `transformed` no deja calcular: sin la lista no hay forma de distinguir un ajuste del exportador
 //   de un cambio de otra versión. Mismos commits → misma lista, byte a byte (`serializeList`).
 //
@@ -222,39 +221,11 @@ function outsideMatcher({ internalDir, internalCommit = 'HEAD', publicOnly = DEF
 }
 
 /**
- * Qué publica un commit interno, sin exportar: la clasificación del exportador (`whatShips`) con la lista blanca,
- * la tabla y el mapa de renombres de ESE commit, leídos de git (la máquina los tiene en su clon de lectura). Devuelve una
- * función ruta interna → ruta en la copia (otra si el exportador la renombra), o null si no sale. Cuenta lo que sale
- * tal cual o traducido y lo que un paquete deja «pendiente» de la unión (en la copia, que es la unión de los paquetes
- * públicos, sale); no cuenta los sintéticos: lo que sale en esa ruta no es el archivo interno. Tira si no puede saberlo.
- */
-function exporterPublishable(dir, commit) {
-  const names = require(path.join(PUBLISHING, 'new-names.js'));
-  const exporter = require(path.join(PUBLISHING, 'export.js'));
-  const dirs = { arnes: dir, 'agent-skills': dir };
-  const read = names.blobReader(dirs);
-  const snap = names.snapshot(`el commit interno ${commit.slice(0, 7)}`, names.splitTree(names.commitTree(dir, commit)), { dirs, read });
-  const lista = names.parseJson(snap.listText, names.CONFIG.list);
-  const table = names.parseJson(snap.tableText, names.CONFIG.table);
-  const shipped = names.ships(snap, names.contextFor(snap, { lista, table, strict: true }));
-  return (p) => {
-    const source = names.sourceOfPath(p);
-    for (const pkg of shipped.packages) {
-      const key = pkg.keyOf(source, p);
-      const file = key && pkg.files.get(key);
-      if (file && (file.kind === 'copy' || file.kind === 'translation')) return key.slice(source.length + 1);
-      if (pkg.pending.some((x) => !x.ruta.includes('#') && exporter.coincide(x.ruta, `${source}/${p}`))) return p;
-    }
-    return null;
-  };
-}
-
-/**
  * El complemento: lo que hay que apilar sobre el público para tener el interno. No escribe nada.
  * Devuelve `{ ok, problem, reason, version, source, sources, entries, same, otherVersion, unpublished, onlyPublic }`;
  * `entries` va en orden por ruta, cada una `{ path, kind: add | overwrite, mode, blob, transform? }`. `otherVersion` son
  * todas las rutas que hacen «capa de otra versión»; `unpublished`, las de ellas que el interno publica y la copia no trae.
- * `publishable` (ruta interna → ruta en la copia, o null) dice qué publica el commit interno; sin él, el exportador.
+ * `publishable` (ruta interna → ruta en la copia, o null) dice qué publica el commit interno; sin él no se puede saber.
  * `onlyPublic.problem` dice por qué no se pudo leer qué agrega el exportador sólo a la copia (null si se pudo o no hizo
  * falta); `copyOnly` (patrones) lo da en vez de leerlo de la lista blanca del commit.
  */
@@ -291,11 +262,10 @@ function computeLayer({ internalDir, internalCommit = 'HEAD', publicDir, publicC
   // clasificación lee la lista blanca del commit, y una capa ya de otra versión no la necesita
   const adds = base.entries.filter((e) => e.kind === 'add');
   if (!base.otherVersion.length && adds.length) {
-    let publishes = publishable;
     try {
-      if (!publishes) publishes = exporterPublishable(internalDir, iCommit);
+      if (!publishable) throw new LayerError('el arnés ya no clasifica lo que publica un commit interno');
       for (const e of adds) {
-        const there = publishes(e.path);
+        const there = publishable(e.path);
         if (there && !published.has(there)) base.unpublished.push(e.path);
       }
     } catch (e) {

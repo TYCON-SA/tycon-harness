@@ -38,10 +38,9 @@
 #        es «no salen»; espejo: con dos copias el arnés sigue a `main`.
 #   GBH · harness.js lanza el aplicador con TYCON_HARNESS_GIT_BASH_HEALTH=1 en cada camino.
 #
-#   T8 · el commit de la capa lo elige la máquina: trae `main` del interno a su clon de
-#        lectura y toma el más nuevo compatible con la versión pública, sin pasar del piso de version.json; con la punta
-#        incompatible se queda y lo dice (también si la punta sólo agrega un archivo publicable que la copia no trae);
-#        sin ninguno, el mínimo con las horas; nunca escribe en ningún repo.
+#   T8 · `install --harness-clone` sobre la copia pública no apila la capa interna: el arnés ya no clasifica lo que
+#        publica un commit interno, así que ningún commit de main interno se puede dar por compatible. Sale 1 y lo dice,
+#        no deja la fuente de la capa en el estado y nunca escribe en ningún repo.
 #   T9 · `update` con dos fuentes: todas o ninguna, «sólo la capa», sin acceso al
 #        interno no mueve ninguna (en el tope y «sin red»), `--check` 0/3/2, `rollback` de las dos tras `gc --prune=now`,
 #        `TYCON_UPDATE=0` no toca la capa, y el clon de la persona queda idéntico; con el tope POR DEFECTO, el update
@@ -1036,24 +1035,6 @@ arbol_hash() { ( cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | tree_fil
 version_publica() { # version_publica <número> <piso>  — el version.json de la copia, con su lista de transformados
   printf '{ "version": "%s", "source": { "harness": "%s" }, "transformed": [ { "path": "guides/public.md", "transform": "toy-trim" } ] }\n' "$1" "$2"
 }
-publica() { # publica <número> <piso> [<ruta> <contenido>]  — una versión pública nueva en main del bare, sin push
-  local a="$LAB_AUTHOR_TREE"
-  version_publica "$1" "$2" > "$a/version.json"
-  [ -n "${3:-}" ] && printf '%s\n' "$4" > "$a/$3"
-  harness_lab_git "$a" add -A >/dev/null
-  harness_lab_git "$a" commit -q -m "versión $1" >/dev/null
-  harness_lab_git "$LAB_REMOTE_TREE" fetch -q "$a" +refs/heads/main:refs/heads/main >/dev/null 2>&1
-}
-interno() { # interno <ruta> <contenido> [<fecha>]  — un commit en main del interno, entrado al bare sin push; imprime su sha
-  mkdir -p "$(dirname "$INTERNAL/$1")"; printf '%s\n' "$2" > "$INTERNAL/$1"
-  harness_lab_git "$INTERNAL" add -A >/dev/null
-  if [ -n "${3:-}" ]; then GIT_AUTHOR_DATE="$3" GIT_COMMITTER_DATE="$3" harness_lab_git "$INTERNAL" commit -q -m "interno: $1" >/dev/null
-  else harness_lab_git "$INTERNAL" commit -q -m "interno: $1" >/dev/null; fi
-  harness_lab_git "$INTERNAL_REMOTE" fetch -q "$INTERNAL" +refs/heads/main:refs/heads/main >/dev/null 2>&1
-  harness_lab_git "$INTERNAL" rev-parse HEAD
-}
-capa() { estado "[s for s in d['sources'] if s.get('kind') == 'layer'][0]['$1']"; }
-ref_lectura() { harness_lab_git "$READ" rev-parse -q --verify "$1" 2>/dev/null; }
 UNTOUCHED=1
 mira() { # mira <subcomando…>  — corre harness (SALIDA, RC) y anota si tocó los dos bare o el .git del clon de la persona
   local b1 b2 p
@@ -1076,11 +1057,6 @@ capa_lab() { # capa_lab <dir>  — la máquina del equipo con la copia pública 
   local a="$LAB_AUTHOR_TREE" f
   mkdir -p "$a/skills/tycon-pipeline" "$a/agents" "$a/guides" "$a/scripts/tests/fixtures" "$a/scripts/setup"
   for f in layer-public-wins layer-public-only harness-tree-writers; do cp "$RAIZ/scripts/tests/fixtures/$f.json" "$a/scripts/tests/fixtures/"; done
-  # qué publica un commit interno lo dice la clasificación del exportador: sus guiones, y la lista blanca y la
-  # tabla de juguete, que el interno trae (la copia también: así son iguales, no agregados)
-  mkdir -p "$a/scripts/publishing"; cp "$RAIZ"/scripts/publishing/*.js "$a/scripts/publishing/"
-  cp "$RAIZ/scripts/tests/fixtures/layer-lab-allowlist.json" "$a/scripts/publishing/allowlist.json"
-  cp "$RAIZ/scripts/tests/fixtures/layer-lab-table.json" "$a/scripts/publishing/replacements.json"
   printf '# skill de juguete\n' > "$a/skills/tycon-pipeline/SKILL.md"; printf '# agente de juguete\n' > "$a/agents/lab.md"
   printf '# guía pública\n' > "$a/guides/public.md"; printf 'licencia de juguete\n' > "$a/LICENSE"
   printf '{ "remotes": ["%s"] }\n' "$LAB_REMOTE_TREE" > "$a/scripts/setup/public-remotes.json"
@@ -1117,9 +1093,9 @@ capa_lab() { # capa_lab <dir>  — la máquina del equipo con la copia pública 
   for f in "$LAB_REMOTE_TREE" "$INTERNAL_REMOTE"; do printf '#!/bin/sh\necho "rechazado: el laboratorio no acepta push" >&2\nexit 1\n' > "$f/hooks/pre-receive"; chmod +x "$f/hooks/pre-receive"; done
 }
 
-# ═══ T8 · LayerCommit_MachinePicksNewestCompatibleFromInternalMain_NeverTrusts_NeverWrites ═════════════════════
+# ═══ T8 · LayerInstall_CannotClassify_RefusesAndNeverWrites ═════════════════════
 if suite_part 4 && corre T8; then
-  echo "T8 · el commit de la capa: el más nuevo de main interno que es compatible"
+  echo "T8 · install --harness-clone no apila la capa interna"
   capa_lab "$BASE/t8"
   # el armado no deja un mantenimiento de git corriendo de fondo en un repo que T8 mide (ver capa_lab).
   # 🔴 Sin la configuración de los bare, la traza del push trae el `git maintenance run --auto` que lanzó el receive-pack.
@@ -1127,56 +1103,12 @@ if suite_part 4 && corre T8; then
     && ok "T8 el push del armado no lanza el mantenimiento de git en el bare (la huella de antes no se cruza con un reempaquetado)" \
     || mal "T8 el push del armado lanzó el mantenimiento de git en el bare, o no dejó traza: $(grep '"child_start"' "$BASE/t8/push-trace.json" 2>/dev/null | head -c 300)"
   mira install --yes --harness-clone "$INTERNAL"
-  [ "$RC" = 0 ] && ok "T8 install --harness-clone sobre la copia pública: 0" || mal "T8 install --harness-clone: rc $RC: $SALIDA"
-  [ "$(estado "d.get('source')")" = public ] && [ "$(capa kind)" = layer ] && [ "$(capa name)" = internal ] && [ "$(capa commit)" = "$I1" ] && [ "$(native_path "$(capa reference)")" = "$(native_path "$(cd "$INTERNAL" && pwd -P)")" ] \
-    && ok "T8 el estado: source public, la fuente internal (layer) en el commit del interno, con el clon de la persona de referencia" || mal "T8 estado tras install: source=$(estado "d.get('source')") $(estado "[s for s in d['sources'] if s.get('kind') == 'layer']")"
-  [ "$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>/dev/null)" = true ] && grep -qF "$(native_path "$(cd "$INTERNAL" && pwd -P)")/.git/objects" "$READ/objects/info/alternates" 2>/dev/null \
-    && ok "T8 el clon de lectura es --bare y tiene --reference al clon de la persona" || mal "T8 clon de lectura: bare=$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>&1) alternates=$(cat "$READ/objects/info/alternates" 2>&1)"
-  [ "$(ref_lectura refs/tycon/layer/2026.10.06.1)" = "$I1" ] && ok "T8 refs/tycon/layer/2026.10.06.1 (local, del clon de lectura) apunta al commit de la capa" || mal "T8 sin la ref de la capa: $(ref_lectura refs/tycon/layer/2026.10.06.1)"
-  [ -f "$LAB_TREE/tasks/plan.md" ] && grep -q 'el exportador saca' "$LAB_TREE/guides/public.md" && ok "T8 la capa quedó apilada (lo privado y el transformado entero)" || mal "T8 la capa no se apiló"
-  # (1) main interno avanza con un cambio privado: la capa avanza sola, sin versión pública nueva
-  I2="$(interno tasks/plan2.md '# otro plan privado')"
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I2" ] && [ -f "$LAB_TREE/tasks/plan2.md" ] && ok "T8 un cambio privado en main interno: la capa avanza a ese commit" || mal "T8 cambio privado: rc $RC capa=$(capa commit) (I2 $I2): $SALIDA"
-  case "$SALIDA" in *"capa ${I1:0:7} → ${I2:0:7}"*) ok "T8 …y lo dice: «capa ${I1:0:7} → ${I2:0:7}»" ;; *) mal "T8 sin la línea de la capa: $SALIDA" ;; esac
-  [ "$(ref_lectura refs/tycon/layer/2026.10.06.1)" = "$I2" ] && ok "T8 …la ref local de esa versión lo apunta" || mal "T8 ref de la capa: $(ref_lectura refs/tycon/layer/2026.10.06.1) (I2 $I2)"
-  # (1b) un archivo NUEVO publicable en main interno (en guides/, sin tocar ningún archivo público) y sin versión pública
-  # nueva: tampoco es compatible — la capa se queda en el último compatible y lo dice
-  I2B="$(interno guides/nueva.md '# una guía nueva, pública')"
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I2" ] && [ ! -e "$LAB_TREE/guides/nueva.md" ] && ok "T8 un archivo nuevo publicable sin versión pública: la capa se queda en ${I2:0:7} y no lo apila como agregado" || mal "T8 archivo nuevo publicable: rc $RC capa=$(capa commit) (I2 $I2, I2B $I2B): $SALIDA"
-  case "$SALIDA" in *"capa en ${I2:0:7}: main interno trae un cambio publicable que el público todavía no tiene"*) ok "T8 …y lo dice con el texto del AC" ;; *) mal "T8 archivo nuevo: no dice que se quedó: $SALIDA" ;; esac
-  # (2) un cambio publicable en main interno sin versión pública nueva: se queda en el último compatible y lo dice
-  I3="$(interno README.md 'un cambio publicable')"
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I2" ] && ! grep -q 'un cambio publicable' "$LAB_TREE/README.md" && ok "T8 un cambio publicable sin versión pública: la capa se queda en ${I2:0:7} (nunca usa la punta sin comprobarla)" || mal "T8 publicable: rc $RC capa=$(capa commit): $SALIDA"
-  case "$SALIDA" in *"capa en ${I2:0:7}: main interno trae un cambio publicable que el público todavía no tiene"*) ok "T8 …y lo dice con el texto del AC" ;; *) mal "T8 no dice que se quedó: $SALIDA" ;; esac
-  # (3) llega la versión pública con ese cambio (piso I3) y main interno trae uno privado más: avanzan los dos
-  I4="$(interno tasks/plan3.md '# plan privado tres')"
-  printf '%s\n' '# una guía nueva, pública' > "$LAB_AUTHOR_TREE/guides/nueva.md"   # la versión 2 trae también la guía nueva (1b)
-  publica 2026.10.06.2 "$I3" README.md 'un cambio publicable'
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I4" ] && grep -q 'un cambio publicable' "$LAB_TREE/README.md" && [ "$(head_de "$LAB_TREE")" = "$(harness_lab_remote_head main)" ] \
-    && ok "T8 llega la versión: el público avanza y la capa con él, a la punta compatible" || mal "T8 llega la versión: rc $RC capa=$(capa commit) (I4 $I4): $SALIDA"
-  [ "$(ref_lectura refs/tycon/layer/2026.10.06.2)" = "$I4" ] && ok "T8 …refs/tycon/layer/2026.10.06.2 lo apunta" || mal "T8 ref de la versión 2: $(ref_lectura refs/tycon/layer/2026.10.06.2)"
-  # (4) la versión 3 se armó sobre I5 y main interno sólo trae después commits incompatibles: el mínimo, con las horas
-  I5="$(interno README.md 'segundo cambio publicable' 2026-10-07T00:00:00Z)"
-  publica 2026.10.06.3 "$I5" README.md 'segundo cambio publicable'
-  I6="$(interno README.md 'tercer cambio publicable' 2026-10-08T06:00:00Z)"
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I5" ] && grep -q 'segundo cambio publicable' "$LAB_TREE/README.md" && ok "T8 sólo commits incompatibles detrás del piso: la capa queda en el piso de version.json (${I5:0:7})" || mal "T8 todo incompatible: rc $RC capa=$(capa commit) (I5 $I5, I6 $I6): $SALIDA"
-  [ "$(estado "(d['layer'] or {}).get('minimum')")" = True ] && [ "$(estado "(d['layer'] or {}).get('lag_hours')")" = 30 ] && ok "T8 …con layer.minimum y lag_hours 30 en el estado" || mal "T8 layer del estado: $(estado "d.get('layer')")"
-  case "$SALIDA" in *"capa al mínimo: 30 horas detrás de main interno"*) ok "T8 …y lo dice con las horas" ;; *) mal "T8 no dice el mínimo: $SALIDA" ;; esac
-  [ "$(capa commit)" != "$I6" ] && ! grep -q 'tercer cambio' "$LAB_TREE/README.md" && ok "T8 el commit incompatible nunca se usó" || mal "T8 se usó un commit incompatible"
-  # (5) la versión 4 trae ese cambio y la capa sale del mínimo; la vuelta atrás a la
-  # versión 3 vuelve a la capa al mínimo, y la marca y las horas vuelven con ella
-  publica 2026.10.06.4 "$I6" README.md 'tercer cambio publicable'
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I6" ] && [ "$(estado "(d['layer'] or {}).get('minimum')")" = False ] && ok "T8 la versión 4: la capa en la punta, sin la marca del mínimo" || mal "T8 versión 4: rc $RC capa=$(capa commit) (I6 $I6) layer=$(estado "d.get('layer')"): $SALIDA"
-  mira rollback
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I5" ] && [ "$(estado "(d['layer'] or {}).get('minimum')")" = True ] && [ "$(estado "(d['layer'] or {}).get('lag_hours')")" = 30 ] \
-    && ok "T8 rollback a una capa que estaba al mínimo: layer.minimum y las 30 horas vuelven con ella" || mal "T8 rollback al mínimo: rc $RC capa=$(capa commit) (I5 $I5) layer=$(estado "d.get('layer')"): $SALIDA"
-  [ "$UNTOUCHED" = 1 ] && ok "T8 ningún comando escribió en los dos bare (el interno y el público) ni en el clon de la persona" || mal "T8 algún comando escribió en un repo ajeno"
+  [ "$RC" = 1 ] && ok "T8 install --harness-clone sobre la copia pública: 1" || mal "T8 install --harness-clone: rc $RC: $SALIDA"
+  case "$SALIDA" in *"la capa privada no se pudo preparar"*"no pude saber qué publica el commit interno"*"ya no clasifica"*) ok "T8 …y dice que no puede saber qué publica el interno" ;;
+    *) mal "T8 install --harness-clone no dice por qué no apila: $SALIDA" ;; esac
+  [ "$(estado "any(s.get('kind') == 'layer' for s in d.get('sources') or [])" 2>/dev/null)" != True ] && [ ! -e "$LAB_TREE/tasks/plan.md" ] \
+    && ok "T8 …sin la fuente de la capa en el estado ni lo privado en el árbol" || mal "T8 quedó la capa: $(estado "d.get('sources')" 2>&1)"
+  [ "$UNTOUCHED" = 1 ] && ok "T8 install no escribió en los dos bare (el interno y el público) ni en el clon de la persona" || mal "T8 algún comando escribió en un repo ajeno"
 fi
 
 # ═══ T39L · StartupUpdate_Detached_KilledMidway_NextStartTakesOverAndUpdates_NoInteractiveLogin ══

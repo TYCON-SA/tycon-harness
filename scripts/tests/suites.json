@@ -4340,49 +4340,9 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
+      "__nota": "Los lectores que quedan en scripts/publishing/export.js (los usan la verificación diaria, el pedido de su token y los frenos de nombres): objetos por tandas, el nombre del repo público y sus excepciones, y que corrido a mano sale 2.",
       "raiz": "arnes",
-      "ruta": "tests/export.p1.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "Parte 2 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
-      "raiz": "arnes",
-      "ruta": "tests/export.p2.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "Parte 3 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
-      "raiz": "arnes",
-      "ruta": "tests/export.p3.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "Parte 4 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
-      "raiz": "arnes",
-      "ruta": "tests/export.p4.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "story 8.7 (tanda A): las funciones puras de la copia pública (bloques internos, enlaces, rutas del README, atribuciones, el renombre de una skill y la poda de terceros), sin git ni disco.",
-      "raiz": "arnes",
-      "ruta": "tests/public-copy.test.js",
+      "ruta": "tests/export.test.js",
       "requiere": []
     },
     {
@@ -6793,14 +6753,6 @@
       "__nota": "2026-10-02: qué suites corre el control de cada cambio en Azure (scripts/ci/suites-for-change.js) — las que declaran gate_only_when_touching corren sólo si el cambio toca su carpeta o la suite misma; sin lista de cambios, corre todo.",
       "raiz": "arnes",
       "ruta": "tests/suites-for-change.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
-      "__nota": "story 8.12, tanda R8 (T50): las dos tablas de guides/maintaining/mirror-publishing.md («Qué entra» y «Exclusiones fijas») contra el --explain del exportador — cada entrada de primer nivel una vez con su decisión, los globs de adentro cubiertos en las dos direcciones, las exclusiones fijas una a una con su marca de «clase» y la fila que anuncia las de nombre viejo.",
-      "raiz": "arnes",
-      "ruta": "tests/publishing-guide-tables.test.js",
       "requiere": [
         "agent-skills"
       ]

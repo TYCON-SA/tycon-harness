@@ -174,11 +174,11 @@ _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
 _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
-**Qué es:** El exportador de la copia pública: arma en una carpeta local una copia sin nombres reales, a partir de los objetos de git. No publica.
+**Qué es:** Lo que quedó del exportador de la copia pública: los lectores de los objetos de git y del nombre del repo público. Ya no arma copias ni clasifica; corrido a mano sale 2.
 
-**Por qué existe:** Los repos internos siguen siendo la fuente y la historia no se puede publicar. Copia sólo lo que cubre `allowlist.json` y reemplaza nombres reales por anónimos según `replacements.json`.
+**Por qué existe:** La verificación diaria, el pedido de su token y los frenos de nombres leen igual el árbol de un commit y el nombre del repo público, de un solo lugar.
 
-**Quién la usa:** `mirror.js` y la CI del repo público.
+**Quién la usa:** `mirror.js`, `github-app-token.js` y los frenos de nombres.
 
 **Dónde se prueba:** `scripts/tests/export.test.js`
 

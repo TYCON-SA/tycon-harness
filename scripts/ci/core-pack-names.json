@@ -80,7 +80,6 @@
     "scripts/production/guard-libs/lib/repos-root.js": 8,
     "scripts/publishing/allowlist.json": 1,
     "scripts/publishing/detector.js": 1,
-    "scripts/publishing/export.js": 1,
     "scripts/setup/engram-rescue-unexported.js": 4,
     "scripts/setup/hooks-list.json": 4,
     "scripts/site/demo/data.js": 2,

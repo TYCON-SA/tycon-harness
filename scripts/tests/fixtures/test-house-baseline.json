@@ -88,7 +88,6 @@
     "scripts/tests/evidence-key-collision.test.sh",
     "scripts/tests/exam-maintainers-cases.test.js",
     "scripts/tests/example-pack.test.js",
-    "scripts/tests/export.test.js",
     "scripts/tests/extension-notices.test.js",
     "scripts/tests/external-pr.test.js",
     "scripts/tests/failed-query-connectors.test.js",

@@ -14,9 +14,9 @@
  *     agrega sólo a la copia (`synthetic`, `generated`, `skillRenames`);
  *   · un version.json sin `transformed` no deja calcular (exit 1, con el motivo);
  *   · un archivo NUEVO que el interno publica (en una carpeta pública) y la copia no trae también es «capa de otra
- *     versión»: qué publica el interno lo dice el exportador de juguete con su lista de rutas que
- *     deja afuera (`publishableBy`); la línea de comandos usa la clasificación del exportador de verdad, con la lista
- *     blanca de juguete que el interno trae (fixtures/layer-lab-allowlist.json);
+ *     versión»: qué publica el interno lo dice quien llama (acá, el exportador de juguete con su lista de rutas que
+ *     deja afuera, `publishableBy`). Sin quién lo diga —la línea de comandos, la instalación— y con agregados, la capa
+ *     dice «no pude saber qué publica el commit interno» y no se apila;
  *   · mismos commits → misma lista, byte a byte.
  * En Node a propósito: corre igual en el agente Windows.
  *
@@ -244,13 +244,12 @@ test('T3 Layer_ComplementByBlobs_TransformedOnlyFromVersionJson_PublicWins_Publi
     assert.strictEqual(both.ok, true, both.reason);
     assert.deepStrictEqual(both.entries.filter((e) => e.kind === 'add' && e.path.startsWith('guides/')).map((e) => e.path),
       ['guides/guide-update-proposals.md', 'guides/nueva.md', 'guides/otra-privada.md']);
-    // la línea de comandos: la clasificación del exportador de verdad, con la lista blanca de juguete de ese commit
+    // la línea de comandos no tiene quién le diga qué publica el commit interno: lo dice y no apila
     const out = path.join(LAB, 'lista-c3.json');
     const cli = layerCli(['compute', '--internal', INTERNAL, '--internal-commit', C3, '--public', PUBLIC.dir, '--public-commit', PUBLIC.commit, '--out', out]);
     assert.strictEqual(cli.rc, 1, cli.out + cli.err);
-    assert.match(cli.out + cli.err, /capa de otra versión/);
-    assert.match(cli.out + cli.err, /guides\/nueva\.md/);
-    assert.ok(!fs.existsSync(out), 'con «otra versión» no deja una lista para apilar');
+    assert.match(cli.out + cli.err, /no pude saber qué publica el commit interno [0-9a-f]{7}[^\n]*la capa no se apila/);
+    assert.ok(!fs.existsSync(out), 'sin saber qué publica no deja una lista para apilar');
   });
 
   await t.test('overwrite sólo por version.json: transformado y no declarado es «otra versión»; sin transformed no calcula', () => {
@@ -274,13 +273,14 @@ test('T3 Layer_ComplementByBlobs_TransformedOnlyFromVersionJson_PublicWins_Publi
     const a = L.serializeList(L.computeLayer(base));
     const b = L.serializeList(L.computeLayer(base));
     assert.strictEqual(a, b);
-    const o1 = path.join(LAB, 'lista-1.json'); const o2 = path.join(LAB, 'lista-2.json');
-    for (const o of [o1, o2]) {
-      const cli = layerCli(['compute', '--internal', INTERNAL, '--internal-commit', C1, '--public', PUBLIC.dir, '--public-commit', PUBLIC.commit, '--out', o]);
-      assert.strictEqual(cli.rc, 0, cli.out + cli.err);
-    }
-    assert.ok(fs.readFileSync(o1).equals(fs.readFileSync(o2)), 'las dos listas difieren');
-    assert.strictEqual(fs.readFileSync(o1, 'utf8'), a, 'la lista de la línea de comandos es la de la función');
+    // la línea de comandos, con agregados y sin quién le diga qué publica el interno: la misma respuesta las dos veces,
+    // sin lista
+    const o1 = path.join(LAB, 'lista-1.json');
+    const said = [1, 2].map(() => layerCli(['compute', '--internal', INTERNAL, '--internal-commit', C1, '--public', PUBLIC.dir, '--public-commit', PUBLIC.commit, '--out', o1]));
+    for (const cli of said) assert.strictEqual(cli.rc, 1, cli.out + cli.err);
+    assert.strictEqual(said[0].err, said[1].err);
+    assert.match(said[0].err, /la capa no se apila/);
+    assert.ok(!fs.existsSync(o1), 'no deja una lista para apilar');
     const parsed = JSON.parse(a);
     assert.deepStrictEqual(paths(parsed.entries), [...paths(parsed.entries)].sort(), 'en orden por ruta');
   });

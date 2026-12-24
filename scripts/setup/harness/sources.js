@@ -375,8 +375,8 @@ function collidingUntracked(dir, ref, env) {
 }
 const zlist = (s) => String(s || '').split('\0').filter(Boolean);
 /** La clave con la que se comparan dos rutas: iguala la caja y la forma Unicode (NFC/NFD, «ſ»/«s»). El disco de Mac y el
- *  de Windows no las distinguen: `Notes.md` y `notes.md` son ahí el MISMO archivo. Es el criterio de `caseCollisions` del
- *  exportador (`scripts/publishing/export.js`), copiado: este módulo corre desde la copia fija y no puede requerirlo. */
+ *  de Windows no las distinguen: `Notes.md` y `notes.md` son ahí el MISMO archivo. Sin dependencias de afuera de su carpeta:
+ *  este módulo corre desde la copia fija. */
 const foldPath = (p) => String(p).normalize('NFC').toUpperCase().toLowerCase();
 /**
  * De las rutas sin seguir (`untracked`, como las lista `git ls-files --others`), las que CHOCAN con una ruta que la

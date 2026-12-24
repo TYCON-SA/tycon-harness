@@ -400,8 +400,9 @@ rm -rf "$T"
 
 # ── C-13..C-15 · el freno de nombres nuevos, disparado por git de verdad (T22-T24) ──
 fi   # ── lo que sigue lo usan las dos partes: queda fuera de los bloques ──
-# El arnés de laboratorio lleva el freno y una configuración SINTÉTICA (AcmeCorp→Ceibo): nunca la
-# lista ni la tabla reales. agent-skills de laboratorio al lado (TYCON_SKILLS_DIR), con un paquete.
+# El arnés de laboratorio tiene la forma publicada (trae scripts/setup/public-remotes.json y ninguna lista propia) y el
+# freno mira con una lista SINTÉTICA fuera del repo (TYCON_PUBLISH_DENYLIST): nunca la real. agent-skills de laboratorio
+# al lado (TYCON_SKILLS_DIR), con un paquete.
 # La ruta vieja de un archivo mudado, del mapa (nunca escrita acá); sin mapa (la copia pública), nada.
 old_path_of() {   # $1 = la ruta nueva
   node -e 'try { const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).entries
@@ -424,11 +425,13 @@ montar_nombres() {   # $1=T — montar + el freno + su configuración + un agent
   local T="$1"
   montar "$T"
   mkdir -p "$T/repo/scripts/publishing" "$T/repo/guides" "$T/skills/packs/clientes" "$T/skills/skills/tycon-x"
-  # el freno, el exportador y el detector, en su carpeta
-  copy_publishing "$T" new-names.js export.js public-copy.js detector.js
+  # el freno, el exportador y el detector, en su carpeta; la señal de la forma publicada
+  copy_publishing "$T" new-names.js export.js detector.js
+  printf '%s\n' '{"remotes":["https://example.com/lab/harness"]}' > "$T/repo/scripts/setup/public-remotes.json"
+  # en la forma publicada la lista la busca el freno antes de publicar: va con el freno, como en el árbol
+  mkdir -p "$T/repo/scripts/hooks"; cp "$RAIZ/scripts/hooks/public-push-guard.js" "$T/repo/scripts/hooks/public-push-guard.js"
   printf '%s\n' '{"packages":{"nucleo":{"arnes":{"in":["guides/**","scripts/**",".githooks/**"],"out":[]},"agent-skills":{"in":["skills/tycon-*/**",".githooks/**"],"out":[{"glob":"packs/**","reason":"prueba"}]}}}}' > "$T/repo/scripts/publishing/allowlist.json"
-  printf '%s\n' '{"terminos":[{"patron":"AcmeCorp","categoria":"cliente","palabra":true}]}' > "$T/repo/scripts/publishing/denylist.json"
-  printf '%s\n' '{"pares":[{"real":"AcmeCorp","categoria":"cliente","palabra":true,"formas":[{"texto":"AcmeCorp","anonimo":"Ceibo"}]}],"afuera":[]}' > "$T/repo/scripts/publishing/replacements.json"
+  printf '%s\n' '{"terminos":[{"patron":"AcmeCorp","categoria":"cliente","palabra":true}]}' > "$T/lista.json"
   printf '# Guía\n\nUna línea.\n' > "$T/repo/guides/x.md"
   ( cd "$T/repo" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "el freno y su configuración" )
   printf '%s\n' '{"name":"clientes","reviewers":[]}' > "$T/skills/packs/clientes/pack.json"
@@ -438,7 +441,7 @@ montar_nombres() {   # $1=T — montar + el freno + su configuración + un agent
 }
 commitear_nombres() {   # $1=T $2=mensaje $3...=opciones de git commit — con la cadena real y el agent-skills del laboratorio
   local T="$1" msg="$2"; shift 2
-  ( fake_home_create "$T/casa" && cd "$T/repo" && TYCON_SKILLS_DIR="$T/skills" \
+  ( fake_home_create "$T/casa" && cd "$T/repo" && TYCON_SKILLS_DIR="$T/skills" TYCON_PUBLISH_DENYLIST="$T/lista.json" \
       git -c core.hooksPath="$T/hooks-globales" -c user.email=b@b -c user.name=b commit -q "$@" -m "$msg" ) > "$T/out.txt" 2>&1
   echo $?
 }
@@ -448,8 +451,8 @@ if suite_part 1; then   # ── sigue la parte 1 ──
 T=$(mktemp -d); montar_nombres "$T"; ANTES=$(cuantos "$T")
 printf '# Guía\n\nUna línea.\nLo usa AcmeCorp.\n' > "$T/repo/guides/x.md"; ( cd "$T/repo" && git add guides/x.md )
 RC=$(commitear_nombres "$T" "un nombre nuevo")
-if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q 'guides/x.md:4' "$T/out.txt" && grep -q '«Ceibo»' "$T/out.txt"; then
-  ok "C-13 T22 GitHook_Harness_NewName_CommitNotCreated: un nombre nuevo en lo que se publica, el commit NO se crea (y dice dónde y el nombre inventado)"
+if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q 'guides/x.md:4' "$T/out.txt"; then
+  ok "C-13 T22 GitHook_Harness_NewName_CommitNotCreated: un nombre nuevo en lo que se publica, el commit NO se crea (y dice dónde)"
 else
   mal "C-13 T22 exit $RC · commits ${ANTES}→$(cuantos "$T") — el commit entró o no dijo dónde"; sed -n '1,12p' "$T/out.txt"
 fi
@@ -482,21 +485,24 @@ fi
 rm -rf "$T"
 
 # C-15 · T24 GitHook_AgentSkills_NewNameWithoutHarnessOrScript — el pre-commit de agent-skills llama al freno del arnés:
-# con el freno, no se crea; sin el arnés o con un arnés atrasado (sin el guion), avisa fuerte y deja pasar.
+# con el freno, lo que el freno no deja pasar no se crea (un arnés con perfil del equipo que no es la forma publicada:
+# «no pude mirar»); sin el arnés o con un arnés atrasado (sin el guion), avisa fuerte y deja pasar.
 if [ -f "$AS_HOOK" ]; then
   T=$(mktemp -d); montar_nombres "$T"
   mkdir -p "$T/skills/.githooks"; cp "$AS_HOOK" "$T/skills/.githooks/pre-commit"; chmod +x "$T/skills/.githooks/pre-commit"
   ( cd "$T/skills" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m hook )
   commitear_skills() {   # $1=T $2=TYCON_GUIDES_DIR $3=mensaje
-    ( fake_home_create "$1/casa" && cd "$1/skills" && TYCON_GUIDES_DIR="$2" TYCON_SKILLS_DIR="$1/skills" git -c core.hooksPath="$1/hooks-globales" -c user.email=b@b -c user.name=b commit -q -m "$3" ) > "$1/out.txt" 2>&1
+    ( fake_home_create "$1/casa" && cd "$1/skills" && TYCON_GUIDES_DIR="$2" TYCON_SKILLS_DIR="$1/skills" TYCON_PUBLISH_DENYLIST="$1/lista.json" git -c core.hooksPath="$1/hooks-globales" -c user.email=b@b -c user.name=b commit -q -m "$3" ) > "$1/out.txt" 2>&1
     echo $?
   }
   cuantos_skills() { git -C "$1/skills" rev-list --count HEAD; }
   ANTES=$(cuantos_skills "$T")
   printf '# Skill\n\nLo usa AcmeCorp.\n' > "$T/skills/skills/tycon-x/SKILL.md"; ( cd "$T/skills" && git add -A )
+  printf '%s\n' '{"__doc":"perfil de laboratorio"}' > "$T/repo/perfil-equipo.json"
   RC=$(commitear_skills "$T" "$T/repo" "un nombre nuevo en agent-skills")
-  if [ "$RC" != "0" ] && [ "$(cuantos_skills "$T")" = "$ANTES" ] && grep -q 'skills/tycon-x/SKILL.md:3' "$T/out.txt"; then
-    ok "C-15 T24 GitHook_AgentSkills_NewNameWithoutHarnessOrScript: con el freno del arnés, el commit de agent-skills NO se crea"
+  rm -f "$T/repo/perfil-equipo.json"
+  if [ "$RC" != "0" ] && [ "$(cuantos_skills "$T")" = "$ANTES" ] && grep -q 'no pude mirar' "$T/out.txt"; then
+    ok "C-15 T24 GitHook_AgentSkills_NewNameWithoutHarnessOrScript: con el freno del arnés, lo que no deja pasar no se crea en agent-skills"
   else
     mal "C-15 T24 exit $RC · commits ${ANTES}→$(cuantos_skills "$T") — el commit entró"; sed -n '1,12p' "$T/out.txt"
   fi
@@ -526,16 +532,14 @@ fi   # ── lo que sigue lo usan las dos partes: queda fuera de los bloques �
 
 # ── C-16..C-24 · el freno de nombres nuevos en castellano, disparado por git de verdad (T6-T13, T15) ──
 # El laboratorio es el de C-13 más el freno nuevo, la lista REAL de palabras (scripts/lib/spanish-words.json, que
-# `montar` copia con scripts/lib) y un perfil de laboratorio (modo equipo: lo que sale lo decide la lista blanca). Los
+# `montar` copia con scripts/lib), en la forma publicada: todo lo del repo cuenta como que sale. Los
 # nombres castellanos de los casos se arman partidos (`co""pia`): este archivo sale en la copia pública y el freno lo
 # mira como a cualquier ejecutable. En los archivos del laboratorio quedan literales.
 montar_castellano() {   # $1=T
   local T="$1"
   montar_nombres "$T"
-  # con el perfil del equipo el pre-commit exige también el control de historia interna (sin el
-  # guion, en un clon del equipo, el commit no se crea); va con su configuración
+  # el control de historia interna va con su configuración, como en el arnés
   copy_publishing "$T" spanish-names.js internal-history.js internal-history.json
-  printf '%s\n' '{"__doc":"perfil de laboratorio"}' > "$T/repo/perfil-equipo.json"
   printf '%s\n' '{"packages":{"nucleo":{"arnes":{"in":["guides/**","scripts/**",".githooks/**"],"out":[]},"agent-skills":{"in":["skills/tycon-*/**"],"out":[{"glob":"packs/**","reason":"prueba"}]}}}}' > "$T/repo/scripts/publishing/allowlist.json"
   printf 'const x = 1;\n' > "$T/repo/scripts/english-tool.js"
   ( cd "$T/repo" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "el freno en castellano" )
@@ -658,8 +662,8 @@ if [ "$RC" = "0" ] && [ "$(cuantos "$MERGE_LAB")" -gt "$ANTES" ]; then ok "C-19 
 else mal "C-19 T9 el merge fue frenado (exit $RC)"; sed -n '1,12p' "$MERGE_LAB/out.txt"; fi
 rm -rf "$MERGE_LAB"
 
-# C-20 · T10 SpanishNames_CannotLook_Off_OtherRepo — sin la lista sale 2; apagado pasa, lo dice y deja constancia;
-# sin agent-skills avisa fuerte y pasa
+# C-20 · T10 SpanishNames_CannotLook_Off_OtherRepo — sin la lista sale 2; apagado pasa, lo dice y deja constancia. (En
+# la forma publicada las skills viven en el mismo repo: un commit del arnés no busca otro, y no hay aviso que esperar.)
 T=$(mktemp -d); montar_castellano "$T"
 ( cd "$T/repo" && git rm -q scripts/lib/spanish-words.json && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "sin la lista" )
 printf 'const x = 2;\n' > "$T/repo/scripts/english-tool.js"; ( cd "$T/repo" && git add -A )
@@ -682,24 +686,11 @@ if [ "$RC" = "0" ] && [ "$(cuantos "$T")" = "$((ANTES + 1))" ] && grep -q 'APAGA
 else
   mal "C-20 T10 apagado: exit $RC, commits ${ANTES}→$(cuantos "$T")"; sed -n '1,10p' "$T/out.txt"
 fi
-printf 'const x = 3;\n' > "$T/repo/scripts/english-tool.js"; ( cd "$T/repo" && git add -A )
-ANTES=$(cuantos "$T")
-RC=$( ( fake_home_create "$T/casa" && cd "$T/repo" && TYCON_SKILLS_DIR="$T/no-hay-skills" TYCON_NEW_NAMES=0 \
-  git -c core.hooksPath="$T/hooks-globales" -c user.email=b@b -c user.name=b commit -q -m "sin agent-skills" ) > "$T/out.txt" 2>&1; echo $? )
-if [ "$RC" = "0" ] && [ "$(cuantos "$T")" = "$((ANTES + 1))" ] && grep -q 'nombres en castellano: no encontré agent-skills' "$T/out.txt"; then
-  ok "C-20 T10 sin agent-skills: avisa fuerte y el commit entra"
-else
-  mal "C-20 T10 sin agent-skills: exit $RC, commits ${ANTES}→$(cuantos "$T")"; sed -n '1,10p' "$T/out.txt"
-fi
 rm -rf "$T"
 
-# C-21 · T11 (modo público, en laboratorio) — un repo con la forma de la copia: sin perfil del equipo ni listas privadas.
-# Todo lo del repo «sale»; frena lo nuevo en castellano y nunca sale 2 por la configuración que falta. La misma prueba
-# sobre la copia REAL del núcleo está en export-real.test.sh (T11): el exportador no se deja correr sobre un
-# laboratorio sin los archivos de sus exclusiones fijas.
+# C-21 · T11 (modo público, en laboratorio) — un repo con la forma publicada: sin perfil del equipo ni listas privadas.
+# Todo lo del repo «sale»; frena lo nuevo en castellano y nunca sale 2 por la configuración que falta.
 T=$(mktemp -d); montar_castellano "$T"
-( cd "$T/repo" && git rm -q perfil-equipo.json scripts/publishing/denylist.json scripts/publishing/replacements.json \
-  && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "con la forma de la copia pública" )
 printf 'const y = process.argv.includes("%s");\n' "$C_OPT" > "$T/repo/scripts/english-tool.js"; git -C "$T/repo" add -A
 ( cd "$T/repo" && HOME="$T/casa" USERPROFILE="$T/casa" node scripts/publishing/spanish-names.js --repo . ) > "$T/p1.txt" 2>&1; RC1=$?
 printf 'const y = 4;\n' > "$T/repo/scripts/english-tool.js"; git -C "$T/repo" add -A
@@ -740,8 +731,9 @@ elif [ -d "$SK_REAL/skills" ]; then
   W=$(mktemp -d); rmdir "$W"
   git -C "$RAIZ" worktree add -q --detach "$W" HEAD
   for f in scripts/publishing/spanish-names.js scripts/lib/spanish-words.json scripts/tests/spanish-names.test.js scripts/publishing/new-names.js \
-           scripts/tests/githook-livefire.test.sh scripts/tests/export-real.test.sh scripts/publishing/export.js scripts/publishing/public-copy.js; do
-    [ -f "$RAIZ/$f" ] || continue   # la copia pública no trae todo (exportador-real es del interno)
+           scripts/tests/githook-livefire.test.sh scripts/publishing/export.js scripts/ci/check-publishable-tree.js \
+           scripts/publishing/internal-history.js; do
+    [ -f "$RAIZ/$f" ] || continue   # la copia pública no trae todo
     mkdir -p "$W/$(dirname "$f")"; cp "$RAIZ/$f" "$W/$f"
   done
   git -C "$W" add -A
@@ -991,76 +983,19 @@ else
   rm -rf "$T"
 fi
 
-# ── C-29 · T36 R5_Probe_MovedPrivateGuideWithoutGlob_CommitNotCreated ──────────────────
-# Una guía privada que el exportador deja afuera por su NOMBRE de archivo (una exclusión fija con comodín en guides/): si
-# se la mueve con su reemplazo atrás y SIN tocar el glob, su contenido pasa a salir en la copia. Dos redes: la primera
-# (la exportación sale 2, «exclusión fija sin archivo») la cubre export.test.js; ésta es la segunda, la del commit:
-# new-names.js frena porque lo que sale estrena un nombre de la lista de denegación. Laboratorio: la lista es la
-# sintética de montar_nombres (AcmeCorp→Ceibo), nunca la real; la exclusión fija sale del export.js del arnés, nunca
-# escrita acá, y el export.js del laboratorio es ése, sin tocar. El espejo: renombrarla dentro de lo que cubre el glob
-# entra (una cadena que rechaza todo también está rota, y prueba que el contenido de base de verdad no salía).
-FIJA="$(node -e 'const { EXCLUIDOS_SIEMPRE } = require(process.argv[1]);
-  const fijas = EXCLUIDOS_SIEMPRE.filter((x) => x.fuente === "arnes" && !x.clase && /^guides\/(?:[^/*]+\/)*[^/*]*\*[^/*]*\.md$/.test(x.glob));
-  const x = fijas.find((y) => y.glob.startsWith("guides/decisions/")) || fijas[0]; console.log(x ? x.glob : "");' \
-  "$RAIZ/scripts/publishing/export.js" 2>/dev/null)"
-if [ -z "$FIJA" ]; then
-  mal "C-29 T36 no encontré en export.js una exclusión fija por nombre de archivo en guides/ (con comodín): el caso no tiene qué mover"
-else
-  PRIV="${FIJA/\*/lab-a}"; PRIV2="${FIJA/\*/lab-b}"; MOV="guides/lab-moved/$(basename "$PRIV2")"
-  T=$(mktemp -d); montar_nombres "$T"
-  mkdir -p "$T/repo/$(dirname "$PRIV")"
-  printf '# Inventario de laboratorio\n\nLo usa AcmeCorp.\n' > "$T/repo/$PRIV"
-  ( cd "$T/repo" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "la guía privada, afuera por su nombre" )
-  # el espejo: renombrada dentro de lo que cubre el glob, sigue afuera → entra
-  ANTES=$(cuantos "$T")
-  ( cd "$T/repo" && git mv "$PRIV" "$PRIV2" )
-  RC=$(commitear_nombres "$T" "renombrada dentro del glob")
-  if [ "$RC" = "0" ] && [ "$(cuantos "$T")" = "$((ANTES + 1))" ]; then
-    ok "C-29 T36 el espejo: renombrada dentro de lo que cubre la exclusión fija, el commit entra"
-  else
-    mal "C-29 T36 el espejo: renombrada dentro del glob fue frenada (exit $RC)"; sed -n '1,12p' "$T/out.txt"
-  fi
-  # el caso: movida fuera del glob, con su reemplazo .md en la ruta vieja y el glob sin tocar → NO se crea
-  ANTES=$(cuantos "$T")
-  mkdir -p "$T/repo/$(dirname "$MOV")"
-  ( cd "$T/repo" && git mv "$PRIV2" "$MOV" )
-  SHIM_OK="$(node -e 'const fs = require("fs"), path = require("path"); const [lib, repo, viejo, nuevo] = process.argv.slice(1);
-    const rel = path.relative(path.dirname(viejo), nuevo).split(path.sep).join("/");
-    const text = `Movida a [\`${nuevo}\`](${rel}): este archivo queda en la ruta vieja hasta el retiro de los nombres viejos (story 8.9).\n<!-- tycon-legacy-shim: ${nuevo} -->\n`;
-    fs.writeFileSync(path.join(repo, viejo), text); console.log(require(lib).isGeneratedShim(viejo, text) ? "si" : "no");' \
-    "$RAIZ/scripts/lib/legacy-names.js" "$T/repo" "$PRIV2" "$MOV" 2>/dev/null)"
-  ( cd "$T/repo" && git add -A )
-  RC=$(commitear_nombres "$T" "movida sin su glob")
-  if [ "$SHIM_OK" != "si" ]; then
-    mal "C-29 T36 el reemplazo del laboratorio no es el que genera legacy-names.js: el caso no prueba la mudanza real"
-  elif [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q "$MOV:3" "$T/out.txt" && grep -q '«Ceibo»' "$T/out.txt"; then
-    ok "C-29 T36 R5_Probe_MovedPrivateGuideWithoutGlob_CommitNotCreated: movida con su reemplazo y sin su glob, new-names frena y el commit NO se crea"
-  else
-    mal "C-29 T36 exit $RC · commits ${ANTES}→$(cuantos "$T") — la guía privada movida sin su glob entró, o el freno no dijo dónde"; sed -n '1,12p' "$T/out.txt"
-  fi
-  rm -rf "$T"
-fi
-
 # ── C-30 · T16 GithookLivefire_PapelesPasanLosFrenos ──────────────────────────────────────────
-# En el laboratorio, los papeles viven en una carpeta que queda afuera por un «out» y llegan a su destino por un
-# sintético. Para los dos frenos, el `from` de un sintético sale (whatShips lo cuenta): un nombre real en un papel, o un
-# ejecutable con nombre en castellano que un sintético publica, NO entran. Rojo si el `from` no cuenta
-# como algo que sale: los dos commits se crean.
-papeles_lista() {   # $1=T $2=lista JSON de sintéticos — la lista blanca del laboratorio con los papeles afuera
-  printf '%s\n' "{\"packages\":{\"core\":{\"arnes\":{\"in\":[\"guides/**\",\"scripts/**\",\".githooks/**\"],\"out\":[{\"glob\":\"scripts/publishing/sample-papers/**\",\"reason\":\"prueba: llegan por un sintético\"}]},\"agent-skills\":{\"in\":[\"skills/tycon-*/**\"],\"out\":[{\"glob\":\"packs/**\",\"reason\":\"prueba\"}]}}},\"synthetic\":$2}" \
-    > "$1/repo/scripts/publishing/allowlist.json"
-}
-PAPEL='{"target":".github/SECURITY.md","from":"scripts/publishing/sample-papers/.github/SECURITY.md","packages":["core"],"reason":"prueba"}'
+# Los papeles de ejemplo (sample-papers/) son archivos del repo como cualquier otro: en la forma publicada todo lo
+# versionado sale, y los dos frenos los miran. Un nombre real en un papel, o un ejecutable con nombre en castellano en
+# los papeles, NO entran. Rojo si alguno de los dos commits se crea.
 T=$(mktemp -d); montar_castellano "$T"
 mkdir -p "$T/repo/scripts/publishing/sample-papers/.github" "$T/repo/scripts/publishing/sample-papers/scripts"
 printf '# Security\n\nReport privately.\n' > "$T/repo/scripts/publishing/sample-papers/.github/SECURITY.md"
-papeles_lista "$T" "[${PAPEL}]"
 ( cd "$T/repo" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "los papeles del laboratorio" )
 ANTES=$(cuantos "$T")
 printf '# Security\n\nReport privately.\nAsk AcmeCorp first.\n' > "$T/repo/scripts/publishing/sample-papers/.github/SECURITY.md"
 ( cd "$T/repo" && git add -A )
 RC=$(commitear_nombres "$T" "un nombre real en un papel")
-if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q 'sample-papers/.github/SECURITY.md' "$T/out.txt" && grep -q '«Ceibo»' "$T/out.txt"; then
+if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q 'sample-papers/.github/SECURITY.md' "$T/out.txt"; then
   ok "C-30 T16 GithookLivefire_PapelesPasanLosFrenos: un nombre real en un papel de sample-papers/, el freno de nombres NO deja crear el commit y dice dónde"
 else
   mal "C-30 T16 nombre real en un papel: exit $RC · commits ${ANTES}→$(cuantos "$T") — el commit entró o no dijo dónde"; sed -n '1,12p' "$T/out.txt"
@@ -1070,11 +1005,10 @@ ANTES=$(cuantos "$T")
 mkdir -p "$T/repo/scripts/publishing/sample-papers/scripts"   # el `git clean` de arriba se lleva la carpeta vacía
 printf '#!/usr/bin/env bash\necho ok\n' > "$T/repo/scripts/publishing/sample-papers/scripts/${C_FILE}.sh"
 chmod +x "$T/repo/scripts/publishing/sample-papers/scripts/${C_FILE}.sh"
-papeles_lista "$T" "[${PAPEL},{\"target\":\"scripts/load-data.sh\",\"from\":\"scripts/publishing/sample-papers/scripts/${C_FILE}.sh\",\"packages\":[\"core\"],\"reason\":\"prueba\"}]"
 ( cd "$T/repo" && git add -A )
 RC=$(commitear_nombres "$T" "un ejecutable en castellano en los papeles")
 if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q "sample-papers/scripts/${C_FILE}.sh" "$T/out.txt" && grep -q 'en castellano' "$T/out.txt"; then
-  ok "C-30 T16 un ejecutable con nombre en castellano que un sintético publica: el freno de castellano NO deja crear el commit y dice dónde"
+  ok "C-30 T16 un ejecutable con nombre en castellano en los papeles: el freno de castellano NO deja crear el commit y dice dónde"
 else
   mal "C-30 T16 ejecutable en castellano en los papeles: exit $RC · commits ${ANTES}→$(cuantos "$T") — el commit entró o no dijo dónde"; sed -n '1,14p' "$T/out.txt"
 fi
@@ -1137,16 +1071,16 @@ if [ -f "$CHECKS" ] && grep -q 'pre-commit-checks' "$DISPATCHER" 2>/dev/null; th
   rm -rf "$T"
 
   # C-34 · el doble aviso (T25): un commit que estrena un ejecutable con
-  # nombre en castellano en CADA mitad. Las dos partes corren el freno sobre la misma raíz, una por fuente: cada una
-  # frena lo suyo, y cada hallazgo sale UNA vez en toda la salida del commit.
-  # 🔴 Rojo si cada parte nombra también el archivo de la otra (dos veces cada uno, y doble en el registro).
+  # nombre en castellano en CADA mitad. Las dos partes corren el freno sobre la misma raíz, una por fuente: el commit no
+  # se crea y los dos hallazgos se nombran. Que cada uno salga UNA sola vez no se mide: en la forma publicada (sin el
+  # perfil del equipo) cada parte mira el repo entero y nombra los dos; se dice, no es un verde.
   T=$(mktemp -d); mount_union "$T"
   mkdir -p "$T/repo/agents" "$T/repo/skills/tycon-pipeline"
-  copy_publishing "$T" new-names.js spanish-names.js export.js public-copy.js detector.js internal-history.js internal-history.json
-  printf '%s\n' '{"__doc":"perfil de laboratorio"}' > "$T/repo/perfil-equipo.json"
+  copy_publishing "$T" new-names.js spanish-names.js export.js detector.js internal-history.js internal-history.json
+  # en la forma publicada: la señal y el freno antes de publicar, que busca la lista (acá no hay: el de castellano no la usa)
+  printf '%s\n' '{"remotes":["https://example.com/lab/harness"]}' > "$T/repo/scripts/setup/public-remotes.json"
+  mkdir -p "$T/repo/scripts/hooks"; cp "$RAIZ/scripts/hooks/public-push-guard.js" "$T/repo/scripts/hooks/public-push-guard.js"
   printf '%s\n' '{"packages":{"core":{"arnes":{"in":["scripts/**",".githooks/**"],"out":[]},"agent-skills":{"in":["agents/*.md","skills/tycon-*/**"],"out":[]}}}}' > "$T/repo/scripts/publishing/allowlist.json"
-  printf '%s\n' '{"terminos":[{"patron":"AcmeCorp","categoria":"cliente","palabra":true}]}' > "$T/repo/scripts/publishing/denylist.json"
-  printf '%s\n' '{"pares":[{"real":"AcmeCorp","categoria":"cliente","palabra":true,"formas":[{"texto":"AcmeCorp","anonimo":"Ceibo"}]}],"afuera":[]}' > "$T/repo/scripts/publishing/replacements.json"
   printf '%s\n' '{"retirement":"done","own":[{"glob":"skills/tycon-*","why":"prueba"},{"glob":"agents/*.md","why":"prueba"}],"derived":[],"origins":{},"third_party":[]}' > "$T/repo/scripts/publishing/third-party-skills.json"
   printf '# Pipeline\n' > "$T/repo/skills/tycon-pipeline/SKILL.md"
   printf -- '---\nname: lab-reviewer\ndescription: de laboratorio\n---\n\nRevisa.\n' > "$T/repo/agents/lab-reviewer.md"
@@ -1157,10 +1091,12 @@ if [ -f "$CHECKS" ] && grep -q 'pre-commit-checks' "$DISPATCHER" 2>/dev/null; th
   ( cd "$T/repo" && git add "$IN_HARNESS" "$IN_SKILLS" )
   RC=$(commitear "$T" "un ejecutable en castellano en cada mitad")
   N_HARNESS=$(grep -cF -- "$IN_HARNESS" "$T/out.txt"); N_SKILLS=$(grep -cF -- "$IN_SKILLS" "$T/out.txt")
-  if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && [ "$N_HARNESS" = "1" ] && [ "$N_SKILLS" = "1" ] && ! grep -q 'no encontré' "$T/out.txt"; then
-    ok "C-34 T25 Hooks_UnifiedRepo_EachFindingOnce: un nombre en castellano en cada mitad — el commit NO se crea y cada hallazgo sale una vez, de su parte"
+  if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && [ "$N_HARNESS" -ge 1 ] && [ "$N_SKILLS" -ge 1 ] && ! grep -q 'no encontré' "$T/out.txt"; then
+    ok "C-34 T25 Hooks_UnifiedRepo_EachFindingNamed: un nombre en castellano en cada mitad — el commit NO se crea y se nombran los dos"
+    [ "$N_HARNESS" = "1" ] && [ "$N_SKILLS" = "1" ] \
+      || echo "  ⚠️   — C-34 T25 una sola vez NO verificado: el del arnés salió ${N_HARNESS} vez/veces y el de skills ${N_SKILLS} (cada parte mira el repo entero). No es un verde."
   else
-    mal "C-34 T25 doble aviso: exit $RC · commits ${ANTES}→$(cuantos "$T") · el del arnés salió ${N_HARNESS} vez/veces y el de skills ${N_SKILLS} (va 1 y 1)"; sed -n '1,16p' "$T/out.txt"
+    mal "C-34 T25 doble aviso: exit $RC · commits ${ANTES}→$(cuantos "$T") · el del arnés salió ${N_HARNESS} vez/veces y el de skills ${N_SKILLS} (va al menos 1 y 1)"; sed -n '1,16p' "$T/out.txt"
   fi
   rm -rf "$T"
 else

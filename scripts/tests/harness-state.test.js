@@ -2218,16 +2218,11 @@ test('T31·módulo · version-order: compara por partes numéricas (.10 > .9); l
   }
   assert.strictEqual(VO.isOrdered('2026.09.30.1'), true);
   assert.strictEqual(VO.isOrdered('2026.09.30+abc1234'), false);
-  // la forma es la MISMA que estampa la publicación (`VERSION_SHAPE` de scripts/publishing/export.js, copiada: este
-  // módulo corre desde la copia fija y no puede requerir nada de afuera de su carpeta): mes 01-12, día 01-31, N desde 1
-  // sin ceros adelante. 🔴 Con una expresión más laxa (`\d{2}` y `\d+`) estos cuatro se ordenarían.
+  // la forma del número publicado: mes 01-12, día 01-31, N desde 1 sin ceros adelante. 🔴 Con una expresión más laxa
+  // (`\d{2}` y `\d+`) estos cuatro se ordenarían.
   for (const bad of ['2026.13.01.1', '2026.10.00.1', '2026.10.03.0', '2026.10.03.01', '2026.00.10.1', '2026.10.32.1']) {
     assert.strictEqual(VO.parse(bad), null, `«${bad}» no es un número que la publicación estampe`);
   }
-  const exportJs = fs.readFileSync(path.join(RAIZ, 'scripts', 'publishing', 'export.js'), 'utf8');
-  const shape = /const VERSION_SHAPE = (\/.+\/);/.exec(exportJs);
-  assert.ok(shape, 'export.js ya no declara VERSION_SHAPE como una expresión en una línea');
-  assert.strictEqual(String(VO.PUBLISHED), shape[1], 'version-order.js y export.js tienen que aceptar la misma forma de número');
 });
 
 // 🔴 Sin esto: `sources.remoteIdentity` no existe (TypeError: … is not a function) e `isPublicRemote` leería

@@ -369,7 +369,6 @@
     "scripts/tests/installer-ps1.test.sh",
     "scripts/tests/installer-shared-pieces.test.sh",
     "scripts/tests/instinct-observe.test.js",
-    "scripts/tests/internal-data-leftovers.test.js",
     "scripts/tests/internal-history-guard.test.js",
     "scripts/tests/lab-inside-isolation.test.js",
     "scripts/tests/legacy-names.test.js",

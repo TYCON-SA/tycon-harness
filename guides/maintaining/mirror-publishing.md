@@ -2,42 +2,34 @@
 
 En inglés: [mirror-publishing.en.md](mirror-publishing.en.md).
 
-> Script: `scripts/publishing/export.js`. Pruebas: `scripts/tests/export.test.js` (repos y configuraciones de mentira).
+> Qué se publica: `scripts/publishing/allowlist.json` y las exclusiones fijas de `scripts/ci/check-publishable-tree.js`.
+> Pruebas: `scripts/tests/check-publishable-tree.test.js`.
 
 ## Qué es y qué no es
 
 El repo público es la fuente del arnés: lo que se escribe ahí es lo que sale. Hasta el corte a GitHub el arnés se
 publicaba con **espejo**: los repos internos eran la fuente, y en cada publicación el exportador armaba una copia
-pública. Esa copia ya no se arma: pedírsela al exportador (`--output`) sale 2 diciéndolo.
+pública. Esa copia ya no se arma.
 
-El exportador quedó como **control**. `--explain` clasifica el primer nivel de cada fuente, y la clasificación
-(`whatShips`) la usan como biblioteca el freno de nombres nuevos, el control de historia interna, el reparto del repo
-de mantenimiento y el instalador. No publica nada, no tiene remoto y no llama a ningún servicio. Lo ya publicado lo
-revisa `verify` (§«La publicación»), y lo que se empuja lo mira el freno antes de publicar (§«El freno antes de
-publicar»).
+Qué se publica lo dicen la lista blanca (§«Qué entra») y las exclusiones fijas (§«Exclusiones fijas»). Las leen el
+control de lo publicable (`scripts/ci/check-publishable-tree.js`) y el control de historia interna. De
+`scripts/publishing/export.js` quedan los lectores que comparten la verificación diaria, el pedido de su token y los
+frenos de nombres; corrido a mano sale 2 sin hacer nada. Lo ya publicado lo revisa `verify` (§«La publicación»), y lo
+que se empuja lo mira el freno antes de publicar (§«El freno antes de publicar»).
 
-Los dos repos internos de antes —el arnés y `agent-skills`— son hoy uno solo, y la clasificación lo sigue leyendo como
+Los dos repos internos de antes —el arnés y `agent-skills`— son hoy uno solo, y la lista blanca lo sigue leyendo como
 dos fuentes partidas por ruta: `agents/**`, `skills/**`, `packs/**` y `.tycon/post-commit-ignore` son de
 `agent-skills`, y todo lo demás, de `arnes`. Donde esta guía dice «Repo», es la fuente.
 
 ## Cómo se corre
 
 ```bash
-# el primer nivel de cada fuente clasificado, las exclusiones fijas y las transformaciones (no escribe nada)
-node scripts/publishing/export.js --explain [--json] [--harness <ref>] [--agent-skills <ref>]
+# lo publicado del índice: lo que rompería la verificación de una versión bajada (no escribe nada)
+node scripts/ci/check-publishable-tree.js [--staged] [--repo <dir>]
 ```
 
-- Las dos referencias son `origin/main` por defecto. Los repos se ubican como en el resto del arnés:
-  `TYCON_GUIDES_DIR` (o el clon donde vive el script) y `TYCON_SKILLS_DIR` (o `~/.claude/agent-skills`). Si el commit
-  del arnés es del repo único, las dos fuentes salen de ese commit y el otro clon no se busca.
-- La configuración es la de `scripts/publishing/`: `allowlist.json` (pública), `replacements.json` y `denylist.json`
-  (**privadas**). Las pruebas pasan otras con `--allowlist`, `--replacements` y `--denied`. Las privadas no viajan: en
-  un clon del repo público no están, y `--explain` sale 2 hasta que se le pasan con `--denied` y `--replacements` (en
-  la máquina de quien mantiene, las del clon del repo del equipo).
-- **Salida**: `0` clasificado; una entrada sin clasificar o una exclusión fija que ya no cubre ningún archivo salen
-  marcadas con 🛑 · `2` no pudo clasificar (una configuración rota, una referencia que no es un commit, un repo que no
-  está) o se le pidió una copia. «No pude mirar» nunca es «limpio».
-- Un valor vacío (`--harness ""`) es un error, no «el default».
+- **Salida**: `0` sin hallazgos · `1` hay al menos uno, con su ruta y su motivo · `2` no pudo mirar (sin git o con la
+  lista blanca ilegible). «No pude mirar» nunca es «limpio».
 
 ## Qué entra: la lista blanca
 
@@ -45,11 +37,8 @@ node scripts/publishing/export.js --explain [--json] [--harness <ref>] [--agent-
 con su motivo en `reason`; `until` = la story que lo trae). Los globs son los del detector: `**` cruza carpetas, `*` y `?` no. Lo que no
 cubre ningún «in» no sale: es una lista blanca.
 
-Para que nada quede afuera ni adentro en silencio, **toda entrada del primer nivel de cada repo tiene que estar
-clasificada**: la toma un «in» de algún paquete, o la cubre entera un «out» o una exclusión fija. Un archivo o
-una carpeta nueva en la raíz hace salir 2 hasta que alguien decida. La tabla viva la imprime `--explain`; ésta la
-compara con su salida la prueba `scripts/tests/publishing-guide-tables.test.js`, así que no se desactualiza en silencio.
-En «Decisión», la primera palabra es la regla que manda sobre la entrada, y los globs de adentro son lo que entra o
+Cada entrada del primer nivel de cada repo la toma un «in» de algún paquete, o la cubre entera un «out» o una
+exclusión fija. En «Decisión», la primera palabra es la regla que manda sobre la entrada, y los globs de adentro son lo que entra o
 queda afuera dentro de ella:
 
 | Repo | Entrada | Decisión |
@@ -89,18 +78,8 @@ agent-skills no las versiona (§«Las skills de terceros»).
 
 ## Exclusiones fijas
 
-Viven en el código (`EXCLUIDOS_SIEMPRE`), por repo y con su motivo, y **nunca salen, cubra lo que cubra «in»**: un
-`**` o un `scripts/**` no es error, se filtran y se cuentan (`excluidosFijos`). Dos reglas las protegen:
-
-- Una entrada de «in» que **nombra** una exclusión fija (el perfil del equipo, `tasks/x/**`) es un error de la lista.
-- Una exclusión fija que cae bajo un glob de «in» en uso **tiene que coincidir con algún archivo** del commit. Si no,
-  sale 2 con «exclusión fija sin archivo: … — ¿se renombró?»: así un renombre no publica en
-  silencio lo que antes quedaba afuera. Las de «clase» (lo privado de la publicación en agent-skills, que hoy no tiene
-  ninguno; el mapa de renombres, que el retiro borra; y las de nombre viejo) no piden archivo. Lo mismo vale para cada «out» de la lista y cada `afuera` privado que cae bajo un glob de «in»:
-  sin archivo, «afuera sin archivo: … — ¿se renombró?».
-- Un glob con `**` pegado a un nombre (`scripts/**.json`) es un 2: el detector lo lee como «cualquier cosa, cruzando
-  carpetas» y la cuenta de qué exclusión cae bajo qué «in» no, así que dirían cosas distintas. Se escribe
-  `scripts/**/*.json`. Tampoco se aceptan rutas absolutas ni segmentos `..`.
+Viven en el código (`ALWAYS_EXCLUDED`, en `scripts/ci/check-publishable-tree.js`), por repo y con su motivo, y **nunca
+se publican, cubra lo que cubra «in»**: un `**` o un `scripts/**` no es error. Las de «clase» no piden archivo.
 
 | Repo | Nunca sale | Por qué |
 |---|---|---|
@@ -115,32 +94,14 @@ Viven en el código (`EXCLUIDOS_SIEMPRE`), por repo y con su motivo, y **nunca s
 | arnes | `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ (de «clase»: el retiro lo borra) | el mapa de renombres a inglés: los nombres viejos no viajan |
 | agent-skills | `skills/projects/` _(del repo del equipo; no está en esta copia)_ `skills/infrastructure/` _(del repo del equipo; no está en esta copia)_ | skills de proyectos de clientes y de la infraestructura de la empresa |
 | agent-skills | `**/denylist*.json` `**/replacements*.json` (de «clase»: agent-skills hoy no tiene ninguno) | lo privado de la publicación, por si algún día aparece |
-| los dos | los archivos privados de la publicación con su nombre viejo (de «clase») | el exportador las arma en cada corrida desde el mapa de renombres, así que esta tabla no las enumera: nombrarlas sería escribir las rutas viejas en una guía que viaja |
-
-## Transformaciones con nombre
-
-La clasificación no sólo dice qué archivos salen: dice también con qué contenido. Lo que describe algo que no viaja se
-adapta por transformaciones deterministas, con nombre; la lista completa, con lo que hace cada una, la imprime
-`--explain`. Las que más pesan en lo que miran el freno de nombres y el control de historia interna:
-
-| Transformación | Qué hace |
-|---|---|
-| `revisores-de-paquete` | Un revisor de paquete sale entero o no sale: en el núcleo no va ninguna superficie de un revisor que declare un `packs/*/pack.json` (su `.md`, sus traducciones a Codex, su caso del banco). |
-| `manifiesto-codex` · `linea-base-banco` · `catalogo-de-reglas` | Los archivos que mezclan revisores pierden la entrada o la sección de los que no salen. |
-| `suites-json` · `suite-parts-json` · `suites-y-casos-fuera` | La entrada de `suites.json` (y la de `suite-parts.json`) de toda suite que no viaja se va con ella; las que se declaran en `suitesOutside` o `casesOutside` salen junto con su entrada. |
-| `vaciar` · `sinteticos` · `public-texts` | Una clave declarada en `empty` queda vacía; un archivo declarado en `synthetic` es su sintético; un texto exacto de `publicTexts` pasa a su versión pública. |
-| `internal-blocks` | Sale el texto de los bloques internos de los `.md`. |
-
-Los JSON se editan en su lugar, sin re-serializarlos: los arreglos en una línea y las sangrías quedan como estaban.
+| los dos | los archivos privados de la publicación con su nombre viejo (de «clase») | salen del mapa de renombres, así que esta tabla no las enumera: nombrarlas sería escribir las rutas viejas en una guía que viaja |
 
 ## Los reemplazos
 
 `replacements.json` (privada) tiene un par por real: su categoría (la de `denylist.json`), sus **formas** —cada grafía
 con su propio anónimo y la misma caja, `AcmeCorp`→`ClienteA`, `ACME`→`CLIENTEA`, `acmecorp`→`clientea`— y, opcional,
 `anonimoProsa` («Cliente A»), para los `.md`. Cuando el exportador armaba la copia, la tabla tapaba lo que se escapaba.
-Hoy la lee el freno de nombres: muestra al lado de cada hallazgo con qué lo taparía (§«El núcleo sin nombres») y exige
-un par por cada término de la lista. Una tabla inválida (dos reales con el mismo anónimo, una marca como palabra
-suelta, una categoría inventada, una forma sin anónimo) es un «no pude mirar», y frena. El detector mira las mismas
+La tabla vive en el repo del equipo y no viaja. El detector mira las mismas
 variantes que la tabla alcanza —otra caja, dentro de un identificador, un cliente de varias partes escrito separado—,
 con las mismas funciones de `detector.js`.
 
@@ -164,7 +125,7 @@ cliente, lo compuesto antes que lo corto (`AcmeBackend` antes que `Acme`, `ACME 
 | Servidores internos | un host de un dominio reservado (`.example`) | los servidores son internos; la web pública del producto sale tal cual. Con un dominio reservado la tabla de rutas de la regla BZURL (paquete bizuit) se sigue leyendo igual |
 | Un cliente cuyo nombre, en minúscula, está dentro de una palabra común | distingue mayúsculas en el detector | en minúscula disparaba dentro de esa palabra; la forma en minúscula la cubre la tabla |
 | `database.windows.net`, `azurewebsites.net` | ya no son términos: son patrones que encuentran el **host entero** | el sufijo es infraestructura pública; lo que nombra a alguien es el host, y así una excepción puede distinguir un host de mentira de uno real |
-| Los clientes | cada término `cliente` de la lista de denegación con su par; si falta uno, el exportador sale 2 nombrándolo por su posición | la lista de clientes es una sola: los términos `cliente` de `denylist.json`, que también son los nombres que se tachan antes de mandar a un modelo. Una segunda lista, en otra guía, se desfasaba: medido, siete de sus nombres no estaban ni en la lista de denegación ni en la tabla |
+| Los clientes | cada término `cliente` de la lista de denegación con su par | la lista de clientes es una sola: los términos `cliente` de `denylist.json`, que también son los nombres que se tachan antes de mandar a un modelo. Una segunda lista, en otra guía, se desfasaba: medido, siete de sus nombres no estaban ni en la lista de denegación ni en la tabla |
 | Abreviaturas y proyectos de un cliente | con su propio par, como el cliente: el prefijo de tablas y formularios, el nombre de un proyecto | aparecen como prefijo (`X_Tabla`) o solos, y ninguna regla general los deriva del nombre del cliente |
 
 La tabla es privada: en lo que se publica no queda ninguna correspondencia entre un inventado y su real.
@@ -196,7 +157,7 @@ servicio pública con que Azure Pipelines firma los commits nocturnos.
 ## Los controles
 
 Los controles que miraban la copia armada —los enlaces, las rutas del README, las atribuciones, la compilación— ya no
-corren: no hay copia. Quedan los que la clasificación comparte con el freno de nombres:
+corren: no hay copia. Quedan, en el freno de nombres:
 
 - **Nombres pegados**: el borde de palabra deja pasar `<Término>Project`, y como el detector usa el mismo borde, un
   nombre pegado pasaría los dos. Se buscan los términos con `palabra: true` como prefijo de un identificador y, los que
@@ -204,8 +165,6 @@ corren: no hay copia. Quedan los que la clasificación comparte con el freno de 
   nombre funcional de un sitio que lleva pegado el de un repo) se declara en `permitidos` con su archivo y el
   identificador entero; con la excepción de otro archivo, o con otro identificador en el mismo, sigue frenando. En una
   ruta no hay excepción.
-- **La lista de clientes del arnés**: son los términos `cliente` de la lista de denegación, y cada uno necesita su par
-  en la tabla.
 
 ## Los papeles
 
@@ -260,11 +219,9 @@ Cómo cuenta: por archivo, por forma y por lo que la identifica (el número de l
 la tanda), lo de después contra lo de antes. Busca por párrafo: una forma partida por el corte de renglón se ve igual.
 Retocar un párrafo que ya traía una forma, renombrar una guía o mudarla dejando un talón no frena; lo que llega desde
 un archivo que no era prosa o no se publicaba, sí; en un merge no es nuevo lo que traía cualquiera de las ramas; y un
-archivo que empieza a publicarse se mira entero. Si el commit toca lo que decide qué se publica —la lista blanca, la
-tabla, el manifiesto de un paquete, el exportador— se miran todos los archivos de prosa, no sólo los tocados. En el repo
-del equipo «se publica» lo dice el exportador y se lee el texto como sale (sin los bloques internos; un papel, con la
-ruta de su destino; y también lo que un paquete deja pendiente para la copia que une los paquetes); en el repo
-público, todo lo versionado.
+archivo que empieza a publicarse se mira entero. Si el commit toca lo que decide qué se publica —la lista blanca o el
+manifiesto de un paquete— se miran todos los archivos de prosa, no sólo los tocados. En el repo público se publica todo
+lo versionado.
 
 Lo que ya es del repo público no es historia interna: un pedido o un commit de ese repo llevan a algún lado desde
 afuera, y el asunto con que GitHub mergea («Merge pull request #N from …») tiene la forma de un número de pedido desde
@@ -457,10 +414,8 @@ corre; `internal-data-leftovers.test.js` barre las mismas formas con una lista s
 **El freno** (`scripts/publishing/new-names.js`, en el pre-commit): un commit que mete un nombre de cliente, persona,
 servidor o máquina en un archivo que se publica **no se crea**. Mira lo neto, no lo agregado: por archivo, una
 categoría y texto que aparece más veces después que antes (en un merge, más que en cualquiera de los padres), así que
-retocar, mover o renombrar lo que ya tenía el nombre no frena. Mira lo que se publica como se publica (la clasificación
-del exportador, `whatShips`), los nombres pegados a un identificador y la ruta de un archivo nuevo, y lee el índice que
-git le pasa al hook. Frena también un término de `denylist.json` sin su par en `replacements.json`, una carpeta nueva de
-primer nivel sin clasificar y el techo de nombres que sube sin un término nuevo.
+retocar, mover o renombrar lo que ya tenía el nombre no frena. Todo lo tocado cuenta como que sale tal cual; mira
+también los nombres pegados a un identificador y la ruta de un archivo nuevo, y lee el índice que git le pasa al hook.
 
 **Cómo salir**, en el orden en que lo dice el mensaje: (a) un nombre neutro, o un sujeto genérico («un cliente», «un
 servidor interno»); el mensaje muestra al lado de cada hallazgo con qué lo taparía la tabla si quedara, pero ese
@@ -468,7 +423,7 @@ inventado no es para escribirlo; (b) si es un caso, la regla y su porqué sin el
 incidentes del equipo); (c) sólo si lo decide una persona y en un commit aparte, un `out` con motivo o una excepción de
 valor exacto en `permitidos`. Una excepción que viaja en el mismo commit que el nombre que la necesita frena igual.
 
-**Cuándo no mira y lo dice**: «no pude mirar» (la lista no se lee, git falla, la clasificación tira) frena; apagado con
+**Cuándo no mira y lo dice**: «no pude mirar» (la lista no se lee, git falla) frena; apagado con
 `TYCON_NEW_NAMES=0` pasa y lo dice en cada commit. En un clon sin la lista ni el perfil del equipo calla: ahí no hay
 lista por diseño (en la máquina de quien mantiene, la busca donde la máquina la declara: §«La máquina de quien
 mantiene»). Cada commit que tuvo algo que mirar deja una línea de conteos —nunca un texto encontrado— en
@@ -1117,7 +1072,7 @@ que mantiene (`paths.maintained`) todavía no declaró `paths.maintainers`.
 
 ## Estado
 
-- **El exportador**: ya no arma la copia. Quedan `--explain` y la clasificación que usan los frenos del commit.
+- **El exportador**: ya no arma la copia ni clasifica. Quedan sus lectores, que usan la verificación diaria y los frenos de nombres.
 - **Los nombres**: el freno de nombres corre al commitear, y el techo de nombres está en 0 (§«El núcleo sin nombres»).
 - **La publicación**: el repo público es la fuente. `mirror.js verify` y `github-app-token.js` están probados sin red,
   contra repos y una API de juguete, y su pipeline corre la verificación cada día.

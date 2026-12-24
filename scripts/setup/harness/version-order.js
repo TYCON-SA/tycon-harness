@@ -10,9 +10,8 @@
 // commits del mismo día no dicen cuál es más nuevo. Lo que no tiene la forma publicada devuelve `null` —«no sé»—, nunca 0:
 // quien llama decide qué hacer sin número (en `stable`, por ancestría; en `latest`, aplicar).
 //
-// Sin dependencias: corre también desde la copia fija del programa. Por eso la forma del número está COPIADA de
-// `VERSION_SHAPE` de `scripts/publishing/export.js` (quien lo estampa) y no requerida: mes 01-12, día 01-31, N desde 1
-// sin ceros adelante. `harness-state.test.js` compara las dos expresiones: si una cambia, la otra también.
+// Sin dependencias: corre también desde la copia fija del programa. La forma del número: mes 01-12, día 01-31, N desde 1
+// sin ceros adelante (los casos, en `harness-state.test.js`).
 
 const PUBLISHED = /^\d{4}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])\.[1-9]\d*$/;
 
