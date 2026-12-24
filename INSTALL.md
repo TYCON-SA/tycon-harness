@@ -472,7 +472,10 @@ actualiza el arnés — un dev puede usar Codex como principal, o solo. Y todo l
 `harness-audit.js --parity`, que corre solo en cada arranque — el rojo te lo grita el
 arranque siguiente.
 
-Dos gotchas: (a) si el instalador imprime "TRUST", re-aprobar con `/hooks`; (b) `--parity` con
+Dos gotchas: (a) Codex aprueba cada control por su contenido: después de una actualización que cambia
+alguno, abrí codex, escribí `/hooks` y aprobá los nuevos (el instalador lo dice). Hasta entonces no
+corren y Codex no avisa. El gancho único de los avisos de arranque es uno solo: sin aprobarlo, en
+Codex no sale ningún aviso de arranque; (b) `--parity` con
 rojos te dice exactamente qué y cómo — un rojo que no entiendas se consulta, no se silencia.
 Asimetrías declaradas: `guides/maintaining/codex-divergence-inventory.md`.
 

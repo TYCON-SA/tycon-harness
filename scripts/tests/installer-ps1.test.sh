@@ -142,6 +142,9 @@ SAFE=(TYCON_PROFILE=0 TYCON_NO_GIT_HOOKS=1 TYCON_CODEX=0 TYCON_THIRD_PARTY=0 TYC
   # prende sola y en la copia pública no está, y como un hook depende de él (owner-email-notice.js) la misma
   # prueba contaría distinto en los dos árboles. Un caso que lo quiere prendido lo pide (TEAM, T4b).
   TYCON_MAILBOX=0
+  # los avisos de arranque, registrados de a uno: estos casos cuentan el registro de cada gancho. El arranque único, que
+  # es lo de fábrica, lo mide su caso de la sección (n)
+  TYCON_STARTUP_DISPATCH=0
   # y la subida de corridas, apagada: con el buzón prendido sale DE FONDO y escribe su registro después de que el
   # instalador terminó, así que una foto de la HOME tomada enseguida cambiaría sola ((v) T26). T4b la prende y la mide.
   TYCON_NO_UPLOAD_RUNS=1
@@ -812,6 +815,15 @@ else no "(n) T90 la lista entera con lo de fábrica del equipo (esperaba «$TEAM
 BAD="$(wrong_counts "$ST" 0 "${DUPLICATES[@]}" "${EXCLUDED_ON_WINDOWS[@]}" "${OFF_BY_DEFAULT[@]}")"
 if [ -z "$BAD" ]; then ok "(n) T90 no registra los dos reemplazados, ni lo que Windows deja afuera, ni el opt-in que nace apagado"
 else no "(n) T90 registró lo que no va:$BAD"; fi
+# lo de fábrica: el arranque único una vez al arrancar y una por mensaje, y ningún aviso suyo suelto. Al apagarlo, cada
+# aviso vuelve a su registro
+HS1="$(new_home startup-single)"; SS1="$HS1/.claude/settings.json"
+installer "$HS1" "${HELD[@]}" "${TEAM[@]}" TYCON_STARTUP_DISPATCH= > "$T/s1.out" 2>&1; RC=$?
+N1="$(hook_n "$SS1" SessionStart '*' startup-notices.js)$(hook_n "$SS1" UserPromptSubmit '*' startup-notices.js)$(hook_n "$SS1" SessionStart '*' dependencies-notice.js)"
+installer "$HS1" "${HELD[@]}" "${TEAM[@]}" > "$T/s1b.out" 2>&1; RC2=$?
+N2="$(hook_n "$SS1" SessionStart '*' startup-notices.js)$(hook_n "$SS1" UserPromptSubmit '*' startup-notices.js)$(hook_n "$SS1" SessionStart '*' dependencies-notice.js)"
+if [ "$RC$RC2" = 00 ] && [ "$N1" = 110 ] && [ "$N2" = 001 ]; then ok "(n) de fábrica, los avisos de arranque van en el arranque único; con TYCON_STARTUP_DISPATCH=0 cada uno vuelve a su registro"
+else no "(n) el arranque único (rc $RC y $RC2): de fábrica quedó «${N1}» (esperaba 110: al arrancar, por mensaje, un aviso suelto) y apagado «${N2}» (esperaba 001) · $(brief "$T/s1.out" 200)"; fi
 # Doctor_ExpectedCount_EqualsInstaller_MatcherCounts: la cuenta de `doctor` sobre lo
 # que este instalador dejó es la suya —39, cada fila con su matcher— y sin la fila PostToolUse/Bash de
 # rebuild-before-verify.js dice que falta ESA (no 38 y «todos registrados» mientras -Check dice que falta una)

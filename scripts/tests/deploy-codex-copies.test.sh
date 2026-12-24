@@ -137,11 +137,12 @@ CASA9="$T/casa9"; mkdir -p "$CASA9"
 # salida que se compara
 # los cuatro avisos que nacen apagados (optin con default off, T-1323) se registran en Codex sólo con su variable en 1
 OPTIN_APAGADOS="TYCON_PUSH_GHOST TYCON_WAIT_NOTICE TYCON_MISSING_PATH_NOTICE TYCON_FAILED_QUERY_NOTICE"
-APAGADAS="TYCON_ENGRAM=0 TYCON_CLOCKIFY=0 TYCON_TIME_TRACKING=none TYCON_NIGHTLY=0 TYCON_CODEGRAPH=0 TYCON_MAILBOX=0 TYCON_INSTINCTS=0$(for v in $OPTIN_APAGADOS; do printf ' %s=0' "$v"; done)"
-PRENDIDAS="TYCON_ENGRAM=1 TYCON_CLOCKIFY=1 TYCON_NIGHTLY=1 TYCON_CODEGRAPH=1 TYCON_MAILBOX=1 TYCON_INSTINCTS=1$(for v in $OPTIN_APAGADOS; do printf ' %s=1' "$v"; done)"
+# los avisos de arranque, registrados de a uno: así se ve cuáles saca cada llave (de fábrica van en uno solo, C-10b)
+APAGADAS="TYCON_STARTUP_DISPATCH=0 TYCON_ENGRAM=0 TYCON_CLOCKIFY=0 TYCON_TIME_TRACKING=none TYCON_NIGHTLY=0 TYCON_CODEGRAPH=0 TYCON_MAILBOX=0 TYCON_INSTINCTS=0$(for v in $OPTIN_APAGADOS; do printf ' %s=0' "$v"; done)"
+PRENDIDAS="TYCON_STARTUP_DISPATCH=0 TYCON_ENGRAM=1 TYCON_CLOCKIFY=1 TYCON_NIGHTLY=1 TYCON_CODEGRAPH=1 TYCON_MAILBOX=1 TYCON_INSTINCTS=1$(for v in $OPTIN_APAGADOS; do printf ' %s=1' "$v"; done)"
 desplegar_arbol() { # <codex home> <VAR=valor…>: el despliegue del árbol de verdad
   local destino="$1"; shift
-  env -u TYCON_ENGRAM_HOOK HOME="$CASA9" USERPROFILE="$CASA9" CODEX_HOME="$destino" "$@" node "$RAIZ/build/deploy-codex-hooks.js" > "$T/out9" 2>&1
+  env -u TYCON_ENGRAM_HOOK -u TYCON_HOME HOME="$CASA9" USERPROFILE="$CASA9" CODEX_HOME="$destino" "$@" node "$RAIZ/build/deploy-codex-hooks.js" > "$T/out9" 2>&1
 }
 cuantos() { local n; n="$(grep -c -F -- "$1" "$2" 2>/dev/null)"; echo "${n:-0}"; }
 TOTAL_FRAG=$(comandos "$RAIZ/adapters/codex/hooks.json")
@@ -170,6 +171,17 @@ N10=$(comandos "$T/h10/hooks.json")
 # (`comandos` cuenta dos renglones por hook: el de «type» y el de «command»)
 [ "$N10" = "$((TOTAL_FRAG + 2 * (DE_HORAS + DE_INSTINTOS)))" ] && ok "C-10 con las integraciones prendidas se registra el fragmento entero, los $DE_HORAS de Clockify y los $DE_INSTINTOS de los instintos ($N10)" \
   || mal "C-10 con las integraciones prendidas quedaron $N10 hooks; esperaba los $TOTAL_FRAG del fragmento, $DE_HORAS de Clockify y $DE_INSTINTOS de los instintos"
+
+# C-10b · de fábrica (la llave vacía), el gancho único va en el lugar de los avisos de arranque y su lista los nombra
+# shellcheck disable=SC2086
+desplegar_arbol "$T/h10b" $PRENDIDAS TYCON_STARTUP_DISPATCH=
+LISTA10B="$(find "$CASA9" -name startup-notices.codex.json 2>/dev/null | head -1)"
+if [ "$(cuantos startup-notices.js "$T/h10b/hooks.json")" = 2 ] && [ "$(cuantos engram-drift-notice.js "$T/h10b/hooks.json")" = 0 ] \
+   && [ -n "$LISTA10B" ] && [ "$(cuantos engram-drift-notice.js "$LISTA10B")" = 1 ]; then
+  ok "C-10b de fábrica Codex registra el gancho único y ningún aviso de arranque suelto; su lista los nombra"
+else
+  mal "C-10b gancho único $(cuantos startup-notices.js "$T/h10b/hooks.json") veces (esperaba 2), engram-drift-notice suelto $(cuantos engram-drift-notice.js "$T/h10b/hooks.json"), lista: ${LISTA10B:-no está}"
+fi
 
 # C-11 · apagar después de haber desplegado los saca del hooks.json que ya estaba, y lo propio del dev se queda
 cp "$T/h10/hooks.json" "$T/h11.json"; mkdir -p "$T/h11"
