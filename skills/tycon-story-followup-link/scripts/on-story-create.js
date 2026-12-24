@@ -14,6 +14,11 @@
  *
  * Convención: `~/.tycon/harness/story-format.md` §1.2.
  *
+ * La lectura del campo, la búsqueda de la madre (en todas las carpetas del repo, con el buscador de historias del
+ * pipeline) y la comprobación del enlace de vuelta son las de `scripts/lib/followup-of.js` del arnés: las mismas
+ * que usan la herramienta de enlaces y el control del frontmatter. Si el gancho no encuentra esa biblioteca, no dice
+ * nada: el despachador ya avisa que no encuentra el arnés, y una copia del lector acá sería una segunda lectura.
+ *
  * Output: system-reminder en stdout o nada. Exit 0 siempre (no bloqueante).
  *
  * Schema del evento Claude Code PostToolUse Write (stdin):
@@ -44,127 +49,24 @@ function emit(reminder) {
 }
 
 /**
- * Extrae el primer bloque de frontmatter YAML (`---` ... `---`) del contenido.
- * El frontmatter DEBE estar al inicio del archivo (tras un posible BOM).
- * Devuelve el texto del bloque, o null si no hay frontmatter al inicio.
+ * La lectura de los enlaces del arnés: en el repo unido, tres carpetas arriba; con las skills en un clon aparte, en el
+ * arnés que encuentra `harness-path.js` (de tycon-pipeline, en la misma carpeta de skills). Sólo vale una que ya trae
+ * la búsqueda de la madre: un arnés viejo junto a skills nuevas cuenta como sin arnés. `null` si no hay ninguna.
  */
-function extractFrontmatter(content) {
-  if (!content) return null;
-  const trimmed = content.replace(/^﻿/, '');
-  if (!trimmed.startsWith('---')) return null;
-  const end = trimmed.indexOf('\n---', 3);
-  if (end < 0) return null;
-  return trimmed.slice(3, end);
-}
-
-/**
- * Parser minimalista de YAML para el campo `followup_of:` — soporta:
- *
- *   followup_of:
- *     - id: "3.2"
- *       type: "fix"
- *       summary: "..."
- *     - id: "13.3.4"
- *       type: "fix"
- *       summary: "..."
- *
- * 0-deps a propósito (el hook no debe requerir npm install). Devuelve array
- * de {id, type, summary} (campos opcionales pueden faltar). Retorna [] si el
- * campo no existe.
- */
-function parseFollowupOf(fm) {
-  const startMatch = fm.match(/^followup_of:\s*$/m);
-  if (!startMatch) return [];
-  const startIdx = startMatch.index + startMatch[0].length;
-  const rest = fm.slice(startIdx);
-  const lines = rest.split('\n').slice(1); // Skip first newline after the field name
-  const blockLines = [];
-  for (const line of lines) {
-    // Línea sin indentación que parece otra clave del frontmatter → fin del bloque
-    if (/^[^\s-].*:/.test(line)) break;
-    if (/^---\s*$/.test(line)) break;
-    blockLines.push(line);
-  }
-  const items = [];
-  let current = null;
-  for (const line of blockLines) {
-    const startItemMatch = line.match(/^\s*-\s*id:\s*"?([^"\n]+?)"?\s*$/);
-    if (startItemMatch) {
-      if (current) items.push(current);
-      current = { id: startItemMatch[1].trim() };
-      continue;
-    }
-    if (!current) continue;
-    const typeMatch = line.match(/^\s*type:\s*"?([^"\n]+?)"?\s*$/);
-    if (typeMatch) {
-      current.type = typeMatch[1].trim();
-      continue;
-    }
-    const summaryMatch = line.match(/^\s*summary:\s*"?([^"\n]+?)"?\s*$/);
-    if (summaryMatch) {
-      current.summary = summaryMatch[1].trim();
-      continue;
-    }
-  }
-  if (current) items.push(current);
-  return items;
-}
-
-/**
- * Busca el archivo `.md` en `dir` cuyo frontmatter declara `story: "<parentId>"`.
- * Retorna abspath o null. Convención: el id se matchea contra el campo
- * `story:` del frontmatter, NO contra el filename — porque los filenames usan
- * guiones (`3-2-confirmacion-...`) y los ids usan puntos (`3.2`).
- */
-function findParentStoryFile(dir, parentId) {
-  let files;
-  try {
-    files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
-  } catch {
-    return null;
-  }
-  for (const f of files) {
-    const abs = path.join(dir, f);
-    let content;
+function cargarLectura() {
+  const conBusqueda = (cargar) => {
     try {
-      content = fs.readFileSync(abs, 'utf8');
-    } catch {
-      continue;
-    }
-    const fm = extractFrontmatter(content);
-    if (!fm) continue;
-    const storyMatch = fm.match(/^story:\s*"?([^"\n]+?)"?\s*$/m);
-    if (!storyMatch) continue;
-    if (storyMatch[1].trim() === parentId) return abs;
-  }
-  return null;
+      const fo = cargar();
+      return fo && typeof fo.buscarMadres === 'function' && typeof fo.listaDeEnlaces === 'function' ? fo : null;
+    } catch { return null; }
+  };
+  return conBusqueda(() => require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'followup-of.js')))
+    || conBusqueda(() => require(path.join(__dirname, '..', '..', 'tycon-pipeline', 'scripts', 'lib', 'harness-path.js')).lib('scripts/lib/followup-of.js'));
 }
 
-/**
- * Check si el frontmatter de la padre contiene un entry de `followed_up_by:`
- * con `id` == childStoryId. Idempotencia del back-link.
- */
-function parentHasBacklink(parentAbs, childStoryId) {
-  let content;
-  try {
-    content = fs.readFileSync(parentAbs, 'utf8');
-  } catch {
-    return false;
-  }
-  const fm = extractFrontmatter(content);
-  if (!fm) return false;
-  const startMatch = fm.match(/^followed_up_by:\s*$/m);
-  if (!startMatch) return false;
-  const startIdx = startMatch.index + startMatch[0].length;
-  const rest = fm.slice(startIdx);
-  const lines = rest.split('\n').slice(1);
-  for (const line of lines) {
-    if (/^[^\s-].*:/.test(line)) break;
-    if (/^---\s*$/.test(line)) break;
-    const idMatch = line.match(/^\s*-\s*id:\s*"?([^"\n]+?)"?\s*$/);
-    if (idMatch && idMatch[1].trim() === childStoryId) return true;
-  }
-  return false;
+/** El buscador de historias del pipeline, que vive al lado en la carpeta de skills. `null` si no está. */
+function cargarBuscador() {
+  try { return require(path.join(__dirname, '..', '..', 'tycon-pipeline', 'scripts', 'lib', 'story-discovery.js')); } catch { return null; }
 }
 
 // ============================================================
@@ -189,35 +91,34 @@ if (claudeDir && filePath.startsWith(claudeDir)) process.exit(0);
 // vivir en un clon aparte sin scripts/ al lado — copia declarada en scripts/tests/fixtures/harness-place-names.json)
 if (/(^|[\\/])(tycon-claude-guides|tycon-harness)([\\/]|$)/.test(filePath)) process.exit(0);
 
-const fm = extractFrontmatter(content);
-if (!fm) process.exit(0);
+const FO = cargarLectura();
+if (!FO) process.exit(0);
+
+const partes = FO.partesDeHistoria(content);
+if (!partes) process.exit(0);
+const fm = partes.fm;
 
 const hasStory = /^story:\s*\S/m.test(fm);
 const hasEpic = /^epic:\s*\S/m.test(fm);
 const hasStatus = /^status:\s*\S/m.test(fm);
 if (!(hasStory && hasEpic && hasStatus)) process.exit(0);
 
-const items = parseFollowupOf(fm);
+const items = FO.listaDeEnlaces(fm, 'followup_of');
 if (items.length === 0) process.exit(0);
 
-const storyMatch = fm.match(/^story:\s*"?([^"\n]+?)"?\s*$/m);
-const titleMatch = fm.match(/^title:\s*"?([^"\n]+?)"?\s*$/m);
-const childStoryId = storyMatch ? storyMatch[1].trim() : path.basename(filePath, '.md');
-const childTitle = titleMatch ? titleMatch[1].trim() : '(sin título)';
+const childStoryId = FO.escalarDe(fm, 'story') || path.basename(filePath, '.md');
+const childTitle = FO.escalarDe(fm, 'title') || '(sin título)';
 
-const storyDir = path.dirname(filePath);
-const parentsMissingBacklink = [];
-const parentsNotFound = [];
-for (const item of items) {
-  if (!item.id) continue;
-  const parentAbs = findParentStoryFile(storyDir, item.id);
-  if (!parentAbs) {
-    parentsNotFound.push(item.id);
-    continue;
-  }
-  if (parentHasBacklink(parentAbs, childStoryId)) continue;
-  parentsMissingBacklink.push({ id: item.id, path: parentAbs, item });
-}
+// una búsqueda que tira no rompe la sesión: sin búsqueda, no hay aviso
+let busqueda;
+try { busqueda = FO.buscarMadres(filePath, items, cargarBuscador()); } catch { process.exit(0); }
+const storyDir = busqueda.donde;
+const parentsNotFound = busqueda.noEncontradas;
+const parentsMissingBacklink = busqueda.encontradas.filter((p) => {
+  let madre = null;
+  try { madre = FO.partesDeHistoria(fs.readFileSync(p.path, 'utf8')); } catch { /* sin leer: sin enlace */ }
+  return !(madre && FO.tieneEnlaceDeVuelta(madre.fm, childStoryId));
+});
 
 if (parentsMissingBacklink.length === 0 && parentsNotFound.length === 0) {
   process.exit(0);
@@ -275,8 +176,8 @@ if (parentsNotFound.length > 0) {
   );
   out.push(
     `Verificá: (a) el id en \`followup_of:\` está bien escrito y matchea el campo ` +
-      `\`story:\` del frontmatter de la padre (NO el filename), (b) la padre está en este ` +
-      `mismo directorio. Si la padre vive en otro repo/path, el back-link no se puede ` +
+      `\`story:\` del frontmatter de la padre (NO el filename), (b) la padre está dentro de ` +
+      `esa carpeta. Si la padre vive en otro repo/path, el back-link no se puede ` +
       `mantener automáticamente — documentalo en prosa en la sección "Follow-ups y cambios ` +
       `post-firma" de la padre.`,
   );
