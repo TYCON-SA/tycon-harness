@@ -15,6 +15,7 @@
  */
 
 const { applyMutant } = require('./mutation-mutants.js');
+const { tokenSwap } = require('./mutation-mutants-cs.js');
 
 const OPERATOR_ORDER = [
   'eq-a-neq', 'neq-a-eq', 'and-a-or', 'or-a-and', 'gte-a-gt', 'lte-a-lt', 'gt-a-gte', 'lt-a-lte',
@@ -56,32 +57,6 @@ function escanear(line, abierto = null) {
 }
 
 const codeMask = (line) => escanear(line).mask;
-
-// Una letra, un dígito o el guion bajo, en cualquier alfabeto: «señor» es una sola palabra.
-const PALABRA = /[\p{L}\p{N}_]/u;
-
-function findCodeToken(line, mask, token, { prevNot = [], nextNot = [], word = false, spaced = false } = {}) {
-  for (let i = line.indexOf(token); i !== -1; i = line.indexOf(token, i + 1)) {
-    let esCodigo = true;
-    for (let j = i; j < i + token.length; j++) if (!mask[j]) { esCodigo = false; break; }
-    if (!esCodigo) continue;
-    const prev = i > 0 ? line[i - 1] : '';
-    const next = i + token.length < line.length ? line[i + token.length] : '';
-    if (prevNot.includes(prev) || nextNot.includes(next)) continue;
-    if (word && (PALABRA.test(prev) || PALABRA.test(next))) continue;
-    if (spaced && (prev !== ' ' || next !== ' ')) continue;
-    return i;
-  }
-  return -1;
-}
-
-function tokenSwap(token, repl, guards) {
-  return (line, mask) => {
-    const i = findCodeToken(line, mask, token, guards);
-    if (i === -1) return null;
-    return line.slice(0, i) + repl + line.slice(i + token.length);
-  };
-}
 
 // `if x:` → `if not (x):`, sólo si la condición y los dos puntos están en la misma línea y son código.
 function negarIf(line, mask) {

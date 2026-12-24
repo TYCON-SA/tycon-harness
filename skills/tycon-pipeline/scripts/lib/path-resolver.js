@@ -69,6 +69,7 @@ function cleanGit() {
 const runGit = (...args) => cleanGit().runGit(...args);
 const gitOut = (...args) => cleanGit().gitOut(...args);
 const gitOrThrow = (...args) => cleanGit().gitOrThrow(...args);
+const spawnGit = (...args) => cleanGit().spawnGit(...args);
 
 /**
  * El entorno de cada git que pregunta por una carpeta: sin el GIT_DIR, el GIT_WORK_TREE y compañía que llegan adentro
@@ -367,7 +368,7 @@ function writtenNamesPath(written, own) {
 
 module.exports = {
   pathKey, samePath, sameResolvedPath, remoteAsLocal, realPath, sameFile, relativeInside, isInside, insideOf, nameKey, sameName,
-  runGit, gitOut, gitOrThrow, gitEnv, gitAnswer, gitIdentity, gitCommonAnswer, gitCommonDir, mainCheckout, mainCheckoutAnswer, repoName, sameRepo, sameCopy, nearestGitFolder, ownerOf,
+  runGit, gitOut, gitOrThrow, spawnGit, gitEnv, gitAnswer, gitIdentity, gitCommonAnswer, gitCommonDir, mainCheckout, mainCheckoutAnswer, repoName, sameRepo, sameCopy, nearestGitFolder, ownerOf,
   writtenPath, writtenPathKey, writtenNamesPath,
   nativePath, nativeEvent, nativeRecord, slashPath, driveSlashPath,
 };

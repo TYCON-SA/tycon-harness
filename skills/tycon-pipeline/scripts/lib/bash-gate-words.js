@@ -799,10 +799,9 @@ function igualAMainSinMemo(real, memo) {
     if (!st2.isFile() || st2.size !== st.size) return false;
     return fs.readFileSync(real2).equals(fs.readFileSync(real));
   }
-  const { spawnSync } = require('child_process');
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1' };
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
-  const git = (args) => spawnSync('git', ['-C', arbol, '-c', 'core.fsmonitor=false', ...args], { windowsHide: true, encoding: 'utf8', timeout: 3000, maxBuffer: 64 * 1024 * 1024, env });
+  const git = (args) => rutas().spawnGit(arbol, ['-c', 'core.fsmonitor=false', ...args], { timeout: 3000, maxBuffer: 64 * 1024 * 1024, env });
   const main = memo.main || (memo.main = { ref: undefined, lote: undefined, pedidos: 0 });
   if (main.ref === undefined) {
     main.ref = null;

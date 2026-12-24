@@ -1067,11 +1067,10 @@ function estadoDeHistoria(abs) {
 
 /** Lo que git sigue en esa ruta (un archivo, una carpeta, un comodín): `[rutas absolutas]`, o null si no se pudo preguntar. */
 function seguidos(repo, abs) {
-  const r = require('child_process').spawnSync('git', ['-C', repo, 'ls-files', '-z', '--full-name', '--', abs],
-    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+  const { spawnGit } = require('./path-resolver.js');
+  const r = spawnGit(repo, ['ls-files', '-z', '--full-name', '--', abs], { timeout: 5000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return null;
-  const top = require('child_process').spawnSync('git', ['-C', repo, 'rev-parse', '--show-toplevel'],
-    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+  const top = spawnGit(repo, ['rev-parse', '--show-toplevel'], { timeout: 5000 });
   const raiz = top.status === 0 ? String(top.stdout).trim() : repo;
   return String(r.stdout).split('\0').filter(Boolean).map((f) => path.join(raiz, f));
 }
