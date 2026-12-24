@@ -44,6 +44,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # T-737: si este commit sólo suma una constancia y la punta anterior salió verde, la calidad ya medida vale y el
+      # análisis de calidad no corre. Decide el mismo guion de la BASE que el paso «Calidad del pedido» de ci.yml, con el
+      # mismo nombre de parte: el análisis de seguridad corre siempre. Si los dos no deciden lo mismo, ese paso espera una
+      # calidad que no se midió y sale rojo («no medida»). Cualquier duda, o algo que no se pudo leer, es «corre entera»
+      - name: El verde de la punta anterior, si este commit sólo suma una constancia
+        id: heredar
+        if: github.event_name == 'pull_request' && github.event.action == 'synchronize' && matrix.language == 'javascript-typescript'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TYCON_CI_JOB: Calidad del pedido
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}" || { echo "corre entera: no pude traer la base"; exit 0; }
+          git fetch --no-tags --depth=2 origin "${HEAD_SHA}" || { echo "corre entera: no pude traer las dos puntas"; exit 0; }
+          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }
+          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }
+          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
+          DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?
+          MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
+          echo "${MOSTRAR//[#:]/ }"
+          if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         id: init
         with:
@@ -61,7 +84,7 @@ jobs:
       # main: comparar con ella le cobraría a este pedido los renglones de los que entraron después.
       # En la cola es la base del grupo.
       - name: Calidad nueva del pedido (aviso, no frena)
-        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix.language == 'javascript-typescript'
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix.language == 'javascript-typescript' && steps.heredar.outputs.hereda != 'si'
         continue-on-error: true
         env:
           CODEQL: ${{ steps.init.outputs.codeql-path }}
