@@ -959,8 +959,13 @@ test('T8d BootstrapLock_FixedCopy_UsesProgramLockJs @T-2237 — en la copia fija
 
 test('T8e BootstrapLock_WithoutUsableLockJs_OwnMkdirNoRetry @T-2237 — sin lock.js, con uno viejo sin la función o con uno roto: el mkdir propio, y un EPERM no se reintenta', () => {
   for (const [name, program] of [['sin-lock', {}], ['lock-viejo', { 'lock.js': 'module.exports = { acquire() {} };\n' }], ['lock-roto', { 'lock.js': 'throw new Error("roto");\n' }]]) {
-    const { boot } = fixedBootstrapFor(casa(`t8e-2237-${name}`), program);
+    const { boot, programDir } = fixedBootstrapFor(casa(`t8e-2237-${name}`), program);
     assert.strictEqual(boot.lockMkdir().from, 'propia', `${name}: el lanzador no usó su mkdir propio`);
+    // un lock.js del programa que está y no sirve queda en el registro de arranque; sin lock.js no hay nada que decir
+    let startupLog = '';
+    try { startupLog = fs.readFileSync(path.join(programDir, '..', '..', 'startup.log'), 'utf8'); } catch (_) { startupLog = ''; }
+    if (name === 'sin-lock') assert.doesNotMatch(startupLog, /lock\.js/, `${name}: el registro nombra un lock.js que no está`);
+    else assert.match(startupLog, /el lock\.js de la copia fija del programa no sirve \((no trae mkdirExclusive|roto)\): el candado se toma con el mkdir propio, sin reintento/, `${name}: el registro no lo dice: ${startupLog}`);
     const realMkdir = fs.mkdirSync;
     let eperms = 0;
     let r;
