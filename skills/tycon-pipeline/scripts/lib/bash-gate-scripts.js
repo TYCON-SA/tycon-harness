@@ -794,10 +794,12 @@ function cuerposDistintos(hs) {
   return unicos.length <= CUERPOS_A_JUZGAR ? unicos : [...unicos.slice(0, mitad), ...unicos.slice(-mitad)];
 }
 
-function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false, vacios = null } = {}) {
+// las rutas que un comando puede sacar de sus bucles, entre todos los destinos
+const RUTAS_DE_BUCLES = 16;
+function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false, vacios = null, porVuelta = false } = {}) {
   // con una variable de una asignación condicional, también el destino de la otra rama (la variable vacía), como uno más
-  return extractWriteTargets(cmd, { keep, cuentas, vacios }).flatMap((raw) => {
-    const { valor, sinResolver, temporal, alternativas = [], parcial, parcialVacia } = expandirRuta(cmd, raw, { alternativas: true, parcial: true });
+  const destinos = extractWriteTargets(cmd, { keep, cuentas, vacios }).flatMap((raw) => {
+    const { valor, sinResolver, temporal, alternativas = [], parcial, parcialVacia, vuelta } = expandirRuta(cmd, raw, { alternativas: true, parcial: true, porVuelta });
     // con algo sin resolver, una ruta que lo que se sabe vuelve absoluta (`$S/c$n.txt` con S=/tmp/x) no se pega a la
     // carpeta del comando: se queda en la suya, y en la de la variable vacía si la asignación pudo no correr
     const absoluta = (x) => typeof x === 'string' && (path.isAbsolute(x) || /^~(?:[\\/]|$)/.test(x));
@@ -805,9 +807,18 @@ function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null,
       return [parcial, ...(parcialVacia !== undefined && parcialVacia !== parcial ? [parcialVacia] : [])]
         .map((x) => ({ raw, abs: resolveTarget(x, cwd, platform, { homeVariable: true }), sinResolver }));
     }
-    return [{ raw, abs: resolveTarget(valor, cwd, platform, { homeVariable: true }), sinResolver, ...(temporal ? { temporal } : {}) },
-      ...alternativas.map((alt) => ({ raw, abs: resolveTarget(alt, cwd, platform, { homeVariable: true }), sinResolver: [], alternativa: true }))];
+    return [{ raw, abs: resolveTarget(valor, cwd, platform, { homeVariable: true }), sinResolver, ...(temporal ? { temporal } : {}), ...(vuelta ? { vuelta } : {}) },
+      ...alternativas.map((alt) => ({ raw, abs: resolveTarget(alt, cwd, platform, { homeVariable: true }), sinResolver: [], alternativa: true, ...(vuelta ? { vuelta, temporal } : {}) }))];
   });
+  // con más rutas de bucles que el tope entre todos los destinos, la lectura de siempre
+  return new Set(destinos.filter((d) => d.vuelta).map((d) => d.abs)).size > RUTAS_DE_BUCLES
+    ? destinosResueltos(cmd, cwd, platform, { keep, cuentas, vacios }) : destinos;
+}
+
+/** ¿La sesión es la coordinadora? Lo suyo pide el click del dueño a su comando exacto; si no se sabe, no. */
+function esLaCoordinadora(sessionId, stateDir, home) {
+  const { currentCoordinator } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'coordination-writes.js'));
+  return currentCoordinator({ home, stateDir, sessionId }).session === sessionId;
 }
 
 function renameOrCopyOfExistingStory(cmd, cwd) {
@@ -1324,4 +1335,4 @@ function cdSinResolver(cmd) {
 }
 
 
-module.exports = { suitesDelComodin, igualAlMainDeSuCopia, noCorreSusArgumentos, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, VECINOS, soloLee, ejecucionPerdida, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, borraEjecucionAbierta, OPCION_CON_VALOR, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };
+module.exports = { suitesDelComodin, igualAlMainDeSuCopia, noCorreSusArgumentos, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, esLaCoordinadora, renameOrCopyOfExistingStory, LEE, VECINOS, soloLee, ejecucionPerdida, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, borraEjecucionAbierta, OPCION_CON_VALOR, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };
