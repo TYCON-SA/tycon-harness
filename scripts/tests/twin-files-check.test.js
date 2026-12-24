@@ -195,6 +195,7 @@ test('T17 Twin_ThroughTheReview_TwoPasses — por run-base-controls.sh, con la p
   const RULES = 'scripts/ci/toy-rules.json';
   const toy = {
     [SELF]: fs.readFileSync(SCRIPT, 'utf8'),
+    'scripts/lib/clean-git-env.js': fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'), 'utf8'),
     [RULES]: '{"uno":1}\n',
     'scripts/ci/toy.js': '// el control de juguete\n',
     '.githooks/pre-commit-checks': '#!/usr/bin/env bash\nnode "$REPO_ROOT/scripts/ci/toy.js"\n',
