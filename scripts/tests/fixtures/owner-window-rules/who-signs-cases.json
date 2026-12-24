@@ -146,9 +146,9 @@
       "id": "q06",
       "salida": "trámite de un escape",
       "pedido": {
-        "cmd": "TYCON_SAFETY_OFF=1 ls",
+        "cmd": "TYCON_TEST_GATE=1 ls",
         "escapes": [
-          "escape:TYCON_SAFETY_OFF"
+          "escape:TYCON_TEST_GATE"
         ]
       },
       "inyectar": {
@@ -160,9 +160,9 @@
           "decision": "allow",
           "via": "automatica",
           "firmas": [
-            "escape:TYCON_SAFETY_OFF"
+            "escape:TYCON_TEST_GATE"
           ],
-          "texto": "firma de trámite: la da el arnés, sin persona (apagar el freno de seguridad para un comando (retirada: ya no apaga nada))",
+          "texto": "firma de trámite: la da el arnés, sin persona (saltear el portón de pruebas del commit)",
           "relevo": "ses-a"
         },
         "rastro": {
@@ -1171,10 +1171,10 @@
       "id": "q42",
       "salida": "dos escapes juntos, de trámite",
       "pedido": {
-        "cmd": "DOD_BYPASS=1 TYCON_NO_DEEP_REVIEW=1 ls",
+        "cmd": "DOD_BYPASS=1 TYCON_MUTATION_CHECK=off ls",
         "escapes": [
           "escape:DOD_BYPASS",
-          "escape:TYCON_NO_DEEP_REVIEW"
+          "escape:TYCON_MUTATION_CHECK"
         ]
       },
       "inyectar": {
@@ -1186,9 +1186,9 @@
           "decision": "ask",
           "firmas": [
             "escape:DOD_BYPASS",
-            "escape:TYCON_NO_DEEP_REVIEW"
+            "escape:TYCON_MUTATION_CHECK"
           ],
-          "texto": "Lo aprueba el dueño: saltear los controles del commit (queda anotado); pedir que se saltee el pase adversarial (esta firma no lo saltea: eso lo firma adversarial-skip). Story 9.99, sesión ses-a. El comando: DOD_BYPASS=1 TYCON_NO_DEEP_REVIEW=1 ls. No se firmó por delegación: sin delegación en la prueba. "
+          "texto": "Lo aprueba el dueño: saltear los controles del commit (queda anotado); saltear el chequeo de mutantes de las pruebas. Story 9.99, sesión ses-a. El comando: DOD_BYPASS=1 TYCON_MUTATION_CHECK=off ls. No se firmó por delegación: sin delegación en la prueba. "
         },
         "rastro": {
           "aprobaciones": [],
@@ -1200,10 +1200,10 @@
       "id": "q42b",
       "salida": "dos escapes juntos, delegados",
       "pedido": {
-        "cmd": "DOD_BYPASS=1 TYCON_NO_DEEP_REVIEW=1 ls",
+        "cmd": "DOD_BYPASS=1 TYCON_MUTATION_CHECK=off ls",
         "escapes": [
           "escape:DOD_BYPASS",
-          "escape:TYCON_NO_DEEP_REVIEW"
+          "escape:TYCON_MUTATION_CHECK"
         ]
       },
       "inyectar": {
@@ -1216,7 +1216,7 @@
           "via": "delegacion",
           "firmas": [
             "escape:DOD_BYPASS",
-            "escape:TYCON_NO_DEEP_REVIEW"
+            "escape:TYCON_MUTATION_CHECK"
           ],
           "texto": "firmada por la delegación del perfil",
           "relevo": "ses-a"

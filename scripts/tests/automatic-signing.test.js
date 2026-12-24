@@ -198,10 +198,10 @@ test('AutomaticSigning_SinElControlPrevioDelGuion_NoSale', (t) => {
 });
 
 test('AutomaticSigning_LasListasDelPerfil_DecidenQueEsTramite', () => {
-  const perfil = () => ({ delegated_signing: ['plan-approval', 'critical-waiver', 'escape:TYCON_SAFETY_OFF', 'control-change', 'designation-set', 'adversarial-skip'], owner_only: ['critical-waiver'] });
+  const perfil = () => ({ delegated_signing: ['plan-approval', 'critical-waiver', 'escape:TYCON_NEW_NAMES', 'control-change', 'designation-set', 'adversarial-skip'], owner_only: ['critical-waiver'] });
   assert.ok(A.esDeTramite({ firma: 'plan-approval', perfil }).ok);
   assert.match(A.esDeTramite({ firma: 'critical-waiver', perfil }).motivo, /owner_only/, 'owner_only gana sobre la lista de trámite');
-  for (const f of ['escape:TYCON_SAFETY_OFF', 'control-change', 'designation-set', 'adversarial-skip']) assert.strictEqual(A.esDeTramite({ firma: f, perfil }).ok, false, `${f} nunca es de trámite`);
+  for (const f of ['escape:TYCON_NEW_NAMES', 'control-change', 'designation-set', 'adversarial-skip']) assert.strictEqual(A.esDeTramite({ firma: f, perfil }).ok, false, `${f} nunca es de trámite`);
   assert.strictEqual(A.esDeTramite({ firma: 'extra-round', perfil }).ok, false, 'lo que el perfil no lista no es de trámite');
   assert.match(A.esDeTramite({ firma: 'plan-approval', perfil: () => { throw new Error('roto'); } }).motivo, /no pude leer el perfil/);
   assert.match(A.esDeTramite({ firma: 'plan-approval', perfil: () => ({ delegated_signing: { a: 1 } }) }).motivo, /no es una lista/);
