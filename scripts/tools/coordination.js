@@ -1474,8 +1474,8 @@ function status(opts = {}) {
     if (s.busy) {
       working.push({ session: nameOf(sid), sid, why: story || 'trabajando sin pipeline', since: s.statusAt });
       // dice que trabaja, pero no da un paso suyo hace una hora y no corre ningún agente: trabada sin que nadie se entere. Una
-      // retomada cuenta desde que arrancó (startedAt): su último paso puede ser de antes de retomarla. Con
-      // «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
+      // retomada cuenta desde que arrancó (startedAt) y la despertada por un mensaje desde que pasó a ocupada (statusAt): su
+      // último paso puede ser de antes. Con «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
       // pesada según el registro de turnos, ni la que tiene un comando de fondo que se mueve (T-1331): uno abierto con salida
       // o consolas activas hace menos de 15 min. Un archivo abierto huérfano no la calla
       let b = null;
@@ -1486,7 +1486,7 @@ function status(opts = {}) {
             ...(opts.tasksRoot !== undefined ? { tasksRoot: opts.tasksRoot } : {}) });
         } catch (e) { problems.push(`los comandos de fondo de ${nameOf(sid)} (${e.message})`); }
       }
-      if (s.status !== 'shell' && !corre) try { b = require('../lib/agent-silence.js').busySilence({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, startedAt: s.startedAt, silentMs: BUSY_SILENT_MS, agentMs: AGENT_SILENT_MS, readSteps: !opts.noTranscripts || opts.ownSteps === true }); } catch { b = null; }
+      if (s.status !== 'shell' && !corre) try { b = require('../lib/agent-silence.js').busySilence({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, startedAt: Math.max(Number(s.startedAt) || 0, Number(s.statusAt) || 0) || null, silentMs: BUSY_SILENT_MS, agentMs: AGENT_SILENT_MS, readSteps: !opts.noTranscripts || opts.ownSteps === true }); } catch { b = null; }
       if (b && Number.isFinite(b.minutos)) busySilent.push({ session: nameOf(sid), sid, ...b });
     }
     else if (justOpened.has(s.name)) working.push({ session: nameOf(sid), sid, why: 'recién abierta, todavía arrancando', since: (opened.find((o) => o.name === s.name) || {}).at || null });
