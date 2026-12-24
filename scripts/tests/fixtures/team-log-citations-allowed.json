@@ -152,16 +152,6 @@
       "reason": "una prueba que lee el registro real con el perfil del equipo y en el público se saltea: cuida que la entrada de su caso siga en el registro"
     },
     {
-      "file": "scripts/tests/export.test.js",
-      "text": "es/a.md', 'guides/maintaining/incident-log.md',",
-      "reason": "el exportador y los controles de nombres excluyen el registro del repo del equipo por su ruta: la exclusión tiene que nombrarla mientras el registro exista allá"
-    },
-    {
-      "file": "scripts/tests/export.test.js",
-      "text": "'El caso: `guides/maintaining/incident-log.md#x-2026-01-01` y `guides/maintainin",
-      "reason": "el exportador y los controles de nombres excluyen el registro del repo del equipo por su ruta: la exclusión tiene que nombrarla mientras el registro exista allá"
-    },
-    {
       "file": "scripts/tests/fixtures/layer-lab-allowlist.json",
       "text": "ashboard/, guides/maintaining/incident-log.md, skills/projects/, los packs/ de o",
       "reason": "el exportador y los controles de nombres excluyen el registro del repo del equipo por su ruta: la exclusión tiene que nombrarla mientras el registro exista allá"
@@ -289,26 +279,6 @@
     {
       "file": "scripts/tests/new-names.test.js",
       "text": "(r.out, /guides\\/maintaining\\/incident-log\\.md:3/);",
-      "reason": "la forma `incident-log` del freno de historia interna (scripts/publishing/internal-history.js), su configuración, sus mensajes o su prueba: el freno tiene que seguir reconociéndola"
-    },
-    {
-      "file": "scripts/tests/public-copy.test.js",
-      "text": "xt: lines('[1](../maintaining/incident-log.md#caso) [2](./y.md?plain=1) [3](../.",
-      "reason": "la forma `incident-log` del freno de historia interna (scripts/publishing/internal-history.js), su configuración, sus mensajes o su prueba: el freno tiene que seguir reconociéndola"
-    },
-    {
-      "file": "scripts/tests/public-copy.test.js",
-      "text": "al(seen, ['guides/maintaining/incident-log.md', 'guides/bizuit/y.md', 'scripts/t",
-      "reason": "la forma `incident-log` del freno de historia interna (scripts/publishing/internal-history.js), su configuración, sus mensajes o su prueba: el freno tiene que seguir reconociéndola"
-    },
-    {
-      "file": "scripts/tests/public-copy.test.js",
-      "text": "'guides/maintaining/incident-log.md', 'guides/a.md', 'inbox', 'skills/",
-      "reason": "la forma `incident-log` del freno de historia interna (scripts/publishing/internal-history.js), su configuración, sus mensajes o su prueba: el freno tiene que seguir reconociéndola"
-    },
-    {
-      "file": "scripts/tests/public-copy.test.js",
-      "text": "'El caso: `guides/maintaining/incident-log.md#un-caso-2026-01-01`.',",
       "reason": "la forma `incident-log` del freno de historia interna (scripts/publishing/internal-history.js), su configuración, sus mensajes o su prueba: el freno tiene que seguir reconociéndola"
     },
     {
