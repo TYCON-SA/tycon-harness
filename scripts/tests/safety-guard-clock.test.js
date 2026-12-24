@@ -14,15 +14,20 @@ const { spawnSync } = require('child_process');
 const GUARD = path.join(__dirname, '..', 'hooks', 'safety-guard-pre.sh');
 const SKIP = process.platform === 'win32' && 'el jq de mentira es un guion sin .exe y Windows no lo lanza; el freno es el mismo guion, se mide en la Mac';
 
+// las carpetas de cada prueba se borran al terminar el archivo (sus jq de juguete pueden seguir vivos hasta entonces)
+const CARPETAS = [];
+process.on('exit', () => { for (const d of CARPETAS) fs.rmSync(d, { recursive: true, force: true }); });
+const carpeta = (prefijo) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefijo)); CARPETAS.push(d); return d; };
+
 function binConJqLento(extra) {
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-clock-bin-'));
+  const bin = carpeta('sg-clock-bin-');
   // jq de juguete (safety-guard-clock.test.js): se queda esperando, y deja un nieto que también espera con la salida abierta
   fs.writeFileSync(path.join(bin, 'jq'), `#!/bin/sh\n${extra || ''}\nsleep 30\n`, { mode: 0o755 });
   return bin;
 }
 
 function correr(command, { bin, env = {}, herramienta = 'Bash' } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-clock-home-'));
+  const home = carpeta('sg-clock-home-');
   const input = JSON.stringify({ tool_name: herramienta, tool_input: { command }, session_id: 'sg-clock', cwd: os.tmpdir() });
   const t0 = Date.now();
   const r = spawnSync('bash', [GUARD], {
@@ -79,7 +84,7 @@ test('SafetyGuardClock_LeadingZero_NotReadAsSeconds — «02» no se lee como 2 
   // 🔴 rojo si: un cero adelante pasa el rango → el vigía corta a los 2 s. El jq de juguete tarda 5 s y falla (el freno
   // sigue con node): con «02» leído como 2 s, el reloj cortaría antes. Que un valor fuera de rango cae al de fábrica
   // (50 s) lo mira range-list-under-load.test.js en el guion: esperar a que corte serían 50 s de prueba
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-clock-bin-'));
+  const bin = carpeta('sg-clock-bin-');
   fs.writeFileSync(path.join(bin, 'jq'), `#!/bin/sh\nif [ ! -e "${bin}/ya" ]; then : > "${bin}/ya"; sleep 5; fi\nexit 1\n`, { mode: 0o755 });
   const r = correr('ls', { bin, env: { TYCON_SAFETY_TIMEOUT_S: '02' } });
   assert.strictEqual(r.status, 0, r.stderr);
@@ -112,7 +117,7 @@ function registroDe(home) {
 }
 
 function correrEnCasa(command, { bin, env = {} } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-clock-home-'));
+  const home = carpeta('sg-clock-home-');
   const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: 'sg-clock', cwd: os.tmpdir() });
   const r = spawnSync('bash', [GUARD], {
     input, encoding: 'utf8', timeout: 60000,
@@ -123,7 +128,7 @@ function correrEnCasa(command, { bin, env = {} } = {}) {
 
 test('T6 SafetyGuardClock_SlowOrCut_LogsWhereItWas — el freno lento o cortado deja en el registro cuánto tardó y en qué paso', { skip: SKIP }, () => {
   // 🔴 rojo si: un freno que tarda más de la mitad de su reloj no deja rastro, o el corte sólo lo dice en la pantalla.
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-clock-bin-'));
+  const bin = carpeta('sg-clock-bin-');
   // jq de juguete: la primera vez tarda 5 s y falla (el freno sigue con node); las demás, falla enseguida. El reloj de
   // 8 s deja margen a una máquina cargada
   fs.writeFileSync(path.join(bin, 'jq'), `#!/bin/sh\nif [ ! -e "${bin}/ya" ]; then : > "${bin}/ya"; sleep 5; fi\nexit 1\n`, { mode: 0o755 });

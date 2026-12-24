@@ -2655,8 +2655,12 @@ if [[ "$CMD" =~ $GIT_C4_MASS_ADD ]]; then
   # El árbol es la carpeta madre de `skills` (o de `skills/tycon-pipeline`). Que la sonda termine en esos
   # nombres se prueba por identidad (`-ef`), no por texto: el enlace pudo quedar escrito `…/SKILLS`.
   # Sin el ayudante no hay ni el texto ni la carpeta con qué comparar: frena de más, nunca de menos (como ESC-C2).
+  # No pregunta a la tabla: sin la carpeta de los ayudantes (scripts/lib) tampoco está la tabla, y el cartel corto no
+  # diría qué falta. Su fila queda en la tabla con este mismo texto.
   if [[ -z "$GIT_C4_CLAUDE" ]]; then
-    ask_rules adds-all-without-helper
+    block "GIT-C4" \
+      "Este comando trae un git add -A / git add . y al freno le falta scripts/lib/state-dir.sh, el que le dice dónde están las skills instaladas: no puede saber si el git add cae en ese árbol. Lo que no se pudo mirar no pasa callado." \
+      "Stageá por nombre (git add <archivo>), y reinstalá el arnés para que el freno vuelva a tener su ayudante (/tycon-harness dice si quedó bien instalado)."
   elif [[ -d "$GIT_C4_ENTRY" ]] && SKILLS_PROBE="$(cd "$GIT_C4_ENTRY" 2>/dev/null && pwd -P)"; then
     if [[ "$SKILLS_PROBE" == */*/* && "${SKILLS_PROBE%/*/*}/skills/tycon-pipeline" -ef "$SKILLS_PROBE" ]]; then SKILLS_TREE="${SKILLS_PROBE%/*/*}"; fi
   elif [[ -L "$GIT_C4_SKILLS" ]] && SKILLS_PROBE="$(cd "$GIT_C4_SKILLS" 2>/dev/null && pwd -P)"; then
