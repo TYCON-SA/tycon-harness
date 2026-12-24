@@ -87,11 +87,14 @@ const TURNO_ESCRITO = ['claude-desktop'];
 /**
  * ¿El turno del renglón `r` es de la persona? No, si la conversación lo anota como no humano (programado, de otra sesión,
  * de un aviso) o lo trae el despertador o un cron (`wakeupSource`). En `TURNO_ESCRITO`, además, sólo con `turnOrigin`
- * humano escrito. Es una condición más: el origen, la entrada y el texto se miran aparte.
+ * humano escrito, salvo el adjunto en cola: lo que la persona escribe con la sesión trabajando llega sin `turnOrigin`, y
+ * su marca de turno humano es `humanTurn` (medido en la app de escritorio 2.1.355, T-1677). Es una condición más: el
+ * origen, la entrada y el texto se miran aparte.
  */
 function turnoDeLaPersona(r) {
   if (!r || typeof r !== 'object' || r.wakeupSource) return false;
-  if (r.turnOrigin === undefined) return !TURNO_ESCRITO.includes(String(r.entrypoint));
+  if (r.turnOrigin === undefined) return !TURNO_ESCRITO.includes(String(r.entrypoint))
+    || (r.type === 'attachment' && Boolean(r.attachment) && r.attachment.type === 'queued_command' && r.attachment.humanTurn === true);
   return r.turnOrigin === 'human';
 }
 const CLAUDE_P = 'sdk-cli';
