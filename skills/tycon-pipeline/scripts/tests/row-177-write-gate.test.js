@@ -67,7 +67,9 @@ function guion(l, nombre, rel, { ejecutable = true, cabeza = '#!/bin/sh\n' } = {
 /** El freno de consola sobre `command`, corrido en `cwd` (el repo). `{ status, stderr }`. */
 function consola(l, command, cwd = l.r) {
   const env = { ...process.env, HOME: l.home, USERPROFILE: l.home };
-  for (const k of Object.keys(env)) if (/^TYCON_|^CLAUDE_CODE_SESSION_ID$|^CODEX_/.test(k)) delete env[k];
+  // también las variables que los casos escriben sin valor a propósito: quien corre la prueba puede tenerlas puestas
+  // (el guion de las suites exporta OUT), y el freno las leería con ese valor
+  for (const k of Object.keys(env)) if (/^TYCON_|^CLAUDE_CODE_SESSION_ID$|^CODEX_|^(?:OUT|NAME|RUN|SRC|X)$/.test(k)) delete env[k];
   env.TYCON_GUIDES_DIR = RAIZ;
   const p = spawnSync(process.execPath, [GATE], { cwd, env, encoding: 'utf8',
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: SID, cwd, tool_name: 'Bash', tool_input: { command } }) });

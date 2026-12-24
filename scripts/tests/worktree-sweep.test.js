@@ -25,6 +25,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(REPO, 'scripts', 'hooks', 'worktree-sweep.js');
@@ -501,7 +502,7 @@ test('T4 8.164-CadaArranque_DeFondoConCursor @story-8.164 @ac-4 — el arranque 
   assert.strictEqual(ocupada.rc, 0, ocupada.err);
   assert.ok(fs.existsSync(otra), 'corrió con otra pasada viva');
   // el candado de un proceso muerto se pisa
-  const muerto = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  const muerto = String(deadPid());
   fs.writeFileSync(candado(L), JSON.stringify({ pid: Number(muerto), at: new Date().toISOString() }));
   const pisa = correr(L, ['--pass']);
   assert.strictEqual(pisa.rc, 0, pisa.err);

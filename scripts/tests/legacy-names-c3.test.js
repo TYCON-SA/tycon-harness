@@ -30,8 +30,9 @@ const SHIM_MARK = 'tycon-legacy-shim:';
 const { shimProblem } = require('./lib/kept-shims.js');
 const REPORT = path.join(RAIZ, 'scripts', 'ci', 'suites-report.js');
 
-// Lo que se espera mudar: 30 archivos, a lo sumo 1 con reemplazo (el que una guía corre a mano, hasta su retiro).
-const EXPECTED_FILES = 30;
+// Lo que se espera mudar: 30 archivos, a lo sumo 1 con reemplazo (el que una guía corre a mano, hasta su retiro). 29 cuando
+// el mapa privado ya no trae el nombre que borra el #3397 (T-2233): vale cualquiera de los dos mientras eso entra.
+const EXPECTED_FILES = [29, 30];
 const MAX_SHIMS = 1;
 // Los ejecutables internos que quedan en castellano a propósito: ninguno.
 const STILL_SPANISH = [];
@@ -65,7 +66,7 @@ function cleanEnv(extra) {
 test('T41 · BatchC3_InternalsRenamedNoShim — los 30 mudados; sin reemplazo salvo el que una guía corre a mano', { skip: SKIP_PUBLIC || (!SKILLS && 'sin agent-skills') }, () => {
   const all = entries();
   const files = c3Files();
-  assert.strictEqual(files.length, EXPECTED_FILES, `archivos con batch C3 en el mapa: ${files.map((e) => e.old).join(', ')}`);
+  assert.ok(EXPECTED_FILES.includes(files.length), `${files.length} archivos con batch C3 en el mapa: ${files.map((e) => e.old).join(', ')}`);
   const withShim = files.filter((e) => e.callers.some((c) => !['same-repo', 'ado'].includes(c)));
   assert.ok(withShim.length <= MAX_SHIMS, `con reemplazo: ${withShim.map((e) => e.old).join(', ')}`);
   for (const e of files) {
