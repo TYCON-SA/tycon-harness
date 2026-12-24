@@ -223,13 +223,15 @@ test('T28e SobreCupo_PorDelegacion_EnUnRepoDelArnes_LoAbreLaCoordinadora — T-1
     delete env.NODE_OPTIONS;
     return spawnSync(process.execPath, [markerConLasDosMitades(), 'adhoc', 'set', pedido({ allowedFiles })], { cwd: dir, encoding: 'utf8', env: conVentana(env, { delegadaPor: 'coord' }) });
   };
-  // en un repo del arnés, con el perfil que la nombra: la coordinadora pasa el control del tope y llega al aviso a la
-  // persona, lo último que mira antes de abrir (en la prueba no tiene canal: ahí frena)
+  // en un repo del arnés, con el perfil que la nombra: la coordinadora pasa el control del tope y lo abre. En vez del aviso
+  // a la persona queda el renglón en adhoc.log (T-2200, decisión 99), así que sin canal en la prueba igual abre
   const arnes = conOrigen('tycon-harness');
   const h = tmp('home-');
   const r = correr(h, 's28e', arnes);
-  assert.match(r.stderr, /sin aviso a la persona/, r.stderr);
-  assert.doesNotMatch(r.stderr, /pasar el tope|repos del arn[eé]s/);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /pasar el tope|repos del arn[eé]s|sin aviso a la persona/);
+  const renglones = fs.readFileSync(path.join(estado(h), 'adhoc.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.deepStrictEqual(renglones.filter((e) => e.kind === 'ADHOC_NOTICE_LOGGED').map((e) => e.que), ['abrio']);
   // en un producto, con el mismo perfil, la coordinadora lo intenta y se le niega por el tope, antes del aviso
   const producto = conOrigen('producto');
   const h2 = tmp('home-');

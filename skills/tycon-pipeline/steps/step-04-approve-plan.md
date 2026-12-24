@@ -124,8 +124,7 @@ otra corrida o de otra sesión no cuenta.
 - 📋 **El plan se muestra siempre.** Es lo único que la persona ve de qué se va a hacer: (1) el plan escrito en
   `step-02-bmad-plan.md` de la carpeta de la corrida; (2) **un mensaje de texto tuyo** con ese plan tal cual, sin
   resumirlo — la persona no ve el archivo, ni la salida de los comandos, ni tu razonamiento: sólo tus mensajes.
-- 🗣️ **La pregunta a la persona trae el plan entero**: en tu mensaje o dentro de la pregunta con opciones (en su texto
-  o en la vista previa de una opción). Nunca un «¿lo apruebo?» a secas. Cuando el comando frena, su salida normal trae
+- 🗣️ **La pregunta a la persona trae el plan entero**, en tu mensaje: nunca un «¿lo apruebo?» a secas. Cuando el comando frena, su salida normal trae
   el bloque «Mostrale esto a la persona» con el plan: copialo tal cual. Si creés que ya lo mostraste y el comando dice
   que no, no alcanza: escribilo de nuevo. Con riesgo bajo, `--approved` también comprueba que el plan se vio: si la
   conversación se lee y el plan no está en lo que la persona vio, no cierra. Por qué: medido en un laboratorio, el
@@ -173,9 +172,9 @@ Presentar al usuario:
    «Recomiendo aprobarlo: {por qué}. {El contexto: qué hace el plan y qué deja afuera.} {Si hay caminos alternativos,
    cada uno con lo que gana y lo que cuesta.} Te llega el cuadro de la firma.»
 
-La pregunta es el cuadro del freno: se corre `complete-step approve-plan --approved "<cita>"` solo, en su propia
-llamada, y el freno le muestra a la persona el cuadro con todo lo de arriba. No se arma antes otro cuadro propio
-(`AskUserQuestion`) para la misma aprobación: su click no firma. En texto, sólo donde el freno no da cuadro.
+La pregunta es el cuadro del freno: se corre `complete-step approve-plan --approved "<qué se aprueba>"` solo, en su
+llamada, y el freno muestra el cuadro. «Sí» aprueba el plan (y la maqueta); «No» lo deja sin aprobar: se cambia lo que
+pida la persona y se corre de nuevo. Sin otro cuadro tuyo antes: su click no firma. En texto, sólo donde no hay cuadro.
 
 ## La maqueta (stories con pantalla)
 
@@ -222,13 +221,12 @@ compara lo construido contra ella.
    su ruta), la ruta del archivo y la lista de `mockup.js texts <ruta>` por pantalla. El navegador puede no abrirse
    (sesión remota, Linux sin escritorio, la jaula de Codex) o estar en otra máquina: las capturas y la lista en el chat
    son lo que se aprueba seguro.
-5. **La pregunta**: va en el mismo momento que la del plan. Con `AskUserQuestion` si está; sin ella (Codex), en texto
-   con opciones numeradas: «1. Apruebo la maqueta · 2. Cambiá esto: … · 3. Cancelar». Aunque el riesgo sea LOW,
-   la respuesta sobre la maqueta se espera igual.
+5. **La pregunta**: es el cuadro del plan, sin otra aparte: `--mockup-approved` va en el mismo comando (punto 7). Sin
+   cuadro (Codex), en texto. Aunque el riesgo sea LOW, la respuesta sobre la maqueta se espera igual.
 6. **Quién la aprueba**: quien aprueba el plan. Es el dueño o, si el dueño dejó el modo autónomo, quien tenga su
    **delegación** (la coordinadora). La cita dice quién aprobó y por qué vía, por ejemplo «aprobada por la
    coordinadora, por delegación del dueño». El guion no valida quién es: la cita es la constancia.
-7. **Cierre**: `complete-step approve-plan --approved "<cita del plan>" --mockup-approved "<cita de la maqueta>"`. Sin la maqueta, con una maqueta que no pasa
+7. **Cierre**: `complete-step approve-plan --approved "<qué se aprueba>" --mockup-approved "<cita de la maqueta>"`. Sin la maqueta, con una maqueta que no pasa
    `mockup.js check`, sin su revisión con navegador limpia (`mockup.js shots`), o sin `--mockup-approved`, «Aprobar el
    plan» no cierra. Queda la huella en el marcador y en
    `<clave>-mockup-approval.json` (sin la cita), que va en el commit con la maqueta.
@@ -326,8 +324,8 @@ decile al dev que escriba `/clear`. Así la espera no arrastra esta conversació
 🔒 El portón de carril DENIEGA cualquier Edit/Write de código del repo mientras «Aprobar el plan» siga pendiente en el marker. Cerrarlo exige decir quién aprobó:
 
 ```bash
-# HITL — el user aprobó con palabras claras de proceder:
-node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved "<cita textual de la aprobación>"
+# Una persona: se corre al mostrar el plan, y el cuadro del freno es la pregunta:
+node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved "<qué se aprueba, en una línea>"
 # La coordinadora, para otra sesión, sólo con el «aprobado» de su revisión automática (§Quién aprueba el plan). El texto
 # de la aprobación lo arma el arnés; otro texto en --approved se rechaza:
 node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --for-session <sesión> --approved revisión

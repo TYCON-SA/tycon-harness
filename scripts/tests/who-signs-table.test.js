@@ -468,6 +468,32 @@ test('T27 QuienFirma_SobreCupo_ConLasDosMitades_LaCoordinadora — T-1946', () =
     'suspendido en un producto con la delegación: como hoy');
 });
 
+// 🔴 Falla con: un producto que pasa por repo del arnés y le saca el aviso al dueño (solo, o mezclado con uno del arnés),
+// o un pedido sin repos o sin team-repos.json que se da por del arnés.
+test('T29 ReposDelArnes_TodosONinguno_ElCriterioDeLosAvisos — T-2200', () => {
+  const { execFileSync } = require('child_process');
+  const conOrigen = (nombre) => {
+    const d = M.repoDeJuguete(nombre);
+    execFileSync('git', ['-C', d, 'remote', 'set-url', 'origin', `https://github.com/acme/${nombre}.git`], { windowsHide: true });
+    return d;
+  };
+  const arnesDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-arnes-'));
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  fs.writeFileSync(path.join(arnesDir, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const publico = conOrigen('tycon-harness');
+  const perfil = conOrigen('harness-team-profile');
+  const producto = conOrigen('juguete-producto');
+  const no = (raices, arnes = arnesDir) => WS.delegacion.porQueNoSonDelArnes(raices, { arnes });
+  assert.strictEqual(no([publico, perfil]), null, 'los dos son del arnés');
+  assert.match(String(no([producto])), /no es uno de los repos del arnés/, 'un producto');
+  assert.match(String(no([publico, producto])), /juguete-producto no es uno de los repos del arnés/, 'mezclado con un producto cuenta como producto');
+  assert.match(String(no([])), /no sé en qué repos cae/, 'sin repos');
+  assert.match(String(no(null)), /no sé en qué repos cae/, 'sin lista');
+  const sinArchivo = fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-sin-repos-'));
+  assert.match(String(no([publico], sinArchivo)), /no pude leer los repos del arnés/, 'sin team-repos.json');
+});
+
 // T28 QuienFirma_SobreCupo_NuncaDeTramite — T-1946
 // 🔴 Falla con: pasar el tope nombrado en approvals.delegated_signing y firmado por el arnés solo, sin nadie (la firma de
 // trámite), en vez de por la coordinadora: sería menos que lo de hoy, no más.

@@ -34,6 +34,9 @@
  * Uso:
  *   node scripts/lib/shadow-mode.js report [--json]        las reglas en sombra: veces, sesiones, muestra y vencimiento
  *   node scripts/lib/shadow-mode.js forget <freno> <regla> borra la muestra local de una regla ya decidida
+ *   node scripts/lib/shadow-mode.js answer <hecho> [ok|failed|missing] [bash|powershell]   qué contesta el reglamento
+ *     (scripts/lib/command-rules.json) por ese hecho, con el detalle por la entrada: respuesta, regla, motivo y alternativa,
+ *     cada uno terminado en un NUL. Siempre sale 0: lo que no sabe contestar es `stop` sin regla.
  * Salida: 0 · 2 uso.
  */
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
@@ -241,17 +244,63 @@ function forget({ guard, rule, home = os.homedir() } = {}) {
   return all.length - keep.length;
 }
 
-module.exports = { decide, blocks, recordShadow, report, reportText, hasHistory, today, missingShadowSupport, forget, EXCLUDED, BEFORE_SHADOW, DECIDED, IN_CODE, SAMPLES_MAX };
+// ── El reglamento de los frenos (decisión 91) ────────────────────────────────────────────────────────────────────
+// La tabla `command-rules.json` dice, por cada hecho que un freno puede ver, qué contesta y con qué texto. `answer` es
+// pura: no lee el perfil, no anota, no mira la emergencia ni sale; eso queda en quien pregunta. La lectura del hecho
+// elige la celda: `ok` → `answer`, `failed` (su lector se cayó) → `failed`, `missing` (su lector falta) → `missing`.
+// Lo que no sabe contestar (un hecho que la tabla no tiene, la tabla rota, una celda que no es una respuesta) es `stop`
+// sin regla, con el porqué: quien pregunta frena con un cartel corto.
+const RULES_FILE = path.join(__dirname, 'command-rules.json');
+const ANSWERS = ['pass', 'warn', 'ask', 'stop'];
+const READ_CELL = { ok: 'answer', failed: 'failed', missing: 'missing' };
+
+/** Las filas de la tabla; tira si no se puede leer o no es una lista. */
+function rulesTable(file = RULES_FILE) {
+  const rows = JSON.parse(fs.readFileSync(file, 'utf8')).rules;
+  if (!Array.isArray(rows)) throw new Error('la tabla no trae la lista «rules»');
+  return rows;
+}
+
+/** El texto con sus `{nombre}` llenos: `{detail}` con el detalle si es texto; si es un objeto, cada nombre con su valor. */
+function fill(text, detail) {
+  const vals = detail && typeof detail === 'object' ? detail : { detail: detail == null ? '' : String(detail) };
+  return String(text || '').replace(/\{([a-z]+)\}/gi, (m, k) => (Object.prototype.hasOwnProperty.call(vals, k) ? String(vals[k]) : m));
+}
+
+/** Qué contesta el reglamento por un hecho: `{ answer, rule, why, next, sign }`. Nunca tira. */
+function answer({ fact, read = 'ok', form = 'bash', detail = '' } = {}, { table = null, file = RULES_FILE } = {}) {
+  const unclear = (why) => ({ answer: 'stop', rule: '', why, next: '', sign: null });
+  try {
+    const row = (table || rulesTable(file)).find((r) => r && r.fact === fact);
+    if (!row) return unclear(`el reglamento no tiene el hecho «${fact}»`);
+    const got = row[READ_CELL[read]];
+    if (!ANSWERS.includes(got)) return unclear(`el reglamento no tiene una respuesta para «${fact}» con la lectura «${read}»`);
+    const t = form === 'powershell' && row.powershell ? row.powershell : row;
+    return { answer: got, rule: String(row.rule || ''), why: fill(t.why, detail), next: fill(t.next, detail), sign: row.sign || null };
+  } catch (err) {
+    return unclear(`no pude leer el reglamento (${String((err && err.message) || err).split('\n')[0]})`);
+  }
+}
+
+module.exports = { decide, blocks, recordShadow, report, reportText, hasHistory, today, missingShadowSupport, forget, answer, rulesTable, EXCLUDED, BEFORE_SHADOW,
+  DECIDED, IN_CODE, SAMPLES_MAX, RULES_FILE };
 
 if (require.main === module) {
   const [cmd, a, b] = process.argv.slice(2);
-  if (cmd === 'report') {
+  if (cmd === 'answer') {
+    // `answer <hecho> [lectura] [forma]`, con el detalle por la entrada estándar: respuesta, regla, motivo y alternativa,
+    // cada uno seguido de un NUL (un texto puede tener varios renglones)
+    let detail = '';
+    try { detail = fs.readFileSync(0, 'utf8'); } catch (_) { /* sin entrada, sin detalle */ }
+    const r = answer({ fact: a, read: b || 'ok', form: process.argv[5] || 'bash', detail });
+    process.stdout.write([r.answer, r.rule, r.why, r.next].map((s) => `${String(s).replace(/\0/g, '')}\0`).join(''));
+  } else if (cmd === 'report') {
     const fichas = report();
     process.stdout.write(`${process.argv.includes('--json') ? JSON.stringify(fichas, null, 2) : reportText(fichas)}\n`);
   } else if (cmd === 'forget' && a && b) {
     process.stdout.write(`borré ${forget({ guard: a, rule: b })} caso(s) de la muestra de ${a}/${b}\n`);
   } else {
-    process.stderr.write('uso: shadow-mode.js report [--json] | forget <freno> <regla>\n');
+    process.stderr.write('uso: shadow-mode.js report [--json] | forget <freno> <regla> | answer <hecho> [lectura] [forma]\n');
     process.exit(2);
   }
 }
