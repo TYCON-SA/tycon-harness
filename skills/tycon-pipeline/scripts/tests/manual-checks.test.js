@@ -25,11 +25,14 @@ const T = (seg) => new Date(Date.now() + 60000 + seg * 1000).toISOString();
 function tmp(prefijo) { return fs.mkdtempSync(path.join(os.tmpdir(), prefijo)); }
 const GIT_ENV = { ...process.env, GIT_AUTHOR_DATE: '2026-10-20T12:00:00Z', GIT_COMMITTER_DATE: '2026-10-20T12:00:00Z' };
 
-// El arnés copiado una vez: el pipeline y el lector de configuración, sin las pruebas.
+// El arnés copiado una vez: el pipeline, el lector de configuración y la pieza que sabe la carpeta del estado, sin las
+// pruebas. Un arnés instalado trae las tres; el freno de escrituras no carga si le falta una pieza que pide.
 const ARNES = (() => {
   const d = tmp('mc-arnes-');
   fs.cpSync(path.join(REAL, 'skills', 'tycon-pipeline'), path.join(d, 'skills', 'tycon-pipeline'), { recursive: true, filter: (src) => !/[\\/]tests([\\/]|$)/.test(src) });
   fs.cpSync(path.join(REAL, 'scripts', 'lib'), path.join(d, 'scripts', 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(d, 'scripts', 'setup', 'harness'), { recursive: true });
+  fs.copyFileSync(path.join(REAL, 'scripts', 'setup', 'harness', 'tycon-home.js'), path.join(d, 'scripts', 'setup', 'harness', 'tycon-home.js'));
   return d;
 })();
 const SCRIPTS = path.join(ARNES, 'skills', 'tycon-pipeline', 'scripts');

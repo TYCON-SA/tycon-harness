@@ -454,11 +454,15 @@ test('T27 QuienFirma_SobreCupo_ConLasDosMitades_LaCoordinadora — T-1946', () =
   } finally { if (globalPrevio === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = globalPrevio; }
   // sin la lista que se pide no se sabe dónde pasa el tope: la persona
   assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO), { conCarril: false })), 'dueno', 'sin la lista del carril, la persona');
-  // riesgo alto (producción, firmas, el perfil, team-repos.json): la persona, aunque rija la suspensión en ese repo
+  // riesgo alto (producción, firmas, el perfil, team-repos.json): en los repos del arnés, la coordinadora (decisión 98,
+  // T-2195); en un producto, la persona aunque rija la suspensión en ese repo, como hoy
   const SUSP = 'suspended-by-profile';
-  const suspendido = conDelegada(SUSP, { suspended_until: { until: '2099-01-01', repos: ['tycon-harness'] } });
+  const suspendido = conDelegada(SUSP, { suspended_until: { until: '2099-01-01', repos: ['tycon-harness', 'juguete-producto'] } });
   for (const sensible of ['team-repos.json', ['team', 'profile.json'].join('-'), 'scripts/lib/signatures.js', 'scripts/production/guard-libs/lib/tycon-config.js']) {
-    assert.strictEqual(quien(pide(SUSP, arnes, suspendido, { allowedFiles: [...nueve, sensible] })), 'dueno', `${sensible}: riesgo alto, la persona aunque rija la suspensión`);
+    assert.strictEqual(quien(pide(SUSP, arnes, suspendido, { allowedFiles: [...nueve, sensible] })), 'coordinadora', `${sensible}: riesgo alto en el arnés, la coordinadora`);
+    assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO), { allowedFiles: [...nueve, sensible] })), 'coordinadora', `${sensible}: riesgo alto en el arnés sin suspensión, la coordinadora`);
+    assert.strictEqual(quien(pide(SUSP, producto, suspendido, { allowedFiles: [...nueve, sensible] })), 'dueno', `${sensible}: riesgo alto en un producto, la persona aunque rija la suspensión`);
+    assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO), { allowedFiles: [...nueve, sensible], arnes: arnesRoto(null) })), 'dueno', `${sensible}: sin team-repos.json, la persona`);
   }
   assert.strictEqual(quien(pide(SUSP, arnes, suspendido)), 'coordinadora', 'sin riesgo alto, con la suspensión, la coordinadora');
   // sin las dos mitades, la suspensión contesta igual que hoy: pasar el tope sigue del dueño
@@ -501,6 +505,99 @@ test('T28 QuienFirma_SobreCupo_NuncaDeTramite — T-1946', () => {
   const r = require(path.join(LIB, 'automatic-signing.js')).esDeTramite({ firma: cat.SOBRE_CUPO, perfil: () => ({ delegated_signing: ['adhoc-lane', cat.SOBRE_CUPO] }) });
   assert.strictEqual(r.ok, false);
   assert.match(r.motivo, /no sale como trámite/, 'la niega por ser siempre de una persona, no por no estar delegada');
+});
+
+// ── La tabla de main contra el pedido de la decisión 98 (T-2195) ─────────────────────────────────────────────────────
+// Quién firma abrir un camino corto (al) y pasar su tope (sc), forma por forma: el repo de la lista (uno del arnés o un
+// producto), la lista y el modo de la máquina. Cada celda: T (trámite: el arnés solo), C (la coordinadora por
+// delegación) o D (el dueño). Las columnas: normal, delegada con la coordinadora confirmada, sin confirmar, dueño
+// ausente, suspendida por el perfil, y el perfil sin nombrar el camino corto (la delegación de fábrica). La lista que
+// mezcla repos sólo se arma con un grupo de repos declarado: la regla que la niega la mide T7c de
+// adhoc-suspension-sensitive.test.js.
+const MODOS_DE_LA_TABLA = ['normal', 'delegated-confirmed', 'delegated-unconfirmed', 'owner-away', 'suspended-by-profile', 'factory-default'];
+// lo que contestaba main antes del pedido, medido con el mismo armado
+const EN_MAIN = Object.freeze({
+  'al arnes pruebas': 'DTTTTC', 'al arnes codigo': 'DTTTTC', 'al arnes produccion': 'DDDDDD', 'al arnes quien-firma': 'DDDDCD',
+  'al arnes sensible': 'DDDDDD', 'al arnes seis': 'DDDDDD',
+  'al producto pruebas': 'DTTTTC', 'al producto codigo': 'DTTTTD', 'al producto produccion': 'DDDDDD', 'al producto quien-firma': 'DDDDCD',
+  'al producto sensible': 'DDDDDD', 'al producto seis': 'DDDDDD',
+  'sc arnes pruebas': 'DCDCCD', 'sc arnes codigo': 'DCDCCD', 'sc arnes produccion': 'DDDDDD', 'sc arnes quien-firma': 'DDDDDD',
+  'sc arnes sensible': 'DDDDDD', 'sc arnes seis': 'DCDCCD',
+  'sc producto pruebas': 'DDDDDD', 'sc producto codigo': 'DDDDDD', 'sc producto produccion': 'DDDDDD', 'sc producto quien-firma': 'DDDDDD',
+  'sc producto sensible': 'DDDDDD', 'sc producto seis': 'DDDDDD',
+});
+// lo único que cambia la decisión 98: en el arnés, lo de riesgo alto pasa a la coordinadora donde ya delegaba lo demás.
+// Sin confirmar, la persona; pasar el tope con el perfil de fábrica (que no lo nombra), la persona. En un producto, nada.
+// De 6 a 8 archivos de programa en el arnés («seis») sigue siendo del dueño: si decide lo contrario, se cambia
+// `tope-delegado` en adhoc-list.js y esta fila suma 'al arnes seis': 'DCDCCC'
+const CON_LA_98 = Object.freeze({
+  'al arnes produccion': 'DCDCCC', 'al arnes quien-firma': 'DCDCCC', 'al arnes sensible': 'DCDCCC',
+  'sc arnes produccion': 'DCDCCD', 'sc arnes quien-firma': 'DCDCCD', 'sc arnes sensible': 'DCDCCD',
+});
+
+/** La tabla que contesta este árbol, con el freno entero: el trámite y su cupo, y después la delegación con quién firma. */
+function tablaDeQuienFirma() {
+  const os = require('os');
+  const { execFileSync } = require('child_process');
+  const OW = require(path.join(LIB, 'owner-window.js'));
+  const TR = require(path.join(LIB, 'automatic-signing.js'));
+  const padre = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'who-signs-98-')));
+  const conOrigen = (nombre) => {
+    const d = path.join(padre, nombre);
+    fs.renameSync(M.repoDeJuguete(nombre), d);
+    execFileSync('git', ['-C', d, 'remote', 'set-url', 'origin', `https://github.com/acme/${nombre}.git`], { windowsHide: true });
+    return d;
+  };
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  const arnesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'who-signs-98-arnes-'));
+  fs.writeFileSync(path.join(arnesDir, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const REPOS = { arnes: conOrigen('tycon-harness'), producto: conOrigen('juguete-producto') };
+  const LISTAS = {
+    pruebas: ['scripts/tests/x.test.js'], codigo: ['src/f0.js', 'src/f1.js'], produccion: ['src/f0.js', 'scripts/production/install-guard.sh'],
+    'quien-firma': ['src/f0.js', 'scripts/lib/signatures.js'], sensible: ['src/f0.js', 'team-repos.json'], seis: Array.from({ length: 6 }, (_, i) => `src/f${i}.js`),
+  };
+  const perfilCon = (modo) => () => {
+    if (modo === 'factory-default') return { ...M.perfilDelModo('delegated-confirmed'), delegated_signing: [...M.DELEGADAS] };
+    const p = M.perfilDelModo(modo);
+    return modo === 'normal' ? p : { ...p, delegated_signing: [...M.DELEGADAS, 'adhoc-lane', cat.SOBRE_CUPO],
+      ...(p.suspended_until ? { suspended_until: { ...p.suspended_until, repos: ['tycon-harness', 'juguete-producto'] } } : {}) };
+  };
+  const out = {};
+  for (const firma of ['adhoc-lane', cat.SOBRE_CUPO]) {
+    for (const [rk, repo] of Object.entries(REPOS)) {
+      for (const [lk, lista] of Object.entries(LISTAS)) {
+        const k = `${firma === 'adhoc-lane' ? 'al' : 'sc'} ${rk} ${lk}`;
+        out[k] = MODOS_DE_LA_TABLA.map((modo) => {
+          const payload = { reason: 'T-1: arreglo de juguete', datos: 'sin-cambio', allowedFiles: lista, ...(firma === cat.SOBRE_CUPO ? { maxFiles: 10 } : {}) };
+          const palabras = ['marker.js', 'adhoc', 'set', JSON.stringify(payload), '--repo', repo, '--for-session', M.OBRERA];
+          const topes = { maximo: 8, delegado: 5 };
+          const p = M.pedido(ESC, modo === 'factory-default' ? 'delegated-confirmed' : modo, firma, { repo, perfil: perfilCon(modo), arnes: arnesDir, contexto: { carril: { palabras, cwd: repo, topes } } });
+          return M.conElModo(p, () => {
+            const t = TR.esDeTramite({ firma, home: p.casa });
+            if (t.ok && OW.rutinaSinPermisos({ guion: firma, pendientes: [firma], palabras, destino: M.OBRERA, casa: p.casa, topes, cwd: repo, sesion: M.OBRERA }).ok) return 'T';
+            const dl = OW.delegacionDelFreno({ pendientes: [firma], firmaGuion: firma, sesion: p.sesion, destino: p.destino, casa: p.casa, repo: p.repo, palabras, cwd: repo, topes, enWindows: false,
+              quienFirma: (q) => WS.quienFirma({ ...q, perfil: p.perfil, huella: p.huella, arnes: p.arnes, ausente: p.ausente }) });
+            return dl.delegada ? 'C' : 'D';
+          });
+        }).join('');
+      }
+    }
+  }
+  return out;
+}
+
+// T30 LaTabla_MainContraElPedido — decisión 98, T-2195
+// 🔴 Falla con: una celda de un producto que cambia, una del arnés que cambia fuera de lo de riesgo alto, una de riesgo
+//    alto en el arnés que sigue en el dueño con la coordinadora confirmada, o la coordinadora sin confirmar que firma.
+test('T30 LaTabla_MainContraElPedido — decisión 98: en un producto nada cambia; en el arnés, sólo lo de riesgo alto', () => {
+  const hoy = tablaDeQuienFirma();
+  const esperada = { ...EN_MAIN, ...CON_LA_98 };
+  const distintas = Object.keys(esperada).filter((k) => hoy[k] !== esperada[k]).map((k) => `${k}: se esperaba ${esperada[k]} y da ${hoy[k]}`);
+  assert.deepStrictEqual(distintas, []);
+  // lo que cambia contra main es sólo del arnés
+  const cambian = Object.keys(EN_MAIN).filter((k) => EN_MAIN[k] !== hoy[k]);
+  assert.ok(cambian.length && cambian.every((k) => / arnes /.test(k)), cambian.join(', '));
 });
 
 module.exports = { validarTabla };

@@ -10,6 +10,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { deadPid } = require('./lib/dead-process.js');
 const {
   OFFICE, PAGE_CODE, NOW, STEPS, byName, run, MARKER, liveSession, runMarker, sessionFile, STEP_LIB, col,
   titles, hm, IDS, runMarkerFile, BEFORE_PLAN, CLOSED, sessionWith, noPrs, atIso, collectAt, ddmm, ymd, parked,
@@ -1637,7 +1638,6 @@ const quietMachine = () => ({ platform: 'darwin', run: () => MEMORY_38_FREE, rea
 
 test('T340 Office_Foto_TraeElTurnoPesado @story-8.234 @ac-16 — la foto dice quién corre una ejecución grande y cuántas suites, sin inventar lo que no se sabe', async () => {
   const { collect } = require(OFFICE);
-  const { spawnSync } = require('child_process');
   const iso = new Date(NOW).toISOString();
   // dos ejecuciones grandes, de la más vieja a la más nueva; la segunda sin nombre ni cuenta de suites
   const home = emptyHome();
@@ -1651,7 +1651,7 @@ test('T340 Office_Foto_TraeElTurnoPesado @story-8.234 @ac-16 — la foto dice qu
   assert.strictEqual('turnoPesado' in none.meta, false);
   // el turno de un proceso que ya no vive no cuenta
   const dead = emptyHome();
-  turnSlot(dead, 'suite-turn.json', { pid: spawnSync(process.execPath, ['-e', '']).pid, sid: 'a', session: 'Sesión A', what: '120 suites de x', at: NOW - 60000 });
+  turnSlot(dead, 'suite-turn.json', { pid: deadPid(), sid: 'a', session: 'Sesión A', what: '120 suites de x', at: NOW - 60000 });
   assert.strictEqual('turnoPesado' in (await collect({ home: dead, now: iso, siteUrl: noSite, machine: quietMachine() })).meta, false);
   // un lugar que no se puede leer va a los avisos, y el campo no va con datos inventados
   const broken = emptyHome();

@@ -1014,6 +1014,67 @@ while (done < Number(n)) {
   assert.deepStrictEqual(fs.readdirSync(p.dir).filter((f) => f.startsWith('harness-state')), ['harness-state.json'], 'quedó un temporal');
 });
 
+// T2b..T2e (T-1958): en Windows, crear la carpeta del candado justo cuando el otro la está borrando da EPERM, y T2 salía
+// roja ahí. Se reintenta sólo ese error y sólo en Windows, con un tope; sin permiso de verdad, sale el error.
+// 🔴 mutaciones: sin el reintento, T2b cae con EPERM; sin el tope, T2c no termina; sin mirar el sistema, T2d reintenta.
+function withFakeMkdir(t, { platform, fails }) {
+  const lock = mod('lock');
+  const saved = { ...lock.forTests };
+  t.after(() => Object.assign(lock.forTests, saved));
+  let clock = 0;
+  const calls = { mkdir: 0 };
+  Object.assign(lock.forTests, {
+    platform: () => platform,
+    now: () => clock,
+    nap: (ms) => { clock += ms; },
+    mkdir: (p) => {
+      calls.mkdir += 1;
+      if (calls.mkdir > 1000) throw Object.assign(new Error('el reintento no termina'), { code: 'ETEST' });
+      if (calls.mkdir <= fails) throw Object.assign(new Error(`EPERM: operation not permitted, mkdir '${p}'`), { code: 'EPERM' });
+      return saved.mkdir(p);
+    },
+  });
+  return { lock, calls, elapsed: () => clock };
+}
+
+test('T2b · Windows: EPERM mientras el otro borra el candado → se reintenta y se toma', (t) => {
+  const { lock, calls } = withFakeMkdir(t, { platform: 'win32', fails: 2 });
+  const home = casa('t2b-eperm');
+  const r = lock.acquire(home, { env: {} });
+  assert.strictEqual(r.ok, true, r.reason);
+  assert.strictEqual(calls.mkdir, 3);
+  lock.release(home, r.token);
+});
+
+test('T2c · Windows: EPERM que no se va (sin permiso de verdad) → sale el error pasado el tope, sin esperar más', (t) => {
+  const { lock, calls, elapsed } = withFakeMkdir(t, { platform: 'win32', fails: Infinity });
+  const home = casa('t2c-eperm');
+  assert.throws(() => lock.acquire(home, { env: {} }), (e) => e.code === 'EPERM');
+  assert.ok(elapsed() >= lock.WIN_EPERM_RETRY_MS && elapsed() < lock.WIN_EPERM_RETRY_MS + 100, `esperó ${elapsed()} ms`);
+  assert.ok(calls.mkdir > 1 && calls.mkdir < 100, `${calls.mkdir} intentos`);
+});
+
+test('T2d · Mac y Linux: EPERM no se reintenta', (t) => {
+  const { lock, calls } = withFakeMkdir(t, { platform: 'darwin', fails: Infinity });
+  const home = casa('t2d-eperm');
+  assert.throws(() => lock.acquire(home, { env: {} }), (e) => e.code === 'EPERM');
+  assert.strictEqual(calls.mkdir, 1);
+});
+
+// la carpeta sin permiso de verdad: el error sale enseguida (en Windows, chmod no quita el permiso de escribir; ahí lo
+// mide T2c)
+test('T2e · una carpeta sin permiso de verdad: el candado dice el error enseguida', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () => {
+  const lock = mod('lock');
+  const dir = path.join(casa('t2e-sin-permiso'), 'solo-lectura');
+  fs.mkdirSync(dir);
+  fs.chmodSync(dir, 0o555);
+  try {
+    const t0 = Date.now();
+    assert.throws(() => lock.acquire(null, { env: {}, lockDir: path.join(dir, 'harness.lock') }), (e) => e.code === 'EACCES' || e.code === 'EPERM');
+    assert.ok(Date.now() - t0 < 500, 'esperó antes de decirlo');
+  } finally { fs.chmodSync(dir, 0o755); }
+});
+
 // ─── T7·módulo · las fuentes (sources.js) sobre dos remotos bare ───────────────────────────────────────────────────
 
 test('T7·módulo · detect: dos fuentes (harness, agent_skills) con url, ref, rewrites, dir, commit; una sola con skills/ y agents/ en la raíz; otra rama → rewrites', () => {
@@ -3512,11 +3573,8 @@ test('8.13.1 · T2 · un source, un kind o un reference fuera de lugar es un est
 // Un candado de dueño muerto no puede trabar los arranques: si sólo se mirara su edad, cada arranque diría «otra sesión está actualizando (candado,
 // pid N) — me voy» aunque el PID ya no viva, y el arnés quedaría atrasado.
 
-/** Un PID que seguro ya no vive: el de un proceso que terminó. */
-function deadPid() {
-  const r = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
-  return parseInt(r.stdout, 10);
-}
+/** Un PID que no existe: el de un proceso que terminó lo puede reusar otro enseguida. */
+const { deadPid } = require('./lib/dead-process.js');
 
 test('T38 · Lock_DeadPidTakenAtOnce_LivePidWaits_UnknownOrReusedPidByAge', () => {
   const lock = mod('lock');

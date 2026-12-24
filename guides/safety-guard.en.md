@@ -64,7 +64,8 @@ The installer detects the explicit `=0` and **removes the hook**:
 
 ## Denylist v1 — what it blocks
 
-Each rule has a stable rule ID (quoted in the block message).
+Each rule has a stable rule ID (quoted in the block message). What the deletion, secrets and git rules answer, with their
+reason and their alternative, is read from the table `scripts/lib/command-rules.json`: the brake only reports what it saw.
 
 | Rule ID | Pattern | Why |
 |---|---|---|

@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, spawn } = require('child_process'); // spawn: dos procesos que piden el mismo puesto a la vez (T-986)
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SLOTS = path.join(ROOT, 'scripts', 'tools', 'work-slots.js');
@@ -549,7 +550,7 @@ function sessionFile(t, id, pid) {
 // 🔴 Falla con: contar como «viva adentro» una sesión parada con `claude stop`: su transcripción se movió hace poco,
 // pero ya no tiene proceso (en la MacBook, el puesto 5 no se daba por una sesión que ya no figuraba en `claude agents`).
 test('T-986 T9 Take_StoppedSessionWithoutProcess_DoesNotHoldTheSlot: una sesión sin proceso no ocupa un puesto; con proceso, o sin poder saberlo, sí', () => {
-  const muerto = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+  const muerto = deadPid();
   // parada: su archivo de sesión con un pid que ya no existe
   const t = toy({ cap: 1 });
   assert.strictEqual(S.ensure(t.opts).ok, true);

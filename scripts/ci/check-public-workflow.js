@@ -39,7 +39,11 @@
  * Las de ci.yml:
  *   base-controls        el paso de `checks` que corre los controles DE LA BASE va copiado entero, y la matriz trae esa parte
  *   fast-path            el paso que decide si se hereda el verde de la punta anterior va copiado, sale de la base y corre
- *                        antes que nada del pedido; su salida se lee sólo donde sale verde sin correr
+ *                        antes que nada del pedido; su salida se lee sólo donde sale verde sin correr, o donde la parte
+ *                        `checks` corre corta
+ * La de code-scanning.yml (`--code-scanning`):
+ *   fast-path            el mismo paso, en `analyze` y sólo para la calidad; su salida se lee sólo en el `if:` del aviso de
+ *                        calidad, que con la herencia no corre
  * La de version-tag.yml (`--tagger`):
  *   tag-gate             quién decide que hay versión (`plan`), la aprobación de una persona y el trabajo que etiqueta,
  *                        el único que escribe en el repo: va copiado entero
@@ -98,8 +102,7 @@ const COVERAGE_JOBS = ['coverage-xml', 'coverage-main'];
 // ── lo copiado: lo que juzga, lo que etiqueta y lo que publica ───────────────────────────────────────────────────────
 /**
  * El paso que decide si se hereda el verde de la punta anterior (T-737), con el guion de la BASE: el del pedido podría
- * decir que sí. `@JOB` es el nombre del trabajo y `@MORE`, lo que su `if:` suma: `checks` lo saltea en las partes que
- * leen las constancias.
+ * decir que sí. `@JOB` es el nombre de la parte y `@MORE`, lo que su `if:` suma. Qué parte hereda lo decide ese guion.
  */
 const INHERIT_STEP = [
   '      - name: El verde de la punta anterior, si este commit sólo suma una constancia',
@@ -120,11 +123,26 @@ const INHERIT_STEP = [
   '          if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi',
 ];
 const INHERIT_JOBS = {
-  checks: ['Node ${{ matrix.node }} · ${{ matrix.part }}', " && matrix.part != 'checks' && matrix.part != 'controls-bench-base'"],
+  checks: ['Node ${{ matrix.node }} · ${{ matrix.part }}', ''],
   'windows-pr': ['Windows en cada pedido · ${{ matrix.scenario }}', ''],
   'public-ci': ['Calidad del pedido', ''],
 };
-const inheritStep = (id) => INHERIT_STEP.map((l) => l.replace('@JOB', () => INHERIT_JOBS[id][0]).replace('@MORE', () => INHERIT_JOBS[id][1]));
+const inheritCopy = ([job, more]) => INHERIT_STEP.map((l) => l.replace('@JOB', () => job).replace('@MORE', () => more));
+const inheritStep = (id) => inheritCopy(INHERIT_JOBS[id]);
+/**
+ * El de `analyze`, en code-scanning.yml: decide por la misma parte que la calidad de `public-ci`, sólo en JavaScript, y trae
+ * antes la base y las dos puntas (su checkout trae sólo el commit de mezcla). Sin poder traerlas, «corre entera».
+ */
+const SCANNING_INHERIT_STEP = inheritCopy(['Calidad del pedido', " && matrix.language == 'javascript-typescript'"]).flatMap((l) => (l !== '        run: |' ? [l] : [
+  '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}',
+  l,
+  '          git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}" || { echo "corre entera: no pude traer la base"; exit 0; }',
+  '          git fetch --no-tags --depth=2 origin "${HEAD_SHA}" || { echo "corre entera: no pude traer las dos puntas"; exit 0; }',
+]));
+/** Lo único que lee esa salida en code-scanning.yml: el aviso de calidad, que con la herencia no corre. */
+const SCANNING_QUALITY_IF = "        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix.language == 'javascript-typescript' && steps.heredar.outputs.hereda != 'si'";
+/** Lo que nombra la herencia: fuera de su lugar es rojo. */
+const INHERIT_WORDS = /ci-fast-path|steps\s*\.\s*heredar\b|\bhereda\b|\bINHERIT\b/;
 const INHERIT_ENV = '          INHERIT: ${{ steps.heredar.outputs.hereda }}';
 const INHERIT_GUARD = 'if ($env:INHERIT -eq \'si\') { Write-Output "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0 }';
 /** El trabajo `public-ci` de ci.yml, sin su `needs:`: la calidad del pedido (T-862) y el veredicto. */
@@ -203,7 +221,7 @@ const BASE_STEP = [
   '          BASE_SHA: ${{ github.event.merge_group.base_sha }}',
   '          TYCON_COVERAGE_OUT: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov',
   '        run: |',
-  '          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi',
+  '          if [ "${INHERIT:-}" = "si" ] && [ "${TYCON_PUBLIC_CI_PART}" = "checks" ]; then echo "este commit sólo suma una constancia y la punta anterior salió entera en verde: checks corre sólo lo que mira el rango y los commits"; export TYCON_PUBLIC_CI_SHORT=1; elif [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi',
   '          export TYCON_PUBLIC_CI_EVENT="${GITHUB_EVENT_NAME}"',
   '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then',
   '            BASE="${BASE_SHA:-$(git rev-parse --verify "origin/${BASE_REF#refs/heads/}^{commit}")}" || exit 1',
@@ -405,6 +423,7 @@ const CHANGE_BOTH = 'Si el cambio es a propósito, cambiá la copia de scripts/c
 /** Los pasos que pueden llevar el token propio: deciden con un guion de la base, o no corren código del repo. */
 function tokenSteps(f, mode) {
   if (mode === 'tagger') return [...stepsOf(jobOf(f, 'plan')), ...stepsOf(jobOf(f, 'tag'))].filter((s) => [PLAN_STEP.run, RELEASE_RUN].includes(s.run));
+  if (mode === 'scanning') return stepsOf(jobOf(f, 'analyze')).filter((s) => s.id === 'heredar');
   if (mode !== 'ci') return [];
   return [
     ...Object.keys(INHERIT_JOBS).flatMap((id) => stepsOf(jobOf(f, id)).filter((s) => s.id === 'heredar')),
@@ -544,11 +563,26 @@ const CI_RULES = [
       const reader = stepsOf(jobOf(f, 'windows-pr')).find((s) => isMap(s.env) && 'INHERIT' in s.env);
       if (!reader || !runOf(reader).startsWith(`${INHERIT_GUARD}\n`)) return 'el paso de `windows-pr` que corre el escenario sale verde en su primera línea sólo con `hereda=si`';
       for (const r of codeRows(f, reader)) if (f.rows[r] === INHERIT_ENV || f.rows[r].trim() === INHERIT_GUARD) own.add(r);
-      const stray = f.rows.flatMap((l, r) => (!NOT_CODE.test(l) && !own.has(r) && /ci-fast-path|steps\s*\.\s*heredar\b|\bhereda\b|\bINHERIT\b/.test(l) ? [r] : []));
+      const stray = f.rows.flatMap((l, r) => (!NOT_CODE.test(l) && !own.has(r) && INHERIT_WORDS.test(l) ? [r] : []));
       return stray.length ? `lo del paso que decide si se hereda se nombra fuera de su lugar (línea ${at(stray)})` : null;
     },
   },
 ];
+
+const SCANNING_RULES = [{
+  id: 'fast-path',
+  check(f) {
+    const steps = stepsOf(jobOf(f, 'analyze'));
+    const k = steps.findIndex((s) => s.id === 'heredar');
+    if (k < 0) return 'el trabajo `analyze` no tiene el paso que decide si se hereda la calidad (`id: heredar`)';
+    const problem = differs(f, codeRows(f, steps[k]), SCANNING_INHERIT_STEP);
+    if (problem) return `el paso de \`analyze\` que decide si se hereda la calidad va copiado: ${problem}. ${CHANGE_BOTH}`;
+    if (steps.slice(0, k).some((s) => !/^actions\/checkout@/.test(usesOf(s)))) return 'en `analyze` corre algo antes del paso que decide si se hereda la calidad';
+    const own = new Set(codeRows(f, steps[k]));
+    const readers = f.rows.flatMap((l, r) => (!NOT_CODE.test(l) && !own.has(r) && INHERIT_WORDS.test(l) ? [r] : []));
+    return readers.length === 1 && f.rows[readers[0]] === SCANNING_QUALITY_IF ? null : `la salida del paso que decide se lee una sola vez, en el aviso de calidad (línea ${at(readers) || 'ninguna'})`;
+  },
+}];
 
 const TAGGER_RULES = [{
   id: 'tag-gate',
@@ -599,7 +633,7 @@ const PUBLISHER_RULES = [
   },
 ];
 
-const rulesOf = (mode) => [...TEXT_RULES, PLAIN_FORM, ...COMMON_RULES, ...({ ci: CI_RULES, tagger: TAGGER_RULES, publisher: PUBLISHER_RULES }[mode] || [])];
+const rulesOf = (mode) => [...TEXT_RULES, PLAIN_FORM, ...COMMON_RULES, ...({ ci: CI_RULES, scanning: SCANNING_RULES, tagger: TAGGER_RULES, publisher: PUBLISHER_RULES }[mode] || [])];
 
 /** @returns {{rule: string, detail: string}[]} las reglas rotas. Un archivo que no se pudo leer entero trae `plain-form`. */
 function check(text, { tagger = false, publisher = false, scanning = false, nightly = false } = {}) {

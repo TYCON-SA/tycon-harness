@@ -1618,9 +1618,15 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.189: el freno de escrituras lee lo que corre adentro de otro comando ($(…), comillas invertidas, sh -c, llaves y palabras de control, heredoc vacío, guion de shell escrito en el mismo comando); lo que sólo lee o cita sigue pasando.",
+      "__nota": "Parte 1 de 2 de tycon-pipeline/scripts/tests/bash-write-nested.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 513-601 s en Windows contra su tope de 600 por suite). story 8.189: el freno de escrituras lee lo que corre adentro de otro comando ($(…), comillas invertidas, sh -c, llaves y palabras de control, heredoc vacío, guion de shell escrito en el mismo comando); lo que sólo lee o cita sigue pasando.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/bash-write-nested.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-nested.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 2 de tycon-pipeline/scripts/tests/bash-write-nested.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 513-601 s en Windows contra su tope de 600 por suite). story 8.189: el freno de escrituras lee lo que corre adentro de otro comando ($(…), comillas invertidas, sh -c, llaves y palabras de control, heredoc vacío, guion de shell escrito en el mismo comando); lo que sólo lee o cita sigue pasando.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-nested.p2.test.js",
       "requiere": []
     },
     {
@@ -3142,9 +3148,21 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.174: el camino rápido de riesgo alto — una sola regla de riesgo (risk-paths.js), la base del carril, el delegado que no la escribe, la marca, y los revisores y el pase antes de guardar.",
+      "__nota": "Parte 1 de 3 de tycon-pipeline/scripts/tests/adhoc-high-risk.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 432 s en la Mac y en Windows pasaba el tope de 1800 s por suite). story 8.174: el camino rápido de riesgo alto — una sola regla de riesgo (risk-paths.js), la base del carril, el delegado que no la escribe, la marca, y los revisores y el pase antes de guardar.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/adhoc-high-risk.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-high-risk.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 3 de tycon-pipeline/scripts/tests/adhoc-high-risk.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 432 s en la Mac y en Windows pasaba el tope de 1800 s por suite). story 8.174: el camino rápido de riesgo alto — una sola regla de riesgo (risk-paths.js), la base del carril, el delegado que no la escribe, la marca, y los revisores y el pase antes de guardar.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-high-risk.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 3 de tycon-pipeline/scripts/tests/adhoc-high-risk.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 432 s en la Mac y en Windows pasaba el tope de 1800 s por suite). story 8.174: el camino rápido de riesgo alto — una sola regla de riesgo (risk-paths.js), la base del carril, el delegado que no la escribe, la marca, y los revisores y el pase antes de guardar.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-high-risk.p3.test.js",
       "requiere": []
     },
     {
@@ -6830,6 +6848,12 @@
       "__nota": "lo que el lector de comandos no entiende y nombra algo protegido pide permiso: la lista cerrada de formas que el lector común no lee (FORMAS_SIN_LEER de scripts/lib/shell-parse.js), y el «no sé» del freno de escrituras cuando un comando usa una y nombra una zona protegida. Sin la regla, cada forma nueva de bash pedía su arreglo y el arreglo dejaba ver la siguiente",
       "raiz": "arnes",
       "ruta": "tests/unread-forms.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "qué texto de un comando corre y cuál no, en el archivo aparte del lector común (scripts/lib/shell-parse-texts.js) que lee lo que devuelve leerComando: el guion de un editor en el lugar sin efectos es texto, y uno que otro comando puede correr, o que el común deja sin dueño, no se exime. Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-parse-texts.test.js",
       "requiere": []
     },
     {

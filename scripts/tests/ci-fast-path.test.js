@@ -119,6 +119,12 @@ const decidir = (r, { job = JOB, ev, ...api } = {}) => {
   return fp.decidir({ eventName: 'pull_request', event: ev || evento(r), repository: REPO, job, root: r.dir, api: a.api, ahora: a.ahora });
 };
 
+// las partes que leen las constancias (ENTERAS) y la ejecución real entera en verde: lo que corrió salió bien y lo que un
+// pedido no corre quedó salteado
+const ENTERAS_JOBS = ['Node 24 · checks', 'Node 24 · controls-bench-base'];
+const runVerde = (run0) => [Object.assign(run0, { conclusion: 'success' })];
+const jobsVerdes = (js) => js.map((j) => (j.conclusion === 'skipped' ? j : Object.assign(j, { conclusion: 'success' })));
+
 // ── hereda ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('T1 sólo una constancia nueva, ejecución de esa punta con lo heredable en verde y checks rojo: hereda', async () => {
@@ -127,14 +133,66 @@ test('T1 sólo una constancia nueva, ejecución de esa punta con lo heredable en
   assert.strictEqual(d.hereda, RUNS_REAL.workflow_runs[0].id, JSON.stringify(d));
 });
 
-test('T2 cada parte heredable hereda; checks y controls-bench-base corren siempre', async () => {
+test('T2 cada parte heredable hereda; checks y controls-bench-base, con checks rojo, no; los demás trabajos corren siempre', async () => {
   const r = repo(soloConstancia);
   for (const job of ['Node 24 · suites-5-of-5', 'Node 24 · controls-bench']) {
     assert.ok((await decidir(r, { job })).hereda, job);
   }
-  for (const job of ['Node 24 · checks', 'Node 24 · controls-bench-base', 'Node 22 · installer-floor', 'public-ci', 'coverage-xml']) {
+  for (const job of ENTERAS_JOBS) {
+    const d = await decidir(r, { job });
+    assert.ok(!d.hereda && /no salió entera en verde/.test(d.porque), `${job}: ${JSON.stringify(d)}`);
+  }
+  for (const job of ['Node 22 · installer-floor', 'public-ci', 'coverage-xml']) {
     const d = await decidir(r, { job });
     assert.ok(!d.hereda && /corre siempre/.test(d.porque), `${job}: ${JSON.stringify(d)}`);
+  }
+});
+
+// ── las partes que leen las constancias (ENTERAS): sólo con la punta anterior entera en verde ─────────────────────────
+
+test('T17 checks y controls-bench-base heredan si la punta anterior salió entera en verde', async () => {
+  const r = repo(soloConstancia);
+  for (const job of ENTERAS_JOBS) {
+    const d = await decidir(r, { job, runs: runVerde, jobs: jobsVerdes });
+    assert.strictEqual(d.hereda, RUNS_REAL.workflow_runs[0].id, `${job}: ${JSON.stringify(d)}`);
+  }
+});
+
+test('T18 la punta anterior con un rojo: checks y controls-bench-base corren enteros, y las suites siguen heredando como antes', async () => {
+  const r = repo(soloConstancia);
+  const unRojo = (nombre, conclusion) => (js) => jobsVerdes(js).map((j) => (j.name === nombre ? Object.assign(j, { conclusion }) : j));
+  for (const job of ENTERAS_JOBS) {
+    for (const [nombre, conclusion] of [['public-ci', 'failure'], ['Node 24 · checks', 'failure'], ['Node 24 · suites-2-of-5', 'cancelled']]) {
+      const d = await decidir(r, { job, runs: runVerde, jobs: unRojo(nombre, conclusion) });
+      assert.ok(!d.hereda, `${job} con ${nombre} ${conclusion}: ${JSON.stringify(d)}`);
+      assert.match(d.porque, new RegExp(`no salió verde: .*${nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), job);
+    }
+    const d = await decidir(r, { job, jobs: jobsVerdes });
+    assert.match(d.porque, /no salió entera en verde \(failure\)/, `${job}: la conclusión de la ejecución manda aunque los trabajos se vean verdes`);
+  }
+  assert.ok((await decidir(r, { runs: runVerde, jobs: unRojo('public-ci', 'failure') })).hereda, 'una suite hereda aunque public-ci saliera rojo');
+});
+
+test('T19 la punta anterior con un trabajo sin terminar: checks y controls-bench-base corren enteros', async () => {
+  const r = repo(soloConstancia);
+  const sinTerminar = (js) => jobsVerdes(js).map((j) => (j.name === 'public-ci' ? Object.assign(j, { status: 'in_progress', conclusion: null }) : j));
+  for (const job of ENTERAS_JOBS) {
+    const d = await decidir(r, { job, runs: runVerde, jobs: sinTerminar });
+    assert.ok(!d.hereda && /no salió verde: public-ci/.test(d.porque), `${job}: ${JSON.stringify(d)}`);
+    const enCurso = await decidir(r, { job, runs: (run0) => [Object.assign(run0, { status: 'in_progress', conclusion: null })], jobs: jobsVerdes });
+    assert.ok(!enCurso.hereda && /no terminó/.test(enCurso.porque), `${job}: ${JSON.stringify(enCurso)}`);
+    // la parte misma salteada en la punta anterior (con todo lo demás verde): no midió nada, corre entera
+    const salteada = (js) => jobsVerdes(js).map((j) => (j.name === job ? Object.assign(j, { conclusion: 'skipped' }) : j));
+    const s = await decidir(r, { job, runs: runVerde, jobs: salteada });
+    assert.ok(!s.hereda && new RegExp(`«${job}» no salió verde \\(skipped\\)`).test(s.porque), `${job}: ${JSON.stringify(s)}`);
+  }
+});
+
+test('T20 un archivo más además de la constancia: checks y controls-bench-base corren enteros', async () => {
+  const r = repo((dir) => { escribir(dir, CONSTANCIA, CUERPO); escribir(dir, 'a.js', 'module.exports = 2;\n'); commit(dir); });
+  for (const job of ENTERAS_JOBS) {
+    const d = await decidir(r, { job, runs: runVerde, jobs: jobsVerdes });
+    assert.ok(!d.hereda && /cambia 2 archivo/.test(d.porque), `${job}: ${JSON.stringify(d)}`);
   }
 });
 

@@ -992,7 +992,12 @@ test('T-1916 Reglas_ColgadaConUnNietoVivo_SeCortaYQuedaNoMedida', { timeout: 120
   const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   // en Windows no se ve el ambiente de los procesos: el nieto no se reconoce como de la regla (como T-1893)
   if (process.platform !== 'win32') assert.strictEqual(vivo(nieto), false, 'lo que lanzó la regla también se cortó');
-  else try { process.kill(nieto); } catch (_) { /* ya no está */ }
+  // on Windows a killed process lets go of its folder a moment later: wait for it (up to 10 s) before the cleanup erases it
+  else {
+    try { process.kill(nieto); } catch (_) { /* ya no está */ }
+    for (const deadline = Date.now() + 10000; vivo(nieto) && Date.now() < deadline;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    assert.strictEqual(vivo(nieto), false, 'el nieto sigue vivo 10 s después de matarlo');
+  }
 });
 
 // 🔴 Falla con: una regla que terminó en rojo, con un nieto que le retenía la salida hasta el tope, contada como cortada
@@ -1019,7 +1024,12 @@ test('T-1916 Reglas_TerminaEnRojoConUnNietoVivo_EsRojaNoCortada', { timeout: 120
   const nieto = Number(fs.readFileSync(pidDelNieto, 'utf8'));
   const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   if (process.platform !== 'win32') assert.strictEqual(vivo(nieto), false, 'lo que lanzó la regla también se cortó');
-  else try { process.kill(nieto); } catch (_) { /* ya no está */ }
+  // on Windows a killed process lets go of its folder a moment later: wait for it (up to 10 s) before the cleanup erases it
+  else {
+    try { process.kill(nieto); } catch (_) { /* ya no está */ }
+    for (const deadline = Date.now() + 10000; vivo(nieto) && Date.now() < deadline;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    assert.strictEqual(vivo(nieto), false, 'el nieto sigue vivo 10 s después de matarlo');
+  }
 });
 
 // 🔴 Falla con: una regla que sale sola con 77 tomada por cortada («no medido»): ese código es el de la cortada, y
@@ -1547,4 +1557,34 @@ test('T30 TestChanged_Lane_RamaEmpujadaSinVerde_NoDiceVerdeSinPruebas (T-2024)',
   const vacia = correr({}, 'HEAD');
   assert.strictEqual(vacia.r.code, 77, vacia.r.lines.join('\n'));
   assert.match(vacia.r.lines.at(-1), /sin pruebas/);
+});
+
+// 🔴 Falla con: el camino corto sin el aviso del caso de Windows de los frenos (la CI de cada pedido lo da rojo en la
+//    parte checks, y avisar acá ahorra una vuelta), o un aviso que cambia el resultado (es un aviso, no un freno nuevo).
+test('T31 TestChanged_Lane_AvisaElCasoDeWindows_SinCambiarElResultado', () => {
+  const lane = (run) => () => ({ run });
+  const correr = (opts, windowsCase) => {
+    const llamadas = [];
+    const d = deps({ laneSuites: lane(['tests/a.test.js']), windowsCase: (o) => { llamadas.push(o); return windowsCase(o); } });
+    return { r: tc.runAll(opts, d), llamadas };
+  };
+  const verde = correr({ ...OPTS, lane: true }, () => ({ code: 0, tail: 'brake-windows-case: 1 freno(s) mirado(s)' }));
+  assert.equal(verde.r.code, 0, verde.r.lines.join('\n'));
+  assert.deepStrictEqual(verde.llamadas, [{ base: 'origin/main' }], 'contra la base del camino corto');
+  assert.doesNotMatch(verde.r.lines.join('\n'), /caso de Windows/, 'en verde no dice nada');
+  const falta = correr({ ...OPTS, lane: true }, () => ({ code: 1, tail: '🔴 scripts/hooks/x.sh: sin su caso de Windows' }));
+  assert.equal(falta.r.code, 0, 'el aviso no cambia el resultado');
+  const texto = falta.r.lines.join('\n');
+  assert.match(texto, /⚠️ {2}caso de Windows del banco: falta en un freno que trae la rama; la CI del pedido lo da rojo/);
+  assert.match(texto, /sin su caso de Windows/, 'trae lo que dijo el control');
+  assert.ok(texto.includes(`Para correrlo solo: node ${tc.WINDOWS_CASE} --range origin/main...HEAD`), texto);
+  for (const [nombre, w] of [['no pudo leer', () => ({ code: 2, tail: 'no pude leer el rango' })], ['se rompió', () => { throw new Error('spawn falló'); }]]) {
+    const r = correr({ ...OPTS, lane: true }, w).r;
+    assert.equal(r.code, 0, `${nombre}: el resultado no cambia`);
+    assert.match(r.lines.join('\n'), /🟡 caso de Windows del banco: no medido \((no pude leer el rango|spawn falló)\); lo mide la CI del pedido/, nombre);
+  }
+  // sin el guion (otro repo) no hay aviso
+  assert.doesNotMatch(correr({ ...OPTS, lane: true }, () => ({ absent: true })).r.lines.join('\n'), /caso de Windows/);
+  // fuera del camino corto no corre: el aviso es para antes de subir
+  assert.deepStrictEqual(correr(OPTS, () => ({ code: 1 })).llamadas, []);
 });

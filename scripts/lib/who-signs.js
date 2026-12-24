@@ -342,13 +342,14 @@ function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora,
   if (!r || !r.ok) return conDato('dueno', 'delegacion', (r && r.motivo) || 'la delegación no contestó');
   // el camino corto delegado, con su pedido entero: el tope, la lista, el riesgo con la rama, la regla de fábrica y el
   // motivo, con la suspensión medida en los repos de la lista (owner-window.js `adhocDeUnaPersona`). Pasar el tope se mide
-  // igual, sin el tope delegado y sin que la suspensión levante el riesgo alto: ése lo abre siempre una persona
+  // igual, sin el tope delegado y sin que la suspensión levante el riesgo alto. En los repos del arnés, el riesgo alto y
+  // la regla de fábrica no lo niegan, en las dos firmas (decisión 98, adhoc-list.js `listaDelArnes`); en un producto, sí
   const sobreCupo = firma === cat.SOBRE_CUPO;
   if ((firma === 'adhoc-lane' || sobreCupo) && ctx.carril && Array.isArray(ctx.carril.palabras)) {
     let n;
     try {
       n = require('./owner-window.js').adhocDeUnaPersona({ palabras: ctx.carril.palabras, cwd: ctx.carril.cwd || null, casa, sesion, topes: ctx.carril.topes || null,
-        porDelegacion: !sobreCupo, sobreCupo, soloRiesgoBajo: !!r.soloRiesgoBajo });
+        porDelegacion: !sobreCupo, sobreCupo, soloRiesgoBajo: !!r.soloRiesgoBajo, ...(arnes ? { arnes } : {}) });
     } catch (e) {
       return { ...conDato('dueno', 'carril', `no pude medir el camino corto que se pide (${e.message}), y sin saber si es de riesgo alto lo abre una persona`), fallo: e };
     }

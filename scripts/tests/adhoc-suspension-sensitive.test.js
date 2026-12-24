@@ -138,6 +138,64 @@ test('T7 LaListaUnica_DiceQueLevantaLaSuspensionYQueSigueDelDueno', () => {
   assert.strictEqual(list.negativaDelegada('clave-sin-declarar', 'x', susp), 'x', 'en duda, una persona');
 });
 
+// T7d — 🔴 mutación: el guion que levanta el riesgo alto del arnés para toda vía sin persona. `consumirPedido` le pasa
+// «delegacion» también a «hecho y avisado» y al trámite: sólo el registro de la delegación lo levanta, como en el freno.
+test('T7d ElGuion_LevantaElArnesSoloConElRegistroDeLaDelegacion — decisión 98', () => {
+  const guion = require('fs').readFileSync(at('skills/tycon-pipeline/scripts/lib/marker-adhoc.js'), 'utf8');
+  const def = guion.split('\n').filter((r) => /^\s*const delArnes = /.test(r));
+  assert.strictEqual(def.length, 1, 'una sola medida del arnés en el guion');
+  assert.match(def[0], /viaPedida === 'delegacion' && Boolean\(registro\) && registro\.via === 'delegacion' && LISTA\.listaDelArnes\(/);
+});
+
+// T7b LaListaUnica_DiceQueLevantaElArnes — decisión 98, T-2195
+// 🔴 Falla con: que una lista de los repos del arnés levante otra negativa que el riesgo alto y la regla de fábrica (el
+//    motivo, otro carril, el tope delegado, pasar el tope sin el perfil, lo que no se midió, el aviso), que deje de
+//    levantar esas dos, o que algo que no es exactamente `true` cuente como del arnés.
+test('T7b LaListaUnica_DiceQueLevantaElArnes — decisión 98', () => {
+  const delArnes = Object.entries(list.NEGATIVAS_DELEGADAS).filter(([, n]) => n.enElArnes === 'coordinadora').map(([k]) => k).sort();
+  assert.deepStrictEqual(delArnes, ['de-fabrica', 'riesgo-alto']);
+  for (const [clave, n] of Object.entries(list.NEGATIVAS_DELEGADAS)) {
+    assert.ok(['coordinadora', 'persona'].includes(n.enElArnes), `${clave}: declara qué pasa en el arnés`);
+    assert.strictEqual(list.negativaDelegada(clave, 'x', { delArnes: true }), n.enElArnes === 'persona' ? 'x' : null, clave);
+    for (const casi of [false, 'true', 1, {}, null]) assert.strictEqual(list.negativaDelegada(clave, 'x', { delArnes: casi }), 'x', `${clave}: ${JSON.stringify(casi)}`);
+  }
+  assert.strictEqual(list.negativaDelegada('clave-sin-declarar', 'x', { delArnes: true }), 'x', 'en duda, una persona');
+});
+
+// T7c ListaDelArnes_SoloConTodosLosReposDelArnes — decisión 98, T-2195
+// 🔴 Falla con: contar como del arnés una lista con un producto, un repo con el origin en una copia local, un
+//    team-repos.json que no se lee, un archivo sin repo, o un riesgo que no se pudo medir.
+test('T7c ListaDelArnes_SoloConTodosLosReposDelArnes — decisión 98', (t) => {
+  const padre = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lista-arnes-')));
+  t.after(() => fs.rmSync(padre, { recursive: true, force: true }));
+  const repo = (nombre, origin) => {
+    const d = path.join(padre, nombre);
+    execFileSync('git', ['init', '-q', d], { windowsHide: true });
+    execFileSync('git', ['-C', d, 'remote', 'add', 'origin', origin], { windowsHide: true });
+    return d;
+  };
+  const ref = (r) => ({ platform: 'github', org: 'acme', repo: r });
+  const arnes = path.join(padre, 'arbol');
+  fs.mkdirSync(arnes);
+  fs.writeFileSync(path.join(arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const publico = repo('tycon-harness', 'https://github.com/acme/tycon-harness.git');
+  const perfil = repo('harness-team-profile', 'https://github.com/acme/harness-team-profile.git');
+  const producto = repo('juguete-producto', 'https://github.com/acme/juguete-producto.git');
+  const local = repo('copia-local', publico);
+  const en = (d, f) => path.join(d, f);
+  assert.strictEqual(list.listaDelArnes([en(publico, 'scripts/production/x.sh')], { arnes }), true);
+  assert.strictEqual(list.listaDelArnes([en(publico, 'a.js'), en(perfil, 'team-profile.json')], { arnes }), true);
+  assert.strictEqual(list.listaDelArnes([en(publico, 'a.js'), en(producto, 'b.js')], { arnes }), false, 'mezcla un producto');
+  assert.strictEqual(list.listaDelArnes([en(producto, 'b.js')], { arnes }), false, 'un producto');
+  assert.strictEqual(list.listaDelArnes([en(local, 'a.js')], { arnes }), false, 'el origin en una copia local');
+  assert.strictEqual(list.listaDelArnes([en(publico, 'a.js'), path.join(padre, 'suelto.js')], { arnes }), false, 'un archivo sin repo');
+  assert.strictEqual(list.listaDelArnes([en(publico, 'a.js')], { arnes: path.join(padre, 'sin-team-repos') }), false, 'sin team-repos.json');
+  assert.strictEqual(list.listaDelArnes([en(publico, 'a.js')], { arnes, riesgo: { regla: 'no-pude-saber' } }), false, 'un riesgo sin medir');
+  assert.strictEqual(list.listaDelArnes([], { arnes }), false);
+  assert.strictEqual(list.listaDelArnes(null, { arnes }), false);
+});
+
 // T8 TodaNegativaDelCaminoDelegado_PasaPorLaListaUnica
 // 🔴 Falla con: sumar al freno (owner-window.js pasaDelCupoDelegado) o al guion (marker-adhoc.js, el control antes de
 //    firmar por delegación) una negativa que decide sola, sin mirar la suspensión ni declarar que es del dueño; o usar

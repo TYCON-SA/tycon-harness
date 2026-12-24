@@ -68,7 +68,7 @@ const stateOf = (w, sid) => { try { return JSON.parse(fs.readFileSync(fileOf(w, 
 const claudeSession = (w, sid, name, pid = process.pid) => fs.writeFileSync(path.join(w.sessions, `${pid}.json`),
   JSON.stringify({ pid, sessionId: sid, name, status: 'busy', statusUpdatedAt: Date.now() }));
 // un pid que ya terminó: el de un proceso que se lanzó y salió
-const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
+const { deadPid } = require('./lib/dead-process.js');
 
 function storyFile(w, id, title) {
   const p = path.join(w.home, `story-${id}.md`);

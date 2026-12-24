@@ -98,7 +98,13 @@ caso reglas; node -e 'const l=JSON.parse(process.argv[1]);l.rules[0].blob="1".re
 caso subcarpeta; mkdir -p "${R}/${CARPETA}sub"; firma "${ENTRIES}" > "${R}/${CARPETA}sub/${H}.json"; t21 subcarpeta "${CARPETA}sub"
 caso otro-cambio; firma "${OTRAS}" > "${R}/${CARPETA}${HO}.json"; t21 otro-cambio "-"
 lacks "T21 otro-cambio: una firma sana de otro cambio no avisa" "${T}/t21-otro-cambio.out" "no firma nada"
-caso enlace; firma "${ENTRIES}" > "${R}/docs/firma-aparte.json"; ln -s ../../docs/firma-aparte.json "${R}/${CARPETA}${H}.json"; t21 enlace "${CARPETA}${H}.json"
+# el enlace va al índice (modo 120000) y no por `ln -s`: en el bash de Git `ln -s` copia, y la copia es una firma sana
+caso enlace; firma "${ENTRIES}" > "${R}/docs/firma-aparte.json"; lab_git -C "${R}" add docs/firma-aparte.json
+lab_git -C "${R}" update-index --add --cacheinfo "120000,$(printf '%s' ../../docs/firma-aparte.json | lab_git -C "${R}" hash-object -w --stdin),${CARPETA}${H}.json"
+lab_git -C "${R}" commit -qm enlace > /dev/null 2>&1
+bash "${SCRIPT}" run --root "${R}" --base main --range main...t21-enlace > "${T}/t21-enlace.out" 2>&1; RC=$?
+is "T21 enlace: no firma nada (rojo)" "1" "${RC}"
+has "T21 enlace: el aviso nombra el archivo" "${T}/t21-enlace.out" "${CARPETA}${H}.json"
 # un nombre con salto de línea no firma y no arma una línea propia en el registro de la CI (la revisión de un pedido
 # con un nombre así puede salir «no pude correr»: también es rojo)
 caso salto; firma "${ENTRIES}" > "${R}/${CARPETA}x
@@ -840,21 +846,35 @@ R="${T}/ruta"; make_base "${R}"; pr "${R}"
 printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${R}/scripts/ci/toy-rules.json"
 printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; commit "${R}"
 # el guion, entre comillas simples como lo escribe el comando impreso
-SELF_Q="'${SCRIPT//\'/\'\\\'\'}'"
+sq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+# en Windows la firma desde la sesión entra por node (run-base-controls-window.js), y la ruta del guion sale como la
+# ve node después del bash de Git (`D:/a/…` o `/d/a/…`): la prueba lee la ruta del comando impreso y mira que sea la
+# carpeta del guion, como la ve bash
+ON_WINDOWS=0; [ "$(node -p process.platform)" = win32 ] && ON_WINDOWS=1
+node_root_form() { node -e 'process.stdout.write(require("path").resolve(process.argv[1]))' "$1"; }
+if [ "${ON_WINDOWS}" = 1 ]; then SESSION_PROGRAM=node; SESSION_ENTRY=run-base-controls-window.js; CI_LAUNCH="node scripts/ci/run-base-controls-window.js"
+else SESSION_PROGRAM=bash; SESSION_ENTRY=run-base-controls.sh; CI_LAUNCH="bash scripts/ci/run-base-controls.sh"; fi
+same_dir() { [ -n "$1" ] && [ "$(cd "$(dirname "$1")" 2> /dev/null && pwd)" = "$(cd "$(dirname "$2")" && pwd)" ]; }
 
 # T1 BaseControls_Pending_PrintsAbsoluteScriptPath @story-8.237 @ac-1
 ( cd "${T}" && bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido ) > "${T}/ruta-pending.out" 2>&1
-has "T1 Pending_PrintsAbsoluteScriptPath: el comando de la sesión lleva la ruta completa" "${T}/ruta-pending.out" "la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): bash ${SELF_Q} approve --root"
+P1="$(sed -n "s/^la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): ${SESSION_PROGRAM} '\([^']*\)' approve --root .*\$/\1/p" "${T}/ruta-pending.out" | head -n 1)"
+if [ "${P1##*/}" = "${SESSION_ENTRY}" ] && same_dir "${P1}" "${SCRIPT}"; then ok "T1 Pending_PrintsAbsoluteScriptPath: el comando de la sesión lleva la ruta completa"
+else no "T1 Pending_PrintsAbsoluteScriptPath: el comando de la sesión no nombra la carpeta del guion: «${P1}»"; fi
+# en Mac y Linux el comando sale igual que siempre, letra por letra
+[ "${ON_WINDOWS}" = 1 ] || has "T1 …en Mac y Linux, el mismo comando de siempre" "${T}/ruta-pending.out" "la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): bash $(sq "${SCRIPT}") approve --root $(sq "${R}") --base 'main' --out"
 lacks "T1 …y no le da la terminal a la sesión (T-453)" "${T}/ruta-pending.out" "en su terminal"
 lacks "T1 …ninguno con la ruta relativa" "${T}/ruta-pending.out" "bash scripts/ci/run-base-controls.sh approve"
 
 # T2 BaseControls_PrintedCommand_RunsFromAnotherFolder @story-8.237 @ac-2: el guion en una carpeta con espacio y apóstrofo,
 # y el comando impreso corrido desde otra carpeta (con `classify`, que no firma nada)
 OBRIEN="${T}/arnés de O'Brien"; mkdir -p "${OBRIEN}/scripts/ci"; cp "${SCRIPT}" "${OBRIEN}/scripts/ci/run-base-controls.sh"
+# la entrada de node va al lado del guion, como en el arnés instalado: en Windows el comando impreso la nombra
+cp "$(dirname "${SCRIPT}")/run-base-controls-window.js" "${OBRIEN}/scripts/ci/run-base-controls-window.js"
 ( cd "${OBRIEN}" && bash scripts/ci/run-base-controls.sh pending --root "${R}" --base main --range main...pedido ) > "${T}/obrien-pending.out" 2>&1
 LINEA="$(sed -n 's/^la firma, desde la sesión ([^)]*): //p' "${T}/obrien-pending.out" | head -n 1)"
 case "${LINEA}" in
-  "bash '${T}/arnés de O'\\''Brien/scripts/ci/run-base-controls.sh' approve "*) ok "T2 PrintedCommand_RunsFromAnotherFolder: el comando nombra la copia, con el apóstrofo escapado" ;;
+  "${SESSION_PROGRAM} '"*"/arnés de O'\\''Brien/scripts/ci/${SESSION_ENTRY}' approve "*) ok "T2 PrintedCommand_RunsFromAnotherFolder: el comando nombra la copia, con el apóstrofo escapado" ;;
   *) no "T2 PrintedCommand_RunsFromAnotherFolder: el comando no nombra la copia entre comillas: ${LINEA:0:200}" ;;
 esac
 OTRO="${T}/otro puesto"; mkdir -p "${OTRO}"
@@ -868,14 +888,18 @@ ENTRIES="$(sed -n "s/^la firma, desde la sesión.* --entries '\(.*\)'\$/\1/p" "$
 ( cd "${T}" && bash "${SCRIPT}" approve --root "${R}" --base main --out .tycon/control-changes.jsonl --entries "${ENTRIES}" < /dev/null ) > "${T}/ruta-approve.out" 2>&1; RC=$?
 is "T3 ApproveWithoutApproval_TerminalCommandIsAbsolute: sin el «Sí» no firma (exit)" "1" "${RC}"
 # fuera de la herramienta (la CI, una terminal) la terminal es la vía: el motivo la trae entera (T-453)
-has "T3 …y el motivo trae el comando de la terminal entero" "${T}/ruta-approve.out" "bash ${SELF_Q} approve --root '${R}' --base 'main' --out '.tycon/control-changes.jsonl' --entries '${ENTRIES}' --terminal"
+has "T3 …y el motivo trae el comando de la terminal entero" "${T}/ruta-approve.out" "/run-base-controls.sh' approve --root $(sq "$(node_root_form "${R}")") --base 'main' --out '.tycon/control-changes.jsonl' --entries '${ENTRIES}' --terminal"
+P3="$(sed -n "s/^.*bash '\([^']*\)' approve --root .* --terminal.*\$/\1/p" "${T}/ruta-approve.out" | head -n 1)"
+if [ "${P3##*/}" = run-base-controls.sh ] && same_dir "${P3}" "${SCRIPT}"; then ok "T3 …con la ruta completa del guion"
+else no "T3 …el comando de la terminal no nombra la carpeta del guion: «${P3}»"; fi
+[ "${ON_WINDOWS}" = 1 ] || has "T3 …en Mac y Linux, el mismo comando de siempre" "${T}/ruta-approve.out" "bash $(sq "${SCRIPT}") approve --root '${R}' --base 'main' --out '.tycon/control-changes.jsonl' --entries '${ENTRIES}' --terminal"
 lacks "T3 …no el texto fijo del catálogo" "${T}/ruta-approve.out" "O en tu terminal: run-base-controls.sh approve --terminal"
 
 # T4 BaseControls_CiRejection_KeepsRelativePath @story-8.237 @ac-5: el rojo de la CI no lleva la ruta de la máquina
 run "${R}" "${T}/ruta-run.out"
 is "T4 CiRejection_KeepsRelativePath: afloja sin constancia: rojo" "1" "${RC}"
-has "T4 …el comando sigue relativo, con --root <repo> sin comillas" "${T}/ruta-run.out" "bash scripts/ci/run-base-controls.sh approve --root <repo>"
-lacks "T4 …sin la ruta de esta máquina" "${T}/ruta-run.out" "bash ${SELF_Q} approve"
+has "T4 …el comando sigue relativo, con --root <repo> sin comillas" "${T}/ruta-run.out" "${CI_LAUNCH} approve --root <repo>"
+lacks "T4 …sin la ruta de esta máquina" "${T}/ruta-run.out" "${SESSION_ENTRY}' approve"
 
 
 echo

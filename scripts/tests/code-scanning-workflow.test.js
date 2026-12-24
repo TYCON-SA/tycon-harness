@@ -18,6 +18,11 @@
  *   · T7 — los únicos workflows del repo público son seis, y `.github/workflows/` no tiene otros.
  *   · T8 — las formas de evasión conocidas, y el checkout sin la credencial guardada.
  *   · T9 — los workflows públicos que no son `ci.yml` piden la constancia del dueño al cambiar (el inventario de la base).
+ *   · T12 — el commit que sólo suma una constancia: el análisis de calidad no corre si el guion de la BASE dice «hereda»
+ *          para «Calidad del pedido», el mismo nombre de parte que mira ci.yml; el de seguridad corre siempre.
+ *   · T13 — si las dos decisiones no coinciden (ci.yml mira la calidad y acá no se midió), el paso que la mira sale rojo.
+ *   · T14 — el paso que decide, corrido sobre un repo con profundidad 1: trae la base y las dos puntas, y sólo una
+ *          constancia como único cambio deja heredar.
  *
  * Correr: node --test scripts/tests/code-scanning-workflow.test.js
  */
@@ -205,5 +210,101 @@ test('T11 CodeScanning_QualityBase_RunsForReal — el paso del flujo, corrido so
     assert.deepStrictEqual(medir('en-cola', base), [base, 'delpedido'], 'en la cola: la base del grupo');
     // un grupo de varios commits: la base no es el primer padre, y hay que traerla
     assert.deepStrictEqual(medir('grupo-largo', vieja), [vieja, 'delpedido', 'deotro']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: un paso que decide con otro nombre de parte, con el guion del pedido o para otro lenguaje, o un análisis
+//    de calidad que corre igual (o que no corre nunca) con la herencia.
+test('T12 CodeScanning_QualityInherits_SameDecisionAsCi — la calidad no se analiza otra vez sólo con «hereda» del guion de la base', () => {
+  const t = text();
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  // el mismo nombre de parte que el paso de ci.yml que mira la calidad: deciden lo mismo con lo mismo
+  assert.ok(t.includes('          TYCON_CI_JOB: Calidad del pedido\n') && ci.includes('          TYCON_CI_JOB: Calidad del pedido\n'));
+  assert.ok(t.includes("matrix.language == 'javascript-typescript' && steps.heredar.outputs.hereda != 'si'\n"), 'la calidad no corre con la herencia');
+  // el análisis de seguridad no lleva condición: corre siempre
+  const analyze = /^ {6}- uses: github\/codeql-action\/analyze@[0-9a-f]{40} # v\d+\.\d+\.\d+\n {8}with:\n/m.exec(t);
+  assert.ok(analyze, 'el paso analyze va sin `if:`');
+  // el paso que decide va antes del análisis
+  assert.ok(t.indexOf('        id: heredar\n') < t.indexOf('github/codeql-action/init@'));
+  const cambios = [
+    ['          TYCON_CI_JOB: Calidad del pedido\n', '          TYCON_CI_JOB: Node 24 · suites-1-of-5\n'],
+    ["steps.heredar.outputs.hereda != 'si'", "steps.heredar.outputs.hereda == 'si'"],
+    [" && steps.heredar.outputs.hereda != 'si'", ''],
+    ["synchronize' && matrix.language == 'javascript-typescript'\n", "synchronize'\n"],
+    ['git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js"', 'cp integrations/github/scripts/ci-fast-path.js "${RUNNER_TEMP}/ci-fast-path.js"'],
+    ['echo "corre entera: no pude traer las dos puntas"; exit 0;', 'true;'],
+  ];
+  for (const [de, a] of cambios) assert.ok(broken(de, a).length > 0, `no lo frena el control: ${JSON.stringify(a)}`);
+  // el token, sólo en el paso que decide
+  assert.ok(broken('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    env:\n      GH_TOKEN: ${{ github.token }}\n').includes('secrets'));
+});
+
+// 🔴 Falla con: un paso de la calidad que da verde cuando el análisis terminó sin decir si midió (las dos decisiones no
+//    coinciden: ci.yml corre entera y acá se heredó).
+test('T13 CodeScanning_DecisionsDisagree_GateRed — sin la calidad medida, el paso que la mira sale rojo', async () => {
+  const gate = require(path.join(ROOT, 'integrations', 'github', 'scripts', 'pr-quality-gate.js'));
+  const sha = 'a'.repeat(40);
+  const event = { pull_request: { number: 7, base: { ref: 'main' }, head: { sha, ref: 'rama', repo: { full_name: 'org/repo' } } } };
+  const api = async (ruta) => {
+    if (ruta.includes('/workflows/code-scanning.yml/runs')) return { workflow_runs: [{ id: 1, run_number: 1, path: '.github/workflows/code-scanning.yml', event: 'pull_request', head_sha: sha, head_branch: 'rama', head_repository: { full_name: 'org/repo' }, display_title: 'x · pedido 7 → main' }] };
+    if (ruta.includes('/runs/1/jobs')) return { jobs: [{ id: 2, name: 'Analyze (javascript-typescript)', status: 'completed', conclusion: 'success' }] };
+    if (ruta.includes('/check-runs/2/annotations')) return [];
+    throw new Error(`ruta inesperada ${ruta}`);
+  };
+  let reloj = 0;
+  const r = await gate.decidir({ event, repository: 'org/repo', api, ahora: () => reloj, dormir: async (ms) => { reloj += ms; } });
+  assert.strictEqual(r.ok, false, 'sin la calidad medida no hay verde');
+  assert.match(r.porque, /no dice si midió la calidad/);
+  assert.ok(reloj >= gate.MARGEN_MS && reloj < gate.ESPERA_MAX_MS, 'sale rojo a los pocos minutos, sin esperar el tope');
+});
+
+// 🔴 Falla con: un paso que no trae la base o la punta anterior (todo sería «corre entera», o peor, el guion leería otro
+//    árbol), o un guion que deja heredar con algo más que la constancia.
+test('T14 CodeScanning_FastPathFetch_RunsForReal — el paso que decide, sobre un repo con profundidad 1', { skip: process.platform === 'win32' && 'el paso corre en Linux' }, () => {
+  const fast = require(path.join(ROOT, 'integrations', 'github', 'scripts', 'ci-fast-path.js'));
+  const lineas = text().split('\n');
+  const i = lineas.findIndex((l) => l === '        id: heredar');
+  const run = lineas.findIndex((l, k) => k > i && l === '        run: |');
+  const traer = lineas.slice(run + 1, run + 4).map((l) => l.slice(10));
+  assert.ok(traer[0].startsWith('git fetch') && traer[1].startsWith('git fetch') && traer[2].startsWith('BASE='), traer.join('\n'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calidad-hereda-'));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+  const corre = (cmd, args, cwd, mas = {}) => {
+    const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...env, ...mas } });
+    assert.strictEqual(r.status, 0, `${cmd} ${args.join(' ')}\n${r.stdout}\n${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const origen = path.join(dir, 'origen');
+  const FECHA = { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  const git = (...a) => corre('git', ['-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], origen, FECHA);
+  try {
+    fs.mkdirSync(origen);
+    git('init', '-q', '-b', 'main');
+    git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+    const commit = (f, texto = `${f}\n`) => { fs.mkdirSync(path.dirname(path.join(origen, f)), { recursive: true }); fs.writeFileSync(path.join(origen, f), texto); git('add', f); git('commit', '-q', '-m', f); return git('rev-parse', 'HEAD'); };
+    commit('a');
+    git('checkout', '-q', '-b', 'pedido');
+    const antes = commit('delpedido');
+    const hash = 'b'.repeat(64);
+    const despues = commit(`.github/control-changes/${hash}.json`, `${JSON.stringify({ hash })}\n`);
+    const otra = commit('otro');
+    git('checkout', '-q', 'main');
+    commit('deotro');
+    const medir = (nombre, punta) => {
+      git('checkout', '-q', 'main');
+      git('merge', '-q', '--no-ff', '-m', `mezcla ${nombre}`, punta);
+      const mezcla = git('rev-parse', 'HEAD');
+      git('reset', '-q', '--hard', 'HEAD^1');
+      const copia = path.join(dir, nombre);
+      fs.mkdirSync(copia);
+      corre('git', ['init', '-q'], copia);
+      corre('git', ['remote', 'add', 'origin', `file://${origen}`], copia);
+      corre('git', ['fetch', '-q', '--no-tags', '--depth=1', 'origin', mezcla], copia);
+      corre('git', ['checkout', '-q', 'FETCH_HEAD'], copia);
+      corre('bash', ['-e', '-c', traer.join('\n')], copia, { BASE_REF: 'main', HEAD_SHA: punta });
+      return copia;
+    };
+    assert.strictEqual(fast.porElCambio(medir('constancia', despues), antes, despues), null, 'sólo la constancia: hereda');
+    assert.match(String(fast.porElCambio(medir('otro-archivo', otra), antes, otra)), /corre|cambia|ancestro/, 'un archivo más: corre entera');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

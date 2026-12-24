@@ -240,14 +240,22 @@ test('T28e SobreCupo_PorDelegacion_EnUnRepoDelArnes_LoAbreLaCoordinadora — T-1
   assert.match(p.stderr, /repos del arn[eé]s/);
   assert.doesNotMatch(p.stderr, /sin aviso a la persona/, 'se niega antes del aviso');
   assert.ok(!fs.existsSync(path.join(estado(h2), 'adhoc', 's28p.json')));
-  // con un archivo de riesgo alto en la lista, aun en el repo del arnés, lo abre una persona: no llega al aviso
+  // con un archivo de riesgo alto en la lista, en el repo del arnés lo abre también la coordinadora (decisión 98, T-2195),
+  // y el renglón de adhoc.log nombra la regla y el archivo
   for (const sensible of ['team-repos.json', 'team-profile.json']) {
     const h3 = tmp('home-');
     const s = correr(h3, 's28s', arnes, [...nueve, sensible]);
-    assert.notEqual(s.status, 0, `${sensible}: ${s.stderr}`);
-    assert.doesNotMatch(s.stderr, /sin aviso a la persona/, sensible);
-    assert.ok(!fs.existsSync(path.join(estado(h3), 'adhoc', 's28s.json')), sensible);
+    assert.equal(s.status, 0, `${sensible}: ${s.stderr}`);
+    const abrio = fs.readFileSync(path.join(estado(h3), 'adhoc.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+      .filter((e) => e.kind === 'ADHOC_NOTICE_LOGGED' && e.que === 'abrio');
+    assert.equal(abrio.length, 1, sensible);
+    assert.ok(abrio[0].riesgo && abrio[0].riesgo.regla && abrio[0].riesgo.archivo === sensible, `${sensible}: ${JSON.stringify(abrio[0])}`);
   }
+  // en el producto, el mismo archivo de riesgo alto no lo abre la coordinadora
+  const h4 = tmp('home-');
+  const ps = correr(h4, 's28q', producto, [...nueve.slice(0, 3), 'team-repos.json']);
+  assert.notEqual(ps.status, 0, ps.stderr);
+  assert.ok(!fs.existsSync(path.join(estado(h4), 'adhoc', 's28q.json')));
 });
 
 test('T28f Cupo_LaMismaCuentaAlFirmarYAlUsar_SinPruebasNiGuias — T-1946 (caso T-1959: «1 de 13, cupo 5» y después «tope de 10»)', () => {

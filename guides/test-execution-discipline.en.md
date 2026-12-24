@@ -164,7 +164,14 @@ The `TYCON_FULL_SUITE=1` escape hatch works when it goes with the test command: 
   before `main`. It exits 0 when green; if no suite names what changed, it says «sin pruebas» (no tests) and does not
   save: the test of the change is missing. The cost: a red in a distant suite shows up in the pull request (about 30
   minutes) and not earlier. `--lane --all` runs the whole branch, with no cap. `--lane` does not go with `--budget` or
-  `--pre-push`.
+  `--pre-push`. It also warns, in under a second and without changing the result, when a brake the branch brings has no
+  Windows case in the bench: in the pull request's CI that is red.
+
+- **The commit that only adds the owner's record, in the pull request's CI.** If the previous tip passed entirely, it
+  does not repeat what already passed on the same code: the bench of the base keeps its green, `checks` runs the
+  signature and what looks at the commits, and the quality analysis does not run again. Any doubt runs everything. If
+  main moved between the two runs, what is skipped is not repeated on the new merge: that is on purpose, because the
+  merge queue runs it all against main as it is then.
 
 - **How many at once.** The gate (`test-gate.sh`) and the portable suites run `min(núcleos menos dos, núcleos menos la
   carga de 1 min)` (min of cores minus two, cores minus the 1-minute load) suites at once, never fewer than four (or cores minus two on a small machine). The load is measured
