@@ -8,14 +8,16 @@
  * un commit que agrega UN archivo de constancia, y ese commit volvía a correr la CI entera: las suites, el banco y los
  * escenarios de Windows, que no leen las constancias y ya habían salido verdes sobre el mismo código. Firmar antes no
  * sirve: si la CI encuentra algo y el código cambia, la firma vence. Acá cada parte que no lee las constancias pregunta
- * si puede quedarse con el verde que ya tenía; las que las leen (`checks`, con la firma y el portón, y
- * `controls-bench-base`) corren siempre.
+ * si puede quedarse con el verde que ya tenía. Las que las leen piden más (ENTERAS, abajo): `controls-bench-base` hereda,
+ * porque una constancia sólo suma firmas y no puede ponerlo en rojo; `checks` no hereda, corre corto (sólo los pasos que
+ * miran el rango y los commits, con la firma y el portón; scripts/ci/public-ci.sh, TYCON_PUBLIC_CI_SHORT).
  *
  * LA REGLA. Una parte hereda SÓLO si se cumple todo; cualquier otra cosa, o algo que no se pudo leer, es «corre entera»:
  *   1. el evento es un pedido (`pull_request`) con la acción `synchronize`, y su rama es de este repo: un pedido de un
  *      fork nunca hereda;
  *   2. la parte es heredable: `Node <n> · suites-<i>-of-<n>`, `Node <n> · controls-bench`,
- *      `Windows en cada pedido · <escenario>` o `Calidad del pedido` (HEREDABLES);
+ *      `Windows en cada pedido · <escenario>` o `Calidad del pedido` (HEREDABLES), o una de ENTERAS:
+ *      `Node <n> · controls-bench-base` y `Node <n> · checks`;
  *   3. la punta anterior (`before` del evento) es ancestro de la nueva (`after`), entre las dos no hay merges, y lo que
  *      cambia entre las dos es EXACTAMENTE un archivo nuevo con el nombre de una constancia
  *      (`.github/control-changes/<64 hex>.json`), modo 100644, sin `\r`, de no más de MAX_BYTES, y un objeto JSON cuyo
@@ -27,7 +29,11 @@
  *   5. en el último intento de esa ejecución, la parte con el mismo nombre que ésta salió `success`, y también cada otra
  *      parte heredable que tuvo: si algo heredable estaba rojo, la punta anterior no estaba «verde salvo la firma». Una
  *      parte es un trabajo o un paso con nombre de parte heredable: la calidad del pedido es el paso «Calidad del pedido»
- *      de `public-ci`, o un trabajo con ese nombre.
+ *      de `public-ci`, o un trabajo con ese nombre;
+ *   6. para una parte de ENTERAS, además, esa ejecución salió entera en verde: su conclusión es `success` y cada uno de
+ *      sus trabajos terminó en `success` o salteado (los que un pedido no corre), salvo la parte misma, que pide
+ *      `success`: salteada no midió nada. Las de HEREDABLES no lo piden: heredan
+ *      también con `checks` en rojo.
  * El verde que se hereda es el de la ejecución de esa punta anterior y de nadie más. La cola de merge corre todo siempre:
  * es la red de abajo.
  *
@@ -55,6 +61,11 @@ const HEREDABLES = [
   /^Windows en cada pedido · [a-z0-9-]+$/,
   /^Calidad del pedido$/,
 ];
+// las partes que leen las constancias: heredan (`checks`, corre corto) sólo si la punta anterior salió entera en verde
+const ENTERAS = [
+  /^Node \d+ · controls-bench-base$/,
+  /^Node \d+ · checks$/,
+];
 const CONSTANCIA = /^\.github\/control-changes\/[0-9a-f]{64}\.json$/;
 const SHA = /^[0-9a-f]{40}$/;
 const MAX_BYTES = 64 * 1024;
@@ -62,6 +73,7 @@ const MAX_AGE_H = 24;
 const WORKFLOW = 'ci.yml';
 
 const heredable = (job) => HEREDABLES.some((re) => re.test(job));
+const entera = (job) => ENTERAS.some((re) => re.test(job));
 
 /** El final del título de la ejecución de un pedido: lo arma el `run-name` de ci.yml igual. */
 const tituloDelPedido = (numero, base) => `· pedido ${numero} → ${base}`;
@@ -80,7 +92,7 @@ function porElEvento({ eventName, event, repository, job }) {
   const pr = event.pull_request;
   if (!pr || !pr.head || !pr.head.repo || pr.head.repo.full_name !== repository) return 'el pedido viene de otra copia del repo (un fork)';
   if (typeof pr.head.ref !== 'string' || !pr.head.ref) return 'el evento no trae la rama del pedido';
-  if (!heredable(job)) return `la parte «${job}» corre siempre`;
+  if (!heredable(job) && !entera(job)) return `la parte «${job}» corre siempre`;
   if (!SHA.test(String(event.before || '')) || !SHA.test(String(event.after || ''))) return 'el evento no trae la punta anterior y la nueva';
   if (!Number.isInteger(pr.number) || !pr.base || !pr.base.ref) return 'el evento no trae el número del pedido o su base';
   return null;
@@ -160,6 +172,13 @@ async function porLaEjecucion({ api, repository, before, numero, base, rama, job
   if (propio.length !== 1) return { porque: `la ejecución ${run.id} no tiene un único trabajo «${job}»` };
   const rojos = partes.filter((j) => heredable(String(j.name)) && !(j.status === 'completed' && j.conclusion === 'success'));
   if (rojos.length) return { porque: `en la ejecución ${run.id} no salió verde: ${rojos.map((j) => j.name).join(', ')}` };
+  if (entera(job)) {
+    if (run.conclusion !== 'success') return { porque: `la ejecución ${run.id} no salió entera en verde (${run.conclusion || 'sin conclusión'})` };
+    const otros = jobs.jobs.filter((j) => !j || j.status !== 'completed' || !['success', 'skipped'].includes(j.conclusion));
+    if (otros.length) return { porque: `en la ejecución ${run.id} no salió verde: ${otros.map((j) => (j && j.name) || 'un trabajo sin nombre').join(', ')}` };
+    // la parte misma corrió y salió verde: salteada no midió nada que se pueda heredar
+    if (!(propio[0].status === 'completed' && propio[0].conclusion === 'success')) return { porque: `en la ejecución ${run.id} «${job}» no salió verde (${propio[0].conclusion || propio[0].status || 'sin conclusión'})` };
+  }
   return { hereda: run.id };
 }
 
@@ -219,4 +238,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.log(`corre entera: ${limpio(e && e.message || e)}`); process.exit(2); });
 }
 
-module.exports = { decidir, porElEvento, porElCambio, heredable, tituloDelPedido, limpio, HEREDABLES, CONSTANCIA, MAX_BYTES, MAX_AGE_H };
+module.exports = { decidir, porElEvento, porElCambio, heredable, entera, tituloDelPedido, limpio, HEREDABLES, ENTERAS, CONSTANCIA, MAX_BYTES, MAX_AGE_H };

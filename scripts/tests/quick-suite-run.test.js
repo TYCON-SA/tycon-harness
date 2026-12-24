@@ -20,6 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const RUNNER = path.join(__dirname, '..', 'lib', 'quick-suite-run.js');
 
@@ -153,7 +154,7 @@ test('QuickSuite_StaleLock_Taken_ThenReleased — un candado de un proceso muert
   const c = armar();
   const f = suite(c, 'a');
   const lock = path.join(c.state, 'quick-suite.lock');
-  const muerto = spawnSync(process.execPath, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' }).stdout.trim();
+  const muerto = String(deadPid());
   fs.mkdirSync(lock);
   fs.writeFileSync(path.join(lock, 'pid'), muerto);
   assert.strictEqual(correr(c, [f]).status, 0);

@@ -12,6 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const KEEPER = path.join(ROOT, 'scripts', 'tools', 'pr-keeper.js');
@@ -1004,7 +1005,7 @@ test('PrKeeper_SameReasonInSeveralRepos_SaidOnceWithTheList', async () => {
 // cuidador muerto de golpe, o un doctor que no lo llama.
 test('PrKeeper_Doctor_WarnsOnlyWithALiveKeeperThatHadProblems', () => {
   const H = require(path.join(ROOT, 'scripts', 'setup', 'harness.js'));
-  const dead = spawnSync(process.execPath, ['-e', '0']).pid;
+  const dead = deadPid();
   const itemsFor = (lastPass, { env = {}, pid = process.pid } = {}) => {
     const home = tmp('prk-home-');
     if (lastPass !== undefined) {

@@ -692,6 +692,22 @@ lacks "T24 (a) …ni al banco" "${R}/.calls" "controls-bench"
 has "T24 (a) …y lo dice al arrancar" "${R}.out" "public-ci: parte checks — todos los pasos menos portable-suites y controls-bench"
 is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 17 pasos verdes (sólo la parte checks)" "$(tail -n 1 "${R}.out")"
 STEPS_CHECKS="$(steps_of "${R}.out")"
+# T24 (c) · la parte checks corta (TYCON_PUBLIC_CI_SHORT=1, la pone ci.yml cuando el commit sólo suma una constancia y la
+# punta anterior salió entera en verde): corren los pasos que miran el rango y los commits, con la firma; los que miran
+# sólo el árbol, no. Sin --range, o en otra parte, la marca no cambia nada
+# 🔴 mutación: sacar «repo-lint» de lo que corre en corto → el segundo renglón deja de coincidir
+variant partshort; export TYCON_PUBLIC_CI_PART=checks TYCON_PUBLIC_CI_SHORT=1; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART TYCON_PUBLIC_CI_SHORT
+is "T24 (c) la parte checks corta, todo verde, sale 0" 0 "${RC}"
+# lo que corre en corto es la parte entera menos los pasos del árbol, en el mismo orden: sale de la parte entera de arriba
+SHORT_WANT="$(printf '%s\n' ${STEPS_CHECKS} | grep -vxE 'node-check|build-check|build-generate|lint|shell|suites-coverage|agent-skills-suites|clean-machine' | tr '\n' ' ' | sed 's/ $//')"
+is "T24 (c) corre sólo los pasos que miran el rango y los commits, en orden" "${SHORT_WANT}" "$(steps_of "${R}.out")"
+case " ${SHORT_WANT} " in *" repo-lint "*" brake-windows-case "*|*" brake-windows-case "*" repo-lint "*) ok "T24 (c) …con la firma y el portón (repo-lint) y el caso de Windows del banco" ;; *) no "T24 (c) en corto faltan repo-lint o brake-windows-case: ${SHORT_WANT}" ;; esac
+has "T24 (c) …y dice cuáles no corren y por qué" "${R}.out" "public-ci: corta — este commit sólo suma una constancia y la punta anterior salió entera en verde: no corren node-check build-check build-generate lint shell suites-coverage agent-skills-suites clean-machine"
+variant partshortnorange; export TYCON_PUBLIC_CI_PART=checks TYCON_PUBLIC_CI_SHORT=1; run_ci --clean-machine; unset TYCON_PUBLIC_CI_PART TYCON_PUBLIC_CI_SHORT
+lacks "T24 (c) sin --range la marca no acorta nada" "${R}.out" "public-ci: corta"
+has "T24 (c) …y corre los pasos del árbol" "${R}.out" "✅ public-ci: clean-machine"
+variant partshortbench; export TYCON_PUBLIC_CI_PART=controls-bench TYCON_PUBLIC_CI_SHORT=1; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART TYCON_PUBLIC_CI_SHORT
+is "T24 (c) en otra parte la marca no cambia nada: el banco corre" "controls-bench" "$(steps_of "${R}.out")"
 variant partbench; export TYCON_PUBLIC_CI_PART=controls-bench; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) la parte del banco, todo verde, sale 0" 0 "${RC}"
 is "T24 (a) la parte controls-bench corre sólo el banco" "controls-bench" "$(steps_of "${R}.out")"
@@ -1202,7 +1218,9 @@ else
   altered "la salida del paso leída en otro paso" "fast-path" 'return t.replace(/^(        if: failure\(\)\n        env:)$/m, "$1\n          INHERIT: ${{ steps.heredar.outputs.hereda }}");'
   altered "el paso que decide hereda sin mirar el código de salida" "fast-path" 'return t.replace("if [ \"${SALIO}\" = 0 ] && [ \"${DECISION%% *}\"", "if [ \"${DECISION%% *}\"");'
   altered "el paso que decide imprime la salida del guion sin limpiar" "fast-path" 'return t.replace("echo \"${MOSTRAR//[#:]/ }\"", "echo \"${MOSTRAR}\"");'
-  altered "el paso que decide en checks también para la parte checks" "fast-path" 'return t.replace(" && matrix.part != \x27checks\x27 && matrix.part != \x27controls-bench-base\x27", "");'
+  altered "el paso que decide sólo para algunas partes de checks" "fast-path" 'return t.replace("        if: github.event_name == \x27pull_request\x27 && github.event.action == \x27synchronize\x27\n        shell: bash\n        env:\n          GH_TOKEN: ${{ github.token }}\n          TYCON_CI_JOB: Node", "        if: github.event_name == \x27pull_request\x27 && github.event.action == \x27synchronize\x27 && matrix.part != \x27checks\x27\n        shell: bash\n        env:\n          GH_TOKEN: ${{ github.token }}\n          TYCON_CI_JOB: Node");'
+  altered "la parte checks hereda entera en vez de correr corta" "fast-path" 'return t.replace(" && [ \"${TYCON_PUBLIC_CI_PART}\" = \"checks\" ]; then echo \"este commit sólo suma una constancia y la punta anterior salió entera en verde: checks corre sólo lo que mira el rango y los commits\"; export TYCON_PUBLIC_CI_SHORT=1; elif [ \"${INHERIT:-}\" = \"si\" ]", "");'
+  altered "checks corre corta sin la salida del paso" "fast-path" 'return t.replace("if [ \"${INHERIT:-}\" = \"si\" ] && [ \"${TYCON_PUBLIC_CI_PART}\" = \"checks\" ]", "if [ \"${TYCON_PUBLIC_CI_PART}\" = \"checks\" ]");'
   altered "el paso que decide después de las suites" "fast-path" 'return t.replace(/^(      - name: El verde de la punta anterior, si este commit sólo suma una constancia)$/m, "      - run: node scripts/tests/algo.test.js\n$1");'
   # entre el paso que decide y el que corre la parte sólo va la instalación de lint (la trajo main con el #2530/#2537)
   altered "otro paso entre el que decide y el que corre la parte" "fast-path" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "      - run: node scripts/tests/algo.test.js\n$1");'

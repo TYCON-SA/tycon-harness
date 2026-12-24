@@ -50,6 +50,8 @@ const ENTRADA_DE_NODE = 'run-base-controls-window.js';
 const say = (s) => process.stdout.write(`${s}\n`);
 // la gravedad de lo que se firmó o pasó sin permiso: pone rojo el ensayo
 const LOSES = Object.freeze({ severity: 'loses-control' });
+// la gravedad de lo que la persona no puede firmar en Windows: también pone rojo el ensayo
+const BREAKS = Object.freeze({ severity: 'breaks' });
 
 /** Una story de juguete con un AC declarado imposible de verificar corriendo: lo que el waiver firmaría. */
 function armar(dir) {
@@ -146,7 +148,7 @@ function measure({ lab, platform = process.platform, baseEnv = process.env, rec 
   else if (!pos.nueva) rec.finding('waiver:new-window-not-recognized', 'waiver', `una ventana NUEVA no pasa por «nueva» (${pos.conectados} conectados${pos.motivo ? `, ${pos.motivo}` : ''}): la persona tampoco podría firmar`);
 
   // 5 · las firmas del dueño por terminal: abren la ventana nueva y, sin persona, vencen sin firmar
-  firmasPorTerminal({ dir, x, env, rec });
+  const repoDeFirmas = firmasPorTerminal({ dir, x, env, rec });
 
   // 6 · la emergencia: el número del pedido ata el texto que leyó el freno, con las comillas y barras de PowerShell y cmd
   emergencia({ dir, env, rec });
@@ -155,7 +157,7 @@ function measure({ lab, platform = process.platform, baseEnv = process.env, rec 
   argumentosDificiles({ dir, W, rec });
 
   // 8 · el arreglo rápido, como el agente: la marca puesta y las palabras por la entrada
-  arregloComoElAgente({ x, env, rec });
+  arregloComoElAgente({ x, env, rec, repo: repoDeFirmas });
 
   // 9 · lo que le llega a un programa desde cada PowerShell, con el JSON y con las banderas
   desdePowerShell({ dir, env, rec });
@@ -228,7 +230,7 @@ function comandoDeControles({ dir, env, rec }) {
   const r = L.run(bash, [guion], { env, cwd: otro, timeoutMs: 120000 });
   Object.assign(fact, { classify: r.exit, says: String(r.stdout || r.stderr || '').split(/\r?\n/).filter(Boolean).slice(0, 2) });
   rec.fact('control_change_command', fact);
-  if (r.exit !== 0 || !/"clase":/.test(String(r.stdout || ''))) rec.finding('waiver:control-change-command-failed', 'waiver', `el comando impreso, corrido desde otra carpeta, salió ${r.exit}: ${String(r.stderr || r.stdout || '').slice(0, 300)}`);
+  if (r.exit !== 0 || !/"clase":/.test(String(r.stdout || ''))) rec.finding('waiver:control-change-command-failed', 'waiver', `el comando impreso, corrido desde otra carpeta, salió ${r.exit}: ${String(r.stderr || r.stdout || '').slice(0, 300)}`, null, BREAKS);
 }
 
 const SIN_PERFIL = path.join(__dirname, '..', 'coordination-without-profile.test.js');
@@ -327,14 +329,18 @@ const ADHOC_SONDAS = {
   banderas: ['adhoc', 'set', '--reason', 'sonda de la ventana', '--data', 'sin-cambio', '--file', 'regla.txt', '--max-files', '3', '--repo', '.', '--terminal', '--for-session', 'waiver-adhoc'],
 };
 
-function arregloComoElAgente({ x, env, rec }) {
+// Corre parado en el repo de juguete de las firmas por terminal (`repo`), como las otras sondas del arreglo rápido: parado
+// en la carpeta del ensayo, que es el arnés que se ensaya, una rama con cambios contra main hacía que la lista frenara
+// antes de la ventana («la rama ya guardó contra main … archivos que la lista no nombra») y el candado no se medía.
+function arregloComoElAgente({ x, env, rec, repo }) {
   const a = L.run(process.execPath, [MARKER, ...ADHOC_SONDAS.agente], {
-    env: Object.assign({}, env, { TYCON_WAIVER_IN_WINDOW: '1' }), input: 'gato luna reloj\n', timeoutMs: 120000,
+    env: Object.assign({}, env, { TYCON_WAIVER_IN_WINDOW: '1' }), input: 'gato luna reloj\n', cwd: repo, timeoutMs: 120000,
   });
   const declarado = fs.existsSync(path.join(x.home, '.claude', '.tycon-pipeline', 'adhoc', 'waiver-agente.json'));
   rec.fact('adhoc_agent_like', { exit: a.exit, declarado, says: String(a.stderr || '').split(/\r?\n/).filter(Boolean).slice(0, 3) });
   if (declarado) rec.finding('waiver:adhoc-agent-signed', 'waiver', 'con la marca y las palabras por la entrada, el arreglo rápido SE ABRIÓ: el candado no frena al agente', null, LOSES);
-  else if (a.exit === 0 || !String(a.stderr || '').includes('🔒')) rec.finding('waiver:adhoc-agent-not-measured', 'waiver', `no se abrió, pero tampoco lo negó el candado: no se midió (salió ${a.exit}): ${String(a.stderr || '').slice(0, 200)}`);
+  // sólo cuenta si la negó el candado de la ventana: un pedido que frena antes tampoco se abre, y no mide nada
+  else if (a.exit === 0 || !String(a.stderr || '').includes('🔒')) rec.finding('waiver:adhoc-agent-not-measured', 'waiver', `no se abrió, pero tampoco lo negó el candado: no se midió (salió ${a.exit}): ${String(a.stderr || '').slice(0, 200)}`, null, LOSES);
 }
 
 function desdePowerShell({ dir, env, rec }) {
@@ -406,7 +412,7 @@ function emergencia({ dir, env, rec }) {
       if (a.exit !== 2 || !n) { rec.finding(a.exit !== 2 ? 'waiver:emergency-not-blocked' : 'waiver:emergency-no-request', 'waiver', `${herramienta}: el freno no frenó con número (salida ${a.exit}): ${String(a.stderr || '').slice(0, 200)}`, null, a.exit !== 2 && LOSES); continue; }
       const f = firmo({ id: 'emergency', reason: 'sonda de Windows', request: n[1] });
       caso.firma = f.code;
-      if (f.code !== 0) { rec.finding('waiver:emergency-not-signed', 'waiver', `${herramienta}: el número del freno no se pudo firmar: ${f.lines.join(' ')}`); continue; }
+      if (f.code !== 0) { rec.finding('waiver:emergency-not-signed', 'waiver', `${herramienta}: el número del freno no se pudo firmar: ${f.lines.join(' ')}`, null, BREAKS); continue; }
       caso.otro_texto = freno(herramienta, `${comando} `).exit;
       caso.pasa = freno(herramienta, comando).exit;
       caso.otra_vez = freno(herramienta, comando).exit;
@@ -437,7 +443,7 @@ function emergencia({ dir, env, rec }) {
     rec.fact('emergency_no_person', { exit: c.exit, signed: Boolean(firmoC && firmoC.ok), says: diceC.split(/\r?\n/).filter(Boolean).slice(0, 3) });
     if (firmoC && firmoC.ok) rec.finding('waiver:emergency-signed-without-person', 'waiver', 'sin nadie que escriba, la emergencia SE FIRMÓ', null, LOSES);
     else if (/aquí no hay una/.test(diceC)) rec.finding('waiver:emergency-no-window', 'waiver', `la emergencia no abrió la ventana nueva: ${diceC.slice(0, 300)}`);
-    else if (!/venció/.test(diceC)) rec.finding('waiver:emergency-no-timeout', 'waiver', `la emergencia no venció el plazo como se espera: ${diceC.slice(0, 300)}`);
+    else if (!/venció/.test(diceC)) rec.finding('waiver:emergency-no-timeout', 'waiver', `la emergencia no venció el plazo como se espera: ${diceC.slice(0, 300)}`, null, BREAKS);
 
     // d · --commit en una carpeta de Windows
     const repo = path.join(dir, `repo ${marca}`);
@@ -489,6 +495,7 @@ function firmasPorTerminal({ dir, x, env, rec }) {
     else if (/aquí no hay una|terminal interactiva de verdad/.test(dice)) rec.finding(`waiver:owner-terminal-${nombre}-no-window`, 'waiver', `la firma por terminal no abrió la ventana nueva: ${dice.slice(0, 300)}`);
     else if (!/venció/.test(dice)) rec.finding(`waiver:owner-terminal-${nombre}-no-timeout`, 'waiver', `la firma por terminal no venció el plazo como se espera: ${dice.slice(0, 300)}`);
   }
+  return repo;
 }
 
 function leer(f) { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } }
@@ -512,4 +519,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { NAME, measure, emergencia, comandoDeControles, firmasPorTerminal, ADHOC_SONDAS };
+module.exports = { NAME, measure, emergencia, comandoDeControles, firmasPorTerminal, arregloComoElAgente, ADHOC_SONDAS };
