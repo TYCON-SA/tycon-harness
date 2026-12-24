@@ -1150,7 +1150,7 @@ function cmdAdhoc(sub, payloadJson) {
     const soloAlRegistro = () => {
       try {
         return allowedFiles.length > 0 && allowedFiles.every((f) => LISTA.raizDe(f))
-          && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.porQueNoSonDelArnes(LISTA.reposDeLaLista(allowedFiles)) === null;
+          && require('../../../../scripts/lib/who-signs.js').delegacion.porQueNoSonDelArnes(LISTA.reposDeLaLista(allowedFiles)) === null;
       } catch (_) { return false; }
     };
     const anotarSinAviso = (que, texto) => (appendLog('adhoc.log', { kind: 'ADHOC_NOTICE_LOGGED', que, destino, reason, texto })
@@ -1207,7 +1207,7 @@ function cmdAdhoc(sub, payloadJson) {
       }
       const so = require('./save-ok.js');
       const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
-      const cupo = cupoAlDeclarar({ pedido: payload.maxFiles, existing: actual, via: viaPedida, topes, sobreCupo: firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista }) === firmas.SOBRE_CUPO && viaPedida === 'delegacion' });
+      const cupo = cupoAlDeclarar({ pedido: payload.maxFiles, existing: actual, via: viaPedida, topes, sobreCupo: firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista, esCodigo: LISTA.esCodigoRel }) === firmas.SOBRE_CUPO && viaPedida === 'delegacion' });
       // el de una pestaña sin permisos lo abrió la propia sesión, sin firma: «hecho y avisado»
       const quien = registro && registro.via === 'avisado' ? `la sesión ${registro.sesion} abrió sin firma (pestaña sin permisos)` : 'la coordinadora abrió';
       const delRojo = ciRojo ? ` Es el arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}), control «${ciRojo.control}», sin plan ni revisores: ${relLista.join(', ')}.` : '';
@@ -1240,7 +1240,7 @@ function cmdAdhoc(sub, payloadJson) {
     if (maqueta) console.error(`marker.js adhoc set: anota la maqueta ${enUnRenglon(maqueta.file)}, aprobada por «${enUnRenglon(maqueta.approval)}», con el motivo «${enUnRenglon(reason)}».`);
     const firmas = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signatures.js'));
     // la misma regla que mira el freno: pasar el tope es otra firma
-    const firmaDelPedido = firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista });
+    const firmaDelPedido = firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista, esCodigo: LISTA.esCodigoRel });
     // el arreglo de un rojo de CI: sólo sobre el pedido en rojo de esta sesión, dentro de su repo y su tope, sin lo sensible
     if (payload.ciRojo !== undefined) {
       // sobre un arreglo común abierto heredaría su lista y su tope: se cierra uno y se abre el otro

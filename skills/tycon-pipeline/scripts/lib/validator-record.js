@@ -81,12 +81,43 @@ function conRespuestas(registros, { pedido } = {}) {
     (r.type === 'attachment' || (r.type === 'user' && contenido(r).some((b) => b && b.type === 'tool_result')))));
 }
 
+/**
+ * Las partes del freno de escrituras que usa este módulo, sin cargar el freno entero (on-bash-write-gate.js). Lo que
+ * daba cargarlo se conserva: una parte que falta sube con el mismo motivo del freno, y lo que sus partes atrapan y
+ * callan va al mismo registro (el del freno, si ya lo conectó en este proceso).
+ */
+function partesDelFreno() {
+  try {
+    require('./bash-gate-net.js').usarRegistro(fallaCallada, { siFalta: true });
+    return require('./bash-gate-scripts.js');
+  } catch (e) {
+    const falta = e && e.code === 'MODULE_NOT_FOUND' && /bash-gate-[\w-]+\.js/.exec(String(e.message).split('\n')[0]);
+    if (!falta) throw e;
+    throw new Error(`al freno de escrituras le falta una parte suya, lib/${falta[0]} (reinstalá el arnés)`);
+  }
+}
+// el renglón del registro del freno (on-bash-write-gate.js `logHookError`): el de la instalación, o el de las copias si
+// este archivo no es el instalado
+function fallaCallada(e, rotulo = 'falla atrapada') {
+  try {
+    const fs = require('fs');
+    let dir;
+    try { dir = require('./state-dir.js').stateDir(os.homedir()); } catch { dir = os.tmpdir(); }
+    const raiz = path.resolve(__dirname, '..', '..', '..', '..');
+    let copia = false;
+    try { const arbol = require('./installed-tree.js'); const raices = arbol.roots({ home: os.homedir() }); copia = raices.length > 0 && !arbol.inside(raices, raiz); } catch { copia = false; }
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, copia ? 'hook-errors-copies.log' : 'hook-errors.log'),
+      `[${new Date().toISOString()}] on-bash-write-gate${copia ? ` (copia en ${raiz})` : ''} ${rotulo}: ${(e && e.stack) || e}\n\n`, 'utf8');
+  } catch { /* sin dónde anotarlo */ }
+}
+
 /** Los archivos que escribe un comando de la terminal: sus destinos y la ruta que devuelve el guion sin BMAD. */
 function escritosPorTerminal(comando, cwd, salida) {
   const out = [];
   // sin el lector de destinos no se sigue a ciegas: el error sube a quien llama, que lo anota (el freno frena con el
   // motivo en gates.log; el cierre deja su línea unknown-error)
-  const { destinosResueltos } = require('../on-bash-write-gate.js');
+  const { destinosResueltos } = partesDelFreno();
   for (const d of destinosResueltos(String(comando || ''), cwd || process.cwd())) out.push(d.abs);
   // `story-without-bmad.js write` escribe la historia desde node y devuelve `{"path": "<ruta>"}`
   const m = /"path"\s*:\s*"([^"]+\.md)"/.exec(String(salida || ''));

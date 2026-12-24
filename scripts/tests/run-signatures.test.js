@@ -217,6 +217,26 @@ test('T11 Clasificar_HermanoPuntoTests_CuentaCodigo @story-8.316 @ac-7', (t) => 
   assert.strictEqual(L.esCodigoRel('tests/A.cs', { cwd: R }), false);
   // la firma cuenta lo mismo que el guion: nueve archivos de código en X.Tests pasan un tope de 8
   const nueve = JSON.stringify({ reason: 'el pedido no guarda la sucursal', allowedFiles: Array.from({ length: 9 }, (_, i) => `X.Tests/src/A${i}.cs`) });
-  assert.strictEqual(firmas.firmaDelPedidoAdhoc([nueve], 8, { cwd: R }), firmas.SOBRE_CUPO);
-  assert.strictEqual(firmas.firmaDelPedidoAdhoc([nueve], 9, { cwd: R }), 'adhoc-lane');
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc([nueve], 8, { cwd: R, esCodigo: L.esCodigoRel }), firmas.SOBRE_CUPO);
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc([nueve], 9, { cwd: R, esCodigo: L.esCodigoRel }), 'adhoc-lane');
+});
+
+// El catálogo de firmas no carga la lista del camino corto: quien llama le pasa quién cuenta código (`esCodigo`). Sin
+// él, o si falla, la lista cuenta como sobre cupo: un freno de antes con el catálogo nuevo pide la firma más exigente,
+// nunca una más floja. Con él, la cuenta es la de la lista, la misma que hacía el catálogo al cargarla.
+test('T12 Clasificar_SinQuienCuentaCodigo_SobreCupo', () => {
+  const L = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-list.js'));
+  const firmas = require('../lib/signatures.js');
+  const one = JSON.stringify({ reason: 'el pedido no guarda la sucursal', allowedFiles: ['src/a.js'] });
+  const nine = JSON.stringify({ reason: 'el pedido no guarda la sucursal', allowedFiles: Array.from({ length: 9 }, (_, i) => `src/a${i}.js`) });
+  const failing = () => { throw new Error('sin la lista'); };
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc([one], 8), firmas.SOBRE_CUPO, 'sin quién cuenta código');
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc([one], 8, { esCodigo: failing }), firmas.SOBRE_CUPO, 'si falla al contar');
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc(['--reason', 'x', '--file', 'src/a.js'], 8), firmas.SOBRE_CUPO, 'con banderas, igual');
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc([one], 8, { esCodigo: L.esCodigoRel }), 'adhoc-lane');
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc([nine], 8, { esCodigo: L.esCodigoRel }), firmas.SOBRE_CUPO);
+  // sin lista de archivos no hay nada que contar: la firma común, con o sin quién cuente
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc([JSON.stringify({ reason: 'el pedido no guarda la sucursal' })], 8), 'adhoc-lane');
+  // el catálogo no carga la lista del camino corto
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'lib', 'signatures.js'), 'utf8'), /adhoc-list\.js/);
 });
