@@ -178,7 +178,7 @@ _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
 **Why it exists:** The daily verification, the request for its token and the names brakes read a commit's tree and the public repo's name the same way, from a single place.
 
-**Who uses it:** `mirror.js`, `github-app-token.js` and the names brakes.
+**Who uses it:** `mirror.js`, the publishing token request and the names brakes.
 
 **Where it is tested:** `scripts/tests/export.test.js`
 

@@ -837,7 +837,7 @@ El manifiesto de las skills de terceros: de quién es cada cosa versionada en ag
 
 ## scripts/publishing/export.js
 
-Lo que quedó del exportador de la copia pública. La copia ya no se arma y qué se publica ya no lo clasifica el exportador: lo dicen la lista blanca (`allowlist.json`) y las exclusiones fijas de `scripts/ci/check-publishable-tree.js`. Quedan los lectores que comparten la verificación diaria (`mirror.js`), el pedido de su token (`github-app-token.js`) y los frenos de nombres: `git` y `salidaGit`, `listarArbol` y `leerObjetos` (el árbol de un commit y el contenido de sus objetos, por tandas, sin dar por leído un objeto que no está), `readPublicRepo` (el nombre del repo público, de `public-repos.json`) y `readPublicNameExceptions`. Lo roto tira `NoPudo`, nunca sigue. Corrido a mano sale 2 sin hacer nada. Se prueba en `scripts/tests/export.test.js`.
+Lo que quedó del exportador de la copia pública. La copia ya no se arma y qué se publica ya no lo clasifica el exportador: lo dicen la lista blanca (`allowlist.json`) y las exclusiones fijas de `scripts/ci/check-publishable-tree.js`. Quedan los lectores que comparten la verificación diaria (`mirror.js`), el pedido de su token y los frenos de nombres: `git` y `salidaGit`, `listarArbol` y `leerObjetos` (el árbol de un commit y el contenido de sus objetos, por tandas, sin dar por leído un objeto que no está), `readPublicRepo` (el nombre del repo público, de `public-repos.json`) y `readPublicNameExceptions`. Lo roto tira `NoPudo`, nunca sigue. Corrido a mano sale 2 sin hacer nada. Se prueba en `scripts/tests/export.test.js`.
 
 ## scripts/publishing/mirror.js
 

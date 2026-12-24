@@ -178,7 +178,7 @@ _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
 **Por qué existe:** La verificación diaria, el pedido de su token y los frenos de nombres leen igual el árbol de un commit y el nombre del repo público, de un solo lugar.
 
-**Quién la usa:** `mirror.js`, `github-app-token.js` y los frenos de nombres.
+**Quién la usa:** `mirror.js`, el pedido del token de la publicación y los frenos de nombres.
 
 **Dónde se prueba:** `scripts/tests/export.test.js`
 
