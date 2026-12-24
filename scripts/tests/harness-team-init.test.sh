@@ -25,7 +25,7 @@
 #           git sale 1; un paquete en ese perfil se instala con `install --team <carpeta>` y sobrevive a una reinstalación;
 #           T10, doctor lo dice como aviso «sin copia de respaldo».
 #   · T31 — con red, el ejemplo de juguete (fixtures/team-init-example/) es igual byte a byte al publicado; sin red,
-#           «no medido».
+#           o con una bajada que sigue fallando después de 3 intentos, «no medido» (nunca «cambió»).
 #
 # Cómo mide, sin red: el laboratorio de harness-lab.sh (servidor de juguete con tres repos: el arnés
 # `example-org/example-harness`, el ejemplo `example-org/harness-team-profile-example` y el perfil
@@ -427,15 +427,59 @@ if [ "$RC" -eq 0 ] && ! grep -q 'copia de respaldo' "$BASE/t10c.out"; then ok "T
 else no "T10 perfil remoto (rc $RC): $(grep -i 'respaldo' "$BASE/t10c.out" | cut -c1-300) — $(brief "$BASE/t10b.out" 300)"; fi
 
 # ══ T31 · el ejemplo de juguete es el publicado (con red) ═════════════════════════════════════════════════════════
+# «No pude bajarlo» y «cambió» son cosas distintas. Una bajada que falla (un corte, un tiempo vencido, un 429 o un 5xx,
+# un cuerpo más corto que su Content-Length) se reintenta hasta 3 veces y, si sigue fallando, T31 queda NO MEDIDO a la
+# vista. Sólo es rojo un archivo bajado entero que no es igual byte a byte, o uno que ya no está publicado (404).
 RAW="https://raw.githubusercontent.com/TYCON-SA/harness-team-profile-example/main"
-if "$REAL_NODE" -e 'require("https").get(process.argv[1],{timeout:8000},r=>process.exit(r.statusCode===200?0:1)).on("error",()=>process.exit(1)).on("timeout",function(){this.destroy();process.exit(1)})' "$RAW/team-layer.json" 2>/dev/null; then
-  DIFF=""
+if "$REAL_NODE" -e 'require("https").get(process.argv[1],{timeout:8000},r=>{r.resume();process.exit(r.statusCode===200?0:1)}).on("error",()=>process.exit(1)).on("timeout",function(){this.destroy();process.exit(1)})' "$RAW/team-layer.json" 2>/dev/null; then
+  DIFF=""; UNMEASURED=""
   for f in team-layer.json team-profile.json team-repos.json; do
-    "$REAL_NODE" -e 'require("https").get(process.argv[1],{timeout:15000},r=>{const c=[];r.on("data",d=>c.push(d)).on("end",()=>{require("fs").writeFileSync(process.argv[2],Buffer.concat(c));process.exit(r.statusCode===200?0:1)})}).on("error",()=>process.exit(1))' "$RAW/$f" "$BASE/pub-$f" 2>/dev/null \
-      && cmp -s "$BASE/pub-$f" "$FIX/$f" || DIFF="$DIFF $f"
+    # sale 0 bajado entero (200), 4 si ya no está (404), 1 si no se pudo bajar tras los intentos (el motivo, por stderr)
+    "$REAL_NODE" -e '
+      const https = require("https"), fs = require("fs");
+      const [url, out] = process.argv.slice(1);
+      const ATTEMPTS = 3, WAIT_MS = [0, 2000, 5000];
+      function once() {
+        return new Promise((resolve) => {
+          const req = https.get(url, { timeout: 15000 }, (r) => {
+            if (r.statusCode === 404) { r.resume(); return resolve({ gone: true }); }
+            if (r.statusCode !== 200) { r.resume(); return resolve({ why: "HTTP " + r.statusCode }); }
+            const chunks = [];
+            r.on("data", (d) => chunks.push(d));
+            r.on("aborted", () => resolve({ why: "la conexión se cortó a mitad" }));
+            r.on("error", (e) => resolve({ why: e.code || e.message }));
+            r.on("end", () => {
+              const body = Buffer.concat(chunks), want = Number(r.headers["content-length"]);
+              if (Number.isFinite(want) && want !== body.length) return resolve({ why: "llegaron " + body.length + " de " + want + " bytes" });
+              resolve({ body });
+            });
+          });
+          req.on("timeout", () => { req.destroy(); resolve({ why: "no contestó en 15 s" }); });
+          req.on("error", (e) => resolve({ why: e.code || e.message }));
+        });
+      }
+      (async () => {
+        let last = null;
+        for (let i = 0; i < ATTEMPTS; i++) {
+          if (WAIT_MS[i]) await new Promise((w) => setTimeout(w, WAIT_MS[i]));
+          const r = await once();
+          if (r.gone) process.exit(4);
+          if (r.body) { fs.writeFileSync(out, r.body); process.exit(0); }
+          last = r.why;
+        }
+        process.stderr.write(last + " (" + ATTEMPTS + " intentos)");
+        process.exit(1);
+      })();
+    ' "$RAW/$f" "$BASE/pub-$f" 2>"$BASE/pub-$f.why"
+    case $? in
+      0) cmp -s "$BASE/pub-$f" "$FIX/$f" || DIFF="$DIFF $f" ;;
+      4) DIFF="$DIFF $f (ya no está publicado)" ;;
+      *) UNMEASURED="$UNMEASURED $f: $(cat "$BASE/pub-$f.why" 2>/dev/null);" ;;
+    esac
   done
-  if [ -z "$DIFF" ]; then ok "T31 los tres archivos del ejemplo de juguete son iguales byte a byte a los del ejemplo publicado"
-  else no "T31 el ejemplo publicado cambió (o no se pudo bajar):$DIFF — copiá los nuevos a scripts/tests/fixtures/team-init-example/ y revisá si team-init los entiende"; fi
+  if [ -n "$DIFF" ]; then no "T31 el ejemplo publicado cambió:$DIFF — copiá los nuevos a scripts/tests/fixtures/team-init-example/ y revisá si team-init los entiende${UNMEASURED:+ (y no pude bajar:$UNMEASURED)}"
+  elif [ -n "$UNMEASURED" ]; then echo "⏭ harness-team-init: T31 NO MEDIDO — no pude bajar del ejemplo publicado:$UNMEASURED no se sabe si cambió"
+  else ok "T31 los tres archivos del ejemplo de juguete son iguales byte a byte a los del ejemplo publicado"; fi
 else echo "⏭ harness-team-init: T31 NO MEDIDO — sin red hacia raw.githubusercontent.com"; fi
 
 echo ""
