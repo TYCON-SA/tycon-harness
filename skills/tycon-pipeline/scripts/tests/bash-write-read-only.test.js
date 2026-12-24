@@ -14,7 +14,11 @@ const { comoEnLaConsola } = require('./lib/console-paths.js');
 const TEMPORALES = [os.tmpdir(), fs.realpathSync(os.tmpdir())];
 
 const SID = 'sesion-solo-lee';
-const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_STORY_SKILL_GATE: undefined, TYCON_NO_RUN_CHANGE: '1' };
+// las variables que los casos escriben sin valor a propósito: quien corre la prueba puede tenerlas puestas (el guion
+// de las suites exporta OUT), y el freno las leería con ese valor
+const SIN_VALOR = ['OUT', 'NAME', 'RUN', 'SRC'];
+const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_STORY_SKILL_GATE: undefined, TYCON_NO_RUN_CHANGE: '1',
+  ...Object.fromEntries(SIN_VALOR.map((k) => [k, undefined])) };
 const HISTORIA = 'HISTORIA ESCRITA POR CONSOLA';
 const INVISIBLE = 'EDICIÓN INVISIBLE';
 
@@ -198,7 +202,7 @@ function corralWithRemote(url) {
 
 function judgeApart({ estado, repo, instalado, casa }, command, cwd = repo) {
   const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_GUIDES_DIR: HARNESS_ROOT, TYCON_HARNESS_IDENTITIES: HARNESS_URL, TYCON_NO_RUN_CHANGE: '1' };
-  for (const k of ['TYCON_LEDGER_VISIBLE', 'TYCON_STORY_GATE', 'TYCON_STORY_SKILL_GATE']) delete env[k];
+  for (const k of ['TYCON_LEDGER_VISIBLE', 'TYCON_STORY_GATE', 'TYCON_STORY_SKILL_GATE', ...SIN_VALOR]) delete env[k];
   const event = { tool_name: 'Bash', session_id: SID, cwd, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } };
   const program = `const r = require(${JSON.stringify(GATE)}).handle(JSON.parse(process.argv[1]), JSON.parse(process.argv[2]));
 process.stdout.write(r && r.block ? r.block.split('\\n').find((l) => l.trim()).trim() : '');`;
