@@ -24,7 +24,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./state-dir.js');   // La carpeta del estado, de una sola pieza
-const { execFileSync } = require('child_process');
 
 const gate = require('./story-gate.js');
 const installedTree = require('./installed-tree.js');   // el árbol instalado del arnés
@@ -1321,10 +1320,7 @@ function gateEnabledForRepo(repoRoot, key = 'story_gate') {
   if (!repoRoot) return true;
   let yaml = '';
   try {
-    yaml = execFileSync('git', ['-C', repoRoot, 'show', 'HEAD:.tycon/advisors.yaml'], {
-      windowsHide: true,
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000,
-    });
+    yaml = require('./path-resolver.js').gitOrThrow(repoRoot, ['show', 'HEAD:.tycon/advisors.yaml'], { timeout: 3000, maxBuffer: 1024 * 1024 });
   } catch { return true; }
   const block = yaml.match(/^pipeline:\s*\n((?:[ \t]+.*\n?)*)/m);
   if (!block) return true;
@@ -1354,7 +1350,7 @@ function appendLog(stateDir, fileName, sessionId, obj) {
 /** La raíz del repo de git de una carpeta (`git rev-parse --show-toplevel`), o null. */
 function raizDeGit(dir) {
   try {
-    return execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim() || null;
+    return require('./path-resolver.js').gitOrThrow(dir, ['rev-parse', '--show-toplevel'], { timeout: 3000 }).trim() || null;
   } catch { return null; }
 }
 const realOMisma = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return p; } };

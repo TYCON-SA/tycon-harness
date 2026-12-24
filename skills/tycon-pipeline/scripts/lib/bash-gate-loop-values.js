@@ -10,7 +10,7 @@
  * no pierde la carpeta que traía la lista.
  */
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { slashPath, spawnGit } = require('./path-resolver.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { expandirLlaves } = require('./bash-gate-words.js');
 const { VARIABLE_DEL_SHELL, heredocs, programaDelSistema, sedQueLee, tramos } = require('./bash-gate-targets.js');
@@ -308,8 +308,7 @@ function modoEnGit(real, memo) {
     memo.set(dir, modos);
     const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
     for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
-    const r = spawnSync('git', ['-C', dir, '-c', 'core.fsmonitor=false', 'ls-files', '-s', '-z', '--', ':(glob)*'],
-      { windowsHide: true, encoding: 'utf8', timeout: 3000, maxBuffer: 64 * 1024 * 1024, env });
+    const r = spawnGit(dir, ['-c', 'core.fsmonitor=false', 'ls-files', '-s', '-z', '--', ':(glob)*'], { timeout: 3000, maxBuffer: 64 * 1024 * 1024, env });
     if (r.status === 0) for (const m of r.stdout.matchAll(/(\d{6}) [^\t\0]*\t([^\0]+)\0/g)) modos.set(m[2], m[1]);
   }
   return memo.get(dir).get(path.basename(real)) || null;
@@ -327,7 +326,7 @@ const EN_CARPETA_DE_PROGRAMAS = /(?:^|[\\/=])s?bin(?:[\\/]|$)/i;
 // un destino que puede ser un gancho: una carpeta terminada en `hooks`, o un archivo sin extensión ahí adentro
 // (`scripts/hooks/x.js` es un guion más)
 const ES_UN_GANCHO = /hooks(?:\/[^./]*)?\/?$/i;
-const puedeSerUnGancho = (f) => f.split(/\s+/).some((x) => ES_UN_GANCHO.test(path.posix.normalize(require('./path-resolver.js').slashPath(x))));
+const puedeSerUnGancho = (f) => f.split(/\s+/).some((x) => ES_UN_GANCHO.test(path.posix.normalize(slashPath(x))));
 // con un `cd`, lo que se escribe después ya no nombra la carpeta; uno que no se ve entero puede ser cualquiera de las que
 // el comando nombra
 const CARPETA_DE_GANCHOS = /hooks[\\/.]*(?=["'`\s;&|)}]|$)/i;
