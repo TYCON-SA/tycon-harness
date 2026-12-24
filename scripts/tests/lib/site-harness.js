@@ -80,12 +80,13 @@ function leerCookies(setCookie) {
 function pedirA(base, ruta, { method = 'GET', headers = {}, cookie, body } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(ruta, base);
-    const h = { ...headers };
+    // Cada pedido cierra su conexión al terminar, y el siguiente abre otra. El sitio corre en este mismo proceso: si la
+    // prueba lo frena más de 5 s con un comando sincrónico (git, en las que mueven main), el servidor cierra la conexión
+    // guardada justo cuando el pedido siguiente la usa, y el pedido sale con ECONNRESET. Sigue yendo por el agente de
+    // siempre de http: site-demo.test.js corta desde ahí la conexión de un pedido colgado.
+    const h = { connection: 'close', ...headers };
     if (cookie) h.cookie = cookie;
-    // Cada pedido con su conexión. El sitio corre en este mismo proceso: si la prueba lo frena más de 5 s con un comando
-    // sincrónico (git, en las que mueven main), el servidor cierra la conexión guardada justo cuando el pedido siguiente
-    // la usa, y el pedido sale con ECONNRESET.
-    const req = http.request(u, { method, headers: h, agent: false }, (res) => {
+    const req = http.request(u, { method, headers: h }, (res) => {
       let texto = '';
       res.setEncoding('utf8');
       res.on('data', (c) => { texto += c; });
