@@ -846,21 +846,35 @@ R="${T}/ruta"; make_base "${R}"; pr "${R}"
 printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${R}/scripts/ci/toy-rules.json"
 printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; commit "${R}"
 # el guion, entre comillas simples como lo escribe el comando impreso
-SELF_Q="'${SCRIPT//\'/\'\\\'\'}'"
+sq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+SELF_Q="$(sq "${SCRIPT}")"
+# en Windows la firma desde la sesión entra por node (run-base-controls-window.js), y las rutas salen como las ve node
+# después del bash de Git (`D:/a/…`, `C:\Users\…`): se le preguntan a node, como las recibe el guion
+ON_WINDOWS=0; [ "$(node -p process.platform)" = win32 ] && ON_WINDOWS=1
+node_dir_form() { BASE_CONTROLS_SELF_DIR="$1" node -e 'process.stdout.write(process.env.BASE_CONTROLS_SELF_DIR.replace(/\\/g, "/").replace(/\/+$/, ""))'; }
+node_root_form() { node -e 'process.stdout.write(require("path").resolve(process.argv[1]))' "$1"; }
+SCRIPT_DIR_SEEN="$(node_dir_form "$(cd "$(dirname "${SCRIPT}")" && pwd)")"
+TERMINAL_Q="$(sq "${SCRIPT_DIR_SEEN}/run-base-controls.sh")"
+if [ "${ON_WINDOWS}" = 1 ]; then SESSION_LAUNCH="node $(sq "${SCRIPT_DIR_SEEN}/run-base-controls-window.js")"; CI_LAUNCH="node scripts/ci/run-base-controls-window.js"
+else SESSION_LAUNCH="bash ${SELF_Q}"; CI_LAUNCH="bash scripts/ci/run-base-controls.sh"; fi
 
 # T1 BaseControls_Pending_PrintsAbsoluteScriptPath @story-8.237 @ac-1
 ( cd "${T}" && bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido ) > "${T}/ruta-pending.out" 2>&1
-has "T1 Pending_PrintsAbsoluteScriptPath: el comando de la sesión lleva la ruta completa" "${T}/ruta-pending.out" "la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): bash ${SELF_Q} approve --root"
+has "T1 Pending_PrintsAbsoluteScriptPath: el comando de la sesión lleva la ruta completa" "${T}/ruta-pending.out" "la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): ${SESSION_LAUNCH} approve --root"
 lacks "T1 …y no le da la terminal a la sesión (T-453)" "${T}/ruta-pending.out" "en su terminal"
 lacks "T1 …ninguno con la ruta relativa" "${T}/ruta-pending.out" "bash scripts/ci/run-base-controls.sh approve"
 
 # T2 BaseControls_PrintedCommand_RunsFromAnotherFolder @story-8.237 @ac-2: el guion en una carpeta con espacio y apóstrofo,
 # y el comando impreso corrido desde otra carpeta (con `classify`, que no firma nada)
 OBRIEN="${T}/arnés de O'Brien"; mkdir -p "${OBRIEN}/scripts/ci"; cp "${SCRIPT}" "${OBRIEN}/scripts/ci/run-base-controls.sh"
+# la entrada de node va al lado del guion, como en el arnés instalado: en Windows el comando impreso la nombra
+cp "$(dirname "${SCRIPT}")/run-base-controls-window.js" "${OBRIEN}/scripts/ci/run-base-controls-window.js"
 ( cd "${OBRIEN}" && bash scripts/ci/run-base-controls.sh pending --root "${R}" --base main --range main...pedido ) > "${T}/obrien-pending.out" 2>&1
 LINEA="$(sed -n 's/^la firma, desde la sesión ([^)]*): //p' "${T}/obrien-pending.out" | head -n 1)"
+OBRIEN_SEEN="$(node_dir_form "$(cd "${OBRIEN}/scripts/ci" && pwd)")"
+if [ "${ON_WINDOWS}" = 1 ]; then OBRIEN_LAUNCH="node $(sq "${OBRIEN_SEEN}/run-base-controls-window.js")"; else OBRIEN_LAUNCH="bash $(sq "${T}/arnés de O'Brien/scripts/ci/run-base-controls.sh")"; fi
 case "${LINEA}" in
-  "bash '${T}/arnés de O'\\''Brien/scripts/ci/run-base-controls.sh' approve "*) ok "T2 PrintedCommand_RunsFromAnotherFolder: el comando nombra la copia, con el apóstrofo escapado" ;;
+  "${OBRIEN_LAUNCH} approve "*) ok "T2 PrintedCommand_RunsFromAnotherFolder: el comando nombra la copia, con el apóstrofo escapado" ;;
   *) no "T2 PrintedCommand_RunsFromAnotherFolder: el comando no nombra la copia entre comillas: ${LINEA:0:200}" ;;
 esac
 OTRO="${T}/otro puesto"; mkdir -p "${OTRO}"
@@ -874,14 +888,14 @@ ENTRIES="$(sed -n "s/^la firma, desde la sesión.* --entries '\(.*\)'\$/\1/p" "$
 ( cd "${T}" && bash "${SCRIPT}" approve --root "${R}" --base main --out .tycon/control-changes.jsonl --entries "${ENTRIES}" < /dev/null ) > "${T}/ruta-approve.out" 2>&1; RC=$?
 is "T3 ApproveWithoutApproval_TerminalCommandIsAbsolute: sin el «Sí» no firma (exit)" "1" "${RC}"
 # fuera de la herramienta (la CI, una terminal) la terminal es la vía: el motivo la trae entera (T-453)
-has "T3 …y el motivo trae el comando de la terminal entero" "${T}/ruta-approve.out" "bash ${SELF_Q} approve --root '${R}' --base 'main' --out '.tycon/control-changes.jsonl' --entries '${ENTRIES}' --terminal"
+has "T3 …y el motivo trae el comando de la terminal entero" "${T}/ruta-approve.out" "bash ${TERMINAL_Q} approve --root $(sq "$(node_root_form "${R}")") --base 'main' --out '.tycon/control-changes.jsonl' --entries '${ENTRIES}' --terminal"
 lacks "T3 …no el texto fijo del catálogo" "${T}/ruta-approve.out" "O en tu terminal: run-base-controls.sh approve --terminal"
 
 # T4 BaseControls_CiRejection_KeepsRelativePath @story-8.237 @ac-5: el rojo de la CI no lleva la ruta de la máquina
 run "${R}" "${T}/ruta-run.out"
 is "T4 CiRejection_KeepsRelativePath: afloja sin constancia: rojo" "1" "${RC}"
-has "T4 …el comando sigue relativo, con --root <repo> sin comillas" "${T}/ruta-run.out" "bash scripts/ci/run-base-controls.sh approve --root <repo>"
-lacks "T4 …sin la ruta de esta máquina" "${T}/ruta-run.out" "bash ${SELF_Q} approve"
+has "T4 …el comando sigue relativo, con --root <repo> sin comillas" "${T}/ruta-run.out" "${CI_LAUNCH} approve --root <repo>"
+lacks "T4 …sin la ruta de esta máquina" "${T}/ruta-run.out" "${SESSION_LAUNCH} approve"
 
 
 echo

@@ -824,10 +824,11 @@ test('T18 RamaAtrasada_LoPropioSigueFrenando', () => {
     const r = ramaAtrasada(raiz, nombre);
     git(r.dir, 'remote', 'set-url', 'origin', path.join(raiz, 'no-existe.git'));
     const state = conCarril(home, nombre, { rutas: [r.propio], bases: { [r.dir]: rota }, ...armar(r) });
-    assert.match(guardar(r.dir, nombre, home).texto, /auth\/x\.ts/, nombre);
+    // the notice names the file with the system's separator: `\` on Windows
+    assert.match(guardar(r.dir, nombre, home).texto, /auth[\\/]x\.ts/, nombre);
     const d = saveBrake.frenoDelRiesgo(leerCarril(state, nombre), nombre, home, [r.dir]);
     assert.ok(d && d.texto, `${nombre}: ${JSON.stringify(d)}`);
-    assert.match(d.texto, /auth\/x\.ts/, nombre);
+    assert.match(d.texto, /auth[\\/]x\.ts/, nombre);
     assert.ok(leerCarril(state, nombre).riesgoAlto, nombre);
   };
   incompleta('base-rota-sin-marca', (r) => {
@@ -1108,7 +1109,8 @@ test('T27 SondaDeSubagentePorConsola_NoEntraAlCarril_ElCodigoSi', () => {
   const antes = leerCarril(state, 's27');
   const porConsola = (destino, extra = {}) => bash.handle({
     hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 's27', cwd: dir,
-    tool_input: { command: `cat > ${destino} <<'EOF'\nconsole.log(1);\nEOF` }, ...extra,
+    // quoted: a Windows path bare in a shell loses its `\` (they are escapes), as in a real bash
+    tool_input: { command: `cat > '${destino}' <<'EOF'\nconsole.log(1);\nEOF` }, ...extra,
   }, { stateDir: state, installedRoots: [] });
   const subagente = { agent_id: 'agente-del-pase', agent_type: 'general-purpose' };
   // (a) en su laboratorio, fuera de todo repo; (b) guardada como prueba del hallazgo
@@ -1254,7 +1256,8 @@ test('T31 ConstanciasVigentes_RiesgoEnUnRepoQueElCarrilNoMide_Frena', () => {
   assert.ok(!d0 || !d0.texto, `con las constancias vigentes guarda: ${JSON.stringify(d0)}`);
   const otro = repoConOrigen(raiz, 'otro');
   escribir(otro, 'db/migrations/002.sql', 'select 2;\n');
-  const d = decidir(`git -C ${otro} add -A && git -C ${otro} commit -m y`, prod);
+  // quoted: a bare Windows path in a shell loses its `\`
+  const d = decidir(`git -C '${otro}' add -A && git -C '${otro}' commit -m y`, prod);
   assert.ok(d && d.texto && /faltan los revisores/.test(d.texto), JSON.stringify(d));
   assert.ok(Object.keys(leerCarril(state, 's31').bases).includes(otro), 'el repo entra al carril con su base');
 });
@@ -1450,7 +1453,7 @@ test('T41 TraerMainConChoque_ResueltoAMano_PideLaVueltaDeChoque (T-872, T-883)',
   const d = c.guardar();
   assert.ok(pideLaVueltaDeChoque(d), JSON.stringify(d));
   // nombra el archivo y el renglón de lo resuelto, y no pide el pase
-  assert.match(d.texto, /src\/auth\/x\.ts \(renglones 1-1\)/);
+  assert.match(d.texto, /src[\\/]auth[\\/]x\.ts \(renglones 1-1\)/);
   assert.doesNotMatch(d.texto, /deep-review-gate/);
   // la constancia sigue sin valer hasta que alguien mire lo resuelto
   const a = leerCarril(c.state, 's41');
@@ -1593,7 +1596,7 @@ test('T49 VueltaDeChoque_RenuevaLasDosConstancias_YElGuardadoPasa (T-883)', () =
   assert.equal(set.mode, 'conflict-round');
   assert.ok(Array.isArray(set.all) && set.all.length > 0, adv.stdout);
   assert.deepStrictEqual(set.files, [c.f]);
-  assert.match(set.nota, /src\/auth\/x\.ts \(renglones 1-1\)/);
+  assert.match(set.nota, /src[\\/]auth[\\/]x\.ts \(renglones 1-1\)/);
   assert.match(set.nota, /Renueva también la constancia del pase/);
   const esperado = leerCarril(c.state, 's49').revisoresEsperados;
   assert.deepStrictEqual(esperado.expected, set.all);
@@ -1921,6 +1924,8 @@ function commitearGancho(d, contenido, modo = 0o755) {
   escribir(d, GANCHO, contenido);
   fs.chmodSync(path.join(d, GANCHO), modo);
   git(d, 'add', '.');
+  // the mode goes into git directly: on Windows chmod does not reach it, and the second commit had nothing to save
+  git(d, 'update-index', '--cacheinfo', `${modo & 0o111 ? '100755' : '100644'},${git(d, 'rev-parse', `:${GANCHO}`)},${GANCHO}`);
   commitear(d, 'gancho');
 }
 const empujar = (m, command = 'git push origin alta') => conIdentidadDelArnes(() => conArnes(m.arnes, () => saveBrake.decidir({ command, cwd: m.d, sid: 's80', home: m.home })));
@@ -2076,7 +2081,8 @@ test('T85 CopiaOficial_PlantillaSinComprobar_Frena (T-1731)', () => {
       fs.symlinkSync(`${abs}.real`, abs);
     },
   };
-  if (!(typeof process.getuid === 'function' && process.getuid() === 0)) casos.ilegible = (arnes) => fs.chmodSync(path.join(arnes, REL_PLANTILLA), 0o000);
+  // as root, or on Windows (chmod does not take reading away there), the file stays readable: the case measures nothing
+  if (process.platform !== 'win32' && !(typeof process.getuid === 'function' && process.getuid() === 0)) casos.ilegible = (arnes) => fs.chmodSync(path.join(arnes, REL_PLANTILLA), 0o000);
   for (const [nombre, romper] of Object.entries(casos)) {
     const m = altaDeProducto('t85-');
     // la copia en el repo es lo que hay en la plantilla instalada después de romperla, si todavía se lee
@@ -2638,6 +2644,13 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
   const pideRevisores = (r) => !!(r && /revisores/.test(r.texto || ''));
 
   test('T2136-14 CasoReal_UsuarioYPermisos_ConArchivosSinVersionar_UnClickDePuntaAPunta (T-2136 §1 y §2 A)', (t) => {
+    // the rule's 5 s limit counts from its saved reading, and here every step runs in one process (each hook is its own
+    // in real use): on a slow Windows the save came 8-10 s later and the reading had expired. The clock stands still
+    const rp = RP();
+    const clock = rp.paraPruebas.reloj;
+    const t0 = Date.now();
+    rp.paraPruebas.reloj = () => t0;
+    t.after(() => { rp.paraPruebas.reloj = clock; });
     const d = producto(t, CASO);
     sinVersionar(d);
     const abs = Object.entries(CASO).map(([rel, c]) => escribir(d, rel, c.replace(/AppVentas/g, 'AppVentas2')));
