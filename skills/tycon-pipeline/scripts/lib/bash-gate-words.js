@@ -12,7 +12,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { isCodeFile, isManifestFile, NEVER_CODE_SEGMENTS } = require('./story-gate.js');
+const { isCodeFile, isManifestFile, NEVER_CODE_SEGMENTS, sinTuberiasDeLectores } = require('./story-gate.js');
 // ── variables del comando ─────────────────────────────────────
 // `SP=<scratchpad>; python3 -c "open('$SP/x.cs','w')"` sale frenado como «EDICIÓN INVISIBLE»: el destino se resuelve
 // tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
@@ -1137,7 +1137,8 @@ function blancoPorRedireccion(t) {
 // Los alias cortos de Windows (`del`, `erase`, `rd`, `ren`, `mi`, `ri`) son también palabras de un texto («la deuda del
 // cliente»): cuentan sólo donde empieza un comando. Un `find -exec` con un programa que sólo lee no borra
 const LECTORES_DE_FIND = String.raw`(?:wc|cat|head|tail|grep|egrep|fgrep|rg|ls|stat|file|echo|printf|du|basename|dirname|readlink|realpath|shasum|sha1sum|sha256sum|md5|md5sum|cksum|jq|diff|cmp|test)(?=[\s;'"]|$)`;
-const BORRA_O_MUEVE = new RegExp([
+// una tubería de sólo lectores no borra: se blanquea antes de buscar (story-gate.js)
+const BORRA_O_MUEVE = new (class extends RegExp { test(t) { return super.test(sinTuberiasDeLectores(t)); } })([
   // el comando con su ruta (`/bin/rm`) o con la barra que saltea un alias (`\rm`) es el mismo comando
   String.raw`(?:^|[\s;&|(` + '`' + String.raw`'"])(?:[^\s;&|()'"` + '`' + String.raw`]*[\\/])?\\?(?:rm|rmdir|unlink|mv|move|remove-item|move-item|rename-item|rni|shred|trash|truncate)(?:\.exe)?(?=[\s;&|)` + '`' + String.raw`'"]|$)`,
   // los blancos después del separador no cruzan un salto de línea, que ya es otro separador: un `\s*` ahí hace cuadrática

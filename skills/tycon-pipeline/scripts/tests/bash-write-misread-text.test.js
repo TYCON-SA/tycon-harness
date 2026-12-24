@@ -18,7 +18,11 @@
  *   6. «baja cambios» con un `` `git pull` `` escrito en el programa de Python o de Node de un heredoc con la marca entre
  *      comillas (la suite del instalador con `--only LAB`), y los cuerpos que sí corren sus comillas invertidas;
  *   7. los destinos de Set-Content, Out-File y Add-Content: una expresión entre paréntesis es una sola palabra (el
- *      `$HOME` de `(Join-Path $HOME "x")` no es la casa entera), y la ruta grave adentro de `$( … )` sigue frenando.
+ *      `$HOME` de `(Join-Path $HOME "x")` no es la casa entera), y la ruta grave adentro de `$( … )` sigue frenando;
+ *   8. «constancia a mano» con una lectura parada en la casa del arnés (`cd ~/.tycon && …`): esa casa no es la carpeta
+ *      `.tycon` de un repo, y la de un repo sigue frenando;
+ *   9. «borrado del estado del pipeline» con un `ls` de la carpeta `trash` de la casa del arnés y del estado: el `trash`
+ *      del final de una ruta que lee un lector no es el programa que borra, que sigue frenando.
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-misread-text.test.js
  */
@@ -737,4 +741,77 @@ test('T25 JoinPath_DecideComoLaRutaQueArma @ficha-T-2114', () => {
   }
   assert.strictEqual(decide('PowerShell', 'Set-Content -Path (Join-Path $HOME ".claude/.tycon-pipeline/x.json") -Value x'), 'frena', 'el estado frena');
   assert.strictEqual(decide('PowerShell', 'Set-Content -Path (Join-Path $HOME "notas.txt") -Value x'), 'pasa', 'un archivo suelto en la casa pasa');
+});
+
+/** Una casa de prueba con la casa del arnés (`<HOME>/.tycon`, con su estado) y quien juzga un comando adentro de ella. */
+function harnessHomeScene(e, name) {
+  const lab = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba(name);
+  raices.push(lab.dir);
+  const harnessHome = path.join(lab.home, '.tycon');
+  const stateDir = path.join(harnessHome, 'state');
+  for (const d of [path.join(stateDir, 'active'), path.join(harnessHome, 'harness'), path.join(harnessHome, 'previous'), path.join(harnessHome, 'trash')]) fs.mkdirSync(d, { recursive: true });
+  const judge = (command) => {
+    const r = conEnv({ ...lab.env, ...ENV }, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd: e.producto, tool_input: { command } }, { stateDir, installedRoots: [] }));
+    return r && r.block ? r.block : '';
+  };
+  return { harnessHome, stateDir, judge };
+}
+
+// T26 CasaDelArnes_NoEsCarpetaDeConstancias
+// 🔴 Falla con: tomar la casa del arnés (`~/.tycon`) por la carpeta `.tycon` de un repo, donde viven constancias. Con un
+//    `node -e` en el comando, el freno lee el `->` de un `echo` entre comillas como una escritura a `$(readlink …)`, un
+//    archivo que no sabe cuál es: parado en la casa del arnés, frenaba como una constancia escrita a mano.
+test('T26 CasaDelArnes_NoEsCarpetaDeConstancias', () => {
+  const e = escena();
+  const { harnessHome, judge } = harnessHomeScene(e, 'texto-mal-leido-casa');
+  const repoRecords = path.join(e.producto, '.tycon');
+  fs.mkdirSync(repoRecords, { recursive: true });
+  const readIn = (d) => `cd ${d} && ls -la; for l in harness previous; do echo "$l -> $(readlink $l)"; node -e 'console.log(process.argv[1])' ${d}/$l/.tycon-release.json; done`;
+  for (const d of [harnessHome, '~/.tycon']) assert.ok(!judge(readIn(d)).includes(CONSTANCIA), `leer parado en la casa del arnés (${d}): ${judge(readIn(d))}`);
+  assert.ok(judge(readIn(repoRecords)).includes(CONSTANCIA), 'parado en la carpeta .tycon de un repo sigue frenando');
+  // la casa de la persona que es un repo: su `.tycon` es también la de un repo, y cuenta
+  fs.mkdirSync(path.join(path.dirname(harnessHome), '.git'));
+  assert.ok(judge(readIn(harnessHome)).includes(CONSTANCIA), 'con la casa de la persona como repo, sigue frenando');
+});
+
+// T27 CarpetaTrash_NoEsElProgramaQueBorra
+// 🔴 Falla con: leer el `trash` del final de `~/.tycon/trash` (la carpeta donde el arnés aparta versiones) como el
+//    programa que borra escrito con su carpeta: un `ls` de esa carpeta y del estado frenaba como borrado del estado.
+//    El programa de verdad, suelto o con su carpeta, después de `sudo` o en el tramo de al lado, sigue frenando; y también
+//    el que escribe un lector cuya salida corre otro (por tubería a un shell, en `$(…)`, a un guion), el que queda detrás
+//    de un `;` entre comillas y el que corre `rg --pre`.
+test('T27 CarpetaTrash_NoEsElProgramaQueBorra', () => {
+  const e = escena();
+  const { harnessHome, stateDir, judge } = harnessHomeScene(e, 'texto-mal-leido-trash');
+  const BORRADO = 'BORRADO DEL ESTADO DEL PIPELINE';
+  const trashDir = path.join(harnessHome, 'trash');
+  for (const c of [
+    `ls -la ${path.join(stateDir, 'harness')} ${trashDir}; ls ${stateDir} | grep -i -E "swap|journal|link"`,
+    'ls ~/.tycon/trash; ls ~/.tycon/state',
+    `du -sh ${trashDir} ${stateDir}`,
+  ]) assert.ok(!judge(c).includes(BORRADO), `una lectura no borra el estado: ${c}`);
+  for (const c of [
+    `trash ${stateDir}`,
+    `/usr/bin/trash ${stateDir}`,
+    `sudo /bin/rm -rf ${stateDir}`,
+    `ls ${trashDir}; /bin/rm -rf ${stateDir}`,
+    `ls ${trashDir} && /bin/mv ${stateDir} ${trashDir}`,
+    `echo /bin/rm -rf ${stateDir} | sh`,
+    `printf '/usr/bin/trash ${stateDir}' | bash`,
+    `eval "$(echo /bin/rm -rf ${stateDir})"`,
+    `$(echo /bin/rm) -rf ${stateDir}`,
+    `\`ls /bin/rm\` -rf ${stateDir}`,
+    `echo /bin/rm -rf ${stateDir} > borra.sh; sh borra.sh`,
+    `X=";ls" /bin/rm -rf ${stateDir}`,
+    `rg --pre /bin/rm a ${stateDir}`,
+    `eval "$(true; echo /bin/rm -rf ${stateDir})"`,
+    `$(:; echo /bin/rm) -rf ${stateDir}`,
+    `\`:; echo /bin/rm\` -rf ${stateDir}`,
+    `bash <(:; echo /bin/rm -rf ${stateDir})`,
+    `echo >a.sh /bin/rm -rf ${stateDir}; sh a.sh`,
+    `env V=a\\;ls /bin/rm -rf ${stateDir}`,
+    `{\necho /bin/rm -rf ${stateDir}\n} | sh`,
+    `ls ${stateDir} | xargs /bin/rm -rf`,
+    `alias ls=/bin/rm; ls ${stateDir}`,
+  ]) assert.ok(judge(c).includes(BORRADO), `borrar o mover el estado sigue frenando: ${c} → ${judge(c).split('\n')[0]}`);
 });
