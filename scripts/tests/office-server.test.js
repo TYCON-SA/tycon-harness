@@ -308,6 +308,9 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
   // la carga de prueba cambia en cada lectura: cada relectura es una foto que sólo cambia la carga
   openSync(m, { TYCON_WAIT_TIMES: 'office.machine_photo_ms=2000', TYCON_OFFICE_TEST_LOAD: 'changes' });
   const lock = readLock(m);
+  // stable-data: desde cuándo pueden salir las fotos que se cuentan (antes de abrir la página, ninguna le llega), para
+  // saber cuántas caben en la ventana; no es una fecha que se compare
+  const inicioDeLaVentana = Date.now();
   const p = page(lock);
   await p.next();
   const desde = p.fotos.length;
@@ -340,7 +343,12 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
   const carga = fotosDeLaCarga();
   assert.ok(carga.every(({ f, previa }) => Number.isFinite(f.enviadaEn) && Number.isFinite(previa.enviadaEn)), 'el servidor de prueba dice cuándo mandó cada foto');
   for (const { f, previa } of carga) assert.ok(f.enviadaEn - previa.enviadaEn >= 1800, `una foto de la carga mandada a ${f.enviadaEn - previa.enviadaEn} ms de la anterior`);
-  assert.ok(carga.length <= 3, `a lo sumo una por intervalo: ${carga.length} en 5 s`);
+  // a lo sumo una por intervalo, en la ventana que de verdad duró: la espera de la novedad y las relecturas cuentan, y con
+  // la máquina cargada se estiran más allá de los 5 s (cada `sleep(300)` puede tardar un segundo), y en ese rato caben
+  // más fotos sanas. Un tope fijo de 3 daba rojo sin que nada estuviera roto
+  const ventana = Date.now() - inicioDeLaVentana;
+  const caben = Math.floor(ventana / 1800) + 1;
+  assert.ok(carga.length <= caben, `a lo sumo una por intervalo: ${carga.length} en ${ventana} ms (caben ${caben})`);
   // sin ninguna novedad ni relectura de afuera: sólo el reloj de la carga la pone al día, y lo vuelve a hacer. Se esperan
   // dos fotos más de la carga con un plazo holgado y no se cuentan en una ventana fija: en un runner lento cada lectura
   // tarda más y un tic puede perder su turno por unos milisegundos, y entonces sale en el siguiente

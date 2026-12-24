@@ -117,8 +117,19 @@ test('BLANKS4 Segmentos_Redirecciones_ShellConC_IgualQueAntes', () => {
 const MARCA_CPU = '__blanks_cpu_ms=';
 const CPU_AL_SALIR = `process.on('exit', () => { const u = process.cpuUsage(); process.stderr.write('\\n${MARCA_CPU}' + Math.round((u.user + u.system) / 1000) + '\\n'); });\n`;
 
+// El reloj del gancho: 20 s con la máquina holgada, y más con la cargada (scripts/tests/lib/time-budget.js, la cuenta del
+// tope del empuje), hasta los 50 s que acepta el freno: con más, lo descarta y usa el de fábrica. Es tiempo de pared: con
+// la máquina cargada (carga 30 a 175 en la Mac mini, el 22/12) el gancho sano gastó 2,2 s de CPU con `<<<x;` repetido y
+// pasó igual los 20 s esperando su turno, y salió «no alcanzó a decidir». Lo que se prueba es la CPU, que la carga casi
+// no mueve; el reloj sólo tiene que dejarlo terminar.
+const { factorDeCarga } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'time-budget.js'));
+const RELOJ_DEL_GANCHO_S = Math.min(50, Math.round(20 * factorDeCarga()));
+// La CPU que ningún gancho sano gasta, en ninguna máquina (la más alta medida con el gancho sano: 8,5 s, en la CI). Con el
+// reloj estirado por la carga, un gancho que crece bien pero tarda de más ya no lo corta el reloj: lo corta este tope
+const CPU_DE_MAS_MS = 20000;
+
 // El gancho entero con un comando, en una casa de juguete: `{ status, stderr, ms }`, con `ms` la CPU que gastó su proceso
-// (Infinity si no llegó a decirla: lo cortó el tope de 60 s o murió).
+// (Infinity si no llegó a decirla: lo cortó el tope, 40 s más que su reloj, o murió).
 function correrElGancho(comando) {
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'blanks-casa-'));
   fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
@@ -126,11 +137,12 @@ function correrElGancho(comando) {
     const cpu = path.join(casa, 'cpu-al-salir.js');
     fs.writeFileSync(cpu, CPU_AL_SALIR);
     const entrada = JSON.stringify({ session_id: 'blanks', cwd: os.tmpdir(), hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando } });
-    const r = spawnSync(process.execPath, ['--require', cpu, HOOK], { input: entrada, encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26,
-      // el reloj en 20 s, como cuando se midió: con el de fábrica (50 s) un freno que tarda 30 s pasaría por sano
+    const r = spawnSync(process.execPath, ['--require', cpu, HOOK], { input: entrada, encoding: 'utf8', timeout: (RELOJ_DEL_GANCHO_S + 40) * 1000, maxBuffer: 1 << 26,
+      // el reloj en 20 s con la máquina holgada, como cuando se midió: con el de fábrica (50 s) un freno que tarda 30 s
+      // pasaría por sano. Con la cargada crece (RELOJ_DEL_GANCHO_S): lo lento de verdad lo caza la CPU
       // NODE_V8_COVERAGE vacía: se mide el gancho, no el medidor de cobertura de la puerta completa, que lo hace gastar
       // casi el doble. Vacía y no borrada: si falta, Node la vuelve a copiar al proceso hijo
-      env: { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon'), TYCON_BASH_GATE_TIMEOUT_S: '20', NODE_V8_COVERAGE: '' } });
+      env: { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon'), TYCON_BASH_GATE_TIMEOUT_S: String(RELOJ_DEL_GANCHO_S), NODE_V8_COVERAGE: '' } });
     const salida = `${r.stdout || ''}${r.stderr || ''}`;
     const m = new RegExp(`${MARCA_CPU}(\\d+)`).exec(salida);
     return { status: r.status, stderr: salida, ms: m ? Number(m[1]) : Infinity };
@@ -146,6 +158,7 @@ const CRECE_COMO_MUCHO = 7;
 function decideEnSegundos(forma, armar, largo, topeMs) {
   const r = correrElGancho(armar(largo));
   assert.doesNotMatch(r.stderr, /no alcanzó a decidir/, forma);
+  assert.ok(r.ms < CPU_DE_MAS_MS, `${forma}: gastó ${r.ms} ms de CPU (ningún gancho sano llega a ${CPU_DE_MAS_MS})`);
   if (r.ms < topeMs) return;
   const chico = correrElGancho(armar(Math.ceil(largo / 8)));
   const crece = r.ms / Math.max(chico.ms, 1);
