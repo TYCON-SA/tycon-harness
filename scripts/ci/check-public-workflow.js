@@ -90,7 +90,7 @@ const PERMISSIONS = {
 /** Los trabajos que llevan `env:` propio: los tres de version-tag.yml, y `tag-gate` dice cuál. */
 const JOB_ENV = { tagger: ['plan', 'urgent-approval', 'tag'] };
 /** Lo que el veredicto espera por lo menos: sin uno de éstos, un pedido entra sin que lo hayan juzgado. */
-const MUST_WAIT = ['checks', 'installer-floor', 'windows-scope', 'windows-pr'];
+const MUST_WAIT = ['checks', 'installer-floor', 'windows', 'windows-pr', 'windows-bench'];
 /** Lo único que deja correr el trabajo que baja la cobertura con el token: el código ya está en main. */
 const COVERAGE_IF = "github.event_name == 'push' && github.actor == 'github-merge-queue[bot]'";
 const COVERAGE_JOBS = ['coverage-xml', 'coverage-main'];
@@ -162,8 +162,6 @@ const VERDICT_JOB = [
   '        env:',
   '          RESULTS: ${{ join(needs.*.result, \' \') }}',
   '          CHECKS: ${{ needs.checks.result }}',
-  '          WINDOWS_SCOPE: ${{ needs.windows-scope.result }}',
-  '          WINDOWS_RUNS: ${{ needs.windows-scope.outputs.corre }}',
   '          WINDOWS_PR: ${{ needs.windows-pr.result }}',
   '          QUALITY: ${{ steps.calidad.conclusion }}',
   '          DRAFT: ${{ github.event.pull_request.draft == true }}',
@@ -174,23 +172,15 @@ const VERDICT_JOB = [
   '          [ "${QUALITY}" = "success" ] || exit 1',
   '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then',
   '            [ "${CHECKS}" = "success" ] || exit 1',
-  '            [ "${WINDOWS_SCOPE}" = "success" ] || exit 1',
-  '            case "${WINDOWS_RUNS}" in',
-  '              si) [ "${WINDOWS_PR}" = "success" ] || exit 1 ;;',
-  '              no) [ "${WINDOWS_PR}" = "skipped" ] || exit 1 ;;',
-  '              *) exit 1 ;;',
-  '            esac',
+  '            [ "${WINDOWS_PR}" = "success" ] || exit 1',
   '            for r in ${RESULTS}; do',
   '              [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1',
   '            done',
   '            exit 0',
   '          fi',
-  '          [ "${WINDOWS_SCOPE} ${WINDOWS_PR}" = "skipped skipped" ] || exit 1',
-  '          SKIPPED=0',
   '          for r in ${RESULTS}; do',
-  '            if [ "${r}" = "skipped" ]; then SKIPPED=$((SKIPPED + 1)); else [ "${r}" = "success" ] || exit 1; fi',
+  '            [ "${r}" = "success" ] || exit 1',
   '          done',
-  '          [ "${SKIPPED}" = 2 ] || exit 1',
 ];
 /** El paso que lee qué Node instalar: corre antes de lo que decide y en el trabajo que etiqueta. */
 const NODE_STEP = [

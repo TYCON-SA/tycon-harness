@@ -113,7 +113,8 @@ function looseInAzure(text, rel) {
  */
 const IMAGE_NODE_ALLOWED = {
   '.github/workflows/ci.yml:windows-pr': 'por diseño: scripts/ci/windows-pr.js baja el node.exe de node-official.json, verifica su huella y corre los escenarios con él; el Node de la máquina sólo corre el guion',
-  '.github/workflows/ci.yml:windows-touched-pr': 'por diseño: el mismo guion que `windows-pr`',
+  '.github/workflows/ci.yml:windows-bench': 'por diseño: el mismo guion que `windows-pr`',
+  '.github/workflows/ci.yml:windows': 'por diseño: ensaya el instalador con el Node que trae la máquina, como un dev',
   '.github/workflows/ci.yml:coverage-xml': 'sólo pasa la cobertura ya medida a XML (lcov-to-xml.js, que pide el piso del arnés): no corre pruebas',
   '.github/workflows/ci.yml:public-ci': 'corre dos guiones de la base que leen respuestas de la plataforma (la herencia y la calidad): no corre pruebas',
   '.github/workflows/version-tag.yml:windows-short': 'por diseño: scripts/ci/windows-pr.js baja el node.exe de node-official.json, verifica su huella y corre los escenarios con él; el Node de la máquina sólo corre el guion',

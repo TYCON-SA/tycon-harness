@@ -726,7 +726,7 @@ por un sintético, como los demás). Lo que tiene que cumplir lo verifica **por 
 | `secrets` | No lee ningún secreto, tampoco el token por otro camino (con punto, por índice o volcando el contexto entero), salvo en los pasos que lo necesitan y no corren código del pedido. |
 | `uses-by-sha` | Cada `uses:` va fijado por el sha completo de su commit, con el tag como comentario. |
 | `permissions` | Los permisos de una tabla, arriba y por trabajo. Un trabajo que escribe no trae el repo ni corre comandos y usa sólo acciones de GitHub, y el checkout no deja la credencial guardada. |
-| `aggregate-job` | El job `public-ci` —la calidad del pedido y el veredicto— va copiado en el control, corre siempre y espera por lo menos a `checks`, `installer-floor`, `windows-scope` y `windows-pr`. |
+| `aggregate-job` | El job `public-ci` —la calidad del pedido y el veredicto— va copiado en el control, corre siempre y espera por lo menos a `checks`, `installer-floor` y los tres de Windows (`windows`, `windows-pr` y `windows-bench`). |
 | `base-controls` | El paso de `checks` que corre los controles de la base va copiado, y la matriz trae esa parte. |
 | `fast-path` | El paso que decide si se hereda el verde de la punta anterior va copiado, y su salida se lee sólo donde corresponde. |
 

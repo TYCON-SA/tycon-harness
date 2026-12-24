@@ -728,7 +728,7 @@ through a synthetic, like the others). What it has to comply with is checked **b
 | `secrets` | It reads no secret, nor the token by another path (with a dot, by index or dumping the whole context), except in the steps that need it and run no code from the pull request. |
 | `uses-by-sha` | Each `uses:` is pinned by the full sha of its commit, with the tag as a comment. |
 | `permissions` | The permissions of a table, at the top and per job. A job that writes does not check out the repo or run commands and uses only GitHub's actions, and the checkout does not leave the credential stored. |
-| `aggregate-job` | The `public-ci` job —the pull request's quality and the verdict— is copied in the control, always runs and waits at least for `checks`, `installer-floor`, `windows-scope` and `windows-pr`. |
+| `aggregate-job` | The `public-ci` job —the pull request's quality and the verdict— is copied in the control, always runs and waits at least for `checks`, `installer-floor` and the three Windows ones (`windows`, `windows-pr` and `windows-bench`). |
 | `base-controls` | The `checks` step that runs the base's controls is copied, and the matrix carries that part. |
 | `fast-path` | The step that decides whether the previous tip's green is inherited is copied, and its output is read only where it belongs. |
 
