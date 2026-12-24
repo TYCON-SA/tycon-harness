@@ -10,6 +10,8 @@
     "CoordinatorRelay": ["scripts/lib/work-priority.js", "scripts/lib/delegation-routing.js", "scripts/lib/delegated-signing.js", "skills/tycon-pipeline/scripts/lib/critical-waivers.js"],
     "PrQueue": ["scripts/tools/pr-keeper.js", "scripts/tools/coordination.js", "scripts/hooks/stuck-pr-notice.js"],
     "PendingBoard": ["scripts/tools/pending.js", "scripts/lib/pending/site-connector.js", "scripts/tools/office/board.js", "scripts/tools/office/board-remote.js", "scripts/tools/office/board-core.js", "scripts/site/shared-board.js"],
-    "HarnessUpdate": ["scripts/setup/harness.js", "scripts/setup/harness/release.js", "scripts/setup/harness/sources.js", "scripts/setup/harness/bootstrap.js", "scripts/setup/harness/bootstrap-fallback.sh", "scripts/lib/owner-approvals.js"]
+    "HarnessUpdate": ["scripts/setup/harness.js", "scripts/setup/harness/release.js", "scripts/setup/harness/sources.js", "scripts/setup/harness/bootstrap.js", "scripts/setup/harness/bootstrap-fallback.sh", "scripts/lib/owner-approvals.js"],
+    "HarnessCut": ["scripts/setup/harness/release.js", "scripts/setup/harness/bootstrap.js", "scripts/setup/harness/lock.js"],
+    "SessionCap": ["scripts/tools/coordination.js", "scripts/hooks/session-cap-guard.js"]
   }
 }

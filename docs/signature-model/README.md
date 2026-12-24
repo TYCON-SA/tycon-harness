@@ -8,7 +8,9 @@ las sesiones de fondo y sus copias de trabajo. El sexto y el séptimo (T-1398, 1
 coordinadora: la designación con sus firmas y tareas, y la cola de pedidos con el cuidador. El octavo (T-1430, 17/12)
 modela el tablero de pendientes con dos máquinas y el sitio, y el noveno (T-1431, 17/12), la actualización del arnés
 con sesiones vivas. El 24/12 se pusieron al día con main los cuatro de las firmas (1, 2, 3 y 6), el turno pesado,
-las sesiones con sus copias y la cola de pedidos: quedaron con lo que el código hace hoy, sin lo que ya no hace.
+las sesiones con sus copias, la cola de pedidos, el tablero y la actualización: quedaron con lo que el código hace
+hoy, sin lo que ya no hace. Dos modelos chicos (24/12) miran una pregunta cada uno: la actualización cortada (#3422) y
+el tope de sesiones con un archivo sin leer (#3416).
 
 ## Lo que salió, en corto
 
@@ -27,15 +29,18 @@ las sesiones con sus copias y la cola de pedidos: quedaron con lo que el código
 - **En el relevo nunca firman dos coordinadoras**, y una firma delegada la hace siempre la coordinadora a la que se le
   dio la fila. Lo que la vieja sabía se perdía: el aviso del cuidador sobre un pedido traspasado en rojo (T-1402) y la
   tarea con prioridad que eligió el dueño (T-1403). Los dos arreglos entraron con el #2949.
-- **En el tablero de pendientes, el número T-n no se repite**, y un alta cortada no deja dos fichas. Lo que falla es que
-  la escritura arma lo que vio con una segunda lectura: dos tomas a la vez quedan con dos dueños, una toma vieja reabre
-  una ficha cerrada, y una nota cae sobre una cerrada o pisa otra (T-1536). Sin red, un cierre dice «cerrado» y puede chocar
-  en la cola sin que nadie lo vea (T-1537). Dos altas de la misma clave a la vez dejan dos fichas (T-1532).
+- **En el tablero de pendientes, con main del 24/12 se cumple todo**: el T-n no se repite, una ficha tiene un solo
+  dueño, una cerrada sigue cerrada, ninguna nota se pierde y un cierre termina en el sitio o avisado. Las fallas del 17/12
+  (T-1536, T-1537, T-1532) están cerradas en el código.
 - **Una actualización con carpetas o con git deja un freno sin archivo por un instante**, y la herramienta pasa sin
-  anotarlo (T-1534). Una sesión que arranca en ese instante repara el cambio sin candado y lo pisa (T-1535). La copia fija
-  queda con la lista vieja (T-1530), y una pregunta cambiada no se avisa (T-1531). Un click viejo nunca firma.
+  anotarlo (T-1534). Lo demás del 17/12 (T-1529, T-1535, T-1530, T-1531) está cerrado en el código. Un click viejo nunca
+  firma.
 - **En un camino corto, todo el código que guardó el trabajo entra en lo que se revisa**, también después de ampliar o
   achicar su lista, traer main o pasar a otra sesión. Lo de un trabajo anterior, ya cerrado, no entra (sección 10).
+- **Una actualización cortada en el cambio de carpetas marcaba como fallida a la versión sana.** Con el #3422 no pasa,
+  tampoco con dos arranques a la vez, otro corte en el medio o una vuelta atrás de la persona.
+- **Con un archivo de sesión sin leer, se abre una de más por cada sesión así** (#3416), y su nombre se vuelve a dar
+  sin el arreglo de los nombres. Con el arreglo, no se repite, tampoco pasadas las 24 h.
 
 ## 1. El camino viejo (`SignatureToday.tla`)
 
@@ -237,28 +242,28 @@ arnés se actualizó (T-2042). La coordinadora recibe la línea para lanzarlo de
 ## 8. El tablero de pendientes con dos máquinas (`PendingBoard.tla`)
 
 `pending.js` escribe el tablero por el sitio. El sitio atiende un cambio por vez y da el número T-n con un contador que
-nunca baja. Cada cambio de una fila lleva lo que vio la máquina, su «antes»: si la fila ya no está así, el sitio contesta
-choque y no escribe. Un cambio repetido, con el mismo id de pedido, recibe la respuesta guardada y no se aplica dos
-veces. Cada comando lee primero el sitio y decide con esa lectura. Después escribe por un proceso hijo (`board.js`), que
-vuelve a leer el sitio y arma el «antes» con esa segunda lectura. Tomar, soltar y anotar van sin cola. Crear y cerrar, sin
-red, quedan en la cola de la máquina, que sale en orden cuando vuelve la red. Un renglón que choca queda en la cola.
+nunca baja. Cada cambio de una fila lleva lo que leyó el comando antes de decidir: su estado y los campos que va a
+escribir. Si la fila ya no está así, el sitio contesta choque y no escribe. Un cambio repetido, con el mismo id de
+pedido, recibe la respuesta guardada y no se aplica dos veces. Un alta de una clave que ya tiene una ficha abierta
+devuelve esa. Tomar, soltar, anotar y cerrar van sin cola: sin red no escriben y lo dicen. Después vuelven a leer el
+sitio y contestan con esa lectura. Sólo crear, sin red, queda en la cola de la máquina, que sale en orden cuando vuelve.
 
 El modelo tiene dos máquinas, una ficha para tomar, soltar, anotar y cerrar, y una clave que las dos pueden dar de alta.
-Cada máquina corre hasta dos comandos, y la red se corta una vez. Hay tres arreglos posibles, que se prenden por
-separado. `FixAntes` (A): tomar, soltar y anotar mandan como «antes» lo que leyeron ellos, con el estado.
-`FixCloseNoQueue` (B): cerrar va sin cola, como tomar, y sin red dice que no cerró. `FixKey` (C): el sitio da de alta una
-clave abierta una sola vez, y devuelve la que ya está.
+Cada máquina corre hasta dos comandos, y la red se corta una vez. Al día con main del 24/12: los tres arreglos del
+17/12 (A, B y C) entraron con el mismo pedido y salieron del modelo como constantes, con la cola de los cierres.
 
-| Propiedad | hoy | con el arreglo |
+| Propiedad | 17/12 | main del 24/12 |
 |---|---|---|
-| `OneOwner`: una ficha tiene un solo dueño a la vez | **no** (T-1536) | se cumple, con A |
-| `NoRepeatedNumber`: ningún T-n se repite, y un alta da una sola ficha | se cumple | — |
-| `OneFichaPerKey`: una clave abierta es una sola ficha | **no** (T-1532) | se cumple, con C |
-| `ClosedStaysClosed`: una ficha cerrada en el sitio sigue cerrada | **no** (T-1536) | se cumple, con A |
-| `NoteNotOnClosed`: una nota no cae sobre una ficha cerrada sin aviso | **no** (T-1536) | se cumple, con A |
-| `NoNoteLost`: una nota que se dijo sumada sigue en la ficha | **no** (T-1536) | se cumple, con A |
-| `CloseReachesSite`: un cierre dicho termina cerrado en el sitio, o avisado | **no** (T-1536) | con A sola, **no** (T-1537); con A y B, se cumple |
-| `QueueEndsOnSite`: lo que una máquina tiene en cola termina en el sitio | **no** (T-1537) | se cumple, con B |
+| `OneOwner`: una ficha tiene un solo dueño a la vez | **no** (T-1536) | se cumple |
+| `NoRepeatedNumber`: ningún T-n se repite, y un alta da una sola ficha | se cumple | se cumple |
+| `OneFichaPerKey`: una clave abierta es una sola ficha | **no** (T-1532) | se cumple |
+| `ClosedStaysClosed`: una ficha cerrada en el sitio sigue cerrada | **no** (T-1536) | se cumple |
+| `NoteNotOnClosed`: una nota no cae sobre una ficha cerrada sin aviso | **no** (T-1536) | se cumple |
+| `NoNoteLost`: una nota que se dijo sumada sigue en la ficha | **no** (T-1536) | se cumple |
+| `CloseReachesSite`: un cierre dicho termina cerrado en el sitio, o avisado | **no** (T-1536, T-1537) | se cumple |
+| `QueueEndsOnSite`: lo que una máquina tiene en cola termina en el sitio | **no** (T-1537) | se cumple |
+
+Lo que sigue es cómo fallaba el 17/12, antes de los arreglos.
 
 - **T-1536.** El «antes» sale de la relectura del hijo, no de la lectura con la que decidió el comando.
   Entre las dos pasa más o menos un segundo: dos procesos y dos lecturas del sitio. Lo que otra máquina escribe en ese
@@ -301,21 +306,24 @@ Al lado corren cuatro cosas. Un gancho de una sesión viva lee su archivo al arr
 `bootstrap.js` de una sesión que arranca repara el diario sin el candado. El arranque siguiente, con el candado, adopta
 lo que hay en `harness/`. Una firma tiene el cuadro armado por el código de antes y el click validado por el de después.
 
-Cinco constantes son los arreglos posibles. `PreloadJudge` carga la salud antes del cambio, como el clon.
-`RepairLocked` repara el diario sólo con el candado. `StartupRecopies` rehace la copia fija en el arranque, con el código
-nuevo. `TellChanged` pide avisar a la persona ante una pregunta cambiada. La forma con enlaces es el arreglo de T-1534.
+Al día con main del 24/12. Cuatro de los arreglos del 17/12 ya son el código y salieron del modelo como constantes:
+la versión bajada carga la salud antes del cambio, `bootstrap.js` y el respaldo en shell reparan el diario sólo con el
+candado libre, el arranque pone al día la copia fija con la lista de su versión, y la pregunta cambiada pide avisarle a
+la persona. La forma con enlaces sigue siendo sólo de Windows.
 
-| Propiedad | hoy | con el arreglo |
+| Propiedad | 17/12 | main del 24/12 |
 |---|---|---|
-| `HookFindsFile`: ningún gancho arranca sin su archivo | **no** con carpetas y en el clon (T-1534) | se cumple con enlaces |
-| `HookOneVersion`: ningún gancho carga archivos de dos versiones | **no** con carpetas y en el clon (T-1534) | se cumple con enlaces |
-| `KnownSaneJudge`: juzga la salud de la versión que corría | **no** con carpetas (T-1529); se cumple en el clon y con enlaces | se cumple con `PreloadJudge` |
-| `NoUnjudgedTree`: la versión nueva no queda sin la salud de la actualización | **no** con carpetas (T-1535) | se cumple con `RepairLocked` |
-| `NewVersionLands`: la versión nueva termina puesta, y el estado lo sabe | se cumple con carpetas; **no** con enlaces (T-1535) | se cumple con `RepairLocked` |
-| `FixedCopyCatchesUp`: la copia fija termina igual a la del árbol | **no** con carpetas y en el clon (T-1535, T-1530) | se cumple con `StartupRecopies` |
-| `OldClickSignsNothing`: un click al cuadro de antes no firma con el código de después | se cumple | — |
-| `OldClickTold`: la persona sabe que ese click no firmó | **no** si cambia sólo el texto (T-1531); se cumple si cambia el código del sello | se cumple con `TellChanged` |
-| `SignatureEnds`: con el dueño presente, la firma no queda pedida para siempre | se cumple | — |
+| `HookFindsFile`: ningún gancho arranca sin su archivo | **no** con carpetas y en el clon (T-1534) | igual: **no** con carpetas y en el clon; se cumple con enlaces |
+| `HookOneVersion`: ningún gancho carga archivos de dos versiones | **no** con carpetas y en el clon (T-1534) | igual: **no** con carpetas y en el clon; se cumple con enlaces |
+| `KnownSaneJudge`: juzga la salud de la versión que corría | **no** con carpetas (T-1529) | se cumple |
+| `NoUnjudgedTree`: la versión nueva no queda sin la salud de la actualización | **no** con carpetas (T-1535) | se cumple |
+| `NewVersionLands`: la versión nueva termina puesta, y el estado lo sabe | **no** con enlaces (T-1535) | se cumple |
+| `FixedCopyCatchesUp`: la copia fija termina igual a la del árbol | **no** con carpetas y en el clon (T-1535, T-1530) | se cumple |
+| `OldClickSignsNothing`: un click al cuadro de antes no firma con el código de después | se cumple | se cumple |
+| `OldClickTold`: la persona sabe que ese click no firmó | **no** si cambia sólo el texto (T-1531) | se cumple |
+| `SignatureEnds`: con el dueño presente, la firma no queda pedida para siempre | se cumple | se cumple |
+
+Lo que sigue es cómo fallaba el 17/12. T-1534 sigue igual.
 
 - **T-1534.** Pasos, con carpetas: la actualización aparta `harness/` → un gancho arranca. No hay archivo: `node` sale 1 y
   la herramienta pasa sin que quede anotado. Si el gancho arrancó antes, su biblioteca ya es la de la versión 2. En el
@@ -364,6 +372,53 @@ set` anota la identidad de antes en el registro del carril (`identidad`), y `idD
   otra copia y trae de vuelta, empieza con otra identidad: cuenta como un trabajo nuevo. Al revés, pedir otro trabajo
   en la misma copia sin cerrar el anterior es, para el guion, ampliar el mismo: lo guardado antes se sigue revisando.
   `Take` y `BringMain` son pasos que el modelo supone sin efecto; lo que hacen lo prueban sus suites.
+
+## 11. La actualización cortada (`HarnessCut.tla`)
+
+`HarnessUpdate.tla` no tiene cortes: su arranque siguiente llega sólo después de una actualización terminada o trabada.
+Este modelo chico (24/12, pedido #3422) mira sólo el corte. La actualización de la versión bajada se puede cortar en
+cualquier punto: el proceso muere, su candado queda huérfano y lo que tenía en memoria se pierde. El arranque siguiente
+toma el candado, lee el estado, repara el diario, compara `harness/` con el estado, corre la salud pendiente, puede
+grabar temprano, corre la salud si la última sana es de otra versión y graba. Si otro le pisó el candado, su escritura
+falla y no graba nada. `Fix` es el arranque del #3422: `harness/` más nueva que el estado se adopta sin marcar nada.
+
+| Propiedad | antes del #3422 | con el #3422 |
+|---|---|---|
+| `NoFalseMark`: ninguna versión sana queda marcada como fallida | **no** | se cumple, también con dos arranques a la vez, con dos cortes del arranque que lo retoma, con la vuelta atrás de la persona y con el respaldo en shell |
+| `CutAdopted`: lo que quedó en `harness/` termina en el estado, con su salud | — | se cumple, con todo lo anterior junto |
+| `FallbackMarked`: la versión que no arrancó termina marcada | — | se cumple |
+
+- **La falla de antes**, pasos: la actualización aparta `harness/` → se corta en medio del cambio de carpetas (o justo
+  después) → el arranque siguiente completa el cambio → ve `harness/` en la 2 y el estado en la 1 → anota la 1, que estaba
+  sana, como fallida, y lo graba. El aviso dice que el respaldo volvió atrás, y no volvió.
+- **El arreglo vale desde que la versión que se instala lo trae**: el arranque que retoma el corte corre el código de
+  `harness/`, el de la versión nueva.
+- **Fuera del modelo:** el corte de la vuelta atrás misma, y una versión que se corta y además no arranca.
+- **El candado que reintenta (#3418)** no cambia ningún paso: tomar el candado sigue siendo un paso que pasa o no.
+
+## 12. El tope de sesiones con un archivo sin leer (`SessionCap.tla`)
+
+`SessionFolders.tla` da la cuenta del tope por exacta. Este modelo chico (24/12, pedido #3416) mira la cuenta corta. Un
+archivo de sesión que no se lee no cuenta para el tope ni para los nombres. `open` cuenta las que trabajan con su archivo
+leído, más las anotadas en `opened.json` en los últimos 10 minutos. `Mode` separa main de antes del #3416 (con algo sin
+leer no abre), el #3416 (abre si lo leído da lugar) y su arreglo de los nombres (también da por tomado el nombre de cada
+renglón de `launched.json` que ninguna sesión leída explica, y mientras alguna no se lee no poda renglones viejos).
+
+| Propiedad | antes del #3416 | #3416 | con el arreglo de los nombres |
+|---|---|---|---|
+| `NoStartOverCap`: ninguna apertura arranca en el tope | se cumple | **no** | **no** |
+| `StartOverCapOnlyByUnread`: de más, a lo sumo una por cada sesión que trabaja sin que su archivo se lea | — | — | se cumple, con dos archivos rotos |
+| `UniqueLiveNames`: dos vivas que abrió la coordinadora nunca se llaman igual | se cumple | **no** | se cumple, también pasadas las 24 h |
+
+- **La de más**, pasos: se abre una sesión → su archivo deja de leerse → pasan los 10 minutos de `opened.json` → la
+  cuenta no la ve y se abre otra. Queda una de más por cada sesión así, como dice el pedido: la cuenta puede quedar corta.
+- **El nombre repetido sin el arreglo**, pasos: se abre «A» → su archivo deja de leerse → pasan los 10 minutos → `open`
+  vuelve a dar «A».
+- **Con el arreglo**, el nombre de una sesión sin leer queda tomado mientras su renglón siga en `launched.json`, y la
+  poda no saca un renglón viejo mientras alguna sesión no se lee: la misma regla que sin poder leer las caídas. `close`
+  poda sólo con todas las sesiones leídas.
+- **Fuera del modelo:** las copias `<principal>--wt-<n>`, que sin `--reuse` también toman el nombre, y las sesiones
+  abiertas a mano o por el freno de sesiones, que no dejan renglón en `launched.json`.
 
 ## Lo que este modelo no cubre
 
