@@ -11,6 +11,7 @@
 //   · lleva `timeout` en sus opciones; o
 //   · se lanza de fondo (`detached: true`): no la espera nadie; o
 //   · declara en su renglón, o en el de arriba, `sin-tope: <motivo>` (un motivo de verdad, que se lee en la revisión).
+// La función única de git con `timeout: 'none'` escrito espera sin fin igual: cuenta como sin tope, con la misma salida.
 // Un tope opcional tampoco alcanza: si el `timeout` sale de un parámetro desestructurado sin valor por omisión, quien
 // llama puede olvidarlo y el proceso corre sin tope (así era el caso de T-1585). Esa forma cuenta como sin tope.
 //
@@ -126,9 +127,10 @@ function argumentos(src, i) {
  * repo), un atajo generado no tiene ninguno propio.
  */
 function lanzamientos(src, rel = null) {
-  if (!/child_process/.test(src)) return [];
   if (rel && isGeneratedShim(rel, src)) return [];
   const renglones = src.split('\n');
+  const escritos = sinTopeEscrito(renglones);
+  if (!/child_process/.test(src)) return escritos;
   // un parámetro desestructurado con `timeout` sin valor por omisión: `{ …, timeout } = {}`
   const topeOpcional = /\{[^{}]*\btimeout\b(?!\s*[=:])[^{}]*\}\s*=\s*\{\s*\}/.test(src);
   const out = [];
@@ -147,6 +149,23 @@ function lanzamientos(src, rel = null) {
     else clase = 'sin';
     out.push({ renglon, funcion: alias.get(m[2]) || m[2] || m[3], clase });
   }
+  return [...out, ...escritos].sort((a, b) => a.renglon - b.renglon);
+}
+
+/**
+ * La función única de git (scripts/lib/clean-git-env.js) con `timeout: 'none'` espera sin fin, como un spawnSync sin
+ * tope: cuenta como sin tope, salvo que declare `sin-tope: <motivo>` en su renglón o en el de arriba. Sin esto, mudar a
+ * la función una llamada sin tope la sacaría de la cuenta sin darle un tope.
+ */
+function sinTopeEscrito(renglones) {
+  const out = [];
+  renglones.forEach((texto, i) => {
+    // `timeout: 'none'`, `'timeout': "none"`, `{ timeout = 'none' } = {}`, `opts.timeout = 'none'`, con comillas
+    // invertidas; no `timeout === 'none'`, que es leerlo. Un valor que llega en una variable no se ve (es una lectura del texto)
+    if (!/(?:^|[\s,{(.])(['"]?)timeout\1\s*[:=]\s*(['"`])none\2/.test(texto) || /^\s*(\*|\/\/)/.test(texto)) return;
+    const declarado = /\bsin-tope:\s*\S/.test(`${renglones[i - 1] || ''}\n${texto}`);
+    out.push({ renglon: i + 1, funcion: 'git sin tope', clase: declarado ? 'declarado' : 'sin' });
+  });
   return out;
 }
 
@@ -167,6 +186,15 @@ test('ProcessTimeouts_Reader — distingue con tope, de fondo, declarado, opcion
   assert.deepStrictEqual(clases("require('node:child_process').execFileSync('git', [], { timeout: 1 });\n"), ['ok']);
   assert.deepStrictEqual(clases("const { spawnSync: sp } = require('child_process');\nsp('sqlite3', [db]);\n"), ['sin']);
   assert.deepStrictEqual(clases("const proc = require('child_process');\nproc.spawnSync('git', []);\nproc.spawn('x', [], { timeout: 2 });\n"), ['sin', 'ok']);
+  // la función única de git: «sin tope» escrito cuenta como sin tope, también en un archivo que no carga child_process
+  const sinChildProcess = (src) => lanzamientos(src).map((l) => l.clase);
+  assert.deepStrictEqual(sinChildProcess("spawnGit(dir, ['x'], { timeout: 'none' });\n"), ['sin']);
+  assert.deepStrictEqual(sinChildProcess("// sin-tope: espera al empuje, que no tiene fin conocido\nspawnGit(dir, ['x'], { timeout: \"none\" });\n"), ['declarado']);
+  assert.deepStrictEqual(sinChildProcess("spawnGit(dir, ['x'], { timeout: 5000 });\nrunGit(dir, ['y']);\n"), []);
+  assert.deepStrictEqual(sinChildProcess("spawnGit(dir, ['x'], { 'timeout': `none` });\n"), ['sin']);
+  assert.deepStrictEqual(sinChildProcess("function g(a, { timeout = 'none' } = {}) { return spawnGit(d, a, { timeout }); }\nopts.timeout = \"none\";\n"), ['sin', 'sin']);
+  assert.deepStrictEqual(sinChildProcess("const limit = timeout === 'none' ? undefined : timeout;\n"), [], 'leer la palabra no es pedirla');
+  assert.deepStrictEqual(clases("spawnSync('git', ['x'], { timeout: 1 });\nspawnGit(dir, ['y'], { timeout: 'none' });\n"), ['ok', 'sin']);
 });
 
 // 🔴 Falla con: medir los atajos de nombres viejos del repo privado como guiones del arnés (T-1704), o con un archivo que

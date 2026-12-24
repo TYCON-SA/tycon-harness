@@ -5,6 +5,7 @@
     "DecisionPath": ["scripts/lib/owner-decisions.js"],
     "SignatureLane": ["skills/tycon-pipeline/scripts/lib/marker-adhoc.js", "scripts/lib/owner-window.js", "scripts/lib/signature-list.js", "scripts/tools/coordination.js"],
     "HeavyTurn": ["scripts/tools/heavy-turn.js"],
+    "LaneReview": ["skills/tycon-pipeline/scripts/lib/adhoc-base.js", "skills/tycon-pipeline/scripts/lib/marker-adhoc.js", "skills/tycon-pipeline/scripts/lib/adhoc-take.js"],
     "SessionFolders": ["scripts/tools/coordination.js", "scripts/lib/sibling-copy.js", "scripts/hooks/worktree-sweep.js"],
     "CoordinatorRelay": ["scripts/lib/work-priority.js", "scripts/lib/delegation-routing.js", "scripts/lib/delegated-signing.js", "skills/tycon-pipeline/scripts/lib/critical-waivers.js"],
     "PrQueue": ["scripts/tools/pr-keeper.js", "scripts/tools/coordination.js", "scripts/hooks/stuck-pr-notice.js"],
