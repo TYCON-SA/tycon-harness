@@ -34,6 +34,9 @@ con sesiones vivas.
   anotarlo (T-1534). Una sesión que arranca en ese instante repara el cambio sin candado y lo pisa (T-1535). La copia fija
   queda con la lista vieja (T-1530), y una pregunta cambiada no se avisa (T-1531). Un click viejo nunca firma.
 
+- **En un camino corto, todo el código que guardó el trabajo entra en lo que se revisa**, también después de ampliar o
+  achicar su lista, traer main o pasar a otra sesión. Lo de un trabajo anterior, ya cerrado, no entra (sección 10).
+
 ## 1. El camino viejo, con los avisos de main (`SignatureToday.tla`)
 
 1. El freno niega el comando y arma el cuadro con su sello.
@@ -351,6 +354,35 @@ nuevo. `TellChanged` pide avisar a la persona ante una pregunta cambiada. La for
 - **T-1531.** Pasos: cuadro de la versión 1 → click → el dueño se va → actualización → la sesión repite. El freno de la
   versión 2 arma otro texto con el mismo sello y contesta «la pregunta cambió con el mismo código». Ese motivo pide un
   click nuevo, pero no pide decirle a la persona que el suyo no firmó. El motivo de un código distinto sí lo pide.
+
+## 10. Lo que se manda a revisar de un camino corto (`LaneReview.tla`)
+
+Los revisores, el portón del pase y el cupo de un camino corto miden lo mismo: lo cambiado desde su base. La base es el
+guardado más nuevo de la rama que anotó otro camino corto; lo que guardó el propio no cuenta como base. El modelo recorre
+un trabajo con todos sus órdenes: abrir, guardar código o un documento, ampliar o achicar la lista (otra firma, y quizá
+otro motivo), traer main, que otra sesión lo tome, y cerrar. Abrir después es otro trabajo.
+
+`KeepId` dice si ampliar o achicar en la misma copia conserva quién es el camino corto. Con `TRUE`, `marker.js adhoc
+set` anota la identidad de antes en el registro del carril (`identidad`), y `idDelCarril` la usa.
+
+| Propiedad | antes de este cambio (`KeepId = FALSE`) | con este cambio (`KeepId = TRUE`) |
+|---|---|---|
+| `AllSavedCodeReviewed`: todo el código que guardó el trabajo abierto entra en lo que se revisa | **no** | se cumple |
+| `NoForeignInheritance`: lo que guardó un trabajo anterior, ya cerrado, no entra en lo que se revisa del nuevo | se cumple | se cumple |
+
+- **La primera regla depende de conservar la identidad.** Con `KeepId = FALSE`, TLC la rompe en tres pasos: abrir,
+  guardar código y firmar otra lista. Los `.cfg` con `-hoy` corren esa variante, la de antes de este cambio, para que el modelo muestre por qué hace
+  falta.
+- **Con este cambio.** La identidad se conserva al ampliar, al achicar y cuando otra sesión toma el trabajo (el registro pasa
+  entero). Cerrar y abrir da una identidad nueva, y el trabajo nuevo mide desde lo que guardó el anterior.
+- **Traer main** no cambia la base: la punta juntada con main (`puntaJuntadaConMain`) es la misma base, sin lo de main.
+  El modelo lo toma como un paso que no cambia nada.
+- **Un camino corto abierto antes de esta versión** conserva desde su próxima ampliación la identidad que tiene en ese
+  momento.
+- **Fuera del modelo.** Un camino corto que vence (6 horas sin tocarse) y se firma de nuevo, o que la sesión lleva a
+  otra copia y trae de vuelta, empieza con otra identidad: cuenta como un trabajo nuevo. Al revés, pedir otro trabajo
+  en la misma copia sin cerrar el anterior es, para el guion, ampliar el mismo: lo guardado antes se sigue revisando.
+  `Take` y `BringMain` son pasos que el modelo supone sin efecto; lo que hacen lo prueban sus suites.
 
 ## Lo que este modelo no cubre
 
