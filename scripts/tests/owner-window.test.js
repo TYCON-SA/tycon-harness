@@ -132,7 +132,10 @@ const pedir = (casa, cmd, o = {}) => ow.decidir({ plataforma: 'darwin', evento: 
 const CONTROL_DEL_GUION = () => null;
 const registros =(casa) => { try { return fs.readdirSync(ow.carpeta(casa)); } catch (_) { return []; } };
 const vigentes = (casa) => registros(casa).filter((f) => f.endsWith('.json'));
-const gates = (casa) => { try { return fs.readFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+// los pasos de gates.log y, detrás, las firmas, que viven en el registro común
+const pasos = (casa) => { try { return fs.readFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+const firmadas = (casa) => require('../lib/signature-log.js').firmas(path.join(casa, '.claude', '.tycon-pipeline')).firmas.map((f) => f.renglon);
+const gates = (casa) => [...pasos(casa).filter((g) => !/-signed$/.test(g.name)), ...firmadas(casa)];
 
 // cada firma `guion` con su forma canónica: [firma, comando, argv del guion]
 // la ventana de runtime-waiver muestra los criterios de una historia de verdad
@@ -1871,7 +1874,7 @@ test('OwnerWindow_MarcaDeLaVentanaPuestaAMano_NoFirma', (t) => {
   for (const k of ['CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
   const plan = spawnSync(process.execPath, [MARKER, 'complete-step', 'approve-plan', '--terminal', '--for-session', 'ses-w'], { cwd: repo, env, encoding: 'utf8', input: 'gato luna reloj\n', timeout: 60000 });
   assert.strictEqual(plan.status, 2, `${plan.stdout}${plan.stderr}`);
-  assert.ok(!fs.readFileSync(path.join(home, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').includes('plan-approval-signed'), 'no firmó el plan');
+  assert.ok(!gates(home).some((g) => g.name === 'plan-approval-signed'), 'no firmó el plan');
   // el portón, con los argumentos por el ambiente como los pasa la ventana: los lee, y sin la ventana nueva no firma
   const argv = JSON.stringify(['approve', '--root', repo, '--file', 'specs/story-9.97-ventana.md', '--terminal']);
   const ctl = spawnSync('bash', [CONTROLES, 'approve'], { cwd: repo, env: { ...env, BASE_CONTROLS_WINDOW_ARGS: argv }, encoding: 'utf8', input: 'gato luna reloj\n', timeout: 60000 });

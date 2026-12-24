@@ -58,11 +58,11 @@ function comoInstalado(dir) {
   const copias = [
     ['scripts/hooks/prod-access-guard.js', 'hooks/prod-access-guard.js'],
     ['scripts/hooks/prod-firewall-close.js', 'hooks/prod-firewall-close.js'],
-    // el lector se arma al instalar desde la compartida; las demás salen de la copia propia
-    ['scripts/lib/shell-parse.js', 'lib/shell-parse.js'],
-    ...['repos-root', 'tycon-config', 'skills-dir', 'guard-record', 'legacy-names']
+    // las piezas armadas al instalar salen de la compartida; las demás, de la copia propia
+    ...['shell-parse', 'skills-dir', 'legacy-names', 'guard-record'].map((f) => [`scripts/lib/${f}.js`, `lib/${f}.js`]),
+    ['scripts/setup/harness/tycon-home.js', 'setup/harness/tycon-home.js'],
+    ...['repos-root', 'tycon-config']
       .map((f) => [`scripts/production/guard-libs/lib/${f}.js`, `lib/${f}.js`]),
-    ['scripts/production/guard-libs/setup/harness/tycon-home.js', 'setup/harness/tycon-home.js'],
     ['scripts/production/production-index.js', 'production/production-index.js'],
   ];
   for (const [desde, hacia] of copias) {

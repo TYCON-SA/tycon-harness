@@ -985,7 +985,7 @@ test('8.176-Coordinadora_SinClickNoFirma_ConClickEsDeLaPersona (T7) @story-8.176
   const e = exigir();
   assert.strictEqual(e.codigo, 0, e.motivo);
   assert.strictEqual(e.via, 'click');
-  const firmado = fs.readFileSync(path.join(c.estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((x) => x.name === 'control-change-signed');
+  const firmado = require('../lib/signature-log.js').firmas(c.estado).firmas.map((f) => f.renglon).filter((x) => x.name === 'control-change-signed');
   assert.deepStrictEqual(firmado.map((x) => x.via), ['click']);
   // la constancia que escribe el guion con esa firma es del dueño, sin vía
   assert.strictEqual(DS.signerOf(e), 'dueño');

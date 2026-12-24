@@ -529,6 +529,8 @@ const { copiaConPerfil } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts
 const markerDe = (arbol, home, sid, args) => spawnSync('node', [arbol.marker, ...conLista(args)], {
   encoding: 'utf8', cwd: home, env: conVentana({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid }),
 });
+// lo que dice cada firma del registro común
+const resumenesFirmados = (home) => require('../../../../scripts/lib/signature-log.js').firmas(estadoDe(home)).firmas.map((f) => String(f.renglon.resumen));
 const gatesDe = (home) => { try { return fs.readFileSync(path.join(estadoDe(home), 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
 
 // 🔴 Falla con: un carril sin número que guarda el 8 de fábrica en vez del tope de la organización.
@@ -556,7 +558,7 @@ test('T18 AdhocSet_CarrilAbierto_ConservaSuNumero @story-8.182 @ac-16', (t) => {
   const r = markerDe(arbol, home, 'sess-a', ['adhoc', 'set', '{"reason":"arreglo del sp de deudas, sigue"}']);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).maxFiles, 8);
-  assert.ok(!gatesDe(home).some((g) => g.name === 'adhoc-lane:sobre-cupo-signed'), 'sin la firma de sobre cupo');
+  assert.ok(!require('../../../../scripts/lib/signature-log.js').firmas(estadoDe(home)).firmas.some((f) => f.renglon.name === 'adhoc-lane:sobre-cupo-signed'), 'sin la firma de sobre cupo');
   // y el portón de edición lo mide con su 8, no con el 5 del perfil
   const repo = '/w/MiRepo';
   const files = Array.from({ length: 6 }, (_, i) => `${repo}/src/f${i}.cs`);
@@ -2339,8 +2341,7 @@ test('T1 AdhocSet_DatosSinCambio_EnElCuadroYAnotado @story-8.196 @ac-1 @ac-5', (
   const set = adhocLog(home).filter((e) => e.kind === 'ADHOC_SET');
   assert.equal(set.length, 1);
   assert.equal(set[0].datos, 'sin-cambio', 'el campo va dentro del evento ADHOC_SET');
-  const firmado = fs.readFileSync(path.join(estadoDe(home), 'gates.log'), 'utf8');
-  assert.ok(firmado.includes(SIN_CAMBIO), 'el resumen que firma la persona lo dice');
+  assert.ok(resumenesFirmados(home).some((x) => x.includes(SIN_CAMBIO)), 'el resumen que firma la persona lo dice');
   // el cuadro de la firma (el que muestra la persona) también, y otro `datos` da otro cuadro
   const fuentes = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'signature-sources.js'));
   const partes = (p) => fuentes.partesDe({ firma: 'adhoc-lane', palabras: ['marker.js', 'adhoc', 'set', p] });
@@ -2395,7 +2396,7 @@ test('T5 CarrilViejoSinDatos_SigueAndando @story-8.196 @ac-4', () => {
   r = markerCli(home, 'ses-d6', ['adhoc', 'set', JSON.stringify({ reason: 'el botón del comprobante, y su texto' })]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(declaracion(home, 'ses-d6').datos, 'sin-cambio');
-  assert.ok(fs.readFileSync(path.join(estadoDe(home), 'gates.log'), 'utf8').split('\n').filter((l) => l.includes('el botón del comprobante, y su texto')).some((l) => l.includes(SIN_CAMBIO)), 'el cuadro lo sigue diciendo');
+  assert.ok(resumenesFirmados(home).some((x) => x.includes('el botón del comprobante, y su texto') && x.includes(SIN_CAMBIO)), 'el cuadro lo sigue diciendo');
 });
 
 test('T22 AdhocSet_CambianSobreCarrilAbierto_NoCambiaYMandaACerrar @story-8.196 @ac-4', () => {

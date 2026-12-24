@@ -661,7 +661,7 @@ function cmdCheckCount(cmd, args) {
   if (args.trustRan) {
     const ow = ownerWindow();
     const stateDir = stateDirOf(os.homedir());
-    const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), ...g })}\n`); };
+    const anotar = (g) => ({ ts: new Date().toISOString(), ...g });
     // lo que haría inútil la firma, antes de pedirla: sin lista no hay qué confiar, y con los revisores en el registro se
     // cuentan esos. El registro de otra sesión se lee recién con la firma, así que para ella sólo se mira la lista
     const antes = () => {

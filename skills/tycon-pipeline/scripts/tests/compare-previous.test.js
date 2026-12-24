@@ -234,7 +234,10 @@ test('T10b Compare_Tope_CuentaSoloLasDelCodigoDeAhora — un «no comparado» y 
   assert.match(total.motivo, /TYCON_COMPARE_TOTAL_MS=1/);
 });
 
-test('T11 Compare_Limpieza_TambienDespuesDeMatarlo @story-8.167 @ac-9 — no queda ningún clon y git worktree list no cambia', async () => {
+// En Windows, cortar sólo el proceso de la comparación deja vivos a sus hijos con la carpeta del clon abierta, y Windows
+// no la deja borrar hasta que terminan. Ahí lo que la corta es el reloj del freno, que corta el árbol entero
+const SIN_HIJOS_VIVOS = process.platform === 'win32' && 'en Windows los hijos de un proceso cortado siguen vivos con la carpeta del clon abierta';
+test('T11 Compare_Limpieza_TambienDespuesDeMatarlo @story-8.167 @ac-9 — no queda ningún clon y git worktree list no cambia', { skip: SIN_HIJOS_VIVOS }, async () => {
   const L = laboratorio({ sid: 's-cp11' });
   // las carpetas de los worktrees (el HEAD cambia con el commit de la prueba)
   const carpetas = () => L.g('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).join('\n');
@@ -565,7 +568,9 @@ test('T780 Compare_LaCasaVaAlTemporalDelSistema @t-780 — la casa de cada lado 
   assert.deepStrictEqual(leftovers().filter((n) => !before.includes(n)), [], 'las casas se borraron al terminar');
 });
 
-test('T780b Compare_TemporalDentroDeLaCasaReal_NoCompara @t-780 @t-727 — con TMPDIR dentro de la casa real, no se corre y se dice', () => {
+// en Windows el temporal vive siempre en el perfil del usuario, y la comparación no lo mira a propósito
+const TEMPORAL_EN_EL_PERFIL = process.platform === 'win32' && 'en Windows el temporal vive en el perfil y la comparación no lo mira';
+test('T780b Compare_TemporalDentroDeLaCasaReal_NoCompara @t-780 @t-727 — con TMPDIR dentro de la casa real, no se corre y se dice', { skip: TEMPORAL_EN_EL_PERFIL }, () => {
   // 🔴 mutación: con el temporal del sistema dentro de la casa real, las casas se arman ahí, los guiones de laboratorio se
   // niegan en los dos lados y la comparación da «igual» sin haber corrido nada
   const L = laboratorio({ cambio: 'console.log("chau");\n' });
