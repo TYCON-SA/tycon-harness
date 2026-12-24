@@ -1678,12 +1678,12 @@ function status(opts = {}) {
     signatures, plansWaiting: planWaits, pendingDesignation,
     // sin la configuración entera el tope es el de fábrica, sin la carpeta de las sesiones no se contó ninguna y sin el
     // registro de aperturas no se cuentan las recién abiertas: en los tres casos `capCheck` no sabe si hay lugar
-    unnamed, problems, countProblem: r.problem ? `el tope de sesiones (${r.problem})` : sessionsUnread || (openedProblems.length ? `el registro de aperturas (${label(openedProblems[0], 160)})` : null),
+    unnamed, problems, countProblem: r.problem ? `el tope de sesiones (${label(r.problem, 160)})` : sessionsUnread || (openedProblems.length ? `el registro de aperturas (${label(openedProblems[0], 160)})` : null),
   };
 }
 
 // de dónde salió un tope, en palabras, y qué hacen `open` y el freno de sesiones con la cuenta del tope (`capCheck`)
-const { ORIGIN, unreadVerdict, reviewVerdict } = require(path.join(__dirname, '..', 'lib', 'session-cap-verdict.js'));
+const { ORIGIN, unreadVerdict, reviewVerdict, maybeTaken } = require(path.join(__dirname, '..', 'lib', 'session-cap-verdict.js'));
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '?' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 const backgroundStalledLine = (b) => `${b.session} espera una tarea de fondo sin actividad hace ${b.minutes} min`;
@@ -5265,8 +5265,11 @@ function openNow(opts) {
   // Sin el tope no se abre a ciegas. Lo demás que no se leyó no frena: va como aviso (los nombres se miran abajo)
   const sinLeer = unreadVerdict(s);
   if (sinLeer.niega) return no(`${sinLeer.niega}: no la abrí.`);
-  const live = [...sessionsBySid(path.join(claudeDir(home), 'sessions'), [], path.join(claudeDir(home), 'projects')).entries()].map(([sid, x]) => ({ ...x, sid })).filter((x) => x.alive);
+  const leidas = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], path.join(claudeDir(home), 'projects'));
+  const live = [...leidas.entries()].map(([sid, x]) => ({ ...x, sid })).filter((x) => x.alive);
   const taken = new Set(live.filter((x) => x.name).map((x) => x.name));
+  let quizasTomado = new Set();
+  try { if (s.problems.length) quizasTomado = maybeTaken({ rows: readLaunched(home), sessions: [...leidas.values()].map((x) => withJobStart(home, x)), matches: launchedMatches, listed: listedName }); } catch (e) { return no(`No pude leer ${label(s.problems[0], 160)} ni el registro de las lanzadas (${label(e.message, 160)}): no sé qué nombres están tomados, no la abrí.`); }
   const openedProblems = [];
   for (const o of recentOpened(home, now, openedProblems)) taken.add(o.name);
   if (openedProblems.length) return no(`No pude saber qué sesiones se abrieron recién (${openedProblems[0]}): no la abrí.`);
@@ -5286,12 +5289,13 @@ function openNow(opts) {
       const main = mainOf(opts.repo);
       if (main) for (const n of names) if (fs.existsSync(`${main}--wt-${n}`)) taken.add(n);
     }
-    name = sessionNames.nextFree(names, taken);
+    name = sessionNames.nextFree(names, new Set([...taken, ...quizasTomado]));
     if (!name) return no('No quedó ningún nombre libre en la lista de esta máquina (coordination.session_names): no la abrí.');
     if (!NAME_RE.test(String(name))) return no(`«${name}», de coordination.session_names, no es un nombre de sesión (letras, números, guion o guion bajo, sin espacios): no la abrí.`);
   }
   // los nombres de las sesiones vivas llegan recortados: uno largo se compara recortado igual
   if (taken.has(name) || taken.has(listedName(name))) return no(`«${name}» ya lo usa otra sesión viva: no la abrí.`);
+  if (quizasTomado.has(listedName(name))) return no(`«${name}» puede estar tomado: lo abrió la coordinadora y no pude leer ${label(s.problems[0], 160)}, así que no sé si terminó. No la abrí: probá con otro nombre.`);
   if (!oneLine(task)) return no('Falta el encargo de la sesión: no la abrí.');
   // una tarea con prioridad que espera sesión va primero: en el tope no se corta a nadie, se dice
   const prioProblems = [];

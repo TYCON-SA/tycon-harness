@@ -6,6 +6,7 @@
  *
  *   · `unreadVerdict(c)` → `{ niega, aviso }`: la cuenta que no leyó todo.
  *   · `reviewVerdict(c, { home, donde })` → `{ niega, nota }`: la cuenta de lo que espera revisión.
+ *   · `maybeTaken({ rows, sessions, matches, listed })` → los nombres que pueden estar tomados con algo sin leer.
  *   · `ORIGIN`: de dónde salió un tope, en palabras.
  */
 const path = require('path');
@@ -48,4 +49,15 @@ function reviewVerdict(c, { home, donde }) {
   return { niega: null, nota: falta && RL.MODO_TOPE_DE_REVISION === 'block' ? `Lo que espera revisión no llega al tope con lo contado (${falta}).` : null };
 }
 
-module.exports = { unreadVerdict, reviewVerdict, ORIGIN };
+/**
+ * Los nombres que pueden estar tomados cuando `open` no leyó todo: el de cada sesión lanzada (`rows`) que ninguna sesión
+ * leída (`sessions`) explica según `matches`. Si no se leyó su archivo, no se sabe si terminó: su nombre cuenta como
+ * tomado, y dos sesiones vivas no quedan con el mismo nombre. `listed` recorta el nombre como lo lista la sesión.
+ */
+function maybeTaken({ rows, sessions, matches, listed }) {
+  const out = new Set();
+  for (const r of rows || []) if (r && typeof r.name === 'string' && !sessions.some((x) => matches(r, x))) out.add(listed(r.name));
+  return out;
+}
+
+module.exports = { unreadVerdict, reviewVerdict, maybeTaken, ORIGIN };

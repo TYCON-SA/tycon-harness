@@ -224,7 +224,8 @@ test('T6c IlegibleMismoVeredictoQueOpen: open y el freno abren o niegan juntos, 
     ['registro de aperturas', 1, (t) => { fs.mkdirSync(C.coordinationDir(t.home), { recursive: true }); fs.writeFileSync(openedFile(t), '{roto'); }, true],
   ];
   // sin la carpeta de las sesiones no se contó ninguna
-  if (!POSIX_PERMS.skip) casos.push(['carpeta de las sesiones', 5, (t) => fs.chmodSync(path.join(claudeDir(t.home), 'sessions'), 0o000), true]);
+  // un archivo en su lugar: no se lee en ningún sistema, sin depender de los permisos POSIX
+  casos.push(['carpeta de las sesiones', 5, (t) => { const d = path.join(claudeDir(t.home), 'sessions'); fs.rmSync(d, { recursive: true, force: true }); fs.writeFileSync(d, ''); }, true]);
   const reabrir = (t) => { try { fs.chmodSync(path.join(claudeDir(t.home), 'sessions'), 0o755); } catch { /* sin carpeta no hay nada que reabrir */ } };
   for (const [nombre, busy, romper, niega] of casos) {
     const a = toy({ cap: 5, busy });
@@ -242,6 +243,21 @@ test('T6c IlegibleMismoVeredictoQueOpen: open y el freno abren o niegan juntos, 
       assert.match(o.message, /puede quedar corta/, nombre);
     }
   }
+});
+
+// 🔴 Falla con: open le da a una sesión nueva el nombre de una viva cuyo archivo no se lee.
+test('T6d IlegibleNombreTomado: con una sesión ilegible, open no repite el nombre de una lanzada que nada explica', () => {
+  const t = toy({ cap: 5, busy: 1 });
+  C.noteLaunched({ home: t.home, now: NOW - 60000, name: 'Ilegible', cwd: t.root, por: 'coord-sid' });
+  fs.writeFileSync(path.join(claudeDir(t.home), 'sessions', 'ilegible.json'), '{roto');
+  const abrir = (name) => C.open({ home: t.home, env: { ...t.env, ...caller(t) }, now: NOW, cwd: t.root, name, task: 'hola', launcher: toyLauncher(t) });
+  const mismo = abrir('Ilegible');
+  assert.strictEqual(mismo.ok, false, mismo.message);
+  assert.match(mismo.message, /«Ilegible» puede estar tomado/);
+  // con lugar y otro nombre abre: no vuelve a frenar de más
+  const otro = abrir('Otra');
+  assert.strictEqual(otro.ok, true, otro.message);
+  assert.match(otro.message, /puede quedar corta/);
 });
 
 test('T7 NoPudeContar_ComandoQueNoAbre_Deja @story-8.178 @ac-7: con el estado ilegible, lo que no abre pasa', () => {
