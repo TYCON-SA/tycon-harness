@@ -20,8 +20,8 @@
  *   secrets              no lee ningún secreto: ni el contexto de secretos ni el token por otro camino (ni en un comentario).
  *                        Las únicas excepciones son un renglón fijo en el trabajo `coverage-xml` (`COVERAGE_TOKEN_LINE`)
  *                        y el mismo renglón en el paso que decide si se hereda el verde (`FAST_PATH_STEP`), dentro de
- *                        `checks`, de `windows-pr` y de `public-ci`; y en el paso de `public-ci` que mira la calidad
- *                        (`QUALITY_STEP`)
+ *                        `checks`, de `windows-pr` y de `public-ci` (y en code-scanning.yml, de `analyze`); y en el
+ *                        paso de `public-ci` que mira la calidad (`QUALITY_STEP`)
  *   uses-by-sha          cada `uses:` va fijado por el sha completo (40 hex) de su commit, con el tag como comentario
  *   permissions          un bloque `permissions` arriba de todo, con `contents: read` y nada más; aparte, sólo el trabajo
  *                        `coverage-main` lleva uno con escritura: `contents: read` y `code-quality: write` (subir la
@@ -72,8 +72,9 @@
  *   fast-path            el commit que sólo suma una constancia (T-737): en `checks`, `windows-pr` y `public-ci`, un paso
  *                        `heredar`, sólo en un pedido en `synchronize`, que corre `integrations/github/scripts/ci-fast-path.js` sacado de
  *                        la BASE con `git show` (nunca el del pedido) antes de cualquier código del pedido; el paso que
- *                        corre la parte sale verde sin correr la parte sólo con su salida `hereda=si` (en `checks`,
- *                        entre los dos sólo va la instalación de lint, tal cual). Qué parte puede
+ *                        corre la parte sale verde sin correr la parte sólo con su salida `hereda=si`, salvo la parte
+ *                        `checks`, que con ella corre corta (`TYCON_PUBLIC_CI_SHORT`); en `checks`, entre los dos sólo
+ *                        van la instalación de lint y las herramientas, tal cual. Qué parte puede
  *                        heredar y cuándo lo decide ese guion, no este archivo
  * …y la decimoctava es la red:
  *   shape                las líneas de código del archivo son EXACTAMENTE las de `SHAPE` (abajo), en ese orden
@@ -190,8 +191,6 @@ const COVERAGE_DOWNLOAD_STEP = '      - name: Lo que midieron las partes suites 
 // el objeto del contexto del workflow, sacado de la condición de la cola como EVENT_NAME: el nombre no se escribe otra vez
 const CONTEXT = EVENT_NAME.split('.')[0];
 const FAST_PATH_IF = `${EVENT_NAME} == 'pull_request' && ${CONTEXT}.event.action == 'synchronize'`;
-// en `checks`, el paso ni corre para las partes que leen las constancias: el guion tampoco las deja heredar
-const FAST_PATH_IF_CHECKS = `${FAST_PATH_IF} && matrix.part != 'checks' && matrix.part != 'controls-bench-base'`;
 const FAST_PATH_STEP = (job, cond = FAST_PATH_IF) => [
   '      - name: El verde de la punta anterior, si este commit sólo suma una constancia',
   '        id: heredar',
@@ -212,6 +211,9 @@ const FAST_PATH_STEP = (job, cond = FAST_PATH_IF) => [
 ];
 const FAST_PATH_ENV = '          INHERIT: ${{ steps.heredar.outputs.hereda }}';
 const FAST_PATH_GUARD_BASH = '          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi';
+// en `checks` la parte `checks` no sale verde con la herencia: corre corto (TYCON_PUBLIC_CI_SHORT de public-ci.sh), sin
+// lo que mira sólo el árbol, que es el de la punta anterior
+const FAST_PATH_GUARD_CHECKS = '          if [ "${INHERIT:-}" = "si" ] && [ "${TYCON_PUBLIC_CI_PART}" = "checks" ]; then echo "este commit sólo suma una constancia y la punta anterior salió entera en verde: checks corre sólo lo que mira el rango y los commits"; export TYCON_PUBLIC_CI_SHORT=1; elif [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi';
 const FAST_PATH_GUARD_PWSH = "          if ($env:INHERIT -eq 'si') { Write-Output \"verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)\"; exit 0 }";
 // el parser de referencia de la prueba diferencial de los lectores de comandos: lo instala sólo la CI (Linux y la
 // Windows de cada pedido), sin token, con la versión y la suma del módulo fijas; si la suma no coincide, el paso falla
@@ -279,8 +281,8 @@ const FAST_PATH_BETWEEN = {
 // el nombre del paso de la calidad, dentro de `public-ci`: el que busca la herencia de la constancia
 const QUALITY_NAME = 'Calidad del pedido';
 const FAST_PATH_JOBS = { checks: 'Node ${{ matrix.node }} · ${{ matrix.part }}', 'windows-pr': 'Windows en cada pedido · ${{ matrix.scenario }}', 'public-ci': QUALITY_NAME };
-const FAST_PATH_IFS = { checks: FAST_PATH_IF_CHECKS, 'windows-pr': FAST_PATH_IF, 'public-ci': FAST_PATH_IF };
-const FAST_PATH_GUARDS = { checks: FAST_PATH_GUARD_BASH, 'windows-pr': FAST_PATH_GUARD_PWSH, 'public-ci': FAST_PATH_GUARD_BASH };
+const FAST_PATH_IFS = { checks: FAST_PATH_IF, 'windows-pr': FAST_PATH_IF, 'public-ci': FAST_PATH_IF };
+const FAST_PATH_GUARDS = { checks: FAST_PATH_GUARD_CHECKS, 'windows-pr': FAST_PATH_GUARD_PWSH, 'public-ci': FAST_PATH_GUARD_BASH };
 // los permisos propios de cada uno de esos trabajos, en orden y nada más: leer, nunca escribir
 const FAST_PATH_PERMISSIONS = { checks: ['contents: read', 'actions: read'], 'windows-pr': ['contents: read', 'actions: read'], 'public-ci': ['contents: read', 'actions: read', 'checks: read'] };
 // los de los trabajos de la cobertura: `coverage-xml` lee (baja lo que midió la cola); `coverage-main` es el único que escribe
@@ -390,7 +392,7 @@ const SHAPE = [
   pinned('      - uses: ', 'actions/setup-node'),
   '        with:',
   '          node-version: ${{ steps.node-fijo.outputs.version }}',
-  ...FAST_PATH_STEP(FAST_PATH_JOBS.checks, FAST_PATH_IF_CHECKS),
+  ...FAST_PATH_STEP(FAST_PATH_JOBS.checks),
   '      - name: Las herramientas de lint, con las versiones fijas',
   '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
   // el parser de referencia de la prueba diferencial de los lectores de comandos: versión y suma del módulo fijas
@@ -405,7 +407,7 @@ const SHAPE = [
   '          BASE_SHA: ${{ github.event.merge_group.base_sha }}',
   '          TYCON_COVERAGE_OUT: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov',
   '        run: |',
-  FAST_PATH_GUARD_BASH,
+  FAST_PATH_GUARD_CHECKS,
   '          export TYCON_PUBLIC_CI_EVENT="${GITHUB_EVENT_NAME}"',
   '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then',
   '            BASE="${BASE_SHA:-$(git rev-parse --verify "origin/${BASE_REF#refs/heads/}^{commit}")}" || exit 1',
@@ -854,6 +856,21 @@ const PUBLISHER_SHAPE = [
  * borrador no corre. Sube los resultados (`security-events: write`), así que el checkout no deja la credencial guardada.
  * Analiza los tres lenguajes de la configuración de fábrica sin compilar, con sus mismas categorías.
  */
+// el trabajo del análisis, y su paso que decide si se hereda la calidad (T-737): el de `public-ci`, sólo en JavaScript y
+// con la base y las dos puntas traídas antes (el checkout trae sólo el commit de mezcla). Sin traerlas, «corre entera»
+const SCANNING_JOB = 'analyze';
+const SCANNING_FAST_PATH_STEP = (() => {
+  const paso = FAST_PATH_STEP(QUALITY_NAME, `${FAST_PATH_IF} && matrix.language == 'javascript-typescript'`);
+  const run = paso.indexOf('        run: |');
+  return [
+    ...paso.slice(0, run),
+    '          HEAD_SHA: ${{ ' + CONTEXT + '.event.pull_request.head.sha }}',
+    '        run: |',
+    '          git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}" || { echo "corre entera: no pude traer la base"; exit 0; }',
+    '          git fetch --no-tags --depth=2 origin "${HEAD_SHA}" || { echo "corre entera: no pude traer las dos puntas"; exit 0; }',
+    ...paso.slice(run + 1),
+  ];
+})();
 const SCANNING_SHAPE = [
   'name: code-scanning',
   RUN_NAME,
@@ -884,6 +901,7 @@ const SCANNING_SHAPE = [
   pinned('      - uses: ', 'actions/checkout'),
   '        with:',
   '          persist-credentials: false',
+  ...SCANNING_FAST_PATH_STEP,
   pinned('      - uses: ', 'github/codeql-action/init'),
   '        id: init',
   '        with:',
@@ -892,9 +910,10 @@ const SCANNING_SHAPE = [
   pinned('      - uses: ', 'github/codeql-action/analyze'),
   '        with:',
   '          category: /language:${{ matrix.language }}',
-  // el aviso de los hallazgos de calidad que el pedido agrega (scripts/ci/new-quality-findings.js): nunca rojo
+  // el aviso de los hallazgos de calidad que el pedido agrega (scripts/ci/new-quality-findings.js): nunca rojo. No corre
+  // si el paso de arriba heredó la calidad
   '      - name: Calidad nueva del pedido (aviso, no frena)',
-  "        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix.language == 'javascript-typescript'",
+  "        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix.language == 'javascript-typescript' && steps.heredar.outputs.hereda != 'si'",
   '        continue-on-error: true',
   '        env:',
   '          CODEQL: ${{ steps.init.outputs.codeql-path }}',
@@ -1371,7 +1390,7 @@ const RULES = [
       // salvo el renglón fijo, literal, dentro del paso de `coverage-xml` que baja lo que midió la cola (no en el que corre
       // el conversor), del paso que decide si se hereda (T-737) y del que mira la calidad (T-862)
       const main = coverageDownloadStep(lines);
-      const heredar = Object.keys(FAST_PATH_JOBS).flatMap((id) => fastPathStep(lines, id));
+      const heredar = [...Object.keys(FAST_PATH_JOBS), SCANNING_JOB].flatMap((id) => fastPathStep(lines, id));
       const calidad = qualityStep(lines);
       const hits = lines.filter((l) => !(l.raw === COVERAGE_TOKEN_LINE && (main.includes(l) || heredar.includes(l) || calidad.includes(l)))
         && (/\bsecrets\b/i.test(l.raw) || /\bgithub\s*\.\s*token\b/i.test(l.raw)

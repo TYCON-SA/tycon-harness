@@ -37,6 +37,12 @@
  *     recién en la CI, en el caso CODE-OWNERS de `base-controls.test.sh` (dos veces en una noche: #2894 y #2917). Es
  *     el mismo cálculo de ese caso y tarda unos 2 s: corre siempre, como el anterior, salvo en un commit cuyo guion
  *     todavía no trae `code-owners` (`NEEDS`): ése lo saltea y lo dice.
+ *   · las siete reglas que más rojos daban en la CI pública (73 en tres semanas) y recorren archivos o el diff sin armar
+ *     procesos: T17 de `nightly-sources.test.js` (nombres nuevos en el núcleo), T1 de `hidden-window.test.js` (cada
+ *     proceso lanzado esconde su ventana en Windows), cuatro de `human-words.test.js` (palabras de los textos),
+ *     `repo-papers.test.js` entero (las frases de las portadas), T30 de `steps-scheme.test.js`, T1 de
+ *     `home-command.test.js` (el comando impreso con su casa) y el núcleo neutral de `platform-texts.test.js`. Unos 9 s
+ *     entre las siete.
  * Un commit cuya suite todavía no trae un caso (una rama sin main al día) no lo corre y lo dice: no es un rojo.
  * Frenan desde el primer día, sin pasar por la sombra de los frenos nuevos (lib/shadow-mode.js): la CI del pedido o la
  * de la cola ya frena el mismo caso, así que no suman una falsa alarma; sólo adelantan el rojo.
@@ -80,6 +86,14 @@ const SUITES = [
   'scripts/tests/no-hardcoded-paths.test.js',
   'scripts/production/guard-libs-check.js',
   'scripts/ci/run-base-controls-window.js',
+  // las que más rojos daban en la CI y recorren archivos o el diff, sin armar procesos: unos 9 s entre las siete
+  'scripts/tests/nightly-sources.test.js',
+  'scripts/tests/hidden-window.test.js',
+  'scripts/tests/human-words.test.js',
+  'scripts/tests/repo-papers.test.js',
+  'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js',
+  'scripts/tests/home-command.test.js',
+  'scripts/tests/platform-texts.test.js',
 ];
 // los argumentos que van detrás de la ruta: el control de CODEOWNERS no es una suite, es un subcomando del guion
 const ARGS = {
@@ -101,6 +115,12 @@ const CASES = {
   'scripts/tests/git-language.test.js': ['T8 Inventario_ElArnesNoTieneNinguno'],
   'scripts/tests/test-house.test.js': ['ReglaCasa_Lista_SoloSeAchica ', 'ReglaCasa_RepoReal_Limpio '],
   'scripts/tests/no-hardcoded-paths.test.js': ['T8 Nucleo_SinRutasNiServiciosFijos '],
+  'scripts/tests/nightly-sources.test.js': ['T17 Nucleo_SinNombresNuevos '],
+  'scripts/tests/hidden-window.test.js': ['T1 '],
+  'scripts/tests/human-words.test.js': ['T4 HumanWords_ProgramTextsWithoutCorrida ', 'T49 ', 'T50 ', 'T82 '],
+  'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js': ['T30 Steps_NoOldNumbersInWhatAgentsRead '],
+  'scripts/tests/home-command.test.js': ['T1 ComandoImpreso_ConHome_EnLasLineas '],
+  'scripts/tests/platform-texts.test.js': ['Texts_NeutralInCore '],
 };
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // lo que va delante de la ruta al correr la suite con node: el filtro de esos casos
