@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const GUARD = path.join(__dirname, '..', 'hooks', 'safety-guard-pre.sh');
 const SKIP = process.platform === 'win32' && 'el jq de mentira es un guion sin .exe y Windows no lo lanza; el freno es el mismo guion, se mide en la Mac';
@@ -162,6 +162,9 @@ test('T8 SafetyGuardClock_AnswerCutsTheWait @decision-91 — al contestar, el fr
   // 🔴 rojo si: el vigía sigue durmiendo después de que el freno contestó (con muchas sesiones se juntan decenas).
   const vivos = () => (spawnSync('pgrep', ['-f', '^sleep 47$'], { encoding: 'utf8' }).stdout.match(/\d+/g) || []).length;
   const antes = vivos();
+  // la cuenta ve un sleep de verdad: si no hay pgrep (o no ve), la prueba no pasa en vacío
+  const testigo = spawn('sleep', ['47'], { stdio: 'ignore', windowsHide: true });
+  try { assert.strictEqual(vivos(), antes + 1, 'pgrep no ve un sleep 47 vivo: así la prueba no mide nada'); } finally { testigo.kill(); }
   for (const command of ['ls', 'rm -rf /']) {
     const r = correr(command, { env: { TYCON_SAFETY_TIMEOUT_S: '47' } });
     assert.strictEqual(r.status, command === 'ls' ? 0 : 2, r.stderr);

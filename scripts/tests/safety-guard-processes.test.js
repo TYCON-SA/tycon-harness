@@ -269,6 +269,9 @@ test('T7 Rules_BrokenTableBlocks @decision-91 — sin la tabla, con la tabla rot
   const r = llamarA(GUARD, { ...L, PATH }, 'Bash', 'rm -rf /');
   assert.equal(r.code, 2, `sin node: ${r.err}`);
   assert.match(r.err, /BLOCK \[RULES-C1\]/, 'sin node: el cartel corto, la única diferencia con main');
+  // GIT-C6 sin node no puede leer qué se pierde: pasa y lo anota, como en main (la única celda que pasa sin tabla)
+  const C = casaDeGit(L);
+  assert.equal(llamarEn(GUARD, { ...L, PATH }, C.repo, 'Bash', 'git reset --hard').code, 0, 'sin node, GIT-C6 pasa');
 });
 
 // 🔴 Falla con: la frase de la terminal de vuelta en la alternativa de la aprobación del plan o del cambio de un control.
@@ -290,7 +293,7 @@ const FOTO_2 = [
   ["reads-env","Bash","cat .env",2,"SEC-C2","Lectura de archivo .env. Los .env contienen secrets que no deben quedar en el contexto del LLM.","Si querés saber QUÉ keys define: grep -E '^[A-Z_]+=' .env | cut -d= -f1. Eso solo lista nombres, no valores."],
   ["reads-env","PowerShell","Get-Content .env.local",2,"SEC-C2","Lectura de archivo .env. Los .env contienen secrets que no deben quedar en el contexto del LLM.","Si querés saber QUÉ keys define: Select-String '^[A-Z_]+=' .env | ForEach-Object { ($_.Line -split '=')[0] }. Eso solo lista nombres, no valores."],
   ["force-push-protected","Bash","git push --force origin main",2,"GIT-C1","git push --force a main/master/dev/release. Re-escribe historia compartida.","Si necesitás reescribir historia en main, hablalo en el equipo. Para una feature branch propia: usá --force-with-lease."],
-  ["skips-hooks-in-text","PowerShell","git commit --no-verify -m x",2,"GIT-C2","--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real.","Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."],
+  ["skips-hooks-in-text","PowerShell","git commit --no-verify -m x",2,"GIT-C2","--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real.","Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés.\n   ¿Sólo la MENCIONABAS en el texto del commit? Este freno mira el comando entero y no distingue\n   usar la bandera de escribir sobre ella. Escribí el mensaje en un archivo y pasalo con -F: el\n   texto deja de estar en el comando y el freno deja de verlo."],
   ["skips-hooks","Bash","git commit --no-verify -m x",2,"GIT-C2","--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real.","Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."],
   ["skips-hooks-short","Bash","git commit -n -m x",2,"GIT-C2","git commit -n es la forma corta de --no-verify: saltea los hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real.","Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."],
   ["skips-hooks-path","Bash","git -c core.hooksPath=/dev/null commit -m x",2,"GIT-C2","core.hooksPath apuntado a otra carpeta para un commit/push/merge/rebase saltea los hooks del repo, igual que --no-verify. Si un hook falla, el problema es real.","Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."],
@@ -321,7 +324,7 @@ function llamarEn(guard, L, cwd, herramienta, command) {
   const r = spawnSync('bash', [guard], { input, encoding: 'utf8', timeout: 60000, env: { PATH: L.PATH, HOME: L.casa, USERPROFILE: L.casa, USER } });
   return { code: r.status, err: String(r.stderr) };
 }
-const cartel = (r) => [r.code, lineaDe(r.err, /BLOCK \[([^\]]+)\]/), lineaDe(r.err, /\nMotivo: ([^\n]*)/), lineaDe(r.err, /\nAlternativa: ([^\n]*)/)];
+const cartel = (r) => [r.code, lineaDe(r.err, /BLOCK \[([^\]]+)\]/), lineaDe(r.err, /\nMotivo: ([^\n]*)/), lineaDe(r.err, /\nAlternativa: ([^]*?)\n\n/)];
 const FAMILIAS_2 = ['secretos', 'git'];
 /** La tabla de hoy con cada fila de secretos y git cambiada por `cambio(fila)`. */
 const tablaCon2 = (cambio) => JSON.stringify({ ...TABLA_DE_HOY, rules: TABLA_DE_HOY.rules.map((r) => (FAMILIAS_2.includes(r.family) ? { ...r, ...cambio(r) } : r)) });
