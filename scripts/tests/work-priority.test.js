@@ -14,6 +14,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 // la misma ruta en cualquier forma: en Windows el cartel la escribe con / y node la arma con \
 const { slashPath, slashText } = require('./lib/path-forms.js');
 
@@ -87,7 +88,7 @@ function casa({ vivas = [], muertas = [] } = {}) {
   const home = tmp('wp-casa-');
   const dir = path.join(home, '.claude', 'sessions');
   fs.mkdirSync(dir, { recursive: true });
-  const muerto = spawnSync(process.execPath, ['-e', '']).pid;
+  const muerto = deadPid();
   for (const sid of vivas) fs.writeFileSync(path.join(dir, `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name: sid, nameSource: 'user', status: 'idle', cwd: home }));
   for (const sid of muertas) fs.writeFileSync(path.join(dir, `${sid}.json`), JSON.stringify({ pid: muerto, sessionId: sid, name: sid, nameSource: 'user', status: 'idle', cwd: home }));
   return home;

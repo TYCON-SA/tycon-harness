@@ -163,7 +163,8 @@ El aviso por Telegram de la **evidencia DoD** que mide el nocturno: compara el s
 Los guiones de los productos salen del núcleo el 15/1/2027. Su lugar es el paquete de productos del perfil del equipo,
 como plantillas que el pipeline de cada producto suma al artefacto `arnes-ci`. Hasta esa fecha la copia del núcleo sigue
 entera, para no romper un pipeline que todavía no cambió, y en cada ejecución de Azure avisa por la salida de errores que
-se va (callada si el pipeline ya trae la copia del perfil). Desde esa fecha, la prueba frena mientras quede uno.
+se va (callada si el pipeline ya trae la copia del perfil). `release-notes.sh` no avisa: los pipelines de backend juntan
+sus dos salidas y el aviso quedaría publicado en la nota de versión. Desde esa fecha, la prueba frena mientras quede uno.
 `check-plugin-manifests.js` no está en la lista: un paquete lo corre además como control en la máquina de cada dev. Lo
 que ese día hay que tocar además de sacarlos (pruebas, casos del banco, guías) está en su lista `ON_RETIRE`.
 

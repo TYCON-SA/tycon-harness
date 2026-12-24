@@ -55,6 +55,13 @@ const PRE_PUSH_SUITES = [
   'scripts/tests/git-language.test.js',
   'scripts/tests/test-house.test.js',
   'scripts/tests/no-hardcoded-paths.test.js',
+  'scripts/tests/nightly-sources.test.js',
+  'scripts/tests/hidden-window.test.js',
+  'scripts/tests/human-words.test.js',
+  'scripts/tests/repo-papers.test.js',
+  'scripts/tests/home-command.test.js',
+  'scripts/tests/platform-texts.test.js',
+  'scripts/tests/brakes-path-shape.test.js',
 ];
 
 /** Carpetas de `scripts/tests/` que el código del banco lee: nada de adentro se saltea. */

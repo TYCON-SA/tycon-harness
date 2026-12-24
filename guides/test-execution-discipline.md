@@ -171,7 +171,15 @@ sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frena
   toca cómo corren las pruebas, no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de
   `main`. Sale 0 en verde; si ninguna suite nombra lo tocado, sale «sin pruebas» y no guarda: falta la prueba de lo
   cambiado. El costo: un rojo de una suite lejana aparece en el pedido (unos 30 minutos) y no antes. `--lane --all`
-  corre la rama entera, sin tope. `--lane` no va con `--budget` ni con `--pre-push`.
+  corre la rama entera, sin tope. `--lane` no va con `--budget` ni con `--pre-push`. Avisa también, en menos de un
+  segundo y sin cambiar el resultado, si a un freno que trae la rama le falta su caso de Windows en el banco: en la CI
+  del pedido eso es rojo.
+
+- **El commit que sólo suma la constancia del dueño, en la CI del pedido.** Si la punta anterior salió entera en verde,
+  no repite lo que ya salió verde sobre el mismo código: el banco de la base hereda su verde, `checks` corre la firma y
+  lo que mira los commits, y el análisis de calidad no corre otra vez. Ante cualquier duda corre todo. Si main avanzó
+  entre las dos ejecuciones, lo que se saltea no se repite sobre la mezcla nueva: es a propósito, porque la cola de
+  merge lo corre todo contra el main de ese momento.
 
 - **Cuántas a la vez.** El portón (`test-gate.sh`) y las portables corren `min(núcleos menos dos, núcleos menos la
   carga de 1 min)` suites a la vez, nunca menos de cuatro (o de núcleos menos dos en una máquina chica). La carga se mide

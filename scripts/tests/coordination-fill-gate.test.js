@@ -28,7 +28,7 @@ const iso = (ms) => new Date(ms).toISOString();
 const COORD = 'coord-sid-1';
 const REMOTE = 'https://github.com/acme/repo.git';
 const POSIX_PERMS = { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) ? 'permisos POSIX' : false };
-const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
+const { deadPid } = require('./lib/dead-process.js');
 
 function git(cwd, ...args) {
   const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, encoding: 'utf8' });
