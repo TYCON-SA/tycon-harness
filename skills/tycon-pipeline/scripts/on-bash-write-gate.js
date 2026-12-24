@@ -802,7 +802,8 @@ function handleCarrilEHistoria(event, opts = {}) {
       // (en Windows la carpeta del comando, con barras normales: si no, sus `..` no se colapsan)
       const cwdB = enWindows ? String(cwd).replace(/\\/g, '/') : cwd;
       const conCarpeta = [
-        ...piezas.filter((x) => x && !/^[/~$`]/.test(x)).map((x) => `${cwdB}/${x}`),
+        // (en Windows `C:/…` y `C:\…` ya son absolutas)
+        ...piezas.filter((x) => x && !/^[/~$`]/.test(x) && !(enWindows && /^[a-z]:[\\/]/i.test(x))).map((x) => `${cwdB}/${x}`),
         ...piezas.filter((x) => /^\$\{?PWD\b/.test(x)).map((x) => x.replace(/^\$\{PWD\}|^\$PWD\b/, cwdB)),
       ].map((x) => colapsar(x.replace(/\/{2,}/g, '/')));
       let frena = casaConNombre || [...piezas, ...conCarpeta].some(nombraZona) || piezas.some((x) => cuerposDe(x).some(nombraCasa))

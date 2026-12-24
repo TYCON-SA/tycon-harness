@@ -1321,3 +1321,18 @@ test('T52 FuncionQueCorreSusArgumentos_LaLlamadaEsComando — con un shell, con 
     `function f { eval "$1"; }; f 'rm ${H}'`, `function f() { $@; }; f rm ${H}`]) frena(c, cmd);
   for (const cmd of [`f() { echo "$1"; }; f 'rm ${H}'`, `f() { bash -c "$1"; }; f ls`, `f() { grep -n "$1" README.md; }; f 'rm ${H}'`]) pasa(c, cmd);
 });
+
+// T53 RenglonPartido_LaBarraDelFinNoEsUnaPalabra
+// 🔴 Falla con: tomar la `\` que parte un comando en dos renglones como una palabra más. Bash une los renglones y
+//    ningún programa la recibe: así lee bien la ruta en Windows. Entre comillas sí es una palabra.
+test('T53 RenglonPartido_LaBarraDelFinNoEsUnaPalabra — lee bien la ruta en Windows; entre comillas sigue contando', () => {
+  const { destinosBorrados } = require(GATE);
+  const raws = (cmd) => destinosBorrados(cmd).map((d) => d.raw);
+  assert.deepStrictEqual(raws('rm a.txt \\\n  b.txt'), ['a.txt', 'b.txt']);
+  assert.deepStrictEqual(raws('rm -rf dist \\\n  && npm run build'), ['dist']);
+  assert.deepStrictEqual(raws('rm -rf dist \\\n  ; ls'), ['dist']);
+  assert.deepStrictEqual(raws("rm -rf '\\'"), ['\\']);
+  const c = corral();
+  for (const cmd of [`rm README.md \\\n  ${H}`, `rm -f ${H} \\\n  && ls`, `mv README.md \\\n  ${H}`]) frena(c, cmd);
+  for (const cmd of ['rm -f notas.txt \\\n  && ls', 'mv README.md \\\n  notas.txt']) pasa(c, cmd);
+});
