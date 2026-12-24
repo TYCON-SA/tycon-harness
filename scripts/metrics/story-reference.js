@@ -31,7 +31,6 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
 const { resolverNocturno } = require(path.join(__dirname, 'author-concentration.js'));
 
 const DIAS = 28;
@@ -50,7 +49,7 @@ const SQUASH = /^Merged PR \d+:|\(#\d+\)\s*$/;
 const VERSION = /\(\s*v?\d+\.\d+\.\d+/g;   // «(4.1.2)» es una versión, no una historia
 
 const isoDia = (d) => d.toISOString().slice(0, 10);
-function hoy(today) { return today || readEnv('TYCON_TODAY', { where: 'scripts/metrics/story-reference.js' }) || isoDia(new Date()); }
+function hoy(today) { return today || process.env.TYCON_TODAY || isoDia(new Date()); }
 function ventana(today) {
   const hasta = hoy(today);
   const d = new Date(`${hasta}T00:00:00Z`);

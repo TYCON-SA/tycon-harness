@@ -87,7 +87,6 @@ const RAIZ = path.resolve(__dirname, '..', '..', '..');
 const M = require(path.join(RAIZ, 'scripts', 'metrics', 'sdlc-stage-metrics.js'));
 const { writeAtomic } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'state.js'));
 const FO = require(path.join(RAIZ, 'scripts', 'lib', 'followup-of.js'));
-const { readEnv } = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
 const { readOptions } = require(path.join(RAIZ, 'scripts', 'lib', 'cli-options.js'));
 const { esEvidenciaDeCierre } = require(path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js'));
 const SKILLS = require(path.join(RAIZ, 'scripts', 'lib', 'skills-dir.js')).resolveSkillsDirs().skills;
@@ -339,7 +338,7 @@ function archivosDeEvidencia(repo) {
 // ── la foto de un repo ───────────────────────────────────────────────────────────────────────
 
 function hoyUTC() {
-  const h = readEnv('TYCON_TODAY', { where: 'scripts/nightly/projects/snapshot.js' });
+  const h = process.env.TYCON_TODAY;
   if (h && /^\d{4}-\d{2}-\d{2}$/.test(h)) return h;
   return new Date().toISOString().slice(0, 10);
 }

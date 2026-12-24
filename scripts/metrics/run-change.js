@@ -171,36 +171,6 @@ function leerJsonl(f) {
   } catch { return []; }
 }
 
-/**
- * Las carpetas de las escrituras por consola: `console-writes/` y, mientras dure el renombre, la
- * de su nombre viejo, que sale del mapa. Una sesión abierta con el código anterior sigue anotando en la vieja, y la
- * migración copia la vieja UNA vez: leer sólo la nueva perdería lo que esa sesión anote después. Sin el mapa (copia
- * pública), sólo la nueva.
- */
-function carpetasDeConsola(estadoDir) {
-  const out = [path.join(estadoDir, 'console-writes')];
-  try {
-    const lib = require('../lib/legacy-names.js');
-    const vieja = lib.oldPathOf(path.join(stateDirOf(os.homedir()), 'console-writes'));
-    if (vieja) out.push(path.join(estadoDir, path.basename(vieja)));
-  } catch { /* sin la biblioteca o sin el mapa: sólo la nueva */ }
-  return out;
-}
-/** Las líneas de `<carpeta>/<archivo>` de todas las carpetas, sin repetir (la migración copia las mismas líneas). */
-function leerUnion(dirs, archivo) {
-  const vistas = new Set();
-  const out = [];
-  for (const d of dirs) {
-    for (const e of leerJsonl(path.join(d, archivo))) {
-      const k = JSON.stringify(e);
-      if (vistas.has(k)) continue;
-      vistas.add(k);
-      out.push(e);
-    }
-  }
-  return out;
-}
-
 function enVentana(ts, v) { const t = Date.parse(ts || ''); return Number.isFinite(t) && t >= v.desde && t <= v.hasta; }
 
 function adentro(top, ruta) { const rel = path.relative(top, real(ruta)); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); }
@@ -529,27 +499,25 @@ function armar({ volcado, estado }) {
   for (const f of Array.isArray(m.filesTouched) ? m.filesTouched : []) if (path.isAbsolute(String(f))) sumar(raizDe(f, cache), 'herramientas', false);
   const sid = String(m.sessionId || '');
   const estadoDir = estado || path.join(stateDirOf(os.homedir()));
-  const consola = carpetasDeConsola(estadoDir);
+  const eventos = path.join(estadoDir, 'file-events');
+  const consola = path.join(estadoDir, 'console-writes');
   if (sid) {
-    for (const e of leerJsonl(path.join(estadoDir, 'file-events', `${sid}.jsonl`))) if (e.path && enVentana(e.ts, v)) sumar(raizDe(e.path, cache), 'herramientas', false);
-    for (const e of leerUnion(consola, `${sid}.jsonl`)) if (e.path && enVentana(e.ts, v)) sumar(raizDe(e.path, cache), 'consola', false);
+    for (const e of leerJsonl(path.join(eventos, `${sid}.jsonl`))) if (e.path && enVentana(e.ts, v)) sumar(raizDe(e.path, cache), 'herramientas', false);
+    for (const e of leerJsonl(path.join(consola, `${sid}.jsonl`))) if (e.path && enVentana(e.ts, v)) sumar(raizDe(e.path, cache), 'consola', false);
   }
 
   // Otras sesiones que escribieron en estas copias dentro de la ventana. Sin sesión propia no se puede
   // distinguir la de la corrida de las demás: se declara y no se cuenta (contarlas daría un aviso falso).
   const otras = new Map();
   const otrasMotivo = sid ? null : 'el registro no trae sesión: no se puede saber si otra sesión escribió en esta copia';
-  for (const dirs of [[path.join(estadoDir, 'file-events')], consola]) {
-    const fs2 = new Set();
-    for (const dir of dirs) {
-      try { for (const x of fs.readdirSync(dir)) if (x.endsWith('.jsonl')) fs2.add(x); } catch { /* sin carpeta */ }
-    }
-    for (const f of fs2) {
+  for (const dir of [eventos, consola]) {
+    let archivos = [];
+    try { archivos = fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl')); } catch { /* sin carpeta */ }
+    for (const f of archivos) {
       const otraSid = f.replace(/\.jsonl$/, '');
       if (otraSid === sid) continue;
-      const recientes = dirs.filter((dir) => { try { return fs.statSync(path.join(dir, f)).mtimeMs >= v.desde; } catch { return false; } });
-      if (!recientes.length) continue;
-      for (const e of leerUnion(recientes, f)) {
+      try { if (!(fs.statSync(path.join(dir, f)).mtimeMs >= v.desde)) continue; } catch { continue; }
+      for (const e of leerJsonl(path.join(dir, f))) {
         if (!e.path || !enVentana(e.ts, v)) continue;
         for (const top of repos.keys()) if (adentro(top, e.path)) { const s = otras.get(top) || new Set(); s.add(otraSid); otras.set(top, s); }
       }
@@ -662,6 +630,5 @@ function main(argv) {
 module.exports = { armar, numstat, rutaDeSalida, atribuir, ventanasDelHilo, CREA_COMMIT, TOPE_PARTE, TOPE_CORRIDA };
 
 if (require.main === module) {
-  require('../lib/legacy-names.js').aliasArgv('scripts/metrics/run-change.js', { exitCode: 2, prefix: 'cambio-de-corrida: ' });
   process.exit(main(process.argv.slice(2)));
 }

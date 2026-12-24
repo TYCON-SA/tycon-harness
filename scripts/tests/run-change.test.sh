@@ -132,26 +132,14 @@ correr "${V}"
 G2="$(leer "${BASE}/t4v.cambio.json.gz" 'c.repos.length')"
 [ "${G}" = '2|["consola"]|a.js|t4otro repo' ] && [ "${G2}" = 1 ] && ok "T4 el repo donde se escribió por consola entra con por=consola (control: sin la anotación, no entra)" || mal "T4 salió: ${G} · sin anotación: ${G2}"
 
-# ── T4b · mientras dura el renombre se leen las dos carpetas ───────────────────────
-# Una sesión abierta con el código anterior sigue anotando en la carpeta vieja; la que ya migró, en la nueva. Lo de
-# las dos cuenta: la propia (un repo sólo en la nueva, otro sólo en la vieja) y la de otra sesión (sólo en la vieja).
-# El nombre viejo sale del mapa (escrito acá, lo contaría el termómetro). Falla si, en las dos direcciones: leer
-# sólo la nueva → «t4b viejo» no entra y la otra sesión no se cuenta; sólo la vieja (el código anterior) → «t4otro
-# repo» no entra.
-VIEJA="$("${NODE}" -e 'try { const e = require(process.argv[1]).entries.find((x) => x.batch === "D2" && /\/console-writes$/.test(x.new)); process.stdout.write(e ? e.old.split("/").pop() : ""); } catch (_) {}' "${RAIZ}/scripts/lib/renames.json")"
-if [ -z "${VIEJA}" ]; then
-  ok "T4b se saltea: sin el mapa del equipo (copia pública) no hay nombre viejo"
-else
-  OV="${BASE}/t4b viejo"; repo "${OV}"; printf 'x\n' > "${OV}/v.js"
-  mkdir -p "${BASE}/estado/${VIEJA}"
-  anotar "${BASE}/estado/console-writes/${SID}.jsonl" "${OT}/a.js"
-  anotar "${BASE}/estado/${VIEJA}/${SID}.jsonl" "${OV}/v.js"
-  anotar "${BASE}/estado/${VIEJA}/otra-sesion.jsonl" "${R}/z.js"
-  correr "${V}"
-  G="$(leer "${BASE}/t4v.cambio.json.gz" '[c.repos.length, c.repos.filter(r=>!r.principal).map(r=>r.nombre).sort().join(","), c.repos.find(r=>r.principal).otras_sesiones].join("|")')"
-  [ "${G}" = '3|t4b viejo,t4otro repo|1' ] && ok "T4b las dos carpetas cuentan: la propia (una en cada una) y la de otra sesión" || mal "T4b salió: ${G}"
-  rm -rf "${BASE}/estado/${VIEJA}" "${BASE}/estado/console-writes/${SID}.jsonl"
-fi
+# ── T4b · otra sesión que escribió por consola en la misma copia ───────────────────────
+# Falla si las otras sesiones se cuentan sólo por las herramientas (file-events) y no por la consola.
+anotar "${BASE}/estado/console-writes/${SID}.jsonl" "${OT}/a.js"
+anotar "${BASE}/estado/console-writes/otra-sesion.jsonl" "${R}/z.js"
+correr "${V}"
+G="$(leer "${BASE}/t4v.cambio.json.gz" '[c.repos.length, c.repos.filter(r=>!r.principal).map(r=>r.nombre).sort().join(","), c.repos.find(r=>r.principal).otras_sesiones].join("|")')"
+[ "${G}" = '2|t4otro repo|1' ] && ok "T4b lo de otra sesión por consola cuenta como otra sesión" || mal "T4b salió: ${G}"
+rm -f "${BASE}/estado/console-writes/otra-sesion.jsonl" "${BASE}/estado/console-writes/${SID}.jsonl"
 
 # ── T5 · la clave y la ruta salen tapadas; sin el saneado no se publica ────────────────────────────
 # falla si: guardar el diff crudo → la clave sale. Mutación: no pasar el parche por sanear → rojo;
@@ -166,9 +154,8 @@ else
   G="$(leer "${BASE}/t5v.cambio.json.gz" 'const p=c.repos[0].sin_commitear[0]; [p.ruta, /appsettings/.test(p.parche), /<oculto>|<ruta>/.test(p.parche)].join("|")')"
   [ "${G}" = "appsettings.json|true|true" ] && ok "T5 el parche existe y trae la clave y la ruta tapadas" || mal "T5 salió: ${G}"
 fi
-# La copia lleva scripts/lib/legacy-names.js (la carga al arrancar y vive siempre al lado); falta sólo tokens-digest.js.
-mkdir -p "${BASE}/copia/scripts/metrics" "${BASE}/copia/scripts/lib" && cp "${GUION}" "${BASE}/copia/scripts/metrics/"
-cp "${RAIZ}/scripts/lib/legacy-names.js" "${BASE}/copia/scripts/lib/"
+# A la copia le falta tokens-digest.js.
+mkdir -p "${BASE}/copia/scripts/metrics" && cp "${GUION}" "${BASE}/copia/scripts/metrics/"
 "${NODE}" "${BASE}/copia/scripts/metrics/run-change.js" --dump "${V}" --state "${BASE}/estado" --output "${BASE}/t5sin.cambio.json.gz" > "${BASE}/out" 2> "${BASE}/err"; rc=$?
 G="$(leer "${BASE}/t5sin.cambio.json.gz" '[c.estado, /tokens-digest/.test(c.motivo||""), !JSON.stringify(c).includes("Password")].join("|")' 2>&1)"
 [ "${rc}" = 0 ] && [ "${G}" = "no_publicado|true|true" ] && ok "T5 sin tokens-digest.js: no_publicado, con el motivo y sin parches" || mal "T5 sin saneado (rc=${rc}): ${G}"

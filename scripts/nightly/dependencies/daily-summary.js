@@ -1859,8 +1859,6 @@ function main(argv) {
 
 if (require.main === module) {
   let codigo;
-  // Los nombres viejos (subcomandos, opciones y el valor de la fuente) siguen andando hasta el retiro
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dependencies/daily-summary.js', { exitCode: 2 });
   try { codigo = main(process.argv.slice(2)); } catch (e) { console.error(`🔴 resumen-diario: error inesperado del guion: ${recortar((e && e.message) || String(e), 200)}`); codigo = 1; }
   process.exit(codigo);
 }

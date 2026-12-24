@@ -61,18 +61,15 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 // El archivo de deuda con su nombre nuevo o el de antes lo sabe scripts/ci/legacy-files.js. Se carga SI ESTÁ, por su
-// ruta: los laboratorios copian este guion sin scripts/ci. Ahí lo resuelve la biblioteca de nombres con el mapa (los dos
-// nombres y el choque, igual); sin la biblioteca tampoco, vale el nombre nuevo solo, que es el de siempre afuera.
+// ruta: los laboratorios copian este guion sin scripts/ci. Ahí vale el nombre nuevo solo.
 const { resolveDebtFile, LegacyFilesError } = (() => {
   const f = path.join(__dirname, '..', '..', 'ci', 'legacy-files.js');
   if (fs.existsSync(f)) return require(f);
-  let lib = null;
-  try { lib = require('../../lib/legacy-names.js'); } catch { /* sin la biblioteca */ }
-  const resolve = (repo, nu, where) => {
-    const abs = lib ? lib.resolveFile(path.join(repo, nu), { root: repo, where }) : path.join(repo, nu);
-    return { name: path.relative(repo, abs), abs, exists: fs.existsSync(abs) };
+  const resolve = (repo, name) => {
+    const abs = path.join(repo, name);
+    return { name, abs, exists: fs.existsSync(abs) };
   };
-  return { resolveDebtFile: resolve, LegacyFilesError: lib ? lib.LegacyNamesError : class extends Error {} };
+  return { resolveDebtFile: resolve, LegacyFilesError: class extends Error {} };
 })();
 const { spawnSync } = require('child_process');
 const cycle = require('../findings/cycle.js');
@@ -2188,8 +2185,6 @@ function main() {
 // un error. `main` acá es sincrónica y no deja manejadores abiertos, así que con `exitCode` el
 // proceso termina solo, cuando terminó de escribir.
 if (require.main === module) {
-  // Los nombres viejos (subcomandos y opciones en castellano) siguen andando hasta el retiro
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dependencies/nightly-dependencies.js', { exitCode: 2, prefix: 'error: ' });
   process.exitCode = main();
 }
 // Lo que sigue a `parseArgs` lo reusa `work-items.js`: la ficha se lee y se

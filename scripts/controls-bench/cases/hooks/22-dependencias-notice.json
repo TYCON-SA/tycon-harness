@@ -323,37 +323,6 @@
           }
         },
         {
-          "id": "counts-cards-still-in-the-old-folder-published",
-          "type": "must-emit",
-          "__doc": "🔴 Story 8.9, tanda F (AC 57): el verde falso que la mudanza podía fabricar. Una copia cuyo `origin/main` todavía tiene las fichas en la carpeta de antes (una copia atrasada, una rama sin mergear) no encuentra la carpeta nueva; si el aviso mirara sólo ahí, diría «✅ no hay nada esperando decisión» con un hallazgo esperando. Busca primero en la nueva y, si no está, en la vieja. El nombre de la vieja NO está escrito en el aviso: sale del mapa de renombres que tiene al lado (la entrada `kind: folder` cuyo `new` es `inbox/dependencies`). Por eso el mapa de este caso es de juguete y nombra una carpeta inventada: si el aviso encuentra la ficha, leyó el mapa. La ficha se borra del disco después de publicarla. Rojo previo: el aviso que sólo conoce la carpeta nueva imprime el ✅.",
-          "setup": [
-            "git init -q --bare origin.git && git clone -q origin.git tcg 2>/dev/null && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard/dependencias tcg/old-queue/pending",
-            "cd tcg && node -e \"const f=require('fs');const d=new Date().toISOString().slice(0,10);f.writeFileSync('.dashboard/dependencias/dependencias-'+d+'.json',JSON.stringify({fecha:d,corrida_completa:true,no_medidos:[],hallazgos:[],pedidos:{simulado:false,creados:[],fallidos:[]},resumen:{message_id:6,motivo:null},cruce:{consultado:true,motivo:null,cerrados_vivos:[],no_leidos:[],huerfanos:[]}}))\" && printf 'id: iii99999\\npaquete: pkgenlavieja\\nseveridad: high\\nnoches: 4\\n' > old-queue/pending/iii99999.yaml && git add .dashboard old-queue && git -c user.email=b@b -c user.name=b commit -qm noche && git push -q origin HEAD:refs/heads/main 2>/dev/null && git fetch -q origin && rm -rf old-queue",
-            "cp $TCG/scripts/hooks/dependencies-notice.js tcg/scripts/hooks/ && printf '{\"entries\":[{\"kind\":\"folder\",\"old\":\"old-queue\",\"new\":\"inbox/dependencies\"}]}' > tcg/scripts/lib/renames.json"
-          ],
-          "env": { "TYCON_DEPS_OUT": "", "TYCON_DEPS_PENDING": "", "TYCON_WATCHER_OUT": "" },
-          "stdin": { "source": "startup" },
-          "expect": {
-            "stdout_re": ["1 hallazgo\\(s\\) esperando decisión — pkgenlavieja \\[high\\], 4 noche"],
-            "stdout_not_re": ["no hay nada esperando", "disco"]
-          }
-        },
-        {
-          "id": "counts-cards-still-in-the-old-folder-on-disk",
-          "type": "must-emit",
-          "__doc": "Story 8.9, tanda F (AC 57). La misma lectura doble, del lado del disco: una copia sin `origin/main` con las fichas todavía en la carpeta de antes. Cuenta el hallazgo y dice que leyó el disco, como siempre. Rojo previo: el aviso que sólo conoce la carpeta nueva imprime «no hay nada esperando decisión».",
-          "setup": [
-            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard/dependencias tcg/old-queue/pending && cp $TCG/scripts/hooks/dependencies-notice.js tcg/scripts/hooks/ && printf '{\"entries\":[{\"kind\":\"folder\",\"old\":\"old-queue\",\"new\":\"inbox/dependencies\"}]}' > tcg/scripts/lib/renames.json",
-            "cd tcg && node -e \"const f=require('fs');const d=new Date().toISOString().slice(0,10);f.writeFileSync('.dashboard/dependencias/dependencias-'+d+'.json',JSON.stringify({fecha:d,corrida_completa:true,no_medidos:[],hallazgos:[],pedidos:{simulado:false,creados:[],fallidos:[]},resumen:{message_id:6,motivo:null},cruce:{consultado:true,motivo:null,cerrados_vivos:[],no_leidos:[],huerfanos:[]}}))\" && printf 'id: jjj00000\\npaquete: pkgviejoendisco\\nseveridad: critical\\nnoches: 3\\n' > old-queue/pending/jjj00000.yaml"
-          ],
-          "env": { "TYCON_DEPS_OUT": "", "TYCON_DEPS_PENDING": "", "TYCON_WATCHER_OUT": "", "GIT_CEILING_DIRECTORIES": "${FIXTURE}" },
-          "stdin": { "source": "startup" },
-          "expect": {
-            "stdout_re": ["1 hallazgo\\(s\\) esperando decisión — pkgviejoendisco \\[critical\\], 3 noche", "leído del disco, no de lo publicado"],
-            "stdout_not_re": ["no hay nada esperando"]
-          }
-        },
-        {
           "id": "new-folder-wins-over-the-old-one",
           "type": "must-emit",
           "__doc": "Story 8.9, tanda F (AC 57). La vieja es el respaldo, no una segunda cola: si la carpeta nueva está, se lee ésa y la vieja no se mira, aunque tenga fichas (un resto que quedó de antes de mudar). Sumar las dos contaría dos veces lo mismo. Rojo previo: el aviso de antes de la tanda cuenta la de la carpeta vieja.",
