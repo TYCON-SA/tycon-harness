@@ -226,6 +226,13 @@ function unifiedCheckout(repo) {
  * ¿El repo de mantenimiento adelgazado? Lo dice su lista de lo que repite del público, leída del commit `commit` (el de
  * antes de lo que se mira), no del disco: una marca que llega con el mismo cambio no apaga el freno.
  */
+/**
+ * La misma marca, leída del disco: sólo dice DÓNDE buscar (el árbol armado trae las dos fuentes en su raíz, aunque no
+ * esté commiteado). Nunca decide si un freno mira o no: eso lo hace `thinLayout`.
+ */
+function thinMarkOnDisk(repo) {
+  try { return JSON.parse(fs.readFileSync(path.join(repo, '.tycon', 'internal-forms.json'), 'utf8')).layout === 'thin'; } catch { return false; }
+}
 function thinLayout(repo, commit = 'HEAD') {
   if (!commit) return false;
   try {
@@ -727,7 +734,7 @@ function main() {
 if (require.main === module) process.exitCode = main();
 
 module.exports = {
-  parseArgs, netNew, parseChanges, reglaQueSeDice, nombresPegados, thinLayout,
+  parseArgs, netNew, parseChanges, reglaQueSeDice, nombresPegados, thinLayout, thinMarkOnDisk,
   // las dos preguntas del modo de la forma publicada, para poder hacerlas sueltas en las pruebas
   isPublishedForm, isTeamMachine,
   // el freno de nombres en castellano (spanish-names.js) y la capa del instalador leen los repos con lo mismo

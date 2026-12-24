@@ -1456,7 +1456,7 @@ const ignoresOldFolder = (rel, line, e) => e.kind === 'folder' && path.posix.bas
 /** ¿Las dos fuentes viven en esta raíz? El repo unido con el perfil del equipo, o el adelgazado con el público encima
  * (el árbol que arma el portón), que puede venir sin el perfil. */
 function bothSourcesHere(repo) {
-  return nn.unifiedCheckout(repo) || (nn.thinLayout(repo) && require('../lib/canonical-path.js').isSingleRepo(repo));
+  return nn.unifiedCheckout(repo) || (nn.thinMarkOnDisk(repo) && require('../lib/canonical-path.js').isSingleRepo(repo));
 }
 function staleMentions(args) {
   const legacy = require('../lib/legacy-names.js');
