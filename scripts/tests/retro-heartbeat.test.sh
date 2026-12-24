@@ -108,8 +108,9 @@ ARCH1="${OUT1}/metrics-${HOY}-proyecto-9.9-${SHA1:0:7}.json"
 if [ "${RC}" = "0" ] && [ -f "${ARCH1}" ]; then
   ok "T1 escribió ${ARCH1##*/} (exit 0, ${MS} ms)"
   # el tope mide que el latido no se vuelva lento; con la máquina cargada sólo arrancar node tarda varias veces más sin
-  # que nada esté roto: crece con la carga de un minuto por núcleo, hasta 4 veces (T-1243). Holgada, 2 s como siempre.
-  TOPE1="$(node -e 'const os = require("os"); const n = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length; console.log(Math.round(2000 * Math.min(4, Math.max(1, os.loadavg()[0] / (n || 1)))))')"
+  # que nada esté roto: crece con la carga por núcleo, hasta 4 veces (T-1243), con la cuenta de scripts/tests/lib/time-budget.js
+  # (en Windows, donde no hay carga de un minuto, la mide). Holgada, 2 s como siempre.
+  TOPE1="$(node -e 'console.log(Math.round(2000 * require(process.argv[1]).factorDeCarga()))' "${RAIZ}/scripts/tests/lib/time-budget.js")"
   [ "${MS}" -lt "${TOPE1}" ] && ok "T1 a tiempo (${MS} ms, tope ${TOPE1} ms)" || bad "T1 tardó" "${MS} ms (tope ${TOPE1} ms)"
   [ "$(slash_text < "${BASE}/stdout")" = "${ARCH1}" ] && ok "T1 imprime la ruta escrita" || bad "T1 stdout" "$(cat "${BASE}/stdout")"
   V="$(campo "${ARCH1}" 'd.metrics.advisor_rerun_loop_iterations.value')"
