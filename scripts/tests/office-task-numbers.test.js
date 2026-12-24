@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 // una ruta de Windows en NODE_OPTIONS va con `/`: node lee la `\` como escape
 const { shellPath } = require('./lib/shell-path.js');
 
@@ -878,8 +879,8 @@ test('T63 Quitar_SinTokenUOtroOrigen_NoBorra — @story-8.198 @ac-61', async () 
   const { stateDir: sdirOf } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
   const sdir = sdirOf(home);
   for (const d of ['active', 'doing', 'sessions']) fs.mkdirSync(path.join(sdir, d), { recursive: true });
-  // un proceso que ya terminó: su pid no tiene a nadie
-  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout.trim();
+  // un número de proceso que no existe: no tiene a nadie
+  const dead = String(deadPid());
   const file = sessionState.pathOf(sdir, 'sid-olvido');
   fs.writeFileSync(file, JSON.stringify(stateFile('sid-olvido', { name: 'Olvido', pid: Number(dead), updatedAt: new Date().toISOString() })));
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '', TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_LINK: '0' };
