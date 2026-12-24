@@ -290,7 +290,9 @@ const VOCABULARIO = Object.freeze({
   // Sin valor, los pone quien abre la sesión. `second_heavy_min_free_pct`: con cuánta memoria libre del sistema, en
   // porcentaje, se da el segundo trabajo pesado: la segunda ejecución grande de pruebas o el segundo lugar al lado de una
   // reserva (scripts/tools/heavy-turn.js); con el orden de siempre, porque cuánto aguanta depende de la máquina. Sin valor,
-  // 40, el piso que decidió el dueño el 12/12 (T-1015); con 100, la máquina queda con un turno.
+  // 40, el piso que decidió el dueño el 12/12 (T-1015); con 100, la máquina queda con un turno. `max_heavy_runs`:
+  // cuántas ejecuciones grandes de pruebas del arnés corren a la vez en la máquina con coordinadora; de la segunda en
+  // adelante, cada una con la memoria libre en ese piso. Con el orden de siempre. Sin valor, 2 (decisión 134 del dueño).
   // `max_stories_in_cycle`: cuántas historias puede tener la coordinadora en el ciclo completo a la vez (de arrancadas a
   // entradas a main); con el tope lleno no arranca ni retoma otra hasta que una entre, y las demás quedan en fila. Con el
   // orden de siempre. Sin valor, 4. `permission_wait_minutes`: cuántos minutos espera el permiso de una sesión de fondo
@@ -319,7 +321,7 @@ const VOCABULARIO = Object.freeze({
   // `pass_min_free_pct`: con cuánta memoria libre del sistema, en porcentaje, la coordinadora da un pase más al lado de
   // otro (el «pase extra»); con el orden de siempre. Sin valor, 40. Al lanzarlo, el pase espera sólo si bajó de 30 %.
   // Sin valor, `max_working` también sale de la memoria: 3 como mínimo y uno cada 5 GB, hasta 20 (`sesionesPorMemoria`).
-  coordination: Object.freeze({ max_working: 'entero:1-20', owner_folder: 'ruta', session_names: 'nombres-de-sesion', second_heavy_min_free_pct: 'entero:1-100', max_stories_in_cycle: 'entero:1-20', permission_wait_minutes: 'entero:1-30', max_awaiting_review: 'entero:1-50', light_list: 'ruta', away_notify: 'opcion:signatures|broken-only|never', pr_keeper_machine: 'texto', max_running_prs: 'entero:1-50', max_passes: 'entero:1-200', pass_min_free_pct: 'entero:1-100' }),
+  coordination: Object.freeze({ max_working: 'entero:1-20', owner_folder: 'ruta', session_names: 'nombres-de-sesion', second_heavy_min_free_pct: 'entero:1-100', max_heavy_runs: 'entero:1-8', max_stories_in_cycle: 'entero:1-20', permission_wait_minutes: 'entero:1-30', max_awaiting_review: 'entero:1-50', light_list: 'ruta', away_notify: 'opcion:signatures|broken-only|never', pr_keeper_machine: 'texto', max_running_prs: 'entero:1-50', max_passes: 'entero:1-200', pass_min_free_pct: 'entero:1-100' }),
   // La oficina de /office. `quiet_minutes`: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que
   // la página diga «sin novedades desde las HH:MM». Sin valor, 15.
   office: Object.freeze({ quiet_minutes: 'entero:1-1440' }),
@@ -685,6 +687,7 @@ const VARIABLES = Object.freeze({
   'coordination.owner_folder': ['TYCON_COORDINATION_OWNER_FOLDER'],
   'coordination.session_names': ['TYCON_COORDINATION_SESSION_NAMES'],
   'coordination.second_heavy_min_free_pct': ['TYCON_COORDINATION_SECOND_HEAVY_MIN_FREE_PCT'],
+  'coordination.max_heavy_runs': ['TYCON_COORDINATION_MAX_HEAVY_RUNS'],
   'coordination.max_stories_in_cycle': ['TYCON_COORDINATION_MAX_STORIES_IN_CYCLE'],
   'coordination.permission_wait_minutes': ['TYCON_COORDINATION_PERMISSION_WAIT_MINUTES'],
   'coordination.max_awaiting_review': ['TYCON_COORDINATION_MAX_AWAITING_REVIEW'],
@@ -1678,8 +1681,8 @@ function sesionesPorMemoria(totalMemory) {
 }
 /**
  * La receta de la coordinadora, según una configuración YA cargada: `{ max_working: { value, origin }, owner_folder:
- * { value, origin }, session_names: { value, origin }, second_heavy_min_free_pct: { value, origin },
- * max_stories_in_cycle: { value, origin }, permission_wait_minutes: { value, origin }, max_passes, pass_min_free_pct }`.
+ * { value, origin }, session_names: { value, origin }, second_heavy_min_free_pct: { value, origin }, max_heavy_runs
+ * (2 sin valor), max_stories_in_cycle: { value, origin }, permission_wait_minutes: { value, origin }, max_passes, pass_min_free_pct }`.
  * Sin valor, el tope de sesiones sale de la memoria total (`totalMemory`, en bytes: `sesionesPorMemoria`, con origen
  * `auto` cuando pasa del 3 de fábrica), el tope de pases es null (lo calcula heavy-turn.js `passLimit`), el piso del pase
  * extra 40, y lo demás como sigue: la
@@ -1696,7 +1699,7 @@ function coordinacion(config, { totalMemory = os.totalmem() } = {}) {
   const auto = sesionesPorMemoria(totalMemory);
   const tope = con('max_working', 3);
   const maxWorking = tope.origin === 'sin-valor' && auto > 3 ? { value: auto, origin: 'auto' } : tope;
-  return { max_working: maxWorking, max_passes: con('max_passes', null), pass_min_free_pct: con('pass_min_free_pct', 40), owner_folder: con('owner_folder', null), session_names: con('session_names', null), second_heavy_min_free_pct: con('second_heavy_min_free_pct', 40), max_stories_in_cycle: con('max_stories_in_cycle', 4), permission_wait_minutes: con('permission_wait_minutes', 10),
+  return { max_working: maxWorking, max_passes: con('max_passes', null), pass_min_free_pct: con('pass_min_free_pct', 40), owner_folder: con('owner_folder', null), session_names: con('session_names', null), second_heavy_min_free_pct: con('second_heavy_min_free_pct', 40), max_heavy_runs: con('max_heavy_runs', 2), max_stories_in_cycle: con('max_stories_in_cycle', 4), permission_wait_minutes: con('permission_wait_minutes', 10),
     max_awaiting_review: con('max_awaiting_review', 8), light_list: con('light_list', null), away_notify: con('away_notify', 'signatures'), pr_keeper_machine: con('pr_keeper_machine', null) };
 }
 /**

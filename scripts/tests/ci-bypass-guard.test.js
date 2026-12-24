@@ -227,6 +227,10 @@ const LECTURAS_AZ = [
   // el mensaje armado con la receta de siempre sólo nombra el comando
   "git commit -m \"$(cat <<'EOF'\naz repos policy delete --id 1\nEOF\n)\"",
   "gh pr create --title x --body \"$(cat <<'EOF'\naz repos pr update --id 1 --bypass-policy true\nEOF\n)\"",
+  // T-2179: las dos direcciones de la lista, enteras entre comillas: el `?` de la consulta no es un comodín
+  "az rest --method post --uri 'https://dev.azure.com/acme/Proj/_apis/pipelines/42/preview?api-version=7.1' --body '{\"previewRun\": true}'",
+  'az rest --method post --uri "https://dev.azure.com/acme/Proj/_apis/pipelines/42/preview?api-version=7.1" --body \'{}\'',
+  "az rest -m patch -u 'https://dev.azure.com/acme/Proj/_apis/wit/workitems/12?api-version=7.1' --body '[{\"op\":\"add\"}]'",
 ];
 
 test('T7 AzSinBypass_Pasan @story-8.241 @ac-9', () => {
@@ -287,6 +291,15 @@ const ESCONDIDOS = [
   'gh api $M repos/o/r/pulls/5/merge',
   'gh api -X PUT repos/o/r/$X/merge',
   'gh api -X PUT repos/o/r/pulls/$N/merge',
+  // T-2179: fuera de las dos direcciones de la lista, o sin comillas enteras, el `?` sigue contando como armado
+  'az rest --method post --uri https://dev.azure.com/acme/Proj/_apis/pipelines/42/preview?api-version=7.1',
+  "az rest --method post --uri='https://dev.azure.com/acme/Proj/_apis/pipelines/42/preview?api-version=7.1'",
+  "Z=x; az rest --method post --uri \"$Z\" --headers 'https://dev.azure.com/acme/Proj/_apis/pipelines/42/preview?api-version=7.1'",
+  'az rest --method post --uri "https://dev.azure.com/acme/Proj/_apis/pipelines/42/preview?api-version=7.1$Z"',
+  "az rest --method post --uri 'https://dev.azure.com/acme/Proj/_apis/git/repositories/r/pushes?api-version=7.1' --body '{}'",
+  "az rest --method post --uri 'https://dev.azure.com/acme/Proj/_apis/git/repositories/r/refs?api-version=7.1' --body '{}'",
+  "az rest --method post --uri 'https://dev.azure.com/acme/Proj/_apis/pipelines/approvals?api-version=7.1' --body '{}'",
+  "az rest --method post --uri 'https://dev.azure.com/acme/Proj/_apis/pipelines/42/runs?api-version=7.1' --body '{}'",
 ];
 
 test('T8 Escondido_FrenaSinVentana @story-8.241 @ac-4', (t) => {

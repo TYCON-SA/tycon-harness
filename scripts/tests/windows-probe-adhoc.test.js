@@ -68,3 +68,37 @@ test('T2 Sondas_SinDatos_NoLlegan — sin «datos» el chequeo previo frena: la 
   assert.strictEqual(r.status, 2, r.dice);
   assert.match(r.dice, /falta "datos"/);
 });
+
+test('T3 SondaDelAgente_CorreEnElRepoDeJuguete — no en la carpeta del ensayo, que puede ser una rama con cambios (T-2172)', (t) => {
+  // 🔴 mutación: sacar el `cwd: repo` de `arregloComoElAgente` en waiver-probe.js.
+  // Parada en una rama con un archivo guardado contra main que la lista no nombra, la sonda del agente frena antes de la
+  // firma, y el candado queda sin medir: así salió el ensayo de Windows de una rama. En el repo de juguete llega.
+  const lab = laboratorio(t);
+  const fecha = '2026-01-01T00:00:00Z';
+  const env = { ...process.env, GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha };
+  const git = (...a) => spawnSync('git', ['-C', lab.repo, '-c', 'maintenance.auto=false', '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', ...a], { encoding: 'utf8', env });
+  git('branch', '-M', 'main');
+  // con un remoto que tiene main, como el clon del ensayo: sin remoto no hay contra qué medir la rama
+  const remoto = path.join(path.dirname(lab.repo), 'remoto.git');
+  spawnSync('git', ['init', '-q', '--bare', remoto], { encoding: 'utf8', env });
+  git('remote', 'add', 'origin', remoto);
+  git('push', '-q', 'origin', 'main');
+  git('checkout', '-q', '-b', 'pedido');
+  fs.writeFileSync(path.join(lab.repo, 'otro.txt'), 'otro\n');
+  git('add', '.');
+  git('commit', '-qm', 'un cambio de la rama');
+  const { ADHOC_SONDAS, arregloComoElAgente } = require(PROBE);
+  const enLaRama = chequeoPrevio(lab, ADHOC_SONDAS.agente);
+  assert.notStrictEqual(enLaRama.status, 0, `en una rama con cambios, la sonda llegó a la firma: esta prueba no mide nada\n${enLaRama.dice.slice(0, 400)}`);
+  assert.match(enLaRama.dice, /no nombra/, enLaRama.dice.slice(0, 400));
+  // la sonda del agente corre en el repo que se le da, no en la carpeta del proceso
+  const L = require(path.join(ROOT, 'scripts', 'tests', 'windows', 'lab.js'));
+  const run0 = L.run;
+  const vistos = [];
+  L.run = (bin, args, opts) => { vistos.push(opts && opts.cwd); return { exit: 2, stdout: '', stderr: '🔒 la marca no vale fuera de la ventana' }; };
+  t.after(() => { L.run = run0; });
+  const hallazgos = [];
+  arregloComoElAgente({ x: { home: lab.home }, env: {}, rec: { fact() {}, finding: (id) => hallazgos.push(id) }, repo: lab.repo });
+  assert.deepStrictEqual(vistos, [lab.repo], 'la sonda del agente corre parada en el repo de juguete');
+  assert.deepStrictEqual(hallazgos, [], 'con el candado diciendo que no, no hay hallazgo');
+});

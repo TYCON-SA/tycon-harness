@@ -4,7 +4,9 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
 // palabras de control del shell (`{`, `if`, `!`, `time`…), un heredoc de cuerpo vacío y un guion de shell escrito en el
 // mismo comando. Lo que sólo lee o sólo cita sigue pasando, y un archivo que no es una historia pasa igual adentro que
 // afuera.
-const test = require('node:test');
+// Correr: node --test bash-write-nested.test.js (todo). El portón y Windows corren sus partes, bash-write-nested.p<k>.test.js
+// (cuáles pruebas, lo dice suite-parts.json de esta carpeta).
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');

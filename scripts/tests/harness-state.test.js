@@ -934,9 +934,7 @@ test('T10 Lock_DisplacedOwner_ReleaseKeepsNewLock_WriteAborts @story-8.223 @ac-4
   const R = rollbackLab('t10-8223-rollback');
   const lost = () => { throw Object.assign(new Error('candado perdido'), { code: lock.LOCK_LOST }); };
   assert.throws(() => R.restore(R.v1, R.st, lost), (e) => e.code === lock.LOCK_LOST);
-  // las dos mudanzas tampoco: la del clon de skills al grabar «en curso», y la de la carpeta en una etapa (sin deshacer)
-  const U = repointRig(unifiedLab('t10-8223-repoint'));
-  assert.throws(() => mod('repoint').run(U.ctx, U.state, U.opts({ want: 'unified', manual: true, write: lost })), (e) => e.code === lock.LOCK_LOST);
+  // la mudanza de la carpeta tampoco, en una etapa (sin deshacer)
   const mh = casa('t10-8223-move-home');
   const oldTree = path.join(mh, 'clon'); fs.mkdirSync(path.join(oldTree, 'scripts'), { recursive: true });
   const j = { stage: 'installed', oldTree, links: { skills: { kind: 'absent' } }, notes: [] };
@@ -1012,6 +1010,67 @@ while (done < Number(n)) {
   const p = state.paths(home);
   assert.ok(!fs.existsSync(p.lockDir), 'quedó el candado tomado');
   assert.deepStrictEqual(fs.readdirSync(p.dir).filter((f) => f.startsWith('harness-state')), ['harness-state.json'], 'quedó un temporal');
+});
+
+// T2b..T2e (T-1958): en Windows, crear la carpeta del candado justo cuando el otro la está borrando da EPERM, y T2 salía
+// roja ahí. Se reintenta sólo ese error y sólo en Windows, con un tope; sin permiso de verdad, sale el error.
+// 🔴 mutaciones: sin el reintento, T2b cae con EPERM; sin el tope, T2c no termina; sin mirar el sistema, T2d reintenta.
+function withFakeMkdir(t, { platform, fails }) {
+  const lock = mod('lock');
+  const saved = { ...lock.forTests };
+  t.after(() => Object.assign(lock.forTests, saved));
+  let clock = 0;
+  const calls = { mkdir: 0 };
+  Object.assign(lock.forTests, {
+    platform: () => platform,
+    now: () => clock,
+    nap: (ms) => { clock += ms; },
+    mkdir: (p) => {
+      calls.mkdir += 1;
+      if (calls.mkdir > 1000) throw Object.assign(new Error('el reintento no termina'), { code: 'ETEST' });
+      if (calls.mkdir <= fails) throw Object.assign(new Error(`EPERM: operation not permitted, mkdir '${p}'`), { code: 'EPERM' });
+      return saved.mkdir(p);
+    },
+  });
+  return { lock, calls, elapsed: () => clock };
+}
+
+test('T2b · Windows: EPERM mientras el otro borra el candado → se reintenta y se toma', (t) => {
+  const { lock, calls } = withFakeMkdir(t, { platform: 'win32', fails: 2 });
+  const home = casa('t2b-eperm');
+  const r = lock.acquire(home, { env: {} });
+  assert.strictEqual(r.ok, true, r.reason);
+  assert.strictEqual(calls.mkdir, 3);
+  lock.release(home, r.token);
+});
+
+test('T2c · Windows: EPERM que no se va (sin permiso de verdad) → sale el error pasado el tope, sin esperar más', (t) => {
+  const { lock, calls, elapsed } = withFakeMkdir(t, { platform: 'win32', fails: Infinity });
+  const home = casa('t2c-eperm');
+  assert.throws(() => lock.acquire(home, { env: {} }), (e) => e.code === 'EPERM');
+  assert.ok(elapsed() >= lock.WIN_EPERM_RETRY_MS && elapsed() < lock.WIN_EPERM_RETRY_MS + 100, `esperó ${elapsed()} ms`);
+  assert.ok(calls.mkdir > 1 && calls.mkdir < 100, `${calls.mkdir} intentos`);
+});
+
+test('T2d · Mac y Linux: EPERM no se reintenta', (t) => {
+  const { lock, calls } = withFakeMkdir(t, { platform: 'darwin', fails: Infinity });
+  const home = casa('t2d-eperm');
+  assert.throws(() => lock.acquire(home, { env: {} }), (e) => e.code === 'EPERM');
+  assert.strictEqual(calls.mkdir, 1);
+});
+
+// la carpeta sin permiso de verdad: el error sale enseguida (en Windows, chmod no quita el permiso de escribir; ahí lo
+// mide T2c)
+test('T2e · una carpeta sin permiso de verdad: el candado dice el error enseguida', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () => {
+  const lock = mod('lock');
+  const dir = path.join(casa('t2e-sin-permiso'), 'solo-lectura');
+  fs.mkdirSync(dir);
+  fs.chmodSync(dir, 0o555);
+  try {
+    const t0 = Date.now();
+    assert.throws(() => lock.acquire(null, { env: {}, lockDir: path.join(dir, 'harness.lock') }), (e) => e.code === 'EACCES' || e.code === 'EPERM');
+    assert.ok(Date.now() - t0 < 500, 'esperó antes de decirlo');
+  } finally { fs.chmodSync(dir, 0o755); }
 });
 
 // ─── T7·módulo · las fuentes (sources.js) sobre dos remotos bare ───────────────────────────────────────────────────
@@ -2285,11 +2344,11 @@ test('T7·módulo · untrackedInTheWay: si git no puede listar lo sin seguir (o 
   assert.ok(fs.existsSync(path.join(L.skillsDir, 'NOTA.md')));
 });
 
-// ─── T38·módulo: las tres formas de máquina, a nivel require() ────────────────────────────
-// Desde la unión de los dos repos internos una máquina tiene una de tres formas: dos clones sin re-apuntar (las skills
-// salen del clon viejo), dos clones con el viejo RE-APUNTADO al repo unificado, o un solo árbol. Las piezas del mecanismo
-// —`sources.detect`, `report.versionLine`, la política y `repoint.js`— tienen que contestar bien en las tres. El recorrido
-// entero por la línea de comandos vive en `harness-repoint.test.sh` y en las secciones T38 de las otras `harness-*`.
+// ─── T38·módulo: las dos formas de máquina, a nivel require() ────────────────────────────
+// Desde la unión de los dos repos internos una máquina tiene una de dos formas: dos copias (las skills salen del clon
+// viejo de agent-skills) o un solo árbol. Las piezas del mecanismo —`sources.detect`, `report.versionLine` y la guarda de
+// sources.js— tienen que contestar bien en las dos. El recorrido entero por la línea de comandos vive en las secciones
+// T38 de las `harness-*` y en la T35 de harness-update.test.sh.
 
 /** La máquina del equipo después del corte: el repo del arnés ya es el UNIDO (su historia contiene la del repo viejo de
  *  skills, con un merge de verdad) y `~/.claude/agent-skills` es un clon del repo viejo. */
@@ -2314,117 +2373,195 @@ function unifiedLab(name) {
   const skillsDir = skills.clone(path.join(home, '.claude', 'agent-skills'));
   return { home, env: labEnv(home), harness, skills, tree, skillsDir };
 }
-/** El estado de esa máquina y lo que `repoint.run` necesita de quien lo llama (la copia de seguridad, de mentira). */
-function repointRig(L) {
-  const sources = mod('sources');
-  const state = mod('state').defaults({ tree: L.tree, sources: sources.detect({ tree: L.tree, home: L.home, env: L.env }), mode: 'managed' });
-  const calls = { backups: [], writes: 0 };
-  const opts = (extra) => Object.assign({ backup: (reason) => { calls.backups.push(reason); return { dir: 'copia de mentira' }; }, finish: () => {}, write: () => { calls.writes++; } }, extra || {});
-  return { state, calls, opts, ctx: { home: L.home, env: L.env } };
-}
 
-test('T38·módulo · las tres formas: detect da dos fuentes con dos clones (re-apuntados o no) y una con un solo árbol; versionLine muestra un commit sólo cuando los dos clones están en el mismo', () => {
-  const sources = mod('sources'); const report = mod('report'); const repoint = mod('repoint');
+test('T38·módulo · las dos formas: detect da dos fuentes con dos copias y una con un solo árbol; de dónde salen las skills en cada una', () => {
+  const sources = mod('sources'); const report = mod('report');
   const L = unifiedLab('t38-shapes');
-  const R = repointRig(L);
-  // (1) dos clones sin re-apuntar
-  assert.deepStrictEqual(R.state.sources.map((s) => s.name), ['harness', 'agent_skills']);
-  assert.notStrictEqual(R.state.sources[0].url, R.state.sources[1].url);
-  assert.match(report.versionLine(R.state, { env: L.env }), / · agent-skills [0-9a-f]{7} · /, 'con commits distintos se muestran los dos');
-  assert.strictEqual(repoint.providesSkills(R.state, R.state.sources[1], { env: L.env }), true, 'las skills salen del clon viejo');
-  assert.strictEqual(repoint.providesSkills(R.state, R.state.sources[0], { env: L.env }), false, 'con dos clones el arnés NO es una fuente de skills: tiene que poder seguir a main');
-  // (2) re-apuntados: mismo remoto, mismo commit, siguen siendo dos fuentes
-  const r = repoint.run(R.ctx, R.state, R.opts({ want: 'unified', manual: true }));
-  assert.strictEqual(r.status, 'done', JSON.stringify(r));
-  assert.deepStrictEqual(R.calls.backups, ['repoint'], 'la copia de seguridad se toma antes de mover');
-  assert.ok(R.calls.writes >= 2, 'el estado se graba antes de mover (la mudanza «en curso») y al terminar');
-  const again = sources.detect({ tree: L.tree, home: L.home, env: L.env });
-  assert.deepStrictEqual(again.map((s) => s.name), ['harness', 'agent_skills'], 're-apuntado sigue siendo un clon aparte: dos fuentes');
-  assert.strictEqual(again[1].url, again[0].url); assert.strictEqual(again[1].commit, again[0].commit);
-  assert.strictEqual(R.state.sources[1].url, again[0].url); assert.strictEqual(R.state.sources[1].commit, again[0].commit);
-  const line = report.versionLine(R.state, { env: L.env });
-  assert.doesNotMatch(line, /agent-skills [0-9a-f]{7}/, `re-apuntado, version muestra un solo commit: ${line}`);
-  assert.ok(line.includes(`+${sha7(again[0].commit)} · managed · `), line);
-  const j = report.versionJson(R.state, { env: L.env });
-  assert.strictEqual(j.version.harness, j.version.agent_skills, '--json trae los dos, iguales');
-  assert.strictEqual(repoint.providesSkills(R.state, R.state.sources[1], { env: L.env }), true);
-  // …y la vuelta deja las dos fuentes como estaban
-  const b = repoint.run(R.ctx, R.state, R.opts({ want: 'separate', manual: true }));
-  assert.strictEqual(b.status, 'undone', JSON.stringify(b));
-  assert.strictEqual(R.state.repoint, undefined, 'el estado queda sin rastro de la mudanza');
-  assert.deepStrictEqual(sources.detect({ tree: L.tree, home: L.home, env: L.env }).map((s) => s.url), [L.harness.bare, L.skills.bare]);
-  // (3) un solo árbol: ~/.claude/agent-skills es un enlace al clon del arnés
+  const state = mod('state').defaults({ tree: L.tree, sources: sources.detect({ tree: L.tree, home: L.home, env: L.env }), mode: 'managed' });
+  // (1) dos copias
+  assert.deepStrictEqual(state.sources.map((s) => s.name), ['harness', 'agent_skills']);
+  assert.notStrictEqual(state.sources[0].url, state.sources[1].url);
+  assert.match(report.versionLine(state, { env: L.env }), / · agent-skills [0-9a-f]{7} · /, 'con commits distintos se muestran los dos');
+  assert.strictEqual(sources.providesSkills(state, state.sources[1], { env: L.env }), true, 'las skills salen del clon viejo');
+  assert.strictEqual(sources.providesSkills(state, state.sources[0], { env: L.env }), false, 'con dos copias el arnés NO es una fuente de skills: tiene que poder seguir a main');
+  // (2) un solo árbol: ~/.claude/agent-skills es un enlace al clon del arnés
   const S = unifiedLab('t38-single');
   fs.rmSync(S.skillsDir, { recursive: true, force: true });
   fs.symlinkSync(S.tree, S.skillsDir);
   const one = sources.detect({ tree: S.tree, home: S.home, env: S.env });
   assert.deepStrictEqual(one.map((s) => s.name), ['harness']);
   const st = mod('state').defaults({ tree: S.tree, sources: one, mode: 'managed' });
-  assert.strictEqual(repoint.providesSkills(st, one[0], { env: S.env }), true, 'en un solo árbol las skills salen del arnés');
-  assert.deepStrictEqual(repoint.run({ home: S.home, env: S.env }, st, { want: 'unified' }), { status: 'none', proceed: true, lines: [], notice: null }, 'con un solo árbol la llave no tiene nada que re-apuntar');
+  assert.strictEqual(sources.providesSkills(st, one[0], { env: S.env }), true, 'en un solo árbol las skills salen del arnés');
+  assert.strictEqual(sources.providesSkills(st, null, { env: S.env }), false, 'sin fuente, no salen');
 });
 
-test('T38·módulo · repoint: sin copia de seguridad no se muda; hasSkills contesta sí / no / no pude mirar; la llave sale de la política y un valor inválido no es «unified»', () => {
-  const repoint = mod('repoint'); const channel = mod('channel');
+test('T38·módulo · la guarda: hasSkills contesta sí / no / no pude mirar; withoutSkillsNote calla sin nada traído y lo dice con la punta sin skills', () => {
+  const sources = mod('sources');
   const L = unifiedLab('t38-guard');
-  const R = repointRig(L);
-  const before = { origin: git(L.skillsDir, ['remote', 'get-url', 'origin']), head: git(L.skillsDir, ['rev-parse', 'HEAD']), config: fs.readFileSync(path.join(L.skillsDir, '.git', 'config'), 'utf8') };
-  // (error) quien llama no pudo tomar la copia: no se toca nada, y es pasajero (se reintenta)
-  const r = repoint.run(R.ctx, R.state, R.opts({ want: 'unified', manual: true, backup: () => null }));
-  assert.strictEqual(r.status, 'blocked'); assert.strictEqual(r.proceed, false);
-  assert.match(r.notice, /copia de seguridad/);
-  assert.strictEqual(R.state.repoint.blocked.transient, true);
-  assert.deepStrictEqual({ origin: git(L.skillsDir, ['remote', 'get-url', 'origin']), head: git(L.skillsDir, ['rev-parse', 'HEAD']), config: fs.readFileSync(path.join(L.skillsDir, '.git', 'config'), 'utf8') }, before, 'sin copia de seguridad no se mueve nada');
-  assert.strictEqual(git(L.skillsDir, ['for-each-ref', 'refs/tycon']), '', 'no quedan refs de trabajo');
-  // con la política en ask nadie muda nada: queda el aviso con el comando
-  const w = repoint.run(R.ctx, R.state, R.opts({ want: 'unified', apply: false }));
-  assert.strictEqual(w.status, 'waiting'); assert.strictEqual(w.proceed, true); assert.match(w.notice, /update --yes/);
-  assert.strictEqual(git(L.skillsDir, ['remote', 'get-url', 'origin']), before.origin);
-  // hasSkills, en tres estados
-  assert.strictEqual(repoint.hasSkills(L.tree, 'HEAD', { env: L.env }), true);
-  assert.strictEqual(repoint.hasSkills(L.tree, 'HEAD~1', { env: L.env }), false, 'el primer padre de la unión es el arnés de antes: sin skills/');
-  assert.strictEqual(repoint.hasSkills(L.tree, 'f'.repeat(40), { env: L.env }), null, 'un commit que no está no es «no las trae»');
-  assert.strictEqual(repoint.hasSkills(L.home, 'HEAD', { env: L.env }), null, 'una carpeta que no es un clon tampoco');
-  // la vista: sólo la raíz y las tres carpetas
-  assert.deepStrictEqual(['README.md', 'skills/a/SKILL.md', 'agents/x.md', 'packs/p/pack.json', 'scripts/install-tycon-hooks.sh', '.githooks/pre-commit', '.advisors/x.json'].filter(repoint.inView), ['README.md', 'skills/a/SKILL.md', 'agents/x.md', 'packs/p/pack.json']);
-  // la llave: por defecto separate; unified por la variable o por el archivo de la máquina; inválida → error y separate
-  const tree = L.tree;
-  let p = channel.read(L.home, labEnv(L.home), { tree });
-  assert.deepStrictEqual([p.skillsSource, p.skillsSourceOrigin], ['separate', 'default']);
-  p = channel.read(L.home, labEnv(L.home, { TYCON_UPDATE_SKILLS_SOURCE: 'unified' }), { tree });
-  assert.deepStrictEqual([p.skillsSource, p.skillsSourceOrigin, p.errors.length], ['unified', 'env', 0]);
-  fs.writeFileSync(path.join(L.home, '.claude', 'tycon.json'), JSON.stringify({ update: { skills_source: 'unified' } }));
-  p = channel.read(L.home, labEnv(L.home), { tree });
-  assert.deepStrictEqual([p.skillsSource, p.skillsSourceOrigin], ['unified', 'maquina']);
-  p = channel.read(L.home, labEnv(L.home, { TYCON_UPDATE_SKILLS_SOURCE: 'separate' }), { tree });
-  assert.strictEqual(p.skillsSource, 'separate', 'la variable le gana al archivo: así una máquina queda con la llave apagada');
-  p = channel.read(L.home, labEnv(L.home, { TYCON_UPDATE_SKILLS_SOURCE: 'both' }), { tree });
-  assert.strictEqual(p.skillsSource, 'separate', 'un valor fuera del vocabulario no es «unified»');
-  assert.ok(p.errors.length >= 1 && /TYCON_UPDATE_SKILLS_SOURCE/.test(p.errors.join('\n')), 'y es un error de la política: con errores nadie mueve nada');
+  assert.strictEqual(sources.hasSkills(L.tree, 'HEAD', { env: L.env }), true);
+  assert.strictEqual(sources.hasSkills(L.tree, 'HEAD~1', { env: L.env }), false, 'el primer padre de la unión es el arnés de antes: sin skills/');
+  assert.strictEqual(sources.hasSkills(L.tree, 'f'.repeat(40), { env: L.env }), null, 'un commit que no está no es «no las trae»');
+  assert.strictEqual(sources.hasSkills(L.home, 'HEAD', { env: L.env }), null, 'una carpeta que no es un clon tampoco');
+  assert.strictEqual(sources.skillsAt(L.home, 'HEAD', { env: L.env }).status, 'unknown');
+  assert.ok(sources.skillsAt(L.home, 'HEAD', { env: L.env }).reason, '«no pude mirar» trae su causa');
+  // un solo árbol con lo traído igual a lo instalado: nada que decir
+  const one = [{ name: 'harness', dir: L.tree, ref: 'main' }];
+  const st = { sources: one };
+  assert.strictEqual(sources.withoutSkillsNote(st, one[0], { env: L.env }), null, 'al día: calla');
+  // lo publicado vuelve a un árbol sin skills (el arnés de antes, con un commit encima): lo dice, con lo que hay en el clon
+  git(L.harness.author, ['checkout', '-q', '-b', 'sin-skills', 'HEAD~1']);
+  fs.writeFileSync(path.join(L.harness.author, 'VOLVIO.md'), 'sin skills\n');
+  git(L.harness.author, ['add', '-A']); git(L.harness.author, ['commit', '-q', '-m', 'sin skills']);
+  git(L.harness.author, ['push', '-q', '-f', 'origin', 'sin-skills:main']);
+  git(L.tree, ['fetch', '-q', 'origin']);
+  const note = sources.withoutSkillsNote(st, one[0], { env: L.env });
+  assert.match(String(note), /fuente harness: lo publicado \(origin\/main, [0-9a-f]{7}\) no trae las skills \(skills\/tycon-pipeline\): no se aplica/);
+  // espejo: con dos copias el arnés no es la fuente de las skills, y de él no se dice nada
+  const two = { sources: [one[0], { name: 'agent_skills', dir: L.skillsDir, ref: 'main' }] };
+  assert.strictEqual(sources.withoutSkillsNote(two, one[0], { env: L.env }), null, 'con dos copias el arnés sigue a main: no es un aviso');
 });
 
-test('T38·módulo · doctorItems: en transición calla (lo dice harness.js); pendiente es un aviso; lo que no pudo pasar es rojo —y aviso bajo la comprobación de salud—; re-apuntado es un dato', () => {
-  const repoint = mod('repoint');
-  const dir = path.join(BASE, 'no-existe', 'agent-skills');
-  const base = { sources: [{ name: 'harness', dir: '/x', url: 'u' }, { name: 'agent_skills', dir, url: 'old' }] };
-  const levels = (state, want, o) => repoint.doctorItems(state, want, o || {}).map((i) => i.level);
-  assert.deepStrictEqual(levels(base, 'separate'), [], 'con la llave apagada y sin mudanza: nada que decir acá');
-  assert.deepStrictEqual(levels(base, null), [], 'con la política mal escrita no se opina de la llave');
-  assert.deepStrictEqual(levels({ sources: [base.sources[0]] }, 'unified'), [], 'un solo árbol: nada');
-  assert.deepStrictEqual(levels(base, 'unified'), ['warn'], 'la llave pide y todavía no se intentó: aviso');
-  const blocked = Object.assign({}, base, { repoint: { blocked: { direction: 'unified', cause: 'branch', reason: 'está en la rama x y no en main', fix: 'git checkout main', transient: false, at: 'hoy' } } });
-  let items = repoint.doctorItems(blocked, 'unified', {});
-  assert.deepStrictEqual(items.map((i) => i.level), ['fail']);
-  assert.ok(items[0].text.startsWith(repoint.PHRASE.unified) && /rama x/.test(items[0].text) && /harness\.js" update/.test(items[0].text), items[0].text);
-  assert.deepStrictEqual(levels(blocked, 'unified', { health: true }), ['warn'], 'bajo la comprobación de salud un intento anotado es historia: no tira abajo una actualización sana');
-  const applied = Object.assign({}, base, { repoint: { applied: { at: 'hoy', from: { url: 'old', commit: 'a'.repeat(40) }, to: { url: 'u', commit: 'b'.repeat(40) } } } });
-  items = repoint.doctorItems(applied, 'unified', {});
-  assert.deepStrictEqual(items.map((i) => i.level), ['ok']); assert.match(items[0].text, /re-apuntados/);
-  assert.deepStrictEqual(levels(applied, 'separate'), ['warn'], 'la llave volvió y todavía no se deshizo: aviso');
-  const stuck = Object.assign({}, applied, { repoint: Object.assign({}, applied.repoint, { blocked: { direction: 'separate', cause: 'remote', reason: 'el remoto viejo no contesta', transient: true, at: 'hoy' } }) });
-  items = repoint.doctorItems(stuck, 'separate', {});
-  assert.deepStrictEqual(items.map((i) => i.level), ['fail']); assert.ok(items[0].text.startsWith(repoint.PHRASE.separate), items[0].text);
-  assert.deepStrictEqual(levels(Object.assign({}, base, { repoint: { pending: { step: 'forward', at: 'hoy', from: {}, to: {} } } }), 'unified'), ['fail'], 'una mudanza en curso es rojo');
+test('T38·módulo · la guarda en sus bordes: lo publicado ya contenido calla; la punta ilegible y su árbol ilegible se dicen', () => {
+  // 🔴 mutación: sin la línea del ancestro, una punta vieja sin skills daría el aviso; con el `return null` de antes, una
+  //    punta o un árbol que no se leen se callaban en doctor mientras update frenaba
+  const sources = mod('sources');
+  const L = unifiedLab('t38-edges');
+  const one = [{ name: 'harness', dir: L.tree, ref: 'main' }];
+  const st = { sources: one };
+  const tipRef = path.join(L.tree, '.git', 'refs', 'remotes', 'origin', 'main');
+  // (1) lo publicado es el arnés de antes, sin skills, y lo instalado ya lo contiene: nada que aplicar
+  git(L.tree, ['update-ref', 'refs/remotes/origin/main', 'HEAD~1']);
+  assert.strictEqual(sources.hasSkills(L.tree, 'refs/remotes/origin/main', { env: L.env }), false, 'la punta no trae las skills');
+  assert.strictEqual(sources.withoutSkillsNote(st, one[0], { env: L.env }), null, 'lo publicado ya contenido en lo instalado: calla');
+  // (2) la punta no se deja leer (basura en su archivo suelto): se dice, no se calla
+  git(L.tree, ['pack-refs', '--all', '--prune']);
+  fs.mkdirSync(path.dirname(tipRef), { recursive: true });
+  fs.writeFileSync(tipRef, 'esto no es un sha\n');
+  assert.match(String(sources.withoutSkillsNote(st, one[0], { env: L.env })), /fuente harness: no pude leer lo publicado \(origin\/main\)/);
+  // (3) espejo de (2): la punta sana igual a lo instalado vuelve a callar
+  fs.rmSync(tipRef, { force: true });
+  git(L.tree, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  assert.strictEqual(sources.withoutSkillsNote(st, one[0], { env: L.env }), null);
+  // (4) la punta es un commit cuyo árbol no está en el clon: «no pude mirar si lo publicado trae las skills»
+  const blob = execFileSync('git', ['-C', L.tree, 'hash-object', '-w', '--stdin'], { input: 'suelto\n', encoding: 'utf8', env: Object.assign({ PATH: process.env.PATH, ...fakeHomeEnv(BASE) }, GIT_ENV) }).trim();
+  const treeSha = execFileSync('git', ['-C', L.tree, 'mktree'], { input: `100644 blob ${blob}\tsuelto.txt\n`, encoding: 'utf8', env: Object.assign({ PATH: process.env.PATH, ...fakeHomeEnv(BASE) }, GIT_ENV) }).trim();
+  const commitSha = git(L.tree, ['commit-tree', treeSha, '-p', 'HEAD', '-m', 'árbol que se pierde'], { GIT_AUTHOR_NAME: 'lab', GIT_AUTHOR_EMAIL: 'lab@example.invalid', GIT_COMMITTER_NAME: 'lab', GIT_COMMITTER_EMAIL: 'lab@example.invalid' });
+  git(L.tree, ['update-ref', 'refs/remotes/origin/main', commitSha]);
+  fs.rmSync(path.join(L.tree, '.git', 'objects', treeSha.slice(0, 2), treeSha.slice(2)), { force: true });
+  assert.match(String(sources.withoutSkillsNote(st, one[0], { env: L.env })), /fuente harness: no pude mirar si lo publicado \(origin\/main, [0-9a-f]{7}\) trae las skills/);
+});
+
+test('T38·módulo · los avisos de dos copias: el camino del modo desarrollador, «no pude mirar» y la misma copia', { skip: process.platform === 'win32' && 'el bucle de enlaces pide permiso de enlaces en Windows' }, () => {
+  // 🔴 mutación: sin el prefijo, una máquina de desarrollador recibiría un camino que la saca de su modo; sin la rama del
+  //    error, una ruta que no se lee pasaría por «son distintas» y callaría
+  const H = require(HARNESS);
+  const home = casa('t38-two-copies');
+  const env = labEnv(home);
+  const ctx = { home, env, platform: process.platform };
+  // un árbol de juguete cuyo canonical-path.js contesta la copia vieja: así separateSkills la encuentra
+  const tree = path.join(home, 'tree');
+  const oldCopy = path.join(home, '.claude', 'agent-skills');
+  fs.mkdirSync(path.join(tree, 'scripts', 'lib'), { recursive: true });
+  fs.mkdirSync(oldCopy, { recursive: true });
+  fs.writeFileSync(path.join(tree, 'scripts', 'lib', 'canonical-path.js'), `console.log(${JSON.stringify(oldCopy)});\n`);
+  const text = (items) => items.map((i) => `${i.level}:${i.text}`).join(' | ');
+  const managed = text(H.twoCopiesItems(ctx, tree, { mode: 'managed', sources: [] }));
+  const developer = text(H.twoCopiesItems(ctx, tree, { mode: 'developer', sources: [] }));
+  assert.match(managed, /^warn:dos copias de las skills: .*harness\.js migrate --to-home/);
+  assert.doesNotMatch(managed, /link --managed/, 'en managed, sin el paso previo');
+  assert.match(developer, /warn:dos copias de las skills: .*harness\.js link --managed y después harness\.js migrate --to-home/);
+  // sin copia vieja (canonical-path no contesta una carpeta): nada
+  const bare = path.join(home, 'bare-tree');
+  fs.mkdirSync(bare, { recursive: true });
+  assert.deepStrictEqual(H.twoCopiesItems(ctx, bare, { mode: 'managed', sources: [] }), []);
+  // canonical-path que falla o contesta algo que no es una ruta: «no pude mirar», no «no hay»; espejo: contesta nada
+  const answering = (name, body) => {
+    const dir = path.join(home, name);
+    fs.mkdirSync(path.join(dir, 'scripts', 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'scripts', 'lib', 'canonical-path.js'), body);
+    return text(H.twoCopiesItems(ctx, dir, { mode: 'managed', sources: [] }));
+  };
+  assert.match(answering('failing-tree', 'process.exit(3);\n'), /^warn:no pude mirar si esta máquina tiene una copia vieja de las skills .*salió 3/);
+  assert.match(answering('relative-tree', 'console.log("relativa/skills");\n'), /^warn:no pude mirar si esta máquina tiene una copia vieja .*no es una ruta/);
+  assert.strictEqual(answering('silent-tree', '\n'), '', 'sin respuesta: no hay copia vieja');
+  // la fuente agent_skills es un bucle de enlaces: realpath no da ENOENT, se dice «no pude mirar»
+  const loopA = path.join(home, 'loop-a'), loopB = path.join(home, 'loop-b');
+  fs.symlinkSync(loopB, loopA); fs.symlinkSync(loopA, loopB);
+  const looped = H.twoCopiesItems(ctx, bare, { mode: 'managed', sources: [{ name: 'harness', dir: bare }, { name: 'agent_skills', dir: loopA }] });
+  assert.strictEqual(looped.length, 1);
+  assert.strictEqual(looped[0].level, 'warn', 'nunca rojo: la salud vuelve atrás con cualquier rojo');
+  assert.match(looped[0].text, /^no pude mirar si .*loop-a es el clon del arnés/);
+  // espejo: la fuente agent_skills que ES el clon del arnés da su aviso con install; una que no existe, nada
+  const same = H.twoCopiesItems(ctx, bare, { mode: 'managed', sources: [{ name: 'harness', dir: bare }, { name: 'agent_skills', dir: bare }] });
+  assert.match(text(same), /^warn:.*ya no es una copia aparte .*harness\.js install/);
+  assert.deepStrictEqual(H.twoCopiesItems(ctx, bare, { mode: 'managed', sources: [{ name: 'harness', dir: bare }, { name: 'agent_skills', dir: path.join(home, 'gone') }] }), []);
+});
+
+test('T38·módulo · un módulo retirado de la copia fija: sólo con la lista de la copia, fuera de ella y sin estar', () => {
+  // 🔴 mutación: con un `return true` suelto, o sin mirar la lista, doctor dejaría de avisar una pieza que falta de verdad
+  const H = require(HARNESS);
+  const home = casa('t38-retired');
+  const ctx = { home, env: labEnv(home) };
+  const fixedDir = mod('state').paths(home).bootstrapDir;
+  const piece = (name) => ({ kind: 'file', where: path.join(fixedDir, 'program', 'harness', name), id: `program/harness/${name}` });
+  const withList = { bootstrap: { sha256: { 'bootstrap.js': 'a', 'program/harness/channel.js': 'b' } } };
+  assert.strictEqual(H.retiredFixedCopyPiece(ctx, withList, piece('gone.js')), true, 'fuera de la lista y sin estar: retirado');
+  assert.strictEqual(H.retiredFixedCopyPiece(ctx, withList, piece('channel.js')), false, 'en la lista: falta de verdad');
+  assert.strictEqual(H.retiredFixedCopyPiece(ctx, { bootstrap: { sha256: {} } }, piece('gone.js')), false, 'sin la lista de la copia no se sabe');
+  assert.strictEqual(H.retiredFixedCopyPiece(ctx, {}, piece('gone.js')), false, 'sin estado de la copia, tampoco');
+  assert.strictEqual(H.retiredFixedCopyPiece(ctx, withList, { kind: 'file', where: path.join(home, 'otro', 'gone.js'), id: 'program/harness/gone.js' }), false, 'fuera de la carpeta de la copia no es propia');
+  fs.mkdirSync(path.join(fixedDir, 'program', 'harness'), { recursive: true });
+  fs.writeFileSync(piece('still.js').where, '// sigue\n');
+  assert.strictEqual(H.retiredFixedCopyPiece(ctx, withList, piece('still.js')), false, 'si está en el disco no es retirado: lo saca copyBootstrap');
+  // un archivo donde va la carpeta (ENOTDIR): el módulo tampoco está
+  const asFile = { kind: 'file', where: path.join(fixedDir, 'program', 'harness', 'still.js', 'gone.js'), id: 'program/harness/still.js/gone.js' };
+  assert.strictEqual(H.retiredFixedCopyPiece(ctx, withList, asFile), true, 'ENOTDIR también es «no está»');
+  if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
+    // la carpeta no se deja mirar: no es «no está»
+    const locked = path.join(fixedDir, 'program', 'harness');
+    fs.chmodSync(locked, 0o000);
+    try { assert.strictEqual(H.retiredFixedCopyPiece(ctx, withList, piece('gone.js')), false, 'sin poder mirar no se da por retirado'); }
+    finally { fs.chmodSync(locked, 0o755); }
+  }
+});
+
+test('T38·módulo · lo que quedó de la transición: el aviso viejo se reconoce, el ajeno no; la llave vieja se ignora sin error', () => {
+  // 🔴 mutación: con la expresión ensanchada, update borraría un aviso que no es suyo; sin ella, un aviso viejo de la
+  //    transición quedaría pegado en el arranque para siempre
+  const H = require(HARNESS);
+  for (const old of ['skills re-apuntadas: el clon de agent-skills ahora sigue al repo unido', 'skills de vuelta en el repo viejo', 'la llave pide el repo unificado y no pude', 'la llave volvió a «separate»', 'la llave update.skills_source no vale', 'una mudanza del clon de skills quedó a medias']) {
+    assert.ok(H.OLD_TRANSITION_NOTICE.test(old), `es de la transición: ${old}`);
+  }
+  for (const other of ['retención: deshiciste la versión 2026.12.24.2', 'el aplicador falló', 'ARNÉS ATRASADO', 'aviso: skills re-apuntadas a mitad de línea']) {
+    assert.ok(!H.OLD_TRANSITION_NOTICE.test(other), `no es de la transición: ${other}`);
+  }
+  // una máquina que todavía tiene la llave escrita: se lee el canal como siempre, sin error y sin el campo viejo
+  const channel = mod('channel');
+  const home = casa('t38-old-key');
+  const tree = path.join(home, 'tree');
+  fs.mkdirSync(tree);
+  fs.writeFileSync(path.join(tree, 'team-profile.json'), JSON.stringify({ update: { channel: 'latest', apply: 'auto' } }));
+  fs.writeFileSync(path.join(home, '.claude', 'tycon.json'), JSON.stringify({ update: { skills_source: 'unified' } }));
+  const read = channel.read(home, labEnv(home), { tree });
+  assert.deepStrictEqual(read.errors, [], JSON.stringify(read.errors));
+  assert.strictEqual(read.channel, 'latest');
+  assert.ok(!('skillsSource' in read), 'el campo viejo ya no sale');
+  assert.ok(!read.overridden.some((o) => o.origin === 'error'), JSON.stringify(read.overridden));
+});
+
+test('T38·módulo · pasteArg: comillas sólo cuando hacen falta, las mismas que gitAt', () => {
+  // 🔴 mutación: sin las comillas, «stash push -u -- <archivos>» armaba un comando roto con un nombre con espacio o $()
+  const sources = mod('sources');
+  assert.strictEqual(sources.pasteArg('skills/tycon-pipeline/SKILL.md'), 'skills/tycon-pipeline/SKILL.md');
+  assert.strictEqual(sources.pasteArg('con espacio.md'), '"con espacio.md"');
+  assert.strictEqual(sources.pasteArg('a;$(rm -rf x).md'), "'a;$(rm -rf x).md'");
+  assert.strictEqual(sources.pasteArg("it's $x"), "'it'\\''s $x'");
+  // adelante, `~` y `=` los expande el shell: van entre comillas; en el medio, no
+  assert.strictEqual(sources.pasteArg('~x.md'), '"~x.md"');
+  assert.strictEqual(sources.pasteArg('=ls'), '"=ls"');
+  assert.strictEqual(sources.pasteArg('a=b~c.md'), 'a=b~c.md');
+  assert.strictEqual(sources.gitAt('/c/con espacio', 'darwin'), 'git -C "/c/con espacio"', 'gitAt no cambió');
+  assert.strictEqual(sources.gitAt('/plain/dir', 'darwin'), 'git -C /plain/dir');
 });
 
 // ─── «no se pudo leer» en lo que decide un movimiento del clon ────────────────
@@ -3512,11 +3649,8 @@ test('8.13.1 · T2 · un source, un kind o un reference fuera de lugar es un est
 // Un candado de dueño muerto no puede trabar los arranques: si sólo se mirara su edad, cada arranque diría «otra sesión está actualizando (candado,
 // pid N) — me voy» aunque el PID ya no viva, y el arnés quedaría atrasado.
 
-/** Un PID que seguro ya no vive: el de un proceso que terminó. */
-function deadPid() {
-  const r = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
-  return parseInt(r.stdout, 10);
-}
+/** Un PID que no existe: el de un proceso que terminó lo puede reusar otro enseguida. */
+const { deadPid } = require('./lib/dead-process.js');
 
 test('T38 · Lock_DeadPidTakenAtOnce_LivePidWaits_UnknownOrReusedPidByAge', () => {
   const lock = mod('lock');

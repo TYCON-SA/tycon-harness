@@ -127,7 +127,16 @@ STDIN_INTERACTIVE=0
 command -v node >/dev/null 2>&1 || { echo "no pude correr: no encuentro node en el PATH"; exit 9; }
 command -v git >/dev/null 2>&1 || { echo "no pude correr: no encuentro git en el PATH"; exit 9; }
 # la carpeta de este guion, para cargar la ventana de permiso de su mismo árbol (la pone siempre este guion)
-SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || { echo "no pude correr: no encuentro la carpeta del guion"; exit 9; }
+# en el bash de Git, como la lee node (`C:/Users/…`): con un espacio en la carpeta el bash no le convierte `/c/…` a
+# node, y el comando impreso y lo que el programa carga de su carpeta no se encontraban. La convierte `cygpath -m` desde
+# la ruta por la que se llamó al guion: `pwd -W` resuelve el enlace de la instalación y nombraba su destino. En Mac y
+# Linux, `pwd`
+script_dir() {
+  cd "$(dirname "${BASH_SOURCE[0]}")" || return 1
+  # tolera: un bash de Git sin cygpath sigue con `pwd -W`, que es lo que hacía antes
+  case "$(uname -s)" in MINGW*|MSYS*) cygpath -m "$(pwd)" 2> /dev/null || pwd -W ;; *) pwd ;; esac
+}
+SELF_DIR="$(script_dir)" || { echo "no pude correr: no encuentro la carpeta del guion"; exit 9; }
 # El programa de node va entre `: <<'JS'` y el renglón «JS», y se le pasa por la entrada leído de este archivo, sin here
 # document: el bash 3.2 de macOS escribe el temporal de uno en /var/tmp, /tmp o la carpeta actual, y dentro de un encierro
 # que no lo deja (la corrida aislada, con la ventana de permiso clasificando una firma desde otra carpeta) no arrancaba.
@@ -815,15 +824,34 @@ function fichasDelPedido(root, desde, hasta) {
   const r = git(root, ['log', '-z', '--format=%B', `${desde}..${hasta}`], { allowFail: true });
   return r.status === 0 ? fichasDeMensajes(r.stdout) : new Set();
 }
+// lo que cambia el pedido, para las constancias: el diff de tres puntos contra la base, sin las constancias mismas. Lo
+// usan el aviso del banco y la firma por archivo de los controles, medido igual: si no, una constancia buena se volvería
+// a pedir después de traer main (T-2190). null si git no lo pudo leer
+function cambiaDelPedido(a) {
+  const files = approvalFiles(a.inv);
+  const esConstancia = (p) => files.some((f) => (isApprovalDir(f) ? p.startsWith(f) && /^[^/]+\.json$/.test(p.slice(f.length)) : p === f));
+  const r = git(a.root, ['diff', '--name-only', '--no-renames', '-z', `${a.base}...${a.prHead || a.tip}`], { allowFail: true });
+  if (r.status !== 0) return null;
+  return [...new Set(r.stdout.split('\0').filter(Boolean))].filter((p) => !esConstancia(p)).sort();
+}
+// lo mismo con el contenido de cada uno en la punta del pedido, como lo firma el banco; null si git no lo pudo leer
+function cambiaDelPedidoConBlob(a) {
+  const ps = cambiaDelPedido(a);
+  return ps && ps.map((p) => ({ path: p, blob: blobOf(a.root, a.prHead || a.tip, p) || 'borrado' }));
+}
 // las constancias que cubren de a un archivo. Sin los hashes de la base no se sabe cuáles son nuevas: ninguna. Todo lo
-// que firmó una tiene que seguir entre lo que cambia el pedido: si el dueño firmó juntos un archivo que afloja y otro que
-// compensa, y el pedido vuelve el segundo a la base, la firma del primero ya no vale (lo que queda no es lo que vio)
-function firmasPorArchivo(approvals, inBase, fichas, entries) {
+// que firmó una tiene que seguir entre lo que cambia el pedido: si el dueño firmó juntos un archivo que afloja y otro
+// que compensa, y el pedido vuelve el segundo a la base, la firma del primero ya no vale (lo que queda no es lo que
+// vio). La constancia de la lista entera que pide el banco (`delPedido`: todo lo que cambia el pedido, con su blob)
+// cubre también los archivos de control (T-2190), y cada archivo que no es de control tiene que seguir con el mismo
+// contenido que firmó el dueño: si cambió después, la firma ya no es de lo que hay
+function firmasPorArchivo(approvals, inBase, fichas, entries, delPedido = []) {
   if (!inBase) return [];
   const cambia = new Set((entries || []).map((e) => e.path));
+  const otros = new Map((delPedido || []).map((e) => [e.path, e.blob]));
   return (approvals || []).filter((x) => x && x.via === undefined && x.clase === undefined && Array.isArray(x.rules)
     && !inBase.has(x.hash) && (x.ficha === undefined || (typeof x.ficha === 'string' && fichas.has(x.ficha)))
-    && x.rules.every((r) => r && cambia.has(r.path)));
+    && x.rules.every((r) => r && (cambia.has(r.path) || (otros.has(r.path) && otros.get(r.path) === r.blob))));
 }
 // lo que falta firmar del pedido: las entradas que ninguna de esas constancias trae con su blob
 const faltanFirmar = (entries, porArchivo) => entries.filter((e) => !approvedEntry(porArchivo, e.path, e.blob));
@@ -831,7 +859,7 @@ const faltanFirmar = (entries, porArchivo) => entries.filter((e) => !approvedEnt
 function porFirmarDe(a) {
   const rev = a.prHead || a.tip;
   const approvals = readApprovals(a.root, rev, approvalFiles(a.inv));
-  return faltanFirmar(a.entries, firmasPorArchivo(approvals, baseApprovalHashes(a.root, a.base), fichasDelPedido(a.root, a.mb, rev), a.entries));
+  return faltanFirmar(a.entries, firmasPorArchivo(approvals, baseApprovalHashes(a.root, a.base), fichasDelPedido(a.root, a.mb, rev), a.entries, cambiaDelPedidoConBlob(a)));
 }
 // la ficha de la firma: la única que declaran los commits de la carpeta que la base no tiene; con ninguna o con varias, null
 function fichaDeLaFirma(root) {
@@ -1496,7 +1524,7 @@ function firmaDelPedido(a, work) {
   // firmado: la constancia de la lista entera (la línea tiene que cuadrar: el hash del cambio, y sus reglas son las que dan
   // ese hash), o cada archivo cubierto por las firmas por archivo (T-1025). Lo que falta firmar es lo único que la refirma
   // tras traer main tiene que explicar
-  const faltan = faltanFirmar(a.entries, firmasPorArchivo(valen, inBase, fichasDelPedido(a.root, a.mb, a.prHead || a.tip), a.entries));
+  const faltan = faltanFirmar(a.entries, firmasPorArchivo(valen, inBase, fichasDelPedido(a.root, a.mb, a.prHead || a.tip), a.entries, cambiaDelPedidoConBlob(a)));
   const signed = (a.entries.length > 0 && !faltan.length)
     || valen.some((x) => x && x.hash === a.hash && Array.isArray(x.rules) && hashOf(x.rules) === a.hash);
   const viaMain = () => (signed ? null : refreshedFrom(a, work, valen, inBase, faltan));
@@ -1741,8 +1769,10 @@ function cmdSensitive() {
 const DESPAREJOS = (ps) => `el pedido y main cambian la misma regla (${ps.map(safe).join(', ')}): la firma ancla lo que tiene tu rama, y ahí no está lo de main. Traé main y pedí la firma después`;
 function cmdPending() {
   const a = analyze();
+  const banco = firmaDelBanco(a);
   // con desparejos no hay comando de ninguna firma: lo firmado no sería lo medido
-  if (pendingDeControles(a) !== 'desparejos') avisoDelBanco(a);
+  const controles = pendingDeControles(a, banco);
+  if (controles !== 'desparejos') avisoDelBanco(a, banco, controles === 'la-cubre-el-banco');
 }
 
 // Los ganchos con casos en el banco de la base (scripts/controls-bench/cases/hooks/ de la base): la ruta de cada guion,
@@ -1775,39 +1805,56 @@ function ganchosDelBanco(root, base) {
 // pedir la constancia del dueño sobre TODO lo que cambia el pedido, no sólo sobre los archivos de control. Sin este aviso
 // la sesión pedía la firma de los archivos de control y se enteraba de la segunda recién con la CI en rojo: otro click
 // del dueño. Acá se avisa y se arma ya ese comando, con las mismas entradas que arma el banco (todo lo que cambia, salvo
-// las constancias). Sólo mira el guion del gancho, no lo que carga: por eso dice «puede»
-function avisoDelBanco(a) {
+// las constancias). Sólo mira el guion del gancho, no lo que carga: por eso dice «puede». La firma del banco es de la
+// lista entera de lo que cambia, y cubre también los archivos de control (firmasPorArchivo, T-2190): cuando trae cada
+// entrada de control que falta, con su blob, es la única que se pide
+// lo que pide el banco: null si el pedido no toca un gancho con casos en el banco de la base; si no, lo que hace falta
+// para el aviso (`problemas`, `tocados`, `files`, `todas`, `entries` sin firmar, `yaEsta`) o `{ problemas }` solo
+function firmaDelBanco(a) {
   const rev = a.prHead || a.tip;
   const { ganchos, problemas } = ganchosDelBanco(a.root, a.base);
-  if (problemas.length) console.log(`ℹ️ base-controls: no pude leer ${problemas.length === 1 ? 'un caso' : `${problemas.length} casos`} del banco de la base (${problemas.slice(0, 3).map(safe).join(', ')}): sus ganchos no entran en el aviso del banco`);
-  if (!ganchos.size) return;
+  if (!ganchos.size) return { problemas };
   // dónde lee las constancias el banco: las del inventario de la base. Sin ninguna declarada el banco usa su carpeta de
   // siempre, que este guion no repite: ahí no se arma el comando
   const files = approvalFiles(a.inv);
-  const esConstancia = (p) => files.some((f) => (isApprovalDir(f) ? p.startsWith(f) && /^[^/]+\.json$/.test(p.slice(f.length)) : p === f));
-  const cambia = [...new Set(git(a.root, ['diff', '--name-only', '--no-renames', '-z', `${a.base}...${rev}`]).stdout.split('\0').filter(Boolean))]
-    .filter((p) => !esConstancia(p)).sort();
+  const cambia = cambiaDelPedido(a);
+  if (!cambia) return { problemas, noLeido: true };
   const tocados = cambia.filter((p) => ganchos.has(p));
-  if (!tocados.length) return;
-  if (!files.length) { console.log('ℹ️ base-controls: el pedido toca un gancho con casos en el banco de la base, pero el inventario de la base no declara dónde van las constancias: si el banco pide su firma, el comando lo da él'); return; }
+  if (!tocados.length) return { problemas };
+  if (!files.length) return { problemas, tocados, sinCarpeta: true };
   const todas = cambia.map((p) => ({ path: p, blob: blobOf(a.root, rev, p) || 'borrado' }));
   const hashTodas = hashOf(todas);
   // como el banco: la constancia del dueño de la lista entera, o cada archivo firmado por él con su blob (T-1025); se pide
   // sólo lo que falta
   const delDueno = readApprovals(a.root, rev, files).filter((x) => x.via === undefined && x.clase === undefined && x.by === 'dueño');
   const entries = faltanFirmar(todas, firmasPorArchivo(delDueno, baseApprovalHashes(a.root, a.base), fichasDelPedido(a.root, a.mb, rev), todas));
-  const hash = hashOf(entries);
   const yaEsta = !entries.length || delDueno.some((x) => x.hash === hashTodas && Array.isArray(x.rules) && hashOf(x.rules) === hashTodas);
+  return { problemas, tocados, files, todas, entries, yaEsta };
+}
+// ¿la firma del banco trae cada entrada de control que falta, con su mismo blob? Entonces es la única que se pide
+const bancoCubre = (banco, faltan) => !!(banco && banco.entries && !banco.yaEsta)
+  && !banco.entries.some((e) => /::|##|[\x00-\x1f\x7f]/.test(e.path))
+  && faltan.every((f) => banco.entries.some((e) => e.path === f.path && e.blob === f.blob));
+function avisoDelBanco(a, banco = firmaDelBanco(a), cubreControles = false) {
+  const { problemas = [] } = banco;
+  if (problemas.length) console.log(`ℹ️ base-controls: no pude leer ${problemas.length === 1 ? 'un caso' : `${problemas.length} casos`} del banco de la base (${problemas.slice(0, 3).map(safe).join(', ')}): sus ganchos no entran en el aviso del banco`);
+  if (banco.noLeido) { console.log('ℹ️ base-controls: no pude leer lo que cambia el pedido (git diff): el aviso del banco no se arma'); return; }
+  if (!banco.tocados) return;
+  if (banco.sinCarpeta) { console.log('ℹ️ base-controls: el pedido toca un gancho con casos en el banco de la base, pero el inventario de la base no declara dónde van las constancias: si el banco pide su firma, el comando lo da él'); return; }
+  const { tocados, files, todas, entries, yaEsta } = banco;
+  const hash = hashOf(entries);
   const nombres = `${tocados.slice(0, 3).map(safe).join(', ')}${tocados.length > 3 ? ` y ${tocados.length - 3} más` : ''}`;
   if (yaEsta) { console.log(`base-controls: el pedido toca un gancho con casos en el banco de la base (${nombres}), y el dueño ya firmó todo lo que cambia el pedido: el banco no pide otra firma por eso`); return; }
-  console.log(`⚠️ base-controls: el pedido toca un gancho con casos en el banco de la base (${nombres}): el banco puede pedir una firma sobre los archivos del pedido que el dueño todavía no firmó (${entries.length} de ${todas.length}), además de la de los archivos de control. Si la CI la pide («banco de la base»), es ésta, y se puede pedir junto con la otra`);
+  console.log(cubreControles
+    ? `⚠️ base-controls: el pedido toca un gancho con casos en el banco de la base (${nombres}): una sola firma, la de los archivos del pedido que el dueño todavía no firmó (${entries.length} de ${todas.length}), cubre al banco y a los archivos de control`
+    : `⚠️ base-controls: el pedido toca un gancho con casos en el banco de la base (${nombres}): el banco puede pedir una firma sobre los archivos del pedido que el dueño todavía no firmó (${entries.length} de ${todas.length}), además de la de los archivos de control. Si la CI la pide («banco de la base»), es ésta, y se puede pedir junto con la otra`);
   if (entries.some((e) => /::|##|[\x00-\x1f\x7f]/.test(e.path))) { console.log(`base-controls: una ruta del pedido no se puede mostrar tal cual en un comando: la firma del banco se arma a mano con ${entries.length} archivo(s) (${hash})`); return; }
   const out = files.find(isApprovalDir) || files[0];
-  console.log(`la firma del banco (los archivos del pedido sin firmar, huella ${hash.slice(0, 12)}): ${signCommand(a.root, entries, out, a.baseArg, { guion: guionParaFirmar() })}`);
+  console.log(`${cubreControles ? 'la firma (la de los controles y la del banco en una' : 'la firma del banco (los archivos del pedido sin firmar'}, huella ${hash.slice(0, 12)}): ${signCommand(a.root, entries, out, a.baseArg, { guion: guionParaFirmar() })}`);
 }
 
 // La parte de `pending` de los archivos de control. Devuelve 'desparejos' cuando no hay comando que dar
-function pendingDeControles(a) {
+function pendingDeControles(a, banco = null) {
   printChanges(a);
   if (!a.changed.length) { console.log('base-controls: no hay nada que firmar'); return null; }
   if (a.desparejos.length) { console.log(`base-controls: ${DESPAREJOS(a.desparejos)}`); return 'desparejos'; }
@@ -1833,7 +1880,7 @@ function pendingDeControles(a) {
   }
   // cada archivo ya firmado con su blob, en constancias que agregó el pedido (T-1025): no se firma otra vez
   const inBase = baseApprovalHashes(a.root, a.base);
-  const faltan = faltanFirmar(a.entries, firmasPorArchivo(deDueno.map(({ x }) => x), inBase, fichasDelPedido(a.root, a.mb, rev), a.entries));
+  const faltan = faltanFirmar(a.entries, firmasPorArchivo(deDueno.map(({ x }) => x), inBase, fichasDelPedido(a.root, a.mb, rev), a.entries, cambiaDelPedidoConBlob(a)));
   if (!faltan.length) {
     console.log('base-controls: no hace falta firmar: el dueño ya firmó cada archivo tal como está (en constancias de este pedido); traer main o un commit que no toca lo firmado no las vence');
     return null;
@@ -1865,6 +1912,8 @@ function pendingDeControles(a) {
   const guion = guionParaFirmar();
   if (guion && guion !== selfPath()) console.log(`base-controls: la firma va con el guion del arnés instalado (${guion}): con el de esta copia el freno de las constancias la frena`);
   if (EN_WINDOWS) console.log(`base-controls: en Windows la firma desde una pestaña entra por node (${ENTRADA_DE_NODE}, al lado del guion): con bash el click en el cuadro no se puede comprobar`);
+  // la del banco trae cada archivo de control que falta con su blob: una sola firma, la de abajo (T-2190)
+  if (bancoCubre(banco, faltan)) { console.log('base-controls: la firma de los archivos de control va en la del banco, más abajo: una sola firma cubre las dos'); return 'la-cubre-el-banco'; }
   const firma = signCommand(a.root, faltan, a.approvalsOut, a.baseArg, { guion });
   console.log(`la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): ${firma}`);
   // sin nombrar los archivos: la que sirve cuando el comando de arriba lo frena otro freno (el de producción frena todo

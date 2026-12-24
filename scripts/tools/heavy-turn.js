@@ -14,7 +14,9 @@
  * prueba ya corriendo, pierde contra este registro: la fila de la coordinadora y /wip (y con ella la oficina) leen quién
  * corre con `runningSids`.
  *
- * El turno tiene dos lugares, cada uno en su archivo (`slotFiles`). Sin ninguna ejecución grande corriendo se toma uno
+ * El turno tiene dos lugares de fábrica, cada uno en su archivo (`slotFiles`); la máquina o el perfil cambian cuántos con
+ * `coordination.max_heavy_runs` (`heavyRunLimit`, decisión 134), y de la segunda en adelante cada una pide la memoria en
+ * el piso. Lo que sigue cuenta los dos de fábrica. Sin ninguna ejecución grande corriendo se toma uno
  * como siempre. Con una corriendo, la segunda toma el otro lugar sólo si la memoria libre del sistema está en el piso o
  * arriba (`secondTurnFloor`: `coordination.second_heavy_min_free_pct`, o `SECOND_HEAVY_MIN_FREE_PCT`): la memoria es lo
  * que se cuida, porque la CPU ya se reparte sola (suite-times.js). Se mide una vez, al decidir; sin poder medirla no se da
@@ -151,9 +153,13 @@ const SECOND_AUTO_MS = 5 * 60000;
 const AUTO_LOAD_PER_CORE = 2;
 const dipFile = (home) => path.join(stateDir(home), 'coordination', 'second-turn-dip.json');
 const turnFile = (home) => path.join(stateDir(home), 'coordination', 'suite-turn.json');
-// Los dos lugares del turno: el primero, el de siempre; el segundo, al lado. `slotFilesIn` los cuenta desde la carpeta de
-// estado, para quien ya la tiene.
-const slotFilesIn = (state) => ['suite-turn.json', 'suite-turn-2.json'].map((n) => path.join(state, 'coordination', n));
+// Los lugares del turno: el primero, el de siempre (`suite-turn.json`), y los de al lado (`suite-turn-2.json` …). Van
+// `heavyRunLimit` a la vez (2 de fábrica, decisión 134); se leen siempre los MAX_HEAVY_SLOTS, así bajar el tope no
+// esconde una ejecución que ya corre en un lugar de número mayor, y se escriben sólo los primeros del tope.
+// `slotFilesIn` los cuenta desde la carpeta de estado, para quien ya la tiene.
+const MAX_HEAVY_RUNS = 2;
+const MAX_HEAVY_SLOTS = 8;
+const slotFilesIn = (state) => Array.from({ length: MAX_HEAVY_SLOTS }, (_, i) => path.join(state, 'coordination', i ? `suite-turn-${i + 1}.json` : 'suite-turn.json'));
 const slotFiles = (home) => slotFilesIn(stateDir(home));
 const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, 80);
 // una ruta en un renglón, con la misma limpieza que oneLine: si es larga, «…» y su final, que es lo que la distingue de
@@ -274,6 +280,34 @@ function configured(clave, factory, what, { home = require('os').homedir(), env 
  */
 function secondTurnFloor(opts = {}) {
   return configured('second_heavy_min_free_pct', SECOND_HEAVY_MIN_FREE_PCT, 'el piso configurado', opts);
+}
+
+/**
+ * Cuántas ejecuciones grandes de pruebas corren a la vez en la máquina: `{ value, origin, problem }`
+ * (`coordination.max_heavy_runs`, con `configured`; decisión 134 del dueño). Un valor roto o el lector caído dan
+ * MAX_HEAVY_RUNS y el motivo en `problem`. De la segunda en adelante, cada una con la memoria en el piso.
+ */
+function heavyRunLimit(opts = {}) {
+  const r = configured('max_heavy_runs', MAX_HEAVY_RUNS, 'el tope configurado', opts);
+  return Number.isInteger(r.value) && r.value >= 1 && r.value <= MAX_HEAVY_SLOTS ? r : { value: MAX_HEAVY_RUNS, origin: 'sin-valor', problem: `el tope configurado no vale (${oneLine(r.value)})` };
+}
+// cuántos van a la vez, en palabras: «los dos lugares», «el lugar», «los 3 lugares»
+const placesText = (n) => (n === 1 ? 'el lugar' : n === 2 ? 'los dos lugares' : `los ${n} lugares`);
+const limitOf = (o) => {
+  const l = heavyRunLimit(o);
+  if (l.problem) process.stderr.write(`heavy-turn: ${l.problem}: uso el tope de fábrica, ${l.value}\n`);
+  return l.value;
+};
+
+// Por qué el lugar de al lado no entra (coordination.js secondTurnOf `st`), para el texto: la medida y el piso, o lo que
+// lo cierra sin medir. Nunca un porcentaje vacío.
+function closedText(st) {
+  if (st && st.closedBy === 'oscila' && st.dip) return `memoria libre ${st.freePct} %, piso ${st.minFreePct} %, pero a las ${hhmm(st.dip.at)} bajó a ${st.dip.pct} %: se ofrece cuando lleve 5 min sin bajar del piso, a las ${hhmm(st.dip.until)}`;
+  if (st && st.freePct != null) return `memoria libre ${st.freePct} %, piso ${st.minFreePct} %`;
+  if (st && st.closedBy === 'pase') return 'hay un pase adversarial en vuelo';
+  if (st && st.closedBy === 'ilegible') return 'el otro lugar del turno no se puede leer';
+  if (st && st.closedBy === 'tope') return st.limit === 1 ? 'en esta máquina va una ejecución grande por vez' : `en esta máquina van ${st.limit} ejecuciones grandes a la vez como mucho`;
+  return 'no pude medir la memoria libre';
 }
 
 /**
@@ -423,7 +457,7 @@ function passReserveBlocks({ home, env, now, reserve: r, passInFlight }) {
   return null;
 }
 
-function besideReserve({ home, env, arnes, now = Date.now(), reserve: r, readMemory = freeMemory, running = null, passInFlight }) {
+function besideReserve({ home, env, arnes, now = Date.now(), reserve: r, readMemory = freeMemory, running = null, passInFlight, to = null }) {
   const floor = secondTurnFloor({ home, env, arnes });
   if (floor.problem) process.stderr.write(`heavy-turn: ${floor.problem}: uso el piso de fábrica, ${floor.value} %\n`);
   const base = { open: false, why: null, mem: null, floor };
@@ -431,7 +465,13 @@ function besideReserve({ home, env, arnes, now = Date.now(), reserve: r, readMem
   if (passWhy) return { ...base, why: passWhy };
   const owner = reserveOwner(r);
   const foreign = (running || holders({ home, now })).filter((t) => !(t.sid && t.sid === owner));
-  if (foreign.length >= 1) return { ...base, why: `ya hay dos trabajos pesados: la reserva y ${foreign.map(describe).join(' y ')}` };
+  // un portón anotado de otra sesión también ocupa el lugar; el de la dueña es de la reserva, y el de quien recibe el
+  // lugar (`to`), de lo que va a correr (T-1773)
+  const gates = gatesRead({ home, now }).filter((g) => !(g.sid && (g.sid === owner || g.sid === to)));
+  // la reserva ocupa un lugar del tope
+  const limit = limitOf({ home, env, arnes });
+  if (limit === 1) return { ...base, why: 'va una ejecución grande por vez en esta máquina, y la reserva ya ocupa el lugar' };
+  if (foreign.length + gates.length + 1 >= limit) return { ...base, why: `ya hay ${limit === 2 ? 'dos' : limit} trabajos pesados: la reserva y ${[...foreign.map(describe), ...gates.map(describeGate)].join(' y ')}` };
   let mem;
   try { mem = readMemory() || { pct: null, why: 'sin motivo' }; } catch (e) { mem = { pct: null, why: oneLine(e.message) }; }
   if (mem.pct == null) return { ...base, mem, why: `no pude medir la memoria libre (${oneLine(mem.why) || 'sin motivo'}), y sin medirla no se da el segundo lugar` };
@@ -449,9 +489,11 @@ function besideReserve({ home, env, arnes, now = Date.now(), reserve: r, readMem
  */
 function fits({ home, env, arnes, now = Date.now(), taken, readMemory = freeMemory, mem = null, auto = false, load = () => require('os').loadavg()[0] }) {
   const ends = taken.map((t) => t.until);
-  if (taken.length >= 2) return { ok: false, code: 'full', why: `los dos lugares están ocupados: ${taken.map(describe).join(' y ')}`, until: ends.every(Number.isFinite) ? Math.min(...ends) : null };
+  const limit = limitOf({ home, env, arnes });
+  if (taken.length >= limit) return { ok: false, code: 'full', why: `${placesText(limit)} ${limit === 1 ? 'está ocupado' : 'están ocupados'}: ${taken.map(describe).join(' y ')}`, until: ends.every(Number.isFinite) ? Math.min(...ends) : null };
   if (!taken.length) return { ok: true, code: null, mem: null, floor: null };
-  const t = taken[0];
+  // la más nueva de las que corren: con `auto`, la siguiente va recién cuando ella lleva SECOND_AUTO_MS
+  const t = [...taken].sort(byAge)[taken.length - 1];
   if (auto && !(now - Number(t.at) >= SECOND_AUTO_MS)) return { ok: false, code: 'settle', why: `${describe(t)} todavía no lleva ${SECOND_AUTO_MS / 60000} min`, until: Number(t.at) + SECOND_AUTO_MS };
   const cores = require('os').cpus().length || 1;
   if (auto && !(load() <= AUTO_LOAD_PER_CORE * cores)) return { ok: false, code: 'settle', why: `la carga de la máquina pasa de ${AUTO_LOAD_PER_CORE} por núcleo`, until: null };
@@ -707,7 +749,7 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
       // el «arrancá» sin tomar de otra también ocupa un lugar: owner-wait se lo dio con la misma pregunta
       const f = fits({ home, env, arnes, now, taken: [...foreign, ...rsv, ...pendingGrants(home, now, sid)], readMemory });
       if (!f.ok) return refuse({ ok: false, taken: false, note, holder: foreign[0] || null, holders: running, message: `Tenés el turno de sesión, pero ${f.why}. ${wait.replace('que termine', 'que termine una')}. ${unstick(foreign)}` });
-      const free = slots.find((sl) => !inForce(sl.turn, now) && !sl.unreadable);
+      const free = slots.slice(0, limitOf({ home, env, arnes })).find((sl) => !inForce(sl.turn, now) && !sl.unreadable);
       if (!free) return refuse({ ok: false, taken: false, note, message: `Tenés el turno de sesión, pero no encontré un lugar del turno que se pueda escribir: ${wait}.` });
       evict(free.file, now);
       if (publish(free.file, mine)) {
@@ -718,7 +760,7 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
     }
     // al lado de la reserva, la reserva ocupa un lugar: se mira de nuevo, con lo que corre ahora, si queda el otro
     if (besideRsv) {
-      const b = besideReserve({ home, env, arnes, now, reserve: reserved, readMemory, running });
+      const b = besideReserve({ home, env, arnes, now, reserve: reserved, readMemory, running, to: sid });
       // la memoria debajo del piso (o sin medir) no la dejó: el «arrancá» queda marcado, como en el segundo lugar de abajo
       if (!b.open && mineGrant && lined && b.mem && (b.mem.pct == null || b.mem.pct < b.floor.value)) markGrantMemoryBlocked(home, sid, now);
       if (!b.open && b.mem && b.mem.pct != null) noteMemoryDip(home, now, b.mem.pct, b.floor.value);
@@ -735,20 +777,29 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
         continue;
       }
     }
-    if (running.length >= 2) {
+    // el tope de la máquina (decisión 134): se escriben sólo sus primeros lugares; lo que corre se cuenta en todos
+    const limit = limitOf({ home, env, arnes });
+    if (running.length >= limit) {
+      const many = running.length === 1 ? 'Ya corre una ejecución grande' : `Ya corren ${running.length === 2 ? 'dos' : running.length} ejecuciones grandes`;
+      const most = limit === 1 ? 'Va una por vez' : `Van ${limit === 2 ? 'dos' : limit} como mucho`;
       return refuse({ ok: false, taken: false, note, holder: running[0], holders: running,
-        message: `Ya corren dos ejecuciones grandes de pruebas en esta máquina: ${running.map(describe).join(' y ')}. Van dos como mucho: ${wait.replace('que termine', 'que termine una')}. ${unstick(running)}` });
+        message: `${many} de pruebas en esta máquina: ${running.map(describe).join(' y ')}. ${most}: ${wait.replace('que termine', 'que termine una')}. ${unstick(running)}` });
     }
-    if (running.length === 1) {
+    if (running.length >= 1) {
       const [t] = running;
-      const head = `Ya corre una ejecución grande de pruebas en esta máquina: ${describe(t)}.`;
-      const second = (why) => refuse({ ok: false, taken: false, note, holder: t, holders: running, message: `${head} ${why}: ${wait}. ${unstick([t])}` });
-      const other = slots.find((s) => !(s.turn && Number(s.turn.pid) === Number(t.pid) && inForce(s.turn, now)));
+      const one = running.length === 1;
+      const head = one ? `Ya corre una ejecución grande de pruebas en esta máquina: ${describe(t)}.` : `Ya corren ${running.length} ejecuciones grandes de pruebas en esta máquina: ${running.map(describe).join(' y ')}.`;
+      const next = one ? 'La segunda' : 'La siguiente';
+      const turnName = one ? 'el segundo turno' : 'otro turno';
+      const second = (why) => refuse({ ok: false, taken: false, note, holder: t, holders: running, message: `${head} ${why}: ${wait}. ${unstick(running)}` });
+      const other = slots.slice(0, limit).find((s) => !(s.turn && inForce(s.turn, now)));
+      if (!other) return second(`No encontré un lugar libre entre los ${limit} del tope, así que no doy ${turnName}`);
       // un lugar que no se lee puede ser de alguien que corre: el segundo no se da a ciegas
-      if (other.unreadable) return second(`El otro lugar del turno (${oneLine(path.basename(other.file))}) no se puede leer, así que no doy el segundo turno`);
+      if (other.unreadable) return second(`El otro lugar del turno (${oneLine(path.basename(other.file))}) no se puede leer, así que no doy ${turnName}`);
       // la que corre es el segundo lugar dado al lado de esta reserva: el lugar de la reserva es suyo, sin medir la memoria.
       // Es suya con `--to` o, la de la coordinadora para lo suyo, sin él; el de otra reserva anterior no cuenta
-      if (t.second && reserved && t.beside === reserveOwner(reserved) && (mineReserve || view.reserveIs === 'own')) {
+      const besideThis = running.find((x) => x.second && reserved && x.beside === reserveOwner(reserved));
+      if (besideThis && (mineReserve || view.reserveIs === 'own')) {
         evict(other.file, now);
         if (publish(other.file, mine)) return taken();
         continue;
@@ -760,13 +811,13 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
       if (!room.ok) {
         if (mineGrant && lined) markGrantMemoryBlocked(home, sid, now);
         if (mem.pct != null) noteMemoryDip(home, now, mem.pct, floor.value);
-        if (mem.pct == null) return second(`La segunda no arranca: no pude medir la memoria libre: ${oneLine(mem.why) || 'sin motivo'}; sin medirla no se da el segundo turno`);
-        return second(`La segunda corre con la memoria libre en el piso o arriba, y está en ${mem.pct} % (${floorText(floor)})`);
+        if (mem.pct == null) return second(`${next} no arranca: no pude medir la memoria libre: ${oneLine(mem.why) || 'sin motivo'}; sin medirla no se da ${turnName}`);
+        return second(`${next} corre con la memoria libre en el piso o arriba, y está en ${mem.pct} % (${floorText(floor)})`);
       }
-      if (notYours || queued) return refuse({ ok: false, taken: false, note, holder: t, holders: running, message: `${head} Hay lugar para una segunda, pero: ${notYours || queued}` });
+      if (notYours || queued) return refuse({ ok: false, taken: false, note, holder: t, holders: running, message: `${head} Hay lugar para ${one ? 'una segunda' : 'otra'}, pero: ${notYours || queued}` });
       evict(other.file, now);
       if (publish(other.file, mine)) {
-        process.stderr.write(`heavy-turn: segunda ejecución grande: memoria libre ${mem.pct} %, ${floorText(floor)}\n`);
+        process.stderr.write(`heavy-turn: ${one ? 'segunda ejecución grande' : `ejecución grande número ${running.length + 1}`}: memoria libre ${mem.pct} %, ${floorText(floor)}\n`);
         return taken();
       }
       continue;
@@ -1257,8 +1308,8 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   const rv = view.reserve;
   let beside = null;
   if (view.reserveIs === 'other') {
-    const b = besideReserve({ home, env, arnes, now, reserve: rv, readMemory, passInFlight: null });
-    if (!b.open) return { ok: false, code: 2, message: `No doy el «arrancá»: ya hay ${describeReserve(home, rv)}, y no hay segundo lugar: ${b.why}. ${sessionName(home, r.sid)} no lo puede tomar: se lo das cuando la reserva se suelte.` };
+    const b = besideReserve({ home, env, arnes, now, reserve: rv, readMemory, passInFlight: null, to: r.sid });
+    if (!b.open) return { ok: false, code: 2, message: `No doy el «arrancá»: ya hay ${describeReserve(home, rv)}, y no hay segundo lugar: ${b.why}. ${sessionName(home, r.sid)} no lo puede tomar: se lo das cuando la reserva se suelte o termine lo que corre al lado.` };
     const dipR = replace ? null : recentMemoryDip(home, now);
     if (dipR) return { ok: false, code: 2, message: `No doy el «arrancá»: ya hay ${describeReserve(home, rv)}, y ${dipText(dipR)}: un «arrancá» dado ahora puede volver a salir 77. El segundo lugar se da cuando lleve ${MEMORY_SETTLE_MS / 60000} min sin bajar del piso (a las ${hhmm(dipR.until)}) o cuando la reserva se suelte; para darlo igual, repetí con --replace.` };
     // un pase no tiene proceso que tome el turno: al lado de la reserva va con el pase extra, que lo cuenta mientras corre
@@ -1292,7 +1343,7 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   // con dos «arrancá» vigentes, las dos sesiones toman su lugar: el segundo no pisa al primero (T-1183)
   const others = grantsInForce({ home, now }).filter((g) => grantRelation(g, r.sid) !== 'for');
   const how = beside ? `el segundo lugar, al lado de la reserva de ${reserveWho(home, rv)} (memoria libre ${beside.mem.pct} %, ${floorText(beside.floor)}), es suyo`
-    : room.mem ? `el segundo lugar (memoria libre ${room.mem.pct} %, ${floorText(room.floor)}) es suyo` : 'el turno libre es suyo';
+    : room.mem ? `${holders({ home, now }).filter((t) => !(t.sid && t.sid === r.sid)).length + pendingGrants(home, now, r.sid).length > 1 ? 'otro lugar' : 'el segundo lugar'} (memoria libre ${room.mem.pct} %, ${floorText(room.floor)}) es suyo` : 'el turno libre es suyo';
   return { ok: true, code: 0, message: `«arrancá» para ${sessionName(home, r.sid)}: ${how} por ${GRANT_MS / 60000} min${others.length ? ` (sigue vigente el de ${others.map((g) => sessionName(home, g.to)).join(' y ')})` : ''}${p.problem ? ` (no pude mirar la prioridad de la fila: ${p.problem})` : ''}` };
 }
 
@@ -2273,6 +2324,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { waitGrant, grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { waitGrant, grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, heavyRunLimit, closedText, MAX_HEAVY_RUNS, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

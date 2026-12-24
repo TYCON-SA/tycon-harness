@@ -309,3 +309,13 @@ test('GuionUnaVez_OtroInterprete_OtrosArgumentos_OtroTexto_OtraLecturaDeComentar
   });
   assert.strictEqual(ver({}), 7, 'fuera de una decisión se analiza siempre');
 });
+
+// 🔴 Falla con (T-2168): que un argumento con un salto de renglón (una nota de varios renglones) esconda la apertura del
+//    guion en la forma de lectura, y el código entero se lea como comandos de la terminal: más lento, y con destinos
+//    falsos (`copy = c;` se leía como una copia a `c`). Y con que lo que el guion escribe de verdad deje de verse.
+test('GuionEnArchivo_ArgumentoConRenglones_ElCuerpoNoSeLeeComoComandos @T-2168', () => {
+  const { escritosDelGuion } = require(path.join(__dirname, '..', 'lib', 'bash-gate-targets.js'));
+  const texto = "let copia = null;\nfor (const c of lista) {\n  copy = c;\n}\nrequire('fs').writeFileSync('salida.txt', String(copia));\n";
+  const rutas = (nota) => escritosDelGuion({ interprete: 'node', argv: ['note', nota], texto, archivo: '/x/t.js' }).rutas;
+  for (const nota of ['uno\ndos', 'uno\r\ndos', 'uno dos']) assert.deepStrictEqual(rutas(nota), ['salida.txt'], JSON.stringify(nota));
+});

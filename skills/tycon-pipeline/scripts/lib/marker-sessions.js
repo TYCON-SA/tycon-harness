@@ -8,7 +8,7 @@
  * locales van relativos a esta carpeta.
  */
 const {
-  ACTIVE_DIR, STALE_HOURS, STATE_DIR, STEPS_LIB, appendLog, avisarOficina,
+  ACTIVE_DIR, SCRIPTS_DIR, STALE_HOURS, STATE_DIR, STEPS_LIB, appendLog, avisarOficina,
   cerrarEjecucion, conRutas, estado, firmaDelDueno, frenarSiIlegible,
   frenarSiPerdida, fs, huellaDelPlan, marcaDe, markerFilePath, nowIso, parkedPath, path, porDe,
   pruneStale, readMarker, sessionLiveness, syncSessionState, untilIso,
@@ -578,6 +578,12 @@ function cmdDoing(sub, arg) {
   // sesión que cree haberlo pedido se queda quieta con el turno libre
   if (waitingFor && waitingKind !== 'turno' && waitingKind !== 'main' && waitingKind !== 'pedido' && /(?<![\p{L}\p{N}])turnos?(?![\p{L}\p{N}])/iu.test(waitingFor) && !/pase|adversarial|empuj|push/i.test(waitingFor)) {
     process.stdout.write('doing: esta nota nombra un turno, pero no te anota en la fila del turno pesado: si es ese el que esperás, repetila con --kind turno; sin eso, cuando el turno se libere nadie te lo da\n');
+  }
+  // una espera que nombra un pedido (#n): el vigilante de ese pedido, dejado de fondo, despierta a la sesión cuando entra o
+  // cuando termina su CI. Sin él, la despierta sólo un mensaje de otra sesión
+  const pedido = waitingFor && waitingKind !== 'turno' && waitingKind !== 'main' ? /(?<![\p{L}\p{N}])#(\d+)/u.exec(waitingFor) : null;
+  if (pedido) {
+    process.stdout.write(`doing: para despertarte sola cuando entre el #${pedido[1]}, dejá de fondo node "${path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'tools', 'coordination.js')}" pr-wait --repo <org/repo> --number ${pedido[1]} (con --ci, cuando termine su CI) y terminá el turno. Si es tu pedido y corre el cuidador de pedidos, traspasalo y terminá, sin vigilante\n`);
   }
   // quien espera a la coordinadora suele dejar la pregunta en su pestaña, que ella no lee. Sin poder leer la designación
   // se recuerda igual: sobra una línea, no se pierde un pedido

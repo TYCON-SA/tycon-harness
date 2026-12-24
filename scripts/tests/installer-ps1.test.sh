@@ -27,7 +27,7 @@
 #     `.ps1` le pregunta a `scripts/lib/skills-dir.js` dónde están las skills (sección (i)).
 #   · llamado por la misma carpeta escrita con otras mayúsculas no registra nada dos veces
 #     (sección (j); en un disco que las distingue, NO MEDIDO), y un `core.hooksPath` local cuya carpeta esconde la vista
-#     reducida de un clon re-apuntado no se borra por «vestigial» (sección (k), sobre un clon de git de laboratorio).
+#     reducida de un clon no se borra por «vestigial» (sección (k), sobre un clon de git de laboratorio).
 #   · sección (z): el clon y la HOME en «usuario de práctica» y la consola
 #     de pwsh puesta en Latin1 antes de llamar al `.ps1` —lo que Windows hace solo cuando lo lanza harness.js o un hook—:
 #     `-Check` tiene que encontrar la carpeta de skills igual, porque el `.ps1` fija UTF-8 él mismo.
@@ -524,31 +524,6 @@ rmdir "$OLD_CLONE/.git"
 installer "$HT" > "$T/g3.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(grep -c 'hay una carpeta real, no un enlace: no la piso' "$T/g3.out")" = 1 ] && [ "$(links_of "$HT")" = "$LINKS_BEFORE" ]; then ok "(g) (error) una carpeta real que NO es un clon de agent-skills: el .ps1 avisa como siempre, y no la pisa"
 else no "(g) (error) carpeta desconocida (rc $RC): $(grep -c 'no la piso' "$T/g3.out") aviso(s) — $(brief "$T/g3.out" 200)"; fi
-
-# ═══ (h) Windows queda con la llave apagada: la máquina le gana al perfil (T40) ═════════════
-# Las máquinas Windows del equipo no re-apuntan su clon viejo hasta probar una, con alguien
-# mirando. Cómo: `update.skills_source: separate` en el `tycon.json` de la máquina, que le gana al perfil del equipo el
-# día que el perfil diga `unified`. La clave la lee el mismo lector en los tres sistemas (Node); el `.ps1` no re-apunta
-# nada por su cuenta. Lo que NO mide: una máquina Windows de verdad (ida y vuelta con alguien mirando: pendiente).
-printf '{ "update": { "skills_source": "unified" } }\n' > "$T/lab-profile.json"   # un perfil de laboratorio: el del equipo no se toca
-HK="$(new_home key-off)"; mkdir -p "$HK/.claude"; printf '{ "update": { "skills_source": "separate" } }\n' > "$HK/.claude/tycon.json"
-KEY="$(lab_env "$HK" "TYCON_PROFILE=$T/lab-profile.json" -- "$REAL_NODE" "$CLONE/scripts/lib/tycon-config.js" get update.skills_source 2> "$T/h1.err")"; RC=$?
-lab_env "$HK" "TYCON_PROFILE=$T/lab-profile.json" -- "$REAL_NODE" "$CLONE/scripts/lib/tycon-config.js" explain > "$T/h1.explain" 2>&1
-if [ "$RC" -eq 0 ] && [ "$KEY" = separate ] && grep -q 'update\.skills_source = .*separate.*(maquina' "$T/h1.explain"; then ok "(h) con el perfil en unified y la máquina en separate, la llave queda en separate, y explain dice que viene de la máquina"
-else no "(h) la máquina no le gana al perfil (rc $RC): la llave dio «${KEY}» — $(grep 'skills_source' "$T/h1.explain" | head -1) $(brief "$T/h1.err" 160)"; fi
-HK2="$(new_home key-on)"
-KEY="$(lab_env "$HK2" "TYCON_PROFILE=$T/lab-profile.json" -- "$REAL_NODE" "$CLONE/scripts/lib/tycon-config.js" get update.skills_source 2> "$T/h2.err")"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$KEY" = unified ]; then ok "(h) el espejo: sin esa línea en la máquina, la del perfil vale (unified)"
-else no "(h) el espejo (rc $RC): sin la línea de la máquina la llave dio «${KEY}» (esperaba unified) $(brief "$T/h2.err" 160)"; fi
-# el .ps1 con la llave apagada y el perfil en unified: la transición sigue como en (g), y el clon viejo no se toca
-mkdir -p "$OLD_CLONE/.git"; cp "$HK/.claude/tycon.json" "$HT/.claude/tycon.json"
-OLD_BEFORE="$(listing "$OLD_CLONE")"
-installer "$HT" "TYCON_PROFILE=$T/lab-profile.json" > "$T/h3.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(said_links "$T/h3.out")" = 0 ] && [ "$(links_of "$HT")" = "$LINKS_BEFORE" ] && [ "$(listing "$OLD_CLONE")" = "$OLD_BEFORE" ]; then ok "(h) el .ps1 con el perfil en unified y la máquina en separate: calla, no mueve un enlace y no toca el clon viejo"
-else no "(h) el .ps1 con la llave apagada (rc $RC): $(brief "$T/h3.out" 240)"; fi
-# por lectura: ninguno de los dos instaladores cambia el remoto de un clon (re-apuntar vive en Node: harness.js)
-if ! grep -q -e 'set-url' -e 'skills_source' "$PS1_INSTALLER" "$ROOT/scripts/install-tycon-hooks.sh"; then ok "(h) por lectura: ni el .ps1 ni el .sh leen la llave ni cambian el remoto de un clon (re-apuntar y deshacer viven en Node, igual en los tres sistemas)"
-else no "(h) un instalador nombra la llave o cambia un remoto: $(grep -n -e 'set-url' -e 'skills_source' "$PS1_INSTALLER" "$ROOT/scripts/install-tycon-hooks.sh" | head -2 | cut -c1-200)"; fi
 
 # ═══ (i) dónde están las skills: el .ps1 le pregunta a la regla, y lo que escribe nombra lo instalado ═
 # El par del `.sh` (harness-install.test.sh, CANARY): el `.ps1` no trae la ruta de las skills escrita; se la

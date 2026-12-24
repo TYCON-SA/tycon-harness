@@ -12,10 +12,11 @@
  * contador dice lo suyo en COUNTERS. Límites: ve copias iguales, no código parecido; y un programa sin
  * extensión (.githooks/pre-commit-checks) o un .yml no cuenta como código.
  *
- * Uso: node scripts/ci/growth-census.js [--root <dir>] [--json | --lower | --take]
+ * Uso: node scripts/ci/growth-census.js [--root <dir>] [--json | --lower | --take | --pairs]
  *   sin opción  la tabla de cada contador con su techo y su meta del día 4
  *   --lower     baja cada techo a lo que se cuenta hoy más su margen; nunca sube uno
  *   --take      pone cada techo en lo de hoy más su margen, también para arriba: sólo para el día en que entra el censo
+ *   --pairs     las cargas que van para arriba, un par por renglón: se compara con la misma lista en main
  * El margen (`margin` en los techos; sin él, 0) deja lugar a un arreglo y al paso que suma antes de borrar.
  * Sale 0 dentro de los techos · 1 algo pasa su techo · 2 no pudo contar (git, los techos o un archivo que falta)
  */
@@ -23,6 +24,7 @@ const { spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { globToRegex } = require('../lib/glob-to-regex.js');
 
 const CEILINGS = 'scripts/ci/growth-census.json';
 const BLOCK_LINES = 12; // renglones útiles seguidos que hacen una copia
@@ -105,6 +107,58 @@ function repeatedFunctions(code) {
   return [...bodies.values()].filter((n) => n > 1).length;
 }
 
+// Las cargas: un `require` de una ruta relativa escrita entera, o armada con `path.join`/`path.resolve` desde
+// `__dirname` o desde un nombre armado igual más arriba en el mismo archivo. No ve los programas que se lanzan como proceso aparte
+// ni lo que cargan los .sh y los .ps1; la carga cuya ruta no se puede leer suma en «unread-loads».
+const PATH_CALL = /^(?:require\(['"]path['"]\)|path)\.(?:join|resolve)\(([^()]*)\)$/;
+const PATH_NAME = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*((?:require\(['"]path['"]\)|path)\.(?:join|resolve)\([^()\n]*\)|__dirname)\s*[;,\n]/g;
+const REQUIRE = /\brequire\(/g;
+const REQUIRE_ARG = /\s*((?:[^()\n]|\([^()\n]*\))+?)\s*\)/y; // una llamada adentro o un salto de renglón: no se lee
+
+/** La ruta que arma una expresión, desde la raíz; un texto suelto da `{ text }`, y lo que no se puede leer, null. */
+function builtPath(expr, names, file) {
+  const e = expr.trim();
+  if (e === '__dirname') return path.posix.dirname(file);
+  if (names.has(e)) return names.get(e);
+  const literal = /^(['"`])([^'"`$]*)\1$/.exec(e);
+  if (literal) return { text: literal[2] };
+  const call = PATH_CALL.exec(e);
+  const parts = call ? call[1].split(',').map((x) => builtPath(x, names, file)) : [];
+  if (typeof parts[0] !== 'string' || parts.slice(1).some((x) => !x || typeof x.text !== 'string')) return null;
+  return path.posix.join(parts[0], ...parts.slice(1).map((x) => x.text));
+}
+
+/** Las cargas que suben de capa: cada archivo cae en la primera capa de «layers», de abajo para arriba, que lo nombra. */
+function loads(tree) {
+  if (tree.loads) return tree.loads;
+  const layers = dataOf(tree, CEILINGS).layers.map((l) => l.paths.map(globToRegex));
+  const layerOf = (p) => layers.findIndex((patterns) => patterns.some((re) => re.test(p)));
+  const find = (base) => [base, `${base}.js`].find((p) => tree.code.has(p));
+  const upward = new Set();
+  let unread = 0;
+  for (const [file, text] of tree.code) {
+    if (!isJs(file)) continue;
+    const names = new Map(); // cada nombre vale desde donde se arma: el mismo nombre puede armarse en varias funciones
+    for (const m of [...text.matchAll(PATH_NAME), ...text.matchAll(REQUIRE)].sort((a, b) => a.index - b.index)) {
+      if (m[2] !== undefined) {
+        const v = builtPath(m[2], names, file);
+        if (typeof v === 'string') names.set(m[1], v);
+        else names.delete(m[1]);
+        continue;
+      }
+      if (/^\s*(\/\/|\*)/.test(text.slice(text.lastIndexOf('\n', m.index) + 1, m.index))) continue; // en un comentario
+      REQUIRE_ARG.lastIndex = m.index + m[0].length;
+      const arg = REQUIRE_ARG.exec(text);
+      const v = arg && builtPath(arg[1], names, file);
+      if (!v) unread++;
+      const rel = typeof v === 'string' ? v : v && /^\.\.?\//.test(v.text) ? path.posix.join(path.posix.dirname(file), v.text) : null;
+      const to = rel && find(rel);
+      if (to && layerOf(file) < layerOf(to)) upward.add(`${file} → ${to}`);
+    }
+  }
+  return (tree.loads = { upward: [...upward].sort(), unread });
+}
+
 const GIT_CALL = /(?:execFileSync|execFile|spawnSync|spawn|execSync|exec)\s*\(\s*(['"`])git(?:\1|\s)/;
 const paths = (tree, test) => [...tree.code.keys()].filter(test);
 const matching = (tree, test, re) => [...tree.code].filter(([p, t]) => test(p) && re.test(t)).length;
@@ -143,17 +197,16 @@ const COUNTERS = {
   'write-guard-libraries': { what: 'bibliotecas del freno de escrituras', count: (t) => paths(t, (p) => inGate(p) && p.includes('/lib/')).length },
   'write-guard-lines': { what: 'líneas del freno de escrituras con sus bibliotecas', count: (t) => linesOf(t, paths(t, inGate)) },
   'command-reader-copies': { what: 'copias del lector de comandos', count: (t) => paths(t, (p) => p.endsWith('/shell-parse.js')).length },
-  'crossing-files': { what: 'archivos con cruces entre el pipeline y scripts/',
-    count: (t) => matching(t, (p) => p.startsWith('scripts/'), /tycon-pipeline/)
-      + matching(t, (p) => p.startsWith(PIPELINE), /scripts['"]?\s*[,/]\s*['"]?lib\b/) },
+  'upward-dependencies': { what: 'cargas que van a una capa de más arriba («layers» de los techos)', count: (t) => loads(t).upward.length,
+    hint: '; para ver cuál: node scripts/ci/growth-census.js --pairs, acá y en main, y compará' },
+  'unread-loads': { what: 'cargas de código cuya ruta no se puede leer', count: (t) => loads(t).unread },
   'giant-production-guard': giant('scripts/hooks/prod-access-guard.js'),
   'giant-coordination': giant('scripts/tools/coordination.js'),
   'giant-command-reader': giant('scripts/lib/shell-parse.js'),
   'giant-org-config': giant('scripts/lib/org-config.js'),
 };
 
-function count(root) {
-  const tree = readTree(root);
+function count(root, tree = readTree(root)) {
   return Object.fromEntries(Object.entries(COUNTERS).map(([id, c]) => {
     let n;
     try { n = c.count(tree); } catch (e) { throw new Error(`no pude contar «${id}» (${c.what}): ${e.message}`); }
@@ -173,7 +226,7 @@ function compare(counts, ceilings) {
   for (const [id, n] of Object.entries(counts)) {
     const top = ceilings[id] && ceilings[id].ceiling;
     if (!Number.isInteger(top)) over.push(`${id}: cuenta ${n} y no tiene techo en ${CEILINGS}`);
-    else if (n > top) over.push(`${id} (${COUNTERS[id].what}): ${n}, y su techo es ${top}; sobran ${n - top}`);
+    else if (n > top) over.push(`${id} (${COUNTERS[id].what}): ${n}, y su techo es ${top}; sobran ${n - top}${COUNTERS[id].hint || ''}`);
     else if (targetOf(n, ceilings[id]) < top) under.push(`${id}: ${n}, y su techo es ${top}`);
   }
   for (const id of Object.keys(ceilings)) if (!(id in counts)) over.push(`${id}: tiene techo en ${CEILINGS} y nadie lo cuenta`);
@@ -190,11 +243,13 @@ function main(argv) {
   const at = options.indexOf('--root');
   const root = path.resolve(at < 0 ? path.join(__dirname, '..', '..') : options.splice(at, 2)[1] || '');
   const mode = options.shift();
-  if (options.length || (mode && !['--json', '--lower', '--take'].includes(mode))) {
-    throw new Error('uso: growth-census.js [--root <dir>] [--json | --lower | --take]');
+  if (options.length || (mode && !['--json', '--lower', '--take', '--pairs'].includes(mode))) {
+    throw new Error('uso: growth-census.js [--root <dir>] [--json | --lower | --take | --pairs]');
   }
-  const counts = count(root);
+  const tree = readTree(root);
+  const counts = count(root, tree);
   if (mode === '--json') { console.log(JSON.stringify(counts, null, 2)); return 0; }
+  if (mode === '--pairs') { console.log(loads(tree).upward.join('\n')); return 0; }
   if (mode) {
     const old = readCeilings(root);
     const next = Object.fromEntries(Object.entries(counts).filter(([id]) => old[id]).map(([id, n]) => [id, targetOf(n, old[id])])

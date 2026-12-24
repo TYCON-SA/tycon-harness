@@ -532,6 +532,12 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   mismo que el del pase extra; hasta entonces era 50, de lo medido el 15/11 en 16 GB (dos portones de 4 a la vez suman
   hasta ~2,4 GB de pico, y las sesiones se cerraron con 28 % libre). El corredor usa el `heavy-turn.js` del repo que
   prueba: una copia de antes de este cambio sigue pidiendo un solo turno.
+- **Cuántas a la vez (decisión 134).** Dos es el tope de fábrica: `coordination.max_heavy_runs` (de 1 a 8) lo cambia,
+  con el orden de siempre (la variable `TYCON_COORDINATION_MAX_HEAVY_RUNS`, la máquina, el perfil). De la segunda en
+  adelante, cada una entra con la memoria libre en el piso, y la reserva cuenta como un lugar. Bajar el tope no corta lo
+  que ya corre: las que siguen esperan hasta quedar debajo. Vale sólo para las pruebas del arnés en una máquina con
+  coordinadora; no llega a los productos. Hasta reinstalar el freno de producción, la clave va sólo en el perfil del
+  equipo: en la configuración de una máquina, un freno de producción instalado antes no la conoce.
 - **El segundo lugar al lado de una reserva (T-1015).** La reserva de una sesión ocupa un lugar, no la máquina entera:
   con la memoria libre en el mismo piso (`coordination.second_heavy_min_free_pct`, 40 % si nadie lo cambia), la
   coordinadora da el otro. Para un portón, con el «arrancá» (`heavy-turn.js grant --to <sesión>`): la sesión toma el
@@ -1371,6 +1377,11 @@ Esa espera anotada también protege a su ejecución de la poda por vieja durante
 ejecución del pipeline abierta va sin texto, `marker.js doing --waiting-for "<qué espera>"`, y la tarjeta de la historia
 dice qué espera. Cualquier otra nota ahí `marker.js` la niega: el paso ya dice qué hace y a qué hora termina, y una nota
 encima mostraría la historia en pausa. Dejar la historia por otro trabajo es otra sesión.
+
+Si lo que espera es que entre un pedido o que termine su CI, deja de fondo `coordination.js pr-wait --repo <org/repo>
+--number <n>` (con `--ci` para la CI) y termina el turno: cuando el vigilante termina, la sesión se despierta sola. Con una
+espera que nombra «#n», `marker.js doing` imprime ese comando. Eso despierta a una sesión viva: a la que la coordinadora
+suspendió o Claude Code cerró, el vigilante muere con ella y la retoma la coordinadora.
 
 **La detención del modo autónomo llega como un renglón.** Cuando el control de cierre detiene una sesión autónoma (el tope
 de vueltas o una vuelta sin progreso), anota la hora en su marcador y deja en la lista del dueño un pedido con la firma

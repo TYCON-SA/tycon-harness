@@ -2030,6 +2030,42 @@ function vencerPedidos(casa, sesion, ahora = Date.now(), { deUnAgente = false, a
 }
 
 /**
+ * ¿Otro comando de la sesión acaba de vencer (`vencerPedidos`) el pedido de esta firma, antes de que su guion lo usara?
+ * Un pedido vencido hace PEDIDO_RECIEN_ESCRITO_MS o menos, de la misma firma, el mismo comando (y su huella, si se da),
+ * la misma sesión y el mismo destino. El vencimiento no se afloja: es lo que impide usar un pedido que otro gancho negó.
+ * Sirve para que el guion diga cómo seguir (repetir la firma sola) en vez de «no hay un pedido vigente» (T-2189). Nunca
+ * tira: lo que no se lee es false.
+ */
+function vencidoPorOtroComando({ dir, firma, comando, huella = null, sesion = null, destino = null, ahora = Date.now() } = {}) {
+  try {
+    if (!dir || !firma || !comando) return false;
+    const prefijo = `${String(firma).replace(/[^\w-]/g, '_')}--`;
+    const archivos = fs.readdirSync(dir);
+    // al gastar un pedido, los anteriores del mismo comando quedan vencidos con la misma hora que el gastado: eso no es
+    // otro comando
+    const gastados = new Set(archivos.filter((f) => f.startsWith(prefijo)).map((f) => (/\.json\.consumido-(\d+)$/.exec(f) || [])[1]).filter(Boolean));
+    for (const f of archivos) {
+      const m = /\.json\.vencido-(\d+)$/.exec(f);
+      if (!f.startsWith(prefijo) || !m || gastados.has(m[1])) continue;
+      const edad = ahora - Number(m[1]);
+      if (!(edad >= 0 && edad <= PEDIDO_RECIEN_ESCRITO_MS)) continue;
+      let reg;
+      try { reg = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (_) { continue; }
+      if (!reg || reg.firma !== firma || reg.comando !== comando) continue;
+      // sólo la firma sin persona, vencida en el mismo paso en que se escribió: la ventana de la persona, o un pedido
+      // vencido mucho después (un comando de más tarde, quizá después de un «no»), siguen con el motivo de siempre
+      if (!SIN_PERSONA.has(reg.via) || !(Number(m[1]) - Date.parse(reg.ts) <= PEDIDO_RECIEN_ESCRITO_MS)) continue;
+      if (huella && reg.sha256 !== huella) continue;
+      if (sesion && reg.sesion !== sesion) continue;
+      if (destino && reg.destino !== destino) continue;
+      return true;
+    }
+  } catch (_) { /* sin carpeta, nada */ }
+  return false;
+}
+const VENCIDO_POR_OTRO_COMANDO = 'otro comando de esta sesión, corrido en el mismo paso, venció el pedido antes de que el guion lo usara (cada comando nuevo vence los pedidos sin usar). Repetí la firma sola, en su forma exacta, sin otro comando al lado';
+
+/**
  * Lo que hace el freno con los pedidos de la ventana cuando recibe un comando: `evento` es la entrada del gancho de
  * antes del comando. La herramienta pone `agent_id` en la entrada sólo cuando el comando es de un agente; la sesión es
  * la de la pestaña en los dos casos. Devuelve cuántos venció; tira si no puede mover uno.
@@ -2377,9 +2413,9 @@ function rutinaSinPermisos({ guion, pendientes = [], palabras, destino, casa, to
  * regla del freno (`pasaDelCupoDelegado`) con la carpeta del pedido y el cupo de la organización. La preguntan el freno
  * y owner-next (delegation-routing.js `deUnaPersona`): lo que el freno le niega a la coordinadora no se le ofrece.
  */
-function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, topes = null, soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false } = {}) {
+function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, topes = null, soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false, arnes = null } = {}) {
   const c = carpetaYMotivoDelPedido({ palabras, cwd, casa, sesion });
-  return pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, c.carpeta, { soloRiesgoBajo, sobreCupo, porDelegacion, sinCarpeta: c.problema });
+  return pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, c.carpeta, { soloRiesgoBajo, sobreCupo, porDelegacion, sinCarpeta: c.problema, arnes });
 }
 
 /**
@@ -2439,11 +2475,26 @@ function carpetaYMotivoDelPedido({ palabras, cwd, casa, sesion }) {
 }
 
 /**
+ * ¿La negativa `clave` del camino corto se levanta porque el pedido es de los repos del arnés (decisión 98, T-2195)?
+ * Sólo cuando lo abre o pasa el tope la coordinadora, la clave lo dice (`enElArnes: 'coordinadora'` en
+ * NEGATIVAS_DELEGADAS) y la lista normalizada es entera del arnés (adhoc-list.js `listaDelArnes`). En duda, false.
+ */
+function pedidoDelArnes({ clave, riesgo = null, porLaCoordinadora, cwd, allowedFiles, arnes = null }) {
+  const L = require(path.join(LIB, 'adhoc-list.js'));
+  const n = Object.prototype.hasOwnProperty.call(L.NEGATIVAS_DELEGADAS, clave) ? L.NEGATIVAS_DELEGADAS[clave] : null;
+  if (!porLaCoordinadora || !cwd || !n || n.enElArnes !== 'coordinadora' || !Array.isArray(allowedFiles)) return false;
+  try {
+    const nn = L.normalizar(allowedFiles, { cwd });
+    return Boolean(nn && nn.lista) && L.listaDelArnes(nn.lista, { arnes, riesgo });
+  } catch (_) { return false; }
+}
+
+/**
  * Por qué un `adhoc set` no entra en el cupo de lo que se abre sin una persona (la delegación, o «hecho y avisado»), o null.
  * Recortarlo callado le daría un arreglo que no pidió: se niega, y el freno da el cuadro para que lo apruebe una persona.
  * `tope`: el cupo delegado de la organización; sin él, se lee.
  */
-function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null, { soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false, sinCarpeta = null } = {}) {
+function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null, { soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false, sinCarpeta = null, arnes = null } = {}) {
   if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set') return null;
   // cada negativa pasa por `negativaDelegada` (adhoc-list.js), que dice cuáles levanta el modo suspendido del perfil y
   // cuáles siguen del dueño: la misma lista que mira el guion (marker-adhoc.js), así lo que se le ofrece a la coordinadora
@@ -2462,16 +2513,20 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
     try { pedido = JSON.parse(palabras[3]); } catch (_) { return sinMedir('no es JSON'); }
   }
   if (!pedido || typeof pedido !== 'object') return sinMedir('no es un pedido');
+  // en los repos del arnés que nombra team-repos.json, la delegación (abrir o pasar el tope; nunca «hecho y avisado» ni el
+  // trámite) no se niega por lo que NEGATIVAS_DELEGADAS marca `enElArnes: 'coordinadora'` (decisión 98, T-2195). Se mide
+  // con la lista normalizada, sólo cuando hace falta; en duda, false
+  const delArnes = (clave, riesgo = null) => pedidoDelArnes({ clave, riesgo, porLaCoordinadora: porDelegacion || sobreCupo, cwd, allowedFiles: pedido.allowedFiles, arnes });
   // estricto, como el que lo clasifica (signatures.js): `null`, `""` o `"5"` no son un tope medido
   if (pedido.maxFiles !== undefined && !(typeof pedido.maxFiles === 'number' && Number.isInteger(pedido.maxFiles))) return sinMedir('el tope de archivos no es un número entero');
   // pasar el tope (`adhoc-lane:sobre-cupo`) es su propia firma, que el perfil puede delegar: el tope no la niega, el
   // riesgo y la lista sí, como en `adhoc set` (T-1287)
-  if (!sobreCupo && Number(pedido.maxFiles) > tope) return L.negativaDelegada('tope-delegado', `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`);
+  if (!sobreCupo && Number(pedido.maxFiles) > tope) { const n = L.negativaDelegada('tope-delegado', `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`, { delArnes: delArnes('tope-delegado') }); if (n) return n; }
   // sin lista no se abre: `adhoc set` la niega igual, y sin una persona no se delega un pedido que se va a negar
   if (!Array.isArray(pedido.allowedFiles) || !pedido.allowedFiles.length) return 'falta la lista de archivos ("allowedFiles"): sin ella el camino corto no se abre';
   // la lista: su código cuenta como el cupo pedido
   const codigo = Array.isArray(pedido.allowedFiles) ? pedido.allowedFiles.filter((f) => typeof f === 'string' && L.esCodigoRel(f, { cwd })).length : 0;
-  if (!sobreCupo && codigo > tope) return L.negativaDelegada('tope-delegado', `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`);
+  if (!sobreCupo && codigo > tope) { const n = L.negativaDelegada('tope-delegado', `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`, { delArnes: delArnes('tope-delegado') }); if (n) return n; }
   // sin la carpeta del pedido (una sesión pedida cuya carpeta no se sabe) el riesgo no se midió, y en el freno no hay
   // otra red: lo abre una persona, y se dice por qué no se supo (`sinCarpeta`, el motivo de `carpetaDeLaLista`)
   if (!cwd) return sinMedir(`sin la carpeta del pedido no sé de qué repo es la lista${sinCarpeta ? `: ${sinCarpeta}` : ''}`);
@@ -2485,16 +2540,16 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   const suspendidoElRiesgo = porDelegacion && riesgo ? L.suspensionCubreLaLista(conLaRama.lista, riesgo) : null;
   const suspendida = porDelegacion ? L.suspensionRigeEnLaLista(conLaRama.lista) : null;
   if (riesgo) {
-    const r = L.negativaDelegada('riesgo-alto', `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`, { suspendida: suspendidoElRiesgo });
+    const r = L.negativaDelegada('riesgo-alto', `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`, { suspendida: suspendidoElRiesgo, delArnes: delArnes('riesgo-alto', riesgo) });
     if (r) return r;
   }
   // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
   if (soloRiesgoBajo) {
     const c = L.clasificarCarril({ lista: n.lista, datos: pedido.datos, cwd, riesgo: () => null });
-    const f = L.negativaDelegada('de-fabrica', L.negativaDeFabrica({ via: 'delegacion', clasificacion: c, deFabrica: true }), { suspendida: suspendidoElRiesgo || suspendida });
+    const f = L.negativaDelegada('de-fabrica', L.negativaDeFabrica({ via: 'delegacion', clasificacion: c, deFabrica: true }), { suspendida: suspendidoElRiesgo || suspendida, delArnes: delArnes('de-fabrica', riesgo) });
     if (f) return f;
   }
-  return L.negativaDelegada('motivo', L.sinUnaPersona({ reason: pedido.reason }), { suspendida });
+  return null;
 }
 
 /**
@@ -3056,7 +3111,11 @@ function consumirPedido({ validos, dir, firma, casa, ahora, antes, no }) {
     // lo que no se firma sin la persona dice cómo se aprueba con ella, y por qué no contó lo que ya hubiera aprobado
     if (previo && previo.codigo) return { ok: false, codigo: previo.codigo, motivo: sinPersona ? `${previo.motivo}. ${comoAprobar(firma, ultimo.reg, casa)}` : previo.motivo };
   }
-  try { fs.renameSync(path.join(dir, ultimo.f), path.join(dir, `${ultimo.f}.consumido-${ahora}`)); } catch (_) { return no('el pedido de la ventana ya se usó'); }
+  try { fs.renameSync(path.join(dir, ultimo.f), path.join(dir, `${ultimo.f}.consumido-${ahora}`)); } catch (_) {
+    // otro comando del mismo paso lo venció recién (T-2189): se dice cómo seguir
+    const r = ultimo.reg || {};
+    return no(vencidoPorOtroComando({ dir, firma, comando: r.comando, huella: r.sha256, sesion: r.sesion, destino: r.destino, ahora }) ? VENCIDO_POR_OTRO_COMANDO : 'el pedido de la ventana ya se usó');
+  }
   for (const v of viejos) { try { fs.renameSync(path.join(dir, v.f), path.join(dir, `${v.f}.vencido-${ahora}`)); } catch (_) { /* otro guion ya lo movió */ } }
   return { ok: true, registro: ultimo.reg, previo };
 }
@@ -3141,6 +3200,7 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     validos.push({ f, reg });
   }
   if (validos.length) return consumirPedido({ validos, dir, firma, casa, ahora, antes, no });
+  if (vencidoPorOtroComando({ dir, firma, comando, huella, sesion, destino, ahora })) return no(VENCIDO_POR_OTRO_COMANDO);
   return no(`no hay un pedido vigente de la ventana para este comando${ilegibles ? ` (${ilegibles} registro(s) de la ventana no se pudieron leer)` : ''}`);
 }
 
@@ -3713,7 +3773,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComando,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
+module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComando,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, vencidoPorOtroComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };

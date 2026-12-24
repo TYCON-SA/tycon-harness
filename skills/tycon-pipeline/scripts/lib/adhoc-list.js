@@ -4,7 +4,7 @@
  *
  * Todo camino corto nuevo se abre con la lista cerrada de los archivos que va a tocar (`allowedFiles` en `adhoc set`,
  * o `--file` repetida en la terminal de la persona). Este módulo la normaliza y la valida, cuenta sus archivos de código,
- * mira el motivo (en una línea; con varios temas o vago no lo abre nadie que no sea una persona) y dice si una ruta cae
+ * mira el motivo (que vaya en una línea) y dice si una ruta cae
  * fuera de la lista. Lo usan `marker.js adhoc set`, el portón de carril (`adhoc-out-of-list`), el freno de guardar y la
  * medida de una parte de una historia (`batch-scope.js`), con la misma comparación de rutas.
  */
@@ -20,8 +20,6 @@ const COMODIN = /[*?]/;
 // adversarial-verdict.js), que vale lo mismo que la vigente (T-2136)
 const EVIDENCIA = /^\.advisors\/(.+\.(json|jsonl|md)|pipeline-runs\/[^/]+\/step-05b-probes(-anteriores\/[^/]+)?\/.+)$/i;
 const MEMORIA = /^\.engram\/(manifest\.json|chunks\/[^/]+\.jsonl\.gz)$/;
-// los nombres de un motivo que no dice qué se arregla
-const VAGO = /(^|[^\p{L}])(varios|varias|arreglos|pendientes?|etc\.?|cosas|otros|otras)(?=$|[^\p{L}])/iu;
 
 // las barras dadas vuelta, sin normalizar: las rutas relativas de la lista y de las constancias se rechazan si traen `..` o
 // tramos que la forma nativa colapsaría (`a/../b`). Para comparar rutas, la regla común (`R`)
@@ -529,29 +527,6 @@ function textoOtroCarril(sid, repo, { harness = true } = {}) {
     : `la sesión ${sid} ya tiene un camino corto abierto sin tu ventana sobre ${repo}: uno así por repo; otro lo abrís vos, en tu ventana`;
 }
 
-/** ¿El motivo enumera varios temas? «;» o «+», dos o más comas, o una coma seguida de «y», «e» u «o». */
-function variosTemas(reason) {
-  const s = String(reason || '');
-  if (/[;+]/.test(s)) return true;
-  if ((s.match(/,/g) || []).length >= 2) return true;
-  // una coma y después una «y», «e» u «o»: «a, b y c» es una enumeración; «a y su prueba», sin coma, no
-  return /,[^,]*\s(y|e|o)(\s|$)/i.test(s);
-}
-
-/** ¿El motivo es vago? Nombra «varios», «arreglos», «pendientes», «etc.», «cosas» u «otros» en vez de qué se arregla. */
-function vago(reason) { return VAGO.test(String(reason || '')); }
-
-/**
- * Por qué este pedido no lo abre nadie más que una persona (la delegación de la coordinadora, o una pestaña sin
- * permisos que lo abriría «hecho y avisado»), o null.
- */
-function sinUnaPersona({ reason, harness = true } = {}) {
-  const quien = harness ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana';
-  if (variosTemas(reason)) return `el motivo «${String(reason).slice(0, 80)}» tiene varios temas: un camino corto es un solo arreglo, y uno de varios ${quien}`;
-  if (vago(reason)) return `el motivo «${String(reason).slice(0, 80)}» es vago: tiene que decir qué se arregla, y uno vago ${quien}`;
-  return null;
-}
-
 /**
  * Las negativas del camino corto delegado: cada razón por la que lo abre una persona y no la coordinadora por delegación,
  * con lo que hace el modo suspendido del perfil (approvals.suspended_until). `coordinadora`: con la suspensión vigente en
@@ -559,29 +534,54 @@ function sinUnaPersona({ reason, harness = true } = {}) {
  * dueño aunque rija la suspensión, por lo que dice `porque`. Toda negativa del camino delegado pasa por
  * `negativaDelegada`, en el freno (owner-window.js `pasaDelCupoDelegado`) y en el guion (marker-adhoc.js): la prueba de la
  * familia (adhoc-suspension-sensitive.test.js) falla si aparece una que decide sola o una clave sin declarar.
+ * `enElArnes`: lo mismo para una lista que cae entera en los repos del arnés que nombra team-repos.json (`listaDelArnes`).
+ * `coordinadora`: ahí la abre la coordinadora por delegación aunque toque lo sensible (decisión 98 del dueño, T-2195);
+ * en un producto no cambia nada. `persona`: también en el arnés la abre una persona.
  */
 const NEGATIVAS_DELEGADAS = Object.freeze({
-  'riesgo-alto': { conLaSuspension: 'coordinadora', porque: 'los controles y el instalador; qué reglas cubre lo dice suspension.js; producción y lo sensible de otra regla quedan afuera (suspensionCubreLaLista)' },
-  'de-fabrica': { conLaSuspension: 'coordinadora', porque: 'con el perfil sin nombrar adhoc-lane, la coordinadora abre sólo el de riesgo bajo' },
-  motivo: { conLaSuspension: 'coordinadora', porque: 'el motivo con varios temas o vago: la coordinadora lo lee al firmar' },
-  'ampliar-sacando': { conLaSuspension: 'coordinadora', porque: 'la lista nueva saca una entrada ya firmada' },
-  'otro-carril': { conLaSuspension: 'coordinadora', porque: 'ya hay otro camino corto delegado en el mismo repo' },
-  'tope-delegado': { conLaSuspension: 'persona', porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): se sube ahí, y el freno de guardar lo cuenta' },
-  'sobre-cupo': { conLaSuspension: 'persona', porque: 'pasar el tope lo aprueba el click de la persona; la coordinadora, sólo con las dos mitades: el perfil que la nombra y la lista en los repos del arnés (T-1946). La suspensión sola no lo da' },
-  'no-pude-saber': { conLaSuspension: 'persona', porque: 'lo que no se pudo medir lo abre una persona (T-852)' },
-  'sin-aviso': { conLaSuspension: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo; en los repos del arnés, sin el renglón de adhoc.log que reemplaza el aviso (T-2200)' },
+  'riesgo-alto': { conLaSuspension: 'coordinadora', enElArnes: 'coordinadora', porque: 'los controles y el instalador; qué reglas cubre lo dice suspension.js; producción y lo sensible de otra regla quedan afuera (suspensionCubreLaLista)' },
+  'de-fabrica': { conLaSuspension: 'coordinadora', enElArnes: 'coordinadora', porque: 'con el perfil sin nombrar adhoc-lane, la coordinadora abre sólo el de riesgo bajo; en el arnés, cualquiera (decisión 98)' },
+  'ampliar-sacando': { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'la lista nueva saca una entrada ya firmada' },
+  'otro-carril': { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'ya hay otro camino corto delegado en el mismo repo' },
+  // en el arnés, de 6 a 8 archivos de programa lo sigue abriendo una persona: pasarlo a la coordinadora es cambiar este
+  // `persona` por `coordinadora`, y la celda de la tabla de quién firma (who-signs-table.test.js) que lo fija
+  'tope-delegado': { conLaSuspension: 'persona', enElArnes: 'persona', porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): se sube ahí, y el freno de guardar lo cuenta' },
+  'sobre-cupo': { conLaSuspension: 'persona', enElArnes: 'persona', porque: 'pasar el tope lo aprueba el click de la persona; la coordinadora, sólo con las dos mitades: el perfil que la nombra y la lista en los repos del arnés (T-1946). La suspensión sola no lo da' },
+  'no-pude-saber': { conLaSuspension: 'persona', enElArnes: 'persona', porque: 'lo que no se pudo medir lo abre una persona (T-852)' },
+  'sin-aviso': { conLaSuspension: 'persona', enElArnes: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo; en los repos del arnés, sin el renglón de adhoc.log que reemplaza el aviso (T-2200)' },
 });
 
 /**
  * El texto de una negativa del camino delegado, o null si con la suspensión la firma la coordinadora. `clave`: una de
  * `NEGATIVAS_DELEGADAS`; una sin declarar no se levanta nunca (en duda, una persona). `texto`: el de la negativa, o null
  * si no aplica. `suspendida`: lo que midió la suspensión para esta lista (`suspensionRigeEnLaLista`, o
- * `suspensionCubreLaLista` para el riesgo alto), o null.
+ * `suspensionCubreLaLista` para el riesgo alto), o null. `delArnes`: `true` sólo si la lista cae entera en los repos
+ * del arnés (`listaDelArnes`); cualquier otro valor no levanta nada.
  */
-function negativaDelegada(clave, texto, { suspendida = null } = {}) {
+function negativaDelegada(clave, texto, { suspendida = null, delArnes = false } = {}) {
   if (!texto) return null;
   const n = Object.prototype.hasOwnProperty.call(NEGATIVAS_DELEGADAS, clave) ? NEGATIVAS_DELEGADAS[clave] : null;
-  return n && n.conLaSuspension === 'coordinadora' && suspendida ? null : texto;
+  if (!n) return texto;
+  if (n.conLaSuspension === 'coordinadora' && suspendida) return null;
+  return n.enElArnes === 'coordinadora' && delArnes === true ? null : texto;
+}
+
+/**
+ * ¿La lista ya normalizada cae entera en los repos del arnés que nombra team-repos.json, reconocidos por su origin
+ * (who-signs.js `porQueNoSonDelArnes`, el mismo criterio que el renglón de adhoc.log)? Con `riesgo`, además, un riesgo
+ * que no se pudo medir («no-pude-saber») nunca cuenta. Es la medida de `delArnes` para `negativaDelegada`, en el freno y
+ * en el guion. Un archivo sin repo, un team-repos.json ilegible, una lista que mezcla un producto o cualquier falla:
+ * false, y lo abre una persona como siempre. `arnes`: la raíz donde leer team-repos.json (las pruebas). Nunca tira.
+ */
+function listaDelArnes(lista, { arnes = null, riesgo = null } = {}) {
+  if (!Array.isArray(lista) || !lista.length) return false;
+  if (riesgo && riesgo.regla === 'no-pude-saber') return false;
+  try {
+    const raices = lista.map(raizDe);
+    if (raices.some((r) => !r)) return false;
+    const WS = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js'));
+    return WS.delegacion.porQueNoSonDelArnes([...new Set(raices)], arnes ? { arnes } : {}) === null;
+  } catch (_) { return false; }
 }
 
 /**
@@ -1193,7 +1193,7 @@ function carpetaQueSigue({ antes, repo = null, forSession, sesion = null, cwd = 
 
 module.exports = {
   ampliacionSinFirma, pedidoYaAbierto, camposDeLaFirma, carpetaQueSigue,
-  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
+  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

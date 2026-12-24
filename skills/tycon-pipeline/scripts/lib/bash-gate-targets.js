@@ -13,10 +13,11 @@ const path = require('path');
 // Qué palabras son destinos lo dice el lector común (`leerComando`); sus variables las expande command-vars.js
 // (`palabrasDelDestino`), porque las del lector dan rutas falsas.
 const { expandirRuta } = require('./command-vars.js');
-const { rutasDePowerShell } = require('./bash-gate-text-args.js');
 const { isCodeFile, isManifestFile } = require('./story-gate.js');
 const { archivosQueCreaVacios, logHookError } = require('./bash-gate-net.js');
-const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
+const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos, TEXTOS } = require('./bash-gate-words.js');
+// lo que el lector común aprende de los textos: lo carga bash-gate-words.js, con todas las funciones que usa el freno
+const { rutasDePowerShell } = TEXTOS;
 const { HEREDOC_CON_CUERPO, TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, conLecturas, desdeElProgramaEnLecturas, lecturasConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, rutaDesde, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**
@@ -762,7 +763,9 @@ function sinContinuaciones(cmd, { sinCuerpos = false } = {}) {
  */
 const escritosDelGuion = (g) => require('./bash-gate-decision-memo.js').guionUnaVez(g, leerGuion, modoDeLectura);
 function leerGuion(g) {
-  const comillas = (a) => `'${String(a).replace(/'/g, `'\\''`)}'`;
+  // un salto de renglón de un argumento va como espacio: si no, el resto de la forma se lee como comandos (T-2168); los
+  // argumentos se siguen mirando aparte con su valor exacto
+  const comillas = (a) => `'${String(a).replace(/[\r\n]/g, ' ').replace(/'/g, `'\\''`)}'`;
   const forma = `${g.interprete} - ${g.argv.map(comillas).join(' ')} <<'__TYCON_GUION__'\n${g.texto}\n__TYCON_GUION__`;
   const armados = destinosArmados('', [{ script: g.texto, argv: g.argv }]);
   const perl = [...g.texto.matchAll(/\bopen\s*\(?\s*(?:my\s+)?[$\w]+\s*,\s*(['"])\+?>{1,2}\s*([^'"\s]+)\1/g)].map((m) => m[2])
@@ -1564,4 +1567,4 @@ function modoDeLectura(cambios = {}) {
   return { leerComentarios, apagoAlgo, soloDecidir };
 }
 
-module.exports = { adentroDeUnaCuenta, cierreDeUnaSustitucion, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura };
+module.exports = { adentroDeUnaCuenta, cierreDeUnaSustitucion, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura, TEXTOS };

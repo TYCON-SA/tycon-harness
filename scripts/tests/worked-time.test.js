@@ -20,6 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, spawn } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'session-state.js');
@@ -158,7 +159,7 @@ test('T6 Tramo_Codex_SeAnota @story-8.209 @ac-4 @ac-24', () => {
 
 test('T7 Tramo_SesionMuerta_CierraEnSuUltimoEvento @story-8.209 @ac-5', () => {
   const w = world();
-  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  const dead = deadPid();
   handle(w, ev('s7', 'UserPromptSubmit'), at('2026-11-10 08:00'));
   handle(w, ev('s7', 'PostToolUse', { tool_name: 'Bash' }), at('2026-11-10 08:40'));
   require(LIB).update(w.sdir, 's7', { pid: dead }, { env: cleanEnv(w.home) });

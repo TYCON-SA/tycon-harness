@@ -120,8 +120,12 @@ function porQueNoEsDelArnes(raiz, ids) {
     // sale 1 sin ninguna
     if (reescrita.status === 0) return `${nombre} tiene una reescritura de direcciones de git (insteadOf): no se le cree a su origin`;
     if (reescrita.status !== 1) return noContesta(reescrita);
-    // el del repo y el de la copia de trabajo (config.worktree, si el repo lo usa; si no, `--worktree` es el mismo del repo)
-    const leer = (clave) => ['--local', '--worktree'].flatMap((donde) => {
+    // el del repo y, si el repo prendió la configuración por copia (extensions.worktreeConfig), el de la copia de trabajo.
+    // Sin ella git no lee config.worktree, y con más de una copia `--worktree` sale 128: alcanza con el del repo
+    const ext = git(['config', '--local', '--type=bool', '--get', 'extensions.worktreeConfig']);
+    if (ext.status !== 0 && ext.status !== 1) return noContesta(ext);
+    const lugares = ext.status === 0 && String(ext.raw).trim() === 'true' ? ['--local', '--worktree'] : ['--local'];
+    const leer = (clave) => lugares.flatMap((donde) => {
       const r = git(['config', donde, '--get-all', clave]);
       if (r.status === 1) return [];
       if (r.status !== 0) throw noContesta(r);
@@ -342,13 +346,14 @@ function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora,
   if (!r || !r.ok) return conDato('dueno', 'delegacion', (r && r.motivo) || 'la delegación no contestó');
   // el camino corto delegado, con su pedido entero: el tope, la lista, el riesgo con la rama, la regla de fábrica y el
   // motivo, con la suspensión medida en los repos de la lista (owner-window.js `adhocDeUnaPersona`). Pasar el tope se mide
-  // igual, sin el tope delegado y sin que la suspensión levante el riesgo alto: ése lo abre siempre una persona
+  // igual, sin el tope delegado y sin que la suspensión levante el riesgo alto. En los repos del arnés, el riesgo alto y
+  // la regla de fábrica no lo niegan, en las dos firmas (decisión 98, adhoc-list.js `listaDelArnes`); en un producto, sí
   const sobreCupo = firma === cat.SOBRE_CUPO;
   if ((firma === 'adhoc-lane' || sobreCupo) && ctx.carril && Array.isArray(ctx.carril.palabras)) {
     let n;
     try {
       n = require('./owner-window.js').adhocDeUnaPersona({ palabras: ctx.carril.palabras, cwd: ctx.carril.cwd || null, casa, sesion, topes: ctx.carril.topes || null,
-        porDelegacion: !sobreCupo, sobreCupo, soloRiesgoBajo: !!r.soloRiesgoBajo });
+        porDelegacion: !sobreCupo, sobreCupo, soloRiesgoBajo: !!r.soloRiesgoBajo, ...(arnes ? { arnes } : {}) });
     } catch (e) {
       return { ...conDato('dueno', 'carril', `no pude medir el camino corto que se pide (${e.message}), y sin saber si es de riesgo alto lo abre una persona`), fallo: e };
     }

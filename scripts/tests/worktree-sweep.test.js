@@ -25,6 +25,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(REPO, 'scripts', 'hooks', 'worktree-sweep.js');
@@ -403,7 +404,8 @@ test('T-2055 UnaCarpeta_CopiaDeUnaCorridaDeOtroRepo_NoVaALaPapelera @ficha-T-205
 
 test('T-2055 Barrido_CorridaQueNoSePuedeLeer_NoBorra @ficha-T-2055 — sin saber la rama o los hermanos de una corrida abierta no borra ninguna y lo dice', () => {
   const casos = {
-    'git no lee su carpeta': (c) => fs.writeFileSync(path.join(c.wt, '.git'), 'roto\n'),
+    // git on Windows marks `.git` hidden, and a plain write (create-always) of a hidden file is EPERM: truncate in place
+    'git no lee su carpeta': (c) => { const f = path.join(c.wt, '.git'); fs.truncateSync(f, 0); fs.writeFileSync(f, 'roto\n', { flag: 'r+' }); },
     'su apertura no dice dónde está': (c, L) => fs.appendFileSync(path.join(stateDir(L.home), 'gates.log'), `${JSON.stringify({ name: 'run-open', sesion: 's-docs', story: '7.2' })}\n`),
   };
   for (const [caso, romper] of Object.entries(casos)) {
@@ -500,7 +502,7 @@ test('T4 8.164-CadaArranque_DeFondoConCursor @story-8.164 @ac-4 — el arranque 
   assert.strictEqual(ocupada.rc, 0, ocupada.err);
   assert.ok(fs.existsSync(otra), 'corrió con otra pasada viva');
   // el candado de un proceso muerto se pisa
-  const muerto = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  const muerto = String(deadPid());
   fs.writeFileSync(candado(L), JSON.stringify({ pid: Number(muerto), at: new Date().toISOString() }));
   const pisa = correr(L, ['--pass']);
   assert.strictEqual(pisa.rc, 0, pisa.err);

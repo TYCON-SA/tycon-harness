@@ -475,7 +475,7 @@ test('T35 Notice_Cap_NotWritableOrBadFile_Repeats @story-8.122 @ac-35: sin poder
 
 // ── What the review round found ──────────────────────────────────────────────────────────────────────────────────
 
-const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
+const { deadPid } = require('./lib/dead-process.js');
 
 test('T13b DeepReviewGate_CoordinatorGone_Silent @story-8.122 @ac-20: con la coordinadora designada ya cerrada, el portón no manda a pedir turno', () => {
   const t = toy();
@@ -1968,7 +1968,9 @@ test('T-1510 Aviso_SesionConMenosAgentes_DiceCualesYComoArreglarla_UnaVez @T-151
   const agentLines = () => (C.capNotice({ ...t.opts, readMemory: mem(55) }) || '').split('\n').filter((l) => /lista de agentes a medias/.test(l));
   const first = agentLines();
   assert.strictEqual(first.length, 1, first.join(' | '));
-  assert.match(first[0], /^Coordinación: Corta arrancó con la lista de agentes a medias: le faltan 2 de los 4 instalados \(revisor-dos, revisor-tres\)\. No puede lanzar esos revisores, y no se completa sola: .*coordination\.js stop --name Corta y después coordination\.js relaunch --id /);
+  assert.match(first[0], /^Coordinación: Corta arrancó con la lista de agentes a medias: le faltan 2 de los 4 instalados \(revisor-dos, revisor-tres\)\. Claude Code la completa sola al rato de arrancar, y relanzarla la vuelve a cero: no la relances\. Que espere a tenerla entera para lanzar su tanda de revisores o su pase\.$/);
+  // T-2169: el aviso no manda a relanzarla, que la vuelve a cero
+  assert.doesNotMatch(first[0], /relaunch|stop --name/);
   assert.doesNotMatch(first[0], /roto/, 'el que no cargó ninguna sesión no es una falla de ésta');
   assert.doesNotMatch(first[0], /SinLista/);
   assert.deepStrictEqual(agentLines(), [], 'lo mismo no se repite');

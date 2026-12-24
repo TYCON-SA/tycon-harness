@@ -394,9 +394,12 @@ test('T33 Compare_Raiz_SeReemplazaPorCadaClon @story-8.167 @ac-18 — {raiz} es 
   assert.strictEqual(e.resultado, 'igual', JSON.stringify(e));
   // el humo de siempre recibe la raíz real, y el registro guarda {raiz} literal
   const dod = path.join(L.repo, '.advisors', 'dod-runtime');
-  const r = spawnSync('bash', [SMOKE, dod, path.join(L.repo, 'specs', 'story-9.7-cmp.md'), '--compare', '--', process.execPath, '{raiz}/tool.js', '{raiz}'],
-    { cwd: L.repo, encoding: 'utf8', env: L.env() });
-  assert.strictEqual(r.status, 0, r.stderr);
+  // the Git bash on Windows expands the bare arguments a native program hands it, braces too: `{raiz}` arrived as
+  // `raiz`. A session runs the command inside one `bash -c` text, which it does not expand: the same here
+  const quote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+  const line = [SMOKE, dod, path.join(L.repo, 'specs', 'story-9.7-cmp.md'), '--compare', '--', process.execPath, '{raiz}/tool.js', '{raiz}'].map(quote).join(' ');
+  const r = spawnSync('bash', ['-c', `bash ${line}`], { cwd: L.repo, encoding: 'utf8', env: L.env() });
+  assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.ok(r.stdout.includes(`raíz: ${L.repo}`) || r.stderr.includes(`raíz: ${L.repo}`), r.stdout + r.stderr);
   const renglon = JSON.parse(fs.readFileSync(path.join(dod, '9.7-smoke-ledger.jsonl'), 'utf8').trim().split('\n').pop());
   assert.match(renglon.cmd, /\{raiz\}\/tool\.js/);

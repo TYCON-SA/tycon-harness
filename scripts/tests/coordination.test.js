@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, spawn } = require('child_process'); // spawn: un proceso vivo ajeno (T47)
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 // Nor the real git configuration: the git commands of these cases (the helpers and the ones coordination.js runs) read
@@ -3670,7 +3671,7 @@ test('T16 AdversarialTurn_BigOrManyGates_PassWaits @story-8.286 @ac-6 @ac-7: un 
   }
   // (e) el de (a) con su proceso ya muerto no frena
   const e = coordToy();
-  const dead = require('child_process').spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  const dead = String(deadPid());
   gateRec(e, { pid: Number(dead), suites: 60, what: '60 suites de repo' });
   assert.strictEqual(ask(e), null);
 });
@@ -4130,6 +4131,13 @@ test('T44 AdversarialTurn_TwoHeavyRuns_PassWaits @story-8.291 @ac-8: con dos eje
   assert.deepStrictEqual(r.heavy_runs.map((h) => h.session), ['Uma', 'Bea']);
   assert.match(r.turn, /Uma, 204 suites de repo/);
   assert.match(r.turn, /Bea, 129 suites de repo/);
+  assert.match(r.turn, /^Corren 2 ejecuciones grandes/);
+  // con tres corriendo (el tope en 3, decisión 134), la línea dice tres, no «dos»
+  slot(t, 2, { sid: 's-ana', session: 'Ana', what: '50 suites de repo' });
+  const tres = C.adversarialTurn({ ...t.opts, sessionId: 's-b' });
+  assert.match(tres.turn, /^Corren 3 ejecuciones grandes/);
+  assert.match(tres.turn, /Ana, 50 suites de repo/);
+  fs.rmSync(HTURN.slotFiles(t.home)[2]);
   // sólo la segunda (la primera terminó): también espera, y el formato de heavy_run es el de siempre
   fs.rmSync(HTURN.slotFiles(t.home)[0]);
   const s = C.adversarialTurn({ ...t.opts, sessionId: 's-b' });
@@ -5220,6 +5228,18 @@ test('T-Oauto2 OwnerNext_DuenoAusente_AvisaSegunAwayNotify', () => {
   }
   // con el dueño presente, el valor no cambia nada: el cuadro va
   assert.match(C.ownerNextText(r, 's-coord', null, null, 'never'), /AskUserQuestion/);
+});
+
+test('T98h Status_RecienDespertadaPorUnMensaje_NoSaleTrabada @ficha-T-2239', () => {
+  // 🔴 mutación: contar desde su último paso y no desde que pasó a ocupada (la que esperaba un click y le llegó un mensaje
+  // sale «¿trabada?» en el mismo segundo en que despierta)
+  const t = toy();
+  session(t, 's-desperto', 'Desperto', { status: 'busy', statusUpdatedAt: mins(1) });
+  conversacionQuieta(t, 's-desperto', { minutos: 106 });
+  session(t, 's-trabada', 'Trabada', { status: 'busy', statusUpdatedAt: mins(106) });
+  conversacionQuieta(t, 's-trabada', { minutos: 106 });
+  const s = C.status(t.opts);
+  assert.deepStrictEqual(s.busySilent.map((b) => b.session), ['Trabada']);
 });
 
 // ── T-731: las fichas de una sesión parada quedan sin dueño y a la vista ────────────────────────────────────────────────

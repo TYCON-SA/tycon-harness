@@ -799,8 +799,14 @@ function secondTurnOf({ home, env, arnes, readMemory, running, passInFlight, unr
   }
   const floor = HT.secondTurnFloor({ home, env, arnes });
   if (floor.problem) problems.push(`el piso del segundo turno (${floor.problem}): vale ${floor.value} %`);
-  const out = { minFreePct: floor.value, origin: floor.origin, freePct: null, open: false, closedBy: null };
-  if (running !== 1) return out;
+  // cuántas van a la vez (decisión 134; de fábrica, dos): como el piso, una clave rota se dice
+  let lim;
+  try { lim = HT.heavyRunLimit({ home, env, arnes }); } catch (e) { lim = { value: 2, problem: oneLine(e.message) }; }
+  if (lim.problem) problems.push(`el tope de ejecuciones grandes (${lim.problem}): vale ${lim.value}`);
+  const out = { minFreePct: floor.value, origin: floor.origin, freePct: null, open: false, closedBy: null, limit: lim.value };
+  if (!(running >= 1)) return out;
+  // con el tope ya lleno (con tope 1, la que corre), se dice el tope, no «no pude medir»
+  if (running >= lim.value) return { ...out, closedBy: 'tope' };
   if (passInFlight) return { ...out, closedBy: 'pase' };
   if (unreadable) return { ...out, closedBy: 'ilegible' };
   let mem;
@@ -817,14 +823,8 @@ function secondTurnOf({ home, env, arnes, readMemory, running, passInFlight, unr
   return { ...out, freePct: mem.pct, open: mem.pct >= floor.value };
 }
 
-// Por qué la segunda no entra, para el texto: la medida y el piso, o lo que la cierra sin medir. Nunca un porcentaje vacío.
-function closedText(st) {
-  if (st && st.closedBy === 'oscila' && st.dip) return `memoria libre ${st.freePct} %, piso ${st.minFreePct} %, pero a las ${hhmm(st.dip.at)} bajó a ${st.dip.pct} %: se ofrece cuando lleve 5 min sin bajar del piso, a las ${hhmm(st.dip.until)}`;
-  if (st && st.freePct != null) return `memoria libre ${st.freePct} %, piso ${st.minFreePct} %`;
-  if (st && st.closedBy === 'pase') return 'hay un pase adversarial en vuelo';
-  if (st && st.closedBy === 'ilegible') return 'el otro lugar del turno no se puede leer';
-  return 'no pude medir la memoria libre';
-}
+// por qué la segunda no entra, para el texto (heavy-turn.js)
+const closedText = (st) => { try { return require('./heavy-turn.js').closedText(st); } catch { return 'no pude medir la memoria libre'; } };
 
 // Los estados finales del registro de un Workflow que se vieron en esta máquina; cualquier otro cuenta como corriendo.
 const WORKFLOW_DONE = new Set(['completed', 'killed']);
@@ -1286,7 +1286,7 @@ function modeMismatchLines(opts, sid, problems) {
 
 /**
  * Las sesiones de fondo que arrancaron con la lista de agentes a medias (T-1510, scripts/lib/agents-loaded.js): un renglón
- * por sesión, una vez por lo que le falta, con el comando que lo arregla. Cuenta como faltante sólo el agente instalado
+ * por sesión, una vez por lo que le falta, con qué hacer: esperar, porque relanzarla la vuelve a cero (T-2169). Cuenta como faltante sólo el agente instalado
  * que otra sesión viva sí cargó: uno que no cargó ninguna (su archivo no sirve) no es una falla de esa sesión. La lectura
  * de cada conversación sigue desde donde quedó la anterior, anotada en `agents-loaded/<sesión>.json` de la carpeta de estado.
  */
@@ -1330,8 +1330,7 @@ function shortAgentLines(opts, sid, problems) {
     const name = label(m.s.name || m.sid.slice(0, 8));
     const shown = m.missing.slice(0, 3).join(', ');
     const more = m.missing.length > 3 ? ` y ${m.missing.length - 3} más` : '';
-    const id = m.s.jobId || m.sid.slice(0, 8);
-    return `Coordinación: ${name} arrancó con la lista de agentes a medias: le faltan ${m.missing.length} de los ${installed.length} instalados (${shown}${more}). No puede lanzar esos revisores, y no se completa sola: antes de su tanda de revisores o de su pase, parala y relanzala (coordination.js stop --name ${name} y después coordination.js relaunch --id ${id}).`;
+    return `Coordinación: ${name} arrancó con la lista de agentes a medias: le faltan ${m.missing.length} de los ${installed.length} instalados (${shown}${more}). Claude Code la completa sola al rato de arrancar, y relanzarla la vuelve a cero: no la relances. Que espere a tenerla entera para lanzar su tanda de revisores o su pase.`;
   });
 }
 
@@ -1474,8 +1473,8 @@ function status(opts = {}) {
     if (s.busy) {
       working.push({ session: nameOf(sid), sid, why: story || 'trabajando sin pipeline', since: s.statusAt });
       // dice que trabaja, pero no da un paso suyo hace una hora y no corre ningún agente: trabada sin que nadie se entere. Una
-      // retomada cuenta desde que arrancó (startedAt): su último paso puede ser de antes de retomarla. Con
-      // «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
+      // retomada cuenta desde que arrancó (startedAt) y la despertada por un mensaje desde que pasó a ocupada (statusAt): su
+      // último paso puede ser de antes. Con «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
       // pesada según el registro de turnos, ni la que tiene un comando de fondo que se mueve (T-1331): uno abierto con salida
       // o consolas activas hace menos de 15 min. Un archivo abierto huérfano no la calla
       let b = null;
@@ -1486,7 +1485,7 @@ function status(opts = {}) {
             ...(opts.tasksRoot !== undefined ? { tasksRoot: opts.tasksRoot } : {}) });
         } catch (e) { problems.push(`los comandos de fondo de ${nameOf(sid)} (${e.message})`); }
       }
-      if (s.status !== 'shell' && !corre) try { b = require('../lib/agent-silence.js').busySilence({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, startedAt: s.startedAt, silentMs: BUSY_SILENT_MS, agentMs: AGENT_SILENT_MS, readSteps: !opts.noTranscripts || opts.ownSteps === true }); } catch { b = null; }
+      if (s.status !== 'shell' && !corre) try { b = require('../lib/agent-silence.js').busySilence({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, startedAt: Math.max(Number(s.startedAt) || 0, Number(s.statusAt) || 0) || null, silentMs: BUSY_SILENT_MS, agentMs: AGENT_SILENT_MS, readSteps: !opts.noTranscripts || opts.ownSteps === true }); } catch { b = null; }
       if (b && Number.isFinite(b.minutos)) busySilent.push({ session: nameOf(sid), sid, ...b });
     }
     else if (justOpened.has(s.name)) working.push({ session: nameOf(sid), sid, why: 'recién abierta, todavía arrancando', since: (opened.find((o) => o.name === s.name) || {}).at || null });
@@ -1833,7 +1832,7 @@ function statusText(s) {
   const runs = s.suites || (s.suite ? [s.suite] : []);
   const second = (st) => (st && st.open ? `; segundo turno libre (${closedText(st)})` : `; segundo turno cerrado (${closedText(st)})`);
   const holderText = !h ? 'libre' : h.kind !== 'suite' ? passText(h)
-    : runs.length > 1 ? runs.map(runText).join(' y ') : `${runText(h)}${s.secondTurn ? second(s.secondTurn) : ''}`;
+    : runs.length > 1 ? `${runs.map(runText).join(' y ')}${s.secondTurn && s.secondTurn.open ? `; otro lugar libre (${closedText(s.secondTurn)})` : ''}` : `${runText(h)}${s.secondTurn ? second(s.secondTurn) : ''}`;
   // los demás pases anotados en vuelo, si los hay, a continuación: dos a la vez no deberían pasar, y si pasan se ven
   const others = s.adversarial.filter((a) => !(h && h.kind === 'pass' && a.session === h.session && a.since === h.since));
   lines.push(`Turno de tarea pesada: ${holderText}${others.length ? `; además en vuelo: ${others.map(passText).join(' · ')}` : ''}`);
@@ -3792,7 +3791,7 @@ function capNotice(opts = {}) {
     lines.push(s.gates.length
       ? `Coordinación: corre ${s.gates.map(gateText).join(' y ')} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`
       : `Coordinación: no corre ninguna suite completa y hay ${queue.length} esperando turno: ${arranca(queue[0])}.`);
-  } else if (queue.length && runs.length > 1) {
+  } else if (queue.length && runs.length > 1 && !(s.secondTurn && s.secondTurn.open)) {
     lines.push(`Coordinación: corren ${runs.map(runText).join(' y ')}; cuando termine una, sigue ${queue[0].session}.`);
   } else if (queue.length) {
     const st = s.secondTurn;
@@ -3807,7 +3806,7 @@ function capNotice(opts = {}) {
     }
     const a = st && st.open && !paseWhy ? arranca(queue[0]) : null;
     lines.push(st && st.open && !paseWhy && !(foreignRsv && besideWhy)
-      ? `Coordinación: corre ${runText(runs[0])}; ${foreignRsv ? a : `hay lugar para una segunda (${closedText(st)}): ${a}`}.`
+      ? `Coordinación: ${runs.length > 1 ? `corren ${runs.map(runText).join(' y ')}` : `corre ${runText(runs[0])}`}; ${foreignRsv ? a : `hay lugar para ${runs.length > 1 ? 'otra' : 'una segunda'} (${closedText(st)}): ${a}`}.`
       : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${paseWhy || (foreignRsv && besideWhy ? besideWhy : closedText(st))}): ${foreignRsv && a ? a : `cuando termine, sigue ${queue[0].session}`}.`);
   }
   unaVez(lines.slice(antesDeLaFila));
@@ -4458,7 +4457,7 @@ function adversarialTurn(opts = {}) {
     const heavy_runs = runs.map((x) => ({ session: x.session ? label(x.session) : null, what: label(x.what), since: x.at }));
     const lista = heavy_runs.map((x) => `${x.session || 'una sesión sin nombre'}, ${x.what}, desde las ${hhmm(x.since)}`).join(' · ');
     return { other_in_flight: [], heavy_run: heavy_runs[0], heavy_runs, gates_running: [], gate_waits: false, waiting_turn: true, relay_gap: true,
-      turn: `La coordinadora se cerró (relevo) y corre ${heavy_runs.length > 1 ? 'dos ejecuciones grandes' : 'una ejecución grande'} de pruebas (${lista}): el pase no va al lado de una ejecución grande; lanzalo cuando termine.` };
+      turn: `La coordinadora se cerró (relevo) y corre ${heavy_runs.length > 1 ? `${heavy_runs.length} ejecuciones grandes` : 'una ejecución grande'} de pruebas (${lista}): el pase no va al lado de una ejecución grande; lanzalo cuando termine.` };
   }
   const passes = heavyPassesInFlight({ ...opts, home, now, includeOwn: false });
   // entre dos pases, el de una sesión que no se sabe si vive cuenta, en la duda, como antes
@@ -4502,7 +4501,7 @@ function adversarialTurn(opts = {}) {
   const waiting_turn = passWaits || Boolean(heavy_run) || Boolean(gates.why);
   const runLabel = (x) => `${x.session || 'una sesión sin nombre'}, ${x.what}, desde las ${hhmm(x.since)}`;
   const turn = heavy_runs.length > 1
-    ? `Corren dos ejecuciones grandes de pruebas (${heavy_runs.map(runLabel).join(' · ')}): el pase no va al lado de una ejecución grande y el arnés no deja lanzarlo hasta que terminen; pedile turno a la ${rol.valor}.`
+    ? `Corren ${heavy_runs.length} ejecuciones grandes de pruebas (${heavy_runs.map(runLabel).join(' · ')}): el pase no va al lado de una ejecución grande y el arnés no deja lanzarlo hasta que terminen; pedile turno a la ${rol.valor}.`
     : heavy_run
     ? `Corre una ejecución grande de pruebas (${runLabel(heavy_run)}): va una tarea pesada por vez en la máquina y el arnés no deja lanzar el pase hasta que termine; pedile turno a la ${rol.valor}.`
     : passWaits
@@ -7063,7 +7062,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
+module.exports = { closedText, shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
 

@@ -240,14 +240,22 @@ test('T28e SobreCupo_PorDelegacion_EnUnRepoDelArnes_LoAbreLaCoordinadora — T-1
   assert.match(p.stderr, /repos del arn[eé]s/);
   assert.doesNotMatch(p.stderr, /sin aviso a la persona/, 'se niega antes del aviso');
   assert.ok(!fs.existsSync(path.join(estado(h2), 'adhoc', 's28p.json')));
-  // con un archivo de riesgo alto en la lista, aun en el repo del arnés, lo abre una persona: no llega al aviso
+  // con un archivo de riesgo alto en la lista, en el repo del arnés lo abre también la coordinadora (decisión 98, T-2195),
+  // y el renglón de adhoc.log nombra la regla y el archivo
   for (const sensible of ['team-repos.json', 'team-profile.json']) {
     const h3 = tmp('home-');
     const s = correr(h3, 's28s', arnes, [...nueve, sensible]);
-    assert.notEqual(s.status, 0, `${sensible}: ${s.stderr}`);
-    assert.doesNotMatch(s.stderr, /sin aviso a la persona/, sensible);
-    assert.ok(!fs.existsSync(path.join(estado(h3), 'adhoc', 's28s.json')), sensible);
+    assert.equal(s.status, 0, `${sensible}: ${s.stderr}`);
+    const abrio = fs.readFileSync(path.join(estado(h3), 'adhoc.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+      .filter((e) => e.kind === 'ADHOC_NOTICE_LOGGED' && e.que === 'abrio');
+    assert.equal(abrio.length, 1, sensible);
+    assert.ok(abrio[0].riesgo && abrio[0].riesgo.regla && abrio[0].riesgo.archivo === sensible, `${sensible}: ${JSON.stringify(abrio[0])}`);
   }
+  // en el producto, el mismo archivo de riesgo alto no lo abre la coordinadora
+  const h4 = tmp('home-');
+  const ps = correr(h4, 's28q', producto, [...nueve.slice(0, 3), 'team-repos.json']);
+  assert.notEqual(ps.status, 0, ps.stderr);
+  assert.ok(!fs.existsSync(path.join(estado(h4), 'adhoc', 's28q.json')));
 });
 
 test('T28f Cupo_LaMismaCuentaAlFirmarYAlUsar_SinPruebasNiGuias — T-1946 (caso T-1959: «1 de 13, cupo 5» y después «tope de 10»)', () => {
@@ -295,44 +303,24 @@ test('T29 Motivo_ConSaltoDeLinea_SeNiegaAntes — @story-8.174 @ac-27', () => {
   assert.equal(lista().problemaDelMotivo('arreglo del combo'), null);
 });
 
-test('T30 Motivo_VariosTemas_NoPorDelegacion — @story-8.174 @ac-28', () => {
+test('T30 Motivo_VariosTemasOVago_NoLoNiegaLaDelegacion — @T-1971 @T-2115', () => {
   const L = lista();
-  for (const m of ['/org-site, /wip y /office', 'arreglo a; arreglo b', 'combo + login', 'combo, login, menú', 'combo, y login']) {
-    assert.ok(L.sinUnaPersona({ reason: m }), m);
-  }
-  assert.equal(L.sinUnaPersona({ reason: 'arreglo del combo y su prueba' }), null);
-  const raiz = tmp('t30-');
-  const dir = repo(raiz, 'producto');
-  const h = tmp('home-');
-  const del = marker(h, 's30', ['adhoc', 'set', pedido({ reason: 'combo, login y menú', allowedFiles: ['src/a.js'] })], { cwd: dir, delegadaPor: 'coord' });
-  assert.notEqual(del.status, 0);
-  assert.match(del.stderr, /varios temas/);
-  assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's30.json')));
-  // «hecho y avisado»: la pestaña sin permisos no lo abre sola
+  // el motivo no se juzga por sus palabras: ni las funciones ni la negativa quedan
+  for (const n of ['variosTemas', 'vago', 'sinUnaPersona']) assert.equal(L[n], undefined, n);
+  assert.ok(!Object.prototype.hasOwnProperty.call(L.NEGATIVAS_DELEGADAS, 'motivo'));
+  const dir = repo(tmp('t30-'), 'producto');
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
-  const palabras = ['marker.js', 'adhoc', 'set', pedido({ reason: 'combo, login y menú', allowedFiles: ['src/a.js'] })];
-  assert.ok(ow.pasaDelCupoDelegado(palabras, 5));
-  const per = marker(tmp('home-'), 's30b', ['adhoc', 'set', pedido({ reason: 'combo, login y menú', allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
-  assert.equal(per.status, 0, per.stderr);
-});
-
-test('T30b Motivo_ComaYLetra_LaLetraVaSuelta — una «y», «e» u «o» después de una coma cuenta sólo con un espacio antes', () => {
-  const L = lista();
-  for (const m of ['combo, y login', 'combo, login e índice', 'combo, menú o login', 'combo, login y']) assert.ok(L.variosTemas(m), m);
-  // pegada a la coma o adentro de otra palabra no es una enumeración
-  for (const m of ['combo,y login', 'combo, ya hecho', 'arreglo del combo y su prueba', 'combo, login']) assert.ok(!L.variosTemas(m), m);
-});
-
-test('T31 Motivo_Vago_NoPorDelegacion — @story-8.174 @ac-29', () => {
-  const L = lista();
-  for (const m of ['ARREGLOS varios', 'pendiente del combo', 'cosas del login', 'combo etc.', 'otros del combo']) assert.ok(L.sinUnaPersona({ reason: m }), m);
-  const raiz = tmp('t31-');
-  const dir = repo(raiz, 'producto');
-  const del = marker(tmp('home-'), 's31', ['adhoc', 'set', pedido({ reason: 'ARREGLOS varios del combo', allowedFiles: ['src/a.js'] })], { cwd: dir, delegadaPor: 'coord' });
-  assert.notEqual(del.status, 0);
-  assert.match(del.stderr, /vago/);
-  const per = marker(tmp('home-'), 's31b', ['adhoc', 'set', pedido({ reason: 'ARREGLOS varios del combo', allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
-  assert.equal(per.status, 0, per.stderr);
+  for (const reason of ['combo, login y menú', 'arreglo a; arreglo b', 'combo + login', 'ARREGLOS varios del combo', 'combo etc.']) {
+    const del = marker(tmp('home-'), 's30', ['adhoc', 'set', pedido({ reason, allowedFiles: ['src/a.js'] })], { cwd: dir, delegadaPor: 'coord' });
+    assert.doesNotMatch(del.stderr, /varios temas|es vago/, reason);
+    const negativa = ow.pasaDelCupoDelegado(['marker.js', 'adhoc', 'set', pedido({ reason, allowedFiles: ['src/a.js'] })], 5);
+    assert.doesNotMatch(String(negativa || ''), /varios temas|es vago/, reason);
+  }
+  // un motivo en dos renglones se sigue negando, también por delegación
+  const h = tmp('home-');
+  const dos = marker(h, 's30b', ['adhoc', 'set', pedido({ reason: 'arreglo del combo\nde clientes', allowedFiles: ['src/a.js'] })], { cwd: dir, delegadaPor: 'coord' });
+  assert.notEqual(dos.status, 0);
+  assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's30b.json')));
 });
 
 // ── el portón al editar ─────────────────────────────────────────────────────────────────────────

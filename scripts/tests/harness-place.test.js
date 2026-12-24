@@ -169,7 +169,7 @@ test('T1 PlaceNames_EnglishIdentifiers_NoRealNames_PublicRepoNameUnwritten', () 
 
 // ── T3 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // los archivos que toman el nombre de place.js
-const AC3_FILES = ['scripts/lib/canonical-path.js', 'scripts/setup/harness.js', 'scripts/setup/harness/repoint.js', 'scripts/setup/harness/remove.js',
+const AC3_FILES = ['scripts/lib/canonical-path.js', 'scripts/setup/harness.js', 'scripts/setup/harness/remove.js',
   'scripts/setup/harness/shared.js', 'scripts/setup/harness/snapshot.js', 'scripts/setup/harness/channel.js', 'scripts/setup/harness/report.js',
   'scripts/instincts/instinct-draft.js', 'scripts/publishing/export.js', 'scripts/publishing/profile-equivalence.js'];
 test('T3 PlaceConstant_SingleDefinition_SamePathWin32', () => {
@@ -271,7 +271,7 @@ test('T13 Recognizers_BothNamesAsSegments_LegacyOnlyDeclared', () => {
   fs.symlinkSync(PLACE.placePath(home), PLACE.legacyPlacePath(home), process.platform === 'win32' ? 'junction' : 'dir');
   const forms = ln.repoForms(clone, 'arnes', home);
   assert.ok(forms.includes(`~/.claude/${PLACE.PLACE_NAME}`) && forms.includes(`~/.claude/${PLACE.LEGACY_PLACE_NAME}`), `legacy-names repoForms: ${forms.join(' · ')}`);
-  // export.js: un comando que corre un script del arnés por cualquiera de los dos nombres; `<arnés>/` va al lugar
+  // export.js: las formas de escribir una ruta del arnés instalado (cualquiera de los dos nombres del lugar, la variable del arnés o la carpeta de las skills) se leen como ruta desde la raíz del repo
   const src = read('scripts/publishing/export.js');
   assert.match(src, /function PREFIJOS_COMANDO\(\)/);
   // los que no se pueden llamar (un guion y dos hooks): los dos nombres como segmento, nunca como subcadena

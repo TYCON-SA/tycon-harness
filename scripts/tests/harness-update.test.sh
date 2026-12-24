@@ -33,9 +33,9 @@
 #
 # Laboratorio: scripts/tests/lib/harness-lab.sh. Nunca ~/.claude ni el checkout real. 🔴 Sin pipes sobre el comando medido.
 #
-#   T38 · `update` y `version` en las tres formas de máquina que deja la unión de los dos repos:
-#        dos clones sin re-apuntar, dos clones con el viejo re-apuntado al repo unificado (los dos al mismo commit, y
-#        `version` muestra uno solo), y un solo árbol. La llave misma, en harness-repoint.test.sh.
+#   T38 · `update` y `version` en las dos formas de máquina que deja la unión de los dos repos: dos copias y un solo árbol.
+#   T35 · la guarda: una fuente de la que salen las skills nunca avanza a una punta que no las trae, y «no pude leer» no
+#        es «no salen»; espejo: con dos copias el arnés sigue a `main`.
 #   GBH · harness.js lanza el aplicador con TYCON_HARNESS_GIT_BASH_HEALTH=1 en cada camino.
 #
 #   T8 · el commit de la capa lo elige la máquina: trae `main` del interno a su clon de
@@ -52,7 +52,7 @@
 #        un layer.json con una ruta que sale del árbol frena antes de tomar copia, y la vuelta
 #        atrás AUTOMÁTICA de un update que falla la salud tampoco pisa un agregado editado a mano.
 #
-# Uso: bash scripts/tests/harness-update.test.sh [--only T3|T4|T6|GBH|T7|REG|CA|K1|T32|T37|T38|S16|S16B|T8]
+# Uso: bash scripts/tests/harness-update.test.sh [--only T3|T4|T6|GBH|T7|REG|CA|K1|T32|T37|T38|T35|S16|S16B|T8]
 #   CA · un update que sólo re-registra la versión no corre la salud ni
 #        refresca la copia fija; `doctor` dice cuándo se refresca de verdad (versión nueva con salud en verde, o install).
 #   S16 · un `update` aplicado dice dónde quedó la copia de antes y cómo volver.
@@ -860,13 +860,12 @@ if suite_part 4 && corre T37; then
   [ "$RC" = 0 ] && [ "$(estado "d['channel']")" = latest ] && ok "T37 espejo: con la variable, install --channel latest pasa" || mal "T37 install --channel latest con la variable: rc $RC: $SALIDA"
 fi
 
-# ═══ T38 · update y version en las tres formas de máquina ═══════════════════════════════════
-# Dos clones sin re-apuntar, dos clones con el viejo re-apuntado al repo unificado, y un solo árbol. En las tres:
-# `update --check` sale 3 con versión nueva y 0 al día, `update` la aplica, y `version` dice lo que hay — con la fuente
-# `agent_skills` mientras hay dos clones, y un solo commit cuando los dos clones siguen el mismo repo. El recorrido de la
-# llave (la ida, la vuelta, lo que no puede pasar, la guarda) vive en harness-repoint.test.sh.
+# ═══ T38 · update y version en las dos formas de máquina ═══════════════════════════════════
+# Dos copias (el arnés y el clon viejo de agent-skills) y un solo árbol. En las dos: `update --check` sale 3 con versión
+# nueva y 0 al día, `update` la aplica, y `version` dice lo que hay — con la fuente `agent_skills` mientras hay dos
+# copias. La guarda que no deja a una máquina sin skills es T35, abajo.
 if suite_part 5 && corre T38; then
-  for shape in two-clones repointed single; do
+  for shape in two-clones single; do
     harness_lab_shape "$BASE/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
     SALIDA="$(harness update --check 2>&1)"; RC=$?
     [ "$RC" = 0 ] && case "$SALIDA" in *"al día"*) true ;; *) false ;; esac && ok "T38 ($shape) al día: update --check sale 0" || mal "T38 ($shape) update --check al día: rc $RC: $SALIDA"
@@ -880,13 +879,65 @@ if suite_part 5 && corre T38; then
     case "$shape" in
       two-clones) [ "$(head_de "$LAB_SKILLS")" = "$S_ANTES" ] && [ "$FUENTES" = "harness agent_skills" ] && case "$LINEA" in *"agent-skills ${S_ANTES:0:7}"*"agent_skills@main"*) true ;; *) false ;; esac \
         && ok "T38 (two-clones) el clon viejo no se mueve (su repo no cambió) y version muestra los dos commits y la fuente agent_skills" || mal "T38 (two-clones) fuentes «${FUENTES}», version: $LINEA" ;;
-      repointed) [ "$(head_de "$LAB_SKILLS")" = "$NUEVO" ] && [ "$FUENTES" = "harness agent_skills" ] && case "$LINEA" in *"agent-skills "[0-9a-f]*) false ;; *"+${NUEVO:0:7} · managed"*"agent_skills@main"*) true ;; *) false ;; esac \
-        && ok "T38 (repointed) los dos clones quedan en el mismo commit, y version muestra uno solo (con la fuente agent_skills)" || mal "T38 (repointed) skills $(head_de "$LAB_SKILLS") vs $NUEVO, fuentes «${FUENTES}», version: $LINEA" ;;
       single) [ "$FUENTES" = "harness" ] && case "$LINEA" in *"+${NUEVO:0:7} · "*"harness@main"*) true ;; *) false ;; esac && case "$LINEA" in *"agent_skills@"*) false ;; *) true ;; esac \
         && ok "T38 (single) una sola fuente, y version la muestra" || mal "T38 (single) fuentes «${FUENTES}», version: $LINEA" ;;
     esac
     [ "$(harness version --json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['version']['harness'] == '$NUEVO')")" = True ] && ok "T38 ($shape) version --json trae el commit instalado" || mal "T38 ($shape) version --json: $(harness version --json 2>&1 | head -5)"
   done
+fi
+
+# ═══ T35 · Guard_TipWithoutSkills_NeverApplied ═══════════════════════════════════════════════════════════════════════
+# La guarda: una fuente de la que salen las skills nunca avanza a una punta que no trae `skills/tycon-pipeline` (`main`
+# devuelto a un árbol de antes de la unión). En la máquina de un solo árbol no se mueve ninguna fuente, las skills
+# siguen y se dice. «No pude leer si de esa fuente salen las skills» no es «no salen»: no se avanza y se dice con su
+# causa. Espejo: en la máquina de dos copias el arnés sí sigue a `main` y las skills siguen en el clon viejo.
+if suite_part 5 && corre T35; then
+  GUARDA='la versión nueva no trae las skills: no se aplica'
+  # (1) la máquina de un solo árbol
+  harness_lab_shape "$BASE/t35b" single || mal "T35 no pude armar la máquina de un solo árbol"
+  [ "$(estado "len(d['sources'])")" = 1 ] || mal "T35 precondición: la máquina de un solo árbol tiene $(estado "len(d['sources'])") fuentes"
+  UNION="$(head_de "$LAB_TREE")"
+  harness_lab_publish_without_skills || mal "T35 no pude publicar la punta sin skills (un árbol)"
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && case "$SALIDA" in *"$GUARDA"*) true ;; *) false ;; esac && [ "$(head_de "$LAB_TREE")" = "$UNION" ] && [ -d "$LAB_HOME/.claude/skills/tycon-pipeline" ] \
+    && ok "T35 un solo árbol: la punta sin skills no se aplica, el árbol no se mueve y las skills siguen" || mal "T35 un solo árbol: rc $RC, head $(head_de "$LAB_TREE"): $SALIDA"
+  estado_set "d['last_fetch']=None"
+  harness startup >/dev/null 2>&1
+  case "$(estado "d.get('notice')")" in *"$GUARDA"*) ok "T35 un solo árbol: el arranque deja el aviso" ;; *) mal "T35 un solo árbol: aviso $(estado "d.get('notice')")" ;; esac
+  [ "$(head_de "$LAB_TREE")" = "$UNION" ] || mal "T35 un solo árbol: el arranque movió el árbol"
+  SALIDA="$(harness doctor 2>&1)"
+  case "$SALIDA" in *"no trae las skills"*) ok "T35 un solo árbol: doctor lo muestra" ;; *) mal "T35 un solo árbol: doctor no lo muestra: $SALIDA" ;; esac
+  # (2) espejo: dos copias — el arnés sí sigue a main y las skills siguen en el clon viejo
+  harness_lab_shape "$BASE/t35c" two-clones || mal "T35 no pude armar la máquina de dos copias"
+  S_ANTES="$(head_de "$LAB_SKILLS")"
+  harness_lab_publish_without_skills || mal "T35 no pude publicar la punta sin skills (dos copias)"
+  RETORNO="$(harness_lab_remote_head main)"
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$RETORNO" ] && [ "$(head_de "$LAB_SKILLS")" = "$S_ANTES" ] && [ -d "$LAB_HOME/.claude/skills/tycon-pipeline" ] \
+    && ok "T35 espejo: en la máquina de dos copias el arnés sigue a main y las skills siguen en el clon viejo" || mal "T35 espejo: rc $RC, arnés $(head_de "$LAB_TREE") (retorno $RETORNO): $SALIDA"
+  # (3) «no pude leer» no es «de acá no salen las skills»: con el árbol de lo instalado ilegible (su objeto apartado),
+  # la guarda no sabe si de esa fuente salen las skills. No se avanza, y se dice con su causa
+  harness_lab_shape "$BASE/t35d" single || mal "T35 no pude armar la segunda máquina de un solo árbol"
+  UNION="$(head_de "$LAB_TREE")"
+  harness_lab_publish_without_skills || mal "T35 no pude publicar la punta sin skills (ilegible)"
+  # con el árbol legible, la guarda de siempre; de paso la punta queda traída (con el objeto apartado git no puede traer)
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && case "$SALIDA" in *"$GUARDA"*) true ;; *) false ;; esac || mal "T35 (ilegible) precondición: con el árbol legible la guarda no frenó (rc $RC): $SALIDA"
+  ARBOL="$(harness_lab_git "$LAB_TREE" rev-parse 'HEAD^{tree}')"; OBJETO="$LAB_TREE/.git/objects/${ARBOL:0:2}/${ARBOL:2}"
+  if [ -n "$ARBOL" ] && [ -f "$OBJETO" ]; then
+    mv "$OBJETO" "$OBJETO.aside"
+    SALIDA="$(harness update 2>&1)"; RC=$?
+    DOCTOR="$(harness doctor 2>&1)"
+    mv "$OBJETO.aside" "$OBJETO"
+    [ "$RC" = 2 ] && case "$SALIDA" in *"no pude"*"salen las skills"*"no se mueve ninguna fuente"*) true ;; *) false ;; esac && [ "$(head_de "$LAB_TREE")" = "$UNION" ] \
+      && ok "T35 (ilegible) update sale 2, dice que no pudo leer si de ahí salen las skills, y no avanza" || mal "T35 (ilegible) rc $RC, head $(head_de "$LAB_TREE"): $SALIDA"
+    case "$DOCTOR" in *"no pude"*"salen las skills"*) ok "T35 (ilegible) …y doctor lo dice, en vez de callar" ;; *) mal "T35 (ilegible) doctor no lo dice: $(printf '%s' "$DOCTOR" | grep -i 'skills' | head -4)" ;; esac
+    SALIDA="$(harness update 2>&1)"; RC=$?
+    [ "$RC" = 2 ] && case "$SALIDA" in *"$GUARDA"*) true ;; *) false ;; esac && [ "$(head_de "$LAB_TREE")" = "$UNION" ] \
+      && ok "T35 (ilegible) espejo: con el árbol legible otra vez, la guarda de siempre" || mal "T35 (ilegible) espejo: rc $RC: $SALIDA"
+  else
+    echo "  ⏭    — T35 (ilegible) NO MEDIDO: el árbol de HEAD no está como objeto suelto en el clon (no hay qué apartar)"
+  fi
 fi
 
 # ═══ S16-T9 · Update_Applied_SaysWhereTheBackupIs ═══════════════════════════════════════

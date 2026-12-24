@@ -13,7 +13,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync, spawn, spawnSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const HC = path.join(__dirname, 'lib', 'harness-copy.js');
 const { makeCopy, copyOrigin } = require(HC);
@@ -227,8 +228,8 @@ test('un candado de un proceso que ya no vive no hace esperar: se toma de nuevo 
   makeCopy({ root: origen, cache });
   const [clave] = moldesEn(cache);
   fs.rmSync(path.join(cache, clave), { recursive: true, force: true });
-  // el pid de un proceso que ya terminó
-  const muerto = spawnSync(process.execPath, ['-e', '']).pid;
+  // un número de proceso que no existe
+  const muerto = deadPid();
   fs.mkdirSync(path.join(cache, `${clave}.candado`));
   fs.writeFileSync(path.join(cache, `${clave}.candado`, 'pid'), String(muerto));
   const desde = Date.now();

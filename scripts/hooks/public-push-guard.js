@@ -1595,8 +1595,10 @@ function publicRemotesOf(top, env) {
 // `GIT_CONFIG_GLOBAL` el `pre-push` no corre, que es lo mismo que `--no-verify` sin escribirlo.
 const GUARD_NAMES = '(TYCON_PUBLISH_DENYLIST|TYCON_GUIDES_DIR|TYCON_HOME|HOME|USERPROFILE|XDG_CONFIG_HOME|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS)';
 // `NOMBRE=…` (con o sin comillas alrededor: la ficha ya llega sin ellas), y como las pone PowerShell: `$env:NOMBRE`,
-// `env:NOMBRE` (el de `Set-Item`). Y la carpeta de hooks cambiada para un solo comando: `-c core.hooksPath=…`.
-const GUARD_VARIABLES = new RegExp(`^${GUARD_NAMES}=|^\\$env:${GUARD_NAMES}(=|$)|^env:${GUARD_NAMES}$|core\\.hookspath`, 'i');
+// `env:NOMBRE` (el de `Set-Item`). Y la carpeta de hooks cambiada: `core.hooksPath` como palabra (`git config
+// core.hooksPath …`) o como valor de una asignación (`-c core.hooksPath=…`, `--config-env=core.hooksPath=…`,
+// `GIT_CONFIG_KEY_0=core.hooksPath`), no adentro de un texto que sólo la nombra (el cuerpo de un pedido, T-1947).
+const GUARD_VARIABLES = new RegExp(`^${GUARD_NAMES}=|^\\$env:${GUARD_NAMES}(=|$)|^env:${GUARD_NAMES}$|(^|=)core\\.hookspath(=|$)`, 'i');
 /**
  * `{ sets: bool, pushes: bool }`: ¿la línea pone una de esas variables?, ¿trae un `push`? Se mira TODA ficha, lleve
  * comillas o no: `export "TYCON_GUIDES_DIR=…"`, `"git" push` y `git "push"` son lo mismo para la terminal. De más

@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'scripts', 'lib', 'deferred-notice.js');
@@ -253,8 +254,8 @@ test('T16 Candado_UnaVueltaALaVez_ElDeUnMuertoOVencidoSeToma_ElAjenoNoSeSuelta @
   assert.equal(S.tomarCandado(dir, 'aviso', VENCE), true, 'libre: se toma');
   assert.equal(fs.readFileSync(candado, 'utf8'), String(process.pid));
   assert.equal(S.tomarCandado(dir, 'aviso', VENCE), false, 'el de un proceso vivo no se toma');
-  // un proceso que ya terminó
-  const muerto = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+  // un número de proceso que no existe
+  const muerto = deadPid();
   fs.writeFileSync(candado, String(muerto));
   assert.equal(S.tomarCandado(dir, 'aviso', VENCE), true, 'el de un proceso muerto se toma');
   // reciente y sin número: otro lo está creando
