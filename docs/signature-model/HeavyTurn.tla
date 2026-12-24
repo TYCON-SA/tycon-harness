@@ -55,7 +55,7 @@ PassBlocks == pass = "running" /\ ~long
 Fits(n) == n < 2 /\ (n = 1 => mem = "ok")
 Open == ~PassBlocks /\ rsv # "inforce"
 
-\* la fila con que se da el turno (giveQueue, en coordination.js): las de prioridad y despues por hora de llegada, sin la
+\* la fila con que se da el turno (giveQueue, en heavy-turn.js): las de prioridad y despues por hora de llegada, sin la
 \* que siguio trabajando
 Queue ==
   LET w == SelectSeq(q, LAMBDA x : ~(x = P /\ pass = "away"))

@@ -1245,12 +1245,78 @@ function resolveSession(home, to) {
 }
 
 /**
+ * La fila del turno, en orden: las que esperan y no trabajaron después de anotarse, sin `sid` (la coordinadora), de la más
+ * vieja a la más nueva (la usan el aviso y owner-wait). La que dejó vencer su «arrancá» sin tomarlo sale de la fila: si
+ * no, con ella sola el turno se le vuelve a dar en cada vuelta sin que corra nada (T-1044). Vuelve a entrar cuando
+ * se anota de nuevo después de ese «arrancá» (otra espera, u otro `take` frenado). `s` es el estado de coordination.js.
+ */
+function turnQueue(s, sid, grant) {
+  const pr = s.priorities || {};
+  let queue = (s.suiteWaiting || []).filter((x) => x.sid !== sid && !x.worked).sort((a, b) => a.since - b.since);
+  // con prioridad: las que esperan su pase entran a la fila, con el turno por reserva, y las de prioridad van
+  // primero, por la hora de su elección; las demás quedan en el orden de su espera
+  for (const p of s.passWaiting || []) {
+    const v = pr[p.sid];
+    if (p.sid !== sid && v && v.prioridad && !priorityPassCeded(p, s.now) && !queue.some((q) => q.sid === p.sid)) queue.push({ ...p, since: v.desde, worked: false, what: 'pase adversarial', pass: true });
+  }
+  if (Object.keys(pr).length) queue = require(path.join(__dirname, '..', 'lib', 'work-priority.js')).order(queue, (x) => pr[x.sid]);
+  // cada sesión con su «arrancá» (T-1183): la lista del estado, o el que pasa quien llama
+  const lapsed = (Array.isArray(s.turnGrants) ? s.turnGrants : grant ? [grant] : []).filter((g) => grantLapsedUntaken(g));
+  if (lapsed.length) {
+    queue = queue.filter((x) => !lapsed.some((g) => grantRelation(g, x.sid) === 'for' && Number.isFinite(x.since) && Math.max(x.since, x.noted || 0) <= g.at));
+  }
+  return queue;
+}
+
+/**
+ * Una sesión con prioridad que debe su pase y lleva una hora quieta cede el turno pesado, como las otras esperas que vencen
+ * a la hora: si no, frenaría todo lo pesado hasta que su elección cumpla 12 horas. La prioridad no se borra: cuando
+ * vuelve a moverse sale de esta espera, y al quedar quieta otra vez entra con la hora de su elección, primera en la fila.
+ * Sin la hora en que quedó quieta, no cede.
+ */
+const PRIORITY_PASS_QUIET_MS = 60 * 60000;
+function priorityPassCeded(p, now) {
+  const n = now == null ? Date.now() : Number(now);
+  if (p.ceded) return true;
+  if (p.turnBusy) return false;
+  const desde = Math.max(Number.isFinite(p.quietSince) ? p.quietSince : NaN, Number.isFinite(p.busySeenAt) ? p.busySeenAt : -Infinity);
+  return Number.isFinite(desde) && n - desde >= PRIORITY_PASS_QUIET_MS;
+}
+
+/**
+ * La fila con que se da el turno: la de `turnQueue` sin `me` (la coordinadora) ni las que tienen el turno de sesión, que no
+ * esperan el «arrancá» y taparían a las de atrás.
+ */
+function giveQueue(s, me) {
+  const wide = new Set((s.turnGrants || []).filter((g) => g && g.inForce && g.wide).map((g) => g.to));
+  return turnQueue(s, me, s.turnGrant).filter((x) => !wide.has(x.sid));
+}
+
+/**
+ * Las que van antes que `to` en la fila con que se da el turno, en orden (todas, si `to` no está en ella): `{ sid, session,
+ * what, since, pass }`, y en las de prioridad además `nombre` y `desde`, la hora de su elección. La pide `grant`:
+ * owner-wait da el turno a la primera de `giveQueue`, y así `grant` nunca niega a la que él eligió. Con `turnStatus`, el
+ * estado que ya armó quien llama.
+ */
+function turnAhead({ home, env, arnes, now, turnStatus }, to) {
+  const C = require('./coordination.js');
+  const s = turnStatus || C.status({ home, env, arnes, now, noTranscripts: true, readMemory: C.MUTE_MEMORY });
+  const pr = s.priorities || {};
+  const queue = giveQueue(s, env.CLAUDE_CODE_SESSION_ID || null);
+  const at = queue.findIndex((x) => x.sid === to);
+  return (at < 0 ? queue : queue.slice(0, at)).map((x) => ({
+    sid: x.sid, session: x.session, what: x.what || null, since: x.since, pass: Boolean(x.pass) || PARA_UN_PASE.test(String(x.what || '')),
+    ...(pr[x.sid] && pr[x.sid].prioridad ? { nombre: pr[x.sid].nombre, desde: pr[x.sid].desde } : {}),
+  }));
+}
+
+/**
  * El «arrancá» de la coordinadora para `to`: `{ ok, code, message }` (code 2 = no se puede dar). Con `wide` es el turno de
  * sesión (T-1255): cubre todos los procesos pesados de esa sesión, tanda tras tanda,
  * mientras siga viva y por `hours` (WIDE_GRANT_MAX_H de fábrica y de tope); entre tandas no ocupa lugar (T-2192), la
  * coordinadora lo renueva dándolo de nuevo y `release --grant` lo suelta. Se da con la misma pregunta que take (`fits`):
  * el que no entra se niega con el motivo y la hora en que se libera lo que frena; `auto` es el que da owner-wait solo.
- * Quién va antes lo dice coordination.js `turnAhead`, la misma fila con que reparte owner-wait: con otro orden acá, el
+ * Quién va antes lo dice `turnAhead`, la misma fila con que reparte owner-wait: con otro orden acá, el
  * turno queda libre y nadie lo recibe. `turnStatus` es el estado que ya armó quien llama.
  */
 function grant({ home = require('os').homedir(), env = process.env, arnes, to, now = Date.now(), turnStatus, readMemory = freeMemory, wide = false, hours, replace = false, auto = false, load } = {}) {
@@ -1279,7 +1345,7 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   // las que van antes en la fila; no poder leerla no frena, y se dice
   let ahead = [];
   let queueProblem = null;
-  try { ahead = require('./coordination.js').turnAhead({ home, env, arnes, now, turnStatus }, r.sid); } catch (e) { queueProblem = oneLine(e.message); }
+  try { ahead = turnAhead({ home, env, arnes, now, turnStatus }, r.sid); } catch (e) { queueProblem = oneLine(e.message); }
   // una sesión con prioridad: el «arrancá» va primero para ella. A la que espera su pase le sirve una reserva
   const first = ahead.find((x) => x.nombre);
   if (first) {
@@ -2323,6 +2389,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { waitGrant, grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, heavyRunLimit, closedText, MAX_HEAVY_RUNS, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { turnQueue, giveQueue, priorityPassCeded, waitGrant,grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, heavyRunLimit, closedText, MAX_HEAVY_RUNS, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
