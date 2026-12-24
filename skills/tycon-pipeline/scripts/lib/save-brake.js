@@ -1312,7 +1312,9 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
         const crea = !/(^|\s)merge$/.test(p.forma);
         const auto = crea ? autoCompletarDe(ps, cmd, plataforma.autos.filter((x) => x.command === p.forma)) : null;
         const opcionBorrador = draft && draft.options && draft.options[0] ? draft.options[0].name : null;
-        guardar({ tipo: 'pr', forma: p.forma, dir: ctx.dirs[0], palabras: args, ...(claro ? { borrador: true } : {}), ...(dudoso ? { borradorDudoso: dudoso } : {}),
+        // con la duda «opaca», la letra de los archivos de argumentos, para nombrar la palabra en la pista (`pistaDelBorrador`)
+        const letra = dudoso === 'opaca' && draft.argumentFiles ? { letraDeArchivo: draft.argumentFiles } : {};
+        guardar({ tipo: 'pr', forma: p.forma, dir: ctx.dirs[0], palabras: args, ...(claro ? { borrador: true } : {}), ...(dudoso ? { borradorDudoso: dudoso, ...letra } : {}),
           ...(crea ? { crea: true } : {}), ...(auto ? { autoCompletar: true } : {}), ...(opcionBorrador ? { opcionBorrador } : {}) });
         return;
       }
@@ -1592,6 +1594,19 @@ const PISTA_BORRADOR = {
   posicion: '   Si es un borrador, escribí su opción justo después del comando, antes de las otras: detrás de otra opción puede ser su valor y no se lee como borrador.',
   opaca: '   Si es un borrador, escribí el comando entero, sin variables, sustituciones ni archivos de argumentos: lo que traen puede ser otra opción que lo publica.',
 };
+// La pista del pedido `c` cuya opción del borrador no se leyó con certeza: con la duda «opaca», nombra la primera palabra
+// que no se ve entera y por qué, en un renglón, y cómo escribirlo. La palabra va cortada y sin saltos de línea.
+function pistaDelBorrador(c) {
+  if (c.borradorDudoso !== 'opaca') return PISTA_BORRADOR[c.borradorDudoso] || PISTA_BORRADOR.posicion;
+  const palabra = (c.palabras || []).find((w) => palabraOpaca(w, c.letraDeArchivo));
+  if (!palabra) return PISTA_BORRADOR.opaca;
+  const corta = String(palabra).replace(/\s+/g, ' ');
+  const vista = corta.length > 40 ? `${corta.slice(0, 39)}…` : corta;
+  const porArchivo = !!c.letraDeArchivo && String(palabra).startsWith(c.letraDeArchivo);
+  const porQue = porArchivo ? `el programa la cambia por lo que trae ese archivo antes de leer sus opciones: escribí el texto a la vista, sin ${c.letraDeArchivo}`
+    : 'trae $ o comillas invertidas, que el shell puede convertir en otra opción: sacalos del texto (entre comillas simples también cuentan)';
+  return `${PISTA_BORRADOR.opaca} No lo leí como borrador por «${vista}»: ${porQue}.`;
+}
 const textoEscribe = (que) => `🔒 este comando cambia el código antes de que salga (${que}): corré el cambio aparte y, si cambió el código, volvé a preparar el pull request.`;
 // el paso cerrado, por su nombre (también en un marcador sin el número de esquema) o, en el esquema viejo, por su
 // número de entonces (el 8)
@@ -1825,7 +1840,7 @@ function frenoDelPrivado(cs) {
   const opcion = c.opcionBorrador ? `\`${c.opcionBorrador}\`` : 'la opción de borrador de su programa';
   return { texto: `🔒 GUARDAR: «${c.forma}» abre un pull request del repo privado del arnés: nace en borrador y sin auto-completar. `
     + 'Entra sólo con el «sí» de una persona, y lo publica la coordinadora cuando su par público ya entró. '
-    + `Abrilo con ${opcion} y sin auto-completar.` };
+    + `Abrilo con ${opcion} y sin auto-completar.${c.borradorDudoso && !c.borrador ? `\n${pistaDelBorrador(c)}` : ''}` };
 }
 
 /**
@@ -1974,7 +1989,7 @@ function decidir({ command, cwd, sid, home, arnes, soloCorrida = false }) {
     const salida = cs.some((c) => c.tipo === 'pr') && !pasoCerrado ? `\n${textoSalidaDelPedido(m.storyId, sid)}` : '';
     // la opción del borrador está, pero no se lee con certeza (puede ser el valor de otra opción): cómo escribirla
     const conDuda = !pasoCerrado ? cs.find((c) => c.tipo === 'pr' && c.borradorDudoso) : null;
-    const dudoso = conDuda ? `\n${PISTA_BORRADOR[conDuda.borradorDudoso]}` : '';
+    const dudoso = conDuda ? `\n${pistaDelBorrador(conDuda)}` : '';
     if (p.texto) return { texto: `${p.texto}${pista ? PISTA_DESTINO : ''}${dudoso}${salida}` };
     return { pregunta: preguntaDelPedido({ forma: haciaElEquipo.forma, m, repos: p.repos }) };
   }
