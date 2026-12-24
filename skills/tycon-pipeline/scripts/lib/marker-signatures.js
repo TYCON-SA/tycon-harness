@@ -34,7 +34,7 @@ function quienFirmo(firma, persona) {
   return require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'owner-window.js')).quienFirmo(firma, persona);
 }
 
-// El renglón `<firma>-signed` de una firma que el guion ya confirmó en la terminal con su propia pregunta.
+// El registro de una firma que el guion ya confirmó en la terminal con su propia pregunta.
 function firmadoEnLaTerminal(firma, resumen) {
   const ow = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
   const sesion = PROPIA !== '_nosession' ? PROPIA : estado.SID || null;
@@ -644,34 +644,21 @@ function cmdSignAdversarialSkip(argv) {
   process.exit(0);
 }
 
-// Las firmas `-signed` del gates.log de la corrida `m` (save-ok.js exencionesDeLaCorrida: su sesión, la que adoptó o
-// su story): el ok por delegación mira si hubo una exención. El log no se lee a medias: si no se puede leer entero,
-// tira, y el ok por delegación no se da.
+// Las firmas de la corrida `m` (save-ok.js exencionesDeLaCorrida: su sesión, la que adoptó o su story): el ok por
+// delegación mira si hubo una exención. Perder una le dejaría dar un ok que hoy no da: el registro común se lee entero y
+// en firme, y si no se puede, o falta gates.log (de donde vienen las de antes), tira, y el ok por delegación no se da.
 function firmasDeLaCorrida(m) {
   const p = path.join(STATE_DIR, 'gates.log');
-  // sin el registro no se sabe si hubo exenciones: tira, como un registro grande o un renglón de firma que no se lee
-  // se lee entero: el registro de una máquina ya ronda los 6 MB y nada lo rota; el tope sólo frena uno desmedido
-  const tam = fs.statSync(p).size;
-  if (tam > 128 * 1024 * 1024) throw new Error(`${p} pasa de 128 MB: no lo leo entero, y una exención vieja quedaría afuera`);
-  const texto = fs.readFileSync(p, 'utf8');
-  const firmadas = [];
-  for (const l of texto.split('\n')) {
-    if (!l.includes('-signed')) continue;
-    let j;
-    try { j = JSON.parse(l); } catch (_) { throw new Error(`${p} tiene un renglón de firma que no se lee: podría ser una exención`); }
-    if (j && /-signed$/.test(String(j.name))) firmadas.push(j);
-  }
-  // desde el corte, también las del registro común, leído entero y en firme (signature-log.js `conFirmasDelComun`): una
-  // exención perdida dejaría a la coordinadora dar un ok que hoy no da; por eso cuenta la de cualquiera de los dos registros
-  const conElComun = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).conFirmasDelComun(STATE_DIR, firmadas, { estricto: true, cualquiera: true });
-  return require('./save-ok.js').exencionesDeLaCorrida(conElComun, m);
+  if (fs.statSync(p).size > 128 * 1024 * 1024) throw new Error(`${p} pasa de 128 MB: no lo leo entero, y una exención vieja quedaría afuera`);
+  const { firmas } = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).firmas(STATE_DIR, { estricto: true, cualquiera: true });
+  return require('./save-ok.js').exencionesDeLaCorrida(firmas.map((f) => f.renglon), m);
 }
 
 // `approve-save [--for-session <D>] [--terminal]`: el ok de guardar la story es la firma
 // `save` (lib/save-ok.js). La da el dueño en la ventana o en su terminal, o la coordinadora por la delegación del
 // perfil: por delegación, antes de gastar el pedido, la corrida tiene que estar limpia, el cambio no tocar nada sensible
 // y el aviso tiene que haberle llegado al dueño. La constancia `saveOk` (las huellas de cada repo) queda en el marcador
-// de la corrida y en el renglón `save-signed`; `save-check` dice si sigue valiendo.
+// de la corrida y en su firma del registro común; `save-check` dice si sigue valiendo.
 function cmdApproveSave(argv) {
   const { tiene } = opcionesDe(argv);
   if (tiene('--quote') || tiene('--relayed-by') || tiene('--ok')) {

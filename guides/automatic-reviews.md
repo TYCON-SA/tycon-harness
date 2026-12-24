@@ -69,9 +69,9 @@ Sin coordinadora, el «aprobado» de la revisión que lanza la propia sesión ap
   renglones. No cuenta como otra vuelta. Después de un rechazo no aplica: la corrección vuelve a revisarse entera. Un «cambia»
   del modelo queda anotado en gates.log: desde ahí no se le vuelve a preguntar, ni con el plan retocado, hasta otra revisión entera.
 - **Sin veredicto o rechazado, el plan espera a una persona**, como con la coordinadora.
-- **Queda anotada**: en gates.log (`plan-review` y `plan-approval-signed`), en el marcador (`planApproval.revision`) y en
-  `approvals.jsonl` de la ejecución, a nombre de «revisión automática (<modelo>)». Viaja en el commit del pedido y la
-  lee el portón de CI.
+- **Queda anotada**: la revisión en gates.log (`plan-review`), la aprobación en el registro común de firmas
+  (`signatures.jsonl`), y las dos en el marcador (`planApproval.revision`) y en `approvals.jsonl` de la ejecución, a nombre
+  de «revisión automática (<modelo>)». Viaja en el commit del pedido y la lee el portón de CI.
 - **La sesión no puede escribirse el veredicto**: la carpeta `plan-review/` del estado está protegida contra lo que el
   agente escribe, mueve o borra, y el resultado vale sólo desde la ruta que nombró la preparación (el `--out` del
   corredor). El corredor del arnés pasa sólo como lo imprime `marker.js plan-review`: con el pedido que preparó el
@@ -91,7 +91,7 @@ Lo que **no** garantiza: que el plan sea lo que el dueño quería. La revisión 
 intenciones. Por eso vale sólo para rutina: el dueño lo ve en el pedido (las aprobaciones de la ejecución) y puede
 volver a pedir el click para todos los planes (`plan_review.routine_approval: person`). Y su límite, el de toda la
 delegación: todas las sesiones corren con el mismo usuario del sistema, así que el arnés cierra el camino fácil (la
-carpeta protegida y el resultado sólo del corredor), no una falsificación coordinada de la constancia y de gates.log.
+carpeta protegida y el resultado sólo del corredor), no una falsificación coordinada de la constancia y de los registros.
 
 ## Matriz 2: la revisión del código (el pase adversarial)
 

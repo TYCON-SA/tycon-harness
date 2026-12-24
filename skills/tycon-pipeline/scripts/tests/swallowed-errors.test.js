@@ -97,12 +97,12 @@ test('T3 AppendLog_Unwritable_SaysSo_AndSignatureFails @def-8.143 — un rengló
   const set = l.marker(['set', JSON.stringify({ storyId: '9.7', cierre: 'ok' })]);
   assert.equal(set.status, 0, set.stderr);
   assert.match(set.stderr, /no pude escribir el renglón en bypass\.log \(EISDIR\): queda sin registrar/);
-  // gates.log que no se puede escribir: la firma del dueño no queda registrada y el comando falla a la vista
-  fs.rmSync(path.join(l.estado, 'gates.log'), { force: true });
-  fs.mkdirSync(path.join(l.estado, 'gates.log'));
+  // el registro común que no se puede escribir: la firma del dueño no queda registrada y el comando falla a la vista
+  fs.rmSync(path.join(l.estado, 'signatures.jsonl'), { force: true });
+  fs.mkdirSync(path.join(l.estado, 'signatures.jsonl'));
   const r = l.marker(['set-check', 'build', 'green', '--force-manual'], { ventana: true });
   assert.notEqual(r.status, 0, r.stderr);
-  assert.match(r.stderr, /no pude escribir el renglón de la firma escape:force-manual-signed en gates\.log \(EISDIR\): la firma no quedó registrada/);
+  assert.match(r.stderr, /la firma no quedó en el registro común de firmas: .*EISDIR/);
   const m = JSON.parse(l.marker(['get']).stdout);
   assert.notEqual(m.checks && m.checks.build, 'green', 'sin el renglón de la firma, el control no se escribe');
 });

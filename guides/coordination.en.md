@@ -1128,8 +1128,11 @@ lane does not name is still judged by the run. The four pieces read the same rul
   (`short_path` in the team profile; asking for more is denied, and the guard gives the question box for the owner); the fix never touches anything sensitive
   (the list in `scripts/lib/signatures.js`: signatures, guards, notices, permissions, the profile), which goes with the
   owner's signature; and before it opens, one line reaches the owner through the notice channels, with the
-  session, the reason and the quota: with no delivery, there is no fix. The designated session does not declare it
-  for itself.
+  session, the reason and the quota: with no delivery, there is no fix. In the harness repos named in
+  `team-repos.json` that line is not sent (decision 99): a line is left in `adhoc.log` and the daily report
+  (`scripts/metrics/daily-control-changes.js`) counts them and says which; if the line cannot be written, there is no fix.
+  Widening the list without another signature works the same. A list with a file in a product, or whose repo cannot be
+  told, notifies as always. The designated session does not declare it for itself.
 - **From another machine.** The coordinator on another machine asks the designated session of the target machine for it,
   by message, and that session declares it as above. The message is a request, not an authorization: what authorizes
   it is the team profile and the designation the owner confirmed. With no designated session on the target machine, the
@@ -1173,7 +1176,10 @@ is green, closes the fix.
 the branch of each repo in the lane: if the branch is pushed and has an open pull request, it waits for it like the close
 of a story, and if it goes red it says "Camino corto (rama …)" with the fix command (`--ci-red <request>`). Not pushed,
 no pull request, or no answer from the platform in 10 seconds: it waits for nothing and leaves it in `gates.log`. The
-close neither waits nor fails because of this.
+close neither waits nor fails because of this. In the harness repos, with a live coordinator, the result (and that of
+the wait for a red fix) is not sent through the channels: it stays in `gates.log` with `aviso: 'cuidador'`, and the
+coordinator gets it from the pull request keeper. With no live coordinator, or with a product repo among those of the
+short path, it notifies as always.
 
 **A change to the data is not a short path.** On opening, the session answers whether the change alters where a piece of
 data comes from or who can see it (`"datos": "sin-cambio"` or `"cambian"`); with «cambian» it does not open, and an open
