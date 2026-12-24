@@ -551,6 +551,23 @@ test('NotOnWindows_GuidedLab_BothPartsDeclared_TheRealRehearsalRunsThere', () =>
   for (const ruta of ['tests/windows-guided-lab.p1.test.js', 'tests/windows-guided-lab.p2.test.js']) assert.match(W.NOT_ON_WINDOWS[ruta] || '', /ensayo de verdad/, ruta);
 });
 
+test('NotOnWindows_TeamPipelines_Declared @T-2221 las dos suites que miden los pipelines del equipo no van en la noche de Windows, con su motivo', () => {
+  for (const ruta of ['tests/fetch-repos-template.test.sh', 'tests/pr-suites-shards.test.js']) assert.match(W.NOT_ON_WINDOWS[ruta] || '', /la copia pública no los trae/, ruta);
+});
+
+// 🔴 Falla con: dar por verde una parte de la noche donde una suite dejó de medir y nadie la declaró
+test('NightPart_OneUndeclaredSuiteNotMeasured_IsRed @T-2221', { skip: process.platform === 'win32' && 'el corredor de mentira es de la prueba: en Windows corre el de verdad' }, async (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-not-measured-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const codeWith = async (notMeasured) => {
+    const stdout = `suites-portables: 53 corridas · 53 verdes · 0 rojas · ${notMeasured} no medidas · 61s con 4 a la vez`;
+    const r = W.newReport(W.SUITE_SCENARIOS[2], 'block');
+    await W.scenarioSuites(r, work, { i: 3, n: W.SUITE_PARTS }, [], { run: async () => ({ code: 0, stdout, out: stdout, ms: 5, timedOut: false }) });
+    return W.verdict(r, { isWin: true }).code;
+  };
+  assert.deepStrictEqual([await codeWith(0), await codeWith(1)], [0, 1]);
+});
+
 test('NotOnWindows_BrakeSuites_LeftOutBeforeTheParts (10.6) una suite de los frenos que no corre en Windows no va en ninguna parte', () => {
   // prod-guard-session-start tiene nombre de freno: si iba en la lista de una parte, el corredor la salteaba primero y
   // después decía que la lista nombraba una suite que no es portable, y la parte entera salía «no pude ensayar»

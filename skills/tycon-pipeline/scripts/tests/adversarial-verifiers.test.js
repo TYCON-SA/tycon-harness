@@ -155,16 +155,16 @@ test('T50 AdversarialVerifiers_ModoPlanUnoPorHallazgoConTope @story-8.221 @ac-39
   assert.strictEqual(porLente.fuera_del_tope, undefined);
 });
 
-test('T61 AdversarialVerifiers_ElModoPlanCorreLasLentesDelPerfil @story-8.221 @ac-48 — de fábrica una lente; las cuatro si se piden; lo malo cae al de fábrica', async () => {
+test('T61 AdversarialVerifiers_ElModoPlanCorreLasLentesDelPerfil @story-8.221 @ac-48 — de fábrica dos lentes; las cinco si se piden; lo malo cae al de fábrica', async () => {
   const fabrica = P.normalize({}).values.plan_review.lenses;
-  assert.deepStrictEqual(fabrica, ['suposicion-falsa']);
+  assert.deepStrictEqual(fabrica, ['suposicion-falsa', 'demasiado-complicado']);
   const correrPlan = (lenses) => correr({ modo: 'plan', repo: '/tmp/r', storyTexto: 'h', planTexto: 'p', pedido: PEDIDO, lenses, verifiers: 'per_lens' },
     (tipo, prompt) => (tipo === 'hunt' ? { lens: 'x', findings: [] } : respuestaDeLente(prompt)));
-  const uno = await correrPlan(fabrica);
-  assert.strictEqual(uno.llamadas.hunt, 1);
-  assert.deepStrictEqual(uno.r.lentes.map((l) => l.lens), ['suposicion-falsa']);
-  const cuatro = await correrPlan(P.PLAN_LENSES.slice());
-  assert.strictEqual(cuatro.llamadas.hunt, 4);
+  const dos = await correrPlan(fabrica);
+  assert.strictEqual(dos.llamadas.hunt, 2);
+  assert.deepStrictEqual(dos.r.lentes.map((l) => l.lens), ['suposicion-falsa', 'demasiado-complicado']);
+  const cinco = await correrPlan(P.PLAN_LENSES.slice());
+  assert.strictEqual(cinco.llamadas.hunt, 5);
   // una lente que no contesta sólo cuenta si se pidió
   const muerta = await correr({ modo: 'plan', repo: '/tmp/r', storyTexto: 'h', planTexto: 'p', pedido: PEDIDO, lenses: ['suposicion-falsa'], verifiers: 'per_lens' },
     (tipo) => (tipo === 'hunt' ? null : { verdicts: [] }));
@@ -172,16 +172,54 @@ test('T61 AdversarialVerifiers_ElModoPlanCorreLasLentesDelPerfil @story-8.221 @a
   // lo malo cae al de fábrica, con su problema
   for (const malo of [[], ['suposicion-falsa', 'suposicion-falsa'], ['inventada']]) {
     const n = P.normalize({ plan_review: { lenses: malo } });
-    assert.deepStrictEqual(n.values.plan_review.lenses, ['suposicion-falsa']);
+    assert.deepStrictEqual(n.values.plan_review.lenses, ['suposicion-falsa', 'demasiado-complicado']);
     assert.ok(n.problems.some((p) => p.path === 'plan_review.lenses'));
   }
   // en el guion, una lente desconocida no corre: corre la de fábrica y se dice
   const rara = await correrPlan(['inventada']);
-  assert.strictEqual(rara.llamadas.hunt, 1);
+  assert.strictEqual(rara.llamadas.hunt, 2);
   assert.ok(rara.logs.some((l) => /inventada/.test(l)));
   // el modo código no cambia: sus lentes de siempre
   const codigo = await correr({ repo: '/tmp/r', files: ['a.js'], runDir: '/tmp/r/run', base: BASE }, () => ({ lens: 'x', base: BASE, probe_dir: '', findings: [] }));
   assert.strictEqual(codigo.llamadas.hunt, LENTES_CODIGO.length);
+});
+
+test('AdversarialVerifiers_DemasiadoComplicado @ficha-T-2220 — la lente pide los cuatro renglones y el veredicto sin término medio; su hallazgo confirmado rechaza el plan; quien eligió sus lentes conserva las suyas', async () => {
+  const pedidos = [];
+  const { r } = await correr({ modo: 'plan', repo: '/tmp/r', storyTexto: 'h', planTexto: 'p', pedido: PEDIDO, lenses: ['demasiado-complicado'], verifiers: 'per_lens' },
+    (tipo, prompt) => {
+      pedidos.push(prompt);
+      return tipo === 'hunt' ? { lens: 'demasiado-complicado', findings: [hallazgo('plan', 'la versión simple: sacar la regla nueva')] } : respuestaDeLente(prompt);
+    });
+  const caza = pedidos.find((p) => p.includes('LENTE DEL PLAN: demasiado-complicado'));
+  assert.ok(caza, 'la lente corre');
+  for (const renglon of [/Qué molesta y a quién le pasó/, /Desde cuándo existe lo que molesta/, /Si lo sacamos, o si no hacemos nada/, /«del tamaño del problema» o «demasiado grande: bloquea», sin término medio/,
+    /Una mejora del código \(ordenar, mudar, sacar duplicados\) no es demasiado por ser grande/, /versión simple/]) assert.match(caza, renglon);
+  assert.strictEqual(r.veredicto, 'rechazado', 'un «demasiado grande» confirmado devuelve el plan');
+  // su verificador recibe el mismo texto de la lente que el cazador, y cómo se juzga un juicio; con los dos verificadores
+  const textoDeLaLente = caza.split('LENTE DEL PLAN: demasiado-complicado\n')[1];
+  assert.ok(textoDeLaLente && textoDeLaLente.length > 200);
+  const verifica = pedidos.find((p) => p.includes('VERIFICADOR DE LA LENTE demasiado-complicado'));
+  assert.ok(verifica.includes(`EL CRITERIO DE ESTA LENTE, el mismo que recibió su revisor:\n${textoDeLaLente}`), 'el mismo texto, no una copia');
+  assert.match(verifica, /no le pidas que pruebe un criterio roto[\s\S]*su gravedad queda en 'bug'/);
+  const unoPorHallazgo = [];
+  await correr({ modo: 'plan', repo: '/tmp/r', storyTexto: 'h', planTexto: 'p', pedido: PEDIDO, lenses: ['demasiado-complicado', 'suposicion-falsa'], verifiers: 'per_finding' },
+    (tipo, prompt) => {
+      unoPorHallazgo.push(prompt);
+      return tipo === 'hunt' ? { lens: 'x', findings: [hallazgo('plan', 's')] } : { verdict: 'REFUTED', reasoning: 'no', adjusted_severity: 'nit', probe_dir: '', todos_el_mismo_defecto: true };
+    });
+  const ver = (lens) => unoPorHallazgo.find((p) => p.includes(`Un revisor (lente ${lens}) reportó`));
+  assert.ok(ver('demasiado-complicado').includes(`EL CRITERIO DE ESTA LENTE, el mismo que recibió su revisor:\n${textoDeLaLente}`));
+  // las otras lentes: su verificador no cambia
+  assert.ok(!ver('suposicion-falsa').includes('EL CRITERIO DE ESTA LENTE'));
+  const porLente = [];
+  await correr({ modo: 'plan', repo: '/tmp/r', storyTexto: 'h', planTexto: 'p', pedido: PEDIDO, lenses: P.PLAN_LENSES.filter((l) => l !== 'demasiado-complicado'), verifiers: 'per_lens' },
+    (tipo, prompt) => { porLente.push(prompt); return tipo === 'hunt' ? { lens: 'x', findings: [hallazgo('plan', 's')] } : respuestaDeLente(prompt); });
+  assert.ok(porLente.filter((p) => p.includes('VERIFICADOR DE LA LENTE')).length >= 4);
+  assert.ok(porLente.every((p) => !p.includes('EL CRITERIO DE ESTA LENTE')));
+  // una organización que ya eligió sus lentes no recibe la nueva
+  assert.deepStrictEqual(P.normalize({ plan_review: { lenses: ['suposicion-falsa'] } }).values.plan_review.lenses, ['suposicion-falsa']);
+  assert.ok(P.PLAN_LENSES.includes('demasiado-complicado'));
 });
 
 // ── Lo que el cambio quitó ─────────────────────────────────────────────────────────────────────────────────────────
