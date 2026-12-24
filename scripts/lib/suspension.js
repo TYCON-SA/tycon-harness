@@ -51,6 +51,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('./clean-git-env.js');
 
 const MAX_DIAS = 7;
 
@@ -125,7 +126,8 @@ function nombreDelRepo(cwd) {
   env.GIT_CONFIG_GLOBAL = '/dev/null';
   let url;
   try {
-    url = execFileSync('git', ['-C', cwd, 'config', 'remote.origin.url'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 5000 }).trim();
+    // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+    url = gitOrThrow(String(cwd), ['config', 'remote.origin.url'], { env, timeout: 5000 }).trim();
   } catch (_) { return null; }
   const ultimo = url.replace(/[/\\]+$/, '').split(/[/\\:]/).pop() || '';
   const nombre = ultimo.replace(/\.git$/i, '');
@@ -264,8 +266,10 @@ const ARCHIVO_SALTEADOS = 'salteados.jsonl';
 /** Lo que git contesta en `dir`, o null. Sin las variables de git del ambiente. */
 function gitEn(dir, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
+  // sin carpeta, null: sin `-C`, git contestaría por la carpeta del proceso
+  if (typeof dir !== 'string') return null;
   try {
-    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 5000 }).trim() || null;
+    return gitOrThrow(dir, args, { env, timeout: 5000, maxBuffer: 1024 * 1024 }).trim() || null;
   } catch (_) { return null; }
 }
 

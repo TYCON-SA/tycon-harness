@@ -26,7 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 
 // La carpeta del estado la sabe scripts/setup/harness/tycon-home.js. Se carga SI ESTÁ, por su ruta: los laboratorios
 // copian carpetas sueltas de scripts/; ahí vale la ruta de siempre, que es la misma.
@@ -73,7 +73,8 @@ function clean(text) {
 }
 
 function git(dir, args, { env, input } = {}) {
-  const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', input, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true,
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const r = spawnGit(String(dir), args, { input, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(env || {}) } });
   const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
   return { ok: r.status === 0, status: r.status, raw: String(r.stdout || ''), out: String(r.stdout || '').trim(),
@@ -219,7 +220,7 @@ function publish({ repo, piece, files, message, home, log = () => {} }) {
     if (!url.ok || !url.out) return fail(why(url, 'el clon no tiene origin'));
     const transport = path.join(root, 'transport.git');
     if (!fs.existsSync(path.join(transport, 'HEAD'))) {
-      const init = spawnSync('git', ['init', '--quiet', '--bare', transport], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true });
+      const init = spawnGit(null, ['init', '--quiet', '--bare', transport], { timeout: GIT_TIMEOUT_MS });
       if (init.status !== 0) return fail(`no pude armar la copia de transporte: ${String(init.stderr || '').trim()}`);
     }
     // una ruta local relativa vale desde el clon; leída desde la copia de transporte apuntaría a otro lado

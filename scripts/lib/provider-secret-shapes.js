@@ -19,7 +19,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 
 const SHAPES = Object.freeze([
   ['AWS', /(?:AKIA|ASIA)[0-9A-Z]{16}/],
@@ -52,7 +52,8 @@ function redactShapes(text) {
   return String(text || '').replace(ANY, '***');
 }
 
-const git = (repo, args) => spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+// String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+const git = (repo, args) => spawnGit(String(repo), args, { timeout: 'none', maxBuffer: 256 * 1024 * 1024 });
 
 /** Lo que el commit agrega: `[{ archivo, linea, texto }]`, de `git diff --cached` sin contexto. */
 function stagedLines(repo) {
