@@ -40,7 +40,6 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
 // las preguntas de ruta, repo y copia (la misma ruta, adentro de una raíz, la carpeta con `.git` más cercana)
 const R = require('./path-resolver.js');
 const { slashPath, nativeRecord } = require('./path-resolver.js');
@@ -60,7 +59,7 @@ const entornoDeGit = () => gitEnv || (gitEnv = ((g) => g.objetosDeVerdad(g.idiom
 // el tope de salida por defecto es de 1 MB: en un repo grande, la lista de archivos lo pasa y parece que git no contestó
 const SALIDA_MAX = 64 * 1024 * 1024;
 function git(repo, args, timeout = 5000) {
-  return execFileSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout, env: entornoDeGit(), maxBuffer: SALIDA_MAX }).trim();
+  return R.gitOrThrow(repo, args, { timeout, env: entornoDeGit(), maxBuffer: SALIDA_MAX }).trim();
 }
 const primeraLinea = (e) => String((e && (e.stderr || e.message)) || e).split('\n').find((l) => l.trim()) || 'git no contestó';
 
@@ -93,7 +92,7 @@ function techosDeLaTemporal() {
 function gitSinSubirALaTemporal(d, args) {
   const techo = techosDeLaTemporal();
   if (!techo) return git(d, args);
-  return execFileSync('git', ['-C', d, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, env: { ...entornoDeGit(), GIT_CEILING_DIRECTORIES: techo }, maxBuffer: SALIDA_MAX }).trim();
+  return R.gitOrThrow(d, args, { timeout: 5000, env: { ...entornoDeGit(), GIT_CEILING_DIRECTORIES: techo }, maxBuffer: SALIDA_MAX }).trim();
 }
 
 /**

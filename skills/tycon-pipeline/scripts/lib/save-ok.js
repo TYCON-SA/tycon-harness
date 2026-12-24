@@ -23,7 +23,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const R = require('./path-resolver.js');
 const { slashPath } = require('./path-resolver.js');
 
@@ -709,9 +708,8 @@ function puntaRemota(repo, timeoutMs = PUNTA_MS, { sinLaHistoria = [] } = {}) {
   const seguido = conf(`branch.${rama.out}.remote`);
   const remoto = conf(`branch.${rama.out}.pushRemote`) || conf('remote.pushDefault') || (seguido && seguido !== '.' ? seguido : '') || 'origin';
   const ref = `refs/heads/${rama.out}`;
-  const r = spawnSync('git', ['-C', repo, 'ls-remote', '--', remoto, ref], {
-    windowsHide: true, encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'],
-    env: entornoDeGit().idiomaFijo(process.env, { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }),
+  const r = R.spawnGit(repo, ['ls-remote', '--', remoto, ref], {
+    timeout: timeoutMs, env: entornoDeGit().idiomaFijo(process.env, { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }),
   });
   if (r.error || r.status !== 0) {
     const por = r.error ? (r.error.code === 'ETIMEDOUT' ? `no respondió en ${Math.round(timeoutMs / 1000)} s` : r.error.message)
@@ -824,7 +822,7 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       const delIndice = git(repo, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
       // la foto del pull request mide todo el disco, así que sus controles también: el cierre del paso prepara la memoria
       // antes, y mirar sólo eso dejaría afuera el código que el commit va a guardar
-      const hayPreparado = !pedido && !revision && tieneHead && delIndice.ok && spawnSync('git', ['-C', repo, 'diff', '--cached', '--quiet'], { windowsHide: true, encoding: 'utf8' }).status === 1;
+      const hayPreparado = !pedido && !revision && tieneHead && delIndice.ok && R.spawnGit(repo, ['diff', '--cached', '--quiet'], { timeout: 'none' }).status === 1;
       if (hayPreparado) {
         try { fs.copyFileSync(delIndice.out, indice); preparado = true; } catch (e) { return no(`no pude copiar lo preparado (${e.code || e.message})`); }
       } else {
@@ -836,9 +834,8 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       const fuera = sacarAjenos(repo, env, tieneHead, ajenos.rels);
       if (!fuera.ok) return no(`no pude dejar afuera lo que declara otra sesión (git reset: ${fuera.err})`);
       const queda = limite - Date.now();
-      const r = queda <= 0 ? { error: { code: 'ETIMEDOUT' }, status: null } : spawnSync('git', ['-C', repo, 'hook', 'run', '--ignore-missing', 'pre-commit'], {
-        windowsHide: true,
-        cwd: repo, encoding: 'utf8', timeout: queda, env: { ...process.env, ...env, ...(publico ? { TYCON_GUIDES_DIR: publico } : {}) }, maxBuffer: 16 * 1024 * 1024,
+      const r = queda <= 0 ? { error: { code: 'ETIMEDOUT' }, status: null } : R.spawnGit(repo, ['hook', 'run', '--ignore-missing', 'pre-commit'], {
+        timeout: queda, env: { ...process.env, ...env, ...(publico ? { TYCON_GUIDES_DIR: publico } : {}) }, maxBuffer: 16 * 1024 * 1024,
       });
       if (r.error || r.status === null) {
         const sinSaber = pedido ? 'sin saber si el commit pasa no hay foto del pull request'

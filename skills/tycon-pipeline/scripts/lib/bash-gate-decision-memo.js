@@ -8,7 +8,8 @@
  * (`guionUnaVez`), nunca una consulta al disco: puede cambiar durante una decisión (el freno crea carpetas suyas entre
  * una lectura y otra). Las excepciones son consultas que lo que escribe el freno mientras decide (registros y carpetas de
  * su estado) no puede cambiar, y cada una dice su porqué donde se usa: el recorrido que busca las historias de un repo
- * (`repoConHistorias`: el freno nunca escribe un `.md`), la lista de los archivos de control (`archivosDeControles` de
+ * (`repoConHistorias`: el freno nunca escribe un `.md`), el que busca las que alcanza un `find` (`alcanzadasPorFind`, por
+ * lo mismo), la lista de los archivos de control (`archivosDeControles` de
  * lib/topics.js: nunca escribe un guion), el registro de ejecuciones (lib/open-runs.js), la ruta real de las constancias
  * (lib/bash-gate-records.js) y la lectura del texto que corre otro programa (lib/bash-gate-once.js). Entre dos decisiones
  * el repo cambia: fuera de `unaDecision` no se guarda nada, y cada decisión empieza vacía.

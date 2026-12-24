@@ -253,8 +253,7 @@ function anteriorAlControl(dir, nombre, ref = 'origin/main') {
   for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_PREFIX']) delete env[k];
   let salida;
   try {
-    salida = require('child_process').execFileSync('git', ['-C', dir, 'log', ref, '--diff-filter=A', '--format=%cs', '--', 'review-roster.json'],
-      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env });
+    salida = require('./path-resolver.js').gitOrThrow(dir, ['log', ref, '--diff-filter=A', '--format=%cs', '--', 'review-roster.json'], { timeout: 'none', env });
   } catch (_e) { return false; }
   const fechas = salida.split('\n').map((l) => l.trim().replace(/-/g, '')).filter((l) => /^\d{8}$/.test(l));
   return fechas.length > 0 && fechas[fechas.length - 1] < DESDE_EN_LA_STORY;
