@@ -164,9 +164,9 @@ test('T28 Lista_Invalida_SeNiega — @story-8.174 @ac-25 @ac-26 @ac-27', () => {
   // una lista válida con más código que el tope de la organización pide pasar el tope (8.181), también sin maxFiles
   const firmas = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
   const nueve = Array.from({ length: 9 }, (_, i) => `src/f${i}.js`);
-  assert.equal(firmas.firmaDelPedidoAdhoc([pedido({ allowedFiles: nueve })], 8), firmas.SOBRE_CUPO);
-  assert.equal(firmas.firmaDelPedidoAdhoc([pedido({ allowedFiles: nueve.slice(0, 8) })], 8), 'adhoc-lane');
-  assert.equal(firmas.firmaDelPedidoAdhoc(['--reason', 'x', ...nueve.flatMap((f) => ['--file', f])], 8), firmas.SOBRE_CUPO);
+  assert.equal(firmas.firmaDelPedidoAdhoc([pedido({ allowedFiles: nueve })], 8, { esCodigo: lista().esCodigoRel }), firmas.SOBRE_CUPO);
+  assert.equal(firmas.firmaDelPedidoAdhoc([pedido({ allowedFiles: nueve.slice(0, 8) })], 8, { esCodigo: lista().esCodigoRel }), 'adhoc-lane');
+  assert.equal(firmas.firmaDelPedidoAdhoc(['--reason', 'x', ...nueve.flatMap((f) => ['--file', f])], 8, { esCodigo: lista().esCodigoRel }), firmas.SOBRE_CUPO);
   // firmado por la persona, el carril queda con el cupo de la lista y la marca, y la conserva en el set siguiente
   const h = tmp('home-');
   const ok = marker(h, 's28c', ['adhoc', 'set', pedido({ allowedFiles: nueve })], { cwd: dir, ventana: true });
@@ -259,8 +259,8 @@ test('T28f Cupo_LaMismaCuentaAlFirmarYAlUsar_SinPruebasNiGuias — T-1946 (caso 
   // código no pasan el tope de 8; con 9 de código, sí
   const F = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
   const treceRel = ['src/a.js', ...Array.from({ length: 12 }, (_, i) => `src/a${i}.test.js`)];
-  assert.equal(F.firmaDelPedidoAdhoc([pedido({ allowedFiles: treceRel })], 8), 'adhoc-lane');
-  assert.equal(F.firmaDelPedidoAdhoc([pedido({ allowedFiles: [...treceRel, ...Array.from({ length: 8 }, (_, i) => `src/b${i}.js`)] })], 8), F.SOBRE_CUPO);
+  assert.equal(F.firmaDelPedidoAdhoc([pedido({ allowedFiles: treceRel })], 8, { esCodigo: lista().esCodigoRel }), 'adhoc-lane');
+  assert.equal(F.firmaDelPedidoAdhoc([pedido({ allowedFiles: [...treceRel, ...Array.from({ length: 8 }, (_, i) => `src/b${i}.js`)] })], 8, { esCodigo: lista().esCodigoRel }), F.SOBRE_CUPO);
   // de punta a punta: una lista de 13 con 1 de código y cupo 5 abre, y repetir el mismo pedido no lo niega por las entradas
   const raiz = tmp('t28f-');
   const dir = repo(raiz, 'producto');
@@ -540,7 +540,7 @@ test('P11 Lista_RutasDinamicas_Espacios_Evidencia_Enlaces — @story-8.174 @ac-2
   assert.strictEqual(L.esCodigoRel('src/a.js\t'), true);
   const firmas = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'signatures.js'));
   const nueve = Array.from({ length: 9 }, (_, k) => `src/f${k}.js `);
-  assert.strictEqual(firmas.firmaDelPedidoAdhoc([JSON.stringify({ reason: 'x', allowedFiles: nueve })]), firmas.SOBRE_CUPO, 'nueve con espacio pasan el tope');
+  assert.strictEqual(firmas.firmaDelPedidoAdhoc([JSON.stringify({ reason: 'x', allowedFiles: nueve })], firmas.TOPE, { esCodigo: lista().esCodigoRel }), firmas.SOBRE_CUPO, 'nueve con espacio pasan el tope');
   for (const ev2 of ['.advisors/pipeline-runs/x-1/step-05b-probes/caza-a/COMO-SE-CORRIO.txt', '.advisors/pipeline-runs/x-1/step-05b-probes/a-1/probe.js.txt']) {
     assert.strictEqual(L.esPapeleo(ev2), true, ev2);
     assert.strictEqual(L.fueraDeLaLista({ lista: [path.join(dir, 'src/a.js')], filePath: path.join(dir, ev2), repoRoot: dir }), null, ev2);

@@ -124,7 +124,7 @@ test('HTN1 ChainedTasks_SecondKeepsThePlace @T-1123 — la segunda tarea de la s
   assert.strictEqual(keep(solo, 's-ana', 'pruebas de lo tocado').ok, true);
   HT.release({ home: solo.home, pid: p });
   HT.noteWait(solo.home, 's-uma', '204 suites de repo', Date.now());
-  assert.strictEqual(HT.grant({ home: solo.home, arnes: solo.arnes, env: envOf(COORD), to: 's-uma', priorityHead: null, readMemory: memory(10) }).ok, true);
+  assert.strictEqual(HT.grant({ home: solo.home, arnes: solo.arnes, env: envOf(COORD), to: 's-uma', priorityHead: null, readMemory: memory(90) }).ok, true);
   assert.strictEqual(takeAs(solo, 's-ana', proc(t), 10).taken, true, 'el lugar guardado no espera el «arrancá»');
 });
 
