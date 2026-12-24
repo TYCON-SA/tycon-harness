@@ -120,8 +120,8 @@ function machineAudience({ home = os.homedir(), sessionId, coordinator } = {}) {
 function productSession(dir) {
   if (!dir) return false;
   try {
-    const { execFileSync } = require('child_process');
-    const raiz = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, windowsHide: true }).trim();
+    // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+    const raiz = require('./clean-git-env.js').gitOrThrow(String(dir), ['rev-parse', '--show-toplevel'], { timeout: 3000 }).trim();
     if (!raiz) return false;
     return !require(path.join(__dirname, 'harness-repo.js')).esRepoDelArnes(raiz);
   } catch { return false; }
