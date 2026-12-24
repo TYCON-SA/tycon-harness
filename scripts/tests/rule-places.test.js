@@ -117,6 +117,13 @@ function revisar(config, raiz = ROOT, archivos = archivosDelArnes(raiz)) {
       const parte = (regla.parts || []).find((p) => carga(t, path.basename(p)));
       if (parte) out.push(`regla ${nombre}: ${rel} carga ${parte} por su cuenta: que le pregunte a ${regla.function} (o, si no decide una firma, a la línea de base con su motivo)`);
     }
+    // con `closed`, quien le pregunta a la función también está listado: el censo de los que la usan queda completo
+    if (regla.closed) {
+      const listados = new Set([...permitidos, ...lugares.map(([l]) => l)]);
+      for (const rel of archivos) {
+        if (!listados.has(rel) && carga(leer(rel), funcion)) out.push(`regla ${nombre}: ${rel} carga ${regla.function} y no está en sus lugares: listalo en rule-places.json`);
+      }
+    }
   }
   return out;
 }
@@ -162,6 +169,21 @@ test('T22 LectoresSueltos_FueraDelLugarUnico_Rojo @story-10.35 @ac-21', () => {
   // un lugar listado que no le pregunta al lugar único: rojo que nombra regla y lugar
   escribir(raiz, 'scripts/lib/brake.js', "const S = require('./suspension.js');\n");
   assert.ok(revisar(config, raiz).some((t) => t === 'regla who-signs: scripts/lib/brake.js está listado y no carga scripts/lib/who-signs.js'));
+  // con `closed`, uno que le pregunta a la función sin estar listado: rojo que lo nombra; sin `closed`, no cuenta, y
+  // los listados, la base y las partes que la cargan no son rojo
+  const cerrada = tmp('rule-places-closed-');
+  escribir(cerrada, 'scripts/lib/who-signs.js', "const S = () => require('./suspension.js');\n");
+  escribir(cerrada, 'scripts/lib/suspension.js', "const W = () => require('./who-signs.js');\n");
+  escribir(cerrada, 'scripts/lib/brake.js', "const W = require('./who-signs.js');\n");
+  escribir(cerrada, 'scripts/lib/config.js', "const S = require('./suspension.js');\nconst W = require('./who-signs.js');\n");
+  escribir(cerrada, 'scripts/tests/some.test.js', "require('../lib/who-signs.js');\n");
+  const conCierre = { rules: { 'who-signs': { ...config.rules['who-signs'], closed: 'todos listados' } } };
+  assert.deepStrictEqual(revisar(conCierre, cerrada), []);
+  escribir(cerrada, 'scripts/tools/asks.js', "const W = require(path.join(__dirname, '..', 'lib', 'who-signs.js'));\n");
+  assert.deepStrictEqual(revisar(conCierre, cerrada), ['regla who-signs: scripts/tools/asks.js carga scripts/lib/who-signs.js y no está en sus lugares: listalo en rule-places.json']);
+  assert.deepStrictEqual(revisar(config, cerrada), []);
+  // y la regla de verdad está cerrada
+  assert.ok(CONFIG.rules['who-signs'].closed, 'la regla who-signs de rule-places.json tiene `closed`');
   // cada forma de cargar una parte cuenta como carga, aunque no entre en un renglón
   const cargas = {
     'con template': 'const S = require(`${LIB}/suspension.js`);',

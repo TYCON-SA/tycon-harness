@@ -201,7 +201,7 @@ function coordinatorItems({ cfg, home, arnes, platform }) {
   const relay = cfg.valores && cfg.valores.approvals && cfg.valores.approvals.relay_session;
   // sin approvals.relay_session la coordinadora no firma y confirm-designation se niega: no hay nada que confirmar
   if (!(typeof relay === 'string' && relay.trim())) return [];
-  const ds = require(path.join(__dirname, '..', 'lib', 'delegated-signing.js'));
+  const ds = require(path.join(__dirname, '..', 'lib', 'who-signs.js')).delegacion;
   let r;
   try { r = ds.confirmedDesignation(ds.accountPaths(home), { clave: relay }); } catch (e) {
     return [{ ok: null, text: `no pude saber si la coordinadora está confirmada (${e.message})` }];
