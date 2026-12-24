@@ -306,12 +306,24 @@ _(scripts/ci/growth-census.js + scripts/ci/growth-census.json + scripts/tests/gr
 
 ¿El arnés creció? Cuenta el árbol real —líneas de código, renglones copiados, funciones repetidas, archivos
 que llaman a git por su cuenta, controles, ganchos, bibliotecas del freno de escrituras, los cuatro archivos más
-grandes— y compara cada número con su techo. 🔴 **Frena**: su prueba corre en cada pedido, nunca se saltea, y sale en
-rojo si un contador pasa su techo. Por qué: la regla «un control nuevo sólo si reemplaza a otro» era de palabra, y los
-controles subieron de 29 a 32 sin que nadie contara. Un techo sólo baja: el pedido que saca algo corre
-`node scripts/ci/growth-census.js --lower` y guarda el renglón nuevo. Subir uno es aflojar un control y pide la firma
-del dueño. En la lista de techos hay un renglón en blanco entre contador y contador, para que dos pedidos que bajan
-contadores distintos no choquen. Límite: ve copias iguales, no código parecido. Red: `scripts/tests/growth-census.test.js`.
+grandes, las cargas que van para arriba y las cargas cuya ruta no se puede leer— y compara cada número con su techo.
+🔴 **Frena**: su prueba corre en cada pedido, nunca se saltea, y sale en rojo si un contador pasa su techo. Por qué: la
+regla «un control nuevo sólo si reemplaza a otro» era de palabra, y los controles subieron de 29 a 32 sin que nadie
+contara. Un techo sólo baja: el pedido que saca algo corre `node scripts/ci/growth-census.js --lower` y guarda el
+renglón nuevo. Subir uno es aflojar un control y pide la firma del dueño. En la lista de techos hay un renglón en blanco
+entre contador y contador, para que dos pedidos que bajan contadores distintos no choquen. Límite: ve copias iguales,
+no código parecido. Red: `scripts/tests/growth-census.test.js`.
+
+Las capas viven en el mismo archivo de los techos (`layers`), de abajo para arriba: base, hechos, decisión, instalador,
+pipeline y entradas. La base, los hechos y la decisión se nombran archivo por archivo; las otras, por carpeta, y la
+última toma todo. «upward-dependencies» cuenta cada par de archivos en que uno carga a otro de una capa de más arriba.
+Cuenta la dirección y no los cruces entre carpetas: cargar una pieza de abajo no suma, así que nadie tiene que copiar
+una pieza para que el número no suba. Por qué: el contador anterior («crossing-files») frenaba igual una carga para
+abajo y no veía una carga nueva para arriba en un archivo que ya contaba. Si el número sube, el rojo lo dice con el
+comando que lista cada par (`--pairs`), para compararlo con la misma lista en main. «unread-loads» cuenta las cargas
+cuya ruta el lector no puede armar, y también tiene techo. Mover un archivo de capa cambia el número, y por eso pide la
+misma firma que un techo. Límite: no ve los programas lanzados como proceso aparte ni lo que cargan los `.sh` y los
+`.ps1`.
 
 
 ## skills/tycon-pipeline/scripts/lib/models.js — el modelo de cada trabajo del pipeline

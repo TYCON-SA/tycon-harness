@@ -1172,3 +1172,19 @@ test('T7 BashGate_ReadsPipelineWhole @story-8.163 @ac-7', () => {
   assert.notStrictEqual(nombrado, path.join(copia, 'pipeline.js'), 'pipeline.js se lee entero');
   assert.ok(!nombrado || !/[\\/]lib[\\/]pipeline-[^\\/]+\.js$/.test(nombrado), `una parte de pipeline.js se lee entera (${nombrado})`);
 });
+
+const loadedAlone = (file) => {
+  const r = spawnSync(process.execPath, ['-e', 'require(process.argv[1]); process.stdout.write(JSON.stringify(Object.keys(require.cache)));', file], { encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout).map((f) => f.split(path.sep).join('/'));
+};
+
+test('T17 UiSignal_EsDePantalla_SinCargarLaMatriz @epica-11: la regla de pantalla es la misma por la matriz y por ui-signal.js, y ui-signal.js no carga la matriz', () => {
+  const uiFile = path.join(SCRIPTS, 'lib', 'ui-signal.js');
+  const ui = require(uiFile);
+  const matrix = require(path.join(SCRIPTS, 'runtime-matrix.js'));
+  assert.strictEqual(matrix.esDePantalla, ui.esDePantalla, 'esDePantalla es la misma por runtime-matrix.js y por ui-signal.js');
+  assert.deepStrictEqual([ui.esDePantalla('x @pantalla', false), ui.esDePantalla('x @sin-pantalla', true), ui.esDePantalla('x', true), ui.esDePantalla('x', false)], [true, false, true, false]);
+  const loaded = loadedAlone(uiFile);
+  assert.ok(!loaded.some((f) => f.endsWith('/scripts/runtime-matrix.js')), 'ui-signal.js, cargado solo, no carga runtime-matrix.js');
+});

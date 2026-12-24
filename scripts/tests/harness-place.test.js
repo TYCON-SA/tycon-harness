@@ -169,7 +169,7 @@ test('T1 PlaceNames_EnglishIdentifiers_NoRealNames_PublicRepoNameUnwritten', () 
 
 // ── T3 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // los archivos que toman el nombre de place.js
-const AC3_FILES = ['scripts/lib/canonical-path.js', 'scripts/setup/harness.js', 'scripts/setup/harness/repoint.js', 'scripts/setup/harness/remove.js',
+const AC3_FILES = ['scripts/lib/canonical-path.js', 'scripts/setup/harness.js', 'scripts/setup/harness/remove.js',
   'scripts/setup/harness/shared.js', 'scripts/setup/harness/snapshot.js', 'scripts/setup/harness/channel.js', 'scripts/setup/harness/report.js',
   'scripts/instincts/instinct-draft.js', 'scripts/publishing/export.js', 'scripts/tests/lib/settings-hooks-diff.js'];
 test('T3 PlaceConstant_SingleDefinition_SamePathWin32', () => {

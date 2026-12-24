@@ -442,7 +442,6 @@
 /scripts/setup/harness/release.js @TYCON-SA/harness-owners
 /scripts/setup/harness/relocate.js @TYCON-SA/harness-owners
 /scripts/setup/harness/remove.js @TYCON-SA/harness-owners
-/scripts/setup/harness/repoint.js @TYCON-SA/harness-owners
 /scripts/setup/harness/report.js @TYCON-SA/harness-owners
 /scripts/setup/harness/rollback.js @TYCON-SA/harness-owners
 /scripts/setup/harness/shared.js @TYCON-SA/harness-owners

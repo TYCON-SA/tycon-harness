@@ -7095,30 +7095,6 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T32, T34, CRASH, T33, LINK, ARGS, POP y PARTIAL. La llave update.skills_source: en un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, y no se mueve cuando no puede pasar (y nombra la causa).",
-      "raiz": "arnes",
-      "ruta": "tests/harness-repoint.p1.test.sh",
-      "requiere": []
-    },
-    {
-      "__nota": "Parte 2 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T35, ADOPT, REAL, NFF y CONTAINS. Una punta sin skills/tycon-pipeline nunca se aplica, y con el aplicador de verdad la mudanza no le hace decir nada nuevo.",
-      "raiz": "arnes",
-      "ruta": "tests/harness-repoint.p2.test.sh",
-      "requiere": []
-    },
-    {
-      "__nota": "Parte 3 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): SAME, VIEW, BACK y GUARD. La mudanza no toca el clon del arnés, respeta la vista reducida del dev y la vuelta no le pisa nada.",
-      "raiz": "arnes",
-      "ruta": "tests/harness-repoint.p3.test.sh",
-      "requiere": []
-    },
-    {
-      "__nota": "Parte 4 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): STATE, REDETECT, IDENTITY y HIDDEN. El estado se contrasta con el clon de verdad, y «no pude mirar» nunca es «no hay».",
-      "raiz": "arnes",
-      "ruta": "tests/harness-repoint.p4.test.sh",
-      "requiere": []
-    },
-    {
       "__nota": "story 8.17, tanda W1 (T15): los finales de línea los decide el repo. La regla «* text=auto eol=lf» está en el .gitattributes de la raíz y cada binario versionado está declarado; ningún texto versionado tiene \\r\\n en el índice ni en el árbol de trabajo; «git add --renormalize .» no cambiaría nada (se prueba sobre una copia del índice: no toca el repo); un clon con core.autocrlf=true deja los .sh con \\n; y en repos de juguete cada archivo fuera de regla sale con su nombre. Mide también agent-skills si hay un clon aparte. En una carpeta que no es un clon de git dice NO MEDIDO. No usa bash.",
       "raiz": "arnes",
       "ruta": "tests/eol.test.js",
