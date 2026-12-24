@@ -127,7 +127,13 @@ STDIN_INTERACTIVE=0
 command -v node >/dev/null 2>&1 || { echo "no pude correr: no encuentro node en el PATH"; exit 9; }
 command -v git >/dev/null 2>&1 || { echo "no pude correr: no encuentro git en el PATH"; exit 9; }
 # la carpeta de este guion, para cargar la ventana de permiso de su mismo árbol (la pone siempre este guion)
-SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || { echo "no pude correr: no encuentro la carpeta del guion"; exit 9; }
+# en el bash de Git, como la lee node (`pwd -W`: `C:/Users/…`): con un espacio en la carpeta el bash no le convierte
+# `/c/…` a node, y el comando impreso y lo que el programa carga de su carpeta no se encontraban. En Mac y Linux, `pwd`
+script_dir() {
+  cd "$(dirname "${BASH_SOURCE[0]}")" || return 1
+  case "$(uname -s)" in MINGW*|MSYS*) pwd -W ;; *) pwd ;; esac
+}
+SELF_DIR="$(script_dir)" || { echo "no pude correr: no encuentro la carpeta del guion"; exit 9; }
 # El programa de node va entre `: <<'JS'` y el renglón «JS», y se le pasa por la entrada leído de este archivo, sin here
 # document: el bash 3.2 de macOS escribe el temporal de uno en /var/tmp, /tmp o la carpeta actual, y dentro de un encierro
 # que no lo deja (la corrida aislada, con la ventana de permiso clasificando una firma desde otra carpeta) no arrancaba.

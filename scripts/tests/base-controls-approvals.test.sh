@@ -861,6 +861,8 @@ same_dir() { [ -n "$1" ] && [ "$(cd "$(dirname "$1")" 2> /dev/null && pwd)" = "$
 P1="$(sed -n "s/^la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): ${SESSION_PROGRAM} '\([^']*\)' approve --root .*\$/\1/p" "${T}/ruta-pending.out" | head -n 1)"
 if [ "${P1##*/}" = "${SESSION_ENTRY}" ] && same_dir "${P1}" "${SCRIPT}"; then ok "T1 Pending_PrintsAbsoluteScriptPath: el comando de la sesión lleva la ruta completa"
 else no "T1 Pending_PrintsAbsoluteScriptPath: el comando de la sesión no nombra la carpeta del guion: «${P1}»"; fi
+# en Mac y Linux el comando sale igual que siempre, letra por letra
+[ "${ON_WINDOWS}" = 1 ] || has "T1 …en Mac y Linux, el mismo comando de siempre" "${T}/ruta-pending.out" "la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): bash $(sq "${SCRIPT}") approve --root $(sq "${R}") --base 'main' --out"
 lacks "T1 …y no le da la terminal a la sesión (T-453)" "${T}/ruta-pending.out" "en su terminal"
 lacks "T1 …ninguno con la ruta relativa" "${T}/ruta-pending.out" "bash scripts/ci/run-base-controls.sh approve"
 
@@ -890,6 +892,7 @@ has "T3 …y el motivo trae el comando de la terminal entero" "${T}/ruta-approve
 P3="$(sed -n "s/^.*bash '\([^']*\)' approve --root .* --terminal.*\$/\1/p" "${T}/ruta-approve.out" | head -n 1)"
 if [ "${P3##*/}" = run-base-controls.sh ] && same_dir "${P3}" "${SCRIPT}"; then ok "T3 …con la ruta completa del guion"
 else no "T3 …el comando de la terminal no nombra la carpeta del guion: «${P3}»"; fi
+[ "${ON_WINDOWS}" = 1 ] || has "T3 …en Mac y Linux, el mismo comando de siempre" "${T}/ruta-approve.out" "bash $(sq "${SCRIPT}") approve --root '${R}' --base 'main' --out '.tycon/control-changes.jsonl' --entries '${ENTRIES}' --terminal"
 lacks "T3 …no el texto fijo del catálogo" "${T}/ruta-approve.out" "O en tu terminal: run-base-controls.sh approve --terminal"
 
 # T4 BaseControls_CiRejection_KeepsRelativePath @story-8.237 @ac-5: el rojo de la CI no lleva la ruta de la máquina
