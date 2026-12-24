@@ -271,7 +271,7 @@ test('T13 Recognizers_BothNamesAsSegments_LegacyOnlyDeclared', () => {
   fs.symlinkSync(PLACE.placePath(home), PLACE.legacyPlacePath(home), process.platform === 'win32' ? 'junction' : 'dir');
   const forms = ln.repoForms(clone, 'arnes', home);
   assert.ok(forms.includes(`~/.claude/${PLACE.PLACE_NAME}`) && forms.includes(`~/.claude/${PLACE.LEGACY_PLACE_NAME}`), `legacy-names repoForms: ${forms.join(' · ')}`);
-  // export.js: un comando que corre un script del arnés por cualquiera de los dos nombres; `<arnés>/` va al lugar
+  // export.js: las formas de escribir una ruta del arnés instalado (cualquiera de los dos nombres del lugar, la variable del arnés o la carpeta de las skills) se leen como ruta desde la raíz del repo
   const src = read('scripts/publishing/export.js');
   assert.match(src, /function PREFIJOS_COMANDO\(\)/);
   // los que no se pueden llamar (un guion y dos hooks): los dos nombres como segmento, nunca como subcadena
