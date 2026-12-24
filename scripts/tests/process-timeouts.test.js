@@ -162,7 +162,9 @@ function lanzamientos(src, rel = null) {
 function sinTopeEscrito(renglones) {
   const out = [];
   renglones.forEach((texto, i) => {
-    if (!/\btimeout\s*:\s*(['"])none\1/.test(texto) || /^\s*(\*|\/\/)/.test(texto)) return;
+    // `timeout: 'none'`, `'timeout': "none"`, `{ timeout = 'none' } = {}`, `opts.timeout = 'none'`, con comillas
+    // invertidas; no `timeout === 'none'`, que es leerlo. Un valor que llega en una variable no se ve (es una lectura del texto)
+    if (!/(?:^|[\s,{(.])(['"]?)timeout\1\s*[:=]\s*(['"`])none\2/.test(texto) || /^\s*(\*|\/\/)/.test(texto)) return;
     const declarado = /\bsin-tope:\s*\S/.test(`${renglones[i - 1] || ''}\n${texto}`);
     out.push({ renglon: i + 1, funcion: 'git sin tope', clase: declarado ? 'declarado' : 'sin' });
   });
@@ -191,6 +193,9 @@ test('ProcessTimeouts_Reader — distingue con tope, de fondo, declarado, opcion
   assert.deepStrictEqual(sinChildProcess("spawnGit(dir, ['x'], { timeout: 'none' });\n"), ['sin']);
   assert.deepStrictEqual(sinChildProcess("// sin-tope: espera al empuje, que no tiene fin conocido\nspawnGit(dir, ['x'], { timeout: \"none\" });\n"), ['declarado']);
   assert.deepStrictEqual(sinChildProcess("spawnGit(dir, ['x'], { timeout: 5000 });\nrunGit(dir, ['y']);\n"), []);
+  assert.deepStrictEqual(sinChildProcess("spawnGit(dir, ['x'], { 'timeout': `none` });\n"), ['sin']);
+  assert.deepStrictEqual(sinChildProcess("function g(a, { timeout = 'none' } = {}) { return spawnGit(d, a, { timeout }); }\nopts.timeout = \"none\";\n"), ['sin', 'sin']);
+  assert.deepStrictEqual(sinChildProcess("const limit = timeout === 'none' ? undefined : timeout;\n"), [], 'leer la palabra no es pedirla');
   assert.deepStrictEqual(clases("spawnSync('git', ['x'], { timeout: 1 });\nspawnGit(dir, ['y'], { timeout: 'none' });\n"), ['ok', 'sin']);
 });
 
