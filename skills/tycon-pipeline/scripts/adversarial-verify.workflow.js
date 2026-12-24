@@ -963,7 +963,7 @@ function agrupar(hallazgos, opts) {
 // EL MODO PLAN: la revisión automática del plan, antes del código. La lanza la coordinadora
 // (`marker.js plan-review --for-session`) y su «aprobado» es lo único con que ella puede aprobar un plan de rutina.
 // Los agentes reciben SÓLO la story, el plan y el repo, nunca el hilo de la sesión que planeó: los textos llegan en
-// los args (la caja no lee archivos) y van marcados como datos no confiables. Cuatro lentes; cada hallazgo, su
+// los args (la caja no lee archivos) y van marcados como datos no confiables. Cinco lentes; cada hallazgo, su
 // verificador. `veredicto`: aprobado sólo medido y sin hallazgos confirmados, sin veredicto ni a verificar aparte.
 const MODO = (A && A.modo) || 'codigo'
 if (MODO === 'plan') {
@@ -1011,10 +1011,31 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
     { key: 'suposicion-falsa', prompt: 'Una SUPOSICIÓN FALSA del plan sobre el código: una función, archivo, opción o comportamiento que el plan da por existente y no existe, o existe distinto. Comprobalo LEYENDO el repo (leer, git grep, git log); citá el archivo:línea que lo contradice.' },
     { key: 'riesgo-sin-defensa', prompt: 'Un riesgo de SEGURIDAD o de PRODUCCIÓN que el plan crea o toca sin su defensa ni su vuelta atrás: una firma o un freno que se afloja, un permiso que se abre, un dato que se borra, un despliegue sin forma de deshacerlo.' },
     { key: 'prueba-que-falta', prompt: 'Una PRUEBA QUE FALTA: un caso de la story (un modo de falla, un borde, una no-regresión) que el plan no prueba, o una prueba del plan que pasaría aunque el código estuviera mal.' },
+    { key: 'demasiado-complicado', prompt: 'Un plan DEMASIADO COMPLICADO para el problema que resuelve. Antes de decidir, contestá:\n' +
+      '1. ¿Cuál es el problema, en una frase, y a quién le pasó de verdad?\n' +
+      '2. ¿Qué tan grave es? ¿Rompe producción, pierde datos o expone algo? ¿O es una molestia?\n' +
+      '3. ¿Cuál es la solución más simple? Mirá primero si alcanza con sacar algo, o con no hacer nada.\n' +
+      'El plan tiene que ser del tamaño del problema. Para una molestia, unos pocos renglones o nada. Sólo lo grave justifica algo más grande. ' +
+      'No aceptes reglas, excepciones, opciones ni controles para casos que nunca pasaron. Una mejora del código (ordenar, mudar, sacar ' +
+      'duplicados) no es demasiado por ser grande: se juzga contra lo que resuelve.\n' +
+      'Tu juicio son estos cuatro renglones, completos:\n' +
+      '- Qué molesta y a quién le pasó.\n' +
+      '- Desde cuándo existe lo que molesta y por qué se puso (buscalo con `git log`; si no lo encontrás, decilo).\n' +
+      '- Si lo sacamos, o si no hacemos nada, ¿qué se pierde?\n' +
+      '- Veredicto: «del tamaño del problema» o «demasiado grande: bloquea», sin término medio.\n' +
+      'Con «del tamaño del problema», findings: []. Con «demasiado grande: bloquea», un solo hallazgo con severity \'bug\' y file \'plan\': ' +
+      'el summary dice cuál es la versión simple, y el repro trae los cuatro renglones.',
+    juicio: 'Esta lente es un juicio sobre el tamaño, no un dato del código: no le pidas que pruebe un criterio roto. Lo que se juzga ' +
+      'es si el plan hace mucho más de lo que el problema pide. CONFIRMED si los cuatro renglones se sostienen contra la historia, el ' +
+      'plan y el repo: el problema y su gravedad son los que dicen, y el plan hace más de lo que el problema pide. Si la versión simple ' +
+      'del revisor se queda corta (deja sin cumplir un criterio de aceptación), igual es CONFIRMED cuando el plan sobra: en el ' +
+      'reasoning va la versión simple corregida. REFUTED si el plan es del tamaño del problema: lo que parece sobrar lo pide un ' +
+      'criterio de aceptación o un caso que de verdad pasó, o es una mejora del código del tamaño de lo que resuelve. Un «demasiado ' +
+      'grande» confirmado devuelve el plan: su gravedad queda en \'bug\'.' },
   ]
-  // las lentes pedidas (team-repos.json → plan_review.lenses), en el orden de la lista. Sin el arg, las cuatro; una
+  // las lentes pedidas (team-repos.json → plan_review.lenses), en el orden de la lista. Sin el arg, las cinco; una
   // lista con una lente desconocida no corre: corre la de fábrica, y se dice
-  const FABRICA_PLAN = ['suposicion-falsa']
+  const FABRICA_PLAN = ['suposicion-falsa', 'demasiado-complicado']
   const pedidas = (A && Array.isArray(A.lenses)) ? A.lenses : null
   let lentesPedidas = LENTES_PLAN
   if (pedidas) {
@@ -1059,6 +1080,12 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
     fs.forEach((f, k) => hallazgosP.push({ ...f, lens: lentesPedidas[i].key, idxEnLente: k + 1 }))
   })
   const textoHallazgo = (h) => `severity=${h.severity}\nfile=${h.file}${h.line ? ':' + h.line : ''}\nsummary=${h.summary}\nrepro=${h.repro}\nconfidence=${h.confidence}`
+  // una lente que es un juicio (demasiado-complicado) le pasa a su verificador el mismo texto que a su cazador y cómo se
+  // juzga; sin eso lo refuta como opinión o le baja la gravedad. Las demás lentes no tienen `juicio`: su verificador no cambia
+  const criterioDe = (lens) => {
+    const l = LENTES_PLAN.find((x) => x.key === lens)
+    return l && l.juicio ? `\n\nEL CRITERIO DE ESTA LENTE, el mismo que recibió su revisor:\n${l.prompt}\n\n${l.juicio}` : ''
+  }
   let veredictosP
   let descartadasP = []
   if (VERIFIERS === 'per_lens') {
@@ -1067,7 +1094,7 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
       lanzar(`${BASE_PLAN}\n\nVERIFICADOR DE LA LENTE ${lens}. Un revisor de esta lente reportó estos problemas del plan. Juzgá CADA` +
         ' uno por separado y tratá de REFUTARLO: comprobá con el texto de la story, el del plan y el repo (sólo lectura) si se da.' +
         ' Sólo CONFIRMED si lo comprobaste con evidencia concreta; ante la duda, REFUTED. Devolvé una respuesta por hallazgo, con' +
-        ` su id tal cual, y probe_dir = "".\n\nHALLAZGOS:\n` + items.map((x) => `ID=${x.id}\n${textoHallazgo(x.h)}`).join('\n\n'),
+        ` su id tal cual, y probe_dir = "".${criterioDe(lens)}\n\nHALLAZGOS:\n` + items.map((x) => `ID=${x.id}\n${textoHallazgo(x.h)}`).join('\n\n'),
       { label: `plan-verify:${lens}`, phase: 'Verify', schema: LENS_VERDICT_SCHEMA, agentType: AGENTE, model: MODEL, ...ESFUERZO }))
     veredictosP = r.veredictos
     descartadasP = r.descartadas
@@ -1082,7 +1109,7 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
     veredictosP = await runWindow(hallazgosP.map((h, k) => () => !elegidos.has(k) ? Promise.resolve(null) :
       lanzar(`${BASE_PLAN}\n\nUn revisor (lente ${h.lens}) reportó este problema del plan. Tu trabajo es REFUTARLO: comprobá con` +
         ' el texto de la story, el del plan y el repo (sólo lectura) si se da. Sólo CONFIRMED si lo comprobaste con evidencia' +
-        ` concreta; ante la duda, REFUTED. probe_dir = "" y todos_el_mismo_defecto = true.\n\nHALLAZGO:\n${textoHallazgo(h)}`,
+        ` concreta; ante la duda, REFUTED. probe_dir = "" y todos_el_mismo_defecto = true.${criterioDe(h.lens)}\n\nHALLAZGO:\n${textoHallazgo(h)}`,
       { label: `plan-verify:${h.lens}`, phase: 'Verify', schema: VERDICT_SCHEMA, agentType: AGENTE, model: MODEL, ...ESFUERZO })), { size: 3 })
   }
   const confirmadosP = []
