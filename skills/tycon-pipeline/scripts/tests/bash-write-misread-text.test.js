@@ -823,3 +823,21 @@ test('T27 CarpetaTrash_NoEsElProgramaQueBorra', () => {
     `alias ls=/bin/rm; ls ${state}`,
   ]) assert.ok(judge(c).includes(BORRADO), `borrar o mover el estado sigue frenando: ${c} → ${judge(c).split('\n')[0]}`);
 });
+
+// T28 Trash_SeLeeRutaPorRutaComoRm
+// 🔴 Falla con: leer las rutas de `trash` sólo por la búsqueda de texto, que no entiende las barras invertidas: con la
+//    ruta de Windows del estado entre comillas, `trash` pasaba donde `rm`, `mv` y `rmdir` frenan. Se lee ruta por ruta,
+//    como `rm`; la carpeta `.tycon/trash` que lee un `ls` sigue sin ser un borrado.
+test('T28 Trash_SeLeeRutaPorRutaComoRm', () => {
+  const { destinosBorrados } = require(path.join(__dirname, '..', 'lib', 'bash-gate-commands.js'));
+  const raws = (cmd) => destinosBorrados(cmd).map((d) => d.raw);
+  const windows = 'C:\\Users\\x\\.tycon\\state';
+  for (const q of [`'${windows}'`, `"${windows}"`, '-v a b', `-F "${windows}" otro`]) {
+    assert.ok(raws(`trash ${q}`).length > 0, `trash ${q} dice sus rutas`);
+    assert.deepStrictEqual(raws(`trash ${q}`), raws(`rm ${q}`), `trash ${q} se lee como rm`);
+  }
+  assert.deepStrictEqual(raws('ls ~/.tycon/trash; du -sh /x/.tycon/trash'), [], 'la carpeta trash que lee un ls no es un borrado');
+  const e = escena();
+  const { stateDir, judge } = harnessHomeScene(e, 'texto-mal-leido-trash-win');
+  for (const c of [`trash '${stateDir}'`, `trash "${stateDir}"`]) assert.ok(judge(c).includes('BORRADO DEL ESTADO DEL PIPELINE'), `con la ruta nativa entre comillas frena: ${c}`);
+});
