@@ -93,11 +93,18 @@ const fs = require('fs');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // La carpeta del estado, de una sola pieza
 const { homeCommand, pipelineRel } = require('./lib/home-command.js');
-const { nativeEvent, nativeRecord } = require('./lib/path-resolver.js');
+const { nativeEvent, nativeRecord, runGit, gitOut } = require('./lib/path-resolver.js');
 const os = require('os');
-// execFileSync (arg array, sin shell) en vez de execSync con strings
-// interpolados — evita rotura/inyección con paths que tengan metacaracteres de shell.
-const { execFileSync } = require('child_process');
+
+/**
+ * La salida de `git <args>` en `dir`, tal cual, o tira con el motivo (`status`, `stderr`). Sin `maxBuffer`, el de Node
+ * (1 MB). El tope de tiempo es el de la función única, dos minutos: el reloj de abajo corta antes, desde otro hilo.
+ */
+function gitRaw(dir, args, { maxBuffer = 1024 * 1024, ...opts } = {}) {
+  const r = runGit(dir, args, { maxBuffer, ...opts });
+  if (r.ok) return r.raw;
+  throw r.error || Object.assign(new Error(`Command failed: git ${args.join(' ')}`), { status: r.status, stderr: r.err });
+}
 
 // Las dos llaves que avisan (TYCON_REVIEW_A_DONE y TYCON_ROSTER_NAMES) frenan con el mismo valor que en el portón del
 // arnés (scripts/ci/tycon-ci-gate.js): `block`. El valor anterior también frena.
@@ -322,19 +329,12 @@ function limpiarStaged() { STAGED.clear(); }
 function leerStagedDiff(cwd) {
   let diff;
   try {
-    diff = execFileSync('git', ['diff', '--cached', '--name-only'], {
-      windowsHide: true,
-      cwd,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    diff = gitRaw(cwd, ['diff', '--cached', '--name-only']);
   } catch (e) {
     // fuera de un repo no hay nada que juzgar; un git que falla dentro de uno (un índice roto, un permiso) no es «nada
     // preparado»: los frenos de este gancho no ven el commit, y se dice
     const motivo = String((e && (e.stderr || e.message)) || e).trim();
-    let enUnRepo = false;
-    try { execFileSync('git', ['rev-parse', '--git-dir'], { windowsHide: true, cwd, stdio: 'ignore' }); enUnRepo = true; } catch (_) { enUnRepo = false; }
-    if (enUnRepo) {
+    if (gitOut(cwd, ['rev-parse', '--git-dir']) !== null) {
       process.stderr.write(`⚠ freno de cierre: no pude leer lo preparado para el commit (git diff --cached: ${motivo.split('\n')[0].slice(0, 200)}); los controles de este commit NO lo miraron\n`);
     }
     return { valor: '', recordar: false };
@@ -342,10 +342,7 @@ function leerStagedDiff(cwd) {
   const archivos = diff.split('\n').filter(Boolean);
   if (archivos.length === 0) return { valor: diff, recordar: true };
   const env = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo();
-  const git = (args, dir = cwd) => execFileSync('git', args, {
-    windowsHide: true,
-    cwd: dir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, env,
-  });
+  const git = (args, dir = cwd) => gitRaw(dir, args, { maxBuffer: 64 * 1024 * 1024, env });
   try {
     git(['rev-parse', '-q', '--verify', 'MERGE_HEAD^{commit}']);
   } catch (e) {
@@ -383,12 +380,7 @@ function leerStagedDiff(cwd) {
 
 function getStagedFileContent(cwd, file) {
   try {
-    return execFileSync('git', ['show', `:${file}`], {
-      windowsHide: true,
-      cwd,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'ignore'],
-    });
+    return gitRaw(cwd, ['show', `:${file}`]);
   } catch {
     return '';
   }
@@ -396,12 +388,7 @@ function getStagedFileContent(cwd, file) {
 
 function getHeadFileContent(cwd, file) {
   try {
-    return execFileSync('git', ['show', `HEAD:${file}`], {
-      windowsHide: true,
-      cwd,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'ignore'],
-    });
+    return gitRaw(cwd, ['show', `HEAD:${file}`]);
   } catch {
     return ''; // file didn't exist in HEAD (new file)
   }
@@ -1166,10 +1153,7 @@ function contenidosDelIndice(archivos, cwd, uno, ref = '') {
   const out = new Map();
   const enLote = archivos.filter((f) => !/[\r\n]/.test(f));
   if (enLote.length) {
-    const crudo = execFileSync('git', ['cat-file', '--batch'], {
-      windowsHide: true, cwd, input: enLote.map((f) => `${ref}:${f}\n`).join(''),
-      stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024,
-    });
+    const crudo = gitRaw(cwd, ['cat-file', '--batch'], { input: enLote.map((f) => `${ref}:${f}\n`).join(''), binary: true, maxBuffer: 256 * 1024 * 1024 });
     let i = 0;
     for (const f of enLote) {
       const fin = crudo.indexOf(0x0a, i);
@@ -1272,12 +1256,10 @@ function registroJuntoConSusFirmas(event, command) {
   let sinResolver = [];
   try {
     const SRA = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'signed-record-approval.js'));
-    const raiz = execFileSync('git', ['rev-parse', '--show-toplevel'], { windowsHide: true, cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const raiz = gitRaw(cwd, ['rev-parse', '--show-toplevel']).trim();
     // todo git corre en la raíz: las rutas de git y las del catálogo son relativas a ella, aunque la sesión esté en una
     // subcarpeta
-    const git = (args, env) => execFileSync('git', args, {
-      windowsHide: true, cwd: raiz, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024, env: env || process.env,
-    });
+    const git = (args, env) => gitRaw(raiz, args, { maxBuffer: 256 * 1024 * 1024, env });
     const delCatalogo = (salida) => salida.split('\0').filter((f) => f && SRA.entradaDe(f, { fase: 'freno' }));
     const commits = commitsDelShell(command, { cwd });
     const conTodo = commits.some(commitConTodo);
@@ -1370,10 +1352,7 @@ function frenoSecretosEnEvidencia(event) {
   let hallazgos = [];
   try {
     const smokeSecrets = require('./lib/smoke-secrets.js');
-    const git = (args) => execFileSync('git', args, {
-      windowsHide: true,
-      cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024,
-    });
+    const git = (args) => gitRaw(cwd, args, { maxBuffer: 256 * 1024 * 1024 });
     let raiz;
     try { raiz = git(['rev-parse', '--show-toplevel']).trim(); } catch { return; /* no es un repo: nada que commitear */ }
     const vistos = new Set();
@@ -1447,7 +1426,7 @@ function prepararIndiceConLosAdd(command, cwd) {
   if (plan.estado !== 'simulable') { pedirAddAparte(plan.motivo); return; }
   let copia;
   try {
-    const git = (args, env) => execFileSync('git', args, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: env || process.env });
+    const git = (args, env) => gitRaw(cwd, args, { env });
     const indice = path.resolve(cwd, git(['rev-parse', '--git-path', 'index']).trim());
     copia = path.join(os.tmpdir(), `tycon-precommit-index-${process.pid}-${Date.now()}`);
     if (fs.existsSync(indice)) fs.copyFileSync(indice, copia);
@@ -2085,7 +2064,7 @@ function main() {
     if (renombres === undefined) {
       renombres = new Map();
       try {
-        const out = execFileSync('git', ['diff', '--cached', '-M', '--name-status', '--diff-filter=R'], { windowsHide: true, cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
+        const out = gitRaw(cwd, ['diff', '--cached', '-M', '--name-status', '--diff-filter=R']);
         for (const l of out.split('\n')) { const p = l.split('\t'); if (p.length === 3 && /^R/.test(p[0])) renombres.set(p[2], p[1]); }
       } catch { /* sin renombres que leer: lo de antes es lo de la misma ruta */ }
     }
@@ -2114,7 +2093,7 @@ function main() {
       viejo: head || (origenDelRenombre(specRel) ? getHeadFileContent(cwd, origenDelRenombre(specRel)) : head),
       nuevo: staged, archivo: specRel.split(path.sep).join('/'),
       // el archivo viejo y la carpeta de las firmas nuevas, como se commitean (T-515)
-      leer: () => require('./lib/signed-record-folder.js').leerEnGit((a) => execFileSync('git', a, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }), '', ex.RUTA) });
+      leer: () => require('./lib/signed-record-folder.js').leerEnGit((a) => gitRaw(cwd, a), '', ex.RUTA) });
     if (exencionesSinConstancia.length) {
       violations.push({ specRel, storyId, reason: 'exencion-sin-constancia', campos: exencionesSinConstancia, siempreFrena: true });
       continue;
