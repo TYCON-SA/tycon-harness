@@ -99,7 +99,7 @@ const WIN = process.platform === 'win32';
 const RUN_OPEN_COPY = /^\.advisors\/pipeline-runs\/[^/]+\/run-open\.json$/;
 
 function git(cwd, args, timeout = GIT_TIMEOUT_MS, input = undefined) {
-  const r = spawnSync('git', args, { cwd, input, encoding: 'utf8', timeout, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  const r = require('../lib/clean-git-env.js').spawnGit(cwd, args, { input, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, maxBuffer: 1024 * 1024 });
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 

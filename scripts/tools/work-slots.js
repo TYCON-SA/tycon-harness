@@ -47,7 +47,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const { stateDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
@@ -89,7 +89,7 @@ function vivasEn(dir, { self, home, quietas: conQuietas = false }) {
 }
 
 function git(cwd, args) {
-  const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const r = spawnGit(cwd, ['-c', 'maintenance.auto=false', ...args], { timeout: 60000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) {
     const why = String((r.error && r.error.message) || r.stderr || r.stdout || '').trim().split('\n')[0];
     return { problem: `git ${args[0]}: ${why || `salió con código ${r.status}`}` };

@@ -168,6 +168,7 @@
 /scripts/lib/claude-retired.js @TYCON-SA/harness-owners
 /scripts/lib/claude-versions.js @TYCON-SA/harness-owners
 /scripts/lib/clean-git-env.js @TYCON-SA/harness-owners
+/scripts/lib/cli-options.js @TYCON-SA/harness-owners
 /scripts/lib/command-readers.js @TYCON-SA/harness-owners
 /scripts/lib/command-rules.json @TYCON-SA/harness-owners
 /scripts/lib/command-tokens.js @TYCON-SA/harness-owners
@@ -281,6 +282,7 @@
 /scripts/lib/sandbox-home.js @TYCON-SA/harness-owners
 /scripts/lib/script-output.js @TYCON-SA/harness-owners
 /scripts/lib/sensitive-paths.json @TYCON-SA/harness-owners
+/scripts/lib/session-cap-verdict.js @TYCON-SA/harness-owners
 /scripts/lib/session-model.js @TYCON-SA/harness-owners
 /scripts/lib/session-name.js @TYCON-SA/harness-owners
 /scripts/lib/session-peek.js @TYCON-SA/harness-owners

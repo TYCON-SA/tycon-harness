@@ -6518,7 +6518,7 @@ test('T64 2.79-Firmas_UnaFilaPorFirmaYValorDesconocido @story-2.79 @ac-53 — un
   assert.ok(fila, 'la fila del pase adversarial');
   const dentro = p.todo(fila);
   const estado = (id) => (dentro.find((n) => n.tag === 'select' && n.attrs['data-path'] === `approvals.firma.${id}`) || {}).value;
-  assert.deepStrictEqual(grupos.get('adversarial-skip').map((id) => estado(id) || ''), ['', '', 'dueno'], 'cada forma con su propio estado, sin mezclarlos');
+  assert.deepStrictEqual(grupos.get('adversarial-skip').map((id) => estado(id) || ''), ['', 'dueno'], 'cada forma con su propio estado, sin mezclarlos');
   const texto = dentro.map((n) => n.textContent || '').join(' ');
   assert.match(texto, /con su comando/, 'dice cómo se pide el guion');
   assert.match(texto, /con la frase/, 'y cómo se pide la frase del freno');
@@ -7640,24 +7640,24 @@ test('A206 Celular_RevisoresConElDesplegableEntero — el desplegable de cada re
   assert.match(angosta, /\.tabla2\.revisores \.r > \.acc\{[^}]*grid-column:1\/-1/);
 });
 
-// 🔴 mutación: las firmas «(retirada: ya no apaga nada)» listadas como cualquier otra, una fila cada una (A184, decisión
-// del dueño: juntas en un renglón). Una retirada con un valor guardado conserva su fila, para poder quitarlo.
-test('A184b Firmas_RetiradasJuntasEnUnRenglon — un solo renglón al final; la guardada conserva su fila', async () => {
+// 🔴 mutación: una firma que ya no apaga nada de vuelta en la tabla, o el renglón de las retiradas dibujado sin
+// ninguna (A184). Las que ya no apagaban nada salieron del catálogo a su lista de retiradas: un perfil que todavía las
+// nombra se lee sin ellas, y la pantalla las muestra con su «Quitar» como a cualquier valor que el lector no acepta.
+test('A184b Firmas_SinRetiradasEnLaTabla — ninguna firma de la tabla está retirada, y no hay renglón de retiradas', async () => {
   const SIGS = require(path.join(ROOT, 'scripts', 'lib', 'signatures.js'));
-  const retiradas = SIGS.SIGNATURES.filter((f) => /\(retirada/.test(f.approves));
-  assert.ok(retiradas.length >= 2, 'hay firmas retiradas en el catálogo');
+  assert.deepStrictEqual(SIGS.SIGNATURES.filter((f) => /\(retirada/.test(f.approves)).map((f) => f.id), [], 'ninguna firma de la tabla está retirada');
+  for (const id of ['escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'escape:TYCON_NO_DEEP_REVIEW']) assert.ok(SIGS.isRetired(id), `${id}: en las retiradas`);
   const p = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: {} })]);
-  const nodos = p.todo(p.sec('aprobaciones'));
-  for (const f of retiradas) assert.ok(!nodos.some((n) => n.attrs['data-firma-grupo'] === f.covers.join(',')), `${f.id}: sin fila propia`);
-  const renglon = nodos.find((n) => n.attrs['data-firma-retiradas']);
-  assert.ok(renglon, 'el renglón de las retiradas está');
-  const texto = p.todo(renglon).map((n) => n.textContent || '').join(' ');
-  assert.match(texto, /Retiradas/);
-  assert.match(texto, /apagar el freno de seguridad para un comando/);
-  assert.doesNotMatch(texto, /TYCON_|escape:/, 'sin ids');
-  // guardada en «sólo del dueño»: conserva su fila
-  const g = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: { owner_only: [retiradas[0].id] } })]);
-  assert.ok(g.todo(g.sec('aprobaciones')).some((n) => n.attrs['data-firma-grupo'] === retiradas[0].covers.join(',')), 'la guardada tiene su fila');
+  assert.strictEqual(p.error, null);
+  assert.ok(!p.todo(p.sec('aprobaciones')).some((n) => n.attrs['data-firma-retiradas']), 'sin renglón de retiradas');
+  // guardada en «sólo del dueño»: su fila, con el botón para quitarla, y quitarla deja la lista vacía
+  const g = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: { relay_session: 'coordinadora', owner_only: ['escape:TYCON_SAFETY_OFF'] } })]);
+  const fila = g.todo(g.sec('aprobaciones')).find((n) => n.attrs['data-firma-desconocida'] === 'escape:TYCON_SAFETY_OFF');
+  assert.ok(fila, 'la retirada guardada tiene su fila');
+  const quitar = g.todo(fila).find((n) => n.tag === 'button' && n.textContent === 'Quitar');
+  assert.ok(quitar, 'con el botón para quitarla');
+  quitar.on.click();
+  assert.ok(!((await borradorAlRevisar(g)).approvals || {}).owner_only, 'quitada, la lista queda vacía');
 });
 
 // ── A452: la llave de SUBIDA del buzón de las máquinas, cargada desde el sitio ──

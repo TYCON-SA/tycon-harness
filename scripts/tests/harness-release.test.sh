@@ -105,8 +105,10 @@ const H = path.join(base, 'home'); fs.mkdirSync(path.join(H, '.tycon'), { recurs
 const src = path.join(base, 'src'); fs.mkdirSync(path.join(src, 'repo-abc', 'x'), { recursive: true });
 fs.writeFileSync(path.join(src, 'repo-abc', 'x', 'a.txt'), 'hola\n');
 const tgz = path.join(base, 't.tgz');
-// el tar que usa el paquete: en Windows el de System32 (el de Git toma «C:» por otra máquina)
-execFileSync(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'npx.js')).tarCmd(), ['-czf', tgz, '-C', src, 'repo-abc']);
+// el tar que usa el paquete: en Windows el de System32 (el de Git toma «C:» por otra máquina). En macOS, sin los
+// metadatos del sistema: su tar agrega un `._repo-abc` al lado de la carpeta y el comprimido deja de tener una sola raíz,
+// como los de GitHub (los otros tar no leen la variable)
+execFileSync(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'npx.js')).tarCmd(), ['-czf', tgz, '-C', src, 'repo-abc'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
 const GH = require(path.join(ROOT, 'scripts', 'lib', 'git-tree-hash.js'));
 const tree = GH.treeSha([{ mode: '100644', path: 'a.txt', sha: GH.blobSha(Buffer.from('hola\n')) }]);
 const inc = path.join(base, 'incoming'); fs.mkdirSync(path.join(inc, 'scripts', 'publishing'), { recursive: true });
