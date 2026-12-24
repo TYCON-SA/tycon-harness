@@ -340,6 +340,24 @@ test('OwnerWindow_VencidoPorOtroComando_LoReconoce — T-2189: recién vencido p
   assert.strictEqual(pregunta(), false, 'vencido al gastar otro pedido de la misma firma');
 });
 
+test('OwnerWindow_VencidoPorOtroComando_SoloLaFirmaSinPersonaEnElMismoPaso — T-2189', (t) => {
+  // 🔴 rojo si: el pedido de la ventana de la persona, o uno vencido mucho después de escrito (un comando de más tarde,
+  // quizá después de un «no»), recibe «repetí la firma sola» en vez del motivo de siempre
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vencido-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const escrito = 1_000_000_000_000;
+  const poner = (via, vencidoEn) => {
+    for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f));
+    fs.writeFileSync(path.join(dir, `adhoc-lane--s--s.json.vencido-${vencidoEn}`), JSON.stringify({ firma: 'adhoc-lane', comando: 'c', sesion: 's', destino: 's', via, ts: new Date(escrito).toISOString() }));
+    return ow.vencidoPorOtroComando({ dir, firma: 'adhoc-lane', comando: 'c', sesion: 's', destino: 's', ahora: vencidoEn + 1000 });
+  };
+  assert.strictEqual(poner('delegacion', escrito + 1000), true, 'delegada, vencida en el mismo paso');
+  assert.strictEqual(poner('automatica', escrito + 1000), true, 'el trámite, igual');
+  assert.strictEqual(poner('click', escrito + 1000), false, 'la ventana de la persona');
+  assert.strictEqual(poner(undefined, escrito + 1000), false, 'sin vía');
+  assert.strictEqual(poner('delegacion', escrito + 61000), false, 'vencida un minuto después de escrita');
+});
+
 // 🔴 mutación: sacar el reconocimiento de `verificar` o de `consumirPedido`: la prueba de arriba sigue verde y el guion
 // vuelve a decir «no hay un pedido vigente» o «ya se usó» del pedido que otro comando venció.
 test('OwnerWindow_VencidoPorOtroComando_LoDicenLaFirmaYElConsumo — T-2189', () => {

@@ -2052,6 +2052,9 @@ function vencidoPorOtroComando({ dir, firma, comando, huella = null, sesion = nu
       let reg;
       try { reg = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (_) { continue; }
       if (!reg || reg.firma !== firma || reg.comando !== comando) continue;
+      // sólo la firma sin persona, vencida en el mismo paso en que se escribió: la ventana de la persona, o un pedido
+      // vencido mucho después (un comando de más tarde, quizá después de un «no»), siguen con el motivo de siempre
+      if (!SIN_PERSONA.has(reg.via) || !(Number(m[1]) - Date.parse(reg.ts) <= PEDIDO_RECIEN_ESCRITO_MS)) continue;
       if (huella && reg.sha256 !== huella) continue;
       if (sesion && reg.sesion !== sesion) continue;
       if (destino && reg.destino !== destino) continue;

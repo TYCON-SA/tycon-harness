@@ -295,6 +295,10 @@ test('HTS9 MaxHeavyRuns_LoVeLaCoordinadora — decisión 134: con dos corriendo,
   machine(tres, { max_heavy_runs: 3 });
   dos(tres);
   assert.deepStrictEqual([turno(tres).open, turno(tres).limit, turno(tres).freePct], [true, 3, 60]);
+  // el renglón de estado lo dice: con dos corriendo y el tope en 3, hay otro lugar; de fábrica, nada nuevo
+  const turnoDe = (m) => C.statusText(C.status({ home: m.home, arnes: m.arnes, env: {}, readMemory: memory(60) })).split('\n').find((l) => l.startsWith('Turno de tarea pesada:'));
+  assert.match(turnoDe(tres), /Ana.* y .*Uma.*; otro lugar libre \(memoria libre 60 %/);
+  assert.doesNotMatch(turnoDe(fabrica), /lugar libre|segundo turno/);
   // con el tope en 1 y una corriendo, el renglón dice el tope, no que la memoria no se pudo medir
   const uno = toy();
   machine(uno, { max_heavy_runs: 1 });
@@ -360,4 +364,24 @@ test('HTS10 MaxHeavyRuns_LaReservaEsUnLugar — decisión 134: con la reserva y 
   assert.strictEqual(al(null, []).open, true, 'de fábrica, la reserva sola deja el otro lugar');
   assert.match(al(null, ajena).why, /ya hay dos trabajos pesados/, 'de fábrica, la reserva y otra llenan los dos');
   assert.strictEqual(al(3, ajena).open, true, 'con 3, entra una más');
+});
+
+test('HTS12 MaxHeavyRuns_PorQueNoEntra_ElTexto — decisión 134: el tope dice cuántas van, y sin heavy-turn.js no se calla', () => {
+  // 🔴 rojo si: con el tope lleno el texto dice «no pude medir» o no nombra el tope, o la coordinadora se cae cuando no
+  // puede cargar el texto
+  assert.strictEqual(HT.closedText({ closedBy: 'tope', limit: 1 }), 'en esta máquina va una ejecución grande por vez');
+  assert.strictEqual(HT.closedText({ closedBy: 'tope', limit: 3 }), 'en esta máquina van 3 ejecuciones grandes a la vez como mucho');
+  assert.strictEqual(HT.closedText({ closedBy: 'pase' }), 'hay un pase adversarial en vuelo');
+  assert.strictEqual(HT.closedText({ closedBy: 'ilegible' }), 'el otro lugar del turno no se puede leer');
+  assert.strictEqual(HT.closedText({ freePct: 40, minFreePct: 30 }), 'memoria libre 40 %, piso 30 %');
+  assert.strictEqual(HT.closedText(null), 'no pude medir la memoria libre');
+  // la coordinadora lo toma de heavy-turn.js; si no lo puede cargar, dice que no pudo medir, sin caerse
+  const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  assert.strictEqual(C.closedText({ closedBy: 'tope', limit: 3 }), 'en esta máquina van 3 ejecuciones grandes a la vez como mucho');
+  const ruta = require.resolve(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+  const real = require.cache[ruta];
+  require.cache[ruta] = { ...real, exports: { get closedText() { throw new Error('sin la pieza'); } } };
+  try {
+    assert.strictEqual(C.closedText({ closedBy: 'tope', limit: 3 }), 'no pude medir la memoria libre');
+  } finally { require.cache[ruta] = real; }
 });
