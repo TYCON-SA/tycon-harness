@@ -157,9 +157,10 @@ SStart(s) ==
   /\ mem' = [mem EXCEPT ![s] = [st |-> stVer, f |-> failedVer, p |-> pend, h |-> healthV]]
   /\ UNCHANGED <<disk, upd, cuts, rb, fb>>
 
-\* harness/ y el estado no dicen la misma version. Hoy: "el respaldo volvio atras", la del estado queda fallida.
-\* Con Fix: si harness/ es mas nueva, es una actualizacion cortada; se adopta y se borra la marca de fallida de esa
-\* misma version. Despues, la salud pendiente de la actualizacion: verde, borra la marca.
+\* harness/ y el estado no dicen la misma version. Sin Fix (antes del #3422): "el respaldo volvio atras", la del estado
+\* queda fallida. Con Fix (main): si harness/ es mas nueva, es una actualizacion cortada; se adopta y se borra la marca
+\* de fallida de esa misma version. Si no es mas nueva, como antes. HarnessUpdate.tla Reconcile hace lo mismo.
+\* Despues, la salud pendiente de la actualizacion: verde, borra la marca.
 Reconciled(m) ==
   IF tree # m.st
     THEN IF Fix /\ tree > m.st

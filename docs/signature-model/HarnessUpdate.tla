@@ -254,12 +254,16 @@ Repair ==
                    jr' = "none" /\ UNCHANGED <<file, prev, inc>>          \* "harness/ ya esta en su lugar"
   /\ UNCHANGED <<updVars, hk, sigVars>>
 
-\* El arranque siguiente, con el candado (release.js startup): harness/ dice otra version que el estado. Lo lee como
-\* "el respaldo volvio atras": anota la del estado como fallida (no se reintenta sola) y adopta la del arbol.
+\* El arranque siguiente, con el candado (release.js startup): harness/ dice otra version que el estado, y adopta la del
+\* arbol. Si la del arbol es mas nueva, es una actualizacion cortada despues del cambio de carpetas (el respaldo nunca
+\* avanza): no anota nada como fallido y borra la marca de fallida de esa misma version, si la tenia (#3422, como
+\* HarnessCut.tla Reconciled con Fix). Si no es mas nueva, lo lee como "el respaldo volvio atras": anota la del estado
+\* como fallida, que no se reintenta sola.
 Reconcile ==
   /\ Release /\ upd \in {"done", "blocked"} /\ jr = "none"
   /\ Tree # 0 /\ Tree # stVer
-  /\ failedVer' = stVer /\ stVer' = Tree
+  /\ failedVer' = IF Tree > stVer THEN (IF failedVer = Tree THEN 0 ELSE failedVer) ELSE stVer
+  /\ stVer' = Tree
   /\ UNCHANGED <<treeVars, upd, judge, judged, boot, bootV, hk, sigVars>>
 
 \* El arranque, con el codigo nuevo y la salud de su version en verde, pone al dia la copia fija con SU lista

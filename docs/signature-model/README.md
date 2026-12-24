@@ -303,8 +303,10 @@ El árbol cambia de una de tres formas. En un clon, git reescribe archivo por ar
 enlaces, la forma de Windows, el enlace `harness` pasa a la versión nueva de una vez (`swapLinks`).
 
 Al lado corren cuatro cosas. Un gancho de una sesión viva lee su archivo al arrancar y una biblioteca después.
-`bootstrap.js` de una sesión que arranca repara el diario sin el candado. El arranque siguiente, con el candado, adopta
-lo que hay en `harness/`. Una firma tiene el cuadro armado por el código de antes y el click validado por el de después.
+`bootstrap.js` de una sesión que arranca repara el diario, sólo con el candado libre. El arranque siguiente, con el
+candado, adopta lo que hay en `harness/`. Si es más nueva que el estado, no anota nada como fallido (#3422, el mismo
+paso que la sección 11); si no, anota la del estado como fallida. Una firma tiene el cuadro armado por el código de
+antes y el click validado por el de después.
 
 Al día con main del 24/12. Cuatro de los arreglos del 17/12 ya son el código y salieron del modelo como constantes:
 la versión bajada carga la salud antes del cambio, `bootstrap.js` y el respaldo en shell reparan el diario sólo con el
