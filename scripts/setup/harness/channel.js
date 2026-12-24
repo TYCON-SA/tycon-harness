@@ -49,8 +49,6 @@ const PAUSE_MAX_HOURS = 6;
 const PAUSE_FORM = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:Z|[+-]\d{2}:\d{2})?$/;
 // el día tiene que existir en su mes: Date.parse lee «31 de febrero» como el 3 de marzo
 const realDay = (m) => Number(m[3]) >= 1 && Number(m[3]) <= new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate();
-const SKILLS_SEPARATE = 'separate';
-const SKILLS_UNIFIED = 'unified';
 
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const machineFile = (home) => (config.rutaMaquina ? config.rutaMaquina(home) : require('./tycon-home.js').legacyConfigFile(home));
@@ -116,13 +114,6 @@ function readFromConfig(home, env, tree) {
     if (val === null || val === undefined || val === '' || origin === 'sin-valor') continue;
     if (!ALLOWED[key].includes(val)) { out.errors.push(invalid('configuración', `update.${key}`, val, ALLOWED[key])); continue; }
     out[key] = val; out.origins[key] = origin || 'maquina';
-  }
-  // la llave de la transición a un solo repo: `unified` sólo si la configuración lo dice y lo dice
-  // bien. Un valor fuera del vocabulario ya quedó arriba como error de la política (y con errores nadie mueve nada):
-  // acá no se confía en el valor con que el lector rellena lo que está roto
-  if (v.skills_source === SKILLS_UNIFIED && !out.errors.length) {
-    out.skillsSource = SKILLS_UNIFIED;
-    out.skillsSourceOrigin = (c.origenes || {})['update.skills_source'] || 'maquina';
   }
   return out;
 }
@@ -227,18 +218,14 @@ function withoutPauseLine(notice) {
 }
 
 /**
- * La política vigente. `skillsSource`: de dónde lee las skills una máquina con dos clones — `separate`, de
- * su clon viejo de agent-skills (lo que vale si nadie dice nada o si el lector de configuración es
- * anterior a la llave); `unified`, del repo unificado: `harness.js` re-apunta ese clon (scripts/setup/harness/repoint.js).
- * @returns {{ channel: 'latest'|'stable', apply: 'auto'|'ask', enabled: boolean, origins: {channel, apply}, errors: string[],
- *             skillsSource: 'separate'|'unified', skillsSourceOrigin: string }}
+ * La política vigente.
+ * @returns {{ channel: 'latest'|'stable', apply: 'auto'|'ask', enabled: boolean, origins: {channel, apply}, errors: string[] }}
  */
 function read(home = os.homedir(), env = process.env, { tree, now = Date.now() } = {}) {
   const r = vocabularyHasUpdate() ? readFromConfig(home, env, tree) : readFallback(home, env);
   const off = env[OFF_VAR] === undefined ? '' : String(env[OFF_VAR]).trim();
   const out = {
     channel: r.channel, apply: r.apply, enabled: off !== '0', origins: r.origins, errors: r.errors,
-    skillsSource: r.skillsSource || SKILLS_SEPARATE, skillsSourceOrigin: r.skillsSourceOrigin || 'default',
     locked: false, overridden: [],
     // TYCON_UPDATE=0 apaga por su cuenta, salvo con la actualización fijada (ahí no se usa)
     offByVar: off === '0',

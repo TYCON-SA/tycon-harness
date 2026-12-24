@@ -618,12 +618,9 @@ usos "$U_ENV"
 out="$(con_casa "$RH" env -u TYCON_TODAY "$HOY_VIEJA=2026-11-21" TYCON_LEGACY_NAMES_MAP="$RMAP" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null node "$RDIR/hooks/branch-guard-notice.js")"
 grep -q 'TYCON_NO_LAB_OLD' <<<"$out" && ok "T57 el día con el nombre viejo de la variable sigue valiendo (por la biblioteca de nombres viejos)" || bad "T57 día con el nombre viejo: «${out}»"
 
-# ═══ T36 · las tres formas de máquina, al día: ni «atrasado» ni «fuera de main» ═════════════════
-# Una máquina puede tener: (1) dos clones sin re-apuntar (el arnés ya trae
-# skills/ y las skills salen del clon viejo), (2) dos clones con el viejo RE-APUNTADO al repo unificado (el mismo remoto y
-# el mismo commit que el arnés, mostrando sólo agents/, skills/ y packs/), o (3) un solo árbol. En las tres, al día, este
-# aviso calla; y después de DESHACER el re-apuntado, también (la ref de lo traído vuelve a ser la del repo viejo: si
-# quedara la del unificado, el clon viejo saldría «atrasado» en cada sesión). Va al final: el laboratorio cambia la HOME.
+# ═══ T36 · las dos formas de máquina, al día: ni «atrasado» ni «fuera de main» ═════════════════
+# Una máquina puede tener: (1) dos copias (el arnés ya trae skills/ y las skills salen del clon viejo de agent-skills), o
+# (2) un solo árbol. En las dos, al día, este aviso calla. Va al final: el laboratorio cambia la HOME.
 # shellcheck disable=SC1091
 source "$TCG/scripts/tests/lib/harness-lab.sh"
 # El arranque corre en el lugar: desprendido, con la máquina cargada (la puerta de pruebas corre varias suites a la vez)
@@ -636,28 +633,16 @@ with_hook() { mkdir -p "$LAB_TREE/scripts/hooks" "$LAB_TREE/scripts/lib" && cp "
 quiet() { ! grep -q 'ATRASADO\|FUERA de\|no pude leer' <<<"$1"; }
 if harness_lab_team_machine "$BASE/t36" toy >/dev/null && harness install --yes >/dev/null 2>&1 && harness_lab_cut && harness update >/dev/null 2>&1 && with_hook; then
   out="$(shape_notice)"
-  [ -z "$out" ] && ok "T36 dos clones sin re-apuntar, al día: el aviso calla" || bad "T36 dos clones sin re-apuntar: «${out}»"
-  TYCON_UPDATE_SKILLS_SOURCE=unified harness startup >/dev/null 2>&1
-  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] || bad "T36 precondición: el clon viejo no quedó re-apuntado"
-  out="$(TYCON_UPDATE_SKILLS_SOURCE=unified shape_notice)"
-  quiet "$out" && grep -q 're-apuntad' <<<"$out" && ok "T36 recién re-apuntado: ni «atrasado» ni «fuera de main»; sólo el aviso del re-apuntado, dirigido a la persona" || bad "T36 recién re-apuntado: «${out}»"
-  TYCON_UPDATE_SKILLS_SOURCE=unified harness startup >/dev/null 2>&1
-  out="$(TYCON_UPDATE_SKILLS_SOURCE=unified shape_notice)"
-  [ -z "$out" ] && ok "T36 dos clones re-apuntados, al día: el aviso calla" || bad "T36 dos clones re-apuntados: «${out}»"
-  # espejo: el aviso no está ciego — con una versión nueva traída y sin aplicar, grita por los DOS clones
+  [ -z "$out" ] && ok "T36 dos copias, al día: el aviso calla" || bad "T36 dos copias: «${out}»"
+  # espejo: el aviso no está ciego — con una versión nueva traída y sin aplicar, grita «atrasado» por el arnés
   harness_lab_publish tree "una versión nueva, traída y sin aplicar" skills/tycon-pipeline/NEW.md "nuevo"
-  harness_lab_git "$LAB_TREE" fetch -q origin && harness_lab_git "$LAB_SKILLS" fetch -q origin
-  out="$(TYCON_UPDATE_SKILLS_SOURCE=unified shape_notice)"
-  grep -q 'ATRASADO' <<<"$out" && grep -q 'el arnés: 1 commit' <<<"$out" && grep -q 'agent-skills: 1 commit' <<<"$out" \
-    && ok "T36 espejo: con una versión traída y sin aplicar, el aviso grita «atrasado» por los dos clones" || bad "T36 espejo: «${out}»"
-  TYCON_UPDATE_SKILLS_SOURCE=unified harness update >/dev/null 2>&1
-  out="$(TYCON_UPDATE_SKILLS_SOURCE=unified shape_notice)"
-  [ -z "$out" ] && ok "T36 después del update los dos clones quedan en el mismo commit y el aviso vuelve a callar" || bad "T36 después del update: «${out}»"
-  # deshacer: la llave vuelve a separate
-  harness startup >/dev/null 2>&1; harness startup >/dev/null 2>&1
-  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$(native_path "$LAB_REMOTE_SKILLS")" ] || bad "T36 precondición: el clon viejo no volvió a su repo"
+  harness_lab_git "$LAB_TREE" fetch -q origin
   out="$(shape_notice)"
-  [ -z "$out" ] && ok "T36 después de deshacer el re-apuntado: el aviso calla (el clon viejo no sale «atrasado» contra el repo unificado)" || bad "T36 después de deshacer: «${out}»"
+  grep -q 'ATRASADO' <<<"$out" && grep -q 'el arnés: 1 commit' <<<"$out" \
+    && ok "T36 espejo: con una versión traída y sin aplicar, el aviso grita «atrasado» por el arnés" || bad "T36 espejo: «${out}»"
+  harness update >/dev/null 2>&1
+  out="$(shape_notice)"
+  [ -z "$out" ] && ok "T36 después del update el aviso vuelve a callar" || bad "T36 después del update: «${out}»"
 else
   bad "T36 no pude armar la máquina del equipo de laboratorio"
 fi

@@ -41,7 +41,7 @@
 #                                           #   harness_lab_create (detalle en «La máquina del equipo», más abajo)
 #   harness_lab_single_tree "$BASE/lab"     # la máquina NUEVA de un solo árbol (la tercera forma), en vez de las otras dos
 #   harness_lab_worktree_hash "$LAB_SKILLS" # un hash de todo el árbol de trabajo de ese clon (sin su .git)
-#   harness_lab_shape "$BASE/lab" repointed # una máquina ya instalada en una de las tres formas (two-clones|repointed|single)
+#   harness_lab_shape "$BASE/lab" single    # una máquina ya instalada en una de las dos formas (two-clones|single)
 #   harness_lab_cut                         # el corte — `main` del remoto del arnés pasa a traer skills/, agents/ y packs/
 #   harness_lab_pull_tree                   # el clon del arnés avanza a lo publicado (lo que hace el arranque)
 #   harness_lab_publish_without_skills      # una punta de `main` que NO trae skills/ (el estado anterior al corte)
@@ -123,7 +123,7 @@ harness_lab_git() { # harness_lab_git <dir> <args…>  — git sin la configurac
 # 🔴 Sin mantenimiento automático TAMBIÉN para el git que corre el código bajo prueba. harness_lab_git lo
 #    apaga para el git del laboratorio, pero el `fetch` y el `commit` de harness.js lo lanzarían igual
 #    (`git maintenance run --auto --detach`, de fondo). Con git 2.55 eso reempaqueta el clon y escribe `.git/info/refs`:
-#    harness-repoint.test.sh, que compara la máquina byte a byte después de la ida y la vuelta, saldría rojo de a ratos.
+#    una suite que compara un clon byte a byte antes y después saldría roja de a ratos.
 #    Va por el entorno, que lo hereda todo
 #    git hijo (sources.js pasa el entorno; layer.js borra las GIT_* pero sólo hace checkout, que no lo lanza). Lo mide
 #    scripts/tests/harness-lab-git.test.sh.
@@ -779,7 +779,7 @@ source "$HARNESS_LAB_RAIZ/scripts/tests/lib/native-path.sh"
 # Los dos repos internos (el arnés y agent-skills) se unen en uno, y cada máquina del equipo sigue un tiempo
 # con sus DOS clones. Lo que hay que poder probar sin tocar ninguna máquina de verdad: que el instalador calle cuando el
 # clon del arnés empieza a traer skills/, que los hooks no cambien, y que
-# la llave re-apunte el clon viejo al repo unido y lo deshaga. Para eso hace falta la forma de esa máquina
+# la guarda no deje a esa máquina sin skills. Para eso hace falta la forma de esa máquina
 # y, sobre todo, HISTORIA UNIDA DE VERDAD: el repo unido contiene los commits del viejo, así el clon viejo avanza en
 # línea recta. Un laboratorio con dos remotos sin relación daría verde sin haber probado eso.
 #
@@ -883,7 +883,7 @@ harness_lab_team_machine() { # harness_lab_team_machine <dir> [toy|real]
   else
     _harness_lab_toy_tree "$hs"
     # como el arnés de verdad: sigue archivos bajo .advisors/ (las evidencias), la misma carpeta donde el clon viejo de un
-    # dev tiene lo suyo IGNORADO. Es lo que una vista reducida «en cono» borraría al re-apuntar (repoint.js)
+    # dev tiene lo suyo IGNORADO
     mkdir -p "$hs/.advisors/dod-runtime"
     printf 'evidencia de juguete, versionada\n' > "$hs/.advisors/dod-runtime/lab-evidence.md"
   fi
@@ -905,7 +905,7 @@ harness_lab_team_machine() { # harness_lab_team_machine <dir> [toy|real]
     printf '# revisor de juguete\n' > "$ss/agents/lab-reviewer.md"
     printf '{ "name": "lab" }\n' > "$ss/packs/lab/pack.json"
     # dos carpetas de la raíz que el repo viejo de verdad sigue y que NO son agents/, skills/ ni packs/ (.githooks/ y
-    # .tycon/): al re-apuntar dejan de verse y al deshacer vuelven, byte a byte
+    # .tycon/)
     mkdir -p "$ss/.githooks" "$ss/.tycon"
     printf '#!/bin/sh\n# hook de juguete del repo viejo\nexit 0\n' > "$ss/.githooks/pre-commit"
     printf 'lab: true\n' > "$ss/.tycon/lab-config.yaml"
@@ -962,14 +962,12 @@ harness_lab_single_tree() { # harness_lab_single_tree <dir>
   export LAB_KIND=single
 }
 
-# harness_lab_shape <dir> <two-clones|repointed|single>  — una máquina YA INSTALADA con `harness.js`, en una de las tres
-# formas que deja la unión de los dos repos, para probar que cada comando del mecanismo anda en las tres:
-#   two-clones  dos clones sin re-apuntar: el arnés ya en la unión, las skills en el clon viejo (la llave apagada)
-#   repointed   dos clones con el viejo RE-APUNTADO al repo unificado; la llave queda prendida en ~/.claude/tycon.json
-#               (si no, el arranque siguiente lo desharía)
+# harness_lab_shape <dir> <two-clones|single>  — una máquina YA INSTALADA con `harness.js`, en una de las dos formas
+# que deja la unión de los dos repos, para probar que cada comando del mecanismo anda en las dos:
+#   two-clones  dos copias: el arnés ya en la unión, las skills en el clon viejo de agent-skills
 #   single      un solo árbol: ~/.claude/agent-skills es un enlace al clon del arnés
 # Exporta lo de siempre y LAB_SHAPE. La política de la instalación es `auto` (la del equipo); lo que siga decide la suya.
-harness_lab_shape() { # harness_lab_shape <dir> <two-clones|repointed|single>
+harness_lab_shape() { # harness_lab_shape <dir> <two-clones|single>
   local dir="${1:-}" shape="${2:-}"
   # el paso que falla se dice, con la cola de su salida: «no pude armar la máquina» sola no deja saber por qué
   # corre en el shell actual (no en un `$(…)`): el armado de la máquina exporta la HOME y las rutas del laboratorio
@@ -977,22 +975,15 @@ harness_lab_shape() { # harness_lab_shape <dir> <two-clones|repointed|single>
     [ "$rc" = 0 ] || echo "harness-lab: harness_lab_shape ${shape}: «${que}» salió ${rc}: $(tail -3 "$log" | tr '\n' '|')" >&2
     rm -f "$log"; return "$rc"; }
   case "$shape" in
-    two-clones|repointed)
+    two-clones)
       __paso "la máquina del equipo" harness_lab_team_machine "$dir" toy || return 1
       __paso "install" env TYCON_UPDATE_APPLY=auto node "$LAB_TREE/scripts/setup/harness.js" install --yes || return 1
       __paso "el corte" harness_lab_cut || return 1
-      __paso "update" env TYCON_UPDATE_APPLY=auto node "$LAB_TREE/scripts/setup/harness.js" update || return 1
-      if [ "$shape" = repointed ]; then
-        printf '{ "update": { "skills_source": "unified" } }\n' > "$LAB_HOME/.claude/tycon.json"
-        __paso "update re-apuntado" env TYCON_UPDATE_APPLY=auto node "$LAB_TREE/scripts/setup/harness.js" update || return 1
-        # el origin es una ruta, y en Windows git la guarda como `C:/…` mientras la del laboratorio es `/tmp/…`: las dos
-        # van en la forma de node antes de compararlas enteras
-        [ "$(native_path "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)")" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] || { echo "harness-lab: la máquina no quedó re-apuntada" >&2; return 1; }
-      fi ;;
+      __paso "update" env TYCON_UPDATE_APPLY=auto node "$LAB_TREE/scripts/setup/harness.js" update || return 1 ;;
     single)
       __paso "el árbol único" harness_lab_single_tree "$dir" || return 1
       __paso "install" env TYCON_UPDATE_APPLY=auto node "$LAB_TREE/scripts/setup/harness.js" install --yes || return 1 ;;
-    *) echo "harness-lab: harness_lab_shape <dir> <two-clones|repointed|single> — «${shape}» no existe" >&2; return 2 ;;
+    *) echo "harness-lab: harness_lab_shape <dir> <two-clones|single> — «${shape}» no existe" >&2; return 2 ;;
   esac
   export LAB_SHAPE="$shape"
 }
@@ -1016,7 +1007,7 @@ harness_lab_cut() {
 harness_lab_pull_tree() { harness_lab_git "$LAB_TREE" pull -q --ff-only origin main; }
 
 # harness_lab_publish_without_skills  — una punta de `main` que NO trae skills/, agents/ ni packs/: `main` devuelto al
-# árbol de antes de la unión con un commit nuevo encima (el retorno que dejaría sin skills a una máquina re-apuntada)
+# árbol de antes de la unión con un commit nuevo encima (el retorno que dejaría sin skills a una máquina de un solo árbol)
 harness_lab_publish_without_skills() {
   local a="$LAB_AUTHOR_TREE"
   harness_lab_git "$a" pull -q --ff-only origin main || return 1
