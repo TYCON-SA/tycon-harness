@@ -1672,6 +1672,27 @@ test('Lista_SesionCerradaConClickGastado_LaPasadaLoAvisa — @fix-T-1344 (H5, H6
     /quedó sin usar .* No firmaron nada\. Un click de la persona se gastó/);
 });
 
+// 🔴 Falla con: apartar como gastado el click de una sesión de fondo parada que se puede relanzar (al relanzarla pedía
+// firmar otra vez), o dejar de apartarlo cuando la sesión terminó de verdad.
+test('Lista_SesionParadaConClickGastado_NoSeAparta — @fix-T-1920', (t) => {
+  const ow = require('../lib/owner-window.js');
+  const pasada = (toy) => { const huerfanos = []; sl.limpiar(toy.casa, { ahora: AHORA, huerfanos }); return huerfanos; };
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a', { viva: false });
+  parada(toy, 'ses-a');
+  const dir = ow.carpeta(toy.casa);
+  fs.mkdirSync(dir, { recursive: true });
+  const archivo = path.join(dir, 'manual-test--ses-a--ses-a.json');
+  fs.writeFileSync(archivo, JSON.stringify({ ts: new Date(antes(3)).toISOString(), via: 'click', firma: 'manual-test', sesion: 'ses-a', destino: 'ses-a', aprobacion: 'a'.repeat(64) }));
+  assert.ok(ow.anotarClickPerdido(toy.casa, 'ses-a', { pedido: 'critical-waiver--ses-a--ses-a.json' }));
+  assert.deepStrictEqual(pasada(toy), [], 'parada, se puede relanzar: el click sigue');
+  assert.ok(fs.existsSync(archivo), 'el pedido queda para cuando la relancen');
+  // gemelo: la misma sesión, terminada, ya no se relanza: los dos se apartan y se dicen
+  parada(toy, 'ses-a', { state: 'done' });
+  assert.deepStrictEqual(pasada(toy).map((x) => [x.gastado, x.firma]).sort(), [[true, 'critical-waiver'], [true, 'manual-test']]);
+  assert.ok(!fs.existsSync(archivo));
+});
+
 test('Lista_SesionCerradaConClickSinUsar_LaPasadaLoAvisa — @fix-T-1318', (t) => {
   // la persona aprobó la fila en el cuadro y la sesión se cerró antes de repetir el comando: el click no firmó nada, y la
   // pasada que borra la fila lo dice una vez
