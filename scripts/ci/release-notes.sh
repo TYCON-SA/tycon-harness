@@ -45,6 +45,7 @@
 # Exit: siempre 0. Nunca puede romper un build por un texto informativo — si algo falla,
 # imprime la mejor nota que pueda y avisa por stderr.
 # =============================================================================
+
 set -uo pipefail
 
 # Las opciones están en inglés; los pipelines de los productos siguen pasando las viejas (y el valor `formulario` de --type) hasta
