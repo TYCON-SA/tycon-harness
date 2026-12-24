@@ -197,12 +197,22 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     return lecturas.get(real);
   };
   // el guion y los módulos locales que importa, hasta RECORRIDO_NIVELES niveles y RECORRIDO_ARCHIVOS archivos; uno del
-  // arnés no se revisa, pero lo que importa pasa la misma prueba. El tope es de los módulos, y los del arnés llevan la
-  // cuenta aparte: no le comen el lugar a lo que corre después. Un guion nombrado en el comando se mira siempre. Lo que
+  // arnés no se revisa, pero lo que importa pasa la misma prueba. El tope es de los módulos que no son los de main: ni los
+  // del arnés ni los de otra copia iguales a main gastan lugar. Un guion nombrado en el comando se mira siempre. Lo que
   // el tope deja afuera cuenta como grande: frena si no se pudo leer, o si escribe y nombra una historia o una constancia.
   // Lo que carga un módulo de afuera también queda afuera, hasta agotarlo (`vistos` termina el recorrido): cortar ahí
   // dejaría pasar al que escribe un nivel más abajo
-  const modulos = { exentos: 0, revisados: 0 };
+  // Comparar con main cuesta, así que se pregunta recién cuando los módulos leídos llegan al tope. Uno grande no se lee
+  // entero ni se sigue lo que carga: pasado el tope, contando a todos, va por `afuera`, que sí lo sigue
+  const modulos = [];
+  let recorridos = 0;
+  let distintos = null;
+  const sinCupo = (real, leido) => {
+    if (leido.grande) return recorridos > RECORRIDO_ARCHIVOS && !igualAMainDelArbolPropio(real, memo);
+    if (modulos.length < RECORRIDO_ARCHIVOS || igualAMainDelArbolPropio(real, memo)) return false;
+    if (distintos === null) distintos = modulos.filter((m) => !igualAMainDelArbolPropio(m, memo)).length;
+    return distintos++ >= RECORRIDO_ARCHIVOS;
+  };
   // uno con los bytes de main en la misma ruta es lo revisado: se lee como si el tope no lo hubiera dejado afuera (el
   // grande no se lee entero, como en `agregar`); lo que importa sigue el mismo camino
   const afuera = (interprete, real, leido, argv) => {
@@ -244,8 +254,11 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
       else if (hondo === 0 && !antes && !exento) anotar(interprete, real, leido, argv, esRevisado(real, leido));
       return;
     }
-    const cuenta = exento ? 'exentos' : 'revisados';
-    if (hondo > 0 && modulos[cuenta]++ >= RECORRIDO_ARCHIVOS) { afuera(interprete, real, leido, argv); return; }
+    if (hondo > 0) recorridos++;
+    if (hondo > 0 && !exento) {
+      if (sinCupo(real, leido)) { afuera(interprete, real, leido, argv); return; }
+      modulos.push(real);
+    }
     vistos.add(real);
     // uno grande, o una prueba, de otra copia del arnés con los mismos bytes que main en la misma ruta es lo revisado:
     // no se lee entero, pero sigue la prueba de las constancias y las historias entre sus argumentos, y lo que importa

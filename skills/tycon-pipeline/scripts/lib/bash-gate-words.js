@@ -642,8 +642,8 @@ const CORRE_ARCHIVO = /^(?:node|nodejs|python[0-9.]*|perl|ruby|bun|deno|tsx|ts-n
 // lo que el guion escribe se lee entero hasta este tamaño; más grande, cuenta si nombra una historia o una constancia
 const GUION_TOPE = 512 * 1024;
 const GUION_TOPE_DURO = 64 * 1024 * 1024;
-// el recorrido de los módulos locales: lo medido sobre los despachadores sin partir (marker.js, 127 módulos en 14
-// niveles) por dos. Lo que queda más allá no se corta callado: se juzga como un guion que no se lee entero
+// el recorrido de los módulos locales: hasta cuántos niveles, y cuántos archivos que no son los de main. Lo que queda más
+// allá no se corta callado: se juzga como un guion que no se lee entero
 const RECORRIDO_NIVELES = 28;
 const RECORRIDO_ARCHIVOS = 254;
 // lo que un comando puede hacerle leer al freno entre todos sus guiones y módulos (lo medido en los despachadores son
