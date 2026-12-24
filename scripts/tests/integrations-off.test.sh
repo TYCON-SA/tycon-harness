@@ -18,7 +18,8 @@
 #   · Control positivo (la contraprueba del propio test): con las llaves prendidas por variable, los siete hooks SÍ se
 #     registran y `az` SÍ es llamado. Si el instalador dejara de registrar todo, este bloque lo delata.
 # 🔴 Nada acá toca el HOME real ni escribe en agent-skills (se lee) — y se MIDE: al final, la raíz de agent-skills
-#    tiene que estar igual que al empezar. Sin la distinción,
+#    tiene que estar igual que al empezar (salvo las carpetas que otra prueba que corre a la vez arma ahí a propósito,
+#    las de scripts/tests/lib/repo-test-area.js). Sin la distinción,
 #    el instalador registraría clocki, engram y los avisos de nocturnos siempre, y refrescaría `az` con sólo tenerlo.
 # T32 SyncBloques_IntegracionRequerida, al final: un bloque del CLAUDE.md que requiere una integración se
 #    escribe sólo con ella prendida, y se quita al apagarla.
@@ -45,7 +46,13 @@ if [ -z "$SK_REPO" ] || [ ! -d "$SK_REPO/skills/tycon-pipeline" ]; then
   echo "integraciones: NO MEDIDO — agent-skills no está en esta máquina (TYCON_SKILLS_DIR o ~/.claude/agent-skills): el instalador aborta sin él"
   exit 1
 fi
-SK_ANTES="$(ls -A "$SK_REPO")"
+# Lo de la raíz de agent-skills, sin las carpetas que otras pruebas arman ahí a propósito (scripts/tests/lib/repo-test-area.js):
+# corriendo a la vez, ésta las veía aparecer y salía roja sin haber escrito nada. Cualquier otra cosa que aparezca se ve.
+AREAS="$RAIZ/scripts/tests/lib/repo-test-area.js"
+if ! SK_ANTES="$(node "$AREAS" list "$SK_REPO")"; then
+  echo "integraciones: NO MEDIDO — no pude leer la raíz de agent-skills ($SK_REPO)"
+  exit 1
+fi
 
 # ── los binarios de mentira: anotan y salen 0 ─────────────────────────────────────────────────────
 FAKEBIN="$T/bin"; mkdir -p "$FAKEBIN"
@@ -72,7 +79,7 @@ afuera() { # <casa> [VAR=val ...] -- <cmd...>   (exit code REAL, sin pipes sobre
   local extra=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do extra+=("$1"); shift; done; shift
   # USERPROFILE: en Windows, Node lee de ahí la carpeta de la persona, y no de HOME
   env -i HOME="$c" USERPROFILE="$c" PATH="$FAKEBIN:$PATH" TMPDIR="$T" LLAMADAS="$LLAMADAS" LANG="${LANG:-en_US.UTF-8}" \
-    TYCON_PROFILE=0 TYCON_THIRD_PARTY=0 TYCON_PARITY_BENCH_DIR="$T/parity-bench" TYCON_MAILBOX_JSON="$T/no-hay-llave.json" "${LOCAL_OFF[@]}" ${extra[@]+"${extra[@]}"} "$@"
+    TYCON_PROFILE=0 TYCON_THIRD_PARTY=0 TYCON_PARITY_BENCH_DIR="${TYCON_PARITY_BENCH_DIR:-$T/parity-bench}" TYCON_MAILBOX_JSON="$T/no-hay-llave.json" "${LOCAL_OFF[@]}" ${extra[@]+"${extra[@]}"} "$@"
 }
 # las rutas de settings.json, con `/`: en Windows el instalador de consola las escribe con `\\`, y un nombre con carpeta
 # no aparecería nunca (tampoco el de un gancho que no tenía que estar)
@@ -546,7 +553,14 @@ fi   # ── fin de los bloques: lo que sigue corre en todas las partes ──
 suite_parts_end
 
 # ── lo prometido en la cabecera: agent-skills se lee, no se escribe ────────────────────────────────
-SK_DESPUES="$(ls -A "$SK_REPO")"
+SK_DESPUES="$(node "$AREAS" list "$SK_REPO")" || SK_DESPUES="(no pude leer la raíz de agent-skills)"
+# la lista saltea sólo las carpetas de las pruebas: lo que escribe este test en la raíz se sigue viendo
+# 🔴 mutación: saltear todo lo que empieza con un punto, o leer la raíz sin la lista: este chequeo sale rojo
+JUGUETE_RAIZ="$T/raiz-de-juguete"; mkdir -p "$JUGUETE_RAIZ"
+mkdir "$JUGUETE_RAIZ/.prod-saved-a1b2c3" "$JUGUETE_RAIZ/.prod-guard-stale-content-d4e5f6" "$JUGUETE_RAIZ/.escrita-por-el-test" "$JUGUETE_RAIZ/escrita-tambien"
+VISTO="$(node "$AREAS" list "$JUGUETE_RAIZ" | tr '\n' ' ')"
+if [ "$VISTO" = ".escrita-por-el-test escrita-tambien " ]; then ok "la raíz se mira sin las carpetas de otras pruebas, y lo escrito por el test se ve"
+else no "la lista de la raíz: esperaba «.escrita-por-el-test escrita-tambien », vino «${VISTO}»"; fi
 if [ "$SK_ANTES" = "$SK_DESPUES" ]; then ok "agent-skills quedó como estaba: el test sólo lo lee"
 else no "el test escribió en agent-skills ($SK_REPO): $(diff <(echo "$SK_ANTES") <(echo "$SK_DESPUES") | grep '^[<>]' | tr '\n' ' ' | cut -c1-200)"; fi
 

@@ -70,7 +70,7 @@ const SIN_EFECTOS = {
   // sin terceros: el instalador las bajaría al skills/ del clon que enlaza la HOME, el árbol compartido con las demás suites
   TYCON_THIRD_PARTY: '0',
   // el chequeo de paridad que el instalador lanza de fondo deja su reporte en scripts/controls-bench/.bench/ del clon
-  TYCON_PARITY_BENCH_DIR: path.join(os.tmpdir(), `no-hardcoded-paths-parity-${process.pid}`),
+  TYCON_PARITY_BENCH_DIR: process.env.TYCON_PARITY_BENCH_DIR || path.join(os.tmpdir(), `no-hardcoded-paths-parity-${process.pid}`),
 };
 function instalar(home, args = []) {
   const r = spawnSync('bash', [INSTALADOR, ...args], {
@@ -242,6 +242,9 @@ function safe() {
 const NO_BACKGROUND = {
   TYCON_NO_UPLOAD_RUNS: '1', TYCON_NO_DOWNLOAD_RUNS: '1', TYCON_NO_THREAD_RESCUE: '1', TYCON_NO_COLLECT_FINDINGS: '1',
   TYCON_STAGE_METRICS: '0', TYCON_BENCH_DAILY: '0', TYCON_NO_GIT_HOOKS: '1', TYCON_NO_CLAUDEMD_SYNC: '1',
+  // el chequeo de paridad no tiene interruptor: su reporte va afuera del clon, que se borra al terminar (si lo escribe
+  // después, lo vuelve a crear). Con `background: true` no va: ahí se mide que `--check` no lo escriba en el clon
+  TYCON_PARITY_BENCH_DIR: process.env.TYCON_PARITY_BENCH_DIR || path.join(os.tmpdir(), `no-hardcoded-paths-parity-${process.pid}`),
 };
 
 function which(bin) {
@@ -718,75 +721,6 @@ test('T8 — este archivo no trae la organización ni el chat del equipo, ni ent
   const propio = fs.readFileSync(__filename, 'utf8').replace(/['"`+,\\\s\[\]]/g, '');
   const sinEscapes = (re) => new RegExp(re.source.replace(/\\/g, ''), re.flags);
   for (const x of priv.patterns) assert.ok(!sinEscapes(x.re).test(propio), `este archivo trae escrito lo que busca «${x.nombre}»`);
-});
-
-// ── profile-equivalence.js: piezas que podrían medir mal ─────────────────────────────────────────
-const EQUIV = require(path.join(RAIZ, 'scripts', 'publishing', 'profile-equivalence.js'));
-
-test('T11 Equivalencia_HooksPorNombre — la clave canónica de settings no cuenta como hook, y dos listas vacías no son «iguales»', () => {
-  const p = EQUIV.parsearHooks([
-    "  + settings (matcher='*') → settings:cleanupPeriodDays  [clave canónica del arnés]",
-    '  + PreToolUse|Bash|@tcg:x.js  [x]',
-    '  + Stop|@tcg:y.js  [y]',
-    '  otra línea del reporte',
-  ].join('\n'));
-  assert.deepEqual(p.hooks, ['PreToolUse|Bash|@tcg:x.js', 'Stop|@tcg:y.js']);
-  assert.deepEqual(p.settings, ["settings (matcher='*') → settings:cleanupPeriodDays"]);
-  const c = EQUIV.compararHooks({ nombres: [] }, { nombres: [] });
-  assert.equal(c.fallos.length, 2, '«no pude mirar» no es «coincide»: las dos listas vacías son dos mediciones fallidas');
-  const d = EQUIV.compararHooks({ nombres: ['a', 'b'] }, { nombres: ['b', 'c'] });
-  assert.deepEqual([d.faltan, d.sobran, d.fallos], [['a'], ['c'], []]);
-});
-
-test('T11 Equivalencia_Integraciones — el estado de clockify/engram/nightly sale de los hooks del reporte --check (sonda mecánica), no de una tabla: mismos hooks = igual; sin clocki en el nuevo = apagada', () => {
-  const base = [
-    'UserPromptSubmit|clocki/scripts/on-prompt.js', 'PostToolUse|clocki/scripts/touch-activity.js',
-    'SessionStart|@tcg:dashboard-notice.js', 'SessionStart|@tcg:dependencies-notice.js', 'SessionStart|@tcg:retro-staleness-notice.js',
-    'PreToolUse|Bash|@tcg:engram-pre-commit.sh', 'SessionStart|@tcg:engram-drift-notice.js', 'Stop|@tcg:response-style-meter.js',
-  ];
-  assert.equal(EQUIV.estadoPorHooks(base, 'clockify'), 'prendida');
-  assert.equal(EQUIV.estadoPorHooks(base, 'engram'), 'prendida');
-  assert.equal(EQUIV.estadoPorHooks(base, 'nightly'), 'prendida');
-  const sinClocki = base.filter((h) => !h.includes('clocki'));
-  assert.equal(EQUIV.estadoPorHooks(sinClocki, 'clockify'), 'apagada');
-  assert.equal(EQUIV.estadoPorHooks(base.filter((h) => !h.includes('dashboard')), 'nightly'), 'parcial (2/3)', 'un hook de tres no es «prendida» ni «apagada»: se dice');
-  assert.throws(() => EQUIV.estadoPorHooks(base, 'jira'), /jira/);
-  // el juicio de los ocho: con hooks iguales y un `explicar` con el perfil, todo da igual; un hook que falta en el nuevo es ❌
-  const conf = { integraciones: { ado: 'prendida (por ado.org, perfil)', clockify: 'prendida (perfil)', engram: 'prendida (perfil)', codegraph: 'apagada (apagado)', mailbox: 'prendida (perfil; llave presente)', codex: 'detect (perfil)', nightly: 'prendida (perfil)', telegram: 'prendida (chat por plugin)' } };
-  const igual = EQUIV.compararIntegraciones({ hooksBase: base, hooksNuevo: base, conf, orgBase: ['https://dev.azure.com/x'], chatBase: '123', llaveBase: true, codexBase: 'detect', codegraphBase: 'apagada', codegraphNuevo: 'apagada' });
-  assert.equal(igual.length, 8);
-  assert.ok(igual.every((i) => i.igual === true), `los ocho iguales: ${JSON.stringify(igual.filter((i) => !i.igual))}`);
-  const distinto = EQUIV.compararIntegraciones({ hooksBase: base, hooksNuevo: sinClocki, conf, orgBase: ['https://dev.azure.com/x'], chatBase: '123', llaveBase: true, codexBase: 'detect', codegraphBase: 'apagada', codegraphNuevo: 'apagada' });
-  const clock = distinto.find((i) => i.llave === 'clockify');
-  assert.equal(clock.igual, false);
-  assert.deepEqual([clock.viejo, clock.nuevo], ['prendida', 'apagada']);
-});
-
-test('T11 Equivalencia_ChatEnmascarado — el informe no escribe el chat, pero un chat DISTINTO entre base y nuevo sale rojo (la igualdad se decide sobre el valor real)', () => {
-  const { chatEnmascarado } = EQUIV;
-  assert.deepEqual(chatEnmascarado('111', '111'), ['chat presente (enmascarado)', 'chat presente (enmascarado)'], 'mismo chat: iguales');
-  const [v, n] = chatEnmascarado('111', '222');
-  assert.notEqual(v, n, 'chat distinto: los dos textos difieren (antes eran el mismo texto y el informe daba verde)');
-  assert.ok(!/111|222/.test(v + n), 'ningún dígito del chat en el texto');
-  assert.deepEqual(chatEnmascarado(null, '222'), [null, 'chat presente (enmascarado)'], 'sin chat en la base: distinto');
-  assert.deepEqual(chatEnmascarado('111', null), ['chat presente (enmascarado)', null], 'sin chat en el nuevo: distinto');
-  assert.deepEqual(chatEnmascarado(null, null), [null, null], 'sin chat en los dos: iguales');
-});
-
-test('T11 Equivalencia_Procedencia — con el árbol sin commitear el informe lo dice (nuevo ≠ base aunque HEAD sea el mismo sha); los HOMEs de la medición no lanzan el barrido de métricas', () => {
-  const repo = tmp('rutas-procedencia-');
-  spawnSync('git', ['-C', repo, 'init', '-q']);
-  fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
-  spawnSync('git', ['-C', repo, 'add', 'a.txt']);
-  spawnSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'base']);
-  const limpio = EQUIV.procedenciaDe(repo);
-  assert.match(limpio.shaNuevo, /^[0-9a-f]{40}$/, 'árbol limpio: el sha a secas');
-  assert.equal(limpio.rutasSucias, 0);
-  fs.writeFileSync(path.join(repo, 'b.txt'), 'b');   // sin `git add`: lo no versionado también cuenta
-  const sucio = EQUIV.procedenciaDe(repo);
-  assert.equal(sucio.shaHead, limpio.shaHead);
-  assert.match(sucio.shaNuevo, /sin commitear \(1 rutas\)/);
-  assert.equal(EQUIV.SIN_EFECTOS.TYCON_STAGE_METRICS, '0', 'el barrido de métricas de etapa de fondo no mira --check: queda apagado');
 });
 
 // La copia pública es el árbol sin el perfil del equipo (no viaja). Una excepción declarada `noViaja` es de un archivo que

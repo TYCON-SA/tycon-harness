@@ -1286,7 +1286,7 @@ function modeMismatchLines(opts, sid, problems) {
 
 /**
  * Las sesiones de fondo que arrancaron con la lista de agentes a medias (T-1510, scripts/lib/agents-loaded.js): un renglón
- * por sesión, una vez por lo que le falta, con el comando que lo arregla. Cuenta como faltante sólo el agente instalado
+ * por sesión, una vez por lo que le falta, con qué hacer: esperar, porque relanzarla la vuelve a cero (T-2169). Cuenta como faltante sólo el agente instalado
  * que otra sesión viva sí cargó: uno que no cargó ninguna (su archivo no sirve) no es una falla de esa sesión. La lectura
  * de cada conversación sigue desde donde quedó la anterior, anotada en `agents-loaded/<sesión>.json` de la carpeta de estado.
  */
@@ -1330,8 +1330,7 @@ function shortAgentLines(opts, sid, problems) {
     const name = label(m.s.name || m.sid.slice(0, 8));
     const shown = m.missing.slice(0, 3).join(', ');
     const more = m.missing.length > 3 ? ` y ${m.missing.length - 3} más` : '';
-    const id = m.s.jobId || m.sid.slice(0, 8);
-    return `Coordinación: ${name} arrancó con la lista de agentes a medias: le faltan ${m.missing.length} de los ${installed.length} instalados (${shown}${more}). No puede lanzar esos revisores, y no se completa sola: antes de su tanda de revisores o de su pase, parala y relanzala (coordination.js stop --name ${name} y después coordination.js relaunch --id ${id}).`;
+    return `Coordinación: ${name} arrancó con la lista de agentes a medias: le faltan ${m.missing.length} de los ${installed.length} instalados (${shown}${more}). Claude Code la completa sola al rato de arrancar, y relanzarla la vuelve a cero: no la relances. Que espere a tenerla entera para lanzar su tanda de revisores o su pase.`;
   });
 }
 
@@ -1372,6 +1371,9 @@ function status(opts = {}) {
   const now = opts.now == null ? Date.now() : Number(opts.now);
   const problems = [];
   const sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), problems, opts.noTranscripts ? null : path.join(claudeDir(home), 'projects'));
+  // sin la carpeta de las sesiones no se contó ninguna: `capCheck` no sabe si hay lugar. Un archivo suelto sí se sabe
+  let sessionsUnread = null;
+  try { fs.readdirSync(path.join(claudeDir(home), 'sessions')); } catch (e) { if (e.code !== 'ENOENT') sessionsUnread = `la carpeta de las sesiones (${e.code || e.message})`; }
   const markers = markersBySid(home, problems);
   const nameOf = (sid) => { const s = sessions.get(sid); return (s && s.name && label(s.name)) || label(String(sid).slice(0, 8)); };
   const working = [];
@@ -1387,7 +1389,10 @@ function status(opts = {}) {
   const turnProblems = [];
   const suites = suiteHolders(home, now, turnProblems);
   problems.push(...turnProblems);
-  const opened = recentOpened(home, now, problems);
+  // el registro de aperturas también cuenta: roto, las recién abiertas no se cuentan y anotar otra lo pisaría
+  const openedProblems = [];
+  const opened = recentOpened(home, now, openedProblems);
+  problems.push(...openedProblems);
   const justOpened = new Set(opened.map((o) => o.name));
   const alive = new Set();
   const aliveSids = new Set();
@@ -1474,8 +1479,8 @@ function status(opts = {}) {
     if (s.busy) {
       working.push({ session: nameOf(sid), sid, why: story || 'trabajando sin pipeline', since: s.statusAt });
       // dice que trabaja, pero no da un paso suyo hace una hora y no corre ningún agente: trabada sin que nadie se entere. Una
-      // retomada cuenta desde que arrancó (startedAt): su último paso puede ser de antes de retomarla. Con
-      // «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
+      // retomada cuenta desde que arrancó (startedAt) y la despertada por un mensaje desde que pasó a ocupada (statusAt): su
+      // último paso puede ser de antes. Con «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
       // pesada según el registro de turnos, ni la que tiene un comando de fondo que se mueve (T-1331): uno abierto con salida
       // o consolas activas hace menos de 15 min. Un archivo abierto huérfano no la calla
       let b = null;
@@ -1486,7 +1491,7 @@ function status(opts = {}) {
             ...(opts.tasksRoot !== undefined ? { tasksRoot: opts.tasksRoot } : {}) });
         } catch (e) { problems.push(`los comandos de fondo de ${nameOf(sid)} (${e.message})`); }
       }
-      if (s.status !== 'shell' && !corre) try { b = require('../lib/agent-silence.js').busySilence({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, startedAt: s.startedAt, silentMs: BUSY_SILENT_MS, agentMs: AGENT_SILENT_MS, readSteps: !opts.noTranscripts || opts.ownSteps === true }); } catch { b = null; }
+      if (s.status !== 'shell' && !corre) try { b = require('../lib/agent-silence.js').busySilence({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, startedAt: Math.max(Number(s.startedAt) || 0, Number(s.statusAt) || 0) || null, silentMs: BUSY_SILENT_MS, agentMs: AGENT_SILENT_MS, readSteps: !opts.noTranscripts || opts.ownSteps === true }); } catch { b = null; }
       if (b && Number.isFinite(b.minutos)) busySilent.push({ session: nameOf(sid), sid, ...b });
     }
     else if (justOpened.has(s.name)) working.push({ session: nameOf(sid), sid, why: 'recién abierta, todavía arrancando', since: (opened.find((o) => o.name === s.name) || {}).at || null });
@@ -1671,11 +1676,14 @@ function status(opts = {}) {
     retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts), orphans: orphansOf(opts),
     suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, passLong, gates, turnReserve, turnGrant, turnGrants,
     signatures, plansWaiting: planWaits, pendingDesignation,
-    unnamed, problems,
+    // sin la configuración entera el tope es el de fábrica, sin la carpeta de las sesiones no se contó ninguna y sin el
+    // registro de aperturas no se cuentan las recién abiertas: en los tres casos `capCheck` no sabe si hay lugar
+    unnamed, problems, countProblem: r.problem ? `el tope de sesiones (${label(r.problem, 160)})` : sessionsUnread || (openedProblems.length ? `el registro de aperturas (${label(openedProblems[0], 160)})` : null),
   };
 }
 
-const ORIGIN = { perfil: 'del perfil del equipo', maquina: 'de esta máquina', env: 'de una variable', 'sin-valor': 'de fábrica', auto: 'según la memoria de esta máquina' };
+// de dónde salió un tope, en palabras, y qué hacen `open` y el freno de sesiones con la cuenta del tope (`capCheck`)
+const { ORIGIN, unreadVerdict, reviewVerdict, maybeTaken } = require(path.join(__dirname, '..', 'lib', 'session-cap-verdict.js'));
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '?' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 const backgroundStalledLine = (b) => `${b.session} espera una tarea de fondo sin actividad hace ${b.minutes} min`;
@@ -4822,37 +4830,20 @@ function occupied(s, home) {
 
 /**
  * El tope, como lo cuentan `open` y el freno de sesiones (scripts/hooks/session-cap-guard.js): `{ atCap, working, cap,
- * problems }`. Lee las conversaciones, como `open`. Con `problems` no vacío el conteo no es confiable: cada uno decide.
+ * problems, countProblem }`. Lee las conversaciones, como `open`. Con `problems` no vacío el conteo puede quedar corto:
+ * `open` y el freno deciden con `unreadVerdict`.
  */
 function capCheck(opts = {}) {
   const s = status(opts);
   const used = occupied(s, opts.home || require('os').homedir());
   const atCap = used.count >= s.cap.value;
-  const out = { atCap, working: s.working, used: used.count, cap: s.cap, problems: s.problems, review: null, atReviewCap: false };
+  const out = { atCap, working: s.working, used: used.count, cap: s.cap, problems: s.problems, countProblem: s.countProblem || null, review: null, atReviewCap: false };
   // la cuenta de lo que espera revisión, de nuevo (nunca la foto) y sólo si el tope de sesiones deja abrir. Sus problemas
   // quedan en `review.problems`: no poder contarla nunca impide abrir
-  if (s.problems.length || atCap) return out;
+  if (atCap || out.countProblem) return out;
   out.review = opts.reviewLoad ? opts.reviewLoad() : RL.reviewLoadSync({ home: opts.home, env: opts.env || process.env });
   out.atReviewCap = RL.enElTope(out.review);
   return out;
-}
-
-/**
- * Qué hace `open` (y el freno de sesiones) con la cuenta de lo que espera revisión: `{ niega, nota }`. En el tope, en
- * freno niega con la línea; en aviso abre, con la línea y su renglón en `gates.log`. Debajo del tope, en freno, la nota
- * dice lo que no se pudo mirar: lo no medido no frena.
- */
-function reviewVerdict(c, { home, donde }) {
-  const r = c && c.review;
-  if (!r) return { niega: null, nota: null };
-  const linea = RL.lineaDeRevision(r, { origen: ORIGIN[r.tope.origin] || r.tope.origin });
-  if (c.atReviewCap) {
-    if (RL.MODO_TOPE_DE_REVISION === 'block') return { niega: `${linea}: no la abrí. Antes de abrir otra, cerrá o guardá algo`, nota: null };
-    try { RL.anotarAviso(stateDir(home), r, donde); } catch (_) { /* el renglón es para medir: sin él, la sesión se abre igual */ }
-    return { niega: null, nota: `Aviso: ${linea}; antes de abrir otra, cerrá o guardá algo.` };
-  }
-  const falta = RL.noMedidoEnPalabras(r);
-  return { niega: null, nota: falta && RL.MODO_TOPE_DE_REVISION === 'block' ? `Lo que espera revisión no llega al tope con lo contado (${falta}).` : null };
 }
 
 /** Anota una sesión recién abierta en `opened.json`, para que cuente hasta que escriba su archivo. Tira si no puede. */
@@ -4919,14 +4910,16 @@ function withJobStart(home, s) {
  */
 function pruneLaunched({ home, now, drop = null, sessions = null }) {
   const list = readLaunched(home);
-  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null)).values()].filter((s) => s.alive).map((s) => withJobStart(home, s));
+  const sinLeer = [];
+  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), sinLeer, null)).values()].filter((s) => s.alive).map((s) => withJobStart(home, s));
   const dropped = (r) => drop !== null && typeof r.name === 'string' && r.name === drop;
   // una viva con su nombre y su archivo de trabajo ilegible puede ser la relanzada de ese renglón: se guarda, ante la duda
   const quizas = (r, s) => s.jobUnreadable && typeof r.name === 'string' && listedName(r.name) === s.name;
   // la que cayó también lo guarda mientras el registro de fondo la nombra, para que el freno del cierre la vea (T-2191);
-  // sin poder leer las caídas (null) no se poda ningún renglón viejo
+  // sin poder leer las caídas (null) o alguna sesión (`sinLeer`: puede ser la viva de un renglón viejo, y open le
+  // repetiría el nombre) no se poda ningún renglón viejo; quien pasa `sessions` ya las leyó todas
   const caidas = (() => { try { return retiredLib().fallenJobs({ home, now }); } catch { return null; } })();
-  const cayo = (r) => caidas === null || (typeof r.name === 'string' && r.cwd && caidas.some((j) => listedName(j.name) === listedName(r.name) && realDir(j.cwd) === realDir(r.cwd)));
+  const cayo = (r) => caidas === null || sinLeer.length > 0 || (typeof r.name === 'string' && r.cwd && caidas.some((j) => listedName(j.name) === listedName(r.name) && realDir(j.cwd) === realDir(r.cwd)));
   const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s) || quizas(r, s)) || cayo(r)));
   if (keep.length !== list.length) writeJson(launchedFile(home), keep);
   return keep;
@@ -5271,10 +5264,14 @@ function openNow(opts) {
   if (isCodex(env) && !opts.launcher) return no('Codex no tiene cómo abrir una sesión de fondo: esa sesión la abre el dueño.');
   if (!auto && !NAME_RE.test(String(name))) return no('El nombre de la sesión va con letras, números, guion o guion bajo, sin espacios: no la abrí.');
   const s = capCheck({ ...opts, home, env, now });
-  // Sin leer todo no se sabe el tope ni qué nombres están tomados: no se abre a ciegas.
-  if (s.problems.length) return no(`No pude leer todo el estado de la máquina (${s.problems[0]}): no la abrí.`);
-  const live = [...sessionsBySid(path.join(claudeDir(home), 'sessions'), [], path.join(claudeDir(home), 'projects')).entries()].map(([sid, x]) => ({ ...x, sid })).filter((x) => x.alive);
+  // Sin el tope no se abre a ciegas. Lo demás que no se leyó no frena: va como aviso (los nombres se miran abajo)
+  const sinLeer = unreadVerdict(s);
+  if (sinLeer.niega) return no(`${sinLeer.niega}: no la abrí.`);
+  const leidas = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], path.join(claudeDir(home), 'projects'));
+  const live = [...leidas.entries()].map(([sid, x]) => ({ ...x, sid })).filter((x) => x.alive);
   const taken = new Set(live.filter((x) => x.name).map((x) => x.name));
+  let quizasTomado = new Set();
+  try { if (s.problems.length) quizasTomado = maybeTaken({ rows: readLaunched(home), sessions: [...leidas.values()].map((x) => withJobStart(home, x)), matches: launchedMatches, listed: listedName }); } catch (e) { return no(`No pude leer ${label(s.problems[0], 160)} ni el registro de las lanzadas (${label(e.message, 160)}): no sé qué nombres están tomados, no la abrí.`); }
   const openedProblems = [];
   for (const o of recentOpened(home, now, openedProblems)) taken.add(o.name);
   if (openedProblems.length) return no(`No pude saber qué sesiones se abrieron recién (${openedProblems[0]}): no la abrí.`);
@@ -5294,12 +5291,13 @@ function openNow(opts) {
       const main = mainOf(opts.repo);
       if (main) for (const n of names) if (fs.existsSync(`${main}--wt-${n}`)) taken.add(n);
     }
-    name = sessionNames.nextFree(names, taken);
+    name = sessionNames.nextFree(names, new Set([...taken, ...quizasTomado]));
     if (!name) return no('No quedó ningún nombre libre en la lista de esta máquina (coordination.session_names): no la abrí.');
     if (!NAME_RE.test(String(name))) return no(`«${name}», de coordination.session_names, no es un nombre de sesión (letras, números, guion o guion bajo, sin espacios): no la abrí.`);
   }
   // los nombres de las sesiones vivas llegan recortados: uno largo se compara recortado igual
   if (taken.has(name) || taken.has(listedName(name))) return no(`«${name}» ya lo usa otra sesión viva: no la abrí.`);
+  if (quizasTomado.has(listedName(name))) return no(`«${name}» puede estar tomado: lo abrió la coordinadora y no pude leer ${label(s.problems[0], 160)}, así que no sé si terminó. No la abrí: probá con otro nombre.`);
   if (!oneLine(task)) return no('Falta el encargo de la sesión: no la abrí.');
   // una tarea con prioridad que espera sesión va primero: en el tope no se corta a nadie, se dice
   const prioProblems = [];
@@ -5325,7 +5323,7 @@ function openNow(opts) {
   if (rev.niega) return no(rev.niega);
   const reclamo = awayClaimNotice(task);
   const conNota = (r) => {
-    const extra = [rev.nota, reclamo, huerfanas].filter(Boolean).join(' ');
+    const extra = [rev.nota, sinLeer.aviso, reclamo, huerfanas].filter(Boolean).join(' ');
     return extra ? { ...r, message: `${r.message} ${extra}` } : r;
   };
   if (cwd && opts.repo) return no('Va o la carpeta o el repo, no los dos: no la abrí.');
@@ -7063,7 +7061,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { closedText, shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
+module.exports = { closedText, shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, unreadVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
 

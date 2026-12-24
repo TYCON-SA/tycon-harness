@@ -1182,7 +1182,7 @@ function cmdAdhoc(sub, payloadJson) {
       const suspendido = viaPedida === 'delegacion' && !pasaElTope() && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(conLaRama.lista, riesgoDeLaLista) : null;
       const suspendida = viaPedida === 'delegacion' ? LISTA.suspensionRigeEnLaLista(conLaRama.lista) : null;
       if (suspendido) console.error(`marker.js adhoc set: ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: con el modo suspendido hasta el ${suspendido.hasta} lo abre la coordinadora por delegación (approvals.suspended_until del perfil del equipo)`);
-      // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto, varios temas o un motivo vago
+      // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto
       const deRiesgo = LISTA.negativaDelegada('riesgo-alto', riesgoDeLaLista ? `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana'}` : null, { suspendida: suspendido, delArnes });
       if (deRiesgo) return { codigo: 1, motivo: deRiesgo };
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
@@ -1190,8 +1190,6 @@ function cmdAdhoc(sub, payloadJson) {
         && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.delegadaDeFabrica('adhoc-lane');
       const negativa = LISTA.negativaDelegada('de-fabrica', LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica }), { suspendida: suspendido || suspendida, delArnes });
       if (negativa) return { codigo: 1, motivo: negativa };
-      const sinPersona = LISTA.negativaDelegada('motivo', LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null, { suspendida });
-      if (sinPersona) return { codigo: 1, motivo: sinPersona };
       // ampliar por delegación: la lista nueva contiene entera la firmada (una firmada con `d:` la contiene `D:`)
       const faltan = actual && Array.isArray(actual.allowedFiles) ? LISTA.faltanEnLaNueva(actual.allowedFiles, allowedFiles) : [];
       const sacaEntradas = LISTA.negativaDelegada('ampliar-sacando', faltan.length ? LISTA.textoDeAmpliar(faltan.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)), { harness: enElArnes() }) : null, { suspendida });
@@ -1398,6 +1396,7 @@ function cmdAdhoc(sub, payloadJson) {
     // (los archivos tocados, las rutas, las bases, la marca de riesgo, las constancias y la maqueta) no pasa a la otra
     const copiasReemplazadas = require('./adhoc-base.js').copiasQueSeReemplazan(existing, allowedFiles);
     const delMismoRepo = existing && !copiasReemplazadas ? existing : null;
+    const identidadDeAntes = delMismoRepo ? require('./adhoc-base.js').idDelCarril(delMismoRepo) : null;
     // lo hecho en la otra copia queda guardado, y lo guardado de esta copia vuelve (T-1284): valen por su huella
     const deVuelta = !delMismoRepo ? require('./adhoc-base.js').recuperarDeLaCopia(STATE_DIR, CARRIL, allowedFiles) : {};
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
@@ -1412,6 +1411,9 @@ function cmdAdhoc(sub, payloadJson) {
       allowedFiles,
       files: delMismoRepo ? (delMismoRepo.files || []) : (deVuelta.files || []),
       declaredAt: existing ? existing.declaredAt : nowIso(),
+      // ampliar o achicar la lista en la misma copia es el mismo trabajo: conserva quién es el carril, y lo que ya guardó
+      // sigue contando para sus revisores, su pase y su cupo (adhoc-base.js `idDelCarril`). Otra copia u otro carril, no
+      ...(identidadDeAntes ? { identidad: identidadDeAntes } : {}),
       lastTouch: nowIso(),
       // la carpeta de la lista (la de --repo, o la de la sesión destino), no la de quien lo pidió: `adhoc test --repo` y la
       // base del carril la leen (T-756). Quién lo pidió queda en adhoc.log

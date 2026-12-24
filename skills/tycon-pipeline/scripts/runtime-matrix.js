@@ -1437,16 +1437,8 @@ function lineasDeMedida(r) {
 
 // ---------------------------------------------------------------- imagen de pantalla
 
-/**
- * ¿Es este AC de pantalla? `@pantalla` en su texto: sí. `@sin-pantalla`: no. Sin marca, el de la story: en una story que
- * cablea interfaz todo AC es de pantalla, en una que no, ninguno. Con las dos marcas hay duda, y la duda es de pantalla.
- */
-function esDePantalla(acText, storyEsUi) {
-  const t = String(acText || '');
-  if (/@pantalla\b/i.test(t)) return true;
-  if (/@sin-pantalla\b/i.test(t)) return false;
-  return !!storyEsUi;
-}
+// ¿Es este AC de pantalla? La regla vive en lib/ui-signal.js, que también la usa: así ui-signal no carga la matriz.
+const { esDePantalla } = require(path.join(__dirname, 'lib', 'ui-signal.js'));
 
 /** Cómo sacar la imagen de un AC: lo que dicen el motivo de la matriz y el aviso de las stories ya en curso. */
 function comoSacarLaImagen(n) {

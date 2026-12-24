@@ -38,6 +38,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const ARNES = path.resolve(__dirname, '..', '..');
 const OUTPUT_FOLDER = '{project-root}/specs/planning-artifacts';
@@ -119,7 +120,7 @@ function uvCheckReal(harnessRoot) {
 
 const realpath = (p) => (fs.realpathSync.native || fs.realpathSync)(p);
 function gitTop(dir) {
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true });
+  const r = spawnGit(dir, ['rev-parse', '--show-toplevel'], { timeout: 'none' });
   if (r.status !== 0) return null;
   try { return realpath(r.stdout.trim()); } catch (_) { return null; }
 }
@@ -136,7 +137,7 @@ function samePath(a, b, platform = process.platform) {
 // Las entradas de `repo_group` de `.tycon/advisors.yaml` (o `.yml`) commiteado en HEAD: la lista en línea o la de guiones.
 function declaredGroup(repo) {
   for (const f of ['.tycon/advisors.yaml', '.tycon/advisors.yml']) {
-    const r = spawnSync('git', ['-C', repo, 'show', `HEAD:${f}`], { encoding: 'utf8', windowsHide: true });
+    const r = spawnGit(repo, ['show', `HEAD:${f}`], { timeout: 'none', maxBuffer: 1024 * 1024 });
     if (r.status !== 0) continue;
     const lineas = r.stdout.split(/\r?\n/);
     const i = lineas.findIndex((l) => /^repo_group\s*:/.test(l));

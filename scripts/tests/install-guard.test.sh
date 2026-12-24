@@ -61,6 +61,8 @@ medir(){ # $1 = vueltas · $2 = evento JSON · el ambiente se hereda
     ms.sort((a,b)=>a-b); console.log(ms[Math.floor((ms.length-1)/2)], ms[ms.length-1]);' "$1" "$2" "$SHIM" "$TMP"; }
 ok(){ echo "✅ instalar-freno: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ instalar-freno: $1"; fallos=$((fallos+1)); }
+# un laboratorio con perfil del equipo y sin mapa de nombres viejos lleva uno vacío: el instalador los exige juntos
+mapa_lab(){ [ -f "$1/scripts/lib/renames.json" ] || { [ ! -f "$1/team-profile.json" ] && [ ! -f "$1/perfil-equipo.json" ]; } || { mkdir -p "$1/scripts/lib"; printf '{ "retire_after": "2099-01-01", "entries": [] }\n' > "$1/scripts/lib/renames.json"; }; }
 
 # ── T11 · la declaración con una clave de más no entra ────────────────────────────────────────
 # Sin lint (o con lista NEGRA en vez de blanca), `usuario` pasa y la contraseña del
@@ -529,6 +531,7 @@ SH
       [ -f "$AQUI/$f" ] || continue
       mkdir -p "$HARNESS_T19/$(dirname "$f")"; cp "$AQUI/$f" "$HARNESS_T19/$f"
     done
+    mapa_lab "$HARNESS_T19"
     ( cd "$HARNESS_T19" && git init -q . && git remote add origin "https://dev.azure.com/lab-org/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     echo "⏭ instalar-freno: T19 corre sobre un clon de laboratorio con un origin de Azure DevOps inventado — el origin de este clon no es el repo en el que confía el instalador, por https (${ORIGIN_URL:-sin remoto}). Que ESTE clon sea instalable no se midió acá."
   fi
@@ -645,7 +648,7 @@ SH
     # el perfil del equipo de este árbol, con su nombre actual o el anterior
     PERFIL_AQUI=team-profile.json; [ -f "$AQUI/$PERFIL_AQUI" ] || PERFIL_AQUI=perfil-equipo.json
     for f in $(sed -n '/^ARCHIVOS=(/,/^)/p' "$INSTALADOR" | grep '^  scripts/') scripts/lib/renames.json; do mkdir -p "$FALSO/$(dirname "$f")"; cp "$AQUI/$f" "$FALSO/$f"; done
-    cp "$AQUI/$PERFIL_AQUI" "$FALSO/"
+    cp "$AQUI/$PERFIL_AQUI" "$FALSO/"; mapa_lab "$FALSO"
     ( cd "$FALSO" && git init -q . && git remote add origin "https://uno@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     rm -rf "$TMP/sys6"; mkdir -p "$TMP/sys6/Library/Application Support/ClaudeCode" "$TMP/sys6/opt"
     FIJADO6="$TMP/sys6/opt/tycon/production/trusted-origin.json"
@@ -1138,6 +1141,7 @@ if [ -f "$INSTALADOR" ]; then
     [ -f "$AQUI/$f" ] || continue
     mkdir -p "$ARNES30/$(dirname "$f")"; cp "$AQUI/$f" "$ARNES30/$f"
   done
+  mapa_lab "$ARNES30"
   # la versión bajada es un COMMIT de un repo que sirve el «GitHub» de juguete (scripts/tests/fixtures/toy-release-server.js):
   # el instalador le pregunta por el árbol del commit y por la punta publicada — lo único que el asistente no puede escribir
   # (el repo de git vive APARTE: ~/.tycon/harness no tiene .git — con uno el instalador la tomaría por un clon)
@@ -1994,6 +1998,7 @@ arma35(){
     [ -f "$AQUI/$f" ] || continue
     mkdir -p "$H35/$(dirname "$f")"; cp "$AQUI/$f" "$H35/$f"
   done
+  mapa_lab "$H35"
   rm -f "$H35/$GL35/$LECTOR35"
   ( cd "$H35" && git init -q . && git add -A && git -c user.email=t@example.com -c user.name=t commit -qm base \
       && git remote add origin "https://dev.azure.com/lab-org/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1

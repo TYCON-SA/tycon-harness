@@ -893,18 +893,22 @@ test('T8f Status_UnreadableFolders_AreProblems @story-8.122 @ac-8: la carpeta de
   } finally { fs.chmodSync(codex, 0o755); fs.chmodSync(active, 0o755); }
 });
 
-test('T29c Open_UnreadableState_Refuses @story-8.122 @ac-29: con la configuración o una sesión ilegible no abre (no sabe el tope ni los nombres)', () => {
+test('T29c Open_UnreadableState @story-8.122 @ac-29: con la configuración ilegible no abre (no sabe el tope); con otro archivo ilegible y lugar, abre y lo avisa', () => {
   const t = toy();
   fs.writeFileSync(path.join(t.home, '.claude', 'tycon.json'), '{roto');
   const a = open(t, { name: 'n1', task: 'algo', launcher: launcher(t) });
   assert.strictEqual(a.ok, false, a.message);
+  assert.match(a.message, /no pude leer el tope de sesiones/);
   assert.match(a.message, /no la abrí/);
+  assert.strictEqual(launched(t), null);
+  // decisión 44: un archivo de sesión ilegible no es el tope; con lugar abre, y el aviso dice que la cuenta puede quedar corta
   const u = toy();
   fs.writeFileSync(path.join(u.home, '.claude', 'sessions', 'rota.json'), '{roto');
   const b = open(u, { name: 'n1', task: 'algo', launcher: launcher(u) });
-  assert.strictEqual(b.ok, false, b.message);
-  assert.strictEqual(launched(t), null);
-  assert.strictEqual(launched(u), null);
+  assert.strictEqual(b.ok, true, b.message);
+  assert.match(b.message, /rota\.json/);
+  assert.match(b.message, /puede quedar corta/);
+  assert.notStrictEqual(launched(u), null);
 });
 
 test('T10h Signature_BrokenFiles_SaySo @story-8.122 @ac-10: con la configuración o el registro roto lo dice, no tira ni confunde con «sin carpeta»', () => {
@@ -5228,6 +5232,18 @@ test('T-Oauto2 OwnerNext_DuenoAusente_AvisaSegunAwayNotify', () => {
   }
   // con el dueño presente, el valor no cambia nada: el cuadro va
   assert.match(C.ownerNextText(r, 's-coord', null, null, 'never'), /AskUserQuestion/);
+});
+
+test('T98h Status_RecienDespertadaPorUnMensaje_NoSaleTrabada @ficha-T-2239', () => {
+  // 🔴 mutación: contar desde su último paso y no desde que pasó a ocupada (la que esperaba un click y le llegó un mensaje
+  // sale «¿trabada?» en el mismo segundo en que despierta)
+  const t = toy();
+  session(t, 's-desperto', 'Desperto', { status: 'busy', statusUpdatedAt: mins(1) });
+  conversacionQuieta(t, 's-desperto', { minutos: 106 });
+  session(t, 's-trabada', 'Trabada', { status: 'busy', statusUpdatedAt: mins(106) });
+  conversacionQuieta(t, 's-trabada', { minutos: 106 });
+  const s = C.status(t.opts);
+  assert.deepStrictEqual(s.busySilent.map((b) => b.session), ['Trabada']);
 });
 
 // ── T-731: las fichas de una sesión parada quedan sin dueño y a la vista ────────────────────────────────────────────────

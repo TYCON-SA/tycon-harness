@@ -29,7 +29,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../../lib/clean-git-env.js');
 const ORG = require('../../lib/org-config.js');
 const RP = require('../../lib/repo-proposal.js');
 const MKC = require('../../metrics/mailbox-key-check.js');
@@ -83,7 +83,7 @@ function leer(dir, rel, indice = null) {
     if (typeof oid !== 'string' || !/^[0-9a-f]{40,64}$/.test(oid)) return { estado: 'ilegible', motivo: M('config.copiaSinVersion', { rel }) };
     return { estado: 'leido', texto, oid };
   }
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', `HEAD:${rel}`], { encoding: 'utf8', windowsHide: true });
+  const r = spawnGit(dir, ['rev-parse', `HEAD:${rel}`], { timeout: 'none' });
   // lo que el sitio acaba de dejar en main y el clon todavía no bajó (`escrito` de sources.js) difiere de HEAD, o no está
   // en HEAD: su versión es la de los bytes del archivo, como la calcularía git. El clon del sitio no tiene otros cambios
   // (cada bajada hace `reset --hard` y `clean`)

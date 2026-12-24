@@ -255,6 +255,37 @@ test('T42 SuiteParts_RealSuites_AllPartsRegisteredAndUnderLimit — cada suite p
   }
 });
 
+// Las suites partidas de la carpeta de tycon-pipeline, con su propio suite-parts.json: que cada parte exista, sea la línea
+// de siempre y esté en suites.json. Sin pesos: las partes de esa carpeta no tienen los suyos en la validación ni en la
+// noche, y eso va aparte (T-2249).
+const PIPE_TESTS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests');
+const pipelineContext = () => ({
+  ...realContext(),
+  dir: PIPE_TESTS,
+  registry: JSON.parse(fs.readFileSync(path.join(PIPE_TESTS, 'suite-parts.json'), 'utf8')),
+  entries: [...(LIST.diarias || []), ...(LIST.semanales || [])]
+    .filter((e) => e && e.raiz === 'agent-skills' && /^tycon-pipeline\/scripts\/tests\/[^/]+$/.test(e.ruta))
+    .map((e) => ({ ...e, name: path.basename(e.ruta) })),
+  weights: null,
+});
+
+test('T42 SuiteParts_PipelineSuites_AllPartsRegistered @ficha-T-2246 — en tycon-pipeline, cada suite partida tiene sus partes 1 a N, con la línea de siempre y en suites.json', () => {
+  const { layoutProblems } = require(LIB_JS);
+  const ctx = pipelineContext();
+  assert.ok(Object.keys(ctx.registry.suites).length > 0, 'la carpeta de tycon-pipeline trae suites partidas: sin ninguna, esta prueba no mide nada');
+  const problems = layoutProblems(ctx);
+  assert.deepStrictEqual(problems, [], problems.join('\n'));
+});
+
+test('T42 — rojo previo @ficha-T-2246: en tycon-pipeline, una parte que se registra y no existe no la corre nadie', () => {
+  const { layoutProblems } = require(LIB_JS);
+  const ctx = pipelineContext();
+  const [base, spec] = Object.entries(ctx.registry.suites)[0];
+  ctx.registry = { ...ctx.registry, suites: { ...ctx.registry.suites, [base]: { ...spec, parts: spec.parts + 1 } } };
+  const falta = base.replace(/\.test\.js$/, `.p${spec.parts + 1}.test.js`);
+  assert.ok(layoutProblems(ctx).includes(`${falta} no existe`), `${falta}: la parte de más no se ve`);
+});
+
 // Que el lector LLEGUE al entero no alcanza si el selector no lo usa. Con el selector de
 // verdad sobre este repo: un cambio en el archivo entero de cada suite partida corre TODAS sus partes.
 test('T42 — con el selector de verdad, editar el archivo entero de cada suite partida corre todas sus partes', () => {

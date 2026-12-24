@@ -53,7 +53,7 @@ done
 # Sin skills de terceros y con el reporte de paridad en su carpeta: el instalador no escribe en skills/ ni en
 # scripts/controls-bench/.bench/ del árbol, que las suites que corren a la vez leen.
 ISOLATED=(env -u CLAUDE_CODE_PLUGIN_DIRS TYCON_CODEX=0 TYCON_BENCH_DAILY=0 TYCON_STAGE_METRICS=0 CODEX_HOME="$T/codex-home"
-  TYCON_THIRD_PARTY=0 TYCON_PARITY_BENCH_DIR="$T/bench")
+  TYCON_THIRD_PARTY=0 TYCON_PARITY_BENCH_DIR="${TYCON_PARITY_BENCH_DIR:-$T/bench}")
 run() { TYCON_SETTINGS_PATH="$1" "${ISOLATED[@]}" bash "$INST" "${@:2}"; }   # <settings> [args] → el instalador; exit code real
 
 # Los hooks que miran comandos, en su evento (los de agent-skills por su ruta dentro de skills/).

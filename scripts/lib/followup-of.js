@@ -1,10 +1,14 @@
 'use strict';
 /**
- * followup-of.js — LA lectura del bloque `followup_of:` y del vocabulario de causas del reproceso.
+ * followup-of.js — LA lectura de los enlaces entre historias (`followup_of:` y `followed_up_by:`) y del vocabulario
+ * de causas del reproceso.
  *
  * ── POR QUÉ EXISTE ───────────────────────────────────────────────────────────────────────────
- * La lectura vive acá y la importan `lint-story-frontmatter.js` y `metrics/sdlc-stage-metrics.js`: con una copia en
- * cada uno, un defecto se arregla dos veces y se olvida una. Cuatro trampas que esta lectura cubre:
+ * La lectura vive acá y la importan `lint-story-frontmatter.js`, `metrics/sdlc-stage-metrics.js`, la herramienta de
+ * enlaces (`tools/tycon-backfill-followups.js`) y el gancho que avisa al crear una historia
+ * (`skills/tycon-story-followup-link/scripts/on-story-create.js`), con la búsqueda de la madre y la comprobación del
+ * enlace de vuelta: con una copia en cada uno, un defecto se arregla dos veces y se olvida una. Cuatro trampas que
+ * esta lectura cubre:
  *
  *   · una lista YAML **sin indentar** (`-` en la columna 0, estilo válido) tiene que reconocerse: si el
  *       bloque se acota con `after.search(/^\S/m)`, ese regex encuentra el PROPIO guion del primer
@@ -21,12 +25,13 @@
  *   · `typeof j.causes === 'object'` acepta un **array**, y `Object.keys()` de un array devuelve
  *       los índices `"0","1","2"` — que pasarían por vocabulario, en verde.
  *
- * Es 0-deps y no toca disco salvo en `leerCausas`.
+ * Es 0-deps: git va por la función única del arnés (`clean-git-env.js`, su vecina), y el buscador de historias lo
+ * pasa quien llama. Toca disco sólo en `leerCausas`, `naceAhora` y la búsqueda de la madre.
  */
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('./clean-git-env.js');
 
 // ── El bloque `followup_of:` ──────────────────────────────────────────────────────────────────
 
@@ -50,16 +55,18 @@ function cuerpoBloque(after) {
   return m ? after.slice(0, m.index) : after;
 }
 
-/** `{inline, cuerpo}` del bloque `followup_of:`, o `null` si la clave no está. */
-function bloqueFollowupOf(fm) {
+/** `{inline, cuerpo}` del bloque de la clave (`followup_of` o `followed_up_by`), o `null` si la clave no está. */
+function bloqueDe(fm, clave) {
   // `exec` para tener `m.index` REAL — `indexOf(m[0])` encuentra la PRIMERA aparición del texto,
   // que puede ser otra.
-  const m = /^followup_of:[ \t]*(.*)$/m.exec(String(fm || ''));
+  const m = new RegExp(`^${clave}:[ \\t]*(.*)$`, 'm').exec(String(fm || ''));
   if (!m) return null;
   const inline = sinComentario(m[1]);
   const after = String(fm).slice(m.index + m[0].length);
   return { inline, cuerpo: inline || cuerpoBloque(after) };
 }
+
+const bloqueFollowupOf = (fm) => bloqueDe(fm, 'followup_of');
 
 /**
  * ¿La story declara `followup_of:` NO vacío? Inline (`[x]`) o bloque con al menos un `- item`,
@@ -90,22 +97,120 @@ const sinComillas = (x) => String(x).trim().replace(/^["']|["']$/g, '').trim();
  * el medidor: ese archivo hace `require` de `sdlc-stage-metrics.js`.
  */
 function idsDeFollowupOf(fm) {
-  const b = bloqueFollowupOf(fm);
-  if (!b || !tieneFollowupOf(fm)) return [];
-  let ids;
+  if (!tieneFollowupOf(fm)) return [];
+  return [...new Set(listaDeEnlaces(fm, 'followup_of').map((e) => e.id))];
+}
+
+/** El valor de un escalar: entre comillas, lo de adentro (un `#` adentro es texto); sin comillas, hasta el comentario. */
+function valorEscalar(s) {
+  const t = String(s == null ? '' : s).trim();
+  const m = /^(["'])(.*)\1(?:[ \t]+#.*)?$/.exec(t);
+  return m ? m[2].trim() : sinComentario(t);
+}
+
+/**
+ * Los enlaces que declara la clave (`followup_of` o `followed_up_by`), en orden: `[{id, type?, summary?, date?}]`.
+ * Inline (`[a, b]` o un escalar) o en bloque, con cada item como `- id: x` (con `type:`, `summary:` y `date:` en
+ * cualquier orden) o `- x`, indentado o no. Un item sin id, o con el nulo de YAML, no cuenta. Lista vacía si la clave
+ * no está o no declara ninguno.
+ */
+function listaDeEnlaces(fm, clave) {
+  const b = bloqueDe(fm, clave);
+  if (!b || b.inline === '[]') return [];
+  let items;
   if (b.inline) {
     const dentro = b.inline.startsWith('[') ? b.inline.replace(/^\[|\]$/g, '') : b.inline;
-    ids = dentro.split(',').map(sinComillas);
+    items = dentro.split(',').map((x) => ({ id: sinComillas(x) }));
   } else {
-    // un item por guion; dentro del item, la clave `id:` (en cualquier renglón del item) o el escalar suelto
-    ids = b.cuerpo.split(/^[ \t]*-(?=[ \t]|$)/m).slice(1).map((item) => {
-      const conClave = /(?:^|\n)[ \t]*id:[ \t]*([^\n]*)/.exec(item);
-      if (conClave) return sinComillas(sinComentario(conClave[1]));
+    // un item por guion; dentro del item, cada clave en cualquier renglón del item, o el escalar suelto como id
+    items = b.cuerpo.split(/^[ \t]*-(?=[ \t]|$)/m).slice(1).map((item) => {
+      const valor = (k) => {
+        const m = new RegExp(`(?:^|\\n)[ \\t]*${k}:[ \\t]*([^\\n]*)`).exec(item);
+        return m ? valorEscalar(m[1]) : null;
+      };
       const escalar = sinComentario(item.split('\n')[0]);
-      return /^[\w.-]+[ \t]*:/.test(escalar) ? '' : sinComillas(escalar);
+      // el id con la limpieza de siempre (sin comentario, después sin comillas): una comilla sin cerrar no lo cambia
+      const conClave = /(?:^|\n)[ \t]*id:[ \t]*([^\n]*)/.exec(item);
+      const id = conClave ? sinComillas(sinComentario(conClave[1].trim())) : null;
+      const e = { id: id !== null ? id : (/^[\w.-]+[ \t]*:/.test(escalar) ? '' : sinComillas(escalar)) };
+      for (const k of ['type', 'summary', 'date']) { const v = valor(k); if (v) e[k] = v; }
+      return e;
     });
   }
-  return [...new Set(ids.filter((x) => !esNuloYaml(x)))];
+  return items.filter((e) => !esNuloYaml(e.id));
+}
+
+// ── La historia madre y el enlace de vuelta ───────────────────────────────────────────────────
+
+/** `{fm, cuerpo, texto}` de una historia: el frontmatter tiene que abrir el archivo (tras un BOM posible). `null` si no. */
+function partesDeHistoria(contenido) {
+  if (!contenido) return null;
+  const texto = String(contenido).replace(/^\uFEFF/, '');
+  if (!texto.startsWith('---')) return null;
+  const fin = texto.indexOf('\n---', 3);
+  if (fin < 0) return null;
+  return { fm: texto.slice(3, fin), cuerpo: texto.slice(fin + 4), texto };
+}
+
+/** Un escalar de primer nivel del frontmatter (`story:`, `title:`…), sin las comillas dobles. `null` si no está. */
+function escalarDe(fm, clave) {
+  const m = String(fm || '').match(new RegExp(`^${clave}:\\s*"?([^"\\n]+?)"?\\s*$`, 'm'));
+  return m ? m[1].trim() : null;
+}
+
+function leer(abs) { try { return fs.readFileSync(abs, 'utf8'); } catch { return null; } }
+
+/** Los `.md` sueltos de una carpeta que declaran `story:`, como `[{id, path}]`, en el orden del disco. */
+function historiasSueltas(carpeta) {
+  let nombres = [];
+  try { nombres = fs.readdirSync(carpeta).filter((f) => f.endsWith('.md')); } catch { return []; }
+  const historias = [];
+  for (const f of nombres) {
+    const abs = path.join(carpeta, f);
+    const partes = partesDeHistoria(leer(abs));
+    const id = partes && escalarDe(partes.fm, 'story');
+    if (id) historias.push({ id, path: abs });
+  }
+  return historias;
+}
+
+/**
+ * Las historias bajo `raiz`: `{historias: [{id, path}], avisos, esId}`. Con el buscador de historias del pipeline
+ * (`story-discovery.js`, que pasa quien llama: vive con las skills), todas las de abajo, en cualquier carpeta, y
+ * `esId` dice si un id tiene forma de número de historia con el criterio del repo (`configRoot`). Sin buscador, sólo
+ * los `.md` sueltos de `raiz`, y vale todo id de una sola palabra (una ruta o un texto suelto no). `budgetMs` es el
+ * tiempo del buscador; sin él, el suyo de siempre.
+ */
+function historiasBajo(raiz, buscador, configRoot, budgetMs) {
+  if (!buscador) return { historias: historiasSueltas(raiz), avisos: [], esId: (id) => /^[\w.-]+$/.test(id) };
+  const r = buscador.discoverStories(raiz, { configRoot: configRoot || buscador.findRepoRoot(raiz) || raiz, budgetMs, cache: false });
+  const patron = r.config && r.config.idPattern;
+  return { historias: r.stories.map((s) => ({ id: s.id, path: s.path })), avisos: r.warnings, esId: (id) => buscador.isWorkStoryId(id, patron) };
+}
+
+/**
+ * Las madres que declara una hija: `{donde, encontradas: [{id, path, item}], noEncontradas: [id]}`, en el orden de
+ * `items`. Con buscador se busca en todo el repo de la hija y sólo cuentan los ids con forma de número de historia (una
+ * ruta o un texto suelto en el campo no es una madre: queda callado). Sin buscador, sólo en la carpeta de la hija.
+ */
+function buscarMadres(rutaHija, items, buscador) {
+  const donde = (buscador && buscador.findRepoRoot(rutaHija)) || path.dirname(rutaHija);
+  const { historias, esId } = historiasBajo(donde, buscador);
+  const porId = new Map();
+  for (const h of historias) if (!porId.has(h.id)) porId.set(h.id, h.path);
+  const encontradas = [];
+  const noEncontradas = [];
+  for (const item of items) {
+    if (!esId(item.id)) continue;
+    const p = porId.get(item.id);
+    if (p) encontradas.push({ id: item.id, path: p, item }); else noEncontradas.push(item.id);
+  }
+  return { donde, encontradas, noEncontradas };
+}
+
+/** ¿La madre ya declara en `followed_up_by:` el enlace de vuelta a la hija? */
+function tieneEnlaceDeVuelta(fmMadre, idHija) {
+  return listaDeEnlaces(fmMadre, 'followed_up_by').some((e) => e.id === idHija);
 }
 
 // ── El vocabulario de causas ──────────────────────────────────────────────────────────────────
@@ -166,10 +271,7 @@ function leerCausas(ruta) {
 function naceAhora(abs, storyId) {
   const dir = path.dirname(abs);
   const archivo = path.basename(abs);
-  const git = (args, cwd) => execFileSync('git', args, {
-    windowsHide: true,
-    cwd: cwd || dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000,
-  });
+  const git = (args, cwd) => gitOrThrow(cwd || dir, args, { timeout: 5000, maxBuffer: 1024 * 1024 });
   // ¿Esta revisión ya conoce la story, por su archivo (2) o por su `story:` (3)? `null` = no se pudo saber.
   // Sin revisión, las preguntas van a HEAD con las mismas llamadas de siempre.
   const laConoce = (rev) => {
@@ -229,4 +331,7 @@ function cabezasDelMerge(git, dir) {
   return raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 }
 
-module.exports = { tieneFollowupOf, tiposDeFollowupOf, idsDeFollowupOf, leerCausas, naceAhora, sinComentario, cuerpoBloque };
+module.exports = {
+  tieneFollowupOf, tiposDeFollowupOf, idsDeFollowupOf, leerCausas, naceAhora, sinComentario, cuerpoBloque,
+  listaDeEnlaces, partesDeHistoria, escalarDe, historiasBajo, buscarMadres, tieneEnlaceDeVuelta,
+};

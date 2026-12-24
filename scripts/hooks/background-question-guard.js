@@ -38,6 +38,8 @@
  *           tal cual, o que use otra etiqueta. Con el código, niega también la opción de aprobar con algo agregado
  *           («(Recommended)»): la firma compara las opciones letra por letra. Un agregado sin palabras fuera de paréntesis
  *           no la hace otra etiqueta; otras etiquetas, aunque aprueben («Aprobado», «Sí, aprobar el plan»), pasan.
+ *           El sello de una decisión del dueño (`(decisión … · sesión …)` al final, owner-decisions.js) cuenta como el
+ *           código: lo lee la misma pieza que lo arma, y si no carga, el cuadro se niega como antes (T-2170).
  *
  * Toda pregunta, no sólo la de firma: una pregunta libre de la sesión también le llegaba a la persona por una pestaña que
  * no mira. ExitPlanMode no: es la salida del modo plan, y negarla dejaría a la sesión encerrada ahí.
@@ -111,6 +113,10 @@ const SELLO = /\bfirma ([\w:.-]+) · sesi[oó]n ([\w-]+) · c[oó]digo [\w-]+/;
 // el código de un cuadro que aprueba: el de una firma o el de un pedido de permiso (signature-list.js cuadroDePermiso)
 const CODIGO_DEL_GUION = /\b(?:firma|permiso) [\w:.-]+ · sesi[oó]n [\w-]+ · c[oó]digo [\w-]+/;
 const NOMBRE = 'background-question-guard';
+// ¿La pregunta termina en el sello de una decisión del dueño? Con la pieza de las decisiones; sin ella, no
+function conSelloDeDecision(pregunta) {
+  try { return Boolean(require('../lib/owner-decisions.js').selloDeLaPregunta(pregunta)); } catch { return false; }
+}
 
 // La regla de rutas del pipeline, al usarla y si está: este hook viaja suelto, y sin ella el evento queda como viene y
 // las rutas se escriben con «/» a mano, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo que falta
@@ -176,7 +182,7 @@ function decidirAprobacionSinCodigo(input, home) {
     .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/\s+/g, ' ');
   const esLaDeAprobar = (label) => typeof label === 'string' && nucleo(label) === nucleo(aprueba);
   const deAprobar = (q) => (q && Array.isArray(q.options) ? q.options.filter((o) => o && esLaDeAprobar(o.label)) : []);
-  if (qs.some((q) => deAprobar(q).length && !CODIGO_DEL_GUION.test(String(q.question || '')))) return { decision: 'deny', reason: SIN_CODIGO };
+  if (qs.some((q) => deAprobar(q).length && !(CODIGO_DEL_GUION.test(String(q.question || '')) || conSelloDeDecision(String(q.question || ''))))) return { decision: 'deny', reason: SIN_CODIGO };
   if (qs.some((q) => deAprobar(q).some((o) => o.label !== aprueba))) return { decision: 'deny', reason: CON_AGREGADO };
   return null;
 }
