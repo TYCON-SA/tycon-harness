@@ -572,6 +572,18 @@ test('T29b ReposDelArnes_ConDosCopiasDeTrabajo_ConYSinLaExtension', () => {
   // primera lectura sale 128; esto mide la conducta, no cuál de las lecturas falla)
   g(publico.d, 'config', '--local', 'extensions.worktreeConfig', 'quizas');
   assert.match(String(no([publico.d])), /git no contestó en tycon-harness/, 'la extensión ilegible');
+  // y cada lectura nueva por su lado, en un repo que git abre bien: si git no contesta la de la extensión, o la de la
+  // copia con la extensión prendida, va a la persona (no se toma como «sin extensión» ni como «sin nada en la copia»)
+  const CGE = require('../lib/clean-git-env.js');
+  const runGit = CGE.runGit;
+  const fallaSi = (cual) => { CGE.runGit = (d, a, o) => (cual(a) ? { status: 128, raw: '', error: null } : runGit(d, a, o)); };
+  try {
+    fallaSi((a) => a.includes('extensions.worktreeConfig'));
+    assert.match(String(no([perfil.d])), /git no contestó en harness-team-profile/, 'git no contesta la extensión');
+    fallaSi((a) => a.includes('--worktree'));
+    assert.match(String(no([perfil.d])), /git no contestó en harness-team-profile/, 'git no contesta la configuración de la copia');
+  } finally { CGE.runGit = runGit; }
+  assert.strictEqual(no([perfil.d]), null, 'con git de vuelta, sigue siendo del arnés');
 });
 
 /** La tabla que contesta este árbol, con el freno entero: el trámite y su cupo, y después la delegación con quién firma.
