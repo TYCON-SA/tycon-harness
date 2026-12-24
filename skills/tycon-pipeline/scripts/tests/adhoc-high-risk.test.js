@@ -1136,10 +1136,10 @@ test('T27 SondaDeSubagentePorConsola_NoEntraAlCarril_ElCodigoSi', () => {
   const conAtajo = (command) => bash.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 's27', cwd: dir, tool_input: { command }, ...subagente }, { stateDir: state, installedRoots: [] });
   const cuantos = () => (leerCarril(state, 's27').files || []).length;
   let n = cuantos();
-  conAtajo(`cat > ${atajo}/../colado.js <<'EOF'\nx\nEOF`);
+  conAtajo(`cat > '${atajo}/../colado.js' <<'EOF'\nx\nEOF`);
   assert.equal(cuantos(), n + 1, 'un `..` no exime');
   n = cuantos();
-  conAtajo(`ln -s ${path.join(dir, 'src')} ${lab}/nuevo && cat > ${lab}/nuevo/otro.js <<'EOF'\nx\nEOF`);
+  conAtajo(`ln -s '${path.join(dir, 'src')}' '${lab}/nuevo' && cat > '${lab}/nuevo/otro.js' <<'EOF'\nx\nEOF`);
   assert.equal(cuantos(), n + 1, 'un enlace creado en el mismo comando no exime');
   assert.equal(require(ON_EDIT).esSondaDeSubagente(subagente, `${atajo}/../colado.js`, 's27', state), false, 'el criterio tampoco exime un `..`');
   // el código que un subagente escribe por consola dentro del repo del carril se sigue anotando
