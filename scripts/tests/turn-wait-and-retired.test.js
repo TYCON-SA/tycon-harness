@@ -638,9 +638,20 @@ function owMemoriaHijo(raiz, casaBase, vueltasPedidas) {
   const confirmada = OA.coordinadoraConfirmada;
   let vueltas = -1;
   const heap = [];
+  // cuántas veces la espera dejó correr el bucle de eventos: una que no cede no suma nunca
+  let cedidas = 0;
+  let vivo = true;
+  const tic = () => { cedidas += 1; if (vivo) setImmediate(tic); };
+  setImmediate(tic);
+  // cada 25 vueltas, la memoria después de juntar la basura y las veces que cedió hasta ahí
+  const limpio = [];
+  const cedidasEn = [];
   // cada vuelta pregunta una vez quién es la coordinadora: ahí se mide, y tras las vueltas pedidas deja de serlo
   OA.coordinadoraConfirmada = (casa, o = {}) => {
-    if (vueltas >= 0) heap.push(process.memoryUsage().heapUsed);
+    if (vueltas >= 0) {
+      heap.push(process.memoryUsage().heapUsed);
+      if (vueltas % 25 === 0) { global.gc(); limpio.push(process.memoryUsage().heapUsed); cedidasEn.push(cedidas); }
+    }
     vueltas += 1;
     return vueltas > vueltasPedidas ? null : confirmada(casa, { arnes, ...o });
   };
@@ -648,7 +659,8 @@ function owMemoriaHijo(raiz, casaBase, vueltasPedidas) {
   C.ownerWaitOnce(opts);
   vueltas = 0;
   Promise.resolve(C.ownerWait(opts)).then((r) => {
-    process.stdout.write(JSON.stringify({ heap, fin: r.text }));
+    vivo = false;
+    process.stdout.write(JSON.stringify({ heap, limpio, cedidasEn, fin: r.text }));
   });
 }
 
@@ -659,23 +671,25 @@ test('OwnerWait_MilesDeVueltas_LaMemoriaNoCrece', () => {
   // vueltas mucho más lentas sin cambiar lo que se mide
   const env = { ...process.env, HOME: path.join(casa, 'home'), USERPROFILE: path.join(casa, 'home'), TMPDIR: casa, TYCON_HOME: '' };
   delete env.NODE_V8_COVERAGE;
-  const r = spawnSync(process.execPath, ['-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 1500)`, ROOT, casa], {
+  const r = spawnSync(process.execPath, ['--expose-gc', '-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 1500)`, ROOT, casa], {
     encoding: 'utf8', timeout: 120000, env,
   });
   assert.strictEqual(r.status, 0, r.stderr);
-  const { heap, fin } = JSON.parse(r.stdout);
+  const { heap, limpio, cedidasEn, fin } = JSON.parse(r.stdout);
   assert.match(fin, /ya no es la coordinadora confirmada/, 'terminó por las vueltas pedidas, no por una novedad');
   assert.ok(heap.length >= 1500, `midió ${heap.length} vueltas`);
-  // las primeras 500 vueltas son el arranque: cargar y compilar las piezas sube la memoria una vez, y a veces termina
-  // pasada la vuelta 400 (medido en T-2191). De las 1000 que siguen, la primera quinta parte contra la última. Se compara
-  // lo más bajo de cada parte, lo que queda después de juntar la basura: el promedio depende de cuándo la junta node (en
-  // Windows, más tarde) y subía sin que nada quedara retenido. Una espera que no cede, o algo retenido en cada vuelta,
-  // sube también lo más bajo
-  const medidas = heap.slice(500);
+  // La memoria se mide después de juntar la basura a mano (cada 25 vueltas): sin eso la prueba mide la basura que node
+  // todavía no juntó, que en Windows junta más tarde. Juntarla a mano taparía una espera que no cede al bucle de eventos,
+  // así que eso se mide aparte, con las veces que el bucle corrió. Las primeras 500 vueltas (20 medidas) son el arranque:
+  // cargar y compilar las piezas sube la memoria una vez. De lo que sigue, lo más bajo de la primera quinta parte contra
+  // lo más bajo de la última
+  const medidas = limpio.slice(20);
   const quinto = Math.floor(medidas.length / 5);
   const minimo = (xs) => Math.min(...xs) / 1048576;
   const crecio = minimo(medidas.slice(-quinto)) - minimo(medidas.slice(0, quinto));
-  assert.ok(crecio < 4, `la memoria de JavaScript que queda tras juntar la basura creció ${crecio.toFixed(1)} MB entre la primera y la última parte de las vueltas`);
+  assert.ok(crecio < 0.5, `la memoria de JavaScript que queda tras juntar la basura creció ${crecio.toFixed(2)} MB entre la primera y la última parte de las vueltas`);
+  const cedio = cedidasEn[cedidasEn.length - 1] - cedidasEn[19];
+  assert.ok(cedio >= 100, `la espera cedió al bucle de eventos ${cedio} veces en 1000 vueltas: no cede`);
 });
 
 // T-1458: una sesión nombró el turno en su espera con palabras sueltas (o lo pidió sólo por mensaje): no estaba en la
