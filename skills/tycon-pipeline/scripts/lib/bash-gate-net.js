@@ -97,7 +97,8 @@ const textoDeUnaEntradaRota = (cruda) => String(cruda || '').replace(/\\[nrt]/g,
 // si esa carpeta no se puede saber. Lo conecta él al cargar esta parte, antes de cargar las otras; las partes sólo
 // corren dentro del freno, así que sin él no hay a quién decírselo.
 let registro = null;
-function usarRegistro(f) { registro = f; }
+// `siFalta`: sólo si nadie lo conectó (quien usa una parte sin el despachador no pisa el registro del despachador)
+function usarRegistro(f, { siFalta = false } = {}) { if (!siFalta || !registro) registro = f; }
 function logHookError(...a) { if (registro) registro(...a); }
 
 // Los que crean un archivo vacío (o una tubería) con el nombre que les dan: las opciones que llevan un valor (lo que leen,

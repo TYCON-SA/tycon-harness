@@ -117,3 +117,64 @@ test('T5 ValidatorRecord_RutaComoLaNombraElAgente: absoluta, relativa al repo, c
   conversacion('t5e', [...escritura('w1'), validador('v1', 'Validar specs/story-4.2-cbu-de-los-gestores.md.bak'), resultado('v1', 'limpio')]);
   assert.equal(consulta('t5e').hay, false);
 });
+
+// Los destinos de un comando salen de una parte del freno de escrituras (lib/bash-gate-scripts.js), sin cargar el freno
+// entero (on-bash-write-gate.js). Lo que daba cargarlo se conserva: el registro de lo que sus partes atrapan y callan, y
+// el motivo cuando falta una parte. Cada caso corre en un proceso propio, con una casa de prueba.
+const { spawnSync } = require('child_process');
+const LIB = path.join(__dirname, '..', 'lib');
+const GATE = path.join(__dirname, '..', 'on-bash-write-gate.js');
+const { casaDePrueba } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js'));
+function inChild(code) {
+  const casa = casaDePrueba('vrec-hijo');
+  try {
+    const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env: casa.env, timeout: 30000, windowsHide: true });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  } finally { casa.limpiar(); }
+}
+// lo que una falla callada deja en el registro de la casa: el primer renglón, sin la hora
+const LOGGED = `const net = require(${JSON.stringify(path.join(LIB, 'bash-gate-net.js'))});
+net.logHookError(new Error('falla de prueba'));
+const sd = require(${JSON.stringify(path.join(LIB, 'state-dir.js'))}).stateDir(require('os').homedir());
+let logged = null; try { logged = require('fs').readFileSync(require('path').join(sd, 'hook-errors.log'), 'utf8').split('\\n')[0].replace(/^\\[[^\\]]+\\]/, '[hora]'); } catch (_) { logged = null; }`;
+
+test('T6 ValidatorRecord_DestinosSinElFreno: cargado solo, da los destinos sin cargar el freno entero', () => {
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(HOME, 'cwd-')));
+  const r = inChild(`const vr = require(${JSON.stringify(path.join(LIB, 'validator-record.js'))});
+const out = vr.escritosPorTerminal('echo x > a.txt', ${JSON.stringify(cwd)});
+process.stdout.write(JSON.stringify({ out, gate: Object.keys(require.cache).includes(${JSON.stringify(GATE)}) }));`);
+  assert.deepStrictEqual(r.out, [path.join(cwd, 'a.txt')]);
+  assert.strictEqual(r.gate, false, 'el freno entero no se carga');
+});
+
+test('T7 ValidatorRecord_FallaCallada_MismoRegistroQueElFreno: lo que una parte calla queda en hook-errors.log, igual que con el freno', () => {
+  const viaRecord = inChild(`require(${JSON.stringify(path.join(LIB, 'validator-record.js'))}).escritosPorTerminal('true', process.cwd());
+${LOGGED}
+process.stdout.write(JSON.stringify({ logged }));`);
+  const viaGate = inChild(`require(${JSON.stringify(GATE)});
+${LOGGED}
+process.stdout.write(JSON.stringify({ logged }));`);
+  assert.match(String(viaGate.logged), /^\[hora\] on-bash-write-gate falla atrapada: Error: falla de prueba$/, 'el renglón del freno');
+  assert.strictEqual(viaRecord.logged, viaGate.logged, 'el mismo renglón por los dos caminos');
+});
+
+test('T8 ValidatorRecord_RegistroDelFreno_NoLoPisa: si el freno ya conectó su registro, queda el suyo', () => {
+  const r = inChild(`const seen = []; require(${JSON.stringify(path.join(LIB, 'bash-gate-net.js'))}).usarRegistro((e) => seen.push(e.message));
+require(${JSON.stringify(path.join(LIB, 'validator-record.js'))}).escritosPorTerminal('true', process.cwd());
+${LOGGED}
+process.stdout.write(JSON.stringify({ seen, logged }));`);
+  assert.deepStrictEqual(r.seen, ['falla de prueba']);
+  assert.strictEqual(r.logged, null, 'no escribió por su cuenta');
+});
+
+test('T9 ValidatorRecord_FaltaUnaParte_MismoMotivoQueElFreno: «reinstalá el arnés», como al cargar el freno', () => {
+  const copy = path.join(fs.mkdtempSync(path.join(HOME, 'arbol-')), 'scripts');
+  const scripts = path.join(__dirname, '..');
+  fs.cpSync(scripts, copy, { recursive: true, filter: (s) => !/[\\/]tests([\\/]|$)/.test(s.slice(scripts.length)) && path.basename(s) !== 'bash-gate-scripts.js' });
+  const reason = (code) => inChild(`let reason = null; try { ${code} } catch (e) { reason = e.message; } process.stdout.write(JSON.stringify({ reason }));`).reason;
+  const viaRecord = reason(`require(${JSON.stringify(path.join(copy, 'lib', 'validator-record.js'))}).escritosPorTerminal('echo x > a.txt', process.cwd());`);
+  const viaGate = reason(`require(${JSON.stringify(path.join(copy, 'on-bash-write-gate.js'))});`);
+  assert.match(String(viaGate), /reinstalá el arnés/);
+  assert.strictEqual(viaRecord, viaGate);
+});
