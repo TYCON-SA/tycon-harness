@@ -2220,7 +2220,7 @@ if [[ "$CMD" == *git* ]] && { [[ "$CMD" == *reset* || "$CMD" == *stash* || "$CMD
       ask_rules discards-work-unread ok bash "${_c6_out%%$'\n'*}"
     fi
   else
-    # sin la pieza (o sin node) la tabla dice pasar: ask_rules lo sabe también sin node (_SG_PASS_WITHOUT_TABLE, arriba)
+    # sin la pieza (o sin node) la tabla dice pasar, y la pregunta a la tabla lo sabe también sin node (_SG_PASS_WITHOUT_TABLE, arriba)
     ask_rules discards-work missing
     constancia GIT-C6 sin-lector
   fi
