@@ -734,8 +734,9 @@ ask_rules() {
     stop) if [[ -n "$_regla" && -n "$_motivo" ]]; then block "$_regla" "$_motivo" "$_alt"; fi ;;
   esac
   # la única celda que pasa aunque no haya tabla: GIT-C6 sin su lector pasa y lo anota, también sin node (una prueba
-  # compara esta lista con las celdas `pass` de la tabla)
-  [[ " $_SG_PASS_WITHOUT_TABLE " == *" $1:${2:-ok} "* ]] && return 0
+  # compara esta lista con las celdas `pass` de la tabla). Sólo cuando no hubo regla (sin node, sin tabla, sin la
+  # fila): una fila con su regla pero rota, frena
+  [[ -z "$_regla" && " $_SG_PASS_WITHOUT_TABLE " == *" $1:${2:-ok} "* ]] && return 0
   block "RULES-C1" "El reglamento de los frenos no dio una respuesta clara para «$1»${_motivo:+ (${_motivo})}. Lo que no se pudo mirar no pasa callado." \
     "Reinstalá el arnés (/tycon-harness dice si quedó bien instalado)."
 }

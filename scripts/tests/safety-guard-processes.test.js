@@ -381,6 +381,9 @@ test('T10 Rules_SecretsAndGitTableDecides @decision-91 — cambiar la fila cambi
   // GIT-C6 sin su lector: la celda «missing» manda
   const frena = arbol(t, { [GIT_C6]: null, 'scripts/lib/command-rules.json': tablaCon2((r) => (r.fact === 'discards-work' ? { missing: 'stop' } : {})) });
   assert.equal(llamarEn(frena, L, C.repo, 'Bash', 'git reset --hard').code, 2, 'con «stop» en la celda del lector ausente, frena');
+  // una fila rota que contesta (frenar, sin motivo) no cae en la lista de lo que pasa sin tabla: frena con el cartel corto
+  const rota = arbol(t, { [GIT_C6]: null, 'scripts/lib/command-rules.json': tablaCon2((r) => (r.fact === 'discards-work' ? { missing: 'stop', why: '' } : {})) });
+  assert.match(llamarEn(rota, L, C.repo, 'Bash', 'git reset --hard').err, /BLOCK \[RULES-C1\]/, 'la fila rota frena');
 });
 
 // 🔴 Falla con: un gancho que deja pasar secretos o git cuando no puede preguntarle a la tabla, o GIT-C6 sin lector que frena.
