@@ -935,6 +935,8 @@ test('T8d BootstrapLock_FixedCopy_UsesProgramLockJs @T-2237 — en la copia fija
   for (const name of ['tycon-home.js', 'state.js', 'lock.js']) program[name] = fs.readFileSync(path.join(MODULES, name), 'utf8');
   const { boot, programDir } = fixedBootstrapFor(home, program);
   const fixedLock = require(path.join(programDir, 'lock.js'));
+  // otro lock.js al lado del lanzador: manda el del programa, como con tycon-home.js
+  fs.writeFileSync(path.join(programDir, '..', '..', 'lock.js'), 'module.exports = { mkdirExclusive() { return true; } };\n');
   const choice = boot.lockMkdir();
   assert.strictEqual(choice.from, 'lock.js', `el lanzador de la copia fija no usa el mkdir de lock.js: ${choice.from}`);
   assert.strictEqual(choice.fn, fixedLock.mkdirExclusive, 'el lanzador de la copia fija no usa el lock.js de su programa');

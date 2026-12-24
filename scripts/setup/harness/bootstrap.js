@@ -17,7 +17,7 @@
 //   3. Resuelve el lugar del arnés (placePath de tycon-home.js) y, si no resuelve, el nombre viejo (legacyPlacePath);
 //      ninguno → sale 1. Comprueba que exista <tree>/scripts/setup/harness.js (si no → sale 1).
 //      Los dos nombres van ESCRITOS acá (copia declarada en scripts/tests/fixtures/harness-place-names.json): esta copia
-//      no carga nada del árbol, tampoco scripts/setup/harness/place.js.
+//      no depende del árbol, tampoco de scripts/setup/harness/place.js.
 //   4. Lanza `node <tree>/scripts/setup/harness.js <argv, o startup>` con el mismo PATH y devuelve su exit code.
 //   `rollback` y `uninstall` van ANTES de todo esto por `program/harness.js` de esta misma carpeta —la copia
 //   del programa que pasó la salud—: no dependen de que el árbol arranque ni de que exista.
@@ -44,7 +44,7 @@ const { spawnSync } = require('child_process');
 const HOME = os.homedir();
 // Dónde vive el estado: una máquina sin Claude Code vive entera en la casa propia del arnés, y su
 // estado es `~/.tycon/state` (o `TYCON_HOME/state`). La regla es la de scripts/setup/harness/tycon-home.js —si esa
-// carpeta existe, es ésa; si no, la de siempre—, ESCRITA acá: esta copia no carga nada del árbol.
+// carpeta existe, es ésa; si no, la de siempre—, ESCRITA acá: esta copia no depende del árbol.
 const OWN_HOME = process.env.TYCON_HOME && path.isAbsolute(process.env.TYCON_HOME) ? process.env.TYCON_HOME : path.join(HOME, '.tycon');
 const OWN_STATE = path.join(OWN_HOME, 'state');
 const livesInOwnHome = (() => { try { return fs.statSync(OWN_STATE).isDirectory(); } catch (_) { return false; } })();
@@ -132,7 +132,7 @@ function lockOwner() {
 }
 /**
  * ¿El dueño del candado ya no existe? El mismo criterio que lock.js, escrito acá porque esta copia no
- * carga nada del árbol: sólo en esta máquina (el formato sin máquina es de ésta) y sólo con `ESRCH`.
+ * depende del árbol: sólo en esta máquina (el formato sin máquina es de ésta) y sólo con `ESRCH`.
  */
 function lockOwnerDead() {
   const o = lockOwner();
@@ -301,7 +301,7 @@ function repairRelease() {
 /**
  * El Node con que se lanza harness.js: el propio del arnés, `<casa>/node/current`, sólo si
  * `--version` contesta `v<n>` con n ≥ 20 en menos de 5 s; si no (no está, no arranca, se cuelga), el que corre esta copia. Un `current` roto nunca hace caer la línea al respaldo, que volvería atrás una versión sana. La ruta es la
- * regla de scripts/setup/harness/tycon-home.js#harnessNode ESCRITA acá (esta copia no carga nada del árbol; copia
+ * regla de scripts/setup/harness/tycon-home.js#harnessNode ESCRITA acá (esta copia no depende del árbol; copia
  * declarada en scripts/tests/fixtures/harness-node-copies.json). TYCON_HARNESS_NODE=0 lo apaga.
  */
 function harnessNodeOr(fallback) {
