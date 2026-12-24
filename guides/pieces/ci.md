@@ -194,11 +194,11 @@ _scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + el atajo del co
 
 **Qué es:** La CI del repo público en un guion que cualquiera corre en su máquina, más `scripts/ci/check-public-workflow.js`, que verifica la forma exacta del `ci.yml`. La ejecución termina en un job estable llamado `public-ci`.
 
-**Por qué existe:** El repo público acepta cambios de desconocidos y la CI no puede ser una lista de comandos sin prueba. No corta en el primer rojo, y un paso que no pudo correr es rojo. El commit que sólo suma la constancia del dueño no repite lo que ya salió verde sobre el mismo código: corre la firma y lo que mira los commits, y la cola corre todo. Si main avanzó entre las dos ejecuciones, lo que se saltea no se repite sobre la mezcla nueva en el pedido: es a propósito, porque la cola lo corre todo contra el main de ese momento.
+**Por qué existe:** El repo público acepta cambios de desconocidos y la CI no puede ser una lista de comandos sin prueba. No corta en el primer rojo, y un paso que no pudo correr es rojo.
 
 **Quién la usa:** El workflow `ci.yml` de la copia, la prueba nocturna y quien contribuye.
 
-**Dónde se prueba:** `scripts/tests/public-ci.test.sh`, `scripts/tests/ci-fast-path.test.js`, `scripts/tests/code-scanning-workflow.test.js`
+**Dónde se prueba:** `scripts/tests/public-ci.test.sh`, `scripts/tests/ci-fast-path.test.js`
 
 **Guía:** [mirror-publishing.md](../maintaining/mirror-publishing.md)
 
@@ -354,7 +354,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 ## scripts/tools/test-changed.js
 
-**Qué es:** «Probá lo que toqué»: las suites de lo tocado, elegidas como en la CI de un pedido y corridas por el corredor portable con un presupuesto de tiempo, más el banco de los guiones tocados y las reglas del repo. En el camino corto avisa además si a un freno que trae la rama le falta su caso de Windows. Sale con el código real.
+**Qué es:** «Probá lo que toqué»: las suites de lo tocado, elegidas como en la CI de un pedido y corridas por el corredor portable con un presupuesto de tiempo, más el banco de los guiones tocados y las reglas del repo. Sale con el código real.
 
 **Por qué existe:** El primer aviso de un rojo llegaba entre 30 y 70 minutos después de la edición.
 

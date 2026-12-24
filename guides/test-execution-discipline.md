@@ -175,6 +175,12 @@ sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frena
   segundo y sin cambiar el resultado, si a un freno que trae la rama le falta su caso de Windows en el banco: en la CI
   del pedido eso es rojo.
 
+- **El commit que sólo suma la constancia del dueño, en la CI del pedido.** Si la punta anterior salió entera en verde,
+  no repite lo que ya salió verde sobre el mismo código: el banco de la base hereda su verde, `checks` corre la firma y
+  lo que mira los commits, y el análisis de calidad no corre otra vez. Ante cualquier duda corre todo. Si main avanzó
+  entre las dos ejecuciones, lo que se saltea no se repite sobre la mezcla nueva: es a propósito, porque la cola de
+  merge lo corre todo contra el main de ese momento.
+
 - **Cuántas a la vez.** El portón (`test-gate.sh`) y las portables corren `min(núcleos menos dos, núcleos menos la
   carga de 1 min)` suites a la vez, nunca menos de cuatro (o de núcleos menos dos en una máquina chica). La carga se mide
   antes de lanzar la primera: es la de los demás. Dos núcleos quedan para la persona, que sigue usando la máquina; con la

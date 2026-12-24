@@ -194,11 +194,11 @@ _scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + the connector's
 
 **What it is:** The public repo's CI in a script anyone can run on their machine, plus `scripts/ci/check-public-workflow.js`, which checks the exact shape of `ci.yml`. The run ends in a stable job called `public-ci`.
 
-**Why it exists:** The public repo accepts changes from strangers, and the CI cannot be an untested list of commands. It does not stop at the first red, and a step that could not run is red. The commit that only adds the owner's signature record does not repeat what already passed on the same code: it runs the signature and what looks at the commits, and the queue runs everything. If main moved between the two runs, what is skipped is not repeated on the new merge in the pull request: that is on purpose, because the queue runs it all against main as it is then.
+**Why it exists:** The public repo accepts changes from strangers, and the CI cannot be an untested list of commands. It does not stop at the first red, and a step that could not run is red.
 
 **Who uses it:** The copy's `ci.yml` workflow, the nightly test and whoever contributes.
 
-**Where it is tested:** `scripts/tests/public-ci.test.sh`, `scripts/tests/ci-fast-path.test.js`, `scripts/tests/code-scanning-workflow.test.js`
+**Where it is tested:** `scripts/tests/public-ci.test.sh`, `scripts/tests/ci-fast-path.test.js`
 
 **Guide:** [mirror-publishing.md](../maintaining/mirror-publishing.md)
 
@@ -354,7 +354,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 ## scripts/tools/test-changed.js
 
-**What it is:** "Test what I touched": the suites of what changed, picked as a pull request's CI does and run through the portable runner within a time budget, plus the bench of the touched scripts and the repo rules. On the short path it also warns when a brake the branch brings has no Windows case. It exits with the real code.
+**What it is:** "Test what I touched": the suites of what changed, picked as a pull request's CI does and run through the portable runner within a time budget, plus the bench of the touched scripts and the repo rules. It exits with the real code.
 
 **Why it exists:** The first warning of a red arrived 30 to 70 minutes after the edit.
 
