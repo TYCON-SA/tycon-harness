@@ -235,9 +235,10 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   const message = `Lanzás ${que} sin el turno de tarea pesada de esta máquina. ${quien.length ? `Lo tiene: ${quien.join(' · ')}.` : 'Nadie lo tiene, pero la coordinadora no te lo dio.'} `
     + (wide ? 'Tu turno de sesión es para tus tandas de pruebas, no para un pase: el pase va con la reserva. ' : '')
     + (secondPlace ? `Tu «arrancá» es el segundo lugar para una ejecución grande, no para un pase: al lado de la reserva, el pase va con el pase extra (heavy-turn.js extra-pass --to ${sid}). ` : '')
-    + (enFila ? 'Quedaste en la fila del turno: cuando se libere, la coordinadora te lo reserva y te avisa; lanzalo entonces, directo, sin take. '
-      : `Pedile a la coordinadora la reserva para lanzarlo (heavy-turn.js reserve --for "<qué>" --to ${sid}) y, cuando te la dé, lanzalo directo, sin take. `)
-    + 'Varios pases a la vez dejan la máquina sin procesos.'
+    + 'Varios pases a la vez dejan la máquina sin procesos.\n'
+    // la salida en su propio renglón: el banco de los frenos la busca ahí (clasificarCartel)
+    + (enFila ? 'Cómo seguir: esperá el aviso de la coordinadora. Quedaste en la fila del turno: cuando se libere, la coordinadora te lo reserva y te avisa; lanzalo entonces, directo, sin take.'
+      : `Pedile a la coordinadora la reserva para lanzarlo (heavy-turn.js reserve --for "<qué>" --to ${sid}) y, cuando te la dé, lanzalo directo, sin take.`)
     + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
   return { status: modo === 'block' ? 'freno' : 'aviso', message };
 }
