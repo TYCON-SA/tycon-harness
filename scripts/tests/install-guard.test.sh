@@ -290,6 +290,36 @@ if [ -f "$SHIM" ]; then
   rc="$(cat "$TMP/medido-rc")"
   if [ "$rc" = 2 ] && [ "${ms:-99999}" -lt 4000 ] && grep -q "se quedó sin tiempo" "$TMP/medido-err" && ! grep -q "Killed" "$TMP/medido-err"; then ok "T33u · una entrada que no se cierra no retiene al reloj (${ms} ms), y el cartel sale limpio"
   else no "T33u · con la entrada abierta salió $rc en ${ms:-?} ms (esperaba 2 por tiempo en < 4000 ms, sin «Killed») — err: $(head -c 160 "$TMP/medido-err")"; fi
+
+  # T33y · el corte por tiempo deja anotado en qué paso estaba y cómo estaba la máquina: el próximo caso trae su causa.
+  # Con el freno colgado, el paso es el freno (node arrancó y no contestó).
+  rc="$(colgado '{"tool_name":"Bash","tool_input":{"command":"ls"}}')"
+  n="$(FAKE_HOME="$COLG_CASA" fake_home_count hook-errors.log 'el último paso: el freno (node arrancó y no contestó); la máquina: ' 2>/dev/null)"
+  if [ "$rc" = 2 ] && [ "${n:-0}" -gt 0 ]; then ok "T33y · el corte con el freno colgado anota «el último paso: el freno» y cómo estaba la máquina"
+  else no "T33y · el corte salió $rc y el registro no dice el paso del freno ni la máquina ($n)"; fi
+  # T33w · con la entrada que no se cierra, el paso es leer la entrada
+  # la casa se arma en una subshell: fake_home_create cambia HOME, y el resto de la suite sigue con la suya
+  CASA_W="$TMP/casa-33w"; ( fake_home_create "$CASA_W" >/dev/null 2>&1 )
+  HOME="$CASA_W" TYCON_PROD_ROOT="$COLG" TYCON_PROD_SHIM_TIMEOUT=2 cronometrar 'bash "$SHIM_T" < <(printf "%s" "$EV_T"; exec 2>/dev/null; sleep 8)' >/dev/null
+  n="$(FAKE_HOME="$CASA_W" fake_home_count hook-errors.log 'el último paso: leer la entrada del comando' 2>/dev/null)"
+  if [ "$(cat "$TMP/medido-rc")" = 2 ] && [ "${n:-0}" -gt 0 ]; then ok "T33w · el corte con la entrada abierta anota «el último paso: leer la entrada del comando»"
+  else no "T33w · con la entrada abierta el registro no dice el paso ($n) — err: $(head -c 160 "$TMP/medido-err")"; fi
+  # T33x · el cartel manda reintentar desde la sesión y no pasarle el comando a la persona
+  if grep -q "desde la sesión" "$TMP/colg-err" && grep -q "No se lo pases a la persona" "$TMP/colg-err"; then ok "T33x · el cartel del corte pide reintentar desde la sesión y no pasarle el comando a la persona"
+  else no "T33x · el cartel del corte no pide reintentar desde la sesión: $(head -c 200 "$TMP/colg-err")"; fi
+fi
+
+# T33z · el paso de la huella se nombra también donde shasum es un guion de perl (macOS): sin la máquina instalada,
+# corre en todas. Se carga sólo la función del lanzador y se le da un trabajo cuyo hijo es perl.
+if command -v perl >/dev/null 2>&1 && command -v pgrep >/dev/null 2>&1; then
+  sed -n '/^donde_estaba() {/,/^}/p' "$SHIM" > "$TMP/donde.sh"
+  paso_perl="$( . "$TMP/donde.sh"; bash -c 'perl -e "sleep 3"; :' & pid=$!; sleep 0.5; donde_estaba; kill "$pid" 2>/dev/null )"
+  case "$paso_perl" in
+    *"calcular la huella"*) ok "T33z · con la huella calculada por perl, el registro nombra el paso de la huella" ;;
+    *) no "T33z · con la huella calculada por perl, el paso salió: $paso_perl" ;;
+  esac
+else
+  echo "⏭ instalar-freno: NO MEDIDO — T33z: sin perl o sin pgrep en esta máquina"
 fi
 
 # T33l–T33s · la verificación del intérprete por sus datos, el reloj que la cubre y la medición con carga. Cada caso

@@ -646,7 +646,7 @@ Y cinco más, propios de leer los nombres como el shell:
   terminal hasta reinstalar.
 - **Si el freno no contesta a tiempo, o se cae con un error propio, frena TODO comando**, nombre bases
   o no: el freno juzga también lo que un comando ejecuta por dentro (un guion, `bash -c`, un heredoc), y
-  eso el lanzador no lo ve. El lanzador tiene un reloj de 7 s para todo su trabajo, y el hook tiene un
+  eso el lanzador no lo ve. El lanzador tiene un reloj de 14 s para todo su trabajo, y el hook tiene un
   tope de 30 s en la configuración administrada: más del doble, para que el lanzador siempre conteste
   antes.
 - 🔴 **Si el lanzador no contesta en 30 s, lo matan o no arranca, el comando no corre.** Vale desde
@@ -654,7 +654,7 @@ Y cinco más, propios de leer los nombres como el shell:
   Con una versión anterior la opción no hace nada: Claude Code corta al lanzador y el comando corre igual.
   Cada corte queda contado: la revisión nocturna de las ejecuciones cuenta cada hook que se pasó de tiempo.
 - 🔴 **En Codex el freno corre sin `onFailure`.** Con el freno instalado, Codex lo lanza por el mismo lanzador que
-  Claude Code (`/opt/tycon/node-shim.sh`): si el freno no contesta a los 7 s, el lanzador frena. Sin el freno
+  Claude Code (`/opt/tycon/node-shim.sh`): si el freno no contesta a los 14 s, el lanzador frena. Sin el freno
   instalado, Codex lo llama directo (`node …/prod-access-guard.js`), sin ese reloj; si el freno se cae o se cuelga, el
   comando corre. Y Codex no tiene la opción de frenar cuando el propio lanzador falla. En Claude Code esos fallos frenan.
 - **Un freno colgado no se corta desde adentro.** El reloj propio del freno no interrumpe una expresión regular ni un
@@ -705,8 +705,9 @@ El mensaje dice el motivo y el camino correcto. Los dos casos normales:
   define un nombre que se quedaría con la puerta, y el freno no puede descartar que sea de esta sesión. Borrá ese
   snapshot (la ruta va en el mensaje) si sabés que es viejo, o abrí una sesión nueva.
 - **«el freno no pudo decidir»** → el freno no contesta a tiempo (o se cayó) y por eso frena, también
-  un comando que no toca ninguna base. Suele ser la carga de la máquina: reintentá en un momento. Queda
-  constancia en `hook-errors.log`. Si el cartel pide reinstalar, el freno instalado es de antes de que
+  un comando que no toca ninguna base. Suele ser la carga de la máquina: el mismo comando se reintenta en un
+  momento desde la sesión, nunca en la terminal de la persona. Queda constancia en `hook-errors.log`, con el
+  último paso que terminó y la carga de la máquina. Si el cartel pide reinstalar, el freno instalado es de antes de que
   se anotaran los datos del intérprete y lo lee entero en cada comando: reinstalar
   (`scripts/production/install-guard.command`, pide `sudo`) trae esos datos y lo hace rápido.
 - **«un nombre que el freno no sabe leer como el shell»** → el comando escribe en la carpeta protegida
