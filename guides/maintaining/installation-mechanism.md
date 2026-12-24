@@ -541,7 +541,9 @@ como archivos** (`kind: release`). La usan las máquinas nuevas que instalan con
 - **El cambio con diario**: `~/.tycon/swap.json` se escribe antes de mover; `harness/` → `previous/`, `incoming/<v>/` →
   `harness/`. Un corte lo repara el arranque siguiente (también `bootstrap.js` y los respaldos en shell, sin git ni Node).
   Una `previous/` que todavía está se aparta a `trash/`; si no se puede (Windows, un archivo tomado) la actualización
-  espera. Salud roja → vuelve a `previous/` y la versión queda `failed`.
+  espera. Salud roja → vuelve a `previous/` y la versión queda `failed`. Un corte después del cambio y antes de grabar el
+  estado deja `harness/` más nueva que el estado: el arranque siguiente la adopta y corre su salud, sin marcar nada como
+  `failed` (sólo una `harness/` más vieja es la vuelta del respaldo).
 - **Comandos**: `update --check` (0 al día · 3 nueva · 2 sin poder mirar, con el motivo: sin red, proxy sin respuesta, sin
   permiso, 404, el tope con su hora), `rollback` (el cambio al revés, sin bajar nada; sin `previous/` manda a `install --version`),
   `doctor` (cada archivo contra su manifiesto `.tycon-release.json`; sin git; red sólo con `--fetch`), `uninstall` (quita

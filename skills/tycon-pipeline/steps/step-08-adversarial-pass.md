@@ -678,8 +678,7 @@ merge sale igual.
 
 🔴 **Por qué, medido**: un pase abrió **25 agentes y 2.668.124 tokens**. Seis cazadores
 reportaron **19 hallazgos que eran 9 problemas distintos** — el mismo defecto visto por varias lentes, con otra
-redacción, y cada copia se llevó su propio verificador. Medido después sobre **14 pases** de la serie archivada
-(`node scripts/metrics/adversarial-duplication.js` en el arnés): **el 40 % de los verificadores reproduce
+redacción, y cada copia se llevó su propio verificador. Medido después sobre **14 pases** de la serie archivada: **el 40 % de los verificadores reproduce
 algo que otro ya reprodujo**.
 
 **Cómo corre el guion**: hay **barrera** (no `pipeline(LENSES, cazar, verificar)`, donde cada lente verifica lo
