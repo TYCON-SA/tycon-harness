@@ -117,6 +117,48 @@ test('T5 Peek_NombreDesconocidoDiceLasQueHay @T-526', (t) => {
   assert.match(r.problem, /Liebre/);
 });
 
+// Mutación: buscar sólo por el nombre anotado en el estado → la pestaña que status muestra por su nombre no aparece → rojo.
+test('T7 Peek_EncuentraPorElNombreQueMuestraStatus @ficha-T-2058', (t) => {
+  const m = maquina(t);
+  const anotado = path.join(m.sdir, 'sessions', `${SID}.json`);
+  fs.writeFileSync(anotado, JSON.stringify({ ...JSON.parse(fs.readFileSync(anotado, 'utf8')), name: null }));
+  const reg = path.join(claudeDir(m.home), 'sessions');
+  fs.mkdirSync(reg, { recursive: true });
+  fs.writeFileSync(path.join(reg, '4242.json'), JSON.stringify({ sessionId: SID, pid: process.pid, cwd: CWD, name: 'Pestaña del dueño', status: 'idle' }));
+  const r = PEEK.peek({ home: m.home, query: 'pestaña del dueño', now: NOW });
+  assert.strictEqual(r.problem, undefined, r.problem);
+  assert.strictEqual(r.sid, SID);
+  assert.strictEqual(r.name, 'Pestaña del dueño');
+});
+
+// 🔴 Falla con: buscar sólo por el nombre anotado cuando la sesión tiene uno anotado y otro distinto en la herramienta
+test('T7b Peek_ConDosNombres_CualquieraLaEncuentra @ficha-T-2058', (t) => {
+  const m = maquina(t);
+  const reg = path.join(claudeDir(m.home), 'sessions');
+  fs.mkdirSync(reg, { recursive: true });
+  fs.writeFileSync(path.join(reg, '4242.json'), JSON.stringify({ sessionId: SID, pid: process.pid, cwd: CWD, name: 'Pestaña del dueño', status: 'idle' }));
+  for (const q of ['Liebre', 'pestaña del dueño']) {
+    const r = PEEK.peek({ home: m.home, query: q, now: NOW });
+    assert.strictEqual(r.problem, undefined, `${q}: ${r.problem}`);
+    assert.strictEqual(r.sid, SID, q);
+  }
+});
+
+// Mutación: volver a tragar el error de la lista de la herramienta (`catch {}`) → ni la búsqueda fallida ni la consulta
+// dicen que faltó la lista → rojo.
+test('T7c Peek_SinLaListaDeLaHerramienta_LoDice @ficha-T-2058', (t) => {
+  const m = maquina(t);
+  const wip = require.resolve(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
+  const antes = require.cache[wip];
+  require.cache[wip] = { id: wip, filename: wip, loaded: true, exports: { sessionsBySid() { throw new Error('lista rota'); } } };
+  t.after(() => { if (antes) require.cache[wip] = antes; else delete require.cache[wip]; });
+  const ok = PEEK.peek({ home: m.home, query: 'Liebre', now: NOW });
+  assert.strictEqual(ok.sid, SID, ok.problem);
+  assert.ok(ok.problems.some((p) => /lista de sesiones de la herramienta \(lista rota\)/.test(p)), ok.problems.join(' | '));
+  const mal = PEEK.peek({ home: m.home, query: 'Pestaña del dueño', now: NOW });
+  assert.match(mal.problem, /no hay una sesión «Pestaña del dueño».*Ojo: no pude leer la lista de sesiones de la herramienta \(lista rota\)/);
+});
+
 // Mutación: sacar el subcomando `peek` de coordination.js → sale con 2 y sin el nombre → rojo.
 test('T6 Cli_CoordinationPeek @T-526', (t) => {
   const m = maquina(t, { nota: false });

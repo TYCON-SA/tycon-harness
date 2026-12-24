@@ -205,15 +205,17 @@ test('T5 TablaModosPorFirma_CadaCelda @story-10.35 @ac-5', () => {
 });
 
 // T6 TablaModosPorFirma_AdhocConVariasFichas
-// 🔴 Falla con: mandarle al dueño un camino corto suspendido porque su motivo nombra varias fichas (T-1567).
+// 🔴 Falla con: mandarle al dueño un camino corto porque su motivo nombra varias fichas (T-1567), o dejar de mandarle
+// uno de riesgo alto por delegación.
 test('T6 TablaModosPorFirma_AdhocConVariasFichas @story-10.35 @ac-6', () => {
   const celda = TABLA.filas['adhoc-lane']['suspended-by-profile'];
   assert.strictEqual(quienDe(celda), 'coordinadora');
   assert.match(String(celda.fuente || (celda.corregida || {}).fuente || ''), /15\/12/, 'la celda de T-1567 trae la fuente: la decisión del dueño del 15/12');
   // un `adhoc set` de verdad, pedido por la coordinadora para la obrera, con su lista en el repo suspendido
-  const carril = (reason) => ({ palabras: ['marker.js', 'adhoc', 'set', JSON.stringify({ reason, datos: 'sin-cambio', allowedFiles: ['docs/nota.md'], maxFiles: 1 }), '--repo', ESC.repo, '--for-session', M.OBRERA], cwd: ESC.repo });
+  const carril = (reason, lista = ['docs/nota.md']) => ({ palabras: ['marker.js', 'adhoc', 'set', JSON.stringify({ reason, datos: 'sin-cambio', allowedFiles: lista, maxFiles: 1 }), '--repo', ESC.repo, '--for-session', M.OBRERA], cwd: ESC.repo });
+  // el motivo no cambia quién firma: con varias fichas o con una, lo mismo
   const esperado = { 'suspended-by-profile': { varias: 'coordinadora', una: 'coordinadora' }, 'suspended-by-key': { varias: 'coordinadora', una: 'coordinadora' },
-    'delegated-confirmed': { varias: 'dueno', una: 'coordinadora' } };
+    'delegated-confirmed': { varias: 'coordinadora', una: 'coordinadora' } };
   // sin y con la trampa afuera del modo: el camino corto lee la llave sin casa (adhoc-list.js), y tiene que ser la del modo
   for (const [afuera, correr] of [['sin trampa', (fn) => fn()], ['con la trampa', conTrampa]]) {
     for (const [modo, por] of Object.entries(esperado)) {
@@ -223,6 +225,15 @@ test('T6 TablaModosPorFirma_AdhocConVariasFichas @story-10.35 @ac-6', () => {
         assert.strictEqual(r.quien, por[cual], `${afuera}, ${modo}, motivo con ${cual}: ${JSON.stringify(r)}`);
         assert.strictEqual(r.quien, hoy, `${afuera}, ${modo}, motivo con ${cual}: igual que delegacionDelFreno con esas palabras`);
       }
+    }
+  }
+  // con una ruta de riesgo alto, por delegación lo sigue firmando el dueño, con varias fichas o con una
+  for (const [cual, reason] of [['varias', 'T-1; T-2; T-3: arreglo de juguete'], ['una', 'T-1: arreglo de juguete']]) {
+    for (const lista of [['src/auth/login.js'], ['scripts/lib/signatures.js']]) {
+      const p = M.pedido(ESC, 'delegated-confirmed', 'adhoc-lane', { contexto: { carril: carril(reason, lista) } });
+      const [r, hoy] = [QF(p), M.hoy(p)];
+      assert.strictEqual(r.quien, 'dueno', `delegated-confirmed, ${lista[0]}, motivo con ${cual}: ${JSON.stringify(r)}`);
+      assert.strictEqual(r.quien, hoy, `delegated-confirmed, ${lista[0]}, motivo con ${cual}: igual que delegacionDelFreno con esas palabras`);
     }
   }
 });
@@ -535,8 +546,60 @@ const CON_LA_98 = Object.freeze({
   'sc arnes produccion': 'DCDCCD', 'sc arnes quien-firma': 'DCDCCD', 'sc arnes sensible': 'DCDCCD',
 });
 
-/** La tabla que contesta este árbol, con el freno entero: el trámite y su cupo, y después la delegación con quién firma. */
-function tablaDeQuienFirma() {
+// 🔴 Falla con: un repo del arnés con dos copias de trabajo que no cuenta como del arnés (git no contestó: `--worktree`
+//    sale 128 sin la extensión), o un origin ajeno en la configuración de la copia que cuenta como del arnés.
+test('T29b ReposDelArnes_ConDosCopiasDeTrabajo_ConYSinLaExtension', () => {
+  const os = require('os');
+  const { execFileSync } = require('child_process');
+  const g = (d, ...a) => execFileSync('git', ['-C', d, ...a], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const conDosCopias = (nombre) => {
+    const d = M.repoDeJuguete(nombre);
+    g(d, 'remote', 'set-url', 'origin', `https://github.com/acme/${nombre}.git`);
+    const copia = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'who-signs-copia-'))), nombre);
+    g(d, 'worktree', 'add', '-q', '-b', 'otra', copia);
+    return { d, copia };
+  };
+  const arnesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'who-signs-copias-arnes-'));
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  fs.writeFileSync(path.join(arnesDir, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const no = (raices) => WS.delegacion.porQueNoSonDelArnes(raices, { arnes: arnesDir });
+  // sin la extensión: las dos copias del arnés cuentan como del arnés, y un producto con dos copias sigue sin contar
+  const publico = conDosCopias('tycon-harness');
+  assert.strictEqual(no([publico.d]), null, 'la copia principal, sin la extensión');
+  assert.strictEqual(no([publico.copia]), null, 'la segunda copia, sin la extensión');
+  const producto = conDosCopias('juguete-producto');
+  assert.match(String(no([producto.d])), /juguete-producto no es uno de los repos del arnés/, 'un producto con dos copias');
+  assert.match(String(no([producto.copia])), /juguete-producto no es uno de los repos del arnés/, 'la segunda copia de un producto');
+  // con la extensión: se lee también la configuración de la copia, y un origin ajeno puesto ahí no la hace del arnés
+  const perfil = conDosCopias('harness-team-profile');
+  g(perfil.d, 'config', '--local', 'extensions.worktreeConfig', 'true');
+  assert.strictEqual(no([perfil.d]), null, 'con la extensión y sin nada en la copia');
+  g(perfil.copia, 'config', '--worktree', 'remote.origin.url', 'https://github.com/otra/juguete-producto.git');
+  assert.match(String(g(perfil.copia, 'config', '--get-all', 'remote.origin.url')), /github\.com\/otra\/juguete-producto/, 'git lee el de la copia');
+  assert.match(String(no([perfil.copia])), /harness-team-profile no es uno de los repos del arnés/, 'un origin ajeno en la copia');
+  assert.strictEqual(no([perfil.d]), null, 'la copia principal no lee la configuración de la otra');
+  // una extensión ilegible es un error de git: como cualquier otro, va a la persona (git ya no abre el repo, así que la
+  // primera lectura sale 128; esto mide la conducta, no cuál de las lecturas falla)
+  g(publico.d, 'config', '--local', 'extensions.worktreeConfig', 'quizas');
+  assert.match(String(no([publico.d])), /git no contestó en tycon-harness/, 'la extensión ilegible');
+  // y cada lectura nueva por su lado, en un repo que git abre bien: si git no contesta la de la extensión, o la de la
+  // copia con la extensión prendida, va a la persona (no se toma como «sin extensión» ni como «sin nada en la copia»)
+  const CGE = require('../lib/clean-git-env.js');
+  const runGit = CGE.runGit;
+  const fallaSi = (cual) => { CGE.runGit = (d, a, o) => (cual(a) ? { status: 128, raw: '', error: null } : runGit(d, a, o)); };
+  try {
+    fallaSi((a) => a.includes('extensions.worktreeConfig'));
+    assert.match(String(no([perfil.d])), /git no contestó en harness-team-profile/, 'git no contesta la extensión');
+    fallaSi((a) => a.includes('--worktree'));
+    assert.match(String(no([perfil.d])), /git no contestó en harness-team-profile/, 'git no contesta la configuración de la copia');
+  } finally { CGE.runGit = runGit; }
+  assert.strictEqual(no([perfil.d]), null, 'con git de vuelta, sigue siendo del arnés');
+});
+
+/** La tabla que contesta este árbol, con el freno entero: el trámite y su cupo, y después la delegación con quién firma.
+ *  Con `dosCopias`, cada repo de juguete suma una segunda copia de trabajo, como los repos reales de una máquina. */
+function tablaDeQuienFirma({ dosCopias = false } = {}) {
   const os = require('os');
   const { execFileSync } = require('child_process');
   const OW = require(path.join(LIB, 'owner-window.js'));
@@ -546,6 +609,7 @@ function tablaDeQuienFirma() {
     const d = path.join(padre, nombre);
     fs.renameSync(M.repoDeJuguete(nombre), d);
     execFileSync('git', ['-C', d, 'remote', 'set-url', 'origin', `https://github.com/acme/${nombre}.git`], { windowsHide: true });
+    if (dosCopias) execFileSync('git', ['-C', d, 'worktree', 'add', '-q', '-b', 'otra', path.join(padre, `${nombre}-otra`)], { windowsHide: true, stdio: 'ignore' });
     return d;
   };
   const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
@@ -598,6 +662,16 @@ test('T30 LaTabla_MainContraElPedido — decisión 98: en un producto nada cambi
   // lo que cambia contra main es sólo del arnés
   const cambian = Object.keys(EN_MAIN).filter((k) => EN_MAIN[k] !== hoy[k]);
   assert.ok(cambian.length && cambian.every((k) => / arnes /.test(k)), cambian.join(', '));
+});
+
+// T31 LaTabla_ConDosCopiasDeTrabajo_EsLaMisma
+// 🔴 Falla con: un repo con una segunda copia de trabajo que contesta otra tabla que con una sola (en el arnés, todo al
+//    dueño porque git no contestó; en un producto, cualquier celda que cambia).
+test('T31 LaTabla_ConDosCopiasDeTrabajo_EsLaMisma — los repos reales tienen más de una copia', () => {
+  const hoy = tablaDeQuienFirma({ dosCopias: true });
+  const esperada = { ...EN_MAIN, ...CON_LA_98 };
+  const distintas = Object.keys(esperada).filter((k) => hoy[k] !== esperada[k]).map((k) => `${k}: se esperaba ${esperada[k]} y da ${hoy[k]}`);
+  assert.deepStrictEqual(distintas, []);
 });
 
 module.exports = { validarTabla };
