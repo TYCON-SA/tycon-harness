@@ -118,6 +118,26 @@ test('TCF2 el pase por consola cuenta como pase en vuelo mientras su proceso viv
   assert.strictEqual(HT.turnView({ home: m.home, env: envOf('s-uma'), sid: 's-uma' }).pass, null);
 });
 
+// 🔴 mutación: un tope propio de una hora para el lugar del relevo deja arrancar una ejecución grande al lado del pase.
+test('TCF2 el pase que arrancó en un relevo ocupa su lugar tres horas, como los demás, mientras su sesión viva', (t) => {
+  const m = toy(t);
+  const desde = Date.now();
+  HT.relayPassStarted({ home: m.home, sid: 's-ana', what: 'Workflow (pase)', now: desde });
+  const cuenta = (horas) => Boolean(HT.turnView({ home: m.home, env: envOf('s-uma'), sid: 's-uma', now: desde + horas * 3600000 }).pass);
+  assert.deepStrictEqual([0.5, 1.1, 2.9].map(cuenta), [true, true, true]);
+  assert.strictEqual(cuenta(3.1), false, 'pasado el tope deja de frenar');
+  // terminado antes, su sesión lo suelta como suelta una reserva; otra sesión no. El «no» a quien espera lo dice
+  HT.relayPassStarted({ home: m.home, sid: 's-ana', what: 'Workflow (pase)', now: desde });
+  assert.match(grantTo(m, 's-uma').message, /pase adversarial en vuelo .*si lo lanzó en un relevo y ya terminó, lo suelte \(heavy-turn\.js release --reserve\)/);
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: envOf('s-uma') }), false);
+  assert.strictEqual(cuenta(0.5), true, 'lo suelto de otra no lo toca');
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: envOf('s-ana') }), true);
+  assert.strictEqual(cuenta(0.5), false, 'suelto, deja de frenar');
+  // si no lo puede borrar, lo dice: no contesta «no había reserva tuya»
+  fs.mkdirSync(path.join(m.state, 'coordination', 'passes-running', 'relay-s-ana.json'));
+  assert.throws(() => HT.releaseReserve({ home: m.home, arnes: m.arnes, env: envOf('s-ana') }));
+});
+
 test('TCF2 el pase de un proceso que ya no vive no cuenta, y sin coordinadora no se anota', (t) => {
   const m = toy(t);
   const dir = path.join(m.state, 'coordination', 'passes-running');

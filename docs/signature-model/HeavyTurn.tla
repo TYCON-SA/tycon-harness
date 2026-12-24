@@ -8,9 +8,11 @@
 (*   Con coordinadora viva, quien recibio un "no" queda en la fila y toma  *)
 (*   el turno solo con el "arranca" (grant). grant hace la misma pregunta  *)
 (*   que take, con los "arranca" sin tomar contados, y no se adelanta a un *)
-(*   pase que llego antes a la fila. El "arranca" que freno la memoria     *)
-(*   vence sin sacar a la sesion de su lugar en la fila.                   *)
-(*   El pase va con la reserva: owner-wait se la da a la primera de su     *)
+(*   pase ni a una con prioridad que van antes en la fila. El "arranca"    *)
+(*   que freno la memoria vence sin sacar a la sesion de su lugar.         *)
+(*   La fila es una sola (Queue): grant lee la misma con que owner-wait    *)
+(*   elige a la primera.                                                   *)
+(*   El pase va con la reserva: owner-wait se la da a la primera de la     *)
 (*   fila con el turno libre del todo, y reserve se niega mientras corre   *)
 (*   una ejecucion grande. Ninguna ejecucion grande va al lado de un pase. *)
 (*                                                                         *)
@@ -25,7 +27,8 @@ CONSTANTS Gates,      \* los portones (ejecuciones grandes) de las sesiones
           LongPass,   \* TRUE: el pase puede durar mas que el tope contra lo colgado
           Loose,      \* TRUE: la coordinadora tambien da el turno a mano, en cualquier orden que grant y reserve dejan, y
                       \* una sesion puede dejar vencer un "arranca" que podia tomar
-          First       \* los portones que la fila de owner-wait pone antes que el pase, aunque hayan llegado despues
+          First,      \* los portones con prioridad: van antes en la fila, aunque hayan llegado despues
+          Away        \* TRUE: la sesion del pase puede seguir con otra cosa despues de anotarse, y no volver a pedirlo
 
 P == "p"   \* la sesion que espera su pase
 
@@ -33,7 +36,7 @@ VARIABLES runs,     \* los portones que corren, cada uno con su lugar publicado 
           q,        \* la fila (suite-waits/), en orden de llegada
           granted,  \* los "arranca" vigentes sin tomar
           blocked,  \* de esos, los que la memoria no dejo tomar (memoryBlocked)
-          pass,     \* idle | waiting | running
+          pass,     \* idle | waiting | away (se anoto y siguio trabajando en otra cosa) | running
           long,     \* el pase en vuelo ya paso el tope
           rsv,      \* la reserva: none | inforce | lapsed (vencida sin soltar)
           mem,      \* la memoria libre: ok (en el piso o arriba) | low
@@ -52,16 +55,21 @@ PassBlocks == pass = "running" /\ ~long
 Fits(n) == n < 2 /\ (n = 1 => mem = "ok")
 Open == ~PassBlocks /\ rsv # "inforce"
 
-\* passAheadInQueue: un pase que llego a la fila antes que `g`
-PassAhead(g) == \E i, j \in 1..Len(q) : i < j /\ q[i] = P /\ q[j] = g
+\* la fila con que se da el turno (giveQueue, en coordination.js): las de prioridad y despues por hora de llegada, sin la
+\* que siguio trabajando
+Queue ==
+  LET w == SelectSeq(q, LAMBDA x : ~(x = P /\ pass = "away"))
+  IN SelectSeq(w, LAMBDA x : x \in First) \o SelectSeq(w, LAMBDA x : x \notin First)
 
-\* la primera de la fila para owner-wait (turnQueue): las de First, y despues por hora
-OwnerWaitHead ==
-  LET f == SelectSeq(q, LAMBDA x : x \in First) IN IF f # << >> THEN Head(f) ELSE Head(q)
+\* owner-wait da el turno a la primera
+IsHead(w) == Queue # << >> /\ Head(Queue) = w
+
+\* turnAhead: lo que grant no se saltea, un pase o una con prioridad que va antes que `g` en esa misma fila
+Behind(g) == \E i, j \in 1..Len(Queue) : i < j /\ Queue[j] = g /\ Queue[i] \in First \cup {P}
 
 TypeOK ==
   /\ runs \subseteq Gates /\ granted \subseteq Gates /\ blocked \subseteq granted
-  /\ pass \in {"idle", "waiting", "running"} /\ long \in BOOLEAN
+  /\ pass \in {"idle", "waiting", "away", "running"} /\ long \in BOOLEAN
   /\ rsv \in {"none", "inforce", "lapsed"} /\ mem \in {"ok", "low"} /\ coord \in {"alive", "gap"}
 
 Init ==
@@ -95,17 +103,18 @@ GateEnd(g) ==
   /\ runs' = runs \ {g} /\ q' = Drop(q, g)
   /\ UNCHANGED <<granted, blocked, pass, long, rsv, mem, coord, relevos, passes>>
 
-\* lo que grant deja dar: no con un pase antes en la fila, y con lugar contando lo que corre y los "arranca" sin tomar
+\* lo que grant deja dar: no con un pase o una con prioridad antes en la fila, y con lugar contando lo que corre y los
+\* "arranca" sin tomar
 CanGrant(g) ==
   /\ coord = "alive" /\ InQ(g) /\ g \notin granted /\ g \notin runs
-  /\ Open /\ ~PassAhead(g) /\ Fits(Cardinality(runs) + Cardinality(granted))
+  /\ Open /\ ~Behind(g) /\ Fits(Cardinality(runs) + Cardinality(granted))
 
 DoGrant(g) ==
   /\ granted' = granted \cup {g}
   /\ UNCHANGED <<runs, q, blocked, pass, long, rsv, mem, coord, relevos, passes>>
 
-\* owner-wait: sin "arranca" vigente ni reserva escrita, el lugar libre va a la primera de su fila
-AutoGrant(g) == CanGrant(g) /\ granted = {} /\ rsv = "none" /\ g = OwnerWaitHead /\ DoGrant(g)
+\* owner-wait: sin "arranca" vigente ni reserva escrita, el lugar libre va a la primera de la fila
+AutoGrant(g) == CanGrant(g) /\ granted = {} /\ rsv = "none" /\ IsHead(g) /\ DoGrant(g)
 HandGrant(g) == Loose /\ CanGrant(g) /\ DoGrant(g)
 
 \* el "arranca" vence a los 10 min sin tomarse. El que freno la memoria deja a la sesion en su lugar de la fila; los
@@ -132,9 +141,18 @@ PassRetry ==
   /\ q' = Append(q, P)
   /\ UNCHANGED <<runs, granted, blocked, pass, long, rsv, mem, coord, relevos, passes>>
 
+\* la sesion anotada para su pase sigue con otra cosa: la fila la saltea. Si vuelve a pedirlo, vuelve a su lugar; nada la
+\* obliga
+PassLeaves ==
+  /\ Away /\ pass = "waiting" /\ InQ(P) /\ pass' = "away"
+  /\ UNCHANGED <<runs, q, granted, blocked, long, rsv, mem, coord, relevos, passes>>
+PassBack ==
+  /\ pass = "away" /\ pass' = "waiting"
+  /\ UNCHANGED <<runs, q, granted, blocked, long, rsv, mem, coord, relevos, passes>>
+
 \* reserve para el pase: se niega con una ejecucion grande corriendo, con otra reserva escrita o si no es la primera.
 \* No mira si la sesion sigue esperando: una espera que quedo del relevo tambien recibe la reserva
-CanReserve == coord = "alive" /\ InQ(P) /\ OwnerWaitHead = P /\ runs = {} /\ rsv = "none" /\ pass # "running"
+CanReserve == coord = "alive" /\ IsHead(P) /\ runs = {} /\ rsv = "none" /\ pass # "running"
 DoReserve ==
   /\ rsv' = "inforce" /\ q' = Drop(q, P)
   /\ UNCHANGED <<runs, granted, blocked, pass, long, mem, coord, relevos, passes>>
@@ -194,18 +212,18 @@ MemMoves ==
 
 Next ==
   \/ \E g \in Gates : GateTake(g) \/ GateRefused(g) \/ GateEnd(g) \/ AutoGrant(g) \/ HandGrant(g) \/ GrantLapse(g)
-  \/ PassAsk \/ PassRetry \/ AutoReserve \/ HandReserve \/ ReplaceLapsed \/ PassLaunch \/ PassEnd
+  \/ PassAsk \/ PassRetry \/ PassLeaves \/ PassBack \/ AutoReserve \/ HandReserve \/ ReplaceLapsed \/ PassLaunch \/ PassEnd
   \/ ReleaseReserve \/ ReserveLapse \/ PassAges \/ Relevo \/ Designate \/ MemMoves
 
 Spec == Init /\ [][Next]_vars
 
 \* Todos terminan lo que corren; owner-wait mira cada 2 segundos, asi que un lugar que se libera una y otra vez termina
 \* dado (justicia fuerte); la nueva coordinadora llega. Una sesion toma el turno si lo puede tomar todo el rato: con la
-\* memoria que sube y baja puede errarle siempre. La que quedo afuera de la fila vuelve a pedir. Lo que la
-\* coordinadora hace a mano no es justo: puede no pasar.
+\* memoria que sube y baja puede errarle siempre. La que quedo afuera de la fila vuelve a pedir, salvo una con prioridad,
+\* que puede haber terminado lo suyo. Lo que la coordinadora hace a mano no es justo: puede no pasar.
 FairSpec ==
   /\ Spec
-  /\ \A g \in Gates : WF_vars(GateTake(g)) /\ WF_vars(GateTake(g) \/ GateRefused(g)) /\ WF_vars(GateEnd(g))
+  /\ \A g \in Gates : WF_vars(GateTake(g)) /\ WF_vars(GateTake(g) \/ (GateRefused(g) /\ (g \in First => InQ(g)))) /\ WF_vars(GateEnd(g))
                       /\ SF_vars(AutoGrant(g)) /\ WF_vars(GrantLapse(g))
   /\ WF_vars(PassRetry) /\ SF_vars(AutoReserve) /\ WF_vars(ReplaceLapsed) /\ WF_vars(PassLaunch) /\ WF_vars(PassEnd)
   /\ WF_vars(ReleaseReserve) /\ WF_vars(Designate)
@@ -217,7 +235,17 @@ AtMostTwo == Cardinality(runs) <= 2
 \* Ninguna ejecucion grande al lado de un pase
 NoRunBesidePass == pass = "running" => runs = {}
 
+\* Con el turno libre del todo y alguien en la fila, owner-wait puede darselo a la primera: grant y reserve no se lo niegan
+FreeTurnIsGiven ==
+  (coord = "alive" /\ runs = {} /\ granted = {} /\ rsv = "none" /\ pass # "running" /\ Queue # << >>)
+    => (CanReserve \/ \E g \in Gates : IsHead(g) /\ CanGrant(g))
+
 \* Liveness (con FairSpec): ningun pedido de turno espera para siempre
 PassGetsTurn == (pass = "waiting") ~> (pass = "running")
 GatesGetTurn == \A g \in Gates : InQ(g) ~> (g \in runs)
+
+\* Lo mismo con prioridades: las demas esperan mientras las de prioridad sigan pidiendo, y no mas que eso
+FirstStops == <>[](\A g \in First : ~InQ(g) /\ g \notin runs)
+PassAfterFirst == FirstStops => PassGetsTurn
+GatesAfterFirst == FirstStops => \A g \in Gates \ First : InQ(g) ~> (g \in runs)
 =============================================================================
