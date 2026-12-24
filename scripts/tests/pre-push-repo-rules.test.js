@@ -289,7 +289,9 @@ test('T17 PrePush_PruebasDeLoTocado_SoloRapidasConTope @story-10.3 @ac-16 — T1
   const c = correr(colgado, { env: { TYCON_PRE_PUSH_RULES_CAP_MS: String(cap) } });
   assert.strictEqual(c.code, 0, c.err);
   assert.match(c.err, /pruebas de lo tocado: pasaron su tope/);
-  assert.ok(c.ms < r.ms + cap + 10000, `el tope no cortó: tardó ${c.ms} ms (primera corrida ${r.ms} ms, tope ${cap} ms)`);
+  // the cap bounds the rules and then the touched tests: 20 s as before, or twice the cap plus a margin if it grew
+  const limit = Math.max(20000, 2 * cap + 10000);
+  assert.ok(c.ms < limit, `el tope no cortó: tardó ${c.ms} ms (primera corrida ${r.ms} ms, tope ${cap} ms, límite ${limit} ms)`);
 });
 
 test('T18 PrePush_PruebasDeLoTocado_InformaYDejaSalir @story-10.3 @ac-17 — T17 de la 10.3: un rojo o un no medido no frenan, se dicen', (t) => {
