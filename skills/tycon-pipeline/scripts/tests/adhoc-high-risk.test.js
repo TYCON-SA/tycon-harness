@@ -753,7 +753,8 @@ test('T18 RamaAtrasada_LoPropioSigueFrenando', () => {
     commitear(r.dir, 'merge');
     return c;
   });
-  assert.match(escondido.texto, /auth\/y\.ts/);
+  // the message names the file as the system writes it: with `\` on Windows
+  assert.match(escondido.texto, /auth[\\/]y\.ts/);
   // sin red no se levanta: no se pudo volver a medir
   frena('sin-red', (r) => {
     const c = conMarca(r, 'src/auth/x.ts');
@@ -919,7 +920,7 @@ test('RiesgoCommiteado_ConLaBaseAnotadaRota_SigueFrenando @story-8.181 @ac-13', 
   const conRed = armar('con-red');
   const s1 = conCarril(home, 'con-red', { rutas: [conRed.propio], bases: { [conRed.dir]: { ...rota, origen: git(conRed.dir, 'remote', 'get-url', 'origin') } } });
   const d1 = guardar(conRed.dir, 'con-red', home);
-  assert.match(d1.texto, /auth\/nuevo\.ts/, d1.texto);
+  assert.match(d1.texto, /auth[\\/]nuevo\.ts/, d1.texto);
   assert.ok(leerCarril(s1, 'con-red').riesgoAlto);
   assert.notEqual(leerCarril(s1, 'con-red').bases[conRed.dir].sha, rota.sha);
   // sin red, con la copia local de `main`: mide desde ella y frena por los revisores, no por «no pude medir» (8.190, AC 8)

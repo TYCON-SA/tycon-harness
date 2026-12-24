@@ -98,7 +98,13 @@ caso reglas; node -e 'const l=JSON.parse(process.argv[1]);l.rules[0].blob="1".re
 caso subcarpeta; mkdir -p "${R}/${CARPETA}sub"; firma "${ENTRIES}" > "${R}/${CARPETA}sub/${H}.json"; t21 subcarpeta "${CARPETA}sub"
 caso otro-cambio; firma "${OTRAS}" > "${R}/${CARPETA}${HO}.json"; t21 otro-cambio "-"
 lacks "T21 otro-cambio: una firma sana de otro cambio no avisa" "${T}/t21-otro-cambio.out" "no firma nada"
-caso enlace; firma "${ENTRIES}" > "${R}/docs/firma-aparte.json"; ln -s ../../docs/firma-aparte.json "${R}/${CARPETA}${H}.json"; t21 enlace "${CARPETA}${H}.json"
+# el enlace va al índice (modo 120000) y no por `ln -s`: en el bash de Git `ln -s` copia, y la copia es una firma sana
+caso enlace; firma "${ENTRIES}" > "${R}/docs/firma-aparte.json"; lab_git -C "${R}" add docs/firma-aparte.json
+lab_git -C "${R}" update-index --add --cacheinfo "120000,$(printf '%s' ../../docs/firma-aparte.json | lab_git -C "${R}" hash-object -w --stdin),${CARPETA}${H}.json"
+lab_git -C "${R}" commit -qm enlace > /dev/null 2>&1
+bash "${SCRIPT}" run --root "${R}" --base main --range main...t21-enlace > "${T}/t21-enlace.out" 2>&1; RC=$?
+is "T21 enlace: no firma nada (rojo)" "1" "${RC}"
+has "T21 enlace: el aviso nombra el archivo" "${T}/t21-enlace.out" "${CARPETA}${H}.json"
 # un nombre con salto de línea no firma y no arma una línea propia en el registro de la CI (la revisión de un pedido
 # con un nombre así puede salir «no pude correr»: también es rojo)
 caso salto; firma "${ENTRIES}" > "${R}/${CARPETA}x
