@@ -147,7 +147,7 @@ function parseArgs(argv) {
 }
 
 function git(repo, args, env) {
-  return spawnSync('git', ['-c', 'core.quotePath=false'].concat(args), { cwd: repo, env: env || process.env, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  return require('../lib/clean-git-env.js').spawnGit(repo, ['-c', 'core.quotePath=false'].concat(args), { timeout: 'none', env: env || process.env, maxBuffer: 64 * 1024 * 1024 });
 }
 const lineas = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean);
 
