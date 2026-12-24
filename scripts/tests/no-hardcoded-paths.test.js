@@ -70,7 +70,7 @@ const SIN_EFECTOS = {
   // sin terceros: el instalador las bajaría al skills/ del clon que enlaza la HOME, el árbol compartido con las demás suites
   TYCON_THIRD_PARTY: '0',
   // el chequeo de paridad que el instalador lanza de fondo deja su reporte en scripts/controls-bench/.bench/ del clon
-  TYCON_PARITY_BENCH_DIR: path.join(os.tmpdir(), `no-hardcoded-paths-parity-${process.pid}`),
+  TYCON_PARITY_BENCH_DIR: process.env.TYCON_PARITY_BENCH_DIR || path.join(os.tmpdir(), `no-hardcoded-paths-parity-${process.pid}`),
 };
 function instalar(home, args = []) {
   const r = spawnSync('bash', [INSTALADOR, ...args], {
@@ -242,6 +242,9 @@ function safe() {
 const NO_BACKGROUND = {
   TYCON_NO_UPLOAD_RUNS: '1', TYCON_NO_DOWNLOAD_RUNS: '1', TYCON_NO_THREAD_RESCUE: '1', TYCON_NO_COLLECT_FINDINGS: '1',
   TYCON_STAGE_METRICS: '0', TYCON_BENCH_DAILY: '0', TYCON_NO_GIT_HOOKS: '1', TYCON_NO_CLAUDEMD_SYNC: '1',
+  // el chequeo de paridad no tiene interruptor: su reporte va afuera del clon, que se borra al terminar (si lo escribe
+  // después, lo vuelve a crear). Con `background: true` no va: ahí se mide que `--check` no lo escriba en el clon
+  TYCON_PARITY_BENCH_DIR: process.env.TYCON_PARITY_BENCH_DIR || path.join(os.tmpdir(), `no-hardcoded-paths-parity-${process.pid}`),
 };
 
 function which(bin) {
