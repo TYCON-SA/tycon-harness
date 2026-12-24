@@ -70,7 +70,8 @@ los nombra uno por uno.
 
 ## Denylist v1 — qué bloquea
 
-Cada regla tiene un rule ID estable (citado en el mensaje de bloqueo).
+Cada regla tiene un rule ID estable (citado en el mensaje de bloqueo). Lo que contestan las de borrados, secretos y git,
+y su motivo y su alternativa, se leen en la tabla `scripts/lib/command-rules.json`: el freno sólo cuenta qué vio.
 
 | Rule ID | Patrón | Por qué |
 |---|---|---|
