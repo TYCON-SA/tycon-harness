@@ -49,8 +49,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * verde sin correr, porque eso ya se probó. Código que ninguna suite nombra: la rama entera. Sin una verde y sin ninguna
  * prueba que correr, «sin pruebas»: sale 77, nunca verde.
  * Un rojo deja lo tocado pendiente hasta la próxima verde, aunque se empuje; una verde con algo que esta máquina no midió
- * no se anota. El tope es de `LANE_MAX_SUITES`: las suites tocadas corren siempre y, de las que nombran lo tocado, las más
- * cortas por el peso de la CI; lo demás lo corre la CI del pedido. La lista de suites y sus pesos (`LANE_NO_NAMES`) no
+ * no se anota. El tope es de `LANE_MAX_SUITES`: las suites tocadas corren siempre; de las que nombran lo tocado, primero
+ * las que llevan el nombre de un programa cambiado y después las más cortas por el peso de la CI; lo demás lo corre la CI
+ * del pedido. La lista de suites y sus pesos (`LANE_NO_NAMES`) no
  * eligen suites por nombre. `--all` vuelve a la rama entera, sin tope y sin lo anotado.
  *
  * Una ejecución del camino corto que termina en rojo deja anotado qué suites dieron verde y cuáles no, con la huella de
@@ -84,11 +85,14 @@ const { spawnSync } = require('child_process');
 const LAB = require('../lib/lab-home.js');
 const { SUITES: REPO_RULES, ARGS: REPO_RULES_ARGS, ONLY_CASE: REPO_RULES_ONLY_CASE, casesNotRun: repoRuleCasesNotRun } = require('../hooks/pre-push-repo-rules.js');
 
-// el tope del camino corto en local: las suites tocadas corren siempre; de las que nombran lo tocado, las más cortas hasta
-// completarlo. Lo demás lo corre la CI del pedido (T-1795: una biblioteca compartida elegía 74 suites)
+// el tope del camino corto en local: las suites tocadas corren siempre; de las que nombran lo tocado, las que llevan el
+// nombre de un programa cambiado y las más cortas hasta completarlo. Lo demás lo corre la CI del pedido (T-1795: una biblioteca compartida elegía 74 suites)
 const LANE_MAX_SUITES = 30;
 // la lista de suites y sus pesos: sumarle un renglón no es tocar lo que leen las suites que la nombran (110 por suites.json)
 const LANE_NO_NAMES = /^scripts\/(tests\/suites\.json|ci\/(suites-weights|heavy-suites)\.json)$/;
+// un programa cambiado y el final del nombre de una prueba (con su parte, si está partida): `x.test.js`, `x.p2.test.sh`
+const LANE_PROGRAM = /\.(c?js|mjs|sh|ps1)$/;
+const LANE_TEST = /(\.p[1-9]\d*)?\.test\.(js|sh)$/;
 const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane [--all]] [--repo <carpeta>] [--pre-push]
   --base      contra qué se compara lo tocado (origin/main si no se dice)
   --budget    cuántos segundos de suites corre como mucho (120); las que no entran quedan para la CI
@@ -252,15 +256,20 @@ function sinceSaved({ repo, env, tree, green, base }) {
 }
 
 /**
- * El tope del camino corto: hasta `max` suites. Las tocadas (`propias`) corren siempre; las demás, de la más corta a la
- * más larga por el peso de la CI pública (no por los tiempos de esta máquina, que cambian con cada ejecución y harían
- * otra lista en la siguiente). `{ run, left }`, cada una en el orden de `run`.
+ * El tope del camino corto: hasta `max` suites. Las tocadas (`propias`) corren siempre; después, las que llevan el
+ * nombre de un programa cambiado de `files` (`x.js` → `x.test.js`, `x.p2.test.sh`), que son las que lo prueban (la de
+ * una biblioteca cambiada quedaba afuera por larga y daba rojo recién en la CI); después, el resto. Dentro de cada grupo,
+ * de la más corta a la más larga por el peso de la CI pública (no por los tiempos de esta máquina, que cambian con cada
+ * ejecución y harían otra lista en la siguiente). `{ run, left }`, cada una en el orden de `run`.
  */
-function laneCap({ run, propias = [], weights, max }) {
+function laneCap({ run, propias = [], weights, max, files = [] }) {
   if (run.length <= max) return { run: run.slice(), left: [] };
+  const programas = new Set(files.filter((f) => LANE_PROGRAM.test(f) && !LANE_TEST.test(f))
+    .map((f) => path.posix.basename(f).replace(/\.[^.]+$/, '')));
+  const delNombre = (ruta) => programas.has(path.posix.basename(ruta).replace(LANE_TEST, ''));
   const fijas = run.filter((s) => propias.includes(s));
-  const resto = run.filter((s) => !propias.includes(s)).map((ruta, i) => ({ ruta, i, ms: estimateMs(ruta, {}, weights || {}) }))
-    .sort((a, b) => a.ms - b.ms || a.i - b.i);
+  const resto = run.filter((s) => !propias.includes(s)).map((ruta, i) => ({ ruta, i, nombre: delNombre(ruta), ms: estimateMs(ruta, {}, weights || {}) }))
+    .sort((a, b) => b.nombre - a.nombre || a.ms - b.ms || a.i - b.i);
   const entran = new Set(fijas.concat(resto.slice(0, Math.max(0, max - fijas.length)).map((x) => x.ruta)));
   return { run: run.filter((s) => entran.has(s)), left: run.filter((s) => !entran.has(s)) };
 }
@@ -679,7 +688,7 @@ function runAll(opts, d) {
     // el tope en local (T-1795): las tocadas siempre; de las demás, las más cortas. Con `--all`, sin tope
     let deLoTocado = lane.run;
     if (!opts.all && lane.run.length > LANE_MAX_SUITES) {
-      const cap = laneCap({ run: lane.run, propias: lane.propias || [], weights: d.weights(), max: LANE_MAX_SUITES });
+      const cap = laneCap({ run: lane.run, propias: lane.propias || [], weights: d.weights(), max: LANE_MAX_SUITES, files: splitLists(tocado).code });
       deLoTocado = cap.run;
       cuenta.capped = cap.left.length;
       const muestra = cap.left.slice(0, LEFT_SHOWN).join(', ') + (cap.left.length > LEFT_SHOWN ? ` y ${cap.left.length - LEFT_SHOWN} más` : '');
