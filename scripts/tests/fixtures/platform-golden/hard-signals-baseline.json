@@ -60,7 +60,6 @@
     "scripts/production/guard-libs/lib/tycon-config.js": 4,
     "scripts/production/install-guard.sh": 6,
     "scripts/publishing/detector.js": 1,
-    "scripts/publishing/profile-equivalence.js": 2,
     "scripts/setup/harness.js": 1,
     "scripts/setup/harness/npx.js": 3,
     "scripts/setup/harness/team-azure.js": 4,

@@ -59,7 +59,7 @@
       "file": "scripts/setup/hooks-list.json",
       "form": "pr-number",
       "value": "PR 2859",
-      "reason": "el rótulo de un hook del instalador: profile-equivalence.test.sh (T38) compara lo que deja el instalador, byte a byte, contra el de antes; es un archivo de la instalación, que cierra la story 8.23"
+      "reason": "el rótulo de un hook del instalador: es un archivo de la instalación, que cierra la story 8.23"
     },
     {
       "file": "scripts/tests/public-push-guard.test.js",
