@@ -21,8 +21,8 @@
  *      `$HOME` de `(Join-Path $HOME "x")` no es la casa entera), y la ruta grave adentro de `$( … )` sigue frenando;
  *   8. «constancia a mano» con una lectura parada en la casa del arnés (`cd ~/.tycon && …`): esa casa no es la carpeta
  *      `.tycon` de un repo, y la de un repo sigue frenando;
- *   9. «borrado del estado del pipeline» con un `ls` de la carpeta `trash` de la casa del arnés y del estado: el `trash`
- *      del final de una ruta que lee un lector no es el programa que borra, que sigue frenando.
+ *   9. «borrado del estado del pipeline» con un `ls` de la carpeta `trash` de la casa del arnés y del estado: la carpeta
+ *      `.tycon/trash` no es el programa `trash`, que sigue frenando.
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-misread-text.test.js
  */

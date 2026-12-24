@@ -308,33 +308,6 @@ function casaDelArnes() {
   try { casa = fs.existsSync(lib) ? require(lib).ownRootOf(os.homedir()) : path.join(os.homedir(), '.tycon'); } catch { return null; }
   return fs.existsSync(path.join(path.dirname(casa), '.git')) ? null : casa;
 }
-// Una tubería hecha sólo de lectores (`ls ~/.tycon/trash; ls x | grep y`) no borra ni mueve nada, aunque una ruta suya
-// termine en `trash` o en `rm`: se blanquea antes de buscar un borrado. Con una sustitución, una redirección, una barra
-// invertida, llaves, paréntesis, comillas sin cerrar o varios renglones, el comando queda entero: ahí lo que escribe un
-// lector puede correr. La lista es corta a propósito: ninguno de éstos corre otro programa
-const LECTOR_SOLO = /^(?:ls|du|stat|cat|head|tail|wc|grep|egrep|fgrep|file|readlink|realpath|basename|dirname)$/;
-function sinTuberiasDeLectores(cmd) {
-  const s = String(cmd == null ? '' : cmd);
-  if (/[`\\<>(){}\n\r]/.test(s)) return s;
-  const cortes = [];
-  let q = '';
-  for (let i = 0; i < s.length; i++) {
-    if (q) { if (s[i] === q) q = ''; } else if (s[i] === "'" || s[i] === '"') q = s[i]; else if (';&|'.includes(s[i])) cortes.push([i, s[i]]);
-  }
-  if (q) return s;
-  cortes.push([s.length, ';']);
-  let out = s, desde = 0, inicio = 0, lectores = true;
-  for (const [i, sep] of cortes) {
-    const palabra = s.slice(desde, i).trim().split(/\s+/)[0];
-    if (palabra && !LECTOR_SOLO.test(palabra)) lectores = false;
-    desde = i + 1;
-    if (sep === '|') continue;
-    if (lectores) out = out.slice(0, inicio) + ' '.repeat(i - inicio) + out.slice(i);
-    inicio = desde;
-    lectores = true;
-  }
-  return out;
-}
 // Los nombres de los archivos de constancias, en la carpeta que sea (el comodín o la ruta armada que los nombra)
 const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl', 'extra-actions.json'];
 /** ¿El nombre (sin carpeta) es el de un archivo de constancias? */
@@ -1176,7 +1149,7 @@ function storyByConsoleMessage(rutas, via) {
 module.exports = {
   MODO_FUERA_DEL_GRUPO,
   markerDeleteMessage, storyByConsoleMessage,
-  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isExtraActionResultsRecord, isRecordsDir, sinTuberiasDeLectores, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
+  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isExtraActionResultsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
   STORY_INTENT_PATTERNS,
   DEFAULT_ADHOC_MAX_FILES, DELEGATED_ADHOC_MAX_FILES, cupoDelegado, cupoAlDeclarar, EXTRA_CODE_EXTS, NEVER_CODE_SEGMENTS, HARNESS_REPO_SEGMENTS, MARKER_JS, MARKER_REL,
 };
