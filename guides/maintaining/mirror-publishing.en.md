@@ -833,8 +833,9 @@ in the public repo. It reads what `verify` looks at —metadata, administration,
 keeps the write permissions the sync used: contents, pull requests and workflows.
 
 An App does not have a fixed token: it has a **private key**. With it `scripts/publishing/github-app-token.js` asks
-GitHub, once per run, for an installation token limited to the repo of `public-repos.json` and to those permissions,
-which expires on its own in an hour. It asks for them **by name**: a permission added to the App does not reach the run
+GitHub, once per run, for an installation token limited to the repo of `public-repos.json` and to the read permissions
+`verify` uses: the write access the App keeps does not reach the run. The token expires on its own in an hour, and the
+verification does not renew it: it fits in that hour because the reviews of the pull requests are read in batches. It asks for them **by name**: a permission added to the App does not reach the run
 until it is also added to that script's list. It reads `TYCON_MIRROR_APP_ID`, `TYCON_MIRROR_INSTALLATION_ID` and
 `TYCON_MIRROR_APP_KEY_FILE` (the key's file); every failure exits 2 with the reason, without the key or the token.
 `mirror.js` receives it in `TYCON_MIRROR_TOKEN`.

@@ -168,6 +168,7 @@
 /scripts/lib/claude-retired.js @TYCON-SA/harness-owners
 /scripts/lib/claude-versions.js @TYCON-SA/harness-owners
 /scripts/lib/clean-git-env.js @TYCON-SA/harness-owners
+/scripts/lib/cli-options.js @TYCON-SA/harness-owners
 /scripts/lib/command-readers.js @TYCON-SA/harness-owners
 /scripts/lib/command-rules.json @TYCON-SA/harness-owners
 /scripts/lib/command-tokens.js @TYCON-SA/harness-owners

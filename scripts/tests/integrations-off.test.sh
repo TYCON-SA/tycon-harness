@@ -18,7 +18,8 @@
 #   · Control positivo (la contraprueba del propio test): con las llaves prendidas por variable, los siete hooks SÍ se
 #     registran y `az` SÍ es llamado. Si el instalador dejara de registrar todo, este bloque lo delata.
 # 🔴 Nada acá toca el HOME real ni escribe en agent-skills (se lee) — y se MIDE: al final, la raíz de agent-skills
-#    tiene que estar igual que al empezar. Sin la distinción,
+#    tiene que estar igual que al empezar (salvo las carpetas que otra prueba que corre a la vez arma ahí a propósito,
+#    las de scripts/tests/lib/repo-test-area.js). Sin la distinción,
 #    el instalador registraría clocki, engram y los avisos de nocturnos siempre, y refrescaría `az` con sólo tenerlo.
 # T32 SyncBloques_IntegracionRequerida, al final: un bloque del CLAUDE.md que requiere una integración se
 #    escribe sólo con ella prendida, y se quita al apagarla.
@@ -45,7 +46,13 @@ if [ -z "$SK_REPO" ] || [ ! -d "$SK_REPO/skills/tycon-pipeline" ]; then
   echo "integraciones: NO MEDIDO — agent-skills no está en esta máquina (TYCON_SKILLS_DIR o ~/.claude/agent-skills): el instalador aborta sin él"
   exit 1
 fi
-SK_ANTES="$(ls -A "$SK_REPO")"
+# Lo de la raíz de agent-skills, sin las carpetas que otras pruebas arman ahí a propósito (scripts/tests/lib/repo-test-area.js):
+# corriendo a la vez, ésta las veía aparecer y salía roja sin haber escrito nada. Cualquier otra cosa que aparezca se ve.
+AREAS="$RAIZ/scripts/tests/lib/repo-test-area.js"
+if ! SK_ANTES="$(node "$AREAS" list "$SK_REPO")"; then
+  echo "integraciones: NO MEDIDO — no pude leer la raíz de agent-skills ($SK_REPO)"
+  exit 1
+fi
 
 # ── los binarios de mentira: anotan y salen 0 ─────────────────────────────────────────────────────
 FAKEBIN="$T/bin"; mkdir -p "$FAKEBIN"
@@ -483,23 +490,19 @@ if has_block "$R2/.claude/CLAUDE.md" "$B_ADO" && ! grep -q '^VIEJO$' "$R2/.claud
    && [ "$(echo "$SAL" | grep "$B_ADO" | grep -c 'integración «ado»')" = 1 ]; then ok "T32 configuración rota y bloque presente: queda, se actualiza, y una línea lo dice (no se lee como «apagada»)"
 else no "T32 configuración rota y bloque presente: se quitó, no se actualizó o no se dijo: $(echo "$SAL" | head -3 | tr '\n' ' ' | cut -c1-240)"; fi
 
-# ── sin node el lector no contesta: lo mismo ──
-if env -i PATH=/usr/bin:/bin /bin/sh -c 'command -v node' > /dev/null 2>&1 || ! env -i PATH=/usr/bin:/bin python3 -c 'pass' > /dev/null 2>&1; then
-  suite_check; echo "  ℹ NO MEDIDO — T32 sin node: /usr/bin:/bin trae node o no trae python3 en esta máquina"
+# ── sin node no se escribe nada, y se dice ──
+if env -i PATH=/usr/bin:/bin /bin/sh -c 'command -v node' > /dev/null 2>&1; then
+  suite_check; echo "  ℹ NO MEDIDO — T32 sin node: /usr/bin:/bin trae node en esta máquina"
 else
-  S1="$(home32 no-node-absent)"; S2="$(home32 no-node-present seed)"; seed_stale "$S2/.claude/CLAUDE.md" "$B_ADO"
-  SAL="$(PATH32=/usr/bin:/bin sync32 "$S1" "$ADO_ON" 2>&1)"
-  # (sin node tampoco se sabe el perfil, así que el bloque de estilo tampoco se agrega)
-  if ! has_block "$S1/.claude/CLAUDE.md" "$B_ADO" && ! has_block "$S1/.claude/CLAUDE.md" response-style && echo "$SAL" | grep "$B_ADO" | grep 'node' >/dev/null; then ok "T32 sin node y bloque ausente: no se agrega (tampoco los del perfil), y la línea nombra node"
-  else no "T32 sin node y bloque ausente: $(echo "$SAL" | head -2 | tr '\n' ' ' | cut -c1-240)"; fi
-  SAL="$(PATH32=/usr/bin:/bin sync32 "$S2" 2>&1)"
-  if has_block "$S2/.claude/CLAUDE.md" "$B_ADO" && ! grep -q '^VIEJO$' "$S2/.claude/CLAUDE.md" && echo "$SAL" | grep "$B_ADO" | grep 'node' >/dev/null; then ok "T32 sin node y bloque presente: queda, se actualiza, y la línea nombra node"
-  else no "T32 sin node y bloque presente: $(echo "$SAL" | head -3 | tr '\n' ' ' | cut -c1-240)"; fi
+  S2="$(home32 no-node-present seed)"; seed_stale "$S2/.claude/CLAUDE.md" "$B_ADO"; cp "$S2/.claude/CLAUDE.md" "$T/t32-no-node.md"
+  SAL="$(PATH32=/usr/bin:/bin sync32 "$S2" "$ADO_ON" 2>/dev/null)"; RC=$?
+  if [ "$RC" -eq 0 ] && cmp -s "$S2/.claude/CLAUDE.md" "$T/t32-no-node.md" && echo "$SAL" | grep 'no se pusieron al día (node salió 127)' >/dev/null; then ok "T32 sin node: el CLAUDE.md queda byte a byte como estaba, sale 0 y una línea lo dice"
+  else no "T32 sin node (rc $RC): $(echo "$SAL" | head -2 | tr '\n' ' ' | cut -c1-240)"; fi
 fi
 
 # ── integración desconocida (árbol de laboratorio: el sync, el lector y dos bloques de juguete) ──
-LAB="$T/t32-lab"; mkdir -p "$LAB/scripts/setup" "$LAB/claude-md-blocks"
-cp -R "$RAIZ/scripts/lib" "$LAB/scripts/lib"; cp "$SYNC" "$LAB/scripts/setup/"
+LAB="$T/t32-lab"; mkdir -p "$LAB/scripts" "$LAB/claude-md-blocks"
+cp -R "$RAIZ/scripts/lib" "$RAIZ/scripts/setup" "$LAB/scripts/"
 printf '<!-- requires-integration: zeta -->\n# regla de zeta\ntexto de zeta\n' > "$LAB/claude-md-blocks/zeta.md"
 printf '# regla común\ntexto común\n' > "$LAB/claude-md-blocks/common.md"
 D1="$(home32 unknown-absent)"; D2="$(home32 unknown-present seed)"; seed_stale "$D2/.claude/CLAUDE.md" zeta
@@ -515,8 +518,8 @@ else no "T32 integración desconocida y bloque presente: $(echo "$SAL" | head -3
 # Con otra forma (mayúsculas, guion, dos nombres) o fuera de la primera línea, el bloque pasaría por un bloque común: se
 # escribiría con la integración apagada y el comentario se copiaría al CLAUDE.md, sin una palabra. Es «no se sabe»: no se
 # agrega, queda si estaba, el comentario nunca se copia y una línea lo dice. Un BOM delante no cambia nada.
-LAB2="$T/t32-lab2"; mkdir -p "$LAB2/scripts/setup" "$LAB2/claude-md-blocks"
-cp -R "$RAIZ/scripts/lib" "$LAB2/scripts/lib"; cp "$SYNC" "$LAB2/scripts/setup/"
+LAB2="$T/t32-lab2"; mkdir -p "$LAB2/scripts" "$LAB2/claude-md-blocks"
+cp -R "$RAIZ/scripts/lib" "$RAIZ/scripts/setup" "$LAB2/scripts/"
 printf '<!-- requires-integration: ADO -->\n# regla\ntexto de upper\n' > "$LAB2/claude-md-blocks/upper.md"
 printf '<!-- requires-integration: ado-org -->\n# regla\ntexto de dashed\n' > "$LAB2/claude-md-blocks/dashed.md"
 printf '<!-- requires-integration: ado, clockify -->\n# regla\ntexto de multi\n' > "$LAB2/claude-md-blocks/multi.md"
@@ -546,7 +549,14 @@ fi   # ── fin de los bloques: lo que sigue corre en todas las partes ──
 suite_parts_end
 
 # ── lo prometido en la cabecera: agent-skills se lee, no se escribe ────────────────────────────────
-SK_DESPUES="$(ls -A "$SK_REPO")"
+SK_DESPUES="$(node "$AREAS" list "$SK_REPO")" || SK_DESPUES="(no pude leer la raíz de agent-skills)"
+# la lista saltea sólo las carpetas de las pruebas: lo que escribe este test en la raíz se sigue viendo
+# 🔴 mutación: saltear todo lo que empieza con un punto, o leer la raíz sin la lista: este chequeo sale rojo
+JUGUETE_RAIZ="$T/raiz-de-juguete"; mkdir -p "$JUGUETE_RAIZ"
+mkdir "$JUGUETE_RAIZ/.prod-saved-a1b2c3" "$JUGUETE_RAIZ/.prod-guard-stale-content-d4e5f6" "$JUGUETE_RAIZ/.escrita-por-el-test" "$JUGUETE_RAIZ/escrita-tambien"
+VISTO="$(node "$AREAS" list "$JUGUETE_RAIZ" | tr '\n' ' ')"
+if [ "$VISTO" = ".escrita-por-el-test escrita-tambien " ]; then ok "la raíz se mira sin las carpetas de otras pruebas, y lo escrito por el test se ve"
+else no "la lista de la raíz: esperaba «.escrita-por-el-test escrita-tambien », vino «${VISTO}»"; fi
 if [ "$SK_ANTES" = "$SK_DESPUES" ]; then ok "agent-skills quedó como estaba: el test sólo lo lee"
 else no "el test escribió en agent-skills ($SK_REPO): $(diff <(echo "$SK_ANTES") <(echo "$SK_DESPUES") | grep '^[<>]' | tr '\n' ' ' | cut -c1-200)"; fi
 

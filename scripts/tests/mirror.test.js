@@ -290,7 +290,9 @@ function startApi() {
   return new Promise((resolve) => {
     const self = { requests: [], state: defaultState(), override: null };
     self.reset = () => { self.requests = []; self.state = defaultState(); self.override = null; };
-    self.writes = () => self.requests.filter((q) => q.method !== 'GET');
+    // una consulta de GraphQL viaja por POST y sólo lee; una mutación sí es una escritura
+    const reads = (q) => q.method === 'GET' || (q.method === 'POST' && q.path === '/graphql' && q.body && /^query\(/.test(String(q.body.query)));
+    self.writes = () => self.requests.filter((q) => !reads(q));
     const server = http.createServer((req, res) => {
       const chunks = [];
       req.on('data', (c) => chunks.push(c));
@@ -318,6 +320,7 @@ function startApi() {
 function route(s, q) {
   const notFound = { status: 404, json: { message: 'Not Found' } };
   if (q.method === 'POST' && /^\/app\/installations\/\d+\/access_tokens$/.test(q.path)) return { status: 201, json: { token: s.installation } };
+  if (q.method === 'POST' && q.path === '/graphql') return graphqlReviews(s, q);
   const m = /^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/.exec(q.path);
   if (!m) return notFound;
   if (s.credential && q.headers.authorization !== `Bearer ${s.credential}`) return notFound;
@@ -363,6 +366,31 @@ function route(s, q) {
     return { status: 201, json: { id: s.comments.length } };
   }
   return notFound;
+}
+
+/**
+ * Las revisiones de los pedidos por GraphQL, como las da GitHub: de a `first` pedidos (los de `issues` con
+ * `pull_request`), cada uno con `totalCount` y hasta `first` revisiones. `graphqlMissing` son pedidos que esta lectura no
+ * trae; `graphqlReviewsCap`, cuántas revisiones trae de cada uno (menos que `totalCount`: no vinieron todas).
+ */
+function graphqlReviews(s, q) {
+  // GraphQL no se lee sin credencial; y si la prueba fija una, tiene que ser ésa
+  const auth = String(q.headers.authorization || '');
+  if (!/^Bearer \S+$/.test(auth) || (s.credential && auth !== `Bearer ${s.credential}`)) return { status: 401, json: { message: 'Bad credentials' } };
+  const query = String(q.body && q.body.query);
+  const first = Number((/pullRequests\(first: (\d+)/.exec(query) || [])[1]);
+  const perPull = Number((/reviews\(first: (\d+)/.exec(query) || [])[1]);
+  const vars = (q.body && q.body.variables) || {};
+  const missing = s.graphqlMissing || [];
+  const numbers = s.issues.filter((i) => i && i.pull_request && Number.isSafeInteger(i.number) && !missing.includes(i.number)).map((i) => i.number);
+  const start = vars.after ? Number(vars.after) : 0;
+  const cap = Math.min(perPull, s.graphqlReviewsCap === undefined ? perPull : s.graphqlReviewsCap);
+  const nodes = numbers.slice(start, start + first).map((number) => {
+    const all = s.reviews[number] || [];
+    return { number, reviews: { totalCount: all.length, nodes: all.slice(0, cap).map((r) => (r && typeof r === 'object' ? { fullDatabaseId: String(r.id), body: r.body } : r)) } };
+  });
+  const end = start + nodes.length;
+  return { status: 200, json: { data: { repository: { pullRequests: { pageInfo: { hasNextPage: end < numbers.length, endCursor: end < numbers.length ? String(end) : null }, nodes } } } } };
 }
 
 // ── correr el guion ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1137,16 +1165,16 @@ test('T65_Verify_EveryPage_APageThatFails_IsCouldNotLook_AndTheOtherPartsAreStil
   assert.deepStrictEqual(fx.api.requests.filter((q) => q.path.endsWith('/pulls') && q.query.state === 'all').map((q) => `${q.query.per_page}/${q.query.page}`), ['100/1', '100/2']);
   assert.deepStrictEqual(pagesOf('/issues/events'), ['100/1', '100/2']);
 
-  // 🔴 las alertas de secretos se leen ANTES que las listas largas: la parte (m) hace una llamada por pedido, y si
-  // agota el cupo de la hora (de ahí en más la API contesta 403 a todo), las alertas ya se leyeron. Con otro orden
-  // quedarían «no medidas» la misma noche en que más importan.
+  // 🔴 las alertas de secretos se leen ANTES que las listas largas: la parte (m) lee las revisiones de todos los
+  // pedidos, y si agota el cupo de la hora (de ahí en más la API contesta 403 a todo), las alertas ya se leyeron. Con
+  // otro orden quedarían «no medidas» la misma noche en que más importan.
   fx.api.reset();
   fx.api.state.credential = READER;
   fx.api.state.alerts = [{ number: 3, state: 'open' }];
   fx.api.state.issues = [{ number: 7, state: 'closed', title: 'Un aporte', body: '', pull_request: {} }];
   let spent = false;
   fx.api.override = (q) => {
-    if (/\/pulls\/\d+\/reviews$/.test(q.path)) spent = true;
+    if (/\/pulls\/\d+\/reviews$/.test(q.path) || q.path === '/graphql') spent = true;
     return spent ? { status: 403, json: { message: 'API rate limit exceeded' } } : null;
   };
   r = await verifyRun(fx, [], { credential: READER });
@@ -1652,9 +1680,9 @@ test('Mirror_Token_OnlyExplicitNeverInArgsNorDisk', async () => {
 // con un par de llaves generado en cada prueba. El servidor vive en este mismo proceso: el guion se lanza con `spawn` y
 // una promesa, nunca con `spawnSync` (el servidor no contesta mientras el proceso espera, y la prueba se cuelga).
 const tokenScript = path.join(RAIZ, 'scripts', 'publishing', 'github-app-token.js');
-// los permisos de la tarea humana TH2: los que usa la sincronización, ni uno más
+// los permisos que pide el token: los de la verificación, todos de lectura (`verify` no escribe), ni uno más
 const tokenPermissions = Object.freeze({
-  contents: 'write', pull_requests: 'write', workflows: 'write',
+  contents: 'read', pull_requests: 'read',
   metadata: 'read', administration: 'read', secret_scanning_alerts: 'read',
   // la lista de issues y su línea de tiempo no entran con ningún otro permiso
   issues: 'read',
@@ -1672,6 +1700,8 @@ const PERMISSION_FOR = Object.freeze([
   [/^\/pulls$/, ['pull_requests']],
   [/^\/pulls\/comments$/, ['pull_requests']],
   [/^\/pulls\/\d+\/reviews$/, ['pull_requests']],
+  // las revisiones de los pedidos de a lotes: GraphQL pide, para cada objeto que lee, el permiso que pediría su dirección
+  [/^\/graphql$/, ['pull_requests']],
   [/^\/issues$/, ['issues']],
   [/^\/issues\/events$/, ['issues']],
   [/^\/issues\/comments$/, ['issues', 'pull_requests']],
@@ -1803,7 +1833,7 @@ function tokenAssertNoSecrets(text, lab, values, what) {
 }
 
 test('T72_AppToken_AsksForIssuesRead_AndEveryPathVerifyReadsHasItsPermission', async () => {
-  // lo que el token pide: los seis permisos de siempre más la lectura de issues, y ninguno más
+  // lo que el token pide: seis permisos, todos de lectura, y ninguno más
   const lab = tokenLab();
   const api = await tokenMintingApi(lab, tokenSentinel('f3'));
   try {
@@ -1811,25 +1841,133 @@ test('T72_AppToken_AsksForIssuesRead_AndEveryPathVerifyReadsHasItsPermission', a
     assert.strictEqual(r.status, 0, r.stderr);
     const asked = JSON.parse(api.requests[0].body).permissions;
     assert.strictEqual(asked.issues, 'read', 'sin él, la lista de issues contesta 403 y las partes (l) y (m) no leen nada');
-    assert.deepStrictEqual(Object.keys(asked).sort(), ['administration', 'contents', 'issues', 'metadata', 'pull_requests', 'secret_scanning_alerts', 'workflows']);
+    assert.deepStrictEqual(Object.keys(asked).sort(), ['administration', 'contents', 'issues', 'metadata', 'pull_requests', 'secret_scanning_alerts']);
+    assert.deepStrictEqual(Object.values(asked).filter((level) => level !== 'read'), [], 'verificar no escribe: el token no pide escritura');
     assert.deepStrictEqual(asked, { ...tokenPermissions });
   } finally {
     await api.close();
+    lab.remove();   // la llave de prueba no queda en la carpeta temporal
   }
   // lo que una verificación completa le pide a la API: cada dirección, con un permiso que el token pide
   const fx = await fixture();
   seedPublication(fx);
   fx.api.state.credential = READER;
-  fx.api.state.issues = [{ number: 7, state: 'closed', title: 'Un aporte', body: 'Sin nada raro.', pull_request: { url: 'x' } }];
+  // dos pedidos: uno se lee de a lotes y el otro no aparece en el lote, así va también pedido por pedido
+  fx.api.state.issues = [{ number: 7, state: 'closed', title: 'Un aporte', body: 'Sin nada raro.', pull_request: { url: 'x' } },
+    { number: 8, state: 'closed', title: 'Otro aporte', body: 'Sin nada raro.', pull_request: { url: 'x' } }];
+  fx.api.state.graphqlMissing = [8];
   const run = await verifyRun(fx, ['--strict'], { credential: READER });
   assert.strictEqual(run.code, 0, run.all);
-  const paths = [...new Set(fx.api.requests.map((q) => { assert.strictEqual(q.method, 'GET', `verify no escribe: ${q.method} ${q.path}`); return q.path.replace(/^\/repos\/[^/]+\/[^/]+/, ''); }))];
+  // la única que no es GET es la lectura de GraphQL, que se pide por POST y sólo lee
+  const paths = [...new Set(fx.api.requests.map((q) => { assert.ok(q.method === 'GET' || (q.method === 'POST' && q.path === '/graphql' && /^query\(/.test(q.body.query)), `verify no escribe: ${q.method} ${q.path}`); return q.path.replace(/^\/repos\/[^/]+\/[^/]+/, ''); }))];
   for (const [pattern] of PERMISSION_FOR) assert.ok(paths.some((p) => pattern.test(p)), `la verificación ya no lee ${pattern}: la tabla de la prueba quedó vieja`);
   for (const p of paths) {
     const row = PERMISSION_FOR.find(([pattern]) => pattern.test(p));
     assert.ok(row, `verify lee «${p}» y la prueba no sabe qué permiso pide: sumalo a la tabla y, si hace falta, al token`);
     assert.ok(row[1].some((permission) => Object.prototype.hasOwnProperty.call(tokenPermissions, permission)), `«${p}» pide ${row[1].join(' o ')}, y el token no pide ninguno`);
   }
+});
+
+// T73 · El token de la App vence a la hora de pedido, y la verificación no lo renueva. Las revisiones de los pedidos se
+// pedían una llamada por pedido: con miles de pedidos, eso solo pasaba la hora y la parte (m) quedaba en «no pude
+// mirar» con un 401. La API de juguete cuenta las llamadas que vienen con el token y, pasado el cupo que hace de «la
+// hora», contesta 401 a todo.
+test('T73_Verify_ReviewsInBatches_FitInTheTokenHour_AndWhatTheBatchDidNotBringGoesOneByOne', async () => {
+  const fx = await fixture();
+  seedPublication(fx);
+  const dirty = `Lo pidió ${TERM}.`;
+  const HOUR = 60;   // llamadas que entran en «la hora» del token
+  const pullsAndReviews = (count) => {
+    fx.api.state.issues = Array.from({ length: count }, (_, i) => ({ number: i + 1, state: 'closed', title: `Pedido ${i + 1}`, body: 'Limpio.', pull_request: { url: 'x' } }));
+    // ids como los de ahora, que no entran en 32 bits
+    fx.api.state.reviews = Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, [{ id: 6490152072 + i, body: i === 0 ? dirty : 'Bien.' }]]));
+  };
+  const hourOfTheToken = () => {
+    let calls = 0;
+    fx.api.override = (q) => {
+      if (q.headers.authorization !== `Bearer ${READER}`) return null;
+      calls += 1;
+      return calls > HOUR ? { status: 401, json: { message: 'Bad credentials' } } : null;
+    };
+  };
+  const reviewCalls = () => fx.api.requests.filter((q) => /\/pulls\/\d+\/reviews$/.test(q.path));
+  const batchCalls = () => fx.api.requests.filter((q) => q.path === '/graphql');
+
+  // 120 pedidos: de a uno serían 120 llamadas, más que la hora. De a lotes son 3 (50 + 50 + 20), y la parte se mira entera
+  pullsAndReviews(120);
+  fx.api.state.credential = READER;
+  hourOfTheToken();
+  let r = await verifyRun(fx, [], { credential: READER });
+  assert.strictEqual(r.code, 1, r.all);
+  assert.deepStrictEqual(r.json.couldNotLook, [], 'entra en la hora: nada quedó sin mirar');
+  assert.deepStrictEqual(r.json.findings.map((f) => `${f.part} ${f.place}`), ['m la revisión con id 6490152072 del pedido nº 1 (línea 1)']);
+  assert.strictEqual(r.json.looked.m, 120, 'las 120 revisiones, leídas');
+  assert.strictEqual(batchCalls().length, 3, 'de a 50 pedidos por llamada');
+  assert.deepStrictEqual(reviewCalls(), [], 'ninguna de a una: el lote las trajo todas');
+  assert.ok(batchCalls().every((q) => q.body.variables.owner === fx.publicRepo.org && q.body.variables.name === fx.publicRepo.repo), 'el repo va en las variables, no escrito en la consulta');
+  assert.ok(batchCalls().every((q) => !q.body.query.includes(fx.publicRepo.repo)));
+
+  // lo que el lote no trajo entero no se da por leído: un pedido que no apareció, y uno con más revisiones que las que
+  // vinieron, van pedido por pedido. El término está en la revisión que el lote no trajo
+  fx.api.reset();
+  pullsAndReviews(3);
+  fx.api.state.reviews[1] = [{ id: 1, body: 'Bien.' }];
+  fx.api.state.reviews[2] = [{ id: 2, body: 'Bien.' }, { id: 3, body: dirty }];
+  fx.api.state.graphqlReviewsCap = 1;
+  fx.api.state.graphqlMissing = [3];
+  fx.api.state.reviews[3] = [{ id: 4, body: dirty }];
+  r = await verifyRun(fx, [], { credential: READER });
+  assert.strictEqual(r.code, 1, r.all);
+  assert.deepStrictEqual(r.json.findings.map((f) => f.place).sort(), ['la revisión con id 3 del pedido nº 2 (línea 1)', 'la revisión con id 4 del pedido nº 3 (línea 1)']);
+  assert.deepStrictEqual(reviewCalls().map((q) => q.path.split('/')[5]).sort(), ['2', '3'], 'de a uno, sólo los que el lote no trajo enteros');
+  assert.strictEqual(r.json.looked.m, 4);
+
+  // un pedido con más revisiones de las que entran en el lote (130 > 100) va pedido por pedido, y ésa se lee hasta su
+  // última página: el término en la revisión nº 130. Y un comentario viejo (el último de 230, tercera página) se
+  // encuentra igual con token
+  fx.api.reset();
+  pullsAndReviews(2);
+  fx.api.state.reviews[2] = Array.from({ length: 130 }, (_, i) => ({ id: 6490160000 + i, body: i === 129 ? dirty : 'Bien.' }));
+  fx.api.state.reviews[1] = [{ id: 1, body: 'Bien.' }];
+  fx.api.state.issueComments = Array.from({ length: 230 }, (_, i) => ({ id: 1000 + i, issue_url: 'https://api.example.test/repos/o/r/issues/1', body: i === 229 ? dirty : 'Limpio.' }));
+  r = await verifyRun(fx, [], { credential: READER });
+  assert.strictEqual(r.code, 1, r.all);
+  assert.deepStrictEqual(r.json.couldNotLook, []);
+  assert.deepStrictEqual(r.json.findings.map((f) => f.place).sort(), ['el comentario con id 1229 (en el pedido o issue nº 1) (línea 1)', 'la revisión con id 6490160129 del pedido nº 2 (línea 1)']);
+  assert.deepStrictEqual(reviewCalls().map((q) => `${q.path.split('/')[5]} ${q.query.page}`), ['2 1', '2 2'], 'sólo el que no entró, hasta su última página');
+  assert.strictEqual(r.json.looked.m, 230 + 1 + 130);
+
+  // sin token no hay GraphQL: de a uno, como siempre
+  fx.api.reset();
+  pullsAndReviews(2);
+  r = await verifyRun(fx);
+  assert.strictEqual(r.code, 1, r.all);
+  assert.deepStrictEqual(batchCalls(), []);
+  assert.strictEqual(reviewCalls().length, 2);
+
+  // 🔴 lo que no llegó a mirar sigue siendo rojo: un lote que contesta 401 (el token venció), uno con errores (GraphQL
+  // contesta 200 aunque haya fallado) o uno que no se entiende dejan la parte (m) en «no pude mirar», nunca limpia
+  for (const [what, answer, reason] of [
+    ['el token venció', { status: 401, json: { message: 'Bad credentials' } }, /contestó 401 .*vence a la hora/],
+    ['un lote con errores', { status: 200, json: { data: null, errors: [{ message: 'algo' }] } }, /con errores/],
+    ['un lote sin la lista de pedidos', { status: 200, json: { data: { repository: null } } }, /no contestó la lista de pedidos/],
+    ['un pedido del lote sin su número', { status: 200, json: { data: { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes: [{ reviews: { totalCount: 0, nodes: [] } }] } } } } }, /un pedido que no se puede leer/],
+    ['otra página sin decir dónde sigue', { status: 200, json: { data: { repository: { pullRequests: { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] } } } } }, /sin decir dónde sigue/],
+  ]) {
+    fx.api.reset();
+    pullsAndReviews(2);
+    fx.api.override = (q) => (q.path === '/graphql' ? answer : null);
+    r = await verifyRun(fx, [], { credential: READER });
+    assert.strictEqual(r.code, 2, `${what}: sale 2\n${r.all}`);
+    assert.deepStrictEqual(r.json.couldNotLook.map((n) => n.part), ['m'], what);
+    assert.match(r.json.couldNotLook[0].reason, reason, what);
+  }
+  // y un 401 en cualquier lectura con token dice que el token vence a la hora: el motivo no hay que adivinarlo
+  fx.api.reset();
+  fx.api.override = (q) => (q.path.endsWith('/issues/comments') ? { status: 401, json: { message: 'Bad credentials' } } : null);
+  r = await verifyRun(fx, [], { credential: READER });
+  assert.strictEqual(r.code, 2, r.all);
+  assert.match(r.json.couldNotLook.find((n) => n.part === 'm').reason, /contestó 401 al leer los comentarios .*vence a la hora/);
 });
 
 test('GithubAppToken_MintsWithVerifiableJwt', async () => {

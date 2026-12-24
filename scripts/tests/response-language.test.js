@@ -24,7 +24,6 @@ const BUDGET = path.join(ROOT, 'claude-md-blocks', 'budget.json');
 const LIB = path.join(ROOT, 'scripts', 'lib', 'tycon-config.js');
 const GUARD_LIB = path.join(ROOT, 'scripts', 'production', 'guard-libs', 'lib', 'tycon-config.js');
 const SYNC_SH = path.join(ROOT, 'scripts', 'setup', 'sync-claude-md-blocks.sh');
-const SYNC_PS1 = path.join(ROOT, 'scripts', 'setup', 'sync-claude-md-blocks.ps1');
 const INSTALL_PS1 = path.join(ROOT, 'scripts', 'install-tycon-hooks.ps1');
 const AGENTS = path.join(ROOT, 'scripts', 'setup', 'agents-md-blocks.js');
 const BEFORE = path.join(__dirname, 'fixtures', 'response-language');
@@ -52,7 +51,8 @@ function lab(profile) {
 }
 const SYNCS = [
   ['bash', (l) => spawnSync('bash', [SYNC_SH], { env: l.env, encoding: 'utf8' }), (l) => l.claude],
-  ...(HAS_PWSH ? [['pwsh', (l) => spawnSync('pwsh', ['-NoProfile', '-File', SYNC_PS1], { env: l.env, encoding: 'utf8' }), (l) => l.claude]] : []),
+  // como lo llama el instalador de Windows
+  ['claude', (l) => spawnSync(process.execPath, [AGENTS, '--claude'], { env: l.env, encoding: 'utf8' }), (l) => l.claude],
   ['codex', (l) => spawnSync(process.execPath, [AGENTS], { env: l.env, encoding: 'utf8' }), (l) => l.codex],
 ];
 /** El bloque de estilo que deja cada sincronizador con este perfil. */
@@ -94,9 +94,6 @@ test('T4 Auto_EscribeLaReglaDeIdioma @story-8.149 @ac-3 — con auto, el bloque 
   assert.ok(Buffer.byteLength(rule) <= 200, `la regla pesa ${Buffer.byteLength(rule)} bytes: a lo sumo 200`);
   assert.match(rule, /idioma en que te escribe la persona/);
   assert.match(rule, /si no se sabe, en castellano/);
-  // los dos selectores de Windows arman <estilo>.<idioma>.md, así que con `auto` abren el .auto.md
-  assert.match(read(SYNC_PS1), /"\$\(\$resp\.Data\.style\)\.\$\(\$resp\.Data\.language\)\.md"/);
-  assert.match(read(INSTALL_PS1), /"\$\(\$resp\.style\)\.\$\(\$resp\.language\)\.md"/);
   // lo que escriben los sincronizadores: el bloque de hoy en castellano y la regla al final
   for (const sync of SYNCS) {
     for (const style of STYLES) {
@@ -127,7 +124,7 @@ test('T4 Auto_EscribeLaReglaDeIdioma @story-8.149 @ac-3 — con auto, el bloque 
     }
   } else {
     // en la CI pwsh tiene que estar: sin él, la parte de Windows de T4 no se mide y eso no es un verde
-    assert.ok(!process.env.CI, 'la CI corre sin pwsh: el sincronizador y el plan del instalador de Windows no se midieron');
+    assert.ok(!process.env.CI, 'la CI corre sin pwsh: el plan del instalador de Windows no se midió');
     t.diagnostic('NO MEDIDO: sin pwsh en esta máquina, el sincronizador y el plan del instalador de Windows no se corrieron (no es un verde)');
   }
   // y el control del techo del pre-commit las mide a las tres nuevas (no sólo las de dos letras)
@@ -232,12 +229,16 @@ test('T9 ConfigSet_AutoConFrenoViejo_NoLoEscribe @story-8.149 @ac-11 — con un 
   assert.strictEqual(leido(h2), 'auto');
 });
 
-// 🔴 Falla con (T-1967): en Windows, python en modo texto cambia cada «\n» por «\r\n» al escribir, y CLAUDE.md quedaba con
-// finales de Windows (las referencias de T5 no coincidían). El sincronizador escribe con `newline="\n"` en cada archivo
-// que abre para escribir o agregar. La traducción depende del sistema donde corre python: se mira el texto del guion.
-test('T10 Sincronizador_EscribeConFinalesDeUnix @T-1967 — cada escritura del sincronizador fija newline="\\n"', () => {
-  const texto = read(SYNC_SH);
-  const escrituras = [...texto.matchAll(/(?:os\.fdopen|\bopen)\([^\n]*?,\s*"[wa]"[^\n]*\)/g)].map((m) => m[0]);
-  assert.ok(escrituras.length >= 4, `el sincronizador escribe en al menos 4 lugares: ${escrituras.length}`);
-  for (const e of escrituras) assert.match(e, /newline="\\n"/, e);
+// 🔴 Falla con (T-1967): en Windows, un CLAUDE.md escrito con «\r\n» no coincide con las referencias de T5. Se mira lo que
+// queda en el disco, con un archivo que ya traía finales de Windows.
+test('T10 Sincronizador_EscribeConFinalesDeUnix @T-1967 — un CLAUDE.md con \\r\\n queda entero con \\n', () => {
+  for (const [name, run, target] of SYNCS.filter((s) => s[0] !== 'codex')) {
+    const l = lab({ install: { profile: 'full' }, response: { language: 'es', style: 'neutral' } });
+    fs.writeFileSync(target(l), '# mío\r\nuna regla\r\n');
+    assert.strictEqual(run(l).status, 0, name);
+    const text = read(target(l));
+    assert.ok(text.startsWith('# mío\nuna regla\n') && text.includes(startOf('response-style')), `${name}: lo de la persona y el bloque`);
+    assert.ok(!text.includes('\r'), `${name}: ningún \\r`);
+    fs.rmSync(l.home, { recursive: true, force: true });
+  }
 });

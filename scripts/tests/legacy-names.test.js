@@ -1636,7 +1636,7 @@ test('T10 R1_SetupAndHooks_MovedRequiresAndShims', { skip: !TEAM_812 && 'copia p
     assert.ok(fs.existsSync(path.join(RAIZ, 'scripts', 'setup', b)), `scripts/setup/${b} existe`);
   }
   const ps = fs.readFileSync(path.join(RAIZ, 'scripts', 'install-tycon-hooks.ps1'), 'utf8');
-  for (const b of ['sync-claude-md-blocks.ps1', 'check-engram-version.ps1', 'ensure-sqlite3.ps1']) {
+  for (const b of ['agents-md-blocks.js', 'check-engram-version.ps1', 'ensure-sqlite3.ps1']) {
     assert.ok(ps.includes(`Join-Path (Join-Path $PSScriptRoot 'setup') '${b}'`), `install-tycon-hooks.ps1 llama ${b} desde setup/`);
   }
   const cg = fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'install-codegraph.sh'), 'utf8');

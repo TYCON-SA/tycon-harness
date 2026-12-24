@@ -1030,7 +1030,9 @@ if [ -f "$CHECKS" ] && grep -q 'pre-commit-checks' "$DISPATCHER" 2>/dev/null; th
     cp "$CHECKS" "$T/repo/.githooks/pre-commit-checks"
     chmod +x "$T/repo/.githooks/pre-commit" "$T/repo/.githooks/pre-commit-checks"
     mkdir -p "$T/repo/scripts/publishing" "$T/repo/skills/tycon-x"
-    copy_publishing "$T" third-party-coverage.js
+    # el control lee los globs con el detector de publicación y llama a git con la función única: van con él
+    copy_publishing "$T" third-party-coverage.js detector.js
+    mkdir -p "$T/repo/scripts/lib"; cp "$RAIZ/scripts/lib/clean-git-env.js" "$T/repo/scripts/lib/clean-git-env.js"
     printf '%s\n' '{"retirement":"done","own":[{"glob":"skills/tycon-*","why":"prueba"}],"derived":[],"origins":{},"third_party":[]}' > "$T/repo/scripts/publishing/third-party-skills.json"
     printf '# Skill\n' > "$T/repo/skills/tycon-x/SKILL.md"
     ( cd "$T/repo" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "la forma del repo unido" )

@@ -371,7 +371,8 @@ function criterioDeLaMatriz(args, { model, extras }) {
 function densidadDelDiff(repo, files, { allowMissing = false, marcador = null } = {}) {
   const env = Number(process.env.TYCON_DEEP_REVIEW_DENSE_LINES);
   const umbral = Number.isFinite(env) && env > 0 ? env : 300;
-  const { spawnSync: sp } = require('child_process');
+  const { spawnGit } = require('./path-resolver.js');
+  const como = { timeout: 'none', maxBuffer: 1024 * 1024 };
   // Lo commiteado durante la corrida también es del diff: cada repo se mide contra la base de la corrida (`baseSha` del
   // marcador, si es de ese repo) o contra su bifurcación con la rama principal; HEAD sólo si no hay ninguna.
   // Una base descartada (un marcador que no sirve) se dice en `avisosBase`; el marcador de otro repo no, porque es lo
@@ -399,7 +400,7 @@ function densidadDelDiff(repo, files, { allowMissing = false, marcador = null } 
       // desde la carpeta existente más cercana.
       let dir = path.dirname(abs);
       while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
-      const top = sp('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const top = spawnGit(dir, ['rev-parse', '--show-toplevel'], como);
       const raiz = top.status === 0 ? String(top.stdout || '').trim() : '';
       if (raiz) {
         o.root = raiz;
@@ -408,14 +409,14 @@ function densidadDelDiff(repo, files, { allowMissing = false, marcador = null } 
     }
     // `ownerOf` da como raíz la carpeta de `--repo` aunque no sea un repo git: eso tampoco se puede medir
     if (!o.root || !companionLib.gitRootOf(o.root)) { noMedidos.push({ file: f, motivo: 'no está dentro de ningún repo git' }); continue; }
-    const ls = sp('git', ['-C', o.root, 'ls-files', '--error-unmatch', '--', o.rel], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const ls = spawnGit(o.root, ['ls-files', '--error-unmatch', '--', o.rel], como);
     if (ls.error) { noMedidos.push({ file: f, motivo: `no pude correr git (${ls.error.message})` }); continue; }
     // `ls-files --error-unmatch`: 0 = trackeado, 1 = no trackeado. Cualquier otra salida (128 por safe.directory o un repo
     // roto, una señal) es «git no pudo decir», no «no trackeado»: sumarlo entero sería un error.
     if (ls.status !== 0 && ls.status !== 1) { noMedidos.push({ file: f, motivo: `git no pudo decir si está trackeado en ${o.root} (salida ${ls.status === null ? `señal ${ls.signal}` : ls.status})` }); continue; }
     const tracked = ls.status === 0;
     if (tracked) {
-      const r = sp('git', ['-C', o.root, 'diff', '--numstat', baseDe(o.root), '--', o.rel], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const r = spawnGit(o.root, ['diff', '--numstat', baseDe(o.root), '--', o.rel], como);
       const salida = String(r.stdout || '').trim();
       if (r.status !== 0) { noMedidos.push({ file: f, motivo: `git diff falló en ${o.root}` }); continue; }
       if (!salida) continue;   // tracked y sin cambios respecto de la base: 0 agregadas, medido
@@ -428,7 +429,7 @@ function densidadDelDiff(repo, files, { allowMissing = false, marcador = null } 
         // con `--allow-missing-files` quien llama ya dijo que puede haber archivos que no están (borrados): ausente = 0
         // borrado por el cambio (`git rm`, o el nombre viejo de un `git mv`): no está en el índice ni en el disco, pero
         // sí en HEAD. Agrega 0 líneas, medido (sin esto, cortaría stories de un solo repo).
-        if (e.code === 'ENOENT' && sp('git', ['-C', o.root, 'cat-file', '-e', `HEAD:${o.rel}`], { windowsHide: true, stdio: 'ignore' }).status === 0) continue;
+        if (e.code === 'ENOENT' && spawnGit(o.root, ['cat-file', '-e', `HEAD:${o.rel}`], como).status === 0) continue;
         if (allowMissing && e.code === 'ENOENT') { ausentes.push(f); continue; }
         noMedidos.push({ file: f, motivo: `no está trackeado en ${o.root} y no lo pude leer (${e.code || e.message})` });
         continue;
@@ -495,7 +496,7 @@ function detectarWordSplit(args) {
  */
 function archivosFantasma(args) {
   if (!args || args.allowMissingFiles || !Array.isArray(args.files) || !args.files.length) return null;
-  const { execFileSync } = require('child_process');
+  const { gitOrThrow } = require('./path-resolver.js');
   // 'si' = git lo conoce en HEAD (un borrado) · 'no' = git respondió y no lo conoce · 'sin-git' = no hubo a quién
   // preguntarle (fuera de un repo, sin git, sin HEAD). Los dos últimos frenan, pero el mensaje dice cuál fue.
   const enHead = (abs) => {
@@ -504,12 +505,12 @@ function archivosFantasma(args) {
     while (!exists(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
     let raiz;
     try {
-      raiz = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      execFileSync('git', ['-C', raiz, 'rev-parse', '--verify', '--quiet', 'HEAD'], { windowsHide: true, stdio: 'ignore' });
+      raiz = gitOrThrow(dir, ['rev-parse', '--show-toplevel'], { timeout: 'none' }).trim();
+      gitOrThrow(raiz, ['rev-parse', '--verify', '--quiet', 'HEAD'], { timeout: 'none' });
     } catch { return 'sin-git'; }
     const rel = path.relative(fs.realpathSync(raiz), path.join(fs.realpathSync(dir), path.relative(dir, abs))).split(path.sep).join('/');
     if (!rel || rel.startsWith('../')) return 'no';
-    try { execFileSync('git', ['-C', raiz, 'cat-file', '-e', `HEAD:${rel}`], { windowsHide: true, stdio: 'ignore' }); return 'si'; } catch { return 'no'; }
+    try { gitOrThrow(raiz, ['cat-file', '-e', `HEAD:${rel}`], { timeout: 'none' }); return 'si'; } catch { return 'no'; }
   };
   const fantasmas = [];
   let sinGit = 0;
