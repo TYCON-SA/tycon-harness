@@ -500,6 +500,8 @@ test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y
   for (const r of brakes) assert.ok(W.BRAKE_SUITES.test(path.posix.basename(r)), r);
   assert.ok(brakes.some((r) => /safety-escape/.test(r)) && brakes.some((r) => /bash-write/.test(r)) && brakes.some((r) => /shell-parse/.test(r)));
   assert.ok(!brakes.some((r) => /windows-pr\.test\.js$/.test(r)));
+  // el arranque único toca el arranque de todas las máquinas: sus pruebas van en cada pedido, no sólo a la noche
+  assert.ok(brakes.some((r) => /startup-notices\.test\.js$/.test(r)), 'la del arranque único');
   // la diferencial de los lectores de comandos contra su corpus también corre en Windows, con shfmt instalado por la CI
   assert.ok(brakes.some((r) => /shell-readers-differential\.test\.js$/.test(r)), 'la diferencial de los lectores');
   // y en Windows, sin shfmt en el PATH las suites de los frenos no se ensayan: el paso que lo instala no llegó
@@ -547,6 +549,23 @@ test('NotOnWindows_GateOnlySuites_Declared_TheOnesThatAlsoMeasureTheBrakeStay @T
 
 test('NotOnWindows_GuidedLab_BothPartsDeclared_TheRealRehearsalRunsThere', () => {
   for (const ruta of ['tests/windows-guided-lab.p1.test.js', 'tests/windows-guided-lab.p2.test.js']) assert.match(W.NOT_ON_WINDOWS[ruta] || '', /ensayo de verdad/, ruta);
+});
+
+test('NotOnWindows_TeamPipelines_Declared @T-2221 las dos suites que miden los pipelines del equipo no van en la noche de Windows, con su motivo', () => {
+  for (const ruta of ['tests/fetch-repos-template.test.sh', 'tests/pr-suites-shards.test.js']) assert.match(W.NOT_ON_WINDOWS[ruta] || '', /la copia pública no los trae/, ruta);
+});
+
+// 🔴 Falla con: dar por verde una parte de la noche donde una suite dejó de medir y nadie la declaró
+test('NightPart_OneUndeclaredSuiteNotMeasured_IsRed @T-2221', { skip: process.platform === 'win32' && 'el corredor de mentira es de la prueba: en Windows corre el de verdad' }, async (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-not-measured-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const codeWith = async (notMeasured) => {
+    const stdout = `suites-portables: 53 corridas · 53 verdes · 0 rojas · ${notMeasured} no medidas · 61s con 4 a la vez`;
+    const r = W.newReport(W.SUITE_SCENARIOS[2], 'block');
+    await W.scenarioSuites(r, work, { i: 3, n: W.SUITE_PARTS }, [], { run: async () => ({ code: 0, stdout, out: stdout, ms: 5, timedOut: false }) });
+    return W.verdict(r, { isWin: true }).code;
+  };
+  assert.deepStrictEqual([await codeWith(0), await codeWith(1)], [0, 1]);
 });
 
 test('NotOnWindows_BrakeSuites_LeftOutBeforeTheParts (10.6) una suite de los frenos que no corre en Windows no va en ninguna parte', () => {

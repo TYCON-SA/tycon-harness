@@ -38,8 +38,10 @@ Se lanza con «Armar el plan» cerrado y sin una pregunta abierta a la persona s
 ausente): antes, `plan-review` se niega sin lanzar nada y dice por qué. La cuarta vuelta de la misma historia, por
 cualquier motivo, la decide una persona: su «review» a la pregunta, o la vuelta extra firmada; su ausencia no alcanza. La lanza la coordinadora (`marker.js plan-review --for-session <sesión>`); sin coordinadora, la propia sesión
 (`marker.js plan-review`). La de la propia sesión aprueba un plan de rutina igual que la de la coordinadora; sólo
-informa en una historia delicada o con `plan_review.routine_approval: person`. De fábrica corre una lente, «suposición
-falsa»: lo que el plan cree del código y no es cierto. Los resultados:
+informa en una historia delicada o con `plan_review.routine_approval: person`. De fábrica corre dos lentes: «suposición
+falsa», lo que el plan cree del código y no es cierto, y «demasiado complicado», un plan más grande que el problema que
+resuelve. Si lo es, el hallazgo dice cuál es la versión simple; una mejora del código no es demasiado por ser grande.
+Los resultados:
 
 | Resultado | Qué pasa |
 |---|---|
@@ -192,7 +194,7 @@ como crítico y lo decide una persona al cerrar.
 | O15 | El tope de vueltas, el mismo para el plan y el código | `review.max_rounds` | entero de 1 a 6 | `3` | menos para cortar antes; más si tus historias son largas |
 | O16 | Cuántos verificadores | `review_runner.verifiers` | `per_lens` · `per_finding` | `per_lens` | `per_finding` para medir uno por hallazgo |
 | O17 | Desde qué gravedad un hallazgo confirmado frena | `review.blocking_severity` | `bug` · `robustness` · `all` | `bug` | `robustness` o `all` para frenar también por lo demás |
-| O18 | Qué lentes corre la revisión del plan | `plan_review.lenses` | lista de `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` | `["suposicion-falsa"]` | sumar lentes para una revisión más amplia, a cambio de más agentes |
+| O18 | Qué lentes corre la revisión del plan | `plan_review.lenses` | lista de `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` · `demasiado-complicado` | `["suposicion-falsa","demasiado-complicado"]` | sumar lentes para una revisión más amplia, a cambio de más agentes |
 
 ## Si la coordinadora no atiende
 

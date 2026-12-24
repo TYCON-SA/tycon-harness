@@ -1,5 +1,5 @@
 {
-  "__doc": "El gancho único de los avisos de arranque (T-714): con TYCON_STARTUP_DISPATCH=1 corre en un solo proceso, cada uno en un hilo, los avisos de arranque que nombra la lista de la máquina (startup-notices.claude.json en la carpeta del estado, la escribe el aplicador). Al arrancar devuelve lo que terminó; en el próximo mensaje, lo que terminó de fondo; con la sesión de la revisión de salud no corre ningún aviso y comprueba la lista. La lista se arma en el HOME del caso con la carpeta del estado que da tycon-home.js.",
+  "__doc": "El gancho único de los avisos de arranque (T-714), prendido de fábrica: corre en un solo proceso, cada uno en un hilo, los avisos de arranque que nombra la lista de la máquina (startup-notices.claude.json en la carpeta del estado, la escribe el aplicador). Al arrancar devuelve lo que terminó; en el próximo mensaje, lo que terminó de fondo; con la sesión de la revisión de salud no corre ningún aviso y comprueba la lista. La lista se arma en el HOME del caso con la carpeta del estado que da tycon-home.js.",
   "hooks": [
     {
       "hook": "startup-notices.js (el gancho único de los avisos de arranque)",

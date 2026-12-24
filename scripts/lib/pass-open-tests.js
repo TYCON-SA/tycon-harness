@@ -16,14 +16,16 @@
  *   · la ejecución de esa sesión tiene el pase lanzado, sin su resultado anotado ni escrito en su carpeta de
  *     ejecución, desde hace menos de `TOPE_MIN` (un pase que murió no traba las pruebas para siempre).
  *
- * EN SOMBRA (`MODO`): anota en el registro de frenos lo que habría frenado y deja pasar. Medida contra el último mes
+ * Qué se hace con eso lo contesta el reglamento (command-rules.json, por `answer` de shadow-mode.js), que dice «frena».
+ *
+ * EN SOMBRA: anota en el registro de frenos lo que habría frenado y deja pasar. Medida contra el último mes
  * entero de conversaciones de una máquina, sólo pases del pipeline (101): 122 corridas de pruebas de la sesión con el
  * pase corriendo de verdad (14 sesiones), y 400 después de que el pase terminó y antes de que su resultado se escribiera
  * (53 sesiones), que esta regla habría frenado de más: el gancho no ve la notificación de fin del pase. Con falsos
  * positivos medidos, la regla nueva entra en sombra; pasa a frenar cuando haya una señal de fin que el gancho pueda leer,
- * y lo decide una persona con lo anotado (`MODO = 'frena'`, que además pregunta al modo sombra del perfil). En sombra
- * está declarada en el modo sombra del arnés (shadow-mode.js, `IN_CODE`) con su fecha de salida y quién decide: sale en
- * su informe y en el aviso de vencimiento, y guarda su muestra. Cambiar `MODO` saca esa entrada en el mismo commit.
+ * y lo decide una persona con lo anotado. Está en sombra mientras el modo sombra del arnés la declare (shadow-mode.js,
+ * `IN_CODE`), con su fecha de salida y quién decide: sale en su informe y en el aviso de vencimiento, y guarda su muestra.
+ * Sin esa entrada frena, salvo que el perfil la ponga en sombra.
  *
  * Salida (CLI, evento por stdin): 0 deja pasar · 2 frena (el motivo por stderr). Un error propio deja pasar y lo dice:
  * este freno cuida la máquina, no la seguridad. Apagado: TYCON_PASS_OPEN_TESTS=0.
@@ -36,8 +38,6 @@ const path = require('path');
 const TOPE_MIN = 120;
 const GUARD = 'test-scope-guard';
 const RULE = 'pase-abierto';
-// 'sombra': anota y deja pasar · 'frena': frena (salvo que el perfil la ponga en sombra)
-const MODO = 'sombra';
 const RESULTADOS = ['step-05b-adversarial.json', 'repeticion-del-pase.json'];
 
 // un programa de pruebas al empezar un tramo del comando (después de asignaciones de variables), nunca en el medio de
@@ -105,10 +105,10 @@ function leerMarcador(sid, home) {
 }
 
 /**
- * `{ frena, motivo?, sombra? }`. `marker` y `blocks` se inyectan en las pruebas; si no, el marcador de la sesión y el
- * modo sombra del perfil.
+ * `{ frena, motivo?, sombra? }`. `marker`, `blocks` y `shadow` se inyectan en las pruebas; si no, el marcador de la
+ * sesión, el modo sombra del perfil y si el código la declara en sombra.
  */
-function decidir(evento, { home = os.homedir(), ahora = Date.now(), marker, blocks, env = process.env, modo = MODO } = {}) {
+function decidir(evento, { home = os.homedir(), ahora = Date.now(), marker, blocks, env = process.env, shadow } = {}) {
   if (String(env.TYCON_PASS_OPEN_TESTS || '') === '0') return { frena: false, apagado: true };
   const e = evento && typeof evento === 'object' ? evento : {};
   if (e.agent_id) return { frena: false };
@@ -119,24 +119,21 @@ function decidir(evento, { home = os.homedir(), ahora = Date.now(), marker, bloc
   if (!correPruebas(cmd, { cwd: e.cwd || process.cwd(), tool: e.tool_name || 'Bash' })) return { frena: false };
   const pase = paseAbierto(marker === undefined ? leerMarcador(sid, home) : marker, ahora);
   if (!pase) return { frena: false };
-  if (modo !== 'frena') {
+  const SM = require('./shadow-mode.js');
+  const min = Math.max(0, Math.round((ahora - pase.desde) / 60000));
+  const a = SM.answer({ fact: 'tests-during-pass', read: 'ok', form: e.tool_name === 'PowerShell' ? 'powershell' : 'bash', detail: `${min} min${pase.runId ? `, ${pase.runId}` : ''}` });
+  if (a.answer === 'pass') return { frena: false };
+  if (shadow === undefined ? SM.IN_CODE.some((x) => x.guard === GUARD && x.rule === RULE) : shadow) {
     // en sombra: la línea en el registro de frenos (sin el texto del comando) y el texto en la muestra local del modo
-    // sombra, que la declara con su fecha de salida y quién decide (`IN_CODE`); pasa sin decirle nada al agente
-    try { require('./shadow-mode.js').recordShadow({ guard: GUARD, rule: RULE, cmd, session: sid, home }); } catch (_) { /* anotar nunca tira */ }
+    // sombra; pasa sin decirle nada al agente
+    SM.recordShadow({ guard: GUARD, rule: RULE, cmd, session: sid, home });
     return { frena: false, sombra: true };
   }
-  const preguntar = blocks || ((o) => require('./shadow-mode.js').blocks(o));
-  if (!preguntar({ guard: GUARD, rule: RULE, cmd, session: sid, home })) return { frena: false, sombra: true };
-  const min = Math.max(0, Math.round((ahora - pase.desde) / 60000));
-  return {
-    frena: true,
-    motivo: `🛑 TYCON test-scope-guard [pase-abierto]: el pase adversarial de esta ejecución está corriendo (lanzado hace ${min} min${pase.runId ? `, ${pase.runId}` : ''}). `
-      + 'Sus cazadores corren sus pruebas ahora; las tuyas les quitan la máquina, la herramienta los corta y sus lentes quedan sin medir. '
-      + 'Cómo seguir: esperá la notificación del pase (o anotá su resultado) y corré tus pruebas después.',
-  };
+  if (!(blocks || SM.blocks)({ guard: GUARD, rule: RULE, cmd, session: sid, home })) return { frena: false, sombra: true };
+  return { frena: true, motivo: `🛑 TYCON test-scope-guard [${RULE}]: ${a.why} Cómo seguir: ${a.next}` };
 }
 
-module.exports = { decidir, correPruebas, paseAbierto, TOPE_MIN, GUARD, RULE, MODO };
+module.exports = { decidir, correPruebas, paseAbierto, TOPE_MIN, GUARD, RULE };
 
 if (require.main === module) {
   let entrada = '';
