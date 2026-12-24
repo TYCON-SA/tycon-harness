@@ -354,20 +354,6 @@ _scripts/lib/legacy-names.js/.sh/.ps1 + scripts/lib/renames.json + guides/mainta
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptsliblegacy-namesjs)
 
-## scripts/ci/legacy-options.sh y legacy-options.js
-
-_scripts/ci/legacy-options.sh/.js + guides/maintaining/english-names.md_
-
-**Qué es:** Traductor que pasa las opciones viejas de los pipelines de producto a las nuevas en los guiones de `scripts/ci`.
-
-**Por qué existe:** Las opciones viejas siguen andando hasta el retiro, también desde el artefacto `arnes-ci`, que no lleva la biblioteca general.
-
-**Quién la usa:** Los guiones de `scripts/ci` llamados por los pipelines de los productos.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscilegacy-optionssh-y-legacy-optionsjs)
-
 ## scripts/publishing/spanish-names.js
 
 _scripts/publishing/ + scripts/lib/spanish-words.json + guides/maintaining/english-names.md_

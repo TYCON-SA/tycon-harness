@@ -24,7 +24,6 @@
 # Uso:
 #   validate-pipeline-in-ado.sh --project <p> --pipeline <id> [--yaml <archivo>]
 #   validate-pipeline-in-ado.sh --project Totora --pipeline 94 --yaml ./azure-pipelines.yml
-#   (el nombre viejo en castellano de --project sigue andando hasta el retiro)
 #   --org <url> pisa la organización; sin ella se usa la configurada (ver abajo).
 #   Sin --yaml se valida el YAML que ya está en el repo.
 #   Con --yaml se valida ese archivo local, aunque no esté commiteado.
@@ -34,19 +33,10 @@ set -u
 ORG="${TYCON_ADO_ORG:-${ADO_ORG:-}}"   # la misma precedencia que el lector (tycon-config.js): TYCON_ADO_ORG › ADO_ORG
 PROY=""; PID=""; YAML=""
 # El arnés, tres carpetas arriba (integrations/azure-devops/scripts/): de ahí salen el freno de la plataforma, la
-# configuración y el traductor de los nombres viejos. Este guion vive en el conector y no viaja en el artefacto arnes-ci,
-# así que el arnés entero siempre está: lo que falta se dice, no se saltea.
+# configuración. Este guion vive en el conector y no viaja en el artefacto arnes-ci, así que el arnés entero siempre
+# está: lo que falta se dice, no se saltea.
 _AQUI_LO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _ARNES="$(cd "${_AQUI_LO}/../../.." && pwd)"
-# Las opciones renombradas a inglés: el nombre viejo sigue andando hasta el retiro. El traductor de scripts/ci trae los
-# pares acá mismo y no necesita el mapa de renombres, que no viaja en el público. Sin el traductor, no_medido y frena.
-if [ ! -f "${_ARNES}/scripts/ci/legacy-options.sh" ]; then
-  echo "[validar] no_medido: validate-pipeline-in-ado.sh: no encontré scripts/ci/legacy-options.sh del arnés para leer las opciones" >&2
-  exit 2
-fi
-. "${_ARNES}/scripts/ci/legacy-options.sh"
-LEGACY_OPTIONS_PREFIX='[validar] ' legacy_options 'proyecto:project' "$@" || exit 2
-set -- ${LEGACY_OPTIONS[@]+"${LEGACY_OPTIONS[@]}"}
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) PROY="$2"; shift 2 ;;

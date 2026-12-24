@@ -34,7 +34,7 @@ const HORA = 3600 * 1000;
 function arbol(foto, hace = 0) {
   const raiz = tmp('herencia-arbol-');
   fs.mkdirSync(path.join(raiz, 'scripts', 'ci'), { recursive: true });
-  for (const f of ['pr-verdict.js', 'legacy-options.js']) fs.copyFileSync(path.join(CI, f), path.join(raiz, 'scripts', 'ci', f));
+  for (const f of ['pr-verdict.js']) fs.copyFileSync(path.join(CI, f), path.join(raiz, 'scripts', 'ci', f));
   if (foto !== null) {
     fs.mkdirSync(path.join(raiz, 'scripts', 'controls-bench'), { recursive: true });
     fs.writeFileSync(path.join(raiz, FOTO), typeof foto === 'string' ? foto
@@ -163,7 +163,7 @@ function conBase({ foto = null, conOrden = false } = {}) {
   fs.writeFileSync(path.join(t, 's.test.sh'), suiteQueSale(1, 'sleep 30'));
   if (foto) {
     fs.mkdirSync(path.join(raiz, 'scripts', 'ci'), { recursive: true });
-    for (const f of ['pr-verdict.js', 'legacy-options.js']) fs.copyFileSync(path.join(CI, f), path.join(raiz, 'scripts', 'ci', f));
+    for (const f of ['pr-verdict.js']) fs.copyFileSync(path.join(CI, f), path.join(raiz, 'scripts', 'ci', f));
     fs.mkdirSync(path.join(raiz, 'scripts', 'controls-bench'), { recursive: true });
     fs.writeFileSync(path.join(raiz, FOTO), JSON.stringify({ kind: 'bash-tests', ts: new Date().toISOString(), build: '1', failures: foto }));
   }

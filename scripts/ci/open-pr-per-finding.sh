@@ -90,15 +90,6 @@
 
 set -uo pipefail
 
-# Las opciones renombradas a inglés: los pipelines nocturnos pueden seguir pasando las viejas
-# hasta el retiro. El traductor vive al lado (viaja en el artefacto arnes-ci).
-_AQUI_LO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "${_AQUI_LO}/legacy-options.sh" ]; then
-  . "${_AQUI_LO}/legacy-options.sh"
-  legacy_options 'cola:queue guion:script hoy:today rama:branch revisores:reviewers solo-registrar:record-only' "$@" || exit 2
-  set -- ${LEGACY_OPTIONS[@]+"${LEGACY_OPTIONS[@]}"}
-fi
-
 COLA=""; PREFIJO=""; GUION=""; ORG=""; PROYECTO=""; REPO=""; REVISORES=""; HOY=""; SOLO_REGISTRAR=""
 PLATAFORMA="azure"; SIN_GUARDAR=""
 while [ $# -gt 0 ]; do

@@ -301,7 +301,6 @@ En [pieces/stories-and-publishing.md](pieces/stories-and-publishing.md):
 - [scripts/setup/harness/team-local.js](pieces/stories-and-publishing.md#scriptssetupharnessteam-localjs)
 - [scripts/publishing/new-names.js](pieces/stories-and-publishing.md#scriptspublishingnew-namesjs)
 - [scripts/lib/legacy-names.js](pieces/stories-and-publishing.md#scriptsliblegacy-namesjs)
-- [scripts/ci/legacy-options.sh y legacy-options.js](pieces/stories-and-publishing.md#scriptscilegacy-optionssh-y-legacy-optionsjs)
 - [scripts/publishing/spanish-names.js](pieces/stories-and-publishing.md#scriptspublishingspanish-namesjs)
 - [scripts/publishing/internal-history.js](pieces/stories-and-publishing.md#scriptspublishinginternal-historyjs)
 - [scripts/lib/estimates.js](pieces/stories-and-publishing.md#scriptslibestimatesjs)

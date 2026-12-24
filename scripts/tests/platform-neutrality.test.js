@@ -88,9 +88,9 @@ test('Move_AzureOnlyFiles_UnderIntegrations @story-8.85 @ac-24', () => {
     assert.match(r.out, /no_medido: /, `${n} sin el freno lo dice: ${r.out}`);
     assert.strictEqual(r.curl, false, `${n} sin el freno no consulta a Azure`);
   }
-  // con cualquier vecino que cargan desde la raíz del arnés escondido (el traductor de opciones viejas, la configuración),
-  // tampoco pasan callados: no_medido y salen 2, sin consultar a Azure
-  for (const vecinos of [['scripts/ci/legacy-options.js', 'scripts/ci/legacy-options.sh'], ['scripts/lib/tycon-config.js']]) {
+  // con el vecino que cargan desde la raíz del arnés escondido (la configuración), tampoco pasan callados: no_medido y
+  // salen 2, sin consultar a Azure
+  for (const vecinos of [['scripts/lib/tycon-config.js']]) {
     const sin = tmp('arnes-sin-vecino-');
     for (const d of ['scripts', 'integrations']) fs.cpSync(path.join(ROOT, d), path.join(sin, d), { recursive: true, filter: (f) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(f) });
     for (const v of vecinos) fs.rmSync(path.join(sin, v));

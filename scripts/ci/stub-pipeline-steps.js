@@ -23,17 +23,12 @@
 // Uso:
 //   node stub-pipeline-steps.js <azure-pipelines.yml> [--a <salida.yml>]
 //        [--fail <regex sobre displayName|name>] [--output NOMBRE=VALOR ...]
-//   (--fail y --output tienen también su nombre en castellano; los viejos siguen andando hasta
-//   el retiro. La vieja y la nueva juntas salen 2.)
+//   (otra opción sale 2: «opción desconocida»)
 //
 // Casos: scripts/tests/stub-pipeline-steps.test.sh
 
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
-// El traductor de las opciones viejas vive al lado y viaja con este archivo en el artefacto arnes-ci.
-const { aliasLegacyOptions, LegacyOptionsError } = (() => {
-  try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
-})();
 
 function args(argv) {
   const o = { fallar: null, salidas: {}, a: null, archivo: null };
@@ -43,6 +38,8 @@ function args(argv) {
     else if (x === '--output') { const [k, ...v] = String(argv[++i]).split('='); o.salidas[k] = v.join('='); }
     else if (x === '--a') o.a = argv[++i];
     else if (x === '--help' || x === '-h') { o.help = true; }
+    // una opción que este guion no conoce no se toma por el archivo de entrada
+    else if (String(x).startsWith('--')) { console.error(`opción desconocida: ${x}`); process.exit(2); }
     else if (!o.archivo) o.archivo = x;
     else { console.error(`argumento de más: ${x}`); process.exit(2); }
   }
@@ -163,12 +160,7 @@ function reemplazo(item, indItem, indClave, opciones) {
 }
 
 function main() {
-  let argv;
-  try { argv = aliasLegacyOptions(process.argv.slice(2), 'fallar:fail salida:output', 'scripts/ci/stub-pipeline-steps.js'); }
-  catch (e) {
-    if (!(e instanceof LegacyOptionsError)) throw e;
-    console.error(e.message); process.exit(2);
-  }
+  const argv = process.argv.slice(2);
   const o = args(argv);
   if (o.help || !o.archivo) {
     console.log('Uso: stub-pipeline-steps.js <azure-pipelines.yml> [--a <salida.yml>] [--fail <regex>] [--output NOMBRE=VALOR ...]');

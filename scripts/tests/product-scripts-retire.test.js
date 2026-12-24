@@ -60,7 +60,7 @@ test('T3 DesdeElRetiro_FrenaSiQuedaUno @A492 — desde el 15/1/2027 cada guion q
 
 test('T4 Aviso_SoloEnAzureYSinLaMarcaDelPerfil @A492 — corre en Azure: avisa por la salida de error; con la marca del perfil al lado, calla', () => {
   const dir = lab();
-  copyScripts(dir, ['smoke-forms.sh', 'affected-forms.js', 'typecheck-forms.js', 'legacy-options.js', 'legacy-files.js']);
+  copyScripts(dir, ['smoke-forms.sh', 'affected-forms.js', 'typecheck-forms.js', 'legacy-files.js']);
   const ci = path.join(dir, 'scripts', 'ci');
   const run = (file, env) => {
     const cmd = file.endsWith('.js') ? process.execPath : 'bash';
@@ -104,7 +104,7 @@ test('T6 Insert_PoneArreglaYNoRepite @A492 — sin aviso lo pone, con uno viejo 
 test('T8 NotaDeVersion_SinElAvisoInterno — en Azure, la nota armada juntando las dos salidas no trae el aviso del retiro', () => {
   const dir = lab();
   try {
-    copyScripts(dir, ['release-notes.sh', 'legacy-options.sh']);
+    copyScripts(dir, ['release-notes.sh']);
     // así la arma el pipeline de un backend: las dos salidas juntas, sin los renglones que empiezan con [release-notes]
     const r = spawnSync('bash', ['-c', "bash scripts/ci/release-notes.sh --local Demo 2>&1 | grep -v '^\\[release-notes\\]'"], {
       encoding: 'utf8', env: { ...process.env, HOME: dir, TF_BUILD: 'True' }, cwd: dir, timeout: 30000, windowsHide: true,

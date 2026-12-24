@@ -67,20 +67,14 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *       node check-trigger-without-docs.js --repo <dir> --changed <archivo> […] [--branch <rama>]  (¿estos archivos
  *         disparan la CI de ese repo? Lee sus azure-pipelines*.yml de origin/<rama>: la de --branch; sin ella, main, o la
  *         de origin/HEAD si no hay origin/main; 0 no dispara · 1 dispara · 2 no se pudo saber)
- * (--root y --file tienen un nombre viejo en castellano que sigue andando hasta el retiro)
  * Sale 0 ningún pipeline medido construye por documentación · 1 alguno construye (o no construye ni
- * con código) · 2 no pudo medir lo suficiente para opinar (o llegó una opción con su nombre viejo y el nuevo a la vez).
+ * con código) · 2 no pudo medir lo suficiente para opinar (o llegó una opción que no conoce).
  */
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { runGit, gitOrThrow } = require('../lib/clean-git-env.js');
 const { bloqueRaiz, normalizarGrupo, configPorDefecto, ramaDe } = require('./check-product-parity.js');
-// Las opciones renombradas a inglés: el nombre viejo sigue andando hasta el retiro. El traductor
-// vive al lado y viaja con este archivo en el artefacto arnes-ci.
-const { aliasLegacyOptions, LegacyOptionsError } = (() => {
-  try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
-})();
 
 /**
  * El juego de archivos de un merge de SÓLO documentación. No es una lista inventada: son las rutas
@@ -145,6 +139,8 @@ function args(argv) {
     else if (argv[i] === '--branch') o.branch = argv[++i] === undefined ? '' : argv[i];
     // --changed lleva uno o más archivos, hasta la próxima opción
     else if (argv[i] === '--changed') { while (i + 1 < argv.length && !argv[i + 1].startsWith('--')) o.changed.push(argv[++i]); }
+    // una opción que este guion no conoce no se toma por ausente: frena antes de medir
+    else if (String(argv[i]).startsWith('--') && !o.desconocida) o.desconocida = argv[i];
   }
   return o;
 }
@@ -389,14 +385,11 @@ function sinProductosAProposito(cfg) {
 }
 
 function main(argv0) {
-  let argv;
-  try { argv = aliasLegacyOptions(argv0, 'archivo:file raiz:root', 'scripts/ci/check-trigger-without-docs.js'); }
-  catch (e) {
-    if (!(e instanceof LegacyOptionsError)) throw e;
-    console.log(`🔴 ${e.message} — no se midió nada`);
+  const o = args(argv0 || []);
+  if (o.desconocida) {
+    console.log(`🔴 opción desconocida: ${o.desconocida} — no se midió nada`);
     return 2;
   }
-  const o = args(argv);
   if (o.repo !== null || o.changed.length) {
     if (!o.repo) { console.log('🔴 no pude saber si dispara la CI: falta --repo <carpeta del repo>'); return 2; }
     const r = triggerForFiles(path.resolve(expandir(o.repo)), o.changed, o.branch);

@@ -65,9 +65,9 @@
  *     [--registry <suites.json>]… [--public-notices] [--quarantine <nightly-known-red.json>]
  *   node scripts/ci/suites-report.js --check-quarantine <nightly-known-red.json>   (la prueba del archivo: sale 1 si una
  *     entrada no trae suite, dueño, desde cuándo o vencimiento)
- *   (--runs, --failures, --detail y --retries tienen también su nombre en castellano; los
- *   viejos siguen andando hasta el retiro. Las claves del reporte —`corridas`, `failures`…— no cambian.)
- * Red: scripts/tests/suites-report.test.sh · scripts/tests/legacy-names-c3.test.js (T42)
+ *   Una opción que no es de éstas sale 2 («opción desconocida»): no se toma por ausente.
+ * Red: scripts/tests/suites-report.test.sh · scripts/tests/legacy-names-c3.test.js (T42) ·
+ *   scripts/tests/ci-unknown-options.test.js
  */
 'use strict';
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
@@ -82,11 +82,7 @@ const { casosDeLaSalida } = (() => {
     return { casosDeLaSalida: () => ({ casos: [], completos: false }) };
   }
 })();
-// El traductor de las opciones viejas vive al lado.
-const { aliasLegacyOptions, LegacyOptionsError } = (() => {
-  try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
-})();
-let ARGV = process.argv.slice(2);
+const ARGV = process.argv.slice(2);
 
 // «MAL» (23 suites) y «✗» (5; no es el «✖» de node) son las marcas de falla de las suites bash y de
 // algunos selftests. Sin ellas el motivo de
@@ -249,12 +245,22 @@ function desaparecidas(anterior, ran, f, noMedidas = [], noCorrieron = []) {
   return [...new Set(antes.map(f))].filter((s) => !hoy.has(s)).sort();
 }
 
-function main() {
-  try { ARGV = aliasLegacyOptions(ARGV, 'corridas:runs detalle:detail fallas:failures reintentos:retries', 'scripts/ci/suites-report.js'); }
-  catch (e) {
-    if (!(e instanceof LegacyOptionsError)) throw e;
-    console.error(`suites-report: ${e.message}`); process.exit(2);
+// Las opciones que este guion conoce: las que llevan un valor y la que no. Otra opción no se toma por ausente.
+const OPCIONES_CON_VALOR = new Set(['--build', '--check-quarantine', '--detail', '--failures', '--not-run', '--previous', '--quarantine', '--ran', '--registry', '--rep', '--retries', '--runs']);
+const OPCIONES_SOLAS = new Set(['--public-notices']);
+/** La primera opción de la línea de comandos que este guion no conoce, o null. */
+function opcionDesconocida(lista) {
+  for (let i = 0; i < lista.length; i++) {
+    const a = String(lista[i]);
+    if (OPCIONES_CON_VALOR.has(a)) i++;
+    else if (!OPCIONES_SOLAS.has(a) && a.startsWith('--')) return a;
   }
+  return null;
+}
+
+function main() {
+  const desconocida = opcionDesconocida(ARGV);
+  if (desconocida) { console.error(`suites-report: opción desconocida: ${desconocida}`); process.exit(2); }
   const hoy = new Date().toISOString().slice(0, 10);
   // La prueba del archivo de cuarentena: sale 1 si alguna entrada no se deja leer entera. Una vencida sólo se avisa: la
   // noche ya la cuenta como roja.

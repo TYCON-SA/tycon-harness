@@ -342,7 +342,7 @@ test('T16 GreenSaved_AllSuitesEnv_RunsFull @story-8.263 @ac-6 @ac-13 — TYCON_G
 function conFoto(l, rojas) {
   const ci = path.join(l.repo, 'scripts', 'ci');
   fs.mkdirSync(ci, { recursive: true });
-  for (const f of ['pr-verdict.js', 'legacy-options.js']) fs.copyFileSync(path.join(RAIZ, 'scripts', 'ci', f), path.join(ci, f));
+  for (const f of ['pr-verdict.js']) fs.copyFileSync(path.join(RAIZ, 'scripts', 'ci', f), path.join(ci, f));
   fs.mkdirSync(path.join(l.repo, 'scripts', 'controls-bench'), { recursive: true });
   fs.writeFileSync(path.join(l.repo, 'scripts', 'controls-bench', 'ultimo-suites.json'),
     JSON.stringify({ kind: 'bash-tests', ts: new Date().toISOString(), build: '1', failures: rojas }));

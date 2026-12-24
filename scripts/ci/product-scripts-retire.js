@@ -41,7 +41,7 @@ const ON_RETIRE = Object.freeze([
   'scripts/tests/dev-behind-main-notice.test.sh T21: lee los patrones de label-prs.sh',
   'scripts/tests/legacy-retire.test.js: hace require de affected-forms.js',
   'scripts/tests/platform-ci-queue.test.js: corre label-prs.sh',
-  'los ayudantes que se quedan y desde ese día sólo usan las copias del perfil: legacy-options.sh, legacy-options.js, legacy-files.js, azure-only.js',
+  'los ayudantes que se quedan y desde ese día sólo usan las copias del perfil: legacy-files.js, azure-only.js',
 ]);
 const OPEN = '>>> product-script-retiring';
 const CLOSE = '<<< product-script-retiring';

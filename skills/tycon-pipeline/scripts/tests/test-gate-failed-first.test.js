@@ -863,7 +863,7 @@ function conFoto(l, rojas, casos = null) {
   const ci = path.join(l.repo, 'scripts', 'ci');
   fs.mkdirSync(ci, { recursive: true });
   const origen = path.resolve(SCRIPTS, '..', '..', '..', 'scripts', 'ci');
-  for (const f of ['pr-verdict.js', 'legacy-options.js']) fs.copyFileSync(path.join(origen, f), path.join(ci, f));
+  for (const f of ['pr-verdict.js']) fs.copyFileSync(path.join(origen, f), path.join(ci, f));
   fs.mkdirSync(path.join(l.repo, 'scripts', 'controls-bench'), { recursive: true });
   fs.writeFileSync(path.join(l.repo, 'scripts', 'controls-bench', 'ultimo-suites.json'),
     JSON.stringify({ kind: 'bash-tests', ts: new Date().toISOString(), build: '1', failures: rojas, ...(casos ? { casos } : {}) }));
