@@ -139,8 +139,8 @@ const SCANNING_INHERIT_STEP = inheritCopy(['Calidad del pedido', " && matrix.lan
   '          git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}" || { echo "corre entera: no pude traer la base"; exit 0; }',
   '          git fetch --no-tags --depth=2 origin "${HEAD_SHA}" || { echo "corre entera: no pude traer las dos puntas"; exit 0; }',
 ]));
-/** Lo único que lee esa salida en code-scanning.yml: el aviso de calidad, que con la herencia no corre. */
-const SCANNING_QUALITY_IF = "        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix.language == 'javascript-typescript' && steps.heredar.outputs.hereda != 'si'";
+/** Cómo termina el único `if:` que lee esa salida en code-scanning.yml: el del aviso de calidad, que con la herencia no corre. */
+const SCANNING_READER = / && steps\.heredar\.outputs\.hereda != 'si'$/;
 /** Lo que nombra la herencia: fuera de su lugar es rojo. */
 const INHERIT_WORDS = /ci-fast-path|steps\s*\.\s*heredar\b|\bhereda\b|\bINHERIT\b/;
 const INHERIT_ENV = '          INHERIT: ${{ steps.heredar.outputs.hereda }}';
@@ -580,7 +580,7 @@ const SCANNING_RULES = [{
     if (steps.slice(0, k).some((s) => !/^actions\/checkout@/.test(usesOf(s)))) return 'en `analyze` corre algo antes del paso que decide si se hereda la calidad';
     const own = new Set(codeRows(f, steps[k]));
     const readers = f.rows.flatMap((l, r) => (!NOT_CODE.test(l) && !own.has(r) && INHERIT_WORDS.test(l) ? [r] : []));
-    return readers.length === 1 && f.rows[readers[0]] === SCANNING_QUALITY_IF ? null : `la salida del paso que decide se lee una sola vez, en el aviso de calidad (línea ${at(readers) || 'ninguna'})`;
+    return readers.length === 1 && /^ {8}if: /.test(f.rows[readers[0]]) && SCANNING_READER.test(f.rows[readers[0]]) ? null : `la salida del paso que decide se lee una sola vez, en el aviso de calidad (línea ${at(readers) || 'ninguna'})`;
   },
 }];
 
