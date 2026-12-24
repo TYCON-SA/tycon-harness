@@ -59,15 +59,19 @@ function readNote(sdir, sid) {
 /** Lo que se sabe de una sesión sin escribirle. `{ problem }` si no se la encuentra. */
 function peek({ home, query, now = Date.now(), projectsDir } = {}) {
   const sdir = stateDir(home);
+  // sin la lista de la herramienta, busca sólo por lo anotado y lo dice: el nombre que muestra `status` no la encuentra
   let listados = new Map();
+  let sinLista = null;
   try {
     listados = require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js')).sessionsBySid(path.join(claudeDir(home), 'sessions'), [], projectsDir || path.join(claudeDir(home), 'projects'));
-  } catch { /* sin la lista de la herramienta, busca sólo por lo anotado */ }
+  } catch (e) {
+    sinLista = `no pude leer la lista de sesiones de la herramienta (${e && e.message ? e.message : e}): busqué sólo por el nombre anotado`;
+  }
   const f = find(sdir, query, listados);
-  if (f.problem) return { problem: f.problem };
+  if (f.problem) return { problem: sinLista ? `${f.problem}. Ojo: ${sinLista}` : f.problem };
   const s = f.state;
   const sid = String(s.session);
-  const problems = [];
+  const problems = sinLista ? [sinLista] : [];
   let file = null;
   if (s.tool === 'codex') file = T.codexTranscript(path.join(home, '.codex'), sid, { now });
   else file = require(path.join(ROOT, 'scripts', 'tools', 'office.js')).transcriptOf(projectsDir || path.join(claudeDir(home), 'projects'), sid, null);

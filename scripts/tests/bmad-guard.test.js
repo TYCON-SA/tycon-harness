@@ -384,8 +384,8 @@ const r = require(lib).juzgar(pedido, { cwd: 'C:\\ajeno', home: 'C:\\home' });
 process.stdout.write(JSON.stringify(r && { regla: r.regla, motivo: r.motivo }));
 `;
 const PATH_SHAPE = path.join(REPO, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js');
-function comoEnWindows(l, c) {
-  const r = spawnSync(process.execPath, ['-e', COMO_EN_WINDOWS, LIB, PATH_SHAPE, l.base, c], { encoding: 'utf8', windowsHide: true });
+function comoEnWindows(l, c, forma = PATH_SHAPE) {
+  const r = spawnSync(process.execPath, ['-e', COMO_EN_WINDOWS, LIB, forma, l.base, c], { encoding: 'utf8', windowsHide: true });
   assert.strictEqual(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }
@@ -402,5 +402,20 @@ test('T33 Limpieza_ConLaRaizDeGitBash_EnWindows_MiraElRepo @ficha-T-2248', () =>
     const r = comoEnWindows(l, c);
     assert.strictEqual(r && r.regla, 'BMAD-C1', c);
     assert.match(r.motivo, /un repo con historias nuestras/, c);
+  }
+  // 🔴 rojo si: el destino de un `cd` con la forma de Git Bash no pasa por la regla común de rutas
+  for (const c of [`cd /c/con-tycon && python3 ${MIG} --skill s --clean`, `pushd /c/con-tycon; python3 ${MIG} --skill s --clean`]) {
+    const r = comoEnWindows(l, c);
+    assert.strictEqual(r && r.regla, 'BMAD-C1', c);
+    assert.match(r.motivo, /un repo con historias nuestras/, c);
+  }
+  // 🔴 rojo si: sin la regla de rutas (la pieza falta o falla al cargar) la ruta de Git Bash se toma tal cual y pasa, en
+  // vez de frenar por no saber la carpeta
+  const rota = path.join(l.base, 'pieza-de-rutas-rota.js');
+  fs.writeFileSync(rota, "throw new Error('pieza rota');\n");
+  for (const c of [`python3 ${MIG} --project-root /c/con-tycon --skill s --clean`, `cd /c/con-tycon && python3 ${MIG} --skill s --clean`]) {
+    const r = comoEnWindows(l, c, rota);
+    assert.strictEqual(r && r.regla, 'BMAD-C1', c);
+    assert.match(r.motivo, /no se puede saber/, c);
   }
 });
