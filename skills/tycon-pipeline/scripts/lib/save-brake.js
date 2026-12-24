@@ -1994,13 +1994,6 @@ function decidir({ command, cwd, sid, home, arnes, soloCorrida = false }) {
   return null;
 }
 
-/**
- * ¿La corrida no tiene nada que sólo el dueño puede dejar atrás (T-1871)? Ni un control en rojo, ni pruebas sin turno,
- * ni el pase adversarial sin cerrar, ni la corrida detenida (lib/run-close.js `estado`); y si el comando commitea, el
- * perfil no pide el ok de la coordinadora para cada commit (eso vive en el marcador de la corrida, y el carril no lo
- * mira). Lo que no se lee con certeza cuenta como no. Los pasos sin correr no cuentan a propósito: son lo que deja
- * abierta a la corrida vieja, el caso mismo del camino corto que la reemplaza.
- */
 /** Cuánto frena una decisión del freno: no guarda (3), pregunta (2), avisa (1), pasa (0). */
 function gravedad(r) {
   if (!r) return 0;
@@ -2027,6 +2020,13 @@ function masEstricto(porCarril, porCorrida) {
   return junta;
 }
 
+/**
+ * ¿La corrida no tiene nada que sólo el dueño puede dejar atrás (T-1871)? Ni un control en rojo, ni pruebas sin turno,
+ * ni el pase adversarial sin cerrar, ni la corrida detenida (lib/run-close.js `estado`); y si el comando commitea, el
+ * perfil no pide el ok de la coordinadora para cada commit (eso vive en el marcador de la corrida, y el carril no lo
+ * mira). Lo que no se lee con certeza cuenta como no. Los pasos sin correr no cuentan a propósito: son lo que deja
+ * abierta a la corrida vieja, el caso mismo del camino corto que la reemplaza.
+ */
 function sinNadaDelDueno({ m, cs, home, arnes }) {
   let e;
   try { e = require('./run-close.js').estado(m); } catch (_) { return false; }
@@ -2038,12 +2038,6 @@ function sinNadaDelDueno({ m, cs, home, arnes }) {
   return true;
 }
 
-/**
- * Los carriles de camino rápido de la sesión: `{ carriles: [{ numero, carril, firmado }], ilegible }`. Cada uno vigente
- * (declarado con `marker.js adhoc set` y sin vencer), con `firmado` si tiene su firma: lo mismo que pide el portón para
- * dejar editar código. `ilegible`: el error del primer archivo de carril (o carpeta de carriles) que existe y no se lee
- * como JSON, que no es «no hay carril». Con un solo carril, el de siempre (@story-10.34 B4).
- */
 /**
  * El motivo de la regla común (story-gate-io.js `quienManda`, T-1785) si el camino corto de la sesión reemplaza a su
  * corrida para este comando, o null. Sólo con el comando leído entero, cada guardado en la copia de un mismo carril
@@ -2082,18 +2076,9 @@ function carrilesAbiertos(sid, home) {
   // la sesión que guarda: si es la retomada de la que lo llevaba, toma antes sus carriles (@story-10.34)
   io.readAdhoc(dir, sid, { tomar: true });
   const { carriles, ilegibles } = io.carrilesQueLleva(dir, sid);
-  // sin archivo no hay carril; un archivo que existe y no se lee como JSON es otra cosa, y se dice. Uno que es JSON pero
-  // no un carril no es carril, como siempre
-  let ilegible = null;
-  for (const f of ilegibles) {
-    if (ilegible) break;
-    let crudo;
-    try {
-      if (fs.statSync(f).isDirectory()) { ilegible = new Error(`no pude listar ${f}`); continue; }
-      crudo = fs.readFileSync(f, 'utf8');
-    } catch (e) { if (e.code !== 'ENOENT') ilegible = e; continue; }
-    try { JSON.parse(crudo); } catch (e) { ilegible = new Error(`no es JSON (${e.message})`); }
-  }
+  // sin archivo no hay carril; uno que existe y no se lee como carril (no es JSON, o es JSON pero no un objeto), o una
+  // carpeta de carriles que no se lista, es otra cosa, y se dice
+  const ilegible = ilegibles.length ? new Error(`no se lee como carril: ${ilegibles[0]}`) : null;
   return { carriles: carriles.map((c) => ({ numero: c.numero, carril: c.carril, firmado: !!io.adhocFirmado(dir, c.numero, c.carril) })), ilegible };
 }
 

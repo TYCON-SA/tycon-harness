@@ -4,7 +4,7 @@
  *
  * Todo camino corto nuevo se abre con la lista cerrada de los archivos que va a tocar (`allowedFiles` en `adhoc set`,
  * o `--file` repetida en la terminal de la persona). Este módulo la normaliza y la valida, cuenta sus archivos de código,
- * mira el motivo (en una línea; con varios temas o vago no lo abre nadie que no sea una persona) y dice si una ruta cae
+ * mira el motivo (que vaya en una línea) y dice si una ruta cae
  * fuera de la lista. Lo usan `marker.js adhoc set`, el portón de carril (`adhoc-out-of-list`), el freno de guardar y la
  * medida de una parte de una historia (`batch-scope.js`), con la misma comparación de rutas.
  */
@@ -20,8 +20,6 @@ const COMODIN = /[*?]/;
 // adversarial-verdict.js), que vale lo mismo que la vigente (T-2136)
 const EVIDENCIA = /^\.advisors\/(.+\.(json|jsonl|md)|pipeline-runs\/[^/]+\/step-05b-probes(-anteriores\/[^/]+)?\/.+)$/i;
 const MEMORIA = /^\.engram\/(manifest\.json|chunks\/[^/]+\.jsonl\.gz)$/;
-// los nombres de un motivo que no dice qué se arregla
-const VAGO = /(^|[^\p{L}])(varios|varias|arreglos|pendientes?|etc\.?|cosas|otros|otras)(?=$|[^\p{L}])/iu;
 
 // las barras dadas vuelta, sin normalizar: las rutas relativas de la lista y de las constancias se rechazan si traen `..` o
 // tramos que la forma nativa colapsaría (`a/../b`). Para comparar rutas, la regla común (`R`)
@@ -529,29 +527,6 @@ function textoOtroCarril(sid, repo, { harness = true } = {}) {
     : `la sesión ${sid} ya tiene un camino corto abierto sin tu ventana sobre ${repo}: uno así por repo; otro lo abrís vos, en tu ventana`;
 }
 
-/** ¿El motivo enumera varios temas? «;» o «+», dos o más comas, o una coma seguida de «y», «e» u «o». */
-function variosTemas(reason) {
-  const s = String(reason || '');
-  if (/[;+]/.test(s)) return true;
-  if ((s.match(/,/g) || []).length >= 2) return true;
-  // una coma y después una «y», «e» u «o»: «a, b y c» es una enumeración; «a y su prueba», sin coma, no
-  return /,[^,]*\s(y|e|o)(\s|$)/i.test(s);
-}
-
-/** ¿El motivo es vago? Nombra «varios», «arreglos», «pendientes», «etc.», «cosas» u «otros» en vez de qué se arregla. */
-function vago(reason) { return VAGO.test(String(reason || '')); }
-
-/**
- * Por qué este pedido no lo abre nadie más que una persona (la delegación de la coordinadora, o una pestaña sin
- * permisos que lo abriría «hecho y avisado»), o null.
- */
-function sinUnaPersona({ reason, harness = true } = {}) {
-  const quien = harness ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana';
-  if (variosTemas(reason)) return `el motivo «${String(reason).slice(0, 80)}» tiene varios temas: un camino corto es un solo arreglo, y uno de varios ${quien}`;
-  if (vago(reason)) return `el motivo «${String(reason).slice(0, 80)}» es vago: tiene que decir qué se arregla, y uno vago ${quien}`;
-  return null;
-}
-
 /**
  * Las negativas del camino corto delegado: cada razón por la que lo abre una persona y no la coordinadora por delegación,
  * con lo que hace el modo suspendido del perfil (approvals.suspended_until). `coordinadora`: con la suspensión vigente en
@@ -566,7 +541,6 @@ function sinUnaPersona({ reason, harness = true } = {}) {
 const NEGATIVAS_DELEGADAS = Object.freeze({
   'riesgo-alto': { conLaSuspension: 'coordinadora', enElArnes: 'coordinadora', porque: 'los controles y el instalador; qué reglas cubre lo dice suspension.js; producción y lo sensible de otra regla quedan afuera (suspensionCubreLaLista)' },
   'de-fabrica': { conLaSuspension: 'coordinadora', enElArnes: 'coordinadora', porque: 'con el perfil sin nombrar adhoc-lane, la coordinadora abre sólo el de riesgo bajo; en el arnés, cualquiera (decisión 98)' },
-  motivo: { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'el motivo con varios temas o vago: la coordinadora lo lee al firmar' },
   'ampliar-sacando': { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'la lista nueva saca una entrada ya firmada' },
   'otro-carril': { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'ya hay otro camino corto delegado en el mismo repo' },
   // en el arnés, de 6 a 8 archivos de programa lo sigue abriendo una persona: pasarlo a la coordinadora es cambiar este
@@ -1219,7 +1193,7 @@ function carpetaQueSigue({ antes, repo = null, forSession, sesion = null, cwd = 
 
 module.exports = {
   ampliacionSinFirma, pedidoYaAbierto, camposDeLaFirma, carpetaQueSigue,
-  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
+  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
   esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

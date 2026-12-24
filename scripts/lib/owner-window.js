@@ -2549,7 +2549,7 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
     const f = L.negativaDelegada('de-fabrica', L.negativaDeFabrica({ via: 'delegacion', clasificacion: c, deFabrica: true }), { suspendida: suspendidoElRiesgo || suspendida, delArnes: delArnes('de-fabrica', riesgo) });
     if (f) return f;
   }
-  return L.negativaDelegada('motivo', L.sinUnaPersona({ reason: pedido.reason }), { suspendida });
+  return null;
 }
 
 /**

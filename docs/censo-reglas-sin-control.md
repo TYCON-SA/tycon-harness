@@ -436,7 +436,6 @@ Primero las marcadas como regla (✱).
 | `guides/owner-signatures.md:310` |  | La pregunta entera, con su sello, entra en 600 letras; para entrar se achica en orden (el título, la cita, «Qué hace» a un renglón, la revisión sin sus notas, los criterios en tramos) y nunca saca lo que se aprueba, la sesión, los criter… |
 | `guides/owner-signatures.md:310` |  | Lo que no entra va al **detalle**, que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís. |
 | `guides/owner-signatures.md:752` |  | El freno, al negar, dice que hay una consola de fondo viva que no es un vigilante de sólo lectura, y nunca muestra su línea de comando. |
-| `guides/owner-signatures.md:817` |  | - un motivo con un salto de línea (eso se niega siempre: la ventana muestra un renglón), vago («varios», «arreglos», «pendientes», «etc.») o con varios temas («;», «+», varias comas, o una coma y después una «y»); |
 | `guides/owner-signatures.md:849` |  | Ese cambio no pide firma, pero nunca se aplica solo: lo aprueba una persona que no sea quien lo propone. |
 | `guides/owner-signatures.md:871` |  | Un escape es siempre de la sesión que lo corre, así que nunca se delega. |
 | `guides/owner-signatures.md:939` |  | - el plan, con la revisión automática aprobada; uno delicado, nunca: lo aprueba el dueño con su click o su «aprobado»; |
