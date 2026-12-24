@@ -465,9 +465,10 @@ fi
 # por motivos que no son del freno, y cada cambio pedía reinstalar con la contraseña del Mac. La copia cambia sólo cuando
 # alguien lo decide (scripts/production/guard-libs-check.js); en /opt quedan donde siempre (lib/, setup/harness/), así el
 # freno instalado las encuentra por las mismas rutas relativas.
-# El lector de comandos es la excepción: se arma al instalar (`built` en guard-libs/sources.json). Viaja la compartida,
-# scripts/lib/shell-parse.js —la única compartida de esta lista—, y sources.json, que se verifica como todo lo de acá y
-# no se instala en /opt: dice qué versión del lector se revisó para el freno. Ver «el lector de comandos, armado al instalar».
+# Las piezas armadas son la excepción (`built` en guard-libs/sources.json): el lector de comandos (lib/shell-parse.js), las
+# tres que dicen dónde está cada cosa (setup/harness/tycon-home.js, lib/skills-dir.js, lib/legacy-names.js) y la
+# constancia de cada decisión (lib/guard-record.js). Viaja la compartida de cada una —las únicas compartidas de esta lista—, y sources.json, que se verifica como todo lo de acá y no se
+# instala en /opt: dice qué versión de cada pieza se revisó para el freno. Ver «las piezas armadas al instalar».
 ARCHIVOS=(
   scripts/hooks/prod-access-guard.js
   scripts/hooks/prod-firewall-close.js
@@ -475,16 +476,16 @@ ARCHIVOS=(
   scripts/production/guard-libs/sources.json
   scripts/production/guard-libs/lib/repos-root.js
   scripts/production/guard-libs/lib/tycon-config.js
-  scripts/production/guard-libs/lib/skills-dir.js
-  scripts/production/guard-libs/lib/guard-record.js
-  scripts/production/guard-libs/lib/legacy-names.js
+  scripts/lib/skills-dir.js
+  scripts/lib/guard-record.js
+  scripts/lib/legacy-names.js
   scripts/production/production-index.js
   scripts/production/tycon-prod-sql
   scripts/production/node-shim.sh
   scripts/production/load-key.command.template
   scripts/production/managed-settings.tycon-production.json.template
   scripts/production/node-official.json
-  scripts/production/guard-libs/setup/harness/tycon-home.js
+  scripts/setup/harness/tycon-home.js
 )
 # El mapa de nombres viejos (story 8.9): lo exige el arnés del equipo (el que trae su perfil, team-profile.json o
 # perfil-equipo.json, el nombre de antes) —sin él la copia de
@@ -971,10 +972,12 @@ else
   for f in "${ARCHIVOS[@]}" $(extras_del_equipo) $(extras_de_setup); do [ -f "$ORIGEN/$f" ] || muere "lo publicado (origin/main $REF) no tiene $f: ¿el freno ya está mergeado a main?"; done
   ok "arnés: origin/main ${REF:0:10} (traído recién, exportado con git archive)"
 fi
-# ── el lector de comandos, armado al instalar ───────────────────────────────────────────────────────────────────
-# No tiene copia en el repo: se instala la compartida (scripts/lib/shell-parse.js) sólo si su blob es el que se revisó
-# para el freno (`reviewed` en guard-libs/sources.json). Los dos se leen de la copia verificada ($ORIGEN), nunca del clon.
-# Distinto: no se instala nada, tampoco en el ensayo ni en la actualización sin contraseña, que pasan por acá.
+# ── las piezas armadas al instalar ──────────────────────────────────────────────────────────────────────────────
+# El lector de comandos (lib/shell-parse.js), las tres que dicen dónde está cada cosa (setup/harness/tycon-home.js,
+# lib/skills-dir.js, lib/legacy-names.js) y lib/guard-record.js no tienen copia en el repo: de cada una se instala la compartida sólo si su blob
+# es el que se revisó para el freno (`reviewed` en guard-libs/sources.json). La lista es fija, acá: una que sources.json no
+# declare como armada frena, no se saltea. Todo se lee de la copia verificada ($ORIGEN), nunca del clon.
+# Una distinta: no se instala nada, tampoco en el ensayo ni en la actualización sin contraseña, que pasan por acá.
 # El mismo python deja calculada la constancia de lo instalado (el blob de cada archivo de $ORIGEN, que ya no cambia):
 # al final sólo se copia a su lugar. Así la instalación no suma un intérprete por el lector.
 CONSTANCIA_CALCULADA="$ORIGEN/installed-files.json"
@@ -987,14 +990,21 @@ def blob_de(rel):
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 try:
     with open(os.path.join(origen, "scripts", "production", "guard-libs", "sources.json"), encoding="utf-8") as fh: doc = json.load(fh)
-    f = [x for x in doc.get("files", []) if x.get("copy") == "lib/shell-parse.js"]
-    if len(f) != 1 or f[0].get("built") is not True or not isinstance(f[0].get("reviewed"), str): print("sin-entrada"); sys.exit(0)
-    blob = blob_de("scripts/lib/shell-parse.js")
+    armadas = (("lib/shell-parse.js", "scripts/lib/shell-parse.js"), ("setup/harness/tycon-home.js", "scripts/setup/harness/tycon-home.js"),
+               ("lib/skills-dir.js", "scripts/lib/skills-dir.js"), ("lib/legacy-names.js", "scripts/lib/legacy-names.js"),
+               ("lib/guard-record.js", "scripts/lib/guard-record.js"))
+    revisadas = []
+    for copia, fuente in armadas:
+        f = [x for x in doc.get("files", []) if x.get("copy") == copia]
+        if len(f) != 1 or f[0].get("built") is not True or not isinstance(f[0].get("reviewed"), str) or f[0].get("source") != fuente:
+            print("sin-entrada " + copia); sys.exit(0)
+        revisadas.append((copia, fuente, blob_de(fuente), f[0]["reviewed"]))
 except Exception as e:
     print("ilegible " + str(e).replace("\n", " ")[:160]); sys.exit(0)
-if blob != f[0]["reviewed"]: print("distinto " + blob[:7] + " " + f[0]["reviewed"][:7]); sys.exit(0)
+for copia, fuente, blob, revisado in revisadas:
+    if blob != revisado: print("distinto " + copia + " " + fuente + " " + blob[:7] + " " + revisado[:7]); sys.exit(0)
 try:
-    # sources.json viaja para verificar el lector, pero no se instala: no va en la constancia de lo instalado (el aviso
+    # sources.json viaja para verificar las piezas armadas, pero no se instala: no va en la constancia de lo instalado (el aviso
     # reconoce un freno de la copia propia por las rutas de guard-libs/ que trae)
     files = [{"path": rel, "blob": blob_de(rel)} for rel in rutas if rel != "scripts/production/guard-libs/sources.json"]
     doc = "Lo que dejó install-guard.sh: el blob de git de cada archivo del arnés que copió a /opt/tycon. El aviso de arranque lo lee en una máquina con una versión bajada, para distinguir «quedó viejo» de «alguien lo cambió»."
@@ -1007,9 +1017,12 @@ print("ok")
 PY
 )" || LECTOR_REVISADO="ilegible el intérprete falló"
 case "$LECTOR_REVISADO" in
-  ok) ok "lector de comandos: la versión revisada para el freno" ;;
-  distinto*) muere "el lector del arnés (scripts/lib/shell-parse.js, blob ${LECTOR_REVISADO#distinto }) cambió y nadie lo revisó para el freno: no instalo nada, y el freno de antes sigue frenando. Lo revisa quien mantiene el arnés: node scripts/production/guard-libs-check.js refresh lib/shell-parse.js" ;;
-  sin-entrada) muere "guard-libs/sources.json no declara el lector de comandos como armado al instalar (built, con su reviewed): no sé qué versión del lector instalar, así que no instalo nada." ;;
+  ok) ok "piezas armadas (el lector de comandos, tycon-home, skills-dir, legacy-names y guard-record): la versión revisada para el freno" ;;
+  "distinto lib/shell-parse.js "*) muere "el lector del arnés (scripts/lib/shell-parse.js, blob ${LECTOR_REVISADO#distinto lib/shell-parse.js scripts/lib/shell-parse.js }) cambió y nadie lo revisó para el freno: no instalo nada, y el freno de antes sigue frenando. Lo revisa quien mantiene el arnés: node scripts/production/guard-libs-check.js refresh lib/shell-parse.js" ;;
+  distinto*) read -r _ PIEZA FUENTE BLOBES <<< "$LECTOR_REVISADO"
+    muere "una pieza armada del freno ($FUENTE, blob $BLOBES) cambió y nadie la revisó para el freno: no instalo nada, y el freno de antes sigue frenando. Lo revisa quien mantiene el arnés: node scripts/production/guard-libs-check.js refresh $PIEZA" ;;
+  "sin-entrada lib/shell-parse.js") muere "guard-libs/sources.json no declara el lector de comandos como armado al instalar (built, con su reviewed): no sé qué versión del lector instalar, así que no instalo nada." ;;
+  sin-entrada*) muere "guard-libs/sources.json no declara ${LECTOR_REVISADO#sin-entrada } como armada al instalar (built, su source y su reviewed): no sé qué versión instalar, así que no instalo nada." ;;
   constancia*) muere "no pude calcular la constancia de lo instalado (${LECTOR_REVISADO#constancia }): no instalo nada." ;;
   *) muere "no pude comparar el lector de comandos con la versión revisada (${LECTOR_REVISADO#ilegible }): no instalo nada." ;;
 esac
@@ -1033,12 +1046,14 @@ ensayar_freno_nuevo(){
   opt="$ENSAYO/opt/tycon"
   /bin/mkdir -p "$opt/hooks" "$opt/lib" "$opt/production" "$opt/setup/harness" "$ENSAYO/casa" "$ENSAYO/aca" || muere "no pude armar la carpeta del ensayo"
   /bin/cp "$ORIGEN/scripts/hooks/prod-access-guard.js" "$opt/hooks/" || muere "no pude copiar el freno nuevo al ensayo"
-  for f in shell-parse repos-root tycon-config skills-dir guard-record legacy-names; do
-    # el lector, armado: la compartida ya comparada con su versión revisada
-    if [ "$f" = shell-parse ]; then /bin/cp "$ORIGEN/scripts/lib/shell-parse.js" "$opt/lib/" || muere "no pude copiar shell-parse.js al ensayo"; continue; fi
+  # las armadas: la compartida, ya comparada con su versión revisada
+  for f in shell-parse skills-dir legacy-names guard-record; do
+    /bin/cp "$ORIGEN/scripts/lib/$f.js" "$opt/lib/" || muere "no pude copiar $f.js al ensayo"
+  done
+  /bin/cp "$ORIGEN/scripts/setup/harness/tycon-home.js" "$opt/setup/harness/" || muere "no pude copiar tycon-home.js al ensayo"
+  for f in repos-root tycon-config; do
     /bin/cp "$ORIGEN/scripts/production/guard-libs/lib/$f.js" "$opt/lib/" || muere "no pude copiar $f.js al ensayo"
   done
-  /bin/cp "$ORIGEN/scripts/production/guard-libs/setup/harness/tycon-home.js" "$opt/setup/harness/" || muere "no pude copiar tycon-home.js al ensayo"
   /bin/cp "$ORIGEN/scripts/production/production-index.js" "$opt/production/" || muere "no pude copiar production-index.js al ensayo"
   if [ "$CON_MAPA" = 1 ]; then /bin/cp "$ORIGEN/$MAPA_NOMBRES" "$opt/lib/renames.json" || muere "no pude copiar el mapa de nombres al ensayo"; fi
   /bin/chmod -R a+rX "$ENSAYO" || muere "no pude dar permiso de lectura a la carpeta del ensayo"
@@ -1299,19 +1314,19 @@ instalar scripts/lib/shell-parse.js "$DESTINO/lib/shell-parse.js" 644   # el lec
 instalar scripts/production/guard-libs/lib/repos-root.js  "$DESTINO/lib/repos-root.js" 644
 # las dos vecinas que repos-root.js requiere desde la story 8.3 (sin ellas el freno instalado no leía el índice)
 instalar scripts/production/guard-libs/lib/tycon-config.js "$DESTINO/lib/tycon-config.js" 644
-instalar scripts/production/guard-libs/lib/skills-dir.js  "$DESTINO/lib/skills-dir.js" 644
+instalar scripts/lib/skills-dir.js  "$DESTINO/lib/skills-dir.js" 644   # armada: ya comparada con su versión revisada
 # la constancia de cada decisión del freno (story 8.9, AC 20): el freno la requería y no se copiaba, así que la copia de
 # /opt nunca anotaba nada y nadie se enteraba (el require está en un try). Lo cuida T25 de legacy-names.test.js.
-instalar scripts/production/guard-libs/lib/guard-record.js "$DESTINO/lib/guard-record.js" 644
+instalar scripts/lib/guard-record.js "$DESTINO/lib/guard-record.js" 644   # armada: ya comparada con su versión revisada
 # el freno instalado sigue cargando el nombre viejo (story 8.9, tanda C1): la biblioteca misma, con ese nombre
-instalar scripts/production/guard-libs/lib/guard-record.js "$DESTINO/$NOMBRE_VIEJO_CONSTANCIA" 644
+instalar scripts/lib/guard-record.js "$DESTINO/$NOMBRE_VIEJO_CONSTANCIA" 644
 # los nombres viejos de las variables (story 8.9, tanda B1): tycon-config.js lee sus variables con la biblioteca, y la
 # biblioteca busca el mapa al lado suyo. Sin ellos la copia de /opt leería sólo los nombres nuevos, callada (el require
 # está en un try).
-instalar scripts/production/guard-libs/lib/legacy-names.js "$DESTINO/lib/legacy-names.js" 644
+instalar scripts/lib/legacy-names.js "$DESTINO/lib/legacy-names.js" 644   # armada: ya comparada con su versión revisada
 # dónde vive cada cosa en la máquina (story 8.23, tanda D · AC 30): tycon-config.js y skills-dir.js la cargan por su ruta
 # relativa (../setup/harness/), la misma posición que en el repo; sin ella, leen las rutas de antes de la mudanza
-instalar scripts/production/guard-libs/setup/harness/tycon-home.js "$DESTINO/setup/harness/tycon-home.js" 644
+instalar scripts/setup/harness/tycon-home.js "$DESTINO/setup/harness/tycon-home.js" 644   # armada: ya comparada con su versión revisada
 if [ "$CON_MAPA" = 1 ]; then instalar "$MAPA_NOMBRES" "$DESTINO/lib/renames.json" 644; fi
 instalar scripts/production/production-index.js  "$DESTINO/production/production-index.js" 644
 instalar scripts/production/load-key.command.template "$DESTINO/production/load-key.command.template" 644

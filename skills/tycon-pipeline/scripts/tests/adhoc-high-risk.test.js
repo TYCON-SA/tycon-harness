@@ -277,7 +277,7 @@ test('T2 Delegado_ListaConMigracion_SeNiega_EnElArnes — @story-8.174 @ac-2', (
   const h = tmp('home-');
   const r = abrir(h, 'per', prod, ['db/migrations/001.sql']);
   assert.equal(r.status, 0, r.stderr);
-  const firma = fs.readFileSync(path.join(h, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse)
+  const firma = require('../../../../scripts/lib/signature-log.js').firmas(path.join(h, '.claude', '.tycon-pipeline')).firmas.map((f) => f.renglon)
     .find((g) => g.name === 'adhoc-lane-signed');
   assert.ok(firma && /riesgo alto \(regla: porton-instalador-migracion/.test(firma.resumen), JSON.stringify(firma));
 });
@@ -329,7 +329,7 @@ test('T5 Persona_AbreRiesgoAlto_AvisaLaRegla — @story-8.174 @ac-2 @ac-4', () =
   const h = tmp('home-');
   const r = abrir(h, 'per', arnes, ['skills/a/auth/b.js']);
   assert.equal(r.status, 0, r.stderr);
-  const firma = fs.readFileSync(path.join(h, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse)
+  const firma = require('../../../../scripts/lib/signature-log.js').firmas(path.join(h, '.claude', '.tycon-pipeline')).firmas.map((f) => f.renglon)
     .find((g) => g.name === 'adhoc-lane-signed');
   assert.ok(firma && /riesgo alto \(regla: rutas-sensibles/.test(firma.resumen), JSON.stringify(firma));
   // por «hecho y avisado» (una pestaña sin permisos) y por la delegación, el freno lo niega antes del cuadro
@@ -2405,6 +2405,57 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
     const suelto = producto(t);
     for (const [rel, c] of Object.entries(HERRAMIENTAS)) escribir(suelto, rel, c);
     assert.strictEqual(RP().sqlSuelto(suelto, 'tools/permisos.sql').suelto, true);
+  });
+
+  test('T2218-1 CarpetaComoClaveDeJson_NoCuenta_ComoPalabraOValor_SigueEnElPorton (T-2218)', (t) => {
+    const LIMPIAR = 'DELETE FROM dbo.Tmp WHERE Fecha < @hasta;\n';
+    // el pipeline de la base nombra «src»: acá no nombra ninguna carpeta, para que cada caso pruebe su archivo
+    const sinCarpetas = { 'azure-pipelines.yml': 'steps:\n- script: dotnet build\n' };
+    const caso = (archivos, sql) => {
+      const d = producto(t, { ...sinCarpetas, ...archivos });
+      escribir(d, sql, LIMPIAR);
+      return { d, r: RP().sqlSuelto(d, sql) };
+    };
+    // en un package.json o un dotnet-tools.json, la clave exacta de un objeto es una sección: casi todo repo trae «"scripts": {»
+    const claves = [
+      [{ 'package.json': '{ "scripts": { "build": "tsc" } }\n' }, 'scripts/limpiar.sql'],
+      [{ '.config/dotnet-tools.json': '{ "version": 1, "tools" :\n  { "dotnet-ef": { "version": "8.0.0" } } }\n' }, 'tools/limpiar.sql'],
+    ];
+    for (const [archivos, sql] of claves) assert.deepStrictEqual(caso(archivos, sql).r, { suelto: true }, Object.keys(archivos)[0]);
+    const { d } = caso(claves[0][0], claves[0][1]);
+    assert.notStrictEqual(RP().riesgoDeArchivos([path.join(d, claves[0][1])], { repo: d, carril: 'corto' }).rule, 'porton-instalador-migracion');
+    // la carpeta como palabra suelta o como valor, con barra o sin ella, despliega: sigue en el portón, por ese archivo
+    const pipeline = (s) => ({ 'azure-pipelines.yml': s });
+    const altos = [
+      [{ Dockerfile: 'FROM x\nCOPY scripts /app/scripts\n' }, 'scripts/limpiar.sql', 'Dockerfile'],
+      [{ Dockerfile: 'FROM x\nCOPY scripts/ /app/scripts/\n' }, 'scripts/limpiar.sql', 'Dockerfile'],
+      [pipeline("steps:\n- task: CopyFiles@2\n  inputs:\n    SourceFolder: '$(Build.SourcesDirectory)/sql'\n    TargetFolder: $(Build.ArtifactStagingDirectory)\n"), 'sql/limpiar.sql', 'azure-pipelines.yml'],
+      [pipeline('steps:\n- publish: scripts\n  artifact: db\n'), 'scripts/limpiar.sql', 'azure-pipelines.yml'],
+      [{ 'package.json': '{ "files": ["scripts"] }\n' }, 'scripts/limpiar.sql', 'package.json'],
+      [{ ...pipeline('steps:\n- script: bash deploy.sh\n'), 'deploy.sh': 'cp -r scripts "$DEST"\n' }, 'scripts/limpiar.sql', 'deploy.sh'],
+      // en src/Web: «App» lo nombra el código de la base y respondería antes que el proyecto
+      [{ 'src/Web/Web.csproj': '<Project><ItemGroup><Content Include="Scripts\\**" CopyToOutputDirectory="Always" /></ItemGroup></Project>\n' }, 'src/Web/Scripts/limpiar.sql', 'src/Web/Web.csproj'],
+      [{ 'src/Web/Web.csproj': '<Project><ItemGroup><Content Include="Scripts" /></ItemGroup></Project>\n' }, 'src/Web/Scripts/limpiar.sql', 'src/Web/Web.csproj'],
+      [{ ...pipeline('steps:\n- pwsh: deploy/run.ps1\n'), 'deploy/run.ps1': 'Get-ChildItem ../sql | ForEach-Object { sqlcmd -i $_.FullName }\n' }, 'sql/limpiar.sql', 'deploy/run.ps1'],
+      [{ Makefile: 'deploy:\n\tcp -r tools build/\n' }, 'tools/limpiar.sql', 'Makefile'],
+      [{ 'angular.json': '{ "assets": ["sql"] }\n' }, 'sql/limpiar.sql', 'angular.json'],
+      // una variable con el nombre de la carpeta no despliega, pero no se distingue de una palabra suelta: en duda, alto
+      [{ 'src/Repo.cs': 'var sql = "SELECT 1";\n' }, 'sql/limpiar.sql', 'src/Repo.cs'],
+      // comilla y dos puntos fuera de un .json, o con un valor que no es un objeto, puede desplegar
+      [{ 'setup.py': "setup(package_data={'sql': ['*']})\n" }, 'sql/limpiar.sql', 'setup.py'],
+      [{ 'deploy.js': 'const copias = { "sql": "/opt/db" };\nfor (const [de, a] of Object.entries(copias)) fs.cpSync(de, a);\n' }, 'sql/limpiar.sql', 'deploy.js'],
+      [{ 'deploy.py': 'if carpeta == "sql":\n    shutil.copytree(carpeta, destino)\n' }, 'sql/limpiar.sql', 'deploy.py'],
+      [{ 'build.js': 'const dir = prod ? "sql" : "sql-dev";\nfs.cpSync(dir, out);\n' }, 'sql/limpiar.sql', 'build.js'],
+      [{ 'deploy.js': "switch (carpeta) { case 'sql': { fs.cpSync(carpeta, destino); } }\n" }, 'sql/limpiar.sql', 'deploy.js'],
+      [{ 'copias.json': '{ "sql": "/opt/db" }\n' }, 'sql/limpiar.sql', 'copias.json'],
+      [{ 'package.json': '{ "exports": { "./sql": { "default": "./dist/index.js" } } }\n' }, 'sql/limpiar.sql', 'package.json'],
+      // la sección se saca sola: lo que el mismo package.json dice de la carpeta sigue contando
+      [{ 'package.json': '{ "scripts": { "deploy": "cp -r scripts /out" } }\n' }, 'scripts/limpiar.sql', 'package.json'],
+      // un manifiesto propio puede desplegar por sus claves, y fuera de los dos formatos conocidos una clave cuenta
+      [{ 'copias.json': '{ "sql": { "destino": "/opt/db" } }\n' }, 'sql/limpiar.sql', 'copias.json'],
+      [{ 'appsettings.json': '{ "sql": { "timeout": 30 } }\n' }, 'sql/limpiar.sql', 'appsettings.json'],
+    ];
+    for (const [archivos, sql, quien] of altos) assert.deepStrictEqual(caso(archivos, sql).r, { suelto: false, por: `carpeta (${quien})` }, quien);
   });
 
   test('T2136-17 ReglaDelSql_PasaSuPlazo_NoSabe (T-2136 §1)', (t) => {

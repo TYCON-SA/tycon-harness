@@ -196,6 +196,8 @@ const GUIDED_LAB_WHY = 'es el recorrido de juguete de la instalación guiada, pa
 // Miden sólo la puerta y el gancho que cierra su regla de firewall: los dos los instala sólo el instalador de la Mac. Las
 // suites de la puerta que además miden el freno solo (que en Windows registra Codex) siguen corriendo ahí.
 const GATE_ONLY_WHY = 'mide sólo la puerta de producción (tycon-prod-sql) y el gancho que cierra su regla de firewall, que instala sólo el instalador de macOS: en Windows no existen, y producción se toca sólo desde una Mac (guides/production-with-permission.md, «Sólo en una Mac»)';
+// La noche corre sobre la copia pública: ahí estas dos no miden en ningún sistema. Miden en la validación privada, que trae los pipelines.
+const TEAM_PIPELINES_WHY = 'mide los pipelines del equipo, y la copia pública no los trae: ahí sale NO MEDIDO entera; la mide la validación del repo que sí los tiene';
 const NOT_ON_WINDOWS = Object.freeze({
   'tests/periodic-exam-mac.test.js': 'prueba la tarea programada de la Mac (launchd) y su shell de inicio, que Windows no tiene; lo que el examen contesta ahí lo mide periodic-exam.test.js (T47b)',
   'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
@@ -207,6 +209,8 @@ const NOT_ON_WINDOWS = Object.freeze({
   'tests/prod-guard-session-start.test.sh': 'le pregunta al shell de login de macOS (/bin/zsh), que Windows no tiene, y el freno de producción corre sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»): en Windows sale NO MEDIDO entera',
   'tests/windows-guided-lab.p1.test.js': GUIDED_LAB_WHY,
   'tests/windows-guided-lab.p2.test.js': GUIDED_LAB_WHY,
+  'tests/fetch-repos-template.test.sh': TEAM_PIPELINES_WHY,
+  'tests/pr-suites-shards.test.js': TEAM_PIPELINES_WHY,
 });
 /** El nombre de una suite sin su carpeta, su parte ni su extensión: `a/x.p2.test.js` y `x.test.sh` dan `x`. */
 const suiteStem = (ruta) => path.posix.basename(ruta).replace(/(\.p\d+)?(\.test)?\.(js|sh)$/, '');

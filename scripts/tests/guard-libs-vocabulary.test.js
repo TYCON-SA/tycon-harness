@@ -22,12 +22,14 @@ const path = require('path');
 const SCRIPTS = path.resolve(__dirname, '..');
 const PRINCIPAL = path.join(SCRIPTS, 'lib', 'tycon-config.js');
 const COPIA = path.join(SCRIPTS, 'production', 'guard-libs', 'lib', 'tycon-config.js');
+// la copia se carga como en /opt: sus vecinas son las piezas armadas, que no viven al lado suyo
+const { guardLib } = require('./lib/guard-opt.js');
 const claves = (vocabulario) => Object.entries(vocabulario).flatMap(([s, o]) => Object.keys(o).map((k) => `${s}.${k}`));
 
 // T1 GuardLibs_ConoceTodasLasClavesDelPrincipal @story-8.116
 // 🔴 Falla con: una clave nueva del lector principal que la copia del freno no conoce.
 test('8.116 GuardLibs_ConoceTodasLasClavesDelPrincipal', () => {
-  const copia = new Set(claves(require(COPIA).VOCABULARIO));
+  const copia = new Set(claves(guardLib('lib/tycon-config.js').VOCABULARIO));
   const faltan = claves(require(PRINCIPAL).VOCABULARIO).filter((c) => !copia.has(c));
   assert.deepStrictEqual(faltan, [], `la copia del freno no conoce: ${faltan.join(', ')} — sumalas en ${path.relative(SCRIPTS, COPIA)} como 'aceptada'`);
 });
@@ -35,7 +37,7 @@ test('8.116 GuardLibs_ConoceTodasLasClavesDelPrincipal', () => {
 // T2 GuardLibs_PerfilConLasClavesNuevas_NoEsRoto @story-8.116
 // 🔴 Falla con: la copia que conoce la clave pero rechaza su valor (el freno lee el perfil como roto igual).
 test('8.116 GuardLibs_PerfilConLasClavesNuevas_NoEsRoto', (t) => {
-  const L = require(COPIA);
+  const L = guardLib('lib/tycon-config.js');
   for (const [nombre, perfil, maquina] of [
     ['firma delegada suelta', { approvals: { relay_session: 'coordinadora', delegated_signing: 'refresh-after-main' } }, null],
     ['firma delegada en lista, con máquinas', { approvals: { relay_session: 'coordinadora', delegated_signing: ['refresh-after-main', 'adversarial-skip'], delegated_machines: [{ id: '0123456789abcdef', label: 'Mac de ejemplo' }] } }, null],

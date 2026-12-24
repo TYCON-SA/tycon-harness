@@ -49,7 +49,7 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('./path-resolver.js');
 
 // Las extensiones del cruce de coverage de test-gate.sh (code_re del bloque Python) MÁS los
 // manifests que cambian el resultado de la suite sin ser "código" (un bump de PackageReference
@@ -69,12 +69,8 @@ function codePathspecs(extra) {
 }
 const CODE_RE = { test: (f) => isCodeFile(f) };
 
-function git(repoDir, args) {
-  return execFileSync('git', ['-C', repoDir, ...args], {
-    windowsHide: true,
-    encoding: 'utf8', timeout: 30000, stdio: ['pipe', 'pipe', 'pipe'],
-  });
-}
+// 1 MB a propósito: con una lista de archivos más larga la frescura no se mide y se pide otra corrida
+const git = (repoDir, args) => gitOrThrow(repoDir, args, { timeout: 30000, maxBuffer: 1024 * 1024 });
 
 function lines(s) {
   return String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);

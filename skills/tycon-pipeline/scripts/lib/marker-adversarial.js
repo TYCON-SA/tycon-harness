@@ -14,7 +14,7 @@ const {
   veredictoPaseAdversarial, writeMarker,
 } = require('./marker-shared.js');
 const { homeCommand, pipelineRel } = require('./home-command.js');
-const { isInside, slashPath } = require('./path-resolver.js');
+const { isInside, slashPath, gitOut, gitOrThrow } = require('./path-resolver.js');
 
 // Estado estructurado del pase adversarial
 // cuando se lanza TEMPRANO (al cierre de «Correr las pruebas», en paralelo con los revisores).
@@ -488,8 +488,7 @@ function cmdMarkAdversarialSkipped(argsGate) {
  */
 function huellaDelArbol(repo) {
   try {
-    const run = (a) => require('child_process').execFileSync('git', ['-C', repo, ...a],
-      { encoding: 'buffer', maxBuffer: 512 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const run = (a) => gitOrThrow(repo, a, { binary: true, maxBuffer: 512 * 1024 * 1024 });
     const h = require('crypto').createHash('sha256');
     h.update(run(['rev-parse', 'HEAD']));
     h.update(run(['diff', 'HEAD', '--binary']));
@@ -815,11 +814,7 @@ function cmdMarkAdversarialResult(countRaw) {
     }
   }
   const { en, enSinFecha } = propias > 0 ? verificarPruebasPropias(enPedidas, corrida, tipo) : { en: [], enSinFecha: false };
-  let head = null;
-  try {
-    head = require('child_process').execFileSync('git', ['rev-parse', '--short', 'HEAD'],
-      { windowsHide: true, cwd: (corrida && corrida.repoPath) || process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
-  } catch (_e) { head = null; }
+  const head = gitOut((corrida && corrida.repoPath) || process.cwd(), ['rev-parse', '--short', 'HEAD']);
   // En cuántas CAUSAS distintas se agrupan esos hallazgos. Lo devuelve el propio pase
   // (`clases` de adversarial-verify.workflow.js). Sin el dato el volcado no puede decir cuánto se
   // ahorró, y el ratio de duplicación habría que medirlo a mano una corrida por vez. Opcional a
@@ -985,9 +980,8 @@ function verificarPruebasPropias(rutas, marker, tipo) {
     ...(marker && Array.isArray(marker.filesTouched) ? marker.filesTouched : []),
   ].map((p) => clave(p));
   const raizGit = (archivo) => {
-    const r = require('child_process').spawnSync('git', ['-C', path.dirname(archivo), 'rev-parse', '--show-toplevel'],
-      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return r.status === 0 && String(r.stdout || '').trim() ? canon(String(r.stdout).trim()) : null;
+    const raiz = gitOut(path.dirname(archivo), ['rev-parse', '--show-toplevel']);
+    return raiz ? canon(raiz) : null;
   };
   // La (d) sólo existe con un lanzamiento anotado del pase: una revisión a mano no tiene lanzamiento que anotar.
   const lanz = tipo === '5b' && marker && marker.adversarial && typeof marker.adversarial === 'object' ? marker.adversarial : null;

@@ -69,6 +69,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { runGit } = require('./lib/path-resolver.js');
 
 const MARCA = '.tycon-lab.json';
 const PREFIJO = 'tycon-lab.';
@@ -116,9 +117,10 @@ const real = (p) => { try { return fs.realpathSync.native(p); } catch (_) { retu
 const mismaRuta = (a, b, platform = process.platform) => (platform === 'win32' || platform === 'darwin'
   ? String(a).toLowerCase() === String(b).toLowerCase() : a === b);
 
+// diez minutos de tope: algunas escriben un árbol entero
 function git(args, opts = {}) {
-  const r = spawnSync('git', args, { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts, env: opts.env || sinGitAjeno(process.env) });
-  return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), err: unaLinea(r.stderr) || (r.error && r.error.message) || `salió ${r.status}` };
+  const { ok, out, err, status } = runGit(null, args, { env: opts.env || sinGitAjeno(process.env), timeout: 10 * 60 * 1000 });
+  return { ok, out, err: unaLinea(err) || `salió ${status}` };
 }
 
 // el git del laboratorio: sin ganchos (los de la persona no son del laboratorio), sin firma y con una identidad propia
@@ -550,6 +552,17 @@ function vigilar(argv, env = process.env) {
   const enWindows = process.platform === 'win32';
   const hijoEnv = { ...process.env };
   delete hijoEnv[VIGILANTE];
+  const matar = () => {
+    if (!hijo.pid) return;
+    if (enWindows) { try { spawnSync('taskkill', ['/pid', String(hijo.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch (_) { /* ya no está */ } return; }
+    try { process.kill(-hijo.pid, 'SIGKILL'); } catch (_) { /* el grupo ya no tiene a nadie */ }
+  };
+  // el comando corre en otro grupo: si matan al vigilante (Ctrl-C, un corredor que mata por grupo), se lleva las pruebas
+  // con él. Si al padre lo matan con SIGKILL no llega ninguna señal: lo cubre mirar si el padre murió, más abajo.
+  // Se ponen antes de lanzar el comando: una señal que llega con el comando corriendo y sin manejador mata sólo al
+  // vigilante. No corren hasta que esta función termina, con `hijo` ya asignado (sin `pid` si no se pudo lanzar)
+  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { matar(); process.exit(128 + (s === 'SIGINT' ? 2 : s === 'SIGHUP' ? 1 : 15)); });
+  const padre = process.ppid;
   const hijo = lanzar(comando, { stdio: 'inherit', detached: !enWindows, windowsHide: true, env: hijoEnv });
   if (hijo.error) {
     process.stderr.write(`${hijo.error.message}\n`);
@@ -557,20 +570,11 @@ function vigilar(argv, env = process.env) {
     return;
   }
   let cortado = false;
-  const matar = () => {
-    if (!hijo.pid) return;
-    if (enWindows) { try { spawnSync('taskkill', ['/pid', String(hijo.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch (_) { /* ya no está */ } return; }
-    try { process.kill(-hijo.pid, 'SIGKILL'); } catch (_) { /* el grupo ya no tiene a nadie */ }
-  };
   const tope = setTimeout(() => {
     cortado = true;
     try { fs.writeFileSync(marca, 'cortado por el tope\n'); } catch (_) { /* el código 124 lo dice igual */ }
     matar();
   }, Math.max(1, ms));
-  // el comando corre en otro grupo: si matan al vigilante (Ctrl-C, un corredor que mata por grupo, el tope de respaldo
-  // de `probar`), se lleva las pruebas con él. Con SIGKILL no hay señal que atender: lo cubre mirar si el padre murió
-  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { matar(); process.exit(128 + (s === 'SIGINT' ? 2 : s === 'SIGHUP' ? 1 : 15)); });
-  const padre = process.ppid;
   const huerfano = setInterval(() => {
     let vivo = true;
     try { process.kill(padre, 0); } catch (e) { vivo = e.code === 'EPERM'; }

@@ -745,9 +745,11 @@ test('7.30-T23 QaGuide_UiTexts_TraeLaComparacion @story-7.30 @ac-23', () => {
 test('7.30-T25 Pasos_Step03Step07cYStep08_DicenLaMaqueta @story-7.30 @ac-25', () => {
   const leer = (f) => fs.readFileSync(path.join(SK, '..', 'steps', f), 'utf8');
   const p3 = leer('step-04-approve-plan.md');
-  for (const x of ['mockup.js status', 'mockup.js render', 'mockup.js texts', '--mockup-approved', 'AskUserQuestion']) assert.ok(p3.includes(x), `paso 3 sin ${x}`);
+  for (const x of ['mockup.js status', 'mockup.js render', 'mockup.js texts', '--mockup-approved']) assert.ok(p3.includes(x), `paso 3 sin ${x}`);
   assert.match(p3, /LOW[^\n]*maqueta|maqueta[^\n]*LOW/);
-  assert.match(p3, /opciones numeradas/);
+  // la maqueta se aprueba en el mismo cuadro del freno que el plan, sin una pregunta propia antes
+  assert.match(p3, /es el cuadro del plan, sin otra aparte/);
+  assert.match(p3, /Sin otro cuadro tuyo antes: su click no firma/);
   assert.match(p3, /delegación/);
   const p7 = leer('step-10-live-check.md');
   for (const x of ['mockup:', 'differs:', 'mockup-compare: no', '(9)', '(10)']) assert.ok(p7.includes(x), `paso 7c sin ${x}`);

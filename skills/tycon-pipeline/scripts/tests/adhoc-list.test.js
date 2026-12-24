@@ -191,15 +191,13 @@ test('T28d SobreCupo_PorDelegacion_NoFirmaNiCierraElRenglon — T-1347: el contr
   assert.notEqual(r.status, 0, r.stderr);
   assert.match(r.stderr, /pasar el tope lo aprueba el click de la persona/);
   assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's28d.json')));
-  const gates = path.join(estado(h), 'gates.log');
-  const firmado = fs.existsSync(gates) ? fs.readFileSync(gates, 'utf8') : '';
-  assert.doesNotMatch(firmado, /adhoc-lane:sobre-cupo-signed/, 'la delegación no firma lo que el guion niega después');
+  const firmado = (casa) => require('../../../../scripts/lib/signature-log.js').firmas(estado(casa)).firmas.map((f) => f.renglon.name);
+  assert.deepStrictEqual(firmado(h), [], 'la delegación no firma lo que el guion niega después');
   // con «hecho y avisado» (pestaña sin permisos), tampoco
   const h2 = tmp('home-');
   const av = marker(h2, 's28e', ['adhoc', 'set', pedido({ allowedFiles: nueve })], { cwd: dir, via: 'avisado' });
   assert.notEqual(av.status, 0, av.stderr);
-  const g2 = path.join(estado(h2), 'gates.log');
-  assert.doesNotMatch(fs.existsSync(g2) ? fs.readFileSync(g2, 'utf8') : '', /adhoc-lane:sobre-cupo-signed/);
+  assert.deepStrictEqual(firmado(h2), []);
 });
 
 // la copia del arnés con las dos mitades de T-1946: el perfil nombra pasar el tope, y team-repos.json, los repos del arnés
@@ -225,13 +223,15 @@ test('T28e SobreCupo_PorDelegacion_EnUnRepoDelArnes_LoAbreLaCoordinadora — T-1
     delete env.NODE_OPTIONS;
     return spawnSync(process.execPath, [markerConLasDosMitades(), 'adhoc', 'set', pedido({ allowedFiles })], { cwd: dir, encoding: 'utf8', env: conVentana(env, { delegadaPor: 'coord' }) });
   };
-  // en un repo del arnés, con el perfil que la nombra: la coordinadora pasa el control del tope y llega al aviso a la
-  // persona, lo último que mira antes de abrir (en la prueba no tiene canal: ahí frena)
+  // en un repo del arnés, con el perfil que la nombra: la coordinadora pasa el control del tope y lo abre. En vez del aviso
+  // a la persona queda el renglón en adhoc.log (T-2200, decisión 99), así que sin canal en la prueba igual abre
   const arnes = conOrigen('tycon-harness');
   const h = tmp('home-');
   const r = correr(h, 's28e', arnes);
-  assert.match(r.stderr, /sin aviso a la persona/, r.stderr);
-  assert.doesNotMatch(r.stderr, /pasar el tope|repos del arn[eé]s/);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /pasar el tope|repos del arn[eé]s|sin aviso a la persona/);
+  const renglones = fs.readFileSync(path.join(estado(h), 'adhoc.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.deepStrictEqual(renglones.filter((e) => e.kind === 'ADHOC_NOTICE_LOGGED').map((e) => e.que), ['abrio']);
   // en un producto, con el mismo perfil, la coordinadora lo intenta y se le niega por el tope, antes del aviso
   const producto = conOrigen('producto');
   const h2 = tmp('home-');

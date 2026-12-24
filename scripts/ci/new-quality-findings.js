@@ -39,6 +39,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { gitOrThrow, gitOut, runGit } = require('../lib/clean-git-env.js');
 
 const TOPE_DE_ANOTACIONES = 50;
 // los intentos de traer la base y la espera antes de cada reintento: un corte de la plataforma suele durar segundos
@@ -130,7 +131,7 @@ function newFindings(sarif, changed, { root = '' } = {}) {
  * nuevos, los copiados y los borrados no: no hay con qué compararlos, o no queda nada que avisar.
  */
 function modificados(root, base) {
-  const salida = execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', 'diff', '--name-status', '--find-renames', '-z', '--no-ext-diff', base, 'HEAD'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const salida = gitOrThrow(root, ['-c', 'core.quotepath=false', 'diff', '--name-status', '--find-renames', '-z', '--no-ext-diff', base, 'HEAD']);
   const t = salida.split('\0');
   const out = [];
   for (let i = 0; i < t.length && t[i];) {
@@ -171,7 +172,7 @@ function analizarParcial({ codeql, root, rev, archivos, dir, fin, que }) {
       const rel = path.relative(src, destino);
       if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return { problema: `una ruta del pedido sale de la carpeta (${f.slice(0, 80)})` };
       fs.mkdirSync(path.dirname(destino), { recursive: true });
-      fs.writeFileSync(destino, execFileSync('git', ['-C', root, 'show', `${rev}:${f}`], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }));
+      fs.writeFileSync(destino, gitOrThrow(root, ['show', `${rev}:${f}`], { binary: true }));
     }
   } catch (e) { return { problema: `no pude sacar los archivos de ${que}: ${String(e.stderr || e.message).trim().split('\n')[0]}` }; }
   const db = path.join(dir, 'db');
@@ -249,13 +250,9 @@ const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0,
 
 /** Corre git en el repo; `true` si salió 0. Un `fetch` que falla deja su motivo en el registro (un 403, un corte). */
 function gitOk(root, args) {
-  try {
-    execFileSync('git', ['-C', root, ...args], { stdio: ['ignore', 'ignore', 'pipe'], timeout: TOPE_DEL_FETCH, windowsHide: true });
-    return true;
-  } catch (e) {
-    if (args[0] === 'fetch') console.log(`no pude traer ${String(args[args.length - 1]).slice(0, 12)}: ${String(e.stderr || e.message).trim().split('\n').pop()}`);
-    return false;
-  }
+  const r = runGit(root, args, { timeout: TOPE_DEL_FETCH });
+  if (!r.ok && args[0] === 'fetch') console.log(`no pude traer ${String(args[args.length - 1]).slice(0, 12)}: ${r.err.split('\n').pop()}`);
+  return r.ok;
 }
 
 /**
@@ -281,9 +278,7 @@ function baseDelCommit(root, env, opciones) {
   const sha = String(env.GITHUB_SHA || '').trim();
   if (!/^[0-9a-f]{40}$/.test(sha)) return '';
   if (!traerBase(root, `${sha}^1`, { ...opciones, sha, depth: 2 })) return '';
-  try {
-    return execFileSync('git', ['-C', root, 'rev-parse', '--verify', `${sha}^1`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
-  } catch { return ''; }
+  return gitOut(root, ['rev-parse', '--verify', `${sha}^1`]) || '';
 }
 
 function main(argv, { env = process.env, ...opciones } = {}) {
@@ -306,7 +301,7 @@ function main(argv, { env = process.env, ...opciones } = {}) {
   // `--text` y `--no-textconv`: el diff no respeta los atributos que trae el pedido; un archivo marcado como binario no
   // mostraría sus renglones, y sus hallazgos se callarían
   try {
-    diff = execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', '--no-textconv', base, 'HEAD'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    diff = gitOrThrow(root, ['-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', '--no-textconv', base, 'HEAD']);
   } catch (e) { noMedida(`no puedo comparar con la base ${String(base).slice(0, 12)}: ${String(e.stderr || e.message).trim().split('\n')[0]}`); return; }
   const cambiados = changedLines(diff);
   const tocados = newFindings(sarif, cambiados, { root });

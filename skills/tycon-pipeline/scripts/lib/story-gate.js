@@ -976,9 +976,9 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Salidas:',
       '   1. Si todavía no mostraste el plan → terminá «Validar la historia» y «Armar el plan» (`pipeline.js next` te dice cuál va) y',
       '      presentáselo al user. NO codees "mientras tanto".',
-      '   2. Si el user YA aprobó el plan (palabras claras de proceder, sin condiciones) →',
+      '   2. Si ya le mostraste el plan → corré esto solo, sin preguntar antes: el cuadro del freno es la pregunta.',
       // el paso como lo acepta el marcador de esta ejecución: por nombre en el nuevo, por número en el viejo
-      `        ${signatureCommand(MARKER_REL)} complete-step ${require('./steps.js').schemeOf(marker) === 2 ? 'approve-plan' : '3'} --approved "<cita textual de la aprobación>"`,
+      `        ${signatureCommand(MARKER_REL)} complete-step ${require('./steps.js').schemeOf(marker) === 2 ? 'approve-plan' : '3'} --approved "<qué se aprueba, en una línea>"`,
       ...(storyNeedsMockup(marker) ? ['        --mockup-approved "<cita: quién aprobó la maqueta y por qué vía>"   (story con pantalla: la maqueta la ve una persona)'] : []),
       '      (un plan de rutina lo aprueba el «aprobado» de su revisión automática, con o sin coordinadora;',
       '      uno delicado, o con plan_review.routine_approval: person, el user).',

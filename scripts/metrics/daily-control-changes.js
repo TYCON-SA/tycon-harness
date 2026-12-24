@@ -20,6 +20,8 @@
  *     del repo medido. Sin los casos o los conectores, con un árbol de antes de la entrada o si el detector no pudo, la
  *     forma es «no medido». Una entrada que toca una forma sale aunque no cambie un control. Con `--line` no se miden.
  *   · Los clicks son sólo los de esta máquina.
+ *   · Los caminos cortos de los repos del arnés que se abrieron por delegación o se ampliaron sin firma no le mandan aviso
+ *     al dueño: el parte dice cuántos fueron y cuáles, de los renglones de adhoc.log de esta máquina. Con `--line` no salen.
  *
  * Uso:
  *   node scripts/metrics/daily-control-changes.js --repo <dir> [--repo <dir>…] [--since AAAA-MM-DD --until AAAA-MM-DD]
@@ -199,6 +201,26 @@ function clicksPorTipo(aprob, desde, hasta) {
   return out;
 }
 
+/**
+ * Los caminos cortos de los repos del arnés abiertos por delegación o ampliados sin firma, que no le mandaron aviso al
+ * dueño (T-2200): sus renglones `ADHOC_NOTICE_LOGGED` de adhoc.log en esta máquina. `{ total, cuales: [{ destino, que,
+ * reason }] }`, o null si el registro no se leyó.
+ */
+function caminosSinAviso(archivo, desde, hasta) {
+  let texto;
+  try { texto = fs.readFileSync(archivo, 'utf8'); } catch (_) { return null; }
+  const cuales = [];
+  for (const l of texto.split('\n')) {
+    let r;
+    try { r = JSON.parse(l); } catch (_) { continue; }
+    if (!r || r.kind !== 'ADHOC_NOTICE_LOGGED' || typeof r.ts !== 'string' || Number.isNaN(Date.parse(r.ts))) continue;
+    const d = dia(r.ts);
+    if (d < desde || d > hasta) continue;
+    cuales.push({ destino: String(r.destino || ''), que: r.que === 'sumo' ? 'sumo' : 'abrio', reason: String(r.reason || '') });
+  }
+  return { total: cuales.length, cuales };
+}
+
 const masDias = (fecha, n) => new Date(Date.parse(`${fecha}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** El parte de `desde` a `hasta`; con `semana` (`{ desde, hasta }`), también los clicks y las entradas de esa semana. */
@@ -225,7 +247,8 @@ function parte({ repos, desde, hasta, semana = null, renglones = true, home = os
     // con un repo sin medir, las entradas son menos que las de verdad: la razón no se da
     sem = { ...semana, entradas: cuantas, clicks, clicks_por_entrada: clicks && cuantas && !sinMedir.size ? Math.round((clicks.total / cuantas) * 100) / 100 : null };
   }
-  return { desde, hasta, entradas, clicks: clicksPorTipo(aprob, desde, hasta), semana: sem, repos_sin_medir: [...sinMedir].map(([repo, motivo]) => ({ repo, motivo })) };
+  return { desde, hasta, entradas, clicks: clicksPorTipo(aprob, desde, hasta), caminos_sin_aviso: caminosSinAviso(path.join(stateDir(home), 'adhoc.log'), desde, hasta),
+    semana: sem, repos_sin_medir: [...sinMedir].map(([repo, motivo]) => ({ repo, motivo })) };
 }
 
 // ── el texto ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -242,6 +265,16 @@ const MAX_RENGLONES = 20;
 const quien = (e) => (e.numero ? `#${e.numero}` : `${e.commit.slice(0, 9)} (sin pedido)`);
 /** Un renglón de una lista, sin caracteres de control y con un largo que se puede leer. */
 const enUnRenglon = (x) => { const y = x.replace(/\p{C}/gu, ' '); return y.length > 300 ? `${y.slice(0, 300)}…` : y; };
+
+/** Cuántos caminos cortos fueron sin aviso y cuáles: la sesión, si se abrió o se amplió, y el motivo. */
+const MAX_CAMINOS = 10;
+function sinAviso(c) {
+  if (c === null || c === undefined) return NO_MEDIDO;
+  if (!c.total) return '0';
+  const uno = (x) => enUnRenglon(`sesión ${x.destino} (${x.que === 'sumo' ? 'ampliado' : 'abierto'}): «${x.reason.slice(0, 80)}»`);
+  const mas = c.cuales.length > MAX_CAMINOS ? `; y ${c.cuales.length - MAX_CAMINOS} más` : '';
+  return `${c.total} (${c.cuales.slice(0, MAX_CAMINOS).map(uno).join('; ')}${mas})`;
+}
 
 /** Las formas de una entrada para la tabla: los números de la lista, «—» si no toca ninguna. */
 const susFormas = (e) => (Array.isArray(e.formas) ? e.formas.map((f) => (f === 'publish' ? 'publicar' : f)).join(', ') || '—' : NO_MEDIDO);
@@ -274,6 +307,7 @@ function textoDelParte(m) {
   const conForma = m.entradas.filter((e) => (e.formas || []).length).length;
   l.push(`- Tocan una forma que firma el dueño: ${sinForma && sinForma === m.entradas.length ? NO_MEDIDO : n(conForma)}.${sinForma && sinForma < m.entradas.length ? ` Sin medir: ${sinForma}.` : ''}`);
   l.push(`- Clicks del dueño en esta máquina: ${porTipo(m.clicks)}.`);
+  l.push(`- Caminos cortos del arnés abiertos o ampliados sin aviso al dueño, en esta máquina: ${sinAviso(m.caminos_sin_aviso)}.`);
   if (m.semana) l.push(`- Semana del ${m.semana.desde} al ${m.semana.hasta}: clicks ${porTipo(m.semana.clicks)}; entradas ${m.semana.entradas}; clicks por entrada ${cel(m.semana.clicks_por_entrada)}.`);
   for (const r of m.repos_sin_medir) l.push(`- Repo sin medir: ${r.repo} (${r.motivo}).`);
   if (tocan.length) l.push('', '| Entrada | Repo | Qué trae | Formas | Con constancia | Sin constancia | Borrados |', '|---|---|---|---|---|---|---|');

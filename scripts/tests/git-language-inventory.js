@@ -40,7 +40,6 @@ const EXCEPCIONES = Object.freeze({
   'scripts/controls-bench/live-fire.js': 'llama a git para su laboratorio; su «does not exist» es de los errores de claude, no de git',
   'scripts/lib/owner-window.js': 'su LC_ALL es para ps, no para git',
   'scripts/site/texts.js': 'los textos del sitio: nombran a git en mensajes para la persona, no lo lanzan',
-  'scripts/production/guard-libs/lib/legacy-names.js': 'la copia del freno de producción: se instala en /opt con la contraseña del dueño, no carga scripts/lib/ y ya fija el idioma',
   // la copia fija del instalador guarda sólo scripts/setup/harness.js y scripts/setup/harness/*.js: sin scripts/lib/,
   // la vuelta atrás y la desinstalación no arrancarían. Fijan el idioma a mano hasta que esa copia lleve la biblioteca.
   'scripts/setup/harness.js': 'viaja en la copia fija del instalador, sin scripts/lib/: fija el idioma a mano',
