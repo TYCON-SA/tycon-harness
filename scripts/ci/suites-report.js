@@ -74,14 +74,19 @@ try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pie
 const fs = require('fs');
 const path = require('path');
 const { sanear } = require('../metrics/tokens-digest.js');
-// Los nombres de los casos, con la función del juez que vive al lado. Sin él (una copia suelta de este guion), el reporte
-// sale sin casos y el juez compara por suite, como antes.
-const { casosDeLaSalida } = (() => {
+// Los nombres de los casos y la revisión de las opciones, con las funciones del juez que vive al lado. Sin él (una copia
+// suelta de este guion), el reporte sale sin casos y el juez compara por suite, como antes. Sin su revisión de opciones
+// (el juez no cargó, o es una copia de antes que no la tiene), la de abajo: una opción desconocida frena igual.
+const JUEZ = (() => {
   try { return require('./pr-verdict.js'); } catch (e) {
     process.stderr.write(`⚠️  suites-report: pr-verdict.js no cargó (${e && e.message}): el reporte sale sin los casos de cada suite\n`);
     return { casosDeLaSalida: () => ({ casos: [], completos: false }) };
   }
 })();
+const { casosDeLaSalida } = JUEZ;
+const opcionDesconocida = typeof JUEZ.opcionDesconocida === 'function'
+  ? JUEZ.opcionDesconocida
+  : (lista, conValor, solas) => lista.map(String).find((a, i) => a.startsWith('--') && !conValor.has(a) && !solas.has(a) && !conValor.has(String(lista[i - 1]))) || null;
 const ARGV = process.argv.slice(2);
 
 // «MAL» (23 suites) y «✗» (5; no es el «✖» de node) son las marcas de falla de las suites bash y de
@@ -248,18 +253,9 @@ function desaparecidas(anterior, ran, f, noMedidas = [], noCorrieron = []) {
 // Las opciones que este guion conoce: las que llevan un valor y la que no. Otra opción no se toma por ausente.
 const OPCIONES_CON_VALOR = new Set(['--build', '--check-quarantine', '--detail', '--failures', '--not-run', '--previous', '--quarantine', '--ran', '--registry', '--rep', '--retries', '--runs']);
 const OPCIONES_SOLAS = new Set(['--public-notices']);
-/** La primera opción de la línea de comandos que este guion no conoce, o null. */
-function opcionDesconocida(lista) {
-  for (let i = 0; i < lista.length; i++) {
-    const a = String(lista[i]);
-    if (OPCIONES_CON_VALOR.has(a)) i++;
-    else if (!OPCIONES_SOLAS.has(a) && a.startsWith('--')) return a;
-  }
-  return null;
-}
 
 function main() {
-  const desconocida = opcionDesconocida(ARGV);
+  const desconocida = opcionDesconocida(ARGV, OPCIONES_CON_VALOR, OPCIONES_SOLAS);
   if (desconocida) { console.error(`suites-report: opción desconocida: ${desconocida}`); process.exit(2); }
   const hoy = new Date().toISOString().slice(0, 10);
   // La prueba del archivo de cuarentena: sale 1 si alguna entrada no se deja leer entera. Una vencida sólo se avisa: la

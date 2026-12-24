@@ -90,6 +90,9 @@
 
 set -uo pipefail
 
+# la carpeta de este guion: de acá salen el ciclo de hallazgos y el guardado de los datos de la noche
+_AQUI_LO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 COLA=""; PREFIJO=""; GUION=""; ORG=""; PROYECTO=""; REPO=""; REVISORES=""; HOY=""; SOLO_REGISTRAR=""
 PLATAFORMA="azure"; SIN_GUARDAR=""
 while [ $# -gt 0 ]; do

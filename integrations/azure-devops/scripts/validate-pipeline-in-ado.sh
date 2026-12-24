@@ -43,7 +43,7 @@ while [ $# -gt 0 ]; do
     --pipeline) PID="$2"; shift 2 ;;
     --yaml) YAML="$2"; shift 2 ;;
     --org) ORG="$2"; shift 2 ;;
-    -h|--help) sed -n '1,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '1,31p' "$0"; exit 0 ;;
     *) echo "[validar] argumento desconocido: $1" >&2; exit 2 ;;
   esac
 done

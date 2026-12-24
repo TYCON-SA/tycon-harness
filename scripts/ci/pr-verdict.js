@@ -283,12 +283,15 @@ function comparar({ etiqueta, rojosAhora, rojosFoto, fotoLeida, motivoFoto, edad
 // Las opciones que este guion conoce: las que llevan un valor y las que no. Otra opción no se toma por ausente.
 const OPCIONES_CON_VALOR = new Set(['--baseline', '--bench-snapshot', '--current-bench', '--suites-actual', '--suites-snapshot', '--tcg']);
 const OPCIONES_SOLAS = new Set(['--ado', '--json', '--public-notices', '--suites-warn']);
-/** La primera opción de la línea de comandos que este guion no conoce, o null. */
-function opcionDesconocida(lista) {
+/**
+ * La primera opción de la línea de comandos que no está entre las conocidas, o null. `conValor` son las que llevan un
+ * valor detrás (que no se mira); `solas`, las que no. La usa también suites-report.js, con sus listas.
+ */
+function opcionDesconocida(lista, conValor = OPCIONES_CON_VALOR, solas = OPCIONES_SOLAS) {
   for (let i = 0; i < lista.length; i++) {
     const a = String(lista[i]);
-    if (OPCIONES_CON_VALOR.has(a)) i++;
-    else if (!OPCIONES_SOLAS.has(a) && a.startsWith('--')) return a;
+    if (conValor.has(a)) i++;
+    else if (!solas.has(a) && a.startsWith('--')) return a;
   }
   return null;
 }
@@ -476,4 +479,4 @@ function main() {
 // escritura grande seguida de salir llega cortada en 8192 bytes y el JSON se rompe; el
 // consumidor lo lee como «no pude», nunca como un error.
 if (require.main === module) process.exitCode = main();
-module.exports = { rojosDelBanco, rojosDeSuites, comparar, saneadoParaAzure, FOTO_VIEJA_MS, nombreDeCaso, casosDeLaSalida, casosDe, MAX_CASOS };
+module.exports = { rojosDelBanco, rojosDeSuites, comparar, saneadoParaAzure, FOTO_VIEJA_MS, nombreDeCaso, casosDeLaSalida, casosDe, MAX_CASOS, opcionDesconocida };
