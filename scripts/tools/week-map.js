@@ -230,9 +230,13 @@ function coordinatorSpans(state, now) {
   for (const g of rows) {
     const open = spans.length && spans[spans.length - 1].hasta == null ? spans[spans.length - 1] : null;
     if (g.name === 'relay-designation' && g.status === 'retirada') { if (open && open.sid === g.sesion) open.hasta = g.t; continue; }
-    if (g.name !== 'relay-designation-confirmed' || (open && open.sid === g.sesion)) continue;
+    // como la regla (critical-waivers.js): vale la confirmada y, sin ella, la última designada
+    const confirma = g.name === 'relay-designation-confirmed';
+    if (!confirma && !(g.name === 'relay-designation' && g.status === 'ok')) continue;
+    if (open && open.sid === g.sesion) { open.confirmada = open.confirmada || confirma; continue; }
+    if (open && open.confirmada && !confirma) continue;
     if (open) open.hasta = g.t;
-    spans.push({ sid: String(g.sesion), desde: g.t, hasta: null });
+    spans.push({ sid: String(g.sesion), desde: g.t, hasta: null, confirmada: confirma });
   }
   for (const s of spans) if (s.hasta == null) s.hasta = now;
   return spans;
@@ -255,10 +259,15 @@ function readCoordinator(file, from) {
   const names = new Map();
   const events = [];
   const person = [];
+  // un renglón de mensaje que no se lee es un mensaje sin contar; el último del archivo puede estar a medio escribir
+  let last = true;
+  let ilegibles = 0;
   eachLineBackward(file, { maxBytes: Infinity }, (line) => {
+    const tail = last;
+    last = false;
     if (!line.includes('"kind":"peer"') && !line.includes('"SendMessage"') && !line.includes('"kind":"human"')) return false;
     let d;
-    try { d = JSON.parse(line); } catch { return false; }
+    try { d = JSON.parse(line); } catch { if (!tail) ilegibles += 1; return false; }
     const t = d && !d.isSidechain && ['user', 'assistant', 'attachment'].includes(d.type) ? Date.parse(d.timestamp) : NaN;
     if (!Number.isFinite(t)) return false;
     if (t < from - 60 * 60 * 1000) return true;
@@ -280,11 +289,12 @@ function readCoordinator(file, from) {
     }
     return false;
   });
-  return { events, names, person };
+  return { events, names, person, ilegibles };
 }
 
 function buildMessages({ home, now, since }) {
   const spans = coordinatorSpans(stateDir(home), now).filter((s) => s.hasta >= since && s.desde <= now);
+  if (!spans.length) throw new NotMeasured('el registro común no tiene ninguna coordinadora designada en la ventana');
   const rows = new Map();
   const person = new Map();
   const faltan = [];
@@ -294,6 +304,7 @@ function buildMessages({ home, now, since }) {
     const from = Math.max(since, span.desde);
     const to = Math.min(now, span.hasta);
     const r = readCoordinator(file, from);
+    if (r.ilegibles) faltan.push({ coordinadora: span.sid.slice(0, 8), desde: new Date(from).toISOString(), hasta: new Date(to).toISOString(), ilegibles: r.ilegibles });
     for (const t of r.person) if (t >= from && t <= to) person.set(dayOf(t), (person.get(dayOf(t)) || 0) + 1);
     for (const e of r.events) {
       if (e.t < from || e.t > to) continue;
@@ -322,7 +333,10 @@ function renderMessages(m) {
   for (const f of m.filas) out.push(`  ${day(f.dia)} ${f.sesion}${f.otraMaquina ? ' (coordinadora de otra máquina)' : ''}: de la sesión ${cls(f.deLaSesion)} · de la coordinadora ${cls(f.deLaCoordinadora)}`);
   if (m.persona.length) out.push('', 'De la persona a la coordinadora (sin resúmenes automáticos, mensajes de otras sesiones ni lo escrito desde la oficina):');
   for (const p of m.persona) out.push(`  ${day(p.dia)}: ${p.mensajes}`);
-  for (const f of m.faltan) out.push('', `no medido: no está la conversación de la coordinadora ${f.coordinadora} (${when(f.desde)} a ${when(f.hasta)}).`);
+  for (const f of m.faltan) {
+    const what = f.ilegibles ? `${f.ilegibles} renglón(es) de mensaje que no se leen en la conversación de la coordinadora` : 'no está la conversación de la coordinadora';
+    out.push('', `no medido: ${what} ${f.coordinadora} (${when(f.desde)} a ${when(f.hasta)}).`);
+  }
   return out.join('\n');
 }
 

@@ -232,6 +232,34 @@ test('T13 ConversacionQueFaltaNoMedido @E11-76 — a coordinator without its con
   const sin = ask(h, ['--messages']);
   assert.strictEqual(sin.code, 2);
   assert.match(sin.out.noMedido, /signatures\.jsonl/);
+  writeSignatures(h, [confirmed(COORD, '2026-11-01T08:00:00Z'), { ts: '2026-11-02T08:00:00Z', name: 'relay-designation', status: 'retirada', sesion: COORD }]);
+  const nadie = ask(h, ['--messages']);
+  assert.strictEqual(nadie.code, 2);
+  assert.match(nadie.out.noMedido, /ninguna coordinadora designada en la ventana/);
+  writeSignatures(h, [confirmed(COORD, '2026-12-05T08:00:00Z')]);
+  const dir = path.join(h, '.claude', 'projects', '-src-coordinadora');
+  fs.writeFileSync(path.join(dir, `${COORD}.jsonl`), [JSON.stringify(peer('2026-12-05T09:00:00Z', 'Lechuza', 'sigo')), '{"type":"user","origin":{"kind":"peer"', JSON.stringify(peer('2026-12-05T10:00:00Z', 'Lechuza', 'sigo'))].join('\n') + '\n');
+  const roto = ask(h, ['--messages']);
+  assert.strictEqual(roto.code, 2);
+  assert.strictEqual(roto.out.faltan[0].ilegibles, 1);
+  assert.strictEqual(row(roto.out, 'Lechuza').deLaSesion.total, 2);
+});
+
+test('T15 TramoDeCadaCoordinadora @E11-76 — a designation without confirmation counts, and only messages inside its stretch count', (t) => {
+  const h = messagesHome(t, {
+    designations: [
+      { ts: '2026-12-05T08:00:00Z', name: 'relay-designation', status: 'ok', sesion: COORD, via: 'click' },
+      { ts: '2026-12-05T12:00:00Z', name: 'relay-designation', status: 'retirada', sesion: COORD },
+    ],
+    conversation: [
+      peer('2026-12-05T06:00:00Z', 'Lechuza', 'sigo'),
+      peer('2026-12-05T10:00:00Z', 'Lechuza', 'sigo'),
+      peer('2026-12-05T13:00:00Z', 'Lechuza', 'sigo'),
+    ],
+  });
+  const r = ask(h, ['--messages']);
+  assert.strictEqual(r.code, 0, r.stdout);
+  assert.strictEqual(row(r.out, 'Lechuza').deLaSesion.total, 1);
 });
 
 test('T14 SinLaOpcionElMapaNoCambia @E11-76 — without --messages the map is the same, with or without the coordinator records', (t) => {
