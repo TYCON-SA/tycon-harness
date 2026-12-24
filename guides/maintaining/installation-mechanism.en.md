@@ -36,8 +36,7 @@ retired or why it stays).
   `sources` (in the internal repos there are two: `harness` and `agent_skills`, each one with `url`, `ref`, `rewrites`, `commit`,
   `previous`), `channel`, `version`, `managed` (the registered pieces), `hold` (the hold a
   `rollback` leaves), `notice` (the pending notice the synchronous hook prints), `last_fetch`, `last_apply`,
-  `last_health`, `failed`, `bootstrap` (the sha256 of the fixed copy), `repoint` (the move of the skills clone: see «The skills
-  key»), `first_install` (`{ at, version, fresh }`: it is written only when creating the state from scratch, with `fresh`
+  `last_health`, `failed`, `bootstrap` (the sha256 of the fixed copy), `first_install` (`{ at, version, fresh }`: it is written only when creating the state from scratch, with `fresh`
   false if the folder already had traces of the pipeline; `first-story.js` reads it to know whether a story is the machine's first). An unreadable state is **not** «not installed»: the commands
   exit 2 naming the problem; `startup` warns and touches nothing.
 - **The lock**: `~/.tycon/state/harness/harness.lock` (`mkdir`, pid inside, orphaned after 10 minutes). Every
@@ -163,72 +162,36 @@ red» (no network). It refuses if a source's `origin` is not the one `install` f
 - **The re-registration** of a simple advance holds up to the tip and up to a published commit that is not the tip; it stays in the
   log (`startup.log`), not in the output.
 
-## The skills key: two clones, re-pointing and going back
+## A machine with two copies
 
-The two internal repos —the harness and agent-skills— were joined into one, with both whole histories: from that cut the
-harness's clone brings `skills/`, `agents/` and `packs/` at its root. The machines do not move that day. Three machine shapes
-remain, and every command of the mechanism (`version`, `doctor`, health, `rollback`, `uninstall`) works in all three:
+The two internal repos —the harness and agent-skills— were joined into one, with both histories whole: since that cut
+the harness clone brings `skills/`, `agents/` and `packs/` at its root. In October every team machine moved to a single
+copy. Two machine shapes remain, and every command of the mechanism (`version`, `doctor`, the health check, `rollback`,
+`uninstall`) works in both:
 
-| Shape | What there is on the machine | Sources in the state |
+| Shape | What the machine has | Sources in the state |
 |---|---|---|
-| Two clones (the transition) | the harness's clone, which already brings the skills, and `~/.claude/agent-skills`, the old clone, from which the machine keeps reading them | `harness` and `agent_skills`, each one with its repo |
-| Two clones, the old one re-pointed | the same, but the old clone follows the unified repo and is on the same commit as the harness | `harness` and `agent_skills`, both with the unified repo |
-| A single tree (the new machine) | one clone; `~/.claude/agent-skills`, `skills` and `agents` are links to it | `harness` |
+| A single tree | one clone; `~/.claude/agent-skills`, `skills` and `agents` are links to it | `harness` |
+| Two copies | the harness clone, which already brings the skills, and `~/.claude/agent-skills`, the old clone, from which the machine still reads them | `harness` and `agent_skills`, each with its repo |
 
-**In the transition nothing is noticed.** The installer prints and moves nothing because of that state (it is decided by
-`separateSkillsClone()` of `scripts/lib/canonical-path.js`, the same for the `.sh` and for the `.ps1`), `settings.json` stays
-as it was, and `doctor` says it once, as data: «dos clones: en transición» (two clones: in transition). A real folder in
-`~/.claude/agent-skills` that is not a clone of agent-skills still warns, as always.
+**What a machine that still has two copies sees.** The installer prints and moves nothing because of that state
+(`separateSkillsClone()` in `scripts/lib/canonical-path.js` decides it, the same for the `.sh` and the `.ps1`) and
+`settings.json` stays as it was. `doctor` says it in yellow, never in red, with the way out: `harness.js migrate --to-home`
+leaves it with a single copy (in developer mode, `harness.js link --managed` first). It is not red because the health
+check runs `doctor` and rolls the version back on any red: that machine would never reach a new version.
 
-**The key** is `update.skills_source` (`scripts/lib/tycon-config.js`; variable `TYCON_UPDATE_SKILLS_SOURCE` ›
-`~/.tycon/config.json` › team profile › by default). It is `separate` (by default: each clone follows its repo) or
-`unified`. Another value is a policy error: `update` moves nothing and says so. The variable only counts for that
-command —a move made with it is undone in the next session—: to leave a machine re-pointed, the key goes in
-the machine's configuration or in the profile. And the machine's line beats the profile: a machine with `separate` in its own does not
-re-point even if the profile says `unified`.
+**What does not reach it by itself.** Nothing moves a machine with two copies to one on its own any more: the program
+that did it was removed. If the old agent-skills repo no longer answers, that machine was not updating before either, and
+it stays the same: the fix is `migrate --to-home` by hand. A machine that had already moved its old clone to the unified
+repo and kept that shape goes on updating through its two sources. If the state still lists the `agent_skills` source
+and that folder is already the harness clone, `doctor` warns and `harness.js install` detects the sources again.
 
-**The move** (`scripts/setup/harness/repoint.js`) runs by itself with the key on `unified`, the machine on `managed` and the
-policy on `auto`, from `startup` or `update`, before looking whether there is a new version. Since the history is joined, the old
-clone advances **in a straight line** to the unified repo and nothing moves on disk:
-
-- First it only looks, and if something does not fit it **touches nothing** and names the cause with its command: the harness's clone already brings the
-  skills, both clones are on `main` and without own commits, and the unified repo answers (the only call out to the network).
-- The commits come from **the harness's clone on the same machine**, through its folder: it is the same repo and it is already downloaded.
-- It takes the backup, notes the move «en curso» (in progress) in the state and only then moves: the reduced view, the advance
-  (`merge --ff-only`) and the `origin`. If a step fails it undoes what was done; if the session dies in the middle, the next
-  startup finds it «in progress» and undoes it before deciding anything.
-- The old clone is left on the same commit as the harness, showing only `agents/`, `skills/`, `packs/` and the files at the
-  root (so nobody runs the installer from there), with what is unversioned, ignored and the stashes where they were. Where it
-  came from —repo, commit and git configuration— stays in the state (`repoint.applied.from`) and in `.git/tycon-repoint.json`
-  of the clone itself: the state is lost on uninstalling and the clone is not.
-- With the policy on `ask` it does not move by itself: it leaves the notice and it is applied with `update --yes`. In developer mode or with
-  `TYCON_UPDATE=0`, neither (unless the team profile sets `auto`: there neither `ask` nor `TYCON_UPDATE=0` are used).
-
-**When it cannot go through**, **no** source is updated, `doctor` stays red («la llave pide el repo unificado y
-este clon sigue en el viejo», the key asks for the unified repo and this clone is still on the old one) and the notice comes out in every session, with the cause and its command. That machine stays frozen
-—harness and skills— until the person fixes it. The permanent causes are not retried by themselves while what was
-looked at does not change (`harness.js update` by hand always retries): the old clone on another branch or with own commits; a file
-of the person —unversioned, ignored or modified without committing— in the path of what arrives (it stops, it is not set aside
-by itself); a history that is not joined. The transient ones are retried at every startup: without network, or a file of the clone held by
-another program (the usual thing on Windows).
-
-**The guard: nobody is left without skills.** A version whose tree does not bring `skills/tycon-pipeline` is not applied to the source
-from which that machine takes the skills —the re-pointed clone, or the single tree—: it warns and the machine keeps what it
-has. It holds in the two updaters: `harness.js update` and the startup's shell fallback. On the two-clone machine without re-pointing the harness does follow `main` even if `main` goes back
-to a tree from before the union: there the skills come from the other clone.
-
-### How to go back
-
-Set `update.skills_source` to `separate` (in the profile, by pull request; or in a machine's `~/.tycon/config.json`).
-In its next session each machine goes back by itself: the old clone to its repo and to its earlier commit, showing everything; going and
-coming back leave the machine byte for byte as it was. If the old repo does not answer, it touches nothing and says so: that is why
-agent-skills is not disabled while a re-pointed machine remains. By hand:
-`node ~/.claude/tycon-harness/scripts/setup/harness.js update`. And `main` can go back to a tree without skills without
-leaving anyone without them: the re-pointed machines and the single-tree ones do not apply that version, and they warn.
-
-`rollback` does **not** undo the move (it takes both sources back to their previous commit; the clone stays re-pointed), and
-`uninstall` neither: it is undone with the key. If the state is lost (uninstalling and installing again), the startup
-recognizes the re-pointed clone by its record.
+**The guard: nobody is left without skills.** A version whose tree does not bring `skills/tycon-pipeline` is not
+applied to the source this machine takes the skills from —the single tree—: it warns and the machine keeps what it has.
+«I could not read whether the skills come from that source» is not «they do not»: nothing moves and it says so. It holds
+in both updaters: `harness.js update` (with the questions in `scripts/setup/harness/sources.js`) and the shell fallback
+of the startup. On the machine with two copies the harness does follow `main` even if `main` goes back to a tree from
+before the union: there the skills come from the other clone.
 
 ### Where the installer takes the skills from
 

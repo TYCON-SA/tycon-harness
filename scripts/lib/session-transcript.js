@@ -49,7 +49,71 @@ const ACTIONS = {
 const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
 const cut = (s, n) => { const c = Array.from(s); return c.length > n ? `${c.slice(0, n - 1).join('')}…` : s; };
 // Sólo oraciones enteras: a la que le faltaría una ruta o un código no se la muestra a medias.
-const plainWhole = (t) => require(path.join(__dirname, '..', 'tools', 'office.js')).plainWhole(t, { keepPrs: true });
+// Los textos llanos que leen el dueño y la oficina (scripts/tools/office.js los usa en cada tarjeta). Viven acá, al lado de
+// quien lee la conversación, para que esta pieza no cargue la oficina entera.
+// Lo que lee el dueño va sin números de historia ni de pedidos: «8.85 · », «8.85-E: », «!6008», «#842» se sacan. El
+// título de una historia o de una tanda lo escribió una persona: queda así, entero.
+// Una hora al comienzo («10.30: reunión») no es un número de historia, y «#1» no es un pedido: los pedidos tienen
+// tres cifras o más.
+const HOUR_AT_START = /^\s*(?:[01]?\d|2[0-3])\.[0-5]\d\s*:/;
+// Lo que una sesión espera o está haciendo necesita su pedido para decir algo (`keepPrs`): «espera que entre el #907».
+const unnumbered = (t, { keepPrs = false } = {}) => {
+  const s = typeof t === 'string' ? t : '';
+  const noStory = HOUR_AT_START.test(s) ? s : s.replace(/^\s*\d+(?:\.\d+)+[A-Za-z]?(?:-[A-Za-z0-9]+)?\s*[·:]\s*/, '');
+  return (keepPrs ? noStory : noStory.replace(/(?:\s+(?:del|de|en|el|al))?\s*[!#]\d{3,}\b/g, '')).trim();
+};
+// El texto que escribe una sesión, además, va sin nombres de archivos, rutas, ramas ni identificadores; la preposición
+// que los presentaba se va con ellos. El castellano queda: «10-12», «teórico-práctico», «y/o», «ad-hoc», «Node.js».
+// Tampoco van los números de historia del medio («la 8.154», «historia 2.81-c»: una hora o un decimal sueltos quedan) ni
+// lo que no debe verse en una tarjeta: lo que el chat marca como código, una clave, un correo, un teléfono.
+const CUT = '\u0000';
+const STORY_IN_TEXT = /\b(?:(?:la\s+)?(?:historia|story)|la)\s+\d+(?:\.\d+)+[A-Za-z]?(?:-[A-Za-z0-9]+)?(?=[\s.,;:!?)»]|$)/giu;
+// una hora escrita con punto no es un número de historia; una fecha no es un teléfono
+const BEFORE_WORDS = (t, keepPrs) => t
+  .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/`[^`]*`/g, ` ${CUT} `)
+  .replace(/(?<![\w+=/-])\+?\d[\d() -]{6,}\d(?![\w=/-])/g, (m) => (m.replace(/\D/g, '').length >= 8 && !/^\d{4}-\d\d-\d\d(?:\s\d{1,2})?$/.test(m) ? ` ${CUT} ` : m))
+  .replace(STORY_IN_TEXT, (m) => (/^la\s+1\.[0-5]\d$/i.test(m) ? m : 'la historia'))
+  .replace(/\b(pedidos?)\s+[!#]?\d{3,}\b/giu, (m, word) => (keepPrs ? m : word));
+const SECRET = (w) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(w)
+  || /^[\w.-]*(?:token|clave|password|contrase[nñ]a|secret|api[-_]?key|pat)[\w.-]*[=:].+/i.test(w)
+  || (/^[A-Za-z0-9_+=/.-]{20,}$/.test(w) && /\d/.test(w) && /[A-Za-z]/.test(w));
+const FILE_EXT = /\.(?:c?js|mjs|tsx?|jsx|json|md|ya?ml|sh|ps1|cs|csproj|sql|html?|css|txt|log|py|lock|xml|toml|ini|env)$/i;
+// Palabras que parecen técnicas y son comunes: las librerías por su nombre («three.js») y las compuestas con un
+// conector en el medio («paso-a-paso», «end-to-end»). Un archivo oculto empieza en minúscula; «.NET» no lo es.
+const LIBRARY = /^(?:three|node|vue|next|nuxt|d3|chart|express|react|angular|ember|backbone)\.js$/i;
+const JOINED = /^\p{L}+(?:-(?:a|al|de|del|en|y|o|to|by|and|or)-\p{L}+)+$/iu;
+// varios números de tarea juntos («T-126/T-127») son las filas que nombra, no una ruta
+const TASK_LIST = /^T-[1-9]\d*(?:\/T-[1-9]\d*)+$/i;
+// el registro de main roto («main-1») dice cuál espera: no es una ruta ni un código
+const MAIN_ID = /^main-[1-9]\d*$/;
+const technical = (w) =>
+  SECRET(w)
+  || w.includes('\\')
+  // «/office» es un comando, no una ruta
+  || (w.includes('/') && !/^\/[a-z][a-z-]*$/.test(w) && !TASK_LIST.test(w) && !/^\d{1,2}\/\d{1,2}(?:\/\d{2,4})?$/.test(w) && (/\/.*\//.test(w) || /^[.~/]/.test(w) || /[._-]/.test(w)))
+  || /^\.[a-z][\w.-]*$/.test(w)
+  || (FILE_EXT.test(w) && /^[\w.-]+$/.test(w) && !/^[A-Z][a-z]+\.js$/.test(w) && !LIBRARY.test(w))
+  || (/^[a-z0-9_]+(?:-[a-z0-9_]+)+$/.test(w) && !/^\d+(?:-\d+)+$/.test(w) && !JOINED.test(w) && !MAIN_ID.test(w) && (/\d|_/.test(w) || /-.*-/.test(w)));
+const withCuts = (t, opts = {}) => BEFORE_WORDS(unnumbered(t, opts), opts.keepPrs)
+  .split(/(\s+)/)
+  .map((tok) => {
+    // sin la puntuación ni el formato del chat alrededor, y sin el renglón de un archivo («office.js:241»)
+    const core = tok.replace(/^[«"'(*_~[]+|[»"'),;:!?*_~\]]+$|\.+$/g, '').replace(/[»"'),;:!?*_~\].]+$/g, '').replace(/(\.[A-Za-z]{1,5}):\d+(?::\d+)?$/, '$1');
+    return core && technical(core) ? CUT : tok;
+  })
+  .join('');
+const plain = (t, opts) => withCuts(t, opts)
+  .replace(new RegExp(`\\s+(?:en|de|del|a|al|con|desde|para)\\s+${CUT}`, 'g'), CUT)
+  .replace(new RegExp(`\\s*(?:${CUT}\\s*[·,:]?\\s*)+`, 'g'), ' ')
+  .replace(/\s+/g, ' ')
+  // lo cortado no deja un signo suelto: «la memoria .», «( a medias»
+  .replace(/\s+([.,;:!?)»])(?=\s|$)/g, '$1')
+  .replace(/([(«])\s+/g, '$1')
+  .replace(/^[\s·,:]+|[\s·,:]+$/g, '');
+// Lo mismo, pero sólo si no hubo que cortarle nada: una oración de chat sin su ruta o su código queda rota («Está en la
+// memoria.», «Leé y hacé»), y una oración rota no se muestra.
+const plainWhole = (t, opts) => (withCuts(t, opts).includes(CUT) ? null : plain(t, opts));
 const textsOf = (content) => {
   if (typeof content === 'string') return [content];
   if (!Array.isArray(content)) return [];
@@ -80,7 +144,7 @@ function firstSentence(text) {
   if (!lines.length) return null;
   for (const line of lines) {
     for (const part of oneLine(line).split(SENTENCES).filter(Boolean)) {
-      const said = plainWhole(part);
+      const said = plainWhole(part, { keepPrs: true });
       if (said && !NOT_WHAT_IT_DOES.test(said)) return cut(said, FRASE_MAX);
     }
   }
@@ -110,7 +174,7 @@ function titleOfEncargo(ruta) {
     const buf = Buffer.alloc(ENCARGO_FILE_MAX);
     const n = fs.readSync(fd, buf, 0, ENCARGO_FILE_MAX, 0);
     const title = /^#\s+(.+)$/m.exec(buf.subarray(0, n).toString('utf8'));
-    return title ? plainWhole(title[1].replace(ENCARGO_WORD, '')) : null;
+    return title ? plainWhole(title[1].replace(ENCARGO_WORD, ''), { keepPrs: true }) : null;
   } catch { return null; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
@@ -122,7 +186,7 @@ function encargoOf(text) {
     const title = pointer && titleOfEncargo(pointer[1]);
     if (title) return title;
     const colon = part.search(COLON);
-    const said = plainWhole(part) || (colon >= 0 ? plainWhole(part.slice(0, colon)) : null);
+    const said = plainWhole(part, { keepPrs: true }) || (colon >= 0 ? plainWhole(part.slice(0, colon), { keepPrs: true }) : null);
     if (said) return said.replace(ENCARGO_WORD, '') || said;
   }
   return null;
@@ -651,4 +715,4 @@ function readConversation(file, { coordinator, isCoordinator = false, background
   return out;
 }
 
-module.exports = { officeOf, peerOf, readTranscript, recentSteps, backgroundPendingIds, wholeLines, codexTranscript, peerMessagesSince, readConversation, coverSecrets, readSessionTokens, dayTokens, contextLimit, encargoOf, HEAD_BYTES, TAIL_BYTES, ENCARGO_MAX, FRASE_MAX };
+module.exports = { unnumbered, plain, plainWhole, officeOf, peerOf, readTranscript, recentSteps, backgroundPendingIds, wholeLines, codexTranscript, peerMessagesSince, readConversation, coverSecrets, readSessionTokens, dayTokens, contextLimit, encargoOf, HEAD_BYTES, TAIL_BYTES, ENCARGO_MAX, FRASE_MAX };

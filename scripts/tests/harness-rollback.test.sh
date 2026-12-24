@@ -44,9 +44,7 @@
 # Laboratorio: scripts/tests/lib/harness-lab.sh. Nunca ~/.claude ni el checkout real.
 # 🔴 Sin pipes sobre el comando medido: el exit code REAL es el veredicto.
 #
-#   T38 · rollback en las tres formas de máquina que deja la unión de los dos repos: dos clones sin
-#         re-apuntar, dos clones con el viejo re-apuntado al repo unificado (vuelven LAS DOS al mismo commit, y el clon
-#         sigue re-apuntado), y un solo árbol.
+#   T38 · rollback en las dos formas de máquina que deja la unión de los dos repos: dos copias y un solo árbol.
 #
 # Uso: bash scripts/tests/harness-rollback.test.sh [--only U|T23|T24|REG-H2|REG-H16|REG-R3|REG-H9|REG-H11|REG-H17|REG-H5|REG-DB|T38]
 set -uo pipefail
@@ -546,14 +544,13 @@ if corre REG-DB; then
     && ok "REG-DB espejo: …y ese comando funciona (rc 0)" || mal "REG-DB espejo: el comando aconsejado «${CMD}» salió $RC (rama $(rama_de "$LAB_TREE"))"
 fi
 
-# ═══ T38 · rollback en las tres formas de máquina ═════════════════════════════════════════════════
-# Después de una versión nueva, `rollback` vuelve a la anterior en las tres formas. En la máquina re-apuntada vuelven LAS
-# DOS fuentes al mismo commit, y el clon de skills sigue re-apuntado y mostrando sólo lo suyo: volver atrás una versión no
-# deshace la mudanza (eso es la llave). `--release` y un update vuelven a subir.
+# ═══ T38 · rollback en las dos formas de máquina ═════════════════════════════════════════════════
+# Después de una versión nueva, `rollback` vuelve a la anterior en las dos formas (dos copias y un solo árbol).
+# `--release` y un update vuelven a subir.
 if corre T38; then
-  for shape in two-clones repointed single; do
+  for shape in two-clones single; do
     harness_lab_shape "$BASE/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
-    A_T="$(head_de "$LAB_TREE")"; A_S="$(head_de "$LAB_SKILLS")"; ORIGEN_S="$(harness_lab_git "$LAB_SKILLS" remote get-url origin)"
+    A_T="$(head_de "$LAB_TREE")"; A_S="$(head_de "$LAB_SKILLS")"
     harness_lab_publish tree "versión nueva (T38)" VERSION 38
     [ "$shape" = two-clones ] && harness_lab_publish skills "skills nuevas (T38)" VERSION 38
     harness update >/dev/null 2>&1 || mal "T38 ($shape) el update previo falló"
@@ -564,10 +561,6 @@ if corre T38; then
       && ok "T38 ($shape) rollback vuelve cada fuente a su commit de antes, en main" || mal "T38 ($shape) rollback (rc $RC): arnés $(head_de "$LAB_TREE") vs $A_T, skills $(head_de "$LAB_SKILLS") vs $A_S: $SALIDA"
     [ "$(estado "d['hold'] is not None")" = True ] && [ -d "$LAB_HOME/.claude/skills/tycon-pipeline" ] && ok "T38 ($shape) queda la retención, y las skills siguen" || mal "T38 ($shape) sin retención o sin skills"
     doctor_verde "T38 ($shape) después del rollback"
-    if [ "$shape" = repointed ]; then
-      [ "$(head_de "$LAB_TREE")" = "$(head_de "$LAB_SKILLS")" ] && [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$ORIGEN_S" ] && [ ! -e "$LAB_SKILLS/scripts" ] && [ "$(estado "d['repoint']['applied'] is not None")" = True ] \
-        && ok "T38 (repointed) los dos clones vuelven al MISMO commit, y el de skills sigue re-apuntado y mostrando sólo lo suyo" || mal "T38 (repointed) después del rollback: origin $(harness_lab_git "$LAB_SKILLS" remote get-url origin), repoint $(estado "d.get('repoint')")"
-    fi
     harness rollback --release >/dev/null 2>&1
     estado_set "d['last_fetch']=None"
     harness update >/dev/null 2>&1
