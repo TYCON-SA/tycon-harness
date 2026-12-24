@@ -121,7 +121,9 @@ EVENTOS_REPORTE="$(node -e "process.stdout.write(require(process.argv[1]).applie
 base() { # base <home> → el ambiente aislado común (en el arreglo RUN_ENV)
   # TYCON_PARITY_BENCH_DIR: con el perfil completo el instalador lanza de fondo el chequeo de paridad, que en un clon deja
   # su reporte en scripts/controls-bench/.bench/ del árbol (lo que corre a la vez lo ve); acá va a la carpeta de la suite
-  RUN_ENV=(env "${ENV_UNSET[@]}" HOME="$1" TYCON_PROFILE=0 TYCON_INSTALL_PROFILE=full TYCON_PARITY_BENCH_DIR="$T/parity-bench" TYCON_CODEX=0 CODEX_HOME="$1/.codex" TYCON_GIT_HOOKS_DIR="$1/.git-hooks"
+  # TYCON_STARTUP_DISPATCH=0: la lista declara cada aviso de arranque como su pieza. El arranque único, que es lo de
+  # fábrica, lo mide el paso 2b
+  RUN_ENV=(env "${ENV_UNSET[@]}" HOME="$1" TYCON_PROFILE=0 TYCON_INSTALL_PROFILE=full TYCON_STARTUP_DISPATCH=0 TYCON_PARITY_BENCH_DIR="$T/parity-bench" TYCON_CODEX=0 CODEX_HOME="$1/.codex" TYCON_GIT_HOOKS_DIR="$1/.git-hooks"
        TYCON_NO_NIGHTLY_EXAM=1 TYCON_NO_GUI_ENV=1 LAUNCHCTL_BIN=/usr/bin/true TYCON_BENCH_DAILY=0 TYCON_STAGE_METRICS=0
        TYCON_NO_THREAD_RESCUE=1 TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1
        TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 TYCON_NO_AZ_PROJECTS_REFRESH=1 TYCON_NO_ENGRAM_VERSION_CHECK=1
@@ -343,6 +345,21 @@ PY
       mal "T18 la segunda ejecución reportó otras piezas (rc $rc)"
     fi
   fi
+
+  # 2b. lo de fábrica: el reporte trae el arranque único (al arrancar y por mensaje) y ningún aviso suyo suelto. Lo que no
+  #     está en el reporte, `uninstall` no lo saca
+  new_home "$H"; all_on "$H"
+  rc=0; "${RUN_ENV[@]}" TYCON_STARTUP_DISPATCH= bash "$INST" --report-json "$H/reporte.json" > "$T/salida-unico.txt" 2>&1 || rc=$?
+  if [ "$rc" = "0" ] && python3 - "$H/reporte.json" "$RAIZ/scripts/setup/hooks-list.json" > "$T/v-unico.txt" 2>&1 <<'PY'
+import json, sys
+have = {p["id"] for p in json.load(open(sys.argv[1], encoding="utf-8")) if p["kind"] == "hook"}
+inside = {"%s:%s" % (h["event"], h["spec"]) for h in json.load(open(sys.argv[2], encoding="utf-8"))["hooks"] if h.get("dispatch") == "startup"}
+missing = {e + ":@tcg:startup-notices.js" for e in ("SessionStart", "UserPromptSubmit")} - have
+print("faltan %s · sueltos %s" % (sorted(missing), sorted(inside & have)[:3]))
+sys.exit(1 if missing or inside & have or not inside else 0)
+PY
+  then ok "T18 de fábrica, el reporte trae el arranque único y ningún aviso suyo suelto"
+  else mal "T18 de fábrica, el arranque único (rc $rc): $(tail -1 "$T/v-unico.txt" 2>/dev/null)"; fi
 
   # 4. con --check no escribe el reporte
   rm -f "$H/reporte-check.json"

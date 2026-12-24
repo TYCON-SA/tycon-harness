@@ -500,6 +500,8 @@ test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y
   for (const r of brakes) assert.ok(W.BRAKE_SUITES.test(path.posix.basename(r)), r);
   assert.ok(brakes.some((r) => /safety-escape/.test(r)) && brakes.some((r) => /bash-write/.test(r)) && brakes.some((r) => /shell-parse/.test(r)));
   assert.ok(!brakes.some((r) => /windows-pr\.test\.js$/.test(r)));
+  // el arranque único toca el arranque de todas las máquinas: sus pruebas van en cada pedido, no sólo a la noche
+  assert.ok(brakes.some((r) => /startup-notices\.test\.js$/.test(r)), 'la del arranque único');
   // la diferencial de los lectores de comandos contra su corpus también corre en Windows, con shfmt instalado por la CI
   assert.ok(brakes.some((r) => /shell-readers-differential\.test\.js$/.test(r)), 'la diferencial de los lectores');
   // y en Windows, sin shfmt en el PATH las suites de los frenos no se ensayan: el paso que lo instala no llegó

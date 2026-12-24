@@ -183,7 +183,7 @@ function apply(home, settings, dispatch, extra = []) {
 }
 const ssScripts = (text) => JSON.parse(text).hooks.SessionStart.flatMap((g) => g.hooks.map((h) => path.basename(h.command.replace(/"/g, '').split(' ').pop())));
 
-test('T9 Aplicador_ApagadoComoHoyPrendidoPrimeroYVolverEsIgual', () => {
+test('T9 Aplicador_NacePrendidoPrimeroEntreLosDelArnesYApagarVuelveIgual', () => {
   const home = tmp('startup-apply-');
   const settings = path.join(home, '.claude', 'settings.json');
   fs.mkdirSync(path.dirname(settings), { recursive: true });
@@ -200,9 +200,18 @@ test('T9 Aplicador_ApagadoComoHoyPrendidoPrimeroYVolverEsIgual', () => {
   const list = JSON.parse(fs.readFileSync(listFile, 'utf8'));
   assert.ok(list.notices.some((n) => n.name === 'branch-guard-notice.js'));
   assert.ok(!list.notices.some((n) => n.name === 'session-state.js'));
-  assert.strictEqual(apply(home, settings, '1'), on, 'prender dos veces deja lo mismo');
+  assert.strictEqual(apply(home, settings, ''), on, 'sin la variable nace prendido, y aplicar dos veces deja lo mismo');
   assert.strictEqual(apply(home, settings, '0'), off1, 'apagar vuelve exactamente a como estaba');
   assert.ok(!fs.existsSync(listFile), 'apagada, la lista se borra');
+  // con un gancho de otra herramienta adelante (el de CodeGraph), el único va primero entre los del arnés y no lo mueve
+  const other = 'codegraph sync';
+  const mixed = path.join(home, '.claude', 'mixed.json');
+  fs.writeFileSync(mixed, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: other }] }] } }));
+  const off2 = apply(home, mixed, '0');
+  const cmds = JSON.parse(apply(home, mixed, '1')).hooks.SessionStart.flatMap((g) => g.hooks.map((h) => h.command));
+  assert.strictEqual(cmds[0], other, 'el de la otra herramienta queda donde estaba');
+  assert.ok(cmds[1].includes('startup-notices.js'), cmds[1]);
+  assert.strictEqual(apply(home, mixed, '0'), off2, 'apagar vuelve exactamente a como estaba, con el ajeno en su lugar');
 });
 
 test('T10 DespliegueCodex_PrendidoPoneElGanchoYApagadoVuelveIgual', () => {
@@ -394,7 +403,7 @@ test('T20 CorredorVivoConLatido_NoSeDaPorCortadoPorLaHora_YLaClaveDelAplicadorSi
   const R = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
   const key = (v) => R.applierKey({ home: b.home, env: { TYCON_STARTUP_DISPATCH: v } }, {}, ROOT, null);
   assert.notStrictEqual(key('1'), key('0'), 'prender o apagar la llave vuelve a correr el aplicador en Windows');
-  assert.strictEqual(key('0'), key(undefined), 'apagada, la clave de hoy no se mueve');
+  assert.strictEqual(key('1'), key(undefined), 'sin la variable, la clave es la de prendida: una máquina que se actualiza vuelve a aplicar');
 });
 
 test('T21 SinCorredorDeFondo_UnAvisoLentoNoSeLlevaLaSalida_YElHijoTrabadoMuere', () => {
@@ -476,6 +485,23 @@ test('T23 SinCorredorYTrabado_ElProximoMensajeTraeTodoUnaVez', { skip: process.p
   assert.strictEqual(prompt(b, { env }).stdout, '', 'una sola vez');
   const log = fs.readFileSync(path.join(b.state, 'hook-errors.log'), 'utf8');
   assert.strictEqual((log.match(/handler "cae" FAILED OPEN/g) || []).length, 1, 'cada falla anotada una vez');
+});
+
+// 🔴 mutación: que deferred-notice.js no difiera en un hilo (el arranque espera la mirada, y el texto cambia)
+test('T30 AvisoQueSeMiraDeFondo_DiceLoMismoQueEnSuPropioProceso', async () => {
+  const lib = JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'deferred-notice.js'));
+  const b = box({ 'de-fondo.js': `if (require.main === module) try { if (require(${lib}).deferred({ name: 'de-fondo', script: __filename, repeat: true })) return; } catch { /* en línea */ }\nconsole.log('LO MEDIDO');` });
+  const env = { CLAUDE_PROJECT_DIR: b.dir, TYCON_EVAL_SANDBOX: '', TYCON_DEFERRED_RUN: '', TYCON_DEFERRED_NOTICES: '' };
+  assert.ok(!start(b, { env }).all.includes('LO MEDIDO'), 'el primer arranque no espera la mirada');
+  const saved = path.join(b.state, 'deferred-notices', 'de-fondo.json');
+  for (let i = 0; i < 200 && !fs.existsSync(saved); i++) await sleep(100);
+  const own = spawnSync(process.execPath, [path.join(path.dirname(b.hook), 'de-fondo.js')], {
+    input: JSON.stringify({ session_id: 's2', hook_event_name: 'SessionStart', source: 'startup', cwd: b.dir }), encoding: 'utf8', windowsHide: true, timeout: 30000,
+    env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home') }, env),
+  }).stdout.trim();
+  const sinEdad = (t) => t.replace(/se miró hace [^;]+;/, 'se miró hace X;');
+  assert.match(own, /de-fondo: esto se miró hace .*\nLO MEDIDO$/);
+  assert.ok(sinEdad(start(b, { env }).all).includes(sinEdad(own)), 'junto con los demás, el mismo texto');
 });
 
 test('T24 Check_NoLeeLaEntrada_DesdeUnaConsolaNoQuedaEsperando', async () => {
