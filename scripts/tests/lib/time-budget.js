@@ -71,4 +71,15 @@ function tiempoDeProcesador(fn) {
 const PISO_MS = 50;
 const vecesMas = (grande, chico) => grande / Math.max(chico, PISO_MS);
 
-module.exports = { TOPE_MS, INTERVALO_MS, PISO_MS, esperarHasta, esperarHastaSync, tiempoDeProcesador, vecesMas, noMedido };
+/**
+ * Cuántas veces crece un plazo de reloj con la carga de la máquina: 1 con la máquina holgada, y la carga de un minuto por
+ * núcleo, hasta 4, con la máquina cargada. Es la misma cuenta del tope de las reglas del empuje (su `capFor`), leída de
+ * ahí para que no haya dos. Sirve para el plazo que una prueba le da a un programa que mide su propio reloj (un freno
+ * con su tiempo para decidir): lo que se prueba sigue medido aparte, por procesador o por crecimiento.
+ */
+function factorDeCarga(medida = {}) {
+  const { capFor, BASE_CAP_MS } = require('../../hooks/pre-push-repo-rules.js');
+  return capFor({ env: {}, ...medida }).ms / BASE_CAP_MS;
+}
+
+module.exports = { TOPE_MS, INTERVALO_MS, PISO_MS, esperarHasta, esperarHastaSync, tiempoDeProcesador, vecesMas, noMedido, factorDeCarga };

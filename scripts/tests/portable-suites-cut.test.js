@@ -63,7 +63,7 @@ function juguete(cuerpo) {
   fs.copyFileSync(PORTABLES, path.join(root, 'scripts', 'tests', 'portable-suites.test.sh'));
   // la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
   fs.mkdirSync(path.join(root, 'scripts', 'lib'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'), path.join(root, 'scripts', 'lib', 'lab-home.js'));
+  for (const n of ['lab-home.js', 'clean-git-env.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', n), path.join(root, 'scripts', 'lib', n));
   fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [
     { raiz: 'arnes', ruta: 'tests/duerme.test.sh', requiere: [] },
   ], semanales: [] }));

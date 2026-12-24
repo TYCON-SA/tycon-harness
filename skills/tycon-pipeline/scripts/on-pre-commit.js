@@ -93,11 +93,18 @@ const fs = require('fs');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // La carpeta del estado, de una sola pieza
 const { homeCommand, pipelineRel } = require('./lib/home-command.js');
-const { nativeEvent, nativeRecord } = require('./lib/path-resolver.js');
+const { nativeEvent, nativeRecord, runGit, gitOut } = require('./lib/path-resolver.js');
 const os = require('os');
-// execFileSync (arg array, sin shell) en vez de execSync con strings
-// interpolados — evita rotura/inyección con paths que tengan metacaracteres de shell.
-const { execFileSync } = require('child_process');
+
+/**
+ * La salida de `git <args>` en `dir`, tal cual, o tira con el motivo (`status`, `stderr`). Sin `maxBuffer`, el de Node
+ * (1 MB). El tope de tiempo es el de la función única, dos minutos: el reloj de abajo corta antes, desde otro hilo.
+ */
+function gitRaw(dir, args, { maxBuffer = 1024 * 1024, ...opts } = {}) {
+  const r = runGit(dir, args, { maxBuffer, ...opts });
+  if (r.ok) return r.raw;
+  throw r.error || Object.assign(new Error(`Command failed: git ${args.join(' ')}`), { status: r.status, stderr: r.err });
+}
 
 // Las dos llaves que avisan (TYCON_REVIEW_A_DONE y TYCON_ROSTER_NAMES) frenan con el mismo valor que en el portón del
 // arnés (scripts/ci/tycon-ci-gate.js): `block`. El valor anterior también frena.
@@ -322,19 +329,12 @@ function limpiarStaged() { STAGED.clear(); }
 function leerStagedDiff(cwd) {
   let diff;
   try {
-    diff = execFileSync('git', ['diff', '--cached', '--name-only'], {
-      windowsHide: true,
-      cwd,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    diff = gitRaw(cwd, ['diff', '--cached', '--name-only']);
   } catch (e) {
     // fuera de un repo no hay nada que juzgar; un git que falla dentro de uno (un índice roto, un permiso) no es «nada
     // preparado»: los frenos de este gancho no ven el commit, y se dice
     const motivo = String((e && (e.stderr || e.message)) || e).trim();
-    let enUnRepo = false;
-    try { execFileSync('git', ['rev-parse', '--git-dir'], { windowsHide: true, cwd, stdio: 'ignore' }); enUnRepo = true; } catch (_) { enUnRepo = false; }
-    if (enUnRepo) {
+    if (gitOut(cwd, ['rev-parse', '--git-dir']) !== null) {
       process.stderr.write(`⚠ freno de cierre: no pude leer lo preparado para el commit (git diff --cached: ${motivo.split('\n')[0].slice(0, 200)}); los controles de este commit NO lo miraron\n`);
     }
     return { valor: '', recordar: false };
@@ -342,10 +342,7 @@ function leerStagedDiff(cwd) {
   const archivos = diff.split('\n').filter(Boolean);
   if (archivos.length === 0) return { valor: diff, recordar: true };
   const env = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo();
-  const git = (args, dir = cwd) => execFileSync('git', args, {
-    windowsHide: true,
-    cwd: dir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, env,
-  });
+  const git = (args, dir = cwd) => gitRaw(dir, args, { maxBuffer: 64 * 1024 * 1024, env });
   try {
     git(['rev-parse', '-q', '--verify', 'MERGE_HEAD^{commit}']);
   } catch (e) {
@@ -383,12 +380,7 @@ function leerStagedDiff(cwd) {
 
 function getStagedFileContent(cwd, file) {
   try {
-    return execFileSync('git', ['show', `:${file}`], {
-      windowsHide: true,
-      cwd,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'ignore'],
-    });
+    return gitRaw(cwd, ['show', `:${file}`]);
   } catch {
     return '';
   }
@@ -396,12 +388,7 @@ function getStagedFileContent(cwd, file) {
 
 function getHeadFileContent(cwd, file) {
   try {
-    return execFileSync('git', ['show', `HEAD:${file}`], {
-      windowsHide: true,
-      cwd,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'ignore'],
-    });
+    return gitRaw(cwd, ['show', `HEAD:${file}`]);
   } catch {
     return ''; // file didn't exist in HEAD (new file)
   }
@@ -1166,10 +1153,7 @@ function contenidosDelIndice(archivos, cwd, uno, ref = '') {
   const out = new Map();
   const enLote = archivos.filter((f) => !/[\r\n]/.test(f));
   if (enLote.length) {
-    const crudo = execFileSync('git', ['cat-file', '--batch'], {
-      windowsHide: true, cwd, input: enLote.map((f) => `${ref}:${f}\n`).join(''),
-      stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024,
-    });
+    const crudo = gitRaw(cwd, ['cat-file', '--batch'], { input: enLote.map((f) => `${ref}:${f}\n`).join(''), binary: true, maxBuffer: 256 * 1024 * 1024 });
     let i = 0;
     for (const f of enLote) {
       const fin = crudo.indexOf(0x0a, i);
@@ -1272,12 +1256,10 @@ function registroJuntoConSusFirmas(event, command) {
   let sinResolver = [];
   try {
     const SRA = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'signed-record-approval.js'));
-    const raiz = execFileSync('git', ['rev-parse', '--show-toplevel'], { windowsHide: true, cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const raiz = gitRaw(cwd, ['rev-parse', '--show-toplevel']).trim();
     // todo git corre en la raíz: las rutas de git y las del catálogo son relativas a ella, aunque la sesión esté en una
     // subcarpeta
-    const git = (args, env) => execFileSync('git', args, {
-      windowsHide: true, cwd: raiz, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024, env: env || process.env,
-    });
+    const git = (args, env) => gitRaw(raiz, args, { maxBuffer: 256 * 1024 * 1024, env });
     const delCatalogo = (salida) => salida.split('\0').filter((f) => f && SRA.entradaDe(f, { fase: 'freno' }));
     const commits = commitsDelShell(command, { cwd });
     const conTodo = commits.some(commitConTodo);
@@ -1370,10 +1352,7 @@ function frenoSecretosEnEvidencia(event) {
   let hallazgos = [];
   try {
     const smokeSecrets = require('./lib/smoke-secrets.js');
-    const git = (args) => execFileSync('git', args, {
-      windowsHide: true,
-      cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024,
-    });
+    const git = (args) => gitRaw(cwd, args, { maxBuffer: 256 * 1024 * 1024 });
     let raiz;
     try { raiz = git(['rev-parse', '--show-toplevel']).trim(); } catch { return; /* no es un repo: nada que commitear */ }
     const vistos = new Set();
@@ -1447,7 +1426,7 @@ function prepararIndiceConLosAdd(command, cwd) {
   if (plan.estado !== 'simulable') { pedirAddAparte(plan.motivo); return; }
   let copia;
   try {
-    const git = (args, env) => execFileSync('git', args, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: env || process.env });
+    const git = (args, env) => gitRaw(cwd, args, { env });
     const indice = path.resolve(cwd, git(['rev-parse', '--git-path', 'index']).trim());
     copia = path.join(os.tmpdir(), `tycon-precommit-index-${process.pid}-${Date.now()}`);
     if (fs.existsSync(indice)) fs.copyFileSync(indice, copia);
@@ -1479,6 +1458,48 @@ function formasDeFirmarLaHistoria(sesion) {
 // ============================================================
 // Main
 // ============================================================
+/**
+ * Qué contesta el reglamento por un hecho de git al guardar (scripts/lib/command-rules.json, con `answer` de
+ * scripts/lib/shadow-mode.js). Una regla que el perfil del equipo puso en sombra queda anotada ahí y contesta `pass`. Sin
+ * la función o sin la tabla, `stop` sin regla y un cartel corto que nombra el hecho: quien pregunta sigue frenando o
+ * preguntando.
+ */
+function reglamento(facts, event) {
+  let r;
+  try {
+    const SM = require('../../../scripts/lib/shadow-mode.js');
+    r = SM.answer(facts);
+    if (r.rule && r.answer !== 'pass' && !SM.blocks({ guard: 'on-pre-commit', rule: r.rule, cmd: event.tool_input.command, session: event.session_id })) return { ...r, answer: 'pass' };
+  } catch (e) { r = r || { answer: 'stop', rule: '', why: `no pude cargar el reglamento (${String((e && e.message) || e).split('\n')[0]})` }; }
+  return r.rule ? r : { ...r, why: `«${facts.fact}» sin respuesta: ${r.why}`, next: '/tycon-harness dice si el arnés quedó bien instalado.' };
+}
+
+/** Frena con lo que contestó el reglamento, y lo anota. `seguir`: cómo empieza el renglón de la alternativa. */
+function frenarPorRegla(r, event, seguir = 'Cómo seguir: ') {
+  try { require('../../../scripts/lib/guard-record.js').anotar({ freno: 'on-pre-commit', regla: r.rule, veredicto: 'bloqueo', cmd: event.tool_input.command, sesion: event.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ }
+  process.stderr.write(`🔒 ${r.why}\n${r.next ? `${seguir}${r.next}\n` : ''}`);
+  process.exit(2);
+}
+
+/**
+ * Mira una regla de git al guardar y hace lo que contesta el reglamento por su hecho. `leer` devuelve lo que encontró, o
+ * nada; `detalle` arma con eso los nombres del cartel; `falta`: su lector no cargó, y ya se dijo. Con el lector caído o
+ * ausente y sin una respuesta clara, no frena. Estas reglas no tienen ventana: un `ask` acá frena.
+ */
+function aplicarRegla(facts, event, { que, leer, detalle, falta = false, seguir }) {
+  let visto = null; let caida = null;
+  if (!falta) { try { visto = leer(); } catch (e) { caida = e; } }
+  if (!falta && !caida && !visto) return;
+  const r = reglamento({ ...facts, read: falta ? 'missing' : caida ? 'failed' : 'ok', detail: visto ? detalle(visto) : {} }, event);
+  if (r.answer === 'pass' || (!visto && !r.rule)) {
+    if (caida) process.stderr.write(`⚠️  la regla ${que} no pudo mirar (${caida.message}): no frenó.\n`);
+    return;
+  }
+  if (!visto) { r.why = `la regla ${que} no pudo mirar${caida ? ` (${caida.message})` : ''}, y sin mirar el reglamento no deja pasar.`; r.next = ''; }
+  if (r.answer === 'warn') { process.stderr.write(`⚠️  ${r.why}\n`); return; }
+  frenarPorRegla(r, event, seguir);
+}
+
 /** En qué paso está el análisis, para el reloj (lib/gate-clock.js): si tarda o lo cortan, el registro lo dice. Sin el reloj, nada. */
 function paso(texto) {
   try { require('./lib/gate-clock.js').anotarPaso(texto); } catch { /* sin reloj, no hay a quién decírselo */ }
@@ -1530,19 +1551,18 @@ function main() {
       process.exit(2);
     }
     if (freno && freno.aviso) process.stderr.write(`⚠️  ${freno.aviso}\n`);
-    // el commit fuera de una ejecución (`commit-fuera`): sólo donde la ventana le llega a una persona, pregunta, salvo que
-    // el perfil del equipo lo ponga en sombra (scripts/lib/shadow-mode.js: anota lo que habría preguntado, con su fecha de
-    // salida y quién decide, y no le dice nada al agente). Sin poder preguntarle a la sombra, pregunta. Sin el dato del
-    // modo no pregunta (no se sabe si la ventana le llega a alguien), y en Codex tampoco: ahí la pregunta sale como
-    // negativa y frenaría cada commit
+    // el commit fuera de una ejecución (`commit-fuera`): sólo donde la ventana le llega a una persona, contesta el
+    // reglamento. Sin una respuesta clara, pregunta. Sin el dato del modo no pregunta (no se sabe si la ventana le llega a
+    // alguien), y en Codex tampoco: ahí la pregunta sale como negativa y frenaría cada commit
     if (freno && freno.sombra) {
       const modo = event.permission_mode == null ? null : String(event.permission_mode);
       let codex = false;
       try { codex = require('../../../scripts/lib/hook-ask.js').esCodex(event); } catch (_) { codex = false; }
       if (!codex && modo !== null && ['default', 'acceptEdits', 'plan'].includes(modo)) {
-        let frena;
-        try { frena = require('../../../scripts/lib/shadow-mode.js').blocks({ guard: 'on-pre-commit', rule: freno.sombra.regla, cmd: command, session: event.session_id }); } catch (_) { frena = true; }
-        if (frena && !freno.pregunta) freno.pregunta = '¿COMMITEO? «git commit» fuera de una ejecución: el commit se hace cuando la persona lo pide. Con el sí, commitea.';
+        const r = reglamento({ fact: 'commit-outside-run' }, event);
+        if (r.answer === 'stop' && r.rule) frenarPorRegla(r, event);
+        if (r.answer === 'warn') process.stderr.write(`⚠️  ${r.why}\n`);
+        else if (r.answer !== 'pass' && !freno.pregunta) freno.pregunta = r.rule ? r.why : `¿COMMITEO? ${r.why}.`;
       }
     }
     if (freno && freno.pregunta) {
@@ -1557,42 +1577,21 @@ function main() {
     }
   }
 
-  // La historia que otros ya bajaron no se reescribe, y lo que entra a main entra con su commit de merge
-  // (lib/git-history-rules.js): un `--amend` sobre un commit que ya está en el remoto y un `git merge` de otra rama sobre
-  // main sin `--no-ff` frenan, dentro o fuera de una ejecución, salvo que el perfil del equipo ponga la regla en sombra
-  // (scripts/lib/shadow-mode.js: anota y deja pasar). Si el lector se cae, no frena: no saber no es una violación, y lo dice.
+  // La historia que otros ya bajaron no se reescribe, lo que entra a main entra con su commit de merge
+  // (lib/git-history-rules.js) y el trabajo de una sesión no se guarda ni se empuja desde la copia compartida
+  // (lib/shared-clone-rule.js), dentro o fuera de una ejecución. Qué contesta cada una y con qué texto lo dice el
+  // reglamento. Si el lector de una regla se cae, no frena (su celda `failed`): no saber no es una violación, y lo dice.
   paso('mirando la historia de git y la copia compartida');
   {
     let hist = null;
     try { hist = require('./lib/git-history-rules.js'); } catch (e) { process.stderr.write(`⚠️  no pude cargar las reglas de la historia de git (${e.message}): no las miré.\n`); }
-    const anotar = (regla) => { try { require('../../../scripts/lib/guard-record.js').anotar({ freno: 'on-pre-commit', regla, veredicto: 'bloqueo', cmd: command, sesion: event.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ } };
-    // ¿frena, o la regla está en sombra? Sin poder preguntarle a la sombra, frena
-    const frena = (regla) => { try { return require('../../../scripts/lib/shadow-mode.js').blocks({ guard: 'on-pre-commit', rule: regla, cmd: command, session: event.session_id }); } catch (_) { return true; } };
-    let amend = null; let merge = null;
-    try { amend = hist && hist.amendEmpujado(command, { cwd: event.cwd || process.cwd() }); } catch (e) { amend = null; process.stderr.write(`⚠️  la regla del amend sobre lo empujado no pudo mirar (${e.message}): no frenó.\n`); }
-    if (amend && frena('amend-empujado')) {
-      anotar('amend-empujado');
-      process.stderr.write(`🔒 amend sobre un commit empujado (en ${amend.dir}): ${amend.sha.slice(0, 9)} ya está en ${amend.remotas.slice(0, 3).join(', ')}. `
-        + 'Enmendarlo reescribe una historia que otros ya bajaron y pide un empuje forzado.\n'
-        + 'Cómo seguir: hacé un commit nuevo con el arreglo (guides/git-commit-conventions.md §Amend de commits pusheados).\n');
-      process.exit(2);
-    }
-    try { merge = hist && hist.mergeSinNoFf(command, { cwd: event.cwd || process.cwd() }); } catch (e) { merge = null; process.stderr.write(`⚠️  la regla del merge sin --no-ff no pudo mirar (${e.message}): no frenó.\n`); }
-    if (merge && frena('merge-sin-no-ff')) {
-      anotar('merge-sin-no-ff');
-      process.stderr.write(`🔒 merge sin --no-ff sobre ${merge.rama} (en ${merge.dir}): «${merge.que}» entraría sin su commit de merge, y la historia de ${merge.rama} no diría qué entró junto.\n`
-        + `Cómo seguir: git merge --no-ff ${merge.comando || merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);
-      process.exit(2);
-    }
-    // El commit y el empuje de una rama de trabajo no se hacen desde la copia compartida de un repo, la carpeta principal
-    // de la que cuelgan worktrees de trabajo (lib/shared-clone-rule.js): el trabajo de cada sesión va en un worktree propio.
-    let copia = null;
-    try { copia = require('./lib/shared-clone-rule.js').copiaCompartida(command, { cwd: event.cwd || process.cwd() }); } catch (e) { copia = null; process.stderr.write(`⚠️  la regla de la copia compartida no pudo mirar (${e.message}): no frenó.\n`); }
-    if (copia && frena('copia-compartida')) {
-      anotar('copia-compartida');
-      process.stderr.write(require('./lib/shared-clone-rule.js').mensaje(copia));
-      process.exit(2);
-    }
+    const donde = { cwd: event.cwd || process.cwd() };
+    aplicarRegla({ fact: 'amend-pushed' }, event, { que: 'del amend sobre lo empujado', falta: !hist, leer: () => hist.amendEmpujado(command, donde),
+      detalle: (a) => ({ dir: a.dir, sha: a.sha.slice(0, 9), remotes: a.remotas.slice(0, 3).join(', ') }) });
+    aplicarRegla({ fact: 'merge-without-no-ff' }, event, { que: 'del merge sin --no-ff', falta: !hist, leer: () => hist.mergeSinNoFf(command, donde),
+      detalle: (m) => ({ branch: m.rama, dir: m.dir, what: m.que, command: m.comando || m.que }) });
+    aplicarRegla({ fact: 'commit-from-shared-clone' }, event, { que: 'de la copia compartida', seguir: '', leer: () => require('./lib/shared-clone-rule.js').copiaCompartida(command, donde),
+      detalle: (c) => require('./lib/shared-clone-rule.js').detalle(c) });
   }
 
   // Detectar `git commit` (no amend a un commit existente, no log, no status).
@@ -2085,7 +2084,7 @@ function main() {
     if (renombres === undefined) {
       renombres = new Map();
       try {
-        const out = execFileSync('git', ['diff', '--cached', '-M', '--name-status', '--diff-filter=R'], { windowsHide: true, cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
+        const out = gitRaw(cwd, ['diff', '--cached', '-M', '--name-status', '--diff-filter=R']);
         for (const l of out.split('\n')) { const p = l.split('\t'); if (p.length === 3 && /^R/.test(p[0])) renombres.set(p[2], p[1]); }
       } catch { /* sin renombres que leer: lo de antes es lo de la misma ruta */ }
     }
@@ -2114,7 +2113,7 @@ function main() {
       viejo: head || (origenDelRenombre(specRel) ? getHeadFileContent(cwd, origenDelRenombre(specRel)) : head),
       nuevo: staged, archivo: specRel.split(path.sep).join('/'),
       // el archivo viejo y la carpeta de las firmas nuevas, como se commitean (T-515)
-      leer: () => require('./lib/signed-record-folder.js').leerEnGit((a) => execFileSync('git', a, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }), '', ex.RUTA) });
+      leer: () => require('./lib/signed-record-folder.js').leerEnGit((a) => gitRaw(cwd, a), '', ex.RUTA) });
     if (exencionesSinConstancia.length) {
       violations.push({ specRel, storyId, reason: 'exencion-sin-constancia', campos: exencionesSinConstancia, siempreFrena: true });
       continue;
