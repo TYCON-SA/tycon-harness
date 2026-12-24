@@ -29,16 +29,22 @@ const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).pa
 const ago = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
 const ms = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? t : null; };
 
-/** La sesión por su nombre (sin distinguir mayúsculas) o por el principio de su id: `{ state }` o `{ problem }`. */
-function find(sdir, query) {
+/**
+ * La sesión por su nombre (sin distinguir mayúsculas) o por el principio de su id: `{ state }` o `{ problem }`. El
+ * nombre puede ser el anotado en su estado o el que muestra `coordination.js status` (`listados`: el del archivo de
+ * sesión de la herramienta o el título de su conversación), que pueden diferir: cualquiera de los dos la encuentra.
+ */
+function find(sdir, query, listados = new Map()) {
   const q = String(query || '').trim();
   if (!q) return { problem: 'falta la sesión: su nombre o el principio de su id' };
   const { states } = SS.readAll(sdir);
-  const byName = states.filter((s) => s.name && s.name.toLowerCase() === q.toLowerCase());
+  const nombre = (s) => s.name || (listados.get(String(s.session)) || {}).name || '';
+  const nombres = (s) => [s.name, (listados.get(String(s.session)) || {}).name].filter(Boolean).map((n) => String(n).toLowerCase());
+  const byName = states.filter((s) => nombres(s).includes(q.toLowerCase()));
   const bySid = q.length >= SID_PREFIX_MIN ? states.filter((s) => String(s.session).startsWith(q)) : [];
   const hits = byName.length ? byName : bySid;
   if (hits.length === 1) return { state: hits[0] };
-  const names = states.map((s) => s.name || String(s.session).slice(0, 8)).sort();
+  const names = states.map((s) => nombre(s) || String(s.session).slice(0, 8)).sort();
   if (hits.length > 1) return { problem: `«${q}» nombra a ${hits.length} sesiones: usá el principio de su id (${hits.map((s) => String(s.session).slice(0, 8)).join(', ')})` };
   return { problem: `no hay una sesión «${q}» en esta máquina. Las que hay: ${names.join(', ') || 'ninguna'}` };
 }
@@ -53,7 +59,11 @@ function readNote(sdir, sid) {
 /** Lo que se sabe de una sesión sin escribirle. `{ problem }` si no se la encuentra. */
 function peek({ home, query, now = Date.now(), projectsDir } = {}) {
   const sdir = stateDir(home);
-  const f = find(sdir, query);
+  let listados = new Map();
+  try {
+    listados = require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js')).sessionsBySid(path.join(claudeDir(home), 'sessions'), [], projectsDir || path.join(claudeDir(home), 'projects'));
+  } catch { /* sin la lista de la herramienta, busca sólo por lo anotado */ }
+  const f = find(sdir, query, listados);
   if (f.problem) return { problem: f.problem };
   const s = f.state;
   const sid = String(s.session);
@@ -77,7 +87,7 @@ function peek({ home, query, now = Date.now(), projectsDir } = {}) {
   else if (s.waitingForOwner) espera = 'una respuesta del dueño';
   else if (s.waitingFor) espera = String(s.waitingFor);
   return {
-    sid, name: s.name || sid.slice(0, 8), tool: s.tool, now,
+    sid, name: s.name || (listados.get(sid) || {}).name || sid.slice(0, 8), tool: s.tool, now,
     paso: s.step || null, espera, trabajaDesde: ms(s.workingSince), ultimoMovimiento: ms(s.lastEventAt),
     anotado, encargo: said.encargo || null, dijo: said.haciendoAhora || null, pasos,
     fondoPendiente: said.fondoPendiente || 0, problems,

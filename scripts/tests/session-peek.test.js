@@ -117,6 +117,33 @@ test('T5 Peek_NombreDesconocidoDiceLasQueHay @T-526', (t) => {
   assert.match(r.problem, /Liebre/);
 });
 
+// Mutación: buscar sólo por el nombre anotado en el estado → la pestaña que status muestra por su nombre no aparece → rojo.
+test('T7 Peek_EncuentraPorElNombreQueMuestraStatus @ficha-T-2058', (t) => {
+  const m = maquina(t);
+  const anotado = path.join(m.sdir, 'sessions', `${SID}.json`);
+  fs.writeFileSync(anotado, JSON.stringify({ ...JSON.parse(fs.readFileSync(anotado, 'utf8')), name: null }));
+  const reg = path.join(claudeDir(m.home), 'sessions');
+  fs.mkdirSync(reg, { recursive: true });
+  fs.writeFileSync(path.join(reg, '4242.json'), JSON.stringify({ sessionId: SID, pid: process.pid, cwd: CWD, name: 'Pestaña del dueño', status: 'idle' }));
+  const r = PEEK.peek({ home: m.home, query: 'pestaña del dueño', now: NOW });
+  assert.strictEqual(r.problem, undefined, r.problem);
+  assert.strictEqual(r.sid, SID);
+  assert.strictEqual(r.name, 'Pestaña del dueño');
+});
+
+// 🔴 Falla con: buscar sólo por el nombre anotado cuando la sesión tiene uno anotado y otro distinto en la herramienta
+test('T7b Peek_ConDosNombres_CualquieraLaEncuentra @ficha-T-2058', (t) => {
+  const m = maquina(t);
+  const reg = path.join(claudeDir(m.home), 'sessions');
+  fs.mkdirSync(reg, { recursive: true });
+  fs.writeFileSync(path.join(reg, '4242.json'), JSON.stringify({ sessionId: SID, pid: process.pid, cwd: CWD, name: 'Pestaña del dueño', status: 'idle' }));
+  for (const q of ['Liebre', 'pestaña del dueño']) {
+    const r = PEEK.peek({ home: m.home, query: q, now: NOW });
+    assert.strictEqual(r.problem, undefined, `${q}: ${r.problem}`);
+    assert.strictEqual(r.sid, SID, q);
+  }
+});
+
 // Mutación: sacar el subcomando `peek` de coordination.js → sale con 2 y sin el nombre → rojo.
 test('T6 Cli_CoordinationPeek @T-526', (t) => {
   const m = maquina(t, { nota: false });
