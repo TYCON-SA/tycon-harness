@@ -33,10 +33,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
-
 const RAIZ = path.resolve(__dirname, '..', '..');
-const { idiomaFijo, sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+const { idiomaFijo, sinGitDelPadre, spawnGit } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const waivers = () => require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'runtime-waiver.js'));
 const memoriaDelEquipo = () => require(path.join(RAIZ, 'scripts', 'lib', 'manifest-engram.js'));
 
@@ -60,8 +58,8 @@ class Salida extends Error {
 
 function crearGit(repo) {
   const env = idiomaFijo(sinGitDelPadre());
-  return (args, opts = {}) => {
-    const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024, ...opts });
+  return (args) => {
+    const r = spawnGit(repo, args, { timeout: 'none', env, maxBuffer: 64 * 1024 * 1024 });
     return { code: r.status === null ? -1 : r.status, out: r.stdout || '', err: (r.stderr || '') + (r.error ? String(r.error.message) : '') };
   };
 }

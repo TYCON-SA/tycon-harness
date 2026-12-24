@@ -509,10 +509,14 @@ const ramaDe = (repo) => { const r = deLaDecision(null, `rama\0${repo}`, () => g
 
 /**
  * Quién es el carril: sus guardados no le sirven de punta a él mismo (si no, partir el trabajo en varios commits esquivaría
- * su tope), sólo al arreglo que viene después. Sale de cuándo se declaró y se firmó, que no cambian mientras está abierto.
+ * su tope), sólo al arreglo que viene después. Sale de cuándo se declaró, se firmó y con qué motivo. Ampliar o achicar la
+ * lista firma de nuevo y puede cambiar el motivo, pero el trabajo es el mismo: `marker.js adhoc set` anota entonces la
+ * identidad de antes en `identidad`, y es la que vale. Cerrar el carril y abrir otro no la pasa: el trabajo nuevo es otro.
  */
+const ES_IDENTIDAD = /^[0-9a-f]{16}$/;
 function idDelCarril(adhoc) {
   if (!adhoc) return null;
+  if (typeof adhoc.identidad === 'string' && ES_IDENTIDAD.test(adhoc.identidad)) return adhoc.identidad;
   const partes = [adhoc.declaredAt, adhoc.firmadaEn, adhoc.reason].map((x) => (x == null ? '' : String(x)));
   return partes.every((x) => !x) ? null : crypto.createHash('sha256').update(partes.join('\0')).digest('hex').slice(0, 16);
 }

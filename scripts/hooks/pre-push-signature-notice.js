@@ -42,7 +42,7 @@ function entornoLimpio() {
   return env;
 }
 function git(cwd, args, timeout = 15000) {
-  return spawnSync('git', args, { cwd, env: entornoLimpio(), encoding: 'utf8', windowsHide: true, timeout });
+  return require('../lib/clean-git-env.js').spawnGit(cwd, args, { env: entornoLimpio(), timeout, maxBuffer: 1024 * 1024 });
 }
 
 /** Las ramas que viajan, de la entrada de git: `<ref local> <sha local> <ref remota> <sha remoto>` por renglón. */

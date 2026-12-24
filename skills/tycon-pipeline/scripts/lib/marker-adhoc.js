@@ -1394,6 +1394,7 @@ function cmdAdhoc(sub, payloadJson) {
     // (los archivos tocados, las rutas, las bases, la marca de riesgo, las constancias y la maqueta) no pasa a la otra
     const copiasReemplazadas = require('./adhoc-base.js').copiasQueSeReemplazan(existing, allowedFiles);
     const delMismoRepo = existing && !copiasReemplazadas ? existing : null;
+    const identidadDeAntes = delMismoRepo ? require('./adhoc-base.js').idDelCarril(delMismoRepo) : null;
     // lo hecho en la otra copia queda guardado, y lo guardado de esta copia vuelve (T-1284): valen por su huella
     const deVuelta = !delMismoRepo ? require('./adhoc-base.js').recuperarDeLaCopia(STATE_DIR, CARRIL, allowedFiles) : {};
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
@@ -1408,6 +1409,9 @@ function cmdAdhoc(sub, payloadJson) {
       allowedFiles,
       files: delMismoRepo ? (delMismoRepo.files || []) : (deVuelta.files || []),
       declaredAt: existing ? existing.declaredAt : nowIso(),
+      // ampliar o achicar la lista en la misma copia es el mismo trabajo: conserva quién es el carril, y lo que ya guardó
+      // sigue contando para sus revisores, su pase y su cupo (adhoc-base.js `idDelCarril`). Otra copia u otro carril, no
+      ...(identidadDeAntes ? { identidad: identidadDeAntes } : {}),
       lastTouch: nowIso(),
       // la carpeta de la lista (la de --repo, o la de la sesión destino), no la de quien lo pidió: `adhoc test --repo` y la
       // base del carril la leen (T-756). Quién lo pidió queda en adhoc.log
