@@ -308,8 +308,9 @@ function withLock(sdir, fn) {
   for (;;) {
     if (mkdirExclusive(lock)) break;
     let old = false;
-    try { old = Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS; } catch { continue; }
-    if (old) { try { fs.rmdirSync(lock); } catch { /* otro lo sacó */ } continue; }
+    try { old = Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS; } catch { /* se soltó recién, o no se deja mirar */ }
+    // sólo si lo sacó vuelve a pedirlo en el acto: uno viejo que no se deja borrar se espera con el mismo plazo
+    if (old) { try { fs.rmdirSync(lock); continue; } catch { /* otro lo sacó, o no se puede */ } }
     if (Date.now() >= until) return { code: 2, lines: ['⛔ el tablero lo está escribiendo otro proceso desde hace más de 5 s: volvé a correrlo'] };
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }

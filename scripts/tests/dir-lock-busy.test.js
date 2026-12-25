@@ -167,6 +167,36 @@ for (const p of PROGRAMS.filter((x) => ['board-core.js', 'wait-notice.js'].inclu
   });
 }
 
+// 🔴 Falla con: volver a empezar cada vez que el candado viejo no se deja borrar o mirar, sin pausa ni plazo
+for (const [what, broken] of [['borrar', 'rmdirSync'], ['mirar', 'statSync']]) {
+  test(`BoardLock_StaleCannotBeCleared_GivesUpInTime [${broken}] — un candado viejo que no se deja ${what} no lo deja girando: espera con pausas y sale al vencer el plazo`, (t) => {
+    const { lock, ask } = PROGRAMS.find((p) => p.name === 'board-core.js').setup(t);
+    fs.mkdirSync(lock, { recursive: true });
+    const old = new Date(Date.now() - DAY);
+    fs.utimesSync(lock, old, old);
+    const isLock = (p) => path.resolve(String(p)) === path.resolve(lock);
+    const start = Date.now();
+    let clock = start;
+    let tries = 0;
+    t.mock.method(Date, 'now', () => clock);
+    t.mock.method(Atomics, 'wait', (_a, _i, _v, ms) => { clock += ms; return 'timed-out'; });
+    const real = { mkdir: fs.mkdirSync, broken: fs[broken] };
+    t.mock.method(fs, 'mkdirSync', (p, ...rest) => {
+      if (isLock(p) && ++tries > 1000) throw new Error('gira sin pausa: 1000 intentos y el plazo no venció');
+      return real.mkdir(p, ...rest);
+    });
+    t.mock.method(fs, broken, (p, ...rest) => {
+      if (isLock(p)) throw Object.assign(new Error(`EACCES: permission denied '${p}'`), { code: 'EACCES' });
+      return real.broken(p, ...rest);
+    });
+    const r = ask();
+    assert.strictEqual(r.code, 2, JSON.stringify(r.lines));
+    assert.match(r.lines[0], /más de 5 s: volvé a correrlo/);
+    assert.ok(clock - start >= 5000, `esperó el plazo entero antes de salir (${clock - start} ms)`);
+    assert.ok(held(lock), 'no saca un candado que no pudo tomar');
+  });
+}
+
 // 🔴 Falla con: leer la edad del candado después del pid: sin pid, la edad queda en cero y el candado no vence nunca
 test('ThirdPartyLock_WithoutPid_ExpiresByAge — un candado que quedó sin pid se toma pasado su plazo, y uno recién creado no', () => {
   const { takeLock } = load('publishing', 'install-third-party.js');
