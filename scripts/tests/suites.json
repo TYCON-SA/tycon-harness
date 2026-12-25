@@ -5952,6 +5952,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/windows-timing-probe.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/harness-state-json.test.js",
       "requiere": []
     },
