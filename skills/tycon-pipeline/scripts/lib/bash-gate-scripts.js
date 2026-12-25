@@ -250,6 +250,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     if (exento && hondo === 0) out.push({ interprete, archivo: real, texto: '', argv, instalado: true, carpeta: carpetaDelGuion });
     if (vistos.has(real)) {
       const antes = anotados.get(real);
+      if (escrito && hondo === 0 && antes) antes.direct = true;
       if (hondo === 0 && antes && argv.length && argv.join('\0') !== antes.argv.join('\0')) out.push({ ...antes, interprete, argv, carpeta: carpetaDelGuion });
       // visto antes sólo por el camino del tope (un módulo hondo de un guion que corrió antes): no quedó anotado, y el
       // guion nombrado en el comando se mira siempre, con sus argumentos. Lo que importa ya se recorrió
@@ -266,7 +267,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     // no se lee entero, pero sigue la prueba de las constancias y las historias entre sus argumentos, y lo que importa
     // se mira igual
     const revisado = !exento && esRevisado(real, leido);
-    if (!exento) anotar(interprete, real, leido, argv, revisado);
+    if (!exento) { anotar(interprete, real, leido, argv, revisado); if (escrito && hondo === 0) anotados.get(real).direct = true; }
     if (leido.grande && !exento && !revisado) return;
     for (const m of importsLocales(familiaDe(interprete), leido.texto, path.dirname(real))) {
       const r = rutaReal(m, path.dirname(real));

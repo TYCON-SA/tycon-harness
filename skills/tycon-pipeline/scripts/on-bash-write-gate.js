@@ -237,7 +237,7 @@ const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, cwdDelCom
 const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, esLaCoordinadora, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
-const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, valoresQueEscriben, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
+const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, installedHint, valoresQueEscriben, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { carpetaConAlgo, guionEscribeSoloValores } = parte(() => require('./lib/bash-gate-script-values.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 const { registroProtegidoTocado, zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
@@ -533,6 +533,8 @@ function handleCarrilEHistoria(event, opts = {}) {
   if (registro) return { block: registro + '\n' };
   // los guiones que corre, para la regla de la ruta grave (más abajo)
   const porNombre = [];
+  // los que el comando nombra, para el final del cartel
+  const direct = [];
   let guionesDeShell = [];
   // un guion guardado en un archivo (`python3 p.py`, `node p.js <historia>`): lo que escribe se mira como si llegara por
   // la entrada. La constancia frena sin interruptor; la historia, con el freno de historias prendido
@@ -549,6 +551,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       const aqui = g.carpeta || cwd;
       // uno del arnés instalado cuenta sólo por lo que le pasa quien lo llama a una opción que escribe
       if (g.instalado) { porNombre.push({ abs: valoresQueEscriben(g.argv).map((t) => resolveTarget(t, aqui, process.platform, { homeVariable: true })) }); continue; }
+      if (g.direct) direct.push(g);
       // uno muy grande no se lee entero: si escribe y nombra una historia o una constancia, frena. Donde corre y donde
       // vive sin historias, la palabra suelta no cuenta: sí la ruta de una historia y la constancia
       if (g.grande) {
@@ -880,7 +883,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (grave) {
       const rg = io.evaluate({ filePath: grave, sessionId: resolveSessionId(event?.session_id), cwd, stateDir, installedRoots,
         via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)} (por un camino que el lector de destinos no ve)` });
-      if (rg.verdict.action === 'block') return { block: rg.message + '\n' };
+      if (rg.verdict.action === 'block') return { block: rg.message + installedHint(direct, installedRoots, logHookError) + '\n' };
     }
     // lo que escribe el programa de un intérprete sin que se sepa adónde: escritura desconocida (T-1894)
     const gi = graveDeUnInterprete({ cmd, cwd, primeraGrave, deLoGrave, alFallar: logHookError });

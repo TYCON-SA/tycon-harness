@@ -208,3 +208,63 @@ test('T-2230 ArnesInstalado_OpcionQueEscribeUnControl_Frena — @ficha-T-2230', 
   const pasan = [`node ${prog}`, `node ${prog} ${CONTROL}`, `node ${prog} --files ${CONTROL}`, `node ${prog} --files=${CONTROL}`, `node ${prog} --out docs/nota.md`, `node ${prog} --out=${path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'afuera-')), 'nota.md')}`];
   assert.deepStrictEqual(decisiones(clon, pasan, [instalado]), pasan.map(() => ''));
 });
+
+// 🔴 Falla con: no decir cómo repetir el comando con el arnés instalado, decirlo para una prueba o para un programa que
+//    el instalado no trae, o cambiar por eso lo que el freno decide (T-2230)
+test('T-2230 Cartel_ProgramaQueElInstaladoTrae_DiceComoRepetirlo — @ficha-T-2230', () => {
+  const clon = clonDelArnes();
+  const installed = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'instalado-')));
+  const put = (root, rel) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), `require('fs').writeFileSync('${CONTROL}', 'x');\n`);
+  };
+  const [both, second, onlyHere] = ['scripts/tools/board.js', 'scripts/tools/report.js', 'scripts/tools/new.js'];
+  // una prueba lo es por su nombre o por su carpeta
+  const [suite, helper] = ['scripts/tools/board.test.js', 'scripts/tests/board.js'];
+  for (const rel of [both, second, onlyHere, suite, helper]) put(clon, rel);
+  for (const rel of [both, second, suite, helper]) put(installed, rel);
+  // el que un programa carga, o el que lanza un guion de shell, no es el que el comando nombra: no lleva renglón
+  fs.appendFileSync(path.join(clon, both), "require('./report.js');\n");
+  fs.writeFileSync(path.join(clon, 'launch.sh'), `node ${both}\n`);
+  // las rutas van con `/`, también en Windows: así las escribe el cartel y así las lee bash
+  const inside = (rel) => path.join(installed, rel).replace(/\\/g, '/');
+  const hint = (rels) => `\n  Si sólo querés usar ${rels.map((r) => path.basename(r)).join(' y ')} y no probar un cambio de esta copia, repetí el comando con el del arnés instalado:\n${rels.map((r) => `   node "${inside(r)}" <los mismos argumentos>`).join('\n')}\n  Ése usa el código instalado, no el de esta copia.\n`;
+  const cases = [
+    [`node ${both} list`, [both]],
+    [`node ${both} list; node ${both} show`, [both]],
+    [`node ${second}; node ${both}`, [second, both]],
+    [`node ${both}; node ${second}`, [both, second]],
+    [`node ${onlyHere}`, []],
+    [`node ${suite}`, []],
+    [`node ${helper}`, []],
+    ['bash launch.sh', []],
+    [`echo x > ${CONTROL}`, []],
+  ];
+  const commands = cases.map(([command]) => command);
+  // la casa de prueba cambia de nombre en cada llamada
+  const notices = (roots) => decisiones(clon, commands, roots).map((notice) => notice.replace(/tycon-lab-t2230-\w+/g, 'casa'));
+  const without = notices([]);
+  notices([installed]).forEach((notice, i) => {
+    const [command, rels] = cases[i];
+    assert.match(notice, GRAVE, command);
+    // con y sin arnés instalado frena lo mismo y con el mismo texto: sólo se suma el final
+    assert.equal(notice, rels.length ? without[i].replace(/\n$/, '') + hint(rels) : without[i], command);
+  });
+  // lo que el cartel propone, pasa
+  assert.deepStrictEqual(decisiones(clon, [`node "${inside(both)}" list`], [installed]), ['']);
+  // el de otro repo con la misma ruta, escribiendo un control del arnés: frena, sin proponer el instalado
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'otro-repo-'));
+  execFileSync('git', ['init', '-q', '-b', 'main', other], { stdio: 'ignore' });
+  put(other, both);
+  const [foreign] = decisiones(clon, [`node ${path.join(other, both).replace(/\\/g, '/')}`], [installed]);
+  assert.match(foreign, GRAVE);
+  assert.doesNotMatch(foreign, /arnés instalado:/);
+});
+
+// 🔴 Falla con: que una falla al armar el final del cartel corte el freno o pase callada (T-2230)
+test('T-2230 Cartel_SiFallaElFinal_SaleSinElYLoAnota — @ficha-T-2230', () => {
+  const { installedHint } = require(path.join(SCRIPTS, 'lib', 'bash-gate-signed-folders.js'));
+  const errors = [];
+  assert.equal(installedHint([{ archivo: null, interprete: 'node' }], ['/x'], (e) => errors.push(e)), '');
+  assert.equal(errors.length, 1);
+});

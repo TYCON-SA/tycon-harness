@@ -707,6 +707,9 @@ freno_roto(){ # deja en $TMP/roto una copia del freno sin sus bibliotecas, e imp
 }
 mundo; ROTO="$(freno_roto)"
 HOOK_USAR="$ROTO" frena "T17a · con el freno roto y una base nombrada, frena" "sqlcmd -S $PROD -Q \"select 1\""
+rc="$(HOOK_USAR="$ROTO" corre "sqlcmd -S $PROD -Q \"select 1\"")"
+if [ "$rc" = 2 ] && grep -q "con el lector de comandos" "$TMP/err" && grep -q "No le pases el comando a la persona" "$TMP/err"; then ok "T17a · sin su lector, el cartel dice que no se le pase el comando a la persona"
+else no "T17a · sin su lector, el cartel salió $rc sin el consejo — err: $(head -c 200 "$TMP/err")"; fi
 if [ -s "$CASA/.claude/.tycon-pipeline/hook-errors.log" ]; then ok "T17a · la falla queda anotada en hook-errors.log"
 else no "T17a · la falla no quedó anotada en hook-errors.log"; fi
 HOOK_USAR="$ROTO" pasa "T17b · con el mismo freno roto y sin base, pasa" "git status"
@@ -733,8 +736,10 @@ else no "T17d · rc=$rc en ${dur} s (esperaba 2 y menos de 5 s)"; fi
 
 # T17e · un payload ILEGIBLE que nombra una base frena: si no, saldría 0 sin mirar el texto crudo
 mundo
-printf '{no es json sqlcmd -S %s' "$PROD" | env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" node "$HOOK" >/dev/null 2>&1; rc=$?
+printf '{no es json sqlcmd -S %s' "$PROD" | env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" node "$HOOK" >/dev/null 2>"$TMP/err"; rc=$?
 [ "$rc" = 2 ] && ok "T17e · un payload ilegible que nombra una base frena" || no "T17e · payload ilegible con base salió rc=$rc"
+if grep -q "falla propia" "$TMP/err" && grep -q "no se lo pases a la persona" "$TMP/err"; then ok "T17e · el cartel de la falla propia dice que no se le pase el comando a la persona"
+else no "T17e · el cartel de la falla propia no trae el consejo — err: $(head -c 200 "$TMP/err")"; fi
 printf '{no es json, git status' | env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" node "$HOOK" >/dev/null 2>&1; rc=$?
 [ "$rc" = 0 ] && ok "T17f · un payload ilegible sin bases deja pasar" || no "T17f · payload ilegible sin base salió rc=$rc"
 
@@ -761,8 +766,21 @@ mundo
 printf 'const r = Date.now; let n = 0; Date.now = () => r() + (n++ > 0 ? 6000 : 0);\n' > "$TMP/reloj-adelantado.js"
 pasa  "T17g · control: staging con el reloj normal pasa" "sqlcmd -S $STAGING -Q \"select 1\""
 rc="$(corre "sqlcmd -S $STAGING -Q \"select 1\"" NODE_OPTIONS="--require=$TMP/reloj-adelantado.js")"
-if [ "$rc" = 2 ] && grep -q "sin tiempo" "$TMP/err"; then ok "T17g · con el reloj propio vencido, un comando que nombra un servidor frena por tiempo"
-else no "T17g · con el reloj vencido salió rc=$rc (esperaba 2 por tiempo) — err: $(head -c 120 "$TMP/err")"; fi
+if [ "$rc" = 2 ] && grep -q "sin tiempo" "$TMP/err" && grep -q "se reintenta desde la sesión" "$TMP/err"; then ok "T17g · con el reloj propio vencido, un comando que nombra un servidor frena por tiempo"
+else no "T17g · con el reloj vencido salió rc=$rc (esperaba 2 por tiempo, con el consejo de reintentar) — err: $(head -c 120 "$TMP/err")"; fi
+# los otros carteles por falta de tiempo salen en momentos que no se pueden forzar desde afuera: se miran en el código
+sin_consejo="$(grep "frenar('el freno se quedó sin tiempo" "$HOOK" | grep -vc "POR_LA_CARGA")"
+con_consejo="$(grep "frenar('el freno se quedó sin tiempo" "$HOOK" | grep -c "POR_LA_CARGA")"
+if [ "$sin_consejo" = 0 ] && [ "$con_consejo" -ge 4 ]; then ok "T17g · los $con_consejo carteles por falta de tiempo traen el consejo de reintentar"
+else no "T17g · carteles por falta de tiempo: $sin_consejo sin el consejo de reintentar y $con_consejo con él (esperaba 0 y al menos 4)"; fi
+
+# T17i · la otra lectura de los heredocs corre en un proceso aparte. Si no termina, el comando frena y el cartel dice que
+# se reintenta desde la sesión. Un `--require` hace salir sólo a ese proceso.
+mundo
+printf 'if (process.argv.includes("--quote-reading")) process.exit(1);\n' > "$TMP/sin-otra-lectura.js"
+rc="$(corre "$(printf 'echo "<<FIN"\nsqlcmd -Q "select 1"\nFIN')" NODE_OPTIONS="--require=$TMP/sin-otra-lectura.js")"
+if [ "$rc" = 2 ] && grep -q "no terminó" "$TMP/err" && grep -q "se reintenta desde la sesión" "$TMP/err"; then ok "T17i · si la otra lectura no termina, frena y dice que se reintenta desde la sesión"
+else no "T17i · sin la otra lectura salió rc=$rc (esperaba 2 con el consejo de reintentar) — err: $(head -c 200 "$TMP/err")"; fi
 
 
 

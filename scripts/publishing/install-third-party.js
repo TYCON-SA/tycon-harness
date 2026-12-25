@@ -62,6 +62,7 @@ const sha1 = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
 // el hash de git vive en scripts/lib/git-tree-hash.js —lo usa también la versión bajada como
 // comprimido— y acá se re-exporta tal cual (tar-reader.test.js lo comprueba)
 const { blobSha, treeSha } = require('../lib/git-tree-hash.js');
+const { mkdirExclusive } = require('../setup/harness/lock.js');
 
 // ── git ────────────────────────────────────────────────────────────────────────────────────────────────────────
 // El `fetch` del origen va con tope: al vencer, spawnGitCuttingTree corta también a lo que git lanzó, que si no sigue
@@ -164,18 +165,20 @@ function takeLock(lockDir) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       fs.mkdirSync(path.dirname(lockDir), { recursive: true });
-      fs.mkdirSync(lockDir);
-      fs.writeFileSync(path.join(lockDir, 'pid'), String(process.pid));
-      return true;
+      if (mkdirExclusive(lockDir)) {
+        fs.writeFileSync(path.join(lockDir, 'pid'), String(process.pid));
+        return true;
+      }
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      let pid = 0;
-      let age = 0;
-      try { pid = Number(fs.readFileSync(path.join(lockDir, 'pid'), 'utf8')); age = Date.now() - fs.statSync(lockDir).mtimeMs; } catch { /* a medio crear: se juzga por la edad */ }
-      if (pid && alive(pid) && age < LOCK_STALE_MS) return false;
-      if (!pid && age < 5000) return false;
-      fs.rmSync(lockDir, { recursive: true, force: true }); // de un paso que murió (o un corte): se pisa
     }
+    let pid = 0;
+    let age = 0;
+    // la edad va primero: sin pid, es lo que dice si se está creando o quedó de un corte
+    try { age = Date.now() - fs.statSync(lockDir).mtimeMs; pid = Number(fs.readFileSync(path.join(lockDir, 'pid'), 'utf8')); } catch { /* a medio crear: se juzga por la edad */ }
+    if (pid && alive(pid) && age < LOCK_STALE_MS) return false;
+    if (!pid && age < 5000) return false;
+    fs.rmSync(lockDir, { recursive: true, force: true }); // de un paso que murió (o un corte): se pisa
   }
   return false;
 }
@@ -675,4 +678,4 @@ function main(argv = process.argv.slice(2)) {
 
 if (require.main === module) main();
 
-module.exports = { run, treeSha, blobSha, diskListing, checkReleaseTree, classifyFetchError, cli: main };
+module.exports = { run, treeSha, blobSha, diskListing, checkReleaseTree, classifyFetchError, takeLock, cli: main };

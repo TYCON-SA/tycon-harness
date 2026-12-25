@@ -623,7 +623,6 @@
   {"nombre":"TYCON_MIRROR_APP_ID","por":"credencial de la App que publica el espejo público: la lee sólo la herramienta de publicación de quien mantiene el arnés, nunca una máquina del equipo"},
   {"nombre":"TYCON_MIRROR_APP_KEY_FILE","por":"credencial de la App que publica el espejo público: la lee sólo la herramienta de publicación de quien mantiene el arnés, nunca una máquina del equipo"},
   {"nombre":"TYCON_MIRROR_INSTALLATION_ID","por":"credencial de la App que publica el espejo público: la lee sólo la herramienta de publicación de quien mantiene el arnés, nunca una máquina del equipo"},
-  {"nombre":"TYCON_NO_AZ_PROJECTS_REFRESH","por":"apagaba el refresco de la lista de proyectos de Azure DevOps, que ya no existe; el nombre queda en la lista de interruptores de tycon-config.js porque esa pieza tiene una copia en el freno de producción, y tocarla pide reinstalar el freno: sale cuando esa copia se renueve"},
   {"nombre":"TYCON_NO_CAMBIO_DE_CORRIDA","por":"nombre viejo de TYCON_NO_RUN_CHANGE: lo lee readEnv con el nombre nuevo (legacy-names.js)"},
   {"nombre":"TYCON_NO_RESCATE_HILO","por":"nombre viejo de TYCON_NO_THREAD_RESCUE: lo lee readEnv con el nombre nuevo (legacy-names.js)"},
   {"nombre":"TYCON_PORTABLE_CAP_MS","por":"la pone el arnés para un proceso hijo (Windows: el tope de cada suite, uno para los frenos en cada pedido y otro para la noche); no es una configuración de la persona"},
