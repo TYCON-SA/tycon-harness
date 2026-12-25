@@ -55,7 +55,6 @@ function write(root, files) {
 }
 const stage = (repo, files) => { write(repo, files); git(repo, ['add', '-A']); };
 const commit = (repo, msg) => { git(repo, ['commit', '-q', '-m', msg]); return git(repo, ['rev-parse', 'HEAD']); };
-const clone = (x) => JSON.parse(JSON.stringify(x));
 
 const DENIED = {
   terminos: [
