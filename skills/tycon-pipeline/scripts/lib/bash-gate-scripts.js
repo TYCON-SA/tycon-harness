@@ -246,6 +246,8 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     anotados.set(real, entrada);
   };
   const agregar = (interprete, real, leido, argv, hondo = 0, exento = false) => {
+    // el del arnés, nombrado en el comando: va con sus argumentos y marcado
+    if (exento && hondo === 0) out.push({ interprete, archivo: real, texto: '', argv, instalado: true, carpeta: carpetaDelGuion });
     if (vistos.has(real)) {
       const antes = anotados.get(real);
       if (hondo === 0 && antes && argv.length && argv.join('\0') !== antes.argv.join('\0')) out.push({ ...antes, interprete, argv, carpeta: carpetaDelGuion });
