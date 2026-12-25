@@ -31,7 +31,6 @@
     "scripts/tests/clean-machine/scenarios/folders.sh",
     "scripts/tests/clean-machine/scenarios/npx.sh",
     "scripts/tests/clean-machine/scenarios/release.sh",
-    "scripts/tests/clean-machine/scenarios/unified.sh",
     "scripts/tests/code-identifiers.test.js",
     "scripts/tests/codex-deny-rules.test.js",
     "scripts/tests/command-reader-cases.test.js",

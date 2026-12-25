@@ -31,7 +31,7 @@
 //       que el paso (1) volvió ENTERO y sigue así no se quita: son los bytes de antes del cambio.
 //   (5) `managed` sale de ese reporte (la unión de managed.js, sin lo quitado ni lo que volvió entero).
 // Quien llama puede pasar `beforeTrees()`: corre justo antes de mover los árboles, cuando ya se sabe que se pueden mover
-// (harness.js devuelve ahí al público lo que pisó la capa interna de antes).
+// (harness.js devuelve ahí al público lo que pisó la capa interna de antes); si devuelve un motivo, sale en las líneas.
 // `ok: false` si algún paso falló, también si `remove.js` dejó algo por un error (`kept[].error`) o tiró.
 // `restore` cambia `state.managed` y `state.sources[].commit/previous`; el resto del estado (`version`, `hold`, `notice`) y
 // la copia `before-rollback` los escribe harness.js.
@@ -387,7 +387,7 @@ function restore(ctx, state, copy, { why = 'rollback', runApplier = null, log = 
     for (const n of plan.notes) say(n);
     const done = [];
     if (typeof beforeTrees === 'function') {
-      try { beforeTrees(); } catch (e) { say(`antes de mover los árboles: ${e.message}`); }
+      try { const why = beforeTrees(); if (why) say(why); } catch (e) { say(`antes de mover los árboles: ${e.message}`); }
     }
     for (const m of plan.moves) {
       const dirty = sources.git(m.st.dir, ['status', '--porcelain', '--untracked-files=no'], { env }).out !== '';

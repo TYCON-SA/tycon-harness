@@ -2834,7 +2834,7 @@ test('Mirror_Git_NeverFollowsRedirects', async () => {
 
 // ══ T7 — la lista de transformados viaja en el version.json publicado ══════════════════════════════════════════════════
 // El version.json que llega al público lo escribe ESTA sincronización (`numberRun`, en `first` y en `sync`), no el
-// exportador: sin la lista acá, cada máquina con la capa privada vería «capa de otra versión». La lista es la del
+// exportador: sin la lista acá, una máquina con una versión de antes y la capa interna no se puede actualizar. La lista es la del
 // exportador de esa corrida (su --json), y `verify` comprueba que nombra exactamente las rutas publicadas cuyo blob no
 // es el del commit interno de su sincronización. La mitad del exportador está en export.test.js.
 

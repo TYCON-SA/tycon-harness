@@ -124,7 +124,6 @@ const COMMANDS = {
   // lo que corre el paquete de npm después de bajar este árbol (scripts/setup/harness/npx.js): las opciones de `install` y
   // `--audience`, en las dos formas (`--opción valor` y `--opción=valor`); no declara opciones: npx.js las separa y el resto
   // pasa a `install` tal cual, que es quien las valida (`passthrough`: `parse` entrega los argumentos sin mirarlos)
-  layer:     { opts: { '--check': 'flag', '--list': 'flag', '--json': 'flag', '--public': 'value', '--harness-clone': 'value' }, help: 'la capa privada, sólo leyendo: qué agregó, qué pisó, qué está editado a mano (--check sale 0 si está entera, 1 si falta o sobra algo, 3 si no hay capa; --list nombra cada archivo; --public <copia> y --harness-clone <clon> calculan contra esa copia y ese clon sin tocar el estado)' },
   npx:       { opts: {}, passthrough: true, help: 'lo que sigue a la bajada de `npx @tyconsa/harness@latest` (el paquete baja este árbol y lo corre con el commit en TYCON_NPX_COMMIT): revisa los requisitos (Node, tar; bash y python3, o pwsh 7 en Windows) y que haya Claude Code o Codex, y dice lo que falta sin instalar nada; sin preguntas, es para mí (--team <repo> para sumarte a un equipo, --audience team|org para elegir, org da de alta tu organización), con la instalación mínima, ninguna conexión opcional y sin paquete; después corre install --version latest --defaults de este árbol: muestra un plan de cinco renglones y pregunta una sola vez «¿Instalo? [s/N]». Con el arnés ya instalado no lo reinstala: dice si está al día, o pregunta «¿Actualizo? [s/N]» y corre el update de este árbol. Sin nadie delante, --yes acepta el plan. Sale 0 bien o nada que hacer, 1 si falta algo, 2 por un uso mal hecho o una confirmación pendiente' },
   // `extraPositional`: el id de la firma lo valida el catálogo, no la tabla
   sign:      { opts: { '--reason': 'value', '--request': 'value', '--commit': 'flag', '--target': 'value', '--ordered-by': 'value', '--session': 'value', '--seal': 'text', '--text': 'text' }, extraPositional: () => true, help: 'firma un id del catálogo (guides/owner-signatures.md) en tu terminal y lo anota en el registro común de firmas; una excepción (nivel 2) o más pide --reason, y el nivel es el mayor entre el catálogo y lo que sube el perfil del equipo (approvals.levels). La emergencia, la única salida de un freno: `sign emergency --reason "<por qué>" --request <número>` deja pasar una vez el comando que frenó el freno con ese número (la terminal lo muestra antes de firmar); `--commit` en vez de --request deja pasar el próximo commit de este repo. Los dos valen 30 minutos y una sola vez. --target dice sobre qué, --ordered-by quién la pidió. La constancia de Codex: `sign acknowledge --session <sesión> --seal <sello> --text <texto>` contesta en tu terminal lo que te mostró esa sesión de Codex y la anota en el registro de aprobaciones (no en el común); vale 30 minutos y una sola vez. El modo de trabajo de lo que encarga una sesión de Codex: `sign work-mode --session <sesión> --seal <sello>` lista los modos y anota el número que elegís (apagado hasta que salgan los modos). Sale 0 firmó, 1 no firmó o el registro no escribió, 2 uso mal hecho o sin terminal' },
@@ -2675,19 +2674,19 @@ function forgetLayer(state, { will = false } = {}) {
 const GONE_LAYER_TAIL = /(?:^| · )capa interna: ya no existe en el arnés; [^·]*(?= · |$)/;
 /** El manifiesto que dejó la capa: `{ ok, files, problem }` (`files: null` = esta máquina no la tuvo). */
 const layerManifest = (ctx) => mod('layer').readManifest(mod('state').paths(ctx.home).layerManifest);
-/** Los archivos del público que la capa pisó y siguen como los dejó: son del mecanismo, no cambios de la persona. */
+/** Lo del público que la capa pisó y sigue como lo dejó (es del mecanismo, no de la persona): `{ paths, problem }`. */
 function ownOverwrites(ctx, state) {
-  const man = layerManifest(ctx);
-  // si no se pudo leer, nada se da por del mecanismo: cuenta como un cambio de la persona y el plan frena nombrándolo
-  try { return mod('layer').leftovers(state.tree, man.files).overwrites; } catch (_) { return []; }
+  // si no se pudo leer, nada se da por del mecanismo: cuenta como un cambio de la persona, y `problem` dice por qué
+  try { return { paths: mod('layer').leftovers(state.tree, layerManifest(ctx).files).overwrites, problem: null }; } catch (e) { return { paths: [], problem: `capa interna: no pude mirar si queda algo de lo que había pisado (${e.message})` }; }
 }
-/** Antes de mover el árbol, lo pisado por la capa vuelve a lo del público: así el árbol queda limpio. */
+/** Antes de mover el árbol, lo pisado por la capa vuelve a lo del público. Devuelve por qué no pudo, o null. */
 function unstackOverwrites(ctx, state, log = null) {
-  const own = ownOverwrites(ctx, state);
-  if (!own.length) return;
+  const { paths: own, problem } = ownOverwrites(ctx, state);
+  if (!own.length) return problem;
   // como pathspec literal: un «*» o un «:(…)» en una ruta no puede devolver al público otros archivos que los de la capa
   const r = mod('sources').git(state.tree, ['checkout', '-q', '--', ...own.map((p) => `:(literal)${p}`)], { env: ctx.env });
-  if (log) log(r.ok ? `capa interna: devolví al público lo que había pisado (${own.join(', ')})` : `capa interna: no pude devolver al público lo que había pisado (${String(r.err).split('\n')[0]})`);
+  if (r.ok && log) log(`capa interna: devolví al público lo que había pisado (${own.join(', ')})`);
+  return r.ok ? null : `capa interna: no pude devolver al público lo que había pisado (${own.join(', ')}): ${String(r.err).split('\n')[0]}`;
 }
 /**
  * El motivo por el que ir a `commit` perdería algo de la persona, o null: un agregado de la capa editado a mano que ese
@@ -2740,7 +2739,10 @@ function doUpdate(ctx, state, opts = {}) {
   const { sources, layer } = state;
   const willOnly = mode === 'dry-run' || !persist;
   const gone = forgetLayer(state, { will: willOnly });
-  const u = moveSources(ctx, state, opts);
+  const said = new Set();   // lo de la capa que no salió: va a la pantalla, no sólo al registro
+  const u = moveSources(ctx, state, { ...opts, said });
+  if (log) for (const l of said) log(`update: ${l}`);
+  if (said.size) u.lines = [...u.lines, ...said];
   if (!gone) return u;
   // `--dry-run` graba la mirada, no lo que haría: la capa sigue registrada
   if (mode === 'dry-run') { state.sources = sources; state.layer = layer; }
@@ -2748,7 +2750,7 @@ function doUpdate(ctx, state, opts = {}) {
   u.lines = [...u.lines, gone];
   return u;
 }
-function moveSources(ctx, state, { mode = 'apply', log = null, snapshot = null, persist = true, yes = false, policy = null } = {}) {
+function moveSources(ctx, state, { mode = 'apply', log = null, snapshot = null, persist = true, yes = false, policy = null, said }) {
   const SRC = mod('sources'), R = mod('report'), S = mod('state');
   const env = ctx.env;
   const channel = (policy && policy.channel) || state.channel || 'stable';
@@ -2882,7 +2884,8 @@ function moveSources(ctx, state, { mode = 'apply', log = null, snapshot = null, 
     const why = layerMoveBlock(ctx, state, x.c.to, 'la versión nueva', 'harness.js update');
     if (why) return { status: 'blocked', code: 2, lines: [`harness.js update: no se mueve ninguna fuente — ${why}`] };
   }
-  const layerOwned = ownOverwrites(ctx, state);
+  const { paths: layerOwned, problem } = ownOverwrites(ctx, state);
+  if (problem) said.add(problem);
   const plans = order.map((src) => ({ src, p: notMoving.has(src.name) ? { ok: true, upToDate: true } : SRC.plan(src, { env, home: ctx.home, also: src.dir === state.tree ? layerOwned : [] }) }));
   const blocked = plans.filter((x) => !x.p.ok);
   if (blocked.length) {
@@ -2902,7 +2905,8 @@ function moveSources(ctx, state, { mode = 'apply', log = null, snapshot = null, 
     : takeSnapshot(ctx, state.tree, { reason: 'update', from: state.version.number, to: fresh.map((x) => `${x.src.name}@${sha7(x.c.to)}`).join(' '), log, force: true, state });
   const snap = ownSnap || snapshot;
   const before = versionLabel(ctx, state);
-  unstackOverwrites(ctx, state, log);
+  const stuck = unstackOverwrites(ctx, state, log);
+  if (stuck) said.add(stuck);
 
   // mover, en orden; si la segunda falla, la primera vuelve
   const moved = [];
@@ -3707,181 +3711,6 @@ function placeJson(f) {
     out.registered_by_legacy = f.registered && f.registered.problem ? { status: 'no_medido', reason: f.registered.problem } : { total: total || 0, files: (f.registered && f.registered.files) || [] };
   }
   return out;
-}
-
-/**
- * El manifiesto de la capa (`layer.json`): `{ ok, data, file, problem }`. Que no esté (ENOENT) es «todavía no se apiló»
- * (`data: null`); cualquier otra cosa —JSON roto, sin «files», sin permiso— es un problema que se dice, nunca «no hay
- * capa» (sin esto, `ownOverwrites` y `layerFacts` lo tragan, y update ve lo pisado
- * como cambios de la persona y doctor clasifica todo sin manifiesto).
- */
-function readLayerManifest(ctx, state) {
-  const file = (state.layer && state.layer.manifest) || mod('state').paths(ctx.home).layerManifest;
-  const broken = (why) => ({ ok: false, data: null, file, problem: `el manifiesto de la capa no se puede leer: ${file} (${why})` });
-  let raw;
-  try { raw = fs.readFileSync(file, 'utf8'); } catch (e) {
-    if (e && e.code === 'ENOENT') return { ok: true, data: null, file, problem: null };
-    return broken((e && (e.code || e.message)) || String(e));
-  }
-  let data;
-  try { data = JSON.parse(raw); } catch (e) { return broken(e.message); }
-  if (!data || !Array.isArray(data.files)) return broken('no trae «files»');
-  // sus rutas terminan en rutas del árbol (lo que se lee, se devuelve al público o se compara): la misma regla de
-  // layer.js para la lista y para su lectura del manifiesto. Una que sale del árbol hace al manifiesto inservible, y
-  // quien mueve el árbol lo mira acá antes de tocar nada
-  const bad = data.files.find((f) => !mod('layer').isSafeLayerPath(f && f.path));
-  if (bad !== undefined) {
-    const shown = bad && typeof bad.path === 'string' ? bad.path : JSON.stringify(bad && bad.path !== undefined ? bad.path : bad);
-    return { ok: false, data: null, file, problem: `ruta inválida en el manifiesto de la capa: ${shown} (${file})` };
-  }
-  return { ok: true, data, file, problem: null };
-}
-
-// ── la capa privada: público + capa = interno, sólo leyendo ──────────────────────────
-// La marca del árbol gestionado: `<árbol>/.git/tycon-managed` (la deja la migración; fuera de ella existe
-// sólo en un laboratorio). Sólo en ese árbol se mira que no pueda empujar: `pushurl` = no_push y un `pre-push`.
-const MANAGED_TREE_MARK = 'tycon-managed';
-const NO_PUSH = 'no_push';
-// cuántas horas de atraso de la capa al mínimo pasan a ser un aviso
-const LAYER_LAG_WARN_HOURS = 24;
-
-/** Una ruta dentro del `.git` de un clon tal como la usa git (`rev-parse --git-path`), sin pisar `core.hooksPath`: el
- *  `pre-push` que importa es el que git correría de verdad. null si git no contesta. */
-function gitPathOf(ctx, dir, what) {
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--git-path', what], { windowsHide: true, encoding: 'utf8', timeout: 10000, env: Object.assign({}, ctx.env, { GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }) });
-  return r.status === 0 && String(r.stdout).trim() ? path.resolve(dir, String(r.stdout).trim()) : null;
-}
-/** La fecha de un commit en segundos, o null si el clon no lo tiene. */
-function commitTime(ctx, dir, rev) {
-  const r = mod('sources').git(dir, ['show', '-s', '--format=%ct', rev], { env: ctx.env, timeout: 10000 });
-  const n = r.ok ? parseInt(r.out, 10) : NaN;
-  return Number.isFinite(n) ? n : null;
-}
-/** El clon interno de donde se lee la capa: el de `--harness-clone`; si no, mientras la máquina siga en
- *  `source: internal`, el del árbol (que es el clon de la persona); en `source: public`, el de la persona que anotó la capa. */
-function harnessCloneOf(ctx, state) {
-  if (ctx.opts['harness-clone'] !== undefined) return ctx.opts['harness-clone'];
-  if (!state) return null;
-  if ((state.source || 'internal') === 'internal') { const h = harnessSource(state); return h ? h.dir : null; }
-  const own = mod('state').layerSources(state).find((s) => s.reference);
-  return own ? own.reference : null;
-}
-
-/**
- * Los hechos de la capa, sin escribir nada (los chequeos viven acá, report.js sólo arma el texto y el JSON):
- *   · el clon de lectura tiene el commit de la capa;
- *   · la compatibilidad: ese commit contra la versión pública instalada, por la lista de transformados de version.json
- *     (layer.js computeLayer: una ruta pública con otro contenido que no está en la lista es «capa de otra versión», y
- *     también un archivo que ese commit publica y la copia no trae —lo dice la clasificación del exportador, con las
- *     listas del commit—; un version.json sin la lista no deja apilar);
- *   · la igualdad: cada archivo del commit interno está en el árbol con su contenido —por el hash de git, el que da
- *     ls-tree—, salvo «el público manda» y lo que escribe la máquina. Lo que no está, «falta»; lo distinto que la persona
- *     tocó (otro que el que dejó la capa, según el manifiesto, o un archivo del público), «a mano»; lo distinto que sigue
- *     como lo dejó la capa, o lo del complemento que nunca se apiló, es una capa de otro commit;
- *   · lo no ignorado del árbol (`ls-files --cached --others --exclude-standard`) que no viene del interno: en «sólo
- *     afuera», de los escritores, o «no viene de ninguna fuente»;
- *   · en un árbol gestionado, `pushurl` y `pre-push`;
- *   · con `layer.minimum`, cuántas horas está detrás de `main` interno (ls-remote; la fecha, del clon de lectura).
- */
-function layerFacts(ctx, state) {
-  const S = mod('state'), SRC = mod('sources'), L = mod('layer');
-  const env = ctx.env;
-  const tree = state.tree;
-  const treeSrc = harnessSource(state);
-  const publicCommit = (treeSrc && treeSrc.commit) || 'HEAD';
-  // un manifiesto que no está es «todavía no se apiló»; uno ilegible es un problema que se dice
-  const man = readLayerManifest(ctx, state);
-  const manifestFile = man.file;
-  const manifest = man.ok ? man.data : null;
-  const recorded = new Map((manifest ? manifest.files : []).map((x) => [x.path, x]));
-
-  const sources = S.layerSources(state).map((src) => {
-    const f = { name: src.name, commit: src.commit || null, dir: src.dir || null, problem: null, compat: null,
-      addedPaths: null, overwrittenPaths: null, missing: [], hand: [], stale: [], foreign: [], writers: 0, listProblem: null,
-      manifest: manifest ? manifestFile : null, minimum: null };
-    if (!man.ok) { f.problem = man.problem; return f; }
-    const c = src.dir && src.commit ? SRC.commitState(src.dir, src.commit, { env }) : null;
-    if (!c) { f.problem = 'el estado no dice el clon de lectura ni el commit de la capa'; return f; }
-    if (c.status === 'absent') { f.problem = `el clon de lectura ${src.dir} no tiene el commit de la capa ${sha7(src.commit)}`; return f; }
-    if (c.status !== 'ok') { f.problem = `no pude leer el commit de la capa en ${src.dir} (${c.reason})`; return f; }
-    let lists, internal, complement, published;
-    try {
-      internal = L.readTree(src.dir, src.commit);
-      // «sólo afuera»: la lista a mano MÁS lo que el exportador agrega sólo a la copia según la lista blanca de ese commit
-      // interno —la misma regla que computeLayer—
-      lists = { wins: L.matcher(L.loadPatterns(L.DEFAULT_LISTS.publicWins)), outside: L.outsideMatcher({ internalDir: src.dir, internalCommit: src.commit, tree: internal }), writers: L.matcher(L.loadPatterns(L.DEFAULT_LISTS.writers)) };
-      const r = L.computeLayer({ internalDir: src.dir, internalCommit: src.commit, publicDir: tree, publicCommit });
-      f.compat = { ok: r.ok, problem: r.problem, reason: r.reason, otherVersion: r.otherVersion, unpublished: r.unpublished || [] };
-      complement = new Set(r.entries.map((e) => e.path));
-      if (r.ok || r.problem === 'other-version') {
-        const own = r.entries.filter((e) => !lists.writers(e.path));
-        f.addedPaths = own.filter((e) => e.kind === 'add').map((e) => e.path);
-        f.overwrittenPaths = own.filter((e) => e.kind === 'overwrite').map((e) => e.path);
-      }
-      // lo que sigue el commit público instalado: viene de la copia, y es el contenido al que vuelve un pisado
-      // tras un checkout o un reset
-      published = L.readTree(tree, publicCommit);
-    } catch (e) { f.problem = `no pude calcular la capa: ${e.message}`; return f; }
-    const other = new Set(f.compat.otherVersion);
-    for (const [p, e] of internal) {
-      if (e.type !== 'blob' || lists.wins(p) || lists.writers(p) || other.has(p)) continue;
-      const file = path.join(tree, ...p.split('/'));
-      let st = null;
-      try { st = fs.lstatSync(file); } catch (_) { st = null; }
-      if (!st) { f.missing.push(p); continue; }
-      let buf = null;
-      try { buf = st.isSymbolicLink() ? Buffer.from(fs.readlinkSync(file)) : (st.isFile() ? fs.readFileSync(file) : null); } catch (_) { buf = null; }
-      if (buf && L.gitBlobId(buf, e.blob) === e.blob) continue;
-      const rec = recorded.get(p);
-      // un pisado que volvió al contenido público (un checkout, un reset): a la capa le falta ese archivo —la capa lo vuelve
-      // a pisar—; no es «a mano»
-      const pub = published.get(p);
-      const backToPublic = Boolean(rec && rec.kind === 'overwrite' && !rec.held && buf && pub && pub.type === 'blob' && L.gitBlobId(buf, pub.blob) === pub.blob);
-      if (backToPublic || (rec ? Boolean(buf) && crypto.createHash('sha256').update(buf).digest('hex') === rec.sha256 : complement.has(p))) f.stale.push(p);
-      else f.hand.push(p);
-    }
-    // lo que dejó de ser de la capa y quedó porque está editado a mano: el manifiesto lo marca `held` (layer.js) y sigue
-    // siendo «a mano» aunque su carpeta siga excluida y ya no esté en el commit interno
-    for (const rec of recorded.values()) if (rec && rec.held && !f.hand.includes(rec.path)) f.hand.push(rec.path);
-    f.hand.sort();
-    const listed = SRC.git(tree, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { env });
-    if (!listed.ok) f.listProblem = listed.timedOut ? 'git no contestó a tiempo' : (String(listed.err).split('\n')[0] || `git salió ${listed.status}`);
-    else {
-      for (const p of [...new Set(listed.raw.split('\0').filter(Boolean))].sort()) {
-        if (lists.writers(p)) { f.writers++; continue; }
-        // lo marcado `held` ya se dice como «a mano» (arriba): no se repite como «de ninguna fuente»
-        if (internal.has(p) || published.has(p) || lists.outside(p) || (recorded.get(p) && recorded.get(p).held)) continue;
-        f.foreign.push(p);
-      }
-    }
-    if (state.layer && state.layer.minimum) {
-      const ref = `refs/heads/${src.ref || SRC.MAIN_REF}`;
-      const tip = src.url ? SRC.git(src.dir, ['ls-remote', src.url, ref], { env, timeout: SRC.budgetOf(null, env) * 1000 }) : null;
-      const tipSha = tip && tip.ok ? (tip.out.split(/\s+/)[0] || null) : null;
-      const t0 = commitTime(ctx, src.dir, src.commit);
-      const t1 = tipSha ? commitTime(ctx, src.dir, tipSha) : null;
-      const m = { hours: null, measured: false, reason: null };
-      if (t0 !== null && t1 !== null) Object.assign(m, { hours: Math.max(0, Math.round((t1 - t0) / 3600)), measured: true });
-      else {
-        m.reason = !tip ? 'la fuente no tiene url' : (!tipSha ? `no pude mirar ${ref} del interno (${tip.timedOut ? 'git no contestó a tiempo' : (String(tip.err).split('\n')[0] || 'sin respuesta')})` : `el clon de lectura todavía no tiene la punta ${sha7(tipSha)}`);
-        if (typeof state.layer.lag_hours === 'number') m.hours = state.layer.lag_hours;
-      }
-      f.minimum = m;
-    }
-    return f;
-  });
-
-  // el árbol gestionado: sólo con su marca
-  let managed = null;
-  const mark = gitPathOf(ctx, tree, MANAGED_TREE_MARK);
-  if (mark && fs.existsSync(mark)) {
-    const push = SRC.git(tree, ['config', '--get', 'remote.origin.pushurl'], { env });
-    const hook = gitPathOf(ctx, tree, 'hooks/pre-push');
-    let hookOk = false;
-    try { const st = fs.statSync(hook); hookOk = st.isFile() && (isWin(ctx) || (st.mode & 0o111) !== 0); } catch (_) { hookOk = false; }
-    managed = { tree, pushurl: push.ok ? push.out : null, no_push: push.ok && push.out === NO_PUSH, pre_push: hookOk, hook };
-  }
-  return { tree, sources, managed, lagWarnHours: LAYER_LAG_WARN_HOURS, noPush: NO_PUSH };
 }
 
 function cmdDoctor(ctx) {
@@ -5135,47 +4964,6 @@ function cmdRelocate(ctx) {
   }, { env: ctx.env, onBusy: busy });
 }
 
-/**
- * `layer`: la capa privada, sólo leyendo. Nunca escribe nada ni toma el candado.
- *   · Sin rutas: el mismo chequeo de `doctor` sobre la capa del estado. `--check` sale 0 si está entera (público + capa =
- *     interno, compatible, nada que falte, sobre ni esté editado a mano), 1 si no, y 3 si la máquina no tiene capa.
- *   · Con `--public <copia>` y/o `--harness-clone <clon>`: calcula el complemento de ese clon interno sobre esa copia (los
- *     dos en su HEAD) sin mirar ni tocar el estado; es lo que corre la prueba de sólo lectura en la máquina del dueño.
- *     `--check` sale 1 si la capa sería de otra versión, si la copia no trae la lista de transformados o si hay
- *     algo sólo en la copia sin declarar. Sin `--harness-clone`, el clon sale de `harnessCloneOf`.
- */
-function cmdLayer(ctx) {
-  const S = mod('state'), SRC = mod('sources'), R = mod('report');
-  const o = ctx.opts;
-  const read = loadState(ctx);
-  const broken = () => { const f = S.fail(read, { home: ctx.home }); return { code: f.code, lines: [f.line] }; };
-  if (o.public !== undefined || o['harness-clone'] !== undefined) {
-    if (read.status !== 'ok' && read.status !== 'missing') return broken();
-    const state = read.status === 'ok' ? read.state : null;
-    const pub = o.public !== undefined ? o.public : (state && state.source === 'public' ? state.tree : null);
-    const clone = harnessCloneOf(ctx, state);
-    if (!pub) return { code: 2, lines: ['harness.js layer: falta --public <copia>: en source internal el árbol es el clon interno y no hay copia pública contra la que calcular'] };
-    if (!clone) return { code: 2, lines: ['harness.js layer: falta --harness-clone <clon interno>: el estado no dice cuál es tu clon'] };
-    for (const [flag, dir] of [['--public', pub], ['--harness-clone', clone]]) {
-      if (!SRC.isRepo(dir, { env: ctx.env })) return { code: 2, lines: [`harness.js layer: ${flag} ${dir} no es un clon de git`] };
-    }
-    let r;
-    try { r = mod('layer').computeLayer({ internalDir: clone, publicDir: pub }); } catch (e) { return { code: 2, lines: [`harness.js layer: ${e.message}`] }; }
-    const code = !r.ok || (o.check && r.onlyPublic.undeclared.length) ? 1 : 0;
-    if (o.json) return { code, stdout: true, lines: [JSON.stringify(R.layerComputeJson(r), null, 2)] };
-    return { code, stdout: true, lines: R.layerComputeText(r, { list: Boolean(o.list) }) };
-  }
-  if (read.status === 'missing') return { code: 3, lines: ['sin capa: el arnés no está instalado (harness.js install)'] };
-  if (read.status !== 'ok') return broken();
-  const state = read.state;
-  if (!S.layerSources(state).length) {
-    return { code: 3, lines: [`sin capa: esta máquina instala ${state.source === 'public' ? 'desde la copia pública, sin capa privada' : 'desde el clon interno, que ya lo trae todo'} (source: ${state.source})`] };
-  }
-  const facts = layerFacts(ctx, state);
-  const code = o.check && !R.layerWhole(facts) ? 1 : 0;
-  if (o.json) return { code, stdout: true, lines: [JSON.stringify(R.layerJson(facts, { list: Boolean(o.list) }), null, 2)] };
-  return { code, stdout: true, lines: R.layerText(facts, { list: Boolean(o.list) }) };
-}
 function planText(plan) {
   const L = [];
   const list = (title, xs) => { if (xs && xs.length) { L.push(title); for (const x of xs) L.push(`  - ${typeof x === 'string' ? x : mod('managed').describe(x)}`); } };
@@ -5406,7 +5194,6 @@ const HANDLERS = {
   rollback: cmdRollback,
   uninstall: cmdUninstall,
   relocate: cmdRelocate,
-  layer: cmdLayer,
   migrate: cmdMigrate,
   'team-config': cmdTeamConfig,
   'team-init': cmdTeamInit,

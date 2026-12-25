@@ -362,18 +362,15 @@ and over the stack pack's example plugin. It also measures what happens without 
 uninstalling leaves the machine as it was. It does not bring Claude Code: the test fulfills its role.
 
 ```bash
-TYCON_CLEAN_MACHINE=1 bash scripts/tests/clean-machine.test.sh   # internal mode: it exports both copies of the working tree
-bash scripts/ci/public-ci.sh --clean-machine                     # public mode: on that repo, like the public CI
+bash scripts/ci/public-ci.sh --clean-machine                     # on this repo, like the public CI
+TYCON_CLEAN_MACHINE=1 TYCON_CLEAN_MACHINE_SOURCE=<root of the public repo> bash scripts/tests/clean-machine.test.sh   # the test alone
 ```
-
-The internal mode, which built both copies with the exporter, is no longer used: the exporter does not build copies. The public mode is the one that measures.
 
 - **When it measures**: in the nightly, in the public CI and when it is asked for with `TYCON_CLEAN_MACHINE=1`. On a
   dev's machine and in each change's control it runs only what does not use Docker and exits NO MEDIDO (not measured) with its reason (exit 0): nobody
   builds images without asking for it. Asked for and without Docker, it exits 1 saying why. Never green without having measured.
 - **It never hangs**: each step runs under a cap and there is a total budget; the one that goes over comes out red with its name.
-- **The copy goes into the image in a layer, never mounted**, and the private replacements listing stays outside what
-  Docker sees.
+- **The copy goes into the image in a layer, never mounted**.
 - In `suites.json` it asks for `["docker", "red"]` (network) and runs alone (`exclusive`).
 
 What it measures case by case, the variables and the caps: the test's header. Its card, with the measured

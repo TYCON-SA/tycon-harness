@@ -359,18 +359,15 @@ y sobre el plugin de ejemplo del paquete del stack. Mide también lo que pasa si
 desinstalar deje la máquina como estaba. No trae Claude Code: su papel lo cumple la prueba.
 
 ```bash
-TYCON_CLEAN_MACHINE=1 bash scripts/tests/clean-machine.test.sh   # modo interno: exporta las dos copias del árbol de trabajo
-bash scripts/ci/public-ci.sh --clean-machine                     # modo público: sobre ese repo, como la CI pública
+bash scripts/ci/public-ci.sh --clean-machine                     # sobre este repo, como la CI pública
+TYCON_CLEAN_MACHINE=1 TYCON_CLEAN_MACHINE_SOURCE=<raíz del repo público> bash scripts/tests/clean-machine.test.sh   # la prueba sola
 ```
-
-El modo interno, que armaba las dos copias con el exportador, ya no se usa: el exportador no arma copias. Mide el modo público.
 
 - **Cuándo mide**: en el nocturno, en la CI pública y cuando se la pide con `TYCON_CLEAN_MACHINE=1`. En la máquina de un
   dev y en el control de cada cambio corre sólo lo que no usa Docker y sale NO MEDIDO con su motivo (salida 0): nadie
   construye imágenes sin pedirlo. Pedida y sin Docker, sale 1 diciendo por qué. Nunca verde sin haber medido.
 - **Nunca se cuelga**: cada paso corre bajo un tope y hay un presupuesto total; el que se pasa sale en rojo con su nombre.
-- **La copia entra a la imagen en una capa, nunca montada**, y el listado privado de reemplazos queda fuera de lo que
-  ve Docker.
+- **La copia entra a la imagen en una capa, nunca montada**.
 - En `suites.json` pide `["docker", "red"]` y corre sola (`exclusive`).
 
 Qué mide caso por caso, las variables y los topes: la cabecera de la prueba. Su ficha, con la duración

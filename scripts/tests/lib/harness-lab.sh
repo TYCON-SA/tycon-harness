@@ -125,7 +125,7 @@ harness_lab_git() { # harness_lab_git <dir> <args…>  — git sin la configurac
 #    (`git maintenance run --auto --detach`, de fondo). Con git 2.55 eso reempaqueta el clon y escribe `.git/info/refs`:
 #    una suite que compara un clon byte a byte antes y después saldría roja de a ratos.
 #    Va por el entorno, que lo hereda todo
-#    git hijo (sources.js pasa el entorno; layer.js borra las GIT_* pero sólo hace checkout, que no lo lanza). Lo mide
+#    git hijo (sources.js pasa el entorno; layer.js borra las GIT_* pero sólo lee, y leer no lo lanza). Lo mide
 #    scripts/tests/harness-lab-git.test.sh.
 harness_lab_no_auto_maintenance() {
   export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0

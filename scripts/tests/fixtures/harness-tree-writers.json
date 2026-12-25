@@ -2,8 +2,9 @@
   "__nota": [
     "Lo que la máquina escribe adentro del árbol del arnés (story 8.13.1, §Cómo funciona «Lo que la máquina escribe adentro",
     "del árbol», AC 4, 5 y 13). Nace en la tanda A con los escritores de HOY; la tanda B sólo redirige a dónde escriben.",
-    "Para la capa (scripts/setup/harness/layer.js): una ruta de la capa que casa con `paths` se escribe si falta y NO entra al",
-    "manifiesto con hash: nunca es «editada a mano», nunca se pisa ni se borra. `update`, `rollback` y `uninstall` tampoco.",
+    "🔴 No borrar: una máquina con la capa interna registrada y una versión de antes la actualiza con SU programa, que lee",
+    "este archivo del árbol ya actualizado para volver a apilar la capa. Sin él, vuelve atrás y no se actualiza nunca más.",
+    "Hoy no lo lee ningún otro código (ver scripts/setup/harness/layer.js).",
     "Cada escritor: `who` (quién), `writes` (qué), `paths` (patrones desde la raíz del árbol; `*` dentro de una carpeta, `**` a",
     "cualquier profundidad), `tracked` (si hoy esas rutas se versionan en el interno), `today` (dónde escribe hoy), `public`",
     "(dónde escribe en `source: public`) y `code` (dónde está el escritor, verificado en el repo el 2026-10-06).",

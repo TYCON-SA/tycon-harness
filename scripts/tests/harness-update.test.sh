@@ -44,9 +44,12 @@
 #        frena, nombrado, y uno que ya es del público no frena las versiones siguientes.
 #   T8B · olvidada por un arranque al día, la versión siguiente entra igual (el pisado intacto no es un cambio de la
 #        persona; el editado a mano, sí); un layer.json ilegible frena y dice cómo seguir.
-#   T8R · `rollback` con la capa registrada deja la versión de antes con el árbol limpio, y `update` anda después.
+#   T8R · `rollback` con la capa registrada deja la versión de antes con el árbol limpio, y `update` anda después;
+#        ni ella ni la vuelta atrás automática pisan un agregado editado a mano.
+#   T8I · `install` sin opciones también la olvida, y `uninstall` anda con la capa registrada.
+#   T8G · un pisado que no se pudo mirar o devolver al público se dice en pantalla.
 #
-# Uso: bash scripts/tests/harness-update.test.sh [--only T3|T4|T6|GBH|T7|REG|CA|K1|T32|T37|T38|T35|S16|S16B|T8|T8B|T8R]
+# Uso: bash scripts/tests/harness-update.test.sh [--only T3|T4|T6|GBH|T7|REG|CA|K1|T32|T37|T38|T35|S16|S16B|T8|T8B|T8R|T8I|T8G]
 #   CA · un update que sólo re-registra la versión no corre la salud ni
 #        refresca la copia fija; `doctor` dice cuándo se refresca de verdad (versión nueva con salud en verde, o install).
 #   S16 · un `update` aplicado dice dónde quedó la copia de antes y cómo volver.
@@ -1136,7 +1139,6 @@ if suite_part 4 && corre T8B; then
   SALIDA="$(harness update 2>&1)"; RC=$?
   [ "$RC" = 2 ] && [ "$(cat "$LAB_TREE/README.md")" = '# README editado a mano' ] && case "$SALIDA" in *"README.md"*) true ;; *) false ;; esac \
     && ok "T8B un pisado editado a mano frena como cualquier cambio local, sin pisarlo" || mal "T8B pisado editado (rc $RC): $SALIDA"
-  harness_lab_git "$LAB_TREE" checkout -q -- README.md
   # un layer.json que no se puede leer: no se sabe qué editó la persona; frena y dice cómo seguir, y doctor no se pone rojo
   printf '{' > "$(MECH)/layer.json"
   SALIDA="$(harness update 2>&1)"; RC=$?
@@ -1144,6 +1146,11 @@ if suite_part 4 && corre T8B; then
   SALIDA="$(harness doctor 2>&1)"; RC=$?
   [ "$RC" = 0 ] && case "$SALIDA" in *"! el manifiesto de la capa interna no se puede leer"*) true ;; *) false ;; esac && ok "T8B …y doctor lo da como aviso" || mal "T8B doctor con layer.json ilegible (rc $RC): $SALIDA"
   mv "$(MECH)/layer.json" "$BASE/layer-roto.json"
+  # sin el manifiesto, el pisado que sigue puesto es un cambio de la persona: frena y lo nombra, no lo pisa
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && [ "$(cat "$LAB_TREE/README.md")" = '# README editado a mano' ] && case "$SALIDA" in *"README.md"*) true ;; *) false ;; esac \
+    && ok "T8B …movido con un pisado todavía puesto: 2 y nombra ese archivo" || mal "T8B sin layer.json y con el pisado (rc $RC): $SALIDA"
+  harness_lab_git "$LAB_TREE" checkout -q -- README.md
   SALIDA="$(harness update 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(version_de)" = 2026.10.06.3 ] && ok "T8B …movido a otra carpeta, la versión entra" || mal "T8B sin layer.json (rc $RC, versión $(version_de)): $SALIDA"
 fi
@@ -1175,6 +1182,83 @@ if suite_part 4 && corre T8R; then
   SALIDA="$(harness rollback 2>&1)"; RC=$?
   [ "$RC" = 2 ] && [ "$(cat "$LAB_TREE/tasks/plan.md")" = '# plan editado a mano' ] && case "$SALIDA" in *"no vuelvo nada atrás"*"tasks/plan.md"*) true ;; *) false ;; esac \
     && ok "T8R rollback no pisa un agregado editado a mano que la versión de antes sigue: 2 y lo nombra" || mal "T8R rollback con agregado editado (rc $RC): $SALIDA"
+  # la vuelta atrás AUTOMÁTICA tiene el mismo freno: la versión nueva deja de seguir el agregado, la persona lo edita
+  # mientras corre el aplicador y la versión no queda sana
+  rm -f "$LAB_TREE/tasks/plan.md"
+  mkdir -p "$LAB_AUTHOR_TREE/tasks"; printf 'otro\n' > "$LAB_AUTHOR_TREE/tasks/otro.md"
+  publica 6 tasks/plan.md '# plan público'
+  harness update >/dev/null 2>&1 || mal "T8R update a la 6 falló"
+  rm -f "$LAB_AUTHOR_TREE/tasks/plan.md"; publica 7
+  SALIDA="$(LAB_APPLIER_EDIT=tasks/plan.md LAB_APPLIER_EDIT_TEXT='# editado en el medio' LAB_APPLIER_SUITE_FAIL=1 harness update 2>&1)"; RC=$?
+  [ "$RC" = 1 ] && [ "$(cat "$LAB_TREE/tasks/plan.md")" = '# editado en el medio' ] && case "$SALIDA" in *"NO pudo volver sola"*"tasks/plan.md"*) true ;; *) false ;; esac \
+    && ok "T8R la vuelta atrás automática tampoco pisa un agregado editado: no vuelve y lo nombra" || mal "T8R vuelta atrás automática (rc $RC, versión $(version_de)): $SALIDA"
+  # …ni uno que no se puede leer: sin saber qué dice, no vuelve, y la versión queda marcada
+  rm -f "$LAB_TREE/tasks/plan.md"
+  publica 8 tasks/plan.md '# plan público'
+  harness update --yes >/dev/null 2>&1 || mal "T8R update a la 8 falló"
+  rm -f "$LAB_AUTHOR_TREE/tasks/plan.md"; publica 9
+  find "$LAB_HOME" -name lab-applier-edit.done -exec rm -f {} +
+  SALIDA="$(LAB_APPLIER_EDIT=tasks/plan.md LAB_APPLIER_EDIT_TEXT='# sin permiso de lectura' LAB_APPLIER_EDIT_MODE=000 LAB_APPLIER_SUITE_FAIL=1 harness update 2>&1)"; RC=$?
+  if [ -r "$LAB_TREE/tasks/plan.md" ]; then echo "  — T8R sin medir el agregado ilegible: acá los permisos no quitan la lectura"
+  else
+    [ "$RC" = 1 ] && [ "$(estado "(d.get('failed') or {}).get('reason')")" != None ] && case "$SALIDA" in *"NO pudo volver sola"*"no pude mirar lo que dejó la capa interna"*) true ;; *) false ;; esac \
+      && ok "T8R un agregado que no se puede leer: no vuelve sola, dice por qué y la versión queda marcada" || mal "T8R agregado ilegible (rc $RC, failed $(estado "d.get('failed')")): $SALIDA"
+  fi
+  chmod 644 "$LAB_TREE/tasks/plan.md"
+  # en modo desarrollador el git del clon no se toca: el mismo agregado editado no frena la vuelta atrás
+  SALIDA="$(harness rollback 2>&1)"; RC=$?
+  [ "$RC" = 2 ] || mal "T8R rollback antes del modo desarrollador tenía que frenar (rc $RC): $SALIDA"
+  estado_set "d['mode']='developer'"
+  SALIDA="$(harness rollback 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(cat "$LAB_TREE/tasks/plan.md")" = '# sin permiso de lectura' ] && case "$SALIDA" in *"modo desarrollador"*) true ;; *) false ;; esac \
+    && ok "T8R en modo desarrollador no frena, y el archivo queda como estaba" || mal "T8R rollback en modo desarrollador (rc $RC): $SALIDA"
+fi
+
+# ═══ T8I · LayerGone_PlainInstallForgets_UninstallRuns ═══════════════════════════════════════
+if suite_part 4 && corre T8I; then
+  echo "T8I · install común y uninstall con la capa registrada"
+  publica_lab "$BASE/t8i"
+  capa_quedo
+  SALIDA="$(harness install --yes 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(tiene_capa)" = False ] && case "$SALIDA" in *"$OLVIDO"*) true ;; *) false ;; esac \
+    && ok "T8I install: 0, la olvida y lo dice" || mal "T8I install (rc $RC, capa $(tiene_capa)): $SALIDA"
+  [ -f "$LAB_TREE/tasks/plan.md" ] && [ -f "$(MECH)/layer.json" ] && [ -d "$(MECH)/sources/internal" ] \
+    && ok "T8I …sin borrar nada de lo que dejó" || mal "T8I install borró algo de la capa"
+  capa_quedo
+  SALIDA="$(harness uninstall --yes 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ ! -f "$(ESTADO)" ] && [ -f "$LAB_TREE/tasks/plan.md" ] \
+    && ok "T8I uninstall con la capa registrada: 0, y lo que hay en el árbol queda" || mal "T8I uninstall (rc $RC): $SALIDA"
+fi
+
+# ═══ T8G · LayerOverwrite_NotGivenBack_IsSaidOnScreen ═══════════════════════════════════════
+# Lo que la capa pisó y no se pudo mirar, o no se pudo devolver al público, sale en pantalla y no sólo en el registro.
+if suite_part 4 && corre T8G; then
+  echo "T8G · un pisado que no se pudo devolver se dice"
+  publica_lab "$BASE/t8g"
+  publica 2
+  harness update >/dev/null 2>&1 || mal "T8G update a la 2 falló"
+  capa_quedo
+  REAL_GIT="$(command -v git)"; mkdir -p "$BASE/t8g/bin"
+  cat > "$BASE/t8g/bin/git" <<SH
+#!/bin/sh
+case " \$* " in *" checkout -q -- :(literal)"*) echo "error: lab: archivo trabado" >&2; exit 1 ;; esac
+exec "$REAL_GIT" "\$@"
+SH
+  chmod +x "$BASE/t8g/bin/git"
+  SALIDA="$(PATH="$BASE/t8g/bin:$PATH" harness rollback 2>&1)"; RC=$?
+  case "$SALIDA" in *"no pude devolver al público lo que había pisado (README.md)"*"archivo trabado"*) ok "T8G rollback dice qué archivo no pudo devolver y por qué" ;; *) mal "T8G rollback no lo dice (rc $RC): $SALIDA" ;; esac
+  publica_lab "$BASE/t8g2"
+  capa_quedo
+  publica 2
+  chmod 000 "$LAB_TREE/README.md"
+  if [ -r "$LAB_TREE/README.md" ]; then echo "  — T8G sin medir: acá los permisos no quitan la lectura"
+  else
+    SALIDA="$(harness update 2>&1)"; RC=$?
+    case "$SALIDA" in *"no pude mirar si queda algo de lo que había pisado"*) ok "T8G update dice que no pudo mirar lo pisado" ;; *) mal "T8G update no lo dice (rc $RC): $SALIDA" ;; esac
+  fi
+  chmod 644 "$LAB_TREE/README.md"
+  SALIDA="$(PATH="$BASE/t8g/bin:$PATH" harness update 2>&1)"; RC=$?
+  case "$SALIDA" in *"no pude devolver al público lo que había pisado (README.md)"*"archivo trabado"*) ok "T8G update también dice qué archivo no pudo devolver" ;; *) mal "T8G update no lo dice (rc $RC): $SALIDA" ;; esac
 fi
 
 # ═══ T39L · StartupUpdate_Detached_KilledMidway_NextStartTakesOverAndUpdates_NoInteractiveLogin ══

@@ -760,6 +760,9 @@ for caso in roto fuera; do
   JSON="$(harness doctor --json 2>/dev/null)"; RC=$?
   [ "$RC" = 0 ] && [ "$(printf '%s' "$JSON" | jtxt "any('manifiesto de la capa interna no se puede leer' in t for t in d['warn'])")" = True ] && ok "T6 manifiesto $caso: aviso y 0" || mal "T6 manifiesto $caso (rc $RC): $(printf '%s' "$JSON" | jtxt "d['warn']+d['fail']")"
 done
+# el comando `layer` ya no está
+SALIDA="$(harness layer --check 2>&1)"; RC=$?
+[ "$RC" = 2 ] && case "$SALIDA" in *"subcomando desconocido"*) true ;; *) false ;; esac && ok "T6 harness.js layer: 2, subcomando desconocido" || mal "T6 harness.js layer (rc $RC): $SALIDA"
 
 # ── T79 · doctor nombra el freno antes de publicar ──────────────────────────────────
 # El freno antes de publicar es lo único que hay entre un nombre real y el repo público, y doctor tiene que decir de él: si
