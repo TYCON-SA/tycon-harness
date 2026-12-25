@@ -282,16 +282,16 @@ PY
   sed -i.bak "s#metrics/runs.js#metrics/$CORRIDAS.js#" "$H/Library/LaunchAgents/lab.legacy-names.loaded.plist"
   o3="$( ( fake_home_create "$H" && unset LAUNCHCTL_BIN && env PATH="$T/bin:$PATH" TYCON_LEGACY_NAMES_MAP="$T/renames.json" node "$LIB_JS" --migrate-machine --guides "$G" --skills "$S" ) 2>&1)"
   [ ! -s "$T/launchctl.log" ] && ok "T26 con una HOME que no es la real y sin launchctl de prueba, no llama a launchd" || mal "T26 llamó a launchctl: $(cat "$T/launchctl.log") / $o3"
-  # el instalador real la llama y suma RENAMED al reporte (HOME de juguete, arnés del repo, mapa de laboratorio). El aviso
-  # de rutas que faltan nace apagado: se prende para que el instalador tenga un hook canónico que no debe duplicar
+  # el instalador real la llama y suma RENAMED al reporte (HOME de juguete, arnés del repo, mapa de laboratorio). El que tapa
+  # los secretos va siempre: es el hook canónico que el instalador no debe duplicar
   H2="$T/casa-inst"; mkdir -p "$H2/.claude"; ln -s "$SKILLS_REPO" "$H2/.claude/agent-skills"
-  MISS="$RAIZ/scripts/hooks/missing-path-notice.js"
-  mapa "$T/inst-map.json" "[{\"kind\":\"file\",\"old\":\"scripts/hooks/$CORRIDAS-lab.js\",\"new\":\"scripts/hooks/missing-path-notice.js\",\"batch\":\"lab\",\"callers\":[\"machine\"]}]"
+  MISS="$RAIZ/scripts/hooks/cover-secrets.js"
+  mapa "$T/inst-map.json" "[{\"kind\":\"file\",\"old\":\"scripts/hooks/$CORRIDAS-lab.js\",\"new\":\"scripts/hooks/cover-secrets.js\",\"batch\":\"lab\",\"callers\":[\"machine\"]}]"
   printf '{ "hooks": { "PostToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "node \\"%s\\"" } ] } ] } }\n' "$RAIZ/scripts/hooks/$CORRIDAS-lab.js" > "$H2/.claude/settings.json"
   inst="$( ( fake_home_create "$H2" --installer && env TYCON_LEGACY_NAMES_MAP="$T/inst-map.json" TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 \
       TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_GIT_HOOKS=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_THREAD_RESCUE=1 TYCON_NO_COLLECT_FINDINGS=1 \
       TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1 TYCON_THIRD_PARTY=0 \
-      TYCON_MISSING_PATH_NOTICE=1 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 bash "$RAIZ/scripts/install-tycon-hooks.sh" ) 2>/dev/null)"
+      TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 bash "$RAIZ/scripts/install-tycon-hooks.sh" ) 2>/dev/null)"
   n_old="$(grep -c "$CORRIDAS-lab.js" "$H2/.claude/settings.json")"; n_new="$(grep -c "\"$MISS\\\\\"" "$H2/.claude/settings.json")"
   if grep -q 'reescrib' <<<"$inst" && [ "$n_old" = 0 ] && [ "$n_new" = 1 ]; then ok "T26 el instalador real llama a la migración: la ruta vieja pasa a la nueva, sin duplicar el hook canónico"
   else mal "T26 instalador: viejas=$n_old nuevas=$n_new salida: $(grep -i 'renam\|reescrib' <<<"$inst" | head -3)"; fi
@@ -408,7 +408,7 @@ elif corre T27; then
   # 2 · el renombre de laboratorio: un hook que llama la máquina, un control del hook global de git y una lib que
   #     llama agent-skills. Cada uno con su reemplazo generado, su entrada en el mapa y sus llamadores al día.
   W="$T/work"; git clone -q "$T/remote.git" "$W"
-  OLD_HOOK="scripts/hooks/missing-path-notice.js";    NEW_HOOK="scripts/hooks/missing-path-lab-notice.js"
+  OLD_HOOK="scripts/hooks/cover-secrets.js";          NEW_HOOK="scripts/hooks/cover-secrets-lab.js"
   OLD_GIT="scripts/production/lint-production-json.js"; NEW_GIT="scripts/production/lint-production-json-lab.js"
   # la lib que llama agent-skills: la real es guard-record.js y su nombre anterior es un reemplazo; el
   # laboratorio la vuelve a renombrar y lleva los DOS nombres anteriores al nuevo (agent-skills sigue llamando el más
@@ -432,7 +432,7 @@ PY
   ( cd "$W" && node scripts/lib/legacy-names.js --write-shims ) >/dev/null
   # los llamadores del mismo repo, al nombre nuevo (como lo haría el renombre)
   # (el nombre del hook vive en la lista única que lee el instalador, no en su texto)
-  sed -i.bak "s#@tcg:missing-path-notice.js#@tcg:missing-path-lab-notice.js#" "$W/scripts/setup/hooks-list.json"
+  sed -i.bak "s#@tcg:cover-secrets.js#@tcg:cover-secrets-lab.js#" "$W/scripts/setup/hooks-list.json"
   sed -i.bak "s#$OLD_GIT#$NEW_GIT#" "$W/scripts/hooks/git-pre-commit-global.sh"
   grep -rl "guard-record.js" "$W/scripts" --include='*.js' | grep -v "/$OLD_LIB\$" | grep -v '/tests/' | while read -r f; do sed -i.bak "s#guard-record.js#guard-record-lab.js#g" "$f"; done
   find "$W" -name '*.bak' -delete
@@ -445,14 +445,17 @@ PY
   GH="$H/.claude/tycon-claude-guides"
   # TF_BUILD vacío: en Azure el reemplazo escribe el warning de la corrida en stderr, y T27 compara la salida del hook viejo
   # con la del nuevo (sin esto, daría rojo sólo en el nocturno). Una máquina del equipo no corre con TF_BUILD.
-  INST_ENV=(TF_BUILD= TYCON_MISSING_PATH_NOTICE=1 TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_THREAD_RESCUE=1
+  # el valor que cover-secrets tiene que tapar: llega en una variable con TOKEN en el nombre
+  LAB_VALOR='valor-inventado-del-laboratorio-4321'
+  INST_ENV=(TF_BUILD= LAB_LEGACY_TOKEN="$LAB_VALOR" TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_THREAD_RESCUE=1
     TYCON_NO_COLLECT_FINDINGS=1 TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1
     TYCON_THIRD_PARTY=0 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 TYCON_GIT_HOOKS_DIR="$H/.git-hooks" TYCON_GUIDES_DIR="$GH")
   en_casa() { ( fake_home_create "$H" --installer && unset TYCON_SKILLS_DIR && env "${INST_ENV[@]}" "$@" ); }
   en_casa bash "$GH/scripts/install-tycon-hooks.sh" >/dev/null 2>&1
   cmd_del_hook() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(next(h["command"] for ev in s["hooks"].values() for g in ev for h in g["hooks"] if sys.argv[2] in h["command"]))' "$H/.claude/settings.json" "$1" 2>/dev/null; }
-  ENTRADA='{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls /no/such/lab-legacy-path"},"tool_response":{"stdout":"","stderr":"ls: /no/such/lab-legacy-path: No such file or directory","interrupted":false}}'
-  C_OLD="$(cmd_del_hook missing-path-notice.js)"
+  # el comando imprime el valor de un secreto de la máquina (LAB_LEGACY_TOKEN, en INST_ENV): el hook lo tapa
+  ENTRADA='{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"echo lab-legacy"},"tool_response":{"stdout":"lab-legacy valor-inventado-del-laboratorio-4321","stderr":"","interrupted":false}}'
+  C_OLD="$(cmd_del_hook cover-secrets.js)"
   [ -n "$C_OLD" ] && ok "T27 antes: settings.json registra el hook con su nombre viejo" || mal "T27 antes: no encontré el hook viejo en settings.json"
   # un repo de producto de juguete, para commitear con el hook global de git
   P="$T/producto"; git init -q -b main "$P"; mkdir -p "$P/.tycon"
@@ -465,17 +468,17 @@ PY
   G0 "$GH" pull -q --ff-only
   s_old="$(printf '%s' "$ENTRADA" | en_casa bash -c "$C_OLD" 2>&1; echo "rc=$?")"
   s_new="$(printf '%s' "$ENTRADA" | en_casa node "$GH/$NEW_HOOK" 2>&1; echo "rc=$?")"
-  # el aviso de ruta inexistente sale por stderr con código 2 (así lo muestra la herramienta): se compara todo, y tiene que haber aviso
-  [ "$s_old" = "$s_new" ] && grep -q 'lab-legacy-path' <<<"$s_old" && ok "T27 entre el pull y el instalador: el hook con la ruta vieja corre igual que el nuevo (mismo aviso, mismo código)" \
+  # el secreto sale tapado en la salida nueva que devuelve el hook: se compara todo, y tiene que haber tapado
+  [ "$s_old" = "$s_new" ] && grep -q 'tapado' <<<"$s_old" && ! grep -q 'valor-inventado-del-laboratorio' <<<"$s_old" && ok "T27 entre el pull y el instalador: el hook con la ruta vieja corre igual que el nuevo (mismo tapado, mismo código)" \
     || mal "T27 entre pull e instalador: viejo «${s_old}» vs nuevo «${s_new}»"
   rc="$(commit_malo)"
   [ "$rc" != 0 ] && ok "T27 entre el pull y el instalador: el control del hook global (copia vieja) corrió y rechazó el catálogo malo" \
     || mal "T27 el hook global viejo no corrió el control (el commit se creó)"
   # 5 · la línea de arranque completa (pull + pull + instalador), como la corre la sesión
   en_casa bash -c "cd \"$GH\" && git pull --ff-only --autostash --quiet 2>/dev/null || true; cd \"$SKILLS_REPO\" && true; bash \"$GH/scripts/install-tycon-hooks.sh\" 2>/dev/null || true" > "$T/arranque.out"
-  C_NEW="$(cmd_del_hook missing-path-lab-notice.js)"
-  if [ -n "$C_NEW" ] && [ -z "$(cmd_del_hook missing-path-notice.js)" ]; then ok "T27 después del arranque: settings.json apunta al nombre nuevo y el viejo no quedó"
-  else mal "T27 después del arranque: nuevo «${C_NEW}» / viejo «$(cmd_del_hook missing-path-notice.js)»"; fi
+  C_NEW="$(cmd_del_hook cover-secrets-lab.js)"
+  if [ -n "$C_NEW" ] && [ -z "$(cmd_del_hook cover-secrets.js)" ]; then ok "T27 después del arranque: settings.json apunta al nombre nuevo y el viejo no quedó"
+  else mal "T27 después del arranque: nuevo «${C_NEW}» / viejo «$(cmd_del_hook cover-secrets.js)»"; fi
   s_after="$(printf '%s' "$ENTRADA" | en_casa bash -c "$C_NEW" 2>&1; echo "rc=$?")"
   [ "$s_after" = "$s_new" ] && ok "T27 después del arranque: el hook corrió (misma salida que el nuevo)" || mal "T27 después: «${s_after}»"
   git -C "$P" reset -q

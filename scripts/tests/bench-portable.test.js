@@ -15,8 +15,7 @@
  *     Windows», sale 2 y no imprime ningún verde;
  *   · la línea de base se escribe y se compara igual (sobre un banco de juguete: el banco entero se compara a mano);
  *   · el marcador de `live-fire.js` es un guion de Node, no un `.sh`;
- *   · las tres formas de una ruta de Windows, y que `missing-path-notice.js` no le pide la carpeta de usuario a la
- *     variable `HOME` (con un testigo sobre el entorno del proceso, no leyendo el fuente);
+ *   · las tres formas de una ruta de Windows;
  *   · un caso que no se pudo medir vuelve «no medido», y el auditor de vacuidad no lo cuenta como «prueba algo»;
  *   · fuera de Windows el gancho no cuelga de quien corre el banco (la ventana de permiso mira los procesos de arriba, y
  *     la CI no tiene una sesión arriba), y el corte por tiempo lo mata con sus hijos.
@@ -37,7 +36,6 @@ const { spawnSync } = require('child_process');
 const REPO = path.resolve(__dirname, '..', '..');
 const RUNNER = path.join(REPO, 'scripts', 'controls-bench', 'runner.js');
 const LIVE_FIRE = path.join(REPO, 'scripts', 'controls-bench', 'live-fire.js');
-const NOTICE = path.join(REPO, 'scripts', 'hooks', 'missing-path-notice.js');
 const VACUITY = path.join(REPO, 'scripts', 'controls-bench', 'vacuity-audit.js');
 const { findGitBash, ENV_VAR } = require('../lib/git-bash.js');
 const runner = require(RUNNER);
@@ -911,46 +909,6 @@ test('T19f LiveFire_MarkerIsNode — el marcador de live-fire.js es un guion de 
     assert.strictEqual(r.stdout, '', `${file}: no imprime nada`);
     assert.ok(fs.existsSync(path.join(dir, file)));
   }
-});
-
-test('T19g MissingPathNotice_UserFolderFromOsHomedir — el aviso de ruta inexistente no le pide la carpeta de usuario a la variable HOME', () => {
-  // Qué mide y qué no (T22). El hook, como hook, no usa la carpeta de usuario: un caso del banco con
-  // HOME vacía no distingue nada (pasa igual con el código de antes) y por eso no existe. El único lugar que la pide
-  // es el modo `--measure`, y ahí el valor tampoco llega a usarse (sólo juzga rutas absolutas): el cambio es de
-  // higiene. Lo que SÍ se puede medir es de dónde la pide: se corre ese modo con un testigo que anota cada lectura de
-  // `HOME` por el entorno del proceso —con cualquier forma de escribirla—. `os.homedir()` no pasa por ahí.
-  const dir = tempDir('tycon-notice-');
-  const log = path.join(dir, 'log.jsonl');
-  const reads = path.join(dir, 'home-reads.log');
-  const witness = path.join(dir, 'witness.js');
-  fs.writeFileSync(witness, [
-    "'use strict';",
-    "const fs = require('fs');",
-    'process.env = new Proxy(process.env, {',
-    `  get(target, key) { if (key === 'HOME') fs.appendFileSync(${JSON.stringify(reads)}, 'read\\n'); return target[key]; },`,
-    '});',
-    '',
-  ].join('\n'));
-  // una ruta absoluta fuera de las carpetas temporales (ésas el modo las descarta antes de juzgar)
-  fs.writeFileSync(log, `${JSON.stringify({ tool: 'Bash', summary: 'cat /carpeta-que-no-existe-tycon/no-existe.txt' })}\n`);
-  const measure = (script, env) => spawnSync(process.execPath, ['-r', witness, script, '--measure', log], { encoding: 'utf8', env });
-  const r = measure(NOTICE, process.env);
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /comandos Bash: 1/);
-  assert.match(r.stdout, /^evaluables: 1$/m, 'la línea del registro llegó a juzgarse: el lugar que pedía la carpeta se ejecutó');
-  assert.ok(!fs.existsSync(reads), 'no leyó HOME del entorno');
-  // el control del rojo: la misma corrida sobre una copia que la pide como antes deja la lectura anotada
-  const old = path.join(dir, 'as-before.js');
-  const source = fs.readFileSync(NOTICE, 'utf8');
-  const call = 'missing(abs, os.homedir(), true)';
-  assert.ok(source.includes(call), 'la carpeta de usuario sale de os.homedir()');
-  fs.writeFileSync(old, source.replace(call, "missing(abs, process.env['HOME'], true)"));
-  assert.strictEqual(measure(old, process.env).status, 0);
-  assert.ok(fs.existsSync(reads), 'el testigo ve la lectura cuando existe: la prueba puede fallar');
-  // y sin HOME en el entorno (como en Windows) el modo corre igual
-  const env = { ...process.env };
-  delete env.HOME;
-  assert.strictEqual(measure(NOTICE, env).status, 0);
 });
 
 // T19h · el caso: con `ln -s` 53 casos GIT-C4 dan «NO bloqueó» en Windows y 0

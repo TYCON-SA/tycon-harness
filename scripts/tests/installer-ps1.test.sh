@@ -80,14 +80,10 @@ no() { suite_check; TOTAL=$((TOTAL+1)); FAILURES=$((FAILURES+1)); REDS="$REDS �
 brief() { tail -2 "$1" 2>/dev/null | sed $'s/\x1b\\[[0-9;]*m//g' | tr '\n' ' ' | cut -c1-"${2:-300}"; }   # <archivo> [largo]: el final de una salida, en un renglón y sin colores
 
 # ── el clon de laboratorio: el repo único (scripts/ + skills/ y agents/ de juguete en la raíz) ─────────────────
-# De integrations/ sólo los query-notice.js de cada conector: sin ellos el refresco de la lista de proyectos no tiene
-# quién lo haga (AC 36). Los manifiestos no: con ellos el instalador sumaría los ganchos de cada integración.
+# Sin integrations/: con sus manifiestos el instalador sumaría los ganchos de cada integración.
 CLONE="$T/clone"; mkdir -p "$CLONE/agents" "$CLONE/skills/tycon-pipeline"
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/copy-tree.sh"   # de esta suite: $ROOT puede ser otro clon
 copy_scripts "$ROOT" "$CLONE"; cp -Rp "$ROOT/claude-md-blocks" "$CLONE/"
-for f in "$ROOT"/integrations/*/scripts/query-notice.js; do
-  d="$CLONE/${f#"$ROOT"/}"; mkdir -p "$(dirname "$d")"; cp -p "$f" "$d"
-done
 [ -f "$CLONE/scripts/install-tycon-hooks.ps1" ] || { echo "❌ installer-ps1: no pude armar el clon de laboratorio"; exit 1; }
 printf '# skill de juguete\n' > "$CLONE/skills/tycon-pipeline/SKILL.md"
 printf '# revisor de juguete\n' > "$CLONE/agents/lab-reviewer.md"
@@ -746,8 +742,8 @@ MISSING_CONTROLS=(
   "SessionStart|startup|resume|clear|dependencies-notice.js" "SessionStart|startup|resume|clear|lane-llm-notice.js"
 )
 DUPLICATES=("PostToolUse|Write|tycon-ado-story-wi/scripts/on-story-create.js" "PostToolUse|Write|tycon-story-followup-link/scripts/on-story-create.js")
-EXCLUDED_ON_WINDOWS=("SessionStart|startup|resume|clear|telegram-zombie-sweep.sh" "PostToolUse|Bash|PowerShell|missing-path-notice.js")
-OFF_BY_DEFAULT=("PostToolUse|Bash|PowerShell|failed-query-notice.js")
+EXCLUDED_ON_WINDOWS=("SessionStart|startup|resume|clear|telegram-zombie-sweep.sh")
+OFF_BY_DEFAULT=("Stop||wait-notice.js" "UserPromptSubmit||wait-notice.js" "SessionEnd||wait-notice.js")
 # lanzado por un harness.js actual: el candado tomado Y el aviso de que la salud que lo va a juzgar
 # sabe revisar un .sh con el bash de Git (sin el aviso, el .ps1 deja los .sh para la corrida siguiente: sección u), y los
 # eventos de hook que esa salud entiende (sin ellos, los de eventos nuevos no van al informe: sección u)
@@ -986,11 +982,11 @@ rm -f "$HT/.claude/tycon.json"
 back_to_factory "la configuración rota, ya arreglada"
 # el opt-in que nace apagado: sólo con su variable en 1, y se saca al volver a lo de fábrica
 HG="$(new_home off-by-default)"; SG="$HG/.claude/settings.json"
-installer "$HG" "${HELD[@]}" TYCON_FAILED_QUERY_NOTICE=1 > "$T/g1.out" 2>&1; RC=$?
+installer "$HG" "${HELD[@]}" TYCON_WAIT_NOTICE=1 > "$T/g1.out" 2>&1; RC=$?
 BAD="$(wrong_counts "$SG" 1 "${OFF_BY_DEFAULT[@]}")"
 installer "$HG" "${HELD[@]}" > "$T/g2.out" 2>&1; RC2=$?
 BAD2="$(wrong_counts "$SG" 0 "${OFF_BY_DEFAULT[@]}")"
-if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ -z "$BAD" ] && [ -z "$BAD2" ]; then ok "(p) T92 el opt-in que nace apagado: con TYCON_FAILED_QUERY_NOTICE=1 se registra, y sin la variable se saca"
+if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ -z "$BAD" ] && [ -z "$BAD2" ]; then ok "(p) T92 el opt-in que nace apagado: con TYCON_WAIT_NOTICE=1 se registra, y sin la variable se saca"
 else no "(p) T92 el opt-in que nace apagado (rc $RC y $RC2): con la variable:${BAD:- bien}; sin la variable:${BAD2:- bien}"; fi
 
 # ── (q) T93 · Ps1_CrlfScriptNotRegistered_MissingScriptNamed ────────────────────────────────────────────────────
@@ -1470,7 +1466,7 @@ if [ "$RC" -eq 0 ] && [ "$R" = ok ] && [ "$(hhash "$HI")" = "$V1" ]; then ok "(v
 else no "(v) T26 instalado (rc $RC): ${R} · $(brief "$T/v2.out" 200)"; fi
 # T69 · con una herramienta de horas elegida y sus filas en la tabla de nombres de tools, el plan predice el bloque igual
 # que lo escribe el sync: instalado, «keep» (no «update» por el lugar de las filas sin expandir)
-# el clon ya trae integrations/ (los query-notice.js): se copia su CONTENIDO, no la carpeta adentro de la que ya está
+# integrations/ del repo, copiada por su CONTENIDO: si el clon ya la trae, no queda la carpeta adentro de la que ya está
 CINT="$T/clone-int"; copy_tree "$CLONE" "$CINT"; mkdir -p "$CINT/integrations"; cp -R "$ROOT/integrations/." "$CINT/integrations/"
 TT_ONE="$(node -e 'const I=require(process.argv[1]);const ms=I.listManifests({dir:process.argv[2]}).manifests.filter((m)=>m.kind==="timeTracking"&&require("fs").existsSync(process.argv[2]+"/"+m.name+"/tool-names.md"));console.log(ms.length?ms[0].name:"")' "$ROOT/scripts/lib/integrations.js" "$ROOT/integrations")"
 HT="$(new_home plan-time)"
@@ -1670,18 +1666,6 @@ PS
 w4_defects_section() {
   local W="$T/w4" h rc
   mkdir -p "$W"
-  # (x4) el refresco de fondo (la lista de proyectos de Azure DevOps) con una carpeta de usuario con espacio y
-  # acento: la ruta del guion llega entera. 🔴 Start-Process con un arreglo junta los argumentos con
-  # espacios sin comillas (la ruta se parte en dos); y -WindowStyle, fuera de Windows, corta el instalador.
-  h="$(new_home 'w4 espacio acentó')"; mkdir -p "$h/.claude" "$W/bin-az"; make_link "$CLONE" "$h/.claude/tycon-claude-guides"
-  printf '#!/bin/sh\n# az de mentira: sólo la lista de proyectos\ncase "$*" in *"project list"*) echo %s ;; *) exit 1 ;; esac\n' "'[{\"name\":\"Lab\"}]'" > "$W/bin-az/az"; chmod +x "$W/bin-az/az"; exes "$W/bin-az/az"
-  PS1_ENTRY="$h/.claude/tycon-claude-guides/scripts/install-tycon-hooks.ps1" installer "$h" "PATH=$T_PATH/w4/bin-az:$T_PATH/bin:$PATH" TYCON_NO_AZ_PROJECTS_REFRESH=0 TYCON_ADO_ORG=https://dev.azure.com/acme -- > "$W/x4.out" 2>&1; rc=$?
-  # el refresco corre de fondo: con la máquina cargada (la suite entera en CI) tarda más de 15 s; se espera hasta 60 s y
-  # se sigue apenas aparece la lista
-  local cache="$h/.claude/.tycon-pipeline/az-projects.json" i=0
-  while [ ! -s "$cache" ] && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i+1)); done
-  if [ "$rc" -eq 0 ] && grep -q '"Lab"' "$cache" 2>/dev/null; then ok "(x) AC 36 · una carpeta de usuario con espacio y acento: el refresco de fondo recibe la ruta entera y deja la lista de proyectos"
-  else no "(x) AC 36 · refresco de fondo con espacio y acento (rc $rc): $([ -s "$cache" ] && echo 'la lista salió sin el proyecto' || echo 'no dejó la lista') · $(grep -F 'failed-query-notice' "$NODE_CALLS" | tail -1 | cut -c1-200) · $(brief "$W/x4.out" 200)"; fi
   # (x4b) la subida de corridas al buzón: sin ella, las corridas de una
   # máquina Windows no llegan al buzón ni al tablero. Como en Mac: de fondo (no frena el arranque), con la
   # ventana oculta y su registro agregado (`--log`). Con la carpeta de usuario con espacio y acento, la ruta llega
@@ -1696,16 +1680,16 @@ w4_defects_section() {
   if [ "$rc" -eq 0 ] && grep -q 'sin_config' "$up" 2>/dev/null && grep -qF "upload-runs.js --budget-ms 90000 --log $up" "$NODE_CALLS"; then
     ok "(x) la subida de ejecuciones al buzón: el arranque de Windows la lanza de fondo, con la ruta entera, y deja su registro"
   else no "(x) la subida de ejecuciones al buzón (rc $rc): $([ -f "$up" ] && echo "registro: $(head -c 160 "$up")" || echo 'no quedó registro') · $(grep -F 'upload-runs' "$NODE_CALLS" | tail -1 | cut -c1-200) · $(brief "$W/x4b.out" 200)"; fi
-  # (x4c) con Claude Code, en una máquina que ya vive en la casa propia (~/.tycon/state), el registro de la subida y la
-  # lista de proyectos de Azure van a la carpeta del estado, donde los leen los guiones (la regla de tycon-home.js), como
-  # en el .sh. 🔴 Si el .ps1 fija el estado en la carpeta de Claude Code, quedan donde nadie los lee.
+  # (x4c) con Claude Code, en una máquina que ya vive en la casa propia (~/.tycon/state), el registro de la subida va a
+  # la carpeta del estado, donde lo leen los guiones (la regla de tycon-home.js), como en el .sh. 🔴 Si el .ps1 fija el
+  # estado en la carpeta de Claude Code, queda donde nadie lo lee.
   h="$(new_home 'w4 casa propia')"; mkdir -p "$h/.claude" "$h/.tycon/state"; make_link "$CLONE" "$h/.claude/tycon-claude-guides"
   printf '{ "integrations": { "mailbox": true } }\n' > "$h/.claude/tycon.json"
-  PS1_ENTRY="$h/.claude/tycon-claude-guides/scripts/install-tycon-hooks.ps1" installer "$h" "PATH=$T_PATH/w4/bin-az:$T_PATH/bin:$PATH" TYCON_MAILBOX=1 TYCON_NO_UPLOAD_RUNS=0 TYCON_MAILBOX_JSON="$W/no-esta.json" TYCON_NO_AZ_PROJECTS_REFRESH=0 TYCON_ADO_ORG=https://dev.azure.com/acme -- > "$W/x4c.out" 2>&1; rc=$?
-  up="$h/.tycon/state/upload-runs.log"; cache="$h/.tycon/state/az-projects.json"; i=0
-  while { ! grep -q 'sin_config' "$up" 2>/dev/null || [ ! -s "$cache" ]; } && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i+1)); done
-  if [ "$rc" -eq 0 ] && grep -q 'sin_config' "$up" 2>/dev/null && grep -q '"Lab"' "$cache" 2>/dev/null && [ ! -e "$h/.claude/.tycon-pipeline/upload-runs.log" ] && [ ! -e "$h/.claude/.tycon-pipeline/az-projects.json" ]; then
-    ok "(x) con Claude Code y la casa propia, la subida y la lista de proyectos de Azure van a la carpeta del estado"
+  PS1_ENTRY="$h/.claude/tycon-claude-guides/scripts/install-tycon-hooks.ps1" installer "$h" TYCON_MAILBOX=1 TYCON_NO_UPLOAD_RUNS=0 TYCON_MAILBOX_JSON="$W/no-esta.json" -- > "$W/x4c.out" 2>&1; rc=$?
+  up="$h/.tycon/state/upload-runs.log"; i=0
+  while ! grep -q 'sin_config' "$up" 2>/dev/null && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i+1)); done
+  if [ "$rc" -eq 0 ] && grep -q 'sin_config' "$up" 2>/dev/null && [ ! -e "$h/.claude/.tycon-pipeline/upload-runs.log" ]; then
+    ok "(x) con Claude Code y la casa propia, la subida va a la carpeta del estado"
   else no "(x) casa propia con Claude Code (rc $rc): en el estado $(ls -A "$h/.tycon/state" 2>/dev/null | tr '\n' ' ') · en la de Claude Code $(ls -A "$h/.claude/.tycon-pipeline" 2>/dev/null | tr '\n' ' ') · $(brief "$W/x4c.out" 200)"; fi
   # (x4d) la recolección de hallazgos, como en el .sh: de fondo, en la misma tanda que la subida y ANTES que ella (lo de
   # hoy sube hoy), con su registro agregado. En el laboratorio la recolección dice en su registro por qué no junta nada
