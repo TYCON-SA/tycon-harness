@@ -13,9 +13,9 @@
 //   · `isSafeLayerPath`: una ruta que llega de un archivo nunca sale del árbol (la usa también team.js).
 // Nada de acá escribe.
 //
-// 🔴 `scripts/tests/fixtures/harness-tree-writers.json` no lo lee este archivo y no se puede borrar: una máquina con la capa
-// registrada y otra versión instalada se actualiza con el programa de ESA versión, que lo lee del árbol ya actualizado
-// para apilar. Sin él, esa actualización se deshace y la máquina queda trabada.
+// 🔴 `fixtures/harness-tree-writers.json`, de las pruebas, no lo lee este archivo y no se puede borrar: una máquina con la
+// capa registrada y otra versión instalada se actualiza con el programa de ESA versión, que lo lee del árbol ya
+// actualizado para apilar. Sin él, esa actualización se deshace y la máquina queda trabada.
 
 const crypto = require('crypto');
 const fs = require('fs');
