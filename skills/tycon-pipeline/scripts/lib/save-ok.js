@@ -764,6 +764,31 @@ const ultimas = (texto, max = 1200) => {
 };
 
 /**
+ * En Windows el árbol de procesos no une a git con el bash del gancho: el proceso del medio ya terminó. Se lo reconoce por
+ * `marca`, el nombre del índice de esta vez, que todo el gancho hereda en GIT_INDEX_FILE; con cada bash que la tiene va su
+ * grupo (los programas que lanzó), y con cada uno su árbol. Hasta tres cortes: uno puede lanzar otro mientras se corta.
+ * El guion cierra con «fin» sólo si pudo leer el entorno de un proceso (el suyo): sin eso, o con un renglón que no es un
+ * número, no se corta nada. Devuelve '' si cortó y ya no queda nada, o lo que hay que decir. `bash` y `correr` se inyectan en las pruebas.
+ */
+const PIDS_CON_LA_MARCA = `PATH=/usr/bin:$PATH; grupos=' '
+for f in $(grep -lszF -- "$1" /proc/[0-9]*/environ); do read -r g < "$(dirname "$f")/pgid" && [ "$g" -gt 1 ] && grupos="$grupos$g "; done
+for p in /proc/[0-9]*; do read -r g < "$p/pgid" && case "$grupos" in *" $g "*) cat "$p/winpid" ;; esac; done
+grep -qzF = "/proc/$$/environ" && echo fin`;
+function cortarBashDelGancho(marca, { bash, correr } = {}) {
+  const sh = bash || require(path.join(RAIZ, 'scripts', 'lib', 'git-bash.js')).findGitBash().path;
+  const lanzar = correr || ((cmd, args) => require('child_process').spawnSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 5000 }));
+  for (let cortes = 0; sh; cortes += 1) {
+    const r = lanzar(sh, ['-c', PIDS_CON_LA_MARCA, 'marca', marca]);
+    const pids = String(r.stdout || '').split(/\r?\n/).filter(Boolean);
+    if (r.status !== 0 || pids.pop() !== 'fin' || pids.some((p) => !/^[1-9]\d*$/.test(p))) break;
+    if (!pids.length && cortes) return '';
+    if (!pids.length || cortes === 3) break;
+    lanzar(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/T', '/F', ...pids.flatMap((p) => ['/PID', p])]);
+  }
+  return '. No pude confirmar que se cortó lo que lanzó el gancho: puede seguir corriendo';
+}
+
+/**
  * Los controles del commit de cada repo (el gancho pre-commit que git correría) sobre lo que guardaría el commit de todo:
  * un índice aparte desde HEAD con todo lo del disco, como la huella; el índice de la persona no se toca. Corren con
  * `TYCON_PRECOMMIT_READ_ONLY=1`: un control que escribe (regenerar un archivo, exportar la memoria) no escribe y frena si
@@ -834,13 +859,20 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       const fuera = sacarAjenos(repo, env, tieneHead, ajenos.rels);
       if (!fuera.ok) return no(`no pude dejar afuera lo que declara otra sesión (git reset: ${fuera.err})`);
       const queda = limite - Date.now();
-      const r = queda <= 0 ? { error: { code: 'ETIMEDOUT' }, status: null } : R.spawnGit(repo, ['hook', 'run', '--ignore-missing', 'pre-commit'], {
-        timeout: queda, env: { ...process.env, ...env, ...(publico ? { TYCON_GUIDES_DIR: publico } : {}) }, maxBuffer: 16 * 1024 * 1024,
+      // al vencer el plazo se corta también lo que lanzó el gancho, salvo lo que se puso en otro grupo de procesos: si no,
+      // sigue corriendo sobre el repo después de la respuesta
+      const r = queda <= 0 ? { timedOut: true, status: null } : entornoDeGit().spawnGitCuttingTree(['-C', repo, 'hook', 'run', '--ignore-missing', 'pre-commit'], {
+        timeout: Math.ceil(queda), env: { ...process.env, ...env, ...(publico ? { TYCON_GUIDES_DIR: publico } : {}) },
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024,
       });
-      if (r.error || r.status === null) {
+      // el corte sale 124, igual que un gancho que usa `timeout` adentro: antes de que venza el plazo es un control que
+      // frenó, y se cuenta lo que dijo
+      const cortado = Boolean(r.timedOut) && Date.now() >= limite;
+      const suelto = cortado && queda > 0 && process.platform === 'win32' ? cortarBashDelGancho(path.basename(indice)) : '';
+      if (cortado || r.error || r.status === null) {
         const sinSaber = pedido ? 'sin saber si el commit pasa no hay foto del pull request'
           : revision ? 'no se revisa sin saber si el commit pasa' : 'no se firma sin saber si el commit pasa';
-        return no(`los controles del commit no terminaron en ${Math.round(timeoutMs / 1000)} s (${r.error ? r.error.code || r.error.message : r.signal}): ${sinSaber}. Probá \`git hook run pre-commit\` en ${repo} y ${pedido ? 'volvé a cerrar «Preparar el pull request»' : volver}`);
+        return no(`los controles del commit no terminaron en ${Math.round(timeoutMs / 1000)} s (${cortado ? 'ETIMEDOUT' : r.error ? r.error.code || r.error.message : r.signal}): ${sinSaber}. Probá \`git hook run pre-commit\` en ${repo} y ${pedido ? 'volvé a cerrar «Preparar el pull request»' : volver}${suelto}`);
       }
       if (r.status !== 0) {
         const sobre = preparado ? 'los controles del commit, sobre lo preparado,' : 'los controles del commit, sobre todo lo del disco (no hay nada preparado),';
@@ -1265,4 +1297,4 @@ function ramaPrincipal(repo) {
 // la base de cada repo: `origin/<su rama principal>`
 function BASE(repo) { return `origin/${ramaPrincipal(repo).rama}`; }
 
-module.exports = { ramaPrincipal, FIRMA:'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria,sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, copiaElIndiceReal, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+module.exports = { ramaPrincipal, FIRMA:'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria,sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, copiaElIndiceReal, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, cortarBashDelGancho, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
