@@ -633,3 +633,57 @@ test('WorkPriority_Order_PrioridadPrimeroPorDesde @story-9.12 @ac-17', () => {
   const pr = { 'p-nueva': { prioridad: true, desde: 200 }, 'p-vieja': { prioridad: true, desde: 100 } };
   assert.deepEqual(WP().order(xs, (x) => pr[x.sid] || null).map((x) => x.sid), ['p-vieja', 'p-nueva', 'sin-1', 'sin-2']);
 });
+
+// Quién sigue en la fila del turno: owner-wait se lo da a una y `grant` lo tiene que aceptar. Con dos órdenes distintos, el
+// turno queda libre hasta 3 horas (lo que vale una espera) sin que lo tenga nadie.
+/** Una vuelta de owner-wait con la coordinadora confirmada y la máquina libre: lo que dijo. */
+function ownerWait(m) {
+  const confirmada = oa.coordinadoraConfirmada;
+  oa.coordinadoraConfirmada = () => COORD;
+  try {
+    const r = C.ownerWaitOnce({ ...m.opts, readMemory: () => ({ pct: 90, why: null }), readLoad: () => 0, ownerWaits: () => ({ esperas: [], problemas: [] }), signatureDestinos: () => [] });
+    assert.equal(r.why, undefined, 'la vuelta se hizo');
+    return r.lines.join('\n');
+  } finally { oa.coordinadoraConfirmada = confirmada; }
+}
+const conArranca = (m) => HT.grantsInForce({ home: m.home, now: AHORA }).map((g) => g.to);
+
+// 🔴 mutación: ordenar en `grant` por hora de llegada, sin la prioridad, niega el «arrancá» que owner-wait da.
+test('TurnQueue_PrioridadDetrasDeUnPase_OwnerWaitYGrantDicenLaMisma — la de prioridad llegó después que un pase: recibe el turno', () => {
+  const m = maquina();
+  sesion(m, 's-pase', 'Pase');
+  sesion(m, 's-pri', 'Pri');
+  HT.noteWait(m.home, 's-pase', 'pase adversarial', AHORA - 20 * MIN);
+  HT.noteWait(m.home, 's-pri', 'suite completa', AHORA - 5 * MIN);
+  conModo(m, 's-pri', 40);
+  const dicho = ownerWait(m);
+  assert.deepEqual(conArranca(m), ['s-pri'], dicho);
+  assert.match(dicho, /le di el «arrancá» a Pri/);
+});
+
+// 🔴 mutación: contar en `grant` a la que siguió trabajando después de anotarse niega el «arrancá» que owner-wait da.
+test('TurnQueue_ElPaseSiguioTrabajando_OwnerWaitYGrantDicenLaMisma — la que espera un pase trabajó después: no tapa a la siguiente', () => {
+  const m = maquina();
+  sesion(m, 's-pase', 'Pase');
+  sesion(m, 's-uma', 'Uma');
+  HT.noteWait(m.home, 's-pase', 'pase adversarial', AHORA - 60 * MIN);
+  const desde = new Date(AHORA - 60 * MIN).toISOString();
+  fs.mkdirSync(path.join(m.state, 'doing'), { recursive: true });
+  fs.writeFileSync(path.join(m.state, 'doing', 's-pase.json'), JSON.stringify({ at: desde, waitingFor: 'turno', waitingSince: desde, waitingKind: 'turno' }));
+  HT.noteWait(m.home, 's-uma', 'suite completa', AHORA - 5 * MIN);
+  assert.equal(C.status({ ...m.opts, noTranscripts: true }).suiteWaiting.find((x) => x.sid === 's-pase').worked, true, 'el caso: trabajó después de anotarse');
+  const dicho = ownerWait(m);
+  assert.deepEqual(conArranca(m), ['s-uma'], dicho);
+});
+
+// 🔴 mutación: contar en `grant` a la que tiene el turno de sesión, que owner-wait saltea, niega el «arrancá» a la siguiente.
+test('TurnQueue_ElPaseTieneTurnoDeSesion_NoTapaALaSiguiente — su pase va con su propia reserva', () => {
+  const m = maquina();
+  sesion(m, 's-pase', 'Pase');
+  sesion(m, 's-uma', 'Uma');
+  assert.equal(HT.grant({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, to: 's-pase', wide: true, now: AHORA - 30 * MIN }).ok, true);
+  HT.noteWait(m.home, 's-pase', 'pase adversarial', AHORA - 20 * MIN);
+  HT.noteWait(m.home, 's-uma', 'suite completa', AHORA - 5 * MIN);
+  const dicho = ownerWait(m);
+  assert.ok(conArranca(m).includes('s-uma'), dicho);
+});
