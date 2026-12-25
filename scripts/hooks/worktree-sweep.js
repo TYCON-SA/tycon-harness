@@ -57,6 +57,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * `maintenance.worktree_idle_hours` (scripts/lib/tycon-config.js, 4 de fábrica), que TYCON_WORKTREE_SWEEP_IDLE_HOURS pisa
  * en la máquina. La pasada de todas las carpetas, ahora y diciendo qué hizo: --force. Probar sin borrar: --dry-run.
  * Fail-open: un hook de arranque nunca frena ni tira.
+ * CASA DE PRUEBA: con una HOME que no es la de la cuenta (la arman las pruebas y los laboratorios), el arranque y la
+ * pasada de fondo no hacen nada.
  *
  * Uso:
  *   node scripts/hooks/worktree-sweep.js [--max <n>]             ← el hook de arranque (lanza --pass de fondo)
@@ -1011,6 +1013,12 @@ function main() {
     return 0;
   }
   const home = os.homedir();
+  // una casa de prueba (la HOME no es la de la cuenta, según el sistema) no barre al arrancar ni de fondo: las carpetas
+  // de trabajo son de la máquina, no de la casa. Sin saber la carpeta de la cuenta, como siempre. La pasada pedida a mano
+  // (--force, --dry-run, --story) no cambia. Ver scripts/lib/sandbox-home.js
+  if (!process.argv.includes('--force') && !dryRun) {
+    try { if (require(path.join(__dirname, '..', 'lib', 'sandbox-home.js')).isSandboxHome(home)) return 0; } catch (_) { /* sin el ayudante: como siempre */ }
+  }
   const maxArg = Number(arg('--max'));
   const max = Number.isInteger(maxArg) && maxArg > 0 ? maxArg : 0;
   // la pasada de fondo que lanza el arranque (con --dry-run, la prueba sin borrar de abajo)
