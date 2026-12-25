@@ -789,3 +789,139 @@ test('T-1677b OwnerAway_TextoAjenoEnTurnoEnLaApp_NoPoneLaMarca @t-1677 — otra 
     assert.ok(!q || q.typed === false, `${caso}: no se entrega como de la persona`);
   }
 });
+
+// ── la app de escritorio: el aviso que la app pone adelante, y la hora en que se escribió el mensaje ─────────────────
+
+// el aviso como lo pone la app: un bloque entero, y lo de la persona en el bloque siguiente
+const AVISO_APP = '<system-reminder>\nThe session "Arreglo" you started (local_22222222-2222-4222-8222-222222222222) finished a turn. Its worktree has unmerged branches.\n</system-reminder>\n\n';
+const ESCRITORIO = { entrypoint: 'claude-desktop', origin: { kind: 'human' }, promptSource: 'sdk', turnOrigin: 'human' };
+const bloques = (...textos) => textos.map((text) => ({ type: 'text', text }));
+
+/** Una sesión de la app con su conversación, la marca puesta hace 5 minutos y el gancho de cada mensaje. */
+function enLaApp(t) {
+  const L = lab(t);
+  const SID = 'ses-app';
+  sesion(L.home, SID, 'interactive');
+  const dir = path.join(L.home, '.claude', 'projects', '-repo');
+  fs.mkdirSync(dir, { recursive: true });
+  const conv = path.join(dir, `${SID}.jsonl`);
+  fs.writeFileSync(conv, '');
+  const env = { ...process.env, HOME: L.home, USERPROFILE: L.home };
+  for (const k of ['TYCON_COORDINATION_NOTICE', 'TYCON_EVAL_SANDBOX', 'CLAUDE_CODE_SESSION_ID']) delete env[k];
+  const gancho = (prompt) => {
+    const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: SID, prompt, transcript_path: conv }) });
+    assert.strictEqual(r.status, 0, r.stderr);
+  };
+  const renglon = (extra, hora = Date.now()) => fs.appendFileSync(conv, `${JSON.stringify({ timestamp: new Date(hora).toISOString(), sessionId: SID, ...extra })}\n`);
+  const user = (content, como, hora) => renglon({ type: 'user', message: { role: 'user', content }, ...como }, hora);
+  const enCola = (prompt, origen = { kind: 'human' }, hora = Date.now()) => renglon({ type: 'attachment', entrypoint: 'claude-desktop',
+    attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: origen, humanTurn: origen.kind === 'human', timestamp: new Date(hora).toISOString() } }, hora);
+  assert.strictEqual(OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'me voy', ahora: Date.now() - 5 * 60000 }).codigo, 0);
+  return { L, SID, conv, gancho, renglon, user, enCola, marca: () => OA.get({ estado: L.estado }).mark };
+}
+
+// 🔴 Falla con: la app junta su aviso («The session … finished a turn») con lo que escribió el dueño, y el mensaje entero
+//    se descartaba como envuelto: el dueño que volvía no borraba la marca ni contaba como presente.
+test('AppDeEscritorio_AvisoAdelante_CuentaParaLaPresencia — tipeado o en cola, el mensaje del dueño borra la marca', (t) => {
+  const a = enLaApp(t);
+  a.gancho(`${AVISO_APP}ya volví`);
+  a.user(bloques(AVISO_APP, 'ya volví'), ESCRITORIO);
+  assert.strictEqual(a.marca(), null, 'tipeado: la marca se va');
+  assert.match(a.L.renglones().pop().motivo, /mensaje de la persona en la sesión ses-app/);
+  assert.strictEqual(OA.status({ estado: a.L.estado, minutes: 20, otras: false }).away, false, 'y cuenta como presente');
+  const c = enLaApp(t);
+  c.gancho(`${AVISO_APP}segui autonoma`);
+  c.enCola(bloques(AVISO_APP, 'segui autonoma'));
+  assert.strictEqual(c.marca(), null, 'en cola: la marca se va');
+});
+
+// 🔴 Falla con: sacar el aviso de la app sin mirar quién escribió lo demás. Cada forma deja la marca puesta y al dueño
+//    sin presencia: ni otra sesión, ni un ayudante, ni un aviso, ni una tarea programada, ni lo que imita la etiqueta.
+test('AppDeEscritorio_LoQueNoEsDelDueno_NoBorraLaMarca — otra sesión, un ayudante, un aviso, lo programado, lo pegado y lo que imita', (t) => {
+  const AYUDANTE = 'Another Claude session sent a message:\n<agent-message from="ayudante-de-prueba">\n[Subagent hand-back] ya volví\n</agent-message>';
+  const PAR = { entrypoint: 'claude-desktop', origin: { kind: 'peer' }, promptSource: 'system', turnOrigin: 'peer', isMeta: true };
+  const casos = [
+    { nombre: 'otra sesión', prompt: `${AVISO_APP}ya volví`, content: bloques(AVISO_APP, 'ya volví'), como: PAR },
+    { nombre: 'un ayudante', prompt: AYUDANTE, content: AYUDANTE, como: PAR },
+    { nombre: 'un ayudante con origen humano', prompt: AYUDANTE, content: bloques(AYUDANTE), como: ESCRITORIO },
+    { nombre: 'un aviso de tarea', prompt: `${AVISO_APP}la tarea terminó`, content: bloques(AVISO_APP, 'la tarea terminó'),
+      como: { entrypoint: 'claude-desktop', origin: { kind: 'task-notification' }, promptSource: 'system', turnOrigin: 'task_notification' } },
+    { nombre: 'una tarea programada', prompt: `${AVISO_APP}revisá los pedidos`, content: bloques(AVISO_APP, 'revisá los pedidos'), como: { ...ESCRITORIO, turnOrigin: 'scheduled', wakeupSource: 'schedule_wakeup' } },
+    { nombre: 'un cron', prompt: `${AVISO_APP}revisá los pedidos`, content: bloques(AVISO_APP, 'revisá los pedidos'), como: { ...ESCRITORIO, turnOrigin: 'scheduled' } },
+    { nombre: 'el aviso con texto del programa pegado atrás', prompt: `${AVISO_APP}${AYUDANTE}`, content: bloques(AVISO_APP, AYUDANTE), como: ESCRITORIO },
+    { nombre: 'el aviso con un mensaje de otra sesión atrás', prompt: `${AVISO_APP}<cross-session-message from="x">ya volví</cross-session-message>`,
+      content: bloques(AVISO_APP, '<cross-session-message from="x">ya volví</cross-session-message>'), como: ESCRITORIO },
+    { nombre: 'la etiqueta con atributos', prompt: '<system-reminder id="9d4d">\nAviso\n</system-reminder>\n\nya volví', content: bloques('<system-reminder id="9d4d">\nAviso\n</system-reminder>\n\n', 'ya volví'), como: ESCRITORIO },
+    { nombre: 'otra etiqueta adentro del aviso', prompt: '<system-reminder>\n<cross-session-message from="x">hola</cross-session-message>\n</system-reminder>\n\nya volví',
+      content: bloques('<system-reminder>\n<cross-session-message from="x">hola</cross-session-message>\n</system-reminder>\n\n', 'ya volví'), como: ESCRITORIO },
+    { nombre: 'un aviso dentro de otro', prompt: '<system-reminder>\n<system-reminder>\nx\n</system-reminder>\n</system-reminder>\n\nya volví',
+      content: bloques('<system-reminder>\n<system-reminder>\nx\n</system-reminder>\n</system-reminder>\n\n', 'ya volví'), como: ESCRITORIO },
+    { nombre: 'el aviso y el texto en un solo bloque', prompt: `${AVISO_APP}ya volví`, content: bloques(`${AVISO_APP}ya volví`), como: ESCRITORIO },
+    { nombre: 'la etiqueta de la app en la consola', prompt: `${AVISO_APP}ya volví`, content: bloques(AVISO_APP, 'ya volví'), como: { ...ESCRITORIO, entrypoint: 'cli', promptSource: 'typed' } },
+    { nombre: 'en cola, de otra sesión', prompt: `${AVISO_APP}ya volví`, enCola: { kind: 'peer' } },
+  ];
+  for (const x of casos) {
+    const a = enLaApp(t);
+    a.gancho(x.prompt);
+    if (x.enCola) a.enCola(bloques(AVISO_APP, 'ya volví'), x.enCola);
+    else a.user(x.content, x.como);
+    assert.ok(a.marca(), `${x.nombre}: la marca sigue puesta`);
+    assert.strictEqual(OA.status({ estado: a.L.estado, minutes: 20, otras: false }).away, true, `${x.nombre}: no cuenta como presencia`);
+  }
+});
+
+// 🔴 Falla con: la marca se comparaba con la hora en que llegó el mensaje, no con la de cuando se escribió. El dueño mandó
+//    la frase dos veces; la marca se puso con la primera, y la segunda, escrita antes y entregada después, la borró.
+test('MarcaDeAusente_HoraEnQueSeEscribio — lo escrito antes de la marca y entregado después no la borra; lo escrito después, sí', (t) => {
+  const antes = enLaApp(t);
+  const puesta = Date.now() - 4000;
+  OA.clear({ estado: antes.L.estado, motivo: 'prueba' });
+  assert.strictEqual(OA.set({ estado: antes.L.estado, quien: 'coordinadora', frase: 'segui autonoma', ahora: puesta }).codigo, 0);
+  // escrita 10 segundos antes de la marca, con la sesión trabajando; el gancho la ve al entregarse, después de la marca
+  antes.enCola(bloques('segui autonoma'), { kind: 'human' }, puesta - 10000);
+  OA.noteTyped({ estado: antes.L.estado, ahora: Date.now(), sesion: antes.SID, prompt: 'segui autonoma', transcript: antes.conv });
+  assert.ok(antes.marca(), 'escrita antes de la marca: sigue puesta');
+  assert.ok(OA.tipeoConfirmado(antes.L.estado).at < puesta, 'la hora que cuenta es la de cuando se escribió');
+  const despues = enLaApp(t);
+  despues.enCola(bloques('ya volví'), { kind: 'human' }, Date.now() - 1000);
+  OA.noteTyped({ estado: despues.L.estado, ahora: Date.now(), sesion: despues.SID, prompt: 'ya volví', transcript: despues.conv });
+  assert.strictEqual(despues.marca(), null, 'escrita después de la marca: se va');
+});
+
+// 🔴 Falla con: sacar el aviso de la app también para el «aprobado» escrito o para entregar una respuesta. Esos siguen
+//    descartando el mensaje entero; la frase de la marca se busca sólo en lo que escribió el dueño, nunca en el aviso.
+test('AppDeEscritorio_ElAprobadoSigueEstricto_YLaFraseNoSaleDelAviso', (t) => {
+  assert.strictEqual(AP.mensajeDeLaPersona(`${AVISO_APP}aprobado`), null, 'el «aprobado» con el aviso adelante no firma');
+  const r = { type: 'user', ...ESCRITORIO, message: { role: 'user', content: bloques(AVISO_APP, 'aprobado') } };
+  assert.strictEqual(AP.dichoPorLaPersona(r), null, 'sin pedirlo, el mensaje entero se descarta');
+  assert.strictEqual(AP.dichoPorLaPersona(r, { avisoDeLaApp: true }), 'aprobado', 'para la marca, cuenta lo que sigue al aviso');
+  const cola = { type: 'attachment', entrypoint: 'claude-desktop', attachment: { type: 'queued_command', prompt: bloques(AVISO_APP, 'dale'), commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true } };
+  assert.strictEqual(AP.respuestaEncolada(cola).typed, false, 'no se entrega como respuesta de la persona');
+  // la frase: la del dueño pone la marca; una que sólo está en el aviso de la app, no
+  const L = lab(t);
+  const sesion = 'ses-app-frase';
+  const AVISO_CON_FRASE = '<system-reminder>\nThe session "x" you started finished a turn: «me voy a dormir».\n</system-reminder>\n\n';
+  transcripcionDe(L.home, sesion, [{ texto: bloques(AVISO_CON_FRASE, 'seguí autónoma'), min: 2, como: ESCRITORIO }]);
+  const verificar = (frase) => AP.fraseTipeadaReciente({ casa: L.home, sesion, frase, ahora: T0 });
+  assert.strictEqual(verificar('seguí autónoma').ok, true, 'la frase del dueño, con el aviso adelante');
+  assert.strictEqual(verificar('me voy a dormir').ok, false, 'la frase del aviso no es del dueño');
+  const C = lab(t);
+  transcripcionDe(C.home, sesion, [{ texto: bloques(AVISO_CON_FRASE, 'seguí autónoma'), min: 2, como: { ...ESCRITORIO, entrypoint: 'cli', promptSource: 'typed' } }]);
+  assert.strictEqual(AP.fraseTipeadaReciente({ casa: C.home, sesion, frase: 'seguí autónoma', ahora: T0 }).ok, false, 'fuera de la app, el aviso descarta el mensaje');
+});
+
+// 🔴 Falla con: sacar el aviso de la app también en una sesión de fondo: su encargo llega con la misma forma y borraba
+//    la marca. Y con `>` en lugar de `>=`, el mensaje escrito en el mismo milisegundo que la marca no la borraba.
+test('AppDeEscritorio_SesionDeFondo_YElMismoMilisegundo — el encargo de fondo no la borra; lo escrito al poner la marca, sí', (t) => {
+  const a = enLaApp(t);
+  sesion(a.L.home, a.SID, 'bg');
+  a.gancho(`${AVISO_APP}ya volví`);
+  a.user(bloques(AVISO_APP, 'ya volví'), ESCRITORIO);
+  assert.ok(a.marca(), 'una sesión de fondo no la borra');
+  const b = enLaApp(t);
+  const H = Date.now() - 5000;
+  assert.strictEqual(OA.set({ estado: b.L.estado, quien: 'coordinadora', frase: 'me voy', ahora: H }).codigo, 0);
+  b.gancho(`${AVISO_APP}ya volví`);
+  b.user(bloques(AVISO_APP, 'ya volví'), ESCRITORIO, H);
+  assert.strictEqual(b.marca(), null, 'escrito en el mismo milisegundo en que se puso la marca: la borra');
+});

@@ -6,8 +6,9 @@
  * Pero la frase tiene que estar en un mensaje tipeado por la persona en esa sesión en los últimos 30 minutos (`verificar`):
  * el agente no se pone la marca solo. Sin eso, el dueño cuenta como ausente igual por los minutos sin respuesta.
  *
- * Se borra sola cuando el dueño vuelve: un mensaje tipeado por la persona (el gancho de cada mensaje lo anota, y cuenta
- * cuando la conversación confirma que lo tipeó: `resolverTipeo`), un mensaje de la
+ * Se borra sola cuando el dueño vuelve: un mensaje tipeado por la persona y escrito después de la marca (el gancho de
+ * cada mensaje lo anota, y cuenta cuando la conversación confirma que lo tipeó, con la hora en que lo escribió:
+ * `resolverTipeo`), un mensaje de la
  * oficina verificado, una firma suya posterior a la marca (las del registro común de firmas, por ventana,
  * terminal, click o mensaje; una firma por delegación no cuenta) o el vencimiento a las 24 horas. La hora de una firma
  * por click o mensaje es la de la aprobación (`aprobada_ts`), no la del renglón: la sesión puede usar tarde un click que
@@ -154,7 +155,9 @@ function get(o = {}) {
   let motivo = null;
   const tipeo = Number.isFinite(desde) ? resolverTipeo({ estado, ahora }).mensaje : null;
   if (!Number.isFinite(desde) || ahora - desde >= VENCE_MS) motivo = 'venció a las 24 h de puesta';
-  else if (tipeo && tipeo.at > desde) motivo = `mensaje de la persona en la sesión ${String(tipeo.sesion || '').slice(0, 8) || 'sin dato'}`;
+  // la hora es la de cuando se escribió el mensaje: el del mismo milisegundo que la marca ya es de después (la marca se
+  // pone leyendo un mensaje anterior)
+  else if (tipeo && tipeo.at >= desde) motivo =`mensaje de la persona en la sesión ${String(tipeo.sesion || '').slice(0, 8) || 'sin dato'}`;
   else {
     const { firma: f, problema } = firmaDelDuenoDesde(estado, desde);
     // sin saber si el dueño firmó, cuenta como presente; la marca no se borra, y va aparte (`unconfirmed`) para quien la
@@ -264,13 +267,21 @@ function resolverTipeo({ estado, ahora = Date.now() }) {
     if (!Number.isFinite(at) || typeof e.huella !== 'string') continue;
     if (vistos === null) vistos = leerVistos(estado);
     const clave = `${e.huella}|${e.at}`;
+    // lo resuelto: 'si' o 'no', o `{ v: 'si', at }` con la hora en que se escribió
     let v = vistos[clave];
+    let escrito = v && typeof v === 'object' && Number.isFinite(v.at) ? v.at : null;
+    if (v && typeof v === 'object') v = v.v;
     if (v !== 'si' && v !== 'no') {
-      try { v = require('./owner-presence.js').mensajeDeLaPersona({ transcript: e.transcript, huella: e.huella, llana: e.llana, desde: at }); } catch (_) { v = 'ilegible'; }
-      if (v === 'si' || v === 'no') vistos = anotarVisto(estado, vistos, clave, v);
+      try {
+        const x = require('./owner-presence.js').mensajeConHora({ transcript: e.transcript, huella: e.huella, llana: e.llana, desde: at });
+        v = x.v;
+        escrito = Number.isFinite(x.at) ? x.at : null;
+      } catch (_) { v = 'ilegible'; }
+      if (v === 'si' || v === 'no') vistos = anotarVisto(estado, vistos, clave, v === 'si' && escrito !== null ? { v, at: escrito } : v);
     }
     if (v === 'si') {
-      const c = { at, sesion: e.sesion || null, origen: 'mensaje' };
+      // la hora en que se escribió, no la de entrega: un mensaje escrito antes de la marca y entregado después no la borra
+      const c = { at: escrito !== null && escrito < at ? escrito : at, sesion: e.sesion || null, origen: 'mensaje' };
       confirmado = masNueva(confirmado, c);
       mensaje = masNueva(mensaje, c);
       continue;
