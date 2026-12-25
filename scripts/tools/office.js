@@ -2745,7 +2745,7 @@ async function collect(opts = {}) {
       if (ya.ids.size) signatures = signatures.map((f) => (ya.ids.has(f.id) ? { ...f, aprobada: true } : f));
     } catch (e) { problems.push(`no se pudo saber qué firmas ya están aprobadas: ${e.message}`); }
     // las desviadas a la coordinadora, dentro del plazo y con ella viva: las firma ella
-    const suyas = require(path.join(ROOT, 'scripts', 'lib', 'delegation-routing.js')).deLaCoordinadora({ casa: home, filas: open.filas, ahora: nowMs, arnes: opts.arnes, env: opts.env });
+    const suyas = require(path.join(ROOT, 'scripts', 'lib', 'who-signs.js')).delegacion.desvio().deLaCoordinadora({ casa: home, filas: open.filas, ahora: nowMs, arnes: opts.arnes, env: opts.env });
     if (suyas.size) signatures = signatures.map((f) => (suyas.has(f.id) ? { ...f, conLaCoordinadora: true } : f));
   } catch (e) { problems.push(`las firmas pendientes no se pudieron leer: ${e.message}`); }
   const des = designacionVigente({ dir: sdir });
