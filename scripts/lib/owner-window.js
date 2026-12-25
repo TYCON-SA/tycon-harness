@@ -149,11 +149,20 @@ const CONSULTA_WINDOWS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-C
   + "@{n='pid';e={$_.ProcessId}},@{n='ppid';e={$_.ParentProcessId}},@{n='inicio';e={if($_.CreationDate){$_.CreationDate.ToUniversalTime().ToString('o')}}},"
   + "@{n='ejecutable';e={$_.ExecutablePath}},@{n='comando';e={$_.CommandLine}} | ConvertTo-Json -Compress";
 
+// PowerShell 5.1 busca en qué módulo vive cada comando la primera vez que lo usa, y en una máquina con muchos módulos
+// instalados esa búsqueda tarda de 12 a 28 s (medido en Windows de GitHub, quieta y con carga). La lectura carga los dos
+// módulos que usa (Get-CimInstance; Select-Object y ConvertTo-Json) por su ruta fija en la carpeta del sistema y apaga la
+// búsqueda: la consulta de un proceso tarda 0,2 a 0,6 s. Si uno no carga, o la consulta usa un comando de otro módulo, PowerShell sale con error
+const WINDOWS_POWERSHELL_DIR = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0';
+const FIXED_MODULES = "$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module "
+  + `'${WINDOWS_POWERSHELL_DIR}\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1',`
+  + `'${WINDOWS_POWERSHELL_DIR}\\Modules\\CimCmdlets\\CimCmdlets.psd1'; `;
+
 /**
  * Los procesos de Windows como los da `leerArbol`, o null si no se pueden leer. PowerShell sale de su ruta fija, sin
  * `PSModulePath` (un PowerShell 7 lo deja apuntando a sus módulos, y decide de dónde se carga la consulta) ni las variables
- * con las que .NET carga otro código en el proceso.
- * Tarda de 0,7 a 2,2 s (medido), así que se lee sólo al pedir una firma o al anotar una aprobación.
+ * con las que .NET carga otro código en el proceso, y la consulta va detrás de `FIXED_MODULES`.
+ * Tarda de 0,7 a 2,2 s en una máquina común (medido), así que se lee sólo al pedir una firma o al anotar una aprobación.
  *
  * Es otra lectura que `leerArbol` porque en Windows la cadena termina en padres que ya murieron, y la emergencia exige
  * que llegue hasta el sistema: con esta lectura nunca llegaría.
@@ -164,7 +173,7 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync, cons
   for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
   let r;
   try {
-    r = spawnSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', consulta],
+    r = spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta],
       { encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024, env });
   } catch (_) { return null; }
   if (!r || r.error || r.status !== 0 || !r.stdout) return null;
