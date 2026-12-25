@@ -166,6 +166,42 @@
           "expect": {}
         }
       ]
+    },
+    {
+      "hook": "blocking-meter.js (retirado: el archivo mínimo, por una versión)",
+      "script": "${TCG}/scripts/hooks/blocking-meter.js",
+      "event": "Stop",
+      "matcher": "*",
+      "cases": [
+        { "id": "retirado-lee-y-calla", "type": "must-stay-quiet", "stdin": { "session_id": "bench-r1", "transcript_path": "/no/existe.jsonl" }, "expect": {} }
+      ]
+    },
+    {
+      "hook": "blocking-notice.js (retirado: el archivo mínimo, por una versión)",
+      "script": "${TCG}/scripts/hooks/blocking-notice.js",
+      "event": "UserPromptSubmit",
+      "matcher": "*",
+      "cases": [
+        { "id": "retirado-lee-y-calla", "type": "must-stay-quiet", "stdin": { "session_id": "bench-r1", "prompt": "seguí" }, "expect": {} }
+      ]
+    },
+    {
+      "hook": "response-style-meter.js (retirado: el archivo mínimo, por una versión)",
+      "script": "${TCG}/scripts/hooks/response-style-meter.js",
+      "event": "Stop",
+      "matcher": "*",
+      "cases": [
+        { "id": "retirado-lee-y-calla", "type": "must-stay-quiet", "stdin": { "session_id": "bench-r1", "transcript_path": "/no/existe.jsonl" }, "expect": {} }
+      ]
+    },
+    {
+      "hook": "response-style-notice.js (retirado: el archivo mínimo, por una versión)",
+      "script": "${TCG}/scripts/hooks/response-style-notice.js",
+      "event": "UserPromptSubmit",
+      "matcher": "*",
+      "cases": [
+        { "id": "retirado-lee-y-calla", "type": "must-stay-quiet", "stdin": { "session_id": "bench-r1", "prompt": "seguí" }, "expect": {} }
+      ]
     }
   ]
 }

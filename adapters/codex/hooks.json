@@ -517,6 +517,17 @@
       "scripts": [
         "startup-notices.js"
       ]
+    },
+    {
+      "log": "Stop y UserPromptSubmit · los cinco medidores de antes — no se registran en ninguna de las dos herramientas: los reemplaza turn-meter.js",
+      "verdict": "DECLARADO (T-2222, 2026-12-25): quedan una versión como archivo mínimo (lee la entrada y sale 0 sin decir nada), para que una sesión abierta antes de actualizar no vea un error por el archivo que ya no está. El aplicador y el despliegue de Codex sacan sus registros viejos (`superseded` de la lista de ganchos); sus casos del banco prueban que el archivo mínimo calla.",
+      "scripts": [
+        "blocking-meter.js",
+        "blocking-notice.js",
+        "large-read-meter.js",
+        "response-style-meter.js",
+        "response-style-notice.js"
+      ]
     }
   ]
 }

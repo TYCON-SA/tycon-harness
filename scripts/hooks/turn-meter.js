@@ -437,8 +437,11 @@ function main() {
   attempt(() => require('../lib/script-output.js').salidaEntera());
   if (args.includes('--report')) { report(args); return; }
   const event = JSON.parse(fs.readFileSync(0, 'utf8'));
+  // sin el nombre del evento se decide como los ganchos de antes, que no lo miraban: con el mensaje de la persona es el
+  // aviso, y sin él, el cierre
+  const name = event.hook_event_name || (typeof event.prompt === 'string' ? 'UserPromptSubmit' : 'Stop');
 
-  if (event.hook_event_name === 'Stop' && event.stop_hook_active !== true && LOOSE_DIR) {
+  if (name === 'Stop' && event.stop_hook_active !== true && LOOSE_DIR) {
     const at = new Date().toISOString();
     let lines;   // la conversación se lee una vez, y sólo si alguna medida la necesita
     const transcript = () => {
@@ -448,7 +451,7 @@ function main() {
     for (const meter of Object.values(METERS)) attempt(() => measureTurn(meter, event, at, transcript));
   }
   // el banco de revisores corre sesiones simuladas: un aviso en su mensaje sesgaría lo que mide
-  if (event.hook_event_name === 'UserPromptSubmit' && process.env.TYCON_EVAL_SANDBOX !== '1') {
+  if (name === 'UserPromptSubmit' && process.env.TYCON_EVAL_SANDBOX !== '1') {
     const sessionId = sessionOf(event);
     attempt(() => charge(METERS.style, sessionId));
     attempt(() => remindHour(sessionId));

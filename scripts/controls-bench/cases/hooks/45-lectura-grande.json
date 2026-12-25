@@ -185,6 +185,15 @@
           "expect": {}
         }
       ]
+    },
+    {
+      "hook": "large-read-meter.js (retirado: el archivo mínimo, por una versión)",
+      "script": "${TCG}/scripts/hooks/large-read-meter.js",
+      "event": "Stop",
+      "matcher": "*",
+      "cases": [
+        { "id": "retirado-lee-y-calla", "type": "must-stay-quiet", "stdin": { "session_id": "bench-r1", "transcript_path": "/no/existe.jsonl" }, "expect": {} }
+      ]
     }
   ]
 }

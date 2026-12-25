@@ -129,10 +129,19 @@ test('T9 LanguageLibraryMissing_LengthStillSaid: sin la biblioteca del idioma, e
   assert.match(l.ask(), /^estilo de respuesta — tu mensaje final del turno anterior se pasó de largo/m);
 });
 
-test('T5 OtherEvents_Nothing: sin evento, con otro, o en la vuelta del propio cierre, no mide ni avisa', () => {
+test('T10 NoEventName_LikeTheOldHooks: sin el nombre del evento, sin mensaje de la persona mide el cierre, y con él avisa', () => {
   const l = lab();
   l.say(...HEAVY);
-  for (const event of [{}, { hook_event_name: 'SessionStart' }, { hook_event_name: 'Stop', stop_hook_active: true }]) {
+  assert.strictEqual(l.run({ last_assistant_message: LONG }), '', 'al cerrar no dice nada');
+  assert.deepStrictEqual([l.log('response-style').length, l.log('blocking-meter').length, l.log('lectura-grande').length], [1, 1, 1]);
+  assert.match(l.run({ prompt: 'seguí' }), /^estilo de respuesta — /m);
+  assert.strictEqual(l.log('response-style').length, 1, 'el mensaje de la persona no mide otra vez');
+});
+
+test('T5 OtherEvents_Nothing: con otro evento, o en la vuelta del propio cierre, no mide ni avisa', () => {
+  const l = lab();
+  l.say(...HEAVY);
+  for (const event of [{ hook_event_name: 'SessionStart' }, { hook_event_name: 'Stop', stop_hook_active: true }]) {
     assert.strictEqual(l.run({ last_assistant_message: LONG, ...event }), '');
   }
   assert.ok(!fs.existsSync(l.store('response-style')) && !fs.existsSync(l.store('blocking-meter')));
