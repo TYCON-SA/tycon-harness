@@ -1156,8 +1156,7 @@ function record(event) {
   }
   // stderr + exit 2, no stdout: en PostToolUse el stdout va SOLO al debug log — el
   // agente jamás lo ve. Canal documentado que sí llega al modelo: stderr con exit 2 (la
-  // herramienta ya corrió; no bloquea nada, sólo hace visible el aviso). Mismo canal que
-  // missing-path-notice.
+  // herramienta ya corrió; no bloquea nada, sólo hace visible el aviso).
   const fmt = (e) => `${path.basename(e.repoPath)} @ ${e.sha}`;
   const reclamadas = anotadas.filter((e) => !e.exento);
   const exentas = anotadas.filter((e) => e.exento);

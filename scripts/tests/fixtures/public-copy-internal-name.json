@@ -184,16 +184,6 @@
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
   },
   {
-   "path": "scripts/tests/fixtures/product-pipeline/backend-azure-pipelines.yml",
-   "kind": "azure",
-   "why": "pipeline de producto de juguete: el checkout del repo del arnés en Azure DevOps"
-  },
-  {
-   "path": "scripts/tests/fixtures/product-pipeline/forms-azure-pipelines.yml",
-   "kind": "azure",
-   "why": "pipeline de producto de juguete: el checkout del repo del arnés en Azure DevOps"
-  },
-  {
    "path": "scripts/tests/fixtures/startup-lines.json",
    "kind": "test",
    "why": "las líneas de arranque viejas medidas en las máquinas"
@@ -307,11 +297,6 @@
    "path": "scripts/tests/legacy-names-install.test.sh",
    "kind": "test",
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
-  },
-  {
-   "path": "scripts/tests/legacy-names-product-pipeline.test.sh",
-   "kind": "azure",
-   "why": "pipeline de producto de juguete: el checkout del repo del arnés en Azure DevOps"
   },
   {
    "path": "scripts/tests/legacy-names-production.test.sh",

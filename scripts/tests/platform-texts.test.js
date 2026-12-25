@@ -44,7 +44,6 @@ const SE_QUEDAN = [
   { file: 'guides/maintaining/mirror-publishing.md', has: 'az pipelines run --id <id> --branch main', why: 'el proceso del espejo corre en Azure Pipelines: se muda con lo sólo de Azure DevOps' },
   { file: 'guides/maintaining/pieces-in-detail.md', has: '**El pedido de trabajo del líder**', why: 'describe work-items.js, sólo de Azure DevOps: se muda con su pieza' },
   { file: 'guides/maintaining/pieces-in-detail.md', has: '**El cruce «pedido cerrado, vulnerabilidad viva»**', why: 'describe work-items.js, sólo de Azure DevOps: se muda con su pieza' },
-  { file: 'guides/maintaining/pieces-in-detail.md', has: '«No lo veo» no es «no hay»', why: 'el aviso de consultas fallidas reconoce los comandos de Azure DevOps: es lo que avisa' },
 ];
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 

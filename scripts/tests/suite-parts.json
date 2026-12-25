@@ -188,7 +188,6 @@
         "SpanishNames_BaseCeilingUnderNewFolder_ReadsTheNewOne — con las dos rutas en la base, manda la nueva": 0.7,
         "D1 StaleKeys_OtherSchemaPrivateAndTransformationIds — positivos y negativos de cada regla": 0.1,
         "D1 false-negative-classification-2 + algorithmic-correctness-1 — datos, textos y ternarios no esconden la clave vieja": 0.2,
-        "T5 SpanishNames_Count_MatchesCorrectedMeasurement — --count --json sobre los shas de la medición da la columna «corregida»": 12.7,
         "T53 Restructure_CheckMap_FolderOnlyMoveKeepsName — sólo se juzgan en castellano los segmentos nuevos del destino": 0.4,
         "T3 Restructure_StaleMentions_BasenameInsideNewPathNotStale — la ruta nueva no cuenta como mención de la vieja": 0.2,
         "T3b Restructure_StaleMentions_SlashCompletesAnotherRealPath — una barra que arma otra ruta real del repo no es mención vieja": 0.2,

@@ -90,7 +90,6 @@
     "scripts/tests/example-pack.test.js",
     "scripts/tests/extension-notices.test.js",
     "scripts/tests/external-pr.test.js",
-    "scripts/tests/failed-query-connectors.test.js",
     "scripts/tests/fake-home-userprofile.test.js",
     "scripts/tests/fake-home.test.sh",
     "scripts/tests/fetch-repos-template.test.sh",

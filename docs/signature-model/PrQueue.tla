@@ -6,12 +6,14 @@
 (*                                                                         *)
 (*   Una sesion abre su pedido y lo traspasa al cuidador (hand-off): el    *)
 (*   traspaso pide el cuidador vivo y el pedido abierto, en verde o en     *)
-(*   rojo. Lo ya avisado de ese pedido se olvida, para avisarlo de nuevo   *)
-(*   diciendo que su sesion ya no esta. Despues la sesion termina.         *)
+(*   rojo. Lo avisado antes del traspaso se avisa de nuevo, diciendo que   *)
+(*   su sesion ya no esta. Despues la sesion termina.                      *)
 (*   El cuidador da vueltas. Cada una lee al empezar lo que ya aviso       *)
-(*   (sent.json), mira los pedidos, deja en notices/ un aviso por problema *)
-(*   nuevo (clave <pedido>:<causa>@<punta>) y al final escribe sent.json y *)
-(*   poda los entregados que ya no estan vigentes. Sin coordinadora        *)
+(*   (sent.json, que solo escribe el), mira los pedidos con su traspaso,   *)
+(*   deja en notices/ un aviso por problema nuevo (clave                   *)
+(*   <pedido>:<causa>@<punta>) o avisado antes del traspaso, y al final    *)
+(*   escribe sent.json y poda los entregados que ya no estan vigentes. Un  *)
+(*   traspaso puede caer entre dos pasos cualesquiera. Sin coordinadora    *)
 (*   confirmada y viva en tres vueltas seguidas, o con su codigo cambiado  *)
 (*   en el disco, termina entre dos vueltas.                               *)
 (*   El turno de la coordinadora entrega los avisos de notices/ y los      *)
@@ -30,16 +32,15 @@ EXTENDS Naturals, FiniteSets
 
 CONSTANTS PRs,          \* los pedidos
           MaxRelevos,   \* cuantas veces se releva la coordinadora
-          MaxReds,      \* cuantas veces puede ponerse en rojo cada pedido
-          HandOffInLap  \* TRUE: como es hoy; FALSE: con Q2 cerrada
+          MaxReds       \* cuantas veces puede ponerse en rojo cada pedido
 
 VARIABLES coord,     \* "alive" | "gap"
           gen,       \* la generacion de la coordinadora (1, 2, ...)
           keeper,    \* las vueltas seguidas sin coordinadora (0..2), o NoKeeper: el cuidador no corre
           st,        \* st[p]: "working" (su sesion lo mira) | "handed" | "merged"
           pr,        \* pr[p]: "green" | "red" | "queued" | "dropped"
-          lap,       \* lap[p]: "none", o lo que la vuelta en curso leyo de sent.json al empezar: "new" | "said"
-          sent,      \* sent[p]: la clave del problema vigente ya tiene su aviso (sent.json)
+          lap,       \* lap[p]: en que paso va la vuelta ("none" | "read" | "looked") y lo que tiene en memoria de sent.json
+          sent,      \* sent[p]: el aviso del problema vigente (sent.json): "no" | "plain" (de antes del traspaso) | "handed"
           pending,   \* pending[p]: el aviso que espera en notices/: "no" | "plain" | "handed" (dice que se traspaso)
           delivered, \* delivered[p]: el aviso entregado y vigente (delivered/), con los mismos valores
           known,     \* known[p]: la coordinadora que sabe del rojo vigente y de que su sesion no esta (0: ninguna)
@@ -50,30 +51,35 @@ vars == <<coord, gen, keeper, st, pr, lap, sent, pending, delivered, known, reds
 NoKeeper == 99
 KeeperAlive == keeper # NoKeeper
 Problem(p) == pr[p] = "red"
-BetweenLaps == \A p \in PRs : lap[p] = "none"
+NoLap == <<"none", "no">>
+BetweenLaps == \A p \in PRs : lap[p] = NoLap
 Notice == {"no", "plain", "handed"}
+
+\* a un problema le falta aviso: no lo tuvo nunca, o lo tuvo antes del traspaso
+Unsaid(p, said) == said = "no" \/ (said = "plain" /\ st[p] = "handed")
 
 TypeOK ==
   /\ coord \in {"alive", "gap"} /\ gen \in 1..(MaxRelevos + 1)
   /\ keeper \in {NoKeeper, 0, 1, 2}
   /\ \A p \in PRs : /\ st[p] \in {"working", "handed", "merged"}
                     /\ pr[p] \in {"green", "red", "queued", "dropped"}
-                    /\ lap[p] \in {"none", "new", "said"}
-                    /\ sent[p] \in BOOLEAN /\ pending[p] \in Notice /\ delivered[p] \in Notice
+                    /\ lap[p] \in {NoLap} \cup ({"read", "looked"} \X Notice)
+                    /\ sent[p] \in Notice /\ pending[p] \in Notice /\ delivered[p] \in Notice
                     /\ known[p] \in 0..(MaxRelevos + 1)
 
 Init ==
   /\ coord = "alive" /\ gen = 1 /\ keeper = 0
-  /\ st = [p \in PRs |-> "working"] /\ pr = [p \in PRs |-> "green"] /\ lap = [p \in PRs |-> "none"]
-  /\ sent = [p \in PRs |-> FALSE] /\ pending = [p \in PRs |-> "no"] /\ delivered = [p \in PRs |-> "no"]
+  /\ st = [p \in PRs |-> "working"] /\ pr = [p \in PRs |-> "green"] /\ lap = [p \in PRs |-> NoLap]
+  /\ sent = [p \in PRs |-> "no"] /\ pending = [p \in PRs |-> "no"] /\ delivered = [p \in PRs |-> "no"]
   /\ known = [p \in PRs |-> 0] /\ reds = [p \in PRs |-> 0]
 
-\* hand-off: con el cuidador vivo. Lo ya avisado del pedido se olvida, y el aviso sale de nuevo con el traspaso
+\* hand-off: con el cuidador vivo, tambien en medio de una vuelta. No escribe sent.json: su hora alcanza para que lo
+\* avisado antes salga de nuevo con el traspaso
 HandOff(p) ==
-  /\ st[p] = "working" /\ KeeperAlive /\ (HandOffInLap \/ lap[p] = "none")
+  /\ st[p] = "working" /\ KeeperAlive
   /\ st' = [st EXCEPT ![p] = "handed"]
-  /\ sent' = [sent EXCEPT ![p] = FALSE] /\ delivered' = [delivered EXCEPT ![p] = "no"]
-  /\ UNCHANGED <<coord, gen, keeper, pr, lap, pending, known, reds>>
+  /\ delivered' = [delivered EXCEPT ![p] = "no"]
+  /\ UNCHANGED <<coord, gen, keeper, pr, lap, sent, pending, known, reds>>
 
 \* la CI se pone en rojo, o el pedido choca con main: otra punta, otra clave
 GoRed(p) ==
@@ -89,26 +95,34 @@ SessionFixes(p) ==
 
 \* una vuelta del cuidador sobre un pedido empieza: lee lo que ya aviso
 LapStart(p) ==
-  /\ KeeperAlive /\ st[p] # "merged" /\ lap[p] = "none" /\ (Problem(p) # sent[p])
-  /\ lap' = [lap EXCEPT ![p] = IF sent[p] THEN "said" ELSE "new"]
+  /\ KeeperAlive /\ st[p] # "merged" /\ lap[p] = NoLap
+  /\ IF Problem(p) THEN Unsaid(p, sent[p]) ELSE sent[p] # "no"
+  /\ lap' = [lap EXCEPT ![p] = <<"read", sent[p]>>]
   /\ UNCHANGED <<coord, gen, keeper, st, pr, sent, pending, delivered, known, reds>>
 
 \* la vuelta que mira un pedido sin novedad tambien corre: en ese rato puede caer un traspaso
 LapStartQuiet(p) ==
-  /\ KeeperAlive /\ st[p] = "working" /\ lap[p] = "none" /\ Problem(p) /\ sent[p]
-  /\ lap' = [lap EXCEPT ![p] = "said"]
+  /\ KeeperAlive /\ st[p] = "working" /\ lap[p] = NoLap /\ Problem(p) /\ sent[p] # "no"
+  /\ lap' = [lap EXCEPT ![p] = <<"read", sent[p]>>]
   /\ UNCHANGED <<coord, gen, keeper, st, pr, sent, pending, delivered, known, reds>>
 
-\* y termina: un aviso si no estaba en lo que leyo; lo que ya no esta vigente se olvida y se poda
+\* mira el pedido y su traspaso: un aviso si le falta, y lo que ya no esta vigente se olvida
+LapLook(p) ==
+  /\ lap[p][1] = "read"
+  /\ LET now == IF st[p] = "handed" THEN "handed" ELSE "plain" IN
+     IF Problem(p) /\ Unsaid(p, lap[p][2])
+       THEN pending' = [pending EXCEPT ![p] = now] /\ lap' = [lap EXCEPT ![p] = <<"looked", now>>]
+       ELSE lap' = [lap EXCEPT ![p] = <<"looked", IF Problem(p) THEN @[2] ELSE "no">>] /\ UNCHANGED pending
+  /\ UNCHANGED <<coord, gen, keeper, st, pr, sent, delivered, known, reds>>
+
+\* y termina: escribe lo avisado y poda los entregados de lo que ya no esta vigente
 LapEnd(p) ==
-  /\ lap[p] # "none"
-  /\ lap' = [lap EXCEPT ![p] = "none"] /\ sent' = [sent EXCEPT ![p] = Problem(p)]
-  /\ IF Problem(p)
-       THEN /\ pending' = [pending EXCEPT ![p] = IF lap[p] = "said" THEN @ ELSE IF st[p] = "handed" THEN "handed" ELSE "plain"]
-            /\ UNCHANGED <<delivered, known>>
-       ELSE /\ delivered' = [delivered EXCEPT ![p] = "no"] /\ known' = [known EXCEPT ![p] = 0]
-            /\ UNCHANGED pending
-  /\ UNCHANGED <<coord, gen, keeper, st, pr, reds>>
+  /\ lap[p][1] = "looked"
+  /\ lap' = [lap EXCEPT ![p] = NoLap] /\ sent' = [sent EXCEPT ![p] = lap[p][2]]
+  /\ IF lap[p][2] = "no"
+       THEN delivered' = [delivered EXCEPT ![p] = "no"] /\ known' = [known EXCEPT ![p] = 0]
+       ELSE UNCHANGED <<delivered, known>>
+  /\ UNCHANGED <<coord, gen, keeper, st, pr, pending, reds>>
 
 \* el final de una vuelta entera: cuenta las vueltas sin coordinadora confirmada y viva; a la tercera, termina
 KeeperLap ==
@@ -131,7 +145,7 @@ Deliver(p) ==
 
 \* el mismo turno dice los entregados vigentes que esta coordinadora no oyo, con el cuidador vivo
 DeliverAgain(p) ==
-  /\ coord = "alive" /\ KeeperAlive /\ delivered[p] = "handed" /\ sent[p] /\ known[p] # gen
+  /\ coord = "alive" /\ KeeperAlive /\ delivered[p] = "handed" /\ sent[p] # "no" /\ known[p] # gen
   /\ known' = [known EXCEPT ![p] = gen]
   /\ UNCHANGED <<coord, gen, keeper, st, pr, lap, sent, pending, delivered, reds>>
 
@@ -183,7 +197,7 @@ LaunchKeeper ==
   /\ UNCHANGED <<coord, gen, st, pr, lap, sent, pending, delivered, known, reds>>
 
 Next ==
-  \/ \E p \in PRs : HandOff(p) \/ GoRed(p) \/ SessionFixes(p) \/ LapStart(p) \/ LapStartQuiet(p) \/ LapEnd(p)
+  \/ \E p \in PRs : HandOff(p) \/ GoRed(p) \/ SessionFixes(p) \/ LapStart(p) \/ LapStartQuiet(p) \/ LapLook(p) \/ LapEnd(p)
                     \/ Deliver(p) \/ DeliverAgain(p) \/ CoordFixes(p) \/ Enqueue(p) \/ DropOut(p) \/ Requeue(p) \/ Merge(p)
   \/ KeeperLap \/ KeeperOldCode \/ Relevo \/ Designate \/ LaunchKeeper
 
@@ -195,7 +209,7 @@ Spec == Init /\ [][Next]_vars
 FairSpec ==
   /\ Spec
   /\ WF_vars(KeeperLap) /\ WF_vars(Designate) /\ WF_vars(LaunchKeeper)
-  /\ \A p \in PRs : SF_vars(LapStart(p)) /\ WF_vars(LapEnd(p)) /\ WF_vars(Deliver(p)) /\ SF_vars(DeliverAgain(p))
+  /\ \A p \in PRs : SF_vars(LapStart(p)) /\ WF_vars(LapLook(p)) /\ WF_vars(LapEnd(p)) /\ WF_vars(Deliver(p)) /\ SF_vars(DeliverAgain(p))
                     /\ WF_vars(CoordFixes(p)) /\ WF_vars(SessionFixes(p))
                     /\ WF_vars(Requeue(p)) /\ WF_vars(Enqueue(p)) /\ WF_vars(Merge(p))
 
@@ -203,7 +217,7 @@ FairSpec ==
 \* Con una coordinadora viva, el problema vigente de un pedido traspasado lo sabe ella, o esta por saberlo
 \* (el aviso espera en notices/ o entre los entregados, o el cuidador todavia no lo anoto)
 CurrentKnows ==
-  \A p \in PRs : (coord = "alive" /\ st[p] = "handed" /\ Problem(p) /\ sent[p] /\ lap[p] = "none")
+  \A p \in PRs : (coord = "alive" /\ st[p] = "handed" /\ Problem(p) /\ sent[p] = "handed" /\ lap[p] = NoLap)
                    => (known[p] = gen \/ pending[p] = "handed" \/ delivered[p] = "handed")
 
 \* Liveness: un pedido traspasado en rojo no queda en rojo para siempre
