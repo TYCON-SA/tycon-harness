@@ -23,15 +23,28 @@ const LECTOR = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'sa
 const SID = 's-global-config';
 const GLOBAL = ['--', 'global'].join('');
 
+// La casa de la cuenta, simulada en cada proceso del freno: el freno de firmas la saca de la base de usuarios del sistema
+// (real-home.js), no de HOME, y sin esto anotaba la firma en la lista de la máquina de quien corre la prueba
+const PRECARGA = "const os = require('os'); const h = process.env.TEST_ACCOUNT_HOME; if (h) os.userInfo = () => ({ homedir: h, username: 'prueba', uid: 1, gid: 1, shell: null });\n";
+
 function casa(t) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'global-config-casa-'));
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'global-config-casa-')));
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(d, 'cuenta-de-prueba.js'), PRECARGA);
   return d;
+}
+/** El ambiente de los procesos de la prueba: la casa y la casa de la cuenta en `home`, sin las variables del arnés. */
+function ambiente(home) {
+  const previas = String(process.env.NODE_OPTIONS || '').trim();
+  // con `/`: dentro de las comillas de NODE_OPTIONS, Node borra la `\` de una ruta de Windows
+  const e = { ...process.env, HOME: home, USERPROFILE: home, TEST_ACCOUNT_HOME: home,
+    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require "${path.join(home, 'cuenta-de-prueba.js').replace(/\\/g, '/')}"` };
+  for (const k of Object.keys(e)) if (/^TYCON_/.test(k)) delete e[k];
+  return e;
 }
 /** Corre el freno de la sesión con ese comando. `codex`: sin ventana de permiso, la ventana niega siempre. */
 function freno(home, comando, { codex = false } = {}) {
-  const e = { ...process.env, HOME: home, USERPROFILE: home };
-  for (const k of Object.keys(e)) if (/^TYCON_/.test(k)) delete e[k];
+  const e = ambiente(home);
   const r = spawnSync('bash', [path.join(RAIZ, 'scripts', 'hooks', 'safety-guard-pre.sh')], {
     input: JSON.stringify({ session_id: SID, tool_use_id: 'toolu_x', tool_name: 'Bash', tool_input: { command: comando }, cwd: home, ...(codex ? { turn_id: 'turn-1' } : {}) }),
     env: e, encoding: 'utf8',
@@ -93,4 +106,14 @@ test('T3 Freno_LeerYLaDelRepo_Pasan @censo-rec-5', (t) => {
     assert.doesNotMatch(r.stderr, /GIT-C9/, cmd);
     assert.ok(!pideVentana(r), `${cmd}: no pide la ventana`);
   }
+});
+
+// T4 Freno_CasaDeLaCuentaDeLaPrueba
+// 🔴 Falla con: el freno corrido con HOME de juguete y la casa de la cuenta real: el freno de firmas la saca del sistema y
+//    anotaba la firma de la prueba en la lista de la máquina de quien la corre.
+test('T4 Freno_CasaDeLaCuentaDeLaPrueba — cada proceso del freno ve la casa de la prueba como la de la cuenta', (t) => {
+  const home = casa(t);
+  const r = spawnSync(process.execPath, ['-e', "process.stdout.write(require('os').userInfo().homedir)"], { env: ambiente(home), encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout, home, 'la casa de la cuenta del proceso del freno es la de la prueba');
 });

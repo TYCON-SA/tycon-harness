@@ -115,16 +115,26 @@ const enCola = (x) => x && x.type === 'attachment' && x.attachment && x.attachme
  * otra sesión, de un aviso; un `wakeupSource` del despertador o de un cron) no es de la persona aunque traiga el origen
  * humano. Un comando con barra queda anotado con sus etiquetas (`<command-name>`): se compara con el texto que vio el
  * gancho (`/comando argumentos`), y cuenta sólo con turno humano. Lo que escribe mientras la sesión trabaja cuenta con el
- * origen humano y `humanTurn` de su adjunto.
+ * origen humano y `humanTurn` de su adjunto. En la app de escritorio, el aviso que la app pone adelante del mensaje no
+ * cuenta como envoltura (owner-approvals.js `sinAvisoDeLaApp`): se mira lo que sigue.
  */
-function mensajeDeLaPersona({ transcript, huella, llana, desde }) {
-  if (!transcript || !huella) return 'todavia';
+function mensajeDeLaPersona(o) {
+  return mensajeConHora(o).v;
+}
+
+/**
+ * Lo mismo que `mensajeDeLaPersona`, con la hora (ms) en que se escribió: `{ v, at }`, con `at` sólo si es `'si'` y la
+ * conversación la anota. Es la de su renglón (la del adjunto, si quedó en cola), nunca posterior a `desde`: un mensaje que
+ * se escribió con la sesión trabajando y se entregó después lleva la hora en que se escribió.
+ */
+function mensajeConHora({ transcript, huella, llana, desde }) {
+  if (!transcript || !huella) return { v: 'todavia' };
   const OA = require('./owner-approvals.js');
   let rs;
   try {
     rs = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'jsonl-lines.js'))
       .leerDesdeElFinal(transcript, { tope: true, hasta: (_r, hora) => Number.isFinite(hora) && hora < desde - MARGEN_MS });
-  } catch (_) { return 'ilegible'; }
+  } catch (_) { return { v: 'ilegible' }; }
   const cerca = (x) => { const t = Date.parse(x && x.timestamp); return Number.isFinite(t) && Math.abs(t - desde) <= MARGEN_MS; };
   const crudo = (x) => (enCola(x) ? textoDeBloques(x.attachment.prompt) : x && x.type === 'user' ? textoDe(x) : null);
   const coincide = (x) => {
@@ -134,17 +144,26 @@ function mensajeDeLaPersona({ transcript, huella, llana, desde }) {
     return sha(tipeado.trim()) === huella || (Boolean(llana) && huellaLlana(tipeado) === llana);
   };
   const r = [...rs].reverse().find(coincide);
-  if (!r) return 'todavia';
-  const texto = crudo(r);
-  if (!OA.turnoDeLaPersona(r)) return 'no';
+  if (!r) return { v: 'todavia' };
+  if (!OA.turnoDeLaPersona(r)) return { v: 'no' };
+  // la más vieja de las horas que anota la conversación y la del gancho
+  const escrito = (h) => {
+    const horas = [h, Date.parse(r.timestamp), desde].filter(Number.isFinite);
+    return horas.length ? Math.min(...horas) : undefined;
+  };
   if (enCola(r)) {
     const a = r.attachment;
-    return a.origin && a.origin.kind === 'human' && a.humanTurn === true && !OA.ENVUELTO.test(texto) ? 'si' : 'no';
+    const texto = textoDeBloques(Array.isArray(a.prompt) ? OA.sinAvisoDeLaApp(r, a.prompt).contenido : a.prompt);
+    return a.origin && a.origin.kind === 'human' && a.humanTurn === true && texto !== null && !OA.ENVUELTO.test(texto)
+      ? { v: 'si', at: escrito(Date.parse(a.timestamp)) } : { v: 'no' };
   }
-  if (r.isMeta === true || !r.origin || r.origin.kind !== 'human') return 'no';
+  if (r.isMeta === true || !r.origin || r.origin.kind !== 'human') return { v: 'no' };
+  const c = r.message && r.message.content;
+  const texto = Array.isArray(c) ? textoDe({ message: { content: OA.sinAvisoDeLaApp(r, c).contenido } }) : crudo(r);
+  if (texto === null) return { v: 'no' };
   const comando = comoLoTipeo(texto) !== texto;
   const humano = comando ? r.turnOrigin === 'human' : (OA.TIPEADO[r.entrypoint] || []).includes(r.promptSource) && !OA.ENVUELTO.test(texto);
-  return humano ? 'si' : 'no';
+  return humano ? { v: 'si', at: escrito(NaN) } : { v: 'no' };
 }
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -159,19 +178,29 @@ async function horaPropia(estado, { esperaMs = CONFIRMA_MS } = {}) {
   const verificado = path.join(estado, VERIFICADO);
   const leerAt = (f) => { try { const t = Date.parse(JSON.parse(fs.readFileSync(f, 'utf8')).at); return Number.isFinite(t) ? t : null; } catch (_) { return null; } };
   let previa = leerAt(verificado);
+  // lo ya confirmado se reconoce por la hora del gancho (`gancho`), no por la escrita, que puede ser anterior
+  let ganchoPrevio = null;
+  try { const g = Date.parse(JSON.parse(fs.readFileSync(verificado, 'utf8')).gancho); ganchoPrevio = Number.isFinite(g) ? g : null; } catch (_) { ganchoPrevio = null; }
   let j = null;
   try { j = JSON.parse(fs.readFileSync(path.join(estado, OA.TYPED_FILE), 'utf8')); } catch (_) { j = null; }
   const at = j && typeof j.at === 'string' ? Date.parse(j.at) : NaN;
-  if (Number.isFinite(at) && (previa === null || at > previa)) {
+  const yaVisto = ganchoPrevio !== null ? ganchoPrevio : previa;
+  if (Number.isFinite(at) && (yaVisto === null || at > yaVisto)) {
     let si = j.origen === 'cuadro';
+    // la hora que viaja es la de cuando se escribió el mensaje, no la de cuando llegó
+    let hora = at;
     if (j.origen === 'mensaje') {
       for (let t = 0; ; t += CONFIRMA_PASO_MS) {
-        const v = mensajeDeLaPersona({ transcript: j.transcript, huella: j.huella, llana: j.llana, desde: at });
-        if ((v !== 'todavia' && v !== 'ilegible') || t >= esperaMs) { si = v === 'si'; break; }
+        const { v, at: escrito } = mensajeConHora({ transcript: j.transcript, huella: j.huella, llana: j.llana, desde: at });
+        if ((v !== 'todavia' && v !== 'ilegible') || t >= esperaMs) { si = v === 'si'; if (si && Number.isFinite(escrito)) hora = escrito; break; }
         await esperar(CONFIRMA_PASO_MS);
       }
     }
-    if (si) { escribirAparte(verificado, { at: j.at }); previa = at; }
+    if (si) {
+      const nueva = previa === null || hora > previa ? hora : previa;
+      escribirAparte(verificado, { at: new Date(nueva).toISOString(), gancho: j.at });
+      previa = nueva;
+    }
   }
   const firma = OA.ultimaFirmaDelDueno(estado);
   const horas = [previa, firma].filter(Number.isFinite);
@@ -263,7 +292,7 @@ function avisar(o = {}) {
   return true;
 }
 
-module.exports = { CACHE, ENVIADO, VERIFICADO, IDO, CADA_MS, ESPERA_MS, sincronizar, otraMaquina, refrescar, avisar, horaPropia, mensajeDeLaPersona, huellaLlana, sha };
+module.exports = { CACHE, ENVIADO, VERIFICADO, IDO, CADA_MS, ESPERA_MS, sincronizar, otraMaquina, refrescar, avisar, horaPropia, mensajeDeLaPersona, mensajeConHora, huellaLlana, sha };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
