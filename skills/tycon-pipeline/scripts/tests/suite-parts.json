@@ -636,7 +636,8 @@
       }
     },
     "bash-write-nested.test.js": {
-      "parts": 2,
+      "__note": "Partida en 2 el 2026-12-24 y en 4 el 2026-12-25: en la tanda de los frenos de cada pedido de Windows la parte 1 tardaba de 308 a 582 s contra su tope de 600, y dos veces se cortó. Las duraciones son de una Mac cargada; con 4 partes, 15+16+17+17 de las 65 pruebas.",
+      "parts": 4,
       "seconds": {
         "T1 Nested_Substitution_Blocks": 0.7,
         "T2 Nested_Backticks_Blocks": 0.1,
