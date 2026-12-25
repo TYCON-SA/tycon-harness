@@ -1169,7 +1169,6 @@ function postEvent(lock, { query = `?t=${lock.token}`, method = 'POST', body = '
 const GONE = new Set(['ECONNREFUSED', 'ECONNRESET', 'EPIPE']);
 const nudge = (lock) => postEvent(lock).catch((e) => { if (GONE.has(e.code)) return 'gone'; throw e; });
 const says = (holder, text) => holder.fotos.find((f) => JSON.stringify(f.data).includes(text));
-const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
 test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso no frena; la vigilancia sigue de respaldo', async () => {
   const site = await toySite();
@@ -1241,14 +1240,12 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   const event = officeEvent();
   // «vuelve enseguida» contra lo que tardaría si esperara al proceso del aviso (un node que vive su tope de 200 ms),
   // medido en esta misma máquina: una cota fija de 200 ms fallaba con la máquina cargada y el medidor de cobertura (A76)
-  const esperaria = (() => { const t = Date.now(); spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 200)']); return Date.now() - t; })();
+  const waitCost = () => { const t = Date.now(); spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 200)']); return Date.now() - t; };
+  const esperaria = waitCost();
   const quick = Date.now();
   assert.doesNotThrow(() => event.notify('s1', { home: m.home }));
   assert.ok(Date.now() - quick < esperaria / 2, `sin candado, vuelve enseguida (${Date.now() - quick} ms; esperar al aviso tarda ${esperaria} ms)`);
   const timed = async () => { const x = await run(MARKER(), ['touch'], markerEnv); assert.strictEqual(x.status, 0, x.stderr); return x; };
-  const without = [];
-  let lastWithout = null;
-  for (let i = 0; i < 3; i += 1) { lastWithout = await timed(); without.push(lastWithout.ms); }
   // la ventana del dueño, por su camino de siempre: pide la misma firma con proceso o sin él
   const ask = (id) => {
     const t0 = Date.now();
@@ -1259,20 +1256,29 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
     return { r, ms: Date.now() - t0 };
   };
   const sameAsWithProcess = ({ r }) => { assert.strictEqual(r.decision, asked.decision, JSON.stringify(r)); assert.deepStrictEqual(Object.keys(r).sort(), Object.keys(asked).sort()); };
-  // tres pedidos de cada lado y se comparan las medianas, como con el marcador: una sola muestra de cada lado da un
-  // rojo cuando la máquina está cargada justo en una de las dos
-  const windowTimes = (prefix) => [0, 1, 2].map((i) => { const x = ask(`${prefix}${i}`); sameAsWithProcess(x); return x.ms; });
-  const withoutWindow = windowTimes('toolu_02_');
+  const windowTime = (id) => { const x = ask(id); sameAsWithProcess(x); return x.ms; };
   // un candado de un proceso que ya no está: el aviso se pierde en silencio
-  fs.writeFileSync(lockOf(m), JSON.stringify({ pid: 999999, port: await freePort(), token: 'viejo', startedAt: '2026-06-01T12:00:00.000Z' }));
-  const stale = [];
-  let lastStale = null;
-  for (let i = 0; i < 3; i += 1) { lastStale = await timed(); stale.push(lastStale.ms); }
-  assert.ok(median(stale) - median(without) < 200, `sin proceso: ${without} ms, con candado viejo: ${stale} ms`);
+  const staleLock = JSON.stringify({ pid: 999999, port: await freePort(), token: 'viejo', startedAt: '2026-06-01T12:00:00.000Z' });
+  // las muestras van alternadas (sin candado, con candado viejo, lo que tardaría la espera): un rato de máquina cargada les
+  // toca a las tres. Se compara la más rápida de cada una, porque la carga sólo suma y una espera de más está en todas. El
+  // límite es la mitad de esa espera
+  const without = []; const stale = []; const withoutWindow = []; const staleWindow = []; const waitCosts = [];
+  let lastWithout = null; let lastStale = null;
+  for (let i = 0; i < 5; i += 1) {
+    fs.rmSync(lockOf(m), { force: true });
+    lastWithout = await timed(); without.push(lastWithout.ms);
+    withoutWindow.push(windowTime(`toolu_02_${i}`));
+    fs.writeFileSync(lockOf(m), staleLock);
+    lastStale = await timed(); stale.push(lastStale.ms);
+    staleWindow.push(windowTime(`toolu_03_${i}`));
+    waitCosts.push(waitCost());
+  }
+  const halfWait = Math.min(...waitCosts) / 2;
+  const extra = (slow, base) => Math.min(...slow) - Math.min(...base);
+  assert.ok(extra(stale, without) < halfWait, `sin proceso: ${without} ms, con candado viejo: ${stale} ms (límite: ${halfWait} ms de más)`);
   assert.strictEqual(lastStale.stderr, '', 'y se calla');
   assert.strictEqual(lastStale.stdout, lastWithout.stdout, 'el comando dice lo mismo');
-  const staleWindow = windowTimes('toolu_03_');
-  assert.ok(median(staleWindow) - median(withoutWindow) < 200, `ventana sin proceso: ${withoutWindow} ms, con candado viejo: ${staleWindow} ms`);
+  assert.ok(extra(staleWindow, withoutWindow) < halfWait, `ventana sin proceso: ${withoutWindow} ms, con candado viejo: ${staleWindow} ms (límite: ${halfWait} ms de más)`);
   const q2 = Date.now();
   assert.doesNotThrow(() => event.notify('s1', { home: m.home }));
   assert.ok(Date.now() - q2 < esperaria / 2, `con candado viejo, tampoco espera (${Date.now() - q2} ms; esperar al aviso tarda ${esperaria} ms)`);

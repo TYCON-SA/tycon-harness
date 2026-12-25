@@ -834,13 +834,19 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       const fuera = sacarAjenos(repo, env, tieneHead, ajenos.rels);
       if (!fuera.ok) return no(`no pude dejar afuera lo que declara otra sesión (git reset: ${fuera.err})`);
       const queda = limite - Date.now();
-      const r = queda <= 0 ? { error: { code: 'ETIMEDOUT' }, status: null } : R.spawnGit(repo, ['hook', 'run', '--ignore-missing', 'pre-commit'], {
-        timeout: queda, env: { ...process.env, ...env, ...(publico ? { TYCON_GUIDES_DIR: publico } : {}) }, maxBuffer: 16 * 1024 * 1024,
+      // al vencer el plazo se corta también lo que lanzó el gancho: si no, sigue corriendo sobre el repo después de la
+      // respuesta
+      const r = queda <= 0 ? { timedOut: true, status: null } : entornoDeGit().spawnGitCuttingTree(['-C', repo, 'hook', 'run', '--ignore-missing', 'pre-commit'], {
+        timeout: Math.ceil(queda), env: { ...process.env, ...env, ...(publico ? { TYCON_GUIDES_DIR: publico } : {}) },
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024,
       });
-      if (r.error || r.status === null) {
+      // el corte sale 124, igual que un gancho que usa `timeout` adentro: antes de que venza el plazo es un control que
+      // frenó, y se cuenta lo que dijo
+      const cortado = Boolean(r.timedOut) && Date.now() >= limite;
+      if (cortado || r.error || r.status === null) {
         const sinSaber = pedido ? 'sin saber si el commit pasa no hay foto del pull request'
           : revision ? 'no se revisa sin saber si el commit pasa' : 'no se firma sin saber si el commit pasa';
-        return no(`los controles del commit no terminaron en ${Math.round(timeoutMs / 1000)} s (${r.error ? r.error.code || r.error.message : r.signal}): ${sinSaber}. Probá \`git hook run pre-commit\` en ${repo} y ${pedido ? 'volvé a cerrar «Preparar el pull request»' : volver}`);
+        return no(`los controles del commit no terminaron en ${Math.round(timeoutMs / 1000)} s (${cortado ? 'ETIMEDOUT' : r.error ? r.error.code || r.error.message : r.signal}): ${sinSaber}. Probá \`git hook run pre-commit\` en ${repo} y ${pedido ? 'volvé a cerrar «Preparar el pull request»' : volver}`);
       }
       if (r.status !== 0) {
         const sobre = preparado ? 'los controles del commit, sobre lo preparado,' : 'los controles del commit, sobre todo lo del disco (no hay nada preparado),';
