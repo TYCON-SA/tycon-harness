@@ -650,10 +650,8 @@ test('W5: con dos vidas archivadas de la misma huella, el dedup mira la MÁS REC
 //
 // El vigilante vive en `scripts/nightly/watcher/`, una carpeta más abajo. Lo que se puede romper sin
 // que nadie lo vea: la raíz del repo calculada un nivel corta (los borradores y la foto de la noche
-// irían a parar adentro de `scripts/`), el traductor de opciones viejas buscando la ruta de antes
-// (la opción vieja de la fecha dejaría de andar sin error), y el pipeline nocturno o el banco llamando la ruta vieja,
-// que ya no existe. Las rutas viejas salen del mapa,
-// nunca escritas acá.
+// irían a parar adentro de `scripts/`), y el pipeline nocturno o el banco llamando la ruta vieja, que ya no existe. Las
+// rutas viejas salen del mapa, nunca escritas acá.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
 const R4_RAIZ = _path.resolve(__dirname, '..', '..');
@@ -667,7 +665,7 @@ function r4Entradas() {
   assert.ok(carpeta, `el mapa no tiene la entrada de carpeta de ${R4_NUEVA}`);
   return { carpeta };
 }
-/** Una noche en modo que no escribe (`--dry-run --json`), con HOME de mentira: la opción vieja anota su uso ahí. */
+/** Una noche en modo que no escribe (`--dry-run --json`), con HOME de mentira. */
 function r4Noche(guion, extra = []) {
   const dir = _fs.mkdtempSync(_path.join(_os.tmpdir(), 'vig-r4-'));
   const fixture = _path.join(dir, 'fix'); const out = _path.join(dir, 'out'); const home = _path.join(dir, 'home');
@@ -718,18 +716,6 @@ test('T30 R4_Watcher_YmlBenchAndDefaults — una noche que no escribe anda por l
   assert.ok(a.json.hallazgos.length >= 1, 'el plugin caído es hallazgo');
   assert.strictEqual(a.escribio, false, '--dry-run no escribe ni la foto ni la cola');
 });
-
-test('T30 R4_Watcher_YmlBenchAndDefaults — la opción vieja de la fecha se traduce desde la ruta nueva',
-  { skip: !R4_CON_MAPA && 'NO MEDIDO — copia pública sin el mapa' }, () => {
-    // la opción vieja sale del mapa (la entrada con `where` en la ruta nueva), nunca escrita acá
-    const op = JSON.parse(_fs.readFileSync(R4_MAPA, 'utf8')).entries
-      .find((e) => e && e.kind === 'option' && e.new === 'today' && e.where === `${R4_NUEVA}/vigilante.js`);
-    assert.ok(op, `el mapa no tiene el alias de --today con where ${R4_NUEVA}/vigilante.js`);
-    const a = r4Noche(GUION, ['--today', '2026-08-31']);
-    assert.ok(a.status === 0 && a.json, `la nueva contesta (si no, «iguales» sería dos caídas iguales): ${a.stderr.slice(0, 300)}`);
-    const b = r4Noche(GUION, [`--${op.old}`, '2026-08-31']);
-    assert.deepStrictEqual([b.status, b.json], [a.status, a.json], 'la opción vieja se traduce desde la ruta nueva (aliasArgv)');
-  });
 
 test('T30 R4_Watcher_YmlBenchAndDefaults — el pipeline, el banco y el adaptador de Codex nombran la ruta nueva',
   { skip: !R4_CON_MAPA && 'NO MEDIDO — copia pública sin el mapa' }, () => {
@@ -885,11 +871,6 @@ test('apagado de fábrica — sin configuración no mira nada, lo dice y no escr
     const copia = _path.join(dir, 'scripts', 'nightly', 'watcher');
     _fs.mkdirSync(copia, { recursive: true });
     _fs.copyFileSync(GUION, _path.join(copia, 'vigilante.js'));
-    _fs.mkdirSync(_path.join(dir, 'scripts', 'lib'), { recursive: true });
-    for (const lib of ['legacy-names.js']) {
-      const src = _path.join(__dirname, '..', 'lib', lib);
-      if (_fs.existsSync(src)) _fs.copyFileSync(src, _path.join(dir, 'scripts', 'lib', lib));
-    }
     const out = _path.join(dir, 'out');
     const pend = _path.join(dir, 'pend');
     const r = _cp.spawnSync('node', [_path.join(copia, 'vigilante.js'), 'run', '--out', out, '--pending', pend], { encoding: 'utf8' });

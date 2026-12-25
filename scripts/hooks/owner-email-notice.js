@@ -30,7 +30,6 @@ const crypto = require('crypto');
 
 const SELLO = 'owner-email-notice.json';
 const REGISTRO = 'owner-email-notice.log';
-const DONDE = 'scripts/hooks/owner-email-notice.js';
 // controles C0 y C1 y los separadores de línea (armados con fromCharCode: escritos literales en el fuente cortarían la
 // expresión regular): el correo sale de un archivo de la máquina y va a la terminal
 const NO_IMPRIMIBLES = new RegExp('[' + String.fromCharCode(0) + '-' + String.fromCharCode(0x1f) + String.fromCharCode(0x7f) + '-'
@@ -75,9 +74,8 @@ function sellar(dir, huella, ahora) {
 
 function main({ env = process.env, home = os.homedir(), escribir = (t) => console.log(t) } = {}) {
   if (env.TYCON_OWNER_EMAIL_NOTICE === '0' || env.TYCON_EVAL_SANDBOX === '1') return 0;
-  const { readEnv } = require('../lib/legacy-names.js');
-  if (readEnv('TYCON_NO_UPLOAD_RUNS', { where: DONDE, env }) === '1') return 0;
-  if (/^true$/i.test(String(env.TF_BUILD || '').trim()) && !readEnv('TYCON_MAILBOX_URL_BASE', { where: DONDE, env })) return 0;
+  if (env.TYCON_NO_UPLOAD_RUNS === '1') return 0;
+  if (/^true$/i.test(String(env.TF_BUILD || '').trim()) && !env.TYCON_MAILBOX_URL_BASE) return 0;
 
   const subida = require('../metrics/upload-runs.js');
   const integ = subida.integracionBuzon();

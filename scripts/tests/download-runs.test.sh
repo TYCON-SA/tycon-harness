@@ -534,16 +534,9 @@ bajar "${T}" "${T}/bin/az" --no-threads --budget-ms 1
 [ "$(campo "${T}" completo)" = "false" ] && [ "$(campo "${T}" sin_tiempo)" != "0" ] \
   && ok "2.12-T12 una bajada que se quedó sin tiempo dice completo false" || mal "2.12-T12 sin tiempo: completo=$(campo "${T}" completo) sin_tiempo=$(campo "${T}" sin_tiempo) rc=${RC}"
 
-# ── Nombres en inglés · el índice y el sello diario con su nombre en inglés; el viejo sigue valiendo ─────────────
-# 🔴 Falla con: renombrar el índice sin leer el viejo re-baja todo lo que el listado no trae con MD5, y renombrar el
-#    sello sin leer el viejo repite el aviso de «sin permiso» el día del cambio. El nombre viejo sale del mapa.
-viejo_d2() {  # <nombre nuevo> → el nombre viejo, según scripts/lib/renames.json
-  node -e '
-    const m = require(process.argv[1]);
-    const e = m.entries.find((x) => x.batch === "D2" && x.kind === "state-file" && x.new.split("/").pop() === process.argv[2]);
-    process.stdout.write(e ? e.old.split("/").pop() : "");
-  ' "${RAIZ}/scripts/lib/renames.json" "$1"
-}
+# ── El índice y el sello diario, por omisión en la carpeta del estado y con su nombre ─────────────
+# 🔴 Falla con: escribir el índice con un nombre y leerlo con otro (re-baja todo lo que el listado no trae con MD5), o el
+#    sello igual (repite el aviso de «sin permiso» en cada bajada del día).
 bajar_casa() {  # <caso> <az> [args...] — como bajar, pero con la carpeta por defecto (la HOME de juguete)
   local c="$1" az="$2"; shift 2
   TYCON_MAILBOX_JSON="${c}/cfg.json" TYCON_MAILBOX_URL_BASE="${URL_BUZON}" TYCON_AZ_BIN="${az}" \
@@ -551,45 +544,30 @@ bajar_casa() {  # <caso> <az> [args...] — como bajar, pero con la carpeta por 
   RC=$?
 }
 CASA="${HOME}/.claude/.tycon-pipeline"
-# en la copia pública el mapa no viaja: sin nombre viejo no hay migración que mirar (se saltea con motivo)
-if [ ! -f "${RAIZ}/scripts/lib/renames.json" ]; then
-  ok "8.9-D2 se saltea — copia pública, sin el mapa de renombres"
-else
-SELLO_VIEJO="$(viejo_d2 download-runs-no-permission.seal)"; INDICE_VIEJO="$(viejo_d2 mailbox-downloads.json)"
-[ -n "${SELLO_VIEJO}" ] && [ -n "${INDICE_VIEJO}" ] || mal "8.9-D2 el mapa no tiene las entradas de la bajada (sello=${SELLO_VIEJO} índice=${INDICE_VIEJO})"
 T="${BASE}/t-d2-sello"; buzon "${T}/b"; config "${T}/cfg.json"; az_doble "${T}" no-session
 rm -rf "${CASA}"; mkdir -p "${CASA}"
-echo "$(date -u +%Y-%m-%d) sin_sesion: de antes del renombre" > "${CASA}/${SELLO_VIEJO}"
+bajar_casa "${T}" "${T}/bin/az"
+[ "$(campo "${T}" aviso)" = "emitido" ] && [ "$(cut -c1-10 "${CASA}/download-runs-no-permission.seal" 2>/dev/null)" = "$(date -u +%Y-%m-%d)" ] \
+  && ok "8.9-D2 el sello diario se escribe como download-runs-no-permission.seal" \
+  || mal "8.9-D2 sello: aviso=$(campo "${T}" aviso) · $(ls "${CASA}" 2>&1 | tr '\n' ' ')"
 bajar_casa "${T}" "${T}/bin/az"
 [ "${RC}" -eq 0 ] && [ "$(campo "${T}" aviso)" = "ya_emitido_hoy" ] \
-  && ok "8.9-D2 con sólo el sello viejo de hoy, el aviso de sin permiso no se repite" \
-  || mal "8.9-D2 sello viejo de hoy: rc=${RC} aviso=$(campo "${T}" aviso)"
-echo "2000-01-01 sin_sesion: de antes del renombre" > "${CASA}/${SELLO_VIEJO}"; cp "${CASA}/${SELLO_VIEJO}" "${T}/viejo-antes"
-bajar_casa "${T}" "${T}/bin/az"
-[ "$(campo "${T}" aviso)" = "emitido" ] && [ "$(cut -c1-10 "${CASA}/download-runs-no-permission.seal" 2>/dev/null)" = "$(date -u +%Y-%m-%d)" ] && cmp -s "${T}/viejo-antes" "${CASA}/${SELLO_VIEJO}" \
-  && ok "8.9-D2 el sello diario se escribe como download-runs-no-permission.seal y el viejo queda intacto" \
-  || mal "8.9-D2 sello nuevo: aviso=$(campo "${T}" aviso) · $(ls "${CASA}" 2>&1 | tr '\n' ' ')"
+  && ok "8.9-D2 con el sello de hoy, el aviso de sin permiso no se repite" \
+  || mal "8.9-D2 sello de hoy: rc=${RC} aviso=$(campo "${T}" aviso)"
 T="${BASE}/t-d2-indice"; buzon "${T}/b"; config "${T}/cfg.json"; az_doble "${T}" token
 echo 1 > "${T}/b/sin-md5"
 rm -rf "${CASA}"; mkdir -p "${CASA}"
 blob "${T}/b" "equipo-deva/2.1-2026-09-01T1000.json" 900
 bajar_casa "${T}" "${T}/bin/az"
-[ "${RC}" -eq 0 ] && [ -f "${CASA}/mailbox-downloads.json" ] && [ ! -e "${CASA}/${INDICE_VIEJO}" ] \
+[ "${RC}" -eq 0 ] && [ -f "${CASA}/mailbox-downloads.json" ] \
   && ok "8.9-D2 el índice de la bajada se escribe como mailbox-downloads.json" \
-  || mal "8.9-D2 índice nuevo: rc=${RC} · $(ls "${CASA}" 2>&1 | tr '\n' ' ')"
-mv "${CASA}/mailbox-downloads.json" "${CASA}/${INDICE_VIEJO}"; cp "${CASA}/${INDICE_VIEJO}" "${T}/indice-antes"
+  || mal "8.9-D2 índice: rc=${RC} · $(ls "${CASA}" 2>&1 | tr '\n' ' ')"
 ANTES="$(gets "${T}/b")"
 bajar_casa "${T}" "${T}/bin/az"
 [ "${RC}" -eq 0 ] && [ "$(gets "${T}/b")" = "${ANTES}" ] && [ "$(campo "${T}" al_dia)" = "1" ] \
-  && ok "8.9-D2 con sólo el índice viejo, lo que el listado no trae con MD5 no se vuelve a bajar" \
-  || mal "8.9-D2 índice viejo: rc=${RC} gets antes=${ANTES} después=$(gets "${T}/b") al_dia=$(campo "${T}" al_dia)"
-blob "${T}/b" "equipo-deva/2.2-2026-09-02T1000.json" 900
-bajar_casa "${T}" "${T}/bin/az"
-python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if len(d['blobs'])==2 else 1)" "${CASA}/mailbox-downloads.json" 2>/dev/null && cmp -s "${T}/indice-antes" "${CASA}/${INDICE_VIEJO}" \
-  && ok "8.9-D2 al escribir, el índice nuevo arranca con lo del viejo (2 entradas) y el viejo queda intacto" \
-  || mal "8.9-D2 migración del índice: rc=${RC} · $(cat "${CASA}/mailbox-downloads.json" 2>&1 | head -c 300)"
+  && ok "8.9-D2 con el índice al lado, lo que el listado no trae con MD5 no se vuelve a bajar" \
+  || mal "8.9-D2 segunda bajada: rc=${RC} gets antes=${ANTES} después=$(gets "${T}/b") al_dia=$(campo "${T}" al_dia)"
 rm -rf "${CASA}"
-fi
 
 # ── Retención por registro · una falla local de CUALQUIER registro antes de la cola retiene la cobertura, también con guion en el nombre ──
 # 🔴 Falla con: reconocer los registros con una expresión escrita a

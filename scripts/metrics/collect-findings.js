@@ -92,9 +92,7 @@
  * `~/.tycon/state/hallazgos.jsonl` + `findings-seal.json`, junto a `gates.log` y
  * `bypass.log`, sin carpeta propia: la subida lo manda como un registro más, con una sola cobertura.
  * Los dos se escriben de forma atómica (primero la serie, después el sello). La salida tiene que
- * terminar en `.jsonl`: una ruta equivocada no se pisa ni se borra. El sello se lee por su nombre
- * actual y, si sólo está el del mapa de renombres (scripts/lib/renames.json), por ése; antes de
- * escribir el actual se le pasa su contenido, y el otro queda intacto.
+ * terminar en `.jsonl`: una ruta equivocada no se pisa ni se borra.
  *
  * USO
  *   node scripts/metrics/collect-findings.js [--json] [--dry-run] [--budget-ms N] [--log <archivo>]
@@ -118,10 +116,7 @@ const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'har
 const crypto = require('crypto');
 
 const catalogoDeReglas = require('../lib/rules-catalog.js');
-const { readEnv, resolveFile, prepareStateWrite } = require('../lib/legacy-names.js');
-const DONDE = 'scripts/metrics/collect-findings.js';
-/** Una variable renombrada a inglés: el nombre viejo sigue valiendo hasta el retiro. */
-const variable = (nombre) => readEnv(nombre, { where: DONDE });
+const variable = (nombre) => process.env[nombre];
 
 const RAIZ_REPO = path.resolve(__dirname, '..', '..');
 const FUENTES_DEFAULT = path.join(RAIZ_REPO, 'scripts', 'nightly', 'dashboard', 'sources.json');
@@ -544,8 +539,6 @@ function selloDe(salida) {
   if (path.basename(salida) === 'hallazgos.jsonl') return path.join(path.dirname(salida), 'findings-seal.json');
   return `${salida.replace(/\.jsonl$/, '')}-seal.json`;
 }
-/** El sello que se lee: el nuevo y, si sólo está el de antes del renombre, ése. */
-const selloALeer = (salida) => resolveFile(selloDe(salida), { where: DONDE });
 
 /**
  * 🔴 LA definición de «la serie de esta máquina está medida» (decisión 7). Medida = el sello dice que
@@ -561,7 +554,7 @@ function estadoDeLaSerie({ salida, hoy, fuentes, maxDias: maxDeclarado } = {}) {
   }
   if (!maxDias) return { estado: 'no_medido', motivo: 'sources.json no declara prune.max_findings_days' };
   let sello;
-  try { sello = JSON.parse(fs.readFileSync(selloALeer(rutaSalida), 'utf8')); }
+  try { sello = JSON.parse(fs.readFileSync(selloDe(rutaSalida), 'utf8')); }
   catch (e) { return { estado: 'no_medido', motivo: e.code === 'ENOENT' ? 'el recolector nunca corrió en esta máquina (sin sello)' : 'el sello del recolector no se puede leer' }; }
   if (sello && sello.estado === 'fallido') return { estado: 'no_medido', motivo: `la última recolección${fechaValida(sello.fecha) ? ` (${sello.fecha})` : ''} falló: no hay serie medida` };
   if (!sello || sello.estado !== 'recolectado') return { estado: 'no_medido', motivo: 'el sello no dice que se haya recolectado' };
@@ -598,8 +591,7 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
     //    toca nada: un --dry-run que fallara borraría la serie real del día.
     if (!dryRun) {
       try { fs.unlinkSync(rutaSalida); } catch (_) { /* no estaba */ }
-      // 🔴 El sello con su nombre anterior queda intacto hasta el retiro, y borrar el nuevo lo haría
-      //    volver a contestar por la serie (con su fecha vieja). El nuevo queda diciendo que la última falló.
+      // 🔴 El sello no se borra: queda diciendo que la última recolección falló. Sin él, el motivo sería «nunca corrió».
       let fecha = null;
       try { fecha = dia(hoy); } catch (_) { /* sin fecha legible */ }
       try {
@@ -620,7 +612,7 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
     // ¿ya se hizo hoy? (una simulación siempre recorre: su trabajo es mostrar qué pasaría)
     if (!dryRun) {
       try {
-        const s = JSON.parse(fs.readFileSync(selloALeer(rutaSalida), 'utf8'));
+        const s = JSON.parse(fs.readFileSync(selloDe(rutaSalida), 'utf8'));
         if (s && s.estado === 'recolectado' && s.fecha === elDia && fs.existsSync(rutaSalida)) {
           return { ...s, estado: 'ya_recolectado_hoy' };
         }
@@ -867,9 +859,6 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
     // 🔴 Atómico, y la serie ANTES que el sello: quien lea en el medio ve una serie que no coincide con su
     //    sello y la da por no medida, nunca «medida con cero».
     fs.mkdirSync(path.dirname(rutaSalida), { recursive: true });
-    // Antes de escribir nada: si sólo está el sello de antes del renombre, pasa al nuevo (si eso falla,
-    // lanza y no se escribe ni la serie: el catch lo da por no medido).
-    prepareStateWrite(sello, { where: DONDE });
     const escribir = (ruta, texto) => {
       const tmp = `${ruta}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, texto, 'utf8');
@@ -931,7 +920,6 @@ function main() {
 }
 
 if (require.main === module) {
-  require('../lib/legacy-names.js').aliasArgv('scripts/metrics/collect-findings.js', { exitCode: 2, prefix: 'recolectar-hallazgos: ' });
   main();
 }
 module.exports = {
