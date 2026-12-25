@@ -1199,7 +1199,7 @@ test('AppDeEscritorio_LaQueAbrioLaCoordinadora_PreguntaYFirmaPorElla — con o s
   const toy = maquina(t);
   sesionDeLaApp(toy);
   aperturaEnLaCoordinadora(toy);
-  assert.deepStrictEqual(C.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }), { launched: true });
+  assert.deepStrictEqual(G.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }), { launched: true });
   const r = decidir(toy, evento(APP));
   assert.ok(r && r.decision === 'deny', `sin marca, su pregunta va a la coordinadora: ${JSON.stringify(r)}`);
   assert.match(r.reason, /Coordinadora/);
@@ -1234,7 +1234,7 @@ test('AppDeEscritorio_LaQueAbrioElDueno_PreguntaEnSuPestana — tarjeta, otra co
   // una pestaña de la consola que no es de la app no se mira
   const toy = maquina(t);
   sesion(toy, 'ses-consola', { nombre: 'Consola', kind: 'interactive', entrypoint: 'cli' });
-  assert.deepStrictEqual(C.launchedFromApp({ home: toy.casa, sid: 'ses-consola', coord: COORD }), { launched: false });
+  assert.deepStrictEqual(G.launchedFromApp({ home: toy.casa, sid: 'ses-consola', coord: COORD }), { launched: false });
 });
 
 // 🔴 Falla con: cambiar `launchedBy`, que también usa el freno de mensajes: las sesiones de la app que abrió la
@@ -1263,11 +1263,11 @@ test('AppDeEscritorio_ConversacionGrande_PorTramos_YLoConfirmadoSeGuarda', (t) =
   const fijo = Buffer.byteLength(renglonDeRelleno(0));
   fs.writeFileSync(ruta, Buffer.concat([Buffer.from(renglonDeRelleno(TRAMO - 5 - enElResto - fijo)), resto]));
   assert.strictEqual(fs.readFileSync(ruta).indexOf(`(session_id: ${HOST}`), TRAMO - 5, 'el caso arma el borde');
-  assert.deepStrictEqual(C.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }), { launched: true }, 'la encuentra en el borde');
+  assert.deepStrictEqual(G.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }), { launched: true }, 'la encuentra en el borde');
   // confirmada, no se vuelve a leer: sin la conversación de la coordinadora sigue contando, sólo con esta coordinadora
   fs.rmSync(ruta);
-  assert.deepStrictEqual(C.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }), { launched: true });
-  assert.strictEqual(C.launchedFromApp({ home: toy.casa, sid: APP, coord: 'ses-otra-coord' }).launched, false, 'con otra coordinadora, no');
+  assert.deepStrictEqual(G.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }), { launched: true });
+  assert.strictEqual(G.launchedFromApp({ home: toy.casa, sid: APP, coord: 'ses-otra-coord' }).launched, false, 'con otra coordinadora, no');
 });
 
 // 🔴 Falla con: un renglón largo (la conversación guarda resultados de varios MB) que no se leía, o uno que no se podía
@@ -1285,13 +1285,13 @@ test('AppDeEscritorio_RenglonesLargosYRotos_SeLeenOSeAnotan — 5 MB, roto, con 
   r.message.content.push({ type: 'tool_result', tool_use_id: 'toolu_otro', content: 'x'.repeat(5 * 1024 * 1024) });
   renglones[1] = JSON.stringify(r);
   fs.writeFileSync(ruta(largo), renglones.join('\n'));
-  assert.deepStrictEqual(C.launchedFromApp({ home: largo.casa, sid: APP, coord: COORD }), { launched: true }, 'un renglón de 5 MB se lee');
+  assert.deepStrictEqual(G.launchedFromApp({ home: largo.casa, sid: APP, coord: COORD }), { launched: true }, 'un renglón de 5 MB se lee');
   // el renglón de la respuesta, roto: es un problema, anotado, y la sesión pregunta en su pestaña
   const roto = maquina(t);
   sesionDeLaApp(roto);
   aperturaEnLaCoordinadora(roto);
   fs.writeFileSync(ruta(roto), fs.readFileSync(ruta(roto), 'utf8').replace('"tool_use_id":"toolu_01Abre"', '"tool_use_id":"toolu_01Abre",,'));
-  const p = C.launchedFromApp({ home: roto.casa, sid: APP, coord: COORD });
+  const p = G.launchedFromApp({ home: roto.casa, sid: APP, coord: COORD });
   assert.strictEqual(p.launched, false);
   assert.match(p.problem || '', /no se puede leer/);
   assert.strictEqual(decidir(roto, evento(APP)), null, 'pregunta en su pestaña');
@@ -1301,10 +1301,10 @@ test('AppDeEscritorio_RenglonesLargosYRotos_SeLeenOSeAnotan — 5 MB, roto, con 
   sesionDeLaApp(conError);
   aperturaEnLaCoordinadora(conError);
   fs.writeFileSync(ruta(conError), fs.readFileSync(ruta(conError), 'utf8').replace('"tool_use_id":"toolu_01Abre"', '"tool_use_id":"toolu_01Abre","is_error":true'));
-  assert.deepStrictEqual(C.launchedFromApp({ home: conError.casa, sid: APP, coord: COORD }), { launched: false }, 'una respuesta con error no la abrió');
+  assert.deepStrictEqual(G.launchedFromApp({ home: conError.casa, sid: APP, coord: COORD }), { launched: false }, 'una respuesta con error no la abrió');
   const deFondo = maquina(t);
   sesionDeLaApp(deFondo);
   aperturaEnLaCoordinadora(deFondo);
   sesion(deFondo, APP, { nombre: 'Arreglo', kind: 'bg', entrypoint: 'claude-desktop', hostSessionId: HOST });
-  assert.deepStrictEqual(C.launchedFromApp({ home: deFondo.casa, sid: APP, coord: COORD }), { launched: false }, 'una de fondo va por su propio camino');
+  assert.deepStrictEqual(G.launchedFromApp({ home: deFondo.casa, sid: APP, coord: COORD }), { launched: false }, 'una de fondo va por su propio camino');
 });
