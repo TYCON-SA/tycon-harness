@@ -131,6 +131,9 @@ const llaveEnCorchete = (w) => {
 // juicio corre en un proceso aparte (`--under-watch`) y este proceso lo vigila: si no contestó a los `TOPE_VIGILADO_MS`
 // desde que arrancó el freno, frena con «no pudo decidir», con su motivo. Lo que no menciona nada protegido se juzga acá
 // mismo, como siempre: sin el costo de otro proceso.
+// lo que dice el cartel cuando el juicio no llegó a terminar
+const REINTENTAR = 'Lo que el freno no juzgó se reintenta desde la sesión: no se lo pases a la persona para que lo corra en su terminal.';
+const POR_LA_CARGA = [REINTENTAR, 'Suele ser la carga de la máquina: reintentá el mismo comando en un momento.'];
 const VIGILADO = process.argv.includes('--under-watch');
 const TOPE_VIGILADO_MS = 6000;            // debajo de los 14 s del lanzador (node-shim.sh)
 
@@ -332,7 +335,9 @@ function emergencia(texto, e) {
   if (protegido) {
     process.stderr.write(mensaje('el freno de producción no pudo decidir (falla propia) y este comando nombra una base, un borrado en Azure o algo protegido.',
       [`El motivo quedó en hook-errors.log, en ${dir}.`,
-       'Un freno que no pudo mirar NO deja pasar: «no sé» no es «no hay producción acá».']));
+       'Un freno que no pudo mirar NO deja pasar: «no sé» no es «no hay producción acá».',
+       // escrito acá y no con una constante: este camino corre también si la falla llegó antes de que exista
+       'Lo que el freno no juzgó no se corre por otro lado: no se lo pases a la persona para que lo corra en su terminal.']));
     // 🔴 Éste es el OTRO camino de bloqueo, y era el único que no dejaba línea: el freno frenó,
     //    y para la cuenta no existió. `reglaDelMotivo` ya tenía el código para nombrarlo
     //    (pase adversarial, 2026-09-16). `texto` es el comando crudo: de él sale la huella, nunca
@@ -821,7 +826,8 @@ function segundaLectura(entrada, cmd, nombraBases) {
   }
   if (r.status !== 0 && (nombraBases || mencionaProtegido(cmd))) {
     frenar('un `<<` de este comando puede ser texto o un heredoc, y la lectura que lo toma por texto no terminó; el comando menciona algo protegido.', [
-      'Escribí el comando sin un `<<` adentro de comillas o de un comentario, o partilo en dos.',
+      ...POR_LA_CARGA,
+      'Si vuelve a pasar, escribí el comando sin un `<<` adentro de comillas o de un comentario, o partilo en dos.',
     ], { cmd }, 'no-pude-mirar');
   }
   t0 = Date.now();                                   // el reloj propio vuelve a empezar para la primera lectura
@@ -946,7 +952,7 @@ function juzgarVigilado(entrada) {
     : `no pude terminar el juicio (${r.signal ? `lo cortó la señal ${r.signal}` : `salió con el código ${r.status}`}${r.error ? `, ${r.error.code || r.error.message}` : ''})`;
   frenar(`no sé: el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
     'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
-    'Lo que el freno no juzgó se reintenta desde la sesión: no se lo pases a la persona para que lo corra en su terminal.',
+    REINTENTAR,
     'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples, o pasá la',
     'consulta por la puerta.',
   ], { cmd }, 'no-pude-mirar');
@@ -961,7 +967,7 @@ function antesDePasar(cmd) {
   if (quedoSinJuzgar) {
     frenar(`no sé: el freno no pudo decidir: su reloj de ${RELOJ_MS / 1000} s se venció y quedó sin leer ${quedoSinJuzgar}.`, [
       'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
-      'Lo que el freno no juzgó se reintenta desde la sesión: no se lo pases a la persona para que lo corra en su terminal.',
+      REINTENTAR,
       'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples.',
     ], { cmd }, 'no-pude-mirar');
   }
@@ -973,7 +979,7 @@ function antesDePasar(cmd) {
   const porque = sinTiempo ? `se quedó sin tiempo (su reloj de ${RELOJ_MS / 1000} s se venció mientras miraba)` : `no pude mirarlo entero: ${seRindio}`;
   frenar(`no sé: el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
     'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
-    'Lo que el freno no juzgó se reintenta desde la sesión: no se lo pases a la persona para que lo corra en su terminal.',
+    REINTENTAR,
     'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples, o pasá la',
     'consulta por la puerta.',
   ], { cmd }, 'no-pude-mirar');
@@ -1001,6 +1007,7 @@ function noSePorFormaSinLeer(cmd) {
     frenar(`no sé: no pude leer el comando con el lector de comandos (${String((e && e.message) || e).slice(0, 120)}), y el comando menciona algo protegido («${mencion}»).`, [
       'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
       'Es una falla del freno, no del comando: avisá para que se arregle. Mientras tanto, la consulta va por la puerta.',
+      'No le pases el comando a la persona para que lo corra en su terminal: lo que el freno no juzgó no se corre por otro lado.',
     ], { cmd }, 'no-pude-mirar');
   }
   if (!formas.length) return;
@@ -1132,7 +1139,7 @@ function decidir(entrada) {
       } catch (e) { return { hosts: null, ilegible: `el índice de servidores no es JSON (${e.message})` }; }
     },
     leerIndice: () => {
-      if (vencido()) frenar('el freno se quedó sin tiempo mirando lo que corre este comando, y eso nombra algo de bases.', [], { cmd });
+      if (vencido()) frenar('el freno se quedó sin tiempo mirando lo que corre este comando, y eso nombra algo de bases.', POR_LA_CARGA, { cmd });
       let ind;
       try { ind = moduloIndice().leer({ home: process.env.HOME }); } catch (e) {
         frenar(`no pude leer el índice de servidores (${e.message}), y lo que corre este comando nombra algo de bases.`, [], { cmd });
@@ -1514,7 +1521,7 @@ function decidir(entrada) {
       if (sinReloj || vencido()) {
         // sin tiempo: si ya se vio algo de bases, se frena; si no, no queda nada que juzgar con los otros valores
         // pasado el tope, los valores que faltan pueden ser el de producción: se frena igual
-        if (vioBases || (fotos && fotos.desbordado)) frenar('el freno se quedó sin tiempo para decidir y el comando nombra un servidor de base.', [], { cmd });
+        if (vioBases || (fotos && fotos.desbordado)) frenar('el freno se quedó sin tiempo para decidir y el comando nombra un servidor de base.', POR_LA_CARGA, { cmd });
         sinJuzgar('los otros valores que pueden tomar sus variables');
         sinReloj = true;
         return [];
@@ -1548,7 +1555,7 @@ function decidir(entrada) {
     process.exit(0);                                    // AC 15: silencio
   }
 
-  if (vencido()) frenar('el freno se quedó sin tiempo para decidir y el comando nombra un servidor de base.', [], { cmd });
+  if (vencido()) frenar('el freno se quedó sin tiempo para decidir y el comando nombra un servidor de base.', POR_LA_CARGA, { cmd });
   // el reloj se vuelve a mirar después de construir el índice (abajo) y en cada salto de `ps`
 
   let indice;
@@ -1564,7 +1571,7 @@ function decidir(entrada) {
   } catch (e) {
     frenar(`no pude leer el índice de servidores (${e.message}).`, [], { cmd });
   }
-  if (vencido()) frenar('el freno se quedó sin tiempo mientras leía el índice, y el comando nombra un servidor de base.', [], { cmd });
+  if (vencido()) frenar('el freno se quedó sin tiempo mientras leía el índice, y el comando nombra un servidor de base.', POR_LA_CARGA, { cmd });
 
   // El comando directo de Azure para el firewall sigue frenado; el mensaje dice el único camino: la puerta.
   const esFirewall = /\baz\s+sql\s+server\s+firewall-rule\b/.test(cmd);
