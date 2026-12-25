@@ -115,8 +115,9 @@ nuevo (D4).
 
 Pasar el tope por delegación pide dos mitades (T-1946): el perfil nombra `adhoc-lane:sobre-cupo` y la lista cae en los
 repos del arnés. owner-next, el freno y el guion lo miden con la misma pregunta, antes que el modo suspendido. En los
-repos del arnés, la delegación abre también el riesgo alto (decisión 98). El freno de escribir, en cambio, deja que un
-carril delegado escriba una ruta de riesgo alto sólo si el modo suspendido rige en ese repo y cubre esa regla.
+repos del arnés, la delegación abre también el riesgo alto (decisión 98), y los frenos de escribir y de guardar lo dejan
+con la misma medida (adhoc-list.js `delegadoEnElArnes`), sin mirar el modo suspendido. En el modelo, `risky` queda como
+lo que cambió después de abrir: el riesgo que al escribir no se pudo medir, o el repo que ya no se reconoce.
 
 Hay dos arreglos posibles, que se prenden por separado. `FixAsk`: owner-next pregunta lo mismo que el freno de escribir
 antes de decir «firmala vos». `FixAfter`: lo que el guion le negó a la coordinadora pasa al dueño en la vuelta
@@ -133,8 +134,8 @@ siguiente.
   ella corre el comando → el freno lo deja → el control previo del guion lo niega (el aviso a la persona no salió, la
   ampliación saca entradas, otro carril delegado en el repo) → el renglón queda → owner-next lo vuelve a dar como
   delegable. Nunca sale como cuadro.
-- **El freno de escribir no deja usar el carril.** Pasos: la lista nombra una ruta de riesgo alto que la suspensión no
-  cubre en ese repo → owner-next lo da a la coordinadora → ella lo firma y se declara → la sesión escribe y el freno la
+- **El freno de escribir no deja usar el carril.** Pasos: la lista nombra una ruta de riesgo alto cuyo riesgo no se
+  puede medir al escribir → owner-next lo da a la coordinadora → ella lo firma y se declara → la sesión escribe y el freno la
   frena → la sesión pide el carril otra vez → owner-next se lo vuelve a dar a ella.
 - Cada arreglo solo no alcanza; con las constantes de `-arreglo` y uno solo en `TRUE`, TLC encuentra la vuelta. `FixAsk`
   solo, porque el aviso que no sale se sabe recién al correr. `FixAfter` solo, porque el guion aceptó el carril que

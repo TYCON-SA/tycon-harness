@@ -82,6 +82,7 @@ function lab({ listas = false, extra = [], grupo = false } = {}) {
     const delGrupo = grupo ? { 'i.test.sh': { group: 'installer', patterns: ['scripts/tests/i.test.sh'] } } : {};
     escribir('scripts/ci/heavy-suites.json', `${JSON.stringify({ shared: { patterns: ['lib/shared/**'] }, groups: { installer: { patterns: ['installer/**'] } }, suites: delGrupo }, null, 2)}\n`);
     fs.copyFileSync(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'), path.join(repo, 'scripts', 'ci', 'suites-for-change.js'));
+    escribir('scripts/lib/clean-git-env.js', fs.readFileSync(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'), 'utf8'));
     escribir('installer/setup.sh', '# instala\n');
     escribir('lib/shared/x.js', '// compartido\n');
   }

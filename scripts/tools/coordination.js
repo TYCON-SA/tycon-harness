@@ -109,6 +109,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { spawnGit, idiomaFijo } = require('../lib/clean-git-env.js');
 
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const FS = require(path.join(__dirname, '..', 'lib', 'free-slots.js'));
@@ -122,7 +123,7 @@ const { coordinatorReading, coordinatorGone, coordinatorAtStart } = require(path
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 const workSlots = require('./work-slots.js');
 const signatureList = require(path.join(__dirname, '..', 'lib', 'signature-list.js'));
-const delegationRouting = require(path.join(__dirname, '..', 'lib', 'delegation-routing.js'));
+const delegationRouting = require(path.join(__dirname, '..', 'lib', 'who-signs.js')).delegacion.desvio();
 // lo que espera la revisión de la persona: el segundo tope (8.326)
 const RL = require(path.join(__dirname, '..', 'lib', 'review-load.js'));
 const { sessionNames } = tyconConfig;
@@ -3058,13 +3059,18 @@ function recordOwnerReply(opts = {}) {
   if (opts.turnId) return 'es de Codex';
   if (!sid || !text) return 'sin mensaje';
   const oa = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
-  if (oa.ENVUELTO.test(text)) return 'no lo escribió la persona';
-  if (SEAL.test(text)) return 'tiene la forma de un sello';
+  // en la app de escritorio, lo que escribe la persona puede llegar con un aviso de la app adelante: cuenta sólo para su
+  // presencia (pendiente hasta que la conversación lo confirme) y nunca se entrega como respuesta
+  const envuelto = oa.ENVUELTO.test(text);
+  const tras = envuelto ? oa.textoTrasElAvisoDeLaApp(text) : null;
+  if (envuelto && tras === null) return 'no lo escribió la persona';
+  if (SEAL.test(tras === null ? text : tras)) return 'tiene la forma de un sello';
   const t = opts.transcript;
   if (!isTranscriptOf(home, t, sid)) return 'sin conversación';
   // en cualquier sesión, con o sin coordinadora: la hora del último mensaje de la persona en esta máquina, para medir su
   // silencio (owner-away.js `status`). Nunca el encargo de una sesión de fondo, y sin dato de la sesión, tampoco
   noteTypedIfPerson(home, now, sid, text, t);
+  if (envuelto) return 'no lo escribió la persona';
   // la coordinadora antes que las sesiones: sin ella no hace falta leer nada más
   const coord = oa.coordinadoraConfirmada(home);
   if (!coord) return 'sin coordinadora';
@@ -5082,7 +5088,7 @@ function withOpenLock(home, waitMs, fn) {
 // Los nombres que ya tienen rama `wt/<nombre>` en el repo: con un nombre de la lista y sin --branch, la sesión nueva
 // arrancaría sobre la rama del trabajo anterior con ese nombre. `{ names }` o `{ problem }`.
 function wtBranchNames(repo) {
-  const r = spawnSync('git', ['-C', repo, 'for-each-ref', '--format=%(refname)', 'refs/heads/wt/'], { encoding: 'utf8', windowsHide: true });
+  const r = spawnGit(String(repo), ['for-each-ref', '--format=%(refname)', 'refs/heads/wt/'], { timeout: 'none', maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return { problem: oneLine((r.stderr || '').split('\n')[0] || (r.error && r.error.code) || `git salió con código ${r.status}`) };
   return { names: r.stdout.split('\n').map((l) => l.trim().replace(/^refs\/heads\/wt\//, '')).filter(Boolean) };
 }
@@ -5372,7 +5378,7 @@ function openNow(opts) {
     }
     if (slot) {
       workSlots.release({ home, env, slot: slot.path, owner: { name } });
-      if (slot.created) spawnSync('git', ['-C', slot.path, 'branch', '-d', slot.branch], { encoding: 'utf8', windowsHide: true });
+      if (slot.created) spawnGit(slot.path, ['branch', '-d', slot.branch], { timeout: 'none' });
     }
     // con una copia, el mensaje dice si se pudo borrar: nunca «la borré» sin haberlo comprobado
     return no(copy ? `${message} ${removedNote(copy)}` : message);
@@ -5498,7 +5504,7 @@ function dropModeTask(opts = {}) {
 // La salida tal cual: una ruta de `-z` no se recorta.
 function gitRaw(dir, args) {
   // la carpeta la dice el archivo de la sesión: su configuración no corre un programa por acá
-  const r = spawnSync('git', ['-C', dir, '-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', ...args], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true, env: require('../lib/clean-git-env.js').idiomaFijo() });
+  const r = spawnGit(String(dir), ['-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', ...args], { timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024, env: idiomaFijo() });
   return { code: r.error ? null : r.status, out: String(r.stdout || ''), err: String((r.error && r.error.message) || r.stderr || '').trim().split('\n')[0] };
 }
 

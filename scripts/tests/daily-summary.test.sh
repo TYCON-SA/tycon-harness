@@ -27,15 +27,9 @@ RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RES="$RAIZ/scripts/nightly/dependencies/daily-summary.js"
 # native_path: la ruta que q() le pasa a node sin la conversión del bash de Git
 . "$RAIZ/scripts/tests/lib/native-path.sh"
-# El YAML del pipeline puede llamar con el nombre nuevo o con el viejo (el alias lo sigue aceptando hasta el
-# retiro). El chequeo acepta los dos; el viejo sale del mapa de renombres, nunca escrito en la prueba.
-nombres(){ # <kind> <nuevo> → «nuevo|viejo» de daily-summary.js (sólo «nuevo» sin mapa)
-  node -e 'const [k, n, f] = process.argv.slice(1); let v = [];
-    try { v = JSON.parse(require("fs").readFileSync(f, "utf8")).entries.filter((e) => e.kind === k && e.new === n && e.where === "scripts/nightly/dependencies/daily-summary.js").map((e) => e.old); } catch (_) { v = []; }
-    console.log([...new Set([n, ...v])].join("|"));' "$1" "$2" "$RAIZ/scripts/lib/renames.json"
-}
-FUENTE_OPC="--($(nombres option source))"
-FUENTE_DEPS="($(nombres value dependencies))"
+# cómo tiene que llamar el YAML del pipeline a daily-summary.js
+FUENTE_OPC="--source"
+FUENTE_DEPS="dependencies"
 TMP="$(mktemp -d)"
 SRV_PID=""
 limpiar() { [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; rm -rf "$TMP"; }

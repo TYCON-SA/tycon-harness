@@ -134,7 +134,6 @@ function completo(s) {
 module.exports = { ID, ESQUEMA, NIGHTLY_RECORDED, isNightly, completo, escribir, leer, validar, verificar, snapshotMasNuevo, fechaValida, instanteValido };
 
 if (require.main === module) {
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dashboard/seal.js', { exitCode: 2 });
   const args = process.argv.slice(2);
   const valor = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
   const uso = () => { console.error('uso: node scripts/nightly/dashboard/seal.js --verify <html> [--today AAAA-MM-DD] [--run <id>] --dashboard <dir>'); process.exitCode = 2; };

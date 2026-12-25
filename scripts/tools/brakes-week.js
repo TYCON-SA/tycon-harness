@@ -38,7 +38,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
-const { readEnv } = require('../lib/legacy-names.js');
 const { readJson: leerJson } = require('../setup/harness/state.js');
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -62,8 +61,7 @@ const LARGO_DE_UN_TEXTO = 120;
  * carpeta del estado de esta máquina.
  */
 function carpetaPorOmision({ home = os.homedir(), env = process.env } = {}) {
-  const variable = readEnv('TYCON_MAILBOX_DIR', { env, where: 'scripts/tools/brakes-week.js' });
-  if (variable) return path.resolve(variable);
+  if (env.TYCON_MAILBOX_DIR) return path.resolve(env.TYCON_MAILBOX_DIR);
   return path.join(require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(home), 'corridas-buzon');
 }
 

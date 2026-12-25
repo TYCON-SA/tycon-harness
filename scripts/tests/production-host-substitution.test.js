@@ -454,3 +454,71 @@ test('T8 LaFamilia_Frena — anidadas, con blancos, pegadas a comillas, de proce
     `${EF}\`${ECO} Server=${PROD}\``,
   ]);
 });
+
+// El índice que arma el freno instalado, sin la variable de la raíz de repos: la raíz sale de `paths.repos` del archivo
+// de la máquina o, con la configuración rota, de las sesiones.
+function indiceInstalado(guard, m, env) {
+  const limpio = { ...m.env, ...env };
+  delete limpio.TYCON_REPOS_ROOT;
+  const indice = path.join(path.dirname(guard), '..', 'production', 'production-index.js');
+  const r = spawnSync(process.execPath, [indice, '--json'], { env: limpio, encoding: 'utf8', timeout: 20000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const i = JSON.parse(r.stdout);
+  return { ambientes: Object.fromEntries(Object.entries(i.hosts).map(([h, v]) => [h, v.ambiente])), errores: i.errores.length };
+}
+
+// T21 ConfiguracionRota_IndiceSinLaRaizDeLaMaquina
+// 🔴 Falla con: un lector de `paths.repos` que no nota que otra parte de la configuración está rota. La raíz de la máquina
+//    reemplaza a la de las sesiones: el índice pierde los servidores de sus repos, o les cree a los catálogos de la otra.
+test('T21 ConfiguracionRota_IndiceSinLaRaizDeLaMaquina — rota en cualquier parte, el índice conoce los servidores de las sesiones y lo dice', (t) => {
+  const m = mundo(t);
+  const home = m.env.HOME;
+  // en `opt/tycon`, como en la máquina: la carpeta que contiene a la del freno no cuenta como carpeta de repos
+  const guard = comoInstalado(path.join(m.raiz, 'opt', 'tycon'));
+  const sesion = path.join(home, '.claude', 'projects', '-casa-backend-acme');
+  fs.mkdirSync(sesion, { recursive: true });
+  fs.writeFileSync(path.join(sesion, 'x.jsonl'), `${JSON.stringify({ type: 'user', cwd: path.join(m.raiz, 'repos', 'backend-acme') })}\n`);
+  // la raíz de la máquina es otra carpeta, y su único catálogo declara de no producción el servidor de producción
+  const otra = path.join(m.raiz, 'otra');
+  fs.mkdirSync(path.join(otra, 'repo', '.git'), { recursive: true });
+  fs.mkdirSync(path.join(otra, 'repo', '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(otra, 'repo', '.tycon', 'production.json'), JSON.stringify({ servers: [{ host: PROD, environment: 'non-production' }] }));
+  const perfil = (nombre, texto) => { const f = path.join(m.raiz, nombre); fs.writeFileSync(f, texto); return { TYCON_PROFILE: f }; };
+  const conConfig = (config, env = {}) => {
+    fs.writeFileSync(path.join(home, '.claude', 'tycon.json'), typeof config === 'string' ? config : JSON.stringify(config));
+    return indiceInstalado(guard, m, env);
+  };
+  const paths = { repos: otra };
+
+  const sanas = {
+    'sólo paths.repos': [{ paths }],
+    'con un comentario y el nombre de antes al lado': [{ __doc: 'x', paths, rutas: { repos: '/no-existe' } }],
+    'una lista de carpetas': [{ paths: { repos: [otra, path.join(m.raiz, 'nada')] } }],
+    'un perfil válido por variable': [{ paths }, perfil('sano.json', '{"response":{"style":"neutral"}}')],
+    'una variable válida': [{ paths }, { TYCON_ENGRAM: '1' }],
+  };
+  for (const [caso, args] of Object.entries(sanas)) {
+    assert.deepStrictEqual(conConfig(...args), { ambientes: { [PROD]: 'no-produccion' }, errores: 0 }, `sana (${caso}): vale la raíz de la máquina`);
+  }
+
+  const rotas = {
+    'no es JSON': ['{ roto'],
+    'sólo el nombre de antes de la sección': [{ rutas: paths }],
+    'una sección desconocida': [{ paths, inventada: {} }],
+    'un guion bajo solo no es un comentario': [{ paths, _nota: 'x' }],
+    'una clave desconocida en otra sección': [{ paths, coordination: { inventada: 1 } }],
+    'un valor de otro tipo en otra sección': [{ paths, integrations: { engram: 'si' } }],
+    'otra sección que no es un objeto': [{ paths, office: 3 }],
+    'otra clave de paths': [{ paths: { repos: otra, tree: 'relativa' } }],
+    'una lista vacía': [{ paths: { repos: [] } }],
+    'una lista con un texto en blanco': [{ paths: { repos: [otra, '  '] } }],
+    'un perfil que no es JSON': [{ paths }, perfil('roto.json', '{ roto')],
+    'un perfil con una clave desconocida': [{ paths }, perfil('ajeno.json', '{"response":{"inventada":1}}')],
+    'un perfil que no existe': [{ paths }, { TYCON_PROFILE: path.join(m.raiz, 'no-esta.json') }],
+    'una variable de sí o no con otro valor': [{ paths }, { TYCON_ENGRAM: 'quizas' }],
+    'una variable de opciones con otro valor': [{ paths }, { TYCON_UPDATE_CHANNEL: 'nocturno' }],
+  };
+  const cambiaron = Object.entries(rotas).map(([caso, args]) => [caso, conConfig(...args)])
+    .filter(([, r]) => r.errores !== 1 || r.ambientes[PROD] !== 'produccion' || r.ambientes[STAGING] !== 'no-produccion' || Object.keys(r.ambientes).length !== 2);
+  assert.deepStrictEqual(cambiaron, [], 'con la configuración rota valen los servidores de las sesiones, con el error a la vista');
+});

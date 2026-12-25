@@ -1690,6 +1690,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   let adhocRepoRoot = null;
   let riesgoAlto = null;
   let suspendido = null;
+  let delArnes = false;
   if (adhoc && (adhoc.via === 'delegacion' || adhoc.via === 'avisado')) {
     adhocRepoRoot = contextoDelRepo(abs).repoRoot;
     if (adhoc.via === 'delegacion') {
@@ -1697,10 +1698,13 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
       try { riesgoAlto = riesgoDeLaRutaYSuReal(abs, adhocRepoRoot); } catch (e) {
         riesgoAlto = { value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})` };
       }
+      // en los repos del arnés, lo sensible y lo de riesgo alto que nombra su lista lo escribe con la medida con la que se
+      // abrió, rija o no la suspensión (adhoc-list.js `delegadoEnElArnes`, decisión 98)
+      delArnes = require('./adhoc-list.js').delegadoEnElArnes({ carril: adhoc, filePath: abs, real: realFilePath, repoRoot: adhocRepoRoot, riesgo: riesgoAlto });
       // con el modo suspendido del perfil en el repo, el riesgo alto de los controles o del instalador lo escribe también
       // el carril delegado, y lo sensible que la suspensión cubre también (adhoc-list.js `sensibleFueraDeLaSuspension`)
       suspendido = suspensionDelCarrilDelegado(abs, adhocRepoRoot, riesgoAlto);
-      if (suspendido && riesgoAlto && riesgoAlto.value) riesgoAlto = null;
+      if ((delArnes || suspendido) && riesgoAlto && riesgoAlto.value) riesgoAlto = null;
     }
   }
   // la lista del camino corto se compara con la raíz real del repo del archivo, y la del carril de una persona se apaga
@@ -1736,7 +1740,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
-    extraActionStop, controlGrave, ...(suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
+    extraActionStop, controlGrave, ...(delArnes ? { sensitiveCheck: () => false } : suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
   });
   let pre = hipotetico(false);
   let esDelArnes = false;
@@ -1754,7 +1758,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
     verdict = gate.computeStoryGate({
       filePath: abs, stateDir, homeDir: os.homedir(), ...repo, marker, adhoc, isHarness: esDelArnes,
       realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo, extraActionStop, controlGrave,
-      gateEnabled: gateEnabledForRepo(repo.repoRoot),
+      ...(delArnes ? { sensitiveCheck: () => false } : {}), gateEnabled: gateEnabledForRepo(repo.repoRoot),
     });
   }
 

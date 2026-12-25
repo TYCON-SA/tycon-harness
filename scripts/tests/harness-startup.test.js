@@ -66,6 +66,7 @@ test('T3 PwshLaunch_RutaQueCmdLeeriaMal — con % o comilla doble, pwsh directo'
 test('T4 PwshLaunch_RealWindows — un node que lanza el .ps1 y sale enseguida deja que el guion corra', { skip: !ON_WINDOWS && 'sólo en un Windows de verdad' }, () => {
   if (spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0'], { windowsHide: true }).status !== 0) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-startup-'));
+  const espera = new Int32Array(new SharedArrayBuffer(4));
   try {
     const ps1 = path.join(dir, 'respaldo.ps1');
     fs.writeFileSync(ps1, 'Set-Content -Path (Join-Path $PSScriptRoot "marca.txt") -Value corrido\n');
@@ -78,10 +79,16 @@ test('T4 PwshLaunch_RealWindows — un node que lanza el .ps1 y sale enseguida d
     const r = spawnSync(process.execPath, ['-e', lanzador], { windowsHide: true });
     assert.strictEqual(r.status, 0);
     const marca = path.join(dir, 'marca.txt');
-    const espera = new Int32Array(new SharedArrayBuffer(4));
     for (let i = 0; i < 300 && !fs.existsSync(marca); i++) Atomics.wait(espera, 0, 0, 100);
     assert.ok(fs.existsSync(marca), 'el respaldo corrió después de que el lanzador salió');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    // la marca aparece con PowerShell todavía cerrando, que tiene tomada la carpeta: se reintenta hasta 20 s, y si al
+    // final sigue sin dejarse borrar, el error sale
+    for (let i = 1; ; i++) {
+      try { fs.rmSync(dir, { recursive: true, force: true }); break; } catch (e) { if (i >= 100) throw e; }
+      Atomics.wait(espera, 0, 0, 200);
+    }
+  }
 });
 
 test('T5 Familia_NingunPwshDesprendido — ningún guion del arnés lanza pwsh o powershell desprendido', () => {

@@ -34,8 +34,8 @@
  */
 
 const path = require('path');
-const { spawnSync } = require('child_process');
 
+const { spawnGit } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const VO = require(path.join(__dirname, '..', 'setup', 'harness', 'version-order.js'));
 
 const VERSION_FILE = 'version.json';
@@ -89,7 +89,7 @@ function checkPr(base, tip) {
 // ── git ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function git(root, args) {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+  const r = spawnGit(String(root), args, { timeout: 120000, maxBuffer: 1024 * 1024 });
   return { ok: r.status === 0, out: String(r.stdout || '').trim(), err: String(r.stderr || '').trim() };
 }
 

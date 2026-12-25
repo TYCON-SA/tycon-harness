@@ -251,6 +251,95 @@ test('T16 AuditTree_RetiredHookStub_NotExtraOnlyWithItsExactText @cartel-gancho-
   fs.rmSync(tree, { recursive: true, force: true });
 });
 
+// 🔴 Falla con: no escribir el archivo mínimo de un gancho retirado de la carpeta de skills (una sesión abierta antes lo
+//    llama por el enlace de las skills instaladas y muestra «Cannot find module» en cada comando), pisar uno que existe,
+//    escribir fuera de la carpeta del arnés (por un enlace, con «..», en una subcarpeta, un .sh) o que el doctor lo cuente
+//    «de más» con su contenido exacto, o no lo cuente con otro.
+test('T17 RetiredSkillHook_StubInInstalledTree_ReachedThroughSkillsLink_DoctorAcceptsOnlyExactText @gancho-retirado-skills', () => {
+  const REL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const APPLY = require(path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'));
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'retired-skill-'));
+  const tree = path.join(base, 'tree');
+  const outside = path.join(base, 'outside');
+  const scriptsDir = path.join(tree, 'skills', 'tycon-pipeline', 'scripts');
+  fs.mkdirSync(scriptsDir, { recursive: true });
+  fs.mkdirSync(path.join(outside, 'scripts'), { recursive: true });
+  const GH = require(path.join(ROOT, 'scripts', 'lib', 'git-tree-hash.js'));
+  const shippedText = '// un archivo de la skill que trae la versión\n';
+  fs.writeFileSync(path.join(scriptsDir, 'dispatch.js'), shippedText);
+  fs.writeFileSync(path.join(outside, 'scripts', 'z.js'), shippedText);
+  // la versión trae la carpeta de tycon-pipeline y la de la skill enlazada; la de «own-skill» no (es de la persona)
+  fs.mkdirSync(path.join(tree, 'skills', 'own-skill', 'scripts'), { recursive: true });
+  const blob = GH.blobSha(Buffer.from(shippedText));
+  fs.writeFileSync(path.join(tree, REL.MANIFEST_NAME), JSON.stringify({ schema: 1, version: '2026.12.25.1', tree: 'x',
+    files: [{ path: 'skills/tycon-pipeline/scripts/dispatch.js', blob }, { path: 'skills/linked/scripts/z.js', blob }] }));
+  const keptText = '// el gancho de la skill que todavía está\n';
+  fs.writeFileSync(path.join(scriptsDir, 'kept.js'), keptText);
+  fs.mkdirSync(path.join(scriptsDir, 'sub'));
+  // una skill que es un enlace a una carpeta de afuera: lo que cae ahí no se escribe
+  fs.symlinkSync(outside, path.join(tree, 'skills', 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+  // las skills instaladas, como las ve la sesión: un enlace a la carpeta del arnés
+  const agentSkills = path.join(base, 'home', '.claude', 'agent-skills');
+  fs.mkdirSync(path.dirname(agentSkills), { recursive: true });
+  fs.symlinkSync(tree, agentSkills, process.platform === 'win32' ? 'junction' : 'dir');
+
+  const written = APPLY.writeRetiredHookStubs(tree, ['tycon-pipeline/scripts/on-bash-write-after.js', 'tycon-pipeline/scripts/kept.js',
+    'missing-skill/scripts/gone.js', 'tycon-pipeline/scripts/sub/deep.js', 'tycon-pipeline/../../escaped/scripts/x.js',
+    'tycon-pipeline/scripts/old.sh', 'linked/scripts/y.js', 'own-skill/scripts/gone.js']);
+  assert.deepStrictEqual(written, ['skills/tycon-pipeline/scripts/on-bash-write-after.js'], 'sólo el gancho de la skill que falta, dentro del árbol');
+  assert.ok(!fs.existsSync(path.join(tree, 'skills', 'own-skill', 'scripts', 'gone.js')), 'una skill que la versión no trae no se toca');
+  assert.strictEqual(fs.readFileSync(path.join(scriptsDir, 'on-bash-write-after.js'), 'utf8'), APPLY.RETIRED_HOOK_TEXT);
+  assert.strictEqual(fs.readFileSync(path.join(scriptsDir, 'kept.js'), 'utf8'), keptText, 'el que existe no se toca');
+  assert.ok(!fs.existsSync(path.join(outside, 'scripts', 'y.js')), 'nada fuera de la carpeta del arnés');
+  assert.ok(!fs.existsSync(path.join(base, 'escaped')), 'nada fuera de la carpeta del arnés');
+
+  // la sesión abierta lo llama por el enlace de las skills instaladas: sale 0 sin decir nada
+  const called = path.join(agentSkills, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-after.js');
+  const r = require('child_process').spawnSync(process.execPath, [called], { input: '{"hook_event_name":"PostToolUse","tool_name":"Bash"}', encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout + r.stderr, '');
+
+  // el doctor: con su contenido exacto no es «de más»; con otro, sí
+  fs.writeFileSync(path.join(tree, 'skills', 'tycon-pipeline', 'scripts', 'edited.js'), `${APPLY.RETIRED_HOOK_TEXT}process.exitCode = 2;\n`);
+  const a = REL.auditTree({ env: process.env, home: base }, tree);
+  assert.ok(a.ok, a.reason);
+  assert.deepStrictEqual(a.extra.filter((p) => p.startsWith('skills/tycon-pipeline/')).sort(),
+    ['skills/tycon-pipeline/scripts/edited.js', 'skills/tycon-pipeline/scripts/kept.js']);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+// 🔴 Falla con: un gancho retirado de la lista cuya ruta no cubre el archivo mínimo (otra carpeta, un .sh, una
+//    subcarpeta): una sesión abierta antes de retirarlo vería «Cannot find module» en cada comando hasta cerrarla.
+test('T18 HooksList_EverySupersededHook_CoveredByRetiredStub @gancho-retirado-skills', () => {
+  const APPLY = require(path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'));
+  const list = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json'), 'utf8'));
+  assert.ok((list.superseded || []).length > 0, 'la lista trae ganchos retirados');
+  const uncovered = list.superseded.filter((entry) => {
+    const rel = APPLY.retiredStubPath(entry);
+    return typeof rel !== 'string' || !APPLY.RETIRED_HOOK_RE.test(rel);
+  });
+  assert.deepStrictEqual(uncovered, [], 'cada gancho retirado tiene una ruta que el archivo mínimo cubre');
+  // …y donde la skill sigue, su carpeta trae archivos de la versión: si no, el aplicador no deja el archivo mínimo ahí
+  const noStub = list.superseded.map((entry) => APPLY.retiredStubPath(entry)).filter((rel) => {
+    if (!rel || !rel.startsWith('skills/') || fs.existsSync(path.join(ROOT, ...rel.split('/')))) return false;
+    const skillDir = path.join(ROOT, ...rel.split('/').slice(0, 2));
+    if (!fs.existsSync(skillDir)) return false;
+    const dir = path.join(ROOT, ...path.posix.dirname(rel).split('/'));
+    let files = [];
+    try { files = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile()); } catch (_) { files = []; }
+    return files.length === 0;
+  });
+  // retirados en octubre de 2026, cuando su skill se quedó sin carpeta `scripts/`: ninguna sesión abierta los llama ya.
+  // Cerrada: un retiro nuevo no se suma acá, deja algún archivo en la carpeta.
+  const OLD_WITHOUT_STUB = ['skills/tycon-ado-story-wi/scripts/on-story-create.js', 'skills/tycon-story-work-item/scripts/on-story-create.js'];
+  assert.deepStrictEqual(noStub, OLD_WITHOUT_STUB, 'un gancho retirado de una skill que sigue tiene dónde dejar su archivo mínimo');
+  assert.strictEqual(APPLY.retiredStubPath('tycon-pipeline/scripts/on-bash-write-after.js'), 'skills/tycon-pipeline/scripts/on-bash-write-after.js');
+  assert.strictEqual(APPLY.retiredStubPath('scripts/hooks/gone.js'), 'scripts/hooks/gone.js');
+  for (const bad of ['scripts/hooks/old.sh', 'scripts/hooks/sub/deep.js', 'tycon-pipeline/scripts/sub/x.js', '../x/scripts/y.js', '@int:clockify/x.js']) {
+    assert.strictEqual(APPLY.retiredStubPath(bad), null, bad);
+  }
+});
+
 test('T4 WindowsGuide_StuckUpdateSection @story-8.79 @ac-4: la guía de Windows tiene la salida', () => {
   const g = fs.readFileSync(path.join(ROOT, 'getting-started', 'windows.md'), 'utf8');
   assert.match(g, /## Si el arnés no se actualiza/);

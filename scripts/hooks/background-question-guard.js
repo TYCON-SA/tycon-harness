@@ -260,7 +260,8 @@ function coordinadoraDeLaLanzada({ home = os.homedir(), sid, env, arnes }) {
  * sesión pregunta y firma en su propia pestaña. Criterio del dueño (T-807): la sesión que abrió él (VS Code, la terminal o
  * un trabajo de fondo suyo) pregunta en su pestaña; va a la coordinadora sólo con la marca de ausente puesta, y ella le
  * avisa. Las de fondo que abrió o relanzó la coordinadora (su renglón en el registro de las lanzadas) van a ella: nadie
- * mira su pestaña (T-463). Sin coordinadora, o si `sid` es ella, null. Lo que no se pudo leer queda en hook-errors.log: la
+ * mira su pestaña (T-463). Lo mismo las de la app de escritorio que abrió ella por pedido del dueño, sin tarjeta
+ * (`launchedFromApp`, abajo). Sin coordinadora, o si `sid` es ella, null. Lo que no se pudo leer queda en hook-errors.log: la
  * marca ilegible cuenta como que no está; sin el archivo de la sesión ni `CLAUDE_JOB_DIR`, pregunta en su pestaña; de
  * fondo y sin poder leer el registro, va a la coordinadora con `duda: true`. Con la marca, `ausente: true`. La usan este
  * freno y el de firmas (owner-window.js): una sola vía por pregunta y por firma (T-864).
@@ -290,6 +291,14 @@ function coordinadoraDeLaSesion({ home = os.homedir(), sid, env, arnes, ahora = 
         logError(home, `no pude saber si ${sid} la abrió la coordinadora (${lanzada.problem ? unRenglon(lanzada.problem) : 'sin su archivo de sesión'}): es de fondo, la pregunta va a ella`);
         duda = true;
       } else if (!lanzada.launched) fondo = false;
+    }
+    // una sesión de la app de escritorio que abrió la coordinadora, por pedido del dueño y sin tarjeta, va a ella como una
+    // de fondo suya: su pregunta y su firma. Sin poder leerlo, queda anotado y pregunta en su pestaña
+    if (!fondo) {
+      let app;
+      try { app = launchedFromApp({ home, sid, coord }); } catch (e) { app = { launched: false, problem: unRenglon((e && e.message) || e) }; }
+      if (app.problem) logError(home, `no pude saber si la coordinadora abrió ${sid} desde la app de escritorio (${unRenglon(app.problem)}): pregunta en su pestaña`);
+      else if (app.launched) fondo = true;
     }
     // la que abrió el dueño pregunta en su pestaña, salvo con la marca de ausente
     const ausente = !fondo && marcaDeAusente(home, ahora);
@@ -608,7 +617,135 @@ function decidir(evento, { home = os.homedir(), env = process.env, arnes, ahora 
   return { decision: 'deny', reason: `${base}${aviso}` };
 }
 
-module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, decidir, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaLanzada, coordinadoraDeLaSesion, esDeFondo };
+// La herramienta de la app de escritorio con que una sesión abre otra, y su respuesta cuando la abrió (medido en la app,
+// Claude Code 2.1.355): «Started session "<título>" (session_id: local_<id>, name: …)»
+const APP_START_TOOL = 'mcp__ccd_session__start_session';
+const APP_STARTED = /^Started session [\s\S]*?\(session_id: (local_[0-9a-f-]{36})[,)]/;
+const APP_HOST_ID = /^local_[0-9a-f-]{36}$/;
+// lo que se lee del principio de la conversación de la sesión; la de la coordinadora se lee entera, por tramos
+const APP_HEAD_BYTES = 256 * 1024;
+const APP_CHUNK = 16 * 1024 * 1024;
+const APP_LINE_MAX = 8 * 1024 * 1024;
+// las sesiones de la app que ya se confirmaron como abiertas por la coordinadora (`{ <sesión>: <coordinadora> }`): quién
+// abrió una sesión no cambia, y la conversación de la coordinadora puede pesar cientos de MB
+const APP_LAUNCHED_FILE = 'app-launched.json';
+const APP_LAUNCHED_MAX = 200;
+
+// las posiciones de `aguja` en los primeros `largo` bytes del archivo abierto `fd`, leído por tramos
+function* appPositions(fd, largo, aguja) {
+  const buf = Buffer.alloc(APP_CHUNK + aguja.length);
+  for (let desde = 0; desde < largo; desde += APP_CHUNK) {
+    const tramo = buf.subarray(0, fs.readSync(fd, buf, 0, Math.min(buf.length, largo - desde), desde));
+    // lo que empieza en la parte que se pisa con el tramo siguiente lo encuentra ese tramo
+    for (let i = tramo.indexOf(aguja); i >= 0 && i < APP_CHUNK; i = tramo.indexOf(aguja, i + 1)) yield desde + i;
+  }
+}
+// el renglón JSON del archivo que contiene la posición `pos`. Un renglón que no se puede leer entero (más largo que
+// `APP_LINE_MAX`, o que no es JSON) es un error: quien llama lo informa como problema, no como un «no»
+function appLineAt(fd, largo, pos) {
+  for (let radio = 64 * 1024; ; radio = Math.min(radio * 4, APP_LINE_MAX)) {
+    const desde = Math.max(0, pos - radio);
+    const hasta = Math.min(largo, pos + radio);
+    const b = Buffer.alloc(hasta - desde);
+    fs.readSync(fd, b, 0, b.length, desde);
+    const a = b.lastIndexOf(10, pos - desde);
+    const z = b.indexOf(10, pos - desde);
+    if ((a < 0 && desde > 0) || (z < 0 && hasta < largo)) {
+      if (radio >= APP_LINE_MAX) throw new Error(`un renglón de la conversación de la coordinadora pasa de ${APP_LINE_MAX / 1048576} MB`);
+      continue;
+    }
+    try { return JSON.parse(b.toString('utf8', a + 1, z < 0 ? b.length : z)); } catch {
+      throw new Error('un renglón de la conversación de la coordinadora no se puede leer');
+    }
+  }
+}
+function appLaunchedRead(home) {
+  try { const j = JSON.parse(fs.readFileSync(path.join(path.join(stateDirOf(home), 'coordination'), APP_LAUNCHED_FILE), 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch { return {}; }
+}
+function appLaunchedNote(home, sid, coord) {
+  try {
+    const dir = path.join(stateDirOf(home), 'coordination');
+    const nuevo = Object.fromEntries([...Object.entries(appLaunchedRead(home)).filter(([k]) => k !== sid), [sid, coord]].slice(-APP_LAUNCHED_MAX));
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const tmp = path.join(dir, `${APP_LAUNCHED_FILE}.tmp-${process.pid}`);
+    fs.writeFileSync(tmp, `${JSON.stringify(nuevo)}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, path.join(dir, APP_LAUNCHED_FILE));
+  } catch { /* sin anotar: la próxima pregunta vuelve a leer las conversaciones */ }
+}
+
+/**
+ * ¿La sesión `sid` de la app de escritorio la abrió la coordinadora `coord`? `{ launched: true|false }`, o con `problem`
+ * si es de la app y algo no se pudo leer. Cuenta sólo con las dos puntas: la conversación de la sesión dice que la abrió
+ * `coord` (el renglón `derived-from` con `via: launch` que escribe Claude Code), y la de la coordinadora tiene la llamada
+ * con que la abrió: la herramienta de abrir sesiones, pedida por el dueño en palabras (`initiation: user_asked`, sin
+ * `proposal_id`), con la respuesta que nombra a esta sesión (su `hostSessionId`). Una sesión que el dueño abre desde una
+ * tarjeta (lleva `proposal_id`), o él mismo en la app, no cuenta: pregunta en su pestaña. Lo usa `coordinadoraDeLaSesion`, para
+ * preguntas y firmas; el freno de mensajes entre sesiones sigue con coordination.js `launchedBy`.
+ */
+function launchedFromApp({ home, sid, coord }) {
+  if (!sid || !coord || sid === coord) return { launched: false };
+  const dir = path.join(require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).claudeDir(home), 'sessions');
+  let s = null;
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (e) { return e.code === 'ENOENT' ? { launched: false } : { launched: false, problem: `no pude leer las sesiones (${e.code || e.message})` }; }
+  for (const f of names) {
+    let x;
+    try { x = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { continue; }
+    if (x && x.sessionId === sid) { s = x; break; }
+  }
+  if (!s || s.entrypoint !== 'claude-desktop' || /^(bg|background)$/.test(String(s.kind)) || !APP_HOST_ID.test(String(s.hostSessionId || ''))) return { launched: false };
+  // ya confirmada con esta misma coordinadora: no se vuelven a leer las conversaciones
+  if (appLaunchedRead(home)[sid] === coord) return { launched: true };
+  const oa =require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
+  const propia = oa.transcripcionDe(home, sid);
+  const deCoord = oa.transcripcionDe(home, coord);
+  if (!propia || !deCoord) return { launched: false, problem: `sin la conversación de ${propia ? 'la coordinadora' : 'la sesión'}` };
+  // la sesión: su renglón `derived-from` dice que la abrió `coord`
+  let cabeza;
+  try {
+    const fd = fs.openSync(propia, 'r');
+    try { const b = Buffer.alloc(APP_HEAD_BYTES); cabeza = b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, 0)); } finally { fs.closeSync(fd); }
+  } catch (e) { return { launched: false, problem: `no pude leer la conversación de la sesión (${e.code || e.message})` }; }
+  const derivada = cabeza.split('\n').some((l) => {
+    if (!l.includes('"derived-from"')) return false;
+    let r;
+    try { r = JSON.parse(l); } catch { return false; }
+    return r && r.type === 'derived-from' && Array.isArray(r.sessions)
+      && r.sessions.some((x) => x && x.via === 'launch' && x.id === coord && x.started === sid);
+  });
+  if (!derivada) return { launched: false };
+  // la coordinadora: la respuesta de la herramienta que nombra a la sesión, y la llamada que la pidió
+  const bloques = (r) => (r && r.isSidechain !== true && r.message && Array.isArray(r.message.content) ? r.message.content : []);
+  const textoDe = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '');
+  const sinTarjeta = (input) => input.initiation === 'user_asked' && (input.proposal_id === undefined || input.proposal_id === null || input.proposal_id === '');
+  let fd;
+  try { fd = fs.openSync(deCoord, 'r'); } catch (e) { return { launched: false, problem: `no pude leer la conversación de la coordinadora (${e.code || e.message})` }; }
+  try {
+    const largo = fs.fstatSync(fd).size;
+    for (const i of appPositions(fd, largo, Buffer.from(`(session_id: ${s.hostSessionId}`))) {
+      const r = appLineAt(fd, largo, i);
+      if (!r || r.type !== 'user') continue;
+      for (const b of bloques(r)) {
+        if (!b || b.type !== 'tool_result' || b.is_error === true || typeof b.tool_use_id !== 'string' || !b.tool_use_id) continue;
+        const m = APP_STARTED.exec(textoDe(b.content).trim());
+        if (!m || m[1] !== s.hostSessionId) continue;
+        for (const k of appPositions(fd, i, Buffer.from(b.tool_use_id))) {
+          const u = appLineAt(fd, largo, k);
+          if (!u || u.type !== 'assistant') continue;
+          const llamada = bloques(u).find((x) => x && x.type === 'tool_use' && x.id === b.tool_use_id);
+          if (!llamada || llamada.name !== APP_START_TOOL || !sinTarjeta(llamada.input && typeof llamada.input === 'object' ? llamada.input : {})) continue;
+          appLaunchedNote(home, sid, coord);
+          return { launched: true };
+        }
+      }
+    }
+  } catch (e) {
+    return { launched: false, problem: `no pude leer la conversación de la coordinadora (${e.code || e.message})` };
+  } finally { try { fs.closeSync(fd); } catch { /* ya cerrado */ } }
+  return { launched: false };
+}
+
+module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, decidir, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaLanzada, coordinadoraDeLaSesion, esDeFondo, launchedFromApp };
 
 if (require.main === module) {
   if (process.env.TYCON_BG_QUESTION_GUARD === '0') process.exit(0);

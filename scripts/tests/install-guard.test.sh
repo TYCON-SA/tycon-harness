@@ -205,9 +205,17 @@ tope_alcanza(){ [ -n "$1" ] && [ -n "$2" ] && [ "$1" -ge $(( 2 * $2 )) ]; }
 TOPE_K="$(node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); let x=null;
   for (const g of (t.hooks||{}).PreToolUse||[]) for (const h of g.hooks||[]) if (/node-shim\.sh$/.test(h.command||"")) x=h.timeout; console.log(x??"")' \
   "$AQUI/scripts/production/managed-settings.tycon-production.json.template" 2>/dev/null)"
-RELOJ_K="$(grep -o 'TYCON_PROD_SHIM_TIMEOUT:-[0-9]*' "$SHIM" 2>/dev/null | head -1 | cut -d- -f2)"
+RELOJ_K="$(sed -n 's/^RELOJ=\([0-9][0-9]*\)$/\1/p' "$SHIM" 2>/dev/null)"
 if tope_alcanza "$TOPE_K" "$RELOJ_K" && ! tope_alcanza 10 7; then ok "T33k · el tope del hook (${TOPE_K} s) es al menos el doble del reloj del lanzador (${RELOJ_K} s)"
 else no "T33k · el tope del hook («${TOPE_K}» s) no llega al doble del reloj del lanzador («${RELOJ_K}» s)"; fi
+# T33k2 · la variable del plazo sólo lo achica: un número mayor, o algo que no es un número entero, deja el de siempre. Se
+# corren los renglones del lanzador que lo calculan, así vale también con el freno instalado.
+sed -n '/^RELOJ=/,/^esac/p' "$SHIM" > "$TMP/plazo.sh"; echo 'printf %s "$RELOJ"' >> "$TMP/plazo.sh"
+PLAZO_SIN="$(env -u TYCON_PROD_SHIM_TIMEOUT bash -u "$TMP/plazo.sh" 2>&1)"
+PLAZOS=""; for v in 0 2 13 14 15 29 40 3600 99999999999999999999 1d infinity abc -5 0.5 " 3 " 007 ""; do
+  PLAZOS="$PLAZOS $(TYCON_PROD_SHIM_TIMEOUT="$v" bash -u "$TMP/plazo.sh" 2>&1)"; done
+if [ -n "$RELOJ_K" ] && [ "$PLAZO_SIN" = "$RELOJ_K" ] && [ "$PLAZOS" = " 0 2 13 14 14 14 14 14 14 14 14 14 14 14 14 14 14" ]; then ok "T33k2 · la variable del plazo sólo lo achica (${RELOJ_K} s como mucho)"
+else no "T33k2 · el plazo del lanzador salió «${PLAZO_SIN}» sin la variable y «${PLAZOS}» con ella"; fi
 
 # T6 @story-8.308 @ac-6 @ac-8 · si el gancho de consola vence, muere o no arranca, el comando no corre. Los de arranque y
 # cierre de sesión no llevan la opción: una falla ahí no tiene que dejar a nadie sin sesión.
@@ -231,13 +239,18 @@ GUIA_Q="$AQUI/guides/production-with-permission.md"
 if grep -q "no contesta a tiempo" "$GUIA_Q" && grep -qi "frena" "$GUIA_Q" && grep -qi "reinstal" "$GUIA_Q" \
    && grep -q "30 s" "$GUIA_Q" && grep -q "Claude Code" "$GUIA_Q"; then ok "T33q · la guía dice qué pasa cuando el freno no contesta a tiempo y el límite de los 30 s"
 else no "T33q · la guía no explica qué pasa cuando el freno no contesta a tiempo (o le falta el límite de los 30 s)"; fi
+# T33q2 · el registro trae el paso en que estaba el freno, leído de sus procesos vivos (T33w): no uno que ya terminó
+GUIA_Q_EN="$AQUI/guides/production-with-permission.en.md"
+if grep -q "el paso en que estaba" "$GUIA_Q" && grep -q "the step it was in" "$GUIA_Q_EN" \
+   && ! grep -q "paso que terminó" "$GUIA_Q" && ! grep -q "last step that" "$GUIA_Q_EN"; then ok "T33q2 · las dos guías dicen que el registro trae el paso en que estaba el freno"
+else no "T33q2 · alguna de las dos guías no dice que el registro trae el paso en que estaba el freno, o habla de uno que terminó"; fi
 
 # 🔴 Con el freno INSTALADO el lanzador ignora `TYCON_PROD_ROOT` (a propósito: una sesión hija con esa
 # variable apagaba el freno entero), así que el caso de abajo no se puede fabricar en esta máquina: el
 # lanzador usaría el /opt/tycon REAL y contestaría con el motivo del freno de verdad, no con el suyo.
-# Se saltea DICIÉNDOLO; lo mide el nocturno, que corre sin el freno instalado.
+# Se saltea DICIÉNDOLO; lo mide la CI de Linux, que corre sin el freno instalado.
 if [ -d /opt/tycon ]; then
-  echo "⏭ instalar-freno: T33g/h/j salteados — con el freno instalado, el lanzador ignora la raíz de prueba; los mide el nocturno."
+  echo "⏭ instalar-freno: NO MEDIDO — T33g, T33h, T33j, T33l, T33m, T33m2, T33n, T33p, T33r, T33s, T33t, T33u, T33w, T33x, T33y, T33z3, T33z4 y T33z7: con el freno instalado, el lanzador ignora la raíz de prueba; los mide la CI de Linux. No es un verde."
 else
 
 # T33g/h · el RELOJ del lanzador. La herramienta le da al hook 10 s y un hook que no contesta a
@@ -251,8 +264,9 @@ if [ -f "$SHIM" ]; then
   COLG_CASA="$TMP/casa-colgado"
   # HOME de la prueba: colgado() corre dentro de `$( … )`, así que la HOME falsa queda en esa
   # subshell y el resto de la suite sigue como estaba. Si no se puede armar, 97: ni 0 ni 2, los dos casos lo ven.
-  colgado(){ fake_home_create "$COLG_CASA" 2>"$TMP/colg-err" || { echo 97; return; }
-             printf '%s' "$1" | env TYCON_PROD_ROOT="$COLG" TYCON_PROD_SHIM_TIMEOUT=2 bash "$SHIM" >"$TMP/colg-out" 2>"$TMP/colg-err"; echo $?; }
+  # COLG_RAIZ y COLG_CASA_PROPIA eligen otra raíz colgada y otra casa (T33y); sin ellas, las de arriba
+  colgado(){ fake_home_create "${COLG_CASA_PROPIA:-$COLG_CASA}" 2>"$TMP/colg-err" || { echo 97; return; }
+             printf '%s' "$1" | env TYCON_PROD_ROOT="${COLG_RAIZ:-$COLG}" TYCON_PROD_SHIM_TIMEOUT=2 bash "$SHIM" >"$TMP/colg-out" 2>"$TMP/colg-err"; echo $?; }
 
   rc="$(colgado '{"tool_name":"Bash","tool_input":{"command":"sqlcmd -S acme-sql.database.windows.net -Q \"select 1\""}}')"
   if [ "$rc" = 2 ] && grep -q "sin tiempo" "$TMP/colg-err"; then ok "T33g · un freno colgado NO deja pasar un comando que nombra una base"
@@ -292,6 +306,54 @@ if [ -f "$SHIM" ]; then
   rc="$(cat "$TMP/medido-rc")"
   if [ "$rc" = 2 ] && [ "${ms:-99999}" -lt 4000 ] && grep -q "se quedó sin tiempo" "$TMP/medido-err" && ! grep -q "Killed" "$TMP/medido-err"; then ok "T33u · una entrada que no se cierra no retiene al reloj (${ms} ms), y el cartel sale limpio"
   else no "T33u · con la entrada abierta salió $rc en ${ms:-?} ms (esperaba 2 por tiempo en < 4000 ms, sin «Killed») — err: $(head -c 160 "$TMP/medido-err")"; fi
+
+  # T33y · el corte por tiempo deja anotado en qué paso estaba y cómo estaba la máquina: el próximo caso trae su causa.
+  # Con el freno colgado, el paso es el freno (node arrancó y no contestó). Su raíz trae los datos anotados del
+  # intérprete: con el huellas.json viejo de arriba, una máquina lenta sigue calculando la huella cuando vence el reloj, y
+  # el paso anotado es ése, no el freno.
+  RY="$TMP/sys-colgado-datos"; rm -rf "$RY"; mkdir -p "$RY/opt/tycon/bin" "$RY/opt/tycon/hooks"
+  cp "$COLG/opt/tycon/bin/node" "$RY/opt/tycon/bin/node"; cp "$COLG/opt/tycon/hooks/prod-access-guard.js" "$RY/opt/tycon/hooks/"
+  printf '{\n  "/opt/tycon/bin/node": "%s",\n  "__stat": {\n    "/opt/tycon/bin/node": %s\n  }\n}\n' \
+    "$(shasum -a 256 "$RY/opt/tycon/bin/node" | cut -d' ' -f1)" "$(datos_json "$RY/opt/tycon/bin/node")" > "$RY/opt/tycon/huellas.json"
+  # casa propia: la de arriba ya trae los renglones de T33g y T33h, y el conteo tiene que ser sólo de esta corrida
+  # con una variable CORTE heredada del entorno, que no tiene que tapar el paso
+  CASA_Y="$TMP/casa-33y"
+  rc="$(CORTE=heredada COLG_RAIZ="$RY" COLG_CASA_PROPIA="$CASA_Y" colgado '{"tool_name":"Bash","tool_input":{"command":"ls"}}')"
+  n="$(FAKE_HOME="$CASA_Y" fake_home_count hook-errors.log 'el último paso: el freno (node arrancó y no contestó); la máquina: ' 2>/dev/null)"
+  if ! [ -x "$RY/opt/tycon/bin/node" ] || ! grep -q '"inode": [0-9]' "$RY/opt/tycon/huellas.json"; then no "T33y · la raíz de prueba quedó incompleta (sin el intérprete o sin sus datos anotados)"
+  # el paso va sólo al registro: en el cartel se confundiría con el motivo
+  elif [ "$rc" = 2 ] && [ "${n:-0}" -gt 0 ] && ! grep -q "el último paso" "$TMP/colg-err"; then ok "T33y · el corte con el freno colgado anota «el último paso: el freno» y cómo estaba la máquina, sólo en el registro"
+  else no "T33y · el corte salió $rc y el registro no dice el paso del freno ni la máquina ($n), o el cartel trae el paso"; fi
+  # T33w · con la entrada que no se cierra, el paso es leer la entrada
+  # la casa se arma en una subshell: fake_home_create cambia HOME, y el resto de la suite sigue con la suya
+  CASA_W="$TMP/casa-33w"; ( fake_home_create "$CASA_W" >/dev/null 2>&1 )
+  HOME="$CASA_W" TYCON_PROD_ROOT="$COLG" TYCON_PROD_SHIM_TIMEOUT=2 cronometrar 'bash "$SHIM_T" < <(printf "%s" "$EV_T"; exec 2>/dev/null; sleep 8)' >/dev/null
+  n="$(FAKE_HOME="$CASA_W" fake_home_count hook-errors.log 'el último paso: leer la entrada del comando' 2>/dev/null)"
+  if [ "$(cat "$TMP/medido-rc")" = 2 ] && [ "${n:-0}" -gt 0 ]; then ok "T33w · el corte con la entrada abierta anota «el último paso: leer la entrada del comando»"
+  else no "T33w · con la entrada abierta el registro no dice el paso ($n) — err: $(head -c 160 "$TMP/medido-err")"; fi
+  # T33x · el cartel manda reintentar desde la sesión y no pasarle el comando a la persona
+  if grep -q "desde la sesión" "$TMP/colg-err" && grep -q "No se lo pases a la persona" "$TMP/colg-err"; then ok "T33x · el cartel del corte pide reintentar desde la sesión y no pasarle el comando a la persona"
+  else no "T33x · el cartel del corte no pide reintentar desde la sesión: $(head -c 200 "$TMP/colg-err")"; fi
+  # T33z3 · el cartel nombra la constancia sólo si la escribió: con el registro escribible dice dónde quedó; con el
+  # registro convertido en carpeta (no se puede escribir), no lo dice y avisa que no pudo
+  REG_Y="$(find "$CASA_Y" -name hook-errors.log -type f 2>/dev/null | head -1)"
+  rc="$(COLG_RAIZ="$RY" COLG_CASA_PROPIA="$CASA_Y" colgado '{"tool_name":"Bash","tool_input":{"command":"ls"}}')"
+  if [ -z "$REG_Y" ]; then no "T33z3 · no encontré el registro de la casa de T33y"
+  elif ! grep -q "Queda constancia en $REG_Y" "$TMP/colg-err"; then no "T33z3 · con el registro escribible, el cartel no dice dónde quedó la constancia: $(head -c 200 "$TMP/colg-err")"
+  else
+    rm -f "$REG_Y"; mkdir -p "$REG_Y"
+    rc="$(COLG_RAIZ="$RY" COLG_CASA_PROPIA="$CASA_Y" colgado '{"tool_name":"Bash","tool_input":{"command":"ls"}}')"
+    if [ ! -d "$REG_Y" ]; then no "T33z3 · la casa de prueba volvió a armar el registro: el caso no midió"
+    elif [ "$rc" = 2 ] && ! grep -q "Queda constancia" "$TMP/colg-err" && grep -q "no pude dejar la constancia" "$TMP/colg-err"; then ok "T33z3 · el cartel nombra la constancia sólo si la escribió, y si no pudo lo dice"
+    else no "T33z3 · sin poder escribir el registro salió $rc y el cartel dice: $(head -c 240 "$TMP/colg-err")"; fi
+    rmdir "$REG_Y" 2>/dev/null
+  fi
+  # T33z4 · sin una señal que atrapar (T33t, las tres ignoradas), el vigía mata el trabajo antes de que se lo mire: el
+  # registro dice que lo cortó el reloj u otra señal, no «el trabajo ya no estaba»
+  REG_T="$(find "$CASA_T" -name hook-errors.log -type f 2>/dev/null | head -1)"
+  if [ -z "$REG_T" ]; then no "T33z4 · no encontré el registro de la casa de T33t"
+  elif grep -q "el reloj u otra señal cortó el trabajo antes de mirarlo" "$REG_T"; then ok "T33z4 · sin señal que atrapar, el registro dice que el reloj u otra señal cortó el trabajo antes de mirarlo"
+  else no "T33z4 · sin señal que atrapar, el registro no dice que el reloj u otra señal cortó el trabajo: $(tail -c 240 "$REG_T")"; fi
 fi
 
 # T33l–T33s · la verificación del intérprete por sus datos, el reloj que la cubre y la medición con carga. Cada caso
@@ -331,6 +393,11 @@ if [ -f "$SHIM" ]; then
   HOME="$CASA_L" TYCON_PROD_ROOT="$RM" medir 1 "$EV_BASE" >/dev/null; rc2="$(cat "$TMP/medido-rc")"
   if [ "$rc1" = 0 ] && [ "$rc2" = 2 ] && grep -q "juguete" "$TMP/medido-err"; then ok "T33m · con los datos del intérprete no se recalcula la huella: el freno corre y decide"
   else no "T33m · con datos correctos y huella falsa: ls salió $rc1, la base $rc2 — err: $(head -c 160 "$TMP/medido-err")"; fi
+  # T33m2 · y con la salida de errores cerrada decide lo mismo
+  printf '%s' "$EV_LS" | HOME="$CASA_L" TYCON_PROD_ROOT="$RM" bash "$SHIM" >/dev/null 2>&-; rc1=$?
+  printf '%s' "$EV_BASE" | HOME="$CASA_L" TYCON_PROD_ROOT="$RM" bash "$SHIM" >/dev/null 2>&-; rc2=$?
+  if [ "$rc1" = 0 ] && [ "$rc2" = 2 ]; then ok "T33m2 · con la salida de errores cerrada, ls pasa y la base frena"
+  else no "T33m2 · con la salida de errores cerrada, ls salió $rc1 (esperaba 0) y la base $rc2 (esperaba 2)"; fi
 
   # T33n · un intérprete cambiado se nota por sus datos: otro tamaño y el comando con base se frena por el intérprete.
   d=($(datos_de "$RM/opt/tycon/bin/node"))
@@ -353,6 +420,13 @@ if [ -f "$SHIM" ]; then
   HOME="$CASA_L" TYCON_PROD_ROOT="$RR" medir 1 "$EV_LS" >/dev/null; rc="$(cat "$TMP/medido-rc")"
   if [ "$rc" = 2 ] && grep -q "error propio (código 1)" "$TMP/medido-err" && grep -q "no pudo decidir" "$TMP/medido-err"; then ok "T33r · un freno caído tampoco deja pasar un comando sin bases"
   else no "T33r · con el freno caído, ls salió $rc (esperaba 2 con «error propio (código 1)» y «no pudo decidir») — err: $(head -c 160 "$TMP/medido-err")"; fi
+
+  # T33z7 · el lanzador entero con su reloj de siempre y un freno que muere por una señal: el cartel no le echa la culpa al reloj
+  RK="$TMP/sys-cortado"; raiz_de_prueba "$RK" 'process.kill(process.pid,"SIGKILL"); setTimeout(()=>{}, 60000);'
+  huellas_de "$RK" "$(sha_de "$RK/opt/tycon/bin/node")" "$(datos_json "$RK/opt/tycon/bin/node")"
+  HOME="$CASA_L" TYCON_PROD_ROOT="$RK" medir 1 "$EV_LS" >/dev/null; rc="$(cat "$TMP/medido-rc")"
+  if [ "$rc" = 2 ] && grep -q "al freno lo cortó una señal de afuera (código 137)" "$TMP/medido-err" && ! grep -q "sin tiempo" "$TMP/medido-err" && ! grep -q "Killed" "$TMP/medido-err"; then ok "T33z7 · un freno cortado por una señal frena, y el cartel sale limpio y no dice que se quedó sin tiempo"
+  else no "T33z7 · con el freno cortado por una señal, ls salió $rc (esperaba 2 con «una señal de afuera») — err: $(head -c 200 "$TMP/medido-err")"; fi
 
   # T33s · con la máquina cargada a propósito (CPU en cada núcleo y lectura de disco sin parar), el lanzador con el
   # freno de verdad contesta con margen: la mediana de 20 vueltas, debajo de la mitad del tope del hook; ninguna, en
@@ -383,6 +457,106 @@ if [ -f "$SHIM" ]; then
   fi
 fi
 fi
+
+# T33z · el paso de la huella se nombra también donde shasum es un guion de perl (macOS). Corre
+# también con el freno instalado. Se carga sólo la función del lanzador y se le da un trabajo cuyo hijo es perl.
+if command -v perl >/dev/null 2>&1 && command -v pgrep >/dev/null 2>&1; then
+  sed -n '/^donde_estaba() {/,/^}/p' "$SHIM" > "$TMP/donde.sh"
+  paso_perl="$( . "$TMP/donde.sh"; bash -c 'perl -e "sleep 3"; :' & pid=$!; sleep 0.5; donde_estaba; kill "$pid" 2>/dev/null )"
+  case "$paso_perl" in
+    *"calcular la huella"*) ok "T33z · con la huella calculada por perl, el registro nombra el paso de la huella" ;;
+    *) no "T33z · con la huella calculada por perl, el paso salió: $paso_perl" ;;
+  esac
+  # T33z2 · en Linux node se llama «MainThread»: un hijo con ese nombre es el freno. Es una copia de node: macOS mata la
+  # copia de un programa del sistema como sleep
+  if ! cp "$(command -v node)" "$TMP/MainThread" || ! [ -x "$TMP/MainThread" ]; then
+    no "T33z2 · no pude armar el hijo llamado MainThread (copiar node)"
+  else
+    paso_mt="$( . "$TMP/donde.sh"; bash -c "\"$TMP/MainThread\" -e 'setTimeout(()=>{}, 3000)'; :" & pid=$!; sleep 0.5; donde_estaba; kill "$pid" 2>/dev/null )"
+    case "$paso_mt" in
+      *"el freno (node arrancó"*) ok "T33z2 · un hijo llamado MainThread (node en Linux) es el paso del freno" ;;
+      *) no "T33z2 · con un hijo llamado MainThread, el paso salió: $paso_mt" ;;
+    esac
+  fi
+else
+  echo "⏭ instalar-freno: NO MEDIDO — T33z y T33z2: sin perl o sin pgrep en esta máquina"
+fi
+
+# T33z5 · el cartel dice quién cortó al freno. Se cargan del lanzador sus funciones y el tramo que cosecha el trabajo, con
+# un trabajo de juguete que muere por una señal. Con una señal que atrapar, el vigía avisa y nunca mata: el corte vino de
+# afuera. Sin ella, el vigía también mata, y no se sabe cuál de los dos fue. En los dos casos sale 2.
+{ sed -n -e '/^registro_de() {/,/^}/p' -e '/^anotar() {/,/^}/p' -e '/^frenar() {/,/^}/p' -e '/^donde_estaba() {/,/^}/p' -e '/^sin_decidir() {/,/^}/p' \
+    -e '/^matar_arbol() {/p' "$SHIM"
+  # $1 = la señal del reloj (vacía: ninguna se pudo atrapar) · $2 = la señal que mata al trabajo
+  printf 'RAIZ="${RAIZ_CORTE:-}"; RELOJ=60; SENAL="$1"\nsleep 30 & pid=$!\nsleep 30 & vigia=$!\nkill -"$2" "$pid"\n'
+  sed -n '/^wait "\$pid"/,/^esac/p' "$SHIM"
+  # si el tramo no frena, 99: ni 0 ni 2
+  echo 'exit 99'
+} > "$TMP/corte.sh"
+corte(){ # $1 = señal del reloj · $2 = señal que mata · $3 = lo que dice el cartel · $4 = lo que dice el registro · $5 = título
+  local casa rc reg
+  casa="$(mktemp -d "$TMP/casa-corte.XXXXXX")"; mkdir -p "$casa/.tycon/state"; reg="$casa/.tycon/state/hook-errors.log"
+  HOME="$casa" bash "$TMP/corte.sh" "$1" "$2" >/dev/null 2>"$TMP/corte-err"; rc=$?
+  if [ "$rc" = 2 ] && grep -qF "Motivo: $3" "$TMP/corte-err" && grep -qF "$3; el último paso: no se pudo saber ($4)" "$reg" 2>/dev/null; then ok "T33z5 · $5"
+  else no "T33z5 · $5: salió $rc (esperaba 2) — err: $(head -c 240 "$TMP/corte-err") — registro: $(tail -c 240 "$reg" 2>/dev/null)"; fi; }
+AFUERA="una señal de afuera cortó el trabajo antes de mirarlo"
+corte USR1 9 "al freno lo cortó una señal de afuera (código 137)" "$AFUERA" "con el reloj avisando, un corte con la señal 9 es de afuera"
+corte USR1 15 "al freno lo cortó una señal de afuera (código 143)" "$AFUERA" "con el reloj avisando, un corte con la señal 15 es de afuera"
+corte "" 9 "el freno no contestó: se quedó sin tiempo (60s) o lo cortó otra señal (código 137)" \
+  "el reloj u otra señal cortó el trabajo antes de mirarlo" "sin señal que atrapar, el cartel no elige entre el reloj y otra señal"
+# T33z8 · sin una carpeta donde anotar (ni ~/.tycon/state ni el renglón del instalador), el paso sale en el aviso: no se pierde
+mkdir -p "$TMP/casa-sin-estado"
+HOME="$TMP/casa-sin-estado" RAIZ_CORTE="$TMP/raiz-sin-nada" bash "$TMP/corte.sh" USR1 9 >/dev/null 2>"$TMP/corte-err"; rc=$?
+if [ "$rc" = 2 ] && grep "no sé dónde dejar la constancia" "$TMP/corte-err" | grep -F "($AFUERA)" >/dev/null && ! grep -q "Queda constancia" "$TMP/corte-err"; then ok "T33z8 · sin dónde dejar la constancia, el aviso trae el paso y el cartel no nombra ninguna"
+else no "T33z8 · sin dónde dejar la constancia salió $rc (esperaba 2 con el paso en el aviso) — err: $(head -c 300 "$TMP/corte-err")"; fi
+# T33z9 · con el registro hecho carpeta no se puede escribir: el aviso dice cuál es y trae el paso
+CASA_9="$TMP/casa-sin-escribir"; mkdir -p "$CASA_9/.tycon/state/hook-errors.log"
+HOME="$CASA_9" bash "$TMP/corte.sh" USR1 9 >/dev/null 2>"$TMP/corte-err"; rc=$?
+if [ "$rc" = 2 ] && grep -F "no pude dejar la constancia en $CASA_9/.tycon/state/hook-errors.log" "$TMP/corte-err" | grep -F "($AFUERA)" >/dev/null && ! grep -q "Queda constancia" "$TMP/corte-err" \
+   && head -1 "$TMP/corte-err" | grep "^prod-access-guard (lanzador): " >/dev/null; then ok "T33z9 · si no se puede escribir el registro, el aviso dice cuál es y trae el paso, sin el error de la terminal"
+else no "T33z9 · sin poder escribir el registro salió $rc (esperaba 2 con el paso en el aviso) — err: $(head -c 300 "$TMP/corte-err")"; fi
+# T33z10 · un registro que no se deja escribir (un tubo que nadie lee) no demora el freno: frena igual, a los pocos
+# segundos, y lo dice. Con un tope propio, para que un lanzador que espera no cuelgue la suite.
+CASA_10="$TMP/casa-tubo"; mkdir -p "$CASA_10/.tycon/state"; mkfifo "$CASA_10/.tycon/state/hook-errors.log"
+HOME="$CASA_10" bash "$TMP/corte.sh" USR1 9 >/dev/null 2>"$TMP/corte-err" & pid_10=$!
+for _ in $(seq 100); do kill -0 "$pid_10" 2>/dev/null || break; sleep 0.1; done
+if kill -0 "$pid_10" 2>/dev/null; then
+  disown "$pid_10"; matar_arbol "$pid_10"; no "T33z10 · con un registro que no se deja escribir, el lanzador sigue esperando a los 10 s"
+else
+  wait "$pid_10"; rc=$?
+  # el proceso que escribe es una copia del mismo guion: si quedó trabado en el tubo, se lo ve por su nombre
+  sleep 0.3; vivos_10="$(pgrep -f "$TMP/corte.sh")"
+  for p in $vivos_10; do kill -9 "$p" 2>/dev/null; done
+  if [ -n "$vivos_10" ]; then no "T33z10 · quedó vivo el proceso que escribe el registro ($vivos_10)"
+  elif [ "$rc" = 2 ] && grep -F "no llegué a dejar la constancia" "$TMP/corte-err" | grep -F "($AFUERA)" >/dev/null && grep -q "FRENO DE PRODUCCIÓN" "$TMP/corte-err" && ! grep -q "Queda constancia" "$TMP/corte-err"; then ok "T33z10 · un registro que no se deja escribir no demora el freno, y el aviso lo dice"
+  else no "T33z10 · con un registro que no se deja escribir salió $rc (esperaba 2 con su aviso) — err: $(head -c 300 "$TMP/corte-err")"; fi
+fi
+# T33z12 · un lanzador que arranca con la salida de errores cerrada corre el freno igual. Se cargan del lanzador su arranque
+# y el tramo que corre el freno, con uno de juguete que sale 7: otro código es que no corrió.
+{ sed -n '/^set -u$/,/^PATH=/p' "$SHIM"
+  printf 'ENTRADA=x; RAIZ=""; NODE=/bin/sh; HOOK="$1"\n'
+  sed -n '/^trabajo() {/,/^}/p' "$SHIM" | sed -n -e '/^  exec 3>&2/p' -e '/^  printf .* exec "\$NODE"/p'
+} > "$TMP/arranque.sh"
+printf 'cat >/dev/null; exit 7\n' > "$TMP/freno-7.sh"
+bash "$TMP/arranque.sh" "$TMP/freno-7.sh" 2>/dev/null; rc_abierta=$?
+bash "$TMP/arranque.sh" "$TMP/freno-7.sh" 2>&-; rc_cerrada=$?
+if [ "$rc_abierta" = 7 ] && [ "$rc_cerrada" = 7 ]; then ok "T33z12 · con la salida de errores cerrada, el freno corre igual"
+else no "T33z12 · el freno de juguete salió $rc_abierta con la salida de errores abierta y $rc_cerrada con ella cerrada (esperaba 7 y 7)"; fi
+
+# T33z6 · sin pgrep no se ven los hijos del trabajo: el registro dice eso, no que el trabajo ya no estaba
+sed -n '/^donde_estaba() {/,/^}/p' "$SHIM" > "$TMP/donde.sh"; mkdir -p "$TMP/sin-programas"
+paso_sin="$( . "$TMP/donde.sh"; pid=$$; PATH="$TMP/sin-programas"; donde_estaba )"
+case "$paso_sin" in
+  *"no se pudo saber (sin pgrep en la máquina)"*) ok "T33z6 · sin pgrep, el registro dice que por eso no se sabe el paso" ;;
+  *) no "T33z6 · sin pgrep, el paso salió: $paso_sin" ;;
+esac
+# T33z11 · un pgrep que falla (sale más que 1) no es «no hay hijos»: el registro lo dice
+mkdir -p "$TMP/pgrep-roto"; printf '#!/bin/sh\nexit 3\n' > "$TMP/pgrep-roto/pgrep"; chmod 755 "$TMP/pgrep-roto/pgrep"
+paso_roto="$( . "$TMP/donde.sh"; pid=$$; PATH="$TMP/pgrep-roto:$PATH"; donde_estaba )"
+case "$paso_roto" in
+  *"no se pudo saber (pgrep falló)"*) ok "T33z11 · si pgrep falla, el registro no inventa un paso" ;;
+  *) no "T33z11 · con pgrep roto, el paso salió: $paso_roto" ;;
+esac
 
 # T33f · CADA cliente que el freno conoce, con el lanzador SIN intérprete de root, sale 2. La lista se
 # lee del propio freno: si alguien suma un cliente allá y no en el lanzador, este caso se pone rojo

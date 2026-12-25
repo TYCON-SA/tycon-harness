@@ -28,7 +28,7 @@ const { resolveSessionId } = require('./session-id.js');
 const { homeCommand, signatureCommand, pipelineRel } = require('./home-command.js');
 // la tabla de los pasos: nombres, orden, equivalencia con el marcador viejo
 const STEPS_LIB = require('./steps.js');
-const { nativePath, nativeRecord } = require('./path-resolver.js');
+const { gitOrThrow, nativePath, nativeRecord, spawnGit } = require('./path-resolver.js');
 const { posixRelative } = require('./path-forms.js');   // rutas relativas al repo con `/`, también en Windows
 
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
@@ -763,7 +763,6 @@ function comprobarLoRevisado(marker, quien) {
       console.error('      Revisá la lista: un archivo de otra tarea también queda guardado, no se pierde.');
       const porRepo = new Map();
       for (const d of distintos) { if (!porRepo.has(d.repo)) porRepo.set(d.repo, []); porRepo.get(d.repo).push(d.f); }
-      const { spawnSync } = require('child_process');
       // una historia (la de la corrida, u otro archivo que se declara historia) no se vuelve por consola: el freno de
       // escritura frena `restore` sobre ella (T-857). Se muestra lo revisado y se vuelve con Edit/Write
       const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(p); } };
@@ -775,7 +774,7 @@ function comprobarLoRevisado(marker, quien) {
         try {
           if (fs.existsSync(abs)) return require('./bash-gate-expansions.js').estadoDeHistoria(abs) !== null;
           if (!sello) return false;
-          const blob = spawnSync('git', ['-C', repo, 'show', `${sello}:${f}`], { windowsHide: true, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+          const blob = spawnGit(String(repo), ['show', `${sello}:${f}`], { timeout: 'none', maxBuffer: 8 * 1024 * 1024 });
           return blob.status === 0 && require('./save-ok.js').declaraHistoriaElTexto(blob.stdout);
         } catch (e) {
           console.error(`  (no pude saber si ${f} es una historia: ${(e && e.message) || e}; la trato como historia)`);
@@ -787,7 +786,7 @@ function comprobarLoRevisado(marker, quien) {
         const historias = todos.filter((f) => esHistoria(repo, sello, f));
         const archivos = todos.filter((f) => !historias.includes(f));
         for (const f of historias) {
-          const enElSello = !!sello && spawnSync('git', ['-C', repo, 'cat-file', '-e', `${sello}:${f}`], { windowsHide: true }).status === 0;
+          const enElSello = !!sello && spawnGit(String(repo), ['cat-file', '-e', `${sello}:${f}`], { timeout: 'none' }).status === 0;
           if (enElSello) {
             console.error(`     git -C ${citar(repo)} show ${citar(`${sello}:${f}`)}`);
             console.error(`       (sólo lee) y volvé ${f} a ese texto con Edit/Write: una historia no se repone por consola.`);
@@ -797,8 +796,8 @@ function comprobarLoRevisado(marker, quien) {
         }
         if (!archivos.length) continue;
         // lo que git no sigue (un archivo nuevo sin agregar) no lo vuelve `restore`: lo saca el stash
-        const conocido = (f) => spawnSync('git', ['-C', repo, 'ls-files', '--error-unmatch', '--', f], { windowsHide: true }).status === 0
-          || (!!sello && spawnSync('git', ['-C', repo, 'cat-file', '-e', `${sello}:${f}`], { windowsHide: true }).status === 0);
+        const conocido = (f) => spawnGit(String(repo), ['ls-files', '--error-unmatch', '--', f], { timeout: 'none' }).status === 0
+          || (!!sello && spawnGit(String(repo), ['cat-file', '-e', `${sello}:${f}`], { timeout: 'none' }).status === 0);
         const seguidos = archivos.filter(conocido);
         // comillas simples: dentro de ellas el shell no expande nada (un `$` o una comilla invertida en un nombre)
         const mensaje = `${marker.storyId || 'historia'}: lo cambiado después de la vuelta ${hechas}`;
@@ -965,7 +964,7 @@ function anotarAprobacion(marker, entrada) {
     if (!runDir) throw new Error('no pude calcular la carpeta de la corrida (clave de la story)');
     let commit = null;
     try {
-      commit = require('child_process').execFileSync('git', ['-C', repo, 'rev-parse', '--short=12', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+      commit = gitOrThrow(repo, ['rev-parse', '--short=12', 'HEAD'], { timeout: 'none' }).trim() || null;
     } catch (_e) { /* repo sin commits: la línea va sin commit */ }
     const linea = approvals.anotar(runDir, { commit, ...entrada });
     appendLog('gates.log', { name: 'approval', status: 'ok', story: marker.storyId, que: linea.que, tipo: linea.tipo, quien: linea.quien });

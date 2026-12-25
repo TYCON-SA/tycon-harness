@@ -683,8 +683,8 @@ algo que otro ya reprodujo**.
 
 **Cómo corre el guion**: hay **barrera** (no `pipeline(LENSES, cazar, verificar)`, donde cada lente verifica lo
 suyo apenas termina de cazar): cazan las 6 lentes, se juntan todos los hallazgos, se agrupan por causa
-(`lib/group-findings.js`) y se abre **un escéptico por clase**, en una ventana de 3 (como mucho tres
-vivos y, apenas termina uno, entra el siguiente — `lib/sliding-window.js`, copiada en el guion). El veredicto de la
+(el bloque `NUCLEO-AGRUPAR` del guion) y se abre **un escéptico por clase**, en una ventana de 3 (como mucho tres
+vivos y, apenas termina uno, entra el siguiente — el bloque `NUCLEO-VENTANA` del guion). El veredicto de la
 clase baja a CADA hallazgo, con `clase`, `verificado_via` (cuál se reprodujo) y `agrupado_por` (por qué se juntaron).
 Lo que se paga: la cola del cazador más lento, porque se pierde el solapamiento entre cazar y verificar.
 
@@ -694,9 +694,8 @@ el mismo identificador de código), y **veta por síntoma** si los dos tienen s�
 es un clique: un hallazgo entra sólo si es compatible con todos sus miembros. Sobre un pase real: 19 → 12
 clases, **cero hallazgos perdidos** (`scripts/tests/test-group-findings.js`, casos T3/T4/T5).
 
-⚠️ El núcleo del criterio está **copiado literal** dentro de `adversarial-verify.workflow.js`: el guion corre en una
-caja sin `require`. El caso `anti-deriva` de esa suite compara las dos copias carácter por carácter y se pone rojo si
-se separan. Re-sincronizar: `node scripts/lib/group-findings.js --emit-core`.
+⚠️ El criterio vive en un solo lugar: el bloque `NUCLEO-AGRUPAR` de `adversarial-verify.workflow.js`, porque el guion
+corre en una caja sin `require` y no puede cargarlo de otro archivo. Esa suite saca las funciones de entre las marcas.
 
 **Cómo se apaga**: `TYCON_5B_GROUP=0` (o `agrupar: false` en los args del Workflow, que es como se lo pasa este step
 cuando la variable está puesta — la tool Workflow no necesariamente le pasa el entorno al guion). Apagado, el pase se

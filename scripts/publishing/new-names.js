@@ -54,7 +54,7 @@ const path = require('path');
 // laboratorios copian carpetas sueltas de scripts/ sin scripts/setup/; ahí vale la ruta de siempre, que es la misma (T5 de
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 const exporter = require('../publishing/export.js');
 const detector = require('./detector.js');
 
@@ -116,7 +116,7 @@ const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // el AISLADO del exportador (sin ningún `GIT_*`), para leer objetos por sha. El aislado no sirve para el índice: borra
 // `GIT_INDEX_FILE` y con `git commit -a` no vería nada.
 function hookGit(dir, args) {
-  const r = spawnSync('git', args, { windowsHide: true, cwd: dir, env: process.env, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
+  const r = spawnGit(dir, args, { env: process.env, timeout: 'none', maxBuffer: 1024 * 1024 * 1024 });
   if (r.error) throw new CouldNotLook(`no pude correr git ${args[0]} (${r.error.code || r.error.message})`);
   if (r.status !== 0) throw new CouldNotLook(`git ${args.join(' ')} falló en ${dir}: ${String(r.stderr).trim() || `salió ${r.status}`}`);
   return r.stdout;
@@ -612,7 +612,7 @@ function run(args) {
     parents = [{ sha: base, changes: parseChanges(isolated(repo, ['diff', '-M', '-z', '--name-status', base, tip]).stdout) }];
     afterTree = () => commitTree(repo, tip);
   } else {
-    const head = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { windowsHide: true, cwd: repo, env: process.env, encoding: 'utf8' });
+    const head = spawnGit(repo, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { env: process.env, timeout: 'none' });
     const shas = head.status === 0 ? [head.stdout.trim()] : [null];
     const mergeFile = hookGit(repo, ['rev-parse', '--git-path', 'MERGE_HEAD']).trim();
     const mergeAbs = path.resolve(repo, mergeFile);

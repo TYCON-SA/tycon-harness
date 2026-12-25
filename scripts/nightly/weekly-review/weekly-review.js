@@ -58,11 +58,11 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
+const { spawnGit } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
 const SWEEP = require(path.join(ROOT, 'scripts', 'metrics', 'retro-sweep.js'));
 const RC = require(path.join(ROOT, 'scripts', 'lib', 'retro-coverage.js'));
 const { writeAtomic } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js'));
 const TEAM = require(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'));
-const { readEnv } = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
 const { readOptions } = require(path.join(ROOT, 'scripts', 'lib', 'cli-options.js'));
 
 const PROMPT = path.join(__dirname, 'prompt.md');
@@ -113,7 +113,7 @@ function orgConfig(file) {
 }
 
 function git(cwd, argv) {
-  return spawnSync('git', ['-C', cwd, ...argv], { encoding: 'utf8', timeout: 600000, maxBuffer: 256 * 1024 * 1024 });
+  return spawnGit(String(cwd), argv, { timeout: 600000, maxBuffer: 256 * 1024 * 1024 });
 }
 const recortar = (t, n) => { const s = String(t || ''); return s.length > n ? `${s.slice(0, n)}…` : s; };
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -148,7 +148,7 @@ function retrosDe(dir, ref, into, ilegibles) {
   if (ls.status !== 0) { ilegibles.push(`${path.basename(dir)}: no se pudo listar .dashboard/ (${SWEEP.clean(String(ls.stderr).trim().split('\n').pop())})`); return; }
   const names = ls.stdout.split('\n').filter((f) => /\.json$/.test(f) && /metrics-/.test(path.basename(f)));
   if (!names.length) return;
-  const cat = spawnSync('git', ['-C', dir, 'cat-file', '--batch'], { input: names.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 512 * 1024 * 1024 });
+  const cat = spawnGit(dir, ['cat-file', '--batch'], { binary: true, timeout: 'none', input: names.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 512 * 1024 * 1024 });
   if (cat.status !== 0) { ilegibles.push(`${path.basename(dir)}: no se pudieron leer sus ${names.length} retros (${SWEEP.clean(String(cat.stderr).trim().split('\n').pop())})`); return; }
   const buf = cat.stdout;
   let rotas = 0;
@@ -351,7 +351,7 @@ function comandoDelAgente(conf) {
 
 /** Una sola corrida del agente. `{ ok, texto, costo, motivo }`. */
 function llamarAgente(pedido, conf) {
-  const falso = readEnv('TYCON_WEEKLY_REVIEW_AGENT', { where: 'scripts/nightly/weekly-review/weekly-review.js' });
+  const falso = process.env.TYCON_WEEKLY_REVIEW_AGENT;
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'weekly-review-agente-'));
   try {
     let r;
@@ -449,12 +449,12 @@ async function main() {
   const a = args(process.argv.slice(2));
   if (a.error) { console.error(`weekly-review: ${a.error}`); return 2; }
   const log = (m) => console.log(`revisión semanal: ${m}`);
-  if (readEnv('TYCON_NO_WEEKLY_REVIEW', { where: 'scripts/nightly/weekly-review/weekly-review.js' }) === '1') { log('apagada (TYCON_NO_WEEKLY_REVIEW=1)'); return 0; }
+  if (process.env.TYCON_NO_WEEKLY_REVIEW === '1') { log('apagada (TYCON_NO_WEEKLY_REVIEW=1)'); return 0; }
   const org = orgConfig(a.orgConfig || a.teamRepos);
   if (org.aviso) log(org.aviso);
   if (org.enabled === false) { log('apagada por la organización (weekly_review.enabled: false)'); return 0; }
   const stamp = a.stamp || path.join(stateDir, 'weekly-review-last-run');
-  const ahora = (() => { const n = Date.parse(readEnv('TYCON_WEEKLY_REVIEW_NOW', { where: 'scripts/nightly/weekly-review/weekly-review.js' }) || ''); return Number.isFinite(n) ? n : Date.now(); })();
+  const ahora = (() => { const n = Date.parse(process.env.TYCON_WEEKLY_REVIEW_NOW || ''); return Number.isFinite(n) ? n : Date.now(); })();
   if (a.ifDue) {
     let sello = null;
     try { sello = fs.readFileSync(stamp, 'utf8'); } catch { sello = null; }
@@ -462,7 +462,7 @@ async function main() {
     if (!t.toca) { log(`no le toca (${t.motivo})`); return 0; }
   }
   const conf = { model: a.model, budget: a.budget || org.budget_usd, maxChars: a.maxChars || org.max_chars };
-  const hoy = readEnv('TYCON_TODAY', { where: 'scripts/nightly/weekly-review/weekly-review.js' }) || iso(ahora);
+  const hoy = process.env.TYCON_TODAY || iso(ahora);
   const desde = iso(Date.parse(`${hoy}T12:00:00Z`) - 7 * DAY);
   const hasta = iso(Date.parse(`${hoy}T12:00:00Z`) - DAY);
   // con publicación se trabaja en la carpeta de estado; el clon sólo da su remoto

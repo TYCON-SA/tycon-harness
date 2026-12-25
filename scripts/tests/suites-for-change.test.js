@@ -129,7 +129,7 @@ function workClone({ unified = true, installed = true, suites = null } = {}) {
   fs.mkdirSync(path.join(clone, 'scripts', 'ci'), { recursive: true });
   fs.mkdirSync(path.join(clone, 'scripts', 'lib'), { recursive: true });
   fs.copyFileSync(SCRIPT, path.join(clone, 'scripts', 'ci', 'suites-for-change.js'));
-  for (const f of ['skills-dir.js', 'canonical-path.js', 'legacy-names.js']) fs.copyFileSync(path.join(LIB, f), path.join(clone, 'scripts', 'lib', f));
+  for (const f of ['skills-dir.js', 'canonical-path.js', 'legacy-names.js', 'clean-git-env.js']) fs.copyFileSync(path.join(LIB, f), path.join(clone, 'scripts', 'lib', f));
   put(path.join(clone, 'scripts', 'tests', 'fast.test.js'), 'process.exit(0)\n');
   put(path.join(clone, 'scripts', 'tests', 'suites.json'), JSON.stringify(suites || { diarias: [
     { raiz: 'arnes', ruta: 'tests/fast.test.js', requiere: [] },
@@ -313,7 +313,7 @@ function depsRepo({ whole = true, missing = false, gated = false, legacy = false
   put('scripts/ci/suites-for-change.js', fs.readFileSync(SCRIPT, 'utf8'));
   const depsLib = path.join(path.dirname(SCRIPT), 'suite-deps.js');
   if (fs.existsSync(depsLib)) put('scripts/ci/suite-deps.js', fs.readFileSync(depsLib, 'utf8'));
-  for (const f of ['skills-dir.js', 'canonical-path.js', 'legacy-names.js']) put(`scripts/lib/${f}`, fs.readFileSync(path.join(LIB, f), 'utf8'));
+  for (const f of ['skills-dir.js', 'canonical-path.js', 'legacy-names.js', 'clean-git-env.js']) put(`scripts/lib/${f}`, fs.readFileSync(path.join(LIB, f), 'utf8'));
   put('scripts/lib/util.js', 'module.exports = 1;\n');
   put('scripts/hooks/guard.js', "require('./guard-lib.js');\n");
   put('scripts/hooks/guard-lib.js', 'module.exports = 2;\n');
@@ -1103,7 +1103,7 @@ function groupRepo() {
   clones.push(dir);
   const put = (rel, body) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
   put('scripts/ci/suites-for-change.js', fs.readFileSync(SCRIPT, 'utf8'));
-  for (const f of ['skills-dir.js', 'canonical-path.js', 'legacy-names.js']) put(`scripts/lib/${f}`, fs.readFileSync(path.join(LIB, f), 'utf8'));
+  for (const f of ['skills-dir.js', 'canonical-path.js', 'legacy-names.js', 'clean-git-env.js']) put(`scripts/lib/${f}`, fs.readFileSync(path.join(LIB, f), 'utf8'));
   for (const n of ['fast.test.js', 'inst.test.sh', 'pub.test.sh']) put(`scripts/tests/${n}`, 'echo x\n');
   put('scripts/tests/suites.json', JSON.stringify({ diarias: ['fast.test.js', 'inst.test.sh', 'pub.test.sh'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] })), semanales: [] }));
   put('scripts/ci/heavy-suites.json', JSON.stringify({

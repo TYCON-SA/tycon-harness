@@ -46,9 +46,9 @@
 'use strict';
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 // en una sesión, el clon de mantenimiento con cambios sin commitear (cada arranque lanza otra puesta al día, que lo vuelve
-// a anotar) y los nombres viejos usados van a la coordinadora, una vez por día (scripts/lib/startup-audience.js, T-1028);
-// lo atrasado y lo fuera de su rama, a todas
-if (require.main === module) try { require('../lib/startup-audience.js').install({ name: 'branch-guard-notice', script: __filename, classify: (h) => (/clon de mantenimiento .*tiene cambios sin commitear|nombres viejos después de su fecha de retiro/.test(h) ? 'machine' : 'all') }); } catch { /* sin la pieza, el aviso sale entero */ }
+// a anotar) va a la coordinadora, una vez por día (scripts/lib/startup-audience.js, T-1028); lo atrasado y lo fuera de su
+// rama, a todas
+if (require.main === module) try { require('../lib/startup-audience.js').install({ name: 'branch-guard-notice', script: __filename, classify: (h) => (/clon de mantenimiento .*tiene cambios sin commitear/.test(h) ? 'machine' : 'all') }); } catch { /* sin la pieza, el aviso sale entero */ }
 const path = require('path');
 // El comando con la carpeta de la persona lo arma skills/tycon-pipeline/scripts/lib/home-command.js; suelto, este
 // archivo escribe el mismo texto.
@@ -64,24 +64,18 @@ const homeLib = (() => { const lib = path.join(__dirname, '..', 'setup', 'harnes
 const placeOf = (h) => (homeLib ? homeLib.placePath(h) : path.join(path.dirname(stateDirOf(h)), 'tycon-harness'));
 const skillsOf = (h) => (homeLib ? homeLib.installedSkillsDir(h) : path.join(path.dirname(stateDirOf(h)), 'agent-skills'));
 const harnessCommand = (r) => homeCommand(`${path.relative(os.homedir(), placeOf(os.homedir())).split(path.sep).join('/')}/${r}`);
-const { execFileSync } = require('child_process');
 
 // git en inglés (scripts/lib/clean-git-env.js). La biblioteca se carga SI ESTÁ: el banco copia este hook suelto. Sin
-// ella no se lanza git sin el idioma fijo: se hace lo mismo que cuando git no está (no se avisa nada de ese clon).
-const gitEnv = (() => {
-  try { return require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).idiomaFijo(); } catch (_) { return null; }
+// ella no se lanza git: se hace lo mismo que cuando git no está (no se avisa nada de ese clon).
+const cleanGit = (() => {
+  try { return require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')); } catch (_) { return null; }
 })();
-function sinBiblioteca() { return Object.assign(new Error('scripts/lib/clean-git-env.js no carga'), { code: 'ENOENT' }); }
+const gitEnv = cleanGit && cleanGit.idiomaFijo();
 
+/** La salida recortada de git en `dir`, o tira. */
 function git(dir, args) {
-  if (!gitEnv) throw sinBiblioteca();
-  return execFileSync('git', ['-C', dir, ...args], {
-    windowsHide: true,
-    encoding: 'utf8',
-    timeout: 5000,
-    stdio: ['ignore', 'pipe', 'ignore'],
-    env: gitEnv,
-  }).trim();
+  if (!cleanGit) throw Object.assign(new Error('scripts/lib/clean-git-env.js no carga'), { code: 'ENOENT' });
+  return cleanGit.gitOrThrow(String(dir), args, { timeout: 5000, maxBuffer: 1024 * 1024, env: gitEnv }).trim();
 }
 const lines = (s) => String(s || '').split('\n').filter(Boolean);
 
@@ -94,15 +88,7 @@ const lines = (s) => String(s || '').split('\n').filter(Boolean);
  *  si lo cortó el tope de tiempo), `silent` si no escribió nada en stderr, `noGit` si en la máquina no hay git. */
 function gitTry(dir, args) {
   try {
-    if (!gitEnv) throw sinBiblioteca();
-    const out = execFileSync('git', ['-C', dir, ...args], {
-      windowsHide: true,
-      encoding: 'utf8',
-      timeout: 5000,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: gitEnv,
-    });
-    return { ok: true, out: out.trim() };
+    return { ok: true, out: git(dir, args) };
   } catch (e) {
     return {
       ok: false,
@@ -280,103 +266,6 @@ function rewrittenSource(state, id) {
 /** Cómo se nombra un clon en el aviso: una vez, aunque en esta máquina sea dos de los repos que se recorren. */
 const shown = (l) => (l.also.length ? `${l.name} (el mismo clon que ${l.also.join(', ')})` : l.name);
 
-// ── los nombres viejos después de la fecha de retiro ──────────────────────────────────────
-// Durante el renombre a inglés un nombre viejo sigue andando en silencio y cada uso se anota en
-// ~/.tycon/state/legacy-names.jsonl. Pasada `retire_after` del mapa (scripts/lib/renames.json), si esta
-// máquina anotó usos en los últimos 7 días, UNA línea dice cuáles y dónde cambiarlos: el retiro saca los nombres
-// viejos y lo que todavía los usa dejaría de andar. Antes de la fecha, nada (el silencio de la transición es a propósito).
-// Vive en este aviso y no en un hook propio: es el aviso de arranque sobre el estado del arnés en esta máquina, y un hook
-// nuevo pedía registrarlo en el instalador, el banco y Codex para una línea que vive hasta el retiro. Lee el mapa
-// y el registro directo (sin `legacy-names.js`): el banco copia este hook suelto, y sin mapa al lado calla.
-// Las variables renombradas a inglés (TYCON_TODAY tiene nombre viejo) van por la biblioteca de nombres viejos,
-// como en los demás hooks; sin la biblioteca al lado (el banco copia este hook suelto), el nombre nuevo a secas.
-const readVar = (() => {
-  try {
-    const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
-    return (n) => readEnv(n, { where: 'scripts/hooks/branch-guard-notice.js' });
-  } catch { return (n) => process.env[n]; }
-})();
-const LEGACY_WINDOW_DAYS = 7;
-const LEGACY_MAX_ITEMS = 4;
-const LEGACY_MAX_SCRIPTS = 3;
-// un nombre del mapa (sin espacios, comillas ni barras invertidas) y un guion relativo a su repo: lo que anota legacy-names.js
-const LEGACY_NAME_SHAPE = /^[^\s"'\\]{1,200}$/;
-const LEGACY_SCRIPT_SHAPE = /^(?![/~])(?![A-Za-z]:)[A-Za-z0-9._/-]{1,300}$/;
-const isDate = (f) => typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f) && !Number.isNaN(Date.parse(`${f}T00:00:00Z`))
-  && new Date(`${f}T00:00:00Z`).toISOString().slice(0, 10) === f;
-const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const minusDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
-// Los estados (`state-file`) los migra el arnés solo —prepareStateWrite copia el viejo al nuevo y anota el uso—: no hay
-// nada que la persona tenga que cambiar, y «renombralo» pisaría el nuevo con el contenido viejo. No se avisan.
-const LEGACY_NOT_FOR_PEOPLE = new Set(['state-file']);
-/** Dónde se cambia un nombre viejo, según su tipo. `scripts`: los guiones que lo recibieron, el más reciente primero. */
-function whereToChange(u, scripts) {
-  const quien = scripts.slice(0, LEGACY_MAX_SCRIPTS).join(', ')
-    + (scripts.length > LEGACY_MAX_SCRIPTS ? ` y ${scripts.length - LEGACY_MAX_SCRIPTS} más` : '');
-  if (u.kind === 'env') return 'variable, en tu entorno: ~/.zshrc, el env de settings.json o el pipeline que la pone';
-  if (u.kind === 'option') return `opción, en quien llama a ${quien}`;
-  if (u.kind === 'subcommand' || u.kind === 'value') return `${u.kind === 'value' ? 'valor' : 'subcomando'}, en quien llama a ${quien}`;
-  if (u.kind === 'file' || u.kind === 'folder') return 'ruta, donde se la llama: un guion propio, otro repo o un pipeline';
-  if (u.kind === 'key') return `clave, en el archivo que lee ${quien}`;
-  return 'archivo de configuración: renombralo al nuevo en el repo donde está';
-}
-// «No está» es legítimo (el banco copia este hook suelto, sin mapa; una máquina sin usos no tiene registro): calla. «Está y
-// no lo pude leer» (permiso, disco, un mapa que no parsea) NO es «no hay nombres viejos en uso»: se dice, en una línea, y
-// el arranque sigue.
-// el motivo va en una sola línea y corto: el mensaje de un JSON roto cita el contenido del archivo
-const legacyWhy = (e) => String((e && (e.code || e.message)) || 'sin detalle').replace(/\s+/g, ' ').slice(0, 120);
-const legacyUnread = (what, e) => `🔔 TYCON — nombres viejos: no pude leer ${what} (${legacyWhy(e)}); no sé si esta máquina sigue usando alguno después de su fecha de retiro. Decile a la persona en una línea.`;
-function legacyRetireLine() {
-  try {
-    const mapFile = process.env.TYCON_LEGACY_NAMES_MAP || path.join(__dirname, '..', 'lib', 'renames.json');
-    let map;
-    try { map = JSON.parse(fs.readFileSync(mapFile, 'utf8')); } catch (e) {
-      return e && e.code === 'ENOENT' ? null : legacyUnread('el mapa de renombres', e);
-    }
-    const retire = map && map.retire_after;
-    // sólo cuenta un nombre viejo que el mapa declara (por tipo y nombre, como legacy-retire-check.js): una prueba que anotó
-    // en el registro de la máquina con nombres inventados no es un uso, y el aviso no lo repite
-    const known = new Set((Array.isArray(map && map.entries) ? map.entries : [])
-      .filter((e) => e && typeof e.kind === 'string' && typeof e.old === 'string')
-      .map((e) => `${e.kind}\0${e.kind === 'option' ? e.old.replace(/^-+/, '') : e.old}`));
-    const fixed = readVar('TYCON_TODAY');
-    const today = isDate(fixed) ? fixed : localDay(new Date());
-    if (!isDate(retire) || today <= retire) return null;
-    let raw;
-    try { raw = fs.readFileSync(path.join(stateDirOf(os.homedir()), 'legacy-names.jsonl'), 'utf8'); } catch (e) {
-      return e && e.code === 'ENOENT' ? null : legacyUnread('el registro de usos (~/.tycon/state/legacy-names.jsonl)', e);
-    }
-    const since = minusDays(today, LEGACY_WINDOW_DAYS - 1);
-    // por (tipo, nombre viejo), con CADA guion que lo recibió y el día más reciente de cada uno: el mismo nombre viejo vive
-    // en varios guiones (opciones de igual nombre), y quedarse con la primera línea nombraba sólo el más viejo
-    const used = new Map();
-    for (const line of raw.split('\n')) {
-      let u;
-      try { u = JSON.parse(line); } catch { continue; }
-      if (!u || !isDate(u.day) || u.day < since || u.day > today || typeof u.old !== 'string' || typeof u.new !== 'string') continue;
-      // la forma que anota legacy-names.js (la misma que exige la subida al buzón): una línea rara no entra al aviso
-      if (!LEGACY_NAME_SHAPE.test(u.old) || !LEGACY_NAME_SHAPE.test(u.new)) continue;
-      if (LEGACY_NOT_FOR_PEOPLE.has(u.kind)) continue;
-      const k = `${u.kind}\0${u.old}`;
-      if (!known.has(k)) continue;
-      if (!used.has(k)) used.set(k, { u, last: u.day, scripts: new Map() });
-      const g = used.get(k);
-      if (u.day > g.last) g.last = u.day;
-      const s = typeof u.script === 'string' && LEGACY_SCRIPT_SHAPE.test(u.script) ? u.script : '?';
-      if (!g.scripts.has(s) || g.scripts.get(s) < u.day) g.scripts.set(s, u.day);
-    }
-    if (!used.size) return null;
-    const show = (u) => (u.kind === 'option' ? `--${u.old} → --${u.new}` : `${u.old} → ${u.new}`);
-    const byRecent = (a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0);
-    const items = [...used.values()].sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0)).slice(0, LEGACY_MAX_ITEMS)
-      .map((g) => `${show(g.u)} (${whereToChange(g.u, [...g.scripts].sort(byRecent).map(([s]) => s))})`);
-    const more = used.size > LEGACY_MAX_ITEMS ? `; y ${used.size - LEGACY_MAX_ITEMS} más en ~/.tycon/state/legacy-names.jsonl` : '';
-    return `🔔 TYCON — nombres viejos después de su fecha de retiro (${retire}): esta máquina usó ${used.size} en los últimos ${LEGACY_WINDOW_DAYS} días — ${items.join('; ')}${more}. Cambialos por el nuevo antes de la story de retiro, que los saca (guides/maintaining/english-names.md). Decile a la persona en una línea.`;
-  } catch (e) {
-    return legacyUnread('el aviso completo: falló al armarlo', e);
-  }
-}
-
 /**
  * «No se pudo actualizar desde <fecha>: <motivo>»: lo anota el arranque que no pudo —también
  * el que se fue porque otra sesión tenía el candado— y acá se dice desde el segundo arranque fallido. La regla y el texto
@@ -498,8 +387,6 @@ try {
   } catch (_) { /* fail-open */ }
 
   const hs = harnessState();
-  const legacyLine = legacyRetireLine();
-  if (legacyLine) harnessLines.push(legacyLine);
   const failureLine = updateFailureLine();
   if (failureLine) harnessLines.push(failureLine);
   if (hs.status === 'broken') {
