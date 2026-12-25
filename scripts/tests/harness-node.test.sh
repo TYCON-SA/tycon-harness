@@ -565,7 +565,7 @@ t(m.seconds === 0.3 && i === 4, "mediana de tres tras el calentamiento");
 t(H.measureHookSpeed({ bin: "x", hookFile: "y", run: () => ({ timeout: true }) }).timeout === true, "plazo vencido en el calentamiento");
 // la medición real: un número, sin escribir en el árbol
 const antes = fs.readdirSync(path.join(raiz, "scripts", "hooks")).length;
-const real = H.measureHookSpeed({ bin: process.execPath, hookFile: path.join(raiz, "scripts", "hooks", "push-phantom-ref-notice.js") });
+const real = H.measureHookSpeed({ bin: process.execPath, hookFile: path.join(raiz, "scripts", "hooks", "pr-auto-complete-guard.js") });
 t(typeof real.seconds === "number" && real.seconds > 0, "la medición real devuelve segundos: " + JSON.stringify(real));
 t(fs.readdirSync(path.join(raiz, "scripts", "hooks")).length === antes, "la medición real no escribe nada");
 process.stdout.write(bad.join(" · "));

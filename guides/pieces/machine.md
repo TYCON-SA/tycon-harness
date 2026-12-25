@@ -212,18 +212,6 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksextension-noticesjs)
 
-## scripts/hooks/missing-path-notice.js
-
-**Qué es:** Avisa cuando un comando de lectura nombró una ruta que no existe.
-
-**Por qué existe:** Un `ls` a la carpeta equivocada devuelve vacío, y ese vacío se lee como «no hay documentación». El fallo queda silenciado por varias vías, así que el control mira el disco y no la salida. Ante la duda, calla.
-
-**Quién la usa:** El hook que corre tras cada comando de terminal, en Claude Code y en Codex. Nace apagado: se prende con `TYCON_MISSING_PATH_NOTICE=1`.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksmissing-path-noticejs)
-
 ## scripts/hooks/deprecated-session-notice.js
 
 **Qué es:** Al abrir la sesión, le dice al modelo qué código del repo está deprecado, con su nivel y su motivo, y la regla.
@@ -271,18 +259,6 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 **Dónde se prueba:** `scripts/tests/cover-secrets.test.js`, `controls-bench/cases/hooks/78-cover-secrets.json`
 
 **Detalle:** [en la guía de detalle](../maintaining/pieces-in-detail.md#scriptshookscover-secretsjs)
-
-## scripts/hooks/failed-query-notice.js
-
-**Qué es:** Avisa cuando una consulta a un servicio devolvió vacío con el código de salida enmascarado, y cuando el `--project` de un comando `az` no existe.
-
-**Por qué existe:** «No lo veo» no es «no hay»: un `az` que falla con un filtro al final deja la salida vacía, igual a «no hay ninguno».
-
-**Quién la usa:** El hook que corre tras cada comando de terminal; en Windows también tras PowerShell. Nace apagado: se prende con `TYCON_FAILED_QUERY_NOTICE=1`.
-
-**Dónde se prueba:** `controls-bench/cases/hooks/39-consulta-fallida-notice.json`
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksfailed-query-noticejs)
 
 ## scripts/hooks/context-size-notice.js
 

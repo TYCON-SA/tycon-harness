@@ -8,12 +8,6 @@
     "scripts/hooks/engram-auto-upgrade.js": {
       "no-unused-vars": 1
     },
-    "scripts/hooks/failed-query-notice.js": {
-      "regexp/no-super-linear-backtracking": 2
-    },
-    "scripts/hooks/missing-path-notice.js": {
-      "regexp/no-super-linear-backtracking": 1
-    },
     "scripts/hooks/office-inbox-watch.js": {
       "regexp/no-super-linear-backtracking": 1
     },

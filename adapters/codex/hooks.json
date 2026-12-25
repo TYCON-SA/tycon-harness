@@ -191,10 +191,6 @@
           },
           {
             "type": "command",
-            "command": "node ${TCG}/scripts/hooks/push-phantom-ref-notice.js"
-          },
-          {
-            "type": "command",
             "command": "node ${TCG}/scripts/hooks/pr-auto-complete-guard.js"
           },
           {
@@ -250,14 +246,6 @@
           {
             "type": "command",
             "command": "node ${TCG}/scripts/hooks/unpushed-work-notice.js"
-          },
-          {
-            "type": "command",
-            "command": "node ${TCG}/scripts/hooks/missing-path-notice.js"
-          },
-          {
-            "type": "command",
-            "command": "node ${TCG}/scripts/hooks/failed-query-notice.js"
           },
           {
             "type": "command",
@@ -430,7 +418,6 @@
       "scripts": [
         "safety-guard-pre.sh",
         "test-scope-guard-pre.sh",
-        "failed-query-notice.js",
         "cover-secrets.js",
         "extension-notices.js",
         "rebuild-before-verify.js",

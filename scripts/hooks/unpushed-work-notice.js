@@ -565,8 +565,7 @@ function record(event) {
       .concat(probs.map((r) => `  - ⚠ ${short(r.path)}: no escaneado (${r.error})`));
     // stderr + exit 2, no stdout: en PostToolUse el stdout va SOLO al debug log y el agente
   // jamás lo vería. Canal documentado que sí llega al modelo: stderr con exit 2 (la
-  // herramienta ya corrió; no bloquea nada, sólo hace visible el aviso). Mismo canal que
-  // missing-path-notice.
+  // herramienta ya corrió; no bloquea nada, sólo hace visible el aviso).
   process.stderr.write(`🔴 estás promoviendo a main y hay trabajo SIN SUBIR en el grupo de repos (${scan.groupSource}) — ¿la entrega está completa? (pasó: se promovió el front con el backend sólo local):\n${lines.join('\n')}\nMostrale esto al dev ANTES de seguir.\nCómo seguir: decile al dev qué falta subir y esperá su respuesta.\n`);
     process.exit(2); // un aviso por comando alcanza — y por el único canal que el agente LEE
   }
