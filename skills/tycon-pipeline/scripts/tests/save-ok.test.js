@@ -14,11 +14,12 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..', '..');
 const SO = require('../lib/save-ok.js');
 const R = require('../lib/path-resolver.js');
+const { esperarHasta } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'time-budget.js'));
 const MARKER = path.join(__dirname, '..', 'marker.js');
 const { SIGNATURES, GROUPS, expand, SENSITIVE } = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
 const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
@@ -820,30 +821,72 @@ test('ControlesDelCommit_ColgadoNiega_SinGanchoPasa', (t) => {
   assert.match(r.motivo, /no terminaron/);
 });
 
-// 🔴 Falla con: un corte que alcanza sólo a git. Lo que lanzó el gancho sigue vivo después de la respuesta, con la
-// carpeta del repo tomada y sin nadie que lo corte.
-test('ControlesDelCommit_AlVencerElPlazo_CortaTambienLoQueGitLanzo', async (t) => {
-  const a = repo(t);
-  escribir(a, 'LEEME.md', 'cambiado\n');
-  const pidFile = path.join(a, '.git', 'lanzado.pid');
-  const lanzado = "require('fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 60000)";
-  // sin la salida del gancho, para que nadie lo espere por ella; y no es lo último, para que bash no se convierta en él
-  gancho(t, a, `"${R.slashPath(process.execPath)}" -e "${lanzado}" "${R.slashPath(pidFile)}" > /dev/null 2>&1\ntrue`);
-  // el plazo cuenta desde antes del gancho: en una máquina cargada puede vencer sin que el gancho haya llegado a lanzarlo
-  let r;
-  for (const timeoutMs of [2000, 8000, 30000]) {
-    r = SO.controlesDelCommit({ repos: [a], timeoutMs });
-    if (fs.existsSync(pidFile)) break;
+// 🔴 Falla con: un corte que alcanza sólo a git (lo que lanzó el gancho sigue vivo después de la respuesta, con la carpeta
+// del repo tomada), o uno que se lleva también el gancho de otro guardado que corre a la vez.
+test('ControlesDelCommit_AlVencerElPlazo_CortaLoQueLanzoSuGancho_YNoElDeOtro', async (t) => {
+  const vive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
+  const lanzado = "require('fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 120000)";
+  const conGancho = () => {
+    const d = repo(t);
+    escribir(d, 'LEEME.md', 'cambiado\n');
+    const pidFile = path.join(d, '.git', 'lanzado.pid');
+    // sin la salida del gancho, para que nadie lo espere por ella; y no es lo último, para que bash no se convierta en él
+    gancho(t, d, `"${R.slashPath(process.execPath)}" -e "${lanzado}" "${R.slashPath(pidFile)}" > /dev/null 2>&1\ntrue`);
+    return { d, pid: () => { try { return Number(fs.readFileSync(pidFile, 'utf8')); } catch (_) { return 0; } } };
+  };
+  const otro = conGancho();
+  const guardado = spawn(process.execPath, ['-e', 'require(process.argv[1]).controlesDelCommit({ repos: [process.argv[2]] })', path.join(__dirname, '..', 'lib', 'save-ok.js'), otro.d], { stdio: 'ignore' });
+  const termino = new Promise((ok) => { guardado.on('close', ok); });
+  const a = conGancho();
+  try {
+    await esperarHasta(() => otro.pid() > 0, { que: 'el gancho del otro guardado arrancó', tope: 60000 });
+    // el plazo cuenta desde antes del gancho: en una máquina cargada puede vencer sin que el gancho haya llegado a lanzarlo
+    let r;
+    for (const timeoutMs of [2000, 8000, 30000]) {
+      r = SO.controlesDelCommit({ repos: [a.d], timeoutMs });
+      if (a.pid()) break;
+    }
+    assert.ok(a.pid() > 0, 'el gancho llegó a lanzarlo');
+    assert.strictEqual(r.codigo, 2);
+    assert.match(r.motivo, /no terminaron en \d+ s \(ETIMEDOUT\)/);
+    assert.doesNotMatch(r.motivo, /No pude cortar/);
+    // recién cortado, el sistema puede tardar un instante en darlo por terminado
+    for (let i = 0; i < 40 && vive(a.pid()); i += 1) await new Promise((ok) => { setTimeout(ok, 50); });
+    assert.ok(!vive(a.pid()), `lo que lanzó el gancho (${a.pid()}) sigue vivo después del corte`);
+    assert.ok(vive(otro.pid()), 'el gancho del otro guardado sigue corriendo');
+  } finally {
+    for (const x of [a, otro]) if (x.pid() && vive(x.pid())) process.kill(x.pid(), 'SIGKILL');
+    await termino; // sin lo que lanzó, el gancho del otro termina solo
   }
-  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
-  assert.ok(pid > 0, 'el gancho llegó a lanzarlo');
-  const vive = () => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
-  t.after(() => { if (vive()) process.kill(pid, 'SIGKILL'); });
-  assert.strictEqual(r.codigo, 2);
-  assert.match(r.motivo, /no terminaron en \d+ s \(ETIMEDOUT\)/);
-  // recién cortado, el sistema puede tardar un instante en darlo por terminado
-  for (let i = 0; i < 40 && vive(); i += 1) await new Promise((ok) => { setTimeout(ok, 50); });
-  assert.ok(!vive(), `lo que lanzó el gancho (${pid}) sigue vivo después del corte`);
+});
+
+// 🔴 Falla con: un corte por las dudas. Si la lectura de los procesos no salió entera (falló, no terminó, trae algo que no
+// es un número), no se corta nada y se dice.
+test('CortarBashDelGancho_SinLecturaEntera_NoCortaYLoDice', () => {
+  const con = (...lecturas) => {
+    const cortes = [];
+    const correr = (cmd, args) => {
+      if (/taskkill/.test(cmd)) { cortes.push(args); return { status: 0 }; }
+      return lecturas.length > 1 ? lecturas.shift() : lecturas[0];
+    };
+    return { dice: SO.cortarBashDelGancho('la-marca', { bash: 'bash', correr }), cortes };
+  };
+  for (const [caso, lectura] of Object.entries({
+    'no arrancó': { status: null, error: new Error('x') },
+    'salió mal': { status: 1, stdout: '12\nfin\n' },
+    'no llegó al final': { status: 0, stdout: '12\n34\n' },
+    'trae otra cosa': { status: 0, stdout: '12\nw34\nfin\n' },
+    'trae el cero': { status: 0, stdout: '0\nfin\n' },
+  })) {
+    const r = con(lectura);
+    assert.deepStrictEqual(r.cortes, [], caso);
+    assert.match(r.dice, /No pude cortar/, caso);
+  }
+  assert.deepStrictEqual(con({ status: 0, stdout: 'fin\n' }), { dice: '', cortes: [] }, 'sin nada que cortar');
+  assert.deepStrictEqual(con({ status: 0, stdout: '12\r\n34\r\nfin\r\n' }, { status: 0, stdout: 'fin\n' }), { dice: '', cortes: [['/T', '/F', '/PID', '12', '/PID', '34']] });
+  const terco = con({ status: 0, stdout: '12\nfin\n' });
+  assert.strictEqual(terco.cortes.length, 3);
+  assert.match(terco.dice, /No pude cortar/, 'sigue vivo después de tres cortes');
 });
 
 // MEDICIÓN (se borra): cada forma de gancho, con un proceso que lanza a otro, y quién queda vivo después de la respuesta.
@@ -886,7 +929,7 @@ for (const [nombre, cuerpoDe] of [
     assert.fail([
       `ms=${ms} codigo=${r.codigo} lanzados=${pids.join(',')} VIVOS-YA=${vivosYa.join(',') || 'ninguno'} VIVOS=${vivos.join(',') || 'ninguno'} ajeno-vivo=${ajenoVivo} carpeta-borrada=${borrada}`,
       `VISTO ${visto}`,
-      `MOTIVO ${r.motivo.slice(0, 120)}`,
+      `MOTIVO ${r.motivo.slice(-90)}`,
     ].join('\n'));
   });
 }
