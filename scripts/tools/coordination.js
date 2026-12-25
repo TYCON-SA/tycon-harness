@@ -3059,13 +3059,18 @@ function recordOwnerReply(opts = {}) {
   if (opts.turnId) return 'es de Codex';
   if (!sid || !text) return 'sin mensaje';
   const oa = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
-  if (oa.ENVUELTO.test(text)) return 'no lo escribió la persona';
-  if (SEAL.test(text)) return 'tiene la forma de un sello';
+  // en la app de escritorio, lo que escribe la persona puede llegar con un aviso de la app adelante: cuenta sólo para su
+  // presencia (pendiente hasta que la conversación lo confirme) y nunca se entrega como respuesta
+  const envuelto = oa.ENVUELTO.test(text);
+  const tras = envuelto ? oa.textoTrasElAvisoDeLaApp(text) : null;
+  if (envuelto && tras === null) return 'no lo escribió la persona';
+  if (SEAL.test(tras === null ? text : tras)) return 'tiene la forma de un sello';
   const t = opts.transcript;
   if (!isTranscriptOf(home, t, sid)) return 'sin conversación';
   // en cualquier sesión, con o sin coordinadora: la hora del último mensaje de la persona en esta máquina, para medir su
   // silencio (owner-away.js `status`). Nunca el encargo de una sesión de fondo, y sin dato de la sesión, tampoco
   noteTypedIfPerson(home, now, sid, text, t);
+  if (envuelto) return 'no lo escribió la persona';
   // la coordinadora antes que las sesiones: sin ella no hace falta leer nada más
   const coord = oa.coordinadoraConfirmada(home);
   if (!coord) return 'sin coordinadora';
@@ -5027,6 +5032,134 @@ function launchedBy({ home, sid }) {
   if (list.some((r) => launchedMatches(r, conTrabajo))) return { launched: true };
   // sin la hora del trabajo no se sabe si Claude Code relanzó una sesión de la coordinadora
   if (conTrabajo.jobUnreadable) return { problem: `no pude leer el archivo del trabajo ${s.jobId}`, background: true };
+  return { launched: false };
+}
+
+// La herramienta de la app de escritorio con que una sesión abre otra, y su respuesta cuando la abrió (medido en la app,
+// Claude Code 2.1.355): «Started session "<título>" (session_id: local_<id>, name: …)»
+const APP_START_TOOL = 'mcp__ccd_session__start_session';
+const APP_STARTED = /^Started session [\s\S]*?\(session_id: (local_[0-9a-f-]{36})[,)]/;
+const APP_HOST_ID = /^local_[0-9a-f-]{36}$/;
+// lo que se lee del principio de la conversación de la sesión; la de la coordinadora se lee entera, por tramos
+const APP_HEAD_BYTES = 256 * 1024;
+const APP_CHUNK = 16 * 1024 * 1024;
+const APP_LINE_MAX = 8 * 1024 * 1024;
+// las sesiones de la app que ya se confirmaron como abiertas por la coordinadora (`{ <sesión>: <coordinadora> }`): quién
+// abrió una sesión no cambia, y la conversación de la coordinadora puede pesar cientos de MB
+const APP_LAUNCHED_FILE = 'app-launched.json';
+const APP_LAUNCHED_MAX = 200;
+
+// las posiciones de `aguja` en los primeros `largo` bytes del archivo abierto `fd`, leído por tramos
+function* appPositions(fd, largo, aguja) {
+  const buf = Buffer.alloc(APP_CHUNK + aguja.length);
+  for (let desde = 0; desde < largo; desde += APP_CHUNK) {
+    const tramo = buf.subarray(0, fs.readSync(fd, buf, 0, Math.min(buf.length, largo - desde), desde));
+    // lo que empieza en la parte que se pisa con el tramo siguiente lo encuentra ese tramo
+    for (let i = tramo.indexOf(aguja); i >= 0 && i < APP_CHUNK; i = tramo.indexOf(aguja, i + 1)) yield desde + i;
+  }
+}
+// el renglón JSON del archivo que contiene la posición `pos`. Un renglón que no se puede leer entero (más largo que
+// `APP_LINE_MAX`, o que no es JSON) es un error: quien llama lo informa como problema, no como un «no»
+function appLineAt(fd, largo, pos) {
+  for (let radio = 64 * 1024; ; radio = Math.min(radio * 4, APP_LINE_MAX)) {
+    const desde = Math.max(0, pos - radio);
+    const hasta = Math.min(largo, pos + radio);
+    const b = Buffer.alloc(hasta - desde);
+    fs.readSync(fd, b, 0, b.length, desde);
+    const a = b.lastIndexOf(10, pos - desde);
+    const z = b.indexOf(10, pos - desde);
+    if ((a < 0 && desde > 0) || (z < 0 && hasta < largo)) {
+      if (radio >= APP_LINE_MAX) throw new Error(`un renglón de la conversación de la coordinadora pasa de ${APP_LINE_MAX / 1048576} MB`);
+      continue;
+    }
+    try { return JSON.parse(b.toString('utf8', a + 1, z < 0 ? b.length : z)); } catch {
+      throw new Error('un renglón de la conversación de la coordinadora no se puede leer');
+    }
+  }
+}
+function appLaunchedRead(home) {
+  try { const j = JSON.parse(fs.readFileSync(path.join(coordinationDir(home), APP_LAUNCHED_FILE), 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch { return {}; }
+}
+function appLaunchedNote(home, sid, coord) {
+  try {
+    const dir = coordinationDir(home);
+    const nuevo = Object.fromEntries([...Object.entries(appLaunchedRead(home)).filter(([k]) => k !== sid), [sid, coord]].slice(-APP_LAUNCHED_MAX));
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const tmp = path.join(dir, `${APP_LAUNCHED_FILE}.tmp-${process.pid}`);
+    fs.writeFileSync(tmp, `${JSON.stringify(nuevo)}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, path.join(dir, APP_LAUNCHED_FILE));
+  } catch { /* sin anotar: la próxima pregunta vuelve a leer las conversaciones */ }
+}
+
+/**
+ * ¿La sesión `sid` de la app de escritorio la abrió la coordinadora `coord`? `{ launched: true|false }`, o con `problem`
+ * si es de la app y algo no se pudo leer. Cuenta sólo con las dos puntas: la conversación de la sesión dice que la abrió
+ * `coord` (el renglón `derived-from` con `via: launch` que escribe Claude Code), y la de la coordinadora tiene la llamada
+ * con que la abrió: la herramienta de abrir sesiones, pedida por el dueño en palabras (`initiation: user_asked`, sin
+ * `proposal_id`), con la respuesta que nombra a esta sesión (su `hostSessionId`). Una sesión que el dueño abre desde una
+ * tarjeta (lleva `proposal_id`), o él mismo en la app, no cuenta: pregunta en su pestaña. Lo usa el freno de preguntas y
+ * firmas (background-question-guard.js `coordinadoraDeLaSesion`); el de mensajes entre sesiones sigue con `launchedBy`.
+ */
+function launchedFromApp({ home, sid, coord }) {
+  if (!sid || !coord || sid === coord) return { launched: false };
+  const dir = path.join(claudeDir(home), 'sessions');
+  let s = null;
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (e) { return e.code === 'ENOENT' ? { launched: false } : { launched: false, problem: `no pude leer las sesiones (${e.code || e.message})` }; }
+  for (const f of names) {
+    let x;
+    try { x = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { continue; }
+    if (x && x.sessionId === sid) { s = x; break; }
+  }
+  if (!s || s.entrypoint !== 'claude-desktop' || /^(bg|background)$/.test(String(s.kind)) || !APP_HOST_ID.test(String(s.hostSessionId || ''))) return { launched: false };
+  // ya confirmada con esta misma coordinadora: no se vuelven a leer las conversaciones
+  if (appLaunchedRead(home)[sid] === coord) return { launched: true };
+  const oa =require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
+  const propia = oa.transcripcionDe(home, sid);
+  const deCoord = oa.transcripcionDe(home, coord);
+  if (!propia || !deCoord) return { launched: false, problem: `sin la conversación de ${propia ? 'la coordinadora' : 'la sesión'}` };
+  // la sesión: su renglón `derived-from` dice que la abrió `coord`
+  let cabeza;
+  try {
+    const fd = fs.openSync(propia, 'r');
+    try { const b = Buffer.alloc(APP_HEAD_BYTES); cabeza = b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, 0)); } finally { fs.closeSync(fd); }
+  } catch (e) { return { launched: false, problem: `no pude leer la conversación de la sesión (${e.code || e.message})` }; }
+  const derivada = cabeza.split('\n').some((l) => {
+    if (!l.includes('"derived-from"')) return false;
+    let r;
+    try { r = JSON.parse(l); } catch { return false; }
+    return r && r.type === 'derived-from' && Array.isArray(r.sessions)
+      && r.sessions.some((x) => x && x.via === 'launch' && x.id === coord && x.started === sid);
+  });
+  if (!derivada) return { launched: false };
+  // la coordinadora: la respuesta de la herramienta que nombra a la sesión, y la llamada que la pidió
+  const bloques = (r) => (r && r.isSidechain !== true && r.message && Array.isArray(r.message.content) ? r.message.content : []);
+  const textoDe = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '');
+  const sinTarjeta = (input) => input.initiation === 'user_asked' && (input.proposal_id === undefined || input.proposal_id === null || input.proposal_id === '');
+  let fd;
+  try { fd = fs.openSync(deCoord, 'r'); } catch (e) { return { launched: false, problem: `no pude leer la conversación de la coordinadora (${e.code || e.message})` }; }
+  try {
+    const largo = fs.fstatSync(fd).size;
+    for (const i of appPositions(fd, largo, Buffer.from(`(session_id: ${s.hostSessionId}`))) {
+      const r = appLineAt(fd, largo, i);
+      if (!r || r.type !== 'user') continue;
+      for (const b of bloques(r)) {
+        if (!b || b.type !== 'tool_result' || b.is_error === true || typeof b.tool_use_id !== 'string' || !b.tool_use_id) continue;
+        const m = APP_STARTED.exec(textoDe(b.content).trim());
+        if (!m || m[1] !== s.hostSessionId) continue;
+        for (const k of appPositions(fd, i, Buffer.from(b.tool_use_id))) {
+          const u = appLineAt(fd, largo, k);
+          if (!u || u.type !== 'assistant') continue;
+          const llamada = bloques(u).find((x) => x && x.type === 'tool_use' && x.id === b.tool_use_id);
+          if (!llamada || llamada.name !== APP_START_TOOL || !sinTarjeta(llamada.input && typeof llamada.input === 'object' ? llamada.input : {})) continue;
+          appLaunchedNote(home, sid, coord);
+          return { launched: true };
+        }
+      }
+    }
+  } catch (e) {
+    return { launched: false, problem: `no pude leer la conversación de la coordinadora (${e.code || e.message})` };
+  } finally { try { fs.closeSync(fd); } catch { /* ya cerrado */ } }
   return { launched: false };
 }
 
@@ -7024,7 +7157,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { closedText, shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, unreadVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
+module.exports = { closedText, shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedFromApp, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, unreadVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS,
   // el estado sin medir la memoria: lo arma así `turnAhead` (heavy-turn.js)

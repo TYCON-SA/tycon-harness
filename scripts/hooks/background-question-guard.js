@@ -260,7 +260,8 @@ function coordinadoraDeLaLanzada({ home = os.homedir(), sid, env, arnes }) {
  * sesión pregunta y firma en su propia pestaña. Criterio del dueño (T-807): la sesión que abrió él (VS Code, la terminal o
  * un trabajo de fondo suyo) pregunta en su pestaña; va a la coordinadora sólo con la marca de ausente puesta, y ella le
  * avisa. Las de fondo que abrió o relanzó la coordinadora (su renglón en el registro de las lanzadas) van a ella: nadie
- * mira su pestaña (T-463). Sin coordinadora, o si `sid` es ella, null. Lo que no se pudo leer queda en hook-errors.log: la
+ * mira su pestaña (T-463). Lo mismo las de la app de escritorio que abrió ella por pedido del dueño, sin tarjeta
+ * (coordination.js `launchedFromApp`). Sin coordinadora, o si `sid` es ella, null. Lo que no se pudo leer queda en hook-errors.log: la
  * marca ilegible cuenta como que no está; sin el archivo de la sesión ni `CLAUDE_JOB_DIR`, pregunta en su pestaña; de
  * fondo y sin poder leer el registro, va a la coordinadora con `duda: true`. Con la marca, `ausente: true`. La usan este
  * freno y el de firmas (owner-window.js): una sola vía por pregunta y por firma (T-864).
@@ -290,6 +291,14 @@ function coordinadoraDeLaSesion({ home = os.homedir(), sid, env, arnes, ahora = 
         logError(home, `no pude saber si ${sid} la abrió la coordinadora (${lanzada.problem ? unRenglon(lanzada.problem) : 'sin su archivo de sesión'}): es de fondo, la pregunta va a ella`);
         duda = true;
       } else if (!lanzada.launched) fondo = false;
+    }
+    // una sesión de la app de escritorio que abrió la coordinadora, por pedido del dueño y sin tarjeta, va a ella como una
+    // de fondo suya: su pregunta y su firma. Sin poder leerlo, queda anotado y pregunta en su pestaña
+    if (!fondo) {
+      let app;
+      try { app = require('../tools/coordination.js').launchedFromApp({ home, sid, coord }); } catch (e) { app = { launched: false, problem: unRenglon((e && e.message) || e) }; }
+      if (app.problem) logError(home, `no pude saber si la coordinadora abrió ${sid} desde la app de escritorio (${unRenglon(app.problem)}): pregunta en su pestaña`);
+      else if (app.launched) fondo = true;
     }
     // la que abrió el dueño pregunta en su pestaña, salvo con la marca de ausente
     const ausente = !fondo && marcaDeAusente(home, ahora);

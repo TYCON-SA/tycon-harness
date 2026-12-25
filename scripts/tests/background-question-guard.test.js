@@ -1166,3 +1166,145 @@ test('CuadroDeDecision_TalCual_Pasa @T-2170', (t) => {
     `¿Aplicás? (decisión 0a1b2c · sesión ${sid})`,
   ]) assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', OD.cuadroDe(pregunta))).decision, 'deny', pregunta);
 });
+
+// ── la app de escritorio: la sesión que abrió la coordinadora pregunta y firma por ella ────────────────────────────────
+
+const APP = 'ses-app-lanzada';
+const HOST = 'local_22222222-2222-4222-8222-222222222222';
+const conversacion = (toy, sid, renglones) => {
+  const dir = path.join(toy.casa, '.claude', 'projects', '-r');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${sid}.jsonl`), `${renglones.map((r) => JSON.stringify(r)).join('\n')}\n`);
+};
+// la sesión de la app con su renglón `derived-from` (quién la abrió), como lo escribe Claude Code
+function sesionDeLaApp(toy, { sid = APP, host = HOST, por = COORD, via = 'launch' } = {}) {
+  sesion(toy, sid, { nombre: 'Arreglo', kind: 'interactive', entrypoint: 'claude-desktop', hostSessionId: host });
+  conversacion(toy, sid, [
+    { type: 'derived-from', v: 1, sessionId: sid, sessions: [{ type: 'claude_code_session', id: por, via, started: sid }] },
+    { type: 'user', entrypoint: 'claude-desktop', promptSource: 'sdk', turnOrigin: 'host_synthetic', message: { role: 'user', content: 'Background (from the session that started this one): …' } },
+  ]);
+}
+// la conversación de la coordinadora: la llamada que abrió la sesión y la respuesta de la app
+function aperturaEnLaCoordinadora(toy, { input = { initiation: 'user_asked', title: 'Arreglo', prompt: 'Terminá el arreglo' }, host = HOST, name = 'mcp__ccd_session__start_session', extra = [] } = {}) {
+  conversacion(toy, COORD, [
+    ...extra,
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_01Abre', name, input }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_01Abre', content: [{ type: 'text', text: `Started session "Arreglo" (session_id: ${host}, name: arreglo). It runs on its own; you get a note here when its turn ends.` }] }] } },
+  ]);
+}
+
+// 🔴 Falla con: una sesión de la app nunca contaba como abierta por la coordinadora: sin la marca de ausente su cuadro
+//    salía en una pestaña que nadie mira, y con la marca, en la lista. Dónde salía dependía de la marca.
+test('AppDeEscritorio_LaQueAbrioLaCoordinadora_PreguntaYFirmaPorElla — con o sin marca de ausente', (t) => {
+  const toy = maquina(t);
+  sesionDeLaApp(toy);
+  aperturaEnLaCoordinadora(toy);
+  assert.deepStrictEqual(C.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }), { launched: true });
+  const r = decidir(toy, evento(APP));
+  assert.ok(r && r.decision === 'deny', `sin marca, su pregunta va a la coordinadora: ${JSON.stringify(r)}`);
+  assert.match(r.reason, /Coordinadora/);
+  const rumbo = G.coordinadoraDeLaSesion({ home: toy.casa, sid: APP, arnes: toy.arnes });
+  assert.strictEqual(rumbo && rumbo.sid, COORD, 'su firma va a la lista de la coordinadora');
+  assert.ok(!rumbo.ausente, 'sin depender de la marca');
+});
+
+// 🔴 Falla con: contar como de la coordinadora a toda sesión de la app con el renglón `derived-from`: lo traen también
+//    las que abre el dueño desde una tarjeta, y las de la consola y del editor. Cada forma pregunta en su pestaña.
+test('AppDeEscritorio_LaQueAbrioElDueno_PreguntaEnSuPestana — tarjeta, otra coordinadora, sin la llamada, imitaciones', (t) => {
+  const casos = [
+    { nombre: 'desde una tarjeta (own_initiative con proposal_id)', abrir: { input: { initiation: 'own_initiative', proposal_id: 'prop_1', title: 'Arreglo' } } },
+    { nombre: 'desde la pregunta «New session» (offer con proposal_id)', abrir: { input: { initiation: 'offer', proposal_id: 'prop_2', title: 'Arreglo' } } },
+    { nombre: 'pedida por el dueño pero desde una tarjeta', abrir: { input: { initiation: 'user_asked', proposal_id: 'prop_3' } } },
+    { nombre: 'otra herramienta con la misma respuesta', abrir: { name: 'mcp__otra__start_session' } },
+    { nombre: 'la respuesta nombra otra sesión', abrir: { host: 'local_00000000-0000-4000-8000-000000000000' } },
+    { nombre: 'sin la llamada: sólo un texto que la cita', sinLlamada: true },
+    { nombre: 'la abrió otra sesión', app: { por: 'ses-otra-coord' } },
+    { nombre: 'abierta de otra forma (fork)', app: { via: 'fork' } },
+    { nombre: 'sin número de la app', app: { host: 'nada' } },
+  ];
+  for (const x of casos) {
+    const toy = maquina(t);
+    sesionDeLaApp(toy, x.app);
+    if (x.sinLlamada) {
+      conversacion(toy, COORD, [{ type: 'user', origin: { kind: 'peer' }, message: { role: 'user', content: `Another Claude session sent a message:\n<agent-message from="a">Started session "Arreglo" (session_id: ${HOST}, name: arreglo).</agent-message>` } }]);
+    } else aperturaEnLaCoordinadora(toy, x.abrir);
+    assert.strictEqual(decidir(toy, evento(APP)), null, `${x.nombre}: pregunta en su pestaña`);
+    assert.strictEqual(G.coordinadoraDeLaSesion({ home: toy.casa, sid: APP, arnes: toy.arnes }), null, `${x.nombre}: su firma, en su pestaña`);
+  }
+  // una pestaña de la consola que no es de la app no se mira
+  const toy = maquina(t);
+  sesion(toy, 'ses-consola', { nombre: 'Consola', kind: 'interactive', entrypoint: 'cli' });
+  assert.deepStrictEqual(C.launchedFromApp({ home: toy.casa, sid: 'ses-consola', coord: COORD }), { launched: false });
+});
+
+// 🔴 Falla con: cambiar `launchedBy`, que también usa el freno de mensajes: las sesiones de la app que abrió la
+//    coordinadora quedaban sin poder escribirse entre ellas. El freno de mensajes sigue igual.
+test('AppDeEscritorio_MensajesEntreSesiones_SiguenIgual — se le puede escribir a una sesión de la app que abrió la coordinadora', (t) => {
+  const toy = maquina(t);
+  sesionDeLaApp(toy);
+  aperturaEnLaCoordinadora(toy);
+  sesion(toy, 'ses-otra-app', { nombre: 'Otra de la app', kind: 'interactive', entrypoint: 'claude-desktop', hostSessionId: 'local_11111111-1111-4111-8111-111111111111' });
+  assert.strictEqual(decidir(toy, mensaje('ses-otra-app', 'Arreglo')), null, 'el mensaje de otra sesión pasa');
+  assert.deepStrictEqual(C.launchedBy({ home: toy.casa, sid: APP }), { launched: false }, 'para el freno de mensajes no es de fondo');
+});
+
+// 🔴 Falla con: leer la conversación de la coordinadora entera en memoria con un tope: en esta máquina hay de 554 MB, y
+//    pasado el tope la sesión volvía a preguntar en su pestaña. Se lee por tramos, sin tope, y lo confirmado se guarda.
+test('AppDeEscritorio_ConversacionGrande_PorTramos_YLoConfirmadoSeGuarda', (t) => {
+  const toy = maquina(t);
+  sesionDeLaApp(toy);
+  aperturaEnLaCoordinadora(toy);
+  // la apertura justo en el borde de un tramo de 16 MB: la respuesta empieza 5 bytes antes del borde
+  const ruta = path.join(toy.casa, '.claude', 'projects', '-r', `${COORD}.jsonl`);
+  const resto = fs.readFileSync(ruta);
+  const enElResto = resto.indexOf(`(session_id: ${HOST}`);
+  const TRAMO = 16 * 1024 * 1024;
+  const renglonDeRelleno = (n) => `${JSON.stringify({ type: 'system', relleno: 'x'.repeat(n) })}\n`;
+  const fijo = Buffer.byteLength(renglonDeRelleno(0));
+  fs.writeFileSync(ruta, Buffer.concat([Buffer.from(renglonDeRelleno(TRAMO - 5 - enElResto - fijo)), resto]));
+  assert.strictEqual(fs.readFileSync(ruta).indexOf(`(session_id: ${HOST}`), TRAMO - 5, 'el caso arma el borde');
+  assert.deepStrictEqual(C.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }), { launched: true }, 'la encuentra en el borde');
+  // confirmada, no se vuelve a leer: sin la conversación de la coordinadora sigue contando, sólo con esta coordinadora
+  fs.rmSync(ruta);
+  assert.deepStrictEqual(C.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }), { launched: true });
+  assert.strictEqual(C.launchedFromApp({ home: toy.casa, sid: APP, coord: 'ses-otra-coord' }).launched, false, 'con otra coordinadora, no');
+});
+
+// 🔴 Falla con: un renglón largo (la conversación guarda resultados de varios MB) que no se leía, o uno que no se podía
+//    leer y daba «no» callado: la sesión que abrió la coordinadora preguntaba en una pestaña que nadie mira sin dejar
+//    rastro. El largo se lee hasta 8 MB, y lo ilegible queda anotado. Una respuesta con error o una sesión de fondo de la
+//    app no cuentan.
+test('AppDeEscritorio_RenglonesLargosYRotos_SeLeenOSeAnotan — 5 MB, roto, con error, de fondo', (t) => {
+  const ruta = (toy) => path.join(toy.casa, '.claude', 'projects', '-r', `${COORD}.jsonl`);
+  // la respuesta en un renglón de 5 MB
+  const largo = maquina(t);
+  sesionDeLaApp(largo);
+  aperturaEnLaCoordinadora(largo);
+  const renglones = fs.readFileSync(ruta(largo), 'utf8').split('\n');
+  const r = JSON.parse(renglones[1]);
+  r.message.content.push({ type: 'tool_result', tool_use_id: 'toolu_otro', content: 'x'.repeat(5 * 1024 * 1024) });
+  renglones[1] = JSON.stringify(r);
+  fs.writeFileSync(ruta(largo), renglones.join('\n'));
+  assert.deepStrictEqual(C.launchedFromApp({ home: largo.casa, sid: APP, coord: COORD }), { launched: true }, 'un renglón de 5 MB se lee');
+  // el renglón de la respuesta, roto: es un problema, anotado, y la sesión pregunta en su pestaña
+  const roto = maquina(t);
+  sesionDeLaApp(roto);
+  aperturaEnLaCoordinadora(roto);
+  fs.writeFileSync(ruta(roto), fs.readFileSync(ruta(roto), 'utf8').replace('"tool_use_id":"toolu_01Abre"', '"tool_use_id":"toolu_01Abre",,'));
+  const p = C.launchedFromApp({ home: roto.casa, sid: APP, coord: COORD });
+  assert.strictEqual(p.launched, false);
+  assert.match(p.problem || '', /no se puede leer/);
+  assert.strictEqual(decidir(roto, evento(APP)), null, 'pregunta en su pestaña');
+  assert.match(erroresDe(roto), /no pude saber si la coordinadora abrió ses-app-lanzada desde la app de escritorio/);
+  // la respuesta con error, y una sesión de fondo de la app
+  const conError = maquina(t);
+  sesionDeLaApp(conError);
+  aperturaEnLaCoordinadora(conError);
+  fs.writeFileSync(ruta(conError), fs.readFileSync(ruta(conError), 'utf8').replace('"tool_use_id":"toolu_01Abre"', '"tool_use_id":"toolu_01Abre","is_error":true'));
+  assert.deepStrictEqual(C.launchedFromApp({ home: conError.casa, sid: APP, coord: COORD }), { launched: false }, 'una respuesta con error no la abrió');
+  const deFondo = maquina(t);
+  sesionDeLaApp(deFondo);
+  aperturaEnLaCoordinadora(deFondo);
+  sesion(deFondo, APP, { nombre: 'Arreglo', kind: 'bg', entrypoint: 'claude-desktop', hostSessionId: HOST });
+  assert.deepStrictEqual(C.launchedFromApp({ home: deFondo.casa, sid: APP, coord: COORD }), { launched: false }, 'una de fondo va por su propio camino');
+});
