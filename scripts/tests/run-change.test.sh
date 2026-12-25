@@ -166,9 +166,9 @@ else
   G="$(leer "${BASE}/t5v.cambio.json.gz" 'const p=c.repos[0].sin_commitear[0]; [p.ruta, /appsettings/.test(p.parche), /<oculto>|<ruta>/.test(p.parche)].join("|")')"
   [ "${G}" = "appsettings.json|true|true" ] && ok "T5 el parche existe y trae la clave y la ruta tapadas" || mal "T5 salió: ${G}"
 fi
-# La copia lleva scripts/lib/legacy-names.js (la carga al arrancar y vive siempre al lado); falta sólo tokens-digest.js.
+# La copia lleva las dos bibliotecas que carga al arrancar (viven siempre al lado); falta sólo tokens-digest.js.
 mkdir -p "${BASE}/copia/scripts/metrics" "${BASE}/copia/scripts/lib" && cp "${GUION}" "${BASE}/copia/scripts/metrics/"
-cp "${RAIZ}/scripts/lib/legacy-names.js" "${BASE}/copia/scripts/lib/"
+cp "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/clean-git-env.js" "${BASE}/copia/scripts/lib/"
 "${NODE}" "${BASE}/copia/scripts/metrics/run-change.js" --dump "${V}" --state "${BASE}/estado" --output "${BASE}/t5sin.cambio.json.gz" > "${BASE}/out" 2> "${BASE}/err"; rc=$?
 G="$(leer "${BASE}/t5sin.cambio.json.gz" '[c.estado, /tokens-digest/.test(c.motivo||""), !JSON.stringify(c).includes("Password")].join("|")' 2>&1)"
 [ "${rc}" = 0 ] && [ "${G}" = "no_publicado|true|true" ] && ok "T5 sin tokens-digest.js: no_publicado, con el motivo y sin parches" || mal "T5 sin saneado (rc=${rc}): ${G}"
