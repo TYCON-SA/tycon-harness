@@ -936,6 +936,8 @@ else
     || muere "origen no confirmado por teclado (un asistente no puede confirmarlo por vos): no instalo."
 fi
 
+# el modo del guion instala sólo la versión bajada; si a esta altura no lo es, no se compara el instalador: no sigue
+[ "$AUTO" = 1 ] && [ "$DESDE_RELEASE" = 0 ] && muere "la actualización sin contraseña instala sólo la versión bajada y verificada (~/.tycon/harness), nunca un clon ($ARNES)"
 if [ "$SIN_SUDO" = 1 ] || [ "$DESDE_RELEASE" = 1 ]; then
   # en pruebas, el disco; la versión bajada también se copia del disco, pero YA VERIFICADA archivo por archivo (0a), y su
   # mapa de nombres viejos entra sólo si el manifiesto lo trae (decidido arriba)
@@ -944,6 +946,16 @@ if [ "$SIN_SUDO" = 1 ] || [ "$DESDE_RELEASE" = 1 ]; then
     # 🔴 sólo se copia lo que el manifiesto trae: un archivo puesto a mano en ~/.tycon/harness (renames.json en una versión
     # pública, por ejemplo) no existe en la versión y no entra a /opt (pase adversarial de la D, clases 4 y 17)
     grep -qx "$MAPA_NOMBRES" "$LISTA_VERIFICADA" && CON_MAPA=1
+    # el modo del guion corre la copia de root del instalador, que trae su propia lista de lo que se instala: una versión
+    # con otro instalador (o con otro guion) no se instala sola. Se mira ANTES que la lista: con la lista vieja, una versión
+    # que dejó de traer un archivo frenaría diciendo que ese archivo «no es de la versión publicada», como si alguien lo
+    # hubiera puesto a mano, cuando lo que pasa es que el instalador cambió
+    if [ "$AUTO" = 1 ]; then
+      for par in update-guard.sh:scripts/production/update-guard.sh install-guard.sh:scripts/production/install-guard.sh; do
+        { grep -qx "${par#*:}" "$LISTA_VERIFICADA" && cmp -s "$AQUI_GUION/${par%%:*}" "$ARNES/${par#*:}"; } \
+          || muere "la versión nueva trae otro ${par%%:*}: esta actualización pide contraseña (sudo bash ~/.tycon/harness/scripts/production/install-guard.sh)"
+      done
+    fi
     for f in "${ARCHIVOS[@]}" $(extras_del_equipo) $(extras_de_setup); do
       grep -qx "$f" "$LISTA_VERIFICADA" || muere "$f está en $ARNES pero NO en el manifiesto de la versión bajada: no es de la versión publicada y no se instala como freno"
     done
@@ -1090,13 +1102,8 @@ PY
   ok "ensayo del freno nuevo: deja pasar el común y frena el de base"
 }
 
-# el modo del guion corre la copia de root del instalador, que trae su propia lista de lo que se instala: una versión con
-# otro instalador (o con otro guion) no se instala sola — con la lista vieja quedaría a medias diciendo «se actualizó»
+# el otro instalador (o el otro guion) ya se miró al copiar la versión bajada, antes de la lista
 if [ "$AUTO" = 1 ]; then
-  for par in update-guard.sh:scripts/production/update-guard.sh install-guard.sh:scripts/production/install-guard.sh; do
-    cmp -s "$AQUI_GUION/${par%%:*}" "$ORIGEN/${par#*:}" \
-      || muere "la versión nueva trae otro ${par%%:*}: esta actualización pide contraseña (sudo bash ~/.tycon/harness/scripts/production/install-guard.sh)"
-  done
   # 🔴 El ensayo de abajo corre el freno nuevo con el intérprete de root que ya está, y no corre el lanzador ni la
   # puerta: en una máquina con /opt/tycon los dos van por ruta fija a lo instalado. Una versión que cambia el
   # intérprete, el lanzador o la puerta no se instala sola: el ensayo nunca da por buena una pieza que no corrió. Se

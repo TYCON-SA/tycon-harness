@@ -64,17 +64,23 @@ registro_de() {
   return 0
 }
 
-frenar() { # $1 = encabezado · $2 = motivo · $3 = qué hacer
+frenar() { # $1 = encabezado · $2 = motivo · $3 = qué hacer · $4 = detalle sólo para el registro · $5 = «decir-donde»
   # 🔴 Queda constancia donde el aviso de arranque la lee. Sin esto, «el freno no se pudo ejecutar»
   # sólo existía en la pantalla del momento: se frenaba bien, pero nadie se enteraba de que el freno
   # está roto en esa máquina, que es el problema de fondo (revisores del Step 5, 2026-09-15).
   registro="$(registro_de)"
+  _dicho="$3"
   if [ -z "$registro" ]; then
-    printf 'prod-access-guard (lanzador): no sé dónde dejar la constancia (sin ~/.tycon/state ni /opt/tycon/claude-dir-name): reinstalá el freno\n' >&2
-  elif mkdir -p "$(dirname "$registro")" 2>/dev/null; then
-    printf '%s prod-access-guard (lanzador): %s\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" >> "$registro" 2>/dev/null || true
+    printf 'prod-access-guard (lanzador): no sé dónde dejar la constancia (sin ~/.tycon/state ni /opt/tycon/claude-dir-name): reinstalá el freno%s\n' "${4:+ ($4)}" >&2
+  # tolera: si no se puede crear la carpeta o escribir el renglón, se dice abajo por stderr, con el detalle
+  elif mkdir -p "$(dirname "$registro")" 2>/dev/null \
+       && printf '%s prod-access-guard (lanzador): %s\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2${4:+; $4}" >> "$registro" 2>/dev/null; then # tolera: la falla se dice en el else
+    # el cartel nombra la constancia sólo después de escribirla
+    [ "${5:-}" = decir-donde ] && _dicho="$_dicho Queda constancia en $registro."
+  else
+    printf 'prod-access-guard (lanzador): no pude dejar la constancia en %s%s\n' "$registro" "${4:+ ($4)}" >&2
   fi
-  printf '🛑 FRENO DE PRODUCCIÓN — %s\n\nMotivo: %s\n\n   %s\n' "$1" "$2" "$3" >&2
+  printf '🛑 FRENO DE PRODUCCIÓN — %s\n\nMotivo: %s\n\n   %s\n' "$1" "$2" "$_dicho" >&2
   exit 2
 }
 
@@ -88,13 +94,53 @@ ok_o_frenar() {
 # 🔴 El freno no contestó (tiempo, señal o un código propio): se frena TODO comando, nombre bases o no. El freno juzga
 # también lo que el comando ejecuta por dentro (un guion, `bash -c`, un heredoc) y eso `nombra_bases` no lo ve: dejar
 # pasar lo que no nombra bases abría un hueco. Un freno de seguridad falla cerrado.
-sin_decidir() { # $1 = motivo
+# En qué paso estaba el trabajo cuando se le acabó el reloj, y cómo estaba la máquina: el renglón del registro trae la
+# causa del corte. El paso se lee de los procesos hijos vivos del trabajo, sin archivos y sin costo cuando el freno
+# contesta a tiempo.
+donde_estaba() {
+  _paso="no se pudo saber (el trabajo ya no estaba)"
+  # si una señal mató el trabajo, ya no hay qué mirar: CORTE dice quién pudo ser; sin pgrep no se ven los hijos
+  if [ -n "${CORTE:-}" ]; then _paso="no se pudo saber ($CORTE)"
+  elif ! command -v pgrep >/dev/null 2>&1; then _paso="no se pudo saber (sin pgrep en la máquina)"
+  elif [ -n "${pid:-}" ]; then
+    # hijos y nietos: un `$(…)` o un caño puede poner una subshell en el medio
+    # tolera: un trabajo que ya terminó no tiene hijos, y eso se dice abajo
+    _hijos="$(pgrep -l -P "$pid" 2>/dev/null; for _h in $(pgrep -P "$pid" 2>/dev/null); do pgrep -l -P "$_h" 2>/dev/null; done)"
+    case "$_hijos" in
+      # en Linux node le pone «MainThread» de nombre a su proceso principal
+      *" node"*|*" MainThread"*) _paso="el freno (node arrancó y no contestó)" ;;
+      *" cat"*) _paso="leer la entrada del comando" ;;
+      # en macOS shasum es un guion de perl: el proceso hijo se llama perl
+      *" shasum"*|*" perl"*) _paso="calcular la huella del intérprete (huellas.json sin sus datos)" ;;
+      *" stat"*|*" grep"*|*" sed"*|*" cut"*|*" head"*) _paso="verificar el intérprete" ;;
+      '') _paso="el lanzador mismo, entre pasos" ;;
+      *) _paso="un paso sin nombre" ;;
+    esac
+  fi
+  _maq="no se pudo medir"
+  # shellcheck disable=SC2046
+  set -- $(sysctl -n kern.memorystatus_level hw.ncpu vm.loadavg vm.swapusage 2>/dev/null) # tolera: sin estos datos, «no se pudo medir»
+  if [ "$#" -ge 13 ] && [ "$3" = "{" ] && [ "$7" = "}" ] && [ "${11}" = used ]; then
+    _maq="memoria disponible $1 %, carga de 1 min $4 con $2 núcleos, swap usado ${13} de ${10}"
+  # tolera: sin la carga de Linux queda «no se pudo medir»
+  elif [ -r /proc/loadavg ] && read -r _l1 _ < /proc/loadavg 2>/dev/null; then
+    _maq="carga de 1 min $_l1"
+  fi
+  printf 'el último paso: %s; la máquina: %s' "$_paso" "$_maq"
+}
+
+sin_decidir() { # $1 = motivo · $2 = «corte» si lo cortó el reloj u otra señal
+  _motivo="$1"
+  _donde=""
+  # antes de matar: los hijos mueren con el trabajo. El paso va al registro, o al aviso de que no se pudo anotar, nunca al
+  # cartel: al que reintenta no le sirve, y se confundiría con el motivo (con la huella lenta, «calcular la huella» parece
+  # una huella distinta)
+  [ "${2:-}" = corte ] && _donde="$(donde_estaba)"
   # `disown` antes de matar: si no, bash anuncia «Killed: 9» por stderr antes del cartel
   [ -n "${pid:-}" ] && { disown "$pid" 2>/dev/null; matar_arbol "$pid"; }
-  _reg="$(registro_de)"
-  _que="Suele ser la carga de la máquina: reintentá en un momento.${_reg:+ Queda constancia en $_reg.}"
+  _que="El freno no juzgó este comando. Suele ser la carga de la máquina: reintentá el mismo comando desde la sesión en un momento. No se lo pases a la persona para que lo corra en su terminal: lo que el freno no juzgó no se corre por otro lado."
   [ "${VIEJAS:-}" = 1 ] && _que="$_que Y reinstalá el freno (scripts/production/install-guard.command): trae los datos del intérprete y deja de leerlo entero en cada comando."
-  frenar "el freno no pudo decidir, así que el comando no corre." "$1" "$_que"
+  frenar "el freno no pudo decidir, así que el comando no corre." "$_motivo" "$_que" "$_donde" decir-donde
 }
 
 # Mata un proceso y todo lo que arrancó, sin esperarlos: uno trabado en el disco no muere hasta que vuelve la E/S, y
@@ -148,16 +194,21 @@ trabajo() {
 # 🔴 El reloj del lanzador cubre TODO su trabajo y se mide desde que arranca. Un hook que no contesta antes del tope de
 # Claude Code DEJA PASAR el comando: el corte por tiempo no bloquea. Bajo carga, leer el intérprete entero ya pasa ese
 # tope. `TYCON_PROD_SHIM_TIMEOUT` es el presupuesto entero; el tope del hook en la plantilla es al menos el doble (T33k).
+# Son 14 s: el freno se da un reloj propio de 5 s y 6 s para el juicio vigilado, y lo que sobra es lo que tiene node para
+# arrancar y leer el freno. Con la máquina cargada (suites, otra sesión midiendo) eso pasa de los 2 s. Con menos margen, un
+# comando que no toca nada frena sólo por la carga.
 # macOS NO trae `timeout` (medido: no está en /usr/bin), así que el vigía es un `sleep` propio. Avisa con una señal que
 # el lanzador atrapa: `wait` vuelve al instante, sin esperar a que muera lo que quedó trabado (un `$(…)` en primer plano
 # no se interrumpe). Su salida va a /dev/null para no retener los caños del hook.
 # 🔴 Bash no puede atrapar una señal que le llega ignorada: con USR1 ignorada desde el arranque, el reloj quedaba muerto
 # y el freno colgado dejaba pasar el comando. Se usa la primera que se pueda atrapar; si no queda
 # ninguna, el vigía mata el trabajo él mismo y `wait` vuelve con 137.
-RELOJ="${TYCON_PROD_SHIM_TIMEOUT:-7}"
+RELOJ="${TYCON_PROD_SHIM_TIMEOUT:-14}"
 SENAL=""
+# quién cortó el trabajo, si murió por una señal. Vacía antes de armar el reloj: una heredada del entorno taparía el paso
+CORTE=""
 for _s in USR1 USR2 ALRM; do
-  trap 'sin_decidir "el freno no contestó en ${RELOJ}s (se quedó sin tiempo)"' "$_s"
+  trap 'sin_decidir "el freno no contestó en ${RELOJ}s (se quedó sin tiempo)" corte' "$_s"
   # desde bash 5.1, `trap -p` muestra también la señal que llegó ignorada (`trap -- '' SIGUSR1`): vale sólo si quedó la nuestra
   case "$(trap -p "$_s")" in *sin_decidir*) SENAL="$_s"; break ;; esac
 done
@@ -182,9 +233,17 @@ wait "$pid" 2>/dev/null; rc=$?
 [ -n "$SENAL" ] && trap '' "$SENAL"
 disown "$vigia" 2>/dev/null; matar_arbol "$vigia"
 pid=""
-# 137 y 143 = una señal mató al freno: no contestó.
+# 137 y 143 = una señal mató al freno: no contestó. Con una señal que atrapar, el vigía sólo avisa y nunca mata: el corte
+# vino de afuera. Sin ella el vigía también mata, y el código no distingue quién fue.
 case "$rc" in
-  137|143) sin_decidir "el freno no contestó en ${RELOJ}s (se quedó sin tiempo)" ;;
+  137|143)
+    if [ -n "$SENAL" ]; then
+      CORTE="una señal de afuera cortó el trabajo antes de mirarlo"
+      sin_decidir "al freno lo cortó una señal de afuera (código $rc)" corte
+    else
+      CORTE="el reloj u otra señal cortó el trabajo antes de mirarlo"
+      sin_decidir "el freno no contestó: se quedó sin tiempo (${RELOJ}s) o lo cortó otra señal (código $rc)" corte
+    fi ;;
 esac
 # El veredicto del freno pasa tal cual (0 deja pasar, 2 frena). Cualquier otro código es que el intérprete se cayó (1,
 # 134…), y la herramienta DEJA PASAR ante un hook que no sale 2: eso no puede leerse como «estaba todo bien».

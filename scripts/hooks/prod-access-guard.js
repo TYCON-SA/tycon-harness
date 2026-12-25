@@ -28,7 +28,7 @@
  */
 'use strict';
 
-const RELOJ_MS = 5000;                    // el lanzador de /opt lo corta a los 7 s (node-shim.sh)
+const RELOJ_MS = 5000;                    // el lanzador de /opt lo corta a los 14 s (node-shim.sh)
 // La segunda lectura de los heredocs (S247e): cuando un `<<` puede ser texto (adentro de una comilla, de un comentario
 // o del cuerpo de otro heredoc), el freno juzga el comando dos veces, una con cada lectura, y frena si una frena. La
 // segunda la juzga este mismo archivo en un proceso aparte, con esta marca en sus argumentos (la configuración que lo
@@ -125,14 +125,14 @@ const llaveEnCorchete = (w) => {
 };
 
 // 🔴 El tope de afuera (T-1071). Lo que corre el freno no siempre mira el reloj: una expansión de llaves de 30 mil
-// letras tardó 9-20 s en una sola llamada. El lanzador de /opt (node-shim.sh) lo corta a los 7 s y frena todo, pero el
+// letras tardó 9-20 s en una sola llamada. El lanzador de /opt (node-shim.sh) lo corta a los 14 s y frena todo, pero el
 // freno también corre sin ese lanzador (el registro de ganchos de Codex lo llama directo), y un freno cortado por el
 // registro no sale 2: la herramienta deja pasar lo que no sale 2. Por eso, cuando el comando menciona algo protegido, el
 // juicio corre en un proceso aparte (`--under-watch`) y este proceso lo vigila: si no contestó a los `TOPE_VIGILADO_MS`
 // desde que arrancó el freno, frena con «no pudo decidir», con su motivo. Lo que no menciona nada protegido se juzga acá
 // mismo, como siempre: sin el costo de otro proceso.
 const VIGILADO = process.argv.includes('--under-watch');
-const TOPE_VIGILADO_MS = 6000;            // debajo de los 7 s del lanzador (node-shim.sh) y de los 10 s del registro
+const TOPE_VIGILADO_MS = 6000;            // debajo de los 14 s del lanzador (node-shim.sh)
 
 let raw = '';
 process.stdin.on('data', (d) => { raw += d; });
@@ -946,6 +946,7 @@ function juzgarVigilado(entrada) {
     : `no pude terminar el juicio (${r.signal ? `lo cortó la señal ${r.signal}` : `salió con el código ${r.status}`}${r.error ? `, ${r.error.code || r.error.message}` : ''})`;
   frenar(`no sé: el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
     'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
+    'Lo que el freno no juzgó se reintenta desde la sesión: no se lo pases a la persona para que lo corra en su terminal.',
     'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples, o pasá la',
     'consulta por la puerta.',
   ], { cmd }, 'no-pude-mirar');
@@ -960,6 +961,7 @@ function antesDePasar(cmd) {
   if (quedoSinJuzgar) {
     frenar(`no sé: el freno no pudo decidir: su reloj de ${RELOJ_MS / 1000} s se venció y quedó sin leer ${quedoSinJuzgar}.`, [
       'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
+      'Lo que el freno no juzgó se reintenta desde la sesión: no se lo pases a la persona para que lo corra en su terminal.',
       'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples.',
     ], { cmd }, 'no-pude-mirar');
   }
@@ -971,6 +973,7 @@ function antesDePasar(cmd) {
   const porque = sinTiempo ? `se quedó sin tiempo (su reloj de ${RELOJ_MS / 1000} s se venció mientras miraba)` : `no pude mirarlo entero: ${seRindio}`;
   frenar(`no sé: el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
     'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
+    'Lo que el freno no juzgó se reintenta desde la sesión: no se lo pases a la persona para que lo corra en su terminal.',
     'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples, o pasá la',
     'consulta por la puerta.',
   ], { cmd }, 'no-pude-mirar');
