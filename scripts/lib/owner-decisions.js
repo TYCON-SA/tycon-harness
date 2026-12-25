@@ -41,6 +41,8 @@
  * Uso: node owner-decisions.js show <tipo> -- <comando del guion> (ejemplos en `main`)
  */
 'use strict';
+// lo mandan correr los pasos del pipeline (`show`, sólo en Windows): arranca por el piso de Node, como los demás
+if (require.main === module) { try { require('./node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 
 const fs = require('fs');
 const path = require('path');
