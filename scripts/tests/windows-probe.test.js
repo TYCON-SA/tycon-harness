@@ -1082,7 +1082,7 @@ test('Probe_LabRun_ToyHarness_BundleCloneInstallCountFireReport', { skip: (proce
     // el arnés de juguete no trae el pipeline de stories: el esqueleto sale «no medido» con su motivo, nunca verde vacío
     assert.deepStrictEqual(report.steps.map((s) => s.status), ['measured', 'measured', 'measured', 'measured', 'not-measured', 'not-measured'], `${JSON.stringify(report.steps.map((s) => s.reason))}\n${why}`);
     assert.match(step('pipeline-skeleton').reason, /no trae el pipeline de stories/);
-    assert.deepStrictEqual([report.run.id, report.run.harness_ref, report.run.lab_mode, report.run.bundle.mode], ['777', 'refs/heads/toy', true, 'source']);
+    assert.deepStrictEqual([report.run.id, report.run.harness_ref, report.run.lab_mode, report.run.bundle.copy_commit], ['777', 'refs/heads/toy', true, String(git(['rev-parse', 'HEAD'], toy).stdout).trim()]);
     // primera medición: hay hallazgos y la corrida es verde, porque pudo medir todo
     assert.deepStrictEqual([r.status, report.verdict.color, report.verdict.mode], [0, 'green', 'first-measurement'], why);
     assert.ok(report.verdict.new_findings.length >= 6, `hallazgos: ${report.verdict.new_findings.map((f) => f.id).join(', ')}`);

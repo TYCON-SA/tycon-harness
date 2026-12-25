@@ -19,8 +19,8 @@
  *        consola registrados en su línea agrupada, limpio; sin uno de ellos, rojo por ese.
  *   R5 · nunca la carpeta de usuario real: sin la marca del laboratorio nadie mide ni escribe.
  *   R6 · los bundles de los dos repos: `main` es lo de hoy, `friday` la marca; sin la marca, no hay bundle.
- *   R7 · la copia que mide `measure` se arma con el exportador y las listas DEL COMMIT QUE SE MIDE, no con los de la
- *        rama del pipeline: un commit que no trae los archivos del ensayo se puede medir igual.
+ *   R7 · el bundle de la medición se arma desde un repo ya armado (`--source`): las opciones que exportaban ya no
+ *        existen, y el guion lo dice con lo que hay que pasarle.
  *   R8 · los `.sh` y `.ps1` con `\r` se cuentan archivo por archivo (un conteo sobre la lista cruda daría «0 de 1»).
  *   R9 · el texto del alta se lee en sus DOS formas, y el ensayo dice cuál leyó: la de dos clones (el arnés y
  *        agent-skills, con los enlaces, el import y la línea de arranque a mano) y la de un solo clon (el repo trae
@@ -940,85 +940,17 @@ test('Rehearsal_LineEndings_CountsEveryFile_AndSeesTheOnesWithCr', { skip: !has(
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
-// ═══ R7 · la copia se arma con el exportador del commit que se mide ════════════════════════════════════════════
+// ═══ R7 · el bundle se arma sólo desde un repo ya armado ════════════════════════════════════════════════════
 
-test('Bundle_ExportUsesTheMeasuredCommitsOwnExporterAndLists', { skip: (process.platform === 'win32' && 'el bundle se arma en Linux') || (!has('git') && 'NO MEDIDO — sin git') || (!has('bash') && 'NO MEDIDO — sin bash') }, () => {
+test('Bundle_ExportOptionsAreGone_SaidWithTheWayOut', { skip: (process.platform === 'win32' && 'el bundle se arma en Linux') || (!has('bash') && 'NO MEDIDO — sin bash') }, () => {
   const base = tmp('r7');
   try {
-    // Un arnés de mentira con dos commits. El exportador de cada uno hace lo que hace el de verdad con su lista: la
-    // lee de SU carpeta y frena si declara una suite que el suites.json del commit exportado no trae.
-    const exporter = (who) => `const fs = require('fs'); const path = require('path'); const { execFileSync } = require('child_process');
-const a = process.argv.slice(2); const opt = (n) => a[a.indexOf(n) + 1];
-const repo = process.env.TYCON_GUIDES_DIR; const sha = opt('--harness'); const out = opt('--output');
-const list = JSON.parse(fs.readFileSync(path.join(__dirname, 'allowlist.json'), 'utf8'));
-const suites = JSON.parse(execFileSync('git', ['-C', repo, 'show', sha + ':scripts/tests/suites.json'], { encoding: 'utf8' }));
-for (const s of list.suitesOutside) if (!suites.diarias.some((e) => e.ruta === s.path)) { console.error('suitesOutside: arnes:' + s.path + ' no está en scripts/tests/suites.json'); console.log('{}'); process.exit(2); }
-fs.mkdirSync(path.join(out, '.github'), { recursive: true });
-fs.writeFileSync(path.join(out, '.github', 'README.md'), '# copia de juguete\\n');
-fs.writeFileSync(path.join(out, 'exported-by.txt'), '${who}\\n');
-const g = (args) => execFileSync('git', ['-c', 'user.name=lab', '-c', 'user.email=lab@example.com', '-C', out, ...args]);
-g(['init', '-q']); g(['add', '-A']); g(['commit', '-q', '-m', 'copia']);
-console.log('{}');
-`;
-    const repo = path.join(base, 'fake-harness');
-    fs.mkdirSync(repo); git(['init', '-q'], repo);
-    // el commit viejo: no trae los archivos del ensayo (ni la suite en suites.json, ni su entrada en la lista)
-    write(repo, { 'scripts/publishing/export.js': exporter('old'), 'scripts/publishing/allowlist.json': JSON.stringify({ suitesOutside: [] }), 'scripts/tests/suites.json': JSON.stringify({ diarias: [] }) });
-    git(['add', '-A'], repo); assert.strictEqual(git(['commit', '-q', '-m', 'sin la W0'], repo).status, 0);
-    const old = git(['rev-parse', 'HEAD'], repo).stdout.trim();
-    // la rama del pipeline: suma la suite del ensayo a los dos archivos
-    write(repo, { 'scripts/publishing/export.js': exporter('new'), 'scripts/publishing/allowlist.json': JSON.stringify({ suitesOutside: [{ root: 'arnes', path: 'tests/windows-probe.test.js', reason: 'x' }] }), 'scripts/tests/suites.json': JSON.stringify({ diarias: [{ ruta: 'tests/windows-probe.test.js' }] }) });
-    git(['add', '-A'], repo); assert.strictEqual(git(['commit', '-q', '-m', 'con la W0'], repo).status, 0);
-    const skills = path.join(base, 'fake-skills');
-    fs.mkdirSync(skills); git(['init', '-q'], skills); write(skills, { 'README.md': 'x\n' }); git(['add', '-A'], skills); git(['commit', '-q', '-m', 'x'], skills);
-    const build = (ref, name) => spawnSync('bash', [path.join(DIR, 'build-bundle.sh'), '--output', path.join(base, name), '--repo', repo, '--harness-ref', ref, '--skills-ref', 'HEAD'], { encoding: 'utf8', env: Object.assign({}, process.env, { TYCON_SKILLS_DIR: skills }) });
-    const exportedBy = (name) => {
-      const dest = path.join(base, `${name}-clone`);
-      assert.strictEqual(spawnSync('git', ['clone', '--quiet', path.join(base, name, 'harness.bundle'), dest], { encoding: 'utf8' }).status, 0);
-      return fs.readFileSync(path.join(dest, 'exported-by.txt'), 'utf8').trim();
-    };
-    // el commit viejo se mide con SU exportador y SU lista, aunque el clon esté parado en la rama del pipeline
-    const a = build(old, 'old');
-    assert.strictEqual(a.status, 0, `un commit sin los archivos de la W0 se tiene que poder medir: ${a.stdout}${a.stderr}`);
-    assert.strictEqual(exportedBy('old'), 'old', 'corrió el exportador del commit medido');
-    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(base, 'old', 'bundle-info.json'), 'utf8')).harness_commit, old);
-    const b = build('HEAD', 'new');
-    assert.strictEqual(b.status, 0, `${b.stdout}${b.stderr}`);
-    assert.strictEqual(exportedBy('new'), 'new');
-    // el árbol extraído (trae las listas privadas del commit) no queda bajo la carpeta del bundle; el clon, sin tocar
-    for (const name of ['old', 'new']) assert.deepStrictEqual(fs.readdirSync(path.join(base, name)).sort(), ['bundle-info.json', 'harness.bundle']);
-    assert.strictEqual(git(['status', '--porcelain'], repo).stdout, '');
-    // el control positivo: la mezcla de antes (el exportador y la lista de la rama, contra el suites.json del commit
-    // viejo) es la que frena con el mensaje del exportador
-    const mixed = spawnSync(process.execPath, [path.join(repo, 'scripts', 'publishing', 'export.js'), '--harness', old, '--output', path.join(base, 'mixed')], { encoding: 'utf8', env: Object.assign({}, process.env, { TYCON_GUIDES_DIR: repo }) });
-    assert.strictEqual(mixed.status, 2);
-    assert.match(mixed.stderr, /suitesOutside: arnes:tests\/windows-probe\.test\.js no está en scripts\/tests\/suites\.json/);
-    // un commit anterior al exportador: lo dice, no arma una copia a medias
-    const bare = path.join(base, 'no-exporter');
-    fs.mkdirSync(bare); git(['init', '-q'], bare); write(bare, { 'README.md': 'x\n' }); git(['add', '-A'], bare); git(['commit', '-q', '-m', 'x'], bare);
-    const c = spawnSync('bash', [path.join(DIR, 'build-bundle.sh'), '--output', path.join(base, 'none'), '--repo', bare, '--skills-ref', 'HEAD'], { encoding: 'utf8', env: Object.assign({}, process.env, { TYCON_SKILLS_DIR: skills }) });
-    assert.strictEqual(c.status, 1);
-    assert.match(c.stderr, /no trae scripts\/publishing\/export\.js/);
-
-    // El repo unido: un commit que trae skills/ exporta las dos fuentes de sí mismo, aunque
-    // ~/.claude/agent-skills sea un enlace al propio arnés (lo que deja la plantilla compartida); sin eso, daría rojo
-    // para toda rama que no fuera main. Y un commit de antes de la unión con ese enlace frena.
-    write(repo, { 'skills/toy/SKILL.md': 'x\n' });
-    git(['add', '-A'], repo); assert.strictEqual(git(['commit', '-q', '-m', 'unido'], repo).status, 0);
-    const unified = git(['rev-parse', 'HEAD'], repo).stdout.trim();
-    const link = path.join(base, 'skills-link');
-    fs.symlinkSync(repo, link);
-    const bundleWith = (ref, name, extra = []) => spawnSync('bash', [path.join(DIR, 'build-bundle.sh'), '--output', path.join(base, name), '--repo', repo, '--harness-ref', ref, ...extra], { encoding: 'utf8', env: Object.assign({}, process.env, { TYCON_SKILLS_DIR: link }) });
-    const u = bundleWith(unified, 'unified');
-    assert.strictEqual(u.status, 0, `un commit del repo unido se mide sin otro clon: ${u.stdout}${u.stderr}`);
-    const info = JSON.parse(fs.readFileSync(path.join(base, 'unified', 'bundle-info.json'), 'utf8'));
-    assert.deepStrictEqual([info.harness_commit, info.agent_skills_commit], [unified, unified], 'las dos fuentes, del mismo commit');
-    const withRef = bundleWith(unified, 'unified-ref', ['--skills-ref', 'HEAD']);
-    assert.strictEqual(withRef.status, 1);
-    assert.match(withRef.stderr, /es del repo unido: trae las skills adentro y --skills-ref no aplica/);
-    const oldWithLink = bundleWith(old, 'old-link');
-    assert.strictEqual(oldWithLink.status, 1, 'un commit de antes de la unión, con agent-skills enlazado al arnés, frena');
-    assert.match(oldWithLink.stderr, /es de antes de la unión y .* es el mismo repo que el arnés/);
+    for (const args of [['--harness-ref', 'HEAD'], ['--skills-ref', 'HEAD'], ['--package', 'core'], ['--repo', base], []]) {
+      const r = spawnSync('bash', [path.join(DIR, 'build-bundle.sh'), '--output', path.join(base, 'out'), ...args], { encoding: 'utf8', timeout: 60000 });
+      assert.strictEqual(r.status, 2, `${args.join(' ') || 'sin --source'}: ${r.stdout}${r.stderr}`);
+      assert.match(r.stderr, /--source/, 'dice qué pasarle');
+      assert.ok(!fs.existsSync(path.join(base, 'out', 'harness.bundle')), 'no entrega nada');
+    }
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
