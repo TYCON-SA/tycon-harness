@@ -62,7 +62,6 @@ const os = require('os');
 const path = require('path');
 
 // vive en scripts/tools/harness-map/: la raíz del arnés está tres carpetas arriba
-require('../../lib/legacy-names.js').aliasArgv('scripts/tools/harness-map/census.js', { exitCode: 2 });
 const args = process.argv.slice(2);
 const opcion = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
 const TCG = path.resolve(opcion('--tcg', path.join(__dirname, '..', '..', '..')));
@@ -188,22 +187,9 @@ function listar(dir, filtro) {
 
 function piezas() {
   const out = [];
-  // un reemplazo generado (la ruta vieja de un archivo renombrado, idéntico a lo que escribe --write-shims) no
-  // es una pieza: la pieza es el archivo nuevo, que tiene su ficha. Un archivo que no se deja leer no se da por reemplazo:
-  // sólo «no existe» es un no; lo demás, NO MEDIDO
-  const { isGeneratedShim } = require('../../lib/legacy-names.js');
-  // `rel` es la ruta dentro de su repo (con la que se generó el reemplazo); `abs`, dónde leerlo si no es base + rel
-  const reemplazo = (base, rel, abs = path.join(base, rel)) => {
-    let texto;
-    try { texto = fs.readFileSync(abs, 'utf8'); } catch (e) {
-      if (e && e.code === 'ENOENT') return false;
-      noMedido(`no pude leer ${rel} (${(e && e.code) || (e && e.message) || e}) para saber si es un reemplazo`);
-    }
-    return isGeneratedShim(rel, texto);
-  };
   const archivos = (base, rel, re) => {
     const nombres = listar(path.join(base, rel), (d) => d.isFile() && re.test(d.name));
-    if (nombres) for (const n of nombres) if (!reemplazo(base, rel ? `${rel}/${n}` : n)) out.push(rel ? `${rel}/${n}` : n);
+    if (nombres) for (const n of nombres) out.push(rel ? `${rel}/${n}` : n);
   };
   const codigo = /\.(js|sh|py|ps1)$/;
   if (!fs.existsSync(path.join(TCG, 'scripts'))) noMedido(`no encontré el arnés en ${TCG}`);
@@ -211,7 +197,7 @@ function piezas() {
   archivos(TCG, 'scripts/ci', codigo);
   archivos(TCG, 'scripts', codigo);
   // instalar y mantener cada máquina al día: lo que vive acá se censa —
-  // si no, una pieza movida desaparecería del censo en silencio; en la ruta vieja quedan sólo reemplazos
+  // si no, una pieza movida desaparecería del censo en silencio
   archivos(TCG, 'scripts/setup', codigo);
   // los guiones de instincts viven en scripts/instincts/ y se censan ahí
   archivos(TCG, 'scripts/instincts', codigo);
@@ -220,13 +206,9 @@ function piezas() {
   archivos(TCG, 'inbox', codigo);
   for (const d of listar(path.join(TCG, 'inbox'), (x) => x.isDirectory()) || []) archivos(TCG, `inbox/${d}`, codigo);
   // el vigilante y el mapa del arnés no van en esta lista: viven en
-  // scripts/nightly/watcher/ y scripts/tools/harness-map/, que recorren los bucles de abajo. Tampoco la carpeta vieja del
-  // nocturno de dependencias: sus guiones y sus dos .json viven en scripts/nightly/dependencies/ y en
-  // la vieja quedan sólo reemplazos, que no son piezas
+  // scripts/nightly/watcher/ y scripts/tools/harness-map/, que recorren los bucles de abajo
   for (const d of ['metrics', 'controls-bench', 'lib']) archivos(TCG, `scripts/${d}`, codigo);
-  // la etapa nocturna de la estructura destino: cada subcarpeta de scripts/nightly/, también las que llegan
-  // de a un archivo antes que el resto de su carpeta (el nocturno de dependencias). El tablero vive en
-  // scripts/nightly/dashboard/; en su carpeta vieja quedan sólo reemplazos, que no son piezas
+  // la etapa nocturna: cada subcarpeta de scripts/nightly/
   for (const d of listar(path.join(TCG, 'scripts', 'nightly'), (x) => x.isDirectory()) || []) archivos(TCG, `scripts/nightly/${d}`, codigo);
   // las herramientas a mano de la estructura destino: scripts/tools/ y cada subcarpeta (la
   // captura y el mapa del arnés en scripts/tools/harness-map/)
@@ -241,11 +223,7 @@ function piezas() {
 
   const pipeline = path.join(SKILLS, 'tycon-pipeline', 'scripts');
   if (!fs.existsSync(pipeline)) noMedido(`no encontré las skills en ${SKILLS} (se pasan con --skills)`);
-  // un reemplazo generado de agent-skills tampoco es pieza (el de la equivalencia de paquetes)
-  for (const n of listar(pipeline, (d) => d.isFile() && /\.(js|sh)$/.test(d.name)) || []) {
-    const rel = `skills/tycon-pipeline/scripts/${n}`;
-    if (!reemplazo(null, rel, path.join(pipeline, n))) out.push(rel);
-  }
+  for (const n of listar(pipeline, (d) => d.isFile() && /\.(js|sh)$/.test(d.name)) || []) out.push(`skills/tycon-pipeline/scripts/${n}`);
   for (const n of listar(SKILLS, (d) => d.isDirectory() && /^(tycon-|check-story-drift$)/.test(d.name)) || []) out.push(`skills/${n}/`);
   // cada integración es una pieza: su carpeta, porque lo que trae lo declara su manifiesto
   for (const n of listar(path.join(TCG, 'integrations'), (d) => d.isDirectory()) || []) out.push(`integrations/${n}/`);

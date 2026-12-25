@@ -2065,13 +2065,6 @@ function avisoDeFondo(cwd) {
 
 function main() {
   if (process.env.TYCON_RETRO_PENDING === '0') return;
-  // Los nombres viejos siguen andando. Como hook corre sin argumentos: ahí ni se carga la
-  // biblioteca. Sin ella al lado (una copia suelta), paso directo.
-  if (process.argv.length > 2) {
-    let legacy = null;
-    try { legacy = require(path.join(__dirname, '..', 'lib', 'legacy-names.js')); } catch (_) { legacy = null; }
-    if (legacy) legacy.aliasArgv('scripts/hooks/retro-pending.js', { exitCode: 2, prefix: 'retro-pending: ' });
-  }
   // A mano, sin stdin: `--report` rinde la cuenta de la ventana (30 días, `--days N`) con las exenciones
   // una por una; `--judge [dir]` dice qué haría este hook con el ÚLTIMO push a main de ese repo (el
   // mismo criterio, para que el paso 10b del skill de merge pregunte en vez de decidir por su cuenta); `--correct`

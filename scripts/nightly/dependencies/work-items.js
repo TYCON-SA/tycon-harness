@@ -256,7 +256,5 @@ module.exports = { RAIZ_REPO, parseArgs, recortar, proyectosDeFicha, paresPorPed
 // terminó de escribir.
 // Va DESPUÉS de module.exports — el aviso del conector (que este main puede cargar) usa lo que exporta este guion.
 if (require.main === module) {
-  // Los nombres viejos (subcomandos y opciones en castellano) siguen andando hasta el retiro
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dependencies/work-items.js', { exitCode: 2, prefix: 'error: ' });
   main().then((c) => { process.exitCode = c; }, (e) => { console.error(e && e.stack ? e.stack : String(e)); process.exitCode = 1; });
 }
