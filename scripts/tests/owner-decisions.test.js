@@ -354,6 +354,19 @@ test('show por consola: «no hace falta» sale 0 por la salida normal; una falla
   const lineas = conDesc.salida.split('\n');
   assert.deepStrictEqual(JSON.parse(lineas[1]).questions[0].options.map((o) => o.description), ['corre', 'no corre']);
   assert.match(lineas[2], /^Con «/, 'sin notas, después del cuadro viene el comando');
+  // si armarlo se cae (acá, la casa de la cuenta), `show` lo dice y sale 2, sin una traza cruda
+  const rh = require('../lib/real-home.js');
+  const casaReal = rh.casaDeLaCuenta;
+  const err = [];
+  const escribir = process.stderr.write;
+  let codigo;
+  try {
+    rh.casaDeLaCuenta = () => { throw new Error('sin casa\nsegunda línea'); };
+    process.stderr.write = (x) => { err.push(String(x)); return true; };
+    codigo = od.main(['show', 'plan-approval', '--', 'complete-step', 'approve-plan', '--approved', 'dale']);
+  } finally { process.stderr.write = escribir; rh.casaDeLaCuenta = casaReal; }
+  assert.equal(codigo, 2);
+  assert.deepStrictEqual(err, ['No pude preparar el cuadro antes: se cayó al armarlo (sin casa). Corré el comando de siempre; si pide una firma, el freno da su cuadro.\n']);
 });
 
 test('exigir con el pase: firma por click, sin ventana ni huella, y el segundo intento se niega', (t) => {
