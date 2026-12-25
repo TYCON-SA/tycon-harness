@@ -204,8 +204,9 @@ JSON
     '[ ! -f lint-rojo ] || { echo "el pre-commit frena"; exit 1; }' > "${r}/.githooks/pre-commit-checks"
   printf '{ "version": "2026.01.01.1" }\n' > "${r}/version.json"
   # el paso `version` lee la regla del repo (scripts/ci/version-tag.js check-pr): va la de verdad, no una de mentira
-  mkdir -p "${r}/scripts/ci" "${r}/scripts/setup/harness"
+  mkdir -p "${r}/scripts/ci" "${r}/scripts/lib" "${r}/scripts/setup/harness"
   cp "${ROOT}/scripts/ci/version-tag.js" "${r}/scripts/ci/version-tag.js"
+  cp "${ROOT}/scripts/lib/clean-git-env.js" "${r}/scripts/lib/clean-git-env.js"
   cp "${ROOT}/scripts/setup/harness/version-order.js" "${r}/scripts/setup/harness/version-order.js"
   # las HOME vacías de las suites ponen las skills donde lo dice tycon-home.js del repo: va el de verdad
   cp "${ROOT}/scripts/setup/harness/tycon-home.js" "${r}/scripts/setup/harness/tycon-home.js"
@@ -250,7 +251,7 @@ else no "T21 (d) las llamadas no son las esperadas: $(calls_of "${R}" | tr '\n' 
 lacks "T21 (d) no corre el detector" "${R}/.calls" "detector"
 lacks "T21 (d) sin --range no corre el freno de nombres" "${R}/.calls" "spanish-names"
 lacks "T21 (d) sin --clean-machine no corre la máquina limpia" "${R}/.calls" "clean-machine"
-has "T21 (d) node --check mira sólo lo versionado (el .js roto sin versionar no cuenta)" "${R}.ci/1-node-check.log" "node-check: 17 .js versionados · 0 no compilan"
+has "T21 (d) node --check mira sólo lo versionado (el .js roto sin versionar no cuenta)" "${R}.ci/1-node-check.log" "node-check: 18 .js versionados · 0 no compilan"
 # las suites que piden agent-skills: las tres, entre las portables y el banco, cada una en su HOME vacía
 is "T21 (d) corren las tres suites que piden exactamente agent-skills (diarias y semanales), y ninguna otra" \
   "suite-alpha suite-beta suite-weekly" "$(grep '^suite-' "${R}/.calls" | cut -d' ' -f1 | sort | tr '\n' ' ' | sed 's/ $//')"
@@ -831,7 +832,7 @@ installer_variant() { # <nombre> <archivo que cambia>
   variant "$1"
   cp "${ROOT}/scripts/ci/suites-for-change.js" "${R}/scripts/ci/suites-for-change.js"
   mkdir -p "${R}/scripts/lib" "${R}/skills/tycon-pipeline/scripts/lib"
-  cp "${ROOT}/scripts/lib/skills-dir.js" "${ROOT}/scripts/lib/canonical-path.js" "${ROOT}/scripts/lib/legacy-names.js" "${R}/scripts/lib/"
+  cp "${ROOT}/scripts/lib/skills-dir.js" "${ROOT}/scripts/lib/canonical-path.js" "${ROOT}/scripts/lib/legacy-names.js" "${ROOT}/scripts/lib/clean-git-env.js" "${R}/scripts/lib/"
   mkdir -p "${R}/scripts/setup/harness"; cp "${ROOT}/scripts/setup/harness/tycon-home.js" "${R}/scripts/setup/harness/"
   printf '%s\n' 'module.exports = { isValidPattern: () => true, touches: () => false };' > "${R}/skills/tycon-pipeline/scripts/lib/touched-files.js"
   fake_sh "${R}/scripts/tests/inst.test.sh" suite-inst
@@ -871,7 +872,7 @@ pr_variant() { # <nombre> <archivo que cambia> — el laboratorio de T25 con el 
   variant "$1"
   cp "${ROOT}/scripts/ci/suites-for-change.js" "${ROOT}/scripts/ci/suite-deps.js" "${ROOT}/scripts/ci/bench-for-change.js" "${R}/scripts/ci/"
   mkdir -p "${R}/scripts/lib" "${R}/skills/tycon-pipeline/scripts/lib" "${R}/scripts/setup/harness"
-  cp "${ROOT}/scripts/lib/skills-dir.js" "${ROOT}/scripts/lib/canonical-path.js" "${ROOT}/scripts/lib/legacy-names.js" "${R}/scripts/lib/"
+  cp "${ROOT}/scripts/lib/skills-dir.js" "${ROOT}/scripts/lib/canonical-path.js" "${ROOT}/scripts/lib/legacy-names.js" "${ROOT}/scripts/lib/clean-git-env.js" "${R}/scripts/lib/"
   cp "${ROOT}/scripts/setup/harness/tycon-home.js" "${R}/scripts/setup/harness/"
   printf '%s\n' 'module.exports = { isValidPattern: () => true, touches: () => false };' > "${R}/skills/tycon-pipeline/scripts/lib/touched-files.js"
   fake_sh "${R}/scripts/tests/inst.test.sh" suite-inst

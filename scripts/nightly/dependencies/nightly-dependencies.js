@@ -75,6 +75,7 @@ const { resolveDebtFile, LegacyFilesError } = (() => {
   return { resolveDebtFile: resolve, LegacyFilesError: lib ? lib.LegacyNamesError : class extends Error {} };
 })();
 const { spawnSync } = require('child_process');
+const { spawnGit } = require('../../lib/clean-git-env.js');
 const cycle = require('../findings/cycle.js');
 const sources = require('../findings/sources.js');
 
@@ -206,7 +207,7 @@ function ubicarRepo(entrada, raiz) {
   }
 
   for (const c of candidatos) {
-    const r = spawnSync('git', ['-C', c, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10000 });
+    const r = spawnGit(c, ['remote', 'get-url', 'origin'], { timeout: 10000 });
     if (r.status !== 0) continue;
     // Las dos formas del mismo servidor: .../<proyecto>/_git/<repo> — con o sin _apis, con
     // dev.azure.com o con visualstudio.com, con credenciales adelante o sin ellas.
@@ -227,7 +228,7 @@ function ubicarRepoDeGithub(entrada, raiz, directo) {
     for (const h of hijos) if (h.isDirectory()) candidatos.push(path.join(base, h.name));
   }
   for (const c of candidatos) {
-    const r = spawnSync('git', ['-C', c, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10000 });
+    const r = spawnGit(c, ['remote', 'get-url', 'origin'], { timeout: 10000 });
     if (r.status !== 0) continue;
     const m = String(r.stdout || '').trim().match(/github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
     if (m && `${m[1]}/${m[2]}`.toLowerCase() === buscada) return { dir: c, reubicado: true };
@@ -376,7 +377,7 @@ function problemasDeExclusiones(cfg) {
  * agregaría claves. No se auditan: salen NO MEDIDO.
  */
 function carpetasConLockfile(dir, commit) {
-  const r = spawnSync('git', ['-C', dir, 'ls-tree', '-r', '-z', '--name-only', commit], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
+  const r = spawnGit(String(dir), ['ls-tree', '-r', '-z', '--name-only', commit], { maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
   if (r.status !== 0) return { ok: false, motivo: `git ls-tree falló: ${(r.stderr || (r.error && r.error.message) || '').trim().slice(0, 200)}` };
   const todas = [...new Set(String(r.stdout || '').split('\0').filter(Boolean)
     .filter((f) => path.posix.basename(f) === 'package-lock.json' && !f.split('/').includes('node_modules'))
@@ -478,7 +479,7 @@ function auditarTodo(todas, raiz, guion, hoy) {
  * y eso queda DICHO en el informe — "no pude traer lo último" y "lo traje" no son lo mismo.
  */
 function arbolPublicado(dir, rama = 'main') {
-  const git = (args, opts = {}) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 120000, ...opts });
+  const git = (args) => spawnGit(String(dir), args, { timeout: 120000 });
   if (git(['rev-parse', '--is-inside-work-tree']).status !== 0) return { ok: false, motivo: 'no es un repo git' };
   // 🔴 `git -C <subcarpeta>` resuelve la raíz del repo desde cualquier subcarpeta, y el árbol
   // temporal se arma desde esa raíz. Una `ruta` que apunta adentro de un repo

@@ -61,7 +61,7 @@ function enElGrupo(m, input, env) {
 // ── T9 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('T9 PreBash_Parity_EachMember @story-10.27 @ac-9', (t) => {
   const members = jsMembers();
-  assert.ok(members.length >= 7, `la lista trae ${members.length} frenos en JS en el grupo`);
+  assert.ok(members.length >= 6, `la lista trae ${members.length} frenos en JS en el grupo`);
   const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'pre-bash-paridad-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const home = path.join(base, 'home');

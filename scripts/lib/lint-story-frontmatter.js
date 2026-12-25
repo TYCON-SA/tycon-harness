@@ -110,7 +110,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { sinGitDelPadre } = require('./clean-git-env.js');
+const { gitOrThrow, sinGitDelPadre } = require('./clean-git-env.js');
 
 const REQUIRED = ['story', 'epic', 'status'];
 
@@ -140,18 +140,17 @@ function gitDelIndice(raiz) {
   const indice = process.env.GIT_INDEX_FILE;
   if (!indice) return env;
   try {
-    const gitDir = fs.realpathSync(execFileSync('git', ['-C', raiz, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, env, windowsHide: true }).trim());
+    const gitDir = fs.realpathSync(gitOrThrow(raiz, ['rev-parse', '--absolute-git-dir'], { timeout: 5000, env }).trim());
     const abs = fs.realpathSync(path.resolve(indice));
     if (abs.startsWith(gitDir + path.sep)) return { ...env, GIT_INDEX_FILE: abs };
   } catch { return null; }
   return env;
 }
 function esMudada(abs) {
-  const opts = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, env: sinGitDelPadre(), windowsHide: true };
   let raiz;
   let rel;
   try {
-    raiz = fs.realpathSync(execFileSync('git', ['-C', path.dirname(abs), 'rev-parse', '--show-toplevel'], { ...opts, windowsHide: true }).trim());
+    raiz = fs.realpathSync(gitOrThrow(path.dirname(abs), ['rev-parse', '--show-toplevel'], { timeout: 5000, env: sinGitDelPadre() }).trim());
     rel = path.relative(raiz, fs.realpathSync(abs)).split(path.sep).join('/');
   } catch { return false; }
   if (!mudadasPorRaiz.has(raiz)) {
@@ -226,10 +225,10 @@ function porNombre(tandas) {
  */
 function versionesAnteriores(abs) {
   // dentro de un commit git deja GIT_DIR y compañía en el entorno, y le ganan a -C: se sacan
-  const opts = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, env: sinGitDelPadre(), windowsHide: true };
+  const opts = { timeout: 5000, maxBuffer: 1024 * 1024, env: sinGitDelPadre() };
   let raiz;
-  try { raiz = fs.realpathSync(execFileSync('git', ['-C', path.dirname(abs), 'rev-parse', '--show-toplevel'], { ...opts, windowsHide: true }).trim()); } catch { return null; }
-  const git = (args) => execFileSync('git', ['-C', raiz, '-c', 'core.quotepath=false', ...args], { ...opts, windowsHide: true });
+  try { raiz = fs.realpathSync(gitOrThrow(path.dirname(abs), ['rev-parse', '--show-toplevel'], opts).trim()); } catch { return null; }
+  const git = (args) => gitOrThrow(raiz, ['-c', 'core.quotepath=false', ...args], opts);
   let rel = path.relative(raiz, fs.realpathSync(abs)).split(path.sep).join('/');
   try {
     // movida en este commit: la versión anterior vive en la ruta de origen (con -z, sin comillas en un nombre con acentos)
@@ -271,8 +270,7 @@ const esIntencion = (f) => (intentLib ? intentLib.isIntentFile(f)
  */
 function intentRoot(abs) {
   try {
-    return execFileSync('git', ['-C', path.dirname(abs), 'rev-parse', '--show-toplevel'],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: sinGitDelPadre(), windowsHide: true }).trim() || REPO_ROOT;
+    return gitOrThrow(path.dirname(abs), ['rev-parse', '--show-toplevel'], { timeout: 'none', env: sinGitDelPadre() }).trim() || REPO_ROOT;
   } catch { return REPO_ROOT; }
 }
 
@@ -433,11 +431,7 @@ function resolveDirs() {
     return { root: path.resolve(process.env.SPECS_DIR, '..'), stories: path.join(process.env.SPECS_DIR, 'stories') };
   }
   try {
-    const gitRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-      windowsHide: true,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
+    const gitRoot = gitOrThrow(null, ['rev-parse', '--show-toplevel'], { timeout: 'none' }).trim();
     // La raíz es la raíz git, exista o no `<gitRoot>/specs/stories`: si se exigiera esa carpeta, en un repo con otro
     // layout la raíz caería al fallback —el propio arnés— y el lint buscaría stories en el repo equivocado.
     // QUÉ carpetas mirar lo decide el descubrimiento estructural.
@@ -622,12 +616,12 @@ let gitGastadoMs = 0;
 const ramaDe = new Map();
 
 /** Corre git con lo que queda del tope total; sin tiempo, `{ sinTiempo: true }` sin correrlo. */
-function gitConTope(args, opts) {
+function gitConTope(root, args, env) {
   const queda = GIT_EN_TOTAL_MS - gitGastadoMs;
   if (queda <= 0) return { sinTiempo: true };
   const desde = Date.now();
   try {
-    return { out: execFileSync('git', args, { windowsHide: true, ...opts, timeout: Math.min(GIT_POR_LLAMADA_MS, queda) }) };
+    return { out: gitOrThrow(root, args, { env, timeout: Math.min(GIT_POR_LLAMADA_MS, queda), maxBuffer: 1024 * 1024 }) };
   } catch (e) { return { error: e }; } finally { gitGastadoMs += Date.now() - desde; }
 }
 
@@ -637,7 +631,7 @@ function inRemoteMain(root, p) {
   if (!ramaDe.has(root)) {
     let ref = null;
     for (const r of ['origin/HEAD', 'origin/main']) {
-      const g = gitConTope(['-C', root, 'rev-parse', '--verify', '-q', `${r}^{commit}`], { stdio: 'ignore', env });
+      const g = gitConTope(root, ['rev-parse', '--verify', '-q', `${r}^{commit}`], env);
       if (g.sinTiempo) return 'unknown';
       if (!g.error) { ref = r; break; }
       // se cortó por tiempo: no se sabe si tiene la rama
@@ -647,7 +641,7 @@ function inRemoteMain(root, p) {
   }
   const ref = ramaDe.get(root);
   if (!ref) return 'no';
-  const g = gitConTope(['-C', root, 'ls-tree', '--name-only', ref, '--', p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env });
+  const g = gitConTope(root, ['ls-tree', '--name-only', ref, '--', p], env);
   if (g.sinTiempo || g.error) return 'unknown';
   return g.out.trim() ? 'yes' : 'no';
 }

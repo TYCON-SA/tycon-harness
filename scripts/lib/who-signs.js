@@ -399,6 +399,8 @@ const delegacion = Object.freeze({
   accountPaths: (casa) => DS().accountPaths(casa),
   /** El renglón que confirma una designación. */
   confirmationRecord: (d, ts, extra) => DS().confirmationRecord(d, ts, extra),
+  /** ¿La designación de la coordinadora está confirmada en esta máquina? (delegated-signing.js `confirmedDesignation`) */
+  confirmedDesignation: (rutas, o) => DS().confirmedDesignation(rutas, o),
   /** El plazo para que la coordinadora tome lo desviado (delegation-routing.js `plazoMs`). */
   plazoMs: (o) => DR().plazoMs(o),
   /** El desvío a la coordinadora entero (delegation-routing.js): `delegable`, `vigente`, `comprobarRenglon`, `renglonDesviado`, `deUnaPersona`. */

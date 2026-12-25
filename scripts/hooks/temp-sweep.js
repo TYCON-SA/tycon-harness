@@ -410,7 +410,7 @@ function gitIn(repo, args, deadline) {
   if (left <= 0) return { timeout: true };
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_CEILING_DIRECTORIES: path.dirname(repo) };
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
-  const r = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: repo, encoding: 'utf8', timeout: Math.min(left, GIT_TIMEOUT_MS), windowsHide: true, env });
+  const r = require('../lib/clean-git-env.js').spawnGit(repo, ['-c', 'core.fsmonitor=false', ...args], { timeout: Math.min(left, GIT_TIMEOUT_MS), maxBuffer: 1024 * 1024, env });
   if (r.error && r.error.code === 'ETIMEDOUT' && left <= GIT_TIMEOUT_MS) return { timeout: true };
   return r.status === 0 ? { ok: true, out: r.stdout || '' } : { ok: false };
 }

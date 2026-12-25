@@ -166,3 +166,45 @@ test('T-1894 RutasCitadas_RutaDeWindows_LaGuardaTalCual — @ficha-T-1894', () =
   assert.ok(rutasCitadas(`open(os.environ.get('X', '${ruta}'), 'w')`).includes(ruta));
   assert.ok(rutasCitadas(`open('dir/a\\'b.txt', 'w')`).includes("dir/a'b.txt"));
 });
+
+// ── T-2230: una opción que escribe un archivo cuenta como destino, también pegada con `=` ─────────────────────────────
+
+// las opciones de los programas del arnés que escriben el archivo exacto que se les da (bash-gate-signed-folders.js)
+const OPCIONES_QUE_ESCRIBEN = ['--out', '--output', '--report-out', '--json-out', '--md', '--summary', '--destination', '--card',
+  '--stamp', '--mark', '--rep', '--map', '--artifact', '--target', '--into', '--a', '--log', '--report', '--outside-out'];
+
+/** Lo que decide el freno para cada comando en `cwd`, en un proceso hijo con su casa: su cartel, o '' si pasa. */
+function decisiones(cwd, comandos, installedRoots) {
+  const casa = casaDePrueba('t2230');
+  const codigo = `const b=require(${JSON.stringify(GATE)});const [cwd,cs,st,ir]=process.argv.slice(1);process.stdout.write(JSON.stringify(JSON.parse(cs).map((command)=>{const r=b.handle({tool_name:'Bash',session_id:'s-o',cwd,tool_input:{command}},{stateDir:st,installedRoots:JSON.parse(ir)});return r&&r.block?String(r.block):''})))`;
+  const r = spawnSync(process.execPath, ['-e', codigo, cwd, JSON.stringify(comandos), path.join(casa.home, 'st'), JSON.stringify(installedRoots)], {
+    encoding: 'utf8', env: { ...casa.env, TYCON_GUIDES_DIR: tcgDeMentira(), TCG: '' }, windowsHide: true,
+  });
+  casa.limpiar();
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+// 🔴 Falla con: no leer como ruta el valor pegado con `=` a una opción que escribe: cuenta igual que separado (T-2230)
+test('T-2230 OpcionQueEscribe_ConIgual_FrenaComoSeparada — @ficha-T-2230', () => {
+  const clon = clonDelArnes();
+  fs.mkdirSync(path.join(clon, 'lab'));
+  fs.writeFileSync(path.join(clon, 'lab', 'by-option.js'), "const a = process.argv[2];\nrequire('fs').writeFileSync(a.slice(a.indexOf('=') + 1), 'x');\n");
+  const frenan = OPCIONES_QUE_ESCRIBEN.map((o) => `node lab/by-option.js ${o}=${CONTROL}`);
+  decisiones(clon, frenan, []).forEach((cartel, i) => assert.match(cartel, GRAVE, frenan[i]));
+  assert.deepStrictEqual(decisiones(clon, [`node lab/by-option.js --out=${path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'afuera-')), 'nota.md')}`], []), [''], 'afuera del repo pasa');
+});
+
+// 🔴 Falla con: no contar el valor de una opción que escribe (separado o con `=`) de un programa del arnés instalado
+//    como un destino. Lo demás que le pasa quien lo llama no cuenta: pedir un camino rápido nombra controles (T-2230)
+test('T-2230 ArnesInstalado_OpcionQueEscribeUnControl_Frena — @ficha-T-2230', () => {
+  const clon = clonDelArnes();
+  const instalado = fs.mkdtempSync(path.join(os.tmpdir(), 'instalado-'));
+  const prog = path.join(instalado, 'scripts', 'tools', 'report.js');
+  fs.mkdirSync(path.dirname(prog), { recursive: true });
+  fs.writeFileSync(prog, "require('fs').writeFileSync(process.argv[3], 'x');\n");
+  const frenan = [...OPCIONES_QUE_ESCRIBEN.flatMap((o) => [`node ${prog} ${o} ${CONTROL}`, `node ${prog} ${o}=${CONTROL}`]), `node ${prog}; node ${prog} --out ${CONTROL}`];
+  decisiones(clon, frenan, [instalado]).forEach((cartel, i) => assert.match(cartel, GRAVE, frenan[i]));
+  const pasan = [`node ${prog}`, `node ${prog} ${CONTROL}`, `node ${prog} --files ${CONTROL}`, `node ${prog} --files=${CONTROL}`, `node ${prog} --out docs/nota.md`, `node ${prog} --out=${path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'afuera-')), 'nota.md')}`];
+  assert.deepStrictEqual(decisiones(clon, pasan, [instalado]), pasan.map(() => ''));
+});

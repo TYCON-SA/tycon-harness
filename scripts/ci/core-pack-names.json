@@ -65,7 +65,6 @@
     "scripts/ci/controls-from-base.json": 1,
     "scripts/ci/deploy-record.sh": 3,
     "scripts/controls-bench/advisor-runner.js": 5,
-    "scripts/hooks/missing-path-notice.js": 1,
     "scripts/hooks/retro-pending.js": 1,
     "scripts/instincts/instinct-observer.js": 1,
     "scripts/lib/dashboard-series.js": 1,

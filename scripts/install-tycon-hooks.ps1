@@ -1307,32 +1307,6 @@ dos copias que mantener. (Convencion: INSTALL.md del arnés, seccion Lado Codex.
     }
 }
 
-# -- la lista de proyectos de Azure DevOps para failed-query-notice.js (espejo del bloque bash) --
-# Sin lista cacheada la segunda mirada del hook (--project inexistente) calla. Cada 7 dias, en segundo
-# plano, si hay `az`. Off: TYCON_NO_AZ_PROJECTS_REFRESH=1. ESCRITO SIN PODER PROBARLO EN WINDOWS.
-# Sólo corre con Azure DevOps prendida (ado.org configurada), y usa la organización del lector
-if ($StateDir -and (Integ-Prendida 'ado') -and $env:TYCON_NO_AZ_PROJECTS_REFRESH -ne '1' -and -not $Check -and (Get-Command az -ErrorAction SilentlyContinue)) {
-  $azCache = Join-Path $StateDir 'az-projects.json'
-  $vieja = (-not (Test-Path $azCache)) -or ((Get-Item $azCache).LastWriteTime -lt (Get-Date).AddDays(-7))
-  if ($vieja) {
-    $hookAz = Join-Path $PSScriptRoot 'hooks\failed-query-notice.js'
-    $orgRef = ''
-    try { $o = & node $cfgJs get ado.org 2>$null; if ($LASTEXITCODE -eq 0) { $orgRef = ($o | Out-String).Trim() } } catch {}
-    $argsAz = @($hookAz, '--refresh'); if ($orgRef) { $argsAz += @('--org', $orgRef) }
-    # Start-Process junta un arreglo de argumentos con espacios y SIN comillas: una carpeta de usuario con espacio partiría
-    # la ruta del guion en dos. Va una sola línea con cada argumento entre comillas. -WindowStyle sólo
-    # existe en Windows (fuera de Windows cortaría el instalador); fuera de Windows su salida estándar va a la nada (lo que
-    # diga por la de error, si falla, se ve: las dos no pueden ir al mismo archivo). Nunca frena.
-    if (Test-Path $hookAz) {
-        # las reglas de Windows para leer una línea de comando: las barras antes de una comilla (o del cierre) se duplican
-        $azLine = ($argsAz | ForEach-Object { '"' + (("$_" -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }) -join ' '
-        $azStart = @{ FilePath = $script:NodeProgram; ArgumentList = $azLine }
-        if ($IsWindows) { $azStart.WindowStyle = 'Hidden' } else { $azStart.RedirectStandardOutput = '/dev/null' }
-        try { Start-Process @azStart -ErrorAction Stop } catch { Write-Host "!! tycon: no pude lanzar el refresco de la lista de proyectos de Azure DevOps ($($_.Exception.Message))" }
-    }
-  }
-}
-
 # -- la recolección de hallazgos y las corridas del pipeline al buzón del equipo (espejo de la tanda de fondo del .sh) --
 # Sin esto, los hallazgos y las corridas de una máquina Windows nunca llegarían al buzón ni al tablero del equipo. En cada
 # arranque, de fondo y con la ventana oculta: no frena el arranque. Fuera de -Check y fuera de un agente de CI (un agente

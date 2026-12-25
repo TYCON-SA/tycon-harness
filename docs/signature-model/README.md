@@ -163,12 +163,16 @@ Lo que cambió en el código desde la primera versión del modelo:
 | `AtMostTwo`: nunca más de dos, también con relevo | se cumple |
 | `NoRunBesidePass`: nada al lado de un pase, también con relevo | se cumple |
 | `NoRunBesidePass`, con un pase que pasa su tope | **no** (T3) |
-| `PassGetsTurn`: el pase no espera para siempre | **no** (T5) |
-| `GatesGetTurn`: ningún portón espera para siempre | se cumple |
+| `FreeTurnIsGiven`: con el turno libre y alguien en la fila, a la primera se le puede dar | se cumple |
+| `PassGetsTurn` y `GatesGetTurn`: ni el pase ni un portón esperan para siempre | se cumple |
+| Lo mismo detrás de una sesión con prioridad (`PassAfterFirst`, `GatesAfterFirst`) | se cumple cuando ella deja de pedir |
 
 - **T3.** El freno del pase tiene un tope contra lo colgado. Un pase que lo pasa deja de frenar, y una ejecución grande
   puede arrancar a su lado. Es a propósito: sin tope, un pase colgado frenaría la máquina para siempre.
-- **T5.** No se cumple hoy. La lleva la coordinadora en su ficha.
+- **T5 está cerrada.** owner-wait elegía a la primera con un orden y `grant` la negaba con otro, y el turno quedaba libre
+  sin dueño. Ahora la fila es una sola (`Queue`), con las de prioridad primero y sin la que siguió trabajando.
+- **Lo que no está en el modelo:** cuánto dura cada tope. El pase que arranca en un relevo guarda su lugar tres horas,
+  igual que los demás. Antes era una, y el paso que lo vence (`PassAges`) es el mismo con cualquier número.
 
 ## 5. Las sesiones y sus copias (`SessionFolders.tla`)
 
@@ -222,20 +226,22 @@ propio en el relevo, y salió del modelo.
 ## 7. La cola de pedidos y el cuidador (`PrQueue.tla`)
 
 Al día con main del 24/12. La sesión traspasa su pedido al cuidador (`pr-keeper.js hand-off`) y termina. El traspaso pide
-el cuidador vivo y el pedido abierto. Lo ya avisado de ese pedido se olvida, para que salga de nuevo con el traspaso. El
-cuidador anota un aviso por problema nuevo, con la clave `<pedido>:<causa>@<punta>` en `sent.json`. El turno de la
+el cuidador vivo y el pedido abierto. Lo avisado antes del traspaso sale de nuevo, ahora con el traspaso. El cuidador anota un aviso por problema nuevo, con la clave `<pedido>:<causa>@<punta>` en `sent.json`. El turno de la
 coordinadora lo entrega y lo guarda entre los entregados. Mientras el problema siga igual y el cuidador viva, cada
 coordinadora nueva lo oye una vez (T-1402). El cuidador termina sin coordinadora en tres vueltas seguidas, o cuando el
 arnés se actualizó (T-2042). La coordinadora recibe la línea para lanzarlo de nuevo.
 
 | Propiedad | hoy |
 |---|---|
-| `CurrentKnows`: con coordinadora viva, ella sabe el rojo vigente de un pedido traspasado | **no** (Q2) |
-| `RedGetsFixed`: un pedido traspasado en rojo no queda así para siempre | **no** (Q2) |
+| `CurrentKnows`: con coordinadora viva, ella sabe el rojo vigente de un pedido traspasado | se cumple |
+| `RedGetsFixed`: un pedido traspasado en rojo no queda así para siempre | se cumple |
 | `DroppedComesBack`: un pedido que se cayó de la cola vuelve a ella | se cumple |
 
 - **Q1 (T-1402) está cerrada**: el aviso que oyó una coordinadora le llega también a la que la releva.
-- **Q2.** No se cumple hoy. La lleva la coordinadora en su ficha.
+- **Q2 está cerrada.** El traspaso borraba lo avisado de `sent.json`, y una vuelta en curso lo volvía a escribir. Ahora lo
+  escribe sólo el cuidador, que compara la hora de cada aviso con la del traspaso.
+- **Lo que no está en el modelo:** relanzar una CI en rojo. Lo cubre `PrKeeper_RerunFailsBeforeTheNextLap_Notices`, en
+  las pruebas del cuidador.
 - **Que el cuidador termine no pierde el pedido.** El rojo que llega en ese hueco se anota cuando la coordinadora lo
   relanza.
 
