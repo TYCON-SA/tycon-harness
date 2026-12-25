@@ -15,8 +15,11 @@ const { spawnSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const LANZADOR = path.join(RAIZ, 'scripts', 'lib', 'run-sh-hook.js');
-const { correr } = require(LANZADOR);
-const { substitute, merge, plantillas, activeFragment, FRAGMENT } = require(path.join(RAIZ, 'build', 'deploy-codex-hooks.js'));
+const { correr, reemplazado } = require(LANZADOR);
+const { loadList, specRepoPath } = require(path.join(RAIZ, 'scripts', 'setup', 'apply-hooks.js'));
+// la lista con los ganchos de las integraciones sumados, como la lee el aplicador
+const LISTA = loadList(path.join(RAIZ, 'scripts', 'setup', 'hooks-list.json'));
+const { substitute, merge, plantillas, activeFragment, withIntegrationHooks, FRAGMENT } = require(path.join(RAIZ, 'build', 'deploy-codex-hooks.js'));
 const { frenoVivoDeCodex } = require(path.join(RAIZ, 'scripts', 'lib', 'harness-parity.js'));
 const { plugCodex } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tools.js'));
 
@@ -121,6 +124,58 @@ test('RunShHook_SinElArchivoDelGancho_UnFrenoNoDejaSeguir', () => {
     assert.strictEqual(n.permissionDecision, 'deny');
     assert.match(n.permissionDecisionReason, /el archivo no está/);
   }
+});
+
+// 🔴 Falla con: un registro de antes de actualizar nombra a un freno que el arnés reemplazó, y el lanzador niega porque su
+//    archivo no está; o deja pasar a otro que falta: uno sin declarar, o cuya ruta sólo termina parecido.
+test('RunShHook_SinElArchivo_SoloElDeclaradoReemplazadoDejaSeguir', () => {
+  const dir = carpeta();
+  try {
+    const lanzar = (gancho) => spawnSync(process.execPath, [LANZADOR, '--gate', gancho], { input: '{}', encoding: 'utf8' });
+    const retirado = 'tycon-pipeline/scripts/on-bash-write-after.js';
+    assert.ok(LISTA.superseded.includes(retirado), 'la lista lo declara');
+    for (const gancho of [path.join(dir, 'skills', retirado), `${SKILLS}\\${retirado.replace(/\//g, '\\')}`]) {
+      const r = lanzar(gancho);
+      assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, '', ''], gancho);
+    }
+    for (const gancho of [`otra-${retirado}`, path.basename(retirado), 'skills/tycon-pipeline/scripts/on-bash-write-gate.js']) {
+      assert.strictEqual(lectorDe(lanzar(path.join(dir, gancho)).stdout).permissionDecision, 'deny', gancho);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: sin poder leer la lista de ganchos, el lanzador deja pasar a un freno que falta.
+test('RunShHook_SinPoderLeerLaLista_UnFrenoQueFaltaNoDejaSeguir', () => {
+  const dir = carpeta();
+  try {
+    const copia = path.join(dir, 'scripts', 'lib', 'run-sh-hook.js');
+    const lista = path.join(dir, 'scripts', 'setup', 'hooks-list.json');
+    const rutas = path.join('skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js');
+    for (const f of [copia, lista, path.join(dir, rutas)]) fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.copyFileSync(LANZADOR, copia);
+    fs.copyFileSync(path.join(RAIZ, rutas), path.join(dir, rutas));
+    const salida = () => spawnSync(process.execPath, [copia, '--gate', path.join(dir, 'x', 'viejo.js')], { input: '{}', encoding: 'utf8' }).stdout;
+    assert.strictEqual(lectorDe(salida()).permissionDecision, 'deny', 'sin la lista');
+    for (const texto of ['{"superseded": ["x/viejo.js"', '{}', '{"superseded": "x/viejo.js"}']) {
+      fs.writeFileSync(lista, texto);
+      assert.strictEqual(lectorDe(salida()).permissionDecision, 'deny', texto);
+    }
+    fs.writeFileSync(lista, '{"superseded": ["x/viejo.js"]}');
+    assert.strictEqual(salida(), '', 'con la lista sana, el mismo archivo deja seguir');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: un gancho que el arnés registra, en Claude Code o en Codex, figura también como reemplazado: si su archivo
+//    faltara, el lanzador dejaría pasar en vez de negar.
+test('RunShHook_NingunGanchoRegistradoEstaDeclaradoReemplazado', () => {
+  const deClaude = LISTA.hooks.map((h) => specRepoPath(h.spec));
+  const deCodex = comandos(withIntegrationHooks(JSON.parse(fs.readFileSync(FRAGMENT, 'utf8')), RAIZ).raw.hooks)
+    .flatMap(([, c]) => c.match(/\$\{(?:TCG|SKILLS)\}[^\s"']+\.(?:js|sh|py)/g) || []);
+  for (const deUna of [deClaude, deCodex]) {
+    assert.ok(deUna.some((g) => /scripts\/hooks\//.test(g)) && deUna.some((g) => /integrations\//.test(g)), 'leyó los del arnés y los de las integraciones');
+  }
+  assert.deepStrictEqual([...deClaude, ...deCodex].filter(reemplazado), []);
+  assert.deepStrictEqual(LISTA.superseded.filter((s) => !reemplazado(`skills/${s}`)), [], 'los declarados sí se reconocen');
 });
 
 test('RunShHook_SinElArchivoDelGancho_OtroGanchoAvisaYDejaSeguir', () => {
