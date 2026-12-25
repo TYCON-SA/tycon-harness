@@ -21,7 +21,7 @@
 
     "signed-line-readers": { "ceiling": 9 },
 
-    "hook-files": { "ceiling": 75, "day4": 62 },
+    "hook-files": { "ceiling": 80, "day4": 62 },
 
     "startup-hooks": { "ceiling": 6, "day4": 15 },
 

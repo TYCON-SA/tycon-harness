@@ -456,7 +456,10 @@ if corre T40; then
       "-scripts/hooks/harness-bootstrap-heal.sh"
       # tres avisos que nacen apagados (T-1211): se prenden con su variable, y sin ella el aplicador no los registra
       "-scripts/hooks/failed-query-notice.js" "-scripts/hooks/missing-path-notice.js"
-      "-scripts/hooks/push-phantom-ref-notice.js")
+      "-scripts/hooks/push-phantom-ref-notice.js"
+      # los cinco medidores que reemplaza turn-meter.js: el aplicador saca sus registros (T-2222)
+      "-scripts/hooks/response-style-meter.js" "-scripts/hooks/response-style-notice.js"
+      "-scripts/hooks/blocking-meter.js" "-scripts/hooks/blocking-notice.js" "-scripts/hooks/large-read-meter.js")
     for _aviso in bench-notice.js branch-guard-notice.js dashboard-notice.js dependencies-notice.js engram-drift-notice.js \
                   lane-llm-notice.js production-notice.js retro-pending.js retro-staleness-notice.js \
                   unpushed-work-notice.js; do
@@ -620,6 +623,7 @@ PY
     #   scripts/hooks/coordination-tasks-watch.js — despierta a la coordinadora cuando cambia su archivo de tareas (al
     #     arrancar y al cerrar el turno: dos veces)
     #   scripts/hooks/bmad-notice.js — avisa al arrancar si las skills de BMAD de la máquina no son las que reparte el arnés
+    #   scripts/hooks/turn-meter.js — mide el turno al cerrarlo y avisa al siguiente, en lugar de cinco medidores (dos veces)
     # «ruta=N»: registrado N veces (un hook en varios eventos); sin «=N», una.
     T40_ADDED=(scripts/hooks/public-push-guard.js scripts/hooks/owner-email-notice.js
       scripts/hooks/session-collision-guard.js
@@ -635,7 +639,7 @@ PY
       scripts/hooks/temp-sweep.js scripts/hooks/agile-pass-turn.js scripts/hooks/provider-retry.js
       scripts/hooks/disk-notice.js
       tycon-pipeline/scripts/on-advisor-cap.js scripts/hooks/coordination-tasks-watch.js=2
-      scripts/hooks/bmad-notice.js)
+      scripts/hooks/bmad-notice.js scripts/hooks/turn-meter.js=2)
     t40_apart() { # t40_apart <settings> <salida> → aparta los declarados del settings (lo reescribe); en <salida>, los que no están UNA vez
       rm -f "$2"
       python3 - "$1" "$2" "${T40_ADDED[@]}" <<'PY'
