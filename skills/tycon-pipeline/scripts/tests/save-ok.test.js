@@ -846,64 +846,47 @@ test('ControlesDelCommit_AlVencerElPlazo_CortaTambienLoQueGitLanzo', async (t) =
   assert.ok(!vive(), `lo que lanzó el gancho (${pid}) sigue vivo después del corte`);
 });
 
-// MEDICIÓN (se borra): el árbol de procesos con el gancho corriendo, justo antes del corte, y quién queda después.
+// MEDICIÓN (se borra): cada forma de gancho, con un proceso que lanza a otro, y quién queda vivo después de la respuesta.
 for (const [nombre, cuerpoDe] of [
-  ['espera', (cmd) => `${cmd} > /dev/null 2>&1\ntrue`],
-  ['bash-adentro', (cmd) => `bash -c '${cmd} > /dev/null 2>&1; true'\ntrue`],
-  ['de-fondo', (cmd) => `${cmd} > /dev/null 2>&1 &\nwait`],
+  ['espera', (cmd) => `${cmd}\ntrue`],
+  ['bash-adentro', (cmd) => `bash -c '${cmd}; true'\ntrue`],
+  ['de-fondo', (cmd) => `${cmd} &\nwait`],
+  ['suelto', (cmd) => `( ${cmd} & )\nsleep 60\ntrue`],
 ]) {
   test(`MEDICION_${nombre}`, { skip: process.platform !== 'win32' }, async (t) => {
     const cp = require('child_process');
     const dormir = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
     const vive = (p) => { try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
     const a = repo(t);
+    escribir(a, 'LEEME.md', 'cambiado\n');
     const pidFile = path.join(a, '.git', 'lanzado.pid');
+    const verFile = path.join(a, '.git', 'ver.txt');
     const guion = path.join(a, '.git', 'lanzado.js');
-    fs.writeFileSync(guion, "require('fs').writeFileSync(process.argv[2], String(process.pid)); setTimeout(() => {}, 60000);");
-    gancho(t, a, cuerpoDe(`"${R.slashPath(process.execPath)}" "${R.slashPath(guion)}" "${R.slashPath(pidFile)}"`));
-    const foto = () => {
-      const r = cp.spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress'], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 1 << 26 });
-      return { propio: r.pid, filas: JSON.parse(r.stdout).map((x) => ({ p: x.ProcessId, pp: x.ParentProcessId, n: x.Name })) };
-    };
+    const ver = path.join(a, '.git', 'ver.sh');
+    fs.writeFileSync(guion, "const h = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' }); require('fs').writeFileSync(process.argv[2], process.pid + ' ' + h.pid); setTimeout(() => {}, 60000);");
+    fs.writeFileSync(ver, 'sleep 3\nfor d in /proc/[0-9]*; do echo "$d g$(cat $d/pgid) w$(cat $d/winpid) marca$(grep -c -z save-ok-controls $d/environ 2>&1) $(cat $d/exename)"; done > "$1" 2>&1\n');
+    gancho(t, a, `bash "${R.slashPath(ver)}" "${R.slashPath(verFile)}" &\n${cuerpoDe(`"${R.slashPath(process.execPath)}" "${R.slashPath(guion)}" "${R.slashPath(pidFile)}"`)}`);
+    // de control: un bash de afuera, sin la marca, que tiene que seguir vivo
     const { path: bash } = require(path.join(RAIZ, 'scripts', 'lib', 'git-bash.js')).findGitBash();
-    const raiz = path.dirname(path.dirname(bash));
-    const psExe = [path.join(raiz, 'usr', 'bin', 'ps.exe'), path.join(raiz, 'bin', 'ps.exe')].find((f) => fs.existsSync(f));
-    const tkExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
-    const antes = new Set(foto().filas.map((x) => x.p));
-    const git = cp.spawn('git', ['-C', a, 'hook', 'run', '--ignore-missing', 'pre-commit'], { stdio: 'ignore', windowsHide: true });
-    for (let i = 0; i < 600 && !fs.existsSync(pidFile); i += 1) await dormir(50);
-    await dormir(300);
-    const hoja = Number(fs.readFileSync(pidFile, 'utf8'));
-    const f = foto();
-    const por = new Map(f.filas.map((x) => [x.p, x]));
-    const nuevos = f.filas.filter((x) => !antes.has(x.p) && x.p !== f.propio && x.pp !== f.propio);
-    const cadena = [];
-    for (let p = hoja, n = 0; n < 12; n += 1) { const x = por.get(p); cadena.push(x ? `${p}:${x.n}` : `${p}:NO-ESTA`); if (!x || p === git.pid) break; p = x.pp; }
+    const ajeno = cp.spawn(bash, ['-c', 'sleep 60; true'], { stdio: 'ignore', windowsHide: true });
     // reloj: es lo que se mide, no decide nada
     const t0 = Date.now();
-    const ps = cp.spawnSync(psExe, ['-e'], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
-    const msPs = Date.now() - t0;
-    const filas = ps.stdout.split(/\r?\n/).map((l) => /^\D*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s.*?(\S+)$/.exec(l)).filter(Boolean).map((m) => ({ p: +m[1], pp: +m[2], g: +m[3], w: +m[4], n: path.posix.basename(m[5]) }));
-    const t1 = Date.now();
-    const tk = cp.spawnSync(tkExe, ['/T', '/F', '/PID', String(git.pid)], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
-    const msTk = Date.now() - t1;
+    const r = SO.controlesDelCommit({ repos: [a], timeoutMs: 15000 });
+    const ms = Date.now() - t0;
+    const pids = fs.existsSync(pidFile) ? fs.readFileSync(pidFile, 'utf8').split(' ').map(Number) : [];
+    const vivosYa = pids.filter(vive);
     await dormir(500);
-    const seguia = nuevos.filter((x) => vive(x.p)).map((x) => `${x.p}:${x.n}`);
-    const cortados = new Set((tk.stdout.match(/\d+/g) || []).map(Number));
-    const grupos = new Set(filas.filter((x) => cortados.has(x.w)).map((x) => x.g));
-    const sueltos = filas.filter((x) => grupos.has(x.g) && vive(x.w)).map((x) => x.w);
-    if (sueltos.length) cp.spawnSync(tkExe, ['/T', '/F', ...sueltos.flatMap((w) => ['/PID', String(w)])], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
-    await dormir(500);
-    const final = nuevos.filter((x) => vive(x.p)).map((x) => `${x.p}:${x.n}`);
-    if (vive(hoja)) process.kill(hoja);
+    const vivos = pids.filter(vive);
+    const ajenoVivo = vive(ajeno.pid);
+    ajeno.kill();
+    const visto = fs.existsSync(verFile) ? fs.readFileSync(verFile, 'utf8').trim().split('\n').join(' | ') : 'no está';
+    let borrada = 'sí';
+    try { fs.rmSync(path.join(a, '.git'), { recursive: true, force: true }); } catch (e) { borrada = e.code; }
+    for (const p of vivos) process.kill(p);
     assert.fail([
-      `git=${git.pid} hoja=${hoja} psExe=${psExe} msPs=${msPs} msTaskkill=${msTk}`,
-      `ARBOL ${nuevos.map((x) => `${x.p}<${x.pp}${por.has(x.pp) ? '' : '(muerto)'} ${x.n}`).join(' | ')}`,
-      `CADENA ${cadena.join(' -> ')}`,
-      `PS ${filas.map((x) => `${x.p}<${x.pp} g${x.g} w${x.w} ${x.n}`).join(' | ')}`,
-      `CORTADOS ${[...cortados].join(',')} salio=${tk.status}`,
-      `VIVOS-TRAS-TASKKILL ${seguia.join(', ') || 'ninguno'} · grupos ${[...grupos].join(',')} · sueltos ${sueltos.join(',')}`,
-      `VIVOS-TRAS-GRUPO ${final.join(', ') || 'ninguno'}`,
+      `ms=${ms} codigo=${r.codigo} lanzados=${pids.join(',')} VIVOS-YA=${vivosYa.join(',') || 'ninguno'} VIVOS=${vivos.join(',') || 'ninguno'} ajeno-vivo=${ajenoVivo} carpeta-borrada=${borrada}`,
+      `VISTO ${visto}`,
+      `MOTIVO ${r.motivo.slice(0, 120)}`,
     ].join('\n'));
   });
 }

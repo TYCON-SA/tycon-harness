@@ -764,6 +764,27 @@ const ultimas = (texto, max = 1200) => {
 };
 
 /**
+ * En Windows el árbol de procesos no une a git con el bash del gancho: el proceso del medio ya terminó. Se lo reconoce por
+ * `marca`, el nombre del índice de esta vez, que todo el gancho hereda en GIT_INDEX_FILE; con cada bash que la tiene va su
+ * grupo (los programas que lanzó), y con cada uno su árbol. Hasta tres vueltas: uno puede lanzar otro mientras se corta.
+ */
+const PIDS_CON_LA_MARCA = `PATH=/usr/bin:$PATH; grupos=' '
+for f in $(grep -lszF -- "$1" /proc/[0-9]*/environ); do read -r g < "$(dirname "$f")/pgid" && grupos="$grupos$g "; done
+for p in /proc/[0-9]*; do read -r g < "$p/pgid" && case "$grupos" in *" $g "*) cat "$p/winpid" ;; esac; done`;
+function cortarBashDelGancho(marca) {
+  if (process.platform !== 'win32') return;
+  const { spawnSync } = require('child_process');
+  const bash = require(path.join(RAIZ, 'scripts', 'lib', 'git-bash.js')).findGitBash().path;
+  if (!bash) return; // sin bash no hubo gancho
+  const correr = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 5000 });
+  for (let i = 0; i < 3; i += 1) {
+    const pids = String(correr(bash, ['-c', PIDS_CON_LA_MARCA, 'marca', marca]).stdout || '').match(/\d+/g);
+    if (!pids) return;
+    correr(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/T', '/F', ...pids.flatMap((p) => ['/PID', p])]);
+  }
+}
+
+/**
  * Los controles del commit de cada repo (el gancho pre-commit que git correría) sobre lo que guardaría el commit de todo:
  * un índice aparte desde HEAD con todo lo del disco, como la huella; el índice de la persona no se toca. Corren con
  * `TYCON_PRECOMMIT_READ_ONLY=1`: un control que escribe (regenerar un archivo, exportar la memoria) no escribe y frena si
@@ -843,6 +864,7 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       // el corte sale 124, igual que un gancho que usa `timeout` adentro: antes de que venza el plazo es un control que
       // frenó, y se cuenta lo que dijo
       const cortado = Boolean(r.timedOut) && Date.now() >= limite;
+      if (cortado && queda > 0) cortarBashDelGancho(path.basename(indice));
       if (cortado || r.error || r.status === null) {
         const sinSaber = pedido ? 'sin saber si el commit pasa no hay foto del pull request'
           : revision ? 'no se revisa sin saber si el commit pasa' : 'no se firma sin saber si el commit pasa';
