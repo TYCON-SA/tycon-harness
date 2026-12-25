@@ -136,10 +136,8 @@ para el código y no se aplica a la propia conducta no está aprendida.**
 haber podido preguntar, y se da por cerrado un trabajo que tenía un pull request abierto sin ver.
 
 Es el mismo defecto que un listado vacío de carpetas leído como "no hay nada" (con el error tapado
-por `2>/dev/null`), una capa más arriba. Desde el 2026-09-06 hay además un
-control que lo mira solo: `scripts/hooks/failed-query-notice.js` avisa cuando una consulta a un
-servicio devolvió vacío con el código de salida enmascarado, y cuando el `--project` de un `az` no
-existe en la organización. Nace apagado: se prende con `TYCON_FAILED_QUERY_NOTICE=1`.
+por `2>/dev/null`), una capa más arriba. Antes de concluir
+«no hay», mirá el código de salida de la consulta (`rc=$?` antes del filtro, o `set -o pipefail`).
 
 ## 6 · `succeeded` habla de STAGING, no de PROD (2026-08-28)
 

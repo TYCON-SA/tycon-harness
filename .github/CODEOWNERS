@@ -123,7 +123,6 @@
 /scripts/hooks/dashboard-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/dependencies-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/engram-pre-commit.sh @TYCON-SA/harness-owners
-/scripts/hooks/failed-query-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/git-post-commit-global.sh @TYCON-SA/harness-owners
 /scripts/hooks/git-pre-commit-global.sh @TYCON-SA/harness-owners
 /scripts/hooks/git-pre-push-global.sh @TYCON-SA/harness-owners

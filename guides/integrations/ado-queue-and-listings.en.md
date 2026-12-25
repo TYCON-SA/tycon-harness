@@ -136,10 +136,8 @@ for the code and not applied to your own conduct is not learned.**
 having been able to ask, and you close a piece of work that had an open pull request you did not see.
 
 It is the same defect as an empty folder listing read as "there is nothing" (with the error hidden
-by `2>/dev/null`), one layer up. Since 2026-09-06 there is also a
-check that watches for it on its own: `scripts/hooks/failed-query-notice.js` warns when a query to a
-service came back empty with the exit code masked, and when an `az`'s `--project` does not
-exist in the organization. It starts turned off: `TYCON_FAILED_QUERY_NOTICE=1` turns it on.
+by `2>/dev/null`), one layer up. Before
+concluding «there are none», check the query's exit code (`rc=$?` before the filter, or `set -o pipefail`).
 
 ## 6 · `succeeded` speaks of STAGING, not PROD (2026-08-28)
 

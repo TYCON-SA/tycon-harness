@@ -325,8 +325,6 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
   // el tope horario es de cada tipo de arreglo: relanzar no gasta el de traer el destino
   const puede = (que) => cupo.quedan > 0 && !(now - Date.parse(reg[`${que}At`] || 0) < ARREGLO_CADA_MS);
   const anotar = (que) => { reg[que] = e.head; reg[`${que}At`] = new Date(now).toISOString(); cupo.quedan -= 1; };
-  // relanzado y otra vez corriendo: si después vuelve a salir en rojo, ya no es azar
-  if (reg.rerun === e.head && ['PENDING', 'EXPECTED'].includes(String(p.ciState || '').toUpperCase())) reg.rerunRunning = e.head;
   // traer main dejó la CI en verde: un rojo que venga después es otro, y vuelve a contar como azar
   if (reg.rojoTraido && String(p.ciState || '').toUpperCase() === 'SUCCESS') reg.rojoTraido = null;
   // sólo los pedidos de la persona de esta máquina: el de otra persona o de afuera se avisa y no se toca
@@ -382,6 +380,8 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
         reg.rojoTraido = null;
         lineas['ci-red'] = null;
       } else if (reg.rerunRunning === e.head) {
+        // `ci.why` lee sólo ejecuciones terminadas: con lo relanzado todavía corriendo no contesta «azar». No hace falta
+        // haberla visto correr, que entre dos vueltas puede fallar de nuevo
         extras.push([`${k}:ci-red-again@${e.head}`, `${nombre} volvió a salir en rojo después de relanzarlo: no es azar, miralo (${limpio(v.text, 120)}) · ${rama}`]);
         lineas['ci-red'] = null;
       } else if (reg.rerun === e.head) {
@@ -404,6 +404,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
         anotar('rerun');
         let r;
         try { r = await ops.rerun(repo, { number: e.number, commit: e.head, runs: Array.isArray(v.runs) ? v.runs : [] }); } catch (err) { r = { ok: false, detail: err.message }; }
+        if (r && r.ok) reg.rerunRunning = e.head;
         lineas['ci-red'] = r && r.ok
           ? `${nombre} tenía un rojo que la CI no explica (${limpio(v.text, 120)}): relancé lo que falló (lo hizo el cuidador) · ${rama}`
           : `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}) y no pude relanzarlo (${detalleDe(r)}) · ${rama}`;
@@ -438,12 +439,16 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
   const enviados = leido && typeof leido === 'object' && !Array.isArray(leido) ? leido : {};
   const vigentes = new Set();
   let nuevos = 0;
-  // un aviso nuevo, una vez mientras siga vigente: su archivo espera en notices/ hasta que lo entrega la coordinadora
-  const avisar = (k, linea) => {
+  // un aviso nuevo, una vez mientras siga vigente: su archivo espera en notices/ hasta que lo entrega la coordinadora. Lo
+  // avisado antes del traspaso (`traspasado`, su hora) sale de nuevo, ahora con el traspaso: la coordinadora lo leyó
+  // creyendo que la sesión seguía. sent.json lo escribe sólo la vuelta: el traspaso puede caer en medio de una
+  const avisar = (k, linea, traspasado) => {
     vigentes.add(k);
-    if (enviados[k]) return;
+    const desde = Date.parse(traspasado) || 0;
+    if (Date.parse(enviados[k]) > desde) return;
     escribirJson(path.join(avisosDe(home), `${String(now).padStart(15, '0')}-${String(nuevos).padStart(4, '0')}-${unico()}.json`), { key: k, line: linea });
-    enviados[k] = new Date(now).toISOString();
+    // siempre después del traspaso, también si cayó con la vuelta empezada: si no, saldría otra vez
+    enviados[k] = new Date(Math.max(now, desde + 1)).toISOString();
     nuevos += 1;
   };
   const cerrar = (r) => {
@@ -546,10 +551,10 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
       for (const causa of e.causes) {
         const linea = Object.prototype.hasOwnProperty.call(hecho.lineas, causa) ? hecho.lineas[causa] : lineaDe(repo, p, causa);
         if (linea === null) { vigentes.add(`${clave}#${e.number}:${causa}@${e.head}`); continue; }
-        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, `${linea}${deOtra}${tras}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, `${linea}${deOtra}${tras}`, traspaso && traspaso.at); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
       for (const [k, linea] of hecho.extras) {
-        try { avisar(k, `${linea}${deOtra}${tras}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+        try { avisar(k, `${linea}${deOtra}${tras}`, traspaso && traspaso.at); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
     }
     // los arreglos anotados de los que ya no están abiertos se olvidan
@@ -691,7 +696,7 @@ function prState({ home = os.homedir(), repo, number, now = Date.now(), vivo } =
  * haberlo visto todavía). Si no, sale 1 y la sesión sigue con su pedido como antes. `{ code, text }`; 2 con argumentos
  * mal escritos. `maquina`, `vivo`, `arbol` y `leer` se pasan en las pruebas.
  */
-async function handoff({ home = os.homedir(), repo, number, folder = process.cwd(), session = null, sid = null, task = null, now = Date.now(), vivo, maquina, arbol, leer } = {}) {
+async function handoff({ home = os.homedir(), repo, number, folder = process.cwd(), session = null, sid = null, task = null, now, vivo, maquina, arbol, leer } = {}) {
   const pedida = limpio(repo, 300);
   const n = Number(number);
   const seguirSin = 'no lo traspasé: seguí vos con tu pedido hasta que quede en verde o encolado';
@@ -706,7 +711,8 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   let m = null;
   try { m = (maquina || (() => maquinaDelCuidador({ home, arnes: tree })))(); } catch { m = null; }
   if (m && m.otra) return { code: 1, text: `el cuidador de pedidos corre en la máquina ${m.designada}, no en ésta: ${seguir}` };
-  if (!alive({ home, now, ...(vivo ? { vivo } : {}) })) return { code: 1, text: `el cuidador de pedidos no corre en esta máquina: ${seguir}` };
+  const ahora = () => (now == null ? Date.now() : now);
+  if (!alive({ home, now: ahora(), ...(vivo ? { vivo } : {}) })) return { code: 1, text: `el cuidador de pedidos no corre en esta máquina: ${seguir}` };
   // mira sólo los repos del arnés: un pedido de otro repo no le llega. La clave se compara sin mayúsculas, y <org>/<repo>
   // vale para uno de Azure DevOps si un solo repo declarado tiene esa organización y ese nombre
   let declarados = null;
@@ -748,21 +754,14 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   // la sesión traspasó desde otra carpeta: se dice cuál quedó, y si no hay copia con la rama del pedido, que no la hay
   const donde = carpeta !== desde ? ` Quedó anotada ${limpio(carpeta, 300)}, la copia que tiene la rama ${limpio(delPedido, 200)} del pedido, no la carpeta desde la que lo traspasaste.`
     : delPedido && enCarpeta !== delPedido ? ` Esta carpeta no está en la rama ${limpio(delPedido, 200)} del pedido y ninguna copia de este repo la tiene: el arreglo iría a una copia nueva de esa rama. Si el pedido salió de otra carpeta, repetí el traspaso con --folder <esa carpeta>.` : '';
+  // la hora es la de escribirlo, no la de empezar: lo que avisó una vuelta mientras se leía el pedido es de antes
   escribirJson(traspasoArchivo(home, clave, n), {
     repo: clave, number: n, folder: carpeta, main: principal, branch: rama ? limpio(rama, 200) : null, session: session ? limpio(session, 80) : null, sid: sid ? limpio(sid, 80) : null,
-    task: task ? limpio(task, 40) : null, at: new Date(now).toISOString(),
+    task: task ? limpio(task, 40) : null, at: new Date(ahora()).toISOString(),
   });
-  // lo ya avisado de este pedido se vuelve a avisar, ahora con el traspaso: la coordinadora lo leyó creyendo que la
-  // sesión seguía
-  const pre = `${clave}#${n}:`;
-  try {
-    const enviados = leerJson(enviadosDe(home));
-    if (enviados && typeof enviados === 'object' && !Array.isArray(enviados)) {
-      if (Object.keys(enviados).some((k) => k.startsWith(pre))) escribirJson(enviadosDe(home), Object.fromEntries(Object.entries(enviados).filter(([k]) => !k.startsWith(pre))));
-    }
-    // y lo entregado de antes no sale al lado del aviso nuevo
-    podarEntregados(home, (k) => k.startsWith(pre));
-  } catch { /* queda lo avisado: el próximo aviso de otra punta lleva el traspaso */ }
+  // lo ya avisado de este pedido lo vuelve a avisar la vuelta siguiente, con el traspaso (`avisar`, en `pass`); lo entregado
+  // de antes no sale al lado del aviso nuevo
+  try { podarEntregados(home, (k) => k.startsWith(`${clave}#${n}:`)); } catch { /* sale el de antes al lado del nuevo */ }
   return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo.${donde} Avisale el número a la coordinadora y terminá.` };
 }
 
