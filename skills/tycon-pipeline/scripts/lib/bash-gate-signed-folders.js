@@ -708,6 +708,23 @@ function graveFueraDelLector({ cmd, cwd, guionesDeShell, porNombre, primeraGrave
   return null;
 }
 
+// las opciones de los programas del arnés que escriben el archivo exacto que se les da: cada opción cuyo valor llega a
+// una escritura, mirada a mano. Las que reciben una carpeta y escriben adentro con un nombre fijo no van
+const OPCIONES_QUE_ESCRIBEN = new Set(['--out', '--output', '--report-out', '--json-out', '--md', '--summary', '--destination',
+  '--card', '--stamp', '--mark', '--rep', '--map', '--artifact', '--target', '--into', '--a', '--log', '--report', '--outside-out']);
+
+/** Lo que `argv` le da a una opción que escribe: la palabra que sigue o lo pegado con `=`. */
+function valoresQueEscriben(argv) {
+  const out = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = String(argv[i]);
+    const m = /^(--[\w-]+)=([\s\S]+)$/.exec(a);
+    if (m && OPCIONES_QUE_ESCRIBEN.has(m[1])) out.push(m[2]);
+    else if (OPCIONES_QUE_ESCRIBEN.has(a) && i + 1 < argv.length) out.push(String(argv[i + 1]));
+  }
+  return out;
+}
+
 // lo que el shell alcanza desde una ruta: con un comodín, lo que expande en el disco (también en una carpeta:
 // `.githook?/pre-commit`, T-1310); con un nombre que no se lee (`$(…)`, comillas invertidas, una variable) en una
 // carpeta escrita a la vista, la carpeta entera: puede ser cualquier archivo de adentro (`scripts/hooks/$(…)`, T-1311)
@@ -1298,4 +1315,4 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber, escapes = /\\[\\/]/.test(S
   return [...out];
 }
 
-module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe, rutasQueElLectorNoVe, rutasNombradasEnTexto, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion };
+module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe, rutasQueElLectorNoVe, rutasNombradasEnTexto, graveFueraDelLector, valoresQueEscriben, rutasAlcanzadas, rutasArmadasDelGuion };
