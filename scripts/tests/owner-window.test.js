@@ -5910,3 +5910,68 @@ test('Exigir_LaPlataformaQueSePasa_JuzgaElArbolConSusReglas (T-1945)', (t) => {
   const sin = firmar({});
   assert.strictEqual(sin.e.codigo === 0, process.platform !== 'win32', sin.e.motivo);
 });
+
+// --- medición de una vez (rama -medir) ---
+{
+// Medición de una vez, en una rama que no se mergea: cuánto tarda en Windows la lectura de procesos de owner-window.js,
+// con la consulta tal cual («antes», sin los módulos cargados por su ruta) y con la de esta rama («después»), con la
+// máquina quieta y con carga. Cada prueba sale roja a propósito con sus números: el registro muestra el mensaje.
+const { spawn } = require('child_process');
+const { performance } = require('perf_hooks');
+
+const IS_WINDOWS = process.platform === 'win32';
+const ow = () => owDelArnes;
+// mide el reloj: el tope de la suite es de pared; se corta antes para que el informe salga siempre
+const DEADLINE = performance.now() + 700000;
+const remaining = () => DEADLINE - performance.now();
+const PREFIX = /^\$ErrorActionPreference='Stop'; \$PSModuleAutoLoadingPreference='None'; Import-Module [^;]+; /;
+
+// «antes»: la misma llamada, con la consulta sin lo que carga los módulos por su ruta
+const before = (cmd, args, o) => {
+  const a = [...args];
+  a[a.length - 1] = String(a[a.length - 1]).replace(PREFIX, '');
+  return spawnSync(cmd, a, o);
+};
+
+function measure(label, fn) {
+  // mide el reloj: mide cuánto espera quien lee los procesos, que es tiempo de pared
+  const t0 = performance.now();
+  let n = null;
+  try { const r = fn(); n = r ? r.length : null; } catch (_) { n = null; }
+  return { label, ms: Math.round(performance.now() - t0), n };
+}
+
+function rounds(title, reps) {
+  const pid = process.pid;
+  const ways = {
+    'click (cercanos + herramientas)': (s) => ow().leerCercanosWindows({ pid, herramientas: true, spawnSync: s }),
+    'ventana (padres + hijos + herramientas)': (s) => ow().leerCercanosWindows({ pid, hijos: true, herramientas: true, spawnSync: s }),
+    'lista entera': (s) => ow().leerArbolWindows({ spawnSync: s }),
+  };
+  const res = {};
+  for (let v = 0; v < reps; v++) {
+    for (const [name, fn] of Object.entries(ways)) {
+      for (const [when, s] of [['antes', before], ['después', spawnSync]]) {
+        if (remaining() < 20000) break;
+        (res[`${name} · ${when}`] = res[`${name} · ${when}`] || []).push(measure(name, () => fn(s)));
+      }
+    }
+  }
+  const out = [`${title} · cpus=${os.cpus().length}`];
+  const fmt = (rs) => { const ms = (rs || []).map((r) => r.ms).sort((a, b) => a - b); return `${(rs || []).map((r) => `${r.ms}${r.n === null ? '✗' : ''}`).join('/')} ms (med ${ms[Math.floor(ms.length / 2)]})`; };
+  for (const name of Object.keys(ways)) out.push(`${name}: antes ${fmt(res[`${name} · antes`])} · después ${fmt(res[`${name} · después`])}`);
+  return out;
+}
+
+test('P1 Windows_LecturaAntesYDespues_Quieta', { skip: !IS_WINDOWS && 'sólo en Windows' }, () => {
+  assert.fail(`\n${rounds('quieta', 3).join('\n')}`);
+});
+
+test('P2 Windows_LecturaAntesYDespues_ConCarga', { skip: !IS_WINDOWS && 'sólo en Windows' }, () => {
+  const busy = [];
+  for (let i = 0; i < os.cpus().length; i++) busy.push(spawn(process.execPath, ['-e', 'for(;;){}'], { stdio: 'ignore', windowsHide: true }));
+  let out;
+  try { out = rounds('con carga', 2); } finally { for (const b of busy) { try { b.kill(); } catch (_) { /* ya terminó */ } } }
+  assert.fail(`\n${out.join('\n')}`);
+});
+}
