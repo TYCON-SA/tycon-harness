@@ -349,9 +349,13 @@ test('ReleaseBack_HookThatDidNotTravel_IsKept', (t) => {
 });
 
 test('ReleaseBack_UpdateFailure_DropsPieces', () => {
-  // la vuelta sola de la versión bajada corre la quita después del aplicador de la versión que quedó, con lo que declaró
+  // las dos vueltas de la versión bajada —la sola y `rollback` a mano— corren la quita después del aplicador de la
+  // versión que quedó, con lo que declaró, y con la vuelta atrás cargada antes de mover los árboles (la vuelta a mano la
+  // mide entera harness-release.test.sh, RB)
   const src = fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'), 'utf8');
-  assert.match(src, /const again = H\.runApplier\(ctx, own\.harness[\s\S]{0,600}?dropUnreported\(state, again[^\n]*declared \}/, 'la vuelta sola no quita lo que agregó la versión que falló');
+  assert.match(src, /function dropUndone\([\s\S]{0,400}?applierReportEnv\(log\)[\s\S]{0,300}?dropUnreported\(state, applied[^\n]*declared \}/, 'la pieza común no quita con lo que declaró el aplicador');
+  assert.match(src, /const again = H\.runApplier\(ctx, own\.harness[^\n]*\n\s*const q = dropUndone\(ctx, state, H, again, [^\n]*rollbackMod: rec\.rollback/, 'la vuelta sola no quita lo que agregó la versión que falló');
+  assert.match(src, /function rollback\(ctx, state, H[\s\S]{0,900}?H\.preloadRecovery\(log\)[\s\S]{0,400}?swapBack\([\s\S]{0,4000}?dropUndone\(ctx, state, H, a, [^\n]*rollbackMod: rec\.rollback[\s\S]{0,400}?H\.recordPieces\(ctx, state, a\.report/, 'la vuelta a mano no quita lo que sumó la versión deshecha');
   const hsrc = fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'harness.js'), 'utf8');
   assert.match(hsrc, /function releaseHelpers[\s\S]{0,300}?applierReportEnv,/, 'release.js no recibe lo que declara el aplicador');
 });
