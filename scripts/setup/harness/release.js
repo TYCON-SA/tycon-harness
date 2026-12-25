@@ -2316,9 +2316,7 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
     if (back.ok) {
       // los enchufes de la versión que quedó; lo que agregó la que falló (un gancho que ya no tiene su archivo) se va
       const again = H.runApplier(ctx, own.harness, { log, snapshotDir: snap && snap.dir });
-      // el informe deja afuera los hooks que el juez no entiende: se quita sólo lo que el aplicador declaró informar
-      const declared = typeof H.applierReportEnv === 'function' ? H.applierReportEnv(log) : null;
-      const q = again && again.ok ? (rec.rollback || require('./rollback.js')).dropUnreported(state, again, { home: ctx.home, env: ctx.env, tree: own.harness, log, version: previousSrc.version, declared }) : null;
+      const q = dropUndone(ctx, state, H, again, { tree: own.harness, version: previousSrc.version, log, rollbackMod: rec.rollback });
       if (log && !q) log(`update: el aplicador de ${previousSrc.version} no salió bien en la vuelta: no quité lo que agregó ${t.version}`);
       if (log && q && !q.ok) log(`update: la vuelta no pudo quitar lo que agregó ${t.version}: ${q.lines.join(' · ')}`);
     }
@@ -2350,6 +2348,20 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
   return { status: 'applied', code: 0, lines: [`arnés ${before} → ${t.version}`, ...holdLines, ...(a.readNotes || []), ...tp.notes, ...teamLines, ...(sw.kept || []), ...moved.lines, ...packLines], from: before, to: t.version, backup: snap && snap.dir ? snap.dir : null, dataNotice, applier: a, bmadNotes: bv.notes || [] };
 }
 
+/**
+ * Después de una vuelta atrás (la sola, por una salud roja, y la de `rollback`), con el aplicador de la versión que quedó
+ * ya corrido (`applied`): lo registrado que esa versión ya no trae —lo que sumó la deshecha, como un gancho cuyo archivo
+ * ya no está— se quita de la máquina y del registro. Sólo lo registrado: los ganchos propios de la persona no están en el
+ * registro y no se tocan. El informe deja afuera los hooks que el juez no entiende: se quita sólo lo que el aplicador
+ * declaró informar. Con el aplicador en error no se sabe qué es de quién: no se quita nada (`null`).
+ * `rollbackMod`: el rollback.js cargado antes de mover los árboles (el de después del cambio puede ser de otra versión).
+ */
+function dropUndone(ctx, state, H, applied, { tree, version, log = null, rollbackMod = null } = {}) {
+  if (!applied || !applied.ok) return null;
+  const declared = typeof H.applierReportEnv === 'function' ? H.applierReportEnv(log) : null;
+  return (rollbackMod || require('./rollback.js')).dropUnreported(state, applied, { home: ctx.home, env: ctx.env, tree, log, version, declared });
+}
+
 /** `rollback` en release: el cambio al revés, los enchufes, la salud; sin previous/, dice `install --version`. */
 function rollback(ctx, state, H, { log = null } = {}) {
   const own = TH.ownPathsOf(ctx);
@@ -2357,6 +2369,10 @@ function rollback(ctx, state, H, { log = null } = {}) {
   if (!exists(own.previous)) return { ok: false, lines: [`harness.js rollback: no hay versión anterior en ${own.previous}; para volver a un número publicado: harness.js install --version <n>`] };
   const prevManifest = readManifest(own.previous);
   const undone = src.version;
+  // la vuelta atrás que quita lo que sumó la deshecha es la de esta versión, cargada ANTES de mover los árboles: después,
+  // la misma ruta es la de la versión que vuelve, que puede no traerla
+  const rec = typeof H.preloadRecovery === 'function' ? H.preloadRecovery(log) : {};
+  if (log && !rec.rollback) log('rollback: no pude cargar la vuelta atrás antes del cambio: la quita de lo que sumó la versión deshecha usa la de la versión que vuelve');
   const snap = H.takeSnapshot(ctx, own.harness, { reason: 'before-rollback', from: undone, to: prevManifest ? prevManifest.version : null, log, force: true, state });
   const back = swapBack(ctx, { log, reason: 'rollback' });
   if (!back.ok) { H.finishSnapshot(ctx, snap, log, { outcome: 'failed' }); return { ok: false, lines: [`harness.js rollback: ${back.reason}`] }; }
@@ -2375,6 +2391,11 @@ function rollback(ctx, state, H, { log = null } = {}) {
   let healthy = false;
   if (!a.ok) lines.push(`el aplicador falló (${a.reason}): harness.js doctor lo detalla`);
   else {
+    // lo que sumó la deshecha y la que quedó ya no trae (un gancho sin su archivo) se va, como en la vuelta sola
+    // los árboles ya cambiaron y el estado no se grabó: una quita que tira no corta la vuelta, se dice
+    let q = null;
+    try { q = dropUndone(ctx, state, H, a, { tree: own.harness, version: state.version.number, log, rollbackMod: rec.rollback }); } catch (e) { q = { ok: false, lines: [`la quita tiró (${e && e.message ? e.message : e})`] }; }
+    if (q && !q.ok) lines.push(`no pude quitar todo lo que sumó ${undone} (${q.lines.join(' · ')}): harness.js doctor lo detalla`);
     H.recordPieces(ctx, state, a.report, a.shared);
     const h = H.runHealth(ctx, state, { report: a.report, applierOut: a.out, log });
     if (h.ok) { markHealth(state); healthy = true; } else lines.push(`la comprobación de salud no pasó (${h.failures[0]}): harness.js doctor lo detalla`);
