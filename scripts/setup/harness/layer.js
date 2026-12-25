@@ -723,8 +723,82 @@ if (require.main === module) {
   process.exit(code);
 }
 
+// ── lo que quedó en una máquina que olvidó la capa ───────────────────────────────────────────────
+/** Los archivos que sigue un commit del árbol: Map ruta → id del blob. */
+const trackedBlobs = (dir, commit) => new Map([...readTree(dir, commit)].map(([p, e]) => [p, e.blob]));
+const isBlob = (buf, id) => gitBlobId(buf, id) === id;
+
+/**
+ * El manifiesto que dejó la capa: `{ ok, files, problem }`. Que no esté es `files: null` (la máquina nunca la tuvo);
+ * cualquier otra cosa —JSON roto, sin «files», una ruta que sale del árbol— es un problema que se dice, nunca «no hay».
+ */
+function readForgotten(file) {
+  const broken = (why) => ({ ok: false, files: null, problem: `el manifiesto de la capa interna no se puede leer: ${file} (${why})` });
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    return e.code === 'ENOENT' ? { ok: true, files: null, problem: null } : broken(e.code || e.message);
+  }
+  let data;
+  try { data = JSON.parse(text); } catch (e) { return broken(e.message); }
+  if (!data || !Array.isArray(data.files)) return broken('no trae «files»');
+  const bad = data.files.find((f) => !isSafeLayerPath(f && f.path));
+  if (bad !== undefined) return broken(`trae una ruta que sale del árbol: ${JSON.stringify(bad && bad.path !== undefined ? bad.path : bad)}`);
+  return { ok: true, files: data.files.filter((f) => f.kind === 'add' || f.kind === 'overwrite'), problem: null };
+}
+
+/** El contenido de un archivo del árbol; `null` si no está; `undefined` si no es un archivo común. */
+function contentOf(tree, rel) {
+  const file = path.join(tree, ...rel.split('/'));
+  try {
+    return fs.lstatSync(file).isFile() ? fs.readFileSync(file) : undefined;
+  } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+    throw e;
+  }
+}
+
+/**
+ * Lo que la capa dejó en el árbol y sigue como lo dejó: `{ adds, overwrites }`, dos listas de rutas. No cuentan lo que la
+ * persona editó, lo que no está, ni lo que el commit instalado ya sigue con ese mismo contenido (es del público).
+ * Tira si no se pudo leer el árbol.
+ */
+function leftovers(tree, files) {
+  const out = { adds: [], overwrites: [] };
+  if (!files || !files.length) return out;
+  const published = trackedBlobs(tree, 'HEAD');
+  for (const f of files) {
+    const buf = contentOf(tree, f.path);
+    if (!buf || sha256(buf) !== f.sha256) continue;
+    const blob = published.get(f.path);
+    if (blob && isBlob(buf, blob)) continue;
+    (f.kind === 'add' ? out.adds : out.overwrites).push(f.path);
+  }
+  out.adds.sort(); out.overwrites.sort();
+  return out;
+}
+
+/**
+ * Los agregados de la capa que la persona editó y que `commit` SIGUE: ir a ese commit los pisaría sin avisar. Uno que el
+ * commit instalado ya sigue no cuenta (dejó de ser de la capa: git lo cuida solo), ni uno que ya tiene el contenido de
+ * `commit`. Tira si no se pudo leer el árbol.
+ */
+function editedAdds(tree, files, commit) {
+  const adds = (files || []).filter((f) => f.kind === 'add');
+  if (!adds.length) return [];
+  const now = trackedBlobs(tree, 'HEAD');
+  const next = trackedBlobs(tree, commit);
+  return adds.filter((f) => {
+    const blob = next.get(f.path);
+    if (!blob || now.has(f.path)) return false;
+    const buf = contentOf(tree, f.path);
+    if (buf === null) return false;                     // no está: no hay nada que perder
+    return buf === undefined || (sha256(buf) !== f.sha256 && !isBlob(buf, blob));
+  }).map((f) => f.path).sort();
+}
+
 module.exports = {
   SCHEMA, SOURCE_NAME, MODE_SYMLINK, MODE_SUBMODULE, BLOCK_BEGIN, BLOCK_END, NO_TRANSFORMED, DEFAULT_LISTS,
   computeLayer, serializeList, applyLayer, verifyLayer, outsideMatcher, copyOnlyPatterns,
   readTree, readPublicVersion, loadPatterns, patternRegex, matcher, gitBlobId, excludeLines, isSafeLayerPath, cli, LayerError,
+  readManifest: readForgotten, leftovers, editedAdds,
 };

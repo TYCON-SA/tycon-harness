@@ -20,18 +20,9 @@
 //   team-config [--no-open] [--team-clone <c>] [--operations-clone <c>]   (la página local, de sólo lectura, de la
 //                                configuración de la organización; harness/team-config.js)
 //   relocate [--check]           (muda a mano lo registrado por el nombre viejo del lugar; harness/relocate.js)
-//   layer [--check] [--list] [--json] [--public <copia>] [--harness-clone <clon>]   (la capa privada, sólo
-//                                leyendo; harness/layer.js) · install --harness-clone <clon> (de dónde se lee la capa)
 //
-// En una máquina con fuentes `layer`, `doctor` prueba sin escribir que público + capa =
-// interno (`layerFacts`: cada archivo del commit de la capa en el árbol con su contenido, lo que no viene de ninguna
-// fuente, la compatibilidad por la lista de transformados de version.json y por lo que el interno publica, el clon de
-// lectura, el árbol gestionado y la capa al mínimo). Las líneas van aparte de las del lugar. Sin fuentes `layer`, doctor es el de siempre.
-// En `source: public` con fuentes `layer`, `update` trae también `main` del interno a su clon de lectura (--bare,
-// ~/.tycon/state/harness/sources/internal, con --reference al clon de la persona), elige el commit de la capa
-// por compatibilidad (`pickLayerCommit`) y mueve las dos fuentes o ninguna; con el público al día mueve «sólo la capa».
-// Los topes de red valen para las dos juntas. `install --harness-clone <clon>` sobre una copia pública arma esa fuente y
-// apila la capa antes del aplicador. Sin fuentes `layer`, update e install no cambian.
+// La capa interna (lo que una máquina del equipo apilaba sobre la copia pública) ya no existe. Una máquina que la tenía
+// registrada la olvida sin borrar nada (`forgetLayer`) y `doctor` nombra lo que quedó: harness/layer.js.
 //
 // Salidas: 0 bien · 1 falta un requisito (install) o la actualización no quedó sana · 2 uso, o un estado que no sirve ·
 // 3 no instalado, otra sesión, o «hay versión nueva» (update --check). `startup` sale 0 siempre: una sesión nunca se
@@ -110,7 +101,7 @@ const APPLIER_TIMEOUT_MS = 15 * 60 * 1000;
 
 // La tabla cerrada: subcomando → opciones (flag | value) y, si acepta, los valores sueltos (positional).
 const COMMANDS = {
-  install:   { opts: { '--channel': 'value', '--local': 'value', '--from-existing': 'flag', '--source': 'value', '--dry-run': 'flag', '--yes': 'flag', '--profile': 'value', '--integrations': 'value', '--packs': 'value', '--harness-clone': 'value', '--version': 'value', '--repo': 'value', '--tool': 'list', '--team': 'value', '--defaults': 'flag' }, help: 'primera instalación desde un clon: pregunta lo que no puede decidir solo (con terminal), muestra el plan y pide conformidad (--dry-run sólo lo muestra; --yes lo acepta sin terminal pero no elige; --defaults contesta solo lo que nadie fijó —instalación mínima, ninguna integración, sin paquete— y, con la versión bajada, muestra el plan corto de cinco renglones; lo fijado por opción, variable, archivo o perfil del equipo gana; --profile minimal|full elige cuánto se instala; --integrations <lista|none> y --packs all|none|<a,b> contestan las otras dos preguntas; --harness-clone <clon> dice de qué clon interno se lee la capa privada); después enlace, estado, copia fija de arranque, línea de arranque, @import, aplicador. --version <número|latest> (story 8.23, tanda B): en una máquina SIN arnés, baja esa versión publicada de GitHub como archivos verificados a ~/.tycon/harness, sin git (--repo <org/nombre> si el árbol no declara el repo). --tool claude|codex (repetible; story 8.23, tanda C): qué herramientas enchufar; sin la opción, las que detecta en la máquina (el plan las nombra). --team <org>/<repo> (story 8.25): baja también la capa del equipo —el perfil y la llave del buzón— de ese repo privado, con el mismo permiso, y la apila sobre la versión bajada; el estado la recuerda y update la lleva a cada versión nueva' },
+  install:   { opts: { '--channel': 'value', '--local': 'value', '--from-existing': 'flag', '--source': 'value', '--dry-run': 'flag', '--yes': 'flag', '--profile': 'value', '--integrations': 'value', '--packs': 'value', '--harness-clone': 'value', '--version': 'value', '--repo': 'value', '--tool': 'list', '--team': 'value', '--defaults': 'flag' }, help: 'primera instalación desde un clon: pregunta lo que no puede decidir solo (con terminal), muestra el plan y pide conformidad (--dry-run sólo lo muestra; --yes lo acepta sin terminal pero no elige; --defaults contesta solo lo que nadie fijó —instalación mínima, ninguna integración, sin paquete— y, con la versión bajada, muestra el plan corto de cinco renglones; lo fijado por opción, variable, archivo o perfil del equipo gana; --profile minimal|full elige cuánto se instala; --integrations <lista|none> y --packs all|none|<a,b> contestan las otras dos preguntas); después enlace, estado, copia fija de arranque, línea de arranque, @import, aplicador. --version <número|latest> (story 8.23, tanda B): en una máquina SIN arnés, baja esa versión publicada de GitHub como archivos verificados a ~/.tycon/harness, sin git (--repo <org/nombre> si el árbol no declara el repo). --tool claude|codex (repetible; story 8.23, tanda C): qué herramientas enchufar; sin la opción, las que detecta en la máquina (el plan las nombra). --team <org>/<repo> (story 8.25): baja también la capa del equipo —el perfil y la llave del buzón— de ese repo privado, con el mismo permiso, y la apila sobre la versión bajada; el estado la recuerda y update la lleva a cada versión nueva' },
   // `freeAfter: 2`: después del verbo y la clave, un valor suelto (`config set paths.maintained <ruta>`);
   // el secreto no va por ahí (cmdConfig lo rechaza con el motivo)
   // las claves de la tabla salen de github-auth.js (KEYS): una clave que cmdConfig acepta y la tabla no, se rechaza antes de llegar
@@ -133,8 +124,8 @@ const COMMANDS = {
   // lo que corre el paquete de npm después de bajar este árbol (scripts/setup/harness/npx.js): las opciones de `install` y
   // `--audience`, en las dos formas (`--opción valor` y `--opción=valor`); no declara opciones: npx.js las separa y el resto
   // pasa a `install` tal cual, que es quien las valida (`passthrough`: `parse` entrega los argumentos sin mirarlos)
-  npx:       { opts: {}, passthrough: true, help: 'lo que sigue a la bajada de `npx @tyconsa/harness@latest` (el paquete baja este árbol y lo corre con el commit en TYCON_NPX_COMMIT): revisa los requisitos (Node, tar; bash y python3, o pwsh 7 en Windows) y que haya Claude Code o Codex, y dice lo que falta sin instalar nada; sin preguntas, es para mí (--team <repo> para sumarte a un equipo, --audience team|org para elegir, org da de alta tu organización), con la instalación mínima, ninguna conexión opcional y sin paquete; después corre install --version latest --defaults de este árbol: muestra un plan de cinco renglones y pregunta una sola vez «¿Instalo? [s/N]». Con el arnés ya instalado no lo reinstala: dice si está al día, o pregunta «¿Actualizo? [s/N]» y corre el update de este árbol. Sin nadie delante, --yes acepta el plan. Sale 0 bien o nada que hacer, 1 si falta algo, 2 por un uso mal hecho o una confirmación pendiente' },
   layer:     { opts: { '--check': 'flag', '--list': 'flag', '--json': 'flag', '--public': 'value', '--harness-clone': 'value' }, help: 'la capa privada, sólo leyendo: qué agregó, qué pisó, qué está editado a mano (--check sale 0 si está entera, 1 si falta o sobra algo, 3 si no hay capa; --list nombra cada archivo; --public <copia> y --harness-clone <clon> calculan contra esa copia y ese clon sin tocar el estado)' },
+  npx:       { opts: {}, passthrough: true, help: 'lo que sigue a la bajada de `npx @tyconsa/harness@latest` (el paquete baja este árbol y lo corre con el commit en TYCON_NPX_COMMIT): revisa los requisitos (Node, tar; bash y python3, o pwsh 7 en Windows) y que haya Claude Code o Codex, y dice lo que falta sin instalar nada; sin preguntas, es para mí (--team <repo> para sumarte a un equipo, --audience team|org para elegir, org da de alta tu organización), con la instalación mínima, ninguna conexión opcional y sin paquete; después corre install --version latest --defaults de este árbol: muestra un plan de cinco renglones y pregunta una sola vez «¿Instalo? [s/N]». Con el arnés ya instalado no lo reinstala: dice si está al día, o pregunta «¿Actualizo? [s/N]» y corre el update de este árbol. Sin nadie delante, --yes acepta el plan. Sale 0 bien o nada que hacer, 1 si falta algo, 2 por un uso mal hecho o una confirmación pendiente' },
   // `extraPositional`: el id de la firma lo valida el catálogo, no la tabla
   sign:      { opts: { '--reason': 'value', '--request': 'value', '--commit': 'flag', '--target': 'value', '--ordered-by': 'value', '--session': 'value', '--seal': 'text', '--text': 'text' }, extraPositional: () => true, help: 'firma un id del catálogo (guides/owner-signatures.md) en tu terminal y lo anota en el registro común de firmas; una excepción (nivel 2) o más pide --reason, y el nivel es el mayor entre el catálogo y lo que sube el perfil del equipo (approvals.levels). La emergencia, la única salida de un freno: `sign emergency --reason "<por qué>" --request <número>` deja pasar una vez el comando que frenó el freno con ese número (la terminal lo muestra antes de firmar); `--commit` en vez de --request deja pasar el próximo commit de este repo. Los dos valen 30 minutos y una sola vez. --target dice sobre qué, --ordered-by quién la pidió. La constancia de Codex: `sign acknowledge --session <sesión> --seal <sello> --text <texto>` contesta en tu terminal lo que te mostró esa sesión de Codex y la anota en el registro de aprobaciones (no en el común); vale 30 minutos y una sola vez. El modo de trabajo de lo que encarga una sesión de Codex: `sign work-mode --session <sesión> --seal <sello>` lista los modos y anota el número que elegís (apagado hasta que salgan los modos). Sale 0 firmó, 1 no firmó o el registro no escribió, 2 uso mal hecho o sin terminal' },
 };
@@ -216,14 +207,6 @@ function sameTextIgnoringEol(a, b) {
 }
 const sha7 = (s) => (s ? String(s).slice(0, 7) : '—');
 const nowIso = () => new Date().toISOString();
-// El tope de red de `update` es del comando ENTERO: se cuenta desde que arrancó el proceso
-// (con el arranque de node), y la última salida a la red deja medio segundo para cerrar (grabar el estado y salir).
-// Si cada fuente contara desde que empieza `doUpdate`, en segundos enteros, el total pasaría de 15 s.
-const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
-const UPDATE_WRAPUP_MS = 500;
-/** Desde cuándo corre el tope de `update`: el arranque del proceso; si el proceso es más viejo que el tope entero (quien
- *  carga harness.js como módulo y lo llama varias veces, como las pruebas), desde ahora. */
-const commandClockStart = (env) => (Date.now() - PROCESS_STARTED_AT < mod('sources').budgetOf(null, env) * 1000 ? PROCESS_STARTED_AT : Date.now());
 const linkPath = (home) => path.join(mod('tycon-home').claudeDir(home), LINK_NAME);
 const settingsPath = (ctx) => ctx.env.TYCON_SETTINGS_PATH || path.join(ctx.home, '.claude', 'settings.json');
 const claudeMdPath = (ctx) => ctx.env.CLAUDE_MD_PATH || path.join(ctx.home, '.claude', 'CLAUDE.md');
@@ -983,6 +966,7 @@ function ownPlan(ctx, tree, existing, { pinned = null, notes = [] } = {}) {
     const probeNotes = [], probeBlind = [];
     if (redetectSources(probe, SRC.detect({ tree, home: ctx.home, env: ctx.env }), tree, probeNotes, probeBlind)) stateAction = 'update';
     if (probeBlind.length) notes.push(...probeNotes.filter((n) => /^no pude mirar la fuente/.test(n)));
+    if (forgetLayer(probe)) stateAction = 'update';
     if (pinned && (existing.sources || []).some((s) => s && s.name === pinned.name && s.url !== pinned.url)) stateAction = 'update';
   }
   const policy = ctx.opts.channel ? policyOf(ctx, tree) : null;
@@ -1478,8 +1462,8 @@ function takeSnapshot(ctx, tree, { reason, from = null, to = null, log = null, f
 function currentSources(ctx, state) {
   const out = {};
   for (const s of (state && state.sources) || []) {
-    // la capa: su commit es el del estado (el HEAD de un clon de lectura --bare no dice nada)
-    const h = mod('state').kindOf(s) === 'layer' ? (s.commit || null) : (s && s.dir ? mod('sources').head(s.dir, { env: ctx.env }) : null);
+    if (mod('state').kindOf(s) === 'layer') continue;   // la capa interna de antes no es un árbol: no hay a qué volver
+    const h = s && s.dir ? mod('sources').head(s.dir, { env: ctx.env }) : null;
     if (h && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(h)) out[s.name] = h;
   }
   return Object.keys(out).length ? out : null;
@@ -2079,9 +2063,7 @@ function redetectSources(state, detected, tree, notes, blind = []) {
   const now = new Set(detected.map((s) => s.name));
   for (const old of [...(state.sources || [])]) {
     if (!old || now.has(old.name)) continue;
-    // una fuente de capa no es un clon que `detect` vea: su clon de lectura es del mecanismo y, si falta,
-    // se vuelve a armar. Nunca se saca de acá
-    if (mod('state').kindOf(old) === 'layer') continue;
+    if (mod('state').kindOf(old) === 'layer') continue;   // la saca forgetLayer, con su línea
     let at = null;
     if (old.dir) {
       try { at = fs.realpathSync(old.dir); } catch (e) {
@@ -2190,25 +2172,7 @@ function cmdInstall(ctx) {
   const fromExisting = Boolean(ctx.opts['from-existing']);
   let tree = ctx.opts.local ? real(ctx.opts.local) : ctx.tree;
   if (ctx.opts.local && !isHarnessClone(tree)) return { code: 2, lines: [`harness.js install: ${ctx.opts.local} no es un clon del arnés (sin scripts/install-tycon-hooks.sh)`] };
-  // `--harness-clone`: de qué clon interno se lee la capa privada. Se valida antes de escribir nada.
-  // La capa se apila sólo en una máquina que instala desde la copia pública; en `source: internal` (la de hoy) el árbol
-  // ya es el clon interno y no hay capa: se dice, y la instalación sigue como siempre.
-  const cloneNote = [];
-  let layerWanted = null;   // sobre una copia pública: { reference } — de qué clon interno se lee la capa
-  if (ctx.opts['harness-clone'] !== undefined) {
-    const hc = real(ctx.opts['harness-clone']);
-    if (!hc || !isHarnessClone(hc) || !mod('sources').isRepo(hc, { env: ctx.env })) return { code: 2, lines: [`harness.js install: --harness-clone ${ctx.opts['harness-clone']} no es un clon de git del arnés (sin scripts/install-tycon-hooks.sh)`] };
-    if (fromExisting) return { code: 2, lines: ['harness.js install: --harness-clone no va con --from-existing (esa ejecución no instala nada)'] };
-    // sobre una copia pública la máquina queda en `source: public` con la fuente `internal` (la capa): su clon de lectura
-    // (--bare, con --reference a ése, que no se toca) se arma, se elige el commit y la capa se apila antes del
-    // aplicador. Si la capa no se puede preparar, no se instala nada (no se instala a medias, sin la capa pedida)
-    if (mod('sources').publicRemotes(tree) !== null) {
-      layerWanted = { reference: hc };
-      cloneNote.push(`capa privada: se lee de ${hc} (clon de lectura ${path.join(mod('state').paths(ctx.home).sourcesDir, mod('state').LAYER_SOURCE)}, --bare con --reference a tu clon, que no se toca) y se apila sobre la copia pública`);
-    } else {
-      cloneNote.push(`capa privada: --harness-clone ${hc} queda sin efecto en esta máquina, que instala desde el clon interno (source: internal), que ya lo trae todo; la capa se apila al instalar desde la copia pública. Para calcularla sin tocar nada: harness.js layer --public <copia> --harness-clone ${hc}`);
-    }
-  }
+  if (ctx.opts['harness-clone'] !== undefined) return { code: 2, lines: ['harness.js install: la capa interna ya no existe en el arnés: --harness-clone no hace nada; instalá sin esa opción. No escribí nada'] };
   if (fromExisting) {
     // sobre un clon y un enlace que ya están: el árbol es el que apunta el enlace (si es un clon válido), si no, éste
     const linked = PLACE.resolvePlace({ home: ctx.home }).dir;   // el lugar, o el nombre viejo
@@ -2226,27 +2190,8 @@ function cmdInstall(ctx) {
   }
   const read = loadState(ctx);
   if (read.status !== 'ok' && read.status !== 'missing') return { code: S.fail(read, { home: ctx.home }).code, lines: [S.fail(read, { home: ctx.home }).line] };
-  // la capa que la máquina YA tiene: sin --harness-clone,
-  // install no la suelta. Si el árbol es otro (--local) o falta su clon de lectura, se vuelve a preparar como con
-  // --harness-clone, desde la misma fuente; si no se puede, no se instala nada (como con --harness-clone). Sobre un clon
-  // interno (no una copia pública) la capa no tiene dónde ir: sale del estado y se dice (más abajo)
-  let layerDropNote = null;
-  if (layerWanted === null && ctx.opts['harness-clone'] === undefined && !fromExisting && read.status === 'ok' && read.state.source === 'public') {
-    const had = S.layerSources(read.state).find((s) => s.name === S.LAYER_SOURCE);
-    if (had) {
-      const moved = real(read.state.tree) !== tree;
-      const noClone = !SRC.isBare(had.dir, { env: ctx.env });
-      if (SRC.publicRemotes(tree) === null) {
-        if (moved) layerDropNote = `capa privada: ${tree} es un clon interno, que ya lo trae todo (source: internal): la fuente ${had.name} sale del estado y la capa no se apila acá`;
-      } else if (moved || noClone) {
-        layerWanted = { reference: had.reference || null, implicit: true };
-        cloneNote.push(`capa privada: ${moved ? `el árbol cambia a ${tree}` : `falta su clon de lectura (${had.dir})`} — se vuelve a preparar desde la fuente ${had.name} del estado (${had.reference || had.url}), sin --harness-clone`);
-      }
-    }
-  }
-
   // lo que se decide ANTES de escribir nada
-  const early = [...cloneNote];
+  const early = [];
   if (ctx.opts.channel && !['latest', 'stable'].includes(ctx.opts.channel)) return { code: 2, lines: [`harness.js install: canal «${ctx.opts.channel}»: tiene que ser latest o stable`] };
   // `--source <url>` re-fija la fuente cuyo `origin` ES esa URL: sin esto pisaría siempre la del arnés, y seguir el
   // consejo de `update` para agent-skills dejaría las dos fuentes en rojo. Una URL que no es el origin de ninguna no se fija
@@ -2329,20 +2274,19 @@ function cmdInstall(ctx) {
     if (!planned.ok) return { code: planned.code, lines: planned.lines };
     const PL = mod('plan');
     const was = planned.existing;
-    // con la capa pedida sobre una copia pública siempre hay algo que hacer: sumarla (o re-apilarla) es parte de install
     // con una herramienta que todavía no está enchufada hay algo que hacer, aunque el plan del aplicador no escriba nada
     const sameTools = Boolean(was) && mod('tools').same(tc.tools, mod('tools').plugged(was, { home: ctx.home, env: ctx.env }));
-    quiet = PL.nothingToWrite(planned.plan) && !planned.notes.length && Boolean(was && was.last_health) && real(was.tree) === tree && !layerWanted && sameTools;
+    quiet = PL.nothingToWrite(planned.plan) && !planned.notes.length && Boolean(was && was.last_health) && real(was.tree) === tree && sameTools;
     const profileLine = [PR.label(planned.profile, { viaOption, via: profileVia }), ...asked.head, tc.line];
     if (ctx.opts['dry-run']) {
-      if (quiet) return { code: 0, lines: [`arnés ya instalado en modo ${was.mode} · ${tree}`, ...profileLine, 'sin cambios: no hay nada que escribir', ...(asked.hint ? [asked.hint] : []), ...cloneNote] };
-      return { code: 0, lines: [...planHead(was, tree, planned.notes, profileLine), ...PL.describe(planned.plan), ...dryRunNotes, ...cloneNote] };
+      if (quiet) return { code: 0, lines: [`arnés ya instalado en modo ${was.mode} · ${tree}`, ...profileLine, 'sin cambios: no hay nada que escribir', ...(asked.hint ? [asked.hint] : [])] };
+      return { code: 0, lines: [...planHead(was, tree, planned.notes, profileLine), ...PL.describe(planned.plan), ...dryRunNotes] };
     }
     if (!quiet && !ctx.opts.yes) {
       const shown = [...planHead(was, tree, planned.notes, profileLine), ...PL.describe(planned.plan)];
       const P = mod('prompt');
       // el remedio, con las opciones que vinieron (si no, copiarlo tal cual podría volver a salir 2: «elegí el perfil»)
-      const keep = ['profile', 'integrations', 'packs', 'channel', 'local', 'source', 'harness-clone'].filter((k) => ctx.opts[k] !== undefined && !(k === 'profile' && asked.profileVia)).map((k) => `--${k} ${ctx.opts[k]}`);
+      const keep = ['profile', 'integrations', 'packs', 'channel', 'local', 'source'].filter((k) => ctx.opts[k] !== undefined && !(k === 'profile' && asked.profileVia)).map((k) => `--${k} ${ctx.opts[k]}`);
       if (!P.isTerminal()) return { code: 2, lines: [...shown, `harness.js install: sin \`--yes\` y sin terminal no escribo nada: harness.js install ${[...keep, '--yes'].join(' ')}`] };
       process.stdout.write(`${shown.join('\n')}\n`);
       // una entrada que se terminó en una de las preguntas es un «no» también acá: una terminal no vuelve a contestar
@@ -2362,6 +2306,8 @@ function cmdInstall(ctx) {
     const current = loadState(ctx);
     const existing = current.status === 'ok' ? current.state : null;
     let state = existing;
+    const gone = existing ? forgetLayer(existing) : null;
+    if (gone) { notes.push(gone); pieces.push('state'); }
     // la copia ANTES de tocar nada, ya con la conformidad y bajo el candado: la primera
     // `install` es «cómo estaba la máquina antes del arnés» y no rota. Sin nada que escribir no se toma
     const R0 = mod('report');
@@ -2377,26 +2323,7 @@ function cmdInstall(ctx) {
       const prof0 = profileOf(ctx, tree);
       if (prof0.ok) state.profile = { value: prof0.value, origin: prof0.origin };
       S.write(ctx.home, state);
-      return { code: 0, lines: [`arnés ya instalado en modo ${state.mode} · ${tree}`, ...R.installSummary({ version: state.version.number, channel: state.channel, apply: policy0.apply, changed: false, baseline: installBaseline(ctx), profile: PR.label(prof0), configLines: asked.head, notes: [...(asked.hint ? [asked.hint] : []), ...cloneNote] })] };
-    }
-
-    // (a0) la capa pedida: antes de escribir nada en la máquina, el clon de lectura, la fuente y
-    // el commit de la capa. Si no se puede (sin acceso al interno, sin commit compatible), no se instala nada
-    let layerPrep = null;
-    if (layerWanted) {
-      const SS = mod('state');
-      const had = existing ? SS.layerSources(existing).find((s) => s.name === SS.LAYER_SOURCE) : null;
-      const src = had ? Object.assign({}, had, { reference: layerWanted.reference || had.reference || null })
-        : { name: SS.LAYER_SOURCE, kind: 'layer', url: SRC.origin(layerWanted.reference, { env: ctx.env }) || layerWanted.reference, ref: SRC.MAIN_REF, rewrites: false,
-          dir: path.join(SS.paths(ctx.home).sourcesDir, SS.LAYER_SOURCE), reference: layerWanted.reference, commit: null, previous: null };
-      // sin el interno, el motivo es de install, no «la actualización pública espera» de update
-      const pick = pickLayerCommit(ctx, src, { publicDir: tree, publicCommit: 'HEAD', waiting: null });
-      if (pick.status !== 'ok') {
-        finishSnapshot(ctx, snap, (l) => R0.log(ctx.home, `install: ${l}`), { outcome: 'failed' });
-        const again = layerWanted.implicit ? 'harness.js install' : `harness.js install --harness-clone ${layerWanted.reference}`;
-        return { code: 1, lines: [`harness.js install: la capa privada no se pudo preparar — ${pick.reason}. No instalé nada: la máquina sigue como estaba; cuando ${pick.status === 'unknown' ? 'haya acceso al repo interno' : 'haya un commit de la capa compatible'}, ${again}`] };
-      }
-      layerPrep = { src, pick };
+      return { code: 0, lines: [`arnés ya instalado en modo ${state.mode} · ${tree}`, ...R.installSummary({ version: state.version.number, channel: state.channel, apply: policy0.apply, changed: false, baseline: installBaseline(ctx), profile: PR.label(prof0), configLines: asked.head, notes: asked.hint ? [asked.hint] : [] })] };
     }
 
     // (a) el enlace
@@ -2437,10 +2364,7 @@ function cmdInstall(ctx) {
       pieces.push('state');
     } else if (real(state.tree) !== tree && !fromExisting) {
       // se vuelve a instalar desde otro clon: el estado apunta al nuevo
-      // la capa no se suelta en silencio: sobre otra copia pública vuelve con (b2), apilada en el árbol nuevo; sobre
-      // un clon interno no tiene dónde ir, y se dice
       state.tree = tree; state.sources = sources; state.mode = 'managed'; state.tree_before = null;
-      if (layerDropNote) { state.source = 'internal'; state.layer = null; notes.push(layerDropNote); }
       state.version.number = versionNumber(ctx, state);
       pieces.push('state');
     } else if (real(state.tree) === tree && redetectSources(state, sources, tree, notes, blind)) {
@@ -2460,21 +2384,6 @@ function cmdInstall(ctx) {
     // el canal del estado es el de la política, y lo que es del repo público queda marcado
     if (ctx.opts.channel && state.channel !== policy.channel && !pieces.includes('state')) pieces.push('state');
     applyPolicy(ctx, state, policy);
-
-    // (b2) la capa: la máquina instala desde la copia pública, con la fuente `internal` apilada encima
-    if (layerPrep) {
-      const SS = mod('state');
-      state.source = 'public';
-      state.sources = state.sources.filter((s) => SS.kindOf(s) !== 'layer').concat([layerPrep.src]);
-      const st = stackLayer(ctx, state, layerPrep.src, layerPrep.pick.result);
-      if (!st.ok) {
-        finishSnapshot(ctx, snap, (l) => R0.log(ctx.home, `install: ${l}`), { outcome: 'failed' });
-        return { code: 1, lines: [`harness.js install: ${st.reason}. No corrí el aplicador`] };
-      }
-      recordLayer(ctx, state, layerPrep.src, layerPrep.pick, st.manifest);
-      pieces.push('layer');
-      notes.push(`capa privada en ${sha7(layerPrep.pick.commit)} (de ${layerPrep.src.reference})${layerPrep.pick.note ? ` · ${layerPrep.pick.note}` : ''}`);
-    }
 
     // (c) la copia fija de arranque
     if (copyBootstrap(ctx, tree, state)) pieces.push('bootstrap');
@@ -2640,9 +2549,6 @@ function holdText(state) {
 /** El nombre de una versión para los mensajes, `failed` y `hold`: el número (que sale del arnés) más el agent-skills,
  *  así una actualización sólo de agent-skills no se lee «X → X». */
 function versionLabel(ctx, state) {
-  // con capa: el número del público y el commit de la capa, así «sólo la capa» no se lee «X → X»
-  const lay = mod('state').layerSources(state)[0];
-  if (lay && state.source === 'public') return `${versionNumber(ctx, state)} · capa ${sha7(lay.commit) || '—'}`;
   const n = versionNumber(ctx, state);
   const as = (state.sources || []).find((s) => s && s.name === 'agent_skills');
   const h = as && as.dir ? mod('sources').head(as.dir, { env: ctx.env, cached: true }) : null;
@@ -2695,11 +2601,9 @@ function runHealth(ctx, state, { report, applierOut, log, health = null }) {
     return { ok: false, failures: [`la comprobación de salud no corrió: ${e.message}`], warnings: [] };
   }
 }
-/** Después de la restauración: cada fuente queda registrada en lo que tiene el clon (el commit de la copia). Una fuente
- *  `layer` no: su clon de lectura es --bare y su commit lo deja el re-apilado. */
+/** Después de la restauración: cada fuente queda registrada en lo que tiene el clon (el commit de la copia). */
 function syncSourceCommits(ctx, state) {
   for (const s of state.sources || []) {
-    if (mod('state').kindOf(s) === 'layer') continue;
     const h = s && s.dir ? mod('sources').head(s.dir, { env: ctx.env }) : null;
     if (h) s.commit = h;
   }
@@ -2727,22 +2631,17 @@ function failUpdate(ctx, state, { snap, rec, before, after, tips, failures, reas
   let restored = { ok: false, lines: ['sin copia de la actualización: no hubo vuelta atrás automática'] };
   const copy = snap ? SN.list(ctx.home).find((c) => c.dir === snap.dir) : null;
   const RB = rec && rec.rollback;
-  // con capa, el mismo freno que `rollback`: si volver sola pisaría un agregado editado a mano (o no se puede leer
-  // el manifiesto), no vuelve; la versión queda marcada `failed` y el aviso dice por qué y cómo seguir
-  // el freno mismo puede fallar (un agregado que no se deja leer): entonces tampoco se vuelve, y se dice por qué, como el
-  // restore de al lado; así la versión igual queda marcada `failed` y no se reintenta sola
-  let stop = null;
-  try {
-    stop = copy && RB && typeof RB.restore === 'function' ? layerBackBlock(ctx, state, copy, 'harness.js rollback') : null;
-  } catch (e) { stop = `el freno no pudo correr: ${e.message}`; }
+  // el mismo freno que `rollback`: si volver sola pisaría algo que la persona editó, no vuelve; la versión queda marcada
+  // `failed` y el aviso dice por qué y cómo seguir
+  const stop = copy && RB && typeof RB.restore === 'function' ? layerBackBlock(ctx, state, copy, 'harness.js rollback') : null;
   if (stop) {
     restored = { ok: false, lines: [stop] };
   } else if (copy && RB && typeof RB.restore === 'function') {
     try {
-      // con capa: la vuelta también re-apila la capa en el commit de la copia
-      restored = RB.restore(Object.assign({}, ctx, { tree: state.tree }), state, copy, Object.assign({
+      restored = RB.restore(Object.assign({}, ctx, { tree: state.tree }), state, copy, {
         why: reason, runApplier, log, snapshotDir: snap.dir, isOwnPiece: (p) => isOwnPiece(ctx, p),
-      }, layerHooks(ctx, state, log))) || restored;
+        beforeTrees: () => unstackOverwrites(ctx, state, log),
+      }) || restored;
     } catch (e) {
       if (e && e.code === mod('lock').LOCK_LOST) throw e;   // otro tiene el candado: la vuelta atrás no sigue
       restored = { ok: false, lines: [`la vuelta atrás automática falló: ${e.message}`] };
@@ -2764,280 +2663,68 @@ function failUpdate(ctx, state, { snap, rec, before, after, tips, failures, reas
   return { status: 'failed', code: 1, lines: [`harness.js update: la versión ${after} no quedó sana (${failures.join(' · ')}) — ${back}`, ...(restored.lines || []).slice(0, 5)] };
 }
 
-// ── la capa en update e install ────────────────────────────────────────────────
-// El commit de la capa lo decide la máquina: trae `main` del interno a su clon de lectura (--bare, con --reference al
-// clon de la persona, que no se toca) y recorre desde la punta hacia atrás hasta el primer commit COMPATIBLE con la
-// versión pública (la comprobación de `layer.js computeLayer`, la misma de doctor). La búsqueda se corta en el commit
-// de la capa actual y en el piso de version.json (`source.harness`); sin ninguno, el piso es el mínimo. El elegido queda
-// en `refs/tycon/layer/<versión>` del clon de lectura (local: nada se escribe en ningún repo interno ni público).
-const NO_INTERNAL = 'sin acceso al repo interno del arnés';
-const layerStayed = (sha) => `capa en ${sha7(sha)}: main interno trae un cambio publicable que el público todavía no tiene`;
-const layerAtMinimum = (h, sha) => `capa al mínimo: ${h === null ? '—' : h} horas detrás de main interno (${sha7(sha)}, el commit de version.json)`;
-const layerRef = (version, commit) => `refs/tycon/layer/${version || `sin-numero-${sha7(commit)}`}`;
-
-/** El clon de lectura de una fuente `layer`: si no está, se crea --bare (con --reference al clon de la persona, si es un
- *  clon de git: no se bajan los objetos dos veces), dentro del tope de red. Una carpeta que está y no es un --bare no se
- *  toca. @returns {{ ok, reason, offline }} */
-function ensureReadClone(ctx, src, { budgetS = null } = {}) {
-  const SRC = mod('sources');
-  const env = ctx.env;
-  if (!src.dir) return { ok: false, reason: 'la fuente no dice dónde va su clon de lectura' };
-  if (SRC.isBare(src.dir, { env })) return { ok: true, reason: null };
-  if (fs.existsSync(src.dir)) return { ok: false, reason: `${src.dir} existe y no es un clon de lectura (--bare): no lo toco` };
-  if (!src.url) return { ok: false, reason: 'la fuente no tiene url' };
-  fs.mkdirSync(path.dirname(src.dir), { recursive: true });
-  const args = ['clone', '-q', '--bare'];
-  if (src.reference && SRC.isRepo(src.reference, { env })) args.push('--reference', src.reference);
-  const budget = SRC.budgetOf(budgetS, env);
-  const r = SRC.git(path.dirname(src.dir), [...args, src.url, src.dir], { env, timeout: Math.round(budget * 1000) });
-  if (r.ok) return { ok: true, reason: null };
-  try { fs.rmSync(src.dir, { recursive: true, force: true }); } catch (_) { /* el clon a medias es nuestro */ }
-  const offline = r.timedOut || SRC.isNetworkError(r.err);
-  return { ok: false, offline, reason: r.timedOut ? `sin red: el clon del interno no contestó en ${SRC.secondsText(budget)} s` : (offline ? `sin red: ${String(r.err).split('\n')[0]}` : `no pude clonar ${src.url}: ${String(r.err).split('\n')[0] || `git salió ${r.status}`}`) };
+// ── lo que quedó de la capa interna (harness/layer.js) ─────────────────────────────────────────
+/** Saca la capa interna del estado, sin borrar nada del disco. Devuelve la línea que lo dice, o null si no la tenía. */
+function forgetLayer(state, { will = false } = {}) {
+  const S = mod('state');
+  if (!S.layerSources(state).length && !state.layer) return null;
+  state.sources = state.sources.filter((s) => S.kindOf(s) !== 'layer');
+  state.layer = null;
+  return `capa interna: ya no existe en el arnés; ${will ? 'se olvidaría su fuente, sin borrar nada (con harness.js update)' : 'olvidé su fuente y no borré nada (harness.js doctor nombra lo que quedó)'}`;
 }
-
-/** El piso de version.json de un commit público: `source.harness` (o `source.agent_skills` en una versión vieja,
- *  que trae sólo ésa). null si no lo trae. */
-function layerFloor(ctx, publicDir, publicCommit) {
-  const r = mod('sources').git(publicDir, ['show', `${publicCommit}:version.json`], { env: ctx.env, timeout: 10000 });
-  if (!r.ok) return null;
-  try {
-    const s = (JSON.parse(r.out.replace(/^﻿/, '')) || {}).source || {};
-    const sha = s.harness || s.agent_skills || null;
-    return typeof sha === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha) ? sha : null;
-  } catch (_) { return null; }
-}
-
-/**
- * El commit de la capa, sin escribir nada fuera del clon de lectura (el fetch). Contra `publicCommit` del árbol.
- * @returns {{ status: 'ok'|'unknown'|'blocked', reason, commit, tip, floor, minimum, lagHours, note, result, version }}
- *   `unknown` = no se pudo traer (sin red, sin credencial, clon de lectura roto): no se mueve ninguna fuente;
- *   `blocked` = se trajo y no hay commit compatible (o version.json no trae la lista): tampoco.
- */
-// `waiting`: qué espera sin el interno, dicho por quien llama — «la actualización pública espera» es de `update`; install
-// dice lo suyo. El tope (`budgetS`) es de las dos salidas a la red juntas.
-function pickLayerCommit(ctx, src, { publicDir, publicCommit, budgetS = null, waiting = 'la actualización pública espera' } = {}) {
-  const SRC = mod('sources'), L = mod('layer');
-  const env = ctx.env;
-  const lost = (why) => ({ status: 'unknown', reason: `${NO_INTERNAL} (${why})${waiting ? `: ${waiting}` : ''}` });
-  const until = Date.now() + SRC.budgetOf(budgetS, env) * 1000;
-  const leftS = () => Math.max(0.5, (until - Date.now()) / 1000);
-  const rc = ensureReadClone(ctx, src, { budgetS: leftS() });
-  if (!rc.ok) return lost(rc.reason);
-  const f = SRC.fetch(Object.assign({}, src, { ref: src.ref || SRC.MAIN_REF }), { env, budgetS: leftS() });
-  if (!f.ok) return lost(f.reason);
-  const tip = f.to;
-  const pub = L.readPublicVersion(publicDir, publicCommit);
-  if (!pub.ok) return { status: 'blocked', reason: `${pub.reason}: no se mueve nada`, tip };
-  // el piso tiene que estar en el clon de lectura; si main no lo contiene, se trae por su sha (Azure DevOps lo deja)
-  let floor = layerFloor(ctx, publicDir, publicCommit);
-  if (floor && SRC.commitState(src.dir, floor, { env }).status !== 'ok') {
-    SRC.git(src.dir, ['fetch', '-q', 'origin', floor], { env, timeout: Math.round(leftS() * 1000) });
-    if (SRC.commitState(src.dir, floor, { env }).status !== 'ok') floor = null;
-  }
-  const check = (sha) => { try { return L.computeLayer({ internalDir: src.dir, internalCommit: sha, publicDir, publicCommit }); } catch (e) { return { ok: false, problem: 'git', reason: e.message, otherVersion: [] }; } };
-  const walk = SRC.git(src.dir, ['rev-list', '--first-parent', tip], { env, timeout: 30000 });
-  if (!walk.ok) return lost(`no pude recorrer main del clon de lectura ${src.dir}: ${String(walk.err).split('\n')[0]}`);
-  const stops = new Set([src.commit, floor].filter(Boolean));
-  let chosen = null; let result = null; let first = null; let seenFloor = false;
-  for (const sha of walk.out.split('\n').filter(Boolean)) {
-    const r = check(sha);
-    if (r.problem === 'git') return lost(`el clon de lectura no se deja leer: ${r.reason}`);
-    if (!first) first = r;
-    if (sha === floor) seenFloor = true;
-    if (r.ok) { chosen = sha; result = r; break; }
-    if (stops.has(sha)) break;
-  }
-  // el piso, si la búsqueda no pasó por él (main no lo tiene en su línea): un candidato más, con la misma comprobación
-  if (!chosen && floor && !seenFloor) { const r = check(floor); if (r.ok) { chosen = floor; result = r; } else if (!first) first = r; }
-  if (!chosen) {
-    const why = first && first.reason ? first.reason : 'sin commits que mirar';
-    return { status: 'blocked', tip, reason: `ningún commit de main interno es compatible con la versión pública ${pub.version || sha7(publicCommit)} (${why}): la capa no se usa y no se mueve nada` };
-  }
-  const { minimum, lagHours } = layerMinimum(ctx, src, chosen, { floor, tip });
-  const note = chosen === tip ? null : (minimum ? layerAtMinimum(lagHours, chosen) : layerStayed(chosen));
-  return { status: 'ok', reason: null, commit: chosen, tip, floor, minimum, lagHours, note, result, version: result.version };
-}
-
-/** ¿Ese commit de la capa está «al mínimo»? Es el piso de version.json (`floor`) y `main` interno (`tip`, lo traído al
- *  clon de lectura) ya va más adelante; con las horas de atraso. Sin `floor`/`tip`, se leen del árbol y del clon de lectura
- *  (sin red): así una vuelta atrás conserva la marca de la versión a la que vuelve. */
-function layerMinimum(ctx, src, commit, { floor, tip, publicDir = null } = {}) {
-  const SRC = mod('sources');
-  const f = floor !== undefined ? floor : layerFloor(ctx, publicDir, 'HEAD');
-  const t = tip !== undefined ? tip : SRC.refState(src.dir, `refs/remotes/origin/${src.ref || SRC.MAIN_REF}`, { env: ctx.env }).sha;
-  const minimum = Boolean(commit && f && commit === f && t && commit !== t);
-  let lagHours = null;
-  if (minimum) {
-    const t0 = commitTime(ctx, src.dir, commit), t1 = commitTime(ctx, src.dir, t);
-    if (t0 !== null && t1 !== null) lagHours = Math.max(0, Math.round((t1 - t0) / 3600));
-  }
-  return { minimum, lagHours };
-}
-
-/**
- * El manifiesto de la capa (`layer.json`): `{ ok, data, file, problem }`. Que no esté (ENOENT) es «todavía no se apiló»
- * (`data: null`); cualquier otra cosa —JSON roto, sin «files», sin permiso— es un problema que se dice, nunca «no hay
- * capa» (sin esto, `ownOverwrites` y `layerFacts` lo tragan, y update ve lo pisado
- * como cambios de la persona y doctor clasifica todo sin manifiesto).
- */
-function readLayerManifest(ctx, state) {
-  const file = (state.layer && state.layer.manifest) || mod('state').paths(ctx.home).layerManifest;
-  const broken = (why) => ({ ok: false, data: null, file, problem: `el manifiesto de la capa no se puede leer: ${file} (${why})` });
-  let raw;
-  try { raw = fs.readFileSync(file, 'utf8'); } catch (e) {
-    if (e && e.code === 'ENOENT') return { ok: true, data: null, file, problem: null };
-    return broken((e && (e.code || e.message)) || String(e));
-  }
-  let data;
-  try { data = JSON.parse(raw); } catch (e) { return broken(e.message); }
-  if (!data || !Array.isArray(data.files)) return broken('no trae «files»');
-  // sus rutas terminan en rutas del árbol (lo que se lee, se devuelve al público o se compara): la misma regla de
-  // layer.js para la lista y para su lectura del manifiesto. Una que sale del árbol hace al manifiesto inservible, y
-  // quien mueve el árbol lo mira acá antes de tocar nada
-  const bad = data.files.find((f) => !mod('layer').isSafeLayerPath(f && f.path));
-  if (bad !== undefined) {
-    const shown = bad && typeof bad.path === 'string' ? bad.path : JSON.stringify(bad && bad.path !== undefined ? bad.path : bad);
-    return { ok: false, data: null, file, problem: `ruta inválida en el manifiesto de la capa: ${shown} (${file})` };
-  }
-  return { ok: true, data, file, problem: null };
-}
-
-/**
- * Los agregados de la capa que la persona editó a mano (su contenido ya no es el del manifiesto) y que el commit
- * `commit` del árbol SIGUE: ir a ese commit (el reset o el merge de update, la vuelta atrás) los pisaría sin avisar, porque
- * git trata lo ignorado por el bloque de la capa como descartable. Uno cuyo
- * contenido ya es el de ese commit no se pierde y no cuenta. @returns {{ paths: string[], problem: string|null }}
- */
-function editedAddsTrackedAt(ctx, state, manifest, commit) {
-  const L = mod('layer');
-  const adds = (manifest && manifest.data ? manifest.data.files : []).filter((f) => f && f.kind === 'add' && typeof f.path === 'string');
-  if (!adds.length || !commit) return { paths: [], problem: null };
-  let there;
-  try { there = L.readTree(state.tree, commit); } catch (e) { return { paths: [], problem: `no pude leer el commit ${sha7(commit)} del árbol: ${String(e.message).split('\n')[0]}` }; }
-  const out = [];
-  for (const f of adds) {
-    const e = there.get(f.path);
-    if (!e) continue;
-    const file = path.join(state.tree, ...f.path.split('/'));
-    let st = null;
-    try { st = fs.lstatSync(file); } catch (_) { continue; }   // no está: no hay nada que perder
-    if (!st.isFile()) { out.push(f.path); continue; }
-    const buf = fs.readFileSync(file);
-    if (crypto.createHash('sha256').update(buf).digest('hex') === f.sha256) continue;
-    if (e.type === 'blob' && L.gitBlobId(buf, e.blob) === e.blob) continue;
-    out.push(f.path);
-  }
-  return { paths: out.sort(), problem: null };
-}
-const editedAddsText = (paths) => `${paths.length === 1 ? 'sigue' : 'siguen'} ${paths.join(', ')}, que la capa agregó y ${paths.length === 1 ? 'está editado' : 'están editados'} a mano: git ${paths.length === 1 ? 'lo pisaría' : 'los pisaría'} sin avisar. Guardá tu edición en otro lado (o devolvé el archivo a como lo dejó la capa) y volvé a correr`;
-
-/**
- * El freno de toda vuelta atrás con capa —la de `rollback` y la automática de un update que no quedó sano—, el mismo
- * para las dos (sin el freno, el reset de la automática pisa lo editado a mano): sin
- * manifiesto legible no se sabe qué pisó la capa, y un agregado editado a mano que la versión de la copia sigue lo
- * pisaría el reset. `again` es el comando que se nombra para volver a correr. Devuelve null si se puede
- * volver; si no, la línea que lo dice (sin el nombre del comando delante). No escribe nada.
- */
-function layerBackBlock(ctx, state, copy, again) {
-  if (state.source !== 'public' || !mod('state').layerSources(state).length) return null;
-  const man = readLayerManifest(ctx, state);
-  if (!man.ok) return `${man.problem} — no vuelvo nada atrás`;
-  const hs = harnessSource(state);
-  const target = hs && copy && copy.manifest && copy.manifest.sources ? copy.manifest.sources[hs.name] : null;
-  if (!target) return null;
-  const ed = editedAddsTrackedAt(ctx, state, man, target);
-  if (ed.problem) return `no vuelvo nada atrás — ${ed.problem}`;
-  if (ed.paths.length) return `no vuelvo nada atrás — la versión a la que se vuelve ${editedAddsText(ed.paths)} ${again}`;
-  return null;
-}
-
-/** Apila la capa calculada (`result` de computeLayer) sobre el árbol, desde el clon de lectura. Nunca tira.
- *  @returns {{ ok, reason, manifest, applied }} */
-function stackLayer(ctx, state, src, result) {
-  const L = mod('layer'), S = mod('state');
-  const manifest = (state.layer && state.layer.manifest) || S.paths(ctx.home).layerManifest;
-  try {
-    const r = L.applyLayer({ tree: real(state.tree) || state.tree, from: src.dir, list: JSON.parse(L.serializeList(result)), manifest, platform: ctx.platform });
-    if (!r.ok) return { ok: false, reason: `la capa trae ${r.refused.map((x) => `${x.path} (${x.what})`).join(', ')}: nunca se crea un enlace; no se escribió nada`, manifest };
-    return { ok: true, reason: null, manifest, applied: r };
-  } catch (e) { return { ok: false, reason: `no pude apilar la capa: ${e.message}`, manifest }; }
-}
-
-/** Registra la capa apilada: el commit en la fuente (con `previous` y `refs/tycon/previous/<fuente>` si cambió), la ref
- *  local de la versión y `state.layer`. Sólo escribe en el clon de lectura (refs propias) y en el estado. */
-function recordLayer(ctx, state, src, pick, manifest) {
-  const SRC = mod('sources');
-  const env = ctx.env;
-  if (src.commit && src.commit !== pick.commit) {
-    SRC.git(src.dir, ['update-ref', SRC.previousRef(src.name), src.commit], { env });
-    src.previous = src.commit;
-  }
-  src.commit = pick.commit;
-  SRC.git(src.dir, ['update-ref', layerRef(pick.version, pick.commit), pick.commit], { env });
-  state.layer = { manifest, version: pick.version || null, at: nowIso(), minimum: Boolean(pick.minimum), lag_hours: pick.minimum ? pick.lagHours : null };
-}
-
-/** Los archivos que la capa pisó a propósito y siguen como los dejó (su sha256 es el del manifiesto): son del mecanismo,
- *  no cambios de la persona. Lo editado a mano no entra. */
-//  Con el manifiesto ilegible devuelve [] — quien mueve el árbol lo mira antes con `readLayerManifest` y no se mueve.
+const GONE_LAYER_TAIL = /(?:^| · )capa interna: ya no existe en el arnés; [^·]*(?= · |$)/;
+/** El manifiesto que dejó la capa: `{ ok, files, problem }` (`files: null` = esta máquina no la tuvo). */
+const layerManifest = (ctx) => mod('layer').readManifest(mod('state').paths(ctx.home).layerManifest);
+/** Los archivos del público que la capa pisó y siguen como los dejó: son del mecanismo, no cambios de la persona. */
 function ownOverwrites(ctx, state) {
-  const man = readLayerManifest(ctx, state);
-  if (!man.ok || !man.data) return [];
-  const out = [];
-  for (const f of man.data.files) {
-    if (!f || f.kind !== 'overwrite') continue;
-    try { if (sha256(path.join(state.tree, ...f.path.split('/'))) === f.sha256) out.push(f.path); } catch (_) { /* no está: nada que sacar */ }
-  }
-  return out;
+  const man = layerManifest(ctx);
+  // si no se pudo leer, nada se da por del mecanismo: cuenta como un cambio de la persona y el plan frena nombrándolo
+  try { return mod('layer').leftovers(state.tree, man.files).overwrites; } catch (_) { return []; }
 }
-/** Antes de mover el árbol: lo pisado por la capa vuelve a lo del público (`checkout`), así el árbol queda limpio y la
- *  capa se re-apila después sobre la versión nueva. */
+/** Antes de mover el árbol, lo pisado por la capa vuelve a lo del público: así el árbol queda limpio. */
 function unstackOverwrites(ctx, state, log = null) {
   const own = ownOverwrites(ctx, state);
-  if (!own.length) return [];
+  if (!own.length) return;
   // como pathspec literal: un «*» o un «:(…)» en una ruta no puede devolver al público otros archivos que los de la capa
   const r = mod('sources').git(state.tree, ['checkout', '-q', '--', ...own.map((p) => `:(literal)${p}`)], { env: ctx.env });
-  if (!r.ok && log) log(`update: no pude devolver al público lo pisado por la capa (${String(r.err).split('\n')[0]})`);
-  return own;
+  if (log) log(r.ok ? `capa interna: devolví al público lo que había pisado (${own.join(', ')})` : `capa interna: no pude devolver al público lo que había pisado (${String(r.err).split('\n')[0]})`);
 }
-
-/** La capa a un commit dado contra lo que el árbol tiene AHORA (HEAD): para volver (rollback, vuelta atrás automática,
- *  un avance que falló a mitad). Sin pasar la comprobación no se apila. @returns {{ ok, reason, from, to }} */
-function restackLayerAt(ctx, state, src, commit) {
-  const L = mod('layer');
-  const from = src.commit;
-  let result;
-  try { result = L.computeLayer({ internalDir: src.dir, internalCommit: commit, publicDir: state.tree, publicCommit: 'HEAD' }); } catch (e) { return { ok: false, reason: `no pude calcular la capa en ${sha7(commit)}: ${e.message}`, from, to: commit }; }
-  if (!result.ok) return { ok: false, reason: `la capa en ${sha7(commit)} no es compatible con el árbol: ${result.reason}`, from, to: commit };
-  const st = stackLayer(ctx, state, src, result);
-  if (!st.ok) return { ok: false, reason: st.reason, from, to: commit };
-  // la marca del mínimo es la de la versión a la que se vuelve, no `false`
-  const m = layerMinimum(ctx, src, commit, { publicDir: state.tree });
-  recordLayer(ctx, state, src, { commit, version: result.version, minimum: m.minimum, lagHours: m.lagHours }, st.manifest);
-  return { ok: true, reason: null, from, to: commit };
+/**
+ * El motivo por el que ir a `commit` perdería algo de la persona, o null: un agregado de la capa editado a mano que ese
+ * commit sigue (git pisa sin avisar lo que el bloque de la capa excluye). Sin poder leer el manifiesto o el árbol no se
+ * sabe, y también frena. `where` nombra esa versión y `again`, el comando a repetir. Nunca tira.
+ */
+function layerMoveBlock(ctx, state, commit, where, again) {
+  const man = layerManifest(ctx);
+  if (!man.ok) return `${man.problem}: sin él no sé qué archivos editaste. Movelo a otra carpeta y volvé a correr ${again}`;
+  if (!man.files || !commit) return null;
+  let edited;
+  try { edited = mod('layer').editedAdds(state.tree, man.files, commit); } catch (e) { return `no pude mirar lo que dejó la capa interna: ${e.message}`; }
+  if (!edited.length) return null;
+  const one = edited.length === 1;
+  return `${where} ${one ? 'sigue' : 'siguen'} ${edited.join(', ')}, que agregó la capa interna y ${one ? 'está editado' : 'están editados'} a mano: git ${one ? 'lo pisaría' : 'los pisaría'} sin avisar. Guardá tu edición en otro lado, sacá ${one ? 'ese archivo' : 'esos archivos'} y volvé a correr ${again}`;
 }
-
-/** Lo que `rollback.restore` llama alrededor de los árboles: antes, lo pisado vuelve al público;
- *  después, la capa se re-apila en el commit de la copia (o donde estaba, si los árboles no se movieron). */
-function layerHooks(ctx, state, log = null) {
-  const S = mod('state');
-  if (state.source !== 'public' || !S.layerSources(state).length) return {};
-  return {
-    beforeTrees: () => { unstackOverwrites(ctx, state, log); },
-    afterTrees: (copy) => {
-      const moved = [];
-      for (const src of S.layerSources(state)) {
-        const want = (copy && copy.manifest && copy.manifest.sources && copy.manifest.sources[src.name]) || src.commit;
-        if (!want) continue;
-        const was = src.commit;
-        const r = restackLayerAt(ctx, state, src, want);
-        if (!r.ok) throw new Error(r.reason);
-        if (was !== want) moved.push({ name: src.name, from: was, to: want });
-      }
-      return moved;
-    },
-  };
+/** El freno de toda vuelta atrás, la de `rollback` y la automática: la línea que lo dice, o null si se puede volver. */
+function layerBackBlock(ctx, state, copy, again) {
+  const hs = harnessSource(state);
+  const target = hs && copy && copy.manifest && copy.manifest.sources ? copy.manifest.sources[hs.name] : null;
+  const why = target && state.mode !== 'developer' ? layerMoveBlock(ctx, state, target, 'la versión a la que se vuelve', again) : null;
+  return why ? `no vuelvo nada atrás — ${why}` : null;
+}
+/** Las líneas de `doctor`: siempre avisos, nunca rojo (la salud de una versión nueva corre este diagnóstico). */
+function layerItems(ctx, state) {
+  const out = [];
+  if (mod('state').layerSources(state).length) out.push('capa interna registrada: ya no existe en el arnés; el próximo harness.js update la olvida, sin borrar nada');
+  const file = mod('state').paths(ctx.home).layerManifest;
+  const man = layerManifest(ctx);
+  if (!man.ok) return [...out, man.problem];
+  if (!man.files) return out;
+  let left;
+  try { left = mod('layer').leftovers(state.tree, man.files); } catch (e) { return [...out, `capa interna: no pude mirar lo que quedó (${e.message})`]; }
+  const all = [...left.overwrites, ...left.adds];
+  if (!all.length) return out;
+  const names = all.slice(0, 6).join(', ') + (all.length > 6 ? ` y ${all.length - 6} más` : '');
+  return [...out, `capa interna: ${all.length === 1 ? 'quedó 1 archivo' : `quedaron ${all.length} archivos`} como los dejó en ${state.tree}: ${names} — la lista entera está en ${file}`];
 }
 
 /**
@@ -3048,18 +2735,24 @@ function layerHooks(ctx, state, log = null) {
  */
 // `persist: false` = quien llama no va a grabar el estado (update --check): los mensajes no prometen lo que no queda.
 // `policy`: la política vigente; su canal decide la ref de cada fuente que se reescribe. Sin ella, el del estado.
-// `startedAt`: desde cuándo corre el tope de red. `update` pasa el arranque del proceso; `startup`, que tiene su
-// propio tope de 35 s, no pasa nada y el tope corre desde acá.
-function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, persist = true, yes = false, policy = null, startedAt = null } = {}) {
+function doUpdate(ctx, state, opts = {}) {
+  const { mode = 'apply', log = null, persist = true } = opts;
+  const { sources, layer } = state;
+  const willOnly = mode === 'dry-run' || !persist;
+  const gone = forgetLayer(state, { will: willOnly });
+  const u = moveSources(ctx, state, opts);
+  if (!gone) return u;
+  // `--dry-run` graba la mirada, no lo que haría: la capa sigue registrada
+  if (mode === 'dry-run') { state.sources = sources; state.layer = layer; }
+  if (log && !willOnly) log(`update: ${gone}`);
+  u.lines = [...u.lines, gone];
+  return u;
+}
+function moveSources(ctx, state, { mode = 'apply', log = null, snapshot = null, persist = true, yes = false, policy = null } = {}) {
   const SRC = mod('sources'), R = mod('report'), S = mod('state');
   const env = ctx.env;
   const channel = (policy && policy.channel) || state.channel || 'stable';
-  const deadline = (startedAt || Date.now()) + SRC.budgetOf(null, env) * 1000 - UPDATE_WRAPUP_MS;
-  const leftS = () => Math.max(0.5, (deadline - Date.now()) / 1000);
-  // Las fuentes `layer` (la capa) no son árboles: se miran y se mueven aparte, abajo. Sin ninguna (una
-  // máquina de afuera, o la de hoy en `source: internal`) esto es el update de una sola fuente
-  const layers = state.source === 'public' ? S.layerSources(state) : [];
-  const order = state.sources.filter((s) => S.kindOf(s) !== 'layer').sort((a, b) => (a.name === 'agent_skills' ? -1 : b.name === 'agent_skills' ? 1 : 0));
+  const order = [...state.sources].sort((a, b) => (a.name === 'agent_skills' ? -1 : b.name === 'agent_skills' ? 1 : 0));
   // una fuente que no está parada donde se la actualiza (un clon en una rama de trabajo) no se toca y se avisa;
   // antes de salir a la red, para que el motivo sea ése y no un efecto del fetch. Ref fija: su ref (`main`); ref que se
   // reescribe: `tycon/installed`, o la primera vez, el commit registrado o un avance simple de la rama por defecto
@@ -3070,16 +2763,11 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
     if (b !== SRC.MAIN_REF) off.push(`harness.js update: ${src.name} está en la rama ${b || '(sin rama)'} y no en ${SRC.MAIN_REF}: no se toca (volver: ${SRC.gitAt(src.dir)} checkout ${SRC.MAIN_REF}; branch-guard-notice lo sigue avisando)`);
   }
   if (off.length) return { status: 'blocked', code: 2, lines: off };
-  // con capa, su manifiesto tiene que poder leerse ANTES de mirar nada: sin él no se sabe qué pisó la capa a propósito,
-  // y lo pisado se leería como cambios de la persona. No se mueve nada y se dice
-  const layerManifest = layers.length ? readLayerManifest(ctx, state) : null;
-  if (layerManifest && !layerManifest.ok) return { status: 'blocked', code: 2, lines: [`harness.js update: ${layerManifest.problem} — no se mueve ninguna fuente`] };
   // lo que `doctor` promete se decide con lo mismo que él ve, ANTES de traer: una fuente que se reescribe cuyo HEAD no es
   // el commit registrado y es un commit PUBLICADO (nada suyo falta en lo traído de origin: un pull a mano, el respaldo en
   // shell) se re-registra abajo, cuando se pudo mirar. Un commit propio no se registra como versión
   const published = new Set(order.filter((src) => src.rewrites && SRC.head(src.dir, { env }) !== src.commit && SRC.ownCommits(src.dir, env) === 0).map((src) => src.name));
-  // con capa, el árbol también mira dentro del tope común (las dos fuentes juntas); sin capa, sin ese tope
-  const checks = order.map((src) => ({ src, c: SRC.check(src, layers.length ? { env, channel, budgetS: leftS() } : { env, channel }) }));
+  const checks = order.map((src) => ({ src, c: SRC.check(src, { env, channel }) }));
   // la MIRADA (`last_fetch`) se sella sólo si se pudo mirar: con la ventana de 6 horas de `ask`, un arranque sin red
   // a la mañana no puede tapar la mirada hasta la tarde. El intento que no pudo queda aparte (`last_fetch_failed`), para
   // reintentar pasados 10 minutos y no en cada sesión
@@ -3100,28 +2788,9 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
       return { status: 'unknown', code: 2, lines: [`harness.js update: ${twinSkills.c.status === 'unknown' ? twinSkills.c.reason : `las dos fuentes siguen el mismo repo y no vieron la misma punta (agent_skills ${sha7(twinSkills.c.to)}, harness ${sha7(twinHarness.c.to)}): no se mueve ninguna; se reintenta en el próximo arranque`}`] };
     }
   }
-  // La capa se trae y se elige ANTES de sellar la mirada —`last_fetch` cubre las dos fuentes— y
-  // contra la versión pública que va a quedar (la nueva si la hay). El fetch del interno usa lo que queda del tope: las
-  // dos juntas no pasan de TYCON_UPDATE_NETWORK_BUDGET_S. Si no se puede traer, no se mueve ninguna
-  const layerChecks = [];
-  if (layers.length) {
-    const hx = checks.find((x) => x.src.name === 'harness') || checks[0];
-    const publicCommit = hx ? (hx.c.status === 'new' ? hx.c.to : hx.c.from) : 'HEAD';
-    for (const src of layers) layerChecks.push({ src, p: pickLayerCommit(ctx, src, { publicDir: state.tree, publicCommit, budgetS: leftS() }) });
-    const lost = layerChecks.filter((x) => x.p.status === 'unknown');
-    if (lost.length) {
-      state.last_fetch_failed = nowIso();
-      return { status: 'unknown', code: 2, lines: lost.map((x) => `harness.js update: ${x.p.reason}`) };
-    }
-  }
   state.last_fetch = nowIso();
   state.last_fetch_failed = null;
   for (const x of checks) if (x.c.note && log) log(`update: ${x.src.name}: ${x.c.note}`);
-  // una capa sin commit compatible, o una versión pública sin la lista de transformados: no se mueve nada
-  const layerBlocked = layerChecks.filter((x) => x.p.status === 'blocked');
-  if (layerBlocked.length) return { status: 'blocked', code: 2, lines: layerBlocked.map((x) => `harness.js update: ${x.p.reason}`) };
-  const layerNotes = layerChecks.map((x) => x.p.note).filter(Boolean);
-  for (const n of layerNotes) if (log) log(`update: ${n}`);
   // una fuente que se REESCRIBE cuyo clon alguien movió a mano a un commit publicado —o a la punta de lo traído— no
   // coincide con el commit registrado: `doctor` lo pone en rojo y remite acá, así que acá se re-registra, haya o no
   // versión nueva (si este lazo las salteara, el consejo de `doctor` sería falso;
@@ -3163,11 +2832,7 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
     if (!Number.isFinite(n)) return `no pude contar los commits propios de ${src.name} sobre origin/${src.ref}: no se sabe si divergió`;
     return n > 0 ? `${src.name} divergió: ${n} commit(s) propios sobre ${src.ref} que origin no tiene — no se toca` : null;
   }).filter(Boolean);
-  // la capa que se mueve: con el público nuevo, se re-apila siempre (aunque el commit sea el mismo);
-  // con el público al día, sólo si hay un commit de capa más nuevo compatible («sólo la capa»)
-  const layerMoves = layerChecks.filter((x) => fresh.length || x.p.commit !== x.src.commit);
-  const layerLines = layerMoves.filter((x) => x.p.commit !== x.src.commit).map((x) => `capa ${sha7(x.src.commit)} → ${sha7(x.p.commit)}`);
-  if (!fresh.length && !layerMoves.length) {
+  if (!fresh.length) {
     // al día, pero un clon que alguien llevó a mano a la punta de origin (un pull, el respaldo en shell) no coincide con
     // el commit registrado: doctor lo pone en rojo y remite acá, así que acá se re-registra.
     // Sólo si HEAD ES la punta de origin: un commit propio no se registra como versión. (Las que se reescriben ya se
@@ -3188,13 +2853,12 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
     // con --check nadie graba el estado: se dice que se re-registraría (startup sí lo graba, aun en «ask»)
     const said = !persist ? (r) => `commit a re-registrar: ${r} (se re-registraría con harness.js update)` : (r) => `commit re-registrado: ${r}`;
     // «al día» no es lo que pasa cuando lo publicado es más viejo: se dice eso, y sale 0 igual (no hay nada que aplicar)
-    return { status: 'up_to_date', code: 0, older: older.length > 0, lines: [...(older.length ? older : ['arnés al día']), ...layerNotes, ...reregistered.map(said), ...own.map((o) => `harness.js update: ${o}`)] };
+    return { status: 'up_to_date', code: 0, older: older.length > 0, lines: [...(older.length ? older : ['arnés al día']), ...reregistered.map(said), ...own.map((o) => `harness.js update: ${o}`)] };
   }
-  const what = [...fresh.map((x) => `${x.src.name} ${sha7(x.c.from)} → ${sha7(x.c.to)}`), ...layerLines].join(', ');
+  const what = fresh.map((x) => `${x.src.name} ${sha7(x.c.from)} → ${sha7(x.c.to)}`).join(', ');
   // las puntas que se aplicarían (las de cada fuente: la nueva, o la de ahora si no cambió o si no se baja)
   const tips = {};
   for (const x of checks) tips[x.src.name] = x.c.status === 'older' ? x.c.from : (x.c.to || x.c.from);
-  for (const x of layerChecks) tips[x.src.name] = x.p.commit;
   // la retención de un rollback: ni con `apply: auto` se avanza hasta `rollback --release` o `update --yes`; con
   // `apply: ask` tampoco se ofrece la versión deshecha como «disponible». Con la actualización fijada por el equipo, la
   // retención vale hasta que sale una versión posterior a la deshecha: ahí vence y se avanza
@@ -3209,23 +2873,16 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
   if (state.failed && state.failed.reason !== 'interrupted' && !yes && mode !== 'dry-run' && sameTips(state.failed.sources, tips)) {
     return { status: 'skipped', code: 0, lines: [`la versión ${state.failed.commit} ya falló (${state.failed.reason || 'salud'}, ${state.failed.at || '—'}): no se reintenta sola hasta que cambie la punta (o ${applyHint})`] };
   }
-  // (sólo la capa: el aviso se arma con la línea «capa a → b», no con el número del público, que no cambia)
-  if (mode === 'check') return { status: 'new', code: 3, lines: [`hay versión nueva: ${what}`, ...holdLines, ...older, ...layerNotes], available: fresh.length ? describeAvailable(ctx, state, fresh, channel) : null, fresh };
+  if (mode === 'check') return { status: 'new', code: 3, lines: [`hay versión nueva: ${what}`, ...holdLines, ...older], available: describeAvailable(ctx, state, fresh, channel), fresh };
 
-  // todas o ninguna: primero el plan de cada una (la que no se baja no se mueve). Con capa, lo que ella pisó a propósito
-  // no cuenta como «cambios sin commitear» del árbol: vuelve al público antes de mover y se re-apila después
+  // todas o ninguna: primero el plan de cada una (la que no se baja no se mueve). Lo que la capa interna de
+  // antes pisó y sigue igual no cuenta como «cambios sin commitear» del árbol: vuelve al público antes de mover
   const notMoving = new Set(checks.filter((x) => x.c.status === 'older').map((x) => x.src.name));
-  // un agregado de la capa editado a mano que la versión nueva del árbol empieza a seguir: el reset (o el merge) lo
-  // pisaría sin avisar —git trata lo ignorado como descartable— y la edición se perdería (lo editado no
-  // se pisa, todas o ninguna). No se mueve nada y se nombra
-  if (layers.length) {
-    for (const x of fresh.filter((y) => y.src.dir === state.tree && !notMoving.has(y.src.name))) {
-      const ed = editedAddsTrackedAt(ctx, state, layerManifest, x.c.to);
-      if (ed.problem) return { status: 'unknown', code: 2, lines: [`harness.js update: no se mueve ninguna fuente — ${ed.problem}`] };
-      if (ed.paths.length) return { status: 'blocked', code: 2, lines: [`harness.js update: no se mueve ninguna fuente — la versión nueva ${editedAddsText(ed.paths)} update`] };
-    }
+  for (const x of fresh.filter((y) => y.src.dir === state.tree && !notMoving.has(y.src.name))) {
+    const why = layerMoveBlock(ctx, state, x.c.to, 'la versión nueva', 'harness.js update');
+    if (why) return { status: 'blocked', code: 2, lines: [`harness.js update: no se mueve ninguna fuente — ${why}`] };
   }
-  const layerOwned = layerMoves.length ? ownOverwrites(ctx, state) : [];
+  const layerOwned = ownOverwrites(ctx, state);
   const plans = order.map((src) => ({ src, p: notMoving.has(src.name) ? { ok: true, upToDate: true } : SRC.plan(src, { env, home: ctx.home, also: src.dir === state.tree ? layerOwned : [] }) }));
   const blocked = plans.filter((x) => !x.p.ok);
   if (blocked.length) {
@@ -3233,7 +2890,7 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
     if (lockHit) return { status: 'busy', code: 3, lines: [`harness.js update: otra sesión está usando el clon de ${lockHit.src.name} (index.lock) — no se mueve nada`] };
     return { status: 'blocked', code: 2, lines: blocked.map((x) => `harness.js update: no se mueve ninguna fuente — ${x.p.reason}`) };
   }
-  if (mode === 'dry-run') return { status: 'new', code: 0, lines: [`se actualizaría: ${what}`, ...plans.filter((x) => !x.p.upToDate).map((x) => `  ${x.src.name}: ${x.p.from} → ${x.p.to}${x.p.dirty ? ' (lo local se guarda aparte y se reaplica)' : ''}`), ...layerMoves.map((x) => `  ${x.src.name}: ${x.src.commit} → ${x.p.commit} (la capa, re-apilada)`)] };
+  if (mode === 'dry-run') return { status: 'new', code: 0, lines: [`se actualizaría: ${what}`, ...plans.filter((x) => !x.p.upToDate).map((x) => `  ${x.src.name}: ${x.p.from} → ${x.p.to}${x.p.dirty ? ' (lo local se guarda aparte y se reaplica)' : ''}`)] };
 
   // lo largo empieza acá: el hook de arranque deja de esperar (en un `update` a mano no hace nada)
   mod('detach').markLong();
@@ -3242,16 +2899,10 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
   // la copia ANTES de mover nada, SIEMPRE nueva al mover árboles: la de `startup` sirve si
   // la acaba de crear; si la reutilizó, se toma otra, así su «después» es el de esta actualización
   const ownSnap = snapshot && snapshot.created ? null
-    : takeSnapshot(ctx, state.tree, { reason: 'update', from: state.version.number, to: [...fresh.map((x) => `${x.src.name}@${sha7(x.c.to)}`), ...layerMoves.map((x) => `${x.src.name}@${sha7(x.p.commit)}`)].join(' '), log, force: true, state });
+    : takeSnapshot(ctx, state.tree, { reason: 'update', from: state.version.number, to: fresh.map((x) => `${x.src.name}@${sha7(x.c.to)}`).join(' '), log, force: true, state });
   const snap = ownSnap || snapshot;
   const before = versionLabel(ctx, state);
-  // con capa y público nuevo: lo pisado vuelve al público antes del reset (así el árbol está limpio), y si algo falla a
-  // mitad de camino la capa vuelve a apilarse donde estaba
-  const unstacked = layerMoves.length && fresh.length ? unstackOverwrites(ctx, state, log) : null;
-  const restackBack = () => {
-    if (!unstacked) return [];
-    return layers.map((src) => restackLayerAt(ctx, state, src, src.commit)).filter((r) => !r.ok).map((r) => `la capa no se pudo volver a apilar en ${sha7(r.to)}: ${r.reason}`);
-  };
+  unstackOverwrites(ctx, state, log);
 
   // mover, en orden; si la segunda falla, la primera vuelve
   const moved = [];
@@ -3272,7 +2923,6 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
         if (st) { st.commit = m.from; st.previous = null; }
         if (!rv.ok || rv.kept) kept.push(rv.reason);
       }
-      kept.push(...restackBack());
       // la actualización no llegó: su copia queda «failed» en las tres salidas (nunca abierta: sería un corte falso)
       finishSnapshot(ctx, ownSnap, log, { outcome: 'failed' });
       if (/index\.lock/i.test(a.reason || '')) return { status: 'busy', code: 3, lines: [`harness.js update: otra sesión está usando el clon de ${src.name} (index.lock) — no se movió nada`, ...kept] };
@@ -3288,29 +2938,10 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
     const st = state.sources.find((s) => s.name === src.name);
     if (st) { st.previous = a.from; st.commit = a.to; }
   }
-  // la capa, re-apilada sobre el árbol que quedó: si no se puede, el árbol vuelve y la capa también
-  for (const x of layerMoves) {
-    const st = stackLayer(ctx, state, x.src, x.p.result);
-    if (!st.ok) {
-      const kept = [];
-      for (const m of moved) {
-        const rv = SRC.revert(m.src, m.from, { env });
-        const s0 = state.sources.find((s) => s.name === m.src.name);
-        if (s0) { s0.commit = m.from; s0.previous = null; }
-        if (!rv.ok || rv.kept) kept.push(rv.reason);
-      }
-      // la capa vuelve a donde estaba (un apilado que se cortó a mitad pudo dejar parte escrita)
-      kept.push(...layers.map((src) => restackLayerAt(ctx, state, src, src.commit)).filter((r) => !r.ok).map((r) => `la capa no se pudo volver a apilar en ${sha7(r.to)}: ${r.reason}`));
-      finishSnapshot(ctx, ownSnap, log, { outcome: 'failed' });
-      return { status: 'blocked', code: 2, lines: [`harness.js update: ${st.reason} — no se mueve ninguna fuente${moved.length ? ` (${moved.map((m) => m.src.name).join(', ')} volvió a su versión)` : ''}`, ...kept.filter(Boolean)] };
-    }
-    recordLayer(ctx, state, x.src, x.p, st.manifest);
-  }
   if (log) log(`update: ${what}`);
 
   // el aplicador, ya con las dos fuentes nuevas, y la comprobación de salud antes de dar por buena la versión.
-  // Con capa, desde la ruta real del árbol
-  const applier = runApplier(ctx, layers.length ? (real(state.tree) || state.tree) : state.tree, { log, snapshotDir: snap && snap.dir });
+  const applier = runApplier(ctx, state.tree, { log, snapshotDir: snap && snap.dir });
   state.last_apply = nowIso();
   const after = versionLabel(ctx, state);
   if (!applier.ok) return failUpdate(ctx, state, { snap, rec, before, after, tips, failures: [applier.reason], reason: 'applier', log });
@@ -3321,7 +2952,6 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
   state.failed = pendingHealth(ctx, { commit: after, sources: tips, applierOut: applier.out });
   try { S.write(ctx.home, state); } catch (e) { if (e && e.code === mod('lock').LOCK_LOST) throw e; if (log) log(`update: no pude grabar el estado antes de la salud (${e.message})`); }
   const done = finishHealth(ctx, state, { snap, ownSnap, rec, before, after, tips, report: applier.report, applierOut: applier.out, log, moved });
-  if (done.status === 'applied' && layerMoves.length) done.lines = [done.lines[0], ...layerLines, ...layerNotes, ...done.lines.slice(1)];
   if (done.status === 'applied') { const pl = packRetiredLine(applier); if (pl) { done.lines.push(pl); if (log) log(`update: ${pl}`); } }
   if (done.status === 'applied' && holdLines.length) done.lines.splice(1, 0, ...holdLines);
   return done;
@@ -3437,6 +3067,9 @@ function cmdStartup(ctx) {
     if (state.notice && EOL_NOTICE_TAIL.test(state.notice)) state.notice = state.notice.replace(EOL_NOTICE_TAIL, '') || null;
     const tree = state.tree;
     let line = null;
+    if (state.notice && GONE_LAYER_TAIL.test(state.notice)) state.notice = state.notice.replace(GONE_LAYER_TAIL, '') || null;
+    const goneLayer = forgetLayer(state);
+    if (goneLayer) log(`startup: ${goneLayer}`);
     // El aviso se RECALCULA en cada arranque: lo que hoy no se vuelve a dar se borra (si no, un aviso de falla quedaría para
     // siempre y el hook síncrono lo repetiría en cada sesión). La excepción es el
     // «disponible» de una versión nueva en ask: se conserva mientras no se vuelva a salir a la red.
@@ -3617,6 +3250,7 @@ function cmdStartup(ctx) {
     // una herramienta instalada y sin enchufar: se dice en cada arranque, sin pisar otro
     // aviso; se enchufa en la próxima instalación, no sola
     { const tn = toolNotice(ctx, tree, state); if (tn) notice = notice ? `${notice} · ${tn}` : tn; }
+    if (goneLayer) notice = notice ? `${notice} · ${goneLayer}` : goneLayer;
     // la pausa para pruebas (TYCON_UPDATE_PAUSE_UNTIL): puesta y cuándo vence, o por qué no se usa, en cada arranque
     { const C = mod('channel'); notice = C.withoutPauseLine(notice); const pl = C.pauseLine(policy); if (pl) notice = notice ? `${notice} · ${pl}` : pl; }
     // el aviso de finales de línea de este arranque (árbol sucio, o el paso falló), al final y sin pisar otro
@@ -3698,7 +3332,7 @@ function cmdUpdate(ctx) {
     // sólo mira (nada se graba): con el canal de la política vigente, que decide la ref de lo que se reescribe
     const policy = policyOf(ctx, need.state.tree);
     if (!policy.errors.length) applyPolicy(ctx, need.state, policy);
-    const u = doUpdate(ctx, need.state, { mode: 'check', log, persist: false, policy: policy.errors.length ? null : policy, startedAt: commandClockStart(ctx.env) });
+    const u = doUpdate(ctx, need.state, { mode: 'check', log, persist: false, policy: policy.errors.length ? null : policy });
     return { code: u.code, lines: u.lines };
   }
   // con la política `ask`, sin `--yes` y CON terminal: antes de tomar el candado se mira (como
@@ -3741,8 +3375,7 @@ function cmdUpdate(ctx) {
     if (ctx.opts.yes && mode === 'apply' && state.hold) { lifted.push(`retención levantada (había deshecho ${state.hold.commit})`); state.hold = null; }
     // un aviso guardado por la mudanza del clon de skills de una versión anterior ya no dice nada: se saca
     if (mode !== 'dry-run' && state.notice && OLD_TRANSITION_NOTICE.test(state.notice)) R.clearNotice(state);
-    // el tope corre desde que arrancó el comando; si se le preguntó a la persona, desde que contestó
-    const u = doUpdate(ctx, state, { mode, log, yes: Boolean(ctx.opts.yes), policy, startedAt: asked === null ? commandClockStart(ctx.env) : null });
+    const u = doUpdate(ctx, state, { mode, log, yes: Boolean(ctx.opts.yes), policy });
     if (u.status === 'applied') {
       R.clearNotice(state);
       // dónde quedó la copia de antes y cómo volver. Sólo `update` lo dice: `startup` sigue en una línea
@@ -4076,6 +3709,34 @@ function placeJson(f) {
   return out;
 }
 
+/**
+ * El manifiesto de la capa (`layer.json`): `{ ok, data, file, problem }`. Que no esté (ENOENT) es «todavía no se apiló»
+ * (`data: null`); cualquier otra cosa —JSON roto, sin «files», sin permiso— es un problema que se dice, nunca «no hay
+ * capa» (sin esto, `ownOverwrites` y `layerFacts` lo tragan, y update ve lo pisado
+ * como cambios de la persona y doctor clasifica todo sin manifiesto).
+ */
+function readLayerManifest(ctx, state) {
+  const file = (state.layer && state.layer.manifest) || mod('state').paths(ctx.home).layerManifest;
+  const broken = (why) => ({ ok: false, data: null, file, problem: `el manifiesto de la capa no se puede leer: ${file} (${why})` });
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e && e.code === 'ENOENT') return { ok: true, data: null, file, problem: null };
+    return broken((e && (e.code || e.message)) || String(e));
+  }
+  let data;
+  try { data = JSON.parse(raw); } catch (e) { return broken(e.message); }
+  if (!data || !Array.isArray(data.files)) return broken('no trae «files»');
+  // sus rutas terminan en rutas del árbol (lo que se lee, se devuelve al público o se compara): la misma regla de
+  // layer.js para la lista y para su lectura del manifiesto. Una que sale del árbol hace al manifiesto inservible, y
+  // quien mueve el árbol lo mira acá antes de tocar nada
+  const bad = data.files.find((f) => !mod('layer').isSafeLayerPath(f && f.path));
+  if (bad !== undefined) {
+    const shown = bad && typeof bad.path === 'string' ? bad.path : JSON.stringify(bad && bad.path !== undefined ? bad.path : bad);
+    return { ok: false, data: null, file, problem: `ruta inválida en el manifiesto de la capa: ${shown} (${file})` };
+  }
+  return { ok: true, data, file, problem: null };
+}
+
 // ── la capa privada: público + capa = interno, sólo leyendo ──────────────────────────
 // La marca del árbol gestionado: `<árbol>/.git/tycon-managed` (la deja la migración; fuera de ella existe
 // sólo en un laboratorio). Sólo en ese árbol se mira que no pueda empujar: `pushurl` = no_push y un `pre-push`.
@@ -4384,7 +4045,7 @@ function cmdDoctor(ctx) {
   // «no se pudo actualizar desde»: un aviso con la fecha y el motivo, no un rojo (la máquina
   // anda con la versión que tiene)
   { const t = R.updateFailureText(R.readUpdateFailure(ctx.home)); if (t) add('warn', t); }
-  // las fuentes (las `layer` van aparte, abajo: su `dir` es el clon de lectura, sin árbol de trabajo)
+  // las fuentes (una capa interna de antes no es un árbol: su aviso va abajo)
   for (const src of state.sources || []) {
     if (S.kindOf(src) === 'layer') continue;
     if (!SRC.isRepo(src.dir, { env })) { add('fail', `fuente ${src.name}: ${src.dir} no es un clon de git`); continue; }
@@ -4415,13 +4076,7 @@ function cmdDoctor(ctx) {
     const withoutSkills = SRC.withoutSkillsNote(state, src, { env });
     if (withoutSkills) add('warn', withoutSkills);
   }
-  // la capa privada: público + capa = interno, sólo leyendo. Va en sus propias líneas y en la clave
-  // `layer` de --json; no toca las del lugar. Sin fuentes `layer`, nada de esto aparece
-  if (S.layerSources(state).length) {
-    const lf = layerFacts(ctx, state);
-    for (const it of R.layerItems(lf)) add(it.level, it.text);
-    extra.layer = R.layerJson(lf);
-  }
+  for (const t of layerItems(ctx, state)) add('warn', t);
   // las piezas: lo registrado contra la máquina — sólo lectura
   const M = mod('managed'), SL = mod('startup-line');
   const managed = Array.isArray(state.managed) ? state.managed : [];
@@ -5210,25 +4865,23 @@ function cmdRollback(ctx) {
       return { code: 0, lines: res.lines };
     }
     const RB = mod('rollback');
+    const gone = forgetLayer(state);
     const current = currentSources(ctx, state) || {};
     const pick = RB.pickTarget(SN.list(ctx.home), { to: ctx.opts.to || null, currentSources: current });
     if (!pick.copy) return { code: ctx.opts.to ? 2 : 0, lines: [`harness.js rollback: ${pick.reason}`] };
-    // con capa: sin manifiesto legible no se sabe qué pisó la capa, y un agregado editado a mano que la
-    // versión a la que se vuelve sigue lo pisaría el reset. En los dos casos no se vuelve nada atrás y se dice
-    let stop = null;
-    try { stop = pick.filesOnly ? null : layerBackBlock(ctx, state, pick.copy, 'rollback'); } catch (e) { stop = `el freno no pudo correr: ${e.message}`; }
+    const stop = pick.filesOnly ? null : layerBackBlock(ctx, state, pick.copy, 'harness.js rollback');
     if (stop) return { code: 2, lines: [`harness.js rollback: ${stop}`] };
     const undone = versionLabel(ctx, state);
     // la copia de ANTES de volver, siempre nueva: con ella un rollback se deshace con otro. Su retención no
     // puede borrar la copia destino
     // nace abierta y anota a dónde vuelve: si esta vuelta atrás se corta, el arranque siguiente da el comando que la termina
     const before = takeSnapshot(ctx, state.tree, { reason: 'before-rollback', from: state.version && state.version.number, to: pick.copy.manifest.from || null, log, force: true, state, protect: [pick.copy.dir], rollbackTo: pick.copy.name });
-    // con capa: el público vuelve con su reset y la capa se re-apila desde el commit anterior. Antes de mover los
-    // árboles, el candado sigue siendo de esta toma
+    // antes de mover los árboles, el candado sigue siendo de esta toma
     mod('lock').assertStillMine(ctx.home);
-    const res = RB.restore(Object.assign({}, ctx, { tree: state.tree }), state, pick.copy, Object.assign({
+    const res = RB.restore(Object.assign({}, ctx, { tree: state.tree }), state, pick.copy, {
       why: 'rollback', runApplier, log, filesOnly: pick.filesOnly, snapshotDir: before && before.dir, isOwnPiece: (p) => isOwnPiece(ctx, p),
-    }, layerHooks(ctx, state, log)));
+      beforeTrees: () => unstackOverwrites(ctx, state, log),
+    });
     const moved = Array.isArray(res.moved) ? res.moved : [];
     // las herramientas, por lo que la copia dejó en la máquina: una vuelta a la copia
     // que tomó `uninstall --tool codex` restaura hooks.json, config.toml y AGENTS.md de Codex, y sin esto `tools` seguía en
@@ -5254,6 +4907,7 @@ function cmdRollback(ctx) {
     }
     state.last_apply = nowIso();
     const lines = [`vuelta atrás a ${pick.reason}`];
+    if (gone) lines.push(gone);
     if (legacyBack) lines.push(legacyBack);
     lines.push(...oldBack);
     if (state.mode === 'developer') lines.push(`modo desarrollador: restauré piezas y archivos; el git de ${state.tree} no se tocó`);

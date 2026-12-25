@@ -708,8 +708,8 @@ function check(src, { budgetS, env = process.env, channel } = {}) {
  * Qué pasaría al avanzar (después de `fetch`): si se puede, desde dónde a dónde, si hay que apartar algo.
  * @returns {{ ok, reason, from, to, dirty, divergent, upToDate, setAside: string[], excluded: string[] }}
  */
-// `also`: rutas que quien llama sabe suyas y no cuentan como «cambios sin commitear» (los archivos que la
-// capa pisó a propósito, cuyo sha256 es el del manifiesto; la capa se re-apila después de mover el árbol).
+// `also`: rutas que quien llama sabe suyas y no cuentan como «cambios sin commitear» (lo que pisó la
+// capa interna de antes y sigue como lo dejó: harness.js lo devuelve al público antes de mover el árbol).
 function plan(src, { env = process.env, home = os.homedir(), also = [] } = {}) {
   const from = head(src.dir, { env });
   // lo traído, en tres estados: una ref remota que no se deja leer no es «todavía no se trajo nada»

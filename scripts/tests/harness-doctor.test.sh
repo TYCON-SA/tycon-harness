@@ -24,11 +24,8 @@
 #   · T97 · dice cuántos controles ESPERADOS —los de la lista del aplicador para esta plataforma y
 #     esta configuración— faltan en settings.json y cuáles; es un aviso, nunca un rojo (tampoco bajo la comprobación de
 #     salud), y sigue sin escribir nada.
-#   · T6 · en una máquina con la capa interna registrada, doctor la pone en rojo sin escribir nada: el arnés ya no
-#     clasifica lo que publica un commit interno, así que no puede probar que público + capa = interno. También el
-#     rojo de la capa de otra versión y el de un version.json sin la lista de transformados, no_push y pre-push sólo en
-#     un árbol gestionado, y la capa al mínimo con las horas. `layer --check` es el mismo chequeo (0 / 1 / 3), y con
-#     `--public` y `--harness-clone` no toca el estado. Sin capa, doctor como siempre.
+#   · T6 · una máquina con la capa interna registrada (ya no existe) no tiene ningún rojo, tampoco en la comprobación de
+#     salud: son avisos, con los archivos que quedaron, y doctor no escribe nada. Un manifiesto ilegible, otro aviso.
 #
 # Laboratorio: scripts/tests/lib/harness-lab.sh. Nunca ~/.claude. 🔴 Sin pipes sobre el comando medido.
 set -uo pipefail
@@ -165,7 +162,7 @@ p = sys.argv[1]; t = open(p, encoding="utf-8").read()
 open(p, "w", encoding="utf-8").write(re.sub(r"<!-- TYCON_BLOCK:seeded-block START -->.*?<!-- TYCON_BLOCK:seeded-block END -->\n", "", t, flags=re.S))
 PY
 # HEAD distinto del commit registrado: rojo
-harness_lab_git "$LAB_TREE" commit -q --allow-empty -m "commit a mano" >/dev/null
+GIT_AUTHOR_DATE=2026-10-06T00:00:00Z GIT_COMMITTER_DATE=2026-10-06T00:00:00Z harness_lab_git "$LAB_TREE" commit -q --allow-empty -m "commit a mano" >/dev/null
 JSON="$(harness doctor --json 2>/dev/null)"; RC=$?
 [ "$RC" != 0 ] && [ "$(printf '%s' "$JSON" | jtxt "any('HEAD' in f for f in d['fail'])")" = True ] && ok "T19 HEAD distinto de sources[].commit: rojo" || mal "T19 HEAD distinto: rc $RC fail=$(printf '%s' "$JSON" | jtxt "d['fail']")"
 harness_lab_git "$LAB_TREE" reset -q --hard HEAD~1 >/dev/null
@@ -727,166 +724,42 @@ for v in '"all"' '"none"'; do
 done
 rm -f "$LAB_HOME/.claude/tycon.json"
 
-# ── T6 Doctor_PublicPlusLayerEqualsInternal_CompatByTransformedList_VersionWithoutTransformedRed_IgnoredNotCounted_
-#    MinimumLag_ReadOnly (y el subcomando `layer`) ─────────────────────────
-# Una máquina CON capa, armada a mano en el laboratorio (no se instala desde la copia pública). El
-# árbol del laboratorio hace de «copia pública»: trae version.json con su lista de transformados, LICENSE y las tres listas
-# declaradas de la capa. El «interno» de juguete es esa copia sin lo de «sólo afuera», con el transformado entero y con lo
-# privado (un plan, una guía privada dentro de guides/, una skill de un producto y un instinto, que es de los escritores).
-# Su clon de lectura (--bare) va a la carpeta del mecanismo y el estado gana la fuente `internal`.
-echo "T6 · doctor y layer con capa"
+# ── T6 Doctor_LayerThatNoLongerExists_IsAWarning_NeverRed_ReadOnly ─────────────────────────
+# La capa interna ya no existe. Una máquina que la tenía registrada pasa por `doctor` en la comprobación de salud de la
+# versión nueva: si la capa fuera un rojo, la versión volvería atrás sola y la máquina quedaría trabada. Acá se arma el
+# estado a mano; que update la olvide y siga lo mide harness-update.test.sh (T8, T8B, T8R).
+echo "T6 · doctor con la capa interna registrada"
 harness_lab_create "$BASE/lab-capa" >/dev/null
-A6="$LAB_AUTHOR_TREE"
-mkdir -p "$A6/guides" "$A6/scripts/tests/fixtures"
-for f in layer-public-wins layer-public-only harness-tree-writers; do cp "$RAIZ/scripts/tests/fixtures/$f.json" "$A6/scripts/tests/fixtures/"; done
-printf '# guía pública\n' > "$A6/guides/public.md"
-printf '.dashboard/\n.codegraph/\n' > "$A6/.gitignore"
-printf 'licencia de juguete\n' > "$A6/LICENSE"
-version6() { # version6 <archivo> [sin-lista]  — el version.json de la copia, con o sin la lista de transformados
-  if [ "${2:-}" = sin-lista ]; then printf '{ "version": "2026.10.06.1", "source": { "harness": "%040d" } }\n' 1 > "$1"
-  else printf '{ "version": "2026.10.06.1", "source": { "harness": "%040d" }, "transformed": [ { "path": "guides/public.md", "transform": "toy-trim" } ] }\n' 1 > "$1"; fi
-}
-version6 "$A6/version.json"
-harness_lab_git "$A6" add -A >/dev/null
-harness_lab_git "$A6" commit -q -m "la copia pública de juguete" >/dev/null
-harness_lab_git "$A6" push -q origin main >/dev/null 2>&1
-harness_lab_git "$LAB_TREE" pull -q --ff-only origin main >/dev/null 2>&1
-# el interno: la copia sin lo de afuera, el transformado entero y lo privado
-INT6="$LAB/author/internal"; INT6_REMOTE="$LAB/remotes/internal.git"
-harness_lab_git "$LAB/author" clone -q "$LAB_REMOTE_TREE" "$INT6" >/dev/null 2>&1
-harness_lab_git "$INT6" rm -q LICENSE version.json >/dev/null
-printf 'una línea que el exportador saca\n' >> "$INT6/guides/public.md"
-mkdir -p "$INT6/tasks" "$INT6/skills/projects/acme" "$INT6/inbox/instincts/pending" "$INT6/guides/maintaining"
-printf '# plan privado\n' > "$INT6/tasks/plan.md"
-printf '# casos con nombre\n' > "$INT6/guides/guide-update-proposals.md"
-printf '# skill de un producto\n' > "$INT6/skills/projects/acme/SKILL.md"
-printf '# instinto pendiente\n' > "$INT6/inbox/instincts/pending/lab.md"
-harness_lab_git "$INT6" add -A >/dev/null
-GIT_AUTHOR_DATE=2026-10-06T00:00:00Z GIT_COMMITTER_DATE=2026-10-06T00:00:00Z harness_lab_git "$INT6" commit -q -m "el interno de juguete" >/dev/null
-harness_lab_git "$LAB/remotes" clone -q --bare "$INT6" "$INT6_REMOTE" >/dev/null 2>&1
-harness_lab_git "$INT6" remote set-url origin "$INT6_REMOTE"
-INT6_COMMIT="$(harness_lab_git "$INT6" rev-parse HEAD)"
 harness install --yes >/dev/null 2>&1 || mal "T6 install previo falló"
-MECH6="$LAB_HOME/.claude/.tycon-pipeline/harness"
-READ6="$MECH6/sources/internal"; MANIFEST6="$MECH6/layer.json"; ESTADO6="$LAB_HOME/.claude/.tycon-pipeline/harness-state.json"
-mkdir -p "$MECH6/sources"
-harness_lab_git "$MECH6/sources" clone -q --bare "$INT6_REMOTE" "$READ6" >/dev/null 2>&1
-# sin fuentes layer: doctor como siempre (ni una línea de la capa, ni la clave), y `layer` dice «sin capa» con 3
-JSON="$(harness doctor --json 2>/dev/null)"
-PLACE6="$(printf '%s' "$JSON" | jtxt "d['place']")"
-[ "$(printf '%s' "$JSON" | jtxt "('layer' in d, any(t.startswith('capa') for t in d['ok']+d['warn']+d['fail']))")" = "(False, False)" ] \
-  && ok "T6 sin fuentes layer: doctor sin la clave «layer» ni líneas de la capa" || mal "T6 sin fuentes layer doctor habla de la capa: $JSON"
-harness layer --check >/dev/null 2>&1; RC=$?
-[ "$RC" = 3 ] && ok "T6 layer --check sin capa: 3" || mal "T6 layer --check sin capa: rc $RC"
-# la capa interna ya no se calcula: el arnés no clasifica lo que publica un commit interno, y con lo privado que el
-# interno agrega no puede saber si es «de otra versión». compute lo dice y no escribe la lista; registrada igual en el
-# estado (como la deja una máquina de antes), doctor la pone en rojo con ese texto y `layer --check` sale 1
-LAYERJS6="$LAB_TREE/scripts/setup/harness/layer.js"
-SALIDA="$(node "$LAYERJS6" compute --internal "$READ6" --public "$LAB_TREE" --out "$LAB/layer-list.json" 2>&1)"; RC=$?
-[ "$RC" = 1 ] && [ ! -e "$LAB/layer-list.json" ] && case "$SALIDA" in *"ya no clasifica"*"la capa no se apila"*) true ;; *) false ;; esac \
-  && ok "T6 layer.js compute: 1, dice que no puede clasificar y no escribe la lista" || mal "T6 layer.js compute: rc $RC: $SALIDA"
-state6() { # state6 <clave>=<valor json>…  — cambia el estado del laboratorio (las claves con punto: fuente.campo)
-  python3 - "$ESTADO6" "$@" <<'PY'
+MECH6="$LAB_HOME/.claude/.tycon-pipeline/harness"; ESTADO6="$LAB_HOME/.claude/.tycon-pipeline/harness-state.json"
+SINCAPA6="$(harness doctor --json 2>/dev/null)"
+[ "$(printf '%s' "$SINCAPA6" | jtxt "('layer' in d, any('capa interna' in t for t in d['ok']+d['warn']+d['fail']))")" = "(False, False)" ] \
+  && ok "T6 una máquina que nunca la tuvo: doctor no la nombra" || mal "T6 sin capa, doctor habla de la capa: $SINCAPA6"
+python3 - "$ESTADO6" "$MECH6" <<'PY'
 import json, sys
-p = sys.argv[1]; d = json.load(open(p, encoding="utf-8"))
-for kv in sys.argv[2:]:
-    k, v = kv.split("=", 1); v = json.loads(v)
-    if "." in k:
-        name, field = k.split(".", 1)
-        if field.startswith("layer:"): d["layer"][field[6:]] = v; continue
-        [s for s in d["sources"] if s["name"] == name][0][field] = v
-    elif k == "add-source": d["sources"].append(v)
-    else: d[k] = v
+p, m = sys.argv[1:]; d = json.load(open(p, encoding="utf-8"))
+d["source"] = "public"
+d["sources"].append({"name": "internal", "kind": "layer", "url": "file:///lab/internal.git", "ref": "main", "rewrites": False, "dir": m + "/sources/internal", "commit": "b" * 40, "previous": None})
+d["layer"] = {"manifest": m + "/layer.json", "version": "2026.10.06.1", "at": "2026-10-06T00:00:00Z", "minimum": False, "lag_hours": None}
 json.dump(d, open(p, "w", encoding="utf-8"), indent=2)
 PY
-}
-state6 source='"public"' \
-  add-source="{\"name\": \"internal\", \"kind\": \"layer\", \"url\": \"$INT6_REMOTE\", \"ref\": \"main\", \"rewrites\": false, \"dir\": \"$READ6\", \"commit\": \"$INT6_COMMIT\", \"previous\": null}" \
-  layer="{\"manifest\": \"$MANIFEST6\", \"version\": \"2026.10.06.1\", \"at\": \"2026-10-06T00:00:00Z\", \"minimum\": false, \"lag_hours\": null}"
-mkdir -p "$LAB_TREE/.codegraph" && printf 'índice\n' > "$LAB_TREE/.codegraph/db"   # ignorado por el .gitignore público
-# doctor de sólo lectura en CADA corrida: el HOME (con el clon de lectura y el manifiesto), el árbol y su índice, por hash
-RO6=1
-doctor6() { # doctor6 [--text]  — deja la salida en JSON (o SALIDA) y RC, y anota si algo cambió
-  local h w i
-  h="$(harness_lab_home_hash)"; w="$(harness_lab_worktree_hash "$LAB_TREE")"; i="$(shasum -a 256 < "$LAB_TREE/.git/index")"
-  if [ "${1:-}" = --text ]; then SALIDA="$(harness doctor 2>&1)"; RC=$?; else JSON="$(harness doctor --json 2>/dev/null)"; RC=$?; fi
-  [ "$(harness_lab_home_hash)" = "$h" ] && [ "$(harness_lab_worktree_hash "$LAB_TREE")" = "$w" ] && [ "$(shasum -a 256 < "$LAB_TREE/.git/index")" = "$i" ] || RO6=0
-}
-NOCLAS6='no pude saber qué publica el commit interno'
-doctor6
-[ "$RC" = 1 ] && [ "$(printf '%s' "$JSON" | jtxt "any('$NOCLAS6' in t and 'la capa no se apila' in t for t in d['fail'])")" = True ] \
-  && ok "T6 capa registrada: doctor 1 con «${NOCLAS6} … la capa no se apila»" || mal "T6 capa registrada: rc $RC fail=$(printf '%s' "$JSON" | jtxt "d['fail']")"
-[ "$(printf '%s' "$JSON" | jtxt "d['place']")" = "$PLACE6" ] && ok "T6 las líneas de la capa no tocan «place»" || mal "T6 «place» cambió con la capa: $(printf '%s' "$JSON" | jtxt "d['place']") (antes $PLACE6)"
-[ "$(printf '%s' "$JSON" | jtxt "any('no_push' in t or 'pre-push' in t for t in d['ok']+d['warn']+d['fail'])")" = False ] && ok "T6 sin árbol gestionado no mira no_push ni pre-push" || mal "T6 mira no_push/pre-push sin árbol gestionado"
-doctor6 --text
-case "$SALIDA" in *"$NOCLAS6"*) ok "T6 …y la salida de texto lo dice" ;; *) mal "T6 la salida de texto no dice que no puede clasificar: $SALIDA" ;; esac
-harness layer --check >/dev/null 2>&1; RC=$?
-[ "$RC" = 1 ] && ok "T6 layer --check con la capa registrada: 1" || mal "T6 layer --check con la capa registrada: rc $RC"
-# `layer --public <copia> --harness-clone <clon>`: tampoco calcula, y no toca el estado ni el HOME
-H6="$(harness_lab_home_hash)"
-JSON="$(harness layer --check --json --public "$LAB_TREE" --harness-clone "$INT6" 2>/dev/null)"; RC=$?
-[ "$RC" = 1 ] && [ "$(printf '%s' "$JSON" | jtxt "d['problem']")" = unclassified ] \
-  && ok "T6 layer --check --json --public … --harness-clone …: 1, «unclassified»" || mal "T6 layer con rutas: rc $RC $JSON"
-[ "$(harness_lab_home_hash)" = "$H6" ] && ok "T6 …sin tocar el estado ni el HOME" || mal "T6 layer con rutas escribió en el HOME"
-# un commit de la capa con un archivo público distinto que no está entre los transformados: «capa de otra versión»
-harness_lab_git "$INT6" checkout -q -b otra >/dev/null 2>&1
-printf 'cambio que el público no tiene\n' >> "$INT6/README.md"
-harness_lab_git "$INT6" commit -q -am "otra versión" >/dev/null
-harness_lab_git "$INT6" push -q origin otra >/dev/null 2>&1
-harness_lab_git "$READ6" fetch -q origin '+refs/heads/*:refs/heads/*' >/dev/null 2>&1
-state6 internal.commit="\"$(harness_lab_git "$INT6" rev-parse HEAD)\""
-doctor6
-[ "$RC" = 1 ] && [ "$(printf '%s' "$JSON" | jtxt "any('capa de otra versión' in t and 'README.md' in t for t in d['fail'])")" = True ] && ok "T6 un público distinto no transformado: rojo «capa de otra versión» con la ruta" || mal "T6 otra versión: rc $RC fail=$(printf '%s' "$JSON" | jtxt "d['fail']")"
-harness layer --check >/dev/null 2>&1; RC=$?
-[ "$RC" = 1 ] && ok "T6 layer --check con la capa de otra versión: 1" || mal "T6 layer --check otra versión: rc $RC"
-state6 internal.commit="\"$INT6_COMMIT\""
-harness_lab_git "$INT6" checkout -q main >/dev/null 2>&1
-# un version.json sin la lista de transformados: rojo con ese texto (y `layer` con rutas tampoco calcula)
-version6 "$LAB_TREE/version.json" sin-lista
-harness_lab_git "$LAB_TREE" commit -q -m "versión sin la lista" version.json >/dev/null
-state6 harness.commit="\"$(harness_lab_git "$LAB_TREE" rev-parse HEAD)\""
-doctor6
-[ "$RC" = 1 ] && [ "$(printf '%s' "$JSON" | jtxt "any('la versión pública no trae la lista de transformados' in t for t in d['fail'])")" = True ] && ok "T6 version.json sin «transformed»: rojo «la versión pública no trae la lista de transformados»" || mal "T6 sin transformed: rc $RC fail=$(printf '%s' "$JSON" | jtxt "d['fail']")"
-harness layer --check --public "$LAB_TREE" --harness-clone "$INT6" >/dev/null 2>&1; RC=$?
-[ "$RC" = 1 ] && ok "T6 layer --check --public sobre una copia sin la lista: 1" || mal "T6 layer --public sin la lista: rc $RC"
-harness_lab_git "$LAB_TREE" reset -q --soft HEAD~1 >/dev/null
-harness_lab_git "$LAB_TREE" checkout -q HEAD -- version.json >/dev/null
-state6 harness.commit="\"$(harness_lab_git "$LAB_TREE" rev-parse HEAD)\""
-# el árbol gestionado (existe sólo acá): pushurl no_push y el pre-push; cambiados, rojo
-GITDIR6="$LAB_TREE/.git"
-: > "$GITDIR6/tycon-managed"
-harness_lab_git "$LAB_TREE" remote set-url --push origin no_push
-printf '#!/bin/sh\necho "el árbol gestionado no empuja" >&2\nexit 1\n' > "$GITDIR6/hooks/pre-push"; chmod +x "$GITDIR6/hooks/pre-push"
-doctor6
-[ "$(printf '%s' "$JSON" | jtxt "any('no_push' in t for t in d['ok']) and any('pre-push' in t for t in d['ok']) and not any('push' in t for t in d['fail'])")" = True ] && ok "T6 árbol gestionado sano: no_push y pre-push en verde" || mal "T6 árbol gestionado sano: rc $RC $(printf '%s' "$JSON" | jtxt "[t for t in d['ok']+d['fail'] if 'push' in t]")"
-harness_lab_git "$LAB_TREE" remote set-url --push origin "$LAB_REMOTE_TREE"
-doctor6
-[ "$RC" = 1 ] && [ "$(printf '%s' "$JSON" | jtxt "any('no_push' in t for t in d['fail'])")" = True ] && ok "T6 pushurl cambiado: rojo no_push" || mal "T6 pushurl cambiado: rc $RC fail=$(printf '%s' "$JSON" | jtxt "d['fail']")"
-harness_lab_git "$LAB_TREE" remote set-url --push origin no_push
-mv "$GITDIR6/hooks/pre-push" "$LAB/pre-push"
-doctor6
-[ "$RC" = 1 ] && [ "$(printf '%s' "$JSON" | jtxt "any('pre-push' in t for t in d['fail'])")" = True ] && ok "T6 pre-push borrado: rojo pre-push" || mal "T6 pre-push borrado: rc $RC fail=$(printf '%s' "$JSON" | jtxt "d['fail']")"
-mv "$LAB/pre-push" "$GITDIR6/hooks/pre-push"
-# la capa al mínimo, con `main` interno 30 horas adelante: amarillo con las horas
-printf '# otro plan\n' > "$INT6/tasks/next.md"
-harness_lab_git "$INT6" add -A >/dev/null
-GIT_AUTHOR_DATE=2026-10-07T06:00:00Z GIT_COMMITTER_DATE=2026-10-07T06:00:00Z harness_lab_git "$INT6" commit -q -m "main interno avanza" >/dev/null
-harness_lab_git "$INT6" push -q origin main >/dev/null 2>&1
-harness_lab_git "$READ6" fetch -q origin '+refs/heads/*:refs/heads/*' >/dev/null 2>&1
-state6 internal.layer:minimum=true
-doctor6
-[ "$(printf '%s' "$JSON" | jtxt "any('capa al mínimo' in t and '30 horas' in t for t in d['warn'])")" = True ] && ok "T6 layer.minimum con main interno 30 h adelante: amarillo con las horas" || mal "T6 mínimo: $(printf '%s' "$JSON" | jtxt "[t for t in d['ok']+d['warn']+d['fail'] if 'mínimo' in t]")"
-[ "$RO6" = 1 ] && ok "T6 doctor no escribió nada en ninguna ejecución (HOME, árbol e índice idénticos por hash)" || mal "T6 alguna ejecución de doctor escribió algo"
-# la línea de comandos: `layer` con una opción que no existe es 2; install --harness-clone con una ruta que no es un clon, 2
-harness layer --bogus >/dev/null 2>&1; RC=$?
-[ "$RC" = 2 ] && ok "T6 layer con una opción que no existe: 2" || mal "T6 layer --bogus: rc $RC"
-H6="$(harness_lab_home_hash)"
-harness install --yes --harness-clone "$BASE/no-existe" >/dev/null 2>&1; RC=$?
-[ "$RC" = 2 ] && [ "$(harness_lab_home_hash)" = "$H6" ] && ok "T6 install --harness-clone con una ruta que no es un clon: 2 sin escribir nada" || mal "T6 install --harness-clone inválido: rc $RC"
-SALIDA="$(harness install --dry-run --harness-clone "$INT6" 2>&1)"; RC=$?
-[ "$RC" = 0 ] && case "$SALIDA" in *"capa privada: --harness-clone"*"sin efecto"*"source: internal"*) true ;; *) false ;; esac && ok "T6 install --dry-run --harness-clone <clon>: 0 y dice qué pasa con la capa" || mal "T6 install --harness-clone válido: rc $RC $SALIDA"
-SALIDA="$(harness --help 2>&1)"
-case "$SALIDA" in *"layer"*"--harness-clone"*|*"--harness-clone"*"layer"*) ok "T6 --help lista layer e install --harness-clone" ;; *) mal "T6 --help: $SALIDA" ;; esac
+mkdir -p "$LAB_TREE/tasks"; printf '# plan privado\n' > "$LAB_TREE/tasks/plan.md"; printf '/tasks/\n' >> "$LAB_TREE/.git/info/exclude"
+SHA6="$(shasum -a 256 < "$LAB_TREE/tasks/plan.md" | cut -d' ' -f1)"
+manifiesto6() { printf '{ "schema": 1, "files": [%s] }\n' "$1" > "$MECH6/layer.json"; }
+manifiesto6 "{ \"path\": \"tasks/plan.md\", \"kind\": \"add\", \"sha256\": \"$SHA6\" }"
+# la salud corre este mismo diagnóstico: ni un rojo más que sin la capa, y sin escribir nada
+H6="$(harness_lab_home_hash)"; W6="$(harness_lab_worktree_hash "$LAB_TREE")"
+JSON="$(TYCON_HARNESS_HEALTH=1 harness doctor --json 2>/dev/null)"; RC=$?
+[ "$RC" = 0 ] && [ "$(printf '%s' "$JSON" | jtxt "d['fail']")" = "[]" ] && ok "T6 capa registrada, en la comprobación de salud: 0 y ningún rojo" || mal "T6 salud con la capa (rc $RC): $(printf '%s' "$JSON" | jtxt "d['fail']")"
+[ "$(printf '%s' "$JSON" | jtxt "[any('capa interna registrada' in t for t in d['warn']), any('quedó 1 archivo' in t and 'tasks/plan.md' in t for t in d['warn'])]")" = "[True, True]" ] \
+  && ok "T6 …con dos avisos: que está registrada y el archivo que quedó" || mal "T6 avisos: $(printf '%s' "$JSON" | jtxt "d['warn']")"
+[ "$(harness_lab_home_hash)" = "$H6" ] && [ "$(harness_lab_worktree_hash "$LAB_TREE")" = "$W6" ] && ok "T6 doctor no escribió nada" || mal "T6 doctor escribió algo"
+# un manifiesto que no se lee, o con una ruta que sale del árbol: se dice como aviso, nunca como rojo
+for caso in roto fuera; do
+  if [ "$caso" = roto ]; then printf '{' > "$MECH6/layer.json"; else manifiesto6 '{ "path": "../fuera.md", "kind": "add", "sha256": "x" }'; fi
+  JSON="$(harness doctor --json 2>/dev/null)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(printf '%s' "$JSON" | jtxt "any('manifiesto de la capa interna no se puede leer' in t for t in d['warn'])")" = True ] && ok "T6 manifiesto $caso: aviso y 0" || mal "T6 manifiesto $caso (rc $RC): $(printf '%s' "$JSON" | jtxt "d['warn']+d['fail']")"
+done
 
 # ── T79 · doctor nombra el freno antes de publicar ──────────────────────────────────
 # El freno antes de publicar es lo único que hay entre un nombre real y el repo público, y doctor tiene que decir de él: si
