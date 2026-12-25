@@ -28,6 +28,8 @@ const { spawnSync, spawn } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const { fakeHomeEnv } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
 const ON_WINDOWS = process.platform === 'win32';
+// el tar del sistema: en Windows el de System32 (el de Git toma «C:» por otra máquina), como el paquete
+const { tarCmd } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'npx.js'));
 const RETIRED = /(response-style|blocking|large-read)-(meter|notice)\.js|(failed-query|missing-path|push-phantom-ref)-notice\.js/;
 const ORG = 'TYCON-SA';
 const NAME = 'tycon-harness';
@@ -49,7 +51,7 @@ function exportTree(ref, dir) {
   fs.mkdirSync(dir, { recursive: true });
   const archive = spawnSync('git', ['archive', '--format=tar', ref], { cwd: ROOT, maxBuffer: 2e9, windowsHide: true });
   if (archive.status !== 0) throw new Error(`git archive ${ref}: ${archive.stderr}`);
-  const untar = spawnSync('tar', ['-x', '-f', '-', '-C', dir], { input: archive.stdout, maxBuffer: 1e8, windowsHide: true });
+  const untar = spawnSync(tarCmd(), ['-x', '-f', '-', '-C', dir], { input: archive.stdout, maxBuffer: 1e8, windowsHide: true });
   if (untar.status !== 0) throw new Error(`tar: ${untar.stderr}`);
 }
 
@@ -222,4 +224,9 @@ test('RoundTrip_RealInstallUpdateRollback_OpenSessionsAndRegistrations @T-2222-m
       assert.deepStrictEqual(open, [], `${s.name} · ${tool}: la sesión abierta corre el turno sin errores`);
     }
   }
+  // Una suite en verde no deja su salida en el registro de la CI: la medición termina en rojo a propósito, con los números
+  // en el mensaje, para que se lean. Llegar acá es que todas las comprobaciones de arriba pasaron.
+  const line = (s) => `${s.name}: sale ${s.command.status}, instalada ${s.installed}; ` + ['claude', 'codex'].map((tool) =>
+    `${tool} medidor ${s[tool].turnMeter.join('+') || 'no'}, retirados ${s[tool].retired.length}, sin archivo ${s[tool].missing.length}, abierta ${s.openSession[tool].failed.length}/${s.openSession[tool].ran} con error, nueva ${s.newSession[tool].failed.length}/${s.newSession[tool].ran}`).join('; ');
+  assert.fail(`MEDIDO, TODO EN ORDEN (${process.platform}, desde ${tag}) — ${steps.map(line).join(' | ')}`);
 });
