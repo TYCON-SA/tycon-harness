@@ -636,13 +636,17 @@ function main() {
 /** Toma el candado; uno vencido se suelta y se toma. false si otro barrido lo tiene. */
 function takeLock(lock) {
   for (let i = 0; i < 2; i++) {
-    try { fs.mkdirSync(path.dirname(lock), { recursive: true }); fs.mkdirSync(lock); return true; } catch (e) {
-      if (!e || e.code !== 'EEXIST') return true; // sin poder usar el candado se barre como antes: no se deja de limpiar
-      let edad = 0;
-      try { edad = Date.now() - fs.statSync(lock).mtimeMs; } catch (_) { continue; }
-      if (edad < LOCK_STALE_MS) return false;
-      try { fs.rmdirSync(lock); } catch (_) { return false; }
+    try {
+      fs.mkdirSync(path.dirname(lock), { recursive: true });
+      if (require(path.join(__dirname, '..', 'setup', 'harness', 'lock.js')).mkdirExclusive(lock)) return true;
+    } catch (e) {
+      // sin poder usar el candado (falta el permiso, o lock.js en una copia suelta) se barre igual: no se deja de limpiar
+      if (!e || e.code !== 'EEXIST') return true;
     }
+    let edad = 0;
+    try { edad = Date.now() - fs.statSync(lock).mtimeMs; } catch (_) { continue; }
+    if (edad < LOCK_STALE_MS) return false;
+    try { fs.rmdirSync(lock); } catch (_) { return false; }
   }
   return false;
 }
@@ -745,4 +749,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { LSOF_ARGS, sweep, looksRandom, defaultRoots, allowedRoots, livePaths, trusted, inspect, remove, startupLine, lifeSigns, unsavedWork, agentTempDir, fromProc };
+module.exports = { LSOF_ARGS, sweep, looksRandom, defaultRoots, allowedRoots, livePaths, trusted, inspect, remove, startupLine, lifeSigns, unsavedWork, agentTempDir, fromProc, takeLock };

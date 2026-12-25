@@ -7434,6 +7434,12 @@
       "requiere": []
     },
     {
+      "__nota": "Dos programas piden el mismo candado a la vez y el sistema contesta EPERM (en Windows, crear una carpeta que otro está terminando de borrar): board-core, work-slots, wait-notice, temp-sweep, install-third-party y quick-suite-run lo esperan y lo toman, y con el permiso negado de verdad hacen lo que hacen sin poder usar su candado. También, que el candado de install-third-party que quedó sin pid se tome por su edad. En un solo proceso, con el error puesto a mano y un reloj simulado; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/dir-lock-busy.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-1295: lo que mide el modo suspendido para decidir al vencer (scripts/lib/suspension.js): cada freno que deja pasar se anota en la casa que se le da, y el informe cruza esas anotaciones con los rojos de la CI y mide los minutos entre el último commit y el empuje. Con casa y repo temporales; sin red.",
       "raiz": "arnes",
       "ruta": "tests/suspension-skips.test.js",
