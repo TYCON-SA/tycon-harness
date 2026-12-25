@@ -256,7 +256,7 @@ test('LsFilesDelArbol_AlcanceYNombres (A476): el ayudante es el que alcanza a la
 });
 
 test('LsFilesDelArbol_ElCodigoTambien (A476): los guiones del arnés que listan el árbol entero pasan maxBuffer', () => {
-  // 🔴 batch-scope.js y push-phantom-ref-notice.js listaban el árbol entero sin tope: el árbol armado ya pasa 1 MiB
+  // 🔴 batch-scope.js listaba el árbol entero sin tope: el árbol armado ya pasa 1 MiB
   const files = execFileSync('git', ['-C', ROOT, 'ls-files', '-z', '--', 'scripts/*.js', 'skills/*/scripts/*.js'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     .split('\0').filter(Boolean).filter((f) => !/\/tests\//.test(f));
   assert.ok(files.length > 100, `no encontró los guiones: ${files.length}`);
