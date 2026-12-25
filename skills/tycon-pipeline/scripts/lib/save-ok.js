@@ -768,7 +768,7 @@ const ultimas = (texto, max = 1200) => {
  * `marca`, el nombre del índice de esta vez, que todo el gancho hereda en GIT_INDEX_FILE; con cada bash que la tiene va su
  * grupo (los programas que lanzó), y con cada uno su árbol. Hasta tres cortes: uno puede lanzar otro mientras se corta.
  * El guion cierra con «fin» sólo si pudo leer el entorno de un proceso (el suyo): sin eso, o con un renglón que no es un
- * número, no se corta nada. Devuelve '' o lo que hay que decir. `bash` y `correr` se inyectan en las pruebas.
+ * número, no se corta nada. Devuelve '' si cortó y ya no queda nada, o lo que hay que decir. `bash` y `correr` se inyectan en las pruebas.
  */
 const PIDS_CON_LA_MARCA = `PATH=/usr/bin:$PATH; grupos=' '
 for f in $(grep -lszF -- "$1" /proc/[0-9]*/environ); do read -r g < "$(dirname "$f")/pgid" && [ "$g" -gt 1 ] && grupos="$grupos$g "; done
@@ -781,11 +781,11 @@ function cortarBashDelGancho(marca, { bash, correr } = {}) {
     const r = lanzar(sh, ['-c', PIDS_CON_LA_MARCA, 'marca', marca]);
     const pids = String(r.stdout || '').split(/\r?\n/).filter(Boolean);
     if (r.status !== 0 || pids.pop() !== 'fin' || pids.some((p) => !/^[1-9]\d*$/.test(p))) break;
-    if (!pids.length) return '';
-    if (cortes === 3) break;
+    if (!pids.length && cortes) return '';
+    if (!pids.length || cortes === 3) break;
     lanzar(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/T', '/F', ...pids.flatMap((p) => ['/PID', p])]);
   }
-  return ' No pude cortar lo que lanzó el gancho: puede seguir corriendo.';
+  return '. No pude confirmar que se cortó lo que lanzó el gancho: puede seguir corriendo';
 }
 
 /**
@@ -859,8 +859,8 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       const fuera = sacarAjenos(repo, env, tieneHead, ajenos.rels);
       if (!fuera.ok) return no(`no pude dejar afuera lo que declara otra sesión (git reset: ${fuera.err})`);
       const queda = limite - Date.now();
-      // al vencer el plazo se corta también lo que lanzó el gancho: si no, sigue corriendo sobre el repo después de la
-      // respuesta
+      // al vencer el plazo se corta también lo que lanzó el gancho, salvo lo que se puso en otro grupo de procesos: si no,
+      // sigue corriendo sobre el repo después de la respuesta
       const r = queda <= 0 ? { timedOut: true, status: null } : entornoDeGit().spawnGitCuttingTree(['-C', repo, 'hook', 'run', '--ignore-missing', 'pre-commit'], {
         timeout: Math.ceil(queda), env: { ...process.env, ...env, ...(publico ? { TYCON_GUIDES_DIR: publico } : {}) },
         encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024,
@@ -872,7 +872,7 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       if (cortado || r.error || r.status === null) {
         const sinSaber = pedido ? 'sin saber si el commit pasa no hay foto del pull request'
           : revision ? 'no se revisa sin saber si el commit pasa' : 'no se firma sin saber si el commit pasa';
-        return no(`los controles del commit no terminaron en ${Math.round(timeoutMs / 1000)} s (${cortado ? 'ETIMEDOUT' : r.error ? r.error.code || r.error.message : r.signal}): ${sinSaber}. Probá \`git hook run pre-commit\` en ${repo} y ${pedido ? 'volvé a cerrar «Preparar el pull request»' : volver}.${suelto}`);
+        return no(`los controles del commit no terminaron en ${Math.round(timeoutMs / 1000)} s (${cortado ? 'ETIMEDOUT' : r.error ? r.error.code || r.error.message : r.signal}): ${sinSaber}. Probá \`git hook run pre-commit\` en ${repo} y ${pedido ? 'volvé a cerrar «Preparar el pull request»' : volver}${suelto}`);
       }
       if (r.status !== 0) {
         const sobre = preparado ? 'los controles del commit, sobre lo preparado,' : 'los controles del commit, sobre todo lo del disco (no hay nada preparado),';

@@ -849,7 +849,7 @@ test('ControlesDelCommit_AlVencerElPlazo_CortaLoQueLanzoSuGancho_YNoElDeOtro', a
     assert.ok(a.pid() > 0, 'el gancho llegó a lanzarlo');
     assert.strictEqual(r.codigo, 2);
     assert.match(r.motivo, /no terminaron en \d+ s \(ETIMEDOUT\)/);
-    assert.doesNotMatch(r.motivo, /No pude cortar/);
+    assert.doesNotMatch(r.motivo, /No pude confirmar que se cortó/);
     // recién cortado, el sistema puede tardar un instante en darlo por terminado
     for (let i = 0; i < 40 && vive(a.pid()); i += 1) await new Promise((ok) => { setTimeout(ok, 50); });
     assert.ok(!vive(a.pid()), `lo que lanzó el gancho (${a.pid()}) sigue vivo después del corte`);
@@ -877,16 +877,16 @@ test('CortarBashDelGancho_SinLecturaEntera_NoCortaYLoDice', () => {
     'no llegó al final': { status: 0, stdout: '12\n34\n' },
     'trae otra cosa': { status: 0, stdout: '12\nw34\nfin\n' },
     'trae el cero': { status: 0, stdout: '0\nfin\n' },
+    'no encontró al gancho': { status: 0, stdout: 'fin\n' },
   })) {
     const r = con(lectura);
     assert.deepStrictEqual(r.cortes, [], caso);
-    assert.match(r.dice, /No pude cortar/, caso);
+    assert.match(r.dice, /No pude confirmar que se cortó/, caso);
   }
-  assert.deepStrictEqual(con({ status: 0, stdout: 'fin\n' }), { dice: '', cortes: [] }, 'sin nada que cortar');
   assert.deepStrictEqual(con({ status: 0, stdout: '12\r\n34\r\nfin\r\n' }, { status: 0, stdout: 'fin\n' }), { dice: '', cortes: [['/T', '/F', '/PID', '12', '/PID', '34']] });
   const terco = con({ status: 0, stdout: '12\nfin\n' });
   assert.strictEqual(terco.cortes.length, 3);
-  assert.match(terco.dice, /No pude cortar/, 'sigue vivo después de tres cortes');
+  assert.match(terco.dice, /No pude confirmar que se cortó/, 'sigue vivo después de tres cortes');
 });
 
 // 🔴 Falla con: el 124 de un gancho (el que deja `timeout`) contado como un plazo vencido, que pierde lo que dijo; o un
