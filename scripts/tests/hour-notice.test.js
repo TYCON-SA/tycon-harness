@@ -61,10 +61,10 @@ test('T4 Off_And_NoSession: se apaga, y sin saber qué sesión es no dice nada',
   assert.strictEqual(ask(state(), { sessionId: null }), null);
 });
 
-test('T6 Hook_SaysIt_OnlyAKnownSession: el aviso de ejecución lo dice una vez, y a una sesión sin archivo de estado no le dice nada', () => {
+test('T6 Hook_SaysIt_OnlyAKnownSession: el medidor del turno lo dice una vez, y a una sesión sin archivo de estado no le dice nada', () => {
   const { spawnSync } = require('child_process');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hour-notice-hook-'));
-  const run = (event) => spawnSync(process.execPath, [path.join(__dirname, '..', 'hooks', 'blocking-notice.js')], { input: JSON.stringify(event), encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_EVAL_SANDBOX: '', TYCON_HOUR_NOTICE: '', TYCON_STATE_DIR: '' } }).stdout;
+  const run = (event) => spawnSync(process.execPath, [path.join(__dirname, '..', 'hooks', 'turn-meter.js')], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', ...event }), encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_EVAL_SANDBOX: '', TYCON_HOUR_NOTICE: '', TYCON_STATE_DIR: '' } }).stdout;
   assert.strictEqual(run({ session_id: 's1' }), '', 'sin archivo de estado');
   const { stateDir } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
   fs.mkdirSync(path.join(stateDir(home), 'sessions'), { recursive: true });

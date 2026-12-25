@@ -180,7 +180,7 @@ function avisoDeBloqueo(c) {
   const dir = path.join(c.home, '.claude', 'blocking-meter', 'pending');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 's1.json'), JSON.stringify({ worstMs: 300000, worstTool: 'Bash', maxMs: 120000, userMsgs: 0 }));
-  const r = spawnSync(process.execPath, [path.join(HOOKS, 'blocking-notice.js')], { env: c.env, input: JSON.stringify({ session_id: 's1' }), encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path.join(HOOKS, 'turn-meter.js')], { env: c.env, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1' }), encoding: 'utf8' });
   return r.stdout;
 }
 
@@ -197,7 +197,7 @@ function avisoDeLargo(c) {
   const dir = path.join(c.home, '.claude', 'response-style', 'pending');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 's1.json'), JSON.stringify({ reasons: ['prosa 2000 > 1300'], maxProseChars: 1300, maxHeaders: 1 }));
-  const r = spawnSync(process.execPath, [path.join(HOOKS, 'response-style-notice.js')], { env: c.env, input: JSON.stringify({ session_id: 's1' }), encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path.join(HOOKS, 'turn-meter.js')], { env: c.env, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1' }), encoding: 'utf8' });
   return r.stdout;
 }
 

@@ -4336,6 +4336,17 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/turn-meter.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "medición del #3397, sólo en la rama -medir: instalar la versión publicada, actualizar a este árbol, volver atrás y actualizar otra vez, con una sesión abierta en cada paso, en Claude Code y en Codex.",
+      "raiz": "arnes",
+      "ruta": "tests/turn-meter-round-trip.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-group-findings.js",
       "requiere": []

@@ -56,8 +56,8 @@ const DEFAULT_PEER_OWNER_MINUTES = 120;
 const STALE_MS = 12 * 3600 * 1000;
 const ALIVE_MARGIN_MS = 2 * 60 * 1000;
 const LINE_MAX = 200;
-// Copia de ESPERAN_AL_DEV de scripts/hooks/blocking-meter.js, que no se puede importar (no exporta y corre al
-// cargarse): T16 compara las dos listas.
+// Las herramientas que esperan a la persona, las mismas que WAITS_ON_PERSON del medidor del turno: T16 compara las
+// dos listas.
 const WAIT_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'mcp__spokenly__ask_user_dictation']);
 // La cabecera `Authorization: Bearer|Basic <valor>`: se tapa el valor y quedan la cabecera y la palabra. Con la cabecera
 // (también en JSON o con la comilla escapada), el valor hasta el primer espacio, comilla o barra invertida, salvo que
@@ -138,7 +138,8 @@ const CODEX_INJECTED = /^\s*(?:#\s*AGENTS\.md instructions|<(?:environment_conte
 function codexItem(rec) { return rec && rec.type === 'response_item' && rec.payload && typeof rec.payload === 'object' ? rec.payload : null; }
 function codexTexts(p) { return Array.isArray(p.content) ? p.content.filter((b) => b && typeof b.text === 'string').map((b) => b.text) : []; }
 
-// El criterio de isGenuineUserPrompt de scripts/hooks/blocking-meter.js (que no exporta).
+// Un mensaje que escribió la persona: ni el resultado de una herramienta ni un registro sintético, y en Codex, ni el
+// texto que inyecta la herramienta.
 function isGenuineUserPrompt(rec) {
   const p = codexItem(rec);
   if (p) return p.type === 'message' && p.role === 'user' && codexTexts(p).some((t) => t.trim() && !CODEX_INJECTED.test(t));
