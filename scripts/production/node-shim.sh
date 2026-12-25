@@ -15,6 +15,8 @@
 # el freno instalado, una sesión hija que la pusiera apagaba el freno entero con un node y unas
 # huellas propias (revisores del Step 5, 2026-09-15). `bash -p` ignora BASH_ENV/ENV/SHELLOPTS.
 set -u
+# el freno corre igual con la salida de errores cerrada: en ese caso queda en /dev/null
+true >&2 || exec 2>/dev/null # tolera: no había dónde decir nada
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 RAIZ=""
 if [ ! -d /opt/tycon ] && [ -n "${TYCON_PROD_ROOT:-}" ]; then RAIZ="$TYCON_PROD_ROOT"; fi
@@ -64,22 +66,37 @@ registro_de() {
   return 0
 }
 
+# Deja el renglón en el registro sin demorar el freno: lo escribe un proceso aparte, y a los 3 s se lo corta. Sale 0 si lo
+# escribió · 3 si no hay dónde · 4 si no terminó · otro si no pudo. No hereda los caños del hook: uno que quede vivo no
+# los retiene.
+anotar() { # $1 = renglón
+  ( exec >/dev/null 2>&1 </dev/null
+    _reg="$(registro_de)"; [ -n "$_reg" ] || exit 3
+    mkdir -p "$(dirname "$_reg")" && printf '%s\n\n' "$1" >> "$_reg" ) &
+  _escribe=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    # tolera: que ya no esté es lo que se espera; su código lo da el `wait`. Va con su número: un `return` pelado, mientras
+    # se atiende la señal del reloj, devuelve en bash 5 el código de lo que la señal interrumpió
+    kill -0 "$_escribe" 2>/dev/null || { wait "$_escribe" 2>/dev/null; _rc=$?; return "$_rc"; } # tolera: lo mismo
+    sleep 0.1
+  done
+  disown "$_escribe" 2>/dev/null; matar_arbol "$_escribe" # tolera: si terminó justo ahora, no hay qué soltar
+  return 4
+}
+
 frenar() { # $1 = encabezado · $2 = motivo · $3 = qué hacer · $4 = detalle sólo para el registro · $5 = «decir-donde»
   # 🔴 Queda constancia donde el aviso de arranque la lee. Sin esto, «el freno no se pudo ejecutar»
   # sólo existía en la pantalla del momento: se frenaba bien, pero nadie se enteraba de que el freno
   # está roto en esa máquina, que es el problema de fondo (revisores del Step 5, 2026-09-15).
-  registro="$(registro_de)"
   _dicho="$3"
-  if [ -z "$registro" ]; then
-    printf 'prod-access-guard (lanzador): no sé dónde dejar la constancia (sin ~/.tycon/state ni /opt/tycon/claude-dir-name): reinstalá el freno%s\n' "${4:+ ($4)}" >&2
-  # tolera: si no se puede crear la carpeta o escribir el renglón, se dice abajo por stderr, con el detalle
-  elif mkdir -p "$(dirname "$registro")" 2>/dev/null \
-       && printf '%s prod-access-guard (lanzador): %s\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2${4:+; $4}" >> "$registro" 2>/dev/null; then # tolera: la falla se dice en el else
+  anotar "$(date -u +%Y-%m-%dT%H:%M:%SZ) prod-access-guard (lanzador): $2${4:+; $4}"
+  case $? in
     # el cartel nombra la constancia sólo después de escribirla
-    [ "${5:-}" = decir-donde ] && _dicho="$_dicho Queda constancia en $registro."
-  else
-    printf 'prod-access-guard (lanzador): no pude dejar la constancia en %s%s\n' "$registro" "${4:+ ($4)}" >&2
-  fi
+    0) [ "${5:-}" = decir-donde ] && _dicho="$_dicho Queda constancia en $(registro_de)." ;;
+    3) printf 'prod-access-guard (lanzador): no sé dónde dejar la constancia (sin ~/.tycon/state ni /opt/tycon/claude-dir-name): reinstalá el freno%s\n' "${4:+ ($4)}" >&2 ;;
+    4) printf 'prod-access-guard (lanzador): no llegué a dejar la constancia: el registro no se dejó escribir a tiempo%s\n' "${4:+ ($4)}" >&2 ;;
+    *) printf 'prod-access-guard (lanzador): no pude dejar la constancia en %s%s\n' "$(registro_de)" "${4:+ ($4)}" >&2 ;;
+  esac
   printf '🛑 FRENO DE PRODUCCIÓN — %s\n\nMotivo: %s\n\n   %s\n' "$1" "$2" "$_dicho" >&2
   exit 2
 }
@@ -102,6 +119,8 @@ donde_estaba() {
   # si una señal mató el trabajo, ya no hay qué mirar: CORTE dice quién pudo ser; sin pgrep no se ven los hijos
   if [ -n "${CORTE:-}" ]; then _paso="no se pudo saber ($CORTE)"
   elif ! command -v pgrep >/dev/null 2>&1; then _paso="no se pudo saber (sin pgrep en la máquina)"
+  # tolera: pgrep sale 1 cuando no hay hijos; más que eso es que no pudo mirar, y se dice
+  elif [ -n "${pid:-}" ] && { pgrep -P "$pid" >/dev/null 2>&1; [ $? -gt 1 ]; }; then _paso="no se pudo saber (pgrep falló)"
   elif [ -n "${pid:-}" ]; then
     # hijos y nietos: un `$(…)` o un caño puede poner una subshell en el medio
     # tolera: un trabajo que ya terminó no tiene hijos, y eso se dice abajo
@@ -188,12 +207,16 @@ trabajo() {
     real="$(shasum -a 256 "$NODE" 2>/dev/null | cut -d' ' -f1)"
     [ "$real" = "$esperada" ] || ok_o_frenar "el intérprete de root no coincide con su huella"
   fi
-  printf '%s' "$ENTRADA" | TYCON_PROD_ROOT="$RAIZ" exec "$NODE" "$HOOK"
+  # lo que escribe el freno sale por el canal de siempre; lo que diga bash en este tramo («Killed: 9» cuando una señal lo
+  # mata, o que no pudo arrancarlo), no: saldría antes del cartel
+  exec 3>&2 2>/dev/null # tolera: se pierde el texto de bash; el cartel dice con qué código terminó, y frena igual
+  printf '%s' "$ENTRADA" | TYCON_PROD_ROOT="$RAIZ" exec "$NODE" "$HOOK" 2>&3 3>&-
 }
 
 # 🔴 El reloj del lanzador cubre TODO su trabajo y se mide desde que arranca. Un hook que no contesta antes del tope de
 # Claude Code DEJA PASAR el comando: el corte por tiempo no bloquea. Bajo carga, leer el intérprete entero ya pasa ese
-# tope. `TYCON_PROD_SHIM_TIMEOUT` es el presupuesto entero; el tope del hook en la plantilla es al menos el doble (T33k).
+# tope. `RELOJ` es el presupuesto entero; el tope del hook en la plantilla es al menos el doble (T33k).
+# `TYCON_PROD_SHIM_TIMEOUT` sólo lo achica (T33k2): un número mayor, o algo que no es un entero, deja el de siempre.
 # Son 14 s: el freno se da un reloj propio de 5 s y 6 s para el juicio vigilado, y lo que sobra es lo que tiene node para
 # arrancar y leer el freno. Con la máquina cargada (suites, otra sesión midiendo) eso pasa de los 2 s. Con menos margen, un
 # comando que no toca nada frena sólo por la carga.
@@ -203,7 +226,11 @@ trabajo() {
 # 🔴 Bash no puede atrapar una señal que le llega ignorada: con USR1 ignorada desde el arranque, el reloj quedaba muerto
 # y el freno colgado dejaba pasar el comando. Se usa la primera que se pueda atrapar; si no queda
 # ninguna, el vigía mata el trabajo él mismo y `wait` vuelve con 137.
-RELOJ="${TYCON_PROD_SHIM_TIMEOUT:-14}"
+RELOJ=14
+case "${TYCON_PROD_SHIM_TIMEOUT:-}" in
+  ''|*[!0-9]*|???*) ;;
+  *) [ "$TYCON_PROD_SHIM_TIMEOUT" -lt "$RELOJ" ] && RELOJ="$TYCON_PROD_SHIM_TIMEOUT" ;;
+esac
 SENAL=""
 # quién cortó el trabajo, si murió por una señal. Vacía antes de armar el reloj: una heredada del entorno taparía el paso
 CORTE=""
