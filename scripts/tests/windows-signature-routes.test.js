@@ -588,6 +588,18 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   // con el freno ya corrido (su marca del cuadro dado), el cuadro sigue igual, y nada se escribe
   assert.deepStrictEqual(sinTocar(home, () => show(home)).cuadro, negativa.cuadro);
 
+  // el evento que arma `owner-decisions.js show` (su comando, con la cita entre comillas simples) llega al freno real y da
+  // el cuadro que el freno da a ese mismo comando
+  const od = require('../lib/owner-decisions.js');
+  const porShow = newHome();
+  const deShow = sinTocar(porShow, () => od.cuadroAntes({ tipo: 'plan-approval', args: ['complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'],
+    casa: porShow.casa, cwd: porShow.casa, sesion: 'ses-a', plataforma: 'win32', inyectado: inyectado(porShow) }));
+  assert.strictEqual(deShow.ok, true, deShow.motivo);
+  assert.match(deShow.comando, /marker\.js complete-step approve-plan --approved 'dale, con la maqueta'$/);
+  const alMismo = ow.decidir({ pedido: { evento: evento(deShow.comando, { permission_mode: 'default', cwd: porShow.casa }), escapes: [], casa: porShow.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(porShow) });
+  assert.strictEqual(alMismo.decision, 'deny', alMismo.texto);
+  assert.deepStrictEqual(deShow.cuadro, alMismo.cuadro, 'el cuadro de show es el del freno al comando que show dice');
+
   // el click a ese cuadro: el comando de siempre pasa por el freno entero, y la aprobación se gasta ahí
   const clickAl = (pregunta) => ({ cuadro }) => (cuadro.pregunta === pregunta ? { ok: true, via: 'click', aprobacion: { id: 'c'.repeat(64), sesion: 'ses-a', ts: new Date(AHORA).toISOString() } } : NO_CLICK);
   const conClick = newHome();

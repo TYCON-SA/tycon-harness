@@ -16,8 +16,8 @@
  *               que lo contestó la persona, ningún gancho ajeno escucha el cuadro y la pregunta es la mostrada. Sin
  *               huella del comando, sin vencimiento y sin mirar consolas de fondo.
  *   estado    → lo que pasó con una decisión (`status <código>`): la sesión lo mira si el aviso del gancho no le llegó.
- *   cuadroAntes → `show`: en Windows, el cuadro que daría el freno al comando de un tipo, antes de correrlo y sin escribir
- *               nada (owner-window.js `cuadroSinEfectos`). Con el click, la sesión corre el comando de siempre una vez y
+ *   cuadroAntes → `show`: en Windows, el cuadro que daría el freno al comando de un tipo, antes de correrlo y sin que
+ *               el freno anote nada (owner-window.js `cuadroSinEfectos`). Con el click, la sesión corre el comando de siempre una vez y
  *               el freno lo revisa entero: `show` no firma ni guarda nada, y no pasa por las decisiones con código.
  *
  * Los arreglos del modelo de firmas (docs/signature-model, D1-D4):

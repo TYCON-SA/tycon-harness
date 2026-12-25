@@ -89,8 +89,11 @@ const SIN_PERSONA = new Set(['avisado', 'delegacion', 'automatica']);
 // las reglas con nombre de la ventana y la tabla de las formas de la consola (owner-window-rules.js)
 const R = require('./owner-window-rules.js');
 const { SIN_GIT_BASH } = R;
-// mientras `cuadroSinEfectos` consulta a `decidir`, ninguna escritura del freno corre: `sinEscribir` anota cuál iba a ser
-// y corta la decisión. Fuera de esa consulta no hace nada
+// mientras `cuadroSinEfectos` consulta a `decidir`, ninguna escritura del freno que cambie una decisión después corre:
+// `sinEscribir` anota cuál iba a ser y corta la decisión. Fuera de esa consulta no hace nada. La guarda va escritor por
+// escritor: uno nuevo que anote algo que el freno lea después la lleva. Lo que no la lleva no cambia una decisión: el
+// chequeo previo del guion (`comprobarConElGuion`, que corre el guion en su modo de chequeo, sin firmar, como en el
+// freno), la copia de las fuentes de firma y el registro de errores del gancho
 let sinEfectos = null;
 class CorteSinEfectos extends Error {}
 function sinEscribir(que) {
@@ -2999,7 +3002,7 @@ function decidir(opciones = {}) {
 }
 
 /**
- * El cuadro que daría el freno a este comando, sin escribir nada (owner-decisions.js `show`): `{ ok, firma, cuadro, notas }`
+ * El cuadro que daría el freno a este comando, sin que el freno anote nada (owner-decisions.js `show`): `{ ok, firma, cuadro, notas }`
  * o `{ ok: false, motivo }`. Lo da sólo en Windows, con la lista de firmas apagada o sin coordinadora viva, y sólo si el
  * freno lo negaría con el cuadro en esta misma pestaña (`negativaSinVentana`, sin ser una sesión de fondo). Cualquier
  * otra respuesta, o una escritura que el freno habría hecho antes, es «corré el comando como siempre»: la respuesta es la
