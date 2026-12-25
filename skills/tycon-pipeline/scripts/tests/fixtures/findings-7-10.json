@@ -1,5 +1,5 @@
 {
-  "__doc": "Los 19 hallazgos que el pase adversarial de la story 7.10 confirmó (tycon-claude-guides, 2026-09-20), con la clase real de cada uno. Es el caso contra el que se prueba `lib/group-findings.js` (story 7.11, AC 3/4/5).",
+  "__doc": "Los 19 hallazgos que el pase adversarial de la story 7.10 confirmó (tycon-claude-guides, 2026-09-20), con la clase real de cada uno. Es el caso contra el que se prueba el criterio que agrupa (bloque `NUCLEO-AGRUPAR` de `adversarial-verify.workflow.js`) (story 7.11, AC 3/4/5).",
   "__procedencia": {
     "hallazgos": "Reconstruidos de las 19 carpetas de prueba del pase: .advisors/pipeline-runs/7.10-20260919-232413/step-05b-probes/<lente>-<n>/COMO-SE-CORRIO.txt. El volcado crudo del pase (step-05b-adversarial.json) NO se guardó en esa corrida.",
     "limitacion": "🔴 El `summary`/`repro` de acá es el texto del VERIFICADOR (el que reprodujo el hallazgo), no el del cazador que lo reportó. Ese texto se perdió. Se copió textual, sin parafrasear, pero no es idéntico al que vería el agrupador en vivo: un agrupador que dependa de la redacción exacta anda mejor acá que en la realidad. Por eso el criterio NO puede apoyarse en parecido de texto (Dev Notes de la 7.11, «Lo que NO hay que hacer»).",

@@ -49,15 +49,85 @@ function resultadoMedido(dir, n) {
   }));
   return archivo;
 }
-const LIB = path.join(SCRIPTS, 'lib', 'group-findings.js');
 const WFLITE = path.join(SCRIPTS, 'workflow-lite.js');
 const WORKFLOW = path.join(SCRIPTS, 'adversarial-verify.workflow.js');
 const CASO = path.join(__dirname, 'fixtures', 'findings-7-10.json');
 
+/**
+ * Las funciones del criterio, sacadas del guion: el bloque entre las marcas NUCLEO-AGRUPAR no usa nada de afuera, así
+ * que se arma solo. El guion entero no se puede cargar: espera los argumentos y los agentes del pase.
+ */
+function criterioDelGuion() {
+  const src = fs.readFileSync(WORKFLOW, 'utf8');
+  const i = src.indexOf('// ===== NUCLEO-AGRUPAR: INICIO =====');
+  const j = src.indexOf('// ===== NUCLEO-AGRUPAR: FIN =====');
+  assert.ok(i >= 0 && j > i, 'el guion del pase tiene que traer el criterio entre sus marcas NUCLEO-AGRUPAR');
+  return new Function(`'use strict';\n${src.slice(i, j)}\nreturn { agrupar };`)();
+}
+const { agrupar } = criterioDelGuion();
+
+/**
+ * Compara lo que produjo el criterio contra las clases REALES de una corrida archivada.
+ * `clasesReales` es un array paralelo a los hallazgos con la etiqueta de cada uno.
+ *
+ * 🔴 `juntadas_de_mas` es EL número que decide si esto se cablea: una clase producida con hallazgos
+ *    de dos clases reales significa que un defecto se verificaría con la prueba de otro.
+ */
+function compararContra(resultado, clasesReales) {
+  const reales = Array.isArray(clasesReales) ? clasesReales : [];
+  const porReal = new Map();
+  reales.forEach((r, i) => { if (!porReal.has(r)) porReal.set(r, []); porReal.get(r).push(i); });
+
+  const juntadas = [];
+  const coinciden = [];
+  const separadas = [];
+
+  for (const c of resultado.clases) {
+    const etiquetas = [...new Set(c.miembros.map((i) => reales[i]))];
+    if (etiquetas.length > 1) juntadas.push({ clase: c.id, miembros: c.miembros, clases_reales: etiquetas, motivo: c.motivo });
+  }
+
+  for (const [etiqueta, miembros] of porReal) {
+    const clasesTocadas = [...new Set(miembros.map((i) => resultado.clases.findIndex((c) => c.miembros.includes(i))))];
+    // 🔴 «Coincide» es reproducción EXACTA: todos sus miembros en una sola clase producida Y esa
+    // clase sin miembros de otra clase real. Sin la segunda mitad, dos clases reales fundidas en una
+    // se reportarían las dos como «coinciden».
+    const limpia = clasesTocadas.length === 1 && clasesTocadas[0] >= 0 &&
+      resultado.clases[clasesTocadas[0]].miembros.every((i) => reales[i] === etiqueta);
+    if (limpia) coinciden.push(etiqueta);
+    else if (clasesTocadas.length > 1) {
+      const motivos = [];
+      for (let a = 0; a < miembros.length; a++) {
+        for (let b = a + 1; b < miembros.length; b++) {
+          const d = resultado.dudas.find((x) => (x.a === miembros[a] && x.b === miembros[b]) || (x.a === miembros[b] && x.b === miembros[a]));
+          if (d) motivos.push(d.motivo);
+        }
+      }
+      separadas.push({ clase_real: etiqueta, partida_en: clasesTocadas.length, motivo: motivos[0] || 'el criterio no encontró con qué juntarlos' });
+    }
+  }
+
+  const texto = [
+    `Comparación contra las clases reales de la corrida 7.10 (${reales.length} hallazgos, ${porReal.size} clases reales):`,
+    `- el criterio produjo ${resultado.clases.length} clases → ahorra ${resultado.resumen.agentes_ahorrados} verificadores`,
+    `- reprodujo exactas ${coinciden.length} de ${porReal.size} clases reales: ${coinciden.join(', ') || '(ninguna)'}`,
+    `- partió ${separadas.length} (cuesta un agente de más, no pierde nada): ${separadas.map((s) => `${s.clase_real} — ${s.motivo}`).join(' · ') || '(ninguna)'}`,
+    `- juntó de más ${juntadas.length} ${juntadas.length ? '🔴 NO SE CABLEA' : '(ninguna: no se pierde ningún hallazgo)'}`,
+  ].join('\n');
+
+  return {
+    clases_reales: porReal.size,
+    coinciden,
+    separadas_de_mas: separadas,
+    juntadas_de_mas: juntadas,
+    pierde: juntadas.length > 0,
+    texto,
+  };
+}
+
 // ------------------------------------------------------------------ T3
 
 test('T3 Agrupa_CasoReal710 — agrupa los 19 hallazgos de la 7.10 y deja escrita la comparación', () => {
-  const { agrupar, compararContra } = require(LIB);
   const caso = JSON.parse(fs.readFileSync(CASO, 'utf8'));
   assert.strictEqual(caso.hallazgos.length, 19, 'el caso real son 19 hallazgos');
 
@@ -85,7 +155,6 @@ test('T3 Agrupa_CasoReal710 — agrupa los 19 hallazgos de la 7.10 y deja escrit
 // ------------------------------------------------------------------ T4
 
 test('T4 NoPierdeHallazgos — verificar una por clase confirma los MISMOS hallazgos que la 7.10', () => {
-  const { agrupar, compararContra } = require(LIB);
   const caso = JSON.parse(fs.readFileSync(CASO, 'utf8'));
   const reales = caso.hallazgos.map((h) => h.clase_real);
   const r = agrupar(caso.hallazgos);
@@ -107,7 +176,6 @@ test('T4 NoPierdeHallazgos — verificar una por clase confirma los MISMOS halla
 // ------------------------------------------------------------------ T5
 
 test('T5 AnteLaDudaSepara — dos hallazgos del mismo archivo con síntomas distintos NO se agrupan', () => {
-  const { agrupar } = require(LIB);
   const base = { lens: 'traversal-completeness', severity: 'bug', file: 'src/x.js', confidence: 'high' };
   const hallazgos = [
     { ...base, line: 40, summary: 'la exención `lectura-entera-ok:` se evalúa sobre el comando entero', repro: 'un segmento exime a los otros' },
@@ -264,23 +332,17 @@ test('AC7 — el volcado también guarda los hallazgos que quedaron sin verifica
   assert.strictEqual(imposible.status, 2, 'más sin verificar que confirmados es imposible');
 });
 
-// ------------------- las dos copias del criterio no se separan
+// ------------------- el criterio vive en un solo lugar
 
-test('anti-deriva — el núcleo copiado dentro del pase es IDÉNTICO al de lib/group-findings.js', () => {
-  // 🔴 Por qué existe este caso: el pase corre en una caja sin `require`, así que el criterio va
-  // copiado adentro del guion. Dos copias que se separan son un defecto del tipo «el contador
-  // acotadas usa una lista duplicada y desincronizada de CONFIG»: la copia vieja sigue andando y
-  // nadie se entera.
-  const { nucleo } = require(LIB);
+test('una sola copia — las funciones del criterio están definidas una sola vez en el guion, dentro del bloque', () => {
+  // 🔴 Por qué existe este caso: los de arriba prueban el bloque marcado. Si el guion agrupara con otra función, darían
+  // verde sobre código que el pase no usa.
   const wf = fs.readFileSync(WORKFLOW, 'utf8');
-  const i = wf.indexOf('// ===== NUCLEO-AGRUPAR: INICIO =====');
-  const j = wf.indexOf('// ===== NUCLEO-AGRUPAR: FIN =====');
-  assert.ok(i >= 0 && j > i, 'el pase tiene que traer el núcleo entre sus marcas');
-  assert.strictEqual(
-    wf.slice(i, j).trimEnd(),
-    nucleo(),
-    'las dos copias del criterio se separaron — re-sincronizá: node lib/group-findings.js --emit-core'
-  );
+  const bloque = wf.slice(wf.indexOf('// ===== NUCLEO-AGRUPAR: INICIO ====='), wf.indexOf('// ===== NUCLEO-AGRUPAR: FIN ====='));
+  for (const f of ['simbolosDe', 'compatibles', 'agrupar']) {
+    assert.strictEqual(wf.split(`function ${f}(`).length, 2, `«${f}» está definida una sola vez en el guion`);
+    assert.ok(bloque.includes(`function ${f}(`), `y «${f}» está dentro del bloque marcado`);
+  }
 });
 
 // ------------- un verificador muerto NO arrastra a su clase en silencio (SILENT-C2)
@@ -363,7 +425,6 @@ test('AC7 — --classes rechaza lo que no es un entero y lo que supera a los con
 // mismo defecto, no la ausencia de señal de que son distintos.
 
 test('vuelta 3 — mismo archivo y misma línea, sin NADA más en común, NO se juntan', () => {
-  const { agrupar } = require(LIB);
   const base = { lens: 'traversal-completeness', severity: 'bug', file: 'src/x.js', line: 50, confidence: 'high' };
   const hallazgos = [
     { ...base, summary: 'binarySearch() usa < en vez de <= en el punto medio: loop infinito con repetidos', repro: 'array con dos iguales' },
@@ -375,7 +436,6 @@ test('vuelta 3 — mismo archivo y misma línea, sin NADA más en común, NO se 
 });
 
 test('vuelta 3 — sin línea, compartir sólo el nombre de la función NO alcanza', () => {
-  const { agrupar } = require(LIB);
   const base = { lens: 'traversal-completeness', severity: 'bug', file: 'src/pay.js', line: null, confidence: 'high' };
   const hallazgos = [
     { ...base, summary: 'En processPayment(), redondeo con Math.floor en vez de Math.round: subcobra', repro: 'monto 10.99' },
@@ -387,7 +447,6 @@ test('vuelta 3 — sin línea, compartir sólo el nombre de la función NO alcan
 });
 
 test('vuelta 3 — el criterio SIGUE agrupando lo que sí es el mismo defecto (no se volvió inútil)', () => {
-  const { agrupar, compararContra } = require(LIB);
   const caso = JSON.parse(fs.readFileSync(CASO, 'utf8'));
   const r = agrupar(caso.hallazgos);
   const cmp = compararContra(r, caso.hallazgos.map((h) => h.clase_real));
@@ -398,7 +457,6 @@ test('vuelta 3 — el criterio SIGUE agrupando lo que sí es el mismo defecto (n
 test('vuelta 3 — compararContra no canta "coincide" si la clase producida mezcla otra clase real', () => {
   // 🔴 No alcanza con que los miembros de una clase real caigan TODOS en una misma clase producida:
   // hay que mirar también si esa clase producida trae miembros de otra clase real.
-  const { compararContra } = require(LIB);
   const fabricado = {
     clases: [{ id: 1, miembros: [0, 1, 2], representante: 0, motivo: 'fabricado para el test' }],
     dudas: [],
