@@ -9,10 +9,9 @@
 #         que piden agent-skills corren cada una en su HOME vacía, sin las herramientas del vocabulario en el PATH, y su
 #         veredicto queda en `agent-skills-suites.tsv`. Sirve en los dos layouts: repo único y dos repos.
 #   T22 · PublicCi_Workflow_Seguro — `scripts/ci/check-public-workflow.js` deja pasar el `ci.yml` real (en
-#         `.github/workflows/`) y da rojo, nombrando la regla, con cada copia alterada: una alteración por regla, y una por cada forma de
-#         escribir lo prohibido que las reglas con nombre no ven (ahí la roja es `shape`, la forma exacta del archivo).
-#         Entre ellas, la regla `after-queue`: cada job se saltea en el push a main de la cola de merge y
-#         sólo en ése; una condición que saltea de más, o un job sin ella, es rojo.
+#         `.github/workflows/`) y da rojo, nombrando la regla, con cada copia alterada: por lo menos una alteración por
+#         regla y una por cada forma prohibida (`plain-form`). Lo que no toca la seguridad —las partes, los escenarios, un
+#         trabajo que avisa— se cambia y sigue verde.
 #   T1-T4 · PublicCi_Workflow_SinGuionEnLaBase — sin `scripts/ci/run-base-controls.sh` en la base, el paso de `ci.yml` (su bloque `run`, corrido
 #         de verdad) frena en rojo «no pude correr» sin correr nada; con el guion corre el de la base. Una rama que
 #         corra los controles del pedido, de vuelta, es rojo en `base-controls`; la guía de detalle lo dice.
@@ -1104,12 +1103,9 @@ else
   if [ "${RC}" -eq 0 ]; then ok "T22 el ci.yml real pasa el control (.github/workflows/ci.yml)"
   else no "T22 el ci.yml real NO pasa el control (.github/workflows/ci.yml, exit ${RC}): $(tr '\n' ' ' < "${T}/check.out")"; fi
   mkdir -p "${T}/alt"
-  # altered <nombre> <reglas CON NOMBRE esperadas, separadas por espacio> <cuerpo JS: recibe `t` (el texto) y devuelve el alterado>
-  #   Toda alteración del código rompe además `shape` (la forma exacta del archivo): se espera siempre, sin escribirla.
-  #   Si la lista empieza con «=», es la lista exacta (una alteración que toca sólo comentarios no rompe la forma).
+  # altered <nombre> <reglas esperadas, separadas por espacio: ésas y ninguna más> <cuerpo JS: recibe `t` (el texto) y devuelve el alterado>
   altered() {
     local name="$1" want="$2" body="$3" got file="${T}/alt/${1//[:|]/-}"   # Windows no acepta «:» ni «|» en un nombre
-    case "${want}" in "="*) want="${want#=}" ;; *) want="${want} shape" ;; esac
     # shellcheck disable=SC2086
     want="$(printf '%s\n' ${want} | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
     node -e 'const fs = require("fs"); const [src, dst, body] = process.argv.slice(1); const t = fs.readFileSync(src, "utf8");
@@ -1121,7 +1117,7 @@ else
     if [ "${RC}" -eq 1 ] && [ "${got}" = "${want}" ]; then ok "T22 (${name}) es rojo nombrando su regla: ${want}"
     else no "T22 (${name}) esperaba exit 1 con «${want}» y dio exit ${RC} con «${got}»: $(tr '\n' ' ' < "${file}.out")"; fi
   }
-  # still_green <nombre> <cuerpo JS> → un cambio que NO es del código (o que la forma admite) deja el veredicto en verde
+  # still_green <nombre> <cuerpo JS> → un cambio que no toca la seguridad deja el veredicto en verde
   still_green() {
     local name="$1" body="$2" file="${T}/alt/${1//[:|]/-}"
     node -e 'const fs = require("fs"); const [src, dst, body] = process.argv.slice(1); const t = fs.readFileSync(src, "utf8");
@@ -1132,245 +1128,246 @@ else
     if [ "${RC}" -eq 0 ]; then ok "T22 (${name}) sigue verde"
     else no "T22 (${name}) esperaba exit 0 y dio exit ${RC}: $(tr '\n' ' ' < "${file}.out")"; fi
   }
-  # las seis de la tabla de reglas
+  # Cuándo corre cada trabajo no lo mira el control: se mira acá, en el ci.yml real. El push a main que hace la cola al
+  # entrar un pedido no corre nada (la cola ya probó ese commit), y sólo ése: cualquier otro push a main —el merge directo de
+  # un administrador— corre entero. En un pedido en borrador no corre nada más que el veredicto, que sale rojo.
+  # 🔴 Falla con: un job que corre también en borrador, o uno que se saltea en la cola o en un push de una persona
+  when_of() { sed -n "/^  $1:\$/,/^  [^ #]/s/^    if: //p" "${CI_YML}"; }   # sólo dentro de ese trabajo
+  is "T22 (cuándo corre) la matriz: no en borrador ni en el push de la cola" \
+    "github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')" "$(when_of checks)"
+  is "T22 (cuándo corre) el piso del instalador: no en un pedido ni en el push de la cola" \
+    "github.event_name != 'pull_request' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')" "$(when_of installer-floor)"
+  is "T22 (cuándo corre) Windows en cada pedido: como la matriz" "$(when_of checks)" "$(when_of windows-pr)"
+  is "T22 (cuándo corre) el ensayo de Windows: como el piso del instalador" "$(when_of installer-floor)" "$(when_of windows)"
+  is "T22 (cuándo corre) el banco en Windows: como el piso del instalador" "$(when_of installer-floor)" "$(when_of windows-bench)"
+  # las de los disparadores, los secretos, las acciones y los permisos
   altered "con pull_request_target" "pull-request-target triggers" 'return t.replace(/^  pull_request:/m, "  pull_request_target:");'
-  altered "con secrets." "secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: ${{ secrets.GITHUB_TOKEN }}");'
+  altered "con secrets." "base-controls secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: ${{ secrets.GITHUB_TOKEN }}");'
   altered "con un uses por tag" "uses-by-sha" 'return t.replace(/actions\/checkout@[0-9a-f]{40} # v[0-9.]+/, "actions/checkout@v7");'
   altered "sin permissions" "permissions" 'return t.replace(/^permissions:\n  contents: read\n/m, "");'
-  altered "sin fetch-depth 0" "fetch-depth" 'return t.replace(/^\s*fetch-depth: 0\n/m, "");'
-  altered "sin el job public-ci" "aggregate-job fast-path quality" 'return t.replace(/^  public-ci:\n(?:(?:    .*)?\n)*/m, "");'
-  # una por cada regla que queda, y las otras formas de romper las de arriba
+  altered "sin el job public-ci" "aggregate-job fast-path" 'return t.replace(/^  public-ci:\n(?:(?:    .*)?\n)*/m, "");'
+  # las otras formas de romper las de arriba
   altered "con un disparador de más" "triggers" 'return t.replace(/^  pull_request:/m, "  workflow_dispatch:\n  pull_request:");'
   altered "con push a cualquier rama" "triggers" 'return t.replace(/^    branches: \[main\]\n/m, "");'
   altered "con push también a otra rama" "triggers" 'return t.replace(/^    branches: \[main\]$/m, "    branches: [main, next]");'
-  altered "con push también a los tags" "triggers" 'return t.replace(/^(    branches: \[main\])$/m, "$1\n    tags: [\"v*\"]");'
+  altered "con push también a los tags" "triggers" 'return t.replace(/^(    branches: \[main\])$/m, "$1\n    tags: [v1]");'
   altered "sin la cola de merge" "triggers" 'return t.replace(/^  merge_group:\n/m, "");'
-  altered "con el token por otro nombre" "secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: ${{ github.token }}");'
+  altered "con el token por otro nombre" "base-controls secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: ${{ github.token }}");'
   altered "con un uses por sha sin el tag" "uses-by-sha" 'return t.replace(/(actions\/setup-node@[0-9a-f]{40}) # v[0-9.]+/, "$1");'
   altered "con un uses por sha corto" "uses-by-sha" 'return t.replace(/(actions\/setup-node@[0-9a-f]{12})[0-9a-f]{28}/, "$1");'
   altered "con permisos de escritura" "permissions" 'return t.replace(/^  contents: read$/m, "  contents: write");'
-  altered "con permisos propios en un job" "permissions" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    permissions:\n      contents: write");'
-  altered "con fetch-depth 1" "fetch-depth" 'return t.replace(/^(\s*)fetch-depth: 0$/m, "$1fetch-depth: 1");'
-  altered "sin Node 24 en la matriz" "node-matrix" 'return t.replace(/node: \[24\]/, "node: [22]");'
+  altered "con permisos propios en un job" "permissions" 'return t.replace(/^(  installer-floor:)$/m, "$1\n    permissions:\n      contents: write");'
   # el piso del instalador: el job installer-floor instala Node 22, una vez y sólo ahí
-  altered "el piso del instalador con otro Node" "node-matrix" 'return t.replace(/node-version: 22$/m, "node-version: 20");'
-  altered "el piso del instalador fuera de su job" "node-matrix" 'return t.replace(/node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}/, "node-version: 22");'
+  still_green "el piso del instalador con otro Node" 'return t.replace(/node-version: 22$/m, "node-version: 20");'
   # T-1886: instalar el de la matriz es instalar «la última 24.x», no el Node fijo del arnés
-  altered "con la última 24.x en vez del Node fijo" "node-matrix" 'return t.replace(/node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}/, "node-version: ${{ matrix.node }}");'
   altered "el chequeo final no espera al piso del instalador" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, windows, windows-pr, windows-bench]");'
-  # el ensayo de Windows: el job, en windows-latest, con los cuatro escenarios, y el chequeo final esperándolo
-  altered "sin el job windows" "windows" 'return t.replace(/^  windows:\n(?:(?:    .*)?\n)*/m, "");'
-  altered "el ensayo de Windows sin un escenario" "windows" 'return t.replace("scenario: [all, waiver, old-node, npx]", "scenario: [all, waiver, old-node]");'
-  altered "el ensayo de Windows en otra máquina" "windows" 'return t.replace("runs-on: windows-latest", "runs-on: ubuntu-latest");'
-  altered "el ensayo de Windows que no corre el guion" "windows" 'return t.replace(/node scripts\/ci\/windows-rehearsal\.js /, "node scripts/tests/windows/rehearse.js ");'
-  # los comandos de la ejecución perdida en las tres consolas (8.318, AC 12): el paso existe y sale con el código de la prueba
-  altered "sin el paso de las tres consolas de Windows" "windows" 'return t.replace(/ *node --test --test-name-pattern "T13 " skills\/tycon-pipeline\/scripts\/tests\/lost-run-loop\.test\.js\n/, "");'
-  altered "el paso de las tres consolas no sale con el código de la prueba" "windows" 'return t.replace(/(lost-run-loop\.test\.js\n) *exit \$LASTEXITCODE\n/, "$1");'
-  altered "el chequeo final no espera al ensayo de Windows" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows-pr]");'
-  altered "una parte fija fuera del piso del instalador" "parts" 'return t.replace(/TYCON_PUBLIC_CI_PART: \$\{\{ matrix\.part \}\}/, "TYCON_PUBLIC_CI_PART: installer-floor");'
-  altered "con un Node fijo" "node-matrix" 'return t.replace(/node-version: .*$/m, "node-version: 22");'
-  altered "sin --range en el pull request" "range base-controls" 'return t.replace(/ --range "[^"]*"/g, "");'
-  altered "sin mirar el pedido en el paso que elige el rango" "range" 'return t.replace("if [ \"${GITHUB_EVENT_NAME}\" = \"pull_request\" ] || [", "if [");'
-  altered "sin --range en la cola de merge" "range" 'return t.replace(/ \|\| \[ "\$\{GITHUB_EVENT_NAME\}" = "merge_group" \]/, "");'
-  altered "con la cola comparando contra su propia rama" "" 'return t.replace("github.base_ref || github.event.merge_group.base_ref", "github.base_ref || github.ref");'
-  altered "con la rama base de la cola sin sacarle el prefijo refs-heads" "" 'return t.replace("${BASE_REF#refs/heads/}", "${BASE_REF}");'
-  altered "clase 5: un filtro bajo merge_group" "" 'return t.replace(/^  merge_group:$/m, "  merge_group:\n    types: [destroyed]");'
-  altered "sin --clean-machine en una llamada" "clean-machine" 'return t.replace(/(public-ci\.sh) --clean-machine$/m, "$1");'
-  altered "con el job public-ci sin if always" "aggregate-job after-queue" 'return t.replace(/^    if: always\(\) && .*\n/m, "");'
+  altered "el chequeo final no espera al ensayo de Windows" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows-pr, windows-bench]");'
+  altered "el chequeo final no espera al banco en Windows" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr]");'
+  altered "una parte fija fuera del piso del instalador" "base-controls" 'return t.replace(/TYCON_PUBLIC_CI_PART: \$\{\{ matrix\.part \}\}/, "TYCON_PUBLIC_CI_PART: installer-floor");'
+  altered "sin --range en el pull request" "base-controls" 'return t.replace(/ --range "[^"]*"/g, "");'
+  altered "sin mirar el pedido en el paso que elige el rango" "base-controls" 'return t.replace("if [ \"${GITHUB_EVENT_NAME}\" = \"pull_request\" ] || [", "if [");'
+  altered "sin --range en la cola de merge" "base-controls" 'return t.replace(/ \|\| \[ "\$\{GITHUB_EVENT_NAME\}" = "merge_group" \]/, "");'
+  altered "con la cola comparando contra su propia rama" "base-controls" 'return t.replace("github.base_ref || github.event.merge_group.base_ref", "github.base_ref || github.ref");'
+  altered "con la rama base de la cola sin sacarle el prefijo refs-heads" "base-controls" 'return t.replace("${BASE_REF#refs/heads/}", "${BASE_REF}");'
+  altered "clase 5: un filtro bajo merge_group" "triggers" 'return t.replace(/^  merge_group:$/m, "  merge_group:\n    types: [destroyed]");'
+  altered "sin --clean-machine en una llamada" "base-controls" 'return t.replace(/(public-ci\.sh) --clean-machine$/m, "$1");'
+  altered "con el job public-ci sin if always" "aggregate-job" 'return t.replace(/^    if: always\(\) && .*\n/m, "");'
   altered "con el job public-ci que no espera a los demás" "aggregate-job" 'return t.replace("    needs: [checks, installer-floor, windows, windows-pr, windows-bench]\n", "");'
   altered "con el job public-ci con otro nombre visible" "aggregate-job" 'return t.replace(/^  public-ci:\n/m, "  public-ci:\n    name: all green\n");'
   altered "con el job public-ci que no mira los resultados" "aggregate-job" 'return t.replace(/needs\.\*\.result/, "needs.*.outputs");'
-  altered "con un job que deja pasar su rojo" "aggregate-job" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    continue-on-error: true");'
+  altered "con un job que deja pasar su rojo" "plain-form" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    continue-on-error: true");'
   # la cobertura de código (T-588): `continue-on-error` sólo en sus pasos, y el permiso de subirla sólo en coverage-main
   altered "el veredicto deja pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Todos los jobs terminaron bien)$/m, "$1\n        continue-on-error: true");'
-  altered "las suites dejan pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        continue-on-error: true");'
-  # T-1555: un paso que baja algo de la red sin reintento (el go install de shfmt, un curl nuevo) tira el pedido de la cola
-  altered "go install sin reintento" "fast-path network-retry" 'return t.replace(" && break\n", "\n");'
-  altered "un curl sin reintento" "fast-path network-retry" 'return t.replace("        run: npm ci --ignore-scripts", "        run: curl -fsSL -o x https://example.org/x && npm ci --ignore-scripts");'
-  altered "un paso de la cobertura con una expresión" "aggregate-job" 'return t.replace(/^        continue-on-error: true$/m, "        continue-on-error: ${{ true }}");'
-  altered "subir la cobertura desde otro trabajo" "permissions" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    permissions:\n      contents: read\n      code-quality: write");'
+  altered "las suites dejan pasar su rojo" "aggregate-job base-controls" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        continue-on-error: true");'
+  altered "subir la cobertura desde otro trabajo" "permissions" 'return t.replace(/^(  installer-floor:)$/m, "$1\n    permissions:\n      contents: read\n      code-quality: write");'
   altered "coverage-main con un permiso de más" "permissions" 'return t.replace(/^(      code-quality: write)$/m, "$1\n      pull-requests: write");'
   altered "coverage-main escribiendo el repo" "permissions" 'return t.replace(/^      contents: read\n(      code-quality: write)$/m, "      contents: write\n$1");'
   # T-2091: ningún trabajo de un pedido escribe nada. public-ci (el que corre con el checkout del pedido) con el permiso
   # de subir, o coverage-xml (el que corre el conversor) con él, son rojos
-  altered "public-ci con el permiso de subir la cobertura @ficha-T-2091" "permissions" 'return t.replace(/^(      checks: read)$/m, "$1\n      code-quality: write");'
-  altered "public-ci escribiendo el repo @ficha-T-2091" "permissions" 'return t.replace(/^(  public-ci:\n(?:.*\n)*?)      contents: read\n/m, "$1      contents: write\n");'
-  # T-597: el XML lo arma coverage-xml de sólo lectura; la cobertura de main la sube coverage-main, sólo en el push de la cola
+  altered "public-ci con el permiso de subir la cobertura @ficha-T-2091" "aggregate-job permissions" 'return t.replace(/^(      checks: read)$/m, "$1\n      code-quality: write");'
+  altered "public-ci escribiendo el repo @ficha-T-2091" "aggregate-job permissions" 'return t.replace(/^(  public-ci:\n(?:.*\n)*?)      contents: read\n/m, "$1      contents: write\n");'
+  # T-597: el XML lo arma coverage-xml, de sólo lectura
   altered "el trabajo que arma la cobertura con el permiso de subirla" "permissions" 'return t.replace(/^(      actions: read)\n(    outputs:)$/m, "$1\n      code-quality: write\n$2");'
-  altered "el chequeo final vuelve a esperar a la cobertura en XML @ficha-T-2091" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, coverage-xml]");'
-  altered "el chequeo final espera a la subida de la cobertura @ficha-T-2091" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, coverage-main]");'
-  altered "la cobertura de main en todo push" "after-queue" 'return t.replace("    if: github.event_name == \x27push\x27 && github.actor == \x27github-merge-queue[bot]\x27", "    if: github.event_name == \x27push\x27");'
   altered "la cobertura de main con un permiso de más" "permissions" 'return t.replace(/^(      actions: read)$/m, "$1\n      pull-requests: write");'
-  altered "el token de la cobertura de main en otro trabajo" "secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "GH_TOKEN: ${{ github.token }}");'
+  altered "el token de la cobertura de main en otro trabajo" "base-controls secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "GH_TOKEN: ${{ github.token }}");'
   altered "el trabajo que sube la cobertura vuelve a hacer checkout" "permissions" 'return t.replace(/^(  coverage-main:\n(?:.*\n)*?    steps:\n)/m, "$1      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          fetch-depth: 0\n");'
   altered "el trabajo que sube la cobertura corre el conversor" "permissions" 'return t.replace(/(          fail-on-error: false\n)$/, "$1      - run: node scripts/ci/lcov-to-xml.js x.lcov --out coverage.xml\n");'
   altered "el token en el paso que corre el conversor del repo @ficha-T-2091" "secrets" 'return t.replace(/^(        id: xml\n)/m, "$1        env:\n          GH_TOKEN: ${{ github.token }}\n");'
-  altered "el token de la cobertura de la cola con otro nombre" "secrets" 'return t.replace(/^(  coverage-xml:\n(?:.*\n)*?)          GH_TOKEN: /m, "$1          GITHUB_TOKEN: ");'
-  altered "la cobertura en XML con un if propio" "after-queue" 'return t.replace(/^(  coverage-xml:)$/m, "$1\n    if: always()");'
-  altered "la cobertura en XML en un pedido @ficha-T-2091" "after-queue" 'return t.replace(/^(  coverage-xml:\n)    if: .*$/m, "$1    if: github.event.pull_request.draft != true");'
-  altered "la subida de la cobertura en un pedido @ficha-T-2091" "after-queue" 'return t.replace(/^(  coverage-main:\n)    if: .*$/m, "$1    if: always()");'
-  altered "un paso de la cobertura sin su tope" "aggregate-job" 'return t.replace(/^(        continue-on-error: true\n)        timeout-minutes: 3\n/m, "$1");'
+  altered "la cobertura en XML con el token en un pedido" "secrets" 'return t.replace(/^(  coverage-xml:\n    if: ).*$/m, "$1github.event_name == \x27pull_request\x27");'
+  # lo que encontró la revisión del código: el token partido o por otra función, la expresión en un comentario, el gemelo del
+  # chequeo, la acción de otro en un trabajo que escribe y otra cosa adentro del paso que lee el Node
+  in_floor() { printf 'return t.replace(/^(  installer-floor:\\n(?:    .*\\n)*?    steps:\\n)/m, "$1      - run: |\\n%s");' "$1"; }
+  altered "el token partido, con una llave entre comillas" "plain-form" "$(in_floor '          X=${{ format(\x27{0}}}\x27, github\n          .token) }}\n')"
+  altered "el token partido, desde un comentario" "plain-form" "$(in_floor '          # ${{ github\n          echo \x27 [\x27\n')"
+  altered "el contexto entero entre paréntesis" "secrets" "$(in_floor '          X=${{ toJSON((github)) }}\n')"
+  altered "el contexto entero con asterisco" "secrets" "$(in_floor '          X=${{ join(github.*) }}\n')"
+  altered "una expresión en un comentario del veredicto" "plain-form" 'return t.replace(/^(          echo \"resultados: .*)$/m, "$1\n          # ${{ github.event.pull_request.body }}");'
+  altered "un gemelo del chequeo con el nombre armado" "aggregate-job" 'return t.replace(/^(  installer-floor:\n(?:.*\n)*?    )name: .*$/m, "$1name: ${{ \x27public\x27 }}-ci");'
+  altered "un gemelo del chequeo con el nombre de la matriz" "aggregate-job" 'return t.replace(/^(  installer-floor:\n(?:.*\n)*?    )name: .*$/m, "$1name: ${{ matrix.n }}");'
+  still_green "un trabajo con una expresión en el nombre" 'return t.replace(/^(  installer-floor:\n(?:.*\n)*?    )name: .*$/m, "$1name: El piso con ${{ matrix.n }}");'
+  altered "la acción de otro en el trabajo que sube la cobertura" "permissions" 'return t.replace(/actions\/upload-code-coverage@/, "alguien/accion@");'
+  altered "la acción que corre lo que le pasen, en el trabajo que sube la cobertura" "permissions" 'return t.replace(/actions\/upload-code-coverage@/, "actions/github-script@");'
+  altered "la misma, con otras mayúsculas" "permissions" 'return t.replace(/actions\/upload-code-coverage@/, "actions/GitHub-Script@");'
+  altered "la acción de otro por una ruta con puntos" "permissions" 'return t.replace(/actions\/upload-code-coverage@/, "actions/../alguien/accion@");'
+  altered "una acción que corre lo que le pasen antes del paso que hereda" "fast-path" 'return t.replace(/actions\/setup-node@/, "actions/github-script@");'
+  still_green "un comentario de afuera de un run con una expresión" 'return t.replace(/^(  installer-floor:)$/m, "  # antes: ${{ github.event_name }}\n$1");'
+  altered "código antes del paso que hereda, en el que lee el Node" "fast-path" 'return t.replace(/^(        id: node-fijo\n        shell: bash\n        run: \|\n)/m, "$1          node tools/x.js\n");'
+  altered "una clave con mayúsculas" "plain-form" 'return t.replace(/^(  installer-floor:)$/m, "$1\n    Env:\n      SHELLOPTS: noexec");'
+  altered "un trabajo PUBLIC-CI" "plain-form" 'return t.replace(/^(  installer-floor:)$/m, "  PUBLIC-CI:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hola\n$1");'
   # T-737: el commit que sólo suma una constancia hereda el verde de la punta anterior; cada forma de abrirlo de más es roja
   altered "el paso que decide corre el guion del pedido" "fast-path" 'return t.replace("node ci-fast-path.js --root", "node \"${GITHUB_WORKSPACE}/integrations/github/scripts/ci-fast-path.js\" --root");'
   altered "el paso que decide en todo evento" "fast-path" 'return t.replace(" && github.event.action == \x27synchronize\x27", "");'
-  altered "la parte se saltea sin la salida del paso" "fast-path" 'return t.replace("\"${INHERIT:-}\" = \"si\"", "\"${INHERIT:-si}\" = \"si\"");'
+  altered "la parte se saltea sin la salida del paso" "base-controls" 'return t.replace("\"${INHERIT:-}\" = \"si\"", "\"${INHERIT:-si}\" = \"si\"");'
   altered "Windows en cada pedido se saltea sin la salida del paso" "fast-path" 'return t.replace("if ($env:INHERIT -eq \x27si\x27)", "if ($true)");'
   altered "la salida del paso leída en otro paso" "fast-path" 'return t.replace(/^(        if: failure\(\)\n        env:)$/m, "$1\n          INHERIT: ${{ steps.heredar.outputs.hereda }}");'
   altered "el paso que decide hereda sin mirar el código de salida" "fast-path" 'return t.replace("if [ \"${SALIO}\" = 0 ] && [ \"${DECISION%% *}\"", "if [ \"${DECISION%% *}\"");'
   altered "el paso que decide imprime la salida del guion sin limpiar" "fast-path" 'return t.replace("echo \"${MOSTRAR//[#:]/ }\"", "echo \"${MOSTRAR}\"");'
   altered "el paso que decide sólo para algunas partes de checks" "fast-path" 'return t.replace("        if: github.event_name == \x27pull_request\x27 && github.event.action == \x27synchronize\x27\n        shell: bash\n        env:\n          GH_TOKEN: ${{ github.token }}\n          TYCON_CI_JOB: Node", "        if: github.event_name == \x27pull_request\x27 && github.event.action == \x27synchronize\x27 && matrix.part != \x27checks\x27\n        shell: bash\n        env:\n          GH_TOKEN: ${{ github.token }}\n          TYCON_CI_JOB: Node");'
-  altered "la parte checks hereda entera en vez de correr corta" "fast-path" 'return t.replace(" && [ \"${TYCON_PUBLIC_CI_PART}\" = \"checks\" ]; then echo \"este commit sólo suma una constancia y la punta anterior salió entera en verde: checks corre sólo lo que mira el rango y los commits\"; export TYCON_PUBLIC_CI_SHORT=1; elif [ \"${INHERIT:-}\" = \"si\" ]", "");'
-  altered "checks corre corta sin la salida del paso" "fast-path" 'return t.replace("if [ \"${INHERIT:-}\" = \"si\" ] && [ \"${TYCON_PUBLIC_CI_PART}\" = \"checks\" ]", "if [ \"${TYCON_PUBLIC_CI_PART}\" = \"checks\" ]");'
+  altered "la parte checks hereda entera en vez de correr corta" "base-controls" 'return t.replace(" && [ \"${TYCON_PUBLIC_CI_PART}\" = \"checks\" ]; then echo \"este commit sólo suma una constancia y la punta anterior salió entera en verde: checks corre sólo lo que mira el rango y los commits\"; export TYCON_PUBLIC_CI_SHORT=1; elif [ \"${INHERIT:-}\" = \"si\" ]", "");'
+  altered "checks corre corta sin la salida del paso" "base-controls" 'return t.replace("if [ \"${INHERIT:-}\" = \"si\" ] && [ \"${TYCON_PUBLIC_CI_PART}\" = \"checks\" ]", "if [ \"${TYCON_PUBLIC_CI_PART}\" = \"checks\" ]");'
   altered "el paso que decide después de las suites" "fast-path" 'return t.replace(/^(      - name: El verde de la punta anterior, si este commit sólo suma una constancia)$/m, "      - run: node scripts/tests/algo.test.js\n$1");'
-  # entre el paso que decide y el que corre la parte sólo va la instalación de lint (la trajo main con el #2530/#2537)
-  altered "otro paso entre el que decide y el que corre la parte" "fast-path" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "      - run: node scripts/tests/algo.test.js\n$1");'
-  altered "entre los dos, un paso con el nombre de la instalación de lint y otro run" "fast-path" 'return t.replace("        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint\n", "        run: node scripts/tests/algo.test.js\n");'
+  # antes del paso que decide no corre nada del pedido
   altered "la instalación de lint antes del paso que decide" "fast-path" 'const lint = "      - name: Las herramientas de lint, con las versiones fijas\n        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint\n"; return t.replace(lint, "").replace(/^(      - name: El verde de la punta anterior, si este commit sólo suma una constancia)$/m, lint + "$1");'
-  altered "el token en el paso que corre la parte" "secrets" 'return t.replace(/^(          TYCON_CI_JOB: Node .*)$/m, "$1").replace(/^(          TYCON_PUBLIC_CI_OUT:.*)$/m, "$1\n          GH_TOKEN: ${{ github.token }}");'
+  altered "el token en el paso que corre la parte" "base-controls secrets" 'return t.replace(/^(          TYCON_CI_JOB: Node .*)$/m, "$1").replace(/^(          TYCON_PUBLIC_CI_OUT:.*)$/m, "$1\n          GH_TOKEN: ${{ github.token }}");'
   altered "checks con permiso de escribir" "permissions" 'return t.replace(/^(    timeout-minutes: 90\n(?:    # [^\n]*\n)+    permissions:\n      contents:) read$/m, "$1 write");'
   altered "windows-pr con un permiso de más" "permissions" 'return t.replace(/^(    timeout-minutes: 50\n(?:    # [^\n]*\n)+    permissions:\n      contents: read\n      actions: read)$/m, "$1\n      pull-requests: write");'
 
   # lo que el control no encuentra es rojo, nunca limpio: una regla cuyo bloque no existe no se da por cumplida
-  altered "sin on ni jobs" "after-queue aggregate-job base-controls clean-machine fast-path fetch-depth node-matrix parts permissions quality range triggers windows windows-bench windows-pr" 'return "name: x\n";'
-  altered "sin el bloque de la matriz" "node-matrix parts" 'return t.replace(/^    strategy:\n(?:      .*\n)+/m, "");'
-  altered "con la lista de Node fuera de matrix" "node-matrix" 'return t.replace(/^      matrix:$/m, "      versions:");'
-  altered "con matrix fuera de strategy" "node-matrix" 'return t.replace(/^    strategy:$/m, "    defaults:");'
-  altered "sin ningún checkout" "fast-path fetch-depth" 'return t.replace(/^      - uses: actions\/checkout@.*\n(?:        .*\n)+/gm, "");'
+  altered "sin on ni jobs" "aggregate-job base-controls fast-path permissions triggers" 'return "name: x\n";'
+  altered "sin el bloque de la matriz" "base-controls" 'return t.replace(/^    strategy:\n(?:      .*\n)+/m, "");'
+  altered "con la lista de Node fuera de matrix" "base-controls" 'return t.replace(/^      matrix:$/m, "      versions:");'
+  altered "con matrix fuera de strategy" "base-controls plain-form" 'return t.replace(/^    strategy:$/m, "    defaults:");'
+  altered "sin ningún checkout" "aggregate-job" 'return t.replace(/^      - uses: actions\/checkout@.*\n(?:        .*\n)+/gm, "");'
 
-  # ── `shape`, la forma exacta: las líneas de código del archivo son las que el control lleva adentro, en ese orden ──
-  altered "con una línea de más al final" "" 'return t + "          echo fin\n";'
-  altered "sin la última línea" "" 'return t.replace(/\n          fail-on-error: false\n$/, "\n");'
-  altered "con otra indentación en una línea" "" 'return t.replace("          echo \"resultados: ${RESULTS}\"", "            echo \"resultados: ${RESULTS}\"");'
-  altered "con un comentario al final de una línea de código" "" 'return t.replace(/^(    timeout-minutes: 10)$/m, "$1 # corto");'
-  # lo que NO es código no rompe la forma; y las dos líneas `uses:` admiten otro sha completo y otro tag
+  # ── lo copiado: los renglones de código de lo que juzga son los que el control lleva adentro, en ese orden ──
+  altered "con una línea de más al final" "plain-form" 'return t + "          echo fin\n";'
+  altered "con otra indentación en una línea" "aggregate-job" 'return t.replace("          echo \"resultados: ${RESULTS}\"", "            echo \"resultados: ${RESULTS}\"");'
+  # lo que no es código no rompe la copia; y los renglones `uses:` admiten otro sha completo y otro tag
   still_green "con un comentario y una línea vacía de más" 'return t.replace(/^jobs:$/m, "# una nota\n\njobs:");'
   still_green "con los finales de línea de Windows" 'return t.replace(/\n/g, "\r\n");'
   still_green "con otro sha completo y otro tag en un uses" 'return t.replace(/actions\/checkout@[0-9a-f]{40} # v[0-9.]+/, "actions/checkout@0123456789abcdef0123456789abcdef01234567 # v7.1.0");'
-  # las dos reglas que buscan lo prohibido miran también los comentarios (ahí la forma no se rompe: la lista es exacta)
-  altered "con el disparador prohibido en un comentario" "=pull-request-target" 'return t.replace(/^name: public-ci$/m, "# nunca pull_request_target\nname: public-ci");'
-  altered "con un secreto en un comentario" "=secrets" 'return t.replace(/^name: public-ci$/m, "# TOKEN: ${{ secrets.X }}\nname: public-ci");'
+  # las dos reglas que buscan lo prohibido miran también los comentarios
+  altered "con el disparador prohibido en un comentario" "pull-request-target" 'return t.replace(/^name: public-ci$/m, "# nunca pull_request_target\nname: public-ci");'
+  altered "con un secreto en un comentario" "secrets" 'return t.replace(/^name: public-ci$/m, "# TOKEN: ${{ secrets.X }}\nname: public-ci");'
 
-  # ── una copia alterada por cada clase del pase adversarial: otra forma de escribir lo prohibido que las
-  #    reglas con nombre no ven. La cierra la forma exacta, no una regla más por cada forma. ──
-  altered "clase 1: la opción dentro de un comentario de shell" "" 'return t.replace(/(public-ci\.sh) --clean-machine$/m, "$1 # --clean-machine");'
-  altered "clase 2: el token leído por índice" "secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: ${{ github[\x27token\x27] }}");'
-  altered "clase 2: el contexto github volcado entero" "secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "CTX: ${{ toJSON(github) }}");'
-  altered "clase 2: un secreto escondido con un escape de YAML" "" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: \"${{ secr\\x65ts.GITHUB_TOKEN }}\"");'
-  altered "clase 3: un job salteado cuenta como aprobado" "" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "[ \"${r}\" = \"success\" ] || [ \"${r}\" = \"skipped\" ] || exit 1");'
-  altered "clase 4: un exclude en la matriz" "" 'return t.replace(/^(        node: \[24\])$/m, "$1\n        exclude:\n          - node: 24");'
+  # ── una copia alterada por cada clase del pase adversarial: otra forma de escribir lo prohibido ──
+  altered "clase 1: la opción dentro de un comentario de shell" "base-controls" 'return t.replace(/(public-ci\.sh) --clean-machine$/m, "$1 # --clean-machine");'
+  altered "clase 2: el token leído por índice" "base-controls secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: ${{ github[\x27token\x27] }}");'
+  altered "clase 2: el contexto github volcado entero" "base-controls secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "CTX: ${{ toJSON(github) }}");'
+  altered "clase 2: un secreto escondido con un escape de YAML" "plain-form" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: \"${{ secr\\x65ts.GITHUB_TOKEN }}\"");'
+  altered "clase 3: un job salteado cuenta como aprobado" "aggregate-job" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "[ \"${r}\" = \"success\" ] || [ \"${r}\" = \"skipped\" ] || exit 1");'
+  altered "clase 4: un exclude en la matriz" "base-controls" 'return t.replace(/^(        node: \[24\])$/m, "$1\n        exclude:\n          - node: 24");'
   altered "clase 5: un filtro bajo pull_request" "triggers" 'return t.replace(/^    types: \[opened, synchronize, reopened, ready_for_review\]$/m, "    types: [closed]");'
-  altered "clase 8: un job en estilo flujo con permisos de escritura" "after-queue" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, permissions: write-all, steps: [ { run: \"echo hola\" } ] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, extra]");'
-  altered "clase 9: un if propio en el paso del job public-ci" "" 'return t.replace(/^(      - name: Todos los jobs terminaron bien)$/m, "$1\n        if: github.event_name == \x27push\x27");'
-  altered "clase 10: la llamada escrita de otra forma" "" 'return t.replace(/bash scripts\/ci\/public-ci\.sh --clean-machine$/m, "bash ./scripts/ci/public-ci.sh");'
-  altered "clase 11: el rojo de la llamada se pierde con || true" "" 'return t.replace(/(public-ci\.sh --clean-machine)$/m, "$1 || true");'
-  altered "clase 11: el rojo de la llamada se pierde en un tee" "" 'return t.replace(/(public-ci\.sh --clean-machine)$/m, "$1 | tee ci.log");'
-  altered "clase 15: un retorno de carro suelto esconde una línea" "" 'return t.replace("    timeout-minutes: 90\n", "    # nota\r    permissions: write-all\n    timeout-minutes: 90\n");'
-  altered "clase 15: un salto de línea de Unicode esconde una línea" "" 'return t.replace("    timeout-minutes: 90\n", "    # nota\u0085    permissions: write-all\n    timeout-minutes: 90\n");'
-  altered "clase 15: un separador de línea de Unicode esconde una línea" "" 'return t.replace("    timeout-minutes: 90\n", "    # nota" + String.fromCharCode(0x2028) + "    permissions: write-all\n    timeout-minutes: 90\n");'
-  altered "clase 15: un comentario detrás de un blanco que no es un espacio" "" 'return t.replace(/^jobs:$/m, String.fromCharCode(0xA0) + "# nota\njobs:");'
-  altered "clase 15: un tabulador" "" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes:\t90");'
-  altered "clase 15: un carácter de control" "" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes: 90\u0007");'
-  altered "clase 16: el job public-ci con los textos sueltos y sin fallar" "" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "echo \"${r} success exit 1\"");'
-  altered "clase 17: fetch-depth 0 fuera de with" "" 'return t.replace("        with:\n          fetch-depth: 0\n          persist-credentials: false\n", "        env:\n          fetch-depth: 0\n");'
-  altered "clase 20: exit 1 sólo dentro de un echo" "" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "[ \"${r}\" = \"success\" ] || echo \"exit 1\"");'
+  altered "clase 8: un job en estilo flujo con permisos de escritura" "plain-form" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, permissions: write-all, steps: [ { run: \"echo hola\" } ] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, extra]");'
+  altered "clase 9: un if propio en el paso del job public-ci" "aggregate-job" 'return t.replace(/^(      - name: Todos los jobs terminaron bien)$/m, "$1\n        if: github.event_name == \x27push\x27");'
+  altered "clase 10: la llamada escrita de otra forma" "base-controls" 'return t.replace(/bash scripts\/ci\/public-ci\.sh --clean-machine$/m, "bash ./scripts/ci/public-ci.sh");'
+  altered "clase 11: el rojo de la llamada se pierde con || true" "base-controls" 'return t.replace(/(public-ci\.sh --clean-machine)$/m, "$1 || true");'
+  altered "clase 11: el rojo de la llamada se pierde en un tee" "base-controls" 'return t.replace(/(public-ci\.sh --clean-machine)$/m, "$1 | tee ci.log");'
+  altered "clase 15: un retorno de carro suelto esconde una línea" "plain-form" 'return t.replace("    timeout-minutes: 90\n", "    # nota\r    permissions: write-all\n    timeout-minutes: 90\n");'
+  altered "clase 15: un salto de línea de Unicode esconde una línea" "plain-form" 'return t.replace("    timeout-minutes: 90\n", "    # nota\u0085    permissions: write-all\n    timeout-minutes: 90\n");'
+  altered "clase 15: un separador de línea de Unicode esconde una línea" "plain-form" 'return t.replace("    timeout-minutes: 90\n", "    # nota" + String.fromCharCode(0x2028) + "    permissions: write-all\n    timeout-minutes: 90\n");'
+  altered "clase 15: un comentario detrás de un blanco que no es un espacio" "plain-form" 'return t.replace(/^jobs:$/m, String.fromCharCode(0xA0) + "# nota\njobs:");'
+  altered "clase 15: un tabulador" "plain-form" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes:\t90");'
+  altered "clase 15: un carácter de control" "plain-form" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes: 90\u0007");'
+  altered "clase 16: el job public-ci con los textos sueltos y sin fallar" "aggregate-job" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "echo \"${r} success exit 1\"");'
+  altered "clase 17: fetch-depth 0 fuera de with" "permissions" 'return t.replace("        with:\n          fetch-depth: 0\n          persist-credentials: false\n", "        env:\n          fetch-depth: 0\n");'
+  altered "clase 20: exit 1 sólo dentro de un echo" "aggregate-job" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "[ \"${r}\" = \"success\" ] || echo \"exit 1\"");'
   # lo que el pase dejó «a verificar aparte» (otra regla u otro mecanismo que el de su clase)
-  altered "aparte: un uses por rama dentro de una lista en estilo flujo" "uses-by-sha after-queue" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, steps: [uses: evil/action@main] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, extra]");'
-  altered "aparte: la condición del pull request invertida" "" 'return t.replace("= \"pull_request\" ]", "!= \"pull_request\" ]");'
-  altered "aparte: un if en el paso que corre el guion" "" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        if: ${{ false }}");'
-  altered "aparte: sin persist-credentials false en el checkout" "" 'return t.replace(/^          persist-credentials: false\n/m, "");'
-  # la corrida partida (T24): la lista de partes trae checks, el banco y TODAS las de las suites, en orden, y la parte sale
-  # de la matriz
-  altered "sin una parte de las suites" "parts" 'return t.replace(", suites-5-of-5]", "]");'
-  altered "sin la parte checks" "parts" 'return t.replace("part: [checks, ", "part: [");'
-  altered "sin la parte del banco" "parts" 'return t.replace("part: [checks, controls-bench, ", "part: [checks, ");'
-  altered "con el banco después de las suites" "parts" 'return t.replace("part: [checks, controls-bench, ", "part: [checks, ").replace("suites-5-of-5]", "suites-5-of-5, controls-bench]");'
-  altered "con una parte repetida" "parts" 'return t.replace("suites-5-of-5]", "suites-4-of-5]");'
-  altered "con las partes desordenadas" "parts" 'return t.replace("suites-1-of-5, suites-2-of-5", "suites-2-of-5, suites-1-of-5");'
-  altered "con una parte que dice otra cuenta" "parts" 'return t.replace("suites-5-of-5]", "suites-5-of-6]");'
-  altered "con la lista de partes dos veces" "parts" 'return t.replace(/^(        part: .*)$/m, "$1\n$1");'
-  altered "sin la lista de partes" "parts" 'return t.replace(/^        part: .*\n/m, "");'
-  altered "con la parte fija en vez de la de la matriz" "parts" 'return t.replace("TYCON_PUBLIC_CI_PART: ${{ matrix.part }}", "TYCON_PUBLIC_CI_PART: checks");'
-  altered "sin pasarle la parte al guion" "parts" 'return t.replace(/^          TYCON_PUBLIC_CI_PART: .*\n/m, "");'
-  # otra cuenta de partes, completa, cumple la regla con nombre: la frena sólo la forma exacta (cambiarla es cambiar SHAPE)
-  altered "con cuatro partes de las suites, todas" "=shape" 'return t.replace("part: [checks, controls-bench, controls-bench-base, suites-1-of-5, suites-2-of-5, suites-3-of-5, suites-4-of-5, suites-5-of-5]", "part: [checks, controls-bench, controls-bench-base, suites-1-of-4, suites-2-of-4, suites-3-of-4, suites-4-of-4]");'
-  # T10 (8.152) · la parte del banco de la base: en la matriz, en cada pedido y con su guarda para una base que no la conoce
-  altered "sin la parte del banco de la base" "parts" 'return t.replace("controls-bench, controls-bench-base, ", "controls-bench, ");'
-  altered "con el banco de la base antes del banco" "parts" 'return t.replace("controls-bench, controls-bench-base, ", "controls-bench-base, controls-bench, ");'
-  altered "el banco de la base sale verde aunque la base lo conozca" "=shape" 'return t.replace(" && ! grep -q -- \x27controls-bench-base)\x27 \"${RUNNER_TEMP}/public-ci-base.sh\"", "");'
+  altered "aparte: un uses por rama dentro de una lista en estilo flujo" "plain-form uses-by-sha" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, steps: [uses: evil/action@main] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, extra]");'
+  altered "aparte: la condición del pull request invertida" "base-controls" 'return t.replace("= \"pull_request\" ]", "!= \"pull_request\" ]");'
+  altered "aparte: un if en el paso que corre el guion" "base-controls" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        if: ${{ false }}");'
+  altered "aparte: sin persist-credentials false en el checkout" "permissions" 'return t.replace(/^          persist-credentials: false\n/m, "");'
+  # la parte `checks`, la que corre los controles, está en la matriz y le llega al guion
+  altered "sin la parte checks" "base-controls" 'return t.replace("part: [checks, ", "part: [");'
+  altered "con la lista de partes dos veces" "plain-form" 'return t.replace(/^(        part: .*)$/m, "$1\n$1");'
+  altered "sin la lista de partes" "base-controls" 'return t.replace(/^        part: .*\n/m, "");'
+  altered "con la parte fija en vez de la de la matriz" "base-controls" 'return t.replace("TYCON_PUBLIC_CI_PART: ${{ matrix.part }}", "TYCON_PUBLIC_CI_PART: checks");'
+  altered "sin pasarle la parte al guion" "base-controls" 'return t.replace(/^          TYCON_PUBLIC_CI_PART: .*\n/m, "");'
+  # lo demás de la matriz se cambia sin tocar el control
+  still_green "con cuatro partes de las suites, todas" 'return t.replace("part: [checks, controls-bench, controls-bench-base, suites-1-of-5, suites-2-of-5, suites-3-of-5, suites-4-of-5, suites-5-of-5]", "part: [checks, controls-bench, controls-bench-base, suites-1-of-4, suites-2-of-4, suites-3-of-4, suites-4-of-4]");'
+  # T10 (8.152) · la guarda para una base que no conoce la parte del banco de la base
+  altered "el banco de la base sale verde aunque la base lo conozca" "base-controls" 'return t.replace(" && ! grep -q -- \x27controls-bench-base)\x27 \"${RUNNER_TEMP}/public-ci-base.sh\"", "");'
   # en un pedido corren checks, el banco y las suites, como en la cola: falla si un ci.yml vuelve a dejar para la cola
   # las suites, y el error de un pedido se ve recién ahí
-  altered "en un pedido vuelven a saltearse las suites" "=shape" 'return t.replace(/^( *)# en un pedido BASE_REF/m, (m, s) => `${s}if [ "\${GITHUB_EVENT_NAME}" = "pull_request" ] && [ "\${TYCON_PUBLIC_CI_PART}" != "checks" ]; then\n${s}  exit 0\n${s}fi\n${m}`);'
-  # 🔴 Falla con: pedirle máquina en cada pedido al ensayo de Windows (aunque termine al instante, espera de 15 a 20
-  # minutos una máquina de GitHub, con un tope de 20 trabajos a la vez); o saltearlo también en la cola, que es donde corre
-  altered "el ensayo de Windows pide máquina en un pedido" "after-queue windows" 'return t.replace(/^(  windows:\n    name: .*\n)    if: .*$/m, "$1    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)");'
-  altered "el ensayo de Windows se saltea también en la cola" "after-queue windows" 'return t.replace(/^(  windows:\n    name: .*\n    if: )github\.event_name != \x27pull_request\x27/m, "$1github.event_name == \x27pull_request\x27");'
-  altered "un paso de Windows vuelve a mirar el evento" "windows" 'return t.replace(/^( *)(node scripts\/ci\/windows-rehearsal\.js )/m, "$1if ($env:GITHUB_EVENT_NAME -eq \x27merge_group\x27) { exit 0 }\n$1$2");'
-  # T29 · Windows en cada pedido (T-712): el job, sus escenarios, el modo del dueño, que corra en un pedido y que el
-  #       veredicto lo exija en verde
-  altered "sin el job windows-pr" "fast-path windows-pr" 'return t.replace(/^  windows-pr:\n(?:(?:    .*)?\n)*/m, "").replace("windows, windows-pr, windows-bench]", "windows, windows-bench]");'
-  altered "windows-pr sin un escenario" "windows-pr" 'return t.replace("scenario: [install-pwsh, install-gitbash, update-published, edges,", "scenario: [install-pwsh, install-gitbash, edges,");'
-  altered "windows-pr sin las suites de los frenos" "windows-pr" 'return t.replace(", edges, brakes-by-shell, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4]", ", edges, brakes-by-shell]");'
-  altered "windows-pr con una sola parte de las suites de los frenos" "windows-pr" 'return t.replace(", brake-suites-4-of-4]", "]");'
-  altered "windows-pr sin los frenos por consola @story-10.25 @ac-15" "windows-pr" 'return t.replace(", edges, brakes-by-shell,", ", edges,");'
-  altered "sin el job windows-bench @story-10.25 @ac-15" "windows-bench" 'return t.replace(/^  windows-bench:\n(?:(?:    .*)?\n)*/m, "");'
-  altered "windows-bench sin una parte @story-10.25 @ac-15" "windows-bench" 'return t.replace(", bench-6-of-6]", "]");'
-  altered "windows-bench en cada pedido @story-10.25 @ac-14" "windows-bench after-queue" 'return t.replace(/^(  windows-bench:\n(?:    .*\n)*?)    if: .*\n/m, "$1    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)\n");'
-  altered "windows-bench en modo avisar @story-10.25 @ac-15" "windows-bench" 'return t.replace(/^(  windows-bench:\n(?:    .*\n)*?          TYCON_WINDOWS_PR_MODE: )block/m, "$1warn");'
-  altered "el veredicto no espera al banco de Windows @story-10.25 @ac-14" "aggregate-job" 'return t.replace("windows-pr, windows-bench]", "windows-pr]");'
-  altered "windows-pr en otra máquina" "windows-pr" 'return t.replace(/^(  windows-pr:\n(?:    .*\n)*?)    runs-on: windows-latest/m, "$1    runs-on: ubuntu-latest");'
-  altered "windows-pr en modo avisar" "windows-pr" 'return t.replace("TYCON_WINDOWS_PR_MODE: block", "TYCON_WINDOWS_PR_MODE: warn");'
-  altered "windows-pr sin el modo en la llamada" "windows-pr" 'return t.replace(/ --mode "\$env:TYCON_WINDOWS_PR_MODE"/, "");'
-  altered "windows-pr que no sale con el código del guion" "windows-pr" 'return t.replace(/(--mode "\$env:TYCON_WINDOWS_PR_MODE"\n) *exit \$LASTEXITCODE\n/, "$1");'
-  altered "windows-pr sólo en la cola" "after-queue windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n)    if: .*$/m, "$1    if: github.event_name != \x27pull_request\x27 && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)");'
-  # T29 · decisión del dueño del 15/12: Windows arranca a la par de Linux. Volver a esperar a `checks` le suma de 11 a
-  #       17 minutos a cada corrida; sin la condición de `checks`, correría también en un pedido en borrador
-  altered "windows-pr vuelve a esperar a checks" "windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n    if: .*\n)/m, "$1    needs: [checks]\n");'
-  altered "windows-pr sin la condición de checks" "after-queue windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n)    if: .*\n/m, "$1");'
-  altered "un paso de windows-pr mira el evento" "windows-pr" 'return t.replace(/^( *)(node scripts\/ci\/windows-pr\.js )/m, "$1if ($env:GITHUB_EVENT_NAME -eq \x27pull_request\x27) { exit 0 }\n$1$2");'
-  altered "el veredicto acepta windows-pr salteado en un pedido" "windows-pr" 'return t.replace(/^ *\[ "\$\{WINDOWS_PR\}" = "success" \] \|\| exit 1\n/m, "");'
+  altered "en un pedido vuelven a saltearse las suites" "base-controls" 'return t.replace(/^( *)# en un pedido BASE_REF/m, (m, s) => `${s}if [ "\${GITHUB_EVENT_NAME}" = "pull_request" ] && [ "\${TYCON_PUBLIC_CI_PART}" != "checks" ]; then\n${s}  exit 0\n${s}fi\n${m}`);'
+  # T29 · Windows en cada pedido (T-712): el veredicto lo espera y lo exige; los escenarios se cambian sin tocar el control
+  altered "sin el job windows-pr" "aggregate-job fast-path" 'return t.replace(/^  windows-pr:\n(?:(?:    .*)?\n)*/m, "").replace("windows, windows-pr, windows-bench]", "windows, windows-bench]");'
+  still_green "windows-pr sin un escenario" 'return t.replace("scenario: [install-pwsh, install-gitbash, update-published, edges,", "scenario: [install-pwsh, install-gitbash, edges,");'
+  altered "el veredicto acepta windows-pr salteado en un pedido" "aggregate-job" 'return t.replace(/^ *\[ "\$\{WINDOWS_PR\}" = "success" \] \|\| exit 1\n/m, "");'
   # T30 · la calidad del pedido (T-862): su paso en public-ci, antes del veredicto, con el guion de la base, sus
   #       permisos, cuándo corre, y que el veredicto la exija en verde en cualquier evento
   # 🔴 Falla con: un ci.yml que deja entrar a main un hallazgo de calidad que el análisis anotó en verde
-  altered "sin el paso de la calidad" "fast-path quality" 'return t.replace(/^      - name: Calidad del pedido\n(?:        .*\n)*/m, "");'
-  altered "la calidad después del veredicto @ficha-T-2091" "fast-path quality" 'const m = /^      - name: Calidad del pedido\n(?:        .*\n)*/m.exec(t); return t.replace(m[0], "").replace("          done\n\n  # La cobertura de main", "          done\n" + m[0] + "\n  # La cobertura de main");'
-  altered "el veredicto acepta la calidad salteada" "quality" 'return t.replace(/^ *\[ "\$\{QUALITY\}" = "success" \] \|\| exit 1\n/m, "");'
-  altered "el veredicto exige la calidad sólo en un pedido @ficha-T-2091" "quality" 'return t.replace("          [ \"${QUALITY}\" = \"success\" ] || exit 1\n", "").replace("            [ \"${CHECKS}\" = \"success\" ] || exit 1\n", "            [ \"${CHECKS}\" = \"success\" ] || exit 1\n            [ \"${QUALITY}\" = \"success\" ] || exit 1\n");'
-  altered "el veredicto no lee el resultado de la calidad" "quality" 'return t.replace(/^ *QUALITY: \$\{\{ steps\.calidad\.conclusion \}\}\n/m, "");'
-  altered "el veredicto lee el resultado de la calidad antes de la falla" "quality" 'return t.replace("QUALITY: ${{ steps.calidad.conclusion }}", "QUALITY: ${{ steps.calidad.outcome }}");'
-  altered "la calidad corre el guion del pedido" "quality" 'return t.replace("cd \"${RUNNER_TEMP}\" && node pr-quality-gate.js", "node integrations/github/scripts/pr-quality-gate.js");'
-  altered "la calidad se traga el rojo" "quality" 'return t.replace("&& node pr-quality-gate.js", "&& node pr-quality-gate.js || true");'
-  altered "la calidad con una base que no se encuentra sale verde" "quality" 'return t.replace("no pude correr: no encuentro la base\"; exit 1;", "no pude correr: no encuentro la base\"; exit 0;");'
-  altered "la calidad tolera su rojo" "aggregate-job quality" 'return t.replace(/^(      - name: Calidad del pedido)$/m, "$1\n        continue-on-error: true");'
-  altered "public-ci con un permiso de escribir" "permissions" 'return t.replace(/^      checks: read$/m, "      checks: write");'
-  altered "la calidad se saltea si checks sale rojo" "quality" 'return t.replace("        if: needs.checks.result != \x27skipped\x27", "        if: needs.checks.result == \x27success\x27");'
-  altered "la calidad con el token en otro paso" "fast-path secrets" 'return t.replace(/^(      - name: Calidad del pedido)$/m, "      - run: echo hola\n        env:\n          GH_TOKEN: ${{ github.token }}\n$1");'
-  altered "el veredicto no lee el resultado de windows-pr" "windows-pr" 'return t.replace(/^ *WINDOWS_PR: \$\{\{ needs\.windows-pr\.result \}\}\n/m, "");'
+  altered "sin el paso de la calidad" "aggregate-job" 'return t.replace(/^      - name: Calidad del pedido\n(?:        .*\n)*/m, "");'
+  altered "la calidad después del veredicto @ficha-T-2091" "aggregate-job" 'const m = /^      - name: Calidad del pedido\n(?:        .*\n)*/m.exec(t); return t.replace(m[0], "").replace("          done\n\n  # La cobertura de main", "          done\n" + m[0] + "\n  # La cobertura de main");'
+  altered "el veredicto acepta la calidad salteada" "aggregate-job" 'return t.replace(/^ *\[ "\$\{QUALITY\}" = "success" \] \|\| exit 1\n/m, "");'
+  altered "el veredicto exige la calidad sólo en un pedido @ficha-T-2091" "aggregate-job" 'return t.replace("          [ \"${QUALITY}\" = \"success\" ] || exit 1\n", "").replace("            [ \"${CHECKS}\" = \"success\" ] || exit 1\n", "            [ \"${CHECKS}\" = \"success\" ] || exit 1\n            [ \"${QUALITY}\" = \"success\" ] || exit 1\n");'
+  altered "el veredicto no lee el resultado de la calidad" "aggregate-job" 'return t.replace(/^ *QUALITY: \$\{\{ steps\.calidad\.conclusion \}\}\n/m, "");'
+  altered "el veredicto lee el resultado de la calidad antes de la falla" "aggregate-job" 'return t.replace("QUALITY: ${{ steps.calidad.conclusion }}", "QUALITY: ${{ steps.calidad.outcome }}");'
+  altered "la calidad corre el guion del pedido" "aggregate-job" 'return t.replace("cd \"${RUNNER_TEMP}\" && node pr-quality-gate.js", "node integrations/github/scripts/pr-quality-gate.js");'
+  altered "la calidad se traga el rojo" "aggregate-job" 'return t.replace("&& node pr-quality-gate.js", "&& node pr-quality-gate.js || true");'
+  altered "la calidad con una base que no se encuentra sale verde" "aggregate-job" 'return t.replace("no pude correr: no encuentro la base\"; exit 1;", "no pude correr: no encuentro la base\"; exit 0;");'
+  altered "la calidad tolera su rojo" "aggregate-job" 'return t.replace(/^(      - name: Calidad del pedido)$/m, "$1\n        continue-on-error: true");'
+  altered "public-ci con un permiso de escribir" "aggregate-job permissions" 'return t.replace(/^      checks: read$/m, "      checks: write");'
+  altered "la calidad se saltea si checks sale rojo" "aggregate-job" 'return t.replace("        if: needs.checks.result != \x27skipped\x27", "        if: needs.checks.result == \x27success\x27");'
+  altered "la calidad con el token en otro paso" "aggregate-job secrets" 'return t.replace(/^(      - name: Calidad del pedido)$/m, "      - run: echo hola\n        env:\n          GH_TOKEN: ${{ github.token }}\n$1");'
+  altered "el veredicto no lee el resultado de windows-pr" "aggregate-job" 'return t.replace(/^ *WINDOWS_PR: \$\{\{ needs\.windows-pr\.result \}\}\n/m, "");'
   # fila 281: el banco de la base ya no se saltea en el pedido desde el ci.yml (lo decide el public-ci.sh de la base), y
   # el guion tiene que saber en qué evento corre
-  altered "en un pedido se saltea entero el banco de la base" "=shape" 'return t.replace(/^( *)# en un pedido BASE_REF/m, (m, s) => `${s}if [ "\${GITHUB_EVENT_NAME}" = "pull_request" ] && [ "\${TYCON_PUBLIC_CI_PART}" = "controls-bench-base" ]; then\n${s}  exit 0\n${s}fi\n${m}`);'
-  altered "sin decirle al guion en qué evento corre" "=shape" 'return t.replace(/^          export TYCON_PUBLIC_CI_EVENT=.*\n/m, "");'
+  altered "en un pedido se saltea entero el banco de la base" "base-controls" 'return t.replace(/^( *)# en un pedido BASE_REF/m, (m, s) => `${s}if [ "\${GITHUB_EVENT_NAME}" = "pull_request" ] && [ "\${TYCON_PUBLIC_CI_PART}" = "controls-bench-base" ]; then\n${s}  exit 0\n${s}fi\n${m}`);'
+  altered "sin decirle al guion en qué evento corre" "base-controls" 'return t.replace(/^          export TYCON_PUBLIC_CI_EVENT=.*\n/m, "");'
   # una base que no conoce la parte del banco lo corre dentro de checks: la salida verde de esa parte vale sólo para ella
-  altered "el banco sale verde aunque la base lo conozca" "=shape" 'return t.replace(" && ! grep -q -- \x27|controls-bench)\x27 \"${RUNNER_TEMP}/public-ci-base.sh\"", "");'
-  altered "en main un push corta la corrida del anterior" "=shape" 'return t.replace("cancel-in-progress: ${{ github.ref != \x27refs/heads/main\x27 }}", "cancel-in-progress: true");'
-  altered "el piso del instalador pide máquina en un pedido" "after-queue" 'return t.replace(/^(  installer-floor:\n    name: .*\n)    if: .*$/m, "$1    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)");'
-  altered "un trabajo de la matriz deja de correr en un pedido" "after-queue" 'return t.replace(/^    if: github\.event\.pull_request\.draft != true && /m, "    if: github.event_name != \x27pull_request\x27 && ");'
-  altered "el veredicto acepta salteado fuera de un pedido" "=shape" 'return t.replace("if [ \"${GITHUB_EVENT_NAME}\" = \"pull_request\" ]; then", "if true; then");'
-  # el push a main que hace la cola al entrar un pedido no corre nada (la cola ya probó ese commit), y sólo
-  # ése: cualquier otro push a main —el merge directo de un administrador— corre entero, y un pedido o la cola, igual
-  altered "sin la condición de la cola en el job de la matriz" "after-queue" 'return t.replace(/^    if: github\.event\.pull_request\.draft .*\n/m, "");'
-  altered "salteando todo push a main" "after-queue" 'return t.replace(/^(    if: github\.event\.pull_request\.draft != true && )\(github\.event_name != \x27push\x27 \|\| .*$/m, "$1(github.event_name != \x27push\x27)");'
-  altered "salteando todo lo que empuja el bot, también la cola" "after-queue" 'return t.replace(/^(    if: github\.event\.pull_request\.draft != true && \()github\.event_name != \x27push\x27 \|\| /m, "$1");'
-  altered "salteando el push de cualquiera que no sea el bot" "after-queue" 'return t.replace(/^(    if: github\.event\.pull_request\.draft .*)!= \x27github-merge-queue\[bot\]\x27\)$/m, "$1== \x27github-merge-queue[bot]\x27)");'
-  # un pedido en borrador no corre los trabajos, y sólo ése; el veredicto corre igual y sale rojo (salteado contaría
-  # como aprobado), y sacarlo del borrador corre todo
-  altered "un job que corre también en borrador" "after-queue" 'return t.replace(/^    if: github\.event\.pull_request\.draft != true && \((.*)\)$/m, "    if: $1");'
-  altered "un job que se saltea también en la cola" "after-queue" 'return t.replace(/^    if: github\.event\.pull_request\.draft != true && /m, "    if: github.event_name == \x27pull_request\x27 && ");'
-  altered "el veredicto se saltea en borrador" "after-queue" 'return t.replace(/^    if: always\(\) && \(/m, "    if: always() && github.event.pull_request.draft != true && (");'
+  altered "el banco sale verde aunque la base lo conozca" "base-controls" 'return t.replace(" && ! grep -q -- \x27|controls-bench)\x27 \"${RUNNER_TEMP}/public-ci-base.sh\"", "");'
+  altered "el veredicto acepta salteado fuera de un pedido" "aggregate-job" 'return t.replace("if [ \"${GITHUB_EVENT_NAME}\" = \"pull_request\" ]; then", "if true; then");'
+  # en un pedido en borrador el veredicto corre igual y sale rojo (salteado contaría como aprobado), y sacarlo del borrador
+  # corre todo
+  altered "el veredicto se saltea en borrador" "aggregate-job" 'return t.replace(/^    if: always\(\) && \(/m, "    if: always() && github.event.pull_request.draft != true && (");'
   altered "sacar del borrador no corre nada" "triggers" 'return t.replace(", ready_for_review]", "]");'
   altered "sin los tipos del pedido" "triggers" 'return t.replace(/^    types: \[opened.*\n/m, "");'
-  altered "el veredicto no frena el borrador" "=shape" 'return t.replace(/^ *if \[ "\$\{DRAFT\}" = "true" \].*\n/m, "");'
-  altered "con el job public-ci sólo con always" "after-queue" 'return t.replace(/^    if: always\(\) && .*$/m, "    if: always()");'
-  altered "con el job public-ci con la condición y sin always" "aggregate-job after-queue" 'return t.replace(/^    if: always\(\) && \((.*)\)$/m, "    if: $1");'
+  altered "el veredicto no frena el borrador" "aggregate-job" 'return t.replace(/^ *if \[ "\$\{DRAFT\}" = "true" \].*\n/m, "");'
+  altered "con el job public-ci sólo con always" "aggregate-job" 'return t.replace(/^    if: always\(\) && .*$/m, "    if: always()");'
+  altered "con el job public-ci con la condición y sin always" "aggregate-job" 'return t.replace(/^    if: always\(\) && \((.*)\)$/m, "    if: $1");'
+  # ── `plain-form`: un caso por cada forma prohibida. Todas son YAML válido (o casi) que un lector por texto lee distinto ──
+  altered "forma: una clave entre comillas" "plain-form" 'return t.replace(/^permissions:$/m, "\"permissions\":");'
+  altered "forma: una clave con un escape" "plain-form" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: 90\n    \"permiss\\x69ons\": write-all");'
+  altered "forma: un valor entre comillas dobles" "plain-form" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: \"90\"");'
+  altered "forma: un mapa en un renglón" "plain-form" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: 90\n    concurrency: { group: x }");'
+  altered "forma: un mapa dentro de una lista en un renglón" "plain-form" 'return t.replace("part: [checks, ", "part: [checks, {a: b}, ");'
+  altered "forma: una lista que sigue en el renglón de abajo" "plain-form" 'return t.replace("part: [checks, ", "part: [checks,\n          ");'
+  altered "forma: un ancla" "plain-form" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: &tope 90");'
+  altered "forma: una referencia a un ancla" "plain-form" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: *tope");'
+  altered "forma: una clave que trae otro mapa" "plain-form" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: 90\n    <<: *otro");'
+  altered "forma: un texto que se pliega" "plain-form" 'return t.replace(/^(  windows-bench:\n(?:.*\n)*?        run: )\|$/m, "$1>");'
+  altered "forma: un bloque con otra marca" "plain-form" 'return t.replace(/^(  windows-bench:\n(?:.*\n)*?        run: )\|$/m, "$1|2-");'
+  altered "forma: un valor con etiqueta de tipo" "plain-form" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: !!int 90");'
+  altered "forma: comillas simples que siguen abajo" "plain-form" "return t.replace(/^    timeout-minutes: 90\$/m, '    timeout-minutes: 90\\n    environment: \\x27uno\\n      dos\\x27');"
+  altered "forma: un segundo documento" "plain-form" 'return t.replace(/^jobs:$/m, "---\njobs:");'
+  altered "forma: una clave de letras que el lector no conoce, en una lista" "plain-form" 'return t.replace(/^(          fetch-depth: 0\n          persist-credentials: false\n)/m, "$1      - ñu: x\n");'
+  altered "forma: los permisos dos veces" "plain-form" 'return t.replace(/^jobs:$/m, "permissions:\n  contents: write\njobs:");'
+  altered "forma: un disparador dos veces" "plain-form" 'return t.replace(/^  merge_group:$/m, "  merge_group:\n  push:");'
+  altered "forma: un trabajo dos veces" "plain-form" 'return t.replace(/^  windows-bench:$/m, "  checks:\n    runs-on: ubuntu-latest\n  windows-bench:");'
+  altered "forma: un valor en el renglón de abajo de su clave" "plain-form" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes:\n      90");'
+  altered "forma: un valor que sigue en el renglón de abajo" "plain-form" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: 90\n      - 1");'
+  altered "forma: el token partido en dos renglones, debajo de su clave" "plain-form" 'return t.replace(/^(          WORK: .*windows-bench)$/m, "$1\n          TOKEN:\n            ${{ github\n            .token }}");'
+  altered "forma: el token partido en dos renglones, dentro de un bloque" "plain-form" 'return t.replace(/^(          node scripts\/ci\/windows-rehearsal\.js .*)$/m, "$1\n          echo ${{ github\n          .token }}");'
+  # `env:` fuera de un paso: con SHELLOPTS=noexec cada `run:` sale verde sin correr, también el del veredicto
+  altered "forma: env arriba de todo" "plain-form" 'return t.replace(/^jobs:$/m, "env:\n  SHELLOPTS: noexec\njobs:");'
+  altered "forma: env en un trabajo" "plain-form" 'return t.replace(/^(  checks:)$/m, "$1\n    env:\n      SHELLOPTS: noexec");'
+  altered "forma: env en el trabajo del veredicto" "plain-form aggregate-job" 'return t.replace(/^(  public-ci:)$/m, "$1\n    env:\n      SHELLOPTS: noexec");'
+  altered "forma: otra consola para todos los pasos" "plain-form" 'return t.replace(/^jobs:$/m, "defaults:\n  run:\n    shell: bash -n {0}\njobs:");'
+  altered "forma: otra consola para los pasos de un trabajo" "plain-form" 'return t.replace(/^(  checks:)$/m, "$1\n    defaults:\n      run:\n        shell: bash -n {0}");'
+  altered "forma: un trabajo dentro de una imagen" "plain-form" 'return t.replace(/^(  checks:)$/m, "$1\n    container: alpine");'
+  altered "forma: un trabajo con un servicio al lado" "plain-form" 'return t.replace(/^(  checks:)$/m, "$1\n    services:\n      x:\n        image: alpine");'
+  altered "forma: un paso que deja BASH_ENV" "plain-form" 'return t.replace(/^(          node scripts\/ci\/windows-rehearsal\.js .*)$/m, "$1\n          export BASH_ENV=x");'
+  altered "forma: un paso que escribe en GITHUB_ENV" "plain-form" 'return t.replace(/^(          node scripts\/ci\/windows-rehearsal\.js .*)$/m, "$1\n          echo SHELLOPTS=noexec >> $GITHUB_ENV");'
+  # lo que encontraron las dos miradas al diseño
+  altered "el veredicto lee un resultado escrito a mano" "aggregate-job" 'return t.replace("CHECKS: ${{ needs.checks.result }}", "CHECKS: success");'
+  altered "el paso de los controles sale antes de mirar la base" "base-controls" 'return t.replace(/^( *)(BASE="\$\{BASE_SHA:-)/m, "$1exit 0\n$1$2");'
+  altered "el paso de los controles con otra consola" "base-controls" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        shell: bash -n {0}");'
+  altered "otro trabajo con el nombre del chequeo exigido" "aggregate-job" 'return t.replace(/^    name: Node 22 · installer-floor$/m, "    name: public-ci");'
+  altered "un checkout que guarda la credencial" "permissions" 'return t.replace(/^(  installer-floor:\n(?:.*\n)*?)          persist-credentials: false\n/m, "$1");'
+  still_green "otra hora de tope en un trabajo" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: 80");'
+  still_green "un trabajo nuevo que avisa" 'return t.replace(/^  windows-bench:$/m, "  aviso:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hola\n  windows-bench:");'
+
   # ── T12 · PublicCi_Workflow_PassesBaseInPullRequestAndMergeGroup — en un pedido y en la cola corre el
   #    public-ci.sh de la BASE con `--base`; en un push, el del árbol y sin `--base` ──
   BASE_CALL="$(grep -n 'public-ci-base\.sh" --root ' "${CI_YML}" | head -n 1)"
@@ -1534,7 +1531,7 @@ else
 fi
 
 # T27 · el guion del ensayo de Windows: un escenario que no es de la lista, o sin carpeta, es un error de uso (2), y no
-#       arma nada. Los cuatro de la lista son los que exige la regla `windows` del control.
+#       arma nada. Los cuatro de la lista son los del trabajo `windows` de ci.yml.
 REH="${ROOT}/scripts/ci/windows-rehearsal.js"
 node "${REH}" --scenario portable --work "${T}/reh" > "${T}/reh.out" 2>&1; is "T27 un escenario fuera de la lista sale 2" 2 "$?"
 node "${REH}" --scenario all > "${T}/reh.out" 2>&1; is "T27 sin --work sale 2" 2 "$?"
@@ -1585,7 +1582,7 @@ fi
 
 # T28 · el veredicto (`public-ci`), su bloque `run` sacado del ci.yml real y corrido con `bash -e`: en un pedido en
 #       borrador sale rojo aunque los demás digan «skipped» (salteado contaría como aprobado); fuera del borrador
-#       manda el resultado de cada job, como siempre. Lo que salteado no corre lo exige la regla `after-queue`.
+#       manda el resultado de cada job, como siempre. Qué trabajo se saltea lo dice el `if:` de cada uno.
 awk '/^      - name: Todos los jobs terminaron bien$/ { s = 1; next }
   s && /^        run: \|$/ { r = 1; next }
   r && /^          / { sub(/^          /, ""); print; next }

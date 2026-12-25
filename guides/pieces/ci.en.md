@@ -192,7 +192,7 @@ _scripts/ci/label-prs.sh + scripts/ci/run-base.sh_
 
 _scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + the connector's shortcut (`ci-fast-path.js`) + the `ci.yml`_
 
-**What it is:** The public repo's CI in a script anyone can run on their machine, plus `scripts/ci/check-public-workflow.js`, which checks the exact shape of `ci.yml`. The run ends in a stable job called `public-ci`.
+**What it is:** The public repo's CI in a script anyone can run on their machine, plus `scripts/ci/check-public-workflow.js`, which checks the security of `ci.yml`. The run ends in a stable job called `public-ci`.
 
 **Why it exists:** The public repo accepts changes from strangers, and the CI cannot be an untested list of commands. It does not stop at the first red, and a step that could not run is red.
 

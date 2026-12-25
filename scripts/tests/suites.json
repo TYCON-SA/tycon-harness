@@ -4386,7 +4386,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.7 (tanda B): la CI pública — scripts/ci/public-ci.sh sobre un repo de mentira (los pasos en orden, «no pude correr» en vez de un salto, no corta en el primer rojo, los dos layouts) y el control del ci.yml (scripts/ci/check-public-workflow.js) con una copia alterada por regla. El guion real sobre el repo entero lo corre la T23 de export-real.test.sh, en el nocturno. Viaja: en la copia lee el ci.yml de .github/workflows/.",
+      "__nota": "story 8.7 (tanda B): la CI pública — scripts/ci/public-ci.sh sobre un repo de mentira (los pasos en orden, «no pude correr» en vez de un salto, no corta en el primer rojo, los dos layouts) y el control del ci.yml (scripts/ci/check-public-workflow.js) con una copia alterada por regla y por cada forma prohibida. El guion real sobre el repo entero lo corre la T23 de export-real.test.sh, en el nocturno. Viaja: en la copia lee el ci.yml de .github/workflows/.",
       "raiz": "arnes",
       "ruta": "tests/public-ci.test.sh",
       "requiere": []
@@ -7291,7 +7291,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-1908 (10.33): ningún flujo de GitHub ni pipeline de Azure del público instala un Node suelto. Cada setup-node instala la versión del paso node-fijo, que la lee con jq de scripts/production/node-official.json; UseNode sólo en pipelines/operations/templates/pinned-node.yml, que corrida con bash lee la lista, sale roja sin ella y comprueba el node del camino. T-1911: cada trabajo de GitHub que corre node instala el fijo o está declarado con su motivo (Windows por diseño, el análisis de código, la imagen del sitio). ci.yml lo cuida check-public-workflow.js. Sin red.",
+      "__nota": "T-1908 (10.33): ningún flujo de GitHub ni pipeline de Azure del público instala un Node suelto. Cada setup-node instala la versión del paso node-fijo, que la lee con jq de scripts/production/node-official.json; UseNode sólo en pipelines/operations/templates/pinned-node.yml, que corrida con bash lee la lista, sale roja sin ella y comprueba el node del camino. T-1911: cada trabajo de GitHub que corre node instala el fijo o está declarado con su motivo (Windows por diseño, el análisis de código, la imagen del sitio). En ci.yml, la única excepción es installer-floor, con Node 22. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/pinned-node-workflows.test.js",
       "requiere": []
@@ -7303,13 +7303,13 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.331 (T1 a T8): .github/workflows/code-scanning.yml, el análisis de CodeQL que corre también en los pedidos desde un fork, leído por texto con check-public-workflow.js --code-scanning: disparadores (pedido, cola, push a main; no en borrador), sin pull_request_target ni secretos, permisos exactos (contents y actions de lectura, security-events de escritura), acciones por sha, checkout sin la credencial guardada, los tres lenguajes sin compilar con su categoría, la forma exacta y los cinco workflows. Sin red.",
+      "__nota": "story 8.331 (T1 a T8): .github/workflows/code-scanning.yml, el análisis de CodeQL que corre también en los pedidos desde un fork, leído por texto con check-public-workflow.js --code-scanning: disparadores (pedido, cola, push a main; no en borrador), sin pull_request_target ni secretos, permisos exactos (contents y actions de lectura, security-events de escritura), acciones por sha, checkout sin la credencial guardada, los tres lenguajes sin compilar con su categoría, las formas de evasión conocidas y los seis workflows. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/code-scanning-workflow.test.js",
       "requiere": []
     },
     {
-      "__nota": "T-1101: .github/workflows/windows-nightly.yml, todas las suites portables en Windows cada noche, leído por texto con check-public-workflow.js --windows-nightly: sólo a la hora fija y a mano, sólo lectura, todas las partes de windows-pr.js en modo aviso, la forma exacta y la firma del dueño al cambiarlo. Sin red.",
+      "__nota": "T-1101: .github/workflows/windows-nightly.yml, todas las suites portables en Windows cada noche, leído por texto con check-public-workflow.js --windows-nightly: sólo a la hora fija y a mano, sólo lectura, todas las partes de windows-pr.js en modo que frena, las formas de evasión conocidas y la firma del dueño al cambiarlo. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/windows-nightly-workflow.test.js",
       "requiere": []
@@ -7853,7 +7853,7 @@
       "requiere": []
     },
     {
-      "__nota": "el número de versión lo pone el merge: la etiqueta v<número> sobre cada merge a main (scripts/ci/version-tag.js y .github/workflows/version-tag.yml). Dos merges no toman el mismo número y el número no baja; las máquinas con y sin clon leen la etiqueta, una punta sin etiqueta espera en silencio (y lo dice pasadas unas horas) y no queda recordada con el piso; el paso version de la CI pública; y los únicos dos workflows del repo público, con su forma exacta. Repos de juguete con git de verdad y clientes de mentira: sin red, unos segundos.",
+      "__nota": "el número de versión lo pone una etiqueta: v<número>, una por día, sobre el commit de main que la noche de Windows probó entero y en verde (scripts/ci/version-tag.js y .github/workflows/version-tag.yml). Dos versiones no toman el mismo número y el número no baja; las máquinas con y sin clon leen la etiqueta, una punta sin etiqueta espera en silencio (y lo dice pasadas unas horas) y no queda recordada con el piso; el paso version de la CI pública; y el control del workflow que etiqueta. Repos de juguete con git de verdad y clientes de mentira: sin red, unos segundos.",
       "raiz": "arnes",
       "ruta": "tests/version-by-merge.test.js",
       "requiere": []

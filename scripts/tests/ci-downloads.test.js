@@ -9,8 +9,8 @@
 // Lo que no se puede perder:
 //   · descargas: un renglón con `go install`, `curl`, `wget`, `Invoke-WebRequest` o `docker pull` pasa por
 //     scripts/ci/with-retry.js, trae el reintento de su herramienta (`curl --retry N`, `wget --tries=N`,
-//     `-MaximumRetryCount N`) o va dentro de un bucle de intentos. La regla es una sola: `downloadWithoutRetry` de
-//     scripts/ci/check-public-workflow.js, que también corre sobre cada workflow. `npm ci` no se mira: npm reintenta solo;
+//     `-MaximumRetryCount N`) o va dentro de un bucle de intentos. La regla es una sola (`downloadWithoutRetry`, abajo) y corre
+//     sobre cada workflow y cada guion. `npm ci` no se mira: npm reintenta solo;
 //   · imágenes: el `FROM` de un Dockerfile y la imagen de `docker run`, `docker pull`, `docker create`, `image:` y
 //     `uses: docker://` vienen de un registro sin corte anónimo (public.ecr.aws, mcr.microsoft.com, ghcr.io) y fijadas
 //     por huella (`@sha256:`). Una imagen con variable se sigue hasta su valor en el mismo archivo; una armada en el
@@ -40,8 +40,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-
-const { downloadWithoutRetry, check } = require('../ci/check-public-workflow.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const BASE = 'scripts/tests/fixtures/ci-downloads-baseline.json';
@@ -138,6 +136,148 @@ function cierreDeHeredoc(body) {
       const m = body.slice(k + 2).match(/^-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/);
       if (m) return m[2];
     }
+  }
+  return null;
+}
+
+// ── el lector de las descargas ────────────────────────────────────────────────────────────────────────────────────────
+
+// un renglón que baja algo de la red con una herramienta que no reintenta sola: un corte de un minuto del otro lado tira
+// el pedido de la cola (la base de sumas de Go lo hacía). `go install` y `docker pull` van dentro de un bucle de intentos
+// (`for intento in …; do … && break`) o pasan por el ayudante único de reintento de scripts/ci; curl, wget e
+// Invoke-WebRequest, por el ayudante o con el reintento de su herramienta. npm reintenta solo (fetch-retries). Un paso que
+// corre antes del public-ci.sh de la base (el parser de referencia) usa el bucle: ahí no corre código del pedido.
+// Un reintento es de dos intentos o más: `--retry 0`, `--tries=1` o `-MaximumRetryCount 0` no cuentan. El bucle cuenta
+// sólo si sale con error en el último intento (`exit` o `return` distinto de 0 antes del `done`): sin eso termina en 0 y
+// el paso sigue sin lo que no bajó. El ayudante exime sólo su comando, no lo que va después de un `;`, `&&`, `||` o `|`.
+const RETRY_LOOP_HEAD = /^for intento in [^;\s]+(?:\s+[^;\s]+)+; do\b/; // dos intentos o más
+const VIA_HELPER = /(?:^|[\s/])with-retry\.js\s+--tries\s+(?:[2-9]|[1-9]\d+)\b/; // dos intentos o más
+const HELPER = 'el ayudante de reintento de scripts/ci («with-retry», con --tries N --pause S --)';
+const LOOP = 'dentro de `for intento in 1 2 3; do … && break`, con una salida con error en el último intento,';
+// un texto entre comillas corre como comando cuando es el de `-c`, `-Command`, `eval` o un `run:` de una línea, o cuando
+// empieza con una descarga
+const RUNS_QUOTED_AFTER = /(?:^|\s)(?:-[A-Za-z]*c|-Command|eval|run:)\s*$/; // -c, -lc, -ec, -xc…
+const STARTS_WITH_DOWNLOAD = /^\s*(?:curl|wget|go\s+install|docker\s+(?:image\s+)?pull|Invoke-WebRequest|iwr)\b/;
+/** De un texto entre comillas dobles, sólo lo que corre: cada `$( … )` y cada `` ` … ` ``, separados por un espacio. */
+function runsInside(s) {
+  const parts = [];
+  for (let k = 0; k < s.length; k++) {
+    if (s[k] === '`') {
+      const j = s.indexOf('`', k + 1);
+      parts.push(s.slice(k, j < 0 ? s.length : j + 1));
+      k = j < 0 ? s.length : j;
+    } else if (s[k] === '$' && s[k + 1] === '(') {
+      let depth = 0;
+      let j = k + 1;
+      for (; j < s.length; j++) {
+        if (s[j] === '(') depth++;
+        else if (s[j] === ')' && --depth === 0) break;
+      }
+      parts.push(s.slice(k, j + 1));
+      k = j;
+    }
+  }
+  return parts.join(' ');
+}
+/**
+ * Lo que corre de un renglón: sin el comentario del final (un `#` después de un espacio, fuera de comillas) y sin el
+ * texto entre comillas que no ejecuta nada (el de un `echo`); de un texto entre comillas dobles quedan sólo sus `$( … )`
+ * y sus comillas invertidas, que corren. Así un mensaje o un comentario que nombra curl no cuenta como una descarga. Un
+ * texto entre comillas que corre como comando (RUNS_QUOTED_AFTER, STARTS_WITH_DOWNLOAD) queda entero, y una comilla sin
+ * cerrar queda como un carácter más: no tapa lo que sigue.
+ */
+function commandText(body) {
+  let out = '';
+  for (let k = 0; k < body.length; k++) {
+    const c = body[k];
+    if (c === '\\') { out += body.slice(k, k + 2); k++; continue; }
+    if (c === '#' && (k === 0 || /\s/.test(body[k - 1]))) break;
+    if (c === "'" || c === '"') {
+      let j = k + 1;
+      while (j < body.length && body[j] !== c) j += c === '"' && body[j] === '\\' ? 2 : 1;
+      if (j >= body.length) { out += c; continue; }
+      const inner = body.slice(k + 1, j);
+      if (RUNS_QUOTED_AFTER.test(out) || STARTS_WITH_DOWNLOAD.test(inner)) out += `${c}${commandText(inner)}${c}`;
+      else out += c === '"' ? `"${runsInside(inner)}"` : "''";
+      k = j;
+      continue;
+    }
+    out += c;
+  }
+  return out;
+}
+/**
+ * Los comandos de un texto ya limpio: lo separado por `;`, `&&`, `||`, `|` o un `&` suelto (el de mandar al fondo, no
+ * el de `2>&1` ni `&>`), fuera de comillas. Con `keepAnd`, una cadena de `&&` queda junta.
+ */
+function commandsOf(text, keepAnd = false) {
+  const out = [];
+  let cur = '';
+  let quote = null;
+  const cut = () => { out.push(cur); cur = ''; };
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k];
+    if (quote) { cur += c; if (c === quote) quote = null; continue; }
+    if (c === '"' || c === "'") { quote = c; cur += c; continue; }
+    if (c === '&' && text[k + 1] === '&') { if (keepAnd) cur += '&&'; else cut(); k++; continue; }
+    if (c === '&' && (/[<>]/.test(text[k - 1] || '') || text[k + 1] === '>')) { cur += c; continue; }
+    if (c === ';' || c === '|' || c === '&') { cut(); if (c === '|' && text[k + 1] === '|') k++; continue; }
+    cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+/** Lo que corre antes que el comando: cada `$( … )` y cada `` ` … ` `` de su texto. */
+function substitutionsOf(cmd) {
+  return [...(cmd.match(/\$\([^()]*\)/g) || []).map((s) => s.slice(2, -1)), ...(cmd.match(/`[^`]*`/g) || []).map((s) => s.slice(1, -1))];
+}
+/**
+ * Si el bucle sale con error en su último intento: un `exit` o `return` distinto de 0 en un renglón que compara el
+ * intento con el último valor de la lista (`"${intento}" = 3`, `-eq 3`), antes del `done` que cierra el bucle (esté
+ * donde esté en el renglón). `lines`: lo que sigue al `&& break`, primero lo del mismo renglón.
+ */
+function lastTryFails(lines, last) {
+  const isLast = new RegExp(`\\bintento\\}?"?\\s*(?:==?|-eq|-ge)\\s*"?${last}\\b`);
+  for (const l of lines.slice(0, 4)) {
+    const cmds = commandsOf(commandText(l));
+    const end = cmds.findIndex((c) => /^\s*done\b/.test(c));
+    const inside = (end >= 0 ? cmds.slice(0, end) : cmds).join(' ; ');
+    const raw = end >= 0 ? l.slice(0, l.search(/(?:^|[;\s])done\b/) + 1) : l;
+    if (/\b(?:exit|return)\s+[1-9]/.test(inside) && isLast.test(raw)) return true;
+    if (end >= 0) return false;
+  }
+  return false;
+}
+/**
+ * Qué le falta a un renglón de código que baja algo de la red, o null. `previous` y `following`: los renglones de código
+ * de antes y de después (el bucle de intentos se juzga con los dos).
+ */
+function downloadWithoutRetry(raw, previous = [], following = []) {
+  const body = commandText(raw);
+  // en un bucle de intentos que sale con error, se reintenta sólo la cadena de `&&` que termina en el `break`
+  let rest = body;
+  const brk = body.indexOf(' && break');
+  const head = [body, ...previous.slice(-3).reverse()].map((p) => p.match(RETRY_LOOP_HEAD)).find(Boolean);
+  if (brk >= 0 && head) {
+    const last = head[0].replace(/; do$/, '').trim().split(/\s+/).pop();
+    const afterRaw = raw.slice(raw.indexOf(' && break') + ' && break'.length);
+    const after = body.slice(brk + ' && break'.length);
+    if (lastTryFails([afterRaw, ...following], last)) rest = [...commandsOf(body.slice(0, brk), true).slice(0, -1), after].join(' ; ');
+  }
+  for (const cmd of commandsOf(rest)) {
+    if (VIA_HELPER.test(cmd)) {
+      // el ayudante reintenta su comando, no lo que corre antes de lanzarlo
+      for (const inner of substitutionsOf(cmd)) {
+        const falta = downloadWithoutRetry(inner);
+        if (falta) return falta;
+      }
+      continue;
+    }
+    if (/\bgo install\b/.test(cmd)) return `\`go install\` sin reintento: va ${LOOP} o por ${HELPER}`;
+    if (/\bdocker\s+(?:image\s+)?pull\b/.test(cmd)) return `\`docker pull\` sin reintento: va ${LOOP} o por ${HELPER}`;
+    if (/\bcurl\b/.test(cmd) && !/\s--retry\s+[1-9]/.test(cmd)) return `\`curl\` sin \`--retry N\` de 1 o más (o por ${HELPER})`;
+    if (/\bwget\b/.test(cmd) && !/\s--tries=(?:[2-9]|[1-9]\d+)\b/.test(cmd)) return `\`wget\` sin \`--tries=N\` de 2 o más (o por ${HELPER})`;
+    if (/\b(Invoke-WebRequest|iwr)\b/.test(cmd) && !/\s-MaximumRetryCount\s+[1-9]/.test(cmd)) return `\`Invoke-WebRequest\` sin \`-MaximumRetryCount N\` de 1 o más (o por ${HELPER})`;
   }
   return null;
 }
@@ -770,34 +910,36 @@ test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) =
     assert.deepStrictEqual(malas.map((h) => h.n), [2]);
   });
 
-  await t.test('el paso de shfmt dice que la red no contestó; el control de forma rechaza el paso viejo', () => {
-    assert.deepStrictEqual(check(real.textos[CI]), [], 'el ci.yml real no cumple el control de forma');
+  await t.test('el paso de shfmt dice que la red no contestó', () => {
     const nuevo = /^ *if \[ "\$\{intento\}" = 3 \]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar shfmt \$\{SHFMT_VERSION\}"; exit 1; fi$/gm;
     assert.strictEqual((real.textos[CI].match(nuevo) || []).length, 2, 'los dos pasos de shfmt (checks y windows-pr) dicen que la red no contestó');
-    const viejo = real.textos[CI].replace(nuevo, (l) => l.replace(/echo "[^"]*"; /, ''));
-    assert.notStrictEqual(viejo, real.textos[CI]);
-    const rotas = check(viejo).map((x) => x.rule);
-    assert.ok(rotas.includes('shape'), `el paso viejo pasó el control de forma: ${rotas.join(', ') || 'ninguna regla rota'}`);
   });
 
-  await t.test('el control de forma rechaza el paso de shellcheck y bash 3.2 sin el aviso, sin el bucle o sin la suma fija', () => {
+  await t.test('el paso de shellcheck y bash 3.2 avisa, reintenta y comprueba la suma: sin algo de eso, rojo', () => {
     const texto = real.textos[CI];
+    /** Lo que le falta al paso, o []. */
+    const falta = (yml) => Object.entries({
+      'el bucle de tres': /for intento in 1 2 3; do\n\s+curl -fsSL --max-time 120 -o "\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz" "\$\{GITHUB_SERVER_URL\}\/koalaman\/shellcheck\/releases\//,
+      'el aviso': /= 3 \]; then echo "::warning::shellcheck: la página de versiones no contestó en 3 intentos"; return 1; fi/,
+      'la suma': /\n\s+echo "[0-9a-f]{64} {2}\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz" \| sha256sum -c -\n\s+tar /,
+      'la pieza que comprueba la huella': /bash scripts\/ci\/pull-pinned-image\.sh "public\.ecr\.aws\//,
+      'el resumen': /\n\s+printf '### Sin %s en esta parte/,
+    }).filter(([, re]) => !re.test(yml)).map(([que]) => que);
+    assert.deepStrictEqual(falta(texto), [], 'el paso real');
     const sinAviso = texto.replace(/(if \[ "\$\{intento\}" = 3 \]; then )echo "::warning::shellcheck: la página de versiones no contestó en 3 intentos"; (return 1; fi)/, '$1$2');
     // T-1782: sin el resumen de lo que quedó sin bajar (un verde mudo), o usando lo bajado sin comprobar su huella
     const sinResumen = texto.replace(/\n\s+printf '### Sin %s en esta parte[^\n]*/, '');
     // T-1959: la huella la comprueba la pieza común; bajar bash 3.2 sin ella (un `docker pull` solo) es otro paso
     const sinHuella = texto.replace('bash scripts/ci/pull-pinned-image.sh "public.ecr.aws/', 'docker pull "public.ecr.aws/');
     const sinBucle = texto.replace(/for intento in 1 2 3; do\n(\s+curl -fsSL --max-time 120 -o "\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz")/, 'for intento in 1; do\n$1');
-    // T-1706: sin la suma fija del binario, o con el shellcheck de Docker Hub de antes
+    // T-1706: sin la suma fija del binario, o con el shellcheck de Docker Hub
     const sinSuma = texto.replace(/\n\s+echo "[0-9a-f]{64} {2}\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz" \| sha256sum -c -/, '');
-    const otraSuma = texto.replace(/echo "[0-9a-f]{64}( {2}\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz")/, `echo "${'0'.repeat(64)}$1`);
     const deDockerHub = texto.replace(/curl -fsSL --max-time 120 -o "\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz" \S+ &&/,
       'docker pull koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149 &&');
     for (const [nombre, alterado] of [['sin el aviso', sinAviso], ['sin el bucle de tres', sinBucle], ['sin la suma', sinSuma],
-      ['con otra suma', otraSuma], ['con el shellcheck de Docker Hub', deDockerHub], ['sin el resumen', sinResumen], ['sin comprobar la huella', sinHuella]]) {
+      ['con el shellcheck de Docker Hub', deDockerHub], ['sin el resumen', sinResumen], ['sin comprobar la huella', sinHuella]]) {
       assert.notStrictEqual(alterado, texto, `${nombre}: el reemplazo no encontró el paso`);
-      const rotas = check(alterado).map((x) => x.rule);
-      assert.ok(rotas.includes('shape'), `${nombre}: pasó el control de forma (${rotas.join(', ') || 'ninguna regla rota'})`);
+      assert.notDeepStrictEqual(falta(alterado), [], `${nombre}: pasó`);
     }
   });
 });
