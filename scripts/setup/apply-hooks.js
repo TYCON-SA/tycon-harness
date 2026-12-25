@@ -1455,25 +1455,47 @@ const RETIRED_HOOK_TEXT = [
   "try { require('fs').readFileSync(0); } catch (_) { /* sin entrada */ }",
   '',
 ].join('\n');
-// sólo un gancho propio, de la carpeta de ganchos del árbol, y en JS (el archivo mínimo lo corre node)
-const RETIRED_HOOK_RE = /^scripts\/hooks\/[A-Za-z0-9][A-Za-z0-9._-]*\.js$/;
+// sólo un gancho propio y en JS (el archivo mínimo lo corre node): de la carpeta de ganchos del árbol, o de la carpeta
+// `scripts/` de una skill (una sesión abierta lo llama por las skills instaladas, un enlace que cae en el árbol)
+const RETIRED_HOOK_RE = /^(?:scripts\/hooks|skills\/[A-Za-z0-9][A-Za-z0-9._-]*\/scripts)\/[A-Za-z0-9][A-Za-z0-9._-]*\.js$/;
+
+/**
+ * La ruta en el árbol del archivo mínimo de un gancho de la lista `superseded`, o null si el archivo mínimo no lo cubre.
+ * La lista nombra los ganchos de dos formas: `scripts/hooks/<x>.js` tal cual, y los de una skill como en su registro,
+ * `<skill>/scripts/<x>.js`, que viven bajo `skills/`.
+ */
+function retiredStubPath(entry) {
+  if (typeof entry !== 'string') return null;
+  const rel = entry.startsWith('scripts/hooks/') ? entry : `skills/${entry}`;
+  return RETIRED_HOOK_RE.test(rel) ? rel : null;
+}
 
 /**
  * En la copia instalada (la que trae el manifiesto de la versión y no es un clon de git), deja el archivo mínimo en
  * la ruta de cada gancho «superseded» propio que ya no está. Un archivo que existe no se toca; en un repo no escribe
- * nada. `root`: la carpeta del árbol (la de `scripts/hooks`). Devuelve las rutas escritas; nunca tira.
+ * nada. El de una skill, sólo en una carpeta que el manifiesto de la versión trae (no en una skill de la persona, del
+ * equipo o de terceros) y que, por sus enlaces, queda dentro del árbol. `root`: la carpeta del árbol (la de
+ * `scripts/hooks`). Devuelve las rutas escritas; nunca tira.
  */
 function writeRetiredHookStubs(root, superseded) {
   const written = [];
   try {
     if (!root || fs.existsSync(path.join(root, '.git'))) return written;
-    let manifestName = null;
-    try { manifestName = require('./harness/release.js').MANIFEST_NAME; } catch (_) { return written; }
-    if (!manifestName || !fs.existsSync(path.join(root, manifestName))) return written;
-    for (const rel of superseded || []) {
-      if (typeof rel !== 'string' || !RETIRED_HOOK_RE.test(rel)) continue;
+    let release = null;
+    try { release = require('./harness/release.js'); } catch (_) { return written; }
+    if (!release.MANIFEST_NAME || !fs.existsSync(path.join(root, release.MANIFEST_NAME))) return written;
+    const manifest = release.readManifest(root);
+    const shipped = new Set(((manifest && manifest.files) || []).map((f) => f && typeof f.path === 'string' && path.posix.dirname(f.path)));
+    const realRoot = fs.realpathSync(root);
+    for (const entry of superseded || []) {
+      const rel = retiredStubPath(entry);
+      if (!rel) continue;
+      if (rel.startsWith('skills/') && !shipped.has(path.posix.dirname(rel))) continue;
       const abs = path.join(root, ...rel.split('/'));
       if (fs.existsSync(abs) || !fs.existsSync(path.dirname(abs))) continue;
+      let realDir = '';
+      try { realDir = fs.realpathSync(path.dirname(abs)); } catch (_) { continue; }
+      if (!realDir.startsWith(realRoot + path.sep)) continue;
       try { fs.writeFileSync(abs, RETIRED_HOOK_TEXT, { flag: 'wx', mode: 0o644 }); written.push(rel); } catch (_) { /* otro lo escribió, o no se puede: sigue el cartel */ }
     }
   } catch (_) { /* nunca corta la instalación */ }
@@ -1723,6 +1745,6 @@ function cli(argv, opts = {}) {
   }
 }
 
-module.exports = { RETIRED_HOOK_TEXT, RETIRED_HOOK_RE, writeRetiredHookStubs, PRE_BASH_SPEC,PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, RUN_SH, isPreBashMember, windowsHookCommand, unsafeChar, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, gitBashNotice, main, cli, ApplyError };
+module.exports = { RETIRED_HOOK_TEXT, RETIRED_HOOK_RE, retiredStubPath, writeRetiredHookStubs, PRE_BASH_SPEC,PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, RUN_SH, isPreBashMember, windowsHookCommand, unsafeChar, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, gitBashNotice, main, cli, ApplyError };
 
 if (require.main === module) process.exitCode = cli(process.argv.slice(2));
