@@ -508,7 +508,7 @@ function cuadroAntes({ tipo, args, casa, cwd, sesion, plataforma = process.platf
   if (!t) return { ok: false, motivo: `no conozco la decisión «${tipo}»; las que hay: ${Object.keys(TIPOS).join(', ')}` };
   args = (args || []).map(String);
   if (!conSuForma(t, args)) return { ok: false, motivo: `el tipo ${tipo} es el comando ${t.guion} ${t.comando.join(' ')}` };
-  const comando = ['node', rutaDelGuion(t).replace(/\\/g, '/'), ...args].map(citar).join(' ');
+  const comando = ['node', require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js')).driveSlashPath(rutaDelGuion(t)), ...args].map(citar).join(' ');
   if (!SESION.test(String(sesion || ''))) return { ok: false, comando, motivo: 'sin sesión no sé a qué pestaña va el cuadro' };
   const evento = { session_id: sesion, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando }, cwd: path.resolve(cwd || process.cwd()), permission_mode: 'default' };
   return { ...require('./owner-window.js').cuadroSinEfectos({ pedido: { evento, casa, plataforma }, inyectado }), comando };
