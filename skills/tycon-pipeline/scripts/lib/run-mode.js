@@ -38,11 +38,10 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..', '..', '..');
 const S = require('./steps.js');
-const { isInside } = require('./path-resolver.js');
+const { isInside, spawnGit } = require('./path-resolver.js');
 const WMC = () => require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
 const WM = () => require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 
@@ -72,7 +71,7 @@ const gatesLog = (obj) => appendLine('gates.log', obj);
 const bypassLog = (obj) => appendLine('bypass.log', obj);
 
 function git(cwd, args) {
-  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  const r = spawnGit(String(cwd), args, { timeout: 'none', maxBuffer: 1024 * 1024,
     env: require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre() });
   return r.status === 0 ? r.stdout : null;
 }

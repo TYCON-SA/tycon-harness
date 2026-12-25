@@ -684,7 +684,7 @@ algo que otro ya reprodujo**.
 **Cómo corre el guion**: hay **barrera** (no `pipeline(LENSES, cazar, verificar)`, donde cada lente verifica lo
 suyo apenas termina de cazar): cazan las 6 lentes, se juntan todos los hallazgos, se agrupan por causa
 (`lib/group-findings.js`) y se abre **un escéptico por clase**, en una ventana de 3 (como mucho tres
-vivos y, apenas termina uno, entra el siguiente — `lib/sliding-window.js`, copiada en el guion). El veredicto de la
+vivos y, apenas termina uno, entra el siguiente — el bloque `NUCLEO-VENTANA` del guion). El veredicto de la
 clase baja a CADA hallazgo, con `clase`, `verificado_via` (cuál se reprodujo) y `agrupado_por` (por qué se juntaron).
 Lo que se paga: la cola del cazador más lento, porque se pierde el solapamiento entre cazar y verificar.
 

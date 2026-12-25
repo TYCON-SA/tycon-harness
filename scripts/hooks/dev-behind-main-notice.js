@@ -28,7 +28,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
 
 const GIT_TIMEOUT_MS = 3000;
 const TOTAL_MS = 5000;
@@ -64,7 +63,8 @@ function entornoDeGit() {
 function git(cwd, args) {
   const queda = restante();
   if (queda <= 0) throw Object.assign(new Error('tope del aviso'), { code: 'ETIMEDOUT' });
-  return execFileSync('git', ['-C', cwd, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: Math.min(GIT_TIMEOUT_MS, queda), env: entornoDeGit() }).trim();
+  const env = entornoDeGit(); // sin la biblioteca, tira acá
+  return require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).gitOrThrow(String(cwd), args, { timeout: Math.min(GIT_TIMEOUT_MS, queda), maxBuffer: 1024 * 1024, env }).trim();
 }
 function gitOr(cwd, args, fallback = '') { try { return git(cwd, args); } catch { return fallback; } }
 const hasRef = (root, ref) => gitOr(root, ['rev-parse', '-q', '--verify', `${ref}^{commit}`]) !== '';

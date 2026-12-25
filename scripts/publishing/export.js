@@ -27,7 +27,7 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 // el detector, los frenos de nombres y la configuración (lista blanca, tabla, lista de denegación) viven al lado de este guion
 const detector = require('./detector.js');
 // las funciones puras de la copia pública: bloques internos, el renombre de una skill y la poda del manifiesto de
@@ -343,11 +343,8 @@ const AMBIENTE_GIT = (() => {
 const GIT_AISLADO = ['-c', 'core.autocrlf=false', '-c', 'core.attributesFile=/dev/null', '-c', 'core.hooksPath=/dev/null'];
 
 function git(dir, args, { input, env, binario } = {}) {
-  const opciones = { env: env ? { ...AMBIENTE_GIT, ...env } : AMBIENTE_GIT, maxBuffer: 1024 * 1024 * 1024 };
-  // Con salida binaria la entrada va como Buffer: spawnSync codifica una entrada de texto con `encoding`.
-  if (binario) opciones.input = input === undefined ? undefined : Buffer.from(input, 'utf8');
-  else Object.assign(opciones, { input, encoding: 'utf8' });
-  const r = spawnSync('git', ['-C', dir, ...GIT_AISLADO, ...args], { windowsHide: true, ...opciones });
+  const r = spawnGit(String(dir), [...GIT_AISLADO, ...args],
+    { env: env ? { ...AMBIENTE_GIT, ...env } : AMBIENTE_GIT, input, binary: Boolean(binario), timeout: 'none', maxBuffer: 1024 * 1024 * 1024 });
   if (r.error) throw new NoPudo(`no pude correr git ${args[0]} (${r.error.code || r.error.message})`);
   return r;
 }
