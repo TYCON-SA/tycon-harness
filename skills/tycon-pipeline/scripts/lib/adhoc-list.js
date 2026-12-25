@@ -585,6 +585,30 @@ function listaDelArnes(lista, { arnes = null, riesgo = null } = {}) {
 }
 
 /**
+ * ¿El carril `carril` escribe y guarda `filePath` (en `repoRoot`), sensible o de riesgo alto, con la misma medida con la
+ * que se abrió en los repos del arnés (`listaDelArnes`, decisión 98)? La usan el freno de escribir (story-gate-io.js) y el
+ * de guardar (save-brake.js), y no mira la suspensión del perfil. Sólo el que abrió la coordinadora por delegación, y sólo
+ * lo que su lista nombra tal como se guardó al abrir, que es lo que se midió: la prueba o el papeleo que pasa sin
+ * nombrarse, o el destino de una entrada vuelta enlace después, si es sensible, sigue con una persona. El arreglo de un
+ * rojo de CI no: guarda sin revisores. `real`: la ruta por los enlaces; `riesgo`: el de risk-paths.js si ya se
+ * midió. Lo que no es sensible ni de riesgo alto, un riesgo sin medir o cualquier falla: false. Nunca tira.
+ */
+function delegadoEnElArnes({ carril, filePath, real = null, repoRoot, riesgo = null }) {
+  if (!carril || carril.via !== 'delegacion' || carril.ciRojo || !repoRoot || !Array.isArray(carril.allowedFiles)) return false;
+  try {
+    const sensible = require('./save-ok.js').esSensible(norm(path.relative(repoRoot, filePath)));
+    const r = riesgo || require('./risk-paths.js').riesgoDeRuta(filePath, { repo: repoRoot });
+    if (!r || !(sensible || r.value)) return false;
+    const entradas = new Set(carril.allowedFiles.map((x) => unidadEnMayuscula(String(x))));
+    if (![sinEnlaces(real || filePath), escritoDe(filePath)].every((f) => entradas.has(unidadEnMayuscula(f)))) return false;
+    const regla = r.value ? r.rule : null;
+    // una vez por decisión: el freno de guardar pregunta por cada archivo sensible del cambio
+    return require('./adhoc-base.js').deLaDecision(null, `del-arnes\0${regla}\0${carril.allowedFiles.join('\0')}`,
+      () => listaDelArnes(carril.allowedFiles, { riesgo: regla ? { regla } : null }));
+  } catch (_) { return false; }
+}
+
+/**
  * La primera ruta de riesgo alto que nombra una lista ya normalizada (la regla de `risk-paths.js`, repo por repo), o
  * null: `{ regla, archivo }`. Lo que no se pudo medir es riesgo alto («no-pude-saber»): en duda, lo abre una persona.
  */
@@ -1195,5 +1219,5 @@ module.exports = {
   ampliacionSinFirma, pedidoYaAbierto, camposDeLaFirma, carpetaQueSigue,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, delegadoEnElArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };
