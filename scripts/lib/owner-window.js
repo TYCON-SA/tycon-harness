@@ -150,7 +150,7 @@ const CONSULTA_WINDOWS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-C
   + "@{n='ejecutable';e={$_.ExecutablePath}},@{n='comando';e={$_.CommandLine}} | ConvertTo-Json -Compress";
 
 // PowerShell 5.1 busca en qué módulo vive cada comando la primera vez que lo usa, y en una máquina con muchos módulos
-// instalados esa búsqueda tarda de 12 a 28 s (medido en Windows de GitHub, quieta y con carga). La lectura carga los dos
+// instalados esa búsqueda tarda de 12 a 28 s (medido en una máquina Windows de la CI, quieta y con carga). La lectura carga los dos
 // módulos que usa (Get-CimInstance; Select-Object y ConvertTo-Json) por su ruta fija en la carpeta del sistema y apaga la
 // búsqueda: la consulta de un proceso tarda 0,2 a 0,6 s. Si uno no carga, o la consulta usa un comando de otro módulo, PowerShell sale con error
 const WINDOWS_POWERSHELL_DIR = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0';
