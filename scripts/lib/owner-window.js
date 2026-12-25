@@ -3012,17 +3012,19 @@ function decidir(opciones = {}) {
 function cuadroSinEfectos(opciones = {}) {
   const { pedido, inyectado } = enDosObjetos(opciones);
   const { evento = {}, casa, plataforma = process.platform, ahora = Date.now() } = pedido;
-  const no = (motivo) => ({ ok: false, motivo });
+  // `falla`: no se pudo mirar (la lista, el freno); sin ella, el freno haría otra cosa que dar el cuadro
+  const no = (motivo, falla = false) => ({ ok: false, motivo, ...(falla ? { falla: true } : {}) });
   if (plataforma !== 'win32') return no('fuera de Windows la firma se pide con el comando de siempre');
-  if (sinEfectos) return no('ya hay otra consulta sin efectos en curso');
-  let conLista = true;
+  if (sinEfectos) return no('ya hay otra consulta sin efectos en curso', true);
+  // una lista que no se lee cuenta como prendida (el freno anotaría el renglón y la respuesta cambiaría), y se dice
+  let conLista;
   try {
     const L = require('./signature-list.js');
     const donde = inyectado.lista || {};
     const k = L.llave({ casa, ...donde });
-    // una llave que no se lee cuenta como prendida: el freno anotaría el renglón y la respuesta cambiaría
-    conLista = k.encendida ? Boolean(L.coordinadoraViva(casa, undefined, donde)) : Boolean(k.problema);
-  } catch (_) { conLista = true; }
+    if (!k.encendida && k.problema) return no(`no pude leer la llave de la lista de firmas (${una(k.problema, 200)})`, true);
+    conLista = k.encendida && Boolean(L.coordinadoraViva(casa, undefined, donde));
+  } catch (err) { return no(`no pude leer la lista de firmas (${una(err && err.message, 200)})`, true); }
   if (conLista) return no('con la lista de firmas prendida y la coordinadora viva, el pedido va a su lista');
   let visto = null;
   const negativa = R.REGLAS_DE_QUIEN_FIRMA.negativaSinVentana;
@@ -3044,7 +3046,7 @@ function cuadroSinEfectos(opciones = {}) {
     sinEfectos = null;
   }
   if (intentos.length) return no(`el freno escribiría antes del cuadro (${intentos[0]})`);
-  if (error) return no(`no pude consultar al freno (${una(error && error.message, 200)})`);
+  if (error) return no(`no pude consultar al freno (${una(error && error.message, 200)})`, true);
   if (!visto || visto.respuesta !== r || visto.deFondo || r.decision !== 'deny' || !r.cuadro || r.cuadro.error || !/mostrale AskUserQuestion/.test(String(r.texto || ''))) {
     return no('el freno no lo negaría con el cuadro en esta pestaña');
   }

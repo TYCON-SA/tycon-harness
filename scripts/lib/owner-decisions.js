@@ -505,20 +505,24 @@ function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd, coordinadora = c
  */
 function cuadroAntes({ tipo, args, casa, cwd, sesion, plataforma = process.platform, inyectado = {} } = {}) {
   const t = TIPOS[tipo];
-  if (!t) return { ok: false, motivo: `no conozco la decisión «${tipo}»; las que hay: ${Object.keys(TIPOS).join(', ')}` };
+  if (!t) return { ok: false, falla: true, motivo: `no conozco la decisión «${tipo}»; las que hay: ${Object.keys(TIPOS).join(', ')}` };
   args = (args || []).map(String);
-  if (!conSuForma(t, args)) return { ok: false, motivo: `el tipo ${tipo} es el comando ${t.guion} ${t.comando.join(' ')}` };
+  if (!conSuForma(t, args)) return { ok: false, falla: true, motivo: `el tipo ${tipo} es el comando ${t.guion} ${t.comando.join(' ')}` };
   const comando = ['node', require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js')).driveSlashPath(rutaDelGuion(t)), ...args].map(citar).join(' ');
-  if (!SESION.test(String(sesion || ''))) return { ok: false, comando, motivo: 'sin sesión no sé a qué pestaña va el cuadro' };
+  if (!SESION.test(String(sesion || ''))) return { ok: false, falla: true, comando, motivo: 'sin sesión no sé a qué pestaña va el cuadro' };
   const evento = { session_id: sesion, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando }, cwd: path.resolve(cwd || process.cwd()), permission_mode: 'default' };
   return { ...require('./owner-window.js').cuadroSinEfectos({ pedido: { evento, casa, plataforma }, inyectado }), comando };
 }
 
-/** Lo que imprime `show`: el cuadro para AskUserQuestion y el comando que se corre con el click, o el comando de siempre. */
+/**
+ * Lo que imprime `show`: el cuadro para AskUserQuestion y el comando que se corre con el click (sale 0), o el comando de
+ * siempre. «No hace falta» también sale 0, por la salida normal: no es un error, y en Windows un código distinto sería
+ * otro renglón rojo antes de la firma. Lo que no se pudo mirar sale 2, por la de errores, con el mismo consejo.
+ */
 function textoDeShow(r) {
-  if (!r.ok) {
-    return { codigo: 1, salida: `No hace falta pedir el cuadro antes: ${r.motivo}. Corré el comando de siempre${r.comando ? `, solo: ${r.comando}` : ''}; si pide una firma, el freno da su cuadro.\n` };
-  }
+  const deSiempre = `Corré el comando de siempre${r.comando ? `, solo: ${r.comando}` : ''}; si pide una firma, el freno da su cuadro.\n`;
+  if (!r.ok && r.falla) return { codigo: 2, salida: `No pude preparar el cuadro antes: ${r.motivo}. ${deSiempre}` };
+  if (!r.ok) return { codigo: 0, salida: `No hace falta pedir el cuadro antes: ${r.motivo}. ${deSiempre}` };
   const oa = OA();
   const desc = Array.isArray(r.cuadro.descripciones) && r.cuadro.descripciones.length === 2 ? r.cuadro.descripciones : ['La sesión corre el comando una vez.', 'No se corre nada.'];
   const preguntas = { questions: [{ question: r.cuadro.pregunta, header: 'Firma', multiSelect: false, options: [
@@ -536,7 +540,11 @@ function textoDeShow(r) {
 function main(argv) {
   const [accion, tipo, sep] = argv;
   if (accion === 'show' && tipo && sep === '--') {
-    const r = textoDeShow(cuadroAntes({ tipo, args: argv.slice(3), casa: require('./real-home.js').casaDeLaCuenta(), cwd: process.cwd(), sesion: process.env.CLAUDE_CODE_SESSION_ID }));
+    let antes;
+    try {
+      antes = cuadroAntes({ tipo, args: argv.slice(3), casa: require('./real-home.js').casaDeLaCuenta(), cwd: process.cwd(), sesion: process.env.CLAUDE_CODE_SESSION_ID });
+    } catch (err) { antes = { ok: false, falla: true, motivo: `se cayó al armarlo (${String((err && err.message) || err).split('\n')[0].slice(0, 200)})` }; }
+    const r = textoDeShow(antes);
     (r.codigo === 0 ? process.stdout : process.stderr).write(r.salida);
     return r.codigo;
   }

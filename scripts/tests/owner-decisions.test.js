@@ -289,12 +289,23 @@ test('show: el cuadro del freno antes del comando, con el comando que se corre c
   const mac = od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: SES, plataforma: 'darwin' });
   assert.deepStrictEqual([mac.ok, mac.comando], [false, esperado]);
   const sinCuadro = od.textoDeShow(mac);
-  assert.equal(sinCuadro.codigo, 1);
+  // «no hace falta» no es un error: sale 0 (en Windows, otro código sería otro renglón rojo antes de la firma)
+  assert.equal(sinCuadro.codigo, 0);
+  assert.ok(sinCuadro.salida.startsWith('No hace falta pedir el cuadro antes: fuera de Windows'), sinCuadro.salida);
   assert.ok(sinCuadro.salida.includes(`Corré el comando de siempre, solo: ${esperado}`), sinCuadro.salida);
-  // otra forma del tipo, o sin sesión: no se pregunta al freno
-  assert.match(od.cuadroAntes({ tipo: 'plan-approval', args: ['complete-step', 'otro'], casa, cwd: casa, sesion: SES }).motivo, /es el comando marker\.js complete-step approve-plan/);
-  assert.match(od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: '' }).motivo, /sin sesión/);
-  assert.match(od.cuadroAntes({ tipo: 'no-existe', args: [], casa, cwd: casa, sesion: SES }).motivo, /no conozco la decisión/);
+  // otra forma del tipo, sin sesión o un tipo que no existe: no se pregunta al freno, y es una falla (sale 2)
+  const fallas = [
+    [od.cuadroAntes({ tipo: 'plan-approval', args: ['complete-step', 'otro'], casa, cwd: casa, sesion: SES }), /es el comando marker\.js complete-step approve-plan/],
+    [od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: '' }), /sin sesión/],
+    [od.cuadroAntes({ tipo: 'no-existe', args: [], casa, cwd: casa, sesion: SES }), /no conozco la decisión/],
+  ];
+  for (const [r, motivo] of fallas) {
+    assert.match(r.motivo, motivo);
+    const txt = od.textoDeShow(r);
+    assert.equal(txt.codigo, 2, txt.salida);
+    assert.ok(txt.salida.startsWith('No pude preparar el cuadro antes: '), txt.salida);
+    assert.match(txt.salida, /Corré el comando de siempre/);
+  }
   // en Windows, el evento que llega al freno es el del comando de siempre, en la consola Bash, en esta carpeta y sesión
   const visto = [];
   const original = ow.cuadroSinEfectos;
@@ -311,6 +322,38 @@ test('show: el cuadro del freno antes del comando, con el comando que se corre c
   assert.equal(conSi, `Con «${oa.APRUEBA}», corré una sola vez, solo y tal cual: ${esperado}`);
   assert.match(conNo, /no lo corras/);
   assert.equal(fs.existsSync(od.carpeta(casa)), false, 'show no guarda una decisión');
+});
+
+// el subcomando de verdad: qué salida usa y con qué código sale, y las descripciones y notas del cuadro
+test('show por consola: «no hace falta» sale 0 por la salida normal; una falla, 2 por la de errores; sin «--», el uso', (t) => {
+  const casa = casaNueva(t);
+  const { spawnSync } = require('child_process');
+  const guion = path.join(__dirname, '..', 'lib', 'owner-decisions.js');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: SES, TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0', TYCON_WORKTREE_SWEEP: '0' };
+  const correr = (args, e = env) => spawnSync(process.execPath, [guion, ...args], { cwd: casa, env: e, encoding: 'utf8', windowsHide: true });
+  if (process.platform !== 'win32') {
+    const mac = correr(['show', 'plan-approval', '--', 'complete-step', 'approve-plan', '--approved', 'dale']);
+    assert.deepStrictEqual([mac.status, mac.stderr], [0, ''], mac.stderr);
+    assert.match(mac.stdout, /^No hace falta pedir el cuadro antes: fuera de Windows/);
+  }
+  const otro = correr(['show', 'no-existe', '--', 'x']);
+  assert.equal(otro.status, 2, otro.stdout);
+  assert.equal(otro.stdout, '');
+  assert.match(otro.stderr, /^No pude preparar el cuadro antes: no conozco la decisión «no-existe»/);
+  const sinSesion = { ...env };
+  delete sinSesion.CLAUDE_CODE_SESSION_ID;
+  const sin = correr(['show', 'plan-approval', '--', 'complete-step', 'approve-plan', '--approved', 'dale'], sinSesion);
+  assert.equal(sin.status, 2, sin.stdout);
+  assert.match(sin.stderr, /sin sesión no sé a qué pestaña va el cuadro/);
+  const uso = correr(['show', 'plan-approval']);
+  assert.notEqual(uso.status, 0);
+  assert.match(uso.stderr, /^Uso: node owner-decisions\.js show <tipo> -- /);
+  assert.equal(fs.existsSync(od.carpeta(casa)), false, 'show no guarda una decisión');
+  // las descripciones del cuadro del freno, si trae las dos, y sin notas no hay renglón de notas
+  const conDesc = od.textoDeShow({ ok: true, comando: 'node m.js x', notas: [], cuadro: { pregunta: 'P', descripciones: ['corre', 'no corre'] } });
+  const lineas = conDesc.salida.split('\n');
+  assert.deepStrictEqual(JSON.parse(lineas[1]).questions[0].options.map((o) => o.description), ['corre', 'no corre']);
+  assert.match(lineas[2], /^Con «/, 'sin notas, después del cuadro viene el comando');
 });
 
 test('exigir con el pase: firma por click, sin ventana ni huella, y el segundo intento se niega', (t) => {

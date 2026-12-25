@@ -638,8 +638,88 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   const c1 = sinTocar(conCoordinadora, () => ow.cuadroSinEfectos({ pedido: { evento: ev(conCoordinadora), casa: conCoordinadora.casa, plataforma: 'win32', ahora: AHORA },
     inyectado: inyectado(conCoordinadora, undefined, { lista: { arnes: COPIA, env: {} } }) }));
   assert.match(String(c1.motivo), /coordinadora viva/, JSON.stringify(c1));
+  // lo que no se pudo mirar es una falla, nunca un cuadro: el freno que se cae, la lista que no se lee, una consulta
+  // adentro de otra; y un comando que no es una firma no tiene cuadro
+  const raro = newHome();
+  const caido = sinTocar(raro, () => show(raro, undefined, { reglas: { sesionDeFondo: () => { throw new Error('se rompió una regla'); } } }));
+  assert.deepStrictEqual([caido.ok, caido.falla, /no pude consultar al freno \(se rompió una regla\)/.test(caido.motivo)], [false, true, true], JSON.stringify(caido));
+  assert.strictEqual(ow.AYUDAS_DE_LAS_REGLAS.enModoSinEfectos(), false, 'una excepción apaga el modo');
+  let adentro = null;
+  const anidada = sinTocar(raro, () => show(raro, undefined, { reglas: { sesionDeFondo: () => { adentro = show(raro); throw new Error('corto acá'); } } }));
+  assert.deepStrictEqual([adentro.ok, adentro.falla, adentro.motivo], [false, true, 'ya hay otra consulta sin efectos en curso']);
+  assert.strictEqual(anidada.falla, true);
+  const sl2 = require('../lib/signature-list.js');
+  const llave = sl2.llave;
+  try {
+    sl2.llave = () => ({ encendida: false, problema: 'team-profile.json: no es JSON' });
+    const ilegible = sinTocar(raro, () => show(raro));
+    assert.deepStrictEqual([ilegible.ok, ilegible.falla], [false, true]);
+    assert.match(ilegible.motivo, /no pude leer la llave de la lista de firmas \(team-profile\.json: no es JSON\)/);
+    sl2.llave = () => { throw new Error('no cargó'); };
+    assert.match(sinTocar(raro, () => show(raro)).motivo, /no pude leer la lista de firmas \(no cargó\)/);
+  } finally { sl2.llave = llave; }
+  const ls = sinTocar(raro, () => ow.cuadroSinEfectos({ pedido: { evento: evento('ls -la', { permission_mode: 'default', cwd: raro.casa }), casa: raro.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(raro) }));
+  assert.deepStrictEqual([ls.ok, ls.falla, ls.motivo], [false, undefined, 'el freno no lo negaría con el cuadro en esta pestaña']);
   // después de cada consulta, el freno escribe como siempre: el modo sin efectos no queda prendido
   const despues = newHome();
   freno(despues);
   assert.ok(fs.existsSync(path.join(estado(despues.casa), 'owner-window', 'cuadros-dados')), 'el freno anota su marca');
+});
+
+// La guarda del modo sin efectos va escritor por escritor (owner-window.js `sinEscribir`). Esta prueba lista cada función
+// del freno que escribe, lanza un proceso o gasta y devuelve aprobaciones: cada una tiene la guarda antes de hacerlo, o
+// está acá con el motivo por el que no la necesita. Una función nueva que escribe sin estar en ninguna de las dos listas
+// la pone en rojo: hay que decidir de qué lado va.
+// 🔴 mutación: sacar `sinEscribir` de `anotarClickPerdido` → «sin la guarda antes de escribir: anotarClickPerdido».
+test('T23 SinEfectos_CadaEscritorDelFreno_TieneLaGuardaODiceSuMotivo', () => {
+  const ESCRIBE = /(writeFileSync|appendFileSync|mkdirSync|renameSync|unlinkSync|rmSync|openSync|\.consumir\(|\.devolver\(|spawn\(|spawnSync\(|execFileSync\()/;
+  const CON_GUARDA = {
+    'owner-window.js': ['avisarConsolaDesconocida', 'anotarMergeBypass', 'devolverLaAprobacion', 'anotarClickPerdido', 'escribirRegistro', 'anotarRojoPropio', 'lanzarAvisoDeFirma'],
+    'owner-window-rules.js': ['gastoDeLaAprobacion'],
+  };
+  const CON_SU_PROPIA_GUARDA = { 'owner-window.js': { anotarNegativa: 'if (sinEfectos) return false' }, 'owner-window-rules.js': { cuadroYaDado: 'enModoSinEfectos()' } };
+  const SIN_GUARDA = {
+    'owner-window.js': {
+      leerArbol: 'lee la lista de procesos: no escribe',
+      leerArbolWindows: 'lee la lista de procesos: no escribe',
+      topesDelCaminoCorto: 'sólo anota que no pudo leer los topes: no cambia una decisión',
+      clasificarConElGuion: 'corre el guion en su modo de chequeo, sin firmar, como el freno',
+      comprobarConElGuion: 'corre el guion en su modo de chequeo, sin firmar, como el freno',
+      anotarEnLosErrores: 'el registro de errores del gancho: no cambia una decisión',
+      anotarAvisoPerdido: 'el registro de errores de un aviso: no cambia una decisión',
+      avisoDeClicksPerdidos: 'la llama la entrada del gancho, después de decidir',
+      vencerPedidos: 'la llama la entrada del gancho, antes de decidir; show no',
+      devolverSiNoCorrio: 'la llama el gancho de después del comando',
+      avisarBitacoraCerrada: 'la llama la entrada del gancho',
+      consumirRojoPropio: 'la llama el guion de la firma',
+      consumirPedido: 'la llama el guion de la firma',
+      firmarArchivo: 'la llama el guion de la firma',
+      consumirArchivo: 'la llama el guion de la firma',
+      confirmarConsumos: 'la llama el guion de la firma',
+    },
+    'owner-window-rules.js': { registroDelPedido: 'escribe por escribirRegistro, que tiene la guarda; devuelve sólo una aprobación ya gastada, y gastarla corta antes' },
+  };
+  const malas = [];
+  for (const archivo of Object.keys(CON_GUARDA)) {
+    const s = fs.readFileSync(path.join(__dirname, '..', 'lib', archivo), 'utf8');
+    const decl = [...s.matchAll(/^(?:async )?function ([A-Za-z0-9_]+)\(/gm)].map((m) => [m[1], m.index]);
+    const cuerpo = (i) => s.slice(decl[i][1], i + 1 < decl.length ? decl[i + 1][1] : s.length);
+    const escriben = new Set();
+    decl.forEach(([nombre], i) => {
+      const c = cuerpo(i);
+      const m = ESCRIBE.exec(c);
+      if (!m) return;
+      escriben.add(nombre);
+      if (CON_GUARDA[archivo].includes(nombre)) {
+        const g = c.indexOf('sinEscribir(');
+        if (g < 0 || g > m.index) malas.push(`${archivo}: sin la guarda antes de escribir: ${nombre}`);
+      } else if (CON_SU_PROPIA_GUARDA[archivo][nombre]) {
+        if (!c.includes(CON_SU_PROPIA_GUARDA[archivo][nombre])) malas.push(`${archivo}: perdió su guarda: ${nombre}`);
+      } else if (!SIN_GUARDA[archivo][nombre]) malas.push(`${archivo}: escribe y no está en ninguna lista: ${nombre}`);
+    });
+    for (const nombre of [...CON_GUARDA[archivo], ...Object.keys(SIN_GUARDA[archivo]), ...Object.keys(CON_SU_PROPIA_GUARDA[archivo])]) {
+      if (!escriben.has(nombre)) malas.push(`${archivo}: en la lista y ya no escribe (o cambió de nombre): ${nombre}`);
+    }
+  }
+  assert.deepStrictEqual(malas, []);
 });
