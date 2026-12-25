@@ -79,7 +79,7 @@
 if (require.main === module) try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { idiomaFijo, spawnGit } = require('../../lib/clean-git-env.js');
 const { proyectoDe, leerFicha, soloRepo } = require('./nightly-dependencies.js');
 const NOTIFY = require('../../lib/notify.js');
 const OPS = require('../../lib/operations-config.js');
@@ -1723,9 +1723,9 @@ function perfilDeLaNoche(a) {
     const o = RS.obtain({ nombre: r.data.profile.repo, fuente: TR.url(r.data.profile) }, a.cloneDir);
     if (!o.dir) return { archivo: null, problema: RS.clean(o.motivo) };
     // git en inglés: «no está» se reconoce por el texto del error, que git traduce
-    const env = require('../../lib/clean-git-env.js').idiomaFijo();
+    const env = idiomaFijo();
     for (const nombre of ['team-profile.json', 'perfil-equipo.json']) {
-      const g = spawnSync('git', ['-C', o.dir, 'show', `${o.ref}:${nombre}`], { encoding: 'utf8', windowsHide: true, timeout: 60000, env });
+      const g = spawnGit(o.dir, ['show', `${o.ref}:${nombre}`], { timeout: 60000, maxBuffer: 1024 * 1024, env });
       if (g.status !== 0) {
         // que el archivo no esté en main es probar el otro nombre; cualquier otra falla de git se dice como tal
         if (/does not exist|exists on disk, but not in/i.test(String(g.stderr || ''))) continue;

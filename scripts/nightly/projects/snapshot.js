@@ -81,9 +81,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
+const { gitOrThrow } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const M = require(path.join(RAIZ, 'scripts', 'metrics', 'sdlc-stage-metrics.js'));
 const { writeAtomic } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'state.js'));
 const FO = require(path.join(RAIZ, 'scripts', 'lib', 'followup-of.js'));
@@ -156,8 +156,7 @@ const rel = (repo, f) => path.relative(repo, f).split(path.sep).join('/');
 
 function git(repo, args) {
   try {
-    return execFileSync('git', ['-C', repo, ...args],
-      { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+    return gitOrThrow(String(repo), args, { timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
   } catch { return null; }
 }
 

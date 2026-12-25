@@ -336,7 +336,7 @@ function mismoRepo(a, b) {
 let remotoLeido;   // el origin de la carpeta del evento, leído una vez
 function repoDeLaCarpeta() {
   if (remotoLeido === undefined) {
-    const r = require('child_process').spawnSync('git', ['-C', carpeta, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 3000, windowsHide: true });
+    const r = require('../lib/clean-git-env.js').spawnGit(String(carpeta), ['remote', 'get-url', 'origin'], { timeout: 3000 });
     remotoLeido = r.status === 0 ? repoAzureDe(r.stdout) : null;
   }
   return remotoLeido;

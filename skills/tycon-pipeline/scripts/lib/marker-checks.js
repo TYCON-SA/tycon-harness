@@ -608,7 +608,7 @@ function colaDeLasDosSalidas(digest, salida, errores) {
 /** El candado de `name` en el repo de la carpeta actual: la ruta real de la raíz de git (sin git, la carpeta). */
 function runCheckLock(name) {
   let raiz = process.cwd();
-  try { raiz = require('child_process').execFileSync('git', ['rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || raiz; } catch (_) { /* sin git: la carpeta */ }
+  try { raiz = require('./path-resolver.js').gitOrThrow(null, ['rev-parse', '--show-toplevel'], { timeout: 'none' }).trim() || raiz; } catch (_) { /* sin git: la carpeta */ }
   try { raiz = fs.realpathSync(raiz); } catch (_) { /* la ruta tal cual */ }
   const huella = require('crypto').createHash('sha1').update(raiz).digest('hex').slice(0, 16);
   const clave = name === 'tests-suite' ? 'tests' : name;
@@ -991,7 +991,7 @@ function cmdCloseAsDebt(args) {
   const story = resolveStoryPath(marker.storyPath, marker);
   let raiz = story ? path.dirname(path.dirname(story)) : null;
   if (story) {
-    try { raiz = require('child_process').execFileSync('git', ['-C', path.dirname(story), 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || raiz; } catch (_) { /* sin git: la carpeta de arriba */ }
+    try { raiz = require('./path-resolver.js').gitOrThrow(path.dirname(story), ['rev-parse', '--show-toplevel'], { timeout: 'none' }).trim() || raiz; } catch (_) { /* sin git: la carpeta de arriba */ }
   }
   const todo = raiz ? path.join(raiz, 'tasks', 'todo.md') : null;
   // el id entero, como palabra: el comienzo de un id anotado no es ese id, y una letra suelta no es una deuda

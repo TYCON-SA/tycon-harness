@@ -17,6 +17,8 @@
  * Con `--gate`, un freno niega con la respuesta que Codex documenta, en la salida estándar y saliendo con 0: no depende de
  * la consola. Niega si el gancho terminó con 2, y también si no pudo correr: sin el archivo, sin Git Bash, o si terminó con
  * algo que no es 0, 1 ni 2. El 1 se respeta: en las dos herramientas deja pasar, y negarlo pararía un `git commit` legítimo.
+ * Un archivo que falta y que la lista de ganchos declara reemplazado (`superseded`) sale con 0: el arnés ya no usa ese freno, y
+ * lo nombra un registro de antes de actualizar.
  * El aviso de un freno que deja pasar va en JSON con 0, y la salida estándar de un 0 pasa tal cual. Sin `--gate`, sin Git Bash avisa y sale 0: un gancho que no frena no tiene por qué parar a nadie.
  */
 const fs = require('fs');
@@ -26,6 +28,15 @@ const { spawnSync } = require('child_process');
 const AVISA = 1;
 const FRENA = 2;
 const SIN_TOPE = 64 * 1024 * 1024;
+const LISTA = path.join(__dirname, '..', 'setup', 'hooks-list.json');
+
+/** ¿La lista de ganchos de este árbol declara reemplazado al de esa ruta? Si algo no se puede leer o cargar, no: el freno niega. */
+function reemplazado(gancho) {
+  try {
+    const ruta = `/${require('../../skills/tycon-pipeline/scripts/lib/path-shape.js').slashPath(gancho)}`;
+    return JSON.parse(fs.readFileSync(LISTA, 'utf8')).superseded.some((s) => ruta.endsWith(`/${s}`));
+  } catch (_) { return false; }
+}
 
 /** Corre el gancho y devuelve el código de salida. `existe`, `buscar`, `lanzar`, `decir` y `emitir` se pasan sólo en las pruebas. */
 function correr(argv, {
@@ -60,7 +71,7 @@ function correr(argv, {
     programa = bash.path;
   }
   // sin el archivo, Node saldría con 1, y eso se lee como «dejo pasar y aviso»
-  if (!existe(gancho)) return no('el archivo no está');
+  if (!existe(gancho)) return gate && reemplazado(gancho) ? 0 : no('el archivo no está');
   const r = lanzar(programa, [gancho], gate
     ? { stdio: ['inherit', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: SIN_TOPE, env, windowsHide: true }
     : { stdio: 'inherit', env, windowsHide: true });
@@ -74,6 +85,6 @@ function correr(argv, {
   return r.status;
 }
 
-module.exports = { correr };
+module.exports = { correr, reemplazado };
 
 if (require.main === module) process.exitCode = correr(process.argv.slice(2));

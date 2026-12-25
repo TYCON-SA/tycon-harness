@@ -69,7 +69,7 @@ const path = require('path');
 // laboratorios copian carpetas sueltas de scripts/ sin scripts/setup/; ahí vale la ruta de siempre, que es la misma (T5 de
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const { SCHEMA_VERSION, validate } = require(path.join(__dirname, '..', 'lib', 'dashboard-metrics.js'));
 const { nombreDeRepo, esRepoDelArnes } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
 // La cuenta de vueltas vive aparte: la carga también la vista de corridas, sin arrastrar el latido entero.
@@ -113,7 +113,7 @@ function args(argv) {
 
 function git(cwd, argv) {
   try {
-    return execFileSync('git', argv, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
+    return gitOrThrow(cwd, argv, { timeout: 5000, maxBuffer: 1024 * 1024 }).trim();
   } catch { return null; }
 }
 
@@ -422,8 +422,7 @@ function traerMain(repo, rama) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'GIT_ASKPASS' && k !== 'SSH_ASKPASS'));
   Object.assign(env, { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_SSH_COMMAND: `${env.GIT_SSH_COMMAND || 'ssh'} -oBatchMode=yes -oConnectTimeout=5` });
   try {
-    execFileSync('git', ['-C', repo, '-c', 'core.askPass=', 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${rama}:refs/remotes/origin/${rama}`],
-      { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], timeout: TRAER_MS, env });
+    gitOrThrow(String(repo), ['-c', 'core.askPass=', 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${rama}:refs/remotes/origin/${rama}`], { timeout: TRAER_MS, env });
     return true;
   } catch { return false; }
 }
@@ -447,7 +446,7 @@ function lineaDeMain(repo) {
 }
 function enLaLinea(repo, ref, sha) {
   const lista = (() => {
-    try { return execFileSync('git', ['-C', repo, 'rev-list', '--first-parent', ref], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024, timeout: 30000 }); }
+    try { return gitOrThrow(String(repo), ['rev-list', '--first-parent', ref], { maxBuffer: 256 * 1024 * 1024, timeout: 30000 }); }
     catch { return null; }
   })();
   if (lista === null) return null;

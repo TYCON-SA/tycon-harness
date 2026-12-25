@@ -30,7 +30,7 @@
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const { resolverNocturno } = require(path.join(__dirname, 'author-concentration.js'));
 
 const DIAS = 28;
@@ -86,7 +86,7 @@ function ramaDe(asunto) {
 // core.quotePath=false: sin eso git escribe entre comillas y con escapes octales una ruta con tilde o ñ, y lo documental
 // no la reconoce
 function git(dir, args) {
-  return spawnSync('git', ['-c', 'mailmap.blob=HEAD:.mailmap', '-c', 'core.quotePath=false', '-C', dir, ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: 1 << 28 });
+  return spawnGit(String(dir), ['-c', 'mailmap.blob=HEAD:.mailmap', '-c', 'core.quotePath=false', ...args], { timeout: 'none', maxBuffer: 1 << 28 });
 }
 class NoMedido extends Error {}
 function gitOk(dir, args, que) {

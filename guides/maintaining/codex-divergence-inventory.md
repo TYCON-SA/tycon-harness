@@ -254,9 +254,7 @@ devuelve vacío sin error.
 **Resolución**: se nivela hacia el comportamiento de Codex, con la variable canónica
 `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` que el instalador escribe en el bloque `env` de
 `settings.json`. Codex no necesita nada. **No queda deuda**: tras la variable, las dos herramientas
-se comportan igual, y el control que depende de saber el directorio (`missing-path-notice.js`)
-resuelve rutas relativas correctamente en ambas — sin la variable, en Claude Code ese control
-resolvería contra un directorio que no es el del shell.
+se comportan igual: una ruta relativa se resuelve contra la raíz del proyecto en ambas.
 
 
 ---
@@ -273,7 +271,7 @@ de Claude Code:
 - El canal de PostToolUse que SÍ llega al modelo: **stderr con `exit 2`** (la herramienta ya
   corrió — no bloquea, sólo hace visible el aviso).
 
-Arreglados el mismo día (stderr + exit 2): `missing-path-notice.js` · `retro-pending.js` (el
+Arreglados el mismo día (stderr + exit 2): `retro-pending.js` (el
 registro de push a main) · `unpushed-work-notice.js` (el grito al promover a main). El aviso de
 `unpushed-work-notice` de **SessionStart quedó en stdout a propósito** (igual que `dev-behind-main-notice`, que
 sólo corre en SessionStart y en las dos herramientas) — ahí stdout es el canal
@@ -304,7 +302,7 @@ se consulta producción desde Codex». Caso del banco: `codex-frena-tambien-la-p
 
 **Un freno que falla, en Codex, frena sólo con el freno instalado.** Con el freno instalado, Codex lo corre por el mismo
 lanzador que Claude Code (`/opt/tycon/node-shim.sh`, lo escribe `build/deploy-codex-hooks.js`): si el freno no contesta
-a los 7 s, frena. Sin el freno instalado, Codex lo llama directo (`node …/prod-access-guard.js`), sin ese reloj y sin
+a los 14 s, frena. Sin el freno instalado, Codex lo llama directo (`node …/prod-access-guard.js`), sin ese reloj y sin
 `onFailure`: si el freno se cae o se cuelga, el comando corre; en Claude Code el mismo fallo frena. Dicho en
 `guides/production-with-permission.md`, «Los límites, dichos antes».
 
