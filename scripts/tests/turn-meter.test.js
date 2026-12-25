@@ -115,6 +115,20 @@ test('T4 OneBroken_OthersGoOn: un registro que no se puede escribir, o una conve
   assert.ok(!fs.existsSync(pending), 'el pendiente ilegible no queda para siempre');
 });
 
+test('T9 LanguageLibraryMissing_LengthStillSaid: sin la biblioteca del idioma, el aviso del largo sale igual', () => {
+  const probe = lab();
+  const preload = path.join(probe.home, 'no-language.js');
+  fs.writeFileSync(preload, [
+    "const Module = require('module');",
+    'const resolve = Module._resolveFilename;',
+    "Module._resolveFilename = function (request, ...rest) { if (String(request).endsWith('message-language.js')) throw new Error('no está'); return resolve.call(this, request, ...rest); };",
+  ].join('\n'));
+  const l = lab({ NODE_OPTIONS: `--require=${preload}` });
+  l.say(line('user', 'dale', 0));
+  l.stop({ last_assistant_message: LONG });
+  assert.match(l.ask(), /^estilo de respuesta — tu mensaje final del turno anterior se pasó de largo/m);
+});
+
 test('T5 OtherEvents_Nothing: sin evento, con otro, o en la vuelta del propio cierre, no mide ni avisa', () => {
   const l = lab();
   l.say(...HEAVY);

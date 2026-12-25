@@ -197,8 +197,10 @@ function measureStyle({ event, at, transcript, prepare }) {
 
 /** El aviso del idioma, en el idioma que se espera. */
 function languageNotice(idioma) {
-  const { NOMBRES } = require('../lib/message-language.js');
-  const cameOut = idioma && NOMBRES[idioma.esperado] && NOMBRES[idioma.esperado][idioma.salio];
+  if (!idioma) return null;
+  // sin la biblioteca se pierde sólo este aviso: el del largo sale igual
+  const names = attempt(() => require('../lib/message-language.js').NOMBRES);
+  const cameOut = names && names[idioma.esperado] && names[idioma.esperado][idioma.salio];
   if (!cameOut) return null;
   const byPerson = idioma.origen === 'persona';
   if (idioma.esperado === 'en') {
