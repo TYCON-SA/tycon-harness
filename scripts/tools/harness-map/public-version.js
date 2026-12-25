@@ -43,7 +43,6 @@ const path = require('path');
 const crypto = require('crypto');
 // vive en scripts/tools/harness-map/: la raíz del arnés está tres carpetas arriba
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
-require('../../lib/legacy-names.js').aliasArgv('scripts/tools/harness-map/public-version.js', { exitCode: 2 });
 const args = process.argv.slice(2);
 const opcion = (nombre, porDefecto) => {
   const i = args.indexOf(nombre);

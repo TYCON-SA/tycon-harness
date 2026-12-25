@@ -68,9 +68,7 @@ const os = require('os');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { nombreDeMaquina, normalizarNombreDeMaquina, FORMA_MAQUINA, REGISTROS, holdForMailbox, prodOriginForMailbox, FORMA_DESHECHA, FORMA_MOMENTO } = require('../../metrics/upload-runs.js');
-const { readEnv } = require('../../lib/legacy-names.js');
-/** Una variable renombrada a inglés: el nombre viejo sigue valiendo hasta el retiro. */
-const variable = (nombre) => readEnv(nombre, { where: 'scripts/nightly/dashboard/reducer.js' });
+const variable = (nombre) => process.env[nombre];
 
 const ESQUEMA = 1;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -678,8 +676,6 @@ function textoCobertura(j) {
 module.exports = { juntar, textoCobertura, retencionValida, origenDelFrenoValido, contarOrigenesDelFreno, validarConfig, aliasDe, aliasDeNombre, leerUnionesDeCarpetas, duracionSuite, esBloqueo, FUENTES, BALDES_GENERICOS, ESQUEMA };
 
 if (require.main === module) {
-  // El nombre viejo de --alias-of sigue andando hasta el retiro
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dashboard/reducer.js', { exitCode: 1 });
   const args = process.argv.slice(2);
   const i = args.indexOf('--alias-of');
   if (i >= 0) {

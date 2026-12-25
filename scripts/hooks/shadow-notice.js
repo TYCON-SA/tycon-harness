@@ -27,12 +27,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const DIAS_ANTES = 3;
 const MAX_LINEAS = 5;
-const readVar = (() => {
-  try {
-    const { readEnv } = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
-    return (n) => readEnv(n, { where: 'scripts/hooks/shadow-notice.js' });
-  } catch { return (n) => process.env[n]; }
-})();
+const readVar = (n) => process.env[n];
 
 const veces = (n) => `${n} ${n === 1 ? 'vez' : 'veces'}`;
 const sesiones = (n) => `${n} ${n === 1 ? 'sesión' : 'sesiones'}`;

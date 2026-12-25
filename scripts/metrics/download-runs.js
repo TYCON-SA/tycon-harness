@@ -34,9 +34,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Lo demás se cuenta como `ignorados` y no toca el disco. Cada archivo se escribe entero o no se escribe
  * (temporal + rename, verificando tamaño y Content-MD5). Qué ya está al día: tamaño + Content-MD5 del
  * listado contra el archivo local; si el listado no trae MD5, la Etag que se recordó al bajarlo
- * (`~/.tycon/state/mailbox-downloads.json`). El índice y el sello diario de «sin permiso»
- * (`download-runs-no-permission.seal`) tienen un nombre nuevo: si sólo está el
- * anterior, se lee ése, y antes de escribir el nuevo se le pasa su contenido (scripts/lib/renames.json).
+ * (`~/.tycon/state/mailbox-downloads.json`). El sello diario de «sin permiso» es
+ * `download-runs-no-permission.seal`, en la misma carpeta.
  *
  * Uso:
  *   node scripts/metrics/download-runs.js [--json] [--budget-ms N] [--no-threads] [--instincts] [--merges-to <dir>]
@@ -120,7 +119,6 @@ const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
 const { spawnSync } = require('child_process');
-const { readEnv, resolveFile, prepareStateWrite } = require('../lib/legacy-names.js');
 const { leerConfig, integracionBuzon, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, urlBase, huellaDeCorridas, FORMA_MAQUINA, FORMA_CODIGO, FORMA_ARCHIVO, FORMA_REGISTRO, FORMA_INSTINTO, FORMA_JORNADA, FORMA_VERSION, REGISTROS, X_MS_VERSION } = require('./upload-runs.js');
 
 // el nombre del archivo de métricas de un merge, el que escribe retro-heartbeat.js
@@ -131,7 +129,6 @@ const FORMA_EN_CURSO = /^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/;
 const FORMA_HUELLA = /^[0-9a-f]{64}\.json$/;
 
 const CASA_PIPELINE = path.join(stateDirOf(os.homedir()));
-const DONDE = 'scripts/metrics/download-runs.js';
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
 function hoy() { return new Date().toISOString().slice(0, 10); }
@@ -152,8 +149,8 @@ function escribirSiCambio(archivo, contenido) {
 }
 
 function selloDiario(archivo, texto) {
-  try { if (fs.readFileSync(resolveFile(archivo, { where: DONDE }), 'utf8').slice(0, 10) === hoy()) return 'ya_emitido_hoy'; } catch (_) { /* primera vez */ }
-  try { prepareStateWrite(archivo, { where: DONDE }); escribirAtomico(archivo, `${hoy()} ${texto}\n`); } catch (_) { /* se avisa igual */ }
+  try { if (fs.readFileSync(archivo, 'utf8').slice(0, 10) === hoy()) return 'ya_emitido_hoy'; } catch (_) { /* primera vez */ }
+  try { escribirAtomico(archivo, `${hoy()} ${texto}\n`); } catch (_) { /* se avisa igual */ }
   return 'emitido';
 }
 
@@ -364,7 +361,7 @@ function tipoDelBlob(forma) {
 async function informeDeReescrituras(opts = {}) {
   const res = { estado: null, motivo: null, codigo: null };
   const fin = (codigo, estado, motivo) => { res.codigo = codigo; res.estado = estado; if (motivo) res.motivo = motivo; return { codigo, res }; };
-  const dirBuzon = path.resolve(readEnv('TYCON_MAILBOX_DIR', { where: DONDE }) || path.join(CASA_PIPELINE, 'corridas-buzon'));
+  const dirBuzon = path.resolve(process.env.TYCON_MAILBOX_DIR || path.join(CASA_PIPELINE, 'corridas-buzon'));
   for (const llave of ['mailbox', 'ado']) {
     const integ = integracionBuzon(llave);
     if (integ.error) return fin(2, 'config_rota', integ.error);
@@ -916,7 +913,6 @@ async function bajar(opts = {}) {
   // conversación no se leyó y por qué, con la huella de lo que hay en el buzón (no se vuelve a decidir hasta que cambie)
   const topeHilo = conResumenes && Number.isFinite(opts.hiloTopeBytes) && opts.hiloTopeBytes > 0 ? opts.hiloTopeBytes : null;
 
-  const where = DONDE;
   // Con `cuenta` en las opciones, la bajada es la del sitio de la organización — la cuenta, el contenedor, la
   // credencial y la carpeta vienen de quien llama; NO se lee corridas-buzon.json, ni las integraciones de la máquina,
   // ni se usa az (la imagen del sitio no lo trae).
@@ -925,9 +921,9 @@ async function bajar(opts = {}) {
   const delSitio = (typeof opts.cuenta === 'string' && opts.cuenta !== '') || Boolean(almacenDado);
   // `dirBuzon` en las opciones gana sobre la variable: quien llama dice dónde escribir sin tocar el ambiente; sin
   // él, la variable o la carpeta de siempre
-  const dirBuzon = path.resolve(delSitio ? opts.dir : (opts.dirBuzon || readEnv('TYCON_MAILBOX_DIR', { where }) || path.join(CASA_PIPELINE, 'corridas-buzon')));
+  const dirBuzon = path.resolve(delSitio ? opts.dir : (opts.dirBuzon || process.env.TYCON_MAILBOX_DIR || path.join(CASA_PIPELINE, 'corridas-buzon')));
   const casa = path.dirname(dirBuzon);
-  const rutaIndice = path.resolve(delSitio ? path.join(casa, 'mailbox-downloads.json') : (readEnv('TYCON_DOWNLOADS_LOG', { where }) || path.join(casa, 'mailbox-downloads.json')));
+  const rutaIndice = path.resolve(delSitio ? path.join(casa, 'mailbox-downloads.json') : (process.env.TYCON_DOWNLOADS_LOG || path.join(casa, 'mailbox-downloads.json')));
   // la bajada del sitio no deja marca: su espejo no lo lee el aviso de la coordinadora (`dejarMarca` lo cambia)
   if (opts.dejarMarca === undefined ? !delSitio : opts.dejarMarca === true) marcaEn = dirBuzon;
 
@@ -1003,7 +999,7 @@ async function bajar(opts = {}) {
 
   let indice = { version: 1, destino: almacen.destino, blobs: {} };
   try {
-    const i = JSON.parse(fs.readFileSync(resolveFile(rutaIndice, { where }), 'utf8'));
+    const i = JSON.parse(fs.readFileSync(rutaIndice, 'utf8'));
     if (i && i.destino === indice.destino && i.blobs && typeof i.blobs === 'object') indice = i;
   } catch (_) { /* sin índice: se compara por MD5, y lo que no traiga MD5 se baja una vez */ }
   // `confiarIndice` (el sitio, entre una verificación entera y la siguiente): un blob cuyo MD5 y tamaño son los que el
@@ -1283,13 +1279,12 @@ async function bajar(opts = {}) {
   if (res.ignorados) log(`${res.ignorados} blob(s) del buzón no tienen forma <maquina>/<volcado, hilo o cambio> y no se bajaron: ${res.ignorados_nombres.join(', ')}${res.ignorados > res.ignorados_nombres.length ? '…' : ''}`);
 
   // 3 · bajar, archivo por archivo, dentro del presupuesto
-  // el viejo (de antes del renombre) pasa al nuevo antes de la primera escritura: el que se escribe ya lo trae en `indice`
   // El índice se guarda una vez al final de la pasada (también si corta), y en una pasada larga como mucho cada
   // `intervaloIndiceMs` (10 s si no se dice), nunca después de cada archivo: con el disco del sitio sobre un
   // almacenamiento de objetos (Cloud Run con un volumen de Cloud Storage), cada reescritura es una mutación del mismo
   // objeto, que admite una por segundo, y con varios trabajadores en paralelo daba 429. Si el proceso muere antes de
   // guardar, la pasada siguiente compara contra el disco: vuelve a mirar, no pierde nada.
-  const guardarIndice = () => { prepareStateWrite(rutaIndice, { where }); escribirAtomico(rutaIndice, JSON.stringify(indice, null, 1) + '\n'); };
+  const guardarIndice = () => escribirAtomico(rutaIndice, JSON.stringify(indice, null, 1) + '\n');
   const intervaloIndice = Number.isFinite(opts.intervaloIndiceMs) && opts.intervaloIndiceMs >= 0 ? opts.intervaloIndiceMs : 10000;
   let indiceSinGuardar = indiceSucio;
   let indiceGuardadoEn = Date.now();
@@ -1452,7 +1447,6 @@ function codigoDeSalida(codigo, res) {
 module.exports = { codigoDeSalida, SALIDA_A_MEDIAS, filaBmad7, informeBmad7, bajar, bajarUnaCorrida, informeDeReescrituras, informeNodePropio, leerListado, formaDelNombre, tipoDelBlob, TIPOS_DE_BLOB, nombreMostrable, compararVersiones, VERSION_SOLO_CREAR, negativaDeLectura, carpetasDeMaquina, leerResumenDe, pedir, topeDeBajada, TOPE_EN_VUELO };
 
 if (require.main === module) {
-  require('../lib/legacy-names.js').aliasArgv('scripts/metrics/download-runs.js');
   const args = process.argv.slice(2);
   const valor = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
   const json = args.includes('--json');

@@ -23,24 +23,6 @@ const path = require('path');
 // archivo viaja suelto (al banco, a laboratorios de pruebas); ahí vale la ruta de siempre, que es la misma (T5 de
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
-// Las variables renombradas a inglés: el nombre viejo sigue valiendo hasta el retiro. Sin la biblioteca al
-// lado (el hook copiado a un arnés de mentira, como hace el banco): paso directo con el nombre nuevo, fail-open.
-// Lo mismo con el sello del examen renombrado: el nombre nuevo y, si falta, el viejo.
-const { leerVariable, leerEstado } = (() => {
-  try {
-    const { readEnv, resolveFile } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
-    return {
-      leerVariable: (n) => readEnv(n, { where: 'scripts/hooks/bench-notice.js' }),
-      // leer nunca rompe: con el mapa ilegible o un sello que no se deja mirar, el nombre nuevo — dicho, no callado
-      leerEstado: (p) => {
-        try { return resolveFile(p, { where: 'scripts/hooks/bench-notice.js' }); } catch (e) {
-          process.stderr.write(`⚠️  aviso del banco: ${(e && e.message) || e} — se lee ${p}\n`);
-          return p;
-        }
-      },
-    };
-  } catch (_) { return { leerVariable: (n) => process.env[n], leerEstado: (p) => p }; }
-})();
 
 if (process.env.TYCON_BENCH_NOTICE === '0' || process.env.TYCON_EVAL_SANDBOX === '1') process.exit(0);
 
@@ -120,7 +102,7 @@ let VIAJE = null;
 try { VIAJE = require(path.join(__dirname, '..', 'lib', 'result-travel.js')); } catch { /* clon viejo */ }
 // El reporte del examen más nuevo, por `ts`, entre el del clon y el guardado en la carpeta de estado: uno publicado que el
 // clon todavía no bajó vive en el estado, y leer sólo el del clon denunciaría un examen viejo. Con la variable, manda ella.
-const RUTA_EXAMEN = leerVariable('TYCON_EXAM_REPORT') || (() => {
+const RUTA_EXAMEN = process.env.TYCON_EXAM_REPORT || (() => {
   const delClon = LUGAR_EXAMEN ? path.join(LUGAR_EXAMEN.repo, EXAMEN.RUTA_REPORTE_QUE_VIAJA) : path.join(__dirname, '..', 'controls-bench', 'ultimo-examen.json');
   if (!VIAJE || !EXAMEN) return delClon;
   let guardado;
@@ -144,11 +126,11 @@ try { const { clean } = require(path.join(__dirname, '..', 'lib', 'maintainers-s
 // alguien lo corre: el aviso sigue como siempre (un «no sé» callado se lee igual que un verde). Con máquina designada
 // —el equipo— nada cambia: el examen avisa siempre.
 function examenSinMaquinaDesignada() {
-  const ruta = leerVariable('TYCON_EXAM_CONFIG') || (LUGAR_EXAMEN && LUGAR_EXAMEN.config)
+  const ruta = process.env.TYCON_EXAM_CONFIG || (LUGAR_EXAMEN && LUGAR_EXAMEN.config)
     || path.join(__dirname, '..', 'controls-bench', 'exam-config.json');
   // las claves del equipo que el clon de mantenimiento trae encima (`teamConfig`): las compone el examen, para leer
   // la misma máquina designada que el disparador y la corrida
-  const cfg = !leerVariable('TYCON_EXAM_CONFIG') && LUGAR_EXAMEN && LUGAR_EXAMEN.teamConfig && typeof EXAMEN.leerConfig === 'function'
+  const cfg = !process.env.TYCON_EXAM_CONFIG && LUGAR_EXAMEN && LUGAR_EXAMEN.teamConfig && typeof EXAMEN.leerConfig === 'function'
     ? EXAMEN.leerConfig(LUGAR_EXAMEN) : readJson(ruta);
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return false;
   return !String(cfg.designated_machine == null ? '' : cfg.designated_machine).trim();
@@ -202,7 +184,7 @@ const FOTOS = new Map();
  */
 function fotoNocturna(nombre, variable) {
   if (FOTOS.has(nombre)) return FOTOS.get(nombre);
-  const porVariable = leerVariable(variable);
+  const porVariable = process.env[variable];
   let out;
   if (porVariable || !NOCHE) {
     const rep = readJson(porVariable || path.join(__dirname, '..', 'controls-bench', nombre));
@@ -788,7 +770,7 @@ try {
     }
     // El sello del examen periódico juega el mismo juego, pero su reporte vive FUERA de .bench/
     // (tiene que viajar por git). Sellar a mano acá se robaría un turno del examen entero.
-    const we = selloSinReporte(leerEstado(path.join(ST, 'periodic-exam-last-run')), RUTA_EXAMEN, 'examen de revisores');
+    const we = selloSinReporte(path.join(ST, 'periodic-exam-last-run'), RUTA_EXAMEN, 'examen de revisores');
     if (we) problems.push(we);
   }
   // los reportes de .bench/, y el de paridad desde donde lo escribe su productor (si es otro lugar): se suma a la lista

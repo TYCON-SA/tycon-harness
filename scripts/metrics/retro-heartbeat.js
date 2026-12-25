@@ -72,10 +72,8 @@ const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'har
 const { gitOrThrow } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const { SCHEMA_VERSION, validate } = require(path.join(__dirname, '..', 'lib', 'dashboard-metrics.js'));
 const { nombreDeRepo, esRepoDelArnes } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
-const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
 // La cuenta de vueltas vive aparte: la carga también la vista de corridas, sin arrastrar el latido entero.
 const { vueltaDeVolcado, ultimaVuelta } = require(path.join(__dirname, 'heartbeat-rounds.js'));
-const WHERE = 'scripts/metrics/retro-heartbeat.js';
 
 const ARNES = path.resolve(__dirname, '..', '..');
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
@@ -139,7 +137,7 @@ function identidadDeRuta(p) {
 }
 
 function fechaLocal() {
-  const pedida = readEnv('TYCON_TODAY', { where: WHERE });
+  const pedida = process.env.TYCON_TODAY;
   if (/^\d{4}-\d{2}-\d{2}$/.test(pedida || '')) return pedida;
   const d = new Date();
   const dos = (n) => String(n).padStart(2, '0');
@@ -542,7 +540,7 @@ function main() {
   const hoy = fechaLocal();
 
   const vueltas = metricaDeVueltas({ repo, repoReal, merge, story });
-  const forzadas = readEnv('TYCON_RETRO_HEARTBEAT_FORCE_ROUNDS', { where: WHERE });
+  const forzadas = process.env.TYCON_RETRO_HEARTBEAT_FORCE_ROUNDS;
   if (forzadas !== undefined) {
     const crudo = forzadas;
     vueltas.value = /^-?\d+(\.\d+)?$/.test(crudo) ? Number(crudo) : crudo;
