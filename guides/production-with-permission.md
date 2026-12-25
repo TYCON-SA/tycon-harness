@@ -706,10 +706,10 @@ El mensaje dice el motivo y el camino correcto. Los dos casos normales:
   snapshot (la ruta va en el mensaje) si sabés que es viejo, o abrí una sesión nueva.
 - **«el freno no pudo decidir»** → el freno no contesta a tiempo (o se cayó) y por eso frena, también
   un comando que no toca ninguna base. Suele ser la carga de la máquina: el mismo comando se reintenta en un
-  momento desde la sesión, nunca en la terminal de la persona. Queda constancia en `hook-errors.log`, con el
-  último paso que terminó y la carga de la máquina. Si el cartel pide reinstalar, el freno instalado es de antes de que
-  se anotaran los datos del intérprete y lo lee entero en cada comando: reinstalar
-  (`scripts/production/install-guard.command`, pide `sudo`) trae esos datos y lo hace rápido.
+  momento desde la sesión, nunca en la terminal de la persona. Queda constancia en `hook-errors.log`; si lo cortó el
+  reloj u otra señal, con el paso en que estaba (o por qué no se pudo saber) y la carga de la máquina. Si el cartel pide
+  reinstalar, el freno instalado es de antes de que se anotaran los datos del intérprete y lo lee entero en cada
+  comando: reinstalar (`scripts/production/install-guard.command`, pide `sudo`) trae esos datos y lo hace rápido.
 - **«un nombre que el freno no sabe leer como el shell»** → el comando escribe en la carpeta protegida
   con una forma que el freno no puede decidir: un paréntesis sin cerrar, o un `setopt` antes. Si no
   querías tocar un archivo protegido, escribí los nombres enteros, sin llaves ni variables, y el freno

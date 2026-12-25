@@ -719,10 +719,11 @@ The message says the reason and the right path. The two normal cases:
   the message) if you know it is old, or open a new session.
 - **«el freno no pudo decidir»** ("the brake could not decide") → the brake does not answer in time (or crashed) and so
   it stops, even a command that touches no database. It is usually the machine's load: the same command is retried in a
-  moment from the session, never in the person's terminal. A record is left in `hook-errors.log`, with the last step that
-  finished and the machine's load. If the notice asks you to reinstall, the installed brake is from before the interpreter's
-  data was recorded and reads it whole on each command: reinstalling
-  (`scripts/production/install-guard.command`, it asks for `sudo`) brings that data and makes it fast.
+  moment from the session, never in the person's terminal. A record is left in `hook-errors.log`; if the clock or
+  another signal cut it, with the step it was in (or why that could not be known) and the machine's load.
+  If the notice asks you to reinstall, the installed brake is from before the interpreter's data was recorded and reads
+  it whole on each command: reinstalling (`scripts/production/install-guard.command`, it asks for `sudo`) brings that
+  data and makes it fast.
 - **«un nombre que el freno no sabe leer como el shell»** ("a name the brake cannot read the way the shell does") → the
   command writes into the protected folder in a form the brake cannot decide: an unclosed parenthesis, or a `setopt`
   before it. If you did not mean to touch a protected file, write the names in full, without braces or variables, and
