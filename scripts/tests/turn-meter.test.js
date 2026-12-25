@@ -42,7 +42,7 @@ function lab(env = {}) {
   const run = (event) => launch([], JSON.stringify({ session_id: 's1', cwd: home, transcript_path: transcript, ...event }));
   const store = (...p) => path.join(home, '.claude', ...p);
   return {
-    home, store, run,
+    home, store, run, launch, transcript,
     say: (...lines) => fs.appendFileSync(transcript, `${lines.join('\n')}\n`),
     stop: (extra = {}) => run({ hook_event_name: 'Stop', ...extra }),
     ask: () => run({ hook_event_name: 'UserPromptSubmit' }),
@@ -136,6 +136,32 @@ test('T10 NoEventName_LikeTheOldHooks: sin el nombre del evento, sin mensaje de 
   assert.deepStrictEqual([l.log('response-style').length, l.log('blocking-meter').length, l.log('lectura-grande').length], [1, 1, 1]);
   assert.match(l.run({ prompt: 'seguí' }), /^estilo de respuesta — /m);
   assert.strictEqual(l.log('response-style').length, 1, 'el mensaje de la persona no mide otra vez');
+});
+
+test('T11 BrokenInput_ExitsZeroSilently: sin entrada o con una que no es JSON sale 0 sin decir nada y no mide', () => {
+  const l = lab();
+  for (const input of ['', 'no es json', '{"hook_event_name":', 'null']) assert.strictEqual(l.launch([], input), '', JSON.stringify(input));
+  assert.deepStrictEqual([l.log('response-style').length, l.log('blocking-meter').length, l.log('lectura-grande').length], [0, 0, 0]);
+});
+
+test('T12 CodexShape_CamelCaseFields: con los campos de Codex mide el cierre y avisa en el mensaje siguiente', () => {
+  const l = lab();
+  l.say(...HEAVY);
+  const codex = (event) => l.launch([], JSON.stringify({ sessionId: 'c1', transcriptPath: l.transcript, cwd: l.home, ...event }));
+  assert.strictEqual(codex({ hook_event_name: 'Stop', lastAssistantMessage: LONG }), '');
+  assert.deepStrictEqual([l.log('response-style').length, l.log('blocking-meter').length, l.log('lectura-grande').length], [1, 1, 1]);
+  assert.strictEqual(l.log('response-style')[0].sessionId, 'c1');
+  assert.match(codex({ hook_event_name: 'UserPromptSubmit', prompt: 'seguí' }), /^estilo de respuesta — /m);
+});
+
+test('T13 SessionNameWithSlashes_StaysInItsFolder: un nombre de sesión con barras no escribe fuera de la carpeta del medidor', () => {
+  const l = lab();
+  l.say(...HEAVY);
+  const id = '../../fuera';
+  l.launch([], JSON.stringify({ hook_event_name: 'Stop', session_id: id, cwd: l.home, transcript_path: l.transcript, last_assistant_message: LONG }));
+  assert.ok(fs.existsSync(l.store('response-style', 'pending', '.._.._fuera.json')), 'el aviso pendiente queda en su carpeta');
+  assert.ok(!fs.existsSync(l.store('fuera.json')) && !fs.existsSync(path.join(l.home, 'fuera.json')), 'nada afuera');
+  assert.match(l.launch([], JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: id, cwd: l.home, transcript_path: l.transcript, prompt: 'seguí' })), /^estilo de respuesta — /m);
 });
 
 test('T5 OtherEvents_Nothing: con otro evento, o en la vuelta del propio cierre, no mide ni avisa', () => {

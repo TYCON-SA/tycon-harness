@@ -368,7 +368,8 @@ const METERS = {
   blocking: { dir: path.join(LOOSE_DIR || '', 'blocking-meter'), on: () => process.env.TYCON_BLOCKING_METER !== '0' && switchedOn('blocking_meter'), calls: true, measure: measureBlocking, notice: blockingNotice, report: reportBlocking },
   reads: { dir: path.join(LOOSE_DIR || '', 'lectura-grande'), on: () => readEnv('TYCON_READ_METER') !== '0', calls: true, measure: measureReads, report: reportReads },
 };
-const sessionOf = (event) => event.session_id || event.sessionId || '_nosession';
+// el nombre de la sesión va en nombres de archivo: sin barras no sale de la carpeta de su medidor (como en hour-notice.js)
+const sessionOf = (event) => String(event.session_id || event.sessionId || '_nosession').replace(/[/\\]/g, '_');
 const pendingFile = (meter, sessionId) => path.join(meter.dir, 'pending', `${sessionId}.json`);
 
 function measureTurn(meter, event, at, transcript) {
