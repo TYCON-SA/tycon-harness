@@ -142,7 +142,7 @@ test('T1b FourGates_ProgramHangs_BlockWithinTheirClock @story-8.308 — con un p
 
 test('T2 AutoComplete_PieceHangs_BlocksWithinItsClock @story-8.308 — colgado por dentro, el freno de auto-completar frena a los 2 s', (t) => {
   const L = lab(t);
-  const guion = arbolConPiezaColgada(L.dir, 'legacy-names.js');
+  const guion = arbolConPiezaColgada(L.dir, 'command-readers.js');
   const r = L.correr(guion, 'gh pr merge 5 --merge', { TYCON_PR_AUTO_COMPLETE_TIMEOUT_S: '2' });
   assert.strictEqual(r.code, 2, `frena (salió ${r.code} en ${r.ms} ms): ${r.err.slice(0, 200)}`);
   assert.ok(r.ms < 15000, `frena a tiempo (${r.ms} ms)`);

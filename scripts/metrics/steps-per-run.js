@@ -214,7 +214,6 @@ function resumen(r) {
 module.exports = { medir, resumen, LINEA_BASE, BUZON_DEFAULT };
 
 if (require.main === module) {
-  require('../lib/legacy-names.js').aliasArgv('scripts/metrics/steps-per-run.js');
   const argv = process.argv.slice(2);
   const flag = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
   const r = medir({ buzon: flag('--mailbox') });

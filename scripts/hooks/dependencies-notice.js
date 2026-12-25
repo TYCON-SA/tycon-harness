@@ -37,14 +37,8 @@
  *   tiene, cae al disco **y lo dice** — «leí lo publicado» y «no pude» no son lo mismo. Las carpetas
  *   pasadas por variable (banco, suites) se leen del disco a propósito y sin nota.
  *
- * · **LAS FICHAS SE BUSCAN EN DOS CARPETAS HASTA EL RETIRO**. Las fichas viven en
- *   `inbox/dependencies/`. Una copia que todavía las tiene en la carpeta anterior —una rama sin mergear, un
- *   `origin/main` atrasado— no encuentra la nueva, y un aviso que mirara sólo ahí diría «✅ no hay nada
- *   esperando decisión» con hallazgos esperando: un verde falso fabricado por la mudanza. Por eso busca primero
- *   en la nueva y, si NO ESTÁ, en la vieja, en lo publicado y en el disco. El nombre de la vieja no está escrito
- *   acá: sale del mapa de renombres (`scripts/lib/renames.json`). Sin mapa al lado —el banco copia este hook
- *   solo, y la copia pública no lo trae— mira sólo la nueva. Y «no está» no es «no pude mirar»: un git que
- *   falla al preguntar no manda a la vieja, vuelve al disco y lo dice, como cualquier otro git a medias.
+ * · **LAS FICHAS VIVEN EN `inbox/dependencies/`**, en lo publicado y en el disco. «No está» no es «no pude
+ *   mirar»: un git que falla al preguntar vuelve al disco y lo dice, como cualquier otro git a medias.
  *
  * Fail-open total: sin snapshots, o ilegibles, sale mudo. Nunca rompe el arranque de una sesión.
  * Apagado: TYCON_DEPS_NOTICE=0
@@ -57,14 +51,6 @@ if (require.main === module) try { if (require('../lib/deferred-notice.js').defe
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-// Las variables renombradas a inglés: el nombre viejo sigue valiendo hasta el retiro. Sin la biblioteca al
-// lado (el hook copiado a un arnés de mentira, como hace el banco): paso directo con el nombre nuevo, fail-open.
-const leerVariable = (() => {
-  try {
-    const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
-    return (n) => readEnv(n, { where: 'scripts/hooks/dependencies-notice.js' });
-  } catch (_) { return (n) => process.env[n]; }
-})();
 
 // 🔴 El nocturno corre TODAS las noches, así que 3 días deja lugar a DOS corridas perdidas sin
 // gritar. Es un umbral propio: NO es el `VEJEZ_MS` del examen de revisores (8 días, porque aquél
@@ -95,34 +81,8 @@ const DISCO = {
   },
 };
 
-// ── La carpeta de las fichas, y la anterior ──────────────────────
+// La carpeta de las fichas, relativa a la raíz del arnés
 const CARDS_FOLDER = ['inbox', 'dependencies'];
-
-/**
- * La carpeta anterior de las fichas, como partes de una ruta relativa a la raíz del arnés;
- * `null` si no se puede saber. Sale del mapa de renombres que el hook tiene al lado: la entrada `kind: folder`
- * cuyo `new` es la carpeta de hoy. Nunca escrita acá, así el día del retiro se va con el mapa.
- *
- * Sin mapa (el banco copia este hook solo; la copia pública no lo trae), con el mapa roto o con una entrada
- * que no es una ruta relativa limpia: `null`, y el aviso mira sólo la carpeta nueva. Lo que sale de un archivo
- * no se usa a ciegas como ruta: nada absoluto, nada que suba con `..`.
- *
- * No pasa por `legacy-names.js` a propósito: leer la carpeta anterior es el respaldo previsto,
- * no un «uso de nombre viejo» que haya que anotar, y este hook tiene que andar copiado solo.
- */
-function legacyCardsFolder(mapFile = path.join(__dirname, '..', 'lib', 'renames.json')) {
-  try {
-    const entries = JSON.parse(fs.readFileSync(mapFile, 'utf8')).entries;
-    const stripSlash = (s) => String(s).replace(/\/+$/, '');
-    const e = (Array.isArray(entries) ? entries : []).find((x) => x && typeof x === 'object' && x.kind === 'folder'
-      && typeof x.new === 'string' && typeof x.old === 'string' && stripSlash(x.new) === CARDS_FOLDER.join('/'));
-    if (!e) return null;
-    const parts = stripSlash(e.old).split('/');
-    const clean = parts.length > 0 && parts.every((p) => p && p !== '.' && p !== '..' && !/[\\\0]/.test(p))
-      && !/^[A-Za-z]:/.test(parts[0]);
-    return clean ? parts : null;
-  } catch { return null; }
-}
 
 const PUBLICADO = 'refs/remotes/origin/main';
 // Los caracteres de control (C0 y C1, DEL y los separadores de línea U+2028/U+2029), armados por código: escritos
@@ -175,7 +135,7 @@ function fuentePublicada(raiz, gitCmd = 'git') {
       }),
       leer: anotado('leer', (dir, nombre) => git(['show', `${PUBLICADO}:${rel(dir)}/${nombre}`])),
       // 🔴 Se mira el TIPO, no el nombre: un archivo llamado como la carpeta
-      // contaría como «está», y el aviso ni caería a la carpeta anterior ni diría error: imprimiría el ✅. La misma
+      // contaría como «está», y el aviso no diría error: imprimiría el ✅. La misma
       // regla que el disco: algo que está y no es una carpeta se tira. Y se tira FUERA de `anotado`: git anduvo,
       // así que no es un fallo de lo publicado que mande a leer el disco; lo dice quien llama.
       exists: (dir) => {
@@ -201,20 +161,6 @@ function snapshots(dir, fuente = DISCO) {
   return snapshotFiles(dir, /^dependencias-\d{4}-\d{2}-\d{2}\.json$/, fuente);
 }
 
-/**
- * En cuál de las dos carpetas están las fichas pendientes para ESTA fuente: la nueva si está; si no está, la
- * vieja cuando está; si no está ninguna, la nueva (y el listado dirá que no hay). La nueva gana siempre: la
- * vieja es el respaldo de una copia atrasada, no una segunda cola.
- * Tira si la fuente no pudo preguntar, o si donde va la carpeta hay otra cosa — el llamador lo dice.
- * Por la nueva se pregunta SIEMPRE, también sin carpeta vieja conocida: en lo publicado un archivo donde va la
- * carpeta se lista vacío sin error, y sólo la pregunta lo distingue de «no hay fichas».
- */
-function cardsFolderFor(dir, legacyDir, fuente) {
-  if (typeof fuente.exists !== 'function') return dir;
-  if (fuente.exists(path.join(dir, 'pending'))) return dir;
-  return legacyDir && fuente.exists(path.join(legacyDir, 'pending')) ? legacyDir : dir;
-}
-
 /** El motivo de un error, en una línea y recortado: va adentro de una línea del aviso de arranque. */
 function reasonOf(e) {
   return String((e && e.message) || e || 'sin motivo').replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -232,11 +178,13 @@ function reasonOf(e) {
  *     si una no se leyó, no se sabe cuántas esperan, y un número a medias se leería como el total.
  * Nunca tira: el aviso lo dice en una línea y el arranque sigue.
  */
-function pendientes(dir, fuente = DISCO, legacyDir = null) {
-  let queue;
+function pendientes(dir, fuente = DISCO) {
+  const queue = path.join(dir, 'pending');
   let names;
   try {
-    queue = path.join(cardsFolderFor(dir, legacyDir, fuente), 'pending');
+    // tira si la fuente no pudo preguntar, o si donde va la carpeta hay otra cosa: en lo publicado, un archivo ahí se
+    // lista vacío sin error, y sólo la pregunta lo distingue de «no hay fichas»
+    if (typeof fuente.exists === 'function') fuente.exists(queue);
     names = fuente.listar(queue).filter((f) => f.endsWith('.yaml'));
   } catch (e) {
     return e && e.code === 'ENOENT' ? { cards: [], error: null } : { cards: [], error: reasonOf(e) };
@@ -283,7 +231,7 @@ function deudasQueVencen(snap, ahora) {
   }).sort((a, b) => a.dias - b.dias);
 }
 
-function evaluar({ outDir, pendingDir, ahora, fuente = DISCO, legacyPendingDir = null }) {
+function evaluar({ outDir, pendingDir, ahora, fuente = DISCO }) {
   const { files, error } = snapshots(outDir, fuente);
   if (error) return { estado: 'no-leida', motivo: error };
   if (!files.length) return { estado: 'sin-historia' };
@@ -303,7 +251,7 @@ function evaluar({ outDir, pendingDir, ahora, fuente = DISCO, legacyPendingDir =
   // `snap.corrida_completa` tiraba y el catch fail-open del main callaba el aviso ENTERO.
   if (!snap || typeof snap !== 'object' || Array.isArray(snap)) return { estado: 'ilegible', fecha };
 
-  const queue = pendientes(pendingDir, fuente, legacyPendingDir);
+  const queue = pendientes(pendingDir, fuente);
   return {
     estado: 'al-dia',
     fecha,
@@ -564,13 +512,9 @@ function main() {
   if (!raiz) return 0;
   const outDir = process.env.TYCON_DEPS_OUT || path.join(raiz, '.dashboard', 'dependencias');
   const pendingDir = process.env.TYCON_DEPS_PENDING || path.join(raiz, ...CARDS_FOLDER);
-  // La carpeta de antes de la mudanza sólo respalda a la carpeta por defecto: una pasada por variable es una
-  // decisión explícita de leer ESA, y no se le busca reemplazo.
-  const legacy = process.env.TYCON_DEPS_PENDING ? null : legacyCardsFolder();
-  const legacyPendingDir = legacy ? path.join(raiz, ...legacy) : null;
-  const vigOutVar = leerVariable('TYCON_WATCHER_OUT');
+  const vigOutVar = process.env.TYCON_WATCHER_OUT;
   const vigOut = vigOutVar || path.join(raiz, '.dashboard', 'vigilante');
-  const ahoraVar = leerVariable('TYCON_DEPS_NOW');
+  const ahoraVar = process.env.TYCON_DEPS_NOW;
   const ahora = ahoraVar ? Date.parse(ahoraVar) : Date.now();
   // Carpetas pasadas por variable = una decisión explícita de leer ESE disco (banco, suites): sin nota.
   const explicito = ['TYCON_DEPS_OUT', 'TYCON_DEPS_PENDING'].some((k) => process.env[k]) || !!vigOutVar;
@@ -598,7 +542,7 @@ function main() {
   const copiaDe = (estado, fecha, detenida) => (estado === detenida ? copia(Date.parse(`${fecha}T12:00:00Z`) + VEJEZ_MS)
     : estado === 'sin-historia' ? copia(ahora - VEJEZ_MS) : null);
   const todo = (fuente) => [
-    parte('dependencias', () => { const v = evaluar({ outDir, pendingDir, ahora, fuente, legacyPendingDir }); return redactar(v, { espera, clon, copia: copiaDe(v.estado, v.fecha, 'detenida') }); }),
+    parte('dependencias', () => { const v = evaluar({ outDir, pendingDir, ahora, fuente }); return redactar(v, { espera, clon, copia: copiaDe(v.estado, v.fecha, 'detenida') }); }),
     parte('vigilante', () => { const w = evaluarVigilante({ vigOut, ahora, fuente }); return redactarVigilante(w, { espera, clon, copia: copiaDe(w.estado, w.fecha, 'detenido') }); }),
   ].filter(Boolean);
   let partes;
@@ -637,4 +581,4 @@ if (require.main === module) {
   try { process.exitCode = main(); }
   catch { process.exitCode = 0; }
 }
-module.exports = { evaluar, redactar, fuentePublicada, lineasPedidos, lineasCruce, constaEntregado, lineaResumen, evaluarVigilante, redactarVigilante, legacyCardsFolder, VEJEZ_MS };
+module.exports = { evaluar, redactar, fuentePublicada, lineasPedidos, lineasCruce, constaEntregado, lineaResumen, evaluarVigilante, redactarVigilante, VEJEZ_MS };

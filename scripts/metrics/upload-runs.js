@@ -135,10 +135,8 @@ const http = require('http');
 const https = require('https');
 const zlib = require('zlib');
 const { spawnSync } = require('child_process');
-const { readEnv, resolveFile, prepareStateWrite, KINDS } = require('../lib/legacy-names.js');
-const DONDE = 'scripts/metrics/upload-runs.js';
-/** Una variable renombrada a inglés: el nombre viejo sigue valiendo hasta el retiro. */
-const variable = (nombre) => readEnv(nombre, { where: DONDE });
+const { KINDS } = require('../lib/legacy-names.js');
+const variable = (nombre) => process.env[nombre];
 
 const CASA_PIPELINE = path.join(stateDirOf(os.homedir()));
 const X_MS_VERSION = '2022-11-02';
@@ -667,9 +665,8 @@ function escribirAtomico(archivo, contenido) {
 
 /** ¿Ya se avisó hoy? Si no, deja el sello. Un sello que no se pudo escribir no calla el aviso. */
 function selloDiario(archivo, texto) {
-  // si sólo está el sello con el nombre viejo, se lee ése y pasa al nombre nuevo al escribir
-  try { if (fs.readFileSync(resolveFile(archivo, { where: DONDE }), 'utf8').slice(0, 10) === hoy()) return 'ya_emitido_hoy'; } catch (_) { /* primera vez */ }
-  try { prepareStateWrite(archivo, { where: DONDE }); escribirAtomico(archivo, `${hoy()} ${texto}\n`); } catch (_) { /* se avisa igual */ }
+  try { if (fs.readFileSync(archivo, 'utf8').slice(0, 10) === hoy()) return 'ya_emitido_hoy'; } catch (_) { /* primera vez */ }
+  try { escribirAtomico(archivo, `${hoy()} ${texto}\n`); } catch (_) { /* se avisa igual */ }
   return 'emitido';
 }
 
@@ -856,7 +853,7 @@ function prepararInstintos({ destino, dia, maquina, folder, registro, destinoBuz
   catch (_) { limpiar(); return { estado: 'no_medido', motivo: 'no se pudo leer la organización del perfil' }; }
   const subidos = {};
   try {
-    const r = JSON.parse(fs.readFileSync(resolveFile(registro, { where: DONDE }), 'utf8'));
+    const r = JSON.parse(fs.readFileSync(registro, 'utf8'));
     const prefijo = `${maquina}/instincts/`;
     if (r && r.destino === destinoBuzon && r.archivos) {
       for (const [k, e] of Object.entries(r.archivos)) if (k.startsWith(prefijo) && e && e.sha256) subidos[k.slice(prefijo.length, prefijo.length + 10)] = e.sha256;
@@ -1630,15 +1627,13 @@ async function subir(opts = {}) {
   const destino = destinoDe(cfg);
   let registro = { version: 1, destino, archivos: {} };
   try {
-    // si sólo está el registro con el nombre viejo, se lee ése
-    const r = JSON.parse(fs.readFileSync(resolveFile(rutaRegistro, { where: DONDE }), 'utf8'));
+    const r = JSON.parse(fs.readFileSync(rutaRegistro, 'utf8'));
     // Otro buzón (la llave se rotó a otra cuenta o contenedor): lo anotado no vale para éste.
     if (r && r.destino === destino && r.archivos && typeof r.archivos === 'object') registro = r;
   } catch (e) {
     if (e.code !== 'ENOENT') log(`(el registro de subidas ${rutaRegistro} no se pudo leer — ${e.code || 'JSON inválido'}: se toma como vacío y se vuelve a subir todo)`);
   }
-  // el del nombre viejo pasa al nuevo antes de la primera escritura (el que se escribe ya lo trae en `registro`)
-  const guardar = () => { prepareStateWrite(rutaRegistro, { where: DONDE }); escribirAtomico(rutaRegistro, JSON.stringify(registro, null, 1) + '\n'); };
+  const guardar = () => escribirAtomico(rutaRegistro, JSON.stringify(registro, null, 1) + '\n');
 
   let cambioRegistro = false;
   const pendientes = [];
@@ -1868,7 +1863,7 @@ async function chequearSoloCrear(opts = {}) {
   const rutaRegistro = path.resolve(variable('TYCON_UPLOADS_LOG') || path.join(CASA_PIPELINE, 'mailbox-uploads.json'));
   let registro = null;
   try {
-    const r = JSON.parse(fs.readFileSync(resolveFile(rutaRegistro, { where: DONDE }), 'utf8'));
+    const r = JSON.parse(fs.readFileSync(rutaRegistro, 'utf8'));
     if (r && r.destino === destinoDe(cfg) && r.archivos && typeof r.archivos === 'object') registro = r;
   } catch (_) { /* sin registro: no medido */ }
   if (!registro) return fin(1, 'no_medido', `no medido: esta máquina no tiene un registro de subidas a este buzón (${rutaRegistro}): no hay un blob confirmado que volver a subir`);

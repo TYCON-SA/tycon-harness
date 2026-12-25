@@ -1383,26 +1383,6 @@ env -u TYCON_MAILBOX_DIR HOME="${T}/casa" node "${TABLERO}" --view runs --local-
 [ "${RC}" -eq 2 ] && [ ! -e "${ENTREGABLE_CORRIDAS}" ] && grep -q 'no se commitea' "${T}/log" && ok "LOCAL-T1 --local-only apuntada al repo del equipo → exit 2, sin escribir, y dice por qué" || { mal "LOCAL-T1 --local-only al repo salió ${RC}"; [ "${HUELLA_CORRIDAS_ANTES}" = "AUSENTE" ] && rm -f "${ENTREGABLE_CORRIDAS}"; }
 rm -rf "${T}"
 
-# ── LOCAL-T2 · la página por defecto se llama runs-dashboard.html; una máquina que todavía
-#    tiene la de antes pasa por la migración de estado (prepareStateWrite) y la vieja queda intacta hasta el retiro ──
-# 🔴 Falla con: SALIDA_DEFAULT con el nombre viejo, o escribir sin prepareStateWrite → la HOME no anota la migración.
-#    El nombre viejo sale del mapa en tiempo de ejecución (nunca literal: lo cuenta spanish-names.js --stale-mentions).
-T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"; mkdir -p "${T}/casa/.claude/.tycon-pipeline"
-VIEJA=""
-[ -f "${RAIZ}/scripts/lib/renames.json" ] && VIEJA="$(node -e "const m=require('${RAIZ}/scripts/lib/renames.json');const e=m.entries.find(x=>x.kind==='state-file'&&x.batch==='D2'&&x.new.endsWith('/runs-dashboard.html'));process.stdout.write(e?require('path').basename(e.old):'')")"
-# en la copia pública el mapa no viaja: sin nombre viejo no hay migración que mirar
-if [ ! -f "${RAIZ}/scripts/lib/renames.json" ]; then ok "LOCAL-T2 se saltea — copia pública, sin el mapa de renombres"
-elif [ -z "${VIEJA}" ]; then mal "LOCAL-T2 el mapa no tiene la entrada D2 de runs-dashboard.html"; else
-  echo '<html>foto vieja</html>' > "${T}/casa/.claude/.tycon-pipeline/${VIEJA}"
-  env -u TYCON_MAILBOX_DIR HOME="${T}/casa" node "${TABLERO}" --view runs --runs-dir "${T}/r" > "${T}/log" 2>&1; RC=$?
-  NUEVA="${T}/casa/.claude/.tycon-pipeline/runs-dashboard.html"
-  [ "${RC}" -eq 0 ] && [ -f "${NUEVA}" ] && ! grep -q 'foto vieja' "${NUEVA}" && ok "LOCAL-T2 sin --output la página sale con el nombre nuevo, regenerada entera" || mal "LOCAL-T2 rc=${RC}: $(tail -2 "${T}/log")"
-  grep -q 'foto vieja' "${T}/casa/.claude/.tycon-pipeline/${VIEJA}" && ok "LOCAL-T2 la página con el nombre viejo queda intacta" || mal "LOCAL-T2 tocó la página con el nombre viejo"
-  grep -q '"script":"scripts/nightly/dashboard/runs.js"' "${T}/casa/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null && grep -q "${VIEJA}" "${T}/casa/.claude/.tycon-pipeline/legacy-names.jsonl" \
-    && ok "LOCAL-T2 la escritura pasó por la migración de estado (queda anotada a nombre de runs.js)" || mal "LOCAL-T2 escribió sin prepareStateWrite: $(cat "${T}/casa/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null | head -3)"
-fi
-rm -rf "${T}"
-
 # ── T40 · el resultado del pase adversarial se ve: veredicto + cuántos confirmados tienen prueba ──
 # 🔴 Falla con: la línea `adversarial-pass` trae `veredicto`, no `status` → «sin estado», y un pase con
 # 13 confirmados se dibuja igual que uno sin constancia. La línea trae además pruebas/diferidos.

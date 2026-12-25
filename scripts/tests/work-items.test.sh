@@ -22,14 +22,8 @@ PED_AZ="$AQUI/integrations/azure-devops/scripts/dependency-notices.js"
 NOTICE="$AQUI/scripts/hooks/dependencies-notice.js"
 # el modelo público del pipeline: lo que copia cada organización a su repo de operaciones
 YAML="$AQUI/pipelines/operations/dependency-audit.yml"
-# el YAML del pipeline puede pasar la fecha con el nombre nuevo o con el viejo (el alias lo sigue aceptando
-# hasta el retiro). El chequeo acepta los dos; el viejo sale del mapa de renombres, nunca escrito en la prueba.
-nombres(){ # <kind> <nuevo> <where>... → «nuevo|viejo…» (sólo «nuevo» sin mapa)
-  node -e 'const [k, n, f, ...w] = process.argv.slice(1); let v = [];
-    try { v = JSON.parse(require("fs").readFileSync(f, "utf8")).entries.filter((e) => e.kind === k && e.new === n && w.includes(e.where)).map((e) => e.old); } catch (_) { v = []; }
-    console.log([...new Set([n, ...v])].join("|"));' "$1" "$2" "$AQUI/scripts/lib/renames.json" "${@:3}"
-}
-HOY_OPC="--($(nombres option today scripts/nightly/dependencies/work-items.js scripts/nightly/dependencies/nightly-dependencies.js scripts/nightly/dependencies/daily-summary.js))"
+# la opción con la que el YAML del pipeline pasa la fecha
+HOY_OPC="--today"
 DOBLE="$AQUI/scripts/tests/lib/fake-az.sh"
 TMP="$(mktemp -d)"; RES_PID=""; trap '[ -n "$RES_PID" ] && kill "$RES_PID" 2>/dev/null; rm -rf "$TMP"' EXIT
 fallos=0; pasaron=0

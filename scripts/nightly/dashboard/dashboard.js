@@ -52,7 +52,6 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { medida, noMedida, ratio, mediana, pct, num1, edadDias, edadTexto, esc, juzgar, chip, ficha, CSS_BASE, CSS_CHIPS, DENOMINADORES } = require('./common');
-const { readEnv } = require('../../lib/legacy-names.js');
 const { constancia } = require('../../lib/merge-metrics.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
@@ -60,8 +59,6 @@ const CONFIG = path.join(__dirname, 'sources.json');
 const SALIDA_DEFAULT = path.join(RAIZ, 'artifacts', 'tablero-del-arnes.html');
 const SALIDA_LOCAL_DEFAULT = path.join(stateDirOf(require('os').homedir()), 'tablero-del-arnes.html');
 
-// Los nombres viejos de las opciones se traducen ANTES de leer argv: éste lo lee al cargar.
-if (require.main === module) require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dashboard/dashboard.js', { exitCode: 1 });
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const valor = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
@@ -96,7 +93,7 @@ let AMB = { ...AMB_ARGV };
  */
 function hoyUTC() {
   if (AMB.hoy) return AMB.hoy;
-  const h = readEnv('TYCON_TODAY', { where: 'scripts/nightly/dashboard/dashboard.js' });
+  const h = process.env.TYCON_TODAY;
   return typeof h === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(h) && !Number.isNaN(Date.parse(`${h}T00:00:00Z`)) ? h : new Date().toISOString().slice(0, 10);
 }
 
@@ -1514,7 +1511,7 @@ function extra(por, ctx, cfg) {
   // 🔴 Bajo el mínimo el repo NO publica su proporción: dice cuánto falta. Y el resultado en contra
   //    del pipeline sale igual que el resultado a favor: la ficha no juzga, no tiene color.
   m.rework_por_carril = desde(sdlc, (d) => {
-    const rutaH = readEnv('TYCON_LANE_HYPOTHESIS', { where: 'scripts/nightly/dashboard/dashboard.js' });
+    const rutaH = process.env.TYCON_LANE_HYPOTHESIS;
     const h = rutaH ? leerJson(rutaH) : datoDelArbol('scripts', 'metrics', 'lane-hypothesis.json');
     const nMin = h && Number.isInteger(h.min_n_per_group) && h.min_n_per_group >= 1 ? h.min_n_per_group : null;
     if (!h || !nMin) return noMedida('la hipótesis del reproceso por carril no está declarada (scripts/metrics/lane-hypothesis.json, con su mínimo por grupo): sin ella no se dibuja');

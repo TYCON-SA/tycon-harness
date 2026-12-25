@@ -742,19 +742,12 @@ process.stdout.write(c.filter((x) => !x[1]).map((x) => x[0]).join(" "));' "${SUB
 [ -z "${LAB}" ] && ok "Lab_NoSubeAlBuzonReal: la regla — la HOME del usuario sube; otra HOME, una temporal o una marca de CI, no" \
   || mal "Lab_NoSubeAlBuzonReal: la regla falla en: ${LAB}"
 
-# ── el registro de subidas y el sello de vencimiento con su nombre en inglés; el viejo sigue valiendo ──
-# 🔴 Atrapa: renombrar el registro sin leer el viejo vuelve a subir TODO el historial de la máquina el día del
-#    cambio, y renombrar el sello sin leer el viejo repite el aviso de vencimiento. El nombre viejo sale del mapa.
+# ── el registro de subidas y el sello de vencimiento, por omisión en la carpeta del estado y con su nombre ──
+# 🔴 Atrapa: escribir el registro con un nombre y leerlo con otro (vuelve a subir TODO el historial de la máquina), o el
+#    sello igual (repite el aviso de vencimiento en cada subida del día).
 [ -f "${BASE}/t6/estado/upload-runs-expiry.seal" ] \
   && ok "8.9-D2 con TYCON_UPLOADS_LOG, el sello de vencimiento (upload-runs-expiry.seal) va a la carpeta del registro" \
   || mal "8.9-D2 sello de vencimiento junto al registro: $(ls "${BASE}/t6/estado" 2>&1 | tr '\n' ' ')"
-viejo_d2() {  # <nombre nuevo> → el nombre viejo, según scripts/lib/renames.json
-  node -e '
-    const m = require(process.argv[1]);
-    const e = m.entries.find((x) => x.batch === "D2" && x.kind === "state-file" && x.new.split("/").pop() === process.argv[2]);
-    process.stdout.write(e ? e.old.split("/").pop() : "");
-  ' "${RAIZ}/scripts/lib/renames.json" "$1"
-}
 subir_casa() {  # <caso> <origen> <maquina> — como subir, pero con el registro por defecto (la HOME de juguete)
   local c="$1" ori="$2" maq="$3"; shift 3
   TYCON_MAILBOX_JSON="${c}/cfg.json" TYCON_MAILBOX_URL_BASE="${URL_BUZON}" TYCON_TIMING_HISTORY="${ori}" TYCON_MACHINE="${maq}" \
@@ -763,33 +756,24 @@ subir_casa() {  # <caso> <origen> <maquina> — como subir, pero con el registro
 }
 puts_de() { if [ -f "$1/pedidos.jsonl" ]; then grep '"metodo":"PUT"' "$1/pedidos.jsonl" | grep -c "$2" || true; else echo 0; fi; }
 CASA="${HOME}/.claude/.tycon-pipeline"
-# en la copia pública el mapa no viaja: sin nombre viejo no hay migración que mirar (se saltea con motivo)
-if [ ! -f "${RAIZ}/scripts/lib/renames.json" ]; then
-  ok "8.9-D2 se saltea — copia pública, sin el mapa de renombres"
-else
-REG_VIEJO="$(viejo_d2 mailbox-uploads.json)"; SELLO_VIEJO="$(viejo_d2 upload-runs-expiry.seal)"
-[ -n "${REG_VIEJO}" ] && [ -n "${SELLO_VIEJO}" ] || mal "8.9-D2 el mapa no tiene las entradas de la subida (registro=${REG_VIEJO} sello=${SELLO_VIEJO})"
 T="${BASE}/t-d2"; buzon "${T}/b"; config "${T}/cfg.json" "$(en 20)"; corrida "${T}/h" "2.1-2026-09-01T1000" 1000
 rm -rf "${HOME}/.claude"; mkdir -p "${CASA}"
 subir_casa "${T}" "${T}/h" "maq-d2"
-[ "${RC}" -eq 0 ] && [ -f "${CASA}/mailbox-uploads.json" ] && [ -f "${CASA}/upload-runs-expiry.seal" ] && [ ! -e "${CASA}/${REG_VIEJO}" ] && [ ! -e "${CASA}/${SELLO_VIEJO}" ] \
+[ "${RC}" -eq 0 ] && [ -f "${CASA}/mailbox-uploads.json" ] && [ -f "${CASA}/upload-runs-expiry.seal" ] \
   && ok "8.9-D2 el registro y el sello se escriben como mailbox-uploads.json y upload-runs-expiry.seal" \
-  || mal "8.9-D2 nombres nuevos: rc=${RC} · $(ls "${CASA}" 2>&1 | tr '\n' ' ')"
-mv "${CASA}/mailbox-uploads.json" "${CASA}/${REG_VIEJO}"; mv "${CASA}/upload-runs-expiry.seal" "${CASA}/${SELLO_VIEJO}"
-cp "${CASA}/${REG_VIEJO}" "${T}/registro-antes"; cp "${CASA}/${SELLO_VIEJO}" "${T}/sello-antes"
+  || mal "8.9-D2 registro y sello: rc=${RC} · $(ls "${CASA}" 2>&1 | tr '\n' ' ')"
 ANTES="$(puts_de "${T}/b" "2.1-2026-09-01T1000")"
 subir_casa "${T}" "${T}/h" "maq-d2"
 [ "${RC}" -eq 0 ] && [ "$(puts_de "${T}/b" "2.1-2026-09-01T1000")" = "${ANTES}" ] && [ "$(campo "${T}" aviso_vence)" = "ya_emitido_hoy" ] \
-  && ok "8.9-D2 con sólo los viejos, no se vuelve a subir lo ya subido ni se repite el aviso de hoy" \
-  || mal "8.9-D2 con los viejos: rc=${RC} puts antes=${ANTES} después=$(puts_de "${T}/b" "2.1-2026-09-01T1000") aviso=$(campo "${T}" aviso_vence)"
+  && ok "8.9-D2 con los dos al lado, no se vuelve a subir lo ya subido ni se repite el aviso de hoy" \
+  || mal "8.9-D2 segunda subida: rc=${RC} puts antes=${ANTES} después=$(puts_de "${T}/b" "2.1-2026-09-01T1000") aviso=$(campo "${T}" aviso_vence)"
 corrida "${T}/h" "2.2-2026-09-02T1000" 1000
 subir_casa "${T}" "${T}/h" "maq-d2"
 N="$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(sum(1 for k in d['archivos'] if '2.1-2026-09-01T1000' in k or '2.2-2026-09-02T1000' in k))" "${CASA}/mailbox-uploads.json" 2>/dev/null)"
-[ "${RC}" -eq 0 ] && [ "${N}" = "4" ] && cmp -s "${T}/registro-antes" "${CASA}/${REG_VIEJO}" && cmp -s "${T}/sello-antes" "${CASA}/${SELLO_VIEJO}" \
-  && ok "8.9-D2 al escribir, el registro nuevo arranca con lo del viejo y los viejos quedan intactos" \
-  || mal "8.9-D2 migración del registro: rc=${RC} ejecuciones en el registro nuevo=${N} · $(ls "${CASA}" 2>&1 | tr '\n' ' ')"
+[ "${RC}" -eq 0 ] && [ "${N}" = "4" ] \
+  && ok "8.9-D2 una ejecución nueva se suma al registro sin perder lo que tenía" \
+  || mal "8.9-D2 registro: rc=${RC} ejecuciones=${N} · $(ls "${CASA}" 2>&1 | tr '\n' ' ')"
 rm -rf "${HOME}/.claude"
-fi
 
 # ── T56 · el registro de usos de nombres viejos viaja al buzón con los otros registros ──
 # `legacy-names.jsonl` es lo que decide el retiro de los nombres viejos

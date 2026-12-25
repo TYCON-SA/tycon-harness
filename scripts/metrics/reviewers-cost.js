@@ -903,7 +903,6 @@ module.exports = {
 };
 
 if (require.main === module) {
-  require('../lib/legacy-names.js').aliasArgv('scripts/metrics/reviewers-cost.js', { exitCode: 2, prefix: 'costo-revisores: ' });
   try {
     process.exit(main(process.argv.slice(2)));
   } catch (e) {

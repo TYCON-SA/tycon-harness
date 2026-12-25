@@ -46,8 +46,7 @@
  * nombran, la explica la guía (guides/safety-guard.md §«Los salteos de los otros frenos»).
  *
  * Salida: exit 2 bloquea (el comando no corre) · exit 0 deja pasar.
- * Apagar del todo: TYCON_PR_AUTO_COMPLETE_GUARD=0 (la variable tuvo un nombre en castellano, que sigue
- * valiendo hasta el retiro del mapa de renombres).
+ * Apagar del todo: TYCON_PR_AUTO_COMPLETE_GUARD=0.
  */
 // ── red de arranque (8.159): un error que se le escapa a este freno (una pieza que falta, un módulo roto) no deja pasar
 // callado. Queda en hook-errors.log, que el aviso de arranque de la sesión cuenta, y se le dice a la persona. Frenar o
@@ -136,7 +135,7 @@ const TAG = '[pr-sin-auto-complete]';
 // pr-one-per-repo-guard.js: salir sin drenar stdin rompe la tubería de quien escribe).
 let payload;
 try { payload = fs.readFileSync(0, 'utf8'); } catch { process.exit(0); }
-if (require('../lib/legacy-names.js').readEnv('TYCON_PR_AUTO_COMPLETE_GUARD', { where: 'scripts/hooks/pr-auto-complete-guard.js' }) === '0') process.exit(0);
+if (process.env.TYCON_PR_AUTO_COMPLETE_GUARD === '0') process.exit(0);
 
 let cmd = '';
 let carpeta = process.cwd();   // donde corre el comando: el repo cuya plataforma sabe la rama del pedido

@@ -1324,8 +1324,6 @@ async function main() {
 }
 
 if (require.main === module) {
-  // Los nombres viejos (subcomandos y opciones en castellano) siguen andando hasta el retiro
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/watcher/vigilante.js', { exitCode: 2, prefix: 'error: ' });
   main().then((c) => process.exit(c || 0)).catch((e) => {
     // 🔴 Sin esto, una excepción no manejada mataría el proceso y la noche quedaría indistinguible
     // de una tranquila (el pecado que esta pieza jura no cometer). Se imprime con el mismo texto

@@ -383,8 +383,6 @@ async function main(argv) {
 }
 
 if (require.main === module) {
-  // Las opciones viejas en castellano siguen andando hasta el retiro
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/open-prs/open-prs.js', { exitCode: 2 });
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }
 module.exports = { seccion, contar, cantidad, diasAbierto, parseArgs, paraElSitio, deLasFuentes };

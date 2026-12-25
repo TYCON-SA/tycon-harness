@@ -38,7 +38,6 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { spawnGit } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const RC = require(path.join(__dirname, '..', 'lib', 'retro-coverage.js'));
-const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
 const { writeAtomic } = require(path.join(__dirname, '..', 'setup', 'harness', 'state.js'));
 const { readOptions } = require(path.join(__dirname, '..', 'lib', 'cli-options.js'));
 
@@ -282,8 +281,7 @@ function writePhoto(out, today, results) {
 function main() {
   const a = args(process.argv.slice(2));
   if (a.error) { console.error(`retro-sweep: ${a.error}`); return 2; }
-  // TYCON_TODAY tiene nombre viejo en el mapa de renombres: se lee por readEnv, que acepta los dos
-  const today = readEnv('TYCON_TODAY', { where: 'scripts/metrics/retro-sweep.js' }) || new Date().toISOString().slice(0, 10);
+  const today = process.env.TYCON_TODAY || new Date().toISOString().slice(0, 10);
   let rules; let repos;
   try {
     rules = loadConfig(a.config);

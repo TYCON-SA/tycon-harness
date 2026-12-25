@@ -729,8 +729,6 @@
     "dependencies-notice.js::git-que-falla-al-listar-no-calla-el-aviso": true,
     "dependencies-notice.js::git-que-falla-al-leer-una-ficha-no-da-un-verde-falso": true,
     "dependencies-notice.js::counts-cards-in-the-new-folder-published": true,
-    "dependencies-notice.js::counts-cards-still-in-the-old-folder-published": true,
-    "dependencies-notice.js::counts-cards-still-in-the-old-folder-on-disk": true,
     "dependencies-notice.js::new-folder-wins-over-the-old-one": true,
     "dependencies-notice.js::cannot-look-at-the-new-folder-is-not-absent": true,
     "dependencies-notice.js::broken-map-still-reads-the-new-folder": true,
