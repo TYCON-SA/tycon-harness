@@ -89,6 +89,16 @@ const SIN_PERSONA = new Set(['avisado', 'delegacion', 'automatica']);
 // las reglas con nombre de la ventana y la tabla de las formas de la consola (owner-window-rules.js)
 const R = require('./owner-window-rules.js');
 const { SIN_GIT_BASH } = R;
+// mientras `cuadroSinEfectos` consulta a `decidir`, ninguna escritura del freno corre: `sinEscribir` anota cuál iba a ser
+// y corta la decisión. Fuera de esa consulta no hace nada
+let sinEfectos = null;
+class CorteSinEfectos extends Error {}
+function sinEscribir(que) {
+  if (!sinEfectos) return;
+  sinEfectos.intentos.push(que);
+  throw new CorteSinEfectos(`sin efectos: ${que}`);
+}
+const enModoSinEfectos = () => sinEfectos !== null;
 // lo que dice el guion cuando la consola que lo lanzó tiene una forma que la tabla no tiene, en la Mac y en Windows
 const CONSOLA_CON_OTRA_FORMA = 'la herramienta cambió la forma de su consola y el arnés no la reconoce';
 const buscarGitBash = () => require('./git-bash.js').findGitBash({ platform: 'win32' });
@@ -400,6 +410,7 @@ function consolaDesconocida(linea, casa) {
  * la línea de comando: puede llevar lo que la persona escribió.
  */
 function avisarConsolaDesconocida(casa, marca, efecto, ahora = Date.now(), env = process.env) {
+  sinEscribir('el aviso de una consola desconocida');
   try {
     const dir = stateDir(casa === undefined ? casaDeLaCuenta() : casa);
     // la versión de la herramienta, si la dice: el aviso de arranque la nombra (hook-failures-notice.js)
@@ -1058,6 +1069,7 @@ const DEL_COMANDO_A_LA_VISTA = { [CAMBIO_DE_ORIGIN]: cambioDeOriginALaVista, [CO
  * renglón: el freno no ve el Sí. Si no se puede escribir, la firma ya se dio: avisa por el registro de fallos del freno.
  */
 function anotarMergeBypass({ via, sesion, destino, comando, casa, ahora, remotoConocido, lanzarAviso = lanzarAvisoDeFirma, firma: MERGE_BYPASS = 'escape:merge-bypass' }) {
+  sinEscribir('el registro común de firmas');
   let quien = null;
   try { quien = os.userInfo().username; } catch (_) { quien = null; }
   const remoto = controlRemotoDeLaFirma({ via, sesion, remotoConocido, casa });
@@ -1831,6 +1843,8 @@ function porQueSinLista({ casa, arnes, env, pendientes = null, destino = null, s
 }
 
 function anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras, cuadro, cwd, ahora, deFondo, lista = {}, enSuPestana = false }) {
+  // sin efectos, el renglón no se escribe: `cuadroSinEfectos` pregunta sólo cuando la lista no lo anotaría
+  if (sinEfectos) return false;
   // la pestaña del dueño presente pregunta y firma en la suya (T-807): con la coordinadora viva, su firma no va a la
   // lista, que se la mostraría también a ella (dos vías). Sin coordinadora, el renglón de siempre
   if (enSuPestana) {
@@ -1862,6 +1876,7 @@ function anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, pal
  * cambia lo que se decide: si falla, la negativa de siempre (@story-8.319).
  */
 function anotarEnWindows({ casa, sesion, comando, can, guion, pendientes, cwd, ahora, lista = {}, marca }) {
+  sinEscribir('el renglón de Windows en la lista');
   try {
     if (!guion || !can || can.id !== guion || pendientes.length !== 1 || pendientes[0] === DESIGNACION || vaATerminal(pendientes) || !SESION.test(sesion)) return false;
     if (destinoDe(can.palabras, sesion, guion) !== sesion) return false;
@@ -1949,6 +1964,7 @@ function aprobacionDelPedido(archivo) {
  * anota como click perdido de la sesión (`anotarClickPerdido`): no se pierde en silencio (T-1315). No tira.
  */
 function devolverLaAprobacion(casa, aprobacion, datos, aprobaciones) {
+  sinEscribir('devolver una aprobación');
   try {
     const oa = aprobaciones || require('./owner-approvals.js');
     const marcas = path.join(oa.carpeta(casa), 'devueltas');
@@ -1967,6 +1983,7 @@ const carpetaDePerdidos = (casa) => path.join(carpeta(casa), 'perdidos');
 
 /** Anota un click perdido de `sesion`: el pedido que lo gastó (`<firma>--<destino>--<sesión>.json`) y la hora. No tira. */
 function anotarClickPerdido(casa, sesion, { pedido = null, ts = null } = {}) {
+  sinEscribir('anotar un click perdido');
   if (!SESION.test(String(sesion || ''))) return false;
   try {
     const dir = carpetaDePerdidos(casa);
@@ -2085,6 +2102,7 @@ function vencerPorComando(evento, { casa = casaDeLaCuenta(), ahora = Date.now(),
 }
 
 function escribirRegistro(casa, reg) {
+  sinEscribir('el registro de la ventana');
   const dir = carpeta(casa);
   fs.mkdirSync(dir, { recursive: true });
   const nombre = `${reg.firma.replace(/[^\w-]/g, '_')}--${reg.destino}--${reg.sesion}.json`;
@@ -2173,6 +2191,7 @@ function pedidoConClick(casa, sesion, tid) {
 
 /** La sesión pasó a esperar o dejó de esperar: la oficina se entera enseguida. El aviso nunca cambia el resultado de la firma. */
 function avisarOficina(sesion, casa) {
+  sinEscribir('el aviso a la oficina');
   try { require('./office-event.js').notify(sesion, casa === undefined ? {} : { home: casa }); } catch (_) { /* la vigilancia de la oficina lo ve después */ }
 }
 
@@ -2590,6 +2609,7 @@ function periodoDeAviso(opciones) {
   const enAviso = pedidas.filter((id) => { const v = variableDelCorte(id); return v !== null && antesDelCorte(v, ahora); });
   if (!enAviso.length) return null;
   const sesion = evento.session_id == null ? null : String(evento.session_id);
+  sinEscribir('el aviso del período antes del corte');
   const ES = envSwitches();
   for (const id of enAviso) {
     const v = variableDelCorte(id);
@@ -2641,6 +2661,7 @@ const ROJO_PROPIO_DIR = 'rojo-propio';
 const NO_LO_VIO = 'el freno no vio este comando (sin su constancia, el arreglo del rojo propio no se abre sin firma: corré el comando solo y a la vista, sin un guion de consola ni la sesión en una variable)';
 
 function anotarRojoPropio(dir, { sesion, comando, palabras, cwd, ahora = Date.now() }) {
+  sinEscribir('la constancia del rojo propio');
   const d = path.join(dir, 'owner-window', ROJO_PROPIO_DIR);
   fs.mkdirSync(d, { recursive: true });
   const destino = path.join(d, `${sesion}.json`);
@@ -2756,7 +2777,7 @@ function enDosObjetos(opciones) {
 }
 
 /** Lo que hace falta para los clicks y las listas de la ventana, cargado en el momento (las reglas no cargan archivos). */
-const anotarFirmaEnLaLista = (o) => require('./signature-list.js').anotarFirma(o);
+const anotarFirmaEnLaLista = (o) => { sinEscribir('el renglón de la lista'); return require('./signature-list.js').anotarFirma(o); };
 const claveEnLaLista = (...a) => require('./signature-list.js').claveDe(...a);
 const aprobacionesDeLaCuenta = () => require('./owner-approvals.js');
 const renglonDelTope = (vista) => require('./owner-approvals.js').renglonDelTope(vista);
@@ -2975,6 +2996,56 @@ const SIN_RESPUESTA = 'ninguna regla de la ventana contestó: sin saber quién f
  */
 function decidir(opciones = {}) {
   return decidirConOrden(ORDEN_DE_LAS_REGLAS, opciones);
+}
+
+/**
+ * El cuadro que daría el freno a este comando, sin escribir nada (owner-decisions.js `show`): `{ ok, firma, cuadro, notas }`
+ * o `{ ok: false, motivo }`. Lo da sólo en Windows, con la lista de firmas apagada o sin coordinadora viva, y sólo si el
+ * freno lo negaría con el cuadro en esta misma pestaña (`negativaSinVentana`, sin ser una sesión de fondo). Cualquier
+ * otra respuesta, o una escritura que el freno habría hecho antes, es «corré el comando como siempre»: la respuesta es la
+ * del freno, no una copia. El renglón de la lista y la marca del cuadro ya dado no se escriben: con la lista apagada o
+ * sin coordinadora, el renglón no cambia la respuesta, y la marca cambia el texto de la negativa, no el cuadro.
+ */
+function cuadroSinEfectos(opciones = {}) {
+  const { pedido, inyectado } = enDosObjetos(opciones);
+  const { evento = {}, casa, plataforma = process.platform, ahora = Date.now() } = pedido;
+  const no = (motivo) => ({ ok: false, motivo });
+  if (plataforma !== 'win32') return no('fuera de Windows la firma se pide con el comando de siempre');
+  if (sinEfectos) return no('ya hay otra consulta sin efectos en curso');
+  let conLista = true;
+  try {
+    const L = require('./signature-list.js');
+    const donde = inyectado.lista || {};
+    const k = L.llave({ casa, ...donde });
+    // una llave que no se lee cuenta como prendida: el freno anotaría el renglón y la respuesta cambiaría
+    conLista = k.encendida ? Boolean(L.coordinadoraViva(casa, undefined, donde)) : Boolean(k.problema);
+  } catch (_) { conLista = true; }
+  if (conLista) return no('con la lista de firmas prendida y la coordinadora viva, el pedido va a su lista');
+  let visto = null;
+  const negativa = R.REGLAS_DE_QUIEN_FIRMA.negativaSinVentana;
+  const reglas = { ...(inyectado.reglas || {}), negativaSinVentana: (e) => {
+    const r = negativa(e);
+    if (r.que === 'respondo') visto = { respuesta: r.respuesta, deFondo: e.deFondo };
+    return r;
+  } };
+  sinEfectos = { intentos: [] };
+  let r = null;
+  let error = null;
+  let intentos;
+  try {
+    r = decidir({ pedido: { evento, escapes: [], casa, plataforma, ahora }, inyectado: { ...inyectado, reglas, lanzarAviso: () => sinEscribir('el aviso de una firma') } });
+  } catch (err) {
+    if (!(err instanceof CorteSinEfectos)) error = err;
+  } finally {
+    intentos = sinEfectos.intentos;
+    sinEfectos = null;
+  }
+  if (intentos.length) return no(`el freno escribiría antes del cuadro (${intentos[0]})`);
+  if (error) return no(`no pude consultar al freno (${una(error && error.message, 200)})`);
+  if (!visto || visto.respuesta !== r || visto.deFondo || r.decision !== 'deny' || !r.cuadro || r.cuadro.error || !/mostrale AskUserQuestion/.test(String(r.texto || ''))) {
+    return no('el freno no lo negaría con el cuadro en esta pestaña');
+  }
+  return { ok: true, firma: (r.firmas || [])[0], cuadro: r.cuadro, notas: require('./owner-approvals.js').notasDelCuadro(r.cuadro) };
 }
 
 /** `decidir` con otro orden: las pruebas lo cambian para ver que la tabla de casos lo nota. */
@@ -3286,6 +3357,7 @@ const hayQueAvisar = (remoto, via) => remoto === true || (remoto === null && CON
 
 /** El aviso de una firma que escribe el freno, en un proceso aparte: el freno tiene un plazo corto y la red puede tardar. */
 function lanzarAvisoDeFirma(datos, { casa, spawn = require('child_process').spawn } = {}) {
+  sinEscribir('el aviso de una firma');
   const hijo = spawn(process.execPath, [__filename, 'remote-signature-notice', JSON.stringify(datos)], { detached: true, windowsHide: true, stdio: 'ignore' });
   hijo.on('error', (e) => anotarAvisoPerdido(`el proceso del aviso no arrancó (${e.message})`, casa));
   hijo.unref();
@@ -3293,6 +3365,7 @@ function lanzarAvisoDeFirma(datos, { casa, spawn = require('child_process').spaw
 
 /** El aviso de una firma que aprobó el freno, si hace falta. */
 function avisarFirmaDelFreno({ firma, via, sesion, destino, casa, ahora, remoto, lanzarAviso = lanzarAvisoDeFirma }) {
+  sinEscribir('el aviso de una firma');
   if (!hayQueAvisar(remoto, via)) return;
   try { lanzarAviso({ firma, via, sesion, destino, ahora, remoto }, { casa }); } catch (e) { anotarAvisoPerdido(`el proceso del aviso no arrancó (${e.message})`, casa); }
 }
@@ -3784,7 +3857,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
 
 module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComando,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, vencidoPorOtroComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
-  NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA,
+  NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA, cuadroSinEfectos,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 // lo que las reglas de owner-window-rules.js usan para leer el comando y la sesión, y la ventana no ofrece afuera
 module.exports.AYUDAS_DE_LAS_REGLAS = Object.freeze({
@@ -3799,6 +3872,7 @@ module.exports.AYUDAS_DE_LAS_REGLAS = Object.freeze({
   permisoDeAutonomia, esDeControl, entradasFueraDeLaPunta, terminalDe, anotarNegativa, coordinadoraDeLaSesion, anotarEnLosErrores, porQueSinLista,
   negarSinVentana, listaSinTerminar, negarSinCuadroDeControl, aprobacionesDeLaCuenta, quedaAlFreno, MARGEN_DEL_FRENO_MS, sinTiempoParaFirmar,
   DEL_COMANDO_A_LA_VISTA, anotarMergeBypass, avisarFirmaDelFreno, controlRemotoDeLaFirma, storyDe, renglonDelTope,
+  sinEscribir, enModoSinEfectos,
 });
 
 if (require.main === module) {

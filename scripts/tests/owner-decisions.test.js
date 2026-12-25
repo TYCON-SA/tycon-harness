@@ -277,6 +277,42 @@ test('request no muestra un cuadro que no firma: dice el camino que sirve, y no 
   assert.equal(fs.existsSync(od.carpeta(casa)), false);
 });
 
+// `show` arma el comando de siempre del tipo y le pregunta al freno sin efectos (owner-window.js `cuadroSinEfectos`, con su
+// prueba en windows-signature-routes.test.js T22): con el cuadro, lo imprime para AskUserQuestion y dice el comando que se
+// corre con el click; sin él, el comando de siempre. No guarda ninguna decisión.
+test('show: el cuadro del freno antes del comando, con el comando que se corre con el click; fuera de Windows, el de siempre', (t) => {
+  const casa = casaNueva(t);
+  const PLAN = ['complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'];
+  const guion = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js').replace(/\\/g, '/');
+  const esperado = `node ${guion} complete-step approve-plan --approved 'dale, con la maqueta'`;
+  // fuera de Windows no hay cuadro antes: el comando de siempre, solo
+  const mac = od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: SES, plataforma: 'darwin' });
+  assert.deepStrictEqual([mac.ok, mac.comando], [false, esperado]);
+  const sinCuadro = od.textoDeShow(mac);
+  assert.equal(sinCuadro.codigo, 1);
+  assert.ok(sinCuadro.salida.includes(`Corré el comando de siempre, solo: ${esperado}`), sinCuadro.salida);
+  // otra forma del tipo, o sin sesión: no se pregunta al freno
+  assert.match(od.cuadroAntes({ tipo: 'plan-approval', args: ['complete-step', 'otro'], casa, cwd: casa, sesion: SES }).motivo, /es el comando marker\.js complete-step approve-plan/);
+  assert.match(od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: '' }).motivo, /sin sesión/);
+  assert.match(od.cuadroAntes({ tipo: 'no-existe', args: [], casa, cwd: casa, sesion: SES }).motivo, /no conozco la decisión/);
+  // en Windows, el evento que llega al freno es el del comando de siempre, en la consola Bash, en esta carpeta y sesión
+  const visto = [];
+  const original = ow.cuadroSinEfectos;
+  ow.cuadroSinEfectos = (o) => { visto.push(o.pedido); return { ok: true, firma: 'plan-approval', cuadro: { pregunta: '¿Aprobás el plan? (firma plan-approval · sesión ses-decide-1 · código abc)', opciones: [oa.APRUEBA, oa.NIEGA] }, notas: ['una nota'] }; };
+  let win;
+  try { win = od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: SES, plataforma: 'win32' }); } finally { ow.cuadroSinEfectos = original; }
+  assert.deepStrictEqual(visto.map((p) => [p.plataforma, p.casa, p.evento.tool_name, p.evento.session_id, p.evento.cwd, p.evento.tool_input.command]), [['win32', casa, 'Bash', SES, casa, esperado]]);
+  const conCuadro = od.textoDeShow(win);
+  assert.equal(conCuadro.codigo, 0);
+  const [, json, nota, conSi, conNo] = conCuadro.salida.split('\n');
+  const q = JSON.parse(json).questions[0];
+  assert.deepStrictEqual([q.question, q.options.map((o) => o.label)], ['¿Aprobás el plan? (firma plan-approval · sesión ses-decide-1 · código abc)', [oa.APRUEBA, oa.NIEGA]]);
+  assert.equal(nota, 'una nota');
+  assert.equal(conSi, `Con «${oa.APRUEBA}», corré una sola vez, solo y tal cual: ${esperado}`);
+  assert.match(conNo, /no lo corras/);
+  assert.equal(fs.existsSync(od.carpeta(casa)), false, 'show no guarda una decisión');
+});
+
 test('exigir con el pase: firma por click, sin ventana ni huella, y el segundo intento se niega', (t) => {
   const casa = casaNueva(t);
   const r = pedir(casa, { cwd: process.cwd() });

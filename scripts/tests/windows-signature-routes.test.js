@@ -532,3 +532,102 @@ test('T21 Negativa_ConCuadroEnWindows_LaTerminalSoloSiElClickNoSeComprobo', (t) 
   assert.match(unread.texto, /mostrale AskUserQuestion/, 'el cuadro sigue siendo el camino');
   assert.match(unread.texto, TERMINAL, unread.texto);
 });
+
+// ── El cuadro antes del comando (owner-decisions.js show, fila 68) ───────────────────────────────────────────────────
+
+// Lo que hay en la casa: cada archivo con su contenido. `show` no puede cambiar nada.
+function fotoDeLaCasa(dir) {
+  const foto = {};
+  const recorrer = (d) => {
+    for (const n of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, n.name);
+      if (n.isDirectory()) { foto[`${path.relative(dir, f)}/`] = ''; recorrer(f); } else foto[path.relative(dir, f)] = fs.readFileSync(f, 'utf8');
+    }
+  };
+  recorrer(dir);
+  return foto;
+}
+
+// En Windows, `cuadroSinEfectos` da el mismo cuadro que la negativa del freno, sin escribir nada; con el click a ese
+// cuadro, el comando de siempre pasa por el freno entero. Donde el freno haría otra cosa (otra plataforma, la lista con la
+// coordinadora viva, la firma de trámite, una aprobación ya dada, una sesión de fondo), no hay cuadro y nada se escribe.
+// 🔴 mutación: sacar `sinEscribir` de `escribirRegistro` → la firma de trámite deja un registro sin comando.
+// 🔴 mutación: dar el cuadro sin mirar `visto` → una sesión de fondo recibe el cuadro de esta pestaña.
+test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
+  const startedAt = 'Thu Nov 19 12:00:00 2026';
+  const tree = [{ pid: 1, ppid: 0, inicio: startedAt, comando: '/sbin/launchd' },
+    { pid: 100, ppid: 1, inicio: startedAt, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' },
+    { pid: 200, ppid: 100, inicio: startedAt, comando: '/bin/bash -c node owner-decisions.js show' },
+    { pid: 201, ppid: 200, inicio: startedAt, comando: 'node /h/scripts/lib/owner-decisions.js show' }];
+  const newHome = () => {
+    const toy = casaNueva(t);
+    fs.writeFileSync(path.join(estado(toy.casa), 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+    return toy;
+  };
+  const NO_CLICK = { ok: false, motivo: 'no hay un click en el cuadro ni un «aprobado» tuyo sin usar' };
+  const gastadas = [];
+  const approvals = (buscar) => ({ buscar, consumir: (casa, a) => { gastadas.push(a.id); return { ok: true }; }, devolver: () => {}, coordinadoraConfirmada: () => null });
+  const inyectado = (toy, buscar = () => NO_CLICK, o = {}) => ({ arbol: tree, pid: 201, gitBash: CON_GIT, aprobaciones: approvals(buscar),
+    delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }), huellaDeLaMaquina: () => ({ huella: 'maquina-de-prueba' }),
+    clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Lo aprueba el dueño' }), lista: { arnes: toy.arnes, env: {} }, env: {}, lanzarAviso: () => {},
+    topes: { delegado: 5, maximo: 8 }, ...o });
+  const ev = (toy) => evento(PLAN, { permission_mode: 'default', cwd: toy.casa });
+  const show = (toy, buscar, o = {}, plataforma = 'win32') => ow.cuadroSinEfectos({ pedido: { evento: ev(toy), casa: toy.casa, plataforma, ahora: AHORA }, inyectado: inyectado(toy, buscar, o) });
+  const freno = (toy, buscar, o = {}) => ow.decidir({ pedido: { evento: ev(toy), escapes: [], casa: toy.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(toy, buscar, o) });
+  const sinTocar = (toy, f) => { const antes = fotoDeLaCasa(toy.raiz); const r = f(); assert.deepStrictEqual(fotoDeLaCasa(toy.raiz), antes, 'no escribió nada'); return r; };
+
+  // el cuadro de la negativa, sin escribirla: el freno, después, da el mismo y recién ahí anota lo suyo
+  const home = newHome();
+  const antes = sinTocar(home, () => show(home));
+  assert.strictEqual(antes.ok, true, antes.motivo);
+  assert.strictEqual(antes.firma, 'plan-approval');
+  const negativa = freno(home);
+  assert.strictEqual(negativa.decision, 'deny', negativa.texto);
+  assert.deepStrictEqual(antes.cuadro, negativa.cuadro, 'el mismo cuadro que da el freno');
+  assert.match(antes.cuadro.pregunta, /firma plan-approval · sesión ses-a · código /);
+  // con el freno ya corrido (su marca del cuadro dado), el cuadro sigue igual, y nada se escribe
+  assert.deepStrictEqual(sinTocar(home, () => show(home)).cuadro, negativa.cuadro);
+
+  // el click a ese cuadro: el comando de siempre pasa por el freno entero, y la aprobación se gasta ahí
+  const clickAl = (pregunta) => ({ cuadro }) => (cuadro.pregunta === pregunta ? { ok: true, via: 'click', aprobacion: { id: 'c'.repeat(64), sesion: 'ses-a', ts: new Date(AHORA).toISOString() } } : NO_CLICK);
+  const conClick = newHome();
+  const cuadro = show(conClick).cuadro;
+  const paso = freno(conClick, clickAl(cuadro.pregunta));
+  assert.strictEqual(paso.decision, 'allow', paso.texto);
+  assert.strictEqual(paso.via, 'click');
+  assert.deepStrictEqual(gastadas, ['c'.repeat(64)]);
+  // con el click ya dado, `show` no lo gasta ni escribe: el comando se corre como siempre
+  gastadas.length = 0;
+  const dado = sinTocar(conClick, () => show(conClick, clickAl(cuadro.pregunta)));
+  assert.strictEqual(dado.ok, false);
+  assert.match(dado.motivo, /el freno escribiría antes del cuadro \(gastar la aprobación de la persona\)/);
+  assert.deepStrictEqual(gastadas, [], 'show no gasta el click');
+
+  // fuera de Windows no hay cuadro antes: la ventana o el freno, como siempre
+  const mac = newHome();
+  for (const plataforma of ['darwin', 'linux']) assert.match(sinTocar(mac, () => show(mac, undefined, {}, plataforma)).motivo, /fuera de Windows/);
+  // la firma de trámite escribe su registro: sin efectos se corta antes, y no hay cuadro
+  const tramite = newHome();
+  const t1 = sinTocar(tramite, () => show(tramite, undefined, { tramite: () => ({ ok: true }), quienFirma: () => ({ quien: 'tramite', tramite: { ok: true } }) }));
+  assert.strictEqual(t1.ok, false);
+  assert.match(t1.motivo, /el freno escribiría antes del cuadro \(el registro de la ventana\)/);
+  // una sesión de fondo: el freno le manda el cuadro a la coordinadora, no a esta pestaña
+  const fondo = newHome();
+  const rules = require('../lib/owner-window-rules.js');
+  const f1 = sinTocar(fondo, () => show(fondo, undefined, { reglas: { sesionDeFondo: () => rules.sigo({ deFondo: true }) } }));
+  assert.deepStrictEqual([f1.ok, f1.motivo], [false, 'el freno no lo negaría con el cuadro en esta pestaña']);
+  // la lista prendida con la coordinadora viva: el pedido va a su lista, y `show` no da el cuadro
+  const conCoordinadora = newHome();
+  designar(conCoordinadora.casa);
+  sesion(conCoordinadora.casa, 'ses-coord');
+  // leer la lista pasa el registro viejo de la designación a su formato nuevo, con cualquier lector (también el freno): se
+  // lee una vez antes de la foto, y `show` no escribe nada más
+  sl.coordinadoraViva(conCoordinadora.casa, undefined, { arnes: COPIA, env: {} });
+  const c1 = sinTocar(conCoordinadora, () => ow.cuadroSinEfectos({ pedido: { evento: ev(conCoordinadora), casa: conCoordinadora.casa, plataforma: 'win32', ahora: AHORA },
+    inyectado: inyectado(conCoordinadora, undefined, { lista: { arnes: COPIA, env: {} } }) }));
+  assert.match(String(c1.motivo), /coordinadora viva/, JSON.stringify(c1));
+  // después de cada consulta, el freno escribe como siempre: el modo sin efectos no queda prendido
+  const despues = newHome();
+  freno(despues);
+  assert.ok(fs.existsSync(path.join(estado(despues.casa), 'owner-window', 'cuadros-dados')), 'el freno anota su marca');
+});

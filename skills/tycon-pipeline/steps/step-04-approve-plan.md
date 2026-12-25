@@ -9,6 +9,10 @@
 > aprueba: ese click no firma, y el dueño termina aprobando dos veces. Lo que sí va antes es mostrar el plan (abajo,
 > «El plan se muestra siempre»). Donde el freno no da cuadro (Codex, o sin conversación legible), se pide en texto y se
 > cita su «aprobado».
+>
+> **Sólo en Windows**, antes de ese comando: `node ~/.claude/tycon-harness/scripts/lib/owner-decisions.js show plan-approval -- complete-step approve-plan --approved "<cita>"`.
+> Si imprime un cuadro, es el del freno: mostralo tal cual con AskUserQuestion y, con el click, corré una sola vez el
+> comando que dice. Si dice que no hace falta, corré el comando de siempre. En Mac y Linux no se usa.
 
 
 > ⏱️ **Espera humana**: este paso es uno de los dos que miden cuánto se esperó a una
