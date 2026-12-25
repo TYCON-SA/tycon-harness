@@ -27,7 +27,6 @@
     { "path": "scripts/lib/legacy-names.js", "why": "viaja solo a la copia del freno de producción en /opt; además genera los envoltorios" },
     { "path": "scripts/production/guard-libs/lib/tycon-config.js", "why": "la copia propia del freno de producción (2026-10-14): se instala en /opt en lugar de la compartida y cambia sólo cuando quien mantiene lo decide (guard-libs-check.js)" },
     { "path": "skills/tycon-pipeline/scripts/tests/console-writes.test.js", "why": "una prueba que busca el arnés de la máquina para leer una lista suya: corre desde skills/, que puede vivir en un clon aparte sin scripts/ al lado" },
-    { "path": "skills/tycon-pipeline/scripts/tests/legacy-names-options.test.js", "why": "ídem: busca el arnés de la máquina por los dos nombres de su lugar" },
     { "path": "skills/tycon-pipeline/scripts/tests/packs.test.js", "why": "ídem: busca el arnés de la máquina por los dos nombres de su lugar" },
     { "path": "skills/tycon-pipeline/scripts/tests/run-suites-json.test.js", "why": "ídem: busca el arnés de la máquina por los dos nombres de su lugar" },
     { "path": "skills/tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js", "why": "ídem: busca el mapa del arnés de la máquina por los dos nombres de su lugar" },

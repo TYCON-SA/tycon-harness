@@ -657,7 +657,7 @@ And five more, specific to reading names the way the shell does:
   terminal until reinstalling.
 - **If the brake does not answer in time, or crashes with an error of its own, it stops EVERY command**, whether it names
   databases or not: the brake also judges what a command runs inside (a script, `bash -c`, a heredoc), and
-  the launcher does not see that. The launcher has a 7 s clock for all its work, and the hook has a
+  the launcher does not see that. The launcher has a 14 s clock for all its work, and the hook has a
   30 s cap in the managed configuration: more than double, so that the launcher always answers
   first.
 - 🔴 **If the launcher does not answer within 30 s, is killed or does not start, the command does not run.** Valid since
@@ -665,7 +665,7 @@ And five more, specific to reading names the way the shell does:
   With an earlier version the option does nothing: Claude Code cuts the launcher and the command runs anyway.
   Each cut is counted: the nightly review of the runs counts each hook that ran over time.
 - 🔴 **In Codex the brake runs without `onFailure`.** With the brake installed, Codex launches it through the same
-  launcher as Claude Code (`/opt/tycon/node-shim.sh`): if the brake does not answer within 7 s, the launcher blocks.
+  launcher as Claude Code (`/opt/tycon/node-shim.sh`): if the brake does not answer within 14 s, the launcher blocks.
   Without the brake installed, Codex calls it directly (`node …/prod-access-guard.js`), without that clock; if the
   brake crashes or hangs, the command runs. And Codex has no option to block when the launcher itself fails. In Claude
   Code those failures block.
@@ -718,10 +718,12 @@ The message says the reason and the right path. The two normal cases:
   over the gate, and the brake cannot rule out that it belongs to this session. Delete that snapshot (the path is in
   the message) if you know it is old, or open a new session.
 - **«el freno no pudo decidir»** ("the brake could not decide") → the brake does not answer in time (or crashed) and so
-  it stops, even a command that touches no database. It is usually the machine's load: retry in a moment. A record is
-  left in `hook-errors.log`. If the notice asks you to reinstall, the installed brake is from before the interpreter's
-  data was recorded and reads it whole on each command: reinstalling
-  (`scripts/production/install-guard.command`, it asks for `sudo`) brings that data and makes it fast.
+  it stops, even a command that touches no database. It is usually the machine's load: the same command is retried in a
+  moment from the session, never in the person's terminal. A record is left in `hook-errors.log`; if the clock or
+  another signal cut it, with the step it was in (or why that could not be known) and the machine's load.
+  If the notice asks you to reinstall, the installed brake is from before the interpreter's data was recorded and reads
+  it whole on each command: reinstalling (`scripts/production/install-guard.command`, it asks for `sudo`) brings that
+  data and makes it fast.
 - **«un nombre que el freno no sabe leer como el shell»** ("a name the brake cannot read the way the shell does") → the
   command writes into the protected folder in a form the brake cannot decide: an unclosed parenthesis, or a `setopt`
   before it. If you did not mean to touch a protected file, write the names in full, without braces or variables, and

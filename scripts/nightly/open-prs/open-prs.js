@@ -55,6 +55,7 @@
 const fs = require('fs');
 const path = require('path');
 const { writeAtomic } = require('../../setup/harness/state.js');
+const { readOptions } = require('../../lib/cli-options.js');
 // `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js)
 const { spawnTool } = require('../../../skills/tycon-pipeline/scripts/lib/portable-tools.js');
 
@@ -262,23 +263,15 @@ function paraElSitio(prs, { hoy, org }) {
 
 function parseArgs(argv) {
   const a = { hoy: null, dias: 2, out: null, json: null, provider: null, org: null, repos: REPOS_POR_DEFECTO, afuera: null, afueraOut: null, perfil: null, error: null, ayuda: false };
-  const valor = (i) => (i < argv.length && !String(argv[i]).startsWith('--') ? argv[i] : (a.error = `falta el valor de ${argv[i - 1]}`, null));
-  for (let i = 0; i < argv.length; i++) {
-    const v = argv[i];
-    if (v === '--today') a.hoy = valor(++i);
-    else if (v === '--days') a.dias = valor(++i);
-    else if (v === '--out') a.out = valor(++i);
-    else if (v === '--json') a.json = valor(++i);
-    else if (v === '--provider') a.provider = valor(++i);
-    else if (v === '--org') a.org = valor(++i);
-    else if (v === '--repos') a.repos = valor(++i);
-    else if (v === '--outside-from') a.afuera = valor(++i);
-    else if (v === '--outside-out') a.afueraOut = valor(++i);
-    else if (v === '--profile') a.perfil = valor(++i);
-    else if (v === '-h' || v === '--help') a.ayuda = true;
-    else a.error = `opción desconocida: ${v}`;
-  }
-  return a;
+  return readOptions(argv, a, {
+    values: {
+      '--today': 'hoy', '--days': 'dias', '--out': 'out', '--json': 'json', '--provider': 'provider', '--org': 'org', '--repos': 'repos',
+      '--outside-from': 'afuera', '--outside-out': 'afueraOut', '--profile': 'perfil',
+    },
+    flags: { '-h': 'ayuda', '--help': 'ayuda' },
+    check: (v, k) => (v === undefined || v.startsWith('--') ? `falta el valor de ${k}` : null),
+    unknown: (k) => `opción desconocida: ${k}`,
+  });
 }
 
 /**
@@ -390,8 +383,6 @@ async function main(argv) {
 }
 
 if (require.main === module) {
-  // Las opciones viejas en castellano siguen andando hasta el retiro
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/open-prs/open-prs.js', { exitCode: 2 });
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }
 module.exports = { seccion, contar, cantidad, diasAbierto, parseArgs, paraElSitio, deLasFuentes };

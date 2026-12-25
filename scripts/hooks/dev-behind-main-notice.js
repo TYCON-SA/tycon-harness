@@ -28,7 +28,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
 
 const GIT_TIMEOUT_MS = 3000;
 const TOTAL_MS = 5000;
@@ -38,12 +37,6 @@ const BOT_SUBJECTS = ['chore: bump version', 'chore: update form versions', 'cho
 const DAY_MS = 86400000;
 // La carpeta del estado la sabe scripts/setup/harness/tycon-home.js, si está al lado (el banco copia este hook suelto).
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
-const readVar = (() => {
-  try {
-    const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
-    return (n) => readEnv(n, { where: 'scripts/hooks/dev-behind-main-notice.js' });
-  } catch { return (n) => process.env[n]; }
-})();
 
 // git sin las variables que deja un hook de git, sin preguntar nada por la terminal y con mensajes en inglés
 // (scripts/lib/clean-git-env.js). Se arma una vez, al primer git, y SI ESTÁ la biblioteca: sin ella no se lanza git sin
@@ -64,7 +57,8 @@ function entornoDeGit() {
 function git(cwd, args) {
   const queda = restante();
   if (queda <= 0) throw Object.assign(new Error('tope del aviso'), { code: 'ETIMEDOUT' });
-  return execFileSync('git', ['-C', cwd, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: Math.min(GIT_TIMEOUT_MS, queda), env: entornoDeGit() }).trim();
+  const env = entornoDeGit(); // sin la biblioteca, tira acá
+  return require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).gitOrThrow(String(cwd), args, { timeout: Math.min(GIT_TIMEOUT_MS, queda), maxBuffer: 1024 * 1024, env }).trim();
 }
 function gitOr(cwd, args, fallback = '') { try { return git(cwd, args); } catch { return fallback; } }
 const hasRef = (root, ref) => gitOr(root, ['rev-parse', '-q', '--verify', `${ref}^{commit}`]) !== '';
@@ -95,13 +89,14 @@ function edad(ms) {
   return `hace ${Math.floor(ms / DAY_MS)} días`;
 }
 function numero(nombre, porDefecto) {
-  const v = Number(readVar(nombre));
-  return readVar(nombre) !== undefined && readVar(nombre) !== '' && Number.isFinite(v) && v >= 0 ? v : porDefecto;
+  const crudo = process.env[nombre];
+  const v = Number(crudo);
+  return crudo !== undefined && crudo !== '' && Number.isFinite(v) && v >= 0 ? v : porDefecto;
 }
 
 /** El repo como se nombra: relativo a la raíz de repos si está debajo; si no, el nombre de la carpeta. */
 function nombreDelRepo(root) {
-  const raiz = readVar('TYCON_REPOS_ROOT');
+  const raiz = process.env.TYCON_REPOS_ROOT;
   if (raiz) {
     const rel = path.relative(path.resolve(raiz), root);
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel.split(path.sep).join('/');
@@ -157,7 +152,7 @@ function cargarEstado(file) { try { const s = JSON.parse(fs.readFileSync(file, '
 function guardarEstado(file, s) { try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(s)); } catch { /* el arranque no se rompe por esto */ } }
 
 function main() {
-  if (readVar('TYCON_DEV_BEHIND_NOTICE') === '0') return;
+  if (process.env.TYCON_DEV_BEHIND_NOTICE === '0') return;
   let event = {};
   try { const s = fs.readFileSync(0, 'utf8'); event = s ? JSON.parse(s) : {}; } catch { event = {}; }
   const cwd = typeof event.cwd === 'string' && event.cwd ? event.cwd : process.cwd();

@@ -70,6 +70,7 @@ const os = require('os');
 const path = require('path');
 
 const { stateDir } = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'));
+const { mkdirExclusive } = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'lock.js'));
 
 const ESTADOS = ['hecho', 'curso', 'firma', 'riesgo', 'entrando', 'sin-empezar', 'espera'];
 const GROUPS = ['Hoy', 'Esta semana', 'La semana que viene', 'Más adelante'];
@@ -305,14 +306,13 @@ function withLock(sdir, fn) {
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   const until = Date.now() + LOCK_WAIT_MS;
   for (;;) {
-    try { fs.mkdirSync(lock); break; } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      let old = false;
-      try { old = Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS; } catch { continue; }
-      if (old) { try { fs.rmdirSync(lock); } catch { /* otro lo sacó */ } continue; }
-      if (Date.now() >= until) return { code: 2, lines: ['⛔ el tablero lo está escribiendo otro proceso desde hace más de 5 s: volvé a correrlo'] };
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-    }
+    if (mkdirExclusive(lock)) break;
+    let old = false;
+    try { old = Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS; } catch { /* se soltó recién, o no se deja mirar */ }
+    // sólo si lo sacó vuelve a pedirlo en el acto: uno viejo que no se deja borrar se espera con el mismo plazo
+    if (old) { try { fs.rmdirSync(lock); continue; } catch { /* otro lo sacó, o no se puede */ } }
+    if (Date.now() >= until) return { code: 2, lines: ['⛔ el tablero lo está escribiendo otro proceso desde hace más de 5 s: volvé a correrlo'] };
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }
   try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* ya no está */ } }
 }

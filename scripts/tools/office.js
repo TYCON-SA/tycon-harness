@@ -44,7 +44,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, spawnSync } = require('child_process');
+const { spawn } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
@@ -2175,7 +2176,7 @@ const BRANCH_KEEP_MS = 60000;
 function branchOfFolder(dir, remembered, nowMs) {
   const seen = remembered.branches.get(dir);
   if (seen && nowMs - seen.at < BRANCH_KEEP_MS) return seen.branch;
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', timeout: 2000, windowsHide: true });
+  const r = spawnGit(String(dir), ['rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 2000 });
   const branch = r.status === 0 ? r.stdout.trim() : '';
   remembered.branches.set(dir, { at: nowMs, branch });
   return branch;
@@ -2745,7 +2746,7 @@ async function collect(opts = {}) {
       if (ya.ids.size) signatures = signatures.map((f) => (ya.ids.has(f.id) ? { ...f, aprobada: true } : f));
     } catch (e) { problems.push(`no se pudo saber qué firmas ya están aprobadas: ${e.message}`); }
     // las desviadas a la coordinadora, dentro del plazo y con ella viva: las firma ella
-    const suyas = require(path.join(ROOT, 'scripts', 'lib', 'delegation-routing.js')).deLaCoordinadora({ casa: home, filas: open.filas, ahora: nowMs, arnes: opts.arnes, env: opts.env });
+    const suyas = require(path.join(ROOT, 'scripts', 'lib', 'who-signs.js')).delegacion.desvio().deLaCoordinadora({ casa: home, filas: open.filas, ahora: nowMs, arnes: opts.arnes, env: opts.env });
     if (suyas.size) signatures = signatures.map((f) => (suyas.has(f.id) ? { ...f, conLaCoordinadora: true } : f));
   } catch (e) { problems.push(`las firmas pendientes no se pudieron leer: ${e.message}`); }
   const des = designacionVigente({ dir: sdir });

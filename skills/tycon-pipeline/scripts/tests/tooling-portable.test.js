@@ -332,7 +332,6 @@ test('Tooling_AzClaudeCodexCallers_UseTheHelper @fix-T-1118', () => {
     'scripts/nightly/main-entries/main-entries.js': /spawnTool\(cmd,/,
     'scripts/site/deploy/azure-container-apps.js': /spawnTool\(AZ\(\),/,
     'scripts/instincts/instinct-observer.js': /spawnTool\(bin, \['--version'\][\s\S]*spawnTool\('claude',[\s\S]*spawnTool\('codex',/,
-    'integrations/azure-devops/scripts/query-notice.js': /execTool\('az', \['devops', 'project'/,
   };
   // (el `bin` de la vuelta a lo de siempre, en una copia suelta sin la skill, no cuenta: lo nombran las de arriba)
   const direct = /(spawnSync|execFileSync|spawn)\(\s*('az'|'claude'|'codex'|cmd\b|AZ\(\))/;

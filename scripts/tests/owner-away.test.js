@@ -630,11 +630,9 @@ test('T-1835a OwnerAway_FraseEscritaAMitadDeTurno_PoneLaMarca @t-1835 — el adj
   assert.strictEqual(OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'me tengo que ir', ahora: T0, verificar }).codigo, 0);
 });
 
-// 🔴 Falla con: contar como del dueño un texto que no escribió él. Cada caso trae la frase y no pone la marca.
-test('T-1835b OwnerAway_TextoAjenoEnTurno_NoPoneLaMarca @t-1835 — otra sesión, un aviso, un canal, un resultado de herramienta o un bloque de otro autor', (t) => {
-  const L = lab(t);
-  const F = FRASE_EN_TURNO;
-  const casos = {
+// Los textos que no escribió la persona, cada uno con la frase `F`: los usan T-1835b (la extensión) y T-1677b (la app)
+function ajenosEnTurno(F) {
+  return {
     'otra sesión en cola': adjuntoEnTurno({ origin: { kind: 'peer', from: 'uds:otra-sesion.sock', name: 'Otra-1', body: F }, humanTurn: undefined }),
     'otra sesión en cola con turno humano': adjuntoEnTurno({ origin: { kind: 'peer', name: 'Otra-1', body: F } }),
     'en cola de un turno programado': { ...adjuntoEnTurno(), turnOrigin: 'scheduled' },
@@ -658,6 +656,13 @@ test('T-1835b OwnerAway_TextoAjenoEnTurno_NoPoneLaMarca @t-1835 — otra sesión
     'bloque de la app': { type: 'user', origin: { kind: 'human' }, promptSource: 'sdk', textAuthors: [{ author: 'app', block: 1, from: 0, to: F.length }],
       message: { role: 'user', content: [{ type: 'text', text: 'hola' }, { type: 'text', text: F }] } },
   };
+}
+
+// 🔴 Falla con: contar como del dueño un texto que no escribió él. Cada caso trae la frase y no pone la marca.
+test('T-1835b OwnerAway_TextoAjenoEnTurno_NoPoneLaMarca @t-1835 — otra sesión, un aviso, un canal, un resultado de herramienta o un bloque de otro autor', (t) => {
+  const L = lab(t);
+  const F = FRASE_EN_TURNO;
+  const casos = ajenosEnTurno(F);
   for (const [caso, renglon] of Object.entries(casos)) {
     const sesion = `ses-ajeno-${Object.keys(casos).indexOf(caso)}`;
     enTurno(L.home, sesion, [renglon]);
@@ -731,4 +736,56 @@ test('T-2065 Presencia_MensajeDeLaAppDeEscritorio_CuentaConElTurnoDeLaPersona @t
   const desde = T0 - 60000;
   assert.strictEqual(OP.mensajeDeLaPersona({ transcript: conv, huella: OP.sha('sigo yo'), desde }), 'si');
   assert.strictEqual(OP.mensajeDeLaPersona({ transcript: conv, huella: OP.sha('otra cosa'), desde }), 'no');
+});
+
+// ── T-1677: la frase escrita a mitad de turno en la app de escritorio ──
+// 🔴 Falla con: la app de escritorio pide el turno humano escrito (`turnOrigin`), y el adjunto en cola no lo trae (forma
+// medida en la conversación de la coordinadora, 24/12, Claude Code 2.1.355): «Seguí autónoma sola un rato.» no ponía la
+// marca, y tampoco confirmaba la presencia ni entregaba la respuesta a la coordinadora.
+const EN_LA_APP = { entrypoint: 'claude-desktop', version: '2.1.355' };
+const FRASE_EN_LA_APP = 'Seguí autónoma sola un rato.';
+
+test('T-1677a OwnerAway_FraseAMitadDeTurnoEnLaApp_PoneLaMarca @t-1677 — el adjunto en cola de la persona, sin turnOrigin', (t) => {
+  const L = lab(t);
+  const sesion = 'ses-app-en-turno';
+  const adjunto = { ...adjuntoEnTurno({ prompt: [{ text: FRASE_EN_LA_APP, type: 'text' }] }), ...EN_LA_APP };
+  assert.strictEqual(adjunto.turnOrigin, undefined);
+  enTurno(L.home, sesion, [adjunto, { type: 'queue-operation', operation: 'remove', content: FRASE_EN_LA_APP, reason: 'absorbed_mid_turn' }]);
+  const verificar = (frase) => AP.fraseTipeadaReciente({ casa: L.home, sesion, frase, ahora: T0 });
+  const r = OA.set({ estado: L.estado, quien: 'coordinadora', frase: FRASE_EN_LA_APP, ahora: T0, verificar });
+  assert.strictEqual(r.codigo, 0, r.motivo);
+  // la respuesta a la coordinadora se entrega como tipeada, y la presencia se confirma
+  assert.strictEqual(AP.respuestaEncolada(adjunto).typed, true);
+  const OP = require(path.join(RAIZ, 'scripts', 'lib', 'owner-presence.js'));
+  const conv = path.join(L.home, '.claude', 'projects', '-repo', `${sesion}.jsonl`);
+  assert.strictEqual(OP.mensajeDeLaPersona({ transcript: conv, huella: OP.sha(FRASE_EN_LA_APP), desde: T0 - 5 * 60000 }), 'si');
+});
+
+// 🔴 Falla con: que el adjunto en cola de la app cuente por venir sin `turnOrigin`, sin mirar quién lo escribió. Cada
+// clase de T-1835b, más las formas que anota la app para otra sesión y para un aviso, sigue sin poner la marca.
+test('T-1677b OwnerAway_TextoAjenoEnTurnoEnLaApp_NoPoneLaMarca @t-1677 — otra sesión, un aviso, un programa o una cita', (t) => {
+  const L = lab(t);
+  const F = FRASE_EN_TURNO;
+  const envuelto = `<cross-session-message from="uds:otra-sesion.sock" from-name="Otra-1">${F}</cross-session-message>`;
+  const casos = {
+    ...ajenosEnTurno(F),
+    'otra sesión, como la anota la app': adjuntoEnTurno({ origin: { kind: 'peer', from: 'uds:otra-sesion.sock', name: 'Otra-1', body: F, verifiedLocal: true },
+      humanTurn: undefined, isMeta: true }, envuelto),
+    'aviso de tarea, como lo anota la app': adjuntoEnTurno({ origin: { kind: 'task-notification', producer: 'session-task' }, commandMode: 'task-notification',
+      humanTurn: undefined }, `<task-notification>\n${F}\n</task-notification>`),
+    'la persona pega un mensaje de otra sesión': adjuntoEnTurno({}, envuelto),
+    'un programa que escribe en la cola sin turno humano': adjuntoEnTurno({ humanTurn: false }),
+    'renglón tipeado de la app sin turno humano': { type: 'user', origin: { kind: 'human' }, promptSource: 'sdk', message: { role: 'user', content: F } },
+  };
+  for (const [caso, renglon] of Object.entries(casos)) {
+    const sesion = `ses-app-ajeno-${Object.keys(casos).indexOf(caso)}`;
+    const enLaApp = { ...EN_LA_APP, ...renglon };
+    enTurno(L.home, sesion, [enLaApp]);
+    const r = OA.set({ estado: L.estado, quien: 'coordinadora', frase: F, ahora: T0, verificar: (frase) => AP.fraseTipeadaReciente({ casa: L.home, sesion, frase, ahora: T0 }) });
+    assert.strictEqual(r.codigo, 2, caso);
+    assert.match(r.motivo, /tipeado por la persona/, caso);
+    assert.ok(!OA.get({ estado: L.estado, ahora: T0 }).mark, `${caso}: sin marca`);
+    const q = AP.respuestaEncolada(enLaApp);
+    assert.ok(!q || q.typed === false, `${caso}: no se entrega como de la persona`);
+  }
 });

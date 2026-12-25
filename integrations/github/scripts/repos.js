@@ -111,7 +111,9 @@ function listar({ env, owners, kind, prefix = '', copias = new Set() }) {
 
 // ── el clon ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const gitRun = (args, opts = {}) => spawnSync('git', args, { encoding: 'utf8', windowsHide: true, ...opts });
+// git por la función única de la biblioteca que se le pasa: la de este árbol, o la de la raíz que da el núcleo
+const gitRunWith = (lib) => (args, opts = {}) => lib.spawnGit(null, args, { timeout: 'none', maxBuffer: 1024 * 1024, ...opts });
+const gitRun = (args, opts) => gitRunWith(require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')))(args, opts);
 /**
  * El entorno de un git con la cabecera por GIT_CONFIG_* (ni en los argumentos, que cualquier proceso ve, ni en el disco)
  * y sin seguir redirecciones, para que la credencial no salga del servidor.
@@ -283,8 +285,9 @@ function reposClone(args, ctx) {
   // conector puede vivir en otra carpeta)
   // la cabecera va en el entorno de cada git (GIT_CONFIG_*): ni en los argumentos, que cualquier proceso ve, ni en el
   // disco; y sin seguir redirecciones, para que no salga del servidor
-  const { idiomaFijo, conConfigDeGit } = require(path.join(ctx.root, 'scripts', 'lib', 'clean-git-env.js'));
-  const env = conConfigDeGit(idiomaFijo(ctx.env, { GIT_TERMINAL_PROMPT: '0' }),
+  const lib = require(path.join(ctx.root, 'scripts', 'lib', 'clean-git-env.js'));
+  const gitRun = gitRunWith(lib);
+  const env = lib.conConfigDeGit(lib.idiomaFijo(ctx.env, { GIT_TERMINAL_PROMPT: '0' }),
     { 'http.followRedirects': 'false', 'http.extraheader': header });
   const fallar = (r) => {
     fs.rmSync(args.dest, { recursive: true, force: true });

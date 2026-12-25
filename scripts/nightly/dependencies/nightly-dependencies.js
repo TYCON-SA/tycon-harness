@@ -61,20 +61,18 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 // El archivo de deuda con su nombre nuevo o el de antes lo sabe scripts/ci/legacy-files.js. Se carga SI ESTÁ, por su
-// ruta: los laboratorios copian este guion sin scripts/ci. Ahí lo resuelve la biblioteca de nombres con el mapa (los dos
-// nombres y el choque, igual); sin la biblioteca tampoco, vale el nombre nuevo solo, que es el de siempre afuera.
+// ruta: los laboratorios copian este guion sin scripts/ci. Ahí vale el nombre nuevo solo.
 const { resolveDebtFile, LegacyFilesError } = (() => {
   const f = path.join(__dirname, '..', '..', 'ci', 'legacy-files.js');
   if (fs.existsSync(f)) return require(f);
-  let lib = null;
-  try { lib = require('../../lib/legacy-names.js'); } catch { /* sin la biblioteca */ }
-  const resolve = (repo, nu, where) => {
-    const abs = lib ? lib.resolveFile(path.join(repo, nu), { root: repo, where }) : path.join(repo, nu);
-    return { name: path.relative(repo, abs), abs, exists: fs.existsSync(abs) };
+  const resolve = (repo, name) => {
+    const abs = path.join(repo, name);
+    return { name, abs, exists: fs.existsSync(abs) };
   };
-  return { resolveDebtFile: resolve, LegacyFilesError: lib ? lib.LegacyNamesError : class extends Error {} };
+  return { resolveDebtFile: resolve, LegacyFilesError: class extends Error {} };
 })();
 const { spawnSync } = require('child_process');
+const { spawnGit } = require('../../lib/clean-git-env.js');
 const cycle = require('../findings/cycle.js');
 const sources = require('../findings/sources.js');
 
@@ -206,7 +204,7 @@ function ubicarRepo(entrada, raiz) {
   }
 
   for (const c of candidatos) {
-    const r = spawnSync('git', ['-C', c, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10000 });
+    const r = spawnGit(c, ['remote', 'get-url', 'origin'], { timeout: 10000 });
     if (r.status !== 0) continue;
     // Las dos formas del mismo servidor: .../<proyecto>/_git/<repo> — con o sin _apis, con
     // dev.azure.com o con visualstudio.com, con credenciales adelante o sin ellas.
@@ -227,7 +225,7 @@ function ubicarRepoDeGithub(entrada, raiz, directo) {
     for (const h of hijos) if (h.isDirectory()) candidatos.push(path.join(base, h.name));
   }
   for (const c of candidatos) {
-    const r = spawnSync('git', ['-C', c, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10000 });
+    const r = spawnGit(c, ['remote', 'get-url', 'origin'], { timeout: 10000 });
     if (r.status !== 0) continue;
     const m = String(r.stdout || '').trim().match(/github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
     if (m && `${m[1]}/${m[2]}`.toLowerCase() === buscada) return { dir: c, reubicado: true };
@@ -376,7 +374,7 @@ function problemasDeExclusiones(cfg) {
  * agregaría claves. No se auditan: salen NO MEDIDO.
  */
 function carpetasConLockfile(dir, commit) {
-  const r = spawnSync('git', ['-C', dir, 'ls-tree', '-r', '-z', '--name-only', commit], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
+  const r = spawnGit(String(dir), ['ls-tree', '-r', '-z', '--name-only', commit], { maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
   if (r.status !== 0) return { ok: false, motivo: `git ls-tree falló: ${(r.stderr || (r.error && r.error.message) || '').trim().slice(0, 200)}` };
   const todas = [...new Set(String(r.stdout || '').split('\0').filter(Boolean)
     .filter((f) => path.posix.basename(f) === 'package-lock.json' && !f.split('/').includes('node_modules'))
@@ -478,7 +476,7 @@ function auditarTodo(todas, raiz, guion, hoy) {
  * y eso queda DICHO en el informe — "no pude traer lo último" y "lo traje" no son lo mismo.
  */
 function arbolPublicado(dir, rama = 'main') {
-  const git = (args, opts = {}) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 120000, ...opts });
+  const git = (args) => spawnGit(String(dir), args, { timeout: 120000 });
   if (git(['rev-parse', '--is-inside-work-tree']).status !== 0) return { ok: false, motivo: 'no es un repo git' };
   // 🔴 `git -C <subcarpeta>` resuelve la raíz del repo desde cualquier subcarpeta, y el árbol
   // temporal se arma desde esa raíz. Una `ruta` que apunta adentro de un repo
@@ -2188,8 +2186,6 @@ function main() {
 // un error. `main` acá es sincrónica y no deja manejadores abiertos, así que con `exitCode` el
 // proceso termina solo, cuando terminó de escribir.
 if (require.main === module) {
-  // Los nombres viejos (subcomandos y opciones en castellano) siguen andando hasta el retiro
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dependencies/nightly-dependencies.js', { exitCode: 2, prefix: 'error: ' });
   process.exitCode = main();
 }
 // Lo que sigue a `parseArgs` lo reusa `work-items.js`: la ficha se lee y se

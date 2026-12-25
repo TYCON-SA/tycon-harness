@@ -69,7 +69,7 @@ const zlib = require('zlib');
 // lo más que se descomprime de un hilo: baja del buzón, y un .gz de unos KB puede abrirse a GB; lo que pasa el tope
 // sale ilegible (ERR_BUFFER_TOO_LARGE), nunca leído a medias
 const TOPE_HILO = 512 * 1024 * 1024;
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const VERSION = 1;
 const TOPE_PARTE = 200000;
@@ -104,7 +104,7 @@ try { ({ nombreDeRepo: nombreDeRepoAzure, resolverRemoto } = require('../lib/har
 function git(dir, args, ok) {
   // `--literal-pathspecs`: una ruta con `[`, `*` o `?` (las rutas dinámicas de Next.js, por ejemplo) es un
   // NOMBRE, no un patrón — sin esto, el parche de un archivo se traería el de otros.
-  const r = spawnSync('git', ['-C', dir, '--literal-pathspecs', ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 });
+  const r = spawnGit(String(dir), ['--literal-pathspecs', ...args], { maxBuffer: MAX_BUFFER, timeout: 60000 });
   if (r.error) return { error: r.error.code === 'ENOENT' ? 'git no está instalado en esta máquina' : `git no se pudo ejecutar (${r.error.code || r.error.message})` };
   if (r.status !== 0 && !(ok || []).includes(r.status)) return { error: `git ${args[0]} salió ${r.status}: ${String(r.stderr || '').trim().split('\n')[0] || 'sin detalle'}`, status: r.status };
   return { out: r.stdout, status: r.status };
@@ -169,36 +169,6 @@ function leerJsonl(f) {
   try {
     return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   } catch { return []; }
-}
-
-/**
- * Las carpetas de las escrituras por consola: `console-writes/` y, mientras dure el renombre, la
- * de su nombre viejo, que sale del mapa. Una sesión abierta con el código anterior sigue anotando en la vieja, y la
- * migración copia la vieja UNA vez: leer sólo la nueva perdería lo que esa sesión anote después. Sin el mapa (copia
- * pública), sólo la nueva.
- */
-function carpetasDeConsola(estadoDir) {
-  const out = [path.join(estadoDir, 'console-writes')];
-  try {
-    const lib = require('../lib/legacy-names.js');
-    const vieja = lib.oldPathOf(path.join(stateDirOf(os.homedir()), 'console-writes'));
-    if (vieja) out.push(path.join(estadoDir, path.basename(vieja)));
-  } catch { /* sin la biblioteca o sin el mapa: sólo la nueva */ }
-  return out;
-}
-/** Las líneas de `<carpeta>/<archivo>` de todas las carpetas, sin repetir (la migración copia las mismas líneas). */
-function leerUnion(dirs, archivo) {
-  const vistas = new Set();
-  const out = [];
-  for (const d of dirs) {
-    for (const e of leerJsonl(path.join(d, archivo))) {
-      const k = JSON.stringify(e);
-      if (vistas.has(k)) continue;
-      vistas.add(k);
-      out.push(e);
-    }
-  }
-  return out;
 }
 
 function enVentana(ts, v) { const t = Date.parse(ts || ''); return Number.isFinite(t) && t >= v.desde && t <= v.hasta; }
@@ -330,7 +300,7 @@ function commitsDeLaCorrida(top, v) {
   }
   const commits = [];
   for (const h of shas) {
-    const anc = spawnSync('git', ['-C', top, 'merge-base', '--is-ancestor', h, 'HEAD'], { windowsHide: true, stdio: 'ignore' });
+    const anc = spawnGit(top, ['merge-base', '--is-ancestor', h, 'HEAD'], { timeout: 'none' });
     let alcanzable = anc.status === 0;
     // Cualquier otro final (error del binario, objeto ilegible) también pregunta por las ramas: dar por
     // «no alcanzable» un fallo de git sería perder un commit de la corrida sin decirlo.
@@ -511,7 +481,7 @@ function armar({ volcado, estado }) {
   const finRaw = Date.parse(d.archivedAt || '');
   const v = { desde: ini - MARGEN_MS, hasta: (Number.isFinite(finRaw) ? finRaw : Date.now()) + MARGEN_MS };
   const ventana = { desde: new Date(v.desde).toISOString(), hasta: new Date(v.hasta).toISOString() };
-  const hayGit = spawnSync('git', ['--version'], { windowsHide: true, stdio: 'ignore' });
+  const hayGit = spawnGit(null, ['--version'], { timeout: 'none' });
   if (hayGit.error) return noMedido(`git no está en esta máquina (${hayGit.error.code || hayGit.error.message}): no se puede mirar el cambio`, { ventana });
 
   const cache = new Map();
@@ -529,27 +499,25 @@ function armar({ volcado, estado }) {
   for (const f of Array.isArray(m.filesTouched) ? m.filesTouched : []) if (path.isAbsolute(String(f))) sumar(raizDe(f, cache), 'herramientas', false);
   const sid = String(m.sessionId || '');
   const estadoDir = estado || path.join(stateDirOf(os.homedir()));
-  const consola = carpetasDeConsola(estadoDir);
+  const eventos = path.join(estadoDir, 'file-events');
+  const consola = path.join(estadoDir, 'console-writes');
   if (sid) {
-    for (const e of leerJsonl(path.join(estadoDir, 'file-events', `${sid}.jsonl`))) if (e.path && enVentana(e.ts, v)) sumar(raizDe(e.path, cache), 'herramientas', false);
-    for (const e of leerUnion(consola, `${sid}.jsonl`)) if (e.path && enVentana(e.ts, v)) sumar(raizDe(e.path, cache), 'consola', false);
+    for (const e of leerJsonl(path.join(eventos, `${sid}.jsonl`))) if (e.path && enVentana(e.ts, v)) sumar(raizDe(e.path, cache), 'herramientas', false);
+    for (const e of leerJsonl(path.join(consola, `${sid}.jsonl`))) if (e.path && enVentana(e.ts, v)) sumar(raizDe(e.path, cache), 'consola', false);
   }
 
   // Otras sesiones que escribieron en estas copias dentro de la ventana. Sin sesión propia no se puede
   // distinguir la de la corrida de las demás: se declara y no se cuenta (contarlas daría un aviso falso).
   const otras = new Map();
   const otrasMotivo = sid ? null : 'el registro no trae sesión: no se puede saber si otra sesión escribió en esta copia';
-  for (const dirs of [[path.join(estadoDir, 'file-events')], consola]) {
-    const fs2 = new Set();
-    for (const dir of dirs) {
-      try { for (const x of fs.readdirSync(dir)) if (x.endsWith('.jsonl')) fs2.add(x); } catch { /* sin carpeta */ }
-    }
-    for (const f of fs2) {
+  for (const dir of [eventos, consola]) {
+    let archivos = [];
+    try { archivos = fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl')); } catch { /* sin carpeta */ }
+    for (const f of archivos) {
       const otraSid = f.replace(/\.jsonl$/, '');
       if (otraSid === sid) continue;
-      const recientes = dirs.filter((dir) => { try { return fs.statSync(path.join(dir, f)).mtimeMs >= v.desde; } catch { return false; } });
-      if (!recientes.length) continue;
-      for (const e of leerUnion(recientes, f)) {
+      try { if (!(fs.statSync(path.join(dir, f)).mtimeMs >= v.desde)) continue; } catch { continue; }
+      for (const e of leerJsonl(path.join(dir, f))) {
         if (!e.path || !enVentana(e.ts, v)) continue;
         for (const top of repos.keys()) if (adentro(top, e.path)) { const s = otras.get(top) || new Set(); s.add(otraSid); otras.set(top, s); }
       }
@@ -662,6 +630,5 @@ function main(argv) {
 module.exports = { armar, numstat, rutaDeSalida, atribuir, ventanasDelHilo, CREA_COMMIT, TOPE_PARTE, TOPE_CORRIDA };
 
 if (require.main === module) {
-  require('../lib/legacy-names.js').aliasArgv('scripts/metrics/run-change.js', { exitCode: 2, prefix: 'cambio-de-corrida: ' });
   process.exit(main(process.argv.slice(2)));
 }

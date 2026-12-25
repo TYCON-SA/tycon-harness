@@ -309,7 +309,7 @@ test('Effects_DeclaredList_MatchesInstallerBlocksPiecesAndLaunches', async (t) =
 
   await t.test('el detector de lanzamientos ve los del instalador real (no está ciego)', () => {
     const launches = backgroundLaunches(read(ROOT, INSTALLER));
-    assert.ok(launches.length >= 5, `leí ${launches.length} lanzamientos de fondo en ${INSTALLER}: el instalador tiene cinco`);
+    assert.ok(launches.length >= 4, `leí ${launches.length} lanzamientos de fondo en ${INSTALLER}: el instalador tiene cuatro`);
     const batch = launches.find((l) => l.text.includes('thread-rescue.log'));
     assert.ok(batch, 'la tanda del rescate (un nohup de varios renglones) se lee entera');
     assert.ok(stepsOf(batch).length >= 4, `la tanda del rescate corre al menos cuatro pasos y leí ${stepsOf(batch).length}`);
@@ -375,8 +375,8 @@ test('Effects_Check_CatchesMissingStaleAndUndeclaredLaunch', () => {
   const strayStore = crossProblems(ROOT, withChange('SessionStart:@tcg:bench-notice.js', { stores: `somewhere-new/ en ${LOOSE_PHRASE}` }));
   assert.ok(strayStore.some((m) => m.includes('somewhere-new') && m.includes('uninstall')), `una carpeta que uninstall no nombra tenía que dar rojo: ${strayStore.join(' · ') || '(ninguno)'}`);
   // `windows` de una tarea del instalador
-  const wrongTask = crossProblems(ROOT, withChange('task:ado-projects-refresh', { windows: false }));
-  assert.ok(wrongTask.some((m) => m.startsWith('task:ado-projects-refresh: windows dice false')), `una tarea que el .ps1 corre marcada windows:false tenía que dar rojo: ${wrongTask.join(' · ') || '(ninguno)'}`);
+  const wrongTask = crossProblems(ROOT, withChange('task:upload-runs', { windows: false }));
+  assert.ok(wrongTask.some((m) => m.startsWith('task:upload-runs: windows dice false')), `una tarea que el .ps1 corre marcada windows:false tenía que dar rojo: ${wrongTask.join(' · ') || '(ninguno)'}`);
   // una exclusión nueva en la lista de piezas, sin mirar
   const tree = toyTree();
   try {
@@ -583,9 +583,9 @@ test('2.57 · Effects_CadaPiezaTraeSuIngles @story-2.57 @ac-2', () => {
     const conFrase = typeof e.switch === 'string' && e.switch.trim() !== variableDe(e.switch);
     assert.strictEqual('switch' in e.en, conFrase, `${name}: en.switch va sólo cuando el interruptor trae una frase («${e.switch}»)`);
   }
-  // las que llevan frase (dos, más las nueve entradas de los cuatro avisos que nacen apagados), con la misma variable adelante
+  // las que llevan frase (dos, más las seis entradas del aviso que nace apagado), con la misma variable adelante
   const conFrase = doc.effects.filter((e) => e.en.switch);
-  assert.strictEqual(conFrase.length, 11, `las piezas con frase en el interruptor: ${conFrase.map((e) => e.id).join(', ')}`);
+  assert.strictEqual(conFrase.length, 8, `las piezas con frase en el interruptor: ${conFrase.map((e) => e.id).join(', ')}`);
   for (const e of conFrase) assert.strictEqual(variableDe(e.en.switch), variableDe(e.switch), `${e.id}: la misma variable`);
   // la validación mira la forma de `en` cuando está; una pieza sin `en` no es un problema de la validación
   const sample = doc.effects.find((e) => e.id === 'SessionStart:@tcg:session-collision-guard.js');

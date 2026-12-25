@@ -32,7 +32,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { isInside } = require('./path-resolver.js');
+const { gitOut, isInside, runGit } = require('./path-resolver.js');
 
 const RM = require('./run-mode.js');
 
@@ -179,14 +179,14 @@ function escribirResultados(file, j) {
 
 /** El `git status --porcelain` entero del repo, renglón por renglón, sin lo que está debajo de `fuera`; null si git falla. */
 function estadoDelRepo(repo, fuera) {
-  const r = spawnSync('git', ['-C', repo, 'status', '--porcelain=v1', '-z', '-uall'], { encoding: 'utf8', windowsHide: true, env: sinGit(), maxBuffer: 64 * 1024 * 1024 });
+  const r = runGit(String(repo), ['status', '--porcelain=v1', '-z', '-uall'], { env: sinGit(), timeout: 'none', maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) return null;
   const raiz = (() => {
-    const t = spawnSync('git', ['-C', repo, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true, env: sinGit() });
-    return t.status === 0 ? real(t.stdout.trim()) : real(repo);
+    const t = gitOut(String(repo), ['rev-parse', '--show-toplevel'], { env: sinGit(), timeout: 'none' });
+    return t !== null ? real(t) : real(repo);
   })();
   const excluidos = fuera.filter(Boolean).map((f) => real(f));
-  const partes = r.stdout.split('\0');
+  const partes = r.raw.split('\0');
   const out = [];
   for (let i = 0; i < partes.length; i++) {
     const l = partes[i];
@@ -206,8 +206,7 @@ const rutaDe = (l) => l.slice(3);
 
 /** El commit de `HEAD` del repo, o null: una acción que guarda un commit deja el `git status` igual y mueve la rama. */
 function cabezaDe(repo) {
-  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '-q', 'HEAD'], { encoding: 'utf8', windowsHide: true, env: sinGit() });
-  return r.status === 0 ? r.stdout.trim() : null;
+  return gitOut(String(repo), ['rev-parse', '--verify', '-q', 'HEAD'], { env: sinGit(), timeout: 'none' });
 }
 
 // `TYCON_HARNESS_DIR`, `TYCON_REPO_DIR` y `TYCON_PACK_DIR` (con `$` o sin él) se reemplazan sólo como palabra entera o al
@@ -394,8 +393,7 @@ function lugarDe(marker) {
 
 function ramaDe(repo) {
   if (!repo) return null;
-  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', windowsHide: true, env: sinGit() });
-  return r.status === 0 ? r.stdout.trim() : null;
+  return gitOut(String(repo), ['rev-parse', '--abbrev-ref', 'HEAD'], { env: sinGit(), timeout: 'none' });
 }
 
 /** La sesión de la corrida, como la resuelve el pipeline (Claude Code o Codex); la del marcador, si no se sabe. */

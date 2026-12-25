@@ -109,6 +109,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { spawnGit, idiomaFijo } = require('../lib/clean-git-env.js');
 
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const FS = require(path.join(__dirname, '..', 'lib', 'free-slots.js'));
@@ -122,7 +123,7 @@ const { coordinatorReading, coordinatorGone, coordinatorAtStart } = require(path
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 const workSlots = require('./work-slots.js');
 const signatureList = require(path.join(__dirname, '..', 'lib', 'signature-list.js'));
-const delegationRouting = require(path.join(__dirname, '..', 'lib', 'delegation-routing.js'));
+const delegationRouting = require(path.join(__dirname, '..', 'lib', 'who-signs.js')).delegacion.desvio();
 // lo que espera la revisión de la persona: el segundo tope (8.326)
 const RL = require(path.join(__dirname, '..', 'lib', 'review-load.js'));
 const { sessionNames } = tyconConfig;
@@ -1371,6 +1372,9 @@ function status(opts = {}) {
   const now = opts.now == null ? Date.now() : Number(opts.now);
   const problems = [];
   const sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), problems, opts.noTranscripts ? null : path.join(claudeDir(home), 'projects'));
+  // sin la carpeta de las sesiones no se contó ninguna: `capCheck` no sabe si hay lugar. Un archivo suelto sí se sabe
+  let sessionsUnread = null;
+  try { fs.readdirSync(path.join(claudeDir(home), 'sessions')); } catch (e) { if (e.code !== 'ENOENT') sessionsUnread = `la carpeta de las sesiones (${e.code || e.message})`; }
   const markers = markersBySid(home, problems);
   const nameOf = (sid) => { const s = sessions.get(sid); return (s && s.name && label(s.name)) || label(String(sid).slice(0, 8)); };
   const working = [];
@@ -1386,7 +1390,10 @@ function status(opts = {}) {
   const turnProblems = [];
   const suites = suiteHolders(home, now, turnProblems);
   problems.push(...turnProblems);
-  const opened = recentOpened(home, now, problems);
+  // el registro de aperturas también cuenta: roto, las recién abiertas no se cuentan y anotar otra lo pisaría
+  const openedProblems = [];
+  const opened = recentOpened(home, now, openedProblems);
+  problems.push(...openedProblems);
   const justOpened = new Set(opened.map((o) => o.name));
   const alive = new Set();
   const aliveSids = new Set();
@@ -1412,10 +1419,11 @@ function status(opts = {}) {
     try {
       const since = suiteWaitSince(home, sid, runningHeavy);
       if (since != null) {
-        const row = { session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)) };
+        const held = require('./heavy-turn.js').readWait(home, sid, now, { keep: true });
+        // qué espera lo dice su pedido en la fila: con eso se sabe si es un pase (una nota que lo nombra no es `isTurnWait`)
+        const row = { session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)), ...(held && held.what ? { what: label(held.what, 80) } : {}) };
         // la nota de turno repetida no renueva su hora: la espera que `take` volvió a anotar dice que pidió de nuevo, y
         // con eso vuelve a la fila después de un «arrancá» vencido (turnQueue). No sale en --json
-        const held = require('./heavy-turn.js').readWait(home, sid, now, { keep: true });
         if (held && held.at > since) Object.defineProperty(row, 'noted', { value: held.at });
         suiteWaiting.push(row);
       }
@@ -1670,11 +1678,14 @@ function status(opts = {}) {
     retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts), orphans: orphansOf(opts),
     suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, passLong, gates, turnReserve, turnGrant, turnGrants,
     signatures, plansWaiting: planWaits, pendingDesignation,
-    unnamed, problems,
+    // sin la configuración entera el tope es el de fábrica, sin la carpeta de las sesiones no se contó ninguna y sin el
+    // registro de aperturas no se cuentan las recién abiertas: en los tres casos `capCheck` no sabe si hay lugar
+    unnamed, problems, countProblem: r.problem ? `el tope de sesiones (${label(r.problem, 160)})` : sessionsUnread || (openedProblems.length ? `el registro de aperturas (${label(openedProblems[0], 160)})` : null),
   };
 }
 
-const ORIGIN = { perfil: 'del perfil del equipo', maquina: 'de esta máquina', env: 'de una variable', 'sin-valor': 'de fábrica', auto: 'según la memoria de esta máquina' };
+// de dónde salió un tope, en palabras, y qué hacen `open` y el freno de sesiones con la cuenta del tope (`capCheck`)
+const { ORIGIN, unreadVerdict, reviewVerdict, maybeTaken } = require(path.join(__dirname, '..', 'lib', 'session-cap-verdict.js'));
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '?' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 const backgroundStalledLine = (b) => `${b.session} espera una tarea de fondo sin actividad hace ${b.minutes} min`;
@@ -1687,34 +1698,13 @@ const reserveText = (r) => (r.inForce
   ? `«${r.what}» de ${reserveWho(r)}, desde las ${hhmm(r.at)} (vence a las ${hhmm(r.venceAt)})`
   : `«${r.what}» de ${reserveWho(r)} venció ${r.vencio === 'tiempo' ? `a las ${hhmm(r.venceAt)}` : 'porque su sesión se cerró'} sin soltarse: el turno no se da solo hasta que la sueltes (heavy-turn.js release --reserve) o la renueves`);
 
-/**
- * La fila del turno, en orden: las que esperan y no trabajaron después de anotarse, sin `sid` (la coordinadora), de la más
- * vieja a la más nueva (la usan el aviso y owner-wait). La que dejó vencer su «arrancá» sin tomarlo sale de la fila: si
- * no, con ella sola el turno se le vuelve a dar en cada vuelta sin que corra nada (T-1044). Vuelve a entrar cuando
- * se anota de nuevo después de ese «arrancá» (otra espera, u otro `take` frenado).
- */
-function turnQueue(s, sid, grant) {
-  const pr = s.priorities || {};
-  let queue = (s.suiteWaiting || []).filter((x) => x.sid !== sid && !x.worked).sort((a, b) => a.since - b.since);
-  // con prioridad: las que esperan su pase entran a la fila, con el turno por reserva, y las de prioridad van
-  // primero, por la hora de su elección; las demás quedan en el orden de su espera
-  for (const p of s.passWaiting || []) {
-    const v = pr[p.sid];
-    if (p.sid !== sid && v && v.prioridad && !priorityPassCeded(p, s.now) && !queue.some((q) => q.sid === p.sid)) queue.push({ ...p, since: v.desde, worked: false, what: 'pase adversarial', pass: true });
-  }
-  if (Object.keys(pr).length) queue = WPL().order(queue, (x) => pr[x.sid]);
-  // cada sesión con su «arrancá» (T-1183): la lista del estado, o el que pasa quien llama
-  const HT = require('./heavy-turn.js');
-  const lapsed = (Array.isArray(s.turnGrants) ? s.turnGrants : grant ? [grant] : []).filter((g) => HT.grantLapsedUntaken(g));
-  if (lapsed.length) {
-    queue = queue.filter((x) => !lapsed.some((g) => HT.grantRelation(g, x.sid) === 'for' && Number.isFinite(x.since) && Math.max(x.since, x.noted || 0) <= g.at));
-  }
-  return queue;
-}
+// la fila del turno y cuándo una sesión con prioridad cede viven en heavy-turn.js, que se carga al usarlas
+const turnQueue = (...a) => require('./heavy-turn.js').turnQueue(...a);
+const priorityPassCeded = (...a) => require('./heavy-turn.js').priorityPassCeded(...a);
 
 /**
  * La sesión con prioridad que va primero en la fila del turno (la misma fila que usan el aviso y owner-wait), o null:
- * `{ sid, session, nombre, desde, what, pass }`. La piden `grant` y `reserve` de heavy-turn.js para negar el turno a otra.
+ * `{ sid, session, nombre, desde, what, pass }`. La pide `reserve` de heavy-turn.js para negar el turno a otra.
  * Sin fichas de prioridad no arma el estado.
  */
 function priorityHead(opts = {}) {
@@ -1728,21 +1718,6 @@ function priorityHead(opts = {}) {
   const head = turnQueue(s, null, s.turnGrant)[0];
   if (!head || !(pr[head.sid] && pr[head.sid].prioridad)) return null;
   return { sid: head.sid, session: head.session, nombre: pr[head.sid].nombre, desde: pr[head.sid].desde, what: head.what || null, pass: Boolean(head.pass) };
-}
-
-/**
- * Una sesión con prioridad que debe su pase y lleva una hora quieta cede el turno pesado, como las otras esperas que vencen
- * a la hora: si no, frenaría todo lo pesado hasta que su elección cumpla 12 horas. La prioridad no se borra: cuando
- * vuelve a moverse sale de esta espera, y al quedar quieta otra vez entra con la hora de su elección, primera en la fila.
- * Sin la hora en que quedó quieta, no cede.
- */
-const PRIORITY_PASS_QUIET_MS = 60 * 60000;
-function priorityPassCeded(p, now) {
-  const n = now == null ? Date.now() : Number(now);
-  if (p.ceded) return true;
-  if (p.turnBusy) return false;
-  const desde = Math.max(Number.isFinite(p.quietSince) ? p.quietSince : NaN, Number.isFinite(p.busySeenAt) ? p.busySeenAt : -Infinity);
-  return Number.isFinite(desde) && n - desde >= PRIORITY_PASS_QUIET_MS;
 }
 
 /**
@@ -2572,22 +2547,19 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
   const libre = turnIsFree({ home, env: opts.env || process.env, now, s, pase });
   // con sólo ejecuciones grandes corriendo, el segundo lugar (T-2192): un pase no va al lado, y sigue esperando
   const segundo = !libre && !pase && secondPlaceOpen(home, now, s);
-  // la que tiene el turno de sesión no espera el «arrancá»: grant se lo niega, y taparía a las de atrás
-  const anchas = new Set((s.turnGrants || []).filter((g) => g && g.inForce && g.wide).map((g) => g.to));
-  let queue = libre || segundo ? turnQueue(s, me, s.turnGrant).filter((x) => !anchas.has(x.sid)) : [];
-  const w = queue.length ? HT.readWait(home, queue[0].sid, now, { keep: true }) : null;
-  if (segundo && queue.length && (queue[0].pass || PARA_UN_PASE.test(String((w && w.what) || queue[0].what || '')))) queue = [];
+  let queue = libre || segundo ? HT.giveQueue(s, me) : [];
+  if (segundo && queue.length && (queue[0].pass || PARA_UN_PASE.test(String(queue[0].what || '')))) queue = [];
   if (queue.length) {
     const first = queue[0];
     const env = { ...(opts.env || process.env), CLAUDE_CODE_SESSION_ID: me };
-    // la que espera su pase con prioridad no tiene nota de espera: lo que espera lo dice la fila. La cabeza con prioridad
-    // ya está calculada (es la primera): grant y reserve no vuelven a armar el estado
+    // la cabeza con prioridad ya está calculada (es la primera) y el estado ya está armado: grant y reserve no lo vuelven a
+    // armar
     const fp = (s.priorities || {})[first.sid];
     const head = fp && fp.prioridad ? { sid: first.sid, session: first.session, nombre: fp.nombre, desde: fp.desde } : null;
     // el segundo lugar va sólo con el «arrancá», nunca una reserva
     const r = segundo
-      ? { ...HT.grant({ home, env, arnes: opts.arnes, to: first.sid, now, priorityHead: head, auto: true, readMemory: opts.readMemory, load: opts.readLoad }), como: 'arranca' }
-      : HT.giveTurn({ home, env, arnes: opts.arnes, to: first.sid, what: (w && w.what) || first.what, now, priorityHead: head });
+      ? { ...HT.grant({ home, env, arnes: opts.arnes, to: first.sid, now, turnStatus: s, auto: true, readMemory: opts.readMemory, load: opts.readLoad }), como: 'arranca' }
+      : HT.giveTurn({ home, env, arnes: opts.arnes, to: first.sid, what: first.what, now, priorityHead: head, turnStatus: s });
     const clave = `${first.sid}@${first.since}`;
     if (r.ok) {
       a.turnoFallido = null;
@@ -4821,37 +4793,20 @@ function occupied(s, home) {
 
 /**
  * El tope, como lo cuentan `open` y el freno de sesiones (scripts/hooks/session-cap-guard.js): `{ atCap, working, cap,
- * problems }`. Lee las conversaciones, como `open`. Con `problems` no vacío el conteo no es confiable: cada uno decide.
+ * problems, countProblem }`. Lee las conversaciones, como `open`. Con `problems` no vacío el conteo puede quedar corto:
+ * `open` y el freno deciden con `unreadVerdict`.
  */
 function capCheck(opts = {}) {
   const s = status(opts);
   const used = occupied(s, opts.home || require('os').homedir());
   const atCap = used.count >= s.cap.value;
-  const out = { atCap, working: s.working, used: used.count, cap: s.cap, problems: s.problems, review: null, atReviewCap: false };
+  const out = { atCap, working: s.working, used: used.count, cap: s.cap, problems: s.problems, countProblem: s.countProblem || null, review: null, atReviewCap: false };
   // la cuenta de lo que espera revisión, de nuevo (nunca la foto) y sólo si el tope de sesiones deja abrir. Sus problemas
   // quedan en `review.problems`: no poder contarla nunca impide abrir
-  if (s.problems.length || atCap) return out;
+  if (atCap || out.countProblem) return out;
   out.review = opts.reviewLoad ? opts.reviewLoad() : RL.reviewLoadSync({ home: opts.home, env: opts.env || process.env });
   out.atReviewCap = RL.enElTope(out.review);
   return out;
-}
-
-/**
- * Qué hace `open` (y el freno de sesiones) con la cuenta de lo que espera revisión: `{ niega, nota }`. En el tope, en
- * freno niega con la línea; en aviso abre, con la línea y su renglón en `gates.log`. Debajo del tope, en freno, la nota
- * dice lo que no se pudo mirar: lo no medido no frena.
- */
-function reviewVerdict(c, { home, donde }) {
-  const r = c && c.review;
-  if (!r) return { niega: null, nota: null };
-  const linea = RL.lineaDeRevision(r, { origen: ORIGIN[r.tope.origin] || r.tope.origin });
-  if (c.atReviewCap) {
-    if (RL.MODO_TOPE_DE_REVISION === 'block') return { niega: `${linea}: no la abrí. Antes de abrir otra, cerrá o guardá algo`, nota: null };
-    try { RL.anotarAviso(stateDir(home), r, donde); } catch (_) { /* el renglón es para medir: sin él, la sesión se abre igual */ }
-    return { niega: null, nota: `Aviso: ${linea}; antes de abrir otra, cerrá o guardá algo.` };
-  }
-  const falta = RL.noMedidoEnPalabras(r);
-  return { niega: null, nota: falta && RL.MODO_TOPE_DE_REVISION === 'block' ? `Lo que espera revisión no llega al tope con lo contado (${falta}).` : null };
 }
 
 /** Anota una sesión recién abierta en `opened.json`, para que cuente hasta que escriba su archivo. Tira si no puede. */
@@ -4918,14 +4873,16 @@ function withJobStart(home, s) {
  */
 function pruneLaunched({ home, now, drop = null, sessions = null }) {
   const list = readLaunched(home);
-  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null)).values()].filter((s) => s.alive).map((s) => withJobStart(home, s));
+  const sinLeer = [];
+  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), sinLeer, null)).values()].filter((s) => s.alive).map((s) => withJobStart(home, s));
   const dropped = (r) => drop !== null && typeof r.name === 'string' && r.name === drop;
   // una viva con su nombre y su archivo de trabajo ilegible puede ser la relanzada de ese renglón: se guarda, ante la duda
   const quizas = (r, s) => s.jobUnreadable && typeof r.name === 'string' && listedName(r.name) === s.name;
   // la que cayó también lo guarda mientras el registro de fondo la nombra, para que el freno del cierre la vea (T-2191);
-  // sin poder leer las caídas (null) no se poda ningún renglón viejo
+  // sin poder leer las caídas (null) o alguna sesión (`sinLeer`: puede ser la viva de un renglón viejo, y open le
+  // repetiría el nombre) no se poda ningún renglón viejo; quien pasa `sessions` ya las leyó todas
   const caidas = (() => { try { return retiredLib().fallenJobs({ home, now }); } catch { return null; } })();
-  const cayo = (r) => caidas === null || (typeof r.name === 'string' && r.cwd && caidas.some((j) => listedName(j.name) === listedName(r.name) && realDir(j.cwd) === realDir(r.cwd)));
+  const cayo = (r) => caidas === null || sinLeer.length > 0 || (typeof r.name === 'string' && r.cwd && caidas.some((j) => listedName(j.name) === listedName(r.name) && realDir(j.cwd) === realDir(r.cwd)));
   const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s) || quizas(r, s)) || cayo(r)));
   if (keep.length !== list.length) writeJson(launchedFile(home), keep);
   return keep;
@@ -5126,7 +5083,7 @@ function withOpenLock(home, waitMs, fn) {
 // Los nombres que ya tienen rama `wt/<nombre>` en el repo: con un nombre de la lista y sin --branch, la sesión nueva
 // arrancaría sobre la rama del trabajo anterior con ese nombre. `{ names }` o `{ problem }`.
 function wtBranchNames(repo) {
-  const r = spawnSync('git', ['-C', repo, 'for-each-ref', '--format=%(refname)', 'refs/heads/wt/'], { encoding: 'utf8', windowsHide: true });
+  const r = spawnGit(String(repo), ['for-each-ref', '--format=%(refname)', 'refs/heads/wt/'], { timeout: 'none', maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return { problem: oneLine((r.stderr || '').split('\n')[0] || (r.error && r.error.code) || `git salió con código ${r.status}`) };
   return { names: r.stdout.split('\n').map((l) => l.trim().replace(/^refs\/heads\/wt\//, '')).filter(Boolean) };
 }
@@ -5270,10 +5227,14 @@ function openNow(opts) {
   if (isCodex(env) && !opts.launcher) return no('Codex no tiene cómo abrir una sesión de fondo: esa sesión la abre el dueño.');
   if (!auto && !NAME_RE.test(String(name))) return no('El nombre de la sesión va con letras, números, guion o guion bajo, sin espacios: no la abrí.');
   const s = capCheck({ ...opts, home, env, now });
-  // Sin leer todo no se sabe el tope ni qué nombres están tomados: no se abre a ciegas.
-  if (s.problems.length) return no(`No pude leer todo el estado de la máquina (${s.problems[0]}): no la abrí.`);
-  const live = [...sessionsBySid(path.join(claudeDir(home), 'sessions'), [], path.join(claudeDir(home), 'projects')).entries()].map(([sid, x]) => ({ ...x, sid })).filter((x) => x.alive);
+  // Sin el tope no se abre a ciegas. Lo demás que no se leyó no frena: va como aviso (los nombres se miran abajo)
+  const sinLeer = unreadVerdict(s);
+  if (sinLeer.niega) return no(`${sinLeer.niega}: no la abrí.`);
+  const leidas = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], path.join(claudeDir(home), 'projects'));
+  const live = [...leidas.entries()].map(([sid, x]) => ({ ...x, sid })).filter((x) => x.alive);
   const taken = new Set(live.filter((x) => x.name).map((x) => x.name));
+  let quizasTomado = new Set();
+  try { if (s.problems.length) quizasTomado = maybeTaken({ rows: readLaunched(home), sessions: [...leidas.values()].map((x) => withJobStart(home, x)), matches: launchedMatches, listed: listedName }); } catch (e) { return no(`No pude leer ${label(s.problems[0], 160)} ni el registro de las lanzadas (${label(e.message, 160)}): no sé qué nombres están tomados, no la abrí.`); }
   const openedProblems = [];
   for (const o of recentOpened(home, now, openedProblems)) taken.add(o.name);
   if (openedProblems.length) return no(`No pude saber qué sesiones se abrieron recién (${openedProblems[0]}): no la abrí.`);
@@ -5293,12 +5254,13 @@ function openNow(opts) {
       const main = mainOf(opts.repo);
       if (main) for (const n of names) if (fs.existsSync(`${main}--wt-${n}`)) taken.add(n);
     }
-    name = sessionNames.nextFree(names, taken);
+    name = sessionNames.nextFree(names, new Set([...taken, ...quizasTomado]));
     if (!name) return no('No quedó ningún nombre libre en la lista de esta máquina (coordination.session_names): no la abrí.');
     if (!NAME_RE.test(String(name))) return no(`«${name}», de coordination.session_names, no es un nombre de sesión (letras, números, guion o guion bajo, sin espacios): no la abrí.`);
   }
   // los nombres de las sesiones vivas llegan recortados: uno largo se compara recortado igual
   if (taken.has(name) || taken.has(listedName(name))) return no(`«${name}» ya lo usa otra sesión viva: no la abrí.`);
+  if (quizasTomado.has(listedName(name))) return no(`«${name}» puede estar tomado: lo abrió la coordinadora y no pude leer ${label(s.problems[0], 160)}, así que no sé si terminó. No la abrí: probá con otro nombre.`);
   if (!oneLine(task)) return no('Falta el encargo de la sesión: no la abrí.');
   // una tarea con prioridad que espera sesión va primero: en el tope no se corta a nadie, se dice
   const prioProblems = [];
@@ -5324,7 +5286,7 @@ function openNow(opts) {
   if (rev.niega) return no(rev.niega);
   const reclamo = awayClaimNotice(task);
   const conNota = (r) => {
-    const extra = [rev.nota, reclamo, huerfanas].filter(Boolean).join(' ');
+    const extra = [rev.nota, sinLeer.aviso, reclamo, huerfanas].filter(Boolean).join(' ');
     return extra ? { ...r, message: `${r.message} ${extra}` } : r;
   };
   if (cwd && opts.repo) return no('Va o la carpeta o el repo, no los dos: no la abrí.');
@@ -5411,7 +5373,7 @@ function openNow(opts) {
     }
     if (slot) {
       workSlots.release({ home, env, slot: slot.path, owner: { name } });
-      if (slot.created) spawnSync('git', ['-C', slot.path, 'branch', '-d', slot.branch], { encoding: 'utf8', windowsHide: true });
+      if (slot.created) spawnGit(slot.path, ['branch', '-d', slot.branch], { timeout: 'none' });
     }
     // con una copia, el mensaje dice si se pudo borrar: nunca «la borré» sin haberlo comprobado
     return no(copy ? `${message} ${removedNote(copy)}` : message);
@@ -5537,7 +5499,7 @@ function dropModeTask(opts = {}) {
 // La salida tal cual: una ruta de `-z` no se recorta.
 function gitRaw(dir, args) {
   // la carpeta la dice el archivo de la sesión: su configuración no corre un programa por acá
-  const r = spawnSync('git', ['-C', dir, '-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', ...args], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true, env: require('../lib/clean-git-env.js').idiomaFijo() });
+  const r = spawnGit(String(dir), ['-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', ...args], { timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024, env: idiomaFijo() });
   return { code: r.error ? null : r.status, out: String(r.stdout || ''), err: String((r.error && r.error.message) || r.stderr || '').trim().split('\n')[0] };
 }
 
@@ -7062,9 +7024,11 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { closedText, shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
+module.exports = { closedText, shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, unreadVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
-  stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
+  stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS,
+  // el estado sin medir la memoria: lo arma así `turnAhead` (heavy-turn.js)
+  MUTE_MEMORY };
 
 // el comando va después de las exportaciones: heavy-turn.js (turnView, grant) carga este módulo de vuelta, y con el
 // comando primero recibiría un módulo vacío y no vería el pase en vuelo

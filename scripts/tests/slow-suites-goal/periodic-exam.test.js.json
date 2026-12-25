@@ -21,6 +21,12 @@
         "ahora": "T10b con el clon en otra rama, viaja a la rama de resultados y la rama del clon no se empuja",
         "historia": "8.312",
         "motivo": "lo mismo (3475d343b, 19/11): el resultado ya no se empuja a la rama del clon"
+      },
+      {
+        "antes": "T32b el_aviso_ve_el_sello_con_nombre_viejo (story 8.9, D2)",
+        "ahora": "T32b el_aviso_ve_un_sello_puesto_a_mano",
+        "historia": "épica 11, pedido 4",
+        "motivo": "el aviso ya no lee el nombre anterior del sello (el plazo venció el 17/11). El caso sigue afirmando lo mismo con el nombre de hoy: un sello de hoy sin su reporte se denuncia, y el aviso nombra el archivo que hay que borrar"
       }
     ],
     "partida_en": [

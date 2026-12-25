@@ -12,8 +12,9 @@
  *               guardado con el pase de esa decisión; con «No» la cierra.
  *   paseDelGuion → lo llama `exigir` (owner-window.js) dentro de ese guion: el pase vale sólo con la decisión tomada por
  *               el gancho, el mismo comando y el click de la persona anotado por el gancho y sin usar, que se gasta acá.
- *               Sin huella del comando, sin vencimiento y sin mirar consolas de fondo: lo que garantiza que firmó la
- *               persona es lo mismo de siempre, que el click lo anota sólo el gancho de la herramienta.
+ *               El click se confirma como el de una firma (owner-approvals.js `confirmarClick`): la conversación dice
+ *               que lo contestó la persona, ningún gancho ajeno escucha el cuadro y la pregunta es la mostrada. Sin
+ *               huella del comando, sin vencimiento y sin mirar consolas de fondo.
  *   estado    → lo que pasó con una decisión (`status <código>`): la sesión lo mira si el aviso del gancho no le llegó.
  *
  * Los arreglos del modelo de firmas (docs/signature-model, D1-D4):
@@ -438,9 +439,10 @@ function correrElGuion({ casa, d }) {
 /**
  * El pase dentro del guion: `{ ok, codigo, sesion, herramienta, aprobadaTs }` o `{ ok: false, motivo }`. Vale con la
  * decisión tomada por el gancho y no aplicada, el mismo comando (`argv` del guion: su ruta y sus palabras) y el click de
- * la persona a esa pregunta, anotado por el gancho de la herramienta y sin usar; el click se gasta acá.
+ * la persona a esa pregunta, anotado por el gancho de la herramienta, confirmado como el de una firma y sin usar; el click
+ * se gasta acá.
  */
-function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd, coordinadora = coordinadoraDe, pid = process.pid }) {
+function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd, coordinadora = coordinadoraDe, pid = process.pid, arbol }) {
   const l = leer(casa, codigo);
   if (!l.ok) return { ok: false, motivo: l.motivo };
   const d = l.d;
@@ -465,6 +467,16 @@ function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd, coordinadora = c
   try { clicks = oa.leerSesion(casa, deQuien); } catch (e) { return { ok: false, motivo: e.message }; }
   const click = clicks.reverse().find((r) => r && r.tipo === 'click' && r.pregunta === d.pregunta && r.respuesta === oa.APRUEBA && r.herramienta);
   if (!click) return { ok: false, motivo: `no hay un click de la persona anotado por el gancho para la decisión ${codigo}` };
+  // el click se comprueba igual que el de una firma, con la función del freno (owner-approvals.js `confirmarClick`): que
+  // lo contestó la persona y no un gancho, que ningún gancho ajeno escucha el cuadro y que la pregunta y las opciones son
+  // las que se mostraron. Sin eso el click no se gasta
+  const q = cuadroDe(d.pregunta, d.detalle).questions[0];
+  // `arbol`: los procesos de la máquina, para las pruebas; si no, se leen una vez, como en el freno
+  let leido = arbol;
+  const v = oa.confirmarClick(click, { casa, sesion: d.sesion, cwd: d.cwd, herramienta: click.herramienta,
+    cuadro: { pregunta: d.pregunta, opciones: q.options.map((o) => o.label), descripciones: q.options.map((o) => o.description) },
+    arbol: () => (leido === undefined ? (leido = require('./owner-window.js').arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true })) : leido) });
+  if (!v || !v.ok) return { ok: false, motivo: `el click de la decisión ${codigo} no se confirmó como de la persona: ${(v && v.motivo) || 'no se pudo confirmar'}` };
   const g = oa.consumir(casa, click, { firma, sesion: d.sesion });
   if (!g.ok) return { ok: false, motivo: g.motivo };
   // D1: el guion que pasó el pase deja su marca; si el gancho muere, la toma no vence mientras este proceso viva, y
@@ -481,7 +493,7 @@ function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd, coordinadora = c
 }
 
 function main(argv) {
-  const [accion, tipo, sep, ...args] = argv;
+  const [accion, tipo, sep] = argv;
   if (accion === 'status' && tipo && sep === undefined) {
     const r = estado({ casa: require('./real-home.js').casaDeLaCuenta(), codigo: tipo });
     if (!r.ok) { process.stderr.write(`owner-decisions: ${r.motivo}\n`); return 1; }
@@ -502,15 +514,20 @@ function main(argv) {
     ].join('\n'));
     return 2;
   }
-  const sesion = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'session-id.js')).resolveSessionId();
-  const casa = require('./real-home.js').casaDeLaCuenta();
-  const r = pedir({ casa, tipo, args, cwd: process.cwd(), sesion });
-  if (!r.ok) { process.stderr.write(`owner-decisions: no pregunté nada — ${r.motivo}\n`); return 1; }
-  if (r.aviso) process.stderr.write(`${r.aviso}\n`);
-  process.stdout.write(`${JSON.stringify(r.cuadro, null, 2)}\n`);
-  process.stderr.write(`Mostrá este cuadro tal cual con la herramienta de preguntas (la pregunta entera, con su sello, y las dos opciones sin agregados); si corrés de fondo, pasáselo a la coordinadora para que lo muestre ella. Al click, el gancho aplica la decisión ${r.codigo}: no corras el comando. Si el aviso del gancho no llega, mirá su estado: node owner-decisions.js status ${r.codigo}\n`);
-  return 0;
+  // el click se confirma con la conversación de la sesión, y Claude Code la escribe después del gancho que aplica la
+  // decisión: por este camino ningún click firmaría. No se muestra un cuadro que no firma, y se dice el camino que sirve
+  const otro = SIN_ESTE_CAMINO[tipo] || (TIPOS[tipo]
+    ? `corré el comando de siempre (${TIPOS[tipo].guion} ${TIPOS[tipo].comando.join(' ')} …) y mostrá el cuadro que da el freno`
+    : `las que hay: ${Object.keys(TIPOS).join(', ')}`);
+  process.stderr.write(`owner-decisions: no pregunté nada — el cuadro de una decisión todavía no firma: el click se comprueba con la conversación de la sesión, que se escribe después de aplicarlo. Lo que sirve: ${otro}.\n`);
+  return 1;
 }
+
+// la emergencia y la llave del dueño no tienen cuadro en el freno: sin este camino, las firma la persona en su terminal
+const SIN_ESTE_CAMINO = {
+  emergency: 'la persona la firma en su terminal, con `harness.js sign emergency --reason "<por qué>" (--request <número> | --commit)`',
+  'owner-key': 'la persona la pone en su terminal, con `owner-key.js on --until <AAAA-MM-DD> --repos <repo> --terminal`',
+};
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 

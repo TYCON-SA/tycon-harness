@@ -864,8 +864,9 @@ sólo en el repo público. Lee lo que `verify` mira —metadatos, administració
 issues— y conserva los permisos de escritura que usaba la sincronización: contenido, pull requests y workflows.
 
 Una App no tiene un token fijo: tiene una **llave privada**. Con ella `scripts/publishing/github-app-token.js` le pide
-a GitHub, una vez por ejecución, un token de instalación limitado al repo de `public-repos.json` y a esos permisos, que
-vence solo en una hora. Los pide **por nombre**: un permiso que se le suma a la App no llega a la ejecución hasta que
+a GitHub, una vez por ejecución, un token de instalación limitado al repo de `public-repos.json` y a los permisos de
+lectura que usa `verify`: la escritura que la App conserva no llega a la ejecución. El token vence solo en una hora, y
+la verificación no lo renueva: entra en esa hora porque las revisiones de los pedidos se leen de a lotes. Los pide **por nombre**: un permiso que se le suma a la App no llega a la ejecución hasta que
 se suma también a la lista de ese guion. Lee `TYCON_MIRROR_APP_ID`, `TYCON_MIRROR_INSTALLATION_ID` y
 `TYCON_MIRROR_APP_KEY_FILE` (el archivo de la llave); toda falla sale 2 con el motivo, sin la llave ni el token.
 `mirror.js` lo recibe en `TYCON_MIRROR_TOKEN`.

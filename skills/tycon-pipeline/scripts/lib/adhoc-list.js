@@ -585,6 +585,30 @@ function listaDelArnes(lista, { arnes = null, riesgo = null } = {}) {
 }
 
 /**
+ * ¿El carril `carril` escribe y guarda `filePath` (en `repoRoot`), sensible o de riesgo alto, con la misma medida con la
+ * que se abrió en los repos del arnés (`listaDelArnes`, decisión 98)? La usan el freno de escribir (story-gate-io.js) y el
+ * de guardar (save-brake.js), y no mira la suspensión del perfil. Sólo el que abrió la coordinadora por delegación, y sólo
+ * lo que su lista nombra tal como se guardó al abrir, que es lo que se midió: la prueba o el papeleo que pasa sin
+ * nombrarse, o el destino de una entrada vuelta enlace después, si es sensible, sigue con una persona. El arreglo de un
+ * rojo de CI no: guarda sin revisores. `real`: la ruta por los enlaces; `riesgo`: el de risk-paths.js si ya se
+ * midió. Lo que no es sensible ni de riesgo alto, un riesgo sin medir o cualquier falla: false. Nunca tira.
+ */
+function delegadoEnElArnes({ carril, filePath, real = null, repoRoot, riesgo = null }) {
+  if (!carril || carril.via !== 'delegacion' || carril.ciRojo || !repoRoot || !Array.isArray(carril.allowedFiles)) return false;
+  try {
+    const sensible = require('./save-ok.js').esSensible(norm(path.relative(repoRoot, filePath)));
+    const r = riesgo || require('./risk-paths.js').riesgoDeRuta(filePath, { repo: repoRoot });
+    if (!r || !(sensible || r.value)) return false;
+    const entradas = new Set(carril.allowedFiles.map((x) => unidadEnMayuscula(String(x))));
+    if (![sinEnlaces(real || filePath), escritoDe(filePath)].every((f) => entradas.has(unidadEnMayuscula(f)))) return false;
+    const regla = r.value ? r.rule : null;
+    // una vez por decisión: el freno de guardar pregunta por cada archivo sensible del cambio
+    return require('./adhoc-base.js').deLaDecision(null, `del-arnes\0${regla}\0${carril.allowedFiles.join('\0')}`,
+      () => listaDelArnes(carril.allowedFiles, { riesgo: regla ? { regla } : null }));
+  } catch (_) { return false; }
+}
+
+/**
  * La primera ruta de riesgo alto que nombra una lista ya normalizada (la regla de `risk-paths.js`, repo por repo), o
  * null: `{ regla, archivo }`. Lo que no se pudo medir es riesgo alto («no-pude-saber»): en duda, lo abre una persona.
  */
@@ -885,7 +909,7 @@ function firmaLoGuardado(texto, ajenas, raiz, rel) {
   // una ruta escrita de otra forma (`a/./b`, `a//b`, `a/b/`) no es la de git: su `missing` se leería como `borrado`
   if (ajenas.some((x) => { const r = norm(x.path); return path.posix.normalize(r) !== r || r.endsWith('/'); })) return false;
   const pedido = ajenas.map((x) => `HEAD:${norm(x.path)}`).join('\n') + '\n';
-  const r = require('child_process').spawnSync('git', ['-C', raiz, 'cat-file', '--batch-check'], { input: pedido, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  const r = R.spawnGit(raiz, ['cat-file', '--batch-check'], { input: pedido, timeout: 10000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return false;
   const renglones = String(r.stdout).split('\n');
   return ajenas.every((x, i) => {
@@ -915,7 +939,7 @@ function esPapeleoDeLaLista(lista, abs, raiz, rel) {
   if (rel !== SUITES) return false;
   let ahora;
   try { ahora = JSON.parse(fs.readFileSync(abs, 'utf8')); } catch (_) { return false; }
-  const r = require('child_process').spawnSync('git', ['-C', raiz, 'show', `HEAD:${SUITES}`], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  const r = R.spawnGit(raiz, ['show', `HEAD:${SUITES}`], { timeout: 10000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return false;
   let antes;
   try { antes = JSON.parse(r.stdout); } catch (_) { return false; }
@@ -1090,7 +1114,7 @@ function esHistoriaDeOtroRepo(lista, abs, raiz) {
   // no pasa al guardar por historia
   const rel = R.relativeInside(raiz, abs);
   if (!rel || /[\r\n\0]/.test(rel)) return false;
-  const enLaPunta = require('child_process').spawnSync('git', ['-C', raiz, '--literal-pathspecs', 'cat-file', '-e', `HEAD:${rel}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+  const enLaPunta = R.spawnGit(raiz, ['--literal-pathspecs', 'cat-file', '-e', `HEAD:${rel}`], { timeout: 5000 });
   if (enLaPunta.error || enLaPunta.status !== 0) return false;
   // otra copia de un repo de la lista sigue siendo ese repo
   const RG = require('./repo-group.js');
@@ -1195,5 +1219,5 @@ module.exports = {
   ampliacionSinFirma, pedidoYaAbierto, camposDeLaFirma, carpetaQueSigue,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, delegadoEnElArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

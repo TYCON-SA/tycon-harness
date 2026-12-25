@@ -111,6 +111,60 @@ test('HT2 SuiteTurn_DeadHolder_Frees — un turno cuyo proceso ya no vive se lib
   assert.deepStrictEqual([r.ok, r.taken], [true, true]);
 });
 
+// Crear el candado mientras otro termina de borrarlo: en Windows da EPERM un momento, no EEXIST. `fail(n)`
+// hace fallar los próximos `n` intentos y `tries` los cuenta; el resto de las carpetas se crea como siempre. La espera
+// corre con un reloj simulado: la prueba no tarda ni depende de la carga.
+function lockBeingDeleted(t) {
+  const LOCK = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'lock.js'));
+  const real = { mkdir: fs.mkdirSync, wait: { ...LOCK.forTests } };
+  const lock = { tries: 0, times: 0, fail(n) { lock.tries = 0; lock.times = n; } };
+  let clock = 0;
+  Object.assign(LOCK.forTests, { platform: () => 'win32', now: () => clock, nap: (ms) => { clock += ms; } });
+  fs.mkdirSync = (p, ...rest) => {
+    if (!String(p).endsWith('.evict')) return real.mkdir(p, ...rest);
+    lock.tries += 1;
+    if (lock.tries <= lock.times) throw Object.assign(new Error(`EPERM: operation not permitted, mkdir '${p}'`), { code: 'EPERM' });
+    return real.mkdir(p, ...rest);
+  };
+  t.after(() => { fs.mkdirSync = real.mkdir; Object.assign(LOCK.forTests, real.wait); });
+  return lock;
+}
+
+// 🔴 Falla con: un candado que sólo espera «ya existe» (la toma se cae con EPERM), o uno que se calla el permiso que falta.
+test('HT2a Lock_BeingDeletedByAnother_WaitsInsteadOfCrashing — dos que piden el turno a la vez: el candado que se está borrando se espera', (t) => {
+  const expired = (m) => {
+    fs.mkdirSync(path.dirname(HT.turnFile(m.home)), { recursive: true });
+    fs.writeFileSync(HT.turnFile(m.home), JSON.stringify({ pid: deadPid(), session: 'Vieja', what: 'x', at: Date.now() }));
+  };
+  const take = (m) => HT.take({ home: m.home, arnes: m.arnes, env: ONE_TURN, pid: process.pid, what: 'x' });
+  const reserved = (m) => {
+    fs.mkdirSync(path.dirname(coordFile(m, 'x')), { recursive: true });
+    fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: COORD, to: 's-ana', what: 'pase', at: Date.now() }));
+  };
+  const launch = (m) => HT.markReserveLaunched({ home: m.home, sid: 's-ana' });
+  const lock = lockBeingDeleted(t);
+
+  const m = toy();
+  expired(m);
+  lock.fail(3);
+  assert.strictEqual(take(m).taken, true, 'saca el turno vencido y lo toma');
+  assert.ok(lock.tries > 3, `reintentó: ${lock.tries}`);
+
+  const r = toy();
+  reserved(r);
+  lock.fail(3);
+  assert.strictEqual(launch(r), true, 'reescribe la reserva bajo el candado');
+  assert.ok(lock.tries > 3, `reintentó: ${lock.tries}`);
+
+  const denied = toy();
+  expired(denied);
+  reserved(denied);
+  lock.fail(Infinity);
+  assert.throws(() => launch(denied), { code: 'EPERM' }, 'sin el permiso de verdad, sale el error al reescribir');
+  fs.unlinkSync(coordFile(denied, 'suite-reserve.json'));
+  assert.throws(() => take(denied), { code: 'EPERM' }, 'y al sacar el turno vencido');
+});
+
 test('HT3 SuiteTurn_NoCoordinator_NothingChanges — sin coordinadora designada, o apagado, no se toma ni se frena', (t) => {
   const m = toy({ designated: false });
   const other = otherProcess(t);
@@ -275,15 +329,43 @@ test('HT6 SuiteTurn_PortablesFull_StopsForReal — las portables enteras, con el
   assert.strictEqual(JSON.parse(fs.readFileSync(HT.turnFile(m.home), 'utf8')).pid, other, 'el turno ajeno sigue');
 });
 
-test('HT7 SuiteTurn_TakenAtOnce_OneOwner — varios procesos a la vez, con o sin un turno muerto: uno solo lo tiene', { timeout: 120000 }, async () => {
+// Lo primero que contesta un proceso, `{ said, notes }`, o cómo terminó sin contestar, `{ died }`. Esperar sólo la
+// respuesta deja la prueba colgada si el proceso se cae. `notes()` da lo que escribió en el canal de errores, desde el
+// error (arriba, Node repite el código fuente) y en un renglón. A uno vivo y mudo lo corta el plazo de quien llama.
+function answerOrDeath(c) {
+  let err = '';
+  c.stderr.on('data', (d) => { err += d; });
+  const notes = () => (/^\w*Error\b[^]*/m.exec(err) || [err])[0].trim().replace(/\s*\n\s*/g, ' | ').slice(0, 1500) || '(nada en el canal de errores)';
+  return new Promise((resolve) => {
+    c.stdout.once('data', (d) => resolve({ said: String(d), notes }));
+    c.once('error', (e) => resolve({ died: `no arrancó: ${e.code || e.message}` }));
+    c.once('close', (code, signal) => resolve({ died: `salió ${code}${signal ? ` (${signal})` : ''} sin contestar: ${notes()}` }));
+  });
+}
+
+test('HT7a AnswerOrDeath_ProcessThatDies_SaysHowAndEnds — el que contesta da su respuesta; el que se cae, su salida y su error', { timeout: 30000 }, async () => {
+  const run = (code) => answerOrDeath(spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'pipe'] }));
+  const fine = await run("console.error('una nota'); setTimeout(() => process.stdout.write('1'), 200)");
+  assert.deepStrictEqual([fine.said, fine.notes()], ['1', 'una nota']);
+  assert.deepStrictEqual(await run("console.error('ocupado'); process.exitCode = 3"), { died: 'salió 3 sin contestar: ocupado' });
+  const thrown = await run("throw Object.assign(new Error('EPERM: ocupado'), { code: 'EPERM' })");
+  assert.match(thrown.died, /^salió 1 sin contestar: Error: EPERM: ocupado \| at .*code: 'EPERM'/);
+});
+
+test('HT7 SuiteTurn_TakenAtOnce_OneOwner — varios procesos a la vez, con o sin un turno muerto: uno solo lo tiene', { timeout: 120000 }, async (t) => {
   const m = toy();
+  // también si vence el plazo: con uno vivo, el proceso de la prueba no termina nunca
+  const alive = new Set();
+  const killAll = () => { for (const c of alive) c.kill('SIGKILL'); alive.clear(); };
+  t.after(killAll);
   const mod = path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js');
   const env = { ...machineEnv(m), ...ONE_TURN, TYCON_SUITE_TURN: '1' };
   // cada uno espera la misma hora, intenta y dice si lo tomó. Sigue vivo hasta que probaron todos: si muere antes, otro
   // toma legítimamente un turno muerto y parecería un segundo dueño (con la máquina cargada, el arranque tarda).
   const racer = (at) => {
-    const c = spawn(process.execPath, ['-e', `const H=require(${JSON.stringify(mod)});setTimeout(()=>{const r=H.take({what:'x'});process.stdout.write(r.ok&&r.taken?'1':'0');setInterval(()=>{},1000);},Math.max(0,${at}-Date.now()));`], { env, stdio: ['ignore', 'pipe', 'inherit'] });
-    return { c, said: new Promise((resolve) => c.stdout.once('data', (d) => resolve(String(d)))) };
+    const c = spawn(process.execPath, ['-e', `const H=require(${JSON.stringify(mod)});setTimeout(()=>{const r=H.take({what:'x'});process.stdout.write(r.ok&&r.taken?'1':'0');setInterval(()=>{},1000);},Math.max(0,${at}-Date.now()));`], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    alive.add(c);
+    return answerOrDeath(c);
   };
   const dead = deadPid();
   fs.mkdirSync(path.dirname(HT.turnFile(m.home)), { recursive: true });
@@ -293,9 +375,14 @@ test('HT7 SuiteTurn_TakenAtOnce_OneOwner — varios procesos a la vez, con o sin
       if (withDead) fs.writeFileSync(HT.turnFile(m.home), JSON.stringify({ pid: dead, what: 'vieja', at: Date.now() }));
       const at = Date.now() + 350;
       const racers = Array.from({ length: 6 }, () => racer(at));
-      const got = await Promise.all(racers.map((r) => r.said));
-      for (const r of racers) r.c.kill('SIGKILL');
-      assert.strictEqual(got.filter((g) => g === '1').length, 1, `${withDead ? 'con un turno muerto' : 'sin turno'}, ronda ${round}: ${got.join(',')}`);
+      const got = await Promise.all(racers);
+      const fell = [...alive].filter((c) => c.exitCode !== null || c.signalCode !== null).length;
+      killAll();
+      const where = `${withDead ? 'con un turno muerto' : 'sin turno'}, ronda ${round}`;
+      const died = got.map((g, i) => (g.died ? `el ${i + 1} de ${got.length} ${g.died}` : '')).filter(Boolean);
+      assert.deepStrictEqual(died, [], `${where}: ${died.join(' · ')}`);
+      assert.strictEqual(got.filter((g) => g.said === '1').length, 1, `${where}: ${got.map((g) => `${g.said} (${g.notes()})`).join(', ')}`);
+      assert.strictEqual(fell, 0, `${where}: ${fell} contestaron y se cayeron antes de que terminara la ronda: ${got.map((g) => g.notes()).join(' · ')}`);
     }
   }
   assert.deepStrictEqual(fs.readdirSync(path.dirname(HT.turnFile(m.home))).filter((f) => /\.(tmp|evict)$/.test(f)), [], 'no deja temporales');
@@ -1776,7 +1863,7 @@ test('HT-T1295 SuiteTurn_Suspended_RunsWithoutTurn — con el modo suspendido en
 // T-1349 (modelo HeavyTurn.tla, T2, PassGetsTurn): la reserva del pase sale sólo con el turno libre del todo. Si `grant`
 // no mira el orden de la fila, dos portones que llegaron después del pase y se turnan el «arrancá» lo dejan esperando
 // para siempre. Con el «arrancá» sólo para la primera de la fila, el pase siempre llega.
-// 🔴 mutación: sin `passAheadInQueue` en `grant`, el «arrancá» a quien llegó después del pase sale.
+// 🔴 mutación: sin mirar en `grant` las que van antes (coordination.js `turnAhead`), el «arrancá» a quien llegó después del pase sale.
 test('HT-T1349 Grant_PaseEnLaFila_VaPrimero — con la primera de la fila esperando un pase, el «arrancá» a quien llegó después se niega salvo --replace', () => {
   const m = toy();
   addSession(m, 's-pase', 'Pase');
@@ -1829,7 +1916,10 @@ test('HT-T1349b Grant_PaseNoCabeza_YDestinoConNota — el pase detrás de un por
   // Ana llegó antes que el pase: va en orden
   const ana = grantAs(m, COORD, 's-ana', { priorityHead: null });
   assert.strictEqual(ana.ok, true, ana.message);
-  // Bea se anotó sólo con la nota de espera de turno, antes que el pase: también va en orden
+  // Bea se anotó sólo con la nota de espera de turno, antes que el pase, y desde entonces está quieta: también va en orden
+  // (la que sigue trabajando no está en la fila, como para owner-wait)
+  const beaFile = path.join(m.home, '.claude', 'sessions', 's-bea.json');
+  fs.writeFileSync(beaFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(beaFile, 'utf8')), status: 'idle' }));
   const doing = path.join(stateDir(m.home), 'doing');
   fs.mkdirSync(doing, { recursive: true });
   const hace15 = new Date(now - 15 * 60000).toISOString();

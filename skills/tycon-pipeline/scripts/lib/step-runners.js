@@ -40,17 +40,15 @@ const TOOL_NAMES = Object.freeze({ claude: 'Claude Code', codex: 'Codex', cursor
 const LAUNCHES_FILE = 'models-launched.jsonl';
 const SESSION_TEXT = 'lo fija el dev en su sesión';
 
+/** Los pasos del modo y su parte «Revisar el plan», con quién los hace, qué lanzan y cómo se suben (steps.json). */
+const PASOS = require('./steps.json').steps.flatMap((s) => [s.modePart, s]).filter(Boolean);
+const porPaso = (campo) => Object.freeze(Object.fromEntries(PASOS.filter((s) => s[campo]).map((s) => [s.id, s[campo]])));
 /** Quién hace cada paso del modo (el de `plan` e `implement` cambia a `ayudante` con «delega: sí»). */
-const WHO = Object.freeze({
-  start: 'maquina', 'run-tests': 'maquina', 'prepare-commit': 'maquina', 'approve-plan': 'persona',
-  'validate-story': 'agente', 'plan-review': 'agente', reviewers: 'agente', 'adversarial-pass': 'agente',
-  plan: 'sesion', implement: 'sesion', 'live-check': 'sesion',
-});
+const WHO = porPaso('who');
 /** Qué lanza cada paso de agente o de ayudante. */
-const LAUNCH_TYPES = Object.freeze({
-  'validate-story': ['validator', 'story-review'], 'plan-review': ['workflow'], reviewers: ['reviewers'],
-  'adversarial-pass': ['workflow'], plan: ['helper'], implement: ['helper'],
-});
+const LAUNCH_TYPES = porPaso('launches');
+/** Con qué sube el dev cada paso al nivel máximo (el comentario de `comoSubir` dice cómo). */
+const TRABAJO_DEL_PASO = porPaso('raise');
 /**
  * Qué lanzamiento deja fijar el modelo y el esfuerzo en cada herramienta. En Codex el validador, el revisor de la historia
  * y los flujos los lanza el modelo, que usa el modelo del despliegue; los revisores y el ayudante los lanza un guion.
@@ -121,17 +119,8 @@ function stepsWith(copia, campo, valor, { ids = false } = {}) {
  * paso (el nombre del agente para la validación y la revisión del plan, el trabajo para los demás) y cómo se juntan:
  * «y» si cada uno sube una parte del paso, «o» si cualquiera lo sube entero. Un paso sin trabajo propio (el ayudante de
  * «Armar el plan» o «Programar», que hoy no se lanza con el nivel del modo) sale con su nombre solo.
+ * Sale «<paso> (`set-models <trabajo>=max` …)» para el aviso del nivel máximo.
  */
-const TRABAJO_DEL_PASO = Object.freeze({
-  // el validador y el revisor de historias suben cada uno por su nombre
-  'validate-story': { trabajos: ['tycon-story-validator', 'tycon-story-adversarial-reviewer'], une: 'y' },
-  'plan-review': { trabajos: ['adversarial-verify'], une: 'o' },
-  // la primera vuelta y las siguientes tienen su propio pedido (models.js resolveReviewers)
-  reviewers: { trabajos: ['reviewers', 'reviewers_reloop'], une: 'y' },
-  'adversarial-pass': { trabajos: ['adversarial'], une: 'o', extra: '--deep-review-fable' },
-});
-
-/** «<paso> (`set-models <trabajo>=max` …)» para el aviso del nivel máximo. */
 function comoSubir(s) {
   const t = TRABAJO_DEL_PASO[s.id];
   if (!t) return `${s.name} (hoy no se sube por pedido)`;

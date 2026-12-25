@@ -24,7 +24,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./state-dir.js');   // La carpeta del estado, de una sola pieza
-const { execFileSync } = require('child_process');
 
 const gate = require('./story-gate.js');
 const installedTree = require('./installed-tree.js');   // el árbol instalado del arnés
@@ -1071,10 +1070,11 @@ function tramosEnElDisco(tramos, carpetas, banderas) {
 }
 
 // Los archivos y las carpetas de adentro de `raiz` (`{ rel, carpeta }`, sin `.git` ni `node_modules`), por raíz una vez
-// por proceso: un comando con muchos destinos con comodín recorre el repo una sola vez. Más allá de un tope tira
+// por proceso: un comando con muchos destinos con comodín recorre el repo una sola vez. Más allá de un tope tira, y eso
+// también se guarda: si no, un repo que lo pasa se recorre de nuevo por cada destino
 const recorridos = new Map();
 function recorrerConCarpetas(raiz, tope = 40000) {
-  if (recorridos.has(raiz)) return recorridos.get(raiz);
+  if (recorridos.has(raiz)) { const v = recorridos.get(raiz); if (v instanceof Error) throw v; return v; }
   const out = [];
   // cada carpeta pendiente con las carpetas reales de su camino: un enlace a una carpeta (`docs/ganchos` → .githooks) se
   // recorre por su nombre, salvo que vuelva a una de arriba (`ln -s . d/a`), que daría vueltas sin fin
@@ -1091,7 +1091,7 @@ function recorrerConCarpetas(raiz, tope = 40000) {
       const carpeta = !!real && !camino.includes(real);
       out.push({ rel: r, carpeta });
       if (carpeta) pendientes.push({ rel: r, camino: [...camino, real] });
-      if (out.length > tope) throw new Error(`la carpeta ${raiz} tiene más de ${tope} entradas`);
+      if (out.length > tope) { const e = new Error(`la carpeta ${raiz} tiene más de ${tope} entradas`); recorridos.set(raiz, e); throw e; }
     }
   }
   recorridos.set(raiz, out);
@@ -1320,10 +1320,7 @@ function gateEnabledForRepo(repoRoot, key = 'story_gate') {
   if (!repoRoot) return true;
   let yaml = '';
   try {
-    yaml = execFileSync('git', ['-C', repoRoot, 'show', 'HEAD:.tycon/advisors.yaml'], {
-      windowsHide: true,
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000,
-    });
+    yaml = require('./path-resolver.js').gitOrThrow(repoRoot, ['show', 'HEAD:.tycon/advisors.yaml'], { timeout: 3000, maxBuffer: 1024 * 1024 });
   } catch { return true; }
   const block = yaml.match(/^pipeline:\s*\n((?:[ \t]+.*\n?)*)/m);
   if (!block) return true;
@@ -1353,7 +1350,7 @@ function appendLog(stateDir, fileName, sessionId, obj) {
 /** La raíz del repo de git de una carpeta (`git rev-parse --show-toplevel`), o null. */
 function raizDeGit(dir) {
   try {
-    return execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim() || null;
+    return require('./path-resolver.js').gitOrThrow(dir, ['rev-parse', '--show-toplevel'], { timeout: 3000 }).trim() || null;
   } catch { return null; }
 }
 const realOMisma = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return p; } };
@@ -1693,6 +1690,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   let adhocRepoRoot = null;
   let riesgoAlto = null;
   let suspendido = null;
+  let delArnes = false;
   if (adhoc && (adhoc.via === 'delegacion' || adhoc.via === 'avisado')) {
     adhocRepoRoot = contextoDelRepo(abs).repoRoot;
     if (adhoc.via === 'delegacion') {
@@ -1700,10 +1698,13 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
       try { riesgoAlto = riesgoDeLaRutaYSuReal(abs, adhocRepoRoot); } catch (e) {
         riesgoAlto = { value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})` };
       }
+      // en los repos del arnés, lo sensible y lo de riesgo alto que nombra su lista lo escribe con la medida con la que se
+      // abrió, rija o no la suspensión (adhoc-list.js `delegadoEnElArnes`, decisión 98)
+      delArnes = require('./adhoc-list.js').delegadoEnElArnes({ carril: adhoc, filePath: abs, real: realFilePath, repoRoot: adhocRepoRoot, riesgo: riesgoAlto });
       // con el modo suspendido del perfil en el repo, el riesgo alto de los controles o del instalador lo escribe también
       // el carril delegado, y lo sensible que la suspensión cubre también (adhoc-list.js `sensibleFueraDeLaSuspension`)
       suspendido = suspensionDelCarrilDelegado(abs, adhocRepoRoot, riesgoAlto);
-      if (suspendido && riesgoAlto && riesgoAlto.value) riesgoAlto = null;
+      if ((delArnes || suspendido) && riesgoAlto && riesgoAlto.value) riesgoAlto = null;
     }
   }
   // la lista del camino corto se compara con la raíz real del repo del archivo, y la del carril de una persona se apaga
@@ -1739,7 +1740,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
-    extraActionStop, controlGrave, ...(suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
+    extraActionStop, controlGrave, ...(delArnes ? { sensitiveCheck: () => false } : suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
   });
   let pre = hipotetico(false);
   let esDelArnes = false;
@@ -1757,7 +1758,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
     verdict = gate.computeStoryGate({
       filePath: abs, stateDir, homeDir: os.homedir(), ...repo, marker, adhoc, isHarness: esDelArnes,
       realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo, extraActionStop, controlGrave,
-      gateEnabled: gateEnabledForRepo(repo.repoRoot),
+      ...(delArnes ? { sensitiveCheck: () => false } : {}), gateEnabled: gateEnabledForRepo(repo.repoRoot),
     });
   }
 

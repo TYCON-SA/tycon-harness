@@ -454,7 +454,7 @@ if corre T40; then
       "tycon-pipeline/scripts/on-advisor-run.js+PostToolUse@Task|Agent"
       "tycon-pipeline/scripts/on-bash-write-gate.js@Bash|PowerShell|Monitor"
       "-scripts/hooks/harness-bootstrap-heal.sh"
-      # tres avisos que nacen apagados (T-1211): se prenden con su variable, y sin ella el aplicador no los registra
+      # tres avisos que el arnés retiró (nacían apagados desde T-1211): el aplicador de hoy no los registra
       "-scripts/hooks/failed-query-notice.js" "-scripts/hooks/missing-path-notice.js"
       "-scripts/hooks/push-phantom-ref-notice.js"
       # los cinco medidores que reemplaza turn-meter.js: el aplicador saca sus registros (T-2222)

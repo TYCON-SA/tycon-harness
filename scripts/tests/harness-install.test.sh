@@ -80,10 +80,10 @@ source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 # pasa sus 20 s de espera, sale 0 y sigue aparte con el candado tomado, y el comando siguiente de la prueba sale 3
 # «otra sesión está actualizando». El arranque desprendido con su candado lo mide harness-update.test.sh (T39L).
 export TYCON_STARTUP_DETACH=0
-# El aviso de consulta vacía lo puede tener prendido la sesión que corre la prueba (TYCON_FAILED_QUERY_NOTICE=1). Heredado, el aplicador
+# El aviso de espera lo puede tener prendido la sesión que corre la prueba (TYCON_WAIT_NOTICE=1). Heredado, el aplicador
 # lo registra en cada llamada y T37 no puede medir su apagado: cada laboratorio nace sin él, como nace con su propia HOME,
 # y T37 lo prende a mano donde lo necesita.
-unset TYCON_FAILED_QUERY_NOTICE
+unset TYCON_WAIT_NOTICE
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 # los dos nombres del lugar del arnés, de su constante
 PLACE_NAME="$(node -e 'process.stdout.write(require(process.argv[1]).PLACE_NAME)' "$RAIZ/scripts/setup/harness/place.js")"
@@ -1041,17 +1041,17 @@ PY
   read -r _N N_REP <<< "$(hooks_census)"
   [ "$(n_hooks_with safety-guard-pre.sh)" = 1 ] && [ "$N_REP" = 0 ] && ok "T37 (espejo) prendido otra vez, vuelve UNA vez: el clon reconoce el que registró el enlace" || mal "T37 de vuelta prendido: safety-guard-pre.sh $(n_hooks_with safety-guard-pre.sh) veces, ${N_REP:-?} repetido(s)"
   # …y un hook que entra por la otra ruta entra en SU LUGAR (settings.json es función de la configuración, no de por dónde
-  # se llamó al instalador). Se mide con el aviso de consulta vacía, que nace apagado y va DESPUÉS de hooks del arnés registrados por el clon:
+  # se llamó al instalador). Se mide con el aviso de espera, que nace apagado y va DESPUÉS de hooks del arnés registrados por el clon:
   # la vara es el orden que deja el clon al prenderlo; después se apaga y se prende por el enlace.
   # 🔴 Sin la otra ruta en la tabla del orden, por el enlace entra antes del freno de
   #    comandos destructivos en vez de al final de su bloque.
-  TYCON_FAILED_QUERY_NOTICE=1 by_clone >/dev/null 2>&1; ORDER_REF="$(hooks_order)"
+  TYCON_WAIT_NOTICE=1 by_clone >/dev/null 2>&1; ORDER_REF="$(hooks_order)"; N_WAIT="$(n_hooks_with wait-notice.js)"
   by_clone >/dev/null 2>&1
-  [ "$(n_hooks_with failed-query-notice.js)" = 0 ] || mal "T37 la vara del orden: apagado, el aviso de consulta vacía sigue registrado ($(n_hooks_with failed-query-notice.js))"
-  TYCON_FAILED_QUERY_NOTICE=1 by_link >/dev/null 2>&1
-  [ "$(n_hooks_with failed-query-notice.js)" = 1 ] && [ -n "$ORDER_REF" ] && [ "$(hooks_order)" = "$ORDER_REF" ] \
+  [ "$(n_hooks_with wait-notice.js)" = 0 ] || mal "T37 la vara del orden: apagado, el aviso de espera sigue registrado ($(n_hooks_with wait-notice.js))"
+  TYCON_WAIT_NOTICE=1 by_link >/dev/null 2>&1
+  [ "${N_WAIT:-0}" -gt 0 ] && [ "$(n_hooks_with wait-notice.js)" = "$N_WAIT" ] && [ -n "$ORDER_REF" ] && [ "$(hooks_order)" = "$ORDER_REF" ] \
     && ok "T37 un hook que entra por el enlace queda en su lugar: el mismo orden que cuando lo prende el clon" \
-    || mal "T37 el hook que entró por el enlace no quedó en su lugar ($(n_hooks_with failed-query-notice.js) registrados): $(diff <(printf '%s\n' "$ORDER_REF") <(hooks_order) | grep '^[<>]' | head -4 | tr '\n' ' ' | cut -c1-400)"
+    || mal "T37 el hook que entró por el enlace no quedó en su lugar ($(n_hooks_with wait-notice.js) registrados, ${N_WAIT:-?} por el clon): $(diff <(printf '%s\n' "$ORDER_REF") <(hooks_order) | grep '^[<>]' | head -4 | tr '\n' ' ' | cut -c1-400)"
   by_clone >/dev/null 2>&1   # apagado otra vez: la máquina queda como estaba
 
   # (d) el orden inverso y los pasos a mano: una HOME con algo propio, el enlace, y el aplicador SOLO (sin harness.js) por

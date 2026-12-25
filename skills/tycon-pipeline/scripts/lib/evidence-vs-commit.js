@@ -48,9 +48,8 @@
  * una copia del índice. Esa variable se respeta sólo en `repoDelIndice`: en otro repo es el índice de otro. GIT_DIR y
  * GIT_WORK_TREE no se pasan nunca, porque cada comando elige su repo por la carpeta en la que corre.
  */
-const { execFileSync } = require('child_process');
 const path = require('path');
-const { relativeInside } = require('./path-resolver.js');
+const { gitOrThrow, relativeInside } = require('./path-resolver.js');
 const { isTestPath } = require('./atdd-order.js');
 const { ramaDelAsunto, historiaDeLaRama, historiaDeLaFusion, nombraLaHistoria } = require('./commit-story.js');
 const changeKind = require('./change-kind.js');
@@ -132,9 +131,7 @@ function sinMarcasDelComentario(texto) {
 /** `{ codigo, salida }`; `codigo: null` si git no pudo contestar (no está, no es un repo accesible, venció el tiempo). */
 function correrGitDeVerdad(carpeta, args, env) {
   try {
-    const salida = execFileSync('git', args, {
-      cwd: carpeta, env, encoding: 'utf8', timeout: TIEMPO_MAX_MS, maxBuffer: SALIDA_MAX_BYTES, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    const salida = gitOrThrow(carpeta, args, { env, timeout: TIEMPO_MAX_MS, maxBuffer: SALIDA_MAX_BYTES });
     return { codigo: 0, salida };
   } catch (e) {
     return { codigo: typeof e.status === 'number' ? e.status : null, salida: '' };

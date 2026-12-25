@@ -7,7 +7,7 @@
 # (Codex usa esas piezas igual) y nada se escribe en la carpeta de Claude Code.
 #
 # Cómo mide: un clon de laboratorio (copia de `scripts/` sin sus pruebas, unido: `skills/tycon-pipeline` y `agents/` de
-# juguete) con las piezas de afuera de mentira (anotan que corrieron, sin red ni servicios): el refresco de Azure, los
+# juguete) con las piezas de afuera de mentira (anotan que corrieron, sin red ni servicios): los
 # chequeos de engram y de sqlite3 y la subida al buzón. Una HOME de laboratorio que vive en la casa propia, con un repo de
 # proyecto (CLAUDE.md y origen en una organización de juguete) y un `az` de mentira. `env -i`: nada de quien corre se cuela;
 # los `XDG_*` de pwsh fuera de la HOME. Mide además, con los guiones reales, que los sellos de engram y de sqlite3 de
@@ -47,7 +47,6 @@ CLONE="$T/clone"; mkdir -p "$CLONE/agents" "$CLONE/skills/tycon-pipeline"
 [ -f "$CLONE/scripts/install-tycon-hooks.ps1" ] || { echo "❌ installer-ps1-codex-only: no pude armar el clon de laboratorio"; exit 1; }
 printf '# skill de juguete\n' > "$CLONE/skills/tycon-pipeline/SKILL.md"
 anota_js() { printf 'require("fs").appendFileSync(require("path").join(require("os").homedir(), "corrio.txt"), "%s\\n");\n' "$1"; }
-anota_js refresco-azure > "$CLONE/scripts/hooks/failed-query-notice.js"
 anota_js subida-al-buzon > "$CLONE/scripts/metrics/upload-runs.js"
 for f in check-engram-version ensure-sqlite3; do
   printf 'Add-Content -LiteralPath (Join-Path $HOME "corrio.txt") -Value "%s"\nif ($args.Count) { Add-Content -LiteralPath (Join-Path $HOME "corrio.txt") -Value ("%s con: " + ($args -join " ") + " auto=" + $env:TYCON_ENGRAM_AUTO_UPGRADE) }\nexit 0\n' "$f" "$f" > "$CLONE/scripts/setup/$f.ps1"
@@ -72,12 +71,12 @@ lab TYCON_HARNESS_CLAUDE=off TYCON_HARNESS_LOCK_HELD=1 TYCON_HARNESS_SHARED_DONE
   TYCON_ENGRAM=1 TYCON_ADO_ORG=https://dev.azure.com/acme TYCON_MAILBOX=1 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 \
   -- pwsh -NoProfile -NonInteractive -File "$CLONE/scripts/install-tycon-hooks.ps1" > "$T/t1.out" 2>&1; RC=$?
 [ "$RC" = 0 ] && ok "T1 el aplicador de Windows sin Claude Code sale 0" || no "T1 salió $RC: $(tail -4 "$T/t1.out" | tr '\n' ' ' | cut -c1-400)"
-# el refresco y la subida van de fondo
-for _ in $(seq 1 40); do grep -q refresco-azure "$H/corrio.txt" 2>/dev/null && grep -q subida-al-buzon "$H/corrio.txt" 2>/dev/null && break; sleep 0.25; done
+# la subida va de fondo
+for _ in $(seq 1 40); do grep -q subida-al-buzon "$H/corrio.txt" 2>/dev/null && break; sleep 0.25; done
 # el de sqlite3 corre con el PowerShell 7 de la misma consola (acá, el pwsh de esta máquina); su sello lo mide T3
 # `anotado`: un renglón entero de corrio.txt. En Windows, Add-Content los termina con `\r\n`
 anotado() { tr -d '\r' < "$H/corrio.txt" 2>/dev/null | grep -x "$1" >/dev/null; }
-for f in check-engram-version ensure-sqlite3 refresco-azure subida-al-buzon; do
+for f in check-engram-version ensure-sqlite3 subida-al-buzon; do
   anotado "$f" && ok "T1 corrió $f" || no "T1 no corrió $f: $(tr '\n' ' ' < "$H/corrio.txt" 2>/dev/null)"
 done
 grep -q 'puntero' "$P/AGENTS.md" 2>/dev/null && ok "T1 dejó el AGENTS.md puntero en el repo del proyecto" || no "T1 sin AGENTS.md puntero: $(grep -i agents "$T/t1.out" | head -2 | tr '\n' ' ')"

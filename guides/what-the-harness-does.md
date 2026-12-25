@@ -444,13 +444,6 @@ Después de escribir: se rebuildea antes de pedirte verificación visual, se rev
 revisores apenas la tocás, y —si lo que escribiste **es una story**— se disparan solos el work item
 de Azure DevOps y el enlazado de follow-ups.
 
-Y uno que no bloquea nada pero salva el día: **el que mira el disco, no la salida**
-*(`missing-path-notice.js`)*. Avisa cuando un comando de lectura nombró una ruta que no existe —
-para que un listado vacío no se lea como *"acá no hay nada"*. Ante un comando que no puede
-interpretar con certeza, **se calla y pierde el caso**: hablar ante la duda es cómo mueren estos
-controles. Nace apagado, porque casi nunca tenía qué decir: se prende con
-`TYCON_MISSING_PATH_NOTICE=1`.
-
 **Cómo se cuenta**: *"no puedo tocar código sin decir qué estoy haciendo, y no puedo escribir el
 código antes que el test."*
 

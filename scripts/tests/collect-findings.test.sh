@@ -602,6 +602,11 @@ case "$(estado_de_serie "${C}/estado/hallazgos.jsonl")" in no_medido*coincide*) 
 { cat "${C}/copia.jsonl"; printf '{"ts":"2026-09-01T09:00:00Z","regla":"SEC-C1","dueno":"x","severidad":"WARNING","disposicion":"fixed"}\n'; } > "${C}/estado/hallazgos.jsonl"
 case "$(estado_de_serie "${C}/estado/hallazgos.jsonl")" in no_medido*ilegibles*) ok "T24 una línea sin huella de ejecución → no medida" ;;
   *) mal "T24 línea de otro formato: $(estado_de_serie "${C}/estado/hallazgos.jsonl")" ;; esac
+# una recolección que falla no deja la de antes como si fuera la de hoy: el sello dice que falló (al día siguiente:
+# la de un día ya recolectado no se repite)
+recolectar "${C}" --root "${C}/no-existe" --today 2026-09-17 --json; RC=$?
+case "${RC} $(estado_de_serie "${C}/estado/hallazgos.jsonl")" in "2 no_medido"*"última recolección"*falló*) ok "T24 una recolección que falla queda dicha en el sello" ;;
+  *) mal "T24 rc=${RC} $(estado_de_serie "${C}/estado/hallazgos.jsonl") — rojo previo: sin el sello «fallido», el motivo decía que nunca corrió" ;; esac
 
 # ── T25 · una salida que no es una serie no se pisa ni se borra ──────────────────────────────────
 C="$(nuevo t25)"; repo "${C}/raiz/repoA"; corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[]'
@@ -666,40 +671,27 @@ recolectar "${C}" --json; RC=$?
 [ "$(jq_out hallazgos)" = "1" ] && [ "$(jq_out run_dirs)" = "1" ] && ok "T29 el subproyecto-repo se lee una vez (1 ejecución, 1 hallazgo)" \
   || mal "T29 hallazgos=$(jq_out hallazgos) run_dirs=$(jq_out run_dirs) — rojo previo: se leía como subproyecto del padre y como repo propio, con huellas distintas"
 
-# ── T30 · el sello con su nombre en inglés, y el viejo sigue valiendo ────────
-# 🔴 renombrar el sello sin leer el viejo deja la serie de cada máquina «no medida» (la subida y el
-#    tablero lo dirían) hasta la próxima recolección; y escribirlo sin pasar el viejo al nuevo perdería la historia.
-#    El nombre viejo sale del mapa de renombres, no se escribe acá.
-# en la copia pública el mapa no viaja: sin nombre viejo no hay migración que mirar (se saltea con motivo)
-if [ ! -f "${RAIZ}/scripts/lib/renames.json" ]; then
-  ok "T30 se saltea — copia pública, sin el mapa de renombres"
-else
-VIEJO="$(node -e '
-  const m = require(process.argv[1]);
-  const e = m.entries.find((x) => x.batch === "D2" && x.kind === "state-file" && x.new.endsWith("/findings-seal.json"));
-  process.stdout.write(e ? e.old.split("/").pop() : "");
-' "${RAIZ}/scripts/lib/renames.json")"
-[ -n "${VIEJO}" ] || mal "T30 el mapa no tiene la entrada del sello (findings-seal.json)"
+# ── T30 · la serie de la máquina lleva su sello findings-seal.json al lado; otra serie, <serie>-seal.json ────────
+# 🔴 leerlo o escribirlo con otro nombre deja la serie de cada máquina «no medida» (la subida y el tablero lo dirían)
 C="$(nuevo t30)"; repo "${C}/raiz/repoA"
 corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[{"rule_id":"SEC-C1","severity":"WARNING","advisor":"tycon-plugin-security-basics","disposition":"fixed"}]'
 recolectar "${C}" --json; RC=$?
 CASA="${HOME}/.claude/.tycon-pipeline"; mkdir -p "${CASA}"
 cp "${C}/estado/hallazgos.jsonl" "${CASA}/hallazgos.jsonl"
-cp "${C}/estado/findings-seal.json" "${CASA}/${VIEJO}"
+cp "${C}/estado/findings-seal.json" "${CASA}/findings-seal.json"
 E="$(TYCON_FINDINGS_OUTPUT= node -e 'const r=require(process.argv[1]).estadoDeLaSerie({hoy:process.argv[2]});console.log(r.estado+" · "+(r.motivo||""))' "${RECOLECTOR}" "${HOY}")"
-case "${E}" in medido*) ok "T30 con sólo el sello viejo, la serie de la máquina sigue medida" ;;
-  *) mal "T30 sólo el sello viejo: ${E}" ;; esac
-# el viejo, de un día anterior: la recolección de hoy corre y escribe el nuevo; el viejo queda intacto
+case "${E}" in medido*) ok "T30 con su sello al lado, la serie de la máquina está medida" ;;
+  *) mal "T30 la serie de la máquina con su sello: ${E}" ;; esac
+# un sello de un día anterior: la recolección de hoy corre y lo pone al día
 python3 -c "
-import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['fecha']='2026-09-15'; json.dump(d,open(p,'w'))" "${CASA}/${VIEJO}"
-cp "${CASA}/${VIEJO}" "${C}/viejo-antes.json"
+import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['fecha']='2026-09-15'; json.dump(d,open(p,'w'))" "${CASA}/findings-seal.json"
 OUT="${C}/out3"; ERR="${C}/err3"
 TYCON_FINDINGS_OUTPUT= TYCON_REPOS_ROOT="${C}/raiz" TYCON_TODAY="${HOY}" \
   node "${RECOLECTOR}" --catalog "${C}/catalogo.md" --reviewers "${C}/revisores" --json > "${OUT}" 2> "${ERR}"; RC=$?
 FECHA_NUEVO="$(py "import json; print(json.load(open('${CASA}/findings-seal.json'))['fecha'])")"
-[ "${RC}" = "0" ] && [ "${FECHA_NUEVO}" = "${HOY}" ] && cmp -s "${C}/viejo-antes.json" "${CASA}/${VIEJO}" \
-  && ok "T30 la recolección escribe findings-seal.json y deja el sello viejo intacto" \
-  || mal "T30 rc=${RC} fecha del nuevo=${FECHA_NUEVO} — $(ls "${CASA}" 2>&1 | tr '\n' ' ') $(head -c 200 "${ERR}")"
+[ "${RC}" = "0" ] && [ "${FECHA_NUEVO}" = "${HOY}" ] \
+  && ok "T30 la recolección pone al día findings-seal.json" \
+  || mal "T30 rc=${RC} fecha del sello=${FECHA_NUEVO} — $(ls "${CASA}" 2>&1 | tr '\n' ' ') $(head -c 200 "${ERR}")"
 # otra serie (no la de la máquina): `<serie>-seal.json` al lado
 C="$(nuevo t30b)"; repo "${C}/raiz/repoA"; corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[]'
 OUT="${C}/out"; ERR="${C}/err"
@@ -708,7 +700,7 @@ TYCON_REPOS_ROOT="${C}/raiz" TYCON_FINDINGS_OUTPUT="${C}/estado/otra.jsonl" TYCO
 [ "${RC}" = "0" ] && [ -f "${C}/estado/otra-seal.json" ] && [ ! -e "${C}/estado/findings-seal.json" ] \
   && ok "T30 una serie con otro nombre lleva su sello <serie>-seal.json al lado" \
   || mal "T30 rc=${RC} — $(ls "${C}/estado" 2>&1 | tr '\n' ' ')"
-fi
+rm -f "${CASA}/hallazgos.jsonl" "${CASA}/findings-seal.json"
 
 # ── T31 · una copia de trabajo de git lleva la identidad del repo del que sale ────────────────────
 # 🔴 el `.git` de una copia de trabajo es un archivo: sin seguirlo no hay remoto, cada copia da otra huella y la misma

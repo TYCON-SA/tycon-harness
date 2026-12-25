@@ -88,7 +88,6 @@ const stateDirOf = (() => { const lib = path.join(__dirname, '..', '..', 'setup'
 const zlib = require('zlib');
 
 const catalogoDeReglas = require('../../lib/rules-catalog.js');
-const { readEnv } = require('../../lib/legacy-names.js');
 const { estadoDeLaSerie, serieCoincide, conteosDelSello } = require('../../metrics/collect-findings.js');
 const { aliasDeNombre, leerUnionesDeCarpetas } = require('./reducer.js');
 
@@ -521,8 +520,7 @@ function leerBanco({ casos, examen, hoy, maxDias }) {
 // ───────────────────────────── el cruce ─────────────────────────────
 
 function podar(opts = {}) {
-  // Las variables están en inglés: el nombre viejo sigue valiendo hasta el retiro.
-  const variable = (nombre) => readEnv(nombre, { where: 'scripts/nightly/dashboard/prune.js' });
+  const variable = (nombre) => process.env[nombre];
   // 🔴 Una fecha pedida que no se entiende NO se reemplaza por la de hoy: se niega.
   const pedida = opts.hoy !== undefined && opts.hoy !== null ? opts.hoy : variable('TYCON_TODAY');
   if (pedida !== undefined && pedida !== '' && !fechaValida(pedida)) throw new NoMedido('la fecha pedida no es un día AAAA-MM-DD válido');
@@ -770,7 +768,6 @@ function main() {
 }
 
 if (require.main === module) {
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dashboard/prune.js', { exitCode: 2, prefix: 'poda: ' });
   main();
 }
 module.exports = { podar, leerConfig, leerHallazgos, leerUmbralesDeSalida, nombreCanonico, ESTADOS, NoMedido };

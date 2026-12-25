@@ -36,7 +36,10 @@
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|CA|TT]
+#   RB  · la vuelta atrás a mano quita los ganchos que sumó la versión deshecha (en Claude Code, en Codex y del
+#         registro) y deja los propios de la persona; la ida otra vez los registra una sola vez.
+#
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|CA|TT|RB]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -105,8 +108,10 @@ const H = path.join(base, 'home'); fs.mkdirSync(path.join(H, '.tycon'), { recurs
 const src = path.join(base, 'src'); fs.mkdirSync(path.join(src, 'repo-abc', 'x'), { recursive: true });
 fs.writeFileSync(path.join(src, 'repo-abc', 'x', 'a.txt'), 'hola\n');
 const tgz = path.join(base, 't.tgz');
-// el tar que usa el paquete: en Windows el de System32 (el de Git toma «C:» por otra máquina)
-execFileSync(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'npx.js')).tarCmd(), ['-czf', tgz, '-C', src, 'repo-abc']);
+// el tar que usa el paquete: en Windows el de System32 (el de Git toma «C:» por otra máquina). En macOS, sin los
+// metadatos del sistema: su tar agrega un `._repo-abc` al lado de la carpeta y el comprimido deja de tener una sola raíz,
+// como los de GitHub (los otros tar no leen la variable)
+execFileSync(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'npx.js')).tarCmd(), ['-czf', tgz, '-C', src, 'repo-abc'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
 const GH = require(path.join(ROOT, 'scripts', 'lib', 'git-tree-hash.js'));
 const tree = GH.treeSha([{ mode: '100644', path: 'a.txt', sha: GH.blobSha(Buffer.from('hola\n')) }]);
 const inc = path.join(base, 'incoming'); fs.mkdirSync(path.join(inc, 'scripts', 'publishing'), { recursive: true });
@@ -1009,6 +1014,77 @@ if corre T15b; then
   [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.3 ] && ok "sale la .3: se aplica sin --yes" || mal "rc=$rc versión $(estado "d['version']['number']"): $out"
   case "$out" in *"la retención venció"*) ok "y dice que la retención venció" ;; *) mal "no lo dice: $out" ;; esac
   [ "$(estado "d['hold']")" = None ] && ok "la retención quedó borrada" || mal "la retención sigue: $(estado "d['hold']")"
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── RB ─────────────────────────────────────────────
+# 🔴 La vuelta atrás a mano volvía a la versión anterior y corría su aplicador, pero dejaba registrados los ganchos que
+# sumó la versión deshecha, apuntando a un archivo que ya no está: un error en cada turno hasta la actualización
+# siguiente. La vuelta sola (una salud roja) ya los quitaba. Mutación que lo pone en rojo: sacar la quita de `rollback`
+# en release.js.
+if corre RB; then
+  echo "RB · Rollback_DropsHooksTheUndoneVersionAdded — la vuelta a mano quita los ganchos que sumó la deshecha; ida otra vez, una sola vez"
+  harness_lab_create "$BASE/labrb" || no_medido
+  harness_lab_release_server || no_medido
+  harness_lab_codex_pieces || mal "RB no pude sumar las piezas de Codex al laboratorio"
+  harness_lab_publish_stable 2026.10.07.1
+  harness_lab_tools both
+  instala latest
+  [ "$INSTALL_RC" = 0 ] && ok "instalada la .1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
+  # los ganchos propios de la persona, en los mismos eventos, en Claude Code y en Codex: la vuelta no los toca
+  mkdir -p "$LAB_HOME/mio"; printf 'process.exit(0);\n' > "$LAB_HOME/mio/propio.js"
+  node - "$TYCON_SETTINGS_PATH" "$CODEX_HOME/hooks.json" "$LAB_HOME/mio/propio.js" <<'JS'
+const fs = require('fs');
+const [claude, codex, propio] = process.argv.slice(2);
+for (const f of [claude, codex]) {
+  const d = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
+  d.hooks = d.hooks || {};
+  for (const ev of ['Stop', 'UserPromptSubmit']) (d.hooks[ev] = d.hooks[ev] || []).push({ hooks: [{ type: 'command', command: `node "${propio}"` }] });
+  fs.writeFileSync(f, JSON.stringify(d, null, 2));
+}
+JS
+  # la .2 suma un gancho en Stop y otro en UserPromptSubmit, en Claude Code (lab-hooks.txt, el aplicador de juguete) y en
+  # Codex (su fragmento de hooks)
+  a="$LAB_AUTHOR_TREE"
+  harness_lab_git "$a" pull -q --ff-only origin main >/dev/null 2>&1 || true
+  mkdir -p "$a/skills/tycon-pipeline"
+  printf 'process.exit(0);\n' > "$a/skills/tycon-pipeline/lab-new-stop.js"
+  printf 'process.exit(0);\n' > "$a/skills/tycon-pipeline/lab-new-prompt.js"
+  printf 'Stop|tycon-pipeline/lab-new-stop.js\nUserPromptSubmit|tycon-pipeline/lab-new-prompt.js\n' >> "$a/lab-hooks.txt"
+  node - "$a/adapters/codex/hooks.json" <<'JS'
+const fs = require('fs');
+const f = process.argv[2], d = JSON.parse(fs.readFileSync(f, 'utf8')), tcg = '$' + '{TCG}';
+(d.hooks.Stop = d.hooks.Stop || []).push({ hooks: [{ type: 'command', command: `node ${tcg}/skills/tycon-pipeline/lab-new-stop.js` }] });
+(d.hooks.UserPromptSubmit = d.hooks.UserPromptSubmit || []).push({ hooks: [{ type: 'command', command: `node ${tcg}/skills/tycon-pipeline/lab-new-prompt.js` }] });
+fs.writeFileSync(f, JSON.stringify(d, null, 2));
+JS
+  harness_lab_publish_stable 2026.10.07.2
+  # cuántas veces nombra un archivo al gancho; cuántas piezas del registro lo nombran
+  veces() { python3 -c 'import sys; print(open(sys.argv[1], encoding="utf-8").read().count(sys.argv[2]))' "$1" "$2" 2>/dev/null || echo "sin $1"; }
+  registradas() { estado "sum(1 for p in (d.get('managed') or []) if '$1' in str(p.get('id')))"; }
+  # los ganchos de la .2 y los propios, como quedan en cada lugar: «stop prompt propio» en Claude, en Codex y en el registro
+  cuenta_rb() { printf '%s %s %s | %s %s %s | %s %s' \
+    "$(veces "$TYCON_SETTINGS_PATH" lab-new-stop.js)" "$(veces "$TYCON_SETTINGS_PATH" lab-new-prompt.js)" "$(veces "$TYCON_SETTINGS_PATH" mio/propio.js)" \
+    "$(veces "$CODEX_HOME/hooks.json" lab-new-stop.js)" "$(veces "$CODEX_HOME/hooks.json" lab-new-prompt.js)" "$(veces "$CODEX_HOME/hooks.json" mio/propio.js)" \
+    "$(registradas lab-new-stop.js)" "$(registradas lab-new-prompt.js)"; }
+  out="$(harness_release update --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "update a la .2" || mal "update a la .2: rc=$rc versión $(estado "d['version']['number']"): $out"
+  c="$(cuenta_rb)"
+  [ "$c" = "1 1 2 | 1 1 2 | 1 1" ] && ok "la .2 registró sus dos ganchos una vez, en Claude Code, en Codex y en el registro ($c)" || mal "después de la .2: $c (esperaba 1 1 2 | 1 1 2 | 1 1)"
+  out="$(harness_release rollback 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.1 ] && ok "rollback a mano: otra vez en la .1" || mal "rollback: rc=$rc versión $(estado "d['version']['number']"): $out"
+  c="$(cuenta_rb)"
+  [ "$c" = "0 0 2 | 0 0 2 | 0 0" ] && ok "la vuelta quitó los ganchos de la .2 de Claude Code, de Codex y del registro, y dejó los propios ($c)" || mal "después del rollback: $c (esperaba 0 0 2 | 0 0 2 | 0 0): $out"
+  case "$out" in *"salud no pasó"*|*"aplicador falló"*) mal "la vuelta no quedó sana: $out" ;; *) ok "la vuelta quedó sana (aplicador y salud)" ;; esac
+  out="$(harness_release doctor 2>&1)"; rc=$?
+  if [ "$rc" != 0 ] || [ -z "$out" ]; then mal "doctor no corrió bien (rc=$rc): $out"
+  else case "$out" in *lab-new-*) mal "doctor todavía nombra un gancho de la .2: $out" ;; *) ok "doctor corrió (rc 0) y no nombra ningún gancho de la .2" ;; esac; fi
+  # ida otra vez: se levanta la retención que dejó la vuelta y se vuelve a la .2
+  harness_release rollback --release >/dev/null 2>&1
+  out="$(harness_release update --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "ida otra vez a la .2" || mal "ida otra vez: rc=$rc versión $(estado "d['version']['number']"): $out"
+  c="$(cuenta_rb)"
+  [ "$c" = "1 1 2 | 1 1 2 | 1 1" ] && ok "ida otra vez: cada gancho de la .2 quedó registrado una sola vez ($c)" || mal "ida otra vez: $c (esperaba 1 1 2 | 1 1 2 | 1 1)"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

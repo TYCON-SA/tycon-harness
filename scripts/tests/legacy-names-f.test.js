@@ -23,9 +23,8 @@
  *     `--queue` y `--pending` en la carpeta nueva (con su `pending/`), `--branch` sin cambios, el `git add` y los
  *     `require` de `repos.json`. Y cada guion, en su modo que no escribe y SIN `--pending` ni `--config`, encuentra las
  *     fichas y la configuración en la carpeta nueva de un arnés de juguete (sin red, sin Azure, HOME de juguete).
- *   · T61 — el aviso de arranque de dependencias busca las fichas primero en la carpeta nueva y, si no está, en
- *     la vieja (del mapa), en lo publicado y en el disco: una máquina con las fichas todavía en la carpeta vieja sigue
- *     diciendo cuántos hallazgos esperan decisión. Sin ninguna de las dos, no inventa números.
+ *   · T61 — el aviso de arranque de dependencias cuenta las fichas de su carpeta, en lo publicado y en el disco. Sin esa
+ *     carpeta, no inventa números.
  *
  * Cada prueba tiene al lado su laboratorio: el mismo comparador, con un caso armado para que falle.
  *
@@ -783,7 +782,7 @@ test('T60b · laboratorio — con las fichas y repos.json en las carpetas viejas
   assert.strictEqual(f.fetched, null, 'el paso que trae los repos falla sin repos.json');
 });
 
-// ══ T61 · el aviso de arranque lee la carpeta nueva y la vieja ═══════════════════════════════════════════════════
+// ══ T61 · el aviso de arranque cuenta las fichas de su carpeta ═══════════════════════════════════════════════════
 
 const WAITING =/(\d+) hallazgo\(s\) esperando decisión/;
 /**
@@ -810,9 +809,6 @@ function noticeToy({ cards = {}, published = true, photo = true } = {}) {
   git('init', '-q', '-b', 'main');
   write(root, 'README.md', 'juguete\n');
   if (photo) writePhotos(root);
-  // el mapa viaja al disco del juguete (no a lo publicado): la carpeta vieja se toma del mapa, viva donde viva el aviso
-  write(root, 'scripts/lib/renames.json', fs.readFileSync(MAP, 'utf8'));
-  write(root, '.gitignore', 'scripts/\n');
   if (published) plant();
   git('add', '-A');
   git('commit', '-q', '-m', 'juguete');
@@ -828,35 +824,24 @@ function noticeToy({ cards = {}, published = true, photo = true } = {}) {
   return { out: r.stdout, waiting: (WAITING.exec(r.stdout) || [])[1] || null, home };
 }
 
-test('T61a · BatchF_NoticesReadOldAndNew — con las fichas en la carpeta nueva o en la vieja, el aviso cuenta los hallazgos que esperan', { skip: SKIP_PUBLIC }, () => {
-  const oldQueue = folderOf(QUEUE_DEPS).old;
-  for (const [name, folder] of [['nueva', QUEUE_DEPS], ['vieja', oldQueue]]) {
-    for (const published of [true, false]) {
-      const where = `fichas en la carpeta ${name}, leídas de ${published ? 'lo publicado' : 'el disco'}`;
-      const r = noticeToy({ cards: { [folder]: 2 }, published });
-      assert.strictEqual(r.waiting, '2', `${where}: tiene que decir cuántos hallazgos esperan decisión —\n${r.out}`);
-      assert.doesNotMatch(r.out, /no hay nada esperando decisión/, `${where}: un verde falso`);
-      if (published) assert.doesNotMatch(r.out, /leído del disco/, `${where}: no leyó lo publicado`);
-      else assert.match(r.out, /leído del disco/, `${where}: tiene que decir que leyó el disco`);
-      assert.deepStrictEqual(list(r.home), [], 'el aviso no escribe en la HOME');
-    }
-  }
-});
-
-test('T61b · BatchF_NoticesReadOldAndNew — primero la carpeta nueva: con las dos, la vieja no se suma', { skip: SKIP_PUBLIC }, () => {
-  const oldQueue = folderOf(QUEUE_DEPS).old;
+test('T61a · el aviso cuenta los hallazgos que esperan en la carpeta de fichas, publicada o en el disco', { skip: SKIP_PUBLIC }, () => {
   for (const published of [true, false]) {
-    const r = noticeToy({ cards: { [QUEUE_DEPS]: 1, [oldQueue]: 3 }, published });
-    assert.strictEqual(r.waiting, '1', `con las dos carpetas (${published ? 'publicado' : 'disco'}) cuenta la nueva —\n${r.out}`);
+    const where = `fichas leídas de ${published ? 'lo publicado' : 'el disco'}`;
+    const r = noticeToy({ cards: { [QUEUE_DEPS]: 2 }, published });
+    assert.strictEqual(r.waiting, '2', `${where}: tiene que decir cuántos hallazgos esperan decisión —\n${r.out}`);
+    assert.doesNotMatch(r.out, /no hay nada esperando decisión/, `${where}: un verde falso`);
+    if (published) assert.doesNotMatch(r.out, /leído del disco/, `${where}: no leyó lo publicado`);
+    else assert.match(r.out, /leído del disco/, `${where}: tiene que decir que leyó el disco`);
+    assert.deepStrictEqual(list(r.home), [], 'el aviso no escribe en la HOME');
   }
 });
 
-test('T61c · BatchF_NoticesReadOldAndNew — sin ninguna de las dos carpetas no inventa números; la foto sigue en .dashboard/', { skip: SKIP_PUBLIC }, () => {
+test('T61c · sin la carpeta de fichas no inventa números; la foto sigue en .dashboard/', { skip: SKIP_PUBLIC }, () => {
   for (const published of [true, false]) {
     const none = noticeToy({ published });
     assert.strictEqual(none.waiting, null, `sin fichas no hay número que decir —\n${none.out}`);
     assert.match(none.out, new RegExp(`\\(${TODAY}\\)`), 'la noche de la foto se sigue leyendo de .dashboard/ (no se mudó)');
-    // laboratorio: las fichas en una carpeta que no es ni la nueva ni la vieja no se cuentan — el número sale de esas dos
+    // laboratorio: las fichas en otra carpeta no se cuentan — el número sale sólo de la suya
     const elsewhere = noticeToy({ cards: { 'inbox/otra-cola': 2 }, published });
     assert.strictEqual(elsewhere.waiting, null, `fichas en otra carpeta no cuentan —\n${elsewhere.out}`);
   }

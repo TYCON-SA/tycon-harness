@@ -254,9 +254,7 @@ returns empty without an error.
 **Resolution**: it is leveled towards Codex's behavior, with the canonical variable
 `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` that the installer writes in the `env` block of
 `settings.json`. Codex needs nothing. **No debt remains**: after the variable, both tools
-behave the same, and the control that depends on knowing the directory (`missing-path-notice.js`)
-resolves relative paths correctly in both — without the variable, in Claude Code that control
-would resolve against a directory that is not the shell's.
+behave the same: a relative path resolves against the project root in both.
 
 
 ---
@@ -273,7 +271,7 @@ doc:
 - The PostToolUse channel that DOES reach the model: **stderr with `exit 2`** (the tool already
   ran — it does not block, it only makes the notice visible).
 
-Fixed the same day (stderr + exit 2): `missing-path-notice.js` · `retro-pending.js` (the
+Fixed the same day (stderr + exit 2): `retro-pending.js` (the
 push-to-main log) · `unpushed-work-notice.js` (the shout when promoting to main). The
 `unpushed-work-notice` notice of **SessionStart stayed on stdout on purpose** (just like `dev-behind-main-notice`, which
 only runs in SessionStart and in both tools) — there stdout is the right
