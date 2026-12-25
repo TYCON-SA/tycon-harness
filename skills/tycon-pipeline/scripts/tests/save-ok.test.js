@@ -889,51 +889,6 @@ test('CortarBashDelGancho_SinLecturaEntera_NoCortaYLoDice', () => {
   assert.match(terco.dice, /No pude cortar/, 'sigue vivo después de tres cortes');
 });
 
-// MEDICIÓN (se borra): cada forma de gancho, con un proceso que lanza a otro, y quién queda vivo después de la respuesta.
-for (const [nombre, cuerpoDe] of [
-  ['espera', (cmd) => `${cmd}\ntrue`],
-  ['bash-adentro', (cmd) => `bash -c '${cmd}; true'\ntrue`],
-  ['de-fondo', (cmd) => `${cmd} &\nwait`],
-  ['suelto', (cmd) => `( ${cmd} & )\nsleep 60\ntrue`],
-]) {
-  test(`MEDICION_${nombre}`, { skip: process.platform !== 'win32' }, async (t) => {
-    const cp = require('child_process');
-    const dormir = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
-    const vive = (p) => { try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
-    const a = repo(t);
-    escribir(a, 'LEEME.md', 'cambiado\n');
-    const pidFile = path.join(a, '.git', 'lanzado.pid');
-    const verFile = path.join(a, '.git', 'ver.txt');
-    const guion = path.join(a, '.git', 'lanzado.js');
-    const ver = path.join(a, '.git', 'ver.sh');
-    fs.writeFileSync(guion, "const h = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' }); require('fs').writeFileSync(process.argv[2], process.pid + ' ' + h.pid); setTimeout(() => {}, 60000);");
-    fs.writeFileSync(ver, 'sleep 3\nfor d in /proc/[0-9]*; do echo "$d g$(cat $d/pgid) w$(cat $d/winpid) marca$(grep -c -z save-ok-controls $d/environ 2>&1) $(cat $d/exename)"; done > "$1" 2>&1\n');
-    gancho(t, a, `bash "${R.slashPath(ver)}" "${R.slashPath(verFile)}" &\n${cuerpoDe(`"${R.slashPath(process.execPath)}" "${R.slashPath(guion)}" "${R.slashPath(pidFile)}"`)}`);
-    // de control: un bash de afuera, sin la marca, que tiene que seguir vivo
-    const { path: bash } = require(path.join(RAIZ, 'scripts', 'lib', 'git-bash.js')).findGitBash();
-    const ajeno = cp.spawn(bash, ['-c', 'sleep 60; true'], { stdio: 'ignore', windowsHide: true });
-    // reloj: es lo que se mide, no decide nada
-    const t0 = Date.now();
-    const r = SO.controlesDelCommit({ repos: [a], timeoutMs: 15000 });
-    const ms = Date.now() - t0;
-    const pids = fs.existsSync(pidFile) ? fs.readFileSync(pidFile, 'utf8').split(' ').map(Number) : [];
-    const vivosYa = pids.filter(vive);
-    await dormir(500);
-    const vivos = pids.filter(vive);
-    const ajenoVivo = vive(ajeno.pid);
-    ajeno.kill();
-    const visto = fs.existsSync(verFile) ? fs.readFileSync(verFile, 'utf8').trim().split('\n').join(' | ') : 'no está';
-    let borrada = 'sí';
-    try { fs.rmSync(path.join(a, '.git'), { recursive: true, force: true }); } catch (e) { borrada = e.code; }
-    for (const p of vivos) process.kill(p);
-    assert.fail([
-      `ms=${ms} codigo=${r.codigo} lanzados=${pids.join(',')} VIVOS-YA=${vivosYa.join(',') || 'ninguno'} VIVOS=${vivos.join(',') || 'ninguno'} ajeno-vivo=${ajenoVivo} carpeta-borrada=${borrada}`,
-      `VISTO ${visto}`,
-      `MOTIVO ${r.motivo.slice(-90)}`,
-    ].join('\n'));
-  });
-}
-
 // 🔴 Falla con: el 124 de un gancho (el que deja `timeout`) contado como un plazo vencido, que pierde lo que dijo; o un
 // plazo ya vencido que corre el gancho igual.
 test('ControlesDelCommit_Gancho124_CuentaLoQueDijo_YPlazoVencidoNoLoCorre', (t) => {
