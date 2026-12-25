@@ -279,7 +279,7 @@ function guideProblems(md, explain) {
 
 // ── La guía real contra el --explain del día ────────────────────────────────────────────────────────────────────
 
-const TEAM = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json'));
+const TEAM = ['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(RAIZ, f)));
 
 function withoutGit(env) {
   const e = {};

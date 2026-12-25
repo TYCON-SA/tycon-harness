@@ -215,39 +215,6 @@ test('ninguna de las dos listas escribe a mano a los cinco', (t) => {
   }
 });
 
-// Las claves del manifiesto en inglés. agent-skills se actualiza con su propio pull y un paquete
-// puede vivir afuera (TYCON_PACKS_DIR): uno con las claves anteriores se lee igual; las dos distintas, manifiesto roto.
-// Las claves viejas salen del mapa en tiempo de ejecución (escritas acá, las contaría el termómetro).
-test('D1 PackReader_OldKeysSameAsNew_DifferentIsBroken', (t) => {
-  const MAP = process.env.TYCON_LEGACY_NAMES_MAP || path.join(SCRIPTS, 'lib', 'renames.json');   // el mismo que lee legacy-names.js
-  let entradas = [];
-  try { entradas = JSON.parse(fs.readFileSync(MAP, 'utf8')).entries.filter((e) => e && e.kind === 'key' && e.where === 'packs/pack.json'); } catch (_) { entradas = []; }
-  if (!entradas.length) { t.skip('el mapa no tiene (todavía) las claves de packs/pack.json: copia pública o mapa anterior a la D1'); return; }
-  const vieja = new Map(entradas.map((e) => [e.new, e.old]));
-  const aViejas = (v) => {
-    if (Array.isArray(v)) return v.map(aViejas);
-    if (!v || typeof v !== 'object') return v;
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [vieja.get(k) || k, aViejas(x)]));
-  };
-  const conHermanos = { ...PRUEBA, agents: 'agents', siblings: [{ path: 'AcmeCorp/Backend/src/AcmeCorpBackend', name: 'AcmeCorp' }] };
-  const { leerPaquetes } = require(LIB);
-  // cada lectura arma su carpeta: la de agentes se compara relativa a la del paquete, no entera
-  const sinRutas = (r) => ({ errores: r.errores, paquetes: r.paquetes.map(({ dir, archivo, ...p }) => ({ ...p, agentes: path.relative(dir, p.agentes) })) });
-  const home = tmp('paq-home-');
-  const prev = process.env.HOME;
-  process.env.HOME = home;   // el uso del nombre viejo se anota en la HOME: la de laboratorio
-  try {
-    const nuevo = sinRutas(leerPaquetes({ packsDir: paquetes({ prueba: conHermanos }) }));
-    assert.deepEqual(nuevo.errores, []);
-    assert.deepEqual(sinRutas(leerPaquetes({ packsDir: paquetes({ prueba: aViejas(conHermanos) }) })), nuevo, 'con las claves viejas: lo mismo');
-    const roto = leerPaquetes({ packsDir: paquetes({ prueba: { ...PRUEBA, [vieja.get('description')]: 'otra' } }) });
-    assert.equal(roto.paquetes.length, 0, 'las dos claves con valores distintos: no se entrega');
-    assert.match(roto.errores[0].motivo, /valores distintos/);
-  } finally {
-    process.env.HOME = prev;
-  }
-});
-
 // T37: las guías Bizuit viven en guides/bizuit/, pero el paquete `bizuit` de agent-skills
 // puede seguir nombrando la ruta vieja. Lo que se puede romper sin que nadie lo vea: una guía del
 // paquete que ya no está en la ruta que nombra (el revisor la abre y no encuentra nada), o un reemplazo que apunta a una

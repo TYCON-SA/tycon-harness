@@ -56,7 +56,7 @@ node "$SCRIPT" --rep "$TMP/rep.json" --build 1001 --runs 83 --failures " lab-sui
 # reporte»). Que la salida guardada llegue de un paso al otro lo corre scripts/tests/nightly-suites-shards.test.js.
 paso(){ awk "/displayName: '$1'/{exit} {print}" "$YAML" | awk '/- script: \|/{buf=""} {buf=buf"\n"$0} END{print buf}'; }
 # Esta prueba viaja con la validación; el pipeline nocturno del banco, no.
-if [ ! -f "$YAML" ] && [ ! -f "$AQUI/perfil-equipo.json" ]; then
+if [ ! -f "$YAML" ] && [ ! -f "$AQUI/team-profile.json" ] && [ ! -f "$AQUI/perfil-equipo.json" ]; then
   echo "⏭ reporte-suites: R4 NO MEDIDO — la copia pública no trae el pipeline nocturno del banco. No es un verde."
 else
 corre=$(paso 'Correr las suites'); junta=$(paso 'Juntar lo que midió cada trabajo y armar el reporte')

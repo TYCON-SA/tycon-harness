@@ -39,15 +39,15 @@ const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const IN_COPY = !fs.existsSync(path.join(ROOT, 'scripts', 'publishing', 'public-repos.json'));
 const here = (rel) => fs.existsSync(path.join(ROOT, rel));
 // el texto del alta (los .md de la raíz de onboarding/) llega con la capa del equipo (`overlay-harness.js --team-from`),
-// que deja perfil-equipo.json. Sin la capa no se mide; en una corrida de Azure (TF_BUILD) del repo interno la capa
+// que deja el perfil (team-profile.json, o su nombre anterior). Sin la capa no se mide; en una corrida de Azure (TF_BUILD) del repo interno la capa
 // siempre se pone, así que ahí que falte es rojo
-const WITH_TEAM_LAYER = here('perfil-equipo.json');
+const WITH_TEAM_LAYER = here('team-profile.json') || here('perfil-equipo.json');
 const fromTeamLayer = (rel) => /^onboarding\/[^/]+\.md$/.test(rel);
 function shipped(entries, label) {
   let missing = entries.filter((e) => !here(e.path || e));
   const layer = missing.filter((e) => fromTeamLayer(e.path || e));
   if (layer.length && !WITH_TEAM_LAYER && !IN_COPY) {
-    if (process.env.TF_BUILD) assert.deepStrictEqual(layer, [], `${label}: falta la capa del equipo (perfil-equipo.json) en una ejecución que siempre la pone`);
+    if (process.env.TF_BUILD) assert.deepStrictEqual(layer, [], `${label}: falta la capa del equipo (team-profile.json) en una ejecución que siempre la pone`);
     console.log(`⏭ ${label}: NO MEDIDO sin la capa del equipo — ${layer.length} declarado(s) que llegan con ella`);
     missing = missing.filter((e) => !fromTeamLayer(e.path || e));
   }
@@ -227,13 +227,6 @@ test('T4 PlaceNames_LiteralCopies_MatchConstant_DriftFails_GeneratedByMark', () 
   fs.writeFileSync(path.join(t, 'scripts', 'lib', 'shim.js'), `#!/usr/bin/env node\n// ${LIST.generated[0].mark} scripts/lib/x.js\nconst p = '.claude/${PLACE.PLACE_NAME}';\n`);
   assert.deepStrictEqual(undeclaredCopies(t, codeFiles(t)).sort(), ['scripts/lib/new-one.js', 'scripts/lib/other.js'], 'la sembrada no aparece, o el envoltorio no cae en generated');
   fs.rmSync(t, { recursive: true, force: true });
-  // los envoltorios versionados llevan su marca y nombran sólo el lugar
-  const shims = spawnSync('git', ['-C', ROOT, 'grep', '-l', '-I', LIST.generated[0].mark], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean)
-    .filter((f) => isShimText(read(f)));
-  // la copia pública no trae el mapa de renombres ni los envoltorios: ahí esa parte no se mide, y se dice
-  if (fs.existsSync(path.join(ROOT, 'scripts', 'lib', 'renames.json'))) assert.ok(shims.length > 50, `pocos envoltorios encontrados por su marca: ${shims.length}`);
-  else console.log(`⏭ T4: NO MEDIDO — los envoltorios (no hay scripts/lib/renames.json: la copia pública; ${shims.length} encontrados)`);
-  for (const f of shims) assert.ok(!placeNamesIn(read(f)).has(PLACE.LEGACY_PLACE_NAME), `${f}: el envoltorio nombra el viejo (regenerar con legacy-names.js --write-shims)`);
 });
 
 // ── T12b ────────────────────────────────────────────────────────────────────────────────────────────────────────────

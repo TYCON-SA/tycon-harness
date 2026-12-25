@@ -231,7 +231,7 @@ TREE="$T/tree"; lab_tree "$TREE" || { echo "❌ no pude armar el árbol de labor
 # El perfil del equipo con que corren los casos de «máquina del equipo»: el del repo si lo trae; si no (el perfil vive
 # en el repo del perfil, y el árbol armado no lo tiene), el del commit de referencia, que ya da el lado viejo de
 # T40: estos casos miden el aplicador con un perfil del equipo, no un perfil en particular.
-TEAM_PROFILE="$RAIZ/perfil-equipo.json"
+TEAM_PROFILE="$RAIZ/team-profile.json"; [ -f "$TEAM_PROFILE" ] || TEAM_PROFILE="$RAIZ/perfil-equipo.json"
 if [ ! -f "$TEAM_PROFILE" ] && git -C "$RAIZ" show "${BASE_REF}:perfil-equipo.json" > "$T/perfil-equipo.json" 2>/dev/null; then
   # con el perfil que instala el equipo (full), como dice el perfil actual; el del commit base todavía no lo dice
   python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.setdefault("install", {}).setdefault("profile", "full"); json.dump(d, open(p, "w"), indent=2)' "$T/perfil-equipo.json" \
@@ -893,7 +893,7 @@ if corre T35; then
   # con el perfil del equipo: full (perfil), sin tocar tycon.json, y una segunda corrida no pregunta (nada que escribir).
   # La copia pública no trae el perfil del equipo: ahí NO MEDIDO (en el repo interno, que falte sigue siendo rojo).
   if [ ! -f "$TEAM_PROFILE" ] && [ ! -f "$RAIZ/scripts/publishing/public-repos.json" ]; then
-    echo "  ⏭   — T35/T40 perfil del equipo: NO MEDIDO en la copia — no trae perfil-equipo.json"
+    echo "  ⏭   — T35/T40 perfil del equipo: NO MEDIDO en la copia — no trae team-profile.json"
   else
   H="$T/t35/team"; new_home "$H"; base "$H" "$TEAM_PROFILE"
   harness "$T/t35/team.out" install --yes

@@ -165,8 +165,7 @@ const nace = (abs, storyId) => !esMudada(abs) && naceAhora(abs, storyId);
 
 // `TYCON_CAUSES_PATH` existe para los casos de prueba; el medidor deja rastro en el snapshot de qué
 // archivo usó de verdad, así que no es un interruptor invisible.
-const { readEnv } = require('./legacy-names.js');
-const CAUSAS_PATH = readEnv('TYCON_CAUSES_PATH', { where: 'scripts/lib/lint-story-frontmatter.js' })
+const CAUSAS_PATH = process.env.TYCON_CAUSES_PATH
   || path.join(__dirname, '..', 'metrics', 'rework-causes.json');
 
 // ── Qué archivos son "una story" — por IDENTIDAD DECLARADA ───────────────────────────────────

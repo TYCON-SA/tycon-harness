@@ -651,7 +651,7 @@ test('T17 RunSuites_BadWorkersEnv_FallsBack — valor inválido avisa y usa el d
 // (`<repo>/scripts/lib/skills-dir.js`, la misma que usan los demás lectores de suites.json): la variable › el propio
 // clon si es unido › lo instalado.
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
-const HARNESS_LIB_FILES = ['skills-dir.js', 'canonical-path.js', 'legacy-names.js'];
+const HARNESS_LIB_FILES = ['skills-dir.js', 'canonical-path.js'];
 /** La biblioteca de un arnés que ya trae la regla: la variable, el clon que contiene esta prueba, o el enlace de la máquina. */
 function harnessLib() {
   const cands = [process.env.TYCON_GUIDES_DIR, path.resolve(__dirname, '..', '..', '..', '..'), path.join(os.homedir(), '.claude', 'tycon-harness'), path.join(os.homedir(), '.claude', 'tycon-claude-guides')].filter(Boolean);
@@ -782,7 +782,7 @@ test('T12 — si la función del repo no se deja usar, no se adivina la raíz: e
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
 // Dos bordes del repo unido.
 //
-// En un clon unido, un `require` a un archivo que no existe en la cadena canonical-path.js → legacy-names.js
+// En un clon unido, un `require` a un archivo que no existe en canonical-path.js
 // no puede leerse como «el clon no es unido»: el runner diría «salió de: installed», correría la canario
 // INSTALADA (verde) y saldría 0 con la del clon en rojo.
 //
@@ -797,7 +797,7 @@ test('5b-19 Suites_NeighborPresentButBroken_NotMeasured — un require roto en l
   // 🔴 mutación: `if (e.code === 'MODULE_NOT_FOUND') return false` en skills-dir.js → exit 0, 2 verdes, «installed».
   const w = workClone();   // la canario del clon, roja; la instalada, verde
   assert.equal(runClone(w).status, 1, 'control: el clon sano corre SU canario (roja)');
-  const f = path.join(w.repo, 'scripts', 'lib', 'legacy-names.js');
+  const f = path.join(w.repo, 'scripts', 'lib', 'canonical-path.js');
   const anchor = "const path = require('path');";
   const body = fs.readFileSync(f, 'utf8');
   assert.ok(body.includes(anchor), 'no encontré dónde insertar el require roto');

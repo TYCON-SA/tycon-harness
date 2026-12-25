@@ -187,11 +187,9 @@ function copyOnlyPatterns(lista) {
  *  actuales). `tree` es su `readTree`. Tira si el commit no la trae o no se puede leer. Sólo rutas: no es una lista privada. */
 function commitAllowlist(dir, commit, tree) {
   const names = require(path.join(PUBLISHING, 'new-names.js'));
-  const legacy = require(path.join(__dirname, '..', '..', 'lib', 'legacy-names.js'));
   const where = names.configPathIn(new Map([...tree].map(([p, e]) => [p, { tipo: e.type }])), names.CONFIG.list);
   if (!where) throw new LayerError(`el commit no trae ${names.CONFIG.list}`);
-  const lista = names.parseJson(git(dir, ['cat-file', 'blob', tree.get(where).blob]), names.CONFIG.list);
-  return legacy.readKeysDeep(lista, names.CONFIG.list, { record: false });
+  return names.parseJson(git(dir, ['cat-file', 'blob', tree.get(where).blob]), names.CONFIG.list);
 }
 
 /**

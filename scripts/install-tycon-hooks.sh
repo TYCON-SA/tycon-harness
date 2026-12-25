@@ -61,13 +61,6 @@ REPORT_JSON=""     # --report-json <archivo>: la lista de piezas del arnés que 
 # --link <ruta>: la ÚNICA forma de re-apuntar el lugar del arnés (placePath de tycon-home.js) a otro clon
 ENLACE_FORZAR=""
 PLAN_JSON=""       # --plan-json <archivo>: con --check, el plan como datos para harness.js install
-# Los nombres viejos de las opciones siguen andando. Sin argumentos —como corre en cada arranque de
-# sesión— ni se carga la biblioteca: no suma nada al arranque.
-if [[ $# -gt 0 && -f "$(dirname "${BASH_SOURCE[0]}")/lib/legacy-names.sh" ]]; then
-  . "$(dirname "${BASH_SOURCE[0]}")/lib/legacy-names.sh"
-  legacy_args "$@" || exit 2
-  set -- ${LEGACY_ARGS[@]+"${LEGACY_ARGS[@]}"}
-fi
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --check) CHECK_ONLY=1 ;;
@@ -314,10 +307,6 @@ _skills_dir() { # _skills_dir read|write <campo>
   esac
 }
 
-# Los nombres viejos de las variables: cada interruptor renombrado que se lee acá pasa antes por
-# `legacy_env`, así el nombre en castellano sigue apagando hasta su retiro. Sin la biblioteca, sólo el nombre nuevo.
-if [[ -f "$SCRIPT_DIR/lib/legacy-names.sh" ]]; then . "$SCRIPT_DIR/lib/legacy-names.sh"; else legacy_env() { :; }; fi
-
 # ▼ CLAUDE_OFF: desde acá hasta «▲ CLAUDE_OFF» (el lugar del arnés, los enlaces, settings.json y las skills) no corre
 if [[ "$CLAUDE_OFF" != "1" ]]; then
 
@@ -377,7 +366,6 @@ _repo_links agent-skills
 # Si el clon que corre este instalador no es el que apunta el enlace —o el enlace falta, está colgado
 # o es una carpeta—, los revisores y el pipeline leerían otro clon, o nada, sin error. Aviso, nunca
 # freno: sale 0 siempre. Detalle y casos: scripts/lib/canonical-path.js.
-legacy_env TYCON_NO_CANONICAL_PATH
 if [[ "${TYCON_NO_CANONICAL_PATH:-0}" != "1" && -f "$SCRIPT_DIR/lib/canonical-path.js" ]]; then
   node "$SCRIPT_DIR/lib/canonical-path.js" 2>/dev/null || true
 fi
@@ -1221,7 +1209,6 @@ fi
 # Apagado: TYCON_NO_NIGHTLY_EXAM=1
 # ============================================================
 EXAMEN_PERIODICO="$TCG_HOOKS_DIR/../controls-bench/periodic-exam.js"
-legacy_env TYCON_NO_NIGHTLY_EXAM
 # sólo en full: fuera de full ni se instala ni se retira (si quedó, lo saca el cambio de perfil de harness.js)
 if [[ "${TYCON_NO_NIGHTLY_EXAM:-0}" != "1" && "$PROFILE_FULL" == "1" ]] && command -v node >/dev/null 2>&1 && [[ -f "$EXAMEN_PERIODICO" ]]; then
   if [[ "$CHECK_ONLY" == "1" ]]; then
@@ -1229,9 +1216,7 @@ if [[ "${TYCON_NO_NIGHTLY_EXAM:-0}" != "1" && "$PROFILE_FULL" == "1" ]] && comma
   else
     node "$EXAMEN_PERIODICO" --install-task 2>/dev/null || true
   fi
-  # su disparador, si quedó (sólo en la máquina designada: en las demás periodic-exam.js lo retira); la variable tiene
-  # nombre viejo en el mapa: se lee por la biblioteca, como las demás
-  legacy_env TYCON_EXAM_LAUNCHAGENTS
+  # su disparador, si quedó (sólo en la máquina designada: en las demás periodic-exam.js lo retira)
   _EXAM_PLIST="${TYCON_EXAM_LAUNCHAGENTS:-$HOME/Library/LaunchAgents}/ar.com.tycon.examen-periodico.plist"
   if [[ -f "$_EXAM_PLIST" ]]; then record launch-agent "$_EXAM_PLIST" ar.com.tycon.examen-periodico; fi
   # en el plan, sólo el que ya está (quién lo instala lo decide periodic-exam.js, y sólo en la máquina designada)
@@ -1499,8 +1484,6 @@ BAJAR_CORRIDAS_JS="$SCRIPT_DIR/metrics/download-runs.js"
 RECOLECTAR_JS="$SCRIPT_DIR/metrics/collect-findings.js"
 LEGACY_NAMES_JS="$SCRIPT_DIR/lib/legacy-names.js"
 _RESCATAR=0; _SUBIR=0; _BAJAR=0; _RECOLECTAR=0
-legacy_env TYCON_NO_THREAD_RESCUE; legacy_env TYCON_NO_UPLOAD_RUNS
-legacy_env TYCON_NO_DOWNLOAD_RUNS; legacy_env TYCON_NO_COLLECT_FINDINGS
 if [[ "$CHECK_ONLY" != "1" ]] && command -v node >/dev/null 2>&1; then
   # el rescate y la recolección son de full; la subida y la bajada, de su integración (en los dos perfiles)
   # el rescate lee las conversaciones de Claude Code: sin Claude Code no corre

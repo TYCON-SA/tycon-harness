@@ -8,7 +8,7 @@
  *     y la primera escritura con el nombre nuevo se lleva lo que había en el viejo: lo escrito antes del renombre sigue
  *     ahí, lo nuevo se suma, y el viejo queda intacto byte a byte hasta el retiro. Una segunda escritura no vuelve a
  *     copiar (lo que alguien escribió después en el viejo no pisa el nuevo).
- *   · La carpeta de las escrituras por consola se lleva entera, y dos procesos a la vez no la dejan a medias.
+ *   · Una carpeta de estado se lleva entera, y dos procesos a la vez no la dejan a medias.
  *   · Lo que abre bash o launchd antes de que corra node (los cuatro registros del arranque, el del examen) se copia
  *     ANTES de abrirlo: después sería tarde, el nuevo ya existiría vacío.
  *   · Cada escritor corre de verdad, en una HOME de juguete: nunca la real, nunca launchctl.
@@ -27,7 +27,7 @@ const { spawnSync, spawn } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..', '..');
 const MAP = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
 const LIB = path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js');
-const TEAM = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && fs.existsSync(MAP);
+const TEAM = ['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(RAIZ, f))) && fs.existsSync(MAP);
 const SKIP_PUBLIC = !TEAM && 'copia pública: sin el mapa';
 
 // Los archivos de estado: catorce, más el sello de vencimiento.
@@ -181,23 +181,6 @@ const scratch = (p) => { const d = tmp(p); SCRATCH.push(d); return d; };
 const toyHomeW = (p) => { const h = toyHome(p); SCRATCH.push(h); return h; };
 const readOr = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch (_) { return null; } };
 const jsonlOf = (p) => (readOr(p) || '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-
-/**
- * agent-skills, por la regla común (scripts/lib/skills-dir.js; el mismo criterio que legacy-names-d1.test.js):
- * TYCON_SKILLS_DIR › el propio clon si es unido › la copia de la máquina. `null` si ahí no hay skills. Sin `catch`: si
- * la biblioteca no puede contestar, la suite es roja con la causa.
- */
-function skillsRoot() {
-  const root = require(path.join(RAIZ, 'scripts', 'lib', 'skills-dir.js')).resolveSkillsDirs(process.env.TYCON_SKILLS_DIR || '').repo;
-  return fs.existsSync(path.join(root, 'skills', 'tycon-pipeline')) ? root : null;
-}
-/** ¿Ese agent-skills ya trae el puente con prepareStateWrite? Uno anterior es el orden de los merges, no un
- *  defecto: el caso se saltea con motivo. */
-function skillsHasD2() {
-  const s = skillsRoot();
-  if (!s) return false;
-  try { return typeof require(path.join(s, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'legacy-names.js')).prepareStateWrite === 'function'; } catch (_) { return false; }
-}
 
 /** Un proceso hijo. Corta a los 20 s. */
 function run(cmd, args, { env, cwd, input, timeoutMs = 20000 } = {}) {
@@ -355,25 +338,6 @@ test('T47j · BatchD_StateFilesMigrateOnWrite — periodic-exam.js: el sello de 
   assert.ok((readOr(bitacora) || '').includes('bootstrap'), 'se instaló con el launchctl de mentira');
   assert.strictEqual(readOr(nuevoLog), registroViejo, `${base(log.new)}: trae lo del viejo, copiado antes de que launchd lo abra`);
   assert.strictEqual(readOr(path.join(st, base(log.old))), registroViejo, `${base(log.old)}: intacto`);
-});
-
-test('T47l · BatchD_StateFilesMigrateOnWrite — la puerta de la consola (agent-skills): la primera anotación se lleva la carpeta vieja entera', { skip: SKIP_PUBLIC || (!skillsRoot() && 'sin agent-skills (TYCON_SKILLS_DIR)') || (!skillsHasD2() && 'el agent-skills de TYCON_SKILLS_DIR (o de la máquina) es anterior a la D2') }, () => {
-  const e = byNew('console-writes');
-  const gate = path.join(skillsRoot(), 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
-  const home = toyHomeW('cw');
-  const trabajo = path.join(home, 'trabajo');
-  fs.mkdirSync(trabajo);
-  const oldD = stateOf(home, base(e.old));
-  const newD = stateOf(home, base(e.new));
-  fs.mkdirSync(oldD);
-  const otra = '{"path":"/otra/sesion.js","ts":"2026-10-01T00:00:00.000Z"}\n';
-  fs.writeFileSync(path.join(oldD, 'otra-sesion.jsonl'), otra);
-  const code = `require(${JSON.stringify(gate)}).handle({ tool_name: 'Bash', session_id: 's-t47l', cwd: ${JSON.stringify(trabajo)}, tool_input: { command: 'echo x > a.ts' } });`;
-  const r = spawnSync(process.execPath, ['-e', code], { env: cleanEnv({ HOME: home, TYCON_GUIDES_DIR: RAIZ, TYCON_STORY_GATE: 'off', TYCON_STORY_SKILL_GATE: 'off' }), encoding: 'utf8', timeout: 20000 });
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.strictEqual(readOr(path.join(newD, 'otra-sesion.jsonl')), otra, `${base(e.new)}/: trae lo de la otra sesión`);
-  assert.deepStrictEqual(jsonlOf(path.join(newD, 's-t47l.jsonl')).map((x) => x.path), [path.join(trabajo, 'a.ts')], `${base(e.new)}/: la anotación de esta ejecución`);
-  assert.deepStrictEqual(tree(oldD), { 'otra-sesion.jsonl': otra }, `${base(e.old)}/: intacta`);
 });
 
 test('T47n · BatchD_StateFilesMigrateOnWrite — el instalador copia los cuatro registros ANTES de abrirlos, en su tanda de fondo', { skip: SKIP_PUBLIC }, async () => {

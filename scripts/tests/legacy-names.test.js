@@ -831,28 +831,6 @@ test('T21 LegacyNames_ShimMarkerExempt', () => {
   const res = runner.runCase('claude', { script: path.join(lab, `scripts/hooks/${W.viejo}-hook.js`), event: 'Stop' },
     { id: 'via-shim', type: 'must-emit', stdin: {}, expect: { exit: 0, stdout_re: ['ran'] } });
   assert.ok(res && (res.ok === true || res.pass === true || (Array.isArray(res.failures) && res.failures.length === 0)), `el banco pasa por el reemplazo: ${JSON.stringify(res).slice(0, 300)}`);
-  // 3 · la paridad Codex: un hook desplegado que todavía apunta al reemplazo cuenta como el nuevo
-  const probe = `
-    const p = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'harness-parity.js'))});
-    const pol = require(${JSON.stringify(path.join(RAIZ, 'build', 'deploy-codex-hooks.js'))});
-    const ctx = p.buildCtx();
-    // lo que el desplegador registra en esta casa: el fragmento más los hooks de las integraciones que van, con los avisos
-    // de arranque juntos en el gancho único, como los despliega
-    const active = pol.activeFragment(JSON.parse(require('fs').readFileSync(pol.FRAGMENT, 'utf8'))).fragment;
-    const on = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'setup', 'apply-hooks.js'))}).startupDispatchOn(process.env);
-    const esperado = pol.substitute(pol.withStartupDispatch(active, { on, tcg: pol.TCG }).fragment.hooks, pol.TCG, pol.SKILLS);
-    const first = Object.values(esperado)[0][0].hooks[0];
-    // el guion del hook es la última ruta del comando: en Windows va detrás del lanzador, y las rutas llevan su disco
-    const guion = first.command.match(/(?:[A-Za-z]:)?\\/[^\\s"']+\\.(?:sh|js)/g).pop();
-    require('fs').writeFileSync(${JSON.stringify(path.join(lab, 'parity-shim.js'))}, '#!/usr/bin/env node\\n// tycon-legacy-shim: ' + guion + '\\n');
-    first.command = first.command.replace(guion, () => ${JSON.stringify(path.join(lab, 'parity-shim.js'))});
-    ctx.hooksDeployed = esperado;
-    const s = p.collect(ctx).find((x) => x.name === 'hooks');
-    process.stdout.write(JSON.stringify(s));`;
-  const par = spawnSync(process.execPath, ['-e', probe], { encoding: 'utf8', env: envWith({ HOME: lab, CODEX_HOME: path.join(lab, 'codex') }) });
-  assert.strictEqual(par.status, 0, par.stderr);
-  const s = JSON.parse(par.stdout);
-  assert.strictEqual(s.ok, true, `la paridad resuelve el reemplazo a su destino: ${s.detail}`);
 });
 
 // ── T22 · el registro de usos: una línea por día, sin valores; warning en CI ────────────────────────────────────
@@ -1207,7 +1185,7 @@ test('T9 Restructure_CheckMap_HookRoleSuffix', () => {
 // ── T1 · los llamadores de cada entrada R, los de la medición ─────────────────────────────────────────────
 const MEASUREMENT = path.join(RAIZ, 'tasks', 'medicion-8.12-cada-pieza-en-su-carpeta-2026-09-30.md');
 const MAP_REAL = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
-const TEAM_812 = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && fs.existsSync(MAP_REAL) && fs.existsSync(MEASUREMENT);
+const TEAM_812 = ['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(RAIZ, f))) && fs.existsSync(MAP_REAL) && fs.existsSync(MEASUREMENT);
 // lo que nombra Azure DevOps: la medición no lo clasifica siempre, y en ningún otro lado vale
 const ADO_NAMED = /^(?:azure-pipelines[^/]*\.yml|ci-templates(?:\/.*)?)$/;
 /** old (sin barra final) → llamadores, del §«Detalle por ítem» de la medición. Un ítem sin ruta de destino (un glob, una

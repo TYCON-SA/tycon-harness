@@ -3052,9 +3052,9 @@ test('5b-6 Waiver_HomeLog_LineaDeOtroRepo — una línea rota de otro producto c
 });
 
 // el registro de incidentes y las fichas son del repo interno: la copia pública trae la página pública en su lugar →
-// NO MEDIDO ahí, no rojo (export-real T23). El repo interno se reconoce por perfil-equipo.json en su raíz.
+// NO MEDIDO ahí, no rojo (export-real T23). El repo interno se reconoce por team-profile.json en su raíz.
 const RAIZ_DOCS = path.join(SCRIPTS, '..', '..', '..');
-test('Docs_IncidentAndHeader — el caso, la cabecera y la ficha dicen lo mismo (T20)', { skip: !fs.existsSync(path.join(RAIZ_DOCS, 'perfil-equipo.json')) && 'NO MEDIDO — copia pública: el registro de incidentes y las fichas no viajan' }, () => {
+test('Docs_IncidentAndHeader — el caso, la cabecera y la ficha dicen lo mismo (T20)', { skip: !['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(RAIZ_DOCS, f))) && 'NO MEDIDO — copia pública: el registro de incidentes y las fichas no viajan' }, () => {
   const raiz = RAIZ_DOCS;
   const log = fs.readFileSync(path.join(raiz, 'guides', 'maintaining', 'incident-log.md'), 'utf8');
   assert.match(log, /^## case-firmas-ramas-paralelas-2026-10-07$/m, 'la entrada del incident-log existe');

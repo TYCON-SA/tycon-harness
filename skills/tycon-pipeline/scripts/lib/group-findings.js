@@ -293,7 +293,5 @@ function nucleo() {
 }
 
 if (require.main === module) {
-  // La opción vieja sigue andando hasta el retiro
-  require('./legacy-names.js').aliasArgv('skills/tycon-pipeline/scripts/lib/group-findings.js');
   if (process.argv.includes('--emit-core')) process.stdout.write(nucleo() + '\n');
 }

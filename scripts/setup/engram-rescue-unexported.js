@@ -60,8 +60,6 @@ const path = require('path');
 // vale la ruta de siempre, que es la misma (T5 de scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 // (los `require` van adentro de la expresión: T5 de tycon-home.test.js la evalúa suelta, sin el resto del archivo)
 const stateDirOf = (() => { const lib = path.join(__dirname, 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
-// Los nombres viejos de las opciones siguen andando: se resuelven antes de la primera lectura de argv.
-require(path.join(__dirname, '..', 'lib', 'legacy-names.js')).aliasArgv('scripts/setup/engram-rescue-unexported.js', { exitCode: 2 });
 const API = process.env.ENGRAM_API || 'http://127.0.0.1:7437';
 const APPLY = process.argv.includes('--apply');
 // 🔴 Parser ESTRICTO: `--repo` sin valor no puede leerse como "sin filtro" (la corrida operaría sobre TODOS los

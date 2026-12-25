@@ -319,30 +319,23 @@ function entradosPorMain(repo, baseSha, candidatos, MAIN, avisos = []) {
 }
 
 /**
- * Las líneas de console-writes de una sesión (con la carpeta del nombre viejo, mientras dure el renombre):
+ * Las líneas de console-writes de una sesión:
  * `{ lineas, problemas }`. Un archivo que está y no se lee, o una línea rota, va a `problemas`: el aviso del cierre lo
  * dice, para que una lista incompleta no se lea como «no se borró nada más».
  */
 function consoleWritesOf(stateDir, sessionId) {
   const sid = String(sessionId || 'sin-sesion').replace(/[^\w.-]/g, '_');
-  const dirs = [path.join(stateDir, 'console-writes')];
+  const f = path.join(stateDir, 'console-writes', `${sid}.jsonl`);
   const problemas = [];
-  try {
-    const vieja = require('./legacy-names.js').legacyStatePath(dirs[0]);
-    if (vieja && vieja !== dirs[0]) dirs.push(vieja);
-  } catch (e) { problemas.push(`no pude saber el nombre viejo del registro (${e.code || e.message})`); }
   const lineas = [];
-  for (const d of dirs) {
-    const f = path.join(d, `${sid}.jsonl`);
-    let texto = '';
-    try { texto = fs.readFileSync(f, 'utf8'); } catch (e) {
-      if (e.code !== 'ENOENT') problemas.push(`no pude leer ${f} (${e.code || e.message})`);
-      continue;
-    }
-    let rotas = 0;
-    for (const l of texto.split('\n')) { try { if (l.trim()) lineas.push(JSON.parse(l)); } catch (_) { rotas++; } }
-    if (rotas) problemas.push(`${rotas} línea(s) ilegible(s) en ${f}`);
+  let texto = '';
+  try { texto = fs.readFileSync(f, 'utf8'); } catch (e) {
+    if (e.code !== 'ENOENT') problemas.push(`no pude leer ${f} (${e.code || e.message})`);
+    return { lineas, problemas };
   }
+  let rotas = 0;
+  for (const l of texto.split('\n')) { try { if (l.trim()) lineas.push(JSON.parse(l)); } catch (_) { rotas++; } }
+  if (rotas) problemas.push(`${rotas} línea(s) ilegible(s) en ${f}`);
   return { lineas, problemas };
 }
 

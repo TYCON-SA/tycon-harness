@@ -826,7 +826,7 @@ function rescatarHiloYConsumo(archivo, dump) {
     } catch { return dump; }
   };
 
-  if (require('./legacy-names.js').readEnv('TYCON_NO_THREAD_RESCUE', { where: 'skills/tycon-pipeline/scripts/marker.js' }) === '1') {
+  if (process.env.TYCON_NO_THREAD_RESCUE === '1') {
     return anotar('el rescate del hilo está apagado en esta máquina (TYCON_NO_THREAD_RESCUE=1)');
   }
 
@@ -880,8 +880,7 @@ function guardarCambioDeCorrida(archivo, dump) {
   };
   const noMedido = (motivo) => anotar({ estado: 'no_medido', repos: 0, archivos: 0, motivo });
 
-  const { readEnv } = require('./legacy-names.js');
-  if (readEnv('TYCON_NO_RUN_CHANGE', { where: 'skills/tycon-pipeline/scripts/marker.js' }) === '1') {
+  if (process.env.TYCON_NO_RUN_CHANGE === '1') {
     return noMedido('el cambio de git de la corrida está apagado en esta máquina (TYCON_NO_RUN_CHANGE=1)');
   }
   const arnes = require('./harness-path.js').rutaArnesHook();   // La variable o el enlace, nunca una carpeta escrita a mano
@@ -893,7 +892,7 @@ function guardarCambioDeCorrida(archivo, dump) {
   if (!script) {
     return noMedido(`no encontré run-change.js en ${metricas} — el arnés de esta máquina puede estar atrasado; la corrida se archivó igual`);
   }
-  const topePuesto = Number(readEnv('TYCON_RUN_CHANGE_TIMEOUT_MS', { where: 'skills/tycon-pipeline/scripts/marker.js' }));
+  const topePuesto = Number(process.env.TYCON_RUN_CHANGE_TIMEOUT_MS);
   const tope = topePuesto > 0 ? topePuesto : 30000;
   try {
     const { spawnSync } = require('child_process');
