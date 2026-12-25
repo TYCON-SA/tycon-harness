@@ -1863,7 +1863,7 @@ test('HT-T1295 SuiteTurn_Suspended_RunsWithoutTurn — con el modo suspendido en
 // T-1349 (modelo HeavyTurn.tla, T2, PassGetsTurn): la reserva del pase sale sólo con el turno libre del todo. Si `grant`
 // no mira el orden de la fila, dos portones que llegaron después del pase y se turnan el «arrancá» lo dejan esperando
 // para siempre. Con el «arrancá» sólo para la primera de la fila, el pase siempre llega.
-// 🔴 mutación: sin `passAheadInQueue` en `grant`, el «arrancá» a quien llegó después del pase sale.
+// 🔴 mutación: sin mirar en `grant` las que van antes (coordination.js `turnAhead`), el «arrancá» a quien llegó después del pase sale.
 test('HT-T1349 Grant_PaseEnLaFila_VaPrimero — con la primera de la fila esperando un pase, el «arrancá» a quien llegó después se niega salvo --replace', () => {
   const m = toy();
   addSession(m, 's-pase', 'Pase');
@@ -1916,7 +1916,10 @@ test('HT-T1349b Grant_PaseNoCabeza_YDestinoConNota — el pase detrás de un por
   // Ana llegó antes que el pase: va en orden
   const ana = grantAs(m, COORD, 's-ana', { priorityHead: null });
   assert.strictEqual(ana.ok, true, ana.message);
-  // Bea se anotó sólo con la nota de espera de turno, antes que el pase: también va en orden
+  // Bea se anotó sólo con la nota de espera de turno, antes que el pase, y desde entonces está quieta: también va en orden
+  // (la que sigue trabajando no está en la fila, como para owner-wait)
+  const beaFile = path.join(m.home, '.claude', 'sessions', 's-bea.json');
+  fs.writeFileSync(beaFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(beaFile, 'utf8')), status: 'idle' }));
   const doing = path.join(stateDir(m.home), 'doing');
   fs.mkdirSync(doing, { recursive: true });
   const hace15 = new Date(now - 15 * 60000).toISOString();

@@ -39,7 +39,7 @@
 
     "giant-production-guard": { "ceiling": 10691, "margin": 200 },
 
-    "giant-coordination": { "ceiling": 7274, "margin": 200 },
+    "giant-coordination": { "ceiling": 7239, "margin": 200 },
 
     "giant-command-reader": { "ceiling": 6003, "margin": 200 },
 
