@@ -15,6 +15,8 @@
  * carpeta de estado. Un gancho corre fuera de la terminal de la sesión, así que un freno instalado que frena todo no lo
  * frena: la versión arreglada se instala sola (salvo que cambie el intérprete, el lanzador o la puerta, que piden la
  * contraseña). Nunca bloquea ni cambia nada él mismo: sale 0. Off: TYCON_GUARD_AUTO_UPDATE=0.
+ *
+ * CASA DE PRUEBA: con una HOME que no es la de la cuenta (la arman las pruebas y los laboratorios), no lanza nada.
  */
 'use strict';
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
@@ -59,6 +61,14 @@ function decide(opts = {}) {
   const prod = path.join(opt, 'production');
   if (!fs.existsSync(opt)) return { launch: false, reason: 'sin /opt/tycon: esta máquina no tiene el freno' };
   if (!fs.existsSync(path.join(prod, 'auto-update.json'))) return { launch: false, reason: 'sin el permiso de actualizarse sola' };
+  // una casa de prueba (la HOME no es la de la cuenta, según el sistema) no actualiza el freno de la máquina: el
+  // actualizador es de la máquina entera. Sin saber la carpeta de la cuenta, como siempre. Ver scripts/lib/sandbox-home.js
+  try {
+    const casa = require(path.join(ARBOL, 'scripts', 'lib', 'sandbox-home.js'));
+    if (casa.isSandboxHome(home, opts.accountHome !== undefined ? opts.accountHome : casa.accountHome())) {
+      return { launch: false, reason: 'la casa de esta sesión no es la de la cuenta: el freno de la máquina no se toca desde acá' };
+    }
+  } catch (_) { /* sin el ayudante: como siempre */ }
   const corre = path.resolve(arnes || path.join(home, '.tycon', 'harness'));
   const eleccion = guardUpdate(corre, home);
   if (eleccion.error) return { launch: false, problema: true, reason: `no pude leer si la organización eligió que se actualice sola (${eleccion.error})` };
