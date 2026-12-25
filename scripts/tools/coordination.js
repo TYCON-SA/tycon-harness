@@ -123,7 +123,7 @@ const { coordinatorReading, coordinatorGone, coordinatorAtStart } = require(path
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 const workSlots = require('./work-slots.js');
 const signatureList = require(path.join(__dirname, '..', 'lib', 'signature-list.js'));
-const delegationRouting = require(path.join(__dirname, '..', 'lib', 'delegation-routing.js'));
+const delegationRouting = require(path.join(__dirname, '..', 'lib', 'who-signs.js')).delegacion.desvio();
 // lo que espera la revisión de la persona: el segundo tope (8.326)
 const RL = require(path.join(__dirname, '..', 'lib', 'review-load.js'));
 const { sessionNames } = tyconConfig;

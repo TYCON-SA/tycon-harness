@@ -302,7 +302,7 @@ se consulta producción desde Codex». Caso del banco: `codex-frena-tambien-la-p
 
 **Un freno que falla, en Codex, frena sólo con el freno instalado.** Con el freno instalado, Codex lo corre por el mismo
 lanzador que Claude Code (`/opt/tycon/node-shim.sh`, lo escribe `build/deploy-codex-hooks.js`): si el freno no contesta
-a los 7 s, frena. Sin el freno instalado, Codex lo llama directo (`node …/prod-access-guard.js`), sin ese reloj y sin
+a los 14 s, frena. Sin el freno instalado, Codex lo llama directo (`node …/prod-access-guard.js`), sin ese reloj y sin
 `onFailure`: si el freno se cae o se cuelga, el comando corre; en Claude Code el mismo fallo frena. Dicho en
 `guides/production-with-permission.md`, «Los límites, dichos antes».
 
