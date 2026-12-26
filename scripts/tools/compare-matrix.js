@@ -25,7 +25,7 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  * repo, un repo sin historias, uno en el que ninguna historia se pudo calcular o una matriz que no carga. Nunca cuenta
  * como «sin cambios».
  */
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('../lib/clean-git-env.js');
 const fs = require('fs');
 const path = require('path');
 
@@ -68,7 +68,7 @@ function cargarMatriz(nombre, harness) {
 
 // `.native` devuelve la ruta como la guarda el disco: en uno que no distingue mayúsculas, dos escrituras dan la misma
 function raizDeGit(carpeta) {
-  return fs.realpathSync.native(execFileSync('git', ['-C', carpeta, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+  return fs.realpathSync.native(gitOrThrow(carpeta, ['rev-parse', '--show-toplevel'], { timeout: 'none' }).trim());
 }
 
 const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

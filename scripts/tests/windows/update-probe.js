@@ -210,7 +210,7 @@ function measure({ lab, out, platform = process.platform, baseEnv = process.env,
         const used = (facts.after.settings.hooks || []).some((h) => h.has_cr) || (facts.after.fixed_copy || []).some((f) => f.has_cr);
         rec.finding(`eol:sh-with-cr:${name}`, 'line-endings', `${e.sh.with_cr} de ${e.sh.total} archivos .sh del clon de ${name} llegaron con \\r (core.autocrlf en el clon: ${e.autocrlf_in_clone})${e.bash_reads_first ? `; bash, al leer ${e.bash_reads_first.file}, salió ${e.bash_reads_first.error || e.bash_reads_first.exit}${e.bash_reads_first.said ? ` — ${e.bash_reads_first.said}` : ''}` : ''}`, 'W1', { severity: used ? T.SEVERITY.loses : T.SEVERITY.noise });
       }
-      const files = ['scripts/install-tycon-hooks.ps1', 'scripts/setup/sync-claude-md-blocks.ps1', 'scripts/setup/harness/bootstrap-fallback.ps1'].map((f) => path.join(clone, ...f.split('/')));
+      const files = ['scripts/install-tycon-hooks.ps1', 'scripts/setup/harness/bootstrap-fallback.ps1'].map((f) => path.join(clone, ...f.split('/')));
       const parse = T.psParseFacts(files, { pwsh: L.scanPath('pwsh', { env: baseEnv, platform })[0] || null, powershell: L.scanPath('powershell', { env: baseEnv, platform })[0] || null }, full);
       rec.fact('powershell_reads', parse);
       for (const p of parse.filter((x) => x.parse_errors)) rec.finding(`ps-parse:${p.shell}:${p.file}`, 'powershell', `${p.shell} ${p.version || ''} no puede leer ${p.file} del commit de hoy: ${p.parse_errors} error(es) de sintaxis — ${p.first}`, null, { severity: T.SEVERITY.loses });

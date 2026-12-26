@@ -28,7 +28,6 @@
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const DEFAULT_MANIFEST = path.join(__dirname, 'third-party-skills.json');
 const INSTALL_KINDS = ['download', 'official-plugin', 'retire'];
@@ -48,19 +47,8 @@ const MODES = ['100644', '100755'];
 class ManifestError extends Error {}
 
 // ── globs: `**` cruza carpetas, `*` y `?` no; un glob cubre una ruta si la nombra a ella o a una carpeta que la contiene ──
-function globToRegex(glob) {
-  let re = '';
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === '*' && glob[i + 1] === '*') {
-      i++;
-      if (glob[i + 1] === '/') { i++; re += '(?:.*/)?'; } else re += '.*';
-    } else if (c === '*') re += '[^/]*';
-    else if (c === '?') re += '[^/]';
-    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${re}$`);
-}
+// la misma lectura que el detector de publicación, que es quien la tiene
+const globToRegex = (glob) => require('./detector.js').globARegex(glob);
 function ancestors(p) {
   const parts = p.split('/');
   const out = [];
@@ -240,7 +228,7 @@ function loadManifest(file = DEFAULT_MANIFEST) {
 // Sin limpiar las variables GIT_*: desde el pre-commit, GIT_INDEX_FILE es el índice del commit que se está armando
 // (con `git commit -a` es un índice temporal), y es justo el que hay que mirar.
 function git(repo, args, input) {
-  const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', input, maxBuffer: 256 * 1024 * 1024 });
+  const r = require('../lib/clean-git-env.js').spawnGit(repo, args, { timeout: 'none', input, maxBuffer: 256 * 1024 * 1024 });
   if (r.error) throw new ManifestError(`no pude correr git (${r.error.code || r.error.message})`);
   return r;
 }

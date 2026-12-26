@@ -568,6 +568,115 @@ test('T17b AdhocBase_TipConflictsWithMain_MainAsToday @story-8.276 @ac-15 @fila-
   assert.deepStrictEqual(rutasDe(e), ['src/a0.js', 'src/a1.js']);
 });
 
+// ── ampliar la lista del mismo trabajo ─────────────────────────────────────────────────────────────────────────────
+
+const MARKER = path.join(SCRIPTS, 'marker.js');
+const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
+const RAIZ_DEL_ARNES = path.resolve(SCRIPTS, '..', '..', '..');
+const { conVentana } = require(path.join(RAIZ_DEL_ARNES, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { sinLaMaquina } = require(path.join(RAIZ_DEL_ARNES, 'scripts', 'lib', 'lab-home.js'));
+// los guiones con la casa de prueba: la raíz de los repos vacía (la lista no busca repos de la máquina) y los paquetes de
+// revisores del arnés de esta copia
+function entornoDe(h) {
+  const repos = path.join(h, 'raiz-de-repos');
+  fs.mkdirSync(repos, { recursive: true });
+  const env = { ...sinLaMaquina(process.env, h), CLAUDE_CODE_SESSION_ID: SID, TYCON_REPOS_ROOT: repos, TYCON_GUIDES_DIR: RAIZ_DEL_ARNES };
+  delete env.NODE_OPTIONS;
+  return env;
+}
+const porElGuion = (h, d, script, args, env = entornoDe(h)) => spawnSync(process.execPath, [script, ...args], { cwd: d, encoding: 'utf8', env, windowsHide: true });
+/** `marker.js adhoc set` con la firma de una persona en la ventana: abre el carril o lo amplía. */
+function pedirCarril(h, d, allowedFiles, reason = 'el combo muestra el nombre completo') {
+  const r = porElGuion(h, d, MARKER, ['adhoc', 'set', JSON.stringify({ reason, datos: 'sin-cambio', allowedFiles })], conVentana(entornoDe(h)));
+  assert.strictEqual(r.status, 0, r.stderr);
+}
+/** Lo que miran los revisores del carril (`advisors --adhoc`): las rutas relativas al repo. */
+function loQueSeRevisa(h, d) {
+  const r = porElGuion(h, d, PIPELINE, ['advisors', '--adhoc', '--repo', d]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout).files.map((f) => path.relative(d, f).split(path.sep).join('/')).sort();
+}
+
+/** El guardado de un carril con lista: las pruebas en verde por el arnés (`adhoc test`), el freno y el commit. */
+function guardarConPruebas(h, d, rutas) {
+  for (const r of rutas) escribir(d, r, `// ${r}\n`);
+  sh(d, 'add', '-A');
+  const p = porElGuion(h, d, MARKER, ['adhoc', 'test', '--', process.execPath, '-e', '0']);
+  assert.strictEqual(p.status, 0, p.stderr);
+  const r = decidir(h, d);
+  assert.ok(!(r && r.texto), JSON.stringify(r));
+  sh(d, 'commit', '-q', '-m', `carril: ${rutas.length}`);
+}
+
+// 🔴 Falla con: un carril que cambia de identidad al firmar otra lista. Lo que miden los revisores, el portón del pase y
+// el cupo tiene que incluir todo lo que el trabajo guardó desde que se abrió
+test('T18 AdhocBase_ListWidenedAfterSave_SameWorkStillMeasured', async (t) => {
+  await t.test('ampliada con firma, y otra vez con otro motivo: lo guardado antes sigue en lo que se revisa', (tt) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    pedirCarril(h, d, ['src/a.js']);
+    guardarConPruebas(h, d, ['src/a.js']);
+    pedirCarril(h, d, ['src/a.js', 'src/b.js', 'docs/n.md']);
+    escribir(d, 'docs/n.md', 'la nota\n');
+    sh(d, 'add', '-A');
+    assert.ok(!(decidir(h, d) || {}).texto);
+    sh(d, 'commit', '-q', '-m', 'la nota');
+    assert.strictEqual(medida(h, d).base.de, 'integracion');
+    assert.deepStrictEqual(loQueSeRevisa(h, d), ['docs/n.md', 'src/a.js']);
+    pedirCarril(h, d, ['src/a.js', 'src/b.js', 'docs/n.md', 'docs/m.md'], 'el combo muestra el nombre completo, con su nota');
+    escribir(d, 'docs/m.md', 'otra nota\n');
+    sh(d, 'add', '-A');
+    assert.ok(!(decidir(h, d) || {}).texto);
+    sh(d, 'commit', '-q', '-m', 'otra nota');
+    assert.deepStrictEqual(rutasDe(medida(h, d)), ['docs/m.md', 'docs/n.md', 'src/a.js']);
+    // el portón del pase mide lo mismo: el código guardado antes de ampliar cuenta
+    const gate = porElGuion(h, d, PIPELINE, ['deep-review-gate', '--adhoc', '--repo', d]);
+    assert.strictEqual(gate.status, 0, gate.stderr);
+    assert.ok(JSON.parse(gate.stdout).files.includes(path.join(d, 'src', 'a.js')), gate.stdout);
+  });
+  await t.test('achicada: lo guardado antes sigue contando', (tt) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    pedirCarril(h, d, ['src/a.js', 'src/b.js']);
+    guardarConPruebas(h, d, ['src/a.js']);
+    pedirCarril(h, d, ['src/a.js'], 'el combo muestra el nombre, sin el segundo archivo');
+    escribir(d, 'src/a.js', '// el arreglo, segunda vuelta\n');
+    assert.deepStrictEqual(medida(h, d).base.de, 'integracion');
+    assert.deepStrictEqual(rutasDe(medida(h, d)), ['src/a.js']);
+  });
+  await t.test('un carril de antes, sin identidad anotada: ampliarlo conserva la que tenía', (tt) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    carril(h, d);
+    guardarPorElCarril(h, d, ['src/a.js']);
+    pedirCarril(h, d, ['src/a.js', 'docs/n.md'], 'el combo muestra el nombre completo, con su nota');
+    assert.strictEqual(medida(h, d).base.de, 'integracion');
+    assert.deepStrictEqual(rutasDe(medida(h, d)), ['src/a.js']);
+  });
+  await t.test('una identidad que no tiene la forma de una: vale la de siempre', () => {
+    const c = { declaredAt: '2026-12-24T10:00:00.000Z', firmadaEn: '2026-12-24T10:00:00.000Z', reason: 'el combo' };
+    const deSiempre = base().idDelCarril(c);
+    assert.match(deSiempre, /^[0-9a-f]{16}$/);
+    for (const otra of ['ABCDEF0123456789', 'abc', 'abcdef01234567890', 7, null]) assert.strictEqual(base().idDelCarril({ ...c, identidad: otra }), deSiempre, String(otra));
+    assert.strictEqual(base().idDelCarril({ ...c, identidad: '0123456789abcdef' }), '0123456789abcdef');
+  });
+  await t.test('cerrado y abierto otra vez: es otro trabajo y mide desde lo que guardó el anterior', (tt) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    pedirCarril(h, d, ['src/a.js']);
+    guardarConPruebas(h, d, ['src/a.js']);
+    const P = sh(d, 'rev-parse', 'HEAD');
+    pedirCarril(h, d, ['src/a.js', 'docs/n.md']);
+    const cerrado = porElGuion(h, d, MARKER, ['adhoc', 'clear']);
+    assert.strictEqual(cerrado.status, 0, cerrado.stderr);
+    pedirCarril(h, d, ['src/a.js'], 'el combo ordena los nombres');
+    escribir(d, 'src/a.js', '// el trabajo nuevo\n');
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+    assert.deepStrictEqual(rutasDe(e), ['src/a.js']);
+  });
+});
+
 // ── La memoria de qué repo es cada carpeta (T-838) ──────────────────────────────────────────────────────────────────
 //
 // El freno del commit pregunta por las mismas carpetas cientos de veces, desde llamadas que no comparten `ubicados`.

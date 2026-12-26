@@ -2,7 +2,7 @@
 // prod-guard-slow-clock.test.js — el freno de producción que no llegó a juzgar a tiempo (T-1071).
 //
 // Qué evita: el freno tiene un reloj propio (5 s), y no toda capa lo mira. El 13/12 un `rm -f [x]{1..4000}AAAA…
-// ~/.tycon/state/production-index.json` tardó 9-20 s en una sola expansión. El lanzador de /opt corta a los 7 s y frena
+// ~/.tycon/state/production-index.json` tardó 9-20 s en una sola expansión. El lanzador de /opt corta a los 14 s y frena
 // todo, pero el freno también corre sin él (Codex lo llama directo), y un freno cortado por el registro de ganchos no sale
 // 2: la herramienta deja pasar. Ahora, si a cualquier capa se le vence un reloj (o el juicio se cae) y el comando menciona
 // algo protegido, aunque sea por un pedazo, frena con «no pudo decidir», a tiempo y con su motivo. Si no menciona nada
@@ -101,6 +101,7 @@ test('un freno lento a propósito con algo protegido frena «no pudo decidir» a
   const r = corre(casa(t), `echo ${IDX}`, lento(t, 8000));
   assert.strictEqual(r.rc, 2, `salió ${r.rc} en ${r.ms} ms: ${r.err.slice(0, 300)}`);
   assert.match(r.err, /no pudo decidir: se quedó sin tiempo \(no contestó en 6 s\)/);
+  assert.match(r.err, /se reintenta desde la sesión: no se lo pases a la persona/);
   assert.ok(r.ms < A_TIEMPO_MS, `frenó a los ${r.ms} ms, después de ${A_TIEMPO_MS} ms`);
 });
 
@@ -171,6 +172,7 @@ test('con el presupuesto de expansiones agotado, `rm -rf` de la carpeta protegid
   const r = corre(home, `touch /tmp/t/a{0..3000} ${relleno}; rm -rf ${T}`, null, home);
   assert.strictEqual(r.rc, 2, `salió ${r.rc}: ${r.err.slice(0, 300)}`);
   assert.match(r.err, /no pudo decidir: no pude mirarlo entero: se agotó su presupuesto de expansiones/);
+  assert.match(r.err, /se reintenta desde la sesión: no se lo pases a la persona/);
   assert.strictEqual(corre(home, `touch /tmp/t/a{0..3000} ${relleno}; rm -rf otra-cosa`, null, home).rc, 0);
 });
 

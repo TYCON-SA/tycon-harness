@@ -67,6 +67,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const VO = require(path.join(__dirname, '..', 'setup', 'harness', 'version-order.js'));
 const { identidadAzure, identidadRemoto, rutaLocalDe, esPublicoDeclarado, declaradas } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
@@ -115,7 +116,7 @@ function cleanEnv(env) {
 
 /** Corre git en `repo`. Devuelve `{ ok, status, out, err }`: `out` sin recortar (un archivo se lee tal cual). */
 function realGit(repo, args, deps = {}) {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: cleanEnv(deps.env), windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnGit(repo, args, { timeout: 'none', env: cleanEnv(deps.env), maxBuffer: 64 * 1024 * 1024 });
   const status = r.error ? -1 : r.status;
   return { ok: status === 0, status, out: r.stdout || '', err: String((r.error && r.error.message) || r.stderr || '').trim() };
 }

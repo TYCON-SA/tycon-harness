@@ -630,9 +630,7 @@ else
   bad "T9 · encadenado" "rc=${RC} consumo=${cEst} revisores=${rEst} tokens=${rTk} (sin encadenar, cada corrida nueva queda sin medir) · ${OUT}"
 fi
 # Sin el medidor en la ruta canónica (arnés partido), el rescate del hilo se escribe igual y revisores queda con motivo.
-# La copia lleva scripts/lib/legacy-names.js (la carga al arrancar y vive siempre al lado); falta sólo el medidor.
-SOLO="${TMP}/solo/scripts/metrics"; mkdir -p "${SOLO}" "${TMP}/solo/scripts/lib"; cp "${DIGEST}" "${SOLO}/tokens-digest.js"
-cp "${RAIZ}/scripts/lib/legacy-names.js" "${TMP}/solo/scripts/lib/"
+SOLO="${TMP}/solo/scripts/metrics"; mkdir -p "${SOLO}"; cp "${DIGEST}" "${SOLO}/tokens-digest.js"
 volcado "${HIST9}/t9b.json" "${S}" 'null' '{"spawns": 1}'
 OUT="$(node "${SOLO}/tokens-digest.js" --run "${HIST9}/t9b.json" --projects-dir "${PROJ}" --runs-dir "${RUNS}" --json 2>&1)"; RC=$?
 cEst="$(leer "${HIST9}/t9b.json" "d['consumo']['estado']")"; rEst="$(leer "${HIST9}/t9b.json" "r.get('estado')")"; rMot="$(leer "${HIST9}/t9b.json" "r.get('motivo')")"

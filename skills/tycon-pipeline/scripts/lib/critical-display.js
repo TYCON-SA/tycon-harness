@@ -182,35 +182,36 @@ function preparar({ sessionId, stateDir, rule, file, reason, arnes }) {
   };
 }
 
-// Las palabras de un comando de la terminal, con comillas simples, dobles y barra invertida. Corta en ; | & y renglón.
-function palabras(cmd) {
+/**
+ * Las palabras de una sentencia como las ve la consola: una comilla puede abrir en medio (`--message="a b"`, `-m"a b"`).
+ * Así las lee el freno del stash (stash-guard.js). Con `cutsCommands`, las de un comando entero, para estos avisos: cada
+ * `;`, `|`, `&` y salto de línea deja un NUL en su lugar, y dentro de comillas dobles la barra con salto queda como está.
+ */
+function palabrasDe(s, { cutsCommands = false } = {}) {
   const out = [];
   let cur = null;
-  let q = null;
-  const s = String(cmd || '');
+  let comilla = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (q === "'") { if (c === "'") q = null; else cur += c; continue; }
-    if (q === '"') {
-      if (c === '"') q = null;
-      else if (c === '\\' && i + 1 < s.length && '"\\$`'.includes(s[i + 1])) cur += s[++i];
+    if (comilla) {
+      if (c === comilla) comilla = null;
+      // en comillas dobles la barra sólo escapa $ " \ ` y el salto de línea; cualquier otra queda literal ("C:\Users")
+      else if (!cutsCommands && c === '\\' && comilla === '"' && s[i + 1] === '\n') i++;   // barra y salto: la consola saca los dos
+      else if (c === '\\' && comilla === '"' && i + 1 < s.length && '$"\\`'.includes(s[i + 1])) cur += s[++i];
       else cur += c;
-      continue;
-    }
-    if (c === "'" || c === '"') { q = c; if (cur === null) cur = ''; continue; }
-    // barra invertida y renglón: la terminal une los dos renglones
-    if (c === '\\' && s[i + 1] === '\n') { i++; continue; }
-    if (c === '\\' && i + 1 < s.length) { cur = (cur || '') + s[++i]; continue; }
-    if (/\s/.test(c) || ';|&'.includes(c)) {
-      if (cur !== null) { out.push(cur); cur = null; }
-      if (c === '\n' || ';|&'.includes(c)) out.push('\u0000');
-      continue;
-    }
-    cur = (cur || '') + c;
+    } else if (c === '"' || c === "'") { comilla = c; cur = cur || ''; }
+    else if (c === '\\' && s[i + 1] === '\n') i++;   // la línea sigue en la de abajo: no es una letra
+    else if (c === '\\' && i + 1 < s.length) cur = (cur || '') + s[++i];
+    else if (/\s/.test(c) || (cutsCommands && ';|&'.includes(c))) {
+      if (cur !== null) out.push(cur);
+      cur = null;
+      if (cutsCommands && '\n;|&'.includes(c)) out.push('\u0000');
+    } else cur = (cur || '') + c;
   }
   if (cur !== null) out.push(cur);
   return out;
 }
+const palabras = (cmd) => palabrasDe(String(cmd || ''), { cutsCommands: true });
 
 // una palabra que es sólo una variable de la terminal (`$M`, `${M}`; las comillas ya las sacó `palabras`)
 const ES_VARIABLE = /^\$(?:\{\w+\}|\w+)$/;
@@ -312,4 +313,4 @@ function handle(event, opts = {}) {
   return r ? { systemMessage: r.systemMessage, alMostrar: r.anotar } : null;
 }
 
-module.exports = { PEDIDO, EN_LLANO, nombreEnLlano, huella, mostrado, primeraMuestra, archivosDeLaRegla, bloque, palabras, pedidosDelComando, otrosAbiertos, paraMostrar, handle };
+module.exports = { PEDIDO, EN_LLANO, nombreEnLlano, huella, mostrado, primeraMuestra, archivosDeLaRegla, bloque, palabras, palabrasDe, pedidosDelComando, otrosAbiertos, paraMostrar, handle };

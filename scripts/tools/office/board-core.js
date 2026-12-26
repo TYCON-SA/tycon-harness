@@ -70,6 +70,8 @@ const os = require('os');
 const path = require('path');
 
 const { stateDir } = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'));
+const LOCK = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'lock.js'));
+const { mkdirExclusive } = LOCK;
 
 const ESTADOS = ['hecho', 'curso', 'firma', 'riesgo', 'entrando', 'sin-empezar', 'espera'];
 const GROUPS = ['Hoy', 'Esta semana', 'La semana que viene', 'Más adelante'];
@@ -276,11 +278,26 @@ function readJson(file, empty) {
   try { return { value: JSON.parse(raw), text: raw }; } catch (e) { throw new Error(`${path.basename(file)} está roto (${e.message})`); }
 }
 
+// En Windows, renombrar encima de un archivo que otro proceso tiene abierto (la oficina leyendo el tablero) falla un
+// momento con EPERM, EBUSY o EACCES aunque el permiso esté: se reintenta sólo eso, con la misma espera y el mismo tope
+// que el candado (lock.js, `mkdirExclusive`). Si sigue fallando, sale el error de siempre; fuera de Windows no se reintenta
+const OCUPADO = new Set(['EPERM', 'EBUSY', 'EACCES']);
+function renameRetrying(from, to) {
+  const t = LOCK.forTests;
+  const deadline = t.now() + LOCK.WIN_EPERM_RETRY_MS;
+  for (;;) {
+    try { fs.renameSync(from, to); return; } catch (e) {
+      if (!(e && OCUPADO.has(e.code) && t.platform() === 'win32' && t.now() < deadline)) throw e;
+      t.nap(20);
+    }
+  }
+}
+
 function writeAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text);
-  try { fs.renameSync(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } throw e; }
+  try { renameRetrying(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } throw e; }
 }
 
 /** El contador: `{ ultimo, dados: { "T-7": "<título>" } }`. Sin archivo, en cero. */
@@ -305,14 +322,13 @@ function withLock(sdir, fn) {
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   const until = Date.now() + LOCK_WAIT_MS;
   for (;;) {
-    try { fs.mkdirSync(lock); break; } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      let old = false;
-      try { old = Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS; } catch { continue; }
-      if (old) { try { fs.rmdirSync(lock); } catch { /* otro lo sacó */ } continue; }
-      if (Date.now() >= until) return { code: 2, lines: ['⛔ el tablero lo está escribiendo otro proceso desde hace más de 5 s: volvé a correrlo'] };
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-    }
+    if (mkdirExclusive(lock)) break;
+    let old = false;
+    try { old = Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS; } catch { /* se soltó recién, o no se deja mirar */ }
+    // sólo si lo sacó vuelve a pedirlo en el acto: uno viejo que no se deja borrar se espera con el mismo plazo
+    if (old) { try { fs.rmdirSync(lock); continue; } catch { /* otro lo sacó, o no se puede */ } }
+    if (Date.now() >= until) return { code: 2, lines: ['⛔ el tablero lo está escribiendo otro proceso desde hace más de 5 s: volvé a correrlo'] };
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }
   try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* ya no está */ } }
 }
@@ -612,7 +628,7 @@ function write(sdir, change, { now = Date.now(), live = null, home = os.homedir(
       if (beforeRename) beforeRename();
       try { again = fs.readFileSync(p.board, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
       if (again !== current.text) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } undoNumbers(); return { code: 2, lines: ['⛔ el tablero cambió mientras guardaba: volvé a correrlo'] }; }
-      fs.renameSync(tmp, p.board);
+      renameRetrying(tmp, p.board);
     } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } undoNumbers(); throw e; }
     writeAtomic(p.print, `${JSON.stringify({ sha: sha(text), at: new Date(now).toISOString() })}\n`);
     const lines = [...(res.lines || [])];

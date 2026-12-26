@@ -394,17 +394,17 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
 
   // el settings.json que deja HOY el instalador de Windows, contra la lista de todo prendido
   const today = count.compare(team.hooks, fixture('settings-ps1-today.json'), { superseded: team.superseded, home: HOME, clone: CLONE, exists: () => true, platform: 'win32' });
-  // Los 15 que faltan en la línea de base, por nombre. La lista del instalador de bash está viva y esta fixture es una foto:
+  // Los 13 que faltan en la línea de base, por nombre. La lista del instalador de bash está viva y esta fixture es una foto:
   // si un hook de éstos se retira del instalador, deja de esperarse (y de faltar); si se suma uno nuevo, falta también.
   const MISSING_AT_BASELINE = [
-    'PostToolUse:tycon-pipeline/scripts/on-skill-invoke.js', 'PreToolUse:@tcg:push-phantom-ref-notice.js',
-    'PreToolUse:@tcg:pr-auto-complete-guard.js', 'PreToolUse:tycon-pipeline/scripts/on-bash-write-gate.js', 'Stop:@tcg:large-read-meter.js',
+    'PostToolUse:tycon-pipeline/scripts/on-skill-invoke.js',
+    'PreToolUse:@tcg:pr-auto-complete-guard.js', 'PreToolUse:tycon-pipeline/scripts/on-bash-write-gate.js', 'Stop:@tcg:turn-meter.js',
     'SessionStart:@tcg:dependencies-notice.js', 'SessionStart:@tcg:lane-llm-notice.js',
-    'PostToolUse:@tcg:missing-path-notice.js', 'UserPromptSubmit:@tcg:rebuild-before-verify.js', 'PostToolUse:@tcg:artifact-archive.js',
+    'UserPromptSubmit:@tcg:rebuild-before-verify.js', 'PostToolUse:@tcg:artifact-archive.js',
     'PreToolUse:@tcg:safety-guard-pre.sh', 'PreToolUse:@tcg:test-scope-guard-pre.sh', 'PreToolUse:@tcg:engram-pre-commit.sh',
     'SessionStart:@tcg:telegram-zombie-sweep.sh', 'SessionStart:@tcg:session-collision-guard.js',
   ];
-  assert.strictEqual(MISSING_AT_BASELINE.length, 15);
+  assert.strictEqual(MISSING_AT_BASELINE.length, 13);
   const missing = today.missing.map((m) => m.hook);
   const expectedNames = team.hooks.map((h) => `${h.event}:${h.relpath}`);
   for (const name of MISSING_AT_BASELINE) assert.ok(missing.includes(name) || !expectedNames.includes(name), `falta, por nombre: ${name}`);
@@ -421,8 +421,9 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
   // otro evento.
   assert.strictEqual(today.in_place, team.hooks.length - missing.length - today.misplaced.length);
   for (const m of today.misplaced) assert.strictEqual(m.found.event, m.expected.event, `${m.hook}: en su evento, con otro matcher`);
-  // el aviso de consulta vacía nace apagado: el de la foto sobra, y el instalador lo saca
-  assert.deepStrictEqual([today.duplicated.length, today.unexpected.length, today.dangling.length], [0, 1, 0]);
+  // el aviso de consulta vacía, que el arnés retiró, y los medidores de la foto que reemplaza turn-meter.js: sobran, y el
+  // instalador los saca
+  assert.deepStrictEqual([today.duplicated.length, today.unexpected.length, today.dangling.length], [0, 5, 0]);
   assert.match(JSON.stringify(today.unexpected), /failed-query-notice\.js/);
   assert.deepStrictEqual(today.startup_line, { count: 1, events: ['SessionStart'], is_async: [true] });
   assert.deepStrictEqual(today.runners, { node: 29 }, 'el de Windows sólo sabe escribir node');
@@ -1082,7 +1083,7 @@ test('Probe_LabRun_ToyHarness_BundleCloneInstallCountFireReport', { skip: (proce
     // el arnés de juguete no trae el pipeline de stories: el esqueleto sale «no medido» con su motivo, nunca verde vacío
     assert.deepStrictEqual(report.steps.map((s) => s.status), ['measured', 'measured', 'measured', 'measured', 'not-measured', 'not-measured'], `${JSON.stringify(report.steps.map((s) => s.reason))}\n${why}`);
     assert.match(step('pipeline-skeleton').reason, /no trae el pipeline de stories/);
-    assert.deepStrictEqual([report.run.id, report.run.harness_ref, report.run.lab_mode, report.run.bundle.mode], ['777', 'refs/heads/toy', true, 'source']);
+    assert.deepStrictEqual([report.run.id, report.run.harness_ref, report.run.lab_mode, report.run.bundle.copy_commit], ['777', 'refs/heads/toy', true, String(git(['rev-parse', 'HEAD'], toy).stdout).trim()]);
     // primera medición: hay hallazgos y la corrida es verde, porque pudo medir todo
     assert.deepStrictEqual([r.status, report.verdict.color, report.verdict.mode], [0, 'green', 'first-measurement'], why);
     assert.ok(report.verdict.new_findings.length >= 6, `hallazgos: ${report.verdict.new_findings.map((f) => f.id).join(', ')}`);

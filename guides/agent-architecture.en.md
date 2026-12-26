@@ -228,8 +228,8 @@ is announced as «sin paquetes instalados» (no packs installed)).
   (`<!-- requires-integration: … -->`, `<!-- requires-profile: … -->`), while the organization turns the pack on. When
   it stops turning it on, or the pack no longer brings that file, the next sync removes the block; if it cannot be known
   which packs the organization turns on, the written block stays and a line says so. They are written by the same
-  synchronizers as the core blocks (`scripts/setup/sync-claude-md-blocks.sh` and `.ps1`,
-  `scripts/setup/agents-md-blocks.js`), which ask `scripts/lib/pack-pieces.js blocks --json` which packs are active. A
+  program as the core blocks (`scripts/setup/agents-md-blocks.js`), which asks `scripts/lib/pack-pieces.js` which packs
+  are active. A
   pack block has no variants per tool or per style.
 - **`guides/advisor-rules-catalog.md`** (optional): the catalog of the pack's reviewers' rules, with the core catalog's
   format (`guides/advisor-rules-catalog.md`: sections «## Name (paquete <p>) — `reviewer`» and one row per rule). The

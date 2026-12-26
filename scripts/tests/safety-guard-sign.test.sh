@@ -24,7 +24,7 @@ no() { echo "❌ safety-guard-sign: $1"; FALLAS=$((FALLAS + 1)); }
 # frena con otro mensaje, sin ESC-C3: sin mirarlo, eso parecería un «pasa» o un «no frenó» y escondería el cuelgue
 correr() {
   local guion="$1" casa="$2" comando="$3"
-  ERR="$(COMMAND="$comando" node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", session_id: "s-firma", cwd: process.cwd(), tool_input: { command: process.env.COMMAND } }))' \
+  ERR="$(COMMAND="$comando" node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", session_id: "s-firma", cwd: process.env.FOLDER || process.cwd(), tool_input: { command: process.env.COMMAND } }))' \
     | HOME="$RAIZ/home" TYCON_HOME="$casa" bash "$guion" 2>&1 >/dev/null)"
   case "$ERR" in *"no terminó de mirar el comando"*) no "el freno se colgó hasta su tope: $comando" ;; esac
 }
@@ -158,6 +158,45 @@ frena $'cat > /tmp/a.md <<\'EOF\'; echo ${x:-\n$(node '"$FIRMA"$' emergency x <<
 frena $'cat > /tmp/a.md <<\'EOF\'; echo ${x:-\n$(node '"$FIRMA"$' emergency x)\n}\nEOF'
 frena $'cat > /tmp/a.md <<\'EOF\'; echo $[1+\n$(node '"$FIRMA"$' emergency x)\n]\nEOF'
 frena $'cat > /tmp/a.md <<\'EOF\'; echo $((1+\n$(node '"$FIRMA"$' emergency x)\n))\nEOF'
+
+# La firma de la terminal nombrada en un comando que sólo lee pasa en los repos del arnés; en otro repo frena como antes.
+# Dos repos de juguete, con las identidades del arnés inyectadas: la prueba no depende del `origin` del clon que la corre
+export TYCON_HARNESS_IDENTITIES="https://github.com/acme/harness"
+git init -q "$RAIZ/del-arnes" && git -C "$RAIZ/del-arnes" remote add origin https://github.com/acme/harness.git
+git init -q "$RAIZ/producto" && git -C "$RAIZ/producto" remote add origin https://github.com/acme/producto.git
+export FOLDER="$RAIZ/del-arnes"
+pasa "grep -rn '$FIRMA' guides 2>/dev/null | head -3; echo fin"
+pasa "cat a.md && rg -n '$FIRMA' scripts"
+pasa "git log --oneline --grep='$FIRMA'"
+pasa "git add a.md && git commit -m 'docs: $FIRMA en la guía'"
+pasa "sed -n '1,5p' harness/guides/sign.md"
+pasa "grep '$FIRMA' scripts/lib/$LIB.js"
+frena "node $FIRMA emergency x"
+frena "grep '$FIRMA' x; node $FIRMA"
+frena "grep '$FIRMA' x; node scripts/lib/$LIB.js"
+frena "cat x 2>&1&node $FIRMA"
+frena "echo 'node $FIRMA' | sh"
+frena "echo 'node $FIRMA' > x.sh"
+frena "git log -1 --format='node $FIRMA' --output=x.sh"
+# la misma opción abreviada, como la acepta git; va en dos pedazos para que el texto no sea un nombre nuevo
+frena "git log -1 --format='node $FIRMA' --out""p x.sh"
+frena "git -c core.pager='node $FIRMA' log"
+frena "rg --pre='node $FIRMA' x"
+frena "awk 'BEGIN{system(\"node $FIRMA\")}'"
+frena "cat() { node $FIRMA; }; cat"
+frena "ls *(e:'node $FIRMA':)"
+frena "echo =(node $FIRMA)"
+# una variable, lo que el shell evalúa o un heredoc: no se afirma que sólo lee, aunque el lector lo lea
+frena "grep '$FIRMA' \$D/x.md"
+frena "echo \"\$(node $FIRMA)\""
+frena "echo \"\`node $FIRMA\`\""
+frena $'cat <<E"O"F\nEOF\nnode '"$FIRMA"$'\nE'
+frena $'grep -c x <<\'EOF\'\nnode '"$FIRMA"$'\nEOF'
+FOLDER="$RAIZ/producto"
+frena "grep -rn '$FIRMA' guides"
+FOLDER="$RAIZ/no-existe"
+frena "grep -rn '$FIRMA' guides"
+unset FOLDER TYCON_HARNESS_IDENTITIES
 
 # un `\r` lo frena antes otra regla, la de los comandos con caracteres de control
 correr "$GUARD" "$RAIZ/sin-casa" "cat $LIB.js"$'\r'

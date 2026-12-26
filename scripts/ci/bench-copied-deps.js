@@ -24,19 +24,20 @@
  * lo que no puede medir lo dice («no pude medir»), nunca calla.
  */
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const CASOS = 'scripts/controls-bench/cases';
 
 function git(root, args) {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const r = spawnGit(String(root), args, { timeout: 'none', maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`git ${args[0]}: ${(r.stderr || '').trim().split('\n')[0]}`);
   return r.stdout;
 }
 
 /** El texto de `ruta` en el commit `rev`, o null si no existe ahí. */
 function enCommit(root, rev, ruta) {
-  const r = spawnSync('git', ['-C', root, 'show', `${rev}:${ruta}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnGit(String(root), ['show', `${rev}:${ruta}`], { timeout: 'none', maxBuffer: 64 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 }
 

@@ -20,14 +20,13 @@
  *        escribe nada en la carpeta de usuario. Con pwsh 7 la guarda sólo dispara por la variable de prueba, y entonces
  *        la línea DICE que la versión es simulada; el mensaje de verdad (qué falta, el comando para instalarlo y cómo
  *        volver a correrlo) se comprueba en el código, y su corrida real es la del pipeline de Windows.
- *   T4 · lo mismo el guion de los bloques del CLAUDE.md lanzado suelto.
  *   T5 · la variable de prueba no sirve para saltear la guarda: sólo simula una versión MÁS VIEJA que la real.
  *   T6 · `harness.js`: el requisito que falta trae su comando de instalación, y `doctor` lista los requisitos también
  *        sin instalar.
  *
- * Sin `pwsh` en el PATH: T2 a T5 dicen «NO MEDIDO» (salteadas, no verdes). T1 y T6 corren igual.
+ * Sin `pwsh` en el PATH: T2, T3 y T5 dicen «NO MEDIDO» (salteadas, no verdes). T1 y T6 corren igual.
  * Lo que NO mide: un Windows PowerShell 5.1 de verdad. Eso lo mide el pipeline de Windows (`pipelines/azure-pipelines-windows.yml`:
- * su tabla «¿Cada PowerShell puede leer los .ps1 del arnés de hoy?» y las máquinas `ps51`). Con un Windows PowerShell 5.1 real, los tres
+ * su tabla «¿Cada PowerShell puede leer los .ps1 del arnés de hoy?» y las máquinas `ps51`). Con un Windows PowerShell 5.1 real, los dos
  * guiones del arranque dan 0 errores de sintaxis, y la máquina con sólo 5.1 recibe la línea «tycon: FALTA PowerShell 7 (pwsh)…» y `doctor` marca el requisito en rojo.
  * 🔴 Nunca la HOME real: cada caso arma la suya en el temporal, y los `XDG_*` de pwsh van fuera de ella.
  */
@@ -40,7 +39,6 @@ const { spawnSync, execFileSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const INSTALLER = path.join(RAIZ, 'scripts', 'install-tycon-hooks.ps1');
-const SYNC = path.join(RAIZ, 'scripts', 'setup', 'sync-claude-md-blocks.ps1');
 const HARNESS = path.join(RAIZ, 'scripts', 'setup', 'harness.js');
 const PARSER = path.join(__dirname, 'lib', 'parse-ps1-legacy.ps1');
 const BOM = Buffer.from([0xEF, 0xBB, 0xBF]);
@@ -166,36 +164,15 @@ test('T3 Installer_OlderPowerShell_SaysItAndWritesNothing', { skip: sinPwsh }, (
   assert.deepStrictEqual(filesIn(home), [], 'no escribió nada en la carpeta de usuario');
 });
 
-test('T4 SyncBlocks_OlderPowerShell_SaysItAndWritesNothing', { skip: sinPwsh }, () => {
-  const { home, env } = lab('t4', { TYCON_PS_MAJOR_FOR_TEST: '5' });
-  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-  const md = path.join(home, '.claude', 'CLAUDE.md');
-  fs.writeFileSync(md, '# mío\n');
-  const r = spawnSync(PWSH, ['-NoProfile', '-File', SYNC], { encoding: 'utf8', env, timeout: 120000 });
-  assert.strictEqual(r.status, 1, `salida ${r.status}: ${r.stdout}${r.stderr}`);
-  const lines = r.stdout.split(/\r?\n/).filter((l) => l.trim());
-  assert.strictEqual(lines.length, 1, r.stdout);
-  assert.match(lines[0], /^tycon: la variable TYCON_PS_MAJOR_FOR_TEST=5 esta puesta y simula un PowerShell viejo/);
-  assert.match(lines[0], /NO se sincronizaron/);
-  assert.match(fs.readFileSync(SYNC, 'utf8'), /tycon: FALTA PowerShell 7 \(pwsh\): las reglas del equipo NO se sincronizaron[^\n]*\n[^\n]*winget install Microsoft\.PowerShell/);
-  // eslint-disable-next-line no-control-regex
-  assert.match(lines[0], /^[\x20-\x7E]+$/);
-  assert.strictEqual(fs.readFileSync(md, 'utf8'), '# mío\n', 'el CLAUDE.md quedó como estaba');
-  assert.deepStrictEqual(filesIn(home), [path.join('.claude', 'CLAUDE.md')]);
-});
-
 test('T5 Guard_TestVariableCannotSkipIt', { skip: sinPwsh }, () => {
   // una versión MAYOR que la real no se acepta: con pwsh 7 la guarda no dispara, y con 5.1 seguiría disparando
   const { env } = lab('t5', { TYCON_PS_MAJOR_FOR_TEST: '99' });
   const r = spawnSync(PWSH, ['-NoProfile', '-File', INSTALLER, '-Check'], { encoding: 'utf8', env, timeout: 120000 });
   assert.doesNotMatch(r.stdout + r.stderr, /FALTA PowerShell 7/);
-  for (const f of [INSTALLER, SYNC]) {
-    const src = fs.readFileSync(f, 'utf8');
-    assert.match(src, /\[int\]\$env:TYCON_PS_MAJOR_FOR_TEST -lt \$TyconPsMajor/, `${path.basename(f)}: la variable sólo puede BAJAR la versión`);
-    assert.strictEqual((src.match(/TYCON_PS_MAJOR_FOR_TEST/g) || []).length >= 2, true);
-  }
-  // la guarda va antes del primer requisito que se controla, o sea, antes de cualquier escritura
   const src = fs.readFileSync(INSTALLER, 'utf8');
+  assert.match(src, /\[int\]\$env:TYCON_PS_MAJOR_FOR_TEST -lt \$TyconPsMajor/, 'la variable sólo puede BAJAR la versión');
+  assert.strictEqual((src.match(/TYCON_PS_MAJOR_FOR_TEST/g) || []).length >= 2, true);
+  // la guarda va antes del primer requisito que se controla, o sea, antes de cualquier escritura
   assert.ok(src.indexOf('if ($TyconPsMajor -lt 7)') > 0);
   assert.ok(src.indexOf('if ($TyconPsMajor -lt 7)') < src.indexOf("Get-Command node -ErrorAction SilentlyContinue"), 'la guarda de PowerShell va antes que la de node');
 });
@@ -254,7 +231,7 @@ test('T6 Harness_MissingRequirement_BringsItsInstallCommand', () => {
 });
 
 // ── la guarda, leída en cada .ps1 ────────────────────────────────────────────────────
-// Los TRES .ps1 que buscan la carpeta de usuario (el instalador, el de los bloques y el respaldo del arranque) llevan la
+// Los DOS .ps1 que buscan la carpeta de usuario (el instalador y el respaldo del arranque) llevan la
 // guarda de PowerShell 7 arriba, antes de escribir nada, en ASCII y con sintaxis que 5.1 entiende (T2 mide la sintaxis).
 // 🔴 sin guarda, bootstrap-fallback.ps1 con 5.1 crearía ~/.claude/.tycon-pipeline/harness y seguiría.
 const FALLBACK = path.join(RAIZ, 'scripts', 'setup', 'harness', 'bootstrap-fallback.ps1');
@@ -264,7 +241,7 @@ const FALLBACK = path.join(RAIZ, 'scripts', 'setup', 'harness', 'bootstrap-fallb
 const SETUP_GUARDED = ['check-engram-version.ps1', 'ensure-sqlite3.ps1', 'install-codegraph.ps1']
   .map((f) => path.join(RAIZ, 'scripts', 'setup', f))
   .concat(path.join(RAIZ, 'integrations', 'clockify', 'scripts', 'install-mcp.ps1'));
-const GUARDED = [INSTALLER, SYNC, FALLBACK, ...SETUP_GUARDED];
+const GUARDED = [INSTALLER, FALLBACK, ...SETUP_GUARDED];
 /** El código de la guarda: desde `$TyconPsMajor = $PSVersionTable…` hasta el cierre de `if ($TyconPsMajor -lt 7) { … }`. */
 function guardOf(src) {
   const a = src.indexOf('$TyconPsMajor = $PSVersionTable.PSVersion.Major');
@@ -277,7 +254,7 @@ function guardOf(src) {
 const FIRST_WRITE = /^(?!\s*#).*(New-Item|Set-Content|Add-Content|Out-File|Move-Item|Copy-Item|Remove-Item|WriteAllText|AppendAllText|GetTempFileName|Start-Process|&\s*(git|node|pwsh|bash)\b)/m;
 
 test('T7 Guard_InEveryHomeLookingPs1_AtTop_Ascii_BeforeAnyWrite', () => {
-  assert.strictEqual(GUARDED.length, 7, 'los siete .ps1 con la guarda');
+  assert.strictEqual(GUARDED.length, 6, 'los seis .ps1 con la guarda');
   for (const f of GUARDED) {
     // la marca de codificación (la exige T1 para todo .ps1 escrito a mano): sin ella 5.1 ni llega a leer la guarda
     assert.ok(fs.readFileSync(f).subarray(0, 3).equals(BOM), `${path.basename(f)}: sin la marca de codificación (BOM)`);

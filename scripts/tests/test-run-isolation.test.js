@@ -898,10 +898,28 @@ function humoQueMiraLaLlave(t) {
   const ev = path.join(r, '.advisors', 'dod-runtime');
   return (extra) => humo(SMOKE, ev, '9.33', ['--', process.execPath, '.advisors/dod-runtime/llave.js'], { cwd: r, env: ambiente(c, extra) });
 }
+// Con la máquina cargada, el registro del sistema puede no mostrar a tiempo lo que negó el encierro: el humo sale 3 («sin
+// medir») con el comando en 0 (T-2242). Estos casos miran lo que llega al ambiente, no el encierro, y aceptan ese 3 sólo
+// así: con ése como único aviso y el comando en 0. Lo que ve el comando lo siguen exigiendo renglón por renglón.
+function salioBien(r) {
+  const s = salida(r);
+  if (r.status === 0) return true;
+  return r.status === 3 && /no pude leer el registro del encierro/.test(s) && /El comando en sí salió 0 \(la prueba pasó\)/.test(s) && (s.match(/⛔/g) || []).length === 1;
+}
+// 🔴 Falla con: aceptar un 3 que no es sólo el del registro (otro ⛔, el comando que no salió 0) o cualquier otra salida.
+test('F88c SalioBien_SoloAceptaElSinMedirDelRegistro (T-2242)', () => {
+  const reg = '[aislada] ⛔ no pude leer el registro del encierro (x): no sé si el comando intentó escribir en la casa de la cuenta. ';
+  assert.strictEqual(salioBien({ status: 0, stdout: '', stderr: '' }), true);
+  assert.strictEqual(salioBien({ status: 3, stdout: '', stderr: `${reg}El comando en sí salió 0 (la prueba pasó): queda «sin medir»\n` }), true);
+  assert.strictEqual(salioBien({ status: 3, stdout: '', stderr: `${reg}El comando en sí salió 1\n` }), false, 'el comando falló');
+  assert.strictEqual(salioBien({ status: 3, stdout: '', stderr: `${reg}El comando en sí salió 0 (la prueba pasó)\n[aislada] ⛔ otra cosa\n` }), false, 'otro aviso');
+  assert.strictEqual(salioBien({ status: 3, stdout: '', stderr: '[aislada] ⛔ intentó escribir en la casa de la cuenta\n' }), false, 'un intento anotado');
+  assert.strictEqual(salioBien({ status: 2, stdout: '', stderr: '' }), false);
+});
 test('F88c Aislada_LlaveDePrueba_LlegaComoLaDeAnthropic_YLaDeAfueraNo: con TYCON_TEST_ANTHROPIC_API_KEY, la casa aparte recibe esa llave como ANTHROPIC_API_KEY; la credencial de afuera no llega y la llave no se muestra', (t) => {
   const correr = humoQueMiraLaLlave(t);
   const r = correr({ TYCON_TEST_ANTHROPIC_API_KEY: LLAVE_DE_PRUEBA, ANTHROPIC_API_KEY: LLAVE_DE_AFUERA, ANTHROPIC_AUTH_TOKEN: LLAVE_DE_AFUERA, CLAUDE_CODE_OAUTH_TOKEN: LLAVE_DE_AFUERA });
-  assert.strictEqual(r.status, 0, salida(r));
+  assert.ok(salioBien(r), salida(r));
   assert.match(salida(r), /llave=la-de-prueba/);
   assert.match(salida(r), /token=no/);
   assert.match(salida(r), /nombre-de-prueba=no/);
@@ -911,7 +929,7 @@ test('F88c Aislada_LlaveDePrueba_LlegaComoLaDeAnthropic_YLaDeAfueraNo: con TYCON
 test('F88c Aislada_SinLlaveDePrueba_LaDeAfueraNoLlega: sin la llave de prueba, la credencial de Anthropic de quien lanza el humo no llega a la casa aparte', (t) => {
   const correr = humoQueMiraLaLlave(t);
   const r = correr({ ANTHROPIC_API_KEY: LLAVE_DE_AFUERA, ANTHROPIC_AUTH_TOKEN: LLAVE_DE_AFUERA, CLAUDE_CODE_OAUTH_TOKEN: LLAVE_DE_AFUERA });
-  assert.strictEqual(r.status, 0, salida(r));
+  assert.ok(salioBien(r), salida(r));
   assert.match(salida(r), /llave=ninguna/);
   assert.match(salida(r), /token=no/);
   assert.ok(!salida(r).includes(LLAVE_DE_AFUERA), salida(r));
@@ -921,7 +939,7 @@ test('F88c Aislada_OtrosCanalesDeCredencial_NoLlegan: la pasarela, las cabeceras
   const r = correr({ TYCON_TEST_ANTHROPIC_API_KEY: LLAVE_DE_PRUEBA, ANTHROPIC_BASE_URL: 'https://pasarela.acme.test', ANTHROPIC_CUSTOM_HEADERS: 'x-api-key: de-afuera',
     ANTHROPIC_PROFILE: 'de-afuera', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_USE_VERTEX: '1', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/tmp/de-afuera',
     CLAUDE_CONFIG_DIR: '/tmp/claude-de-afuera' });
-  assert.strictEqual(r.status, 0, salida(r));
+  assert.ok(salioBien(r), salida(r));
   assert.match(salida(r), /llave=la-de-prueba/);
   assert.match(salida(r), /otros=ninguno/);
   assert.match(salida(r), /config-dir=en-la-casa-aparte/);

@@ -11,7 +11,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit, idiomaFijo } = require('./clean-git-env.js');
 
 const GIT_TIMEOUT_MS = 20000;
 const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
@@ -19,7 +19,8 @@ const realDir = (p) => { try { return fs.realpathSync(p); } catch { return path.
 
 function gitIn(dir, args) {
   // la carpeta la elige quien llama: su configuración no corre un programa por acá
-  const r = spawnSync('git', ['-C', dir, '-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', ...args], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true, env: require('./clean-git-env.js').idiomaFijo() });
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const r = spawnGit(String(dir), ['-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', ...args], { timeout: GIT_TIMEOUT_MS, env: idiomaFijo(), maxBuffer: 1024 * 1024 });
   return { code: r.error ? null : r.status, out: String(r.stdout || '').trim(), err: String((r.error && r.error.message) || r.stderr || '').trim().split('\n')[0] };
 }
 

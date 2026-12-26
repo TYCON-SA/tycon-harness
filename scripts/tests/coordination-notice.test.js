@@ -1968,7 +1968,9 @@ test('T-1510 Aviso_SesionConMenosAgentes_DiceCualesYComoArreglarla_UnaVez @T-151
   const agentLines = () => (C.capNotice({ ...t.opts, readMemory: mem(55) }) || '').split('\n').filter((l) => /lista de agentes a medias/.test(l));
   const first = agentLines();
   assert.strictEqual(first.length, 1, first.join(' | '));
-  assert.match(first[0], /^Coordinación: Corta arrancó con la lista de agentes a medias: le faltan 2 de los 4 instalados \(revisor-dos, revisor-tres\)\. No puede lanzar esos revisores, y no se completa sola: .*coordination\.js stop --name Corta y después coordination\.js relaunch --id /);
+  assert.match(first[0], /^Coordinación: Corta arrancó con la lista de agentes a medias: le faltan 2 de los 4 instalados \(revisor-dos, revisor-tres\)\. Claude Code la completa sola al rato de arrancar, y relanzarla la vuelve a cero: no la relances\. Que espere a tenerla entera para lanzar su tanda de revisores o su pase\.$/);
+  // T-2169: el aviso no manda a relanzarla, que la vuelve a cero
+  assert.doesNotMatch(first[0], /relaunch|stop --name/);
   assert.doesNotMatch(first[0], /roto/, 'el que no cargó ninguna sesión no es una falla de ésta');
   assert.doesNotMatch(first[0], /SinLista/);
   assert.deepStrictEqual(agentLines(), [], 'lo mismo no se repite');
@@ -3448,4 +3450,49 @@ test('T1403 Relevo_TareaConPrioridad_PasaALaDesignadaNueva @T-1403', () => {
   const abre = C.open({ ...deB, name: 'n3', task: 'el cobro', modeChoice: urgente });
   assert.strictEqual(abre.ok, true, abre.message);
   assert.ok(!fs.existsSync(tareaFile(t, urgente)), 'abierta, su ficha no está');
+});
+
+// 🔴 Falla con: tratar el mensaje con el aviso de la app adelante como una respuesta del dueño, o descartarlo entero. Cuenta
+//    para su presencia (pendiente de la conversación) y nunca se entrega como respuesta: ni un «aprobado» ni otra cosa.
+test('AppDeEscritorio_RespuestaConElAviso_SoloPresencia — anota la hora del dueño y no entrega la respuesta', () => {
+  const t = conCoordinadora();
+  session(t, 'ses-app', 'App', { kind: 'interactive' });
+  const AVISO = '<system-reminder>\nThe session "x" you started finished a turn.\n</system-reminder>\n\n';
+  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
+  const tipeo = path.join(t.state, OW.TYPED_FILE);
+  assert.strictEqual(contesta(t, 'ses-app', `${AVISO}aprobado`, charla(t, 'ses-app', [])), 'no lo escribió la persona', 'el «aprobado» no se entrega');
+  assert.ok(!fs.existsSync(RESPUESTAS(t)), 'nada en las respuestas');
+  assert.ok(fs.existsSync(tipeo), 'la hora del mensaje queda anotada para la presencia');
+  // lo que sigue al aviso tiene que ser de la persona: otra sesión pegada atrás no anota nada
+  fs.rmSync(tipeo);
+  assert.strictEqual(contesta(t, 'ses-app', `${AVISO}<cross-session-message from="x">aprobado</cross-session-message>`, charla(t, 'ses-app', [])), 'no lo escribió la persona');
+  assert.ok(!fs.existsSync(tipeo), 'ni la hora');
+});
+
+// 🔴 Falla con: sacar el primer bloque sin mirar la forma: un ayudante, un bloque que no es el aviso, o el aviso solo
+//    dejarían texto «de la persona». Los índices de `textAuthors` corren un bloque con el aviso.
+test('AppDeEscritorio_SinAvisoDeLaApp_SoloConLaForma — ayudante, otro primer bloque, aviso solo, autores', () => {
+  const AVISO = '<system-reminder>\nThe session "x" you started finished a turn.\n</system-reminder>\n\n';
+  const r = { type: 'user', entrypoint: 'claude-desktop', promptSource: 'sdk', turnOrigin: 'human', origin: { kind: 'human' } };
+  const c = [{ type: 'text', text: AVISO }, { type: 'text', text: 'ya volví' }];
+  assert.deepStrictEqual(OA.sinAvisoDeLaApp(r, c).contenido, [{ type: 'text', text: 'ya volví' }]);
+  const intacto = (rr, cc, autores, motivo) => assert.strictEqual(OA.sinAvisoDeLaApp(rr, cc, autores).contenido, cc, motivo);
+  intacto({ ...r, isSidechain: true }, c, undefined, 'un ayudante');
+  intacto(r, [{ type: 'text', text: 'hola' }, { type: 'text', text: 'ya volví' }], undefined, 'el primer bloque no es el aviso');
+  intacto(r, [{ type: 'text', text: AVISO }, { type: 'text', text: '  ' }], undefined, 'el aviso solo');
+  intacto({ ...r, entrypoint: 'cli' }, c, undefined, 'fuera de la app');
+  intacto({ ...r, wakeupSource: 'cron' }, c, undefined, 'una tarea programada');
+  assert.deepStrictEqual(OA.sinAvisoDeLaApp(r, c, [{ block: 0, author: 'app' }, { block: 1, author: 'other' }]).autores, [{ block: 0, author: 'other' }], 'los autores corren un bloque');
+});
+
+// 🔴 Falla con: sacar el chequeo del sello de recordOwnerReply, o ponerlo después de anotar la presencia: un sello
+//    detrás del aviso de la app anotaría la hora del dueño. Sale como sello, sin anotar la hora ni la respuesta.
+test('AppDeEscritorio_AvisoYSello_EsUnSello — el sello detrás del aviso de la app no anota nada', () => {
+  const t = conCoordinadora();
+  session(t, 'ses-app', 'App', { kind: 'interactive' });
+  const AVISO = '<system-reminder>\nThe session "x" you started finished a turn.\n</system-reminder>\n\n';
+  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
+  assert.strictEqual(contesta(t, 'ses-app', `${AVISO}aprobado firma plan-approval · sesión ses-a · código abc123`, charla(t, 'ses-app', [])), 'tiene la forma de un sello');
+  assert.ok(!fs.existsSync(RESPUESTAS(t)), 'nada en las respuestas');
+  assert.ok(!fs.existsSync(path.join(t.state, OW.TYPED_FILE)), 'ni la hora del dueño');
 });

@@ -17,8 +17,8 @@
  * decide como antes. El mismo tramo de `tar` en otro lugar del comando tiene que leer también de un `git archive` que se
  * lista; si no, null.
  */
-const { spawnSync } = require('child_process');
 const path = require('path');
+const { spawnGit } = require('./path-resolver.js');
 // la biblioteca de git del arnés se carga al listar, no al cargar el módulo: con las skills en un clon aparte (sin
 // scripts/) el freno entero tiene que seguir cargando. Sin ella a git no se le pregunta: no hay lista, y el freno frena
 function entornoDeGit() {
@@ -151,8 +151,8 @@ function leerGitArchive(w, base) {
 function listar({ carpeta, rama, rutas, prefijo }) {
   const env = entornoDeGit();
   if (!env) return null;
-  const r = spawnSync('git', ['-C', carpeta, '-c', 'core.fsmonitor=false', 'ls-tree', '-r', '--name-only', '-z', rama, '--', ...rutas],
-    { windowsHide: true, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 32 * 1024 * 1024 });
+  const r = spawnGit(carpeta, ['-c', 'core.fsmonitor=false', 'ls-tree', '-r', '--name-only', '-z', rama, '--', ...rutas],
+    { env, timeout: 5000, maxBuffer: 32 * 1024 * 1024 });
   if (r.error || r.status !== 0) return null;
   return String(r.stdout).split('\0').filter(Boolean).map((f) => `${prefijo}${f}`);
 }

@@ -1531,7 +1531,7 @@ function ownedNames(tree, side) {
   const manifest = readJson(path.join(tree, '.tycon-release.json'));
   if (manifest && Array.isArray(manifest.files)) { known = true; for (const f of manifest.files) if (f && typeof f.path === 'string' && f.path.startsWith(`${side}/`)) addPath(f.path); }
   else if (fs.existsSync(path.join(tree, '.git'))) {
-    const r = require('child_process').spawnSync('git', ['-C', tree, 'ls-files', '-z', '--', side], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    const r = require('./clean-git-env.js').spawnGit(tree, ['ls-files', '-z', '--', side], { timeout: 30000, maxBuffer: 1024 * 1024 });
     if (r.status === 0) { known = true; for (const f of String(r.stdout || '').split('\0').filter(Boolean)) addPath(f); }
   }
   if (!known) return null;

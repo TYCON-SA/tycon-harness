@@ -90,7 +90,7 @@ compaction, permission request, subagent start/end) — an opportunity, not a pr
 | **Exit 2 (blocks)** | `safety-guard-pre.sh`, `test-scope-guard-pre.sh`, `on-pre-commit.js`, `on-atdd-preedit.js`, `on-dod-evidence-guard.js`, `on-frontmatter-write.js` | **Identical** — exit 2 with the reason on stderr | ① |
 | **JSON `decision`** | `on-stop-dod-gate.js` | **✅ VERIFIED end-to-end 2026-08-23** (`live-fire-stop.js`): BOTH tools HONOR the block — the model does not close, it retries (measured with the lab's own counter of Stop events: 4 attempts in claude, ≥2 in codex) and the anti-thrashing brake escalates by itself; the benign session closes without blocks. Lab gotchas the run measured: with PROJECT hooks codex's SessionStart can fire before loading the cwd's `.codex/hooks.json` (the seed goes in UserPromptSubmit), and `--sandbox read-only` also reaches the hooks (it goes workspace-write) | ① (verified) |
 | **`systemMessage`** | `on-advisor-run.js` | Exists | ① |
-| **Only stdout → injected as context** | `response-style-notice.js`, `blocking-notice.js`, `response-style-meter.js`, `blocking-meter.js`, `on-prompt.js` (×2), `rebuild-before-verify.js`, `retro-staleness-notice.js`, `instinct-observe.sh`, `touch-activity.js`, `sweep.js`, `codegraph-session-hook.sh`, `engram-pre-commit.sh`, `hook-pre-edit.js`, `hook-post-edit.js`, `on-edit.js`, `on-write-collision.js`, `on-planning-artifact.js` | **✅ VERIFIED 2026-08-20 (probe 3, Stage A)**: a stdout marker of a `SessionStart` hook transcribed verbatim by the model in `codex exec` 0.149.0 — injection works. Empirical only for `SessionStart`; the official doc says the same for `UserPromptSubmit`/`SubagentStart`, and `PostToolUse` only through `additionalContext` — the bench (Stage B) verifies event by event. Operational gotcha: the hook needs trust by hash (`/hooks`) and is re-untrusted with every change to the script | ① (verified) |
+| **Only stdout → injected as context** | `turn-meter.js`, `on-prompt.js` (×2), `rebuild-before-verify.js`, `retro-staleness-notice.js`, `instinct-observe.sh`, `touch-activity.js`, `sweep.js`, `codegraph-session-hook.sh`, `engram-pre-commit.sh`, `hook-pre-edit.js`, `hook-post-edit.js`, `on-edit.js`, `on-write-collision.js`, `on-planning-artifact.js` | **✅ VERIFIED 2026-08-20 (probe 3, Stage A)**: a stdout marker of a `SessionStart` hook transcribed verbatim by the model in `codex exec` 0.149.0 — injection works. Empirical only for `SessionStart`; the official doc says the same for `UserPromptSubmit`/`SubagentStart`, and `PostToolUse` only through `additionalContext` — the bench (Stage B) verifies event by event. Operational gotcha: the hook needs trust by hash (`/hooks`) and is re-untrusted with every change to the script | ① (verified) |
 
 ### A.4 — Output limit
 Codex truncates a hook's output at ~2,500 tokens. None exceeds it today; the advisors' consolidated report
@@ -254,9 +254,7 @@ returns empty without an error.
 **Resolution**: it is leveled towards Codex's behavior, with the canonical variable
 `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` that the installer writes in the `env` block of
 `settings.json`. Codex needs nothing. **No debt remains**: after the variable, both tools
-behave the same, and the control that depends on knowing the directory (`missing-path-notice.js`)
-resolves relative paths correctly in both — without the variable, in Claude Code that control
-would resolve against a directory that is not the shell's.
+behave the same: a relative path resolves against the project root in both.
 
 
 ---
@@ -273,7 +271,7 @@ doc:
 - The PostToolUse channel that DOES reach the model: **stderr with `exit 2`** (the tool already
   ran — it does not block, it only makes the notice visible).
 
-Fixed the same day (stderr + exit 2): `missing-path-notice.js` · `retro-pending.js` (the
+Fixed the same day (stderr + exit 2): `retro-pending.js` (the
 push-to-main log) · `unpushed-work-notice.js` (the shout when promoting to main). The
 `unpushed-work-notice` notice of **SessionStart stayed on stdout on purpose** (just like `dev-behind-main-notice`, which
 only runs in SessionStart and in both tools) — there stdout is the right

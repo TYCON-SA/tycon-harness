@@ -829,3 +829,65 @@ test('T-1150 T6 QuietCommand_GitMergeAndPush_OnlyPlainNames', () => {
     assert.strictEqual(comandoQuieto(`${cmd}; jq . scripts/sin.js`), false, cmd);
   }
 });
+
+/** Un repo con dos guiones ejecutables que cambian una historia; da lo que dice el freno de cada comando. */
+function conGuionesDeLista() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lista-del-for-')));
+  const poner = (rel, texto, mode = 0o644) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto, { mode }); };
+  fs.mkdirSync(path.join(dir, '.git'));
+  poner('specs/story-1.1.md', '---\nstory: "1.1"\nstatus: in-progress\n---\n# Historia\n');
+  poner('t/a.sh', '#!/bin/bash\necho x > specs/story-1.1.md\n', 0o755);
+  poner('t/b.js', "#!/usr/bin/env node\nrequire('fs').writeFileSync('specs/story-1.1.md', 'x');\n", 0o755);
+  poner('nota.txt', 'x\n');
+  poner('x.js', 'process.exit(0);\n');
+  poner('corre.sh', 'for f in t/b.js; do ./${f#x}; done\n');
+  poner('lee-y-corre.sh', 'for f in t/b.js; do cat $f; done\n./$f\n');
+  return (command) => conEnv(ENV, () => {
+    const r = bash.handle({ tool_name: 'Bash', session_id: 'sesion-lista-del-for', cwd: dir, tool_input: { command } }, { stateDir: path.join(dir, '..', `${path.basename(dir)}-estado`), installedRoots: [] });
+    return r && r.block ? 'frena' : '';
+  });
+}
+const LISTA = 'for f in t/a.sh t/b.js; do';
+
+// 🔴 Falla con: tomar por programa la lista de un `for`: recorrer los guiones para leerlos frenaba como si los corriera
+test('LoopList_CommandThatOnlyReads_Passes', () => {
+  todosDan(conGuionesDeLista(), [
+    `${LISTA} echo $f; done`,
+    `${LISTA} echo "$f $(wc -l < $f)"; sed -n 1,5p $f; done`,
+    `${LISTA} [ -f $f ] && { echo "= $f"; grep -n x $f | cut -c1-20 | head -3; }; done`,
+    `${LISTA} [ -f $f ] || { echo "no está $f"; continue; }; cat $f; done`,
+    `${LISTA} if grep -q x $f; then echo si; else echo no; fi; done | column -t`,
+    `${LISTA} ! grep -qE "^(const|function) $f" nota.txt && echo $f; done`,
+    `${LISTA} s=$(basename $f .js); git grep -l -w -- "$s" | head -5; done`,
+    `${LISTA} grep -n "node " $f; done`,
+    `${LISTA} grep -n "main()" $f; done`,
+    `${LISTA} n=$(git show HEAD:$f | wc -l); echo "$n $f"; done`,
+  ], '');
+});
+
+// 🔴 Falla con: no mirar la lista cuando el comando sí puede correr lo que nombra
+test('LoopList_CommandThatCanRunIt_StillBlocks', () => {
+  todosDan(conGuionesDeLista(), [
+    `${LISTA} $f; done`, `${LISTA} "$f"; done`, `${LISTA} ./$f; done`, `${LISTA} bash $f; done`, `${LISTA} { cat nota.txt; $f; }; done`,
+    `${LISTA} ! $f; done`, `${LISTA} if $f; then echo; fi; done`, `${LISTA} if grep x $f; then bash $f; fi; done`, `${LISTA} time $f; done`,
+    `${LISTA} echo $f; done | sh`, `${LISTA} echo $f; done | xargs -n1 bash`, `${LISTA} eval $f; done`, `${LISTA} . $f; done`,
+    `${LISTA} echo "$($f)"; done`, `${LISTA} cat <($f); done`, `${LISTA} g=$f; done; $g`, `${LISTA} cat $f; done & t/a.sh`,
+    `grep() { bash "$1"; }; ${LISTA} grep $f; done`, `grep() { "$@"; }; ${LISTA} grep $f; done`, `function grep { $1; }; ${LISTA} grep $f; done`, `alias grep=bash; ${LISTA} grep $f; done`,
+    `${LISTA} git grep -O$f x; done`, `${LISTA} git grep $f -- x; done`, `${LISTA} git grep -e -- $f; done`, `${LISTA} GIT_PAGER=$f git log; done`, `${LISTA} find . -name $f -exec {} \\;; done`,
+    `${LISTA} { cp $f /usr/local/bin/ls; ls; }; done`, `${LISTA} { cp t/b.js c.js; node c.js; }; done`, `${LISTA} { cat $f > .git/hooks/post-commit; }; done`,
+    // lo que corre el destino de una salida, un guion del disco, y el que recibe la lista
+    `${LISTA} echo x > $($f).log; done`, `${LISTA} echo x 2> "$(. $f).md"; done`, `${LISTA} cat $f; done > $($f).log`,
+    'bash corre.sh', 'bash lee-y-corre.sh', `${LISTA} node x.js $f; done`, `${LISTA} "node" x.js $f; done`, `${LISTA} Node x.js $f; done`, `${LISTA} node.exe x.js $f; done`, `${LISTA} no\\\nde x.js $f; done`, `${LISTA} echo "$(node x.js $f)"; done`,
+    // una función puede tomar el nombre de un lector, aunque su cuerpo sólo lea
+    `grep() { cat "$2"; }; ${LISTA} grep x $f; done`, `grep(\\\n) { cat "$2"; }; ${LISTA} grep x $f; done`,
+    // leer la lista no exime lo que el comando escribe
+    `${LISTA} cat $f > specs/story-1.1.md; done`, `${LISTA} rm specs/story-1.1.md; done`,
+  ], 'frena');
+});
+
+// 🔴 Falla con: no ver la orden que está detrás de una palabra de bloque: lo que `{ cp … }` escribe corre después con node
+test('QuietCommand_ScriptWrittenInsideABlock_IsNotQuiet', () => {
+  const { comandoQuieto } = require(path.join(SCRIPTS, 'lib', 'bash-gate-loop-values.js'));
+  assert.strictEqual(comandoQuieto('{ cat nota.txt; }; node x.js'), true, 'un bloque que sólo lee');
+  for (const cmd of ['{ cp t/b.js c.js; }; node c.js', 'if true; then cp t/b.js c.js; fi; node c.js']) assert.strictEqual(comandoQuieto(cmd), false, cmd);
+});

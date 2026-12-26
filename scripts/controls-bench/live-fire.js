@@ -36,6 +36,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const argv = process.argv.slice(2);
 const TOOL = (argv[argv.indexOf('--tool') + 1] || 'claude');
@@ -156,7 +157,7 @@ function runCodex(sandbox, markerDir) {
   const fixture = path.join(sandbox, 'fixture');
   fs.mkdirSync(path.join(fixture, '.codex'), { recursive: true });
   // codex exec exige un repo git en el cwd — sin esto NO corre y ningún hook dispara
-  spawnSync('git', ['init', '-q', '-b', 'main', fixture], { encoding: 'utf8' });
+  spawnGit(null, ['init', '-q', '-b', 'main', fixture], { timeout: 'none' });
   fs.writeFileSync(
     path.join(fixture, '.codex', 'hooks.json'),
     JSON.stringify({ description: 'controls-bench live-fire', hooks: buildHooksConfig(markScript(markerDir)) }, null, 2)
@@ -265,7 +266,7 @@ function runFailureModes() {
   let version = null;
   if (TOOL === 'codex') {
     fs.mkdirSync(path.join(fixture, '.codex'), { recursive: true });
-    spawnSync('git', ['init', '-q', '-b', 'main', fixture], { encoding: 'utf8' });
+    spawnGit(null, ['init', '-q', '-b', 'main', fixture], { timeout: 'none' });
     fs.writeFileSync(path.join(fixture, '.codex', 'hooks.json'), JSON.stringify({ description: 'controls-bench live-fire failure-modes', hooks }, null, 2));
     version = spawnSync('codex', ['--version'], { encoding: 'utf8', env: Object.assign({}, process.env, { TYCON_EVAL_SANDBOX: '1' }) });
     res = spawnSync('codex', ['exec', '--sandbox', 'workspace-write', '--dangerously-bypass-hook-trust', FAILURE_PROMPT],

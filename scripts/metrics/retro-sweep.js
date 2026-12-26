@@ -36,40 +36,40 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { spawnGit } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const RC = require(path.join(__dirname, '..', 'lib', 'retro-coverage.js'));
-const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
 const { writeAtomic } = require(path.join(__dirname, '..', 'setup', 'harness', 'state.js'));
+const { readOptions } = require(path.join(__dirname, '..', 'lib', 'cli-options.js'));
 
 const HEARTBEAT = process.env.TYCON_RETRO_SWEEP_HEARTBEAT || path.join(__dirname, 'retro-heartbeat.js');
 const CONFIG = path.join(__dirname, 'retro-sweep.json');
 const TEAM_KEYS = ['public', 'maintainers', 'operations'];
 const DAY = 86400000;
 
+/** Por qué no sirve el valor de una opción, o null. El de `--repo` es `<nombre>=<carpeta|url>`. */
+function valueProblem(v, k) {
+  if (k === '--repo') return v && v.indexOf('=') > 0 ? null : `--repo pide <nombre>=<carpeta|url>: ${v || ''}`;
+  return v === undefined ? `${k} pide un valor` : null;
+}
+const namedRepo = (v) => ({ nombre: v.slice(0, v.indexOf('=')), fuente: v.slice(v.indexOf('=') + 1) });
+
 function args(argv) {
   const a = { repos: [], coveredIn: [], out: null, teamRepos: null, clones: null, since: null, report: null, config: CONFIG, error: null };
-  for (let i = 0; i < argv.length; i++) {
-    const k = argv[i];
-    const v = () => { const x = argv[++i]; if (x === undefined) a.error = `${k} pide un valor`; return x; };
-    if (k === '--repo') {
-      const x = v() || '';
-      const at = x.indexOf('=');
-      if (at <= 0) a.error = `--repo pide <nombre>=<carpeta|url>: ${x}`; else a.repos.push({ nombre: x.slice(0, at), fuente: x.slice(at + 1) });
-    } else if (k === '--covered-in') a.coveredIn.push(v());
-    else if (k === '--out') a.out = v();
-    else if (k === '--team-repos') a.teamRepos = v();
-    else if (k === '--clone-dir') a.clones = v();
-    else if (k === '--since') a.since = v();
-    else if (k === '--report') a.report = v();
-    else if (k === '--config') a.config = v();
-    else a.error = `opción desconocida: ${k}`;
-  }
+  readOptions(argv, a, {
+    values: {
+      '--repo': (v) => a.repos.push(namedRepo(v)), '--covered-in': (v) => a.coveredIn.push(v), '--out': 'out', '--team-repos': 'teamRepos',
+      '--clone-dir': 'clones', '--since': 'since', '--report': 'report', '--config': 'config',
+    },
+    check: valueProblem,
+    unknown: (k) => `opción desconocida: ${k}`,
+  });
   if (!a.error && !a.out) a.error = 'falta --out';
   if (!a.error && a.since && !/^\d{4}-\d{2}-\d{2}$/.test(a.since)) a.error = `--since pide YYYY-MM-DD: ${a.since}`;
   return a;
 }
 
 function git(cwd, argv, env = process.env) {
-  return spawnSync('git', ['-C', cwd, ...argv], { env, windowsHide: true, encoding: 'utf8', timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
+  return spawnGit(String(cwd), argv, { env, timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
 }
 
 /**
@@ -132,7 +132,7 @@ function obtain(repo, clones) {
   const env = cabecera ? conCabecera(process.env, `https://${host}/`, cabecera) : process.env;
   const r = fs.existsSync(path.join(dir, '.git'))
     ? git(dir, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main'], env)
-    : (fs.mkdirSync(clones, { recursive: true }), spawnSync('git', ['clone', '--quiet', '--no-checkout', repo.fuente, dir], { env, windowsHide: true, encoding: 'utf8', timeout: 600000 }));
+    : (fs.mkdirSync(clones, { recursive: true }), spawnGit(null, ['clone', '--quiet', '--no-checkout', repo.fuente, dir], { env, timeout: 600000 }));
   // sin salida de git (un corte por tiempo, una señal), el motivo es el de la falla del proceso
   const porque = firstLine(r.stderr) || (r.error && (r.error.code || r.error.message)) || (r.signal ? `señal ${r.signal}` : `git salió ${r.status}`);
   if (r.status !== 0) return { motivo: `no se pudo bajar: ${String(porque).replace(/(bearer|basic) \S+/gi, '$1 ***')}` };
@@ -200,7 +200,7 @@ function dashboardFromGit(dir, ref) {
   if (ls.status !== 0) return { records: [], motivo: `no se pudo listar .dashboard/ de main: ${clean(firstLine(ls.stderr))}` };
   const names = ls.stdout.split('\0').filter((f) => /\.json$/.test(f));
   if (!names.length) return { records: [], motivo: null };
-  const cat = spawnSync('git', ['-C', dir, 'cat-file', '--batch'], { windowsHide: true, input: names.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 256 * 1024 * 1024 });
+  const cat = spawnGit(dir, ['cat-file', '--batch'], { binary: true, timeout: 'none', input: names.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 256 * 1024 * 1024 });
   if (cat.status !== 0) return { records: [], motivo: `no se pudo leer .dashboard/ de main: ${clean(firstLine(cat.stderr))}` };
   const buf = cat.stdout;
   const out = [];
@@ -281,8 +281,7 @@ function writePhoto(out, today, results) {
 function main() {
   const a = args(process.argv.slice(2));
   if (a.error) { console.error(`retro-sweep: ${a.error}`); return 2; }
-  // TYCON_TODAY tiene nombre viejo en el mapa de renombres: se lee por readEnv, que acepta los dos
-  const today = readEnv('TYCON_TODAY', { where: 'scripts/metrics/retro-sweep.js' }) || new Date().toISOString().slice(0, 10);
+  const today = process.env.TYCON_TODAY || new Date().toISOString().slice(0, 10);
   let rules; let repos;
   try {
     rules = loadConfig(a.config);
@@ -323,4 +322,4 @@ function main() {
 }
 
 if (require.main === module) process.exitCode = main();
-module.exports = { args, loadConfig, exclusion, teamRepos, obtain, clean };
+module.exports = { args, valueProblem, namedRepo, loadConfig, exclusion, teamRepos, obtain, clean };

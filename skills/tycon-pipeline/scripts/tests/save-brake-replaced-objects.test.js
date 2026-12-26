@@ -165,18 +165,33 @@ test('T4 ObjetosDeVerdad_ElAmbiente @T-1775', () => {
 
 // T5 Freno_TodoGitConObjetosDeVerdad @T-1775
 // 🔴 Falla con: un git nuevo del freno de guardar escrito sin el ambiente: la próxima medición vuelve a leer los
-// reemplazos. Cada llamada a git del archivo lleva `env: ambienteGit()` en sus opciones.
+// reemplazos. El freno llama a git sólo con la función única, y cada llamada lleva `env: ambienteGit()` en sus opciones.
 test('T5 Freno_TodoGitConObjetosDeVerdad @T-1775', () => {
   const s = fs.readFileSync(BRAKE_JS, 'utf8');
-  // la llamada hasta el cierre de sus opciones (las del freno abren con `windowsHide`), aunque ocupe dos renglones
-  const llamadas = [...s.matchAll(/(?:spawnSync|execFileSync|spawn|execFile)\(\s*['"]git['"][^;]*?\{ windowsHide[^}]*\}/g)].map((m) => m[0]);
-  const todas = (s.match(/(?:spawnSync|execFileSync|spawn|execFile)\(\s*['"]git['"]/g) || []).length;
-  assert.strictEqual(llamadas.length, todas, 'una llamada a git del freno sin opciones que empiecen con windowsHide: la prueba no la ve');
+  assert.deepStrictEqual(s.match(/\(\s*['"]git['"]\s*,/g) || [], [], 'un git del freno lanzado por fuera de la función única: la prueba no le ve el ambiente');
+  // la llamada entera, hasta el paréntesis que la cierra, aunque ocupe varios renglones
+  const entera = (desde) => {
+    let hondo = 0;
+    for (let i = s.indexOf('(', desde); i < s.length; i += 1) {
+      if (s[i] === '(') hondo += 1;
+      else if (s[i] === ')' && (hondo -= 1) === 0) return s.slice(desde, i + 1);
+    }
+    return s.slice(desde);
+  };
+  const llamadasA = (nombres) => [...s.matchAll(new RegExp(`(?<!function )\\b(?:${nombres})\\(`, 'g'))].map((m) => entera(m.index));
+  const directas = llamadasA('spawnGit|gitOrThrow|gitOut|runGit');
+  // estas dos preguntan dónde vive una referencia: no abren ningún objeto, y un reemplazo no les cambia la respuesta
+  const sinObjetos = directas.filter((l) => /\['symbolic-ref', '-q', 'HEAD'\]|'--git-path'/.test(l));
+  assert.strictEqual(sinObjetos.length, 2, 'las llamadas que no leen objetos son esas dos, y ninguna más');
+  const conObjetos = directas.filter((l) => !sinObjetos.includes(l));
+  assert.deepStrictEqual(conObjetos.filter((l) => !/env: ambienteGit\(\)/.test(l)), [], 'llamadas a git del freno de guardar sin el ambiente de los objetos de verdad');
+  // `askGit` pone el ambiente por quien la llama: la suya no se cuenta, se cuentan las de quienes la usan
+  const cuerpo = s.slice(s.indexOf('function askGit('), s.indexOf('\n}\n', s.indexOf('function askGit(')));
+  assert.strictEqual(conObjetos.filter((l) => cuerpo.includes(l)).length, 1, '`askGit` llama a git una vez, con el ambiente');
   // 9 y no 10: la rama principal del remoto la lee save-ok.js `ramaPrincipal`, la lectura común, y el freno la reusa
   // (T-2136). Esa llamada salió del archivo y se cuida abajo
-  assert.ok(llamadas.length >= 9, `esperaba las llamadas a git del freno, encontré ${llamadas.length}`);
-  const sin = llamadas.filter((l) => !/env: ambienteGit\(\)/.test(l));
-  assert.deepStrictEqual(sin, [], 'llamadas a git del freno de guardar sin el ambiente de los objetos de verdad');
+  const llamadas = llamadasA('askGit').length + conObjetos.length - 1;
+  assert.ok(llamadas >= 9, `esperaba las llamadas a git del freno, encontré ${llamadas}`);
   // la lectura común de la rama que el freno reusa: cada git suyo lleva los objetos de verdad
   const ok = fs.readFileSync(path.join(SCRIPTS, 'lib', 'save-ok.js'), 'utf8');
   const lectura = ok.slice(ok.indexOf('function ramaPrincipal(repo) {'), ok.indexOf('\n}\n', ok.indexOf('function ramaPrincipal(repo) {')));

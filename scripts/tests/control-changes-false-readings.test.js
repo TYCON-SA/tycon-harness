@@ -325,7 +325,7 @@ test('Constancias_TarAlLaboratorioDeLaSuite_Pasa', () => {
       return `bash scripts/tests/${nombre}`;
     };
     // las suites del arnés que copian así, con un renglón distinto de main
-    for (const nombre of ['harness-profile.test.sh', 'harness-parity.test.sh', 'profile-equivalence.test.sh', 'installer-ps1-codex-only.test.sh',
+    for (const nombre of ['harness-profile.test.sh', 'harness-parity.test.sh', 'installer-ps1-codex-only.test.sh',
       'claude-md-blocks.test.sh', 'installer-shared-pieces.test.sh']) {
       const r = correr(guion(nombre, `${fs.readFileSync(path.join(__dirname, nombre), 'utf8')}\n# cambiada`));
       assert.ok(!frena(r), `pasa: ${nombre}: ${motivo(r)}`);

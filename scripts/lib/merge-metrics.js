@@ -34,7 +34,7 @@
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 const { validate } = require('./dashboard-metrics.js');
 
 const PATRON = /^metrics-.*\.json$/;
@@ -65,7 +65,8 @@ function paraSubir(dir, opts = {}) {
 }
 
 function gitPorDefecto(cwd, args) {
-  const r = spawnSync('git', ['-C', cwd, ...args], { windowsHide: true, encoding: 'utf8' });
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const r = spawnGit(String(cwd), args, { timeout: 'none', maxBuffer: 1024 * 1024 });
   return { status: r.error ? -1 : r.status, stdout: r.stdout || '', stderr: r.error ? r.error.message : (r.stderr || '') };
 }
 

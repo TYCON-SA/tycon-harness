@@ -29,7 +29,6 @@
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { parseEvidenceConfig, discoverRepoRoot } = require('./evidence-config.js');
 
 // Las preguntas de ruta, repo y copia las contesta el resolvedor de rutas: el entorno limpio de cada git (sin el GIT_DIR
@@ -46,6 +45,8 @@ const entornoDeGit = () => {
     return R.gitEnv();
   }
 };
+/** Un git sobre la carpeta de un hermano, con el tope de quince segundos y el megabyte de salida de todas las preguntas. */
+const askGit = (dir, args, env = entornoDeGit()) => R.spawnGit(dir, args, { timeout: 15000, env, maxBuffer: 1024 * 1024 });
 const real = R.realPath;
 const mismo = (a, b) => R.samePath(real(a), real(b));
 const adentro = (p, raiz) => R.isInside(real(p), real(raiz));
@@ -192,7 +193,7 @@ function hermanosDeLaStory(repo, storyPath, roots) {
  * contra qué medir, y cuenta como cambiado (se sella de más, nunca de menos). Una carpeta que no es un repo git, no.
  */
 function conCambiosPropios(dir) {
-  const correr = (args) => spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env: entornoDeGit() });
+  const correr = (args) => askGit(dir, args);
   const estado = correr(['status', '--porcelain']);
   if (estado.error || estado.status !== 0) return false;
   if (String(estado.stdout || '').trim()) return true;
@@ -228,14 +229,14 @@ const RAMAS = new Map();
 function ramaDe(dir) {
   if (!dir) return null;
   return require('./git-stamp.js').memo(RAMAS, dir, 'rama', () => {
-    const r = spawnSync('git', ['-C', dir, 'symbolic-ref', '-q', '--short', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env: entornoDeGit() });
+    const r = askGit(dir, ['symbolic-ref', '-q', '--short', 'HEAD']);
     // salida 1 con -q = cabeza suelta; cualquier otra cosa es git que no contestó, y se dice
     if (r.error || (r.status !== 0 && r.status !== 1)) {
       avisar(`no pude leer la rama de ${dir} (${(r.error && (r.error.code || r.error.message)) || String(r.stderr || '').trim().split('\n')[0] || `git salió ${r.status}`}): los repos hermanos se leen como están declarados`);
       return { valor: null, recordar: false };
     }
     if (r.status === 0) return { valor: String(r.stdout || '').trim() || null, recordar: true };
-    const anotada = spawnSync('git', ['-C', dir, 'config', '--local', '--get', RAMA_DE_LA_CORRIDA], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: entornoDeGit() });
+    const anotada = askGit(dir, ['config', '--local', '--get', RAMA_DE_LA_CORRIDA]);
     return { valor: (!anotada.error && anotada.status === 0 && String(anotada.stdout || '').trim()) || null, recordar: true };
   });
 }
@@ -329,18 +330,18 @@ function enLaMismaRama(declarado, rama, numero) {
   // Un declarado que no es un repo git no tiene ramas ni worktrees: se usa tal cual y se dice una vez, con el motivo
   // exacto (suele ser una ruta mal declarada). Cualquier otra falla de git (un .git roto) sigue al aviso de abajo.
   const env = entornoDeGit();
-  const repo = spawnSync('git', ['-C', declarado, 'rev-parse', '--git-dir'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
+  const repo = askGit(declarado, ['rev-parse', '--git-dir'], env);
   if (!repo.error && repo.status !== 0 && /not a git repository/i.test(String(repo.stderr || ''))) {
     avisar(`no pude listar los worktrees de ${declarado}: no es un repo git, uso la carpeta tal cual (¿la ruta de companion_repos está bien declarada?)`);
     return declarado;
   }
-  const r = spawnSync('git', ['-C', declarado, 'worktree', 'list', '--porcelain'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
+  const r = askGit(declarado, ['worktree', 'list', '--porcelain'], env);
   if (r.error || r.status !== 0) {
     avisar(`no pude listar los worktrees de ${declarado} (${(r.error && (r.error.code || r.error.message)) || String(r.stderr || '').trim().split('\n')[0] || `git salió ${r.status}`}): uso el declarado, que puede no ser el código de ${deLaStory}`);
     return declarado;
   }
   // Un hermano declarado como subcarpeta de su repo es esa subcarpeta también en el worktree.
-  const top = spawnSync('git', ['-C', declarado, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
+  const top = askGit(declarado, ['rev-parse', '--show-toplevel'], env);
   if (top.error || top.status !== 0) {
     avisar(`no pude leer la raíz git de ${declarado} (${(top.error && (top.error.code || top.error.message)) || String(top.stderr || '').trim().split('\n')[0] || `git salió ${top.status}`}): uso el declarado, que puede no ser el código de ${deLaStory}`);
     return declarado;
@@ -556,7 +557,7 @@ function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null, mi
   const deLaCorrida = codeRepo && esDir(codeRepo) ? copiaDeLaEjecucion(propio, path.resolve(codeRepo)) : null;
   if (deLaCorrida && deLaCorrida.copia && deLaCorrida.copia !== propio) return siEsLaMisma(deLaCorrida);
   if (!numero) return null;
-  const r = spawnSync('git', ['-C', propio, 'worktree', 'list', '--porcelain'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env: entornoDeGit() });
+  const r = askGit(propio, ['worktree', 'list', '--porcelain']);
   if (r.error || r.status !== 0) return null;
   const candidatas = String(r.stdout || '').split(/\n\s*\n/).map((b) => ({
     ruta: (b.match(/^worktree (.+)$/m) || [])[1],
@@ -597,7 +598,7 @@ function repoDeLaEjecucion(repo, historia) {
  */
 function atrasDeMain(dir) {
   const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
-  const correr = (args) => spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
+  const correr = (args) => askGit(dir, args, env);
   const estado = correr(['status', '--porcelain']);
   if (estado.error || estado.status !== 0) return null;
   const limpio = !String(estado.stdout || '').trim();
@@ -617,7 +618,7 @@ function atrasDeMain(dir) {
 function mainAlDia(dir) {
   // sin las variables de git del proceso: dentro de un gancho del commit, `GIT_INDEX_FILE` es el índice de otro repo
   const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
-  const correr = (args) => spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
+  const correr = (args) => askGit(dir, args, env);
   const conOrigen = correr(['show-ref', '--verify', '--quiet', 'refs/remotes/origin/main']);
   // `show-ref --verify --quiet` sale 1 si la referencia no está; otra salida es git que no contestó
   if (!conOrigen.error && conOrigen.status === 1) return true;
@@ -638,7 +639,7 @@ function mainAlDia(dir) {
 function mainCambioDespues(abs) {
   const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
   const dir = path.dirname(abs);
-  const correr = (args) => spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
+  const correr = (args) => askGit(dir, args, env);
   const conOrigen = correr(['show-ref', '--verify', '--quiet', 'refs/remotes/origin/main']);
   if (!conOrigen.error && conOrigen.status === 1) return { commit: null };
   const motivo = (r) => (r.error && (r.error.code || r.error.message)) || String(r.stderr || '').trim().split('\n')[0] || `git salió ${r.status}`;
@@ -888,10 +889,10 @@ function nombreDelRepo(dir) {
 // raíz del repo, como las da git: un hermano declarado como subcarpeta mira sólo lo suyo.
 const PREFIJO_DE_HUELLA = 'git:';
 function huellasSinCommitear(raiz) {
-  const top = spawnSync('git', ['-C', raiz, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: entornoDeGit() });
+  const top = askGit(raiz, ['rev-parse', '--show-toplevel']);
   if (top.error || top.status !== 0) return { motivo: 'no pude leer su raíz' };
   const repo = String(top.stdout).trim();
-  const git = (...a) => spawnSync('git', ['-C', repo, ...a], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: entornoDeGit() });
+  const git = (...a) => askGit(repo, a);
   const estado = git('status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', path.relative(repo, raiz) || '.');
   if (estado.error || estado.status !== 0) return { motivo: 'no pude leer sus cambios' };
   const lineas = String(estado.stdout).split('\0').filter(Boolean);
@@ -928,7 +929,7 @@ function anclasDeLaEvidencia(repo, historia, { codeRepo = null } = {}) {
   avisos.forEach(avisar);
   return elegidas.map((raiz) => {
     const nombre = nombreDelRepo(raiz) || path.basename(raiz);
-    const head = spawnSync('git', ['-C', raiz, 'rev-parse', '--verify', '-q', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: entornoDeGit() });
+    const head = askGit(raiz, ['rev-parse', '--verify', '-q', 'HEAD']);
     const commit = head.status === 0 ? String(head.stdout).trim() : '';
     if (!commit) return { repo: nombre, sinAncla: 'no pude leer su commit' };
     const { huellas, motivo } = huellasSinCommitear(raiz);

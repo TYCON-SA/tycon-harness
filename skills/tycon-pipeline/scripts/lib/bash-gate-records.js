@@ -646,16 +646,16 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           // `checkout <ref> -- <rutas>` escribe lo que la ref trae y no borra lo que no tiene (lo que en el diff aparece
           // como agregado); `restore --source` también borra, así que cuenta todo
           const filtro = c === 'git checkout' ? ['--diff-filter=a'] : [];
-          const r = require('child_process').spawnSync('git', ['-C', base, 'diff', '--name-only', ...filtro, '--end-of-options', desdeRef, '--', ...rutas],
-            { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+          const { isInside, spawnGit } = require('./path-resolver.js');
+          const r = spawnGit(base, ['diff', '--name-only', ...filtro, '--end-of-options', desdeRef, '--', ...rutas], { timeout: 5000, maxBuffer: 1024 * 1024 });
           if (r.error || r.status !== 0) {
-            const raiz = require('child_process').spawnSync('git', ['-C', base, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+            const raiz = spawnGit(base, ['rev-parse', '--show-toplevel'], { timeout: 5000 });
             const top = raiz.status === 0 ? String(raiz.stdout).trim() : null;
             // sin la raíz del repo, una ruta suelta a un archivo no puede traer una constancia; una carpeta, un patrón o
             // una ruta que nombra la carpeta de las constancias, sí
             const esCarpeta = (w) => { try { return fs.statSync(abs(w)).isDirectory(); } catch (_) { return false; } };
             const cubre = (w) => /[*?[]/.test(w) || w.startsWith(':') || (top
-              ? ['.github', '.tycon'].some((d) => require('./path-resolver.js').isInside(path.join(top, d), abs(w)))
+              ? ['.github', '.tycon'].some((d) => isInside(path.join(top, d), abs(w)))
               : w === '.' || esCarpeta(w) || /(?:^|[\\/])(?:\.github|\.tycon|control-changes)(?:[\\/]|$)/i.test(w));
             const dudosas = rutas.filter(cubre);
             if (dudosas.length) out.push(`${tramo.trim()} (no pude ver qué constancias trae ${desdeRef})`);
@@ -973,8 +973,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   }
   // reponer una historia sin cambios no le cambia nada: pasa (`git restore .` después de tocar código)
   const conCambios = (abs) => {
-    const r = require('child_process').spawnSync('git', ['-C', path.dirname(abs), 'status', '--porcelain', '--', abs],
-      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+    const r = require('./path-resolver.js').spawnGit(path.dirname(abs), ['status', '--porcelain', '--', abs], { timeout: 5000, maxBuffer: 1024 * 1024 });
     return r.error || r.status !== 0 || String(r.stdout).trim() !== '';
   };
   for (const abs of repuestos) if (!otros.has(abs) && !conCambios(abs)) vistos.delete(abs);

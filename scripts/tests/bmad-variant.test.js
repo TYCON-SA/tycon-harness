@@ -56,7 +56,7 @@ const COMMIT7 = '7'.repeat(40);
 function arbol({ pilot = null, puesta = '6', b7 = true } = {}) {
   const tree = tmp('bmadvar-arbol-');
   const cache = tmp('bmadvar-cache-');
-  for (const rel of ['scripts/lib/bmad-switch.js', 'scripts/lib/uv-check.js', 'scripts/lib/node-floor.js', 'scripts/publishing/third-party-coverage.js', 'scripts/lib/clean-git-env.js', 'scripts/setup/harness/tycon-home.js']) {
+  for (const rel of ['scripts/lib/bmad-switch.js', 'scripts/lib/uv-check.js', 'scripts/lib/node-floor.js', 'scripts/publishing/third-party-coverage.js', 'scripts/publishing/detector.js', 'scripts/lib/clean-git-env.js', 'scripts/setup/harness/tycon-home.js']) {
     const to = path.join(tree, rel);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(path.join(ROOT, rel), to);

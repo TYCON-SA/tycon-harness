@@ -21,9 +21,9 @@
 (*     por su ruta al arrancar y una biblioteca despues (un require        *)
 (*     perezoso: pre-bash.js main -> require(groupPath); owner-window.js   *)
 (*     aprobacionExplicita -> require('./owner-approvals.js')).            *)
-(*   - bootstrap.js de una sesion que arranca: repara el diario sin el     *)
-(*     candado (bootstrap.js main -> repairRelease -> release.js repair;   *)
-(*     lo mismo bootstrap-fallback.sh).                                    *)
+(*   - bootstrap.js de una sesion que arranca: repara el diario, solo con  *)
+(*     el candado libre (bootstrap.js main -> repairRelease ->             *)
+(*     release.js repair; lo mismo bootstrap-fallback.sh, lock_live).      *)
 (*   - El arranque siguiente, con el candado: lo que hay en harness/ manda *)
 (*     (release.js startup).                                               *)
 (*   - Una firma: el cuadro lo arma el codigo de antes y el click lo       *)
@@ -38,13 +38,13 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS Move,            \* "clone" | "folders" | "links"
           Parts,           \* lo que corre al lado de la actualizacion: subconjunto de {"gancho", "firma"}
           ListGrows,       \* TRUE: la version 2 suma un archivo a la lista de la copia fija (fixedCopyFiles)
-          SealChanges,     \* TRUE: con la version 2, el sello de la misma firma y sesion lleva otro codigo;
-                           \* FALSE: el sello es el mismo y cambia solo el texto de la pregunta
-          OwnerLeaves,     \* TRUE: el dueno se puede ir y no volver
-          PreloadJudge,    \* arreglo: la version bajada carga la salud antes del cambio, como doUpdate
-          RepairLocked,    \* arreglo: bootstrap.js repara el diario solo con el candado del arnes
-          StartupRecopies, \* arreglo: el arranque, con la salud en verde, rehace la copia fija con su propia lista
-          TellChanged      \* arreglo: PREGUNTA_CAMBIADA tambien pide decirle a la persona que su click no firmo
+          OwnerLeaves      \* TRUE: el dueno se puede ir y no volver
+\* Al dia con main del 24/12. Los cuatro arreglos que el modelo del 17/12 tenia como constantes ya son el codigo: la
+\* version bajada carga la salud antes del cambio (release.js update -> H.preloadRecovery, T-1529); bootstrap.js repara
+\* el diario solo con el candado (repairRelease -> acquireLock, T-1535); el arranque pone al dia la copia fija con la
+\* lista de su version (harness.js catchUpFixedCopy, T-1530); y PREGUNTA_CAMBIADA pide decirle a la persona que su click
+\* no firmo (owner-approvals.js, T-1531), como LO_MOSTRADO_CAMBIO. Con eso, que cambie el codigo del sello o solo el
+\* texto de la pregunta da lo mismo, y la constante que los separaba salio.
 
 Files   == {"entry", "lib"}     \* el archivo del gancho y la biblioteca que carga despues
 Release == Move \in {"folders", "links"}
@@ -128,11 +128,12 @@ MoveEnd ==
 -----------------------------------------------------------------------------
 (* La version bajada (release.js update)                                   *)
 
-\* download: la version nueva queda armada en incoming/. Con PreloadJudge (el arreglo), la salud se carga aca
+\* download: la version nueva queda armada en incoming/, y la salud de la version que estaba se carga antes del cambio
+\* (preloadRecovery)
 Download ==
   /\ Release /\ upd = "idle"
   /\ inc' = TRUE /\ upd' = "staged"
-  /\ judge' = IF PreloadJudge THEN 1 ELSE 0
+  /\ judge' = 1
   /\ UNCHANGED <<file, prev, jr, judged, stVer, failedVer, boot, bootV, hk, sigVars>>
 
 \* release.js swap: writeJournal 'start', la previous/ vieja a trash/, writeJournal 'previous-cleared'
@@ -212,14 +213,11 @@ Apply ==
   /\ stVer' = 2 /\ upd' = "applied"
   /\ UNCHANGED <<treeVars, judge, judged, failedVer, boot, bootV, hk, sigVars>>
 
-\* La salud (harness.js runHealth). En el clon corre la que se cargo antes (rec.health). La version bajada no la
-\* precarga: runHealth la pide con mod('health'), un require perezoso por ruta. En "folders" esa ruta ya es la version
-\* nueva; en "links" el proceso que actualiza arranco desde la ruta real versions/<1> (bootstrap.js realDir) y sigue ahi.
+\* La salud (harness.js runHealth), con la que se cargo antes del cambio (rec.health), en el clon y en la version bajada
 Judge ==
   /\ upd = "applied"
-  /\ judge' = IF judge # 0 THEN judge ELSE IF Move = "links" THEN 1 ELSE file["lib"]
   /\ judged' = Tree /\ upd' = "judged"
-  /\ UNCHANGED <<treeVars, stVer, failedVer, boot, bootV, hk, sigVars>>
+  /\ UNCHANGED <<treeVars, judge, stVer, failedVer, boot, bootV, hk, sigVars>>
 
 \* Salud en verde: copyBootstrap con fixedCopyFiles del programa que actualiza (la version 1) sobre el arbol que quedo
 \* (harness.js finishHealth; release.js update)
@@ -237,12 +235,12 @@ UpdStep ==
 -----------------------------------------------------------------------------
 (* Las otras sesiones                                                      *)
 
-\* bootstrap.js main de una sesion que arranca: repairRelease ANTES de todo, sin el candado (hoy). Cree que un diario
-\* es un cambio cortado. release.js repair (carpetas) completa o deshace; repairLinks -> restoreLinks vuelve los dos
-\* enlaces a donde estaban, en cualquier etapa. Con RepairLocked (el arreglo) no repara mientras otro tiene el candado.
+\* bootstrap.js main de una sesion que arranca: repairRelease ANTES de todo, con el candado del arnes. Tomado, no
+\* repara: quien lo tiene es un cambio en curso. release.js repair (carpetas) completa o deshace; repairLinks ->
+\* restoreLinks vuelve los dos enlaces a donde estaban, en cualquier etapa.
 Repair ==
   /\ Release /\ jr # "none"
-  /\ RepairLocked => upd \in {"idle", "done", "blocked"}
+  /\ upd \in {"idle", "done", "blocked"}
   /\ IF Move = "links"
        THEN /\ file' = All(1) /\ prev' = 0 /\ jr' = "none"
             /\ UNCHANGED inc
@@ -256,18 +254,22 @@ Repair ==
                    jr' = "none" /\ UNCHANGED <<file, prev, inc>>          \* "harness/ ya esta en su lugar"
   /\ UNCHANGED <<updVars, hk, sigVars>>
 
-\* El arranque siguiente, con el candado (release.js startup): harness/ dice otra version que el estado. Lo lee como
-\* "el respaldo volvio atras": anota la del estado como fallida (no se reintenta sola) y adopta la del arbol.
+\* El arranque siguiente, con el candado (release.js startup): harness/ dice otra version que el estado, y adopta la del
+\* arbol. Si la del arbol es mas nueva, es una actualizacion cortada despues del cambio de carpetas (el respaldo nunca
+\* avanza): no anota nada como fallido y borra la marca de fallida de esa misma version, si la tenia (#3422, como
+\* HarnessCut.tla Reconciled con Fix). Si no es mas nueva, lo lee como "el respaldo volvio atras": anota la del estado
+\* como fallida, que no se reintenta sola.
 Reconcile ==
   /\ Release /\ upd \in {"done", "blocked"} /\ jr = "none"
   /\ Tree # 0 /\ Tree # stVer
-  /\ failedVer' = stVer /\ stVer' = Tree
+  /\ failedVer' = IF Tree > stVer THEN (IF failedVer = Tree THEN 0 ELSE failedVer) ELSE stVer
+  /\ stVer' = Tree
   /\ UNCHANGED <<treeVars, upd, judge, judged, boot, bootV, hk, sigVars>>
 
-\* El arreglo de la copia fija: el arranque, con el codigo nuevo y su salud en verde, rehace la copia con SU lista,
-\* como ya hace cmdStartup con places.json (writePlaces). Hoy ningun arranque la toca.
+\* El arranque, con el codigo nuevo y la salud de su version en verde, pone al dia la copia fija con SU lista
+\* (harness.js catchUpFixedCopy)
 Recopy ==
-  /\ StartupRecopies /\ upd \in {"done", "blocked"} /\ jr = "none" /\ stVer = Tree
+  /\ upd \in {"done", "blocked"} /\ jr = "none" /\ stVer = Tree
   /\ (boot # List(Tree) \/ bootV # Tree)
   /\ boot' = List(Tree) /\ bootV' = Tree
   /\ UNCHANGED <<treeVars, upd, judge, judged, stVer, failedVer, hk, sigVars>>
@@ -306,8 +308,8 @@ Click(i) ==
 \* La sesion corre (o repite) el comando. owner-window.js decidir -> aprobacionExplicita -> owner-approvals.js buscar
 \* arma el cuadro con el codigo de ahora y valida contra el: un click sobre la misma pregunta firma (consumir). Si no,
 \* negarConElCuadro niega con el cuadro nuevo. El click a la pregunta de antes: con otro codigo en el sello,
-\* LO_MOSTRADO_CAMBIO ("decile a la persona en una linea que su click ... no firmo nada"); con el mismo codigo y otro
-\* texto, clickEnLaTranscripcion da PREGUNTA_CAMBIADA ("hace falta un click nuevo"), que no pide decirselo.
+\* LO_MOSTRADO_CAMBIO; con el mismo codigo y otro texto, PREGUNTA_CAMBIADA. Los dos piden decirle a la persona que su
+\* click no firmo nada.
 Repeat ==
   /\ "firma" \in Parts /\ ~applied /\ Whole
   /\ IF \E i \in Clicks : clk[i].st = "libre" /\ clk[i].f = Cur
@@ -318,7 +320,7 @@ Repeat ==
               /\ UNCHANGED <<shown, answered, told>>
        ELSE LET stale == {i \in Clicks : clk[i].st = "libre" /\ clk[i].f # Cur}
             IN /\ shown' = Cur /\ answered' = FALSE
-               /\ told' = IF SealChanges \/ TellChanged THEN told \cup stale ELSE told
+               /\ told' = told \cup stale
                /\ UNCHANGED <<clk, applied, sigAt>>
   /\ UNCHANGED <<treeVars, updVars, hk, owner>>
 

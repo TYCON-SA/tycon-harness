@@ -57,10 +57,8 @@ test('T55 MensajesA2_DosPerfiles — @story-8.174 @ac-52', () => {
     { filePath: '/r/src/b.ts', repoRoot: '/r', harness },
   ));
   dosFormas((harness) => saveBrake.textoFueraDeLaLista({ harness, archivos: ['/r/src/b.ts'] }));
-  // los rechazos de `adhoc set`: el salto de línea, varios temas, vago, la ampliación y otro carril en el repo
+  // los rechazos de `adhoc set`: el salto de línea, la ampliación y otro carril en el repo
   dosFormas((harness) => LISTA.problemaDelMotivo('arreglo del combo\nde clientes', { harness }));
-  dosFormas((harness) => LISTA.sinUnaPersona({ reason: 'el combo, la grilla y el filtro', harness }));
-  dosFormas((harness) => LISTA.sinUnaPersona({ reason: 'arreglos varios del combo', harness }));
   dosFormas((harness) => LISTA.textoDeAmpliar(['src/a.ts'], { harness }));
   dosFormas((harness) => LISTA.textoOtroCarril('s1', '/r', { harness }));
   // una lista inválida o fuera de los topes: el problema es el mismo en los dos; en un producto, habla de vos

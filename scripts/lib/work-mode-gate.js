@@ -34,7 +34,7 @@
  */
 const fs = require('fs');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 
 // apagado hasta la salida de los modos: lo cambia un commit, nunca una variable
 const MODE_GATE_FROM = null;
@@ -71,7 +71,7 @@ function faseDe({ from = module.exports.MODE_GATE_FROM, hoy } = {}) {
 const faseDelPorton = ({ modeGate, hoy } = {}) => (FASES.includes(modeGate) ? modeGate : faseDe({ hoy }));
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnGit(String(repo), ['-c', 'core.quotepath=false', ...args], { timeout: 'none', maxBuffer: 64 * 1024 * 1024 });
   if (r.error || r.status !== 0) throw new Error(String((r.stderr || (r.error && r.error.message) || '')).split('\n')[0] || `git salió con ${r.status}`);
   return r.stdout;
 }
@@ -94,7 +94,7 @@ function baseDelCommit(repo) {
   const bases = [];
   for (const r of refs) { try { const b = git(repo, ['merge-base', r, 'HEAD']).trim(); if (b && !bases.includes(b)) bases.push(b); } catch (_) { /* sin ancestro común con esa rama */ } }
   if (!bases.length) return 'HEAD';
-  const esAncestro = (a, b) => spawnSync('git', ['-C', repo, 'merge-base', '--is-ancestor', a, b], { windowsHide: true }).status === 0;
+  const esAncestro = (a, b) => spawnGit(String(repo), ['merge-base', '--is-ancestor', a, b], { timeout: 'none' }).status === 0;
   // la más cercana: la que tiene a todas las demás como ancestros
   return bases.find((b) => bases.every((o) => o === b || esAncestro(o, b))) || bases[0];
 }

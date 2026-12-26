@@ -12,7 +12,7 @@
 #   T33 · sin valor es `full`; un valor fuera de la lista deja lo del perfil como está y lo dice; una
 #         variable puesta a mano manda en los dos sentidos (`minimal` + `TYCON_TEST_SCOPE_GUARD=1` registra el freno de
 #         pruebas; `TYCON_SAFETY_GUARD=0` saca el de comandos, que está en los dos perfiles).
-#   T40 · con el perfil del equipo, el aplicador deja los MISMOS hooks (profile-equivalence.js --settings)
+#   T40 · con el perfil del equipo, el aplicador deja los MISMOS hooks (settings-hooks-diff.js)
 #         y el MISMO CLAUDE.md (cmp) que el aplicador de antes de los perfiles (BASE_REF), sin tocar tycon.json; cada
 #         hook `.js` con el piso de Node, y `--gate` sólo en los frenos. Cada arreglo de la comparación tiene su caso
 #         que sigue saliendo rojo: una línea de más en el CLAUDE.md, un hook sin declarar, un declarado que no está una vez.
@@ -368,9 +368,9 @@ const cambiar = (v) => (typeof v === "string" ? slashText(v).replace(marca, "@HO
 fs.writeFileSync(sale, JSON.stringify(cambiar(JSON.parse(fs.readFileSync(entra, "utf8"))), null, 2) + "\n");
 ' "$2/.claude/settings.json" "$1" "$2" "$RAIZ"; }
   home_mark "$T/t33/unset.json" "$H1"; home_mark "$T/t33/full.json" "$H2"
-  node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$T/t33/unset.json" "$T/t33/full.json" > "$T/t33/eq.out" 2>&1
+  node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$T/t33/unset.json" "$T/t33/full.json" > "$T/t33/eq.out" 2>&1
   EQ=$?
-  [ "$EQ" = 0 ] && ok "T33 sin valor registra lo mismo que full (profile-equivalence --settings)" || mal "T33 sin valor ≠ full (rc $EQ): $(head -c 400 "$T/t33/eq.out")"
+  [ "$EQ" = 0 ] && ok "T33 sin valor registra lo mismo que full (settings-hooks-diff.js)" || mal "T33 sin valor ≠ full (rc $EQ): $(head -c 400 "$T/t33/eq.out")"
   cmp -s "$H1/.claude/CLAUDE.md" "$H2/.claude/CLAUDE.md" && ok "T33 sin valor: CLAUDE.md igual al de full" || mal "T33 sin valor: CLAUDE.md distinto del de full"
   grep -q 'perfil de instalación' "$T/t33/unset.out" && mal "T33 sin valor el aplicador habla del perfil (tiene que salir como hoy)" || ok "T33 sin valor: la salida no nombra el perfil (como hoy)"
   # rota: un full instalado con el valor roto → lo del perfil queda como está, y lo dice
@@ -454,9 +454,12 @@ if corre T40; then
       "tycon-pipeline/scripts/on-advisor-run.js+PostToolUse@Task|Agent"
       "tycon-pipeline/scripts/on-bash-write-gate.js@Bash|PowerShell|Monitor"
       "-scripts/hooks/harness-bootstrap-heal.sh"
-      # tres avisos que nacen apagados (T-1211): se prenden con su variable, y sin ella el aplicador no los registra
+      # tres avisos que el arnés retiró (nacían apagados desde T-1211): el aplicador de hoy no los registra
       "-scripts/hooks/failed-query-notice.js" "-scripts/hooks/missing-path-notice.js"
-      "-scripts/hooks/push-phantom-ref-notice.js")
+      "-scripts/hooks/push-phantom-ref-notice.js"
+      # los cinco medidores que reemplaza turn-meter.js: el aplicador saca sus registros (T-2222)
+      "-scripts/hooks/response-style-meter.js" "-scripts/hooks/response-style-notice.js"
+      "-scripts/hooks/blocking-meter.js" "-scripts/hooks/blocking-notice.js" "-scripts/hooks/large-read-meter.js")
     for _aviso in bench-notice.js branch-guard-notice.js dashboard-notice.js dependencies-notice.js engram-drift-notice.js \
                   lane-llm-notice.js production-notice.js retro-pending.js retro-staleness-notice.js \
                   unpushed-work-notice.js; do
@@ -620,6 +623,7 @@ PY
     #   scripts/hooks/coordination-tasks-watch.js — despierta a la coordinadora cuando cambia su archivo de tareas (al
     #     arrancar y al cerrar el turno: dos veces)
     #   scripts/hooks/bmad-notice.js — avisa al arrancar si las skills de BMAD de la máquina no son las que reparte el arnés
+    #   scripts/hooks/turn-meter.js — mide el turno al cerrarlo y avisa al siguiente, en lugar de cinco medidores (dos veces)
     # «ruta=N»: registrado N veces (un hook en varios eventos); sin «=N», una.
     T40_ADDED=(scripts/hooks/public-push-guard.js scripts/hooks/owner-email-notice.js
       scripts/hooks/session-collision-guard.js
@@ -635,7 +639,7 @@ PY
       scripts/hooks/temp-sweep.js scripts/hooks/agile-pass-turn.js scripts/hooks/provider-retry.js
       scripts/hooks/disk-notice.js
       tycon-pipeline/scripts/on-advisor-cap.js scripts/hooks/coordination-tasks-watch.js=2
-      scripts/hooks/bmad-notice.js)
+      scripts/hooks/bmad-notice.js scripts/hooks/turn-meter.js=2)
     t40_apart() { # t40_apart <settings> <salida> → aparta los declarados del settings (lo reescribe); en <salida>, los que no están UNA vez
       rm -f "$2"
       python3 - "$1" "$2" "${T40_ADDED[@]}" <<'PY'
@@ -701,13 +705,13 @@ PY
     if [ "$PYRC" != 0 ] || [ ! -f "$T/t40/added.out" ]; then mal "T40 no pude apartar los hooks sumados después de ${BASE_REF} (el guion salió ${PYRC}): la comparación que sigue no vale"
     elif [ -s "$T/t40/added.out" ]; then mal "T40 un hook declarado como «sumado después» no está UNA vez en lo que deja el aplicador: $(tr '\n' ' ' < "$T/t40/added.out")"
     else ok "T40 los hooks sumados después de ${BASE_REF} están, una vez cada uno, y se apartan de la comparación"; fi
-    node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$T/t40/old-as-new.json" "$T/t40/new-norm.json" > "$T/t40/eq.out" 2>&1; EQ=$?
+    node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$T/t40/old-as-new.json" "$T/t40/new-norm.json" > "$T/t40/eq.out" 2>&1; EQ=$?
     [ "$EQ" = 0 ] && ok "T40 con el perfil del equipo: los mismos hooks que el aplicador de ${BASE_REF}" || mal "T40 hooks distintos (rc $EQ): $(head -c 500 "$T/t40/eq.out")"
     # la copia con el piso tiene que tener los mismos hooks que la instalación, sacado el piso: si el segundo paso del
     # aplicador cambiara otra cosa (un matcher, un repetido), los chequeos de abajo saldrían distintos por eso
     t40_floor_norm "$T/t40/piso-floor.json" "$T/t40/piso-norm.json"
     t40_apart "$T/t40/piso-norm.json" "$T/t40/piso-added.out"
-    node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$T/t40/old-as-new.json" "$T/t40/piso-norm.json" > "$T/t40/piso-eq.out" 2>&1; PEQ=$?
+    node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$T/t40/old-as-new.json" "$T/t40/piso-norm.json" > "$T/t40/piso-eq.out" 2>&1; PEQ=$?
     [ "$PEQ" = 0 ] && ok "T40 la copia con el piso: los mismos hooks que la instalación, sacado el piso" \
       || mal "T40 el aplicador sin el interruptor cambió algo más que el piso (rc $PEQ): $(head -c 500 "$T/t40/piso-eq.out")"
     # Team_FloorOnEveryHook_GateOnlyOnBlockers: el lado nuevo tal cual, y dos copias que tienen que salir rojas
@@ -750,7 +754,7 @@ data["hooks"].setdefault("SessionStart", []).append({"matcher": "", "hooks": [{"
 json.dump(data, open(sys.argv[2], "w", encoding="utf-8"), indent=2)
 PY
       t40_floor_norm "$T/t40/extra-$v.json" "$T/t40/extra-$v.json"; t40_apart "$T/t40/extra-$v.json" "$T/t40/extra-$v.added"
-      node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$T/t40/old-as-new.json" "$T/t40/extra-$v.json" > /dev/null 2>&1; eval "XRC_$v=\$?"
+      node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$T/t40/old-as-new.json" "$T/t40/extra-$v.json" > /dev/null 2>&1; eval "XRC_$v=\$?"
     done
     { [ "$XRC_con" != 0 ] && [ "$XRC_sin" != 0 ]; } && ok "T40 un hook sin declarar sigue saliendo distinto, con el piso y sin él" \
       || mal "T40 un hook sin declarar pasó la comparación: con el piso rc ${XRC_con}, sin él rc ${XRC_sin} (se esperaba distinto de 0)"

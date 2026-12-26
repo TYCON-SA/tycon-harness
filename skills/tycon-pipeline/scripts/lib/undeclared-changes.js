@@ -20,7 +20,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { parseDeclaredFiles } = require('./test-scope.js');
 const { esPapeleoDeLaHuella } = require('./save-ok.js');
 const { trunkOf } = require('./trunk-branch.js');
@@ -40,7 +39,7 @@ const LOCK_OF = {
   'packages.lock.json': ['*.csproj', 'Directory.Packages.props'],
 };
 
-const { relativeInside, slashPath } = require('./path-resolver.js');
+const { relativeInside, slashPath, spawnGit } = require('./path-resolver.js');
 const toPosix = (p) => slashPath(p);
 
 function real(p) {
@@ -140,7 +139,7 @@ function lockDeclarado(rel, declarados) {
 }
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'core.quotePath=false', ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
+  const r = spawnGit(String(repo), ['-c', 'core.quotePath=false', ...args], { timeout: 30000, maxBuffer: 1024 * 1024 });
   if (r.error) return { error: `git no se pudo ejecutar (${r.error.code || r.error.message})` };
   if (r.status !== 0) return { error: `git ${args[0]} salió ${r.status}: ${(r.stderr || '').trim().split('\n')[0]}` };
   return { out: r.stdout };
@@ -301,7 +300,7 @@ function entradosPorMain(repo, baseSha, candidatos, MAIN, avisos = []) {
     if (!st.isSymbolicLink()) { const h = git(repo, ['hash-object', '--', f]); return h.error ? null : h.out.trim() || null; }
     let destino;
     try { destino = fs.readlinkSync(abs); } catch (_) { return null; }
-    const r = spawnSync('git', ['-C', repo, 'hash-object', '--stdin'], { windowsHide: true, encoding: 'utf8', input: destino, timeout: 30000 });
+    const r = spawnGit(String(repo), ['hash-object', '--stdin'], { input: destino, timeout: 30000 });
     return !r.error && r.status === 0 ? r.stdout.trim() || null : null;
   };
   // igual a la versión de `ref`: el mismo blob, o borrado en los dos (git tiene que contestar que no está)

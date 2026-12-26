@@ -22,7 +22,8 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+
+const { spawnGit } = require(path.join(__dirname, '..', '..', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
 
 // La épica es un número: va dentro de una expresión regular, y otro texto la cambiaría (`.*` encontraría todo, y
 // `(a+)+` la colgaría). Las funciones que se exportan la validan también, no sólo la entrada del guion.
@@ -87,7 +88,7 @@ function mapsOfRecord(text) {
 }
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnGit(repo, args, { timeout: 'none', maxBuffer: 64 * 1024 * 1024 });
   return { ok: r.status === 0, out: r.stdout || '', err: (r.stderr || '').trim() };
 }
 
@@ -97,7 +98,7 @@ function batch(repo, specs) {
   const out = new Map();
   const list = [...new Set(specs)];
   if (!list.length) return out;
-  const r = spawnSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${list.join('\n')}\n`, windowsHide: true, maxBuffer: 1024 * 1024 * 1024 });
+  const r = spawnGit(repo, ['cat-file', '--batch'], { input: `${list.join('\n')}\n`, binary: true, timeout: 'none', maxBuffer: 1024 * 1024 * 1024 });
   // un lote que falla deja a todas las ramas sin leer: lo dice quien lo llama, como duda
   if (r.status !== 0 || !r.stdout) { out.failed = (r.error && r.error.message) || String(r.stderr || '').split('\n')[0] || `salió ${r.status}`; return out; }
   const buf = r.stdout;

@@ -81,13 +81,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
+const { gitOrThrow } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const M = require(path.join(RAIZ, 'scripts', 'metrics', 'sdlc-stage-metrics.js'));
 const { writeAtomic } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'state.js'));
 const FO = require(path.join(RAIZ, 'scripts', 'lib', 'followup-of.js'));
-const { readEnv } = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
+const { readOptions } = require(path.join(RAIZ, 'scripts', 'lib', 'cli-options.js'));
 const { esEvidenciaDeCierre } = require(path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js'));
 const SKILLS = require(path.join(RAIZ, 'scripts', 'lib', 'skills-dir.js')).resolveSkillsDirs().skills;
 const LIB = path.join(SKILLS, 'tycon-pipeline', 'scripts', 'lib');
@@ -110,27 +110,22 @@ const BUDGET_DESCUBRIMIENTO_MS = Number(process.env.TYCON_STORY_SCAN_BUDGET_MS) 
 
 function parseArgs(argv) {
   const a = { repos: [], scan: [], out: null, sdlc: null, orgConfig: null, onlyHarness: false, budgetMs: undefined, error: null };
-  for (let i = 0; i < argv.length; i++) {
-    const k = argv[i];
-    const valor = () => {
-      const v = argv[++i];
-      // Un valor VACÍO también es «falta»: en el nocturno `--sdlc "$SDLC"` con el snapshot ausente
-      // llega como "", y tomarlo como «sin --sdlc» mediría todo de nuevo en silencio.
-      if (!v || v.startsWith('--')) { a.error = `${k} necesita un valor`; return null; }
-      return v;
-    };
-    if (k === '--repo') { const v = valor(); if (v) a.repos.push(path.resolve(v)); }
-    else if (k === '--scan') { const v = valor(); if (v) a.scan.push(path.resolve(v)); }
-    else if (k === '--out') { const v = valor(); if (v) a.out = path.resolve(v); }
-    else if (k === '--sdlc') { const v = valor(); if (v) a.sdlc = path.resolve(v); }
-    else if (k === '--org-config') { const v = valor(); if (v) a.orgConfig = path.resolve(v); }
-    else if (k === '--only-harness') a.onlyHarness = true;
-    else if (k === '--transitions-budget-ms') {
-      const v = Number.parseInt(valor(), 10);
-      if (Number.isFinite(v) && v > 0) a.budgetMs = v;
-      else a.error = '--transitions-budget-ms inválido';
-    } else a.error = `argumento desconocido: ${k}`;
-  }
+  const BUDGET = '--transitions-budget-ms';
+  readOptions(argv, a, {
+    values: {
+      '--repo': (v) => a.repos.push(path.resolve(v)), '--scan': (v) => a.scan.push(path.resolve(v)), '--out': (v) => { a.out = path.resolve(v); },
+      '--sdlc': (v) => { a.sdlc = path.resolve(v); }, '--org-config': (v) => { a.orgConfig = path.resolve(v); },
+      [BUDGET]: (v) => { a.budgetMs = Number.parseInt(v, 10); },
+    },
+    flags: { '--only-harness': 'onlyHarness' },
+    // Un valor VACÍO también es «falta»: en el nocturno `--sdlc "$SDLC"` con el snapshot ausente
+    // llega como "", y tomarlo como «sin --sdlc» mediría todo de nuevo en silencio.
+    check: (v, k) => {
+      if (k === BUDGET) return Number.isInteger(Number.parseInt(v, 10)) && Number.parseInt(v, 10) > 0 ? null : `${BUDGET} inválido`;
+      return !v || v.startsWith('--') ? `${k} necesita un valor` : null;
+    },
+    unknown: (k) => `argumento desconocido: ${k}`,
+  });
   if (!a.error && !a.out) a.error = 'falta --out <dir>';
   if (!a.error && !a.repos.length && !a.scan.length) a.error = 'falta --repo <dir> o --scan <raíz>';
   return a;
@@ -161,8 +156,7 @@ const rel = (repo, f) => path.relative(repo, f).split(path.sep).join('/');
 
 function git(repo, args) {
   try {
-    return execFileSync('git', ['-C', repo, ...args],
-      { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+    return gitOrThrow(String(repo), args, { timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
   } catch { return null; }
 }
 
@@ -343,7 +337,7 @@ function archivosDeEvidencia(repo) {
 // ── la foto de un repo ───────────────────────────────────────────────────────────────────────
 
 function hoyUTC() {
-  const h = readEnv('TYCON_TODAY', { where: 'scripts/nightly/projects/snapshot.js' });
+  const h = process.env.TYCON_TODAY;
   if (h && /^\d{4}-\d{2}-\d{2}$/.test(h)) return h;
   return new Date().toISOString().slice(0, 10);
 }

@@ -331,6 +331,7 @@ test('T13 FailedFirst_DecideGreen_ClassesFromLists @story-8.263 @ac-3 @ac-6 — 
   escribir('scripts/ci/controls-from-base.json', JSON.stringify({ controls: [{ name: 'x', script: 'scripts/ci/control-x.js', rules: [] }], content: ['datos/'], workflows: [], approvals: [] }));
   escribir('scripts/ci/heavy-suites.json', JSON.stringify({ shared: { patterns: ['lib/shared/**'] }, groups: { installer: { patterns: ['installer/**'] } }, suites: {} }));
   fs.copyFileSync(path.resolve(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'suites-for-change.js'), path.join(repo, 'scripts', 'ci', 'suites-for-change.js'));
+  escribir('scripts/lib/clean-git-env.js', fs.readFileSync(path.resolve(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'), 'utf8'));
   for (const rel of ['installer/a.sh', 'lib/shared/a.js', 'datos/a.json', 'docs/a.md']) escribir(rel, 'v1\n');
   git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'base');
   const arbol = () => { git(repo, 'add', '-A'); return git(repo, 'write-tree').stdout.trim(); };
@@ -1322,8 +1323,10 @@ function repoParaDecidir({ suites = [], heavy = 'ok', selector = 'publico' } = {
   if (heavy) {
     escribir('scripts/ci/heavy-suites.json', heavy === 'roto' ? '{' : JSON.stringify({ groups: { installer: { patterns: ['installer/**'] } },
       suites: { 'i.test.sh': { group: 'installer', patterns: ['scripts/tests/i.test.sh'] }, 'j.test.sh': { group: 'installer', patterns: ['scripts/tests/j.test.sh'] } } }));
-    if (selector === 'publico') fs.copyFileSync(path.join(RAIZ_PUBLICA, 'scripts', 'ci', 'suites-for-change.js'), path.join(repo, 'scripts', 'ci', 'suites-for-change.js'));
-    else escribir('scripts/ci/suites-for-change.js', selector);
+    if (selector === 'publico') {
+      fs.copyFileSync(path.join(RAIZ_PUBLICA, 'scripts', 'ci', 'suites-for-change.js'), path.join(repo, 'scripts', 'ci', 'suites-for-change.js'));
+      escribir('scripts/lib/clean-git-env.js', fs.readFileSync(path.join(RAIZ_PUBLICA, 'scripts', 'lib', 'clean-git-env.js'), 'utf8'));
+    } else escribir('scripts/ci/suites-for-change.js', selector);
   }
   for (const f of ['docs/z.md', 'G/x.md', 'H/x.md', 'installer/x.sh', 'lib/otro.js']) escribir(f, 'base\n');
   git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'base');

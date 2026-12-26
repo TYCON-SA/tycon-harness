@@ -49,7 +49,7 @@ const crypto = require('crypto');
 
 // un número con su palabra en singular o en plural
 const cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 const { BRAND_LOGO } = require('../lib/operations-config.js');
 
 /** Lo que el sitio lee del repo de operaciones. Una ruta que termina en `/` es la carpeta entera (se lee por listado). */
@@ -199,7 +199,7 @@ function leerFoto(gz) {
 
 // ── lo que entra a la foto, del commit de main ─────────────────────────────────────────────────────────────────
 function gitDe(repo, args) {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 << 20, windowsHide: true });
+  const r = spawnGit(repo, args, { timeout: 'none', maxBuffer: 64 << 20 });
   if (r.status !== 0) throw new Error(`git ${args[0]} falló en ${repo}: ${String(r.stderr || '').trim().slice(0, 200)}`);
   return r.stdout;
 }
@@ -208,7 +208,7 @@ function gitDe(repo, args) {
 function sumarLogo(repo, elegidos, log) {
   const ops = elegidos.find((e) => e.rel === 'operations.json');
   if (!ops) return;
-  const r = spawnSync('git', ['-C', repo, 'cat-file', 'blob', ops.oid], { maxBuffer: 64 << 20, windowsHide: true });
+  const r = spawnGit(repo, ['cat-file', 'blob', ops.oid], { timeout: 'none', binary: true, maxBuffer: 64 << 20 });
   if (r.status !== 0) throw new Error(`git cat-file falló en ${repo}: ${String(r.stderr || '').trim().slice(0, 200)}`);
   let declarado;
   try { const o = JSON.parse(r.stdout.toString('utf8')); declarado = o && o.site && o.site.brand ? o.site.brand.logo : undefined; }
@@ -244,7 +244,7 @@ function juntar(repo, log = () => {}) {
   //    un agente que reusa la carpeta) no puede publicarse con el sello de `main`
   const archivos = [];
   if (elegidos.length) {
-    const r = spawnSync('git', ['-C', repo, 'cat-file', '--batch'], { input: elegidos.map((e) => e.oid).join('\n') + '\n', maxBuffer: 1 << 30, windowsHide: true });
+    const r = spawnGit(repo, ['cat-file', '--batch'], { timeout: 'none', binary: true, input: elegidos.map((e) => e.oid).join('\n') + '\n', maxBuffer: 1 << 30 });
     if (r.status !== 0) throw new Error(`git cat-file falló en ${repo}: ${String(r.stderr || '').trim().slice(0, 200)}`);
     const out = r.stdout;
     let i = 0;

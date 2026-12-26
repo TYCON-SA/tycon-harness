@@ -2150,7 +2150,7 @@ test('8.116 T46 TyconConfig_ListaTapadaSeComparaPorValor', () => {
 
 // ── Qué firmas son sólo del dueño (approvals.owner_only) y con qué ids se delega (@story-8.139) ─────────────────────
 function catalogo() { return require(path.join(SCRIPTS, 'lib', 'signatures.js')); }
-const SOLO_DUENO = ['control-change', 'critical-waiver', 'escape:TYCON_SAFETY_OFF', 'escape:trust-ran'];
+const SOLO_DUENO = ['control-change', 'critical-waiver', 'escape:TYCON_NEW_NAMES', 'escape:trust-ran'];
 
 // T3 TyconConfig_OwnerOnly_SoloDelPerfil @story-8.139 @ac-3
 // 🔴 Falla con: la lista leída de la máquina o de una variable (el agente se sacaría firmas de la lista), o un valor que no
@@ -2182,7 +2182,7 @@ test('8.139 T3 TyconConfig_OwnerOnly_SoloDelPerfil', () => {
   assert.equal(r.status, 2, `${r.stdout}${r.stderr}`);
   assert.match(r.stderr, /sólo desde el perfil del equipo/);
   assert.match(lib().explicar({ env: {}, home: casa(), arnes: arnesCon({ approvals: { owner_only: SOLO_DUENO } }) }),
-    /approvals\.owner_only = control-change, critical-waiver, escape:TYCON_SAFETY_OFF, escape:trust-ran/);
+    /approvals\.owner_only = control-change, critical-waiver, escape:TYCON_NEW_NAMES, escape:trust-ran/);
 });
 
 // T4 TyconConfig_DelegatedSigning_IdsYGrupos @story-8.139 @ac-4

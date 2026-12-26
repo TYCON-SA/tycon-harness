@@ -27,10 +27,6 @@ const path = require('path');
 const os = require('os');
 const { homeCommand } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'home-command.js'));
 
-// Los nombres viejos de las opciones se traducen ANTES de leer argv, y sólo por línea de comandos:
-// harness-audit.js carga este archivo como biblioteca, con su propio argv.
-if (require.main === module) require('../lib/legacy-names.js').aliasArgv('scripts/tools/context-budget.js');
-
 const HOME = os.homedir();
 // las carpetas de la máquina (la de Claude Code, las skills instaladas, el lugar del arnés) las dice tycon-home.js
 const TH = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));

@@ -31,9 +31,9 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
+const { spawnGit } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
 const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const T = require(path.join(LIB, 'topics.js'));
 const RP = require(path.join(LIB, 'risk-paths.js'));
@@ -51,7 +51,7 @@ const QUE_ES = Object.freeze({ A: 'auth o security en la ruta', B: 'payment en l
   D: 'un .sql o drizzle/ dentro de las pruebas', otros: 'ninguno de los cuatro' });
 
 function gitPorDefecto(repo, args) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { windowsHide: true, encoding: 'utf8', timeout: 60000, maxBuffer: SALIDA_MAX });
+  const r = spawnGit(repo, ['-c', 'core.quotepath=false', ...args], { timeout: 60000, maxBuffer: SALIDA_MAX });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(`git ${args[0]}: ${String(r.stderr || '').trim().split('\n')[0] || `salió con ${r.status}`}`);
   return r.stdout;

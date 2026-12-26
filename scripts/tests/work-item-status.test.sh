@@ -24,15 +24,9 @@ PED_AZ="$AQUI/integrations/azure-devops/scripts/dependency-notices.js"
 NOTICE="$AQUI/scripts/hooks/dependencies-notice.js"
 # el modelo público del pipeline: lo que copia cada organización a su repo de operaciones
 YAML="$AQUI/pipelines/operations/dependency-audit.yml"
-# el YAML del pipeline puede llamar con el nombre nuevo o con el viejo (el alias lo sigue aceptando hasta el
-# retiro). El chequeo acepta los dos; el viejo sale del mapa de renombres, nunca escrito en la prueba.
-nombres(){ # <kind> <nuevo> <where> → «nuevo|viejo» (sólo «nuevo» sin mapa)
-  node -e 'const [k, n, w, f] = process.argv.slice(1); let v = [];
-    try { v = JSON.parse(require("fs").readFileSync(f, "utf8")).entries.filter((e) => e.kind === k && e.new === n && e.where === w).map((e) => e.old); } catch (_) { v = []; }
-    console.log([...new Set([n, ...v])].join("|"));' "$1" "$2" "$3" "$AQUI/scripts/lib/renames.json"
-}
-HOY_OPC="--($(nombres option today scripts/nightly/dependencies/work-items.js))"
-VOLCAR="work-items[.]js ($(nombres subcommand state scripts/nightly/dependencies/work-items.js))( |\$)"
+# cómo llama el YAML del pipeline a este guion: la fecha y la orden
+HOY_OPC="--today"
+VOLCAR="work-items[.]js state( |\$)"
 DOBLE="$AQUI/scripts/tests/lib/fake-az.sh"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 fallos=0; pasaron=0

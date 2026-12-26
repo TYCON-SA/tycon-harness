@@ -158,6 +158,18 @@ test('T10 PowerShell_LasRutasQueEscribe', () => {
   assert.strictEqual(T.sinMayoresDeEcho('echo "a" > b'), 'echo "a" > b', 'la redirección de afuera queda');
 });
 
+// 🔴 Falla con: tomar `(Join-Path $HOME "<resto>")` como una palabra sin ruta, distinta de la misma ruta escrita entera.
+test('T19 PowerShell_JoinPath_EsLaRutaQueArma @ficha-T-2114', () => {
+  for (const solo of [true, false]) {
+    assert.deepStrictEqual(T.rutasDePowerShell('Set-Content -Path (Join-Path $HOME ".claude/x.json") -Value y', solo).slice(0, 1), ['$HOME/.claude/x.json'], `la casa (${solo})`);
+    assert.deepStrictEqual(T.rutasDePowerShell('Out-File -FilePath $(Join-Path -Path $env:USERPROFILE -ChildPath ".claude\\x.json")', solo), ['$HOME/.claude/x.json'], `con sus opciones (${solo})`);
+  }
+  assert.deepStrictEqual(T.rutasDePowerShell('Add-Content -LiteralPath (Join-Path (Get-Location) ".github/a.json") -Value y', false).slice(0, 1), ['.github/a.json'], 'la carpeta actual');
+  // lo que no se sabe sigue siendo la expresión entera: un resto con variable o dos restos
+  assert.ok(T.rutasDePowerShell('Set-Content -Path (Join-Path $HOME $x) -Value y', true)[0].startsWith('(Join-Path'));
+  assert.ok(T.rutasDePowerShell('Set-Content -Path (Join-Path $HOME "a" "b") -Value y', true)[0].startsWith('(Join-Path'));
+});
+
 // 🔴 Falla con: dar por dueño de un texto a un comando que no lo tiene como palabra, o eximir un guion cuando el común
 //    deja el mismo texto sin que se sepa de qué comando es.
 test('T11 TextoDeLaLectura_VaConSuComando_YSinDuenoNoSeExime', () => {

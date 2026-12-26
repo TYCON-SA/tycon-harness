@@ -17,12 +17,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');
 const { resolveSessionId } = require('./lib/session-id.js');
-const { nativeRecord } = require('./lib/path-resolver.js');
+const { nativeRecord, spawnGit } = require('./lib/path-resolver.js');
 const rte = require('./lib/red-test-edit.js');
 
 const RAIZ_DEL_ARNES = path.join(__dirname, '..', '..', '..');
@@ -64,7 +63,7 @@ function leerReporte(p) {
   }
 }
 
-const git = (cwd, args) => spawnSync('git', ['-C', cwd, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const git = (cwd, args) => spawnGit(cwd, args, { timeout: 'none' });
 
 /** El repo de git del archivo, o null. */
 function repoDe(archivo) {

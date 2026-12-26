@@ -82,7 +82,6 @@ las palabras que usa.
   - Sin un camino corto abierto o una historia, el arnés **no deja escribir código**.
   - El camino corto tiene un **tope de archivos**: uno si lo aprobó la sesión coordinadora, otro si lo aprobaste vos. Los topes los configura cada organización; por defecto, 5 y 8. Al pasarlo,
     el arnés **lo cierra** y recomienda una historia. Para seguir por camino corto, lo pedís vos con un click aparte, que queda anotado; la sesión coordinadora no puede.
-  - Un camino corto con varios temas en el motivo **no lo puede aprobar la sesión coordinadora**.
 - **El riesgo decide quién aprueba.**
   - **Riesgo alto** es cuando el cambio toca algo sensible del repo, como producción, una migración o seguridad.
     También cuando trae una decisión tuya o de tu organización: alcance, seguridad, una dependencia nueva, plata,

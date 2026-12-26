@@ -76,7 +76,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('./clean-git-env.js');
 const { readEnv } = require('./legacy-names.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
@@ -123,7 +123,7 @@ function gitConPlazo(cwd, args) {
   return gitRecordado(cwd, args, () => gitPreguntar(cwd, args, env), { variante, porCarpetaReal: args[0] === 'remote' }).trim();
 }
 function gitPreguntar(cwd, args, env) {
-  const correr = (ms) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: ms, env, windowsHide: true });
+  const correr = (ms) => gitOrThrow(String(cwd), args, { timeout: ms, maxBuffer: 1024 * 1024, env });
   try { return correr(PLAZOS_GIT.corto); } catch (e) {
     const queda = PLAZOS_GIT.reintentos - gastadoEnReintentos;
     if (!e || e.code !== 'ETIMEDOUT' || queda <= 0) throw e;

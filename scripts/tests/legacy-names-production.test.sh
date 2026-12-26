@@ -200,6 +200,12 @@ rc="$(printf 'no es json: cat .tycon/production.json' | env HOME="$CASA" node "$
 # segundo. Contra ése se juzga una copia instalada antes del renombre.
 H="$TMP/arnes-lab"
 rm -rf "$H"; mkdir -p "$H"
+# El aviso lee en el mapa qué rutas tuvo el freno antes del renombre: un árbol sin mapa usa el de este laboratorio.
+if [ ! -f "$AQUI/scripts/lib/renames.json" ]; then
+  export TYCON_LEGACY_NAMES_MAP="$TMP/mapa-t51.json"
+  printf '{ "retire_after": "2099-01-01", "entries": [ { "kind": "folder", "old": "%s", "new": "scripts/production" }, { "kind": "file", "old": "%s", "new": "%s" } ] }\n' "$OLD_DIR" \
+    "$OLD_DIR/managed-settings.tycon-$P_OLD.json.template" scripts/production/managed-settings.tycon-production.json.template > "$TYCON_LEGACY_NAMES_MAP"
+fi
 git -C "$H" init -q . && git -C "$H" config user.email lab@example.com && git -C "$H" config user.name lab
 # Las bibliotecas que el aviso también compara, con la ruta que tenían en el commit viejo ("-" si no
 # existían). Sin ellas en lo publicado del laboratorio, el aviso dice «no pude comparar… ni si alguien lo cambió» y el
@@ -271,6 +277,8 @@ else
   else ok "T51e · y nunca «alguien lo cambió»"; fi
 fi
 
+[ "${TYCON_LEGACY_NAMES_MAP:-}" != "$TMP/mapa-t51.json" ] || unset TYCON_LEGACY_NAMES_MAP
+
 # ═════ el instalador: opciones viejas y la mudanza de /opt ═════════════════════════════════════════════════
 if [ ! -f "$INSTALLER" ]; then
   no "T49k · no está el instalador con su nombre nuevo ($INSTALLER)"
@@ -308,6 +316,8 @@ else
       [ -f "$AQUI/$f" ] || continue
       mkdir -p "$HARNESS_T49/$(dirname "$f")"; cp "$AQUI/$f" "$HARNESS_T49/$f"
     done
+    # con perfil y sin mapa, el laboratorio lleva uno vacío
+    [ ! -f "$HARNESS_T49/perfil-equipo.json" ] || [ -f "$HARNESS_T49/scripts/lib/renames.json" ] || { mkdir -p "$HARNESS_T49/scripts/lib"; printf '{ "retire_after": "2099-01-01", "entries": [] }\n' > "$HARNESS_T49/scripts/lib/renames.json"; }
     ( cd "$HARNESS_T49" && git init -q . && git remote add origin "$URL" ) >/dev/null 2>&1
   fi
   printf '{"url":"%s","org":"%s","fijado":"2026-09-15T00:00:00Z"}' "$URL" "$ORG" > "$SYS/opt/tycon/$P_OLD/origen-de-confianza.json"

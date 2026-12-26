@@ -80,10 +80,10 @@ source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 # pasa sus 20 s de espera, sale 0 y sigue aparte con el candado tomado, y el comando siguiente de la prueba sale 3
 # «otra sesión está actualizando». El arranque desprendido con su candado lo mide harness-update.test.sh (T39L).
 export TYCON_STARTUP_DETACH=0
-# El aviso de consulta vacía lo puede tener prendido la sesión que corre la prueba (TYCON_FAILED_QUERY_NOTICE=1). Heredado, el aplicador
+# El aviso de espera lo puede tener prendido la sesión que corre la prueba (TYCON_WAIT_NOTICE=1). Heredado, el aplicador
 # lo registra en cada llamada y T37 no puede medir su apagado: cada laboratorio nace sin él, como nace con su propia HOME,
 # y T37 lo prende a mano donde lo necesita.
-unset TYCON_FAILED_QUERY_NOTICE
+unset TYCON_WAIT_NOTICE
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 # los dos nombres del lugar del arnés, de su constante
 PLACE_NAME="$(node -e 'process.stdout.write(require(process.argv[1]).PLACE_NAME)' "$RAIZ/scripts/setup/harness/place.js")"
@@ -744,8 +744,8 @@ for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h i
   for i in 1 2 3; do TYCON_CODEX=1 own_applier harness_lab_isolated "$LAB_TREE" >/dev/null 2>&1 || mal "T30 el aplicador salió con error después del corte (ejecución $i)"; done
   cmp -s "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" && ok "T30 settings.json: byte a byte el de antes del corte" \
     || mal "T30 settings.json cambió: $(diff "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" | head -6)"
-  SALIDA="$(node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && ok "T30 los hooks del arnés son los mismos por nombre y por valor (profile-equivalence.js --settings sale 0)" || mal "T30 profile-equivalence.js --settings salió $RC: $(printf '%s\n' "$SALIDA" | head -6)"
+  SALIDA="$(node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && ok "T30 los hooks del arnés son los mismos por nombre y por valor (settings-hooks-diff.js sale 0)" || mal "T30 settings-hooks-diff.js salió $RC: $(printf '%s\n' "$SALIDA" | head -6)"
   [ "$(fixed_path_hooks)" = "$FIXED_BEFORE" ] && ok "T30 los hooks que nombran la ruta fija ~/.claude/agent-skills siguen igual" || mal "T30 los hooks de la ruta fija cambiaron: $(diff <(printf '%s\n' "$FIXED_BEFORE") <(fixed_path_hooks) | head -6)"
   cmp -s "$BASE/t30-codex-hooks-before.json" "$CODEX_HOME/hooks.json" && ok "T30 ~/.codex/hooks.json: byte a byte el de antes del corte" \
     || mal "T30 ~/.codex/hooks.json cambió (¿el desplegador pasó a leer las skills del propio clon?): $(diff "$BASE/t30-codex-hooks-before.json" "$CODEX_HOME/hooks.json" | head -6)"
@@ -1041,25 +1041,25 @@ PY
   read -r _N N_REP <<< "$(hooks_census)"
   [ "$(n_hooks_with safety-guard-pre.sh)" = 1 ] && [ "$N_REP" = 0 ] && ok "T37 (espejo) prendido otra vez, vuelve UNA vez: el clon reconoce el que registró el enlace" || mal "T37 de vuelta prendido: safety-guard-pre.sh $(n_hooks_with safety-guard-pre.sh) veces, ${N_REP:-?} repetido(s)"
   # …y un hook que entra por la otra ruta entra en SU LUGAR (settings.json es función de la configuración, no de por dónde
-  # se llamó al instalador). Se mide con el aviso de consulta vacía, que nace apagado y va DESPUÉS de hooks del arnés registrados por el clon:
+  # se llamó al instalador). Se mide con el aviso de espera, que nace apagado y va DESPUÉS de hooks del arnés registrados por el clon:
   # la vara es el orden que deja el clon al prenderlo; después se apaga y se prende por el enlace.
   # 🔴 Sin la otra ruta en la tabla del orden, por el enlace entra antes del freno de
   #    comandos destructivos en vez de al final de su bloque.
-  TYCON_FAILED_QUERY_NOTICE=1 by_clone >/dev/null 2>&1; ORDER_REF="$(hooks_order)"
+  TYCON_WAIT_NOTICE=1 by_clone >/dev/null 2>&1; ORDER_REF="$(hooks_order)"; N_WAIT="$(n_hooks_with wait-notice.js)"
   by_clone >/dev/null 2>&1
-  [ "$(n_hooks_with failed-query-notice.js)" = 0 ] || mal "T37 la vara del orden: apagado, el aviso de consulta vacía sigue registrado ($(n_hooks_with failed-query-notice.js))"
-  TYCON_FAILED_QUERY_NOTICE=1 by_link >/dev/null 2>&1
-  [ "$(n_hooks_with failed-query-notice.js)" = 1 ] && [ -n "$ORDER_REF" ] && [ "$(hooks_order)" = "$ORDER_REF" ] \
+  [ "$(n_hooks_with wait-notice.js)" = 0 ] || mal "T37 la vara del orden: apagado, el aviso de espera sigue registrado ($(n_hooks_with wait-notice.js))"
+  TYCON_WAIT_NOTICE=1 by_link >/dev/null 2>&1
+  [ "${N_WAIT:-0}" -gt 0 ] && [ "$(n_hooks_with wait-notice.js)" = "$N_WAIT" ] && [ -n "$ORDER_REF" ] && [ "$(hooks_order)" = "$ORDER_REF" ] \
     && ok "T37 un hook que entra por el enlace queda en su lugar: el mismo orden que cuando lo prende el clon" \
-    || mal "T37 el hook que entró por el enlace no quedó en su lugar ($(n_hooks_with failed-query-notice.js) registrados): $(diff <(printf '%s\n' "$ORDER_REF") <(hooks_order) | grep '^[<>]' | head -4 | tr '\n' ' ' | cut -c1-400)"
+    || mal "T37 el hook que entró por el enlace no quedó en su lugar ($(n_hooks_with wait-notice.js) registrados, ${N_WAIT:-?} por el clon): $(diff <(printf '%s\n' "$ORDER_REF") <(hooks_order) | grep '^[<>]' | head -4 | tr '\n' ' ' | cut -c1-400)"
   by_clone >/dev/null 2>&1   # apagado otra vez: la máquina queda como estaba
 
   # (d) el orden inverso y los pasos a mano: una HOME con algo propio, el enlace, y el aplicador SOLO (sin harness.js) por
   #     el enlace; después por el clon; después `harness.js install`
   new_machine "$LAB/m2" || mal "T37 no pude armar la máquina nueva (m2)"
   mkdir -p "$HOME/.claude" "$LAB/elsewhere"
-  printf 'process.exit(0);\n' > "$LAB/elsewhere/response-style-meter.js"   # OTRO archivo con el nombre de un hook del arnés
-  printf '{\n  "hooks": {\n    "Stop": [\n      { "hooks": [ { "type": "command", "command": "node \\"%s\\"" } ] }\n    ]\n  }\n}\n' "$LAB/elsewhere/response-style-meter.js" > "$TYCON_SETTINGS_PATH"
+  printf 'process.exit(0);\n' > "$LAB/elsewhere/coordination-fill-gate.js"   # OTRO archivo con el nombre de un hook del arnés
+  printf '{\n  "hooks": {\n    "Stop": [\n      { "hooks": [ { "type": "command", "command": "node \\"%s\\"" } ] }\n    ]\n  }\n}\n' "$LAB/elsewhere/coordination-fill-gate.js" > "$TYCON_SETTINGS_PATH"
   make_link "$LAB_TREE" "$HOME/.claude/$PLACE_NAME"   # una máquina nueva, pasos a mano: el enlace es el lugar (tanda C)
   SALIDA="$(by_link 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "T37 el aplicador solo, por el enlace, sobre una HOME sin instalar: sale 0" || mal "T37 el aplicador solo por el enlace salió $RC: $(printf '%s' "$SALIDA" | tail -3)"
@@ -1077,9 +1077,9 @@ PY
   DOCTOR="$(on_machine node "$LAB_TREE/scripts/setup/harness.js" doctor 2>&1)"; RC_D=$?
   [ "$RC" = 0 ] && [ "$N_REP" = 0 ] && [ "$RC_D" = 0 ] && [ "$(printf '%s\n' "$DOCTOR" | grep -c '^  ✗ ')" = 0 ] \
     && ok "T37 …y harness.js install encima tampoco repite nada; doctor sin rojos" || mal "T37 install sobre lo hecho a mano (rc $RC): ${N_REP:-?} repetido(s); doctor rc $RC_D: $(printf '%s\n' "$DOCTOR" | grep '^  ✗ ' | head -3 | tr '\n' ' ')"
-  [ "$(n_hooks_with "$LAB/elsewhere/response-style-meter.js")" = 1 ] && [ "$(n_hooks_with "scripts/hooks/response-style-meter.js")" = 1 ] \
+  [ "$(n_hooks_with "$LAB/elsewhere/coordination-fill-gate.js")" = 1 ] && [ "$(n_hooks_with "scripts/hooks/coordination-fill-gate.js")" = 1 ] \
     && ok "T37 (espejo) OTRO archivo con el nombre de un hook del arnés no se confunde con el suyo: queda, y el del arnés se registra una vez" \
-    || mal "T37 (espejo) el hook ajeno está $(n_hooks_with "$LAB/elsewhere/response-style-meter.js") veces y el del arnés $(n_hooks_with "scripts/hooks/response-style-meter.js")"
+    || mal "T37 (espejo) el hook ajeno está $(n_hooks_with "$LAB/elsewhere/coordination-fill-gate.js") veces y el del arnés $(n_hooks_with "scripts/hooks/coordination-fill-gate.js")"
 
   # (e) (error) un clon SIN skills/ y sin ~/.claude/agent-skills: 1, una línea que lo nombra, nada escrito
   new_machine "$LAB/m3" || mal "T37 no pude armar la máquina nueva (m3)"
@@ -1098,8 +1098,8 @@ fi
 # ═══ T39 · Docs_InstallAndOnboarding_SayOneRepo ══════════════════════════════════════════════════
 # Los papeles del alta, por su texto: `INSTALL.md` y los archivos de `onboarding/` dicen «clonar UN repo y correr el
 # instalador». Ninguna línea manda clonar agent-skills, ni crear un enlace a mano, ni pegar la línea de arranque vieja
-# (la escribe `harness.js install`). El bloque `<!-- install:internal -->` de INSTALL.md es el que la máquina limpia
-# ejecuta tal cual (clean-machine/scenarios/unified.sh): un `git clone` y `harness.js install`, nada más.
+# (la escribe `harness.js install`). El bloque `<!-- install:internal -->` de INSTALL.md es
+# un `git clone` y `harness.js install`, nada más.
 # Sin esto, quien sigue los pasos manuales al pie de la letra termina con la máquina sin
 # `~/.claude/skills` (ningún paso lo creaba), con 32 hooks dos veces y con el diagnóstico en rojo.
 # 🔴 Lo que la prueba rechaza: INSTALL.md §1 «Clonar los dos repos», con `git clone <URL de agent-skills>`
@@ -1443,7 +1443,7 @@ if suite_part 6 && corre S16B; then
 fi
 
 # ── RELOCATE: después de `relocate`, el aplicador REAL no vuelve a agregar ningún hook y
-# los hooks del arnés son los mismos (profile-equivalence --settings da 0) — la única red contra «relocate deja un hook
+# los hooks del arnés son los mismos (settings-hooks-diff.js da 0) — la única red contra «relocate deja un hook
 # que el aplicador no reconoce y registra otra vez». La máquina registra los hooks
 # por el nombre viejo como la de una persona que corrió el aplicador por el enlace viejo: se arma con `--reroot` de la
 # ruta real al nombre viejo.
@@ -1479,13 +1479,13 @@ for groups in d.get("hooks", {}).values():
         for h in g.get("hooks", []):
             if "command" in h: h["command"]=re.sub(chr(34) + "([^" + chr(34) + "]*/run-sh-hook[.]js)" + chr(34), by_place, h["command"])
 json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$TYCON_SETTINGS_PATH" "$BASE/trel-after.json" "$REL_PLACE" || mal "RELOCATE no pude preparar la comparación"
-  EQ="$(node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$BASE/trel-before.json" "$BASE/trel-after.json" 2>&1)"; RC=$?
+  EQ="$(node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$BASE/trel-before.json" "$BASE/trel-after.json" 2>&1)"; RC=$?
   # los mismos hooks del arnés (por evento, matcher, nombre y valor): lo único que cambia es la raíz del comando, del
   # nombre viejo al lugar (en esta máquina estaban todos por el viejo; en una real, los de la ruta real dan 0)
   EQ_OTHER="$(printf '%s\n' "$EQ" | grep '^❌' | grep -v 'diferencia(s) en los hooks' | tr '\\' '/' | grep -v "cambió el comando: «[^»]*/\.claude/$LEGACY_PLACE_NAME/[^»]*» → «[^»]*/\.claude/$PLACE_NAME/" | head -3)"
   EQ_COUNTS="$(printf '%s\n' "$EQ" | grep -o 'antes [0-9]* (.*después [0-9]*' | sed -E 's/antes ([0-9]+) .*después ([0-9]+)/\1 \2/')"
   [ "$RC" -le 1 ] && [ -z "$EQ_OTHER" ] && [ "${EQ_COUNTS% *}" = "${EQ_COUNTS#* }" ] && [ -n "$EQ_COUNTS" ] \
-    && ok "RELOCATE profile-equivalence --settings: los mismos hooks del arnés ($EQ_COUNTS); sólo cambió la raíz, del viejo al lugar" || mal "RELOCATE profile-equivalence (rc $RC, $EQ_COUNTS): $EQ_OTHER"
+    && ok "RELOCATE settings-hooks-diff.js: los mismos hooks del arnés ($EQ_COUNTS); sólo cambió la raíz, del viejo al lugar" || mal "RELOCATE settings-hooks-diff.js (rc $RC, $EQ_COUNTS): $EQ_OTHER"
   fi
 fi
 

@@ -90,7 +90,7 @@ compactación, pedido de permiso, arranque/fin de subagente) — oportunidad, no
 | **Exit 2 (bloquea)** | `safety-guard-pre.sh`, `test-scope-guard-pre.sh`, `on-pre-commit.js`, `on-atdd-preedit.js`, `on-dod-evidence-guard.js`, `on-frontmatter-write.js` | **Idéntico** — exit 2 con motivo por stderr | ① |
 | **JSON `decision`** | `on-stop-dod-gate.js` | **✅ VERIFICADO end-to-end 2026-08-23** (`live-fire-stop.js`): las DOS herramientas HONRAN el block — el modelo no cierra, reintenta (medido con un contador de eventos Stop propio del lab: 4 intentos en claude, ≥2 en codex) y el freno anti-thrashing escala solo; la sesión benigna cierra sin trabas. Gotchas del lab que la corrida midió: con hooks de PROYECTO el SessionStart de codex puede disparar antes de cargar el `.codex/hooks.json` del cwd (el seed va en UserPromptSubmit), y `--sandbox read-only` alcanza también a los hooks (va workspace-write) | ① (verificado) |
 | **`systemMessage`** | `on-advisor-run.js` | Existe | ① |
-| **Solo stdout → inyectado como contexto** | `response-style-notice.js`, `blocking-notice.js`, `response-style-meter.js`, `blocking-meter.js`, `on-prompt.js` (×2), `rebuild-before-verify.js`, `retro-staleness-notice.js`, `instinct-observe.sh`, `touch-activity.js`, `sweep.js`, `codegraph-session-hook.sh`, `engram-pre-commit.sh`, `hook-pre-edit.js`, `hook-post-edit.js`, `on-edit.js`, `on-write-collision.js`, `on-planning-artifact.js` | **✅ VERIFICADO 2026-08-20 (sonda 3, Etapa A)**: marcador por stdout de un hook `SessionStart` transcripto textual por el modelo en `codex exec` 0.149.0 — la inyección funciona. Empírico solo para `SessionStart`; doc oficial da lo mismo para `UserPromptSubmit`/`SubagentStart`, y `PostToolUse` solo vía `additionalContext` — el banco (Etapa B) verifica evento por evento. Gotcha operativo: el hook necesita trust por hash (`/hooks`) y se re-untrustea con cada cambio del script | ① (verificado) |
+| **Solo stdout → inyectado como contexto** | `turn-meter.js`, `on-prompt.js` (×2), `rebuild-before-verify.js`, `retro-staleness-notice.js`, `instinct-observe.sh`, `touch-activity.js`, `sweep.js`, `codegraph-session-hook.sh`, `engram-pre-commit.sh`, `hook-pre-edit.js`, `hook-post-edit.js`, `on-edit.js`, `on-write-collision.js`, `on-planning-artifact.js` | **✅ VERIFICADO 2026-08-20 (sonda 3, Etapa A)**: marcador por stdout de un hook `SessionStart` transcripto textual por el modelo en `codex exec` 0.149.0 — la inyección funciona. Empírico solo para `SessionStart`; doc oficial da lo mismo para `UserPromptSubmit`/`SubagentStart`, y `PostToolUse` solo vía `additionalContext` — el banco (Etapa B) verifica evento por evento. Gotcha operativo: el hook necesita trust por hash (`/hooks`) y se re-untrustea con cada cambio del script | ① (verificado) |
 
 ### A.4 — Límite de salida
 Codex trunca la salida de un hook en ~2.500 tokens. Ninguno la supera hoy; el consolidado de advisors
@@ -254,9 +254,7 @@ devuelve vacío sin error.
 **Resolución**: se nivela hacia el comportamiento de Codex, con la variable canónica
 `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` que el instalador escribe en el bloque `env` de
 `settings.json`. Codex no necesita nada. **No queda deuda**: tras la variable, las dos herramientas
-se comportan igual, y el control que depende de saber el directorio (`missing-path-notice.js`)
-resuelve rutas relativas correctamente en ambas — sin la variable, en Claude Code ese control
-resolvería contra un directorio que no es el del shell.
+se comportan igual: una ruta relativa se resuelve contra la raíz del proyecto en ambas.
 
 
 ---
@@ -273,7 +271,7 @@ de Claude Code:
 - El canal de PostToolUse que SÍ llega al modelo: **stderr con `exit 2`** (la herramienta ya
   corrió — no bloquea, sólo hace visible el aviso).
 
-Arreglados el mismo día (stderr + exit 2): `missing-path-notice.js` · `retro-pending.js` (el
+Arreglados el mismo día (stderr + exit 2): `retro-pending.js` (el
 registro de push a main) · `unpushed-work-notice.js` (el grito al promover a main). El aviso de
 `unpushed-work-notice` de **SessionStart quedó en stdout a propósito** (igual que `dev-behind-main-notice`, que
 sólo corre en SessionStart y en las dos herramientas) — ahí stdout es el canal
@@ -304,7 +302,7 @@ se consulta producción desde Codex». Caso del banco: `codex-frena-tambien-la-p
 
 **Un freno que falla, en Codex, frena sólo con el freno instalado.** Con el freno instalado, Codex lo corre por el mismo
 lanzador que Claude Code (`/opt/tycon/node-shim.sh`, lo escribe `build/deploy-codex-hooks.js`): si el freno no contesta
-a los 7 s, frena. Sin el freno instalado, Codex lo llama directo (`node …/prod-access-guard.js`), sin ese reloj y sin
+a los 14 s, frena. Sin el freno instalado, Codex lo llama directo (`node …/prod-access-guard.js`), sin ese reloj y sin
 `onFailure`: si el freno se cae o se cuelga, el comando corre; en Claude Code el mismo fallo frena. Dicho en
 `guides/production-with-permission.md`, «Los límites, dichos antes».
 

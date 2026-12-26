@@ -44,6 +44,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la comparación con la línea de base y el arrastre de los renombres son los mismos que los de ESLint
+const { compare, carryRenames } = require('./lint-baseline.js');
 
 const NOT_MEASURED = 3;
 const NO_TOOL = 4;
@@ -239,21 +241,6 @@ function countsOf(findings) {
   }
   return sortDeep(c);
 }
-function compare(base, counts, files) {
-  const news = [];
-  const stale = [];
-  for (const file of files) {
-    const b = base[file] || {};
-    const c = counts[file] || {};
-    for (const rule of new Set([...Object.keys(b), ...Object.keys(c)])) {
-      const was = b[rule] || 0;
-      const now = c[rule] || 0;
-      if (now > was) news.push({ file, rule, base: was, now });
-      else if (now < was) stale.push({ file, rule, base: was, now });
-    }
-  }
-  return { news, stale };
-}
 
 /** La línea de base sin los avisos de shellcheck: lo que se compara cuando el programa no corrió. */
 function withoutShellcheck(files) {
@@ -294,16 +281,6 @@ function git(root, args, { allowFail = false } = {}) {
   return r.stdout;
 }
 const trackedInScope = (root) => git(root, ['ls-files', '-z']).split('\0').filter(Boolean).filter(inScope).sort();
-
-function carryRenames(baseFiles, nameStatus) {
-  const out = { ...baseFiles };
-  const parts = String(nameStatus || '').split('\0');
-  for (let i = 0; i + 2 < parts.length; i += 3) {
-    const [kind, from, to] = [parts[i], parts[i + 1], parts[i + 2]];
-    if (/^R/.test(kind) && out[from] && !out[to]) out[to] = out[from];
-  }
-  return out;
-}
 
 function report({ findings, news, stale, changed, increases, scanned, tolerate, tolerateBlind, notReviewed }) {
   const lines = [];

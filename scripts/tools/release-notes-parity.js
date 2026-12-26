@@ -209,18 +209,7 @@ function main() {
   // se partirían en variantes sin que nadie se entere. Acá se comparan por
   // CONTENIDO contra el canónico —tienen que ser idénticos, no sólo parecidos— ignorando
   // comentarios y líneas en blanco, que es lo único que puede diferir legítimamente.
-  // el canónico del arnés lleva el nombre en inglés y en su ruta vieja queda un
-  // reemplazo que no es el código; la copia de un producto sigue con el nombre de siempre hasta que el
-  // producto la cambie. Se busca con los dos nombres, y el viejo sale del mapa de renombres (sin el mapa,
-  // sólo el nuevo).
   const otros = ['inject-release-notes.sh', 'recompute-zip-notes.sh'];
-  const nombresDeCopia = (nombre) => {
-    try {
-      const ln = require('../lib/legacy-names.js');
-      const viejos = [...ln.basenameRenames(ln.loadMap())].filter(([, nuevo]) => nuevo === nombre).map(([viejo]) => viejo);
-      return [nombre, ...viejos];
-    } catch { return [nombre]; }
-  };
   const codigo = (f) => fs.readFileSync(f, 'utf8').split('\n')
     .map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).join('\n');
   for (const nombre of otros) {
@@ -228,14 +217,12 @@ function main() {
     if (!fs.existsSync(can)) { fallas.push({ repo: `⭐ ${nombre}`, motivo: 'falta el canónico en el arnés' }); continue; }
     const ref = codigo(can);
     for (const rd of repoDirs(roots)) {
-      for (const copia of nombresDeCopia(nombre)) {
-        const f = path.join(rd.dir, 'scripts', copia);
-        if (!fs.existsSync(f)) continue;
-        filas.push({ nombre: `${rd.nombre} · ${copia}`, archivo: f, copia: true });
-        try {
-          if (codigo(f) !== ref) fallas.push({ repo: rd.nombre, motivo: `su copia de ${copia} DIVERGE del canónico del arnés` });
-        } catch (e) { fallas.push({ repo: rd.nombre, motivo: `no se pudo leer ${copia}: ${e.message}` }); }
-      }
+      const f = path.join(rd.dir, 'scripts', nombre);
+      if (!fs.existsSync(f)) continue;
+      filas.push({ nombre: `${rd.nombre} · ${nombre}`, archivo: f, copia: true });
+      try {
+        if (codigo(f) !== ref) fallas.push({ repo: rd.nombre, motivo: `su copia de ${nombre} DIVERGE del canónico del arnés` });
+      } catch (e) { fallas.push({ repo: rd.nombre, motivo: `no se pudo leer ${nombre}: ${e.message}` }); }
     }
   }
 

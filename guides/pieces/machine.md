@@ -212,18 +212,6 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksextension-noticesjs)
 
-## scripts/hooks/missing-path-notice.js
-
-**Qué es:** Avisa cuando un comando de lectura nombró una ruta que no existe.
-
-**Por qué existe:** Un `ls` a la carpeta equivocada devuelve vacío, y ese vacío se lee como «no hay documentación». El fallo queda silenciado por varias vías, así que el control mira el disco y no la salida. Ante la duda, calla.
-
-**Quién la usa:** El hook que corre tras cada comando de terminal, en Claude Code y en Codex. Nace apagado: se prende con `TYCON_MISSING_PATH_NOTICE=1`.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksmissing-path-noticejs)
-
 ## scripts/hooks/deprecated-session-notice.js
 
 **Qué es:** Al abrir la sesión, le dice al modelo qué código del repo está deprecado, con su nivel y su motivo, y la regla.
@@ -271,18 +259,6 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 **Dónde se prueba:** `scripts/tests/cover-secrets.test.js`, `controls-bench/cases/hooks/78-cover-secrets.json`
 
 **Detalle:** [en la guía de detalle](../maintaining/pieces-in-detail.md#scriptshookscover-secretsjs)
-
-## scripts/hooks/failed-query-notice.js
-
-**Qué es:** Avisa cuando una consulta a un servicio devolvió vacío con el código de salida enmascarado, y cuando el `--project` de un comando `az` no existe.
-
-**Por qué existe:** «No lo veo» no es «no hay»: un `az` que falla con un filtro al final deja la salida vacía, igual a «no hay ninguno».
-
-**Quién la usa:** El hook que corre tras cada comando de terminal; en Windows también tras PowerShell. Nace apagado: se prende con `TYCON_FAILED_QUERY_NOTICE=1`.
-
-**Dónde se prueba:** `controls-bench/cases/hooks/39-consulta-fallida-notice.json`
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksfailed-query-noticejs)
 
 ## scripts/hooks/context-size-notice.js
 
@@ -350,13 +326,13 @@ _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
 
 ## claude-md-blocks/
 
-_(claude-md-blocks/ + scripts/setup/sync-claude-md-blocks.sh / `scripts/setup/sync-claude-md-blocks.ps1`)_
+_(claude-md-blocks/ + scripts/setup/agents-md-blocks.js + `scripts/setup/sync-claude-md-blocks.sh`)_
 
 **Qué es:** Son los bloques team-wide de `~/.claude/CLAUDE.md`, versionados acá y sincronizados a cada máquina entre marcadores `TYCON_BLOCK:<nombre>`.
 
 **Por qué existe:** `~/.claude/CLAUDE.md` no está versionado y las guías se leen a demanda, así que una regla que debe estar siempre cargada no puede vivir en `guides/`. El sync sólo reemplaza lo que está entre sus marcadores.
 
-**Quién la usa:** `install-tycon-hooks.sh`, en cada arranque de sesión, vía `scripts/setup/sync-claude-md-blocks.sh`. Se apaga con `TYCON_NO_CLAUDEMD_SYNC=1`.
+**Quién la usa:** El instalador, en cada arranque de sesión: los escribe `scripts/setup/agents-md-blocks.js`, el mismo programa en Mac, Linux y Windows (en Mac y Linux, vía `sync-claude-md-blocks.sh`). Se apaga con `TYCON_NO_CLAUDEMD_SYNC=1`.
 
 **Dónde se prueba:** sin suite propia
 

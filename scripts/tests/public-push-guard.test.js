@@ -1511,6 +1511,23 @@ test('T57_LineFacts_TheVariablesThatMoveTheGuard_AreSeenQuotedAndTheWayPowerShel
   assert.strictEqual(g.lineFacts('TYCON_GUIDES_DIR=/tmp/x node scripts/tests/algo.test.js').pushes, false);
 });
 
+// 🔴 Falla con: frenar un pedido o un comentario cuyo texto sólo nombra la carpeta de hooks de git (T-1947), o dejar pasar
+// un `git` que la cambia: con `-c`, con `--config-env`, con `git config` antes del empuje, o con `GIT_CONFIG_KEY_n` aunque
+// el contador se haya puesto en otro comando (revisión de Fable).
+test('T57b_LineFacts_TheHooksFolderNamedInAText_IsNotSet @fix-T-1947', () => {
+  const g = require(path.join(REPO, 'scripts', 'hooks', 'public-push-guard.js'));
+  const k = `core.hooks${'Path'}`;
+  for (const cmd of [`gh pr create --title x --body "en Windows ${k} se guarda con /"`, `gh pr comment 1 --body "usá -c ${k}=/x para probar"`,
+    `git commit -m "lee ${k} de la config" && git push origin rama`]) {
+    assert.strictEqual(g.lineFacts(cmd).sets, false, cmd);
+  }
+  for (const cmd of [`git -c ${k}=/dev/null push origin x`, `git -c "${k}=/dev/null" push origin x`, `git --config-env=${k}=VAR push origin x`,
+    `git config ${k} /tmp/h && git push origin x`, `git -c ${k.toUpperCase()}=/x push`, `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=${k} GIT_CONFIG_VALUE_0=/x git push`,
+    `GIT_CONFIG_KEY_0=${k} GIT_CONFIG_VALUE_0=/x git push`]) {
+    assert.strictEqual(g.lineFacts(cmd).sets, true, cmd);
+  }
+});
+
 test('T57_WhereAGhRuns_AFolderThatIsNotThere_OrThatTheShellLooksUpElsewhere_IsUnknown', (t) => {
   const fx = lab(t);
   const g = require(path.join(REPO, 'scripts', 'hooks', 'public-push-guard.js'));

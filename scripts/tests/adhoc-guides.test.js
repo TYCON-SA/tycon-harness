@@ -27,8 +27,8 @@ test('T53 Guias_LaLista — @story-8.174 @ac-50', () => {
   assert.match(parte, /allowedFiles/);
   assert.match(parte, /--file <ruta>/);
   assert.match(parte, /salto de l[ií]nea/);
-  assert.match(parte, /vago/);
-  assert.match(parte, /varios temas/);
+  // el motivo vago o con varios temas no lo niega nadie: si alcanza, lo juzga quien firma
+  assert.doesNotMatch(parte, /vago|varios temas/);
   assert.match(parte, /uno por repo/);
   assert.match(parte, /riesgo alto/);
   assert.match(parte, /consola/);

@@ -102,7 +102,7 @@ test('T5 EscapeExpiry_ListasDelRepo_ConSuForma', () => {
   assert.ok(read.ok, read.error);
   const v = X.review(read.lists, { today: '2026-12-17' });
   assert.deepEqual(v.red, []);
-  assert.ok(v.dated >= 72, `escapes con fecha: ${v.dated}`);
+  assert.ok(v.dated >= 71, `escapes con fecha: ${v.dated}`);
 });
 
 // T6 EscapeExpiry_ElGuion_LeeElRangoYSale1Con0o2

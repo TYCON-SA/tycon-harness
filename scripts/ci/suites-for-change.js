@@ -291,7 +291,7 @@ function nombraComoArchivo(text, stem) {
  * (null): el nombre solo sigue alcanzando, como antes, y corre de más.
  */
 function repeatedNames(repoRoot) {
-  const r = require('child_process').spawnSync('git', ['-C', repoRoot, '-c', 'core.quotePath=false', 'ls-files'], { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
+  const r = require('../lib/clean-git-env.js').spawnGit(String(repoRoot), ['-c', 'core.quotePath=false', 'ls-files'], { timeout: 'none', maxBuffer: 1 << 28 });
   if (r.status !== 0 || typeof r.stdout !== 'string') return null;
   const seen = new Set();
   const twice = new Set();

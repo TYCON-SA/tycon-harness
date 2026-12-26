@@ -6,11 +6,10 @@
 #         hooks de arranque callados, las ocho integraciones apagadas, la auditoría sin faltantes; una versión nueva
 #         servida por la copia, que `startup` no aplica y avisa (T34); y `uninstall --yes`.
 #   T27 · el esqueleto mecánico del pipeline sobre el repo de ejemplo.
-#   T29 · el núcleo solo frente a un repo que pide el paquete (sólo en modo interno: en la copia pública el paquete está).
-# uso: bash /opt/lab/scenarios/core.sh internal|public
+#   T29 · el núcleo solo frente a un repo que pide el paquete.
+# uso: bash /opt/lab/scenarios/core.sh
 set -uo pipefail
 . /opt/lab/lib.sh
-MODE="${1:-internal}"
 scenario_begin core
 
 requirements_check "T24 (núcleo)" ""
@@ -103,7 +102,7 @@ else
 fi
 
 # ── T29 · el núcleo solo frente a un repo que pide el paquete ────────────────────────────────────────────────
-# (la copia trae sólo los del núcleo, apagados —los del equipo llegan con su perfil—, así que se mide en los dos modos)
+# (la copia trae sólo los paquetes del núcleo, apagados: los del equipo llegan con su perfil)
 A="${WORK_DIR}/asks-pack"
 FIXED='el repo declara el paquete «bizuit» en `packs:` y no está instalado en '
 DOC='el repo declara el paquete «<nombre>» en `packs:` y no está instalado en '

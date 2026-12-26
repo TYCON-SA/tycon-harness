@@ -100,8 +100,20 @@ function withSite(m, url) { m.url = url; return m; }
 
 const REMOVED = ['TF_BUILD', 'AGENT_ID', 'BUILD_BUILDID', 'SYSTEM_TEAMFOUNDATIONCOLLECTIONURI', 'GITHUB_ACTIONS', 'CI', 'NODE_TEST_CONTEXT',
   'TYCON_HOME', 'TYCON_GUIDES_DIR', 'TCG', 'TYCON_SKILLS_DIR', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_OFFICE_LINK', 'TYCON_EVAL_SANDBOX', 'TYCON_PROFILE'];
+// La carpeta de la cuenta, según el sistema, es la casa de juguete: así el gancho la trata como la casa de una máquina de
+// verdad. Sin esto la casa de juguete es una casa de prueba, y el gancho no pide el alta ni lanza el proceso. La precarga
+// va por NODE_OPTIONS para que llegue también a la puesta al día que el gancho lanza aparte. TEST_ACCOUNT_HOME vacío: la
+// casa vuelve a ser de prueba.
+let precarga = null;
+function comoLaCuenta(home) {
+  if (!precarga) {
+    precarga = path.join(tmp('office-cuenta-'), 'cuenta.js');
+    fs.writeFileSync(precarga, "const os = require('os'); const h = process.env.TEST_ACCOUNT_HOME; if (h) { const o = os.userInfo; os.userInfo = (...a) => ({ ...o(...a), homedir: h }); }\n");
+  }
+  return { TEST_ACCOUNT_HOME: home, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(precarga.replace(/\\/g, '/'))}`.trim() };
+}
 function envOf(m, more = {}) {
-  const env = { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_TEST: '1' };
+  const env = { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_TEST: '1', ...comoLaCuenta(m.home) };
   for (const k of REMOVED) delete env[k];
   return { ...env, ...more };
 }
@@ -1169,7 +1181,6 @@ function postEvent(lock, { query = `?t=${lock.token}`, method = 'POST', body = '
 const GONE = new Set(['ECONNREFUSED', 'ECONNRESET', 'EPIPE']);
 const nudge = (lock) => postEvent(lock).catch((e) => { if (GONE.has(e.code)) return 'gone'; throw e; });
 const says = (holder, text) => holder.fotos.find((f) => JSON.stringify(f.data).includes(text));
-const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
 test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso no frena; la vigilancia sigue de respaldo', async () => {
   const site = await toySite();
@@ -1241,14 +1252,12 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   const event = officeEvent();
   // «vuelve enseguida» contra lo que tardaría si esperara al proceso del aviso (un node que vive su tope de 200 ms),
   // medido en esta misma máquina: una cota fija de 200 ms fallaba con la máquina cargada y el medidor de cobertura (A76)
-  const esperaria = (() => { const t = Date.now(); spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 200)']); return Date.now() - t; })();
+  const waitCost = () => { const t = Date.now(); spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 200)']); return Date.now() - t; };
+  const esperaria = waitCost();
   const quick = Date.now();
   assert.doesNotThrow(() => event.notify('s1', { home: m.home }));
   assert.ok(Date.now() - quick < esperaria / 2, `sin candado, vuelve enseguida (${Date.now() - quick} ms; esperar al aviso tarda ${esperaria} ms)`);
   const timed = async () => { const x = await run(MARKER(), ['touch'], markerEnv); assert.strictEqual(x.status, 0, x.stderr); return x; };
-  const without = [];
-  let lastWithout = null;
-  for (let i = 0; i < 3; i += 1) { lastWithout = await timed(); without.push(lastWithout.ms); }
   // la ventana del dueño, por su camino de siempre: pide la misma firma con proceso o sin él
   const ask = (id) => {
     const t0 = Date.now();
@@ -1259,20 +1268,29 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
     return { r, ms: Date.now() - t0 };
   };
   const sameAsWithProcess = ({ r }) => { assert.strictEqual(r.decision, asked.decision, JSON.stringify(r)); assert.deepStrictEqual(Object.keys(r).sort(), Object.keys(asked).sort()); };
-  // tres pedidos de cada lado y se comparan las medianas, como con el marcador: una sola muestra de cada lado da un
-  // rojo cuando la máquina está cargada justo en una de las dos
-  const windowTimes = (prefix) => [0, 1, 2].map((i) => { const x = ask(`${prefix}${i}`); sameAsWithProcess(x); return x.ms; });
-  const withoutWindow = windowTimes('toolu_02_');
+  const windowTime = (id) => { const x = ask(id); sameAsWithProcess(x); return x.ms; };
   // un candado de un proceso que ya no está: el aviso se pierde en silencio
-  fs.writeFileSync(lockOf(m), JSON.stringify({ pid: 999999, port: await freePort(), token: 'viejo', startedAt: '2026-06-01T12:00:00.000Z' }));
-  const stale = [];
-  let lastStale = null;
-  for (let i = 0; i < 3; i += 1) { lastStale = await timed(); stale.push(lastStale.ms); }
-  assert.ok(median(stale) - median(without) < 200, `sin proceso: ${without} ms, con candado viejo: ${stale} ms`);
+  const staleLock = JSON.stringify({ pid: 999999, port: await freePort(), token: 'viejo', startedAt: '2026-06-01T12:00:00.000Z' });
+  // las muestras van alternadas (sin candado, con candado viejo, lo que tardaría la espera): un rato de máquina cargada les
+  // toca a las tres. Se compara la más rápida de cada una, porque la carga sólo suma y una espera de más está en todas. El
+  // límite es la mitad de esa espera
+  const without = []; const stale = []; const withoutWindow = []; const staleWindow = []; const waitCosts = [];
+  let lastWithout = null; let lastStale = null;
+  for (let i = 0; i < 5; i += 1) {
+    fs.rmSync(lockOf(m), { force: true });
+    lastWithout = await timed(); without.push(lastWithout.ms);
+    withoutWindow.push(windowTime(`toolu_02_${i}`));
+    fs.writeFileSync(lockOf(m), staleLock);
+    lastStale = await timed(); stale.push(lastStale.ms);
+    staleWindow.push(windowTime(`toolu_03_${i}`));
+    waitCosts.push(waitCost());
+  }
+  const halfWait = Math.min(...waitCosts) / 2;
+  const extra = (slow, base) => Math.min(...slow) - Math.min(...base);
+  assert.ok(extra(stale, without) < halfWait, `sin proceso: ${without} ms, con candado viejo: ${stale} ms (límite: ${halfWait} ms de más)`);
   assert.strictEqual(lastStale.stderr, '', 'y se calla');
   assert.strictEqual(lastStale.stdout, lastWithout.stdout, 'el comando dice lo mismo');
-  const staleWindow = windowTimes('toolu_03_');
-  assert.ok(median(staleWindow) - median(withoutWindow) < 200, `ventana sin proceso: ${withoutWindow} ms, con candado viejo: ${staleWindow} ms`);
+  assert.ok(extra(staleWindow, withoutWindow) < halfWait, `ventana sin proceso: ${withoutWindow} ms, con candado viejo: ${staleWindow} ms (límite: ${halfWait} ms de más)`);
   const q2 = Date.now();
   assert.doesNotThrow(() => event.notify('s1', { home: m.home }));
   assert.ok(Date.now() - q2 < esperaria / 2, `con candado viejo, tampoco espera (${Date.now() - q2} ms; esperar al aviso tarda ${esperaria} ms)`);
@@ -2036,6 +2054,40 @@ test('T45b Enlace_SinAlta_FallaDiciendoQuePaso: si el alta no llega al sitio, el
   assert.strictEqual(site.enrolls.length, 0, 'el alta no llegó');
   const lock = readLock(m);
   assert.ok(!lock || !alive(lock.pid), 'el proceso que lanzó el gancho quedó parado');
+});
+
+const { accountHome } = require(path.join(ROOT, 'scripts', 'lib', 'sandbox-home.js'));
+const sinCuenta = () => (accountHome() ? false : 'el sistema no dice la carpeta de la cuenta');
+
+// 🔴 Falla con: un laboratorio que simulaba el arranque con otra HOME le mandaba su clave al sitio de la organización,
+// que la dejaba como una máquina por aprobar, y dejaba prendido el proceso de la oficina.
+test('T-CASA-1 CasaDePrueba_NoSeEnlaza: con una HOME que no es la de la cuenta, ni el arranque ni un pedido mandan nada al sitio ni lanzan el proceso', { skip: sinCuenta() }, async () => {
+  const site = await toySite();
+  const m = withSite(toy(), site.url);
+  const deCasa = { TEST_ACCOUNT_HOME: '' };
+  const first = await hook(m, deCasa);
+  assert.strictEqual(first.status, 0, first.stderr);
+  assert.strictEqual(first.stdout, '', 'no dice nada');
+  const pedido = await hookOn(m, 'UserPromptSubmit', deCasa);
+  assert.strictEqual(pedido.status, 0, pedido.stderr);
+  assert.ok(!fs.existsSync(stampOf(m)), 'un pedido no lanza la puesta al día de la capa');
+  await sleep(800);
+  assert.strictEqual(site.enrolls.length, 0, 'la clave de la casa de prueba llegó al sitio');
+  assert.strictEqual(siteLink().readKey(m.sdir), null, 'armó una clave');
+  assert.strictEqual(readLock(m), null, 'lanzó el proceso de la oficina');
+  await site.stop();
+});
+
+test('T-CASA-2 CasaDeLaCuenta_SeEnlaza: con la HOME de la cuenta, el mismo arranque pide el alta y lanza el proceso, como siempre', { skip: sinCuenta() }, async () => {
+  const site = await toySite();
+  const m = withSite(toy(), site.url);
+  const first = await hook(m);
+  assert.strictEqual(first.status, 0, first.stderr);
+  assert.strictEqual(site.enrolls.length, 1, 'un pedido de alta');
+  assert.ok(siteLink().readKey(m.sdir), 'armó el par');
+  assert.ok(await until(() => readLock(m) !== null), 'lanzó el proceso');
+  await stopServer(m);
+  await site.stop();
 });
 
 test('T46 ProcesoVivo_ReleeSiteUrl: el proceso vivo se enlaza, cambia de sitio o se desenlaza al aviso, sin cortarlo', async () => {

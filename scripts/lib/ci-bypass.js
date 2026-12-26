@@ -286,6 +286,11 @@ const BITS = 128 | 32768 | 2048 | 8192;
 const ENDURECE_AZ = new Set(['approver-count', 'build', 'case-enforcement', 'comment-required', 'file-size', 'merge-strategy',
   'required-reviewer', 'work-item-linking']);
 const RECURSO_AZ = /pullrequests|policy\/configurations|accesscontrolentries|accesscontrollists/i;
+// Las dos direcciones de Azure DevOps que escriben sin tocar un pedido, una política ni un permiso: la vista previa de un
+// pipeline y un work item (T-2179). El `?` de su consulta no es un comodín si cada palabra que la trae va entera entre
+// comillas y sin expandir; `--uri='…'`, con la opción pegada, no cuenta
+const DIRECCION_CON_CONSULTA = /^https:\/\/dev\.azure\.com\/[\w.-]+\/[\w.%-]+\/_apis\/(pipelines\/\d+\/preview|wit\/workitems\/\d+)\?[\w.=&-]+$/;
+const citada = (fichas, texto) => { const con = fichas.filter((f) => String(f.texto).includes(texto)); return DIRECCION_CON_CONSULTA.test(texto) && con.length > 0 && con.every((f) => f.texto === texto && f.comillas && !f.expande); };
 const RECURSO_INVOKE = /^(pullrequests|configurations|accesscontrolentries|accesscontrollists)$/i;
 // las opciones de az que deciden una forma: az acepta su prefijo único, y el lector las lleva a su nombre entero
 const OPCIONES_AZ = ['method', 'http-method', 'uri', 'url', 'body', 'in-file', 'resource', 'allow-bit', 'bypass-policy'];
@@ -352,7 +357,7 @@ function formaDeAz(seg, i) {
     const uri = v('uri', 'u') || v('url');
     if (!uri) return null;
     const sensible = RECURSO_AZ.test(uri.texto);
-    if (!uri.literal && !sensible) {
+    if (!uri.literal && !sensible && !citada(resto, uri.texto)) {
       return /^\$|dev\.azure\.com|visualstudio\.com|_apis/i.test(uri.texto) ? escondido('la dirección de `az rest` que escribe la arma la terminal: escribila tal cual', 'az-bypass') : null;
     }
     if (!sensible) return null;

@@ -782,11 +782,19 @@ if (A && A.modo === 'single-finding') {
 }
 
 // ===== NUCLEO-AGRUPAR: INICIO =====
-// 🔴 Este bloque está COPIADO LITERAL dentro de adversarial-verify.workflow.js: el pase corre en
-// una caja sin `require`, así que no puede importarlo. `tests/test-group-findings.js` compara las
-// dos copias carácter por carácter y se pone rojo si se separan: es el defecto de una lista
-// duplicada y desincronizada.
-// Para re-sincronizar: node lib/group-findings.js --emit-core > /tmp/n.js y pegarlo.
+// El criterio que junta los hallazgos que son el mismo problema. Vive sólo acá: el pase corre en una caja sin `require`
+// y no puede cargarlo de otro archivo. `tests/test-group-findings.js` saca las funciones de entre estas dos marcas y las
+// prueba: el bloque no usa nada de afuera, y las marcas no se tocan.
+// 🔴 Para JUNTAR hace falta una señal positiva de que son el mismo defecto; ante la duda, separa y lo anota en `dudas`.
+// Separar de más cuesta un agente; juntar de más pierde un defecto real y el pase sale igual de verde. Las reglas:
+//   1. Distinto archivo → nunca se juntan.
+//   2. Veto por síntoma: si los dos tienen síntoma reconocido y no comparten ninguno → separados.
+//   3. Misma línea declarada → se juntan sólo si además comparten síntoma o identificador de código.
+//   4. Líneas distintas → no, aunque compartan identificadores.
+//   5. Los dos sin línea → hacen falta las dos señales: identificador distintivo y síntoma compartido.
+//   6. Uno con línea y el otro sin → separados: no hay con qué compararlos.
+//   7. Una clase es un clique: un hallazgo entra sólo si es compatible con todos sus miembros.
+// No agrupa por parecido de texto: dos defectos distintos se describen parecido, y el mismo, distinto según la lente.
 // Categorías de síntoma. Cerradas a propósito: una lista abierta se vuelve parecido de texto con
 // otro nombre. Cada una se reconoce por marcas de CÓDIGO (identificadores, operadores, literales),
 // no por adjetivos. Un hallazgo puede caer en varias; se comparan como conjuntos.

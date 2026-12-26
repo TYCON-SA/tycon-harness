@@ -319,3 +319,20 @@ test('T589-15 Status_ConRefrescar_MandaLoPropio', (t) => {
   OA.status({ estado: m.estado, ahora: T0, minutes: 20, avisar: () => { veces += 1; } });
   assert.strictEqual(veces, 1, 'sin refrescar, status sólo mide');
 });
+
+// 🔴 Falla con: la hora que viaja era la de cuando llegó el mensaje, y lo ya confirmado se reconocía por la hora escrita:
+//    un mensaje escrito antes de llegar se volvía a buscar en la conversación cada vez, y sin ella se esperaba hasta 10 s.
+test('HoraPropia_LaDeCuandoSeEscribio_YNoVuelveALeer — viaja la hora escrita; lo confirmado no se relee', async (t) => {
+  const mini = maquina(t);
+  const texto = 'ya volví';
+  // escrito 20 segundos antes de que lo viera el gancho (en cola, con la sesión trabajando)
+  const conv = conversacion(t, texto, { humano: true, ts: T0 - 20000 });
+  OA.noteTyped({ estado: mini.estado, ahora: T0, sesion: 'coord-mini', prompt: texto, transcript: conv });
+  assert.strictEqual(await OP.horaPropia(mini.estado, { esperaMs: 0 }), T0 - 20000, 'viaja la hora en que se escribió');
+  // sin la conversación, lo ya confirmado no se vuelve a buscar: contesta enseguida, con la misma hora
+  fs.rmSync(conv);
+  // reloj: lo que se prueba es que no espera los 3 s del plazo, y esa espera no gasta procesador
+  const antes = Date.now();
+  assert.strictEqual(await OP.horaPropia(mini.estado, { esperaMs: 3000 }), T0 - 20000);
+  assert.ok(Date.now() - antes < 2000, `no esperó a la conversación de un mensaje ya confirmado (${Date.now() - antes} ms)`);
+});

@@ -15,14 +15,14 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./path-resolver.js');
 
 const RAIZ_ARNES = path.join(__dirname, '..', '..', '..', '..');
 const sra = () => require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'signed-record-approval.js'));
 
 function git(cwd, args) {
   const { sinGitDelPadre } = require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'clean-git-env.js'));
-  return spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: sinGitDelPadre(), windowsHide: true, timeout: 30000 });
+  return spawnGit(cwd, args, { env: sinGitDelPadre(), timeout: 30000, maxBuffer: 1024 * 1024 });
 }
 
 /**

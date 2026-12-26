@@ -502,6 +502,48 @@ test('T15 PreBash_Upgrade_NoDuplicates_Rollback @story-10.27 @ac-15', (t) => {
   assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), conGrupo, 'una versión que trae el grupo lo deja');
 });
 
+// La vuelta atrás de una versión bajada (release.js) a una versión sin pre-bash.js: si la entrada única queda, cada
+// comando de consola llama a un archivo que no está, y la salud de la vuelta sale roja. En Windows el aplicador de antes
+// no la reconoce y la deja; acá el aplicador es de juguete y no toca nada, así que la entrada sólo se va si la saca la vuelta.
+test('T15 PreBash_ReleaseRollback_DropsEntryBeforeOldApplier @story-10.27 @ac-15', { skip: EN_WINDOWS ? 'en Windows la vuelta usa enlaces; la mide el ensayo de la máquina virtual' : false }, (t) => {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const REL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const RB = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'rollback.js'));
+  const run = (withPreBash) => {
+    const C = casa(t);
+    aplicar(C);
+    assert.ok(antes(leer(C)).some((x) => ah.isPreBashCmd(x.command)), 'la versión de hoy escribe la entrada única');
+    const ctx = { home: C.home, env: { TYCON_HOME: path.join(C.home, TH.OWN_DIR_NAME) }, platform: process.platform, opts: {} };
+    const own = TH.ownPathsOf(ctx);
+    const tree = (dir, version, preBash) => {
+      fs.mkdirSync(path.join(dir, 'scripts', 'hooks'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.tycon-release.json'), JSON.stringify({ version, commit: 'a'.repeat(40), files: [] }));
+      if (preBash) fs.writeFileSync(path.join(dir, 'scripts', 'hooks', 'pre-bash.js'), '');
+    };
+    tree(own.harness, '2026.12.26.5', true);
+    tree(own.previous, '2026.12.08.40', withPreBash);
+    const state = { version: { number: '2026.12.26.5' }, sources: [{ kind: 'release', name: 'harness', version: '2026.12.26.5', commit: 'a'.repeat(40) }], tree: own.harness, managed: [] };
+    const hasEntry = () => antes(leer(C)).some((x) => ah.isPreBashCmd(x.command));
+    let atApplier = null;
+    const fakeHarness = {
+      preloadRecovery: () => ({ rollback: RB }), takeSnapshot: () => null, finishSnapshot: () => {},
+      runApplier: () => { atApplier = hasEntry(); return { ok: true, report: [], shared: [], out: '' }; }, applierReportEnv: () => ({}),
+      recordPieces: () => {}, runHealth: () => ({ ok: true, failures: [] }),
+    };
+    const said = [];
+    const out = REL.rollback(ctx, state, fakeHarness, { log: (l) => said.push(l) });
+    assert.strictEqual(out.ok, true, out.lines.join(' | '));
+    return { left: hasEntry(), atApplier, said: said.join('\n') };
+  };
+  const old = run(false);
+  assert.strictEqual(old.left, false, 'la vuelta a una versión sin pre-bash.js deja la entrada única registrada');
+  assert.strictEqual(old.atApplier, false, 'el aplicador de la versión que vuelve ve todavía la entrada única');
+  assert.match(old.said, /saqué la entrada única/);
+  assert.strictEqual(run(true).left, true, 'una versión que trae pre-bash.js conserva la entrada');
+  // La vuelta sola por una salud roja (fail() en update) no la llama: vuelve a la versión que la corre, y una versión con
+  // esta vuelta trae pre-bash.js.
+});
+
 // ── T16 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('T16 Health_GroupRecognized_MissingOrLooseWarned @story-10.27 @ac-16', (t) => {
   const M = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'managed.js'));
@@ -538,8 +580,8 @@ test('T26 PreBash_Readers_SeeTheEntry @story-10.27 @ac-15 @ac-16', (t) => {
   const fwd = (p) => p.replace(/\\/g, '/');
   // el reporte de Windows nombra a la entrada por su guion, no por su último freno
   assert.strictEqual(require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js')).hookName(G), 'pre-bash.js');
-  // la comparación de perfiles, lo mismo
-  const pe = require(path.join(ROOT, 'scripts', 'publishing', 'profile-equivalence.js')).hooksDeSettings(s);
+  // la comparación de dos settings.json, lo mismo
+  const pe = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'settings-hooks-diff.js')).harnessHooks(s);
   const nombres = Object.values(pe.hooks).filter((h) => h.event === 'PreToolUse' && h.command === G).map((h) => h.name);
   assert.deepStrictEqual(nombres, ['hooks/pre-bash.js']);
   // el doctor cuenta la entrada entre los ganchos del arnés
@@ -937,7 +979,6 @@ test('T27 PreBash_Windows_UnsafeTree_OldEntryOut_NoDoubleRun @story-10.27 @ac-15
 // El último main que todavía lo registraba: su aplicador y su lista son los de una máquina instalada hoy.
 const CON_EL_DE_DESPUES = '6acd8ba2286acb15256087d3173ca268bb32a9c7';
 const DE_DESPUES = path.join('tycon-pipeline', 'scripts', 'on-bash-write-after.js');
-const EL_QUE_QUEDA = path.join(ROOT, 'skills', DE_DESPUES);
 const LANZADOR_WIN = path.join(ROOT, 'scripts', 'lib', 'run-sh-hook.js');
 const EDICION = JSON.stringify({ session_id: 'prueba', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'a.txt', old_string: 'a', new_string: 'b' } });
 /** Los archivos que nombra el comando de un gancho, entre comillas. */
@@ -980,8 +1021,8 @@ test('PreBash_Upgrade_WriteAfterRetired_NoHookToMissingFile_WriteGateStays', (t)
     if (!m) { t.skip(`sin el commit ${CON_EL_DE_DESPUES.slice(0, 9)} en este clon: no hay versión de antes`); return; }
     const { C, skills } = m;
     assert.ok(comandosDelRetirado(leer(C)).length > 0, `${plataforma}: la versión de antes lo registra`);
-    // la versión nueva trae el archivo que no hace nada
-    fs.copyFileSync(EL_QUE_QUEDA, path.join(skills, DE_DESPUES));
+    // la versión nueva no trae el archivo
+    fs.rmSync(path.join(skills, DE_DESPUES));
     aplicar(C, { args: ['--platform', plataforma], skills });
     const s = leer(C);
     assert.deepStrictEqual(comandosDelRetirado(s), [], `${plataforma}: al actualizar no queda ningún registro suyo`);
@@ -1007,11 +1048,10 @@ test('PreBash_Windows_OldRegistrationOfRetiredBrake_DoesNotDenyEdits', (t) => {
   const viejos = comandosDelRetirado(leer(C));
   assert.ok(viejos.some((c) => /run-sh-hook\.js" --gate /.test(c)), 'la versión de antes lo registra en Windows como un freno, con el lanzador');
   const archivo = path.join(skills, DE_DESPUES);
-  // la prueba puede fallar: sin el archivo, el lanzador niega
+  // la prueba puede fallar: el mismo registro, con un archivo que falta y que nadie declaró reemplazado, niega
+  assert.ok(correrRegistrosViejos(viejos, path.join(skills, 'sin-declarar.js')).some((r) => r.niega), 'un freno que falta sin estar declarado niega la edición');
+  // durante la actualización: el archivo ya no está, el registro todavía es el viejo
   fs.rmSync(archivo);
-  assert.ok(correrRegistrosViejos(viejos, archivo).some((r) => r.niega), 'sin el archivo, el registro viejo niega la edición');
-  // durante la actualización: los archivos ya son los nuevos, el registro todavía el viejo
-  fs.copyFileSync(EL_QUE_QUEDA, archivo);
   for (const r of correrRegistrosViejos(viejos, archivo)) {
     assert.deepStrictEqual([r.niega, r.code], [false, 0], `durante la actualización (${r.gate ? 'freno' : 'aviso'}): no niega`);
   }
@@ -1021,17 +1061,6 @@ test('PreBash_Windows_OldRegistrationOfRetiredBrake_DoesNotDenyEdits', (t) => {
   for (const r of correrRegistrosViejos(viejos, archivo)) {
     assert.deepStrictEqual([r.niega, r.code], [false, 0], `sesión abierta con el registro viejo (${r.gate ? 'freno' : 'aviso'}): no niega`);
   }
-});
-
-// 🔴 Falla con: el archivo que queda en lugar del freno retirado carga otra pieza del arnés (con el árbol a medio cambiar
-//    no la encontraría), espera de más o sale con algo que no es 0.
-test('PreBash_RetiredBrakePlaceholder_ExitsZeroAlone', () => {
-  const texto = fs.readFileSync(EL_QUE_QUEDA, 'utf8');
-  assert.doesNotMatch(texto, /require\(/, 'no carga ninguna otra pieza');
-  const conEvento = spawnSync(process.execPath, [EL_QUE_QUEDA], { input: EDICION, encoding: 'utf8', timeout: 10000, windowsHide: true });
-  assert.deepStrictEqual([conEvento.status, conEvento.stdout, conEvento.stderr], [0, '', '']);
-  const sinEntrada = spawnSync(process.execPath, [EL_QUE_QUEDA], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 10000, windowsHide: true });
-  assert.strictEqual(sinEntrada.status, 0);
 });
 
 // 🔴 Falla con: cuando el archivo de un freno retirado ya no está, la entrada de los frenos de consola que todavía lo

@@ -324,8 +324,11 @@ quita la fricción, no la trazabilidad.
      `--quote` ni `--relayed-by`, solo y en su forma exacta. Si la pestaña pide permisos, el dev lo aprueba en la
      ventana: ahí ve la regla, el archivo y tu motivo. Si no, el freno lo niega y te da un cuadro de opciones:
      mostráselo sin cambiarle nada y, con su click, repetí el mismo comando. La negativa no es un fracaso: es el paso
-     que le pide la firma. Lo que el dev escriba en el chat, o lo que reenvíe
-     otra sesión, ya no exime: el comando con `--quote` o `--relayed-by` se niega. Queda manual, a nombre del dev, con
+     que le pide la firma.
+     **Sólo en Windows**, antes del comando:
+     `node ~/.claude/tycon-harness/scripts/lib/owner-decisions.js show critical-waiver -- waive-critical --rule <regla> --file <archivo> --reason "<por qué>" --approved-by "<el dev>"`.
+     Si imprime un cuadro, mostralo tal cual y, con el click, corré una sola vez el comando que dice; si no, el de
+     siempre. En Mac y Linux no se usa. Lo que el dev escriba en el chat, o lo que reenvíe otra sesión, ya no exime: el comando con `--quote` o `--relayed-by` se niega. Queda manual, a nombre del dev, con
      `via: ventana`.
   2. **Desde su terminal**, si el dev prefiere o la herramienta no tiene ventana: `marker.js waive-critical … --terminal`
      (lo corre el dev).

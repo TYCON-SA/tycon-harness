@@ -38,21 +38,18 @@
 #        es «no salen»; espejo: con dos copias el arnés sigue a `main`.
 #   GBH · harness.js lanza el aplicador con TYCON_HARNESS_GIT_BASH_HEALTH=1 en cada camino.
 #
-#   T8 · el commit de la capa lo elige la máquina: trae `main` del interno a su clon de
-#        lectura y toma el más nuevo compatible con la versión pública, sin pasar del piso de version.json; con la punta
-#        incompatible se queda y lo dice (también si la punta sólo agrega un archivo publicable que la copia no trae);
-#        sin ninguno, el mínimo con las horas; nunca escribe en ningún repo.
-#   T9 · `update` con dos fuentes: todas o ninguna, «sólo la capa», sin acceso al
-#        interno no mueve ninguna (en el tope y «sin red»), `--check` 0/3/2, `rollback` de las dos tras `gc --prune=now`,
-#        `TYCON_UPDATE=0` no toca la capa, y el clon de la persona queda idéntico; con el tope POR DEFECTO, el update
-#        entero sin acceso al interno termina en ≤ 15 s.
-#   T9R · lo editado a mano no se pisa al ir a una versión que lo sigue (update y
-#        rollback); un layer.json ilegible se dice y no mueve nada; install sin --harness-clone no suelta la capa (sin
-#        clon de lectura, o desde otro árbol); install sin acceso al interno lo dice con su propio texto. Y
-#        un layer.json con una ruta que sale del árbol frena antes de tomar copia, y la vuelta
-#        atrás AUTOMÁTICA de un update que falla la salud tampoco pisa un agregado editado a mano.
+#   T8 · una máquina que tenía la capa interna registrada (ya no existe): `update` la olvida sin borrar nada, lo dice en
+#        una línea y avanza; `--check` y `--dry-run` no la olvidan; `doctor` la da como aviso con los archivos que
+#        quedaron; `install --harness-clone` sale 2 sin escribir. Un agregado editado a mano que la versión nueva sigue
+#        frena, nombrado, y uno que ya es del público no frena las versiones siguientes.
+#   T8B · olvidada por un arranque al día, la versión siguiente entra igual (el pisado intacto no es un cambio de la
+#        persona; el editado a mano, sí); un layer.json ilegible frena y dice cómo seguir.
+#   T8R · `rollback` con la capa registrada deja la versión de antes con el árbol limpio, y `update` anda después;
+#        ni ella ni la vuelta atrás automática pisan un agregado editado a mano.
+#   T8I · `install` sin opciones también la olvida, y `uninstall` anda con la capa registrada.
+#   T8G · un pisado que no se pudo mirar o devolver al público se dice en pantalla.
 #
-# Uso: bash scripts/tests/harness-update.test.sh [--only T3|T4|T6|GBH|T7|REG|CA|K1|T32|T37|T38|T35|S16|S16B|T8]
+# Uso: bash scripts/tests/harness-update.test.sh [--only T3|T4|T6|GBH|T7|REG|CA|K1|T32|T37|T38|T35|S16|S16B|T8|T8B|T8R|T8I|T8G]
 #   CA · un update que sólo re-registra la versión no corre la salud ni
 #        refresca la copia fija; `doctor` dice cuándo se refresca de verdad (versión nueva con salud en verde, o install).
 #   S16 · un `update` aplicado dice dónde quedó la copia de antes y cómo volver.
@@ -64,7 +61,6 @@ set -uo pipefail
 suite_parts 5
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
-source "$RAIZ/scripts/tests/lib/copy-tree.sh"
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
@@ -1022,161 +1018,247 @@ if suite_part 5 && corre S16B; then
   fi
 fi
 
-# ═══ La capa privada — el laboratorio de T8 y T9 ════════════════════════════════
-# Una máquina del equipo que instala desde la copia PÚBLICA y apila su capa encima: el remoto del arnés del laboratorio
-# es «el público» (scripts/setup/public-remotes.json), con un solo árbol (skills/ y agents/ en la raíz) y version.json con
-# su lista de transformados. El «interno» es un repo APARTE (historia propia, como el de verdad): la copia sin lo de
-# «sólo afuera», con el transformado entero y con lo privado. `install --harness-clone <interno>` arma el clon de lectura
-# (--bare, con --reference al clon de la persona) y apila la capa. Desde ahí nadie empuja: los dos bare llevan un
-# `pre-receive` que rechaza todo, y lo publicado entra con un `fetch` DESDE el bare. La prueba de que el mecanismo no
-# escribe en ningún repo es el hash: de los dos bare y del .git del clon de la persona, antes y después de cada comando.
-# (El `pre-receive` sólo es la red de seguridad: `sources.js` corre git con core.hooksPath=/dev/null, que le llega también
-# a un receive-pack local.)
+# ═══ La capa interna que quedó — el laboratorio de T8 ═══════════════════════════
+# Una máquina del equipo que instaló desde la copia PÚBLICA y tenía la capa interna registrada, armada a mano como la
+# dejaba la versión de antes: el remoto del arnés del laboratorio es «el público» (scripts/setup/public-remotes.json), un
+# solo árbol (skills/ y agents/ en la raíz), la fuente `internal` (kind layer) con su clon de lectura (--bare),
+# `state.layer`, el manifiesto `layer.json` con el sha256 de cada archivo, un pisado (README.md con el contenido interno),
+# un agregado (tasks/plan.md) y el bloque `# tycon-layer` de `.git/info/exclude`. La capa ya no existe: lo que se mide es
+# que la máquina la olvida sin borrar nada y se sigue actualizando.
 arbol_hash() { ( cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | tree_file_sums ) | shasum -a 256 | cut -d' ' -f1; }
-version_publica() { # version_publica <número> <piso>  — el version.json de la copia, con su lista de transformados
-  printf '{ "version": "%s", "source": { "harness": "%s" }, "transformed": [ { "path": "guides/public.md", "transform": "toy-trim" } ] }\n' "$1" "$2"
-}
-publica() { # publica <número> <piso> [<ruta> <contenido>]  — una versión pública nueva en main del bare, sin push
+sha_de() { shasum -a 256 < "$1" | cut -d' ' -f1; }
+MECH() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness"; }
+version_de() { j "$LAB_TREE/version.json" "d['version']"; }
+publica() { # publica <n> [<ruta> <contenido>]  — una versión pública nueva, con su número y, si viene, un archivo
   local a="$LAB_AUTHOR_TREE"
-  version_publica "$1" "$2" > "$a/version.json"
-  [ -n "${3:-}" ] && printf '%s\n' "$4" > "$a/$3"
+  printf '{ "version": "2026.10.06.%s" }\n' "$1" > "$a/version.json"
+  if [ -n "${2:-}" ]; then mkdir -p "$(dirname "$a/$2")"; printf '%s\n' "$3" > "$a/$2"; fi
   harness_lab_git "$a" add -A >/dev/null
-  harness_lab_git "$a" commit -q -m "versión $1" >/dev/null
-  harness_lab_git "$LAB_REMOTE_TREE" fetch -q "$a" +refs/heads/main:refs/heads/main >/dev/null 2>&1
+  GIT_AUTHOR_DATE=2026-10-06T00:00:00Z GIT_COMMITTER_DATE=2026-10-06T00:00:00Z harness_lab_git "$a" commit -q -m "versión $1" >/dev/null
+  harness_lab_git "$a" push -q origin main >/dev/null 2>&1
 }
-interno() { # interno <ruta> <contenido> [<fecha>]  — un commit en main del interno, entrado al bare sin push; imprime su sha
-  mkdir -p "$(dirname "$INTERNAL/$1")"; printf '%s\n' "$2" > "$INTERNAL/$1"
-  harness_lab_git "$INTERNAL" add -A >/dev/null
-  if [ -n "${3:-}" ]; then GIT_AUTHOR_DATE="$3" GIT_COMMITTER_DATE="$3" harness_lab_git "$INTERNAL" commit -q -m "interno: $1" >/dev/null
-  else harness_lab_git "$INTERNAL" commit -q -m "interno: $1" >/dev/null; fi
-  harness_lab_git "$INTERNAL_REMOTE" fetch -q "$INTERNAL" +refs/heads/main:refs/heads/main >/dev/null 2>&1
-  harness_lab_git "$INTERNAL" rev-parse HEAD
-}
-capa() { estado "[s for s in d['sources'] if s.get('kind') == 'layer'][0]['$1']"; }
-ref_lectura() { harness_lab_git "$READ" rev-parse -q --verify "$1" 2>/dev/null; }
-UNTOUCHED=1
-mira() { # mira <subcomando…>  — corre harness (SALIDA, RC) y anota si tocó los dos bare o el .git del clon de la persona
-  local b1 b2 p
-  b1="$(arbol_hash "$LAB_REMOTE_TREE")"; b2="$(arbol_hash "$INTERNAL_REMOTE")"; p="$(arbol_hash "$INTERNAL/.git")"
-  # MIRA_S: lo que tardó SÓLO el comando, en segundos (sin los hash de antes y después, que con la máquina cargada pasan
-  # de 15 s y no son del update)
-  local t0; t0=$(date +%s)
-  SALIDA="$(harness "$@" 2>&1)"; RC=$?
-  MIRA_S=$(( $(date +%s) - t0 ))
-  local cual=""
-  [ "$(arbol_hash "$LAB_REMOTE_TREE")" != "$b1" ] && cual="$cual el bare del público"
-  [ "$(arbol_hash "$INTERNAL_REMOTE")" != "$b2" ] && cual="$cual el bare del interno"
-  [ "$(arbol_hash "$INTERNAL/.git")" != "$p" ] && cual="$cual el .git del clon de la persona"
-  if [ -n "$cual" ]; then
-    UNTOUCHED=0; echo "    (harness $* tocó:$cual)"
-  fi
-}
-capa_lab() { # capa_lab <dir>  — la máquina del equipo con la copia pública y la capa (exporta INTERNAL, INTERNAL_REMOTE, READ, I1)
+publica_lab() { # publica_lab <dir>  — la máquina que instaló la versión 1 desde la copia pública
   harness_lab_create "$1" >/dev/null
-  local a="$LAB_AUTHOR_TREE" f
-  mkdir -p "$a/skills/tycon-pipeline" "$a/agents" "$a/guides" "$a/scripts/tests/fixtures" "$a/scripts/setup"
-  for f in layer-public-wins layer-public-only harness-tree-writers; do cp "$RAIZ/scripts/tests/fixtures/$f.json" "$a/scripts/tests/fixtures/"; done
-  # qué publica un commit interno lo dice la clasificación del exportador: sus guiones, y la lista blanca y la
-  # tabla de juguete, que el interno trae (la copia también: así son iguales, no agregados)
-  mkdir -p "$a/scripts/publishing"; cp "$RAIZ"/scripts/publishing/*.js "$a/scripts/publishing/"
-  cp "$RAIZ/scripts/tests/fixtures/layer-lab-allowlist.json" "$a/scripts/publishing/allowlist.json"
-  cp "$RAIZ/scripts/tests/fixtures/layer-lab-table.json" "$a/scripts/publishing/replacements.json"
+  local a="$LAB_AUTHOR_TREE"
+  mkdir -p "$a/skills/tycon-pipeline" "$a/agents" "$a/scripts/setup"
   printf '# skill de juguete\n' > "$a/skills/tycon-pipeline/SKILL.md"; printf '# agente de juguete\n' > "$a/agents/lab.md"
-  printf '# guía pública\n' > "$a/guides/public.md"; printf 'licencia de juguete\n' > "$a/LICENSE"
   printf '{ "remotes": ["%s"] }\n' "$LAB_REMOTE_TREE" > "$a/scripts/setup/public-remotes.json"
-  export INTERNAL="$LAB/author/internal" INTERNAL_REMOTE="$LAB/remotes/internal.git"
-  export READ="$LAB_HOME/.claude/.tycon-pipeline/harness/sources/internal"
-  copy_tree "$a" "$INTERNAL" .git
-  rm -f "$INTERNAL/LICENSE" "$INTERNAL/scripts/setup/public-remotes.json"
-  printf 'una línea que el exportador saca\n' >> "$INTERNAL/guides/public.md"
-  mkdir -p "$INTERNAL/tasks" "$INTERNAL/skills/projects/acme"
-  printf '# plan privado\n' > "$INTERNAL/tasks/plan.md"; printf '# casos con nombre\n' > "$INTERNAL/guides/guide-update-proposals.md"
-  printf '# skill de un producto\n' > "$INTERNAL/skills/projects/acme/SKILL.md"
-  harness_lab_git "$INTERNAL" init -q -b main >/dev/null
-  harness_lab_git "$INTERNAL" add -A >/dev/null
-  GIT_AUTHOR_DATE=2026-10-06T00:00:00Z GIT_COMMITTER_DATE=2026-10-06T00:00:00Z harness_lab_git "$INTERNAL" commit -q -m "el interno de juguete" >/dev/null
-  harness_lab_git "$LAB/remotes" clone -q --bare "$INTERNAL" "$INTERNAL_REMOTE" >/dev/null 2>&1
-  harness_lab_git "$INTERNAL" remote add origin "$INTERNAL_REMOTE"
-  export I1="$(harness_lab_git "$INTERNAL" rev-parse HEAD)"
-  version_publica 2026.10.06.1 "$I1" > "$a/version.json"
-  harness_lab_git "$a" add -A >/dev/null; harness_lab_git "$a" commit -q -m "la copia pública de juguete" >/dev/null
-  # 🔴 Los dos bare, sin mantenimiento automático en SU configuración. El `push` de abajo corre del otro lado
-  #    un receive-pack, y git no le pasa el `-c` de harness_lab_git (en un transporte local borra GIT_CONFIG_PARAMETERS y
-  #    GIT_CONFIG_COUNT): el receive-pack lanzaría `git maintenance run --auto --detach` en el bare del público. Con git
-  #    2.55 eso reempaqueta los ~120 objetos sueltos del bare de fondo, mientras `mira install` saca la huella de antes:
-  #    «T8 algún comando escribió en un repo ajeno» sin que harness.js escribiera nada (en la
-  #    huella faltarían objects/maintenance.lock, objects/pack/tmp_pack_* y los objetos sueltos). Con git 2.50 el
-  #    mantenimiento no reempaqueta un repo tan chico: en una Mac da verde. Lo mide el caso de la traza, en T8.
-  for f in "$LAB_REMOTE_TREE" "$INTERNAL_REMOTE"; do
-    harness_lab_git "$f" config maintenance.auto false; harness_lab_git "$f" config gc.auto 0; harness_lab_git "$f" config receive.autogc false
-  done
-  GIT_TRACE2_EVENT="$1/push-trace.json" harness_lab_git "$a" push -q origin main >/dev/null 2>&1
+  publica 1
   harness_lab_git "$LAB_TREE" pull -q --ff-only origin main >/dev/null 2>&1
   # un solo árbol: ~/.claude/agent-skills es el árbol (no hay clon aparte)
   rm -rf "$LAB_SKILLS"; ln -s "$LAB_TREE" "$LAB_HOME/.claude/agent-skills"
-  for f in "$LAB_REMOTE_TREE" "$INTERNAL_REMOTE"; do printf '#!/bin/sh\necho "rechazado: el laboratorio no acepta push" >&2\nexit 1\n' > "$f/hooks/pre-receive"; chmod +x "$f/hooks/pre-receive"; done
+  harness install --yes >/dev/null 2>&1 || mal "$1: el install previo falló"
 }
+capa_quedo() { # capa_quedo  — sobre el laboratorio instalado: lo que dejaba la capa, y la fuente registrada
+  local m; m="$(MECH)"
+  printf '# README interno: lo que la capa pisaba\n' > "$LAB_TREE/README.md"
+  mkdir -p "$LAB_TREE/tasks" "$m/sources"; printf '# plan privado\n' > "$LAB_TREE/tasks/plan.md"
+  printf '# tycon-layer begin — lo escribe la capa privada (harness.js layer); lo de afuera de este bloque es tuyo\n/tasks/\n# tycon-layer end\n' >> "$LAB_TREE/.git/info/exclude"
+  printf '{ "schema": 1, "source": { "name": "internal" }, "files": [ { "path": "README.md", "source": "internal", "kind": "overwrite", "mode": "100644", "sha256": "%s" }, { "path": "tasks/plan.md", "source": "internal", "kind": "add", "mode": "100644", "sha256": "%s" } ] }\n' \
+    "$(sha_de "$LAB_TREE/README.md")" "$(sha_de "$LAB_TREE/tasks/plan.md")" > "$m/layer.json"
+  [ -d "$m/sources/internal" ] || harness_lab_git "$m/sources" clone -q --bare "$LAB_REMOTE_TREE" "$m/sources/internal" >/dev/null 2>&1
+  estado_set "d['source']='public'; d['sources']=[s for s in d['sources'] if s.get('kind')!='layer']+[{'name':'internal','kind':'layer','url':'file:///lab/internal.git','ref':'main','rewrites':False,'dir':'$m/sources/internal','reference':None,'commit':'$(head_de "$LAB_TREE")','previous':None}]; d['layer']={'manifest':'$m/layer.json','version':'2026.10.06.1','at':'2026-10-06T00:00:00Z','minimum':False,'lag_hours':None}"
+}
+tiene_capa() { estado "any(s.get('kind') == 'layer' for s in d.get('sources') or []) or bool(d.get('layer'))"; }
+readme_publico() { [ "$(cat "$LAB_TREE/README.md")" = "$(harness_lab_git "$LAB_TREE" show HEAD:README.md)" ]; }
+OLVIDO='capa interna: ya no existe en el arnés; olvidé su fuente y no borré nada'
 
-# ═══ T8 · LayerCommit_MachinePicksNewestCompatibleFromInternalMain_NeverTrusts_NeverWrites ═════════════════════
+# ═══ T8 · LayerGone_RegisteredMachine_ForgetsWithoutDeleting_AndUpdates ═══════════════════════
 if suite_part 4 && corre T8; then
-  echo "T8 · el commit de la capa: el más nuevo de main interno que es compatible"
-  capa_lab "$BASE/t8"
-  # el armado no deja un mantenimiento de git corriendo de fondo en un repo que T8 mide (ver capa_lab).
-  # 🔴 Sin la configuración de los bare, la traza del push trae el `git maintenance run --auto` que lanzó el receive-pack.
-  [ -s "$BASE/t8/push-trace.json" ] && ! grep '"child_start"' "$BASE/t8/push-trace.json" | grep '"maintenance"' >/dev/null \
-    && ok "T8 el push del armado no lanza el mantenimiento de git en el bare (la huella de antes no se cruza con un reempaquetado)" \
-    || mal "T8 el push del armado lanzó el mantenimiento de git en el bare, o no dejó traza: $(grep '"child_start"' "$BASE/t8/push-trace.json" 2>/dev/null | head -c 300)"
-  mira install --yes --harness-clone "$INTERNAL"
-  [ "$RC" = 0 ] && ok "T8 install --harness-clone sobre la copia pública: 0" || mal "T8 install --harness-clone: rc $RC: $SALIDA"
-  [ "$(estado "d.get('source')")" = public ] && [ "$(capa kind)" = layer ] && [ "$(capa name)" = internal ] && [ "$(capa commit)" = "$I1" ] && [ "$(native_path "$(capa reference)")" = "$(native_path "$(cd "$INTERNAL" && pwd -P)")" ] \
-    && ok "T8 el estado: source public, la fuente internal (layer) en el commit del interno, con el clon de la persona de referencia" || mal "T8 estado tras install: source=$(estado "d.get('source')") $(estado "[s for s in d['sources'] if s.get('kind') == 'layer']")"
-  [ "$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>/dev/null)" = true ] && grep -qF "$(native_path "$(cd "$INTERNAL" && pwd -P)")/.git/objects" "$READ/objects/info/alternates" 2>/dev/null \
-    && ok "T8 el clon de lectura es --bare y tiene --reference al clon de la persona" || mal "T8 clon de lectura: bare=$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>&1) alternates=$(cat "$READ/objects/info/alternates" 2>&1)"
-  [ "$(ref_lectura refs/tycon/layer/2026.10.06.1)" = "$I1" ] && ok "T8 refs/tycon/layer/2026.10.06.1 (local, del clon de lectura) apunta al commit de la capa" || mal "T8 sin la ref de la capa: $(ref_lectura refs/tycon/layer/2026.10.06.1)"
-  [ -f "$LAB_TREE/tasks/plan.md" ] && grep -q 'el exportador saca' "$LAB_TREE/guides/public.md" && ok "T8 la capa quedó apilada (lo privado y el transformado entero)" || mal "T8 la capa no se apiló"
-  # (1) main interno avanza con un cambio privado: la capa avanza sola, sin versión pública nueva
-  I2="$(interno tasks/plan2.md '# otro plan privado')"
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I2" ] && [ -f "$LAB_TREE/tasks/plan2.md" ] && ok "T8 un cambio privado en main interno: la capa avanza a ese commit" || mal "T8 cambio privado: rc $RC capa=$(capa commit) (I2 $I2): $SALIDA"
-  case "$SALIDA" in *"capa ${I1:0:7} → ${I2:0:7}"*) ok "T8 …y lo dice: «capa ${I1:0:7} → ${I2:0:7}»" ;; *) mal "T8 sin la línea de la capa: $SALIDA" ;; esac
-  [ "$(ref_lectura refs/tycon/layer/2026.10.06.1)" = "$I2" ] && ok "T8 …la ref local de esa versión lo apunta" || mal "T8 ref de la capa: $(ref_lectura refs/tycon/layer/2026.10.06.1) (I2 $I2)"
-  # (1b) un archivo NUEVO publicable en main interno (en guides/, sin tocar ningún archivo público) y sin versión pública
-  # nueva: tampoco es compatible — la capa se queda en el último compatible y lo dice
-  I2B="$(interno guides/nueva.md '# una guía nueva, pública')"
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I2" ] && [ ! -e "$LAB_TREE/guides/nueva.md" ] && ok "T8 un archivo nuevo publicable sin versión pública: la capa se queda en ${I2:0:7} y no lo apila como agregado" || mal "T8 archivo nuevo publicable: rc $RC capa=$(capa commit) (I2 $I2, I2B $I2B): $SALIDA"
-  case "$SALIDA" in *"capa en ${I2:0:7}: main interno trae un cambio publicable que el público todavía no tiene"*) ok "T8 …y lo dice con el texto del AC" ;; *) mal "T8 archivo nuevo: no dice que se quedó: $SALIDA" ;; esac
-  # (2) un cambio publicable en main interno sin versión pública nueva: se queda en el último compatible y lo dice
-  I3="$(interno README.md 'un cambio publicable')"
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I2" ] && ! grep -q 'un cambio publicable' "$LAB_TREE/README.md" && ok "T8 un cambio publicable sin versión pública: la capa se queda en ${I2:0:7} (nunca usa la punta sin comprobarla)" || mal "T8 publicable: rc $RC capa=$(capa commit): $SALIDA"
-  case "$SALIDA" in *"capa en ${I2:0:7}: main interno trae un cambio publicable que el público todavía no tiene"*) ok "T8 …y lo dice con el texto del AC" ;; *) mal "T8 no dice que se quedó: $SALIDA" ;; esac
-  # (3) llega la versión pública con ese cambio (piso I3) y main interno trae uno privado más: avanzan los dos
-  I4="$(interno tasks/plan3.md '# plan privado tres')"
-  printf '%s\n' '# una guía nueva, pública' > "$LAB_AUTHOR_TREE/guides/nueva.md"   # la versión 2 trae también la guía nueva (1b)
-  publica 2026.10.06.2 "$I3" README.md 'un cambio publicable'
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I4" ] && grep -q 'un cambio publicable' "$LAB_TREE/README.md" && [ "$(head_de "$LAB_TREE")" = "$(harness_lab_remote_head main)" ] \
-    && ok "T8 llega la versión: el público avanza y la capa con él, a la punta compatible" || mal "T8 llega la versión: rc $RC capa=$(capa commit) (I4 $I4): $SALIDA"
-  [ "$(ref_lectura refs/tycon/layer/2026.10.06.2)" = "$I4" ] && ok "T8 …refs/tycon/layer/2026.10.06.2 lo apunta" || mal "T8 ref de la versión 2: $(ref_lectura refs/tycon/layer/2026.10.06.2)"
-  # (4) la versión 3 se armó sobre I5 y main interno sólo trae después commits incompatibles: el mínimo, con las horas
-  I5="$(interno README.md 'segundo cambio publicable' 2026-10-07T00:00:00Z)"
-  publica 2026.10.06.3 "$I5" README.md 'segundo cambio publicable'
-  I6="$(interno README.md 'tercer cambio publicable' 2026-10-08T06:00:00Z)"
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I5" ] && grep -q 'segundo cambio publicable' "$LAB_TREE/README.md" && ok "T8 sólo commits incompatibles detrás del piso: la capa queda en el piso de version.json (${I5:0:7})" || mal "T8 todo incompatible: rc $RC capa=$(capa commit) (I5 $I5, I6 $I6): $SALIDA"
-  [ "$(estado "(d['layer'] or {}).get('minimum')")" = True ] && [ "$(estado "(d['layer'] or {}).get('lag_hours')")" = 30 ] && ok "T8 …con layer.minimum y lag_hours 30 en el estado" || mal "T8 layer del estado: $(estado "d.get('layer')")"
-  case "$SALIDA" in *"capa al mínimo: 30 horas detrás de main interno"*) ok "T8 …y lo dice con las horas" ;; *) mal "T8 no dice el mínimo: $SALIDA" ;; esac
-  [ "$(capa commit)" != "$I6" ] && ! grep -q 'tercer cambio' "$LAB_TREE/README.md" && ok "T8 el commit incompatible nunca se usó" || mal "T8 se usó un commit incompatible"
-  # (5) la versión 4 trae ese cambio y la capa sale del mínimo; la vuelta atrás a la
-  # versión 3 vuelve a la capa al mínimo, y la marca y las horas vuelven con ella
-  publica 2026.10.06.4 "$I6" README.md 'tercer cambio publicable'
-  mira update
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I6" ] && [ "$(estado "(d['layer'] or {}).get('minimum')")" = False ] && ok "T8 la versión 4: la capa en la punta, sin la marca del mínimo" || mal "T8 versión 4: rc $RC capa=$(capa commit) (I6 $I6) layer=$(estado "d.get('layer')"): $SALIDA"
-  mira rollback
-  [ "$RC" = 0 ] && [ "$(capa commit)" = "$I5" ] && [ "$(estado "(d['layer'] or {}).get('minimum')")" = True ] && [ "$(estado "(d['layer'] or {}).get('lag_hours')")" = 30 ] \
-    && ok "T8 rollback a una capa que estaba al mínimo: layer.minimum y las 30 horas vuelven con ella" || mal "T8 rollback al mínimo: rc $RC capa=$(capa commit) (I5 $I5) layer=$(estado "d.get('layer')"): $SALIDA"
-  [ "$UNTOUCHED" = 1 ] && ok "T8 ningún comando escribió en los dos bare (el interno y el público) ni en el clon de la persona" || mal "T8 algún comando escribió en un repo ajeno"
+  echo "T8 · una máquina con la capa interna registrada la olvida sin borrar nada y se actualiza"
+  publica_lab "$BASE/t8"
+  capa_quedo
+  # install --harness-clone: ya no existe, sale 2 y no escribe nada
+  ANTES="$(cksum < "$(ESTADO)")"; HUELLA="$(arbol_hash "$LAB_TREE")"
+  SALIDA="$(harness install --yes --harness-clone "$LAB_TREE" 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && case "$SALIDA" in *"la capa interna ya no existe"*"--harness-clone"*) true ;; *) false ;; esac \
+    && [ "$(cksum < "$(ESTADO)")" = "$ANTES" ] && [ "$(arbol_hash "$LAB_TREE")" = "$HUELLA" ] \
+    && ok "T8 install --harness-clone: 2, dice que la capa ya no existe y no escribe nada" || mal "T8 install --harness-clone (rc $RC): $SALIDA"
+  # doctor con la capa registrada: avisos, nunca rojo
+  SALIDA="$(harness doctor 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && case "$SALIDA" in *"! capa interna registrada"*"el próximo harness.js update la olvida"*) true ;; *) false ;; esac \
+    && ok "T8 doctor: 0, y la capa registrada es un aviso con lo que va a pasar" || mal "T8 doctor (rc $RC): $SALIDA"
+  case "$SALIDA" in *"! capa interna: quedaron 2 archivos"*"README.md, tasks/plan.md"*) ok "T8 doctor nombra los dos archivos que quedaron" ;; *) mal "T8 doctor no nombra lo que quedó: $SALIDA" ;; esac
+  # --check y --dry-run con versión nueva: dicen que la olvidarían, y el estado la sigue teniendo
+  publica 2
+  SALIDA="$(harness update --check 2>&1)"; RC=$?
+  [ "$RC" = 3 ] && [ "$(tiene_capa)" = True ] && case "$SALIDA" in *"se olvidaría"*) true ;; *) false ;; esac \
+    && ok "T8 update --check: 3, dice que la olvidaría y no la olvida" || mal "T8 update --check (rc $RC, capa $(tiene_capa)): $SALIDA"
+  SALIDA="$(harness update --dry-run 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(tiene_capa)" = True ] && [ "$(version_de)" = 2026.10.06.1 ] && case "$SALIDA" in *"se actualizaría"*"se olvidaría"*) true ;; *) false ;; esac \
+    && ok "T8 update --dry-run: 0, lo mismo, sin tocar nada" || mal "T8 update --dry-run (rc $RC, capa $(tiene_capa)): $SALIDA"
+  # update: avanza, la olvida, devuelve al público el pisado y no borra nada más
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(version_de)" = 2026.10.06.2 ] && [ "$(tiene_capa)" = False ] \
+    && ok "T8 update: 0, la versión nueva quedó y el estado ya no tiene la capa" || mal "T8 update (rc $RC, versión $(version_de), capa $(tiene_capa)): $SALIDA"
+  [ "$(printf '%s\n' "$SALIDA" | grep -c "$OLVIDO")" = 1 ] && ok "T8 …y lo dice en una línea" || mal "T8 update no dice que la olvidó: $SALIDA"
+  readme_publico && ok "T8 el pisado intacto volvió al contenido público" || mal "T8 README.md no volvió al público: $(cat "$LAB_TREE/README.md")"
+  [ -f "$LAB_TREE/tasks/plan.md" ] && [ -f "$(MECH)/layer.json" ] && [ -d "$(MECH)/sources/internal" ] && grep -q '^# tycon-layer begin' "$LAB_TREE/.git/info/exclude" \
+    && ok "T8 no borró nada: el agregado, layer.json, el clon de lectura y el bloque de exclude siguen" || mal "T8 update borró algo de lo que dejó la capa"
+  SALIDA="$(harness doctor 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && case "$SALIDA" in *"capa interna registrada"*) false ;; *"! capa interna: quedó 1 archivo"*"tasks/plan.md"*) true ;; *) false ;; esac \
+    && ok "T8 doctor después: 0, y sólo el agregado que quedó, como aviso" || mal "T8 doctor después (rc $RC): $SALIDA"
+  # un agregado editado a mano que la versión nueva empieza a seguir: no se mueve nada y se nombra
+  printf '# plan editado a mano\n' > "$LAB_TREE/tasks/plan.md"
+  publica 3 tasks/plan.md '# plan público'
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && [ "$(version_de)" = 2026.10.06.2 ] && [ "$(cat "$LAB_TREE/tasks/plan.md")" = '# plan editado a mano' ] && case "$SALIDA" in *"tasks/plan.md"*"editado a mano"*) true ;; *) false ;; esac \
+    && ok "T8 un agregado editado a mano que la versión nueva sigue: 2, lo nombra y no lo pisa" || mal "T8 agregado editado (rc $RC, versión $(version_de)): $SALIDA"
+  # sacado de ahí, como dice el aviso, entra; y la versión siguiente, que lo cambia, también
+  mv "$LAB_TREE/tasks/plan.md" "$BASE/plan-guardado.md"
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(cat "$LAB_TREE/tasks/plan.md")" = '# plan público' ] && ok "T8 …con el archivo guardado en otro lado, entra" || mal "T8 después de sacarlo (rc $RC, versión $(version_de)): $SALIDA"
+  publica 4 tasks/plan.md '# plan público, otra versión'
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(version_de)" = 2026.10.06.4 ] && [ "$(cat "$LAB_TREE/tasks/plan.md")" = '# plan público, otra versión' ] \
+    && ok "T8 …y un agregado que ya es del público no frena la versión que lo cambia" || mal "T8 el manifiesto viejo frenó la versión 4 (rc $RC, versión $(version_de)): $SALIDA"
+fi
+
+# ═══ T8B · LayerGone_ForgottenWhileUpToDate_NextVersionStillEnters ═══════════════════════════
+# El camino de todos los días: el primer arranque olvida la capa estando al día, y la versión siguiente llega con la
+# fuente ya olvidada. El pisado intacto no puede contar como «cambio sin commitear»: lo dice layer.json, no la fuente.
+if suite_part 4 && corre T8B; then
+  echo "T8B · olvidada al día, la versión siguiente entra igual"
+  publica_lab "$BASE/t8b"
+  capa_quedo
+  SALIDA="$(harness startup 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(tiene_capa)" = False ] && [ "$(cat "$LAB_TREE/README.md")" = '# README interno: lo que la capa pisaba' ] && case "$(estado "d['notice']")" in *"$OLVIDO"*) true ;; *) false ;; esac \
+    && ok "T8B el arranque la olvida, lo deja en el aviso y no toca el pisado" || mal "T8B startup (rc $RC, capa $(tiene_capa), aviso $(estado "d['notice']")): $SALIDA"
+  # el arranque siguiente saca ese tramo y deja enteros los de al lado (los avisos se parten por « · »)
+  estado_set "d['notice']='uno · '+d['notice']+' · dos'"
+  harness startup >/dev/null 2>&1
+  AVISO="$(estado "d['notice']")"
+  case "$AVISO" in *"capa interna"*) mal "T8B el arranque siguiente repite el aviso: $AVISO" ;; "uno · dos"*) ok "T8B el arranque siguiente ya no lo dice, y los avisos de al lado quedan enteros" ;; *) mal "T8B el aviso quedó mal partido: $AVISO" ;; esac
+  publica 2
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(version_de)" = 2026.10.06.2 ] && readme_publico \
+    && ok "T8B la versión siguiente entra: el pisado intacto vuelve al público y no frena como cambio local" || mal "T8B versión siguiente (rc $RC, versión $(version_de)): $SALIDA"
+  # lo editado a mano en un pisado es un cambio de la persona: frena como siempre
+  printf '# README editado a mano\n' > "$LAB_TREE/README.md"
+  publica 3
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && [ "$(cat "$LAB_TREE/README.md")" = '# README editado a mano' ] && case "$SALIDA" in *"README.md"*) true ;; *) false ;; esac \
+    && ok "T8B un pisado editado a mano frena como cualquier cambio local, sin pisarlo" || mal "T8B pisado editado (rc $RC): $SALIDA"
+  # un layer.json que no se puede leer: no se sabe qué editó la persona; frena y dice cómo seguir, y doctor no se pone rojo
+  printf '{' > "$(MECH)/layer.json"
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && case "$SALIDA" in *"layer.json"*"Movelo a otra carpeta"*) true ;; *) false ;; esac && ok "T8B layer.json ilegible: 2, lo nombra y dice cómo seguir" || mal "T8B layer.json ilegible (rc $RC): $SALIDA"
+  SALIDA="$(harness doctor 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && case "$SALIDA" in *"! el manifiesto de la capa interna no se puede leer"*) true ;; *) false ;; esac && ok "T8B …y doctor lo da como aviso" || mal "T8B doctor con layer.json ilegible (rc $RC): $SALIDA"
+  mv "$(MECH)/layer.json" "$BASE/layer-roto.json"
+  # sin el manifiesto, el pisado que sigue puesto es un cambio de la persona: frena y lo nombra, no lo pisa
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && [ "$(cat "$LAB_TREE/README.md")" = '# README editado a mano' ] && case "$SALIDA" in *"README.md"*) true ;; *) false ;; esac \
+    && ok "T8B …movido con un pisado todavía puesto: 2 y nombra ese archivo" || mal "T8B sin layer.json y con el pisado (rc $RC): $SALIDA"
+  harness_lab_git "$LAB_TREE" checkout -q -- README.md
+  SALIDA="$(harness update 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(version_de)" = 2026.10.06.3 ] && ok "T8B …movido a otra carpeta, la versión entra" || mal "T8B sin layer.json (rc $RC, versión $(version_de)): $SALIDA"
+fi
+
+# ═══ T8R · LayerGone_RollbackWithTheLayerStillRegistered_ThenUpdateRuns ═══════════════════
+# La versión de antes, al actualizar, volvía a apilar la capa sobre la nueva: la máquina queda en la versión nueva con
+# la capa registrada y el pisado puesto. `rollback` la olvida y devuelve el pisado al público antes de mover el árbol; sin
+# eso, la versión a la que se vuelve vería el pisado como un cambio de la persona y no se actualizaría nunca más.
+if suite_part 4 && corre T8R; then
+  echo "T8R · rollback con la capa registrada, y update después"
+  publica_lab "$BASE/t8r"
+  publica 2
+  harness update >/dev/null 2>&1 || mal "T8R update a la 2 falló"
+  capa_quedo
+  SALIDA="$(harness rollback 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(version_de)" = 2026.10.06.1 ] && [ "$(tiene_capa)" = False ] && readme_publico && [ "$(printf '%s\n' "$SALIDA" | grep -c "$OLVIDO")" = 1 ] \
+    && ok "T8R rollback: 0, volvió, olvidó la capa, lo dijo y el pisado quedó en el contenido público" || mal "T8R rollback (rc $RC, versión $(version_de), capa $(tiene_capa)): $SALIDA"
+  [ -z "$(harness_lab_git "$LAB_TREE" status --porcelain --untracked-files=no)" ] && ok "T8R …y el árbol quedó limpio para git" || mal "T8R el árbol quedó con cambios: $(harness_lab_git "$LAB_TREE" status --porcelain)"
+  [ -f "$LAB_TREE/tasks/plan.md" ] && [ -f "$(MECH)/layer.json" ] && ok "T8R …sin borrar el agregado ni layer.json" || mal "T8R rollback borró algo"
+  publica 3
+  SALIDA="$(harness update --yes 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(version_de)" = 2026.10.06.3 ] && ok "T8R después de la vuelta atrás, update anda" || mal "T8R update después del rollback (rc $RC, versión $(version_de)): $SALIDA"
+  # un agregado editado que la versión de la copia sigue: no se vuelve
+  publica 4 tasks/plan.md '# plan público'
+  harness update >/dev/null 2>&1 || mal "T8R update a la 4 falló"
+  rm -f "$LAB_AUTHOR_TREE/tasks/plan.md"; publica 5
+  harness update >/dev/null 2>&1 || mal "T8R update a la 5 falló"
+  mkdir -p "$LAB_TREE/tasks"; printf '# plan editado a mano\n' > "$LAB_TREE/tasks/plan.md"
+  SALIDA="$(harness rollback 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && [ "$(cat "$LAB_TREE/tasks/plan.md")" = '# plan editado a mano' ] && case "$SALIDA" in *"no vuelvo nada atrás"*"tasks/plan.md"*) true ;; *) false ;; esac \
+    && ok "T8R rollback no pisa un agregado editado a mano que la versión de antes sigue: 2 y lo nombra" || mal "T8R rollback con agregado editado (rc $RC): $SALIDA"
+  # la vuelta atrás AUTOMÁTICA tiene el mismo freno: la versión nueva deja de seguir el agregado, la persona lo edita
+  # mientras corre el aplicador y la versión no queda sana
+  rm -f "$LAB_TREE/tasks/plan.md"
+  mkdir -p "$LAB_AUTHOR_TREE/tasks"; printf 'otro\n' > "$LAB_AUTHOR_TREE/tasks/otro.md"
+  publica 6 tasks/plan.md '# plan público'
+  harness update >/dev/null 2>&1 || mal "T8R update a la 6 falló"
+  rm -f "$LAB_AUTHOR_TREE/tasks/plan.md"; publica 7
+  SALIDA="$(LAB_APPLIER_EDIT=tasks/plan.md LAB_APPLIER_EDIT_TEXT='# editado en el medio' LAB_APPLIER_SUITE_FAIL=1 harness update 2>&1)"; RC=$?
+  [ "$RC" = 1 ] && [ "$(cat "$LAB_TREE/tasks/plan.md")" = '# editado en el medio' ] && case "$SALIDA" in *"NO pudo volver sola"*"tasks/plan.md"*) true ;; *) false ;; esac \
+    && ok "T8R la vuelta atrás automática tampoco pisa un agregado editado: no vuelve y lo nombra" || mal "T8R vuelta atrás automática (rc $RC, versión $(version_de)): $SALIDA"
+  # …ni uno que no se puede leer: sin saber qué dice, no vuelve, y la versión queda marcada
+  rm -f "$LAB_TREE/tasks/plan.md"
+  publica 8 tasks/plan.md '# plan público'
+  harness update --yes >/dev/null 2>&1 || mal "T8R update a la 8 falló"
+  rm -f "$LAB_AUTHOR_TREE/tasks/plan.md"; publica 9
+  find "$LAB_HOME" -name lab-applier-edit.done -exec rm -f {} +
+  SALIDA="$(LAB_APPLIER_EDIT=tasks/plan.md LAB_APPLIER_EDIT_TEXT='# sin permiso de lectura' LAB_APPLIER_EDIT_MODE=000 LAB_APPLIER_SUITE_FAIL=1 harness update 2>&1)"; RC=$?
+  if [ -r "$LAB_TREE/tasks/plan.md" ]; then echo "  — T8R sin medir el agregado ilegible: acá los permisos no quitan la lectura"
+  else
+    [ "$RC" = 1 ] && [ "$(estado "(d.get('failed') or {}).get('reason')")" != None ] && case "$SALIDA" in *"NO pudo volver sola"*"no pude mirar lo que dejó la capa interna"*) true ;; *) false ;; esac \
+      && ok "T8R un agregado que no se puede leer: no vuelve sola, dice por qué y la versión queda marcada" || mal "T8R agregado ilegible (rc $RC, failed $(estado "d.get('failed')")): $SALIDA"
+  fi
+  chmod 644 "$LAB_TREE/tasks/plan.md"
+  # en modo desarrollador el git del clon no se toca: el mismo agregado editado no frena la vuelta atrás
+  SALIDA="$(harness rollback 2>&1)"; RC=$?
+  [ "$RC" = 2 ] || mal "T8R rollback antes del modo desarrollador tenía que frenar (rc $RC): $SALIDA"
+  estado_set "d['mode']='developer'"
+  SALIDA="$(harness rollback 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(cat "$LAB_TREE/tasks/plan.md")" = '# sin permiso de lectura' ] && case "$SALIDA" in *"modo desarrollador"*) true ;; *) false ;; esac \
+    && ok "T8R en modo desarrollador no frena, y el archivo queda como estaba" || mal "T8R rollback en modo desarrollador (rc $RC): $SALIDA"
+fi
+
+# ═══ T8I · LayerGone_PlainInstallForgets_UninstallRuns ═══════════════════════════════════════
+if suite_part 4 && corre T8I; then
+  echo "T8I · install común y uninstall con la capa registrada"
+  publica_lab "$BASE/t8i"
+  capa_quedo
+  SALIDA="$(harness install --yes 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(tiene_capa)" = False ] && case "$SALIDA" in *"$OLVIDO"*) true ;; *) false ;; esac \
+    && ok "T8I install: 0, la olvida y lo dice" || mal "T8I install (rc $RC, capa $(tiene_capa)): $SALIDA"
+  [ -f "$LAB_TREE/tasks/plan.md" ] && [ -f "$(MECH)/layer.json" ] && [ -d "$(MECH)/sources/internal" ] \
+    && ok "T8I …sin borrar nada de lo que dejó" || mal "T8I install borró algo de la capa"
+  capa_quedo
+  SALIDA="$(harness uninstall --yes 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ ! -f "$(ESTADO)" ] && [ -f "$LAB_TREE/tasks/plan.md" ] \
+    && ok "T8I uninstall con la capa registrada: 0, y lo que hay en el árbol queda" || mal "T8I uninstall (rc $RC): $SALIDA"
+fi
+
+# ═══ T8G · LayerOverwrite_NotGivenBack_IsSaidOnScreen ═══════════════════════════════════════
+# Lo que la capa pisó y no se pudo mirar, o no se pudo devolver al público, sale en pantalla y no sólo en el registro.
+if suite_part 4 && corre T8G; then
+  echo "T8G · un pisado que no se pudo devolver se dice"
+  publica_lab "$BASE/t8g"
+  publica 2
+  harness update >/dev/null 2>&1 || mal "T8G update a la 2 falló"
+  capa_quedo
+  REAL_GIT="$(command -v git)"; mkdir -p "$BASE/t8g/bin"
+  cat > "$BASE/t8g/bin/git" <<SH
+#!/bin/sh
+case " \$* " in *" checkout -q -- :(literal)"*) echo "error: lab: archivo trabado" >&2; exit 1 ;; esac
+exec "$REAL_GIT" "\$@"
+SH
+  chmod +x "$BASE/t8g/bin/git"
+  SALIDA="$(PATH="$BASE/t8g/bin:$PATH" harness rollback 2>&1)"; RC=$?
+  case "$SALIDA" in *"no pude devolver al público lo que había pisado (README.md)"*"archivo trabado"*) ok "T8G rollback dice qué archivo no pudo devolver y por qué" ;; *) mal "T8G rollback no lo dice (rc $RC): $SALIDA" ;; esac
+  publica_lab "$BASE/t8g2"
+  capa_quedo
+  publica 2
+  chmod 000 "$LAB_TREE/README.md"
+  if [ -r "$LAB_TREE/README.md" ]; then echo "  — T8G sin medir: acá los permisos no quitan la lectura"
+  else
+    SALIDA="$(harness update 2>&1)"; RC=$?
+    case "$SALIDA" in *"no pude mirar si queda algo de lo que había pisado"*) ok "T8G update dice que no pudo mirar lo pisado" ;; *) mal "T8G update no lo dice (rc $RC): $SALIDA" ;; esac
+  fi
+  chmod 644 "$LAB_TREE/README.md"
+  SALIDA="$(PATH="$BASE/t8g/bin:$PATH" harness update 2>&1)"; RC=$?
+  case "$SALIDA" in *"no pude devolver al público lo que había pisado (README.md)"*"archivo trabado"*) ok "T8G update también dice qué archivo no pudo devolver" ;; *) mal "T8G update no lo dice (rc $RC): $SALIDA" ;; esac
 fi
 
 # ═══ T39L · StartupUpdate_Detached_KilledMidway_NextStartTakesOverAndUpdates_NoInteractiveLogin ══

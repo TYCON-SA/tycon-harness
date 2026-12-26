@@ -34,11 +34,10 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const SS = require('./source-signals.js');
 const { matchGlob } = require('./match-glob.js');
 const { recordado } = require('./bash-gate-decision-memo.js');
-const { slashPath } = require('./path-resolver.js');
+const { slashPath, spawnGit } = require('./path-resolver.js');
 
 const NUCLEO = 'núcleo';
 const TEXTO_MAX = 200;
@@ -415,7 +414,7 @@ function cargar({ packsDir } = {}) {
 }
 
 function gitPorDefecto(repo, args) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000, maxBuffer: SALIDA_MAX });
+  const r = spawnGit(String(repo), ['-c', 'core.quotepath=false', ...args], { timeout: 10000, maxBuffer: SALIDA_MAX });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(`git ${args[0]} en ${repo}: ${String(r.stderr || '').split('\n')[0] || `salió con ${r.status}`}`);
   return r.stdout;

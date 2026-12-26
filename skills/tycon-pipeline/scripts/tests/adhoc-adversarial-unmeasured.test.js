@@ -30,6 +30,8 @@
  *   T16 (T-1610) con el modo suspendido, el portón del carril dice que el pase no corre y el salteo no pide firma; con el
  *       pase lanzado sobre el mismo cambio, dejarlo es abandonarlo y la firma se pide igual
  *   T17 (T-1610) en un carril de varios repos, uno que pregunta o espera a la persona no deja anotar el salteo
+ *   T18 (T-2243) otra vuelta de workflow-lite del mismo pase, con el código ya arreglado y los args del lanzamiento, no
+ *       mueve el lanzamiento anotado; sin hallazgos, el anotador sigue frenando; con args de otro lanzamiento, anota
  *
  * Nunca toca la casa real: la HOME, el estado y los repos son temporales.
  *
@@ -364,6 +366,47 @@ test('T8 Guion_WorkflowLite_AnotaElLanzamiento (T-867) — la huella del resulta
   spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args', JSON.stringify(args), '--out', path.join(otraCasa, 'salida.json')],
     { cwd: dir, env: entornoDe(otraCasa, sid, { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` }), encoding: 'utf8', timeout: 60000, windowsHide: true });
   assert.equal(carrilDe(otroEstado, sid).paseLanzado, undefined);
+});
+
+// T18 JuntarDespuesDelArreglo_ConLaHuellaDelLanzamiento_NoMueveElPiso
+// 🔴 Falla con: otra vuelta de workflow-lite del mismo pase, con el código ya arreglado, que anota el lanzamiento de
+// nuevo con la huella de ahora: la hora se mueve, todas las pruebas de los cazadores quedan «de un pase anterior» y el
+// resultado dice que vieron un código que nunca vieron (T-2243). O, al revés, que con args de otro lanzamiento no se
+// anote, o que un pase sin hallazgos cuente para el código cambiado.
+test('T18 JuntarDespuesDelArreglo_ConLaHuellaDelLanzamiento_NoMueveElPiso (T-2243)', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-2243-a';
+  const state = conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const stub = path.join(home, 'stub.js');
+  fs.writeFileSync(stub, 'process.exit(1);\n');
+  const out = path.join(home, 'step-05b-adversarial.json');
+  const vuelta = (huella) => {
+    const args = { repo: dir, files: ['scripts/lib/plan-review.js'], runDir: home, model: 'sonnet', base: BASE.base, ...(huella ? { huella_del_carril: huella } : {}) };
+    spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args', JSON.stringify(args), '--out', out],
+      { cwd: dir, env: entornoDe(home, sid, { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` }), encoding: 'utf8', timeout: 60000, windowsHide: true });
+    return JSON.parse(fs.readFileSync(out, 'utf8')).huella_del_carril;
+  };
+  const h1 = vuelta(null);
+  const lanzado = carrilDe(state, sid).paseLanzado;
+  assert.equal(lanzado.huella, h1);
+  // se arregla un hallazgo y se junta otra vez con los args del lanzamiento: el pase es el mismo
+  fs.writeFileSync(path.join(dir, 'scripts', 'lib', 'plan-review.js'), 'module.exports = 2;\n');
+  assert.equal(vuelta(h1), h1, 'el resultado lleva la huella del código que vieron los cazadores');
+  assert.deepEqual(carrilDe(state, sid).paseLanzado, lanzado, 'el lanzamiento anotado no se mueve');
+  // sin hallazgos, ese pase no cuenta para el código cambiado: el anotador sigue frenando
+  const run = carpetaDelPase(LENTES_DEL_PASE);
+  const resultado = path.join(run, 'step-05b-adversarial.json');
+  fs.writeFileSync(resultado, JSON.stringify({ confirmed: [], hallazgos: 0, hallazgos_sin_veredicto: 0, detalle: [],
+    lentes: LENTES_DEL_PASE.map((k) => medida(run, k)), lentes_sin_medir: [], medido: true, huella_del_carril: h1 }));
+  const anotar = spawnSync(process.execPath, [MARKER, 'mark-adversarial-result', '0', '--adhoc', '--result', resultado],
+    { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  assert.equal(anotar.status, 2, anotar.stdout + anotar.stderr);
+  assert.match(anotar.stderr, /cambió después del pase/);
+  // gemelo: args de otro lanzamiento, como hoy, anotan el código de ahora
+  const h2 = vuelta('d'.repeat(64));
+  assert.notEqual(h2, h1);
+  assert.equal(carrilDe(state, sid).paseLanzado.huella, h2);
 });
 
 // ── T10 y T11: la hora y la huella del pase en vuelo (T-945, T-947) ─────────────────────────────────────────────────────

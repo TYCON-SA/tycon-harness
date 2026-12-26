@@ -25,7 +25,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../clean-git-env.js');
 
 const PR = require(path.join(__dirname, '..', 'pr-messages.js'));
 // el tope de todo el cierre: sin red, la puerta tarda hasta ~30 s por ficha (~45 s si el cierre falla y relee), más una
@@ -51,7 +51,8 @@ function clavesDe(linea) {
 }
 
 const gitDe = (repo, args) => {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const r = spawnGit(String(repo), args, { timeout: 'none', maxBuffer: 16 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 };
 

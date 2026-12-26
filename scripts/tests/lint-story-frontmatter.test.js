@@ -503,16 +503,24 @@ test('NaceAhora_NewStoryDuringMerge_StillStops @story-8.269 @ac-8', () => {
   assert.doesNotMatch(r.out, CAMPO_VIEJO('story-9.1-de-main.md'), 'ni se anota por el nombre viejo del pedido');
 });
 
-/** `naceAhora` en un proceso aparte, con cada llamada a git anotada (vale igual en Windows que en Linux y Mac). */
+/**
+ * `naceAhora` en un proceso aparte, con cada llamada a git anotada (vale igual en Windows que en Linux y Mac). git va
+ * por la función única, que abre cada llamada con `-C <carpeta>`: se anota lo que sigue, y `sinCarpeta` cuenta las que
+ * no la traen (tienen que ser cero).
+ */
 function naceAhoraContando(abs, storyId) {
   const programa = `
     const cp = require('child_process');
     const original = cp.execFileSync;
     const llamadas = [];
-    cp.execFileSync = (cmd, args, opts) => { if (cmd === 'git') llamadas.push(args); return original(cmd, args, opts); };
+    let sinCarpeta = 0;
+    cp.execFileSync = (cmd, args, opts) => {
+      if (cmd === 'git') { if (args[0] === '-C' && args[1]) llamadas.push(args.slice(2)); else { sinCarpeta++; llamadas.push(args); } }
+      return original(cmd, args, opts);
+    };
     const { naceAhora } = require(${JSON.stringify(FOLLOWUP_OF)});
     const nace = naceAhora(${JSON.stringify(abs)}, ${JSON.stringify(storyId)});
-    process.stdout.write(JSON.stringify({ nace, llamadas }));`;
+    process.stdout.write(JSON.stringify({ nace, llamadas, sinCarpeta }));`;
   return JSON.parse(execFileSync(process.execPath, ['-e', programa], { encoding: 'utf8' }));
 }
 
@@ -530,11 +538,13 @@ test('NaceAhora_UnreadableMergeHead_CountsAsExisting @story-8.269 @ac-9 @ac-10',
   assert.strictEqual(sinMerge.nace, true);
   assert.deepStrictEqual(sinMerge.llamadas.at(-1), ['rev-parse', '--git-path', 'MERGE_HEAD']);
   assert.strictEqual(sinMerge.llamadas.length, 7, `las seis de siempre más la de MERGE_HEAD: ${JSON.stringify(sinMerge.llamadas)}`);
+  assert.strictEqual(sinMerge.sinCarpeta, 0, 'cada llamada a git dice en qué carpeta corre');
 
   // una historia con historia en HEAD: las dos llamadas de siempre, ninguna de más
   const conHistoria = naceAhoraContando(vieja, '9.5');
   assert.strictEqual(conHistoria.nace, false);
   assert.deepStrictEqual(conHistoria.llamadas, [['rev-parse', '--verify', 'HEAD'], ['log', '-1', '--follow', '--format=%H', '--', 'story-9.4-vieja.md']]);
+  assert.strictEqual(conHistoria.sinCarpeta, 0, 'cada llamada a git dice en qué carpeta corre');
 
   // un MERGE_HEAD vacío cuenta como sin merge
   fs.writeFileSync(mergeHead, '');
@@ -560,10 +570,12 @@ function naceAhoraConGitRoto(abs, storyId, falla) {
     const cp = require('child_process');
     const original = cp.execFileSync;
     cp.execFileSync = (cmd, args, opts) => {
-      if (cmd === 'git' && ${JSON.stringify(falla)} === 'grep2' && args[0] === 'grep') {
+      // la función única abre cada llamada con «-C <carpeta>»: el subcomando va después
+      const sub = args[0] === '-C' ? args[2] : args[0];
+      if (cmd === 'git' && ${JSON.stringify(falla)} === 'grep2' && sub === 'grep') {
         const e = new Error('git grep salió 2'); e.status = 2; throw e;
       }
-      if (cmd === 'git' && ${JSON.stringify(falla)} === 'log' && args[0] === 'log') {
+      if (cmd === 'git' && ${JSON.stringify(falla)} === 'log' && sub === 'log') {
         const e = new Error('git log falló'); e.status = 128; throw e;
       }
       return original(cmd, args, opts);

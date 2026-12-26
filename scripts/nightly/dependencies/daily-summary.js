@@ -79,11 +79,12 @@
 if (require.main === module) try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { idiomaFijo, spawnGit } = require('../../lib/clean-git-env.js');
 const { proyectoDe, leerFicha, soloRepo } = require('./nightly-dependencies.js');
 const NOTIFY = require('../../lib/notify.js');
 const OPS = require('../../lib/operations-config.js');
 const ORG = require('../../lib/org-config.js');
+const { readOptions } = require('../../lib/cli-options.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
 // repos.json y summary.json viven al lado de este guion
@@ -1722,9 +1723,9 @@ function perfilDeLaNoche(a) {
     const o = RS.obtain({ nombre: r.data.profile.repo, fuente: TR.url(r.data.profile) }, a.cloneDir);
     if (!o.dir) return { archivo: null, problema: RS.clean(o.motivo) };
     // git en inglés: «no está» se reconoce por el texto del error, que git traduce
-    const env = require('../../lib/clean-git-env.js').idiomaFijo();
+    const env = idiomaFijo();
     for (const nombre of ['team-profile.json', 'perfil-equipo.json']) {
-      const g = spawnSync('git', ['-C', o.dir, 'show', `${o.ref}:${nombre}`], { encoding: 'utf8', windowsHide: true, timeout: 60000, env });
+      const g = spawnGit(o.dir, ['show', `${o.ref}:${nombre}`], { timeout: 60000, maxBuffer: 1024 * 1024, env });
       if (g.status !== 0) {
         // que el archivo no esté en main es probar el otro nombre; cualquier otra falla de git se dice como tal
         if (/does not exist|exists on disk, but not in/i.test(String(g.stderr || ''))) continue;
@@ -1746,36 +1747,18 @@ function parseArgs(argv) {
   const a = { cmd: argv[0], fuente: null, hoy: null, out: null, pending: null, config: null, resumenConfig: null,
     vigOut: null, depsOut: null, extra: null, retros: null, pruebasSinCi: null, runsReview: null, weekly: null, runs: null, operations: null, profile: null, teamRepos: null, cloneDir: null,
     siteCheck: null, siteUpdate: null, instincts: null, json: false, dryRun: false, ayuda: false, error: null };
-  const valor = (i) => { if (i >= argv.length || String(argv[i]).startsWith('--')) { a.error = `falta el valor de ${argv[i - 1]}`; return null; } return argv[i]; };
-  for (let i = 1; i < argv.length; i++) {
-    const v = argv[i];
-    if (v === '--source') a.fuente = valor(++i);
-    else if (v === '--today') a.hoy = valor(++i);
-    else if (v === '--out') a.out = valor(++i);
-    else if (v === '--pending') a.pending = valor(++i);
-    else if (v === '--config') a.config = valor(++i);
-    else if (v === '--summary-config') a.resumenConfig = valor(++i);
-    else if (v === '--watcher-out') a.vigOut = valor(++i);
-    else if (v === '--deps-out') a.depsOut = valor(++i);
-    else if (v === '--extra') a.extra = [...(a.extra || []), valor(++i)];
-    else if (v === '--retros') a.retros = valor(++i);
-    else if (v === '--tests-without-ci') a.pruebasSinCi = valor(++i);
-    else if (v === '--runs-review') a.runsReview = valor(++i);
-    else if (v === '--weekly') a.weekly = valor(++i);
-    else if (v === '--runs') a.runs = valor(++i);
-    else if (v === '--operations') a.operations = valor(++i);
-    else if (v === '--profile') a.profile = valor(++i);
-    else if (v === '--team-repos') a.teamRepos = valor(++i);
-    else if (v === '--clone-dir') a.cloneDir = valor(++i);
-    else if (v === '--site-check') a.siteCheck = valor(++i);
-    else if (v === '--site-update') a.siteUpdate = valor(++i);
-    else if (v === '--instincts') a.instincts = valor(++i);
-    else if (v === '--json') a.json = true;
-    else if (v === '--dry-run') a.dryRun = true;
-    else if (v === '-h' || v === '--help') a.ayuda = true;
-    else a.error = `opción desconocida: ${v}`;
-  }
-  return a;
+  return readOptions(argv.slice(1), a, {
+    values: {
+      '--source': 'fuente', '--today': 'hoy', '--out': 'out', '--pending': 'pending', '--config': 'config', '--summary-config': 'resumenConfig',
+      '--watcher-out': 'vigOut', '--deps-out': 'depsOut', '--extra': (v) => { a.extra = [...(a.extra || []), v]; }, '--retros': 'retros',
+      '--tests-without-ci': 'pruebasSinCi', '--runs-review': 'runsReview', '--weekly': 'weekly', '--runs': 'runs', '--operations': 'operations',
+      '--profile': 'profile', '--team-repos': 'teamRepos', '--clone-dir': 'cloneDir', '--site-check': 'siteCheck', '--site-update': 'siteUpdate',
+      '--instincts': 'instincts',
+    },
+    flags: { '--json': 'json', '--dry-run': 'dryRun', '-h': 'ayuda', '--help': 'ayuda' },
+    check: (v, k) => (v === undefined || v.startsWith('--') ? `falta el valor de ${k}` : null),
+    unknown: (k) => `opción desconocida: ${k}`,
+  });
 }
 
 function uso() {
@@ -1876,8 +1859,6 @@ function main(argv) {
 
 if (require.main === module) {
   let codigo;
-  // Los nombres viejos (subcomandos, opciones y el valor de la fuente) siguen andando hasta el retiro
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dependencies/daily-summary.js', { exitCode: 2 });
   try { codigo = main(process.argv.slice(2)); } catch (e) { console.error(`🔴 resumen-diario: error inesperado del guion: ${recortar((e && e.message) || String(e), 200)}`); codigo = 1; }
   process.exit(codigo);
 }

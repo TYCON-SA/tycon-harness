@@ -446,7 +446,7 @@ async function main(argv) {
   if (argv.includes('--input-unreadable')) return 0;   // sin saber qué se empuja, no se cuenta nada: decide el freno de publicación
   let input = '';
   try { input = fs.readFileSync(0, 'utf8'); } catch (_) { return 0; }
-  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true }).stdout;
+  const top = require('../lib/clean-git-env.js').spawnGit(null, ['rev-parse', '--show-toplevel'], { timeout: 'none' }).stdout;
   const stateDir = stateDirOf();
   const d = await decide({ remoteUrl, input, top: String(top || '').trim() || null, stateDir, maxOf: () => maxRunning({ stateDir }) });
   for (const l of d.lines) process.stderr.write(`${l}\n`);

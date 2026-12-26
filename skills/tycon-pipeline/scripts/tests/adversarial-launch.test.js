@@ -41,7 +41,15 @@ const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
 const WFLITE = path.join(SCRIPTS, 'workflow-lite.js');
 const WORKFLOW = path.join(SCRIPTS, 'adversarial-verify.workflow.js');
 const FOTO = path.join(__dirname, 'fixtures', 'deep-review-gate-snapshot.json');
-const VENTANA = path.join(SCRIPTS, 'lib', 'sliding-window.js');
+
+/** La ventana del pase: el guion corre en una caja sin `require` y no exporta nada, así que se lee su bloque entre marcas. */
+function ventanaDelGuion() {
+  const wf = fs.readFileSync(WORKFLOW, 'utf8');
+  const i = wf.indexOf('// ===== NUCLEO-VENTANA: INICIO =====');
+  const j = wf.indexOf('// ===== NUCLEO-VENTANA: FIN =====');
+  assert.ok(i >= 0 && j > i, 'el guion trae la ventana entre sus marcas');
+  return new Function(`${wf.slice(i, j)}\nreturn runWindow;`)();
+}
 
 const SID = 'sesion-propia-7190';
 const OTRA = 'sesion-ajena-71900';
@@ -371,7 +379,7 @@ function diferida() {
 }
 
 test('T8 Verifiers_SlidingWindowOfThree — nunca más de 3 vivas, y la 4ta entra cuando termina la 1ra', async () => {
-  const { runWindow } = require(VENTANA);
+  const runWindow = ventanaDelGuion();
   const reloj = [];
   let vivas = 0; let pico = 0;
   const pendientes = Array.from({ length: 7 }, () => diferida());
@@ -397,7 +405,7 @@ test('T8 Verifiers_SlidingWindowOfThree — nunca más de 3 vivas, y la 4ta entr
 });
 
 test('T9 Verifiers_OneThrows_AllClassesAttempted — una que tira no corta las demás', async () => {
-  const { runWindow } = require(VENTANA);
+  const runWindow = ventanaDelGuion();
   const intentadas = new Set();
   const tareas = Array.from({ length: 7 }, (_x, i) => async () => {
     intentadas.add(i);
@@ -610,14 +618,6 @@ if (/REFUTAR/i.test(prompt)) {
   assert.ok(Math.max(...picos) <= 3, `pico ${Math.max(...picos)}: con el corredor admitiendo 8, la ventana pone 3`);
   assert.ok(Math.max(...picos) >= 2, 'y corren en paralelo, no en serie');
   assert.strictEqual(salida.all_lenses.length, 6, 'los seis lentes del pase son los mismos');
-
-  // La ventana va copiada dentro del guion (la caja del pase no tiene `require`): las dos copias no se separan.
-  const { nucleo } = require(VENTANA);
-  const wf = fs.readFileSync(WORKFLOW, 'utf8');
-  const i = wf.indexOf('// ===== NUCLEO-VENTANA: INICIO =====');
-  const j = wf.indexOf('// ===== NUCLEO-VENTANA: FIN =====');
-  assert.ok(i >= 0 && j > i, 'el guion trae el núcleo de la ventana entre sus marcas');
-  assert.strictEqual(wf.slice(i, j).trimEnd(), nucleo(), 'las dos copias se separaron — re-sincronizá: node lib/sliding-window.js --emit-core');
 });
 
 // La pregunta «tarda 20-40 min, ¿lo corro?» salía de la duración que anunciaba la skill, y la respuesta «no» terminaba

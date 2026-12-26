@@ -46,6 +46,44 @@
           }
         },
         {
+          "id": "en-el-tope-claude-bg-desde-una-ruta-del-bash-de-git-se-niega",
+          "type": "must-block",
+          "__doc": "El mismo tope con el comando escrito desde una carpeta como la escribe el bash de Git (/c/…): se niega igual. ROJO PREVIO: un freno que sólo mira la forma nativa deja pasar en Windows la que escribe el agente.",
+          "env": { "TYCON_PROFILE": "${FIXTURE}/perfil.json", "TYCON_REPOS_ROOT": "${FIXTURE}/sin-repos" },
+          "files": { "perfil.json": "{\"coordination\":{\"max_working\":2}}" },
+          "setup": [
+            "P=1; case \"$(uname -s)\" in MINGW*|MSYS*) P=4;; esac; mkdir -p \"$SANDBOX_HOME/.claude/sessions\" &&for i in 1 2; do printf \"{\\\"pid\\\":$P,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
+          ],
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "session_id": "s-la-mia",
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_input": { "command": "cd ${FIXTURE_MSYS} && claude --bg -n otra -- hola" }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": ["2 de 2", "Sesion1", "Sesion2", "open --name"]
+          }
+        },
+        {
+          "id": "debajo-del-tope-claude-bg-desde-una-ruta-del-bash-de-git-pasa",
+          "type": "must-not-block",
+          "__doc": "El par: la misma ruta del bash de Git debajo del tope pasa. Frenar por la forma de la ruta, sin contar, sería otro freno.",
+          "env": { "TYCON_PROFILE": "${FIXTURE}/perfil.json", "TYCON_REPOS_ROOT": "${FIXTURE}/sin-repos" },
+          "files": { "perfil.json": "{\"coordination\":{\"max_working\":2}}" },
+          "setup": [
+            "P=1; case \"$(uname -s)\" in MINGW*|MSYS*) P=4;; esac; mkdir -p \"$SANDBOX_HOME/.claude/sessions\" &&printf \"{\\\"pid\\\":$P,\\\"sessionId\\\":\\\"s-1\\\",\\\"name\\\":\\\"Sesion1\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-1.json\""
+          ],
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "session_id": "s-la-mia",
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_input": { "command": "cd ${FIXTURE_MSYS} && claude --bg -n otra -- hola" }
+          }
+        },
+        {
           "id": "en-el-tope-claude-en-primer-plano-pasa",
           "type": "must-not-block",
           "__doc": "`claude -p` en primer plano no deja una sesión de fondo: en el tope, pasa. ROJO PREVIO: frenar por nombrar al programa, sin mirar si queda de fondo.",

@@ -26,7 +26,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const ARNES = path.resolve(__dirname, '..', '..');
 
@@ -47,7 +47,7 @@ function readJson(file) {
 // La carpeta principal de un repo (la de `.git`), o el motivo por el que no se pudo saber.
 function mainFolder(dir) {
   if (!fs.existsSync(dir)) return { problem: 'no existe' };
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', windowsHide: true });
+  const r = spawnGit(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 'none' });
   if (r.error || r.status !== 0) return { problem: 'no es un repo de git' };
   const common = r.stdout.trim();
   if (path.basename(common) !== '.git') return { problem: 'es un repo sin carpeta de trabajo' };
@@ -201,7 +201,7 @@ function coordinatorItems({ cfg, home, arnes, platform }) {
   const relay = cfg.valores && cfg.valores.approvals && cfg.valores.approvals.relay_session;
   // sin approvals.relay_session la coordinadora no firma y confirm-designation se niega: no hay nada que confirmar
   if (!(typeof relay === 'string' && relay.trim())) return [];
-  const ds = require(path.join(__dirname, '..', 'lib', 'delegated-signing.js'));
+  const ds = require(path.join(__dirname, '..', 'lib', 'who-signs.js')).delegacion;
   let r;
   try { r = ds.confirmedDesignation(ds.accountPaths(home), { clave: relay }); } catch (e) {
     return [{ ok: null, text: `no pude saber si la coordinadora está confirmada (${e.message})` }];

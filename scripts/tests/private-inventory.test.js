@@ -295,29 +295,35 @@ test('T3 @fila-269 CheckInventory_ReadsTheTreeOnce — las llamadas a git no cre
 // para no esperarlo entero: sin tope, la prueba falla ahí mismo. No hay una carrera contra el reloj (T-1652): con un
 // tope medido al principio, la máquina cargada cortaba en un git de antes, o el git colgado terminaba antes que el tope.
 const PASOS_GIT = ['cat-file -e', 'rev-parse', 'log', 'show', 'write-tree', 'read-tree', 'ls-tree', 'cat-file blob', 'hash-object', 'update-index', 'commit-tree'];
+// El tope de la comparación en la prueba: menos que el tope propio de la función única de git (2 minutos), para que un git
+// que no recibe lo que queda del tope de la comparación, y corre con el de la función, se vea acá.
+const TOPE_DE_LA_PRUEBA_MS = 100000;
 
-/** La comparación con un git que se cuelga en `cual.paso`: otra copia del módulo, que lanza sus procesos por acá. */
-function inventarioQueCuelga(cual) {
+/**
+ * Corre `fn` con un git que se cuelga en `cual.paso`. La comparación lanza git por la función única de git, que pide
+ * `spawnSync` de child_process en cada llamada: se cambia mientras corre `fn`, no al cargar el módulo. Cada git que pasa
+ * se anota en `cual.vistos`, y el que corre sin el tope de la comparación, en `cual.sinTope`: anotado y no tirado, porque
+ * la función única ataja lo que tira el lanzador y lo devuelve como un git que no corrió.
+ */
+function conGitQueCuelga(cual, fn) {
   const cp = require('child_process');
   const real = cp.spawnSync;
-  const ruta = require.resolve(path.join(RAIZ, 'scripts', 'lib', 'private-inventory.js'));
-  const deSiempre = require.cache[ruta];
   cp.spawnSync = (cmd, args, opts) => {
     if (cmd !== 'git') return real(cmd, args, opts);
     let i = 0;
     while (args[i] === '-C' || args[i] === '-c') i += 2;
     const paso = args[i] === 'cat-file' ? `cat-file ${args[i + 1]}` : args[i];
-    assert.ok(opts.timeout > 0 && opts.timeout <= PI.DEFAULT_TIMEOUT_MS, `git ${paso} corre sin tope de tiempo (${opts.timeout})`);
+    cual.vistos += 1;
+    const tope = opts && opts.timeout;
+    if (!(tope > 0 && tope <= TOPE_DE_LA_PRUEBA_MS)) cual.sinTope.push(`git ${paso} (${tope})`);
     if (paso !== cual.paso) return real(cmd, args, opts);
     cual.veces += 1;
-    return real(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { ...opts, timeout: Math.min(opts.timeout, 50) });
+    return real(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { ...opts, timeout: Math.min(tope > 0 ? tope : 50, 50) });
   };
   try {
-    delete require.cache[ruta];
-    return require(ruta);
+    return fn();
   } finally {
     cp.spawnSync = real;
-    require.cache[ruta] = deSiempre;
   }
 }
 
@@ -326,13 +332,16 @@ test('T4 T-1585 PrivateInventory_EveryGitHasTheCap — un git colgado en cualqui
   put(pub, '.githooks/pre-commit-checks', `${HOOK_CON}# otra línea\n`);
   git(pub, 'add', '-A');
   const priv = privado(HOOK_CON);
-  const cual = { paso: null, veces: 0 };
-  const inventario = inventarioQueCuelga(cual);
-  const entera = inventario.comparar({ repo: pub, privado: priv, env: ENV });
+  const env = { ...ENV, TYCON_PRIVATE_INVENTORY_TIMEOUT_MS: String(TOPE_DE_LA_PRUEBA_MS) };
+  const cual = { paso: null, veces: 0, vistos: 0, sinTope: [] };
+  const entera = conGitQueCuelga(cual, () => PI.comparar({ repo: pub, privado: priv, env }));
   assert.strictEqual(entera.estado, 'cuadra', `sin colgar ninguno, la comparación anda: ${JSON.stringify(entera)}`);
+  assert.ok(cual.vistos >= PASOS_GIT.length, `la prueba vio ${cual.vistos} git: ya no pasan por donde se cuelgan`);
+  assert.deepStrictEqual(cual.sinTope, [], 'cada git corre con lo que queda del tope de la comparación');
   for (const paso of PASOS_GIT) {
     Object.assign(cual, { paso, veces: 0 });
-    const r = inventario.comparar({ repo: pub, privado: priv, env: ENV });
+    const r = conGitQueCuelga(cual, () => PI.comparar({ repo: pub, privado: priv, env }));
+    assert.deepStrictEqual(cual.sinTope, [], `${paso}: cada git corre con lo que queda del tope de la comparación`);
     assert.strictEqual(cual.veces, 1, `${paso}: la comparación no llegó a ese paso, o siguió después del corte`);
     assert.strictEqual(r.estado, 'cortado', `${paso}: ${JSON.stringify(r)}`);
     assert.match(r.motivo, new RegExp(`git ${paso.split(' ')[0]} cortado`), paso);

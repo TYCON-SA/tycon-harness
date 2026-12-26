@@ -1410,3 +1410,65 @@ test('T2047 PrKeeper_WhyFails_BehindStillBringsMain @T-2047 — sin poder leer p
   assert.strictEqual(llamadas.filter((l) => l.startsWith('update')).length, 1, llamadas.join('\n'));
   assert.ok(!llamadas.some((l) => l.startsWith('rerun')), 'sin saber por qué, no relanza');
 });
+
+// 🔴 mutación: que el traspaso borre de sent.json lo ya avisado (la vuelta en curso lo vuelve a escribir con lo que leyó
+// al empezar, y el rojo del traspasado no se avisa más).
+test('PrKeeper_HandoffDuringALap_TheRedIsNoticedAgain — el traspaso cae en medio de una vuelta: lo ya avisado sale de nuevo, una sola vez y con el traspaso', async () => {
+  const w = mundo();
+  cuidadorVivo(w);
+  const choca = [pr(7, { mergeState: 'conflict' })];
+  const vuelta = (refresh = conFoto(w, choca)) => pasar({ home: w.home, tree: w.tree, refresh, readOne: sinLeer, ramaDe: () => 'wt/7' });
+  await vuelta();
+  assert.strictEqual(K.takeNotices({ home: w.home }).length, 1);
+  await vuelta(async () => {
+    await conFoto(w, choca)();
+    const t = await K.handoff({ home: w.home, arbol: w.tree, maquina: () => ({ otra: false }), leer: leido(), folder: tmp('prk-copia-'), session: 'Ana', repo: REPO, number: 7 });
+    assert.strictEqual(t.code, 0, t.text);
+  });
+  await vuelta();
+  await vuelta();
+  const avisos = K.takeNotices({ home: w.home });
+  assert.strictEqual(avisos.length, 1, avisos.join('\n'));
+  assert.match(avisos[0], /^pedido 7 .*lo traspasó Ana/);
+});
+
+// 🔴 mutación: anotar en el traspaso la hora en que empezó deja sin repetir lo que avisó una vuelta mientras se leía el pedido.
+test('PrKeeper_LapDuringTheHandoff_TheRedIsNoticedAgain — una vuelta entera cae mientras el traspaso lee el pedido: su aviso sale de nuevo con el traspaso', async () => {
+  const w = mundo();
+  cuidadorVivo(w);
+  const vuelta = () => pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(7, { mergeState: 'conflict' })]), readOne: sinLeer, ramaDe: () => 'wt/7' });
+  const leer = async (...a) => { await new Promise((r) => { setTimeout(r, 5); }); await vuelta(); return leido()(...a); };
+  const t = await K.handoff({ home: w.home, arbol: w.tree, maquina: () => ({ otra: false }), leer, folder: tmp('prk-copia-'), session: 'Ana', repo: REPO, number: 7 });
+  assert.strictEqual(t.code, 0, t.text);
+  assert.doesNotMatch(K.takeNotices({ home: w.home }).join('\n'), /lo traspasó/);
+  await vuelta();
+  await vuelta();
+  const avisos = K.takeNotices({ home: w.home });
+  assert.strictEqual(avisos.length, 1, avisos.join('\n'));
+  assert.match(avisos[0], /^pedido 7 .*lo traspasó Ana/);
+});
+
+// 🔴 mutación: esperar a ver la CI corriendo entre las dos vueltas calla el rojo que volvió antes de la siguiente.
+test('PrKeeper_RerunFailsBeforeTheNextLap_Notices — lo relanzado vuelve a fallar entre dos vueltas: se avisa una vez', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba({ update: YA_AL_DIA });
+  const vuelta = () => pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(43, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  await vuelta();
+  assert.match(K.takeNotices({ home: w.home })[0], /relancé lo que falló/);
+  await vuelta();
+  await vuelta();
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('rerun')).length, 1, 'una vez por punta');
+  const avisos = K.takeNotices({ home: w.home });
+  assert.strictEqual(avisos.length, 1, avisos.join('\n'));
+  assert.match(avisos[0], /volvió a salir en rojo después de relanzarlo: no es azar, miralo/);
+});
+
+// 🔴 mutación: contar como relanzado lo que la plataforma no dejó relanzar dice «volvió a salir en rojo» de algo que no corrió.
+test('PrKeeper_RerunRefused_NeverSaysItCameBackRed — lo que no se pudo relanzar no «volvió a salir en rojo»', async () => {
+  const w = mundo();
+  const { ops } = opsDePrueba({ update: YA_AL_DIA, rerun: { ok: false, reason: 'red', detail: 'ECONNRESET' } });
+  for (let i = 0; i < 2; i++) await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(44, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  const avisos = K.takeNotices({ home: w.home });
+  assert.strictEqual(avisos.length, 1, avisos.join('\n'));
+  assert.match(avisos[0], /no pude relanzarlo \(ECONNRESET\)/);
+});

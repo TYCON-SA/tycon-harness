@@ -7,7 +7,7 @@
  *   T1 · el programa corre con Node ≥ 20 y, con uno más viejo, imprime UNA línea y sale 2 antes de cargar nada; un
  *        subcomando o una opción desconocidos salen 2 con la lista; `--help` sale 0; nombres en inglés y sin nombres
  *        reales (los dos frenos del pre-commit, `spanish-names.js` y `new-names.js`, en 0 sobre `scripts/setup/`).
- *        La tabla por nombre (`layer`, `migrate`, `install --harness-clone`), la ruta del lugar
+ *        La tabla por nombre (`migrate`; sin `layer`, que ya no existe), la ruta del lugar
  *        sólo en place.js y en lo declarado, y el default de `paths.tree` sin el nombre del lugar.
  *   T2 · el estado se escribe atómico y bajo candado (dos escritores a la vez, ninguna escritura perdida); un archivo
  *        ilegible, un `schema` mayor o un `tree` que no existe hacen salir 2 a todo comando salvo `doctor` (rojo),
@@ -177,14 +177,12 @@ test('8.16 · T1 · install sólo acepta las opciones de la tanda mergeada: las 
 });
 
 // ─── T1 · la tabla de subcomandos ───────────────────────────────────────────────────────────────────────────────────────
-// La tabla de subcomandos está cerrada y se mira POR NOMBRE (nunca por cuántos hay): incluye `layer` y
-// `install --harness-clone`, y `migrate` con su código. Nombres en
-// inglés y sin nombres reales (los dos frenos sobre la rama). La ruta del lugar (la categoría (a) de harness-place.test.js, con los dos
+// La tabla de subcomandos está cerrada y se mira POR NOMBRE (nunca por cuántos hay): `migrate` con su código, y sin
+// `layer`, el comando de la capa interna que ya no existe. Nombres en inglés y sin nombres reales (los dos frenos sobre la rama). La ruta del lugar (la categoría (a) de harness-place.test.js, con los dos
 // nombres) sólo en place.js y en lo declarado en harness-place-names.json; el default de `paths.tree` sin el nombre del
 // lugar. Los nombres salen de place.js: escribirlos acá sería otra copia.
 const PLACE = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'place.js'));
 const PLACE_LIST = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'tests', 'fixtures', 'harness-place-names.json'), 'utf8'));
-const LAYER_OPTS = ['--check', '--list', '--json', '--public', '--harness-clone'];
 // los subcomandos anunciados que todavía NO están: quien los trae los saca de acá.
 // `migrate` se exige, con --to-home (MIGRATE_OPTS)
 const LATER_SUBCOMMANDS = [];
@@ -201,9 +199,7 @@ function helpTable(helpOut) {
 /** Lo que la tabla no cumple, por nombre. */
 function tableProblems(t) {
   const p = [];
-  if (!t.layer) p.push('falta layer');
-  else for (const o of LAYER_OPTS) if (!t.layer.includes(o)) p.push(`layer sin ${o}`);
-  if (!t.install || !t.install.includes('--harness-clone')) p.push('install sin --harness-clone');
+  if (t.layer) p.push('layer está y ya no existe');
   if (!t.migrate) p.push('falta migrate');
   else for (const o of MIGRATE_OPTS) if (!t.migrate.includes(o)) p.push(`migrate sin ${o}`);
   for (const s of LATER_SUBCOMMANDS) if (t[s]) p.push(`${s} está y es de una tanda posterior`);
@@ -279,32 +275,30 @@ test('8.23 C · AC 1 Harness_Cli_ToolOption_OnlyInstallAndUninstall_NeedsAValue_
   assert.match(none.all, /nada que quitar/);
 });
 
-test('T1 Harness_Cli_LayerAndHarnessClone_ClosedTableByName_EnglishNames_NoRealNames_PlacePathOnlyInPlaceJs', () => {
-  // --help: layer con sus opciones e install con --harness-clone, comparados por nombre
+test('T1 Harness_Cli_ClosedTableByName_EnglishNames_NoRealNames_PlacePathOnlyInPlaceJs', () => {
+  // --help: comparado por nombre
   const help = run(['--help']);
   assert.strictEqual(help.rc, 0, `rc ${help.rc}: ${help.all}`);
   assert.deepStrictEqual(tableProblems(helpTable(help.out)), [], `la tabla de --help no es la de la tanda A:\n${help.out}`);
-  // la comparación no es de mentira: una tabla sin migrate (o con otro migrate), sin layer, o sin --harness-clone, frena
-  const fake = (install, extra, migrate = `  migrate ${MIGRATE_OPTS.join(' <valor> ')}\n`) => helpTable(`  install ${install}\n      la ayuda\n  layer ${LAYER_OPTS.join(' ')}\n${migrate}${extra}`);
-  assert.deepStrictEqual(tableProblems(fake('--channel <valor> --harness-clone <valor>', '')), []);
-  assert.deepStrictEqual(tableProblems(fake('--channel <valor> --harness-clone <valor>', '', '  migrate --to <valor>\n')), ['migrate sin --to-home', 'migrate sin --dry-run', 'migrate sin --repo']);
-  assert.deepStrictEqual(tableProblems(fake('--channel <valor> --harness-clone <valor>', '', '')), ['falta migrate']);
-  assert.deepStrictEqual(tableProblems(helpTable('  install --harness-clone <valor>\n')), ['falta layer', 'falta migrate']);
-  assert.deepStrictEqual(tableProblems(fake('--channel <valor>', '')), ['install sin --harness-clone']);
+  // la comparación no es de mentira: una tabla sin migrate, con otro migrate, o con layer, frena
+  const good = `  migrate ${MIGRATE_OPTS.join(' <valor> ')}\n`;
+  assert.deepStrictEqual(tableProblems(helpTable(good)), []);
+  assert.deepStrictEqual(tableProblems(helpTable('  migrate --to <valor>\n')), ['migrate sin --to-home', 'migrate sin --dry-run', 'migrate sin --repo']);
+  assert.deepStrictEqual(tableProblems(helpTable('')), ['falta migrate']);
+  assert.deepStrictEqual(tableProblems(helpTable(`${good}  layer --check\n`)), ['layer está y ya no existe']);
   // migrate sin --to-home: 2 y lo dice (la única mudanza que existe es del clon a ~/.tycon)
   const noTo = run(['migrate']);
   assert.strictEqual(noTo.rc, 2, `migrate sin --to-home: rc ${noTo.rc}: ${noTo.all}`);
   assert.match(noTo.all, /--to-home/);
-  // layer con una opción que no existe: 2 con la lista de las suyas
-  const bad = run(['layer', '--no-such-option']);
-  assert.strictEqual(bad.rc, 2, `rc ${bad.rc}: ${bad.all}`);
-  assert.ok(/opción desconocida/.test(bad.all), `no dice que la opción no existe: ${bad.all}`);
-  for (const o of LAYER_OPTS) assert.ok(bad.all.includes(o), `layer con una opción desconocida no nombra ${o}: ${bad.all}`);
-  // migrate todavía no es un subcomando: 2 con la lista, y la lista nombra layer
+  // layer: 2, como cualquier subcomando que no existe
+  const gone = run(['layer', '--check']);
+  assert.strictEqual(gone.rc, 2, `rc ${gone.rc}: ${gone.all}`);
+  assert.match(gone.all, /subcomando desconocido/);
+  // los que todavía no están: 2 con la lista
   for (const s of LATER_SUBCOMMANDS) {
     const r = run([s]);
     assert.strictEqual(r.rc, 2, `${s}: rc ${r.rc}: ${r.all}`);
-    assert.ok(/subcomando desconocido/.test(r.all) && /\blayer\b/.test(r.all), `${s} no sale con la lista: ${r.all}`);
+    assert.ok(/subcomando desconocido/.test(r.all) && /\bmigrate\b/.test(r.all), `${s} no sale con la lista: ${r.all}`);
   }
 
   // el default de paths.tree es la carpeta del mecanismo, sin el nombre del lugar (ni el nuevo ni el viejo)
@@ -883,6 +877,116 @@ test('T8 BootstrapLock_SameRuleAsLockJs @story-8.223 @ac-1 @ac-2 @ac-3 @ac-4 @ac
   assert.match(logOf(home), /el candado era del pid 2147483646, que ya no existe: lo piso/);
   boot.releaseLock(dead);
   assert.ok(!fs.existsSync(p.lockDir), 'el lanzador no soltó su propio candado');
+});
+
+test('T8c BootstrapLock_UsesLockJsMkdir_RetriesWindowsEperm @T-2237 — con lock.js al lado, el lanzador toma el candado con su mkdir, que reintenta el EPERM pasajero de Windows', () => {
+  const lock = mod('lock');
+  const home = casa('t8c-2237');
+  const boot = bootstrapFor(home);
+  const choice = boot.lockMkdir();
+  assert.strictEqual(choice.from, 'lock.js', `el lanzador no usa el mkdir de lock.js: ${choice.from}`);
+  assert.strictEqual(choice.fn, lock.mkdirExclusive, 'el lanzador usa otra función, no la de lock.js');
+  const lockDir = mod('state').paths(home).lockDir;
+  const saved = { ...lock.forTests };
+  let epermLeft = 2;
+  try {
+    lock.forTests.platform = () => 'win32';
+    lock.forTests.nap = () => {};
+    lock.forTests.mkdir = (p) => {
+      if (p === lockDir && epermLeft > 0) { epermLeft -= 1; throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); }
+      return fs.mkdirSync(p);
+    };
+    const r = boot.acquireLock();
+    assert.strictEqual(r.ok, true, `el lanzador no reintentó el EPERM: ${JSON.stringify(r)}`);
+    assert.strictEqual(epermLeft, 0, 'el mkdir de lock.js no pasó por los dos EPERM');
+    boot.releaseLock(r);
+  } finally { Object.assign(lock.forTests, saved); }
+  assert.ok(!fs.existsSync(lockDir), 'el lanzador no soltó su candado');
+});
+
+/**
+ * El lanzador como copia fija en el estado de siempre (<home>/.claude/.tycon-pipeline/harness/bootstrap.js), con lo que
+ * diga `program` en program/harness/ (nombre → texto), cargado con HOME en `home`.
+ */
+function fixedBootstrapFor(home, program) {
+  const fixedDir = path.join(home, '.claude', '.tycon-pipeline', 'harness');
+  fs.mkdirSync(path.join(fixedDir, 'program', 'harness'), { recursive: true });
+  const file = path.join(fixedDir, 'bootstrap.js');
+  fs.copyFileSync(path.join(MODULES, 'bootstrap.js'), file);
+  for (const [name, text] of Object.entries(program)) fs.writeFileSync(path.join(fixedDir, 'program', 'harness', name), text);
+  const restoreHome = ponerCarpetaPersonal(home);
+  const savedTyconHome = process.env.TYCON_HOME; delete process.env.TYCON_HOME;
+  try { return { boot: require(file), programDir: path.join(fixedDir, 'program', 'harness') }; } finally {
+    restoreHome();
+    if (savedTyconHome === undefined) delete process.env.TYCON_HOME; else process.env.TYCON_HOME = savedTyconHome;
+  }
+}
+const epermError = () => Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+
+test('T8d BootstrapLock_FixedCopy_UsesProgramLockJs @T-2237 — en la copia fija, el lanzador usa el mkdir del lock.js de program/harness y reintenta el EPERM', () => {
+  const home = casa('t8d-2237');
+  const program = {};
+  for (const name of ['tycon-home.js', 'state.js', 'lock.js']) program[name] = fs.readFileSync(path.join(MODULES, name), 'utf8');
+  const { boot, programDir } = fixedBootstrapFor(home, program);
+  const fixedLock = require(path.join(programDir, 'lock.js'));
+  // otro lock.js al lado del lanzador: manda el del programa, como con tycon-home.js
+  fs.writeFileSync(path.join(programDir, '..', '..', 'lock.js'), 'module.exports = { mkdirExclusive() { return true; } };\n');
+  const choice = boot.lockMkdir();
+  assert.strictEqual(choice.from, 'lock.js', `el lanzador de la copia fija no usa el mkdir de lock.js: ${choice.from}`);
+  assert.strictEqual(choice.fn, fixedLock.mkdirExclusive, 'el lanzador de la copia fija no usa el lock.js de su programa');
+  const saved = { ...fixedLock.forTests };
+  let epermLeft = 2;
+  let r;
+  try {
+    fixedLock.forTests.platform = () => 'win32';
+    fixedLock.forTests.nap = () => {};
+    fixedLock.forTests.mkdir = (p) => {
+      if (path.basename(p) === 'harness.lock' && epermLeft > 0) { epermLeft -= 1; throw epermError(); }
+      return fs.mkdirSync(p);
+    };
+    r = boot.acquireLock();
+  } finally { Object.assign(fixedLock.forTests, saved); }
+  assert.strictEqual(r.ok, true, `el lanzador de la copia fija no reintentó el EPERM: ${JSON.stringify(r)}`);
+  assert.strictEqual(epermLeft, 0, 'el mkdir de lock.js no pasó por los dos EPERM');
+  boot.releaseLock(r);
+});
+
+test('T8e BootstrapLock_WithoutUsableLockJs_OwnMkdirNoRetry @T-2237 — sin lock.js, con uno viejo sin la función o con uno roto: el mkdir propio, y un EPERM no se reintenta', () => {
+  for (const [name, program] of [['sin-lock', {}], ['lock-viejo', { 'lock.js': 'module.exports = { acquire() {} };\n' }], ['lock-roto', { 'lock.js': 'throw new Error("roto");\n' }]]) {
+    const { boot, programDir } = fixedBootstrapFor(casa(`t8e-2237-${name}`), program);
+    assert.strictEqual(boot.lockMkdir().from, 'propia', `${name}: el lanzador no usó su mkdir propio`);
+    // un lock.js del programa que está y no sirve queda en el registro de arranque; sin lock.js no hay nada que decir
+    let startupLog = '';
+    try { startupLog = fs.readFileSync(path.join(programDir, '..', '..', 'startup.log'), 'utf8'); } catch (_) { startupLog = ''; }
+    if (name === 'sin-lock') assert.doesNotMatch(startupLog, /lock\.js/, `${name}: el registro nombra un lock.js que no está`);
+    else assert.match(startupLog, /el lock\.js de la copia fija del programa no sirve \((no trae mkdirExclusive|roto)\): el candado se toma con el mkdir propio, sin reintento/, `${name}: el registro no lo dice: ${startupLog}`);
+    const realMkdir = fs.mkdirSync;
+    let eperms = 0;
+    let r;
+    try {
+      fs.mkdirSync = function mkdirWithEperm(p, ...rest) {
+        if (path.basename(p) === 'harness.lock') { eperms += 1; throw epermError(); }
+        return realMkdir.call(fs, p, ...rest);
+      };
+      r = boot.acquireLock();
+    } finally { fs.mkdirSync = realMkdir; }
+    assert.strictEqual(r.ok, false, `${name}: tomó el candado con el EPERM: ${JSON.stringify(r)}`);
+    assert.match(r.reason, /no pude tomar harness\.lock: EPERM/, `${name}: ${JSON.stringify(r)}`);
+    assert.strictEqual(eperms, 1, `${name}: el mkdir propio reintentó el EPERM (${eperms} intentos)`);
+  }
+  // el del programa roto, con un mensaje de varios renglones, y uno que sirve al lado: se usa el de al lado, y el
+  // registro lo dice en un solo renglón
+  const { boot, programDir } = fixedBootstrapFor(casa('t8e-2237-lado'), { 'lock.js': 'throw new Error("roto\\nsegundo renglón");\n' });
+  fs.writeFileSync(path.join(programDir, '..', '..', 'lock.js'), 'module.exports = { mkdirExclusive() { return true; } };\n');
+  assert.strictEqual(boot.lockMkdir().from, 'lock.js', 'con el del programa roto, el lanzador no usó el lock.js de al lado');
+  const startupLog = fs.readFileSync(path.join(programDir, '..', '..', 'startup.log'), 'utf8');
+  assert.match(startupLog, /no sirve \(roto\): el candado se toma con el lock\.js de al lado\n/, `el registro no lo dice en un renglón: ${startupLog}`);
+  assert.doesNotMatch(startupLog, /segundo renglón/, 'el registro copió el error entero');
+  // un mensaje que arranca con un salto de renglón: el motivo es el primer renglón con letras, no queda vacío
+  const salto = fixedBootstrapFor(casa('t8e-2237-salto'), { 'lock.js': 'throw new Error("\\nroto abajo");\n' });
+  assert.strictEqual(salto.boot.lockMkdir().from, 'propia');
+  const saltoLog = fs.readFileSync(path.join(salto.programDir, '..', '..', 'startup.log'), 'utf8');
+  assert.match(saltoLog, /no sirve \(roto abajo\): el candado se toma con el mkdir propio/, `el motivo quedó vacío: ${saltoLog}`);
 });
 
 test('T10 Lock_DisplacedOwner_ReleaseKeepsNewLock_WriteAborts @story-8.223 @ac-4 — el desplazado no suelta el candado del nuevo', () => {
@@ -2108,16 +2212,11 @@ test('T31·módulo · version-order: compara por partes numéricas (.10 > .9); l
   }
   assert.strictEqual(VO.isOrdered('2026.09.30.1'), true);
   assert.strictEqual(VO.isOrdered('2026.09.30+abc1234'), false);
-  // la forma es la MISMA que estampa la publicación (`VERSION_SHAPE` de scripts/publishing/export.js, copiada: este
-  // módulo corre desde la copia fija y no puede requerir nada de afuera de su carpeta): mes 01-12, día 01-31, N desde 1
-  // sin ceros adelante. 🔴 Con una expresión más laxa (`\d{2}` y `\d+`) estos cuatro se ordenarían.
+  // la forma del número publicado: mes 01-12, día 01-31, N desde 1 sin ceros adelante. 🔴 Con una expresión más laxa
+  // (`\d{2}` y `\d+`) estos cuatro se ordenarían.
   for (const bad of ['2026.13.01.1', '2026.10.00.1', '2026.10.03.0', '2026.10.03.01', '2026.00.10.1', '2026.10.32.1']) {
     assert.strictEqual(VO.parse(bad), null, `«${bad}» no es un número que la publicación estampe`);
   }
-  const exportJs = fs.readFileSync(path.join(RAIZ, 'scripts', 'publishing', 'export.js'), 'utf8');
-  const shape = /const VERSION_SHAPE = (\/.+\/);/.exec(exportJs);
-  assert.ok(shape, 'export.js ya no declara VERSION_SHAPE como una expresión en una línea');
-  assert.strictEqual(String(VO.PUBLISHED), shape[1], 'version-order.js y export.js tienen que aceptar la misma forma de número');
 });
 
 // 🔴 Sin esto: `sources.remoteIdentity` no existe (TypeError: … is not a function) e `isPublicRemote` leería
@@ -3591,12 +3690,10 @@ test('8.13.1 · T2 · un estado de la 8.13 sin source se lee como internal sin c
 
 test('8.13.1 · T2 · defaults trae source, layer, migration y migration_hold; las dos fuentes (harness árbol, internal capa) se escriben y se leen tal cual', () => {
   const state = mod('state');
-  const sources = mod('sources');
   assert.strictEqual(state.SCHEMA, 1, 'sigue schema 1');
-  assert.deepStrictEqual([state.TREE_SOURCE, state.LAYER_SOURCE], ['harness', 'internal']);
+  assert.strictEqual(state.TREE_SOURCE, 'harness');
   // `release`: la versión bajada como archivos, al lado del clon y la capa
   assert.deepStrictEqual([state.SOURCE_VALUES, state.KINDS], [['internal', 'public'], ['tree', 'layer', 'release']]);
-  assert.strictEqual(sources.previousRef(state.LAYER_SOURCE), 'refs/tycon/previous/internal', 'la ref de vuelta de la capa');
 
   const home = casa('t2-8131-new');
   const tree = path.join(home, 'tree'); fs.mkdirSync(tree, { recursive: true });

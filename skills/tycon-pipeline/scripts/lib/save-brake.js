@@ -48,7 +48,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const SO = () => require('./save-ok.js');
 
@@ -723,7 +722,7 @@ let deLaVersion = null;
 function esDeGit(sub) {
   if (GIT_PROPIOS.has(sub)) return true;
   if (deLaVersion === null) {
-    const r = spawnSync('git', ['--list-cmds=builtins,main'], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+    const r = require('./path-resolver.js').spawnGit(null, ['--list-cmds=builtins,main'], { env: ambienteGit(), timeout: 5000 });
     deLaVersion = new Set(r.status === 0 ? String(r.stdout).split('\n').map((s) => s.trim()).filter(Boolean) : []);
   }
   return deLaVersion.has(sub);
@@ -816,7 +815,7 @@ function arbolDeLaCarpetaDeGit(g) {
 
 // el alias de git `nombre` en el repo de `dir`, o null si no hay (git sale 1); cualquier otra salida tira
 function aliasDelRepo(dir, nombre) {
-  const r = spawnSync('git', ['-C', dir, 'config', '--get', `alias.${nombre}`], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+  const r = askGit(dir, ['config', '--get', `alias.${nombre}`], 5000);
   if (r.status === 0) return String(r.stdout).trim();
   if (r.status === 1) return null;
   throw new Error('no pude buscar el alias');
@@ -860,7 +859,7 @@ function palabrasDePedido() {
 const diceGuardar = (fija) => { const deLosPedidos = palabrasDePedido(); return (w) => fija.has(w) || deLosPedidos.has(w); };
 
 // ¿Las palabras de un programa que no es git nombran un git o un pedido que guarda (`watch git commit`, `find -exec git
-// push`, `node -e "…execSync('git push')"`)? Se parten también los textos entre comillas. Sin la lista de los
+// push`, un `git push` adentro de un `node -e`)? Se parten también los textos entre comillas. Sin la lista de los
 // conectores, cualquier `pr` puede ser un pedido.
 function nombraUnGuardado(ps) {
   const ws = ps.flatMap((w) => w.split(/[\s'"`();|&=,{}[\]<>]+/)).filter(Boolean).map(normal);
@@ -1313,7 +1312,9 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
         const crea = !/(^|\s)merge$/.test(p.forma);
         const auto = crea ? autoCompletarDe(ps, cmd, plataforma.autos.filter((x) => x.command === p.forma)) : null;
         const opcionBorrador = draft && draft.options && draft.options[0] ? draft.options[0].name : null;
-        guardar({ tipo: 'pr', forma: p.forma, dir: ctx.dirs[0], palabras: args, ...(claro ? { borrador: true } : {}), ...(dudoso ? { borradorDudoso: dudoso } : {}),
+        // con la duda «opaca», la letra de los archivos de argumentos, para nombrar la palabra en la pista (`pistaDelBorrador`)
+        const letra = dudoso === 'opaca' && draft.argumentFiles ? { letraDeArchivo: draft.argumentFiles } : {};
+        guardar({ tipo: 'pr', forma: p.forma, dir: ctx.dirs[0], palabras: args, ...(claro ? { borrador: true } : {}), ...(dudoso ? { borradorDudoso: dudoso, ...letra } : {}),
           ...(crea ? { crea: true } : {}), ...(auto ? { autoCompletar: true } : {}), ...(opcionBorrador ? { opcionBorrador } : {}) });
         return;
       }
@@ -1476,13 +1477,17 @@ function ambienteGit() {
     return { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
   }
 }
+// Sin carpeta (`dir` undefined) git falla, como con una que no existe: nunca contesta por la carpeta de este proceso.
+function askGit(dir, args, timeout = 'none') {
+  return require('./path-resolver.js').spawnGit(String(dir), args, { env: ambienteGit(), timeout, maxBuffer: 1024 * 1024 });
+}
 function gitEn(dir, args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, env: ambienteGit(), encoding: 'utf8' });
+  const r = askGit(dir, args);
   return r.status === 0 ? String(r.stdout || '').trim() : null;
 }
 // Una clave de la configuración de git: su valor, null si no está (salida 1) o undefined si git no pudo decirlo.
 function configDe(dir, args) {
-  const r = spawnSync('git', ['-C', dir, 'config', ...args], { windowsHide: true, env: ambienteGit(), encoding: 'utf8' });
+  const r = askGit(dir, ['config', ...args]);
   if (r.status === 0) return String(r.stdout || '').trim();
   return r.status === 1 ? null : undefined;
 }
@@ -1589,6 +1594,19 @@ const PISTA_BORRADOR = {
   posicion: '   Si es un borrador, escribí su opción justo después del comando, antes de las otras: detrás de otra opción puede ser su valor y no se lee como borrador.',
   opaca: '   Si es un borrador, escribí el comando entero, sin variables, sustituciones ni archivos de argumentos: lo que traen puede ser otra opción que lo publica.',
 };
+// La pista del pedido `c` cuya opción del borrador no se leyó con certeza: con la duda «opaca», nombra la primera palabra
+// que no se ve entera y por qué, en un renglón, y cómo escribirlo. La palabra va cortada y sin saltos de línea.
+function pistaDelBorrador(c) {
+  if (c.borradorDudoso !== 'opaca') return PISTA_BORRADOR[c.borradorDudoso] || PISTA_BORRADOR.posicion;
+  const palabra = (c.palabras || []).find((w) => palabraOpaca(w, c.letraDeArchivo));
+  if (!palabra) return PISTA_BORRADOR.opaca;
+  const corta = String(palabra).replace(/\s+/g, ' ');
+  const vista = corta.length > 40 ? `${corta.slice(0, 39)}…` : corta;
+  const porArchivo = !!c.letraDeArchivo && String(palabra).startsWith(c.letraDeArchivo);
+  const porQue = porArchivo ? `el programa la cambia por lo que trae ese archivo antes de leer sus opciones: escribí el texto a la vista, sin ${c.letraDeArchivo}`
+    : 'trae $ o comillas invertidas, que el shell puede convertir en otra opción: sacalos del texto (entre comillas simples también cuentan)';
+  return `${PISTA_BORRADOR.opaca} No lo leí como borrador por «${vista}»: ${porQue}.`;
+}
 const textoEscribe = (que) => `🔒 este comando cambia el código antes de que salga (${que}): corré el cambio aparte y, si cambió el código, volvé a preparar el pull request.`;
 // el paso cerrado, por su nombre (también en un marcador sin el número de esquema) o, en el esquema viejo, por su
 // número de entonces (el 8)
@@ -1822,7 +1840,7 @@ function frenoDelPrivado(cs) {
   const opcion = c.opcionBorrador ? `\`${c.opcionBorrador}\`` : 'la opción de borrador de su programa';
   return { texto: `🔒 GUARDAR: «${c.forma}» abre un pull request del repo privado del arnés: nace en borrador y sin auto-completar. `
     + 'Entra sólo con el «sí» de una persona, y lo publica la coordinadora cuando su par público ya entró. '
-    + `Abrilo con ${opcion} y sin auto-completar.` };
+    + `Abrilo con ${opcion} y sin auto-completar.${c.borradorDudoso && !c.borrador ? `\n${pistaDelBorrador(c)}` : ''}` };
 }
 
 /**
@@ -1971,7 +1989,7 @@ function decidir({ command, cwd, sid, home, arnes, soloCorrida = false }) {
     const salida = cs.some((c) => c.tipo === 'pr') && !pasoCerrado ? `\n${textoSalidaDelPedido(m.storyId, sid)}` : '';
     // la opción del borrador está, pero no se lee con certeza (puede ser el valor de otra opción): cómo escribirla
     const conDuda = !pasoCerrado ? cs.find((c) => c.tipo === 'pr' && c.borradorDudoso) : null;
-    const dudoso = conDuda ? `\n${PISTA_BORRADOR[conDuda.borradorDudoso]}` : '';
+    const dudoso = conDuda ? `\n${pistaDelBorrador(conDuda)}` : '';
     if (p.texto) return { texto: `${p.texto}${pista ? PISTA_DESTINO : ''}${dudoso}${salida}` };
     return { pregunta: preguntaDelPedido({ forma: haciaElEquipo.forma, m, repos: p.repos }) };
   }
@@ -1991,13 +2009,6 @@ function decidir({ command, cwd, sid, home, arnes, soloCorrida = false }) {
   return null;
 }
 
-/**
- * ¿La corrida no tiene nada que sólo el dueño puede dejar atrás (T-1871)? Ni un control en rojo, ni pruebas sin turno,
- * ni el pase adversarial sin cerrar, ni la corrida detenida (lib/run-close.js `estado`); y si el comando commitea, el
- * perfil no pide el ok de la coordinadora para cada commit (eso vive en el marcador de la corrida, y el carril no lo
- * mira). Lo que no se lee con certeza cuenta como no. Los pasos sin correr no cuentan a propósito: son lo que deja
- * abierta a la corrida vieja, el caso mismo del camino corto que la reemplaza.
- */
 /** Cuánto frena una decisión del freno: no guarda (3), pregunta (2), avisa (1), pasa (0). */
 function gravedad(r) {
   if (!r) return 0;
@@ -2024,6 +2035,13 @@ function masEstricto(porCarril, porCorrida) {
   return junta;
 }
 
+/**
+ * ¿La corrida no tiene nada que sólo el dueño puede dejar atrás (T-1871)? Ni un control en rojo, ni pruebas sin turno,
+ * ni el pase adversarial sin cerrar, ni la corrida detenida (lib/run-close.js `estado`); y si el comando commitea, el
+ * perfil no pide el ok de la coordinadora para cada commit (eso vive en el marcador de la corrida, y el carril no lo
+ * mira). Lo que no se lee con certeza cuenta como no. Los pasos sin correr no cuentan a propósito: son lo que deja
+ * abierta a la corrida vieja, el caso mismo del camino corto que la reemplaza.
+ */
 function sinNadaDelDueno({ m, cs, home, arnes }) {
   let e;
   try { e = require('./run-close.js').estado(m); } catch (_) { return false; }
@@ -2035,12 +2053,6 @@ function sinNadaDelDueno({ m, cs, home, arnes }) {
   return true;
 }
 
-/**
- * Los carriles de camino rápido de la sesión: `{ carriles: [{ numero, carril, firmado }], ilegible }`. Cada uno vigente
- * (declarado con `marker.js adhoc set` y sin vencer), con `firmado` si tiene su firma: lo mismo que pide el portón para
- * dejar editar código. `ilegible`: el error del primer archivo de carril (o carpeta de carriles) que existe y no se lee
- * como JSON, que no es «no hay carril». Con un solo carril, el de siempre (@story-10.34 B4).
- */
 /**
  * El motivo de la regla común (story-gate-io.js `quienManda`, T-1785) si el camino corto de la sesión reemplaza a su
  * corrida para este comando, o null. Sólo con el comando leído entero, cada guardado en la copia de un mismo carril
@@ -2079,18 +2091,9 @@ function carrilesAbiertos(sid, home) {
   // la sesión que guarda: si es la retomada de la que lo llevaba, toma antes sus carriles (@story-10.34)
   io.readAdhoc(dir, sid, { tomar: true });
   const { carriles, ilegibles } = io.carrilesQueLleva(dir, sid);
-  // sin archivo no hay carril; un archivo que existe y no se lee como JSON es otra cosa, y se dice. Uno que es JSON pero
-  // no un carril no es carril, como siempre
-  let ilegible = null;
-  for (const f of ilegibles) {
-    if (ilegible) break;
-    let crudo;
-    try {
-      if (fs.statSync(f).isDirectory()) { ilegible = new Error(`no pude listar ${f}`); continue; }
-      crudo = fs.readFileSync(f, 'utf8');
-    } catch (e) { if (e.code !== 'ENOENT') ilegible = e; continue; }
-    try { JSON.parse(crudo); } catch (e) { ilegible = new Error(`no es JSON (${e.message})`); }
-  }
+  // sin archivo no hay carril; uno que existe y no se lee como carril (no es JSON, o es JSON pero no un objeto), o una
+  // carpeta de carriles que no se lista, es otra cosa, y se dice
+  const ilegible = ilegibles.length ? new Error(`no se lee como carril: ${ilegibles[0]}`) : null;
   return { carriles: carriles.map((c) => ({ numero: c.numero, carril: c.carril, firmado: !!io.adhocFirmado(dir, c.numero, c.carril) })), ilegible };
 }
 
@@ -2362,11 +2365,11 @@ function sombraAlGuardar(a, repos) {
  */
 function mismaRamaQueElCarril(otro, carril) {
   const dondeVive = (repo) => {
-    const sp = require('child_process').spawnSync;
-    const h = sp('git', ['-C', repo, 'symbolic-ref', '-q', 'HEAD'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+    const { spawnGit } = require('./path-resolver.js');
+    const h = spawnGit(String(repo), ['symbolic-ref', '-q', 'HEAD'], { timeout: 10000 });
     if (h.status === 1) return null;
     if (h.status !== 0 || !h.stdout.trim()) throw new Error(`git symbolic-ref no contestó en ${repo}`);
-    const r = sp('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-path', h.stdout.trim()], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+    const r = spawnGit(String(repo), ['rev-parse', '--path-format=absolute', '--git-path', h.stdout.trim()], { timeout: 10000 });
     if (r.status !== 0 || !r.stdout.trim()) throw new Error(`git rev-parse no contestó en ${repo}`);
     return lugarEnElDisco(r.stdout.trim());
   };
@@ -2763,7 +2766,7 @@ function empujaSoloMezclaConMain(c) {
     const antes = sha(`refs/remotes/${remoto}/${destino.rama}`);
     const main = [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`].map(sha).find(Boolean);
     if (!punta || !antes || !main || punta === antes) return false;
-    const ancestro = (a, b) => spawnSync('git', ['-C', raiz, 'merge-base', '--is-ancestor', a, b], { windowsHide: true, env: ambienteGit() }).status === 0;
+    const ancestro = (a, b) => askGit(raiz, ['merge-base', '--is-ancestor', a, b]).status === 0;
     if (!ancestro(antes, punta)) return false;
     const nuevos = (gitEn(raiz, ['rev-list', '--parents', punta, '--not', antes, main]) || '').split('\n').filter(Boolean);
     if (!nuevos.length) return false;
@@ -3038,11 +3041,13 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
     // con el modo suspendido en el repo, lo sensible que la suspensión cubre lo guarda también el delegado: la misma regla
     // con la que se abre el carril y se escribe (adhoc-list.js `sensibleFueraDeLaSuspension`, T-1609)
     // sólo el que abrió la coordinadora, como el freno de edición: el de «hecho y avisado» no escribe lo sensible
+    // en los repos del arnés, además, lo sensible que nombra su lista, rija o no la suspensión: la medida con la que se
+    // abrió (adhoc-list.js `delegadoEnElArnes`, decisión 98)
     const suspendido = a.via === 'delegacion' && esSensible && suspensionDelCarril([repo]);
     for (const rel of rels) {
       const abs = path.join(repo, rel);
       // sin la lista de lo sensible, el delegado no guarda nada: lo firma una persona
-      if (delegado && (!esSensible || (suspendido ? fueraDeLaSuspension(rel, repo) : esSensible(rel)))) sensibles.push(abs);
+      if (delegado && (!esSensible || ((suspendido ? fueraDeLaSuspension(rel, repo) : esSensible(rel)) && !LISTA.delegadoEnElArnes({ carril: a, filePath: abs, repoRoot: repo })))) sensibles.push(abs);
       if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: repo, home, delegado, estricta: Boolean(a.ciRojo), maqueta: a.mockup && a.mockup.file })) fuera.push(abs);
     }
   }
@@ -3232,11 +3237,9 @@ function esDelArnesVersionado(arnes, bases) {
   // a dónde empuja de verdad (`pushurl`, `pushInsteadOf`): una dirección de empuje que no es del arnés no exime
   const empujaAlArnes = (f) => {
     const dir = path.dirname(String(f));
-    const raiz = require('child_process').execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'],
-      { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    const urls = require('child_process').execFileSync('git', ['-C', raiz, 'remote', 'get-url', '--push', '--all', 'origin'],
-      { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-      .split('\n').map((s) => s.trim()).filter(Boolean);
+    const { gitOrThrow } = require('./path-resolver.js');
+    const raiz = gitOrThrow(dir, ['rev-parse', '--show-toplevel'], { env: ambienteGit(), timeout: 'none' }).trim();
+    const urls = gitOrThrow(raiz, ['remote', 'get-url', '--push', '--all', 'origin'], { env: ambienteGit(), timeout: 'none' }).split('\n').map((s) => s.trim()).filter(Boolean);
     return urls.length > 0 && urls.every(esIdDelArnes);
   };
   const anotadoEsDelArnes = (f) => {
@@ -3309,7 +3312,7 @@ function ramasPrincipales(dir) {
  */
 function destinoPorConfiguracion(dir, remotoEscrito, actual) {
   const leer = (clave) => {
-    const r = require('child_process').spawnSync('git', ['-C', dir, 'config', '--get', clave], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const r = askGit(dir, ['config', '--get', clave]);
     if (r.status === 0) return r.stdout.trim();
     if (r.status === 1) return null;
     throw new Error(`git config --get ${clave} salió con ${r.status}`);
@@ -3336,7 +3339,7 @@ function frenoDeLaRama(a, sid, home, cs, { registrar = true } = {}) {
     if (c.tipo !== 'commit' && c.tipo !== 'push') continue;
     let actual = null;
     let falla = null;
-    try { actual = require('child_process').execFileSync('git', ['-C', c.dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { falla = e; }
+    try { actual = require('./path-resolver.js').gitOrThrow(String(c.dir), ['rev-parse', '--abbrev-ref', 'HEAD'], { env: ambienteGit(), timeout: 'none' }).trim(); } catch (e) { falla = e; }
     // `git push origin HEAD:main` empuja a main; `git push origin HEAD`, a la de ahora; sin rama escrita, a la que elige la
     // configuración de git (que puede ser main, o todas)
     const pedida = c.tipo === 'push' && c.rama ? String(c.rama).replace(/^.*:/, '').replace(/^refs\/heads\//, '') : null;

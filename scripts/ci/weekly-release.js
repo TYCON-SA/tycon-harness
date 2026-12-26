@@ -28,8 +28,8 @@
  */
 
 const path = require('path');
-const { spawnSync } = require('child_process');
 
+const { spawnGit } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const VO = require(path.join(__dirname, '..', 'setup', 'harness', 'version-order.js'));
 
 const DAY = 24 * 3600;
@@ -117,8 +117,8 @@ function releaseBody({ outsiders: people, generated, compareUrl, max = MAX_BODY 
 
 /** Las etiquetas de número de la copia: `[{ name, date, sha }]` (la fecha, en segundos; el commit al que apuntan). */
 function readTags(root) {
-  const r = spawnSync('git', ['-C', root, 'for-each-ref', '--format=%(refname:strip=2)%09%(creatordate:unix)%09%(objectname)%09%(*objectname)', `refs/tags/${VO.TAG_PREFIX}*`],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+  const r = spawnGit(String(root), ['for-each-ref', '--format=%(refname:strip=2)%09%(creatordate:unix)%09%(objectname)%09%(*objectname)', `refs/tags/${VO.TAG_PREFIX}*`],
+    { timeout: 120000, maxBuffer: 1024 * 1024 });
   if (r.status !== 0) throw new Error(`no pude listar las etiquetas: ${String(r.stderr || '').trim() || 'git falló'}`);
   return String(r.stdout || '').split('\n').filter(Boolean).map((l) => {
     const [name, date, obj, deref] = l.split('\t');

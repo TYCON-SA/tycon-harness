@@ -2085,7 +2085,7 @@ function compute(opts) {
     // sin las variables de un gancho de git (GIT_DIR y las suyas), que apuntan al repo de otro lado
     const env = { ...process.env };
     for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|PREFIX)$/.test(k)) delete env[k];
-    const r = require('child_process').spawnSync('git', ['-C', copiaPropia, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env });
+    const r = pathResolver.spawnGit(String(copiaPropia), args, { timeout: 15000, maxBuffer: 1024 * 1024, env });
     return r.error || r.status !== 0 ? null : String(r.stdout || '');
   };
   const enLaBaseComun = (rel, linea) => {

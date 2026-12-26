@@ -2,14 +2,14 @@
 'use strict';
 // github-app-token.js — el token de instalación de la App de GitHub, uno por corrida
 //
-// POR QUÉ EXISTE: la sincronización con el repo público (`mirror.js`) escribe en GitHub con la identidad de una GitHub
+// POR QUÉ EXISTE: la verificación de lo publicado (`mirror.js verify`) lee el repo público con la identidad de una
 // App de la organización, nunca con el token personal de alguien. Una App no tiene un token fijo: tiene una llave
 // privada, y con ella se le pide a GitHub un token de instalación que vence solo. Este guion hace ese pedido, una vez
 // por corrida:
 //   1. lee de tres variables de entorno el id de la App, el de su instalación y el archivo de la llave privada;
 //   2. lee el nombre del repo público con el lector del exportador (`readPublicRepo`): ese nombre no está escrito acá;
 //   3. firma un JWT RS256 con el `crypto` de node (sin dependencias), que vence a los 9 minutos;
-//   4. pide el token limitado a ESE repo y a los permisos que usa la sincronización, ni uno más;
+//   4. pide el token limitado a ESE repo y a los permisos de lectura que usa la verificación, ni uno más;
 //   5. sólo con respuesta 201 imprime el token y un salto de línea por la salida estándar. Por ahí no sale nada más:
 //      quien lo llama lo captura (`TOKEN=$(node …)`) y lo registra como secreto antes de cualquier eco.
 //
@@ -46,16 +46,16 @@ const DEFAULT_API = 'https://api.github.com';
 // `0:0:0:0:0:0:0:1`); cualquier otro —también `0.0.0.0` o el resto de 127.x— pide `https://`.
 const LOCAL_HOSTS = Object.freeze(['127.0.0.1', 'localhost', '[::1]']);
 const LOCAL_NAMES = '127.0.0.1, localhost, ::1';
-// Los permisos de la instalación: los que usa la sincronización. El token los pide
-// por nombre, así una App a la que le sumen un permiso no se lo pasa a la corrida.
-// 🔴 La contracara: un permiso que la App YA tiene tampoco llega a la corrida si no está en esta lista. `issues` es de
-// la verificación de lo publicado: la lista de issues y su línea de tiempo no entran
-// con ningún otro permiso, y sin él las partes de pedidos, issues y comentarios quedan en «no pude mirar» (un 403).
+// Los permisos de la instalación: los que usa la verificación de lo publicado, todos de lectura (`mirror.js verify` no
+// escribe). El token los pide por nombre, así una App a la que le sumen un permiso no se lo pasa a la corrida, y una
+// App que todavía conserva los de escritura de la sincronización vieja tampoco: el token sale con el nivel que se pide.
+// 🔴 La contracara: un permiso que la App YA tiene tampoco llega a la corrida si no está en esta lista. `issues`: la
+// lista de issues y su línea de tiempo no entran con ningún otro permiso, y sin él las partes de pedidos, issues y
+// comentarios quedan en «no pude mirar» (un 403).
 // Qué permiso pide cada dirección que `verify` lee lo fija la prueba T72 de scripts/tests/mirror.test.js.
 const PERMISSIONS = Object.freeze({
-  contents: 'write',
-  pull_requests: 'write',
-  workflows: 'write',
+  contents: 'read',
+  pull_requests: 'read',
   metadata: 'read',
   administration: 'read',
   secret_scanning_alerts: 'read',

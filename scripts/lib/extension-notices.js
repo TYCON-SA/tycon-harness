@@ -25,7 +25,7 @@
 // Casos: scripts/tests/extension-notices.test.js. Lo usa scripts/hooks/extension-notices.js.
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('./clean-git-env.js');
 
 const FILE = 'notices.json';
 const WHEN = Object.freeze(['session-start', 'before-command', 'after-command']);
@@ -47,7 +47,7 @@ function gitCon(args, opts = {}, presupuesto = presupuestoNuevo()) {
   const correr = (ms) => {
     const desde = process.hrtime.bigint();
     // con tope de salida: la lista de archivos de un repo grande pasa el de fábrica (1 MiB)
-    try { return execFileSync('git', args, { windowsHide: true, encoding: 'utf8', timeout: ms, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, ...opts }); } finally {
+    try { return gitOrThrow(null, args, { timeout: ms, maxBuffer: 64 * 1024 * 1024, ...opts }); } finally {
       presupuesto.restanteMs -= Number((process.hrtime.bigint() - desde) / 1000000n);
     }
   };

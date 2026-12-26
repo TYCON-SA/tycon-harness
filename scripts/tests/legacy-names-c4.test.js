@@ -220,35 +220,6 @@ test('T43d · BatchC4_FoldersPathsNotValues — la ruta vieja de los frenos corr
   }
 });
 
-// El freno compila el exportador de una foto anterior a la mudanza (la base del pedido),
-// cuyo `require` relativo al detector cae en el reemplazo generado de la carpeta vieja. Ese reemplazo es para los
-// llamadores de afuera: cargado por el propio freno, anotaría un uso falso del nombre viejo y, en Azure, un aviso por stderr.
-test('T43e · BatchC4_FoldersPathsNotValues — el código de una foto vieja no pasa por los reemplazos', { skip: SKIP_PUBLIC }, () => {
-  const p = publishing();
-  const home = tmp('home');
-  const code = `
-    const nn = require(${JSON.stringify(path.join(RAIZ, p.new, 'new-names.js'))});
-    const text = () => "module.exports = { whatShips() {}, det: require('../" + ${JSON.stringify(path.posix.basename(p.old))} + "/detector.js') };";
-    const mod = nn.exporterFor(${JSON.stringify(`${p.new}/export.js`)}, { obj: 'f'.repeat(40) }, text);
-    const real = require(${JSON.stringify(path.join(RAIZ, p.new, 'detector.js'))});
-    process.stdout.write(JSON.stringify({ same: mod.det === real }));`;
-  const r = spawnSync(process.execPath, ['-e', code], { cwd: RAIZ, encoding: 'utf8', env: cleanEnv({ HOME: home, TF_BUILD: 'True' }) });
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.deepStrictEqual(JSON.parse(r.stdout), { same: true }, 'la foto vieja carga el detector de verdad');
-  assert.doesNotMatch(r.stderr, /nombre viejo/, 'sin aviso de nombre viejo en Azure');
-  assert.ok(!fs.existsSync(path.join(home, '.claude', '.tycon-pipeline', 'legacy-names.jsonl')), 'sin anotar un uso del nombre viejo');
-});
-
-test('T44 · BatchC4_ExporterAndNightly — el exportador sin exclusiones sin archivo', { skip: SKIP_PUBLIC || (!SKILLS && 'sin agent-skills') }, () => {
-  // sobre lo commiteado de los dos repos (por defecto el exportador mira origin/main, que puede no traer los cambios)
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'publishing', 'export.js'), '--explain', '--json', '--harness', 'HEAD', '--agent-skills', 'HEAD'],
-    { cwd: RAIZ, encoding: 'utf8', env: cleanEnv({ TYCON_GUIDES_DIR: RAIZ, TYCON_SKILLS_DIR: SKILLS }), maxBuffer: 1 << 26 });
-  assert.strictEqual(r.status, 0, `--explain: ${r.stderr}`);
-  const out = JSON.parse(r.stdout);
-  assert.ok(Array.isArray(out.exclusionesSinArchivo), 'la salida no trae exclusionesSinArchivo');
-  assert.deepStrictEqual(out.exclusionesSinArchivo, [], 'exclusiones que ya no cubren ningún archivo');
-});
-
 test('T44b · BatchC4_ExporterAndNightly — los pipelines de Azure parsean y nombran rutas que existen, ninguna mudada', { skip: SKIP_PUBLIC }, () => {
   const py = spawnSync('python3', ['-c', 'import yaml'], { encoding: 'utf8' });
   // los seis viven en pipelines/

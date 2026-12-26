@@ -351,7 +351,7 @@ function extractWriteTargets(cmd, { keep = null, cuentas = false, vacios } = {})
     // los cuerpos de los heredocs ya no están (`stripNonCommandText`): se puede unir aunque el comando tenga uno
     const unidos = sinContinuaciones(s, { sinCuerpos: true });
     if (unidos !== s) lecturas.push(unidos);
-    for (const l of lecturas) destinosDeEscritura(raw, l, keep, out);
+    for (const l of lecturas) destinosDeEscritura(raw, l, keep, out, cuentas);
   }
   return [...out];
 }
@@ -533,9 +533,10 @@ function destinosDeUnaLectura(r, keep, out, vacios) {
 
 /**
  * Agrega a `out` los destinos que escribe un programa por dentro, que el lector común no lee (`s`: el comando ya sin lo
- * que no es comando; `raw`, el comando entero). Lo que escribe el shell lo lee `destinosDelLector`.
+ * que no es comando; `raw`, el comando entero; `enBash`, que lo lee bash). Lo que escribe el shell lo lee
+ * `destinosDelLector`.
  */
-function destinosDeEscritura(raw, s, keep, out) {
+function destinosDeEscritura(raw, s, keep, out, enBash) {
   let m;
   // las formas de PowerShell de cp y mv (Copy-Item / Move-Item y sus alias copy / cpi / move / mi; no distingue
   // mayúsculas), por la herramienta PowerShell de Windows: el destino es el último argumento
@@ -588,7 +589,7 @@ function destinosDeEscritura(raw, s, keep, out) {
     const reRubyWrite = /\b(?:File|IO)\.(?:write|binwrite)\(\s*(['"])([^'"]+)\1/g;
     while ((m = reRubyWrite.exec(texto))) out.add(m[2]);
   }
-  for (const r of rutasDePowerShell(raw)) out.add(r);
+  for (const r of rutasDePowerShell(enBash ? TEXTOS.sinOrdenesDeEcho(raw) : raw)) out.add(r);
   // [IO.File]::WriteAllText / AppendAllText / WriteAllLines('f', …): escriben como Set-Content
   const reDotNet = /\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\(\s*(['"])([^'"]+)\1/gi;
   while ((m = reDotNet.exec(raw))) out.add(m[2]);
@@ -763,7 +764,9 @@ function sinContinuaciones(cmd, { sinCuerpos = false } = {}) {
  */
 const escritosDelGuion = (g) => require('./bash-gate-decision-memo.js').guionUnaVez(g, leerGuion, modoDeLectura);
 function leerGuion(g) {
-  const comillas = (a) => `'${String(a).replace(/'/g, `'\\''`)}'`;
+  // un salto de renglón de un argumento va como espacio: si no, el resto de la forma se lee como comandos (T-2168); los
+  // argumentos se siguen mirando aparte con su valor exacto
+  const comillas = (a) => `'${String(a).replace(/[\r\n]/g, ' ').replace(/'/g, `'\\''`)}'`;
   const forma = `${g.interprete} - ${g.argv.map(comillas).join(' ')} <<'__TYCON_GUION__'\n${g.texto}\n__TYCON_GUION__`;
   const armados = destinosArmados('', [{ script: g.texto, argv: g.argv }]);
   const perl = [...g.texto.matchAll(/\bopen\s*\(?\s*(?:my\s+)?[$\w]+\s*,\s*(['"])\+?>{1,2}\s*([^'"\s]+)\1/g)].map((m) => m[2])

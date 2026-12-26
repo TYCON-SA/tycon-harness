@@ -46,6 +46,7 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'scripts', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { execFileSync } = require('child_process');
+const { gitOut } = require(path.join(__dirname, '..', 'scripts', 'lib', 'clean-git-env.js'));
 
 const BUILD = __dirname;
 const TCG = path.resolve(BUILD, '..');
@@ -75,9 +76,7 @@ const STEPS = [
 ];
 
 function git(repo, ...args) {
-  try {
-    return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch { return ''; }
+  return gitOut(repo, args, { timeout: 'none', maxBuffer: 1024 * 1024 }) || '';
 }
 
 /**

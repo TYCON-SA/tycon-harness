@@ -333,3 +333,21 @@ test('SaveBrake_PaseConHallazgosDespuesDePreparar_PidePrepararDeNuevo @fix-T-132
   abrir(h, con('2026-10-29T11:00:00.000Z', {}, {}));
   assert.match((pedido() || {}).texto || '', /y no sé a qué hora se cerró «Preparar el pull request»/);
 });
+
+// 🔴 Falla con: un registro del camino rápido que es JSON pero no un carril (`[]`, `null`, un texto) contado como «no hay
+// carril» (el freno guardaba callado), o un registro ausente contado como roto.
+test('SaveBrake_CarrilQueNoEsObjeto_NoCuentaComoSinCarril @fix-T-1922', (t) => {
+  const d = repoConOrigin(t);
+  for (const crudo of ['[]', 'null', '"x"', '{ no es json']) {
+    const h = home(t);
+    fs.mkdirSync(path.join(estado(h), 'adhoc'), { recursive: true });
+    fs.writeFileSync(path.join(estado(h), 'adhoc', `${SID}.json`), crudo);
+    const c = guardar(d, h);
+    assert.ok(c && c.aviso && !c.pregunta && !c.texto, `${crudo}: ${JSON.stringify(c)}`);
+    assert.match(c.aviso, /no pude leer el registro del camino rápido de esta sesión \(no se lee como carril: /, crudo);
+    const p = brake().decidir({ command: 'gh pr create --fill', cwd: d, sid: SID, home: h });
+    assert.match((p || {}).pregunta || '', /no pude leer el registro del camino rápido/, crudo);
+  }
+  // gemelo: sin el archivo no hay carril, y nada que avisar
+  assert.doesNotMatch(JSON.stringify(guardar(d, home(t)) || {}), /registro del camino rápido/);
+});

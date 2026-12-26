@@ -624,9 +624,9 @@ function doctorFacts({ tree = DEFAULT_TREE, env = process.env, platform = proces
 // Cuánto tarda en arrancar un freno típico con el Node del arnés. Con un antivirus que revisa cada proceso al arrancar
 // (Defender en tiempo real, sin exclusiones), un freno de Node tarda 0,3 s de mediana en una máquina de 4 núcleos, contra
 // unos 0,05 s sin antivirus; antes de cada comando corren unos diez a la vez y la persona espera de 4 a 6 s. El
-// freno medido es push-phantom-ref-notice.js con una entrada que no es un empuje: carga sus bibliotecas y sale en el
+// freno medido es pr-auto-complete-guard.js con una entrada que no es un pedido: carga sus bibliotecas y sale en el
 // acto, sin escribir nada. Una vuelta de calentamiento y la mediana de tres. Pasando el tope, es lento.
-const HOOK_SPEED_REL = ['scripts', 'hooks', 'push-phantom-ref-notice.js'];
+const HOOK_SPEED_REL = ['scripts', 'hooks', 'pr-auto-complete-guard.js'];
 const HOOK_SPEED_SLOW_S = 0.25;
 const HOOK_SPEED_RUNS = 3;
 const HOOK_SPEED_TIMEOUT_MS = 10000;

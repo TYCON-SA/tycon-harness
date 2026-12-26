@@ -29,7 +29,7 @@ plata o semanas; toca a otras personas o a un cliente): recomendación en una l�
 gana y lo que cuesta, y la pregunta; en el cuadro de opciones, eso va en cada descripción. Nombres, orden, un arreglo
 chico o lo obvio: como siempre.
 
-**Topes** — los mide `response-style-meter.js` al cerrar el turno y los cobra el siguiente:
+**Topes** — los mide `turn-meter.js` al cerrar el turno y los cobra el siguiente:
 **1300 caracteres de prosa** (≈13 renglones; código y tablas no cuentan) y 1 título de sección.
 Se mide por caracteres: un párrafo sin cortes es "una línea" y seis renglones para el lector.
 **Oraciones de ~20 palabras, una idea por oración** (tomado de ASD-STE100, el inglés técnico
@@ -54,7 +54,7 @@ respuesta** —run dir del pipeline, scratchpad de la sesión, `.md` en el repo 
 Artifact si es visual— y al chat va conclusión + ruta. Sin destino, el volcado gana siempre; por
 eso el orden. Aplica a: reportes de advisors · resultados de subagentes (relayar es resumir, no
 transcribir) · output crudo de scripts, tests o linters · listados de archivos tocados · tablas de
-más de ~8 filas · transcripciones. **Nunca se pega lo que ya vive en un archivo** (el largo lo mide `response-style-meter.js`).
+más de ~8 filas · transcripciones. **Nunca se pega lo que ya vive en un archivo** (el largo lo mide `turn-meter.js`).
 
 ## Avisos de progreso
 

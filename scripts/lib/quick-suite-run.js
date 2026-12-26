@@ -80,16 +80,24 @@ function alive(pid) {
   try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
+/**
+ * Crea la carpeta del candado: true si la creó, false si ya estaba. Una copia parcial sin scripts/setup no tiene lock.js:
+ * la crea directo, sin la espera de Windows, porque no correr dejaría a la máquina sin su suite.
+ */
+function createLockDir(dir) {
+  let lock;
+  try { lock = require('../setup/harness/lock.js'); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+  if (lock) return lock.mkdirExclusive(dir);
+  try { fs.mkdirSync(dir); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; }
+}
+
 /** Toma el candado. Devuelve null si lo tomó, o el pid de quien lo tiene. */
 function takeLock(stateDir) {
   const dir = path.join(stateDir, LOCK);
   for (let intento = 0; intento < 2; intento++) {
-    try {
-      fs.mkdirSync(dir);
+    if (createLockDir(dir)) {
       fs.writeFileSync(path.join(dir, 'pid'), String(process.pid));
       return null;
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
     }
     let pid = '';
     try { pid = fs.readFileSync(path.join(dir, 'pid'), 'utf8').trim(); } catch (_) { /* sin pid todavía */ }
@@ -334,4 +342,4 @@ async function main() {
 
 if (require.main === module) main().then((rc) => process.exit(rc), (e) => { process.stderr.write(`quick-suite-run: ${e.message}\n`); process.exit(1); });
 
-module.exports = { fingerprint, cap, rutaDeSuite };
+module.exports = { fingerprint, cap, rutaDeSuite, takeLock };

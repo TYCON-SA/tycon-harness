@@ -138,7 +138,8 @@ function runPart(partFile) {
 
 /**
  * Lo que está mal armado en las suites partidas de `ctx.dir`. `ctx`: `registry` (el contenido de suite-parts.json),
- * `entries` (las de suites.json del arnés, con `name`), `weights` (`pr` y `nightly`: nombre → segundos), `heavy` (las
+ * `entries` (las de suites.json del arnés, con `name`), `weights` (`pr` y `nightly`: nombre → segundos; null en una
+ * carpeta cuyas partes no tienen sus pesos: se mira que cada parte exista y corra, no cuánto pesa), `heavy` (las
  * `suites` de heavy-suites.json), `limit` (segundos) y, si las hay, `decided` (un Set con los nombres que pasan del límite
  * con una decisión anotada en suites-over-limit.json). Devuelve una lista de frases; vacía = todo en su lugar.
  */
@@ -176,7 +177,7 @@ function layoutProblems(ctx) {
     const whole = read(base);
     if (whole === null) { out.push(`${base} figura como partida y ${missing(base)}`); continue; }
     if (byName.has(base)) out.push(`${base} está partida y sigue en suites.json: correría entera y por partes`);
-    if (ctx.weights.pr[base] !== undefined || ctx.weights.nightly[base] !== undefined) out.push(`${base} está partida y conserva su peso: los pesos son de sus partes`);
+    if (ctx.weights && (ctx.weights.pr[base] !== undefined || ctx.weights.nightly[base] !== undefined)) out.push(`${base} está partida y conserva su peso: los pesos son de sus partes`);
     if (ctx.heavy[base] !== undefined) out.push(`${base} está partida y sigue en heavy-suites.json: el criterio es de sus partes`);
     const parts = Array.from({ length: spec.parts }, (_, i) => base.replace(/\.test\.(js|sh)$/, `.p${i + 1}.test.$1`));
 
@@ -200,6 +201,7 @@ function layoutProblems(ctx) {
       const got = ext === 'js' ? code(text) : text.split('\n').map((l) => l.trim()).filter((l) => l && (l.startsWith('#!') || !l.startsWith('#')));
       if (JSON.stringify(got) !== JSON.stringify(want)) out.push(`${part} no es la línea de una parte (${want[want.length - 1]})`);
       if (!byName.has(part)) out.push(`${part} no está en suites.json: esa parte no la corre nadie`);
+      if (!ctx.weights) return;
       const pr = ctx.weights.pr[part];
       if (typeof pr !== 'number') out.push(`${part} no tiene peso en el juego de la validación`);
       // Una parte que es un solo paso largo no se parte más: pasa del límite con su decisión anotada, como cualquier suite

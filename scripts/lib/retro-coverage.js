@@ -12,7 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('./clean-git-env.js');
 
 // el `generated_by` del latido, armado por partes como lo arma retro-heartbeat.js
 const HEARTBEAT = ['retro', 'latido.js'].join('-');
@@ -77,7 +77,8 @@ function identidad(p) {
     let comun = null;
     try {
       if (fs.existsSync(r)) {
-        const salida = execFileSync('git', ['-C', r, 'rev-parse', '--show-toplevel', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 5000 }).trim().split('\n');
+        // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+        const salida = gitOrThrow(String(r), ['rev-parse', '--show-toplevel', '--git-common-dir'], { timeout: 5000 }).trim().split('\n');
         // sólo cuando la carpeta es la raíz de un repo: los restos de una copia adentro de otro repo le contestan con ese otro
         if (real(salida[0]) === r) comun = real(path.resolve(r, salida[1]));
       }

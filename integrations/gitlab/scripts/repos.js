@@ -15,7 +15,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const HTTP = require('./gitlab-http.js');
 
 const MAX_PAGINAS = 100;
@@ -83,10 +82,10 @@ async function reposClone(args, ctx) {
   enmascarar(b64);
   // git en inglés: motivoDe lee sus errores por el texto. Los lectores salen de la raíz del arnés que da el núcleo (el
   // conector puede vivir en otra carpeta)
-  const { idiomaFijo, conConfigDeGit } = require(path.join(ctx.root, 'scripts', 'lib', 'clean-git-env.js'));
+  const { idiomaFijo, conConfigDeGit, spawnGit } = require(path.join(ctx.root, 'scripts', 'lib', 'clean-git-env.js'));
   const env = conConfigDeGit(idiomaFijo(ctx.env, { GIT_TERMINAL_PROMPT: '0' }),
     { 'http.followRedirects': 'false', 'http.extraheader': `Authorization: Basic ${b64}` });
-  const git = (a) => spawnSync('git', a, { encoding: 'utf8', env, timeout: 10 * 60 * 1000, windowsHide: true });
+  const git = (a) => spawnGit(null, a, { env, timeout: 10 * 60 * 1000, maxBuffer: 1024 * 1024 });
   const fallar = (r) => {
     fs.rmSync(args.dest, { recursive: true, force: true });
     const t = [token, b64].reduce((s, x) => s.split(x).join('***'), `${r.stderr || ''}${r.stdout || ''}`);

@@ -1,5 +1,5 @@
 'use strict';
-// agents-md-blocks.test.js — `~/.codex/AGENTS.md` armado desde los bloques del arnés.
+// agents-md-blocks.test.js — `~/.codex/AGENTS.md` y, con `--claude`, `~/.claude/CLAUDE.md`, armados desde los bloques.
 //
 // Lo que no se puede perder:
 //   · los bloques de `claude-md-blocks/` quedan ENTRE SUS MARCAS, con la variante `names/<bloque>.codex.md` donde existe;
@@ -8,7 +8,8 @@
 //   · no escribe ningún `@import` (Codex no los resuelve);
 //   · un bloque con su integración apagada o fuera del perfil no se agrega, y si estaba se quita; «no se pudo saber» no
 //     es «apagada» (lo que falta no se agrega, lo que está queda y se actualiza);
-//   · es idempotente, y `--check` no escribe.
+//   · es idempotente, y `--check` no escribe;
+//   · un archivo que no está en UTF-8 no se toca y se dice; un enlace sigue siéndolo y los permisos quedan.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -296,4 +297,214 @@ test('con los bloques de verdad del arnés: todos entre marcas y la variante de 
     assert.strictEqual(between(t, v.replace(/\.codex\.md$/, '')).replace(/\n$/, ''), body, `la variante ${v} es el cuerpo del bloque`);
   }
   assert.ok(!t.split('\n').some((line) => line.startsWith('@')), 'ningún @import');
+});
+
+// ── lo que vale para los dos archivos ──────────────────────────────────────────────────────────
+const posix = process.platform !== 'win32';
+const FILES = [['AGENTS.md', []], ['CLAUDE.md', ['--claude']]];
+/** El programa por línea de comandos, con una carpeta de usuario propia y sin la configuración de quien corre. */
+function cli(l, args, env = {}) {
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TYCON_|CLAUDE_MD_PATH|CODEX_)/.test(k)));
+  return spawnSync(process.execPath, [MODULE, '--blocks', l.blocks, '--target', l.target, ...args], {
+    encoding: 'utf8', env: Object.assign(clean, { HOME: l.dir, USERPROFILE: l.dir, TYCON_PROFILE: '0', TYCON_CLOCKIFY: '1', TYCON_INSTALL_PROFILE: 'full' }, env),
+  });
+}
+const put = (l, content) => { fs.mkdirSync(path.dirname(l.target), { recursive: true }); fs.writeFileSync(l.target, content); };
+
+test('NoUtf8_NoSeToca_YSeDice: un archivo en Latin-1 o en UTF-16 queda byte a byte, y ni la actualización ni el plan fallan por eso', () => {
+  for (const [file, args] of FILES) {
+    for (const bytes of [Buffer.from('acción de la persona\n', 'latin1'), Buffer.from('﻿reglas de la persona\n', 'utf16le')]) {
+      const l = lab();
+      put(l, bytes);
+      const r = cli(l, args);
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.match(r.stdout, new RegExp(`⚠ tycon: ${file}.*: .* no está en UTF-8: no lo toco`));
+      assert.ok(fs.readFileSync(l.target).equals(bytes), `${file}: ni un byte cambia`);
+      assert.deepStrictEqual(fs.readdirSync(path.dirname(l.target)), [path.basename(l.target)], 'sin copias ni temporales');
+      // harness/tools.js lee «AGENTS.md de Codex: …» como falla, y haría volver atrás la actualización entera
+      assert.doesNotMatch(r.stdout, /AGENTS\.md de Codex: /);
+      // y el plan está entero: a este archivo no le va a tocar nada (harness.js frena con «no pude anotar … en el plan»)
+      const c = cli(l, [...args, '--check'], { TYCON_PLAN_PIECES: path.join(l.dir, 'plan.tsv') });
+      assert.match(c.stdout, /no está en UTF-8: no lo toco/);
+      assert.doesNotMatch(c.stdout, /no pude anotar .*en el plan/);
+    }
+  }
+});
+
+test('NoUtf8_NoEstaAlDia: quien pregunta por la salud del archivo no recibe un verde', () => {
+  const l = lab();
+  put(l, Buffer.from('acción de la persona\n', 'latin1'));
+  const r = run(l, { check: true });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.reason, /no está en UTF-8/);
+  // la comprobación de salud entera (harness-parity.js), con una casa de prueba que usa Codex
+  const home = path.join(l.dir, 'casa');
+  fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.codex', 'hooks.json'), '{}\n');
+  fs.writeFileSync(path.join(home, '.codex', 'AGENTS.md'), Buffer.from('acción de la persona\n', 'latin1'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  for (const k of ['CODEX_HOME', 'CODEX_AGENTS_MD_PATH', 'TYCON_NO_CLAUDEMD_SYNC']) delete env[k];
+  const p = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lib', 'harness-parity.js'), '--json'], { encoding: 'utf8', env });
+  assert.match(p.stdout, /"name": "agents-md",\s+"ok": false,\s+"detail": "[^\n]*no está en UTF-8/, p.stderr);
+});
+
+test('ReglaDelArnesEnOtroFormato_NoSeEscribeRota: se dice y el archivo queda byte a byte', () => {
+  for (const [file, args] of FILES) {
+    const l = lab();
+    put(l, '# mío\n');
+    fs.writeFileSync(path.join(l.blocks, 'style.md'), Buffer.from('﻿# Estilo\nacción\n', 'utf16le'));
+    const r = cli(l, args);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /⚠ tycon: .*style\.md no está en UTF-8/, file);
+    assert.strictEqual(read(l.target), '# mío\n', `${file}: ni un byte cambia`);
+  }
+});
+
+test('ReglaOculta_NoSeEscribe: un `._x.md` de macOS o un borrador no es una regla', () => {
+  for (const [file, args] of FILES) {
+    const l = lab();
+    fs.writeFileSync(path.join(l.blocks, '.borrador.md'), '# a medio escribir\n');
+    fs.writeFileSync(path.join(l.blocks, '._style.md'), Buffer.from([0, 5, 22, 7, 255]));
+    cli(l, args);
+    assert.ok(read(l.target).includes(startOf('style')), file);
+    assert.ok(!read(l.target).includes('TYCON_BLOCK:.'), `${file}: ningún bloque oculto`);
+  }
+});
+
+test('Respaldo_GuardaElOriginal_ConSusPermisos: corrido suelto, la copia es el archivo de antes', () => {
+  for (const [file, args] of FILES) {
+    const l = lab();
+    put(l, '# mío\r\nuna regla\r\n');
+    if (posix) fs.chmodSync(l.target, 0o600);
+    assert.strictEqual(cli(l, args).status, 0);
+    const dir = path.dirname(l.target);
+    const baks = fs.readdirSync(dir).filter((f) => f.includes('.bak.'));
+    assert.strictEqual(baks.length, 1, `${file}: una copia`);
+    assert.strictEqual(read(path.join(dir, baks[0])), '# mío\r\nuna regla\r\n', `${file}: byte a byte`);
+    if (posix) assert.strictEqual((fs.statSync(path.join(dir, baks[0])).mode & 0o777).toString(8), '600', `${file}: privada, como el original`);
+  }
+});
+
+test('NoSePuedeLeer_ElPlanDiceElMotivo: la frase que lee harness.js trae la causa', () => {
+  for (const [, args] of FILES) {
+    const l = lab();
+    fs.mkdirSync(l.target, { recursive: true });   // una carpeta en el lugar del archivo: no se puede leer
+    const c = cli(l, [...args, '--check'], { TYCON_PLAN_PIECES: path.join(l.dir, 'plan.tsv') });
+    assert.strictEqual(c.status, 0, c.stderr);
+    assert.match(c.stdout, /no pude anotar los bloques en el plan \(no pude leer .+\)/);
+  }
+});
+
+test('Utf8ConAcentos_Pasa: el espejo de lo anterior', () => {
+  for (const [file, args] of FILES) {
+    const l = lab();
+    put(l, '# acción — «reglas» 🙂\n');
+    assert.strictEqual(cli(l, args).status, 0);
+    assert.ok(read(l.target).startsWith('# acción — «reglas» 🙂\n') && read(l.target).includes(startOf('style')), file);
+  }
+});
+
+test('Enlace_SigueSiendoEnlace: se escribe su destino', { skip: posix ? false : 'NO MEDIDO: crear un enlace en Windows pide permisos' }, () => {
+  for (const [file, args] of FILES) {
+    const l = lab();
+    const real = path.join(l.dir, 'dotfiles', file);
+    fs.mkdirSync(path.dirname(real), { recursive: true });
+    fs.writeFileSync(real, '# mío\n');
+    fs.mkdirSync(path.dirname(l.target), { recursive: true });
+    fs.symlinkSync(real, l.target);
+    assert.strictEqual(cli(l, args).status, 0);
+    assert.ok(fs.lstatSync(l.target).isSymbolicLink(), `${file}: el enlace queda`);
+    assert.ok(read(real).startsWith('# mío\n') && read(real).includes(startOf('style')), `${file}: el destino recibió los bloques`);
+  }
+});
+
+test('Permisos_LosQueTenia_YUnoNuevoNacePrivado', { skip: posix ? false : 'NO MEDIDO: Windows no tiene estos permisos' }, () => {
+  const mode = (f) => (fs.statSync(f).mode & 0o777).toString(8);
+  for (const [file, args] of FILES) {
+    for (const had of ['664', '644', '600']) {   // 664: el umask habitual (022) le sacaría la escritura del grupo
+      const l = lab();
+      put(l, '# mío\n');
+      fs.chmodSync(l.target, parseInt(had, 8));
+      cli(l, args);
+      assert.ok(read(l.target).includes(startOf('style')));
+      assert.strictEqual(mode(l.target), had, `${file}: conserva ${had}`);
+    }
+    const n = lab();
+    cli(n, args);
+    assert.strictEqual(mode(n.target), '600', `${file}: uno nuevo nace privado`);
+  }
+});
+
+// 🔴 tomar el cierre del bloque de más abajo se llevaba lo que la persona tiene en el medio
+test('InicioSinCierre_NoBorraLoDeLaPersona: una marca de inicio suelta y más abajo el bloque entero, por los cuatro caminos', () => {
+  const mine = 'lo que escribió la persona, entre las dos marcas\n';
+  const old = (name) => `${startOf(name)} — vieja -->\ntexto viejo\n${endOf(name)}\n`;
+  const text = (name) => `# mío\n${startOf(name)} — suelta -->\n${mine}${old(name)}al final, también mío\n`;
+  const says = (name) => new RegExp(`bloque '${name}' de .*: falta su marca de cierre — no lo toco`);
+  for (const [how, name, extra] of [
+    ['se actualiza', 'style', {}],
+    ['se apaga', 'clock', { integrations: { clockify: false } }],
+    ['su paquete no está activo', 'packs/juguete/regla', { packs: { blocks: [], active: [] } }],
+    ['el arnés lo retiró', 'retirado', {}],
+  ]) {
+    const l = lab();
+    fs.writeFileSync(path.join(l.blocks, 'retired.json'), '{ "retirado": "ya no va" }\n');
+    put(l, text(name));
+    const r = run(l, extra);
+    assert.ok(read(l.target).startsWith(text(name).trimEnd()), `${how}: no se pierde ni un byte de lo que había`);
+    assert.match(r.lines.join('\n'), says(name), `${how}: se dice`);
+    assert.strictEqual(run(l, { ...extra, check: true }).pending, true, `${how}: no está al día`);
+  }
+  for (const [file, args] of FILES) {
+    const l = lab();
+    put(l, text('style'));
+    assert.match(cli(l, args).stdout, says('style'), file);
+    assert.ok(read(l.target).startsWith(text('style').trimEnd()), `${file}: no se pierde ni un byte`);
+  }
+});
+
+// ── CLAUDE.md ──────────────────────────────────────────────────────────────────────────────────
+test('Claude_LosBloquesDeClaude: el cuerpo de Claude, sin el bloque del índice, con su marca de siempre', () => {
+  const l = lab();
+  assert.strictEqual(cli(l, ['--claude']).status, 0);
+  const t = read(l.target);
+  assert.match(between(t, 'tool-names'), /AskUserQuestion/, 'el cuerpo del lado Claude, no la variante de Codex');
+  assert.ok(!t.includes(startOf('harness-index')), 'Claude Code carga el índice con su @import');
+  assert.ok(t.includes('<!-- TYCON_BLOCK:style START — generado por scripts/setup/sync-claude-md-blocks.sh del arnés · NO EDITAR A MANO (se pisa en el próximo SessionStart); editá claude-md-blocks/style.md y commiteá -->'), 'la marca que ya tienen las máquinas');
+});
+
+test('Claude_FinalesDeWindows: al día no se toca; si algo cambia, queda con los de Unix', () => {
+  const l = lab();
+  put(l, '# mío\r\nuna regla\r\n');
+  fs.writeFileSync(path.join(l.blocks, 'style.md'), '# Estilo\r\nregla de estilo\r\n');   // un bloque con \r\n, como en un clon de Windows
+  cli(l, ['--claude']);
+  const lf = read(l.target);
+  assert.ok(lf.startsWith('# mío\nuna regla\n') && !lf.includes('\r'));
+  put(l, lf.replace(/\n/g, '\r\n'));
+  assert.strictEqual(cli(l, ['--claude']).stdout, '', 'al día: calla');
+  assert.strictEqual(read(l.target), lf.replace(/\n/g, '\r\n'), 'y no lo toca');
+});
+
+test('Claude_PiezasYPlan: una por bloque, con su acción', () => {
+  const l = lab();
+  const report = path.join(l.dir, 'report.tsv'); const plan = path.join(l.dir, 'plan.tsv');
+  const line = (n, a) => `block\t${l.target}\tTYCON_BLOCK:${n}${a ? `\t${a}` : ''}`;
+  cli(l, ['--claude'], { TYCON_REPORT_PIECES: report });
+  assert.deepStrictEqual(read(report).trim().split('\n'), ['brakes', 'clock', 'style', 'tool-names'].map((n) => line(n)));
+  fs.writeFileSync(path.join(l.blocks, 'style.md'), '# Estilo\nregla NUEVA\n');
+  fs.writeFileSync(path.join(l.blocks, 'extra.md'), '# Extra\nregla\n');
+  const before = read(l.target);
+  cli(l, ['--claude', '--check'], { TYCON_PLAN_PIECES: plan, TYCON_CLOCKIFY: '0' });
+  assert.deepStrictEqual(read(plan).trim().split('\n').sort(), [line('brakes', 'keep'), line('clock', 'remove'), line('extra', 'add'), line('style', 'update'), line('tool-names', 'keep')].sort());
+  assert.strictEqual(read(l.target), before, '--check no escribe');
+});
+
+test('InstallProbe_SeQuejaSiClaudeMdQuedaSinBloques: el ensayo de Windows, con el perfil full aplicado', () => {
+  const { blocksProblem } = require(path.join(__dirname, 'windows', 'install-probe.js'));
+  const applied = { profile_switch: { applied: true } };
+  const full = { profile: 'full' };
+  assert.match(blocksProblem(full, { ...applied, claude_md: { exists: false } }), /no dejó CLAUDE\.md/);
+  assert.match(blocksProblem(full, { ...applied, claude_md: { exists: true, blocks: 0 } }), /ningún bloque/);
+  assert.strictEqual(blocksProblem(full, { ...applied, claude_md: { exists: true, blocks: 4 } }), null);
+  assert.strictEqual(blocksProblem({}, { claude_md: { exists: true, blocks: 0 } }), null, 'en minimal no va ninguno');
 });

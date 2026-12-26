@@ -15,7 +15,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./path-resolver.js');
 const { criteriosDelTexto } = require('./nightly-coverage.js');
 
 const MAX_AGE_MS = 36 * 60 * 60 * 1000;
@@ -74,7 +74,7 @@ function repoOf(abs) {
 function showAt(root, commit, rel) {
   let env = process.env;
   try { env = require(path.join(HARNESS_ROOT, 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo(undefined, { GIT_OPTIONAL_LOCKS: '0' }); } catch (_) { /* el entorno propio */ }
-  const r = spawnSync('git', ['-C', root, '-c', 'core.fsmonitor=false', 'show', `${commit}:${rel}`], { encoding: 'utf8', timeout: 5000, windowsHide: true, env, stdio: ['ignore', 'pipe', 'ignore'] });
+  const r = spawnGit(root, ['-c', 'core.fsmonitor=false', 'show', `${commit}:${rel}`], { timeout: 5000, env, maxBuffer: 1024 * 1024 });
   return !r.error && r.status === 0 ? String(r.stdout || '') : null;
 }
 

@@ -51,7 +51,6 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const FO = require(path.join(__dirname, '..', 'lib', 'followup-of.js'));
-const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
 // Qué archivo cuenta como «evidencia de cierre» lo decide el portón de CI, no este medidor:
 // contar cualquier `<id>-*` —matriz, self-audit, hasta un `.jsonl`— publicaría
 // «cubierta» a stories que el portón rechaza. Medido en los repos reales: con el
@@ -345,7 +344,7 @@ const nombreCanonico = (() => {
  * una ruta del disco) y el hash dice qué archivo se usó de verdad, como `diccionario` y `causas_reproceso`.
  */
 function ventanaDeRevision(hoy, fuentes) {
-  const ruta = fuentes || readEnv('TYCON_SOURCES_JSON', { where: 'scripts/metrics/sdlc-stage-metrics.js' }) || FUENTES_PATH;
+  const ruta = fuentes || process.env.TYCON_SOURCES_JSON || FUENTES_PATH;
   let texto;
   try { texto = fs.readFileSync(ruta, 'utf8'); } catch (e) { return { motivo: `no se pudo leer sources.json (${e.code || 'error'}) — sin la ventana de la poda no se cuenta` }; }
   let cfg;
@@ -535,7 +534,7 @@ function revisionYDefectos(repo, o = {}) {
 //    usado. Sin eso sería un control apagable por config — una máquina con esa
 //    variable puesta publicaría métricas de otro diccionario y el snapshot se vería idéntico.
 const ESTADOS_PATH = path.join(__dirname, 'states.json');
-const rutaEstados = () => readEnv('TYCON_STATES_PATH', { where: 'scripts/metrics/sdlc-stage-metrics.js' }) || ESTADOS_PATH;
+const rutaEstados = () => process.env.TYCON_STATES_PATH || ESTADOS_PATH;
 
 /**
  * Motivo por el que el diccionario NO se puede usar, o `null` si está bien.
@@ -639,7 +638,7 @@ function diccionario() {
 // `TYCON_STATES_PATH`: la ruta y el hash del archivo REALMENTE usado se publican en el snapshot,
 // para que la variable de inyección no se vuelva un interruptor invisible.
 const CAUSAS_PATH = path.join(__dirname, 'rework-causes.json');
-const rutaCausas = () => readEnv('TYCON_CAUSES_PATH', { where: 'scripts/metrics/sdlc-stage-metrics.js' }) || CAUSAS_PATH;
+const rutaCausas = () => process.env.TYCON_CAUSES_PATH || CAUSAS_PATH;
 
 let _causasCache = null;
 let _causasKey = null;
@@ -1917,7 +1916,6 @@ function main() {
 }
 
 if (require.main === module) {
-  require('../lib/legacy-names.js').aliasArgv('scripts/metrics/sdlc-stage-metrics.js');
   main();
 }
 module.exports = {

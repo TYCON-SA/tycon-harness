@@ -30,7 +30,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync, spawnSync } = require('child_process');
+const { spawnSync } = require('child_process');
+const { gitOrThrow, spawnGit } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
 
 const WHERE = 'scripts/controls-bench/reviewer-change-check.js';
@@ -41,8 +42,7 @@ const AGENT_NAME = /^[A-Za-z0-9][\w.-]*$/;
 const validAgentName = (name) => typeof name === 'string' && AGENT_NAME.test(name) && !name.includes('..');
 
 function git(repo, args) {
-  return execFileSync('git', ['-C', repo, ...args],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000, maxBuffer: 32 * 1024 * 1024 });
+  return gitOrThrow(String(repo), args, { timeout: 20000, maxBuffer: 32 * 1024 * 1024 });
 }
 function gitOrNull(repo, args) {
   try { return git(repo, args); } catch (_e) { return null; }
@@ -84,8 +84,8 @@ function cheapChecks(repo, agent) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'reviewer-cheap-'));
   try {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index') };
-    const g = (args, input) => {
-      const r = spawnSync('git', ['-C', repo, ...args], { env, input, encoding: 'utf8' });
+    const g = (args) => {
+      const r = spawnGit(String(repo), args, { env, timeout: 'none' });
       if (r.status !== 0) throw new Error(`git ${args[0]}: ${(r.stderr || '').trim().split('\n')[0]}`);
       return r.stdout.trim();
     };

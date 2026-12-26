@@ -1394,6 +1394,11 @@ it goes without text, `marker.js doing --waiting-for "<what it waits for>"`, and
 for. `marker.js` refuses any other note there: the step already says what the run does and when it ends, and a note on
 top would show the story paused. Leaving the story for other work is another session.
 
+If what it waits for is a pull request getting in or its CI finishing, it leaves `coordination.js pr-wait --repo <org/repo>
+--number <n>` running in the background (with `--ci` for the CI) and ends its turn: when the watcher ends, the session
+wakes up on its own. With a wait that names "#n", `marker.js doing` prints that command. This wakes a live session: one the
+coordinator suspended, or one Claude Code closed, loses the watcher with it, and the coordinator picks it up again.
+
 **A stopped autonomous mode arrives as a row.** When the closing control stops an autonomous session (the round cap, or
 a round with no progress), it writes the time into its marker and leaves a request in the owner's list with the
 `autonomy-resume` signature: "does this session go back to autonomous mode?", with the reason, the time and the failures

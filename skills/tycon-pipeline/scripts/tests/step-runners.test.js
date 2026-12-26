@@ -400,3 +400,21 @@ test('T13 StepRunners_PasoApagadoNoAparece @story-9.13 @ac-2 @ac-11', () => {
   assert.ok(!lines.some((l) => /Revisores|Revisión a fondo/.test(l)), lines.join('\n'));
   assert.ok(lines.some((l) => /Programar: lo fijó el dev en su sesión \(esfuerzo: no se sabe\)/.test(l)), lines.join('\n'));
 });
+
+test('T14 StepRunners_ListasSalenDeLaTabla_MismosValores @T-2235 @pasos-2: quién hace cada paso, qué lanza y cómo se sube salen de steps.json, con los valores de antes', () => {
+  assert.deepEqual(SR.WHO, {
+    start: 'maquina', 'run-tests': 'maquina', 'prepare-commit': 'maquina', 'approve-plan': 'persona',
+    'validate-story': 'agente', 'plan-review': 'agente', reviewers: 'agente', 'adversarial-pass': 'agente',
+    plan: 'sesion', implement: 'sesion', 'live-check': 'sesion',
+  });
+  assert.deepEqual(SR.LAUNCH_TYPES, {
+    'validate-story': ['validator', 'story-review'], 'plan-review': ['workflow'], reviewers: ['reviewers'],
+    'adversarial-pass': ['workflow'], plan: ['helper'], implement: ['helper'],
+  });
+  // cada paso del modo dice quién lo hace, y cada uno de agente dice qué lanza: un paso nuevo sin esos campos frena acá
+  for (const s of WM.MODE_STEPS) {
+    assert.ok(SR.WHO[s.id], `${s.id} no dice quién lo hace (campo who de steps.json)`);
+    if (SR.WHO[s.id] === 'agente') assert.ok(SR.LAUNCH_TYPES[s.id], `${s.id} es de agente y no dice qué lanza (campo launches)`);
+  }
+  assert.ok(Object.isFrozen(SR.WHO) && Object.isFrozen(SR.LAUNCH_TYPES), 'las listas siguen congeladas');
+});

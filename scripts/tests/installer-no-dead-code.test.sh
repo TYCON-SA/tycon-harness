@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # installer-no-dead-code.test.sh — nada vive después del `exit 0` final del instalador.
 #
-# 🔴 Un bloque agregado DESPUÉS del `exit 0` de nivel raíz de install-tycon-hooks.sh (por ejemplo el que
-# refresca la lista de proyectos de Azure DevOps para failed-query-notice.js) nunca corre, en ninguna máquina,
-# y los textos que lo describen afirman algo que no existe.
+# 🔴 Un bloque agregado DESPUÉS del `exit 0` de nivel raíz de install-tycon-hooks.sh nunca corre, en ninguna
+# máquina, y los textos que lo describen afirman algo que no existe.
 # Este chequeo es estructural y barato: el último `exit 0` de nivel raíz tiene que ser la última
 # línea con código del archivo (comentarios y líneas vacías después están bien).
 set -uo pipefail

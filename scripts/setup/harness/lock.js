@@ -15,7 +15,8 @@
 //   · su dueño es de otra máquina o no se puede leer: la edad de 10 minutos, como siempre.
 // Toda toma que no es por dueño muerto también queda en el registro. `lock.js` no vuelve a tocar el candado después
 // del `mkdir`: su `mtime` es la hora en que se tomó. La decisión vive en `orphanReason`, una función pura: el lanzador
-// (`bootstrap.js`), que no puede cargar este archivo, tiene su copia, y una prueba compara las dos.
+// (`bootstrap.js`) tiene su copia, porque decide aunque este archivo no esté, y una prueba compara las dos. De acá toma
+// sólo `mkdirExclusive`, si lo encuentra al lado.
 //
 // Cada toma escribe un token al azar al lado del pid. El que se detuvo (una notebook suspendida) y despierta después de
 // que otro pisó su candado por el tope ya no tiene el suyo: `release` con su token no borra el del otro, y
@@ -280,5 +281,5 @@ if (typeof STATE.setWriteGuard === 'function') STATE.setWriteGuard(assertStillMi
 module.exports = {
   STALE_MS, HARD_STALE_MS, BOOT_MARGIN_MS, TAKEOVER_STALE_MS, UNREADABLE_MS, HELD_VAR,
   LOCK_LOST, acquire, release, withLock, stillMine, assertStillMine, orphanReason, readOwner, ownerIsDead, writeExtra,
-  WIN_EPERM_RETRY_MS, forTests,
+  WIN_EPERM_RETRY_MS, forTests, mkdirExclusive,
 };

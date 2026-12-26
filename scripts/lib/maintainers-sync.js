@@ -36,6 +36,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 
 const HARNESS_ROOT = path.resolve(__dirname, '..', '..');
 const TH = require(path.join(HARNESS_ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
@@ -131,7 +132,8 @@ function gitEnv(env) {
 }
 /** git sin tirar: `{ ok, code, out, err, timedOut, noGit }`. Siempre con `windowsHide`. */
 function git(dir, args, { env = process.env, timeout = GIT_TIMEOUT_MS, raw = false } = {}) {
-  const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout, windowsHide: true, env: gitEnv(env), stdio: ['ignore', 'pipe', 'pipe'] });
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const r = spawnGit(String(dir), args, { timeout, env: gitEnv(env), maxBuffer: 1024 * 1024 });
   const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT') || (r.signal === 'SIGTERM' && r.status === null);
   // `raw`: sin recortar (la salida de `status --porcelain` empieza con un espacio que es parte del código)
   return { ok: r.status === 0 && !r.error, code: r.status, out: raw ? String(r.stdout || '') : String(r.stdout || '').trim(), err: String(r.stderr || ''), timedOut, noGit: Boolean(r.error && r.error.code === 'ENOENT') };

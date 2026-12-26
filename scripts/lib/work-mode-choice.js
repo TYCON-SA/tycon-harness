@@ -44,7 +44,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
@@ -84,7 +84,7 @@ const huellaModo = (copia) => sha(sra().canonico(copia));
 const igual = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 function git(cwd, args) {
-  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true });
+  const r = spawnGit(String(cwd), args, { timeout: 'none', maxBuffer: 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 }
 /** El punto en común de la rama con `base`, o el de una mezcla sin cerrar si es más nuevo (open-merge-base.js); null si git falla. */

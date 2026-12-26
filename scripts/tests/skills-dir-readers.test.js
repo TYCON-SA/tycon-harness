@@ -13,9 +13,6 @@
  *                                    carpeta de skills: <causa>», no «agent-skills no está en esta máquina».
  *   · `third-party-origin.test.sh` — con la biblioteca rota sale 2 (NO MEDIDO) ANTES de preguntarle nada a la red;
  *                                    seguir con la carpeta vacía podría terminar en «todo verde».
- *   · `clean-machine.test.sh`      — el bloque del modo interno, recortado (la suite entera usa docker): con la
- *                                    biblioteca rota dice «no pude resolver la carpeta de skills: <causa>», no
- *                                    «modo interno sin agent-skills».
  *   · `legacy-names-install.test.sh` — con la biblioteca rota dice la causa y sale distinto de 0; no cae a
  *                                    `~/.claude/agent-skills`.
  *   · `controls-bench/runner.js`   — el respaldo a la ruta instalada queda sólo para «skills-dir.js no está» (el clon
@@ -25,8 +22,8 @@
  *                                    «no encontré agent-skills» pasaría).
  *   · los lectores de las suites largas (githook-livefire, export-real, mirror-pipeline): por la forma de la llamada,
  *     porque correrlas con la biblioteca rota no cabe en una prueba.
- * Los demás lectores se miden donde ya vive cada uno: `public-ci.test.sh`, `profile-equivalence.test.sh`
- * y `eol.test.js`.
+ * Los demás lectores se miden donde ya vive cada uno: `public-ci.test.sh` y
+ * `eol.test.js`.
  *
  * Cada caso arma un clon de juguete con una copia del guion, de `scripts/lib/skills-dir.js` y de lo que importa, y
  * una HOME de juguete: nada toca la máquina ni la red (`GIT_ALLOW_PROTOCOL=file`). Cada «esto NO pasa» lleva su
@@ -238,58 +235,6 @@ test('SkillsReaders_LegacyNamesSuites_UseCommonRule — las suites del renombre 
     assert.doesNotMatch(body[0], /homedir\(\)|agent-skills'/, `${f}: skillsRoot() no escribe la ruta instalada a mano`);
     assert.doesNotMatch(body[0], /\bcatch\b/, `${f}: y no se traga el error de la biblioteca`);
   }
-});
-
-// ── clean-machine.test.sh: el bloque que ubica agent-skills, recortado (la suite entera usa docker) ─────────────────
-
-const CLEAN = 'scripts/tests/clean-machine.test.sh';
-
-/**
- * Corre SÓLO el bloque del modo interno que le pregunta a la biblioteca dónde está agent-skills, sacado del guion tal
- * como está (desde la línea `SK_REPO=` hasta el `fi` de «modo interno sin agent-skills»), con un `unable` como el del
- * guion: la suite entera necesita docker y no se corre acá. Si el bloque cambió de forma, el recorte lo dice.
- */
-function runCleanBlock(l) {
-  const src = fs.readFileSync(l.target, 'utf8');
-  const m = /^[ \t]*(?:if ! )?SK_REPO="\$\(node [\s\S]*?modo interno sin agent-skills[^\n]*\n[ \t]*fi\n/m.exec(src);
-  assert.ok(m, `${CLEAN}: no encontré el bloque que ubica agent-skills (si cambió de forma, re-apuntar esta prueba)`);
-  const harness = path.join(l.dir, 'clean-block.sh');
-  fs.writeFileSync(harness, [
-    'set -uo pipefail',
-    'unable() { echo "⏭ clean-machine: NO MEDIDO — $1"; exit 1; }',
-    `ROOT=${JSON.stringify(l.clone)}`,
-    `T=${JSON.stringify(path.join(l.dir, 't'))}; mkdir -p "\${T}"`,
-    m[0],
-    'echo "RESOLVED:${SK_REPO}"',
-    '',
-  ].join('\n'));
-  return run({ ...l, target: harness });
-}
-
-test('SkillsReaders_CleanMachine_BrokenNeighbor — con la biblioteca vecina rota el modo interno dice «no pude resolver» con la causa, no «sin agent-skills»', (t) => {
-  // 🔴 rojo: `2>/dev/null || true` → la carpeta queda vacía y el guion dice «modo interno sin agent-skills
-  //    (TYCON_SKILLS_DIR o ~/.claude/agent-skills)»: manda a buscar un repo que está, y calla la causa.
-  if (!present(t, CLEAN)) return;
-  const r = runCleanBlock(lab(CLEAN, { unified: true, installed: true, broken: true }));
-  assert.notStrictEqual(r.code, 0, r.out);
-  assert.match(r.out, /NO MEDIDO — no pude resolver la carpeta de skills: /, r.out);
-  assert.ok(r.out.includes(BROKEN), `nombra la causa: ${r.out}`);
-  assert.doesNotMatch(r.out, /modo interno sin agent-skills/, 'no lo confunde con «no está»');
-  assert.doesNotMatch(r.out, /RESOLVED:/, 'y no sigue con una carpeta');
-});
-
-test('SkillsReaders_CleanMachine_HealthyAndAbsent — el espejo: con la biblioteca sana resuelve el propio clon, y la carpeta que no está se sigue diciendo «sin agent-skills»', (t) => {
-  if (!present(t, CLEAN)) return;
-  const sane = lab(CLEAN, { unified: true, installed: true });
-  const syntax = spawnSync('bash', ['-n', sane.target], { encoding: 'utf8' });
-  assert.strictEqual(syntax.status, 0, `el guion entero se deja leer por bash: ${syntax.stderr}`);
-  const r = runCleanBlock(sane);
-  assert.strictEqual(r.code, 0, r.out);
-  assert.ok(r.out.includes(`RESOLVED:${sane.clone}`), `resolvió el propio clon: ${r.out}`);
-  const absent = runCleanBlock(lab(CLEAN));   // biblioteca sana, clon sin skills/, nada instalado
-  assert.strictEqual(absent.code, 1, absent.out);
-  assert.match(absent.out, /NO MEDIDO — modo interno sin agent-skills/, absent.out);
-  assert.doesNotMatch(absent.out, /no pude resolver/, absent.out);
 });
 
 // ── legacy-names-install.test.sh ────────────────────────────────────────────────────────────────────────────────────

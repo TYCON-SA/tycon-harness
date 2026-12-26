@@ -254,6 +254,45 @@ test('T5 ModuloHondoIgualAMain_NoCuentaComoNoLeido', () => {
   assert.strictEqual(e.freno(`node --test ${suite}`), GRANDE, 'el módulo hondo cambiado sigue frenando');
 });
 
+// T5b TopeDelRecorrido_LoIgualAMain_NoGastaLugar
+// 🔴 Falla con: contar en el tope del recorrido los módulos iguales a main, o los del árbol del freno. Un programa del
+//    arnés carga más módulos que el tope, y uno solo cambiado más allá contaba como no leído: frenaba sin mirar qué hace.
+//    El de más allá se lee, también si se llega a él por otro sin cambios: sano pasa, y si escribe una constancia frena por
+//    eso. Con más distintos de main que el tope, lo de más allá sigue contando como no leído.
+test('T5b TopeDelRecorrido_LoIgualAMain_NoGastaLugar', () => {
+  const N = require(path.join(SCRIPTS, 'lib', 'bash-gate-words.js')).RECORRIDO_ARCHIVOS + 10;
+  const CARPETA = path.join('scripts', 'grande');
+  const ultimo = `m${N - 1}.js`;
+  const archivos = { 'scripts/grande/principal.js': Array.from({ length: N }, (_, i) => `require('./m${i}.js');\n`).join('') };
+  for (let i = 0; i < N; i++) archivos[`scripts/grande/m${i}.js`] = i === N - 2 ? "require('./detras.js');\n" : `module.exports = ${i};\n`;
+  archivos['scripts/grande/detras.js'] = 'module.exports = 0;\n';
+  const e = escena(archivos);
+  const sano = "module.exports = (d) => require('fs').writeFileSync(d, 'una historia');\n";
+  // la ruta va por partes: entera, el freno de esta sesión leería esta prueba como un guion que escribe una constancia
+  const registro = ['.tycon', 'control-changes', 'a.json'].join('/');
+  const escribeConstancia = `require('fs').writeFileSync('${registro}', '{}');\n`;
+  const correr = (arbol, rel, texto) => {
+    const modulo = path.join(arbol, CARPETA, rel);
+    const antes = fs.readFileSync(modulo);
+    fs.writeFileSync(modulo, texto);
+    try { return e.freno(`node ${path.join(arbol, CARPETA, 'principal.js')}`); } finally { fs.writeFileSync(modulo, antes); }
+  };
+  for (const [cual, arbol, rel] of [
+    ['otra copia', e.copia, ultimo],
+    ['otra copia, por uno sin cambios', e.copia, 'detras.js'],
+    ['el árbol del freno, por uno sin cambios', e.clon, 'detras.js'],
+  ]) {
+    assert.strictEqual(correr(arbol, rel, sano), '', `${cual}: el cambiado de más allá se lee, y sano pasa`);
+    assert.strictEqual(correr(arbol, rel, escribeConstancia), CONSTANCIA, `${cual}: el que escribe una constancia frena por lo que dice`);
+  }
+  // uno demasiado grande para leerlo entero, más allá del tope: lo que carga también se mira
+  fs.writeFileSync(path.join(e.copia, CARPETA, 'suelto.js'), escribeConstancia);
+  const pesado = `${'// relleno\n'.repeat(60000)}require('./suelto.js');\n`;
+  assert.strictEqual(correr(e.copia, ultimo, pesado), GRANDE, 'lo que carga uno grande de más allá no se saltea');
+  for (let i = 0; i < N - 2; i++) fs.appendFileSync(path.join(e.copia, CARPETA, `m${i}.js`), '// cambiado\n');
+  assert.strictEqual(correr(e.copia, ultimo, sano), GRANDE, 'con más distintos de main que el tope, lo de más allá cuenta como no leído');
+});
+
 // T6 SuiteDeShellCambiada_SeLeeYFrena
 // 🔴 Falla con: eximir una suite de shell cambiada respecto de main (sus `git -C "$R" merge` de juguete se leen: lo
 //    cambiado no es lo revisado). La igual a main pasa (T-913: frenaba con el arnés instalado atrasado).

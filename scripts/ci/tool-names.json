@@ -19,10 +19,6 @@
       "reason": "las rutas de antes de la mudanza a integrations/ (superseded y moved_to) están registradas en settings.json de las máquinas de hoy"
     },
     {
-      "path": "scripts/publishing/profile-equivalence.js",
-      "reason": "compara el perfil de antes de la mudanza con el nuevo: nombra las rutas viejas a propósito"
-    },
-    {
       "path": "skills/tycon-pipeline/scripts/lib/marker-lifecycle.js",
       "reason": "lee la bandera vieja del aviso de trabajo de los marcadores de sesiones en curso"
     },

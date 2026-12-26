@@ -37,6 +37,7 @@ const { esSensible } = require(path.join(__dirname, '..', '..', 'skills', 'tycon
 // dónde viven las constancias lo sabe control-change-prints.js, el mismo que lee el freno de la consola: no se repite acá
 const { CARPETAS } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'control-change-prints.js'));
 const { gitOrThrow: git } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
+const { readOptions } = require(path.join(__dirname, '..', 'lib', 'cli-options.js'));
 const { refDe, nombreDelRepo, leerArchivos, leerAprobaciones, pedidoDelMensaje, iso, dia } = require(path.join(__dirname, 'owner-cost.js'));
 
 const NO_MEDIDO = 'no medido';
@@ -280,20 +281,15 @@ function lineaDelParte(m) {
 
 function parseArgs(argv, hoy = new Date().toISOString().slice(0, 10)) {
   const a = { repos: [], json: false, line: false, home: os.homedir(), ref: null, out: null };
-  for (let i = 0; i < argv.length; i++) {
-    const k = argv[i];
-    const v = () => { const x = argv[++i]; if (x === undefined) throw new Error(`a ${k} le falta el valor`); return x; };
-    if (k === '--repo') a.repos.push(path.resolve(v()));
-    else if (k === '--since') a.desde = v();
-    else if (k === '--until') a.hasta = v();
-    else if (k === '--home') a.home = path.resolve(v());
-    else if (k === '--ref') a.ref = v();
-    else if (k === '--out') a.out = path.resolve(v());
-    else if (k === '--json') a.json = true;
-    else if (k === '--line') a.line = true;
-    else if (k === '--help' || k === '-h') a.help = true;
-    else throw new Error(`no entiendo «${k}»`);
-  }
+  readOptions(argv, a, {
+    values: {
+      '--repo': (v) => a.repos.push(path.resolve(v)), '--home': (v) => { a.home = path.resolve(v); }, '--out': (v) => { a.out = path.resolve(v); },
+      '--since': 'desde', '--until': 'hasta', '--ref': 'ref',
+    },
+    flags: { '--json': 'json', '--line': 'line', '--help': 'help', '-h': 'help' },
+    check: (v, k) => { if (v === undefined) throw new Error(`a ${k} le falta el valor`); },
+    unknown: (k) => { throw new Error(`no entiendo «${k}»`); },
+  });
   if (!a.desde && !a.hasta) {
     a.desde = masDias(hoy, -1);
     a.hasta = a.desde;

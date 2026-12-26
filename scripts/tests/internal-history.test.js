@@ -10,9 +10,7 @@
 // Qué fija:
 //   · ningún archivo publicado trae un número fuera de esa lista (la expresión cuenta los números de pull request);
 //   · cada entrada de la lista sigue apareciendo donde dice (una declaración que ya no hace falta, sale).
-// Corre en el repo y en la copia. En el repo, «publicado» es la lista blanca resuelta por el exportador (`whatShips`,
-// paquetes públicos) y se lee el archivo del disco; en la copia, todo archivo de la copia. Cuál de los dos es se sabe
-// por la tabla privada de reemplazos, que nunca viaja.
+// Corre en el repo público y en el árbol armado del repo de mantenimiento: «publicado» es lo que viaja al público.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -27,39 +25,14 @@ const LISTA = 'scripts/tests/fixtures/internal-history-allowed.json';
 // nombra un pull request. Vive en un solo lugar: la forma `pr-number` del control de historia interna, que mira la
 // prosa al commitear; así las dos redes ven lo mismo.
 const NUMERO_DE_PR = require('../publishing/internal-history.js').FORMS['pr-number'].re;
-const EN_EL_REPO = fs.existsSync(path.join(RAIZ, 'scripts', 'publishing', 'replacements.json'));
-
+/** Lo que se publica: lo que git conoce de este árbol y viaja al público (en el árbol armado del repo adelgazado, sólo lo
+ *  que trajo el público; en el público, todo). Las carpetas que otras pruebas escriben mientras ésta recorre (las
+ *  carpetas personales de juguete bajo `.advisors/`) no las conoce git, y un archivo puede irse a mitad. */
 function publicados() {
-  if (!EN_EL_REPO) {
-    // en un clon de la copia, lo que viaja es lo que git conoce: las carpetas que otras pruebas escriben mientras ésta
-    // recorre (las carpetas personales de juguete bajo `.advisors/`) no son de la copia, y un archivo puede irse a mitad
-    const git = spawnSync('git', ['-C', RAIZ, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    if (fs.existsSync(path.join(RAIZ, '.git')) && git.status === 0) return git.stdout.split('\0').filter((r) => r && fs.existsSync(path.join(RAIZ, r)));
-    const out = [];
-    (function walk(dir, base) {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (e.name === '.git' || e.name === 'node_modules') continue;
-        const rel = base ? `${base}/${e.name}` : e.name;
-        if (e.isDirectory()) walk(path.join(dir, e.name), rel);
-        else if (e.isFile()) out.push(rel);
-      }
-    })(RAIZ, '');
-    return out;
-  }
-  const ex = require('../publishing/export.js');
-  const ctx = { repos: { arnes: { dir: RAIZ }, 'agent-skills': { dir: RAIZ } } };
-  const base = path.join(RAIZ, 'scripts', 'publishing');
-  ex.prepararFuentes(ctx, { arnes: 'HEAD', 'agent-skills': 'HEAD' }, {
-    lista: path.join(base, 'allowlist.json'), reemplazos: path.join(base, 'replacements.json'),
-    denegados: path.join(base, 'denylist.json'), publicRepos: path.join(base, 'public-repos.json'),
-  });
-  // la ruta en el repo de cada archivo que sale (un sintético se lee desde su `from`, que es lo que viaja con su texto)
-  const rutas = new Set();
-  for (const p of ex.whatShips(ctx).packages) {
-    // un sintético viaja con el texto de su `from` («synthetic-source»), no con el del archivo que reemplaza
-    for (const [, a] of p.files) if (a.ruta && a.kind !== 'synthetic') rutas.add(a.ruta);
-  }
-  return [...rutas].filter((r) => fs.existsSync(path.join(RAIZ, r)));
+  const viaja = require('../publishing/internal-history.js').travels(RAIZ);
+  const git = spawnSync('git', ['-C', RAIZ, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  assert.strictEqual(git.status, 0, `git ls-files: ${git.stderr}`);
+  return git.stdout.split('\0').filter((r) => r && viaja(r) && fs.existsSync(path.join(RAIZ, r)));
 }
 
 // Los ejemplos se arman por partes (`n`): este archivo viaja y la prueba de abajo lo recorre como a cualquier otro.
@@ -351,15 +324,13 @@ test('ThinOverlay_UnreadableThinList_CouldNotMeasure', (t) => {
   assert.strictEqual(allOf(lab.root).mode, 'public');
 });
 
-test('ThinOverlay_PublicAndTeamClassificationUnchanged', (t) => {
+test('ThinOverlay_PublicUnchanged_TeamTreeCouldNot', (t) => {
   // sin la lista del adelgazado, el mismo árbol se mide como el público: todo lo versionado
   const pub = allOf(thinLab(t, { thinList: false }).root);
   assert.strictEqual(pub.mode, 'public');
   assert.deepStrictEqual(Object.keys(pub.files).sort(), ['guides/privada.md', 'guides/propia.md', 'guides/publica.md']);
-  // con el perfil y la tabla (el repo del equipo, completo) sigue el camino del equipo, no el del adelgazado
-  let mode = null;
-  try { mode = allOf(thinLab(t, { thinList: false, profile: true }).root).mode; } catch (e) { mode = `no pudo: ${e.message}`; }
-  assert.ok(mode === 'team' || /repo unido/.test(String(mode)), `el clon del equipo sigue clasificado como del equipo (salió ${mode})`);
+  // con el perfil del equipo y sin la lista del adelgazado no es ninguno de los dos: no se sabe qué se publica
+  assert.throws(() => allOf(thinLab(t, { thinList: false, profile: true }).root), /perfil del equipo[^\n]*no sé qué se publica/);
 });
 
 test('ThinOverlay_Travels_WithoutComputedNorTeamLayer', async (t) => {

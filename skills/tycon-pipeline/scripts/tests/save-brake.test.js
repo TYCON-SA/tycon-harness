@@ -2539,6 +2539,28 @@ test('SaveBrake_PrivateHarnessPr_BornDraftWithoutAutoComplete (T1) @T-504', (t) 
   assert.match(r.stderr, NACE_EN_BORRADOR);
 });
 
+// 🔴 Falla con: el cartel del privado que frena un `--draft true` que no pudo leer sin decir por qué: la descripción
+// que sale de un archivo (`@…`) o que trae comillas invertidas. Caso del 24/12: costó cuatro intentos. El cartel nombra
+// la palabra en un renglón y dice cómo escribirlo; lo que frena no cambia.
+test('SaveBrake_PrivateHarnessPr_DraftNotRead_SaysWhichWord (T1b)', (t) => {
+  conIdentidad(t, PRIVADO_URL);
+  const h = home(t);
+  const a = repoDelArnes(t, PRIVADO_URL);
+  abrir(h, preparada(a));
+  const conArchivo = decide(h, 'az repos pr create --draft true --title x --description @descripcion.md', a);
+  assert.ok(conArchivo && conArchivo.texto, JSON.stringify(conArchivo));
+  assert.match(conArchivo.texto, NACE_EN_BORRADOR);
+  assert.match(conArchivo.texto, /No lo leí como borrador por «@descripcion\.md»: el programa la cambia por lo que trae ese archivo[^\n]*escribí el texto a la vista, sin @\./);
+  const conComillas = decide(h, "az repos pr create --draft true --title x --description 'usa `marker.js` y listo'", a);
+  assert.ok(conComillas && conComillas.texto, JSON.stringify(conComillas));
+  assert.match(conComillas.texto, /No lo leí como borrador por «usa `marker\.js` y listo»: trae \$ o comillas invertidas[^\n]*sacalos del texto/);
+  // la pista va en un solo renglón, después del cartel de siempre
+  assert.strictEqual(conComillas.texto.split('\n').length, 2, conComillas.texto);
+  // el borrador leído sigue con la pregunta de siempre, sin pista
+  const claro = decide(h, 'az repos pr create --draft true --title x --description listo', a);
+  assert.ok(claro && claro.pregunta && !claro.texto, JSON.stringify(claro));
+});
+
 // 🔴 Falla con: un camino rápido (sin corrida) que abre el pedido privado publicado.
 test('SaveBrake_PrivateHarnessPr_LaneBornDraft (T2) @T-504', (t) => {
   conIdentidad(t, PRIVADO_URL);

@@ -46,8 +46,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
+const { spawnGit } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const VO = require(path.join(__dirname, '..', 'setup', 'harness', 'version-order.js'));
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
@@ -168,7 +168,7 @@ function checkPr(base, tip) {
 // ── git ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function git(root, args) {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+  const r = spawnGit(String(root), args, { timeout: 120000, maxBuffer: 1024 * 1024 });
   return { ok: r.status === 0, status: r.status, out: String(r.stdout || '').trim(), err: String(r.stderr || '').trim() };
 }
 

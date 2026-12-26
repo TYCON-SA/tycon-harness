@@ -43,7 +43,7 @@ const PH_SKILLS = '$' + '{SKILLS}';
 const SH_RUNNER = 'scripts/lib/run-sh-hook.js';
 // El freno de producción, como lo escribe el fragmento, y el lanzador que lo corre en una máquina con el freno instalado
 // (install-guard.sh, de root): el mismo que registra la configuración administrada de Claude Code. Corre la copia de
-// /opt/tycon con el Node de root, y si el freno no contesta a los 7 s frena el comando. Llamado directo, un freno colgado
+// /opt/tycon con el Node de root, y si el freno no contesta a los 14 s frena el comando. Llamado directo, un freno colgado
 // o cortado por Codex deja correr el comando.
 const PROD_GUARD_CMD = `node ${PH_TCG}/scripts/hooks/prod-access-guard.js`;
 const PROD_SHIM = '/opt/tycon/node-shim.sh';

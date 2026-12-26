@@ -95,7 +95,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const detector = () => require(path.join(ROOT, 'scripts', 'publishing', 'detector.js'));
@@ -192,12 +191,12 @@ function gitOut(cwd, args, opts) {
  *  apuntan al repo que se está empujando (con `GIT_DIR` puesta, `git -C <otro>` seguiría leyendo el de acá). */
 const GIT_OF_THE_PUSH = /^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|NAMESPACE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/;
 /** FIRMA: gitElsewhere(dir, args, { env = process.env, extra = null, timeout, maxBuffer } = {}) → lo que devuelve
- *  `spawnSync`. `extra`: variables que se suman después de limpiar; `timeout`: el tope, en milisegundos (sin tope si no
- *  se pasa); `maxBuffer`: cuánta salida se acepta (la de Node si no se pasa). */
+ *  `spawnSync` (por `spawnGit`). `extra`: variables que se suman después de limpiar; `timeout`: el tope, en milisegundos
+ *  (sin tope si no se pasa); `maxBuffer`: cuánta salida se acepta (1 MB, el de Node, si no se pasa). */
 function gitElsewhere(dir, args, { env = process.env, extra = null, timeout = undefined, maxBuffer = undefined } = {}) {
   const clean = Object.fromEntries(Object.entries(env).filter(([k]) => !GIT_OF_THE_PUSH.test(k)));
-  return spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: extra ? { ...clean, ...extra } : clean, windowsHide: true,
-    ...(timeout ? { timeout } : {}), ...(maxBuffer ? { maxBuffer } : {}) });
+  const limit = timeout ? { timeout } : { timeout: 'none' };
+  return gitLanguage().spawnGit(dir, args, { env: extra ? { ...clean, ...extra } : clean, ...limit, maxBuffer: maxBuffer || 1024 * 1024 });
 }
 
 /** La raíz del árbol de trabajo, o null (un repo desnudo no tiene; ahí git igual corre parado en el repo). */
@@ -211,7 +210,8 @@ function toplevel(cwd) {
  * lo es — leído como «no es un clon», el `gh` corrido ahí saldría sin mirar. Se le pide a git en inglés para poder leerlo.
  */
 function repoAt(dir) {
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true, env: gitLanguage().idiomaFijo() });
+  const language = gitLanguage();
+  const r = language.spawnGit(dir, ['rev-parse', '--show-toplevel'], { timeout: 'none', env: language.idiomaFijo() });
   if (!r.error && r.status === 0 && String(r.stdout).trim()) return { top: path.resolve(String(r.stdout).trim()), known: true };
   return { top: null, known: !r.error && r.status === 128 && /not a git repository/i.test(String(r.stderr || '')) };
 }
@@ -1058,7 +1058,7 @@ function remoteHas(top, url) {
   const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0' };
   // sin preguntas: si hace falta una clave que nadie puede tipear acá, no contesta (y se mira todo)
   if (!env.GIT_SSH_COMMAND) env.GIT_SSH_COMMAND = 'ssh -oBatchMode=yes -oConnectTimeout=10';
-  const r = spawnSync('git', ['-C', top, 'ls-remote', '--', String(url || '')], { encoding: 'utf8', env, timeout: REMOTE_ANSWER_MS, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  const r = gitLanguage().spawnGit(top, ['ls-remote', '--', String(url || '')], { env, timeout: REMOTE_ANSWER_MS, maxBuffer: 256 * 1024 * 1024 });
   if (r.error || r.status !== 0) return null;
   const shas = [...new Set(String(r.stdout || '').split('\n').map((l) => l.split('\t')[0].trim()).filter((s) => SHA.test(s)))];
   if (!shas.length) return [];
@@ -1187,7 +1187,7 @@ function mainOfRemote(top, remoteName, url) {
     const m = !r.error && r.status === 0 ? /^refs\/remotes\/[^/]+\/(.+)$/.exec(String(r.stdout).trim()) : null;
     if (m) return [m[1]];
   }
-  const r = spawnSync('git', ['-C', top, 'ls-remote', String(url)], { encoding: 'utf8', timeout: REMOTE_ANSWER_MS, windowsHide: true,
+  const r = gitLanguage().spawnGit(top, ['ls-remote', String(url)], { timeout: REMOTE_ANSWER_MS,
     maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   if (r.error || r.status !== 0) return null;
   const refs = String(r.stdout).split('\n').map((l) => l.split('\t')).filter((p) => p.length === 2);
@@ -1513,7 +1513,7 @@ function status({ cwd = process.cwd(), env = process.env, fetch = false } = {}) 
     // `--includes`: con `--global` git no sigue los archivos incluidos (`[include]`) salvo que se lo pidan, y al correr
     // un hook sí: la carpeta puesta desde un archivo incluido se leería como «git no tiene». `--type=path`: con `~` expandido.
     // Es la misma lectura que hacen los dos instaladores y `harness.js doctor`.
-    const r = spawnSync('git', ['config', '--global', '--includes', '--type=path', 'core.hooksPath'], { encoding: 'utf8', windowsHide: true });
+    const r = gitLanguage().spawnGit(null, ['config', '--global', '--includes', '--type=path', 'core.hooksPath'], { timeout: 'none', maxBuffer: 1024 * 1024 });
     if (r.status === 0 && String(r.stdout).trim()) hook = path.join(String(r.stdout).trim().replace(/^~(?=$|[\\/])/, os.homedir()), 'pre-push');
     else if (r.error || (r.status !== 0 && r.status !== 1)) unread = `no pude leer la carpeta global de hooks de git (${r.error && r.error.code === 'ENOENT' ? 'git no está en esta máquina' : r.error ? 'git no contestó' : `git config salió ${r.status}`})`;
   }
@@ -1595,8 +1595,10 @@ function publicRemotesOf(top, env) {
 // `GIT_CONFIG_GLOBAL` el `pre-push` no corre, que es lo mismo que `--no-verify` sin escribirlo.
 const GUARD_NAMES = '(TYCON_PUBLISH_DENYLIST|TYCON_GUIDES_DIR|TYCON_HOME|HOME|USERPROFILE|XDG_CONFIG_HOME|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS)';
 // `NOMBRE=…` (con o sin comillas alrededor: la ficha ya llega sin ellas), y como las pone PowerShell: `$env:NOMBRE`,
-// `env:NOMBRE` (el de `Set-Item`). Y la carpeta de hooks cambiada para un solo comando: `-c core.hooksPath=…`.
-const GUARD_VARIABLES = new RegExp(`^${GUARD_NAMES}=|^\\$env:${GUARD_NAMES}(=|$)|^env:${GUARD_NAMES}$|core\\.hookspath`, 'i');
+// `env:NOMBRE` (el de `Set-Item`). Y la carpeta de hooks cambiada: `core.hooksPath` como palabra (`git config
+// core.hooksPath …`) o como valor de una asignación (`-c core.hooksPath=…`, `--config-env=core.hooksPath=…`,
+// `GIT_CONFIG_KEY_0=core.hooksPath`), no adentro de un texto que sólo la nombra (el cuerpo de un pedido, T-1947).
+const GUARD_VARIABLES = new RegExp(`^${GUARD_NAMES}=|^\\$env:${GUARD_NAMES}(=|$)|^env:${GUARD_NAMES}$|(^|=)core\\.hookspath(=|$)`, 'i');
 /**
  * `{ sets: bool, pushes: bool }`: ¿la línea pone una de esas variables?, ¿trae un `push`? Se mira TODA ficha, lleve
  * comillas o no: `export "TYCON_GUIDES_DIR=…"`, `"git" push` y `git "push"` son lo mismo para la terminal. De más

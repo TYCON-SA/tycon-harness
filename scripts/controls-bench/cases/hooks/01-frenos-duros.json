@@ -3878,6 +3878,38 @@
           }
         },
         {
+          "id": "git-c5-az-vista-previa-entre-comillas-pasa",
+          "type": "must-not-block",
+          "_por_que": "T-2179: la vista previa de un pipeline por `az rest`, con la dirección entera entre comillas, no toca un pedido, una política ni un permiso. El `?` de la consulta entre comillas no es un comodín.",
+          "stdin": {
+            "session_id": "bench-escape",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az rest --method post --uri 'https://dev.azure.com/acme/Proj/_apis/pipelines/42/preview?api-version=7.1' --body '{\"previewRun\": true}'"
+            },
+            "tool_use_id": "bench-tu"
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "git-c7-bucle-de-gh-run-con-merge-pasa",
+          "type": "must-not-block",
+          "_por_que": "T-1956: un `gh run list` lanzado por la palabra de un bucle sólo lee; la palabra «merge» de un campo no lo vuelve un merge que no se lee entero.",
+          "stdin": {
+            "session_id": "bench-escape",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "for s in queued in_progress; do gh run list -R acme/arnes -s $s --json event --jq '.[]|select(.event!=\"merge_group\")'; done"
+            },
+            "tool_use_id": "bench-tu"
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
           "id": "git-c5-nombrarlo-no-frena",
           "type": "must-not-block",
           "_por_que": "Nombrar el comando en un mensaje no lo corre.",

@@ -247,6 +247,38 @@ test('T2k MarkerCommand_FsReadsCli — el freno de borrados pregunta si el coman
   ]) assert.strictEqual(correr(cmd), 'no-borra=0', cmd);
 });
 
+// T2l MarkerCommand_UnreadExpansions_AreUnreadable
+// 🔴 Falla con: contar como lectura un comando que trae algo que el shell evalúa y el lector no lee; o dejar de contar
+// como lectura un comando común que sí lee.
+test('T2l MarkerCommand_UnreadExpansions_AreUnreadable — lo que el shell evalúa como código y el lector no lee no cuenta como lectura', () => {
+  const LIB = path.join(__dirname, '..', 'lib', 'marker-command.js');
+  const preguntar = (modo, input) => spawnSync(process.execPath, [LIB, modo], { input, encoding: 'utf8' }).stdout.trim();
+  const D = '$';
+  const formas = [
+    (x) => `echo "${D}{(e):-\\${D}(${x})}"`,
+    (x) => `echo "${D}[ a[\\${D}(${x})] ]"`,
+    (x) => `cat <<E"O"F\nEOF\n${x}\nE`,
+    (x) => `cat <<'E'OF\nEOF\n${x}\nE`,
+    (x) => `echo "${D}{ ${x}; }"`,
+    (x) => `cat <<"a\\\\"\na\\\n${x}\na\\\\`,
+  ];
+  for (const f of formas) {
+    assert.strictEqual(preguntar('--sign-gate', f(`node ${FIRMA}.js y`)), 'firma=?', f('X'));
+    assert.strictEqual(preguntar('--fs-reads', f('rm -rf ~')), 'no-borra=0', f('X'));
+  }
+  assert.strictEqual(preguntar('--sign-gate', `v='${D}(node ${FIRMA}.js y)'; echo "${D}{v@P}"`), 'firma=?');
+  // lo común sigue leyendo
+  assert.strictEqual(preguntar('--sign-gate', `cat <<'EOF'\n${FIRMA}.js ${D}{(a)} ${D}[0] ${D}{ b; }\nEOF`), 'firma=0');
+  // el cuerpo entre comillas que va a otro shell lo corre ese shell: frena
+  for (const shell of ['cat <<\'EOF\' | sh', 'bash <<\'EOF\'', 'zsh -s <<\'EOF\'', 'ssh h <<\'EOF\'']) {
+    assert.strictEqual(preguntar('--sign-gate', `${shell}\n${D}{(a)} node ${FIRMA}.js\nEOF`), 'firma=1', shell);
+    assert.strictEqual(preguntar('--fs-reads', `${shell}\n${D}{(a)} rm -rf ~\nEOF`), 'no-borra=0', shell);
+  }
+  assert.strictEqual(preguntar('--fs-reads', `cat <<'EOF'\n${D}{(a)} rm -rf ~\nEOF`), 'no-borra=1');
+  assert.strictEqual(preguntar('--sign-gate', `grep -n 'a[0]' ${FIRMA}.js`), 'firma=0');
+  assert.strictEqual(preguntar('--fs-reads', `grep -n "${D}HOME" x; git commit -m 'rm -rf /'`), 'no-borra=1');
+});
+
 // T3 MarkerCommand_NamedAsArgument_NoCall — @story-8.278 @ac-4 @ac-6
 // 🔴 Falla con: contar como llamada un `marker.js` que no está en la posición del programa.
 // 🔴 Falla con: mirar en Windows la ruta del bash de Git tal cual (Node no la encuentra, y un enlace pasa por archivo nuevo).

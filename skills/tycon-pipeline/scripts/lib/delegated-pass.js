@@ -28,7 +28,6 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const codeFiles = require('./code-files.js');
 const stackConfig = require('./stack-config.js');
@@ -36,7 +35,7 @@ const companionLib = require('./companion-repos.js');
 const { parseEvidenceConfig, discoverRepoRoot } = require('./evidence-config.js');
 const { stateDir } = require('./state-dir.js');
 const { liveness } = require('./session-liveness.js');
-const { nativeRecord } = require('./path-resolver.js');
+const { nativeRecord, spawnGit } = require('./path-resolver.js');
 
 // el plazo de un marcador ajeno, como en on-prompt.js y story-gate-io.js
 const STALE_HOURS = 6;
@@ -44,7 +43,7 @@ const STALE_HOURS = 6;
 const no = (motivo) => ({ ok: false, motivo });
 
 function git(cwd, args) {
-  const r = spawnSync('git', ['-c', 'core.quotePath=off', '-C', cwd, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000 });
+  const r = spawnGit(cwd, ['-c', 'core.quotePath=off', ...args], { timeout: 15000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return { error: (r.error && (r.error.code || r.error.message)) || String(r.stderr || '').trim().split('\n')[0] || `git salió ${r.status}` };
   return { out: String(r.stdout || '') };
 }

@@ -530,12 +530,12 @@ const REACT_EXT_RE = /\.(tsx|jsx)\b/i;
  * raíz. null si git no responde: sin la lista, la baja se decide como antes.
  */
 function changedFiles(repoRoot, base) {
-  const { spawnSync } = require('child_process');
-  const git = (args) => spawnSync('git', ['-C', repoRoot, ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
+  const { spawnGit } = require('./path-resolver.js');
+  const git = (args) => spawnGit(String(repoRoot), args, { timeout: 10000, maxBuffer: 1024 * 1024 });
   const out = [];
   for (const r of [git(['diff', '--name-only', base || 'HEAD']), git(['ls-files', '--others', '--exclude-standard'])]) {
     if (r.error || r.status !== 0) return null;
-    out.push(...String(r.stdout).split('\n').filter(Boolean));
+    out.push(...r.stdout.split('\n').filter(Boolean));
   }
   return out;
 }

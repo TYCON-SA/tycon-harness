@@ -237,6 +237,51 @@ test('T9 actualizada sólo si quedó el commit de este árbol con su número: «
   assert.notStrictEqual(W.OLD_TAG, W.NEW_TAG);
 });
 
+test('T9b el candado que deja el arranque aparte: se espera a que lo suelte; un dueño muerto no cuenta; uno que no lo suelta queda tomado al vencer el tope', () => {
+  const home = tmp();
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const lock = path.join(TH.legacyStateDir(home), 'harness', 'harness.lock');
+  assert.strictEqual(W.heldHarnessLock(home), null, 'sin candado está libre');
+  // tomado por un proceso vivo que no lo suelta (éste): al vencer el tope sigue tomado, con su pid
+  fs.mkdirSync(lock, { recursive: true });
+  fs.writeFileSync(path.join(lock, 'pid'), `${process.pid}\n${os.hostname()}\ntoken\n`);
+  const stuck = W.waitHarnessLock(home, { capS: 0.3, pollMs: 50 });
+  assert.ok(stuck.held && stuck.held.pid === process.pid && stuck.held.dir === lock, JSON.stringify(stuck));
+  // ilegible: cuenta como tomado
+  fs.writeFileSync(path.join(lock, 'pid'), 'no-es-un-pid\n');
+  assert.deepStrictEqual(W.heldHarnessLock(home), { dir: lock, pid: null });
+  // 0 no es un proceso (para el sistema es el grupo, que siempre contesta): ilegible, no «vivo»
+  fs.writeFileSync(path.join(lock, 'pid'), '0\n');
+  assert.deepStrictEqual(W.heldHarnessLock(home), { dir: lock, pid: null });
+  // el dueño murió: no cuenta (el próximo que llega lo pisa en el acto)
+  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8', windowsHide: true });
+  fs.writeFileSync(path.join(lock, 'pid'), `${dead.stdout}\n`);
+  assert.strictEqual(W.heldHarnessLock(home), null);
+  // un dueño vivo que lo suelta a mitad de la espera: la espera termina libre, antes del tope
+  const holder = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => require("fs").rmSync(process.argv[1], { recursive: true, force: true }), 400); setTimeout(() => {}, 5000)', lock], { stdio: 'ignore', windowsHide: true });
+  try {
+    fs.writeFileSync(path.join(lock, 'pid'), `${holder.pid}\n`);
+    assert.ok(W.heldHarnessLock(home), 'recién tomado, está tomado');
+    const freed = W.waitHarnessLock(home, { capS: 20, pollMs: 50 });
+    assert.strictEqual(freed.held, null, JSON.stringify(freed));
+    assert.ok(freed.waitedMs > 0 && freed.waitedMs < 20000, `esperó ${freed.waitedMs} ms`);
+  } finally { holder.kill(); fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('T9c el paso update con el candado que no se soltó: hallazgo, sin la casa de la máquina y con el registro tapado; suelto, no hay paso', () => {
+  const home = path.join(os.tmpdir(), 'casa-de-prueba');
+  const dir = path.join(home, '.claude', '.tycon-pipeline', 'harness', 'harness.lock');
+  assert.strictEqual(W.lockUpdateStep({ waitedMs: 3000, held: null }, home, ''), null);
+  assert.strictEqual(W.lockUpdateStep(null, home, ''), null);
+  const log = `startup: la actualización sigue aparte del hook (pid 8000)\nbajando de https://usuario:clave@example.invalid/x desde ${home}\n`;
+  const s = W.lockUpdateStep({ waitedMs: 600000, held: { dir, pid: 8000 } }, home, log);
+  assert.strictEqual(s.status, 'finding');
+  assert.match(s.detail, /tomado 600 s y no lo soltó \(~\/\.claude\/\.tycon-pipeline\/harness\/harness\.lock, pid 8000\)/);
+  assert.match(s.detail, /sigue aparte del hook/);
+  assert.ok(!s.detail.includes(home) && !s.detail.includes('clave@'), s.detail);
+  assert.match(W.lockUpdateStep({ waitedMs: 1000, held: { dir, pid: null } }, home, '').detail, /pid ilegible/);
+});
+
 test('T9 el repo de juguete: la versión publicada lleva su etiqueta y la nueva la siguiente, en commits distintos', () => {
   const d = tmp();
   W.logsIn(path.join(d, 'logs'));
@@ -901,23 +946,44 @@ test('T22 @fix-T-1149 el corte por tiempo de prod-access-guard y bash-write-afte
   assert.strictEqual(v.knownFindings.length, cut.length);
 });
 
-test('T23 @fix-T-1180 una suite de los frenos que va en partes: cada parte con su peso de Windows, y lejos de su tope', () => {
+// Las suites de los frenos que van en partes, en las dos carpetas de pruebas (la del arnés y la de tycon-pipeline, cada
+// una con su suite-parts.json): lo que falta para que cada parte corra en Windows lejos de su tope.
+const PIPE_TESTS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests');
+const BRAKE_PART_DIRS = [__dirname, PIPE_TESTS];
+function brakePartProblems(dirs = BRAKE_PART_DIRS) {
   const { partitioned, PART_FILE } = require('./lib/suite-parts.js');
   const { weights, ownNames } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
-  const split = [...partitioned(__dirname)].filter(([base]) => W.BRAKE_SUITES.test(base));
-  assert.ok(split.some(([base]) => base === 'safety-escape.test.js'), 'safety-escape va en partes');
   const run = new Set(W.brakeSuites().map((r) => path.posix.basename(r)));
   // una corrida tarda hasta un 15 % más que otra con el mismo código: con tres cuartos del tope queda lugar para crecer
   const most = 0.75 * W.BRAKE_SUITE_CAP_S;
+  const split = dirs.flatMap((d) => [...partitioned(d)]).filter(([base]) => W.BRAKE_SUITES.test(base));
+  const out = [];
   for (const [base, parts] of split) {
     for (let k = 1; k <= parts; k++) {
       const part = base.replace(/\.test\.(js|sh)$/, `.p${k}.test.$1`);
-      assert.ok(PART_FILE.test(part) && run.has(part), `${part} no corre en Windows`);
+      if (!PART_FILE.test(part) || !run.has(part)) out.push(`${part} no corre en Windows`);
       // sin peso propio llevaría el del nocturno, mucho menor, y una parte en el borde no se vería
-      assert.ok(ownNames.has(part), `${part} no tiene peso en el juego «windows»`);
-      assert.ok(weights[part] <= most, `${part} tarda ${weights[part]} s en Windows: pasa de ${most} s y su tope es de ${W.BRAKE_SUITE_CAP_S} s; sumale una parte a ${base} en suite-parts.json`);
+      else if (!ownNames.has(part)) out.push(`${part} no tiene peso en el juego «windows»`);
+      else if (weights[part] > most) out.push(`${part} tarda ${weights[part]} s en Windows: pasa de ${most} s y su tope es de ${W.BRAKE_SUITE_CAP_S} s; sumale una parte a ${base} en suite-parts.json`);
     }
   }
+  return { split, out };
+}
+
+test('T23 @fix-T-1180 una suite de los frenos que va en partes: cada parte con su peso de Windows, y lejos de su tope', () => {
+  const { split, out } = brakePartProblems();
+  assert.ok(split.some(([base]) => base === 'safety-escape.test.js'), 'safety-escape va en partes');
+  assert.deepStrictEqual(out, [], out.join('\n'));
+});
+
+test('T23 — rojo previo @ficha-T-2246: una suite de los frenos partida en la carpeta de tycon-pipeline también se mira', () => {
+  // la carpeta de tycon-pipeline de la lista de verdad, cambiada por una de juguete con una suite de frenos partida sin
+  // sus partes: si la lista deja de nombrarla, esto se pone rojo
+  const d = tmp();
+  fs.writeFileSync(path.join(d, 'suite-parts.json'), JSON.stringify({ suites: { 'bash-write-juguete.test.js': { parts: 2, seconds: {} } } }));
+  const { out } = brakePartProblems(BRAKE_PART_DIRS.map((x) => (x === PIPE_TESTS ? d : x)));
+  assert.ok(out.includes('bash-write-juguete.p1.test.js no corre en Windows'), out.join('\n'));
+  fs.rmSync(d, { recursive: true, force: true });
 });
 
 test('T15 @fix-T-1104 installed-tree: los ganchos de PreToolUse se leen con su matcher y se eligen como Claude Code', () => {

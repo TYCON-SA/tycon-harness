@@ -46,6 +46,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { writeAtomic } = require('../../setup/harness/state.js');
+const { readOptions } = require('../../lib/cli-options.js');
 // `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js)
 const { spawnTool } = require('../../../skills/tycon-pipeline/scripts/lib/portable-tools.js');
 
@@ -232,17 +233,11 @@ async function consultarGithub(repos) {
 
 function parseArgs(argv) {
   const a = { hoy: null, out: null, repos: null, org: null, provider: 'azure', error: null };
-  const valor = (i) => (i < argv.length && !String(argv[i]).startsWith('--') ? argv[i] : (a.error = `falta el valor de ${argv[i - 1]}`, null));
-  for (let i = 0; i < argv.length; i++) {
-    const v = argv[i];
-    if (v === '--today') a.hoy = valor(++i);
-    else if (v === '--out') a.out = valor(++i);
-    else if (v === '--repos') a.repos = valor(++i);
-    else if (v === '--org') a.org = valor(++i);
-    else if (v === '--provider') a.provider = valor(++i);
-    else a.error = `opción desconocida: ${v}`;
-  }
-  return a;
+  return readOptions(argv, a, {
+    values: { '--today': 'hoy', '--out': 'out', '--repos': 'repos', '--org': 'org', '--provider': 'provider' },
+    check: (v, k) => (v === undefined || v.startsWith('--') ? `falta el valor de ${k}` : null),
+    unknown: (k) => `opción desconocida: ${k}`,
+  });
 }
 
 function escribir(out, hoy, cuerpo) {

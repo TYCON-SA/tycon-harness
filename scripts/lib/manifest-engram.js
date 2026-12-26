@@ -39,6 +39,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { execFileSync } = require('child_process');
+const { gitOrThrow, idiomaFijo } = require('./clean-git-env.js');
 
 const SUFIJO = '.jsonl.gz';
 const REL_INDICE = '.engram/manifest.json';
@@ -49,7 +50,7 @@ const MARCADORES = /^(<{7} |={7}$|>{7} )/m;
 
 // ── git, sin shell y sin explotar ───────────────────────────────────────────────────────────────
 function git(dir, args) {
-  return execFileSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return gitOrThrow(String(dir), args, { timeout: 'none', maxBuffer: 1024 * 1024 });
 }
 function gitOk(dir, args) {
   try { return { ok: true, out: git(dir, args) }; }
@@ -492,11 +493,10 @@ function indiceLocal(dir) {
 // si no está ignorado y `ls-files --error-unmatch` sale 1 si no está en git; cualquier otra salida es git que no
 // contestó (un repo con dueño dudoso, un .git roto), y eso no es «versionado».
 function modoDelIndice(dir) {
-  // en inglés: el «not a git repository» de abajo se lee igual en cualquier idioma de la máquina. Fuera del `try`: una
-  // biblioteca que no carga no es git que no contestó
-  const env = require('./clean-git-env.js').idiomaFijo();
+  // en inglés: el «not a git repository» de abajo se lee igual en cualquier idioma de la máquina
+  const env = idiomaFijo();
   const correr = (args) => {
-    try { execFileSync('git', ['-C', dir, ...args], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env }); return { rc: 0 }; }
+    try { gitOrThrow(String(dir), args, { timeout: 'none', env }); return { rc: 0 }; }
     catch (e) { return { rc: typeof e.status === 'number' ? e.status : null, motivo: String((e && e.stderr) || (e && e.message) || e).trim().split('\n')[0] }; }
   };
   const ignorado = correr(['check-ignore', '-q', '--', REL_INDICE]);

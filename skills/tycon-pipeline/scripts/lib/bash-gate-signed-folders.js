@@ -708,6 +708,43 @@ function graveFueraDelLector({ cmd, cwd, guionesDeShell, porNombre, primeraGrave
   return null;
 }
 
+// las opciones de los programas del arnés que escriben el archivo exacto que se les da: cada opción cuyo valor llega a
+// una escritura, mirada a mano. Las que reciben una carpeta y escriben adentro con un nombre fijo no van
+const OPCIONES_QUE_ESCRIBEN = new Set(['--out', '--output', '--report-out', '--json-out', '--md', '--summary', '--destination',
+  '--card', '--stamp', '--mark', '--rep', '--map', '--artifact', '--target', '--into', '--a', '--log', '--report', '--outside-out']);
+
+/** Lo que `argv` le da a una opción que escribe: la palabra que sigue o lo pegado con `=`. */
+function valoresQueEscriben(argv) {
+  const out = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = String(argv[i]);
+    const m = /^(--[\w-]+)=([\s\S]+)$/.exec(a);
+    if (m && OPCIONES_QUE_ESCRIBEN.has(m[1])) out.push(m[2]);
+    else if (OPCIONES_QUE_ESCRIBEN.has(a) && i + 1 < argv.length) out.push(String(argv[i + 1]));
+  }
+  return out;
+}
+
+/**
+ * El final del cartel cuando el comando corre un programa de una copia que el arnés instalado también trae: cómo
+ * repetirlo con el instalado. No decide nada: el comando ya frenó. Una prueba no lleva el renglón, porque se corre para
+ * probar esa copia; el programa de otro repo con la misma ruta, tampoco. Si algo falla, el cartel sale sin él y
+ * `onError` lo anota.
+ */
+function installedHint(programs, roots, onError) {
+  try {
+    const found = new Map();
+    for (const { archivo, interprete } of programs) {
+      const rel = norm(path.relative(raizOLaMisma(path.dirname(archivo)), archivo));
+      if (/(?:^|\/)tests\/|\.test\.\w+$/.test(rel) || !require('./story-gate-io.js').isHarnessRepo(archivo)) continue;
+      const root = roots.find((r) => fs.existsSync(path.join(r, rel)));
+      if (root) found.set(`   ${interprete || 'node'} "${norm(path.join(root, rel))}" <los mismos argumentos>`, path.basename(rel));
+    }
+    if (!found.size) return '';
+    return `\n  Si sólo querés usar ${[...new Set(found.values())].join(' y ')} y no probar un cambio de esta copia, repetí el comando con el del arnés instalado:\n${[...found.keys()].join('\n')}\n  Ése usa el código instalado, no el de esta copia.`;
+  } catch (e) { onError(e); return ''; }
+}
+
 // lo que el shell alcanza desde una ruta: con un comodín, lo que expande en el disco (también en una carpeta:
 // `.githook?/pre-commit`, T-1310); con un nombre que no se lee (`$(…)`, comillas invertidas, una variable) en una
 // carpeta escrita a la vista, la carpeta entera: puede ser cualquier archivo de adentro (`scripts/hooks/$(…)`, T-1311)
@@ -1298,4 +1335,4 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber, escapes = /\\[\\/]/.test(S
   return [...out];
 }
 
-module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe, rutasQueElLectorNoVe, rutasNombradasEnTexto, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion };
+module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe, rutasQueElLectorNoVe, rutasNombradasEnTexto, graveFueraDelLector, installedHint, valoresQueEscriben, rutasAlcanzadas, rutasArmadasDelGuion };

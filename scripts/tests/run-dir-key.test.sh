@@ -312,12 +312,11 @@ t12="$(node -e '
   const r = sdlc.reworkPorCarril(repo, [sa, sb], new Map([[sa, hoy], [sb, hoy]]), (s) => claves.get(path.resolve(s.file)) || s.id);
   const v = r.valor || {};
   const retro = require(aq + "/scripts/metrics/retro-heartbeat.js").runDirDe(repo, "1.1");
-  const dup = require(aq + "/scripts/metrics/adversarial-duplication.js").corridasDe(repo, "1.1");
   console.log("rework:" + (v.con_corrida && v.con_corrida.den) + "/" + (v.sin_constancia && v.sin_constancia.den)
-    + " retro:" + (retro ? path.basename(retro) : "null") + " dup:" + dup.length);
+    + " retro:" + (retro ? path.basename(retro) : "null"));
 ' "$AQUI" "$SK" "$M12" "$A12" "$B12" 2>&1 | tail -1)"
-if [ "$t12" = "rework:1/1 retro:a__1.1-20261001120000 dup:1" ]; then ok "T12 Medidores_VenLasCarpetasNuevas"
-else no "T12 Medidores_VenLasCarpetasNuevas — $t12 (esperaba rework:1/1 retro:a__1.1-20261001120000 dup:1)"; fi
+if [ "$t12" = "rework:1/1 retro:a__1.1-20261001120000" ]; then ok "T12 Medidores_VenLasCarpetasNuevas"
+else no "T12 Medidores_VenLasCarpetasNuevas — $t12 (esperaba rework:1/1 retro:a__1.1-20261001120000)"; fi
 
 # ── T12b — la retro de una story de varias tandas apunta a la carpeta de la tanda que se mergeó ───────────────────
 # Dos carpetas de la misma story: la de nombre más nuevo es de una tanda sin mergear. Gana la que firmó sobre un commit

@@ -45,12 +45,10 @@
   },
   "push-referencia-fantasma": {
     "tipo": "preferencia",
-    "motivo": "Sólo avisa cuando lo que se empuja nombra archivos que no existen; nunca frena.",
+    "motivo": "Avisaba cuando lo que se empujaba nombraba archivos que no existen; nunca frenaba. Su aviso ya no existe: la entrada queda para leer los registros viejos.",
     "review_before": "2027-01-20",
     "estado": "propuesta",
-    "ganchos": [
-      "push-phantom-ref-notice.js"
-    ]
+    "ganchos": []
   },
   "prod-access-guard": {
     "tipo": "exigencia",

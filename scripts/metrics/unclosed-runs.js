@@ -32,7 +32,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const H = 3600 * 1000;
 const MIN_AGE_MS = 24 * H;
@@ -77,8 +77,8 @@ function gateIsStory(g, key) {
  * Los run dirs que git conoce en ese repo (una sola llamada por repo: un repo puede tener cientos). Un run dir que no
  * está nunca entró a git (sin seguimiento o ignorado). Sin git o sin repo no se puede decir: null.
  */
-function trackedRuns(repo, problems, { spawn = spawnSync } = {}) {
-  const ask = () => spawn('git', ['-C', repo, 'ls-files', '-z', '--', '.advisors/pipeline-runs'], { encoding: 'utf8', windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
+function trackedRuns(repo, problems, { git = spawnGit } = {}) {
+  const ask = () => git(repo, ['ls-files', '-z', '--', '.advisors/pipeline-runs'], { timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
   let r = ask();
   // git que no llegó a contestar (no arrancó, o se cortó por el tope con la máquina muy cargada) no dijo nada del repo:
   // se le pregunta una vez más. Sin esto, sus ejecuciones sin renglones quedaban fuera de la noche por un apretón de la

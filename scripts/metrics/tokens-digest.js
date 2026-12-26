@@ -96,7 +96,6 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const zlib = require('zlib');
-const { readEnv } = require('../lib/legacy-names.js');
 
 // ── Constantes, con su porqué ────────────────────────────────────────────────────────────────────
 
@@ -1140,7 +1139,7 @@ function encadenarMedidor(volcado, opciones) {
     } catch { /* el volcado se acaba de escribir; si ahora no se puede leer, el motivo vuelve igual */ }
     return { estado: 'no_medido', motivo };
   };
-  if (readEnv('TYCON_NO_REVIEWER_COST', { where: 'scripts/metrics/tokens-digest.js' }) === '1') return anotar('el medidor de revisores está apagado en esta máquina (TYCON_NO_REVIEWER_COST=1)');
+  if (process.env.TYCON_NO_REVIEWER_COST === '1') return anotar('el medidor de revisores está apagado en esta máquina (TYCON_NO_REVIEWER_COST=1)');
   let medidor;
   try {
     medidor = require('./reviewers-cost.js');
@@ -1652,7 +1651,6 @@ module.exports = {
 };
 
 if (require.main === module) {
-  require('../lib/legacy-names.js').aliasArgv('scripts/metrics/tokens-digest.js', { exitCode: 2, prefix: 'tokens-digest: ' });
   try {
     process.exit(main(process.argv.slice(2)));
   } catch (e) {

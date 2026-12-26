@@ -41,7 +41,7 @@ if (require.main === module) try { require('../../lib/script-output.js').salidaE
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../../lib/clean-git-env.js');
 const { writeAtomic } = require('../../setup/harness/state.js');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -82,9 +82,7 @@ function canonical(v) {
 /** Un git que sólo lee: `(cwd, args, { timeout, input, buffer })` → `{ ok, out, err, timedOut }`. */
 function gitRunner() {
   return (cwd, args, { timeout = GIT_MS, input, buffer = false } = {}) => {
-    const o = { cwd, timeout, input, windowsHide: true, maxBuffer: 256 * 1024 * 1024 };
-    if (!buffer) o.encoding = 'utf8';
-    const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { windowsHide: true, ...o });
+    const r = spawnGit(cwd, ['-c', 'maintenance.auto=false', ...args], { timeout, input, binary: buffer, maxBuffer: 256 * 1024 * 1024 });
     return { ok: !r.error && r.status === 0, out: buffer ? r.stdout : String(r.stdout || ''), err: r.error ? r.error.message : String(r.stderr || '').trim(), timedOut: Boolean(r.error && r.error.code === 'ETIMEDOUT') };
   };
 }

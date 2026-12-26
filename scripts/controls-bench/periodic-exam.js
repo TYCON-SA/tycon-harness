@@ -644,8 +644,8 @@ function motivoDeGit(stderr, stdout, status) {
 }
 
 function actualizarRepo(repo, log) {
-  const r = spawnSync('git', ['-C', repo, 'pull', '--ff-only', '--quiet'],
-    { encoding: 'utf8', timeout: 120000, env: Object.assign({}, process.env, { GIT_TERMINAL_PROMPT: '0' }) });
+  const r = require('../lib/clean-git-env.js').spawnGit(String(repo), ['pull', '--ff-only', '--quiet'],
+    { timeout: 120000, env: Object.assign({}, process.env, { GIT_TERMINAL_PROMPT: '0' }) });
   if (r.error && r.error.code === 'ETIMEDOUT') {
     log('no pude actualizar el repo: el pull se pasó de los 2 minutos (¿pidió credenciales?) — mido con lo que hay');
     return { ok: false, motivo: 'pull: timeout' };

@@ -37,6 +37,20 @@ const SP = require('./shell-parse.js');
 
 const DISCOVERY = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-discovery.js');
 const DESCONOCIDO = Symbol('desconocido');
+const PATH_SHAPE = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js');
+
+// En Windows, la forma de Git Bash (`/c/repo`) pasa a la nativa con la regla de rutas del pipeline: para Node `/c/repo`
+// es `C:\c\repo`, una carpeta que no existe y no tiene historias, y la limpieza de un repo nuestro pasaba. Sin esa regla
+// no se sabe la carpeta: frena
+function nativa(p) {
+  if (process.platform !== 'win32' || typeof p !== 'string') return p;
+  try {
+    const forma = require(PATH_SHAPE);
+    return forma.montajeDeGitBash(p) || forma.nativePath(p);
+  } catch (_) {
+    return DESCONOCIDO;
+  }
+}
 
 // ── El repo ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -188,8 +202,8 @@ function juzgarLimpieza(cmd, { cwd, home }) {
     if (prog === 'cd' || prog === 'pushd') {
       const destino = p.slice(1).find((w) => !(typeof w.v === 'string' && w.v.startsWith('-')));
       if (!destino) carpetas.push(home);
-      else if (destino.v === DESCONOCIDO || destino.v === '-') carpetas.push(DESCONOCIDO);
-      else carpetas.push(path.resolve(carpetas[carpetas.length - 1] === DESCONOCIDO ? cwd : carpetas[carpetas.length - 1], destino.v));
+      else if (destino.v === DESCONOCIDO || destino.v === '-' || nativa(destino.v) === DESCONOCIDO) carpetas.push(DESCONOCIDO);
+      else carpetas.push(path.resolve(carpetas[carpetas.length - 1] === DESCONOCIDO ? cwd : carpetas[carpetas.length - 1], nativa(destino.v)));
       continue;
     }
     const ll = llamadasALimpieza(c);
@@ -201,8 +215,9 @@ function juzgarLimpieza(cmd, { cwd, home }) {
       motivo: `La limpieza de BMAD 6 (migrate_v6.py --clean) ${que}. Borra _bmad/bmm/config.yaml, y tycon-create-story deja de ver las historias del repo y vuelve a numerar desde el principio.`,
       arreglo: LIMPIEZA_ARREGLO,
     });
-    if (ll.raiz === DESCONOCIDO || ll.raiz === null) return motivo('lleva una raíz del proyecto que no se puede saber antes de correrla, y podría ser un repo con historias nuestras');
-    const raices = path.isAbsolute(ll.raiz) ? [ll.raiz] : carpetas.map((d) => (d === DESCONOCIDO ? DESCONOCIDO : path.resolve(d, ll.raiz)));
+    const raiz = nativa(ll.raiz);
+    if (raiz === DESCONOCIDO || raiz === null) return motivo('lleva una raíz del proyecto que no se puede saber antes de correrla, y podría ser un repo con historias nuestras');
+    const raices = path.isAbsolute(raiz) ? [raiz] : carpetas.map((d) => (d === DESCONOCIDO ? DESCONOCIDO : path.resolve(d, raiz)));
     for (const r of raices) {
       if (r === DESCONOCIDO) return motivo('corre después de un cd a una carpeta que no se puede saber, y podría ser un repo con historias nuestras');
       const nuestro = repoEsNuestro(r);

@@ -36,7 +36,10 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const publicCopy = require('../publishing/public-copy.js');
+// Una marca de bloque (`…:internal-start`, `…:public-only`, en cualquier caja o con otro separador): nadie saca bloques
+// al publicar, así que lo que está adentro de una sale igual.
+const MARKER = /\b(?:internal|public)[-_ ]?(?:start|end|only)\b/i;
+const markerLines = (text) => text.split('\n').filter((l) => MARKER.test(l));
 
 const ROOT = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -146,12 +149,12 @@ const ARMED_TREE = 'esta prueba corre sobre el árbol armado (lo privado con el 
 const asGlob = (glob) => (glob.endsWith('/') ? `${glob}**` : glob);
 const isExact = (glob) => !/[*?]/.test(asGlob(glob));
 const specificity = (glob) => (isExact(glob) ? Infinity : asGlob(glob).length);
-/** Si un glob de split.json toma una ruta lo decide el comparador del exportador, que es el que usa el reparto
- *  (`coincide`: dos asteriscos cruzan carpetas, uno solo y el signo de pregunta no, y dos asteriscos con su barra
- *  también valen por ninguna carpeta). Sin copia propia del comparador: una copia leería distinto la primera forma de
- *  glob que no hubiera previsto. */
-const { coincide } = require('../publishing/export.js');
-/** A dónde manda el reparto una ruta que el exportador no publica, con la precedencia de split.js y no con el orden del
+/** Si un glob de split.json toma una ruta lo decide el comparador del control de lo publicable, que es el que usa el
+ *  reparto (`matchesGlob`: dos asteriscos cruzan carpetas, uno solo y el signo de pregunta no, y dos asteriscos con su
+ *  barra también valen por ninguna carpeta). Sin copia propia del comparador: una copia leería distinto la primera forma
+ *  de glob que no hubiera previsto. */
+const { matchesGlob: coincide } = require('../ci/check-publishable-tree.js');
+/** A dónde manda el reparto una ruta que no se publica, con la precedencia de split.js y no con el orden del
  *  archivo. Devuelve los destinos de las reglas que empatan arriba: uno solo, o el reparto la da por mal clasificada. */
 function destinationsOf(rules, rel) {
   const matching = rules.filter((r) => coincide(r.glob, rel));
@@ -163,11 +166,13 @@ test('T35e Guides_NoBlockMarkers_InWhatTravels @story-8.26 @ac-35', () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'README.md')), ARMED_TREE);
   const mds = tracked('*.md').filter((f) => !NOT_TRAVELLING.test(f));
   assert.ok(mds.length > 100, `control: miré ${mds.length} .md; con tan pocos la cuenta de abajo no dice nada (${ARMED_TREE})`);
-  const withMarkers = mds.filter((f) => publicCopy.markerLines(read(f)).length);
+  const withMarkers = mds.filter((f) => markerLines(read(f)).length);
   assert.deepStrictEqual(withMarkers, [],
     'un .md de lo que viaja trae marcadores de bloque: lo sólo-interno va a onboarding/interno/ del repo privado, no a un bloque');
   // el espejo: el lector de marcadores ve uno de verdad (si dejara de verlos, la cuenta de arriba daría 0 siempre)
-  assert.strictEqual(publicCopy.markerLines(`uno\n${publicCopy.INTERNAL_START}\ndos\n${publicCopy.INTERNAL_END}\n`).length, 2, 'control: el lector de marcadores no ve un bloque de juguete');
+  const [open, close] = ['<' + '!--', '--' + '>'];
+  const toy = ['uno', `${open} tycon:internal-start ${close}`, 'dos', `${open} TYCON:Public_Only ${close}`, ''].join('\n');
+  assert.strictEqual(markerLines(toy).length, 2, 'control: el lector de marcadores no ve un bloque de juguete');
 });
 
 test('T35e ThinList_DeclaresTheTwoThatWait_AndNotTheNine @story-8.26 @ac-35', (t) => {
@@ -188,11 +193,11 @@ test('T35e ThinList_DeclaresTheTwoThatWait_AndNotTheNine @story-8.26 @ac-35', (t
   for (const rel of PUBLIC_ONLY_GUIDES) {
     assert.ok(!(rel in own) && !(rel in mirror), `${rel}: es sólo del público y la lista la declara: volvió a tener una versión acá`);
     assert.ok(fs.existsSync(path.join(ROOT, rel)), `${rel}: no está. ${ARMED_TREE}`);
-    assert.strictEqual(publicCopy.markerLines(read(rel)).length, 0, `${rel}: es la del público y trae marcadores de bloque`);
+    assert.strictEqual(markerLines(read(rel)).length, 0, `${rel}: es la del público y trae marcadores de bloque`);
   }
   // ningún .md declarado en "own" trae bloques: lo sólo-interno va a onboarding/interno/, no a un bloque
   for (const rel of Object.keys(own).filter((r) => r.toLowerCase().endsWith('.md'))) {
-    assert.strictEqual(publicCopy.markerLines(read(rel)).length, 0, `${rel}: declarado en "own" y con marcadores de bloque; lo sólo-interno va a onboarding/interno/`);
+    assert.strictEqual(markerLines(read(rel)).length, 0, `${rel}: declarado en "own" y con marcadores de bloque; lo sólo-interno va a onboarding/interno/`);
   }
 });
 

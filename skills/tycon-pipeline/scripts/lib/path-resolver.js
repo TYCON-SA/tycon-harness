@@ -30,7 +30,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const INSENSIBLES = new Set(['darwin', 'win32']);
 const modulo = (platform) => (platform === 'win32' ? path.win32 : path.posix);
@@ -64,11 +64,29 @@ function cleanGit() {
 
 /**
  * La función única de git del arnés (scripts/lib/clean-git-env.js, que dice qué devuelve cada una). Un archivo del
- * pipeline que sólo necesita llamar a git la pide acá, y no suma otro cruce a scripts/lib. Sin el arnés, tiran.
+ * pipeline que sólo necesita llamar a git la pide acá, y no suma otro cruce a scripts/lib. Con las skills sueltas, sin
+ * un arnés que harness-path.js encuentre, `spawnGit` y `gitOrThrow` lanzan git directo: la respuesta es la misma, y
+ * quien lee lo commiteado sigue leyéndolo. Ahí valen las opciones de `directGit` y ninguna otra. `runGit` y `gitOut`
+ * tiran. Un arnés que se encuentra y no carga tira en las cuatro.
  */
 const runGit = (...args) => cleanGit().runGit(...args);
 const gitOut = (...args) => cleanGit().gitOut(...args);
-const gitOrThrow = (...args) => cleanGit().gitOrThrow(...args);
+const gitOrThrow = (...args) => (withoutHarness() ? directGit(execFileSync, ...args) : cleanGit().gitOrThrow(...args));
+const spawnGit = (...args) => (withoutHarness() ? directGit(spawnSync, ...args) : cleanGit().spawnGit(...args));
+
+function withoutHarness() {
+  try { cleanGit(); return false; } catch (e) {
+    if (e && e.name === 'RutaArnesError') return true;
+    throw e;
+  }
+}
+
+function directGit(run, dir, args, { timeout = 120000, maxBuffer = 256 * 1024 * 1024, binary = false, input, env } = {}) {
+  return run('git', [...(dir ? ['-C', dir] : []), ...args], {
+    windowsHide: true, encoding: binary ? undefined : 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    timeout: timeout === 'none' ? undefined : timeout, maxBuffer, input, env,
+  });
+}
 
 /**
  * El entorno de cada git que pregunta por una carpeta: sin el GIT_DIR, el GIT_WORK_TREE y compañía que llegan adentro
@@ -367,7 +385,7 @@ function writtenNamesPath(written, own) {
 
 module.exports = {
   pathKey, samePath, sameResolvedPath, remoteAsLocal, realPath, sameFile, relativeInside, isInside, insideOf, nameKey, sameName,
-  runGit, gitOut, gitOrThrow, gitEnv, gitAnswer, gitIdentity, gitCommonAnswer, gitCommonDir, mainCheckout, mainCheckoutAnswer, repoName, sameRepo, sameCopy, nearestGitFolder, ownerOf,
+  runGit, gitOut, gitOrThrow, spawnGit, gitEnv, gitAnswer, gitIdentity, gitCommonAnswer, gitCommonDir, mainCheckout, mainCheckoutAnswer, repoName, sameRepo, sameCopy, nearestGitFolder, ownerOf,
   writtenPath, writtenPathKey, writtenNamesPath,
   nativePath, nativeEvent, nativeRecord, slashPath, driveSlashPath,
 };

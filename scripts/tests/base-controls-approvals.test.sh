@@ -839,6 +839,37 @@ is "OneSignaturePerTicket: en un pedido de otra ficha no cubre" "1" "${RC}"
 hermano sin-ficha ""
 is "OneSignaturePerTicket: en un pedido sin ficha no cubre" "1" "${RC}"
 
+# BaseControls_WholeListSignature_CoversTheControls @fix-T-2190: la constancia de todo lo que cambia el pedido (la que
+# pide el banco de la base) cubre también los archivos de control: no hace falta otra firma con sólo ésos. Traer main no
+# la vence; volver a la base uno de los archivos firmados, sí.
+# 🔴 Falla con: la firma de la lista entera que no cubre la regla porque trae archivos que no son de control: dos firmas
+R="${T}/lista-entera"; firmado_base "${R}"
+printf 'notas\n' > "${R}/docs/notas.txt"; commit "${R}" "un archivo que no es de control"
+EL="$(node -e 'const { execFileSync: x } = require("child_process"); const [r] = process.argv.slice(1);
+  const ps = x("git", ["-C", r, "diff", "--name-only", "main...pedido"], { encoding: "utf8" }).split("\n").filter(Boolean);
+  console.log(JSON.stringify(ps.map((p) => ({ path: p, blob: x("git", ["-C", r, "rev-parse", `pedido:${p}`], { encoding: "utf8" }).trim() }))))' "${R}")"
+if node -e 'const e=JSON.parse(process.argv[1]);process.exit(e.length===3&&e.some((x)=>x.path==="docs/notas.txt")?0:1)' "${EL}" 2>/dev/null; then ok "WholeListSignature: la lista entera trae la regla y los otros dos"; else no "WholeListSignature: la lista entera trae la regla y los otros dos — dio ${EL}"; fi
+mkdir -p "${R}/${CARPETA}"; firma "${EL}" > "${R}/${CARPETA}$(hash_de "${EL}").json"; commit "${R}" "la firma del dueño de todo el pedido"
+run "${R}" "${T}/lista-entera.run1"
+is "WholeListSignature: con la firma de la lista entera, verde" "0" "${RC}"
+pendiente "${R}" "${T}/lista-entera.p"
+has "WholeListSignature: pending no pide otra firma" "${T}/lista-entera.p" "no hace falta firmar: el dueño ya firmó cada archivo tal como está"
+lacks "WholeListSignature: …ni imprime el comando" "${T}/lista-entera.p" "approve --root"
+lab_git -C "${R}" checkout -q main; printf 'otro\n' > "${R}/docs/otro.txt"; commit "${R}" "main cambia otro archivo"
+lab_git -C "${R}" checkout -q pedido; lab_git -C "${R}" merge -q --no-edit main > /dev/null 2>&1
+run "${R}" "${T}/lista-entera.run2"
+is "WholeListSignature: traer main no la vence" "0" "${RC}"
+# un archivo que no es de control, cambiado después de la firma: la regla ya no queda cubierta por ésa
+# 🔴 Falla con: la firma que sigue cubriendo la regla aunque lo firmado junto ya no es lo que vio el dueño
+printf 'notas, otras\n' > "${R}/docs/notas.txt"; commit "${R}" "cambia uno de los firmados que no es de control"
+run "${R}" "${T}/lista-entera.run3"
+is "WholeListSignature: cambiar después un archivo firmado junto vence la firma" "1" "${RC}"
+pendiente "${R}" "${T}/lista-entera.p2"
+has "WholeListSignature: …y pending pide la firma otra vez" "${T}/lista-entera.p2" "approve --root"
+rm -f "${R}/docs/notas.txt"; commit "${R}" "vuelve a la base uno de los firmados"
+run "${R}" "${T}/lista-entera.run4"
+is "WholeListSignature: volver a la base un archivo firmado vence la firma" "1" "${RC}"
+
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # La firma se pide con la ruta completa del guion: el comando corre desde cualquier carpeta
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════

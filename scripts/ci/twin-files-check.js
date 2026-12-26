@@ -65,7 +65,6 @@ const PAIRS = [
   ['scripts/setup/get-harness.sh', 'scripts/setup/get-harness.ps1'],
   ['scripts/setup/harness/bootstrap-fallback.sh', 'scripts/setup/harness/bootstrap-fallback.ps1'],
   ['scripts/setup/install-codegraph.sh', 'scripts/setup/install-codegraph.ps1'],
-  ['scripts/setup/sync-claude-md-blocks.sh', 'scripts/setup/sync-claude-md-blocks.ps1'],
 ];
 
 /** Los pares del árbol: cada .sh versionado con el .ps1 del mismo nombre al lado. */

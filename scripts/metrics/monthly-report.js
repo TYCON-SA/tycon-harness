@@ -48,7 +48,7 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { gitOut, gitOrThrow } = require('../lib/clean-git-env.js');
 
 const ct = require(path.join(__dirname, 'controls-table.js'));
 const { NO_MEDIDO } = ct;
@@ -206,13 +206,7 @@ const porciento = (a, b) => (b ? Math.round((100 * a) / b) : null);
 
 /** La rama que se cuenta de un repo: `origin/main` si existe, si no `main`; `null` si no hay ninguna. */
 function refDe(repo) {
-  for (const r of ['origin/main', 'main']) {
-    try {
-      execFileSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `${r}^{commit}`], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-      return r;
-    } catch (_) { /* la siguiente */ }
-  }
-  return null;
+  return ['origin/main', 'main'].find((r) => gitOut(repo, ['rev-parse', '--verify', '--quiet', `${r}^{commit}`], { timeout: 'none' }) !== null) || null;
 }
 
 /**
@@ -229,8 +223,8 @@ function leerArreglos(repos, desde, hasta) {
     if (!ref) { reposSinMedir.push({ repo: nombre, motivo: 'no encontré origin/main ni main' }); continue; }
     let crudo;
     try {
-      crudo = execFileSync('git', ['-C', repo, 'log', '--no-merges', `--since=${desde}T00:00:00Z`, `--until=${hasta}T00:00:00Z`, '--format=%cI%x1f%B%x1e', ref],
-        { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      crudo = gitOrThrow(repo, ['log', '--no-merges', `--since=${desde}T00:00:00Z`, `--until=${hasta}T00:00:00Z`, '--format=%cI%x1f%B%x1e', ref],
+        { timeout: 'none', maxBuffer: 512 * 1024 * 1024 });
     } catch (e) {
       // lo que dijo git, no el comando con la ruta de la máquina
       const dijo = String((e && e.stderr) || '').trim().split('\n')[0] || (e && (e.code || e.signal)) || 'sin salida';

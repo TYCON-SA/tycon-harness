@@ -24,12 +24,12 @@ const { ACCIONES_QUE_ESCRIBEN_CONFIG, formaDeGitConfig, opcionDesconocida } = or
 const { recordado } = require('./bash-gate-decision-memo.js');
 
 function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
-  const { spawnSync } = require('child_process');
+  const { spawnGit } = require('./path-resolver.js');
   // todas son lecturas: dentro de una decisión, la misma pregunta se contesta una vez (lib/bash-gate-decision-memo.js, T-1106)
   const git = (argv) => recordado('git', [base, ...argv].join('\0'), () => {
     // (con lugar para la lista de un repo de formularios, donde main trae miles de archivos: pasado el tope de lectura,
     // git no contestaba y el merge de main frenaba con «no pude ver qué constancias trae», T-1223)
-    const r = spawnSync('git', ['-C', base, ...argv], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 });
+    const r = spawnGit(base, argv, { timeout: 5000, maxBuffer: 64 * 1024 * 1024 });
     return r.error || r.status !== 0 ? null : String(r.stdout);
   });
   const tramo = String(extra.tramo || '');

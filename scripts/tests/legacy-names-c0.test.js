@@ -189,18 +189,10 @@ test('T63 PreC1_CallersMeasuredForEveryMove — --stale-mentions: nada antes de 
   const rewrites = L.machineRewrites({ entries }, { guides: arnes, skills, home: os.homedir() });
   assert.ok(rewrites.length > 0 && rewrites.every((r) => r.to.endsWith('/new-name.js')), 'el instalador reescribe sólo el archivo mudado, nunca la carpeta');
 
-  // el exportador mira el árbol del commit, no el disco: el mismo criterio (sus rutas viejas no pueden salir en la copia)
-  const ex = require(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
-  const viejasEn = (dir) => {
-    const ctx = { repos: { arnes: { dir } }, arboles: { arnes: ex.listarArbol({ dir }, 'HEAD') } };
-    return ex.nombresViejos(ctx).rutas.map((r) => r.ruta).sort();
-  };
-  assert.deepStrictEqual(viejasEn(arnes), ['scripts/legacy-dir/old-name.js'], 'exportador: sólo el renombrado; la carpeta todavía no');
 
   // la mudanza del resto: la carpeta a su destino; las guías todavía con lo viejo
   git(arnes, 'mv', 'scripts/legacy-dir/keep-name.js', 'scripts/nightly/target/keep-name.js');
   git(arnes, '-c', 'user.email=a@b', '-c', 'user.name=lab', 'commit', '-qm', 'mudanza', '--no-verify');
-  assert.deepStrictEqual(viejasEn(arnes), ['scripts/legacy-dir', 'scripts/legacy-dir/keep-name.js', 'scripts/legacy-dir/old-name.js'], 'exportador: mudado todo');
   const after = stale(arnes, skills);
   assert.strictEqual(after.status, 1, `después de mudar, lo viejo se marca\n${after.stdout}${after.stderr}`);
   const found = JSON.parse(after.stdout).findings.map((f) => `${f.rel}:${f.line} ${f.old}`).sort();

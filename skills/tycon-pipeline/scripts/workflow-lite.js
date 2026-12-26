@@ -625,7 +625,8 @@ async function main() {
     && !(argsValue && typeof argsValue === 'object' && argsValue.modo === 'plan')
     && oi >= 0 && verdict.esResultadoDelPase(argv[oi + 1]);
   const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos
-    ? huellaDelCaminoCorto({ anotar: esElPase, cwd: carpetaDelCarril(argsValue, oi >= 0 ? argv[oi + 1] : null, cwd) }) : null;
+    ? huellaDelCaminoCorto({ anotar: esElPase, cwd: carpetaDelCarril(argsValue, oi >= 0 ? argv[oi + 1] : null, cwd),
+      deLosArgs: typeof argsValue.huella_del_carril === 'string' ? argsValue.huella_del_carril : null }) : null;
   // el pase por consola ocupa el turno de tarea pesada mientras corre: se anota con este proceso (T-1214)
   const turno = path.basename(scriptPath) === 'adversarial-verify.workflow.js' && !(argsValue && typeof argsValue === 'object' && argsValue.modo === 'plan')
     ? anotarPaseEnElTurno() : null;
@@ -708,7 +709,7 @@ function carpetaDelCarril(args, out, porDefecto) {
   return porDefecto;
 }
 
-function huellaDelCaminoCorto({ anotar = false, cwd = process.cwd() } = {}) {
+function huellaDelCaminoCorto({ anotar = false, cwd = process.cwd(), deLosArgs = null } = {}) {
   try {
     const io = require('./lib/story-gate-io.js');
     const { stateDir } = require('./lib/state-dir.js');
@@ -724,6 +725,11 @@ function huellaDelCaminoCorto({ anotar = false, cwd = process.cwd() } = {}) {
     // con una corrida abierta que manda (story-gate-io.js `quienManda`, la regla de `freeze-adversarial --adhoc`), su pase
     // no se anota en el carril
     if (anotar && io.quienManda(io.readMarker(casa, sid), a).manda === 'corrida') anotar = false;
+    // otra vuelta del mismo pase (las de --agents-dir), aunque ya se haya arreglado un hallazgo (T-2243): los args traen la
+    // huella del lanzamiento, la del código que vieron los cazadores; si es la anotada, el pase es ése y no se vuelve a
+    // anotar. Su hora no se mueve, así que una constancia de antes sigue sin contar, y si el código cambió sin hallazgos
+    // el anotador del resultado sigue frenando
+    if (deLosArgs && a.paseLanzado && a.paseLanzado.huella === deLosArgs) return deLosArgs;
     const ab = require('./lib/adhoc-base.js');
     const h = ab.huellaDelCarril(a);
     if (!ab.huellaCompleta(h)) return null;

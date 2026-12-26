@@ -296,7 +296,7 @@ function constanciaDeHoras(event, spec, result, opts, out) {
 // Regla mecánica y verificable (no inferencia, estilo E.i): "declarado" = el nombre del
 // paquete aparece textualmente en la story (case-insensitive) — conservador a propósito.
 function computeDepGate({ repo, story }) {
-  const { execFileSync } = require('child_process');
+  const { gitOrThrow } = require('./path-resolver.js');
   const storyAbs = story ? (path.isAbsolute(story) ? story : path.join(repo, story)) : null;
   const storyText = storyAbs ? readText(storyAbs) : '';
   // 🔴 Stories de dos repos: el código —y sus dependencias— pueden vivir en un repo hermano declarado
@@ -312,7 +312,7 @@ function computeDepGate({ repo, story }) {
   const sinMedir = [];
   const MANIFIESTOS = ['package.json', '*/package.json', '**/package.json',
     '*.csproj', '**/*.csproj', 'Directory.Packages.props', '**/Directory.Packages.props'];
-  const gitDe = (raiz, a, input) => execFileSync('git', ['-C', raiz, ...a], { windowsHide: true, encoding: 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'] });
+  const gitDe = (raiz, a, input) => gitOrThrow(String(raiz), a, { input, timeout: 'none', maxBuffer: 1024 * 1024 });
   for (const raiz of raices) {
     try {
       // Sin commits todavía (el repo recién iniciado al arrancar) la base es el árbol vacío: todo es nuevo.
@@ -343,7 +343,7 @@ function computeDepGate({ repo, story }) {
       }
       diffs.push(diff);
     } catch (e) {
-      const causa = String((e && (e.stderr || e.message)) || e).trim().split('\n')[0];
+      const causa = String((e && e.message) || e).trim().split('\n')[0];
       if (raiz === repo) return { gate: 'no-medido', reason: `la carpeta no tiene git (o git falló: ${causa}): no pude mirar qué dependencias son nuevas — lo que no se miró no cuenta como «sin dependencias nuevas»`, new_deps: [] };
       sinMedir.push({ raiz, causa });
     }
@@ -534,7 +534,7 @@ function cmdAdoMarkActive(cmd, args) {
     estimateMotivo = `no pude leer el número de la historia (${(e && (e.code || e.message)) || 'error'})`;
   }
   let repoDir = path.dirname(path.dirname(storyPath));
-  try { repoDir = require('child_process').execFileSync('git', ['-C', path.dirname(storyPath), 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || repoDir; } catch (_) { /* sin git: la carpeta de arriba */ }
+  try { repoDir = require('./path-resolver.js').gitOrThrow(path.dirname(storyPath), ['rev-parse', '--show-toplevel'], { timeout: 'none' }).trim() || repoDir; } catch (_) { /* sin git: la carpeta de arriba */ }
   const r = require('./external-flags.js').adoMarkActive({ workItem: wi, repoDir, reopen: !!args.reopen, assignTo: args.assignTo || null,
     platformJs: path.join(raiz, 'scripts', 'lib', 'platform', 'platform.js'), storyId, estimateMotivo });
   if (r.marked) {

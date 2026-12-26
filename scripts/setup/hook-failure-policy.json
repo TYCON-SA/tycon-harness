@@ -1040,7 +1040,7 @@
         },
         {
           "camino": "lanzador-sin-decidir",
-          "dispara": "el lanzador frena todo comando si el freno no contesta: reloj de 7 s, señal o un código que no es 0 ni 2",
+          "dispara": "el lanzador frena todo comando si el freno no contesta: reloj de 14 s, señal o un código que no es 0 ni 2",
           "suite": "tests/install-guard.test.sh",
           "motivo": "sólo existe con el freno instalado en /opt/tycon: lo prueba su suite con una raíz falsa"
         },

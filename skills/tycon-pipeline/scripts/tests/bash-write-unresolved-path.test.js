@@ -112,7 +112,8 @@ test('T2 VariableQueNoSeResuelve_FrenaDiciendoQueNoPudo — $(…), bucles, afue
     sh`D=${scratch}; for x in a; do D=src; done; cat > $D/b.js`,
     sh`D=${scratch}; time for x in a; do D=src; done; cat > $D/b.js`,
     sh`D=${scratch}; for ((i=0;i<1;i++)); do D=src; done; cat > $D/b.js`,
-    sh`D=${scratch}; for f in ../producto/src/b.js; do echo 1 > ${scratch}/$f; done`,
+    // (una lista escrita entera se lee: T27)
+    sh`D=${scratch}; for f in $(echo ../producto/src/b.js); do echo 1 > ${scratch}/$f; done`,
     // una reasignación más adelante en el mismo cuerpo vale desde la segunda vuelta
     sh`D=${scratch}; for i in 1 2; do cp src/a.js $D/b.js; D=src; done`,
     sh`D=${scratch}; while true; do cp src/a.js $D/b.js; D=src; done`,
@@ -349,6 +350,205 @@ test('T11b MktempInWindows_AbsoluteTmpdir — un TMPDIR con unidad es absoluto s
 
 // T12 EscapesEnElValor_ComoLosQuitaBash
 // 🔴 Falla con (A214): el valor guardaba los escapes (`ca\rpeta`), y bash escribe en `carpeta`.
+test('T27 BucleConListaEscrita_DecideComoSinBucle — cada vuelta se juzga como el mismo comando con su valor', () => {
+  const { repo, scratch, state, freno } = corral();
+  const casos = [
+    // [cuerpo, valores, pasa]
+    [sh`echo x > ${scratch}/$f.log`, ['a', 'b'], true],
+    [sh`echo x > "${scratch}/$f.log"`, ['a', 'b'], true],
+    [sh`cp src/a.js ${scratch}/${'${f}'}.js`, ['a', 'b'], true],
+    ['echo x > src/$f', ['a.js'], true],
+    ['echo x > src/$f', ['b.js'], false],
+    // un solo valor fuera de la lista frena, esté primero o último
+    ['echo x > src/$f', ['a.js', 'b.js'], false],
+    ['echo x > src/$f', ['b.js', 'a.js'], false],
+    ['echo x > $f', [`${scratch}/a`, 'src/b.js'], false],
+    ['echo x | tee $f', [`${scratch}/a`, 'src/b.js'], false],
+    ['sed -i "" s/a/b/ $f', ['src/a.js', 'src/b.js'], false],
+    [sh`echo x > ${scratch}/$f`, ['a', `..${'/..'.repeat(20)}${repo}/src/b.js`], false],
+    ['echo x > $f', ['README.md', 'docs/x.md'], false],
+    ['echo x > $f', [`${scratch}/a`, path.join(state, 'gates.log')], false],
+    ['echo x > specs/stories/$f', ['story-9-9.md'], false],
+    ['echo x > .git/$f', ['config'], false],
+  ];
+  for (const [cuerpo, valores, pasa] of casos) {
+    const bucle = `for f in ${valores.join(' ')}; do ${cuerpo}; done`;
+    assert.equal(freno(bucle) === '', pasa, `${bucle}\n${freno(bucle)}`);
+    // lo mismo que escrito a mano, y que con la variable puesta antes: si una vuelta frena, frena el bucle
+    const aMano = valores.every((v) => freno(cuerpo.replace(/\$\{f\}|\$f/g, () => v)) === '');
+    const conVariable = valores.every((v) => freno(`f=${v}; ${cuerpo}`) === '');
+    assert.equal(aMano, pasa, `a mano: ${bucle}`);
+    assert.equal(conVariable, pasa, `con la variable puesta: ${bucle}`);
+  }
+  // con dos bucles, una ruta por combinación; dos listas para el mismo destino se juzgan las dos
+  assert.equal(freno(sh`for d in x y; do for f in a b; do echo x > ${scratch}/$d-$f; done; done`), '');
+  assert.match(freno(sh`for d in ${scratch} src; do for f in a.js b.js; do echo x > $d/$f; done; done`), FUERA);
+  assert.match(freno(sh`for f in ${scratch}/a; do echo x > $f; done; for f in src/b.js; do echo x > $f; done`), FUERA);
+  assert.equal(freno(sh`for f in a b${'\n'}do${'\n'}echo x > ${scratch}/$f${'\n'}done`), '');
+});
+
+test('T28 BucleQueNoSeLeeEntero_SigueSinResolver — decide como sin la lista', () => {
+  const { scratch, freno } = corral();
+  const casos = [
+    // un valor que no se sabe en la lista
+    sh`for f in ${scratch}/a $X; do echo x > $f; done`,
+    sh`for f in ${scratch}/a "b"; do echo x > $f; done`,
+    sh`for f in ${scratch}/*; do echo x > $f; done`,
+    sh`for f in ${scratch}/{a,b}; do echo x > $f; done`,
+    sh`for f in ${scratch}/a -b; do echo x > $f; done`,
+    sh`for f in $(ls ${scratch}); do echo x > ${scratch}/$f; done`,
+    'for f; do echo x > $f; done',
+    // después del bucle, y el mismo destino adentro y afuera
+    sh`for f in ${scratch}/a; do :; done; echo x > $f`,
+    sh`for f in ${scratch}/a; do echo x > $f; done; echo x > $f`,
+    // la variable cambia adentro del cuerpo, antes o después
+    sh`for f in ${scratch}/a; do f=src/b.js; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do echo x > $f; f=src/b.js; done`,
+    sh`for f in ${scratch}/a; do echo src/b.js | read f; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do print -v f src/b.js; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do print -vf src/b.js; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do wait -p f; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do exec {f}> ${scratch}/x; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do for g f in x src/b.js; do echo x > $f; done; done`,
+    // un guion cargado con `.` puede cambiarla
+    sh`for f in ${scratch}/a; do . ./x.sh; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do . <(cat ./x.sh); echo x > $f; done`,
+    sh`for f in ${scratch}/a; do '.' ./x.sh && echo x > $f; done`,
+    // las que mantiene el shell
+    sh`for PWD in ${scratch}; do cd src; echo x > $PWD/b.js; done`,
+    sh`for _ in ${scratch}/a; do : src/b.js; echo x > $_; done`,
+    sh`for argv in ${scratch}/a; do set -- src/b.js; echo x > $argv; done`,
+    sh`for f in ${scratch}/a; do zstat -Hf src; echo x > $f; done`,
+    // el valor no llega entero a la ruta
+    sh`for f in ${scratch}/a; do echo x > $f[1,3]; done`,
+    sh`for f in ${scratch}/a; do echo x > $f:h; done`,
+    sh`IFS=/; for f in ${scratch}/a; do echo x | tee $f; done`,
+    // texto que parece un bucle
+    'f=src/b.js; echo ${X:-;for f in /tmp/a; do :} > $f; echo ${X:-; done}',
+    // más rutas que el tope
+    sh`for f in ${Array.from({ length: 17 }, (_, i) => `v${i}`).join(' ')}; do echo x > ${scratch}/$f; done`,
+    sh`for f in ${Array.from({ length: 9 }, (_, i) => `v${i}`).join(' ')}; do echo x > ${scratch}/$f; echo x > ${scratch}/$f.txt; done`,
+  ];
+  for (const c of casos) assert.match(freno(c), SIN_RESOLVER, c);
+  // el `.` de un `find` es una carpeta, no un guion
+  assert.equal(freno(sh`for f in a b; do find . -name $f > ${scratch}/$f; done`), '');
+  assert.equal(freno(sh`for f in ${Array.from({ length: 16 }, (_, i) => `v${i}`).join(' ')}; do echo x > ${scratch}/$f; done`), '');
+});
+
+test('T29 SinListaDeArchivos_DecideComoSiempre — sin carril o con un carril sin lista, un bucle no frena de más', () => {
+  const comandos = (scratch) => [
+    'for f in a.js b.js; do echo x > src/$f; done',
+    'for f in a.js b.js; do sed -i "" s/a/b/ src/$f; done',
+    sh`for f in ${scratch}/a src/b.js; do echo x > $f; done`,
+    'for f in story-9-9.md; do echo x > specs/stories/$f; done',
+  ];
+  for (const carril of ['sin lista', 'sin carril']) {
+    const { scratch, state, freno } = corral();
+    const archivo = path.join(state, 'adhoc', `${SID}.json`);
+    if (carril === 'sin carril') fs.rmSync(archivo);
+    else {
+      const { allowedFiles, ...resto } = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+      assert.ok(allowedFiles.length);
+      fs.writeFileSync(archivo, JSON.stringify(resto));
+    }
+    for (const c of comandos(scratch)) assert.equal(freno(c), '', `${carril}: ${c}`);
+  }
+});
+
+test('T30 MoldeDeMktempConVariables_SeSabeDondeQueda — la carpeta temporal pasa; una adentro del repo, no', () => {
+  const { repo, scratch, state, freno } = corral();
+  const pasan = [
+    sh`B=${scratch}; T=$(mktemp -d "$B/x.XXXX"); echo x > $T/f.js`,
+    sh`B=${scratch}; T=$(mktemp -d $B/x.XXXX); echo x > "$T/f.js"`,
+    sh`B=${scratch}; T=$(mktemp -d "${'${B}'}/x.XXXX"); for f in a.js b.js; do echo x > $T/$f; done`,
+  ];
+  for (const c of pasan) assert.equal(freno(c), '', c);
+  // un archivo de una carpeta temporal no gasta el cupo del carril, tampoco en un bucle
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${SID}.json`), 'utf8')).files, []);
+  const frenan = [
+    'B=src; T=$(mktemp -d "$B/x.XXXX"); echo x > $T/f.js',
+    sh`for b in ${scratch} src; do T=$(mktemp -d $b/x.XXXX); echo x > $T/f.js; done`,
+    sh`B=${scratch}; T=$(mktemp -d "$B/x.XXXX"); echo x > $T${'/..'.repeat(20)}${repo}/src/b.js`,
+    'T=$(mktemp -d "$NADIE_DEFINIDA/x.XXXX"); echo x > $T/f.js',
+    sh`B="${scratch} src"; T=$(mktemp -d $B/x.XXXX); echo x > $T/f.js`,
+  ];
+  for (const c of frenan) assert.notEqual(freno(c), '', c);
+});
+
+test('T31 BucleTrasUnCdQueNoSeSigue_SoloLoRelativoFrena', () => {
+  const { scratch, freno } = corral();
+  assert.equal(freno(sh`pushd src; for f in a b; do echo x > ${scratch}/$f; done`), '');
+  assert.notEqual(freno('pushd src; for f in a.js; do echo x > $f; done'), '');
+  assert.notEqual(freno(sh`pushd src; for f in ${scratch}/a b.js; do echo x > $f; done`), '');
+});
+
+test('T33 BucleConLoQueCuidaOtroControl_FrenaComoElSuelto — aunque la lista del carril lo nombre', () => {
+  const { repo, scratch, state, freno } = corral(['src/legacy/x.js', '.tycon/control-changes.jsonl']);
+  fs.writeFileSync(path.join(repo, '.tycon', 'advisors.yaml'),
+    'deprecated:\n  edit: block\n  paths:\n    - path: "src/legacy/**"\n      level: frozen\n      reason: "reemplazado"\n');
+  fs.mkdirSync(path.join(repo, 'src', 'legacy'));
+  fs.writeFileSync(path.join(repo, 'src', 'legacy', 'x.js'), 'x\n');
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  execFileSync('git', ['-C', repo, '-c', 'user.email=b@b', '-c', 'user.name=b', 'commit', '-q', '-m', 'base']);
+  require(path.join(SCRIPTS, 'lib', 'config-source.js')).limpiarCache();
+  for (const ruta of [sh`${repo}/src/legacy/x.js`, 'src/legacy/x.js', sh`${repo}/.tycon/control-changes.jsonl`]) {
+    const suelto = freno(`echo x > ${ruta}`);
+    assert.notEqual(suelto, '', ruta);
+    for (const valores of [ruta, sh`${scratch}/a ${ruta}`, sh`${ruta} ${scratch}/a`]) {
+      const enBucle = freno(`for f in ${valores}; do echo x > $f; done`);
+      assert.equal(enBucle.split('\n')[0], suelto.split('\n')[0], valores);
+    }
+  }
+  // lo que pasa, pasa una vez: el archivo de la lista suma uno al cupo, como suelto
+  assert.equal(freno('for f in a.js; do echo x > src/$f; done'), '');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${SID}.json`), 'utf8')).files, [path.join(repo, 'src', 'a.js')]);
+});
+
+test('T34 CarrilesMezclados_DecidenComoSiempre — con uno sin lista, la lista del bucle no se lee', () => {
+  const comando = 'for f in a b; do echo x > $f.txt; done';
+  assert.deepEqual(expandirRuta(comando, '$f.txt', { porVuelta: true }).alternativas, ['b.txt']);
+  // un bucle sin su `done` no da valores
+  assert.deepEqual(expandirRuta('for f in a b; do echo x > $f.txt', '$f.txt', { porVuelta: true }).sinResolver, ['f']);
+  // una carpeta temporal que pudo no crearse no cuenta como temporal
+  const r = expandirRuta('B=/tmp; true && T=$(mktemp -d "$B/x.XXXX") && :; echo x > ${T}/a.js', '${T}/a.js', { alternativas: true, porVuelta: true });
+  assert.deepEqual([r.alternativas, r.temporal], [['/a.js'], undefined]);
+});
+
+test('T35 SesionCoordinadora_DecideComoSiempre — el click del dueño es a su comando entero', () => {
+  const { scratch, state, freno } = corral();
+  const comando = sh`for f in ${scratch}/a; do echo x > $f; done`;
+  assert.equal(freno(comando), '');
+  const designar = (sesion) => fs.appendFileSync(path.join(state, 'signatures.jsonl'),
+    `${JSON.stringify({ event: 'designation', designation: { name: 'relay-designation', status: 'ok', sesion, rol: 'coordinadora', cita: 'vos coordinás', ts: new Date().toISOString() } })}\n`);
+  designar('otra-sesion');
+  assert.equal(freno(comando), '', 'con otra coordinadora, igual');
+  designar(SID);
+  assert.match(freno(comando), SIN_RESOLVER);
+});
+
+test('T32 RutasDeUnBucle_LasMismasQueEscribeElShell — bash y zsh', () => {
+  const comandos = [
+    ['for f in a b; do echo x > $f.log; done', '$f.log'],
+    ['for f in a b; do for g in 1 2; do echo x > "$f-$g"; done; done', '$f-$g'],
+    ['time for f in a b\ndo echo x > $f\ndone', '$f'],
+    ['D=sub; mkdir $D; for f in a b a; do echo x > $D/${f}.txt; done', '$D/${f}.txt'],
+    ['for f in a b; do echo x > $f; done; for f in c; do echo x > $f; done', '$f'],
+  ];
+  for (const shell of ['bash', 'zsh']) {
+    if (spawnSync(shell, ['-c', 'true']).status !== 0) continue;
+    for (const [comando, destino] of comandos) {
+      const dir = tmp('ruta-var-shell-');
+      const r = spawnSync(shell, ['-c', comando], { cwd: dir, encoding: 'utf8' });
+      assert.equal(r.status, 0, `${shell}: ${comando}\n${r.stderr}`);
+      const escritas = fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(dir, f)).isFile());
+      const e = expandirRuta(comando, destino, { alternativas: true, porVuelta: true });
+      assert.deepEqual([e.valor, ...(e.alternativas || [])].map((x) => path.normalize(x)).sort(), escritas.sort(), `${shell}: ${comando}`);
+      // sin la opción, la respuesta es la de siempre: no se sabe
+      assert.notDeepEqual(expandirRuta(comando, destino, { alternativas: true }).sinResolver, [], comando);
+    }
+  }
+});
+
 test('T12 EscapesEnElValor_ComoLosQuitaBash — fuera de comillas se quitan, entre comillas dobles casi nunca', () => {
   const v = (cmd, raw = '$F/x.txt') => expandirRuta(cmd, raw, { env: {} });
   assert.deepEqual(v('F=/tmp/ca\\rpeta; echo x > $F/x.txt'), { valor: '/tmp/carpeta/x.txt', sinResolver: [] });
@@ -723,317 +923,4 @@ test('T26 LectorDeUnaLineaLarga_ConMemoriaAcotada_NoGuardaUnPedazoPorLetra', () 
       { encoding: 'utf8', windowsHide: true, timeout: 60000 });
     assert.strictEqual(r.stdout.trim(), 'leído', `${caso}: salida ${r.status} ${r.signal || ''} ${r.error ? r.error.code : ''} ${(r.stderr.match(/FATAL.*/) || [''])[0]}`);
   }
-});
-
-// ── La lectura doble ─────────────────────────────────────────────────────────────────────────────────────────────
-// El lector de variables lee cada variable dos veces: con su partidor propio, que sigue decidiendo, y con el lector
-// común (`leerComando`). Cada diferencia queda en `command-vars-dual.jsonl`, en la carpeta del estado; lo que decide el
-// freno no cambia nunca.
-
-const RAIZ_ARNES = path.resolve(SCRIPTS, '..', '..', '..');
-const CV = require(path.join(SCRIPTS, 'lib', 'command-vars.js'));
-const SP = require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'shell-parse.js'));
-const crypto = require('crypto');
-const { fakeHomeEnv, ponerCarpetaPersonal } = require('./lib/fake-home.js');
-const REGISTRO_DOBLE = 'command-vars-dual.jsonl';
-// un token con la forma de los de GitHub, armado en partes: no es de nadie
-const SECRETO = ['ghp', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'].join('_');
-
-/** El lector común sin la segunda lectura (`priorReading`): las diferencias son las mismas con ella y sin ella. */
-const sinPrevia = (c, o) => { const r = SP.leerComando(c, o); delete r.priorReading; return r; };
-
-/** La lectura doble prendida hacia una carpeta del estado de prueba, con el comando del evento y un registro espía. */
-function prenderDoble({ comando, lector = sinPrevia, estado } = {}) {
-  const dir = estado || path.join(tmp('lectura-doble-'), 'estado');
-  fs.mkdirSync(dir, { recursive: true });
-  const fallas = [];
-  CV.activarLecturaDoble({ dir, registro: (e, rotulo) => fallas.push(`${rotulo || ''} ${(e && e.message) || e}`), comando, lector });
-  const archivo = path.join(dir, REGISTRO_DOBLE);
-  const renglones = () => (fs.existsSync(archivo) ? fs.readFileSync(archivo, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-  return { dir, archivo, fallas, renglones };
-}
-
-/** Lo que devuelve el lector de variables con la lectura doble apagada: lo que tiene que seguir devolviendo prendida. */
-function sinDoble(fn) {
-  CV.activarLecturaDoble(null);
-  return fn();
-}
-
-const CASOS_QUE_DIFIEREN = [
-  // dos por la ruta sola: la asignación detrás de un `&&`, y la de una etapa de tubería con un secreto en el valor
-  { comando: 'cd x && R=/a; cp f $R/y', llamar: (c) => CV.expandirRuta(c, '$R/y', { env: {} }), camino: 'ruta' },
-  { comando: `a | D=/x/${SECRETO}; cp f $D/y`, llamar: (c) => CV.expandirRuta(c, '$D/y', { env: {} }), camino: 'ruta' },
-  // uno con `alternativas` (lo pide destinosResueltos): el común no ve la rama en la que la asignación no corrió
-  { comando: 'cd x && R=/a; cp f $R/y', llamar: (c) => CV.expandirRuta(c, '$R/y', { env: {}, alternativas: true, parcial: true }), camino: 'alternativas' },
-  // uno por `asignaciones` (lo usa el freno para los textos de las variables): el propio corta en la barra
-  { comando: 'F=~/Library/Mobile\\ Documents/x; cp f "$F"', llamar: (c) => CV.asignaciones(c), camino: 'asignacion' },
-];
-
-// 🔴 Falla con: una lectura doble que cambia lo que devuelve el lector, que anota textos que no son el comando del
-// evento, que repite renglones, que escribe un secreto o pasa del tope, que se prende al cargar el freno, o que escribe
-// sin el tapador de secretos.
-test('CommandVars_LecturaDoble_AnotaYNoDecide @story-10.32 @ac-15', () => {
-  const estado = path.join(tmp('lectura-doble-t16-'), 'estado');
-  try {
-    for (const caso of CASOS_QUE_DIFIEREN) {
-      const antes = sinDoble(() => caso.llamar(caso.comando));
-      prenderDoble({ comando: caso.comando, estado });
-      assert.deepStrictEqual(caso.llamar(caso.comando), antes, `${caso.camino}: lo que devuelve no cambia`);
-    }
-    // uno que coincide, uno repetido y una consulta sobre otro texto: no suman renglones
-    prenderDoble({ comando: 'R=/a; cp f $R/y', estado });
-    CV.expandirRuta('R=/a; cp f $R/y', '$R/y', { env: {} });
-    const doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando, estado });
-    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
-    CV.expandirRuta('cd x && R=/a; cp f $R/z', '$R/z', { env: {} });
-    // con `posibles` el valor viejo está en el conjunto del común: se compara y coincide
-    const comparadas = CV._interno.lecturaDoble().comparadas.posibles;
-    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {}, posibles: true });
-    assert.strictEqual(CV._interno.lecturaDoble().comparadas.posibles, comparadas + 1, 'con posibles también se compara');
-
-    const r = doble.renglones();
-    assert.deepStrictEqual(r.map((x) => x.camino).sort(), ['alternativas', 'asignacion', 'ruta', 'ruta'], JSON.stringify(r, null, 1));
-    for (const x of r) {
-      for (const k of ['fecha', 'camino', 'variable', 'sentencia', 'viejo', 'nuevo', 'forma', 'tipo']) assert.ok(k in x, `${k} en ${JSON.stringify(x)}`);
-      for (const k of ['sentencia', 'viejo', 'nuevo']) assert.ok(String(x[k]).length <= 200, `${k} recortado a 200`);
-      assert.ok(['otro-valor', 'nuevo-no-sabe', 'viejo-no-sabe', 'ramas-distintas'].includes(x.tipo), x.tipo);
-    }
-    assert.ok(!fs.readFileSync(doble.archivo, 'utf8').includes(SECRETO), 'el secreto sale tapado');
-    // Windows no tiene los permisos de dueño, grupo y otros: ahí el modo no dice quién lo lee
-    if (process.platform !== 'win32') {
-      assert.strictEqual((fs.statSync(doble.archivo).mode & 0o777).toString(8), '600', 'sólo lo lee su dueño');
-    }
-    assert.deepStrictEqual(doble.fallas, []);
-  } finally { CV.activarLecturaDoble(null); }
-
-  // al tope: un solo renglón `tope` y nada más
-  try {
-    const doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando });
-    const relleno = `${JSON.stringify({ relleno: 'x'.repeat(1000) })}\n`;
-    fs.writeFileSync(doble.archivo, relleno.repeat(Math.ceil((2 * 1024 * 1024) / relleno.length)), { mode: 0o600 });
-    const antes = doble.renglones().length;
-    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
-    prenderDoble({ comando: CASOS_QUE_DIFIEREN[1].comando, estado: doble.dir });
-    CV.expandirRuta(CASOS_QUE_DIFIEREN[1].comando, '$D/y', { env: {} });
-    const nuevos = doble.renglones().slice(antes);
-    assert.strictEqual(nuevos.length, 1, JSON.stringify(nuevos));
-    assert.strictEqual(nuevos[0].tope, true);
-    assert.ok(nuevos[0].fecha);
-  } finally { CV.activarLecturaDoble(null); }
-
-  // la carpeta del estado sin permiso de escritura: el veredicto no cambia y la falla queda anotada
-  if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
-    const caso = CASOS_QUE_DIFIEREN[0];
-    const antes = sinDoble(() => caso.llamar(caso.comando));
-    const doble = prenderDoble({ comando: caso.comando });
-    fs.chmodSync(doble.dir, 0o500);
-    try {
-      assert.deepStrictEqual(caso.llamar(caso.comando), antes);
-      assert.ok(doble.fallas.length > 0, 'la falla de escritura queda anotada');
-      assert.ok(!fs.existsSync(doble.archivo));
-    } finally { fs.chmodSync(doble.dir, 0o700); CV.activarLecturaDoble(null); }
-  }
-
-  // sin activar: no se escribe nada
-  {
-    const doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando });
-    CV.activarLecturaDoble(null);
-    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
-    CV.asignaciones(CASOS_QUE_DIFIEREN[3].comando);
-    assert.ok(!fs.existsSync(doble.archivo));
-  }
-
-  // el freno cargado con `require` (como lo cargan otros ganchos, herramientas y pruebas) no la prende
-  {
-    const casa = tmp('lectura-doble-require-');
-    const volver = ponerCarpetaPersonal(casa);
-    try {
-      const freno = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
-      freno.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: SID, cwd: casa, tool_input: { command: CASOS_QUE_DIFIEREN[0].comando } }, { installedRoots: [] });
-      assert.strictEqual(CV._interno.lecturaDoble().prendida, false, 'cargar el freno no prende la lectura doble');
-      const TH = require(path.join(RAIZ_ARNES, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-      assert.ok(!fs.existsSync(path.join(TH.stateDir(casa), REGISTRO_DOBLE)));
-    } finally { volver(); }
-  }
-});
-
-/**
- * Una copia del freno, sin `scripts/tools` (sin el tapador de secretos de command-replay.js). `conTapador` le suma las
- * herramientas y los ganchos que el tapador carga.
- */
-function copiaDelFreno(raiz, conTapador) {
-  const clon = path.join(raiz, conTapador ? 'con' : 'sin');
-  fs.cpSync(SCRIPTS, path.join(clon, 'skills', 'tycon-pipeline', 'scripts'), { recursive: true, filter: (s) => !/[\\/](?:tests|node_modules)$/.test(s) });
-  const partes = ['scripts/lib', 'scripts/setup/harness', ...(conTapador ? ['scripts/tools', 'scripts/hooks'] : [])];
-  for (const p of partes) fs.cpSync(path.join(RAIZ_ARNES, p), path.join(clon, p), { recursive: true });
-  return path.join(clon, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
-}
-
-// 🔴 Falla con: escribir el renglón sin tapar cuando el tapador no está, o un freno que decide distinto por no tenerlo
-// (un `require` fallido de una pieza del arnés deja el freno frenando todo).
-test('CommandVars_LecturaDoble_SinTapador_NoEscribeYDecideIgual @story-10.32 @ac-15', () => {
-  const raiz = tmp('lectura-doble-tapador-');
-  const base = { ...process.env };
-  for (const k of Object.keys(base)) if (/^TYCON_|^CLAUDE_/.test(k)) delete base[k];
-  const TH = require(path.join(RAIZ_ARNES, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-  const correr = (freno) => {
-    const casa = tmp('lectura-doble-tapador-casa-');
-    const repo = tmp('lectura-doble-tapador-repo-');
-    const entrada = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: SID, cwd: repo, tool_input: { command: CASOS_QUE_DIFIEREN[1].comando } });
-    const r = spawnSync(process.execPath, [freno], { input: entrada, cwd: repo, encoding: 'utf8', timeout: 60000, windowsHide: true, env: { ...base, ...fakeHomeEnv(casa) } });
-    const estado = TH.stateDir(casa);
-    const leer = (n) => (fs.existsSync(path.join(estado, n)) ? fs.readFileSync(path.join(estado, n), 'utf8') : '');
-    return { salida: r.status, stderr: r.stderr || '', registro: leer(REGISTRO_DOBLE), fallas: leer('hook-errors.log') };
-  };
-  const sin = correr(copiaDelFreno(raiz, false));
-  const con = correr(copiaDelFreno(raiz, true));
-  assert.strictEqual(sin.registro, '', 'sin tapador no se escribe ningún renglón');
-  assert.match(sin.fallas, /tapador/, 'la falla queda anotada');
-  assert.ok(con.registro.split('\n').filter(Boolean).length >= 1, `con tapador sí anota: ${con.fallas}`);
-  assert.ok(!con.registro.includes(SECRETO), 'tapado');
-  assert.strictEqual(sin.salida, con.salida, 'el mismo veredicto');
-  assert.strictEqual(sin.stderr, con.stderr, 'el mismo texto');
-});
-
-// 🔴 Falla con: una huella que no es la del comando entero, una comparación que ignora la segunda lectura del lector
-// común (`priorReading`), o un lector común que tira y rompe lo que devuelve el lector propio.
-test('CommandVars_LecturaDoble_HuellaYLasDosLecturas @story-10.32 @ac-15', () => {
-  // un comando con un secreto y blancos al final, que deja dos diferencias: las dos con la huella del comando tal cual
-  const comando = `cd x && R=/a; a | D=/x/${SECRETO}; cp f $R/y $D/z   `;
-  const huella = crypto.createHash('sha256').update(comando, 'utf8').digest('hex');
-  try {
-    const doble = prenderDoble({ comando });
-    CV.expandirRuta(comando, '$R/y', { env: {} });
-    CV.expandirRuta(comando, '$D/z', { env: {} });
-    const r = doble.renglones();
-    assert.strictEqual(r.length, 2, JSON.stringify(r, null, 1));
-    for (const x of r) assert.strictEqual(x.huella, huella);
-  } finally { CV.activarLecturaDoble(null); }
-
-  // el campo `priorReading`: ausente, en null, y una segunda lectura que dice «no sé» donde el resultado da un valor
-  const caso = CASOS_QUE_DIFIEREN[0];
-  const renglonesCon = (lector, comando = caso.comando) => {
-    try {
-      const doble = prenderDoble({ comando, lector });
-      CV.expandirRuta(comando, '$R/y', { env: {} });
-      return doble.renglones();
-    } finally { CV.activarLecturaDoble(null); }
-  };
-  const sinCampo = renglonesCon(sinPrevia);
-  assert.strictEqual(sinCampo.length, 1, JSON.stringify(sinCampo));
-  assert.strictEqual(sinCampo[0].nuevo, '/a', 'el valor de la variable en el lector común');
-  const enNull = renglonesCon((c, o) => ({ ...sinPrevia(c, o), priorReading: null }));
-  assert.deepStrictEqual(enNull.map((x) => x.nuevo), ['/a'], 'en null vale sólo el resultado');
-  // un comando en que las dos lecturas coinciden: con la segunda en «no sé», el común pasa a «no sé» y difiere
-  const coincide = 'R=/a; cp f $R/y';
-  assert.deepStrictEqual(renglonesCon(sinPrevia, coincide), [], 'sin la segunda lectura, coinciden');
-  const conNoSe = (c, o) => {
-    const r = sinPrevia(c, o);
-    const previa = sinPrevia(c, o);
-    for (const k of previa.comandos) if (/^__sonda_cv_/.test(String(k.programa))) k.palabras = [k.palabras[0], null];
-    return { ...r, priorReading: previa };
-  };
-  const r = renglonesCon(conNoSe, coincide);
-  assert.deepStrictEqual(r.map((x) => [x.viejo, x.nuevo, x.tipo]), [['/a', 'no sé', 'nuevo-no-sabe']], 'con la segunda lectura en «no sé», nuevo es «no sé»');
-
-  // un lector común que tira: ningún renglón, la falla anotada y lo mismo de siempre
-  const antes = sinDoble(() => caso.llamar(caso.comando));
-  try {
-    const doble = prenderDoble({ comando: caso.comando, lector: () => { throw new Error('lector común roto'); } });
-    assert.deepStrictEqual(caso.llamar(caso.comando), antes);
-    assert.deepStrictEqual(doble.renglones(), []);
-    assert.ok(doble.fallas.some((f) => /lector común roto/.test(f)), JSON.stringify(doble.fallas));
-  } finally { CV.activarLecturaDoble(null); }
-});
-
-// 🔴 Falla con: un secreto sin forma de proveedor que llega al registro (del ambiente del gancho, o con un nombre de
-// clave y una barra invertida en el valor), una referencia entre comillas dobles que no se compara, una sonda que cae
-// en medio de un comando o de una cadena, una sonda perdida que no deja rastro, o un tapador al que le falta una pieza
-// de las que carga.
-test('CommandVars_LecturaDoble_TapaSinFormaYNoPierdeSondas @story-10.32 @ac-15', () => {
-  const contenido = (doble) => (fs.existsSync(doble.archivo) ? fs.readFileSync(doble.archivo, 'utf8') : '');
-  const con = (comando, llamar, lector) => {
-    try {
-      const doble = prenderDoble({ comando, lector });
-      llamar(comando);
-      return { doble, renglones: doble.renglones(), texto: contenido(doble) };
-    } finally { CV.activarLecturaDoble(null); }
-  };
-
-  // un secreto del ambiente del gancho: el lector común lo resuelve y el propio no; en el registro va su nombre
-  const SIN_FORMA = ['hunter', '2pwXYZ'].join('');
-  const antes = process.env.LD_TEST_PASS;
-  process.env.LD_TEST_PASS = SIN_FORMA;
-  try {
-    const amb = con('T=$LD_TEST_PASS; cp f "$T/x"', (c) => CV.asignaciones(c));
-    assert.ok(amb.renglones.length >= 1, 'la diferencia del ambiente queda anotada');
-    assert.ok(!amb.texto.includes(SIN_FORMA), amb.texto);
-    assert.ok(amb.renglones.some((r) => r.nuevo === '$LD_TEST_PASS'), JSON.stringify(amb.renglones));
-  } finally { if (antes === undefined) delete process.env.LD_TEST_PASS; else process.env.LD_TEST_PASS = antes; }
-
-  // un valor con nombre de clave y una barra invertida: ni el valor ni la sentencia lo dejan ver
-  const clave = ['mi\\ zq', 'xw1'].join('');
-  for (const [comando, llamar] of [
-    [`cd x && PASS=${clave}; cp f $PASS/y`, (c) => CV.expandirRuta(c, '$PASS/y', { env: {} })],
-    [`PASS=${clave}; cp f "$PASS"`, (c) => CV.asignaciones(c)],
-  ]) {
-    const r = con(comando, llamar);
-    assert.ok(r.renglones.length >= 1, `${comando}: hay diferencia`);
-    assert.ok(!/zq|xw1/.test(r.texto), `${comando}: ${r.texto}`);
-  }
-
-  // una referencia entre comillas dobles se compara como una suelta
-  const comillas = con('cd x && R=/a; cp f "$R/y"', (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
-  assert.deepStrictEqual(comillas.renglones.map((r) => [r.camino, r.variable, r.tipo]), [['ruta', 'R', 'viejo-no-sabe']]);
-
-  // la sonda no cae en medio de un comando ni de una cadena: cada uno deja su diferencia, no una sonda perdida
-  for (const comando of [
-    'cd x && R=/a; cp a \\\n $R/y',
-    'cd x && R=/a; echo "l1\nl2" > $R/y',
-    'cd x && R=/a; find . -exec rm {} \\; > $R/y',
-    'cd x && R=/a; case q in z|w) cp f $R/y;; esac',
-    'cd x && R=/a; case q in -h|--help|help) cp f $R/y;; esac',
-    'cd x && R=/a; echo a >| $R/y',
-  ]) {
-    const r = con(comando, (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
-    assert.deepStrictEqual(r.renglones.map((x) => [x.camino, x.tipo]), [['ruta', 'viejo-no-sabe']], JSON.stringify(comando));
-  }
-
-  // una sonda que igual se pierde (un lector común que no la ve) deja un renglón «sin-sonda», una vez por día
-  const sinSondas = (c, o) => {
-    const x = sinPrevia(c, o);
-    return { ...x, comandos: x.comandos.filter((k) => !/^__sonda_/.test(String(k.programa))) };
-  };
-  const r = con('cd x && R=/a; cp f $R/y', (c) => { CV.expandirRuta(c, '$R/y', { env: {} }); CV.expandirRuta(c, '$R/y', { env: {} }); }, sinSondas);
-  assert.deepStrictEqual(r.renglones.map((x) => [x.medido, x.motivo]), [[false, 'sin-sonda']], JSON.stringify(r.renglones));
-
-  // un valor armado con una clave escrita en el mismo comando tampoco llega en claro
-  for (const derivada of [['hun', 'ter2pw'].join(''), ['ab', 'c123'].join('')]) {
-    const der = con(`PASS=${derivada}; cd x && T=pre-$PASS; cp f $T/y`, (c) => CV.expandirRuta(c, '$T/y', { env: {} }));
-    assert.ok(der.renglones.length >= 1, JSON.stringify(der.renglones));
-    assert.ok(!der.texto.includes(derivada), der.texto);
-  }
-  // un valor de menos de 4 letras no se cambia por su nombre (`BYPASS=1` no reescribe cada `1`)
-  const corto = con('BYPASS=1; cd x && R=/a1; cp f $R/y', (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
-  assert.ok(corto.renglones.some((x) => x.nuevo === '/a1'), JSON.stringify(corto.renglones));
-
-  // un valor corto del ambiente se nombra sólo como palabra entera: `CI=true` no reescribe el `true` de la sentencia
-  const antesCi = process.env.CI;
-  process.env.CI = 'true';
-  try {
-    const ci = con('true && R=/a; cp f $R/y', (c) => CV.asignaciones(c));
-    assert.ok(ci.renglones.every((x) => !String(x.sentencia).includes('$CI')), JSON.stringify(ci.renglones));
-    const pegado = con('cd x && R=/atrue1; cp f $R/y', (c) => CV.expandirRuta(c, '$R/y', { env: { CI: 'true' } }));
-    assert.ok(pegado.renglones.some((x) => x.nuevo === '/atrue1'), JSON.stringify(pegado.renglones));
-  } finally { if (antesCi === undefined) delete process.env.CI; else process.env.CI = antesCi; }
-
-  // el tapador: cada archivo del arnés que carga command-replay.js está en la lista que se busca en el disco
-  const guion = `const M = require('module'); const path = require('path'); const vistos = new Set(); const orig = M._load;
-    M._load = function (p, padre, ...r) { try { vistos.add(M._resolveFilename(p, padre)); } catch {} return orig.call(this, p, padre, ...r); };
-    require(process.argv[1]); process.stdout.write(JSON.stringify([...vistos]));`;
-  const sal = spawnSync(process.execPath, ['-e', guion, path.join(RAIZ_ARNES, 'scripts', 'tools', 'command-replay.js')], { encoding: 'utf8', timeout: 30000 });
-  assert.strictEqual(sal.status, 0, sal.stderr);
-  const delArnes = JSON.parse(sal.stdout).filter((f) => f.startsWith(RAIZ_ARNES + path.sep)).map((f) => path.relative(RAIZ_ARNES, f).split(path.sep).join('/'));
-  const DUAL = require(path.join(SCRIPTS, 'lib', 'command-vars-dual.js'));
-  assert.deepStrictEqual(delArnes.filter((f) => !DUAL.PIEZAS_DEL_TAPADOR.includes(f)), [], 'piezas del tapador que no se buscan en el disco');
 });

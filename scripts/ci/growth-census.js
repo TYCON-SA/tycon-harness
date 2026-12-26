@@ -20,10 +20,10 @@
  * El margen (`margin` en los techos; sin él, 0) deja lugar a un arreglo y al paso que suma antes de borrar.
  * Sale 0 dentro de los techos · 1 algo pasa su techo · 2 no pudo contar (git, los techos o un archivo que falta)
  */
-const { spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { spawnGit } = require('../lib/clean-git-env.js');
 const { globToRegex } = require('../lib/glob-to-regex.js');
 
 const CEILINGS = 'scripts/ci/growth-census.json';
@@ -39,7 +39,7 @@ const lineCount = (t) => (t === '' ? 0 : t.split('\n').length - (t.endsWith('\n'
 
 /** El árbol a contar: `code` es un mapa ruta → texto de cada archivo de código que no es prueba. */
 function readTree(root) {
-  const r = spawnSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60000, windowsHide: true });
+  const r = spawnGit(root, ['ls-files', '-z'], { maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
   if (r.error || r.status !== 0) throw new Error(`git ls-files no corrió en ${root}: ${r.error ? r.error.message : r.stderr.trim()}`);
   const code = new Map();
   for (const p of new Set(r.stdout.split('\0').filter(Boolean))) {

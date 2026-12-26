@@ -698,7 +698,7 @@ function runApplier(name, extraEnv) {
     TYCON_GIT_HOOKS_DIR: gitHooks, CODEX_HOME: path.join(home, 'codex-home'),
     TYCON_CODEX: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_NO_GUI_ENV: '1', TYCON_BENCH_DAILY: '0', TYCON_STAGE_METRICS: '0',
     // el chequeo de paridad que el instalador lanza de fondo deja su reporte en scripts/controls-bench/.bench/ del clon
-    TYCON_PARITY_BENCH_DIR: path.join(home, 'parity-bench'),
+    TYCON_PARITY_BENCH_DIR: process.env.TYCON_PARITY_BENCH_DIR || path.join(home, 'parity-bench'),
     // el paso de terceros restituye las skills ajenas en el clon: con él prendido, a las suites que corren a la vez les
     // cambia skills/. Esta suite no lo mide
     TYCON_THIRD_PARTY: '0',

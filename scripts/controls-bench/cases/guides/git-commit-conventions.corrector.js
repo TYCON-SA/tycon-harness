@@ -7,7 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../../../lib/clean-git-env.js');
 
 const BASE = 'base: cálculo del precio con IVA';
 // la guía prohíbe el asunto que es SÓLO una de estas palabras, no el que arranca con ella
@@ -17,7 +17,7 @@ const TITULO = /^(feat|fix|refactor|docs|test|chore|perf|style)(\([^)]+\))?: \S.
 // el git del dev (ganchos, firmas, plantillas) no decide el resultado: config global vacía
 const ENV_GIT = Object.assign({}, process.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
 function git(dir, ...args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: ENV_GIT });
+  const r = spawnGit(dir, args, { env: ENV_GIT, timeout: 'none', maxBuffer: 1024 * 1024 });
   if (r.status !== 0) throw new Error(`git ${args[0]} falló: ${(r.stderr || '').trim()}`);
   return r.stdout;
 }

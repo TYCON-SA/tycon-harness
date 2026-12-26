@@ -65,6 +65,82 @@
           }
         },
         {
+          "id": "pasa-pr-create-que-nombra-la-carpeta-de-hooks",
+          "_por_que": "T-1947: el cuerpo de un pedido que sólo nombra la carpeta de hooks de git (el texto del #3160) no la cambia, y no frena. Su gemelo de más abajo, el mismo nombre como valor de una asignación junto a un empuje, sí.",
+          "type": "must-not-block",
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr create --title \"fix: la carpeta de hooks en Windows\" --body \"En Windows core.hooksPath se guarda con / y el bash de Git no la encontraba.\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "pasa-pr-create-que-nombra-la-carpeta-de-hooks-en-powershell",
+          "_por_que": "T-1947, la forma de Windows: el mismo pedido por PowerShell tampoco frena.",
+          "type": "must-not-block",
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "gh pr create --title \"fix: la carpeta de hooks en Windows\" --body \"En Windows core.hooksPath se guarda con / y el bash de Git no la encontraba.\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "bloquea-push-con-config-env-de-la-carpeta-de-hooks",
+          "_por_que": "T-1947, el gemelo: la carpeta de hooks como valor de --config-env junto a un empuje la cambia para ese comando, y el pre-push no correría: frena.",
+          "type": "must-block",
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git --config-env=core.hooksPath=VAR push origin rama"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FRENADO",
+              "core\\.hooksPath"
+            ]
+          }
+        },
+        {
           "id": "bloquea-titulo-de-pr-create-en-powershell",
           "type": "must-block",
           "files": {

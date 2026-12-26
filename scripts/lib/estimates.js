@@ -40,7 +40,7 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DISCOVERY = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-discovery.js');
@@ -395,7 +395,8 @@ function persona(nombre, v) {
 }
 function quien(o, repo) {
   if (o.who) return persona('--who', o.who);
-  const r = spawnSync('git', ['-C', repo, 'config', 'user.name'], { windowsHide: true, encoding: 'utf8' });
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const r = spawnGit(String(repo), ['config', 'user.name'], { timeout: 'none' });
   const nombre = r.status === 0 ? String(r.stdout || '').trim() : '';
   return nombre || null;
 }

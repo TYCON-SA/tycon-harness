@@ -44,7 +44,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, spawnSync } = require('child_process');
+const { spawn } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const TEST_FILE = /(?:^|\/)[^/]+\.test\.(?:[cm]?js|sh)$/;
 const UNDER_TESTS = /(?:^|\/)tests?\//;
@@ -58,7 +59,7 @@ const TEMP_VARS = ['TMPDIR', 'TMP', 'TEMP'];
 class CouldNot extends Error {}
 
 function git(cwd, args) {
-  const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: MAX_OUTPUT });
+  const r = spawnGit(cwd, ['-c', 'maintenance.auto=false', ...args], { timeout: 'none', maxBuffer: MAX_OUTPUT });
   if (r.error || r.status !== 0) throw new CouldNot(`git ${args[0]}: ${String((r.error && r.error.message) || r.stderr || '').trim().split('\n')[0] || `salió con código ${r.status}`}`);
   return r.stdout.trim();
 }

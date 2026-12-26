@@ -37,8 +37,8 @@ const HUELLA = 'toy-machine';
 const DELEGADAS = Object.freeze(['plan-approval', 'refresh-after-main', 'pending-approval', 'save', 'adhoc-lane:ci-rojo', 'compare-waiver',
   'lost-run:particion', 'save:sensible', 'escape:rojo-esperado-de-la-matriz', 'escape:TYCON_STATUS_GATE', 'escape:cambiar-el-estado', 'escape:set-autonomous',
   'adhoc-lane:guardado-ajeno', 'critical-waiver']);
-const SOLO_DUENO = Object.freeze(['adversarial-skip', 'escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'escape:TYCON_NEW_NAMES', 'escape:TYCON_TEST_GATE',
-  'escape:DOD_BYPASS', 'escape:TYCON_NO_DEEP_REVIEW', 'escape:no-deep-review', 'escape:dod_runtime_exempt']);
+const SOLO_DUENO = Object.freeze(['adversarial-skip', 'escape:TYCON_NEW_NAMES', 'escape:TYCON_TEST_GATE', 'escape:DOD_BYPASS', 'escape:no-deep-review',
+  'escape:dod_runtime_exempt']);
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const dia = (d) => d.toISOString().slice(0, 10);

@@ -1093,15 +1093,14 @@ test('T31 el_aviso_no_se_grita_a_si_mismo_dentro_del_banco (no se grita a sí mi
   assert.strictEqual(a.stdout.trim(), '', 'dentro del banco, mudo — si no, el revisor va y corre lo que el aviso sugiere');
 });
 
-test('T32b el_aviso_ve_el_sello_con_nombre_viejo (story 8.9, D2)', { skip: SIN_MAPA }, () => {
-  // Un sello de HOY sin el reporte de hoy es un sello que no escribió el examen: el aviso lo denuncia. Con sólo el
-  // nombre viejo en la máquina tiene que seguir viéndolo; si no, un sello puesto a mano se robaría el turno en silencio.
+test('T32b el_aviso_ve_un_sello_puesto_a_mano', () => {
+  // Un sello de HOY sin el reporte de hoy es un sello que no escribió el examen: el aviso lo denuncia; si no, se
+  // robaría el turno en silencio.
   const b = banco();
-  const viejo = path.join(path.dirname(b.sello), viejoD2('periodic-exam-last-run'));
-  fs.writeFileSync(viejo, `${new Date().toISOString()}\n`);
+  fs.writeFileSync(b.sello, `${new Date().toISOString()}\n`);
   const a = avisar(b);
-  assert.match(a.stdout, /examen de revisores: el sello de HOY/, `el aviso no vio el sello viejo:\n${a.stdout}\n${a.stderr}`);
-  assert.ok(a.stdout.includes(path.basename(viejo)), 'y nombra el archivo que hay que borrar, el que existe');
+  assert.match(a.stdout, /examen de revisores: el sello de HOY/, `el aviso no vio el sello:\n${a.stdout}\n${a.stderr}`);
+  assert.ok(a.stdout.includes(path.basename(b.sello)), 'y nombra el archivo que hay que borrar');
 });
 
 test('T32 el_aviso_respeta_su_opt_out', () => {

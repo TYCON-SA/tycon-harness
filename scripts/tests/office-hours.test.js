@@ -520,6 +520,25 @@ test('T207 Note_Hour_FirstPromise_Waiting: la sesión anota su hora, se compara 
   assert.notStrictEqual(runMarker(m.home, 'nota-1', ['doing', 'una nota larga', '--until', hh(now), '--waiting-for', 'algo que espera']), 0, 'una de las dos');
 });
 
+test('Doing_WaitNamesAPullRequest_SaysHowToWakeUp: una espera que nombra «#n» dice el comando del vigilante de ese pedido; sin número, no', () => {
+  // 🔴 mutación: sacar el renglón, tomar el número de otra parte del texto o imprimir otra ruta → la primera parte falla
+  const m = parkMachine();
+  const doing = (sid, args) => {
+    const r = require('child_process').spawnSync(process.execPath, [MARKER, ...args], { input: '', encoding: 'utf8', windowsHide: true, env: { ...process.env, HOME: m.home, USERPROFILE: m.home, CLAUDE_CODE_SESSION_ID: sid } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const named = doing('espera-pedido', ['doing', 'cerrar el carril', '--waiting-for', 'que entre el #3407 de la T-2241']);
+  assert.match(named, /despertarte sola cuando entre el #3407/);
+  assert.match(named, /coordination\.js" pr-wait --repo <org\/repo> --number 3407 /);
+  const printed = /node "([^"]+)" pr-wait/.exec(named);
+  assert.ok(printed && fs.existsSync(printed[1]), `la ruta impresa no existe: ${printed && printed[1]}`);
+  const plain = doing('espera-otra', ['doing', 'cerrar el carril', '--waiting-for', 'que entre lo de Beto']);
+  assert.doesNotMatch(plain, /pr-wait/, 'una espera sin número no lo dice');
+  const turn = doing('espera-turno', ['doing', 'correr la suite', '--waiting-for', 'el turno para el #3407', '--kind', 'turno']);
+  assert.doesNotMatch(turn, /pr-wait/, 'la espera del turno pesado no es la de un pedido');
+});
+
 test('T208 Note_Hour_OnALane: con un arreglo rápido abierto, la nota le da la hora sin abrir otra fila', async () => {
   const m = parkMachine();
   const now = Date.now();

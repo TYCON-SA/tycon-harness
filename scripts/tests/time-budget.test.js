@@ -73,6 +73,21 @@ test('T19b TimeBudget_VecesMas_TienePiso @story-10.33 @ac-16', () => {
   assert.ok(vecesMas(700, 45) >= 8, 'lo cuadrático no se esconde detrás del piso');
 });
 
+// En Windows `os.loadavg()` da siempre 0: el factor quedaba en 1 con la máquina cargada, y el freno de la prueba se
+// quedaba sin su reloj (BLANKS6 de bash-write-long-blanks, la noche de Windows). Ahí la carga sale de la espera medida.
+// 🔴 mutación: leer `os.loadavg()` también en Windows: con una espera de 3 el factor no da 3.
+test('T19c TimeBudget_FactorDeCarga_EnWindowsMideLaEspera', () => {
+  const { factorDeCarga } = TB;
+  const noSeMide = () => { throw new Error('con la carga a mano o fuera de Windows, la espera no se mide'); };
+  assert.strictEqual(factorDeCarga({ plataforma: 'win32', nucleos: 8, espera: () => 3 }), 3, 'tres procesos por núcleo esperando turno: el plazo, por tres');
+  assert.strictEqual(factorDeCarga({ plataforma: 'win32', nucleos: 8, espera: () => 1 }), 1, 'holgada: el plazo de siempre');
+  assert.strictEqual(factorDeCarga({ plataforma: 'win32', nucleos: 8, espera: () => 10 }), 4, 'hasta 4 veces, como el tope del empuje');
+  assert.strictEqual(factorDeCarga({ plataforma: 'win32', carga: 16, nucleos: 8, espera: noSeMide }), 2, 'con la carga dada, se usa ésa');
+  assert.strictEqual(factorDeCarga({ plataforma: 'darwin', carga: 24, nucleos: 8, espera: noSeMide }), 3, 'fuera de Windows, la carga de un minuto');
+  const e = TB.esperaPorNucleo({ cpuMs: 20, muestras: 1 });
+  assert.ok(Number.isFinite(e) && e >= 1, `la espera medida es un número desde 1 (${e})`);
+});
+
 test('T22 ToyLab_ServidorLento_SeEspera @story-10.33 @ac-19', (t) => {
   const { startServer } = require('./windows/toy-lab.js');
   const dir = carpeta(t);

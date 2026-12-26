@@ -291,7 +291,24 @@ function isExtraActionResultsRecord(p) { return RUN_EXTRA_ACTIONS_FILE.test(norm
 // Las carpetas de constancias del repo: donde todo archivo es una constancia, o donde vive el archivo de una. Un comodín o
 // una copia con un origen que no se lee frena si cae en una de éstas, y en ninguna otra
 const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/work-mode-choices|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
-function isRecordsDir(p) { return RECORDS_DIR.test(norm(String(p || ''))); }
+function isRecordsDir(p) {
+  const n = norm(String(p || '')).replace(/\/+$/, '');
+  if (!RECORDS_DIR.test(n)) return false;
+  const casa = casaDelArnes();
+  return !casa || n !== norm(casa).replace(/\/+$/, '');
+}
+// La casa propia del arnés (`~/.tycon`, o la de TYCON_HOME) se llama como la carpeta `.tycon` de un repo y no es una: ahí
+// no vive ninguna constancia. La dice tycon-home.js; en un clon de skills aparte, la de siempre. Si no carga, o si la
+// carpeta de arriba es un repo (la casa de la persona con git), null: toda carpeta `.tycon` cuenta
+function casaDelArnes() {
+  const os = require('os');
+  const fs = require('fs');
+  const lib = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'setup', 'harness', 'tycon-home.js');
+  try {
+    const casa = fs.existsSync(lib) ? require(lib).ownRootOf(os.homedir()) : path.join(os.homedir(), '.tycon');
+    return fs.existsSync(path.join(path.dirname(casa), '.git')) ? null : casa;
+  } catch { return null; }
+}
 // Los nombres de los archivos de constancias, en la carpeta que sea (el comodín o la ruta armada que los nombra)
 const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl', 'extra-actions.json'];
 /** ¿El nombre (sin carpeta) es el de un archivo de constancias? */

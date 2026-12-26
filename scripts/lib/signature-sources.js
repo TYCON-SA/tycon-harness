@@ -23,6 +23,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 // la lectura única de los commits de un pedido: qué cambia un control, por qué y su riesgo (y qué fichas cierra)
 const PR_MESSAGES = require('./pr-messages.js');
 // la regla común de rutas del pipeline (nativeRecord, isInside): se pide al usarla
@@ -238,7 +239,8 @@ function deLaMaqueta(palabras, m) {
 // Sin las variables que llevan git a otro repo (GIT_DIR, GIT_WORK_TREE…), como run-base-controls.sh: el cuadro y el
 // guion leen el mismo repo
 const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|INDEX_FILE|WORK_TREE|COMMON_DIR|PREFIX|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/.test(k)));
-const git = (dir, args) => spawnSync('git', ['-c', 'core.fsmonitor=false', '--literal-pathspecs', '-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 20000, maxBuffer: 32 * 1024 * 1024, env: GIT_ENV });
+// String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+const git = (dir, args) => spawnGit(String(dir), ['-c', 'core.fsmonitor=false', '--literal-pathspecs', ...args], { timeout: 20000, maxBuffer: 32 * 1024 * 1024, env: GIT_ENV });
 
 /**
  * El commit de una revisión que escribió la sesión: `{ sha }`, o `{ motivo }` con por qué no. Lo que empieza con «-»
@@ -545,8 +547,8 @@ function deOtrosPedidos(raiz, desde, rutas, limite = null) {
   // qué merges cambian alguna de las rutas contra su primer padre, en una sola pasada: diff-tree imprime el primer padre
   // de cada par con diferencias y, debajo, sus archivos
   const pares = lista.map(([merge, primero]) => `${primero} ${merge}`).join('\n');
-  const d = spawnSync('git', ['-c', 'core.fsmonitor=false', '--literal-pathspecs', '-C', raiz, 'diff-tree', '--stdin', '-r', '--name-only', '--', ...rutas],
-    { input: `${pares}\n`, windowsHide: true, encoding: 'utf8', timeout: 20000, maxBuffer: 32 * 1024 * 1024, env: GIT_ENV });
+  const d = spawnGit(String(raiz), ['-c', 'core.fsmonitor=false', '--literal-pathspecs', 'diff-tree', '--stdin', '-r', '--name-only', '--', ...rutas],
+    { input: `${pares}\n`, timeout: 20000, maxBuffer: 32 * 1024 * 1024, env: GIT_ENV });
   if (d.status !== 0) return undefined;
   const primeros = new Set(lista.map((x) => x[1]));
   const tocan = new Set(String(d.stdout).split('\n').map((l) => l.trim()).filter((l) => primeros.has(l)));
