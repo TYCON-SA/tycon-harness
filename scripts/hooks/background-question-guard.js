@@ -160,7 +160,9 @@ function textoDe(input) {
   if (Array.isArray(i.questions)) return i.questions.map((q) => (q && q.question) || '').join(' ');
   if (wrapUpAsks(i)) {
     // la pregunta del recuadro y sus botones (o los pasos que ofrece seguir), para que la coordinadora la vea entera
-    const opciones = (Array.isArray(i.steps) && i.steps.length ? i.steps.map((x) => x && x.text) : (Array.isArray(i.actions) ? i.actions : []).map((x) => x && (x.label || x.action)))
+    // un paso o un botón puede venir como texto suelto o como objeto; los botones, también con el nombre de antes
+    const botones = Array.isArray(i.actions) ? i.actions : (Array.isArray(i.next_actions) ? i.next_actions : []);
+    const opciones = (Array.isArray(i.steps) && i.steps.length ? i.steps.map((x) => (typeof x === 'string' ? x : x && x.text)) : botones.map((x) => (typeof x === 'string' ? x : x && (x.label || x.action))))
       .filter((x) => typeof x === 'string' && x.trim());
     return [wrapUpAskText(i) || '¿Sigo con estos pasos del plan?', opciones.length ? `(${opciones.join(' · ')})` : ''].filter(Boolean).join(' ');
   }
@@ -776,7 +778,7 @@ function launchedFromApp({ home, sid, coord }) {
   return { launched: false };
 }
 
-module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, APP_WRAP_UP_TOOL, wrapUpAsks, decidir, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaLanzada, coordinadoraDeLaSesion, esDeFondo, launchedFromApp };
+module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, APP_WRAP_UP_TOOL, wrapUpAsks, wrapUpQuestionText: textoDe, decidir, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaLanzada, coordinadoraDeLaSesion, esDeFondo, launchedFromApp };
 
 if (require.main === module) {
   if (process.env.TYCON_BG_QUESTION_GUARD === '0') process.exit(0);

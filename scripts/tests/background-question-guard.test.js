@@ -1395,6 +1395,13 @@ test('WrapUp_SinPregunta_PasaSiempre — caso 2', (t) => {
   assert.deepStrictEqual(relaysOf(toy), [], 'nada queda anotado');
 });
 
+// 🔴 Falla con: leer los pasos sólo como objetos: con los pasos como texto suelto, la pregunta anotada salía sin ellos.
+test('WrapUp_PasosYBotonesComoTexto_LaPreguntaLosLleva', () => {
+  const text = G.wrapUpQuestionText({ steps: ['Correr las pruebas', { text: 'Abrir el pedido' }], recap: 'Quedan pasos.' });
+  assert.match(text, /Correr las pruebas · Abrir el pedido/);
+  assert.match(G.wrapUpQuestionText({ next_ask: '¿Abro el pedido?', next_actions: [{ label: 'Sí' }, 'No'] }), /¿Abro el pedido\? \(Sí · No\)/);
+});
+
 // 🔴 Falla con: mirar sólo el nombre de la herramienta y no de quién es la sesión: la que abrió el dueño dejaría de
 //    preguntarle en su pestaña.
 test('WrapUp_SesionDelDueno_OSinCoordinadora_NadaCambia_ConMarcaDeAusente_ComoElCuadro — caso 3', (t) => {
