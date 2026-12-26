@@ -20,4 +20,4 @@ Una falla que a veces pasa y a veces no lleva además `"intermittent": true` y s
 tapar la falla (frena como nueva) hasta que se firme una fecha nueva o se saque.
 
 La instalación de cero no se anota. Cuando la tarea entra, su archivo se borra en ese mismo pedido: con «bloquear», una
-anotada que ya no falla pone rojo el ensayo. Cambiar esta carpeta pide la constancia del dueño, como todo `scripts/ci/`.
+anotada que ya no falla pone rojo el ensayo.

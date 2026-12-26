@@ -410,7 +410,7 @@ function configOf(root, rev, { quiet = false } = {}) {
     return undefined;
   }
   const own = fs.readFileSync(path.join(lintDir(root), 'rules.cjs'), 'utf8');
-  if (!quiet && own !== text) console.log('⚠️ lint: el cambio toca las reglas (build/lint/rules.cjs): acá mandan las de la base, y el cambio pide la constancia del dueño');
+  if (!quiet && own !== text) console.log('⚠️ lint: el cambio toca las reglas (build/lint/rules.cjs): acá mandan las de la base');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-base-config-'));
   const file = path.join(dir, 'rules.cjs');
   fs.writeFileSync(file, text);

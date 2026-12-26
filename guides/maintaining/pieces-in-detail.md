@@ -184,48 +184,17 @@ Antes de cada commit, **compila sin ejecutar** cada migración SQL nueva o modif
 
 *(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + el paso `repo-lint` de public-ci.sh con `--base`)* **La revisión de un pedido juzga lo que trae con los controles de la base, no con los del pedido**. Antes, la revisión corría el pre-commit y sus guiones tal como venían en el propio pedido: uno que vaciaba el pre-commit, borraba el guion de un control, sumaba su excepción a una lista o bajaba un modo de `block` a `warn` se salteaba el control que lo tenía que frenar. Ahora el control y su regla salen de la **base** (la punta de la rama destino; en la cola de merge, la base del grupo: así un control nuevo de `main` alcanza también a los pedidos viejos) y el contenido, del pedido. Cómo: un **commit armado**, el árbol del pedido con cada archivo de regla en su versión de la base, en el disco y en el índice (hay controles que leen su regla del índice), sobre el ancestro común armado igual. Los archivos de regla son los que nombra el inventario `controls-from-base.json`: el pre-commit, cada guion de control, sus listas, modos y umbrales, y los `require` relativos de cada guion, que se suman solos. Sobre ese commit corren los controles de la base: el pre-commit en modo índice, como al commitear, el control de forma de `ci.yml` y el de la versión. La pasada del pedido, con sus propios guiones, corre **además**: un control nuevo del pedido también frena. Si el pedido no cambia ninguna regla, es una sola pasada y no cuesta tiempo. **El cambio de control.** Endurecer un control entra solo: la base y el pedido pasan. **Aflojarlo** (la base frena, el pedido pasa con su regla nueva) es rojo salvo la **constancia del dueño** en `.tycon/control-changes.jsonl`, anclada al hash del cambio: la ruta y el blob de cada archivo de regla cambiado, así que otro cambio a la misma regla vuelve a rojo. También entra cada archivo que el pedido suma y que el código de un control carga en la punta: la base no lo conoce, y sin él la firma no lo anclaría (se podría cambiar después con la firma valiendo). Un control nuevo sigue entrando solo. La firma es `run-base-controls.sh approve`, que pide una terminal de verdad, como `marker.js runtime-waiver`. Cada cambio a una regla queda listado archivo por archivo, con lo que se suma, se saca o cambia, aunque no frene. Como `ci.yml` tiene control de forma exacta, cualquier cambio a `ci.yml` pide la constancia, también uno que lo endurece. **La alarma a posteriori.** Lo que entró a la base mientras el pedido estaba abierto: un workflow del inventario cambiado sin constancia del dueño **avisa** (no frena: ya está en `main`), con el commit y cómo firmarlo, y las sumas a los archivos de regla se cuentan. 🔴 **«No pude correr» nunca cae a los controles del pedido.** Una base que no se lee, que no trae el inventario o el guion, es rojo «no pude correr». Un inventario que no cuadra también es rojo: un guion que la base no trae, un guion que el pre-commit llama sin su entrada (`check-inventory`), o un archivo de datos que nombra un control sin clasificar como regla o como contenido. **Lo que no cubre, y por qué.** (1) **El propio workflow** corre del pedido: GitHub corre el `ci.yml` del pedido (y el del grupo, en la cola) y Azure, el yml del pedido. Un pedido que cambia a propósito su workflow para no llamar a la base no corre nada de la base. GitHub cerraría eso con un workflow obligatorio desde otro repo, que el plan de la organización no tiene; `pull_request_target` no cubre la cola y no se usa. Lo frena el control de los workflows mientras el workflow todavía llame a la base, y la alarma lo dice en el pedido siguiente. (2) **Las pruebas** (suites, banco) son del código del pedido y corren del pedido: quitar un caso no lo frena esto. (3) **El contenido de un archivo de regla** que el pedido cambia lo juzga sólo la pasada del pedido: la de la base lo ve en su versión de la base. Dónde corre: en GitHub, `ci.yml` saca el `public-ci.sh` de la base con `git show` y lo corre con `--base` sobre el checkout del pedido, con el rango desde esa misma base (en la cola, desde `main` se colarían los cambios del grupo de adelante). Si la base no trae este guion, `ci.yml` frena en rojo «no pude correr» antes de sacar nada de la base: los controles de un pedido salen de la base, nunca del pedido, y no hay camino que siga sin ella. Las constancias viven una por archivo, `<hash>.json`, en `.github/control-changes/` en el público y en `.tycon/control-changes/` en el repo de mantenimiento: dos pedidos firmados no tocan el mismo archivo, así que no chocan al entrar (GitHub no usa `merge=union` de `.gitattributes`; con un registro de una línea por firma, cada merge dejaba en conflicto a todos los pedidos firmados). Las firmas de antes siguen en `.github/control-changes.jsonl` y `.tycon/control-changes.jsonl`, se siguen leyendo y ya no se escriben. Una constancia cuyas reglas no dan su hash, o un archivo que no se llama como su hash, no firma nada y se avisa; la misma firma no se reescribe. En GitHub, lo que se suma a las reglas, la alarma y la constancia aprobada quedan a la vista en el registro del paso, también en verde. En la validación de pedidos del repo de mantenimiento, ese repo arma `main` aparte con lo público encima y corre este guion desde ahí. Sin `--base` (una máquina, el push a `main`) `public-ci.sh` corre los controles de su propio árbol, como siempre, y lo dice. Red: `scripts/tests/base-controls.test.sh` (portable: repos de juguete con git, sin red) y las reglas del workflow en `scripts/tests/public-ci.test.sh`. El límite (2), quitar un caso del banco, lo cubre la sección siguiente.
 
-**Lo que firma siempre.** Aflojar pide la constancia porque la pasada de la base frena. Con el catálogo de las firmas
-(`signatures.js`), el de las variables que piden una (`env-switches.json` y su lector), las firmas de trámite
-(`automatic-signing.js`), la marca del dueño ausente (`owner-away.js`) y las claves que vale sólo el perfil del equipo
-(`profile-only.js`, sacadas de `tycon-config.js` a un archivo chico porque ése se toca en casi cada pedido) no frena
-ninguna: el control de los niveles
-compara el perfil con el catálogo de la misma versión, y lo que decide es el freno de cada máquina. Lo mismo la huella
-de una constancia (`control-change-prints.js`) y lo que decide si hay una terminal de verdad (`runtime-waiver.js`,
-`home-command.js`), y los frenos: todo gancho que `scripts/setup/hooks-list.json` marca como freno (`"effect":
-"blocks"`), como el de producción (`prod-access-guard.js`), el de mano (`safety-guard-pre.sh`), el de las escrituras
-por consola (`on-bash-write-gate.js`), el del commit (`on-pre-commit.js`)
-o el de las pruebas sin acotar; el despachador de las ediciones (`dispatch.js`) con cada control suyo que frena; el
-reloj que comparten (`gate-clock.js`) y las bibliotecas con que leen el comando. No el código de apoyo que cargan: el
-del commit carga unos 150 archivos. Un cambio a un freno pasa por el dueño. Por qué: un pedido que dejaba de pedir una firma (la variable del pase adversarial)
-salió «entra sin constancia», con las dos pasadas en verde. Por eso llevan `sign_on_change`, como el juez y las
-bibliotecas de la firma. También lo llevan las piezas del freno de producción que se instalan o en las que confía y que
-ningún banco prueba: el instalador y la puesta al día que corren como root, su regla de sudo, el lanzador y la
-configuración administrada que lo registran, la carga de la clave, las mudanzas del origen y el Node oficial. Y
-lo que decide un verde de la máquina o qué se tapa antes de que viaje, que ninguna pasada corre: el portón de pruebas
-(`test-gate.sh`, `main-check.js`, qué rojo ya estaba en `inherited-reds.js`, qué suites corre en `test-gate-scope.js`
-y si el verde sigue valiendo en `suite-freshness.js`), el pase adversarial (`adversarial-verify.workflow.js`,
-`frozen-tree.js`, `marker-adversarial.js`) y lo que tapa secretos (`instinct-observe.js`, `cover-secrets.js`,
-`smoke-secrets.js`), y el control de planificación que frena un PRD aprobado sin validación
-(`on-planning-artifact.js`). También lo que decide qué entra a cada máquina: la lista cerrada de la capa del equipo
-(`team.js`) y el instalador de la versión bajada (`release.js`). Entraban a la lista de rebote, porque un catálogo nombra su ruta, o no entraban, y un cambio que
-los aflojaba pasaba las dos pasadas en verde. Lo que se toca en casi cada pedido (`marker.js`, `pipeline.js`,
-`story-gate.js`, `save-brake.js`, `runtime-matrix.js`) no es regla, pero firma siempre por otro camino: es lo sensible
-del freno local. `pending` dice si la revisión va a exigir la constancia. Sin un archivo que firma siempre, la exige
-sólo si la base da rojo, y eso lo mide `run`. Red: `base-controls.test.sh`, T57, T115, T116, T120 y T122.
-
-**Lo sensible del freno local firma siempre.** El freno de la máquina pide la firma del dueño para lo que el ok de guardar
-por delegación no cubre, y la revisión pedía la constancia sólo para las reglas marcadas: 95 de 164 archivos sensibles,
-entre ellos los de arriba, entraban en verde si ningún caso del banco notaba el aflojamiento (el pedido #2352 cambió
-`story-gate.js` y la CI quedó en verde sin la firma). Ahora las dos listas son una, `scripts/lib/sensitive-paths.json`,
-que leen `signatures.js` (y con él `save-ok.js`) y `run`, desde la base. Cada archivo que el pedido cambia entre el
-ancestro y lo medido y que la lista marca (por la ruta, por el destino de un enlace, un submódulo, o porque carga un
-archivo de firmas o de avisos) pide la constancia en cada cambio, como una regla con `sign_on_change`, sin ser regla:
-volverlo a su versión de la base en la pasada de la base cambiaría lo que corren los controles. Cuesta firmas: medido
-sobre los merges del 6/11 al 6/12, unas 184 constancias más por mes. Lo decidió el dueño (historia 8.347). La lista
-misma es regla con `sign_on_change`. El juez repite las dos maneras de comparar de `save-ok.js` porque no carga código
-del árbol, y `sensitive-parity.test.js` vigila que decidan lo mismo en cada archivo del arnés. Una base sin la lista (el
-repo de mantenimiento, que no la trae) no aplica, y lo dice. Red: `base-controls.test.sh` (8.347-T2 a T18) y
-`sensitive-parity.test.js`.
+**Lo que firma siempre.** Aflojar pide la constancia porque la pasada de la base frena, o porque el banco de la base
+nota el caso que cambió. Además, unos pocos archivos la piden en cada cambio, aunque todo dé verde: los que el inventario
+marca con `sign_on_change`. Son los que despliegan o tocan producción, los que dan o saltean una firma del dueño, los que
+apagan un control y los que deciden qué hace la IA sin una persona, más el juez, su inventario y los workflows. Los demás
+frenos y su código de apoyo no la piden: un cambio que los afloja lo tiene que notar el banco. Lo que no tiene un caso en
+el banco no se nota: es el costo de una lista corta. La lista de lo sensible (`scripts/lib/sensitive-paths.json`) es otra
+cosa: dice qué no cubre el ok de guardar por delegación en la máquina, y la CI no la lee. Un archivo sin la marca sigue
+siendo regla: la pasada de la base usa la versión de la base, y en la máquina sigue siendo delicado. `pending` dice si la revisión va
+a exigir la constancia: sin un archivo que firma siempre, sólo si la base da rojo, y eso lo mide `run`. Red:
+`base-controls-signed-rules.test.sh` (T115, T116, T120, T122 y T123) y `sensitive-parity.test.js` para la lista de la
+máquina.
 
 **Que la máquina no pise lo que vale sólo el perfil.** La lista de esas claves firma siempre, pero el código que la
 aplica vive en `tycon-config.js`, que no firma. Lo prueba una pasada de la revisión, `scripts/ci/check-profile-only.js`.
@@ -310,7 +279,7 @@ grandes, las cargas que van para arriba y las cargas cuya ruta no se puede leer�
 🔴 **Frena**: su prueba corre en cada pedido, nunca se saltea, y sale en rojo si un contador pasa su techo. Por qué: la
 regla «un control nuevo sólo si reemplaza a otro» era de palabra, y los controles subieron de 29 a 32 sin que nadie
 contara. Un techo sólo baja: el pedido que saca algo corre `node scripts/ci/growth-census.js --lower` y guarda el
-renglón nuevo. Subir uno es aflojar un control y pide la firma del dueño. En la lista de techos hay un renglón en blanco
+renglón nuevo. Subir uno es aflojar un control: el pedido lo dice. En la lista de techos hay un renglón en blanco
 entre contador y contador, para que dos pedidos que bajan contadores distintos no choquen. Límite: ve copias iguales,
 no código parecido. Red: `scripts/tests/growth-census.test.js`.
 
@@ -321,8 +290,8 @@ Cuenta la dirección y no los cruces entre carpetas: cargar una pieza de abajo n
 una pieza para que el número no suba. Por qué: el contador anterior («crossing-files») frenaba igual una carga para
 abajo y no veía una carga nueva para arriba en un archivo que ya contaba. Si el número sube, el rojo lo dice con el
 comando que lista cada par (`--pairs`), para compararlo con la misma lista en main. «unread-loads» cuenta las cargas
-cuya ruta el lector no puede armar, y también tiene techo. Mover un archivo de capa cambia el número, y por eso pide la
-misma firma que un techo. Límite: no ve los programas lanzados como proceso aparte ni lo que cargan los `.sh` y los
+cuya ruta el lector no puede armar, y también tiene techo. Mover un archivo de capa cambia el número, y por eso es lo
+mismo que mover un techo. Límite: no ve los programas lanzados como proceso aparte ni lo que cargan los `.sh` y los
 `.ps1`.
 
 

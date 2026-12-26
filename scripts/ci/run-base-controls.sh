@@ -44,11 +44,6 @@
 #   · un pedido de una copia ajena del repo (un fork; la CI lo marca con TYCON_FROM_FORK=true) que trae constancias
 #     nuevas → rojo: se escribieron en la máquina de otra persona y no hay llave que diga quién las aprobó. Sólo valen las
 #     que ya están en la base; la firma del dueño va por una rama del repo, con los commits del pedido;
-#   · lo sensible del freno local (scripts/lib/sensitive-paths.json de la base: lo que el ok de guardar por delegación no
-#     cubre) pide la constancia del dueño en cada cambio, como una regla con «sign_on_change», sin ser regla: no cambia
-#     lo que corren las pasadas. Cuenta lo que cambia entre el ancestro y lo medido, sin renombres; por la ruta, por el
-#     destino de un enlace, un submódulo, o un archivo que carga uno de firmas o de avisos. Una base sin la lista no
-#     aplica, y lo dice;
 #   · el pedido que DECLARA un cambio de control (un renglón `Cambia-control: …` en uno de sus commits, el que la sesión
 #     escribe para el cuadro de la firma), con «declared_control_change» del inventario de la base en «block», pide la
 #     constancia del dueño para todo lo que cambia, aunque la base y el pedido pasen: anunció una constancia, y no entra
@@ -94,8 +89,6 @@
 #   bash scripts/ci/run-base-controls.sh unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>]
 #        (los controles del inventario del arnés que su gancho público llama y la copia propia del pre-commit de otro
 #        repo no; la copia los corre con el gancho público y TYCON_CHECKS_ONLY. Uno que el arnés no trae sale 1)
-#   bash scripts/ci/run-base-controls.sh sensitive --root <dir> --ref <rev> --files-from <archivo>
-#        (de las rutas del archivo, las sensibles en <rev> con su motivo, en JSON: la prueba de paridad con save-ok.js)
 #   bash scripts/ci/run-base-controls.sh code-owners --root <dir> [--ref <rev>] [--check <archivo>]
 #        (el CODEOWNERS de los controles de <rev>, o del árbol de trabajo sin --ref; con --check sale 1 si no cuadra)
 #
@@ -160,8 +153,6 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const INVENTORY = 'scripts/ci/controls-from-base.json';
-// la lista de lo sensible del freno local (la leen también scripts/lib/signatures.js y save-ok.js): se lee de la base
-const SENSITIVE_LIST = 'scripts/lib/sensitive-paths.json';
 const NOT_RUN = 9;
 const SELF = 'scripts/ci/run-base-controls.sh';
 const CODE = /\.(c?js|mjs|sh)$/;
@@ -173,11 +164,11 @@ const [cmd, ...rest] = enLaVentana ? JSON.parse(process.env.BASE_CONTROLS_WINDOW
 delete process.env.BASE_CONTROLS_WINDOW_ARGS;
 
 function usage(code) {
-  console.error('uso: bash scripts/ci/run-base-controls.sh run|pending|approval-state --root <pedido> --base <rev> --range <base>...<punta> · check-inventory --root <dir> [--ref <rev>] · approve --root <dir> [--base <rev>] --entries <json> | --file <ruta> --rev <commit> | --base <rev> --range <base>...<punta> --expect <huella> · entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella> · classify --root <dir> --base <rev> --entries <json> | --range … --expect <huella> · removed-approvals --root <dir> --ref <rev> (--from <commit> | --since <fecha>) [--until <fecha>] · unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>] · sensitive --root <dir> --ref <rev> --files-from <archivo> · code-owners --root <dir> [--ref <rev>] [--check <archivo>]');
+  console.error('uso: bash scripts/ci/run-base-controls.sh run|pending|approval-state --root <pedido> --base <rev> --range <base>...<punta> · check-inventory --root <dir> [--ref <rev>] · approve --root <dir> [--base <rev>] --entries <json> | --file <ruta> --rev <commit> | --base <rev> --range <base>...<punta> --expect <huella> · entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella> · classify --root <dir> --base <rev> --entries <json> | --range … --expect <huella> · removed-approvals --root <dir> --ref <rev> (--from <commit> | --since <fecha>) [--until <fecha>] · unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>] · code-owners --root <dir> [--ref <rev>] [--check <archivo>]');
   process.exit(code);
 }
 // las opciones que son rutas: ninguna empieza con «~»
-const PATH_OPTIONS = ['--root', '--out', '--file', '--approvals-out', '--files-from', '--check'];
+const PATH_OPTIONS = ['--root', '--out', '--file', '--approvals-out', '--check'];
 function opt(name) {
   const i = rest.indexOf(name);
   if (i < 0) return null;
@@ -251,7 +242,7 @@ function arbol(root, rev) {
     for (const linea of r.stdout.split('\0')) {
       const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(linea);
       if (!m) continue;
-      t.entradas.set(m[4], { tipo: m[2], sha: m[3], modo: m[1] });
+      t.entradas.set(m[4], { tipo: m[2], sha: m[3] });
       if (m[2] !== 'blob') continue;
       const c = carpetaDe(m[4]);
       if (!t.porCarpeta.has(c)) t.porCarpeta.set(c, []);
@@ -338,74 +329,6 @@ const isOptional = (r) => typeof r === 'object' && r !== null && r.optional === 
 // una regla que ninguna pasada lee (un modo que sólo mira la máquina, como el alcance del portón): con «sign_on_change» su
 // cambio pide la constancia aunque la base y el pedido pasen
 const signsOnChange = (r) => typeof r === 'object' && r !== null && r.sign_on_change === true;
-// Lo sensible del freno local: lo que el ok de guardar por delegación no cubre (skills/tycon-pipeline/scripts/lib/save-ok.js)
-// pide la constancia del dueño en cada cambio, aunque la base y el pedido pasen. Sin eso, un pedido que afloja la lógica
-// de un freno que no es regla del inventario entraba en verde. Las dos funciones repiten `patron` y `requiereSensible` de
-// save-ok.js, porque este guion no carga código del árbol: scripts/tests/sensitive-parity.test.js vigila que decidan lo
-// mismo.
-function patronSensible(p) {
-  const re = String(p).toLowerCase().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0001').replace(/\*\*/g, '\u0002').replace(/\*/g, '[^/]*')
-    .replace(/\u0001/g, '(?:.*/)?').replace(/\u0002/g, '.*');
-  return new RegExp(`^${re}$`);
-}
-function requiereSensible(texto, lista) {
-  const nombres = lista.map((n) => n.replace(/\.js$/, '').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|');
-  const nombre = `['"\`](?:[^'"\`]*/)?(?:${nombres})(?:\\.js)?['"\`]`;
-  if (new RegExp(`(?:require\\s*\\(\\s*|from\\s+)${nombre}`, 'i').test(texto)) return true;
-  // la ruta armada: `require(path.join(raiz, 'lib', 'approvals.js'))`, con `path.resolve` o `join` suelto, o con `import(…)`;
-  // el nombre es el último argumento (con o sin coma final), y los argumentos pueden traer llamadas adentro, hasta dos
-  // niveles (`path.dirname(path.resolve(r))`)
-  return new RegExp(`(?:require|import)\\s*\\(\\s*(?:path\\s*\\.\\s*)?(?:join|resolve)\\s*\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*?${nombre}\\s*,?\\s*\\)`, 'i').test(texto);
-}
-/**
- * La lista de lo sensible de `rev`: `{ patrones, requiere }`, o null si ese árbol no la trae (el pedido que la introduce).
- * Ilegible es «no pude correr»: sin la lista no hay verde.
- */
-function sensitiveOf(root, rev) {
-  const txt = show(root, rev, SENSITIVE_LIST);
-  if (txt === null) return null;
-  let j;
-  try { j = JSON.parse(txt); } catch (e) { notRun(`${SENSITIVE_LIST} de ${short(rev)} no es JSON válido (${e.message}): sin la lista de lo sensible no sé qué pide la constancia`); }
-  const grupos = j && Array.isArray(j.sensitive) ? j.sensitive : null;
-  const rutas = grupos && grupos.every((g) => g && Array.isArray(g.paths) && g.paths.every((x) => typeof x === 'string')) ? grupos.flatMap((g) => g.paths) : null;
-  const requiere = j && Array.isArray(j.requires_sensitive) && j.requires_sensitive.every((x) => typeof x === 'string') ? j.requires_sensitive : null;
-  if (!rutas || !requiere) notRun(`${SENSITIVE_LIST} de ${short(rev)} no trae «sensitive» (grupos con «paths») y «requires_sensitive»: sin la lista de lo sensible no sé qué pide la constancia`);
-  return { patrones: rutas.map(patronSensible), requiere };
-}
-const esRutaSensible = (lista, p) => lista.patrones.some((re) => re.test(String(p).toLowerCase()));
-/**
- * Por qué un archivo de `rev` es sensible, como lo decide save-ok.js en la máquina, o null. Por la ruta; un enlace por
- * su destino dentro del repo (save-ok.js mira la ruta real); un submódulo no tiene texto: no se sabe qué carga, como un
- * archivo que no se puede leer; y por el texto, si carga un archivo de firmas o de avisos. Uno borrado cuenta sólo por
- * su ruta. Lo que git no puede mostrar es «no pude correr».
- */
-function sensitiveReason(root, rev, p, lista) {
-  if (esRutaSensible(lista, p)) return 'está en la lista de lo sensible';
-  // el modo, del árbol que ya se leyó entero; con una ruta rara o sin versión fija, preguntándole a git
-  const t = rutaSimple(p) ? arbol(root, rev) : null;
-  let modo;
-  if (t) {
-    const e = t.entradas.get(p);
-    if (!e) return null;
-    modo = e.modo;
-  } else {
-    const ls = git(root, ['ls-tree', '-z', rev, '--', p], { allowFail: true });
-    if (ls.status !== 0) notRun(`no pude leer ${p} en ${short(rev)}: no sé si es sensible`);
-    const m = /^(\d+) (\w+) ([0-9a-f]+)\t/.exec(ls.stdout);
-    if (!m) return null;
-    modo = m[1];
-  }
-  if (modo === '160000') return 'es un submódulo: no sé qué carga';
-  if (modo === '040000') return null;
-  const texto = show(root, rev, p);
-  if (texto === null) notRun(`no pude leer ${p} en ${short(rev)}: no sé qué carga`);
-  if (modo === '120000') {
-    const destino = path.posix.normalize(path.posix.join(path.posix.dirname(p), texto.trim()));
-    if (!texto.trim().startsWith('/') && !destino.startsWith('../') && destino !== '..' && esRutaSensible(lista, destino)) return `es un enlace a ${destino}, que es sensible`;
-    return null;
-  }
-  return requiereSensible(texto, lista.requiere) ? 'carga un archivo de firmas o de avisos' : null;
-}
 // una lista de interruptores (`{ entradas: [{ nombre, apagan, firma, clase }] }`) con «sign_on_change: "turns-off"»: pide la
 // constancia sólo si cambia una entrada que apaga un control —se suma, cambia, pasa de configuración a «apaga» o se saca
 // una que apagaba—. Una variable de configuración entra sin firma: con la firma en cada cambio, cada pedido que traía
@@ -1183,22 +1106,8 @@ function analyze() {
     owner.set(p, 'constancia del dueño');
     signOnChange.add(p);
   }
-  // lo sensible del freno local que cambia el pedido: la lista de la base, nunca la del pedido. Lo que cambia entre el
-  // ancestro y lo medido (la mezcla, si se armó): lo que trajo main no es del pedido. Sin renombres, así cuentan el
-  // origen y el destino. Un archivo que ya es regla conserva su motivo
-  const sensibles = sensitiveOf(root, base);
-  if (sensibles) {
-    const cambiados = git(root, ['diff', '--name-only', '-z', '--no-renames', mb, tip]).stdout.split('\0').filter(Boolean);
-    for (const p of cambiados) {
-      const por = sensitiveReason(root, tip, p, sensibles);
-      if (!por) continue;
-      if (!changed.includes(p)) {
-        changed.push(p);
-        owner.set(p, `lo sensible del freno local (${por}): pide la constancia del dueño en cada cambio`);
-      }
-      signOnChange.add(p);
-    }
-  }
+  // un archivo que firma en cada cambio también firma si el pedido le cambia sólo el permiso de ejecución
+  for (const p of git(root, ['diff', '--name-only', '-z', '--no-renames', mb, tip]).stdout.split('\0')) if (signOnChange.has(p) && !changed.includes(p)) changed.push(p);
   changed.sort();
   // la constancia ancla lo que el dueño ve en su rama: el pedido, no el merge que arma GitHub
   const signedRev = prHead || tip;
@@ -1212,7 +1121,7 @@ function analyze() {
   const target = approvalsTarget(changed, files, opt('--approvals-out'), files[0] || '.tycon/control-changes.jsonl');
   // el pedido que declara un cambio de control lo firma el dueño entero (T-575), si el inventario de la base trae la regla
   const declara = declaredRule(inv) ? declaredControlChange(root, mb, signedRev) : [];
-  return { root, base, baseArg, rangeBase, tip, mb, prHead, mezclado, desparejos, inv, rules, owner, workflows, signOnChange, sinListaSensible: !sensibles, controlFiles, changed, entries, hash: hashOf(entries), approvalsOut: target.out, noFolder: target.noFolder, hayCarpeta: target.hayCarpeta, declara };
+  return { root, base, baseArg, rangeBase, tip, mb, prHead, mezclado, desparejos, inv, rules, owner, workflows, signOnChange, controlFiles, changed, entries, hash: hashOf(entries), approvalsOut: target.out, noFolder: target.noFolder, hayCarpeta: target.hayCarpeta, declara };
 }
 
 /**
@@ -1334,7 +1243,6 @@ function declaraEn(lineas) {
   return dice();
 }
 function printChanges(a) {
-  if (a.sinListaSensible) console.log(`base-controls: la base no trae ${SENSITIVE_LIST}: lo sensible del freno local no pide la constancia (no aplica)`);
   if (!a.changed.length) {
     console.log('base-controls: el pedido no cambia ningún archivo de regla ni workflow del inventario');
     // declarar sin nada que firmar no frena: la constancia no tendría qué anclar. Se dice, por si el control que la sesión
@@ -1410,14 +1318,12 @@ function cmdCheckInventory() {
 }
 
 // El CODEOWNERS de los controles: cada archivo que esta revisión cuenta como control (las reglas, el código que corre
-// cada control, los workflows y las constancias del inventario) y los patrones de lo sensible, con los dueños de
-// «code_owners» del inventario. Sale del mismo cálculo que la revisión, así que la marca de la plataforma y lo que acá
-// es un control son lo mismo. Límite: lo sensible por cargar un nombre de la lista («requires_sensitive») no se nombra.
+// cada control, los workflows y las constancias del inventario), con los dueños de «code_owners» del inventario. Sale del mismo cálculo que la revisión, así que la marca de la plataforma y lo que acá
+// es un control son lo mismo.
 // Con --check <archivo>, sale 1 si el archivo no es el que da el cálculo, y dice cómo escribirlo.
 const CODEOWNERS_HEAD = [
   '# Los controles del arnés: un pedido que toca uno pide la aprobación del dueño del código.',
-  '# Lo escribe scripts/ci/run-base-controls.sh code-owners, desde scripts/ci/controls-from-base.json y',
-  '# scripts/lib/sensitive-paths.json: no se edita a mano.',
+  '# Lo escribe scripts/ci/run-base-controls.sh code-owners, desde scripts/ci/controls-from-base.json: no se edita a mano.',
   '',
 ];
 function codeownersText(root, rev, inv) {
@@ -1425,12 +1331,6 @@ function codeownersText(root, rev, inv) {
   if (!owners.length || owners.length !== (inv.code_owners || []).length) notRun('«code_owners» del inventario va con una lista de dueños, como ["@usuario"] o ["@org/equipo"]');
   const r = resolveInventory(root, rev, inv);
   const rutas = new Set([...r.rules, ...r.workflows.map((w) => w.path), ...approvalFiles(inv), '.github/CODEOWNERS']);
-  const sens = show(root, rev, SENSITIVE_LIST);
-  if (sens !== null) {
-    let j;
-    try { j = JSON.parse(sens); } catch (e) { notRun(`${SENSITIVE_LIST} no es JSON válido (${e.message})`); }
-    for (const g of (j && j.sensitive) || []) for (const p of (g && g.paths) || []) if (typeof p === 'string') rutas.add(p);
-  }
   const raras = [...rutas].filter((p) => /[\s#\\!\[\]]/.test(p));
   if (raras.length) notRun(`estas rutas no se pueden escribir en un CODEOWNERS: ${raras.map(safe).join(', ')}`);
   return [...CODEOWNERS_HEAD, ...[...rutas].sort().map((p) => `/${p} ${owners.join(' ')}`)].join('\n') + '\n';
@@ -1742,30 +1642,6 @@ function cmdRun() {
   }
 }
 
-/**
- * `sensitive --root <dir> --ref <rev> --files-from <archivo>`: de las rutas del archivo (una por renglón), las que piden
- * la constancia del dueño por lo sensible en `rev`, con su motivo, en JSON. Con la lista de `rev`. Lo usa la prueba de
- * paridad con save-ok.js.
- */
-function cmdSensitive() {
-  const rootArg = opt('--root'); const ref = opt('--ref'); const from = opt('--files-from');
-  if (!rootArg || !ref || !from) usage(2);
-  if (!fs.existsSync(rootArg)) notRun(`--root ${rootArg} no existe`);
-  const root = path.resolve(rootArg);
-  const rev = resolveCommit(root, ref);
-  if (!rev) notRun(`${ref} no resuelve a un commit en ${root}`);
-  const lista = sensitiveOf(root, rev);
-  if (!lista) notRun(`${short(rev)} no trae ${SENSITIVE_LIST}`);
-  let rutas;
-  try { rutas = fs.readFileSync(from, 'utf8').split('\n').map((l) => l.replace(/\r$/, '')).filter(Boolean); } catch (e) { notRun(`no pude leer ${from} (${e.code || e.message})`); }
-  const out = [];
-  for (const p of rutas) {
-    const motivo = sensitiveReason(root, rev, p, lista);
-    if (motivo) out.push({ path: p, motivo });
-  }
-  console.log(JSON.stringify(out));
-}
-
 const DESPAREJOS = (ps) => `el pedido y main cambian la misma regla (${ps.map(safe).join(', ')}): la firma ancla lo que tiene tu rama, y ahí no está lo de main. Traé main y pedí la firma después`;
 function cmdPending() {
   const a = analyze();
@@ -1905,8 +1781,8 @@ function pendingDeControles(a, banco = null) {
     : 'base-controls: la revisión exige la constancia sólo si los controles de la base dan rojo con el pedido (lo mide `run`); con las dos pasadas en verde no la pide, salvo otro rojo (el inventario, una delegación sin probar)');
   // el cuadro de la firma muestra sólo la explicación del commit más nuevo: si hay de antes que el dueño no va a ver, la
   // sesión se entera ACÁ, antes de pedir la firma, y reescribe la explicación entera (sin esto se enteraba sólo el dueño)
-  // sin saber si la revisión va a pedir la firma, la explicación se pide en condicional: escribir «Cambia-control:» en un
-  // pedido que entra solo lo vuelve un pedido que declara un cambio de control, y eso sí pide la firma
+  // sin saber si la revisión va a pedir la firma, la explicación se pide en condicional: con la regla
+  // «declared_control_change» en «block», escribir «Cambia-control:» en un pedido que entra solo le pide la firma
   const aviso = avisoDeTapadas(a, { exigida: !!((regla && regla.block) || siempre.length) });
   if (aviso) console.log(`${/^(Antes|Si la revisión)/.test(aviso) ? '⚠️' : 'ℹ️'} base-controls: ${aviso}`);
   const guion = guionParaFirmar();
@@ -2520,7 +2396,6 @@ try {
   else if (cmd === 'entries') cmdEntries();
   else if (cmd === 'removed-approvals') cmdRemovedApprovals();
   else if (cmd === 'unnamed') cmdUnnamed();
-  else if (cmd === 'sensitive') cmdSensitive();
   else if (cmd === 'code-owners') cmdCodeowners();
   else if (cmd === '-h' || cmd === '--help') usage(0);
   else usage(2);

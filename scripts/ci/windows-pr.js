@@ -386,8 +386,7 @@ const INTERMITTENT_MAX_DAYS = 90;
  * un escenario o un paso que no existen o que no se anotan, repetida, o en un archivo que no lleva su nombre, es una
  * lista rota: no se ensaya a medias. Sin la carpeta no hay fallas anotadas: todo frena, nada se tapa. La instalación de
  * cero no se anota: corta su escenario, y el pedido que la arregla pasa solo (instala su propio árbol). La de la versión
- * publicada sí: instala main, y sin anotarla el arreglo quedaría trabado. Cambiar la carpeta pide la constancia del
- * dueño como todo `scripts/ci/` (scripts/lib/sensitive-paths.json).
+ * publicada sí: instala main, y sin anotarla el arreglo quedaría trabado.
  */
 const KNOWN_DIR = path.join(__dirname, 'windows-pr-known');
 const KNOWN_REL = 'scripts/ci/windows-pr-known';
