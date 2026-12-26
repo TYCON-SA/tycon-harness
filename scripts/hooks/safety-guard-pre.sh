@@ -710,7 +710,7 @@ block() {
     echo "Apagar este hook del todo lo decide el dev (guides/safety-guard.md)."
   } >&2
 
-  constancia "$rule" bloqueo "" "" "" "" "${BLOCK_MOTIVO:-}"
+  constancia "$rule" bloqueo "" "" "" "${BLOCK_ESCAPE:-}" "${BLOCK_MOTIVO:-}"
   exit 2
 }
 
@@ -774,6 +774,7 @@ cmd_c1_motivo() { # $1 = comando · $2 = herramienta → por stdout, qué carác
 # --- fin CMD-C1 ----------------------------------------------------------------
 ESC_VARIABLE=""; ESC_VALOR=""; ESC_CARTEL=""   # las lee block(); acá todavía no hay escape de la línea del comando
 BLOCK_MOTIVO=""   # lo lee block(): el motivo de un bloqueo de ESC-C3, de la lista de guard-record.js
+BLOCK_ESCAPE=""   # lo lee block(): la firma que se pidió, cuando la causa ocupa el lugar del motivo (ow_negar)
 _herramienta=""; tool_is_ps && _herramienta="PowerShell"
 _cmd_c1="$(cmd_c1_motivo "$CMD" "$_herramienta")"
 if [[ -n "$_cmd_c1" ]]; then
@@ -1509,6 +1510,9 @@ ow_negar() { # la ventana negó: frena con el motivo de la firma
   # la causa de un click que no se pudo comprobar (la ventana la da sólo así) va en el lugar del motivo de la negativa,
   # desde antes de la primera que frena: la misma negativa, un solo renglón, y el buzón dice en qué caso cae cada máquina
   BLOCK_MOTIVO="$OW_MOTIVO"
+  # con la causa en el lugar del motivo, el renglón dice igual qué firma se pidió: el id que dio la ventana, nunca el
+  # texto del comando; guard-record.js lo anota sólo si es de su lista cerrada
+  [[ -n "$OW_MOTIVO" ]] && BLOCK_ESCAPE="${OW_FIRMA#escape:}"
   if [[ "$regla" == "ESC-C1" ]]; then esc_c1_negar "${OW_FIRMA#escape:}"; fi
   # todos por un solo descriptor (el 9, para que lo que corre adentro no lea los renglones): en una función, el bash 3.2
   # no cierra el de cada `< <(…)` hasta que vuelve, y con uno por vuelta dejaba de leer pasados los 253

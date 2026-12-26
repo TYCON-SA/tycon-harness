@@ -125,13 +125,15 @@ function noFirmaLaFrase(comando, conFrase, sinFrase = { conversacion: [deLaPerso
 
 /**
  * Decisión 285: donde hay cuadro, la terminal no se ofrece. Sólo donde el click no se puede comprobar sale, como último
- * recurso y en el mismo renglón que su motivo. La emergencia y lo irreversible se firman siempre en la terminal.
+ * recurso y en el mismo renglón que su motivo; en Windows, lo que no pasa por la pestaña (un escape, un guion de
+ * consola) va sólo por ella, también después de su motivo. La emergencia y lo irreversible se firman siempre en la
+ * terminal.
  */
 function terminalSoloComoUltimoRecurso(stderr, comando) {
   const EXCEPCIONES = /firma la emergencia en su terminal|\(lo irreversible, en su terminal\)/g;
-  for (const renglon of String(stderr).split('\n')) {
+  for (const renglon of String(stderr).split(/\r?\n/)) {
     if (!/\b(?:su|tu|la) terminal\b/.test(renglon.replace(EXCEPCIONES, ''))) continue;
-    assert.match(renglon, /\S.{20,}\. Sólo si eso no se puede, como último recurso, la firma la da la persona en su terminal\b/,
+    assert.match(renglon, /\S.{20,}(?:\. Sólo si eso no se puede, como último recurso, la firma la da la persona en su terminal|, como último recurso, va en la terminal de la persona|: va sólo en la terminal de la persona)\b/,
       `${comando}: la terminal sale sin ser el último recurso, o sin su motivo: ${renglon}`);
   }
 }
@@ -2310,8 +2312,11 @@ test('T-285 Freno_SinClickComprobable_NiegaYAnotaLaCausaUnaVez — de punta a pu
     try { return fs.readFileSync(path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'frenos.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; }
   };
   // la ventana lee el árbol de procesos de verdad: dentro de una sesión de Claude Code la herramienta está arriba de la
-  // prueba y el caso «sin un click que se pueda comprobar» no se arma. En la CI (y en la parcial de Windows) sí
-  const dentroDeLaHerramienta = Boolean(process.env.CLAUDE_CODE_SESSION_ID);
+  // prueba y el caso «sin un click que se pueda comprobar» no se arma. En la CI (y en la parcial de Windows) sí. Se
+  // decide con el mismo árbol que lee la ventana, no sólo con la variable: sin ella, la herramienta sigue arriba
+  const OW = require('../lib/owner-window.js');
+  const arbol = OW.ancestrosDeLaPlataforma(process.pid);
+  const dentroDeLaHerramienta = Boolean(process.env.CLAUDE_CODE_SESSION_ID) || Boolean(arbol && OW.padres(arbol, process.pid).some(OW.esHerramienta));
   // en la CI la causa se mide siempre: un verde sin medirla ahí sería un verde que no midió nada
   assert.ok(!(dentroDeLaHerramienta && process.env.CI), 'en la CI la prueba corre con la sesión de Claude Code en el ambiente: la causa no se mediría');
   if (dentroDeLaHerramienta) t.diagnostic('NO MEDIDO: la prueba corre dentro de Claude Code, y la herramienta está en su árbol de procesos: la causa se mide en la CI');
@@ -2326,5 +2331,7 @@ test('T-285 Freno_SinClickComprobable_NiegaYAnotaLaCausaUnaVez — de punta a pu
     // si falta la causa, el cartel entero y lo que el registro no pudo anotar dicen en qué paso se cortó
     const fallos = () => { try { return fs.readFileSync(path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'hook-errors.log'), 'utf8'); } catch (_) { return '(sin registro de fallos)'; } };
     assert.strictEqual(conCausa.length, intento, `una constancia con su causa por intento: ${JSON.stringify(frenos().map((l) => [l.regla, l.motivo]))}\n--- el cartel:\n${r.stderr}\n--- lo que no se pudo anotar:\n${fallos()}`);
+    // con la causa en el lugar del motivo, el renglón dice igual qué firma se pidió, con el nombre de la lista cerrada
+    for (const l of conCausa) assert.strictEqual(l.escape, 'TYCON_STORY_REVIEW', `el renglón no dice qué firma se pidió: ${JSON.stringify(l)}`);
   }
 });

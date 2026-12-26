@@ -220,9 +220,9 @@ const CW = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib',
 const RC = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'reported-criticals.js'));
 const GR = require('../lib/guard-record.js');
 const W_BIN = 'C:\\Program Files\\Git\\bin\\bash.exe';
-const pedirEnWindows = (casa, command, { tool = 'Bash', gitBash = () => ({ path: W_BIN }), arbol = ARBOL, aprobacion, ahora = AHORA, extra = {} } = {}) => ow.decidir({
+const pedirEnWindows = (casa, command, { tool = 'Bash', gitBash = () => ({ path: W_BIN }), arbol = ARBOL, aprobacion, ahora = AHORA, extra = {}, escapes = [] } = {}) => ow.decidir({
   evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, permission_mode: 'default', cwd: casa, ...extra },
-  escapes: [], arbol, pid: 201, casa, ahora, plataforma: 'win32', gitBash, env: {}, lanzarAviso: () => {}, topes: { delegado: 5, maximo: 8 },
+  escapes, arbol, pid: 201, casa, ahora, plataforma: 'win32', gitBash, env: {}, lanzarAviso: () => {}, topes: { delegado: 5, maximo: 8 },
   aprobaciones: { buscar: () => aprobacion || { ok: false, motivo: 'no hay un click en el cuadro ni un «aprobado» tuyo sin usar' }, consumir: () => ({ ok: true }), devolver: () => {}, coordinadoraConfirmada: () => null },
   delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }), huellaDeLaMaquina: () => ({ huella: 'maquina-de-prueba' }),
   clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Lo aprueba el dueño' }),
@@ -288,6 +288,18 @@ test('T11 Windows_SinClickPosible_PrimeroLoQueLoEvita_LaTerminalAlFinal_ConSuCau
   antes(sinArbol.texto, /menos cargada/);
   const sinHerramienta = pedirEnWindows(casa, PLAN, { arbol: [...BASE, { pid: 200, ppid: 1, inicio: INICIO, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' }, { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/scripts/lib/owner-window.js gate' }] });
   assert.strictEqual(sinHerramienta.motivo, 'sin-herramienta', sinHerramienta.texto);
+  // lo que en Windows no pasa por la pestaña (un escape por variable, un guion de consola) tampoco tiene click que se
+  // pueda comprobar: niega con su causa. El escape, de punta a punta por `decidir`; los dos, por la regla
+  const escape = pedirEnWindows(casa, 'TYCON_STORY_REVIEW=0 git status', { escapes: ['escape:TYCON_STORY_REVIEW'] });
+  assert.strictEqual(escape.decision, 'deny', escape.texto);
+  assert.strictEqual(escape.motivo, 'escape-en-windows', escape.texto);
+  const R = require('../lib/owner-window-rules.js').REGLAS;
+  for (const [texto, causa] of [['escape', 'escape-en-windows'], ['guion', 'guion-en-windows']]) {
+    const motivo = ow.noPasaEnWindows(texto === 'escape' ? { escapes: ['escape:TYCON_STORY_REVIEW'] } : { palabras: ['scripts/x/y.sh', 'approve'] });
+    const r = R.soloPorTerminalEnWindows({ porQueNoPasa: () => motivo, anotar: () => {} });
+    assert.strictEqual(r.motivo, causa, motivo);
+    assert.ok(GR.CAUSAS_SIN_CLICK.includes(r.motivo), `${causa} está en la lista cerrada`);
+  }
   // Codex, la única excepción: la terminal, sin causa de click (no hay cuadro)
   const codex = pedirEnWindows(casa, PLAN, { extra: { turn_id: 'turn-1' } });
   assert.match(codex.texto, /desde una sesión de Claude Code\. Esta firma se da en tu terminal/);
@@ -309,7 +321,7 @@ test('T12b Registro_SinClickAnotado_SeAnotaComoTal_EnTodasSusFrases', () => {
 });
 
 test('T12 Registro_LaCausaEsDeLaListaCerrada_YVaEnElLugarDelMotivo', (t) => {
-  assert.deepStrictEqual([...GR.CAUSAS_SIN_CLICK].sort(), ['click-que-no-vale', 'click-sin-anotar', 'click-sin-leer', 'consola-powershell', 'procesos-ilegibles', 'sin-git-bash', 'sin-herramienta']);
+  assert.deepStrictEqual([...GR.CAUSAS_SIN_CLICK].sort(), ['click-que-no-vale', 'click-sin-anotar', 'click-sin-leer', 'consola-powershell', 'escape-en-windows', 'guion-en-windows', 'procesos-ilegibles', 'sin-git-bash', 'sin-herramienta']);
   const casa = casaNueva(t);
   for (const regla of ['ESC-C3', 'ESC-C1', 'GIT-C5']) {
     for (const motivo of GR.CAUSAS_SIN_CLICK) assert.strictEqual(GR.anotar({ freno: 'safety-guard', regla, veredicto: 'bloqueo', cmd: 'x', home: casa, motivo }).escrito, true);

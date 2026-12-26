@@ -182,10 +182,11 @@ const REGLA_DESCONOCIDA = 'otra';
 // con uno que molesta. Lista cerrada por regla; un motivo fuera de la lista no se escribe y la línea sale igual.
 // Por qué una firma de la persona no tuvo un click que se pudiera comprobar (owner-window-rules.js): el click que no se
 // pudo leer, el que no valió, el que no se anotó (los tres, al tercer cuadro del mismo pedido, una sola vez), y los casos
-// donde no hay click posible: la consola PowerShell, sin Git Bash, los procesos ilegibles y la herramienta no encontrada.
+// donde no hay click posible: la consola PowerShell, sin Git Bash, los procesos ilegibles, la herramienta no encontrada y,
+// en Windows, un escape o un guion de consola, que no pasan por la pestaña.
 // Van en el lugar del motivo de la negativa, no en un renglón aparte: el freno no cuenta dos veces la misma negativa
 const CAUSAS_SIN_CLICK = ['click-sin-leer', 'click-que-no-vale', 'click-sin-anotar',
-  'consola-powershell', 'sin-git-bash', 'procesos-ilegibles', 'sin-herramienta'];
+  'consola-powershell', 'sin-git-bash', 'procesos-ilegibles', 'sin-herramienta', 'escape-en-windows', 'guion-en-windows'];
 // las reglas con que frena la ventana de permiso (safety-guard-pre.sh `ow_regla`): cualquiera puede quedarse sin click
 const REGLAS_DE_LA_VENTANA = ['ESC-C1', 'ESC-C4', 'ESC-C6', 'ESC-C7', 'GIT-C5', 'GIT-C7', 'GIT-C8', 'GIT-C9'];
 

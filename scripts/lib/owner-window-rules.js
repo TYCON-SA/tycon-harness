@@ -476,7 +476,8 @@ function soloPorTerminalEnWindows({ porQueNoPasa, anotar }) {
   const motivo = porQueNoPasa();
   if (!motivo) return SIGO;
   anotar({ windows: 'solo-terminal' });
-  return niego(motivo);
+  // el click tampoco se puede comprobar: la negativa lleva su código de causa, que el freno anota (decisión 285)
+  return niego(motivo, { motivo: OW().CAUSA_DE_NO_PASA.get(motivo) });
 }
 
 // --- la sesión destino ------------------------------------------------------------------------------------------------
