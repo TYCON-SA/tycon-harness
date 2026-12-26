@@ -5910,3 +5910,113 @@ test('Exigir_LaPlataformaQueSePasa_JuzgaElArbolConSusReglas (T-1945)', (t) => {
   const sin = firmar({});
   assert.strictEqual(sin.e.codigo === 0, process.platform !== 'win32', sin.e.motivo);
 });
+
+// --- medición de una vez (rama -medir, no se mergea) ---
+{
+// Cuánto tarda en Windows la lectura de los procesos cercanos con varias lecturas a la vez (1, 2, 4, 8 y 16 procesos que
+// leen juntos): la de hoy (una consulta por padre), la de una sola foto recorrida en memoria y la lista entera. Y si la
+// de una sola foto da los mismos procesos y las mismas decisiones que la de hoy, sobre la misma máquina. Cada prueba sale
+// roja a propósito con sus números: el registro muestra el mensaje.
+const { spawn } = require('child_process');
+const { performance } = require('perf_hooks');
+const EN_WINDOWS = process.platform === 'win32';
+// mide el reloj: el tope de la suite es de pared; se corta antes para que el informe salga siempre
+const FIN = performance.now() + 420000;
+const queda = () => FIN - performance.now();
+
+const UNA_FOTO = (hijos, herramientas) => "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; "
+  + "function F($x){ [pscustomobject]@{pid=[int]$x.ProcessId;ppid=[int]$x.ParentProcessId;inicio=$(if($x.CreationDate){$x.CreationDate.ToUniversalTime().ToString('o')});ejecutable=$x.ExecutablePath;comando=$x.CommandLine} }; "
+  + "$todos=@(Get-CimInstance Win32_Process); $porPid=@{}; foreach($x in $todos){ $porPid[[int]$x.ProcessId]=$x }; "
+  + "$vistos=@{}; $cadena=@(); $p=__PID__; $fin=$false; "
+  + "$hijo=$null; for($k=0; $k -lt 64; $k++){ if($vistos.ContainsKey([int]$p)){ $fin=$true; break }; $x=$porPid[[int]$p]; if($null -eq $x){ $fin=$true; break }; "
+  + "if($hijo -and $hijo.CreationDate -and $x.CreationDate -and $x.CreationDate -gt $hijo.CreationDate){ $fin=$true; break }; "
+  + "$vistos[[int]$x.ProcessId]=F $x; $cadena+=[int]$x.ProcessId; $hijo=$x; if($x.ParentProcessId -eq 0 -or $x.ParentProcessId -eq $p){ $fin=$true; break }; $p=$x.ParentProcessId }; "
+  + "if(-not $fin){ exit 3 }; "
+  + (hijos ? "$padres=@{}; foreach($a in $cadena){ $padres[$a]=$true }; foreach($h in $todos){ if($padres.ContainsKey([int]$h.ParentProcessId)){ $vistos[[int]$h.ProcessId]=F $h } }; " : '')
+  + (herramientas ? "foreach($h in $todos){ if($h.Name -eq 'claude.exe' -or $h.Name -eq 'node.exe'){ $vistos[[int]$h.ProcessId]=F $h } }; " : '')
+  + "ConvertTo-Json -Compress -Depth 2 -InputObject @($vistos.Values)";
+
+const FORMAS = {
+  'hoy · padres': null, 'una · padres': UNA_FOTO(false, false),
+  'hoy · click': null, 'una · click': UNA_FOTO(false, true),
+  'hoy · ventana': null, 'una · ventana': UNA_FOTO(true, true),
+  'entera': null,
+};
+// el hijo lee sus propios procesos cercanos, con la forma que le toca, y dice cuánto tardó y si leyó
+const HIJO = [
+  "const { performance } = require('perf_hooks');",
+  'const ow = require(process.env.PROBE_OW);',
+  'const forma = process.env.PROBE_SHAPE; const plantilla = process.env.PROBE_QUERY || "";',
+  'const t0 = performance.now(); let r = null;',
+  'try {',
+  "  if (forma === 'entera') r = ow.leerArbolWindows();",
+  "  else if (plantilla) r = ow.leerArbolWindows({ consulta: plantilla.split('__PID__').join(String(process.pid)), etapa: 'sonda' });",
+  "  else r = ow.leerCercanosWindows({ pid: process.pid, hijos: forma.includes('ventana'), herramientas: !forma.includes('padres') });",
+  '} catch (_) { r = null; }',
+  'process.stdout.write(JSON.stringify({ ms: Math.round(performance.now() - t0), n: r ? r.length : null }));',
+].join('\n');
+
+function casaDeSonda() {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'sonda-casa-'));
+  return { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0',
+    TYCON_WORKTREE_SWEEP: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0', PROBE_OW: require.resolve('../lib/owner-window.js') };
+}
+
+function unHijo(env, forma) {
+  return new Promise((listo) => {
+    const c = spawn(process.execPath, ['-e', HIJO], { env: { ...env, PROBE_SHAPE: forma, PROBE_QUERY: FORMAS[forma] || '' }, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.on('close', () => { try { listo(JSON.parse(out)); } catch (_) { listo({ ms: null, n: null }); } });
+  });
+}
+
+const resumen = (rs) => {
+  const ms = rs.map((r) => r.ms).filter((m) => m !== null).sort((a, b) => a - b);
+  const fallas = rs.filter((r) => r.n === null).length;
+  return `med ${ms[Math.floor(ms.length / 2)]} máx ${ms[ms.length - 1]} ms, ${fallas}/${rs.length} sin leer`;
+};
+
+async function aLaVez(titulo, ns, formasDe) {
+  const env = casaDeSonda();
+  const out = [`${titulo} · cpus=${os.cpus().length}`];
+  for (const n of ns) {
+    for (const forma of formasDe(n)) {
+      const rs = [];
+      for (let v = 0; v < 2 && queda() > 20000; v++) rs.push(...await Promise.all(Array.from({ length: n }, () => unHijo(env, forma))));
+      out.push(rs.length ? `${n} a la vez · ${forma}: ${resumen(rs)}` : `${n} a la vez · ${forma}: sin tiempo`);
+    }
+  }
+  return out;
+}
+
+test('S1 Windows_LecturasALaVez_HoyContraUnaFoto', { skip: !EN_WINDOWS && 'sólo en Windows' }, async () => {
+  const out = await aLaVez('a la vez', [1, 2, 4, 8, 16], (n) => (n === 16 ? ['hoy · click', 'una · click'] : Object.keys(FORMAS)));
+  assert.fail(`\n${out.join('\n')}`);
+});
+
+test('S2 Windows_HoyYUnaFoto_MismosProcesosYMismasDecisiones', { skip: !EN_WINDOWS && 'sólo en Windows' }, () => {
+  const ow = owDelArnes;
+  const pid = process.pid;
+  const clave = (p) => JSON.stringify([p.pid, p.ppid, p.inicio, p.comando, p.ejecutable || null]);
+  const juntos = (a) => (a ? a.map(clave).sort() : null);
+  const una = (hijos, herramientas) => ow.leerArbolWindows({ consulta: UNA_FOTO(hijos, herramientas).split('__PID__').join(String(pid)), etapa: 'sonda' });
+  const out = [];
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'sonda-dec-'));
+  for (let v = 0; v < 5; v++) {
+    const hoyP = ow.leerAncestrosWindows({ pid }); const unaP = una(false, false);
+    const hoyC = ow.leerCercanosWindows({ pid, herramientas: true }); const unaC = una(false, true);
+    const hoyV = ow.leerCercanosWindows({ pid, hijos: true, herramientas: true }); const unaV = una(true, true);
+    const iguales = JSON.stringify(juntos(hoyP)) === JSON.stringify(juntos(unaP));
+    const dif = (a, b) => { const sa = new Set(juntos(a) || []); const sb = new Set(juntos(b) || []); return `${[...sa].filter((x) => !sb.has(x)).length} sólo hoy, ${[...sb].filter((x) => !sa.has(x)).length} sólo una`; };
+    const decide = (leido) => { const h = oaReal.lanzadoPorLaHerramienta({ pid, casa, plataforma: 'win32', leerAncestros: () => leido }); return JSON.stringify({ ok: h.ok, motivo: h.motivo || null, noLeida: !!h.noLeida }); };
+    const arbolDe = (a) => (a ? JSON.stringify(ow.conPadresValidos(a).map((p) => [p.pid, p.ppid]).sort()) : null);
+    out.push(`vuelta ${v}: padres ${hoyP ? hoyP.length : '✗'}/${unaP ? unaP.length : '✗'} ${iguales ? 'iguales' : `DISTINTOS (${dif(hoyP, unaP)})`}`
+      + ` · decisión ${decide(hoyP) === decide(unaP) ? 'igual' : `DISTINTA hoy=${decide(hoyP)} una=${decide(unaP)}`}`
+      + ` · árbol válido ${arbolDe(hoyP) === arbolDe(unaP) ? 'igual' : 'DISTINTO'}`
+      + ` · click ${dif(hoyC, unaC)} · ventana ${dif(hoyV, unaV)}`);
+  }
+  out.push(`decisión de muestra: ${JSON.stringify(oaReal.lanzadoPorLaHerramienta({ pid, casa, plataforma: 'win32', leerAncestros: () => una(false, false) }))}`);
+  assert.fail(`\n${out.join('\n')}`);
+});
+}
