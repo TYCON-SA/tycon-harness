@@ -154,6 +154,7 @@ const NOT_ON_WINDOWS = Object.freeze({
   'tests/periodic-exam-mac.test.js': 'prueba la tarea programada de la Mac (launchd) y su shell de inicio, que Windows no tiene; lo que el examen contesta ahí lo mide periodic-exam.test.js (T47b)',
   'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
   'tests/update-guard.test.sh': 'el actualizador del freno de producción sólo se instala en Mac (guides/production-with-permission.md, «Sólo en una Mac»)',
+  'tests/guard-update-fixes.test.sh': 'el actualizador del freno de producción sólo se instala en Mac (guides/production-with-permission.md, «Sólo en una Mac»)',
   'tests/tycon-prod-sql.test.sh': 'la puerta de consultas a producción sólo existe en Mac: usa el Llavero (guides/production-with-permission.md, «Sólo en una Mac»)',
   'tests/prod-firewall.test.sh': GATE_ONLY_WHY,
   'tests/prod-firewall-deleted-server.test.sh': GATE_ONLY_WHY,
