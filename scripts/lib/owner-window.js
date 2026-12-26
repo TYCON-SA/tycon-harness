@@ -2916,7 +2916,8 @@ const ORDEN_DE_LAS_REGLAS = Object.freeze([
   { regla: 'eventoSinSesion', ctx: (e) => ({ sesion: e.sesion }) },
   { regla: 'citaReenvioOk', ctx: (e) => ({ guiones: e.guiones, mirado: e.mirado }) },
   { paso: 'formaCanonica' },
-  { regla: 'firmaEnSuFormaExacta', ctx: (e) => ({ guiones: e.guiones, guion: e.guion, can: e.can, enWindows: e.enWindows }) },
+  // el comando, sólo para el texto de la negativa: lo que se decide es lo mismo sin él
+  { regla: 'firmaEnSuFormaExacta', ctx: (e) => ({ guiones: e.guiones, guion: e.guion, can: e.can, enWindows: e.enWindows, comando: e.comando }) },
   { regla: 'firmaYEscapeJuntos', ctx: (e) => ({ guion: e.guion, escapes: e.escapes }) },
   { regla: 'terminalFueraDeWindows', ctx: (e) => ({ guion: e.guion, enWindows: e.enWindows, pedidas: e.pedidas, can: e.can }) },
   { regla: 'entradaDeNodeFueraDeWindows', ctx: (e) => ({ enWindows: e.enWindows, guion: e.guion, can: e.can, casa: e.casa }) },
