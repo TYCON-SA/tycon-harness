@@ -1059,6 +1059,8 @@ if (-not $Check -and (Get-Command node -ErrorAction SilentlyContinue)) {
             catch { $qsOut = @("$($_.Exception.Message)"); $qsRc = -1 }
             finally { $ErrorActionPreference = $eapQs }
             if ($qsRc -ne 0) {
+                # se busca en la salida ya juntada entera: ningún proceso que escribe muere a mitad (el .sh lee de un <<<
+                # por lo mismo: con pipefail, un tubo podía perder el renglón)
                 $qsRojas = $qsOut | Where-Object { $_ -like 'rojas: *' } | Select-Object -First 1
                 # sin ese renglón (se cayó o la cortaron), el último que dijo: el motivo, en vez de un «FALLÓ» sin causa
                 if (-not $qsRojas) { $qsRojas = $qsOut | Where-Object { "$_".Trim() } | Select-Object -Last 1 }

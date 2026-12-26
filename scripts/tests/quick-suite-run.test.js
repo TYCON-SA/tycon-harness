@@ -233,9 +233,11 @@ test('QuickSuite_Installer_UsesRunner — el aplicador corre la suite rápida po
   // `node --test` suelto con la casa de verdad pasaba mientras cada actualización volvía atrás
   assert.match(sh, /grep -m1 '\^rojas: '/, 'el rojo del aplicador no dice qué suite ni qué prueba');
   // sin el renglón (no corrió, la cortaron) grep sale 1: con set -e y pipefail el instalador se cortaba callado
-  assert.match(sh, /grep -m1 '\^rojas: ' \| cut -c1-400\)" \|\| QS_ROJAS=""/, 'sin el renglón «rojas:» el instalador se corta sin avisar');
+  assert.match(sh, /grep -m1 '\^rojas: ' <<<"\$QS_OUT" \| cut -c1-400\)" \|\| QS_ROJAS=""/, 'sin el renglón «rojas:» el instalador se corta sin avisar');
+  // grep -m1 al final de un tubo con pipefail: el que escribe puede morir por SIGPIPE y el renglón se pierde (SC2337)
+  assert.doesNotMatch(sh, /\| grep -m1 '\^rojas: '/, 'el renglón «rojas:» se lee de un tubo: con pipefail se puede perder');
   // y sin ese renglón (se cayó o la cortaron) dice el último que dijo, no un «FALLÓ» sin causa
-  assert.match(sh, /\[\[ -n "\$QS_ROJAS" \]\] \|\| QS_ROJAS="\$\(printf '%s\\n' "\$QS_OUT" \| grep -v '\^\[\[:space:\]\]\*\$' \| tail -n 1/, 'sin el renglón «rojas:» el aviso no dice la causa');
+  assert.match(sh, /\[\[ -n "\$QS_ROJAS" \]\] \|\| QS_ROJAS="\$\(grep -v '\^\[\[:space:\]\]\*\$' <<<"\$QS_OUT" \| tail -n 1/, 'sin el renglón «rojas:» el aviso no dice la causa');
   assert.match(sh, /Diagnóstico: \\"\$HNODE\\" \\"\$QUICK_SUITE_JS\\"/, 'el diagnóstico no repite la corrida del arranque');
   assert.doesNotMatch(sh, /Diagnóstico: node --test/, 'el diagnóstico sigue proponiendo un node --test suelto');
 });
