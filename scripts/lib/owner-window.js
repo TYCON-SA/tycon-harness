@@ -181,6 +181,13 @@ const FIXED_MODULES = "$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPrefer
 const PRIMER_INTENTO_MS = 7000;
 const SEGUNDO_INTENTO_MIN_MS = 1000;
 
+/** Un segundo intento, en gates.log de `casa`, para verlo en las máquinas de los devs. */
+function anotarSegundoIntento(casa, datos) {
+  try {
+    fs.appendFileSync(path.join(stateDir(casa), 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'windows-process-read', ...datos })}\n`);
+  } catch (_) { /* sin registro, la lectura vale igual: anotar es para verlo después */ }
+}
+
 /**
  * Los procesos de Windows como los da `leerArbol`, o null si no se pueden leer. PowerShell sale de su ruta fija, sin
  * `PSModulePath` (un PowerShell 7 lo deja apuntando a sus módulos, y decide de dónde se carga la consulta) ni las variables
@@ -213,9 +220,7 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync, cons
     const t1 = Date.now();
     r = lanzar(queda);
     const leyo = Boolean(r && !r.error && r.status === 0 && r.stdout);
-    try {
-      fs.appendFileSync(path.join(stateDir(casa), 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'windows-process-read', status: leyo ? 'second-try-read' : 'second-try-failed', stage: una(etapa, 120), firstMs: t1 - t0, secondMs: Date.now() - t1 })}\n`);
-    } catch (_) { /* sin registro, la lectura vale igual: anotar es para verlo después */ }
+    anotarSegundoIntento(casa, { status: leyo ? 'second-try-read' : 'second-try-failed', stage: una(etapa, 120), firstMs: t1 - t0, secondMs: Date.now() - t1 });
   }
   if (!r || r.error || r.status !== 0 || !r.stdout) return null;
   let lista;
