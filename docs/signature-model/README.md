@@ -44,7 +44,8 @@ el tope de sesiones con un archivo sin leer (#3416).
 
 ## 1. El camino viejo (`SignatureToday.tla`)
 
-1. El freno niega el comando y arma el cuadro con su sello.
+1. El freno niega el comando y arma el cuadro con su sello. En Windows, `owner-decisions.js show` muestra ese mismo
+   cuadro antes del comando, sin negar ni escribir nada (`Show`): la pregunta es la misma, y el resto del camino no cambia.
 2. El dueño contesta «Sí, aprobar». El gancho del click lo anota como **libre**.
 3. La sesión repite el comando. El freno **vence** el pedido anterior sin usar y le devuelve su click, una sola vez.
    Después gasta un click libre de la huella vigente y escribe el **pedido**.

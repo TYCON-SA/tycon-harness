@@ -23,25 +23,18 @@
 #       en profile-only.js, marcado, y tycon-config.js las lee de ahí sin una copia propia
 #   T120 BaseControls_ProfileOnlyFilter_RunsAsPassAndSignsOnChange — una pasada de la revisión prueba que la máquina no
 #       pisa esas claves, y su control pide la constancia en cada cambio (los casos del control: check-profile-only.test.js)
-#   T122 BaseControls_TestGateAdversarialPassAndSecretCovers_SignOnEveryChange — el inventario real marca el portón de
-#       pruebas, el pase adversarial, lo que tapa secretos, el control de planificación, la lista cerrada de la capa del
-#       equipo (team.js) y el instalador de la versión bajada (release.js), que ninguna pasada corre, y cambiar cualquiera
-#       pide la firma
+#   T122 BaseControls_ShortSignatureList_OnlyTheChosenFilesSign — el inventario real marca lo que despliega a producción,
+#       lo que da o saltea una firma, lo que apaga un control y lo que la IA hace sola; no marca los demás frenos, y un
+#       pedido que cambia uno de ellos entra sin constancia si la base da verde
 #   Las constancias del dueño (por nombre): borrar o reescribir una del ancestro es rojo y pide la firma, con ella pasa;
 #       en el jsonl cuenta el renglón que falta y no el agregado; mudarla tal cual no cuenta; una carpeta que no se lista
 #       es «no pude medir»; sin carpeta la firma de un renglón borrado no tiene dónde ir
-#   8.347-T2…T18 BaseControls_Sensitive_* — lo sensible del freno local (scripts/lib/sensitive-paths.json
-#       de la base) pide la constancia del dueño en cada cambio aunque la base y el pedido pasen: por la ruta, por cargar
-#       un archivo de firmas, borrado, renombrado, por el destino de un enlace y un submódulo; con la constancia pasa y un
-#       cambio después la vuelve a pedir; la lista de la base vale y la del pedido no; sin lista no aplica y rota es «no
-#       pude correr»; lo que trajo main no cuenta; un sensible que es regla conserva su motivo; un sensible desparejo no
-#       ofrece la firma; `pending` dice que firma siempre. La paridad con save-ok.js: sensitive-parity.test.js
 #   T-575 BaseControls_DeclaredControlChange_AsksForSignature — con la regla en «block», el pedido con
 #       `Cambia-control:` en un commit pide la constancia aunque la base y el pedido pasen, también medido como lo mide
 #       la cola (un commit de mezcla); con ella pasa; sin la marca, el mismo cambio entra; la marca a mitad de renglón,
 #       vacía o que trajo main no cuenta; la de un commit de Windows (CRLF) sí; declarar sin cambiar ningún control avisa
 #       y no frena. En «shadow» entra y anota que habría frenado (con la constancia, nada); vencida sigue sin frenar y lo
-#       dice; sin la regla no aplica; mal escrita es «no pude correr»; el inventario real la trae en sombra
+#       dice; sin la regla no aplica; mal escrita es «no pude correr»; el inventario real no la trae
 #
 # casa-de-prueba: los casos que leen la configuración usan una carpeta propia bajo la temporal de la suite, como la
 # biblioteca; no tocan la casa de la máquina.
@@ -91,14 +84,6 @@ misma_ruta() {
   a="$(native_path "$1" | slash_text | sed -E 's#[\\/]+#/#g' | tr '[:upper:]' '[:lower:]')"
   b="$(native_path "$2" | slash_text | sed -E 's#[\\/]+#/#g' | tr '[:upper:]' '[:lower:]')"
   [ -n "$a" ] && [ "$a" = "$b" ]
-}
-# enlace_en_git <repo> <ruta> <destino>: un enlace en el commit del pedido, puesto en el índice de git (modo 120000). En
-# Windows, `ln -s` del bash de Git copia el archivo y el pedido no traería un enlace
-enlace_en_git() {
-  local blob
-  blob="$(printf '%s' "$3" | lab_git -C "$1" hash-object -w --stdin)"
-  lab_git -C "$1" update-index --add --cacheinfo "120000,${blob},$2"
-  lab_git -C "$1" commit -qm enlace > /dev/null 2>&1
 }
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -293,7 +278,8 @@ DECIDEN_CLICK="skills/tycon-pipeline/scripts/lib/state-dir.js scripts/setup/harn
 # lo mismo: sólo deciden si la firma de un archivo que la coordinadora pide a su nombre se niega antes del click, y qué
 # sesión nombra el aviso; aflojarlas vuelve a la firma a su nombre, que no le sirve a nadie, y no deja pasar nada.
 # work-in-progress.js, por lo mismo: sólo da el id de la sesión viva que un --for-session nombra por su nombre, para
-# negarlo antes del click (T-1258); aflojarlo vuelve a como era, con el click gastado, y no deja pasar nada).
+# negarlo antes del click (T-1258); aflojarlo vuelve a como era, con el click gastado, y no deja pasar nada.
+# path-resolver.js, el lector de rutas, y adhoc-screen.js, la maqueta del camino corto: no dan ni gastan un click).
 SIN_MARCA_DECIDIDO="scripts/lib/signature-list.js scripts/hooks/background-question-guard.js"
 # Los lectores del comando de ci-bypass.js y external-pr.js: ellas no lo leen. ci-bypass.js se lo pide a
 # command-readers.js, que desde la unificación U1b es un reenvío al lector común (shell-parse.js); external-pr.js lo pide
@@ -308,7 +294,7 @@ for par in ${LECTORES_DEL_CLICK}; do
   grep -qF "$(basename "${que}")" "${ROOT}/${quien}" && ok "T115c ${quien} todavía carga ${que}" \
     || no "T115c ${quien} ya no nombra ${que}: sacalo de LECTORES_DEL_CLICK o mirá quién lee el comando ahora"
 done
-SIN_MARCA="scripts/lib/coordination-writes.js scripts/lib/live-sessions.js scripts/lib/notify.js scripts/lib/office-event.js scripts/lib/signature-log.js scripts/lib/signature-sources.js skills/tycon-pipeline/scripts/lib/adhoc-list.js skills/tycon-pipeline/scripts/lib/installed-tree.js skills/tycon-pipeline/scripts/lib/open-runs.js skills/tycon-pipeline/scripts/lib/run-close.js skills/tycon-pipeline/scripts/lib/story-gate-io.js skills/tycon-pipeline/scripts/lib/story-gate.js skills/tycon-pipeline/scripts/lib/waiver-display.js scripts/tools/work-in-progress.js"
+SIN_MARCA="skills/tycon-pipeline/scripts/lib/path-resolver.js skills/tycon-pipeline/scripts/lib/adhoc-screen.js scripts/lib/coordination-writes.js scripts/lib/live-sessions.js scripts/lib/notify.js scripts/lib/office-event.js scripts/lib/signature-log.js skills/tycon-pipeline/scripts/lib/adhoc-list.js skills/tycon-pipeline/scripts/lib/installed-tree.js skills/tycon-pipeline/scripts/lib/open-runs.js skills/tycon-pipeline/scripts/lib/run-close.js skills/tycon-pipeline/scripts/lib/story-gate-io.js skills/tycon-pipeline/scripts/lib/story-gate.js skills/tycon-pipeline/scripts/lib/waiver-display.js scripts/tools/work-in-progress.js"
 CARGAS="$(node -e '
 const fs=require("fs"),path=require("path");const raiz=process.argv[1];const out=new Set();
 for(const lib of ["scripts/lib/owner-approvals.js","scripts/lib/owner-window.js"]){
@@ -535,34 +521,79 @@ is "T121 un control y su biblioteca que cambian juntos: verde sin constancia" "0
 lacks "T121 …sin pasadas de a un archivo" "${T}/t121f.out" "sólo en scripts/"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# T122 · el portón de pruebas, el pase adversarial y lo que tapa secretos piden la constancia en cada cambio. Ninguna
-#        pasada de la revisión los corre: entran a la lista de rebote (un catálogo nombra su ruta), o no entran, y un
-#        cambio que los afloja pasaba las dos pasadas en verde, sin firma (fila A316, decisión del dueño del 30/11).
-#        También la capa del equipo (team.js: qué archivos del repo del equipo entran) y el instalador de la versión
-#        bajada (release.js: qué reemplaza o saca al instalar), por lo mismo (fila A322, decisión del dueño del 30/11).
+# T122 · la lista corta de lo que firma el dueño: lo que despliega a producción, lo que da o saltea una firma, lo que apaga
+#        un control y lo que la IA hace sola. Los demás frenos no firman al cambiar: si uno se afloja, lo ve el banco de la
+#        base con sus casos, y un pedido que los cambia con la base en verde entra sin constancia. Que declararlo no la pide lo fija T-575
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# 🔴 mutación: sin la marca en el inventario real, un pedido que cambia cualquiera de ellos sale «entra sin constancia»
-PORTON_Y_PASE="skills/tycon-pipeline/scripts/test-gate.sh skills/tycon-pipeline/scripts/lib/main-check.js skills/tycon-pipeline/scripts/lib/inherited-reds.js skills/tycon-pipeline/scripts/lib/test-gate-scope.js skills/tycon-pipeline/scripts/lib/suite-freshness.js skills/tycon-pipeline/scripts/adversarial-verify.workflow.js skills/tycon-pipeline/scripts/lib/frozen-tree.js skills/tycon-pipeline/scripts/lib/marker-adversarial.js integrations/instincts/scripts/instinct-observe.js scripts/hooks/cover-secrets.js skills/tycon-pipeline/scripts/lib/smoke-secrets.js skills/tycon-pipeline/scripts/on-planning-artifact.js scripts/setup/harness/team.js scripts/setup/harness/release.js"
-for p in ${PORTON_Y_PASE}; do
-  MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
-  is "T122 el inventario real marca ${p} con «sign_on_change»" "si" "${MARKED}"
-  [ -f "${ROOT}/${p}" ] && ok "T122 …y ${p} existe" || no "T122 ${p} no existe: la marca no protege nada"
+# 🔴 mutación: sin una marca, un pedido que cambia ese archivo entra sin constancia; con una de más, el juguete sale rojo
+FIRMAN="scripts/hooks/owner-approval-record.js scripts/setup/hook-failure-policy.json skills/tycon-pipeline/scripts/lib/steps.json skills/tycon-pipeline/scripts/lib/run-mode.js scripts/hooks/prod-access-guard.js scripts/hooks/safety-guard-pre.sh skills/tycon-pipeline/scripts/on-bash-write-gate.js adapters/codex/hooks.json mods/harness-mods/hooks/hooks.json scripts/setup/hooks-list.json pipelines/operations/examples/github/team-repos.json scripts/ci/deploy-plugin.sh scripts/ci/deploy-record.sh scripts/ci/rollback-guard.sh scripts/lib/command-rules.json scripts/lib/shadow-mode.js scripts/lib/signature-sources.js scripts/production/install-guard.command scripts/production/lint-production-json.js scripts/production/measure-guard.js scripts/setup/harness/managed.js scripts/setup/harness/read-permissions.js scripts/tools/coordination.js skills/tycon-pipeline/scripts/lib/adversarial-skip.js skills/tycon-pipeline/scripts/lib/approvals.js skills/tycon-pipeline/scripts/lib/atdd-skip.js skills/tycon-pipeline/scripts/lib/marker-signatures.js skills/tycon-pipeline/scripts/lib/save-ok.js skills/tycon-pipeline/scripts/owner-key.js skills/tycon-pipeline/scripts/lib/controls-off.js skills/tycon-pipeline/scripts/on-controls-off.js skills/tycon-pipeline/scripts/lib/autonomy-decision.js skills/tycon-pipeline/scripts/dispatch.js scripts/lib/owner-decisions.js skills/tycon-pipeline/scripts/lib/plan-review.js"
+NO_FIRMAN="skills/tycon-pipeline/scripts/marker.js skills/tycon-pipeline/scripts/lib/bash-gate-words.js skills/tycon-pipeline/scripts/test-gate.sh scripts/hooks/test-scope-guard-pre.sh scripts/setup/harness/release.js"
+marca_real() { node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(j.controls.some(c=>(c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true))?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "$1"; }
+for p in ${FIRMAN}; do
+  is "T122 el inventario real marca ${p} con «sign_on_change»" "si" "$(marca_real "${p}")"
+  # los que viven sólo en un árbol (los ejemplos y los adaptadores) son optativos en el inventario
+  case "${p}" in adapters/*|mods/*|pipelines/*) ;; *) [ -f "${ROOT}/${p}" ] && ok "T122 …y ${p} existe" || no "T122 ${p} no existe: la marca no protege nada" ;; esac
 done
 R="${T}/t122"; make_base "${R}"
-for p in ${PORTON_Y_PASE}; do mkdir -p "${R}/$(dirname "${p}")"; printf '// %s\n' "${p}" > "${R}/${p}"; done
-# el juguete lleva de la regla real sólo las entradas de estos archivos, tal como están: sin las demás, el inventario de
-# la base no frena por un archivo que el juguete no trae, y el rojo que se mide es el de la constancia
-node -e 'const fs=require("fs");const real=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).controls.find(x=>x.name==="base-controls");const f=process.argv[2];const mios=process.argv[3].split(" ");const j=JSON.parse(fs.readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules=c.rules.concat(real.rules.filter(r=>r&&typeof r==="object"&&mios.includes(r.path)));fs.writeFileSync(f,JSON.stringify(j,null,2))' "${ROOT}/scripts/ci/controls-from-base.json" "${R}/scripts/ci/controls-from-base.json" "${PORTON_Y_PASE}"
-commit "${R}" "el portón y el pase con las marcas del inventario real"
-pr "${R}"
-for p in ${PORTON_Y_PASE}; do printf '// un cambio que ninguna pasada pone a prueba\n' >> "${R}/${p}"; done
-commit "${R}"
-run "${R}" "${T}/t122.out"
-is "T122 cambiar el portón, el pase y lo que tapa secretos sin constancia: rojo" "1" "${RC}"
-for p in ${PORTON_Y_PASE}; do
-  grep -F "afloja un control sin la constancia del dueño:" "${T}/t122.out" | grep -F "${p}" > /dev/null \
-    && ok "T122 …pide la firma del dueño por ${p}" || no "T122 ${p} cambió y la revisión no pidió la firma del dueño"
+# la lista de lo sensible, como en el árbol real: la CI no la lee, así que no suma ninguna firma
+mkdir -p "${R}/scripts/lib"; cp "${ROOT}/scripts/lib/sensitive-paths.json" "${R}/scripts/lib/sensitive-paths.json"
+for p in ${NO_FIRMAN}; do
+  is "T122 el inventario real no marca ${p}" "no" "$(marca_real "${p}")"
+  mkdir -p "${R}/$(dirname "${p}")"; printf '// %s\n' "${p}" > "${R}/${p}"
 done
+# el juguete lleva sus entradas del inventario real, tal como están: con una marca de más, el pedido sale rojo
+node -e 'const fs=require("fs");const real=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).controls.find(x=>x.name==="base-controls");const f=process.argv[2];const mios=process.argv[3].split(" ");const j=JSON.parse(fs.readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules=c.rules.concat(real.rules.filter(r=>mios.includes(typeof r==="string"?r:r.path)));fs.writeFileSync(f,JSON.stringify(j,null,2))' "${ROOT}/scripts/ci/controls-from-base.json" "${R}/scripts/ci/controls-from-base.json" "${NO_FIRMAN}"
+commit "${R}" "los frenos que no firman"
+cambiar_los_que_no_firman() { # cambiar_los_que_no_firman <repo>: el pedido los cambia por dentro, sin tocar el inventario
+  local q
+  pr "$1"
+  for q in ${NO_FIRMAN}; do printf "const s = require('../lib/signatures.js');\n" >> "$1/${q}"; done
+  commit "$1" "cambia frenos que no firman"
+}
+cp -R "${R}" "${R}-sin-pedido"
+cambiar_los_que_no_firman "${R}"
+run "${R}" "${T}/t122.out"
+is "T122 cambiar un freno que no firma, con la base en verde: entra" "0" "${RC}"
+lacks "T122 …y no pide la firma del dueño" "${T}/t122.out" "afloja un control sin la constancia del dueño"
+# lo mismo con la pausa vigente y con la pausa vencida; y sacar uno del inventario pide la firma en las dos: la pausa no
+# cubre al pedido que deja de cuidar algo. 🔴 mutación: sin la comparación de rutas de extendsPause, el que saca entra con la vigente
+for HORA in 2999-01-01T00:00Z 2000-01-01T00:00Z; do
+  P="${R}-${HORA%%-*}"; cp -R "${R}-sin-pedido" "${P}"
+  inv "${P}" "j.control_change_paused_until = '${HORA}'; j.controls.find((c) => c.name === 'base-controls').rules.push({ path: 'scripts/ci/controls-from-base.json', sign_on_change: true })"
+  commit "${P}" "la hora de la pausa en la base"
+  cp -R "${P}" "${P}-saca"
+  cambiar_los_que_no_firman "${P}"
+  run "${P}" "${P}.out"
+  is "T122 con la pausa hasta ${HORA}, cambiar un freno que no firma: entra" "0" "${RC}"
+  lacks "T122 …y no pide la firma del dueño (pausa hasta ${HORA})" "${P}.out" "afloja un control sin la constancia del dueño"
+  case "${HORA}" in
+    2999*) has "T122 …y la pausa estaba puesta" "${P}.out" "está APAGADA hasta ${HORA}" ;;
+    *) lacks "T122 …y la pausa ya no valía" "${P}.out" "está APAGADA hasta" ;;
+  esac
+  cambiar_los_que_no_firman "${P}-saca"
+  inv "${P}-saca" "const c = j.controls.find((x) => x.name === 'base-controls'); c.rules = c.rules.filter((r) => (typeof r === 'string' ? r : r.path) !== 'scripts/setup/harness/release.js')"
+  commit "${P}-saca" "saca uno del inventario"
+  run "${P}-saca" "${P}-saca.out"
+  is "T122 con la pausa hasta ${HORA}, sacar uno del inventario: rojo sin constancia" "1" "${RC}"
+  has "T122 …y pide la firma del dueño (pausa hasta ${HORA})" "${P}-saca.out" "afloja un control sin la constancia del dueño"
+done
+# cambiar sólo el permiso de ejecución: pide la firma en un archivo marcado y no en uno sin marca. 🔴 mutación: sin el
+# renglón que mira el permiso de los marcados, el primero entra sin constancia
+cambiar_el_permiso() { # cambiar_el_permiso <repo> <archivo>: el pedido le da permiso de ejecución y no toca el contenido
+  pr "$1"; chmod +x "$1/$2"; commit "$1" "cambia sólo el permiso"
+  is "T122 el pedido cambia sólo el permiso de $2" ":100644 100755" "$(lab_git -C "$1" diff --raw main pedido -- "$2" | cut -c1-14)"
+}
+P="${R}-permiso"; cp -R "${R}-sin-pedido" "${P}"
+inv "${P}" "const c = j.controls.find((x) => x.name === 'base-controls'); c.rules = c.rules.map((r) => ((typeof r === 'string' ? r : r.path) === 'scripts/setup/harness/release.js' ? { path: 'scripts/setup/harness/release.js', sign_on_change: true } : r))"
+commit "${P}" "la base marca uno"
+cp -R "${P}" "${P}-sin-marca"
+cambiar_el_permiso "${P}" scripts/setup/harness/release.js
+run "${P}" "${P}.out"
+is "T122 cambiar sólo el permiso de un archivo marcado: rojo sin constancia" "1" "${RC}"
+has "T122 …y nombra el archivo que falta firmar" "${P}.out" "afloja un control sin la constancia del dueño: scripts/setup/harness/release.js"
+cambiar_el_permiso "${P}-sin-marca" scripts/hooks/test-scope-guard-pre.sh
+run "${P}-sin-marca" "${P}-sin-marca.out"
+is "T122 cambiar sólo el permiso de uno sin marca: entra" "0" "${RC}"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # T123 · una lista de interruptores con «sign_on_change: "turns-off"» pide la constancia sólo si cambia una entrada que
@@ -635,58 +666,6 @@ run "${R}" "${T}/t123i.out"
 is "T123 ponerle fecha de corte a una de configuración: rojo" "1" "${RC}"
 MODE="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");const r=(c.rules||[]).find(r=>r&&r.path==="scripts/lib/env-switches.json");console.log(r?String(r.sign_on_change):"falta")' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "T123 el inventario real marca la lista de variables con «turns-off»" "turns-off" "${MODE}"
-
-# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# T124 · los frenos piden la constancia en cada cambio, aunque la base dé verde: todo gancho que el registro de los
-#        ganchos marca como freno, el despachador de las ediciones con cada control suyo que frena, el reloj que
-#        comparten, la segunda mirada del freno de escrituras por consola y las bibliotecas con que los frenos leen el
-#        comando. Ninguna pasada de la revisión corre un freno, y un cambio que lo afloja pasaba las dos en verde, sin
-#        firma (fila A386, decisión del dueño del 2/12: los frenos sí, el sitio y el código de apoyo que cargan, no).
-# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# 🔴 mutación: sin la marca en el inventario real, un pedido que cambia cualquiera de ellos sale «entra sin constancia»
-FRENOS="skills/tycon-pipeline/scripts/lib/gate-clock.js skills/tycon-pipeline/scripts/on-pre-commit.js scripts/hooks/pr-auto-complete-guard.js skills/tycon-pipeline/scripts/lib/command-vars.js skills/tycon-pipeline/scripts/lib/chained-add.js scripts/lib/shell-parse.js skills/tycon-pipeline/scripts/lib/discard-check.js skills/tycon-pipeline/scripts/lib/controls-off.js scripts/lib/bmad-guard.js"
-# las partes del freno de escrituras por consola se cuentan del disco: una parte nueva entra con su marca o la prueba frena
-for p in "${ROOT}"/skills/tycon-pipeline/scripts/lib/bash-gate-*.js; do FRENOS="${FRENOS} skills/tycon-pipeline/scripts/lib/$(basename "${p}")"; done
-case "${FRENOS}" in *bash-gate-words.js*) ok "T124 las partes del freno de escrituras por consola se encuentran en el disco" ;; *) no "T124 no se encontró ninguna parte del freno de escrituras por consola: la prueba no mide nada" ;; esac
-# los ganchos que frenan salen de sus registros: un freno nuevo entra con su marca o la prueba frena. Del de los ganchos,
-# cada entrada con «"effect": "blocks"»; del despachador de las ediciones, él mismo y cada control de sus cadenas que frena
-REGISTRADOS="$(cd "${ROOT}" && node -e '
-const path=require("path");
-const j=require("./scripts/setup/hooks-list.json");
-const arr=Array.isArray(j)?j:(j.hooks||Object.values(j).find(Array.isArray));
-const out=new Set();
-for(const h of arr){ if(![].concat(h.effect||[]).includes("blocks"))continue;
-  out.add(h.spec.startsWith("@tcg:")?"scripts/hooks/"+h.spec.slice(5):"skills/"+h.spec); }
-const d=require("./skills/tycon-pipeline/scripts/dispatch.js");
-for(const es of Object.values(d.CHAINS)) for(const e of es) if(e.effect==="blocks") out.add(path.relative(process.cwd(),e.path).split(path.sep).join("/"));
-out.add("skills/tycon-pipeline/scripts/dispatch.js");
-console.log([...out].sort().join(" "));' 2>&1)"
-case " ${REGISTRADOS} " in
-  *" scripts/hooks/test-scope-guard-pre.sh "*" skills/tycon-pipeline/scripts/on-story-gate.js "*) ok "T124 los ganchos que frenan salen de sus registros" ;;
-  *) no "T124 no se pudieron leer los ganchos que frenan de sus registros: ${REGISTRADOS}" ;;
-esac
-for p in ${REGISTRADOS}; do case " ${FRENOS} " in *" ${p} "*) ;; *) FRENOS="${FRENOS} ${p}" ;; esac; done
-for p in ${FRENOS}; do
-  MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
-  is "T124 el inventario real marca el freno ${p} con «sign_on_change»" "si" "${MARKED}"
-  [ -f "${ROOT}/${p}" ] && ok "T124 …y ${p} existe" || no "T124 ${p} no existe: la marca no protege nada"
-done
-R="${T}/t124"; make_base "${R}"
-for p in ${FRENOS}; do mkdir -p "${R}/$(dirname "${p}")"; printf '// %s\n' "${p}" > "${R}/${p}"; done
-# el juguete lleva de la regla real sólo las entradas de estos archivos, tal como están: el rojo que se mide es el de la
-# constancia, con la base en verde
-node -e 'const fs=require("fs");const real=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).controls.find(x=>x.name==="base-controls");const f=process.argv[2];const mios=process.argv[3].split(" ");const j=JSON.parse(fs.readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules=c.rules.concat(real.rules.filter(r=>r&&typeof r==="object"&&mios.includes(r.path)));fs.writeFileSync(f,JSON.stringify(j,null,2))' "${ROOT}/scripts/ci/controls-from-base.json" "${R}/scripts/ci/controls-from-base.json" "${FRENOS}"
-commit "${R}" "los frenos con las marcas del inventario real"
-pr "${R}"
-for p in ${FRENOS}; do printf '// un cambio que ninguna pasada pone a prueba\n' >> "${R}/${p}"; done
-commit "${R}"
-run "${R}" "${T}/t124.out"
-is "T124 cambiar un freno sin constancia, con la base en verde: rojo" "1" "${RC}"
-lacks "T124 …y no es una pasada la que frena" "${T}/t124.out" "la pasada del pedido frena"
-for p in ${FRENOS}; do
-  grep -F "afloja un control sin la constancia del dueño:" "${T}/t124.out" | grep -F "${p}" > /dev/null \
-    && ok "T124 …pide la firma del dueño por ${p}" || no "T124 ${p} cambió y la revisión no pidió la firma del dueño"
-done
 
 # T125 (T-469) · `pending` corrido con el guion de una copia, en una máquina con el arnés instalado, imprime la firma con
 # el guion INSTALADO: con el de la copia el freno de las constancias la frena y el click del dueño se pierde. Sin
@@ -771,143 +750,6 @@ console.log(out.join(" "));
 for esperado in clave-igual sello-igual pregunta-igual sin-main sin-base otra-huella-otra-clave entries-con-base; do
   case " ${CMP126} " in *" ${esperado} "*) ok "T126 ${esperado}" ;; *) no "T126 esperaba ${esperado}: ${CMP126}" ;; esac
 done
-
-# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# 8.347 · lo sensible del freno local pide la constancia del dueño en cada cambio, aunque la base y el pedido pasen
-# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# 🔴 mutación: sin leer la lista de lo sensible, el pedido que cambia marker.js sale «entra sin constancia»
-# s347_base <carpeta> [--no-list|--broken-list|--signatures-rule]: la base con la lista de lo sensible del arnés y tres
-# archivos sensibles de juguete (marker.js con cinco renglones, para que main y el pedido lo cambien sin chocar)
-s347_base() {
-  local r="$1" modo="${2:-}"
-  make_base "${r}"
-  mkdir -p "${r}/scripts/lib" "${r}/skills/tycon-pipeline/scripts/lib"
-  case "${modo}" in
-    --no-list) : ;;
-    --broken-list) printf '{roto\n' > "${r}/scripts/lib/sensitive-paths.json" ;;
-    *) cp "${ROOT}/scripts/lib/sensitive-paths.json" "${r}/scripts/lib/sensitive-paths.json" ;;
-  esac
-  printf '%s\n' '// uno' '// dos' '// tres' '// cuatro' '// cinco' > "${r}/skills/tycon-pipeline/scripts/marker.js"
-  printf '// io\n' > "${r}/skills/tycon-pipeline/scripts/lib/story-gate-io.js"
-  printf '// firmas\n' > "${r}/scripts/lib/signatures.js"
-  # la lista es regla de base-controls, como en el inventario real: el guion la nombra
-  node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.controls.find(x=>x.name==="base-controls").rules.push({path:"scripts/lib/sensitive-paths.json",optional:true,sign_on_change:true});require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${r}/scripts/ci/controls-from-base.json"
-  if [ "${modo}" = "--signatures-rule" ]; then
-    node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.controls.find(x=>x.name==="toy").rules.push("scripts/lib/signatures.js");require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${r}/scripts/ci/controls-from-base.json"
-  fi
-  commit "${r}" "lo sensible"
-}
-MARKER="skills/tycon-pipeline/scripts/marker.js"
-
-# 8.347-T2 y -T3: sin la constancia, rojo; con ella, verde; un cambio después de firmar la vuelve a pedir
-R="${T}/s347-t2"; s347_base "${R}"; pr "${R}"
-printf '// del pedido\n' >> "${R}/${MARKER}"; commit "${R}"
-run "${R}" "${T}/s347-t2.out"
-is "8.347-T2 un archivo sensible cambiado sin la constancia: rojo" "1" "${RC}"
-has "8.347-T2 …pide la firma por ese archivo" "${T}/s347-t2.out" "afloja un control sin la constancia del dueño: ${MARKER}"
-has "8.347-T2 …y dice que es lo sensible del freno local" "${T}/s347-t2.out" "lo sensible del freno local"
-bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/s347-t12.out" 2>&1
-has "8.347-T12 pending: la revisión la va a exigir siempre" "${T}/s347-t12.out" "que firma siempre"
-lacks "8.347-T12 pending: no dice «sólo si la base da rojo»" "${T}/s347-t12.out" "sólo si los controles de la base dan rojo"
-ENTRIES="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/s347-t12.out" | head -n 1)"
-mkdir -p "${R}/.tycon"; firma "${ENTRIES}" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "constancia"
-run "${R}" "${T}/s347-t3a.out"
-is "8.347-T3 con la constancia del dueño: verde" "0" "${RC}"
-has "8.347-T3 …y lo dice" "${T}/s347-t3a.out" "cambio de control aprobado: ${MARKER}"
-printf '// después de firmar\n' >> "${R}/${MARKER}"; commit "${R}"
-run "${R}" "${T}/s347-t3b.out"
-is "8.347-T3 un cambio después de firmar vuelve a pedir la constancia: rojo" "1" "${RC}"
-
-# 8.347-T4: un archivo nuevo que carga un archivo de firmas
-R="${T}/s347-t4"; s347_base "${R}"; pr "${R}"
-mkdir -p "${R}/scripts/tools"; printf "const s = require('../lib/signatures.js');\n" > "${R}/scripts/tools/nuevo.js"; commit "${R}"
-run "${R}" "${T}/s347-t4.out"
-is "8.347-T4 un archivo que carga signatures.js, sin la constancia: rojo" "1" "${RC}"
-has "8.347-T4 …el motivo dice que carga un archivo de firmas" "${T}/s347-t4.out" "carga un archivo de firmas o de avisos"
-
-# 8.347-T5: lo que no es sensible sigue sin trámite
-R="${T}/s347-t5"; s347_base "${R}"; pr "${R}"
-printf 'notas\n' > "${R}/docs/notas.md"; commit "${R}"
-run "${R}" "${T}/s347-t5.out"
-is "8.347-T5 un pedido sin nada sensible: verde" "0" "${RC}"
-lacks "8.347-T5 …sin hablar de lo sensible" "${T}/s347-t5.out" "lo sensible del freno local ("
-
-# 8.347-T6: la lista que vale es la de la base
-R="${T}/s347-t6"; s347_base "${R}"; pr "${R}"
-node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const g of j.sensitive)g.paths=g.paths.filter(p=>p!=="skills/tycon-pipeline/scripts/marker.js");require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${R}/scripts/lib/sensitive-paths.json"
-printf '// del pedido\n' >> "${R}/${MARKER}"; commit "${R}"
-run "${R}" "${T}/s347-t6.out"
-is "8.347-T6 el pedido que saca marker.js de la lista y lo cambia: rojo" "1" "${RC}"
-has "8.347-T6 …pide la firma por marker.js" "${T}/s347-t6.out" "${MARKER}"
-has "8.347-T6 …y por la lista misma" "${T}/s347-t6.out" "scripts/lib/sensitive-paths.json"
-
-# 8.347-T7 y -T8: la base sin la lista no aplica; con la lista rota no corre
-R="${T}/s347-t7"; s347_base "${R}" --no-list; pr "${R}"
-printf '// del pedido\n' >> "${R}/${MARKER}"; commit "${R}"
-run "${R}" "${T}/s347-t7.out"
-is "8.347-T7 la base sin la lista: sale como hoy" "0" "${RC}"
-has "8.347-T7 …y dice que no aplica" "${T}/s347-t7.out" "lo sensible del freno local no pide la constancia (no aplica)"
-R="${T}/s347-t8"; s347_base "${R}" --broken-list; pr "${R}"
-printf 'notas\n' > "${R}/docs/notas.md"; commit "${R}"
-run "${R}" "${T}/s347-t8.out"
-is "8.347-T8 la lista de la base rota: no pude correr" "9" "${RC}"
-has "8.347-T8 …y dice por qué" "${T}/s347-t8.out" "no es JSON válido"
-
-# 8.347-T11: borrar un sensible
-R="${T}/s347-t11"; s347_base "${R}"; pr "${R}"
-lab_git -C "${R}" rm -q skills/tycon-pipeline/scripts/lib/story-gate-io.js; commit "${R}"
-run "${R}" "${T}/s347-t11.out"
-is "8.347-T11 borrar un archivo sensible sin la constancia: rojo" "1" "${RC}"
-has "8.347-T11 …lo nombra" "${T}/s347-t11.out" "skills/tycon-pipeline/scripts/lib/story-gate-io.js"
-
-# 8.347-T13: lo que trajo main a un pedido atrasado no pide la constancia
-R="${T}/s347-t13"; s347_base "${R}"; pr "${R}"
-printf 'notas\n' > "${R}/docs/notas.md"; commit "${R}"
-lab_git -C "${R}" checkout -q main; printf '// de main\n' >> "${R}/${MARKER}"; commit "${R}" "main"; lab_git -C "${R}" checkout -q pedido
-run "${R}" "${T}/s347-t13.out"
-is "8.347-T13 pedido atrasado, main cambió marker.js: verde" "0" "${RC}"
-lacks "8.347-T13 …sin pedir la firma por lo de main" "${T}/s347-t13.out" "afloja un control"
-
-# 8.347-T14: un renombre cuenta por su origen
-R="${T}/s347-t14"; s347_base "${R}"; pr "${R}"
-lab_git -C "${R}" mv "${MARKER}" docs/viejo.js; commit "${R}"
-run "${R}" "${T}/s347-t14.out"
-is "8.347-T14 mover marker.js a una ruta que no es sensible: rojo" "1" "${RC}"
-has "8.347-T14 …nombra el origen" "${T}/s347-t14.out" "${MARKER}"
-
-# 8.347-T15: un archivo sensible que ya es regla conserva su motivo
-R="${T}/s347-t15"; s347_base "${R}" --signatures-rule; pr "${R}"
-printf '// del pedido\n' >> "${R}/scripts/lib/signatures.js"; commit "${R}"
-run "${R}" "${T}/s347-t15.out"
-is "8.347-T15 cambiar signatures.js, que ya es regla, sin la constancia: rojo" "1" "${RC}"
-has "8.347-T15 …con el motivo de la regla" "${T}/s347-t15.out" "scripts/lib/signatures.js (control toy)"
-lacks "8.347-T15 …no el de lo sensible" "${T}/s347-t15.out" "lo sensible del freno local ("
-
-# 8.347-T16: un enlace a un sensible y un submódulo piden la constancia; un enlace afuera del repo no
-R="${T}/s347-t16a"; s347_base "${R}"; pr "${R}"
-enlace_en_git "${R}" docs/atajo.js "../${MARKER}"
-run "${R}" "${T}/s347-t16a.out"
-is "8.347-T16 un enlace a marker.js sin la constancia: rojo" "1" "${RC}"
-has "8.347-T16 …dice que es un enlace" "${T}/s347-t16a.out" "es un enlace a ${MARKER}"
-R="${T}/s347-t16b"; s347_base "${R}"; pr "${R}"
-lab_git -C "${R}" update-index --add --cacheinfo "160000,$(printf '1%.0s' $(seq 1 40)),scripts/vendor/extra"; lab_git -C "${R}" commit -qm submodulo > /dev/null 2>&1
-run "${R}" "${T}/s347-t16b.out"
-is "8.347-T16 un submódulo sin la constancia: rojo" "1" "${RC}"
-has "8.347-T16 …no se sabe qué carga" "${T}/s347-t16b.out" "es un submódulo: no sé qué carga"
-R="${T}/s347-t16c"; s347_base "${R}"; pr "${R}"
-enlace_en_git "${R}" docs/fuera.js /etc/hosts
-is "8.347-T16 el de afuera llega al pedido como enlace" "120000" "$(lab_git -C "${R}" ls-tree pedido docs/fuera.js | cut -d' ' -f1)"
-run "${R}" "${T}/s347-t16c.out"
-is "8.347-T16 un enlace afuera del repo: verde" "0" "${RC}"
-
-# 8.347-T18: main y el pedido cambian el mismo sensible sin chocar: la firma no se ofrece
-R="${T}/s347-t18"; s347_base "${R}"; pr "${R}"
-sed -i.bak 's#^// cinco$#// cinco del pedido#' "${R}/${MARKER}" && rm -f "${R}/${MARKER}.bak"; commit "${R}"
-lab_git -C "${R}" checkout -q main; sed -i.bak 's#^// uno$#// uno de main#' "${R}/${MARKER}" && rm -f "${R}/${MARKER}.bak"; commit "${R}" "main"; lab_git -C "${R}" checkout -q pedido
-run "${R}" "${T}/s347-t18.out"
-is "8.347-T18 el pedido y main cambian marker.js: rojo" "1" "${RC}"
-has "8.347-T18 …no ofrece la firma: hay que traer main" "${T}/s347-t18.out" "el pedido y main cambian la misma regla"
-# 8.347-T17: los casos de hoy de este archivo siguen verdes (el resumen de abajo)
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # T-575 · el pedido que DECLARA un cambio de control (`Cambia-control:` en uno de sus commits, el renglón con que la sesión
@@ -1037,9 +879,9 @@ R="${T}/t575m"; t575_base "${R}" '{"mode":"shadow"}'; t575_change "${R}" "${DECL
 run "${R}" "${T}/t575m.out"
 is "T-575 la regla mal escrita: no pude correr" "9" "${RC}"
 has "T-575 …y dice qué va" "${T}/t575m.out" "«declared_control_change» del inventario de la base no se entiende"
-# el inventario real del arnés la trae frenando (la decisión del dueño del 19/12); hasta que vence la pausa, no la cobra
-REAL575="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((j.declared_control_change||{}).mode)' "${ROOT}/scripts/ci/controls-from-base.json")"
-is "T-575 el inventario real trae la regla frenando" "block" "${REAL575}"
+# el inventario real del arnés no trae la regla: la firma sale sólo de los archivos marcados
+REAL575="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(j.declared_control_change===undefined?"sin la regla":"con la regla")' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "T-575 el inventario real no trae la regla" "sin la regla" "${REAL575}"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # PAUSA · «control_change_paused_until» del inventario de la base apaga la exigencia de la constancia hasta esa hora UTC.

@@ -640,6 +640,9 @@ tope, `smart-reloop` no devuelve el set y dice qué quedó abierto:
   "<el dueño>"`) o eximirlo (`marker.js waive-critical`). Su cuadro o su ventana es la pregunta: «Sí» lo hace; con
   «No», preguntale por el otro. La vuelta extra la firma el dueño; ausente, la coordinadora designada, por delegación.
   Eximir el crítico sigue siendo de una persona.
+  **Sólo en Windows**, antes del comando: `node ~/.claude/tycon-harness/scripts/lib/owner-decisions.js show extra-round -- smart-reloop … --extra-round --approved-by
+  "<el dueño>"` (o `show critical-waiver -- waive-critical …`). Si imprime un cuadro, mostralo tal cual y, con el click,
+  corré una sola vez el comando que dice; si no, el de siempre. En Mac y Linux no se usa.
   Sin eso, `complete-step prepare-commit` no cierra.
 - **lo demás** queda como deuda visible y el recorrido sigue sin otra vuelta: en `findings.json` con
   `"disposition": "deferred"` y `"deuda": "tope"` (`write-findings`), después `write-followups`. Si después de la

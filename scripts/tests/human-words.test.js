@@ -218,7 +218,9 @@ test('T5 HumanWords_MachineNamesStay @story-8.87 @ac-3', () => {
   assert.match(leer('scripts/metrics/collect-findings.js'), /CLAVES_HALLAZGO = \['corrida',/, 'la clave de los hallazgos');
   assert.match(leer('scripts/tools/site-guide-captures.js'), /contenedor: 'corridas'/, 'el contenedor del buzón');
   assert.ok(JSON.parse(leer('scripts/nightly/dashboard/sources.json')).sources.some((s) => s.id === 'corridas'), 'el id de la fuente del tablero');
-  assert.match(leer('scripts/ci/suites-report.js'), /'corridas:runs /, 'el alias viejo de la opción de ejecuciones sigue aceptado');
+  const informe = leer('scripts/ci/suites-report.js');
+  assert.match(informe, /corridas: Number\(arg\('--runs'\)/, 'la clave del informe sigue siendo «corridas»; la opción, --runs');
+  assert.doesNotMatch(informe, /corridas:runs/, 'el nombre viejo de la opción de ejecuciones ya no se acepta');
 });
 
 test('T6 HumanWords_GenericClaudePhrasesGone @story-8.87 @ac-5', () => {

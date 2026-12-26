@@ -277,6 +277,100 @@ test('request no muestra un cuadro que no firma: dice el camino que sirve, y no 
   assert.equal(fs.existsSync(od.carpeta(casa)), false);
 });
 
+// `show` arma el comando de siempre del tipo y le pregunta al freno sin efectos (owner-window.js `cuadroSinEfectos`, con su
+// prueba en windows-signature-routes.test.js T22): con el cuadro, lo imprime para AskUserQuestion y dice el comando que se
+// corre con el click; sin él, el comando de siempre. No guarda ninguna decisión.
+test('show: el cuadro del freno antes del comando, con el comando que se corre con el click; fuera de Windows, el de siempre', (t) => {
+  const casa = casaNueva(t);
+  const PLAN = ['complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'];
+  const guion = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js').replace(/\\/g, '/');
+  const esperado = `node ${guion} complete-step approve-plan --approved 'dale, con la maqueta'`;
+  // fuera de Windows no hay cuadro antes: el comando de siempre, solo
+  const mac = od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: SES, plataforma: 'darwin' });
+  assert.deepStrictEqual([mac.ok, mac.comando], [false, esperado]);
+  const sinCuadro = od.textoDeShow(mac);
+  // «no hace falta» no es un error: sale 0 (en Windows, otro código sería otro renglón rojo antes de la firma)
+  assert.equal(sinCuadro.codigo, 0);
+  assert.ok(sinCuadro.salida.startsWith('No hace falta pedir el cuadro antes: fuera de Windows'), sinCuadro.salida);
+  assert.ok(sinCuadro.salida.includes(`Corré el comando de siempre, solo: ${esperado}`), sinCuadro.salida);
+  // otra forma del tipo, sin sesión o un tipo que no existe: no se pregunta al freno, y es una falla (sale 2)
+  const fallas = [
+    [od.cuadroAntes({ tipo: 'plan-approval', args: ['complete-step', 'otro'], casa, cwd: casa, sesion: SES }), /es el comando marker\.js complete-step approve-plan/],
+    [od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: '' }), /sin sesión/],
+    [od.cuadroAntes({ tipo: 'no-existe', args: [], casa, cwd: casa, sesion: SES }), /no conozco la decisión/],
+    [od.cuadroAntes({ tipo: 'constructor', args: [], casa, cwd: casa, sesion: SES }), /no conozco la decisión «constructor»/],
+    [od.cuadroAntes({ tipo: '__proto__', args: [], casa, cwd: casa, sesion: SES }), /no conozco la decisión «__proto__»/],
+  ];
+  for (const [r, motivo] of fallas) {
+    assert.match(r.motivo, motivo);
+    const txt = od.textoDeShow(r);
+    assert.equal(txt.codigo, 2, txt.salida);
+    assert.ok(txt.salida.startsWith('No pude preparar el cuadro antes: '), txt.salida);
+    assert.match(txt.salida, /Corré el comando de siempre/);
+  }
+  // en Windows, el evento que llega al freno es el del comando de siempre, en la consola Bash, en esta carpeta y sesión
+  const visto = [];
+  const original = ow.cuadroSinEfectos;
+  ow.cuadroSinEfectos = (o) => { visto.push(o.pedido); return { ok: true, firma: 'plan-approval', cuadro: { pregunta: '¿Aprobás el plan? (firma plan-approval · sesión ses-decide-1 · código abc)', opciones: [oa.APRUEBA, oa.NIEGA] }, notas: ['una nota'] }; };
+  let win;
+  try { win = od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: SES, plataforma: 'win32' }); } finally { ow.cuadroSinEfectos = original; }
+  assert.deepStrictEqual(visto.map((p) => [p.plataforma, p.casa, p.evento.tool_name, p.evento.session_id, p.evento.cwd, p.evento.tool_input.command]), [['win32', casa, 'Bash', SES, casa, esperado]]);
+  const conCuadro = od.textoDeShow(win);
+  assert.equal(conCuadro.codigo, 0);
+  const [, json, nota, conSi, conNo] = conCuadro.salida.split('\n');
+  const q = JSON.parse(json).questions[0];
+  assert.deepStrictEqual([q.question, q.options.map((o) => o.label)], ['¿Aprobás el plan? (firma plan-approval · sesión ses-decide-1 · código abc)', [oa.APRUEBA, oa.NIEGA]]);
+  assert.equal(nota, 'una nota');
+  assert.equal(conSi, `Con «${oa.APRUEBA}», corré una sola vez, solo y tal cual: ${esperado}`);
+  assert.match(conNo, /no lo corras/);
+  assert.equal(fs.existsSync(od.carpeta(casa)), false, 'show no guarda una decisión');
+});
+
+// el subcomando de verdad: qué salida usa y con qué código sale, y las descripciones y notas del cuadro
+test('show por consola: «no hace falta» sale 0 por la salida normal; una falla, 2 por la de errores; sin «--», el uso', (t) => {
+  const casa = casaNueva(t);
+  const { spawnSync } = require('child_process');
+  const guion = path.join(__dirname, '..', 'lib', 'owner-decisions.js');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: SES, TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0', TYCON_WORKTREE_SWEEP: '0' };
+  const correr = (args, e = env) => spawnSync(process.execPath, [guion, ...args], { cwd: casa, env: e, encoding: 'utf8', windowsHide: true });
+  if (process.platform !== 'win32') {
+    const mac = correr(['show', 'plan-approval', '--', 'complete-step', 'approve-plan', '--approved', 'dale']);
+    assert.deepStrictEqual([mac.status, mac.stderr], [0, ''], mac.stderr);
+    assert.match(mac.stdout, /^No hace falta pedir el cuadro antes: fuera de Windows/);
+  }
+  const otro = correr(['show', 'no-existe', '--', 'x']);
+  assert.equal(otro.status, 2, otro.stdout);
+  assert.equal(otro.stdout, '');
+  assert.match(otro.stderr, /^No pude preparar el cuadro antes: no conozco la decisión «no-existe»/);
+  const sinSesion = { ...env };
+  delete sinSesion.CLAUDE_CODE_SESSION_ID;
+  const sin = correr(['show', 'plan-approval', '--', 'complete-step', 'approve-plan', '--approved', 'dale'], sinSesion);
+  assert.equal(sin.status, 2, sin.stdout);
+  assert.match(sin.stderr, /sin sesión no sé a qué pestaña va el cuadro/);
+  const uso = correr(['show', 'plan-approval']);
+  assert.notEqual(uso.status, 0);
+  assert.match(uso.stderr, /^Uso: node owner-decisions\.js show <tipo> -- /);
+  assert.equal(fs.existsSync(od.carpeta(casa)), false, 'show no guarda una decisión');
+  // las descripciones del cuadro del freno, si trae las dos, y sin notas no hay renglón de notas
+  const conDesc = od.textoDeShow({ ok: true, comando: 'node m.js x', notas: [], cuadro: { pregunta: 'P', descripciones: ['corre', 'no corre'] } });
+  const lineas = conDesc.salida.split('\n');
+  assert.deepStrictEqual(JSON.parse(lineas[1]).questions[0].options.map((o) => o.description), ['corre', 'no corre']);
+  assert.match(lineas[2], /^Con «/, 'sin notas, después del cuadro viene el comando');
+  // si armarlo se cae (acá, la casa de la cuenta), `show` lo dice y sale 2, sin una traza cruda
+  const rh = require('../lib/real-home.js');
+  const casaReal = rh.casaDeLaCuenta;
+  const err = [];
+  const escribir = process.stderr.write;
+  let codigo;
+  try {
+    rh.casaDeLaCuenta = () => { throw new Error('sin casa\nsegunda línea'); };
+    process.stderr.write = (x) => { err.push(String(x)); return true; };
+    codigo = od.main(['show', 'plan-approval', '--', 'complete-step', 'approve-plan', '--approved', 'dale']);
+  } finally { process.stderr.write = escribir; rh.casaDeLaCuenta = casaReal; }
+  assert.equal(codigo, 2);
+  assert.deepStrictEqual(err, ['No pude preparar el cuadro antes: se cayó al armarlo (sin casa). Corré el comando de siempre; si pide una firma, el freno da su cuadro.\n']);
+});
+
 test('exigir con el pase: firma por click, sin ventana ni huella, y el segundo intento se niega', (t) => {
   const casa = casaNueva(t);
   const r = pedir(casa, { cwd: process.cwd() });

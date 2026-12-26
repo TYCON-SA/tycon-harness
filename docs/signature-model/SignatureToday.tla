@@ -82,6 +82,13 @@ Deny ==
   /\ told' = told \cup rec /\ rec' = {}
   /\ UNCHANGED <<ver, appr, pedido, nc, applied, life, relaunched, owner, old>>
 
+\* En Windows, owner-decisions.js show muestra el cuadro que daria el freno, antes del comando y sin escribir nada
+\* (owner-window.js cuadroSinEfectos): la misma pregunta con la huella vigente, sin negativa y sin decir clicks perdidos
+Show ==
+  /\ alive /\ applied = 0
+  /\ shown' = ver
+  /\ UNCHANGED <<ver, appr, pedido, nc, applied, life, relaunched, owner, rec, old, told>>
+
 \* El dueno contesta "Si, aprobar" a la pregunta que se mostro (aunque ya no sea la vigente)
 Click(i) ==
   /\ owner = "presente" /\ shown > 0
@@ -195,7 +202,7 @@ Orphans ==
   /\ UNCHANGED <<ver, shown, appr, pedido, nc, applied, life, relaunched, owner, rec, old>>
 
 Next ==
-  \/ Deny \/ \E i \in Ids : Click(i) \/ ChangeWorld
+  \/ Deny \/ Show \/ \E i \in Ids : Click(i) \/ ChangeWorld
   \/ \E h \in Hands : Repeat(h) \/ OtherCommand(h)
   \/ Age \/ Script \/ NoRunMark \/ NoRunRename \/ Close \/ Stop \/ Relaunch \/ OwnerMoves
   \/ StaleTold \/ Orphans

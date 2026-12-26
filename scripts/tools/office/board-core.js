@@ -70,7 +70,8 @@ const os = require('os');
 const path = require('path');
 
 const { stateDir } = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'));
-const { mkdirExclusive } = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'lock.js'));
+const LOCK = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'lock.js'));
+const { mkdirExclusive } = LOCK;
 
 const ESTADOS = ['hecho', 'curso', 'firma', 'riesgo', 'entrando', 'sin-empezar', 'espera'];
 const GROUPS = ['Hoy', 'Esta semana', 'La semana que viene', 'Más adelante'];
@@ -277,11 +278,26 @@ function readJson(file, empty) {
   try { return { value: JSON.parse(raw), text: raw }; } catch (e) { throw new Error(`${path.basename(file)} está roto (${e.message})`); }
 }
 
+// En Windows, renombrar encima de un archivo que otro proceso tiene abierto (la oficina leyendo el tablero) falla un
+// momento con EPERM, EBUSY o EACCES aunque el permiso esté: se reintenta sólo eso, con la misma espera y el mismo tope
+// que el candado (lock.js, `mkdirExclusive`). Si sigue fallando, sale el error de siempre; fuera de Windows no se reintenta
+const OCUPADO = new Set(['EPERM', 'EBUSY', 'EACCES']);
+function renameRetrying(from, to) {
+  const t = LOCK.forTests;
+  const deadline = t.now() + LOCK.WIN_EPERM_RETRY_MS;
+  for (;;) {
+    try { fs.renameSync(from, to); return; } catch (e) {
+      if (!(e && OCUPADO.has(e.code) && t.platform() === 'win32' && t.now() < deadline)) throw e;
+      t.nap(20);
+    }
+  }
+}
+
 function writeAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text);
-  try { fs.renameSync(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } throw e; }
+  try { renameRetrying(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } throw e; }
 }
 
 /** El contador: `{ ultimo, dados: { "T-7": "<título>" } }`. Sin archivo, en cero. */
@@ -612,7 +628,7 @@ function write(sdir, change, { now = Date.now(), live = null, home = os.homedir(
       if (beforeRename) beforeRename();
       try { again = fs.readFileSync(p.board, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
       if (again !== current.text) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } undoNumbers(); return { code: 2, lines: ['⛔ el tablero cambió mientras guardaba: volvé a correrlo'] }; }
-      fs.renameSync(tmp, p.board);
+      renameRetrying(tmp, p.board);
     } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } undoNumbers(); throw e; }
     writeAtomic(p.print, `${JSON.stringify({ sha: sha(text), at: new Date(now).toISOString() })}\n`);
     const lines = [...(res.lines || [])];

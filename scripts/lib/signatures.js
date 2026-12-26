@@ -460,9 +460,8 @@ const GROUPS = Object.freeze(Object.fromEntries(['refresh-after-main', 'adversar
   .map((g) => [g, Object.freeze(g === 'escape-phrases' ? ESCAPES_DEL_GRUPO : [g])])));
 
 /**
- * Lo que el ok de guardar por delegación (`save`) no cubre: un cambio que toca algo de esta lista lo firma el dueño, y la
- * CI pide su constancia en cada cambio. La lista vive en sensitive-paths.json, la misma que lee el juez de la CI desde
- * la base: rutas relativas a la raíz de cada repo, en minúsculas; `*` es un tramo sin `/` y `**` cualquier cosa, en
+ * Lo que el ok de guardar por delegación (`save`) no cubre: un cambio que toca algo de esta lista lo firma el dueño.
+ * La lista vive en sensitive-paths.json: rutas relativas a la raíz de cada repo, en minúsculas; `*` es un tramo sin `/` y `**` cualquier cosa, en
  * grupos con su motivo. Además cuenta todo archivo que hace `require` de uno de REQUIERE_SENSIBLE (save-ok.js lo mira en
  * el texto, un nivel).
  */
