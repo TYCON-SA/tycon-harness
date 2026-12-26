@@ -1317,6 +1317,12 @@ There is one per machine, and without a confirmed coordinator it exits at once. 
 turn says so with the command. `coordination.js status` shows the stuck sessions ("Trabadas") and the ones Claude Code
 closed ("Cerradas por Claude Code").
 
+- **On every pulse, the coordinator checks whether any session it opened is waiting for a person.** That includes the
+  ones it opened from the desktop app, which the harness commands do not see: those are checked with the app's tool that
+  lists sessions (state "needs_input").
+- **If what it waits for is not the owner's, the coordinator answers it.** It never asks the owner to open a session to
+  tell it what it says.
+
 ### Asking a session what it is doing, without interrupting it
 
 `node "<harness>/scripts/tools/coordination.js" peek <name or start of its id>` (with `--json`, as data) says what a
