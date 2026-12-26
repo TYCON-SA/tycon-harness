@@ -473,8 +473,7 @@ function diferencia(antes, despues) {
   return null;
 }
 
-// Los dos carteles que en Windows dicen otra cosa a propósito: la foto, grabada fuera de Windows, se pasa a lo que dicen ahí
-const MARKER_ESTABLE = 'node "<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js"';
+// El cartel que en Windows dice otra cosa a propósito: la foto, grabada fuera de Windows, se pasa a lo que dice ahí
 const EN_WINDOWS = {
   // la consola de Windows no cita un JSON igual que las otras: el comando va con banderas (marker-adhoc.js)
   'adhoc-set-sin-terminal': [`'{"reason":"arreglo del texto del botón","datos":"sin-cambio","allowedFiles":["src/a.js"]}' --terminal`,
