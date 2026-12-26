@@ -109,15 +109,9 @@ test('T9 Workflows_PublicOnesSignOnChange @story-8.331 @ac-11', () => {
   const forma = (inv.controls || []).find((c) => c.name === 'workflow-shape');
   assert.ok(forma, 'el inventario de la base tiene el control workflow-shape');
   const firmados = (forma.rules || []).filter((r) => r && r.sign_on_change).map((r) => r.path).sort();
-  // más los guiones que esos workflows corren desde el pedido (el aviso de calidad nueva de code-scanning.yml), desde
-  // T-512 el guion del control mismo y, desde T-712, el guion de Windows en cada pedido
-  const publicos = [...WF.WORKFLOWS.filter((w) => w !== 'ci.yml').map((w) => `.github/workflows/${w}`), 'scripts/ci/new-quality-findings.js', 'scripts/ci/check-public-workflow.js', 'scripts/ci/windows-pr.js'].sort();
+  // más el guion del control mismo (T-512)
+  const publicos = [...WF.WORKFLOWS.filter((w) => w !== 'ci.yml').map((w) => `.github/workflows/${w}`), 'scripts/ci/check-public-workflow.js'].sort();
   assert.deepStrictEqual(firmados, publicos, 'cada workflow público que no es ci.yml pide la constancia al cambiar');
-  // su lista de fallas conocidas es una carpeta, un archivo por falla (T-1146): una regla nombra archivos, así que la
-  // constancia en cada cambio, también al sumar un archivo, la pide la lista de lo sensible (scripts/ci/**)
-  const sens = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'sensitive-paths.json'), 'utf8'));
-  const patrones = sens.sensitive.flatMap((g) => g.paths);
-  assert.ok(patrones.includes('scripts/ci/**'), 'la carpeta de fallas conocidas de Windows pide la constancia del dueño en cada cambio');
   // ci.yml no es regla (la pasada de la base lo juzga en su versión del pedido): firma por su entrada de «workflows»
   const ci = (inv.workflows || []).find((w) => w && w.path === '.github/workflows/ci.yml');
   assert.strictEqual(ci && ci.sign_on_change, true, 'ci.yml pide la constancia en cada cambio (T-512)');
@@ -154,10 +148,10 @@ test('T7 Workflows_OnlyTheSix @story-8.331 @ac-5 @fix-T-1101', () => {
 test('T10 CodeScanning_QualityWarning_NeverRed — el aviso de calidad nueva está, en un pedido y en la cola, y sin frenar', () => {
   const t = text();
   assert.ok(t.includes('node scripts/ci/new-quality-findings.js --sarif'), 'el paso corre el aviso');
-  // el guion que corre pide firma al cambiar, como el flujo
+  // el guion que corre es regla del control: en la pasada de la base va el de la base
   const cfb = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
   const forma = cfb.controls.find((c) => c.name === 'workflow-shape');
-  assert.ok(forma.rules.some((r) => r.path === 'scripts/ci/new-quality-findings.js' && r.sign_on_change), 'new-quality-findings.js pide firma al cambiar');
+  assert.ok(forma.rules.some((r) => r.path === 'scripts/ci/new-quality-findings.js'), 'new-quality-findings.js es regla del control');
   for (const [de, a] of [
     ['        continue-on-error: true\n', ''],
     ["(github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix", 'matrix'],

@@ -795,7 +795,9 @@ del tiempo de verificación de una historia.
        vio el criterio. Una consola de fondo viva no frena la firma.
     2. **Un click o un «aprobado»**, donde la ventana no llega (una pestaña sin permisos, una sesión de fondo, Windows).
        El mismo comando se niega y te da el cuadro: mostráselo sin cambiarle nada y, con el click o el «aprobado» de
-       la persona, repetí el comando. Cada aprobación sirve para un solo pedido.
+       la persona, repetí el comando. Cada aprobación sirve para un solo pedido. **Sólo en Windows**, antes del comando:
+       `node ~/.claude/tycon-harness/scripts/lib/owner-decisions.js show runtime-waiver -- runtime-waiver <abs spec.md> --acs <n,m> --approved-by "<el dev>"`. Si
+       imprime un cuadro, mostralo tal cual y, con el click, corré una sola vez el comando que dice; si no, el de siempre.
     3. **Desde su terminal**, si el dev prefiere: `node <skill>/scripts/marker.js runtime-waiver <abs spec.md> --terminal`
        (pide confirmación criterio por criterio; en Windows abre una ventana para firmar).
 
