@@ -339,12 +339,14 @@ function isHarnessScript(quoted, rel, tree) {
 
 /**
  * Volver a una versión que registra un gancho del arnés con un filtro más angosto que el de hoy (un pedido que le sumó una
- * herramienta): se saca el gancho de ese renglón antes del aplicador de esa versión, que lo vuelve a poner con su filtro.
- * El aplicador mueve un gancho hacia un filtro más amplio, nunca hacia uno más angosto: sin esto, el de destino lo suma con
- * su filtro y deja el de hoy, y el gancho corre dos veces. Sólo toca un gancho del arnés que la lista de destino registra
- * para ese mismo evento, cuando el filtro de hoy contiene entero uno de los de destino y es más amplio; sólo ese gancho, y
- * el resto del renglón queda. Un gancho de la persona o de otra herramienta no se toca, ni la entrada única de los frenos
- * de consola. Sin poder leer la lista de destino o la configuración, no cambia nada y la vuelta sigue como antes.
+ * herramienta): antes del aplicador de esa versión, el gancho se mueve, tal cual, a un renglón con el filtro de destino
+ * (el que ya hay con ese filtro, o uno nuevo en el lugar del de hoy). El aplicador mueve un gancho hacia un filtro más
+ * amplio, nunca hacia uno más angosto: sin esto, el de destino lo suma con su filtro y deja el de hoy, y el gancho corre
+ * dos veces. Se mueve y no se saca: si el aplicador de destino no corre o no lo registra (un perfil que no lee, una
+ * falla), el freno sigue registrado. Sólo toca un gancho del arnés que la lista de destino registra para ese mismo
+ * evento, cuando el filtro de hoy contiene entero uno de los de destino y es más amplio; sólo su filtro, y el resto del
+ * renglón queda. Un gancho de la persona o de otra herramienta no se toca, ni la entrada única de los frenos de consola.
+ * Sin poder leer la lista de destino o la configuración, no cambia nada y la vuelta sigue como antes.
  */
 function narrowWidenedMatchers(home, tree, say) {
   if (!tree) return;
@@ -357,13 +359,14 @@ function narrowWidenedMatchers(home, tree, say) {
   if (!isObject(s) || !isObject(s.hooks)) return;
   // cada gancho de la lista de destino: su evento, su guion (relativo al árbol) y su filtro
   const rows = list.hooks.filter((h) => isObject(h) && typeof h.spec === 'string' && typeof h.event === 'string' && matcherSet(h.matcher).length)
-    .map((h) => ({ event: h.event, rel: h.spec.startsWith('@tcg:') ? `scripts/hooks/${h.spec.slice(5)}` : `skills/${h.spec}`, want: matcherSet(h.matcher) }));
+    .map((h) => ({ event: h.event, rel: h.spec.startsWith('@tcg:') ? `scripts/hooks/${h.spec.slice(5)}` : `skills/${h.spec}`, want: matcherSet(h.matcher), matcher: h.matcher }));
   const names = new Set();
   let n = 0;
   for (const [event, bucket] of Object.entries(s.hooks)) {
     if (!Array.isArray(bucket)) continue;
     const ofEvent = rows.filter((r) => r.event === event);
     if (!ofEvent.length) continue;
+    const moves = [];
     for (const entry of bucket) {
       if (!isObject(entry) || !Array.isArray(entry.hooks)) continue;
       const have = matcherSet(entry.matcher);
@@ -376,11 +379,21 @@ function narrowWidenedMatchers(home, tree, say) {
         if (!own.length) return true;
         // con un filtro que la versión de destino ya usa, queda como está
         if (own.some((r) => r.want.length === have.length && r.want.every((x) => have.includes(x)))) return true;
-        if (!own.some((r) => r.want.length < have.length && r.want.every((x) => have.includes(x)))) return true;
+        const to = own.find((r) => r.want.length < have.length && r.want.every((x) => have.includes(x)));
+        if (!to) return true;
+        moves.push({ from: entry, to, hk });
         n += 1;
-        names.add(path.basename(own[0].rel));
+        names.add(path.basename(to.rel));
         return false;
       });
+    }
+    // cada gancho, a un renglón con el filtro de destino: el que ya está (sin repetir el mismo comando) o uno nuevo justo
+    // después del de hoy, que si quedó vacío se va y el nuevo ocupa su lugar
+    for (const m of moves) {
+      const there = bucket.find((e) => isObject(e) && Array.isArray(e.hooks) && matcherSet(e.matcher).length === m.to.want.length
+        && m.to.want.every((x) => matcherSet(e.matcher).includes(x)));
+      if (there) { if (!there.hooks.some((x) => isObject(x) && x.command === m.hk.command)) there.hooks.push(m.hk); continue; }
+      bucket.splice(bucket.indexOf(m.from) + 1, 0, { matcher: m.to.matcher, hooks: [m.hk] });
     }
   }
   if (!n) return;
@@ -389,7 +402,7 @@ function narrowWidenedMatchers(home, tree, say) {
   }
   try {
     writeBytesAtomic(file, Buffer.from(`${JSON.stringify(s, null, 2)}\n`));
-    say(`saqué ${[...names].join(', ')} del filtro más amplio de la versión nueva: esta versión lo registra con el suyo`);
+    say(`pasé ${[...names].join(', ')} al filtro de esta versión: la nueva lo registraba con uno más amplio`);
   } catch (e) { say(`no pude devolver ${[...names].join(', ')} al filtro de esta versión (${e.message}): puede quedar registrado dos veces hasta la próxima actualización`); }
 }
 

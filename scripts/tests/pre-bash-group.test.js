@@ -534,10 +534,20 @@ test('T15 Rollback_NarrowsWidenedMatcher_OnlyHarnessHooks', (t) => {
   const said = [];
   RB.narrowWidenedMatchers(C.home, target, (l) => said.push(l));
   const after = leer(C).hooks.PreToolUse;
-  assert.deepStrictEqual(after[0], { matcher: WIDE, hooks: [{ type: 'command', command: personal }, { type: 'command', command: notInList }] },
-    'sale sólo el gancho del arnés; el de la persona (otra carpeta) y uno que la lista de destino no nombra quedan');
-  assert.strictEqual(after.length, 2, 'el renglón de Edit|Write|MultiEdit, más amplio que Edit|Write, queda vacío y se va');
-  assert.strictEqual(after[1].matcher, 'Bash', 'un filtro que no contiene entero el de destino no se toca');
+  assert.deepStrictEqual(after, [
+    { matcher: WIDE, hooks: [{ type: 'command', command: personal }, { type: 'command', command: notInList }] },
+    { matcher: NARROW, hooks: [{ type: 'command', command: guard }] },
+    { matcher: 'Edit|Write', hooks: [{ type: 'command', command: guard }] },
+    { matcher: 'Bash', hooks: [{ type: 'command', command: guard }] },
+  ], 'el gancho del arnés pasa, tal cual, al filtro de destino, en el lugar del de hoy; el de la persona (otra carpeta), uno '
+    + 'que la lista de destino no nombra y un filtro que no contiene entero el de destino quedan');
+  // sin el aplicador de destino el freno sigue registrado: se movió, no se sacó. Si ya hay un renglón con ese filtro, va ahí
+  fs.writeFileSync(C.settings, JSON.stringify({ hooks: { PreToolUse: [
+    { matcher: WIDE, hooks: [{ type: 'command', command: guard }] },
+    { matcher: 'SendMessage|AskUserQuestion', hooks: [{ type: 'command', command: 'echo "otro"' }] },
+  ] } }));
+  RB.narrowWidenedMatchers(C.home, target, () => {});
+  assert.deepStrictEqual(leer(C).hooks.PreToolUse, [{ matcher: 'SendMessage|AskUserQuestion', hooks: [{ type: 'command', command: 'echo "otro"' }, { type: 'command', command: guard }] }]);
   assert.match(said.join('\n'), /background-question-guard\.js/);
   // con el filtro que el destino ya usa, nada cambia
   fs.writeFileSync(C.settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'SendMessage|AskUserQuestion', hooks: [{ type: 'command', command: guard }] }] } }));
