@@ -26,6 +26,50 @@ const { shellPath } = require('./lib/shell-path.js');
 const { systemBash } = require('./lib/real-shell.js');
 const owDelArnes = require('../lib/owner-window.js');
 
+// --- medición de una vez (rama -medir, no se mergea): la lectura del click con save-brake corriendo al lado ---
+// save-brake corta árboles de procesos con taskkill. Esta prueba la lanza al lado y lee el click una tras otra mientras
+// corre (tope de 20 min). Cada prueba sale roja a propósito con un renglón: el registro de la CI muestra pocos.
+{
+  const { spawn } = require('child_process');
+  const { performance } = require('perf_hooks');
+  const contar = (img) => { try { return (execFileSync('tasklist', ['/fo', 'csv', '/nh', '/fi', `IMAGENAME eq ${img}`], { encoding: 'utf8', timeout: 5000, windowsHide: true }).match(/^"/gm) || []).length; } catch (e) { return `x(${e.code || e.message})`; } };
+  // los números de proceso de un programa, por tasklist (no usa el servicio de consultas de Windows)
+  const pidsDe = (img) => { try { return [...execFileSync('tasklist', ['/fo', 'csv', '/nh', '/fi', `IMAGENAME eq ${img}`], { encoding: 'utf8', timeout: 5000, windowsHide: true }).matchAll(/^"[^"]*","(\d+)"/gm)].map((m) => m[1]).join('/') || '-'; } catch (e) { return `x(${e.code || e.message})`; } };
+  const medidas = [];
+  const colgadas = [];
+  let resumenVecina = '';
+  const EN_WINDOWS = process.platform === 'win32';
+  test('V0 Windows_LecturaDelClick_ConSaveBrakeAlLado', { skip: !EN_WINDOWS && 'sólo en Windows' }, async () => {
+    const salida = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vecina-')), 'save-brake.log');
+    const fd = fs.openSync(salida, 'w');
+    const vecina = spawn(process.execPath, ['--test', path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'save-brake.test.js')], { stdio: ['ignore', fd, fd], windowsHide: true });
+    let viva = true;
+    vecina.on('exit', () => { viva = false; });
+    // mide el reloj: cuánto espera quien lee, tiempo de pared
+    const fin = performance.now() + 1200000;
+    while (viva && performance.now() < fin) {
+      let r = null;
+      const espia = (cmd, args, o) => { r = spawnSync(cmd, args, o); return r; };
+      const wmiAntes = pidsDe('WmiPrvSE.exe');
+      const t0 = performance.now();
+      const leido = owDelArnes.leerCercanosWindows({ pid: process.pid, herramientas: true, spawnSync: espia });
+      const ms = Math.round(performance.now() - t0);
+      medidas.push(ms);
+      if (!leido) colgadas.push(`${new Date().toISOString().slice(11, 19)} ${ms} ms status=${r && r.status} error=${r && r.error && r.error.code} ps=${contar('powershell.exe')} wmi antes=${wmiAntes} después=${pidsDe('WmiPrvSE.exe')} taskkill=${contar('taskkill.exe')} stderr=${String((r && r.stderr) || '').replace(/\s+/g, ' ').slice(0, 200)}`);
+      await new Promise((ok) => setImmediate(ok));
+    }
+    try { vecina.kill(); } catch (_) { /* ya terminó */ }
+    fs.closeSync(fd);
+    const texto = fs.readFileSync(salida, 'utf8');
+    resumenVecina = `save-brake: ${(texto.match(/^ℹ (tests|pass|fail) \d+/gm) || []).join(' · ')} · ${viva ? 'cortada al tope' : 'terminó'}`;
+    const o = [...medidas].sort((a, b) => a - b);
+    assert.fail(`lecturas ${o.length} · med ${o[Math.floor(o.length / 2)]} · p95 ${o[Math.floor(o.length * 0.95)]} · máx ${o[o.length - 1]} ms · sin leer ${colgadas.length} · ${resumenVecina}`);
+  });
+  for (let k = 0; k < 4; k++) {
+    test(`V${k + 1} Windows_LecturaColgada_${k + 1}`, { skip: !EN_WINDOWS && 'sólo en Windows' }, () => { assert.fail(colgadas[k] || 'ninguna'); });
+  }
+}
+
 // Los árboles de procesos de estas pruebas tienen la forma de Mac: la ventana los juzga con las reglas de Mac en
 // cualquier máquina. Sin la plataforma usa la de la máquina, y en Windows leía estos árboles con las reglas de Windows.
 // La llamada que dice su plataforma (las de Windows, más abajo) o que no trae árbol (lee el de la máquina) va tal cual.
