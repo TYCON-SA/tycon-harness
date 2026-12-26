@@ -307,8 +307,8 @@ test('Exporter_ReplaceShortcut_SameResultInEveryCase', () => {
 });
 
 // En el arnés del equipo, las guías privadas protegidas por su nombre de archivo (export.js y los
-// «out» de la lista blanca) están cubiertas por su archivo, no por un reemplazo. En la copia pública no están.
-test('T64 PreC1_ExporterExplainBeforeAfter — las guías privadas reales, cada una cubierta por su archivo', { skip: !fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && 'copia pública: sin las guías privadas ni la configuración' }, () => {
+// «out» de la lista blanca) están cubiertas por su archivo. En la copia pública no están.
+test('T64 PreC1_ExporterExplainBeforeAfter — las guías privadas reales, cada una cubierta por su archivo', { skip: !['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(RAIZ, f))) && 'copia pública: sin las guías privadas ni la configuración' }, () => {
   const r = spawnSync(process.execPath, [EXPORTAR, '--explain', '--json', '--harness', 'HEAD', '--agent-skills', 'HEAD'], { cwd: RAIZ, encoding: 'utf8',
     env: { ...sinGit(process.env), TYCON_GUIDES_DIR: RAIZ } });
   assert.strictEqual(r.status, 0, r.stderr);
@@ -320,7 +320,6 @@ test('T64 PreC1_ExporterExplainBeforeAfter — las guías privadas reales, cada 
   assert.ok(porNombre.length >= 3, `las tres guías privadas por nombre de archivo (hay ${porNombre.length})`);
   for (const x of porNombre) {
     assert.ok(x.archivos >= 1, `${x.origen} ${x.glob}: cubierta por su archivo real`);
-    assert.strictEqual(x.reemplazos, 0, `${x.glob}: no por un reemplazo`);
   }
 });
 

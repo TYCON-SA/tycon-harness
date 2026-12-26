@@ -445,8 +445,16 @@ function validateTree({ packsDir, agentsDir, nucleo = [], banderas = BANDERAS } 
 }
 
 // ── `packs:` del repo (.tycon/advisors.yaml) ───────────────────────────────────────────────────
-/** El nombre de un paquete declarado, tal como está escrito. */
-const nombreActual = (nombre) => nombre;
+/** Un paquete que el repo declara y no está instalado frena, nombrando la carpeta donde se buscó. `instalados`: los nombres. */
+function exigirInstalados({ declarados, instalados, dir, archivo }) {
+  const faltan = (declarados || []).filter((n) => !instalados.includes(n));
+  if (!faltan.length) return;
+  const nombres = instalados.join(', ') || 'ninguno';
+  throw new PackError(faltan.map((n) => ({
+    archivo, revisor: null,
+    motivo: `el repo declara el paquete «${n}» en \`packs:\` y no está instalado en ${dir} (instalados: ${nombres})`,
+  })));
+}
 
 /** Una clave `packs:` que no es una lista (nula, `~`, sin ítems). El que la lee decide cómo avisar. */
 class PacksDeclaradosError extends Error {
@@ -629,14 +637,7 @@ function paquetesActivos({ repo, instalados, packsDir } = {}) {
   }
   if (declarados !== null && !declarados.length) return [];   // `packs: []`: ninguno, a propósito
   const dir = packsDir || dirPaquetes();
-  const nombres = instalados.map((p) => p.nombre).join(', ') || 'ninguno';
-  const faltan = (declarados || []).filter((n) => !instalados.some((p) => p.nombre === n));
-  if (faltan.length) {
-    throw new PackError(faltan.map((n) => ({
-      archivo, revisor: null,
-      motivo: `el repo declara el paquete «${n}» en \`packs:\` y no está instalado en ${dir} (instalados: ${nombres})`,
-    })));
-  }
+  exigirInstalados({ declarados, instalados: instalados.map((p) => p.nombre), dir, archivo });
   const org = activosDeLaOrganizacion({ instalados, dir });
   if (declarados === null) return org;
   // el repo achica lo que activa la organización y nunca suma
@@ -769,6 +770,6 @@ module.exports = {
   raizAgentSkills, dirPaquetes, dirAgentes,
   descubrir, nombresInstalados, cargarPaquetes, resetCache, BANDERAS, validateTree,
   validarManifiesto, validarCondicion, validarSuperficie,
-  paquetesDeclarados, declaracionDelRepo, paquetesActivos, activosDeLaOrganizacion, queHacerSiFalta, nombreActual, packsDefault, notaDePaquetes, textoDeDefault,
+  paquetesDeclarados, declaracionDelRepo, paquetesActivos, activosDeLaOrganizacion, queHacerSiFalta, exigirInstalados, packsDefault, notaDePaquetes, textoDeDefault,
   evaluarCondicion, rendirPrompt, hermanosResueltos, textoDeHermanos,
 };

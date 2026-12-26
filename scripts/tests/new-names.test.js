@@ -778,10 +778,9 @@ test('NewNames_Adversarial_SuiteEntryStartsShipping_Blocks', () => {
   assert.match(r.out, /scripts\/tests\/suites\.json:\d+ [^\n]*AcmeCorp/);
 });
 
-// Una suite que la base deja fuera y que el cambio renombra sigue tapada con su nombre nuevo — es
-// el mismo archivo. Sólo si el mapa de renombres lo declara y el archivo se mudó de verdad (sin esto, renombrar una
-// prueba con datos que no salen frenaría el PR entero sin orden de commits que pasara).
-function suiteHiddenThenRenamed({ withMap = true, mapOld = 'scripts/tests/before-lab.test.sh', mapText = null } = {}) {
+// Una suite que la base deja fuera y que el cambio renombra es un archivo nuevo: la excepción con el nombre nuevo es de
+// este mismo commit, y va aparte.
+test('NewNames_HiddenSuiteRenamed_Blocks', () => {
   const l = lab();
   const list = clone(LIST);
   list.suitesOutside = [{ root: 'arnes', path: 'tests/before-lab.test.sh', reason: 'prueba: sus datos no salen' }];
@@ -798,41 +797,15 @@ function suiteHiddenThenRenamed({ withMap = true, mapOld = 'scripts/tests/before
   stage(l.arnes, {
     'scripts/tests/suites.json': suites('tests/after-lab.test.sh'),
     'scripts/publishing/allowlist.json': after,
-    ...(withMap ? { 'scripts/lib/renames.json': mapText !== null ? mapText : { entries: [{ kind: 'file', old: mapOld, new: 'scripts/tests/after-lab.test.sh', batch: 'C2', callers: ['same-repo'] }] } } : {}),
   });
-  return brake(l);
-}
-
-test('NewNames_HiddenSuiteRenamed_StaysHidden_Passes', () => {
-  const r = suiteHiddenThenRenamed();
-  assert.strictEqual(r.code, 0, r.out);
-});
-
-test('NewNames_HiddenSuiteRenamed_WithoutTheMap_Blocks', () => {
-  // sin la entrada del mapa, la excepción con el nombre nuevo es una excepción de este mismo commit
-  const r = suiteHiddenThenRenamed({ withMap: false });
+  const r = brake(l);
   assert.strictEqual(r.code, 1, r.out);
   assert.match(r.out, /scripts\/tests\/after-lab\.test\.sh:\d+[^\n]*AcmeCorp/);
 });
 
-test('NewNames_HiddenSuiteRenamed_BrokenMap_BlocksAndSaysWhy', () => {
-  // un mapa que no se deja leer no tapa nada (el freno queda más estricto) y lo DICE: sin el aviso, quien renombra ve
-  // «excepción nueva» sin pista de que la causa es el mapa
-  const r = suiteHiddenThenRenamed({ mapText: '{ roto' });
-  // frena: 1 (la excepción cuenta como nueva) o 2 (el exportador tampoco puede leer el mapa: «no pude mirar») — nunca 0
-  assert.ok(r.code === 1 || r.code === 2, `un mapa roto nunca deja pasar (exit ${r.code})\n${r.out}`);
-  assert.match(r.out, /renames\.json del después no es JSON válido/);
-});
-
-test('NewNames_HiddenSuiteRenamed_MapNamesAnotherFile_Blocks', () => {
-  // un mapa que nombra un viejo que la base no tenía no tapa nada: la mudanza tiene que ser de verdad
-  const r = suiteHiddenThenRenamed({ mapOld: 'scripts/tests/never-existed.test.sh' });
-  assert.strictEqual(r.code, 1, r.out);
-});
-
 // Lo mismo con un caso del banco que la base deja fuera (`casesOutside`, rutas enteras
 // del arnés, sin el prefijo `scripts/` de las suites).
-function caseHiddenThenRenamed({ withMap = true, mapOld = 'scripts/controls-bench/cases/hooks/before-lab.json', mapText = null } = {}) {
+test('NewNames_HiddenCaseRenamed_Blocks', () => {
   const l = lab();
   const list = clone(LIST);
   list.casesOutside = [{ path: 'scripts/controls-bench/cases/hooks/before-lab.json', reason: 'prueba: sus datos no salen' }];
@@ -847,40 +820,14 @@ function caseHiddenThenRenamed({ withMap = true, mapOld = 'scripts/controls-benc
   after.casesOutside = [{ path: 'scripts/controls-bench/cases/hooks/after-lab.json', reason: 'prueba: sus datos no salen' }];
   stage(l.arnes, {
     'scripts/publishing/allowlist.json': after,
-    ...(withMap ? { 'scripts/lib/renames.json': mapText !== null ? mapText : { entries: [{ kind: 'file', old: mapOld, new: 'scripts/controls-bench/cases/hooks/after-lab.json', batch: 'C2', callers: ['same-repo'] }] } } : {}),
   });
-  return brake(l);
-}
-
-test('NewNames_HiddenCaseRenamed_StaysHidden_Passes', () => {
-  const r = caseHiddenThenRenamed();
-  assert.strictEqual(r.code, 0, r.out);
-});
-
-test('NewNames_HiddenCaseRenamed_WithoutTheMap_Blocks', () => {
-  // sin la entrada del mapa, la excepción con la ruta nueva es una excepción de este mismo commit
-  const r = caseHiddenThenRenamed({ withMap: false });
+  const r = brake(l);
   assert.strictEqual(r.code, 1, r.out);
   assert.match(r.out, /scripts\/controls-bench\/cases\/hooks\/after-lab\.json:\d+[^\n]*AcmeCorp/);
 });
 
-test('NewNames_HiddenCaseRenamed_BrokenMap_BlocksAndSaysWhy', () => {
-  // un mapa que no se deja leer no tapa nada y lo dice
-  const r = caseHiddenThenRenamed({ mapText: '{ roto' });
-  assert.ok(r.code === 1 || r.code === 2, `un mapa roto nunca deja pasar (exit ${r.code})\n${r.out}`);
-  assert.match(r.out, /renames\.json del después no es JSON válido/);
-});
-
-test('NewNames_HiddenCaseRenamed_MapNamesAnotherFile_Blocks', () => {
-  // un mapa que nombra un viejo que la base no tenía no tapa nada: la mudanza tiene que ser de verdad
-  const r = caseHiddenThenRenamed({ mapOld: 'scripts/controls-bench/cases/hooks/never-existed.json' });
-  assert.strictEqual(r.code, 1, r.out);
-});
-
-// Una guía que el núcleo deja afuera y que el cambio muda de carpeta, con su
-// `out` mudado en el mismo commit, sigue tapada con su ruta nueva — es el mismo archivo y la base ya lo tapaba. Sin esto,
-// mudar una guía privada frenaría el commit y el PR (el rango compara contra la base) sin orden de commits que pasara.
-function guideOutThenMoved({ withMap = true, outNew = 'guides/decisions/fuera.md', extra = {}, mapOld = 'guides/fuera.md' } = {}) {
+// Lo mismo con una guía que el núcleo deja afuera y que el cambio muda de carpeta con su `out`.
+test('NewNames_HiddenGuideMovedWithItsOut_Blocks', () => {
   const l = lab();
   const guide = '# Guía\nlo usa AcmeCorp\n';
   stage(l.arnes, { 'guides/fuera.md': guide });
@@ -888,45 +835,17 @@ function guideOutThenMoved({ withMap = true, outNew = 'guides/decisions/fuera.md
   git(l.arnes, ['rm', '-q', 'guides/fuera.md']);
   stage(l.arnes, { 'guides/decisions/fuera.md': guide });
   const after = clone(LIST);
-  after.packages.core.arnes.out[0] = { glob: outNew, reason: 'prueba: queda afuera' };
+  after.packages.core.arnes.out[0] = { glob: 'guides/decisions/fuera.md', reason: 'prueba: queda afuera' };
   stage(l.arnes, {
     'scripts/publishing/allowlist.json': after,
-    ...extra,
-    ...(withMap ? { 'scripts/lib/renames.json': { entries: [{ kind: 'file', old: mapOld, new: 'guides/decisions/fuera.md', batch: 'R5', callers: ['same-repo'] }] } } : {}),
   });
-  return brake(l);
-}
-
-test('NewNames_HiddenGuideMovedWithItsOut_StaysHidden_Passes', () => {
-  const r = guideOutThenMoved();
-  assert.strictEqual(r.code, 0, r.out);
-});
-
-test('NewNames_HiddenGuideMovedWithItsOut_WithoutTheMap_Blocks', () => {
-  // sin la entrada del mapa, el `out` con la ruta nueva es una excepción de este mismo commit
-  const r = guideOutThenMoved({ withMap: false });
+  const r = brake(l);
   assert.strictEqual(r.code, 1, r.out);
   assert.match(r.out, /guides\/decisions\/fuera\.md:\d+[^\n]*AcmeCorp/);
 });
 
-test('NewNames_HiddenGuideMoved_MapNamesAnotherFile_Blocks', () => {
-  // un mapa que nombra un viejo que la base no tenía no traslada nada: la mudanza tiene que ser de verdad. La ruta vieja
-  // puede seguir existiendo después (el reemplazo .md que deja la mudanza), así que eso no se exige
-  const r = guideOutThenMoved({ mapOld: 'guides/never-existed.md' });
-  assert.strictEqual(r.code, 1, r.out);
-  assert.match(r.out, /guides\/decisions\/fuera\.md:\d+[^\n]*AcmeCorp/);
-});
-
-test('NewNames_HiddenGuideMoved_OutWidenedToAnotherFile_Blocks', () => {
-  // el traslado tapa sólo el archivo mudado: un `out` que de paso tapa otro archivo nuevo con el nombre es excepción nueva
-  const r = guideOutThenMoved({ outNew: 'guides/decisions/*.md', extra: { 'guides/decisions/otra.md': '# Otra\nlo usa AcmeCorp\n' } });
-  assert.strictEqual(r.code, 1, r.out);
-  assert.match(r.out, /guides\/decisions\/otra\.md:\d+[^\n]*AcmeCorp/);
-  assert.doesNotMatch(r.out, /guides\/decisions\/fuera\.md:\d+/);
-});
-
-// la misma clase con el afuera privado de la tabla: la guía mudada con su glob privado sigue tapada
-function privateGuideThenMoved({ withMap = true, globNew = 'arnes/guides/decisions/privado.md', extra = {} } = {}) {
+// la misma clase con el afuera privado de la tabla
+test('NewNames_PrivateAfueraGuideMoved_Blocks', () => {
   const l = lab();
   const guide = '# Privado\nlo usa AcmeCorp\n';
   stage(l.arnes, { 'guides/privado.md': guide });
@@ -934,29 +853,11 @@ function privateGuideThenMoved({ withMap = true, globNew = 'arnes/guides/decisio
   git(l.arnes, ['rm', '-q', 'guides/privado.md']);
   stage(l.arnes, {
     'guides/decisions/privado.md': guide,
-    'scripts/publishing/replacements.json': { ...clone(TABLE), afuera: [{ glob: globNew, motivo: 'prueba: afuera privado' }] },
-    ...extra,
-    ...(withMap ? { 'scripts/lib/renames.json': { entries: [{ kind: 'file', old: 'guides/privado.md', new: 'guides/decisions/privado.md', batch: 'R5', callers: ['same-repo'] }] } } : {}),
+    'scripts/publishing/replacements.json': { ...clone(TABLE), afuera: [{ glob: 'arnes/guides/decisions/privado.md', motivo: 'prueba: afuera privado' }] },
   });
-  return brake(l);
-}
-
-test('NewNames_PrivateAfueraGuideMovedWithItsGlob_StaysHidden_Passes', () => {
-  const r = privateGuideThenMoved();
-  assert.strictEqual(r.code, 0, r.out);
-});
-
-test('NewNames_PrivateAfueraGuideMoved_WithoutTheMap_Blocks', () => {
-  const r = privateGuideThenMoved({ withMap: false });
+  const r = brake(l);
   assert.strictEqual(r.code, 1, r.out);
   assert.match(r.out, /guides\/decisions\/privado\.md:\d+[^\n]*AcmeCorp/);
-});
-
-test('NewNames_PrivateAfueraGuideMoved_WidenedToAnotherFile_Blocks', () => {
-  const r = privateGuideThenMoved({ globNew: 'arnes/guides/decisions/*.md', extra: { 'guides/decisions/otra.md': '# Otra\nlo usa AcmeCorp\n' } });
-  assert.strictEqual(r.code, 1, r.out);
-  assert.match(r.out, /guides\/decisions\/otra\.md:\d+[^\n]*AcmeCorp/);
-  assert.doesNotMatch(r.out, /guides\/decisions\/privado\.md:\d+/);
 });
 
 test('NewNames_Adversarial_NewHidingInTheSameCommit_Blocks', () => {
@@ -1131,279 +1032,8 @@ test('NewNames_BrokenBaseParity_AllProductsCountAndSaysSo', () => {
   assert.match(r.out, /product-parity\.json del antes no es JSON válido[\s\S]*todos sus productos cuentan como nuevos/, r.out);
 });
 
-// ── el paquete del núcleo cambia de nombre en la lista blanca ───────────────────────────────────────────────
-// En el commit del renombre la base nombra al núcleo con el nombre viejo y la punta con `core`: es el MISMO paquete. Si el
-// freno los viera como dos, `core` no tendría los «out» de la base y guides/fuera.md (que nombra a AcmeCorp) «empezaría
-// a salir». El viejo sale del mapa de renombres, nunca escrito acá; sin mapa (la copia pública) no hay nombre viejo.
-const OLD_CORE = (() => {
-  try {
-    const m = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'lib', 'renames.json'), 'utf8'));
-    const e = m.entries.find((x) => x && x.kind === 'value' && x.new === 'core' && x.where === 'scripts/publishing/export.js');
-    return e ? e.old : null;
-  } catch (_) {
-    return null;
-  }
-})();
-const renamedCore = (to) => {
-  const list = clone(LIST);
-  const packages = {};
-  for (const [k, v] of Object.entries(list.packages)) packages[k === 'core' ? to : k] = v;
-  return { ...list, packages };
-};
-
-test('NewNames_CorePackageRenamed_SamePackageNotNewShipping', { skip: OLD_CORE ? false : 'sin el mapa de renombres no hay nombre viejo' }, () => {
-  const l = lab();
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': renamedCore(OLD_CORE) });
-  commit(l.arnes, 'la lista blanca de antes del renombre');
-  const base = git(l.arnes, ['rev-parse', 'HEAD']);
-  // lo stageado: la punta vuelve a `core`
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': LIST });
-  let r = brake(l);
-  assert.strictEqual(r.code, 0, `el renombre del paquete no es «empezar a salir»\n${r.out}`);
-  assert.doesNotMatch(r.out, /guides\/fuera\.md/);
-  // lo mismo por --range, como lo mira el pull request
-  commit(l.arnes, 'el paquete se llama core');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 0, r.out);
-  // control: un nombre que el mapa NO declara sí es otro paquete, y lo que tapaba la base empieza a salir
-  const b2 = git(l.arnes, ['rev-parse', 'HEAD']);
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': renamedCore('otro') });
-  commit(l.arnes, 'un paquete nuevo, sin el afuera de antes');
-  r = brake(l, { args: ['--range', `${b2}...HEAD`] });
-  assert.strictEqual(r.code, 1, `el control tiene que frenar: si no, la prueba de arriba no prueba nada\n${r.out}`);
-  assert.match(r.out, /guides\/fuera\.md/);
-});
-
-// ── el exportador se muda antes que su carpeta ────────────────────────────────────────────
-// En el commit de la mudanza, la foto anterior trae el exportador en su ruta vieja, con sus `require` relativos a ella (el
-// detector, al lado suyo). Compilado en la ruta nueva no carga, y el commit de la mudanza —y todo --range que lo cruce—
-// saldría «no pude mirar». La ruta vieja sale del mapa, nunca escrita acá; sin mapa (la copia pública) no hay mudanza.
-const OLD_EXPORTER = (() => {
-  try {
-    const m = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'lib', 'renames.json'), 'utf8'));
-    const e = m.entries.find((x) => x && x.kind === 'file' && x.new === 'scripts/publishing/export.js');
-    return e ? e.old : null;
-  } catch (_) {
-    return null;
-  }
-})();
-
-test('NewNames_ExporterMoved_BeforeSnapshotLoadsFromItsOldPath', { skip: OLD_EXPORTER ? false : 'sin el mapa de renombres no hay ruta vieja' }, () => {
-  const l = lab();
-  const own = fs.readFileSync(path.join(RAIZ, 'scripts', 'publishing', 'export.js'), 'utf8');
-  // el exportador previo a la mudanza: el detector y el freno de castellano, en su misma carpeta. El
-  // actual también los pide al lado suyo (los tres viven en scripts/publishing/), así que es el mismo texto
-  const before = own;
-  assert.match(own, /require\('\.\/detector\.js'\)/, 'la prueba necesita los require relativos del exportador');
-  stage(l.arnes, { [OLD_EXPORTER]: before });
-  commit(l.arnes, 'el exportador en su ruta vieja');
-  const base = git(l.arnes, ['rev-parse', 'HEAD']);
-  fs.mkdirSync(path.join(l.arnes, 'scripts', 'publishing'), { recursive: true });
-  git(l.arnes, ['mv', OLD_EXPORTER, 'scripts/publishing/export.js']);
-  stage(l.arnes, { 'scripts/publishing/export.js': own });
-  let r = brake(l);
-  assert.strictEqual(r.code, 0, `la foto de antes se clasifica con su exportador, cargado desde su ruta vieja\n${r.out}`);
-  // compilado en la ruta nueva no carga y el freno cae, avisando, a la configuración del después: pasa igual, pero a ciegas
-  // (el aviso que no tiene que salir: «no se pudo clasificar con su propia configuración (el exportador de esa foto no carga…»)
-  assert.doesNotMatch(r.out, /no se pudo clasificar con su propia configuración|no pude mirar/, r.out);
-  // lo mismo por --range, como lo mira el pull request
-  commit(l.arnes, 'el exportador en su carpeta nueva');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 0, r.out);
-  assert.doesNotMatch(r.out, /no se pudo clasificar con su propia configuración|no pude mirar/, r.out);
-});
-
-// ── la configuración se muda, y la lista, la tabla y la de denegación cambian de nombre ──────────────────────────
-// En el pull request de la mudanza (y en su pre-commit, contra HEAD) la base tiene la configuración en su ruta vieja. El
-// freno lee primero la nueva y, si en esa foto no está, la vieja que dice el mapa: la entrada `file` del archivo, o la
-// `folder` de su carpeta. Sin eso, los permisos de la base cuentan como nuevos (frena sin salida) y el techo de la base
-// no se ve (sube callado). Las rutas viejas salen del mapa real, nunca escritas acá; sin mapa (la copia pública), no hay
-// mudanza que probar.
-const CONFIG_FILES = ['allowlist.json', 'denylist.json', 'replacements.json', 'names-ceiling.json'].map((f) => `scripts/publishing/${f}`);
-const OLD_CONFIG = (() => {
-  try {
-    const m = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'lib', 'renames.json'), 'utf8'));
-    const out = {};
-    for (const nu of CONFIG_FILES) {
-      const file = m.entries.find((x) => x && x.kind === 'file' && x.new === nu && typeof x.old === 'string');
-      const folder = m.entries.filter((x) => x && x.kind === 'folder' && typeof x.new === 'string' && typeof x.old === 'string' && nu.startsWith(`${x.new}/`))
-        .sort((a, b) => b.new.length - a.new.length)[0];
-      const old = file ? file.old : folder ? `${folder.old}/${nu.slice(folder.new.length + 1)}` : null;
-      if (!old || old === nu) return null;
-      out[nu] = old;
-    }
-    return out;
-  } catch (_) {
-    return null;
-  }
-})();
-const configToOldFolder = (l) => {
-  for (const [nu, old] of Object.entries(OLD_CONFIG)) {
-    fs.mkdirSync(path.dirname(path.join(l.arnes, old)), { recursive: true });
-    git(l.arnes, ['mv', nu, old]);
-  }
-  return commit(l.arnes, 'la configuración, todavía en su carpeta vieja');
-};
-const configToNewFolder = (l) => { for (const [nu, old] of Object.entries(OLD_CONFIG)) git(l.arnes, ['mv', old, nu]); };
-const PERMITTED = { 'guides/permitido.md': '# Permitido\n\nInitech\n' };   // lo que tapa el permiso que ya estaba en la base
-
-test('NewNames_BaseConfigUnderOldFolder_ReadsItViaTheMap', { skip: OLD_CONFIG ? false : 'sin el mapa de renombres no hay ruta vieja' }, () => {
-  const l = lab();
-  const base = configToOldFolder(l);
-  // la mudanza con un nombre que la base ya permitía: el permiso es de la base, leída por su ruta vieja
-  configToNewFolder(l);
-  stage(l.arnes, PERMITTED);
-  let r = brake(l);
-  assert.strictEqual(r.code, 0, `el permiso de la base no es una excepción nueva\n${r.out}`);
-  commit(l.arnes, 'la mudanza');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 0, `lo mismo por --range, como lo mira el pull request\n${r.out}`);
-  // y el techo de la base, también por su ruta vieja: subirlo en la mudanza sin un término nuevo frena
-  git(l.arnes, ['reset', '-q', '--hard', base]);
-  configToNewFolder(l);
-  const ceiling = clone(CEILING);
-  ceiling.core.content = 11;
-  stage(l.arnes, { 'scripts/publishing/names-ceiling.json': ceiling });
-  r = brake(l);
-  assert.strictEqual(r.code, 1, `el techo de la base se lee por su ruta vieja: subirlo frena\n${r.out}`);
-  assert.match(r.out, /core\.content[\s\S]*10[\s\S]*11/);
-  commit(l.arnes, 'la mudanza con el techo más alto');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 1, r.out);
-  assert.match(r.out, /core\.content/);
-});
-
-// Un rango cuya PUNTA es anterior a la mudanza (repetir un rango histórico con el código actual) tiene la
-// configuración en la carpeta vieja; lo tocado se reconoce por las dos rutas, si no el techo que sube pasa.
-test('NewNames_TipConfigUnderOldFolder_StillSeesTheCeiling', { skip: OLD_CONFIG ? false : 'sin el mapa de renombres no hay ruta vieja' }, () => {
-  const l = lab();
-  const base = configToOldFolder(l);
-  const ceiling = clone(CEILING);
-  ceiling.core.content = 11;
-  stage(l.arnes, { [OLD_CONFIG['scripts/publishing/names-ceiling.json']]: ceiling });
-  commit(l.arnes, 'el techo más alto, todavía en la carpeta vieja');
-  const r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 1, `subir el techo en la carpeta vieja frena igual\n${r.out}`);
-  assert.match(r.out, /core\.content[\s\S]*10[\s\S]*11/);
-});
-
-test('NewNames_BaseConfigUnderNewFolder_ReadsTheNewOne',{ skip: OLD_CONFIG ? false : 'sin el mapa de renombres no hay ruta vieja' }, () => {
-  const l = lab();
-  // una copia vieja y distinta que quedó en la base al lado de la nueva: manda la nueva (la vieja, sólo si la nueva falta)
-  const staleDenied = { ...clone(DENIED), permitidos: [] };
-  const staleCeiling = clone(CEILING);
-  staleCeiling.core.content = 99;
-  stage(l.arnes, { [OLD_CONFIG['scripts/publishing/denylist.json']]: staleDenied, [OLD_CONFIG['scripts/publishing/names-ceiling.json']]: staleCeiling });
-  const base = commit(l.arnes, 'copias viejas al lado de la configuración');
-  stage(l.arnes, PERMITTED);
-  let r = brake(l);
-  assert.strictEqual(r.code, 0, `el permiso está en la lista nueva de la base\n${r.out}`);
-  resetLab(l.arnes);
-  const ceiling = clone(CEILING);
-  ceiling.core.content = 11;
-  stage(l.arnes, { 'scripts/publishing/names-ceiling.json': ceiling });
-  r = brake(l);
-  assert.strictEqual(r.code, 1, `el techo de la base es el de la ruta nueva (10), no el de la copia vieja\n${r.out}`);
-  assert.match(r.out, /core\.content[\s\S]*10[\s\S]*11/);
-  commit(l.arnes, 'el techo más alto');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 1, r.out);
-});
-
-// ── las claves de la lista blanca y el registro de productos, en inglés ─────────────────────────────────────────
-// La base de un rango (o el HEAD del commit que las muda) trae la lista con las claves viejas y el registro de productos
-// por su nombre viejo. El freno lee las dos fotos con las claves actuales (`readKeysDeep`) y el registro por los dos
-// nombres; una lista con una clave vieja y su nueva con valores distintos es «no pude mirar». Las claves y la ruta viejas
-// salen del mapa real en tiempo de ejecución, nunca escritas acá; sin mapa (la copia pública) no hay nada que probar.
-const D1_MAP = (() => {
-  try {
-    const m = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'lib', 'renames.json'), 'utf8'));
-    const keys = new Map(m.entries.filter((x) => x && x.kind === 'key' && x.where === 'scripts/publishing/allowlist.json').map((x) => [x.new, x.old]));
-    const parity = m.entries.find((x) => x && x.kind === 'file' && x.new === 'scripts/ci/product-parity.json');
-    return keys.size && parity ? { keys, parityOld: parity.old } : null;
-  } catch (_) {
-    return null;
-  }
-})();
-/** La lista con las claves viejas (del mapa). */
-const withOldKeys = (v) => {
-  if (Array.isArray(v)) return v.map(withOldKeys);
-  if (!v || typeof v !== 'object') return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [D1_MAP.keys.get(k) || k, withOldKeys(x)]));
-};
-
-test('BatchD1_BaseListWithOldKeys_SameListNotNewShipping', { skip: D1_MAP ? false : 'sin el mapa de renombres no hay claves viejas' }, () => {
-  const l = lab();
-  const old = withOldKeys(LIST);
-  assert.ok(!('packages' in old) && Object.keys(old).length === Object.keys(LIST).length, 'la lista de laboratorio, con las claves viejas');
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': old });
-  const base = commit(l.arnes, 'la lista blanca con las claves de antes de la D1');
-  // lo stageado: la misma lista con las claves nuevas. Si la base no se leyera con las nuevas, sus «out» no taparían
-  // nada y guides/fuera.md (que nombra a AcmeCorp) «empezaría a salir» por una excepción de este commit
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': LIST });
-  let r = brake(l);
-  assert.strictEqual(r.code, 0, `renombrar las claves no es «empezar a salir»\n${r.out}`);
-  assert.doesNotMatch(r.out, /guides\/fuera\.md|no se pudo clasificar|no pude mirar/, r.out);
-  // lo mismo por --range, como lo mira el pull request
-  commit(l.arnes, 'las claves en inglés');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 0, r.out);
-  assert.doesNotMatch(r.out, /guides\/fuera\.md|no se pudo clasificar|no pude mirar/, r.out);
-  // control: el mismo rango frena si la punta además saca un «out» (la prueba de arriba no pasa por no mirar)
-  const tip = clone(LIST);
-  tip.packages.core.arnes.out = tip.packages.core.arnes.out.filter((x) => x.glob !== 'guides/fuera.md');
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': tip });
-  commit(l.arnes, 'la punta deja salir guides/fuera.md');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 1, r.out);
-  assert.match(r.out, /guides\/fuera\.md/);
-});
-
-// En el commit del cambio de nombres (y en su pull request) la base trae además SU exportador, que lee las claves de su época: el freno
-// se la devuelve con esas claves. El exportador de laboratorio de la base es el actual detrás de una puerta que exige las
-// claves viejas (como un exportador anterior al cambio de nombres): si le llegaran las nuevas, el antes caería callado a la configuración del
-// después («no se pudo clasificar con su propia configuración»).
-test('BatchD1_BaseExporterReadsOldKeys_GetsThemBack', { skip: D1_MAP ? false : 'sin el mapa de renombres no hay claves viejas' }, () => {
-  const l = lab();
-  const real = path.join(RAIZ, 'scripts', 'publishing', 'export.js');
-  const legacy = path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js');
-  const oldExporter = [
-    "'use strict';",
-    `const real = require(${JSON.stringify(real)});`,
-    `const ln = require(${JSON.stringify(legacy)});`,
-    "const W = 'scripts/publishing/allowlist.json';",
-    'const OLDS = new Set(ln.usableEntries(ln.loadMap()).filter((e) => e.kind === \'key\' && e.where === W).map((e) => e.old));',
-    'const gate = (l) => {',
-    "  if (!l || 'packages' in l || !Object.keys(l).some((k) => OLDS.has(k))) throw new Error('el exportador de laboratorio lee las claves de antes de la D1');",
-    '  return ln.readKeysDeep(l, W);',
-    '};',
-    'const conv = (ctx) => ({ ...ctx, lista: gate(ctx.lista) });',
-    'module.exports = { ...real, validarLista: (l, r) => real.validarLista(gate(l), r), whatShips: (ctx) => real.whatShips(conv(ctx)), primerNivel: (ctx, f) => real.primerNivel(conv(ctx), f) };',
-    '',
-  ].join('\n');
-  stage(l.arnes, { 'scripts/publishing/export.js': oldExporter, 'scripts/publishing/allowlist.json': withOldKeys(LIST) });
-  const base = commit(l.arnes, 'la base: su exportador y su lista, con las claves de antes de la D1');
-  // el después: sin exportador propio (usa el actual) y la lista con las claves nuevas
-  stage(l.arnes, { 'scripts/publishing/export.js': null, 'scripts/publishing/allowlist.json': LIST });
-  let r = brake(l);
-  assert.strictEqual(r.code, 0, r.out);
-  assert.doesNotMatch(r.out, /no se pudo clasificar con su propia configuración|no pude mirar/, r.out);
-  commit(l.arnes, 'las claves en inglés');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 0, r.out);
-  assert.doesNotMatch(r.out, /no se pudo clasificar con su propia configuración|no pude mirar/, r.out);
-  // control: la puerta de verdad cierra con las claves nuevas (si no, la prueba no prueba nada): la punta con ese
-  // exportador y la lista nueva no se deja clasificar
-  stage(l.arnes, { 'scripts/publishing/export.js': oldExporter });
-  commit(l.arnes, 'el exportador viejo con la lista nueva');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 2, r.out);
-  assert.match(r.out, /claves de antes de la D1/, r.out);
-});
-
-// Un archivo de `empty` que el commit renombra sigue
-// vaciándose con su nombre nuevo, pero las claves del después valen sólo si cada una es una de la base o su nombre nuevo
-// según el mapa. Cambiar la clave vaciada por otra de la misma cantidad es una excepción de este commit, como sin renombre.
+// Un archivo de `empty` que el commit renombra es un archivo nuevo: vaciarle claves es una excepción de este commit, como
+// sin renombre.
 function emptyRenamed(afterKeys) {
   const l = lab();
   git(l.arnes, ['mv', 'scripts/config.json', 'scripts/configuration.json']);
@@ -1412,7 +1042,6 @@ function emptyRenamed(afterKeys) {
   stage(l.arnes, {
     'scripts/configuration.json': '{\n  "maquina": "",\n  "hora": "AcmeCorp"\n}\n',
     'scripts/publishing/allowlist.json': list,
-    'scripts/lib/renames.json': { entries: [{ kind: 'file', old: 'scripts/config.json', new: 'scripts/configuration.json', batch: 'lab', callers: ['same-repo'] }] },
   });
   return brake(l);
 }
@@ -1437,113 +1066,6 @@ test('BatchD1 false-negative-classification-1 — renombrar un archivo de empty 
   assert.match(r.out, exception);
 });
 
-// La otra cara: un archivo de empty que se muda Y renombra su clave vaciada según el mapa (el examen lo hace)
-// sigue tapado. El archivo y la clave salen del mapa real en tiempo de ejecución (por la clave: escrito acá, el nombre del
-// archivo haría que las claves del laboratorio de esta prueba contaran como suyas en --stale-mentions).
-const EXAM = (() => {
-  try {
-    const m = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'lib', 'renames.json'), 'utf8'));
-    const key = m.entries.find((x) => x && x.kind === 'key' && x.new === 'designated_machine' && typeof x.where === 'string');
-    const file = key && m.entries.find((x) => x && x.kind === 'file' && x.new === key.where);
-    return file && key ? { oldPath: file.old, newPath: file.new, oldKey: key.old, newKey: key.new } : null;
-  } catch (_) {
-    return null;
-  }
-})();
-test('BatchD1_EmptyFileAndKeyRenamedByMap_StaysHidden', { skip: EXAM ? false : 'sin el mapa de renombres no hay clave vieja' }, () => {
-  const l = lab();
-  // la base vacía dos claves: la de la máquina (con su nombre viejo, que el mapa renombra) y «otra»
-  const base = clone(LIST);
-  base.empty = { ...base.empty, [EXAM.oldPath]: [EXAM.oldKey, 'otra'] };
-  stage(l.arnes, { [EXAM.oldPath]: { [EXAM.oldKey]: 'AcmeCorp-01', otra: '', tercera: '' }, 'scripts/publishing/allowlist.json': base });
-  commit(l.arnes, 'la máquina del examen, vaciada, con su nombre y su clave de antes');
-  const mapEntry = { kind: 'file', old: EXAM.oldPath, new: EXAM.newPath, batch: 'lab', callers: ['same-repo'] };
-  const moveTo = (keys, content) => {
-    git(l.arnes, ['mv', EXAM.oldPath, EXAM.newPath]);
-    const after = clone(LIST);
-    after.empty = { ...after.empty, [EXAM.newPath]: keys };
-    stage(l.arnes, { [EXAM.newPath]: content, 'scripts/publishing/allowlist.json': after, 'scripts/lib/renames.json': { entries: [mapEntry] } });
-    const r = brake(l);
-    resetLab(l.arnes);
-    return r;
-  };
-  const exception = /la excepción va en un commit aparte, y la decide una persona/;
-  // el renombre de verdad: la clave de la máquina con su nombre nuevo (del mapa) y «otra», que no cambia
-  let r = moveTo([EXAM.newKey, 'otra'], { [EXAM.newKey]: 'AcmeCorp-01', otra: '', tercera: '' });
-  assert.strictEqual(r.code, 0, `la clave vaciada con su nombre nuevo (del mapa) es la misma: no es una excepción\n${r.out}`);
-  // MENOS claves que la base, pero una que no es renombre de ninguna (comparar tamaños la dejaría pasar): excepción
-  const hidden = { [EXAM.newKey]: '', otra: '', tercera: 'AcmeCorp-02' };
-  r = moveTo(['tercera'], hidden);
-  assert.strictEqual(r.code, 1, `vaciar en el mismo commit una clave que no es renombre frena\n${r.out}`);
-  assert.match(r.out, exception);
-  // el mismo tamaño, cambiando una clave por otra que el mapa no declara: también
-  r = moveTo(['otra', 'tercera'], hidden);
-  assert.strictEqual(r.code, 1, r.out);
-  assert.match(r.out, exception);
-});
-
-test('BatchD1_BaseListWithBothKeysDistinct_Exit2', { skip: D1_MAP ? false : 'sin el mapa de renombres no hay claves viejas' }, () => {
-  const l = lab();
-  // una entrada de «out» con su motivo por los dos nombres, distintos: el freno no elige uno
-  const both = clone(LIST);
-  both.packages.core.arnes.out[0][D1_MAP.keys.get('reason')] = 'otro motivo, con la clave vieja';
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': both });
-  const base = commit(l.arnes, 'la lista con una clave vieja y su nueva, distintas (por otro camino)');
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': LIST });
-  let r = brake(l);
-  assert.strictEqual(r.code, 2, `dos valores para la misma clave es «no pude mirar»\n${r.out}`);
-  assert.match(r.out, new RegExp(`«reason»[^\\n]*«${D1_MAP.keys.get('reason')}»`), 'nombra las dos claves');
-  commit(l.arnes, 'la lista sana');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 2, r.out);
-  // con los dos valores iguales queda la nueva, y pasa
-  const same = clone(LIST);
-  same.packages.core.arnes.out[0][D1_MAP.keys.get('reason')] = same.packages.core.arnes.out[0].reason;
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': same });
-  const b2 = commit(l.arnes, 'la clave vieja con el mismo valor');
-  stage(l.arnes, { 'scripts/publishing/allowlist.json': LIST });
-  commit(l.arnes, 'sin la clave vieja');
-  r = brake(l, { args: ['--range', `${b2}...HEAD`] });
-  assert.strictEqual(r.code, 0, r.out);
-});
-
-test('BatchD1_BaseParityUnderOldName_ReadsItViaTheMap', { skip: D1_MAP ? false : 'sin el mapa de renombres no hay ruta vieja' }, () => {
-  const l = lab();
-  // la base tiene el registro por su nombre viejo, con un producto que la lista no ve (entró por otro camino)
-  const parity = { grupos: { g: [{ producto: 'AcmeCorp', ruta: 'AcmeCorp/x' }, { producto: 'Wonka', ruta: 'Wonka/x' }] } };
-  git(l.arnes, ['mv', 'scripts/ci/product-parity.json', D1_MAP.parityOld]);
-  stage(l.arnes, { [D1_MAP.parityOld]: parity });
-  const base = commit(l.arnes, 'el registro por su nombre viejo, con un producto sin término');
-  // la mudanza: el mismo registro con el nombre nuevo no trae productos nuevos
-  git(l.arnes, ['mv', D1_MAP.parityOld, 'scripts/ci/product-parity.json']);
-  let r = brake(l);
-  assert.strictEqual(r.code, 0, `el producto ya estaba en la base, leída por su nombre viejo\n${r.out}`);
-  commit(l.arnes, 'la mudanza del registro');
-  r = brake(l, { args: ['--range', `${base}...HEAD`] });
-  assert.strictEqual(r.code, 0, r.out);
-  // control: un producto nuevo en la mudanza sí frena
-  stage(l.arnes, { 'scripts/ci/product-parity.json': { grupos: { g: [...parity.grupos.g, { producto: 'Zorgon', ruta: 'Zorgon/x' }] } } });
-  r = brake(l);
-  assert.strictEqual(r.code, 1, r.out);
-  assert.match(r.out, /product-parity\.json: el producto «Zorgon»/);
-  assert.doesNotMatch(r.out, /«Wonka»/, 'el que ya estaba en la base no se reclama');
-});
-
-// ── T19 — el commit que estrena `inbox/` (el buzón de decisiones del equipo) no frena ──
-// La carpeta nueva de primer nivel la clasifica la exclusión fija `inbox/**` del exportador en el mismo commit: el freno
-// no la ve «sin clasificar», ni cuando el commit la crea ni cuando le mueve entera la carpeta de los instintos con
-// `git mv`. El nombre viejo de esa carpeta sale del mapa de renombres, nunca escrito acá (esta prueba también sale en
-// la copia); sin mapa —la copia pública— la mudanza no se prueba.
-const INBOX_OLD = (() => {
-  try {
-    const m = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'lib', 'renames.json'), 'utf8'));
-    const e = m.entries.find((x) => x && x.kind === 'folder' && x.new === 'inbox/instincts');
-    return e ? e.old : null;
-  } catch (_) {
-    return null;
-  }
-})();
-
 test('T19 R2_Inbox_ExporterGlobAndFirstLevel — el commit que estrena inbox/ no frena', () => {
   const l = lab();
   stage(l.arnes, {
@@ -1560,17 +1082,6 @@ test('T19 R2_Inbox_ExporterGlobAndFirstLevel — el commit que estrena inbox/ no
   r = brake(l);
   assert.strictEqual(r.code, 1, r.out);
   assert.match(r.out, /buzon-sin-clasificar/);
-});
-
-test('T19 R2_Inbox_ExporterGlobAndFirstLevel — la mudanza con git mv a inbox/instincts/ no frena', { skip: INBOX_OLD ? false : 'NO MEDIDO — copia pública sin el mapa' }, () => {
-  const l = lab();
-  write(l.arnes, { [`${INBOX_OLD}/README.md`]: '# Instintos\n', [`${INBOX_OLD}/archived/instinto-0.json`]: '{ "id": "instinto-0" }\n' });
-  git(l.arnes, ['add', '-A']); commit(l.arnes, 'la carpeta de antes');
-  fs.mkdirSync(path.join(l.arnes, 'inbox'), { recursive: true });
-  git(l.arnes, ['mv', INBOX_OLD, 'inbox/instincts']);
-  const r = brake(l);
-  assert.strictEqual(r.code, 0, `el git mv a inbox/ no frena\n${r.out}`);
-  assert.strictEqual(r.out, '');
 });
 
 // ── el repo unido: una fuente física y dos lógicas, partidas por ruta ───────────────────────────────────────────
@@ -1950,9 +1461,10 @@ test('Unified_BothHalvesInOneCommit_PackReclassifies_SkillsPartReports — lo qu
 // salida y los conteos del --json, nunca un texto encontrado. Los commits están anotados en
 // scripts/tests/fixtures/union-commits.json; en un clon que no trae esa historia (la copia pública, un clon recortado)
 // o que no es el del equipo, sale NO MEDIDA.
+const TEAM_CLONE = ['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(RAIZ, f)));
 test('Unified_RealUnionRange_PassesBothSources — T25: el rango del commit de la unión de verdad pasa con las dos fuentes', (t) => {
   const fixture = path.join(RAIZ, 'scripts', 'tests', 'fixtures', 'union-commits.json');
-  if (!fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) || !fs.existsSync(fixture)) { t.skip('NO MEDIDO: no es el clon del equipo (sin perfil o sin los commits de la unión anotados)'); return; }
+  if (!TEAM_CLONE || !fs.existsSync(fixture)) { t.skip('NO MEDIDO: no es el clon del equipo (sin perfil o sin los commits de la unión anotados)'); return; }
   const u = JSON.parse(fs.readFileSync(fixture, 'utf8'));
   const has = (sha) => spawnSync('git', ['-C', RAIZ, 'cat-file', '-e', `${sha}^{commit}`], { env: cleanEnv() }).status === 0;
   const need = [u.union, u.harness_resolved, u.skills_resolved, u.tips && u.tips.harness_main, u.tips && u.tips.skills_main];
@@ -1991,7 +1503,7 @@ test('Unified_RealUnionRange_PassesBothSources — T25: el rango del commit de l
 // tocara, la cuenta «igual» se conseguiría subiendo el techo. Compara sin imprimir el contenido (es privado).
 test('Unified_RealUnion_NamesCeilingUnchanged — T25: names-ceiling.json es el mismo del lado del arnés que en el repo unido', (t) => {
   const fixture = path.join(RAIZ, 'scripts', 'tests', 'fixtures', 'union-commits.json');
-  if (!fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) || !fs.existsSync(fixture)) { t.skip('NO MEDIDO: no es el clon del equipo (sin perfil o sin los commits de la unión anotados)'); return; }
+  if (!TEAM_CLONE || !fs.existsSync(fixture)) { t.skip('NO MEDIDO: no es el clon del equipo (sin perfil o sin los commits de la unión anotados)'); return; }
   const u = JSON.parse(fs.readFileSync(fixture, 'utf8'));
   const show = (sha) => spawnSync('git', ['-C', RAIZ, 'show', `${sha}:scripts/publishing/names-ceiling.json`], { encoding: 'utf8', env: cleanEnv() });
   const before = show(u.harness_side);
@@ -2647,17 +2159,6 @@ test(`${T79} — n · la forma se decide por lo que el árbol era: un commit no 
   assert.strictEqual(r.code, 2, r.out);
   assert.match(r.out, /no pude mirar[^\n]*allowlist\.json/, 'el camino de siempre');
   assert.ok(jsonl(stateFileOf(l, 'new-names.jsonl')).every((x) => x.form !== 'published'), 'no fue el modo de la forma publicada');
-  // …también si esa lista vive en su ruta de antes (la del mapa de renombres; sin mapa no hay ruta vieja)
-  const [legacy] = require(NEW_NAMES).legacyPathsOf(LIST_REL);
-  if (legacy) {
-    resetLab(l.pub);
-    fs.mkdirSync(path.dirname(path.join(l.pub, legacy)), { recursive: true });
-    git(l.pub, ['mv', LIST_REL, legacy]); commit(l.pub, 'la lista, en su ruta de antes');
-    stage(l.pub, guide);
-    r = pubBrake(l, { env: asTheHook(l.pub) });
-    assert.strictEqual(r.code, 2, `la lista en ${legacy}\n${r.out}`);
-    assert.match(r.out, /no pude mirar[^\n]*allowlist\.json/);
-  } else console.log('⏭ T79 n: NO MEDIDO — la ruta vieja de la lista (sin el mapa de renombres no hay ninguna)');
   // 4 · en un clon del público, la señal que el commit MUEVE a otra ruta y la «lista» que llega por un renombre no
   //     cambian nada: el árbol era la forma publicada y se mira con la lista de la máquina
   const p = publishedLab();

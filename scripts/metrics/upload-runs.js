@@ -924,7 +924,7 @@ function carpetaPreparada(destino, folder) {
 /**
  * Los otros dos lugares viejos de la casa de Claude Code que se retiran: la carpeta del mecanismo
  * (`.tycon-pipeline`) y la configuración vieja (`tycon.json`), con lo mismo que el nombre viejo del arnés: si está, de
- * qué tipo, si apunta al lugar nuevo y lo registrado con él. Lo lee `legacy-retire-check.js --home`. tycon-home.js se
+ * qué tipo, si apunta al lugar nuevo y lo registrado con él. tycon-home.js se
  * carga si está, como en stateDirOf: este archivo viaja suelto.
  */
 /**

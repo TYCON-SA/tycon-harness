@@ -96,7 +96,7 @@ Viven en el código (`EXCLUIDOS_SIEMPRE`), por repo y con su motivo, y **nunca s
 - Una exclusión fija que cae bajo un glob de «in» en uso **tiene que coincidir con algún archivo** del commit. Si no,
   sale 2 con «exclusión fija sin archivo: … — ¿se renombró?»: así un renombre no publica en
   silencio lo que antes quedaba afuera. Las de «clase» (lo privado de la publicación en agent-skills, que hoy no tiene
-  ninguno; el mapa de renombres, que el retiro borra; y las de nombre viejo) no piden archivo. Lo mismo vale para cada «out» de la lista y cada `afuera` privado que cae bajo un glob de «in»:
+  ninguno, y el mapa de renombres, que el retiro borra) no piden archivo. Lo mismo vale para cada «out» de la lista y cada `afuera` privado que cae bajo un glob de «in»:
   sin archivo, «afuera sin archivo: … — ¿se renombró?».
 - Un glob con `**` pegado a un nombre (`scripts/**.json`) es un 2: el detector lo lee como «cualquier cosa, cruzando
   carpetas» y la cuenta de qué exclusión cae bajo qué «in» no, así que dirían cosas distintas. Se escribe
@@ -115,7 +115,6 @@ Viven en el código (`EXCLUIDOS_SIEMPRE`), por repo y con su motivo, y **nunca s
 | arnes | `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ (de «clase»: el retiro lo borra) | el mapa de renombres a inglés: los nombres viejos no viajan |
 | agent-skills | `skills/projects/` _(del repo del equipo; no está en esta copia)_ `skills/infrastructure/` _(del repo del equipo; no está en esta copia)_ | skills de proyectos de clientes y de la infraestructura de la empresa |
 | agent-skills | `**/denylist*.json` `**/replacements*.json` (de «clase»: agent-skills hoy no tiene ninguno) | lo privado de la publicación, por si algún día aparece |
-| los dos | los archivos privados de la publicación con su nombre viejo (de «clase») | el exportador las arma en cada corrida desde el mapa de renombres, así que esta tabla no las enumera: nombrarlas sería escribir las rutas viejas en una guía que viaja |
 
 ## Transformaciones con nombre
 

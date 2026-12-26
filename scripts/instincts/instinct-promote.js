@@ -329,11 +329,6 @@ function main() {
   const cmd = args[0] || 'list';
   try {
     if (cmd === 'status') return status();
-    // Los descartados que quedaron en la carpeta de datos anterior pasan a inbox/instincts/descartados/
-    // antes de leerlos. La misma función que usa el observador; ver su comentario. Sólo corre en un árbol que trae su
-    // buzón: es el único caso en que un comando que lee crea algo.
-    require('./instinct-observer.js').migrarDescartadosViejos((m) => process.stderr.write(`[instinct-promote] ${m}\n`));
-
     // «no hay pendientes» o «no encontrado» no pueden decirse callando que un lugar entero quedó sin mirar: todo
     // comando que lee lo avisa primero (`status` lo imprime él mismo, arriba)
     if (['list', 'bulk-list', 'show', 'approve', 'reject'].includes(cmd)) for (const n of DIRS.readNotes()) avisar(n);

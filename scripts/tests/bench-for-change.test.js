@@ -142,7 +142,6 @@ const READERS = {
   'scripts/setup/harness/layer.js': 'archivos sueltos de scripts/tests/fixtures/ (disparan)',
   'scripts/setup/harness/managed.js': 'scripts/tests/fixtures/harness-managed-pieces.json (suelto: dispara)',
   'scripts/tools/monthly-prune.js': 'los nombres de prueba de scripts/tests/, para el informe del mes; no decide qué corre',
-  'scripts/tools/legacy-retire-check.js': 'scripts/tests/fixtures/legacy-home-names.json, con --home (suelto: dispara)',
   'scripts/tools/site-guide-captures.js': 'scripts/tests/lib/ (dispara)',
   'scripts/tools/unenforced-rules.js': 'los nombres de los archivos de scripts/tests/ y los identificadores de regla que citan, para el censo de reglas escritas; no decide qué corre',
   'scripts/tools/test-changed.js': 'scripts/tests/suites.json y scripts/tests/portable-suites.test.sh, para elegir y correr las suites de lo tocado (dispara)',

@@ -62,11 +62,13 @@ function deLosPaquetes(repo) {
     // como source-signals.js: con las banderas de las condiciones, que es como el pipeline valida los paquetes
     const instalados = packs.cargarPaquetes({ banderas: packs.BANDERAS });
     if (!instalados.length) return { paquetes: [] };
-    const org = packs.activosDeLaOrganizacion({ instalados, dir: packs.dirPaquetes() });
+    const dir = packs.dirPaquetes();
+    const org = packs.activosDeLaOrganizacion({ instalados, dir });
     // la lista `packs:` del repo, de lo commiteado: achicarla con un archivo sin commitear no apaga estos controles
     const txt = require('./config-source.js').textoParaFreno(repo);
     const declarados = txt ? packs.paquetesDeclarados(txt) : null;
-    const activos = declarados === null ? org : org.filter((p) => declarados.map((n) => packs.nombreActual(n)).includes(p.nombre));
+    packs.exigirInstalados({ declarados, instalados: instalados.map((p) => p.nombre), dir, archivo: '.tycon/advisors.yaml' });
+    const activos = declarados === null ? org : org.filter((p) => declarados.includes(p.nombre));
     return { paquetes: activos.map((p) => ({ nombre: p.nombre, checks: p.controlesDeCi || [] })) };
   } catch (e) {
     const detalle = Array.isArray(e && e.errores) && e.errores.length ? e.errores.map((x) => x.motivo).join('; ') : String((e && e.message) || e).split('\n')[0];

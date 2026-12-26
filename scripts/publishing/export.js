@@ -39,37 +39,8 @@ const publicCopy = new Proxy({}, { get: (_, k) => (publicCopyModule || (publicCo
 
 const RAIZ_PROPIA = path.resolve(__dirname, '..', '..');
 const FUENTES = Object.freeze(['arnes', 'agent-skills']);
-// Los paquetes se llaman en inglés (`core`, `clients`). El nombre viejo de cada uno lo sigue aceptando
-// `--package` (lo traduce el alias al entrar) y lo lee `paquetesConNombresNuevos` en una lista blanca de antes del
-// renombre. Los viejos salen del mapa de renombres, nunca escritos acá; sin mapa (la copia pública), no hay viejos.
-const MAPA_WHERE = 'scripts/publishing/export.js';
-function nombresViejosDePaquete() {
-  try {
-    const ln = require('../lib/legacy-names.js');
-    return ln.usableEntries(ln.loadMap()).filter((e) => e.kind === 'value' && e.where === MAPA_WHERE && e.option === 'package'
-      && typeof e.old === 'string' && typeof e.new === 'string');
-  } catch (_) {
-    return [];
-  }
-}
-// El privado acepta los dos nombres: la carpeta de su manifiesto en agent-skills (packs/<nombre>)
-// todavía tiene el viejo, y es por esa carpeta que se sabe qué revisores son suyos.
-const PAQUETES_PRIVADOS = Object.freeze(['clients', ...nombresViejosDePaquete().filter((e) => e.new === 'clients').map((e) => e.old)]);
-/** La lista blanca con los paquetes por su nombre nuevo: una de antes del renombre (la foto de antes del freno de nombres
- *  nuevos) nombra el mismo paquete con el viejo, y compararla con la de después tiene que ver UN paquete, no dos. Espera
- *  las claves actuales: una lista de otra versión del arnés pasa antes por `readKeysDeep`. */
-function paquetesConNombresNuevos(lista) {
-  if (!lista || typeof lista !== 'object' || !lista.packages || typeof lista.packages !== 'object') return lista;
-  const viejos = nombresViejosDePaquete().filter((e) => Object.prototype.hasOwnProperty.call(lista.packages, e.old)
-    && !Object.prototype.hasOwnProperty.call(lista.packages, e.new));
-  if (!viejos.length) return lista;
-  const paquetes = {};
-  for (const [k, v] of Object.entries(lista.packages)) {
-    const e = viejos.find((x) => x.old === k);
-    paquetes[e ? e.new : k] = v;
-  }
-  return { ...lista, packages: paquetes };
-}
+// Los paquetes: `core`, que es público, y los privados.
+const PAQUETES_PRIVADOS = Object.freeze(['clients']);
 // Las categorías de `denylist.json` (más las que declare la lista): una categoría inventada en la tabla es un error.
 const CATEGORIAS = Object.freeze(['cliente', 'persona', 'host-interno', 'maquina', 'interno']);
 const MARCAS = Object.freeze(['tycon', 'bizuit']);
@@ -106,56 +77,8 @@ const CATALOGO = 'guides/advisor-rules-catalog.md';
 const REGISTRO_DE_PARTES = 'scripts/tests/suite-parts.json';   // las suites partidas: ver la transformación suite-parts-json
 const LINEA_BASE = /^scripts\/controls-bench\/baseline\/[^/]+\.json$/;
 
-// Lo privado de la publicación con el nombre que tuvo antes de la mudanza: una clase por cada
-// nombre viejo del mapa, en las dos fuentes, así una foto de antes de la mudanza (la base de un freno con --range, un
-// --harness viejo) tampoco lo deja salir. Los viejos salen del mapa, nunca escritos acá; sin mapa (la copia pública) no
-// hay viejos, y tampoco archivos privados que proteger.
-const PRIVADOS = Object.freeze({
-  'scripts/publishing/denylist.json': 'la lista de denegación',
-  'scripts/publishing/replacements.json': 'la tabla de reemplazos',
-});
-function privadosConNombreViejo() {
-  try {
-    const ln = require('../lib/legacy-names.js');
-    const globs = [];
-    for (const e of ln.usableEntries(ln.loadMap())) {
-      if (e.kind !== 'file' || !Object.prototype.hasOwnProperty.call(PRIVADOS, e.new) || typeof e.old !== 'string') continue;
-      const raiz = path.posix.basename(e.old).replace(/\.json$/, '');
-      if (!raiz || raiz === path.posix.basename(e.new).replace(/\.json$/, '')) continue;
-      for (const fuente of FUENTES) {
-        globs.push({ fuente, glob: `**/${raiz}*.json`, motivo: `lo privado de la publicación: ${PRIVADOS[e.new]}, con su nombre de antes de la story 8.9`, clase: true });
-      }
-    }
-    return globs;
-  } catch (_) {
-    return [];
-  }
-}
-// El registro de productos (lo lee también el freno de nombres nuevos). Una foto de
-// antes de la mudanza (un --harness viejo, la base de un freno) lo tiene en su ruta vieja, que sale del mapa — nunca escrita acá.
+// El registro de productos (lo lee también el freno de nombres nuevos).
 const PARIDAD = 'scripts/ci/product-parity.json';
-/** Las rutas viejas (del mapa) de un archivo del arnés; sin mapa (la copia pública), ninguna. */
-function rutasViejasDe(ruta) {
-  try {
-    const ln = require('../lib/legacy-names.js');
-    return ln.usableEntries(ln.loadMap()).filter((e) => e.kind === 'file' && (e.repo || 'arnes') === 'arnes' && e.new === ruta
-      && typeof e.old === 'string' && e.old !== ruta).map((e) => e.old);
-  } catch (_) {
-    return [];
-  }
-}
-/** Una exclusión fija con el nombre que tuvo antes de la mudanza, como clase (no se le exige archivo): así una foto de
- *  antes de la mudanza tampoco lo deja salir. */
-function fijasConNombreViejo(fijas) {
-  return fijas.flatMap((x) => rutasViejasDe(x.glob).map((viejo) => ({ fuente: x.fuente, glob: viejo, motivo: `${x.motivo}, con su nombre de antes de la story 8.9`, clase: true })));
-}
-// La carpeta del nocturno de dependencias, con su ruta de antes de la mudanza. Esa ruta cae bajo un «in»
-// (`scripts/**`) y guarda la lista de repos del equipo: una foto de antes de la mudanza (un --harness viejo, la base de
-// un freno) la trae ahí, y sin una exclusión por esa ruta saldría en la copia. Queda como clase —sólo tiene reemplazos:
-// no se le exige archivo— hasta el retiro del mapa; la ruta vieja sale del mapa, nunca escrita acá.
-// Las otras carpetas movidas vivían en la raíz, fuera de todo «in»: una foto vieja las trae como entradas del primer
-// nivel sin clasificar y la exportación sale 2 sin escribir nada (no hace falta una clase para ellas).
-const NOCTURNO_DEPENDENCIAS = { fuente: 'arnes', glob: 'scripts/nightly/dependencies/**', motivo: 'la revisión nocturna de dependencias del equipo' };
 // La validación de cada pedido y sus plantillas son del repo privado, y ninguna ruta de `pipelines/` fuera de los modelos de operaciones viaja. Rutas exactas,
 // nunca un glob: lo que no está nombrado acá sigue bajo la exclusión fija.
 const VALIDACION_PUBLICA = Object.freeze([]);
@@ -168,21 +91,6 @@ const MODELOS_DE_OPERACIONES = 'pipelines/operations/**';
 const enSalvo = (x, ruta) => (x.salvo || []).some((s) => (s === MODELOS_DE_OPERACIONES ? coincide(s, ruta) : s === ruta));
 /** ¿La exclusión fija cubre ese archivo? Su glob, menos lo que nombra su `salvo`. */
 const cubreFija = (x, ruta) => coincide(x.glob, ruta) && !enSalvo(x, ruta);
-/** Las carpetas viejas (del mapa) de una carpeta del arnés; sin mapa (la copia pública), ninguna. */
-function carpetasViejasDe(carpeta) {
-  try {
-    const ln = require('../lib/legacy-names.js');
-    return ln.usableEntries(ln.loadMap()).filter((e) => e.kind === 'folder' && (e.repo || 'arnes') === 'arnes' && e.new === carpeta
-      && typeof e.old === 'string' && e.old && e.old !== carpeta).map((e) => e.old);
-  } catch (_) {
-    return [];
-  }
-}
-/** Una exclusión fija de carpeta (`<carpeta>/**`) con la ruta que tuvo antes de la mudanza, como clase. */
-function carpetasFijasConNombreViejo(fijas) {
-  return fijas.flatMap((x) => carpetasViejasDe(x.glob.replace(/\/\*\*$/, '')).map((vieja) => ({ fuente: x.fuente, glob: `${vieja}/**`, motivo: `${x.motivo}, con su nombre de antes de la story 8.9`, clase: true })));
-}
-
 // ── Exclusiones fijas: nunca salen, cubra lo que cubra «in» ──────────────────────────────────────────────────
 // Por fuente y con su motivo. Una `clase` protege una familia de archivos que hoy puede no tener ninguno (no se le
 // exige archivo); las demás, si caen bajo un glob de «in» en uso, TIENEN que coincidir con algún archivo del sha:
@@ -215,23 +123,18 @@ const EXCLUIDOS_SIEMPRE = Object.freeze([
   // `salvo` la validación y sus plantillas, que viven en el repo público (Azure sólo valida un pedido de GitHub si el
   // YAML está en ese repo) y viajan, así el detector y el freno de nombres de cada publicación las miran. La lista es cerrada y con nombre: un pipeline nuevo queda afuera solo.
   { fuente: 'arnes', glob: 'pipelines/**', motivo: 'los pipelines del equipo en Azure DevOps y la plantilla que trae sus repos', salvo: [...VALIDACION_PUBLICA, MODELOS_DE_OPERACIONES], motivoSalvo: 'los modelos de los pipelines de operaciones, que sólo existen en el repo público (la validación de cada pedido y sus plantillas son del repo privado desde la story 8.41)' },
-  // el ejecutable y sus dos .json viven acá; la exclusión sigue al archivo. La carpeta vieja (sólo reemplazos) queda
-  // excluida como clase, al final de esta lista: `carpetasFijasConNombreViejo`
   // el código de los dos nocturnos —dependencias y vigilante— es público.
   // Del equipo queda sólo la lista de sus repos, en el repo de mantenimiento: como clase (el público no la trae)
-  { fuente: 'arnes', glob: 'scripts/nightly/dependencies/repos.json', motivo: NOCTURNO_DEPENDENCIAS.motivo, clase: true },
+  { fuente: 'arnes', glob: 'scripts/nightly/dependencies/repos.json', motivo: 'la revisión nocturna de dependencias del equipo', clase: true },
   { fuente: 'arnes', glob: 'commands/tycon-vigilante.md', motivo: 'su sujeto (el vigilante) no viaja' },
   { fuente: 'arnes', glob: 'scripts/controls-bench/ultimo-*.json', motivo: 'resultados de las ejecuciones del equipo' },
   { fuente: 'arnes', glob: '**/denylist*.json', motivo: 'lo privado de la publicación: la lista de denegación' },
   { fuente: 'arnes', glob: '**/replacements*.json', motivo: 'lo privado de la publicación: la tabla de reemplazos' },
-  { fuente: 'arnes', glob: 'scripts/lib/renames.json', motivo: 'el mapa de renombres a inglés (story 8.9): los nombres viejos no viajan; sin él, legacy-names.* es paso directo', clase: true },
+  { fuente: 'arnes', glob: 'scripts/lib/renames.json', motivo: 'el mapa de renombres a inglés (story 8.9): los nombres viejos no viajan; sin él, legacy-names.js es paso directo', clase: true },
   { fuente: 'agent-skills', glob: 'skills/projects/**', motivo: 'las skills de los proyectos de clientes' },
   { fuente: 'agent-skills', glob: 'skills/infrastructure/**', motivo: 'la infraestructura de la empresa' },
   { fuente: 'agent-skills', glob: '**/denylist*.json', motivo: 'lo privado de la publicación: la lista de denegación', clase: true },
   { fuente: 'agent-skills', glob: '**/replacements*.json', motivo: 'lo privado de la publicación: la tabla de reemplazos', clase: true },
-  ...privadosConNombreViejo(),
-  ...fijasConNombreViejo([{ fuente: 'arnes', glob: PARIDAD, motivo: 'los productos de los clientes y dónde viven' }]),
-  ...carpetasFijasConNombreViejo([NOCTURNO_DEPENDENCIAS]),
 ]);
 
 // ── Transformaciones con nombre (las lista --explain; cada ajuste queda en el listado de la corrida) ─────────
@@ -247,8 +150,6 @@ const TRANSFORMACIONES = Object.freeze([
   { nombre: 'public-texts', que: 'allowlist.json → publicTexts: en el archivo declarado, el texto EXACTO del repo (puede ocupar varios renglones) pasa a su versión pública, las veces declaradas; si no aparece esas veces, sale 2. Para los textos de código que mandan a una integración del equipo que no viaja: los bloques internos sólo existen en los .md' },
   { nombre: 'sinteticos', que: 'allowlist.json → synthetic: el archivo de la copia es el sintético declarado; con «packages», en las exportaciones que incluyen alguno de ellos; sin él, cuando un «in» del paquete cubre el destino. Nunca pisa algo que ya sale (sale 2)' },
   { nombre: 'gitignore-publico', que: '.gitignore de cada repo: se quitan las líneas «!…» que vuelven a incluir algo de una exclusión fija; con --single-repo, además se ignora cada carpeta de primer nivel del repo fuente en la que la copia no trae ningún archivo (story 8.26); una que sólo difiere en mayúsculas de una que la copia trae, o con un salto de línea en el nombre, frena la copia' },
-  { nombre: 'nombres-viejos', que: 'scripts/lib/renames.json (story 8.9): el reemplazo de cada ruta vieja de archivo o carpeta no sale; y un archivo que sale no puede nombrar una ruta vieja (fuera de guides/maintaining/english-names.md)' },
-  { nombre: 'rutas-del-otro-repo', que: 'scripts/lib/renames.json (story 8.9, AC 19): la ruta vieja ya mudada que un repo nombra del OTRO se traduce al nombre nuevo (la copia sale de los dos repos juntos); la que un repo nombra de sí mismo frena la copia. Un reemplazo generado sin entrada en el mapa que algo que sale nombra sale 2 (story 8.7, AC 30)' },
   { nombre: 'traducciones-codex', que: 'adapters/codex/agents*/*.toml: se REGENERAN con build/generate.js desde los .md ya reemplazados (no se reemplazan); la que queda distinta de su blob va al listado' },
   { nombre: 'skill-rename', que: 'allowlist.json → skillRenames: la skill sale con otro nombre — su carpeta, el name: de su SKILL.md y el identificador en cada archivo de texto que sale —, salvo el NOTICE, el NOTICE.md y el LICENSE de su carpeta y, en el manifiesto de terceros, based_on y license_source (su why pasa al texto fijo de la regla)' },
   { nombre: 'public-third-party', que: `${MANIFIESTO_TERCEROS}: en third_party quedan sólo las «download» con licencia MIT o Apache-2.0 que usa algo que sale (directa o indirectamente) o que traen publish: true; own, derived y el resto, byte a byte` },
@@ -266,7 +167,6 @@ const COPY_CONTROLS = Object.freeze([
   { nombre: 'nombresPegados', que: 'un nombre de la lista de denegación pegado a otro identificador, que el borde de palabra deja pasar (en el texto y en las rutas)' },
   { nombre: 'compilacion', que: 'cada .js, .sh y .py de la copia compila' },
   { nombre: 'comandosColgados', que: 'un comando de una skill o de un comando del arnés que manda correr algo que no viaja' },
-  { nombre: 'nombresViejos', que: 'una ruta vieja del mapa de renombres que un archivo que sale nombra de su propio repo' },
   { nombre: 'links', que: 'un enlace relativo de Markdown (fuera de un cerco o de código en línea) a algo que no está en la copia' },
   { nombre: 'readmePaths', que: 'una ruta entre comillas invertidas del README.md o el INSTALL.md del arnés que empieza con una entrada de primer nivel de las fuentes (salvo .tycon/) y no está en la copia' },
   // su propia cuenta, sin la función de la marca
@@ -785,10 +685,6 @@ function cubre(glob, nombre, tipo) {
 }
 
 // ── Paquetes de revisores: se leen de packs/*/pack.json DEL SHA, no se escriben a mano ───────────────────────────
-// El SHA puede ser de antes del renombre (claves del manifiesto en castellano): se lee con `readKeysDeep`, con el
-// mismo where que el cargador del pipeline. Una vieja y su nueva con valores distintos es «no pude armar», nunca un
-// paquete sin revisores.
-const PACK_KEYS_WHERE = 'packs/pack.json';
 function revisoresDePaquete(ctx) {
   const ents = ctx.arboles['agent-skills'].filter((e) => e.tipo === 'blob' && /^packs\/[^/]+\/pack\.json$/.test(e.ruta));
   const blobs = leerObjetos(ctx.repos['agent-skills'], ents.map((e) => e.obj));
@@ -799,12 +695,6 @@ function revisoresDePaquete(ctx) {
       def = JSON.parse(blobs.get(e.obj).toString('utf8'));
     } catch (err) {
       throw new NoPudo(`el paquete agent-skills/${e.ruta} no es JSON válido (${err.message})`);
-    }
-    try {
-      // del árbol de un sha: es historia, no un uso del nombre viejo (no se anota)
-      def = require('../lib/legacy-names.js').readKeysDeep(def, PACK_KEYS_WHERE, { record: false });
-    } catch (err) {
-      throw new NoPudo(`el paquete agent-skills/${e.ruta}: ${err.message}`);
     }
     const agentes = new Set((Array.isArray(def.reviewers) ? def.reviewers : []).map((r) => r && r.agent).filter(Boolean));
     porPaquete.set(e.ruta.split('/')[1], agentes);
@@ -1163,7 +1053,7 @@ const packageList = (P) => (Array.isArray(P) ? P : String(P).split(','));
 
 /** Lo que comparten --explain y la exportación: configuraciones, repos, commits y árboles. */
 function prepararFuentes(ctx, args, cfg) {
-  ctx.lista = paquetesConNombresNuevos(leerJson(cfg.lista, 'la lista blanca'));   // la del disco: con las claves actuales
+  ctx.lista = leerJson(cfg.lista, 'la lista blanca');
   validarLista(ctx.lista, cfg.lista);
   ctx.denegados = cargarDenegados(cfg.denegados);
   ctx.tablaCruda = leerJson(cfg.reemplazos, 'la tabla de reemplazos');
@@ -1226,30 +1116,16 @@ function termHasPair(term, pares) {
 }
 
 /**
- * Cuántos archivos cubre cada exclusión (fija, «out» de la lista, «afuera» privado) en el sha, sin contar los
- * reemplazos que deja una mudanza: un reemplazo `.md` en la ruta vieja satisface el glob viejo mientras
- * la guía de verdad sale por su ruta nueva. `relevante` = cae bajo un glob de «in» (si no, sin archivo no deja salir
- * nada). Un «afuera» privado no muestra su glob (es privado): va por su posición. Lee el contenido sólo de lo que puede ser
- * un reemplazo (su extensión tiene forma de reemplazo), en un solo pedido a git por fuente.
+ * Cuántos archivos cubre cada exclusión (fija, «out» de la lista, «afuera» privado) en el sha. `relevante` = cae bajo un
+ * glob de «in» (si no, sin archivo no deja salir nada). Un «afuera» privado no muestra su glob (es privado): va por su
+ * posición.
  */
 function coberturaExclusiones(ctx) {
-  const legacy = require('../lib/legacy-names.js');
-  const hitsDe = new Map();
-  const hits = (f, glob) => {
-    const k = `${f}\0${glob}`;
-    if (!hitsDe.has(k)) hitsDe.set(k, ctx.arboles[f].filter((e) => e.tipo === 'blob' && coincide(glob, e.ruta)));
-    return hitsDe.get(k);
-  };
-  const esReemplazo = new Map();
+  const cubiertos = new Map();
   const cubre = (f, glob) => {
-    const h = hits(f, glob);
-    const leer = h.filter((e) => legacy.supportsShim(e.ruta) && !esReemplazo.has(`${f}\0${e.obj}`));
-    if (leer.length) {
-      const datos = leerObjetos(ctx.repos[f], leer.map((e) => e.obj));
-      for (const e of leer) esReemplazo.set(`${f}\0${e.obj}`, legacy.isShim(datos.get(e.obj).toString('utf8')));
-    }
-    const reemplazos = h.filter((e) => esReemplazo.get(`${f}\0${e.obj}`) === true).length;
-    return { archivos: h.length - reemplazos, reemplazos };
+    const k = `${f}\0${glob}`;
+    if (!cubiertos.has(k)) cubiertos.set(k, ctx.arboles[f].filter((e) => e.tipo === 'blob' && coincide(glob, e.ruta)).length);
+    return { archivos: cubiertos.get(k) };
   };
   const paquetes = Object.keys(ctx.lista.packages).filter((p) => !p.startsWith('__'));
   const entra = (P, f) => ((ctx.lista.packages[P] || {})[f] || { in: [] }).in;
@@ -1277,9 +1153,6 @@ function explicar(args, cfg) {
   const filas = FUENTES.flatMap((f) => primerNivel(ctx, f));
   const cobertura = coberturaExclusiones(ctx);
   const sinArchivo = cobertura.filter((x) => x.relevante && x.archivos === 0);
-  // sin el mapa de renombres (la copia pública, o un sha de antes del renombre) no hay rutas viejas
-  const hayMapa = ctx.arboles.arnes.some((e) => e.ruta === MAPA_RENOMBRES && e.tipo === 'blob');
-  const legacyMap = { path: MAPA_RENOMBRES, present: hayMapa, note: hayMapa ? 'las rutas viejas que un repo nombra del otro se reescriben con el mapa' : NO_MAP_NOTE };
   // lo que la copia lleva sin que salga de ninguna fuente
   const generados = (ctx.lista.generated || []).map((g) => ({ target: g.target, reason: g.reason }));
   // los sintéticos —lo que la copia lleva desde un papel, como los guiones de entrada—, con su origen
@@ -1295,7 +1168,6 @@ function explicar(args, cfg) {
       exclusionesSinArchivo: sinArchivo,
       transformaciones: TRANSFORMACIONES,
       controls: COPY_CONTROLS,
-      legacyMap,
       generated: generados,
       synthetic: synthetics,
     }, null, 2)}\n`);
@@ -1325,7 +1197,7 @@ function explicar(args, cfg) {
     l.push('', '🛑 Exclusiones que ya no cubren ningún archivo (la exportación sale 2 — ¿se movió el archivo sin su glob?)');
     for (const x of sinArchivo) {
       const cual = x.origen === 'afuera-privado' ? `afuera privado #${x.indice}` : `${x.origen}${x.paquete ? ` (${x.paquete})` : ''} ${x.glob}`;
-      l.push(`  ${x.fuente.padEnd(13)} ${cual}${x.reemplazos ? ' — sólo queda su reemplazo en la ruta vieja' : ''}`);
+      l.push(`  ${x.fuente.padEnd(13)} ${cual}`);
     }
   }
   l.push('', 'Transformaciones con nombre');
@@ -1338,7 +1210,6 @@ function explicar(args, cfg) {
   for (const x of synthetics) l.push(`  ${x.target.padEnd(34)} ← ${x.from}${x.packages ? ` (${x.packages.join(', ')})` : ''}`);
   l.push('', 'Controles de la copia (un hallazgo es exit 1; pathsNotInCopy, links, readmePaths, attributions, skillRenameLeft y handWrittenPublicUrl, sólo si la exportación incluye core)');
   for (const c of COPY_CONTROLS) l.push(`  ${c.nombre.padEnd(22)} ${c.que}`);
-  l.push('', `Mapa de renombres (${MAPA_RENOMBRES}): ${hayMapa ? 'presente — las rutas viejas que un repo nombra del otro se reescriben con él' : NO_MAP_NOTE}`);
   process.stdout.write(`${l.join('\n')}\n`);
   return 0;
 }
@@ -1387,193 +1258,6 @@ function splitHooks(copia, ajustes) {
  * − afuera privado − revisores de otro paquete − suites y casos fuera— y qué deja en «pendientes». No lee contenidos
  * salvo los manifiestos de los paquetes y los archivos que declaran pendientes. Lo usan el exportador y `whatShips`.
  */
-/**
- * Los nombres viejos del mapa de renombres a inglés, leído del árbol del arnés: las rutas viejas de
- * archivos y carpetas, por fuente. Sus reemplazos no viajan (la copia nace con los nombres nuevos) y ningún archivo que
- * sale puede nombrarlas. Sin mapa, nada. Un mapa que no se deja leer no es «sin nombres viejos»: no hay copia.
- */
-const MAPA_RENOMBRES = 'scripts/lib/renames.json';
-const NO_MAP_NOTE = 'sin mapa: no hay rutas viejas que reescribir';
-function nombresViejos(ctx) {
-  if (ctx.nombresViejos) return ctx.nombresViejos;
-  // `todas`: cada ruta vieja de archivo o carpeta que el mapa nombra, movida o no (un reemplazo cuya
-  // ruta no está acá no tiene entrada en el mapa)
-  const r = { archivos: new Set(), carpetas: [], rutas: [], todas: [] };
-  const e = ctx.arboles.arnes.find((x) => x.ruta === MAPA_RENOMBRES);
-  if (e) {
-    let mapa;
-    try { mapa = JSON.parse(leerObjetos(ctx.repos.arnes, [e.obj]).get(e.obj).toString('utf8')); } catch (err) {
-      // La foto de ANTES de un freno (`estricto: false`) no se traba por un mapa roto: si no, el commit que lo arregla
-      // tampoco entraría. El exportador y la foto de después sí frenan.
-      if (ctx.estricto === false) {
-        process.stderr.write(`⚠️  ${MAPA_RENOMBRES} de la foto anterior no se deja leer (${err.message}): la miro sin nombres viejos\n`);
-        ctx.nombresViejos = r;
-        return r;
-      }
-      throw new NoPudo(`${MAPA_RENOMBRES} no se deja leer (${err.message}): sin el mapa no sé qué nombres viejos no viajan`);
-    }
-    const legacy = require('../lib/legacy-names.js');
-    const entradas = Array.isArray(mapa && mapa.entries) ? mapa.entries : [];
-    // El árbol de cada fuente se indexa una vez y los archivos de los nombres viejos se leen en un solo lote por fuente:
-    // con un mapa de cientos de entradas y un árbol de miles de archivos, recorrer el árbol y lanzar git por cada entrada
-    // llevaba segundos en cada commit. La decisión es la misma: primero se junta lo que hay que leer, después se decide.
-    const indices = {};
-    const indice = (fuente) => {
-      if (indices[fuente]) return indices[fuente];
-      const arbol = ctx.arboles[fuente] || [];
-      const rutas = new Set(arbol.map((a) => a.ruta));
-      // las rutas ordenadas, para encontrar por búsqueda binaria las que empiezan con una carpeta
-      const orden = arbol.map((a) => a.ruta).sort();
-      const porRuta = new Map();
-      for (const a of arbol) { if (!porRuta.has(a.ruta)) porRuta.set(a.ruta, []); porRuta.get(a.ruta).push(a); }
-      const bajo = (prefijo) => {
-        let lo = 0;
-        let hi = orden.length;
-        while (lo < hi) { const m = (lo + hi) >> 1; if (orden[m] < prefijo) lo = m + 1; else hi = m; }
-        const out = [];
-        for (let i = lo; i < orden.length && orden[i].startsWith(prefijo); i++) if (i === lo || orden[i] !== orden[i - 1]) out.push(...porRuta.get(orden[i]));
-        return out;
-      };
-      indices[fuente] = { rutas, porRuta, bajo };
-      return indices[fuente];
-    };
-    const candidatas = [];
-    const aLeer = {};
-    for (const x of entradas) {
-      if (!x || (x.kind !== 'file' && x.kind !== 'folder') || typeof x.old !== 'string' || !x.old || typeof x.new !== 'string' || !x.new) continue;
-      const fuente = x.repo === 'agent-skills' ? 'agent-skills' : 'arnes';
-      const viejo = x.old.replace(/\/+$/, '');
-      // de un file vale el final de su cadena: el destino medido pudo mudarse después. Una cadena sin final frena como un
-      // mapa ilegible: saltearla dejaría viajar su reemplazo sin traducir la ruta vieja
-      const roto = x.kind === 'file' ? legacy.chainProblem(x, entradas) : null;
-      if (roto) {
-        if (ctx.estricto !== false) throw new NoPudo(`${MAPA_RENOMBRES}: ${roto}`);
-        process.stderr.write(`⚠️  ${MAPA_RENOMBRES} de la foto anterior: ${roto}; la miro sin ese nombre viejo\n`);
-        continue;
-      }
-      const destino = x.kind === 'file' ? legacy.chainEnd(x, entradas) : x.new;
-      if (typeof destino !== 'string' || !destino) continue;
-      const nuevo = destino.replace(/\/+$/, '');
-      r.todas.push({ fuente, ruta: viejo, carpeta: x.kind === 'folder' });
-      // sólo lo ya movido: el nuevo está en el árbol y el viejo ya no es el de verdad (no está, o es sólo reemplazos). Una
-      // entrada todavía no movida nombra el archivo REAL, que sale; y la carpeta nueva puede existir antes de que la vieja
-      // se mude (un archivo renombrado puede ir directo a su destino final)
-      const ix = indice(fuente);
-      const hayNuevo = x.kind === 'file' ? ix.rutas.has(nuevo) : ix.bajo(`${nuevo}/`).length > 0;
-      if (!hayNuevo) continue;
-      const delViejo = (x.kind === 'file' ? (ix.porRuta.get(viejo) || []) : ix.bajo(`${viejo}/`)).filter((a) => a.tipo === 'blob');
-      // lo que se lee de esta entrada: sólo los archivos donde puede haber un reemplazo
-      const pedidos = new Set(delViejo.filter((a) => legacy.supportsShim(a.ruta)).map((a) => a.obj));
-      if (!aLeer[fuente]) aLeer[fuente] = new Set();
-      for (const o of pedidos) aLeer[fuente].add(o);
-      candidatas.push({ x, fuente, viejo, nuevo, delViejo, pedidos });
-    }
-    const leidos = {};
-    for (const [fuente, objs] of Object.entries(aLeer)) if (objs.size) leidos[fuente] = leerObjetos(ctx.repos[fuente], [...objs]);
-    for (const { x, fuente, viejo, nuevo, delViejo, pedidos } of candidatas) {
-      if (delViejo.length) {
-        const datos = leidos[fuente] || new Map();
-        // como antes: un archivo cuyo objeto no se pidió para esta entrada (no puede ser un reemplazo) la deja afuera
-        if (delViejo.some((a) => !pedidos.has(a.obj) || !datos.has(a.obj) || !legacy.isShim(datos.get(a.obj).toString('utf8')))) continue;
-      }
-      if (x.kind === 'file') r.archivos.add(`${fuente}/${viejo}`);
-      else r.carpetas.push(`${fuente}/${viejo}/`);
-      // los archivos de su repo donde el nombre viejo es OTRO archivo que se llama igual; su forma la
-      // valida `spanish-names.js --check-map`, acá sólo se usan los globs que son texto
-      const homonimos = (Array.isArray(x.homonyms) ? x.homonyms : []).map((h) => h && h.glob).filter((g) => typeof g === 'string' && g);
-      // una carpeta de un solo pedazo que el OTRO repo no llama (su `callers` no trae `other-repo`): allá, la palabra con
-      // barra es prosa o una rama, no esta carpeta (ver `rutaViejaAjenaRe`)
-      const ajenaSoloTrasLaRaiz = x.kind === 'folder' && !viejo.includes('/') && !(Array.isArray(x.callers) && x.callers.includes('other-repo'));
-      r.rutas.push({ fuente, ruta: viejo, nueva: nuevo, carpeta: x.kind === 'folder', homonimos, ajenaSoloTrasLaRaiz });
-    }
-  }
-  ctx.nombresViejos = r;
-  return r;
-}
-/** Los archivos que salen y nombran una ruta vieja completa (fuera de la guía de la convención, que la explica). */
-// La ruta vieja completa: delante, o nada que sea parte de una ruta, o la raíz del repo escrita de alguna forma
-// (`tycon-claude-guides/`, `arnes/`, `$TCG/`, `${TCG}/`, `agent-skills/`, el `<arnés>/` con que la nombran las skills, o
-// cualquier variable de shell que se cierra justo antes, `${TYCON_GUIDES_DIR:-…}/` — incluida `<arnés>/scripts/metrics/…`): otra ruta que TERMINA igual (un archivo de agent-skills)
-// no es la vieja. La `\` vale lo mismo que la `/`: `scripts\<vieja>\` o la
-// nueva `inbox\<vieja>\` escritas a la Windows son otra ruta que termina igual, y detrás de la raíz (`…\tycon-claude-guides\`,
-// también con `\\` dentro de un string) es la vieja. Con eso el exportador decide como `spanish-names.js --stale-mentions`
-// sin su exención por «otra ruta real del repo» (`completesOtherRealPath`): acá ninguna mención detrás de una barra cuenta,
-// salvo detrás de la raíz, donde el pedazo siguiente es de primer nivel y no completa otra ruta.
-// Los marcadores entre `<…>`: las skills y los agentes escriben la raíz como
-// `<arnés>/` y también `<tcg>/` (el capturador de la retro: `node <tcg>/scripts/…`), y por extensión `<TCG>/`, `<arnes>/`,
-// `<tycon-claude-guides>/` y `<agent-skills>/`. Una lista cerrada, no cualquier `<…>/`: `<repo>/`, `<clon>/` o `<árbol>/`
-// pueden ser el repo de un producto con su propio `scripts/`, y traducirlas sería inventar. Un marcador nuevo que nombre
-// al arnés se suma acá, con su caso en export.test.js (T19f).
-const MARCADORES_DE_RAIZ = '<(?:arn[eé]s|tcg|TCG|tycon-claude-guides|agent-skills)>';
-// La raíz del arnés escrita también como el LUGAR: `<lugar>/scripts/<viejo>`, en la carpeta de Claude Code, es la misma
-// ruta vieja que detrás del nombre viejo. El nombre sale de place.js, la primera vez que se usa (quien carga este archivo
-// sólo para un lector no la necesita); sin place.js, la raíz es el nombre clásico.
-let placeRootAlt = null;
-function PLACE_ROOT() {
-  if (placeRootAlt === null) {
-    try { placeRootAlt = `${require('../setup/harness/place.js').PLACE_NAME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|`; } catch (_) { placeRootAlt = ''; }
-  }
-  return placeRootAlt;
-}
-const ANTES_DE_RUTA = () => `(?:(?<![\\w.\\/\\\\-])|(?<=(?:tycon-claude-guides|${PLACE_ROOT()}arnes|\\$TCG|\\$\\{TCG\\}|agent-skills|${MARCADORES_DE_RAIZ}|\\})(?:\\/|\\\\{1,2})))`;
-// Detrás: una carpeta vieja de UN solo pedazo es también una palabra común (la de los instintos:
-// «propone …», «Revisar y accionar …» en la descripción de una skill), así que cuenta sólo escrita como ruta, con una barra
-// detrás; sin esto la prosa frenaría la copia y, en el otro repo, se «traduciría» a `inbox/…`. Las de varios pedazos cuentan igual.
-// Qué es una barra detrás (una `\` de escape, `\n` o `\t`, no lo es) lo dice una sola regla, la de spanish-names.js.
-const DESPUES_DE_RUTA = (v) => (!v.carpeta ? '(?![\\w.@+~/-])' : v.ruta.includes('/') ? '(?![\\w.@+~-])' : require('./spanish-names.js').PATH_SEP_AHEAD);
-const rutaViejaRe = (v, flags) => new RegExp(`${ANTES_DE_RUTA()}${v.ruta.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${DESPUES_DE_RUTA(v)}`, flags);
-// Entre repos, el nombre suelto de un archivo de la RAÍZ (sin carpeta) cuenta sólo detrás de la raíz del arnés escrita:
-// solo, en el otro repo, es casi siempre otro archivo que se llama igual —el pipeline de cada producto se llama como el
-// nocturno de métricas de `pipelines/`; la copia lo «traduciría» en un revisor y en una skill—. Detrás de `<arnés>/`, `$TCG/` o `tycon-claude-guides/` sí es el del arnés.
-const ANTES_SOLO_RAIZ = () => `(?<=(?:tycon-claude-guides|${PLACE_ROOT()}arnes|\\$TCG|\\$\\{TCG\\}|agent-skills|${MARCADORES_DE_RAIZ}|\\})(?:\\/|\\\\{1,2}))`;
-const deLaRaiz = (v) => !v.carpeta && !v.ruta.includes('/');
-// Lo mismo para una carpeta de UN solo pedazo cuya entrada del mapa no declara al otro repo como llamador (`callers` sin
-// `other-repo`; lo marca `nombresViejos`): con la barra detrás se sigue escribiendo igual que la prosa («regla de <x>/config
-// descartada») y que las ramas de una cola (`<x>/<id>`), y en el otro repo no hay `homonyms` que lo digan. Sin esto,
-// la prosa de un revisor reescrita a la carpeta nueva pasaría con la copia en 0. Con `other-repo` declarado se traduce como siempre; sin él, sólo detrás de la raíz.
-const rutaViejaAjenaRe = (v, flags) => (deLaRaiz(v) || v.ajenaSoloTrasLaRaiz === true
-  ? new RegExp(`${ANTES_SOLO_RAIZ()}${v.ruta.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${DESPUES_DE_RUTA(v)}`, flags)
-  : rutaViejaRe(v, flags));
-
-const FOTOS_DE_PRODUCTO = /^arnes\/scripts\/tests\/fixtures\/product-pipeline\//;
-function mencionesViejas(textos, viejos) {
-  const hallazgos = [];
-  if (!viejos.rutas.length) return hallazgos;
-  const res = viejos.rutas.map((v) => ({ ...v, re: rutaViejaRe(v), reAjena: rutaViejaAjenaRe(v) }));
-  // los que leen y protegen los dos nombres a propósito (escritura doble): la misma lista que exceptúa
-  // `spanish-names.js --stale-mentions`, leída de ahí para que las dos no se separen. Sin esto, la
-  // copia del núcleo no sale.
-  const lectores = require('./spanish-names.js').LEGACY_READERS;
-  for (const [clave, texto] of textos) {
-    if (clave === 'arnes/guides/maintaining/english-names.md' || clave === 'arnes/guides/maintaining/english-names.en.md') continue;
-    if (clave.startsWith('arnes/') && lectores.has(clave.slice('arnes/'.length))) continue;
-    // la foto de un pipeline de producto real nombra los guiones viejos a propósito: los productos no se tocan hasta el
-    // retiro y T32 corre esas líneas así (`--stale-mentions` la exceptúa igual, en STALE_ZONES). Sin esto, la copia del
-    // núcleo no sale mientras se muden guiones que llaman los productos.
-    if (FOTOS_DE_PRODUCTO.test(clave)) continue;
-    // en su propio repo, una entrada no cuenta en sus archivos `homonyms`; en el otro repo, el nombre suelto de la raíz
-    // cuenta sólo detrás de la raíz del arnés
-    // la traducción a Codex de un agente de agent-skills es texto de agent-skills (lo regenera build/check.js desde el
-    // agente): para la regla entre repos, cuenta como del otro repo
-    // dos fuentes distintas: la del ARCHIVO (dónde vive: contra ella se miran los globs de homonyms, que son rutas de su
-    // repo) y la del TEXTO (de quién es: decide si una mención es del propio repo o de otro)
-    const repoDelArchivo = clave.startsWith('agent-skills/') ? 'agent-skills' : 'arnes';
-    const rel = clave.slice(repoDelArchivo.length + 1);
-    const fuente = repoDelArchivo === 'agent-skills' || CODEX_TOML.test(clave) ? 'agent-skills' : 'arnes';
-    // `homonimos` lo arma nombresViejos(); quien llama a mencionesViejas con sus propias rutas (las pruebas) puede no
-    // traerlo: sin lista, no hay homónimos
-    // Las dos expresiones exigen la ruta vieja escrita tal cual (sin `i`): un archivo o una línea que no la contiene no
-    // puede dar hallazgo. Mirarlo antes evita la expresión en casi todo —sin el atajo pesaría casi la mitad de cada exportación del
-    // núcleo, y la validación de un cambio hace varias—. El orden de los hallazgos no cambia: línea por línea y, en cada una, las rutas en el orden de `aplican`.
-    const enTexto = res.filter((v) => texto.includes(v.ruta) && (v.fuente !== repoDelArchivo || !(v.homonimos || []).some((g) => coincide(g, rel))));
-    if (!enTexto.length) continue;
-    texto.split(/\r?\n/).forEach((linea, i) => {
-      for (const v of enTexto) if (linea.includes(v.ruta) && (v.fuente === fuente ? v.re : v.reAjena).test(linea)) hallazgos.push({ archivo: clave, linea: i + 1, ruta: v.ruta });
-    });
-  }
-  return hallazgos;
-}
-
 // `P` es un paquete o una lista (la unión). En la unión un archivo sale si sale en alguno de los
 // paquetes pedidos, y los revisores de los pedidos salen ENTEROS (sus superficies del arnés salen con el núcleo); los de un
 // paquete fuera de la lista no salen. Un paquete solo: el .md de sus revisores y el resto, pendiente de la
@@ -1582,7 +1266,6 @@ function filterPackage(ctx, P) {
   const pedidos = packageList(P);
   const union = pedidos.length > 1;
   const enArbol = (f, ruta) => ctx.arboles[f].find((e) => e.ruta === ruta);
-  const viejos = nombresViejos(ctx);
   const porPaquete = revisoresDePaquete(ctx);
   const propios = new Set();
   for (const p of pedidos) for (const a of porPaquete.get(p) || []) propios.add(a);
@@ -1609,10 +1292,6 @@ function filterPackage(ctx, P) {
       if (!toman.length) continue;
       const clave = `${f}/${e.ruta}`;
       if (fijas.some((x) => cubreFija(x, e.ruta))) { excluidosFijos[f]++; continue; }
-      if (viejos.archivos.has(clave) || viejos.carpetas.some((c) => clave.startsWith(c))) {
-        ajustes.push({ transformacion: 'nombres-viejos', archivo: clave, detalle: 'reemplazo de un nombre viejo (story 8.9): la copia nace con los nombres nuevos' });
-        continue;
-      }
       // afuera si lo dejan afuera todos los paquetes pedidos que lo toman
       if (toman.every((d) => (d.out || []).some((x) => coincide(x.glob, e.ruta)))) continue;
       if (privado.some((x) => coincide(x.glob, e.ruta))) continue;
@@ -1848,7 +1527,7 @@ function transformar(ctx, copia, quitarRevisores, ajustes, P = ctx.paquete) {
 /** Las formas con que las skills y las guías nombran un archivo del arnés instalado: los reconocedores
  *  de `PREFIJOS_COMANDO` (el lugar por sus dos nombres, la variable del arnés y la carpeta de las skills), con lo que queda como ruta desde la raíz del repo. Pares `[expresión, prefijo que queda]`. */
 function installPrefixes() {
-  // Como PLACE_ROOT: el exportador sacado de OTRO commit (la sincronización, que lo corre desde una carpeta suelta) puede no
+  // El exportador sacado de OTRO commit (la sincronización, que lo corre desde una carpeta suelta) puede no
   // tener al lado el módulo del lugar. Sin él no hay prefijos que reconocer —esas rutas quedan sin marca—;
   // cualquier otro error sube.
   try {
@@ -2163,13 +1842,9 @@ module.exports = {
   FUENTES, PAQUETES_PRIVADOS, CODEX_TOML, NoPudo, git, salidaGit, leerObjetos, partirEnTandas, listarArbol, coincide,
   validarLista, validarTabla, cargarDenegados, prepararFuentes, primerNivel, filterPackage, transformar, whatShips,
   publicPackages, nombresPegados, reemplazar, parPuedeEstar, productsOf, unseenValues, termHasPair,
-  // los nombres viejos del mapa de renombres (su prueba fuerza el mapa roto)
-  nombresViejos, mencionesViejas,
   // las formas con que una guía nombra un archivo del arnés instalado (internal-history.js las
   // reconoce como rutas del repo)
   installPrefixes,
-  // el paquete por su nombre nuevo en una lista blanca de antes del renombre (new-names.js)
-  paquetesConNombresNuevos,
   // el lector del nombre público (lo reusa la sincronización) y la lista de controles
   readPublicRepo, readPublicNameExceptions, COPY_CONTROLS,
   // los textos públicos (public-copy-messages.test.js los aplica a los archivos de verdad)
@@ -2190,8 +1865,4 @@ module.exports = {
 // El arranque va DESPUÉS de los exports: el termómetro de la copia (`spanish-names.js`) se carga a mitad de `main()`
 // y pide `coincide` a este mismo módulo; con el arranque arriba, los exports todavía estarían vacíos y el termómetro
 // saldría «exporter.coincide is not a function» (export-real.test.sh, T20).
-if (require.main === module) {
-  // las opciones y los paquetes con su nombre viejo siguen andando hasta el retiro
-  require('../lib/legacy-names.js').aliasArgv(MAPA_WHERE, { exitCode: 2, prefix: '⛔ exportador: ' });
-  main();
-}
+if (require.main === module) main();

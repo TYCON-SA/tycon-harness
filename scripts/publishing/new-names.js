@@ -90,52 +90,23 @@ const CONFIG = {
   denied: 'scripts/publishing/denylist.json',
   exporter: 'scripts/publishing/export.js',
   ceiling: 'scripts/publishing/names-ceiling.json',
-  parity: 'scripts/ci/product-parity.json',   // su ruta anterior sale del mapa (legacyPathsOf)
+  parity: 'scripts/ci/product-parity.json',
   profile: 'team-profile.json',
   legacyProfile: 'perfil-equipo.json',   // el nombre anterior del perfil: sigue diciendo «este árbol es del equipo»
 };
 /** El perfil que trae `dir` (el nombre de hoy primero), o undefined. */
 const profileIn = (dir) => [CONFIG.profile, CONFIG.legacyProfile].find((n) => fs.existsSync(path.join(dir, n)));
 const hasProfile = (dir) => Boolean(profileIn(dir));
-// En una foto de antes de la mudanza, el exportador vive en su ruta vieja, que sale del mapa
-// de renombres —nunca escrita acá—. Sin mapa (la copia pública) no hay rutas viejas.
-const legacyNames = require('../lib/legacy-names.js');
-const EXPORTER_PATHS = [CONFIG.exporter, ...legacyNames.usableEntries(legacyNames.loadMap())
-  .filter((e) => e.kind === 'file' && (e.repo || 'arnes') === 'arnes' && e.new === CONFIG.exporter).map((e) => e.old)];
-// La configuración tiene ruta nueva (y también la lista, la tabla y la de denegación): una foto de antes de la mudanza
-// —la base de un `--range`, el HEAD de un pre-commit— la tiene en su ruta vieja. La vieja sale del mapa, nunca escrita
-// acá: la entrada `file` con ese nombre nuevo, o la `folder` que lo contiene. Primero la ruta nueva; la vieja, sólo si en
-// esa foto no está. Sin mapa (la copia pública) no hay rutas viejas.
-function legacyPathsOf(ruta, map = legacyNames.loadMap()) {
-  const files = [];
-  const folders = [];
-  for (const e of legacyNames.usableEntries(map)) {
-    if ((e.repo || 'arnes') !== 'arnes' || typeof e.old !== 'string' || typeof e.new !== 'string') continue;
-    if (e.kind === 'file' && e.new === ruta) files.push(e.old);
-    else if (e.kind === 'folder' && ruta.startsWith(`${e.new}/`)) folders.push(`${e.old}/${ruta.slice(e.new.length + 1)}`);
-  }
-  return [...new Set([...files, ...folders])].filter((x) => x !== ruta);
-}
-const CONFIG_LEGACY = new Map(Object.values(CONFIG).map((ruta) => [ruta, legacyPathsOf(ruta)]));
-const LEGACY_CONFIG_PATHS = new Set([...CONFIG_LEGACY.values()].flat());
-/** La ruta con que una foto (un Map ruta → entrada) tiene esa configuración: la nueva, o la vieja del mapa; null si ninguna. */
+/** La ruta con que una foto (un Map ruta → entrada) tiene esa configuración, o null si no la tiene. */
 function configPathIn(harness, ruta) {
-  for (const r of [ruta, ...(CONFIG_LEGACY.get(ruta) || legacyPathsOf(ruta))]) {
-    const e = harness.get(r);
-    if (e && e.tipo === 'blob') return r;
-  }
-  return null;
+  const e = harness.get(ruta);
+  return e && e.tipo === 'blob' ? ruta : null;
 }
-/** ¿`p` es esa configuración, por su ruta nueva o por una vieja del mapa? Un rango cuya punta es de antes de la mudanza
- *  (repetir un rango histórico con el código actual) la toca por la vieja: lo tocado se reconoce por las dos. */
-const legacyOf = (ruta) => CONFIG_LEGACY.get(ruta) || legacyPathsOf(ruta);
-const isConfigPath = (ruta, p) => typeof p === 'string' && (p === ruta || legacyOf(ruta).includes(p));
-const withLegacy = (rutas) => rutas.flatMap((r) => [r, ...legacyOf(r)]);
 const PACK = /^packs\/[^/]+\/pack\.json$/;
 // Lo que reclasifica los dos repos (un archivo que no salía puede empezar a salir) y lo que dispara el freno aunque no
 // salga (la lista, el techo, los productos). Los demás archivos que no salen no cargan nada.
-const RECLASSIFY = { arnes: [...withLegacy([CONFIG.list, CONFIG.table]), ...EXPORTER_PATHS], 'agent-skills': [] };
-const TRIGGERS = { arnes: [...RECLASSIFY.arnes, ...withLegacy([CONFIG.denied, CONFIG.ceiling, CONFIG.parity])], 'agent-skills': [] };
+const RECLASSIFY = { arnes: [CONFIG.list, CONFIG.table, CONFIG.exporter], 'agent-skills': [] };
+const TRIGGERS = { arnes: [...RECLASSIFY.arnes, CONFIG.denied, CONFIG.ceiling, CONFIG.parity], 'agent-skills': [] };
 const isReclassify = (source, ruta) => RECLASSIFY[source].includes(ruta) || (source === 'agent-skills' && PACK.test(ruta));
 const isTrigger = (source, ruta) => TRIGGERS[source].includes(ruta) || isReclassify(source, ruta);
 const SPECIAL = (ruta, lista) => ruta === 'adapters/codex/agents/MANIFEST.json' || ruta === 'guides/advisor-rules-catalog.md'
@@ -145,51 +116,6 @@ const SPECIAL = (ruta, lista) => ruta === 'adapters/codex/agents/MANIFEST.json' 
 class CouldNotLook extends Error {}
 const say = (s) => process.stderr.write(`${s}\n`);
 
-// ── las claves de la lista blanca ──────────────────────────────────────────────────────────────────────────────────
-// Las claves de la lista cambiaron de nombre. Una foto de antes del cambio (la base de un rango, el HEAD del commit que la
-// muda, la punta de un rango histórico) la trae con las viejas: el freno la lee siempre con las actuales (`readKeysDeep`,
-// con el mapa), y a un exportador de esa misma foto —que lee las suyas— se la devuelve con las de su época. Las viejas
-// salen del mapa, nunca escritas acá; sin mapa (la copia pública) no hay viejas y todo es paso directo.
-const listKeyEntries = () => legacyNames.usableEntries(legacyNames.loadMap())
-  .filter((e) => e.kind === 'key' && e.where === CONFIG.list && typeof e.old === 'string' && typeof e.new === 'string');
-/** La lista con las claves de hoy. Una clave vieja y su nueva con valores distintos: «no pude mirar». */
-function normalizeKeys(lista) {
-  if (!lista || typeof lista !== 'object') return lista;
-  try {
-    // la lista sale siempre de una foto de git (índice, base o punta de un rango): es historia, no un uso (no se anota)
-    return legacyNames.readKeysDeep(lista, CONFIG.list, { record: false });
-  } catch (e) {
-    if (e instanceof legacyNames.LegacyNamesError) throw new CouldNotLook(e.message);
-    throw e;
-  }
-}
-/** La lista con las claves y los paquetes de hoy (para comparar dos fotos: el mismo paquete con dos nombres es uno). */
-function normalizeList(lista) {
-  const keyed = normalizeKeys(lista);
-  return typeof exporter.paquetesConNombresNuevos === 'function' ? exporter.paquetesConNombresNuevos(keyed) : keyed;
-}
-/** ¿El texto de una lista usa alguna clave vieja? (así se sabe con qué claves lee el exportador de esa foto) */
-function usesLegacyKeys(text) {
-  const old = new Set(listKeyEntries().map((e) => e.old));
-  if (!old.size || typeof text !== 'string') return false;
-  let parsed;
-  try { parsed = JSON.parse(text); } catch { return false; }   // el error lo da parseJson, con su mensaje
-  const walk = (v) => (Array.isArray(v) ? v.some(walk) : !!v && typeof v === 'object' && Object.entries(v).some(([k, x]) => old.has(k) || walk(x)));
-  return walk(parsed);
-}
-/** La lista (con las claves actuales) con las claves viejas, para el exportador de una foto de antes del cambio. */
-function toLegacyKeys(lista) {
-  const back = new Map(listKeyEntries().map((e) => [e.new, e.old]));
-  if (!back.size) return lista;
-  const walk = (v) => {
-    if (Array.isArray(v)) return v.map(walk);
-    if (!v || typeof v !== 'object') return v;
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [back.get(k) || k, walk(x)]));
-  };
-  return walk(lista);
-}
-/** La lista como la lee el exportador de la foto: el actual, con las claves actuales; uno de antes del cambio, con las suyas. */
-const listForMod = (snap, lista) => (snap.mod !== exporter && snap.legacyKeys ? toLegacyKeys(lista) : lista);
 const azure = () => /^true$/i.test(process.env.TF_BUILD || '');
 const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -526,14 +452,10 @@ function blobReader(dirs) {
 const gitBlobSha = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
 let diskExporterSha = null;
 const compiled = new Map();
-/** La ruta del exportador en una foto: la nueva si ya está, si no la vieja (una foto de antes de la mudanza). */
-function exporterIn(harness) {
-  return EXPORTER_PATHS.find((ruta) => { const e = harness.get(ruta); return e && e.tipo === 'blob'; }) || null;
-}
 /**
  * El código del exportador de una foto: si es otro que el de este disco, se compila el de la foto. Se compila
  * en la carpeta donde vivía en esa foto: sus `require` relativos (el detector, el freno de castellano) resuelven desde
- * ahí, y uno de antes de la mudanza los busca junto a su ruta vieja.
+ * ahí.
  */
 function exporterFor(ruta, entry, text) {
   if (!entry) return exporter;
@@ -541,19 +463,6 @@ function exporterFor(ruta, entry, text) {
   if (entry.obj === diskExporterSha) return exporter;
   if (!compiled.has(entry.obj)) {
     let mod;
-    // El código de una foto de antes de la mudanza pide sus vecinos por la carpeta vieja, donde hay un
-    // reemplazo generado: ese reemplazo es para los llamadores de afuera, y cargado por el freno anotaría un uso falso del
-    // nombre viejo (y en Azure, un aviso por stderr). Mientras se compila, un `require` que cae en un reemplazo va directo
-    // a su destino, que es el mismo código.
-    const resolve = Module._resolveFilename;
-    Module._resolveFilename = function resolveSkippingShims(...args) {
-      const f = resolve.apply(this, args);
-      if (typeof f !== 'string' || !path.isAbsolute(f) || !f.startsWith(`${HARNESS_ROOT}${path.sep}`)) return f;
-      let head = '';
-      try { head = fs.readFileSync(f, 'utf8'); } catch { return f; }
-      if (!legacyNames.isGeneratedShim(path.relative(HARNESS_ROOT, f).split(path.sep).join('/'), head)) return f;
-      return legacyNames.shimTarget(f) || f;
-    };
     try {
       const file = path.join(HARNESS_ROOT, ruta);
       const m = new Module(file, module);
@@ -563,8 +472,6 @@ function exporterFor(ruta, entry, text) {
       mod = m.exports;
     } catch (e) {
       throw new CouldNotLook(`el exportador de esa foto no carga (${e.message}): sin él no sé qué sale`);
-    } finally {
-      Module._resolveFilename = resolve;
     }
     // Un exportador antiguo no trae la clasificación exportada: se usa la actual con los datos de esa foto.
     compiled.set(entry.obj, typeof mod.whatShips === 'function' ? mod : exporter);
@@ -587,27 +494,22 @@ function snapshot(name, trees, { dirs, read, disk, harnessDisk, allowMissing }) 
     const e = harness.get(ruta);
     return e && e.tipo === 'blob' ? read('arnes', e.obj).toString('utf8') : null;
   };
-  // la lista y la tabla de una foto de antes de la mudanza, en su ruta vieja; con disk, siempre la actual
-  const configText = (ruta) => (disk ? text(ruta) : text(configPathIn(harness, ruta) || ruta));
-  const listText = configText(CONFIG.list);
-  const tableText = configText(CONFIG.table);
+  const listText = text(CONFIG.list);
+  const tableText = text(CONFIG.table);
   if (listText === null || tableText === null) {
     // un antes sin configuración propia (un commit de antes de la lista blanca) se clasifica con la del después
     if (allowMissing) return { name, trees, harness, text, missingConfig: true, mod: exporter, dirs, read };
     throw new CouldNotLook(`${name}: no está ${listText === null ? CONFIG.list : CONFIG.table} — sin la lista blanca y la tabla no sé qué sale (para repetir commits viejos: --config-from disk)`);
   }
-  const exporterPath = disk ? null : exporterIn(harness);
-  return { name, trees, harness, text, listText, tableText, legacyKeys: usesLegacyKeys(listText), mod: disk || !exporterPath ? exporter : exporterFor(exporterPath, harness.get(exporterPath), () => text(exporterPath)), dirs, read };
+  const exporterPath = disk ? null : configPathIn(harness, CONFIG.exporter);
+  return { name, trees, harness, text, listText, tableText, mod: disk || !exporterPath ? exporter : exporterFor(exporterPath, harness.get(exporterPath), () => text(exporterPath)), dirs, read };
 }
 
 /** El contexto que espera el exportador (el mismo que arma su `prepararFuentes`), desde una foto. */
-function contextFor(snap, { lista: given, table, strict }) {
+function contextFor(snap, { lista, table, strict }) {
   const mod = snap.mod;
-  // con las claves actuales (la de una foto de antes del cambio trae las viejas); el exportador de la foto la recibe con las
-  // suyas. Los paquetes quedan como vienen: los renombra quien compara dos fotos (run).
-  const lista = normalizeKeys(given);
   try {
-    mod.validarLista(listForMod(snap, lista), CONFIG.list);
+    mod.validarLista(lista, CONFIG.list);
   } catch (e) {
     throw new CouldNotLook(`${snap.name}: ${e.message}`);
   }
@@ -642,8 +544,7 @@ function contextFor(snap, { lista: given, table, strict }) {
     const bar = String(x.glob || '').indexOf('/');
     return { fuente: String(x.glob).slice(0, bar), glob: String(x.glob).slice(bar + 1), motivo: x.motivo };
   });
-  // `estricto: false` (la foto de ANTES): un mapa de renombres roto no puede trabar el commit que lo arregla
-  return { repos: { arnes: { dir: snap.dirs.arnes }, 'agent-skills': { dir: snap.dirs['agent-skills'] } }, arboles: snap.trees, lista: listForMod(snap, clean), afueraPrivado, estricto: !!strict };
+  return { repos: { arnes: { dir: snap.dirs.arnes }, 'agent-skills': { dir: snap.dirs['agent-skills'] } }, arboles: snap.trees, lista: clean, afueraPrivado };
 }
 
 // Las dos listas privadas y el registro de productos: su contenido NUNCA sale en un mensaje. El error de parseo de V8
@@ -782,7 +683,7 @@ const MODE_LINK = '120000';
 
 /**
  * ¿El árbol que se commitea ES la forma publicada del arnés? Una señal POSITIVA: trae `PUBLISHED_MARK` y no trae lista
- * propia (ni en su ruta vieja). «No tiene lista ni perfil» no alcanza: eso también lo cumple cualquier laboratorio de
+ * propia. «No tiene lista ni perfil» no alcanza: eso también lo cumple cualquier laboratorio de
  * prueba, que en la máquina de quien mantiene pasaría a mirarse con la lista de verdad. Un árbol interno al que le
  * borraron la lista no cae acá (no trae la señal): sigue saliendo «no pude mirar».
  *
@@ -798,10 +699,9 @@ const MODE_LINK = '120000';
  * El antes sale de deshacer los cambios que `run` ya leyó: no le cuesta otra pregunta a git.
  */
 function isPublishedForm(repo, parents) {
-  const lists = [CONFIG.denied, ...legacyOf(CONFIG.denied)];
   // (rutas tal cual, desde la raíz —`hookGit` corre parado ahí—: sin magia de git, que una variable de ambiente puede apagar)
-  const staged = new Set(hookGit(repo, ['ls-files', '-z', '--', PUBLISHED_MARK, ...lists]).split('\0').filter(Boolean));
-  const published = (has) => has(PUBLISHED_MARK) && !lists.some(has);
+  const staged = new Set(hookGit(repo, ['ls-files', '-z', '--', PUBLISHED_MARK, CONFIG.denied]).split('\0').filter(Boolean));
+  const published = (has) => has(PUBLISHED_MARK) && !has(CONFIG.denied);
   // el antes de cada padre: lo que hay en el índice, deshaciendo lo que el commit le hace a esas rutas
   const befores = parents.filter((p) => p.sha).map((p) => (ruta) => {
     const now = p.changes.find((c) => c.path === ruta);
@@ -810,7 +710,7 @@ function isPublishedForm(repo, parents) {
     return staged.has(ruta);
   });
   if (!befores.length) return published((ruta) => staged.has(ruta));   // el primer commit de un repo: no hay antes, vale el índice
-  if (befores.some((had) => lists.some(had))) return false;            // el veto: traía lista propia
+  if (befores.some((had) => had(CONFIG.denied))) return false;            // el veto: traía lista propia
   return befores.some((had) => had(PUBLISHED_MARK));
 }
 
@@ -1045,14 +945,13 @@ function run(args) {
   const trees = unified ? splitTree(afterOnce()) : { [source]: afterOnce() };
   const harnessAfter = unified || source === 'arnes' ? trees.arnes : commitTree(otherInfo.dir, otherInfo.head);
   const harnessMap = new Map(harnessAfter.map((e) => [e.ruta, e]));
-  // la punta de un --range anterior a la mudanza tiene la configuración en su ruta vieja: la del mapa
   const afterText = (ruta) => {
     if (disk) { const p = path.join(harnessDisk, ruta); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; }
-    const e = harnessMap.get(configPathIn(harnessMap, ruta) || ruta);
+    const e = harnessMap.get(ruta);
     return e && e.tipo === 'blob' ? read('arnes', e.obj).toString('utf8') : null;
   };
   // el techo y el registro de productos son CONTENIDO del commit (no configuración): siempre del árbol, también con disk
-  const afterTreeText = (ruta) => { const e = harnessMap.get(configPathIn(harnessMap, ruta) || ruta); return e && e.tipo === 'blob' ? read('arnes', e.obj).toString('utf8') : null; };
+  const afterTreeText = (ruta) => { const e = harnessMap.get(ruta); return e && e.tipo === 'blob' ? read('arnes', e.obj).toString('utf8') : null; };
   const deniedText = afterText(CONFIG.denied);
   if (deniedText === null) {
     // El perfil es del ARNÉS (su disco), no de la foto: un commit viejo sin lista, en el arnés del equipo, no es una copia.
@@ -1077,8 +976,7 @@ function run(args) {
   });
   // Una sola lectura de git por repo para lo que se va a leer seguro: la configuración, lo que transforma la copia y lo
   // que el commit cambia, en las dos fotos. Después todo sale de la memoria de leerObjetos (sin esto serían ~14 lecturas).
-  const wanted = (ruta) => /^scripts\/publishing\/[^/]+\.json$/.test(ruta) || ruta === CONFIG.parity || EXPORTER_PATHS.includes(ruta)
-    || LEGACY_CONFIG_PATHS.has(ruta)
+  const wanted = (ruta) => /^scripts\/publishing\/[^/]+\.json$/.test(ruta) || ruta === CONFIG.parity || ruta === CONFIG.exporter
     || PACK.test(ruta) || /^scripts\/controls-bench\/cases\/hooks\//.test(ruta) || SPECIAL(ruta, null);
   const changedPaths = new Set(touched.flatMap((c) => [c.path, c.oldPath].filter(Boolean)));
   for (const f of SOURCES) {
@@ -1089,20 +987,14 @@ function run(args) {
     if (objs.size) exporter.leerObjetos({ dir: dirs[f] }, [...objs]);
   }
   const beforeHarness = (i) => new Map((unified || source === 'arnes' ? beforeTrees[i].arnes : trees.arnes).map((e) => [e.ruta, e]));
-  // la configuración de la foto de antes: la ruta nueva o, si esa foto es de antes de la mudanza, la vieja
   const beforeText = (i, ruta) => {
-    const h = beforeHarness(i);
-    const e = h.get(configPathIn(h, ruta) || ruta);
+    const e = beforeHarness(i).get(ruta);
     return e && e.tipo === 'blob' ? read('arnes', e.obj).toString('utf8') : null;
   };
 
   // 4 · las fotos: el después (con su configuración y con «lo que tapaba la base») y un antes por padre
   const afterSnap = snapshot('el después', trees, { dirs, read, disk, harnessDisk });
-  // cada lista con los paquetes por su nombre nuevo. En el commit de un renombre la base nombra al núcleo con el viejo y
-  // la punta con el nuevo: son el MISMO paquete, y compararlas como dos haría «empezar a salir» todo. Lo mismo con las
-  // claves: las dos listas se comparan con las actuales (normalizeList).
-  const newPackageNames = normalizeList;
-  const afterList = newPackageNames(parseJson(afterSnap.listText, CONFIG.list));
+  const afterList = parseJson(afterSnap.listText, CONFIG.list);
   const afterTable = parseJson(afterSnap.tableText, CONFIG.table);
   // Una configuración del antes que no se deja leer (sólo pasa si alguien salteó el freno) no se reemplaza callada: se
   // dice qué control queda a ciegas, sin citar su contenido.
@@ -1115,7 +1007,7 @@ function run(args) {
     }
   };
   const sameBlind = 'las excepciones que este commit agregue ahí no se distinguen de las que ya estaban: se compara con la del después';
-  const baseList = (!disk && newPackageNames(beforeJson(CONFIG.list, sameBlind).value)) || afterList;
+  const baseList = (!disk && beforeJson(CONFIG.list, sameBlind).value) || afterList;
   const baseTable = (!disk && beforeJson(CONFIG.table, sameBlind).value) || afterTable;
   // lo que el commit agrega para TAPAR algo —un afuera de la lista o privado, una clave en `empty`, un caso o una
   // suite fuera, un sintético— no vale para su propio nombre. La vista «efectiva» es la del después con lo que tapaba la
@@ -1136,77 +1028,7 @@ function run(args) {
     if (baseList[k] === undefined) delete effectiveList[k];
     else effectiveList[k] = clone(baseList[k]);
   }
-  // una suite o un caso que la base dejaba fuera y que este cambio RENOMBRA sigue tapado con su
-  // nombre nuevo: es el mismo archivo y la base ya lo tapaba (el criterio de arriba). Sólo vale para un `file` del mapa de
-  // renombres cuyo viejo existía en la base y cuyo nuevo existe en el después (mudado de verdad, no una entrada suelta).
-  // Sin esto, renombrar una prueba con datos que no salen frena el PR entero sin salida: su excepción con el nombre
-  // nuevo es «una excepción de este mismo commit».
-  // viejo → nuevo de los archivos del arnés que el mapa (el del después) declara mudados y que de verdad se mudaron. Un mapa
-  // que no se deja leer no tapa nada: el freno queda estricto, nunca más permisivo.
-  const movedFiles = (before, after) => {
-    const out = new Map();
-    const m = after.get('scripts/lib/renames.json');
-    if (!m || m.tipo !== 'blob') return out;
-    const text = read('arnes', m.obj).toString('utf8');   // un error de git al leer NO se traga: es «no pude mirar»
-    let map;
-    try { map = JSON.parse(text); } catch {
-      say('⚠️  nombres nuevos: scripts/lib/renames.json del después no es JSON válido — una prueba renombrada que la base dejaba fuera cuenta como excepción nueva');
-      return out;
-    }
-    for (const e of Array.isArray(map && map.entries) ? map.entries : []) {
-      if (!e || e.kind !== 'file' || (e.repo && e.repo !== 'arnes') || typeof e.old !== 'string' || typeof e.new !== 'string') continue;
-      const was = before.get(e.old);
-      const now = after.get(e.new);
-      if (was && was.tipo === 'blob' && now && now.tipo === 'blob') out.set(e.old, e.new);
-    }
-    return out;
-  };
-  const renamedFiles = movedFiles(beforeHarness(0), new Map(trees.arnes.map((e) => [e.ruta, e])));
-  for (const k of ['casesOutside', 'suitesOutside']) {
-    if (!Array.isArray(effectiveList[k]) || !renamedFiles.size) continue;
-    const prefix = k === 'suitesOutside' ? 'scripts/' : '';
-    for (const x of [...effectiveList[k]]) {
-      if (!x || (x.root && x.root !== 'arnes') || typeof x.path !== 'string') continue;
-      const nuevo = renamedFiles.get(`${prefix}${x.path}`);
-      if (nuevo && nuevo.startsWith(prefix)) effectiveList[k].push({ ...x, path: nuevo.slice(prefix.length) });
-    }
-  }
-  // lo mismo con un `out` de un paquete que nombraba EXACTO un archivo que el cambio muda (una guía
-  // privada que pasa a guides/decisions/): sigue tapado con su ruta nueva. Sólo la ruta exacta, nunca un patrón: un `out`
-  // del después que de paso tape otro archivo sigue siendo una excepción de este commit.
-  if (renamedFiles.size) {
-    for (const def of Object.values(effectiveList.packages || {})) {
-      const out = def && def.arnes && def.arnes.out;
-      if (!Array.isArray(out)) continue;
-      for (const x of [...out]) {
-        const nuevo = x && typeof x.glob === 'string' && renamedFiles.get(x.glob);
-        if (nuevo) out.push({ ...x, glob: nuevo });
-      }
-    }
-  }
-  // lo mismo con un archivo que la base vaciaba y este cambio renombra: se sigue vaciando con su nombre nuevo.
-  // Si el cambio también renombró sus claves, las de la base ya no están: valen las del después para ese
-  // archivo sólo si CADA una es una clave de la base o su nombre nuevo según el mapa (entradas `key` cuyo where es el
-  // archivo, por su nombre nuevo o el viejo). Cualquier otra —aunque sean las mismas en cantidad— es una excepción de este
-  // commit: se queda con las de la base.
-  if (effectiveList.empty && typeof effectiveList.empty === 'object' && renamedFiles.size) {
-    const afterEmpty = (afterList && afterList.empty) || {};
-    const keyEntries = legacyNames.usableEntries(legacyNames.loadMap()).filter((e) => e.kind === 'key' && typeof e.old === 'string' && typeof e.new === 'string');
-    for (const [file, keys] of Object.entries({ ...effectiveList.empty })) {
-      const nuevo = renamedFiles.get(file);
-      if (!nuevo || Object.prototype.hasOwnProperty.call(effectiveList.empty, nuevo) || !Array.isArray(keys)) continue;
-      const renamedKey = new Map(keyEntries.filter((e) => e.where === nuevo || e.where === file).map((e) => [e.old, e.new]));
-      const allowed = new Set(keys.flatMap((k) => (renamedKey.has(k) ? [k, renamedKey.get(k)] : [k])));
-      const now = afterEmpty[nuevo];
-      effectiveList.empty[nuevo] = clone(Array.isArray(now) && now.every((k) => allowed.has(k)) ? now : keys);
-    }
-  }
   const effectiveTable = { ...afterTable, afuera: clone(baseTable.afuera || []) };
-  // y lo mismo con un afuera privado (`arnes/<ruta exacta>`) del archivo mudado
-  for (const x of [...effectiveTable.afuera]) {
-    const nuevo = x && typeof x.glob === 'string' && x.glob.startsWith('arnes/') && renamedFiles.get(x.glob.slice('arnes/'.length));
-    if (nuevo) effectiveTable.afuera.push({ ...x, glob: `arnes/${nuevo}` });
-  }
   const hiding = (l, t) => JSON.stringify([Object.entries(l.packages || {}).map(([pk, d]) => [pk, SOURCES.map((f) => ((d || {})[f] || {}).out || [])]),
     l.empty || {}, l.casesOutside || [], l.suitesOutside || [], l.synthetic || [], t.afuera || []]);
   const newHiding = hiding(effectiveList, effectiveTable) !== hiding(afterList, afterTable);
@@ -1224,7 +1046,7 @@ function run(args) {
       snap = snapshot(`el antes (${p.sha ? p.sha.slice(0, 12) : 'sin HEAD'})`, beforeTrees[i], { dirs, read, disk, harnessDisk, allowMissing: true });
       if (!snap.missingConfig) {
         return ships(snap, contextFor(snap, {
-          lista: newPackageNames(parseJson(snap.listText, `${CONFIG.list} (${snap.name})`)), table: parseJson(snap.tableText, `${CONFIG.table} (${snap.name})`), strict: false,
+          lista: parseJson(snap.listText, `${CONFIG.list} (${snap.name})`), table: parseJson(snap.tableText, `${CONFIG.table} (${snap.name})`), strict: false,
         }));
       }
     } catch (e) {
@@ -1232,7 +1054,7 @@ function run(args) {
       // el atajo se dice: si «salva» algo que debía frenar, que quede la pista (revisor de fallos silenciosos, vuelta 2)
       say(`⚠️  nombres nuevos: ${snap ? snap.name : 'la foto de antes'} no se pudo clasificar con su propia configuración (${e.message}) — se usa la del después`);
     }
-    const s = { name: `el antes (${p.sha ? p.sha.slice(0, 12) : 'sin HEAD'})`, trees: beforeTrees[i], harness: beforeHarness(i), dirs, read, mod: afterSnap.mod, legacyKeys: afterSnap.legacyKeys };
+    const s = { name: `el antes (${p.sha ? p.sha.slice(0, 12) : 'sin HEAD'})`, trees: beforeTrees[i], harness: beforeHarness(i), dirs, read, mod: afterSnap.mod };
     return ships(s, contextFor(s, { lista: afterList, table: afterTable, strict: false }));
   });
 
@@ -1342,7 +1164,7 @@ function run(args) {
   // La tabla se valida sólo si el commit la toca (o toca la lista, que fija sus categorías): la de HEAD ya pasó por acá, y
   // validarla compila y cruza todos sus pares (lo más caro del freno después de git).
   let compiledPairs = null;
-  if (touched.some((c) => [CONFIG.table, CONFIG.denied].some((ruta) => isConfigPath(ruta, c.path) || isConfigPath(ruta, c.oldPath)))) {
+  if (touched.some((c) => [CONFIG.table, CONFIG.denied].some((ruta) => ruta === c.path || ruta === c.oldPath))) {
     try {
       compiledPairs = exporter.validarTabla(afterTable, CONFIG.table, [...new Set(['cliente', 'persona', 'host-interno', 'maquina', 'interno',
         ...terms.map((t) => t && t.categoria), ...(denied.patrones || []).map((p) => p && p.categoria)])].filter(Boolean));
@@ -1400,7 +1222,7 @@ function run(args) {
   for (const e of [...entries].sort(byCode)) findings.push({ kind: 'unclassified', source, entry: e });
 
   // 9 · la lista, el techo y los productos (sólo en el arnés, sólo si el commit los toca)
-  const touches = (ruta) => source === 'arnes' && base.changes.some((c) => isConfigPath(ruta, c.path) || isConfigPath(ruta, c.oldPath));
+  const touches = (ruta) => source === 'arnes' && base.changes.some((c) => ruta === c.path || ruta === c.oldPath);
   const baseTerms = new Set((Array.isArray(baseDenied.terminos) ? baseDenied.terminos : []).map(termKey));
   const addedTerms = terms.map((t, i) => ({ t, i })).filter(({ t }) => !baseTerms.has(termKey(t)));
   if (touches(CONFIG.denied)) {
@@ -1613,7 +1435,7 @@ module.exports = {
   // exportador; se reusan de acá en vez de copiarlas.
   // las dos preguntas del modo de la forma publicada, para poder hacerlas sueltas en las pruebas
   isPublishedForm, isTeamMachine,
-  CouldNotLook, CONFIG, legacyPathsOf, configPathIn, isConfigPath, exporterFor, SOURCES, EMPTY_TREE, hookGit, isolated, indexTree, commitTree, otherRepo, blobReader, snapshot,
+  CouldNotLook, CONFIG, configPathIn, exporterFor, SOURCES, EMPTY_TREE, hookGit, isolated, indexTree, commitTree, otherRepo, blobReader, snapshot,
   contextFor, ships, parseJson, realOr,
   // el repo unido, partido por ruta (lo reusa spanish-names.js)
   sourceOfPath, splitTree, ownChanges, unifiedCheckout, unifiedTree,

@@ -99,7 +99,7 @@ They live in the code (`EXCLUIDOS_SIEMPRE`, always excluded), per repo and with 
 - A fixed exclusion that falls under an «in» glob in use **has to match some file** of the commit. If not,
   it exits 2 with «exclusión fija sin archivo: … — ¿se renombró?» (fixed exclusion without a file: … — was it renamed?): that way a rename does not publish
   silently what used to stay out. The «class» ones (what is private to publishing in agent-skills, which today has
-  none; the renames map, which the retirement deletes; and the old-name ones) do not ask for a file. The same holds for each «out» of the list and each «out» of the private list (still written afuera there) that falls under an «in» glob:
+  none, and the renames map, which the retirement deletes) do not ask for a file. The same holds for each «out» of the list and each «out» of the private list (still written afuera there) that falls under an «in» glob:
   without a file, «afuera sin archivo: … — ¿se renombró?».
 - A glob with `**` stuck to a name (`scripts/**.json`) is a 2: the detector reads it as «anything, crossing
   folders» and the count of which exclusion falls under which «in» does not, so they would say different things. It is written
@@ -118,7 +118,6 @@ They live in the code (`EXCLUIDOS_SIEMPRE`, always excluded), per repo and with 
 | arnes | `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ («class»: the retirement deletes it) | the map of renames to English: the old names do not travel |
 | agent-skills | `skills/projects/` _(del repo del equipo; no está en esta copia)_ `skills/infrastructure/` _(del repo del equipo; no está en esta copia)_ | skills of clients' projects and of the company's infrastructure |
 | agent-skills | `**/denylist*.json` `**/replacements*.json` («class»: agent-skills has none today) | what is private to publishing, in case it ever shows up |
-| both | the private publishing files with their old name («class») | the exporter builds them in each run from the renames map, so this table does not list them: naming them would be writing the old paths in a guide that travels |
 
 ## Named transformations
 

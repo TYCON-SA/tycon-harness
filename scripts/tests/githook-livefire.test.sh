@@ -57,23 +57,6 @@ status: draft
 # Story 9.9 — de juguete
 '
 
-# Las rutas viejas de lo que el mapa mudó a scripts/lib/ y que el arnés todavía tiene (el reemplazo), una por línea.
-lib_shims() {
-  node -e 'const fs = require("fs"), path = require("path"); const [raiz, mapa] = process.argv.slice(1);
-    let es = []; try { es = JSON.parse(fs.readFileSync(mapa, "utf8")).entries || []; } catch (_) { /* sin mapa: nada */ }
-    for (const e of es) if (e && e.kind === "file" && String(e.new).startsWith("scripts/lib/") && fs.existsSync(path.join(raiz, e.old))) console.log(e.old);' \
-    "$RAIZ" "$RAIZ/scripts/lib/renames.json"
-}
-# El destino de cada reemplazo que el laboratorio ya trae y cuyo destino quedó fuera de lo copiado (un guion mudado a
-# un conector, en integrations/), una ruta por línea: sin él, el validador del mapa ve un reemplazo que no apunta a nada.
-shim_targets() {   # $1 = el repo del laboratorio
-  node -e 'const fs = require("fs"), path = require("path"); const [raiz, mapa, lab] = process.argv.slice(1);
-    let es = []; try { es = JSON.parse(fs.readFileSync(mapa, "utf8")).entries || []; } catch (_) { /* sin mapa: nada */ }
-    for (const e of es) if (e && e.kind === "file" && fs.existsSync(path.join(lab, e.old)) && !fs.existsSync(path.join(lab, e.new))
-      && fs.existsSync(path.join(raiz, e.new))) console.log(e.new);' \
-    "$RAIZ" "$RAIZ/scripts/lib/renames.json" "$1"
-}
-
 # ── El laboratorio: la MISMA cadena que en la máquina del dev ─────────────────────────────────
 #   core.hooksPath global → pre-commit global (el delegador) → .githooks/pre-commit del repo
 montar() {
@@ -87,13 +70,6 @@ montar() {
   # sin la lista del candado de plataforma: el laboratorio no trae los conectores (integrations/), y una lista sin sus
   # manifiestos frena el commit por no poder contar. Sin los dos, el candado dice que no hay nada que contar
   rm -f "$T/repo/scripts/ci/neutrality-allowlist.json"
-  # y los reemplazos de lo mudado a scripts/lib/, como en el arnés (rutas del mapa, nunca escritas acá): sin ellos el mapa
-  # del laboratorio (C-25) nombraría archivos mudados sin su reemplazo. Sin mapa (la copia pública) no hay nada que copiar.
-  local vieja
-  for vieja in $(lib_shims); do mkdir -p "$T/repo/$(dirname "$vieja")"; cp "$RAIZ/$vieja" "$T/repo/$vieja"; done
-  # y el destino de los reemplazos de scripts/ci/ cuyo guion se mudó a un conector (sólo el guion, sin el manifiesto)
-  local destino
-  for destino in $(shim_targets "$T/repo"); do mkdir -p "$T/repo/$(dirname "$destino")"; cp "$RAIZ/$destino" "$T/repo/$destino"; done
   git init -q -b main "$T/repo"
   # la base lleva TODO lo copiado (hooks apagados): el árbol arranca limpio y «quedó afuera» mide sólo lo del caso
   ( cd "$T/repo" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m base )
@@ -402,22 +378,13 @@ rm -rf "$T"
 fi   # ── lo que sigue lo usan las dos partes: queda fuera de los bloques ──
 # El arnés de laboratorio lleva el freno y una configuración SINTÉTICA (AcmeCorp→Ceibo): nunca la
 # lista ni la tabla reales. agent-skills de laboratorio al lado (TYCON_SKILLS_DIR), con un paquete.
-# La ruta vieja de un archivo mudado, del mapa (nunca escrita acá); sin mapa (la copia pública), nada.
-old_path_of() {   # $1 = la ruta nueva
-  node -e 'try { const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).entries
-    .find((x) => x && x.kind === "file" && x.new === process.argv[2]); console.log(e ? e.old : ""); } catch (_) { console.log(""); }' \
-    "$RAIZ/scripts/lib/renames.json" "$1"
-}
-# Copia al laboratorio cada archivo de publicación (por su ruta nueva) y su reemplazo en la ruta vieja, como en el arnés:
-# sin el reemplazo, el mapa del laboratorio (C-25) no pasa la validación. Sin mapa no hay reemplazo que copiar.
+# Copia al laboratorio cada archivo de publicación.
 copy_publishing() {   # $1=T, el resto: nombres dentro de scripts/publishing/
-  local T="$1" f old; shift
+  local T="$1" f; shift
   # los guiones de publicación le piden el nombre de la carpeta de Claude Code a tycon-home.js: va con ellos, como en el árbol
   mkdir -p "$T/repo/scripts/setup/harness"; cp "$RAIZ/scripts/setup/harness/tycon-home.js" "$T/repo/scripts/setup/harness/tycon-home.js"
   for f in "$@"; do
     cp "$RAIZ/scripts/publishing/$f" "$T/repo/scripts/publishing/$f"
-    old="$(old_path_of "scripts/publishing/$f")"
-    if [ -n "$old" ] && [ -f "$RAIZ/$old" ]; then mkdir -p "$T/repo/$(dirname "$old")"; cp "$RAIZ/$old" "$T/repo/$old"; fi
   done
 }
 montar_nombres() {   # $1=T — montar + el freno + su configuración + un agent-skills de laboratorio
@@ -508,9 +475,8 @@ if [ -f "$AS_HOOK" ]; then
     mal "C-15 T24 sin el arnés: exit $RC, commits ${ANTES}→$(cuantos_skills "$T"), sin el aviso"; sed -n '1,12p' "$T/out.txt"
   fi
   printf '# Skill\n\nLo usa AcmeCorp otra vez.\n' > "$T/skills/skills/tycon-x/SKILL.md"; ( cd "$T/skills" && git add -A )
-  # un arnés sin el guion: ni en la carpeta nueva ni su reemplazo en la vieja (el pre-commit de agent-skills mira las dos)
+  # un arnés sin el guion
   rm -f "$T/repo/scripts/publishing/new-names.js"
-  OLD_NN="$(old_path_of scripts/publishing/new-names.js)"; [ -n "$OLD_NN" ] && rm -f "$T/repo/$OLD_NN"
   RC=$(commitear_skills "$T" "$T/repo" "arnés atrasado")
   if [ "$RC" = "0" ] && [ "$(cuantos_skills "$T")" = "$((ANTES + 2))" ] && grep -q 'actualizá el arnés' "$T/out.txt"; then
     ok "C-15 T24 con un arnés sin el guion: el commit entra con el aviso fuerte («actualizá el arnés»)"
@@ -794,61 +760,6 @@ rm -rf "$T"
 fi
 if suite_part 1; then   # ── parte 1 de 2 ──
 
-# ── C-25 · el mapa de renombres se valida en el pre-commit cuando el commit lo toca ──
-# Un mapa con una variable nueva en castellano no se commitea; el mismo mapa con el nombre en inglés, sí. Lo que se
-# valida es lo stageado: un arreglo en el disco sin stagear no hace pasar el commit. La palabra es una de la lista, no
-# una que se juzga con el diccionario: lo que se prueba acá es el mapa, y así se mide también en el nocturno (Linux).
-# La copia pública sale sin el perfil del equipo y sin el mapa: el de laboratorio parte del mapa REAL, así
-# que ahí no hay de dónde armarlo. Se dice y no corre.
-PUBLIC_COPY=0
-if [ ! -f "$RAIZ/perfil-equipo.json" ] || [ ! -f "$RAIZ/scripts/lib/renames.json" ]; then PUBLIC_COPY=1; fi
-if [ "$PUBLIC_COPY" = 1 ]; then
-  suite_check; echo "  ⏭️   — C-25 NO MEDIDO — copia pública sin el mapa de renombres: no hay mapa del que armar el de laboratorio. No es un verde."
-else
-T=$(mktemp -d); montar_castellano "$T"
-# El mapa de laboratorio parte del mapa real recortado a lo que el laboratorio tiene en disco, y le suma su entrada. Uno
-# de una sola entrada deja a los guiones de scripts/ci declarando pares de opciones sin su entrada (el validador lo
-# exige) y a los reemplazos sin la suya; el mapa real entero nombra archivos que el laboratorio no copia.
-mapa_de_lab() {   # $1 = la variable nueva de la entrada de laboratorio
-  node -e '
-    const fs = require("fs"), path = require("path"); const [repo, nueva] = process.argv.slice(1);
-    const m = JSON.parse(fs.readFileSync(path.join(repo, "scripts/lib/renames.json"), "utf8"));
-    const hay = (p) => typeof p === "string" && !p.startsWith("~") && fs.existsSync(path.join(repo, p));
-    const ruta = ["file", "folder", "config-file", "state-file"];
-    m.entries = m.entries.filter((e) => (e.repo || "arnes") === "arnes" && (ruta.includes(e.kind) ? hay(e.old) || hay(e.new) : !e.where || hay(e.where)));
-    m.entries.push({ kind: "env", old: "TYCON_LAB_OLD", new: nueva, batch: "lab" });
-    process.stdout.write(JSON.stringify(m, null, 2));' "$T/repo" "$1"
-}
-MAPA_MALO="$(mapa_de_lab "TYCON_CAR""GAR_LAB")"
-MAPA_BUENO="$(mapa_de_lab "TYCON_CLEAN_LAB")"
-printf '%s\n' "$MAPA_MALO" > "$T/repo/scripts/lib/renames.json"; ( cd "$T/repo" && git add -A )
-printf '%s\n' "$MAPA_BUENO" > "$T/repo/scripts/lib/renames.json"   # arreglado en el disco, SIN stagear
-ANTES=$(cuantos "$T"); RC=$(commitear_nombres "$T" "mapa malo stageado")
-if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q 'mapa de renombres (scripts/lib/renames.json)' "$T/out.txt" \
-   && ! grep -qE 'mapa de renombres \(/' "$T/out.txt"; then
-  ok "C-25 un mapa de renombres malo (stageado) no se commitea, aunque el disco esté arreglado, y el mensaje nombra scripts/lib/renames.json"
-else mal "C-25 mapa malo: exit $RC · commits ${ANTES}→$(cuantos "$T")"; sed -n '1,10p' "$T/out.txt"; fi
-( cd "$T/repo" && git add -A ); RC=$(commitear_nombres "$T" "mapa bueno")
-if [ "$RC" = "0" ] && [ "$(cuantos "$T")" = "$((ANTES + 1))" ]; then ok "C-25 el mismo mapa con el nombre en inglés se commitea"
-else mal "C-25 mapa bueno: exit $RC"; sed -n '1,10p' "$T/out.txt"; fi
-# si git no puede dar el mapa del índice por otra cosa que un borrado, no se saltea la validación: el commit no se crea
-GIT_REAL="$(command -v git)"; mkdir -p "$T/bin-git"
-printf '#!/bin/sh\ncase "$*" in *"show :scripts/lib/renames.json"*) echo "fatal: simulado" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' "$GIT_REAL" > "$T/bin-git/git"
-chmod +x "$T/bin-git/git"
-printf '%s\n' "$MAPA_BUENO" > "$T/repo/scripts/lib/renames.json"; printf '\n' >> "$T/repo/scripts/lib/renames.json"; ( cd "$T/repo" && git add -A )
-# git antepone su carpeta al PATH al correr un hook: el git de mentira sólo se interpone corriendo el pre-commit directo
-( fake_home_create "$T/casa" && cd "$T/repo" && PATH="$T/bin-git:$PATH" bash .githooks/pre-commit ) > "$T/out.txt" 2>&1; RC=$?
-if [ "$RC" != "0" ] && grep -q 'no pude leer el mapa de renombres' "$T/out.txt"; then
-  ok "C-25 si git no da el mapa del índice (y no es un borrado), el pre-commit frena"
-else mal "C-25 git show fallido: exit $RC"; sed -n '1,8p' "$T/out.txt"; fi
-( cd "$T/repo" && git reset -q --hard HEAD )
-( cd "$T/repo" && git rm -q --cached scripts/lib/renames.json && rm -f scripts/lib/renames.json )
-ANTES=$(cuantos "$T"); RC=$(commitear_nombres "$T" "sin mapa")
-if [ "$RC" = "0" ] && [ "$(cuantos "$T")" = "$((ANTES + 1))" ]; then ok "C-25 borrar el mapa no pasa por la validación (no hay mapa que validar)"
-else mal "C-25 borrado del mapa: exit $RC"; sed -n '1,8p' "$T/out.txt"; fi
-rm -rf "$T"
-fi
-
 # ── C-26/C-27 · el tipo de cada pieza del mapa, disparado por git de verdad ──
 # Un commit que deja una ficha con un tipo distinto del que le da su ruta NO se crea; el espejo —un cambio
 # en el mapa con los tipos al día— entra, con la pública regenerada. Sin el espejo, un pre-commit que
@@ -923,17 +834,14 @@ rm -rf "$T"
 fi
 
 # ── C-28 · T26 R3_DashboardSeries_PipelinesAndPreCommit ──────────────
-# Cinco piezas viven en scripts/lib/. Los pipelines del arnés corren en Azure desde un checkout del arnés: si un yml
-# siguiera nombrando la ruta vieja, no la encontraría. Así que (a) los yml parsean,
-# (b) ningún archivo de este carril nombra una ruta vieja y cada ruta nueva existe y (c) el
-# pre-commit real lintea por la ruta nueva aunque la vieja no esté. Las rutas viejas salen del mapa, nunca escritas acá.
+# Los pipelines del arnés parsean.
 # los yml del arnés viven en pipelines/ y la plantilla en pipelines/templates/
 # (la validación y su plantilla son del repo privado; la plantilla del hook de stories vive
 # en el paquete bizuit, en la capa del equipo)
-R3_ARCHIVOS="pipelines/azure-pipelines.yml pipelines/azure-pipelines-maintainers-pr.yml pipelines/azure-pipelines-vigilante.yml pipelines/templates/fetch-repos.yml .githooks/pre-commit packs/bizuit/templates/stories/githooks-pre-commit.template build/check.js"
 R3_YML="pipelines/azure-pipelines.yml pipelines/azure-pipelines-maintainers-pr.yml pipelines/azure-pipelines-vigilante.yml pipelines/templates/fetch-repos.yml"
 # La copia pública no trae los pipelines del equipo (el exportador deja afuera pipelines/**): un yml que ahí
 # no está no se puede parsear, y se dice. En el repo del equipo, que falte uno sigue siendo un rojo.
+PUBLIC_COPY=1; { [ -f "$RAIZ/team-profile.json" ] || [ -f "$RAIZ/perfil-equipo.json" ]; } && PUBLIC_COPY=0
 if python3 -c 'import yaml' >/dev/null 2>&1; then
   R3_ROTOS=""; R3_NOT_SHIPPED=""; R3_PARSED=0
   for y in $R3_YML; do
@@ -947,48 +855,6 @@ if python3 -c 'import yaml' >/dev/null 2>&1; then
   elif [ "$R3_PARSED" -gt 0 ]; then ok "C-28 T26 los $R3_PARSED yml de este carril que la copia trae parsean"; fi
 else
   suite_check; echo "  ⚠️   — C-28 T26 yml NO MEDIDO — sin PyYAML en esta máquina. No es un verde."
-fi
-if [ ! -f "$RAIZ/perfil-equipo.json" ] || [ ! -f "$RAIZ/scripts/lib/renames.json" ]; then
-  echo "  ⏭️   — C-28 T26 rutas viejas: NO MEDIDO — copia pública sin el mapa"
-else
-  # «vieja<TAB>nueva» de las cinco piezas
-  R3_PARES="$(node -e 'const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    for (const e of m.entries) if (e && e.batch === "R3" && e.kind === "file") console.log(e.old + "\t" + e.new);' "$RAIZ/scripts/lib/renames.json")"
-  R3_N=$(printf '%s\n' "$R3_PARES" | grep -c .)
-  R3_PROBLEMAS=""
-  while IFS="$(printf '\t')" read -r vieja nueva; do
-    [ -n "$vieja" ] || continue
-    [ -f "$RAIZ/$nueva" ] || R3_PROBLEMAS="$R3_PROBLEMAS · falta $nueva"
-    for f in $R3_ARCHIVOS; do
-      # un archivo que no está no se saltea: sería un «no nombra la vieja» en vacío
-      [ -f "$RAIZ/$f" ] || { R3_PROBLEMAS="$R3_PROBLEMAS · no está $f"; continue; }
-      if grep -qF "$vieja" "$RAIZ/$f"; then R3_PROBLEMAS="$R3_PROBLEMAS · $f nombra $vieja"; fi
-    done
-  done <<< "$R3_PARES"
-  if [ "$R3_N" = "5" ] && [ -z "$R3_PROBLEMAS" ]; then
-    ok "C-28 T26 ninguno de los archivos de pipelines y githooks nombra una ruta vieja de las 5, y las 5 nuevas existen"
-  else
-    mal "C-28 T26 rutas de la tanda R3 (entradas en el mapa: $R3_N):$R3_PROBLEMAS"
-  fi
-
-  # (c) el pre-commit real del arnés, sin la ruta vieja del lint en el laboratorio: igual lintea (por la nueva)
-  LINT_VIEJA="$(printf '%s\n' "$R3_PARES" | awk -F'\t' '$2 ~ /\/lint-story-frontmatter\.js$/ {print $1}')"
-  T=$(mktemp -d); montar "$T"
-  if [ -n "$LINT_VIEJA" ] && [ -f "$T/repo/$LINT_VIEJA" ]; then
-    ( cd "$T/repo" && git rm -q "$LINT_VIEJA" && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "sin la ruta vieja" )
-  fi
-  ANTES=$(cuantos "$T")
-  printf '%s' "$STORY_ROTA" > "$T/repo/specs/story-9.8-rota.md"; ( cd "$T/repo" && git add specs/story-9.8-rota.md )
-  RC=$(commitear "$T" "story rota sin la ruta vieja"); DESPUES=$(cuantos "$T")
-  # el rechazo tiene que ser del lint (nombra la story y el motivo), no de un lint que no arranca: un `require` roto
-  # también sale ≠0 y daría este verde por el motivo equivocado
-  if [ "$RC" != "0" ] && [ "$ANTES" = "$DESPUES" ] && ! grep -q "no encontré.*lint-story-frontmatter" "$T/out.txt" \
-     && grep -q "story-9.8-rota.md" "$T/out.txt" && grep -q "frontmatter NO cierra" "$T/out.txt" && ! grep -q "Cannot find module" "$T/out.txt"; then
-    ok "C-28 T26 el pre-commit real lintea por la ruta nueva: sin la vieja en el laboratorio, la story rota no entra"
-  else
-    mal "C-28 T26 sin la ruta vieja el pre-commit no linteó (exit $RC, commits ${ANTES}→$DESPUES)"; sed -n '1,8p' "$T/out.txt"
-  fi
-  rm -rf "$T"
 fi
 
 # ── C-29 · T36 R5_Probe_MovedPrivateGuideWithoutGlob_CommitNotCreated ──────────────────

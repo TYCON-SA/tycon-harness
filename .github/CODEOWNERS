@@ -206,7 +206,6 @@
 /scripts/lib/known-secrets.js @TYCON-SA/harness-owners
 /scripts/lib/lab-home.js @TYCON-SA/harness-owners
 /scripts/lib/legacy-names.js @TYCON-SA/harness-owners
-/scripts/lib/legacy-names.sh @TYCON-SA/harness-owners
 /scripts/lib/lint-story-frontmatter.js @TYCON-SA/harness-owners
 /scripts/lib/live-sessions.js @TYCON-SA/harness-owners
 /scripts/lib/loose-logs.js @TYCON-SA/harness-owners
