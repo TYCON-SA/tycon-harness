@@ -414,7 +414,7 @@ test('Permiso_ClickNo_Deny (T13) @story-8.180 @ac-13', (t) => {
   let rechazo = null;
   let mientras = null;
   const { r } = correr(L, evento(), { pasos: [({ fila }) => {
-    rechazo = sl.rechazar({ casa: L.casa, id: fila.id, sesion: COORD });
+    rechazo = sl.rechazar({ casa: L.casa, id: fila.id, sesion: COORD, ahora: AHORA });
     mientras = sl.siguiente({ casa: L.casa, sesion: COORD, arnes: L.arnes, env: L.env, ahora: AHORA + 2000, arbol: [] });
   }] });
   assert.ok(rechazo.ok, rechazo.mensaje);
@@ -433,6 +433,93 @@ test('Permiso_ClickNo_Deny (T13) @story-8.180 @ac-13', (t) => {
   assert.strictEqual(r2.decision, null);
   assert.strictEqual(vueltas, 30, 'esperó el minuto entero');
 });
+
+// ── El «No» se confirma con el pedido todavía abierto ────────────────────────────────────────────────────────────
+
+const yaNoEsperaba = (L) => fs.readFileSync(path.join(estado(L.casa), 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((g) => g.name === 'permission-relay' && g.status === 'ya-no-esperaba');
+const negados = (L) => fs.readFileSync(path.join(estado(L.casa), 'gates.log'), 'utf8').split('\n').filter((l) => l.includes('"signature-rejected"'));
+
+// 🔴 Falla con: owner-reject que marca el renglón sin mirar si su gancho todavía espera.
+test('Permiso_NoConElGanchoTerminado_NoDiceQueNego (épica 11, PermissionRelay)', (t) => {
+  const L = lab(t);
+  // la persona contestó en la ventana de la sesión: Claude Code mató al gancho y el pedido pudo correr
+  const muerto = sl.anotarPermiso({ casa: L.casa, herramienta: 'Bash', pedido: 'touch tarde.txt', carpeta: '/r/pro', sesion: BG, pid: MUERTO, ahora: AHORA, relay: true });
+  const r = sl.rechazar({ casa: L.casa, id: muerto.id, sesion: COORD, ahora: AHORA + 60000 });
+  assert.strictEqual(r.ok, false, r.mensaje);
+  assert.match(r.mensaje, /ya no esperaba .*puede haber corrido/);
+  assert.doesNotMatch(r.mensaje, /Negué/);
+  assert.deepStrictEqual(crudas(L), [], 'el renglón se va: ningún gancho lo lee');
+  assert.deepStrictEqual(negados(L), [], 'no queda como negado');
+  assert.strictEqual(yaNoEsperaba(L).length, 1);
+  // el gancho ya decidió y sacó su renglón: lo mismo
+  const otra = sl.rechazar({ casa: L.casa, id: 'permiso-0123abcd', sesion: COORD, ahora: AHORA });
+  assert.strictEqual(otra.ok, false);
+  assert.match(otra.mensaje, /ya no esperaba .*puede haber corrido/);
+  assert.deepStrictEqual(negados(L), []);
+  assert.strictEqual(yaNoEsperaba(L).length, 2);
+  // el gancho vivo, pero su renglón tiene más de una hora: tampoco espera
+  const viejo = sl.anotarPermiso({ casa: L.casa, herramienta: 'Bash', pedido: 'touch viejo.txt', carpeta: '/r/pro', sesion: BG, pid: process.pid, ahora: AHORA, relay: true });
+  const vencido = sl.rechazar({ casa: L.casa, id: viejo.id, sesion: COORD, ahora: AHORA + 2 * 3600 * 1000 });
+  assert.strictEqual(vencido.ok, false);
+  assert.match(vencido.mensaje, /ya no esperaba .*puede haber corrido/);
+  assert.strictEqual(yaNoEsperaba(L).length, 3);
+  // con el gancho esperando, el segundo «No» no vuelve a negar: el primero ya está marcado
+  const vivo = sl.anotarPermiso({ casa: L.casa, herramienta: 'Bash', pedido: 'touch vivo.txt', carpeta: '/r/pro', sesion: BG, pid: process.pid, ahora: AHORA, relay: true });
+  assert.ok(sl.rechazar({ casa: L.casa, id: vivo.id, sesion: COORD, ahora: AHORA }).ok);
+  assert.match(sl.rechazar({ casa: L.casa, id: vivo.id, sesion: COORD, ahora: AHORA }).mensaje, /ya tiene el «No»/);
+  assert.strictEqual(negados(L).length, 1);
+  // otra sesión que no es la coordinadora no anota nada
+  assert.match(sl.rechazar({ casa: L.casa, id: 'permiso-0123abcd', sesion: BG, ahora: AHORA }).mensaje, /^no hay un renglón/);
+  assert.strictEqual(yaNoEsperaba(L).length, 3);
+  // un id que no es de un permiso sigue como antes
+  assert.match(sl.rechazar({ casa: L.casa, id: 'f-inexistente', sesion: COORD, ahora: AHORA }).mensaje, /^no hay un renglón/);
+});
+
+// 🔴 Falla con: el gancho que deja correr el pedido sin releer el «No» después de gastar el «Sí».
+test('Permiso_NoEntreElSiYElCierre_ElGanchoNiega (épica 11, PermissionRelay)', (t) => {
+  const L = lab(t);
+  let rechazo = null;
+  // la espera puesta a propósito: mientras el gancho confirma el «Sí» en la conversación, llega el «No»
+  const validar = () => {
+    const [fila] = delGancho(L);
+    if (fila && !rechazo) rechazo = sl.rechazar({ casa: L.casa, id: fila.id, sesion: COORD, ahora: AHORA });
+    return { ok: true };
+  };
+  const { r } = correr(L, evento(), { validar, pasos: [({ reloj, fila }) => click(L, { pregunta: pregunta(fila), ts: reloj })] });
+  assert.ok(rechazo && rechazo.ok, rechazo && rechazo.mensaje);
+  assert.match(rechazo.mensaje, /^Negué/);
+  assert.strictEqual(r.decision, 'deny', 'dijo que negó: el pedido no corre');
+  assert.match(JSON.parse(PR.salida(r)).hookSpecificOutput.decision.message, /dijo que no/);
+  assert.strictEqual(usadas(L).length, 1, 'el «Sí» quedó gastado');
+  assert.deepStrictEqual(delGancho(L), []);
+  assert.ok(gates(L).some((g) => g.status === 'rechazado'));
+  // un segundo «No» al mismo pedido no lo contradice: ya está negado
+  const otra = sl.rechazar({ casa: L.casa, id: rechazo.mensaje.match(/permiso-[0-9a-f]{8}/)[0], sesion: COORD, ahora: AHORA });
+  assert.strictEqual(otra.ok, false);
+  assert.match(otra.mensaje, /ya está negado/);
+  assert.strictEqual(yaNoEsperaba(L).length, 0);
+});
+
+// 🔴 Falla con: el gancho que deja correr el pedido cuando no pudo releer su renglón, o cuando ya no estaba.
+test('Permiso_SinReleerElRenglon_Niega (épica 11, PermissionRelay)', (t) => {
+  const original = sl.renglonDelGancho;
+  t.after(() => { sl.renglonDelGancho = original; });
+  for (const [que, romper] of [
+    ['la lista no se lee', () => { sl.renglonDelGancho = (casa, id, o = {}) => { if (o.quitar) throw new Error('lista rota'); return original(casa, id, o); }; }],
+    ['el renglón ya no está', (L) => { const [fila] = delGancho(L); original(L.casa, fila.id, { quitar: true }); }],
+  ]) {
+    const L = lab(t);
+    let roto = false;
+    const validar = () => { if (!roto) { roto = true; romper(L); } return { ok: true }; };
+    const { r } = paraClaudeR(L, validar);
+    sl.renglonDelGancho = original;
+    assert.strictEqual(r.decision, 'deny', que);
+  }
+});
+const paraClaudeR = (L, validar) => {
+  const corrida = correr(L, evento(), { validar, pasos: [({ reloj, fila }) => click(L, { pregunta: pregunta(fila), ts: reloj })] });
+  return { r: PR.negarSiNadieContesta(corrida.r, L.casa, evento()) };
+};
 
 // ── AC 14: el plazo ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -623,7 +710,7 @@ test('Fondo_LoQueNoEsDeFondoOLaPersonaDecide_NoCambia (fila 91)', (t) => {
   const aprobado = paraClaude(si, evento(), { pasos: [({ reloj, fila }) => click(si, { pregunta: pregunta(fila), ts: reloj })] });
   assert.deepStrictEqual(aprobado.decision, { behavior: 'allow' });
   const no = lab(t);
-  const negado = paraClaude(no, evento(), { pasos: [({ fila }) => sl.rechazar({ casa: no.casa, id: fila.id, sesion: COORD })] });
+  const negado = paraClaude(no, evento(), { pasos: [({ reloj, fila }) => sl.rechazar({ casa: no.casa, id: fila.id, sesion: COORD, ahora: reloj })] });
   assert.strictEqual(negado.decision.behavior, 'deny');
   assert.match(negado.decision.message, /La persona dijo que no/);
 });
@@ -731,7 +818,7 @@ test('Permiso_GanchoMuerto_RenglonSeCierra (T28) @story-8.180 @ac-28', (t) => {
   assert.strictEqual(r.id, vivo.id);
   assert.deepStrictEqual(crudas(L).map((f) => f.id), [vivo.id], `se cerraron ${muerto.id} y ${viejo.id}`);
   // uno rechazado con el gancho vivo queda en el archivo hasta que el gancho lo lee, pero no se pasa
-  assert.ok(sl.rechazar({ casa: L.casa, id: vivo.id, sesion: COORD }).ok);
+  assert.ok(sl.rechazar({ casa: L.casa, id: vivo.id, sesion: COORD, ahora: AHORA }).ok);
   assert.strictEqual(sl.siguiente({ casa: L.casa, sesion: COORD, arnes: L.arnes, env: L.env, ahora: AHORA, arbol: [] }).tipo, 'nada');
   assert.strictEqual(crudas(L)[0].rechazado.length > 0, true);
   // el renglón de antes (sin `relay`) sigue como en la 8.153
