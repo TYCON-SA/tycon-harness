@@ -4114,6 +4114,7 @@ function leerConIntentos(respuestas, { timeout } = {}) {
   const leido = ow.leerArbolWindows({ spawnSync: spy, casa, ...(timeout ? { timeout } : {}) });
   const log = path.join(estado, 'gates.log');
   const renglones = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+  fs.rmSync(casa, { recursive: true, force: true });
   return { leido, topes, renglones };
 }
 const COLGADA = { error: Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null, stdout: '' };
