@@ -113,11 +113,27 @@ function noFirmaLaFrase(comando, conFrase, sinFrase = { conversacion: [deLaPerso
   assert.notStrictEqual(veredicto(con), 'allow', `${comando}: la frase dejó pasar: ${con.stderr}`);
   assert.strictEqual(veredicto(con), veredicto(sin), `${comando}: con la frase decide distinto que sin ella`);
   assert.ok(!constancias(con.home).some((c) => c.via === 'persona'), `${comando}: anotó a la persona`);
-  // sin la herramienta en el árbol (la CI) niega con la terminal; desde una sesión de fondo niega y manda la firma al
-  // cuadro de la persona, sin darle la terminal a la sesión (T-453); si el guion la negaría igual, niega con su motivo y
-  // sin cuadro (T-1832)
-  if (veredicto(con) === 'deny') assert.match(con.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro|No anoté el pedido en la lista ni te doy el cuadro/, comando);
+  // sin la herramienta en el árbol (la CI) niega y da la terminal sólo como último recurso, con su motivo; desde una
+  // sesión de fondo niega y manda la firma al cuadro de la persona, sin darle la terminal a la sesión (T-453); si el
+  // guion la negaría igual, niega con su motivo y sin cuadro (T-1832)
+  if (veredicto(con) === 'deny') {
+    assert.match(con.stderr, /como último recurso, la firma la da la persona en su terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro|No anoté el pedido en la lista ni te doy el cuadro/, comando);
+    terminalSoloComoUltimoRecurso(con.stderr, comando);
+  }
   return con;
+}
+
+/**
+ * Decisión 285: donde hay cuadro, la terminal no se ofrece. Sólo donde el click no se puede comprobar sale, como último
+ * recurso y en el mismo renglón que su motivo. La emergencia y lo irreversible se firman siempre en la terminal.
+ */
+function terminalSoloComoUltimoRecurso(stderr, comando) {
+  const EXCEPCIONES = /firma la emergencia en su terminal|\(lo irreversible, en su terminal\)/g;
+  for (const renglon of String(stderr).split('\n')) {
+    if (!/\b(?:su|tu|la) terminal\b/.test(renglon.replace(EXCEPCIONES, ''))) continue;
+    assert.match(renglon, /\S.{20,}\. Sólo si eso no se puede, como último recurso, la firma la da la persona en su terminal\b/,
+      `${comando}: la terminal sale sin ser el último recurso, o sin su motivo: ${renglon}`);
+  }
 }
 
 /** Las constancias del freno de seguridad en el registro de escapes de esa HOME. */
@@ -357,7 +373,10 @@ test('T21 SafetyEscape_SinSesion_NoAutoriza — el freno sin la sesión en la en
     env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_SAFETY_OFF: '' }, encoding: 'utf8' });
   const v = veredicto({ status: sin.status, stdout: sin.stdout || '' });
   assert.notStrictEqual(v, 'allow', sin.stderr);
-  if (v === 'deny') assert.match(sin.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro/);
+  if (v === 'deny') {
+    assert.match(sin.stderr, /como último recurso, la firma la da la persona en su terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro/);
+    terminalSoloComoUltimoRecurso(sin.stderr, PREFIJO);
+  }
 });
 
 test('T22 SafetyEscape_ReenvioPorElFreno_NoFirma — el freno entero, con un árbol que declara la sesión que reenvía', () => {
@@ -1860,10 +1879,10 @@ test('8.116 T52 EscC7_FirmaPorDelegacion_OtraSesionOComandoArmado_Frena', () => 
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /ESC-C7/);
   assert.match(r.stderr, /la cita, el reenvío o el --ok ya no firman: el mismo comando sin --quote, --relayed-by ni --ok\. No se firmó nada\./);
-  // en Windows el guion de bash no firma desde la pestaña: el cartel dice que esa firma va en la terminal de la persona, con
-  // su comando (windows-control-signature.test.js)
-  if (process.platform === 'win32') assert.match(r.stderr, /en la terminal de la persona: .*approve --terminal/);
-  else assert.doesNotMatch(r.stderr, /approve --terminal/);
+  // en Windows el guion de bash no firma desde la pestaña: el cartel da la forma que entra por node, con el cuadro
+  // (windows-control-signature.test.js); la terminal no se ofrece en ninguna (decisión 285)
+  if (process.platform === 'win32') assert.match(r.stderr, /node scripts\/ci\/run-base-controls-window\.js approve/);
+  assert.doesNotMatch(r.stderr, /approve --terminal/);
   const armado = freno(firma.replace("'Firmá abc1234'", '"$FRASE"'));
   assert.strictEqual(armado.status, 2, armado.stderr);
   assert.match(armado.stderr, /ESC-C7/);
@@ -2301,8 +2320,11 @@ test('T-285 Freno_SinClickComprobable_NiegaYAnotaLaCausaUnaVez — de punta a pu
     assert.notStrictEqual(veredicto(r), 'allow', r.stderr);
     assert.match(r.stderr, /ESC-C1/, r.stderr);
     assert.doesNotMatch(r.stderr, /[oO],? (?:\p{L}+ ){0,3}en (?:su|tu|la) terminal/u, 'no ofrece la terminal como una salida más');
+    terminalSoloComoUltimoRecurso(r.stderr, 'TYCON_STORY_REVIEW=0 git status');
     if (dentroDeLaHerramienta) continue;
     const conCausa = frenos().filter((l) => l.regla === 'ESC-C1' && GR.CAUSAS_SIN_CLICK.includes(l.motivo));
-    assert.strictEqual(conCausa.length, intento, `una constancia con su causa por intento: ${JSON.stringify(frenos().map((l) => [l.regla, l.motivo]))}`);
+    // si falta la causa, el cartel entero y lo que el registro no pudo anotar dicen en qué paso se cortó
+    const fallos = () => { try { return fs.readFileSync(path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'hook-errors.log'), 'utf8'); } catch (_) { return '(sin registro de fallos)'; } };
+    assert.strictEqual(conCausa.length, intento, `una constancia con su causa por intento: ${JSON.stringify(frenos().map((l) => [l.regla, l.motivo]))}\n--- el cartel:\n${r.stderr}\n--- lo que no se pudo anotar:\n${fallos()}`);
   }
 });
