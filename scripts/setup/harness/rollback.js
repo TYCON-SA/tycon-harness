@@ -30,10 +30,8 @@
 //       de CLAUDE.md se va también del espejo ~/.codex/AGENTS.md si es pieza registrada (el espejo es copia entera). Lo
 //       que el paso (1) volvió ENTERO y sigue así no se quita: son los bytes de antes del cambio.
 //   (5) `managed` sale de ese reporte (la unión de managed.js, sin lo quitado ni lo que volvió entero).
-// Capa privada: una fuente `layer` no es un árbol —su clon de lectura es --bare— y (2) no la mueve. Quien
-// llama pasa `beforeTrees()` (corre justo antes de mover los árboles: lo pisado por la capa vuelve al público) y
-// `afterTrees(copia | null)` (después de (2) y antes del aplicador: re-apila la capa en el commit de la copia, o donde
-// estaba con `null` si los árboles no se pudieron mover; devuelve lo que movió). Sin capa no se pasan y nada cambia.
+// Quien llama puede pasar `beforeTrees()`: corre justo antes de mover los árboles, cuando ya se sabe que se pueden mover
+// (harness.js devuelve ahí al público lo que pisó la capa interna de antes); si devuelve un motivo, sale en las líneas.
 // `ok: false` si algún paso falló, también si `remove.js` dejó algo por un error (`kept[].error`) o tiró.
 // `restore` cambia `state.managed` y `state.sources[].commit/previous`; el resto del estado (`version`, `hold`, `notice`) y
 // la copia `before-rollback` los escribe harness.js.
@@ -265,7 +263,7 @@ function mirrorBlocks(prev, reportList, reported, own, untouchedKeys, intact) {
 function planTrees(state, copy, env, home) {
   const moves = []; const blockers = []; const notes = [];
   for (const st of Array.isArray(state.sources) ? state.sources : []) {
-    if (!st || !st.name || !st.dir || st.kind === 'layer') continue;   // la capa la re-apila quien llama (afterTrees)
+    if (!st || !st.name || !st.dir) continue;
     const to = copy.manifest.sources[st.name];
     if (!to) { notes.push(`${st.name}: la copia ${copy.name} no trae su commit: no se mueve`); continue; }
     const from = sources.head(st.dir, { env });
@@ -346,7 +344,7 @@ function dropPreBashEntry(home, tree, say) {
   try { writeBytesAtomic(file, Buffer.from(`${JSON.stringify(s, null, 2)}\n`)); say(`saqué la entrada única de los frenos de consola: esta versión no la trae y registra cada freno suelto`); } catch (e) { say(`no pude sacar la entrada única de los frenos de consola (${e.message}): reinstalá el arnés`); }
 }
 
-function restore(ctx, state, copy, { why = 'rollback', runApplier = null, log = null, filesOnly = false, snapshotDir = null, isOwnPiece = null, beforeTrees = null, afterTrees = null } = {}) {
+function restore(ctx, state, copy, { why = 'rollback', runApplier = null, log = null, filesOnly = false, snapshotDir = null, isOwnPiece = null, beforeTrees = null } = {}) {
   const home = (ctx && ctx.home) || os.homedir();
   const env = (ctx && ctx.env) || process.env;
   const tree = state.tree || (ctx && ctx.tree);
@@ -357,7 +355,7 @@ function restore(ctx, state, copy, { why = 'rollback', runApplier = null, log = 
   const developer = state.mode === 'developer';
   const onlyFiles = Boolean(filesOnly) || !hasSources(copy);
   for (const st of Array.isArray(state.sources) ? state.sources : []) {
-    if (st && st.name && st.dir) result.undone[st.name] = (st.kind === 'layer' ? st.commit : sources.head(st.dir, { env }) || st.commit) || null;
+    if (st && st.name && st.dir) result.undone[st.name] = sources.head(st.dir, { env }) || st.commit || null;
   }
 
   // antes de tocar nada: ¿se pueden mover los árboles? Si una fuente no puede, no se toca nada (ni archivos)
@@ -389,7 +387,7 @@ function restore(ctx, state, copy, { why = 'rollback', runApplier = null, log = 
     for (const n of plan.notes) say(n);
     const done = [];
     if (typeof beforeTrees === 'function') {
-      try { beforeTrees(); } catch (e) { say(`antes de mover los árboles: ${e.message}`); }
+      try { const why = beforeTrees(); if (why) say(why); } catch (e) { say(`antes de mover los árboles: ${e.message}`); }
     }
     for (const m of plan.moves) {
       const dirty = sources.git(m.st.dir, ['status', '--porcelain', '--untracked-files=no'], { env }).out !== '';
@@ -414,15 +412,6 @@ function restore(ctx, state, copy, { why = 'rollback', runApplier = null, log = 
       else if (dirty) say(`${m.st.name}: lo que tenías sin commitear se apartó en un stash propio (${sources.STASH_MSG}) y se volvió a aplicar`);
     }
     if (treesFailed) result.ok = false;
-    // la capa: en el commit de la copia, o donde estaba si los árboles no se movieron
-    if (typeof afterTrees === 'function') {
-      try {
-        for (const m of afterTrees(treesFailed ? null : copy) || []) {
-          result.moved.push(m);
-          say(`${m.name}: ${sha7(m.from)} → ${sha7(m.to)} (la capa, re-apilada desde el clon de lectura)`);
-        }
-      } catch (e) { result.ok = false; say(`la capa no se pudo re-apilar: ${e.message}`); }
-    }
   }
 
   // el lanzador del freno de publicación: una versión de antes no lo trae, y su aplicador no reescribe una línea que lo

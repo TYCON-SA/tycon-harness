@@ -4357,49 +4357,9 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
+      "__nota": "Los lectores que quedan en scripts/publishing/export.js (los usan la verificación diaria, el pedido de su token y los frenos de nombres): objetos por tandas, el nombre del repo público y sus excepciones, y que corrido a mano sale 2.",
       "raiz": "arnes",
-      "ruta": "tests/export.p1.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "Parte 2 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
-      "raiz": "arnes",
-      "ruta": "tests/export.p2.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "Parte 3 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
-      "raiz": "arnes",
-      "ruta": "tests/export.p3.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "Parte 4 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
-      "raiz": "arnes",
-      "ruta": "tests/export.p4.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "story 8.7 (tanda A): las funciones puras de la copia pública (bloques internos, enlaces, rutas del README, atribuciones, el renombre de una skill y la poda de terceros), sin git ni disco.",
-      "raiz": "arnes",
-      "ruta": "tests/public-copy.test.js",
+      "ruta": "tests/export.test.js",
       "requiere": []
     },
     {
@@ -4486,7 +4446,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.7 (tanda C): la máquina limpia — instala el arnés en un contenedor que trae sólo lo que la portada pública declara, con el bloque de instalación de la portada tal cual, y corre el esqueleto del pipeline sobre un repo de ejemplo y sobre el plugin de ejemplo. Mide en el nocturno, en la CI pública (public-ci.sh --clean-machine) o con TYCON_CLEAN_MACHINE=1; en la máquina de un dev y en el control de cada cambio corre sólo lo que no usa docker (T34 y la lectura de la portada, segundos) y sale NO MEDIDO con su motivo. Sola: construye imágenes y levanta contenedores.",
+      "__nota": "story 8.7 (tanda C): la máquina limpia — instala el arnés en un contenedor que trae sólo lo que la portada pública declara, con el bloque de instalación de la portada tal cual, y corre el esqueleto del pipeline sobre un repo de ejemplo y sobre el plugin de ejemplo. Mide el repo que dice TYCON_CLEAN_MACHINE_SOURCE: en la CI pública (public-ci.sh --clean-machine), en un nocturno que la ponga o a mano con TYCON_CLEAN_MACHINE=1; en la máquina de un dev y en el control de cada cambio corre sólo lo que no usa docker (T34 y la lectura de la portada, segundos) y sale NO MEDIDO con su motivo. Sola: construye imágenes y levanta contenedores.",
       "raiz": "arnes",
       "ruta": "tests/clean-machine.test.sh",
       "requiere": [
@@ -6699,15 +6659,9 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.13.1, tanda A (T3): layer.js calcula la capa privada sin escribir nada — git ls-tree del interno contra el público de juguete (fixtures/toy-exporter.js): add / overwrite sólo con version.json.transformed / same, «el público manda», «sólo afuera», «capa de otra versión» con exit 1, determinista byte a byte. Repos de juguete en un temporal, sin red. En Node para que corra igual en el agente Windows.",
+      "__nota": "Lo que quedó en una máquina de la capa interna, que ya no existe (layer.js, que sólo lee): qué archivos siguen como los dejó, qué agregado editado a mano pisaría la versión nueva, el manifiesto ilegible que se dice y la ruta que no sale del árbol. Repos de juguete en un temporal, sin red. ~2 s.",
       "raiz": "arnes",
       "ruta": "tests/harness-layer.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "story 8.13.1, tanda A (T5): layer.js apila una lista sobre un árbol de juguete — un solo git cat-file --batch (contado con un git envoltorio en PATH), escritura atómica con el modo y el sha256 en el manifiesto, el bloque # tycon-layer con la fuente, enlace o submódulo frenan con exit 2 sin escribir, segunda corrida sin escribir, lo editado a mano intacto y avisado, los escritores sin hash, lo que pasó a ser público queda, lo borrado se va. El tope de 5 s con la capa real es de harness-layer-real (T4). Repos de juguete en un temporal, sin red.",
-      "raiz": "arnes",
-      "ruta": "tests/harness-layer.test.sh",
       "requiere": []
     },
     {
@@ -6804,14 +6758,6 @@
       "__nota": "2026-10-02: qué suites corre el control de cada cambio en Azure (scripts/ci/suites-for-change.js) — las que declaran gate_only_when_touching corren sólo si el cambio toca su carpeta o la suite misma; sin lista de cambios, corre todo.",
       "raiz": "arnes",
       "ruta": "tests/suites-for-change.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
-      "__nota": "story 8.12, tanda R8 (T50): las dos tablas de guides/maintaining/mirror-publishing.md («Qué entra» y «Exclusiones fijas») contra el --explain del exportador — cada entrada de primer nivel una vez con su decisión, los globs de adentro cubiertos en las dos direcciones, las exclusiones fijas una a una con su marca de «clase» y la fila que anuncia las de nombre viejo.",
-      "raiz": "arnes",
-      "ruta": "tests/publishing-guide-tables.test.js",
       "requiere": [
         "agent-skills"
       ]

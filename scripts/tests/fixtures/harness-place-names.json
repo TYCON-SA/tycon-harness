@@ -39,7 +39,7 @@
     { "path": "scripts/lib/legacy-names.js", "member": "repoForms / rootNormalizer", "imports": false, "why": "las formas de la raíz al reescribir la máquina; copia declarada (viaja a /opt)" },
     { "path": "scripts/tests/lib/settings-hooks-diff.js", "member": "isHarnessHook", "imports": true, "why": "reconoce un hook del arnés por su ruta" },
     { "path": "scripts/nightly/runs-review/rules.js", "member": "RUTAS_DEL_ARNES", "imports": true, "why": "reconoce un guion del arnés por su ruta en un comando de la conversación (la regla RR-NODE de la revisión de las ejecuciones)" },
-    { "path": "scripts/publishing/export.js", "member": "PREFIJOS_COMANDO", "imports": true, "why": "reconoce las formas con que las guías y las skills nombran un script del arnés instalado" },
+    { "path": "scripts/publishing/internal-history.js", "member": "installPrefixes", "imports": true, "why": "reconoce las formas con que las guías y las skills nombran un script del arnés instalado" },
     { "path": "scripts/lib/harness-repo.js", "member": "SEGMENTOS_DEL_ARNES", "imports": false, "why": "el respaldo por nombre de carpeta cuando no hay origin; escritos: el banco y varias suites copian este archivo suelto" },
     { "path": "scripts/tools/tycon-worktree.sh", "member": "case \"$REPO\"", "imports": false, "why": "un guion de shell: no importa JavaScript" },
     { "path": "scripts/nightly/dashboard/changes.js", "member": "relativa", "imports": false, "why": "las rutas de los repos del arnés en el tablero; escritos, como los otros dos reconocedores de repo" },

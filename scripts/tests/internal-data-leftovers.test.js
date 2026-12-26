@@ -9,13 +9,12 @@
  * sin que nada se ponga rojo.
  *
  *   · T23 — la guía de reglas para revisores no enumera, en su texto público, la cartera de repos de producto. La lista
- *     vive en un bloque interno (`tycon:internal-*`), que la copia no trae.
+ *     vive en el repo de mantenimiento, que no se publica.
  *   · T24 — ninguna guía trae, en su texto público, un enlace a un repo de Azure DevOps de una organización de verdad.
  *     Un ejemplo con marcadores (`<org>`, `<repo>`) no cuenta.
  *   · T25 — cada hallazgo de la auditoría que quedó sin hacer tiene su línea de deuda en `tasks/todo.md`.
  *
- * El «texto público» se saca con la misma función que usa el exportador (`public-copy.js → internalBlocks`): adentro,
- * la guía con sus bloques internos; en la copia, la guía ya sin ellos. Las dos dan lo mismo.
+ * El «texto público» es el archivo entero: el repo público es lo que se publica, sin copia que le saque bloques.
  *
  * En la copia pública `tasks/` no viaja: T25 sale NO MEDIDO ahí. No usa red ni herramientas de afuera.
  * Cada una falla si la guía enumera la cartera, si tres guías enlazan el repo interno o si falta una línea de deuda.
@@ -28,7 +27,6 @@
  *     URL, como el valor de una clave, después de un escape, sin los puntos de un host, partido con comillas y partido
  *     en dos renglones. Y lo que NO tiene que ver: una frase común que sólo se parece a un nombre de caja exacta.
  *   · T27 — la guía de publicación no explica, en su texto público, cómo se eligió cada nombre inventado.
- *   · T28 — un marcador de bloque interno «casi» bien escrito frena: no deja salir el bloque en silencio.
  *   · T29 y T30 — con la lista de VERDAD (privada: en la copia salen NO MEDIDO): cada patrón ve las muestras que la
  *     propia lista le declara (`ve`) y no ve sus contramuestras (`noVe`), y la entrada de llavero con el inventado de
  *     cualquier cliente de la tabla de reemplazos se ve, sin una lista copiada a mano que se desfase.
@@ -42,16 +40,10 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const { internalBlocks, markerLines } = require(path.join(ROOT, 'scripts', 'publishing', 'public-copy.js'));
 const detector = require(path.join(ROOT, 'scripts', 'publishing', 'detector.js'));
 
-/** El texto de un `.md` como sale en la copia. Con marcadores mal puestos el exportador frena; acá también. */
-function publicText(rel) {
-  const raw = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-  const r = internalBlocks(raw, rel);
-  assert.deepStrictEqual(r.errors, [], `${rel}: marcadores de bloque mal puestos`);
-  return r.text;
-}
+/** El texto de un archivo como se publica: entero. */
+const publicText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 /** Todos los `.md` de una carpeta, con ruta relativa a la raíz. */
 function markdownUnder(rel) {
@@ -84,7 +76,7 @@ test('T23 ReviewerRulesGuide_PublicText_NoRepoRoster — la guía dice quiénes 
   const section = text.slice(start, next < 0 ? undefined : next);
 
   assert.match(section, /todos los repos de producto del equipo/, 'la sección tiene que decirlo en general');
-  assert.doesNotMatch(section, /\b\d+ repos de front y back\b/, 'cuántos repos hay es dato de la cartera: va en el bloque interno');
+  assert.doesNotMatch(section, /\b\d+ repos de front y back\b/, 'cuántos repos hay es dato de la cartera: va en el repo de mantenimiento');
   assert.strictEqual(('Acme (AcmeBackend, AcmeForms) y Globex (Backend, FrontEnd, Mobile)'.match(ROSTER) || []).length, 2,
     'el patrón no ve una lista de muestra');
   const roster = section.match(ROSTER) || [];
@@ -254,27 +246,8 @@ test('T26 SplitForms_SyntheticList_EveryFormIsSeen — cada término se ve en su
   assert.strictEqual(ruleHits(cfg, 'Zorblax y "Zorb"lax', 'Zorblax'), 2);
 });
 
-/** Las líneas de adentro de los bloques internos de un `.md` (sin los marcadores). */
-function internalLines(raw) {
-  const out = [];
-  let inside = false;
-  for (const line of raw.split('\n')) {
-    const t = line.trim();
-    if (t === MARK.start) inside = true;
-    else if (t === MARK.end) inside = false;
-    else if (inside) out.push(line);
-  }
-  return out;
-}
-
-// Los marcadores se arman por partes: ninguna línea de este archivo es un marcador, ni se le parece.
-const OPEN = '<' + '!--';
-const CLOSE = '--' + '>';
-const MARK = { start: `${OPEN} tycon:internal-start ${CLOSE}`, end: `${OPEN} tycon:internal-end ${CLOSE}` };
-
 test('T27 PublishingGuide_PublicText_NoAnonymizationRule — la guía no explica en público cómo se eligió cada inventado', () => {
   const rel = 'guides/maintaining/mirror-publishing.md';
-  const raw = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const text = publicText(rel);
   const start = text.indexOf('\n### La tabla real');
   assert.ok(start >= 0, `${rel}: no encontré la sección «La tabla real»`);
@@ -282,66 +255,7 @@ test('T27 PublishingGuide_PublicText_NoAnonymizationRule — la guía no explica
   const section = text.slice(start, next < 0 ? undefined : next);
   assert.match(section, /La tabla es privada: en lo que se publica no queda ninguna correspondencia entre un inventado y su real\./,
     'la sección tiene que decirlo en general');
-  assert.doesNotMatch(text, /S[oó]lo en el repo del equipo/, 'un bloque que es sólo del repo del equipo quedó en el texto público');
-  // nada de lo que está adentro de un bloque interno aparece también afuera (en la copia no hay bloques: no hay qué comparar)
-  const inside = internalLines(raw).map((l) => l.trim()).filter((l) => l.length >= 30);
-  const leaked = inside.filter((l) => text.includes(l));
-  assert.deepStrictEqual(leaked, [], `${leaked.length} línea(s) de un bloque interno están también en el texto público`);
-});
-
-test('T28 InternalBlocks_NearMarker_Brakes — un marcador casi bien escrito frena, no deja salir el bloque', () => {
-  const doc = (a, b) => ['# Guía', '', 'Público.', a, 'SECRETO del equipo.', b, 'Más público.', ''].join('\n');
-  const ok = internalBlocks(doc(MARK.start, MARK.end), 'guides/x.md');
-  assert.deepStrictEqual(ok.errors, [], 'el control: los dos marcadores bien escritos');
-  assert.ok(!ok.text.includes('SECRETO'), 'el control: el bloque no sale');
-
-  const nearPairs = {
-    'sin el espacio antes del cierre': [`${OPEN} tycon:internal-start${CLOSE}`, `${OPEN} tycon:internal-end${CLOSE}`],
-    'sin el espacio después de la apertura': [`${OPEN}tycon:internal-start ${CLOSE}`, `${OPEN}tycon:internal-end ${CLOSE}`],
-    'sin ningún espacio': [`${OPEN}tycon:internal-start${CLOSE}`, `${OPEN}tycon:internal-end${CLOSE}`],
-    'con dos espacios': [`${OPEN}  tycon:internal-start ${CLOSE}`, `${OPEN}  tycon:internal-end ${CLOSE}`],
-    'con un espacio después de los dos puntos': [`${OPEN} tycon: internal-start ${CLOSE}`, `${OPEN} tycon: internal-end ${CLOSE}`],
-    'en mayúsculas': [`${OPEN} TYCON:INTERNAL-START ${CLOSE}`, `${OPEN} TYCON:INTERNAL-END ${CLOSE}`],
-    'con otra caja': [`${OPEN} Tycon:Internal-Start ${CLOSE}`, `${OPEN} Tycon:Internal-End ${CLOSE}`],
-    'con guion bajo': [`${OPEN} tycon:internal_start ${CLOSE}`, `${OPEN} tycon:internal_end ${CLOSE}`],
-    'dentro de una cita': [`> ${MARK.start}`, `> ${MARK.end}`],
-    'en un ítem de lista': [`- ${MARK.start}`, `- ${MARK.end}`],
-    'con un espacio duro': [`${OPEN}\u00a0tycon:internal-start ${CLOSE}`, `${OPEN}\u00a0tycon:internal-end ${CLOSE}`],
-    'con texto en la misma línea': [`${MARK.start} nota`, `${MARK.end} nota`],
-    // la errata de DOS caracteres o con otro separador: no es un marcador ni un error de tipeo, y se cuela
-    'con dos veces los dos puntos': [`${OPEN} tycon::internal-start ${CLOSE}`, `${OPEN} tycon::internal-end ${CLOSE}`],
-    'con dos guiones bajos': [`${OPEN} tycon__internal-start ${CLOSE}`, `${OPEN} tycon__internal-end ${CLOSE}`],
-    'con dos guiones': [`${OPEN} tycon--internal-start ${CLOSE}`, `${OPEN} tycon--internal-end ${CLOSE}`],
-    'con un punto': [`${OPEN} tycon.internal-start ${CLOSE}`, `${OPEN} tycon.internal-end ${CLOSE}`],
-    'con una coma y un espacio': [`${OPEN} tycon, internal-start ${CLOSE}`, `${OPEN} tycon, internal-end ${CLOSE}`],
-    'con una barra': [`${OPEN} tycon/internal-start ${CLOSE}`, `${OPEN} tycon/internal-end ${CLOSE}`],
-    'con la primera palabra mal escrita': [`${OPEN} tycom:internal-start ${CLOSE}`, `${OPEN} tycom:internal-end ${CLOSE}`],
-    'sin la primera palabra': [`${OPEN} internal-start ${CLOSE}`, `${OPEN} internal-end ${CLOSE}`],
-    'con un espacio en vez del guion': [`${OPEN} tycon:internal start ${CLOSE}`, `${OPEN} tycon:internal end ${CLOSE}`],
-  };
-  for (const [what, [a, b]] of Object.entries(nearPairs)) {
-    const r = internalBlocks(doc(a, b), 'guides/x.md');
-    assert.ok(r.errors.length >= 1, `${what}: los dos marcadores con la misma errata pasaron sin error y el bloque sale`);
-    assert.match(r.errors[0].why, /casi/, `${what}: el error tiene que decir que es un marcador casi igual`);
-    assert.strictEqual(r.changed, false, `${what}: con errores el texto vuelve como estaba`);
-    assert.ok(markerLines(doc(a, b)).length >= 1, `${what}: fuera de un .md tampoco puede pasar sin verse`);
-  }
-  const sameLine = internalBlocks(['Público.', `${MARK.start} SECRETO ${MARK.end}`, ''].join('\n'), 'guides/x.md');
-  assert.ok(sameLine.errors.length >= 1, 'apertura y cierre en la misma línea');
-  const publicOnly = internalBlocks(['Público.', `${OPEN} tycon:public-only ${CLOSE}`, ''].join('\n'), 'guides/x.md');
-  assert.ok(publicOnly.errors.length >= 1, 'un sólo-público abierto y cerrado en la misma línea');
-  // nombrar los marcadores en la prosa (sin el comentario) no es un marcador
-  const prose = internalBlocks('El texto entre `tycon:internal-start` y `tycon:internal-end` no sale.\n', 'guides/x.md');
-  assert.deepStrictEqual(prose.errors, []);
-  assert.strictEqual(markerLines('El texto entre `tycon:internal-start` y `tycon:internal-end` no sale.\n').length, 0);
-
-  // con las guías de verdad: si sus marcadores se rompen los dos igual, el exportador tiene que frenar
-  for (const rel of ['guides/maintaining/mirror-publishing.md', 'guides/reviewer-rules.md']) {
-    const raw = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    if (!raw.includes(MARK.start)) continue;   // en la copia la guía ya salió sin sus bloques
-    const broken = raw.split(MARK.start).join(`${OPEN} tycon:internal-start${CLOSE}`).split(MARK.end).join(`${OPEN} tycon:internal-end${CLOSE}`);
-    assert.ok(internalBlocks(broken, rel).errors.length >= 2, `${rel}: con los dos marcadores rotos igual, no frenó`);
-  }
+  assert.doesNotMatch(text, /S[oó]lo en el repo del equipo/, 'un texto que es sólo del repo del equipo quedó en lo que se publica');
 });
 
 /** La lista privada y la tabla de reemplazos: sólo en el repo del equipo. En la copia no viajan. */
@@ -442,7 +356,7 @@ test('T36 GluedAcronym_InsideAnotherListedName_IsNotASecondFinding — la sigla 
   assert.deepStrictEqual(rules(allowed, 'Lo pidió AcmeCorp.\n', 'docs/otra.md'), ['AcmeCorp'], 'en otro archivo, el nombre entero y nada más');
 });
 
-// ── Casos límite de la lista y de los bloques ─────────────────────────────────────────────────────────────────────────
+// ── Casos límite de la lista ─────────────────────────────────────────────────────────────────────────
 // Cada prueba reproduce el caso que la motiva, con la lista
 // sintética. El nombre lleva el prefijo `8.10.2` para no chocar con las T numeradas de este mismo archivo.
 
@@ -456,95 +370,6 @@ function sweepRule(cfg, rule, sees, doesNotSee = []) {
 
 const sweepCfg = () => detector.cargarConfig('lista-sintetica.json', JSON.stringify(SWEEP_LIST));
 
-/** Un documento con un bloque interno entre `a` y `b`. */
-const blockDoc = (a, b) => ['# Guía', '', 'Público.', a, 'SECRETO del equipo.', b, 'Más público.', ''].join('\n');
-
-/** Que un documento frene como «casi» marcador, en un `.md` y fuera de él. */
-function assertBrakes(doc, what) {
-  const r = internalBlocks(doc, 'guides/x.md');
-  assert.ok(r.errors.length >= 1, `${what}: pasó sin error y el bloque sale`);
-  assert.ok(r.errors.some((e) => /casi/.test(e.why)), `${what}: el error tiene que decir que es un marcador casi igual`);
-  assert.strictEqual(r.changed, false, `${what}: con errores el texto vuelve como estaba`);
-  assert.ok(markerLines(doc).length >= 1, `${what}: fuera de un .md tampoco puede pasar sin verse`);
-}
-
-test('8.10.2 T2 InternalBlocks_TypoInsideTheWord_Brakes — una errata dentro de «internal» o «public» frena', () => {
-  const pairs = {
-    'dos letras cambiadas de lugar': ['intenral-start', 'intenral-end'],
-    'una letra de menos': ['interal-start', 'interal-end'],
-    'otra letra de menos': ['internl-start', 'internl-end'],
-  };
-  for (const [what, [a, b]] of Object.entries(pairs)) {
-    assertBrakes(blockDoc(`${OPEN} tycon:${a} ${CLOSE}`, `${OPEN} tycon:${b} ${CLOSE}`), what);
-  }
-  assertBrakes(['Público.', `${OPEN} tycon:pubilc-only`, 'sólo afuera', CLOSE, ''].join('\n'), 'el sólo-público con dos letras cambiadas');
-});
-
-test('8.10.2 T3 InternalBlocks_CommentSplitAcrossLines_Brakes — el comentario partido en renglones frena', () => {
-  // el `<!--` solo en su renglón y el resto abajo: en dos renglones…
-  assertBrakes(['# G', '', OPEN, `tycon:internal-start ${CLOSE}`, 'SECRETO', OPEN, `tycon:internal-end ${CLOSE}`, 'fin', ''].join('\n'), 'en dos renglones');
-  // …y en tres
-  assertBrakes(['Público.', OPEN, 'tycon:internal-start', CLOSE, 'SECRETO', OPEN, 'tycon:internal-end', CLOSE, 'fin', ''].join('\n'), 'en tres renglones');
-  // Frena con cualquier cosa delante del `<!--` partido: prosa, un ítem de lista numerada, o
-  // la primera palabra del marcador en el renglón de arriba
-  assertBrakes(['Público.', `Ver ${OPEN}`, `tycon:internal-start ${CLOSE}`, 'SECRETO', `Ver ${OPEN}`, `tycon:internal-end ${CLOSE}`, 'fin', ''].join('\n'), 'con prosa delante');
-  assertBrakes(['Público.', `1. ${OPEN}`, `tycon:internal-start ${CLOSE}`, 'SECRETO', `2. ${OPEN}`, `tycon:internal-end ${CLOSE}`, 'fin', ''].join('\n'), 'en una lista numerada');
-  assertBrakes(['Público.', `${OPEN} tycon:`, `internal-start ${CLOSE}`, 'SECRETO', `${OPEN} tycon:`, `internal-end ${CLOSE}`, 'fin', ''].join('\n'), 'partido en el medio del contenido');
-  // Frena partido en tres y en cuatro renglones: el comentario sigue hasta su cierre
-  assertBrakes(['Público.', OPEN, 'tycon:', `internal-start ${CLOSE}`, 'SECRETO', OPEN, 'tycon:', `internal-end ${CLOSE}`, 'fin', ''].join('\n'), 'en tres renglones, cortado en el medio');
-  assertBrakes(['Público.', OPEN, 'tycon:', 'internal-start', CLOSE, 'SECRETO', OPEN, 'tycon:', 'internal-end', CLOSE, 'fin', ''].join('\n'), 'en cuatro renglones');
-  // Un `-->` en el medio cierra el comentario antes y deja el cuerpo del
-  // marcador suelto en su renglón; y partido en más renglones que los que sigue un comentario abierto. El renglón que es
-  // sólo el cuerpo de un marcador frena, esté o no adentro de un comentario
-  assertBrakes(['Público.', OPEN, 'rango x--' + '>y', 'tycon:internal-start', CLOSE, 'SECRETO', OPEN, 'rango x--' + '>y', 'tycon:internal-end', CLOSE, 'fin', ''].join('\n'), 'un cierre falso en el medio');
-  const lejos = (body) => [OPEN, 'a', 'b', 'c', 'd', 'e', 'f', body, CLOSE];
-  assertBrakes(['Público.', ...lejos('tycon:internal-start'), 'SECRETO', ...lejos('tycon:internal-end'), 'fin', ''].join('\n'), 'partido en ocho renglones');
-  assertBrakes(['Público.', '- tycon:internal-start', 'SECRETO', '- tycon:internal-end', ''].join('\n'), 'el cuerpo del marcador suelto, en una lista');
-  // nombrarlo en una frase, o un título que dice «internal start», no es un marcador
-  for (const ok of ['El texto entre tycon:internal-start y tycon:internal-end no sale.', '## Internal start', 'internal end']) {
-    assert.deepStrictEqual(internalBlocks(`${ok}\n`, 'guides/x.md').errors, [], `no es un marcador: ${ok}`);
-  }
-  // un comentario común que sigue abajo no frena
-  const comun = ['Texto.', `Ver ${OPEN}`, `una nota cualquiera para el equipo ${CLOSE}`, 'fin', ''].join('\n');
-  assert.deepStrictEqual(internalBlocks(comun, 'guides/x.md').errors, [], 'un comentario común en dos renglones no es un marcador');
-  // el sólo-público se escribe a propósito en varios renglones y sigue andando
-  const ok = internalBlocks(['Antes.', `${OPEN} tycon:public-only`, 'sólo en la copia', CLOSE, 'Después.', ''].join('\n'), 'guides/x.md');
-  assert.deepStrictEqual(ok.errors, [], 'el sólo-público de varias líneas no es un marcador partido');
-  assert.strictEqual(ok.text, ['Antes.', 'sólo en la copia', 'Después.', ''].join('\n'));
-});
-
-test('8.10.2 T4 InternalBlocks_OrdinaryComments_DoNotBrake — un comentario común que nombra «internal» o «public» no frena', () => {
-  const ordinary = [
-    'internal endpoints: keep in sync with the API',
-    'the internal startup sequence',
-    'public only for beta',
-    'TODO: internal end-of-life notes',
-    'publicOnly flag documented below',
-    'TYCON publicación espejo: ver guía',
-  ];
-  const braked = [];
-  for (const c of ordinary) {
-    const doc = ['# x', `${OPEN} ${c} ${CLOSE}`, 'texto', ''].join('\n');
-    const r = internalBlocks(doc, 'guides/x.md');
-    if (r.errors.length || r.text !== doc || markerLines(doc).length) braked.push(c);
-  }
-  assert.deepStrictEqual(braked, [], 'comentarios comunes tomados por un marcador');
-  // empezar con la palabra del arnés seguida de algo parecido a «internal» o «public» queda reservado para los marcadores
-  assertBrakes(['# x', `${OPEN} tycon internals, no tocar ${CLOSE}`, 'texto', ''].join('\n'), 'la palabra del arnés + «internals»');
-  // Un apóstrofo o unas comillas en el comentario no lo vuelven «código
-  // que arma un marcador»: eso es sólo la concatenación de cadenas
-  assertBrakes(blockDoc(`${OPEN} tycon:internal-start isn't optional ${CLOSE}`, `${OPEN} tycon:internal-end, that's it ${CLOSE}`), 'con un apóstrofo');
-  assertBrakes(blockDoc(`${OPEN} tycon:internal-start "nota" ${CLOSE}`, `${OPEN} tycon:internal-end \`x\` ${CLOSE}`), 'con comillas');
-  // Frena una etiqueta delante del marcador, en el mismo comentario
-  for (const label of ['marker:', 'BEGIN', 'inicio', 'config.js:']) {
-    assertBrakes(blockDoc(`${OPEN} ${label} tycon:internal-start ${CLOSE}`, `${OPEN} ${label} tycon:internal-end ${CLOSE}`), `con la etiqueta «${label}» delante`);
-  }
-  // Una línea enorme con guiones después de un comentario sin cerrar no la cuelga
-  const t0 = Date.now();
-  markerLines(`${OPEN} ${'-'.repeat(300000)} x\n`);
-  assert.ok(Date.now() - t0 < 1000, `una línea de 300.000 guiones tardó ${Date.now() - t0} ms`);
-});
-
 test('8.10.2 T6 GluedAcronym_UppercaseInCamelCase_IsSeen — la sigla pegada con su grafía en mayúsculas se ve', () => {
   const cfg = sweepCfg();
   const r = sweepRule(cfg, 'ZRB',
@@ -553,7 +378,7 @@ test('8.10.2 T6 GluedAcronym_UppercaseInCamelCase_IsSeen — la sigla pegada con
   assert.deepStrictEqual(r, { missed: [], extra: [] });
   // la sigla al PRINCIPIO de un nombre la ve el control de nombres pegados del exportador (el prefijo): el
   // detector no la cuenta otra vez (sobre el repo, contarla en los dos sumaba 400 avisos duplicados)
-  const { nombresPegados } = require(path.join(ROOT, 'scripts', 'publishing', 'export.js'));
+  const { nombresPegados } = require(path.join(ROOT, 'scripts', 'publishing', 'new-names.js'));
   assert.strictEqual(nombresPegados([['x.cs', 'la clase ZRBBackend']], SWEEP_LIST.terminos).filter((h) => h.termino === 'ZRB').length, 1);
   assert.strictEqual(ruleHits(cfg, 'la clase ZRBBackend', 'ZRB'), 0);
   // con `glued: false` la sigla no se busca pegada, tampoco con su grafía
@@ -584,7 +409,7 @@ test('8.10.2 T9 GluedInProjectKey_AnyCaseAndTrailingComment_IsSeen — la sigla 
 });
 
 test('8.10.2 T10 AccentedWord_GluedWithoutAccent_IsSeen — un término con tilde, sin ella y pegado en CamelCase se ve', () => {
-  const { nombresPegados } = require(path.join(ROOT, 'scripts', 'publishing', 'export.js'));
+  const { nombresPegados } = require(path.join(ROOT, 'scripts', 'publishing', 'new-names.js'));
   const cfg = sweepCfg();
   const seen = (text) => ruleHits(cfg, text, 'Almacén') > 0 || nombresPegados([['x.cs', text]], SWEEP_LIST.terminos).some((h) => h.termino === 'Almacén');
   const missed = ['class AlmacenService {}', 'ServiceAlmacen', 'AlmacenesService'].filter((t) => !seen(t));
@@ -644,7 +469,7 @@ test('8.10.2 T16 LineJoin_SameOccurrence_CountsOnce — la unión de renglones n
 // 🔴 Falla con: una sigla de la lista aparece pegada por azar adentro de una foto incrustada en base64, y el control de
 // nombres pegados frena una página que no nombra a nadie (T-410: la charla del arnés, con sus fotos).
 test('T-410 GluedNames_InsideAnEmbeddedFile_AreNotNames — una sigla pegada adentro de una foto en base64 no es un nombre; lo demás sí', () => {
-  const { nombresPegados } = require(path.join(ROOT, 'scripts', 'publishing', 'export.js'));
+  const { nombresPegados } = require(path.join(ROOT, 'scripts', 'publishing', 'new-names.js'));
   const tira = 'h77ulI+RfQJSYvUuAEKCgdiDWs5SCHolB4HWdohuzKXErnM3lByQ9Dq'.repeat(5);
   const zrb = (text) => nombresPegados([['x.html', text]], SWEEP_LIST.terminos).filter((h) => h.termino === 'ZRB').length;
   assert.strictEqual(zrb(`<img src="data:image/jpeg;base64,${tira}/ZRBBackq${tira}">`), 0, 'adentro de la foto');

@@ -20,7 +20,7 @@
  *      (`PRE_PUSH_SUITES`: scripts/hooks/pre-push-repo-rules.js las corre de verdad).
  *   2. Un dato de prueba dentro de una SUBCARPETA de `scripts/tests/fixtures/`. Salvo `fixtures/codex-typed/`, que lee
  *      scripts/lib/codex-typed-verdict.js. Los archivos sueltos de `fixtures/` (sin subcarpeta) disparan: los leen
- *      piezas que el banco corre (scripts/setup/harness/layer.js y managed.js, scripts/lib/stable-test-data.js).
+ *      piezas que el banco corre (scripts/setup/harness/managed.js, scripts/lib/stable-test-data.js).
  *
  * Quién lee algo de `scripts/tests/` desde el código que el banco corre está anotado en la prueba de este guion (su
  * tabla de lectores), con qué lee. Esa prueba recorre el código y se pone roja si aparece un lector nuevo: ahí se

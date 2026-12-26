@@ -929,65 +929,6 @@ test('T23 LegacyNames_ConfigAndStateFiles', () => {
   assert.strictEqual(resolveFile(path.join(dir, 'unmapped.json'), o), path.join(dir, 'unmapped.json'), 'sin entrada: el mismo');
 });
 
-// ── T24 (la parte sin exportar) · el mapa roto frena la copia y la foto de después, nunca la de antes ────────────
-// Un mapa de renombres roto que llegara a main (sin pre-commit ni PR) trabaría los dos frenos de nombres en TODO commit,
-// también en el que lo arregla, si la foto de antes frenara. Y la mención de una ruta vieja: ruta completa, no subcadena.
-test('T24 Export_BrokenMapBlocksCopyNotTheBeforeSnapshot', () => {
-  const exporter = require(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
-  const repo = tmp('broken-map');
-  spawnSync('git', ['init', '-q', repo]);
-  const obj = spawnSync('git', ['-C', repo, 'hash-object', '-w', '--stdin'], { input: '{ esto no es json', encoding: 'utf8' }).stdout.trim();
-  const ctx = (extra) => ({ arboles: { arnes: [{ ruta: 'scripts/lib/renames.json', obj, tipo: 'blob' }] }, repos: { arnes: { dir: repo } }, ...extra });
-  assert.throws(() => exporter.nombresViejos(ctx({})), (e) => e instanceof exporter.NoPudo && /renames\.json/.test(e.message), 'la copia (y la foto de después) no sale con un mapa roto');
-  const before = exporter.nombresViejos(ctx({ estricto: false }));
-  assert.strictEqual(before.rutas.length, 0, 'la foto de antes lo mira sin nombres viejos y no frena');
-  const viejos = { rutas: [{ fuente: 'arnes', ruta: `scripts/metrics/${'corri' + 'das'}.js`, carpeta: false }] };
-  const found = exporter.mencionesViejas([
-    ['arnes/scripts/a.sh', `node scripts/metrics/${'corri' + 'das'}.js`],
-    ['arnes/scripts/b.sh', `node scripts/metrics/subir-${'corri' + 'das'}.js`],
-    ['arnes/guides/maintaining/english-names.md', `scripts/metrics/${'corri' + 'das'}.js`],
-  ], viejos);
-  assert.deepStrictEqual(found.map((h) => h.archivo), ['arnes/scripts/a.sh'], 'la ruta completa: subir-…js no cuenta, y la guía de la convención puede nombrarla');
-  // la traducción de la guía de la convención puede nombrarla igual, por su ruta exacta; otra traducción, no
-  const enGuides = exporter.mencionesViejas([
-    ['arnes/guides/maintaining/english-names.en.md', `scripts/metrics/${'corri' + 'das'}.js`],
-    ['arnes/guides/maintaining/code-style.en.md', `scripts/metrics/${'corri' + 'das'}.js`],
-  ], viejos);
-  assert.deepStrictEqual(enGuides.map((h) => h.archivo), ['arnes/guides/maintaining/code-style.en.md'], 'sólo english-names.en.md queda afuera; otra .en.md con una ruta vieja frena');
-  const { STALE_ZONES } = require(path.join(RAIZ, 'scripts', 'publishing', 'spanish-names.js'));
-  const enZone = (rel) => STALE_ZONES.some((z) => z.test(rel));
-  assert.ok(enZone('guides/maintaining/english-names.en.md'), '--stale-mentions deja afuera la traducción de la guía de la convención');
-  assert.ok(!enZone('guides/maintaining/code-style.en.md') && !enZone('guides/maintaining/english-names.en.md.bak'), 'y sólo esa, por su ruta exacta');
-  // otra ruta que TERMINA igual (un archivo de agent-skills) no es la vieja; la vieja con su raíz delante, sí
-  const hook = { rutas: [{ fuente: 'arnes', ruta: 'scripts/lib/hook-io.js', carpeta: false }] };
-  const m2 = exporter.mencionesViejas([
-    ['agent-skills/skills/tycon-pipeline/README.md', 'ver skills/tycon-pipeline/scripts/lib/hook-io.js'],
-    ['arnes/scripts/b.sh', 'node ~/.claude/tycon-claude-guides/scripts/lib/hook-io.js'],
-    ['arnes/scripts/c.sh', 'node "$TCG/scripts/lib/hook-io.js"'],
-    ['arnes/scripts/d.sh', 'node scripts/lib/hook-io.js'],
-  ], hook);
-  assert.deepStrictEqual(m2.map((h) => h.archivo), ['arnes/scripts/b.sh', 'arnes/scripts/c.sh', 'arnes/scripts/d.sh'], 'sólo la ruta del arnés, no la que termina igual en otro repo');
-  // los que leen y protegen los dos nombres a propósito (LEGACY_READERS de spanish-names.js) nombran la ruta vieja
-  // en la copia también: no son una mención de más
-  const lector = [...require(path.join(RAIZ, 'scripts', 'publishing', 'spanish-names.js')).LEGACY_READERS][0];
-  const m3 = exporter.mencionesViejas([
-    [`arnes/${lector}`, 'node scripts/lib/hook-io.js'],
-    [`agent-skills/${lector}`, 'node tycon-claude-guides/scripts/lib/hook-io.js'],
-  ], hook);
-  assert.deepStrictEqual(m3.map((h) => h.archivo), [`agent-skills/${lector}`], 'el lector del arnés no cuenta; la misma ruta en el otro repo, sí');
-  // una entrada todavía no movida (el nuevo no está en el árbol) no es un nombre viejo: su archivo real sale
-  const blob = (t) => spawnSync('git', ['-C', repo, 'hash-object', '-w', '--stdin'], { input: t, encoding: 'utf8' }).stdout.trim();
-  const mapObj = blob(JSON.stringify(mapOf([
-    { kind: 'file', old: `scripts/${'vie' + 'jo'}.js`, new: 'scripts/tools/moved.js', batch: 'lab', callers: ['machine'] },
-    { kind: 'file', old: `scripts/${'pendien' + 'te'}.js`, new: 'scripts/tools/pending.js', batch: 'lab', callers: ['machine'] },
-  ])));
-  const vj = exporter.nombresViejos({ arboles: { arnes: [
-    { ruta: 'scripts/lib/renames.json', obj: mapObj, tipo: 'blob' },
-    { ruta: 'scripts/tools/moved.js', obj: mapObj, tipo: 'blob' },
-  ] }, repos: { arnes: { dir: repo } } });
-  assert.deepStrictEqual(vj.rutas.map((x) => x.ruta), [`scripts/${'vie' + 'jo'}.js`], 'sólo la entrada ya movida cuenta como nombre viejo');
-});
-
 // ── T25 · todo require de lo que se copia a /opt está en lo que se copia ────────────────────────────────────────
 // Las funciones de una pieza que el freno instalado no llama nunca: su `require` no cuenta para T25, porque en /opt no
 // corre. Que ninguna sea alcanzable desde lo que el freno usa lo mide T25b; sin esa prueba, esta lista sería un agujero.
@@ -1630,10 +1571,9 @@ test('LegacyNames_ChainedMove_ShimsAndCheckMapFollowTheChain (story 8.135)', () 
   fs.rmSync(repo, { recursive: true, force: true });
 });
 
-// Quien lee el mapa sigue la cadena: --stale-mentions sigue buscando el nombre más viejo de una cadena mudada, el
-// exportador lo cuenta como ruta vieja con el final de la cadena, y un paso intermedio que quedó como reemplazo
-// generado (lo llaman de afuera) no es un choque para --check-map.
-test('LegacyNames_ChainedMove_StaleMentionsExportAndMiddleShim (story 8.135)', () => {
+// Quien lee el mapa sigue la cadena: --stale-mentions sigue buscando el nombre más viejo de una cadena mudada, y un
+// paso intermedio que quedó como reemplazo generado (lo llaman de afuera) no es un choque para --check-map.
+test('LegacyNames_ChainedMove_StaleMentionsAndMiddleShim (story 8.135)', () => {
   const repo = tmp('chain-uses');
   const oldSh = `scripts/${W.viejo}-tool.sh`;
   const mid = 'scripts/setup/run-tool.sh';
@@ -1650,21 +1590,6 @@ test('LegacyNames_ChainedMove_StaleMentionsExportAndMiddleShim (story 8.135)', (
   const sm = spawnSync(process.execPath, [SPANISH, '--stale-mentions', '--repo', repo], { encoding: 'utf8', env: envWith({ TYCON_SKILLS_DIR: skills }) });
   const out = sm.stdout + sm.stderr;
   assert.ok(out.split('\n').some((l) => l.includes('guides/a.md:1') && l.includes(oldSh) && l.includes(end)), `--stale-mentions nombra el nombre más viejo con el final de la cadena:\n${out}`);
-  // el exportador: la ruta vieja de la R, con el final de la cadena
-  const ex = require(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
-  const blob = (rel) => git(repo, 'hash-object', '-w', rel).stdout.trim();
-  const ctx = { repos: { arnes: { dir: repo }, 'agent-skills': { dir: repo } },
-    arboles: { arnes: ['scripts/lib/renames.json', end, 'guides/a.md'].map((ruta) => ({ ruta, obj: blob(ruta), tipo: 'blob' })), 'agent-skills': [] } };
-  const nv = ex.nombresViejos(ctx);
-  assert.ok(nv.archivos.has(`arnes/${oldSh}`), `el exportador cuenta ${oldSh} como nombre viejo`);
-  assert.deepStrictEqual(nv.rutas.filter((x) => x.ruta === oldSh).map((x) => x.nueva), [end], 'y lo traduce al final de la cadena');
-  // una cadena con ciclo no tiene final: el exportador frena; la foto de antes de un freno sigue sin ese nombre viejo
-  write(repo, { 'ciclo.json': mapOf([entries[0], { ...entries[1], new: oldSh }]) });
-  const conCiclo = (extra) => ({ ...ctx, nombresViejos: undefined, ...extra,
-    arboles: { ...ctx.arboles, arnes: ctx.arboles.arnes.map((x) => (x.ruta === 'scripts/lib/renames.json' ? { ...x, obj: blob('ciclo.json') } : x)) } });
-  assert.throws(() => ex.nombresViejos(conCiclo({})), /vuelve sobre sí misma/, 'una cadena sin final frena el exportador');
-  const nvCiclo = ex.nombresViejos(conCiclo({ estricto: false }));
-  assert.ok(!nvCiclo.archivos.has(`arnes/${oldSh}`) && !nvCiclo.rutas.some((x) => x.ruta === oldSh), 'la foto de antes no da ruta vieja');
   // --stale-mentions con el ciclo: dice qué cadena no busca y no la informa
   write(repo, { 'scripts/lib/renames.json': mapOf([entries[0], { ...entries[1], new: oldSh }]) });
   const smCiclo = spawnSync(process.execPath, [SPANISH, '--stale-mentions', '--repo', repo], { encoding: 'utf8', env: envWith({ TYCON_SKILLS_DIR: skills }) });
@@ -2180,83 +2105,3 @@ test('T7 WriteShims_GuiasConDosLineas @story-8.45 @ac-5 — una guía renombrada
   fs.rmSync(repo, { recursive: true, force: true });
 });
 
-// ── los nombres viejos se leen en un solo lote ───────────────────────────────────────────────────────────────────
-// El freno de nombres arma lo que viaja en cada commit, y `nombresViejos` recorría el árbol entero y lanzaba git aparte
-// por cada entrada del mapa de renombres: con el mapa del repo privado (383 entradas) y su árbol (18.457 archivos), el
-// freno tardaba 6 a 7 s por commit. Las dos pruebas fijan que el resultado es el mismo y que la lectura va en un lote.
-function laboratorioDeNombresViejos(movidas) {
-  const exporter = require(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
-  const legacy = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
-  const repo = tmp('lote');
-  spawnSync('git', ['init', '-q', repo]);
-  const blob = (t) => spawnSync('git', ['-C', repo, 'hash-object', '-w', '--stdin'], { input: t, encoding: 'utf8' }).stdout.trim();
-  // un puente: la marca de reemplazo en el segundo renglón, como la escribe --write-shims
-  const puente = (old, nuevo) => blob(`#!/usr/bin/env node\n// ${legacy.SHIM_MARK} ${nuevo}\nmodule.exports = require('./${path.basename(nuevo)}');\n// ${old}\n`);
-  const real = blob('module.exports = 1;\n');
-  const viejo = (s) => `scripts/${'vie' + 'jo'}-${s}`;
-  const entradas = [];
-  const arbol = [];
-  const hoja = (ruta, obj) => arbol.push({ ruta, obj, tipo: 'blob' });
-  // un archivo movido con su puente en el nombre viejo: cuenta
-  entradas.push({ kind: 'file', old: `${viejo('a')}.js`, new: 'scripts/tools/a.js', batch: 'lab', callers: ['machine'] });
-  hoja('scripts/tools/a.js', real); hoja(`${viejo('a')}.js`, puente(`${viejo('a')}.js`, 'scripts/tools/a.js'));
-  // movido, pero el viejo es un archivo de verdad: no cuenta
-  entradas.push({ kind: 'file', old: `${viejo('b')}.js`, new: 'scripts/tools/b.js', batch: 'lab', callers: ['machine'] });
-  hoja('scripts/tools/b.js', real); hoja(`${viejo('b')}.js`, blob('// otro\n'));
-  // movido y el viejo ya no está: cuenta
-  entradas.push({ kind: 'file', old: `${viejo('c')}.js`, new: 'scripts/tools/c.js', batch: 'lab', callers: ['machine'] });
-  hoja('scripts/tools/c.js', real);
-  // todavía sin mover (el nuevo no está): no cuenta
-  entradas.push({ kind: 'file', old: `${viejo('d')}.js`, new: 'scripts/tools/d.js', batch: 'lab', callers: ['machine'] });
-  hoja(`${viejo('d')}.js`, real);
-  // una carpeta movida, con sólo puentes: cuenta
-  entradas.push({ kind: 'folder', old: `${viejo('e')}/`, new: 'scripts/tools/e/', batch: 'lab', callers: ['machine'] });
-  hoja('scripts/tools/e/x.js', real); hoja(`${viejo('e')}/x.js`, puente(`${viejo('e')}/x.js`, 'scripts/tools/e/x.js'));
-  // una carpeta movida con un archivo de verdad adentro: no cuenta
-  entradas.push({ kind: 'folder', old: `${viejo('f')}/`, new: 'scripts/tools/f/', batch: 'lab', callers: ['machine'] });
-  hoja('scripts/tools/f/x.js', real); hoja(`${viejo('f')}/x.js`, puente(`${viejo('f')}/x.js`, 'scripts/tools/f/x.js')); hoja(`${viejo('f')}/y.md`, blob('# texto\n'));
-  // las movidas con puente que pide la prueba de la lectura en lote
-  for (let i = 0; i < movidas; i++) {
-    const v = `${viejo(`m${i}`)}.js`;
-    const n = `scripts/tools/m${i}.js`;
-    entradas.push({ kind: 'file', old: v, new: n, batch: 'lab', callers: ['machine'] });
-    hoja(n, real); hoja(v, puente(v, n));
-  }
-  hoja('scripts/lib/renames.json', blob(JSON.stringify(mapOf(entradas))));
-  return { exporter, ctx: { arboles: { arnes: arbol }, repos: { arnes: { dir: repo } } }, viejo };
-}
-
-// 🔴 No falla antes: fija que leer en un lote no cambia qué nombres viejos encuentra.
-test('T448a ExportOldNames_SameResult_FilesFoldersShimsAndPending @art-verif-06', () => {
-  const { exporter, ctx, viejo } = laboratorioDeNombresViejos(0);
-  const r = exporter.nombresViejos(ctx);
-  assert.deepStrictEqual(r.rutas.map((x) => x.ruta), [`${viejo('a')}.js`, `${viejo('c')}.js`, viejo('e')]);
-  assert.deepStrictEqual([...r.archivos], [`arnes/${viejo('a')}.js`, `arnes/${viejo('c')}.js`]);
-  assert.deepStrictEqual(r.carpetas, [`arnes/${viejo('e')}/`]);
-  assert.strictEqual(r.todas.length, 6, 'todas las entradas del mapa, movidas o no');
-});
-
-// 🔴 Falla con: una llamada a git (o dos) por cada entrada del mapa, en vez de un lote para todas.
-test('T448b ExportOldNames_ReadsObjectsInOneBatch @art-verif-06', () => {
-  const { ctx } = laboratorioDeNombresViejos(12);
-  const cp = require('child_process');
-  const original = cp.spawnSync;
-  const ruta = require.resolve(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
-  const guardado = require.cache[ruta];
-  let lecturas = 0;
-  cp.spawnSync = (cmd, args, ...resto) => {
-    if (cmd === 'git' && Array.isArray(args) && args.includes('cat-file')) lecturas++;
-    return original(cmd, args, ...resto);
-  };
-  try {
-    delete require.cache[ruta];
-    const fresco = require(ruta);
-    const r = fresco.nombresViejos(ctx);
-    assert.strictEqual(r.archivos.size, 14, 'las doce movidas, más las dos del caso base');
-  } finally {
-    cp.spawnSync = original;
-    if (guardado) require.cache[ruta] = guardado; else delete require.cache[ruta];
-  }
-  // el mapa se lee en una (dos llamadas: el tamaño y el contenido) y los archivos viejos de todas las entradas, en otra
-  assert.ok(lecturas <= 4, `${lecturas} llamadas a git cat-file para 14 entradas con archivos viejos: tienen que ir en un lote`);
-});
