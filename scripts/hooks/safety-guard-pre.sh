@@ -988,6 +988,18 @@ _lector_dice() {
   [[ "$_respuesta" == "$2" ]]
 }
 _firma_solo_lee() { _lector_dice --sign-gate firma=0 "$_c3_lee"; }
+# Nombrar la firma de la terminal en un comando que sólo lee (un grep, el mensaje de un commit) tampoco la corre: pasa si el
+# lector dice que todos sus tramos leen o guardan en git, y sólo en los repos del arnés (harness-repo.js). Con algo que el
+# shell evalúa (`$`, una comilla invertida), un heredoc o una opción que escribe un archivo (`--out…`, también abreviada),
+# frena como siempre.
+_solo_nombra_la_firma() {
+  case "$_c3_lee" in *[\$\`]*|*"<<"*|*--out*) return 1 ;; esac
+  _lector_dice --fs-reads no-borra=1 "$_c3_lee" || return 1
+  local _repo
+  # tolera: sin respuesta no es un repo del arnés, y frena
+  _repo="$("$HNODE" "$(dirname "${BASH_SOURCE[0]}")/../lib/harness-repo.js" "${CWD:-$PWD}" 2>/dev/null)" || return 1
+  [[ "$_repo" == *'"arnes": true'* ]]
+}
 _sign_re='harness(\.js)?[^;&|]*[^[:alnum:]_-]sign([^[:alnum:]_-]|$)'
 # sin distinguir mayúsculas: en un disco que no las distingue, `HARNESS-SIGN.js` abre el mismo archivo
 shopt -s nocasematch
@@ -1028,12 +1040,12 @@ if [[ "$_c3_firma" == 1 || "$_c3_lib" == 1 ]] && [[ "$CMD" == *"<<"* ]] && _sin_
   [[ "$_c3_resto" == *harness-sign* ]] && _c3_lib=1
   shopt -u nocasematch
 fi
-if [[ "$_c3_firma" == 1 ]] || { [[ "$_c3_lib" == 1 ]] && ! _firma_solo_lee; }; then
+if { [[ "$_c3_firma" == 1 ]] && ! _solo_nombra_la_firma; } || { [[ "$_c3_lib" == 1 ]] && ! _firma_solo_lee; }; then
   ESC_CARTEL="Esto lo corre la persona en su terminal, no el agente: explicale qué hay que firmar y por qué, y el comando exacto.
 En Claude Code la emergencia también se firma con un click: la sesión pide el cuadro con owner-decisions.js request emergency (scripts/lib del arnés)."
   block "ESC-C3" \
     "Firmar con harness.js sign, o usar la biblioteca de la emergencia, lo hace la persona en su terminal: un agente no, ni abriéndose una terminal propia." \
-    "Si un freno te para, mostrale a la persona el comando y el cartel: la emergencia la firma ella. ¿Sólo escribías un texto que la nombra (una guía, un encargo)? Usá la herramienta de edición, o cat > /ruta/absoluta/archivo.md con el delimitador del heredoc entre comillas, en un comando que no corra nada más. ¿Sólo leías? La biblioteca se lee con un grep, cat o head suelto, sin bucle, variable ni programa que la cargue, o con la herramienta de lectura. La frase de la firma no puede ir en el comando: buscá otro pedazo del texto. Un bucle o un programa que las nombra frena a propósito."
+    "Si un freno te para, mostrale a la persona el comando y el cartel: la emergencia la firma ella. ¿Sólo escribías un texto que la nombra (una guía, un encargo)? Usá la herramienta de edición, o cat > /ruta/absoluta/archivo.md con el delimitador del heredoc entre comillas, en un comando que no corra nada más. ¿Sólo leías? La biblioteca se lee con un grep, cat o head suelto, sin bucle, variable ni programa que la cargue, o con la herramienta de lectura. La frase de la firma puede ir en un comando que sólo lee en los repos del arnés; en otro repo, no: buscá otro pedazo del texto. Un bucle o un programa que las nombra frena a propósito."
 fi
 
 # `TYCON_PROD_LINT=0` ya no apaga la revisión del catálogo de producción (la salida es la emergencia del commit): no se

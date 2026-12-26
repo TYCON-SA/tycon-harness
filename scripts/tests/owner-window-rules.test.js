@@ -788,3 +788,74 @@ test('T18 Decidir_OrdenDeLasReglas @story-10.35 @ac-18', async (t) => {
     assert.ok(textoDe(visto).startsWith(ow.SIN_RESPUESTA), textoDe(visto));
   });
 });
+
+// La firma con un recorte de la salida atrás (un tubo a tail o head, `; echo $?`, `&& echo ok`, una redirección a
+// /dev/null): la negativa empieza por el mismo comando sin el recorte, si sin él es la misma firma, sola. Con otra cosa
+// atrás o adelante, la negativa de siempre. El comando entra sólo al texto: con o sin él, la misma decisión y las mismas
+// firmas.
+// 🔴 Falla con: ofrecer un comando que no es el que pidió la sesión menos el recorte (otro texto, otra firma), o que el
+//    comando cambie lo que se decide.
+const OFRECE = [' 2>&1 | tail -5', ' | tail -n 20', ' | head -3', '; echo $?', ' 2>&1; echo "exit=$?"', ' > /dev/null', ' 2>/dev/null', ' && echo ok'];
+const NO_OFRECE = [' | grep x', ' | tee x.log', ' > x.txt', ' | tail -5 | sh', ' || true', ' --terminal 2>&1 | tail -5', ' "$(cat x)" | tail -5', ' \\ | tail -5'];
+const ADELANTE = ['cd /r && ', 'X=1 '];
+const CONTROL = `bash ${RAIZ_EN_LA_CONSOLA}/scripts/ci/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect ${'a'.repeat(64)}`;
+const SIN_EL_COMANDO = { firmaEnSuFormaExacta: (ctx) => R.REGLAS.firmaEnSuFormaExacta({ ...ctx, comando: undefined }) };
+const conComando = (command, o = {}) => ({ ...o, evento: { tool_input: { command } } });
+
+test('T19 FirmaConRecorte_EmpiezaPorElComandoLimpio', async (t) => {
+  for (const s of OFRECE) {
+    await t.test(`lo ofrece: «${s.trim()}»`, (tt) => {
+      const r = pedir(casaNueva(tt), conComando(CMD + s));
+      assert.strictEqual(r.decision, 'deny', r.texto);
+      assert.ok(r.texto.startsWith(`${CMD}\n↑ corré ése, solo y tal cual, sin «${s.trim()}» atrás: la firma va en su forma exacta, sola`), r.texto);
+      assert.ok(r.texto.length < CMD.length + 600, `largo ${r.texto.length}`);
+    });
+  }
+  await t.test('en Windows, igual', (tt) => {
+    const r = pedir(casaNueva(tt), conComando(`${CMD} 2>&1 | tail -5`, { plataforma: 'win32' }));
+    assert.strictEqual(r.decision, 'deny', r.texto);
+    assert.ok(r.texto.startsWith(`${CMD}\n↑ corré ése`), r.texto);
+  });
+  const deSiempre = (tt, cmd) => {
+    const r = pedir(casaNueva(tt), conComando(cmd));
+    assert.strictEqual(r.decision, 'deny', r.texto);
+    assert.ok(r.texto.startsWith('la firma va en su forma exacta, sola'), r.texto);
+  };
+  for (const s of NO_OFRECE) await t.test(`no lo ofrece: «${s.trim()}»`, (tt) => deSiempre(tt, CMD + s));
+  for (const a of ADELANTE) await t.test(`no lo ofrece: «${a.trim()}» adelante`, (tt) => deSiempre(tt, a + CMD + ' 2>&1 | tail -5'));
+  await t.test('no lo ofrece: otra firma después', (tt) => deSiempre(tt, `${CMD}; node ${MARKER} waive-critical C1 | tail -5`));
+  await t.test('no lo ofrece: la constancia de un cambio de control', (tt) => deSiempre(tt, `${CONTROL} 2>&1 | tail -5`));
+});
+
+// El comando que se ofrece es siempre un comienzo exacto de lo que mandó la sesión: no agrega nada que no esté ya en el
+// comando, que la negativa de hoy también muestra entero.
+// 🔴 Falla con: un comando ofrecido rearmado (otras comillas, otro orden, una ruta resuelta) o con algo agregado.
+test('T20 FirmaConRecorte_ElComandoOfrecidoEsUnComienzoExacto', async (t) => {
+  const formas = [CMD, `node ${MARKER} complete-step approve-plan --approved 'con  dos espacios'`, `node   ${MARKER} waive-critical C1 --reason "x"`];
+  for (const cmd of formas) {
+    for (const s of OFRECE) {
+      await t.test(`${cmd.slice(-20)} ${s.trim()}`, (tt) => {
+        const enviado = cmd + s;
+        const r = pedir(casaNueva(tt), conComando(enviado));
+        const ofrecido = r.texto.split('\n↑ corré ése')[0];
+        assert.ok(r.texto.includes('\n↑ corré ése'), r.texto);
+        assert.ok(enviado.startsWith(ofrecido), `«${ofrecido}» no es un comienzo de «${enviado}»`);
+        assert.strictEqual(ofrecido, cmd);
+      });
+    }
+  }
+});
+
+test('T21 FirmaConRecorte_ElComandoNoCambiaLoQueSeDecide', async (t) => {
+  const todos = [...OFRECE.map((s) => CMD + s), ...NO_OFRECE.map((s) => CMD + s), ...ADELANTE.map((a) => a + CMD), CMD, `${CONTROL} | tail -5`];
+  for (const cmd of todos) {
+    for (const plataforma of ['darwin', 'win32']) {
+      await t.test(`${plataforma}: ${cmd.slice(-28)}`, (tt) => {
+        const con = pedir(casaNueva(tt), conComando(cmd, { plataforma }));
+        const sin = pedir(casaNueva(tt), conComando(cmd, { plataforma }), SIN_EL_COMANDO);
+        assert.deepStrictEqual([sin.decision, sin.firmas], [con.decision, con.firmas]);
+        if (!con.texto.startsWith(CMD) && !con.texto.startsWith('el mismo comando')) assert.strictEqual(sin.texto, con.texto);
+      });
+    }
+  }
+});
