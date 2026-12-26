@@ -101,17 +101,12 @@ QUEDAN5B="$(node -e '
 # apuntar al clon del arnés, y Codex aprueba cada hook por su texto: habría que re-aprobarlos todos. Sin variable.
 unida() { # <dir>: una copia con la forma del repo unido (lo que mira isSingleRepo) y los dos desplegadores
   copia "$1"
-  cp "$RAIZ/scripts/lib/canonical-path.js" "$RAIZ/scripts/lib/legacy-names.js" "$1/scripts/lib/" 2>"$T/cp.err" \
+  cp "$RAIZ/scripts/lib/canonical-path.js" "$1/scripts/lib/" 2>"$T/cp.err" \
     || { mal "no pude armar la copia unida: $(cat "$T/cp.err")"; return 1; }
   # lo que canonical-path.js importa viaja con ella (el nombre del lugar, scripts/setup/harness/place.js, que
   # lo toma de tycon-home.js, a su lado)
   mkdir -p "$1/scripts/setup/harness" && cp "$RAIZ/scripts/setup/harness/place.js" "$RAIZ/scripts/setup/harness/tycon-home.js" "$1/scripts/setup/harness/" 2>"$T/cp.err" \
     || { mal "no pude armar la copia unida: $(cat "$T/cp.err")"; return 1; }
-  # el mapa de renombres no viaja a la copia pública: sin él legacy-names.js es paso directo, así que allá
-  # se arma la copia sin él. Exigirlo daría rojo en la copia y verde adentro.
-  if [ -f "$RAIZ/scripts/lib/renames.json" ]; then
-    cp "$RAIZ/scripts/lib/renames.json" "$1/scripts/lib/" 2>"$T/cp.err" || { mal "no pude armar la copia unida: $(cat "$T/cp.err")"; return 1; }
-  fi
   cp "$RAIZ/build/deploy-shared-skills.js" "$1/build/deploy-shared-skills.js"
   mkdir -p "$1/skills/tycon-pipeline" "$1/agents"
 }

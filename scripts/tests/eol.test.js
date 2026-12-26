@@ -240,7 +240,7 @@ test('T15c2 Eol_SkillsReader_BrokenNeighborIsRed — si quien ubica las skills n
     fs.mkdirSync(path.join(clone, 'agents'), { recursive: true });
     fs.mkdirSync(path.join(home, '.claude', 'agent-skills', 'skills', 'tycon-pipeline'), { recursive: true });
     fs.copyFileSync(__filename, path.join(clone, 'scripts', 'tests', 'eol.test.js'));
-    for (const f of ['clean-git-env.js', 'skills-dir.js', 'canonical-path.js', 'legacy-names.js']) {
+    for (const f of ['clean-git-env.js', 'skills-dir.js', 'canonical-path.js']) {
       fs.copyFileSync(path.join(REPO, 'scripts', 'lib', f), path.join(clone, 'scripts', 'lib', f));
     }
     if (broken) fs.writeFileSync(path.join(clone, 'scripts', 'lib', 'canonical-path.js'), 'throw new Error("biblioteca rota a propósito")\n');

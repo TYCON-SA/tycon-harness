@@ -630,7 +630,7 @@ are «no credential or it is not valid», never «no network»; 403 is «no read
 project. The PAT's value appears in no output or log.
 
 **What the layer brings (closed list).** Three exact paths —the profile, `team-profile.json` _(del repo del equipo; no está en esta copia)_ (or `perfil-equipo.json`, its old name, which still counts: with both, the new one wins and the old one is not stacked), `scripts/metrics/corridas-buzon.json` _(del repo del equipo; no está en esta copia)_ and
-the renames map `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ (until its retirement, 2026-11-17)— and
+the renames map `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ (until the library that reads it is deleted)— and
 the team's reviewers and skills by pattern: `packs/<paquete>/pack.json`, `agents/<nombre>.md` and the `.md` files
 of a skill under `skills/` (its folder, with `SKILL.md`, one, two or three folders below `skills/`: `skills/<s>`,
 `skills/<grupo>/<s>`, `skills/projects/<cliente>/<s>`). And the text of the team's onboarding, `onboarding/<nombre>.md`: only
@@ -649,8 +649,8 @@ download it again at every startup. The list people read: `scripts/tests/fixture
 
 (The notes in italics, «from the team repo; not in this copy», are written in Spanish as the guide carries them.)
 
-**The renames map.** Without it, an installed machine does not understand the old names of variables,
-options, subcommands and state files. It is validated against the version that is going to stay with THAT version's reader
+**The renames map.** With it, the installer rewrites the old paths left in the machine's configuration (without it, it
+does not touch them). It is validated against the version that is going to stay with THAT version's reader
 (`scripts/lib/legacy-names.js`): the map's shape (`entries`, `retire_after` as a date or `null`), each entry's
 (a `kind` the reader knows, distinct `old` and `new`, paths that pass their rule, without a `.git` segment and, if they are
 from the HOME, under `~/.claude/`; names with the shape of their type; sound `where` and `repo`) and the new name present in what

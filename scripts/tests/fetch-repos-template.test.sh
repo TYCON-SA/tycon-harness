@@ -34,7 +34,7 @@ bad() { echo "❌ fetch-repos-template: $1"; FAILS=$((FAILS + 1)); }
 # La copia pública no trae los pipelines del equipo (el exportador deja afuera pipelines/**): ahí no hay nada que
 # medir, y se dice. En el repo del equipo, que falte la plantilla es un rojo.
 if [ ! -f "$TEMPLATE" ]; then
-  if [ ! -f "$ROOT/perfil-equipo.json" ]; then
+  if [ ! -f "$ROOT/team-profile.json" ] && [ ! -f "$ROOT/perfil-equipo.json" ]; then
     echo "⏭ fetch-repos-template: NO MEDIDO — no está pipelines/templates/fetch-repos.yml (la copia pública no trae los pipelines del equipo). No es un verde."
     exit 0
   fi
@@ -274,7 +274,7 @@ if python3 -c 'import yaml' >/dev/null 2>&1; then
   BROKEN=""
   for y in "$TEMPLATE" "$METRICS_YAML" "$BENCH_YAML" "$PR_YAML"; do
     # la copia pública lleva la validación y su plantilla, no los nocturnos
-    [ -f "$y" ] || [ -f "$ROOT/perfil-equipo.json" ] || continue
+    [ -f "$y" ] || [ -f "$ROOT/team-profile.json" ] || [ -f "$ROOT/perfil-equipo.json" ] || continue
     python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1], encoding="utf8"))' "$y" > "$LAB/yaml.err" 2>&1 || BROKEN="$BROKEN $(basename "$y") ($(tail -1 "$LAB/yaml.err"))"
   done
   [ -z "$BROKEN" ] && ok "T13g la plantilla y los tres pipelines parsean como YAML" || bad "T13g no parsean:$BROKEN"
@@ -287,7 +287,7 @@ fi
 code_of() { grep -vE '^[[:space:]]*#' "$1"; }
 # La copia pública lleva la validación pero no los dos nocturnos: lo de ellos ahí no se mide, y se
 # dice. En el repo del equipo (con su perfil) que falten es un rojo.
-if [ ! -f "$BENCH_YAML" ] && [ ! -f "$ROOT/perfil-equipo.json" ]; then
+if [ ! -f "$BENCH_YAML" ] && [ ! -f "$ROOT/team-profile.json" ] && [ ! -f "$ROOT/perfil-equipo.json" ]; then
   echo "⏭ fetch-repos-template: T15 de los nocturnos NO MEDIDO — la copia pública no trae los pipelines nocturnos del equipo. No es un verde."
   NIGHTLY_YAMLS=()
 else

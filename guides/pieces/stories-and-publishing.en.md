@@ -342,13 +342,13 @@ _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
 ## scripts/lib/legacy-names.js
 
-_scripts/lib/legacy-names.js/.sh/.ps1 + scripts/lib/renames.json + guides/maintaining/english-names.md_
+_scripts/lib/legacy-names.js + scripts/lib/renames.json + guides/maintaining/english-names.md_
 
-**What it is:** A library that keeps an old name working while the rename to English lasts, according to the `renames.json` map.
+**What it is:** What is left of the old-names translator: it rewrites the earlier paths on each machine, according to the `renames.json` map.
 
-**Why it exists:** Renaming without breaking anyone: old variables, options, files and keys do the same as the new ones until `retire_after`.
+**Why it exists:** A machine updated after a long time still has in its configuration the paths from before the rename to English.
 
-**Who uses it:** The renamed scripts and the installer, which rewrites the machine's old paths with `--migrate-machine`.
+**Who uses it:** The installer, with `--migrate-machine`, and the few pieces still to be moved.
 
 **Where it is tested:** `scripts/tests/legacy-names.test.js` and `scripts/tests/legacy-names-install.test.sh`
 

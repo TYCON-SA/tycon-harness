@@ -137,8 +137,6 @@ const FUERA_DE_LA_REGLA = {
   'skills/tycon-pipeline/scripts/lib/node-floor.js': 'puente sin el árbol del arnés',
   // cero `require` del árbol: corre desde la copia fija de la carpeta del estado (harness-bootstrap.test.sh)
   'scripts/setup/harness/bootstrap.js': 'sin require del árbol',
-  // el puente de nombres viejos de la skill: sale en el proceso de cada guion que lo carga, que son decenas
-  'skills/tycon-pipeline/scripts/lib/legacy-names.js': 'biblioteca de muchos guiones',
   // lee los argumentos de la ventana de firma al cargarse: es parte de la firma
   'skills/tycon-pipeline/scripts/lib/window-args.js': 'argumentos de la ventana de firma',
   // el pipeline tiene su propia forma: sus comandos devuelven por salidaGrande (pipeline-shared.js, T-835, T-959) y el

@@ -507,7 +507,6 @@
     "skills/tycon-pipeline/scripts/lib/home-command.js",
     "skills/tycon-pipeline/scripts/lib/late-snapshot.js",
     "skills/tycon-pipeline/scripts/lib/ledger-honesty.js",
-    "skills/tycon-pipeline/scripts/lib/legacy-names.js",
     "skills/tycon-pipeline/scripts/lib/live-sessions.js",
     "skills/tycon-pipeline/scripts/lib/match-glob.js",
     "skills/tycon-pipeline/scripts/lib/models.js",

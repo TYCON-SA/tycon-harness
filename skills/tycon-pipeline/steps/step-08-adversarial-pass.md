@@ -259,8 +259,7 @@ Workflow({
     effort:    "<el `effort` que devolvió deep-review-gate, sólo si lo trae (corrida con modo de trabajo); si no, omitirlo>",
     hunters_window: <el `hunters_window` que devolvió deep-review-gate, tal cual>,
     runDir:    "<abs RUN_DIR — .advisors/pipeline-runs/<clave>-<sello>/ de ESTA corrida>",
-    agrupar:   <false SÓLO si TYCON_5B_GROUP vale 0 — leela con la biblioteca del arnés, que acepta también su nombre viejo:
-               `. "${TYCON_GUIDES_DIR:-$HOME/.claude/tycon-harness}/scripts/lib/legacy-names.sh"; legacy_env TYCON_5B_GROUP; echo "${TYCON_5B_GROUP:-}"`; si no, omitirlo>,
+    agrupar:   <false SÓLO si TYCON_5B_GROUP vale 0 (`echo "${TYCON_5B_GROUP:-}"`); si no, omitirlo>,
     sellos:    <los `sellos` que devolvió `marker.js freeze-adversarial`, tal cual: { "<repo>": "<sello>" }>,
     copias:    <las `copias` que devolvió `marker.js freeze-adversarial`, tal cual: { "<repo>": "<carpeta de la copia>" }>,
     laboratorio: "<el `laboratorio` que devolvió `marker.js freeze-adversarial`, tal cual>"

@@ -259,11 +259,6 @@ function textoDeUso() {
 
 
 if (require.main === module) {
-  // Las opciones y subcomandos viejos siguen andando hasta el retiro con sus nombres nuevos: --brief, --marks,
-  // qa-readability y validators. Los nombres nuevos se escriben acá aunque los lean las
-  // partes de lib/: el instalador busca el nombre nuevo de cada entrada del mapa de renombres en el texto de este
-  // archivo, y sin él no instala la capa del equipo.
-  require('./lib/legacy-names.js').aliasArgv('skills/tycon-pipeline/scripts/pipeline.js');
   try {
     main();
   } catch (e) {

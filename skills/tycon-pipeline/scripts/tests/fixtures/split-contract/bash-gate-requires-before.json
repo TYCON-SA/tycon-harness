@@ -13,7 +13,6 @@
     "./lib/gate-clock.js",
     "./lib/installed-tree.js",
     "./lib/ledger-visible.js",
-    "./lib/legacy-names.js",
     "./lib/manual-checks.js",
     "./lib/marker-command.js",
     "./lib/open-runs.js",

@@ -248,16 +248,15 @@ test('T9b LegacyVars_NoScriptDecidesWithThem — ningún guion del arnés lee la
   }
 });
 
-test('T33 Forwarder_RunsNodeAndLogsLegacyUse @story-4.7 @ac-8 — el .sh viejo reenvía a node', () => {
+test('T33 Forwarder_RunsNode @story-4.7 @ac-8 — el .sh viejo reenvía a node', () => {
   const l = lab();
   const text = fs.readFileSync(FORWARDER, 'utf8');
   assert.match(text, /instinct-observe\.js/);
-  assert.match(text, /legacy-names\.sh/);
   assert.ok(!fs.existsSync(path.join(RAIZ, 'scripts', 'hooks', 'instinct-observe.py')), 'el .py se fue');
   const r = spawnSync('bash', [FORWARDER], { input: event({ cwd: l.home }), encoding: 'utf8', env: { ...process.env, HOME: l.home, TYCON_INSTINCTS: '0' } });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout, '');
-  // prendida: la línea la escribe el .js y el uso del nombre viejo queda anotado
+  // prendida: la línea la escribe el .js
   const on = spawnSync('bash', [FORWARDER], {
     input: event({ cwd: l.home }),
     encoding: 'utf8',
@@ -267,8 +266,6 @@ test('T33 Forwarder_RunsNodeAndLogsLegacyUse @story-4.7 @ac-8 — el .sh viejo r
   const files = fs.existsSync(l.obsDir) ? fs.readdirSync(l.obsDir).filter((f) => f.endsWith('.jsonl')) : [];
   assert.strictEqual(files.length, 1, 'el reenvío pasó el evento a node');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(l.obsDir, files[0]), 'utf8').trim()).summary, 'ls');
-  const uses = spawnSync('find', [l.home, '-name', 'legacy-names*.jsonl'], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean);
-  assert.ok(uses.some((f) => fs.readFileSync(f, 'utf8').includes('instinct-observe.sh')), `el uso del nombre viejo quedó anotado (${uses.join(', ') || 'sin registro'})`);
 });
 
 test('T7b Observe_BrokenConfig_LoggedNotSilent @story-4.7 @ac-4 — una configuración que no se puede leer no es «apagada»: queda anotada', () => {

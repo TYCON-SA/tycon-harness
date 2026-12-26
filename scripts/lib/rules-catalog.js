@@ -51,7 +51,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { readEnv, aliasArgv } = require('./legacy-names.js');
 
 // El árbol por defecto (el catálogo en guides/, los paquetes en packs/). El padrón de revisores es el que el arnés YA
 // mantiene: un .toml generado por advisor (`build/generate.js`) en adapters/codex/agents/. No se escribe una lista a mano
@@ -121,9 +120,9 @@ function noMedido(codigo, motivo) {
  */
 function leer({ catalogo, revisores, raiz = RAIZ } = {}) {
   // un catálogo pedido (argumento o TYCON_CATALOG) se lee solo; sin pedido, el del núcleo y los de los paquetes del árbol
-  const pedido = catalogo || readEnv('TYCON_CATALOG', { where: 'scripts/lib/rules-catalog.js' }) || null;
+  const pedido = catalogo || process.env.TYCON_CATALOG || null;
   const rutaCat = pedido || path.join(raiz, 'guides', 'advisor-rules-catalog.md');
-  const rutaRev = revisores || readEnv('TYCON_REVIEWERS_DIR', { where: 'scripts/lib/rules-catalog.js' }) || path.join(raiz, 'adapters', 'codex', 'agents');
+  const rutaRev = revisores || process.env.TYCON_REVIEWERS_DIR || path.join(raiz, 'adapters', 'codex', 'agents');
 
   let texto;
   try {
@@ -335,7 +334,6 @@ function main() {
 }
 
 if (require.main === module) {
-  aliasArgv('scripts/lib/rules-catalog.js', { exitCode: 2, prefix: 'catalogo-de-reglas: ' });   // los nombres viejos siguen andando
   main();
 }
 module.exports = { leer, porPar, rutasDelCatalogo, textoDelCatalogo, ID, DEFINICION, SECCION_CON_DUENO };

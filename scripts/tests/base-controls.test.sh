@@ -402,37 +402,16 @@ printf 'exit 0\n' > "${R}/scripts/ci/respaldo.sh"; printf 'PROHIBIDO\n' > "${R}/
 run "${R}" "${T}/t11d.out"
 is "T11 el pedido que crea el respaldo que nombra la base no saltea el control: rojo" "1" "${RC}"
 has "T11 …corre el control de la base" "${T}/t11d.out" "toy: PROHIBIDO en docs/malo.txt"
-# un atajo generado de un nombre viejo (segunda línea `tycon-legacy-shim: <destino>`) se sigue hasta su destino: si el
-# destino está inventariado, el atajo no pide entrada; si no, el destino es el control sin inventariar
-R="${T}/t11e"; make_base "${R}"
+# el nombre viejo de un control (un guion que sólo lanza al de hoy) es un control sin inventariar como cualquier otro,
+# aunque el mapa de renombres del árbol lo declare
+R="${T}/t11e"; make_base "${R}"; mkdir -p "${R}/scripts/lib"
 printf '%s\n' '#!/usr/bin/env bash' '# tycon-legacy-shim: scripts/ci/toy-check.sh' 'exec bash "$(git rev-parse --show-toplevel)/scripts/ci/toy-check.sh" "$@"' > "${R}/scripts/ci/nombre-viejo.sh"
+printf '%s\n' '{ "entries": [ { "kind": "file", "old": "scripts/ci/nombre-viejo.sh", "new": "scripts/ci/toy-check.sh" } ] }' > "${R}/scripts/lib/renames.json"
 printf '%s\n' 'VIEJO="$REPO_ROOT/scripts/ci/nombre-viejo.sh"' >> "${R}/.githooks/pre-commit-checks"
-commit "${R}" "un atajo sin declarar en el mapa de renombres"
-bash "${SCRIPT}" check-inventory --root "${R}" > "${T}/t11e0.out" 2>&1; RC=$?
-is "T11 un atajo que el mapa de renombres no declara: rojo (un control nuevo disfrazado de atajo)" "1" "${RC}"
-has "T11 …lo dice" "${T}/t11e0.out" "pero el mapa de renombres no lo declara"
-mkdir -p "${R}/scripts/lib"
-printf '%s\n' '{ "entries": [ { "kind": "file", "old": "scripts/ci/nombre-viejo.sh", "new": "scripts/ci/toy-check.sh" }, { "kind": "file", "old": "scripts/ci/otro-viejo.sh", "new": "scripts/ci/sin-entrada.sh" } ] }' > "${R}/scripts/lib/renames.json"
-node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.controls[1].rules.push("scripts/lib/renames.json");require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${R}/scripts/ci/controls-from-base.json"
-commit "${R}" "el mapa de renombres declara los atajos"
+commit "${R}" "el pre-commit nombra un control por su nombre viejo"
 bash "${SCRIPT}" check-inventory --root "${R}" > "${T}/t11e.out" 2>&1; RC=$?
-is "T11 un atajo declarado de un control inventariado no pide entrada" "0" "${RC}"
-printf '%s\n' '#!/usr/bin/env bash' '# tycon-legacy-shim: scripts/ci/sin-entrada.sh' 'exit 0' > "${R}/scripts/ci/otro-viejo.sh"; printf 'exit 0\n' > "${R}/scripts/ci/sin-entrada.sh"
-printf '%s\n' 'OTRO="$REPO_ROOT/scripts/ci/otro-viejo.sh"' >> "${R}/.githooks/pre-commit-checks"
-commit "${R}" "un atajo de un guion sin entrada"
-bash "${SCRIPT}" check-inventory --root "${R}" > "${T}/t11f.out" 2>&1; RC=$?
-is "T11 un atajo de un guion sin entrada: rojo" "1" "${RC}"
-has "T11 …nombra el destino" "${T}/t11f.out" "control sin inventariar: scripts/ci/sin-entrada.sh"
-# un atajo cuyo destino queda fuera del árbol, o que el árbol no trae, frena: no se sigue
-for dest in "../afuera.sh" "/tmp/afuera.sh" "scripts/no-existe/x.sh"; do
-  R="${T}/t11g-$(printf '%s' "${dest}" | tr -c 'a-z' '_')"; make_base "${R}"
-  printf '%s\n' '#!/usr/bin/env bash' "# tycon-legacy-shim: ${dest}" 'exit 0' > "${R}/scripts/ci/viejo.sh"
-  printf '%s\n' 'VIEJO="$REPO_ROOT/scripts/ci/viejo.sh"' >> "${R}/.githooks/pre-commit-checks"
-  commit "${R}" "un atajo con destino ${dest}"
-  bash "${SCRIPT}" check-inventory --root "${R}" > "${R}.out" 2>&1; RC=$?
-  is "T11 un atajo con destino «${dest}»: rojo" "1" "${RC}"
-  has "T11 …lo dice" "${R}.out" "el atajo scripts/ci/viejo.sh apunta"
-done
+is "T11 un control llamado por su nombre viejo: rojo" "1" "${RC}"
+has "T11 …lo nombra" "${T}/t11e.out" "control sin inventariar: scripts/ci/nombre-viejo.sh"
 # borrar una regla opcional que la base tiene (el perfil del equipo, que decide cómo miran los frenos de nombres) es rojo
 R="${T}/t10d"; make_base "${R}"; printf '{}\n' > "${R}/team-profile.json"
 node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.controls[0].rules.push({path:"team-profile.json",optional:true});require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${R}/scripts/ci/controls-from-base.json"
@@ -673,9 +652,8 @@ is "T14 check-inventory sobre main no cambia: rojo" "1" "${RC}"
 has "T14 …y lo nombra" "${T}/t14d.out" "ningún paso corre scripts/ci/huerfano.sh"
 
 # T15 BaseInventory_FixedByPr_NoEscape @story-8.267 @ac-11 · lo que parece arreglar el inventario de la base y deja un
-# control que no frena nada sigue en rojo: el pedido que llama al control y lo vacía en el mismo cambio, el que trae el
-# guion que la base nombra y no tenía (con cualquier contenido), y el que lo llama por un atajo con un mapa de renombres
-# propio.
+# control que no frena nada sigue en rojo: el pedido que llama al control y lo vacía en el mismo cambio, y el que
+# trae el guion que la base nombra y no tenía (con cualquier contenido).
 # 🔴 Falla con: perdonar el problema de la base sin mirar que el código del control quede como en la base.
 LLAMA='bash "$REPO_ROOT/scripts/ci/huerfano.sh" || exit 1'
 R="${T}/t15inva"; huerfano_en_main "${R}"; printf '%s\n' "${LLAMA}" >> "${R}/.githooks/pre-commit-checks"
@@ -690,11 +668,6 @@ printf '%s\n' 'bash "$REPO_ROOT/scripts/ci/fantasma.sh" || exit 1' >> "${R}/.git
 run "${R}" "${T}/t15invb.out"
 is "T15 el pedido que trae el guion que faltaba: rojo" "1" "${RC}"
 has "T15 …por el inventario de la base" "${T}/t15invb.out" "el inventario de la base no cuadra"
-R="${T}/t15invc"; huerfano_en_main "${R}"; printf '%s\n' "${LLAMA}" >> "${R}/.githooks/pre-commit-checks"
-mkdir -p "${R}/scripts/lib"; printf '{"entries":[]}\n' > "${R}/scripts/lib/renames.json"; commit "${R}"
-run "${R}" "${T}/t15invc.out"
-is "T15 el pedido que llama al control y cambia el mapa de renombres: rojo" "1" "${RC}"
-lacks "T15 …sin perdonarlo" "${T}/t15invc.out" "(el pedido lo arregla)"
 
 # T8 · una constancia no tapa un rojo que viene de otra regla que main endureció después
 R="${T}/t8d"; make_base "${R}"; pr "${R}"

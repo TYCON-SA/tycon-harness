@@ -1038,7 +1038,8 @@ publica() { # publica <n> [<ruta> <contenido>]  — una versión pública nueva,
   harness_lab_git "$a" push -q origin main >/dev/null 2>&1
 }
 publica_lab() { # publica_lab <dir>  — la máquina que instaló la versión 1 desde la copia pública
-  harness_lab_create "$1" >/dev/null
+  # en Windows, `C:/…`: la dirección del público va adentro de un JSON, y ahí `/tmp/…` es otra carpeta
+  harness_lab_create "$(native_path "$1")" >/dev/null
   local a="$LAB_AUTHOR_TREE"
   mkdir -p "$a/skills/tycon-pipeline" "$a/agents" "$a/scripts/setup"
   printf '# skill de juguete\n' > "$a/skills/tycon-pipeline/SKILL.md"; printf '# agente de juguete\n' > "$a/agents/lab.md"
@@ -1046,8 +1047,10 @@ publica_lab() { # publica_lab <dir>  — la máquina que instaló la versión 1 
   publica 1
   harness_lab_git "$LAB_TREE" pull -q --ff-only origin main >/dev/null 2>&1
   # un solo árbol: ~/.claude/agent-skills es el árbol (no hay clon aparte)
-  rm -rf "$LAB_SKILLS"; ln -s "$LAB_TREE" "$LAB_HOME/.claude/agent-skills"
+  rm -rf "$LAB_SKILLS"; make_link "$LAB_TREE" "$LAB_HOME/.claude/agent-skills"
   harness install --yes >/dev/null 2>&1 || mal "$1: el install previo falló"
+  # sin esto, los casos de abajo medirían un clon común, que aparta lo editado y avanza en vez de frenar
+  [ "$(estado "[s.get('rewrites') for s in d['sources']]")" = "[True]" ] || mal "$1: la máquina no quedó como una copia pública de un solo árbol: $(estado "d['sources']")"
 }
 capa_quedo() { # capa_quedo  — sobre el laboratorio instalado: lo que dejaba la capa, y la fuente registrada
   local m; m="$(MECH)"
@@ -1245,6 +1248,7 @@ case " \$* " in *" checkout -q -- :(literal)"*) echo "error: lab: archivo trabad
 exec "$REAL_GIT" "\$@"
 SH
   chmod +x "$BASE/t8g/bin/git"
+  node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/t8g/bin/git" || mal "T8G no pude armar el git de mentira"   # en Windows, Node lanza sólo un .exe
   SALIDA="$(PATH="$BASE/t8g/bin:$PATH" harness rollback 2>&1)"; RC=$?
   case "$SALIDA" in *"no pude devolver al público lo que había pisado (README.md)"*"archivo trabado"*) ok "T8G rollback dice qué archivo no pudo devolver y por qué" ;; *) mal "T8G rollback no lo dice (rc $RC): $SALIDA" ;; esac
   publica_lab "$BASE/t8g2"

@@ -169,7 +169,7 @@
           "setup": [
             "mkdir -p ${SANDBOX_HOME}/.claude/.tycon-pipeline/active",
             "cp _marker.json ${SANDBOX_HOME}/.claude/.tycon-pipeline/active/adv-b4.json",
-            "node ${SKILLS}/skills/tycon-pipeline/scripts/marker.js mark-adversarial-result 0 --tipo 5b --result ${FIXTURE}/resultado.json --run wf_B4 > res.out 2> res.err",
+            "node ${SKILLS}/skills/tycon-pipeline/scripts/marker.js mark-adversarial-result 0 --type 5b --result ${FIXTURE}/resultado.json --run wf_B4 > res.out 2> res.err",
             "node ${SKILLS}/skills/tycon-pipeline/scripts/marker.js complete-step prepare-commit > c8.out 2> c8.err; echo \"rc=$?\" > rc.txt"
           ],
           "stdin": {

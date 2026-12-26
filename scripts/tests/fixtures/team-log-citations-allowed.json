@@ -97,16 +97,6 @@
       "reason": "la forma `incident-log` del freno de historia interna (scripts/publishing/internal-history.js), su configuración, sus mensajes o su prueba: el freno tiene que seguir reconociéndola"
     },
     {
-      "file": "scripts/publishing/spanish-names.js",
-      "text": "son$/, /^guides\\/maintaining\\/incident-log\\.md$/, /^guides\\/maintaining\\/english",
-      "reason": "el exportador y los controles de nombres excluyen el registro del repo del equipo por su ruta: la exclusión tiene que nombrarla mientras el registro exista allá"
-    },
-    {
-      "file": "scripts/publishing/spanish-names.js",
-      "text": "+ 'guides/maintaining/incident-log.md, la lista privada del freno de pub",
-      "reason": "el exportador y los controles de nombres excluyen el registro del repo del equipo por su ruta: la exclusión tiene que nombrarla mientras el registro exista allá"
-    },
-    {
       "file": "scripts/tests/code-comments.test.js",
       "text": "'incident-log': j('incident-log.md', '#caso-x'),",
       "reason": "la forma `incident-log` del freno de historia interna (scripts/publishing/internal-history.js), su configuración, sus mensajes o su prueba: el freno tiene que seguir reconociéndola"
