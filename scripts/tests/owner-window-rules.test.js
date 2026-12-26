@@ -795,8 +795,8 @@ test('T18 Decidir_OrdenDeLasReglas @story-10.35 @ac-18', async (t) => {
 // firmas.
 // 🔴 Falla con: ofrecer un comando que no es el que pidió la sesión menos el recorte (otro texto, otra firma), o que el
 //    comando cambie lo que se decide.
-const OFRECE = [' 2>&1 | tail -5', ' | tail -n 20', ' | head -3', '; echo $?', ' 2>&1; echo "exit=$?"', ' > /dev/null', ' 2>/dev/null', ' && echo ok'];
-const NO_OFRECE = [' | grep x', ' | tee x.log', ' > x.txt', ' | tail -5 | sh', ' || true', ' --terminal 2>&1 | tail -5', ' "$(cat x)" | tail -5', ' \\ | tail -5'];
+const OFRECE = [' 2>&1 | tail -5', ' | tail -n 20', ' | tail -n20', ' | head -3', '; echo $?', '; echo "$?"', ' 2>&1; echo "exit=$?"', ' > /dev/null', ' 1>/dev/null', ' 2>/dev/null', ' &>/dev/null', ' 2>&1', ' && echo ok', ' 2>&1 | tail -5; echo $?'];
+const NO_OFRECE = [' | grep x', ' | tee x.log', ' > x.txt', ' | tail -5 | sh', ' || true', ' --terminal 2>&1 | tail -5', ' "$(cat x)" | tail -5', ' \\ | tail -5', ' | tail -5; ls'];
 const ADELANTE = ['cd /r && ', 'X=1 '];
 const CONTROL = `bash ${RAIZ_EN_LA_CONSOLA}/scripts/ci/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect ${'a'.repeat(64)}`;
 const SIN_EL_COMANDO = { firmaEnSuFormaExacta: (ctx) => R.REGLAS.firmaEnSuFormaExacta({ ...ctx, comando: undefined }) };
