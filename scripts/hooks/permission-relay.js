@@ -13,8 +13,9 @@
  * permiso por despertarla a ella: hasta que lo relance, el pedido llega igual y el relanzado lo anuncia). En Windows, sólo por Bash: por PowerShell el click no se
  * puede comprobar. Entonces anota el renglón `permiso` (signature-list.js) con el pedido entero y espera, mirando cada 2 s:
  *   - el click «Sí, aprobar» de la persona en ese mismo cuadro, anotado por la herramienta en la pestaña de la
- *     coordinadora (owner-approvals.js `buscarPermiso`): lo gasta y devuelve `allow` para esa sola vez, sin agregar
- *     ninguna regla permanente;
+ *     coordinadora (owner-approvals.js `buscarPermiso`): lo gasta, relee su renglón con el candado de la lista al sacarlo
+ *     (con el «No» que llegó mientras tanto, niega) y devuelve `allow` para esa sola vez, sin agregar ninguna regla
+ *     permanente;
  *   - el «No» (`coordination.js owner-reject`, que marca el renglón): devuelve `deny`, con un motivo que lo dice;
  *   - la coordinadora: si murió o dejó de ser la designada, el reenvío no decide.
  * Pasado `coordination.permission_wait_minutes` (10 sin valor), el reenvío no decide y un click tardío ya no aprueba nada.
@@ -279,18 +280,28 @@ function decidir(evento, opts = {}) {
   try { fs.unlinkSync(archivoDelMotivo(casa, sesion)); } catch (e) { if (e.code !== 'ENOENT') logError(casa, `no pude borrar el motivo viejo de ${sesion} (${e.code || e.message})`); }
   const id = r.id;
   const desde = ahora();
-  const cerrar = (estado, motivo, decision) => {
-    try { L.renglonDelGancho(casa, id, { quitar: true }); } catch (e) { logError(casa, `no pude sacar ${id} de la lista (${e.message}): se cierra solo cuando este gancho termine`); }
+  const cerrar = (estado, motivo, decision, { yaFuera = false } = {}) => {
+    if (!yaFuera) try { L.renglonDelGancho(casa, id, { quitar: true }); } catch (e) { logError(casa, `no pude sacar ${id} de la lista (${e.message}): se cierra solo cuando este gancho termine`); }
     if (decision === null && estado !== 'sin-renglon') anotarMotivo(casa, sesion, { herramienta, motivo, ahora: ahora(), desde: inicio });
     anotarDecision(casa, { sesion, estado, id, herramienta, pedido, coordinadora, motivo: decision === null ? motivo : null, esperaS: Math.round((ahora() - desde) / 1000) });
     return { decision, motivo, id, deFondo: true };
+  };
+  // con el «Sí» gastado, el renglón se relee y se saca con el candado de la lista, en un solo paso: el «No» que
+  // owner-reject marcó mientras tanto niega (owner-reject lo confirma sólo con el renglón todavía abierto). Sin poder
+  // releerlo, o sin renglón, no decide: en una sesión de fondo, se niega
+  const aprobarSiSigueAbierto = () => {
+    let fila;
+    try { fila = L.renglonDelGancho(casa, id, { quitar: true }).fila; } catch (e) { return cerrar('error', `no pude releer el renglón antes de aprobar (${e.message})`, null); }
+    if (!fila) return cerrar('sin-renglon', 'el renglón ya no estaba al aprobar', null, { yaFuera: true });
+    if (fila.rechazado) return cerrar('rechazado', 'la persona dijo que no', 'deny', { yaFuera: true });
+    return cerrar('aprobado', 'la persona lo aprobó con su click', 'allow', { yaFuera: true });
   };
   // el click de la persona en este cuadro: lo gasta y aprueba esa sola vez; null si no está (o no se pudo gastar)
   const mirarElClick = (fila) => {
     const b = oa().buscarPermiso({ casa, cuadro: L.cuadroDePermiso(fila), coordinadora, carpeta, desde: fila.at, ahora: ahora(), arbol: opts.arbol, validar: opts.validar });
     if (b.ok) {
       const gasto = oa().consumir(casa, b.aprobacion, { ahora: ahora(), firma: `permiso:${id}`, sesion });
-      if (gasto.ok) return cerrar('aprobado', 'la persona lo aprobó con su click', 'allow');
+      if (gasto.ok) return aprobarSiSigueAbierto();
       logError(casa, `el click para ${id} no se pudo gastar (${gasto.motivo}): sigo esperando`);
     } else if (b.noLeida) logError(casa, `no pude confirmar el click para ${id} (${b.motivo}): sigo esperando`);
     return null;

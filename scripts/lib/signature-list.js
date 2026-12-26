@@ -1090,17 +1090,53 @@ function cerrarRepetida({ casa, id, sesion }) {
   } catch (e) { return { ok: false, mensaje: `no cerré el renglón: ${e.message}` }; }
 }
 
+// el id que pone `anotarPermiso`: uno que ya no está en la lista fue de un gancho que ya decidió o terminó
+const PERMISO_ID = /^permiso-[0-9a-f]{8}$/;
+const YA_NO_ESPERABA = (id) => `Ese pedido ya no esperaba (${una(id).slice(0, 60)}): puede haber corrido.`;
+// el «No» que llegó cuando el pedido ya no esperaba, en gates.log con su palabra: no negó nada
+function anotarYaNoEsperaba(casa, { sesion, id, destino = null }) {
+  try {
+    fs.appendFileSync(path.join(stateDir(casa), 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), sessionId: sesion, name: 'permission-relay', status: 'ya-no-esperaba', id: una(id).slice(0, 60), destino })}\n`);
+  } catch (_) { /* el mensaje ya lo dice */ }
+}
+// ¿el gancho de ese id ya negó con el «No»? Lo dice su renglón en gates.log (el final del archivo alcanza: es de hoy)
+function yaNegado(casa, id) {
+  try {
+    const archivo = path.join(stateDir(casa), 'gates.log');
+    const largo = fs.statSync(archivo).size;
+    const desde = Math.max(0, largo - 512 * 1024);
+    const fd = fs.openSync(archivo, 'r');
+    let texto = '';
+    try { const b = Buffer.alloc(largo - desde); fs.readSync(fd, b, 0, b.length, desde); texto = b.toString('utf8'); } finally { fs.closeSync(fd); }
+    return texto.split('\n').some((l) => {
+      if (!l.includes(id)) return false;
+      try { const g = JSON.parse(l); return g.name === 'permission-relay' && g.id === id && g.status === 'rechazado'; } catch (_) { return false; }
+    });
+  } catch (_) { return false; }
+}
+
 /**
  * Saca un renglón ante un «No». Una sesión saca sólo aquellos de los que es destino; la coordinadora confirmada, cualquiera.
  * Lo de la terminal se cierra con `signature-done`, y un renglón de firma que ya no espera nada, con `signature-done`
  * también (`cerrarRepetida`). `{ ok, mensaje, destino?, nombre? }`.
+ *
+ * El «No» a un permiso del gancho se confirma con el pedido todavía abierto. Si el gancho ya no espera (la persona contestó
+ * en la ventana de la sesión, la sesión se cerró, pasó la hora) o ya sacó su renglón al decidir, el «No» no llegó a
+ * tiempo y el pedido puede haber corrido: se dice así, sale con `ok: false` y queda en gates.log como `ya-no-esperaba`,
+ * nunca como negado. Con el gancho vivo, esta marca y la relectura del gancho antes de aprobar van con el candado de la
+ * lista: o el gancho ve el «No» y niega, o ya sacó el renglón y el «No» no se confirma.
  */
-function rechazar({ casa, id, sesion }) {
+function rechazar({ casa, id, sesion, ahora = Date.now() }) {
   if (!id) return { ok: false, mensaje: 'owner-reject va con el id de un renglón' };
   try {
     return conCandado(casa, () => {
       const lista = leer(casa);
       const f = lista.find((x) => x && x.id === id);
+      if (!f && PERMISO_ID.test(String(id)) && oa().coordinadoraConfirmada(casa) === sesion) {
+        if (yaNegado(casa, id)) return { ok: false, mensaje: `«${id}» ya está negado: su gancho leyó el «No» y se lo dijo a su sesión.` };
+        anotarYaNoEsperaba(casa, { sesion, id });
+        return { ok: false, mensaje: `${YA_NO_ESPERABA(id)} Su gancho ya decidió o terminó, y la lista no guarda qué. No le digas a la persona que se negó: preguntale a la sesión que lo pidió qué pasó con ese pedido.` };
+      }
       if (!f) return { ok: false, mensaje: `no hay un renglón «${una(id).slice(0, 60)}»` };
       if (tipoDe(f) === 'terminal') return { ok: false, mensaje: `«${una(id).slice(0, 60)}» se firma en la terminal: se cierra con signature-done` };
       // lo que no se entiende no llega a la salida: lo que dice viene de un archivo
@@ -1109,6 +1145,14 @@ function rechazar({ casa, id, sesion }) {
       if (f.destino !== sesion && oa().coordinadoraConfirmada(casa) !== sesion) return { ok: false, mensaje: `«${id}» es de otra sesión: lo saca ella o la coordinadora` };
       // el del gancho de permisos queda marcado: el gancho lo lee, niega el pedido y lo saca. Un «No» sólo niega
       const delGancho = esDelGancho(f);
+      if (delGancho && ganchoSeFue(f, ahora)) {
+        // el renglón se va igual: ningún gancho lo lee
+        escribir(casa, lista.filter((x) => x !== f));
+        anotarYaNoEsperaba(casa, { sesion, id, destino: f.destino });
+        const x = sesiones(casa).mapa.get(f.destino);
+        const nombre = (x && x.name) || String(f.destino).slice(0, 8);
+        return { ok: false, destino: f.destino, nombre, mensaje: `${YA_NO_ESPERABA(id)} Su gancho terminó sin leer el «No»: la persona pudo contestar en la ventana de ${nombre} (${f.destino}), o la sesión se cerró. No le digas a la persona que se negó: preguntale a ${nombre} qué pasó con ese pedido.` };
+      }
       if (delGancho && f.rechazado) return { ok: false, mensaje: `«${id}» ya tiene el «No» de la persona: su gancho lo niega en unos segundos` };
       // el «No» al pedido nuevo es también para los que reemplazó (el mismo pedido con otra forma): si quedaran, volverían
       // a la lista al salir el nuevo

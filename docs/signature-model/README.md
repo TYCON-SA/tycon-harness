@@ -10,7 +10,8 @@ modela el tablero de pendientes con dos máquinas y el sitio, y el noveno (T-143
 con sesiones vivas. El 24/12 se pusieron al día con main los cuatro de las firmas (1, 2, 3 y 6), el turno pesado,
 las sesiones con sus copias, la cola de pedidos, el tablero y la actualización: quedaron con lo que el código hace
 hoy, sin lo que ya no hace. Dos modelos chicos (24/12) miran una pregunta cada uno: la actualización cortada (#3422) y
-el tope de sesiones con un archivo sin leer (#3416).
+el tope de sesiones con un archivo sin leer (#3416). Otro (26/12) mira el permiso de una sesión de fondo que le llega a
+la persona como cuadro.
 
 ## Lo que salió, en corto
 
@@ -41,6 +42,9 @@ el tope de sesiones con un archivo sin leer (#3416).
   tampoco con dos arranques a la vez, otro corte en el medio o una vuelta atrás de la persona.
 - **Con un archivo de sesión sin leer, se abre una de más por cada sesión así** (#3416), y su nombre se vuelve a dar
   sin el arreglo de los nombres. Con el arreglo, no se repite, tampoco pasadas las 24 h.
+- **El permiso de una sesión de fondo, como cuadro** (26/12): un «Sí» aprueba sólo el pedido de su cuadro y se gasta una
+  vez; un click tardío no aprueba nada; ninguna sesión queda esperando, tampoco si la coordinadora muere o la relevan; un
+  «No» nunca aprueba (sección 13).
 
 ## 1. El camino viejo (`SignatureToday.tla`)
 
@@ -429,6 +433,51 @@ renglón de `launched.json` que ninguna sesión leída explica, y mientras algun
   poda sólo con todas las sesiones leídas.
 - **Fuera del modelo:** las copias `<principal>--wt-<n>`, que sin `--reuse` también toman el nombre, y las sesiones
   abiertas a mano o por el freno de sesiones, que no dejan renglón en `launched.json`.
+
+## 13. El permiso de una sesión de fondo, como cuadro (`PermissionRelay.tla`)
+
+Modelo chico (26/12, épica 11). Una sesión de fondo pide un permiso y su gancho (`scripts/hooks/permission-relay.js`)
+anota el renglón en la lista con un id nuevo y espera. La coordinadora lo muestra con `owner-next`. La persona contesta
+«Sí, aprobar» o «No», cuando quiera, también tarde. Con «No», la coordinadora corre `owner-reject`. En cada vuelta el
+gancho lee su renglón y mira su coordinadora. Después busca un «Sí» en la pestaña de ella y lo gasta. Sale con allow, con
+deny, o muerto si Claude Code lo mata. Lo mata cuando la persona contesta en la ventana de la sesión o la sesión se
+cierra. La coordinadora puede morir o ser relevada en cualquier paso, y la anterior puede seguir viva.
+
+Las constantes separan el código de las fallas puestas a propósito: `Seal` (qué ata el click a su renglón: la pregunta
+entera, con el id, o sin él), `AtomicSpend` (el gasto con `wx`), `Deadline` (el plazo) y `CheckCoord` (mirar la
+coordinadora en cada vuelta). Los dos pedidos dicen lo mismo, de la misma sesión (`-hoy`) o de dos (`-dossesiones`): es
+el caso más parecido posible.
+
+| Propiedad | el código | la falla puesta a propósito |
+|---|---|---|
+| `ShownIsApproved`: un «Sí» aprueba sólo el pedido de su cuadro, y nada corre sin un «Sí» | se cumple, con el pedido repetido y con dos sesiones | **no**, sin el id en la pregunta (`-sinid`) o sin id ni sesión (`-solocuerpo`) |
+| `OneUse`: un «Sí» se gasta una sola vez | se cumple; sin el id, también, por el gasto atómico; sin el gasto atómico, también, por el id | **no**, sin el id y sin gasto atómico |
+| `LateClickNothing`: un «Sí» dado cuando su gancho ya no esperaba no aprueba nada | se cumple | **no**, sin el id: aprueba el pedido repetido |
+| `NoForeverWait`: ninguna sesión queda esperando | se cumple | **no**, sin el plazo |
+| `CoordGoneEnds`: si su coordinadora muere o la relevan, el gancho se niega sin esperar el plazo | se cumple | **no**, sin mirarla en cada vuelta |
+| `NoNeverApproves`: un «No» nunca aprueba; el pedido marcado corre sólo con un «Sí» en su propio cuadro | se cumple | **no**, sin el id: corre con el «Sí» del anterior |
+| `NoFalseNo`: si `owner-reject` dice que negó, el pedido no corrió ni corre | se cumple, también si la persona contesta en la ventana de la sesión | — |
+
+- **Lo que ata el click al pedido es el id del renglón.** La pregunta lleva el id, la sesión, la huella y el pedido
+  entero, y `buscarPermiso` la compara letra por letra. El id es nuevo en cada pedido: el mismo pedido repetido, o el de
+  otra sesión, pide otro click. Sin el id, TLC encuentra el «Sí» de un pedido vencido aprobando el siguiente.
+- **Un «Sí» se gasta una vez por dos razones**, cada una alcanza sola (`-sinid` y `-sinatomico`): la pregunta es de un
+  solo renglón, y el gasto con `wx` falla si otro gancho ya lo gastó.
+- **Un click tardío no aprueba nada**, tampoco el que se da en la pestaña de la coordinadora nueva después de un relevo.
+  Sólo cuentan los de la pestaña que el gancho tomó al empezar, con su proceso vivo.
+- **Si la coordinadora muere, cambia o se releva**, el gancho se niega en su vuelta siguiente, a los 2 segundos. Si la
+  persona contesta en la ventana de la sesión, el gancho muere y el renglón se cierra; el «Sí» que dé después en la
+  pestaña de la coordinadora no aprueba nada.
+- **El «No» se confirma con el pedido todavía abierto.** `owner-reject` marca el renglón sólo con su gancho esperando, y
+  con el candado de la lista. El gancho, con el «Sí» ya gastado, relee el renglón con ese candado al sacarlo: con el «No»,
+  niega. Si el gancho ya decidió o terminó, `owner-reject` dice que el pedido ya no esperaba y pudo haber corrido, y lo
+  anota así en gates.log (`ya-no-esperaba`). Con un «Sí» y un «No» al mismo cuadro, gana el que llega antes al renglón.
+- **Fuera del modelo:** que el click sea de la persona (`validarEnClaude`); que nadie reescriba el renglón a mano (los
+  frenos de escribir niegan la carpeta del estado), porque el gancho arma la pregunta desde el renglón; que el texto del
+  cuadro sea el del pedido (`pedidoDe`, `huellaDe`); el tope del gancho en Claude Code (31 minutos), que el plazo de
+  hasta 30 no alcanza; los errores dentro del gancho; y una coordinadora que vuelve a ser la designada después de un
+  relevo. Los `.cfg` dan un solo «Sí» por recorrido: con dos (`MaxClicks = 2`) el recorrido pasa a millones de estados y
+  no entra en la corrida de la noche.
 
 ## Lo que este modelo no cubre
 

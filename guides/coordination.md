@@ -1301,6 +1301,12 @@ de fondo,** con la ruta completa que da su aviso. Mira cada 2 segundos y termina
 Hay uno por máquina, y sin coordinadora confirmada sale enseguida. Si no está corriendo, el aviso de cada turno lo dice
 con el comando. `coordination.js status` muestra las «Trabadas» y las «Cerradas por Claude Code».
 
+- **En cada pulso, la coordinadora mira si alguna sesión que abrió quedó esperando a una persona.** También las que
+  abrió desde la app de escritorio, que los comandos del arnés no ven: esas se miran con la herramienta de la app que
+  lista las sesiones (estado «needs_input»).
+- **Si lo que espera no es del dueño, lo contesta ella.** Nunca le pide al dueño que abra una sesión para contarle qué
+  dice.
+
 ### Preguntarle a una sesión en qué está, sin interrumpirla
 
 `node "<arnés>/scripts/tools/coordination.js" peek <nombre o principio de su id>` (con `--json`, en datos) dice en qué
@@ -1324,7 +1330,9 @@ coordinadora lo muestra sin cambiarle una letra, con «Sí, aprobar» y «No».
 - **Con «Sí, aprobar», no corre nada.** El gancho ve el click de la persona, lo gasta y deja correr ese pedido una sola
   vez, sin reglas permanentes. Un pedido igual después lleva otro id y pide otro click.
 - **Con «No»:** `coordination.js owner-reject <id>`. El gancho lo niega y la sesión recibe que la persona dijo que no.
-  Rechazar sólo niega: nunca aprueba.
+  Rechazar sólo niega: nunca aprueba. El «No» se confirma con el pedido todavía abierto: si el gancho ya decidió o
+  terminó (la persona contestó en la ventana de la sesión, o la sesión se cerró), `owner-reject` dice que ese pedido ya
+  no esperaba y que puede haber corrido, y no lo anota como negado.
 - **Lo aprueba sólo la persona, con su click en la pestaña de la coordinadora.** La coordinadora nunca, ni por
   delegación (`approvals.delegated_signing` no lo cubre), ni con un «aprobado» escrito, ni tocando la lista.
 - **Una sesión de fondo nunca queda esperando un permiso.** Lo que el cuadro no resuelve se niega con su motivo y una
