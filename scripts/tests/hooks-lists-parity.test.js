@@ -186,8 +186,8 @@ test('T95g HooksLists_PiecesWindowsFlipped_IsRed — un `windows` al revés en l
     ['pieces-windows: safety-guard-pre.sh (PreToolUse) — la lista de piezas dice windows: false y la lista de hooks lo registra en Windows']);
   assert.deepStrictEqual(parityProblems(flip('SessionStart:@tcg:telegram-zombie-sweep.sh')),
     ['pieces-windows: telegram-zombie-sweep.sh (SessionStart) — la lista de piezas dice windows: true y la lista de hooks no lo registra en Windows']);
-  const less = parityProblems(copy((c) => { c.pieces.pieces = c.pieces.pieces.filter((p) => p.id !== 'Stop:@tcg:large-read-meter.js'); }));
-  assert.deepStrictEqual(less, ['pieces-missing: large-read-meter.js (Stop) no está en la lista de piezas']);
+  const less = parityProblems(copy((c) => { c.pieces.pieces = c.pieces.pieces.filter((p) => p.id !== 'Stop:@tcg:turn-meter.js'); }));
+  assert.deepStrictEqual(less, ['pieces-missing: turn-meter.js (Stop) no está en la lista de piezas']);
   const more = parityProblems(copy((c) => {
     c.pieces.pieces.push({ kind: 'hook', id: 'PostToolUse:lab-skill/scripts/on-story-create.js', where_pattern: 'settings\\.json$', when: 'platform:windows', windows: true });
   }));

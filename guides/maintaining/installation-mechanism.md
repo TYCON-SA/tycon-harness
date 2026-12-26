@@ -540,7 +540,8 @@ como archivos** (`kind: release`). La usan las máquinas nuevas que instalan con
   `failed` (sólo una `harness/` más vieja es la vuelta del respaldo).
 - **Comandos**: `update --check` (0 al día · 3 nueva · 2 sin poder mirar, con el motivo: sin red, proxy sin respuesta, sin
   permiso, 404, el tope con su hora), `rollback` (el cambio al revés, sin bajar nada; como la vuelta sola, quita los ganchos que sumó la versión deshecha y
-  deja los propios de la persona; sin `previous/` manda a `install --version`),
+  deja los propios de la persona; sin `previous/` manda a `install --version`. Una sesión de Claude Code o de Codex que
+  quedó abierta sigue con los ganchos que leyó al arrancar, y alguno puede ya no estar: hay que reiniciarla),
   `doctor` (cada archivo contra su manifiesto `.tycon-release.json`; sin git; red sólo con `--fetch`), `uninstall` (quita
   además las carpetas de versiones y los enlaces; deja el permiso y la caché de terceros, y lo dice).
 - **Los avisos** que miran el repo (`dependencias`, `tablero`, `producción`, `branch-guard`) no corren git

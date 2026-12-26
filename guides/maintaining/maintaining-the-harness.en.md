@@ -13,7 +13,7 @@ git, tests, brakes) stay in the index.
 | A BMAD upgrade, debugging an incompatibility with advisors | `guides/maintaining/bmad-contract.md` |
 | Changing a rule that must ALWAYS be loaded in everyone's `CLAUDE.md` (response style, communication), or adding a new block | `claude-md-blocks/` — edit the `.md` and commit; it spreads by itself on the next `SessionStart` |
 | Understanding why the Azure DevOps block says what it says —before pruning it, relaxing it or arguing about it— · the detail of the six cases with their commands | `guides/integrations/ado-queue-and-listings.md` |
-| Touching the response-style rule, the `response-style-meter.js` meter, or an agent's report format · understanding why the block says what it says before pruning it | `guides/response-style.md` |
+| Touching the response-style rule, the `turn-meter.js` meter, or an agent's report format · understanding why the block says what it says before pruning it | `guides/response-style.md` |
 | An engram version notice showed up, or you validated a new version and want the team to adopt it | `engram-version` (the pin, with the bump procedure in its header) |
 | Publishing the public repo · the exporter or `mirror.js` stopped · a stopped `git push` or `gh` · `verify` gives 1 · what goes in and what does not · the replacements · adding someone else's skill · clean machine | `guides/maintaining/mirror-publishing.md` (§«La publicación», publishing; third parties: `third-party-skills.json`) + the headers of `scripts/publishing/{export,mirror}.js` — by hand: `export.js --explain` |
 | Releasing a new version of the npm package (`@tyconsa/harness`) · approving it · publishing failed · withdrawing a version · rotating the trusted publisher | `guides/maintaining/npm-package.md` |

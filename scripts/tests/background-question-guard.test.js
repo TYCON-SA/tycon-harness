@@ -1308,3 +1308,39 @@ test('AppDeEscritorio_RenglonesLargosYRotos_SeLeenOSeAnotan — 5 MB, roto, con 
   sesion(deFondo, APP, { nombre: 'Arreglo', kind: 'bg', entrypoint: 'claude-desktop', hostSessionId: HOST });
   assert.deepStrictEqual(G.launchedFromApp({ home: deFondo.casa, sid: APP, coord: COORD }), { launched: false }, 'una de fondo va por su propio camino');
 });
+
+// 🔴 Falla con: un archivo de sesión ilegible (uno a medio escribir puede ser el de la sesión que pregunta) se salteaba
+//    callado: sin la sesión, «no la abrió la coordinadora» sin dejar rastro. Ahora es un problema anotado, y la sesión
+//    pregunta en su pestaña igual que antes: no frena nada que hoy no frena.
+test('AppDeEscritorio_SesionIlegible_SeAnotaYPreguntaEnSuPestana — archivo roto y excepción del reconocimiento', (t) => {
+  const toy = maquina(t);
+  sesionDeLaApp(toy);
+  aperturaEnLaCoordinadora(toy);
+  // el archivo de la sesión, roto: no se encuentra y hay uno ilegible
+  const dir = path.join(toy.casa, '.claude', 'sessions');
+  const suyo = fs.readdirSync(dir).find((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).sessionId === APP);
+  fs.writeFileSync(path.join(dir, suyo), '{"sessionId":"ses-app-lanz');
+  const p = G.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD });
+  assert.strictEqual(p.launched, false);
+  assert.match(p.problem || '', /no pude leer una sesión de /);
+  assert.strictEqual(decidir(toy, evento(APP)), null, 'pregunta en su pestaña, como sin el arreglo');
+  assert.match(erroresDe(toy), /no pude saber si la coordinadora abrió ses-app-lanzada desde la app de escritorio \(no pude leer una sesión/);
+  fs.writeFileSync(path.join(dir, '0-roto.json'), '{');
+  assert.match(G.launchedFromApp({ home: toy.casa, sid: APP, coord: COORD }).problem || '', /no pude leer 2 sesiones de /);
+  // con la sesión encontrada, un archivo ilegible de otra (que se lee antes que el suyo) no cambia nada
+  const otra = maquina(t);
+  sesionDeLaApp(otra);
+  aperturaEnLaCoordinadora(otra);
+  fs.writeFileSync(path.join(otra.casa, '.claude', 'sessions', '0-roto.json'), '{');
+  assert.deepStrictEqual(G.launchedFromApp({ home: otra.casa, sid: APP, coord: COORD }), { launched: true });
+  // una excepción adentro del reconocimiento también queda anotada, y la sesión pregunta en su pestaña
+  const tira = maquina(t);
+  sesionDeLaApp(tira);
+  aperturaEnLaCoordinadora(tira);
+  const original = oa.transcripcionDe;
+  oa.transcripcionDe = () => { throw new Error('falla de prueba'); };
+  let rumbo;
+  try { rumbo = G.coordinadoraDeLaSesion({ home: tira.casa, sid: APP, arnes: tira.arnes }); } finally { oa.transcripcionDe = original; }
+  assert.strictEqual(rumbo, null, 'su firma, en su pestaña');
+  assert.match(erroresDe(tira), /no pude saber si la coordinadora abrió ses-app-lanzada desde la app de escritorio \(falla de prueba\)/);
+});

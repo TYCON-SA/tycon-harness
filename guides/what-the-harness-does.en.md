@@ -344,8 +344,7 @@ nothing, everything is fine."*
 ### Moment 2 · You write a prompt — *the one that decides which way it goes*
 
 Two things happen. The first: you are billed for the previous turn — the two meters filed how long I
-ran and how long I left you waiting, and they hand it over now *(`response-style-notice.js` ·
-`blocking-notice.js`)*.
+ran and how long I left you waiting, and they hand it over now *(`turn-meter.js`)*.
 
 The second is the one that governs the rest of the day: the **path** is decided. There are two, and they change everything
 that follows:

@@ -3484,3 +3484,15 @@ test('AppDeEscritorio_SinAvisoDeLaApp_SoloConLaForma — ayudante, otro primer b
   intacto({ ...r, wakeupSource: 'cron' }, c, undefined, 'una tarea programada');
   assert.deepStrictEqual(OA.sinAvisoDeLaApp(r, c, [{ block: 0, author: 'app' }, { block: 1, author: 'other' }]).autores, [{ block: 0, author: 'other' }], 'los autores corren un bloque');
 });
+
+// 🔴 Falla con: sacar el chequeo del sello de recordOwnerReply, o ponerlo después de anotar la presencia: un sello
+//    detrás del aviso de la app anotaría la hora del dueño. Sale como sello, sin anotar la hora ni la respuesta.
+test('AppDeEscritorio_AvisoYSello_EsUnSello — el sello detrás del aviso de la app no anota nada', () => {
+  const t = conCoordinadora();
+  session(t, 'ses-app', 'App', { kind: 'interactive' });
+  const AVISO = '<system-reminder>\nThe session "x" you started finished a turn.\n</system-reminder>\n\n';
+  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
+  assert.strictEqual(contesta(t, 'ses-app', `${AVISO}aprobado firma plan-approval · sesión ses-a · código abc123`, charla(t, 'ses-app', [])), 'tiene la forma de un sello');
+  assert.ok(!fs.existsSync(RESPUESTAS(t)), 'nada en las respuestas');
+  assert.ok(!fs.existsSync(path.join(t.state, OW.TYPED_FILE)), 'ni la hora del dueño');
+});
