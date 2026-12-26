@@ -229,6 +229,11 @@ test('QuickSuite_Installer_UsesRunner — el aplicador corre la suite rápida po
   assert.match(sh, /QUICK_SUITE_JS="\$SCRIPT_DIR\/lib\/quick-suite-run\.js"/, 'el aplicador no apunta a quick-suite-run.js');
   assert.match(sh, /node "\$QUICK_SUITE_JS" --state-dir /, 'el aplicador no llama a quick-suite-run.js');
   assert.doesNotMatch(sh, /node --test "\$\{UT_PRESENT\[@\]\}"/, 'el aplicador sigue corriendo la suite entera, sin tope ni candado');
+  // el rojo nombra la suite y la prueba, y el diagnóstico repite la misma corrida (casa vacía, mismo Node): un
+  // `node --test` suelto con la casa de verdad pasaba mientras cada actualización volvía atrás
+  assert.match(sh, /grep -m1 '\^rojas: '/, 'el rojo del aplicador no dice qué suite ni qué prueba');
+  assert.match(sh, /Diagnóstico: \\"\$HNODE\\" \\"\$QUICK_SUITE_JS\\"/, 'el diagnóstico no repite la corrida del arranque');
+  assert.doesNotMatch(sh, /Diagnóstico: node --test/, 'el diagnóstico sigue proponiendo un node --test suelto');
 });
 
 // 🔴 Falla con: las suites con la casa de quien arranca la sesión. Lo que escriben en la carpeta del estado (los
@@ -278,6 +283,75 @@ test('arnes', () => { fs.writeFileSync(${JSON.stringify(visto)}, process.env.TYC
   r = correr(c, [f], { TYCON_GUIDES_DIR: path.join(c.base, 'otro-arnes') });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(fs.readFileSync(visto, 'utf8'), path.join(c.base, 'otro-arnes'));
+});
+
+// 🔴 Falla con: las suites con el PATH de la consola. En la casa vacía no está el Node propio del arnés; una prueba que
+// lanza `node` a secas tomaba el de la consola, y con uno viejo el piso de Node frenaba: «el arnés necesita Node 20 o
+// más». La actualización daba «FALLÓ» y volvía a la versión anterior con el arnés sano (26/12).
+/** Una carpeta con un `node` de mentira que contesta como el piso de Node con un Node viejo. */
+function nodeViejo(c) {
+  const bin = path.join(c.base, 'node-viejo');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'node'), '#!/bin/sh\necho "Node 18.20.6: el arnés necesita Node 20 o más; corré x" >&2\nexit 1\n', { mode: 0o755 });
+  return bin;
+}
+const PATH_SEP = process.platform === 'win32' ? ';' : ':';
+const SIN_NODE_DE_MENTIRA = process.platform === 'win32' && 'en Windows un `node` sin .exe no se lanza: la regla se prueba con nodeDelProgramaPrimero';
+
+test('QuickSuite_NodeViejoEnLaConsola_LaSuiteUsaElDelPrograma — un `node` a secas dentro de la suite es el del lanzador', { skip: SIN_NODE_DE_MENTIRA }, () => {
+  const c = armar();
+  const visto = path.join(c.base, 'node-visto.txt');
+  const f = path.join(c.watch, 'tests', 'node-suelto.test.js');
+  fs.writeFileSync(f, `'use strict';
+const fs = require('fs');
+const { execFileSync } = require('child_process');
+const { test } = require('node:test');
+test('node suelto', () => { fs.writeFileSync(${JSON.stringify(visto)}, execFileSync('node', ['-e', 'process.stdout.write(process.version)'], { encoding: 'utf8' })); });
+`);
+  const r = correr(c, [f], { PATH: `${nodeViejo(c)}${PATH_SEP}${process.env.PATH}` });
+  assert.strictEqual(r.status, 0, `con un Node viejo primero en la consola, la suite salió roja: ${r.stdout}${r.stderr}`);
+  assert.strictEqual(fs.readFileSync(visto, 'utf8'), process.version, 'el `node` de adentro no es el del lanzador');
+});
+
+test('QuickSuite_NodeViejoEnLaConsola_UnaRotaDeVerdadSigueRoja — el Node del programa no tapa una suite rota', { skip: SIN_NODE_DE_MENTIRA }, () => {
+  const c = armar();
+  const f = suite(c, 'rota', { falla: true });
+  const r = correr(c, [f], { PATH: `${nodeViejo(c)}${PATH_SEP}${process.env.PATH}` });
+  assert.strictEqual(r.status, 1, 'una suite rota salió verde: la actualización instalaría una versión rota');
+  assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite-ok')), 'una roja quedó sellada como probada');
+});
+
+test('QuickSuite_Roja_DiceQueSuiteYQuePrueba — la salida y el registro nombran la suite y la prueba roja', () => {
+  const c = armar();
+  const f = suite(c, 'roja', { falla: true });
+  const r = correr(c, [f]);
+  assert.strictEqual(r.status, 1);
+  const renglon = (r.stdout || '').split('\n').find((l) => l.startsWith('rojas: ')) || '';
+  assert.match(renglon, /roja\.test\.js \(roja\)/, `la salida no dice qué prueba salió roja: ${r.stdout}`);
+  assert.match(fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8'), /roja\.test\.js \(roja\): roja/, 'el registro no dice qué prueba salió roja');
+  const verde = armar();
+  const v = correr(verde, [suite(verde, 'verde')]);
+  assert.strictEqual(v.status, 0);
+  assert.doesNotMatch(v.stdout || '', /rojas: /, 'con todo verde no dice nada');
+});
+
+test('QuickSuite_RojaPorElPisoDeNode_DiceLaCausa — si la frenó el piso de Node, el renglón lo dice', () => {
+  const { lectorDeSalida, resumenDeRoja } = require(RUNNER);
+  const l = lectorDeSalida();
+  l.leer('TAP version 13\n# Subtest: a\n    not ok 1 - doctor con la casa vacía\n      ---\n      stderr: |-\n        Node 18.20.6: el arnés necesita Node 20 o más; corré `bash x`\n');
+  l.leer('not ok 1 - doctor con la casa vacía\nnot ok 2 - otra\nnot ok 3 - otra más\nnot ok 4 - la cuarta no entra');
+  l.fin();
+  assert.strictEqual(resumenDeRoja('a.test.js', l), 'a.test.js (doctor con la casa vacía; otra; otra más) — Node 18.20.6: el arnés necesita Node 20 o más');
+});
+
+test('QuickSuite_NodeDelProgramaPrimero_EnMacYEnWindows — primero, una sola vez y una sola variable', () => {
+  const { nodeDelProgramaPrimero } = require(RUNNER);
+  const mac = nodeDelProgramaPrimero({ PATH: '/viejo/bin:/casa/.tycon/node/current/bin:/usr/bin' }, { execPath: '/casa/.tycon/node/current/bin/node', plataforma: 'darwin' });
+  assert.deepStrictEqual(mac, { PATH: '/casa/.tycon/node/current/bin:/viejo/bin:/usr/bin' });
+  // en Windows el PATH no distingue mayúsculas: una copia del ambiente puede traer `Path` y `PATH`, y gana una sola
+  const win = nodeDelProgramaPrimero({ Path: 'C:\\viejo;C:\\Users\\x\\.tycon\\node\\CURRENT;C:\\Windows', PATH: 'C:\\otro' }, { execPath: 'C:\\Users\\x\\.tycon\\node\\current\\node.exe', plataforma: 'win32' });
+  assert.deepStrictEqual(win, { Path: 'C:\\Users\\x\\.tycon\\node\\current;C:\\viejo;C:\\Windows' });
+  assert.deepStrictEqual(nodeDelProgramaPrimero({}, { execPath: '/n/bin/node', plataforma: 'linux' }), { PATH: '/n/bin' });
 });
 
 // ── La carpeta temporal y el entorno de cada suite ──

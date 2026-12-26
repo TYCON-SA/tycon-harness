@@ -20,7 +20,10 @@
  * arranque; con cinco sesiones abriendo juntas, treinta procesos.
  *
  * Uso: node quick-suite-run.js --state-dir <carpeta> --watch <carpeta> [--watch <carpeta>…] <suite.test.js>…
- * Sale 0 (verde, ya probada o la corre otra sesión), 1 (roja o cortada) o 2 (mal llamado).
+ * Las suites corren con el Node de este programa primero en el PATH: una prueba que lanza `node` a secas usa ése, no el
+ * de la consola (en la casa vacía, uno viejo no encontraría el Node del arnés).
+ * Sale 0 (verde, ya probada o la corre otra sesión), 1 (roja o cortada) o 2 (mal llamado). Con alguna roja, imprime un
+ * renglón «rojas: <suite> (<pruebas rojas>) · …»; si no corrió, «no corrió: <por qué>».
  * `TYCON_QUICK_SUITE_CORES` existe sólo para las pruebas: hace de cuenta que la máquina tiene esos núcleos.
  */
 
@@ -199,18 +202,75 @@ function ambienteBase() {
   // (lib/harness-path.js); sin él, el freno de escrituras de consola no tiene el lector común de comandos y tira al
   // cargar. Este guion es parte de un arnés: se les dice ese. Una variable que ya trae quien lo lanza no se pisa
   if (!env.TYCON_GUIDES_DIR && !env.TCG) env.TYCON_GUIDES_DIR = path.resolve(__dirname, '..', '..');
+  return nodeDelProgramaPrimero(env);
+}
+
+/**
+ * El Node de este programa primero en el PATH de las suites. En la casa vacía no está el Node propio del arnés
+ * (`<casa>/node/current`): una prueba que lanza `node` a secas tomaba el de la consola, y con uno viejo el piso de Node
+ * (node-floor.js) no encontraba a quién pedirle el suyo y la suite salía roja con el arnés sano.
+ * En Windows el PATH se llama `Path` y no distingue mayúsculas: se deja una sola variable.
+ */
+function nodeDelProgramaPrimero(env, { execPath = process.execPath, plataforma = process.platform } = {}) {
+  const win = plataforma === 'win32';
+  const sep = win ? ';' : ':';
+  const dir = (win ? path.win32 : path.posix).dirname(execPath);
+  const claves = Object.keys(env).filter((k) => (win ? k.toUpperCase() === 'PATH' : k === 'PATH'));
+  const clave = claves[0] || 'PATH';
+  const igual = (d) => (win ? d.toLowerCase() === dir.toLowerCase() : d === dir);
+  const resto = String(env[clave] || '').split(sep).filter((d) => d && !igual(d));
+  for (const k of claves) delete env[k];
+  env[clave] = [dir, ...resto].join(sep);
   return env;
+}
+
+// Lo que se guarda de la salida de una suite: los nombres de sus pruebas rojas y el renglón del piso de Node.
+const ROJAS_MAX = 3;
+const PISO_DE_NODE = /Node \d+\.\d+\.\d+: el arnés necesita Node \d+ o más/;
+/** Lee la salida de una suite renglón por renglón, sin guardarla entera: `{ leer(chunk), rojas, piso }`. */
+function lectorDeSalida() {
+  const o = { rojas: [], piso: null };
+  let resto = '';
+  const renglon = (l) => {
+    const m = /^\s*not ok \d+ - (.+)$/.exec(l);
+    if (m && o.rojas.length < ROJAS_MAX && !o.rojas.includes(m[1].trim())) o.rojas.push(m[1].trim());
+    const p = !o.piso && PISO_DE_NODE.exec(l);
+    if (p) o.piso = p[0];
+  };
+  o.leer = (chunk) => {
+    const partes = (resto + chunk).split('\n');
+    resto = partes.pop();
+    // un renglón sin fin que crece sin parar no se guarda entero
+    if (resto.length > 64 * 1024) resto = resto.slice(-1024);
+    for (const l of partes) renglon(l);
+  };
+  o.fin = () => { if (resto) renglon(resto); resto = ''; };
+  return o;
+}
+/** Una suite roja en un renglón: su ruta, sus pruebas rojas y, si la frenó el piso de Node, ese renglón. */
+function resumenDeRoja(ruta, lector) {
+  const pruebas = lector.rojas.length ? ` (${lector.rojas.join('; ')})` : '';
+  return `${ruta}${pruebas}${lector.piso ? ` — ${lector.piso}` : ''}`;
 }
 
 /**
  * Corre UNA suite: `node --test <archivo>` en su propio grupo de procesos, con su carpeta temporal propia y su tope.
  * Devuelve 0 o 1 y deja escrito en el registro lo que la hizo roja: su tope, o lo que dejó en su carpeta temporal.
  */
-function runOne(file, ruta, { env, tope, base, stateDir }) {
+function runOne(file, ruta, { env, tope, base, stateDir, rojas }) {
   return new Promise((resolve) => {
     const carpeta = LAB.carpetaDeSuite(tmps, path.basename(file));
-    if (carpeta.problem) { logLine(stateDir, `${ruta} no corrió: ${carpeta.problem}`); resolve(1); return; }
-    const child = spawn(process.execPath, ['--test', file], { windowsHide: true, stdio: 'ignore', detached: !WIN, env: LAB.entornoDeSuite(env, carpeta.dir) });
+    if (carpeta.problem) { logLine(stateDir, `${ruta} no corrió: ${carpeta.problem}`); rojas.push(`${ruta} (no corrió)`); resolve(1); return; }
+    // la salida en TAP se lee al pasar, para decir qué prueba salió roja; no se guarda entera
+    const child = spawn(process.execPath, ['--test', '--test-reporter=tap', file], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], detached: !WIN, env: LAB.entornoDeSuite(env, carpeta.dir) });
+    const lector = lectorDeSalida();
+    for (const s of [child.stdout, child.stderr]) if (s) { s.setEncoding('utf8'); s.on('data', lector.leer); s.on('error', () => { /* la salida no decide el veredicto */ }); }
+    const roja = (motivo) => {
+      lector.fin();
+      const r = resumenDeRoja(ruta, lector);
+      rojas.push(motivo ? `${r} — ${motivo}` : r);
+      if (!motivo) logLine(stateDir, `${r}: roja`);
+    };
     const v = { pid: child.pid };
     if (child.pid) vivas.add(v);
     let cortada = false;
@@ -240,15 +300,18 @@ function runOne(file, ruta, { env, tope, base, stateDir }) {
       if (j.noBorrada) logLine(stateDir, `no pude borrar la carpeta temporal de ${ruta} (${carpeta.dir}): ${j.noBorrada}`);
       if (cortada) {
         logLine(stateDir, `${ruta} cortada por el tope de ${duracion(tope.ms)} (${tope.por})${j.dejo ? `: dejó ${j.dejo} entradas, no se juzgan` : ''}`);
+        roja(`cortada por el tope de ${duracion(tope.ms)}`);
         resolve(1);
         return;
       }
       if (j.pideSalir) logLine(stateDir, `${ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json`);
       if (j.rojo) {
         logLine(stateDir, `${ruta} ${LAB.detalleDeLoQueDejo(j)}`);
+        roja('dejó archivos en su carpeta temporal');
         resolve(1);
         return;
       }
+      if (code !== 0) roja();
       resolve(code === 0 ? 0 : 1);
     };
     child.on('error', () => fin(1));
@@ -272,15 +335,18 @@ async function runSuites(files, { stateDir, watch }) {
   if (leida.problem) logLine(stateDir, `la línea de base de lo que dejan las suites no se deja leer: ${leida.problem}`);
   const cola = files.slice();
   let rc = 0;
+  const rojas = [];
   const trabajador = async () => {
     while (cola.length) {
       const file = cola.shift();
       const ruta = rutaDeSuite(file, watch);
-      rc = (await runOne(file, ruta, { env, tope: topeDe(ruta), base: leida.suites, stateDir })) || rc;
+      rc = (await runOne(file, ruta, { env, tope: topeDe(ruta), base: leida.suites, stateDir, rojas })) || rc;
     }
   };
   await Promise.all(Array.from({ length: Math.min(cap(), files.length) }, trabajador));
   cortarTodo();
+  // lo que el instalador muestra en el aviso: qué suite y qué prueba salieron rojas, en un renglón
+  if (rojas.length) process.stdout.write(`rojas: ${rojas.join(' · ')}\n`);
   return rc;
 }
 
@@ -317,10 +383,12 @@ async function main() {
   try { done = fs.readFileSync(path.join(o.stateDir, STAMP), 'utf8').trim(); } catch (_) { /* nunca salió verde */ }
   if (done === print) return 0;
   const holder = takeLock(o.stateDir);
-  if (holder) { logLine(o.stateDir, `otra sesión (pid ${holder}) está corriendo la suite rápida: este arranque no la corre`); return 0; }
+  // por qué no corrió también va a la salida: quien la corre a mano para ver una falla se entera
+  if (holder) { logLine(o.stateDir, `otra sesión (pid ${holder}) está corriendo la suite rápida: este arranque no la corre`); process.stdout.write(`no corrió: otra sesión (pid ${holder}) la está corriendo\n`); return 0; }
   const turno = pedirTurno(o.stateDir);
   if (!turno.ok) {
     logLine(o.stateDir, `${turno.message}: este arranque no corre la suite rápida; la corre el siguiente`);
+    process.stdout.write(`no corrió: ${turno.message}\n`);
     releaseLock(o.stateDir);
     return 0;
   }
@@ -342,4 +410,4 @@ async function main() {
 
 if (require.main === module) main().then((rc) => process.exit(rc), (e) => { process.stderr.write(`quick-suite-run: ${e.message}\n`); process.exit(1); });
 
-module.exports = { fingerprint, cap, rutaDeSuite, takeLock };
+module.exports = { fingerprint, cap, rutaDeSuite, takeLock, nodeDelProgramaPrimero, lectorDeSalida, resumenDeRoja };
