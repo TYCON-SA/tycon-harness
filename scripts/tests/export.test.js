@@ -7,7 +7,8 @@
  * pedido de su token (github-app-token.js) y los frenos de nombres. Lo que no se puede perder:
  *   · que el contenido de muchos objetos se lea entero, por tandas, sin dar por leído un objeto que no está;
  *   · que el nombre del repo público y sus excepciones se lean de un solo lugar, y que lo roto tire en vez de seguir;
- *   · que corrido a mano salga 2 sin hacer nada.
+ *   · que corrido a mano salga 2 sin hacer nada;
+ *   · que una máquina con una versión de antes, que lo carga al actualizarse, siga usando su propia clasificación.
  */
 
 const test = require('node:test');
@@ -15,6 +16,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const Module = require('module');
 const { spawnSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
@@ -91,6 +93,24 @@ test('Export_ReadObjects_InBatchesUnderTheCap', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// 🔴 Falla con: que export.js vuelva a ofrecer `whatShips` y use una función que el programa de antes no trae.
+test('Exporter_LoadedByAnOlderInstalledProgram_WithoutSpawnGit_LeavesTheClassifyingToIt', () => {
+  // Una máquina con una versión anterior a la 2026.12.23.36 y la capa interna registrada, al actualizarse, carga el
+  // export.js de la versión nueva con SU clean-git-env.js, que todavía no trae spawnGit. Si este archivo le ofrece
+  // `whatShips`, lo llama y el cambio se corta con «spawnGit is not a function»; si no se lo ofrece, usa el suyo.
+  const deHoy = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+  const deAntes = Object.fromEntries(['sinGitDelPadre', 'DEL_PADRE', 'idiomaFijo', 'IDIOMA_DE_GIT', 'conConfigDeGit', 'gitCoreLast', 'objetosDeVerdad', 'useRealObjects']
+    .map((n) => [n, deHoy[n]]));
+  const m = new Module(EXPORTAR, module);
+  m.filename = EXPORTAR;
+  m.paths = Module._nodeModulePaths(path.dirname(EXPORTAR));
+  m.require = (id) => (path.posix.basename(id) === 'clean-git-env.js' ? deAntes : Module.prototype.require.call(m, id));
+  m._compile(fs.readFileSync(EXPORTAR, 'utf8'), EXPORTAR);
+  // el control de la prueba: cargado así, le falta la función, como en la máquina de antes
+  assert.throws(() => m.exports.salidaGit(RAIZ, ['version']), /spawnGit is not a function/);
+  assert.strictEqual(typeof m.exports.whatShips, 'undefined', 'el programa de antes usaría esta clasificación y la máquina no se actualizaría');
 });
 
 test('T36 Exporter_ReadersOnly — corrido a mano sale 2 sin hacer nada; quedan sólo los lectores', () => {
