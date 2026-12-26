@@ -72,6 +72,21 @@ const readLock = (m) => { try { return JSON.parse(fs.readFileSync(lockOf(m), 'ut
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Reemplaza `archivo` de una vez: escribe un temporal al lado y lo renombra encima. En Windows el renombre falla (EPERM,
+// EACCES o EBUSY) si en ese momento otro proceso tiene abierto el archivo de destino, como el servidor cuando lee el
+// tablero: es pasajero, así que se reintenta un rato corto (hasta 2 s, de a 20 ms) antes de dar la falla por real
+const OCUPADO = new Set(['EPERM', 'EACCES', 'EBUSY']);
+function reemplazar(archivo, texto) {
+  const tmp = `${archivo}.tmp`;
+  fs.writeFileSync(tmp, texto);
+  for (let intento = 1; ; intento++) {
+    try { fs.renameSync(tmp, archivo); return; } catch (e) {
+      if (!OCUPADO.has(e.code) || intento >= 100) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
 function openSync(m, more) {
   const r = spawnSync('node', [OFFICE, '--open'], { input: '', env: envOf(m.home, more), encoding: 'utf8', timeout: 20000 });
   const lock = readLock(m);
@@ -328,7 +343,7 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
   };
   // la relectura escribe el tablero entero de una vez (archivo aparte y renombre): a medio escribir, el servidor lo vería
   // vacío o roto y eso sería una novedad, no una relectura
-  const reescribir = () => { fs.writeFileSync(`${board}.tmp`, fs.readFileSync(board)); fs.renameSync(`${board}.tmp`, board); };
+  const reescribir = () => reemplazar(board, fs.readFileSync(board));
   const mirar = async (ms, conRelecturas) => {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
@@ -375,7 +390,7 @@ test('A336 Server_LecturasDesparejas_LosEnviosRespetanElIntervalo: con una lectu
   fs.mkdirSync(coordination, { recursive: true });
   const board = path.join(coordination, 'tablero.json');
   fs.writeFileSync(board, JSON.stringify({ pendientes: [] }));
-  const reescribir = () => { fs.writeFileSync(`${board}.tmp`, fs.readFileSync(board)); fs.renameSync(`${board}.tmp`, board); };
+  const reescribir = () => reemplazar(board, fs.readFileSync(board));
   const t0 = Date.now();
   // cada 300 ms, más que la espera del servidor antes de leer (DEBOUNCE_MS, 250), que cada cambio reinicia: a 250 la lectura
   // salía sólo cuando una reescritura llegaba tarde, y con la máquina cargada se postergaba (A461, como la T7c)
@@ -429,7 +444,7 @@ test('T7 Events_BurstOfChanges_OneSnapshot @story-8.301 @ac-7: cinco cambios jun
     const board = path.join(coordination, 'tablero.json');
     // se escribe como board.js: a un temporal, que el servidor no mira, y un renombre. Escrito en el lugar, una lectura
     // que cae entre el vaciado y la escritura ve el tablero vacío y manda una foto de más
-    const escribir = (texto) => { fs.writeFileSync(`${board}.tmp`, texto); fs.renameSync(`${board}.tmp`, board); };
+    const escribir = (texto) => reemplazar(board, texto);
     // el tablero existe antes de la ráfaga: el aviso de la carpeta nueva no cae en medio de ella
     let desde = p.fotos.length;
     escribir(fila('antes'));
@@ -894,8 +909,7 @@ test('Watch_ReplacedByRename_KeepsWatching @DEF-2.81-B-vigilancia-muda', async (
   const llega = async () => { await until(() => n > 0, PLAZO); return n; };
   try {
     await sleep(150);
-    fs.writeFileSync(`${file}.tmp`, 'b\n');
-    fs.renameSync(`${file}.tmp`, file);
+    reemplazar(file, 'b\n');
     assert.ok(await llega() > 0, 'el reemplazo mismo se ve');
     await sleep(300);
     n = 0;
@@ -1841,8 +1855,7 @@ test('OfficeServer_AvisosDeCarpetaEstables @T-1456: lejos de la CI los cambios d
     assert.strictEqual(await dice('rename nuevo.json'), true, '(a) un archivo nuevo');
     fs.writeFileSync(path.join(sub, 'estaba.json'), '{"otra":"cosa"}');
     assert.strictEqual(await dice('change estaba.json'), true, '(b) uno que cambia en el lugar');
-    fs.writeFileSync(path.join(sub, 'estaba.json.tmp'), '{"otra":"cosa"}');
-    fs.renameSync(path.join(sub, 'estaba.json.tmp'), path.join(sub, 'estaba.json'));
+    reemplazar(path.join(sub, 'estaba.json'), '{"otra":"cosa"}');
     assert.strictEqual(await dice('rename estaba.json'), true, '(c) uno reemplazado por renombre, aunque diga lo mismo');
     fs.rmSync(path.join(sub, 'nuevo.json'));
     assert.strictEqual(await dice('rename nuevo.json'), true, '(c) uno que se borra');

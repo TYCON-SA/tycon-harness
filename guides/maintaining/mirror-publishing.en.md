@@ -2,42 +2,34 @@
 
 In Spanish: [mirror-publishing.md](mirror-publishing.md).
 
-> Script: `scripts/publishing/export.js`. Tests: `scripts/tests/export.test.js` (fake repos and configurations).
+> What is published: `scripts/publishing/allowlist.json` and the fixed exclusions of
+> `scripts/ci/check-publishable-tree.js`. Tests: `scripts/tests/check-publishable-tree.test.js`.
 
 ## What it is and what it is not
 
 The public repo is the harness's source: what is written there is what goes out. Until the cut to GitHub the harness
 was published with a **mirror**: the internal repos were the source, and on each publication the exporter built a
-public copy. That copy is no longer built: asking the exporter for it (`--output`) exits 2 saying so.
+public copy. That copy is no longer built.
 
-The exporter stayed as a **control**. `--explain` classifies the first level of each source, and the classification
-(`whatShips`) is used as a library by the new-names brake, the internal-history control, the maintenance repo's split
-and the installer. It publishes nothing, it has no remote and it calls no service. What is already published is
-reviewed by `verify` (§«Publishing»), and what is pushed is looked at by the brake before publishing (§«The brake
-before publishing»).
+What is published is said by the allowlist (§«What goes in») and the fixed exclusions (§«Fixed exclusions»). They are
+read by the publishable-tree control (`scripts/ci/check-publishable-tree.js`) and the internal-history control. Of
+`scripts/publishing/export.js` remain the readers shared by the daily verification, the request for its token and the
+names brakes; run by hand it exits 2 doing nothing. What is already published is reviewed by `verify` (§«Publishing»),
+and what is pushed is looked at by the brake before publishing (§«The brake before publishing»).
 
-The two internal repos of before —the harness and `agent-skills`— are a single one today, and the classification still
+The two internal repos of before —the harness and `agent-skills`— are a single one today, and the allowlist still
 reads it as two sources split by path: `agents/**`, `skills/**`, `packs/**` and `.tycon/post-commit-ignore` belong to
 `agent-skills`, and everything else to `arnes`. Where this guide says «Repo», it is the source.
 
 ## How it is run
 
 ```bash
-# the first level of each source classified, the fixed exclusions and the transformations (writes nothing)
-node scripts/publishing/export.js --explain [--json] [--harness <ref>] [--agent-skills <ref>]
+# what the index publishes: what would break the verification of a downloaded version (writes nothing)
+node scripts/ci/check-publishable-tree.js [--staged] [--repo <dir>]
 ```
 
-- Both refs are `origin/main` by default. The repos are located as in the rest of the harness: `TYCON_GUIDES_DIR`
-  (or the clone where the script lives) and `TYCON_SKILLS_DIR` (or `~/.claude/agent-skills`). If the harness's commit
-  is from the single repo, both sources come from that commit and the other clone is not looked for.
-- The configuration is the one in `scripts/publishing/`: `allowlist.json` (public), `replacements.json` and
-  `denylist.json` (**private**). The tests pass others with `--allowlist`, `--replacements` and `--denied`. The
-  private ones do not travel: a clone of the public repo does not have them, and `--explain` exits 2 until they are
-  passed with `--denied` and `--replacements` (on the maintainer's machine, the ones in the team repo's clone).
-- **Exit**: `0` classified; an unclassified entry or a fixed exclusion that no longer covers any file come out marked
-  with 🛑 · `2` it could not classify (a broken configuration, a ref that is not a commit, a repo that is not there) or
-  it was asked for a copy. «I could not look» is never «clean».
-- An empty value (`--harness ""`) is an error, not «the default».
+- **Exit**: `0` no findings · `1` at least one, with its path and its reason · `2` it could not look (no git or an
+  unreadable allowlist). «I could not look» is never «clean».
 
 ## What goes in: the allowlist
 
@@ -45,11 +37,8 @@ node scripts/publishing/export.js --explain [--json] [--harness <ref>] [--agent-
 with its reason in `reason`; `until` = the story that brings it). The globs are the detector's: `**` crosses folders, `*` and `?` do not. What no
 «in» covers does not go out: it is an allowlist.
 
-So that nothing stays out or in silently, **every first-level entry of each repo has to be
-classified**: an «in» of some package takes it, or an «out» or a fixed exclusion covers it whole. A new file or
-folder at the root makes it exit 2 until someone decides. `--explain` prints the live table; the
-test `scripts/tests/publishing-guide-tables.test.js` compares this one (in the Spanish guide) with its output, so it does not get outdated silently.
-In «Decision», the first word is the rule that governs the entry, and the globs inside are what goes in or
+Each first-level entry of each repo is taken by an «in» of some package, or an «out» or a fixed exclusion covers it
+whole. In «Decision», the first word is the rule that governs the entry, and the globs inside are what goes in or
 stays out within it:
 
 | Repo | Entry | Decision |
@@ -92,18 +81,9 @@ agent-skills does not version them (§«The third-party skills»).
 
 ## Fixed exclusions
 
-They live in the code (`EXCLUIDOS_SIEMPRE`, always excluded), per repo and with their reason, and **they never go out, whatever «in» covers**: a
-`**` or a `scripts/**` is not an error, they are filtered and counted (`excluidosFijos`). Two rules protect them:
-
-- An «in» entry that **names** a fixed exclusion (the team profile, `tasks/x/**`) is an error of the list.
-- A fixed exclusion that falls under an «in» glob in use **has to match some file** of the commit. If not,
-  it exits 2 with «exclusión fija sin archivo: … — ¿se renombró?» (fixed exclusion without a file: … — was it renamed?): that way a rename does not publish
-  silently what used to stay out. The «class» ones (what is private to publishing in agent-skills, which today has
-  none; the renames map, which the retirement deletes; and the old-name ones) do not ask for a file. The same holds for each «out» of the list and each «out» of the private list (still written afuera there) that falls under an «in» glob:
-  without a file, «afuera sin archivo: … — ¿se renombró?».
-- A glob with `**` stuck to a name (`scripts/**.json`) is a 2: the detector reads it as «anything, crossing
-  folders» and the count of which exclusion falls under which «in» does not, so they would say different things. It is written
-  `scripts/**/*.json`. Absolute paths and `..` segments are not accepted either.
+They live in the code (`ALWAYS_EXCLUDED`, in `scripts/ci/check-publishable-tree.js`), per repo and with their reason,
+and **they are never published, whatever «in» covers**: a `**` or a `scripts/**` is not an error. The «class» ones do
+not ask for a file.
 
 | Repo | Never goes out | Why |
 |---|---|---|
@@ -118,34 +98,14 @@ They live in the code (`EXCLUIDOS_SIEMPRE`, always excluded), per repo and with 
 | arnes | `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ («class»: the retirement deletes it) | the map of renames to English: the old names do not travel |
 | agent-skills | `skills/projects/` _(del repo del equipo; no está en esta copia)_ `skills/infrastructure/` _(del repo del equipo; no está en esta copia)_ | skills of clients' projects and of the company's infrastructure |
 | agent-skills | `**/denylist*.json` `**/replacements*.json` («class»: agent-skills has none today) | what is private to publishing, in case it ever shows up |
-| both | the private publishing files with their old name («class») | the exporter builds them in each run from the renames map, so this table does not list them: naming them would be writing the old paths in a guide that travels |
-
-## Named transformations
-
-The classification does not only say which files go out: it also says with what content. What describes something
-that does not travel is adapted by deterministic, named transformations; the full list, with what each one does, is
-printed by `--explain`. The ones that weigh most in what the names brake and the internal-history control look at:
-
-| Transformation | What it does |
-|---|---|
-| `revisores-de-paquete` | A pack's reviewer goes out whole or does not go out: no surface of a reviewer that a `packs/*/pack.json` declares goes in the core (its `.md`, its Codex translations, its bench case). |
-| `manifiesto-codex` · `linea-base-banco` · `catalogo-de-reglas` | The files that mix reviewers lose the entry or the section of the ones that do not go out. |
-| `suites-json` · `suite-parts-json` · `suites-y-casos-fuera` | The entry in `suites.json` (and the one in `suite-parts.json`) of every suite that does not travel goes with it; the ones declared in `suitesOutside` or `casesOutside` go out together with their entry. |
-| `vaciar` · `sinteticos` · `public-texts` | A key declared in `empty` is left empty; a file declared in `synthetic` is its synthetic; an exact text in `publicTexts` becomes its public version. |
-| `internal-blocks` | The text of the internal blocks of the `.md` files goes out. |
-
-The JSON files are edited in place, without re-serializing them: the one-line arrays and the indentation stay as they
-were.
+| both | the private publishing files with their old name («class») | they come from the renames map, so this table does not list them: naming them would be writing the old paths in a guide that travels |
 
 ## The replacements
 
 `replacements.json` (private) has one pair per real one: its category (the one in `denylist.json`), its **forms**
 —each spelling with its own anonymous one and the same case, `AcmeCorp`→`ClienteA`, `ACME`→`CLIENTEA`,
 `acmecorp`→`clientea`— and, optionally, `anonimoProsa` («Cliente A»), for the `.md` files. When the exporter built the
-copy, the table covered what escaped. Today the names brake reads it: it shows next to each finding what it would
-cover it with (§«The core without names») and it requires a pair for each term of the list. An invalid table (two real
-ones with the same anonymous one, a brand as a loose word, an invented category, a form without an anonymous one) is
-an «I could not look», and it stops. The detector looks at the same variants the table reaches —another case, inside
+copy, the table covered what escaped. The table lives in the team repo and does not travel. The detector looks at the same variants the table reaches —another case, inside
 an identifier, a client of several parts written apart—, with the same functions of `detector.js`.
 
 ### The real table
@@ -168,7 +128,7 @@ client, the compound before the short (`AcmeBackend` before `Acme`, `ACME Portal
 | Internal servers | a host of a reserved domain (`.example`) | the servers are internal; the product's public website goes out as is. With a reserved domain the table of routes of the BZURL rule (bizuit pack) still reads the same |
 | A client whose name, in lowercase, is inside a common word | it distinguishes case in the detector | in lowercase it fired inside that word; the table covers the lowercase form |
 | `database.windows.net`, `azurewebsites.net` | they are no longer terms: they are patterns that find the **whole host** | the suffix is public infrastructure; what names someone is the host, and that way an exception can tell a fake host from a real one |
-| The clients | each `cliente` (client) term of the deny list with its pair; if one is missing, the exporter exits 2 naming it by its position | the list of clients is a single one: the `cliente` terms of `denylist.json`, which are also the names that are struck out before sending to a model. A second list, in another guide, got out of step: measured, seven of its names were neither in the deny list nor in the table |
+| The clients | each `cliente` (client) term of the deny list with its pair | the list of clients is a single one: the `cliente` terms of `denylist.json`, which are also the names that are struck out before sending to a model. A second list, in another guide, got out of step: measured, seven of its names were neither in the deny list nor in the table |
 | A client's abbreviations and projects | with their own pair, like the client: the prefix of tables and forms, the name of a project | they appear as a prefix (`X_Tabla`) or alone, and no general rule derives them from the client's name |
 
 The table is private: in what is published no correspondence between an invented one and its real one remains.
@@ -200,7 +160,7 @@ service identity with which Azure Pipelines signs the nightly commits.
 ## The controls
 
 The controls that looked at the built copy —the links, the README's paths, the attributions, the compilation— no
-longer run: there is no copy. What remains is the ones the classification shares with the names brake:
+longer run: there is no copy. What remains, in the names brake:
 
 - **Glued names**: the word boundary lets `<Term>Project` through, and since the detector uses the same boundary, a
   glued name would pass both. The terms with `palabra: true` are searched as the prefix of an identifier and, the ones
@@ -208,8 +168,6 @@ longer run: there is no copy. What remains is the ones the classification shares
   (the functional name of a site that carries a repo's name glued to it) is declared in `permitidos` with its file and
   the whole identifier; with the exception of another file, or with another identifier in the same one, it keeps
   stopping. In a path there is no exception.
-- **The harness's list of clients**: they are the `cliente` terms of the deny list, and each one needs its pair in the
-  table.
 
 ## The papers
 
@@ -264,11 +222,9 @@ How it counts: per file, per form and per what identifies it (the story's number
 batch's code), what comes after against what came before. It searches per paragraph: a form split by the line break is seen the same.
 Touching up a paragraph that already brought a form, renaming a guide or moving it leaving a stub does not stop; what arrives from
 a file that was not prose or was not published does; in a merge what any of the branches brought is not new; and a
-file that starts being published is looked at whole. If the commit touches what decides what is published —the allowlist, the
-table, a package's manifest, the exporter— all the prose files are looked at, not only the touched ones. In the team
-repo «is published» is said by the exporter and the text is read as it goes out (without the internal blocks; a paper, with the
-path of its target; and also what a package leaves pending for the copy that joins the packages); in the public
-repo, everything versioned.
+file that starts being published is looked at whole. If the commit touches what decides what is published —the allowlist
+or a package's manifest— all the prose files are looked at, not only the touched ones. In the public repo everything
+versioned is published.
 
 What already belongs to the public repo is not internal history: a pull request or a commit of that repo lead somewhere from
 outside, and the subject with which GitHub merges («Merge pull request #N from …») has the shape of a pull request number from
@@ -406,18 +362,15 @@ and over the stack pack's example plugin. It also measures what happens without 
 uninstalling leaves the machine as it was. It does not bring Claude Code: the test fulfills its role.
 
 ```bash
-TYCON_CLEAN_MACHINE=1 bash scripts/tests/clean-machine.test.sh   # internal mode: it exports both copies of the working tree
-bash scripts/ci/public-ci.sh --clean-machine                     # public mode: on that repo, like the public CI
+bash scripts/ci/public-ci.sh --clean-machine                     # on this repo, like the public CI
+TYCON_CLEAN_MACHINE=1 TYCON_CLEAN_MACHINE_SOURCE=<root of the public repo> bash scripts/tests/clean-machine.test.sh   # the test alone
 ```
-
-The internal mode, which built both copies with the exporter, is no longer used: the exporter does not build copies. The public mode is the one that measures.
 
 - **When it measures**: in the nightly, in the public CI and when it is asked for with `TYCON_CLEAN_MACHINE=1`. On a
   dev's machine and in each change's control it runs only what does not use Docker and exits NO MEDIDO (not measured) with its reason (exit 0): nobody
   builds images without asking for it. Asked for and without Docker, it exits 1 saying why. Never green without having measured.
 - **It never hangs**: each step runs under a cap and there is a total budget; the one that goes over comes out red with its name.
-- **The copy goes into the image in a layer, never mounted**, and the private replacements listing stays outside what
-  Docker sees.
+- **The copy goes into the image in a layer, never mounted**.
 - In `suites.json` it asks for `["docker", "red"]` (network) and runs alone (`exclusive`).
 
 What it measures case by case, the variables and the caps: the test's header. Its card, with the measured
@@ -461,10 +414,9 @@ forbid «quick review». Each pattern of the list declares the samples it has to
 **The brake** (`scripts/publishing/new-names.js`, in the pre-commit): a commit that puts a name of a client, a person,
 a server or a machine into a file that is published **is not created**. It looks at the net, not the added: per file,
 a category and text that appears more times after than before (in a merge, more than in any of the parents), so
-touching up, moving or renaming what already had the name does not stop. It looks at what is published as it is
-published (the exporter's classification, `whatShips`), the names glued to an identifier and the path of a new file,
-and it reads the index git passes to the hook. It also stops a term of `denylist.json` without its pair in
-`replacements.json`, a new unclassified top-level folder and the names ceiling going up without a new term.
+touching up, moving or renaming what already had the name does not stop. Everything touched counts as going out as it
+is; it also looks at the names glued to an identifier and the path of a new file, and it reads the index git passes to
+the hook.
 
 **How to get out**, in the order the message says it: (a) a neutral name, or a generic subject («a client», «an
 internal server»); the message shows next to each finding what the table would cover it with if it stayed, but that
@@ -473,8 +425,7 @@ team's incident log); (c) only if a person decides it and in a separate commit, 
 exact-value exception in `permitidos`. An exception that travels in the same commit as the name that needs it stops
 all the same.
 
-**When it does not look and says so**: «I could not look» (the list cannot be read, git fails, the classification
-throws) stops; turned off with `TYCON_NEW_NAMES=0` it passes and says so on each commit. In a clone without the list
+**When it does not look and says so**: «I could not look» (the list cannot be read, git fails) stops; turned off with `TYCON_NEW_NAMES=0` it passes and says so on each commit. In a clone without the list
 and without the team profile it stays quiet: there is no list there by design (on the maintainer's machine, it looks
 for it where the machine declares it: §«The maintainer's machine»). Each commit that had something to look at leaves
 a line of counts —never a found text— in `~/.claude/.tycon-pipeline/new-names.jsonl` and in the brakes record (brake
@@ -1137,7 +1088,7 @@ that maintains (`paths.maintained`) has not declared `paths.maintainers` yet.
 
 ## State
 
-- **The exporter**: it no longer builds the copy. `--explain` and the classification the commit brakes use remain.
+- **The exporter**: it no longer builds the copy nor classifies. Its readers remain, used by the daily verification and the names brakes.
 - **The names**: the names brake runs on commit, and the names ceiling is at 0 (§«The core without names»).
 - **Publishing**: the public repo is the source. `mirror.js verify` and `github-app-token.js` are tested without
   network, against toy repos and a toy API, and their pipeline runs the verification every day.

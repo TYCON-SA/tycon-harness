@@ -888,6 +888,8 @@ const CUADRO_DADO_MS = 12 * 60 * 60 * 1000;
  * dice que no. Una marca que no se puede leer ni escribir dice que sí: la terminal sale, como antes.
  */
 function cuadroYaDado(casa, { firma, sesion, sello, ahora }) {
+  // sin efectos (owner-window.js `cuadroSinEfectos`) no se anota: la marca cambia el texto de la negativa, no el cuadro
+  if (A().enModoSinEfectos()) return false;
   // una sesión con otra forma no arma la ruta de la marca, y sin la hora no se sabe la edad: la terminal sale, como antes
   if (!/^[\w-]+$/.test(String(sesion || '')) || !Number.isFinite(ahora)) return true;
   try {
@@ -996,6 +998,7 @@ function cuadroIlegible(e) {
 function gastoDeLaAprobacion(e) {
   if (!e.aprobada) return SIGO;
   const a = A();
+  a.sinEscribir('gastar la aprobación de la persona');
   const oa = e.aprobaciones || a.aprobacionesDeLaCuenta();
   const queda = a.quedaAlFreno(e.env, e.ahora + (Date.now() - e.arranque));
   if (queda !== null && queda < a.MARGEN_DEL_FRENO_MS) return respondo(a.sinTiempoParaFirmar(queda, e.pendientes, e.env));

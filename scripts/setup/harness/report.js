@@ -132,12 +132,6 @@ function versionLine(state, opts = {}) {
     ? [d.number, ...Object.keys(d.source).map((name) => `${name.replace(/_/g, '-')} ${sha7(d.source[name]) || '—'}`)]
     : (oneCommit ? [d.number] : [d.number, `agent-skills ${sha7(d.agent_skills.commit) || '—'}`]);
   parts.push(state.mode || 'managed', opts.channel || state.channel || 'stable', list);
-  // la capa: su commit, y si quedó al mínimo, cuántas horas atrás de main interno
-  const layer = (state.sources || []).find((s) => s && s.kind === 'layer');
-  if (layer) {
-    const lag = isObject(state.layer) && state.layer.minimum ? ` · mínimo, ${typeof state.layer.lag_hours === 'number' ? state.layer.lag_hours : '—'} h` : '';
-    parts.push(`capa ${sha7(layer.commit) || '—'}${lag}`);
-  }
   let line = parts.join(' · ');
   if (state.mode === 'developer') line += ` · modo desarrollador: la versión es la del clon ${state.tree}, no una publicada`;
   // la retención que dejó un rollback: update no avanza hasta levantarla
@@ -454,114 +448,6 @@ function doctorJson(report = {}) {
   return Object.assign({ mode: report.mode || null, fail: pick('fail'), warn: pick('warn'), ok: pick('ok') }, report.extra || {});
 }
 
-// ── la capa privada: el texto y el JSON de lo que midió `layerFacts` (harness.js) ──────
-// Acá no se chequea nada: se cuenta y se nombra. Una lista larga se corta en LAYER_NAMED rutas y dice cuántas más hay.
-const LAYER_NAMED = 20;
-const named = (paths, each) => {
-  const L = paths.slice(0, LAYER_NAMED).map(each);
-  if (paths.length > LAYER_NAMED) L.push(each(`… y ${paths.length - LAYER_NAMED} más`));
-  return L;
-};
-/** ¿Esa fuente está entera? Compatible, y nada que falte, sobre, esté editado a mano o sea de otro commit. */
-function layerSourceWhole(f) {
-  return !f.problem && Boolean(f.compat && f.compat.ok) && !f.missing.length && !f.hand.length && !f.stale.length
-    && !f.foreign.length && !f.listProblem;
-}
-/** ¿Toda la capa está entera, y el árbol gestionado (si lo es) no puede empujar? Es lo que `layer --check` contesta. */
-function layerWhole(facts) {
-  return facts.sources.every(layerSourceWhole) && (!facts.managed || (facts.managed.no_push && facts.managed.pre_push));
-}
-/** El resumen de una fuente: «capa: N agregados, M pisados (transformados), K a mano[, todo en su lugar]». */
-function layerSummary(f) {
-  if (!f.addedPaths) return null;
-  return `capa: ${f.addedPaths.length} agregados, ${f.overwrittenPaths.length} pisados (transformados), ${f.hand.length} a mano${layerSourceWhole(f) ? ', todo en su lugar' : ''}`;
-}
-/** Las líneas de `doctor` sobre la capa: `{ level, text }`. Lo que la rompe es rojo; lo que la persona tocó, aviso. */
-function layerItems(facts) {
-  const items = [];
-  const add = (level, text) => items.push({ level, text });
-  for (const f of facts.sources) {
-    const who = facts.sources.length > 1 ? ` (${f.name})` : '';
-    if (f.problem) { add('fail', `capa${who}: ${f.problem}`); continue; }
-    if (!f.compat.ok) {
-      if (f.compat.problem === 'other-version') {
-        const unpublished = f.compat.unpublished || [];
-        const changed = f.compat.otherVersion.filter((p) => !unpublished.includes(p));
-        const why = [
-          changed.length ? `${changed.join(', ')} — el público tiene esas rutas con otro contenido y no están entre los transformados de su version.json` : null,
-          unpublished.length ? `${unpublished.join(', ')} — el interno las publica y la copia no las trae` : null,
-        ].filter(Boolean).join('; ');
-        add('fail', `capa de otra versión${who} (commit ${sha7(f.commit)}): ${why}: esta capa no se usa`);
-      } else add('fail', `capa${who}: ${f.compat.reason}`);
-    }
-    for (const t of named(f.missing, (p) => `capa${who}: falta ${p} (del commit ${sha7(f.commit)})`)) add('fail', t);
-    for (const t of named(f.stale, (p) => `capa${who}: ${p} no es el del commit ${sha7(f.commit)} de la capa (lo apiló otra ejecución, o no se apiló)`)) add('fail', t);
-    for (const t of named(f.hand, (p) => `capa${who}: ${p} editado a mano — la capa no lo pisa ni lo borra`)) add('warn', t);
-    for (const t of named(f.foreign, (p) => `${p}: no viene de ninguna fuente (no es de la copia pública, ni de la capa, ni de lo que escribe la máquina)`)) add('warn', t);
-    if (f.listProblem) add('warn', `capa${who}: no pude listar lo que hay en el árbol (${f.listProblem}): lo que no viene de ninguna fuente no se miró`);
-    const sum = layerSummary(f);
-    if (sum) add('ok', `${sum}${who}`);
-    if (f.writers) add('ok', `capa${who}: ${f.writers} archivo(s) escritos por la máquina en el árbol (no gestionados: no se comparan)`);
-    if (f.minimum) {
-      const m = f.minimum;
-      if (m.hours === null) add('warn', `capa al mínimo${who}: no sé cuántas horas está detrás de main interno (${m.reason})`);
-      else add(m.hours > facts.lagWarnHours ? 'warn' : 'ok', `capa al mínimo${who}: ${m.hours} horas detrás de main interno${m.measured ? '' : ` (lo midió la última actualización; ahora ${m.reason})`}`);
-    }
-  }
-  const M = facts.managed;
-  if (M) {
-    if (M.no_push) add('ok', `árbol gestionado: pushurl de origin es ${facts.noPush} (no puede empujar)`);
-    else add('fail', `árbol gestionado: pushurl de origin es ${M.pushurl ? `«${M.pushurl}»` : '(ninguno)'}, no ${facts.noPush} — un clon del público con lo privado adentro no puede empujar: ${sources.gitAt(M.tree)} remote set-url --push origin ${facts.noPush}`);
-    if (M.pre_push) add('ok', `árbol gestionado: el pre-push que frena todo push está (${M.hook})`);
-    else add('fail', `árbol gestionado: falta el pre-push que frena todo push (${M.hook || 'git no dijo dónde va'})`);
-  }
-  return items;
-}
-/** La clave `layer` de `doctor --json` (y lo que imprime `layer --json`): una entrada por fuente. */
-function layerJson(facts, { list = false } = {}) {
-  return facts.sources.map((f) => Object.assign({
-    name: f.name, commit: f.commit, whole: layerSourceWhole(f), problem: f.problem,
-    compatible: f.compat ? f.compat.ok : null, incompatibility: f.compat && !f.compat.ok ? f.compat.problem : null,
-    other_version: f.compat ? f.compat.otherVersion : [],
-    added: f.addedPaths ? f.addedPaths.length : null, overwritten: f.overwrittenPaths ? f.overwrittenPaths.length : null,
-    hand_edited: f.hand, missing: f.missing, stale: f.stale, foreign: f.foreign, writers: f.writers,
-    minimum: f.minimum ? { hours: f.minimum.hours, measured: f.minimum.measured, reason: f.minimum.reason } : null,
-    managed_tree: facts.managed ? { no_push: facts.managed.no_push, pre_push: facts.managed.pre_push } : null,
-  }, list ? { add: f.addedPaths || [], overwrite: f.overwrittenPaths || [] } : {}));
-}
-/** Lo que imprime `layer` (sin rutas): las mismas líneas que doctor, y con `--list` cada archivo agregado y pisado. */
-function layerText(facts, { list = false } = {}) {
-  const L = layerItems(facts).map((it) => `${MARK[it.level]} ${it.text}`);
-  if (list) {
-    for (const f of facts.sources) {
-      for (const p of f.addedPaths || []) L.push(`  agregado: ${p}`);
-      for (const p of f.overwrittenPaths || []) L.push(`  pisado (transformado): ${p}`);
-    }
-  }
-  return L;
-}
-/** `layer --json --public … --harness-clone …`: el complemento calculado, con `add` y `overwrite` como listas de rutas. */
-function layerComputeJson(r) {
-  return Object.assign({}, r, {
-    add: r.entries.filter((e) => e.kind === 'add').map((e) => e.path),
-    overwrite: r.entries.filter((e) => e.kind === 'overwrite').map((e) => e.path),
-  });
-}
-/** Lo mismo en texto: la cuenta, lo que falla y, con `--list`, cada ruta. */
-function layerComputeText(r, { list = false } = {}) {
-  const j = layerComputeJson(r);
-  const L = [];
-  if (!r.ok && r.problem !== 'other-version') L.push(`✗ capa: ${r.reason}`);
-  else L.push(`capa: ${j.add.length} agregados, ${j.overwrite.length} pisados (transformados), ${r.same.length} iguales${r.ok ? '' : ' — capa de otra versión'}`);
-  for (const p of r.otherVersion) L.push(`  ✗ capa de otra versión: ${p}`);
-  for (const p of r.onlyPublic.undeclared) L.push(`  ! sólo en la copia y sin declarar en layer-public-only.json: ${p}`);
-  if (list) {
-    for (const p of j.add) L.push(`  agregado: ${p}`);
-    for (const p of j.overwrite) L.push(`  pisado (transformado): ${p}`);
-  }
-  return L;
-}
-
 /**
  * Una línea con fecha en startup.log, siempre agregada al final; al pasar 1 MB el anterior queda en `.1`. Nunca tira.
  * Varias sesiones escriben el mismo registro: rota una sola, la que crea el candado `.rotating` (las demás agregan y
@@ -717,4 +603,4 @@ module.exports = {
   installSummary, installFailure, updateBackupLine, warningLines, leftCounts,
   repeatedHooks, repeatedHooksText, doctorText, doctorJson, log, setNotice, clearNotice,
   readUpdateFailure, recordUpdateFailure, clearUpdateFailure, updateFailureText, busyIsFailure, BUSY_FAILURE_MS,
-  layerItems, layerJson, layerWhole, layerText, layerComputeJson, layerComputeText, readFoldersLine };
+  readFoldersLine };

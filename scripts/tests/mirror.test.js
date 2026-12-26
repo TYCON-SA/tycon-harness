@@ -160,13 +160,6 @@ function denylist() {
   };
 }
 
-// La muestra de cada exclusión fija del exportador: un archivo que la exclusión cubre (sin ella, la exclusión «sin
-// archivo» frena la exportación de la fixture).
-function fixedSamples(source) {
-  const sample = (glob) => glob.replace(/^\*\*\//, '').replace(/\/\*\*$/, '/muestra.txt').replace(/[*?]/g, 'x');
-  return (require(EXPORTER).EXCLUIDOS_SIEMPRE || []).filter((f) => f.fuente === source && !f.clase).map((f) => sample(f.glob));
-}
-
 // ── la fixture: se arma una vez y cada prueba trabaja sobre su copia ────────────────────────────────────────────────
 let template = null;
 function buildTemplate() {
@@ -178,7 +171,6 @@ function buildTemplate() {
     gitFx(d, ['init', '-q', '-b', 'main']);
   }
   const inHarness = {};
-  for (const s of fixedSamples('arnes')) inHarness[s] = 'muestra de una exclusión fija\n';
   Object.assign(inHarness, {
     'README.md': '# Arnés de mentira\n\nPara probar la publicación.\n',
     // la portada en castellano: las dos portadas viven en la raíz del arnés, no son papeles
@@ -194,7 +186,6 @@ function buildTemplate() {
   write(harness, inHarness);
 
   const inSkills = {};
-  for (const s of fixedSamples('agent-skills')) inSkills[s] = 'muestra de una exclusión fija\n';
   Object.assign(inSkills, {
     '.gitignore': 'node_modules/\n',
     'skills/tycon-pipeline/SKILL.md': '---\nname: tycon-pipeline\n---\n\nOrquesta el pipeline.\n',
@@ -2171,19 +2162,17 @@ function sectionsOf(markdown) {
 test('Guide_IfVerifyFails_TwoCasesAndOwner', () => {
   const rel = 'guides/maintaining/mirror-publishing.md';
   const whole = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
-  // lo que sale en la copia: sin los bloques internos. En la copia no están, y la prueba da lo mismo
-  const shipped = require(path.join(PUBLISHING, 'public-copy.js')).internalBlocks(whole, rel);
-  assert.deepStrictEqual(shipped.errors, [], 'los marcadores de bloque de la guía están bien puestos');
-  const sections = sectionsOf(shipped.text);
+  // la guía es la que se publica, entera
+  const sections = sectionsOf(whole);
   const titles = sections.map((s) => s.title);
-  assert.ok(sectionsOf(whole).length >= sections.length && sections.length > 6, 'control: la guía se leyó, con sus secciones');
+  assert.ok(sections.length > 6, 'control: la guía se leyó, con sus secciones');
 
   // las seis secciones de la publicación, una vez cada una, antes del estado y en lo que sale
   const wanted = ['La publicación', 'Cambios ajenos', 'Si `verify` da 1', 'Alertas de prueba en GitHub', 'Cómo se cambia el nombre público', 'La llave de la App'];
   const state = titles.indexOf('Estado');
   assert.ok(state > 0, 'la guía tiene su sección de estado');
   for (const title of wanted) {
-    assert.strictEqual(titles.filter((t) => t === title).length, 1, `la sección «${title}» está una vez, y sale en la copia\n${titles.join(' · ')}`);
+    assert.strictEqual(titles.filter((t) => t === title).length, 1, `la sección «${title}» está una vez\n${titles.join(' · ')}`);
     assert.ok(titles.indexOf(title) < state, `«${title}» va antes del estado`);
   }
 
@@ -2845,7 +2834,7 @@ test('Mirror_Git_NeverFollowsRedirects', async () => {
 
 // ══ T7 — la lista de transformados viaja en el version.json publicado ══════════════════════════════════════════════════
 // El version.json que llega al público lo escribe ESTA sincronización (`numberRun`, en `first` y en `sync`), no el
-// exportador: sin la lista acá, cada máquina con la capa privada vería «capa de otra versión». La lista es la del
+// exportador: sin la lista acá, una máquina con una versión de antes y la capa interna no se puede actualizar. La lista es la del
 // exportador de esa corrida (su --json), y `verify` comprueba que nombra exactamente las rutas publicadas cuyo blob no
 // es el del commit interno de su sincronización. La mitad del exportador está en export.test.js.
 
