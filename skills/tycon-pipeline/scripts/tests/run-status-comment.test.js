@@ -521,26 +521,44 @@ test('T20 AzVersions_TheExtensionReadsThemAll: toda versión que el arnés le pa
   // esta prueba se salta a sí misma: sus ejemplos no son llamadas a az
   const self = path.relative(ROOT, __filename).split(path.sep).join('/');
   const files = ls.stdout.split('\0').filter((f) => f !== self && /\.(js|sh|ps1|md|json|ya?ml)$/.test(f));
-  // en un arreglo de argumentos: '--api-version', '<v>'; en un comando escrito: --api-version <v> o --api-version=<v>
+  // en un arreglo de argumentos: '--api-version', '<v>'; en un comando escrito: --api-version <v> o --api-version=<v>.
+  // En un comando escrito la versión termina también en un acento grave o una comilla que cierran la palabra: una guía
+  // que lo escribe entre acentos graves le pasa la versión sin el acento de cierre
   const inArray = /['"`]--api-version['"`]\s*,\s*([^\s,)\]]+)/g;
-  const inCommand = /--api-version(?:\s+|=)([^\s,)\]]+)/g;
+  const inCommand = /--api-version(?:\s+|=)([^\s,)\]]+?)(?=['"`]?(?:[\s,)\]]|$))/g;
+  // `{ value, readable }` de cada versión que el texto le pasa a az
+  const versionsIn = (text) => {
+    const out = [];
+    for (const rx of [inArray, inCommand]) {
+      for (const m of text.matchAll(rx)) {
+        const raw = m[1];
+        const literal = /^(['"`])([^'"`]*)\1$/.exec(raw);
+        const value = literal ? literal[2] : raw.replace(/^["'`]|["'`]$/g, '');
+        // una lista de banderas (el freno de producción las enumera) no le pasa una versión a az
+        if (value.startsWith('-')) continue;
+        // una variable no se puede medir acá: con ella la prueba no sabría qué recibe az
+        out.push({ value, readable: !(/[$]/.test(value) || (rx === inArray && !literal) || !extensionReads(value)) });
+      }
+    }
+    return out;
+  };
+  // 🔴 rojo antes: entre acentos graves la versión salía «7.1`» y la extensión no la leía
+  assert.deepStrictEqual(versionsIn('`az devops invoke --api-version 7.1`'), [{ value: '7.1', readable: true }]);
+  assert.deepStrictEqual(versionsIn("az devops invoke --api-version '7.1'"), [{ value: '7.1', readable: true }]);
+  // entre acentos graves, una versión que la extensión no lee sigue en rojo
+  assert.deepStrictEqual(versionsIn('`az devops invoke --api-version 7.1-preview.4`'), [{ value: '7.1-preview.4', readable: false }]);
+  // una versión armada con otro texto, o vacía, no se puede medir: sigue en rojo
+  assert.deepStrictEqual(versionsIn("'az devops invoke --api-version ' + v"), [{ value: '', readable: false }]);
+  assert.deepStrictEqual(versionsIn('az devops invoke --api-version 7.1"-preview.4"'), [{ value: '7.1"-preview.4', readable: false }]);
   const seen = [];
   const unreadable = [];
   for (const f of files) {
     let text = '';
     try { text = fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch (_) { continue; }
     if (!text.includes('--api-version')) continue;
-    for (const rx of [inArray, inCommand]) {
-      for (const m of text.matchAll(rx)) {
-        const raw = m[1];
-        const literal = /^(['"`])([^'"`]*)\1$/.exec(raw);
-        const value = literal ? literal[2] : raw.replace(/^["']|["']$/g, '');
-        // una lista de banderas (el freno de producción las enumera) no le pasa una versión a az
-        if (value.startsWith('-')) continue;
-        seen.push(value);
-        // una variable no se puede medir acá: con ella la prueba no sabría qué recibe az
-        if (/[$]/.test(value) || (rx === inArray && !literal) || !extensionReads(value)) unreadable.push(`${f}: ${value}`);
-      }
+    for (const { value, readable } of versionsIn(text)) {
+      seen.push(value);
+      if (!readable) unreadable.push(`${f}: ${value}`);
     }
   }
   assert.ok(seen.length >= 20, `encontró ${seen.length} versiones: la búsqueda dejó de ver las llamadas a az`);
