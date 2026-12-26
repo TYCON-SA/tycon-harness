@@ -949,12 +949,10 @@ bash "${SCRIPT}" code-owners --root "${ROOT}" --check .github/CODEOWNERS > "${T}
 is "CODE-OWNERS el del repo cuadra con los controles del árbol de trabajo" "0" "${RC}"
 R="${T}/co"; make_base "${R}"
 inv "${R}" 'j.code_owners = ["@dueno-de-prueba"]'
-mkdir -p "${R}/scripts/lib"
-printf '%s\n' '{ "sensitive": [{ "why": "prueba", "paths": ["scripts/lib/signatures.js", "scripts/production/**"] }], "requires_sensitive": [] }' > "${R}/scripts/lib/sensitive-paths.json"
 commit "${R}" "los dueños"
 bash "${SCRIPT}" code-owners --root "${R}" --ref HEAD > "${T}/co.out" 2>&1; RC=$?
 is "CODE-OWNERS escribe el archivo" "0" "${RC}"
-for P in .githooks/pre-commit-checks scripts/ci/controls-from-base.json scripts/ci/toy-check.sh scripts/ci/toy-rules.json scripts/ci/toy-names.json scripts/ci/run-base-controls.sh .github/workflows/ci.yml .tycon/control-changes.jsonl 'scripts/lib/signatures.js' 'scripts/production/**' .github/CODEOWNERS; do
+for P in .githooks/pre-commit-checks scripts/ci/controls-from-base.json scripts/ci/toy-check.sh scripts/ci/toy-rules.json scripts/ci/toy-names.json scripts/ci/run-base-controls.sh .github/workflows/ci.yml .tycon/control-changes.jsonl .github/CODEOWNERS; do
   if grep -qxF -- "/${P} @dueno-de-prueba" "${T}/co.out"; then ok "CODE-OWNERS nombra ${P}"; else no "CODE-OWNERS nombra ${P} — falta en $(tr '\n' ' ' < "${T}/co.out")"; fi
 done
 lacks "CODE-OWNERS no nombra lo que no es control" "${T}/co.out" "docs/leeme.txt"

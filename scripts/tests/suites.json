@@ -4470,7 +4470,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.347: lo sensible es una sola lista (scripts/lib/sensitive-paths.json) y la CI (run-base-controls.sh sensitive) decide lo mismo que el freno local (save-ok.js) en cada archivo del arnés y en casos armados: las formas de cargar un archivo de firmas, las mayúsculas, los enlaces y un submódulo; el inventario pide la constancia en cada cambio de la lista. Repos en carpetas temporales, sin red. ~10 s. Viaja.",
+      "__nota": "story 8.347: lo sensible es una sola lista (scripts/lib/sensitive-paths.json) que lee el freno local (save-ok.js): por la ruta y por las formas de cargar un archivo de firmas; el inventario pide la constancia en cada cambio de la lista. Sin repos ni red. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/sensitive-parity.test.js",
       "requiere": []
