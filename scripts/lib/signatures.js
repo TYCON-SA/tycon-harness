@@ -67,7 +67,7 @@ const LOST_RUN_PARTICION = 'lost-run:particion';
 // qué aprueba cada id de la tabla, en inglés: la pantalla del sitio lo muestra en ese idioma
 const LEVELS_EN = Object.freeze({
   'plan-approval': 'approve the plan (level 2 if the story is sensitive: risk-class works it out, and then the plan and its mockup are approved only by the owner, with a click or an «approved», even if the profile names plan-approval:delicada; level 1 is also approved by the approved verdict of the automatic review, with or without a coordinator, unless plan_review.routine_approval is person)',
-  'extra-round': 'one more round of reviewers past the cap (the first of the run goes without a signature if nothing about security or data is open; from the second on, the owner signs it, or the designated coordinator with the owner away)',
+  'extra-round': 'one more round of reviewers past the cap (the first of the run goes without a signature if nothing about security or data is open; from the second on, the owner signs it, or the designated coordinator in a harness repo or with the owner away)',
   'save': 'save: commit, push and pull requests, if no commit touches anything sensitive',
   'browser-test:prepare': 'prepare the browser test (no longer asked: the story decides, and e2e-setup.js runs without a signature)',
   'adhoc-lane': 'open a quick fix without a story, within the quota (a low-risk one, only tests, documentation or harness scripts with no data change, is signed by the designated coordinator by default; the profile makes it the owner\'s only with approvals.owner_only)',
@@ -123,7 +123,7 @@ const LEVELS = Object.freeze([
   ['compare-waiver', 1, AMBOS, 'eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only)'],
   ['refresh-after-main', 1, MANT, 'refirmar los controles tras traer main, sin cambio propio (ya no se pide: el guion comprueba que es lo que el dueño firmó más lo que trajo main, dice que no hace falta, y la revisión lo acepta con esa constancia)'],
   ['lost-run:particion', 1, AMBOS, 'cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto)'],
-  ['extra-round', 2, AMBOS, 'una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite, y la coordinadora designada la firma sólo con el dueño ausente'],
+  ['extra-round', 2, AMBOS, 'una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite, y la coordinadora designada la firma sólo en un repo del arnés o con el dueño ausente'],
   ['save:sensible', 2, AMBOS, 'guardar cuando un commit toca algo de lo sensible'],
   ['adhoc-lane:datos', 2, AMBOS, 'dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño)'],
   ['adhoc-lane:guardado-ajeno', 2, AMBOS, 'dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega)'],

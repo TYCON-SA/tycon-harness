@@ -613,6 +613,49 @@ test('CarrilEnElArnes_LoQueDecideElCarril_EsRiesgoAlto (T-1026)', (t) => {
   assert.strictEqual(L.negativaDeFabrica({ via: 'ventana', clasificacion: comun, deFabrica: true }), null, 'con una persona');
 });
 
+// 🔴 Falla con: la vuelta extra que en un repo del arnés sigue esperando al dueño, la de un producto (también pedida desde
+// una carpeta del arnés) o sin ejecución abierta que firma la coordinadora con el dueño presente, o la que ella firma aunque el perfil la reserve.
+test('ExtraRound_HarnessRepo_CoordinatorSigns', (t) => {
+  const casa = casaNueva(t);
+  porClick(casa);
+  const { execFileSync } = require('child_process');
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  const arnes = path.join(casa, 'arbol');
+  fs.mkdirSync(arnes);
+  fs.writeFileSync(path.join(arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const repo = (nombre) => {
+    const d = path.join(casa, nombre);
+    execFileSync('git', ['init', '-q', d], { windowsHide: true });
+    execFileSync('git', ['-C', d, 'remote', 'add', 'origin', `https://github.com/acme/${nombre}.git`], { windowsHide: true });
+    return d;
+  };
+  const base = { relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] };
+  const publico = repo('tycon-harness');
+  // el repo sale de la ejecución de la sesión que pide; la carpeta desde donde pide es siempre la del arnés
+  const estado = path.join(casa, '.tycon', 'state');
+  const marcador = path.join(estado, 'active', 'ses-otra.json');
+  fs.mkdirSync(path.dirname(marcador), { recursive: true });
+  const pide = (donde, perfil = base) => {
+    fs.rmSync(marcador, { force: true });
+    if (donde) fs.writeFileSync(marcador, JSON.stringify({ storyId: '1.1', repoPath: donde, storyPath: path.join(donde, 'story-1-1.md') }));
+    return ds.delegaSinVentana({ firma: 'extra-round', sesion: COORDINADORA, destino: 'ses-otra', home: casa,
+      estado, perfil: () => perfil, huella: () => ({ huella: 'm1' }), ausente: false, arnes, repo: publico });
+  };
+  for (const d of [publico, repo('harness-maintainers')]) assert.deepStrictEqual(pide(d), { ok: true, maquina: 'm1' }, d);
+  for (const d of [repo('juguete-producto'), undefined, path.join(casa, 'no-existe')]) assert.strictEqual(pide(d).ok, false, String(d));
+  // con un producto entre los repos hermanos que declara, o con un hermano que no está en disco, sigue siendo del dueño
+  const perfil = repo('harness-team-profile');
+  const declara = (nombre) => {
+    fs.mkdirSync(path.join(perfil, '.tycon'), { recursive: true });
+    fs.writeFileSync(path.join(perfil, '.tycon', 'advisors.yaml'), `evidence:\n  companion_repos: [${nombre}]\n`);
+    return pide(perfil).ok;
+  };
+  assert.deepStrictEqual(['tycon-harness', 'juguete-producto', 'no-esta-en-disco'].map(declara), [true, false, false]);
+  assert.match(pide(publico, { ...base, owner_only: ['extra-round'] }).motivo, /approvals\.owner_only/);
+  assert.match(pide(publico, { ...base, levels: { 'extra-round': 3 } }).motivo, /subió el nivel/);
+});
+
 // 🔴 Falla con: la vuelta extra que espera días al dueño ausente, la que firma la coordinadora con el dueño presente, o
 // la ausencia que suelta otra firma del dueño (T-1296).
 test('ExtraRound_OwnerAway_CoordinatorSigns (T-1296)', (t) => {

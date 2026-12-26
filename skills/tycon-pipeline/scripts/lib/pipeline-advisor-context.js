@@ -620,7 +620,8 @@ const PRECHEQUEO = 'TYCON_SIGN_PRECHECK';
 // El tope de vueltas de revisores (lib/review-rounds.js): null si la vuelta `iter` puede servirse, o el mensaje llano de
 // por qué no. Al tope con algo abierto, un crítico de seguridad o de datos lo decide el dueño (una vuelta extra con su
 // firma, que se anota en gates.log, o eximirlo); lo demás queda como deuda visible y el recorrido sigue sin otra vuelta.
-// La vuelta extra no es firma de trámite; la coordinadora la firma por delegación sólo con el dueño ausente.
+// La vuelta extra no es firma de trámite; la coordinadora la firma por delegación sólo en un repo del arnés o con el dueño
+// ausente.
 // La vuelta extra, paso por paso y con los comandos armados. Decir sólo «el mismo comando con --extra-round» dejaba
 // afuera la nota de repensar, que desde la tercera vuelta frena el pedido recién después de la aprobación. El pedido es el
 // mismo que dio este cartel (sus argumentos), con --extra-round; la nota, si todavía no está escrita. El pedido va con la

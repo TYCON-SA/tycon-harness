@@ -193,6 +193,9 @@ test('T7c ListaDelArnes_SoloConTodosLosReposDelArnes — decisión 98', (t) => {
   assert.strictEqual(list.listaDelArnes([en(publico, 'a.js'), path.join(padre, 'suelto.js')], { arnes }), false, 'un archivo sin repo');
   assert.strictEqual(list.listaDelArnes([en(publico, 'a.js')], { arnes: path.join(padre, 'sin-team-repos') }), false, 'sin team-repos.json');
   assert.strictEqual(list.listaDelArnes([en(publico, 'a.js')], { arnes, riesgo: { regla: 'no-pude-saber' } }), false, 'un riesgo sin medir');
+  // la lista de los repos del arnés la cambia una persona, también en el arnés: en la lista, o cambiada ya en la rama
+  for (const f of ['team-repos.json', 'perfil/team-repos.json']) assert.strictEqual(list.listaDelArnes([en(perfil, 'a.js'), en(perfil, f)], { arnes }), false, f);
+  assert.strictEqual(list.listaDelArnes([en(perfil, 'a.js')], { arnes, riesgo: { regla: 'controles', archivo: 'team-repos.json' } }), false, 'cambiada en la rama');
   assert.strictEqual(list.listaDelArnes([], { arnes }), false);
   assert.strictEqual(list.listaDelArnes(null, { arnes }), false);
 });
@@ -367,7 +370,7 @@ for (const [caso, preparar] of [['con la suspensión', suspender], ['con la susp
 
 // T12 LoQueSigueConUnaPersona — decisión 98
 // 🔴 Falla con: levantar los dos frenos para otra vía que la delegación, un producto, una lista que mezcla repos, el
-//    arreglo de un rojo de CI (va sin revisores), un team-repos.json que no se lee o un riesgo que no se pudo medir.
+//    arreglo de un rojo de CI (va sin revisores), la lista de los repos del arnés, un team-repos.json que no se lee o un riesgo que no se pudo medir.
 const conElRiesgo = (medir) => (t) => { const r = RP.riesgoDeRuta; RP.riesgoDeRuta = medir; t.after(() => { RP.riesgoDeRuta = r; }); };
 for (const [caso, opciones, romper] of [
   ['un producto', { de: 'producto' }],
@@ -389,6 +392,14 @@ for (const [caso, opciones, romper] of [
     });
   }
 }
+
+test('T12 LoQueSigueConUnaPersona — la lista de los repos del arnés, en el arnés', (t) => {
+  const c = carrilEn(t, { rel: 'team-repos.json' });
+  t.after(suspender);
+  levantar();
+  assert.ok(c.noAbre(), 'la coordinadora no lo abre');
+  assert.deepStrictEqual({ escribe: c.escribe(), guarda: c.guarda() }, { escribe: false, guarda: false });
+});
 
 // T13 LoSensibleFueraDeLaLista_SigueFrenado — decisión 98
 // 🔴 Falla con: que el carril delegado del arnés escriba o guarde algo sensible que su lista no nombra. Es el freno de lo

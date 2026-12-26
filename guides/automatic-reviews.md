@@ -112,6 +112,10 @@ suspendido»): hasta su fecha, en los repos que nombra, el pase no corre en ning
 `always` del repo o de la organización. Sólo lo corre un pedido explícito de la ejecución (`--deep-review`). En los demás
 repos la matriz sigue igual.
 
+**En el repo del arnés y en el de su perfil, sin fecha**, el pase tampoco corre en lo común ni en lo de la lista
+`REGLAS_SIN_REVISION` de `scripts/lib/suspension.js`: hoy, los controles. Ahí lo corre un pedido explícito, cuando la
+coordinadora lo pide. Producción, el instalador, las rutas sensibles y un cambio con archivos de otro repo lo corren siempre.
+
 ## Matriz 3: con qué corre la revisión (las dos)
 
 | Opción (`review_runner.order`) | Qué corre | Dónde se declara |

@@ -569,13 +569,17 @@ function negativaDelegada(clave, texto, { suspendida = null, delArnes = false } 
 /**
  * ¿La lista ya normalizada cae entera en los repos del arnés que nombra team-repos.json, reconocidos por su origin
  * (who-signs.js `porQueNoSonDelArnes`, el mismo criterio que el renglón de adhoc.log)? Con `riesgo`, además, un riesgo
- * que no se pudo medir («no-pude-saber») nunca cuenta. Es la medida de `delArnes` para `negativaDelegada`, en el freno y
- * en el guion. Un archivo sin repo, un team-repos.json ilegible, una lista que mezcla un producto o cualquier falla:
- * false, y lo abre una persona como siempre. `arnes`: la raíz donde leer team-repos.json (las pruebas). Nunca tira.
+ * que no se pudo medir («no-pude-saber») nunca cuenta. Tampoco una lista con team-repos.json: dice cuáles son los repos
+ * del arnés, y la coordinadora se ampliaría sola lo que puede abrir. Es la medida de `delArnes` para `negativaDelegada`,
+ * en el freno y en el guion, y la de escribir y guardar lo que así se abrió (`delegadoEnElArnes`). Un archivo sin repo, un
+ * team-repos.json ilegible, una lista que mezcla un producto o cualquier falla: false, y lo abre una persona como siempre.
+ * `arnes`: la raíz donde leer team-repos.json (las pruebas). Nunca tira.
  */
 function listaDelArnes(lista, { arnes = null, riesgo = null } = {}) {
   if (!Array.isArray(lista) || !lista.length) return false;
   if (riesgo && riesgo.regla === 'no-pude-saber') return false;
+  // el que da el riesgo puede ser de la rama y no de la lista
+  if ([...lista, (riesgo && riesgo.archivo) || ''].some((f) => /(^|[\\/])team-repos\.json$/i.test(String(f)))) return false;
   try {
     const raices = lista.map(raizDe);
     if (raices.some((r) => !r)) return false;

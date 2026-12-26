@@ -2650,6 +2650,54 @@ test('SaveBrake_RiesgoAlto_ConElModoSuspendido_GuardaSinRevisores (T-1257)', (t)
   marca.regla = 'controles';
   assert.strictEqual(decidirRiesgo(), null);
   assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /modo suspendido hasta el 2026-12-22/);
+  // sin suspensión, en el repo del arnés y en el de su perfil, lo de REGLAS_SIN_REVISION guarda igual, y lo anota; en los
+  // otros dos repos del arnés y en un producto pide los revisores y el pase. Con la pausa del perfil, un día después de vencer
+  const conLaPausaEl = (dia, lista = {}) => {
+    const pausa = real.vigente({ suspended_until: { until: '2026-12-29', repos: ['arnes-de-prueba', 'perfil-de-prueba'] } }, new Date(2026, 11, dia, 12));
+    assert.strictEqual(pausa.activa, dia < 30);
+    require.cache[require.resolve(ruta)].exports = { ...real, delPerfil: () => pausa, ...lista };
+  };
+  const TC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'tycon-config.js'));
+  const raizReal = TC.RAIZ_ARNES;
+  t.after(() => { TC.RAIZ_ARNES = raizReal; });
+  TC.RAIZ_ARNES = tmp(t, 'freno-arbol-');
+  const ref = (repo) => ({ platform: 'github', org: 'equipo-de-prueba', repo });
+  fs.writeFileSync(path.join(TC.RAIZ_ARNES, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('arnes-de-prueba'), profile: ref('perfil-de-prueba'),
+    operations: ref('operaciones-de-prueba'), maintainers: ref('mantenimiento-de-prueba') }));
+  const origen = sh(d, 'remote', 'get-url', 'origin').trim();
+  // se mide una vez, con el origin local: con la dirección de GitHub, medir saldría a la red
+  const AB = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+  const delDisco = () => JSON.parse(fs.readFileSync(path.join(estado(h), 'adhoc', `${SID}.json`), 'utf8'));
+  const medida = AB.medirLoPropio(delDisco());
+  const pide = () => {
+    carril(h, { maxFiles: 8, files: [archivo], rutas: [archivo], riesgoAlto: marca });
+    return AB.conMemoria(() => brake().frenoDelRiesgo(delDisco(), SID, h, [], { medida: structuredClone(medida), registrar: true }));
+  };
+  for (const regla of ['controles', 'porton-instalador-migracion', 'produccion']) {
+    conRegla(regla);
+    marca.regla = regla;
+    for (const [nombre, sinPedir] of [['arnes-de-prueba', true], ['perfil-de-prueba', true], ['operaciones-de-prueba', false], ['mantenimiento-de-prueba', false], ['producto', false]]) {
+      sh(d, 'remote', 'set-url', 'origin', `https://github.com/equipo-de-prueba/${nombre}`);
+      // en el último día de la pausa la lista no afloja nada: contesta igual que vacía
+      conLaPausaEl(29, { guardaSinRevision: () => false });
+      const deHoy = pide() === null;
+      conLaPausaEl(29);
+      assert.strictEqual(pide() === null, deHoy, `con la pausa vigente, ${nombre}, ${regla}`);
+      conLaPausaEl(30);
+      const r = pide();
+      assert.strictEqual(r === null, sinPedir && real.REGLAS_SIN_REVISION.includes(regla), `${nombre}, ${regla}: ${JSON.stringify(r)}`);
+    }
+  }
+  // el freno de producción, aunque su regla sea la de los controles, los pide también en el repo del arnés
+  conRegla('controles');
+  marca.regla = 'controles';
+  marca.archivo = path.join(d, 'scripts', 'hooks', 'prod-access-guard.js');
+  sh(d, 'remote', 'set-url', 'origin', 'https://github.com/equipo-de-prueba/arnes-de-prueba');
+  assert.ok((pide() || {}).faltanRevisores, 'el freno de producción, en el repo del arnés');
+  marca.archivo = archivo;
+  sh(d, 'remote', 'set-url', 'origin', origen);
+  if (real.REGLAS_SIN_REVISION.length) assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /riesgo alto sin revisores ni pase: un repo del arnés/);
+  conSuspension(true);
   // el riesgo del instalador también guarda sin revisores ni pase
   conRegla('porton-instalador-migracion');
   marca.regla = 'porton-instalador-migracion';

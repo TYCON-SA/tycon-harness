@@ -638,7 +638,8 @@ tope, `smart-reloop` no devuelve el set y dice qué quedó abierto:
   sume la organización; también si lo confirmó el pase adversarial): lo decide una persona. Mostrale el resumen y,
   sin preguntarle antes, corré solo lo que recomendás: una vuelta más (`smart-reloop … --extra-round --approved-by
   "<el dueño>"`) o eximirlo (`marker.js waive-critical`). Su cuadro o su ventana es la pregunta: «Sí» lo hace; con
-  «No», preguntale por el otro. La vuelta extra la firma el dueño; ausente, la coordinadora designada, por delegación.
+  «No», preguntale por el otro. La vuelta extra la firma el dueño; ausente, o en un repo del arnés, la
+  coordinadora designada, por delegación.
   Eximir el crítico sigue siendo de una persona.
   Sin eso, `complete-step prepare-commit` no cierra.
 - **lo demás** queda como deuda visible y el recorrido sigue sin otra vuelta: en `findings.json` con

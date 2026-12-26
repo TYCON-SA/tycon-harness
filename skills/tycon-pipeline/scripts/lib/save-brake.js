@@ -1451,6 +1451,21 @@ function reposDe(marker) {
   return s.reposDeLaCorrida({ marker: m, hermanos });
 }
 
+/**
+ * ¿La ejecución del marcador `guardada` cae entera en los repos del arnés: el suyo y todos los hermanos que declara, con
+ * cambios o sin ellos? Los dice el marcador, y no la carpeta de la sesión, que puede estar en otro repo. Sin historia, con
+ * un hermano que no está en disco, o con cualquier falla: false. `arnes`: la raíz donde leer team-repos.json (las pruebas).
+ */
+function ejecucionDelArnes(guardada, { arnes } = {}) {
+  try {
+    const m = require('./run-dir.js').rutasDeLaCorrida(guardada);
+    if (!m || !m.repoPath || !m.storyId) return false;
+    const hermanos = require('./companion-repos.js').companionRoots(m.repoPath, m.storyPath || undefined, { onMissing: (n) => { throw new Error(n); } });
+    const WS = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js'));
+    return WS.delegacion.porQueNoSonDelArnes([m.repoPath, ...hermanos], { arnes }) === null;
+  } catch (_) { return false; }
+}
+
 // ── la decisión ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const COMO_SE_AUTORIZA = 'Antes de guardar, el arnés le pregunta a la persona en la ventana de permiso; con el sí, guarda.';
@@ -3670,6 +3685,17 @@ function suspensionDelCarril(repos) {
   const rige = (repo) => base.deLaDecision(null, `suspension\0${repo}`, () => S.rigeEn(susp, repo));
   return repos.every(rige) ? { hasta: susp.hasta } : null;
 }
+/** ¿El riesgo `regla` sobre `archivos` va sin revisores ni pase, sin fecha (suspension.js `guardaSinRevision`)? */
+function vaSinRevision(regla, archivos) {
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo.guardaSinRevision(regla, archivos || []); } catch (_) { return false; }
+}
+/** ¿Los repos `repos` son todos de los que guardan así (who-signs.js `sinRevision`: el del arnés y el de su perfil)? */
+function sinRevisionEn(repos) {
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
+    return require('./adhoc-base.js').deLaDecision(null, `sin-revision\0${repos.join('\0')}`, () => S.sinRevision(repos));
+  } catch (_) { return false; }
+}
 /**
  * ¿La suspensión cubre el riesgo de regla `regla` sobre `archivos` (suspension.js, `cubreElRiesgo`)? Sin poder cargar la
  * biblioteca, no: el riesgo alto pide sus revisores y su pase como siempre.
@@ -3776,16 +3802,19 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid
     // el modo suspendido del perfil (T-1257): en sus repos, el riesgo alto de los controles (firmas, frenos, perfil) y
     // del instalador (el portón, los ganchos que instala y sus migraciones) guarda sin revisores ni pase. Producción
     // (también el freno de producción, entre los controles), rutas sensibles y lo demás siguen pidiéndolos: lo quiere
-    // controlado el dueño. Cada repo se mide entero (la primera regla que da es la más fuerte: `controles` va última)
-    const soloControles = (!marca || cubreLaSuspension(marca.regla, [marca.archivo])) && Object.keys(porRepo).every((repo) => {
+    // controlado el dueño. Cada repo se mide entero (la primera regla que da es la más fuerte: `controles` va última).
+    // En el repo del arnés y en el de su perfil, lo de REGLAS_SIN_REVISION (suspension.js) guarda igual, sin fecha
+    const repos = Object.keys(porRepo);
+    const todo = (va) => (!marca || va(marca.regla, [marca.archivo])) && repos.every((repo) => {
       const r = require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo, carril: 'corto' });
-      return !r.value || cubreLaSuspension(r.rule, porRepo[repo]);
+      return !r.value || va(r.rule, porRepo[repo]);
     });
-    const susp = (marca || nueva) && !m.fallas.length && soloControles ? suspensionDelCarril(Object.keys(porRepo)) : null;
-    if (susp) {
+    const medido = (marca || nueva) && !m.fallas.length;
+    const susp = medido && todo(cubreLaSuspension) ? suspensionDelCarril(repos) : null;
+    if (susp || (medido && todo(vaSinRevision) && sinRevisionEn(repos))) {
       if (registrar) {
         io.writeAdhoc(dir, numero, a);
-        io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `riesgo alto sin revisores ni pase: modo suspendido hasta el ${susp.hasta} (approvals.suspended_until del perfil del equipo)` });
+        io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `riesgo alto sin revisores ni pase: ${susp ? `modo suspendido hasta el ${susp.hasta} (approvals.suspended_until del perfil del equipo)` : 'un repo del arnés, por lo que nombra suspension.js'}` });
       }
       return null;
     }
@@ -3875,4 +3904,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, decidirFuera, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos, masEstricto };
+module.exports = { ejecucionDelArnes, frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, decidirFuera, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos, masEstricto };

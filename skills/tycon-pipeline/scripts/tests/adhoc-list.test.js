@@ -242,7 +242,7 @@ test('T28e SobreCupo_PorDelegacion_EnUnRepoDelArnes_LoAbreLaCoordinadora — T-1
   assert.ok(!fs.existsSync(path.join(estado(h2), 'adhoc', 's28p.json')));
   // con un archivo de riesgo alto en la lista, en el repo del arnés lo abre también la coordinadora (decisión 98, T-2195),
   // y el renglón de adhoc.log nombra la regla y el archivo
-  for (const sensible of ['team-repos.json', 'team-profile.json']) {
+  for (const sensible of ['team-profile.json']) {
     const h3 = tmp('home-');
     const s = correr(h3, 's28s', arnes, [...nueve, sensible]);
     assert.equal(s.status, 0, `${sensible}: ${s.stderr}`);
@@ -251,7 +251,11 @@ test('T28e SobreCupo_PorDelegacion_EnUnRepoDelArnes_LoAbreLaCoordinadora — T-1
     assert.equal(abrio.length, 1, sensible);
     assert.ok(abrio[0].riesgo && abrio[0].riesgo.regla && abrio[0].riesgo.archivo === sensible, `${sensible}: ${JSON.stringify(abrio[0])}`);
   }
-  // en el producto, el mismo archivo de riesgo alto no lo abre la coordinadora
+  // la lista de los repos del arnés no la abre la coordinadora, tampoco en el arnés
+  const h5 = tmp('home-');
+  assert.notEqual(correr(h5, 's28r', arnes, [...nueve, 'team-repos.json']).status, 0);
+  assert.ok(!fs.existsSync(path.join(estado(h5), 'adhoc', 's28r.json')));
+  // en el producto, un archivo de riesgo alto no lo abre la coordinadora
   const h4 = tmp('home-');
   const ps = correr(h4, 's28q', producto, [...nueve.slice(0, 3), 'team-repos.json']);
   assert.notEqual(ps.status, 0, ps.stderr);

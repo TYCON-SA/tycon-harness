@@ -165,6 +165,12 @@ function criterioDelPase(args) {
     return { run: false, risk: 'suspendido', model: null, decision: 'skip', suspended_until: susp.hasta,
       reason: `modo suspendido hasta el ${susp.hasta} (approvals.suspended_until del perfil del equipo): sin pase adversarial; override: --deep-review` };
   }
+  // 1c) Sin fecha, en el repo del arnés y en el de su perfil: el pase no corre en lo común ni en lo que guarda sin revisión
+  //     (scripts/lib/suspension.js, REGLAS_SIN_REVISION), tampoco con el `always` del repo o de la organización.
+  if (susp && !args.deepReview && !args.ultracode && vaSinRevision(args)) {
+    return { run: false, risk: 'sin-revision', model: null, decision: 'skip',
+      reason: 'en el repo del arnés este riesgo no pide el pase (scripts/lib/suspension.js, REGLAS_SIN_REVISION): sin pase adversarial; override: --deep-review' };
+  }
   // 2) Config por repo (`off` es un pedido: lo mira computeDeepReviewGate).
   const cfg = deepReviewConfig(args.repo);
   if (cfg === 'always') return { run: true, model, ...extras, reason: '.tycon/advisors.yaml deep_review: always' };
@@ -220,9 +226,27 @@ function riesgoQueNoSaltea(args) {
   } catch (_) { return true; }
   return !!(r && r.value && r.rule !== 'controles');
 }
+// Lo delicado del cambio: sin historia (el camino corto, T-1339), se mide con los archivos del carril.
+function loDelicado(args) {
+  return args.delicate || computeDelicate({ story: args.story, repo: args.repo, planText: '', ...(args.delCarril && !args.story ? { files: args.files, delCarril: true } : {}) });
+}
+const modoDeFirma = () => require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
+// ¿El cambio va sin pase, sin fecha? Mira los archivos de `--files`: sin ellos (los que declara la historia pueden no ser
+// todos), o con uno de otro repo (de ése no se sabe acá el riesgo), no. Lo común vale como los controles.
+function vaSinRevision(args) {
+  try {
+    const modo = modoDeFirma();
+    if (!modo.sinRevision([args.repo])) return false;
+    const files = args.files || [];
+    const rels = files.map((f) => path.relative(args.repo, path.resolve(args.repo, String(f))));
+    if (!rels.length || rels.some((r) => path.isAbsolute(r) || r.split(path.sep)[0] === '..')) return false;
+    const medidos = require('./risk-paths.js').riesgoDeArchivos(files, { repo: args.repo, carril: 'corto' });
+    return [medidos, loDelicado(args)].every((r) => modo.guardaSinRevision(r && r.value ? r.rule : 'controles', rels));
+  } catch (_) { return false; }
+}
 // ¿La suspensión rige en la carpeta `repo`? La regla vive en scripts/lib/suspension.js; sin esa biblioteca, no rige.
 function suspendidoEn(susp, repo) {
-  try { return require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo.rigeEn(susp, repo); } catch (_) { return false; }
+  try { return modoDeFirma().rigeEn(susp, repo); } catch (_) { return false; }
 }
 
 // La matriz de la organización (lib/review-policy.js `codeReview`): delicada o no, chica o grande, con la densidad.
@@ -248,8 +272,7 @@ function criterioDeLaMatriz(args, { model, extras }) {
   // alcance declarado no se sabe el tamaño: cuenta como grande, como hoy cuenta NORMAL
   const alcance = Array.isArray(args.files) && args.files.length ? args.files : historiaDeclara(args.story);
   const archivosDeCodigo = alcance.filter((f) => codeFiles.isCode(f, { extra: stackConfig.orgExtra() })).length;
-  // sin historia (el camino corto, T-1339), lo delicado se mide con los archivos del carril
-  const delicada = args.delicate || computeDelicate({ story: args.story, repo: args.repo, planText: '', ...(args.delCarril && !args.story ? { files: args.files, delCarril: true } : {}) });
+  const delicada = loDelicado(args);
   // todo documentación según el tamaño de la corrida: sólo así una historia sin archivos de código se queda sin pase
   const soloDocumentacion = alcance.length > 0 && alcance.every((f) => runSizeLib.classifyFile(f).kind === 'doc');
   const celda = (dense) => POLITICA.codeReview({ delicate: !!delicada.value, codeFiles: archivosDeCodigo, onlyDocs: soloDocumentacion,

@@ -77,6 +77,16 @@ test('T3 Suspension_ArmarInforme_RojosYMinutos', () => {
   assert.match(texto, /- preparar: 1\n- turno-pesado: 1/);
 });
 
+// 🔴 Falla con: la lista de lo que guarda sin revisión y sin fecha que suma producción, seguridad o lo que no se midió, o que
+// deja pasar el freno de producción por ser un control. Si van los controles y el instalador lo decide el dueño.
+test('T4b SinRevision_LaListaNoLlegaAProduccion', () => {
+  for (const regla of S.REGLAS_SIN_REVISION) assert.ok(['controles', 'porton-instalador-migracion'].includes(regla), regla);
+  for (const regla of ['controles', 'porton-instalador-migracion', 'produccion', 'rutas-sensibles', 'no-pude-saber']) {
+    assert.strictEqual(S.guardaSinRevision(regla, ['scripts/ci/x.js']), S.REGLAS_SIN_REVISION.includes(regla), regla);
+    for (const f of ['scripts/hooks/prod-access-guard.js', 'team-repos.json', 'scripts/ci/deploy-plugin.sh']) assert.strictEqual(S.guardaSinRevision(regla, [f]), false, f);
+  }
+});
+
 // 🔴 Falla con: la suspensión que deja de cubrir el riesgo del instalador, o que cubre lo de
 // producción que vive entre los controles o el instalador (el freno de producción y su registro siguen con pase).
 test('T4 Suspension_CubreElRiesgo_ControlesEInstaladorSinProduccion', () => {

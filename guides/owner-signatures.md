@@ -84,7 +84,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `compare-waiver` | 1 · rutina | dev y mantenimiento | eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only) | `compare-waiver` |
 | `refresh-after-main` | 1 · rutina | sólo mantenimiento | refirmar los controles tras traer main, sin cambio propio (ya no se pide: el guion comprueba que es lo que el dueño firmó más lo que trajo main, dice que no hace falta, y la revisión lo acepta con esa constancia) | `refresh-after-main` |
 | `lost-run:particion` | 1 · rutina | dev y mantenimiento | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto) | `lost-run:particion` |
-| `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite, y la coordinadora designada la firma sólo con el dueño ausente | `extra-round` |
+| `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite, y la coordinadora designada la firma sólo en un repo del arnés o con el dueño ausente | `extra-round` |
 | `save:sensible` | 2 · excepción | dev y mantenimiento | guardar cuando un commit toca algo de lo sensible | `save` |
 | `adhoc-lane:datos` | 2 · excepción | dev y mantenimiento | dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño) | `adhoc-lane:datos` |
 | `adhoc-lane:guardado-ajeno` | 2 · excepción | dev y mantenimiento | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega) | `adhoc-lane:guardado-ajeno` |
@@ -152,7 +152,8 @@ coordinadora lo abre por delegación aunque sea de riesgo alto: producción, qui
 instalador (decisión 98 del dueño). No sale aviso por los canales: queda el renglón `ADHOC_NOTICE_LOGGED` en
 `adhoc.log`, con la regla y el archivo, que cuenta el parte diario, y la coordinadora se lo nombra al dueño en el chat.
 Sin el renglón escrito, no se abre. Abierto así, la sesión escribe y guarda lo sensible que nombra su lista, con la misma
-medida y sin depender del modo suspendido; lo sensible que la lista no nombra sigue frenado. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
+medida y sin depender del modo suspendido; lo sensible que la lista no nombra sigue frenado. `team-repos.json`, que
+dice cuáles son esos repos, lo abre siempre una persona. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
 main la firma el dueño. En duda (un repo que no se ubica, `team-repos.json` que no se lee, una lista que mezcla un
 producto, un riesgo que no se pudo medir), lo abre una persona. En un producto no cambia nada. De 6 a 8 archivos de
 programa también en el arnés lo abre una persona: el cupo delegado sigue siendo el del perfil. Una
@@ -236,6 +237,10 @@ días o menos de hoy: más lejos, el perfil no pasa la validación (`scripts/ci/
 nada. Al pasar la fecha todo vuelve solo; la opción escrita no hace nada y se puede borrar cuando se quiera. La regla vive
 en `scripts/lib/suspension.js`.
 
+Aparte de la suspensión y **sin fecha**, en el repo del arnés y en el de su perfil (los que nombra `team-repos.json`) lo de
+riesgo alto de la lista `REGLAS_SIN_REVISION` guarda sin revisores ni pase: hoy, los controles. Producción, el instalador y
+las rutas sensibles los piden siempre.
+
 #### La llave del dueño
 
 Lo mismo, en un minuto y sin pedido al perfil: la llave del dueño suspende los controles en **esta máquina**, con las
@@ -265,7 +270,7 @@ firmar, y en la columna tu situación:
 | Nivel | Lo que hay que firmar | Sin coordinadora, estás | Sin coordinadora, no estás | Con coordinadora, estás | Con coordinadora, no estás | La revisión automática |
 |---|---|---|---|---|---|---|
 | 1 · rutina | **Abrir el pull request** (`save`): los pull requests y el push a una rama compartida; el commit y el push a tu rama de trabajo no se firman. Es rutina porque se deshace; si un commit toca algo sensible, pasa a `save:sensible`, de nivel 2. | vos | espera | la coordinadora \* | la coordinadora \* | no aplica |
-| 2 · excepción | **Pedir otra revisión pasado el tope** (`extra-round`). La primera vuelta extra de la ejecución sale sin firma, si hay algo que revisar y no quedó nada abierto de seguridad o de datos (desde la tercera vuelta, con su nota de repensar). Desde la segunda la firma el dueño: pasado el tope, la coordinadora no firma sola un cambio de código, salvo con el dueño ausente, para que la ejecución no espere días. Sin su firma, lo cambiado vuelve a lo revisado o va a una historia de arreglo, y una vuelta sin código se cierra sola. | vos | espera | vos (también en la pestaña de la coordinadora) | la coordinadora, por delegación | no aplica |
+| 2 · excepción | **Pedir otra revisión pasado el tope** (`extra-round`). La primera vuelta extra de la ejecución sale sin firma, si hay algo que revisar y no quedó nada abierto de seguridad o de datos (desde la tercera vuelta, con su nota de repensar). Desde la segunda la firma el dueño: pasado el tope, la coordinadora no firma sola un cambio de código, salvo en un repo del arnés o con el dueño ausente, para que la ejecución no espere días. Sin su firma, lo cambiado vuelve a lo revisado o va a una historia de arreglo, y una vuelta sin código se cierra sola. | vos | espera | vos (también en la pestaña de la coordinadora); en un repo del arnés, la coordinadora, por delegación | la coordinadora, por delegación | no aplica |
 | 1 · rutina | **Aprobar el plan** (`plan-approval`) de una historia que no es delicada. Es rutina porque decide qué se construye antes de construirlo, y se cambia. | la revisión que lanza la propia sesión, si da aprobado \*\*; si no, vos | la revisión que lanza la propia sesión, si da aprobado \*\*; si no, espera | vos, o la coordinadora, sólo con el veredicto aprobado de la revisión que ella lanza \*\* | la coordinadora, sólo con el veredicto aprobado de la revisión que ella lanza \*\* | su «aprobado» es lo único con que se aprueba sin vos: con coordinadora la lanza ella; sin ella, la propia sesión. Con `plan_review.routine_approval: person`, aprobás vos siempre |
 | 1 · rutina | **Eximir un comando de la comparación con main** (`compare-waiver`): un comando que la historia modifica y que no se puede comparar con su versión de `main` (por ejemplo, porque usa la red). La firma la coordinadora, aunque el perfil no la nombre; sin coordinadora, la persona que trabaja. El perfil la vuelve tuya con `approvals.owner_only`. | vos | espera | la coordinadora \*, o vos | la coordinadora \* | no aplica |
 | 2 · excepción | **Aprobar el plan de una historia delicada** (`plan-approval` cuando `risk-class` dice `delicate`), con su maqueta | vos, con tu click o tu «aprobado» | espera | vos, con tu click o tu «aprobado» (también en la pestaña de la coordinadora); sin eso, nadie, aunque el perfil nombre `plan-approval:delicada` | espera | ataca el plan y avisa; su «aprobado» nunca aprueba un plan delicado |
@@ -866,7 +871,7 @@ ventana.
 
 La sesión de la coordinadora es un agente. Si decide aprobar una firma delegada por su cuenta,
 el arnés no lo distingue de un ok del dueño. Por eso a la lista de delegadas sólo va lo de bajo riesgo: aprobar planes. La vuelta extra de
-revisores no va: pasado el tope, la firma el dueño.
+revisores no va: pasado el tope, la firma el dueño, salvo en un repo del arnés, donde la firma la coordinadora.
 
 Tocar un freno es sólo del dueño: aprobar un cambio de los controles, los escapes que apagan un freno (salvo los dos de
 abajo), eximir pruebas o un crítico, aceptar un criterio imposible de probar y saltear el pase adversarial.

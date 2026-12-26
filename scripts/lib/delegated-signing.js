@@ -192,6 +192,14 @@ function duenoAusente({ estado, ausente } = {}) {
   } catch (_) { return false; }
 }
 
+/** ¿La ejecución abierta de la sesión `destino` es del arnés (save-brake.js `ejecucionDelArnes`)? Sin ejecución, no. */
+function destinoDelArnes({ estado, destino, arnes }) {
+  try {
+    const guardada = nativeRecord(JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(destino)}.json`), 'utf8')));
+    return require('./who-signs.js').delegacion.ejecucionDelArnes(guardada, { arnes });
+  } catch (_) { return false; }
+}
+
 /**
  * ¿La firma `firma` corre sin ventana (AC 22-25)? `{ ok, motivo?, maquina? }`. Todas las llaves: el id en
  * `approvals.delegated_signing` (los grupos, expandidos) o en DELEGADAS_POR_DEFECTO del catálogo, y no en
@@ -215,16 +223,17 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   const suspendida = susp.activa ? { suspendida: SUS.hastaEn(susp, repo) } : {};
   if (susp.activa && SUS.SIGUEN_DEL_DUENO.includes(firma)) return no(`«${firma}» sigue siendo sólo del dueño también en el modo suspendido: no se delega`);
   const cat = require('./signatures.js');
-  // la vuelta extra de revisores es del dueño; con la marca de dueño ausente la firma la coordinadora designada, como si el
-  // perfil la delegara, para que la ejecución no espere días (T-1296). El perfil la sigue reservando con owner_only o approvals.levels
-  const extraConElDuenoAusente = !susp.activa && firma === 'extra-round' && duenoAusente({ estado, ausente });
+  // la vuelta extra de revisores es del dueño; con la marca de dueño ausente (T-1296), o en una ejecución del arnés, la firma
+  // la coordinadora designada, como si el perfil la delegara. El perfil la sigue reservando con owner_only o approvals.levels
+  const extraDeLaCoordinadora = !susp.activa && firma === 'extra-round'
+    && (duenoAusente({ estado, ausente }) || destinoDelArnes({ estado, destino, arnes }));
   if (!susp.activa) {
     // su constancia nombra al dueño en la huella: aunque el perfil la liste, no tiene vía delegada
     if (firma === 'adversarial-skip') return no('saltear el pase adversarial es sólo del dueño: no se delega');
     if (NUNCA_DELEGABLES.has(firma)) return no(NUNCA_DELEGABLES.get(firma));
     // del nivel 2 se delegan sólo las excepciones de trámite; lo demás, y todo el nivel 3, es sólo del dueño aunque un
     // perfil lo liste (el lector del perfil ya lo saca: esto cubre a quien lee la lista sin ese lector)
-    if (!cat.delegable(firma) && !extraConElDuenoAusente) return no(`«${firma}» es sólo del dueño: no se delega`);
+    if (!cat.delegable(firma) && !extraDeLaCoordinadora) return no(`«${firma}» es sólo del dueño: no se delega`);
   }
   // el nombre de una sesión sin mirar mayúsculas: en un disco que no las distingue, `SES` y `ses` son el mismo marcador
   if (String(destino).toLowerCase() === String(sesion).toLowerCase()) return no('la sesión que implementa no se firma sola sin ventana');
@@ -240,9 +249,9 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   if (!susp.activa) {
     if (ids(a.owner_only, { restringe: true }).includes(firma)) return no(`«${firma}» es sólo del dueño (approvals.owner_only)`);
     // las de DELEGADAS_POR_DEFECTO las firma la coordinadora aunque el perfil no las nombre; owner_only ya las vetó arriba
-    if (!ids(a.delegated_signing).includes(firma) && !cat.DELEGADAS_POR_DEFECTO.includes(firma) && !extraConElDuenoAusente) return no(`el perfil del equipo no delega «${firma}» (approvals.delegated_signing)`);
+    if (!ids(a.delegated_signing).includes(firma) && !cat.DELEGADAS_POR_DEFECTO.includes(firma) && !extraDeLaCoordinadora) return no(`el perfil del equipo no delega «${firma}» (approvals.delegated_signing)`);
     // lo que el perfil subió con approvals.levels deja de delegarse (lo saca también su lector)
-    if (a.levels && typeof a.levels === 'object' && (extraConElDuenoAusente ? cat.effectiveLevel(firma, a.levels) > 2 : !cat.delegable(firma, a.levels))) return no(`«${firma}» es sólo del dueño: el perfil le subió el nivel (approvals.levels)`);
+    if (a.levels && typeof a.levels === 'object' && (extraDeLaCoordinadora ? cat.effectiveLevel(firma, a.levels) > 2 : !cat.delegable(firma, a.levels))) return no(`«${firma}» es sólo del dueño: el perfil le subió el nivel (approvals.levels)`);
   }
   let fp;
   try { fp = (huella || (() => require('./machine-id.js').huella()))(); } catch (e) { return no(`no pude leer la huella de esta máquina (${e.message})`); }

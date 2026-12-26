@@ -317,6 +317,64 @@ test('DeepReviewGate_Suspendido_SoloEnElRepoDeLaLista (T-1257) — suspendido, e
   assert.strictEqual(deProd.run, true, `producción del carril: corre (${deProd.reason})`);
 });
 
+test('DeepReviewGate_RepoDelArnes_SinFecha_LoDiceLaLista — sin suspensión, en el arnés y en su perfil el pase lo decide la lista de suspension.js', (t) => {
+  // 🔴 rojo: pedir el pase de los controles en el arnés, dejar de pedirlo en los otros dos repos o en un producto, saltear
+  // producción, o que con la lista vacía una historia común o de los controles pierda el pase.
+  const { execFileSync } = require('child_process');
+  const ROOT_ARNES = path.join(__dirname, '..', '..', '..', '..');
+  const TC = require(path.join(ROOT_ARNES, 'scripts', 'lib', 'tycon-config.js'));
+  const S = require(path.join(ROOT_ARNES, 'scripts', 'lib', 'suspension.js'));
+  const antes = { raiz: TC.RAIZ_ARNES, guarda: S.guardaSinRevision };
+  t.after(() => { TC.RAIZ_ARNES = antes.raiz; S.guardaSinRevision = antes.guarda; });
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  TC.RAIZ_ARNES = repoCon(t, {});
+  fs.writeFileSync(path.join(TC.RAIZ_ARNES, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const repos = {};
+  for (const nombre of ['tycon-harness', 'harness-team-profile', 'harness-maintainers', 'acme-product']) {
+    repos[nombre] = repoCon(t, { yaml: 'deep_review: always\n' });
+    execFileSync('git', ['init', '-q', repos[nombre]], { stdio: 'ignore', windowsHide: true });
+    execFileSync('git', ['-C', repos[nombre], 'remote', 'add', 'origin', `https://github.com/acme/${nombre}.git`], { stdio: 'ignore', windowsHide: true });
+  }
+  // la pausa de los mismos dos repos, en su último día y en el siguiente
+  const pausaEl = (dia) => S.vigente({ suspended_until: { until: '2026-12-29', repos: ['tycon-harness', 'harness-team-profile'] } }, new Date(2026, 11, dia, 12));
+  const vencida = pausaEl(30);
+  const en = (nombre, ...rel) => [path.join(repos[nombre], ...rel)];
+  const corre = (nombre, rule, extra = {}) => pipeline.computeDeepReviewGate({ story: historia(repos[nombre], ['src/a.js']), repo: repos[nombre], files: en(nombre, 'src', 'a.js'), filesDeclarado: true,
+    delicate: rule ? { value: true, rule, reason: 'prueba' } : { value: false, rule: null, reason: 'prueba' }, suspension: vencida, ...extra }).run;
+  // con la pausa vigente la lista no afloja nada: contesta igual que vacía, en cada repo y con cada riesgo
+  const conLaPausa = () => Object.keys(repos).map((nombre) => [null, 'controles', 'porton-instalador-migracion', 'produccion', 'rutas-sensibles', 'no-pude-saber'].flatMap((rule) => [
+    {}, { files: [] }, { files: en(nombre, 'scripts', 'hooks', 'prod-access-guard.js') }, { files: en(nombre, 'team-profile.json') }, { files: en('acme-product', 'src', 'auth', 'x.js') },
+  ].map((extra) => corre(nombre, rule, { ...extra, suspension: pausaEl(29) }))));
+  assert.strictEqual(vencida.activa, false, 'el 30/12 la pausa ya no rige');
+  const conLista = (reglas) => { S.guardaSinRevision = (regla, archivos) => reglas.includes(regla) && !archivos.some(S.sigueConPase); };
+  conLista([]);
+  const deHoy = conLaPausa();
+  conLista(['controles']);
+  assert.deepStrictEqual(conLaPausa(), deHoy, 'con la pausa vigente, nada cambia');
+  // [controles, instalador, producción, común] en el arnés, con cada respuesta
+  const FILAS = [[['controles'], [false, true, true, false]], [['controles', 'porton-instalador-migracion'], [false, false, true, false]], [[], [true, true, true, true]]];
+  for (const [reglas, esperado] of FILAS) {
+    conLista(reglas);
+    for (const nombre of ['tycon-harness', 'harness-team-profile']) {
+      assert.deepStrictEqual(['controles', 'porton-instalador-migracion', 'produccion', null].map((r) => corre(nombre, r)), esperado, `${nombre}, ${JSON.stringify(reglas)}`);
+    }
+    for (const nombre of ['harness-maintainers', 'acme-product']) assert.strictEqual(corre(nombre, 'controles'), true, nombre);
+    assert.strictEqual(corre('tycon-harness', 'controles', { deepReview: true }), true, 'un pedido explícito lo corre igual');
+    // el freno de producción vive entre los controles y nunca pierde el pase
+    for (const rule of [null, 'controles']) assert.strictEqual(corre('tycon-harness', rule, { files: en('tycon-harness', 'scripts', 'hooks', 'prod-access-guard.js') }), true, 'el freno de producción');
+    // lo que dicen los archivos cuenta aunque la historia no sea delicada
+    assert.strictEqual(corre('tycon-harness', null, { files: en('tycon-harness', 'scripts', 'production', 'consulta.js') }), true, 'producción, en una historia común');
+    // sin los archivos del cambio no se sabe qué trae: los que declara la historia no alcanzan
+    assert.notStrictEqual(corre('tycon-harness', null, { files: [], filesDeclarado: false }), false, 'sin --files');
+    // el camino corto, sin historia: lo delicado sale de los archivos del carril, no de «no pude leer la story»
+    const corto = { story: null, delCarril: true, delicate: undefined, files: en('tycon-harness', 'team-profile.json') };
+    assert.strictEqual(corre('tycon-harness', null, corto), esperado[0], `el camino corto, ${JSON.stringify(reglas)}`);
+    // un archivo de otro repo no se mide acá: el pase corre
+    assert.strictEqual(corre('tycon-harness', null, { files: en('acme-product', 'src', 'auth', 'x.js') }), true, 'un archivo de otro repo');
+  }
+});
+
 test('T-1910 SalteoDelPase_SinFiles_UsaLosArchivosQueMidioElPorton — una tanda de una historia delicada con el pase suspendido', (t) => {
   // 🔴 rojo: el portón, con los archivos de la tanda (sólo controles), dice que el pase no corre por la suspensión; el
   // salteo sin --files medía los archivos que declara la historia entera (con producción) y decía que corre. Las dos

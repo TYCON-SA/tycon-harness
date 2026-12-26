@@ -77,12 +77,15 @@ function suspensionDe({ perfil, casa, env, arnes, ahora } = {}) {
 // las claves de team-repos.json que nombran los repos del arnés de la organización: las copias del arnés
 // (`harness_copies`) no, porque son de otros equipos
 const REPOS_DEL_ARNES = Object.freeze(['public', 'profile', 'operations', 'maintainers']);
+// los dos donde lo que nombra suspension.js (REGLAS_SIN_REVISION) guarda sin revisores ni pase; en los otros dos se piden
+const REPOS_SIN_REVISION = Object.freeze(['public', 'profile']);
 
 /**
  * Las identidades (host y ruta) de los repos del arnés que nombra el team-repos.json del árbol del perfil: el del arnés
- * que corre, o `arnes` en las pruebas. Una variable no lo elige: el agente la puede poner. Sin poder leerlo, ninguna.
+ * que corre, o `arnes` en las pruebas; `claves`, cuáles de ellos. Una variable no lo elige: el agente la puede poner. Sin
+ * poder leerlo, ninguna.
  */
-function identidadesDelArnes(arnes) {
+function identidadesDelArnes(arnes, claves = REPOS_DEL_ARNES) {
   try {
     const TR = require('./team-repos.js');
     const HR = require('./harness-repo.js');
@@ -91,7 +94,7 @@ function identidadesDelArnes(arnes) {
     if (texto.charCodeAt(0) === 0xfeff) texto = texto.slice(1);
     const r = TR.parse(texto);
     if (!r || !r.ok || !r.data) return [];
-    return REPOS_DEL_ARNES.map((k) => r.data[k]).filter(Boolean).map((ref) => HR.identidadRemoto(TR.url(ref))).filter(Boolean);
+    return claves.map((k) => r.data[k]).filter(Boolean).map((ref) => HR.identidadRemoto(TR.url(ref))).filter(Boolean);
   } catch (_) { return []; }
 }
 
@@ -200,9 +203,9 @@ function sobreCupoDeUnaPersona({ perfil, env, casa, arnes, carril, sesion, repos
  * cada uno por su `origin` (`porQueNoEsDelArnes`). Uno de un producto entre ellos, ninguno, o el archivo sin leer: el
  * motivo. Lo preguntan los avisos al dueño que en los repos del arnés quedan sólo en el registro (T-2200).
  */
-function porQueNoSonDelArnes(raices, { arnes } = {}) {
+function porQueNoSonDelArnes(raices, { arnes, claves } = {}) {
   if (!Array.isArray(raices) || !raices.length) return 'no sé en qué repos cae: no sé si son repos del arnés';
-  const ids = identidadesDelArnes(arnes);
+  const ids = identidadesDelArnes(arnes, claves);
   if (!ids.length) return 'no pude leer los repos del arnés en team-repos.json';
   for (const r of raices) {
     const n = porQueNoEsDelArnes(r, ids);
@@ -374,6 +377,10 @@ const modo = Object.freeze({
   rigeAqui: (o) => SUS().rigeAqui(o),
   /** ¿La suspensión cubre el riesgo de regla `regla` sobre `archivos`? */
   cubreElRiesgo: (regla, archivos) => SUS().cubreElRiesgo(regla, archivos),
+  /** ¿El riesgo de regla `regla` sobre `archivos` va sin revisores ni pase, sin fecha, en los repos de `sinRevision`? */
+  guardaSinRevision: (regla, archivos) => SUS().guardaSinRevision(regla, archivos),
+  /** ¿Todos los repos `raices` son de los que guardan sin revisores ni pase lo que dice `guardaSinRevision`? */
+  sinRevision: (raices, o) => porQueNoSonDelArnes(raices, { ...o, claves: REPOS_SIN_REVISION }) === null,
   /** Anota un freno que la suspensión dejó pasar. */
   anotarSalteado: (o) => SUS().anotarSalteado(o),
 });
@@ -383,6 +390,8 @@ const delegacion = Object.freeze({
   delegaSinVentana: (o) => DS().delegaSinVentana(o),
   /** Pasar el tope del camino corto: por qué lo aprueba una persona, o null con las dos mitades (`sobreCupoDeUnaPersona`). */
   sobreCupoDeUnaPersona: (o) => sobreCupoDeUnaPersona(o),
+  /** ¿La ejecución del marcador `guardada` cae entera en los repos del arnés? (save-brake.js `ejecucionDelArnes`). */
+  ejecucionDelArnes: (guardada, o) => require(path.join(PIPELINE_LIB, 'save-brake.js')).ejecucionDelArnes(guardada, o),
   /** ¿Son todos repos del arnés que nombra team-repos.json? null si lo son, o por qué no (`porQueNoSonDelArnes`). */
   porQueNoSonDelArnes: (raices, o) => porQueNoSonDelArnes(raices, o),
   /** ¿El perfil deja `firma` sólo al dueño (`approvals.owner_only`)? */

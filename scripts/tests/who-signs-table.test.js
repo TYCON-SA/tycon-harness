@@ -465,11 +465,13 @@ test('T27 QuienFirma_SobreCupo_ConLasDosMitades_LaCoordinadora — T-1946', () =
   } finally { if (globalPrevio === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = globalPrevio; }
   // sin la lista que se pide no se sabe dónde pasa el tope: la persona
   assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO), { conCarril: false })), 'dueno', 'sin la lista del carril, la persona');
-  // riesgo alto (producción, firmas, el perfil, team-repos.json): en los repos del arnés, la coordinadora (decisión 98,
-  // T-2195); en un producto, la persona aunque rija la suspensión en ese repo, como hoy
+  // riesgo alto (producción, firmas, el perfil): en los repos del arnés, la coordinadora (decisión 98, T-2195); en un
+  // producto, la persona aunque rija la suspensión en ese repo, como hoy. team-repos.json, que dice cuáles son los repos
+  // del arnés, la persona en todos lados
   const SUSP = 'suspended-by-profile';
   const suspendido = conDelegada(SUSP, { suspended_until: { until: '2099-01-01', repos: ['tycon-harness', 'juguete-producto'] } });
-  for (const sensible of ['team-repos.json', ['team', 'profile.json'].join('-'), 'scripts/lib/signatures.js', 'scripts/production/guard-libs/lib/tycon-config.js']) {
+  assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO), { allowedFiles: [...nueve, 'team-repos.json'] })), 'dueno', 'team-repos.json: la persona, también en el arnés');
+  for (const sensible of [['team', 'profile.json'].join('-'), 'scripts/lib/signatures.js', 'scripts/production/guard-libs/lib/tycon-config.js']) {
     assert.strictEqual(quien(pide(SUSP, arnes, suspendido, { allowedFiles: [...nueve, sensible] })), 'coordinadora', `${sensible}: riesgo alto en el arnés, la coordinadora`);
     assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO), { allowedFiles: [...nueve, sensible] })), 'coordinadora', `${sensible}: riesgo alto en el arnés sin suspensión, la coordinadora`);
     assert.strictEqual(quien(pide(SUSP, producto, suspendido, { allowedFiles: [...nueve, sensible] })), 'dueno', `${sensible}: riesgo alto en un producto, la persona aunque rija la suspensión`);
@@ -537,13 +539,14 @@ const EN_MAIN = Object.freeze({
   'sc producto pruebas': 'DDDDDD', 'sc producto codigo': 'DDDDDD', 'sc producto produccion': 'DDDDDD', 'sc producto quien-firma': 'DDDDDD',
   'sc producto sensible': 'DDDDDD', 'sc producto seis': 'DDDDDD',
 });
-// lo único que cambia la decisión 98: en el arnés, lo de riesgo alto pasa a la coordinadora donde ya delegaba lo demás.
+// lo único que cambia la decisión 98: en el arnés, lo de riesgo alto pasa a la coordinadora donde ya delegaba lo demás,
+// salvo team-repos.json («sensible»), que dice cuáles son los repos del arnés.
 // Sin confirmar, la persona; pasar el tope con el perfil de fábrica (que no lo nombra), la persona. En un producto, nada.
 // De 6 a 8 archivos de programa en el arnés («seis») sigue siendo del dueño: si decide lo contrario, se cambia
 // `tope-delegado` en adhoc-list.js y esta fila suma 'al arnes seis': 'DCDCCC'
 const CON_LA_98 = Object.freeze({
-  'al arnes produccion': 'DCDCCC', 'al arnes quien-firma': 'DCDCCC', 'al arnes sensible': 'DCDCCC',
-  'sc arnes produccion': 'DCDCCD', 'sc arnes quien-firma': 'DCDCCD', 'sc arnes sensible': 'DCDCCD',
+  'al arnes produccion': 'DCDCCC', 'al arnes quien-firma': 'DCDCCC',
+  'sc arnes produccion': 'DCDCCD', 'sc arnes quien-firma': 'DCDCCD',
 });
 
 // 🔴 Falla con: un repo del arnés con dos copias de trabajo que no cuenta como del arnés (git no contestó: `--worktree`

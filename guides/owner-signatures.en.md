@@ -52,12 +52,14 @@ harness sessions and product sessions, on any machine, with no list of machines.
   notice goes out through the channels: the `ADHOC_NOTICE_LOGGED` line in `adhoc.log` names the rule and the file, the
   daily report counts it, and the coordinator names it to the owner in the chat. Without that line it does not open. Once
   open, the session writes and saves the sensitive files its list names, by the same measure and with no need for the
-  suspended mode; a sensitive file the list does not name stays blocked. The
+  suspended mode; a sensitive file the list does not name stays blocked. `team-repos.json`, which names those
+  repos, is always opened by a person. The
   list, the tests, the reviewers and the pass stay the same, and the owner still signs the entry to main. When in doubt
   (a repo it cannot place, an unreadable `team-repos.json`, a list mixed with a product, a risk it could not measure), a
   person opens it. Nothing changes in a product. From 6 to 8 code files, a person opens it in the harness too.
 - **The first extra round of reviewers past the cap goes without a signature**, if there is something to review and
-  nothing about security or data is open. From the second on, the owner signs it.
+  nothing about security or data is open. From the second on, the owner signs it; in a harness repo, or with the owner
+  away, the designated coordinator does.
 
 ## A file signature for another session
 

@@ -224,6 +224,12 @@ const FRENOS_SALTEADOS = Object.freeze({
  * Producción, seguridad y las demás reglas siguen como siempre.
  */
 const REGLAS_SUSPENDIDAS = Object.freeze(['controles', 'porton-instalador-migracion']);
+/**
+ * Las reglas de riesgo alto que en el repo del arnés y en el de su perfil (who-signs.js `sinRevision`) guardan sin
+ * revisores ni pase, sin fecha. Lo que no está acá los pide: producción, el instalador, las rutas sensibles y lo que no
+ * se pudo medir. Vacía, todo los pide.
+ */
+const REGLAS_SIN_REVISION = Object.freeze(['controles']);
 // lo de producción que vive entre los controles o el instalador (el freno de producción, sus copias y su registro, y los
 // guiones que despliegan, anotan el despliegue o deciden la vuelta atrás, risk-paths.js RE_CONTROL_GRAVE): sigue con
 // revisores y pase aun suspendido, y lo abre una persona (T-1609). Sus pruebas no
@@ -243,6 +249,11 @@ function sigueConPase(f) {
 /** ¿La suspensión cubre el riesgo de regla `regla` sobre `archivos`? Una regla de la lista y ningún archivo de producción. */
 function cubreElRiesgo(regla, archivos = []) {
   return REGLAS_SUSPENDIDAS.includes(regla) && !(archivos || []).some(sigueConPase);
+}
+
+/** ¿El riesgo de regla `regla` sobre `archivos` guarda sin revisores ni pase, sin fecha? Con ningún archivo de producción. */
+function guardaSinRevision(regla, archivos = []) {
+  return REGLAS_SIN_REVISION.includes(regla) && !(archivos || []).some(sigueConPase);
 }
 
 /** ¿La suspensión del perfil rige en la carpeta `cwd`? `{ hasta }` o null; nunca tira. */
@@ -444,6 +455,6 @@ function main(argv) {
   return leido.faltas.length ? 3 : 0;
 }
 
-module.exports = { MAX_DIAS, SIGUEN_DEL_DUENO, ARCHIVO_LLAVE, rutaDeLaLlave, leerLlave, deLaLlave, juntar, hastaEn, soloDelPerfil, FRENOS_SALTEADOS, REGLAS_SUSPENDIDAS, sigueConPase, cubreElRiesgo, motivo, vigente, nombreDelRepo, rigeEn, delPerfil, rigeAqui, carpeta, anotarSalteado, leerSalteados, frenoDelTrabajo, armarInforme };
+module.exports = { MAX_DIAS, SIGUEN_DEL_DUENO, ARCHIVO_LLAVE, rutaDeLaLlave, leerLlave, deLaLlave, juntar, hastaEn, soloDelPerfil, FRENOS_SALTEADOS, REGLAS_SUSPENDIDAS, REGLAS_SIN_REVISION, sigueConPase, cubreElRiesgo, guardaSinRevision, motivo, vigente, nombreDelRepo, rigeEn, delPerfil, rigeAqui, carpeta, anotarSalteado, leerSalteados, frenoDelTrabajo, armarInforme };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
