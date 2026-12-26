@@ -96,6 +96,9 @@ test('T5 los pasos pasan el JSON como archivo, no por la entrada con un heredoc'
   assert.doesNotMatch(paso9, /--findings <array\.json \| ->/, 'paso 9: los hallazgos por la entrada');
   assert.match(paso9, /--findings <array\.json>/);
   assert.match(leer('skills/tycon-create-story/first-time.md'), /JSON en tu carpeta temporal[^\n]*\n?[^\n]*herramienta de editar/);
+  // 🔴 mutación: volver a «guarda el JSON … en otro archivo» sin decir con qué herramienta en el paso 8
+  assert.match(leer('skills/tycon-pipeline/steps/step-08-adversarial-pass.md'),
+    /guarda el JSON que devolvió la herramienta\s+en otro archivo de su carpeta temporal, tal cual y con la herramienta de editar \(Write\)/);
 });
 
 test('T6 el bloque de nombres del CLAUDE.md dice qué herramienta escribe archivos, en las dos herramientas', () => {
