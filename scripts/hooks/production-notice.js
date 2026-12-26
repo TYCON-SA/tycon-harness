@@ -249,6 +249,32 @@ const esVersionBajada = (dir) => !!dir && existe(path.join(dir, MANIFIESTO_BAJAD
 const BAJADA = [ARNES, path.resolve(__dirname, '..', '..')].find(esVersionBajada) || null;
 // lo que el instalador dejó, escrito por root (install-guard.sh): la misma forma que el manifiesto, `files: [{ path, blob }]`
 const CONSTANCIA_INSTALADO = path.join(OPT, 'production', 'installed-files.json');
+// lo que el instalador estaba instalando cuando se cortó o falló (install-guard.sh, antes de la primera pieza): blobs
+// ya verificados, varios por archivo
+const CONSTANCIA_PENDIENTE = path.join(OPT, 'production', 'installed-files.pending.json');
+
+/**
+ * `ruta → Set de blobs` de la lista de lo que se estaba instalando, o null. Vale sólo un archivo común (no un enlace),
+ * del mismo dueño que la constancia (root, fuera de las pruebas) y que nadie más escribe: uno ilegible o ajeno no cuenta,
+ * y la pieza sigue saliendo cambiada.
+ */
+function pendienteDe(archivo, constancia = CONSTANCIA_INSTALADO) {
+  try {
+    const st = fs.lstatSync(archivo);
+    if (!st.isFile() || (st.mode & 0o022) || st.uid !== fs.lstatSync(constancia).uid) return null;
+    const j = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    if (!j || !Array.isArray(j.files)) return null;
+    const m = new Map();
+    for (const f of j.files) {
+      if (!f || typeof f.path !== 'string' || typeof f.blob !== 'string') continue;
+      if (!m.has(f.path)) m.set(f.path, new Set());
+      m.get(f.path).add(f.blob);
+    }
+    return m;
+  } catch { return null; }
+}
+const enPendiente = (pendiente, ruta, antes, blob) => !!pendiente
+  && [ruta, antes].some((r) => r && pendiente.has(r) && pendiente.get(r).has(blob));
 
 /** El blob de git de un archivo, calculado acá: una máquina con una versión bajada puede no tener git. */
 function blobSinGit(archivo) {
@@ -273,7 +299,7 @@ function blobsDe(archivo) {
  * @param {string} [antes] la ruta de la biblioteca compartida de la que sale antes de la copia propia
  * @returns {'al-dia'|'vieja'|'alterada'|'sin-publicado'}
  */
-function estadoContraVersionBajada(instalado, rutaEnRepo, corre, dejado, antes) {
+function estadoContraVersionBajada(instalado, rutaEnRepo, corre, dejado, antes, pendiente = null) {
   const blob = blobSinGit(instalado);
   if (!blob) return 'alterada';
   const publicado = corre.get(rutaEnRepo);
@@ -283,7 +309,8 @@ function estadoContraVersionBajada(instalado, rutaEnRepo, corre, dejado, antes) 
   if (!dejado) return 'vieja';
   // una constancia de antes de la copia propia anota la biblioteca con la ruta de la compartida, de donde se copió
   const anotado = dejado.has(rutaEnRepo) ? dejado.get(rutaEnRepo) : (antes ? dejado.get(antes) : undefined);
-  return anotado === blob ? 'vieja' : 'alterada';
+  // la de una instalación que se cortó o falló a mitad: verificada, no cambiada a mano
+  return anotado === blob || enPendiente(pendiente, rutaEnRepo, antes, blob) ? 'vieja' : 'alterada';
 }
 
 // El texto exacto: lo busca una prueba y lo lee la persona en cada arranque.
@@ -361,7 +388,7 @@ function revisadoDelLector(texto, copia) {
  * @param {{ bajada?: string, corre?: Map<string,string>, dejado?: Map<string,string>|null }} donde la versión bajada que
  *   corre, con su manifiesto y la constancia; sin `bajada`, el clon (origin/main)
  */
-function estadoDelLectorArmado(instalado, b, { bajada, dejado } = {}) {
+function estadoDelLectorArmado(instalado, b, { bajada, dejado, pendiente = null } = {}) {
   const blob = blobSinGit(instalado);
   if (!blob) return 'alterada';
   let texto = null;
@@ -373,7 +400,7 @@ function estadoDelLectorArmado(instalado, b, { bajada, dejado } = {}) {
   if (bajada) {
     if (!dejado) return 'vieja';
     const anotado = dejado.has(b.repo) ? dejado.get(b.repo) : dejado.get(b.antes);
-    return anotado === blob ? 'vieja' : 'alterada';
+    return anotado === blob || enPendiente(pendiente, b.repo, b.antes, blob) ? 'vieja' : 'alterada';
   }
   // en el clon, una versión publicada de la compartida o de la copia que tuvo es una que se revisó en su momento
   const e = estadoContraPublicado(instalado, b.repo, b.antes);
@@ -488,13 +515,14 @@ function juzgar({ soloLeer = false, reporte = REPORTE, reindex = false } = {}) {
     if (BAJADA) {
       const corre = blobsDe(path.join(BAJADA, MANIFIESTO_BAJADA));
       const dejado = blobsDe(CONSTANCIA_INSTALADO);
+      const pendiente = pendienteDe(CONSTANCIA_PENDIENTE);
       if (!corre) {
         avisos.push(`🟠 no pude leer el manifiesto de la versión bajada del arnés (${path.join(BAJADA, MANIFIESTO_BAJADA)}): no puedo decir si el freno instalado está al día ni si alguien lo cambió.`);
         if (bibliotecasFaltan.length) aMediasPorBibliotecas();
       } else {
         // 🟠 una constancia que está y no se lee no es «no hay constancia»: sin esto, romperla callaba «alguien lo cambió»
         if (!dejado && existe(CONSTANCIA_INSTALADO)) avisos.push(`🟠 no pude leer la constancia de lo que dejó el instalador del freno (/opt/tycon/production/installed-files.json): no puedo decir si alguien cambió el freno. Reinstalalo: open ${INSTALADOR}`);
-        estadoDe = (p) => (p.built ? estadoDelLectorArmado(p.instalado, p, { bajada: BAJADA, dejado }) : estadoContraVersionBajada(p.instalado, p.repo, corre, dejado, p.antes));
+        estadoDe = (p) => (p.built ? estadoDelLectorArmado(p.instalado, p, { bajada: BAJADA, dejado, pendiente }) : estadoContraVersionBajada(p.instalado, p.repo, corre, dejado, p.antes, pendiente));
         textoAlterada = 'el freno instalado NO coincide con la versión del arnés que corre ni con lo que dejó el instalador';
         causaAlterada = 'alguien lo cambió';
       }
@@ -678,7 +706,7 @@ function pieDeRaiz(indice, prod, cwd, reporte) {
 
 if (COMO_MODULO) {
   // para las pruebas: el juicio contra lo publicado, sin correr el aviso
-  module.exports = { abrirInstalador, juzgar, pieDeRaiz, TEXTO_WINDOWS, TEXTO_WINDOWS_DONDE, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, bibliotecasEn, COPIA_PROPIA, revisadoDelLector, estadoDelLectorArmado, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
+  module.exports = { abrirInstalador, juzgar, pieDeRaiz, TEXTO_WINDOWS, TEXTO_WINDOWS_DONDE, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, bibliotecasEn, COPIA_PROPIA, revisadoDelLector, estadoDelLectorArmado, pendienteDe, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
 } else {
   try { main(); } catch (e) {
     // un aviso que se rompe no puede romper el arranque de la sesión
