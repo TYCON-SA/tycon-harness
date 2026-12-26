@@ -1139,12 +1139,16 @@ function storyByConsoleMessage(rutas, via) {
     '',
     ...rutas.map((p) => `  ${norm(p)}`),
     ...(via ? [`  (detectado en ${via})`] : []),
-    `  Una historia se escribe con la herramienta de edición (${HERRAMIENTA_DE_EDITAR}), que el arnés lee. Desde`,
+    `  Una historia se edita con la herramienta de edición (${HERRAMIENTA_DE_EDITAR}), que el arnés lee. Desde`,
     '  la consola no se ve qué queda escrito: no pruebes otra forma de consola, frena igual.',
     '  Para cambiar su estado usá el comando del orquestador:',
     `  · node ${MARKER_JS} update-story-status <ruta de la historia> <estado>`,
     `  · node ${MARKER_JS} update-pipeline-status <ruta de la historia> <tanda|--all> <estado>`,
-    '  Si tu comando no escribía la historia y sólo la nombraba, decíselo a la persona: es un freno de más y se anota.',
+    '  Si es un programa que tenés que correr, escribe OTRO archivo y sólo nombra la historia en un texto, el freno no',
+    '  sabe a cuál escribe: pasale ese nombre como argumento o poné ese texto en un archivo aparte que el programa lea.',
+    '  El argumento sirve sólo si la ruta es un dato. Si el programa la abre para escribir (`open(sys.argv[1], \'w\')`),',
+    '  está escribiendo la historia y frena igual: usá Edit/Write (en Codex, apply_patch).',
+    '  Si frena y tu comando no escribía la historia, decíselo a la persona: es un freno de más y se anota.',
   ].join('\n');
 }
 

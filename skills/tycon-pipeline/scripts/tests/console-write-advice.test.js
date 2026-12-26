@@ -29,7 +29,7 @@ const RECETAS = [
   [/<<\s*['"]?[A-Z]+['"]?/, 'un heredoc'],
   [/\bcat\s+>/, '`cat >`'],
   [/\b(python3?|node)\s+-\s/, 'un intérprete por la entrada'],
-  [/sys\.argv/, 'un guion que recibe la ruta'],
+  [/\bpython3?\s+-\s+"<ruta>"/, 'un guion que recibe la ruta por argumento'],
   [/sin fricción/, '«sin fricción» por la consola'],
   [/SP=\/ruta/, 'una variable con la ruta para escribir por consola'],
 ];
