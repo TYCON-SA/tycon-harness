@@ -98,7 +98,6 @@ not ask for a file.
 | arnes | `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ («class»: the retirement deletes it) | the map of renames to English: the old names do not travel |
 | agent-skills | `skills/projects/` _(del repo del equipo; no está en esta copia)_ `skills/infrastructure/` _(del repo del equipo; no está en esta copia)_ | skills of clients' projects and of the company's infrastructure |
 | agent-skills | `**/denylist*.json` `**/replacements*.json` («class»: agent-skills has none today) | what is private to publishing, in case it ever shows up |
-| both | the private publishing files with their old name («class») | they come from the renames map, so this table does not list them: naming them would be writing the old paths in a guide that travels |
 
 ## The replacements
 

@@ -1259,28 +1259,17 @@ test('A2a Review_HooksAnyForm_McpServers_TrailingDotAndReservedNames_ThirdPartyU
     bad = fmCase(nm, `---\nname: ${nm}\n${body}\n---\n`);
     assert.ok(bad.some((x) => /no se juzga/.test(x.reason)), `${nm}: ${JSON.stringify(bad)}`);
   }
-  // (a verificar aparte) un manifiesto de paquete con su clave vieja `nombre` vale, como lo acepta el cargador
+  // un manifiesto de paquete con su clave vieja `nombre` se rechaza diciendo qué falta: el cargador no la lee
   fs.mkdirSync(path.join(lab, 'packs', 'viejo'), { recursive: true });
   fs.writeFileSync(path.join(lab, 'packs', 'viejo', 'pack.json'), JSON.stringify({ nombre: 'viejo', descripcion: 'x', revisores: [] }));
-  assert.deepEqual(enCasaDeLaboratorio(() => TEAM.contentProblems(lab, [{ path: 'packs/viejo/pack.json' }])).r, []);
+  const oldKeys = enCasaDeLaboratorio(() => TEAM.contentProblems(lab, [{ path: 'packs/viejo/pack.json' }])).r;
+  assert.equal(oldKeys.length, 1, JSON.stringify(oldKeys)); assert.match(oldKeys[0].reason, /el name del paquete .* tiene que ser el de su carpeta \(viejo\)/);
   // el revisor del paquete y su agente con distinta caja: rechazado igual en cualquier disco
   const vv = toyVersion(path.join(lab, 'vv'), { agents: ['tycon-core'] });
   fs.rmSync(path.join(lab, 'layer'), { recursive: true, force: true });
   const caseL = toyLayer(lab, [['packs/eq/pack.json', packJson('eq', [['team-rev', 'base']])], ['agents/Team-Rev.md', agentMd('Team-Rev')]]);
   const rc = TEAM.checkAgainstVersion(caseL.dir, caseL.files, vv, { env: {} });
   assert.equal(rc.ok, false); assert.ok(rc.problems.some((x) => /caja/.test(x.reason)), JSON.stringify(rc.problems));
-  // un paquete PÚBLICO de la versión con sus claves viejas (`revisores`/`agente`): su agente no
-  // es del núcleo, y una capa sana no choca falsamente con él
-  const vOld = toyVersion(path.join(lab, 'vold'), { agents: ['tycon-core', 'pub-viejo'], packs: { publico: ['pub-viejo'] } });
-  const oldPack = JSON.stringify({ nombre: 'publico', descripcion: 'público con claves viejas', revisores: [{ agente: 'pub-viejo', grupo: 'base', cuando: { deteccion: 'csModified' }, superficie: { paths: ['**/*.cs'] }, profundidad: 'standard', prefijos: ['PUB'] }] });
-  fs.writeFileSync(path.join(vOld, 'packs', 'publico', 'pack.json'), oldPack);
-  const relmOld = JSON.parse(fs.readFileSync(path.join(vOld, '.tycon-release.json'), 'utf8'));
-  relmOld.files.find((f) => f.path === 'packs/publico/pack.json').blob = TEAM.blobOf(Buffer.from(oldPack));
-  fs.writeFileSync(path.join(vOld, '.tycon-release.json'), JSON.stringify(relmOld));
-  fs.rmSync(path.join(lab, 'layer'), { recursive: true, force: true });
-  const saneL = toyLayer(lab, [['packs/eq/pack.json', packJson('eq', [['rev-a', 'base']])], ['packs/eq/agents/rev-a.md', agentMd('rev-a')]]);
-  const ro = enCasaDeLaboratorio(() => TEAM.checkAgainstVersion(saneL.dir, saneL.files, vOld, { env: {} })).r;
-  assert.equal(ro.ok, true, `un paquete público con claves viejas no vuelve núcleo a su agente: ${JSON.stringify(ro.problems)}`);
   // un tramo con punto final o un nombre reservado de Windows pisaría otro archivo en ese disco
   for (const p of ['packs/clients./pack.json', 'agents/con.md', 'skills/aux/SKILL.md', 'skills/x./SKILL.md']) assert.notEqual(TEAM.layerPathProblem(p), null, `${p} no entra`);
   assert.equal(TEAM.layerPathProblem('agents/consola.md'), null, 'un nombre que sólo empieza como uno reservado entra');

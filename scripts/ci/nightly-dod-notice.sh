@@ -34,7 +34,6 @@
 #   TYCON_NOTICE_STATE_DIR  dónde viven los pendientes (default: aviso-dod en el estado de siempre, el de state-dir.sh)
 #   TYCON_NOTICE_RETRIES    intentos de envío en total (default 3)
 #   TYCON_NOTICE_WAIT_S     segundos entre intentos (default 30)
-#   (los nombres viejos en castellano siguen valiendo hasta el retiro: scripts/lib/renames.json)
 #   TYCON_NOTICE_FETCH_RETRIES  intentos de traer main cuando falla por red (default 3)
 #   TYCON_NOTICE_FETCH_WAIT_S    segundos entre esos intentos (default 60)
 #
@@ -90,10 +89,6 @@ else
     fi
   fi
 fi
-# Las variables renombradas a inglés: la biblioteca, por la ubicación de este script (vive en el arnés).
-. "$SELF_ROOT/scripts/lib/legacy-names.sh"
-legacy_env TYCON_NOTICE_DRYRUN; legacy_env TYCON_NOTICE_NOTIFY; legacy_env TYCON_NOTICE_TODAY
-legacy_env TYCON_NOTICE_STATE_DIR; legacy_env TYCON_NOTICE_RETRIES; legacy_env TYCON_NOTICE_WAIT_S
 # Sin TYCON_NOTICE_NOTIFY, el aviso sale por notify.js del lado de la sesión: los canales del perfil y las credenciales
 # de esta máquina (sin la lista en el perfil, Telegram, como siempre).
 NOTIFY="${TYCON_NOTICE_NOTIFY:-}"

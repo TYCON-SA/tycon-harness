@@ -40,12 +40,12 @@ function avisaElSistema(env = process.env) {
 const REAL_WATCH = avisaElSistema();
 if (!REAL_WATCH) require(STEADY_WATCH);
 
-const started = new Set();
+const { deadPid, ownProcesses, stopOffice } = require('./lib/dead-process.js');
+const started = ownProcesses();
 // cada caso apaga los procesos que arrancó al terminar: no quedan decenas vivos, con su hilo de la foto, mientras corren
 // los siguientes
-const killStarted = () => { for (const pid of started) { try { process.kill(pid, 'SIGKILL'); } catch { /* ya salió */ } } started.clear(); };
-test.afterEach(killStarted);
-test.after(killStarted);
+test.afterEach(() => started.stop());
+test.after(() => started.stop());
 
 // A toy machine: the state folders the office watches and one live session. These tests measure the office without the
 // organization site: the team's profile, laid over the tree in the validation runs, does bring a site.url.
@@ -90,7 +90,7 @@ function reemplazar(archivo, texto) {
 function openSync(m, more) {
   const r = spawnSync('node', [OFFICE, '--open'], { input: '', env: envOf(m.home, more), encoding: 'utf8', timeout: 20000 });
   const lock = readLock(m);
-  if (lock && lock.pid) started.add(lock.pid);
+  started.office(lock);
   return r;
 }
 function openAsync(m, more) {
@@ -99,7 +99,7 @@ function openAsync(m, more) {
     let out = ''; let err = '';
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { err += d; });
-    c.on('close', (status) => { const lock = readLock(m); if (lock && lock.pid) started.add(lock.pid); resolve({ status, stdout: out, stderr: err }); });
+    c.on('close', (status) => { started.office(readLock(m)); resolve({ status, stdout: out, stderr: err }); });
   });
 }
 const urlOf = (stdout) => (stdout.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?t=([0-9a-f]+)/) || []);
@@ -185,6 +185,24 @@ test('T1 Server_StartsOnLoopback_WritesLock: arranca aparte, sólo en 127.0.0.1,
   assert.match(home.type, /text\/html/);
 });
 
+// 🔴 Falla con: un cierre que corta por el número guardado sin preguntar quién lo tiene
+test('Cleanup_NumberTakenByAnotherProcess_IsLeftAlive: el cierre corta la oficina de la prueba y nunca un proceso ajeno', async (t) => {
+  const other = started.child(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }));
+  const m = toy();
+  openSync(m);
+  const lock = readLock(m);
+  // la oficina sigue abierta y el número es de otro: contesta con el suyo, y no es ése
+  assert.strictEqual(await stopOffice({ ...lock, pid: other.pid }, { waitMs: 300 }), 'left');
+  assert.ok(alive(lock.pid) && alive(other.pid), 'no cortó a ninguno');
+  assert.strictEqual(await stopOffice(lock), 'stopped', 'la suya sí');
+  assert.ok(!alive(lock.pid));
+  // la oficina ya no está y su número lo tiene otro: nadie contesta
+  assert.strictEqual(await stopOffice({ ...lock, pid: other.pid }, { waitMs: 300 }), 'left');
+  assert.ok(alive(other.pid), 'el ajeno sigue vivo');
+  assert.strictEqual(await stopOffice({ ...lock, pid: deadPid() }), 'gone');
+  t.diagnostic(`el cierre cortó la oficina de la prueba y dejó vivo un proceso ajeno (${process.platform})`);
+});
+
 test('T2 Server_SecondOpen_ReusesTheLiveOne: la segunda apertura usa el que está', async () => {
   const m = toy();
   const first = openSync(m);
@@ -200,7 +218,7 @@ test('T2 Server_SecondOpen_ReusesTheLiveOne: la segunda apertura usa el que est�
 test('T3 Server_StaleLock_IsReplaced: un candado de un proceso muerto, o que no contesta, se reemplaza', async () => {
   const m = toy();
   fs.mkdirSync(path.dirname(lockOf(m)), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(lockOf(m), JSON.stringify({ pid: require('./lib/dead-process.js').deadPid(), port: 9, token: 'viejo', startedAt: new Date().toISOString() }));
+  fs.writeFileSync(lockOf(m), JSON.stringify({ pid: deadPid(), port: 9, token: 'viejo', startedAt: new Date().toISOString() }));
   assert.strictEqual(openSync(m).status, 0);
   const fresh = readLock(m);
   assert.notStrictEqual(fresh.token, 'viejo');
@@ -570,8 +588,7 @@ test('T8c PrPhoto_NotRenewedWithKeeperAlive @T-600: con el cuidador de pedidos v
   // un cuidador que cuenta como vivo pero no dejó foto en 13 minutos: la oficina la renueva igual
   const vieja = (Date.now() - 13 * 60000) / 1000;
   fs.utimesSync(photo, vieja, vieja);
-  await sleep(1000);
-  assert.ok(runs() >= 1, `con la foto vieja lee ella (${runs()})`);
+  assert.ok(await until(() => runs() >= 1, PLAZO), `con la foto vieja lee ella (${runs()})`);
   const conVieja = runs();
   fs.writeFileSync(photo, JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
   await sleep(600);
@@ -579,8 +596,7 @@ test('T8c PrPhoto_NotRenewedWithKeeperAlive @T-600: con el cuidador de pedidos v
   // sin cuidador, la oficina vuelve a leer sola
   fs.rmSync(path.join(m.sdir, 'pr-keeper', 'keeper.json'));
   const antes = runs();
-  await sleep(1000);
-  assert.ok(runs() > antes, `sin cuidador lee ella (${runs()})`);
+  assert.ok(await until(() => runs() > antes, PLAZO), `sin cuidador lee ella (${runs()})`);
   p.close();
 });
 

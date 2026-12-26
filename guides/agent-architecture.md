@@ -243,10 +243,8 @@ hallazgos. El paquete hace explícito quién decide que corran, y el pipeline lo
   `skills/tycon-pipeline/scripts/lib/reviewer-notes.js`.
 - El `name` tiene que coincidir con la carpeta. Un mismo agente puede estar en dos grupos del mismo
   paquete (hermanos: `condicional` y `validacion`), nunca en dos paquetes ni repetido con el núcleo.
-- **Las claves estaban antes en castellano.** Un paquete de afuera
-  (`TYCON_PACKS_DIR`) escrito con las de antes sigue andando: el cargador y el lector del arnés lo
-  traducen al leerlo (el uso queda anotado como cualquier nombre viejo). Una clave vieja y su nueva con
-  valores distintos en el mismo objeto es un paquete roto: frena como cualquier otro. Las salidas JSON
+- **Las claves van en inglés.** Un paquete escrito con las de antes, en castellano, no carga: frena como cualquier paquete
+  roto y dice qué clave no conoce. Las salidas JSON
   del pipeline (`packs` de `advisors`, `lanzamientos` de `validators`) conservan sus claves de siempre.
 
 ### Dónde se buscan y cómo se restringen

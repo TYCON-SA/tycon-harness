@@ -1717,7 +1717,7 @@ test('8.29 · T17 Docs_PacksOrderSaidOnce @story-8.29 @ac-18 — donde se descri
   const siempre = ['scripts/lib/tycon-config.js', 'skills/tycon-pipeline/scripts/lib/packs.js'];
   const guias = ['guides/agent-architecture.md', 'guides/maintaining/mirror-publishing.md', 'guides/maintaining/installation-mechanism.md', 'INSTALL.md'];
   // el árbol interno se reconoce por el perfil del equipo, que la copia pública no trae: ahí tienen que estar los seis
-  const interno = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json'));
+  const interno = ['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(RAIZ, f)));
   // el orden anterior, escrito de corrido: la variable, y enseguida el archivo de la máquina
   const ordenViejo = /TYCON_PACKS_DEFAULT`? › `?~\/\.claude\/tycon\.json/;
   const ganaElPerfil = /perfil del equipo (le )?gana/;

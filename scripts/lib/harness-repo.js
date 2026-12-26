@@ -77,7 +77,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { gitOrThrow } = require('./clean-git-env.js');
-const { readEnv } = require('./legacy-names.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 // la carpeta del clon por su nombre (respaldo sin `origin`): agent-skills, el repo interno y el público, que se clona en
@@ -237,7 +236,7 @@ const memo = new Map();
 function identidadesDelArnes(opts = {}) {
   if (Array.isArray(opts.identidades)) return opts.identidades.map((u) => (typeof u === 'string' ? identidadRemoto(u) : normalizar(u))).filter(Boolean);
   const env = opts.env || process.env;
-  const crudas = readEnv(ENV_IDENTIDADES, { env, where: 'scripts/lib/harness-repo.js' });
+  const crudas = env[ENV_IDENTIDADES];
   const inyectadas = crudas ? String(crudas).trim() : '';
   const installed = installedSkillsDirOf(os.homedir());
   // lo que declara la máquina entra en la clave: la respuesta de una configuración no vale para otra

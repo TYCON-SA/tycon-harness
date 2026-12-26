@@ -32,9 +32,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { gitOrThrow, spawnGit } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
-const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
 
-const WHERE = 'scripts/controls-bench/reviewer-change-check.js';
 const BASELINE_REL = 'scripts/controls-bench/baseline/claude-advisors.json';
 const EXAMS_REL = 'scripts/controls-bench/reviewer-exams';
 const AGENT_FILE = /^agents\/([^/]+)\.md$/;
@@ -123,7 +121,7 @@ function runExam({ repo, agent, runs, updateBaseline = true }) {
   catch (e) { return fail(`no puedo leer la línea de base (${BASELINE_REL}): ${e.code || e.message}`); }
   const base = baselineOf(baselineDoc.cases, agent);
 
-  const runner = readEnv('TYCON_REVIEWER_EXAM_RUNNER', { where: WHERE }) || path.join(__dirname, 'advisor-runner.js');
+  const runner = process.env.TYCON_REVIEWER_EXAM_RUNNER || path.join(__dirname, 'advisor-runner.js');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'reviewer-exam-'));
   const reportPath = path.join(tmp, 'report.json');
   try {

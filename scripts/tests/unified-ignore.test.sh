@@ -52,7 +52,7 @@ export HOME="${LAB}/home" XDG_CONFIG_HOME="${LAB}/home/.config"
 # registro (C-01, C-04 y C-05) NO SE MIDE y se dice; lo que tiene que seguir ignorado (C-02 y C-03) se mide igual.
 # 🔴 Sin esto, la suite viaja a la copia como portable y da rojo en su CI.
 TEAM=1
-[ -f "${ROOT}/perfil-equipo.json" ] || TEAM=0
+[ -f "${ROOT}/team-profile.json" ] || [ -f "${ROOT}/perfil-equipo.json" ] || TEAM=0
 
 VERSIONED=".advisors/pipeline-runs/r1/review-roster.json .advisors/pipeline-runs/r1/findings.json .advisors/dod-runtime/e1.md"
 EPHEMERAL=".advisors/tmp/x.txt .advisors/pipeline-runs/r1/notes.md"
@@ -101,7 +101,7 @@ if staged_with unified "${UNIFIED}"; then
     for f in ${VERSIONED}; do ( cd "${LAB}/unified" && git check-ignore -q "${f}" ) && IGNORED="${IGNORED} ${f}"; done
     if [ -z "${IGNORED}" ]; then ok "C-01 T4 git check-ignore: ninguno de los tres está ignorado"; else bad "C-01 T4 git check-ignore los da por ignorados:${IGNORED}"; fi
   else
-    echo "  ⚠️   — C-01 T4 NO MEDIDO: este árbol no trae perfil-equipo.json (la copia pública), y ahí el registro de revisores no se versiona a propósito. No es un verde."
+    echo "  ⚠️   — C-01 T4 NO MEDIDO: este árbol no trae team-profile.json (la copia pública), y ahí el registro de revisores no se versiona a propósito. No es un verde."
   fi
 
   # ── C-02 · lo efímero sigue afuera ─────────────────────────────────────────────────────────────────────────────────

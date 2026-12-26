@@ -31,9 +31,6 @@ V="$(engram version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
 echo "== 2. leer los chunks que escribió la versión anterior (import) =="
 # El arnés, por la ubicación de este script; otros repos con memoria, por variable (nada escrito a mano).
 ARNES="$(cd "$(dirname "$0")/../.." && pwd)"
-# La variable está en inglés: el nombre viejo sigue valiendo hasta el retiro.
-. "${ARNES}/scripts/lib/legacy-names.sh"
-legacy_env TYCON_ENGRAM_TEST_REPOS
 for R in "$ARNES" ${TYCON_ENGRAM_TEST_REPOS:-}; do
   # SILENT-W2: un repo que no existe o no es un repo es «no pude validar», nunca un ✓.
   if [ ! -d "$R" ] || ! git -C "$R" rev-parse --git-dir >/dev/null 2>&1; then

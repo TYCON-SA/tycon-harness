@@ -253,9 +253,8 @@ is announced as «sin paquetes instalados» (no packs installed)).
   (`packs/<p>/reviewer-notes/*.md`, a single level). Reader: `skills/tycon-pipeline/scripts/lib/reviewer-notes.js`.
 - The `name` has to match the folder. The same agent can be in two groups of the same pack (siblings: `condicional` and
   `validacion`), never in two packs nor repeated with the core.
-- **The keys used to be in Spanish.** An outside pack (`TYCON_PACKS_DIR`) written with the old ones keeps working: the
-  harness's loader and reader translate it when reading it (the use is recorded like any old name). An old key and its
-  new one with different values in the same object is a broken pack: it blocks like any other. The pipeline's JSON
+- **The keys go in English.** A pack written with the earlier ones, in Spanish, does not load: it blocks like any broken
+  pack and says which key it does not know. The pipeline's JSON
   outputs (`packs` of `advisors`, `lanzamientos` of `validators`) keep their usual keys.
 
 ### Where they are looked for and how they are restricted

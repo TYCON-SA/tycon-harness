@@ -29,25 +29,11 @@ fi
 # 🔴 falla si: agregar un `- script:` o un `git clone` nuevo para medir las transiciones,
 #    o quitar el echo de duración.
 YML="pipelines/azure-pipelines.yml"
-# El yml vive en pipelines/. Mientras origin/main lo tenga en una ruta anterior, se lee la nueva si ya está
-# publicada; si no, la anterior armada DESDE EL MAPA (nunca escrita acá), diciéndolo. Sale 2 sin mapa (la
-# copia pública) y 1 si ninguna de las dos está en origin/main.
-ruta_publicada() { # <ruta nueva> → la ruta a leer en origin/main
-  if git cat-file -e "$BASE:$1" 2>/dev/null; then echo "$1"; return 0; fi
-  [ -f scripts/lib/renames.json ] || return 2
-  local vieja
-  vieja=$(node -e 'try { const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    const e = m.entries.find((x) => x && x.kind === "file" && x.new === process.argv[2]); if (e) console.log(e.old); } catch (_) {}' \
-    scripts/lib/renames.json "$1")
-  { [ -n "$vieja" ] && git cat-file -e "$BASE:$vieja" 2>/dev/null; } || return 1
-  echo "  ·    — $BASE todavía tiene $1 en su ruta de antes, $vieja: se compara contra esa" >&2
-  echo "$vieja"
-}
 # La copia pública no trae los pipelines del equipo (`pipelines/**` queda afuera). Con un clon de
 # la copia —que sí tiene origin/main, a diferencia de la copia recién exportada— este caso buscaría un archivo que no
 # viaja y daría rojo. Ahí no hay nocturno que medir: se dice y no se cuenta como verde. En el repo del equipo, que falte
 # el yml sigue siendo rojo.
-COPIA_PUBLICA=0; { [ ! -f perfil-equipo.json ] || [ ! -f scripts/lib/renames.json ]; } && COPIA_PUBLICA=1
+COPIA_PUBLICA=0; [ ! -f team-profile.json ] && [ ! -f perfil-equipo.json ] && COPIA_PUBLICA=1
 if [ ! -f "$YML" ] && [ "$COPIA_PUBLICA" = 1 ]; then
   salt "T16 NO MEDIDO — la copia pública no trae los pipelines del equipo ($YML)"
 elif grep -qE '^\s+echo "⏱ .*medición' "$YML"; then
@@ -58,13 +44,9 @@ fi
 
 cuenta() { grep -cE "$2" <<<"$1"; }
 ACTUAL="$(cat "$YML" 2>/dev/null)"
-PUB="$(ruta_publicada "$YML")"; RC_PUB=$?
-PUBLICADO=""
-[ "$RC_PUB" = 0 ] && PUBLICADO="$(git show "$BASE:$PUB" 2>/dev/null)"
-if [ "$RC_PUB" = 2 ]; then
-  salt "T16 NO MEDIDO — copia pública sin el mapa"
-elif [ -z "$PUBLICADO" ]; then
-  salt "T16 no se pudo leer $YML de $BASE (ni su ruta de antes)"
+PUBLICADO="$(git show "$BASE:$YML" 2>/dev/null)"
+if [ -z "$PUBLICADO" ]; then
+  salt "T16 no se pudo leer $YML de $BASE"
 else
   # los displayName de los PASOS (sangría de paso, 8 o más): los de la cabecera —un parámetro, el horario, el trabajo—
   # no son pasos (un parámetro con su displayName no es un paso; la plantilla traer-arnes.yml tampoco es un paso escrito acá)

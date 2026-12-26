@@ -31,7 +31,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'scripts', 'lib');
 // lo que `skills-dir.js` importa para saber si su clon es unido (`isSingleRepo`, de canonical-path.js) y lo que
 // importa ése: viajan juntos al clon de juguete
-const LIB_FILES = ['skills-dir.js', 'canonical-path.js', 'legacy-names.js'];
+const LIB_FILES = ['skills-dir.js', 'canonical-path.js'];
 
 const labs = [];
 test.after(() => { for (const d of labs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -162,7 +162,7 @@ test('T10 — una copia SUELTA del archivo (sin canonical-path.js al lado) no es
 // ── la vecina que ESTÁ y no carga ───────────────────────────────────────────────────────────────────────────────────
 // La vecina que ESTÁ y no carga porque a su cadena de `require` le falta un archivo no se lee como «no es unido»: si el
 // `catch` dejara pasar todo MODULE_NOT_FOUND como «copia incompleta», en un clon unido un `require` roto en
-// legacy-names.js haría que `--source` contestara «installed» con código 0 y que el corredor de suites corriera la
+// canonical-path.js haría que `--source` contestara «installed» con código 0 y que el corredor de suites corriera la
 // suite INSTALADA y diera verde. «No es unido» es sólo «canonical-path.js no está»; todo lo demás es un error que se dice.
 
 /** Llama a resolveSkillsDirs() del clon de juguete sin exigir que conteste: devuelve el código de salida y lo que escribió. */
@@ -180,12 +180,12 @@ function breakRequire(l, file, missing) {
   fs.writeFileSync(f, body.replace(anchor, `${anchor}\nconst moved = require('./${missing}');`));
 }
 
-test('5b-19 SkillsDir_NeighborPresentButBroken_ThrowsNamingTheMissingFile — legacy-names.js ESTÁ y un require suyo no existe: tira y nombra el archivo, no contesta «installed»', () => {
+test('5b-19 SkillsDir_NeighborPresentButBroken_ThrowsNamingTheMissingFile — canonical-path.js ESTÁ y un require suyo no existe: tira y nombra el archivo, no contesta «installed»', () => {
   // 🔴 rojo: `if (e.code === 'MODULE_NOT_FOUND') return false` → contesta «installed» con código 0.
   const l = lab({ unified: true, installed: true });
   assert.strictEqual(attempt(l).code, 0, 'control: el clon sano contesta');
   assert.strictEqual(call(l).source, 'own-clone', 'control: y contesta el propio clon');
-  breakRequire(l, 'legacy-names.js', 'renamed-helper-that-moved.js');
+  breakRequire(l, 'canonical-path.js', 'renamed-helper-that-moved.js');
   const r = attempt(l);
   assert.notStrictEqual(r.code, 0, `tenía que tirar y contestó: ${r.out}`);
   assert.strictEqual(r.out, '', 'sin respuesta: quien la captura no se queda con las skills instaladas');
@@ -200,29 +200,9 @@ test('5b-19 SkillsDir_NeighborPresentButBroken_ThrowsNamingTheMissingFile — le
   }
 });
 
-test('5b-19 — canonical-path.js ESTÁ y falta legacy-names.js (lo que importa): tira y nombra a legacy-names.js', () => {
-  // 🔴 rojo: tratar la copia incompleta como «no es un clon» → installed. El caso a propósito —la copia del freno de
-  //    producción en /opt— viaja SIN canonical-path.js: ése se prueba arriba.
-  const l = lab({ unified: true, installed: true });
-  fs.rmSync(path.join(l.clone, 'scripts', 'lib', 'legacy-names.js'));
-  const r = attempt(l);
-  assert.notStrictEqual(r.code, 0, `tenía que tirar y contestó: ${r.out}`);
-  assert.strictEqual(r.out, '');
-  assert.match(r.err, /legacy-names\.js/);
-  assert.match(r.err, /canonical-path\.js/);
-});
-
-test('5b-19 — el require roto en la propia canonical-path.js: también tira y lo nombra', () => {
-  const l = lab({ unified: true, installed: true });
-  breakRequire(l, 'canonical-path.js', 'gone-with-the-rename.js');
-  const r = attempt(l);
-  assert.notStrictEqual(r.code, 0, `tenía que tirar y contestó: ${r.out}`);
-  assert.match(r.err, /gone-with-the-rename\.js/);
-});
-
 test('5b-19 — los espejos sanos: con la vecina rota la variable sigue ganando sin cargarla, y sin la vecina sigue «installed»', () => {
   const l = lab({ unified: true, installed: true });
-  breakRequire(l, 'legacy-names.js', 'renamed-helper-that-moved.js');
+  breakRequire(l, 'canonical-path.js', 'renamed-helper-that-moved.js');
   const other = path.join(l.dir, 'other');
   fs.mkdirSync(path.join(other, 'skills'), { recursive: true });
   const v = attempt(l, { variable: other });
