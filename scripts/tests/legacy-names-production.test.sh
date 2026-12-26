@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# legacy-names-production.test.sh — el freno de producción renombrado a inglés: lo que queda doble (T49-T51).
+# legacy-names-production.test.sh — el freno de producción renombrado a inglés: lo que queda doble (T49, T50).
 #
 # El freno escribe y protege su índice, su memoria y su registro sólo con el nombre nuevo; la memoria y el índice
 # viejos se pasan una vez a los nuevos (production-single-name.test.sh). Lo que sigue doble es el catálogo de los
@@ -12,8 +12,6 @@
 #         vieja se suma a la nueva.
 #   T50 — el freno protege del agente los dos nombres del catálogo, el índice y la memoria; la configuración
 #         administrada pide confirmación sobre ellos; el lanzador en bash los reconoce.
-#   T51 — con una copia instalada anterior al renombre, el aviso dice «el freno quedó viejo: reinstalalo», nunca
-#         «alguien lo cambió».
 #   Además: el catálogo con los dos nombres, las claves viejas, las opciones viejas del instalador y la mudanza de /opt.
 #
 # EL /opt DE LABORATORIO: una carpeta temporal armada con `ARCHIVOS` del commit anterior al renombre (OLD_SHA).
@@ -195,89 +193,6 @@ else no "T50d · no está el lanzador en su carpeta nueva ($SHIM)"; fi
 rc="$(printf 'no es json: cat .tycon/production.json' | env HOME="$CASA" node "$GUARD" >/dev/null 2>&1; echo $?)"
 [ "$rc" = 2 ] && ok "T50f · ante un pedido ilegible que nombra el catálogo nuevo, el freno frena (falla cerrado)" || no "T50f · el pedido ilegible pasó (rc=$rc)"
 
-# ═════ T51 · BatchP_NoticeSaysStaleNotTampered ══════════════════════════════════════════════════════════════
-# Un arnés de laboratorio con historia: el commit de antes del renombre y el renombre, con origin/main apuntando al
-# segundo. Contra ése se juzga una copia instalada antes del renombre.
-H="$TMP/arnes-lab"
-rm -rf "$H"; mkdir -p "$H"
-# El aviso lee en el mapa qué rutas tuvo el freno antes del renombre: un árbol sin mapa usa el de este laboratorio.
-if [ ! -f "$AQUI/scripts/lib/renames.json" ]; then
-  export TYCON_LEGACY_NAMES_MAP="$TMP/mapa-t51.json"
-  printf '{ "retire_after": "2099-01-01", "entries": [ { "kind": "folder", "old": "%s", "new": "scripts/production" }, { "kind": "file", "old": "%s", "new": "%s" } ] }\n' "$OLD_DIR" \
-    "$OLD_DIR/managed-settings.tycon-$P_OLD.json.template" scripts/production/managed-settings.tycon-production.json.template > "$TYCON_LEGACY_NAMES_MAP"
-fi
-git -C "$H" init -q . && git -C "$H" config user.email lab@example.com && git -C "$H" config user.name lab
-# Las bibliotecas que el aviso también compara, con la ruta que tenían en el commit viejo ("-" si no
-# existían). Sin ellas en lo publicado del laboratorio, el aviso dice «no pude comparar… ni si alguien lo cambió» y el
-# laboratorio deja de parecerse al arnés de verdad, que sí las publica.
-LIBS="$(node -e '
-  const { spawnSync } = require("child_process");
-  const [notice, repo, sha] = process.argv.slice(1);
-  const m = require(notice);
-  const hay = (p) => spawnSync("git", ["-C", repo, "cat-file", "-e", `${sha}:${p}`]).status === 0;
-  // con la ruta compartida de la que salía antes de la copia propia del freno (2026-10-14): ésa es la que trae el commit viejo
-  for (const b of m.BIBLIOTECAS_DEL_FRENO) console.log(`${b.repo} ${[b.repo, ...m.rutasViejas(b.repo), ...(b.antes ? [b.antes, ...m.rutasViejas(b.antes)] : [])].find(hay) || "-"}`);
-' "$NOTICE" "$AQUI" "$OLD_SHA" 2>/dev/null)"
-LIBS_OLD="$(printf '%s\n' "$LIBS" | awk '$2 != "-" {print $2}')"
-# shellcheck disable=SC2086
-git -C "$AQUI" archive "$OLD_SHA" scripts/hooks/prod-access-guard.js "$OLD_DIR/tycon-prod-sql" "$OLD_DIR/node-shim.sh" "$OLD_DIR/managed-settings.tycon-$P_OLD.json.template" $LIBS_OLD | tar -x -C "$H"
-git -C "$H" add -A >/dev/null && git -C "$H" commit -qm "antes del renombre" >/dev/null
-mkdir -p "$H/scripts/production"
-git -C "$H" mv "$OLD_DIR/tycon-prod-sql" scripts/production/tycon-prod-sql
-git -C "$H" mv "$OLD_DIR/node-shim.sh" scripts/production/node-shim.sh
-git -C "$H" mv "$OLD_DIR/managed-settings.tycon-$P_OLD.json.template" scripts/production/managed-settings.tycon-production.json.template
-while read -r lib_new lib_old; do
-  [ -n "$lib_new" ] && [ "$lib_old" != "-" ] && [ "$lib_old" != "$lib_new" ] && { mkdir -p "$H/$(dirname "$lib_new")"; git -C "$H" mv "$lib_old" "$lib_new"; }
-done <<< "$LIBS"
-for f in scripts/hooks/prod-access-guard.js scripts/production/tycon-prod-sql scripts/production/node-shim.sh scripts/production/managed-settings.tycon-production.json.template $(printf '%s\n' "$LIBS" | awk '{print $1}'); do
-  [ -f "$AQUI/$f" ] && { mkdir -p "$H/$(dirname "$f")"; cp "$AQUI/$f" "$H/$f"; }
-done
-git -C "$H" add -A >/dev/null && git -C "$H" commit -qm "el renombre" >/dev/null
-git -C "$H" update-ref refs/remotes/origin/main HEAD
-
-# Con una HOME vacía: con la de la máquina, el aviso compara contra el clon que ella declara mantener (`paths.maintained`)
-# y no contra el repo de juguete, y la copia de antes del renombre sale «alterada». Sin TYCON_HOME, que lleva al mismo clon.
-STATE_HOME="$TMP/casa-estado"; mkdir -p "$STATE_HOME"
-state_of(){ # $1 = archivo instalado, $2 = ruta nueva en el repo → estado según el aviso
-  env -u TYCON_HOME HOME="$STATE_HOME" TYCON_GUIDES_DIR="$H" node -e '
-    const m = require(process.argv[1]);
-    process.stdout.write(m.estadoContraPublicado(process.argv[2], process.argv[3]));
-  ' "$NOTICE" "$1" "$2" 2>"$TMP/state-err"
-}
-# Sin la copia vieja (un árbol que trae el commit pero no sus archivos), juzgar un archivo vacío daría «alterada»:
-# eso es no haber medido, no un rojo del aviso.
-old_copy="$TMP/old-tycon-prod-sql"; old_managed="$TMP/old-managed.json"
-if git -C "$AQUI" show "$OLD_SHA:$OLD_DIR/tycon-prod-sql" > "$old_copy" 2>/dev/null \
-  && git -C "$AQUI" show "$OLD_SHA:$OLD_DIR/managed-settings.tycon-$P_OLD.json.template" > "$old_managed" 2>/dev/null; then
-s="$(state_of "$old_copy" scripts/production/tycon-prod-sql)"
-[ "$s" = "vieja" ] && ok "T51a · una copia de la puerta instalada antes del renombre es «vieja», no «alterada»" || no "T51a · la copia de antes del renombre salió «${s}» — $(head -c 160 "$TMP/state-err")"
-s="$(state_of "$old_managed" scripts/production/managed-settings.tycon-production.json.template)"
-[ "$s" = "vieja" ] && ok "T51b · la configuración administrada de antes del renombre es «vieja»" || no "T51b · la administrada de antes del renombre salió «${s}»"
-printf 'retocada\n' >> "$old_copy"
-s="$(state_of "$old_copy" scripts/production/tycon-prod-sql)"
-[ "$s" = "alterada" ] && ok "T51c · y una copia retocada sigue siendo «alterada» (el control no se afloja)" || no "T51c · una copia retocada salió «${s}»"
-else
-  echo "⏭ legacy-names-production: T51a/b/c NO MEDIDOS — el commit ${OLD_SHA:0:10} está pero no trae la copia vieja de la puerta"
-  sin_medir=1
-fi
-
-# De punta a punta, con la raíz de laboratorio. El aviso la honra sólo si /opt/tycon no existe de verdad (una sesión hija
-# no puede apuntarlo a una raíz falsa en una máquina con el freno): en una máquina autorizada se saltea DICIÉNDOLO y lo
-# mide el nocturno, que corre sin freno instalado.
-if [ -d /opt/tycon ]; then
-  echo "⏭ legacy-names-production: T51d/e salteados — con el freno instalado, el aviso ignora la raíz de laboratorio; los mide el nocturno."
-else
-  world
-  LAB2="$TMP/lab-opt-51"
-  old_opt "$LAB2"
-  out="$(env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_GUIDES_DIR="$H" TYCON_PROD_ROOT="$LAB2" TYCON_PRODUCTION_AUTOINSTALL=0 node "$NOTICE" --report 2>&1)"
-  if printf '%s' "$out" | grep "el freno quedó viejo: reinstalalo" >/dev/null; then ok "T51d · el aviso dice «el freno quedó viejo: reinstalalo»"
-  else no "T51d · el aviso no dijo que quedó viejo — $(printf '%s' "$out" | head -c 300)"; fi
-  if printf '%s' "$out" | grep "alguien lo cambió" >/dev/null; then no "T51e · el aviso dijo «alguien lo cambió» ante una copia vieja"
-  else ok "T51e · y nunca «alguien lo cambió»"; fi
-fi
-
-[ "${TYCON_LEGACY_NAMES_MAP:-}" != "$TMP/mapa-t51.json" ] || unset TYCON_LEGACY_NAMES_MAP
 
 # ═════ el instalador: opciones viejas y la mudanza de /opt ═════════════════════════════════════════════════
 if [ ! -f "$INSTALLER" ]; then
@@ -397,39 +312,7 @@ g2="$(env HOME="$CFG_HOME" TYCON_PROFILE=0 node "$AQUI/scripts/lib/tycon-config.
 s="$(cfg "{\"integrations\":{\"engram\":true,\"codex\":false},\"$I_OLD\":{\"codex\":false,\"engram\":true}}")"
 [ "$s" = "|true|" ] && ok "5B-C6 · el mismo contenido en otro orden no es un conflicto" || no "5B-C6 · mismo contenido, otro orden: «${s}»"
 
-# ═════ --stale-mentions aprende los kinds (folder, file, state-file, config-file, key) ═════════════════════
-out="$(node -e '
-  const s = require(process.argv[1]);
-  const P = "produ" + "ccion";
-  const entries = [
-    { kind: "folder", old: `scripts/${P}`, new: "scripts/production" },
-    { kind: "file", old: `scripts/${P}/indice-${P}.js`, new: "scripts/production/production-index.js" },
-    { kind: "state-file", old: `~/.claude/.tycon-pipeline/${P}-indice.json`, new: "~/.claude/.tycon-pipeline/production-index.json" },
-    { kind: "config-file", old: `.tycon/${P}.json`, new: ".tycon/production.json" },
-    { kind: "key", old: "llave" + "ro", new: "keychain", where: ".tycon/production.json" },
-  ];
-  const paths = s.pathMatchers(entries); const keys = s.keyMatchers(entries);
-  const hit = (text) => [...paths.filter((p) => p.res.some((r) => r.test(text))).map((p) => p.e.kind),
-    ...keys.filter((k) => k.names.some((n) => text.includes(n)) && k.res.some((r) => r.test(text))).map((k) => k.e.kind)].sort().join(",");
-  const casos = [
-    [`node scripts/${P}/algo.js`, "folder"],
-    [`ver scripts/${P}-otra/x.js`, ""],
-    [`node indice-${P}.js --report`, "file"],
-    [`mi-indice-${P}.js`, ""],
-    [`rm ~/.claude/.tycon-pipeline/${P}-indice.json`, "state-file"],
-    [`declaralo en .tycon/${P}.json`, "config-file"],
-    [`en .tycon/${P}.json: {"${"llave" + "ro"}": "x"}`, "config-file,key"],
-    [`{"${"llave" + "ro"}": "x"} en un archivo que no nombra el catálogo`, ""],
-    [`la palabra ${"llave" + "ro"} suelta en .tycon/production.json es prosa`, ""],
-  ];
-  const mal = casos.filter(([t, want]) => hit(t) !== want).map(([t, want]) => `«${t}» dio «${hit(t)}», esperaba «${want}»`);
-  const lectores = ["scripts/hooks/prod-access-guard.js", "scripts/production/managed-settings.tycon-production.json.template"].filter((f) => !s.LEGACY_READERS.has(f));
-  process.stdout.write(mal.concat(lectores.map((f) => `falta en LEGACY_READERS: ${f}`)).join("\n"));
-' "$AQUI/scripts/publishing/spanish-names.js" 2>&1)"
-[ -z "$out" ] && ok "T50g · --stale-mentions reconoce carpeta, archivo, estado, catálogo y clave con su nombre viejo, sin marcar pedazos de otro nombre ni prosa" \
-  || no "T50g · --stale-mentions: $out"
 
 echo
 echo "legacy-names-production: $pasaron pasaron · $fallos fallaron"
-[ "$fallos" -eq 0 ] || exit 1
-[ -z "${sin_medir:-}" ] || exit 2
+[ "$fallos" -eq 0 ]

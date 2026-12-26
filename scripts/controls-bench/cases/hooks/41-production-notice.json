@@ -167,7 +167,7 @@
         {
           "id": "freno-alterado-grita-distinto-de-viejo",
           "type": "must-emit",
-          "__doc": "T20c2 · el freno instalado NO coincide con ninguna versión publicada: alguien lo cambió, o se instaló desde un disco retocado. No es lo mismo que «viejo», y el mensaje lo distingue.",
+          "__doc": "T20c2 · el freno instalado NO coincide con ninguna versión publicada: puede ser uno muy viejo o estar cambiado, y contra un clon no se distingue. El mensaje lo dice sin acusar a nadie y pide reinstalar. ROJO PREVIO: decía «alguien lo cambió» también de un freno viejo.",
           "files": {
             "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}]}"
           },
@@ -185,7 +185,12 @@
           "expect": {
             "exit": 0,
             "stdout_re": [
-              "NO coincide con ninguna versión publicada"
+              "NO coincide con ninguna versión publicada",
+              "puede ser uno viejo o estar cambiado",
+              "install-guard.command"
+            ],
+            "stdout_not_re": [
+              "alguien lo cambió"
             ]
           },
           "env": {

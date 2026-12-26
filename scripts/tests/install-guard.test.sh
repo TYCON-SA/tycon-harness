@@ -839,10 +839,8 @@ SH
     if [ "$rc" -ne 0 ] && grep -q "no es https" "$TMP/o6"; then ok "T19o · un remoto por http (sin s) se rechaza"
     else no "T19o · remoto por http pasó (rc=$rc): $(tail -1 "$TMP/o6")"; fi
 
-    # T19p · el mapa de nombres viejos: el arnés del equipo
-    #        (con perfil) lo EXIGE —sin él la copia de /opt leería sólo los nombres nuevos, callada—; la copia pública no
-    #        lo lleva a propósito (nace con los nombres nuevos y legacy-names.js sin mapa es paso directo), así que sin
-    #        perfil y sin mapa instala igual y no deja ningún mapa en /opt
+    # T19p · el mapa de nombres viejos: el arnés del equipo (con perfil) lo EXIGE; la copia pública no lo lleva a
+    #        propósito, así que sin perfil y sin mapa instala igual y no deja ningún mapa en /opt
     ( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin "https://uno@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     MAPA_REL="scripts/lib/renames.json"
     rm -f "$FALSO/$MAPA_REL"

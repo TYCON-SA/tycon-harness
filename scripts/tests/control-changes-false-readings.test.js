@@ -297,7 +297,7 @@ test('Constancias_SuitesDelInstaladorCambiadas_SePuedenCorrer', () => {
       return `bash scripts/tests/${nombre} > /dev/null 2>&1`;
     };
     for (const nombre of ['harness-uninstall.test.sh', 'harness-tools.test.sh', 'harness-plan.test.sh', 'harness-update.test.sh',
-      'legacy-names-install.test.sh', 'installer-ps1.test.sh', 'bench-git-deterministic.test.sh']) {
+      'installer-ps1.test.sh', 'bench-git-deterministic.test.sh']) {
       const r = correr(cambiada(nombre, '# cambiada'));
       assert.ok(!frena(r), `pasa: ${nombre}: ${motivo(r)}`);
     }

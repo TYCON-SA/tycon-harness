@@ -83,7 +83,7 @@ test('T28 EnvSwitches_InventoryMatchesReaders @story-8.256 @ac-2', () => {
   // las formas que cuentan como lectura, en un árbol de juguete
   const d = tmp('es-formas-');
   fs.mkdirSync(path.join(d, 'scripts'));
-  fs.writeFileSync(path.join(d, 'scripts', 'a.js'), "const a = process.env.TYCON_ONE; const b = process.env['TYCON_TWO']; const c = env.TYCON_THREE; readEnv('TYCON_FOUR');\n");
+  fs.writeFileSync(path.join(d, 'scripts', 'a.js'), "const a = process.env.TYCON_ONE; const b = process.env['TYCON_TWO']; const c = env.TYCON_THREE; const D = 'TYCON_FOUR'; env[D];\n");
   // un guion lee también por el node que lleva adentro, y un `test-*.js` suelto es código, no una prueba
   fs.writeFileSync(path.join(d, 'scripts', 'b.sh'), 'X="${TYCON_FIVE:-}"; echo $TYCON_SIX\nnode -e "const s = process.env.TYCON_SEVEN"\n');
   fs.writeFileSync(path.join(d, 'scripts', 'test-scope.js'), 'process.env.TYCON_EIGHT;\n');
@@ -96,7 +96,7 @@ test('T28 EnvSwitches_InventoryMatchesReaders @story-8.256 @ac-2', () => {
   fs.writeFileSync(path.join(d, 'scripts', 'ayudantes.js'), [
     'const numEnv = (name, dflt) => { const n = Number(process.env[name]); return n > 0 ? n : dflt; };',
     'const readVar = (() => {',
-    '  return (nombre) => readEnv(nombre, { where: "x" });',
+    '  return (nombre) => process.env[nombre];',
     '})();',
     'function leerVariable(env, nombre) { return env[nombre]; }',
     'const numero = (nombre, def) => Number(readVar(nombre)) || def;',
@@ -119,7 +119,7 @@ test('EnvSwitches_InternalHistory_IsDeclared — la variable que apaga el contro
 
 /**
  * ¿El archivo nombra la variable en su código? Por las formas que cuenta `lecturas()` o como texto entre comillas: una
- * constante con el nombre, o un ayudante que la recibe por nombre (`readEnv('X')`). Los comentarios no cuentan. Un
+ * constante con el nombre, o un ayudante que la recibe por nombre (`readVar('X')`). Los comentarios no cuentan. Un
  * archivo que no está es «no».
  */
 function nombraEnCodigo(raiz, rel, nombre) {
@@ -192,10 +192,6 @@ test('EnvSwitches_DeclaredReadersMatchTheTree — cada lector declarado lee su v
   fs.writeFileSync(path.join(d, 'scripts', 'comentario.js'), '// se apaga con TYCON_ONE=0\n');
   fs.writeFileSync(path.join(d, 'scripts', 'constante.js'), "const OFF = 'TYCON_ONE';\nmodule.exports = (env) => env[OFF] !== '0';\n");
   fs.writeFileSync(path.join(d, 'scripts', 'suelto.sh'), 'echo "${TYCON_ONE:-}"\n');
-  // un atajo de nombre viejo generado (la marca en la segunda línea) no es un lector: su lectura es la de la plantilla,
-  // que vive en legacy-names.js y está declarada ahí. El privado trae decenas en el árbol armado
-  fs.writeFileSync(path.join(d, 'scripts', 'viejo.js'), "#!/usr/bin/env node\n// tycon-legacy-shim: scripts/constante.js\nconst x = process.env.TYCON_ONE;\n");
-  fs.writeFileSync(path.join(d, 'scripts', 'viejo.sh'), '#!/bin/sh\n# tycon-legacy-shim: scripts/suelto.sh\necho "${TYCON_ONE:-}"\n');
   const entrada = { nombre: 'TYCON_ONE', lectores: ['scripts/comentario.js', 'scripts/constante.js'], lectura: 'entorno' };
   assert.deepStrictEqual(lectoresQueNoCoinciden([entrada], d, ES.lecturas(d)), {
     declaradosQueNoLeen: ['TYCON_ONE: scripts/comentario.js'],

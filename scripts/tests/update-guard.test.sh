@@ -11,6 +11,7 @@
 #                  avanza, registro e idempotencia, candado.
 #   T37-T41      — el instalador: --allow-auto-update (guion, regla validada con visudo, dueños) y --remove-auto-update.
 #   T43          — la guía production-with-permission.md nombra el riesgo.
+#   T72          — de una versión publicada con la biblioteca de nombres entera a la de este árbol, sin contraseña.
 #   T55-T57, T60-T62 — lo que eligió la organización (guard.update) y la marca de root.
 #
 # 🔴 Nada acá toca el sistema de verdad: raíz de sistema falsa (TYCON_PROD_ROOT), HOME falso, «GitHub» de juguete
@@ -601,6 +602,31 @@ fin29="$(grep -hs '^exit=' "$TMP"/ga29/*.log | tail -1)"
 if [ "$fin29" = exit=0 ] && cmp -s "$SRC/scripts/hooks/prod-access-guard.js" "$SYS/opt/tycon/hooks/prod-access-guard.js" && [ "$(corre_freno "$SYS/opt/tycon" ls)" = 0 ]; then
   ok "T29 · con el freno instalado roto, el gancho instala la versión arreglada y el común vuelve a pasar"
 else no "T29 · no se instaló la arreglada (fin de la actualización: «${fin29:-sin terminar a los 120 s}»): $(cat "$TMP"/ga29/* 2>/dev/null | tr '\n' ' ' | cut -c1-300)"; fi
+
+# ── T72 · AutoUpdate_FromPublishedVersionToThisTree_NoPassword ────────────────────────────────────────────────────────
+# una máquina con el freno de una versión publicada, puesto con el instalador de ESA versión, tiene que poder tomar la de
+# este árbol sola. 🔴 Rojo si el cambio toca una pieza que pide la contraseña (el instalador, el lanzador, la puerta) o si
+# una versión revisada de guard-libs/sources.json quedó atrás.
+BASE72=92cc217bdd39df113e123f7d3112f8c22fddcf63
+if ! git -C "$AQUI" cat-file -e "${BASE72}^{commit}" 2>/dev/null; then
+  echo "⏭  update-guard: T72 NO MEDIDO — este clon no trae la versión publicada de partida (${BASE72:0:10}). No es un verde."
+else
+  BASE_DIR="$TMP/base72"; mkdir -p "$BASE_DIR"
+  EXTRA72="scripts/production/install-guard.sh scripts/production/update-guard.sh scripts/production/origin-moves.json scripts/production/sudoers.tycon-guard.template"
+  BASE_FILES="$(git -C "$AQUI" show "$BASE72:scripts/production/install-guard.sh" | sed -n '/^ARCHIVOS=(/,/^)/p' | grep '^  scripts/' | tr -d ' ')"
+  # shellcheck disable=SC2086
+  git -C "$AQUI" archive "$BASE72" $BASE_FILES $EXTRA72 | tar -x -C "$BASE_DIR"
+  rm -rf "$SYS"; cp -R "$BASE_DIR/scripts" "$SRC/"
+  G add -A >/dev/null; G commit -q -m "la versión publicada" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar; perfil auto
+  if ( INSTALADOR="$BASE_DIR/scripts/production/install-guard.sh"; inst --allow-auto-update ) && cmp -s "$BASE_DIR/scripts/lib/legacy-names.js" "$SYS/opt/tycon/lib/legacy-names.js"; then
+    for f in $ARCHIVOS_ARNES $EXTRA72; do [ -f "$AQUI/$f" ] && { mkdir -p "$SRC/$(dirname "$f")"; cp "$AQUI/$f" "$SRC/$f"; }; done
+    G add -A >/dev/null; G commit -q -m "la de este árbol" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
+    if upd && dice "se actualizó solo" && cmp -s "$AQUI/scripts/lib/legacy-names.js" "$SYS/opt/tycon/lib/legacy-names.js" \
+       && cmp -s "$AQUI/scripts/hooks/prod-access-guard.js" "$SYS/opt/tycon/hooks/prod-access-guard.js" && [ "$(corre_freno "$SYS/opt/tycon" ls)" = 0 ]; then
+      ok "T72 · de la versión publicada a la de este árbol se actualiza sin contraseña, y el freno que queda deja pasar el común"
+    else no "T72 · la de este árbol no se instaló sola: $(salida)"; fi
+  else no "T72 · no pude instalar la versión publicada de partida: $(grep '⛔' "$TMP/inst.out" | head -1)"; fi
+fi
 
 # ── T43 · Guide_ProduccionConPermiso_NamesTheRisk ─────────────────────────────────────────────────────────────────────
 for frase in "--allow-auto-update" "cualquier programa que corra con tu usuario" "sin una persona" "--remove-auto-update"; do

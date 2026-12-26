@@ -35,12 +35,12 @@ const BROWSER = [
   'skills/tycon-pipeline/scripts/lib/mockup-shots.js',
 ];
 
-// Las copias de bibliotecas que lleva el freno de producción cargan dos vecinas que en el repo no están a su lado:
-// instalado, ese lugar lo ocupan las compartidas de scripts/lib. Para esas dos cargas, pedidas desde esa carpeta, el
+// Las copias de bibliotecas que lleva el freno de producción cargan una vecina que en el repo no está a su lado:
+// instalado, ese lugar lo ocupa la compartida de scripts/lib. Para esa carga, pedida desde esa carpeta, el
 // resolvedor de la regla de cargas sin archivo mira la compartida; cualquier otra carga se resuelve como siempre. No
 // usa la ruta de este archivo, que en la CI se lee desde una carpeta temporal.
 const GUARD_LIBS = 'scripts/production/guard-libs/lib';
-const INSTALLED_NEIGHBORS = ['./skills-dir.js', './legacy-names.js'];
+const INSTALLED_NEIGHBORS = ['./skills-dir.js'];
 const installedNeighbors = {
   apply(resolver) {
     const hook = resolver.getHook('resolve');

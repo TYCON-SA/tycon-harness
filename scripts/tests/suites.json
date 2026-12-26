@@ -4533,18 +4533,10 @@
       ]
     },
     {
-      "__nota": "story 8.9 (tanda A2): el mapa de renombres y la biblioteca que hace andar un nombre viejo — el validador del mapa, variables, opciones, reemplazos por extensión, los controles que no se los exigen, el registro de usos, archivos con dos nombres y el cierre de lo que se copia a /opt con el freno de producción. Todo con mapas de laboratorio.",
+      "__nota": "la biblioteca que muda la carpeta del arnés de lugar: cada pieza que alguien le pide existe, y todo lo que carga un archivo que se copia a /opt con el freno de producción también se copia.",
       "raiz": "arnes",
       "ruta": "tests/legacy-names.test.js",
       "requiere": []
-    },
-    {
-      "__nota": "story 8.9 (tanda A2): el nombre viejo en bash 3.2 y en PowerShell (corrido si hay pwsh), la migración de la máquina que hace el instalador (por ruta completa, en hooks, permisos, Codex, ~/.git-hooks y LaunchAgents, con launchctl de mentira) y la máquina atrasada por la línea de arranque, con un arnés de laboratorio; T27 usa el agent-skills de la máquina para el cruce entre repos.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-install.test.sh",
-      "requiere": [
-        "agent-skills"
-      ]
     },
     {
       "__nota": "story 8.9 (tanda P): el freno de producción renombrado con escritura doble. La copia VIEJA del freno (ARCHIVOS del commit anterior al renombre, en un /opt de laboratorio) frena un servidor declarado con los nombres nuevos (T49); el freno nuevo protege los dos nombres (T50); el aviso dice «quedó viejo» y no «alguien lo cambió» (T51). En un clon superficial trae el commit viejo de origin (por eso requiere ado); sin él sale NO MEDIDO (exit 2). En una máquina con el freno instalado, T51d/e se saltean diciéndolo: los mide el nocturno.",

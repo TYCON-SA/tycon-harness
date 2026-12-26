@@ -87,7 +87,6 @@
     "tests/integrations-mcp.test.js": 44,
     "tests/integrations-toggle.test.js": 66,
     "tests/lab-inside-isolation.test.js": 1,
-    "tests/legacy-names.test.js": 471,
     "tests/legacy-retire.test.js": 380,
     "tests/lint-baseline.test.js": 27,
     "tests/lint-story-frontmatter.test.js": 1964,

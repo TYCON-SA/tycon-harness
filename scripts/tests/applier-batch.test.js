@@ -32,7 +32,6 @@ const BATCH = path.join(ROOT, 'scripts', 'setup', 'applier-batch.js');
 const SCRIPTS = {
   'skills-dir': path.join(ROOT, 'scripts', 'lib', 'skills-dir.js'),
   'tycon-config': path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'),
-  'legacy-names': path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'),
   'apply-hooks': path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'),
   // los enlaces y el paso de terceros
   'canonical-path': path.join(ROOT, 'scripts', 'lib', 'canonical-path.js'),
@@ -132,11 +131,9 @@ const minimalProfile = (h) => fs.writeFileSync(path.join(h, '.claude', 'tycon.js
 const installedSkills = (h) => { fs.mkdirSync(path.join(h, '.claude', 'agent-skills', 'skills', 'tycon-pipeline'), { recursive: true }); };
 const emptySettings = (h) => fs.writeFileSync(path.join(h, '.claude', 'settings.json'), '{\n  "hooks": {}\n}\n');
 const brokenSettings = (h) => fs.writeFileSync(path.join(h, '.claude', 'settings.json'), '{ "hooks": ');
-const brokenMap = (h) => fs.writeFileSync(path.join(h, 'renames.json'), '{ roto');
 
 const SKILLS = path.join(ROOT, 'skills');
 const applyStep = { script: 'apply-hooks', args: ['--settings', '<HOME>/.claude/settings.json', '--hooks-dir', path.join(ROOT, 'scripts', 'hooks'), '--skills', SKILLS, '--platform', 'windows', '--json-out', '<HOME>/apply.json'] };
-const legacyStep = { script: 'legacy-names', args: ['--migrate-machine', '--guides', ROOT, '--skills', ROOT] };
 
 test('T1 Batch_SameAsSeparateCall — cada paso de la lista, en cada estado, igual que su llamada suelta', () => {
   const cases = [
@@ -151,9 +148,6 @@ test('T1 Batch_SameAsSeparateCall — cada paso de la lista, en cada estado, igu
     ['tycon-config get install.profile, minimal', minimalProfile, { script: 'tycon-config', args: ['get', 'install.profile'] }],
     ['tycon-config get install.profile, rota', brokenConfig, { script: 'tycon-config', args: ['get', 'install.profile'] }],
     ['tycon-config get de una clave mal escrita (uso)', sane, { script: 'tycon-config', args: ['get', 'NoEsClave'] }],
-    ['legacy-names --migrate-machine, sin mapa', emptySettings, legacyStep],
-    ['legacy-names --migrate-machine, mapa ilegible', (h) => { emptySettings(h); brokenMap(h); }, { script: 'legacy-names', args: [...legacyStep.args, '--map', '<HOME>/renames.json'] }],
-    ['legacy-names, opción desconocida', sane, { script: 'legacy-names', args: ['--does-not-exist'] }],
     ['apply-hooks, settings.json vacío', emptySettings, applyStep],
     ['apply-hooks, settings.json vacío y configuración rota', (h) => { emptySettings(h); brokenConfig(h); }, applyStep],
     ['apply-hooks, perfil minimal', (h) => { emptySettings(h); minimalProfile(h); }, applyStep],
@@ -215,7 +209,7 @@ test('T1b Batch_SameAsSeparateCall_InApplierOrder — la lectura y la aplicació
   const apply = [
     { id: 'third', script: 'install-third-party', args: ['--repo', ROOT, '--check'] },
     { id: 'entries', script: 'canonical-path', args: ['--ensure-repo-links', '--clone', ROOT, '--only', 'entries'] },
-    Object.assign({ id: 'legacy' }, legacyStep), Object.assign({ id: 'apply' }, applyStep),
+    Object.assign({ id: 'apply' }, applyStep),
   ];
   for (const [label, setup] of [['sana', (h) => { installedSkills(h); emptySettings(h); }], ['configuración rota', (h) => { installedSkills(h); emptySettings(h); brokenConfig(h); }]]) {
     const [a, b] = twoHomes('t1b', setup);

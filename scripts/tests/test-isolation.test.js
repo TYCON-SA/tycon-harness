@@ -177,7 +177,7 @@ test('T3 Portables_CadaSuiteSuTEMPyTMP @story-10.33 @ac-1 @ac-10 — la carpeta 
 // 🔴 mutación: en installer-shell-matcher.test.sh, volver a `TYCON_PARITY_BENCH_DIR="$T/bench"`.
 test('Suites_ElReporteDeParidad_VaALaCarpetaDelCorredor — ninguna suite que instala lo manda a la suya', () => {
   // las que corren el chequeo ellas mismas y lo esperan, y las que prueban o son el corredor
-  const SIN_FONDO = ['engram-autoheal.test.js', 'harness-parity.test.sh', 'harness-team-codex.test.sh', 'legacy-names-install.test.sh',
+  const SIN_FONDO = ['engram-autoheal.test.js', 'harness-parity.test.sh', 'harness-team-codex.test.sh',
     'portable-suites.test.sh', 'run-suites-json.test.js', path.basename(__filename)];
   const usaLaDelCorredor = /TYCON_PARITY_BENCH_DIR(="\$\{TYCON_PARITY_BENCH_DIR:-|['"]?: process\.env\.TYCON_PARITY_BENCH_DIR \|\| )/;
   const deLasSkills = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests');
