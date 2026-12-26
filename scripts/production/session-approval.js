@@ -69,16 +69,66 @@ function codigoDe({ forma = 'consulta', host, sentencia, maxFilas, sesion }) {
   return crypto.createHash('sha256').update(partes.join('\0')).digest('hex').slice(0, 12);
 }
 
+/**
+ * La última operación igual (mismo lugar, misma huella de lo que se aprueba) que empezó y no terminó, de cualquier sesión:
+ * `{ ts, sesion, run }` o null. La puerta anota que empieza («accion»: «start») antes de cambiar algo afuera, y el
+ * renglón final con la misma corrida («run»; `log_start` de la puerta): un principio sin su final es una operación
+ * cortada en el medio que pudo haber corrido. Un final de la misma operación, de la corrida que sea, lo deja atrás: la
+ * persona ya la volvió a correr. Sin registro, o ilegible, no avisa: el aviso no frena nada.
+ */
+function unfinishedRun({ registro, host, sentencia }, fsMod = require('fs')) {
+  if (!registro || !path.isAbsolute(registro)) return null;
+  let text;
+  try { text = fsMod.readFileSync(registro, 'utf8'); } catch (_) { return null; }
+  const sha = crypto.createHash('sha256').update(String(sentencia)).digest('hex');
+  const keyOf = (h, s) => `${h}\0${s}`;
+  const wanted = keyOf(host, sha);
+  // la corrida → su clave y su lugar en el registro: un final deja atrás su corrida y las iguales que empezaron antes
+  // que ella, no las que empezaron después (dos a la vez: la que muere sigue avisando aunque la otra termine)
+  const startOf = new Map();
+  let open = [];
+  let n = 0;
+  for (const line of text.split('\n')) {
+    if (!line.includes('"run"')) continue;
+    let r;
+    try { r = JSON.parse(line); } catch (_) { continue; }
+    if (!r || typeof r.run !== 'string') continue;
+    n += 1;
+    if (r.accion === 'start') {
+      const k = keyOf(r.host, r.sha256);
+      startOf.set(r.run, { k, n });
+      if (k === wanted) open.push({ ts: String(r.ts || ''), sesion: String(r.sesion || ''), run: r.run, n });
+    } else {
+      const s = startOf.get(r.run);
+      if (s && s.k === wanted) open = open.filter((o) => o.n > s.n);
+    }
+  }
+  return open.length ? open[open.length - 1] : null;
+}
+
+/** El aviso de una operación igual sin terminar, para el cuadro y el pedido; '' si no hay. */
+function unfinishedWarning(run, { forma = 'consulta', sesion } = {}) {
+  if (!run) return '';
+  const d = new Date(run.ts);
+  const two = (n) => String(n).padStart(2, '0');
+  const when = Number.isNaN(d.getTime()) ? 'antes' : `el ${two(d.getDate())}/${two(d.getMonth() + 1)} a las ${two(d.getHours())}:${two(d.getMinutes())}`;
+  // sin sesión: la puerta corrió desde una terminal, con el cuadro del sistema
+  const who = !run.sesion ? 'desde una terminal, sin sesión,' : run.sesion !== sesion ? 'en otra sesión' : 'en esta sesión';
+  const isQuery = forma === 'consulta' || forma === 'consulta-con-firewall';
+  return `OJO: esta misma ${isQuery ? 'sentencia' : 'operación'} empezó ${when} ${who} y no terminó: pudo haber corrido. Comprobalo ${isQuery ? 'en la base' : 'en Azure'} antes de aprobarla de nuevo`;
+}
+
 /** El cuadro de la operación, armado como el de toda firma (owner-approvals.js `cuadroDe`), con lo que se aprueba entero. */
-function cuadroDe({ forma = 'consulta', host, sentencia, maxFilas, sesion }, oa = require(path.join(LIB, 'owner-approvals.js'))) {
+function cuadroDe({ forma = 'consulta', host, sentencia, maxFilas, sesion, warning = '' }, oa = require(path.join(LIB, 'owner-approvals.js'))) {
   const f = FORMAS[forma];
   if (!f) throw new Error(`la puerta no tiene la forma «${forma}»`);
   return oa.cuadroDe({
     firma: FIRMA,
     destino: sesion,
     que: f.que(host),
-    // se ve entero y tal cual: la puerta ya rechazó lo que no se muestra bien (invisibles, demasiado largo)
-    queHace: [sentencia],
+    // se ve entero y tal cual: la puerta ya rechazó lo que no se muestra bien (invisibles, demasiado largo). El aviso de
+    // una operación igual sin terminar va después, en su renglón
+    queHace: warning ? [sentencia, warning] : [sentencia],
     todoQueHace: true,
     siSaleMal: f.siSaleMal,
     huella: codigoDe({ forma, host, sentencia, maxFilas, sesion }),
@@ -95,9 +145,10 @@ function herramientaDe(arbol, pid, ow) {
 }
 
 /** Lo que la sesión le muestra al dueño, y cómo sigue. */
-function pedido(cuadro, motivo) {
+function pedidoDe(cuadro, motivo, warning = '') {
   return [
     `Esta sentencia la aprueba el dueño con un click en esta sesión (${motivo}).`,
+    ...(warning ? [`Decíselo a la persona antes del cuadro, en una línea: ${warning}.`] : []),
     `Mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra:`,
     cuadro.pregunta,
     `Las opciones: «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}».`,
@@ -110,12 +161,16 @@ function pedido(cuadro, motivo) {
  * Decide. `{ estado: 'aprobada', id } | { estado: 'pedir', texto } | { estado: 'error', texto }`. `buscar`, `arbol`,
  * `ahora` y `consumir` se pasan en las pruebas.
  */
-function decidir({ forma = 'consulta', host, sentencia, maxFilas, sesion, casa, cwd = process.cwd(), pid = process.pid, ahora = Date.now(), arbol, oa, ow } = {}) {
+function decidir({ forma = 'consulta', host, sentencia, maxFilas, sesion, casa, cwd = process.cwd(), pid = process.pid, ahora = Date.now(), arbol, oa, ow, registro } = {}) {
   if (!SESION.test(String(sesion || ''))) return { estado: 'error', texto: 'la sesión no tiene un identificador que se pueda leer' };
   oa = oa || require(path.join(LIB, 'owner-approvals.js'));
   ow = ow || require(path.join(LIB, 'owner-window.js'));
   if (!FORMAS[forma]) return { estado: 'error', texto: `la puerta no tiene la forma «${forma}»` };
-  const cuadro = cuadroDe({ forma, host, sentencia, maxFilas, sesion }, oa);
+  // avisa, no frena: la persona decide. El aviso queda igual hasta que la operación tenga su final, así que el click sobre
+  // esta pregunta se encuentra al repetir el comando
+  const warning = unfinishedWarning(unfinishedRun({ registro, host, sentencia }), { forma, sesion });
+  const cuadro = cuadroDe({ forma, host, sentencia, maxFilas, sesion, warning }, oa);
+  const pedido = (c, motivo) => pedidoDe(c, motivo, warning);
   // en Windows, sólo lo cercano: los padres de la puerta y las herramientas (la lista entera tarda decenas de segundos)
   if (arbol === undefined) arbol = ow.arbolDeLaPlataforma(undefined, process.platform, { pid, herramientas: true });
   const herramienta = herramientaDe(arbol, pid, ow);
@@ -152,10 +207,11 @@ if (require.main === module) {
   try {
     const casa = require(path.join(LIB, 'real-home.js')).casaDeLaCuenta();
     // la puerta es el padre: su proceso es el que tiene que colgar de la consola de la sesión
-    r = decidir({ ...a, casa, pid: process.ppid });
+    // la puerta pasa la ruta de su registro (production.log): con ella, la pregunta avisa de una operación igual sin terminar
+    r = decidir({ ...a, casa, pid: process.ppid, registro: process.env.TYCON_PROD_LOG });
   } catch (e) { r = { estado: 'error', texto: `no pude verificar el click (${e.message})` }; }
   process.stdout.write(`${r.estado === 'aprobada' ? r.id : r.texto}\n`);
   process.exit(r.estado === 'aprobada' ? 0 : r.estado === 'pedir' ? 1 : 2);
 }
 
-module.exports = { FIRMA, VENCE_MIN, FORMAS, codigoDe, cuadroDe, herramientaDe, decidir, leerArgs };
+module.exports = { FIRMA, VENCE_MIN, FORMAS, codigoDe, cuadroDe, herramientaDe, unfinishedRun, unfinishedWarning, decidir, leerArgs };
