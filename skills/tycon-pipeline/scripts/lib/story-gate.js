@@ -1139,7 +1139,7 @@ function storyByConsoleMessage(rutas, via) {
     '',
     ...rutas.map((p) => `  ${norm(p)}`),
     ...(via ? [`  (detectado en ${via})`] : []),
-    `  Una historia se escribe con la herramienta de editar (${HERRAMIENTA_DE_EDITAR}), que el arnés lee. Desde`,
+    `  Una historia se escribe con la herramienta de edición (${HERRAMIENTA_DE_EDITAR}), que el arnés lee. Desde`,
     '  la consola no se ve qué queda escrito: no pruebes otra forma de consola, frena igual.',
     '  Para cambiar su estado usá el comando del orquestador:',
     `  · node ${MARKER_JS} update-story-status <ruta de la historia> <estado>`,
