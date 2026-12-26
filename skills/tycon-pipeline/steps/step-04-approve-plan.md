@@ -198,10 +198,10 @@ compara lo construido contra ella.
    con la parte que cambia, no como pantallas enteras repetidas. El rótulo de un recuadro (`box`) describe lo que se
    ve con las palabras del usuario, sin los nombres internos del sistema, y una variante dice también qué pasa al
    tocar cada cosa nueva («Al tocar otra deuda: …»).
+   Escribí el modelo con la herramienta de editar (Write; en Codex, apply_patch) en un `.json` de tu carpeta
+   temporal, y pasáselo:
    ```bash
-   node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js render --data - --story <spec> --open <<'JSON'
-   { ...el modelo... }
-   JSON
+   node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js render --data <modelo.json> --story <spec> --open
    ```
    Sin `--out` la escribe donde la busca la revisión (`<carpeta qa>/<clave>-mockup.html`). Rechaza el texto de relleno
    (lorem ipsum, TBD, TODO, «...»): los textos son los que va a leer el usuario.
@@ -261,13 +261,12 @@ sin mandar nada a `plan.agent-native.com` — el plan del cliente NUNCA sale de 
    **`questions`** con las decisiones genuinas que el plan deja abiertas (contradicciones de la story,
    diferimientos a confirmar, ambigüedades de scope) — no inventar preguntas si no las hay.
 2. Renderizar y abrir (`--open` lo abre el guion en el navegador, en Mac, Linux y Windows; si no puede,
-   dice la ruta para abrirlo a mano):
+   dice la ruta para abrirlo a mano). El JSON se escribe antes con la herramienta de editar (Write; en Codex,
+   apply_patch) en un `.json` de tu carpeta temporal:
    ```bash
    node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/visual-plan.js render \
-     --data - --out .advisors/pipeline-runs/<clave>-<sello>/step-03-visual-plan.html \
-     --story <spec.md> --open <<'JSON'
-   { ...el JSON... }
-   JSON
+     --data <plan.json> --out .advisors/pipeline-runs/<clave>-<sello>/step-03-visual-plan.html \
+     --story <spec.md> --open
    ```
    `--story` autocompleta los pills (priority/sprint/epic/approach/ADO) desde el frontmatter.
 3. Pedir al usuario que revise, marque y toque **"Exportar feedback"**, y **pegue el texto de vuelta**.
