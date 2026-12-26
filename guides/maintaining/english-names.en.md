@@ -1,7 +1,7 @@
 # English names — what the machine runs is named in English; what a person reads, in Spanish
 
 In Spanish: [english-names.md](english-names.md). Like the Spanish guide, this one names old paths on purpose, to
-explain the convention: the exporter and the old-names check leave both guides out by their exact path.
+explain the convention: the old-names check leaves both guides out by their exact path.
 
 A harness convention since 2026-09-29. Someone from outside has to be able to **use** the core without reading
 Spanish: what they write in a terminal or in a configuration file goes in English, and so does the file name
@@ -10,8 +10,8 @@ stays in Spanish, which is how the team works.
 
 A brake looks after it when committing (`scripts/publishing/spanish-names.js`, in the repo's pre-commit, once per source, and
 in the harness's pull request): it does not let a **new** Spanish name into what is published. A Spanish name that already
-exists passes until it is renamed. And a nightly thermometer counts what is left
-(`spanishNames` in the exporter's `--json`, against `scripts/publishing/spanish-names-ceiling.json`, which only goes down).
+exists passes until it is renamed, and what is left cannot go up: the ceiling is
+`scripts/publishing/spanish-names-ceiling.json`, which only goes down.
 
 ## What goes in English
 
@@ -94,14 +94,12 @@ The `new` can be in another folder, nested and not existing yet (a folder of `sc
 nothing until the move. That is how the entries of
 everything that changes folder are born, with their measured `callers`.
 «Moved» is: the new one exists **and** the old one is no longer the real one (it is not there, or only replacements remain) —
-`legacy-names.js` → `isMoved`, the same criterion in the validator, the installer, `--write-shims`, `--stale-mentions` and
-the exporter—; the new folder existing is not enough, because a renamed file can reach its destination before the
+`legacy-names.js` → `isMoved`, the same criterion in the validator, the installer, `--write-shims` and `--stale-mentions`—; the new folder existing is not enough, because a renamed file can reach its destination before the
 rest of its folder. The map's paths go relative to the repo's root, without `..`, `.` or extra slashes, and only
 with letters, digits, `.`, `_`, `-` and `/` (the validator rejects any other).
 
-A private guide protected by its file name (a fixed exclusion of `export.js` or an «afuera», out) moves **with its
-glob**: otherwise, it goes out in the copy under its new path. The export exits 2 and `export.js --explain --json` lists it in
-`exclusionesSinArchivo` (exclusions without a file); the `.md` replacement the move leaves at the old path does not count as a covered file.
+A private guide protected by its file name (a fixed exclusion or an «afuera», out, of the allowlist) moves **with its
+glob**: otherwise, it is published under its new path.
 
 Each use of an old name is noted, one line per name, script and day, in
 `~/.claude/.tycon-pipeline/legacy-names.jsonl` (without values or machine paths); in Azure DevOps it also leaves a
@@ -201,7 +199,7 @@ the English proposal if the glossary has all of them. The ways out, in order:
    same commit as the name that needs it does not count).
 
 `TYCON_SPANISH_NAMES=0` turns it off: it says so on every commit and leaves an escape record. «I could not look» (the list broken,
-the exporter that does not classify, a `schemaFiles` file that does not parse) exits 2 and the commit is not created. Without the other
+a `schemaFiles` file that does not parse) exits 2 and the commit is not created. Without the other
 repo, it warns loudly and lets it through. In the public copy (without the team profile) everything in the repo counts as going out.
 
 By hand:

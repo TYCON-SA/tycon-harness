@@ -440,7 +440,7 @@ function leer(comando) {
     // sólo si el texto nombra una orden y no apenas campos que se leen (`mergeStateStatus`, `merged`; T-1027)
     const ordenEnElTexto = nombraUnaOrden(cmd);
     const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && !soloAyuda(c) && (c.grupo === null || apiConRutaArmada(c) || graphqlNoLeida(c)
-      || (correLaSalida && (c.grupo === 'api' || c.grupo === 'pr')) || (c.porOtroPrograma && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))
+      || (correLaSalida && (c.grupo === 'api' || c.grupo === 'pr')) || (c.porOtroPrograma && !(porLaTerminal(c) && !c.repoDesconocido) && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))
       || (ordenEnElTexto && c.enSustitucion)));
     if (nombra) out.push({ ilegible: 'el comando nombra un merge que este freno no lee entero: escribilo en su forma exacta, solo' });
   }

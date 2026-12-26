@@ -4,7 +4,7 @@
  *
  * Todo camino corto nuevo se abre con la lista cerrada de los archivos que va a tocar (`allowedFiles` en `adhoc set`,
  * o `--file` repetida en la terminal de la persona). Este módulo la normaliza y la valida, cuenta sus archivos de código,
- * mira el motivo (en una línea; con varios temas o vago no lo abre nadie que no sea una persona) y dice si una ruta cae
+ * mira el motivo (que vaya en una línea) y dice si una ruta cae
  * fuera de la lista. Lo usan `marker.js adhoc set`, el portón de carril (`adhoc-out-of-list`), el freno de guardar y la
  * medida de una parte de una historia (`batch-scope.js`), con la misma comparación de rutas.
  */
@@ -20,8 +20,6 @@ const COMODIN = /[*?]/;
 // adversarial-verdict.js), que vale lo mismo que la vigente (T-2136)
 const EVIDENCIA = /^\.advisors\/(.+\.(json|jsonl|md)|pipeline-runs\/[^/]+\/step-05b-probes(-anteriores\/[^/]+)?\/.+)$/i;
 const MEMORIA = /^\.engram\/(manifest\.json|chunks\/[^/]+\.jsonl\.gz)$/;
-// los nombres de un motivo que no dice qué se arregla
-const VAGO = /(^|[^\p{L}])(varios|varias|arreglos|pendientes?|etc\.?|cosas|otros|otras)(?=$|[^\p{L}])/iu;
 
 // las barras dadas vuelta, sin normalizar: las rutas relativas de la lista y de las constancias se rechazan si traen `..` o
 // tramos que la forma nativa colapsaría (`a/../b`). Para comparar rutas, la regla común (`R`)
@@ -529,29 +527,6 @@ function textoOtroCarril(sid, repo, { harness = true } = {}) {
     : `la sesión ${sid} ya tiene un camino corto abierto sin tu ventana sobre ${repo}: uno así por repo; otro lo abrís vos, en tu ventana`;
 }
 
-/** ¿El motivo enumera varios temas? «;» o «+», dos o más comas, o una coma seguida de «y», «e» u «o». */
-function variosTemas(reason) {
-  const s = String(reason || '');
-  if (/[;+]/.test(s)) return true;
-  if ((s.match(/,/g) || []).length >= 2) return true;
-  // una coma y después una «y», «e» u «o»: «a, b y c» es una enumeración; «a y su prueba», sin coma, no
-  return /,[^,]*\s(y|e|o)(\s|$)/i.test(s);
-}
-
-/** ¿El motivo es vago? Nombra «varios», «arreglos», «pendientes», «etc.», «cosas» u «otros» en vez de qué se arregla. */
-function vago(reason) { return VAGO.test(String(reason || '')); }
-
-/**
- * Por qué este pedido no lo abre nadie más que una persona (la delegación de la coordinadora, o una pestaña sin
- * permisos que lo abriría «hecho y avisado»), o null.
- */
-function sinUnaPersona({ reason, harness = true } = {}) {
-  const quien = harness ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana';
-  if (variosTemas(reason)) return `el motivo «${String(reason).slice(0, 80)}» tiene varios temas: un camino corto es un solo arreglo, y uno de varios ${quien}`;
-  if (vago(reason)) return `el motivo «${String(reason).slice(0, 80)}» es vago: tiene que decir qué se arregla, y uno vago ${quien}`;
-  return null;
-}
-
 /**
  * Las negativas del camino corto delegado: cada razón por la que lo abre una persona y no la coordinadora por delegación,
  * con lo que hace el modo suspendido del perfil (approvals.suspended_until). `coordinadora`: con la suspensión vigente en
@@ -566,7 +541,6 @@ function sinUnaPersona({ reason, harness = true } = {}) {
 const NEGATIVAS_DELEGADAS = Object.freeze({
   'riesgo-alto': { conLaSuspension: 'coordinadora', enElArnes: 'coordinadora', porque: 'los controles y el instalador; qué reglas cubre lo dice suspension.js; producción y lo sensible de otra regla quedan afuera (suspensionCubreLaLista)' },
   'de-fabrica': { conLaSuspension: 'coordinadora', enElArnes: 'coordinadora', porque: 'con el perfil sin nombrar adhoc-lane, la coordinadora abre sólo el de riesgo bajo; en el arnés, cualquiera (decisión 98)' },
-  motivo: { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'el motivo con varios temas o vago: la coordinadora lo lee al firmar' },
   'ampliar-sacando': { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'la lista nueva saca una entrada ya firmada' },
   'otro-carril': { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'ya hay otro camino corto delegado en el mismo repo' },
   // en el arnés, de 6 a 8 archivos de programa lo sigue abriendo una persona: pasarlo a la coordinadora es cambiar este
@@ -607,6 +581,30 @@ function listaDelArnes(lista, { arnes = null, riesgo = null } = {}) {
     if (raices.some((r) => !r)) return false;
     const WS = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js'));
     return WS.delegacion.porQueNoSonDelArnes([...new Set(raices)], arnes ? { arnes } : {}) === null;
+  } catch (_) { return false; }
+}
+
+/**
+ * ¿El carril `carril` escribe y guarda `filePath` (en `repoRoot`), sensible o de riesgo alto, con la misma medida con la
+ * que se abrió en los repos del arnés (`listaDelArnes`, decisión 98)? La usan el freno de escribir (story-gate-io.js) y el
+ * de guardar (save-brake.js), y no mira la suspensión del perfil. Sólo el que abrió la coordinadora por delegación, y sólo
+ * lo que su lista nombra tal como se guardó al abrir, que es lo que se midió: la prueba o el papeleo que pasa sin
+ * nombrarse, o el destino de una entrada vuelta enlace después, si es sensible, sigue con una persona. El arreglo de un
+ * rojo de CI no: guarda sin revisores. `real`: la ruta por los enlaces; `riesgo`: el de risk-paths.js si ya se
+ * midió. Lo que no es sensible ni de riesgo alto, un riesgo sin medir o cualquier falla: false. Nunca tira.
+ */
+function delegadoEnElArnes({ carril, filePath, real = null, repoRoot, riesgo = null }) {
+  if (!carril || carril.via !== 'delegacion' || carril.ciRojo || !repoRoot || !Array.isArray(carril.allowedFiles)) return false;
+  try {
+    const sensible = require('./save-ok.js').esSensible(norm(path.relative(repoRoot, filePath)));
+    const r = riesgo || require('./risk-paths.js').riesgoDeRuta(filePath, { repo: repoRoot });
+    if (!r || !(sensible || r.value)) return false;
+    const entradas = new Set(carril.allowedFiles.map((x) => unidadEnMayuscula(String(x))));
+    if (![sinEnlaces(real || filePath), escritoDe(filePath)].every((f) => entradas.has(unidadEnMayuscula(f)))) return false;
+    const regla = r.value ? r.rule : null;
+    // una vez por decisión: el freno de guardar pregunta por cada archivo sensible del cambio
+    return require('./adhoc-base.js').deLaDecision(null, `del-arnes\0${regla}\0${carril.allowedFiles.join('\0')}`,
+      () => listaDelArnes(carril.allowedFiles, { riesgo: regla ? { regla } : null }));
   } catch (_) { return false; }
 }
 
@@ -911,7 +909,7 @@ function firmaLoGuardado(texto, ajenas, raiz, rel) {
   // una ruta escrita de otra forma (`a/./b`, `a//b`, `a/b/`) no es la de git: su `missing` se leería como `borrado`
   if (ajenas.some((x) => { const r = norm(x.path); return path.posix.normalize(r) !== r || r.endsWith('/'); })) return false;
   const pedido = ajenas.map((x) => `HEAD:${norm(x.path)}`).join('\n') + '\n';
-  const r = require('child_process').spawnSync('git', ['-C', raiz, 'cat-file', '--batch-check'], { input: pedido, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  const r = R.spawnGit(raiz, ['cat-file', '--batch-check'], { input: pedido, timeout: 10000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return false;
   const renglones = String(r.stdout).split('\n');
   return ajenas.every((x, i) => {
@@ -941,7 +939,7 @@ function esPapeleoDeLaLista(lista, abs, raiz, rel) {
   if (rel !== SUITES) return false;
   let ahora;
   try { ahora = JSON.parse(fs.readFileSync(abs, 'utf8')); } catch (_) { return false; }
-  const r = require('child_process').spawnSync('git', ['-C', raiz, 'show', `HEAD:${SUITES}`], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  const r = R.spawnGit(raiz, ['show', `HEAD:${SUITES}`], { timeout: 10000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return false;
   let antes;
   try { antes = JSON.parse(r.stdout); } catch (_) { return false; }
@@ -1116,7 +1114,7 @@ function esHistoriaDeOtroRepo(lista, abs, raiz) {
   // no pasa al guardar por historia
   const rel = R.relativeInside(raiz, abs);
   if (!rel || /[\r\n\0]/.test(rel)) return false;
-  const enLaPunta = require('child_process').spawnSync('git', ['-C', raiz, '--literal-pathspecs', 'cat-file', '-e', `HEAD:${rel}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+  const enLaPunta = R.spawnGit(raiz, ['--literal-pathspecs', 'cat-file', '-e', `HEAD:${rel}`], { timeout: 5000 });
   if (enLaPunta.error || enLaPunta.status !== 0) return false;
   // otra copia de un repo de la lista sigue siendo ese repo
   const RG = require('./repo-group.js');
@@ -1219,7 +1217,7 @@ function carpetaQueSigue({ antes, repo = null, forSession, sesion = null, cwd = 
 
 module.exports = {
   ampliacionSinFirma, pedidoYaAbierto, camposDeLaFirma, carpetaQueSigue,
-  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
+  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, delegadoEnElArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

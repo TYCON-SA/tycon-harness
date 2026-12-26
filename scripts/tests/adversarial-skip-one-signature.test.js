@@ -123,25 +123,20 @@ test('T4 OneSignature_NightDoesNotCountTheOldFlagAsUnsigned @story-8.238 @ac-4',
 });
 
 // T5 OneSignature_SignatureIdsStayWithNewText @story-8.238 @ac-5
-// 🔴 Falla con: un id sacado de la tabla (rompe un perfil que lo nombra en owner_only) o el texto viejo, que promete
-//    saltear el pase.
+// 🔴 Falla con: la firma de la variable borrada del todo (rompe un perfil que la nombra en owner_only), de vuelta en la
+//    tabla, o el texto viejo, que promete saltear el pase.
 test('T5 OneSignature_SignatureIdsStayWithNewText @story-8.238 @ac-5', () => {
   delete require.cache[require.resolve(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'))];
   const cat = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
   const de = (id) => cat.SIGNATURES.find((s) => s.id === id);
-  for (const id of ['escape:no-deep-review', 'escape:TYCON_NO_DEEP_REVIEW']) {
-    const s = de(id);
-    assert.ok(s, `${id} sigue en la tabla`);
-    const todo = JSON.stringify(s);
-    assert.doesNotMatch(todo, /arranca sin el pase adversarial|sigue sin el pase adversarial/, `${id}: el texto viejo`);
-  }
-  assert.match(JSON.stringify(de('escape:no-deep-review')), /--env-file/, 'la firma que queda es la del --env-file');
-  // la variable sólo pide saltear el pase y esta firma no lo saltea (sin el sustantivo «pedido», que los textos no
-  // usan): en la pregunta, en su inglés y en su «si sale mal»
-  const variable = de('escape:TYCON_NO_DEEP_REVIEW');
-  assert.match(variable.approves, /^pedir .*no lo saltea.*adversarial-skip/, 'la variable sólo pide saltear el pase');
-  assert.match(variable.approvesEn, /^ask .*does not skip it.*adversarial-skip/, 'también en inglés');
-  assert.match(variable.ifWrong, /el pase corre igual/, 'si sale mal: el pase corre igual');
-  const en = JSON.stringify(de('escape:no-deep-review'));
-  assert.match(en, /env-file/);
+  const queda = de('escape:no-deep-review');
+  assert.ok(queda, 'escape:no-deep-review sigue en la tabla');
+  assert.doesNotMatch(JSON.stringify(queda), /arranca sin el pase adversarial|sigue sin el pase adversarial/, 'el texto viejo');
+  assert.match(JSON.stringify(queda), /--env-file/, 'la firma que queda es la del --env-file');
+  // la variable no saltea el pase y nada la pide: salió de la tabla y quedó en las retiradas, así un perfil que la nombra
+  // se sigue leyendo; su motivo dice que no lo saltea y que saltearlo lo firma adversarial-skip
+  const variable = 'escape:TYCON_NO_DEEP_REVIEW';
+  assert.strictEqual(de(variable), undefined, 'la variable ya no es una firma de la tabla');
+  assert.ok(cat.isRetired(variable), 'la variable queda en las retiradas');
+  assert.match(cat.RETIRED[variable], /no lo saltea.*adversarial-skip/, 'su motivo');
 });

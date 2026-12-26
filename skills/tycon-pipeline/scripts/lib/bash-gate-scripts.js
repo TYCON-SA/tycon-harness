@@ -140,7 +140,8 @@ function carpetasDeSubshells(cmd, cwd) {
   return [...new Set(out)];
 }
 
-function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura = RECORRIDO_BYTES) {
+// `escrito`: `cmd` es el comando que se escribió, entero (un renglón de un guion del disco no muestra lo que corre después)
+function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura = RECORRIDO_BYTES, escrito = false) {
   // también las carpetas de los `(cd X && …)`: un guion hallado ahí lleva su carpeta, para resolver lo que escribe
   const deSubshells = carpetasDeSubshells(cmd, basesDelComando[0]).filter((c) => !basesDelComando.includes(c));
   const anidados = comandosAnidados(sinContinuaciones(cmd));
@@ -196,12 +197,22 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     return lecturas.get(real);
   };
   // el guion y los módulos locales que importa, hasta RECORRIDO_NIVELES niveles y RECORRIDO_ARCHIVOS archivos; uno del
-  // arnés no se revisa, pero lo que importa pasa la misma prueba. El tope es de los módulos, y los del arnés llevan la
-  // cuenta aparte: no le comen el lugar a lo que corre después. Un guion nombrado en el comando se mira siempre. Lo que
+  // arnés no se revisa, pero lo que importa pasa la misma prueba. El tope es de los módulos que no son los de main: ni los
+  // del arnés ni los de otra copia iguales a main gastan lugar. Un guion nombrado en el comando se mira siempre. Lo que
   // el tope deja afuera cuenta como grande: frena si no se pudo leer, o si escribe y nombra una historia o una constancia.
   // Lo que carga un módulo de afuera también queda afuera, hasta agotarlo (`vistos` termina el recorrido): cortar ahí
   // dejaría pasar al que escribe un nivel más abajo
-  const modulos = { exentos: 0, revisados: 0 };
+  // Comparar con main cuesta, así que se pregunta recién cuando los módulos leídos llegan al tope. Uno grande no se lee
+  // entero ni se sigue lo que carga: pasado el tope, contando a todos, va por `afuera`, que sí lo sigue
+  const modulos = [];
+  let recorridos = 0;
+  let distintos = null;
+  const sinCupo = (real, leido) => {
+    if (leido.grande) return recorridos > RECORRIDO_ARCHIVOS && !igualAMainDelArbolPropio(real, memo);
+    if (modulos.length < RECORRIDO_ARCHIVOS || igualAMainDelArbolPropio(real, memo)) return false;
+    if (distintos === null) distintos = modulos.filter((m) => !igualAMainDelArbolPropio(m, memo)).length;
+    return distintos++ >= RECORRIDO_ARCHIVOS;
+  };
   // uno con los bytes de main en la misma ruta es lo revisado: se lee como si el tope no lo hubiera dejado afuera (el
   // grande no se lee entero, como en `agregar`); lo que importa sigue el mismo camino
   const afuera = (interprete, real, leido, argv) => {
@@ -235,22 +246,28 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     anotados.set(real, entrada);
   };
   const agregar = (interprete, real, leido, argv, hondo = 0, exento = false) => {
+    // el del arnés, nombrado en el comando: va con sus argumentos y marcado
+    if (exento && hondo === 0) out.push({ interprete, archivo: real, texto: '', argv, instalado: true, carpeta: carpetaDelGuion });
     if (vistos.has(real)) {
       const antes = anotados.get(real);
+      if (escrito && hondo === 0 && antes) antes.direct = true;
       if (hondo === 0 && antes && argv.length && argv.join('\0') !== antes.argv.join('\0')) out.push({ ...antes, interprete, argv, carpeta: carpetaDelGuion });
       // visto antes sólo por el camino del tope (un módulo hondo de un guion que corrió antes): no quedó anotado, y el
       // guion nombrado en el comando se mira siempre, con sus argumentos. Lo que importa ya se recorrió
       else if (hondo === 0 && !antes && !exento) anotar(interprete, real, leido, argv, esRevisado(real, leido));
       return;
     }
-    const cuenta = exento ? 'exentos' : 'revisados';
-    if (hondo > 0 && modulos[cuenta]++ >= RECORRIDO_ARCHIVOS) { afuera(interprete, real, leido, argv); return; }
+    if (hondo > 0) recorridos++;
+    if (hondo > 0 && !exento) {
+      if (sinCupo(real, leido)) { afuera(interprete, real, leido, argv); return; }
+      modulos.push(real);
+    }
     vistos.add(real);
     // uno grande, o una prueba, de otra copia del arnés con los mismos bytes que main en la misma ruta es lo revisado:
     // no se lee entero, pero sigue la prueba de las constancias y las historias entre sus argumentos, y lo que importa
     // se mira igual
     const revisado = !exento && esRevisado(real, leido);
-    if (!exento) anotar(interprete, real, leido, argv, revisado);
+    if (!exento) { anotar(interprete, real, leido, argv, revisado); if (escrito && hondo === 0) anotados.get(real).direct = true; }
     if (leido.grande && !exento && !revisado) return;
     for (const m of importsLocales(familiaDe(interprete), leido.texto, path.dirname(real))) {
       const r = rutaReal(m, path.dirname(real));
@@ -325,11 +342,14 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   };
   const noTocaElShell = comandoNoTocaElShell(cmd);
   const sinBit = { quieto: PLATAFORMA.sinBit && comandoQuieto(cmd), memo: new Map() };
+  // la lista de un `for` nombra archivos: cuentan como programas salvo que el comando entero no pueda correr lo que nombra
+  let quieto = escrito ? null : false;
+  const listaQueNoCorre = (tramo) => /^\s*(?:(?:do|then|else|\{)\s+)*for\s+\w+\s+in\s/.test(tramo) && (quieto === null ? (quieto = comandoQuieto(cmd, true)) : quieto);
   for (const tramo of todosLosTramos) {
     const words = palabrasDe(tramo);
     const soloNombra = noTocaElShell && tramoQueSoloNombra(cmd, tramo, esGuionInstalado);
     // el ejecutable directo con su línea `#!` (`./x.py`, `bin/x`), también en una variable (`G=./x.py; "$G"`)
-    for (let k = 0; k < words.length && !soloNombra; k++) {
+    for (let k = 0; k < words.length && !soloNombra && !listaQueNoCorre(tramo); k++) {
       const valor = expandirRuta(cmd, words[k]).valor;
       if (!String(valor).includes('/')) continue;
       for (const base of bases) {
@@ -794,10 +814,12 @@ function cuerposDistintos(hs) {
   return unicos.length <= CUERPOS_A_JUZGAR ? unicos : [...unicos.slice(0, mitad), ...unicos.slice(-mitad)];
 }
 
-function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false, vacios = null } = {}) {
+// las rutas que un comando puede sacar de sus bucles, entre todos los destinos
+const RUTAS_DE_BUCLES = 16;
+function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false, vacios = null, porVuelta = false } = {}) {
   // con una variable de una asignación condicional, también el destino de la otra rama (la variable vacía), como uno más
-  return extractWriteTargets(cmd, { keep, cuentas, vacios }).flatMap((raw) => {
-    const { valor, sinResolver, temporal, alternativas = [], parcial, parcialVacia } = expandirRuta(cmd, raw, { alternativas: true, parcial: true });
+  const destinos = extractWriteTargets(cmd, { keep, cuentas, vacios }).flatMap((raw) => {
+    const { valor, sinResolver, temporal, alternativas = [], parcial, parcialVacia, vuelta } = expandirRuta(cmd, raw, { alternativas: true, parcial: true, porVuelta });
     // con algo sin resolver, una ruta que lo que se sabe vuelve absoluta (`$S/c$n.txt` con S=/tmp/x) no se pega a la
     // carpeta del comando: se queda en la suya, y en la de la variable vacía si la asignación pudo no correr
     const absoluta = (x) => typeof x === 'string' && (path.isAbsolute(x) || /^~(?:[\\/]|$)/.test(x));
@@ -805,9 +827,18 @@ function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null,
       return [parcial, ...(parcialVacia !== undefined && parcialVacia !== parcial ? [parcialVacia] : [])]
         .map((x) => ({ raw, abs: resolveTarget(x, cwd, platform, { homeVariable: true }), sinResolver }));
     }
-    return [{ raw, abs: resolveTarget(valor, cwd, platform, { homeVariable: true }), sinResolver, ...(temporal ? { temporal } : {}) },
-      ...alternativas.map((alt) => ({ raw, abs: resolveTarget(alt, cwd, platform, { homeVariable: true }), sinResolver: [], alternativa: true }))];
+    return [{ raw, abs: resolveTarget(valor, cwd, platform, { homeVariable: true }), sinResolver, ...(temporal ? { temporal } : {}), ...(vuelta ? { vuelta } : {}) },
+      ...alternativas.map((alt) => ({ raw, abs: resolveTarget(alt, cwd, platform, { homeVariable: true }), sinResolver: [], alternativa: true, ...(vuelta ? { vuelta, temporal } : {}) }))];
   });
+  // con más rutas de bucles que el tope entre todos los destinos, la lectura de siempre
+  return new Set(destinos.filter((d) => d.vuelta).map((d) => d.abs)).size > RUTAS_DE_BUCLES
+    ? destinosResueltos(cmd, cwd, platform, { keep, cuentas, vacios }) : destinos;
+}
+
+/** ¿La sesión es la coordinadora? Lo suyo pide el click del dueño a su comando exacto; si no se sabe, no. */
+function esLaCoordinadora(sessionId, stateDir, home) {
+  const { currentCoordinator } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'coordination-writes.js'));
+  return currentCoordinator({ home, stateDir, sessionId }).session === sessionId;
 }
 
 function renameOrCopyOfExistingStory(cmd, cwd) {
@@ -1324,4 +1355,4 @@ function cdSinResolver(cmd) {
 }
 
 
-module.exports = { suitesDelComodin, igualAlMainDeSuCopia, noCorreSusArgumentos, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, VECINOS, soloLee, ejecucionPerdida, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, borraEjecucionAbierta, OPCION_CON_VALOR, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };
+module.exports = { suitesDelComodin, igualAlMainDeSuCopia, noCorreSusArgumentos, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, esLaCoordinadora, renameOrCopyOfExistingStory, LEE, VECINOS, soloLee, ejecucionPerdida, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, borraEjecucionAbierta, OPCION_CON_VALOR, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };

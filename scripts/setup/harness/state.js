@@ -21,12 +21,10 @@
 // motivo que update-failures.json).
 //
 // Más campos ADITIVOS, sin subir el `schema`: `source` (`internal` | `public`: de dónde
-// instala la máquina), `sources[].kind` (`tree` | `layer`: el árbol o la capa que se apila encima) y `sources[].reference`
-// (sólo en una capa: el clon interno de la persona, si existe; el clon de lectura del mecanismo va en su `dir`). Las
-// fuentes se llaman `harness` (el árbol) e `internal` (la capa); la ref de vuelta de la capa sale de la regla de
-// siempre (`refs/tycon/previous/<name>`, sources.js). Además `layer` (`manifest`, `version`, `at`, `minimum`,
-// `lag_hours`), `migration` (`tree_before`, `journal`) y `migration_hold` (`at`, `reason`): no reusan `tree_before` ni
-// `hold`. Un estado sin nada de esto se lee como `source: internal` sin capa; una fuente sin
+// instala la máquina), `sources[].kind` (`tree`, o `layer`: la capa interna, que ya no existe y sólo se lee de un estado
+// viejo para olvidarla, con su `sources[].reference` y el campo `layer`), `migration` (`tree_before`, `journal`) y
+// `migration_hold` (`at`, `reason`): no reusan `tree_before` ni `hold`. La fuente del árbol se llama `harness`. Un estado
+// sin nada de esto se lee como `source: internal` sin capa; una fuente sin
 // `kind` es el árbol (`kindOf`). Leer no escribe: los campos se completan en memoria.
 //
 // Las dos reglas que importan:
@@ -51,7 +49,6 @@ const SOURCE_VALUES = Object.freeze(['internal', 'public']);
 // con un clon no cambia nada: la forma la decide `isRelease`, y cada comando bifurca al principio.
 const KINDS = Object.freeze(['tree', 'layer', 'release']);
 const TREE_SOURCE = 'harness';
-const LAYER_SOURCE = 'internal';
 // los campos aditivos que un estado anterior no trae, y con qué se leen
 // `team`: la capa del equipo apilada sobre la versión bajada — `{ repo, ref, commit, tree, etag, name,
 // files, applied_at }` o null (una máquina sin capa). Aditivo: ni una sección en config.json ni un
@@ -74,9 +71,7 @@ function paths(home = os.homedir()) {
     harnessNodeFile: path.join(harnessDir, 'harness-node.json'),
     log: path.join(harnessDir, 'startup.log'),
     bootstrapDir: harnessDir,
-    // los clones de lectura del mecanismo, uno por fuente `layer` (`sources/<nombre>`, --bare), y
-    // el manifiesto de la capa apilada
-    sourcesDir: path.join(harnessDir, 'sources'),
+    // el manifiesto que dejó la capa interna, si la máquina la tuvo
     layerManifest: path.join(harnessDir, 'layer.json'),
   };
 }
@@ -267,7 +262,7 @@ function fail(status, extra = {}) {
 }
 
 module.exports = {
-  SCHEMA, FILE_NAME, SOURCE_VALUES, KINDS, TREE_SOURCE, LAYER_SOURCE,
+  SCHEMA, FILE_NAME, SOURCE_VALUES, KINDS, TREE_SOURCE,
   paths, defaults, firstInstall, read, write, writeAtomic, readJson, fail, kindOf, layerSources, releaseSource, isRelease,
   setWriteGuard,
 };

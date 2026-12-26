@@ -9,8 +9,8 @@ sigue en castellano, que es como trabaja el equipo.
 
 La cuida un freno al commitear (`scripts/publishing/spanish-names.js`, en el pre-commit del repo, una vez por fuente, y
 en el pull request del arnés): no deja entrar un nombre **nuevo** en castellano en lo que se publica. Un nombre castellano que ya
-existe pasa hasta que se lo renombre. Y un termómetro nocturno cuenta lo que queda
-(`spanishNames` en el `--json` del exportador, contra `scripts/publishing/spanish-names-ceiling.json`, que sólo baja).
+existe pasa hasta que se lo renombre, y lo que queda no puede subir: el techo es
+`scripts/publishing/spanish-names-ceiling.json`, que sólo baja.
 
 ## Qué va en inglés
 
@@ -93,14 +93,12 @@ El `new` puede estar en otra carpeta, anidada y todavía inexistente (una carpet
 hace nada hasta la mudanza. Así nacen, con sus `callers` medidos, las de
 todo lo que cambia de carpeta.
 «Mudada» es: el nuevo existe **y** el viejo ya no es el de verdad (no está, o quedan sólo reemplazos) —
-`legacy-names.js` → `isMoved`, el mismo criterio en el validador, el instalador, `--write-shims`, `--stale-mentions` y
-el exportador—; que exista la carpeta nueva no alcanza, porque un archivo renombrado puede llegar a su destino antes que
+`legacy-names.js` → `isMoved`, el mismo criterio en el validador, el instalador, `--write-shims` y `--stale-mentions`—; que exista la carpeta nueva no alcanza, porque un archivo renombrado puede llegar a su destino antes que
 el resto de su carpeta. Las rutas del mapa van relativas a la raíz del repo, sin `..`, `.` ni barras de más, y sólo
 con letras, dígitos, `.`, `_`, `-` y `/` (el validador rechaza cualquier otra).
 
-Una guía privada protegida por su nombre de archivo (una exclusión fija de `export.js` o un «afuera») se mueve **con su
-glob**: si no, sale en la copia por su ruta nueva. La exportación sale 2 y `export.js --explain --json` la lista en
-`exclusionesSinArchivo`; el reemplazo `.md` que deja la mudanza en la ruta vieja no cuenta como archivo cubierto.
+Una guía privada protegida por su nombre de archivo (una exclusión fija o un «afuera» de la lista blanca) se mueve
+**con su glob**: si no, se publica por su ruta nueva.
 
 Cada uso de un nombre viejo queda anotado, una línea por nombre, script y día, en
 `~/.claude/.tycon-pipeline/legacy-names.jsonl` (sin valores ni rutas de la máquina); en Azure DevOps deja además un
@@ -200,7 +198,7 @@ la propuesta en inglés si el glosario tiene todas. Las salidas, en orden:
    mismo commit que el nombre que la necesita no vale).
 
 `TYCON_SPANISH_NAMES=0` lo apaga: lo dice en cada commit y deja constancia de escape. «No pude mirar» (la lista rota,
-el exportador que no clasifica, un archivo de `schemaFiles` que no parsea) sale 2 y el commit no se crea. Sin el otro
+un archivo de `schemaFiles` que no parsea) sale 2 y el commit no se crea. Sin el otro
 repo, avisa fuerte y deja pasar. En la copia pública (sin el perfil del equipo) todo lo del repo cuenta como que sale.
 
 A mano:

@@ -216,10 +216,9 @@ hallazgos. El paquete hace explícito quién decide que corran, y el pipeline lo
   bloque `packs/<paquete>/<nombre>`, con los mismos marcadores de integración y de perfil que un bloque del núcleo
   (`<!-- requires-integration: … -->`, `<!-- requires-profile: … -->`), mientras la organización activa el paquete.
   Cuando deja de activarlo, o el paquete ya no trae ese archivo, la próxima sincronización saca el bloque; si no se
-  puede saber qué paquetes activa la organización, el bloque escrito queda y una línea lo dice. Los escriben los mismos
-  sincronizadores de los bloques del núcleo (`scripts/setup/sync-claude-md-blocks.sh` y `.ps1`,
-  `scripts/setup/agents-md-blocks.js`), que preguntan qué paquetes están activos a `scripts/lib/pack-pieces.js blocks
-  --json`. Un bloque de paquete no tiene variantes por herramienta ni por estilo.
+  puede saber qué paquetes activa la organización, el bloque escrito queda y una línea lo dice. Los escribe el mismo
+  programa que los bloques del núcleo (`scripts/setup/agents-md-blocks.js`), que le pregunta qué paquetes están activos a
+  `scripts/lib/pack-pieces.js`. Un bloque de paquete no tiene variantes por herramienta ni por estilo.
 - **`guides/advisor-rules-catalog.md`** (opcional): el catálogo de reglas de los revisores del paquete, con el formato del
   catálogo del núcleo (`guides/advisor-rules-catalog.md`: secciones «## Nombre (paquete <p>) — `revisor`» y una fila por
   regla). Los lectores del catálogo (`scripts/lib/rules-catalog.js`) suman al del núcleo el de cada paquete que trae el

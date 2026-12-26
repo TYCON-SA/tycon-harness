@@ -1,45 +1,45 @@
 {
   "__doc": "Los techos del censo del arnés: scripts/ci/growth-census.js cuenta y scripts/tests/growth-census.test.js frena. «ceiling»: lo más que puede dar ese contador; sólo baja, en el mismo pedido que saca algo (node scripts/ci/growth-census.js --lower). Subirlo es aflojar un control y pide la firma del dueño. «margin»: el lugar que queda por encima de lo contado, para que un arreglo o un paso que suma antes de borrar no dé rojo (sin él, 0); lo decide el dueño. «day4»: la meta del día 4 de la épica 11, sólo informa. Un renglón por contador, con uno en blanco en el medio: así dos pedidos que bajan contadores distintos no chocan en git. «layers»: las capas del arnés, de abajo para arriba, para «upward-dependencies»; un archivo cae en la primera que tiene un patrón que lo nombra («**» cruza carpetas, «*» no) y la última toma todo lo demás. Mover un archivo de capa cambia el número: es cambiar el control y pide la firma del dueño.",
   "counters": {
-    "code-lines": { "ceiling": 488820, "day4": 455000, "margin": 2000 },
+    "code-lines": { "ceiling": 481371, "day4": 455000, "margin": 2000 },
 
-    "copied-lines": { "ceiling": 2994, "day4": 5700 },
+    "copied-lines": { "ceiling": 2786, "day4": 5700 },
 
-    "copied-lines-outside-guard": { "ceiling": 1218 },
+    "copied-lines-outside-guard": { "ceiling": 1010 },
 
-    "repeated-functions": { "ceiling": 41 },
+    "repeated-functions": { "ceiling": 33 },
 
-    "direct-git-files": { "ceiling": 168, "day4": 80 },
+    "direct-git-files": { "ceiling": 44, "day4": 80 },
 
     "legacy-shims": { "ceiling": 0 },
 
     "controls": { "ceiling": 32, "day4": 26 },
 
-    "signature-files": { "ceiling": 179 },
+    "signature-files": { "ceiling": 177 },
 
-    "signature-types": { "ceiling": 53, "day4": 42 },
+    "signature-types": { "ceiling": 50, "day4": 42 },
 
     "signed-line-readers": { "ceiling": 9 },
 
-    "hook-files": { "ceiling": 80, "day4": 62 },
+    "hook-files": { "ceiling": 77, "day4": 62 },
 
     "startup-hooks": { "ceiling": 6, "day4": 15 },
 
-    "write-guards": { "ceiling": 2, "day4": 1 },
+    "write-guards": { "ceiling": 1, "day4": 1 },
 
-    "write-guard-libraries": { "ceiling": 37, "day4": 30 },
+    "write-guard-libraries": { "ceiling": 34, "day4": 30 },
 
-    "write-guard-lines": { "ceiling": 19471, "day4": 17000, "margin": 200 },
+    "write-guard-lines": { "ceiling": 18850, "day4": 17000, "margin": 200 },
 
     "command-reader-copies": { "ceiling": 1, "day4": 1 },
 
     "upward-dependencies": { "ceiling": 247 },
 
-    "unread-loads": { "ceiling": 374 },
+    "unread-loads": { "ceiling": 364 },
 
     "giant-production-guard": { "ceiling": 10691, "margin": 200 },
 
-    "giant-coordination": { "ceiling": 7304, "margin": 200 },
+    "giant-coordination": { "ceiling": 7239, "margin": 200 },
 
     "giant-command-reader": { "ceiling": 6003, "margin": 200 },
 

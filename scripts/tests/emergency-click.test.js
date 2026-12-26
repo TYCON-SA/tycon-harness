@@ -19,7 +19,9 @@ const hs = require('../lib/harness-sign.js');
 const { casaDePrueba } = require('../lib/lab-home.js');
 
 const SES = 'ses-emergencia-1';
-const HERRAMIENTA = { pid: 123, nombre: 'claude' };
+// el proceso de la prueba hace de la herramienta: el pase lo busca entre los procesos vivos, como el freno
+const HERRAMIENTA = { pid: process.pid, nombre: 'claude' };
+const TS = '2026-12-16T03:00:00.000Z';
 const MOTIVO = 'borrar la carpeta de pruebas colgada';
 const GUION = path.join(__dirname, '..', 'lib', 'harness-sign.js');
 
@@ -36,7 +38,19 @@ function registro() {
 const numeroDe = (casa, comando) => { const p = hs.pedir({ casa, comando }); assert.equal(p.ok, true, p.error); return p.numero; };
 const argsDe = (numero, motivo = MOTIVO) => ['emergency', '--reason', motivo, '--request', numero];
 const pedir = (casa, args) => od.pedir({ casa, tipo: 'emergency', args, cwd: casa, sesion: SES });
-const anotarClick = (casa, pregunta) => oa.anotar(casa, { tipo: 'click', sesion: SES, ts: '2026-12-16T03:00:00.000Z', tool_use_id: 't1', pregunta, respuesta: oa.APRUEBA, herramienta: HERRAMIENTA });
+// el click como lo anota el gancho, y la conversación de la sesión como la escribe Claude Code: quién contestó el cuadro
+// (`source`: la persona, o un gancho). El click de una decisión se comprueba con ella, igual que el de una firma
+function anotarClick(casa, pregunta, { source = 'user_temporary' } = {}) {
+  oa.anotar(casa, { tipo: 'click', sesion: SES, ts: TS, tool_use_id: 't1', pregunta, respuesta: oa.APRUEBA, herramienta: HERRAMIENTA });
+  const q = od.cuadroDe(pregunta).questions[0];
+  const dir = path.join(casa, '.claude', 'projects', 'proyecto');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(path.join(dir, `${SES}.jsonl`), [
+    { type: 'assistant', timestamp: TS, message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'AskUserQuestion', input: { questions: [q] } }] } },
+    { type: 'user', timestamp: TS, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] },
+      toolUseResult: { questions: [q], answers: { [pregunta]: oa.APRUEBA } }, permissionDecision: { decision: 'accept', source } },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+}
 // el gancho del click, con el guion corrido en el proceso: lo mismo que lanza correrElGuion, con su pase y su sesión
 function clickConElGuion(casa, r, reg) {
   const corridas = [];
@@ -142,6 +156,19 @@ test('con el click de la persona deja el mismo permiso que la terminal, anotado 
   assert.match(String(click.aprobacion), /^[0-9a-f]{64}$/);
   assert.equal(hs.consumir({ casa, comando: 'rm -rf /tmp/x' }).ok, true);
   assert.equal(hs.consumir({ casa, comando: 'rm -rf /tmp/x' }), null);
+});
+
+test('el cuadro de la emergencia que contestó un gancho no deja ningún permiso', (t) => {
+  const casa = casaNueva(t);
+  const reg = registro();
+  const r = pedir(casa, argsDe(numeroDe(casa, 'rm -rf /tmp/x')));
+  anotarClick(casa, r.pregunta, { source: 'hook' });
+  const { avisos, corridas } = clickConElGuion(casa, r, reg);
+  assert.equal(corridas[0].code, 1);
+  assert.match(corridas[0].lines.join('\n'), /lo contestó un gancho, no la persona/);
+  assert.match(avisos[0], /no se aplicó/);
+  assert.equal(reg.renglones.length, 0);
+  assert.equal(hs.permisos(casa).length, 0);
 });
 
 test('T-1346: con el gancho cortado después del permiso, la emergencia queda aplicada al salir con 0 y no se firma otra vez', (t) => {

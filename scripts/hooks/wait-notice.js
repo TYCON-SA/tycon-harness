@@ -56,8 +56,8 @@ const DEFAULT_PEER_OWNER_MINUTES = 120;
 const STALE_MS = 12 * 3600 * 1000;
 const ALIVE_MARGIN_MS = 2 * 60 * 1000;
 const LINE_MAX = 200;
-// Copia de ESPERAN_AL_DEV de scripts/hooks/blocking-meter.js, que no se puede importar (no exporta y corre al
-// cargarse): T16 compara las dos listas.
+// Las herramientas que esperan a la persona, las mismas que WAITS_ON_PERSON del medidor del turno: T16 compara las
+// dos listas.
 const WAIT_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'mcp__spokenly__ask_user_dictation']);
 // La cabecera `Authorization: Bearer|Basic <valor>`: se tapa el valor y quedan la cabecera y la palabra. Con la cabecera
 // (también en JSON o con la comilla escapada), el valor hasta el primer espacio, comilla o barra invertida, salvo que
@@ -138,7 +138,8 @@ const CODEX_INJECTED = /^\s*(?:#\s*AGENTS\.md instructions|<(?:environment_conte
 function codexItem(rec) { return rec && rec.type === 'response_item' && rec.payload && typeof rec.payload === 'object' ? rec.payload : null; }
 function codexTexts(p) { return Array.isArray(p.content) ? p.content.filter((b) => b && typeof b.text === 'string').map((b) => b.text) : []; }
 
-// El criterio de isGenuineUserPrompt de scripts/hooks/blocking-meter.js (que no exporta).
+// Un mensaje que escribió la persona: ni el resultado de una herramienta ni un registro sintético, y en Codex, ni el
+// texto que inyecta la herramienta.
 function isGenuineUserPrompt(rec) {
   const p = codexItem(rec);
   if (p) return p.type === 'message' && p.role === 'user' && codexTexts(p).some((t) => t.trim() && !CODEX_INJECTED.test(t));
@@ -333,11 +334,17 @@ function buildMessage(entries, { botToken } = {}) {
 
 // ── el estado en disco ───────────────────────────────────────────────────────────────────────────────────────────
 function readJson(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } }
+/**
+ * Guarda un estado con la escritura común del arnés, que reintenta si otro proceso tiene el archivo abierto (en Windows,
+ * con sólo leerlo). Si igual no puede, tira, y además deja la falla en `hook-errors.log`, que el arranque muestra: este
+ * gancho sale 0 pase lo que pase, y sin esa línea nadie se entera.
+ */
 function writeJsonAtomic(p, obj) {
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = `${p}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(obj));
-  fs.renameSync(tmp, p);
+  try { require('../setup/harness/state.js').writeAtomic(p, JSON.stringify(obj)); } catch (e) {
+    const why = (e && e.code) || oneLine(String((e && e.message) || e));
+    try { fs.appendFileSync(path.join(stateDirOf(home()), 'hook-errors.log'), `[${new Date().toISOString()}] wait-notice FAILED OPEN: no pude guardar ${path.basename(p)} (${why})\n`); } catch { /* sin registro */ }
+    throw e;
+  }
 }
 const waitPath = (sid) => path.join(dirs().waits, `${safeSid(sid)}.json`);
 const readWait = (sid) => readJson(waitPath(sid));
@@ -366,14 +373,15 @@ function withSharedLock(fn) {
   fs.mkdirSync(dirs().base, { recursive: true });
   const t0 = Date.now();
   let mine = false;
+  let code; // el error que no es «lo tiene otro»: sin candado avisa igual, y el registro dice por qué
   while (Date.now() - t0 < 90000) {
-    try { fs.mkdirSync(lock); mine = true; break; } catch (e) {
-      if (!e || e.code !== 'EEXIST') break;
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) { fs.rmdirSync(lock); continue; } } catch { /* lo sacó otro */ }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-    }
+    // se carga acá: otros programas toman de este archivo sólo sus textos
+    try { mine = require('../setup/harness/lock.js').mkdirExclusive(lock); } catch (e) { code = (e && e.code) || String(e); break; }
+    if (mine) break;
+    try { if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) { fs.rmdirSync(lock); continue; } } catch { /* lo sacó otro */ }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   }
-  if (!mine) try { logLine({ event: 'lock-timeout' }); } catch { /* sin registro */ }
+  if (!mine) try { logLine({ event: 'lock-timeout', code }); } catch { /* sin registro */ }
   try { return fn(); } finally { if (mine) try { fs.rmdirSync(lock); } catch { /* ya no está */ } }
 }
 function killPid(pid) {
@@ -673,7 +681,7 @@ function noteFindingsWait(sid, which = 'noteFindingsWait') {
   return true;
 }
 
-module.exports = { WAIT_TOOLS, SECRET_SHAPES, redact, oneLine, waitOf, ownerDeadlineFor, stepLabel, currentStep, buildMessage, thresholdMs, ownerThresholdMs, peerOwnerThresholdMs, peerWait, coordinatorLines, noticeEnabled, orgWaitNotice, timerSpawnOptions, countRecords, isGenuineUserPrompt, backgroundPending, noteFindingsWait };
+module.exports = { WAIT_TOOLS, SECRET_SHAPES, redact, oneLine, waitOf, ownerDeadlineFor, stepLabel, currentStep, buildMessage, thresholdMs, ownerThresholdMs, peerOwnerThresholdMs, peerWait, coordinatorLines, noticeEnabled, orgWaitNotice, timerSpawnOptions, countRecords, isGenuineUserPrompt, backgroundPending, noteFindingsWait, withSharedLock };
 
 if (require.main === module) {
   try {

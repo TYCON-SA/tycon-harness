@@ -11,6 +11,7 @@
 //   · `tiempoDeProcesador(fn)`: los milisegundos de procesador de la función (`process.cpuUsage`), que la carga de la
 //     máquina casi no mueve. Para vigilar un recorrido cuadrático, compará el de n con el de 4n, no contra un número.
 // La regla que pide usarlo vive en scripts/lib/test-machine-rules.js (regla «reloj»).
+const os = require('os');
 
 // El tope único: lo bastante largo para una máquina cargada, lo bastante corto para que una espera rota no cuelgue la
 // suite. Quien llama puede pasar el suyo.
@@ -71,15 +72,43 @@ function tiempoDeProcesador(fn) {
 const PISO_MS = 50;
 const vecesMas = (grande, chico) => grande / Math.max(chico, PISO_MS);
 
+// reloj: `esperaPorNucleo` mide a propósito el reloj de pared contra el procesador: lo que se mide es la espera de turno.
+/**
+ * Cuánto espera su turno este proceso: el reloj que tarda en gastar `cpuMs` de procesador, dividido por ese procesador
+ * (la mediana de `muestras` medidas). Con la máquina holgada da 1; con k procesos por núcleo esperando turno, unas k: la
+ * misma carga por núcleo que la de un minuto. `cpuMs` de 100: en Windows el procesador avanza de a ~15 ms, y con menos
+ * un paso de más mueve la cuenta la mitad.
+ */
+function esperaPorNucleo({ cpuMs = 100, muestras = 3 } = {}) {
+  const medidas = [];
+  for (let k = 0; k < muestras; k++) {
+    const desde = process.hrtime.bigint();
+    const antes = process.cpuUsage();
+    let gastado = 0;
+    while (gastado < cpuMs) gastado = ms(process.cpuUsage(antes));
+    medidas.push(Number(process.hrtime.bigint() - desde) / 1e6 / gastado);
+  }
+  medidas.sort((a, b) => a - b);
+  return Math.max(1, medidas[medidas.length >> 1]);
+}
+
 /**
  * Cuántas veces crece un plazo de reloj con la carga de la máquina: 1 con la máquina holgada, y la carga de un minuto por
  * núcleo, hasta 4, con la máquina cargada. Es la misma cuenta del tope de las reglas del empuje (su `capFor`), leída de
  * ahí para que no haya dos. Sirve para el plazo que una prueba le da a un programa que mide su propio reloj (un freno
  * con su tiempo para decidir): lo que se prueba sigue medido aparte, por procesador o por crecimiento.
+ * En Windows Node no tiene la carga de un minuto (`os.loadavg()` da siempre 0) y el factor quedaba en 1 con la máquina
+ * cargada: ahí la carga por núcleo sale de `esperaPorNucleo`. `medida` puede traer `carga` y `nucleos` (los de `capFor`),
+ * `plataforma` (la de `process.platform`) y `espera` (la función que mide la espera, para las pruebas).
  */
 function factorDeCarga(medida = {}) {
   const { capFor, BASE_CAP_MS } = require('../../hooks/pre-push-repo-rules.js');
-  return capFor({ env: {}, ...medida }).ms / BASE_CAP_MS;
+  const { plataforma = process.platform, espera = esperaPorNucleo, ...deCapFor } = medida;
+  if (plataforma === 'win32' && deCapFor.carga === undefined) {
+    const nucleos = deCapFor.nucleos || (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length);
+    Object.assign(deCapFor, { nucleos, carga: espera() * nucleos });
+  }
+  return capFor({ env: {}, ...deCapFor }).ms / BASE_CAP_MS;
 }
 
-module.exports = { TOPE_MS, INTERVALO_MS, PISO_MS, esperarHasta, esperarHastaSync, tiempoDeProcesador, vecesMas, noMedido, factorDeCarga };
+module.exports = { TOPE_MS, INTERVALO_MS, PISO_MS, esperarHasta, esperarHastaSync, tiempoDeProcesador, vecesMas, noMedido, factorDeCarga, esperaPorNucleo };

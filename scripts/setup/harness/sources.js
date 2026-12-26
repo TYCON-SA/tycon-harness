@@ -375,8 +375,8 @@ function collidingUntracked(dir, ref, env) {
 }
 const zlist = (s) => String(s || '').split('\0').filter(Boolean);
 /** La clave con la que se comparan dos rutas: iguala la caja y la forma Unicode (NFC/NFD, «ſ»/«s»). El disco de Mac y el
- *  de Windows no las distinguen: `Notes.md` y `notes.md` son ahí el MISMO archivo. Es el criterio de `caseCollisions` del
- *  exportador (`scripts/publishing/export.js`), copiado: este módulo corre desde la copia fija y no puede requerirlo. */
+ *  de Windows no las distinguen: `Notes.md` y `notes.md` son ahí el MISMO archivo. Sin dependencias de afuera de su carpeta:
+ *  este módulo corre desde la copia fija. */
 const foldPath = (p) => String(p).normalize('NFC').toUpperCase().toLowerCase();
 /**
  * De las rutas sin seguir (`untracked`, como las lista `git ls-files --others`), las que CHOCAN con una ruta que la
@@ -708,8 +708,8 @@ function check(src, { budgetS, env = process.env, channel } = {}) {
  * Qué pasaría al avanzar (después de `fetch`): si se puede, desde dónde a dónde, si hay que apartar algo.
  * @returns {{ ok, reason, from, to, dirty, divergent, upToDate, setAside: string[], excluded: string[] }}
  */
-// `also`: rutas que quien llama sabe suyas y no cuentan como «cambios sin commitear» (los archivos que la
-// capa pisó a propósito, cuyo sha256 es el del manifiesto; la capa se re-apila después de mover el árbol).
+// `also`: rutas que quien llama sabe suyas y no cuentan como «cambios sin commitear» (lo que pisó la
+// capa interna de antes y sigue como lo dejó: harness.js lo devuelve al público antes de mover el árbol).
 function plan(src, { env = process.env, home = os.homedir(), also = [] } = {}) {
   const from = head(src.dir, { env });
   // lo traído, en tres estados: una ref remota que no se deja leer no es «todavía no se trajo nada»

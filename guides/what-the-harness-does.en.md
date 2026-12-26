@@ -344,8 +344,7 @@ nothing, everything is fine."*
 ### Moment 2 · You write a prompt — *the one that decides which way it goes*
 
 Two things happen. The first: you are billed for the previous turn — the two meters filed how long I
-ran and how long I left you waiting, and they hand it over now *(`response-style-notice.js` ·
-`blocking-notice.js`)*.
+ran and how long I left you waiting, and they hand it over now *(`turn-meter.js`)*.
 
 The second is the one that governs the rest of the day: the **path** is decided. There are two, and they change everything
 that follows:
@@ -456,13 +455,6 @@ recognize goes through. Without that door, the gate had a hole the size of the d
 After writing: it rebuilds before asking you for a visual check, the reviewers' config is checked
 as soon as you touch it, and —if what you wrote **is a story**— the platform work item
 and the follow-up linking fire by themselves.
-
-And one that blocks nothing but saves the day: **the one that looks at the disk, not the output**
-*(`missing-path-notice.js`)*. It warns when a read command named a path that does not exist —
-so an empty listing is not read as *"there is nothing here"*. Faced with a command it cannot
-interpret with certainty, **it stays quiet and loses the case**: speaking up when in doubt is how these
-controls die. It starts turned off, because it almost never had anything to say:
-`TYCON_MISSING_PATH_NOTICE=1` turns it on.
 
 **How it is told**: *"I cannot touch code without saying what I am doing, and I cannot write the
 code before the test."*

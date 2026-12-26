@@ -3,8 +3,8 @@
 /**
  * pack-blocks.test.js — las reglas siempre cargadas de un paquete (`packs/<p>/claude-md-blocks/*.md`).
  *
- * Qué sostiene: con el paquete activo para la organización (`packs.default`), su bloque queda en el CLAUDE.md (Mac y
- * Windows, el mismo texto byte a byte) y en el AGENTS.md de Codex, una sola vez aunque el sincronizador corra de nuevo; con
+ * Qué sostiene: con el paquete activo para la organización (`packs.default`), su bloque queda en el CLAUDE.md (por el
+ * guion de Mac y como lo llama el instalador de Windows, el mismo texto) y en el AGENTS.md de Codex, una sola vez aunque el sincronizador corra de nuevo; con
  * el paquete inactivo, o cuando el paquete ya no lo trae, se va y el archivo queda como si nunca hubiera estado; si no se
  * puede saber qué paquetes activa la organización, el bloque escrito queda y una línea lo dice; el reporte de piezas y el
  * plan lo nombran; la capa del equipo admite esos `.md` y nada más de esa carpeta.
@@ -28,7 +28,6 @@ const W = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.wri
 const R = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return null; } };
 const count = (text, s) => (text || '').split(s).length - 1;
 const BLOCK = 'TYCON_BLOCK:packs/juguete/regla';
-const PWSH = (() => { const r = spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0'], { encoding: 'utf8' }); return r.status === 0; })();
 
 /** Un árbol de juguete con un bloque del núcleo y el paquete «juguete» con su regla; un perfil con `packs.default`. */
 function lab(t) {
@@ -37,8 +36,9 @@ function lab(t) {
   const tree = path.join(dir, 'tree');
   fs.cpSync(path.join(ROOT, 'scripts', 'lib'), path.join(tree, 'scripts', 'lib'), { recursive: true });
   fs.mkdirSync(path.join(tree, 'scripts', 'setup', 'harness'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'), path.join(tree, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-  for (const f of ['sync-claude-md-blocks.sh', 'sync-claude-md-blocks.ps1', 'agents-md-blocks.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', f), path.join(tree, 'scripts', 'setup', f));
+  // profile.js y plan.js: el lector del perfil de instalación (sin él, todo cuenta como «full»)
+  for (const f of ['tycon-home.js', 'profile.js', 'plan.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', 'harness', f), path.join(tree, 'scripts', 'setup', 'harness', f));
+  for (const f of ['sync-claude-md-blocks.sh', 'agents-md-blocks.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', f), path.join(tree, 'scripts', 'setup', f));
   W(path.join(tree, 'claude-md-blocks', 'comun.md'), '# regla común\n\ncuerpo común\n');
   W(path.join(tree, 'packs', 'juguete', 'pack.json'), '{ "name": "juguete", "description": "un paquete de prueba" }\n');
   W(path.join(tree, 'packs', 'juguete', 'claude-md-blocks', 'regla.md'), '# regla del paquete\n\nsólo con el paquete activo\n');
@@ -52,15 +52,14 @@ function lab(t) {
     agents: path.join(home, '.codex', 'AGENTS.md'),
     packs(value) { W(perfil, `${JSON.stringify({ packs: { default: value } })}\n`); },
     env(extra = {}) {
-      // en Windows, PowerShell encuentra `node` por PATHEXT y Windows la trae siempre: sin ella el sincronizador .ps1 no
-      // podía preguntar qué paquetes activa la organización y escribía sólo los bloques del núcleo
       const win = {};
-      for (const k of ['PATHEXT', 'SystemRoot', 'SYSTEMROOT']) if (process.env[k] !== undefined) win[k] = process.env[k];
+      for (const k of ['SystemRoot', 'SYSTEMROOT']) if (process.env[k] !== undefined) win[k] = process.env[k];
       return { PATH: process.env.PATH, ...win, HOME: home, USERPROFILE: home, TYCON_PROFILE: perfil, TYCON_GUIDES_DIR: tree,
         CLAUDE_MD_PATH: L.claude, CODEX_AGENTS_MD_PATH: L.agents, TYCON_HARNESS_SNAPSHOT_DIR: path.join(dir, 'snap'), ...extra };
     },
     sh(args = [], extra = {}) { return spawnSync('bash', [path.join(tree, 'scripts', 'setup', 'sync-claude-md-blocks.sh'), ...args], { encoding: 'utf8', env: L.env(extra) }); },
-    ps1(args = [], extra = {}) { return spawnSync('pwsh', ['-NoProfile', '-File', path.join(tree, 'scripts', 'setup', 'sync-claude-md-blocks.ps1'), ...args], { encoding: 'utf8', env: L.env(extra) }); },
+    // como lo llama install-tycon-hooks.ps1
+    win(args = [], extra = {}) { return spawnSync(process.execPath, [path.join(tree, 'scripts', 'setup', 'agents-md-blocks.js'), '--claude', ...args], { encoding: 'utf8', env: L.env(extra) }); },
     codex(args = []) { return spawnSync(process.execPath, [path.join(tree, 'scripts', 'setup', 'agents-md-blocks.js'), ...args], { encoding: 'utf8', env: L.env() }); },
   };
   L.packs(['juguete']);
@@ -136,29 +135,28 @@ test('PackBlocks_Claude_ReportAndPlanNameTheBlock', (t) => {
   assert.match(R(plan) || '', /^block\t[^\t]*CLAUDE\.md\tTYCON_BLOCK:packs\/juguete\/regla\tremove$/m, `el plan dice que lo saca: ${R(plan)}`);
 });
 
-test('PackBlocks_Claude_Windows_SameBytesAsMac', (t) => {
-  if (!PWSH) { t.skip('NO MEDIDO: esta máquina no tiene pwsh (PowerShell 7)'); return; }
+// 🔴 si el texto de un bloque de un paquete ACTIVO no se deja leer, no se quita diciendo que el paquete ya no lo trae
+const canLock = process.platform !== 'win32' && process.getuid() !== 0;
+test('PackBlocks_UnreadableBlock_StaysAndSaysSo', { skip: canLock ? false : 'NO MEDIDO: sin permisos POSIX para dejar un archivo ilegible' }, (t) => {
   const L = lab(t);
-  const mac = path.join(L.dir, 'mac.md');
-  // las dos implementaciones, desde el mismo punto de partida, con el paquete activo y después inactivo
-  for (const value of [['juguete'], 'none']) {
-    W(mac, 'lo mío, arriba\n'); W(L.claude, 'lo mío, arriba\n');
-    L.packs(['juguete']); L.sh([], { CLAUDE_MD_PATH: mac }); L.ps1();
-    L.packs(value); L.sh([], { CLAUDE_MD_PATH: mac }); const r = L.ps1();
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(R(L.claude), R(mac), `Windows y Mac escriben lo mismo con packs.default=${JSON.stringify(value)}`);
-    assert.equal(count(R(L.claude), `<!-- ${BLOCK} START`), value === 'none' ? 0 : 1);
-    if (value === 'none') assert.match(r.stdout, /'packs\/juguete\/regla' quitado \(el paquete «juguete» no está activo\)/);
-  }
+  const rule = path.join(L.tree, 'packs', 'juguete', 'claude-md-blocks', 'regla.md');
+  L.win(); L.codex();
+  const before = [R(L.claude), R(L.agents)];
+  assert.equal(count(before[0], `<!-- ${BLOCK} START`), 1);
+  fs.chmodSync(rule, 0o000);
+  try {
+    for (const run of [() => L.win(), () => L.codex()]) assert.match(run().stdout, /'packs\/juguete\/regla': no pude saber si su paquete está activo \(no pude leer .*regla\.md \(EACCES\)\): queda donde está/);
+    assert.deepEqual([R(L.claude), R(L.agents)], before, 'los dos archivos quedan byte a byte');
+  } finally { fs.chmodSync(rule, 0o644); }
 });
 
 // 🔴 T-2132: si el lector de paquetes no contestaba y el CLAUDE.md todavía no tenía un bloque de paquete, las reglas del
-// paquete faltaban sin una palabra (sólo se decía de un bloque ya escrito). Los dos sincronizadores lo dicen con la misma
-// línea; una organización que no activa paquetes, y un árbol sin bloques de paquete, siguen callados.
+// paquete faltaban sin una palabra (sólo se decía de un bloque ya escrito). Se dice con la misma línea por las dos formas
+// de llamarlo; una organización que no activa paquetes, y un árbol sin bloques de paquete, siguen callados.
 const NO_PACKS = /⚠ tycon: bloques de paquete de CLAUDE\.md: no pude saber qué paquetes activa la organización \(no encontré el lector de paquetes \(scripts\/lib\/pack-pieces\.js\)\): sus reglas pueden faltar/;
 const SILENT = /no pude saber qué paquetes activa/;
 test('PackBlocks_Claude_ReaderSilent_TreeBringsBlocks_Says_NoPacksOrNoBlocksSilent', (t) => {
-  const runners = (L) => [['sh', (a) => L.sh(a)], ...(PWSH ? [['ps1', (a) => L.ps1(a)]] : [])];
+  const runners = (L) => [['sh', (a) => L.sh(a)], ['win', (a) => L.win(a)]];
   // el lector no está y el árbol trae el bloque del paquete: se dice, con y sin --check, y el CLAUDE.md queda sin el bloque
   const L = lab(t);
   fs.rmSync(path.join(L.tree, 'scripts', 'lib', 'pack-pieces.js'));
@@ -172,7 +170,7 @@ test('PackBlocks_Claude_ReaderSilent_TreeBringsBlocks_Says_NoPacksOrNoBlocksSile
     }
     assert.equal(count(R(L.claude), `<!-- ${BLOCK} START`), 0, `${name}: sin lector no escribe el bloque del paquete`);
   }
-  if (PWSH) assert.equal(lines.ps1, lines.sh, 'el .sh y el .ps1 dicen lo mismo');
+  assert.equal(lines.win, lines.sh, 'por las dos formas dice lo mismo');
   // una organización sin paquetes activos: el lector contesta y nadie dice nada
   const N = lab(t);
   N.packs('none');
@@ -180,7 +178,7 @@ test('PackBlocks_Claude_ReaderSilent_TreeBringsBlocks_Says_NoPacksOrNoBlocksSile
   // el bloque del paquete ya escrito: lo dice su propia línea («queda donde está»), no dos líneas por la misma causa
   for (const [name] of runners(L)) {
     const K = lab(t);
-    const run = name === 'sh' ? (a) => K.sh(a) : (a) => K.ps1(a);
+    const run = name === 'sh' ? (a) => K.sh(a) : (a) => K.win(a);
     run([]);
     assert.equal(count(R(K.claude), `<!-- ${BLOCK} START`), 1, `${name}: el bloque quedó escrito`);
     fs.rmSync(path.join(K.tree, 'scripts', 'lib', 'pack-pieces.js'));

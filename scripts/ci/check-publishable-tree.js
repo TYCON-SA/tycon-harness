@@ -13,19 +13,19 @@
  * Lo que vive en una ruta PRIVADA (specs/, tasks/, lo que la lista blanca no toma) no viaja en la copia y no importa.
  *
  * QUÉ MIRA: `git ls-files -s` (el índice: modo de cada ruta) y el contenido de cada `.gitattributes`. «Publicada» lo
- * decide la lista blanca del exportador (scripts/publishing/allowlist.json: `packages.*.{arnes,agent-skills}.in/out`)
- * con el mismo matcher de globs (`coincide` de export.js) y sus excluidos de siempre (`EXCLUIDOS_SIEMPRE`). En el
- * repo unido las dos fuentes son este repo: una ruta se publica si algún paquete de alguna fuente la toma.
+ * decide la lista blanca (scripts/publishing/allowlist.json: `packages.*.{arnes,agent-skills}.in/out`) con los globs
+ * del detector (`**` cruza carpetas, `*` y `?` no) y las exclusiones fijas de abajo (`ALWAYS_EXCLUDED`), que nunca se
+ * publican cubra lo que cubra «in». Las dos fuentes son este repo: una ruta se publica si algún paquete de alguna
+ * fuente la toma.
  *
  * Con `--staged` mira sólo lo que el commit en curso agrega o cambia (el pre-commit); sin él, todo el índice (la
  * validación de cada rama).
  *
- * Salida: 0 sin hallazgos · 1 hay al menos uno (cada uno con su ruta y su motivo) · 2 no se pudo mirar (sin git, lista
- * blanca o exportador ilegibles): no medido NO es verde.
+ * Salida: 0 sin hallazgos · 1 hay al menos uno (cada uno con su ruta y su motivo) · 2 no se pudo mirar (sin git o con
+ * la lista blanca ilegible): no medido NO es verde.
  *
- * Uso: node scripts/ci/check-publishable-tree.js [--repo <dir>] [--staged] [--allowlist <json>] [--exporter <export.js>]
- *   `--allowlist` y `--exporter` son para las pruebas (un repo de juguete con su propia lista); en el arnés se leen del
- *   repo.
+ * Uso: node scripts/ci/check-publishable-tree.js [--repo <dir>] [--staged] [--allowlist <json>]
+ *   `--allowlist` es para las pruebas (un repo de juguete con su propia lista); en el arnés se lee del repo.
  */
 const fs = require('fs');
 const path = require('path');
@@ -35,7 +35,6 @@ function arg(name, def = null) { const i = process.argv.indexOf(name); return i 
 const REPO = path.resolve(arg('--repo', process.cwd()));
 const STAGED = process.argv.includes('--staged');
 const ALLOWLIST = path.resolve(arg('--allowlist', path.join(REPO, 'scripts', 'publishing', 'allowlist.json')));
-const EXPORTER = path.resolve(arg('--exporter', path.join(REPO, 'scripts', 'publishing', 'export.js')));
 const SOURCES = ['arnes', 'agent-skills'];
 const ATTR_RX = /(^|\s)export-(ignore|subst)(\s|$)/;
 // atributos que cambian los BYTES del archivo entre el commit y lo que un clon ve: el árbol se
@@ -54,11 +53,102 @@ function git(args) {
   return r.ok ? { ok: true, out: r.raw } : { ok: false, err: (r.err || `git salió ${r.status}`).split('\n')[0] };
 }
 
-/** El predicado «esta ruta se publica», con la lista blanca y los excluidos del exportador. */
+// ── Lo que nunca se publica, cubra lo que cubra «in» ────────────────────────────────────────────────────────────
+// Por fuente y con su motivo. Una `class` protege una familia de archivos que hoy puede no tener ninguno. Las rutas con el
+// nombre que tuvieron antes de la mudanza a inglés salen del mapa de renombres (scripts/lib/renames.json), nunca escritas
+// acá; sin mapa (el repo público) no hay rutas viejas.
+const SOURCE_NAMES = ['arnes', 'agent-skills'];
+const globRegexes = new Map();
+/** Los globs del detector (`**` cruza carpetas, `*` y `?` no); uno con barra final es la carpeta entera. */
+function matchesGlob(glob, file) {
+  let re = globRegexes.get(glob);
+  if (!re) {
+    re = require('../publishing/detector.js').globARegex(glob.endsWith('/') ? `${glob}**` : glob);
+    globRegexes.set(glob, re);
+  }
+  return re.test(file);
+}
+/** Las entradas usables del mapa de renombres; sin mapa (o sin la biblioteca), ninguna. */
+function renameEntries() {
+  try {
+    const ln = require('../lib/legacy-names.js');
+    return ln.usableEntries(ln.loadMap());
+  } catch (_) {
+    return [];
+  }
+}
+const harnessEntry = (e) => (e.repo || 'arnes') === 'arnes' && typeof e.old === 'string' && e.old;
+// lo privado de la publicación con el nombre de archivo que tuvo antes de la mudanza: una clase por nombre viejo
+const PRIVATE_FILES = Object.freeze({
+  'scripts/publishing/denylist.json': 'la lista de denegación',
+  'scripts/publishing/replacements.json': 'la tabla de reemplazos',
+});
+function privateWithOldName() {
+  const out = [];
+  for (const e of renameEntries()) {
+    if (e.kind !== 'file' || !Object.prototype.hasOwnProperty.call(PRIVATE_FILES, e.new) || typeof e.old !== 'string') continue;
+    const stem = path.posix.basename(e.old).replace(/\.json$/, '');
+    if (!stem || stem === path.posix.basename(e.new).replace(/\.json$/, '')) continue;
+    for (const source of SOURCE_NAMES) {
+      out.push({ source, glob: `**/${stem}*.json`, reason: `lo privado de la publicación: ${PRIVATE_FILES[e.new]}, con su nombre de antes de la story 8.9`, class: true });
+    }
+  }
+  return out;
+}
+const fixedWithOldName = (fixed) => fixed.flatMap((x) => renameEntries()
+  .filter((e) => e.kind === 'file' && harnessEntry(e) && e.new === x.glob && e.old !== x.glob)
+  .map((e) => ({ source: x.source, glob: e.old, reason: `${x.reason}, con su nombre de antes de la story 8.9`, class: true })));
+const foldersWithOldName = (fixed) => fixed.flatMap((x) => renameEntries()
+  .filter((e) => e.kind === 'folder' && harnessEntry(e) && e.new === x.glob.replace(/\/\*\*$/, '') && e.old !== e.new)
+  .map((e) => ({ source: x.source, glob: `${e.old}/**`, reason: `${x.reason}, con su nombre de antes de la story 8.9`, class: true })));
+// el registro de productos y la carpeta del nocturno de dependencias (sus rutas viejas también quedan afuera)
+const PARITY = 'scripts/ci/product-parity.json';
+const NIGHTLY_DEPENDENCIES = { source: 'arnes', glob: 'scripts/nightly/dependencies/**', reason: 'la revisión nocturna de dependencias del equipo' };
+// Los modelos de los pipelines de operaciones: la carpeta existe SÓLO en el repo público, así que todo lo que hay ahí
+// ya es público por construcción. Es la única carpeta de un `except`.
+const OPERATIONS_MODELS = 'pipelines/operations/**';
+
+const ALWAYS_EXCLUDED = Object.freeze([
+  { source: 'arnes', glob: '.engram/**', reason: 'la memoria del equipo (engram): decisiones y casos nominados' },
+  { source: 'arnes', glob: '.dashboard/**', reason: 'series del medidor y tableros de las máquinas del equipo' },
+  { source: 'arnes', glob: '.advisors/**', reason: 'evidencia de las ejecuciones del pipeline sobre este repo' },
+  { source: 'arnes', glob: 'inbox/**', reason: 'el buzón de decisiones del equipo: instintos minados de sus sesiones y lo que espera que alguien decida' },
+  { source: 'arnes', glob: 'tasks/**', reason: 'planes, auditorías y mediciones internas' },
+  { source: 'arnes', glob: 'specs/**', reason: 'las stories del arnés: casos nominados con fecha' },
+  { source: 'arnes', glob: 'qa/**', reason: 'las guías de prueba de las stories del arnés' },
+  { source: 'arnes', glob: '_bmad/**', reason: 'la configuración de BMAD del equipo' },
+  { source: 'arnes', glob: 'guides/maintaining/incident-log.md', reason: 'los incidentes del equipo, con casos nominados' },
+  { source: 'arnes', glob: 'guides/guide-update-proposals.md', reason: 'propuestas internas sobre las guías' },
+  { source: 'arnes', glob: 'guides/decisions/telemetria-produccion-inventario-*.md', reason: 'inventario de la producción de un cliente' },
+  { source: 'arnes', glob: 'scripts/metrics/censo-*.json', reason: 'censos fechados de los repos del equipo' },
+  { source: 'arnes', glob: PARITY, reason: 'los productos de los clientes y dónde viven' },
+  { source: 'arnes', glob: 'scripts/ci/pipeline-debt.json', reason: 'la deuda de pipelines por repo de cliente (la copia lleva un sintético)' },
+  { source: 'arnes', glob: 'scripts/metrics/corridas-buzon.json', reason: 'la llave del buzón de ejecuciones del equipo' },
+  // el perfil con su nombre actual y el anterior, que sigue valiendo: a ninguno se le exige archivo (`class`)
+  { source: 'arnes', glob: 'team-profile.json', reason: 'el perfil del equipo: organización e integraciones', class: true },
+  { source: 'arnes', glob: 'perfil-equipo.json', reason: 'el perfil del equipo, con su nombre de antes (sigue valiendo)', class: true },
+  { source: 'arnes', glob: 'pipelines/**', reason: 'los pipelines del equipo en Azure DevOps y la plantilla que trae sus repos', except: [OPERATIONS_MODELS] },
+  { source: 'arnes', glob: 'scripts/nightly/dependencies/repos.json', reason: NIGHTLY_DEPENDENCIES.reason, class: true },
+  { source: 'arnes', glob: 'commands/tycon-vigilante.md', reason: 'su sujeto (el vigilante) no viaja' },
+  { source: 'arnes', glob: 'scripts/controls-bench/ultimo-*.json', reason: 'resultados de las ejecuciones del equipo' },
+  { source: 'arnes', glob: '**/denylist*.json', reason: 'lo privado de la publicación: la lista de denegación' },
+  { source: 'arnes', glob: '**/replacements*.json', reason: 'lo privado de la publicación: la tabla de reemplazos' },
+  { source: 'arnes', glob: 'scripts/lib/renames.json', reason: 'el mapa de renombres a inglés (story 8.9): los nombres viejos no viajan', class: true },
+  { source: 'agent-skills', glob: 'skills/projects/**', reason: 'las skills de los proyectos de clientes' },
+  { source: 'agent-skills', glob: 'skills/infrastructure/**', reason: 'la infraestructura de la empresa' },
+  { source: 'agent-skills', glob: '**/denylist*.json', reason: 'lo privado de la publicación: la lista de denegación', class: true },
+  { source: 'agent-skills', glob: '**/replacements*.json', reason: 'lo privado de la publicación: la tabla de reemplazos', class: true },
+  ...privateWithOldName(),
+  ...fixedWithOldName([{ source: 'arnes', glob: PARITY, reason: 'los productos de los clientes y dónde viven' }]),
+  ...foldersWithOldName([NIGHTLY_DEPENDENCIES]),
+]);
+/** ¿El `except` de una exclusión fija nombra esa ruta? Un archivo por su nombre; la carpeta de los modelos, por su glob. */
+const inExcept = (x, file) => (x.except || []).some((s) => (s === OPERATIONS_MODELS ? matchesGlob(s, file) : s === file));
+/** ¿La exclusión fija cubre ese archivo? Su glob, menos lo que nombra su `except`. */
+const coversFixed = (x, file) => matchesGlob(x.glob, file) && !inExcept(x, file);
+
+/** El predicado «esta ruta se publica», con la lista blanca y las exclusiones fijas. */
 function publishedPredicate() {
-  let exporter;
-  try { exporter = require(EXPORTER); } catch (e) { return { problem: `no pude cargar el exportador ${EXPORTER} (${e.message})` }; }
-  if (typeof exporter.coincide !== 'function' || !Array.isArray(exporter.EXCLUIDOS_SIEMPRE)) return { problem: `${EXPORTER} no exporta coincide y EXCLUIDOS_SIEMPRE` };
   let list;
   try { list = JSON.parse(fs.readFileSync(ALLOWLIST, 'utf8')); } catch (e) { return { problem: `la lista blanca ${ALLOWLIST} no se puede leer (${e.message})` }; }
   const packages = list && list.packages && typeof list.packages === 'object' ? list.packages : null;
@@ -71,14 +161,11 @@ function publishedPredicate() {
       if (d && Array.isArray(d.in)) defs.push({ f, in: d.in, out: Array.isArray(d.out) ? d.out : [] });
     }
   }
-  // `in` son globs; `out` y los excluidos de siempre son `{ glob, motivo }` (en una lista de juguete, también textos)
+  // `in` son globs; `out` son `{ glob, motivo }` (en una lista de juguete, también textos)
   const globOf = (x) => (typeof x === 'string' ? x : x && x.glob);
-  const matches = (x, ruta) => { const g = globOf(x); return typeof g === 'string' && exporter.coincide(g, ruta); };
-  // con el `salvo` de cada exclusión fija: lo que sale igual no es privado. Una exclusión de una
-  // lista de juguete (un texto) no tiene `salvo`.
-  const excluded = (f, ruta) => exporter.EXCLUIDOS_SIEMPRE.some((x) => x.fuente === f && matches(x, ruta)
-    && !(x && Array.isArray(x.salvo) && (typeof exporter.enSalvo === 'function' ? exporter.enSalvo(x, ruta) : x.salvo.includes(ruta))));
-  const publishes = (ruta) => defs.some((d) => d.in.some((g) => matches(g, ruta)) && !d.out.some((x) => matches(x, ruta)) && !excluded(d.f, ruta));
+  const matches = (x, file) => { const g = globOf(x); return typeof g === 'string' && matchesGlob(g, file); };
+  const excluded = (f, file) => ALWAYS_EXCLUDED.some((x) => x.source === f && coversFixed(x, file));
+  const publishes = (file) => defs.some((d) => d.in.some((g) => matches(g, file)) && !d.out.some((x) => matches(x, file)) && !excluded(d.f, file));
   return { publishes };
 }
 
@@ -133,4 +220,6 @@ function main() {
   return 1;
 }
 
-process.exitCode = main();
+if (require.main === module) process.exitCode = main();
+
+module.exports = { ALWAYS_EXCLUDED, matchesGlob, inExcept, coversFixed };

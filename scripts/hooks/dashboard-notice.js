@@ -78,9 +78,7 @@ function redactar({ html, ahora, nota = '', sello, copia = null }) {
 }
 
 function main() {
-  const { readEnv } = require('../lib/legacy-names.js');
-  const where = 'scripts/hooks/dashboard-notice.js';
-  if (readEnv('TYCON_DASHBOARD_NOTICE', { where }) === '0' || process.env.TYCON_EVAL_SANDBOX === '1') return 0;
+  if (process.env.TYCON_DASHBOARD_NOTICE === '0' || process.env.TYCON_EVAL_SANDBOX === '1') return 0;
   const sello = require('../nightly/dashboard/seal.js');  // una copia sin el sello es una copia rota: el wrapper calla
   // de qué árbol se lee: la variable manda; si no, lo decide scripts/lib/night-data.js —en un clon, éste; en una versión
   // bajada, el clon del repo de operaciones que la máquina declara (`paths.operations`, donde se
@@ -90,7 +88,7 @@ function main() {
   const homeLib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js');
   const nightLib = path.join(__dirname, '..', 'lib', 'night-data.js');
   const N = fs.existsSync(nightLib) ? require(nightLib) : null;
-  const porVariable = readEnv('TYCON_DASHBOARD_REPO', { where });
+  const porVariable = process.env.TYCON_DASHBOARD_REPO;
   const noche = porVariable ? { dir: porVariable, source: 'own' }
     : N ? (typeof N.resolveOperations === 'function' ? N.resolveOperations(own) : N.resolve(own))
       : { dir: fs.existsSync(homeLib) ? require(homeLib).maintainedDir(require('os').homedir(), own) : own, source: 'own' };
@@ -99,7 +97,7 @@ function main() {
   // la máquina que declara su clon de operaciones mira de cuándo es su copia antes de acusar al nocturno
   const clon = typeof N?.cloneName === 'function' ? N.cloneName(noche.source) : 'el clon de mantenimiento';
   const copia = noche.source === 'operations' || noche.source === 'maintainers' ? (desde) => N.copyAfter(raiz, desde, clon) : null;
-  const ahoraFija = readEnv('TYCON_DASHBOARD_NOW', { where });
+  const ahoraFija = process.env.TYCON_DASHBOARD_NOW;
   const ahora = ahoraFija ? Date.parse(ahoraFija) : Date.now();
   if (Number.isNaN(ahora)) return 0;
   const dir = path.join(raiz, CARPETA);
@@ -108,7 +106,7 @@ function main() {
   let html = null;
   let motivo = null;
   let pub;
-  try { pub = require('./dependencies-notice.js').fuentePublicada(raiz, readEnv('TYCON_DASHBOARD_GIT', { where }) || 'git'); }
+  try { pub = require('./dependencies-notice.js').fuentePublicada(raiz, process.env.TYCON_DASHBOARD_GIT || 'git'); }
   catch (e) { pub = { motivo: 'no pude preguntarle a git' }; }
   if (pub.fuente) {
     let nombres = null;

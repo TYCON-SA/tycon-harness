@@ -457,32 +457,26 @@ Tests: `scripts/tests/get-harness.test.sh` (T54-T57, against the toy «GitHub» 
 **What is missing**: running the three lines as is on Windows end to end (the 182 runs the clone block today) and on
 a Mac and a Linux after the first publication.
 
-## The only thing the team does not test as outside does: the transformed files
+## The internal layer, which no longer exists
 
-The team is going to install the same thing a person from outside installs —the public copy— and on top a **private layer**:
-the files the copy leaves out (plans, the team's memory, each product's skills…), copied from the internal
-repo. That way, almost everything the team uses is exactly what is published: if something breaks outside, it breaks first
-inside.
+There used to be an **internal layer**: a team machine installed the public copy and stacked on top, from a clone of the
+internal repo, the files the copy leaves out. To know what to stack, the harness had to classify what each internal commit
+publishes. It no longer does, so the layer left the installer: `install --harness-clone` exits 2 and says it no longer
+exists, and the `layer` command is gone. It is not the **team layer** (below), which stays the same.
 
-There is one exception, and only one: **the transformed files**. They are the files the exporter changes when publishing them (it
-removes a private part, it changes a name). In those the layer puts the internal version over the public one, so the
-team uses the internal one and **nobody on the team tests the version that goes outside**. They are few and they come named: the
-`version.json` of each public version brings the list (`transformed`, each path with the name of its adjustment), and `doctor`
-counts them in its layer line («M pisados (transformados)», M overwritten, transformed). If a change breaks only the public version of one of those
-files, the team's machine does not find out: that has to be caught by the public copy's test, not by daily use.
+A machine that had it registered does not get stuck. The first `update`, startup, `install` or `rollback` forgets the layer's
+source in the state and says so in one line. It deletes nothing: not what the layer put in the tree, nor its manifest
+(`layer.json`), nor its read clone, nor the `# tycon-layer` block of `.git/info/exclude`. When the version changes, what the
+layer had overwritten in public files goes back to the public content, if it is still as the layer left it: it is the
+mechanism's content and not a person's change. An added file edited by hand that the new version starts tracking stops the
+version change and is named, because git would overwrite it without warning. `doctor` gives a warning, never red, with the
+registered layer and with the files that stayed; to make it stop, delete those files and `layer.json`.
 
-What `doctor` checks of the layer, without writing anything:
-
-- that the copy plus the layer give the internal repo, file by file (what is missing, what was edited by hand and what does not come
-  from any source, each thing with its path; what git ignores and what the machine writes are not counted);
-- that the layer is of **the same version** as the installed copy: a public file with other content that is not in
-  the list of transformed files is «capa de otra versión» (layer from another version), in red; a `version.json` without the list is also red, because
-  without it an exporter adjustment cannot be told apart from a change from another version;
-- and, if the layer was left on the minimum commit, how many hours it is behind the internal repo (a notice past 24).
-
-`harness.js layer --check` does the same check and exits 0 if the layer is whole, 1 if something is missing or extra and 3 if the
-machine has no layer. With `--public <copia> --harness-clone <clon interno>` (copy, internal clone) it computes the layer against that copy and that clone,
-without looking at or touching the state. Nobody installs from the copy with this layer yet: this exists so it can be tested.
+**Without access to the internal repo.** A machine with the layer registered and a version from before this change does not
+update by itself if it cannot reach the internal repo: its `update` exits 2 before downloading anything, and a new version
+cannot fix that. With the access back it updates by itself. Without it, the way out is by hand and only once: clone the
+public copy in any folder and run `node <that folder>/scripts/setup/harness.js update`. That `update` is the new one: it
+forgets the layer and updates the machine.
 
 ## Developer mode
 
@@ -531,9 +525,13 @@ as files** (`kind: release`). It is used by the new machines that install with `
 - **The swap with a journal**: `~/.tycon/swap.json` is written before moving; `harness/` → `previous/`, `incoming/<v>/` →
   `harness/`. A cut is repaired by the next startup (also `bootstrap.js` and the shell fallbacks, without git or Node).
   A `previous/` that is still there is set aside to `trash/`; if it cannot be (Windows, a held file) the update
-  waits. Red health → it goes back to `previous/` and the version stays `failed`.
+  waits. Red health → it goes back to `previous/` and the version stays `failed`. A cut after the swap and before the
+  state is saved leaves `harness/` newer than the state: the next startup adopts it and runs its health, marking nothing
+  as `failed` (only an older `harness/` is the fallback going back).
 - **Commands**: `update --check` (0 up to date · 3 new · 2 could not look, with the reason: no network, proxy not answering, no
-  permission, 404, the cap with its time), `rollback` (the swap the other way round, downloading nothing; without `previous/` it sends you to `install --version`),
+  permission, 404, the cap with its time), `rollback` (the swap the other way round, downloading nothing; like the automatic way back, it removes the hooks the
+  undone version added, and leaves the person's own; without `previous/` it sends you to `install --version`. A Claude Code
+  or Codex session left open keeps the hooks it read at start, and one of them may be gone: restart it),
   `doctor` (each file against its manifest `.tycon-release.json`; without git; network only with `--fetch`), `uninstall` (it also removes
   the version folders and the links; it leaves the permission and the third-party cache, and says so).
 - **The notices** that look at the repo (`dependencias` (dependencies), `tablero` (dashboard), `producción` (production), `branch-guard`) do not run git

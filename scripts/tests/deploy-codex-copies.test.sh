@@ -71,6 +71,30 @@ printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","co
 desplegar "$T/a" "$T/h5"
 grep -q "copia-vieja/scripts/hooks/retirado.js" "$T/h5/hooks.json" && mal "C-05 quedó un hook retirado apuntando a una copia temporal" || ok "C-05 un hook retirado que apunta a una copia temporal se limpia"
 
+# C-05b · el hooks.json de una máquina con la versión de antes: los nueve ganchos retirados (los seis medidores y los
+# tres avisos) salen, el medidor del turno entra en sus dos eventos y el gancho del dev se queda (T-2222).
+mkdir -p "$T/h5b"
+node -e '
+  const [tcg, out] = process.argv.slice(1);
+  const old = (n) => ({ type: "command", command: `node ${tcg}/scripts/hooks/${n}` });
+  const hooks = {
+    Stop: [{ hooks: ["response-style-meter.js", "blocking-meter.js", "large-read-meter.js"].map(old).concat({ type: "command", command: "node /home/dev/mi-gancho.js" }) }],
+    UserPromptSubmit: [{ hooks: ["response-style-notice.js", "blocking-notice.js", "large-read-notice.js"].map(old) }],
+    PostToolUse: [{ matcher: "Bash", hooks: ["failed-query-notice.js", "missing-path-notice.js", "push-phantom-ref-notice.js"].map(old) }],
+  };
+  require("fs").writeFileSync(out, JSON.stringify({ hooks }, null, 2));' "$T/a" "$T/h5b/hooks.json"
+desplegar "$T/a" "$T/h5b"
+QUEDAN5B="$(node -e '
+  const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks || {};
+  const of = (ev) => (h[ev] || []).flatMap((g) => (g.hooks || []).map((x) => x.command));
+  const all = Object.keys(h).flatMap(of);
+  const viejos = all.filter((c) => /(response-style|blocking|large-read)-(meter|notice)\.js|(failed-query|missing-path|push-phantom-ref)-notice\.js/.test(c));
+  const turno = ["Stop", "UserPromptSubmit"].map((ev) => of(ev).filter((c) => c.includes("turn-meter.js")).length).join(",");
+  const mio = of("Stop").includes("node /home/dev/mi-gancho.js");
+  console.log(`${viejos.length}|${turno}|${mio}`);' "$T/h5b/hooks.json" 2>&1)"
+[ "$QUEDAN5B" = "0|1,1|true" ] && ok "C-05b los nueve retirados salen, el medidor del turno entra en Stop y en UserPromptSubmit, y lo del dev se queda" \
+  || mal "C-05b después de desplegar: retirados que quedan|medidor del turno en Stop,UserPromptSubmit|el del dev = $QUEDAN5B (se esperaba 0|1,1|true)"
+
 # C-06 y C-07 · quien ESCRIBE rutas en la máquina usa las skills INSTALADAS.
 # La máquina del equipo con el repo unido: el clon del arnés ya trae skills/ y agents/ (es «unido») y además hay un
 # ~/.claude/agent-skills instalado aparte. Con «el propio clon primero» los comandos de ~/.codex/hooks.json pasarían a
@@ -135,8 +159,8 @@ DE_INTEGRACION="engram-pre-commit.sh engram-drift-notice.js integrations/clockif
 CASA9="$T/casa9"; mkdir -p "$CASA9"
 # la herramienta de horas va con su llave de hoy: sin ella, una llave vieja del perfil del equipo agrega su aviso a la
 # salida que se compara
-# los cuatro avisos que nacen apagados (optin con default off, T-1323) se registran en Codex sólo con su variable en 1
-OPTIN_APAGADOS="TYCON_PUSH_GHOST TYCON_WAIT_NOTICE TYCON_MISSING_PATH_NOTICE TYCON_FAILED_QUERY_NOTICE"
+# el aviso que nace apagado (optin con default off, T-1323) se registra en Codex sólo con su variable en 1
+OPTIN_APAGADOS="TYCON_WAIT_NOTICE"
 # los avisos de arranque, registrados de a uno: así se ve cuáles saca cada llave (de fábrica van en uno solo, C-10b)
 APAGADAS="TYCON_STARTUP_DISPATCH=0 TYCON_ENGRAM=0 TYCON_CLOCKIFY=0 TYCON_TIME_TRACKING=none TYCON_NIGHTLY=0 TYCON_CODEGRAPH=0 TYCON_MAILBOX=0 TYCON_INSTINCTS=0$(for v in $OPTIN_APAGADOS; do printf ' %s=0' "$v"; done)"
 PRENDIDAS="TYCON_STARTUP_DISPATCH=0 TYCON_ENGRAM=1 TYCON_CLOCKIFY=1 TYCON_NIGHTLY=1 TYCON_CODEGRAPH=1 TYCON_MAILBOX=1 TYCON_INSTINCTS=1$(for v in $OPTIN_APAGADOS; do printf ' %s=1' "$v"; done)"
@@ -207,14 +231,14 @@ fi
 
 # C-13 · la paridad Claude↔Codex espera lo MISMO que se despliega: sobre el Codex de C-09, la superficie de hooks en
 # verde y diciendo cuántos no van por su integración apagada (los dos de Solidtime cuentan: sin herramienta de horas
-# elegida, tampoco van) o por su variable apagada (los cuatro avisos opt-in: 12 + 4)
+# elegida, tampoco van) o por su variable apagada (el aviso opt-in: 12 + 1)
 # shellcheck disable=SC2086
 PAR="$(env -u TYCON_ENGRAM_HOOK HOME="$CASA9" USERPROFILE="$CASA9" CODEX_HOME="$T/h9" $APAGADAS node -e '
   const p = require(process.argv[1]);
   const s = p.collect(p.buildCtx({ tools: ["claude", "codex"], recorded: true })).find((x) => x.name === "hooks");
   console.log(`${s.ok}|${s.detail}`);' "$RAIZ/scripts/lib/harness-parity.js" 2>&1)"
 case "$PAR" in
-  "true|"*"16 sin registrar por su integración o su variable apagada"*) ok "C-13 la paridad da verde la superficie de hooks y cuenta los 16 que no van ($PAR)" ;;
+  "true|"*"13 sin registrar por su integración o su variable apagada"*) ok "C-13 la paridad da verde la superficie de hooks y cuenta los 13 que no van ($PAR)" ;;
   *) mal "C-13 la paridad de hooks dice: $PAR" ;;
 esac
 

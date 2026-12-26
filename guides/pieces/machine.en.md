@@ -202,18 +202,6 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptshooksextension-noticesjs)
 
-## scripts/hooks/missing-path-notice.js
-
-**What it is:** It warns when a read command named a path that does not exist.
-
-**Why it exists:** An `ls` to the wrong folder returns empty, and that empty is read as «there is no documentation». The failure is silenced in several ways, so the control looks at the disk and not at the output. When in doubt, it stays quiet.
-
-**Who uses it:** The hook that runs after each terminal command, in Claude Code and in Codex. It starts turned off: `TYCON_MISSING_PATH_NOTICE=1` turns it on.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md#scriptshooksmissing-path-noticejs)
-
 ## scripts/hooks/deprecated-session-notice.js
 
 **What it is:** When the session opens, it tells the model which code in the repo is deprecated, with its level and its reason, and the rule.
@@ -261,18 +249,6 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 **Where it is tested:** `scripts/tests/cover-secrets.test.js`, `controls-bench/cases/hooks/78-cover-secrets.json`
 
 **Detail:** [in the detail guide](../maintaining/pieces-in-detail.md#scriptshookscover-secretsjs)
-
-## scripts/hooks/failed-query-notice.js
-
-**What it is:** It warns when a query to a service returned empty with its exit code masked, and when the `--project` of an `az` command does not exist.
-
-**Why it exists:** «I don't see it» is not «there is none»: an `az` that fails with a filter at the end leaves the output empty, the same as «there are none».
-
-**Who uses it:** The hook that runs after each terminal command; on Windows also after PowerShell. It starts turned off: `TYCON_FAILED_QUERY_NOTICE=1` turns it on.
-
-**Where it is tested:** `controls-bench/cases/hooks/39-consulta-fallida-notice.json`
-
-**Detail:** [see](../maintaining/pieces-in-detail.md#scriptshooksfailed-query-noticejs)
 
 ## scripts/hooks/context-size-notice.js
 
@@ -340,13 +316,13 @@ _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
 
 ## claude-md-blocks/
 
-_(claude-md-blocks/ + scripts/setup/sync-claude-md-blocks.sh / `scripts/setup/sync-claude-md-blocks.ps1`)_
+_(claude-md-blocks/ + scripts/setup/agents-md-blocks.js + `scripts/setup/sync-claude-md-blocks.sh`)_
 
 **What it is:** They are the team-wide blocks of `~/.claude/CLAUDE.md`, versioned here and synced to each machine between `TYCON_BLOCK:<name>` markers.
 
 **Why it exists:** `~/.claude/CLAUDE.md` is not versioned and the guides are read on demand, so a rule that must always be loaded cannot live in `guides/`. The sync only replaces what is between its markers.
 
-**Who uses it:** `install-tycon-hooks.sh`, at each session startup, through `scripts/setup/sync-claude-md-blocks.sh`. It is turned off with `TYCON_NO_CLAUDEMD_SYNC=1`.
+**Who uses it:** The installer, at each session startup: `scripts/setup/agents-md-blocks.js` writes them, the same program on Mac, Linux and Windows (on Mac and Linux, through `sync-claude-md-blocks.sh`). It is turned off with `TYCON_NO_CLAUDEMD_SYNC=1`.
 
 **Where it is tested:** no suite of its own
 

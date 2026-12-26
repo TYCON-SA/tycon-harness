@@ -1164,6 +1164,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo que contestan el gancho de enlaces entre historias y la herramienta de enlaces sobre los mismos casos, con el texto entero fijado. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/followup-links.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/lint-story-frontmatter.test.js",
       "requiere": []
@@ -1624,15 +1630,27 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 2 de tycon-pipeline/scripts/tests/bash-write-nested.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 513-601 s en Windows contra su tope de 600 por suite). story 8.189: el freno de escrituras lee lo que corre adentro de otro comando ($(…), comillas invertidas, sh -c, llaves y palabras de control, heredoc vacío, guion de shell escrito en el mismo comando); lo que sólo lee o cita sigue pasando.",
+      "__nota": "Parte 1 de 4 de tycon-pipeline/scripts/tests/bash-write-nested.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 513-601 s en Windows contra su tope de 600 por suite, y en dos partes la primera tardaba de 308 a 582 s). story 8.189: el freno de escrituras lee lo que corre adentro de otro comando ($(…), comillas invertidas, sh -c, llaves y palabras de control, heredoc vacío, guion de shell escrito en el mismo comando); lo que sólo lee o cita sigue pasando.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-nested.p1.test.js",
       "requiere": []
     },
     {
-      "__nota": "Parte 2 de 2 de tycon-pipeline/scripts/tests/bash-write-nested.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 513-601 s en Windows contra su tope de 600 por suite). story 8.189: el freno de escrituras lee lo que corre adentro de otro comando ($(…), comillas invertidas, sh -c, llaves y palabras de control, heredoc vacío, guion de shell escrito en el mismo comando); lo que sólo lee o cita sigue pasando.",
+      "__nota": "Parte 2 de 4 de tycon-pipeline/scripts/tests/bash-write-nested.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 513-601 s en Windows contra su tope de 600 por suite, y en dos partes la primera tardaba de 308 a 582 s). story 8.189: el freno de escrituras lee lo que corre adentro de otro comando ($(…), comillas invertidas, sh -c, llaves y palabras de control, heredoc vacío, guion de shell escrito en el mismo comando); lo que sólo lee o cita sigue pasando.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-nested.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tycon-pipeline/scripts/tests/bash-write-nested.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 513-601 s en Windows contra su tope de 600 por suite, y en dos partes la primera tardaba de 308 a 582 s). story 8.189: el freno de escrituras lee lo que corre adentro de otro comando ($(…), comillas invertidas, sh -c, llaves y palabras de control, heredoc vacío, guion de shell escrito en el mismo comando); lo que sólo lee o cita sigue pasando.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-nested.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tycon-pipeline/scripts/tests/bash-write-nested.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tardaba 513-601 s en Windows contra su tope de 600 por suite, y en dos partes la primera tardaba de 308 a 582 s). story 8.189: el freno de escrituras lee lo que corre adentro de otro comando ($(…), comillas invertidas, sh -c, llaves y palabras de control, heredoc vacío, guion de shell escrito en el mismo comando); lo que sólo lee o cita sigue pasando.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-nested.p4.test.js",
       "requiere": []
     },
     {
@@ -4262,11 +4280,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/adversarial-launch-delay.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/lane-per-commit.test.sh",
       "requiere": []
     },
@@ -4330,7 +4343,7 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/adversarial-duplication.test.js",
+      "ruta": "tests/turn-meter.test.js",
       "requiere": []
     },
     {
@@ -4350,55 +4363,9 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
+      "__nota": "Los lectores que quedan en scripts/publishing/export.js (los usan la verificación diaria, el pedido de su token y los frenos de nombres): objetos por tandas, el nombre del repo público y sus excepciones, y que corrido a mano sale 2.",
       "raiz": "arnes",
-      "ruta": "tests/export.p1.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "Parte 2 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
-      "raiz": "arnes",
-      "ruta": "tests/export.p2.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "Parte 3 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
-      "raiz": "arnes",
-      "ruta": "tests/export.p3.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "Parte 4 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
-      "raiz": "arnes",
-      "ruta": "tests/export.p4.test.js",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/publishing/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "__nota": "story 8.12 (tanda R2): el ayudante de la comparación antes/después del exportador (AC 4, T6), sobre fotos de mentira; lo reusan las tandas R4-R6.",
-      "raiz": "arnes",
-      "ruta": "tests/export-compare.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "story 8.7 (tanda A): las funciones puras de la copia pública (bloques internos, enlaces, rutas del README, atribuciones, el renombre de una skill y la poda de terceros), sin git ni disco.",
-      "raiz": "arnes",
-      "ruta": "tests/public-copy.test.js",
+      "ruta": "tests/export.test.js",
       "requiere": []
     },
     {
@@ -4485,7 +4452,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.7 (tanda C): la máquina limpia — instala el arnés en un contenedor que trae sólo lo que la portada pública declara, con el bloque de instalación de la portada tal cual, y corre el esqueleto del pipeline sobre un repo de ejemplo y sobre el plugin de ejemplo. Mide en el nocturno, en la CI pública (public-ci.sh --clean-machine) o con TYCON_CLEAN_MACHINE=1; en la máquina de un dev y en el control de cada cambio corre sólo lo que no usa docker (T34 y la lectura de la portada, segundos) y sale NO MEDIDO con su motivo. Sola: construye imágenes y levanta contenedores.",
+      "__nota": "story 8.7 (tanda C): la máquina limpia — instala el arnés en un contenedor que trae sólo lo que la portada pública declara, con el bloque de instalación de la portada tal cual, y corre el esqueleto del pipeline sobre un repo de ejemplo y sobre el plugin de ejemplo. Mide el repo que dice TYCON_CLEAN_MACHINE_SOURCE: en la CI pública (public-ci.sh --clean-machine), en un nocturno que la ponga o a mano con TYCON_CLEAN_MACHINE=1; en la máquina de un dev y en el control de cada cambio corre sólo lo que no usa docker (T34 y la lectura de la portada, segundos) y sale NO MEDIDO con su motivo. Sola: construye imágenes y levanta contenedores.",
       "raiz": "arnes",
       "ruta": "tests/clean-machine.test.sh",
       "requiere": [
@@ -4508,7 +4475,7 @@
       "requiere": []
     },
     {
-      "__nota": "Tanda 11 de las menores: el instalador de Windows en una máquina sólo con Codex (TYCON_HARNESS_CLAUDE=off), corrido con pwsh. Corre la lista cerrada (engram, el AGENTS.md puntero, el refresco de Azure, la subida al buzón, los hooks globales de git), no busca agent-skills y no escribe nada en la carpeta de Claude Code; los sellos de engram y de sqlite3 de Windows van a la carpeta del estado; harness.js lo lanza en Windows. Sin pwsh o sin node: NO MEDIDO, exit 0. ~10 s.",
+      "__nota": "Tanda 11 de las menores: el instalador de Windows en una máquina sólo con Codex (TYCON_HARNESS_CLAUDE=off), corrido con pwsh. Corre la lista cerrada (engram, el AGENTS.md puntero, la subida al buzón, los hooks globales de git), no busca agent-skills y no escribe nada en la carpeta de Claude Code; los sellos de engram y de sqlite3 de Windows van a la carpeta del estado; harness.js lo lanza en Windows. Sin pwsh o sin node: NO MEDIDO, exit 0. ~10 s.",
       "raiz": "arnes",
       "ruta": "tests/installer-ps1-codex-only.test.sh",
       "requiere": []
@@ -4556,7 +4523,7 @@
       ]
     },
     {
-      "__nota": "Parte 1 de 2 de tests/spanish-names.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.9 (tanda A1): la guía, la lista de palabras, qué cuenta como castellano, el extractor y el conteo del freno de nombres en castellano; T5 cuenta sobre los commits de la medición del arnés y de agent-skills (por eso requiere agent-skills; sin esos commits, NO MEDIDO). Los commits de verdad están en githook-livefire.test.sh (C-16..C-24).",
+      "__nota": "Parte 1 de 2 de tests/spanish-names.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.9 (tanda A1): la guía, la lista de palabras, qué cuenta como castellano, el extractor y el conteo del freno de nombres en castellano. Los commits de verdad están en githook-livefire.test.sh (C-16..C-24).",
       "raiz": "arnes",
       "ruta": "tests/spanish-names.p1.test.js",
       "requiere": [
@@ -4564,7 +4531,7 @@
       ]
     },
     {
-      "__nota": "Parte 2 de 2 de tests/spanish-names.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.9 (tanda A1): la guía, la lista de palabras, qué cuenta como castellano, el extractor y el conteo del freno de nombres en castellano; T5 cuenta sobre los commits de la medición del arnés y de agent-skills (por eso requiere agent-skills; sin esos commits, NO MEDIDO). Los commits de verdad están en githook-livefire.test.sh (C-16..C-24).",
+      "__nota": "Parte 2 de 2 de tests/spanish-names.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.9 (tanda A1): la guía, la lista de palabras, qué cuenta como castellano, el extractor y el conteo del freno de nombres en castellano. Los commits de verdad están en githook-livefire.test.sh (C-16..C-24).",
       "raiz": "arnes",
       "ruta": "tests/spanish-names.p2.test.js",
       "requiere": [
@@ -4774,12 +4741,6 @@
       "__nota": "todo proceso que lanza el arnés en la máquina de quien desarrolla pide la ventana oculta: en Windows, sin consola, cada uno abría una ventana. Frena el lanzamiento nuevo sin la opción; las carpetas que corren sin escritorio quedan afuera, con su motivo.",
       "raiz": "arnes",
       "ruta": "tests/hidden-window.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "la medición de ventanas de consola por gancho en Windows: qué ganchos encuentra (usuario, repo y plugins prendidos), con qué entrada los dispara, a qué disparo se cuenta cada ventana, y que sin el control visto dice NO MEDIDO, nunca «0 ventanas».",
-      "raiz": "arnes",
-      "ruta": "tests/windows-console-probe.test.js",
       "requiere": []
     },
     {
@@ -5836,12 +5797,6 @@
       "requiere": []
     },
     {
-      "__nota": "El aviso de consultas fallidas es neutro: qué comando de una plataforma es una consulta, el aviso del proyecto que no existe y el refresco de su lista los trae el conector en scripts/query-notice.js. Sin red: una casa de juguete con la lista guardada.",
-      "raiz": "arnes",
-      "ruta": "tests/failed-query-connectors.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "El pedido de trabajo de la historia por la capa de plataforma: crear, activar y cerrar con Azure DevOps (las mismas llamadas a az de los pasos) y con GitHub (issue, etiquetas, horas en un comentario), el campo work_item con su alias, la configuración con su nombre viejo y lo que GitHub no tiene. Sin red: el az y el gh de mentira.",
       "raiz": "arnes",
       "ruta": "tests/platform-work-item.test.js",
@@ -6710,15 +6665,9 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.13.1, tanda A (T3): layer.js calcula la capa privada sin escribir nada — git ls-tree del interno contra el público de juguete (fixtures/toy-exporter.js): add / overwrite sólo con version.json.transformed / same, «el público manda», «sólo afuera», «capa de otra versión» con exit 1, determinista byte a byte. Repos de juguete en un temporal, sin red. En Node para que corra igual en el agente Windows.",
+      "__nota": "Lo que quedó en una máquina de la capa interna, que ya no existe (layer.js, que sólo lee): qué archivos siguen como los dejó, qué agregado editado a mano pisaría la versión nueva, el manifiesto ilegible que se dice y la ruta que no sale del árbol. Repos de juguete en un temporal, sin red. ~2 s.",
       "raiz": "arnes",
       "ruta": "tests/harness-layer.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "story 8.13.1, tanda A (T5): layer.js apila una lista sobre un árbol de juguete — un solo git cat-file --batch (contado con un git envoltorio en PATH), escritura atómica con el modo y el sha256 en el manifiesto, el bloque # tycon-layer con la fuente, enlace o submódulo frenan con exit 2 sin escribir, segunda corrida sin escribir, lo editado a mano intacto y avisado, los escritores sin hash, lo que pasó a ser público queda, lo borrado se va. El tope de 5 s con la capa real es de harness-layer-real (T4). Repos de juguete en un temporal, sin red.",
-      "raiz": "arnes",
-      "ruta": "tests/harness-layer.test.sh",
       "requiere": []
     },
     {
@@ -6780,11 +6729,6 @@
       "requiere": []
     },
     {
-      "raiz": "arnes",
-      "ruta": "tests/profile-equivalence.test.sh",
-      "requiere": []
-    },
-    {
       "__nota": "story 8.12, tanda R5 (T34, T38): las guías movidas a guides/bizuit/ y guides/decisions/ — los 14 reemplazos apuntan a una ruta que existe, ninguna mención de las rutas viejas y la plantilla de formularios nace con la ruta nueva.",
       "raiz": "arnes",
       "ruta": "tests/guides-moved.test.js",
@@ -6820,14 +6764,6 @@
       "__nota": "2026-10-02: qué suites corre el control de cada cambio en Azure (scripts/ci/suites-for-change.js) — las que declaran gate_only_when_touching corren sólo si el cambio toca su carpeta o la suite misma; sin lista de cambios, corre todo.",
       "raiz": "arnes",
       "ruta": "tests/suites-for-change.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
-      "__nota": "story 8.12, tanda R8 (T50): las dos tablas de guides/maintaining/mirror-publishing.md («Qué entra» y «Exclusiones fijas») contra el --explain del exportador — cada entrada de primer nivel una vez con su decisión, los globs de adentro cubiertos en las dos direcciones, las exclusiones fijas una a una con su marca de «clase» y la fila que anuncia las de nombre viejo.",
-      "raiz": "arnes",
-      "ruta": "tests/publishing-guide-tables.test.js",
       "requiere": [
         "agent-skills"
       ]
@@ -7183,7 +7119,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
+      "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete y el marcador de live-fire.js en Node. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
       "raiz": "arnes",
       "ruta": "tests/bench-portable.test.js",
       "requiere": []
@@ -7458,6 +7394,12 @@
       "__nota": "arreglo rápido 2026-11-01 (reglas de la coordinadora): el turno de la suite completa (scripts/tools/heavy-turn.js). Con coordinadora, una suite completa por vez: la segunda no arranca y dice quién tiene el lugar; sin coordinadora no cambia nada; un turno de un proceso muerto o de más de tres horas se libera solo y el ajeno no se suelta. El corredor de suites.json lo pide sólo sin acotar, y las portables sólo enteras. Con HOME de juguete y un arnés instalado de juguete, porque el clon no trae el perfil; también toma el turno con varios procesos a la vez y corre las portables de verdad hasta su negativa.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Dos programas piden el mismo candado a la vez y el sistema contesta EPERM (en Windows, crear una carpeta que otro está terminando de borrar): board-core, work-slots, wait-notice, temp-sweep, install-third-party y quick-suite-run lo esperan y lo toman, y con el permiso negado de verdad hacen lo que hacen sin poder usar su candado. También, que el candado de install-third-party que quedó sin pid se tome por su edad. En un solo proceso, con el error puesto a mano y un reloj simulado; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/dir-lock-busy.test.js",
       "requiere": []
     },
     {
@@ -7928,7 +7870,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.123: las cuatro reglas que vigilan todo el repo del arnés corren antes de empujar, sobre el commit que viaja (en una copia temporal si el árbol no es ese commit): verdes dejan salir, una roja frena con sus líneas y el comando, sin node o sin copia frena, tope de 60 s. Repos de juguete con suites falsas, sin red; unos 6 segundos.",
+      "__nota": "story 8.123: las cuatro reglas que vigilan todo el repo del arnés corren antes de empujar, sobre el commit que viaja (en una copia temporal si el árbol no es ese commit): verdes dejan salir, una roja frena con sus líneas y el comando, sin node o sin copia frena, tope de 90 s. Repos de juguete con suites falsas, sin red; unos 6 segundos.",
       "raiz": "arnes",
       "ruta": "tests/pre-push-repo-rules.test.js",
       "requiere": []
@@ -8111,6 +8053,12 @@
       "__nota": "el barrido de las retrospectivas (scripts/metrics/retro-sweep.js): repos de juguete con git de verdad y el latido real; lo cubierto, lo que no pide retro, «no pude mirar», el reintento de lo que faltó, el clon por url y la regla de scripts/lib/retro-coverage.js. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-sweep.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la función común que lee las opciones (scripts/lib/cli-options.js): lo que contesta cada programa que la usa a una opción desconocida, sin valor, vacía, repetida o con dos errores, letra por letra.",
+      "raiz": "arnes",
+      "ruta": "tests/cli-options.test.js",
       "requiere": []
     },
     {

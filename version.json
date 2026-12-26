@@ -164,10 +164,6 @@
       "transform": "skill-rename"
     },
     {
-      "path": "scripts/tests/export-compare.test.js",
-      "transform": "skill-rename"
-    },
-    {
       "path": "scripts/tests/no-hardcoded-paths.test.js",
       "transform": "skill-rename"
     },

@@ -108,8 +108,9 @@ ARCH1="${OUT1}/metrics-${HOY}-proyecto-9.9-${SHA1:0:7}.json"
 if [ "${RC}" = "0" ] && [ -f "${ARCH1}" ]; then
   ok "T1 escribió ${ARCH1##*/} (exit 0, ${MS} ms)"
   # el tope mide que el latido no se vuelva lento; con la máquina cargada sólo arrancar node tarda varias veces más sin
-  # que nada esté roto: crece con la carga de un minuto por núcleo, hasta 4 veces (T-1243). Holgada, 2 s como siempre.
-  TOPE1="$(node -e 'const os = require("os"); const n = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length; console.log(Math.round(2000 * Math.min(4, Math.max(1, os.loadavg()[0] / (n || 1)))))')"
+  # que nada esté roto: crece con la carga por núcleo, hasta 4 veces (T-1243), con la cuenta de scripts/tests/lib/time-budget.js
+  # (en Windows, donde no hay carga de un minuto, la mide). Holgada, 2 s como siempre.
+  TOPE1="$(node -e 'console.log(Math.round(2000 * require(process.argv[1]).factorDeCarga()))' "${RAIZ}/scripts/tests/lib/time-budget.js")"
   [ "${MS}" -lt "${TOPE1}" ] && ok "T1 a tiempo (${MS} ms, tope ${TOPE1} ms)" || bad "T1 tardó" "${MS} ms (tope ${TOPE1} ms)"
   [ "$(slash_text < "${BASE}/stdout")" = "${ARCH1}" ] && ok "T1 imprime la ruta escrita" || bad "T1 stdout" "$(cat "${BASE}/stdout")"
   V="$(campo "${ARCH1}" 'd.metrics.advisor_rerun_loop_iterations.value')"
@@ -244,7 +245,7 @@ TCG="${BASE}/tcg"
 mkdir -p "${TCG}/scripts/metrics" "${TCG}/scripts/lib" "${TCG}/scripts/hooks" "${TCG}/.dashboard" "${TCG}/integrations/azure-devops/scripts"
 cp "${LATIDO}" "${RAIZ}/scripts/metrics/heartbeat-rounds.js" "${TCG}/scripts/metrics/"
 cp "${RAIZ}/integrations/azure-devops/scripts/command-reader.js" "${TCG}/integrations/azure-devops/scripts/"
-cp "${LIB}" "${RAIZ}/scripts/lib/command-tokens.js" "${RAIZ}/scripts/lib/command-readers.js" "${RAIZ}/scripts/lib/git-target.js" "${RAIZ}/scripts/lib/shell-parse.js" "${RAIZ}/scripts/lib/harness-repo.js" "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/retro-coverage.js" "${TCG}/scripts/lib/"
+cp "${LIB}" "${RAIZ}/scripts/lib/command-tokens.js" "${RAIZ}/scripts/lib/command-readers.js" "${RAIZ}/scripts/lib/git-target.js" "${RAIZ}/scripts/lib/shell-parse.js" "${RAIZ}/scripts/lib/harness-repo.js" "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/retro-coverage.js" "${RAIZ}/scripts/lib/clean-git-env.js" "${TCG}/scripts/lib/"
 cp "${RAIZ}/scripts/hooks/retro-pending.js" "${TCG}/scripts/hooks/"
 # la regla de rutas, que carga el gancho
 mkdir -p "${TCG}/skills/tycon-pipeline/scripts/lib"
@@ -564,7 +565,7 @@ fi
   mkdir -p "${H20}/integrations/azure-devops/scripts"
   cp "${RAIZ}/integrations/azure-devops/scripts/command-reader.js" "${H20}/integrations/azure-devops/scripts/"
   cp "${LIB}" "${RAIZ}/scripts/lib/command-tokens.js" "${RAIZ}/scripts/lib/command-readers.js" "${RAIZ}/scripts/lib/git-target.js" "${RAIZ}/scripts/lib/shell-parse.js" \
-     "${RAIZ}/scripts/lib/harness-repo.js" "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/retro-coverage.js" "${H20}/scripts/lib/"
+     "${RAIZ}/scripts/lib/harness-repo.js" "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/retro-coverage.js" "${RAIZ}/scripts/lib/clean-git-env.js" "${H20}/scripts/lib/"
   cp "${RAIZ}/integrations/github/scripts/command-reader.js" "${H20}/integrations/github/scripts/"
   G20() { git -C "${P20}" -c user.email=p@example.invalid -c user.name=p "$@"; }
   git init -q -b main "${P20}"

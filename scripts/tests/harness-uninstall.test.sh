@@ -64,7 +64,7 @@ source "$RAIZ/scripts/tests/lib/copy-tree.sh"
 source "$RAIZ/scripts/tests/lib/make-link.sh"   # make_link, y las rutas en la forma de cada sistema (native-path.sh)
 INST="$RAIZ/scripts/install-tycon-hooks.sh"
 PS1="$RAIZ/scripts/install-tycon-hooks.ps1"
-SYNC_PS1="$RAIZ/scripts/setup/sync-claude-md-blocks.ps1"
+BLOCKS_JS="$RAIZ/scripts/setup/agents-md-blocks.js"
 FIX="$RAIZ/scripts/tests/fixtures/harness-managed-pieces.json"
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
@@ -123,7 +123,7 @@ base() { # base <home> → el ambiente aislado común (en el arreglo RUN_ENV)
   # su reporte en scripts/controls-bench/.bench/ del árbol (lo que corre a la vez lo ve); acá va a la carpeta de la suite
   # TYCON_STARTUP_DISPATCH=0: la lista declara cada aviso de arranque como su pieza. El arranque único, que es lo de
   # fábrica, lo mide el paso 2b
-  RUN_ENV=(env "${ENV_UNSET[@]}" HOME="$1" TYCON_PROFILE=0 TYCON_INSTALL_PROFILE=full TYCON_STARTUP_DISPATCH=0 TYCON_PARITY_BENCH_DIR="$T/parity-bench" TYCON_CODEX=0 CODEX_HOME="$1/.codex" TYCON_GIT_HOOKS_DIR="$1/.git-hooks"
+  RUN_ENV=(env "${ENV_UNSET[@]}" HOME="$1" TYCON_PROFILE=0 TYCON_INSTALL_PROFILE=full TYCON_STARTUP_DISPATCH=0 TYCON_PARITY_BENCH_DIR="${TYCON_PARITY_BENCH_DIR:-$T/parity-bench}" TYCON_CODEX=0 CODEX_HOME="$1/.codex" TYCON_GIT_HOOKS_DIR="$1/.git-hooks"
        TYCON_NO_NIGHTLY_EXAM=1 TYCON_NO_GUI_ENV=1 LAUNCHCTL_BIN=/usr/bin/true TYCON_BENCH_DAILY=0 TYCON_STAGE_METRICS=0
        TYCON_NO_THREAD_RESCUE=1 TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1
        TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 TYCON_NO_AZ_PROJECTS_REFRESH=1 TYCON_NO_ENGRAM_VERSION_CHECK=1
@@ -387,7 +387,7 @@ PY
   fi
 
   # 6. el .ps1 por lectura
-  if python3 - "$FIX" "$PS1" "$SYNC_PS1" > "$T/ps1.txt" <<'PY'
+  if python3 - "$FIX" "$PS1" "$BLOCKS_JS" > "$T/ps1.txt" <<'PY'
 import json, re, sys
 fix = json.load(open(sys.argv[1], encoding="utf-8"))
 ps = open(sys.argv[2], encoding="utf-8").read()
@@ -430,18 +430,18 @@ if "$env:TYCON_REPORT_PIECES = $PiecesTmp" not in ps:
 kinds_win = {d["kind"] for d in fix["pieces"] if d["windows"] and d["when"] not in ("harness.js", "shared")}
 kinds_no = {d["kind"] for d in fix["pieces"] if d["when"] != "harness.js"} - kinds_win
 for k in sorted(kinds_win):
-    if k in ("block", "hook"):   # los bloques los anota sync-claude-md-blocks.ps1 (abajo); los hooks, apply-hooks.js (arriba)
+    if k in ("block", "hook"):   # los bloques los anota agents-md-blocks.js (abajo); los hooks, apply-hooks.js (arriba)
         continue
     if not re.search(r"Record-Piece\s+'%s'" % re.escape(k), ps):
         bad.append("Windows hace piezas «%s» y el .ps1 no las anota" % k)
 for k in sorted(kinds_no):
     if re.search(r"Record-Piece\s+'%s'" % re.escape(k), ps):
         bad.append("el .ps1 anota «%s», que la lista dice que Windows no hace" % k)
-# los bloques y el espejo los anota sync-claude-md-blocks.ps1, por la variable que le deja el aplicador
-if "TYCON_REPORT_PIECES" not in ps:
-    bad.append("el .ps1 no le pasa TYCON_REPORT_PIECES a sync-claude-md-blocks.ps1")
-if not re.search(r"TYCON_REPORT_PIECES", sync) or not re.search(r"\"block`t", sync) or not re.search(r"\"codex`t", sync):
-    bad.append("sync-claude-md-blocks.ps1 no anota sus bloques y su espejo en TYCON_REPORT_PIECES")
+# los bloques y el AGENTS.md los anota agents-md-blocks.js, por la variable que le deja el aplicador
+if not re.search(r"'setup'\) 'agents-md-blocks\.js'", ps) or "@('--claude')" not in ps:
+    bad.append("el .ps1 no lanza agents-md-blocks.js --claude (es quien escribe y anota los bloques)")
+if not re.search(r"TYCON_REPORT_PIECES", sync) or not re.search(r"`block\\t", sync) or not re.search(r"`codex\\t", sync):
+    bad.append("agents-md-blocks.js no anota los bloques y el AGENTS.md en TYCON_REPORT_PIECES")
 # una sola salida, al final, y con el reporte escrito antes (story 8.17, W4 · AC 30: ya no hay salida temprana cuando
 # la lista de hooks no cambió; cada corrida llega al sync de bloques, que es quien anota los bloques en su lugar —el
 # F10 del pase adversarial de la 8.13, que pedía anotarlos en la salida temprana, ya no aplica: no hay salida temprana)

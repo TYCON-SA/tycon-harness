@@ -15,7 +15,7 @@ const {
   nowIso, os, path, readMarker, readOwnMarkerRaw, reposParaComparar,
   resolveStoryPath, sinFirmaNoSeEscribe, syncSessionState, writeMarker,
 } = require('./marker-shared.js');
-const { nativeRecord, relativeInside } = require('./path-resolver.js');
+const { nativeRecord, relativeInside, spawnGit } = require('./path-resolver.js');
 
 /**
  * «Corrió con» de esta máquina, ahora (scripts/lib/ran-with.js). Nunca tira: sin la pieza (un laboratorio que copia
@@ -930,8 +930,7 @@ function avisarCierreSinPasos(marker) {
     const mostrar = (f) => (repo && path.isAbsolute(f) && relativeInside(repo, f)) || f;
     const tocados = new Set((marker.filesTouched || []).map(String));
     if (repo && marker.baseSha) {
-      const { spawnSync } = require('child_process');
-      const git = (args) => spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
+      const git = (args) => spawnGit(repo, args, { timeout: 10000, maxBuffer: 1024 * 1024 });
       for (const r of [git(['diff', '--name-only', marker.baseSha]), git(['ls-files', '--others', '--exclude-standard'])]) {
         if (r.error || r.status !== 0) continue;
         for (const f of String(r.stdout).split('\n').filter(Boolean)) tocados.add(path.join(repo, f));
@@ -1115,7 +1114,7 @@ function pedidosDeLaCorrida(marker) {
     for (const [nombre, n] of Object.entries(marker.prs || {})) if (Number.isInteger(n) && n > 0) anotados.set(nombre, n);
     const pr = marker.pr;
     if (pr && Number.isInteger(pr.number)) anotados.set(pr.repo || SR.nombreDelRepo(marker.repoPath), pr.number);
-    const git = (repo, args) => require('child_process').spawnSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true });
+    const git = (repo, args) => spawnGit(String(repo), args, { timeout: 'none' });
     for (const repo of reposParaComparar(marker)) {
       const nombre = SR.nombreDelRepo(repo);
       if (!nombre) continue;

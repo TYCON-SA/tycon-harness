@@ -3,7 +3,7 @@ require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpe
 
 /**
  * spanish-names.test.js — la convención, la lista de palabras y el conteo del freno de nombres en castellano.
- * T1-T5 y las piezas del extractor.
+ * T1-T4 y las piezas del extractor.
  *
  * Lo que no se puede perder:
  *   · Que la guía diga las cinco reglas con su ejemplo y que su glosario sea el de la lista.
@@ -11,7 +11,6 @@ require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpe
  *     «no pude mirar» (2), nunca un verde.
  *   · Que decidir «castellano» no dependa sólo de la lista cerrada: una palabra que no estaba en la medición y no es
  *     inglesa también cuenta; un plural también; una palabra de las dos lenguas sola no.
- *   · Que el conteo sobre los shas de la medición dé las cifras de la medición corregida.
  *
  * Los nombres castellanos de los ejemplos se arman por concatenación (`'--' + 'sin-copia'`): esta prueba sale en la
  * copia pública y el freno la mira como a cualquier ejecutable. Los commits del freno de verdad, disparados por
@@ -350,15 +349,6 @@ test('Adversarial_Brake_ShebangAmbiguousAndNoDictionary — shebang sin extensi�
   } finally { fs.rmSync(lab, { recursive: true, force: true }); }
 });
 
-test('Exporter_CountErrorIsVisible— si el conteo no puede leer la lista, el --json del exportador lo dice (y el termómetro da rojo)', () => {
-  const exporter = require(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
-  const r = exporter.contarCastellano([], path.join(os.tmpdir(), 'no-existe-este-arnes'));
-  assert.ok(r && typeof r.error === 'string' && /spanish-words\.json/.test(r.error), `esperaba { error } nombrando la lista: ${JSON.stringify(r)}`);
-  assert.strictEqual(typeof r.total, 'undefined', 'sin cifras: el juez de exportador-real lo toma como «no trae spanishNames completo»');
-  const ok = exporter.contarCastellano([{ fuente: 'arnes', ruta: 'scripts/x.js', datos: Buffer.from('// x\n') }]);
-  assert.strictEqual(ok.total, 0);
-});
-
 test('Proposal_FromGlossary — la propuesta en inglés sólo cuando el glosario tiene todas las palabras', () => {
   const words = sn.loadWords(JSON.stringify(LAB_WORDS), 'lab.json');
   const d = sn.makeDetector(words, { dictPath: '/usr/share/dict/words' });
@@ -605,54 +595,6 @@ test('D1 false-negative-classification-2 + algorithmic-correctness-1 — datos, 
     }
   } finally {
     for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
-  }
-});
-
-// ── T5 · el conteo sobre los shas de la medición ─────────────────────────────────────────────────────────────────
-const MEASURED = { arnes: '8ac1904', 'agent-skills': '42c77f0' };
-// La columna «corregida» de la medición, re-medida con el freno (lista corta de ambiguas, sin .md ni
-// casos del banco, subcomandos del despacho, claves sólo de schemaFiles). Si cambia la lista de palabras, se re-mide y se
-// corrigen juntas la medición y esta tabla. `schemaFiles` suma los archivos cuyas claves son esquema puro; en el núcleo de
-// la medición eso son 3 claves más (`adapters/codex/hooks.json` 2, `build/equivalences.json` 1). `sin`, `solo`, `vista` y
-// `de` son castellanas (no ambiguas), y en los commits de la medición cuenta lo que la lista corta deja afuera a propósito:
-// el freno de pull requests y su prueba (ejecutables 87, pruebas 101), su interruptor (variables 116) y cinco opciones
-// —la vista, las dos «local», el alias de otra máquina y la de instalar sin permisos de administrador— (opciones 123,
-// 119 fuera de pruebas). La que es sólo `en` sigue afuera.
-const CORRECTED = { executables: 87, tests: 101, folders: 5, options: 123, optionsOutsideTests: 119, subcommands: 49, env: 116, keys: 47 };
-
-test('T5 SpanishNames_Count_MatchesCorrectedMeasurement — --count --json sobre los shas de la medición da la columna «corregida»', (t) => {
-  const skills = require(path.join(RAIZ, 'scripts', 'lib', 'skills-dir.js')).resolveSkillsDirs(process.env.TYCON_SKILLS_DIR || '').repo;
-  const has = (dir, sha) => spawnSync('git', ['-C', dir, 'cat-file', '-e', `${sha}^{commit}`], { env: cleanEnv() }).status === 0;
-  if (!fs.existsSync(skills) || !has(RAIZ, MEASURED.arnes) || !has(skills, MEASURED['agent-skills'])) {
-    t.skip(`NO MEDIDO: faltan los commits de la medición (${MEASURED.arnes} en el arnés, ${MEASURED['agent-skills']} en ${skills}) — un clon superficial no los trae`);
-    return;
-  }
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-t5-'));
-  const wa = path.join(tmp, 'arnes');
-  const ws = path.join(tmp, 'skills');
-  try {
-    git(RAIZ, ['worktree', 'add', '-q', '--detach', wa, MEASURED.arnes]);
-    git(skills, ['worktree', 'add', '-q', '--detach', ws, MEASURED['agent-skills']]);
-    const r = run(['--count', '--json', '--repo', wa, '--words', WORDS], { TYCON_SKILLS_DIR: ws });
-    assert.strictEqual(r.status, 0, r.stderr);
-    const out = JSON.parse(r.stdout);
-    // las cifras valen con el diccionario inglés: sin él (Windows, un contenedor) el conteo es otro, y eso no es un rojo
-    if (!out.dictionary) { t.skip('NO MEDIDO: esta máquina no tiene /usr/share/dict/words — las cifras de la story se midieron con él'); return; }
-    const n = out.packages.nucleo;
-    assert.ok(n, `sin el paquete nucleo: ${r.stdout.slice(0, 300)}`);
-    assert.strictEqual(n.detail.executables, CORRECTED.executables, 'ejecutables fuera de pruebas');
-    assert.strictEqual(n.detail.tests, CORRECTED.tests, 'archivos de prueba');
-    assert.strictEqual(n.folders, CORRECTED.folders, 'carpetas');
-    assert.strictEqual(n.options, CORRECTED.options, 'opciones');
-    assert.strictEqual(n.detail.optionsOutsideTests, CORRECTED.optionsOutsideTests, 'opciones fuera de pruebas');
-    assert.strictEqual(n.subcommands, CORRECTED.subcommands, 'subcomandos');
-    assert.strictEqual(n.env, CORRECTED.env, 'variables');
-    assert.strictEqual(n.keys, CORRECTED.keys, 'claves');
-    assert.strictEqual(n.total, n.files + n.folders + n.options + n.subcommands + n.values + n.env + n.keys);
-  } finally {
-    spawnSync('git', ['-C', RAIZ, 'worktree', 'remove', '--force', wa], { env: cleanEnv() });
-    spawnSync('git', ['-C', skills, 'worktree', 'remove', '--force', ws], { env: cleanEnv() });
-    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
@@ -1068,448 +1010,60 @@ test('SingleRepo_SkillsSourceReadsHarnessFromSameRoot — en el repo único, el 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// ── el repo unido del equipo: cada parte mira lo de su fuente lógica, sin leer «el otro repo» ──────────
-// El arnés y agent-skills son un repo y su pre-commit corre el freno dos veces sobre la misma raíz. Con el perfil del
-// equipo (no es la copia pública) cada corrida arma las dos fuentes partiendo el mismo árbol por ruta.
-// 🔴 rojo verificado: sin «el otro repo» a mano la corrida del arnés sale 0 con «no encontré agent-skills»,
-//    sin haber mirado nada, aunque las skills están en el propio repo.
-test('Unified_TeamRepo_SourceByPath — en el repo unido cada parte frena lo suyo, y no busca el otro repo', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-unified-'));
+// ── el repo de mantenimiento adelgazado y el árbol del equipo ────────────────────────────────────────
+// En el adelgazado lo que se publica se escribe y se mira en el repo público: el freno lo dice y deja pasar, aunque el
+// commit traiga un nombre en castellano. Un árbol con el perfil del equipo que no es ninguno de los dos no sabe qué se
+// publica de él: «no pude mirar», también para el termómetro. Nunca un verde callado.
+test('SpanishNames_ThinRepoNotApplicable_TeamTreeCouldNotLook', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-thin-'));
   try {
-    write(dir, {
-      'perfil-equipo.json': '{}\n',
-      'scripts/publishing/allowlist.json': {
-        packages: { core: {
-          arnes: { in: ['scripts/**'], out: [{ glob: 'perfil-equipo.json', reason: 'prueba: del equipo' }] },
-          'agent-skills': { in: ['agents/*.md', 'skills/tycon-*/**'], out: [] },
-        } },
-        suitesOutside: [], casesOutside: [], empty: {}, synthetic: [],
-      },
-      'scripts/publishing/replacements.json': { pares: [], afuera: [] },
-      'scripts/publishing/denylist.json': { terminos: [], permitidos: [] },
-      'scripts/lib/spanish-words.json': LAB_WORDS,
-      'scripts/tool.js': '// nada\n',
-      'agents/lab-reviewer.md': '---\nname: lab-reviewer\ndescription: de laboratorio\n---\n\nRevisa.\n',
-      'skills/tycon-pipeline/SKILL.md': '# Pipeline\n',
-      'skills/tycon-x/SKILL.md': '# Lab\n',
-    });
-    git(dir, ['init', '-q', '-b', 'main']); git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'la unión']);
-    const nowhere = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-nowhere-'));
-    const part = (source) => {
-      const r = run(['--repo', dir, '--source', source], { TYCON_GUIDES_DIR: nowhere, TYCON_SKILLS_DIR: nowhere }, dir);
-      return { status: r.status, out: `${r.stdout}${r.stderr}` };
-    };
-    const opt = `--${W.sin}-${W.copia}`;
-
-    // un ejecutable del arnés con una opción en castellano: lo frena la parte del arnés; la de skills no lo mira
-    write(dir, { 'scripts/english-tool.js': `const y = process.argv.includes('${opt}');\n` }); git(dir, ['add', '-A']);
-    let h = part('arnes'); let s = part('agent-skills');
-    assert.equal(h.status, 1, `la parte del arnés frena: ${h.out}`);
-    assert.match(h.out, /scripts\/english-tool\.js/);
-    assert.doesNotMatch(h.out, /no encontré/, 'no busca el otro repo: las skills están en este');
-    assert.equal(s.status, 0, `la parte de skills no mira lo del arnés: ${s.out}`);
-    assert.doesNotMatch(s.out, /no encontré/);
-    git(dir, ['reset', '-q', '--hard']); git(dir, ['clean', '-qfd']);
-
-    // un ejecutable de skills/ con nombre en castellano: lo frena la parte de skills; la del arnés no lo mira
-    write(dir, { [`skills/tycon-x/${W.cargar}-${W.datos}.sh`]: '#!/usr/bin/env bash\necho ok\n' }); git(dir, ['add', '-A']);
-    h = part('arnes'); s = part('agent-skills');
-    assert.equal(s.status, 1, `la parte de skills frena: ${s.out}`);
-    assert.match(s.out, new RegExp(`${W.cargar}-${W.datos}\\.sh`));
-    assert.equal(h.status, 0, `la parte del arnés no mira lo de skills: ${h.out}`);
-    git(dir, ['reset', '-q', '--hard']); git(dir, ['clean', '-qfd']);
-
-    // limpio en las dos mitades: pasan las dos
-    write(dir, { 'scripts/other-tool.js': 'const y = 4;\n', 'skills/tycon-x/run.sh': '#!/usr/bin/env bash\necho ok\n' }); git(dir, ['add', '-A']);
-    h = part('arnes'); s = part('agent-skills');
-    assert.equal(h.status, 0, h.out);
-    assert.equal(s.status, 0, s.out);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-// ── T25 · el repo unido ─────────────────────────────────────────────────────────
-// Un repo unido de laboratorio: el arnés del equipo (perfil, lista blanca, lista de palabras) con agent-skills adentro.
-const UNIFIED_LIST = {
-  packages: { core: {
-    arnes: { in: ['scripts/**', 'guides/**'], out: [{ glob: 'perfil-equipo.json', reason: 'prueba: del equipo' }] },
-    'agent-skills': { in: ['agents/*.md', 'skills/tycon-*/**'], out: [] },
-  } },
-  suitesOutside: [], casesOutside: [], empty: {}, synthetic: [],
-};
-const HARNESS_HALF = {
-  'perfil-equipo.json': '{}\n',
-  'scripts/publishing/allowlist.json': UNIFIED_LIST,
-  'scripts/publishing/replacements.json': { pares: [], afuera: [] },
-  'scripts/publishing/denylist.json': { terminos: [], permitidos: [] },
-  'scripts/lib/spanish-words.json': LAB_WORDS,
-  'scripts/tool.js': '// nada\n',
-};
-const SKILLS_HALF = {
-  'agents/lab-reviewer.md': '---\nname: lab-reviewer\ndescription: de laboratorio\n---\n\nRevisa.\n',
-  'skills/tycon-pipeline/SKILL.md': '# Pipeline\n',
-  'skills/tycon-x/SKILL.md': '# Lab\n',
-};
-const OLD_ENV = `TYCON_${W.hoy.toUpperCase()}`;   // una variable en castellano que agent-skills trae «desde siempre»
-/** Un repo de laboratorio con esos archivos, en un commit. */
-function labRepo(dir, files, msg) {
-  fs.mkdirSync(dir, { recursive: true });
-  git(dir, ['init', '-q', '-b', 'main']);
-  write(dir, files);
-  git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', msg]);
-  return git(dir, ['rev-parse', 'HEAD']);
-}
-/** La unión hecha como la de verdad: el arnés y agent-skills, cada uno con su historia, juntados por un merge en una rama. */
-function unionMergeLab({ inTheMerge = null } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-union-'));
-  const harness = path.join(dir, 'harness');
-  const skills = path.join(dir, 'skills-repo');
-  const main = labRepo(harness, HARNESS_HALF, 'el main del arnés, antes de la unión');
-  const side = labRepo(skills, { ...SKILLS_HALF, 'skills/tycon-x/aliases.js': `module.exports = process.env.${OLD_ENV};\n` }, 'agent-skills, con su variable de siempre');
-  git(harness, ['checkout', '-q', '-b', 'union']);
-  git(harness, ['fetch', '-q', skills, 'HEAD']);
-  git(harness, ['merge', '-q', '--no-commit', '--allow-unrelated-histories', 'FETCH_HEAD']);
-  if (inTheMerge) { write(harness, inTheMerge); git(harness, ['add', '-A']); }
-  git(harness, ['commit', '-q', '-m', 'la unión: las dos historias en un merge']);
-  const nowhere = fs.mkdtempSync(path.join(dir, 'nowhere-'));
-  const part = (source, range) => {
-    const r = run(['--repo', harness, '--source', source, ...(range ? ['--range', range] : [])], { TYCON_GUIDES_DIR: nowhere, TYCON_SKILLS_DIR: nowhere }, harness);
-    return { status: r.status, out: `${r.stdout}${r.stderr}` };
-  };
-  return { dir, harness, skills, main, side, union: git(harness, ['rev-parse', 'HEAD']), part };
-}
-
-// 🔴 rojo verificado: el rango del pull request del corte (desde el main de antes de la unión) sale 1 con las
-//    dos fuentes, por variables de agent-skills que su techo ya contaba: para el freno, toda la mitad de skills/
-//    «empieza a salir» porque la base del rango no la trae.
-test('Unified_RangeCrossingTheUnion_EachHalfAgainstItsOwnHistory — T25: el rango del pull request que trae la unión pasa, y lo nuevo de después frena', () => {
-  const l = unionMergeLab();
-  try {
-    for (const range of [`${l.main}...HEAD`, `${l.union}^1...${l.union}`, `${l.union}^2...${l.union}`]) {
-      for (const source of ['arnes', 'agent-skills']) {
-        const r = l.part(source, range);
-        assert.equal(r.status, 0, `${source} sobre ${range}: un nombre que esa mitad ya traía en su historia no es nuevo — ${r.out}`);
-        assert.doesNotMatch(r.out, /no encontré/, 'sin buscar «el otro repo»');
-      }
-    }
-    // usar después de la unión un nombre que ya existía (en cualquiera de las dos mitades) sigue pasando; uno nuevo frena,
-    // por su parte y sólo su archivo
-    write(l.harness, {
-      'scripts/reuses.js': `module.exports = process.env.${OLD_ENV};\n`,
-      [`skills/tycon-x/${W.cargar}-${W.datos}.sh`]: '#!/usr/bin/env bash\necho ok\n',
-    });
-    git(l.harness, ['add', '-A']); git(l.harness, ['commit', '-q', '-m', 'después de la unión']);
-    const h = l.part('arnes', `${l.main}...HEAD`);
-    const s = l.part('agent-skills', `${l.main}...HEAD`);
-    assert.equal(h.status, 0, `reusar la variable que agent-skills ya traía no es un nombre nuevo: ${h.out}`);
-    assert.equal(s.status, 1, s.out);
-    assert.match(s.out, new RegExp(`${W.cargar}-${W.datos}\\.sh`));
-    assert.doesNotMatch(s.out, new RegExp(OLD_ENV), 'la variable de siempre no se nombra');
-  } finally { fs.rmSync(l.dir, { recursive: true, force: true }); }
-});
-
-test('Unified_RangeCrossingTheUnion_ChangedInTheMergeItself_Blocks — lo que el commit de la unión cambia sobre su historia se mira', () => {
-  const added = `TYCON_${W.motivo.toUpperCase()}`;
-  const l = unionMergeLab({ inTheMerge: { 'skills/tycon-x/aliases.js': `module.exports = process.env.${OLD_ENV} || process.env.${added};\n` } });
-  try {
-    for (const range of [`${l.main}...HEAD`, `${l.union}^1...${l.union}`, `${l.union}^2...${l.union}`]) {
-      const s = l.part('agent-skills', range);
-      assert.equal(s.status, 1, `${range}: ${s.out}`);
-      assert.match(s.out, new RegExp(`aliases\\.js:1 .*${added}`));
-      assert.doesNotMatch(s.out, new RegExp(`${OLD_ENV}\\b`), 'la que ya estaba en esa historia no se nombra');
-    }
-  } finally { fs.rmSync(l.dir, { recursive: true, force: true }); }
-});
-
-test('Unified_RangeCrossingTheUnion_HalfWithoutHistory_IsAllNew — sin la historia (la mitad agregada por un commit común) se mira entera', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-nohist-'));
-  try {
-    const main = labRepo(dir, HARNESS_HALF, 'el main del arnés');
-    write(dir, { ...SKILLS_HALF, 'skills/tycon-x/aliases.js': `module.exports = process.env.${OLD_ENV};\n` });
-    git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'agent-skills copiado adentro, sin su historia']);
-    const r = run(['--repo', dir, '--source', 'agent-skills', '--range', `${main}...HEAD`], { TYCON_GUIDES_DIR: dir, TYCON_SKILLS_DIR: dir }, dir);
-    assert.equal(r.status, 1, `sin de dónde comparar, la mitad es nueva y se mira: ${r.stdout}${r.stderr}`);
-    assert.match(r.stderr, new RegExp(OLD_ENV));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-// Lo mismo que en new-names.js (la función es la misma): el lado de skills de la unión (rama aparte) y el main de
-// agent-skills mezclado después no se contienen. Una variable en castellano que el main ya pasó a inglés sigue «estando»
-// en el lado viejo, y volver a meterla pasa la red del rango.
-// 🔴 rojo verificado: la parte de skills sale 0 sobre el rango del pull request.
-test('Unified_RangeCrossingTheUnion_TwoSidesNotContained_ComparedWithTheLatest — lo que la última punta pasó a inglés no vuelve por la red', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-twosides-'));
-  try {
-    const harness = path.join(dir, 'harness');
-    const skills = path.join(dir, 'skills-repo');
-    const main = labRepo(harness, HARNESS_HALF, 'el main del arnés');
-    labRepo(skills, { ...SKILLS_HALF, 'skills/tycon-x/aliases.js': `module.exports = process.env.${OLD_ENV};\n` }, 'A0: agent-skills, con su variable');
-    git(skills, ['checkout', '-q', '-b', 'side']);
-    write(skills, { 'skills/tycon-x/side.js': 'module.exports = 1;\n' }); git(skills, ['add', '-A']); git(skills, ['commit', '-q', '-m', 'S1: el lado de la unión']);
-    git(harness, ['checkout', '-q', '-b', 'union']);
-    git(harness, ['fetch', '-q', skills, 'side']);
-    git(harness, ['merge', '-q', '--no-edit', '--allow-unrelated-histories', 'FETCH_HEAD']);
-    git(skills, ['checkout', '-q', 'main']);
-    write(skills, { 'skills/tycon-x/aliases.js': 'module.exports = process.env.TYCON_TODAY;\n' }); git(skills, ['add', '-A']); git(skills, ['commit', '-q', '-m', 'A1: la variable, en inglés']);
-    git(harness, ['fetch', '-q', skills, 'main']);
-    git(harness, ['merge', '-q', '--no-edit', 'FETCH_HEAD']);
-    const nowhere = fs.mkdtempSync(path.join(dir, 'nowhere-'));
-    const part = (source) => {
-      const r = run(['--repo', harness, '--source', source, '--range', `${main}...HEAD`], { TYCON_GUIDES_DIR: nowhere, TYCON_SKILLS_DIR: nowhere }, harness);
-      return { status: r.status, out: `${r.stdout}${r.stderr}` };
-    };
-    // el espejo: hasta acá, nada nuevo en ninguna mitad (lo del lado viejo y lo de la última punta, de su historia)
-    for (const source of ['arnes', 'agent-skills']) assert.equal(part(source).status, 0, `${source}: ${part(source).out}`);
-    // vuelve la variable en castellano que la última punta había sacado
-    write(harness, { 'skills/tycon-x/aliases.js': `module.exports = process.env.TYCON_TODAY || process.env.${OLD_ENV};\n` });
-    git(harness, ['add', '-A']); git(harness, ['commit', '-q', '-m', 'vuelve la variable en castellano']);
-    const s = part('agent-skills');
-    assert.equal(s.status, 1, s.out);
-    assert.match(s.out, new RegExp(`aliases\\.js:1 .*${OLD_ENV}`));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-// El doble aviso: en el repo unido las dos partes ven cambiar las DOS mitades en el mismo commit.
-// 🔴 rojo verificado: un commit con un ejecutable nuevo en cada mitad sale 1 por las dos partes, y cada una
-//    nombra también el archivo de la otra: el mismo hallazgo dos veces, y doble en el registro.
-test('Unified_BothHalvesInOneCommit_EachFindingOnce — el doble aviso: cada hallazgo lo reporta una sola parte', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-double-'));
-  try {
-    labRepo(dir, { ...HARNESS_HALF, ...SKILLS_HALF }, 'el repo unido');
+    write(dir, { 'scripts/lib/spanish-words.json': LAB_WORDS, '.tycon/internal-forms.json': { layout: 'thin', own: {} }, 'skills/lab-x/SKILL.md': '# Lab\n' });
+    git(dir, ['init', '-q', '-b', 'main']); git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'base']);
     const env = { TYCON_GUIDES_DIR: dir, TYCON_SKILLS_DIR: dir };
-    const part = (source) => { const r = run(['--repo', dir, '--source', source], env, dir); return { status: r.status, out: `${r.stdout}${r.stderr}` }; };
-    const inHarness = `${W.bajar}-${W.datos}`;
-    const inSkills = `${W.cargar}-${W.datos}`;
-    write(dir, { [`scripts/${inHarness}.sh`]: '#!/usr/bin/env bash\necho ok\n', [`skills/tycon-x/${inSkills}.sh`]: '#!/usr/bin/env bash\necho ok\n' });
-    git(dir, ['add', '-A']);
-    const h = part('arnes'); const s = part('agent-skills');
-    assert.equal(h.status, 1, h.out);
-    assert.match(h.out, new RegExp(`scripts/${inHarness}\\.sh`));
-    assert.doesNotMatch(h.out, new RegExp(inSkills), 'el archivo nuevo de skills/ lo reporta la parte de skills');
-    assert.match(h.out, /\(1 hallazgo/);
-    assert.equal(s.status, 1, s.out);
-    assert.match(s.out, new RegExp(`skills/tycon-x/${inSkills}\\.sh`));
-    assert.doesNotMatch(s.out, new RegExp(inHarness), 'el archivo nuevo del arnés lo reporta la parte del arnés');
-    assert.match(s.out, /\(1 hallazgo/);
-    git(dir, ['reset', '-q', '--hard']); git(dir, ['clean', '-qfd']);
-
-    // lo que el commit NO toca y empieza a salir porque cambia la lista blanca lo reporta la parte del arnés, una vez
-    write(dir, { [`skills/other-x/${inSkills}.sh`]: '#!/usr/bin/env bash\necho ok\n' });
-    git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'una skill que la lista blanca no publica']);
-    const list = JSON.parse(JSON.stringify(UNIFIED_LIST));
-    list.packages.core['agent-skills'].in.push('skills/other-x/**');
-    write(dir, { 'scripts/publishing/allowlist.json': list, 'skills/tycon-x/run.sh': '#!/usr/bin/env bash\necho ok\n' });
-    git(dir, ['add', '-A']);
-    const h2 = part('arnes'); const s2 = part('agent-skills');
-    assert.equal(h2.status, 1, h2.out);
-    assert.match(h2.out, new RegExp(`agent-skills: skills/other-x/${inSkills}\\.sh`));
-    assert.equal(s2.status, 0, `lo que reclasifica la lista ya lo reportó la parte del arnés: ${s2.out}`);
+    const spanish = { [`skills/lab-x/${W.cargar}-${W.datos}.sh`]: '#!/usr/bin/env bash\necho ok\n' };
+    write(dir, spanish); git(dir, ['add', '-A']);
+    for (const source of ['arnes', 'agent-skills']) {
+      const r = run(['--repo', dir, '--source', source], env, dir);
+      assert.equal(r.status, 0, `${source}: ${r.stderr}${r.stdout}`);
+      assert.match(r.stderr + r.stdout, /no aplica en el repo de mantenimiento adelgazado/, source);
+    }
+    git(dir, ['commit', '-q', '-m', 'un nombre en castellano']);
+    const j = run(['--repo', dir, '--range', 'HEAD~1...HEAD', '--json'], env, dir);
+    assert.equal(j.status, 0, j.stderr);
+    assert.match(j.stdout, /"outcome":\s*"not-applicable"/);
+    // el mismo árbol sin la marca de adelgazado y con el perfil del equipo: no pude mirar
+    fs.rmSync(path.join(dir, '.tycon'), { recursive: true, force: true });
+    write(dir, { 'team-profile.json': '{}\n' });
+    git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'el árbol del equipo']);
+    write(dir, { [`skills/lab-x/${W.copia}.sh`]: '#!/usr/bin/env bash\necho ok\n' }); git(dir, ['add', '-A']);
+    const team = run(['--repo', dir, '--source', 'agent-skills'], env, dir);
+    assert.equal(team.status, 2, team.stderr + team.stdout);
+    assert.match(team.stderr + team.stdout, /no pude mirar[^\n]*perfil del equipo/);
+    const count = run(['--count', '--repo', dir], env, dir);
+    assert.equal(count.status, 2, count.stderr + count.stdout);
+    assert.match(count.stderr + count.stdout, /perfil del equipo/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// Un ejecutable con nombre en castellano que EMPIEZA A SALIR porque cambia la lista blanca, y que el mismo commit
-// además modifica. El reparto del doble aviso se lo deja a la parte de su fuente (lo tocó), y ésa lo ve como
-// «modificado»: no juzga su ruta. Ninguna de las dos corridas lo frena.
-// 🔴 rojo verificado: las dos partes salen 0, con lo stageado y con el rango del pull request.
-test('Unified_StartsShippingAndModified_PathJudged — lo que empieza a salir se juzga por su ruta aunque el mismo commit lo modifique', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-starts-'));
+// ── la marca del adelgazado que llega con el mismo cambio no cuenta ──────────────────────────────────────────────
+// Se lee del commit de antes: agregarla junto a un ejecutable con nombre en castellano da lo mismo que no agregarla,
+// al commitear y por rango. Nunca «no aplica».
+test('SpanishNames_ThinMarkArrivingWithTheChange_SameAsWithout', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-mark-'));
   try {
-    labRepo(dir, { ...HARNESS_HALF, ...SKILLS_HALF }, 'el repo unido');
+    write(dir, { 'scripts/lib/spanish-words.json': LAB_WORDS, 'skills/lab-x/SKILL.md': '# Lab\n' });
+    git(dir, ['init', '-q', '-b', 'main']); git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'base']);
     const env = { TYCON_GUIDES_DIR: dir, TYCON_SKILLS_DIR: dir };
-    const part = (source, range) => { const r = run(['--repo', dir, '--source', source, ...(range ? ['--range', range] : [])], env, dir); return { status: r.status, out: `${r.stdout}${r.stderr}` }; };
-    const name = `${W.cargar}-${W.datos}`;
-    const inSkills = `skills/other-x/${name}.sh`;
-    const inHarness = `tools/${W.bajar}-${W.datos}.sh`;
-    // dos ejecutables que la lista blanca no publica, uno en cada mitad
-    write(dir, { [inSkills]: '#!/usr/bin/env bash\necho ok\n', [inHarness]: '#!/usr/bin/env bash\necho ok\n' });
-    git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'dos ejecutables que no salen']);
-    const base = git(dir, ['rev-parse', 'HEAD']);
-    // la lista los empieza a publicar Y el mismo commit los modifica
-    const list = JSON.parse(JSON.stringify(UNIFIED_LIST));
-    list.packages.core['agent-skills'].in.push('skills/other-x/**');
-    list.packages.core.arnes.in.push('tools/**');
-    write(dir, { 'scripts/publishing/allowlist.json': list, [inSkills]: '#!/usr/bin/env bash\necho ok\necho otra\n', [inHarness]: '#!/usr/bin/env bash\necho ok\necho otra\n' });
-    git(dir, ['add', '-A']);
-    const check = (label, h, s) => {
-      assert.equal(s.status, 1, `${label}, agent-skills: ${s.out}`);
-      assert.match(s.out, new RegExp(`${inSkills.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*\\[ruta\\]`), `${label}: la ruta de skills/ se juzga`);
-      assert.equal(h.status, 1, `${label}, arnes: ${h.out}`);
-      assert.match(h.out, new RegExp(`${inHarness.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*\\[ruta\\]`), `${label}: la ruta del arnés se juzga`);
-      assert.doesNotMatch(h.out, new RegExp(name), `${label}: cada hallazgo, de su parte (sin doble aviso)`);
-    };
-    check('lo stageado', part('arnes'), part('agent-skills'));
-    git(dir, ['commit', '-q', '-m', 'la lista los publica y los dos cambian']);
-    check('el rango del pull request', part('arnes', `${base}...HEAD`), part('agent-skills', `${base}...HEAD`));
-
-    // el espejo: un ejecutable que YA salía con ese nombre y sólo se modifica no frena (su ruta no es nueva)
-    write(dir, { [inSkills]: '#!/usr/bin/env bash\necho ok\necho otra\necho una mas\n', [inHarness]: '#!/usr/bin/env bash\necho ok\necho otra\necho una mas\n' });
-    git(dir, ['add', '-A']);
-    const h = part('arnes'); const s = part('agent-skills');
-    assert.equal(h.status, 0, h.out);
-    assert.equal(s.status, 0, s.out);
+    write(dir, { [`skills/lab-x/${W.cargar}-${W.datos}.sh`]: '#!/usr/bin/env bash\necho ok\n' }); git(dir, ['add', '-A']);
+    const sin = run(['--repo', dir, '--source', 'agent-skills'], env, dir);
+    write(dir, { '.tycon/internal-forms.json': { layout: 'thin', own: {} } }); git(dir, ['add', '-A']);
+    const con = run(['--repo', dir, '--source', 'agent-skills'], env, dir);
+    assert.equal(con.status, sin.status, `con la marca: ${con.stderr}${con.stdout}\nsin: ${sin.stderr}${sin.stdout}`);
+    assert.doesNotMatch(con.stderr + con.stdout, /no aplica/);
+    git(dir, ['commit', '-q', '-m', 'la marca y un nombre juntos']);
+    const j = run(['--repo', dir, '--range', 'HEAD~1...HEAD', '--json'], env, dir);
+    assert.doesNotMatch(j.stdout, /"outcome":\s*"not-applicable"/, j.stderr + j.stdout);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-// `--count`, `--check-map` y `--stale-mentions` no buscan «el otro repo» en el repo unido: si lo buscaran, sin él no
-// contarían ni validarían, y con él a mano (un clon viejo de la máquina) recorrerían el repo unido entero como si fuera el arnés.
-// 🔴 rojo verificado: sin «el otro repo» los tres salen 2 («no encontré agent-skills»); con la variable en el
-//    propio clon, --stale-mentions cuenta como del arnés las menciones de skills/.
-test('Unified_CountCheckMapStaleMentions_SourceByPath_NoOtherRepo — T25: en el repo unido los tres modos parten el árbol por ruta', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-modes-'));
-  const dir = path.join(tmp, 'unified');
-  try {
-    const opt = `--${W.sin}-${W.copia}`;
-    const entries = [
-      { kind: 'file', old: 'scripts/moved-tool.js', new: 'scripts/tools/moved-tool.js', batch: 'lab', callers: ['same-repo'] },
-      { kind: 'file', repo: 'agent-skills', old: 'skills/tycon-x/moved-helper.js', new: 'skills/tycon-x/tools/moved-helper.js', batch: 'lab', callers: ['same-repo'] },
-    ];
-    const harnessHalf = {
-      ...HARNESS_HALF,
-      'scripts/lib/renames.json': { __about: 'mapa de laboratorio', retire_after: null, entries },
-      'scripts/tools/moved-tool.js': 'module.exports = 1;\n',
-      'scripts/tool.js': `const y = process.argv.includes('${opt}');\n// la de skills, nombrada desde el arnés: skills/tycon-x/moved-helper.js\n`,
-      'guides/stale.md': 'node scripts/moved-tool.js\n',
-    };
-    const skillsHalf = {
-      ...SKILLS_HALF,
-      'skills/tycon-x/tools/moved-helper.js': 'module.exports = 2;\n',
-      [`skills/tycon-x/${W.cargar}-${W.datos}.sh`]: '#!/usr/bin/env bash\n# la del arnés, nombrada desde skills: scripts/moved-tool.js\necho ok\n',
-      'skills/tycon-x/notes.md': 'node skills/tycon-x/moved-helper.js\n',
-    };
-    labRepo(dir, { ...harnessHalf, ...skillsHalf }, 'el repo unido');
-    const nowhere = path.join(tmp, 'nowhere');
-    fs.mkdirSync(nowhere);
-    const env = { TYCON_GUIDES_DIR: nowhere, TYCON_SKILLS_DIR: nowhere };
-
-    // --count: las dos mitades del mismo árbol, cada una con las reglas de su fuente — la misma cuenta que dan los
-    // mismos archivos en dos repos
-    const c = run(['--count', '--json', '--repo', dir], env, dir);
-    assert.equal(c.status, 0, `--count no busca el otro repo: ${c.stderr}`);
-    const core = JSON.parse(c.stdout).packages.core;
-    assert.ok(core.files >= 1 && core.options === 1, `cuenta el ejecutable de skills/ y la opción del arnés: ${c.stdout}`);
-    const two = { harness: path.join(tmp, 'two-harness'), skills: path.join(tmp, 'two-skills') };
-    labRepo(two.harness, harnessHalf, 'el arnés solo');
-    labRepo(two.skills, skillsHalf, 'agent-skills solo');
-    const c2 = run(['--count', '--json', '--repo', two.harness], { TYCON_GUIDES_DIR: two.harness, TYCON_SKILLS_DIR: two.skills }, two.harness);
-    assert.equal(c2.status, 0, c2.stderr);
-    assert.deepStrictEqual(JSON.parse(c.stdout).packages, JSON.parse(c2.stdout).packages, 'la misma cuenta que con dos repos');
-
-    // --check-map: una entrada de agent-skills se resuelve contra el mismo árbol
-    const m = run(['--check-map', '--repo', dir], env, dir);
-    assert.equal(m.status, 0, `--check-map valida las entradas de agent-skills en el mismo repo: ${m.stderr}`);
-    assert.doesNotMatch(m.stderr, /no encontré agent-skills/);
-
-    // --stale-mentions: cada archivo, de su fuente por su ruta; la mención desde la otra mitad es una referencia entre
-    // repos y no cuenta, y ninguna sale dos veces — lo mismo que con dos repos
-    const stale = (repo, e) => {
-      const st = run(['--stale-mentions', '--json', '--repo', repo], e, repo);
-      assert.equal(st.status, 1, `rc ${st.status}: ${st.stderr}`);
-      return JSON.parse(st.stdout).findings.map((f) => `${f.source}:${f.rel}:${f.line} ${f.old}`).sort();
-    };
-    const expected = ['agent-skills:skills/tycon-x/notes.md:1 skills/tycon-x/moved-helper.js', 'arnes:guides/stale.md:1 scripts/moved-tool.js'];
-    assert.deepStrictEqual(stale(dir, env), expected);
-    assert.deepStrictEqual(stale(two.harness, { TYCON_GUIDES_DIR: two.harness, TYCON_SKILLS_DIR: two.skills }), expected, 'el espejo: con dos repos, las mismas');
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-});
-
-// La unión DE VERDAD (los commits anotados en scripts/tests/fixtures/union-commits.json). En un clon que no los trae
-// (la copia pública, un clon recortado) o que no es el del equipo, sale NO MEDIDA.
-// 🔴 Sólo que el archivo FALTE es «no medido»: un `catch` general convertiría un union-commits.json roto en
-// NO MEDIDO, y las pruebas de la unión se saltearían calladas. Roto, las dos fallan diciéndolo.
-const UNION_FILE = path.join(RAIZ, 'scripts', 'tests', 'fixtures', 'union-commits.json');
-let UNION_BROKEN = null;
-const UNION = (() => {
-  let text;
-  try {
-    text = fs.readFileSync(UNION_FILE, 'utf8');
-  } catch (e) {
-    if (e && e.code === 'ENOENT') return null;
-    UNION_BROKEN = `no pude leer ${path.relative(RAIZ, UNION_FILE)}: ${e.message}`;
-    return null;
-  }
-  let u;
-  try { u = JSON.parse(text); } catch (e) { UNION_BROKEN = `${path.relative(RAIZ, UNION_FILE)} no es JSON: ${e.message}`; return null; }
-  const has = (sha) => typeof sha === 'string' && spawnSync('git', ['-C', RAIZ, 'cat-file', '-e', `${sha}^{commit}`], { env: cleanEnv() }).status === 0;
-  const all = [u.union, u.harness_side, u.skills_side, u.harness_resolved, u.skills_resolved, u.tips && u.tips.harness_main, u.tips && u.tips.skills_main];
-  return fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && all.every(has) ? u : null;
-})();
-const NO_UNION = UNION || UNION_BROKEN ? false : 'NO MEDIDO: no es el clon del equipo o no trae los commits de la unión';
-const unionOrFail = () => { if (UNION_BROKEN) assert.fail(`los commits de la unión: ${UNION_BROKEN} — un archivo roto no es «no medido»`); return UNION; };
-
-test('Unified_RealUnionRange_PassesBothSources — T25: el rango del commit de la unión de verdad pasa con las dos fuentes', { skip: NO_UNION }, () => {
-  const UNION = unionOrFail();
-  const nowhere = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-nowhere-'));
-  try {
-    // 🔴 La salida 0 también la dan «quiet» y «not-measured»: cada rango y cada fuente tiene su resultado ESPERADO
-    // (el porqué de cada «quiet», en la T25 de new-names.test.js). «quiet»
-    // no escribe nada; «not-measured» avisa: por eso «quiet» se exige con la salida vacía, no sólo sin --json.
-    const expected = [
-      [`${UNION.harness_resolved}...${UNION.union}`, { arnes: 'quiet', 'agent-skills': 'quiet' }],
-      [`${UNION.skills_resolved}...${UNION.union}`, { arnes: 'quiet', 'agent-skills': 'quiet' }],
-      [`${UNION.tips.harness_main}...${UNION.union}`, { arnes: 'clean', 'agent-skills': 'quiet' }],   // el rango del pull request de la unión
-      [`${UNION.tips.skills_main}...${UNION.union}`, { arnes: 'quiet', 'agent-skills': 'clean' }],
-    ];
-    for (const [range, bySource] of expected) {
-      for (const source of ['arnes', 'agent-skills']) {
-        const r = run(['--repo', RAIZ, '--source', source, '--range', range, '--json'], { TYCON_GUIDES_DIR: nowhere, TYCON_SKILLS_DIR: nowhere });
-        assert.equal(r.status, 0, `${source} sobre ${range.slice(0, 12)}…: salió ${r.status}\n${r.stdout}${r.stderr}`);
-        assert.doesNotMatch(r.stderr, /no encontré/, 'sin buscar «el otro repo»');
-        let j;
-        if (!`${r.stdout}${r.stderr}`.trim()) j = { outcome: 'quiet' };
-        else { try { j = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { j = { outcome: `(no es --json: ${`${r.stdout}${r.stderr}`.trim().split('\n').pop()})` }; } }
-        assert.equal(j.outcome, bySource[source], `${source} sobre ${range.slice(0, 12)}…: esperaba «${bySource[source]}» y salió «${j.outcome}»`);
-        if (j.outcome === 'clean') assert.ok(j.files > 0, `${source} sobre ${range.slice(0, 12)}…: «clean» sin haber mirado ningún archivo`);
-      }
-    }
-  } finally { fs.rmSync(nowhere, { recursive: true, force: true }); }
-});
-
-// El techo es el mismo antes y después de la unión. Si el commit de la unión lo tocara, la cuenta «igual» se
-// conseguiría subiendo el techo; y esta comparación no depende del diccionario inglés, así que mide en cualquier máquina.
-test('Unified_RealUnion_SpanishCeilingUnchanged — T25: spanish-names-ceiling.json es el mismo del lado del arnés que en el repo unido', { skip: NO_UNION }, () => {
-  const UNION = unionOrFail();
-  const show = (sha) => spawnSync('git', ['-C', RAIZ, 'show', `${sha}:scripts/publishing/spanish-names-ceiling.json`], { encoding: 'utf8', env: cleanEnv() });
-  const before = show(UNION.harness_side);
-  const after = show(UNION.union);
-  assert.equal(before.status, 0, `no pude leer el techo del lado del arnés: ${before.stderr}`);
-  assert.equal(after.status, 0, `no pude leer el techo del repo unido: ${after.stderr}`);
-  const b = JSON.parse(before.stdout);
-  assert.ok(Object.keys(b).some((k) => !k.startsWith('__')), 'el espejo: el techo del lado del arnés trae al menos un paquete');
-  assert.deepStrictEqual(JSON.parse(after.stdout), b, 'el techo cambió con la unión');
-});
-
-// Los techos: la cuenta por paquete es la misma con dos repos (cada lado, antes de la unión) que con el repo unido.
-test('Unified_Count_SameBeforeAndAfterTheUnion — T25: el termómetro da la misma cuenta con dos repos que con el repo unido', { skip: NO_UNION }, (t) => {
-  const UNION = unionOrFail();
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-ceil-'));
-  const trees = { before: path.join(tmp, 'harness'), skills: path.join(tmp, 'skills'), after: path.join(tmp, 'unified') };
-  const nowhere = path.join(tmp, 'nowhere');
-  fs.mkdirSync(nowhere);
-  try {
-    git(RAIZ, ['worktree', 'add', '-q', '--detach', trees.before, UNION.harness_side]);
-    git(RAIZ, ['worktree', 'add', '-q', '--detach', trees.skills, UNION.skills_side]);
-    git(RAIZ, ['worktree', 'add', '-q', '--detach', trees.after, UNION.union]);
-    const before = run(['--count', '--json', '--repo', trees.before, '--words', WORDS], { TYCON_SKILLS_DIR: trees.skills });
-    const after = run(['--count', '--json', '--repo', trees.after, '--words', WORDS], { TYCON_GUIDES_DIR: nowhere, TYCON_SKILLS_DIR: nowhere });
-    assert.equal(before.status, 0, before.stderr);
-    assert.equal(after.status, 0, `en el repo unido cuenta sin buscar el otro repo: ${after.stderr}`);
-    const b = JSON.parse(before.stdout); const a = JSON.parse(after.stdout);
-    assert.deepStrictEqual(a.packages, b.packages, 'la misma cuenta por paquete, antes y después de la unión');
-    // 🔴 sin diccionario la prueba saldría VERDE sin comparar contra el techo: por eso es un
-    // «no medido» que cuenta en el resumen (la cuenta de arriba sí se comparó; el techo lo cubre también *SpanishCeilingUnchanged*)
-    if (!a.dictionary) { t.skip('NO MEDIDO: sin diccionario inglés en esta máquina — se comparó la cuenta, no las cifras del techo'); return; }
-    // y es la del techo de ese mismo commit: lo que el termómetro mide no supera lo que el techo dejaba. El techo de hoy
-    // no sirve: baja con cada renombre, y la cuenta de la unión queda fija
-    const shown = spawnSync('git', ['-C', RAIZ, 'show', `${UNION.union}:scripts/publishing/spanish-names-ceiling.json`], { encoding: 'utf8', env: cleanEnv() });
-    assert.equal(shown.status, 0, `no pude leer el techo del repo unido: ${shown.stderr}`);
-    const ceiling = JSON.parse(shown.stdout);
-    for (const [pkg, nums] of Object.entries(a.packages)) {
-      assert.ok(ceiling[pkg], `el techo no trae el paquete ${pkg}`);
-      assert.ok(nums.total <= ceiling[pkg].total, `${pkg}: el repo unido cuenta ${nums.total} y el techo deja ${ceiling[pkg].total}`);
-    }
-  } finally {
-    for (const d of Object.values(trees)) spawnSync('git', ['-C', RAIZ, 'worktree', 'remove', '--force', d], { env: cleanEnv() });
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
 });
 
 // ── --stale-mentions y los valores que no son de una opción ────

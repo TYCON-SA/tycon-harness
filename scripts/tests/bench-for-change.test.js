@@ -72,7 +72,7 @@ test('T2 BenchForChange_AnythingTheBenchReads_ItRuns — un freno, su biblioteca
     'scripts/tests/windows/known-gaps.json', 'scripts/tests/windows/x.test.js', 'scripts/tests/lib/fake-gh.js', 'scripts/tests/lib/x.test.js',
     'scripts/tests/fixtures/codex-typed/caso.json', 'scripts/tests/fixtures/harness-managed-pieces.json',
     'scripts/tests/fixtures/stable-test-data-baseline.json', 'scripts/tests/fixtures/test-house-baseline.json',
-    'scripts/tests/fixtures/layer-public-wins.json',
+    'scripts/tests/fixtures/harness-tree-writers.json',
     'scripts/tests/suites.json', 'scripts/tests/suite-parts.json', 'scripts/tests/helper.sh', 'scripts/tests/run.js',
     ...lib.PRE_PUSH_SUITES,
   ];
@@ -139,7 +139,6 @@ const READERS = {
   'scripts/lib/stable-test-data.js': 'scripts/tests/fixtures/stable-test-data-baseline*.json (sueltos: disparan)',
   'scripts/lib/test-house-rule.js': 'scripts/tests/fixtures/test-house-baseline*.json (sueltos: disparan)',
   'scripts/lib/test-machine-rules.js': 'scripts/tests/fixtures/test-machine-baseline*.json (sueltos: disparan)',
-  'scripts/setup/harness/layer.js': 'archivos sueltos de scripts/tests/fixtures/ (disparan)',
   'scripts/setup/harness/managed.js': 'scripts/tests/fixtures/harness-managed-pieces.json (suelto: dispara)',
   'scripts/tools/monthly-prune.js': 'los nombres de prueba de scripts/tests/, para el informe del mes; no decide qué corre',
   'scripts/tools/legacy-retire-check.js': 'scripts/tests/fixtures/legacy-home-names.json, con --home (suelto: dispara)',

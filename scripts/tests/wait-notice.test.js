@@ -28,7 +28,6 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'wait-notice.js');
-const BLOCKING_METER = path.join(ROOT, 'scripts', 'hooks', 'blocking-meter.js');
 const CODEX_HOOKS = path.join(ROOT, 'adapters', 'codex', 'hooks.json');
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 const BOT = '123456789:FAKE-token-for-tests-only-aaaaaaaaaaaaaa';
@@ -455,12 +454,9 @@ test('T15 Steps_FromTheTable — el nombre de la tabla; un id desconocido, tal c
 });
 
 // ── T16 ─────────────────────────────────────────────────────────────────────────────────────────────────
-test('T16 WaitTools_SameAsBlockingMeter — la misma lista que ESPERAN_AL_DEV', () => {
-  const { WAIT_TOOLS } = require(HOOK);
-  const m = /const ESPERAN_AL_DEV = new Set\(\[([^\]]*)\]\)/.exec(fs.readFileSync(BLOCKING_METER, 'utf8'));
-  assert.ok(m, 'no encontré ESPERAN_AL_DEV en blocking-meter.js');
-  const delMedidor = m[1].split(',').map((x) => x.trim().replace(/^'|'$/g, '')).filter(Boolean).sort();
-  assert.deepStrictEqual([...WAIT_TOOLS].sort(), delMedidor);
+test('T16 WaitTools_SameAsTurnMeter — la misma lista que WAITS_ON_PERSON', () => {
+  const { WAITS_ON_PERSON } = require(path.join(ROOT, 'scripts', 'hooks', 'turn-meter.js'));
+  assert.deepStrictEqual([...require(HOOK).WAIT_TOOLS].sort(), [...WAITS_ON_PERSON].sort());
 });
 
 // ── T17 ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -576,6 +572,43 @@ test('T23 Notified_ForgetsTheTimerPid — avisada la espera, su pid ya no se mat
     const f = await waitFor(() => { const x = waitFile(w, 'pd'); return x && x.notified ? x : null; });
     assert.ok(f, 'avisó');
     assert.strictEqual(f.pid, null, 'el proceso del plazo terminó: su pid no se guarda (otro proceso puede reusarlo)');
+  } finally { await tg.close(); }
+});
+
+// Un `rename` que choca como en Windows cuando otro proceso lee el archivo: las primeras `times` veces que se guarda la
+// espera ya avisada. Se carga antes del gancho, y su proceso del plazo lo hereda.
+function busyRename(w, times) {
+  const shim = path.join(w.home, 'busy-rename.js');
+  fs.writeFileSync(shim, `const fs = require('fs'); const path = require('path'); const real = fs.renameSync; let done = 0;
+fs.renameSync = (from, to) => {
+  if (path.basename(path.dirname(to)) === 'waits' && JSON.parse(fs.readFileSync(from, 'utf8')).notified && done < ${times}) {
+    done += 1; throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+  }
+  return real(from, to);
+};`);
+  w.env.NODE_OPTIONS = `${w.env.NODE_OPTIONS || ''} --require ${JSON.stringify(shim)}`.trim();
+}
+
+// 🔴 Falla con: un guardado que no reintenta (la espera avisada queda como sin avisar), o uno que se rinde callado.
+test('T37 BusyFile_RetriesOrSaysSo — ocupado un momento: queda avisada; ocupado siempre: lo dice en hook-errors.log', async () => {
+  const tg = await fakeTelegram();
+  try {
+    const w = world({ api: tg.url });
+    busyRename(w, 1);
+    marker(w, 'b1');
+    stop(w, 'b1', transcript(w, 'b1', [userRec('x'), agentRec('¿b1?')]));
+    const saved = await waitFor(() => { const f = waitFile(w, 'b1'); return f && f.notified ? f : logLines(w).find((l) => l.event === 'post-send-error'); });
+    assert.strictEqual(saved && saved.notified, true, `no reintentó: ${JSON.stringify(saved)}`);
+    assert.ok(!fs.existsSync(path.join(w.sd, 'hook-errors.log')), 'guardó: no hay falla que decir');
+
+    const w2 = world({ api: tg.url });
+    busyRename(w2, 1000);
+    marker(w2, 'b2');
+    stop(w2, 'b2', transcript(w2, 'b2', [userRec('x'), agentRec('¿b2?')]));
+    const lost = await waitFor(() => logLines(w2).find((l) => l.event === 'post-send-error'));
+    assert.ok(lost && lost.notifiedAt, 'el aviso salió: su hora queda en el registro');
+    assert.match(fs.readFileSync(path.join(w2.sd, 'hook-errors.log'), 'utf8'), /^\[[^\]]+\] wait-notice FAILED OPEN: no pude guardar b2\.json \(EPERM\)$/m);
+    assert.deepStrictEqual(fs.readdirSync(path.join(w2.dir, 'waits')), ['b2.json'], 'no quedan temporales');
   } finally { await tg.close(); }
 });
 

@@ -1460,8 +1460,8 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   noDelegada(pedir({ archivo: 'src/combo/clientes.js', cwd: null, destino: 'ses-b', extra: ' --repo producto' }));
   const conRepo = pedir({ archivo: 'src/combo/clientes.js', cwd: toy.raiz, destino: 'ses-b', extra: ' --repo producto' });
   assert.deepStrictEqual([conRepo.tipo, conRepo.delegada, conRepo.destino, conRepo.delegadaEnMac], [...POR_DELEGACION, 'ses-b', true], JSON.stringify(conRepo));
-  // la regla misma, sin owner-next: lo que no se puede leer o medir lo abre una persona, y los otros motivos del freno
-  // (más archivos que el cupo, motivo vago) también
+  // la regla misma, sin owner-next: lo que no se puede leer o medir lo abre una persona, y el otro motivo del freno
+  // (más archivos que el cupo) también
   const DR = require('../lib/delegation-routing.js');
   // con el perfil que delega el camino corto (no sólo de fábrica): el riesgo bajo no se exige (T-1026)
   const de = (comando, cwd = repo, destino = 'ses-a') => DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino, palabras: comando ? palabras(comando) : null, cwd, soloRiesgoBajo: false });
@@ -1473,8 +1473,11 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   assert.match(String(de(`${carril('src/auth/login.js')} --for-session ses-b`)), /riesgo alto/);
   const muchos = `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglo del combo de clientes', maxFiles: 50, datos: 'sin-cambio', allowedFiles: ['src/combo/clientes.js'] })}'`;
   assert.match(String(de(muchos)), /archivos/);
-  const vago = `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglos varios', datos: 'sin-cambio', allowedFiles: ['src/combo/clientes.js'] })}'`;
-  assert.notStrictEqual(de(vago), null);
+  // el motivo no se juzga por sus palabras: uno vago de riesgo bajo se delega, y con una ruta de riesgo alto lo sigue
+  // abriendo una persona
+  const vago = (archivo) => `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglos varios', datos: 'sin-cambio', allowedFiles: [archivo] })}'`;
+  assert.strictEqual(de(vago('src/combo/clientes.js')), null);
+  assert.match(String(de(vago('src/auth/login.js'))), /riesgo alto/);
   // si medir falla con un error, lo abre una persona y el motivo lleva la causa: nunca «se delega»
   const OW = require('../lib/owner-window.js');
   const medir = OW.adhocDeUnaPersona;
@@ -1667,6 +1670,27 @@ test('Lista_SesionCerradaConClickGastado_LaPasadaLoAvisa — @fix-T-1344 (H5, H6
   // los dos juntos, en un solo aviso
   assert.match(sl.textoDeHuerfanos([{ firma: 'manual-test', destino: 'ses-a' }, { gastado: true, firma: 'critical-waiver', destino: 'ses-b' }]),
     /quedó sin usar .* No firmaron nada\. Un click de la persona se gastó/);
+});
+
+// 🔴 Falla con: apartar como gastado el click de una sesión de fondo parada que se puede relanzar (al relanzarla pedía
+// firmar otra vez), o dejar de apartarlo cuando la sesión terminó de verdad.
+test('Lista_SesionParadaConClickGastado_NoSeAparta — @fix-T-1920', (t) => {
+  const ow = require('../lib/owner-window.js');
+  const pasada = (toy) => { const huerfanos = []; sl.limpiar(toy.casa, { ahora: AHORA, huerfanos }); return huerfanos; };
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a', { viva: false });
+  parada(toy, 'ses-a');
+  const dir = ow.carpeta(toy.casa);
+  fs.mkdirSync(dir, { recursive: true });
+  const archivo = path.join(dir, 'manual-test--ses-a--ses-a.json');
+  fs.writeFileSync(archivo, JSON.stringify({ ts: new Date(antes(3)).toISOString(), via: 'click', firma: 'manual-test', sesion: 'ses-a', destino: 'ses-a', aprobacion: 'a'.repeat(64) }));
+  assert.ok(ow.anotarClickPerdido(toy.casa, 'ses-a', { pedido: 'critical-waiver--ses-a--ses-a.json' }));
+  assert.deepStrictEqual(pasada(toy), [], 'parada, se puede relanzar: el click sigue');
+  assert.ok(fs.existsSync(archivo), 'el pedido queda para cuando la relancen');
+  // gemelo: la misma sesión, terminada, ya no se relanza: los dos se apartan y se dicen
+  parada(toy, 'ses-a', { state: 'done' });
+  assert.deepStrictEqual(pasada(toy).map((x) => [x.gastado, x.firma]).sort(), [[true, 'critical-waiver'], [true, 'manual-test']]);
+  assert.ok(!fs.existsSync(archivo));
 });
 
 test('Lista_SesionCerradaConClickSinUsar_LaPasadaLoAvisa — @fix-T-1318', (t) => {

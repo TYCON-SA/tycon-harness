@@ -47,11 +47,12 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const { stateDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
 const { writeAtomic } = require('../setup/harness/state.js');
+const { mkdirExclusive } = require('../setup/harness/lock.js');
 const { claveDeTerminal } = require('./trust-folder.js');
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 
@@ -89,7 +90,7 @@ function vivasEn(dir, { self, home, quietas: conQuietas = false }) {
 }
 
 function git(cwd, args) {
-  const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const r = spawnGit(cwd, ['-c', 'maintenance.auto=false', ...args], { timeout: 60000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) {
     const why = String((r.error && r.error.message) || r.stderr || r.stdout || '').trim().split('\n')[0];
     return { problem: `git ${args[0]}: ${why || `salió con código ${r.status}`}` };
@@ -281,14 +282,12 @@ function withLock(common, fn, waitMs = 0) {
   const until = Date.now() + waitMs;
   let stale = false;
   for (;;) {
-    try { fs.mkdirSync(lock); break; } catch (e) {
-      if (e.code !== 'EEXIST') return no(`No pude tomar el candado de los puestos (${e.code}).`);
-      let age = 0;
-      try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { /* se soltó recién */ }
-      if (!stale && age > STALE_LOCK_MS) { stale = true; try { fs.rmdirSync(lock); } catch { /* otro lo soltó */ } continue; }
-      if (Date.now() >= until) return no('Otra sesión está tomando un puesto de este repo en este momento: probá de nuevo en unos segundos.');
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    }
+    try { if (mkdirExclusive(lock)) break; } catch (e) { return no(`No pude tomar el candado de los puestos (${e.code}).`); }
+    let age = 0;
+    try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { /* se soltó recién */ }
+    if (!stale && age > STALE_LOCK_MS) { stale = true; try { fs.rmdirSync(lock); } catch { /* otro lo soltó */ } continue; }
+    if (Date.now() >= until) return no('Otra sesión está tomando un puesto de este repo en este momento: probá de nuevo en unos segundos.');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
   try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* ya no está */ } }
 }

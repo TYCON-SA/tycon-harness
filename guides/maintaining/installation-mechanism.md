@@ -467,32 +467,26 @@ Pruebas: `scripts/tests/get-harness.test.sh` (T54-T57, contra el «GitHub» de j
 **Qué falta**: correr las tres líneas tal cual en Windows de punta a punta (el 182 corre hoy el bloque del clon) y en
 una Mac y un Linux después de la primera publicación.
 
-## Lo único que el equipo no prueba como afuera: los transformados
+## La capa interna, que ya no existe
 
-El equipo va a instalar lo mismo que instala una persona de afuera —la copia pública— y encima una **capa privada**:
-los archivos que la copia deja afuera (planes, la memoria del equipo, las skills de cada producto…), copiados del repo
-interno. Así, casi todo lo que el equipo usa es exactamente lo que se publica: si algo se rompe afuera, se rompe primero
-adentro.
+Hubo una **capa interna**: una máquina del equipo instalaba la copia pública y encima apilaba, desde un clon del repo
+interno, los archivos que la copia deja afuera. Para saber qué apilar, el arnés tenía que clasificar lo que publica cada
+commit interno. Ya no lo hace, así que la capa salió del instalador: `install --harness-clone` sale 2 y dice que ya no
+existe, y el comando `layer` no está. No es la **capa del equipo** (más abajo), que sigue igual.
 
-Hay una excepción, y es una sola: **los transformados**. Son los archivos que el exportador cambia al publicarlos (le
-saca una parte privada, le cambia un nombre). En esos la capa pone la versión interna encima de la pública, así que el
-equipo usa la interna y **nadie del equipo prueba la versión que sale afuera**. Son pocos y vienen nombrados: el
-`version.json` de cada versión pública trae la lista (`transformed`, cada ruta con el nombre de su ajuste), y `doctor` los
-cuenta en su línea de la capa («M pisados (transformados)»). Si un cambio rompe sólo la versión pública de uno de esos
-archivos, la máquina del equipo no se entera: eso lo tiene que atrapar la prueba de la copia pública, no el uso diario.
+Una máquina que la tenía registrada no queda trabada. El primer `update`, arranque, `install` o `rollback` olvida la fuente
+de la capa en el estado y lo dice en una línea. No borra nada: ni lo que la capa puso en el árbol, ni su manifiesto
+(`layer.json`), ni su clon de lectura, ni el bloque `# tycon-layer` de `.git/info/exclude`. Al cambiar de versión, lo que
+la capa había pisado en archivos del público vuelve al contenido público, si sigue como ella lo dejó: es contenido del
+mecanismo y no un cambio de la persona. Un agregado editado a mano que la versión nueva empieza a seguir frena el cambio
+de versión y se nombra, porque git lo pisaría sin avisar. `doctor` da un aviso, nunca rojo, con la capa registrada y con los
+archivos que quedaron; para que deje de darlo, borrá esos archivos y `layer.json`.
 
-Lo que `doctor` comprueba de la capa, sin escribir nada:
-
-- que la copia más la capa den el repo interno, archivo por archivo (lo que falta, lo editado a mano y lo que no viene
-  de ninguna fuente, cada cosa con su ruta; lo ignorado por git y lo que escribe la máquina no se cuentan);
-- que la capa sea de **la misma versión** que la copia instalada: un archivo público con otro contenido que no está en
-  la lista de transformados es «capa de otra versión», en rojo; un `version.json` sin la lista también es rojo, porque
-  sin ella no se puede distinguir un ajuste del exportador de un cambio de otra versión;
-- y, si la capa quedó en el commit mínimo, cuántas horas está detrás del repo interno (aviso pasadas las 24).
-
-`harness.js layer --check` hace el mismo chequeo y sale 0 si la capa está entera, 1 si falta o sobra algo y 3 si la
-máquina no tiene capa. Con `--public <copia> --harness-clone <clon interno>` calcula la capa contra esa copia y ese clon,
-sin mirar ni tocar el estado. Nadie instala todavía desde la copia con esta capa: esto existe para poder probarlo.
+**Sin acceso al repo interno.** Una máquina con la capa registrada y una versión de antes de este cambio no se actualiza
+sola si no llega al repo interno: su `update` sale 2 antes de bajar nada, y eso no lo puede arreglar una versión nueva. Con
+el acceso de vuelta se actualiza sola. Sin él, la salida es a mano y una sola vez: cloná la copia pública en una carpeta
+cualquiera y corré `node <esa carpeta>/scripts/setup/harness.js update`. Ese `update` es el nuevo: olvida la capa y actualiza
+la máquina.
 
 ## Modo desarrollador
 
@@ -541,9 +535,13 @@ como archivos** (`kind: release`). La usan las máquinas nuevas que instalan con
 - **El cambio con diario**: `~/.tycon/swap.json` se escribe antes de mover; `harness/` → `previous/`, `incoming/<v>/` →
   `harness/`. Un corte lo repara el arranque siguiente (también `bootstrap.js` y los respaldos en shell, sin git ni Node).
   Una `previous/` que todavía está se aparta a `trash/`; si no se puede (Windows, un archivo tomado) la actualización
-  espera. Salud roja → vuelve a `previous/` y la versión queda `failed`.
+  espera. Salud roja → vuelve a `previous/` y la versión queda `failed`. Un corte después del cambio y antes de grabar el
+  estado deja `harness/` más nueva que el estado: el arranque siguiente la adopta y corre su salud, sin marcar nada como
+  `failed` (sólo una `harness/` más vieja es la vuelta del respaldo).
 - **Comandos**: `update --check` (0 al día · 3 nueva · 2 sin poder mirar, con el motivo: sin red, proxy sin respuesta, sin
-  permiso, 404, el tope con su hora), `rollback` (el cambio al revés, sin bajar nada; sin `previous/` manda a `install --version`),
+  permiso, 404, el tope con su hora), `rollback` (el cambio al revés, sin bajar nada; como la vuelta sola, quita los ganchos que sumó la versión deshecha y
+  deja los propios de la persona; sin `previous/` manda a `install --version`. Una sesión de Claude Code o de Codex que
+  quedó abierta sigue con los ganchos que leyó al arrancar, y alguno puede ya no estar: hay que reiniciarla),
   `doctor` (cada archivo contra su manifiesto `.tycon-release.json`; sin git; red sólo con `--fetch`), `uninstall` (quita
   además las carpetas de versiones y los enlaces; deja el permiso y la caché de terceros, y lo dice).
 - **Los avisos** que miran el repo (`dependencias`, `tablero`, `producción`, `branch-guard`) no corren git

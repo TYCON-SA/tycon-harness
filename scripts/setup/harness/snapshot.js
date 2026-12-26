@@ -123,7 +123,7 @@ function nestedMdPaths(dir) {
  * (vacías = sin poner, como el `${VAR:-…}` de los scripts).
  *
  * Dos casos donde la lista va más allá de la medición, a propósito:
- *   · El espejo `AGENTS.md` lo escribe `sync-claude-md-blocks.sh/.ps1` en `CODEX_AGENTS_MD_PATH` o en
+ *   · El espejo `AGENTS.md` lo escribe `agents-md-blocks.js` en `CODEX_AGENTS_MD_PATH` o en
  *     `~/.codex/AGENTS.md` — no mira `CODEX_HOME`. Se copia ése; el de `$CODEX_HOME/AGENTS.md`, si es otro, también.
  *   · Los comandos son la unión de `<tree>/commands/*.md` (los del arnés; `tree` por defecto es el enlace
  *     el lugar del arnés, `place.js`) y de los `~/.claude/commands/*.md` que ya existen: la lista se arma con el árbol

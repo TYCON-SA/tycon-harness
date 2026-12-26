@@ -26,7 +26,7 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const LIB = path.join(__dirname, '..', 'lib');
 const FIRMA = 'trust-folder';
@@ -49,7 +49,7 @@ function archivoDeClaude(casa, env = process.env) {
  * La carpeta principal del repo de `dir`: la de su `.git` común, la misma para el repo y todas sus copias.
  * `{ principal }` o `{ problema }`. `git` y `real` se pasan en las pruebas.
  */
-function carpetaPrincipal(dir, { git = (args) => spawnSync('git', args, { encoding: 'utf8', windowsHide: true }), real = fs.realpathSync.native } = {}) {
+function carpetaPrincipal(dir, { git = (args) => spawnGit(null, args, { timeout: 'none' }), real = fs.realpathSync.native } = {}) {
   if (!dir || !fs.existsSync(dir)) return { problema: `${dir || '(sin carpeta)'} no existe` };
   // primero si es un repo y si tiene carpeta de trabajo: sin ella, git no contesta la pregunta de abajo
   const b = git(['-C', dir, 'rev-parse', '--is-bare-repository']);

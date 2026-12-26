@@ -2090,6 +2090,43 @@ test('RetiredHook_RepoOrNoManifestOrCheck_WritesNothing @cartel-gancho-borrado',
   }
 });
 
+// 🔴 Falla con: una lista de retirados a la que le falta alguno de los nueve (una mezcla que se quedó con un solo lado):
+//    su registro viejo queda en settings.json y la sesión lo sigue llamando; o el medidor del turno que no entra en sus
+//    dos eventos.
+test('RetiredMeters_RealList_OldRegistrationsLeave_StubsWritten_TurnMeterInBothEvents @T-2222', (t) => {
+  const RETIRED = ['failed-query-notice.js', 'missing-path-notice.js', 'push-phantom-ref-notice.js',
+    'response-style-meter.js', 'response-style-notice.js', 'blocking-meter.js', 'blocking-notice.js',
+    'large-read-meter.js', 'large-read-notice.js'].map((n) => `scripts/hooks/${n}`);
+  const real = JSON.parse(fs.readFileSync(LIST, 'utf8'));
+  assert.deepStrictEqual(RETIRED.filter((p) => !real.superseded.includes(p)), [], 'la lista real saca los nueve');
+
+  const list = LIST_OF([H('Stop', '', '@tcg:turn-meter.js'), H('UserPromptSubmit', '', '@tcg:turn-meter.js')], { superseded: real.superseded });
+  const L = lab(t, { list, files: ['@tcg:turn-meter.js'] });
+  const tree = path.dirname(path.dirname(L.hooksDir));
+  fs.writeFileSync(path.join(tree, '.tycon-release.json'), '{}\n');
+  // el settings.json de una máquina con la versión de antes: cada uno registrado como lo dejaba el aplicador, y uno de la persona
+  const old = (p) => ({ type: 'command', command: `node "${path.join(tree, p)}"` });
+  const mine = { type: 'command', command: 'node /Users/x/mi-gancho.js' };
+  fs.writeFileSync(L.settingsPath, JSON.stringify({ hooks: {
+    Stop: [{ hooks: RETIRED.filter((p) => /-meter\.js$/.test(p)).map(old).concat(mine) }],
+    UserPromptSubmit: [{ hooks: RETIRED.filter((p) => /-notice\.js$/.test(p) && !/failed|missing|phantom/.test(p)).map(old) }],
+    PostToolUse: [{ hooks: RETIRED.filter((p) => /failed|missing|phantom/.test(p)).map(old) }],
+  } }, null, 2) + '\n');
+
+  const r = run(L);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const s = settingsOf(L);
+  const all = Object.keys(s.hooks).flatMap((ev) => commandsOf(s, ev));
+  assert.deepStrictEqual(RETIRED.filter((p) => all.some((c) => c.includes(path.basename(p)))), [], 'no queda ningún registro viejo');
+  assert.ok(commandsOf(s, 'Stop').includes(mine.command), 'el gancho de la persona queda');
+  for (const ev of ['Stop', 'UserPromptSubmit']) {
+    assert.strictEqual(commandsOf(s, ev).filter((c) => c.includes('turn-meter.js')).length, 1, `el medidor del turno, una vez en ${ev}`);
+  }
+  for (const p of RETIRED) {
+    assert.strictEqual(fs.readFileSync(path.join(tree, p), 'utf8'), mod.RETIRED_HOOK_TEXT, `${p}: el archivo mínimo, para la sesión abierta`);
+  }
+});
+
 // 🔴 Falla con: un archivo mínimo que no lee la entrada entera (con una grande, quien escribe se traba o recibe EPIPE),
 //    que imprime algo o que sale distinto de 0, como programa o en su hilo del grupo de los frenos de consola.
 test('RetiredHook_Stub_ReadsBigInput_ExitsZero_PrintsNothing_AsProgramAndInGroupThread @cartel-gancho-borrado', async (t) => {

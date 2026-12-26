@@ -309,3 +309,140 @@ test('GuionUnaVez_OtroInterprete_OtrosArgumentos_OtroTexto_OtraLecturaDeComentar
   });
   assert.strictEqual(ver({}), 7, 'fuera de una decisión se analiza siempre');
 });
+
+// 🔴 Falla con (T-2168): que un argumento con un salto de renglón (una nota de varios renglones) esconda la apertura del
+//    guion en la forma de lectura, y el código entero se lea como comandos de la terminal: más lento, y con destinos
+//    falsos (`copy = c;` se leía como una copia a `c`). Y con que lo que el guion escribe de verdad deje de verse.
+test('GuionEnArchivo_ArgumentoConRenglones_ElCuerpoNoSeLeeComoComandos @T-2168', () => {
+  const { escritosDelGuion } = require(path.join(__dirname, '..', 'lib', 'bash-gate-targets.js'));
+  const texto = "let copia = null;\nfor (const c of lista) {\n  copy = c;\n}\nrequire('fs').writeFileSync('salida.txt', String(copia));\n";
+  const rutas = (nota) => escritosDelGuion({ interprete: 'node', argv: ['note', nota], texto, archivo: '/x/t.js' }).rutas;
+  for (const nota of ['uno\ndos', 'uno\r\ndos', 'uno dos']) assert.deepStrictEqual(rutas(nota), ['salida.txt'], JSON.stringify(nota));
+});
+
+// ── el recorrido del repo donde puede caer un destino sin resolver, una vez por comando ─────────────────────────────
+
+const io = require(path.join(__dirname, '..', 'lib', 'story-gate-io.js'));
+
+/** Un repo con una carpeta `llena` que el disco dice que tiene `cuantas` entradas: crearlas de verdad tarda segundos. */
+function conCarpetaLlena(t, cuantas) {
+  const l = laboratorio(t);
+  fs.mkdirSync(path.join(l.raiz, '.git'));
+  l.poner('src/a.js', 'a\n');
+  l.poner('llena/x0', 'x\n');
+  const llena = path.join(l.raiz, 'llena');
+  const entradas = Array.from({ length: cuantas }, (_, i) => ({ name: `x${i}`, isDirectory: () => false, isSymbolicLink: () => false }));
+  /** Lo que devuelve `fn` y cuántas veces se recorrió la carpeta llena. */
+  const contar = (fn) => {
+    const orig = fs.readdirSync;
+    let veces = 0;
+    fs.readdirSync = function (d) { if (String(d) !== llena) return orig.apply(this, arguments); veces++; return entradas; };
+    try { return { salida: fn(), veces }; } finally { fs.readdirSync = orig; }
+  };
+  return { ...l, contar };
+}
+
+// 🔴 Falla con: el recorrido que pasa el tope no se guarda, y cada destino sin resolver recorre el repo entero otra vez.
+//    Con más de 40.000 archivos, un comando con varios destinos vencía el reloj del freno. Cuenta recorridos, no tiempo
+test('DestinosSinResolver_RepoQuePasaElTope_SeRecorreUnaVez', (t) => {
+  const l = conCarpetaLlena(t, 40001);
+  const { salida, veces } = l.contar(() => ['a', 'b', 'c', 'd'].map((n) => io.rutasDondePuedeCaer(`$${n}/${n}.txt`, [l.raiz])));
+  assert.deepStrictEqual(salida, Array(4).fill([l.raiz]), 'cada destino puede caer en cualquier lado: cuenta la raíz, y la regla frena');
+  assert.strictEqual(veces, 1, 'cuatro destinos, un recorrido');
+});
+
+test('DestinosSinResolver_RepoPorDebajoDelTope_DaLasRutasQueCalzan', (t) => {
+  const l = conCarpetaLlena(t, 3);
+  const { salida, veces } = l.contar(() => ['$d/a.js', '$d/x2', '$d/no-esta.js'].map((p) => io.rutasDondePuedeCaer(p, [l.raiz])));
+  assert.deepStrictEqual(salida, [[path.join(l.raiz, 'src/a.js')], [path.join(l.raiz, 'llena/x2')], []]);
+  assert.strictEqual(veces, 1, 'tres destinos, un recorrido');
+});
+
+// ── lo que alcanza un `find`: una vuelta por carpeta, y con `-maxdepth` sin recorrer lo que no alcanza ──────────────
+
+const { alcanzadasPorFind } = require(path.join(__dirname, '..', 'lib', 'bash-gate-expansions.js'));
+const { unaDecision } = require(path.join(__dirname, '..', 'lib', 'bash-gate-decision-memo.js'));
+
+/** Un repo con una historia arriba y otra honda; `alcanza` da las historias (relativas) y qué carpetas se leyeron. */
+function conHistorias(t) {
+  const l = laboratorio(t);
+  fs.mkdirSync(path.join(l.raiz, '.git'));
+  l.poner('specs/story-1-1.md', HISTORIA);
+  l.poner('specs/epica/honda/story-1-2.md', HISTORIA);
+  const alcanza = (palabras, opciones) => {
+    const orig = fs.readdirSync;
+    const leidas = [];
+    fs.readdirSync = function (d) { leidas.push(path.relative(l.raiz, String(d))); return orig.apply(this, arguments); };
+    try {
+      const v = alcanzadasPorFind(palabras, (x) => [path.resolve(l.raiz, x)], opciones);
+      return { historias: v.map((x) => path.relative(l.raiz, x).split(path.sep).join('/')).sort(), leidas: leidas.map((x) => x.split(path.sep).join('/')) };
+    } finally { fs.readdirSync = orig; }
+  };
+  return { ...l, alcanza };
+}
+const CON_MV = ['-exec', 'mv', '{}', '/tmp', '\\']; // (`palabras` corta el `\;` en el `;`)
+
+// 🔴 Falla con: un `find` con `-maxdepth 1` sobre una carpeta temporal llena recorría cuatro niveles, y el freno vencía su reloj
+test('FindConTope_NoRecorreMasHondoDeLoQueAlcanza', (t) => {
+  const { historias, leidas } = conHistorias(t).alcanza(['find', 'specs', '-maxdepth', '1', '-name', 'story-*.md', ...CON_MV]);
+  assert.deepStrictEqual(historias, ['specs/story-1-1.md']);
+  assert.ok(!leidas.includes('specs/epica'), `no baja más que el tope: ${leidas}`);
+});
+
+// 🔴 Falla con: recortar por el tope sin mirar las carpetas que cumplen el `-name`: `mv {}` se las lleva enteras
+test('FindConTope_CarpetaQueCumpleElNombre_TraeLasHistoriasDeAdentro', (t) => {
+  const l = conHistorias(t);
+  const las2 = ['specs/epica/honda/story-1-2.md', 'specs/story-1-1.md'];
+  assert.deepStrictEqual(l.alcanza(['find', '.', '-maxdepth', '1', '-name', '*', ...CON_MV]).historias, las2);
+  assert.deepStrictEqual(l.alcanza(['find', '.', '-maxdepth', '1', '-name', 'spec*', '-exec', 'rm', '-r', '{}', ';'], { recursivo: true }).historias, las2);
+  const r = l.juzgar("find . -maxdepth 1 -name '*' -exec mv {} /tmp/otra \\;");
+  assert.ok(r && r.block, 'mover la carpeta con las historias adentro frena');
+});
+
+// 🔴 Falla con: recortar por el tope cuando un enlace cumple el `-name`: `rm -rf {}/` borra lo que hay del otro lado
+test('FindConTope_EnlaceQueCumpleElNombre_MiraMasHondoQueElTope', (t) => {
+  const l = conHistorias(t);
+  const pedir = () => l.alcanza(['find', 'specs', '-maxdepth', '1', '-name', 'st*', '-exec', 'rm', '-rf', '{}/', ';'], { recursivo: true }).historias;
+  assert.deepStrictEqual(pedir(), ['specs/story-1-1.md'], 'sin el enlace, sólo lo que alcanza el tope');
+  fs.symlinkSync(path.join(l.raiz, 'specs', 'epica', 'honda'), path.join(l.raiz, 'specs', 'stock'), 'junction');
+  assert.deepStrictEqual(pedir(), ['specs/epica/honda/story-1-2.md', 'specs/story-1-1.md']);
+});
+
+// 🔴 Falla con: tomar por tope del `find` algo que no lo es, y dejar de mirar historias que sí alcanza
+test('FindConTopeQueNoSeSabe_MiraTodo', (t) => {
+  const l = conHistorias(t);
+  const las2 = ['specs/epica/honda/story-1-2.md', 'specs/story-1-1.md'];
+  const nombre = ['-name', 'story-*.md'];
+  for (const [caso, palabras] of Object.entries({
+    'sin tope': ['find', 'specs', ...nombre, ...CON_MV],
+    'el tope es de la orden que corre': ['find', 'specs', ...nombre, '-exec', 'orden', '-maxdepth', '1', '{}', ';'],
+    'el tope sale de una variable': ['find', 'specs', '-maxdepth', '$N', ...nombre, ...CON_MV],
+    'dos topes: vale el más hondo': ['find', 'specs', '-maxdepth', '1', '-maxdepth', '3', ...nombre, ...CON_MV],
+    'sin `-name`, la carpeta de partida entra entera': ['find', 'specs', '-maxdepth', '1', ...CON_MV],
+    'los enlaces de `-L`': ['find', '-L', 'specs', '-maxdepth', '1', ...nombre, '-delete'],
+    'el `-name` está detrás de la orden': ['find', 'specs', '-maxdepth', '1', '-exec', 'mv', '{}', '/tmp', ';', ...nombre],
+    'el `-name` está detrás de otra acción': ['find', 'specs', '-maxdepth', '1', '-print', ...nombre],
+    'los enlaces de `-follow`': ['find', 'specs', '-maxdepth', '1', '-follow', ...nombre, '-delete'],
+    'el tope es el archivo de `-fprintf`': ['find', 'specs', '-fprintf', '-maxdepth', '1', ...nombre, '-delete'],
+    'otro tope detrás de la orden': ['find', 'specs', '-maxdepth', '1', ...nombre, ...CON_MV, '-maxdepth', '5'],
+    'una variable detrás de la orden': ['find', 'specs', '-maxdepth', '1', ...nombre, ...CON_MV, '$X'],
+    'el `-name` es de la orden': ['find', 'specs', '-maxdepth', '1', '-exec', 'find', '{}', ...nombre, '-delete', ';'],
+    'la carpeta llega partida': ['find', '.', 'epica', '-maxdepth', '1', ...nombre, '-delete'],
+    'el valor del tope se lo llevó una redirección': ['find', 'specs', '-maxdepth', '1', '-mindepth', '3', ...nombre, '-delete'],
+    'con un «o»': ['find', 'specs', '-maxdepth', '1', '-name', '*.txt', '-o', ...nombre, ...CON_MV],
+  })) assert.deepStrictEqual(l.alcanza(palabras).historias, las2, caso);
+});
+
+// 🔴 Falla con: el mismo `find` recorría la carpeta otra vez en cada lectura del comando
+test('MismoFind_VariasLecturas_RecorreCadaCarpetaUnaVez_YLaDecisionSiguienteMiraDeNuevo', (t) => {
+  const l = conHistorias(t);
+  const palabras = ['find', 'specs', '-name', 'story-*.md', ...CON_MV];
+  unaDecision(() => {
+    const primera = l.alcanza(palabras);
+    assert.ok(primera.leidas.length > 0);
+    const segunda = l.alcanza(palabras);
+    assert.deepStrictEqual(segunda, { historias: primera.historias, leidas: [] });
+  });
+  l.poner('specs/story-1-3.md', HISTORIA);
+  unaDecision(() => assert.ok(l.alcanza(palabras).historias.includes('specs/story-1-3.md'), 'cada decisión empieza vacía'));
+});

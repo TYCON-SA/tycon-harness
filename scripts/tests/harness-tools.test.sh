@@ -81,9 +81,7 @@ run_writers() { # run_writers <home>
     | in_home "$h" TYCON_TEST_SCOPE_GUARD=1 bash "$ROOT/scripts/hooks/test-scope-guard-pre.sh" >/dev/null 2>&1
   printf '{"session_id":"abcdef123456","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{},"cwd":"%s"}' "$h" \
     | in_home "$h" TYCON_PROFILE=0 TYCON_INSTINCTS=1 node "$ROOT/integrations/instincts/scripts/instinct-observe.js" >/dev/null 2>&1
-  for m in blocking-meter large-read-meter response-style-meter; do
-    printf '{"transcript_path":"%s","session_id":"s-lab","cwd":"%s"}' "$t" "$h" | in_home "$h" node "$ROOT/scripts/hooks/$m.js" >/dev/null 2>&1
-  done
+  printf '{"hook_event_name":"Stop","transcript_path":"%s","session_id":"s-lab","cwd":"%s"}' "$t" "$h" | in_home "$h" node "$ROOT/scripts/hooks/turn-meter.js" >/dev/null 2>&1
   # el aviso de retrospectivas sella su día sólo con una serie vieja, y también lee la historia del árbol, que puede
   # estar al día: una foto donde la máquina la escribe asegura que haya serie, y el umbral -1 la da por vieja siempre
   local dash; dash="$(in_home "$h" node -e 'const m = require(process.argv[1]).machineDashboard(process.argv[2]); process.stdout.write(m.dir || "")' "$ROOT/scripts/lib/night-data.js" "$ROOT" 2>/dev/null)"
@@ -123,17 +121,15 @@ fi
 if suite_part 1 && runs T42; then
   echo "8.150 T42 · Lectores_LeenDeLaCasa @story-8.150 @ac-4"
   H="$(lab_home t42 own)"; S="$H/.tycon/state"
-  # los tres avisos leen su pendiente en el estado (y lo consumen)
+  # el medidor del turno lee en el estado lo pendiente de cada medida; lo de las lecturas se anota y no se avisa
   mkdir -p "$S/blocking-meter/pending" "$S/response-style/pending" "$S/lectura-grande/pending"
   printf '{"worstMs":300000,"worstTool":"Bash","maxMs":120000,"userMsgs":0}' > "$S/blocking-meter/pending/s-lab.json"
   printf '{"reasons":["laboratorio"],"maxHeaders":1}' > "$S/response-style/pending/s-lab.json"
   printf '{"peor":{"canal":"read","chars":90000,"archivo":"a.js"},"umbral":40000,"acotadas":0}' > "$S/lectura-grande/pending/s-lab.json"
-  OUT="$(printf '{"session_id":"s-lab"}' | in_home "$H" node "$ROOT/scripts/hooks/blocking-notice.js" 2>/dev/null)"
+  OUT="$(printf '{"hook_event_name":"UserPromptSubmit","session_id":"s-lab"}' | in_home "$H" node "$ROOT/scripts/hooks/turn-meter.js" 2>/dev/null)"
   case "$OUT" in *"segundo plano"*) ok "el aviso de bloqueo lee su pendiente del estado" ;; *) bad "el aviso de bloqueo no lo leyó: «${OUT}»" ;; esac
-  OUT="$(printf '{"session_id":"s-lab"}' | in_home "$H" node "$ROOT/scripts/hooks/response-style-notice.js" 2>/dev/null)"
   case "$OUT" in *"estilo de respuesta"*) ok "el aviso de estilo lee su pendiente del estado" ;; *) bad "el aviso de estilo no lo leyó: «${OUT}»" ;; esac
-  OUT="$(printf '{"session_id":"s-lab"}' | in_home "$H" node "$ROOT/scripts/hooks/large-read-notice.js" 2>/dev/null)"
-  case "$OUT" in *"lecturas por rango"*) ok "el aviso de lecturas lee su pendiente del estado" ;; *) bad "el aviso de lecturas no lo leyó: «${OUT}»" ;; esac
+  case "$OUT" in *"a.js"*) bad "avisó lo de las lecturas, que sólo se anota: «${OUT}»" ;; *) ok "lo de las lecturas no se avisa" ;; esac
   # el tablero: el registro del freno y los dos medidores, en el anillo de la máquina
   printf '[2026-11-08 10:00:00] BLOCK rule=GIT-C2 cwd=/x\n' > "$S/safety-guard.log"
   printf '{"over":false}\n' > "$S/response-style/log.jsonl"; printf '{"over":false}\n' > "$S/blocking-meter/log.jsonl"
@@ -329,13 +325,12 @@ if suite_part 1 && runs T48; then
 fi
 
 if suite_part 1 && runs T54; then
-  echo "T54 · CodexSolo_LoQueSuma — el refresco de Azure, engram y sqlite3, el AGENTS.md puntero y las pruebas rápidas de las skills"
+  echo "T54 · CodexSolo_LoQueSuma — engram y sqlite3, el AGENTS.md puntero y las pruebas rápidas de las skills"
   # un árbol de laboratorio: el de este repo sin las pruebas, con las piezas de mentira (anotan que corrieron, sin red ni
   # servicios), y unido (skills/ con tycon-pipeline y agents/), como una versión bajada
   TREE54="$BASE/tree54"; mkdir -p "$TREE54"
   copy_scripts "$ROOT" "$TREE54"
   anota54() { printf 'require("fs").appendFileSync(require("path").join(process.env.HOME, "corrio.txt"), "%s\\n");\n' "$1"; }
-  anota54 refresco-azure > "$TREE54/scripts/hooks/failed-query-notice.js"
   for f in check-engram-version ensure-sqlite3 check-engram-project; do
     printf '#!/usr/bin/env bash\necho %s >> "$HOME/corrio.txt"\n' "$f" > "$TREE54/scripts/setup/$f.sh"
   done
@@ -349,9 +344,7 @@ if suite_part 1 && runs T54; then
   PATH="$H/bin:$PATH" real_applier_off "$TREE54" "$H" TYCON_ENGRAM=1 TYCON_ADO_ORG=https://dev.azure.com/acme \
     TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1 T54_RAN_FILE="$H/corrio.txt"; RC=$?
   [ "$RC" = 0 ] && ok "el aplicador sin Claude Code sale 0" || bad "el aplicador salió $RC: $(tail -5 "$H/applier.out")"
-  # el refresco va de fondo
-  for _ in $(seq 1 40); do grep -q refresco-azure "$H/corrio.txt" 2>/dev/null && break; sleep 0.5; done
-  for f in refresco-azure check-engram-version ensure-sqlite3 check-engram-project pruebas-rapidas; do
+  for f in check-engram-version ensure-sqlite3 check-engram-project pruebas-rapidas; do
     grep -qx "$f" "$H/corrio.txt" 2>/dev/null && ok "corrió $f" || bad "no corrió $f: $(tr '\n' ' ' < "$H/corrio.txt" 2>/dev/null)"
   done
   grep -q 'puntero' "$P54/AGENTS.md" 2>/dev/null && ok "dejó el AGENTS.md puntero en el repo del proyecto" || bad "sin AGENTS.md puntero: $(ls -A "$P54" | tr '\n' ' ') · $(grep -i agents "$H/applier.out" | head -2)"

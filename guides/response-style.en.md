@@ -28,7 +28,7 @@ Each part exists because without it the rule is followed to the letter and fails
 | Conclusion first | A rule that only covers the messages that ASK for a decision leaves out the close of a run, which comes out as a technical dump | "Conclusion first, detail on request", in every message and in the pipeline's close |
 | Plain language | "Conclusion first" does not say WITH WHICH WORDS nor IN HOW MANY LINES: you can write a perfectly ordered wall that still cannot be understood | Nothing untranslated, a ~10-line cap, no `##` for a one-off question, one decision at a time, options described by what happens |
 | Progress notices | Read as if it applied only INSIDE a message and not BETWEEN messages: with 16 subagents one notice comes out per subagent; none long, all together a wall | Each notice is an answer; they are grouped by batch; the detail is offered |
-| The detail has a destination | Saying WHAT NOT TO DO is not enough: when a task produces material, the chat is the only place it can go, so it goes there | The detail has a MANDATORY destination (a file BEFORE the answer) + the `response-style-meter.js` meter |
+| The detail has a destination | Saying WHAT NOT TO DO is not enough: when a task produces material, the chat is the only place it can go, so it goes there | The detail has a MANDATORY destination (a file BEFORE the answer) + the `turn-meter.js` meter |
 | A subagent's report | "My answers" is read as only the main agent's; the dump piles up in the subagents' reports (40 lines with rule IDs, without one line saying what happened) | A subagent's report is also an answer: 1-3 bullets + action + detail apart; the orchestrator's duties |
 | No alternative | "Detail below under `### Detalle`, **or** offered directly": that "or" is the leak; the letter is followed and 30 lines get pasted anyway | The detail goes to a file and the report returns the path. And look at `tools:` before asking for the file |
 | Who reads | With the rule written and the meter on, it is broken anyway. The pattern is not forgetting: it is ABANDONING it as soon as there is interesting technical material to tell | "Who reads this: an executive" + the mother rule (§3) |
@@ -40,7 +40,7 @@ DECIDE, not to show the work done.**
 
 1. **Conclusion first**, in business words: what happened / what is being done / what comes next.
 2. **Zero untranslated jargon** the first time it appears.
-3. **The detail never travels alone**: it stays saved in a file and is delivered only if the person asks for it. `scripts/hooks/response-style-meter.js` measures the length of every answer when the turn ends.
+3. **The detail never travels alone**: it stays saved in a file and is delivered only if the person asks for it. `scripts/hooks/turn-meter.js` measures the length of every answer when the turn ends.
 4. **Every question carries clear context + a clear question**, and one decision at a time — if the reader cannot
    decide with what you sent, the message failed.
 
@@ -105,8 +105,8 @@ only thing read in the chat.
 
 ## 6. The meter: what it measures, why characters, why it does not block
 
-Hooks `scripts/hooks/response-style-meter.js` (`Stop`: measures the turn's final message) +
-`response-style-notice.js` (`UserPromptSubmit`: charges the verdict at the start of the next turn, once per breach, and
+Hook `scripts/hooks/turn-meter.js`, on two events: `Stop` (measures the turn's final message) and
+`UserPromptSubmit` (charges the verdict at the start of the next turn, once per breach, and
 re-injects the rule in compact form along with the path of the archived text). Installed by `install-tycon-hooks.sh`
 on each machine; cases in `scripts/controls-bench/cases/hooks/02-meters.json`.
 
@@ -129,7 +129,7 @@ on each machine; cases in `scripts/controls-bench/cases/hooks/02-meters.json`.
   almost all from pasted text (`scripts/lib/message-language.js`).
 - **Opt-out**: `TYCON_RESPONSE_METER=0`. It stays quiet in the evals sandbox (`TYCON_EVAL_SANDBOX=1`) so as not to bias
   the bench's measurements.
-- **Compliance statistics**: `node scripts/hooks/response-style-meter.js --report [--all]`.
+- **Compliance statistics**: `node scripts/hooks/turn-meter.js --report style [--all]`.
 - **Automatic drain**: the text that went over is archived in `~/.claude/response-style/long/` — what went too long is
   already saved and can be cited by path instead of pasted again.
 
@@ -146,8 +146,8 @@ characters; the cap was set just above.
 **Why a meter and not more normative text**: this rule was the only one in the harness without a mechanical gate —
 everything else that is followed (tests, advisors, lints, safety-guard) is followed because something checks it. **Why
 it does not block the turn**: blocking would make the model write a second message after the wall already read, that
-is, more noise. It measures, archives and charges in the next turn. (The background-execution meter,
-`blocking-meter.js`, copied this mold.)
+is, more noise. It measures, archives and charges in the next turn. (The background-execution measure,
+in the same hook, does the same.)
 
 ## 7. Relation to the pipeline
 
@@ -190,7 +190,7 @@ said and, summarized, they become ignorable:
   launch closes with this format instruction" (the orchestrator's checklist item).
 
 If in a next pruning any of these seems superfluous, this is the place to read why it is there. And if
-`node scripts/hooks/response-style-meter.js --report` shows compliance dropping in the weeks after the pruning, the
+`node scripts/hooks/turn-meter.js --report style` shows compliance dropping in the weeks after the pruning, the
 first thing returned to the block is these sentences — not the history.
 
 **Next candidate — PRUNED on 2026-09-06**: after this pruning the heaviest block of the `CLAUDE.md` became the ADO one

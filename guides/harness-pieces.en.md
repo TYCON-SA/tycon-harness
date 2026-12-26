@@ -235,18 +235,16 @@ In [pieces/machine.en.md](pieces/machine.en.md):
 - [scripts/tools/pr-keeper.js](pieces/machine.en.md#scriptstoolspr-keeperjs)
 - [scripts/lib/outside-contributions.js](pieces/machine.en.md#scriptsliboutside-contributionsjs)
 - [scripts/hooks/extension-notices.js](pieces/machine.en.md#scriptshooksextension-noticesjs)
-- [scripts/hooks/missing-path-notice.js](pieces/machine.en.md#scriptshooksmissing-path-noticejs)
 - [scripts/hooks/deprecated-session-notice.js](pieces/machine.en.md#scriptshooksdeprecated-session-noticejs)
 - [skills/tycon-pipeline/scripts/lib/deprecated.js](pieces/machine.en.md#skillstycon-pipelinescriptslibdeprecatedjs)
 - [skills/tycon-pipeline/scripts/on-deprecated-edit.js](pieces/machine.en.md#skillstycon-pipelinescriptson-deprecated-editjs)
 - [scripts/hooks/cover-secrets.js](pieces/machine.en.md#scriptshookscover-secretsjs)
-- [scripts/hooks/failed-query-notice.js](pieces/machine.en.md#scriptshooksfailed-query-noticejs)
 - [scripts/hooks/context-size-notice.js](pieces/machine.en.md#scriptshookscontext-size-noticejs)
 - [scripts/hooks/wait-notice.js](pieces/machine.en.md#scriptshookswait-noticejs)
 - [scripts/hooks/prod-access-guard.js](pieces/machine.en.md#scriptshooksprod-access-guardjs) _(scripts/hooks/prod-access-guard.js + scripts/production/ + guides/production-with-permission.md)_
 - [claude-md-blocks/budget.json](pieces/machine.en.md#claude-md-blocksbudgetjson) _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
 - [mods/harness-mods/](pieces/machine.en.md#modsharness-mods) _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
-- [claude-md-blocks/](pieces/machine.en.md#claude-md-blocks) _(claude-md-blocks/ + scripts/setup/sync-claude-md-blocks.sh / `scripts/setup/sync-claude-md-blocks.ps1`)_
+- [claude-md-blocks/](pieces/machine.en.md#claude-md-blocks) _(claude-md-blocks/ + scripts/setup/agents-md-blocks.js + `scripts/setup/sync-claude-md-blocks.sh`)_
 - [scripts/setup/harness/tools.js](pieces/machine.en.md#scriptssetupharnesstoolsjs) _(scripts/setup/harness/tools.js + `scripts/setup/harness/tool-change.js` + `scripts/setup/agents-md-blocks.js` + `scripts/hooks/harness-startup.js`)_
 - [scripts/setup/harness/harness-node.js — the harness's own Node](pieces/machine.en.md#scriptssetupharnessharness-nodejs--the-harnesss-own-node) _(scripts/setup/harness/harness-node.js + `scripts/lib/harness-node.sh` + `scripts/production/node-official.json`)_
 - [scripts/setup/harness/release.js — the version switch with links (Windows)](pieces/machine.en.md#scriptssetupharnessreleasejs--the-version-switch-with-links-windows) _(scripts/setup/harness/release.js + `tycon-home.js` + `bootstrap.js` + `bootstrap-fallback.ps1`)_

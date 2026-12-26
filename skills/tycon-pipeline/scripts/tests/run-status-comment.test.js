@@ -206,8 +206,23 @@ test('T11 GitHub_CreaEditaYNoTocaAjeno', async (t) => {
   assert.ok(!s.llamadas.some((l) => /comments\/50$/.test(l)));
 });
 
+/**
+ * Cómo lee la versión la extensión azure-devops de az (1.0.10, la función apiVersionToFloat de `az devops invoke`): le
+ * saca «-preview» y la convierte a número con float() de Python. Lo que no se lee así falla antes de llamar a la
+ * plataforma: «7.1-preview.4» queda «7.1.4» y sale «could not convert string to float» (T-2269). Los dos az falsos
+ * fallan igual, y T20 mide cada versión que el arnés le pasa a az.
+ */
+const EXTENSION_VERSION_RULE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+const asExtensionReads = (v) => String(v).split('-preview').join('').trim();
+const extensionReads = (v) => EXTENSION_VERSION_RULE.test(asExtensionReads(v));
+const AZ_VERSION_CHECK = `
+{ const av = process.argv.slice(2); const i = av.indexOf('--api-version');
+  const v = i >= 0 ? String(av[i + 1]).split('-preview').join('').trim() : null;
+  if (v !== null && !${EXTENSION_VERSION_RULE}.test(v)) { process.stderr.write("ERROR: could not convert string to float: '" + v + "'\\n"); process.exit(1); } }
+`;
+
 // az falso: los hilos de un pedido en un JSON
-const AZ_FALSO = String.raw`
+const AZ_FALSO = AZ_VERSION_CHECK + String.raw`
 const fs = require('fs');
 const f = process.env.FAKE_STATE;
 const s = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -255,7 +270,7 @@ test('T12 AzureDevOps_HiloCerrado_CreaYEdita', async (t) => {
  * mandó; `html-sin-comentarios`: HTML saneado que borra los comentarios HTML (el peor caso: la marca oculta se pierde);
  * `html-escapado`: HTML con «<» y «>» escritos como entidades.
  */
-const AZ_TARJETA_FALSO = String.raw`
+const AZ_TARJETA_FALSO = AZ_VERSION_CHECK + String.raw`
 const fs = require('fs');
 const f = process.env.FAKE_STATE;
 const s = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -494,4 +509,58 @@ process.stdout.write(JSON.stringify(require('fs').readdirSync(require('os').tmpd
   assert.ok(fs.existsSync(path.join(runDir, W.ARCHIVO)), 'el escritor de fondo corrió');
   assert.deepStrictEqual(quedan(), [], 'el escritor borra su copia al leerla');
   assert.deepStrictEqual(fs.readdirSync(temporal), [], 'y tampoco deja nada en la carpeta temporal');
+});
+
+test('T20 AzVersions_TheExtensionReadsThemAll: toda versión que el arnés le pasa a az se lee como la lee la extensión', () => {
+  // 🔴 rojo antes de T-2269: la tarjeta de Azure DevOps pedía «7.1-preview.4» y ningún comentario salía
+  for (const v of ['7.1', '7.1-preview', '5.0']) assert.ok(extensionReads(v), v);
+  for (const v of ['7.1-preview.4', '7.1.4', '']) assert.ok(!extensionReads(v), v);
+  const { spawnSync } = require('child_process');
+  const ls = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  assert.strictEqual(ls.status, 0, `git ls-files: ${ls.stderr}`);
+  // esta prueba se salta a sí misma: sus ejemplos no son llamadas a az
+  const self = path.relative(ROOT, __filename).split(path.sep).join('/');
+  const files = ls.stdout.split('\0').filter((f) => f !== self && /\.(js|sh|ps1|md|json|ya?ml)$/.test(f));
+  // en un arreglo de argumentos: '--api-version', '<v>'; en un comando escrito: --api-version <v> o --api-version=<v>.
+  // En un comando escrito la versión termina también en un acento grave o una comilla que cierran la palabra: una guía
+  // que lo escribe entre acentos graves le pasa la versión sin el acento de cierre
+  const inArray = /['"`]--api-version['"`]\s*,\s*([^\s,)\]]+)/g;
+  const inCommand = /--api-version(?:\s+|=)([^\s,)\]]+?)(?=['"`]?(?:[\s,)\]]|$))/g;
+  // `{ value, readable }` de cada versión que el texto le pasa a az
+  const versionsIn = (text) => {
+    const out = [];
+    for (const rx of [inArray, inCommand]) {
+      for (const m of text.matchAll(rx)) {
+        const raw = m[1];
+        const literal = /^(['"`])([^'"`]*)\1$/.exec(raw);
+        const value = literal ? literal[2] : raw.replace(/^["'`]|["'`]$/g, '');
+        // una lista de banderas (el freno de producción las enumera) no le pasa una versión a az
+        if (value.startsWith('-')) continue;
+        // una variable no se puede medir acá: con ella la prueba no sabría qué recibe az
+        out.push({ value, readable: !(/[$]/.test(value) || (rx === inArray && !literal) || !extensionReads(value)) });
+      }
+    }
+    return out;
+  };
+  // 🔴 rojo antes: entre acentos graves la versión salía «7.1`» y la extensión no la leía
+  assert.deepStrictEqual(versionsIn('`az devops invoke --api-version 7.1`'), [{ value: '7.1', readable: true }]);
+  assert.deepStrictEqual(versionsIn("az devops invoke --api-version '7.1'"), [{ value: '7.1', readable: true }]);
+  // entre acentos graves, una versión que la extensión no lee sigue en rojo
+  assert.deepStrictEqual(versionsIn('`az devops invoke --api-version 7.1-preview.4`'), [{ value: '7.1-preview.4', readable: false }]);
+  // una versión armada con otro texto, o vacía, no se puede medir: sigue en rojo
+  assert.deepStrictEqual(versionsIn("'az devops invoke --api-version ' + v"), [{ value: '', readable: false }]);
+  assert.deepStrictEqual(versionsIn('az devops invoke --api-version 7.1"-preview.4"'), [{ value: '7.1"-preview.4', readable: false }]);
+  const seen = [];
+  const unreadable = [];
+  for (const f of files) {
+    let text = '';
+    try { text = fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch (_) { continue; }
+    if (!text.includes('--api-version')) continue;
+    for (const { value, readable } of versionsIn(text)) {
+      seen.push(value);
+      if (!readable) unreadable.push(`${f}: ${value}`);
+    }
+  }
+  assert.ok(seen.length >= 20, `encontró ${seen.length} versiones: la búsqueda dejó de ver las llamadas a az`);
+  assert.deepStrictEqual(unreadable, [], 'versiones que la extensión de az no puede leer (falla antes de llamar a la plataforma)');
 });

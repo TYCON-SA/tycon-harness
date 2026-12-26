@@ -103,7 +103,7 @@ function conTrampa(fn) {
 // T1 QuienFirma_ContestaConReglaYMotivo
 // 🔴 Falla con: un lugar único que contesta sin decir qué regla decidió, o que da «nadie» sin el contexto de la ventana.
 test('T1 QuienFirma_ContestaConReglaYMotivo @story-10.35 @ac-1', () => {
-  for (const id of ['plan-approval', 'escape:TYCON_SAFETY_OFF', 'lost-run', 'control-change']) {
+  for (const id of ['plan-approval', 'escape:TYCON_NEW_NAMES', 'lost-run', 'control-change']) {
     const r = QF(M.pedido(ESC, 'delegated-confirmed', id));
     assert.ok(WS.QUIENES.includes(r.quien), `${id}: ${JSON.stringify(r)}`);
     assert.ok(typeof r.regla === 'string' && r.regla && WS.REGLAS.includes(r.regla), `${id}: regla ${r.regla}`);
@@ -205,15 +205,17 @@ test('T5 TablaModosPorFirma_CadaCelda @story-10.35 @ac-5', () => {
 });
 
 // T6 TablaModosPorFirma_AdhocConVariasFichas
-// 🔴 Falla con: mandarle al dueño un camino corto suspendido porque su motivo nombra varias fichas (T-1567).
+// 🔴 Falla con: mandarle al dueño un camino corto porque su motivo nombra varias fichas (T-1567), o dejar de mandarle
+// uno de riesgo alto por delegación.
 test('T6 TablaModosPorFirma_AdhocConVariasFichas @story-10.35 @ac-6', () => {
   const celda = TABLA.filas['adhoc-lane']['suspended-by-profile'];
   assert.strictEqual(quienDe(celda), 'coordinadora');
   assert.match(String(celda.fuente || (celda.corregida || {}).fuente || ''), /15\/12/, 'la celda de T-1567 trae la fuente: la decisión del dueño del 15/12');
   // un `adhoc set` de verdad, pedido por la coordinadora para la obrera, con su lista en el repo suspendido
-  const carril = (reason) => ({ palabras: ['marker.js', 'adhoc', 'set', JSON.stringify({ reason, datos: 'sin-cambio', allowedFiles: ['docs/nota.md'], maxFiles: 1 }), '--repo', ESC.repo, '--for-session', M.OBRERA], cwd: ESC.repo });
+  const carril = (reason, lista = ['docs/nota.md']) => ({ palabras: ['marker.js', 'adhoc', 'set', JSON.stringify({ reason, datos: 'sin-cambio', allowedFiles: lista, maxFiles: 1 }), '--repo', ESC.repo, '--for-session', M.OBRERA], cwd: ESC.repo });
+  // el motivo no cambia quién firma: con varias fichas o con una, lo mismo
   const esperado = { 'suspended-by-profile': { varias: 'coordinadora', una: 'coordinadora' }, 'suspended-by-key': { varias: 'coordinadora', una: 'coordinadora' },
-    'delegated-confirmed': { varias: 'dueno', una: 'coordinadora' } };
+    'delegated-confirmed': { varias: 'coordinadora', una: 'coordinadora' } };
   // sin y con la trampa afuera del modo: el camino corto lee la llave sin casa (adhoc-list.js), y tiene que ser la del modo
   for (const [afuera, correr] of [['sin trampa', (fn) => fn()], ['con la trampa', conTrampa]]) {
     for (const [modo, por] of Object.entries(esperado)) {
@@ -223,6 +225,15 @@ test('T6 TablaModosPorFirma_AdhocConVariasFichas @story-10.35 @ac-6', () => {
         assert.strictEqual(r.quien, por[cual], `${afuera}, ${modo}, motivo con ${cual}: ${JSON.stringify(r)}`);
         assert.strictEqual(r.quien, hoy, `${afuera}, ${modo}, motivo con ${cual}: igual que delegacionDelFreno con esas palabras`);
       }
+    }
+  }
+  // con una ruta de riesgo alto, por delegación lo sigue firmando el dueño, con varias fichas o con una
+  for (const [cual, reason] of [['varias', 'T-1; T-2; T-3: arreglo de juguete'], ['una', 'T-1: arreglo de juguete']]) {
+    for (const lista of [['src/auth/login.js'], ['scripts/lib/signatures.js']]) {
+      const p = M.pedido(ESC, 'delegated-confirmed', 'adhoc-lane', { contexto: { carril: carril(reason, lista) } });
+      const [r, hoy] = [QF(p), M.hoy(p)];
+      assert.strictEqual(r.quien, 'dueno', `delegated-confirmed, ${lista[0]}, motivo con ${cual}: ${JSON.stringify(r)}`);
+      assert.strictEqual(r.quien, hoy, `delegated-confirmed, ${lista[0]}, motivo con ${cual}: igual que delegacionDelFreno con esas palabras`);
     }
   }
 });

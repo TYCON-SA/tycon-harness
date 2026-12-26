@@ -89,7 +89,6 @@ const { num1, esc, CSS_BASE, CSS_CHIPS } = require('./common');
 const momento = (() => {
   try { return require('../../site/when.js').momento; } catch { return () => ''; }
 })();
-const { readEnv, prepareStateWrite } = require('../../lib/legacy-names.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
 
@@ -3556,7 +3555,7 @@ function buzonDeclarado(opts) {
   if (opts.soloLocal) return null;
   if (opts.buzon) return path.resolve(opts.buzon);
   if (opts.runsDir) return null;
-  const dir = path.resolve(readEnv('TYCON_MAILBOX_DIR', { where: 'scripts/nightly/dashboard/runs.js' }) || BUZON_DEFAULT);
+  const dir = path.resolve(process.env.TYCON_MAILBOX_DIR || BUZON_DEFAULT);
   // 🔴 Sólo «no existe» es «esta máquina no baja el buzón». Cualquier otro error (sin permiso, un enlace roto)
   //    entra igual en modo multi: leerRegistro lo dice con la banda gris, en vez de pintar «una sola máquina».
   try { fs.statSync(dir); return dir; }
@@ -3669,12 +3668,6 @@ function main(opts = {}) {
     return 2;
   }
   if (!opts.salida) { try { fs.mkdirSync(path.dirname(salida), { recursive: true }); } catch (_) { /* lo dice el write */ } }
-  // Una máquina que todavía tiene la página con su nombre de antes la lleva al nuevo antes
-  // de escribir, aunque la página se regenera entera (la vieja queda intacta hasta el retiro). Una ruta que no está en
-  // el mapa —la de --output o la de la carpeta del buzón— pasa derecho. Como la página no tiene historia que perder, no
-  // poder llevar la vieja se dice y la página se escribe igual.
-  try { prepareStateWrite(salida, { where: 'scripts/nightly/dashboard/runs.js' }); }
-  catch (e) { console.error(`⚠️  la página de antes del renombre no se pudo llevar (${e.message}); se escribe la nueva igual`); }
   try {
     if (!fs.existsSync(path.dirname(salida))) throw Object.assign(new Error(`la carpeta de salida no existe: ${path.dirname(salida)}`), { code: 'ENOENT' });
     fs.writeFileSync(salida, render(M), 'utf8');
@@ -3693,7 +3686,6 @@ module.exports = { leerResumen, enIdioma, todoEnIdioma, textosDelCliente, bloque
   estadoDelPaseAdversarial, resultadoAdversarial };
 
 if (require.main === module) {
-  require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dashboard/runs.js');
   const args = process.argv.slice(2);
   const valor = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
   // exitCode y no exit(): con exit() una salida grande por pipe (el --json real pesa ~1 MB) se trunca.

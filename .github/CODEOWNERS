@@ -41,7 +41,6 @@
 /guides/coordination.md @TYCON-SA/harness-owners
 /integrations/azure-devops/integration.json @TYCON-SA/harness-owners
 /integrations/azure-devops/scripts/command-reader.js @TYCON-SA/harness-owners
-/integrations/azure-devops/scripts/validate-pipeline-in-ado.sh @TYCON-SA/harness-owners
 /integrations/clickup/integration.json @TYCON-SA/harness-owners
 /integrations/clockify/scripts/install-mcp.sh @TYCON-SA/harness-owners
 /integrations/gcs/integration.json @TYCON-SA/harness-owners
@@ -56,7 +55,6 @@
 /pipelines/azure-pipelines-maintainers-pr.yml @TYCON-SA/harness-owners
 /scripts/ci/** @TYCON-SA/harness-owners
 /scripts/ci/audit-dependencies.js @TYCON-SA/harness-owners
-/scripts/ci/azure-only.js @TYCON-SA/harness-owners
 /scripts/ci/bench-against-base.js @TYCON-SA/harness-owners
 /scripts/ci/bench-copied-deps.js @TYCON-SA/harness-owners
 /scripts/ci/bench-for-change.js @TYCON-SA/harness-owners
@@ -124,7 +122,6 @@
 /scripts/hooks/dashboard-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/dependencies-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/engram-pre-commit.sh @TYCON-SA/harness-owners
-/scripts/hooks/failed-query-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/git-post-commit-global.sh @TYCON-SA/harness-owners
 /scripts/hooks/git-pre-commit-global.sh @TYCON-SA/harness-owners
 /scripts/hooks/git-pre-push-global.sh @TYCON-SA/harness-owners
@@ -156,7 +153,6 @@
 /scripts/instincts/instinct-dirs.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-draft.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-model.js @TYCON-SA/harness-owners
-/scripts/instincts/instinct-observer.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-upload.js @TYCON-SA/harness-owners
 /scripts/lib/agent-silence.js @TYCON-SA/harness-owners
 /scripts/lib/agents-loaded.js @TYCON-SA/harness-owners
@@ -170,6 +166,7 @@
 /scripts/lib/claude-retired.js @TYCON-SA/harness-owners
 /scripts/lib/claude-versions.js @TYCON-SA/harness-owners
 /scripts/lib/clean-git-env.js @TYCON-SA/harness-owners
+/scripts/lib/cli-options.js @TYCON-SA/harness-owners
 /scripts/lib/command-readers.js @TYCON-SA/harness-owners
 /scripts/lib/command-rules.json @TYCON-SA/harness-owners
 /scripts/lib/command-tokens.js @TYCON-SA/harness-owners
@@ -283,6 +280,7 @@
 /scripts/lib/sandbox-home.js @TYCON-SA/harness-owners
 /scripts/lib/script-output.js @TYCON-SA/harness-owners
 /scripts/lib/sensitive-paths.json @TYCON-SA/harness-owners
+/scripts/lib/session-cap-verdict.js @TYCON-SA/harness-owners
 /scripts/lib/session-model.js @TYCON-SA/harness-owners
 /scripts/lib/session-name.js @TYCON-SA/harness-owners
 /scripts/lib/session-peek.js @TYCON-SA/harness-owners
@@ -398,8 +396,6 @@
 /scripts/publishing/internal-history.json @TYCON-SA/harness-owners
 /scripts/publishing/names-ceiling.json @TYCON-SA/harness-owners
 /scripts/publishing/new-names.js @TYCON-SA/harness-owners
-/scripts/publishing/profile-equivalence.js @TYCON-SA/harness-owners
-/scripts/publishing/public-copy.js @TYCON-SA/harness-owners
 /scripts/publishing/public-name-exceptions.json @TYCON-SA/harness-owners
 /scripts/publishing/public-repos.json @TYCON-SA/harness-owners
 /scripts/publishing/replacements.json @TYCON-SA/harness-owners

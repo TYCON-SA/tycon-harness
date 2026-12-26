@@ -344,6 +344,27 @@ cp "$TMP/instalada.bak" "$INST_REL"
 
 # T67 · UpdateGuard_InstallerChanged_AsksForPassword (la versión nueva trae otro instalador)
 cp "$SETUP/install-guard.sh" "$TMP/instalador.antes"
+# T67c · el otro instalador se nombra aunque la versión ya no traiga un archivo de la lista de la copia de root
+QUITADO=scripts/production/node-official.json
+cp "$SRC/$QUITADO" "$TMP/quitado.bak"
+printf '\n# instalador sin %s\n' "$QUITADO" >> "$SRC/scripts/production/install-guard.sh"
+G rm -q "$QUITADO" >/dev/null; G add -A >/dev/null; G commit -q -m "instalador sin un archivo" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
+F1="$(foto "$SYS")"
+if ! upd && dice "otro install-guard.sh" && ! dice "NO en el manifiesto" && [ "$(foto "$SYS")" = "$F1" ]; then
+  ok "T67c · una versión con otro instalador y un archivo menos dice «otro instalador», no «archivo puesto a mano», y no toca nada"
+else no "T67c · con otro instalador y un archivo menos: $(salida)"; fi
+cp "$TMP/quitado.bak" "$SRC/$QUITADO"; cp "$TMP/instalador.antes" "$SRC/scripts/production/install-guard.sh"
+G add -A >/dev/null; G commit -q -m "vuelve el archivo" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
+# T67d · la otra mitad: una versión con otro update-guard.sh tampoco se instala sola
+cp "$SRC/scripts/production/update-guard.sh" "$TMP/guion.antes"
+printf '\n# guion nuevo %s\n' "$RANDOM" >> "$SRC/scripts/production/update-guard.sh"
+G add -A >/dev/null; G commit -q -m "guion nuevo" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
+F1="$(foto "$SYS")"
+if ! upd && dice "otro update-guard.sh" && [ "$(foto "$SYS")" = "$F1" ]; then
+  ok "T67d · una versión con otro update-guard.sh no se instala sola: dice «otro update-guard.sh» y no toca nada"
+else no "T67d · con otro update-guard.sh: $(salida)"; fi
+cp "$TMP/guion.antes" "$SRC/scripts/production/update-guard.sh"
+G add -A >/dev/null; G commit -q -m "vuelve el guion" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
 printf '\n# instalador nuevo %s\n' "$RANDOM" >> "$SRC/scripts/production/install-guard.sh"
 G add -A >/dev/null; G commit -q -m "instalador nuevo" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
 F1="$(foto "$SYS")"
@@ -568,8 +589,9 @@ exit \$rc
 EOF
 chmod +x "$SUDO29"
 # el freno instalado quedó viejo contra el publicado: el juicio del aviso de arranque se inyecta, porque en una máquina
-# con /opt/tycon el aviso lee la raíz real y no la falsa
-node -e 'require(process.argv[1]).run({ root: process.argv[2], home: process.argv[3], arnes: process.argv[4], env: {}, sudo: process.argv[5], logDir: process.argv[6], isStale: () => true })' \
+# con /opt/tycon el aviso lee la raíz real y no la falsa. La casa falsa hace de la de la cuenta (accountHome): con otra
+# casa, el gancho no lanza nada (guard-auto-update.test.js T22)
+node -e 'require(process.argv[1]).run({ root: process.argv[2], home: process.argv[3], accountHome: process.argv[3], arnes: process.argv[4], env: {}, sudo: process.argv[5], logDir: process.argv[6], isStale: () => true })' \
   "$GANCHO" "$SYS" "$CASA" "$ARNES" "$SUDO29" "$TMP/ga29" >/dev/null 2>&1
 # se espera el FIN de la actualización de fondo (el `exit=` que anota su registro al terminar), no que aparezca el freno
 # nuevo: el guion lo copia a mitad de camino y sigue escribiendo en la raíz falsa. Si la suite sigue antes, termina con la

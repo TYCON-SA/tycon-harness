@@ -99,11 +99,6 @@
    "why": "la ruta del repo en Azure DevOps de la que sale la mudanza oficial del origen del freno a GitHub (2026-10-16)"
   },
   {
-   "path": "scripts/publishing/export.js",
-   "kind": "functional",
-   "why": "las raíces que reconoce la traducción de rutas viejas (el nombre interno y su marcador <…>), y su comentario"
-  },
-  {
    "path": "scripts/publishing/spanish-names.js",
    "kind": "functional",
    "why": "documenta la raíz del arnés que la expresión de rutas viejas reconoce"
@@ -169,11 +164,6 @@
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
   },
   {
-   "path": "scripts/tests/clean-machine/scenarios/unified.sh",
-   "kind": "test",
-   "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
-  },
-  {
    "path": "scripts/tests/context-budget.test.sh",
    "kind": "test",
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
@@ -187,16 +177,6 @@
    "path": "scripts/tests/fixtures/harness-managed-pieces.json",
    "kind": "test",
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
-  },
-  {
-   "path": "scripts/tests/fixtures/product-pipeline/backend-azure-pipelines.yml",
-   "kind": "azure",
-   "why": "pipeline de producto de juguete: el checkout del repo del arnés en Azure DevOps"
-  },
-  {
-   "path": "scripts/tests/fixtures/product-pipeline/forms-azure-pipelines.yml",
-   "kind": "azure",
-   "why": "pipeline de producto de juguete: el checkout del repo del arnés en Azure DevOps"
   },
   {
    "path": "scripts/tests/fixtures/startup-lines.json",
@@ -314,11 +294,6 @@
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
   },
   {
-   "path": "scripts/tests/legacy-names-product-pipeline.test.sh",
-   "kind": "azure",
-   "why": "pipeline de producto de juguete: el checkout del repo del arnés en Azure DevOps"
-  },
-  {
    "path": "scripts/tests/legacy-names-production.test.sh",
    "kind": "test",
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
@@ -340,16 +315,6 @@
   },
   {
    "path": "scripts/tests/product-parity.test.sh",
-   "kind": "test",
-   "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
-  },
-  {
-   "path": "scripts/tests/profile-equivalence.test.sh",
-   "kind": "test",
-   "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
-  },
-  {
-   "path": "scripts/tests/public-copy.test.js",
    "kind": "test",
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
   },

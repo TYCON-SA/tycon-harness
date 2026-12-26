@@ -95,7 +95,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `runtime-waiver` | 2 · excepción | dev y mantenimiento | aceptar un criterio imposible de probar en vivo, o eximir la historia entera | `runtime-waiver`, `escape:dod_runtime_exempt` |
 | `manual-test` | 2 · excepción | dev y mantenimiento | marcar un criterio como probado a mano | `manual-test`, `escape:ALLOW_DOD_EVIDENCE_WRITE` |
 | `browser-test:no` | 2 · excepción | dev y mantenimiento | decir que no a la prueba con navegador (ya no se pide: la respuesta de la persona queda en la historia, sin firma) | `browser-test` |
-| `adversarial-skip` | 2 · excepción | dev y mantenimiento | saltear el pase adversarial | `adversarial-skip`, `escape:TYCON_NO_DEEP_REVIEW`, `escape:no-deep-review` |
+| `adversarial-skip` | 2 · excepción | dev y mantenimiento | saltear el pase adversarial | `adversarial-skip`, `escape:no-deep-review` |
 | `atdd-skip` | 2 · excepción | dev y mantenimiento | saltear «pruebas primero» en una ejecución | `atdd-skip` |
 | `review-skip` | 2 · excepción | dev y mantenimiento | contestar «skip» a la pregunta de si correr el pase adversarial sobre el código (sólo el dueño: su ventana, su click o su «aprobado») | `review-skip` |
 | `lost-run` | 2 · excepción | dev y mantenimiento | dar por perdida una ejecución y cerrarla (la firma la coordinadora designada por defecto) | `lost-run`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz` |
@@ -113,8 +113,6 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `designation-set` | 2 · excepción | dev y mantenimiento | nombrar a una sesión coordinadora de esta máquina, con un click en su pestaña | `designation-set` |
 | `designation-withdraw` | 2 · excepción | dev y mantenimiento | retirar a la coordinadora de esta máquina, con un click en su pestaña | `designation-withdraw` |
 | `control-change` | 3 · irreversible | sólo mantenimiento | cualquier cambio de control | `control-change` |
-| `escape:TYCON_SAFETY_OFF` | 3 · irreversible | dev y mantenimiento | apagar el freno de seguridad para un comando (retirada: ya no apaga nada) | ya nada la pide |
-| `escape:TYCON_PROD_LINT` | 3 · irreversible | dev y mantenimiento | apagar el control de consultas a producción (retirada: ya no apaga nada) | ya nada la pide |
 | `escape:TYCON_NEW_NAMES` | 3 · irreversible | sólo mantenimiento | apagar el control de nombres en lo que se publica | `escape:TYCON_NEW_NAMES` |
 | `emergency` | 3 · irreversible | dev y mantenimiento | la salida de emergencia: dejar pasar un comando que un freno para, con motivo y para ese comando solo | todavía no se pide |
 | `escape:merge-bypass` | 3 · irreversible | dev y mantenimiento | mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación | `escape:merge-bypass` |
@@ -127,10 +125,11 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 
 `emergency` todavía no tiene una firma de hoy que la pida: se da con `harness.js sign emergency --reason "<por qué>"
 --request <número>` (el número lo da el cartel del freno) o `--commit`, en la terminal de la persona
-(guides/safety-guard.md, «Saltear el freno»). `escape:TYCON_SAFETY_OFF` y `escape:TYCON_PROD_LINT` están marcadas
-retiradas: ya no apagan nada (el freno anota la variable y la deja sin efecto), ya nada las pide, y la salida de los dos
-frenos es la emergencia. Siguen en la tabla para que un perfil del equipo que las nombra en `approvals.owner_only` se
-siga leyendo entero; sacarlas del catálogo pide migrar ese perfil.
+(guides/safety-guard.md, «Saltear el freno»). `escape:TYCON_SAFETY_OFF`, `escape:TYCON_PROD_LINT` y
+`escape:TYCON_NO_DEEP_REVIEW` ya no están en las tablas: no apagaban nada (el freno anota la variable y la deja sin
+efecto) y nada las pedía. La salida de los dos frenos es la emergencia, y saltear el pase lo firma `adversarial-skip`.
+Quedan en la lista de firmas retiradas: un perfil del equipo que las nombra en `approvals.owner_only` se sigue leyendo,
+sin ellas y con un aviso.
 
 ### Lo que firma la coordinadora sin que el perfil lo diga
 
@@ -152,7 +151,8 @@ declara el agente, y la clasificación (`bajo`, `comun` o `alto`, con su motivo)
 coordinadora lo abre por delegación aunque sea de riesgo alto: producción, quién firma, el perfil, los frenos o el
 instalador (decisión 98 del dueño). No sale aviso por los canales: queda el renglón `ADHOC_NOTICE_LOGGED` en
 `adhoc.log`, con la regla y el archivo, que cuenta el parte diario, y la coordinadora se lo nombra al dueño en el chat.
-Sin el renglón escrito, no se abre. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
+Sin el renglón escrito, no se abre. Abierto así, la sesión escribe y guarda lo sensible que nombra su lista, con la misma
+medida y sin depender del modo suspendido; lo sensible que la lista no nombra sigue frenado. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
 main la firma el dueño. En duda (un repo que no se ubica, `team-repos.json` que no se lee, una lista que mezcla un
 producto, un riesgo que no se pudo medir), lo abre una persona. En un producto no cambia nada. De 6 a 8 archivos de
 programa también en el arnés lo abre una persona: el cupo delegado sigue siendo el del perfil. Una
@@ -194,11 +194,10 @@ guion la niegan antes del cuadro: a nombre de la coordinadora no le serviría a 
 comando exacto.
 
 Quedan sólo del dueño, aunque un perfil las liste: `control-change` y todo el nivel 3 (`escape:TYCON_NEW_NAMES`,
-`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:TYCON_PRIVATE_PR_PUBLISH`, `escape:origin-change`, `escape:global-git-config`, `owner-key`, y las retiradas `escape:TYCON_SAFETY_OFF` y
-`escape:TYCON_PROD_LINT`, que ya no apagan nada); `designation-set`,
+`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:TYCON_PRIVATE_PR_PUBLISH`, `escape:origin-change`, `escape:global-git-config`, `owner-key`); `designation-set`,
 `designation-confirm` y `designation-withdraw`; `adhoc-lane:datos`; `adhoc-lane:sobre-cupo` fuera de los repos del arnés (en
 ellos, ver «Pasar el tope» más abajo); `escape:DOD_BYPASS`; `adversarial-skip` (con
-`escape:TYCON_NO_DEEP_REVIEW` y `escape:no-deep-review`); `atdd-skip`; `escape:TYCON_TEST_GATE`; `escape:story-skill-bypass`;
+`escape:no-deep-review`); `atdd-skip`; `escape:TYCON_TEST_GATE`; `escape:story-skill-bypass`;
 `escape:dod_runtime_exempt`; `escape:advisors_exempt`; `runtime-waiver` (aceptar un criterio imposible de probar
 en vivo: tampoco sale como trámite).
 
@@ -228,8 +227,7 @@ Mientras la fecha no pasó (cuenta el día entero), en esos repos:
   decidir al vencer: los rojos de la CI que un freno salteado habría atajado y los minutos entre el último commit y el
   empuje, por sesión.
 
-Siguen siendo del dueño aun suspendido: la emergencia y las variables retiradas del freno de seguridad y del de
-producción, mergear salteando la CI, el pedido de alguien de afuera, cambiar origin o la configuración global de git, y
+Siguen siendo del dueño aun suspendido: la emergencia, mergear salteando la CI, el pedido de alguien de afuera, cambiar origin o la configuración global de git, y
 nombrar, confirmar o retirar a la coordinadora. Tampoco cambia lo que la CI pide con el cuadro del dueño (el cambio de
 control y las exenciones). El freno de producción y el de borrados y empujes forzados no cambian.
 
@@ -310,7 +308,7 @@ firmar, y en la columna tu situación:
   firmó igual, el comando lo dice.
 - **Todo se aprueba sin terminal salvo dos cosas**: la salida de emergencia y el `sudo` del freno de producción. Esas
   siguen en tu terminal porque no tienen vuelta atrás. Apagar el freno de seguridad o el control de producción ya no se
-  firma: sus dos variables están retiradas y ya no apagan nada, y la salida de los dos es la emergencia. Lo demás, la
+  firma: sus dos variables ya no apagan nada, y la salida de los dos es la emergencia. Lo demás, la
   terminal es opcional: la columna «Firmarla en la terminal» dice cómo, si la preferís.
 - **Los frenos no le dan la terminal a la sesión.** Lo que lee el agente al negarse una firma dice el cuadro, no el
   comando de tu terminal: un agente que no podía mostrar el cuadro te pasaba ese comando. Si la sesión es de fondo y el
@@ -456,7 +454,9 @@ Lo que tiene que cumplir esa aprobación:
   si la explicación cambia, tu click ya no vale. La firma con la lista de archivos y sin base (la que pide el banco de
   la base) los lee de los commits de la rama, desde donde salió de main, sin los que trajo al mezclar main. Y antes de
   darte el cuadro, el freno compara esa lista con la punta del pedido: si no coinciden, no hay cuadro, y la sesión pide
-  el comando de nuevo (T-976). Antes, el guion la negaba recién después de tu click. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
+  el comando de nuevo (T-976). Antes, el guion la negaba recién después de tu click. Esa misma firma cubre también los
+  archivos de control del pedido: cuando el banco la pide, `pending` da un solo comando y no dos, y la revisión la acepta
+  para los controles mientras cada archivo siga como lo firmaste (T-2190). Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
   qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». El cuadro
   muestra el estado final: de cada renglón, lo que dice el commit más nuevo que lo declara, en un renglón corto, sin
   nombres de archivo ni códigos de regla. Por eso la sesión reescribe la explicación ENTERA en cada vuelta (lo que el
@@ -503,9 +503,7 @@ Lo que tiene que cumplir esa aprobación:
 
 Lo que no acepta el click ni el «aprobado», y se firma en tu terminal:
 
-- la salida de emergencia (`emergency`);
-- apagar el freno de seguridad para un comando (`escape:TYCON_SAFETY_OFF`): retirada, ya no apaga nada aunque se firme;
-- apagar el control de consultas a producción (`escape:TYCON_PROD_LINT`): retirada, ya no apaga nada aunque se firme.
+- la salida de emergencia (`emergency`).
 
 La contraseña que pide reinstalar el freno de producción no es una aprobación: la escribís vos, con `sudo`.
 
@@ -699,12 +697,9 @@ vuelve a pedir la firma del dueño.
 | `designation-set` | nombrar a esta sesión coordinadora de la máquina | `marker.js designate-relay` | no, en la pestaña de esa sesión | `marker.js designate-relay --terminal` |
 | `designation-withdraw` | retirar a esta sesión de coordinadora de la máquina | `marker.js withdraw-relay` | no, en la pestaña de esa sesión | `marker.js withdraw-relay --terminal` |
 | `owner-key` | suspender al instante los controles del arnés en esta máquina (la llave del dueño) | `owner-decisions.js request owner-key -- on --until <AAAA-MM-DD> --repos <repo>` | no, en la pestaña de esa sesión | `owner-key.js on --until <AAAA-MM-DD> --repos <repo> --terminal` |
-| `escape:TYCON_SAFETY_OFF` | apagar el freno de seguridad para un comando (retirada: ya no apaga nada) | retirada: ya no apaga nada; la salida es la emergencia | no, sólo en tu terminal | `harness.js sign emergency --reason "<por qué>" --request <número>` |
-| `escape:TYCON_PROD_LINT` | apagar el control de consultas a producción para un comando (retirada: ya no apaga nada) | retirada: ya no apaga nada; la salida es la emergencia | no, sólo en tu terminal | `harness.js sign emergency --reason "<por qué>" --commit` |
 | `escape:TYCON_NEW_NAMES` | apagar el control de nombres nuevos en lo que se publica | `TYCON_NEW_NAMES=0 <comando>` | no, en la pestaña de esa sesión | `TYCON_NEW_NAMES=0 <comando>` |
 | `escape:TYCON_TEST_GATE` | saltear el portón de pruebas del commit | `TYCON_TEST_GATE=1 <comando>` | no, en la pestaña de esa sesión | `TYCON_TEST_GATE=1 <comando>` |
 | `escape:DOD_BYPASS` | saltear los controles del commit (queda anotado) | `DOD_BYPASS=1 <comando>` | no, en la pestaña de esa sesión | `DOD_BYPASS=1 <comando>` |
-| `escape:TYCON_NO_DEEP_REVIEW` | pedir que se saltee el pase adversarial (esta firma no lo saltea: eso lo firma adversarial-skip) | `TYCON_NO_DEEP_REVIEW=1 <comando>` | no, en la pestaña de esa sesión | `TYCON_NO_DEEP_REVIEW=1 <comando>` |
 | `escape:TYCON_STATUS_GATE` | cambiar a mano el estado de una story | `TYCON_STATUS_GATE=off <comando>` | no, en la pestaña de esa sesión | `TYCON_STATUS_GATE=off <comando>` |
 | `escape:TYCON_PRIVATE_PR_PUBLISH` | publicar un pull request del repo que entra sólo con el sí del dueño | `TYCON_PRIVATE_PR_PUBLISH=1 <comando>` | no, en la pestaña de esa sesión | `TYCON_PRIVATE_PR_PUBLISH=1 <comando>` |
 | `escape:TYCON_MUTATION_CHECK` | saltear el chequeo de mutantes de las pruebas | `TYCON_MUTATION_CHECK=off <comando>` | no, en la pestaña de esa sesión | `TYCON_MUTATION_CHECK=off <comando>` |
@@ -749,7 +744,7 @@ sin objeto: un perfil que ya delega `lost-run` no la delega sin pedirla por su i
 | `refresh-after-main` | `refresh-after-main` |
 | `adversarial-skip` | `adversarial-skip` |
 | `critical-waiver` | `critical-waiver` |
-| `escape-phrases` | `escape:TYCON_SAFETY_OFF`, `escape:TYCON_PROD_LINT`, `escape:TYCON_NEW_NAMES`, `escape:TYCON_TEST_GATE`, `escape:DOD_BYPASS`, `escape:TYCON_NO_DEEP_REVIEW`, `escape:TYCON_STATUS_GATE`, `escape:TYCON_MUTATION_CHECK`, `escape:TYCON_STORY_REVIEW`, `escape:story-skill-bypass`, `escape:set-autonomous`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz`, `escape:ALLOW_DOD_EVIDENCE_WRITE`, `escape:dod_runtime_exempt`, `escape:advisors_exempt`, `escape:no-deep-review`, `escape:cambiar-el-estado` |
+| `escape-phrases` | `escape:TYCON_NEW_NAMES`, `escape:TYCON_TEST_GATE`, `escape:DOD_BYPASS`, `escape:TYCON_STATUS_GATE`, `escape:TYCON_MUTATION_CHECK`, `escape:TYCON_STORY_REVIEW`, `escape:story-skill-bypass`, `escape:set-autonomous`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz`, `escape:ALLOW_DOD_EVIDENCE_WRITE`, `escape:dod_runtime_exempt`, `escape:advisors_exempt`, `escape:no-deep-review`, `escape:cambiar-el-estado` |
 | `plan-approval` | `plan-approval` |
 | `browser-test` | `browser-test` |
 | `runtime-waiver` | `runtime-waiver` |
@@ -1006,8 +1001,7 @@ un archivo de la lista, la evidencia de `.advisors/` y la memoria de `.engram/`.
 
 Lo que no se delega (ni lo abre «hecho y avisado» una pestaña sin permisos), y entonces lo abre una persona:
 
-- un motivo con un salto de línea (eso se niega siempre: la ventana muestra un renglón), vago («varios», «arreglos»,
-  «pendientes», «etc.») o con varios temas («;», «+», varias comas, o una coma y después una «y»);
+- un motivo con un salto de línea (eso se niega siempre: la ventana muestra un renglón);
 - un segundo camino rápido delegado sobre el mismo repo: hay uno por repo;
 - un camino rápido que toca una ruta de riesgo alto.
 

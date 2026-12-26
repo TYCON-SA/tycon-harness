@@ -19,13 +19,13 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const GUARD = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
 const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+const { crecimientoEstable } = require(path.join(__dirname, 'lib', 'growth-ratio.js'));
 
 // armados por partes: el control de publicación lee el texto entero
 const AZURE = (delante) => [delante, 'database', 'windows', 'net'].join('.');
@@ -377,35 +377,59 @@ test('T15 MensajeConDosPuntos_Pasa — un mensaje con un prefijo y dos puntos no
   ]);
 });
 
-// El tope mide que la lectura de un comando largo no se vuelva cuadrática. Con la máquina cargada (dos turnos pesados,
-// carga cerca de 10 o más), sólo arrancar node tarda varias veces más sin que nada esté roto: el tope crece con la carga
-// de un minuto por núcleo, hasta 4 veces (T-1243). Con la máquina holgada es el de siempre.
-function topeConCarga(ms) {
-  const nucleos = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
-  return Math.round(ms * Math.min(4, Math.max(1, os.loadavg()[0] / (nucleos || 1))));
-}
+// T9 vigila que la lectura de un comando largo no se vuelva cuadrática. Se mide cómo crece el tiempo, no cuánto tarda:
+// un tope fijo de reloj depende de la máquina, y el que crecía con la carga de un minuto no crecía nunca en Windows,
+// donde esa carga vale siempre 0 (la noche de Windows: 6,6 s contra un tope de 4). Es la medida de la prueba de las
+// comillas de este mismo freno: el procesador que gasta el proceso del freno con el comando entero contra el
+// que gasta con un cuarto, sin lo que cuesta arrancar. Con el largo por cuatro, lo que crece con el largo gasta unas 4
+// veces más y lo que crece con su cuadrado, unas 16; el tope queda en el medio.
+const CRECE_COMO_MUCHO = 8;
 
-test('T9 ComandoLargo_DecideATiempo — 30 KB armados para la lectura nueva deciden dentro del reloj del freno', (t) => {
+test('T9 ComandoLargo_CreceConElLargo — 30 KB armados para la lectura nueva se leen en una pasada', (t) => {
   const m = mundo(t);
-  const largo = (pieza, delante = '') => `dotnet run --x "${delante}${pieza.repeat(Math.floor(30000 / pieza.length))}"`;
+  // el reloj del freno, en procesador, y al salir anota cuánto usó: el freno corre en otro proceso, y el de la prueba no
+  // ve su procesador
+  const sonda = path.join(m.raiz, 'cpu-sonda.js');
+  fs.writeFileSync(sonda, 'const usado = () => { const u = process.cpuUsage(); return u.user + u.system; };\n'
+    + 'const inicio = Date.now(); Date.now = () => inicio + Math.round(usado() / 1000);\n'
+    + "process.on('exit', () => require('fs').writeSync(2, '\\ncpu-us=' + usado() + '\\n'));\n");
+  const LARGO = 30000;
+  const armar = (pieza, delante = '') => (n) => `dotnet run --x "${delante}${pieza.repeat(Math.floor(n / pieza.length))}"`;
   const casos = [
-    largo('$(a)=b;'),
-    largo('=b', '$a'),
-    largo('$a=', 'user=x;'),
-    largo('$(${X:-$('),
-    largo('Ser$(echo ${Y}`v`)'),
-    largo('${A}=$B;'),
-    largo('$($('),
-    `dotnet run --x "${'${'.repeat(5000)}${"'".repeat(20000)}"`,
+    armar('$(a)=b;'),
+    armar('=b', '$a'),
+    armar('$a=', 'user=x;'),
+    armar('$(${X:-$('),
+    armar('Ser$(echo ${Y}`v`)'),
+    armar('${A}=$B;'),
+    armar('$($('),
+    // un tercio de `${` sin cerrar y dos tercios de comillas simples
+    (n) => `dotnet run --x "${'${'.repeat(Math.floor(n / 6))}${"'".repeat(Math.floor((n * 2) / 3))}"`,
   ];
   for (const [cual, guard] of frenos(m)) {
-    for (const cmd of casos) {
-      const t0 = Date.now();
-      const r = decide(m, cmd, guard);
-      const ms = Date.now() - t0;
-      assert.ok(r.status === 0 || r.status === 2, `con ${cual}, no decidió (${r.status}) en ${cmd.slice(0, 60)}…\n${primeras(r.err)}`);
-      const tope = topeConCarga(4000);
-      assert.ok(ms < tope, `con ${cual}, tardó ${ms} ms (tope ${tope} ms) en ${cmd.slice(0, 60)}…`);
+    // cada medición es un juicio entero: decidió (pasa o frena), y no porque se le acabó el reloj
+    const medir = (command) => {
+      const ev = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: m.raiz, session_id: 'sustitucion' });
+      // `--under-watch`: el juicio directo, sin el proceso que lo vigila con el reloj de pared. NODE_V8_COVERAGE vacía:
+      // se mide el freno, no el medidor de cobertura de la puerta completa
+      const r = spawnSync(process.execPath, ['-r', sonda, guard, '--under-watch'],
+        { input: ev, env: { ...m.env, TYCON_PROD_SESSION_SINCE: '0', NODE_V8_COVERAGE: '' }, encoding: 'utf8', timeout: 10 * 60 * 1000 });
+      const err = r.stderr || '';
+      const cpu = /\ncpu-us=(\d+)\n/.exec(err);
+      assert.ok(cpu, `con ${cual}, el freno no anotó su tiempo de procesador (${r.signal || r.status}): ${primeras(err)}`);
+      const ms = Number(cpu[1]) / 1000;
+      assert.doesNotMatch(err, /sin tiempo/, `con ${cual}, se le acabó el reloj calculando (${Math.round(ms)} ms de procesador) en ${command.slice(0, 60)}…`);
+      assert.ok(r.status === 0 || r.status === 2, `con ${cual}, no decidió (${r.status}) en ${command.slice(0, 60)}…\n${primeras(err)}`);
+      return ms;
+    };
+    for (const caso of casos) {
+      // el piso de 50 ms en el cuarto: en Windows el procesador avanza de a ~15 ms (scripts/tests/lib/growth-ratio.js).
+      // Una vuelta de entrada: son dieciséis casos con dos frenos, y en Windows cada proceso tarda en arrancar; si la
+      // cuenta pasa el tope, se suman vueltas (hasta seis) antes de darla por mala
+      const r = crecimientoEstable({ medir, arranque: caso(0), chico: caso(LARGO / 4), grande: caso(LARGO), tope: CRECE_COMO_MUCHO, piso: 50, vueltas: 1, deMas: 6 });
+      t.diagnostic(`con ${cual}, ${caso(LARGO).slice(0, 40)}…: ${Math.round(r.grande)} ms de procesador sin arrancar (un cuarto: ${Math.round(r.chico)}; arrancar: ${Math.round(r.arranque)}; ${r.vueltas} vueltas), ${r.veces.toFixed(1)} veces el de un cuarto`);
+      assert.ok(r.veces < CRECE_COMO_MUCHO,
+        `con ${cual}, con el largo por cuatro tardó ${r.veces.toFixed(1)} veces más (${Math.round(r.chico)} → ${Math.round(r.grande)} ms de procesador) en ${caso(LARGO).slice(0, 60)}…: crece con el cuadrado del largo`);
     }
   }
 });
@@ -429,4 +453,72 @@ test('T8 LaFamilia_Frena — anidadas, con blancos, pegadas a comillas, de proce
     `${EF}$(${PRINTF} 'Server=%s' ${PROD})`,
     `${EF}\`${ECO} Server=${PROD}\``,
   ]);
+});
+
+// El índice que arma el freno instalado, sin la variable de la raíz de repos: la raíz sale de `paths.repos` del archivo
+// de la máquina o, con la configuración rota, de las sesiones.
+function indiceInstalado(guard, m, env) {
+  const limpio = { ...m.env, ...env };
+  delete limpio.TYCON_REPOS_ROOT;
+  const indice = path.join(path.dirname(guard), '..', 'production', 'production-index.js');
+  const r = spawnSync(process.execPath, [indice, '--json'], { env: limpio, encoding: 'utf8', timeout: 20000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const i = JSON.parse(r.stdout);
+  return { ambientes: Object.fromEntries(Object.entries(i.hosts).map(([h, v]) => [h, v.ambiente])), errores: i.errores.length };
+}
+
+// T21 ConfiguracionRota_IndiceSinLaRaizDeLaMaquina
+// 🔴 Falla con: un lector de `paths.repos` que no nota que otra parte de la configuración está rota. La raíz de la máquina
+//    reemplaza a la de las sesiones: el índice pierde los servidores de sus repos, o les cree a los catálogos de la otra.
+test('T21 ConfiguracionRota_IndiceSinLaRaizDeLaMaquina — rota en cualquier parte, el índice conoce los servidores de las sesiones y lo dice', (t) => {
+  const m = mundo(t);
+  const home = m.env.HOME;
+  // en `opt/tycon`, como en la máquina: la carpeta que contiene a la del freno no cuenta como carpeta de repos
+  const guard = comoInstalado(path.join(m.raiz, 'opt', 'tycon'));
+  const sesion = path.join(home, '.claude', 'projects', '-casa-backend-acme');
+  fs.mkdirSync(sesion, { recursive: true });
+  fs.writeFileSync(path.join(sesion, 'x.jsonl'), `${JSON.stringify({ type: 'user', cwd: path.join(m.raiz, 'repos', 'backend-acme') })}\n`);
+  // la raíz de la máquina es otra carpeta, y su único catálogo declara de no producción el servidor de producción
+  const otra = path.join(m.raiz, 'otra');
+  fs.mkdirSync(path.join(otra, 'repo', '.git'), { recursive: true });
+  fs.mkdirSync(path.join(otra, 'repo', '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(otra, 'repo', '.tycon', 'production.json'), JSON.stringify({ servers: [{ host: PROD, environment: 'non-production' }] }));
+  const perfil = (nombre, texto) => { const f = path.join(m.raiz, nombre); fs.writeFileSync(f, texto); return { TYCON_PROFILE: f }; };
+  const conConfig = (config, env = {}) => {
+    fs.writeFileSync(path.join(home, '.claude', 'tycon.json'), typeof config === 'string' ? config : JSON.stringify(config));
+    return indiceInstalado(guard, m, env);
+  };
+  const paths = { repos: otra };
+
+  const sanas = {
+    'sólo paths.repos': [{ paths }],
+    'con un comentario y el nombre de antes al lado': [{ __doc: 'x', paths, rutas: { repos: '/no-existe' } }],
+    'una lista de carpetas': [{ paths: { repos: [otra, path.join(m.raiz, 'nada')] } }],
+    'un perfil válido por variable': [{ paths }, perfil('sano.json', '{"response":{"style":"neutral"}}')],
+    'una variable válida': [{ paths }, { TYCON_ENGRAM: '1' }],
+  };
+  for (const [caso, args] of Object.entries(sanas)) {
+    assert.deepStrictEqual(conConfig(...args), { ambientes: { [PROD]: 'no-produccion' }, errores: 0 }, `sana (${caso}): vale la raíz de la máquina`);
+  }
+
+  const rotas = {
+    'no es JSON': ['{ roto'],
+    'sólo el nombre de antes de la sección': [{ rutas: paths }],
+    'una sección desconocida': [{ paths, inventada: {} }],
+    'un guion bajo solo no es un comentario': [{ paths, _nota: 'x' }],
+    'una clave desconocida en otra sección': [{ paths, coordination: { inventada: 1 } }],
+    'un valor de otro tipo en otra sección': [{ paths, integrations: { engram: 'si' } }],
+    'otra sección que no es un objeto': [{ paths, office: 3 }],
+    'otra clave de paths': [{ paths: { repos: otra, tree: 'relativa' } }],
+    'una lista vacía': [{ paths: { repos: [] } }],
+    'una lista con un texto en blanco': [{ paths: { repos: [otra, '  '] } }],
+    'un perfil que no es JSON': [{ paths }, perfil('roto.json', '{ roto')],
+    'un perfil con una clave desconocida': [{ paths }, perfil('ajeno.json', '{"response":{"inventada":1}}')],
+    'un perfil que no existe': [{ paths }, { TYCON_PROFILE: path.join(m.raiz, 'no-esta.json') }],
+    'una variable de sí o no con otro valor': [{ paths }, { TYCON_ENGRAM: 'quizas' }],
+    'una variable de opciones con otro valor': [{ paths }, { TYCON_UPDATE_CHANNEL: 'nocturno' }],
+  };
+  const cambiaron = Object.entries(rotas).map(([caso, args]) => [caso, conConfig(...args)])
+    .filter(([, r]) => r.errores !== 1 || r.ambientes[PROD] !== 'produccion' || r.ambientes[STAGING] !== 'no-produccion' || Object.keys(r.ambientes).length !== 2);
+  assert.deepStrictEqual(cambiaron, [], 'con la configuración rota valen los servidores de las sesiones, con el error a la vista');
 });
