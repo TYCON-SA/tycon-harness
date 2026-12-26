@@ -186,6 +186,8 @@ function anotarSegundoIntento(casa, datos) {
   try {
     fs.appendFileSync(path.join(stateDir(casa), 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'windows-process-read', ...datos })}\n`);
   } catch (_) { /* sin registro, la lectura vale igual: anotar es para verlo después */ }
+  // medición de una vez (rama -medir): el segundo intento, a la vista en el informe de carpetas que deja la suite
+  try { fs.mkdirSync(path.join(os.tmpdir(), `segundo-intento-${datos.status}-${datos.firstMs}ms-${datos.secondMs}ms-${process.pid}`), { recursive: true }); } catch (_) { /* medición */ }
 }
 
 /**
