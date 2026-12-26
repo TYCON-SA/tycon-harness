@@ -101,6 +101,12 @@ const COVERAGE_JOBS = ['coverage-xml', 'coverage-main'];
 
 // ── lo copiado: lo que juzga, lo que etiqueta y lo que publica ───────────────────────────────────────────────────────
 /**
+ * Los dos guiones que los pasos copiados sacan de la BASE: el que hereda un verde y el que juzga la calidad. Van cada uno en
+ * su texto, con la ruta sola: así run-base-controls.sh los cuenta como código de este control y siguen en CODEOWNERS.
+ */
+const FAST_PATH = 'integrations/github/scripts/ci-fast-path.js';
+const QUALITY_GATE = 'integrations/github/scripts/pr-quality-gate.js';
+/**
  * El paso que decide si se hereda el verde de la punta anterior (T-737), con el guion de la BASE: el del pedido podría
  * decir que sí. `@JOB` es el nombre de la parte y `@MORE`, lo que su `if:` suma. Qué parte hereda lo decide ese guion.
  */
@@ -115,8 +121,8 @@ const INHERIT_STEP = [
   '          BASE_REF: ${{ github.base_ref }}',
   '        run: |',
   '          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }',
-  '          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }',
-  '          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }',
+  '          git cat-file -e "${BASE}:' + FAST_PATH + '" || { echo "corre entera: la base no trae ' + FAST_PATH + '"; exit 0; }',
+  '          git show "${BASE}:' + FAST_PATH + '" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }',
   '          DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?',
   '          MOSTRAR="${DECISION:-corre entera, el guion no contestó}"',
   '          echo "${MOSTRAR//[#:]/ }"',
@@ -173,8 +179,8 @@ const VERDICT_JOB = [
   '          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi',
   '          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ] && [ "${GITHUB_EVENT_NAME}" != "merge_group" ]; then echo "fuera de un pedido y de la cola no hay nada que mirar"; exit 0; fi',
   '          BASE="$(git rev-parse --verify "${BASE_SHA:-origin/${BASE_REF}}^{commit}")" || { echo "::error::no pude correr: no encuentro la base"; exit 1; }',
-  '          git cat-file -e "${BASE}:integrations/github/scripts/pr-quality-gate.js" || { echo "::notice::la base todavía no trae integrations/github/scripts/pr-quality-gate.js: la calidad de este pedido no se exige"; exit 0; }',
-  '          git show "${BASE}:integrations/github/scripts/pr-quality-gate.js" > "${RUNNER_TEMP}/pr-quality-gate.js" || exit 1',
+  '          git cat-file -e "${BASE}:' + QUALITY_GATE + '" || { echo "::notice::la base todavía no trae ' + QUALITY_GATE + ': la calidad de este pedido no se exige"; exit 0; }',
+  '          git show "${BASE}:' + QUALITY_GATE + '" > "${RUNNER_TEMP}/pr-quality-gate.js" || exit 1',
   '          cd "${RUNNER_TEMP}" && node pr-quality-gate.js',
   '      - name: Todos los jobs terminaron bien',
   '        env:',
