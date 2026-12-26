@@ -189,7 +189,8 @@ invocar la tool `Workflow`:
 
 🔴 **El resultado se guarda en `<RUN_DIR>/step-05b-adversarial.json` en las dos rutas**: bajo Codex lo
 escribe `workflow-lite.js --out`; con la herramienta Workflow, el orquestador guarda el JSON que devolvió la herramienta
-en otro archivo, tal cual, y lo escribe ahí ANTES de procesarlo con
+en otro archivo de su carpeta temporal, tal cual y con la herramienta de editar (Write), y lo escribe ahí ANTES de
+procesarlo con
 `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js comprobar <ese archivo> --out <RUN_DIR>/step-05b-adversarial.json`,
 no con Write: el guion no ve el disco, y una lente que corrió algo y dijo «sin medir» le sale sin medir; `comprobar` la
 sube, y así lo que dice el archivo (`medido`) es lo mismo que dirá el cierre. Es el archivo que se anota con `mark-adversarial-result --result`: trae el texto de

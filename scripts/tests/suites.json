@@ -2810,6 +2810,11 @@
     },
     {
       "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/console-write-advice.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/marker-archive-rescue.test.js",
       "requiere": []
     },
@@ -3548,6 +3553,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/update-guard.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "la actualización del freno de producción: el candado del sistema (un corte con KILL lo suelta, también con un hijo de fondo vivo), la lista de lo que se estaba instalando, la falla repetida después de un éxito y el paso desde el instalador de hoy. Raíz falsa y GitHub de juguete, como update-guard.test.sh.",
+      "raiz": "arnes",
+      "ruta": "tests/guard-update-fixes.test.sh",
       "requiere": []
     },
     {

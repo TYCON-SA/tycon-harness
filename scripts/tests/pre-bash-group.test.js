@@ -502,6 +502,74 @@ test('T15 PreBash_Upgrade_NoDuplicates_Rollback @story-10.27 @ac-15', (t) => {
   assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), conGrupo, 'una versión que trae el grupo lo deja');
 });
 
+// La vuelta atrás a una versión que registra un gancho con un filtro más angosto (un pedido le sumó una herramienta): el
+// aplicador de esa versión no lo angosta, y el gancho quedaba registrado con los dos filtros, corriendo dos veces.
+// 🔴 Falla con: no tocar nada (el gancho queda dos veces), o tocar ganchos de la persona, filtros que no son más amplios, o
+//    la configuración cuando la lista de destino no se puede leer.
+test('T15 Rollback_NarrowsWidenedMatcher_OnlyHarnessHooks', (t) => {
+  const RB = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'rollback.js'));
+  const C = casa(t);
+  const target = path.join(C.base, 'destino');
+  fs.mkdirSync(path.join(target, 'scripts', 'setup'), { recursive: true });
+  fs.mkdirSync(path.join(target, 'scripts', 'hooks'), { recursive: true });
+  const NARROW = 'AskUserQuestion|SendMessage';
+  fs.writeFileSync(path.join(target, 'scripts', 'setup', 'hooks-list.json'), JSON.stringify({ hooks: [
+    { event: 'PreToolUse', matcher: NARROW, spec: '@tcg:background-question-guard.js' },
+    { event: 'PreToolUse', matcher: 'Edit|Write', spec: '@tcg:background-question-guard.js' },
+  ] }));
+  for (const f of ['background-question-guard.js', 'otro.js']) fs.writeFileSync(path.join(target, 'scripts', 'hooks', f), '');
+  const ownDir = path.join(C.base, 'mios', 'scripts', 'hooks');
+  fs.mkdirSync(ownDir, { recursive: true });
+  fs.writeFileSync(path.join(ownDir, 'background-question-guard.js'), '');
+  const guard = `node "${path.join(target, 'scripts', 'hooks', 'background-question-guard.js')}"`;
+  const personal = `node "${path.join(ownDir, 'background-question-guard.js')}"`;
+  const notInList = `node "${path.join(target, 'scripts', 'hooks', 'otro.js')}"`;
+  const WIDE = 'AskUserQuestion|mcp__ccd_turn__wrap_up|SendMessage';
+  const settingsBefore = { hooks: { PreToolUse: [
+    { matcher: WIDE, hooks: [{ type: 'command', command: guard }, { type: 'command', command: personal }, { type: 'command', command: notInList }] },
+    { matcher: 'Edit|Write|MultiEdit', hooks: [{ type: 'command', command: guard }] },
+    { matcher: 'Bash', hooks: [{ type: 'command', command: guard }] },
+  ] } };
+  fs.writeFileSync(C.settings, JSON.stringify(settingsBefore));
+  const said = [];
+  RB.narrowWidenedMatchers(C.home, target, (l) => said.push(l));
+  const after = leer(C).hooks.PreToolUse;
+  assert.deepStrictEqual(after, [
+    { matcher: WIDE, hooks: [{ type: 'command', command: personal }, { type: 'command', command: notInList }] },
+    { matcher: NARROW, hooks: [{ type: 'command', command: guard }] },
+    { matcher: 'Edit|Write', hooks: [{ type: 'command', command: guard }] },
+    { matcher: 'Bash', hooks: [{ type: 'command', command: guard }] },
+  ], 'el gancho del arnés pasa, tal cual, al filtro de destino, en el lugar del de hoy; el de la persona (otra carpeta), uno '
+    + 'que la lista de destino no nombra y un filtro que no contiene entero el de destino quedan');
+  // sin el aplicador de destino el freno sigue registrado: se movió, no se sacó. Si ya hay un renglón con ese filtro, va ahí
+  fs.writeFileSync(C.settings, JSON.stringify({ hooks: { PreToolUse: [
+    { matcher: WIDE, hooks: [{ type: 'command', command: guard }] },
+    { matcher: 'SendMessage|AskUserQuestion', hooks: [{ type: 'command', command: 'echo "otro"' }] },
+  ] } }));
+  RB.narrowWidenedMatchers(C.home, target, () => {});
+  assert.deepStrictEqual(leer(C).hooks.PreToolUse, [{ matcher: 'SendMessage|AskUserQuestion', hooks: [{ type: 'command', command: 'echo "otro"' }, { type: 'command', command: guard }] }]);
+  assert.match(said.join('\n'), /background-question-guard\.js/);
+  // un filtro de hoy que contiene dos de destino del mismo guion: el gancho va a los dos, cada herramienta con su freno
+  fs.writeFileSync(C.settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'AskUserQuestion|SendMessage|Edit|Write', hooks: [{ type: 'command', command: guard }] }] } }));
+  RB.narrowWidenedMatchers(C.home, target, () => {});
+  const both = leer(C).hooks.PreToolUse;
+  assert.deepStrictEqual(both.map((e) => e.matcher).sort(), ['Edit|Write', NARROW].sort(), JSON.stringify(both));
+  for (const e of both) assert.deepStrictEqual(e.hooks, [{ type: 'command', command: guard }], e.matcher);
+  // con el filtro que el destino ya usa, nada cambia
+  fs.writeFileSync(C.settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'SendMessage|AskUserQuestion', hooks: [{ type: 'command', command: guard }] }] } }));
+  const same = fs.readFileSync(C.settings, 'utf8');
+  RB.narrowWidenedMatchers(C.home, target, () => {});
+  assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), same, 'el mismo filtro, en otro orden: queda');
+  // sin poder leer la lista de destino, la configuración queda como estaba
+  fs.writeFileSync(C.settings, JSON.stringify(settingsBefore));
+  const before = fs.readFileSync(C.settings, 'utf8');
+  fs.writeFileSync(path.join(target, 'scripts', 'setup', 'hooks-list.json'), '{ rota');
+  RB.narrowWidenedMatchers(C.home, target, () => {});
+  assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), before, 'lista ilegible: no cambia nada');
+  RB.narrowWidenedMatchers(C.home, path.join(C.base, 'no-existe'), () => {});
+  assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), before, 'sin árbol de destino: no cambia nada');
+});
+
 // La vuelta atrás de una versión bajada (release.js) a una versión sin pre-bash.js: si la entrada única queda, cada
 // comando de consola llama a un archivo que no está, y la salud de la vuelta sale roja. En Windows el aplicador de antes
 // no la reconoce y la deja; acá el aplicador es de juguete y no toca nada, así que la entrada sólo se va si la saca la vuelta.

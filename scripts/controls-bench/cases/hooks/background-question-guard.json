@@ -5,7 +5,7 @@
       "hook": "background-question-guard.js (las preguntas de una sesión que abrió la coordinadora)",
       "script": "${TCG}/scripts/hooks/background-question-guard.js",
       "event": "PreToolUse",
-      "matcher": "AskUserQuestion|mcp__spokenly__ask_user_dictation|SendMessage",
+      "matcher": "AskUserQuestion|mcp__spokenly__ask_user_dictation|mcp__ccd_turn__wrap_up|SendMessage",
       "cases": [
         {
           "id": "sin-coordinadora-deja-preguntar",

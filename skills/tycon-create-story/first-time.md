@@ -45,7 +45,8 @@ Si pide cambios, ajustá y volvé a mostrar.
 
 ## 4. Escribir la historia
 
-Con el «sí», escribí las respuestas en un JSON en tu carpeta temporal (no en el repo) y corré:
+Con el «sí», escribí las respuestas en un JSON en tu carpeta temporal (no en el repo), con la herramienta de editar
+(Write; en Codex, apply_patch), y corré:
 
 ```bash
 node <esta skill>/scripts/story-without-bmad.js write --repo <repo> --answers <archivo.json>

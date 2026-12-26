@@ -2255,7 +2255,7 @@ publicar(blob('otro lector\n')); mira('instalado igual a lo que dejó el instala
 mira('instalado distinto de reviewed y de lo dejado', 'alterada', new Map([[b.repo, blob('lo que dejó\n')]]));
 publicar(blob('lector instalado\n'), false); mira('sources.json sin built', 'sin-publicado', new Map());
 fs.rmSync(fuentes); mira('sin sources.json', 'sin-publicado', new Map());
-// cada pieza armada, tal como la arma el aviso, se juzga contra SU reviewed, no contra el del lector: las cinco al día
+// cada pieza armada, tal como la arma el aviso, se juzga contra SU reviewed, no contra el del lector: las cuatro al día
 const opt = path.join(lab, 'opt');
 const armadas = m.bibliotecasEn(opt).filter((p) => p.built);
 fs.writeFileSync(fuentes, JSON.stringify({ files: armadas.map((p) => ({ copy: p.opt, source: p.repo, reviewed: blob(`pieza ${p.opt}\n`), built: true })) }));
@@ -2264,7 +2264,7 @@ for (const p of armadas) {
   const e = m.estadoDelLectorArmado(p.instalado, p, { bajada, dejado: new Map() });
   if (e !== 'al-dia') errores.push(`${p.opt} igual a su reviewed: «${e}», esperaba «al-dia»`);
 }
-if (armadas.length < 5) errores.push(`el aviso arma ${armadas.length} piezas armadas, esperaba 5`);
+if (armadas.length < 4) errores.push(`el aviso arma ${armadas.length} piezas armadas, esperaba 4`);
 // una pieza armada sin su ruta en /opt no se juzga contra el reviewed de otra: no se pudo comparar
 const sinRuta = { ...armadas.find((p) => p.opt === 'lib/guard-record.js') }; delete sinRuta.opt;
 const eSinRuta = m.estadoDelLectorArmado(sinRuta.instalado, sinRuta, { bajada, dejado: new Map() });
