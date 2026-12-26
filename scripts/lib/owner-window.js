@@ -3046,7 +3046,7 @@ function cuadroSinEfectos(opciones = {}) {
     sinEfectos = null;
   }
   if (intentos.length) return no(`el freno escribiría antes del cuadro (${intentos[0]})`);
-  if (error) return no(`no pude consultar al freno (${una(error && error.message, 200)})`, true);
+  if (error) return no(`no pude consultar al freno (${una(error.message, 200)})`, true);
   if (!visto || visto.respuesta !== r || visto.deFondo || r.decision !== 'deny' || !r.cuadro || r.cuadro.error || !/mostrale AskUserQuestion/.test(String(r.texto || ''))) {
     return no('el freno no lo negaría con el cuadro en esta pestaña');
   }
