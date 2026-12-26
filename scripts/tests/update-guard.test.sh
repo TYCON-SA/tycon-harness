@@ -515,7 +515,8 @@ freno_que good; auto || no "T24 · la versión buena no se instaló: $(salida)"
 buena="$(ultimo to_version)"
 API_BIEN="$API"; API="http://127.0.0.1:9"; freno_que good; auto; API="$API_BIEN"
 leida="$(node -e 'const a = require(process.argv[1]).avisos({ raiz: process.argv[2], arnes: process.argv[3] }); process.stdout.write(a.join("\n"))' "$AVISO" "$SYS" "$ARNES" 2>&1)"
-if [ -n "$buena" ] && printf '%s' "$leida" | grep -F "$buena" >/dev/null && printf '%s' "$leida" | grep "falló" >/dev/null && ! printf '%s' "$leida" | grep -F "se actualizó solo a $(ultimo attempted_version)" >/dev/null; then
+# sin red es una falla pasajera: el aviso dice que no se instaló y que se reintenta sola (guard-auto-update.js pasajera)
+if [ -n "$buena" ] && printf '%s' "$leida" | grep -F "$buena" >/dev/null && printf '%s' "$leida" | grep -E "falló|no se instaló porque no hubo red" >/dev/null && ! printf '%s' "$leida" | grep -F "se actualizó solo a $(ultimo attempted_version)" >/dev/null; then
   ok "T24 · el aviso no toma la falla por una actualización: nombra la que sigue andando ($buena) y la que falló"
 else no "T24 · el aviso dice «${leida}»"; fi
 

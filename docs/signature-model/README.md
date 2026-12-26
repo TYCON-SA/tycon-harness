@@ -431,7 +431,7 @@ para ver que el chequeo la caza.
 |---|---|---|
 | `AlwaysGuard`: ninguna pieza del freno falta, en ningún momento | se cumple | **no**, si la pieza se borra antes de escribirla |
 | `NoMixed`: nunca hay piezas de dos versiones a la vez | **no**, a propósito | — |
-| `HealsOrTold`: lo que quedó a medias o viejo termina al día, o el aviso de arranque dice que hace falta algo | se cumple, con un corte, una falla de red, otro instalador y una vuelta atrás | **no**, con un aviso que calla la falla y las 24 h |
+| `HealsOrTold`: lo que quedó a medias o viejo termina al día, o el aviso de arranque dice que hace falta algo | se cumple, con un corte, una falla de red, otro instalador y una vuelta atrás | **no**, con un aviso que calla la falla y las 24 h; **no**, sin tope de reintentos de una falla pasajera (`RetryCap`); **no**, con un aviso que sigue diciendo «se reintenta sola» pasado el tope (`QuietTransient`) |
 | `OneUpdater`: nunca hay dos actualizaciones copiando o instalando a la vez, sola o con contraseña | se cumple, también después de un corte | **no**, sin el candado |
 | `OnlyPublished`: en `/opt` sólo entra contenido de una versión publicada | se cumple, aunque el asistente edite la carpeta bajada en cualquier momento | **no**, si se verifica la carpeta del usuario y se copia después |
 | `NoRegress`: volver atrás el arnés no hace retroceder el freno | se cumple | **no**, sin «la punta» ni «sólo hacia adelante» |
@@ -450,6 +450,12 @@ para ver que el chequeo la caza.
   sólo con su proceso vivo, de este arranque de la máquina y de menos de una hora (`guard-update-notice.js:134-142`).
 - **Lo que pide contraseña** (otro instalador, una falla de la verificación o del ensayo) queda anotado una vez por
   versión desde la última actualización buena, y el aviso lo dice. El gancho no lo reintenta hasta que llega otra versión.
+- **La falla pasajera del servidor de versiones** (el tope de consultas, la red, un 5xx o 429) no pide nada: el gancho reconoce su
+  motivo (`guard-auto-update.js` `pasajera`, con los textos sacados del instalador en su prueba) y la relanza a la hora
+  que dio el servidor, o 30 min después de la falla o del último relanzamiento, hasta 3 veces por versión. Mientras tanto el aviso dice
+  «se reintenta sola». Pasado el tope es una falla de verdad. El modelo lo tiene con `transient`, `tries` y `Retries`
+  = 1, sin la espera (el reintento es un paso con fairness). Vive en el gancho y no en el instalador: cambiar el
+  instalador pediría la contraseña en cada Mac.
 - **La vuelta atrás:** la versión bajada vieja no pasa «la punta» (`:794-822`), que alcanza sola. «Sólo hacia adelante»
   (`:823-832`) sola no alcanza: mira la versión instalada, que después de un corte queda atrás de las piezas. La falla
   puesta a propósito saca las dos.
