@@ -84,8 +84,8 @@ el nombre en inglés. Lo que todavía reconoce un nombre de antes es esto:
 | Qué | Hasta cuándo |
 |---|---|
 | El perfil del equipo, `perfil-equipo.json` | sin fecha (arriba) |
-| Las pocas piezas que todavía leen `scripts/lib/legacy-names.js` | hasta que esa biblioteca se borre |
-| Las rutas viejas que quedaron en la configuración de una máquina (`settings.json`, permisos, Codex, `~/.git-hooks`, el LaunchAgent del examen) | el instalador las reescribe al actualizar, comparando la ruta **completa** |
+| Dos secciones de la configuración (`rutas`, `integraciones`) | sin fecha: se leen igual que `paths` e `integrations` |
+| La carpeta anterior del arnés, escrita en la configuración de una máquina (`settings.json`, permisos, Codex, `~/.git-hooks`, los LaunchAgents) | sin fecha: `scripts/lib/legacy-names.js` la cambia por la de hoy al mudar el arnés, comparando la ruta **completa** |
 
 Una guía privada protegida por su nombre de archivo (una exclusión fija o un «afuera» de la lista blanca) se mueve
 **con su glob**: si no, se publica por su ruta nueva.

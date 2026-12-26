@@ -23,7 +23,7 @@
 // compartida (también de un comentario) da rojo hasta mover `reviewed` con `refresh`, que no escribe ningún archivo.
 // Una pieza armada no admite espera (`keep`): con la compartida distinta de `reviewed` no hay ninguna versión
 // instalable, porque la máquina instala desde una versión bajada, sin la historia de git de donde sacar una vieja. Su
-// texto cuenta como el de una copia para saber qué usa el freno de las otras (el lector carga legacy-names.js).
+// texto cuenta como el de una copia para saber qué usa el freno de las otras.
 //
 // Uso:
 //   node scripts/production/guard-libs-check.js [--repo <dir>] [--all] [--json]   mira (0 bien · 1 hay que decidir · 2 no pude)

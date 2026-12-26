@@ -85,8 +85,8 @@ is the one to use. What still recognizes an earlier name is this:
 | What | Until when |
 |---|---|
 | The team profile, `perfil-equipo.json` | no date (above) |
-| The few pieces that still read `scripts/lib/legacy-names.js` | until that library is deleted |
-| The old paths left in a machine's configuration (`settings.json`, permissions, Codex, `~/.git-hooks`, the exam's LaunchAgent) | the installer rewrites them when updating, comparing the **complete** path |
+| Two configuration sections (`rutas`, `integraciones`) | no date: they are read the same as `paths` and `integrations` |
+| The harness's earlier folder, written in a machine's configuration (`settings.json`, permissions, Codex, `~/.git-hooks`, the LaunchAgents) | no date: `scripts/lib/legacy-names.js` changes it to today's when moving the harness, comparing the **complete** path |
 
 A private guide protected by its file name (a fixed exclusion or an «afuera», out, of the allowlist) moves **with its
 glob**: otherwise, it is published under its new path.

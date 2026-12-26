@@ -76,7 +76,6 @@ function machineEnv(h, extra = {}) {
     TYCON_SETTINGS_PATH: path.join(h, '.claude', 'settings.json'),
     CLAUDE_MD_PATH: path.join(h, '.claude', 'CLAUDE.md'),
     TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_NO_GUI_ENV: '1',
-    TYCON_LEGACY_NAMES_MAP: '',
   }, extra);
 }
 

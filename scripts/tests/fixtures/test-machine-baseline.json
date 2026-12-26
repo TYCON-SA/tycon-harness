@@ -367,7 +367,6 @@
     "scripts/tests/instinct-observe.test.js",
     "scripts/tests/internal-history-guard.test.js",
     "scripts/tests/lab-inside-isolation.test.js",
-    "scripts/tests/legacy-names.test.js",
     "scripts/tests/lib/fake-oidc.js",
     "scripts/tests/lib/harness-copy.js",
     "scripts/tests/lib/harness-lab.sh",
