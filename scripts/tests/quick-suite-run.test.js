@@ -232,6 +232,8 @@ test('QuickSuite_Installer_UsesRunner — el aplicador corre la suite rápida po
   // el rojo nombra la suite y la prueba, y el diagnóstico repite la misma corrida (casa vacía, mismo Node): un
   // `node --test` suelto con la casa de verdad pasaba mientras cada actualización volvía atrás
   assert.match(sh, /grep -m1 '\^rojas: '/, 'el rojo del aplicador no dice qué suite ni qué prueba');
+  // sin el renglón (no corrió, la cortaron) grep sale 1: con set -e y pipefail el instalador se cortaba callado
+  assert.match(sh, /grep -m1 '\^rojas: ' \| cut -c1-400\)" \|\| QS_ROJAS=""/, 'sin el renglón «rojas:» el instalador se corta sin avisar');
   assert.match(sh, /Diagnóstico: \\"\$HNODE\\" \\"\$QUICK_SUITE_JS\\"/, 'el diagnóstico no repite la corrida del arranque');
   assert.doesNotMatch(sh, /Diagnóstico: node --test/, 'el diagnóstico sigue proponiendo un node --test suelto');
 });
