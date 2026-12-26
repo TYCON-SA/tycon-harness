@@ -174,11 +174,11 @@ _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
 _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
-**Qué es:** El exportador de la copia pública: arma en una carpeta local una copia sin nombres reales, a partir de los objetos de git. No publica.
+**Qué es:** Lo que quedó del exportador de la copia pública: los lectores de los objetos de git y del nombre del repo público. Ya no arma copias ni clasifica; corrido a mano sale 2.
 
-**Por qué existe:** Los repos internos siguen siendo la fuente y la historia no se puede publicar. Copia sólo lo que cubre `allowlist.json` y reemplaza nombres reales por anónimos según `replacements.json`.
+**Por qué existe:** La verificación diaria, el pedido de su token y los frenos de nombres leen igual el árbol de un commit y el nombre del repo público, de un solo lugar.
 
-**Quién la usa:** `mirror.js` y la CI del repo público.
+**Quién la usa:** `mirror.js`, el pedido del token de la publicación y los frenos de nombres.
 
 **Dónde se prueba:** `scripts/tests/export.test.js`
 
@@ -353,20 +353,6 @@ _scripts/lib/legacy-names.js + scripts/lib/renames.json + guides/maintaining/eng
 **Dónde se prueba:** `scripts/tests/legacy-names.test.js` y `scripts/tests/legacy-names-install.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptsliblegacy-namesjs)
-
-## scripts/ci/legacy-options.sh y legacy-options.js
-
-_scripts/ci/legacy-options.sh/.js + guides/maintaining/english-names.md_
-
-**Qué es:** Traductor que pasa las opciones viejas de los pipelines de producto a las nuevas en los guiones de `scripts/ci`.
-
-**Por qué existe:** Las opciones viejas siguen andando hasta el retiro, también desde el artefacto `arnes-ci`, que no lleva la biblioteca general.
-
-**Quién la usa:** Los guiones de `scripts/ci` llamados por los pipelines de los productos.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscilegacy-optionssh-y-legacy-optionsjs)
 
 ## scripts/publishing/spanish-names.js
 

@@ -16,6 +16,7 @@
  * proceso vivo, que relee la dirección.
  *
  * Nunca tarda más de 3 s ni frena nada: lo que falla queda en `<estado>/office/site-link.log`.
+ * CASA DE PRUEBA: con una HOME que no es la de la cuenta (la arman las pruebas y los laboratorios), no hace nada.
  * Apagado: TYCON_OFFICE_LINK=0 (todo) · TYCON_TEAM_REFRESH=0 (la puesta al día al pedir).
  * Casos: scripts/tests/office-site-link.test.js (T8, T9, T44, T45) y scripts/controls-bench/cases/hooks/79-oficina-canal-de-vuelta.json
  */
@@ -129,8 +130,15 @@ async function afterRefresh({ env, home }) {
   await linkNow({ env, home, write: (line) => appendLog(sdir, line), notifyType: changed ? 'config' : 'session' });
 }
 
-async function main({ env = process.env, home = os.homedir(), write = (t) => console.log(t), input = '', argv = process.argv.slice(2) } = {}) {
+async function main({ env = process.env, home = os.homedir(), write = (t) => console.log(t), input = '', argv = process.argv.slice(2), accountHome } = {}) {
   if (off(env)) return;
+  // una casa de prueba (la HOME no es la de la cuenta, según el sistema) no se enlaza: no le manda su clave al sitio,
+  // que la dejaría como una máquina por aprobar, ni deja prendido el proceso de la oficina. Sin saber la carpeta de la
+  // cuenta, como siempre. Ver scripts/lib/sandbox-home.js
+  try {
+    const casa = require(path.join(__dirname, '..', 'lib', 'sandbox-home.js'));
+    if (casa.isSandboxHome(home, accountHome !== undefined ? accountHome : casa.accountHome())) return;
+  } catch (_) { /* sin el ayudante: como siempre */ }
   if (argv.includes('--after-refresh')) { await afterRefresh({ env, home }); return; }
   setTimeout(() => process.exit(0), Math.max(0, MAX_MS - process.uptime() * 1000)).unref();
   if (eventOf(input) === 'UserPromptSubmit') { onPrompt({ env, home }); return; }

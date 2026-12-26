@@ -693,7 +693,7 @@ test('T13 GitHub_ClonaAntesDeRevocarYComparaAntesDeCorrer @story-2.25 @ac-8: lo 
   dirs.push(base);
   fs.mkdirSync(path.join(base, 'scripts', 'ci'), { recursive: true });
   fs.mkdirSync(path.join(base, 'scripts', 'lib'), { recursive: true });
-  for (const f of ['ci/check-product-parity.js', 'ci/legacy-options.js', 'lib/clean-git-env.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(base, 'scripts', f));
+  for (const f of ['ci/check-product-parity.js', 'lib/clean-git-env.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(base, 'scripts', f));
   fs.writeFileSync(path.join(base, 'scripts', 'ci', 'product-parity.json'), '{ roto');
   const desde = runLines(all[clone]).findIndex((l) => /LISTA=/.test(l));
   const tramo = runLines(all[clone]).slice(desde).join('\n');

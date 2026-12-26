@@ -9,7 +9,7 @@
  * lector propio los rechaza antes de escribir). El control frena eso en el pre-commit y en la validación de cada rama.
  *
  * Qué fija:
- *   · frena las cuatro cosas en rutas PUBLICADAS (lo decide la lista blanca del exportador y sus excluidos); la misma
+ *   · frena las cuatro cosas en rutas PUBLICADAS (lo deciden la lista blanca y las exclusiones fijas del control); la misma
  *     cosa en una ruta privada (specs/) pasa;
  *   · sale 0 con el repo limpio, 1 con hallazgos, 2 si no pudo mirar (sin git, lista blanca ilegible);
  *   · `--staged` mira sólo lo que el commit en curso agrega o cambia.
@@ -24,7 +24,6 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CHECK = path.join(ROOT, 'scripts', 'ci', 'check-publishable-tree.js');
-const EXPORTER = path.join(ROOT, 'scripts', 'publishing', 'export.js');
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const git = (dir, args, extra = {}) => spawnSync('git', ['-C', dir, ...args], Object.assign({ encoding: 'utf8', env: Object.assign({}, process.env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'Lab', GIT_AUTHOR_EMAIL: 'lab@example.com', GIT_COMMITTER_NAME: 'Lab', GIT_COMMITTER_EMAIL: 'lab@example.com' }) }, extra));
 const run = (args) => spawnSync(process.execPath, [CHECK, ...args], { encoding: 'utf8' });
@@ -44,7 +43,7 @@ function toyRepo() {
   git(dir, ['commit', '-q', '-m', 'limpio']);
   return { dir, allowlist };
 }
-const base = (r, extra = []) => ['--repo', r.dir, '--allowlist', r.allowlist, '--exporter', EXPORTER, ...extra];
+const base = (r, extra = []) => ['--repo', r.dir, '--allowlist', r.allowlist, ...extra];
 
 test('T20 · el repo limpio sale 0 y no dice nada', () => {
   const r = toyRepo();
@@ -161,11 +160,11 @@ test('T20 · sin lista blanca legible, o sin repo git, sale 2: no medido no es v
   fs.writeFileSync(r.allowlist, '{ roto');
   assert.strictEqual(run(base(r)).status, 2);
   const noRepo = tmp('publishable-norepo-');
-  const out = run(['--repo', noRepo, '--allowlist', path.join(ROOT, 'scripts', 'publishing', 'allowlist.json'), '--exporter', EXPORTER]);
+  const out = run(['--repo', noRepo, '--allowlist', path.join(ROOT, 'scripts', 'publishing', 'allowlist.json')]);
   assert.strictEqual(out.status, 2);
 });
 
-test('T20 · sobre el repo del arnés, con su propia lista blanca y su exportador, hoy sale 0', () => {
+test('T20 · sobre el repo del arnés, con su propia lista blanca, hoy sale 0', () => {
   const out = run(['--repo', ROOT]);
   assert.strictEqual(out.status, 0, out.stdout + out.stderr);
 });
@@ -174,10 +173,10 @@ test('T20 · sobre el repo del arnés, con su propia lista blanca y su exportado
 // más que la validación nombrada: un pipeline del equipo sigue afuera solo, y una carpeta que sólo empieza igual también.
 // 🔴 sin la carpeta en el `salvo`, una guía pública que cita un modelo cuenta como ruta del equipo.
 test('PipelinesSalvo_OperationsModelsShip_TeamPipelinesStayOut', () => {
-  const exporter = require(path.join(ROOT, 'scripts', 'publishing', 'export.js'));
-  const x = exporter.EXCLUIDOS_SIEMPRE.find((r) => r.glob === 'pipelines/**');
+  const control = require(path.join(ROOT, 'scripts', 'ci', 'check-publishable-tree.js'));
+  const x = control.ALWAYS_EXCLUDED.find((r) => r.glob === 'pipelines/**');
   assert.ok(x, 'la exclusión fija de pipelines/ existe');
-  const sale = (p) => !exporter.cubreFija(x, p);
+  const sale = (p) => !control.coversFixed(x, p);
   assert.ok(sale('pipelines/operations/team-dashboard.yml') && sale('pipelines/operations/examples/product-parity.json'), 'los modelos de operaciones salen');
   // la validación de cada pedido es del repo privado: no sale
   assert.ok(!sale('pipelines/azure-pipelines-maintainers-pr.yml') && !sale('pipelines/templates/run-suites.yml'), 'la validación del privado no sale');
@@ -203,4 +202,27 @@ test('PipelinesSalvo_PublishableTree_SeesOperationsModelsAsPublished', () => {
   assert.strictEqual(out.status, 1, text);
   assert.match(text, /pipelines\/operations\/enlace\.yml/, 'el enlace del modelo de operaciones, que se publica');
   assert.doesNotMatch(text, /pipelines\/equipo\/enlace\.yml/, 'el del pipeline del equipo no: sigue afuera');
+});
+
+// La tabla «Exclusiones fijas» de la guía de la publicación (y su traducción) dice lo mismo que ALWAYS_EXCLUDED: cada
+// exclusión de cada repo, y ninguna de más. En la celda, sólo lo que va entre backticks es un glob; `x/` es `x/**`.
+// 🔴 mutación: sacar una entrada de ALWAYS_EXCLUDED, o una de la tabla, y la prueba nombra cuál falta.
+test('FixedExclusions_GuideTable_MatchesAlwaysExcluded', () => {
+  const control = require(path.join(ROOT, 'scripts', 'ci', 'check-publishable-tree.js'));
+  const expected = new Set(control.ALWAYS_EXCLUDED.map((x) => `${x.source} ${x.glob}`));
+  const guides = [['mirror-publishing.md', '| Repo | Nunca sale | Por qué |'], ['mirror-publishing.en.md', '| Repo | Never goes out | Why |']];
+  for (const [guide, header] of guides) {
+    const lines = fs.readFileSync(path.join(ROOT, 'guides', 'maintaining', guide), 'utf8').split('\n');
+    const start = lines.indexOf(header);
+    assert.ok(start >= 0, `${guide}: no encuentro la tabla de las exclusiones fijas`);
+    const found = new Set();
+    for (const line of lines.slice(start + 2)) {
+      if (!line.startsWith('|')) break;
+      const [, repo, cell] = line.split('|').map((c) => c.trim());
+      if (repo !== 'arnes' && repo !== 'agent-skills') continue;
+      for (const m of cell.matchAll(/`([^`]+)`/g)) found.add(`${repo} ${m[1].endsWith('/') ? `${m[1]}**` : m[1]}`);
+    }
+    assert.deepStrictEqual([...expected].filter((e) => !found.has(e)), [], `${guide}: exclusiones del control que la tabla no nombra`);
+    assert.deepStrictEqual([...found].filter((e) => !expected.has(e)), [], `${guide}: la tabla nombra exclusiones que el control no tiene`);
+  }
 });

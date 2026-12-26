@@ -35,7 +35,6 @@ on:
       - 'build/equivalences.json'
       - 'scripts/setup/public-remotes.json'
       - 'scripts/ci/check-product-parity.js'
-      - 'scripts/ci/legacy-options.js'
       - 'skills/tycon-pipeline/scripts/**'
       - 'skills/tycon-pipeline/steps/**'
       - 'integrations/**'

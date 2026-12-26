@@ -83,6 +83,9 @@
 // arranque dice de hace cuánto es si pasó de 10 minutos. Sin cuidador vivo, todo sigue como arriba.
 //
 // Nunca rompe el arranque: sale 0 siempre.
+// CASA DE PRUEBA: con una HOME que no es la de la cuenta (la arman las pruebas y los laboratorios), lee y avisa igual,
+// pero no re-encola nada.
+//
 // Variables: TYCON_STUCK_PR_HOURS (1), TYCON_GREEN_IDLE_MIN (10). Off: TYCON_STUCK_PR_NOTICE=0.
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 // el arranque no espera este aviso: dice lo que dejó la mirada anterior y lanza la de ahora de fondo (scripts/lib/deferred-notice.js)
@@ -1042,6 +1045,12 @@ function leerIntentos(dir) {
  * hallazgos de calidad abiertos en main (`opciones.calidad`, o la foto de hoy), o sin saberlo, tampoco.
  */
 function reencolarLosListos(dir, repos, leidas, ahora, opciones = {}) {
+  // una casa de prueba (la HOME no es la de la cuenta, según el sistema) no re-encola: el pedido es real aunque la casa
+  // no. Sin saber la carpeta de la cuenta, como siempre. Ver scripts/lib/sandbox-home.js
+  try {
+    const casa = require(path.join(__dirname, '..', 'lib', 'sandbox-home.js'));
+    if (casa.isSandboxHome(opciones.home || os.homedir(), opciones.accountHome !== undefined ? opciones.accountHome : casa.accountHome())) return;
+  } catch (_) { /* sin el ayudante: como siempre */ }
   const { intentos, problema } = leerIntentos(dir);
   if (problema) return;
   let equipo = opciones.equipo;

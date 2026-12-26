@@ -525,7 +525,8 @@ test('T20 LiveBoard_Limitador_PorClaveYDireccion @story-8.340 @ac-19', async () 
     assert.ok(estados.includes(429), `uno de los tres sin autenticar se frena: ${estados}`);
     // Content-Length de más del tope del tablero (512 KB): 413 sin leer
     const pasa = TOPES.bytesTablero + 1024;
-    const grande = await h.pedir('/live/board', { method: 'POST', headers: { ...firmado(h.base, ka, { a: 1 }).headers, 'content-length': String(pasa) }, body: 'x'.repeat(pasa) });
+    // con la conexión abierta, como el programa real: si se cierra, el 413 sin leer el cuerpo corta al que todavía escribe (EPIPE)
+    const grande = await h.pedir('/live/board', { method: 'POST', headers: { ...firmado(h.base, ka, { a: 1 }).headers, connection: 'keep-alive', 'content-length': String(pasa) }, body: 'x'.repeat(pasa) });
     assert.strictEqual(grande.status, 413);
     // un save de más del tope firmado, sin Content-Length (por partes): 413, y dice qué hacer (add y set), no la migración
     const save = firmado(h.base, ka, { zona: ZONA, pedido: id(), comando: 'save', tablero: { pendientes: [{ titulo: 'x'.repeat(pasa) }] } });

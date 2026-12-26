@@ -151,7 +151,8 @@ declara el agente, y la clasificación (`bajo`, `comun` o `alto`, con su motivo)
 coordinadora lo abre por delegación aunque sea de riesgo alto: producción, quién firma, el perfil, los frenos o el
 instalador (decisión 98 del dueño). No sale aviso por los canales: queda el renglón `ADHOC_NOTICE_LOGGED` en
 `adhoc.log`, con la regla y el archivo, que cuenta el parte diario, y la coordinadora se lo nombra al dueño en el chat.
-Sin el renglón escrito, no se abre. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
+Sin el renglón escrito, no se abre. Abierto así, la sesión escribe y guarda lo sensible que nombra su lista, con la misma
+medida y sin depender del modo suspendido; lo sensible que la lista no nombra sigue frenado. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
 main la firma el dueño. En duda (un repo que no se ubica, `team-repos.json` que no se lee, una lista que mezcla un
 producto, un riesgo que no se pudo medir), lo abre una persona. En un producto no cambia nada. De 6 a 8 archivos de
 programa también en el arnés lo abre una persona: el cupo delegado sigue siendo el del perfil. Una

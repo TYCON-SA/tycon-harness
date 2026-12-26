@@ -289,19 +289,18 @@ case "$T" in
 esac
 
 # ── T10 · Exportador_SigueExcluyendoDashboard ──
-# 🔴 Mutación que lo pone en rojo: sacar `.dashboard/**` de las exclusiones fijas del exportador.
-# T10, T12 y T14 miran cómo está cableada la pieza en el repo del equipo (la lista del exportador, el pipeline nocturno,
-# el .gitignore que deja pasar la foto, el mapa del arnés). La copia pública no trae nada de eso (no tiene la lista de
-# denegación del exportador, ni pipelines/, ni artifacts/, y su .gitignore ignora .dashboard/ entero porque no hay nocturno):
-# ahí salen NO MEDIDO, no verdes. Lo que mide la foto misma corre igual en los dos lados.
-# (la señal es la lista de denegación del exportador: es lo que pide su --explain, y la copia pública no la trae)
+# 🔴 Mutación que lo pone en rojo: sacar `.dashboard/**` de las exclusiones fijas de lo publicable
+# (ALWAYS_EXCLUDED en scripts/ci/check-publishable-tree.js, que viaja en los dos lados: T10 se mide siempre).
+# T12 y T14 miran cómo está cableada la pieza en el repo del equipo (el pipeline nocturno, el .gitignore que deja pasar
+# la foto, el mapa del arnés). La copia pública no trae nada de eso (ni pipelines/, ni artifacts/, y su .gitignore
+# ignora .dashboard/ entero porque no hay nocturno): ahí salen NO MEDIDO, no verdes. Lo que mide la foto misma corre
+# igual en los dos lados.
+# (la señal del repo del equipo es la lista de denegación, que la copia pública no trae)
 INTERNO=0; [ -f "$RAIZ/scripts/publishing/denylist.json" ] && INTERNO=1
-if [ "$INTERNO" = 0 ]; then
-  echo "  ⏭️   — T10 NO MEDIDO: la copia pública no trae la lista del exportador. No es un verde."
-elif node "$RAIZ/scripts/publishing/export.js" --explain 2>&1 | grep -E '\.dashboard/\*\*.*' >/dev/null \
-   && node "$RAIZ/scripts/publishing/export.js" --explain 2>&1 | grep -E '^\s+\.dashboard/' | grep 'fija' >/dev/null; then
-  ok "T10 la copia pública sigue excluyendo .dashboard/** como fija"
-else mal "T10 el exportador ya no lista .dashboard/** como exclusión fija"; fi
+if node -e 'const { ALWAYS_EXCLUDED } = require(process.argv[1]);
+  process.exit(ALWAYS_EXCLUDED.some((x) => x.source === "arnes" && x.glob === ".dashboard/**") ? 0 : 1);' "$RAIZ/scripts/ci/check-publishable-tree.js"; then
+  ok "T10 lo publicable sigue excluyendo .dashboard/** como fija"
+else mal "T10 .dashboard/** ya no es una exclusión fija de lo publicable"; fi
 
 # ── T11 · ModosDeFalla_NoGit_DiccionarioRoto_ExitCodes ──
 # 🔴 Mutación que lo pone en rojo: un throw sin atrapar → exit ≠ 0/2 y el paso del nocturno se cae.

@@ -344,8 +344,7 @@ nada, está todo bien."*
 ### Momento 2 · Escribís un prompt — *el que decide por dónde va*
 
 Pasan dos cosas. La primera: te cobran el turno anterior — los dos medidores archivaron cuánto me
-fui de largo y cuánto te dejé esperando, y lo entregan ahora *(`response-style-notice.js` ·
-`blocking-notice.js`)*.
+fui de largo y cuánto te dejé esperando, y lo entregan ahora *(`turn-meter.js`)*.
 
 La segunda es la que gobierna el resto del día: se decide el **camino**. Hay dos, y cambian todo lo
 que sigue:

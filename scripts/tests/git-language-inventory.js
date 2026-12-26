@@ -42,7 +42,6 @@ const EXCEPCIONES = Object.freeze({
   'scripts/site/texts.js': 'los textos del sitio: nombran a git en mensajes para la persona, no lo lanzan',
   // la copia fija del instalador guarda sólo scripts/setup/harness.js y scripts/setup/harness/*.js: sin scripts/lib/,
   // la vuelta atrás y la desinstalación no arrancarían. Fijan el idioma a mano hasta que esa copia lleve la biblioteca.
-  'scripts/setup/harness.js': 'viaja en la copia fija del instalador, sin scripts/lib/: fija el idioma a mano',
   'scripts/setup/harness/layer.js': 'viaja en la copia fija del instalador, sin scripts/lib/: fija el idioma a mano',
   'scripts/setup/harness/sources.js': 'viaja en la copia fija del instalador, sin scripts/lib/: fija el idioma a mano',
 });

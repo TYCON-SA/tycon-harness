@@ -174,11 +174,11 @@ _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
 _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
-**What it is:** The exporter of the public copy: it builds in a local folder a copy without real names, from the git objects. It does not publish.
+**What it is:** What is left of the exporter of the public copy: the readers of git objects and of the public repo's name. It no longer builds copies nor classifies; run by hand it exits 2.
 
-**Why it exists:** The internal repos remain the source, and the history cannot be published. It copies only what `allowlist.json` covers and replaces real names with anonymous ones according to `replacements.json`.
+**Why it exists:** The daily verification, the request for its token and the names brakes read a commit's tree and the public repo's name the same way, from a single place.
 
-**Who uses it:** `mirror.js` and the public repo's CI.
+**Who uses it:** `mirror.js`, the publishing token request and the names brakes.
 
 **Where it is tested:** `scripts/tests/export.test.js`
 
@@ -353,20 +353,6 @@ _scripts/lib/legacy-names.js + scripts/lib/renames.json + guides/maintaining/eng
 **Where it is tested:** `scripts/tests/legacy-names.test.js` and `scripts/tests/legacy-names-install.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptsliblegacy-namesjs)
-
-## scripts/ci/legacy-options.sh and legacy-options.js
-
-_scripts/ci/legacy-options.sh/.js + guides/maintaining/english-names.md_
-
-**What it is:** A translator that turns the old options of the product pipelines into the new ones in the `scripts/ci` scripts.
-
-**Why it exists:** The old options keep working until retirement, also from the `arnes-ci` artifact, which does not carry the general library.
-
-**Who uses it:** The `scripts/ci` scripts called by the products' pipelines.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md#scriptscilegacy-optionssh-y-legacy-optionsjs)
 
 ## scripts/publishing/spanish-names.js
 

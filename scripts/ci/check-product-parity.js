@@ -81,9 +81,8 @@
  * Uso:  node check-product-parity.js [--root <dir>] [--config <archivo>] [--out <archivo.json>] [--today <AAAA-MM-DD>]
  *       node check-product-parity.js clone-list --root <dir> [--config <archivo>] [--platform azure|github]
  *       node check-product-parity.js config-path
- *       (el nombre viejo de --root, en castellano, sigue andando hasta el retiro)
  * Sale 0 si todos coinciden (o la diferencia está declarada) · 1 si hay divergencia o una declaración vencida o
- * incompleta · 2 si no pudo medir lo suficiente para opinar (o llegó una opción con su nombre viejo y el nuevo a la vez).
+ * incompleta · 2 si no pudo medir lo suficiente para opinar (o llegó una opción que no conoce).
  * `clone-list` imprime `<ruta>\t<dirección>` por cada ruta que no tiene `<dir>/<ruta>/.git` y declara dónde vive (la
  * forma de `nightly-dependencies.js clone-list`); con `--platform`, sólo las de esa plataforma, y la otra se avisa por
  * stderr (no se clona: sale «no medido»). Sale 0; 2 con la configuración ilegible.
@@ -92,10 +91,6 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { runGit, gitOrThrow } = require('../lib/clean-git-env.js');
-// El traductor de las opciones viejas vive al lado.
-const { aliasLegacyOptions, LegacyOptionsError } = (() => {
-  try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
-})();
 
 function args(argv) {
   const o = { raiz: null, config: null, out: null, platform: null, cmd: null, today: null };
@@ -108,6 +103,8 @@ function args(argv) {
     else if (argv[i] === '--platform') o.platform = argv[++i];
     else if (argv[i] === '--with-branch') o.conRama = true;
     else if (argv[i] === '--today') o.today = argv[++i];
+    // una opción que este guion no conoce no se toma por ausente: frena antes de medir
+    else if (String(argv[i]).startsWith('--') && !o.desconocida) o.desconocida = argv[i];
   }
   return o;
 }
@@ -407,16 +404,13 @@ function leerEnCamino(cfg, hoy) {
 }
 
 function main(argv0) {
-  let argv;
-  // Antes de leer las opciones el resultado no sabe adónde va: se busca `--out` a mano para poder dejarlo igual.
-  const outCrudo = (() => { const i = (argv0 || []).indexOf('--out'); return i >= 0 ? argv0[i + 1] : null; })();
-  try { argv = aliasLegacyOptions(argv0, 'raiz:root', 'scripts/ci/check-product-parity.js'); }
-  catch (e) {
-    if (!(e instanceof LegacyOptionsError)) throw e;
-    console.log(`🔴 ${e.message} — no se midió nada`);
-    return terminar({ out: outCrudo }, nuevoResultado(null), 2, 'no_medido', e.message);
+  const o = args(argv0 || []);
+  if (o.desconocida) {
+    const motivo = `opción desconocida: ${o.desconocida}`;
+    console.log(`🔴 ${motivo} — no se midió nada`);
+    // el resultado va igual a `--out`, si vino: quien lo espera ve por qué no se midió
+    return terminar({ out: o.out }, nuevoResultado(null), 2, 'no_medido', motivo);
   }
-  const o = args(argv);
   if (o.cmd === 'clone-list') return cloneList(o);
   if (o.cmd === 'config-path') {
     if (!resolverConfig(o)) { process.stderr.write(`🔴 ${o.sinConfig}\n`); return 2; }

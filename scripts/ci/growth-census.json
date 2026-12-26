@@ -3,11 +3,11 @@
   "counters": {
     "code-lines": { "ceiling": 479586, "day4": 455000, "margin": 2000 },
 
-    "copied-lines": { "ceiling": 2880, "day4": 5700 },
+    "copied-lines": { "ceiling": 2786, "day4": 5700 },
 
-    "copied-lines-outside-guard": { "ceiling": 1104 },
+    "copied-lines-outside-guard": { "ceiling": 1010 },
 
-    "repeated-functions": { "ceiling": 34 },
+    "repeated-functions": { "ceiling": 33 },
 
     "direct-git-files": { "ceiling": 44, "day4": 80 },
 

@@ -57,7 +57,11 @@ function borrarLaMarcaSiEscribioLaPersona() {
   if (!g.mark && !g.unconfirmed) return;
   const lista = require(path.join(__dirname, '..', 'lib', 'signature-list.js'));
   const s = lista.sesiones(home).mapa.get(sid);
-  if (!lista.esDeLaPersona({ prompt: event.prompt, kind: s ? s.kind || 'interactive' : null, transcript: event.transcript_path })) return;
+  const kind = s ? s.kind || 'interactive' : null;
+  // en la app de escritorio, lo que escribe la persona puede llegar con un aviso de la app adelante: para la marca cuenta
+  // lo que sigue, y queda pendiente hasta que la conversación lo confirme. Nunca en una sesión de fondo
+  const propio = kind && kind !== 'bg' && kind !== 'background' ? require(path.join(__dirname, '..', 'lib', 'owner-approvals.js')).textoTrasElAvisoDeLaApp(event.prompt) : null;
+  if (!lista.esDeLaPersona({ prompt: propio === null ? event.prompt : propio, kind, transcript: event.transcript_path })) return;
   marca.noteTyped({ home, sesion: sid, prompt: String(event.prompt), transcript: event.transcript_path });
   const r = marca.get({ home });
   if (r.problem && r.problem !== g.problem) process.stderr.write(`coordination-notice: la marca de ausente: ${r.problem}\n`);

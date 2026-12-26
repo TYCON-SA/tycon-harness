@@ -68,8 +68,55 @@ const PREGUNTA_CAMBIADA = 'la pregunta cambió con el mismo código (puede ser e
 // firma nada y la persona cree que sí: la sesión se lo dice antes del cuadro nuevo (T-1317)
 const LO_MOSTRADO_CAMBIO = 'lo que se mostró cambió: pedí el cuadro de nuevo, y antes decile a la persona en una línea que su click a esta firma fue sobre una pregunta que cambió y no firmó nada: hace falta uno nuevo';
 const OPCIONES_CAMBIADAS = 'las opciones del cuadro no son las que armó el guion: mostralas tal cual, «Sí, aprobar» sin agregados como «(Recommended)»';
-// lo que llega como prompt sin que lo haya escrito la persona: mensajes de otra sesión, de un canal, avisos de tareas
-const ENVUELTO = /<(?:cross-session-message|channel|task-notification|teammate-message|system-reminder|local-command|command-name)\b/i;
+// lo que llega como prompt sin que lo haya escrito la persona: mensajes de otra sesión, de un canal, el informe de un
+// ayudante (`agent-message`, que llega después de un renglón «Another Claude session sent a message:»), avisos de tareas.
+// La etiqueta cuenta en cualquier lugar del texto, no sólo al principio
+const ENVUELTO = /<(?:cross-session-message|channel|task-notification|teammate-message|agent-message|system-reminder|local-command|command-name)\b/i;
+// El aviso que la app de escritorio pone adelante de lo que escribe la persona («The session … finished a turn»): un
+// bloque de texto entero, con la etiqueta sin atributos, sin otra etiqueta adentro (medido en la app, Claude Code 2.1.355)
+const ABRE_AVISO = '<system-reminder>\n';
+const CIERRA_AVISO = '\n</system-reminder>';
+function esAvisoDeLaApp(texto) {
+  const t = typeof texto === 'string' ? texto.replace(/\s+$/u, '') : '';
+  if (!t.startsWith(ABRE_AVISO) || !t.endsWith(CIERRA_AVISO)) return false;
+  const adentro = t.slice(ABRE_AVISO.length, t.length - CIERRA_AVISO.length);
+  return !/<\/?system-reminder\b/i.test(adentro) && !ENVUELTO.test(adentro);
+}
+/**
+ * Los bloques de un mensaje de la persona en la app de escritorio sin el aviso que la app pone adelante: `{ contenido,
+ * autores }` (los `textAuthors`, corridos un bloque), o los mismos si no corresponde. Sólo para la presencia y la marca de
+ * ausente, nunca para el «aprobado» escrito ni para la entrega de respuestas, que siguen descartando el mensaje entero.
+ * Corresponde si el renglón es de la app (`claude-desktop`), de origen y turno humanos (tipeado con `sdk` y `turnOrigin:
+ * human`, o en cola con `humanTurn`), sin despertador ni subagente; el aviso es el primer bloque, entero, y queda al menos
+ * otro bloque con texto. Lo que queda se mira igual que siempre: otra etiqueta en él lo descarta.
+ */
+function sinAvisoDeLaApp(r, contenido, autores) {
+  const igual = { contenido, autores };
+  if (!r || typeof r !== 'object' || r.entrypoint !== 'claude-desktop' || r.isSidechain === true || r.wakeupSource) return igual;
+  if (!Array.isArray(contenido) || contenido.length < 2 || (autores !== undefined && !Array.isArray(autores))) return igual;
+  const a = r.type === 'attachment' ? r.attachment : null;
+  const humano = a
+    ? a.type === 'queued_command' && a.humanTurn === true && a.isMeta !== true && Boolean(a.origin) && a.origin.kind === 'human'
+    : r.type === 'user' && r.isMeta !== true && r.promptSource === 'sdk' && r.turnOrigin === 'human' && Boolean(r.origin) && r.origin.kind === 'human';
+  if (!humano) return igual;
+  const [primero, ...resto] = contenido;
+  if (!primero || primero.type !== 'text' || !esAvisoDeLaApp(primero.text)) return igual;
+  if (!resto.some((b) => b && b.type === 'text' && typeof b.text === 'string' && b.text.trim())) return igual;
+  if ((autores || []).some((x) => !x || !Number.isInteger(x.block))) return igual;
+  return { contenido: resto, autores: autores === undefined ? undefined : autores.filter((x) => x.block > 0).map((x) => ({ ...x, block: x.block - 1 })) };
+}
+/**
+ * Lo escrito después del aviso de la app de escritorio, si el prompt empieza con él; null si no. Lo usan los ganchos de
+ * cada mensaje, que ven los bloques juntos, para anotar la presencia como pendiente: cuenta recién cuando la conversación
+ * confirma el renglón (`sinAvisoDeLaApp`). Lo escrito no puede traer otra etiqueta.
+ */
+function textoTrasElAvisoDeLaApp(prompt) {
+  const t = String(prompt == null ? '' : prompt).replace(/^\s+/u, '');
+  const fin = t.indexOf(CIERRA_AVISO);
+  if (!t.startsWith(ABRE_AVISO) || fin < 0 || !esAvisoDeLaApp(t.slice(0, fin + CIERRA_AVISO.length))) return null;
+  const resto = t.slice(fin + CIERRA_AVISO.length).trim();
+  return resto && !ENVUELTO.test(resto) ? resto : null;
+}
 // los ganchos del arnés que pueden escuchar el cuadro: el aviso de espera, el que anota el click, el estado de la sesión y
 // el freno que no deja preguntar a una sesión abierta por la coordinadora
 const PERMITIDOS = ['wait-notice.js', 'owner-approval-record.js', 'session-state.js', 'background-question-guard.js'];
@@ -1078,9 +1125,10 @@ function textoPropio(contenido, autores) {
  * un adjunto `queued_command` con origen humano, `humanTurn` y `commandMode: prompt` (medido en Claude Code 2.1.352,
  * T-1835). Nunca cuenta: un mensaje de otra sesión (origen `peer`), un aviso
  * (`task-notification`), uno envuelto (un canal, un aviso del sistema), un resultado de herramienta, uno de un subagente,
- * uno de `claude -p` (`sdk-cli`), ni un bloque que la herramienta marca con otro autor.
+ * uno de `claude -p` (`sdk-cli`), ni un bloque que la herramienta marca con otro autor. Con `avisoDeLaApp` (sólo la
+ * marca de ausente), el aviso que la app de escritorio pone adelante del mensaje sale y se mira lo demás (`sinAvisoDeLaApp`).
  */
-function dichoPorLaPersona(r) {
+function dichoPorLaPersona(r, { avisoDeLaApp = false } = {}) {
   if (!r || typeof r !== 'object' || r.isSidechain === true || r.isMeta === true || !Object.hasOwn(TIPEADO, String(r.entrypoint))) return null;
   // un turno que la conversación anota como no humano (programado, de otra sesión, del despertador) no es de la persona
   // aunque traiga el origen humano
@@ -1088,11 +1136,13 @@ function dichoPorLaPersona(r) {
   let texto = null;
   if (r.type === 'user') {
     if (!r.origin || r.origin.kind !== 'human' || !TIPEADO[r.entrypoint].includes(r.promptSource)) return null;
-    texto = textoPropio(r.message && r.message.content, r.textAuthors);
+    const b = avisoDeLaApp ? sinAvisoDeLaApp(r, r.message && r.message.content, r.textAuthors) : { contenido: r.message && r.message.content, autores: r.textAuthors };
+    texto = textoPropio(b.contenido, b.autores);
   } else if (r.type === 'attachment') {
     const a = r.attachment;
     if (!a || a.type !== 'queued_command' || a.commandMode !== 'prompt' || a.humanTurn !== true || a.isMeta === true || !a.origin || a.origin.kind !== 'human') return null;
-    texto = textoPropio(a.prompt, a.textAuthors);
+    const b = avisoDeLaApp ? sinAvisoDeLaApp(r, a.prompt, a.textAuthors) : { contenido: a.prompt, autores: a.textAuthors };
+    texto = textoPropio(b.contenido, b.autores);
   }
   return texto === null || ENVUELTO.test(texto) ? null : texto;
 }
@@ -1117,7 +1167,8 @@ const FRASE_RECIENTE_MS = 30 * 60 * 1000;
 /**
  * ¿`frase` está en un mensaje tipeado por la persona en la transcripción de `sesion`, en los últimos 30 minutos antes de
  * `ahora`? El mismo criterio que el «aprobado» escrito: origen humano y tipeado (`TIPEADO`), nunca un mensaje envuelto
- * (otra sesión, un canal, un aviso) ni uno de un programa. La frase son al menos dos palabras seguidas del mensaje,
+ * (otra sesión, un canal, un aviso) ni uno de un programa; en la app de escritorio, sin el aviso que la app pone
+ * adelante (`sinAvisoDeLaApp`), que no es de la persona. La frase son al menos dos palabras seguidas del mensaje,
  * enteras, sin distinguir mayúsculas, espacios ni la forma de las tildes: una letra o una palabra suelta de cualquier
  * mensaje no pone la marca. `{ ok }`, o `{ ok: false, motivo, sinTranscripcion? }`.
  */
@@ -1144,8 +1195,9 @@ function fraseTipeadaReciente({ casa = os.homedir(), sesion, frase, ahora = Date
   const primero = rs.find((r) => r && r.type === 'user' && r.isMeta !== true && r.isSidechain !== true && r.origin && r.origin.kind === 'human');
   const deFondo = Boolean(primero) && (primero.sessionKind === 'bg' || primero.sessionKind === 'background');
   const encargo = deFondo ? textoDe(primero) : null;
+  // en la app de escritorio, el aviso que la app pone adelante no es de la persona: la frase se busca en lo que sigue
   const tipeada = rs.some((r) => {
-    const texto = dichoPorLaPersona(r);
+    const texto = dichoPorLaPersona(r, { avisoDeLaApp: true });
     if (texto === null || (deFondo && (r === primero || (encargo !== null && texto.trim() === String(encargo).trim())))) return false;
     const t = Date.parse(r.timestamp);
     return Number.isFinite(t) && t <= ahora + MARGEN_MS && ahora - t <= FRASE_RECIENTE_MS && contiene(texto);
@@ -2063,6 +2115,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { rutaComparable, ganchoDelArnesSinArchivo, esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, turnoDeLaPersona, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
+module.exports = { rutaComparable, ganchoDelArnesSinArchivo, esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, esAvisoDeLaApp, sinAvisoDeLaApp, textoTrasElAvisoDeLaApp, PERMITIDOS, TIPEADO, turnoDeLaPersona, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
   anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, dichoPorLaPersona, respuestaEncolada, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, FIRMAS_HEREDABLES, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, confirmarClick, plataformaDe, constanciaDeLaTerminal };

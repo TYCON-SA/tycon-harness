@@ -259,9 +259,8 @@ check_install() { # <T> [minimal|full] — el perfil que tiene que haber quedado
   n="$(json "${HOME}/.claude/settings.json" '((d.hooks && d.hooks.SessionStart) || []).reduce((a, m) => a + (m.hooks || []).filter((h) => /\.tycon-pipeline\/harness\/bootstrap\.js/.test(h.command || "")).length, 0)')"
   if [ "${n:-0}" = 1 ] && [ -f "${HOME}/.claude/.tycon-pipeline/harness/bootstrap.js" ]; then ok "${t} la línea de arranque nueva está una vez en settings.json y la copia fija en ~/.claude/.tycon-pipeline/harness/"
   else no "${t} la línea de arranque nueva aparece ${n:-?} vez/veces en settings.json, o falta la copia fija (bootstrap.js)"; fi
-  # version: la estampada, exacta (T34). El número esperado lo deja el anfitrión en blocks/: el de
-  # laboratorio con que armó la copia (modo interno) o el del version.json del árbol (modo público). Si el árbol público
-  # no trae version.json no hay contra qué comparar: se mira que responda, y lo exacto sale NO MEDIDO — nunca verde.
+  # version: la estampada, exacta (T34). El número esperado lo deja el anfitrión en blocks/: el del
+  # version.json del árbol. Si el árbol no trae version.json no hay contra qué comparar: se mira que responda, y lo exacto sale NO MEDIDO — nunca verde.
   want="$(cat "${STAMPED_FILE}" 2>/dev/null || true)"
   v="$(node "${HARNESS_JS}" version 2>&1)"; rc=$?
   if [ -z "${want}" ]; then

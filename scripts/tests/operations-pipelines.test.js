@@ -464,7 +464,7 @@ function parityLab(cfg, { clones = {}, org = {}, script = true } = {}) {
   const temp = path.join(base, 't');
   fs.mkdirSync(path.join(s, 'scripts', 'ci'), { recursive: true });
   fs.mkdirSync(path.join(s, 'scripts', 'lib'), { recursive: true });
-  if (script) for (const f of ['ci/check-product-parity.js', 'ci/legacy-options.js', 'lib/clean-git-env.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(s, 'scripts', f));
+  if (script) for (const f of ['ci/check-product-parity.js', 'lib/clean-git-env.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(s, 'scripts', f));
   fs.writeFileSync(path.join(s, 'scripts', 'ci', 'product-parity.json'), JSON.stringify(cfg));
   const publish = (dir, yml, bare) => {
     fs.mkdirSync(dir, { recursive: true });
