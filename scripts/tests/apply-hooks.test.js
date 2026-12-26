@@ -2202,7 +2202,9 @@ test('RetiredHook_ReleaseCopy_OnlyTheStubIsNew_SettingsSameAsInAClone_ByteByByte
   assert.ok(before.every((l) => hashTree(tree).split('\n').includes(l)), 'y lo demás queda igual');
 
   // el registro de ganchos es el mismo, byte por byte, en la versión bajada, en el clon instalado y en uno de trabajo
-  const bytes = (L) => fs.readFileSync(L.settingsPath, 'utf8').split(L.base).join('<base>').split(JSON.stringify(L.base).slice(1, -1)).join('<base>');
+  // salvo la carpeta de cada laboratorio, que en Windows sale con «\», con «\\» o con «/»
+  const bytes = (L) => [JSON.stringify(L.base).slice(1, -1), L.base, L.base.replace(/\\/g, '/')]
+    .reduce((text, form) => text.split(form).join('<base>'), fs.readFileSync(L.settingsPath, 'utf8'));
   for (const branch of ['tycon/installed', 'main']) {
     const { L } = cloneLab(t, branch);
     assert.strictEqual(run(L).status, 0);
