@@ -5977,23 +5977,23 @@ const resumen = (rs) => {
   return `med ${ms[Math.floor(ms.length / 2)]} máx ${ms[ms.length - 1]} ms, ${fallas}/${rs.length} sin leer`;
 };
 
-async function aLaVez(titulo, ns, formasDe) {
+// el registro de la CI muestra pocos renglones de cada mensaje: un renglón por cantidad de lecturas a la vez
+async function aLaVez(n, formas) {
   const env = casaDeSonda();
-  const out = [`${titulo} · cpus=${os.cpus().length}`];
-  for (const n of ns) {
-    for (const forma of formasDe(n)) {
-      const rs = [];
-      for (let v = 0; v < 2 && queda() > 20000; v++) rs.push(...await Promise.all(Array.from({ length: n }, () => unHijo(env, forma))));
-      out.push(rs.length ? `${n} a la vez · ${forma}: ${resumen(rs)}` : `${n} a la vez · ${forma}: sin tiempo`);
-    }
+  const out = [];
+  for (const forma of formas) {
+    const rs = [];
+    for (let v = 0; v < 2 && queda() > 20000; v++) rs.push(...await Promise.all(Array.from({ length: n }, () => unHijo(env, forma))));
+    out.push(rs.length ? `${forma}: ${resumen(rs)}` : `${forma}: sin tiempo`);
   }
-  return out;
+  return `${n} a la vez (cpus=${os.cpus().length}) ‖ ${out.join(' ‖ ')}`;
 }
 
-test('S1 Windows_LecturasALaVez_HoyContraUnaFoto', { skip: !EN_WINDOWS && 'sólo en Windows' }, async () => {
-  const out = await aLaVez('a la vez', [1, 2, 4, 8, 16], (n) => (n === 16 ? ['hoy · click', 'una · click'] : Object.keys(FORMAS)));
-  assert.fail(`\n${out.join('\n')}`);
-});
+for (const n of [1, 2, 4, 8, 16]) {
+  test(`S1 Windows_LecturasALaVez_HoyContraUnaFoto_${n}`, { skip: !EN_WINDOWS && 'sólo en Windows' }, async () => {
+    assert.fail(await aLaVez(n, n === 16 ? ['hoy · click', 'una · click'] : Object.keys(FORMAS)));
+  });
+}
 
 test('S2 Windows_HoyYUnaFoto_MismosProcesosYMismasDecisiones', { skip: !EN_WINDOWS && 'sólo en Windows' }, () => {
   const ow = owDelArnes;
