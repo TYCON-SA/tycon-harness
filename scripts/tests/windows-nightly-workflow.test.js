@@ -92,6 +92,10 @@ test('T5 WindowsNightly_Shape_Evasions_SignOnChange @fix-T-1101', () => {
     ['name: windows-nightly\n', 'name: windows-nightly\r# esconde una línea\n'],
   ];
   for (const [from, to] of evasiones) assert.ok(broken(from, to).includes('plain-form'), `no la frena la forma: ${JSON.stringify(to)}`);
+  // un paso que tapa su rojo: la noche saldría verde sin serlo, y con ella una versión
+  for (const step of ['Un escenario de Windows', 'El ensayo de Windows de este escenario', 'Una parte del banco de controles en Windows', 'Las suites nombradas']) {
+    assert.deepStrictEqual(broken(`      - name: ${step}\n`, `      - name: ${step}\n        continue-on-error: true\n`), ['aggregate-job'], `«${step}» no puede tapar su rojo`);
+  }
   const inv = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
   const forma = inv.controls.find((c) => c.name === 'workflow-shape');
   assert.ok(forma.rules.some((r) => r.path === '.github/workflows/windows-nightly.yml' && r.sign_on_change), 'cambiar el workflow de la noche pide la firma del dueño');

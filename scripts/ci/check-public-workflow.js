@@ -35,7 +35,7 @@
  *                        comandos y usa sólo acciones de la plataforma, y todo checkout suelta la credencial (`persist-credentials: false`), salvo los de la tabla
  *   aggregate-job        el chequeo `public-ci` sale sólo del trabajo de ese nombre de ci.yml, que va copiado entero (la
  *                        calidad del pedido y el veredicto) y espera por lo menos a `MUST_WAIT`. `continue-on-error`, sólo
- *                        en los pasos de la cobertura
+ *                        en los pasos de la cobertura (en todos los flujos, menos en el análisis, que no lo mira)
  * Las de ci.yml:
  *   base-controls        el paso de `checks` que corre los controles DE LA BASE va copiado entero, y la matriz trae esa parte
  *   fast-path            el paso que decide si se hereda el verde de la punta anterior va copiado, sale de la base y corre
@@ -524,6 +524,11 @@ const COMMON_RULES = [
       const shows = (name) => /public-ci/i.test(name) || new RegExp(`^${name.replace(EXPRESSION, '\0').replace(/[^\w\0]/g, '\\$&').replace(/\0/g, '.*')}$`, 'i').test('public-ci');
       const twin = jobsOf(f).find(([id, j]) => (id === 'public-ci' ? mode !== 'ci' || 'name' in j : shows(String(j.name))));
       if (twin) return `el trabajo \`${twin[0]}\` se mostraría con el nombre del chequeo exigido, o se lo cambia: \`public-ci\` sale sólo del trabajo \`public-ci\` de ci.yml, sin otro nombre`;
+      // un paso que tapa su rojo pone verde la noche o la prueba corta, y de ese verde sale una versión
+      for (const [id, j] of mode === 'scanning' ? [] : jobsOf(f)) {
+        const quiet = mode === 'ci' && COVERAGE_JOBS.includes(id) ? null : stepsOf(j).find((s) => 'continue-on-error' in s && !/^actions\/upload-artifact@/.test(usesOf(s)));
+        if (quiet) return `un paso de \`${id}\` deja pasar su rojo (\`continue-on-error\`, línea ${codeRows(f, quiet)[0] + 1}): eso va sólo en los de la cobertura de ci.yml`;
+      }
       if (mode !== 'ci') return null;
       const job = jobOf(f, 'public-ci');
       if (!job) return 'falta el trabajo `public-ci`, el chequeo con nombre estable';
@@ -531,10 +536,6 @@ const COMMON_RULES = [
       if (missing.length) return `el trabajo \`public-ci\` no espera (\`needs\`) a: ${missing.join(', ')}`;
       const problem = differs(f, codeRows(f, job).filter((r) => !/^ {4}needs: /.test(f.rows[r])), VERDICT_JOB);
       if (problem) return `el trabajo \`public-ci\` juzga el pedido y va copiado: ${problem}. ${CHANGE_BOTH}`;
-      for (const [id, j] of jobsOf(f)) {
-        const quiet = COVERAGE_JOBS.includes(id) ? null : stepsOf(j).find((s) => 'continue-on-error' in s && !/^actions\/upload-artifact@/.test(usesOf(s)));
-        if (quiet) return `un paso de \`${id}\` deja pasar su rojo (\`continue-on-error\`, línea ${codeRows(f, quiet)[0] + 1}): eso va sólo en los de la cobertura`;
-      }
       return null;
     },
   },

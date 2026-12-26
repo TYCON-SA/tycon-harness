@@ -543,6 +543,7 @@ test('T15 Workflows_OnlyCiAndTagger_TaggerHasItsExactShape', () => {
     ['  windows-short:\n', '  windows-short:\n    permissions:\n      contents: write\n', 'permissions'],
     ['  windows-short:\n', '  windows-short:\n    env:\n      SHELLOPTS: noexec\n', 'plain-form'],
     ['  windows-short:\n', '  windows-short:\n    continue-on-error: true\n', 'plain-form'],
+    ['      - name: La prueba corta de Windows\n', '      - name: La prueba corta de Windows\n        continue-on-error: true\n', 'aggregate-job'],
     ['  windows-short:\n', '  public-ci:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hola\n  windows-short:\n', 'aggregate-job'],
   ]) {
     assert.ok(text.includes(from), from);
