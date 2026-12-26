@@ -108,31 +108,6 @@ proceso pone antes su casa de laboratorio (`HOME`, y `USERPROFILE` para Windows)
 pre-commit cuando cambia. **La copia pública no lleva el mapa ni los reemplazos** y ningún archivo que sale puede
 nombrar una ruta vieja: afuera nacen con los nombres nuevos y `legacy-names.*` es paso directo.
 
-### El traductor de scripts/ci
-
-Los pipelines de los productos corren los guiones de `scripts/ci` también desde el artefacto `arnes-ci`, que es **sólo
-esa carpeta**: en la etapa de producción no hay `scripts/lib` ni el mapa, y `aliasOptions`/`legacy_args` no alcanzan.
-Por eso las opciones de esos guiones las traduce `scripts/ci/legacy-options.sh` (bash 3.2, sin node) o
-`scripts/ci/legacy-options.js`, que viven en la misma carpeta, con los pares **declarados en el guion**:
-
-    . "$(dirname "${BASH_SOURCE[0]}")/legacy-options.sh"
-    legacy_options 'usuario:user clave:password' "$@" || exit 2     # el código de «opción desconocida» del guion
-    set -- ${LEGACY_OPTIONS[@]+"${LEGACY_OPTIONS[@]}"}
-
-    argv = aliasLegacyOptions(argv, 'tipo:type proyecto:project', 'scripts/ci/<guion>.js');
-
-Un **valor** viejo de una opción se declara como `opcion=viejo:nuevo` (con el nombre nuevo de la opción): el traductor lo
-pasa al nuevo cuando va detrás de esa opción (`--environment produccion` o `--environment=produccion`), y sólo ahí:
-
-    legacy_options 'entorno:environment environment=produccion:production' "$@" || exit 2
-
-El mapa sigue siendo la lista oficial: `--check-map` sale 2 si una entrada `option` o `value` con `where` en
-`scripts/ci/` no tiene su par declarado en el guion, o si un par declarado no tiene su entrada. En Azure DevOps cada nombre viejo deja un
-warning en la corrida, **salvo** que la salida normal y la de error vayan al mismo lugar: eso es quien llama guardando la
-salida como dato (`NOTAS=$(release-notes.sh … 2>&1 | …)`), y el warning terminaría adentro de la nota de versión. Lo
-prueba `legacy-names-product-pipeline.test.sh` corriendo las líneas reales de un pipeline de producto. En el retiro se
-sacan los pares del mapa y de los guiones; sin pares, el traductor se borra.
-
 ### El sufijo de rol de los hooks
 
 Un hook de `scripts/hooks/` dice en su nombre qué hace: **`-guard`** si frena, **`-notice`** si avisa, **`-meter`** si

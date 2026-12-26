@@ -733,7 +733,7 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
   const J = path.join(T, 'job');
   const armar = () => {
     fs.rmSync(J, { recursive: true, force: true });
-    for (const f of ['open-pr-per-finding.sh', 'legacy-options.sh', 'push-nightly-data.js']) escribir(J, `scripts/ci/${f}`, fs.readFileSync(path.join(ROOT, 'scripts', 'ci', f)));
+    for (const f of ['open-pr-per-finding.sh', 'push-nightly-data.js']) escribir(J, `scripts/ci/${f}`, fs.readFileSync(path.join(ROOT, 'scripts', 'ci', f)));
     // el árbol de la noche es el arnés entero (prepare-tree.sh): la biblioteca del pipeline también, que el registro usa
     for (const d of ['scripts/nightly/dependencies', 'scripts/nightly/findings', 'scripts/lib', 'skills/tycon-pipeline/scripts/lib']) fs.cpSync(path.join(ROOT, d), path.join(J, d), { recursive: true });
     escribir(J, 'scripts/ci/harness-tree.js', 'process.exit(0);\n');

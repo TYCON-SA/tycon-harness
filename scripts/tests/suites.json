@@ -316,6 +316,12 @@
       "requiere": []
     },
     {
+      "__nota": "una opción que un guion de scripts/ci o del conector de Azure DevOps no conoce sale 2 y se nombra (ya no hay traductor de las opciones de antes); las llaves del portón frenan sólo con block. Casas y carpetas de prueba vacías; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-unknown-options.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.197: el detector de consultas y temporizadores vivos en las pruebas de formularios (scripts/ci/test-setup/). Corre jest de verdad sobre formularios de juguete; jest se instala una vez en una carpeta de caché, y sin red cada prueba sale NO MEDIDO. Las de la plantilla leen el paquete bizuit por TYCON_PACKS_DIR.",
       "raiz": "arnes",
       "ruta": "tests/live-handles.test.js",
