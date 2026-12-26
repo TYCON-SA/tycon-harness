@@ -341,6 +341,18 @@ test('QuickSuite_Roja_DiceQueSuiteYQuePrueba — la salida y el registro nombran
   assert.doesNotMatch(v.stdout || '', /rojas: /, 'con todo verde no dice nada');
 });
 
+test('QuickSuite_DosRojas_SalenEnElOrdenDeLaLista — el renglón no depende de cuál termina primero', () => {
+  // con dos a la vez, la primera de la lista tarda más: si el renglón siguiera el orden de llegada, saldría segunda
+  const c = armar();
+  const lenta = suite(c, 'lenta', { ms: 1500, falla: true });
+  const rapida = suite(c, 'rapida', { falla: true });
+  const r = correr(c, [lenta, rapida], { TYCON_QUICK_SUITE_CORES: '4' });
+  assert.strictEqual(r.status, 1);
+  const log = fs.readFileSync(c.log, 'utf8');
+  assert.ok(log.indexOf('termina rapida') < log.indexOf('termina lenta'), `la rápida no terminó antes, la prueba no mide el orden: ${log}`);
+  assert.match(r.stdout || '', /^rojas: .*lenta\.test\.js \(lenta\) · .*rapida\.test\.js \(rapida\)$/m, `no salen en el orden de la lista: ${r.stdout}`);
+});
+
 test('QuickSuite_RojaConMuchaSalida_IgualDiceQuePrueba — el nombre llega aunque los tubos se vacíen después de salir', () => {
   // 'exit' llega antes de que los tubos terminen de vaciarse: el renglón de las rojas se leía a medias
   const c = armar();

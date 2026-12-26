@@ -348,19 +348,23 @@ async function runSuites(files, { stateDir, watch }) {
   const topeDe = topes(process.env);
   const leida = LAB.leerBaseDeLoQueQueda(path.join(__dirname, '..', 'tests', 'fixtures', 'leftover-tmp-baseline.json'));
   if (leida.problem) logLine(stateDir, `la línea de base de lo que dejan las suites no se deja leer: ${leida.problem}`);
-  const cola = files.slice();
+  const cola = files.map((_, i) => i);
   let rc = 0;
-  const rojas = [];
+  // las rojas de cada suite en su lugar de la lista: el renglón sale en el orden de la lista y no en el de quien termina
+  // primero, así dos corridas iguales dicen lo mismo
+  const rojasPorSuite = files.map(() => []);
   const trabajador = async () => {
     while (cola.length) {
-      const file = cola.shift();
+      const i = cola.shift();
+      const file = files[i];
       const ruta = rutaDeSuite(file, watch);
-      rc = (await runOne(file, ruta, { env, tope: topeDe(ruta), base: leida.suites, stateDir, rojas })) || rc;
+      rc = (await runOne(file, ruta, { env, tope: topeDe(ruta), base: leida.suites, stateDir, rojas: rojasPorSuite[i] })) || rc;
     }
   };
   await Promise.all(Array.from({ length: Math.min(cap(), files.length) }, trabajador));
   cortarTodo();
   // lo que el instalador muestra en el aviso: qué suite y qué prueba salieron rojas, en un renglón
+  const rojas = rojasPorSuite.flat();
   if (rojas.length) process.stdout.write(`rojas: ${rojas.join(' · ')}\n`);
   return rc;
 }
