@@ -1,21 +1,10 @@
 'use strict';
 
 /**
- * guides-moved.test.js — T34 y T38: las guías movidas dejan reemplazo en la ruta vieja.
+ * guides-moved.test.js — T49: la sección «Dónde vive cada cosa» de `guides/harness-pieces.md` —el árbol y sus cuatro
+ * reglas—, enlazada desde «Qué contiene» del README sin que el README pase su tope.
  *
- * Las guías de plugins Bizuit pasaron a `guides/bizuit/` y los documentos fechados de decisiones a
- * `guides/decisions/`. Lo que se puede romper sin que nadie lo vea:
- *   - un reemplazo en la ruta vieja que apunta a una ruta que no existe (el revisor que abre la ruta
- *     vieja lee «movida a…» y no encuentra nada), o un reemplazo que falta y deja un 404 a quien la nombra;
- *   - un producto nuevo que nace citando la ruta vieja desde la plantilla.
- *
- * Las rutas viejas salen del mapa (`scripts/lib/renames.json`, entradas `batch: R5`), nunca escritas acá:
- * la copia pública no lleva el mapa, y ahí esta prueba no mide (lo dice; no pasa en silencio).
- *
- * T49: la sección «Dónde vive cada cosa» de `guides/harness-pieces.md` —el árbol y sus cuatro reglas—, enlazada desde «Qué
- * contiene» del README sin que el README pase su tope. Esa parte no necesita el mapa: mide también en la copia.
- *
- * Correr: TYCON_SKILLS_DIR=<agent-skills>/skills node --test scripts/tests/guides-moved.test.js
+ * Correr: node --test scripts/tests/guides-moved.test.js
  */
 
 const test = require('node:test');
@@ -24,73 +13,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const MAP = path.join(ROOT, 'scripts', 'lib', 'renames.json');
-const HAS_MAP = fs.existsSync(MAP);
-const NOT_MEASURED = !HAS_MAP && 'NO MEDIDO — copia pública sin el mapa';
-const L = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
 
-/** Las entradas `batch: R5` del mapa. Con el mapa y sin entradas R5, el mapa está roto: falla, no se saltea. */
-function r5Entries() {
-  const all = JSON.parse(fs.readFileSync(MAP, 'utf8')).entries.filter((e) => e && e.batch === 'R5');
-  assert.ok(all.length > 0, 'el mapa no tiene entradas de la tanda R5');
-  for (const e of all) {
-    assert.strictEqual(e.kind, 'file', `${e.new}: la R5 mueve archivos sueltos`);
-    assert.match(e.new, /^guides\/(bizuit|decisions)\/[^/]+\.md$/, `${e.new}: el destino es guides/bizuit/ o guides/decisions/`);
-    assert.strictEqual(path.posix.basename(e.old), path.posix.basename(e.new), `${e.new}: cambia de carpeta, no de nombre`);
-  }
-  return all;
-}
-/** Lo que sólo nombra su propio repo no deja reemplazo. */
-const leavesShim = (e) => Array.isArray(e.callers) && e.callers.some((c) => c !== 'same-repo');
-
-test('T34 R5_Guides_ShimsAndInternalLinks — las 11 guías están en su carpeta nueva', { skip: NOT_MEASURED }, () => {
-  const entries = r5Entries();
-  // (las cuatro guías Bizuit no cuentan acá: viven en el paquete bizuit, en la capa del equipo, y un
-  // nombre nuevo no puede tener dos viejos)
-  assert.strictEqual(entries.length, 11, 'once documentos de decisiones');
-  for (const e of entries) {
-    assert.ok(fs.existsSync(path.join(ROOT, e.new)), `${e.new} existe`);
-    const text = fs.readFileSync(path.join(ROOT, e.new), 'utf8');
-    assert.ok(!L.isShim(text), `${e.new} es la guía, no un reemplazo`);
-  }
-});
-
-test('T34 R5_Guides_ShimsAndInternalLinks — 10 reemplazos con la marca, y cada uno nombra una ruta nueva que existe', { skip: NOT_MEASURED }, () => {
-  const entries = r5Entries();
-  const withShim = entries.filter(leavesShim);
-  assert.strictEqual(withShim.length, 10, '10 de 11 dejan reemplazo');
-  for (const e of withShim) {
-    const oldAbs = path.join(ROOT, e.old);
-    assert.ok(fs.existsSync(oldAbs), `${e.old}: falta el reemplazo`);
-    const text = fs.readFileSync(oldAbs, 'utf8');
-    assert.ok(L.isGeneratedShim(e.old, text), `${e.old} es el reemplazo generado, tal cual (marca incluida)`);
-    assert.strictEqual(L.shimTarget(oldAbs), path.join(ROOT, e.new), `${e.old}: la marca apunta a ${e.new}, que existe`);
-    assert.ok(text.split('\n')[0].includes(e.new), `${e.old}: la primera línea dice «movida a ${e.new}»`);
-  }
-});
-
-test('T34 R5_Guides_ShimsAndInternalLinks — la que sólo nombra su repo no deja reemplazo', { skip: NOT_MEASURED }, () => {
-  const noShim = r5Entries().filter((e) => !leavesShim(e));
-  assert.strictEqual(noShim.length, 1, 'una sola guía de la R5 no deja reemplazo');
-  for (const e of noShim) {
-    assert.ok(!fs.existsSync(path.join(ROOT, e.old)), `${e.old}: no deja reemplazo (sólo la nombra su repo)`);
-    assert.ok(fs.existsSync(path.join(ROOT, e.new)), `${e.new} existe`);
-  }
-});
-
-// (las guías de BIZUIT y las plantillas de producto viven en el paquete bizuit, en la capa del equipo; la
-// entrada del mapa de la guía React es la de ese paquete, y la plantilla viaja como `CLAUDE.md.template`)
-test('T38 R5_Templates_NewProductBornWithNewPath — la plantilla de formularios cita la guía React en su ruta nueva', { skip: NOT_MEASURED }, () => {
-  const entries = JSON.parse(fs.readFileSync(MAP, 'utf8')).entries.filter((e) => e && e.kind === 'file');
-  const react = entries.find((e) => e.new === 'packs/bizuit/guides/bizuit-plugin-react.md');
-  assert.ok(react, 'el mapa tiene la entrada de la guía React');
-  const file = path.join(ROOT, 'packs', 'bizuit', 'templates', 'forms', 'CLAUDE.md.template');
-  if (!fs.existsSync(file)) { console.log('⏭ T38: NO MEDIDO — el árbol no trae el paquete bizuit (viaja en la capa del equipo)'); return; }
-  const tpl = fs.readFileSync(file, 'utf8');
-  assert.ok(tpl.includes(react.new), `la plantilla nombra ${react.new}`);
-  const stale = entries.filter((e) => e.new.startsWith('packs/bizuit/guides/') && tpl.includes(e.old)).map((e) => e.old);
-  assert.deepStrictEqual(stale, [], 'la plantilla no nombra ninguna ruta vieja de las guías');
-});
 
 // ── T49 · las guías de entrada citan la ruta nueva y explican dónde vive cada cosa ──────
 const PIECES = path.join(ROOT, 'guides', 'harness-pieces.md');

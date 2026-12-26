@@ -215,57 +215,6 @@ test('ninguna de las dos listas escribe a mano a los cinco', (t) => {
   }
 });
 
-// T37: las guías Bizuit viven en guides/bizuit/, pero el paquete `bizuit` de agent-skills
-// puede seguir nombrando la ruta vieja. Lo que se puede romper sin que nadie lo vea: una guía del
-// paquete que ya no está en la ruta que nombra (el revisor la abre y no encuentra nada), o un reemplazo que apunta a una
-// ruta que no existe. Las rutas nuevas salen del mapa; el paquete real, de agent-skills (TYCON_SKILLS_DIR o la HOME).
-test('T37 R5_CrossRepo_PackOldPathResolvesViaShim', (t) => {
-  const ROOT = path.resolve(SCRIPTS, '..');
-  const MAP = path.join(SCRIPTS, 'lib', 'renames.json');
-  if (!fs.existsSync(MAP)) { t.skip('NO MEDIDO — copia pública sin el mapa'); return; }
-  const skillsRoot = process.env.TYCON_SKILLS_DIR
-    ? path.dirname(path.resolve(process.env.TYCON_SKILLS_DIR))
-    : path.join(os.homedir(), '.claude', 'agent-skills');
-  const packsDir = path.join(skillsRoot, 'packs');
-  if (!fs.existsSync(path.join(packsDir, 'bizuit', 'pack.json'))) { t.skip(`NO MEDIDO — sin el paquete bizuit de agent-skills (${packsDir})`); return; }
-  const L = require(path.join(SCRIPTS, 'lib', 'legacy-names.js'));
-  const r5 = JSON.parse(fs.readFileSync(MAP, 'utf8')).entries.filter((e) => e && e.batch === 'R5' && e.kind === 'file');
-  assert.ok(r5.length > 0, 'el mapa no tiene entradas de la tanda R5');
-  const { leerPaquetes } = require(LIB);
-  const r = leerPaquetes({ packsDir });
-  assert.deepEqual(r.errores, [], 'los paquetes reales se leen sin errores');
-  const bizuit = r.paquetes.find((p) => p.nombre === 'bizuit');
-  assert.ok(bizuit && bizuit.guias.length > 0, 'el paquete bizuit trae guías');
-  let porReemplazo = 0;
-  for (const g of bizuit.guias) {
-    const abs = path.join(ROOT, g);
-    assert.ok(fs.existsSync(abs), `${g}: la guía que nombra el paquete se encuentra en el arnés`);
-    const e = r5.find((x) => x.old === g);
-    if (!e) continue;   // una guía que el paquete ya nombra en su ruta nueva, o que no se movió
-    porReemplazo += 1;
-    const text = fs.readFileSync(abs, 'utf8');
-    assert.ok(L.isGeneratedShim(g, text), `${g}: en la ruta vieja está el reemplazo generado`);
-    const target = L.shimTarget(abs);
-    assert.strictEqual(target, path.join(ROOT, e.new), `${g}: el reemplazo nombra ${e.new}`);
-    assert.ok(fs.existsSync(target), `${e.new} existe`);
-    assert.ok(text.split('\n')[0].includes(e.new), `${g}: quien la abre lee en la primera línea «movida a ${e.new}»`);
-  }
-  if (porReemplazo === 0) t.diagnostic('el paquete bizuit ya nombra las rutas nuevas: no queda nada que resolver por reemplazo');
-  // la auditoría del arnés, con los paquetes y agentes reales: ningún chequeo en rojo por una guía que falta
-  const audit = spawnSync(process.execPath, [AUDIT, '--json'], {
-    encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: path.join(skillsRoot, 'agents') },
-  });
-  let rep;
-  try { rep = JSON.parse(audit.stdout); } catch (err) { assert.fail(`harness-audit --json no devolvió JSON (${audit.status}): ${(audit.stderr || '').slice(0, 400)}`); }
-  const guidesDir = path.join(ROOT, 'guides') + path.sep;
-  const nombres = [...bizuit.guias, ...r5.flatMap((e) => [e.old, e.new])];
-  const faltantes = rep.categories.flatMap((c) => c.checks || [])
-    .filter((c) => (typeof c.file === 'string' && c.file.startsWith(guidesDir) && !fs.existsSync(c.file))
-      || (!c.passed && nombres.some((n) => `${c.name} ${c.file || ''}`.includes(n))))
-    .map((c) => `${c.name} (${c.file})`);
-  assert.deepEqual(faltantes, [], 'harness-audit no reporta ninguna guía faltante');
-});
 
 // La sonda «cableado en pipeline.js + guardado por test-pipeline-coverage.js» de la auditoría mira
 // sólo revisores del núcleo — con el árbol de esta rama, todos en verde y ninguno de los trece que viven en un paquete

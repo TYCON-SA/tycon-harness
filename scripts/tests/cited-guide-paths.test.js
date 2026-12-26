@@ -51,7 +51,6 @@ const SHIM_STORIES = [
  * ficha que la arregla; una que ya no está en su archivo se saca de acá (lo exige la prueba de abajo).
  */
 const KNOWN_SHIM_CITATIONS = [
-  { file: 'scripts/lib/legacy-names.js', mention: 'guides/maintaining/nombres-en-ingles.md', reason: 'T-680: el arreglo cambia un archivo que el freno de producción copia' },
   { file: 'scripts/lib/tycon-config.js', mention: 'guides/firmas-del-arnes.md', reason: 'T-680: el arreglo cambia un archivo que el freno de producción copia' },
 ];
 const GUIDE_MENTION = /(?<![\w./-])guides\/[\w./-]+?\.md\b/g;

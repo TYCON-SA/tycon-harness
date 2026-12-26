@@ -21,14 +21,12 @@
  * su marca, y además van a `unmeasured`; `complete` es false si hay alguna. Los que leen el reporte (el aviso de
  * arranque, el tablero, pr-verdict.js) miran esos dos campos, no la marca. Tampoco se cuentan como desaparecidas.
  *
- * 🔴 Ninguna suite «desaparece» sin que se note. Renombrar una prueba
- * cambia su nombre, que es la clave de la suite: sin unir las dos fotos por el mapa de renombres, la
- * suite vieja se leería como perdida y la nueva como recién llegada. Con `--ran` (la lista de suites
+ * 🔴 Ninguna suite «desaparece» sin que se note. Con `--ran` (la lista de suites
  * que corrieron) el reporte guarda la lista en `ran` y compara contra la foto anterior (`--previous`,
  * por defecto el propio `--rep` antes de pisarlo): las suites de antes —su `ran`, o sus `failures` si la
- * foto no trae `ran`—, pasadas por el mapa (scripts/lib/renames.json), que hoy no corrieron
- * van a `disappeared` y se avisan (en Azure, como warning de la corrida). Sin mapa —la copia pública—
- * se compara sin traducir. Sin `--ran` no hay lista que comparar y el reporte sale sin esa comparación.
+ * foto no trae `ran`— que hoy no corrieron van a `disappeared` y se avisan (en Azure, como warning de la corrida).
+ * Una suite renombrada sale una vez con su nombre anterior. Sin `--ran` no hay lista que comparar y el reporte sale sin
+ * esa comparación.
  *
  * 🔴 «No corrió» tampoco es «roja», ni «verde», ni «desaparecida». La validación de cada pedido de merge
  * deja para el nocturno las suites que el cambio no toca (scripts/ci/suites-for-change.js; las dos más largas, por
@@ -66,7 +64,7 @@
  *   node scripts/ci/suites-report.js --check-quarantine <nightly-known-red.json>   (la prueba del archivo: sale 1 si una
  *     entrada no trae suite, dueño, desde cuándo o vencimiento)
  *   Una opción que no es de éstas sale 2 («opción desconocida»): no se toma por ausente.
- * Red: scripts/tests/suites-report.test.sh · scripts/tests/legacy-names-c3.test.js (T42) ·
+ * Red: scripts/tests/suites-report.test.sh ·
  *   scripts/tests/ci-unknown-options.test.js
  */
 'use strict';
@@ -210,22 +208,6 @@ function motivoDe(nombre, detalleDir) {
   return sanear(elegidas.join(' · ')) || 'la suite salió con error y sin salida';
 }
 
-/**
- * Nombre viejo → nuevo de las suites renombradas, del mapa de renombres. Sin la biblioteca —el artefacto
- * `arnes-ci` es sólo `scripts/ci`— o sin el mapa —la copia pública—, no hay nada que unir.
- */
-function cargarRenombres() {
-  let ln;
-  try { ln = require('../lib/legacy-names.js'); }
-  catch (e) {
-    if (e && e.code === 'MODULE_NOT_FOUND') return { renombres: new Map(), f: (k) => k };
-    console.error(`⚠️  suites-report: no pude cargar legacy-names.js (${e && e.message}) — comparo con la foto anterior sin unir los renombres: una suite renombrada puede salir como desaparecida`);
-    return { renombres: new Map(), f: (k) => k };
-  }
-  const mapa = ln.loadMap();
-  const renombres = mapa ? ln.basenameRenames(mapa) : new Map();
-  return { renombres, f: (k) => ln.renameKey(k, renombres) };
-}
 
 /** La foto anterior, o null si no hay (o no se deja leer: se dice). Se lee ANTES de pisar `--rep`. */
 function fotoAnterior(ruta) {
@@ -235,19 +217,17 @@ function fotoAnterior(ruta) {
 }
 
 /**
- * Las suites de la foto anterior que hoy no corrieron, con su nombre nuevo. De la foto, su lista (`ran`) o, si es de
+ * Las suites de la foto anterior que hoy no corrieron. De la foto, su lista (`ran`) o, si es de
  * antes de que el reporte la guardara, sus rojas (`failures`, sin la marca «(ausente)» que les pone el pipeline).
  */
-function desaparecidas(anterior, ran, f, noMedidas = [], noCorrieron = []) {
+function desaparecidas(anterior, ran, noMedidas = [], noCorrieron = []) {
   if (!anterior) return [];
   const antes = Array.isArray(anterior.ran) ? anterior.ran
     : (Array.isArray(anterior.failures) ? anterior.failures.map((x) => String(x).replace(/\s*\(ausente\)$/, '')) : []);
-  // Las DOS fotos pasan por el mapa: una suite que suites.json todavía corre por su nombre viejo (su reemplazo) es la
-  // misma que la renombrada, de una noche a la otra (pr-verdict.js une igual las dos).
   // Una suite que hoy no se midió no «desapareció»: está en el reporte, nombrada como no medida.
   // Tampoco la que hoy no corrió porque el cambio no toca lo que mide: está nombrada en `notRun`.
-  const hoy = new Set([...ran, ...noMedidas.map((n) => n.replace(UNMEASURED, '')), ...noCorrieron].map(f));
-  return [...new Set(antes.map(f))].filter((s) => !hoy.has(s)).sort();
+  const hoy = new Set([...ran, ...noMedidas.map((n) => n.replace(UNMEASURED, '')), ...noCorrieron]);
+  return [...new Set(antes)].filter((s) => !hoy.has(s)).sort();
 }
 
 // Las opciones que este guion conoce: las que llevan un valor y la que no. Otra opción no se toma por ausente.
@@ -366,12 +346,11 @@ function main() {
   if (notRun) reporte.notRun = notRun;
   if (ran) {
     reporte.ran = ran;
-    const { f } = cargarRenombres();
     // la que se mide en otro lado tampoco «desapareció»: corrió (sigue en `ran`) y está nombrada en `measuredElsewhere`
-    let perdidas = desaparecidas(anterior, ran, f, unmeasured, [...Object.keys(notRun || {}), ...Object.keys(measuredElsewhere)]);
+    let perdidas = desaparecidas(anterior, ran, unmeasured, [...Object.keys(notRun || {}), ...Object.keys(measuredElsewhere)]);
     const registro = rutasRegistro.length ? suitesDeLosRegistros(rutasRegistro) : null;
     if (registro) {
-      const viajan = new Set([...registro].map(f));
+      const viajan = new Set(registro);
       reporte.notTravelling = perdidas.filter((s) => !viajan.has(s));
       perdidas = perdidas.filter((s) => viajan.has(s));
       if (reporte.notTravelling.length) console.error(`suites-report: ${reporte.notTravelling.length} suite(s) de la foto no viajan en este árbol (no están en ningún registro): corren en el nocturno`);

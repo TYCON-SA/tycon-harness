@@ -228,9 +228,9 @@ password**. What the brake does with the old names:
 - **the machine configuration**: the brake reads only `paths` and `integrations` from `~/.tycon/config.json`. With their
   Spanish names, it ignores them and says so: the index is built without that configuration, and what it cannot find it stops;
 - the gate options are `--load-key`, `--reclassify`, `--verify` and `--max-rows`. Until you reinstall, the installed gate
-  understands only the old ones; the startup notice names the one your gate understands, and says **«el freno
-  quedó viejo: reinstalalo»** ("the brake is out of date: reinstall it") (never «alguien lo cambió», "someone changed
-  it"). On reinstall, the installer carries over on its own the origin you had already accepted and removes the old
+  understands only the old ones; the startup notice names the one your gate understands, and asks
+  you to reinstall the brake. If it is very old, it says it does not recognize it: it may be an old one or have been
+  changed. On reinstall, the installer carries over on its own the origin you had already accepted and removes the old
   managed file (a backup stays next to it).
 
 ## Load the key (the first time)

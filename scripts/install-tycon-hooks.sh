@@ -544,7 +544,7 @@ if [[ -n "${TYCON_ENGRAM_HOOK-}" ]]; then if [[ "$TYCON_ENGRAM_HOOK" == "0" ]]; 
 #     integración prendida; los demás se SACAN si estaban (con el motivo en la línea del reporte); los dos opt-in de
 #     full que nacen prendidos (test-scope-guard, telegram-zombie-sweep) sólo con su variable en `1`; sin los dos
 #     ajustes de settings.json, sin los hooks de git (ni el core.hooksPath de ningún repo) y sin las tareas de fondo
-#     de full. Los enlaces, los comandos, las skills de terceros, la suite rápida y los nombres viejos, igual.
+#     de full. Los enlaces, los comandos, las skills de terceros y la suite rápida, igual.
 #   · ROTA (valor fuera de la lista, archivo ilegible) o sin lector → lo que depende del perfil QUEDA COMO ESTÁ: ni se
 #     registra ni se saca, y se dice (la regla de las integraciones). Rota nunca se lee como full. La
 #     excepción son los dos frenos de comandos (safety-guard y test-scope-guard): se registran igual,
@@ -587,7 +587,7 @@ esac
 PROFILE_FULL=0; [[ "$PROFILE_STATE" == "ok" && "$TYCON_PROFILE_VALUE" != "minimal" ]] && PROFILE_FULL=1
 PROFILE_IS_MINIMAL=0; [[ "$PROFILE_STATE" == "ok" && "$TYCON_PROFILE_VALUE" == "minimal" ]] && PROFILE_IS_MINIMAL=1
 
-# ▼ CLAUDE_OFF: desde acá hasta «▲ CLAUDE_OFF» (los hooks de settings.json, los nombres viejos y lo que avisa de ellos)
+# ▼ CLAUDE_OFF: desde acá hasta «▲ CLAUDE_OFF» (los hooks de settings.json)
 # no corre. Más abajo vuelve a cortarse, cada vez con lo suyo: el lado Codex de este archivo, el banco, el examen, los
 # bloques de CLAUDE.md, los comandos, la paridad y las métricas de etapa. Entre los cortes corre en los dos modos
 if [[ "$CLAUDE_OFF" != "1" ]]; then
@@ -602,26 +602,6 @@ if [[ "$CLAUDE_OFF" != "1" ]]; then
 # nombrando el archivo, no escribe nada, y este instalador corta acá (set -e).
 TMP_REPORT=$(mktemp)   # lo limpia _tycon_cleanup (el handler único de salida — no re-trapear acá)
 
-# ── Los nombres viejos: las rutas de archivos renombrados, a su nombre nuevo ────────────────────────────────
-# El renombre a inglés deja un reemplazo en cada ruta vieja (sigue andando), pero cada máquina tiene esas rutas
-# escritas en settings.json (hooks y permisos), settings.local.json, ~/.codex/hooks.json, ~/.git-hooks/* y el
-# LaunchAgent del examen. Se reescriben ANTES del bloque de hooks, así éste encuentra el hook nuevo ya registrado y no
-# lo duplica. Compara la ruta COMPLETA (`runs.js` está dentro de `upload-runs.js`), recarga un LaunchAgent sólo si
-# estaba cargado, y con el mapa vacío no toca nada. El .ps1 llama al mismo guion. Guía: guides/maintaining/english-names.md.
-RENAMED_N=0; RENAMED_OUT=""; RETIRED_N=0
-if command -v node >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/lib/legacy-names.js" ]]; then
-  _LN_ARGS=(--migrate-machine --guides "$(dirname "$SCRIPT_DIR")" --skills "$AGENT_SKILLS_REPO")
-  [[ "$CHECK_ONLY" == "1" ]] && _LN_ARGS+=(--check)
-  # si se cae, su mensaje es la línea «⛔ legacy-names: …» (la última de una pila no dice nada)
-  RENAMED_OUT="$(node "$SCRIPT_DIR/lib/legacy-names.js" "${_LN_ARGS[@]}" 2>&1)" || {
-    _ln_rc=$?
-    _ln_msg="$(printf '%s\n' "$RENAMED_OUT" | grep -m1 '^⛔')"
-    RENAMED_OUT="⚠ tycon: la migración de nombres viejos falló (salió ${_ln_rc}) — ${_ln_msg:-$(printf '%s' "$RENAMED_OUT" | tail -1)}"
-  }
-  RENAMED_N="$(printf '%s\n' "$RENAMED_OUT" | sed -n 's/^RENAMED:\([0-9][0-9]*\)$/\1/p' | head -1)"
-  RENAMED_N="${RENAMED_N:-0}"
-  RETIRED_N="$(printf '%s\n' "$RENAMED_OUT" | sed -n 's/^RETIRED:\([0-9][0-9]*\)$/\1/p' | head -1)"
-fi
 
 _APPLY_ARGS=(--settings "$SETTINGS" --hooks-dir "$TCG_HOOKS_DIR" --skills "$AGENT_SKILLS" --platform posix --report-out "$TMP_REPORT")
 [[ "$CHECK_ONLY" == "1" ]] && _APPLY_ARGS+=(--check)
@@ -641,32 +621,6 @@ if [[ "$CHECK_ONLY" != "1" && "${TYCON_HARNESS_LOCK_HELD:-0}" != "1" && -f "$SCR
   TYCON_HARNESS_LOCK_HELD=1 node "$SCRIPT_DIR/setup/harness.js" install --from-existing || true
 fi
 
-# El reporte suma los nombres viejos reescritos: una línea, sólo si hubo alguno o la migración falló.
-echo "RENAMED:${RENAMED_N}" >> "$TMP_REPORT"
-if [[ "$RENAMED_N" != "0" ]]; then
-  if [[ "$CHECK_ONLY" == "1" ]]; then
-    echo "⚠ tycon: ${RENAMED_N} ruta(s) vieja(s) de archivos renombrados siguen en la configuración de esta máquina — corré install-tycon-hooks.sh"
-  else
-    echo "✓ tycon: reescribí ${RENAMED_N} ruta(s) vieja(s) de archivos renombrados a su nombre nuevo (story 8.9):"
-  fi
-  printf '%s\n' "$RENAMED_OUT" | grep '^  ' || true
-elif [[ "$RENAMED_OUT" == ⚠* ]]; then
-  echo "$RENAMED_OUT"
-elif printf '%s\n' "$RENAMED_OUT" | grep '^  ⚠' >/dev/null; then
-  # nada reescrito, pero algo quedó sin tocar (un plist binario, un archivo sin respaldo): se dice igual
-  echo "⚠ tycon: la migración de nombres viejos dejó avisos (story 8.9):"
-  printf '%s\n' "$RENAMED_OUT" | grep '^  ⚠' || true
-fi
-# La última pasada de los nombres viejos: los estados con nombre viejo al nuevo, los respaldos de reescrituras anteriores
-# y el registro de usos que el buzón ya no mide. Sus renglones empiezan con «~ » y van sólo acá.
-if [[ "${RETIRED_N:-0}" != "0" ]]; then
-  if [[ "$CHECK_ONLY" == "1" ]]; then
-    echo "⚠ tycon: ${RETIRED_N} estado(s) con nombre viejo por migrar en esta máquina — corré install-tycon-hooks.sh"
-  else
-    echo "✓ tycon: la última pasada de los nombres viejos dejó ${RETIRED_N} cosa(s) en orden:"
-  fi
-  printf '%s\n' "$RENAMED_OUT" | sed -n 's/^~ /  /p'
-fi
 
 # ============================================================
 # Output al user (silencioso si nada cambió)
@@ -1472,9 +1426,6 @@ fi
 #   🔴 No depende de la subida: el cruce de poda de ESTA máquina lo lee aunque la subida esté apagada.
 # Registros: {collect-findings,upload-runs,download-runs}.log, en la carpeta del estado
 #            (se agregan; pasado ~512 KB, el viejo va a .1) y thread-rescue.log (el del barrido: se reescribe)
-#   🔴 Los registros con nombre en castellano se copian ANTES de abrirlos: los abre bash con `>>` antes de que corra
-#      node (`legacy-names.js --prepare-state`, una sola llamada, también de fondo); el viejo queda intacto hasta el
-#      retiro del mapa.
 # Apagar: TYCON_NO_UPLOAD_RUNS=1 · TYCON_NO_DOWNLOAD_RUNS=1 · TYCON_NO_COLLECT_FINDINGS=1
 #         (cada llave apaga sólo lo suyo)
 # ============================================================
@@ -1482,7 +1433,6 @@ TOKENS_DIGEST_JS="$SCRIPT_DIR/metrics/tokens-digest.js"
 SUBIR_CORRIDAS_JS="$SCRIPT_DIR/metrics/upload-runs.js"
 BAJAR_CORRIDAS_JS="$SCRIPT_DIR/metrics/download-runs.js"
 RECOLECTAR_JS="$SCRIPT_DIR/metrics/collect-findings.js"
-LEGACY_NAMES_JS="$SCRIPT_DIR/lib/legacy-names.js"
 _RESCATAR=0; _SUBIR=0; _BAJAR=0; _RECOLECTAR=0
 if [[ "$CHECK_ONLY" != "1" ]] && command -v node >/dev/null 2>&1; then
   # el rescate y la recolección son de full; la subida y la bajada, de su integración (en los dos perfiles)
@@ -1513,7 +1463,7 @@ if [[ "$_RESCATAR" == "1" || "$_SUBIR" == "1" || "$_BAJAR" == "1" || "$_RECOLECT
   # 🔴 La subida y la bajada AGREGAN a su registro (con tope: pasado ~512 KB el viejo se mueve a .1). Con `>` la
   #    segunda sesión del día borraría el aviso de vencimiento de la llave, que sale una sola vez por día.
   #    El barrido sigue con `>`: su registro es el estado de este arranque, no un historial.
-  # (este bash nuevo no ve la función `node` del instalador: el Node del arnés le llega como argumento, `${11}`)
+  # (este bash nuevo no ve la función `node` del instalador: el Node del arnés le llega como argumento, `${10}`)
   # 🔴 Una tanda a la vez por máquina. Cada sesión nueva lanzaba otra entera aunque hubiera una corriendo: con varias
   #    sesiones abiertas, una máquina llegó a una carga de 49. El candado es una carpeta con el pid adentro; si el pid
   #    ya no vive (la tanda murió), el arranque siguiente lo toma. Sin pid y con más de 10 minutos, también.
@@ -1521,7 +1471,7 @@ if [[ "$_RESCATAR" == "1" || "$_SUBIR" == "1" || "$_BAJAR" == "1" || "$_RECOLECT
   #    todo conversaciones— en cada arranque de cada máquina, incluso lo que esta misma máquina acababa de subir. Las
   #    conversaciones y los cambios de git se bajan a pedido (la vista de corridas, el tablero).
   nohup bash -c '
-    N="${11:-node}"
+    N="${10:-node}"
     L="$4/startup-batch.lock"
     if ! mkdir "$L" 2>/dev/null; then
       p=$(cat "$L/pid" 2>/dev/null)
@@ -1531,18 +1481,12 @@ if [[ "$_RESCATAR" == "1" || "$_SUBIR" == "1" || "$_BAJAR" == "1" || "$_RECOLECT
     fi
     echo $$ > "$L/pid"; trap "rm -rf \"$L\"" EXIT
     rotar() { [ -f "$1" ] && [ "$(wc -c < "$1" | tr -d " ")" -gt 524288 ] && mv -f "$1" "$1.1"; return 0; }
-    # los registros con nombre viejo (story 8.9, D2): copiados antes de abrirlos. Si alguno no se puede llevar, los otros se
-    # llevan igual y la falla queda en hook-errors.log (el registro nuevo de ése nace sin la historia del viejo, que sigue ahí)
-    if [ -f "${10}" ]; then
-      _err=$("$N" "${10}" --prepare-state "$4/thread-rescue.log" "$4/collect-findings.log" "$4/upload-runs.log" "$4/download-runs.log" --where scripts/install-tycon-hooks.sh 2>&1 > /dev/null < /dev/null) \
-        || printf "[%s] install-tycon-hooks --prepare-state: %s\n\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${_err:-salió con error y sin mensaje}" >> "$4/hook-errors.log"
-    fi
     if [ "$1" = 1 ]; then "$N" "$2" --pending --budget-ms 45000 > "$4/thread-rescue.log" 2>&1; fi
     if [ "$8" = 1 ]; then rotar "$4/collect-findings.log"; "$N" "$9" --budget-ms 60000 >> "$4/collect-findings.log" 2>&1 < /dev/null; fi
     if [ "$5" = 1 ]; then rotar "$4/upload-runs.log"; "$N" "$3" --budget-ms 90000 >> "$4/upload-runs.log" 2>&1; fi
     if [ "$6" = 1 ]; then rotar "$4/download-runs.log"; "$N" "$7" --no-threads --budget-ms 120000 >> "$4/download-runs.log" 2>&1 < /dev/null; fi
   ' _ "$_RESCATAR" "$TOKENS_DIGEST_JS" "$SUBIR_CORRIDAS_JS" "$STATE_DIR" "$_SUBIR" "$_BAJAR" "$BAJAR_CORRIDAS_JS" \
-    "$_RECOLECTAR" "$RECOLECTAR_JS" "$LEGACY_NAMES_JS" "$HNODE" \
+    "$_RECOLECTAR" "$RECOLECTAR_JS" "$HNODE" \
     >/dev/null 2>&1 &
 fi
 

@@ -27,9 +27,6 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const MH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'move-home.js'));
 const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-// Los nombres viejos de sección (rutas, integraciones) los traduce el mapa de renombres, que es del equipo: la copia pública
-// no lo trae, y ahí nadie tiene una configuración con nombres viejos. Sin el mapa, T28v funde con los nombres actuales.
-const WITH_MAP = fs.existsSync(path.join(ROOT, 'scripts', 'lib', 'renames.json'));
 
 const casa = (name) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), `move-home-${name}-`));
@@ -80,11 +77,8 @@ test('T28v ConfigMerge_OldSectionNamesNormalized_LinkedConfigMergedUnlessAlready
   const oldTree = path.join(home, 'clon'); fs.mkdirSync(oldTree, { recursive: true });
   const oldConfig = TH.legacyConfigFile(home);
   const newConfig = TH.ownPaths({ env }).config;
-  // (a) nombres viejos de sección en la vieja, nuevos en la propia: una sola forma al final, y lo de la propia gana.
-  // Sin el mapa de renombres (copia pública) la vieja usa los nombres actuales: se mide la fusión, no la traducción
-  writeJson(oldConfig, WITH_MAP
-    ? { rutas: { repos: '/repos' }, integraciones: { clockify: true, engram: false }, install: { profile: 'full' } }
-    : { paths: { repos: '/repos' }, integrations: { clockify: true, engram: false }, install: { profile: 'full' } });
+  // (a) nombres viejos de sección en la vieja, nuevos en la propia: una sola forma al final, y lo de la propia gana
+  writeJson(oldConfig, { rutas: { repos: '/repos' }, integraciones: { clockify: true, engram: false }, install: { profile: 'full' } });
   writeJson(newConfig, { paths: { maintained: '/clon' }, integrations: { engram: true }, github: { token: 'x' } });
   const log = () => {};
   // la etapa se llama con el diario mínimo que mira
@@ -589,25 +583,20 @@ test('T45 ProfileFold_Classify_MachineWins_TransitionKeysSkipped_LineText', () =
   }
 });
 
-// T45b: el archivo de la máquina con el NOMBRE VIEJO de una clave de
-// integración (nocturnos → nightly) cuenta como «ya lo tenía» y gana; al fundir, el archivo queda con un solo nombre, el
-// actual. Se mide sólo mientras el mapa de renombres conozca ese nombre viejo (cuando se retire, el caso se reescribe o se va)
-test('T45b ProfileFold_OldKeyNameInMachineFile_CountsAsHad_MergedFileReadable', (t) => {
+// T45b: el archivo de la máquina con el nombre de antes de una SECCIÓN (integraciones → integrations) cuenta como «ya lo
+// tenía» y gana; al fundir, el archivo queda con un solo nombre, el actual, y se lee sin errores
+test('T45b ProfileFold_OldSectionNameInMachineFile_CountsAsHad_MergedFileReadable', () => {
   {
-    const LN = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
     const TC2 = require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
-    const entry = LN.usableEntries(LN.loadMap()).find((e) => e.kind === 'key' && e.where === TC2.DONDE_CLAVES && e.new === 'nightly');
-    if (!entry) { t.skip('NO MEDIDO: el mapa de renombres ya no conoce el nombre viejo de nightly — reescribir el caso con otro nombre viejo o retirarlo'); return; }
     {
-      const oldName = entry.old;
       const home6 = casa('t45f'); const tree6 = path.join(home6, 'clon'); fs.mkdirSync(tree6, { recursive: true });
       const env6 = { TYCON_HOME: path.join(home6, '.tycon') };
       const ctx6 = { home: home6, env: env6, platform: process.platform, opts: {} };
       writeJson(path.join(tree6, 'perfil-equipo.json'), { integrations: { nightly: true, mailbox: true } });
-      const oldCfg = { integraciones: { [oldName]: false } };
+      const oldCfg = { integraciones: { nightly: false } };
       writeJson(TH.legacyConfigFile(home6), oldCfg);
       const f6 = MH.__test.profileFold({ ctx: ctx6, oldTree: tree6, ownConfigData: null, oldConfigData: oldCfg });
-      assert.deepEqual(f6.had.map((m) => m.key), ['nightly'], `el valor con nombre viejo cuenta como «ya lo tenía»: ${JSON.stringify(f6)}`);
+      assert.deepEqual(f6.had.map((m) => m.key), ['nightly'], `el valor de la sección con su nombre de antes cuenta como «ya lo tenía»: ${JSON.stringify(f6)}`);
       assert.deepEqual(f6.moves.map((m) => m.key), ['mailbox']);
       MH.__test.stageConfigMoved(ctx6, { oldTree: tree6, profileFold: f6, ownConfigText: null, notes: [] }, () => {});
       const merged6 = readJson(TH.ownPaths({ env: env6 }).config);
@@ -617,7 +606,7 @@ test('T45b ProfileFold_OldKeyNameInMachineFile_CountsAsHad_MergedFileReadable', 
       assert.deepEqual(after6.errores, [], 'el archivo fundido se lee sin errores');
       assert.equal(after6.valores.integraciones.nightly, false);
       // las dos formas con valores distintos en el archivo de la máquina: configuración rota → precondición, no una excepción
-      const f7 = MH.__test.profileFold({ ctx: ctx6, oldTree: tree6, ownConfigData: null, oldConfigData: { integraciones: { [oldName]: false }, integrations: { nightly: true } } });
+      const f7 = MH.__test.profileFold({ ctx: ctx6, oldTree: tree6, ownConfigData: null, oldConfigData: { integraciones: { nightly: false }, integrations: { nightly: true } } });
       assert.equal(f7.status, 'broken'); assert.match(f7.reason, /no se puede fundir/);
     }
   }

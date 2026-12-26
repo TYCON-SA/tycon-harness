@@ -42,9 +42,8 @@ const LONG_MS = 60000;
 // su demora es la de la persona, y no se pueden mandar de fondo
 const WAITS_ON_PERSON = new Set(['AskUserQuestion', 'ExitPlanMode', 'mcp__spokenly__ask_user_dictation']);
 
-const readEnv = (name) => require('../lib/legacy-names.js').readEnv(name, { where: 'scripts/hooks/turn-meter.js' });
 // el corte separa las lecturas enteras (mediana 11.567 caracteres) de las acotadas (747), medido sobre sesiones reales
-const maxReadChars = () => Number(readEnv('TYCON_READ_MAX_CHARS') || 8000);
+const maxReadChars = () => Number(process.env.TYCON_READ_MAX_CHARS || 8000);
 
 const attempt = (fn) => { try { return fn(); } catch { return null; } };
 const warn = (text) => process.stderr.write(`${text}\n`);
@@ -366,7 +365,7 @@ const worstBy = (rows, value) => rows.reduce((a, b) => (value(b) > value(a) ? b 
 const METERS = {
   style: { dir: path.join(LOOSE_DIR || '', 'response-style'), on: () => process.env.TYCON_RESPONSE_METER !== '0' && switchedOn('response_meter'), measure: measureStyle, notice: styleNotice, report: reportStyle },
   blocking: { dir: path.join(LOOSE_DIR || '', 'blocking-meter'), on: () => process.env.TYCON_BLOCKING_METER !== '0' && switchedOn('blocking_meter'), calls: true, measure: measureBlocking, notice: blockingNotice, report: reportBlocking },
-  reads: { dir: path.join(LOOSE_DIR || '', 'lectura-grande'), on: () => readEnv('TYCON_READ_METER') !== '0', calls: true, measure: measureReads, report: reportReads },
+  reads: { dir: path.join(LOOSE_DIR || '', 'lectura-grande'), on: () => process.env.TYCON_READ_METER !== '0', calls: true, measure: measureReads, report: reportReads },
 };
 // el nombre de la sesión va en nombres de archivo: sin barras no sale de la carpeta de su medidor (como en hour-notice.js)
 const sessionOf = (event) => String(event.session_id || event.sessionId || '_nosession').replace(/[/\\]/g, '_');

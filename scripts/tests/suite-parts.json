@@ -171,7 +171,6 @@
       "parts": 2,
       "seconds": {
         "Extractor_KindsAndCategories — ejecutables, configuración y pruebas; nunca .md ni casos del banco; las seis categorías": 0.1,
-        "T3e R2Adversarial_StaleMentions_EscapeSequenceIsNotPathSeparator — adversarial R2: «\\n» o «\\t» detrás no hacen ruta": 0.2,
         "T1 SpanishNames_Guide_HasEveryRuleWithExample — la guía trae las cinco reglas con ejemplo, su glosario es el de la lista, y el README la nombra": 0.1,
         "T2 SpanishNames_Words_InvalidFileExits2 — ilegible, una palabra en dos listas o un glosario no inyectivo salen 2 nombrando el problema": 0.4,
         "T3 SpanishNames_Detect_UnlistedWordPluralAndAmbiguous — cuenta lo no listado que no es inglés, el plural y la ambigua acompañada; no la ambigua sola": 0.1,
@@ -182,7 +181,7 @@
         "Adversarial_Brake_ShebangAmbiguousAndNoDictionary — shebang sin extensión conocida, ambigua nueva en el mismo commit": 0.8,
         "Proposal_FromGlossary — la propuesta en inglés sólo cuando el glosario tiene todas las palabras": 0.1,
         "Ceiling_RaisedOnlyWithNewWords — el techo en castellano sube sólo en el commit que suma palabras a words (AC 12)": 0.9,
-        "D1 StaleKeys_OtherSchemaPrivateAndTransformationIds — positivos y negativos de cada regla": 0.1,
+        "SingleRepo_SkillsSourceReadsHarnessFromSameRoot — en el repo único, el lado agent-skills lee la lista del arnés en la misma raíz": 2.2,
         "G SpanishNames_RealList_TheSevenOldDaysCount — con la lista real, los siete días que la tanda G retira cuentan como castellano": 0.1,
         "T73 SpanishNames_RealList_AmbiguousPlusEnglishCounts — con la lista real, las cuatro opciones y la variable que el termómetro no veía cuentan; sus nombres en inglés no": 0.1
       }

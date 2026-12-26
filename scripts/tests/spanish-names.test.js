@@ -389,36 +389,6 @@ test('Ceiling_RaisedOnlyWithNewWords — el techo en castellano sube sólo en el
   } finally { fs.rmSync(lab, { recursive: true, force: true }); }
 });
 
-// ── una clave vieja y lo que se escribe igual pero no es la clave ─────────────────
-// Una clave vieja cuenta como clave JSON o en prosa; no cuenta en otro .json, en una línea de un esquema ajeno DECLARADO
-// (FOREIGN_SCHEMAS: una entrada de suites.json, la tabla de reemplazos), como «x» privado (la tabla privada) ni, en
-// prosa, cuando es el id de una transformación. Las claves de los esquemas ajenos salen de la lista del script.
-test('D1 StaleKeys_OtherSchemaPrivateAndTransformationIds — positivos y negativos de cada regla', () => {
-  const q = (k) => `"${k}"`;
-  const lab = (old, nu) => ({ kind: 'key', old, new: nu, where: 'scripts/lab/lab.json' });
-  const [m, d] = sn.keyMatchers([lab(W.motivo, 'reason'), lab(W.datos, 'data')], { ids: [W.datos] });
-  // positivos
-  assert.ok(m.test(`{ ${q(W.motivo)}: "x", "glob": "y" }`, 'scripts/x.js'), 'la clave vieja con hermanas de su mismo esquema');
-  assert.ok(m.test(`  ${q(W.motivo)}: "x"`, 'scripts/lab/lab.json'), 'en su propio .json');
-  assert.ok(m.test(`un «${W.motivo}» de la lista`, 'guides/x.md'), 'en prosa');
-  assert.ok(d.test(`  ${q(W.datos)}: 1`, 'scripts/x.js'), 'la que también es un id cuenta en su forma JSON');
-  // negativos
-  assert.ok(!m.test(`  ${q(W.motivo)}: "x"`, 'scripts/tests/fixtures/otro.json'), 'una clave de otro .json');
-  assert.ok(!m.test(`un «${W.motivo}» privado`, 'guides/x.md'), 'la de la tabla privada');
-  assert.ok(!m.test(`los \`${W.motivo}\` PRIVADOS`, 'guides/x.md'), 'la de la tabla privada, en mayúsculas');
-  assert.ok(!d.test(`la transformación \`${W.datos}\``, 'guides/x.md'), 'en prosa, el id de una transformación');
-  // cada esquema ajeno declarado: con su clave propia en la línea, su clave no cuenta; sin ella, sí
-  assert.ok(sn.FOREIGN_SCHEMAS.length >= 2, 'los dos esquemas ajenos de hoy: suites.json y la tabla de reemplazos');
-  for (const s of sn.FOREIGN_SCHEMAS) {
-    for (const key of s.keys) {
-      const [f] = sn.keyMatchers([lab(key, 'nuevo')]);
-      assert.ok(!f.test(`{ ${q(key)}: "x", ${q(s.marker)}: [] }`, 'scripts/x.js'), `${s.what}: «${key}» con «${s.marker}» en la línea es suya`);
-      assert.ok(f.test(`{ ${q(key)}: "x", "glob": [] }`, 'scripts/x.js'), `${s.what}: «${key}» sin «${s.marker}» cuenta`);
-    }
-  }
-  // un esquema ajeno no exime una clave que no es suya, aunque su clave propia esté en la línea
-  assert.ok(m.test(`{ ${q(W.motivo)}: "x", ${q(sn.FOREIGN_SCHEMAS[0].marker)}: [] }`, 'scripts/x.js'));
-});
 
 // ── T19 · el repo único: el arnés y agent-skills en la MISMA raíz ───────────────────────────────────
 // La copia de un solo repo corre el pre-commit de agent-skills con el arnés en su propia raíz. En modo público el freno

@@ -853,7 +853,7 @@ function count(args) {
   return { mode: 'public', dictionary: det.dictionary, packages };
 }
 
-// ── cómo se nombra un nombre viejo en un archivo ──
+// ── los archivos que todavía leen un nombre viejo a propósito ──
 // 🔴 Los que todavía LEEN, PROTEGEN o LIMPIAN un nombre viejo a propósito, cada uno con su motivo. No hay forma de
 // hacerlo sin escribir el nombre viejo, y en una plantilla JSON no hay comentario donde declararlo. Cuando el motivo se
 // va, el archivo sale de la lista: desde ahí, un nombre viejo en él vuelve a ser una mención de más.
@@ -876,7 +876,7 @@ const LEGACY_READERS = new Set([
   'scripts/production/guard-libs/lib/tycon-config.js',
   // el aviso de arranque exige la regla del catálogo de antes en la configuración administrada
   'scripts/hooks/production-notice.js',
-  // las claves de antes del archivo de la máquina, hasta el retiro (la copia del freno, en cambio, ya no las lee)
+  // las dos secciones del archivo de la máquina con su nombre de antes, que se siguen leyendo
   'scripts/lib/tycon-config.js',
   // los controles del commit: la copia propia del repo privado busca los guiones de las skills también en la carpeta de
   // antes del renombre, para un arnés atrasado; sale con el retiro de los nombres viejos
@@ -885,160 +885,7 @@ const LEGACY_READERS = new Set([
   // nombre viejo: `schemaFiles` lista los dos (cada árbol tiene uno solo). Sale con el retiro, no con la escritura doble.
   'scripts/lib/spanish-words.json',
 ]);
-// Los kinds de ruta y de clave: cómo se nombra el viejo en un archivo. Una ruta, entera y no como pedazo de
-// otra (`x-viejo.js` no está dentro de `mi-x-viejo.js`); un archivo o un estado también por su nombre solo; una clave,
-// sólo como clave de un JSON (`"clave":`), en `«…»` o entre acentos graves, y sólo en los archivos que nombran el
-// archivo donde vive (con cualquiera de sus dos nombres): la misma palabra suelta es prosa.
-// antes, cualquier cosa que no sea parte de un nombre (una `/` sí: la ruta vieja puede venir al final de una absoluta).
-// `inside`: las carpetas que la ruta nueva agrega delante de la vieja (`pipelines/` en `x.yml` → `pipelines/x.yml`); ahí
-// la vieja está dentro de la nueva y no es una mención. Detrás de otra cosa, sigue contando.
-// `onlyAsPath`: una carpeta vieja de UN solo pedazo es también una palabra común (la de los instintos: «propone
-// …», «Revisar y accionar …»); cuenta sólo escrita como ruta, con una barra detrás (`<vieja>/pending/`, `<vieja>\pending\`).
-// La palabra suelta es prosa.
-// Qué es «una barra detrás»: una `/`, o una `\` que NO abre una secuencia de escape de
-// un string o de una expresión regular. `<vieja>\n`, `<vieja>\t`, `/<vieja>\b/` (también `\r`, `\f`, `\v`, `\0`, `\x`,
-// `\u`, una comilla o un acento grave detrás de la `\`) no son una ruta. `\\` (la barra de Windows escrita dentro de un
-// string: `"<vieja>\\pending"`) y `\/` (la barra escapada de un JSON o de una expresión regular) sí lo son. Borde elegido:
-// una ruta de Windows cuyo pedazo siguiente empieza con una de esas letras (`<vieja>\notas`) no cuenta — se lee igual que
-// un escape y no hay forma de distinguirlos mirando el texto; las subcarpetas de la carpeta mudada no empiezan así.
-const PATH_SEP_AHEAD = '(?=/|\\\\(?![nrtbfv0xu\'"`]))';
-const pathRe = (p, folder, inside, onlyAsPath) => new RegExp(`(?<![\\w.~-])${inside ? `(?<!(?:^|[^\\w.~-])${esc(inside)})` : ''}${esc(p)}${onlyAsPath ? PATH_SEP_AHEAD : folder ? '(?![\\w.@+~-])' : '(?![\\w.@+~/-])'}`);
-/** Lo que la ruta nueva agrega delante de la vieja, si la nueva es `<carpetas>/<vieja>`; si no, nada. */
-const addedPrefix = (oldRel, newRel) => {
-  const o = oldRel.replace(/\/+$/, '');
-  const n = String(newRel || '').replace(/^~\//, '').replace(/\/+$/, '');
-  return n.length > o.length && n.endsWith(`/${o}`) ? n.slice(0, n.length - o.length) : '';
-};
-// El nombre suelto de un archivo renombrado: solo, detrás de `./` o detrás de SU carpeta. Detrás de otra carpeta es otro
-// archivo con el mismo nombre (`lib/x.js` de agent-skills no es el `scripts/ci/x.js` renombrado).
-const baseRe = (p, folder) => {
-  const parent = path.posix.basename(path.posix.dirname(p));
-  const where = parent && parent !== '.' ? `(?:(?<=(?:^|[^\\w.~-])${esc(parent)}/)|(?<=(?:^|[^\\w.~-])\\./)|(?<!/))` : '';
-  return new RegExp(`(?<![\\w.~-])${where}${esc(path.posix.basename(p))}${folder ? '(?![\\w.@+~-])' : '(?![\\w.@+~/-])'}`);
-};
-function esc(x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-// La misma ruta escrita a la Windows (`scripts\x.ps1`, o bajo la carpeta de la persona, `~\…\scripts\x.ps1`): las guías y las cabeceras de los
-// .ps1 la usan de verdad, y el instalador ya la reescribe (`machineRewrites`); sin esta variante, una mención vieja así
-// pasaría el control en verde.
-const winRes = (p, folder, inside) => (p.includes('/') ? [pathRe(p.split('/').join('\\'), folder, inside ? inside.split('/').join('\\') : inside)] : []);
-// Una ruta vieja detrás de una barra sigue contando —puede ser el final de una absoluta, `/…/tycon-claude-guides/<vieja>/`—,
-// salvo que lo de delante de la barra arme con ella OTRA ruta del repo que existe:
-// la carpeta de la raíz que se mudó a `inbox/instincts/` se llama igual que el último pedazo de `scripts/instincts/`, otra
-// carpeta de verdad. `inside` resuelve sólo el caso de la ruta NUEVA; éste es el de una ruta ajena. Se prueban los pedazos
-// de delante de a uno (`scripts/<vieja>`, `x/scripts/<vieja>`, …) contra el repo: en una absoluta a la vieja ninguno existe
-// (`<raíz>/<vieja>` ya se mudó y la raíz no es una carpeta del repo), y un `$TCG`, un `~`, un `.` o un `..` cortan la
-// cuenta, porque no son carpetas del repo. La ruta vieja misma (`scripts/ci/x.js` armada detrás de `ci/`) no exime aunque
-// en su lugar quede el reemplazo.
-const PATH_BEFORE = /[\w.~$@+\\/-]*$/;
-function completesOtherRealPath(line, at, hit, dir, oldRel) {
-  if (!dir || (line[at - 1] !== '/' && line[at - 1] !== '\\')) return false;
-  const segs = line.slice(0, at - 1).match(PATH_BEFORE)[0].split(/[\\/]/);
-  // `.dashboard/` es la salida de los procesos de la noche: no está en el repo, y lo de adentro es de ahí, no una carpeta mudada
-  if (segs.filter(Boolean).pop() === '.dashboard') return true;
-  const old = oldRel.replace(/\/+$/, '');
-  const root = path.resolve(dir);
-  let rel = hit.split('\\').join('/').replace(/\/+$/, '');
-  for (let i = segs.length - 1; i >= 0; i--) {
-    const s = segs[i];
-    // un pedazo vacío es una barra doble o la barra escapada de una expresión regular (`inbox\/<vieja>`): una sola barra
-    if (!s) continue;
-    if (s === '.' || s === '..' || /[$~]/.test(s)) return false;
-    rel = `${s}/${rel}`;
-    if (path.posix.normalize(rel) === old) continue;
-    const abs = path.resolve(root, rel);
-    if (abs.startsWith(root + path.sep) && fs.existsSync(abs)) return true;
-  }
-  return false;
-}
-// `test(line, rel, dir)`: la línea nombra la ruta vieja en alguna aparición que no completa otra ruta real de `dir`.
-const pathTest = (res, oldRel) => {
-  const all = res.map((r) => new RegExp(r.source, 'g'));
-  return (line, rel, dir) => all.some((g) => [...line.matchAll(g)].some((m) => !completesOtherRealPath(line, m.index, m[0], dir, oldRel)));
-};
-function pathMatchers(entries) {
-  const out = [];
-  for (const e of entries) {
-    if (!e || typeof e.old !== 'string' || !e.old || typeof e.new !== 'string') continue;
-    // un estado vive en la HOME, no en un repo: lo nombran los dos (la carpeta de la consola la escribe
-    // agent-skills y la lee el arnés). `*` = se mira en las dos fuentes.
-    const repo = e.repo || (e.kind === 'state-file' ? '*' : 'arnes');
-    const old = e.old.replace(/^~\//, '');
-    if (e.kind === 'folder') {
-      const dir = old.replace(/\/+$/, '');
-      const res = [pathRe(dir, true, addedPrefix(old, e.new), !dir.includes('/')), ...winRes(dir, true, addedPrefix(old, e.new))];
-      out.push({ e, repo, res, test: pathTest(res, dir) });
-    }
-    // el nombre suelto sólo si cambia: un archivo que nada más cambia de carpeta sigue nombrándose igual en su ruta nueva
-    else if (e.kind === 'file' || e.kind === 'state-file') {
-      const renamed = path.posix.basename(old) !== path.posix.basename(e.new.replace(/^~\//, ''));
-      // un estado puede ser una carpeta (`console-writes/<sesión>.jsonl`): ahí la barra después del nombre
-      // también es una mención. En un archivo de estado nunca viene una barra detrás, así que no cuesta nada.
-      const dirLike = e.kind === 'state-file';
-      const inside = e.kind === 'file' ? addedPrefix(old, e.new) : '';
-      const win = e.kind === 'file' ? winRes(old, dirLike, inside) : [];
-      const res = renamed ? [pathRe(old, dirLike), baseRe(old, dirLike), ...win] : [pathRe(old, dirLike, inside), ...win];
-      out.push({ e, repo, res, ...(e.kind === 'file' ? { test: pathTest(res, old) } : {}) });
-    }
-    else if (e.kind === 'config-file') out.push({ e, repo, res: [pathRe(old, false)] });
-  }
-  return out;
-}
-// Los esquemas AJENOS que se escriben con una clave vieja de un archivo del mapa y no son ese archivo: cada uno se reconoce por una clave propia en la misma línea (`marker`) y exime sólo SUS claves (`keys`).
-// Una lista declarada, no «cualquier clave que el .json no tenga»: eso tomaría por clave datos, textos y ternarios, y dejaría
-// pasar menciones viejas reales. Uno nuevo se suma acá, con su caso en spanish-names.test.js.
-const FOREIGN_SCHEMAS = Object.freeze([
-  { what: 'una entrada de scripts/tests/suites.json', marker: 'requiere', keys: ['raiz', 'ruta'] },
-  { what: 'la tabla de reemplazos (replacements.json, privada)', marker: 'pares', keys: ['afuera'] },
-]);
-// el archivo de configuración de cada máquina y su lector: las claves del primero se nombran también por el segundo. El
-// archivo, como lo nombra el mapa de nombres (`where`), lo dice su lector.
-const MACHINE_CONFIG = require('../lib/tycon-config.js').DONDE_CLAVES;
-const CONFIG_READER = 'tycon-config.js';
-const quotedKeyRe = (k) => new RegExp(`(?<![\\w-])\\\\?["']${esc(k)}\\\\?["']\\s*:`);
-/**
- * Las menciones de una clave vieja: como clave JSON (`"x":`) o en prosa («x», `x`), en un archivo que nombra el .json de
- * la clave. Lo que NO es esa clave aunque se escriba igual (cada una, una regla precisa):
- *   · `"x":` dentro de OTRO .json es una clave de ese otro archivo (la de un fixture no es la de budget.json);
- *   · `"x":` en una línea de un esquema ajeno DECLARADO (FOREIGN_SCHEMAS), si `x` es una clave de ese esquema;
- *   · en prosa, «x»/`x` seguido de «privado» es la clave de la tabla PRIVADA (replacements.json), que no cambia;
- *   · en prosa, un viejo que es el nombre de una transformación del exportador es ese id (`opts.ids`), que no cambia:
- *     la clave se busca, en ese caso, sólo en su forma JSON.
- * `test(line, rel)` dice si la línea la nombra; `res` es el filtro grueso por archivo.
- */
-function keyMatchers(entries, opts = {}) {
-  const out = [];
-  const files = entries.filter((x) => x && x.kind === 'config-file');
-  const ids = new Set(opts.ids || []);
-  for (const e of entries) {
-    if (!e || e.kind !== 'key' || typeof e.old !== 'string' || !e.old || typeof e.where !== 'string') continue;
-    // el archivo donde vive la clave, con sus dos nombres (el where nombra el nuevo; el mapa dice el viejo)
-    const names = new Set([path.posix.basename(e.where)]);
-    for (const f of files) if (f.new === e.where || f.old === e.where) { names.add(path.posix.basename(f.new)); names.add(path.posix.basename(f.old)); }
-    const k = esc(e.old);
-    const json = new RegExp(`\\\\?["']${k}\\\\?["']\\s*:`);
-    const notPrivate = '(?![ \\t]+(?:privad|PRIVAD))';
-    const prose = ids.has(e.old) ? [] : [new RegExp(`«${k}»${notPrivate}`), new RegExp(`\`${k}\`${notPrivate}`)];
-    const foreign = FOREIGN_SCHEMAS.filter((s) => s.keys.includes(e.old)).map((s) => quotedKeyRe(s.marker));
-    // las claves del archivo de la máquina se escriben también con punto (`integrations.<vieja>`) y como argumento del
-    // lector (`tycon-config.js key <vieja>`, `get <sección>.<vieja>`) El prefijo es
-    // cualquier otra clave del mismo archivo (las secciones están en el mapa con sus dos nombres).
-    const config = [];
-    if (e.where === MACHINE_CONFIG) {
-      const sections = [...new Set(entries.filter((x) => x && x.kind === 'key' && x.where === e.where && x !== e).flatMap((x) => [x.old, x.new]))].map(esc);
-      if (sections.length) config.push(new RegExp(`(?<![A-Za-z0-9_.-])(?:${sections.join('|')})\\.${k}(?![A-Za-z0-9_-])`));
-      config.push(new RegExp(`${esc(CONFIG_READER)}["'\`]?\\s+(?:key|get)(?:\\s+--?[A-Za-z-]+)*\\s+["']?(?:[A-Za-z_]+\\.)?${k}(?![A-Za-z0-9_-])`));
-      names.add(CONFIG_READER);
-    }
-    const test = (line, rel) => {
-      if (prose.some((r) => r.test(line)) || config.some((r) => r.test(line))) return true;
-      if (!json.test(line)) return false;
-      if (rel && /\.json$/i.test(rel) && !names.has(path.posix.basename(rel))) return false;
-      return !foreign.some((r) => r.test(line));
-    };
-    out.push({ e, repo: e.repo || 'arnes', names: [...names], res: [json, ...prose, ...config], test });
-  }
-  return out;
-}
+
 function main() {
   let args;
   try {
@@ -1101,5 +948,5 @@ if (require.main === module) process.exitCode = main();
 
 module.exports = {
   CouldNotLook, WORDS_PATH, CEILING_PATH, loadWords, makeDetector, tokens, propose, kindOf, extract, pathNames, countFiles,
-  pathMatchers, keyMatchers, FOREIGN_SCHEMAS, LEGACY_READERS,
+  LEGACY_READERS,
 };

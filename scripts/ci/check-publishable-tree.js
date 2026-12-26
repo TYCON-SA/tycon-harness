@@ -54,10 +54,7 @@ function git(args) {
 }
 
 // ── Lo que nunca se publica, cubra lo que cubra «in» ────────────────────────────────────────────────────────────
-// Por fuente y con su motivo. Una `class` protege una familia de archivos que hoy puede no tener ninguno. Las rutas con el
-// nombre que tuvieron antes de la mudanza a inglés salen del mapa de renombres (scripts/lib/renames.json), nunca escritas
-// acá; sin mapa (el repo público) no hay rutas viejas.
-const SOURCE_NAMES = ['arnes', 'agent-skills'];
+// Por fuente y con su motivo. Una `class` protege una familia de archivos que hoy puede no tener ninguno.
 const globRegexes = new Map();
 /** Los globs del detector (`**` cruza carpetas, `*` y `?` no); uno con barra final es la carpeta entera. */
 function matchesGlob(glob, file) {
@@ -68,40 +65,8 @@ function matchesGlob(glob, file) {
   }
   return re.test(file);
 }
-/** Las entradas usables del mapa de renombres; sin mapa (o sin la biblioteca), ninguna. */
-function renameEntries() {
-  try {
-    const ln = require('../lib/legacy-names.js');
-    return ln.usableEntries(ln.loadMap());
-  } catch (_) {
-    return [];
-  }
-}
-const harnessEntry = (e) => (e.repo || 'arnes') === 'arnes' && typeof e.old === 'string' && e.old;
-// lo privado de la publicación con el nombre de archivo que tuvo antes de la mudanza: una clase por nombre viejo
-const PRIVATE_FILES = Object.freeze({
-  'scripts/publishing/denylist.json': 'la lista de denegación',
-  'scripts/publishing/replacements.json': 'la tabla de reemplazos',
-});
-function privateWithOldName() {
-  const out = [];
-  for (const e of renameEntries()) {
-    if (e.kind !== 'file' || !Object.prototype.hasOwnProperty.call(PRIVATE_FILES, e.new) || typeof e.old !== 'string') continue;
-    const stem = path.posix.basename(e.old).replace(/\.json$/, '');
-    if (!stem || stem === path.posix.basename(e.new).replace(/\.json$/, '')) continue;
-    for (const source of SOURCE_NAMES) {
-      out.push({ source, glob: `**/${stem}*.json`, reason: `lo privado de la publicación: ${PRIVATE_FILES[e.new]}, con su nombre de antes de la story 8.9`, class: true });
-    }
-  }
-  return out;
-}
-const fixedWithOldName = (fixed) => fixed.flatMap((x) => renameEntries()
-  .filter((e) => e.kind === 'file' && harnessEntry(e) && e.new === x.glob && e.old !== x.glob)
-  .map((e) => ({ source: x.source, glob: e.old, reason: `${x.reason}, con su nombre de antes de la story 8.9`, class: true })));
-const foldersWithOldName = (fixed) => fixed.flatMap((x) => renameEntries()
-  .filter((e) => e.kind === 'folder' && harnessEntry(e) && e.new === x.glob.replace(/\/\*\*$/, '') && e.old !== e.new)
-  .map((e) => ({ source: x.source, glob: `${e.old}/**`, reason: `${x.reason}, con su nombre de antes de la story 8.9`, class: true })));
-// el registro de productos y la carpeta del nocturno de dependencias (sus rutas viejas también quedan afuera)
+
+// el registro de productos y la carpeta del nocturno de dependencias
 const PARITY = 'scripts/ci/product-parity.json';
 const NIGHTLY_DEPENDENCIES = { source: 'arnes', glob: 'scripts/nightly/dependencies/**', reason: 'la revisión nocturna de dependencias del equipo' };
 // Los modelos de los pipelines de operaciones: la carpeta existe SÓLO en el repo público, así que todo lo que hay ahí
@@ -138,9 +103,6 @@ const ALWAYS_EXCLUDED = Object.freeze([
   { source: 'agent-skills', glob: 'skills/infrastructure/**', reason: 'la infraestructura de la empresa' },
   { source: 'agent-skills', glob: '**/denylist*.json', reason: 'lo privado de la publicación: la lista de denegación', class: true },
   { source: 'agent-skills', glob: '**/replacements*.json', reason: 'lo privado de la publicación: la tabla de reemplazos', class: true },
-  ...privateWithOldName(),
-  ...fixedWithOldName([{ source: 'arnes', glob: PARITY, reason: 'los productos de los clientes y dónde viven' }]),
-  ...foldersWithOldName([NIGHTLY_DEPENDENCIES]),
 ]);
 /** ¿El `except` de una exclusión fija nombra esa ruta? Un archivo por su nombre; la carpeta de los modelos, por su glob. */
 const inExcept = (x, file) => (x.except || []).some((s) => (s === OPERATIONS_MODELS ? matchesGlob(s, file) : s === file));
