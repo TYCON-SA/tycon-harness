@@ -126,9 +126,18 @@ function cmdRevisoresDelCarril(cmd, args) {
     set.adhoc = true;
     set.pruebas = pruebasDelCarril(leerCarril(), base, repos, medida);
     // la huella de lo que van a ver los revisores: si cambia antes de contarlos, lo que miraron ya no es lo que se guarda
-    // con su sello (adhoc-base.js `constanciaDelCarril`): traer main sin choque, un comentario o una prueba no la vencen
-    escribir({ revisoresEsperados: { expected: set.all, desde: new Date().toISOString(), repo, ...base.constanciaDelCarril(leerCarril()) } });
-    set.nota = 'camino rápido: lanzá los revisores de `all` y después `pipeline.js check-count --adhoc`. Al de pruebas pasale `pruebas`: en el camino corto es su evidencia, no .advisors/tests-result.json.';
+    // con su sello (adhoc-base.js `constanciaDelCarril`): traer main sin choque, un comentario o una prueba no la vencen.
+    // Volver a pedir la lista para mirarla no reinicia la cuenta: con lo mismo pedido (la misma lista, el mismo repo, sin
+    // vuelta de choque, la huella igual a la de ahora y el sello igual: la huella sólo cuenta código y riesgo, el sello ve
+    // también una guía o un dato) queda el pedido de antes y su hora. Cualquier cambio, o un sello que falta, la reinicia
+    const previo = leerCarril().revisoresEsperados;
+    const ahora = base.constanciaDelCarril(leerCarril());
+    const mismo = previo && !previo.choque && previo.repo === repo && base.huellaCompleta(ahora.huella) && previo.huella === ahora.huella
+      && previo.sello && ahora.sello && JSON.stringify(previo.sello) === JSON.stringify(ahora.sello)
+      && Array.isArray(previo.expected) && previo.expected.length === set.all.length && set.all.every((x) => previo.expected.includes(x));
+    if (!mismo) escribir({ revisoresEsperados: { expected: set.all, desde: new Date().toISOString(), repo, ...ahora } });
+    set.nota = 'camino rápido: lanzá los revisores de `all` y después `pipeline.js check-count --adhoc`. Al de pruebas pasale `pruebas`: en el camino corto es su evidencia, no .advisors/tests-result.json.'
+      + (mismo ? ` Lo revisado no cambió desde que se pidió (${previo.desde}): la cuenta sigue desde esa hora.` : '');
     salidaGrande(JSON.stringify(set, null, 2) + '\n', 0);
     return;
   }

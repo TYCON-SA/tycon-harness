@@ -193,6 +193,27 @@ function sinSeguirEnLaFoto(huellas, startedAt, { tocados = null } = {}) {
 
 
 /**
+ * Un paso que se cierra con su bandera (el pase adversarial, «Probar en vivo») y ya la tiene, vigente en ESTA ejecución:
+ * `complete-step` de ese paso dice que ya está hecho y sale sin error, sin escribir nada. El agente cierra cada paso por
+ * su nombre y pedía también éste (la mitad de los rechazos, con la bandera ya puesta). Vigente: el pase con el mismo
+ * veredicto que pide «Preparar el pull request» (un resultado de su último lanzamiento, o su salteo; la bandera sola de
+ * una corrida vieja no cuenta), y «Probar en vivo» con un PASS anotado después de que arrancó esta ejecución. Sin eso, o
+ * con un nombre que no es un paso, sigue como siempre: frena con el comando que lo cierra.
+ */
+function yaCerradoPorSuBandera(marker, nRaw) {
+  const s = STEPS_LIB.byId(String(nRaw || '').trim());
+  if (!s || !s.flag || marker[s.flag] !== true) return;
+  const desde = Date.parse(marker.startedAt);
+  const dod = marker.dodRuntime || {};
+  const vigente = s.flag === 'deepReviewDone' ? veredictoPaseAdversarial(marker).veredicto === 'paso'
+    : dod.verdict === 'PASS' && Number.isFinite(desde) && Date.parse(dod.timestamp) >= desde;
+  if (!vigente) return;
+  appendLog('gates.log', { name: 'step-arg', status: 'already-done', story: marker.storyId, arg: s.id });
+  console.log(`marker.js complete-step: «${s.name}» ya está hecho: lo cerró su bandera (${s.flag}) en esta ejecución. No hay nada más que cerrar; seguí con el paso siguiente.`);
+  process.exit(0);
+}
+
+/**
  * El contexto del cierre de un paso: el marcador, el paso resuelto y las opciones del comando. Lo que un cierre deja
  * para otro (`mutacionSobra`, lo decide el orden del modo y lo lee el de las pruebas) también vive acá.
  */
@@ -204,6 +225,7 @@ function contextoDelCierre(nRaw, flags) {
   }
   // El paso por su nombre de máquina. Con el marcador nuevo un número se niega: con la numeración nueva el mismo
   // número es otro paso, y cerrarlo en silencio sería cerrar el equivocado.
+  yaCerradoPorSuBandera(marker, nRaw);
   const resuelto = STEPS_LIB.resolveStepArg(marker, nRaw);
   if (!resuelto.ok) {
     appendLog('gates.log', { name: 'step-arg', status: 'blocked', story: marker.storyId, arg: String(nRaw) });

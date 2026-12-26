@@ -1227,7 +1227,46 @@ test('Requeue_FailsClosedOnItsRecord — con los intentos ilegibles no re-encola
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(bien, 'requeued-prs.json'), 'utf8'))['acme/harness#1039'].ok, true);
 });
 
-test('Requeue_UnreadableRecordIsSaid — la coordinadora se entera si los intentos no se pueden leer', () => {
+test('Requeue_TeamProfileThatDoesNotHold — un perfil del equipo que no vale con la punta no se re-encola: se anota una vez por punta y se dice; sin medirlo, se encola como antes', () => {
+  const leidas = leidasDe(listo(1040, { sourceCommit: PUNTA(1040), fromFork: false }));
+  const ahora = Date.parse('2026-11-06T15:10:00Z');
+  let llamadas = 0;
+  const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+  const medidas = [];
+  const con = (dir, perfil) => SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora, { run, env: {}, equipo: { cuentas: ['quien'] }, calidad: EN_CERO, ...LA_CUENTA, perfil });
+  const noVale = (r, p) => { medidas.push([r.repo, p.sourceCommit, p.fromFork]); return { estado: 'no-vale', motivo: 'scripts/lib/renames.json nombra --type, que ya no se lee' }; };
+  const dir = tmp('spn-perfil-');
+  con(dir, noVale);
+  assert.strictEqual(llamadas, 0, 'no vale: no se encola');
+  assert.deepStrictEqual(medidas, [['harness', PUNTA(1040), false]], 'mide la punta con lo que dio la plataforma');
+  const anotado = JSON.parse(fs.readFileSync(path.join(dir, 'requeued-prs.json'), 'utf8'))['acme/harness#1040'];
+  assert.deepStrictEqual([anotado.punta, anotado.ok, anotado.perfil], [PUNTA(1040), false, true]);
+  assert.match(anotado.detalle, /renames\.json/);
+  // otra lectura con la misma punta: ni se mide ni se intenta otra vez
+  con(dir, noVale);
+  assert.strictEqual(medidas.length, 1, 'una vez por punta');
+  assert.strictEqual(llamadas, 0);
+  // lo contrario: sin medirlo (no medido, o quien mide se cae) se encola como antes
+  con(tmp('spn-perfil-nm-'), () => ({ estado: 'no-medido', motivo: 'esta máquina no tiene la capa del equipo' }));
+  assert.strictEqual(llamadas, 1, 'no medido se encola');
+  con(tmp('spn-perfil-cae-'), () => { throw new Error('se cayó'); });
+  assert.strictEqual(llamadas, 2, 'quien mide se cae: se encola como antes');
+  // el aviso lo dice con su motivo, no «encolalo a mano»
+  const w = mundo([]);
+  const sd = stateDir(w.home);
+  fs.mkdirSync(sd, { recursive: true });
+  const repos = ['acme/harness', 'acme/Harness/harness-team-profile', 'acme/Harness/harness-team-operations', 'acme/Harness/harness-maintainers'];
+  const t = Date.now();
+  const caido = listo(7, { sourceCommit: PUNTA(7), headCommittedAt: new Date(t - 20 * 60000).toISOString(), lastQueueDrop: { cause: 'ci', reason: 'x', at: new Date(t - 40 * 60000).toISOString(), commit: 'vieja' } });
+  fs.writeFileSync(path.join(sd, 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(t - 60000).toISOString(), repos, lecturas: { 'acme/harness': { ok: true, value: [caido] } } }));
+  fs.writeFileSync(path.join(sd, 'requeued-prs.json'), JSON.stringify({ 'acme/harness#7': { punta: PUNTA(7), nodeId: 'PR_kw7', at: new Date(t - 5 * 60000).toISOString(), ok: false, perfil: true, detalle: 'scripts/lib/renames.json nombra --type' } }));
+  const { lines } = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: t });
+  const linea = lines.find((l) => /pedido 7 /.test(l)) || '';
+  assert.match(linea, /no lo re-encolo: el perfil del equipo no vale con esta punta \(scripts\/lib\/renames\.json nombra --type\)/, lines.join('\n'));
+  assert.doesNotMatch(linea, /encolalo a mano/);
+});
+
+test('Requeue_UnreadableRecordIsSaid —la coordinadora se entera si los intentos no se pueden leer', () => {
   const w = mundo([]);
   const dir = stateDir(w.home);
   fs.mkdirSync(dir, { recursive: true });

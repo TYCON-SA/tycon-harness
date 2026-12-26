@@ -368,9 +368,9 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Qué es:** «¿Listo para encolar?»: dice sí o no para un pedido abierto y, con no, cada motivo con su código, en el orden en que hay que resolverlo. La decisión vive en una sola función, `scripts/lib/ready-to-queue.js`, sin red.
 
-**Por qué existe:** Cada sesión decidía a mano si un pedido estaba listo, y un pedido entraba con un rojo que nadie había mirado. No saber nunca es «sí»: sale 3, «no medido».
+**Por qué existe:** Cada sesión decidía a mano si un pedido estaba listo, y un pedido entraba con un rojo que nadie había mirado. No saber nunca es «sí»: sale 3, «no medido». En un pedido al repo del arnés también juzga la capa del perfil del equipo de la máquina contra la punta del pedido: una versión que ya estaba en main no se instalaba con el perfil real del equipo. Si no vale, es «no»; si no se puede medir (la máquina no tiene la capa o el clon no tiene la punta), lo dice en un renglón aparte y no frena.
 
-**Quién la usa:** Quien va a encolar un pedido, a mano; la lectura de fondo del aviso de arranque, que re-encola sólo con el veredicto en sí.
+**Quién la usa:** Quien va a encolar un pedido, a mano; la lectura de fondo del aviso de arranque, que re-encola sólo con el veredicto en sí. Antes de re-encolar uno solo, la lectura de fondo también juzga el perfil del equipo contra su punta, una vez por punta y con tope de tiempo: si no vale, lo deja esperando y lo dice; si no se pudo medir, lo re-encola como antes.
 
 **Dónde se prueba:** `scripts/tests/ready-to-queue.test.js`
 

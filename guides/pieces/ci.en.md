@@ -368,9 +368,9 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **What it is:** "Ready to queue?": it says yes or no for an open pull request and, with no, each reason with its code, in the order to fix them. The decision lives in a single function, `scripts/lib/ready-to-queue.js`, with no network.
 
-**Why it exists:** Each session decided by hand whether a pull request was ready, and one got in with a red nobody had looked at. Not knowing is never "yes": it exits 3, "not measured".
+**Why it exists:** Each session decided by hand whether a pull request was ready, and one got in with a red nobody had looked at. Not knowing is never "yes": it exits 3, "not measured". On a pull request to the harness repo it also checks the machine's team profile layer against the pull request's head: a version already in main did not install with the team's real profile. If the layer does not hold, it is "no"; if it cannot be measured (the machine has no layer, or the clone lacks the head), it says so on a separate line and does not block.
 
-**Who uses it:** Whoever is about to queue a pull request, by hand; the startup notice's background read, which re-queues only with a yes.
+**Who uses it:** Whoever is about to queue a pull request, by hand; the startup notice's background read, which re-queues only with a yes. Before re-queuing one on its own, the background read also checks the team profile against its head, once per head and with a time cap: if it does not hold, it leaves the pull request waiting and says so; if it could not be measured, it re-queues it as before.
 
 **Where it is tested:** `scripts/tests/ready-to-queue.test.js`
 
