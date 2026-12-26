@@ -287,6 +287,16 @@ diga el asistente. Vale tu click en la pestaña de la sesión o en la de la coor
 tuyo. El resto no cambia: la clave se lee recién después de la aprobación, cada sentencia queda en `production.log`
 (con `"aprobacion":"click-en-la-sesion"`), y el tope de 1.200 caracteres es el mismo.
 
+**La puerta anota al empezar y al terminar, y avisa si una quedó sin su final.** Antes de correr la sentencia, un cambio
+de Azure o el borrado de un grupo, anota en `production.log` que empieza (`"accion":"start"`, con su corrida en
+`"run"`); al terminar, el renglón de siempre lleva la misma corrida y el click. Si no puede anotar el principio, no
+corre nada y lo dice. Si una operación se cortó en el medio (la puerta murió, la cortó el tope de la consola o la máquina
+se durmió), queda el principio sin su final: pudo haber corrido. Lo mismo cuando la puerta termina diciendo «no sé si
+quedó»: con un error, el final cierra la corrida sólo si es un «no» claro (un error de la base con su número y su
+nivel, un rechazo al conectar a la base, o un rechazo de Azure que no aplica nada, como falta de permiso o un candado); un tope, una señal, la red o un texto que no reconoce la dejan abierta. El cuadro siguiente para la misma sentencia en el mismo
+servidor, de cualquier sesión, lo dice en un renglón aparte: cuándo empezó y si fue otra sesión. **Avisa y no frena**:
+comprobalo en la base (o en Azure) antes de aprobar otra vez, y decidí vos.
+
 **Desde tu terminal, sin sesión: una sola ventana, la de la puerta.** Es un cuadro del sistema titulado «Producción: ¿lo aprobás?», con
 quién pide, el servidor y la sentencia, y «Rechazar» marcado por defecto. Recién con «Aprobar» la puerta lee la clave y
 consulta. Si no contestás en 2 minutos, se da por rechazada. Claude Code ya no abre además su permiso: no agregaba
