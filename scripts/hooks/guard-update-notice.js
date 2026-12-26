@@ -123,12 +123,29 @@ function ultimaActualizacion(registro) { return ultimoDelRegistro(path.dirname(r
 
 const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const DIA_MS = 24 * 3600000;
+const HORA_MS = 3600000;
+
+/**
+ * ¿Hay una actualización corriendo ahora? El candado de verdad es del sistema (install-guard.sh, tomar_candado) y el
+ * usuario no lo puede mirar; update.lock/pid es lo que deja escrito quien lo tiene. Cuenta sólo con su proceso vivo,
+ * escrito en este arranque de la máquina y hace menos de una hora: un corte deja el número escrito, y después de
+ * reiniciar ese número lo puede tener cualquier otro proceso.
+ */
+function actualizacionViva(prod, now = Date.now(), uptimeS = require('os').uptime()) {
+  const f = path.join(prod, 'update.lock', 'pid');
+  let pid, st;
+  try { pid = Number(String(fs.readFileSync(f, 'utf8')).trim()); st = fs.statSync(f); } catch { return false; }
+  if (!Number.isInteger(pid) || pid < 2) return false;
+  const arranque = now - uptimeS * 1000;
+  if (st.mtimeMs < arranque - 5000 || now - st.mtimeMs > HORA_MS) return false;
+  return vivo(pid);
+}
 
 /**
  * El freno quedó viejo en una máquina con el permiso de actualizarse sola: ¿por qué? Devuelve
  * `{ caso, pideContrasena, texto }`:
  *   · `otro-instalador`: la versión que corre trae otro install-guard.sh que el de root: pide la contraseña siempre;
- *   · `actualizando`: el candado de una actualización viva, o la versión se bajó hace menos de 24 h;
+ *   · `actualizando`: una actualización viva (actualizacionViva), o la versión se bajó hace menos de 24 h;
  *   · `fallo`: el último renglón del registro es una falla (lo del AC 22);
  *   · `trabado`: más de 24 h sin un renglón: la actualización sola no está corriendo.
  * Las 24 h se cuentan desde que esta máquina bajó la versión (`downloaded_at` del manifiesto): es desde cuando el gancho
@@ -149,7 +166,7 @@ function ultimoArranqueFallido(logDir) {
   return { salida: Number(m[1]), primera: lineas.find((l) => !/^exit=/.test(l)) || 'sin mensaje' };
 }
 
-function atraso({ prod, arnes, now = Date.now(), logDir }) {
+function atraso({ prod, arnes, now = Date.now(), logDir, uptimeS }) {
   const comando = comandoConContrasena(arnes);
   const nuevo = path.join(arnes, 'scripts', 'production', 'install-guard.sh');
   const deRoot = path.join(prod, '..', 'setup', 'install-guard.sh');
@@ -158,9 +175,7 @@ function atraso({ prod, arnes, now = Date.now(), logDir }) {
       return { caso: 'otro-instalador', pideContrasena: true, texto: `la versión nueva trae otro instalador y no se instala sola: ponelo al día con tu contraseña, en tu terminal (fuera del asistente): \`${comando}\`` };
     }
   } catch { /* sin poder comparar, sigue: el ensayo del instalador lo vuelve a mirar */ }
-  let pid = null;
-  try { pid = Number(String(fs.readFileSync(path.join(prod, 'update.lock', 'pid'), 'utf8')).trim()); } catch { /* sin candado */ }
-  if (Number.isInteger(pid) && pid > 0 && vivo(pid)) return { caso: 'actualizando', pideContrasena: false, texto: 'se está actualizando solo ahora mismo: no hace falta hacer nada' };
+  if (actualizacionViva(prod, now, uptimeS)) return { caso: 'actualizando', pideContrasena: false, texto: 'se está actualizando solo ahora mismo: no hace falta hacer nada' };
   const u = ultimoDelRegistro(prod, arnes);
   if (u.tipo === 'fallo') return { caso: 'fallo', pideContrasena: true, texto: u.texto };
   // la actualización sola ni arrancó: sudo pidió la contraseña o no tiene la regla; el instalador no llegó a anotar nada
@@ -207,4 +222,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { avisos, atraso, leerEleccion, ultimoDelRegistro, ultimaActualizacion };
+module.exports = { avisos, atraso, actualizacionViva, leerEleccion, ultimoDelRegistro, ultimaActualizacion };

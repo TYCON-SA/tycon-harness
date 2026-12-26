@@ -11,6 +11,7 @@
   "__brakes_growth": "brakes-growth.test.js: 600 s de noche y en la validación, ESTIMADO (T-2182, 2026-12-23): el doble de los 296 s que tardó en la CI pública (cola del 2026-12-23), por lo que tarda de más el agente de la validación. Sin peso llevaba el piso de 180 s y ahí no la medía nadie: el nocturno la cortó en su tope y la validación, también en el reintento de 360 s. Con 600 su tope es de 1200 s. El juego de la CI pública lleva lo medido, 296: sin peso propio tomaría el de noche. La validación la deja para el nocturno (suites-over-limit.json). Se renueva cuando una noche la mida.",
   "default": 3,
   "weights": {
+    "guard-update-fixes.test.sh": 60,
     "frozen-tree.p1.test.js": 41,
     "frozen-tree.p2.test.js": 41,
     "frozen-tree.p3.test.js": 41,
