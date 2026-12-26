@@ -1470,22 +1470,61 @@ function retiredStubPath(entry) {
   return RETIRED_HOOK_RE.test(rel) ? rel : null;
 }
 
+/** ¿`root` es el clon que mueve el instalador? Su rama es la del mecanismo; la de un clon de trabajo o un worktree, no. */
+function isInstalledClone(root) {
+  try {
+    const head = fs.readFileSync(path.join(root, '.git', 'HEAD'), 'utf8').trim();
+    return head === `ref: refs/heads/${require('./harness/sources.js').INSTALLED_BRANCH}`;
+  } catch (_) { return false; }
+}
+
+/** Las carpetas de las skills que git sigue en el clon. Una de la persona no está; si git no contesta, ninguna. */
+function trackedSkillFolders(root) {
+  const { gitOut, sinGitDelPadre } = require('../lib/clean-git-env.js');
+  const files = gitOut(root, ['ls-files', '-z', '--', 'skills'], { env: sinGitDelPadre() }) || '';
+  return new Set(files.split('\0').map((f) => path.posix.dirname(f)));
+}
+
 /**
- * En la copia instalada (la que trae el manifiesto de la versión y no es un clon de git), deja el archivo mínimo en
- * la ruta de cada gancho «superseded» propio que ya no está. Un archivo que existe no se toca; en un repo no escribe
- * nada. El de una skill, sólo en una carpeta que el manifiesto de la versión trae (no en una skill de la persona, del
- * equipo o de terceros) y que, por sus enlaces, queda dentro del árbol. `root`: la carpeta del árbol (la de
- * `scripts/hooks`). Devuelve las rutas escritas; nunca tira.
+ * Anota `rel` en `.git/info/exclude` del clon instalado: git no lo cuenta como archivo sin seguir, y la vuelta atrás a
+ * una versión que trae el gancho lo pisa en vez de frenar. La anotación vale también en las copias de trabajo de ese
+ * clon, que comparten el archivo: ahí un archivo nuevo con el nombre de un gancho retirado no sale en `git status`.
+ * Devuelve si quedó anotado.
+ */
+function excludeFromClone(root, rel) {
+  const file = path.join(root, '.git', 'info', 'exclude');
+  const line = `/${rel}`;
+  try {
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    if (text.split(/\r?\n/).includes(line)) return true;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${text && !text.endsWith('\n') ? '\n' : ''}${line}\n`);
+    return true;
+  } catch (_) { return false; }
+}
+
+/**
+ * En la copia instalada, deja el archivo mínimo en la ruta de cada gancho «superseded» propio que ya no está. La copia
+ * instalada es la que trae el manifiesto de la versión, o el clon que mueve el instalador, donde además queda anotado en
+ * su `exclude`. Un archivo que existe no se toca; en cualquier otro repo no escribe nada. El de una skill, sólo en una
+ * carpeta que trae la versión (no en una skill de la persona, del equipo o de terceros) y que, por sus enlaces, queda
+ * dentro del árbol. `root`: la carpeta del árbol (la de `scripts/hooks`). Devuelve las rutas escritas; nunca tira.
  */
 function writeRetiredHookStubs(root, superseded) {
   const written = [];
   try {
-    if (!root || fs.existsSync(path.join(root, '.git'))) return written;
-    let release = null;
-    try { release = require('./harness/release.js'); } catch (_) { return written; }
-    if (!release.MANIFEST_NAME || !fs.existsSync(path.join(root, release.MANIFEST_NAME))) return written;
-    const manifest = release.readManifest(root);
-    const shipped = new Set(((manifest && manifest.files) || []).map((f) => f && typeof f.path === 'string' && path.posix.dirname(f.path)));
+    if (!root) return written;
+    const clone = isInstalledClone(root);
+    if (!clone && fs.existsSync(path.join(root, '.git'))) return written;
+    let shipped;
+    if (clone) shipped = trackedSkillFolders(root);
+    else {
+      let release = null;
+      try { release = require('./harness/release.js'); } catch (_) { return written; }
+      if (!release.MANIFEST_NAME || !fs.existsSync(path.join(root, release.MANIFEST_NAME))) return written;
+      const manifest = release.readManifest(root);
+      shipped = new Set(((manifest && manifest.files) || []).map((f) => f && typeof f.path === 'string' && path.posix.dirname(f.path)));
+    }
     const realRoot = fs.realpathSync(root);
     for (const entry of superseded || []) {
       const rel = retiredStubPath(entry);
@@ -1496,6 +1535,7 @@ function writeRetiredHookStubs(root, superseded) {
       let realDir = '';
       try { realDir = fs.realpathSync(path.dirname(abs)); } catch (_) { continue; }
       if (!realDir.startsWith(realRoot + path.sep)) continue;
+      if (clone && !excludeFromClone(root, rel)) continue;
       try { fs.writeFileSync(abs, RETIRED_HOOK_TEXT, { flag: 'wx', mode: 0o644 }); written.push(rel); } catch (_) { /* otro lo escribió, o no se puede: sigue el cartel */ }
     }
   } catch (_) { /* nunca corta la instalación */ }
