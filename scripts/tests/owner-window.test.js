@@ -26,6 +26,32 @@ const { shellPath } = require('./lib/shell-path.js');
 const { systemBash } = require('./lib/real-shell.js');
 const owDelArnes = require('../lib/owner-window.js');
 
+// --- medición de una vez (rama -medir, no se mergea): la primera lectura de la máquina, en frío y con carga ---
+// Va primero en el archivo: la suite corre sola en una máquina nueva, así que es la primera vez que la máquina abre
+// PowerShell 5.1 y su servicio de consultas. Mide por separado abrir PowerShell vacío, la primera consulta de procesos y
+// las siguientes, con un tope de 60 s para ver cuánto tarda de verdad. Sale roja a propósito con un renglón.
+{
+  const { spawn } = require('child_process');
+  const { performance } = require('perf_hooks');
+  test('F0 Windows_PrimeraLectura_EnFrioConCarga', { skip: process.platform !== 'win32' && 'sólo en Windows' }, () => {
+    const carga = [];
+    for (let i = 0; i < os.cpus().length; i++) carga.push(spawn(process.execPath, ['-e', 'for(;;){}'], { stdio: 'ignore', windowsHide: true }));
+    const partes = [];
+    try {
+      // mide el reloj: cuánto espera quien lee, tiempo de pared
+      let t0 = performance.now();
+      const vacio = spawnSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+      partes.push(`powershell vacío ${Math.round(performance.now() - t0)} ms (status ${vacio.status})`);
+      for (let k = 1; k <= 4; k++) {
+        t0 = performance.now();
+        const leido = owDelArnes.leerCercanosWindows({ pid: process.pid, herramientas: true, timeout: 60000 });
+        partes.push(`lectura ${k} ${Math.round(performance.now() - t0)} ms${leido ? '' : ' ✗'}`);
+      }
+    } finally { for (const c of carga) { try { c.kill(); } catch (_) { /* ya terminó */ } } }
+    assert.fail(`cpus=${os.cpus().length} · ${partes.join(' · ')}`);
+  });
+}
+
 // Los árboles de procesos de estas pruebas tienen la forma de Mac: la ventana los juzga con las reglas de Mac en
 // cualquier máquina. Sin la plataforma usa la de la máquina, y en Windows leía estos árboles con las reglas de Windows.
 // La llamada que dice su plataforma (las de Windows, más abajo) o que no trae árbol (lee el de la máquina) va tal cual.
