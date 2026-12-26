@@ -5910,3 +5910,36 @@ test('Exigir_LaPlataformaQueSePasa_JuzgaElArbolConSusReglas (T-1945)', (t) => {
   const sin = firmar({});
   assert.strictEqual(sin.e.codigo === 0, process.platform !== 'win32', sin.e.motivo);
 });
+
+// --- medición de una vez (rama -medir, no se mergea) ---
+{
+// La lectura del click, una tras otra durante 150 s mientras corren las suites vecinas: cuánto tarda cada una y, si una se
+// cuelga, qué había vivo. Cada prueba sale roja a propósito con un renglón: el registro de la CI muestra pocos.
+const { performance } = require('perf_hooks');
+const contar = (img) => { try { return (execFileSync('tasklist', ['/fo', 'csv', '/nh', '/fi', `IMAGENAME eq ${img}`], { encoding: 'utf8', timeout: 5000, windowsHide: true }).match(/^"/gm) || []).length; } catch (e) { return `x(${e.code || e.message})`; } };
+const medidas = [];
+const colgadas = [];
+const EN_WINDOWS = process.platform === 'win32';
+test('M0 Windows_LecturaDelClick_UnaTrasOtra', { skip: !EN_WINDOWS && 'sólo en Windows' }, () => {
+  // mide el reloj: cuánto espera quien lee, tiempo de pared
+  const fin = performance.now() + 150000;
+  while (performance.now() < fin) {
+    let r = null;
+    const espia = (cmd, args, o) => { r = spawnSync(cmd, args, o); return r; };
+    const t0 = performance.now();
+    const leido = owDelArnes.leerCercanosWindows({ pid: process.pid, herramientas: true, spawnSync: espia });
+    const ms = Math.round(performance.now() - t0);
+    medidas.push(ms);
+    if (!leido) {
+      colgadas.push(`${new Date().toISOString().slice(11, 19)} ${ms} ms status=${r && r.status} señal=${r && r.signal} error=${r && r.error && r.error.code} ps=${contar('powershell.exe')} wmi=${contar('WmiPrvSE.exe')} stderr=${String((r && r.stderr) || '').replace(/\s+/g, ' ').slice(0, 300)}`);
+    }
+  }
+  const o = [...medidas].sort((a, b) => a - b);
+  assert.fail(`lecturas ${o.length} · med ${o[Math.floor(o.length / 2)]} · p95 ${o[Math.floor(o.length * 0.95)]} · máx ${o[o.length - 1]} ms · sin leer ${colgadas.length}`);
+});
+for (let k = 0; k < 4; k++) {
+  test(`M${k + 1} Windows_LecturaColgada_${k + 1}`, { skip: !EN_WINDOWS && 'sólo en Windows' }, () => {
+    assert.fail(colgadas[k] || 'ninguna');
+  });
+}
+}

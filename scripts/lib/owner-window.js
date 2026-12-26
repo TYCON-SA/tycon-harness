@@ -185,10 +185,21 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync, cons
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
   let r;
+  // medición de una vez (rama -medir): cada lectura deja una carpeta vacía en la temporal de la suite con cuánto tardó
+  const medirT0 = Date.now();
   try {
     r = spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta],
       { encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024, env });
   } catch (_) { return null; }
+  try {
+    const ms = Date.now() - medirT0;
+    let extra = '';
+    if (r && r.error) {
+      const contar = (img) => { try { return (require('child_process').execFileSync('tasklist', ['/fo', 'csv', '/nh', '/fi', `IMAGENAME eq ${img}`], { encoding: 'utf8', timeout: 5000, windowsHide: true }).match(/^"/gm) || []).length; } catch (_) { return 'x'; } };
+      extra = `-ps${contar('powershell.exe')}-wmi${contar('WmiPrvSE.exe')}-${String(r.error.code || '').slice(0, 12)}`;
+    }
+    fs.mkdirSync(path.join(os.tmpdir(), `lec-${new Date(medirT0).toISOString().slice(11, 19).replace(/:/g, '')}-${ms}ms-${r && r.status}${extra}-${process.pid}`), { recursive: true });
+  } catch (_) { /* medición */ }
   if (!r || r.error || r.status !== 0 || !r.stdout) return null;
   let lista;
   try { lista = JSON.parse(String(r.stdout).replace(/^\uFEFF/, '')); } catch (_) { return null; }
