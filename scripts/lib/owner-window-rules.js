@@ -338,10 +338,12 @@ function sinRecorte(comando) {
   let resto = entero;
   for (let vueltas = 0, otra = true; otra && vueltas < 6; vueltas++) {
     otra = false;
+    // sólo en el final: los recortes son cortos, y buscarlos en un comando largo lleno de espacios tarda segundos
+    const desde = Math.max(0, resto.length - 400);
     for (const re of RECORTES) {
-      const m = re.exec(resto);
+      const m = re.exec(resto.slice(desde));
       if (!m || m.index === 0) continue;
-      resto = resto.slice(0, m.index).trimEnd();
+      resto = resto.slice(0, desde + m.index).trimEnd();
       otra = true;
       break;
     }

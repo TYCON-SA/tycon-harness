@@ -887,3 +887,18 @@ test('T23 FirmaLargaConRecorte_DiceQueSacarSinRepetirElComando', (t) => {
   assert.ok(r.texto.startsWith('corré el mismo comando, solo, sin «2>&1 | tail -5» atrás: la firma va en su forma exacta, sola'), r.texto);
   assert.ok(!r.texto.includes('x'.repeat(950)), 'repite el comando largo');
 });
+
+// Los recortes se buscan sólo en el final del comando: con muchos espacios seguidos, buscarlos en todo el texto tardaba segundos.
+// 🔴 Falla con: una búsqueda de los recortes en el comando entero (60.000 espacios tardaban unos 12 s).
+test('T24 FirmaConMuchosEspacios_LaNegativaNoTarda', async (t) => {
+  const espacios = ' '.repeat(60000);
+  for (const cmd of [CMD + espacios + '|| true', CMD + espacios + '| tail -5', `${CMD} 2>&1${espacios};${espacios}echo $?`]) {
+    await t.test(`${cmd.length} letras`, (tt) => {
+      const casa = casaNueva(tt);
+      let r;
+      const ms = require('./lib/time-budget.js').tiempoDeProcesador(() => { r = pedir(casa, conComando(cmd)); });
+      assert.strictEqual(r.decision, 'deny', r.texto);
+      assert.ok(ms < 1500, `tardó ${ms} ms de procesador`);
+    });
+  }
+});
