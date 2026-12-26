@@ -156,9 +156,10 @@ se rompe). Usá el comando, que
 valida el schema y resuelve/crea el run dir solo:
 
 ```bash
-# El array de findings va por --findings (archivo JSON o '-' = stdin).
+# El array de findings va en un archivo JSON, escrito antes con la herramienta de editar (Write; en Codex,
+# apply_patch) en tu carpeta temporal.
 node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js write-findings \
-  --story <story_path> --repo <repo> --findings <array.json | ->
+  --story <story_path> --repo <repo> --findings <array.json>
 ```
 
 La carpeta es la de la corrida: la que anotó `start` en el marcador (`runDir`), no «la más nueva de la story». Sin una

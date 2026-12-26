@@ -30,6 +30,7 @@ existe — y en un canario, ORDENÁ llamarla en vez de preguntar si está.
 | Grafo de código (codebase-memory) — búsqueda / trazas | `mcp__codebase_memory__search_graph` · `mcp__codebase_memory__trace_path` (los usan los advisors de wiring y sibling-pattern) — el deployer lo registra **sólo si el binario `codebase-memory-mcp` está en el PATH** de la máquina; si no está, declarar la ausencia y usar CodeGraph o `grep` |
 | CodeGraph — búsqueda estructural de código | tools `mcp__codegraph__codegraph_*` (`_search`, `_context`, `_callers`, `_impact`, …) — el deployer lo registra **sólo si el binario `codegraph` está en el PATH** de la máquina; si no está, declarar la ausencia y usar `grep` | <!-- integration: codegraph -->
 | Pregunta abierta por voz (Spokenly) | `mcp__spokenly__ask_user_dictation` — **sólo si** el server HTTP de Spokenly figura en el `~/.claude.json` de la máquina; si no, la pregunta va por el canal normal |
+| Escribir o cambiar un archivo — historias, notas y temporales también; nunca por consola | `apply_patch` |
 | Pregunta con opciones cerradas | ❌ sin equivalente — usar pregunta numerada en texto plano con opción default explícita (definición §2.3 de codex-migration.md) |
 | Ejecución en segundo plano | shell con `&` + archivo de log; no hay notificación automática de término |
 | Ver progreso de tareas de fondo | ❌ sin comando — leer el log del paso lanzado |

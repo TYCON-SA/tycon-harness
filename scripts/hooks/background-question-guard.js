@@ -4,7 +4,8 @@
  * background-question-guard.js — con una coordinadora confirmada y viva, una sesión de fondo que abrió ella no le
  * pregunta a la persona: la pregunta va a la coordinadora, que es quien se la muestra.
  *
- *   Claude: PreToolUse de AskUserQuestion y del dictado (mcp__spokenly__ask_user_dictation). Niega si hay una
+ *   Claude: PreToolUse de AskUserQuestion, del dictado (mcp__spokenly__ask_user_dictation) y del cierre de turno de la app
+ *           de escritorio cuando pregunta (`ask` o `steps`: el recuadro con botones, wrapUpAsks). Niega si hay una
  *           coordinadora confirmada por el dueño y viva que no es esta sesión, y esta sesión es de fondo y la abrió la
  *           coordinadora (T-463), o el dueño marcó que no está. La que abrió el dueño, de fondo o no, pregunta en su
  *           pestaña (T-807). El texto dice qué mandarle y a quién. La pregunta queda anotada (coordination.js
@@ -104,7 +105,11 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const QUESTION_TOOLS = new Set(['AskUserQuestion', 'mcp__spokenly__ask_user_dictation']);
+// Las herramientas de la app de escritorio que mira este freno, en un solo lugar: la que abre otra sesión y la que cierra
+// el turno con un recuadro (con `ask` o `steps`, le muestra a la persona una pregunta con botones en la pestaña)
+const APP_START_TOOL = 'mcp__ccd_session__start_session';
+const APP_WRAP_UP_TOOL = 'mcp__ccd_turn__wrap_up';
+const QUESTION_TOOLS = new Set(['AskUserQuestion', 'mcp__spokenly__ask_user_dictation', APP_WRAP_UP_TOOL]);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const MESSAGE_TOOL = 'SendMessage';
 // un destino que no es otra sesión: la conversación principal o un ayudante de la propia sesión (su id)
@@ -135,10 +140,34 @@ function logError(home, message) {
   try { fs.appendFileSync(path.join(stateDirOf(home), 'hook-errors.log'), `[${new Date().toISOString()}] ${NOMBRE}: ${message}\n\n`, 'utf8'); } catch { /* sin registro tampoco */ }
 }
 
-/** Lo que pregunta la herramienta, para reconocer el sello de una firma. */
+// los nombres con que el cierre de turno de la app lleva su pregunta: `ask`, y los de antes que la app todavía lee
+const WRAP_UP_ASK_FIELDS = ['ask', 'next_ask', 'next_brief'];
+const wrapUpAskText = (i) => WRAP_UP_ASK_FIELDS.map((k) => i[k]).find((x) => typeof x === 'string' && x.trim()) || '';
+
+/**
+ * ¿El cierre de turno de la app le muestra a la persona una pregunta con botones? Con la pregunta (`ask`, o un nombre de
+ * antes), o con `steps`: la app dibuja los pasos de un plan con dos botones aunque no traiga pregunta. `actions` sin
+ * pregunta no dibuja ningún botón, y el resumen (`recap`) solo tampoco: pasan. Leído en la app de escritorio (26/12).
+ */
+function wrapUpAsks(input) {
+  const i = input && typeof input === 'object' ? input : {};
+  return Boolean(wrapUpAskText(i)) || (Array.isArray(i.steps) && i.steps.length > 0);
+}
+
+/** Lo que pregunta la herramienta, para reconocer el sello de una firma y anotarla para la coordinadora. */
 function textoDe(input) {
   const i = input && typeof input === 'object' ? input : {};
   if (Array.isArray(i.questions)) return i.questions.map((q) => (q && q.question) || '').join(' ');
+  if (wrapUpAsks(i)) {
+    // la pregunta del recuadro y sus botones (o los pasos que ofrece seguir), para que la coordinadora la vea entera
+    // un paso o un botón puede venir como texto suelto o como objeto; los botones, también con el nombre de antes
+    // (se leen por nombre y no como `.actions`: la prueba de los modos de trabajo vigila quién lee las acciones de un modo)
+    const { actions: deHoy, next_actions: deAntes } = i;
+    const botones = Array.isArray(deHoy) ? deHoy : (Array.isArray(deAntes) ? deAntes : []);
+    const opciones = (Array.isArray(i.steps) && i.steps.length ? i.steps.map((x) => (typeof x === 'string' ? x : x && x.text)) : botones.map((x) => (typeof x === 'string' ? x : x && (x.label || x.action))))
+      .filter((x) => typeof x === 'string' && x.trim());
+    return [wrapUpAskText(i) || '¿Sigo con estos pasos del plan?', opciones.length ? `(${opciones.join(' · ')})` : ''].filter(Boolean).join(' ');
+  }
   return String(i.question || i.prompt || i.message || i.text || '');
 }
 
@@ -581,6 +610,9 @@ function decidir(evento, { home = os.homedir(), env = process.env, arnes, ahora 
     return decidirMensaje({ home, sid, to, env, arnes });
   }
   if (!QUESTION_TOOLS.has(d.tool_name)) return null;
+  // el cierre de turno de la app sin pregunta ni pasos es sólo el resumen: no le pregunta nada a la persona
+  const cierre = d.tool_name === APP_WRAP_UP_TOOL;
+  if (cierre && !wrapUpAsks(d.tool_input)) return null;
   // en cualquier sesión: un cuadro de aprobación sin el código del guion no aprueba nada
   if (d.tool_name === 'AskUserQuestion') {
     const sinCodigo = decidirAprobacionSinCodigo(d.tool_input, home);
@@ -614,12 +646,12 @@ function decidir(evento, { home = os.homedir(), env = process.env, arnes, ahora 
   } catch (e) { logError(home, `no pude llevar el registro de las preguntas a la coordinadora (${(e && e.message) || e}): negué sin plazo`); }
   const base = textoDeLaNegativa({ nombre: c.name, sid: c.sid, firma, soloClick, duda: c.duda, ausente: !!c.ausente });
   const aviso = anotada ? ' La coordinadora la ve en su aviso de cada turno mientras no la resuelve. Si tarda, seguí con lo que no depende de la respuesta: la pregunta no se le muestra a la persona en esta pestaña.' : '';
-  return { decision: 'deny', reason: `${base}${aviso}` };
+  const otraVez = cierre ? ` Repetí el cierre del turno (${APP_WRAP_UP_TOOL}) sin ask, actions ni steps, con el resumen solo, y seguí con lo que no depende de la respuesta.` : '';
+  return { decision: 'deny', reason: `${base}${aviso}${otraVez}` };
 }
 
-// La herramienta de la app de escritorio con que una sesión abre otra, y su respuesta cuando la abrió (medido en la app,
+// La respuesta de la herramienta de la app que abre otra sesión (APP_START_TOOL), cuando la abrió (medido en la app,
 // Claude Code 2.1.355): «Started session "<título>" (session_id: local_<id>, name: …)»
-const APP_START_TOOL = 'mcp__ccd_session__start_session';
 const APP_STARTED = /^Started session [\s\S]*?\(session_id: (local_[0-9a-f-]{36})[,)]/;
 const APP_HOST_ID = /^local_[0-9a-f-]{36}$/;
 // lo que se lee del principio de la conversación de la sesión; la de la coordinadora se lee entera, por tramos
@@ -748,7 +780,7 @@ function launchedFromApp({ home, sid, coord }) {
   return { launched: false };
 }
 
-module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, decidir, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaLanzada, coordinadoraDeLaSesion, esDeFondo, launchedFromApp };
+module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, APP_WRAP_UP_TOOL, wrapUpAsks, wrapUpQuestionText: textoDe, decidir, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaLanzada, coordinadoraDeLaSesion, esDeFondo, launchedFromApp };
 
 if (require.main === module) {
   if (process.env.TYCON_BG_QUESTION_GUARD === '0') process.exit(0);

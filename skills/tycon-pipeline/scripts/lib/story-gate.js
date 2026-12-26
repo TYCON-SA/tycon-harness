@@ -150,6 +150,9 @@ const cupoDelCarril = (adhoc, defecto = DEFAULT_ADHOC_MAX_FILES) => (Number.isFi
 // PowerShell; una firma se imprime con la ruta absoluta (signatureCommand), porque la forma de la firma exige un literal
 const MARKER_REL = pipelineRel('scripts/marker.js');
 const MARKER_JS = homePath(MARKER_REL);
+// cómo se nombra la herramienta de editar en los carteles: por su nombre en las dos herramientas, para que el modelo
+// vaya a ella después de un freno y no pruebe otra forma de consola (decisión 285)
+const HERRAMIENTA_DE_EDITAR = 'Edit o Write; en Codex, apply_patch';
 // el tablero de la oficina, en la carpeta de estado: lo escribe sólo su comando. Con el tablero en el sitio (historia
 // 8.341), también la copia del sitio, la cola sin red y los nombres de los pendientes
 const BOARD_FILE = /(^|[\\/])coordination[\\/]tablero(-sitio\.json|-cola\.jsonl|-cola-nombres\.json|\.json)$/;
@@ -820,8 +823,9 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  `pending`, solo y en su forma exacta, y ella lo aprueba en la ventana o en el cuadro; o lo corre en su terminal',
       '  con `--terminal`. Un reenvío (`--relayed-by`) no la da.',
       '  Si sólo la NOMBRA un texto entre comillas (la descripción de un pedido, un mensaje): en un comando con un',
-      '  programa que puede correr un texto (gh, az, git, un shell…) ese texto cuenta como comando. Escribilo antes a',
-      '  un archivo (`cat > /tmp/cuerpo.md <<\'EOF\'`) y pasalo con `--body-file` (o `--description @/tmp/cuerpo.md`).',
+      '  programa que puede correr un texto (gh, az, git, un shell…) ese texto cuenta como comando. Escribilo antes en',
+      `  un archivo de tu carpeta temporal con la herramienta de editar (${HERRAMIENTA_DE_EDITAR}) y pasalo con`,
+      '  `--body-file` (o `--description @<archivo>`).',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'git-config') {
@@ -1135,15 +1139,16 @@ function storyByConsoleMessage(rutas, via) {
     '',
     ...rutas.map((p) => `  ${norm(p)}`),
     ...(via ? [`  (detectado en ${via})`] : []),
-    '  Una historia se edita con la herramienta de edición (Edit/Write), que el arnés lee. Desde un comando no se ve',
-    '  qué queda escrito. Para cambiar su estado usá el comando del orquestador:',
+    `  Una historia se edita con la herramienta de edición (${HERRAMIENTA_DE_EDITAR}), que el arnés lee. Desde`,
+    '  la consola no se ve qué queda escrito: no pruebes otra forma de consola, frena igual.',
+    '  Para cambiar su estado usá el comando del orquestador:',
     `  · node ${MARKER_JS} update-story-status <ruta de la historia> <estado>`,
     `  · node ${MARKER_JS} update-pipeline-status <ruta de la historia> <tanda|--all> <estado>`,
-    '  Si el comando es un guion que escribe OTRO archivo y sólo nombra la historia en un texto, el freno no sabe a cuál',
-    '  escribe. Pasale la ruta como argumento (`python - "<ruta>" <<\'PY\'` y `sys.argv[1]`) o poné ese texto en un',
-    '  archivo aparte que el guion lea.',
-    '  El argumento sirve sólo si la ruta es un dato. Si el guion la abre para escribir (`open(sys.argv[1], \'w\')`, o',
-    '  `p = sys.argv[1]` y después `open(p, \'w\')`), está escribiendo la historia y frena igual: usá Edit/Write.',
+    '  Si es un programa que tenés que correr, escribe OTRO archivo y sólo nombra la historia en un texto, el freno no',
+    '  sabe a cuál escribe: pasale ese nombre como argumento o poné ese texto en un archivo aparte que el programa lea.',
+    '  El argumento sirve sólo si la ruta es un dato. Si el programa la abre para escribir (`open(sys.argv[1], \'w\')`),',
+    '  está escribiendo la historia y frena igual: usá Edit/Write (en Codex, apply_patch).',
+    '  Si frena y tu comando no escribía la historia, decíselo a la persona: es un freno de más y se anota.',
   ].join('\n');
 }
 
@@ -1153,4 +1158,5 @@ module.exports = {
   computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isExtraActionResultsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
   STORY_INTENT_PATTERNS,
   DEFAULT_ADHOC_MAX_FILES, DELEGATED_ADHOC_MAX_FILES, cupoDelegado, cupoAlDeclarar, EXTRA_CODE_EXTS, NEVER_CODE_SEGMENTS, HARNESS_REPO_SEGMENTS, MARKER_JS, MARKER_REL,
+  HERRAMIENTA_DE_EDITAR,
 };
