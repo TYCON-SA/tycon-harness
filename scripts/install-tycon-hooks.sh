@@ -760,11 +760,19 @@ elif [[ ${#UT_PRESENT[@]} -gt 0 ]]; then
   # la carpeta del estado la sabe tycon-home.js; en una copia parcial sin él, una carpeta temporal
   QS_STATE="$(node -e 'process.stdout.write(require(process.argv[1]).stateDir())' "$SCRIPT_DIR/setup/harness/tycon-home.js" 2>/dev/null || true)"
   [[ -n "$QS_STATE" ]] || QS_STATE="${TMPDIR:-/tmp}/tycon-quick-suite"
-  if ! node "$QUICK_SUITE_JS" --state-dir "$QS_STATE" --watch "$UT_SKILLS/tycon-pipeline/scripts" "${UT_PRESENT[@]}" >/dev/null 2>&1; then
+  # su renglón «rojas: …» dice qué suite y qué prueba: va primero en el aviso, que la salud corta a 300 letras
+  if ! QS_OUT="$(node "$QUICK_SUITE_JS" --state-dir "$QS_STATE" --watch "$UT_SKILLS/tycon-pipeline/scripts" "${UT_PRESENT[@]}" 2>&1)"; then
     UT_FROM="installed"
     if [[ -f "$SKILLS_DIR_JS" ]]; then UT_FROM="$(_skills_dir read --source 2>/dev/null)" || UT_FROM="sin dato"; fi
-    echo "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull (skills: ${UT_SKILLS} · salió de: ${UT_FROM}) — hooks/gates pueden tener una regresión."
-    echo "   Diagnóstico: node --test ${UT_PRESENT[*]}"
+    # sin el renglón (no corrió, la cortaron, se cayó) grep sale 1: con set -e y pipefail cortaría el instalador callado
+    # grep lee de un `<<<`, no de un tubo: con -m1 sale apenas lo encuentra y, con pipefail, el printf de un tubo podía
+    # morir por SIGPIPE y tirar el renglón que sí estaba
+    QS_ROJAS="$(grep -m1 '^rojas: ' <<<"$QS_OUT" | cut -c1-400)" || QS_ROJAS=""
+    # sin ese renglón (se cayó o la cortaron), el último que dijo: el motivo, en vez de un «FALLÓ» sin causa
+    [[ -n "$QS_ROJAS" ]] || QS_ROJAS="$(grep -v '^[[:space:]]*$' <<<"$QS_OUT" | tail -n 1 | cut -c1-400)" || QS_ROJAS=""
+    echo "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull${QS_ROJAS:+ — $QS_ROJAS} (skills: ${UT_SKILLS} · salió de: ${UT_FROM}) — hooks/gates pueden tener una regresión."
+    # la misma corrida (la casa vacía y el mismo Node): un `node --test` suelto con la casa de verdad puede pasar
+    echo "   Diagnóstico: \"$HNODE\" \"$QUICK_SUITE_JS\" --state-dir \"$QS_STATE\" --watch \"$UT_SKILLS/tycon-pipeline/scripts\" ${UT_PRESENT[*]} (el detalle, en $QS_STATE/quick-suite.log)"
   fi
 fi
 
