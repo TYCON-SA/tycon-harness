@@ -185,10 +185,36 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync, cons
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
   let r;
+  // medición de una vez (rama -medir): si la lectura pasa de 7 s, un vigía aparte anota en la temporal de la suite qué
+  // procesos desaparecieron mientras tanto (nombre, número, padre) y si el servicio de consultas cambió de número
+  const medirT0 = Date.now();
+  let vigiaMedir = null;
+  try {
+    const marca = `${new Date(medirT0).toISOString().slice(11, 19).replace(/:/g, '')}-${process.pid}`;
+    const guion = [
+      "const { execFileSync } = require('child_process'); const fs = require('fs'); const path = require('path');",
+      "const foto = () => { try { return execFileSync('C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe', ['-NoProfile', '-Command', \"Get-Process | ForEach-Object { '{0}|{1}|{2}' -f $_.Id,$_.ProcessName,$(try { $_.Parent.Id } catch { '' }) }\"], { encoding: 'utf8', timeout: 6000, windowsHide: true }).split(/\\r?\\n/).filter(Boolean); } catch (e) { return ['x|' + (e.code || 'error') + '|']; } };",
+      // la primera foto a los 3 s: las lecturas normales terminan antes y el vigía muere sin sumar carga
+      'setTimeout(() => { const antes = foto(); setTimeout(() => {',
+      '  const despues = new Set(foto().map((l) => l.split("|")[0]));',
+      '  const fueron = antes.filter((l) => !despues.has(l.split("|")[0])).slice(0, 4);',
+      '  const wmi = (ls) => ls.filter((l) => /\\|WmiPrvSE\\|/i.test(l)).map((l) => l.split("|")[0]).join("+") || "-";',
+      `  const dir = (n) => { try { fs.mkdirSync(path.join(${JSON.stringify(os.tmpdir())}, n.replace(/[^\\w.+-]/g, '_').slice(0, 120)), { recursive: true }); } catch (_) {} };`,
+      `  dir('b-${marca}-wmi-' + wmi(antes) + '-a-' + wmi(foto()));`,
+      `  for (const l of fueron) dir('c-${marca}-murio-' + l.replace(/\\|/g, '-'));`,
+      '}, 4000); }, 3000);',
+    ].join('\n');
+    vigiaMedir = require('child_process').spawn(process.execPath, ['-e', guion], { stdio: 'ignore', windowsHide: true });
+  } catch (_) { vigiaMedir = null; }
   try {
     r = spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta],
       { encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024, env });
   } catch (_) { return null; }
+  try {
+    const ms = Date.now() - medirT0;
+    if (ms < 7000 && vigiaMedir) vigiaMedir.kill();
+    else fs.mkdirSync(path.join(os.tmpdir(), `a-lento-${ms}ms-${new Date(medirT0).toISOString().slice(11, 19).replace(/:/g, '')}-${process.pid}-st${r && r.status}-${String((r && r.error && r.error.code) || '')}`), { recursive: true });
+  } catch (_) { /* medición */ }
   if (!r || r.error || r.status !== 0 || !r.stdout) return null;
   let lista;
   try { lista = JSON.parse(String(r.stdout).replace(/^\uFEFF/, '')); } catch (_) { return null; }
