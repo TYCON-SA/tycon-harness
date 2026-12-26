@@ -2041,7 +2041,8 @@ for (const platform of ['posix', 'windows']) {
 
 // ── El archivo mínimo de un gancho retirado ──────────────────────────────────────────────────────────────────────────
 // Una sesión abierta antes de retirar un gancho lo sigue llamando por su ruta en cada comando: sin archivo muestra
-// «Cannot find module». En la copia instalada el aplicador deja ahí el archivo mínimo; en un repo no escribe nada.
+// «Cannot find module». En la copia instalada (la versión bajada o el clon que mueve el instalador) el aplicador deja
+// ahí el archivo mínimo; en cualquier otro repo no escribe nada.
 const RETIRED_LIST = (superseded) => LIST_OF([H('Stop', '', '@tcg:a.js')], { superseded });
 const listFiles = (dir) => {
   const out = [];
@@ -2087,6 +2088,125 @@ test('RetiredHook_RepoOrNoManifestOrCheck_WritesNothing @cartel-gancho-borrado',
     const r = run(L, args);
     assert.strictEqual(r.status, 0, `${name}: ${r.stderr}`);
     assert.ok(!fs.existsSync(path.join(L.hooksDir, 'gone.js')), `${name}: no se escribe`);
+  }
+});
+
+/** Un árbol de juguete en git, en `branch`: la primera versión trae los dos ganchos y la segunda los retira. */
+const RETIRED_IN_CLONE = ['scripts/hooks/gone.js', 'tycon-pipeline/scripts/gone.js', 'own-skill/scripts/gone.js', 'missing-skill/scripts/gone.js'];
+function cloneLab(t, branch) {
+  const L = lab(t, { list: RETIRED_LIST(RETIRED_IN_CLONE), files: ['@tcg:a.js', '@tcg:gone.js', 'tycon-pipeline/scripts/gone.js', 'tycon-pipeline/scripts/stays.js'] });
+  const tree = path.dirname(path.dirname(L.hooksDir));
+  const env = { PATH: process.env.PATH, HOME: L.home, USERPROFILE: L.home, GIT_CONFIG_GLOBAL: path.join(L.base, 'no-config'), GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'lab', GIT_AUTHOR_EMAIL: 'lab@example.invalid', GIT_COMMITTER_NAME: 'lab', GIT_COMMITTER_EMAIL: 'lab@example.invalid' };
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: tree, env, encoding: 'utf8', windowsHide: true });
+    assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  git('init', '-q', '-b', branch);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'con los ganchos');
+  const before = git('rev-parse', 'HEAD');
+  git('rm', '-q', 'scripts/hooks/gone.js', 'skills/tycon-pipeline/scripts/gone.js');
+  git('commit', '-q', '-m', 'sin los ganchos');
+  // una skill de la persona, que git no sigue
+  fs.mkdirSync(path.join(L.skills, 'own-skill', 'scripts'), { recursive: true });
+  return { L, tree, env, git, before, after: git('rev-parse', 'HEAD') };
+}
+
+// 🔴 Falla con: no escribir el archivo mínimo en el clon que mueve el instalador (una sesión abierta muestra «Cannot find
+//    module»), dejarlo como archivo sin seguir (la vuelta atrás frena), pisar con él el gancho de verdad, anotarlo dos
+//    veces o escribirlo en una skill de la persona.
+test('RetiredHook_InstalledClone_StubLeft_TreeClean_RollbackGetsTheRealHook @T-2282', (t) => {
+  const { L, tree, env, git, before, after } = cloneLab(t, 'tycon/installed');
+  const S = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'sources.js'));
+  const stubs = [path.join(L.hooksDir, 'gone.js'), path.join(L.skills, 'tycon-pipeline', 'scripts', 'gone.js')];
+  const texts = () => stubs.map((f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null));
+  const exclude = () => fs.readFileSync(path.join(tree, '.git', 'info', 'exclude'), 'utf8');
+
+  const r = run(L);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(texts(), [mod.RETIRED_HOOK_TEXT, mod.RETIRED_HOOK_TEXT]);
+  assert.deepStrictEqual(fs.readdirSync(path.join(L.skills, 'own-skill', 'scripts')), [], 'una skill de la persona no se toca');
+  assert.ok(!fs.existsSync(path.join(L.skills, 'missing-skill')), 'no crea la carpeta de una skill que no está');
+  assert.strictEqual(git('status', '--porcelain', '--untracked-files=all'), '', 'el árbol queda limpio para git');
+
+  const once = exclude();
+  assert.strictEqual(run(L).status, 0);
+  assert.strictEqual(exclude(), once, 'la segunda vuelta no lo anota de nuevo');
+
+  // la vuelta atrás a la versión que trae los ganchos: no frena, y quedan los de verdad
+  assert.deepStrictEqual(S.untrackedInTheWay(tree, before, env), []);
+  git('reset', '-q', '--hard', before);
+  assert.deepStrictEqual(texts(), ['// hook de juguete\n', '// hook de juguete\n']);
+  assert.strictEqual(run(L).status, 0);
+  assert.deepStrictEqual(texts(), ['// hook de juguete\n', '// hook de juguete\n'], 'el gancho de verdad no se pisa');
+  git('reset', '-q', '--hard', after);
+  assert.strictEqual(run(L).status, 0);
+  assert.deepStrictEqual(texts(), [mod.RETIRED_HOOK_TEXT, mod.RETIRED_HOOK_TEXT], 'de vuelta adelante, otra vez');
+  assert.strictEqual(exclude(), once, 'escribirlo otra vez no lo anota dos veces');
+});
+
+// 🔴 Falla con: perder o pegar lo que la persona tenía en `exclude`, dejar el archivo mínimo sin poder anotarlo (la
+//    vuelta atrás frena), o tomar un git que no contesta como permiso para escribir en las skills.
+test('RetiredHook_InstalledClone_ExcludeMissingOrUnwritable_GitSilent @T-2282', (t) => {
+  const hook = 'scripts/hooks/gone.js';
+  const skill = 'skills/tycon-pipeline/scripts/gone.js';
+  const lines = `/${hook}\n/${skill}\n`;
+  for (const [name, prepare, written, text] of [
+    ['sin la carpeta info', (g) => fs.rmSync(path.join(g, 'info'), { recursive: true, force: true }), [hook, skill], lines],
+    ['sin el archivo', (g) => fs.rmSync(path.join(g, 'info', 'exclude'), { force: true }), [hook, skill], lines],
+    ['sin salto al final', (g) => fs.writeFileSync(path.join(g, 'info', 'exclude'), 'mio.txt'), [hook, skill], `mio.txt\n${lines}`],
+    ['con finales de Windows y ya anotado', (g) => fs.writeFileSync(path.join(g, 'info', 'exclude'), `mio.txt\r\n/${hook}\r\n`), [hook, skill], `mio.txt\r\n/${hook}\r\n/${skill}\n`],
+    ['no se puede escribir', (g) => { fs.rmSync(path.join(g, 'info', 'exclude'), { force: true }); fs.mkdirSync(path.join(g, 'info', 'exclude'), { recursive: true }); }, [], null],
+    ['git no contesta', (g) => { fs.writeFileSync(path.join(g, 'index'), 'roto'); fs.writeFileSync(path.join(g, 'info', 'exclude'), ''); }, [hook], `/${hook}\n`],
+  ]) {
+    const { tree } = cloneLab(t, 'tycon/installed');
+    prepare(path.join(tree, '.git'));
+    assert.deepStrictEqual(mod.writeRetiredHookStubs(tree, RETIRED_IN_CLONE), written, name);
+    for (const rel of [hook, skill]) assert.strictEqual(fs.existsSync(path.join(tree, ...rel.split('/'))), written.includes(rel), `${name}: ${rel}`);
+    if (text !== null) assert.strictEqual(fs.readFileSync(path.join(tree, '.git', 'info', 'exclude'), 'utf8'), text, name);
+  }
+});
+
+// 🔴 Falla con: tratar como instalado un clon de trabajo o una copia de trabajo del clon instalado: el aplicador
+//    escribiría en el repo de quien programa.
+test('RetiredHook_WorkClone_NothingChanges_ByteByByte @T-2282', (t) => {
+  for (const branch of ['main', 'tycon/installed-otra']) {
+    const { L, tree } = cloneLab(t, branch);
+    const before = hashTree(tree);
+    const r = run(L);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(hashTree(tree), before, branch);
+  }
+  const { L, tree, git } = cloneLab(t, 'tycon/installed');
+  const copy = path.join(L.base, 'copy');
+  git('worktree', 'add', '-q', '-b', 'otra', copy);
+  const before = [hashTree(copy), hashTree(tree)];
+  assert.deepStrictEqual(mod.writeRetiredHookStubs(copy, RETIRED_IN_CLONE), []);
+  assert.deepStrictEqual([hashTree(copy), hashTree(tree)], before, 'una copia de trabajo del clon instalado');
+});
+
+// 🔴 Falla con: que lo del clon cambie algo en una instalación que no lo es: un archivo de más en la versión bajada, un
+//    byte distinto en los suyos, o un registro de ganchos que dependa de si el árbol es un clon.
+test('RetiredHook_ReleaseCopy_OnlyTheStubIsNew_SettingsSameAsInAClone_ByteByByte @T-2282', (t) => {
+  const release = lab(t, { list: RETIRED_LIST(RETIRED_IN_CLONE), files: ['@tcg:a.js', 'tycon-pipeline/scripts/stays.js'] });
+  const tree = path.dirname(path.dirname(release.hooksDir));
+  fs.writeFileSync(path.join(tree, '.tycon-release.json'), '{}\n');
+  const before = hashTree(tree).split('\n');
+  const r = run(release);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const added = hashTree(tree).split('\n').filter((l) => !before.includes(l));
+  const stubSha = crypto.createHash('sha256').update(mod.RETIRED_HOOK_TEXT).digest('hex');
+  assert.deepStrictEqual(added, [`${path.join('scripts', 'hooks', 'gone.js')}:${stubSha}`], 'lo único nuevo es el archivo mínimo de siempre');
+  assert.ok(before.every((l) => hashTree(tree).split('\n').includes(l)), 'y lo demás queda igual');
+
+  // el registro de ganchos es el mismo, byte por byte, en la versión bajada, en el clon instalado y en uno de trabajo
+  const bytes = (L) => fs.readFileSync(L.settingsPath, 'utf8').split(L.base).join('<base>').split(JSON.stringify(L.base).slice(1, -1)).join('<base>');
+  for (const branch of ['tycon/installed', 'main']) {
+    const { L } = cloneLab(t, branch);
+    assert.strictEqual(run(L).status, 0);
+    assert.strictEqual(bytes(L), bytes(release), branch);
   }
 });
 
