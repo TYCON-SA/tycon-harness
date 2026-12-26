@@ -610,7 +610,7 @@ else no "T29 · no se instaló la arreglada (fin de la actualización: «${fin29
 # La lista de esas piezas se lee del instalador de partida, que es el que decide en esa máquina. 🔴 Rojo si no se puede
 # leer o si pasa lo contrario de lo que toca; en el primer caso, también si una versión revisada de guard-libs/sources.json
 # quedó atrás. En el segundo eso no se mide: el instalador puede cortar antes de mirarlas.
-BASE72=6e9d81c80695e881bf47e3d2e146d7db571a18eb
+BASE72=0a0cf88c447a05ffacadf1032b0f1e3ae3559016
 if ! git -C "$AQUI" cat-file -e "${BASE72}^{commit}" 2>/dev/null; then
   # la CI de GitHub baja la historia entera: ahí no poder medirlo es rojo, porque de una suite verde no publica los renglones
   if [ "${GITHUB_ACTIONS:-}" = true ]; then no "T72 · la CI no trae la versión publicada de partida (${BASE72:0:10}): no lo midió"

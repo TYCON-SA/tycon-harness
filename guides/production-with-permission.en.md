@@ -290,6 +290,16 @@ confirmed coordinator's tab counts, like any click of yours. The rest does not c
 approval, each statement goes into `production.log` (with `"aprobacion":"click-en-la-sesion"`), and the 1,200-character
 cap is the same.
 
+**The gate logs when it starts and when it finishes, and warns if one was left without its end.** Before running the
+statement, an Azure change or a group deletion, it writes to `production.log` that it starts (`"accion":"start"`, with
+its run in `"run"`); when it finishes, the usual line carries the same run and the click. If it cannot write the start,
+it runs nothing and says so. If an operation was cut in the middle (the gate died, the console's time limit cut it or
+the machine went to sleep), the start is left without its end: it may have run. The same holds when the gate ends
+saying «no sé si quedó»: after an error, the final line closes the run only on a clear «no» (a database error with its
+number and level, a rejected connection to the database, or an Azure rejection that applies nothing, such as missing permission or a lock); a time limit, a signal, the network or a text it does not know leave it open. The next box for the same statement on
+the same server, from any session, says so on a separate line: when it started and whether it was another session.
+**It warns and does not block**: check it in the database (or in Azure) before approving again, and decide yourself.
+
 **From your terminal, without a session: a single window, the gate's.** It is a system box titled «Producción: ¿lo
 aprobás?» ("Production: do you approve it?"), with who is asking, the server and the statement, and «Rechazar»
 ("Reject") selected by default. Only with «Aprobar» ("Approve") does the gate read the key and query. If you do not

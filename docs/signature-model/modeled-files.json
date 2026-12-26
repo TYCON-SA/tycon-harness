@@ -14,6 +14,7 @@
     "HarnessUpdate": ["scripts/setup/harness.js", "scripts/setup/harness/release.js", "scripts/setup/harness/sources.js", "scripts/setup/harness/bootstrap.js", "scripts/setup/harness/bootstrap-fallback.sh", "scripts/lib/owner-approvals.js"],
     "HarnessCut": ["scripts/setup/harness/release.js", "scripts/setup/harness/bootstrap.js", "scripts/setup/harness/lock.js"],
     "SessionCap": ["scripts/tools/coordination.js", "scripts/hooks/session-cap-guard.js"],
-    "PermissionRelay": ["scripts/hooks/permission-relay.js", "scripts/lib/signature-list.js", "scripts/lib/owner-approvals.js", "scripts/tools/coordination.js"]
+    "PermissionRelay": ["scripts/hooks/permission-relay.js", "scripts/lib/signature-list.js", "scripts/lib/owner-approvals.js", "scripts/tools/coordination.js"],
+    "ProdApproval": ["scripts/production/session-approval.js", "scripts/production/tycon-prod-sql", "scripts/lib/owner-approvals.js"]
   }
 }
