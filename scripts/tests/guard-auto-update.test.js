@@ -443,6 +443,11 @@ test('T37 AvisoProduccion_ArranqueFallidoViejo_NoCuenta: un registro del gancho 
   const loud = ask(chronic);
   assert.strictEqual(loud.caso, 'no-arranco', loud.texto);
   assert.strictEqual(loud.pideContrasena, true);
+  // la fecha del disco de la constancia apenas después del lanzamiento (pasó en la CI de Linux): no lo calla
+  const sameTime = lab({ downloadedAt: new Date(T0).toISOString() });
+  installedAt(sameTime, T0 + 400);
+  failedLog(sameTime, T0);
+  assert.strictEqual(ask(sameTime).caso, 'no-arranco');
   // de ahora, sin resolver: avisa, con el motivo y no con el «espero»
   failedLog(old, T0 + 2 * MIN);
   const now = ask(old);

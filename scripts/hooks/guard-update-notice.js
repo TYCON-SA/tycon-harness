@@ -189,7 +189,9 @@ function ultimoArranqueFallido(logDir, desde) {
   const nombre = nombres[nombres.length - 1];
   const f = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.log$/.exec(nombre);
   const t = f ? Date.parse(`${f[1]}T${f[2]}:${f[3]}:${f[4]}.${f[5]}Z`) : NaN;
-  if (Number.isFinite(desde) && Number.isFinite(t) && t < desde) return null;
+  // con 1 s de margen: el nombre sale del reloj de node y `desde` puede ser la fecha que el disco le pone a la constancia,
+  // que en Linux llega a quedar apenas después de un lanzamiento posterior; ante la duda, avisa
+  if (Number.isFinite(desde) && Number.isFinite(t) && t < desde - 1000) return null;
   let lineas;
   try { lineas = fs.readFileSync(path.join(dir, nombre), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); } catch { return null; }
   const m = /^exit=(\d+)$/.exec(lineas[lineas.length - 1] || '');
