@@ -589,8 +589,9 @@ exit \$rc
 EOF
 chmod +x "$SUDO29"
 # el freno instalado quedó viejo contra el publicado: el juicio del aviso de arranque se inyecta, porque en una máquina
-# con /opt/tycon el aviso lee la raíz real y no la falsa
-node -e 'require(process.argv[1]).run({ root: process.argv[2], home: process.argv[3], arnes: process.argv[4], env: {}, sudo: process.argv[5], logDir: process.argv[6], isStale: () => true })' \
+# con /opt/tycon el aviso lee la raíz real y no la falsa. La casa falsa hace de la de la cuenta (accountHome): con otra
+# casa, el gancho no lanza nada (guard-auto-update.test.js T22)
+node -e 'require(process.argv[1]).run({ root: process.argv[2], home: process.argv[3], accountHome: process.argv[3], arnes: process.argv[4], env: {}, sudo: process.argv[5], logDir: process.argv[6], isStale: () => true })' \
   "$GANCHO" "$SYS" "$CASA" "$ARNES" "$SUDO29" "$TMP/ga29" >/dev/null 2>&1
 # se espera el FIN de la actualización de fondo (el `exit=` que anota su registro al terminar), no que aparezca el freno
 # nuevo: el guion lo copia a mitad de camino y sigue escribiendo en la raíz falsa. Si la suite sigue antes, termina con la

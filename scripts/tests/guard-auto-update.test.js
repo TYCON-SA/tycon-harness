@@ -37,7 +37,8 @@ function lab({ permission = true, update = 'auto', installed = 'aaa', running = 
   // printf, not echo: on Linux /bin/sh is dash, whose echo takes the leading -n as its own option
   fs.writeFileSync(sudo, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\n${'sleep ${SUDO_SLEEP:-0}'}\nexit 0\n`, { mode: 0o755 });
   const isStale = () => { if (stale === 'error') throw new Error('no pude leer lo publicado'); return stale; };
-  const opts = { root: sys, home, arnes, env: {}, sudo, logDir: path.join(root, 'logs'), isStale };
+  // accountHome: the account's folder as the system gives it; here the fake HOME is the account's (a real machine)
+  const opts = { root: sys, home, arnes, env: {}, sudo, logDir: path.join(root, 'logs'), isStale, accountHome: home };
   return { root, sys, prod, arnes, home, calls, opts };
 }
 const sudoCalls = (l) => { try { return fs.readFileSync(l.calls, 'utf8').trim().split('\n').filter(Boolean); } catch { return []; } };
@@ -91,6 +92,30 @@ test('8.187 T20e AutoUpdate_Gancho_SinShell @story-8.187 @ac-19: sudo y la ruta 
   } finally {
     cp.spawn = original;
     delete require.cache[HOOK];
+  }
+});
+
+test('T22 AutoUpdate_Gancho_CasaDePrueba_NoLanza: con una HOME que no es la de la cuenta, no llama al actualizador de la máquina', { skip: process.platform === 'win32' ? 'sudo de mentira en sh' : false }, (t) => {
+  const l = lab();
+  t.after(() => fs.rmSync(l.root, { recursive: true, force: true }));
+  // the account lives elsewhere: this HOME is a test house, as a lab that simulates a session start builds it
+  const opts = { ...l.opts, accountHome: l.root };
+  const d = GA.decide(opts);
+  assert.strictEqual(d.launch, false, d.reason);
+  assert.ok(!d.problema, 'una casa de prueba no es un problema que se diga al arrancar');
+  GA.run(opts);
+  assert.strictEqual(waitFor(() => sudoCalls(l).length > 0, 300), false, 'desde una casa de prueba no se llama al actualizador');
+});
+
+test('T22b AutoUpdate_Gancho_CasaDeLaCuenta_Lanza: con la HOME de la cuenta, o sin poder saber cuál es, actualiza como siempre', { skip: process.platform === 'win32' ? 'sudo de mentira en sh' : false }, (t) => {
+  for (const accountHome of ['same', null]) {
+    const l = lab();
+    t.after(() => fs.rmSync(l.root, { recursive: true, force: true }));
+    const opts = { ...l.opts, accountHome: accountHome === 'same' ? l.home : null };
+    assert.strictEqual(GA.decide(opts).launch, true, String(accountHome));
+    GA.run(opts);
+    assert.ok(waitFor(() => sudoCalls(l).length > 0), `${accountHome}: llama al actualizador`);
+    assert.deepStrictEqual(sudoCalls(l), [`-n ${path.join(l.sys, 'opt', 'tycon', 'setup', 'update-guard.sh')}`]);
   }
 });
 
