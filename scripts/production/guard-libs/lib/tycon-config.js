@@ -85,23 +85,11 @@ const path = require('path');
 // /opt/tycon/setup/harness/ para la copia que viaja al freno de producción. Quien copia este archivo copia también ése.
 const tyconHome = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
 // una ruta de tycon-home.js escrita desde la casa (`~/…`), con una casa fija: así se guarda un valor por defecto, que se
-// resuelve contra el HOME de quien lee, y así se nombra el archivo de siempre en el mapa de nombres viejos
+// resuelve contra el HOME de quien lee
 const conTilde = (ruta) => { const h = path.resolve(path.sep, 'casa'); return `~/${path.relative(h, ruta(h)).split(path.sep).join('/')}`; };
 
 const RAIZ_ARNES = path.resolve(__dirname, '..', '..');
-// Las variables renombradas a inglés (story 8.9, tanda B1): el nombre viejo sigue valiendo hasta el retiro. La biblioteca
-// viaja con este archivo a la copia del freno de producción (instalar-freno.sh, ARCHIVOS); sin ella, paso directo.
-const legacy = (() => { try { return require('./legacy-names.js'); } catch (_) { return null; } })();
-let sinAnotarNivel = 0;   // ver `sinAnotar`, más abajo
-const leerVariable = (env, nombre) => (legacy ? (sinAnotarNivel ? leerVariableSinAnotar(env, nombre) : legacy.readEnv(nombre, { env, where: 'scripts/lib/tycon-config.js' })) : env[nombre]);
-/** Lo mismo que `legacy.readEnv` (gana el nombre nuevo; si no está, vale el viejo), sin anotar el uso: ver `sinAnotar`. */
-function leerVariableSinAnotar(env, nombre) {
-  if (env[nombre] !== undefined) return env[nombre];
-  try {
-    const e = legacy.usableEntries(legacy.loadMap()).find((x) => x.kind === 'env' && x.new === nombre);
-    return e ? env[e.old] : undefined;
-  } catch (_) { return undefined; }
-}
+const leerVariable = (env, nombre) => env[nombre];
 // El perfil del equipo se llama team-profile.json; el nombre de antes, perfil-equipo.json, sigue valiendo sin fecha de
 // retiro (vive en repos del equipo y en clones que el arnés no controla). Se busca primero el nuevo; con los dos, gana el
 // nuevo. ESCRITOS acá, no importados de scripts/setup/harness/team.js: este archivo viaja solo a la copia del freno de
@@ -316,48 +304,11 @@ function optionsOf(tipo) { return typeof tipo === 'string' && tipo.startsWith('o
 const SECCION_EN_ARCHIVO = Object.freeze({ rutas: 'paths', integraciones: 'integrations' });
 const SECCION_DE_ARCHIVO = Object.freeze({ paths: 'rutas', integrations: 'integraciones' });
 const enArchivo = (seccion) => SECCION_EN_ARCHIVO[seccion] || seccion;
-// Dos claves de integración y un valor también se ESCRIBEN en inglés (story 8.9, tanda G · 2026-10-03): `mailbox`,
-// `nightly` y `"detect"`. Son lo que alguien de afuera tipea en su archivo y ve en `explain`. Los nombres de antes se
-// siguen leyendo hasta el retiro —en el archivo de la máquina, en el perfil, por variable y cuando un hook de una copia un
-// pull atrás pregunta por la llave—, y acá se pasan al nuevo: adentro y en todo lo que se imprime hay un solo nombre.
-// Cuáles son los de antes lo dice el mapa de renombres (scripts/lib/renames.json), que también viaja a la copia de /opt
-// del freno de producción: sin mapa —la copia pública— no hay ninguno, y sólo valen los nuevos.
+// El valor de una integración que se prende sola si la herramienta está.
 const DETECT = 'detect';
-const DONDE_CLAVES = conTilde(tyconHome.legacyConfigFile);   // el `where` de las claves de este archivo en el mapa
-const DONDE_VALORES = 'scripts/lib/tycon-config.js';    // …y el de sus valores
 const tiene = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-let viejosDe = null;   // { mapa, nombres }: se recalcula sólo si el mapa cambió (la biblioteca lo relee por fecha)
-/** Los nombres de antes: `{ claves: { integraciones: { <vieja>: <nueva> } }, detect: <valor viejo> | null }`. */
-function nombresViejos() {
-  const nada = { claves: { integraciones: {} }, detect: null };
-  if (!legacy || typeof legacy.loadMap !== 'function' || typeof legacy.usableEntries !== 'function') return nada;
-  let mapa;
-  try { mapa = legacy.loadMap(); } catch (_) { return nada; }   // un mapa que no se deja leer es paso directo: lo dice la biblioteca
-  if (viejosDe && viejosDe.mapa === mapa) return viejosDe.nombres;
-  const nombres = nada;
-  try {
-    for (const e of legacy.usableEntries(mapa)) {
-      if (e.kind === 'key' && e.where === DONDE_CLAVES && tiene(VOCABULARIO.integraciones, e.new)) nombres.claves.integraciones[e.old] = e.new;
-      else if (e.kind === 'value' && e.where === DONDE_VALORES && e.option === 'codex' && e.new === DETECT) nombres.detect = e.old;
-    }
-  } catch (_) { /* paso directo */ }
-  viejosDe = { mapa, nombres };
-  return nombres;
-}
-/** ¿Es el valor `detect`, con su nombre de hoy o con el de antes? */
-function esDetect(v) { if (v === DETECT) return true; const viejo = nombresViejos().detect; return viejo !== null && v === viejo; }
-/** La clave de una sección con su nombre de hoy (la vieja de `integrations` → la nueva); cualquier otra, tal cual. */
-function claveDeHoy(seccion, clave) { const v = nombresViejos().claves[seccion]; return v && tiene(v, clave) ? v[clave] : clave; }
-/** Los nombres de antes de una clave de hoy (ninguno, o uno). */
-function clavesViejasDe(seccion, clave) { const v = nombresViejos().claves[seccion] || {}; return Object.keys(v).filter((vieja) => v[vieja] === clave); }
-/** Anota el uso de un nombre viejo de este archivo. Nunca rompe ni demora la lectura. */
-// Una lectura que no puede escribir en la HOME (el plan de `harness.js install`, story 8.16 tanda B: sin conformidad la
-// HOME queda idéntica): adentro de `sinAnotar(fn)` el uso de un nombre viejo no se anota en legacy-names.
-function sinAnotar(fn) { sinAnotarNivel++; try { return fn(); } finally { sinAnotarNivel--; } }
-function anotarViejo(kind, old, nuevo, home) {
-  if (!legacy || sinAnotarNivel) return;
-  try { legacy.recordUse({ kind, old, new: nuevo, script: 'scripts/lib/tycon-config.js' }, home ? { home } : {}); } catch (_) { /* anotar nunca rompe */ }
-}
+/** Una lectura que no escribe nada en la HOME. Leer no anota nada: queda para quien la pide por su nombre. */
+function sinAnotar(fn) { return fn(); }
 // Las dos herramientas que el arnés sabe enchufar (story 8.23, tanda C): cada una con su llave en `integrations`.
 const TOOLS = Object.freeze(['claude', 'codex']);
 // `claude` es una llave de herramienta y no una integración: las ocho siguen siendo ocho (`codex` es las dos cosas).
@@ -473,7 +424,7 @@ function normalizarValor(tipo, valor, home, clave) {
   if (tipo === 'rutas') return Array.isArray(valor) ? valor.map((v) => resolverRutaDeArchivo(v, home)) : resolverRutaDeArchivo(valor, home);
   if (tipo === 'ruta-absoluta') return path.normalize(expandirHome(String(valor).trim(), home));
   if (clave === 'ado.org') return normalizarOrg(valor);
-  if (tipo === 'llave-o-detectar' && esDetect(valor)) return DETECT;   // el valor viejo se lee como el nuevo
+  if (tipo === 'llave-o-detectar' && valor === DETECT) return DETECT;
   if (tipo === 'paquetes' && typeof valor === 'string') return valor.trim();
   if (Array.isArray(valor)) return valor.slice();
   return typeof valor === 'string' ? valor.trim() : valor;   // un booleano sigue siendo booleano
@@ -661,28 +612,15 @@ function validarArchivo(datos0, { archivo, esPerfil, home }) {
     }
     const cuerpo = datos[seccion];
     if (!esObjeto(cuerpo)) { errores.push({ archivo, clave: comoVino(seccion), motivo: 'tiene que ser un objeto con sus claves adentro' }); continue; }
-    for (const claveEscrita of Object.keys(cuerpo)) {
-      // la clave con su nombre de hoy: una vieja sola se lee en silencio (y se anota el uso); la vieja y la nueva juntas
-      // valen si dicen lo mismo, y si no son un error del archivo y ninguna de las dos se lee
-      const clave = claveDeHoy(seccion, claveEscrita);
-      if (clave !== claveEscrita) {
-        // se anota siempre, también junto a la nueva: al retiro, esa máquina tiene que haber figurado en el registro
-        anotarViejo('key', claveEscrita, clave, home);
-        if (tiene(cuerpo, clave)) {
-          if (!mismoValor(cuerpo[clave], cuerpo[claveEscrita])) errores.push({ archivo, clave: `${comoVino(seccion)}.${clave}`, motivo: `«${clave}» y su nombre viejo «${claveEscrita}» están los dos con valores distintos — dejá sólo «${clave}»` });
-          continue;   // la nueva se lee en su vuelta (o ninguna, si chocan)
-        }
-      } else if (clavesViejasDe(seccion, clave).some((vieja) => tiene(cuerpo, vieja) && !mismoValor(cuerpo[vieja], cuerpo[clave]))) {
-        continue;   // choca con su nombre viejo: el error ya salió (o sale) en la vuelta de la vieja
-      }
+    for (const clave of Object.keys(cuerpo)) {
       const ruta = `${seccion}.${clave}`;
-      const rutaEnArchivo = `${comoVino(seccion)}.${claveEscrita}`;
+      const rutaEnArchivo = `${comoVino(seccion)}.${clave}`;
       if (esComentario(clave)) {
         const m = esPerfil ? personalEnComentario(cuerpo[clave]) : null;
         if (m) errores.push({ archivo, clave: rutaEnArchivo,motivo: m });
         continue;
       }
-      const valor = cuerpo[claveEscrita];
+      const valor = cuerpo[clave];
       if (esPerfil && seccion === 'telegram') {
         errores.push({ archivo, clave: rutaEnArchivo,motivo: 'valor personal: un chat de Telegram es de una persona, no del equipo — va en el archivo de la máquina o en TYCON_TELEGRAM_CHAT_ID' });
         continue;
@@ -713,7 +651,6 @@ function validarArchivo(datos0, { archivo, esPerfil, home }) {
         const forma = formaPersonal(valor);
         if (forma) { errores.push({ archivo, clave: rutaEnArchivo,motivo: `valor personal (${forma}): va en el archivo de la máquina o en su variable, nunca en un archivo versionado` }); continue; }
       }
-      if (tipo === 'llave-o-detectar' && valor !== DETECT && esDetect(valor)) anotarViejo('value', valor, DETECT, home);
       plano[ruta] = normalizarValor(tipo, valor, home, ruta);
     }
   }
@@ -729,7 +666,7 @@ function validarTipo(tipo, valor) {
     case 'llave':
       return typeof valor === 'boolean' ? null : `tiene que ser un booleano (true/false), no ${JSON.stringify(valor)}`;
     case 'llave-o-detectar':
-      return (typeof valor === 'boolean' || esDetect(valor)) ? null : `tiene que ser true, false o "${DETECT}", no ${JSON.stringify(valor)}`;
+      return (typeof valor === 'boolean' || valor === DETECT) ? null : `tiene que ser true, false o "${DETECT}", no ${JSON.stringify(valor)}`;
     case 'texto':
     case 'ruta':
       return (typeof valor === 'string' && valor.trim()) ? null : `tiene que ser un texto no vacío, no ${JSON.stringify(valor)}`;
@@ -763,10 +700,7 @@ function valorDeEntorno(env, clave, tipo, home) {
     if (tipo === 'llave' || tipo === 'llave-o-detectar') {
       if (v === '1') return { valor: true, variable };
       if (v === '0') return { valor: false, variable };
-      if (tipo === 'llave-o-detectar' && esDetect(v)) {
-        if (v !== DETECT) anotarViejo('value', v, DETECT, home);
-        return { valor: DETECT, variable };
-      }
+      if (tipo === 'llave-o-detectar' && v === DETECT) return { valor: DETECT, variable };
       return { error: { archivo: 'entorno', clave: variable, motivo: `vale «${v}»; tiene que ser 0 o 1${tipo === 'llave-o-detectar' ? ` (o ${DETECT})` : ''}` } };
     }
     if (tipo === 'paquetes') {
@@ -957,19 +891,15 @@ function cargar(opts = {}) {
 
 // ── las ocho integraciones ───────────────────────────────────────────────────────────────────────
 
-/** La llave de una integración con su nombre de hoy: quien pregunta por el de antes recibe lo mismo. */
-function llaveDeHoy(llave) { return claveDeHoy('integraciones', llave); }
-function esIntegracion(llave) { return LAS_OCHO.includes(llaveDeHoy(llave)); }
-/** La llave con su nombre de hoy, o tira si no es una de las ocho. `home`: dónde se anota el uso de un nombre viejo. */
-function exigirIntegracion(llave, home) {
+function esIntegracion(llave) { return LAS_OCHO.includes(llave); }
+/** La llave, o tira si no es una de las ocho. */
+function exigirIntegracion(llave) {
   if (!esIntegracion(llave)) throw new Error(`integración desconocida: «${llave}» (válidas: ${LAS_OCHO.join(', ')})`);
-  const hoy = llaveDeHoy(llave);
-  if (hoy !== llave) anotarViejo('key', llave, hoy, home);
-  return hoy;
+  return llave;
 }
 /** El estado de una integración según una configuración YA cargada: `prendida` · `apagada` · `detect` (sólo codex), y su origen. */
 function estadoIntegracion(config, llave0) {
-  const llave = exigirIntegracion(llave0, config && config.home);
+  const llave = exigirIntegracion(llave0);
   const v = config.valores;
   const o = config.origenes;
   if (llave === 'ado') return { estado: v.ado.org ? 'prendida' : 'apagada', origen: v.ado.org ? o['ado.org'] : 'sin-valor' };
@@ -1010,7 +940,7 @@ function toolKeys(config) {
 }
 /** Modo COMANDO: rota → tira `ConfigError`. `prendida` es true también para `detect`. `apagada` es la línea a imprimir. */
 function integracionParaComando(llave0, opts) {
-  const llave = exigirIntegracion(llave0, opts && opts.home);
+  const llave = exigirIntegracion(llave0);
   const c = leer(opts);
   const { estado, origen } = estadoIntegracion(c, llave);
   return { prendida: estado !== 'apagada', estado, origen, apagada: comoSePrende(llave, opts && opts.home), config: c };
@@ -1020,7 +950,7 @@ function integracionParaComando(llave0, opts) {
  *  `0` APAGADA por encima de la llave, en los dos sentidos (decisión de la 8.3; antes `=1` con la llave apagada no hacía nada:
  *  el instalador registraba el hook y el hook igual decía «apagado» — pase adversarial de la tanda B). */
 function integracionParaHook(llave0, opts) {
-  const llave = exigirIntegracion(llave0, opts && opts.home);
+  const llave = exigirIntegracion(llave0);
   const inter = opts && opts.interruptor;
   const env = (opts && opts.env) || process.env;
   const valorInter = inter && INTERRUPTORES_POR_HOOK.includes(inter) ? leerVariable(env, inter) : undefined;
@@ -1061,13 +991,10 @@ function leerParaHook(opts) {
   return { ok: true, config: c };
 }
 
-/** `valor(config, 'ado.org')` — la sección con el nombre del archivo (`paths.repos`) o el de adentro (`rutas.repos`).
- *  Quien pregunta por una clave con su nombre de antes recibe lo mismo, y el uso queda anotado (también por `get`). */
+/** `valor(config, 'ado.org')` — la sección con el nombre del archivo (`paths.repos`) o el de adentro (`rutas.repos`). */
 function valor(config, clave) {
-  const [s0, k0] = String(clave).split('.');
+  const [s0, k] = String(clave).split('.');
   const s = SECCION_DE_ARCHIVO[s0] || s0;
-  const k = claveDeHoy(s, k0);
-  if (k !== k0) anotarViejo('key', k0, k, config && config.home);
   return config && config.valores && config.valores[s] ? config.valores[s][k] : undefined;
 }
 
@@ -1230,9 +1157,8 @@ function setKey(home = os.homedir(), clave, valorNuevo, { env = process.env, gua
   // `TYCON_GUARD_LIB_FOR_TEST`: sólo para las pruebas (la copia instalada del freno es de cada máquina)
   guardLib = guardLib || (env && env.TYCON_GUARD_LIB_FOR_TEST) || GUARD_LIB;
   const file = rutaMaquina(home);
-  const [s0, k0, ...resto] = String(clave || '').split('.');
+  const [s0, k, ...resto] = String(clave || '').split('.');
   const seccion = SECCION_DE_ARCHIVO[s0] || s0;
-  const k = seccion && tiene(VOCABULARIO, seccion) ? claveDeHoy(seccion, k0) : k0;
   if (resto.length || !seccion || !tiene(VOCABULARIO, seccion) || !k || !tiene(VOCABULARIO[seccion], k)) {
     const validas = Object.entries(VOCABULARIO).flatMap(([s, ks]) => Object.keys(ks).map((x) => `${enArchivo(s)}.${x}`));
     return { ok: false, file, reason: `clave desconocida «${clave}» (válidas: ${validas.join(', ')})` };
@@ -1251,20 +1177,16 @@ function setKey(home = os.homedir(), clave, valorNuevo, { env = process.env, gua
     const v = sinAnotar(() => validarArchivo(datos, { archivo: file, esPerfil: false, home }));
     if (v.errores.length) return { ok: false, file, reason: `${file} está roto (${v.errores.map((e) => `${e.clave ? `${e.clave} · ` : ''}${e.motivo}`).join(' | ')}) — no se escribe sobre un archivo roto; arreglalo primero` };
   }
-  // la sección y la clave con el nombre que ya tienen en el archivo; si no están, con el de hoy. Si el archivo trae las dos
-  // formas (la de hoy y la de antes, con el mismo valor: el lector lo acepta), se escriben LAS DOS — escribir sólo una
-  // dejaría dos valores distintos y el archivo roto (pase adversarial de la tanda C, clase 13)
+  // la sección con el nombre que ya tiene en el archivo; si no está, con el de hoy. Si el archivo trae las dos formas (la de
+  // hoy y la de antes, con el mismo valor: el lector lo acepta), se escriben LAS DOS: escribir sólo una dejaría dos valores
+  // distintos y el archivo roto
   const nombresSeccion = Object.keys(datos).filter((x) => (SECCION_DE_ARCHIVO[x] || x) === seccion);
   if (!nombresSeccion.length) nombresSeccion.push(enArchivo(seccion));
   let before = null;
   for (const nombreSeccion of nombresSeccion) {
     const cuerpo = esObjeto(datos[nombreSeccion]) ? datos[nombreSeccion] : {};
-    const nombresClave = Object.keys(cuerpo).filter((x) => claveDeHoy(seccion, x) === k);
-    if (!nombresClave.length) nombresClave.push(k);
-    for (const nombreClave of nombresClave) {
-      if (before === null && tiene(cuerpo, nombreClave)) before = cuerpo[nombreClave];
-      cuerpo[nombreClave] = valorEscrito;
-    }
+    if (before === null && tiene(cuerpo, k)) before = cuerpo[k];
+    cuerpo[k] = valorEscrito;
     datos[nombreSeccion] = cuerpo;
   }
   // un archivo de la máquina que es un enlace (la configuración en un repo de dotfiles) se escribe en su destino: un rename
@@ -1302,7 +1224,7 @@ function setKey(home = os.homedir(), clave, valorNuevo, { env = process.env, gua
 /**
  * El lector de un perfil del equipo como TEXTO, para la configuración de la organización (scripts/lib/org-config.js,
  * sección «Paquetes»): las mismas reglas con que se lee el perfil (vocabulario cerrado, nada personal). `{ ok, data,
- * problems: [{ path, message }] }`. No lee nada de la máquina ni anota usos de nombres viejos.
+ * problems: [{ path, message }] }`. No lee nada de la máquina.
  */
 function parse(texto) {
   let datos;
@@ -1317,7 +1239,7 @@ const KEYS = Object.freeze(Object.keys(VOCABULARIO).map((s) => enArchivo(s)));
 
 module.exports = {
   parse, KEYS, motivoPaquetes, paquetesDeTexto,
-  VOCABULARIO, DEFAULTS, PROFILE_WINS, PROFILE_ONLY, INTEGRACIONES, LAS_OCHO, TOOLS, toolKeys, COMO_SE_PRENDE, VARIABLES, INTERRUPTORES_POR_HOOK, RAIZ_ARNES, NOMBRE_PERFIL, NOMBRE_PERFIL_VIEJO, perfilDelArbol, avisoNombrePerfil, NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, DONDE_CLAVES, ConfigError,
+  VOCABULARIO, DEFAULTS, PROFILE_WINS, PROFILE_ONLY, INTEGRACIONES, LAS_OCHO, TOOLS, toolKeys, COMO_SE_PRENDE, VARIABLES, INTERRUPTORES_POR_HOOK, RAIZ_ARNES, NOMBRE_PERFIL, NOMBRE_PERFIL_VIEJO, perfilDelArbol, avisoNombrePerfil, NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, ConfigError,
   rutaMaquina, nombreArchivoMaquina, comoSePrende, rutaPerfil, leerPerfil, rutaLlaveBuzon, cargar, leer, leerParaHook, avisoParaHook, valor, explicar, estadoEnlace, formaPersonal,
   normalizarOrg, nombreDeOrganizacion, resolverRutaDeArchivo, personalEnComentario,
   esIntegracion, estadoIntegracion, integraciones, respuesta, TOPE_POR_ESTILO, integracionParaComando, integracionParaHook, sinAnotar, setKey, cli,
@@ -1327,7 +1249,7 @@ module.exports = {
 /**
  * La línea de comandos, como función (story 8.36): sale con `process.exit`, como siempre. La llama el arranque de este
  * archivo como programa y la tanda del aplicador (scripts/setup/applier-batch.js), que atrapa esa salida en su mismo
- * proceso. Los nombres viejos de subcomandos y opciones los traduce el arranque, antes de llamarla.
+ * proceso.
  */
 function cli(argv) {
   const cmd = argv[0];
@@ -1341,13 +1263,13 @@ function cli(argv) {
     if (!clave || crudo === undefined || argv.length > 3) { process.stderr.write(`${usage}\n`); process.exit(2); }
     const [s0, k0] = String(clave).split('.');
     const seccion = SECCION_DE_ARCHIVO[s0] || s0;
-    const tipo = tiene(VOCABULARIO, seccion) && k0 ? VOCABULARIO[seccion][claveDeHoy(seccion, k0)] : undefined;
+    const tipo = tiene(VOCABULARIO, seccion) && k0 ? VOCABULARIO[seccion][k0] : undefined;
     let valorNuevo = crudo;
     if (tipo === 'llave' || tipo === 'llave-o-detectar') {
       const v = String(crudo).trim().toLowerCase();
       if (v === 'true' || v === '1') valorNuevo = true;
       else if (v === 'false' || v === '0') valorNuevo = false;
-      else if (tipo === 'llave-o-detectar' && esDetect(String(crudo).trim())) valorNuevo = DETECT;
+      else if (tipo === 'llave-o-detectar' && String(crudo).trim() === DETECT) valorNuevo = DETECT;
       else { process.stderr.write(`${clave}: vale «${crudo}»; tiene que ser true, false, 1 o 0${tipo === 'llave-o-detectar' ? ` (o ${DETECT})` : ''}\n`); process.exit(2); }
     }
     if (tipo === 'paquetes') {
@@ -1432,8 +1354,4 @@ function cli(argv) {
   process.exit(2);
 }
 
-if (require.main === module) {
-  // Los subcomandos y opciones viejos siguen andando (story 8.9, tanda B3a): sólo acá, nunca al cargar la biblioteca.
-  if (legacy) legacy.aliasArgv('scripts/lib/tycon-config.js', { exitCode: 2 });
-  cli(process.argv.slice(2));
-}
+if (require.main === module) cli(process.argv.slice(2));

@@ -10,8 +10,8 @@ modela el tablero de pendientes con dos máquinas y el sitio, y el noveno (T-143
 con sesiones vivas. El 24/12 se pusieron al día con main los cuatro de las firmas (1, 2, 3 y 6), el turno pesado,
 las sesiones con sus copias, la cola de pedidos, el tablero y la actualización: quedaron con lo que el código hace
 hoy, sin lo que ya no hace. Dos modelos chicos (24/12) miran una pregunta cada uno: la actualización cortada (#3422) y
-el tope de sesiones con un archivo sin leer (#3416). Otro (26/12) mira el permiso de una sesión de fondo que le llega a
-la persona como cuadro.
+el tope de sesiones con un archivo sin leer (#3416). Otros dos (26/12) miran el permiso de una sesión de fondo que le
+llega a la persona como cuadro y el permiso de un solo uso de producción.
 
 ## Lo que salió, en corto
 
@@ -48,6 +48,9 @@ la persona como cuadro.
 - **El permiso de una sesión de fondo, como cuadro** (26/12): un «Sí» aprueba sólo el pedido de su cuadro y se gasta una
   vez; un click tardío no aprueba nada; ninguna sesión queda esperando, tampoco si la coordinadora muere o la relevan; un
   «No» nunca aprueba (sección 13).
+- **Un click de producción hace correr su sentencia una sola vez**, también con dos sesiones o dos puertas a la vez, y
+  sólo la consulta, el servidor y la sesión que aprobó, dentro de los 10 minutos y en el mismo arranque. La puerta anota
+  al empezar y al terminar, y el cuadro siguiente avisa si una quedó sin su final (sección 14).
 
 ## 1. El camino viejo (`SignatureToday.tla`)
 
@@ -534,6 +537,42 @@ el caso más parecido posible.
   hasta 30 no alcanza; los errores dentro del gancho; y una coordinadora que vuelve a ser la designada después de un
   relevo. Los `.cfg` dan un solo «Sí» por recorrido: con dos (`MaxClicks = 2`) el recorrido pasa a millones de estados y
   no entra en la corrida de la noche.
+
+## 14. El permiso de un solo uso de producción (`ProdApproval.tla`)
+
+Una sesión pide una sentencia por la puerta de producción, la persona la aprueba con un click en el cuadro de la sesión
+y la puerta la corre una vez (26/12, épica 11). El verificador del click (`scripts/production/session-approval.js`)
+busca el click, mira que no tenga más de 10 minutos y lo gasta con la marca `usadas/<id>`, que el sistema crea de a una.
+La puerta anota en `production.log` que empieza («start», con su corrida), corre la sentencia y anota su final con la
+misma corrida. El cuadro siguiente para lo mismo, de cualquier sesión, avisa si una quedó sin su final: cuándo empezó,
+si fue otra sesión, y que pudo haber corrido. Avisa y no frena: la persona lo comprueba y decide. Una consulta del
+modelo es el servidor, la sentencia, el tope de filas y la forma: lo que entra en el código del cuadro, menos la sesión.
+
+| Propiedad | se cumple | falla puesta a propósito (da su contraejemplo) |
+|---|---|---|
+| `NoDoubleUse`: un click hace correr la sentencia a lo sumo una vez, también con dos puertas a la vez | sí | `sin-candado`: gastar no es de a uno |
+| `OnlyWhatWasApproved`: corre sólo la consulta y la sesión que el click aprobó, y nada sin click | sí | `sin-codigo`: el click no está atado a la consulta · `error-pasa`: «no pude verificar» deja correr |
+| `NoStaleUse`: nada corre con un click de más de 10 minutos ni de antes de un reinicio | sí | `sin-vencer` · `sin-proceso`: no se mira el arranque |
+| `SpentAccounted`: nadie vuelve a aprobar sin aviso una igual que pudo haber corrido, aunque la puerta muera o la máquina se reinicie | sí | `sin-aviso` · `solo-su-sesion`: avisa sólo de las de la misma sesión |
+| `RunLogged`: toda sentencia que corrió tiene por lo menos su inicio en `production.log` | sí | `inicio-falla-pasa`: corre aunque no pudo anotar que empieza |
+
+- **Las tres formas que cambian algo afuera** anotan igual: la consulta, el cambio de administración de Azure y el
+  borrado de un grupo. Abrir el firewall ya anota la regla antes de abrirla, y bajar un servidor a no producción es local.
+- **Si la puerta muere antes de anotar que empieza**, el click queda gastado y nada corrió: el cuadro siguiente es el de
+  siempre.
+- **Un final que no sabe si quedó es, para el modelo, una puerta muerta**: con un error que no es un «no» claro de la base o
+  de Azure (tope, señal, red, un texto que no reconoce), la puerta no escribe la corrida en el final, y el cuadro
+  siguiente avisa como si hubiera muerto (`Die`). Un «no» claro sí la cierra.
+- **Un final deja atrás su corrida y las iguales que empezaron antes que ella**, no las que empezaron después: con dos a
+  la vez, la que muere sigue avisando aunque la otra termine.
+- **El click vale para la pregunta entera**, con su aviso o sin él: en el modelo, el cuadro y el click guardan si la
+  pregunta avisaba, y la puerta sigue sólo si coincide con el aviso de ahora. Si el aviso cambió, pide otro click; nunca
+  uno menos.
+- **El aviso del código mira el servidor y la sentencia**, no el tope de filas ni la forma: avisa también entre ellos.
+  El modelo es más fino; el código avisa de más, nunca de menos.
+- **Fuera del modelo:** el cuadro del sistema de la Mac (la puerta desde la terminal, sin sesión); que el click sea de la
+  persona (lo cuida `owner-approvals.js`); el catálogo que cambia entre el click y la consulta; tres clicks o más para la
+  misma consulta (el modelo da dos).
 
 ## Lo que este modelo no cubre
 

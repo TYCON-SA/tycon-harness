@@ -114,11 +114,6 @@ function raices(tcg, skills) {
   return out;
 }
 
-/** Un reemplazo generado de un nombre viejo no es un hook propio: sólo lanza al nuevo, que es el que tiene
- *  casos. La marca va en la segunda línea (scripts/lib/legacy-names.js). */
-function esReemplazo(abs) {
-  try { return require(path.join(TCG, 'scripts', 'lib', 'legacy-names.js')).isShim(fs.readFileSync(abs, 'utf8')); } catch (_e) { return false; }
-}
 
 /** Todo lo que hay EN DISCO. `faltantes` = raíces ausentes (otra máquina, clon incompleto). */
 function enumerarDisco(rs) {
@@ -127,7 +122,7 @@ function enumerarDisco(rs) {
   for (const { dir, filtro } of rs) {
     let entries;
     try { entries = fs.readdirSync(dir); } catch (_e) { faltantes.push(dir); continue; }
-    for (const f of entries) if (filtro(f) && !esReemplazo(path.join(dir, f))) scripts.add(f);
+    for (const f of entries) if (filtro(f)) scripts.add(f);
   }
   return { scripts: [...scripts].sort(), faltantes };
 }

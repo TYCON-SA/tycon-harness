@@ -475,28 +475,23 @@ test('Inherited_GreenInPhoto_Blocks @story-8.279 @ac-26 — verde en la foto, ro
   assert.deepEqual(leer(f).fallas.map((x) => x.entrada.ruta), ['tests/b.test.sh']);
 });
 
-test('PrVerdict_ByCase_SameRule @story-8.279 @ac-23 — la validación del pedido juzga igual, también con la suite renombrada', () => {
+test('PrVerdict_ByCase_SameRule @story-8.279 @ac-23 — la validación del pedido juzga igual', () => {
   const d = tmp('herencia-veredicto-');
   const foto = path.join(d, 'foto.json');
-  fs.writeFileSync(foto, fotoDeLaNoche({ 'b.test.sh': SALIDA_AB, 'viejo.test.sh': '✖ T5 caso E (1ms)\n' }));
+  fs.writeFileSync(foto, fotoDeLaNoche({ 'b.test.sh': SALIDA_AB, 'otra.test.sh': '✖ T5 caso E (1ms)\n' }));
   const ahora = (casos) => {
     const p = path.join(d, `ahora-${Math.random().toString(36).slice(2)}.json`);
     fs.writeFileSync(p, JSON.stringify({ kind: 'bash-tests', ts: new Date().toISOString(), failures: Object.keys(casos), motivos: {}, casos }));
     return p;
   };
-  // un árbol con el mapa de renombres: viejo.test.sh se llama nuevo.test.sh
   const tcg = tmp('herencia-tcg-');
-  fs.mkdirSync(path.join(tcg, 'scripts', 'lib'), { recursive: true });
-  fs.copyFileSync(path.resolve(CI, '..', 'lib', 'legacy-names.js'), path.join(tcg, 'scripts', 'lib', 'legacy-names.js'));
-  fs.writeFileSync(path.join(tcg, 'scripts', 'lib', 'renames.json'), JSON.stringify({ entries: [
-    { kind: 'file', old: 'scripts/tests/viejo.test.sh', new: 'scripts/tests/nuevo.test.sh', batch: 'X', callers: ['same-repo'] }] }));
   const juzgar = (p) => spawnSync(process.execPath, [VEREDICTO, '--tcg', tcg, '--suites-actual', p, '--suites-snapshot', foto, '--json'], { encoding: 'utf8' });
   const nuevo = juzgar(ahora({ 'b.test.sh': ['✖ T1 caso A (2ms)', '✖ T3 caso C (2ms)'] }));
   assert.equal(nuevo.status, 1, nuevo.stdout + nuevo.stderr);
   assert.match(nuevo.stdout, /b\.test\.sh \(caso\(s\) nuevo\(s\): T3 caso C/);
-  const igual = juzgar(ahora({ 'b.test.sh': ['✖ T2 caso B (2ms)'], 'nuevo.test.sh': ['✖ T5 caso E (7ms)'] }));
+  const igual = juzgar(ahora({ 'b.test.sh': ['✖ T2 caso B (2ms)'], 'otra.test.sh': ['✖ T5 caso E (7ms)'] }));
   assert.equal(igual.status, 0, igual.stdout + igual.stderr);
-  assert.doesNotMatch(igual.stdout, /se juzgó por suite/, 'la renombrada trae sus casos con el nombre nuevo');
+  assert.doesNotMatch(igual.stdout, /se juzgó por suite/, 'las dos traen sus casos');
 });
 
 test('Inherited_BaseRun_ByCase @story-8.279 @ac-24 — roja en la base por A, ahora por A y C: no es heredada', () => {

@@ -172,10 +172,6 @@ function relativePaths(file) {
   return out;
 }
 const exists = (abs) => { try { require.resolve(abs); return true; } catch { return fs.existsSync(abs); } };
-// Sólo la copia pública —que no lleva el mapa— se saltea. Con el mapa presente, ilegible o sin la entrada es un rojo:
-// tratarlo como «copia pública» dejaría pasar en verde un reemplazo que falta.
-const MAP_PATH = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
-const HAS_MAP = fs.existsSync(MAP_PATH);
 
 test('T23 R3_Lib_MovedRequires — el lint compila desde scripts/lib/ y cada ruta relativa que escribe existe', () => {
   const chk = require('child_process').spawnSync(process.execPath, ['--check', LINT], { encoding: 'utf8' });
@@ -204,17 +200,6 @@ test('T23 R3_Lib_MovedRequires — desde scripts/lib/ lintea una story de juguet
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('T23 R3_Lib_MovedRequires — en la ruta de siempre queda el reemplazo generado que lanza el de lib/',
-  { skip: !HAS_MAP && 'NO MEDIDO — copia pública sin el mapa' }, () => {
-    const L = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
-    const R3_ENTRY = JSON.parse(fs.readFileSync(MAP_PATH, 'utf8')).entries
-      .find((e) => e && e.batch === 'R3' && e.new === 'scripts/lib/lint-story-frontmatter.js');
-    assert.ok(R3_ENTRY, 'el mapa no tiene la entrada de scripts/lib/lint-story-frontmatter.js');
-    const viejo = path.join(RAIZ, R3_ENTRY.old);
-    assert.ok(fs.existsSync(viejo), `${R3_ENTRY.old} existe`);
-    assert.ok(L.isGeneratedShim(R3_ENTRY.old, fs.readFileSync(viejo, 'utf8')), `${R3_ENTRY.old} es el reemplazo generado, tal cual`);
-    assert.strictEqual(path.resolve(L.shimTarget(viejo)), LINT, `${R3_ENTRY.old} lanza el de scripts/lib/`);
-  });
 
 // ── Los archivos a modificar existen ─────────────────────────────────────────────────────────────────────────────────
 // Una story que nombra una carpeta de funcionalidad del backend y un modal del frontend que nadie creó se frena al
