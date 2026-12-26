@@ -1344,3 +1344,88 @@ test('AppDeEscritorio_SesionIlegible_SeAnotaYPreguntaEnSuPestana — archivo rot
   assert.strictEqual(rumbo, null, 'su firma, en su pestaña');
   assert.match(erroresDe(tira), /no pude saber si la coordinadora abrió ses-app-lanzada desde la app de escritorio \(falla de prueba\)/);
 });
+
+// ── El cierre de turno de la app de escritorio (decisión 284) ─────────────────────────────────────────────────────────
+// La app trae una herramienta que cierra el turno con un recuadro: con `ask` (y `actions`), o con `steps`, le muestra a la
+// persona una pregunta con botones en la pestaña de esa sesión. La entrada es la que manda la app (de una conversación
+// real, con otro texto); sin `ask` ni `steps` es sólo el resumen y no pregunta nada.
+// el nombre con que la app la entrega al gancho
+const WRAP_UP = 'mcp__ccd_turn__wrap_up';
+const wrapUpAsking = { ask: '¿Lanzo la corrida entera antes de pedir la firma?', actions: [{ label: 'Lanzala' }, { label: 'No hace falta' }], blocked: true, recap: 'El pedido está empujado con la CI en verde. Falta la corrida entera.' };
+const wrapUpRecapOnly = { recap: 'El pedido está empujado con la CI en verde. No queda nada para la persona.' };
+const relaysOf = (toy) => C.questionRelays(toy.casa);
+
+// 🔴 Falla con: el freno sin el cierre de turno en su lista de herramientas (el de antes): la sesión que abrió la
+//    coordinadora le pregunta a la persona con el recuadro, en una pestaña que nadie mira, y la coordinadora no se entera.
+test('WrapUp_ConPregunta_EnLaQueAbrioLaCoordinadora_VaAElla — caso 1, de fondo y de la app', (t) => {
+  const toy = maquina(t);
+  const r = decidir(toy, evento(LANZADA, WRAP_UP, wrapUpAsking));
+  assert.ok(r && r.decision === 'deny', JSON.stringify(r));
+  assert.match(r.reason, /Coordinadora/);
+  assert.match(r.reason, /sin ask, actions ni steps/, 'dice cómo repetir el cierre');
+  assert.match(r.reason, /seguí con lo que no depende de la respuesta/);
+  assert.strictEqual(relaysOf(toy).length, 1, 'la pregunta queda anotada para la coordinadora, por el mismo camino');
+  assert.strictEqual(relaysOf(toy)[0].a, COORD);
+  // la de la app de escritorio que abrió la coordinadora: el caso medido
+  const app = maquina(t);
+  sesionDeLaApp(app);
+  aperturaEnLaCoordinadora(app);
+  assert.strictEqual(decidir(app, evento(APP, WRAP_UP, wrapUpAsking)).decision, 'deny', 'la de la app también va a ella');
+  // los pasos de un plan sin pregunta también dibujan botones; y los nombres de antes que la app todavía lee
+  for (const input of [
+    { steps: [{ text: 'Correr las pruebas', number: 2 }], recap: 'Quedan pasos del plan.' },
+    { next_ask: '¿Abro el pedido?', next_actions: [{ label: 'Sí' }], recap: 'Listo.' },
+    { next_brief: '¿Sigo?', recap: 'Listo.' },
+  ]) assert.strictEqual((decidir(toy, evento(LANZADA, WRAP_UP, input)) || {}).decision, 'deny', JSON.stringify(input));
+  // el gancho como proceso, con la entrada de la app
+  const p = spawnSync(process.execPath, [ganchoConPerfil()], { input: JSON.stringify(evento(LANZADA, WRAP_UP, wrapUpAsking)), encoding: 'utf8', env: { ...process.env, HOME: toy.casa, USERPROFILE: toy.casa, TYCON_BG_QUESTION_GUARD: '' } });
+  assert.strictEqual(p.status, 0, p.stderr);
+  assert.strictEqual(JSON.parse(p.stdout).hookSpecificOutput.permissionDecision, 'deny');
+});
+
+// 🔴 Falla con: negar todo cierre de turno: la sesión no podría cerrar ni con el resumen.
+test('WrapUp_SinPregunta_PasaSiempre — caso 2', (t) => {
+  const toy = maquina(t);
+  for (const input of [
+    wrapUpRecapOnly,
+    { recap: 'Listo.', blocked: true },
+    { recap: 'Listo.', actions: [{ action: 'create_pr' }] },
+    { recap: 'Listo.', ask: '   ', steps: [] },
+  ]) assert.strictEqual(decidir(toy, evento(LANZADA, WRAP_UP, input)), null, JSON.stringify(input));
+  assert.deepStrictEqual(relaysOf(toy), [], 'nada queda anotado');
+});
+
+// 🔴 Falla con: mirar sólo el nombre de la herramienta y no de quién es la sesión: la que abrió el dueño dejaría de
+//    preguntarle en su pestaña.
+test('WrapUp_SesionDelDueno_OSinCoordinadora_NadaCambia_ConMarcaDeAusente_ComoElCuadro — caso 3', (t) => {
+  const toy = maquina(t);
+  sesion(toy, 'ses-interactiva', { nombre: 'Acme1', kind: 'interactive', startedAt: AT + 7000 });
+  sesion(toy, 'ses-a-mano', { nombre: 'Acme2', kind: 'bg', startedAt: AT + 7000 });
+  assert.strictEqual(decidir(toy, evento('ses-interactiva', WRAP_UP, wrapUpAsking)), null, 'la pestaña del dueño');
+  assert.strictEqual(decidir(toy, evento('ses-a-mano', WRAP_UP, wrapUpAsking)), null, 'la de fondo que abrió el dueño');
+  assert.strictEqual(decidir(toy, evento(COORD, WRAP_UP, wrapUpAsking)), null, 'la coordinadora');
+  const card = maquina(t);
+  sesionDeLaApp(card);
+  aperturaEnLaCoordinadora(card, { input: { initiation: 'own_initiative', proposal_id: 'prop_1', title: 'Arreglo' } });
+  assert.strictEqual(decidir(card, evento(APP, WRAP_UP, wrapUpAsking)), null, 'la de la app que abrió el dueño desde una tarjeta');
+  const dead = maquina(t);
+  sesion(dead, COORD, { nombre: 'Coordinadora', kind: 'interactive', viva: false });
+  assert.strictEqual(decidir(dead, evento(LANZADA, WRAP_UP, wrapUpAsking)), null, 'sin coordinadora viva');
+  // con la marca de ausente, lo mismo que el cuadro de opciones: la del dueño va a la coordinadora
+  require('../lib/owner-away.js').set({ estado: stateDir(toy.casa), quien: 'coordinadora', frase: 'me voy un rato', ahora: Date.now() });
+  const box = decidir(toy, evento('ses-interactiva'));
+  const wrap = decidir(toy, evento('ses-interactiva', WRAP_UP, wrapUpAsking));
+  assert.strictEqual(box.decision, 'deny');
+  assert.strictEqual(wrap.decision, 'deny');
+  assert.match(wrap.reason, /El dueño marcó que no está/);
+  assert.strictEqual(decidir(toy, evento('ses-interactiva', WRAP_UP, wrapUpRecapOnly)), null, 'el resumen solo pasa igual');
+});
+
+// 🔴 Falla con: la herramienta en el código y no en el registro de ganchos (o al revés): el freno nunca la ve.
+test('WrapUp_ElRegistroDeGanchosLaNombra — el mismo renglón que el cuadro de opciones', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'hooks-list.json'), 'utf8'));
+  const row = list.hooks.find((h) => h.spec === '@tcg:background-question-guard.js' && h.event === 'PreToolUse' && h.matcher.split('|').includes('AskUserQuestion'));
+  assert.ok(row, 'el renglón del cuadro de opciones');
+  assert.strictEqual(G.APP_WRAP_UP_TOOL, WRAP_UP, 'el freno la conoce por el nombre que entrega la app');
+  for (const tool of G.QUESTION_TOOLS) assert.ok(row.matcher.split('|').includes(tool), `${tool} en el renglón`);
+});
