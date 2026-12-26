@@ -22,13 +22,6 @@
 set -u
 
 TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# El subcomando con el nombre viejo sigue andando: scripts/lib/renames.json
-if [ -f "$TCG/scripts/lib/legacy-names.sh" ]; then
-  LEGACY_NAMES_WHERE=scripts/controls-bench/exam-smoke.sh
-  . "$TCG/scripts/lib/legacy-names.sh"
-  legacy_args "$@" || exit 2
-  set -- ${LEGACY_ARGS[@]+"${LEGACY_ARGS[@]}"}
-fi
 EXAMEN="$TCG/scripts/controls-bench/periodic-exam.js"
 AVISO="$TCG/scripts/hooks/bench-notice.js"
 

@@ -790,74 +790,6 @@ test('T3 Compare_OtherGithubOrTyconFile_Expires @story-8.277 @ac-3 — un workfl
   assert.deepStrictEqual(despuesDelHumo('s-gate-t3-b', { '.tycon/advisors.yaml': 'packs: []\n' }), [0, 1], 'la configuración');
 });
 
-// ── el archivo mudado por el mapa de renombres (8.276 B) ──────────────────────────────────────────────────────────────
-
-// Un repo con los comandos de `main` y la historia que nombra las rutas viejas. El mapa es de juguete, pasado a la función.
-function conMudanzas(t, archivos, modificar) {
-  const base = tmp('cpg-mud-');
-  const home = path.join(base, 'home');
-  fs.mkdirSync(home);
-  const cambios = Object.fromEntries(Object.keys(archivos).map((rel) => [rel, enGet]));
-  const a = repoCon(base, 'a', archivos, cambios, home);
-  return { repo: a.repo, storyPath: historia(a.repo, { modificar }) };
-}
-const mudanza = (old, nuevo, extra = {}) => ({ kind: 'file', old, new: nuevo, ...extra });
-
-// 🔴 Falla con: la ruta vieja de un archivo que otro pedido mudó pidiendo una exención en cada cierre.
-test('T14 Compare_MovedByRenamesMap_NotSinRepo @story-8.276 @ac-16 — un salto, una cadena y la final ausente', async (t) => {
-  await t.test('un salto: se mira la ruta nueva', () => {
-    const { repo, storyPath } = conMudanzas(t, { 'scripts/nuevo.js': CLI }, ['scripts/viejo.js']);
-    const r = cp().candidatos({ storyPath, repos: [repo], renombres: { entries: [mudanza('scripts/viejo.js', 'scripts/nuevo.js')] } });
-    assert.deepStrictEqual(r.sinRepo, []);
-    assert.deepStrictEqual(r.candidatos.map((c) => c.archivo), ['scripts/nuevo.js']);
-  });
-  await t.test('una cadena de dos saltos llega al final', () => {
-    const { repo, storyPath } = conMudanzas(t, { 'scripts/c.js': CLI }, ['scripts/a.js']);
-    const renombres = { entries: [mudanza('scripts/a.js', 'scripts/b.js'), mudanza('scripts/b.js', 'scripts/c.js')] };
-    const r = cp().candidatos({ storyPath, repos: [repo], renombres });
-    assert.deepStrictEqual(r.sinRepo, []);
-    assert.deepStrictEqual(r.candidatos.map((c) => c.archivo), ['scripts/c.js']);
-  });
-  // 🔴 Falla con: el mismo archivo contado una vez por cada ruta que lleva a él
-  await t.test('la vieja y la nueva, o dos viejas al mismo final: un solo candidato y un solo faltante', () => {
-    const { repo, storyPath } = conMudanzas(t, { 'scripts/nuevo.js': CLI }, ['scripts/viejo.js', 'scripts/nuevo.js', 'scripts/otroViejo.js', 'scripts/x.js', 'scripts/w.js']);
-    const renombres = { entries: [mudanza('scripts/viejo.js', 'scripts/nuevo.js'), mudanza('scripts/otroViejo.js', 'scripts/nuevo.js'), mudanza('scripts/x.js', 'scripts/y.js'), mudanza('scripts/w.js', 'scripts/y.js')] };
-    const r = cp().candidatos({ storyPath, repos: [repo], renombres });
-    assert.deepStrictEqual(r.candidatos.map((c) => c.archivo), ['scripts/nuevo.js']);
-    assert.deepStrictEqual(r.sinRepo, [{ archivo: 'scripts/y.js', mudadoDe: 'scripts/x.js' }]);
-  });
-  // 🔴 Falla con: el mapa mirado sólo para las rutas que terminan en .js, .sh o .py
-  await t.test('un comando sin esas extensiones también se mira en su lugar nuevo', () => {
-    const SH = '#!/bin/bash\necho hola\n';
-    const { repo, storyPath } = conMudanzas(t, { 'scripts/nuevo.command': SH, 'bin/nuevo': SH }, ['scripts/viejo.command', 'bin/viejo']);
-    fs.writeFileSync(path.join(repo, 'scripts/nuevo.command'), '#!/bin/bash\necho chau\n');
-    fs.writeFileSync(path.join(repo, 'bin/nuevo'), '#!/bin/bash\necho chau\n');
-    const renombres = { entries: [mudanza('scripts/viejo.command', 'scripts/nuevo.command'), mudanza('bin/viejo', 'bin/nuevo')] };
-    const r = cp().candidatos({ storyPath, repos: [repo], renombres });
-    assert.deepStrictEqual(r.candidatos.map((c) => c.archivo).sort(), ['bin/nuevo', 'scripts/nuevo.command']);
-    assert.deepStrictEqual(r.sinRepo, []);
-  });
-  await t.test('la ruta final tampoco está: va la final, con la vieja al lado', () => {
-    const { repo, storyPath } = conMudanzas(t, { 'scripts/otro.js': CLI }, ['scripts/x.js']);
-    const r = cp().candidatos({ storyPath, repos: [repo], renombres: { entries: [mudanza('scripts/x.js', 'scripts/y.js')] } });
-    assert.deepStrictEqual(r.sinRepo, [{ archivo: 'scripts/y.js', mudadoDe: 'scripts/x.js' }]);
-  });
-});
-
-// 🔴 Falla con: una ruta que no está en ningún lado perdonada sin que el mapa la declare.
-test('T15 Compare_MissingNotInMap_StillSinRepo @story-8.276 @ac-17 — sin entrada y sin mapa', async (t) => {
-  await t.test('el mapa no la nombra', () => {
-    const { repo, storyPath } = conMudanzas(t, { 'scripts/nuevo.js': CLI }, ['scripts/fantasma.js']);
-    const r = cp().candidatos({ storyPath, repos: [repo], renombres: { entries: [mudanza('scripts/viejo.js', 'scripts/nuevo.js'), { kind: 'folder', old: 'scripts', new: 'otra' }] } });
-    assert.deepStrictEqual(r.sinRepo, [{ archivo: 'scripts/fantasma.js' }]);
-  });
-  await t.test('sin mapa', () => {
-    const { repo, storyPath } = conMudanzas(t, { 'scripts/nuevo.js': CLI }, ['scripts/viejo.js']);
-    const r = cp().candidatos({ storyPath, repos: [repo], renombres: null });
-    assert.deepStrictEqual(r.sinRepo, [{ archivo: 'scripts/viejo.js' }]);
-  });
-});
-
 // El hermano cuyo cambio ya entró a main: un repo con la rama de la historia ya mezclada en su main (la del pedido
 // público que entró antes que el privado). No tiene cambios propios, así que no es un repo de la corrida.
 function hermanoYaMezclado(base, nombre, home) {
@@ -949,24 +881,6 @@ test('T35 Compare_ChangeAlreadyInSiblingMain_CountsAsCompared @story-10.34 — l
     assert.deepStrictEqual(r.sinRepo.map((s) => s.archivo), ['scripts/cli.js']);
     const j = cp().juicio({ ...r, entradas: [], exenciones: new Map(), storyText: '' });
     assert.match(j.faltan[0].motivo, /no pude comprobar que su cambio entró a main del hermano/);
-  });
-  // 🔴 Falla con: un hermano con la ruta vieja tapando la ruta nueva que el mapa de renombres lleva al repo de la corrida
-  await t.test('el mapa de renombres se mira antes que los hermanos', () => {
-    const base = tmp('cpg-herm4-');
-    const home = path.join(base, 'home');
-    fs.mkdirSync(home);
-    const corrida = repoCon(base, 'corrida', { 'scripts/nuevo.js': CLI }, { 'scripts/nuevo.js': enGet }, home);
-    const storyPath = historia(corrida.repo, { modificar: ['scripts/viejo.js'] });
-    const publico = hermanoYaMezclado(base, 'publico', home);
-    fs.renameSync(path.join(publico.repo, 'scripts/cli.js'), path.join(publico.repo, 'scripts/viejo.js'));
-    publico.g('add', '-A');
-    publico.g('commit', '-qm', 'la ruta vieja en el hermano');
-    publico.g('push', '-q', 'origin', 'story/9.9:main');
-    publico.g('fetch', '-q', 'origin');
-    const renombres = { entries: [mudanza('scripts/viejo.js', 'scripts/nuevo.js')] };
-    const r = cp().candidatos({ storyPath, repos: [corrida.repo], hermanos: [publico.repo], renombres });
-    assert.deepStrictEqual(r.candidatos.map((c) => [c.archivo, c.repo]), [['scripts/nuevo.js', corrida.repo]]);
-    assert.deepStrictEqual([r.sinRepo, r.yaEnMain], [[], []]);
   });
   await t.test('Preparar, compare-candidates y compare-waiver: los tres leen al hermano de la corrida', () => {
     const L = laboratorio({

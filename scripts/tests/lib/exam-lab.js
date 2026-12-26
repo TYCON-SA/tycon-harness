@@ -25,16 +25,6 @@ const RT = require(path.join(TCG, 'scripts', 'lib', 'result-travel.js'));
 const EN_WINDOWS = process.platform === 'win32';
 const EXE = EN_WINDOWS ? '.exe' : '';
 
-// El estado renombrado a inglés: el nombre viejo sale del mapa (no se escribe literal).
-// En la copia pública el mapa no viaja: esos casos se saltean con motivo (sin nombre viejo no hay nada que migrar).
-const MAPA = (() => { try { return JSON.parse(fs.readFileSync(path.join(TCG, 'scripts', 'lib', 'renames.json'), 'utf8')); } catch (_) { return null; } })();
-const SIN_MAPA = !MAPA && 'copia pública: sin el mapa de renombres no hay nombre viejo';
-function viejoD2(nuevo) {
-  const e = MAPA.entries.find((x) => x.batch === 'D2' && x.new.endsWith(`/${nuevo}`));
-  assert.ok(e, `el mapa no tiene la entrada D2 de ${nuevo}`);
-  return path.basename(e.old);
-}
-
 const DIA = 24 * 60 * 60 * 1000;
 const haceDias = (n) => new Date(Date.now() - n * DIA).toISOString();
 
@@ -380,7 +370,7 @@ function revisarEjecutables() {
 }
 
 module.exports = {
-  TCG, EXAMEN, NOTICE, E, RT, EN_WINDOWS, EXE, SIN_MAPA, viejoD2, DIA, haceDias, TMPS, limpiar, ejecutable, revisarEjecutables, banco, escribir,
+  TCG, EXAMEN, NOTICE, E, RT, EN_WINDOWS, EXE, DIA, haceDias, TMPS, limpiar, ejecutable, revisarEjecutables, banco, escribir,
   PATH_DE_LAUNCHD, copiarNode, binDeNode, correrComoLaunchd, instalarEn, arbolInstalado, maquinaConClonDeMantenimiento, ambienteDeLaMaquina,
   herramientasEn, shellDeInicio, rutaDeLaAnotacion, leerAnotacion,
 };

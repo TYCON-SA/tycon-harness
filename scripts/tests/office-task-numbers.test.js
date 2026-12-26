@@ -11,7 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
-const { deadPid } = require('./lib/dead-process.js');
+const { deadPid, stopOffice } = require('./lib/dead-process.js');
 // una ruta de Windows en NODE_OPTIONS va con `/`: node lee la `\` como escape
 const { shellPath } = require('./lib/shell-path.js');
 
@@ -902,7 +902,7 @@ test('T63 Quitar_SinTokenUOtroOrigen_NoBorra — @story-8.198 @ac-61', async () 
     for (let i = 0; i < 40 && status === 409; i++) { status = await post(`/quitar?t=${lock.token}`, {}); if (status === 409) await new Promise((r) => setTimeout(r, 250)); }
     assert.strictEqual(status, 204);
     assert.ok(!fs.existsSync(file));
-  } finally { try { process.kill(lock.pid, 'SIGKILL'); } catch { /* ya salió */ } }
+  } finally { await stopOffice(lock); }
 });
 
 test('T64 Cerradas_ElSitioSinBotonNiId — @story-8.198 @ac-62', () => {

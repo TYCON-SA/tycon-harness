@@ -70,7 +70,6 @@ const path = require('path');
 // archivo viaja suelto (al banco, a laboratorios de pruebas); ahí vale la ruta de siempre, que es la misma (T5 de
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
-const { readEnv, aliasArgv } = require('./legacy-names.js');
 
 // El nombre del lugar del arnés vive en scripts/setup/harness/place.js. Se carga la primera vez que se usa:
 // muchas pruebas y guiones copian scripts/lib/ suelta a un árbol de juguete y sólo preguntan `isSingleRepo()` (lo hace
@@ -1924,7 +1923,7 @@ function packOnlyEntries({ tree, given, home }) {
 
 /** @returns {string|null} el aviso, o null si no hay nada que decir */
 function aviso({ clon, canonica, home, env = process.env } = {}) {
-  if (readEnv('TYCON_NO_CANONICAL_PATH', { env, where: 'scripts/lib/canonical-path.js' }) === '1') return null;
+  if (env.TYCON_NO_CANONICAL_PATH === '1') return null;
   if (env.TYCON_GUIDES_DIR && String(env.TYCON_GUIDES_DIR).trim()) return null;
   const c = clon || RAIZ;
   const rc = real(c);
@@ -2394,7 +2393,6 @@ function cli(argv) {
 }
 
 if (require.main === module) {
-  aliasArgv('scripts/lib/canonical-path.js', { exitCode: 2 });   // los nombres viejos siguen andando
   cli(process.argv.slice(2));
 }
 module.exports = { samePath, avisosDelRetiro, aviso, asegurarEnlace, estadoEnlace, rutaEnlace, esClonDelArnes, ensurePlace, placePieces, placePlan, nameState, pointName, removeName, takePlaceLock, LEGACY_FOR_NEW_MACHINES, ensureRepoLinks, isSingleRepo, REPO_LINKS, separateSkillsClone, ignoreSyncedSkills, ownHardLink, forgetHardLink, hardLinksFile, packEntries, oldPlacesPlan, retireOldPlaces, restoreOldPlaces, rewriteOldStateMentions, REWRITABLE, guardReadsNewConfig, readOldPlacesNote, noteOldPlaceRetired, OLD_PLACES_NOTE, cli };

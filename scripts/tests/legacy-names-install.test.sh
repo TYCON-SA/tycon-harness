@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# legacy-names-install.test.sh — el nombre viejo en bash y en la máquina: la biblioteca de shell, la migración del
-# instalador y la máquina atrasada. T17 y T19 (parte bash), T26 y T27.
+# legacy-names-install.test.sh — el nombre viejo en la máquina: la migración del instalador y la máquina atrasada.
+# T26 y T27.
 #
 # Lo que no se puede perder:
-#   · En bash 3.2 (el de macOS), una variable o una opción con el nombre viejo hace lo mismo que con el nuevo, sin
-#     imprimir nada; las dos a la vez de una opción que no se repite es un error de opción.
 #   · El instalador reescribe las rutas viejas comparando la ruta COMPLETA: `corridas.js` está dentro de
 #     `subir-corridas.js` y esa no se toca. En hooks, permisos, settings.local.json, Codex, ~/.git-hooks/* y los
 #     LaunchAgents; recarga sólo el que estaba cargado; sin duplicar; la segunda corrida no cambia nada.
@@ -23,11 +21,10 @@
 # arranques reales y cada control una vez), así que corre sólo cuando se la pide: --old-machine (o --only T55).
 # Adentro, T23: la última pasada del instalador sobre esa máquina (estados movidos, respaldos y registro de usos fuera).
 #
-# Uso: bash scripts/tests/legacy-names-install.test.sh [--only T17|T19|T26|T27|T1|T12|T4|T55] [--old-machine]
+# Uso: bash scripts/tests/legacy-names-install.test.sh [--only T26|T27|T1|T12|T4|T55] [--old-machine]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LIB_JS="$RAIZ/scripts/lib/legacy-names.js"
-LIB_SH="$RAIZ/scripts/lib/legacy-names.sh"
 # El repo de las skills, por la biblioteca: `TYCON_SKILLS_DIR` vale como la RAÍZ del clon y como su carpeta `skills/`
 # (scripts/lib/skills-dir.js acepta las dos). Leerla sólo como «la carpeta de skills» (`cd …/..`) con
 # la raíz del clon unido —lo que exporta la CI— buscaría las skills en la carpeta madre del clon y T27 daría «cruce de
@@ -52,141 +49,13 @@ ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 BASE="$(mktemp -d)"
 trap 'rm -rf "$BASE"' EXIT
-BASH32=/bin/bash   # en macOS es el 3.2; en Linux, el que haya (la prueba vale igual)
 
 # Los nombres castellanos de los ejemplos se arman por partes: esta prueba sale en la copia pública.
-VIEJA_ENV="TYCON_NO_$(printf 'BAJ')AR"
-NUEVA_ENV="TYCON_NO_DOWNLOAD_LAB"
-VIEJA_OPT="$(printf 'si')n-$(printf 'co')pia"
-NUEVA_OPT="no-copy"
-LIMPIAR="$(printf 'limp')iar"
 CORRIDAS="$(printf 'corri')das"
 
 mapa() { # mapa <archivo> <entradas JSON>
   printf '{ "__about": "mapa de laboratorio", "retire_after": null, "entries": %s }\n' "$2" > "$1"
 }
-
-# ═══ T17 · legacy_env en bash 3.2 ═════════════════════════════════════════════════════════════════════════════════
-if corre T17; then
-  T="$BASE/t17"; mkdir -p "$T/scripts/lab"
-  mapa "$T/renames.json" "[{\"kind\":\"env\",\"old\":\"$VIEJA_ENV\",\"new\":\"$NUEVA_ENV\",\"batch\":\"lab\"}]"
-  cat > "$T/scripts/lab/tool.sh" <<EOF
-#!/usr/bin/env bash
-set -u
-. "$LIB_SH"
-legacy_env $NUEVA_ENV
-printf 'valor=%s' "\${$NUEVA_ENV-<ninguna>}"
-EOF
-  run17() { ( fake_home_create "$T/casa" && env TYCON_LEGACY_NAMES_MAP="$T/renames.json" "$@" "$BASH32" "$T/scripts/lab/tool.sh" ) 2>"$T/err"; }
-  o="$(run17 env "$VIEJA_ENV=1")";                [ "$o" = "valor=1" ] && ok "T17 bash: sólo la vieja → su valor" || mal "T17 bash: sólo la vieja dio «${o}»"
-  o="$(run17 env "$VIEJA_ENV=1" "$NUEVA_ENV=1")"; [ "$o" = "valor=1" ] && ok "T17 bash: las dos iguales → el valor" || mal "T17 bash: iguales dio «${o}»"
-  o="$(run17 env "$VIEJA_ENV=0" "$NUEVA_ENV=1")"; [ "$o" = "valor=1" ] && ok "T17 bash: distintas → gana la nueva" || mal "T17 bash: distintas dio «${o}»"
-  for _ in $(seq 1 40); do   # el registro va de fondo (anotar nunca demora al guion): se espera hasta 20 s
-    grep -q '"conflict":true' "$T/casa/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null && break; sleep 0.5
-  done
-  if grep -q '"conflict":true' "$T/casa/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null; then ok "T17 bash: la diferencia se anota como conflict"
-  else mal "T17 bash: no quedó el conflict en legacy-names.jsonl"; fi
-  o="$(run17 env)";                                [ "$o" = "valor=<ninguna>" ] && ok "T17 bash: ninguna → sin valor, como hoy" || mal "T17 bash: ninguna dio «${o}»"
-  [ ! -s "$T/err" ] && ok "T17 bash: no imprime nada" || mal "T17 bash: imprimió: $(head -3 "$T/err")"
-  o="$( ( fake_home_create "$T/casa2" && env "$VIEJA_ENV=1" "$BASH32" "$T/scripts/lab/tool.sh" ) 2>&1)"
-  [ "$o" = "valor=<ninguna>" ] && ok "T17 bash: sin mapa es paso directo" || mal "T17 bash: sin mapa dio «${o}»"
-  if grep -vE '^[[:space:]]*#' "$LIB_SH" | grep -nE '\$\{[A-Za-z_]+,,\}|declare -A|typeset -A|local -A' >/dev/null 2>&1; then mal "T17 bash: legacy-names.sh usa algo que bash 3.2 no tiene"
-  else ok "T17 bash: legacy-names.sh sin \${v,,} ni arreglos asociativos"; fi
-  # el .ps1, por lectura: las mismas funciones y el mismo punto de entrada de node
-  PS1="$RAIZ/scripts/lib/legacy-names.ps1"
-  if [ -f "$PS1" ] && grep -q 'function Get-LegacyEnv' "$PS1" && grep -q 'function Get-LegacyArgs' "$PS1" && grep -q 'legacy-names.js' "$PS1"; then
-    ok "T17 ps1 (por lectura): Get-LegacyEnv y Get-LegacyArgs sobre la misma biblioteca"
-  else mal "T17 ps1: falta legacy-names.ps1 o sus funciones"; fi
-  # y si la máquina tiene PowerShell, además se corre (la pregunta 5 pide lectura; correrlo es mejor cuando se puede)
-  if command -v pwsh >/dev/null 2>&1 && [ -f "$PS1" ]; then
-    mapa "$T/ps-map.json" "[{\"kind\":\"env\",\"old\":\"$VIEJA_ENV\",\"new\":\"$NUEVA_ENV\",\"batch\":\"lab\"},
-      {\"kind\":\"option\",\"old\":\"$VIEJA_OPT\",\"new\":\"$NUEVA_OPT\",\"where\":\"scripts/lab/x.ps1\",\"batch\":\"lab\"}]"
-    cat > "$T/t.ps1" <<EOF
-. '$PS1'
-"env=" + (Get-LegacyEnv '$NUEVA_ENV')
-"args=" + ((Get-LegacyArgs -Where 'scripts/lab/x.ps1' '--$VIEJA_OPT' 'a b') -join '|')
-try { Get-LegacyArgs -Where 'scripts/lab/x.ps1' '--$VIEJA_OPT' '--$NUEVA_OPT' | Out-Null; 'dup=sin-error' } catch { 'dup=' + \$_.Exception.Message }
-EOF
-    o="$( ( fake_home_create "$T/casa-ps" && env TYCON_LEGACY_NAMES_MAP="$T/ps-map.json" "$VIEJA_ENV=1" pwsh -NoProfile -File "$T/t.ps1" ) 2>&1)"
-    if grep -q '^env=1$' <<<"$o" && grep -qF "args=--$NUEVA_OPT|a b" <<<"$o" && grep -q '^dup=la misma opción dos veces' <<<"$o"; then
-      ok "T17 ps1 (corrido con pwsh): variable vieja, opción vieja y las dos a la vez"
-    else mal "T17 ps1 corrido: $(tr '\n' ' ' <<<"$o")"; fi
-    # el registro de usos también se escribe desde PowerShell fuera de Windows (de fondo: se espera hasta 20 s)
-    for _ in $(seq 1 40); do grep -q "\"old\":\"$VIEJA_ENV\"" "$T/casa-ps/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null && break; sleep 0.5; done
-    grep -q "\"old\":\"$VIEJA_ENV\"" "$T/casa-ps/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null \
-      && ok "T17 ps1: el uso queda anotado en legacy-names.jsonl" || mal "T17 ps1: no quedó anotado el uso desde PowerShell"
-    # sin argumentos devuelve un arreglo vacío; y el mensaje de «dos veces» no cambia entre corridas
-    M2="$(printf 'moti')vo"; P2="$(printf 'paqu')ete"
-    mapa "$T/ps-map2.json" "[{\"kind\":\"option\",\"old\":\"$VIEJA_OPT\",\"new\":\"$NUEVA_OPT\",\"where\":\"scripts/lab/x.ps1\",\"batch\":\"lab\"},
-      {\"kind\":\"option\",\"old\":\"$M2\",\"new\":\"reason\",\"where\":\"scripts/lab/x.ps1\",\"batch\":\"lab\"},
-      {\"kind\":\"option\",\"old\":\"$P2\",\"new\":\"package\",\"where\":\"scripts/lab/x.ps1\",\"batch\":\"lab\"}]"
-    cat > "$T/t2.ps1" <<EOF
-. '$PS1'
-\$r = Get-LegacyArgs -Where 'scripts/lab/x.ps1'
-"count=" + \$r.Count
-try { Get-LegacyArgs -Where 'scripts/lab/x.ps1' '--$VIEJA_OPT' '--$M2' '--$P2' '--$NUEVA_OPT' '--reason' '--package' | Out-Null } catch { 'dup=' + \$_.Exception.Message }
-EOF
-    msgs=""
-    for _ in 1 2 3 4 5; do
-      o="$( ( fake_home_create "$T/casa-ps2" && env TYCON_LEGACY_NAMES_MAP="$T/ps-map2.json" pwsh -NoProfile -File "$T/t2.ps1" ) 2>&1)"
-      grep -q '^count=0$' <<<"$o" || mal "T17 ps1: sin argumentos no devolvió un arreglo vacío: $(tr '\n' ' ' <<<"$o")"
-      msgs="$msgs
-$(grep '^dup=' <<<"$o")"
-    done
-    [ "$(printf '%s\n' "$msgs" | grep -c .)" = 5 ] && [ "$(printf '%s\n' "$msgs" | grep . | sort -u | wc -l | tr -d ' ')" = 1 ] \
-      && grep -qF -- "--$VIEJA_OPT y --$NUEVA_OPT" <<<"$msgs" && ok "T17 ps1: sin argumentos da 0 y el mensaje de «dos veces» es siempre el primero del argv" \
-      || mal "T17 ps1: el mensaje de «dos veces» cambia entre ejecuciones: $(printf '%s' "$msgs" | sort -u | tr '\n' ' ')"
-  else echo "  (sin pwsh en esta máquina: el .ps1 queda revisado por lectura)"; fi
-fi
-
-# ═══ T19 · legacy_args en bash 3.2 ════════════════════════════════════════════════════════════════════════════════
-if corre T19; then
-  T="$BASE/t19"; mkdir -p "$T/scripts/lab"
-  mapa "$T/renames.json" "[{\"kind\":\"option\",\"old\":\"$VIEJA_OPT\",\"new\":\"$NUEVA_OPT\",\"where\":\"scripts/lab/tool.sh\",\"batch\":\"lab\"},
-    {\"kind\":\"subcommand\",\"old\":\"$LIMPIAR\",\"new\":\"clean\",\"where\":\"scripts/lab/tool.sh\",\"batch\":\"lab\"}]"
-  cat > "$T/scripts/lab/tool.sh" <<EOF
-#!/usr/bin/env bash
-set -u
-. "$LIB_SH"
-LEGACY_NAMES_WHERE=scripts/lab/tool.sh
-legacy_args "\$@" || exit 64
-set -- \${LEGACY_ARGS[@]+"\${LEGACY_ARGS[@]}"}
-case "\${1:-}" in
-  clean) shift; echo "clean:\$*" ;;
-  --$NUEVA_OPT) echo "no-copy" ;;
-  *) echo "opción desconocida: \${1:-}" >&2; exit 64 ;;
-esac
-EOF
-  run19() { ( fake_home_create "$T/casa" && env TYCON_LEGACY_NAMES_MAP="$T/renames.json" "$BASH32" "$T/scripts/lab/tool.sh" "$@" ) 2>"$T/err"; echo "rc=$?"; }
-  a="$(run19 "--$VIEJA_OPT")"; b="$(run19 "--$NUEVA_OPT")"
-  [ "$a" = "$b" ] && [ "$a" = "$(printf 'no-copy\nrc=0')" ] && ok "T19 bash: la opción vieja = la nueva" || mal "T19 bash: vieja «${a}» vs nueva «${b}»"
-  a="$(run19 "$LIMPIAR" "x y")"; b="$(run19 clean "x y")"
-  [ "$a" = "$b" ] && ok "T19 bash: el subcomando viejo = el nuevo (con argumentos con espacios)" || mal "T19 bash: «${a}» vs «${b}»"
-  a="$(run19 "--$VIEJA_OPT" "--$NUEVA_OPT")"
-  if [ "$a" = "rc=64" ] && grep -q 'la misma opción dos veces' "$T/err"; then ok "T19 bash: las dos a la vez → código de opción desconocida y el mensaje"
-  else mal "T19 bash: las dos a la vez dio «${a}» / $(cat "$T/err")"; fi
-  a="$(run19)"; [ "$a" = "rc=64" ] && ok "T19 bash: sin argumentos sigue andando con set -u" || mal "T19 bash: sin argumentos dio «${a}»"
-  # sin LEGACY_NAMES_WHERE: el script se deduce de quién cargó la biblioteca, en cualquier forma de invocarlo
-  L="$T/lab-repo"; mkdir -p "$L/scripts/lib" "$L/scripts/lab" "$L/scripts/tools"
-  cp "$LIB_SH" "$LIB_JS" "$L/scripts/lib/"
-  mapa "$L/scripts/lib/renames.json" "[{\"kind\":\"option\",\"old\":\"$VIEJA_OPT\",\"new\":\"$NUEVA_OPT\",\"where\":\"scripts/lab/tool2.sh\",\"batch\":\"lab\"}]"
-  cat > "$L/scripts/lab/tool2.sh" <<'EOF'
-#!/usr/bin/env bash
-set -u
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/legacy-names.sh"
-legacy_args "$@" || exit 64
-set -- ${LEGACY_ARGS[@]+"${LEGACY_ARGS[@]}"}
-echo "args=$*"
-EOF
-  chmod +x "$L/scripts/lab/tool2.sh"
-  deduce() { ( fake_home_create "$T/casa-deduce" && cd "$L/$1" && env -u TYCON_LEGACY_NAMES_MAP "${@:2}" ) 2>/dev/null; }
-  fallas=""
-  for forma in "bash scripts/lab/tool2.sh" "bash ./scripts/lab/tool2.sh" "./scripts/lab/tool2.sh" "bash scripts//lab/tool2.sh" "bash scripts/tools/../lab/tool2.sh"; do
-    o="$(deduce . $forma "--$VIEJA_OPT")"; [ "$o" = "args=--$NUEVA_OPT" ] || fallas="$fallas «${forma}» → «${o}»"
-  done
-  o="$(deduce scripts/lab ./tool2.sh "--$VIEJA_OPT")"; [ "$o" = "args=--$NUEVA_OPT" ] || fallas="$fallas «cd scripts/lab && ./tool2.sh» → «${o}»"
-  [ -z "$fallas" ] && ok "T19 bash: el script se deduce igual con ./, //, .. y desde su carpeta" || mal "T19 bash: la deducción falla en$fallas"
-fi
 
 # ═══ T26 · el instalador reescribe por ruta completa, en todos lados, una vez ══════════════════════════════════════
 if corre T26; then
@@ -520,8 +389,7 @@ fi
 
 # ═══ T1 (parte --write-shims) · un .yml que sólo nombran docs, ado y el mismo repo no pide reemplazo ═══
 # Una extensión sin forma de reemplazo (.yml) no exige reemplazo cuando sus llamadores
-# son sólo `ado`, `docs` y `same-repo`; con `machine`, `other-repo` o `products` lo sigue exigiendo. La parte de
-# --check-map la cubre T1 en legacy-names.test.js.
+# son sólo `ado`, `docs` y `same-repo`; con `machine`, `other-repo` o `products` lo sigue exigiendo.
 if corre T1; then
   T="$BASE/t1"; R="$T/repo"; mkdir -p "$R/pipelines" "$R/scripts/lab"
   echo 'trigger: none' > "$R/pipelines/lab-docs.yml"; echo 'trigger: none' > "$R/pipelines/lab-products.yml"

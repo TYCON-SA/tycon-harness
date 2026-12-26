@@ -220,11 +220,7 @@ function sHooks(ctx) {
     return o.sort();
   };
   const esp = flat(esperado);
-  // Un hook desplegado que todavía apunta a la ruta vieja de un archivo renombrado corre el nuevo a través de su
-  // reemplazo: cuenta como el nuevo. Lo reescribe el instalador (--migrate-machine); mientras tanto no es un rojo.
-  let resolver = (x) => x;
-  try { const ln = require(path.join(TCG, 'scripts', 'lib', 'legacy-names.js')); resolver = (x) => ln.resolveShimsInCommand(x); } catch { /* sin la biblioteca, como antes */ }
-  const pool = flat(ctx.hooksDeployed).map(resolver);
+  const pool = flat(ctx.hooksDeployed);
   const faltan = [];
   for (const k of esp) {
     const i = pool.indexOf(k);

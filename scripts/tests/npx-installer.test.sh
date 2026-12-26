@@ -208,7 +208,10 @@ if command -v openssl >/dev/null 2>&1 && openssl req -x509 -newkey rsa:2048 -nod
 else echo "⏭ npx-installer: T42 (certificado) NO MEDIDO — no hay openssl para armar el certificado de juguete"; fi
 # T55: la suite que el aplicador corre al instalar no falla sin git, tampoco con un git que existe y sale 1 (el de
 # /usr/bin en una Mac sin las herramientas de línea de comandos)
-mkdir -p "$LAB/git-roto-bin"; printf '#!/bin/sh\necho "xcode-select: note: No developer tools were found" >&2\nexit 1\n' > "$LAB/git-roto-bin/git"; chmod +x "$LAB/git-roto-bin/git"; ln -sf "$REAL_NODE" "$LAB/git-roto-bin/node"
+mkdir -p "$LAB/git-roto-bin"; BROKEN_GIT_SEEN="$BASE/t55-git-roto.usado"
+printf '#!/bin/sh\necho usado >> "%s"\necho "xcode-select: note: No developer tools were found" >&2\nexit 1\n' "$BROKEN_GIT_SEEN" > "$LAB/git-roto-bin/git"; chmod +x "$LAB/git-roto-bin/git"
+node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$LAB/git-roto-bin/git" || no "T55 no pude armar el git roto"   # en Windows, Node lanza sólo un .exe
+ln -sf "$REAL_NODE" "$LAB/git-roto-bin/node"
 LEDGER="$RAIZ/skills/tycon-pipeline/scripts/tests/advisor-ledger.test.js"
 for kind in sin-git git-roto; do
   P="$LAB/git-roto-bin"; [ "$kind" = sin-git ] && { mkdir -p "$LAB/sin-git-bin"; ln -sf "$REAL_NODE" "$LAB/sin-git-bin/node"; P="$LAB/sin-git-bin"; }
@@ -216,6 +219,8 @@ for kind in sin-git git-roto; do
   if [ "$RC" -eq 0 ] && grep -qE '^ℹ skipped 2$|^# skip 2$' "$BASE/t55-$kind.out" && grep -q 'NO MEDIDO: sin git' "$BASE/t55-$kind.out"; then ok "T55 advisor-ledger.test.js ($kind): sale 0, con las dos pruebas que arman repos en «no medido»"
   else no "T55 advisor-ledger.test.js ($kind) (rc $RC): $(grep -E '^ℹ (pass|fail|skipped)|^# (pass|fail|skip)' "$BASE/t55-$kind.out" | tr '\n' ' ')"; fi
 done
+# sin el testigo, un git roto que nadie lanza mediría lo mismo que «sin git»
+if [ -s "$BROKEN_GIT_SEEN" ]; then ok "T55 el git roto fue el que contestó"; else no "T55 nadie lanzó el git roto: el caso midió «sin git»"; fi
 # con el arnés ya instalado, «dar de alta mi organización» no es «ya está»: corre team-init del árbol INSTALADO, sin red
 # (sin terminal, el alta pide --name y sale 2: lo que mide que llegó a correr)
 N0="$(api_lines)"

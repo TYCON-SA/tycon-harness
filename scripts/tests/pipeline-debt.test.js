@@ -18,7 +18,7 @@ const iRoot = process.argv.indexOf('--root');
 const ROOT = iRoot >= 0 ? path.resolve(process.argv[iRoot + 1]) : path.join(__dirname, '..', '..');
 const ARCHIVO = path.join(ROOT, 'scripts', 'ci', 'pipeline-debt.json');
 // La copia pública es el árbol sin el perfil del equipo, que no viaja. «Es la copia» lo dice eso, no una carpeta que falta.
-const PUBLIC_COPY = !fs.existsSync(path.join(ROOT, 'perfil-equipo.json'));
+const PUBLIC_COPY = !['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(ROOT, f)));
 let fallos = 0;
 const ok = (m) => console.log(`✅ deuda: ${m}`);
 const no = (m) => { console.log(`❌ deuda: ${m}`); fallos++; };
@@ -93,7 +93,7 @@ if (iRoot < 0) {
       const root = path.join(lab, conPerfil ? 'equipo' : 'copia');
       fs.mkdirSync(path.join(root, 'scripts', 'ci'), { recursive: true });
       fs.writeFileSync(path.join(root, 'scripts', 'ci', 'pipeline-debt.json'), JSON.stringify({ debt: [] }));
-      if (conPerfil) fs.writeFileSync(path.join(root, 'perfil-equipo.json'), '{}');
+      if (conPerfil) fs.writeFileSync(path.join(root, 'team-profile.json'), '{}');
       const r = spawnSync(process.execPath, [__filename, '--root', root], { encoding: 'utf8', env });
       const noMedido = /NO MEDIDO/.test(r.stdout || '');
       // el rojo tiene que ser ÉSE (el seguimiento que no se encuentra), no cualquier otro: un registro ilegible también sale 1

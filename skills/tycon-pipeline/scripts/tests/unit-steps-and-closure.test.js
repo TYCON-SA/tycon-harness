@@ -2340,46 +2340,20 @@ test('review → done sin evidencia ni revisores: AVISA por stderr y deja pasar 
   fs.rmSync(f.home, { recursive: true, force: true });
 });
 
-test('review → done con TYCON_REVIEW_A_DONE=block: BLOQUEA como una transición crítica (y el valor de antes de la story 8.9 sigue valiendo)', () => {
-  // `block` es el valor vigente; el valor viejo sigue frenando hasta el retiro
-  for (const valor of ['block', 'freno']) {
+test('review → done con TYCON_REVIEW_A_DONE=block: BLOQUEA como una transición crítica', () => {
+  // cualquier otro valor no frena: sigue avisando
+  for (const [valor, sale] of [['block', 2], ['1', 0]]) {
     const f = repoConTransicion('review', 'done');
     const r = correrHook(f, { TYCON_REVIEW_A_DONE: valor });
-    assert.equal(r.status, 2, `con TYCON_REVIEW_A_DONE=${valor} bloquea (stderr: ${(r.stderr || '').slice(0, 200)})`);
+    assert.equal(r.status, sale, `con TYCON_REVIEW_A_DONE=${valor} sale ${sale} (stderr: ${(r.stderr || '').slice(0, 200)})`);
     fs.rmSync(f.home, { recursive: true, force: true });
   }
-  // cualquier otro valor no frena: sigue avisando
-  const f = repoConTransicion('review', 'done');
-  assert.equal(correrHook(f, { TYCON_REVIEW_A_DONE: '1' }).status, 0, 'un valor que no es block no frena');
-  fs.rmSync(f.home, { recursive: true, force: true });
 });
 
-// El valor viejo frena igual, pero el hook tiene que anotar el uso: el registro es lo que decide el retiro del nombre viejo.
-// Con `freno`, el registro de usos de la HOME no puede quedar vacío. Necesita el arnés (es quien anota): sin él, se dice.
-test('el valor de antes en las dos llaves del portón frena Y se anota el uso; `block` no anota nada', (t) => {
-  const arnes = process.env.TYCON_GUIDES_DIR;
-  if (!arnes || !fs.existsSync(path.join(arnes, 'scripts', 'lib', 'legacy-names.js')) || !fs.existsSync(path.join(arnes, 'scripts', 'install-tycon-hooks.sh'))) {
-    t.skip('NO MEDIDO — sin TYCON_GUIDES_DIR apuntando a un arnés: el uso lo anota la biblioteca del arnés');
-    return;
-  }
-  const usos = (home) => {
-    const fl = path.join(home, '.claude', '.tycon-pipeline', 'legacy-names.jsonl');
-    return fs.existsSync(fl) ? fs.readFileSync(fl, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-  };
-  // cada llave en el caso que la lee: la transición review → done, y un registro de revisores que no cuadra
-  const casos = [
-    ['TYCON_REVIEW_A_DONE', () => repoConTransicion('review', 'done'), correrHook],
-    ['TYCON_ROSTER_NAMES', () => repoConRosterYFindings({ reviewers: ['tycon-plugin-security-basics'], firmantes: ['tycon-plugin-security-basics', 'tycon-fantasma'] }), hook713],
-  ];
-  for (const [llave, armar, correr] of casos) {
-    for (const [valor, anota] of [['freno', true], ['block', false]]) {
-      const f = armar();
-      assert.equal(correr(f, { [llave]: valor, TYCON_GUIDES_DIR: arnes }).status, 2, `${llave}=${valor} frena`);
-      const u = usos(f.home).filter((x) => x.kind === 'value' && x.old === 'freno' && x.new === 'block');
-      assert.equal(u.length > 0, anota, `${llave}=${valor}: ${anota ? 'se anota el uso' : 'no anota nada'} — ${JSON.stringify(usos(f.home))}`);
-      fs.rmSync(f.home, { recursive: true, force: true });
-    }
-  }
+test('un registro de revisores que no cuadra: con TYCON_ROSTER_NAMES=block bloquea', () => {
+  const f = repoConRosterYFindings({ reviewers: ['tycon-plugin-security-basics'], firmantes: ['tycon-plugin-security-basics', 'tycon-fantasma'] });
+  assert.equal(hook713(f, { TYCON_ROSTER_NAMES: 'block' }).status, 2);
+  fs.rmSync(f.home, { recursive: true, force: true });
 });
 
 // 🔴 La ventana de medición vence SOLA: la fecha «revisar el 20/09» no puede vivir sólo en una ficha del inbox
@@ -2834,33 +2808,13 @@ test('10b: en modo pr el latido se pide cuando el pedido entra, con el commit qu
     '10b dejó de decir qué sha va en modo push');
 });
 
-// La opción con la que el 10b le pregunta a retro-pending.js es del ARNÉS (`--judge`) y el nombre viejo anda por
-// alias. El SKILL.md la nombra con el viejo a propósito —referencia entre
-// repos: un arnés anterior sólo entiende ése—, y el viejo sale del mapa del arnés, nunca escrito
-// acá (el freno y el termómetro cuentan los nombres de lo que se publica, pruebas incluidas).
-const RETRO_PENDING = 'scripts/hooks/retro-pending.js';
-function opcionesDelJuicio() { // null = no encontré el mapa del arnés
-  const cands = [process.env.TYCON_GUIDES_DIR, path.join(os.homedir(), '.claude', 'tycon-harness'), path.join(os.homedir(), '.claude', 'tycon-claude-guides'),
-    path.join(os.homedir(), 'SourceCode', 'tycon-claude-guides')].filter(Boolean);
-  for (const dir of cands) {
-    let map;
-    try { map = JSON.parse(fs.readFileSync(path.join(dir, 'scripts', 'lib', 'renames.json'), 'utf8')); } catch (_) { continue; }
-    const e = (map.entries || []).find((x) => x && x.kind === 'option' && x.where === RETRO_PENDING && x.new === 'judge');
-    return e ? ['judge', e.old] : ['judge'];   // sin la entrada (retirada): sólo el nombre nuevo
-  }
-  return null;
-}
-
-test('10b: la pregunta a retro-pending.js queda acotada al modo push (en pr lee la ventana de un fetch, no del push)', (t) => {
+test('10b: la pregunta a retro-pending.js queda acotada al modo push (en pr lee la ventana de un fetch, no del push)', () => {
   // 🔴 Preguntarle siempre a retro-pending.js es un error: en modo pr puede devolver un rango de cientos de commits —
   // la ventana del último fetch, no la del merge—. Un `exento` salido de ahí saltea el latido con la deuda viva.
   const b = bloque10b();
   assert.match(b, /SÓLO en modo `push`/, '10b no acota la pregunta al modo push');
   assert.match(b, /En modo `pr` NO se pregunta/, '10b no dice que en modo pr no se pregunta');
-  const ops = opcionesDelJuicio();
-  if (!ops) return t.skip('NO MEDIDO — sin el mapa del arnés (TYCON_GUIDES_DIR · ~/.claude/tycon-harness o el nombre viejo · ruta canónica): no sé con qué nombre de opción pregunta el 10b');
-  const re = new RegExp(`retro-pending\\.js --(?:${ops.map((o) => o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}) <repo>`);
-  assert.match(b, re, `10b dejó de mandar a preguntarle a retro-pending.js (--${ops.join(' o --')})`);
+  assert.match(b, /retro-pending\.js --judge <repo>/, '10b dejó de mandar a preguntarle a retro-pending.js (--judge)');
 });
 
 test('10b: el comando que rescata el sha del ledger CORRE — devuelve la entrada del repo, saltea la exenta, y sin entrada sale 3', () => {
@@ -3036,7 +2990,6 @@ test('PreCommit_FindingsNombraRevisorAusente_AvisaYFrenaConLaLlave', () => {
 
   const freno = hook713(f, { TYCON_ROSTER_NAMES: 'block' });
   assert.equal(freno.status, 2, 'con la llave puesta frena, igual que el portón');
-  assert.equal(hook713(f, { TYCON_ROSTER_NAMES: 'freno' }).status, 2, 'el valor de antes de la story 8.9 sigue frenando hasta el retiro');
   assert.match(freno.stderr || '', /tycon-fantasma/);
   fs.rmSync(f.home, { recursive: true, force: true });
 });

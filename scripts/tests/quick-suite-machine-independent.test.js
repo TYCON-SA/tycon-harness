@@ -151,7 +151,6 @@ test('la suite rápida del arranque pasa con las skills en un clon aparte, sin e
 const LEEN_LOS_REPOS_DE_LA_MAQUINA = Object.freeze({
   'skills/tycon-pipeline/scripts/tests/config-lint-real-configs.test.js': 'informa los avisos de las configuraciones de la máquina; el catálogo se mide con copias guardadas',
   'skills/tycon-pipeline/scripts/tests/guard-config.test.js': 'informa los avisos de los repos de la máquina; el control se mide con un laboratorio',
-  'skills/tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js': 'busca el mapa de nombres del arnés entre sus lugares posibles; no juzga ningún repo',
 });
 const LEE_LA_RAIZ = /homedir\(\)\s*,\s*['"]SourceCode['"]/;
 

@@ -169,8 +169,6 @@ function lib(relativo, opts) {
 module.exports = { NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, IDIOMA_SHELL, RutaArnesError, enlace, enlaceParaMostrar, legacyLink, esClon, resolver, rutaArnes, rutaArnesHook, soloEnlace, lib };
 
 if (require.main === module) {
-  // la opción vieja sigue andando hasta el retiro
-  require('./legacy-names.js').aliasArgv('skills/tycon-pipeline/scripts/lib/harness-path.js');
   const argv = process.argv.slice(2);
   if (argv.includes('--shell-idiom')) { process.stdout.write(IDIOMA_SHELL + '\n'); process.exit(0); }
   if (argv.includes('--hook')) {

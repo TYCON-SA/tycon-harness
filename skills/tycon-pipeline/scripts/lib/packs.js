@@ -53,13 +53,11 @@
  *   `added` mira las líneas AGREGADAS del diff (readAddedContents del pipeline); en el grupo
  *   `validacion` no hay diff y lee el archivo entero.
  *
- * ── LAS CLAVES EN CASTELLANO ─────────────────────────────────────────────────────────────────────
- *   Las claves del manifiesto están en inglés. Un paquete de afuera (`TYCON_PACKS_DIR`) escrito con
- *   las claves en castellano se sigue aceptando: se traduce al leerlo (`readPackKeys` del puente lib/legacy-names.js).
- *   Una clave vieja y su nueva con valores distintos en el mismo objeto es un paquete roto (PackError).
- *   Lo que esta biblioteca DEVUELVE conserva los nombres en castellano: `cargarPaquetes` entrega cada paquete y cada
- *   revisor con los nombres de resumenPaquetes en pipeline.js, que son los que viajan en las salidas JSON del
- *   pipeline. La condición se evalúa con las claves nuevas.
+ * ── LOS NOMBRES QUE DEVUELVE ─────────────────────────────────────────────────────────────────────
+ *   Las claves del manifiesto están en inglés. Lo que esta biblioteca DEVUELVE conserva los nombres en
+ *   castellano: `cargarPaquetes` entrega cada paquete y cada revisor con los nombres de resumenPaquetes en
+ *   pipeline.js, que son los que viajan en las salidas JSON del pipeline. La condición se evalúa con las claves del
+ *   manifiesto.
  *
  * Quien evalúa las condiciones es el pipeline: este archivo no conoce detectStack ni git — recibe
  * el contexto (`{ det, files, agregado(extensiones) }`) y las banderas válidas como parámetros, para
@@ -380,14 +378,6 @@ function cargarPaquetes({ packsDir, agentsDir, nucleo = [], banderas = [] } = {}
       errores.push({ archivo: p.archivo, revisor: null, motivo: `JSON inválido o ilegible: ${e.message}` });
       continue;
     }
-    // claves viejas → nuevas (un paquete de afuera escrito con las claves en castellano). Una vieja y su nueva con valores
-    // distintos es un paquete roto, nunca «sin ese paquete».
-    try {
-      json = require('./legacy-names.js').readPackKeys(json);
-    } catch (e) {
-      errores.push({ archivo: p.archivo, revisor: null, motivo: `claves viejas y nuevas en conflicto: ${e.message}` });
-      continue;
-    }
     const propios = validarManifiesto(json, { archivo: p.archivo, agentsDir: dirA, nucleo, banderas, yaDeclarados });
     errores.push(...propios);
     if (propios.length) continue;
@@ -395,7 +385,7 @@ function cargarPaquetes({ packsDir, agentsDir, nucleo = [], banderas = [] } = {}
     for (const r of reviewers) {
       if (!yaDeclarados.has(r.agent)) yaDeclarados.set(r.agent, { paquete: json.name, archivo: p.archivo });
     }
-    // lo que devuelve, con los nombres en castellano (ver «LAS CLAVES EN CASTELLANO» arriba)
+    // lo que devuelve, con los nombres en castellano (ver «LOS NOMBRES QUE DEVUELVE» arriba)
     paquetes.push({
       nombre: json.name, dir: p.dir, archivo: p.archivo,
       descripcion: json.description, guias: json.guides || [],
@@ -446,7 +436,6 @@ function validateTree({ packsDir, agentsDir, nucleo = [], banderas = BANDERAS } 
   for (const p of encontrados) {
     let json;
     try { json = JSON.parse(fs.readFileSync(p.archivo, 'utf8')); } catch (e) { errores.push({ archivo: p.archivo, revisor: null, motivo: `JSON inválido o ilegible: ${e.message}` }); continue; }
-    try { json = require('./legacy-names.js').readPackKeys(json); } catch (e) { errores.push({ archivo: p.archivo, revisor: null, motivo: `claves viejas y nuevas en conflicto: ${e.message}` }); continue; }
     const propios = validarManifiesto(json, { archivo: p.archivo, agentsDir, nucleo, banderas, yaDeclarados });
     errores.push(...propios);
     if (propios.length || !Array.isArray(json.reviewers)) continue;
@@ -456,10 +445,15 @@ function validateTree({ packsDir, agentsDir, nucleo = [], banderas = BANDERAS } 
 }
 
 // ── `packs:` del repo (.tycon/advisors.yaml) ───────────────────────────────────────────────────
-/** El nombre actual de un paquete: un repo de producto puede nombrarlo con el viejo (`clientes` → `clients`)
- *  hasta que lo actualice, así que se traduce al leer. */
-function nombreActual(nombre) {
-  return require('./legacy-names.js').nombreDePaquete(nombre);
+/** Un paquete que el repo declara y no está instalado frena, nombrando la carpeta donde se buscó. `instalados`: los nombres. */
+function exigirInstalados({ declarados, instalados, dir, archivo }) {
+  const faltan = (declarados || []).filter((n) => !instalados.includes(n));
+  if (!faltan.length) return;
+  const nombres = instalados.join(', ') || 'ninguno';
+  throw new PackError(faltan.map((n) => ({
+    archivo, revisor: null,
+    motivo: `el repo declara el paquete «${n}» en \`packs:\` y no está instalado en ${dir} (instalados: ${nombres})`,
+  })));
 }
 
 /** Una clave `packs:` que no es una lista (nula, `~`, sin ítems). El que la lee decide cómo avisar. */
@@ -525,8 +519,7 @@ function declaracionDelRepo(repo) {
   const yaml = repo ? yamlDelRepo(repo) : null;
   if (!yaml) return { archivo: null, declarados: null };
   try {
-    const declarados = paquetesDeclarados(yaml.txt);
-    return { archivo: yaml.archivo, declarados: declarados && declarados.map((n) => nombreActual(n)) };
+    return { archivo: yaml.archivo, declarados: paquetesDeclarados(yaml.txt) };
   } catch (e) {
     if (e instanceof PacksDeclaradosError) throw new PackError([{ archivo: yaml.archivo, revisor: null, motivo: e.message }]);
     throw e;
@@ -644,14 +637,7 @@ function paquetesActivos({ repo, instalados, packsDir } = {}) {
   }
   if (declarados !== null && !declarados.length) return [];   // `packs: []`: ninguno, a propósito
   const dir = packsDir || dirPaquetes();
-  const nombres = instalados.map((p) => p.nombre).join(', ') || 'ninguno';
-  const faltan = (declarados || []).filter((n) => !instalados.some((p) => p.nombre === n));
-  if (faltan.length) {
-    throw new PackError(faltan.map((n) => ({
-      archivo, revisor: null,
-      motivo: `el repo declara el paquete «${n}» en \`packs:\` y no está instalado en ${dir} (instalados: ${nombres})`,
-    })));
-  }
+  exigirInstalados({ declarados, instalados: instalados.map((p) => p.nombre), dir, archivo });
   const org = activosDeLaOrganizacion({ instalados, dir });
   if (declarados === null) return org;
   // el repo achica lo que activa la organización y nunca suma
@@ -784,6 +770,6 @@ module.exports = {
   raizAgentSkills, dirPaquetes, dirAgentes,
   descubrir, nombresInstalados, cargarPaquetes, resetCache, BANDERAS, validateTree,
   validarManifiesto, validarCondicion, validarSuperficie,
-  paquetesDeclarados, declaracionDelRepo, paquetesActivos, activosDeLaOrganizacion, queHacerSiFalta, nombreActual, packsDefault, notaDePaquetes, textoDeDefault,
+  paquetesDeclarados, declaracionDelRepo, paquetesActivos, activosDeLaOrganizacion, queHacerSiFalta, exigirInstalados, packsDefault, notaDePaquetes, textoDeDefault,
   evaluarCondicion, rendirPrompt, hermanosResueltos, textoDeHermanos,
 };

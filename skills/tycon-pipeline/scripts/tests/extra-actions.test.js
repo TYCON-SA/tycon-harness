@@ -284,6 +284,11 @@ test('T5 ExtraActions_SoloPaquetesActivos @story-9.14 @ac-5', () => {
   assert.equal(r1.acciones.find((x) => x.ref === 'otro/suya').disponible, true);
   const r2 = conPaquetes(dir, () => EA().available(libre.dir));
   assert.equal(r2.acciones.find((x) => x.ref === 'acciones-de-prueba/exit-zero').disponible, true, 'sin packs:, sí');
+  // 🔴 Falla con: un paquete declarado que no está instalado (el nombre que tuvo antes de renombrarse) deja las acciones
+  // del repo afuera sin decirlo
+  const viejo = conPaquetes(dir, () => EA().available(repoDePrueba({ advisors: 'packs: [clientes]\n' }).dir));
+  assert.deepEqual(viejo.acciones, []);
+  assert.match(viejo.error, /el repo declara el paquete «clientes» en `packs:` y no está instalado en /);
 });
 
 test('T6 ExtraActions_List @story-9.14 @ac-6', () => {

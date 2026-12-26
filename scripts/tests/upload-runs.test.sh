@@ -900,7 +900,7 @@ HOME="${T}/casa" USERPROFILE="${T}/casa" subir_reg "${T}" "${T}/h" "${T}/reg" 20
 # ── T1b (8.24) · PlaceJson_ThreeOldPlaces ─────────────────────────────────────────
 # place.json sube también los otros dos lugares viejos que se retiran (`.tycon-pipeline` y `tycon.json`), con lo mismo
 # que el nombre viejo: si está, de qué tipo, si apunta al lugar nuevo y lo registrado con él. Sin rutas de la máquina.
-# 🔴 Atrapa: sin esto, legacy-retire-check.js --home dejaría esos dos lugares sin medir y nunca se podrían retirar.
+# 🔴 Atrapa: sin esto, esos dos lugares quedarían sin medir y nunca se podrían retirar.
 T="${BASE}/t1b824"; buzon "${T}/b"; config "${T}/cfg.json"; registros "${T}/reg"; casa29 "${T}/casa" "${T}/clon"
 mkdir -p "${T}/casa/.tycon"
 mv "${T}/casa/.claude/.tycon-pipeline" "${T}/casa/.tycon/state"

@@ -336,7 +336,7 @@
             "cp _marker.json ${SANDBOX_HOME}/.claude/.tycon-pipeline/active/foto-8.json",
             "cp _ledger.jsonl ${SANDBOX_HOME}/.claude/.tycon-pipeline/advisor-runs/foto-8.jsonl",
             "node _utimes.js src/a.js 2026-09-15T16:58:16.000Z",
-            "CLAUDE_CODE_SESSION_ID=foto-8 node ${SKILLS}/skills/tycon-pipeline/scripts/marker.js snapshot-iter 3 --fechar-al-ultimo-revisor > snap.out 2> snap.err"
+            "CLAUDE_CODE_SESSION_ID=foto-8 node ${SKILLS}/skills/tycon-pipeline/scripts/marker.js snapshot-iter 3 --date-at-last-reviewer > snap.out 2> snap.err"
           ],
           "stdin": {
             "session_id": "foto-8",
@@ -407,7 +407,7 @@
         {
           "id": "smart-reloop-corta-por-el-ultimo-revisor-no-por-la-foto-esquema-2",
           "type": "must-run",
-          "__nota": "La SEGUNDA capa, sobre el marker archivado de la 2.5 tal cual: foto 17:03:17, edición 16:58:16, último revisor 16:52:52. Es la única capa que cubre TYCON_FOTO_GUARD=0, una foto escrita a mano en el marker, o un `snapshot-iter` viejo de una máquina con el arnés atrasado. El aviso sale también por stderr porque el orquestador filtra el JSON.",
+          "__nota": "La SEGUNDA capa, sobre el marker archivado de la 2.5 tal cual: foto 17:03:17, edición 16:58:16, último revisor 16:52:52. Es la única capa que cubre TYCON_SNAPSHOT_GUARD=0, una foto escrita a mano en el marker, o un `snapshot-iter` viejo de una máquina con el arnés atrasado. El aviso sale también por stderr porque el orquestador filtra el JSON.",
           "files": {
             "_utimes.js": "const fs = require('fs');\nconst t = Date.parse(process.argv[3]) / 1000;\nfs.utimesSync(process.argv[2], t, t);\n",
             "_resumen.js": "const fs = require('fs');\nconst j = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));\nfs.writeFileSync(process.argv[3], JSON.stringify({ mode: j.mode, rerun: j.rerun, delta_files: j.delta_files, suspect_late_snapshot: j.suspect_late_snapshot === true }, null, 1) + '\\n');\n",

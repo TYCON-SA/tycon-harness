@@ -7,16 +7,13 @@
  * `guides/decisions/`. Lo que se puede romper sin que nadie lo vea:
  *   - un reemplazo en la ruta vieja que apunta a una ruta que no existe (el revisor que abre la ruta
  *     vieja lee «movida a…» y no encuentra nada), o un reemplazo que falta y deja un 404 a quien la nombra;
- *   - una mención de la ruta vieja que quedó en el repo (sigue andando por el reemplazo, pero el retiro
- *     del reemplazo lo borra y ahí se rompe);
  *   - un producto nuevo que nace citando la ruta vieja desde la plantilla.
  *
  * Las rutas viejas salen del mapa (`scripts/lib/renames.json`, entradas `batch: R5`), nunca escritas acá:
  * la copia pública no lleva el mapa, y ahí esta prueba no mide (lo dice; no pasa en silencio).
  *
- * T49: `--stale-mentions` en 0 en los dos repos (una sola corrida, compartida con T34), y la
- * sección «Dónde vive cada cosa» de `guides/harness-pieces.md` —el árbol y sus cuatro reglas—, enlazada desde «Qué
- * contiene» del README sin que el README pase su tope. Esas dos partes no necesitan el mapa: miden también en la copia.
+ * T49: la sección «Dónde vive cada cosa» de `guides/harness-pieces.md` —el árbol y sus cuatro reglas—, enlazada desde «Qué
+ * contiene» del README sin que el README pase su tope. Esa parte no necesita el mapa: mide también en la copia.
  *
  * Correr: TYCON_SKILLS_DIR=<agent-skills>/skills node --test scripts/tests/guides-moved.test.js
  */
@@ -25,7 +22,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MAP = path.join(ROOT, 'scripts', 'lib', 'renames.json');
@@ -80,89 +76,6 @@ test('T34 R5_Guides_ShimsAndInternalLinks — la que sólo nombra su repo no dej
     assert.ok(!fs.existsSync(path.join(ROOT, e.old)), `${e.old}: no deja reemplazo (sólo la nombra su repo)`);
     assert.ok(fs.existsSync(path.join(ROOT, e.new)), `${e.new} existe`);
   }
-});
-
-/**
- * UNA corrida de `spanish-names.js --stale-mentions --json` sobre los dos repos, compartida por T34 y T49 (tarda unos
- * 25 s: no se corre dos veces). Devuelve `{ skip }` sin agent-skills, o `{ out }` con la salida leída.
- */
-let staleRun = null;
-/** Sólo el «falta el checkout de agent-skills» de spanish-names.js es un NO MEDIDO. Cualquier otro rc 2 (un mapa roto, un
- *  glob de `homonyms` que no matchea, aunque su mensaje nombre agent-skills) es un fallo y tiene que verse. */
-function skillsCheckoutMissing(r) {
-  return r.status === 2 && /no encontré agent-skills \(/.test(`${r.stdout || ''}${r.stderr || ''}`);
-}
-
-test('T49 Close_NoStaleMentions_Docs — el salto «sin agent-skills» sólo vale para el checkout que falta', () => {
-  assert.ok(skillsCheckoutMissing({ status: 2, stdout: '', stderr: '⛔ no encontré agent-skills (/lab/skills): sin el otro repo no sé si quedan nombres viejos allá' }), 'el checkout que falta: NO MEDIDO');
-  assert.ok(!skillsCheckoutMissing({ status: 2, stdout: '', stderr: '⛔ homonyms: el glob lab/**/x.md no matchea ningún archivo de agent-skills' }), 'un glob de homonyms roto que nombra agent-skills: falla, no se saltea');
-  assert.ok(!skillsCheckoutMissing({ status: 2, stdout: '', stderr: '⛔ el mapa no se puede leer' }), 'otro rc 2: falla');
-  assert.ok(!skillsCheckoutMissing({ status: 1, stdout: '', stderr: 'no encontré agent-skills (/lab/skills)' }), 'con rc distinto de 2 no es el salto');
-});
-
-function staleMentions() {
-  if (staleRun) return staleRun;
-  const env = { ...process.env };
-  delete env.TF_BUILD;
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'publishing', 'spanish-names.js'), '--stale-mentions', '--json', '--repo', ROOT],
-    { encoding: 'utf8', env, cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
-  if (skillsCheckoutMissing(r)) { staleRun = { skip: 'NO MEDIDO — sin agent-skills (seteá TYCON_SKILLS_DIR)' }; return staleRun; }
-  assert.ok(r.status === 0 || r.status === 1, `--stale-mentions contestó (${r.status}): ${(r.stderr || '').slice(0, 400)}`);
-  let out;
-  try { out = JSON.parse(r.stdout); } catch (e) { assert.fail(`--stale-mentions --json no devolvió JSON: ${e.message}`); }
-  assert.ok(Array.isArray(out.findings), '--stale-mentions --json trae findings');
-  out.findings = onlyTravelling(ROOT, out.findings);
-  staleRun = { out };
-  return staleRun;
-}
-
-/**
- * Los hallazgos que cuentan: en el árbol armado de los nocturnos, sólo los de lo que viaja al público. El árbol armado
- * es un repo unido, así que el guion también pone `agent-skills` a archivos de esta raíz (skills/, packs/…): esos se
- * filtran igual; los de agent-skills con una ruta que esta raíz no versiona son de otro checkout y cuentan todos. Se
- * filtran los hallazgos y no la lista de archivos del guion: sin sus archivos, el glob de los homónimos dice que no
- * matchea ninguno. Si del arnés no viaja nada, no hubo qué medir.
- */
-function onlyTravelling(root, findings) {
-  const ih = require(path.join(ROOT, 'scripts', 'publishing', 'internal-history.js'));
-  const r = spawnSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  assert.strictEqual(r.status, 0, `git ls-files contestó: ${r.stderr}`);
-  const tracked = r.stdout.split('\0').filter(Boolean);
-  ih.travelling(root, tracked, 'el arnés');
-  const viaja = ih.travels(root);
-  const deEstaRaiz = new Set(tracked);
-  return findings.filter((f) => (f.source !== 'arnes' && !deEstaRaiz.has(f.rel)) || viaja(f.rel));
-}
-
-test('T49b StaleMentions_OnlyWhatTravels — en el árbol armado, una mención vieja sólo del privado no cuenta', (t) => {
-  // 🔴 rojo: una ficha del privado con un nombre viejo pone en rojo la prueba del público, o lo traído deja de contar
-  const { overlayLab } = require('./lib/overlay-lab.js');
-  const lab = overlayLab({
-    privado: { '.github/control-changes/x.md': 'skills/viejo\n', 'packs/p/g.md': 'skills/viejo\n' },
-    publico: { 'guides/g.md': 'skills/viejo\n', 'skills/pub.md': 'skills/viejo\n' },
-  });
-  t.after(lab.cleanup);
-  // en el árbol unido, los de agent-skills con ruta de esta raíz son archivos del árbol: se filtran igual; los de otro
-  // checkout (ruta que esta raíz no tiene) cuentan todos
-  const hallazgos = [{ source: 'arnes', rel: '.github/control-changes/x.md' }, { source: 'arnes', rel: 'guides/g.md' },
-    { source: 'agent-skills', rel: 'packs/p/g.md' }, { source: 'agent-skills', rel: 'skills/pub.md' }, { source: 'agent-skills', rel: 'skills/s.md' }];
-  assert.deepStrictEqual(onlyTravelling(lab.root, hallazgos).map((f) => f.rel), ['guides/g.md', 'skills/pub.md', 'skills/s.md'],
-    'sólo lo traído; de agent-skills, lo de otro checkout entero');
-  lab.git(['checkout', '--quiet', lab.tip]);
-  assert.strictEqual(onlyTravelling(lab.root, hallazgos).length, 5, 'sin superposición, todo');
-  // lo traído es sólo un registro calculado: del arnés no viaja nada, y eso no es verde
-  const fuera = overlayLab({ privado: { '.github/control-changes/x.md': 'skills/viejo\n' }, publico: { 'scripts/tests/suites.json': '{}\n' } });
-  t.after(fuera.cleanup);
-  assert.throws(() => onlyTravelling(fuera.root, hallazgos), /no se midió/, 'sin nada que revisar, rojo');
-});
-const mentionLine = (f) => `${f.source}:${f.rel}:${f.line} — ${f.old}`;
-
-test('T34 R5_Guides_ShimsAndInternalLinks — --stale-mentions no marca ninguna de las 11 rutas viejas', { skip: NOT_MEASURED }, (t) => {
-  const olds = new Set(r5Entries().map((e) => e.old));
-  const run = staleMentions();
-  if (run.skip) { t.skip(run.skip); return; }
-  const ours = run.out.findings.filter((f) => olds.has(f.old)).map(mentionLine);
-  assert.deepStrictEqual(ours, [], `quedan menciones de las rutas viejas de la R5:\n${ours.join('\n')}`);
 });
 
 // (las guías de BIZUIT y las plantillas de producto viven en el paquete bizuit, en la capa del equipo; la
@@ -269,13 +182,6 @@ function anchorsOf(heading) {
   const ascii = slug.normalize('NFD').replace(/[̀-ͯ]/g, '');
   return [...new Set([slug, ascii, encodeURI(slug), ...(explicit ? [explicit[1]] : [])])];
 }
-
-test('T49 Close_NoStaleMentions_Docs — --stale-mentions en 0 en los dos repos (no sólo las rutas de la R5)', { skip: NOT_MEASURED }, (t) => {
-  const run = staleMentions();
-  if (run.skip) { t.skip(run.skip); return; }
-  const all = run.out.findings.map(mentionLine);
-  assert.deepStrictEqual(all, [], `quedan ${all.length} menciones de rutas viejas fuera de lo permitido:\n${all.join('\n')}`);
-});
 
 test('T49 Close_NoStaleMentions_Docs — harness-pieces.md tiene «Dónde vive cada cosa» con el árbol y las cuatro reglas', () => {
   const sec = section(fs.readFileSync(PIECES, 'utf8'), WHERE_TITLE);

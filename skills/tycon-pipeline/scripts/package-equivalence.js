@@ -440,8 +440,6 @@ function porRepo() {
   process.exit(sinMedir ? 2 : (pierden.length || noActivos.length || errores ? 1 : 0));
 }
 
-// Los subcomandos y la opción viejos siguen andando hasta el retiro
-require('./lib/legacy-names.js').aliasArgv('skills/tycon-pipeline/scripts/package-equivalence.js');
 const cmd = process.argv[2];
 if (cmd === 'snapshot') foto();
 else if (cmd === 'report') informe();

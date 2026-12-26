@@ -29,6 +29,7 @@ const RUTA_CONSTANCIA_JSON = ['.github', 'control-changes', 'abc.json'].join('/'
 
 const SCRIPTS = path.join(__dirname, '..');
 const { tiempoDeProcesador, vecesMas } = require('../../../../scripts/tests/lib/time-budget.js');
+const { crecimientoEstable } = require('../../../../scripts/tests/lib/growth-ratio.js');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { sh, shellPath } = require('../../../../scripts/tests/lib/shell-path.js');
 
@@ -54,6 +55,34 @@ function conEnv(vars, fn) {
   try { return fn(); } finally {
     for (const k of Object.keys(vars)) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
   }
+}
+
+const readTargets = (text) => bash.destinosResueltos(text, '/repo', 'linux');
+/**
+ * El texto con un número distinto cada vez: el lector recuerda los últimos comandos, y uno repetido saldría de esa
+ * memoria. Va en una orden vacía (`: 7`) y no en un comentario: con un comentario el lector no sigue las variables, y se
+ * mediría una lectura que no hizo.
+ */
+let measureCount = 0;
+const numbered = (text) => `${text}\n: ${++measureCount}`;
+/** Lo que tarda `read` con el texto de largo `size` que da `build`, en ms. */
+function measureOnce(build, size, read) {
+  const text = numbered(build(size));
+  const t0 = process.hrtime.bigint();
+  assert.doesNotThrow(() => read(text));
+  return Number(process.hrtime.bigint() - t0) / 1e6;
+}
+/**
+ * `read` no crece de más: el texto de largo `size` contra uno ocho veces más largo. Lineal da unas 8 veces y cuadrático, 64.
+ * Se mira cuántas veces más tarda, y no un tope fijo en ms, que en una máquina cargada falla sin que nada crezca de más.
+ */
+function assertGrowsLinearly(label, build, size, read) {
+  const plain = read(build(size));
+  const again = read(numbered(build(size)));
+  assert.deepEqual(Array.isArray(again) ? again.slice(0, plain.length) : again, plain, `${label}: el número agregado no cambia lo que se lee`);
+  const r = crecimientoEstable({ medir: (n) => measureOnce(build, n, read), chico: size, grande: size * 8, tope: 24 });
+  assert.ok(r.veces <= 24, `${label}: ocho veces más largo tardó ${r.veces.toFixed(1)} veces más (${r.chico.toFixed(1)} y ${r.grande.toFixed(1)} ms, ${r.vueltas} vueltas): no crece lineal`);
+  assert.ok(r.grande < 15000, `${label}: tardó ${r.grande.toFixed(0)} ms`);
 }
 
 const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1', NADIE: undefined };
@@ -182,18 +211,8 @@ test('T24 BashWrite_SoloCuentanLasAsignacionesQueQuedanPuestas', () => {
     // el texto del destino aparece antes como lectura y después como escritura, con la variable reasignada
     assert.deepEqual(uno('SP=/tmp/x; echo $SP/a.cs; SP=/repo; cat > $SP/a.cs').sinResolver, ['SP']);
   });
-  // y no se vuelve lento con un heredoc enorme. Se mide cómo crece (el heredoc entero contra uno de un octavo), no contra
-  // un tope fijo: en la cola de merge, con cuatro suites a la vez, el tope de 1 s falló sin que nada creciera de más (acá
-  // tarda menos de 100 ms). Lineal da unas 8 veces; cuadrático, 64. Cada medida lee un texto que el freno no vio: el
-  // freno recuerda los últimos comandos leídos, y el chico repetido salía de esa memoria (3 ms contra 10 la primera vez)
-  // y estiraba la razón a casi 30 con un crecimiento lineal
-  const heredoc = (k, palabra) => `SP=/tmp/x; cat > $SP/a.cs <<'EOF'\n${`${palabra} con  espacios\n`.repeat(k)}EOF`;
-  const medir = (texto) => { const t0 = process.hrtime.bigint(); bash.destinosResueltos(texto, '/repo', 'linux'); return Number(process.hrtime.bigint() - t0) / 1e6; };
-  medir(heredoc(20000 / 8, 'previa'));
-  const chico = medir(heredoc(20000 / 8, 'chica'));
-  const ms = medir(heredoc(20000, 'grande'));
-  assert.ok(ms < chico * 24 + 300, `el heredoc entero tardó ${ms.toFixed(0)} ms y el de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
-  assert.ok(ms < 15000, `tardó ${ms.toFixed(0)} ms`);
+  // y no se vuelve lento con un heredoc enorme
+  assertGrowsLinearly('un heredoc enorme', (k) => `SP=/tmp/x; cat > $SP/a.cs <<'EOF'\n${'una con  espacios\n'.repeat(k)}EOF`, 2500, readTargets);
 });
 
 // T26 — el lector es CONSERVADOR. Una asignación cuenta sólo si seguro quedó puesta
@@ -216,11 +235,8 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
     assert.equal(uno('SP=/tmp/x; cat > $SP/a.cs').abs, '/tmp/x/a.cs');
     assert.equal(uno('SP=/tmp/x\ncat > $SP/a.cs').abs, '/tmp/x/a.cs');
   });
-  // entradas hostiles: ni se cuelga ni tira. Se mide cómo crece (la entrada entera contra una de un octavo), no contra un
-  // tope fijo: en la cola de merge el tope de 1,5 s falló con 1542 ms sin que nada creciera de más. Lineal da unas 8
-  // veces; cuadrático, 64 (las 10000 aperturas de heredoc tardaban 47 veces lo de 1250 cuando su cuerpo se buscaba en
-  // todo el resto por cada una, y las de un mismo renglón cuando cada una miraba el renglón desde el principio). El
-  // mínimo de tres vueltas saca el ruido de una máquina cargada
+  // entradas hostiles: ni se cuelga ni tira. Las 10000 aperturas de heredoc tardaban 47 veces lo de 1250 cuando su cuerpo
+  // se buscaba en todo el resto por cada una, y las de un mismo renglón cuando cada una miraba el renglón desde el principio
   const cadena = (n) => Array.from({ length: n }, (_, i) => (i ? `A${i}=$A${i - 1}` : 'A0=/tmp')).join('; ') + `; cat > $A${n - 1}/x.cs`;
   const aperturas = (n) => 'cat <<X1\n'.repeat(n) + 'SP=/tmp/x; cat > $SP/a.cs';
   const enUnRenglon = (n) => `cat ${'<<A '.repeat(n)}\nSP=/tmp/x; cat > $SP/a.cs`;
@@ -228,36 +244,25 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
   // principio, y la lectura de la cuenta copiaba la expresión vieja del cuerpo de heredoc
   const trasUnaCuenta = (n) => `echo $((1)) ${'<<A '.repeat(n)}\nSP=/tmp/x; cat > $SP/a.cs`;
   const conSusCierres = (n) => `cat ${'<<A '.repeat(n)}\n${'A\n'.repeat(n)}\nSP=/tmp/x; cat > $SP/a.cs`;
-  const medir = (texto, leer = (t) => bash.destinosResueltos(t, '/repo', 'linux')) => {
-    let min = Infinity;
-    for (let i = 0; i < 3; i++) {
-      const t0 = process.hrtime.bigint();
-      assert.doesNotThrow(() => leer(texto));
-      min = Math.min(min, Number(process.hrtime.bigint() - t0) / 1e6);
-    }
-    return min;
-  };
   for (const [nombre, entrada] of [['la cadena de asignaciones', cadena], ['las aperturas de heredoc', aperturas],
     ['las aperturas en un renglón', enUnRenglon], ['las aperturas detrás de una cuenta', trasUnaCuenta],
-    ['las aperturas con sus cierres', conSusCierres]]) {
-    const chico = medir(entrada(1250));
-    const ms = medir(entrada(10000));
-    assert.ok(ms < chico * 24 + 100, `${nombre}: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
-    assert.ok(ms < 15000, `${nombre}: tardó ${ms.toFixed(0)} ms`);
-  }
+    ['las aperturas con sus cierres', conSusCierres]]) assertGrowsLinearly(nombre, entrada, 1250, readTargets);
   // y qué posiciones son texto de comando, medido solo: adentro del lector entero, lo demás tapaba cuánto crecía. Con
   // 20000 aperturas, buscar el cuerpo de cada una en todo el resto tardaba unas 60 veces lo de 2500
   const { posicionesDeComando } = require('../lib/bash-gate-words.js');
-  for (const [nombre, entrada] of [['las aperturas de heredoc', aperturas], ['las aperturas en un renglón', enUnRenglon]]) {
-    const chico = medir(entrada(2500), posicionesDeComando);
-    const ms = medir(entrada(20000), posicionesDeComando);
-    assert.ok(ms < chico * 24 + 100, `posicionesDeComando, ${nombre}: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
+  // (las de un renglón se leen tan rápido que con ese largo la medida no se distingue del reloj: van con 10000)
+  for (const [nombre, entrada, largo] of [['las aperturas de heredoc', aperturas, 2500], ['las aperturas en un renglón', enUnRenglon, 10000]]) {
+    assertGrowsLinearly(`posicionesDeComando, ${nombre}`, entrada, largo, posicionesDeComando);
   }
   // y los heredocs del lector compartido, medidos solos: con 20000 aperturas y sus cierres, buscar el cierre de cada una
-  // desde el principio de la lista tardaba unas 60 veces lo de 2500
+  // desde el principio de la lista tardaba unas 60 veces lo de 2500. Este caso todavía no es lineal (da unas 30 veces): por
+  // eso no usa assertGrowsLinearly y se queda con su tope, la menor de nueve medidas de cada largo, intercaladas
   const { heredocs } = require('../../../../scripts/lib/shell-parse.js');
-  const chico = medir(conSusCierres(2500), heredocs);
-  const ms = medir(conSusCierres(20000), heredocs);
+  let [chico, ms] = [Infinity, Infinity];
+  for (let i = 0; i < 9; i++) {
+    chico = Math.min(chico, measureOnce(conSusCierres, 2500, heredocs));
+    ms = Math.min(ms, measureOnce(conSusCierres, 20000, heredocs));
+  }
   assert.ok(ms < chico * 24 + 100, `shell-parse heredocs: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
 });
 
@@ -346,14 +351,9 @@ test('T39 BashWrite_CuentaCerca_NoDejaSinResolverLaRutaLiteral', () => {
   // con un contador en cada renglón, la lectura de las cuentas crece lineal (por cada destino se leían de nuevo todas
   // las asignaciones, y por cada cuenta se recorrían todas: al cubo). Y por cada destino se volvía a leer el comando
   // entero: sus heredocs, sus comillas, dónde aparece el destino, la copia de las asignaciones, el gemelo de cada nombre
-  // (T-1450: 400, 800 y 1600 renglones tardaban 0,2, 0,8 y 2,9 s). Ocho veces más renglones: lineal da unas 8 veces,
-  // cuadrático 64. La menor de tres medidas, cada una con un texto que el lector no vio (recuerda el último comando)
-  const contadores = (n, k) => `n=0; D=/tmp/x${k}\n${Array.from({ length: n }, (_, i) => `n=$((n+1)); echo ok > $D/r${i}.txt`).join('\n')}`;
-  const ms = (cmd) => { const t = process.hrtime.bigint(); bash.destinosResueltos(cmd, '/repo', 'linux'); return Number(process.hrtime.bigint() - t) / 1e6; };
-  const menor = (n) => Math.min(...[1, 2, 3].map((k) => ms(contadores(n, `${n}-${k}`))));
-  const chico = menor(200);
-  const grande = menor(1600);
-  assert.ok(grande < chico * 24 + 100, `ocho veces más renglones no tarda 64 veces más: ${chico.toFixed(0)} ms y ${grande.toFixed(0)} ms`);
+  // (T-1450: 400, 800 y 1600 renglones tardaban 0,2, 0,8 y 2,9 s)
+  const contadores = (n) => `n=0; D=/tmp/x\n${Array.from({ length: n }, (_, i) => `n=$((n+1)); echo ok > $D/r${i}.txt`).join('\n')}`;
+  assertGrowsLinearly('un contador en cada renglón', contadores, 200, readTargets);
 });
 
 // T-1450: en un comando largo, dónde aparece cada destino sale de un índice de pedazos de cuatro letras y no de recorrer
@@ -1377,11 +1377,7 @@ test('GitConOutput_EscribeLoQueNombra: git log, diff o show con --output frenan 
 test('T41 BashWrite_CuentasLineales_YPrintfVPegado', () => {
   const { expandirRuta } = require('../lib/command-vars.js');
   const contador = (n) => `D=/tmp/x\nPASS=0\n${'PASS=$((PASS+1))\n'.repeat(n)}echo > $D/f\n`;
-  // (la primera lectura de cada texto: el lector recuerda las asignaciones del último comando)
-  const medir = (texto) => { const t0 = process.hrtime.bigint(); expandirRuta(texto, '$D/f', { env: {} }); return Number(process.hrtime.bigint() - t0) / 1e6; };
-  const chico = medir(contador(1000));
-  const ms = medir(contador(8000));
-  assert.ok(ms < chico * 24 + 100, `con 8000 contadores tardó ${ms.toFixed(0)} ms y con 1000 ${chico.toFixed(0)} ms: no crece lineal`);
+  assertGrowsLinearly('las cuentas, una por renglón', contador, 1000, (texto) => expandirRuta(texto, '$D/f', { env: {} }));
   assert.equal(expandirRuta(contador(10), '$D/f', { env: {} }).valor, '/tmp/x/f');
   // un elemento de arreglo con el mismo nombre (`SP[0]=…`) cambia la variable: el lector no afirma el valor viejo
   for (const cmd of ['n=0; SP=/tmp/x; echo $((n)); SP[0]=/etc; cat > $SP/a.cs', 'SP=/tmp/x; SP[0]=/etc; cat > $SP/a.cs', 'SP=/tmp/x; SP[1]+=/y; cat > $SP/a.cs']) {

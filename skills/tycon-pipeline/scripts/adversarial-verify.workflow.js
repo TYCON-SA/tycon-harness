@@ -146,8 +146,7 @@ dependencias ocupa gigas), nombrándolo por su carpeta, la que imprimió \`new\`
 // Agrupar los hallazgos por causa antes de verificarlos. Se apaga con la variable
 // TYCON_5B_GROUP=0 —como los demás recortes del arnés— o con `agrupar: false` en los args (que es
 // como se lo pasa el step cuando la variable está puesta y el guion corre en una caja sin env). Acá se lee
-// directo porque la caja no tiene `require`: el nombre viejo de la variable lo resuelve el step con
-// `legacy_env` al armar los args.
+// directo porque la caja no tiene `require`.
 // Apagado = un verificador por hallazgo.
 const AGRUPAR = (A && A.agrupar === false)
   ? false

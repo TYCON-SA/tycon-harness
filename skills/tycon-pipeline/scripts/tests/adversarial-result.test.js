@@ -38,13 +38,6 @@ const LANZADO = '2026-09-18T01:00:00.000Z';
 const DESPUES = '2026-09-18T02:00:00.000Z';
 const ANTES = '2026-09-18T00:30:00.000Z';
 
-// Los nombres viejos de las opciones de marker.js salen de la tabla del puente,
-// nunca escritos acá: el freno y el termómetro cuentan los nombres de todo lo que se publica, pruebas incluidas.
-const { OWN_ARGS } = require(path.join(SCRIPTS, 'lib', 'legacy-names.js'));
-const VIEJA_DE = Object.fromEntries(Object.entries(OWN_ARGS['skills/tycon-pipeline/scripts/marker.js'].option)
-  .map(([vieja, nueva]) => [nueva, vieja]));
-const vieja = (nueva) => `--${VIEJA_DE[nueva]}`;
-
 // Variables del entorno de quien corre la suite que cambian un veredicto: fuera, siempre. Un dev con
 // `DOD_BYPASS=1` o `TYCON_NO_DEEP_REVIEW=1` exportado no puede poner verde un caso que tiene que dar rojo.
 const DEL_ENTORNO = ['TYCON_NO_DEEP_REVIEW', 'DOD_BYPASS', 'TYCON_5B_EARLY', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID',
@@ -441,11 +434,8 @@ test('T20 Result_PropiasYEnDesparejos_SeNiega @story-1.8 @ac-13', () => {
 test('T21 Result_RevisionSinLanzamiento_DiceQueNoPudoFechar @story-1.8 @ac-14', () => {
   const home = casa(); const SID = 't21'; const repo = mkRepo();
   writeFakeMarker(home, SID, { repoPath: repo, storyPath: path.join(repo, 'specs', 'a.md') });
-  // A propósito con las opciones viejas: una sesión abierta con las instrucciones de antes en la memoria las sigue
-  // mandando, y el marker.js real (no un laboratorio) tiene que entenderlas igual hasta el retiro.
-  assert.notEqual(vieja('own'), '--own', 'la tabla del puente trae el nombre viejo');
-  const r = correr(home, SID, ['mark-adversarial-result', '1', vieja('type'), 'revision', vieja('tests'), '0', vieja('own'), '1',
-    vieja('in'), 'tests/x.test.js']);
+  const r = correr(home, SID, ['mark-adversarial-result', '1', '--type', 'revision', '--tests', '0', '--own', '1',
+    '--in', 'tests/x.test.js']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /no pude verificar que se tocaron después del pase: no hay lanzamiento anotado/);
   const l = lineas(home, 'gates.log').find((x) => x.name === 'adversarial-pass');
