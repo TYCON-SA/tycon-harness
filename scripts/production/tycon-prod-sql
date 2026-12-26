@@ -162,6 +162,44 @@ anotar(){ # $1 = json parcial (sólo valores ya validados: host y llavero pasaro
   mkdir -p "$(dirname "$REGISTRO")" 2>/dev/null || { sin_registro "$REGISTRO"; return 0; }
   printf '{"ts":"%s",%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" 2>/dev/null >> "$REGISTRO" || sin_registro "$REGISTRO"
 }
+# Antes de cambiar algo afuera (correr la sentencia, el cambio de Azure, el borrado de un grupo), ya aprobado: anota
+# que empieza («accion»: «start»), con lo aprobado y su corrida («run»). Si la puerta muere en el medio, el registro dice
+# que pudo haber corrido, y el verificador del click lo avisa en el cuadro siguiente para lo mismo, de cualquier sesión
+# (session-approval.js). Sin poder anotarlo no la hace: sin ese renglón, nadie sabría que corrió. $1 = sentencia | operación
+log_start(){
+  # sin la huella, el renglón no coincidiría con lo que busca el verificador y el aviso no saldría nunca
+  [[ "$APPROVED_SHA" =~ ^[a-f0-9]{64}$ ]] || muere "no pude calcular la huella de esta $1 para anotarla en el registro de producción: no la corro."
+  RUN_ID="$$-$(date +%s)"; RUN_END=",\"run\":\"$RUN_ID\""
+  mkdir -p "$(dirname "$REGISTRO")" 2>/dev/null
+  printf '{"ts":"%s","accion":"start","host":"%s","sha256":"%s"%s,"run":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    "$APPROVED_WHERE" "$APPROVED_SHA" "$APROBACION" "$RUN_ID" 2>/dev/null >> "$REGISTRO" \
+    || muere "no pude anotar en el registro de producción ($REGISTRO) que esta $1 empieza: no la corro. Revisá que ese archivo se pueda escribir y pedila de nuevo."
+}
+# Una sola regla para el «no sé si quedó» del programa que cambiaba algo afuera (sqlcmd, az); $1 = código, $2 = lo que
+# dijo. Un error cierra la corrida sólo si es un «no» claro: un error de la base con su número (no el 0, que es el del
+# transporte) y un nivel de 11 a 19, un rechazo al conectar (clave, firewall, tope del inicio de sesión: la sentencia no
+# llegó a mandarse), o uno de los rechazos de Azure de la lista, que no aplican nada. Todo lo demás (una
+# señal, el tope de az, la red, un código o un texto que no se reconoce) es «no sé»: lo que se escape avisa de más.
+# Con -b el cliente sale en el primer error: «claro» dice que se sabe cómo terminó, no que no cambió nada (en un lote de
+# varias sentencias, lo anterior al error corrió y el error no lo deshace; eso no es nuevo y no es un «no sé»).
+# El rechazo al conectar cuenta sólo en el primer renglón: después, puede ser una fila de datos o una reconexión.
+LOGIN_REFUSED_RE='Login failed for user|Cannot open server|is not allowed to access the server|Login timeout expired'
+CLEAR_NO_RE='^Msg [1-9][0-9]*, Level 1[1-9],|^ERROR: \((AuthorizationFailed|LinkedAuthorizationFailed|ResourceNotFound|ResourceGroupNotFound|ScopeLocked|BadRequest|InvalidParameter|Conflict)\)'
+outcome_unknown(){
+  [ "$1" != 0 ] || return 1
+  [ "$1" -ge 128 ] 2>/dev/null && return 0
+  [[ "${2%%$'\n'*}" =~ $LOGIN_REFUSED_RE ]] && return 1
+  # sin -q: con una salida grande, grep -q corta el tubo y pipefail lo leería como «no coincide»
+  ! printf '%s\n' "$2" | grep -E "$CLEAR_NO_RE" >/dev/null
+}
+# por qué no se sabe, para el mensaje; $1 = el programa, $2 = código
+cut_reason(){
+  if [ "$1" = az ] && [ "$2" = 142 ]; then printf 'az no contestó en %s s (tope)' "$AZ_TOPE"
+  elif [ "$2" -ge 128 ] 2>/dev/null; then printf '%s se cortó por una señal (código %s)' "$1" "$2"
+  else printf '%s perdió la conexión a mitad de camino (código %s)' "$1" "$2"; fi
+}
+# Con el «no sé», el final no cierra la corrida: el «start» queda sin su final y el cuadro siguiente para lo mismo avisa
+leave_run_open(){ [ -n "$RUN_END" ] && RUN_END=',"uncertain":true'; return 0; }
 
 # ── el cuadro propio: la aprobación de una persona, pedida por la puerta ──────────────────────
 # La consulta, `--reclassify` y `--open-firewall` lo piden antes de leer la clave, de tocar el índice o de llamar a `az`;
@@ -186,6 +224,10 @@ CUADRO_GUION=(
 unset SQLCMDINI SQLCMDDBNAME SQLCMDSERVER SQLCMDUSER
 for v in $(compgen -e); do case "$v" in SQLCMD*) unset "$v" ;; esac; done
 APROBACION=""   # el campo que suma el registro de lo aprobado
+# Lo aprobado (`aprobar`): dónde (el servidor, el grupo o «azure») y la huella de lo que se aprueba, la misma que calcula
+# el verificador del click. La corrida (`log_start`): un número por operación que cambia algo afuera; el renglón del
+# principio y el final lo llevan (RUN_END), y un principio sin su final es una operación cortada que pudo haber corrido.
+APPROVED_WHERE=""; APPROVED_SHA=""; RUN_ID=""; RUN_END=""
 
 # ── quién pide: la carpeta y la sesión, en la primera línea del cuadro ─────────────────────────
 # Con dos sesiones pidiendo a la vez, la persona tiene que saber de cuál viene cada cuadro. La carpeta es la
@@ -277,6 +319,12 @@ $1"; then TENGO_TURNO=1; return 0; fi
 }
 
 aprobar(){ # $1 = lo que muestra el cuadro, $2 = la forma (consulta | consulta-con-firewall | reclasificar | open-firewall | azure | borrar-grupo)
+  # lo aprobado, como lo nombra el verificador del click (aprobar_en_la_sesion): dónde y la huella de lo que se aprueba
+  APPROVED_WHERE="$HOST"; [ "$2" = borrar-grupo ] && APPROVED_WHERE="${GRUPO_B:-}"; [ "$2" = azure ] && APPROVED_WHERE=azure
+  case "$2" in
+    consulta|consulta-con-firewall) APPROVED_SHA="$(printf '%s' "$SENTENCIA" | shasum -a 256 | cut -d' ' -f1)" ;;
+    *) APPROVED_SHA="$(printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1)" ;;
+  esac
   # pedida por una sesión de Claude Code, el click en la sesión y nunca el cuadro del sistema: un solo cuadro por operación
   if en_una_sesion; then aprobar_en_la_sesion "$2" "$1"; return 0; fi
   # SSH: el cuadro se abriría en la pantalla de la Mac, donde quizá no hay nadie, o no se abriría
@@ -344,17 +392,20 @@ aprobar_en_la_sesion(){ # $1 = la forma (consulta | consulta-con-firewall | open
     APROBAR_JS="$arnes/scripts/production/session-approval.js"
   fi
   [ -f "$APROBAR_JS" ] || muere "no encuentro el arnés para verificar el click del dueño ($APROBAR_JS): sin él no se aprueba desde la sesión. Corré la puerta desde tu terminal, fuera de la sesión."
-  # con un entorno limpio, como el cuadro del sistema: una variable de la sesión no le cambia nada al verificador
-  texto="$(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 "$NODE" "$APROBAR_JS" --kind "$forma" --host "$donde" --session "$sesion" --max-rows "$MAX_FILAS" -- "$lo" 2>&1)" || salida=$?
+  # con un entorno limpio, como el cuadro del sistema: una variable de la sesión no le cambia nada al verificador. Sólo
+  # le llega la ruta del registro, para que la pregunta avise de una operación igual que empezó y no terminó
+  texto="$(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 TYCON_PROD_LOG="$REGISTRO" "$NODE" "$APROBAR_JS" --kind "$forma" --host "$donde" --session "$sesion" --max-rows "$MAX_FILAS" -- "$lo" 2>&1)" || salida=$?
   # un arnés atrasado (sin actualizar, o vuelto atrás) no conoce la forma con firewall y contesta con su uso: la
   # consulta se pide sola, como antes, y no se abre nada. Si el firewall la rechaza, el camino es --open-firewall.
   if [ "$salida" = 2 ] && [ "$forma" = consulta-con-firewall ] && [ "${texto#uso: session-approval.js}" != "$texto" ]; then
     forma=consulta; FORMA_CONSULTA=consulta; salida=0
     echo "ℹ️  el arnés de esta máquina no conoce todavía el click que también abre el firewall: la consulta se aprueba sola. Actualizá el arnés para tenerlo." >&2
-    texto="$(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 "$NODE" "$APROBAR_JS" --kind "$forma" --host "$donde" --session "$sesion" --max-rows "$MAX_FILAS" -- "$lo" 2>&1)" || salida=$?
+    texto="$(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 TYCON_PROD_LOG="$REGISTRO" "$NODE" "$APROBAR_JS" --kind "$forma" --host "$donde" --session "$sesion" --max-rows "$MAX_FILAS" -- "$lo" 2>&1)" || salida=$?
   fi
   if [ "$salida" = 0 ]; then
-    APROBACION=",\"aprobacion\":\"click-en-la-sesion\",\"sesion\":\"$sesion\""
+    # el verificador imprime el click que gastó: el renglón del principio y el final lo llevan
+    local click; click="$(printf '%s\n' "$texto" | tail -n 1)"; [[ "$click" =~ ^[A-Za-z0-9_.-]{1,80}$ ]] || click=""
+    APROBACION=",\"aprobacion\":\"click-en-la-sesion\",\"sesion\":\"$sesion\"${click:+,\"click\":\"$click\"}"
     return 0
   fi
   if [ "$salida" = 1 ]; then
@@ -693,12 +744,18 @@ if [ "$MODO" = azure ]; then
 
 $SENTENCIA" azure
     ACCION=azure
+    log_start operación
   fi
   SALIDA="$(correr_az "${AZ_ARGS[@]}" 2>&1)"; RC=$?
   printf '%s\n' "$SALIDA"
-  [ "$RC" = 142 ] && printf 'az no contestó en %s s (tope): no sé si el cambio quedó. Miralo con la lectura (list o show) antes de repetirlo.\n' "$AZ_TOPE"
+  if [ "$ACCION" = azure ] && outcome_unknown "$RC" "$SALIDA"; then
+    printf '%s: no sé si el cambio quedó. Miralo con la lectura (list o show) antes de repetirlo.\n' "$(cut_reason az "$RC")"
+    leave_run_open
+  elif [ "$RC" = 142 ]; then
+    printf 'az no contestó en %s s (tope). Reintentá.\n' "$AZ_TOPE"
+  fi
   printf 'rc=%s\n' "$RC"
-  anotar "\"accion\":\"$ACCION\",\"operacion\":\"$AZ_OP\",\"sha256\":\"$(printf '%s' "$SENTENCIA" | shasum -a 256 | cut -d' ' -f1)\"$APROBACION,\"exit\":$RC"
+  anotar "\"accion\":\"$ACCION\",\"operacion\":\"$AZ_OP\",\"sha256\":\"$(printf '%s' "$SENTENCIA" | shasum -a 256 | cut -d' ' -f1)\"$APROBACION$RUN_END,\"exit\":$RC"
   exit "$RC"
 fi
 
@@ -784,7 +841,7 @@ if [ "$MODO" = delete-group ]; then
   SESION="${CLAUDE_CODE_SESSION_ID:-}"; [[ "$SESION" =~ $SESION_VALIDA ]] || SESION=""
   SERVIDORES_N=0
   fallo_grupo(){ # $1 = motivo · anota el intento y sale 2
-    anotar "\"accion\":\"borrar-grupo\",\"grupo\":\"$GRUPO_B\",\"servidores\":$SERVIDORES_N,\"sesion\":\"$SESION\",\"exit\":2"
+    anotar "\"accion\":\"borrar-grupo\",\"grupo\":\"$GRUPO_B\",\"servidores\":$SERVIDORES_N,\"sesion\":\"$SESION\"$RUN_END,\"exit\":2"
     muere "$1"
   }
   # el índice primero: sin saber qué es producción no se le pregunta nada a Azure
@@ -868,8 +925,12 @@ EOF
   aprobar "No tiene vuelta atrás: borrar el grupo de recursos ${GRUPO_B} (suscripción ${SUB}), con ${RECURSOS_N} recurso(s) y ${SERVIDORES_N} servidor(es) SQL, ninguno declarado como producción${LISTA_C:+:${LISTA_C}}." borrar-grupo
 
   # el pedido de borrado
+  log_start operación
   salida="$(correr_az group delete -n "$GRUPO_B" --subscription "$SUB" --yes --no-wait 2>&1)"; rc=$?
-  [ "$rc" = 142 ] && fallo_grupo "az no contestó en ${AZ_TOPE} s (tope) al pedir el borrado: no sé si el pedido salió. Mirá: az group exists -n $GRUPO_B --subscription $SUB"
+  if outcome_unknown "$rc" "$salida"; then
+    leave_run_open
+    fallo_grupo "$(cut_reason az "$rc") al pedir el borrado: no sé si el pedido salió. Mirá: az group exists -n $GRUPO_B --subscription $SUB"
+  fi
   if [ "$rc" != 0 ]; then
     printf '%s' "$salida" | grep -q 'ScopeLocked' && fallo_grupo "Azure rechazó el borrado: el grupo (o algo adentro) tiene un candado. Sacarlo es de una persona con permiso de locks; si se acaba de sacar, esperá unos segundos y reintentá."
     fallo_grupo "az no pudo pedir el borrado (código $rc): $(printf '%s' "$salida" | head -1)"
@@ -877,7 +938,7 @@ EOF
   echo "Azure aceptó el pedido de borrar el grupo ${GRUPO_B} (suscripción ${SUB}). Eso no quiere decir que ya se borró."
   echo "Tenía ${SERVIDORES_N} servidor(es) SQL${LISTA_S:+:${LISTA_S}} y ${RECURSOS_N} recurso(s) en total."
   echo "Para confirmar que terminó: az group exists -n ${GRUPO_B} --subscription ${SUB}  (dice false cuando ya no está; si a los minutos sigue en true, el borrado falló: az group show lo dice)"
-  anotar "\"accion\":\"borrar-grupo\",\"grupo\":\"$GRUPO_B\",\"servidores\":$SERVIDORES_N,\"sesion\":\"$SESION\",\"exit\":0"
+  anotar "\"accion\":\"borrar-grupo\",\"grupo\":\"$GRUPO_B\",\"servidores\":$SERVIDORES_N,\"sesion\":\"$SESION\"$RUN_END,\"exit\":0"
   exit 0
 fi
 
@@ -1334,6 +1395,7 @@ if [ -n "$PUERTO" ]; then
   SERVIDOR="${HOST},${PUERTO}"
 fi
 
+log_start sentencia
 SALIDA="$(HOME=/var/empty SQLCMDPASSWORD="$CLAVE" "$CLIENTE" -x -S "$SERVIDOR" ${ARGS_BASE[@]+"${ARGS_BASE[@]}"} -U "$USUARIO" -Q "$SENTENCIA" -W -s '|' -b 2>&1)"
 RC=$?
 CLAVE=""
@@ -1341,6 +1403,10 @@ FILAS="$(printf '%s\n' "$SALIDA" | wc -l | tr -d ' ')"
 printf '%s\n' "$SALIDA" | head -n "$MAX_FILAS"
 [ "$FILAS" -gt "$MAX_FILAS" ] && printf '… (cortado en %s de %s líneas; pedí más con --max-rows N)\n' "$MAX_FILAS" "$FILAS"
 printf 'rc=%s\n' "$RC"
+if outcome_unknown "$RC" "$SALIDA"; then
+  printf '🔴 %s: no sé si la sentencia corrió. Comprobalo en la base antes de repetirla.\n' "$(cut_reason sqlcmd "$RC")"
+  leave_run_open
+fi
 # El rechazo del firewall nombra el paso siguiente: sin esto, el asistente veía el error de Azure («use the Azure
 # Management Portal») y mandaba a la persona al portal, con producción caída.
 # Se reconoce por el texto del rechazo, no por el número suelto: un «40615» en los datos o en otro error no es el
@@ -1366,5 +1432,5 @@ if [ "$RC" != 0 ] && [[ "$HOST" == *.database.windows.net ]] \
   fi
   printf '   Después volvé a correr esta misma sentencia. No hace falta el portal.\n'
 fi
-anotar "\"host\":\"$HOST\",\"accion\":\"consulta\",\"sha256\":\"$(printf '%s' "$SENTENCIA" | shasum -a 256 | cut -d' ' -f1)\"$APROBACION,\"exit\":$RC,\"filas\":$FILAS"
+anotar "\"host\":\"$HOST\",\"accion\":\"consulta\",\"sha256\":\"$(printf '%s' "$SENTENCIA" | shasum -a 256 | cut -d' ' -f1)\"$APROBACION$RUN_END,\"exit\":$RC,\"filas\":$FILAS"
 exit "$RC"

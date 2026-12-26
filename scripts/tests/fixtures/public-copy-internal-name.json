@@ -59,11 +59,6 @@
    "why": "reconocedor: los segmentos de carpeta del arnés, con el nombre interno y el público (respaldo cuando no hay origin)"
   },
   {
-   "path": "scripts/lib/legacy-names.js",
-   "kind": "literal-copy",
-   "why": "la constante del nombre viejo del lugar: viaja sola a /opt con el freno de producción"
-  },
-  {
    "path": "scripts/lib/repos-root.js",
    "kind": "test",
    "why": "el --selftest arma clones de juguete con el nombre interno para probar la raíz de los repos"
@@ -97,11 +92,6 @@
    "path": "scripts/production/origin-moves.json",
    "kind": "azure",
    "why": "la ruta del repo en Azure DevOps de la que sale la mudanza oficial del origen del freno a GitHub (2026-10-16)"
-  },
-  {
-   "path": "scripts/publishing/spanish-names.js",
-   "kind": "functional",
-   "why": "documenta la raíz del arnés que la expresión de rutas viejas reconoce"
   },
   {
    "path": "scripts/publishing/third-party-coverage.js",
@@ -289,17 +279,7 @@
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
   },
   {
-   "path": "scripts/tests/legacy-names-install.test.sh",
-   "kind": "test",
-   "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
-  },
-  {
    "path": "scripts/tests/legacy-names-production.test.sh",
-   "kind": "test",
-   "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
-  },
-  {
-   "path": "scripts/tests/legacy-names.test.js",
    "kind": "test",
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
   },
@@ -417,11 +397,6 @@
    "path": "scripts/tests/harness-repo.test.sh",
    "kind": "test",
    "why": "prueba del reconocedor del repo del arnés por el remoto: arma remotos con el nombre interno (y parecidos) para probar cuáles se reconocen"
-  },
-  {
-   "path": "scripts/tests/pre-commit-stories.test.sh",
-   "kind": "test",
-   "why": "prueba del lint de stories en el pre-commit: el repo interno es uno de los casos que tienen que llamar al lint, y su ruta por defecto"
   },
   {
    "path": "scripts/tests/trimmed-close.test.sh",

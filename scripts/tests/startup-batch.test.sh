@@ -49,7 +49,7 @@ chmod +x "$NODO"
 tanda() {
   local estado="$1"; mkdir -p "$estado"
   bash -c "$(cat "$CUERPO")" _ "${2:-0}" "$TMP/tokens-digest.js" "$TMP/upload-runs.js" "$estado" "${3:-0}" "${4:-0}" "$TMP/download-runs.js" \
-    "${5:-0}" "$TMP/collect-findings.js" "$TMP/no-existe.js" "$NODO"
+    "${5:-0}" "$TMP/collect-findings.js" "$NODO"
 }
 
 # ── T1 · en el arranque, la bajada no trae los hilos ─────────────────────────────────────────────────────────

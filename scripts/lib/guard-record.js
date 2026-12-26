@@ -334,11 +334,6 @@ function main(argv) {
   return 0; // SIEMPRE 0: el freno que nos llamó decide su propio código de salida
 }
 
-if (require.main === module) {
-  // Los nombres viejos de las opciones siguen andando. Ni un error de la biblioteca ni su falta
-  // (una copia suelta de este archivo) cambian el contrato: la salida es SIEMPRE 0.
-  try { require('./legacy-names.js').aliasArgv('scripts/lib/guard-record.js', { exitCode: 0 }); } catch (_) { /* paso directo */ }
-  process.exit(main(process.argv.slice(2)));
-}
+if (require.main === module) process.exit(main(process.argv.slice(2)));
 
 module.exports = { anotar, reglaNormalizada, veredictoValido, FRENOS, MOTIVOS, REGLA_DESCONOCIDA };

@@ -10,8 +10,8 @@ modela el tablero de pendientes con dos máquinas y el sitio, y el noveno (T-143
 con sesiones vivas. El 24/12 se pusieron al día con main los cuatro de las firmas (1, 2, 3 y 6), el turno pesado,
 las sesiones con sus copias, la cola de pedidos, el tablero y la actualización: quedaron con lo que el código hace
 hoy, sin lo que ya no hace. Dos modelos chicos (24/12) miran una pregunta cada uno: la actualización cortada (#3422) y
-el tope de sesiones con un archivo sin leer (#3416). Otro (26/12) mira el permiso de una sesión de fondo que le llega a
-la persona como cuadro.
+el tope de sesiones con un archivo sin leer (#3416). Otros dos (26/12) miran el permiso de una sesión de fondo que le
+llega a la persona como cuadro y el permiso de un solo uso de producción.
 
 ## Lo que salió, en corto
 
@@ -36,6 +36,9 @@ la persona como cuadro.
 - **Una actualización con carpetas o con git deja un freno sin archivo por un instante**, y la herramienta pasa sin
   anotarlo (T-1534). Lo demás del 17/12 (T-1529, T-1535, T-1530, T-1531) está cerrado en el código. Un click viejo nunca
   firma.
+- **La actualización del freno de producción nunca lo deja sin una pieza, sólo instala lo publicado, no retrocede con
+  una vuelta atrás del arnés y nunca corren dos a la vez.** Una pieza cambiada a mano sale siempre en rojo; una a medio
+  instalar, nunca. Mientras instala hay piezas de dos versiones, a propósito (sección 15).
 - **En un camino corto, todo el código que guardó el trabajo entra en lo que se revisa**, también después de ampliar o
   achicar su lista, traer main o pasar a otra sesión. Lo de un trabajo anterior, ya cerrado, no entra (sección 10).
 - **Una actualización cortada en el cambio de carpetas marcaba como fallida a la versión sana.** Con el #3422 no pasa,
@@ -45,6 +48,9 @@ la persona como cuadro.
 - **El permiso de una sesión de fondo, como cuadro** (26/12): un «Sí» aprueba sólo el pedido de su cuadro y se gasta una
   vez; un click tardío no aprueba nada; ninguna sesión queda esperando, tampoco si la coordinadora muere o la relevan; un
   «No» nunca aprueba (sección 13).
+- **Un click de producción hace correr su sentencia una sola vez**, también con dos sesiones o dos puertas a la vez, y
+  sólo la consulta, el servidor y la sesión que aprobó, dentro de los 10 minutos y en el mismo arranque. La puerta anota
+  al empezar y al terminar, y el cuadro siguiente avisa si una quedó sin su final (sección 14).
 
 ## 1. El camino viejo (`SignatureToday.tla`)
 
@@ -410,6 +416,59 @@ falla y no graba nada. `Fix` es el arranque del #3422: `harness/` más nueva que
 - **Fuera del modelo:** el corte de la vuelta atrás misma, y una versión que se corta y además no arranca.
 - **El candado que reintenta (#3418)** no cambia ningún paso: tomar el candado sigue siendo un paso que pasa o no.
 
+## 15. La actualización del freno de producción (`GuardUpdate.tla`)
+
+Al abrir una sesión, `guard-auto-update.js` lanza la actualización sin contraseña si el freno quedó viejo y esa versión
+no falló después de la última actualización buena. La corre la copia de root del instalador (`update-guard.sh:41`). La
+persona puede correr la instalación con contraseña cuando quiere. Las dos toman el mismo candado del sistema, copian la
+versión bajada a una carpeta de root y verifican esa copia contra lo publicado. Exigen la punta, o un commit de main con
+el mismo freno; la sola exige además sólo hacia adelante y el mismo instalador. Las dos ensayan el freno nuevo y anotan
+lo que van a instalar. Después reemplazan las piezas de `/opt/tycon` de a una, cada una escrita aparte y movida. Al final
+escriben la constancia y la versión instalada; la sola deja además su renglón del registro. Una salida con error de la
+sola deja un renglón de falla; un corte no deja nada. El modelo (26/12, épica 11) mira el freno y una biblioteca, dos
+actualizaciones solas y una con contraseña, un corte, una vuelta atrás de la persona, el asistente que edita la carpeta
+bajada, alguien con root que cambia una pieza y el aviso de arranque. Cada propiedad tiene su falla puesta a propósito,
+para ver que el chequeo la caza.
+
+| Propiedad | hoy | con la falla puesta a propósito |
+|---|---|---|
+| `AlwaysGuard`: ninguna pieza del freno falta, en ningún momento | se cumple | **no**, si la pieza se borra antes de escribirla |
+| `NoMixed`: nunca hay piezas de dos versiones a la vez | **no**, a propósito | — |
+| `HealsOrTold`: lo que quedó a medias o viejo termina al día, o el aviso de arranque dice que hace falta algo | se cumple, con un corte, una falla de red, otro instalador y una vuelta atrás | **no**, con un aviso que calla la falla y las 24 h |
+| `OneUpdater`: nunca hay dos actualizaciones copiando o instalando a la vez, sola o con contraseña | se cumple, también después de un corte | **no**, sin el candado |
+| `OnlyPublished`: en `/opt` sólo entra contenido de una versión publicada | se cumple, aunque el asistente edite la carpeta bajada en cualquier momento | **no**, si se verifica la carpeta del usuario y se copia después |
+| `NoRegress`: volver atrás el arnés no hace retroceder el freno | se cumple | **no**, sin «la punta» ni «sólo hacia adelante» |
+| `NoFalseTamper`: el aviso dice «alguien lo cambió» sólo si hay en `/opt` algo que no es de ninguna versión publicada | se cumple, también con una instalación cortada y una versión nueva bajada antes del arranque siguiente | **no**, sin la lista de lo que se estaba instalando |
+| `TamperRed`: una pieza cambiada a mano sale siempre en rojo | se cumple, aunque una instalación se corte después | **no**, si la lista anota también lo que hay en el disco |
+
+- **La mezcla es a propósito**, y lo dice el código (`install-guard.sh:1258` y `:1709`). Las piezas se reemplazan de a
+  una: mientras se instala, o si se corta en ese tramo, hay un freno de una versión con bibliotecas de otra. Si el freno
+  falla al cargar, frena lo que nombra una base. Antes de la primera pieza queda escrita, de root, la lista de lo que se
+  va a instalar (`:1435-1458`); el aviso cuenta como vieja, no como cambiada, una pieza que está en esa lista, y el
+  gancho la relanza. La lista se borra con la constancia (`:1725`).
+- **El candado** es del sistema (`flock`, `tomar_candado`, `:344-379`), sobre un archivo que sólo root puede abrir. El
+  sistema lo suelta cuando el proceso termina, también con un corte, y tomarlo es un solo paso. La sola, con el candado
+  tomado, sale sin anotar nada; la con contraseña espera hasta dos minutos. La primera instalación, sin `production/`,
+  lo deja creado sin tomarlo: sin el freno instalado no corre ninguna sola. El aviso cuenta una actualización como viva
+  sólo con su proceso vivo, de este arranque de la máquina y de menos de una hora (`guard-update-notice.js:134-142`).
+- **Lo que pide contraseña** (otro instalador, una falla de la verificación o del ensayo) queda anotado una vez por
+  versión desde la última actualización buena, y el aviso lo dice. El gancho no lo reintenta hasta que llega otra versión.
+- **La vuelta atrás:** la versión bajada vieja no pasa «la punta» (`:794-822`), que alcanza sola. «Sólo hacia adelante»
+  (`:823-832`) sola no alcanza: mira la versión instalada, que después de un corte queda atrás de las piezas. La falla
+  puesta a propósito saca las dos.
+- **Fuera del modelo:** lo que hace cada pieza (una mezcla cuenta como mezcla aunque el freno nuevo ande con la biblioteca
+  vieja). Tampoco están la configuración administrada, la puerta, el lanzador y el intérprete, que el modo sin contraseña
+  no cambia (`:1219`), ni la instalación con contraseña desde un clon. La persona corre la instalación con contraseña una
+  vez. Un comando del instalador que está corriendo cuando lo cortan tiene el candado hasta que termina: el modelo corta
+  todo junto. La sola espera a que termine la actualización del arnés (`esperar_al_arnes`) antes de tomar el candado: esa espera y la
+  copia son un solo paso. La lista guarda hasta 4 blobs por archivo: después de cinco cortes seguidos, cada uno antes que
+  el anterior, una pieza puede salir en rojo de más, y pide la contraseña como antes. Después de un corte, si
+  en esa hora otro proceso toma el número de la actualización cortada, el aviso dice «se está actualizando» hasta que
+  pasa la hora. Si la lista no se puede borrar al final, sus blobs (publicados) siguen contando como viejos hasta la
+  próxima instalación. Las pruebas del
+  candado, del corte con un hijo de fondo vivo y del paso desde el instalador de antes están en
+  `scripts/tests/guard-update-fixes.test.sh`.
+
 ## 12. El tope de sesiones con un archivo sin leer (`SessionCap.tla`)
 
 `SessionFolders.tla` da la cuenta del tope por exacta. Este modelo chico (24/12, pedido #3416) mira la cuenta corta. Un
@@ -478,6 +537,42 @@ el caso más parecido posible.
   hasta 30 no alcanza; los errores dentro del gancho; y una coordinadora que vuelve a ser la designada después de un
   relevo. Los `.cfg` dan un solo «Sí» por recorrido: con dos (`MaxClicks = 2`) el recorrido pasa a millones de estados y
   no entra en la corrida de la noche.
+
+## 14. El permiso de un solo uso de producción (`ProdApproval.tla`)
+
+Una sesión pide una sentencia por la puerta de producción, la persona la aprueba con un click en el cuadro de la sesión
+y la puerta la corre una vez (26/12, épica 11). El verificador del click (`scripts/production/session-approval.js`)
+busca el click, mira que no tenga más de 10 minutos y lo gasta con la marca `usadas/<id>`, que el sistema crea de a una.
+La puerta anota en `production.log` que empieza («start», con su corrida), corre la sentencia y anota su final con la
+misma corrida. El cuadro siguiente para lo mismo, de cualquier sesión, avisa si una quedó sin su final: cuándo empezó,
+si fue otra sesión, y que pudo haber corrido. Avisa y no frena: la persona lo comprueba y decide. Una consulta del
+modelo es el servidor, la sentencia, el tope de filas y la forma: lo que entra en el código del cuadro, menos la sesión.
+
+| Propiedad | se cumple | falla puesta a propósito (da su contraejemplo) |
+|---|---|---|
+| `NoDoubleUse`: un click hace correr la sentencia a lo sumo una vez, también con dos puertas a la vez | sí | `sin-candado`: gastar no es de a uno |
+| `OnlyWhatWasApproved`: corre sólo la consulta y la sesión que el click aprobó, y nada sin click | sí | `sin-codigo`: el click no está atado a la consulta · `error-pasa`: «no pude verificar» deja correr |
+| `NoStaleUse`: nada corre con un click de más de 10 minutos ni de antes de un reinicio | sí | `sin-vencer` · `sin-proceso`: no se mira el arranque |
+| `SpentAccounted`: nadie vuelve a aprobar sin aviso una igual que pudo haber corrido, aunque la puerta muera o la máquina se reinicie | sí | `sin-aviso` · `solo-su-sesion`: avisa sólo de las de la misma sesión |
+| `RunLogged`: toda sentencia que corrió tiene por lo menos su inicio en `production.log` | sí | `inicio-falla-pasa`: corre aunque no pudo anotar que empieza |
+
+- **Las tres formas que cambian algo afuera** anotan igual: la consulta, el cambio de administración de Azure y el
+  borrado de un grupo. Abrir el firewall ya anota la regla antes de abrirla, y bajar un servidor a no producción es local.
+- **Si la puerta muere antes de anotar que empieza**, el click queda gastado y nada corrió: el cuadro siguiente es el de
+  siempre.
+- **Un final que no sabe si quedó es, para el modelo, una puerta muerta**: con un error que no es un «no» claro de la base o
+  de Azure (tope, señal, red, un texto que no reconoce), la puerta no escribe la corrida en el final, y el cuadro
+  siguiente avisa como si hubiera muerto (`Die`). Un «no» claro sí la cierra.
+- **Un final deja atrás su corrida y las iguales que empezaron antes que ella**, no las que empezaron después: con dos a
+  la vez, la que muere sigue avisando aunque la otra termine.
+- **El click vale para la pregunta entera**, con su aviso o sin él: en el modelo, el cuadro y el click guardan si la
+  pregunta avisaba, y la puerta sigue sólo si coincide con el aviso de ahora. Si el aviso cambió, pide otro click; nunca
+  uno menos.
+- **El aviso del código mira el servidor y la sentencia**, no el tope de filas ni la forma: avisa también entre ellos.
+  El modelo es más fino; el código avisa de más, nunca de menos.
+- **Fuera del modelo:** el cuadro del sistema de la Mac (la puerta desde la terminal, sin sesión); que el click sea de la
+  persona (lo cuida `owner-approvals.js`); el catálogo que cambia entre el click y la consulta; tres clicks o más para la
+  misma consulta (el modelo da dos).
 
 ## Lo que este modelo no cubre
 

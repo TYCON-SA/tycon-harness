@@ -39,7 +39,7 @@
 # lectura de la configuración y del perfil; los chequeos de engram y de sqlite3; el AGENTS.md puntero; el refresco de la
 # lista de proyectos de Azure; la recolección de hallazgos y la subida al buzón; los hooks globales de git y la mirada al
 # core.hooksPath local de los clones; y la mudanza del historial viejo de los hooks. Lo de Claude Code —el lugar del arnés y sus enlaces, las skills de
-# este archivo, settings.json, los nombres viejos, los bloques de CLAUDE.md, el despliegue de Codex en este archivo— no
+# este archivo, settings.json, los bloques de CLAUDE.md, el despliegue de Codex en este archivo— no
 # corre, y nada se escribe en la carpeta de Claude Code: lo que va al estado va a la carpeta del estado de la casa propia.
 # Las skills de esa máquina llegan por la versión bajada y harness.js las enlaza en la carpeta de Codex. Cada parte
 # saltada lleva la guarda `CLAUDE_OFF`. (Las suites rápidas del .sh corren acá también: el bloque está más abajo.)
@@ -687,7 +687,7 @@ function Invoke-HarnessFromExisting {
 # ▼ CLAUDE_OFF: desde acá hasta «▲ CLAUDE_OFF» (la tanda de aplicación, las skills de terceros y los enlaces de agents y skills) no corre sin Claude Code
 if (-not $ClaudeOff) {
 # ── La aplicación, en una tanda ──────────────────────────────────────────────────────────────────────
-# En el orden de siempre: las skills de terceros, los enlaces de agents y skills, los nombres viejos y los hooks de
+# En el orden de siempre: las skills de terceros, los enlaces de agents y skills y los hooks de
 # settings.json (más abajo). Entre esos pasos este archivo sólo imprime y anota (el estado de las integraciones y del
 # perfil, el plan, las piezas): nada de lo que hacen depende de eso. Cada resultado se usa, y lo que escribió se imprime,
 # en su lugar de siempre. El temporal del aplicador se pide acá; si no se puede, el registro de hooks corre suelto más
@@ -698,9 +698,6 @@ if ($Check) { $tpArgs += '--check' }
 # los argumentos de las dos llamadas sueltas de abajo, para la tanda: la del modo revisión sin el enlace todavía y la de
 # siempre (las dos explicadas abajo)
 $tpRunArgs = if ($CheckInClone) { @('--repo', $CheckInClone, '--check') } else { @(@('--repo', $AgentSkillsRepo) + $tpArgs) }
-$LegacyNames = Join-Path (Join-Path $PSScriptRoot 'lib') 'legacy-names.js'
-$lnArgs = @('--migrate-machine', '--guides', (Split-Path -Parent $PSScriptRoot), '--skills', $AgentSkillsRepo)
-if ($Check) { $lnArgs += '--check' }
 $ApplyJs = Join-Path (Join-Path $PSScriptRoot 'setup') 'apply-hooks.js'
 function New-ApplyArgs([string]$JsonOut) {
     $a = @('--settings', $Settings, '--hooks-dir', (Join-Path $PSScriptRoot 'hooks'), '--skills', $AgentSkills, '--platform', 'windows', '--json-out', $JsonOut)
@@ -721,7 +718,6 @@ if ($ApplyPlanTmp) { $applyEnv.TYCON_PLAN_PIECES = $ApplyPlanTmp }
 $applySteps = @()
 if (Test-Path $ThirdPartyJs) { $applySteps += @{ id = 'third'; script = 'install-third-party'; args = $tpRunArgs } }
 if ($RepoLinksHere -and (Test-Path $rutaCanonica)) { $applySteps += @{ id = 'entries'; script = 'canonical-path'; args = @(@('--ensure-repo-links', '--clone', (Split-Path -Parent $PSScriptRoot), '--only', 'entries') + @(if ($Check) { '--check' })) } }
-if (Test-Path $LegacyNames) { $applySteps += @{ id = 'legacy'; script = 'legacy-names'; args = $lnArgs } }
 if ($ApplyOut -and (Test-Path $ApplyJs)) { $applySteps += @{ id = 'apply'; script = 'apply-hooks'; args = (New-ApplyArgs $ApplyOut); env = $applyEnv } }
 # la mudanza del historial viejo de los hooks (su salida, más abajo, donde estaría su llamada suelta)
 $looseLogsJs = Join-Path (Join-Path $PSScriptRoot 'lib') 'loose-logs.js'
@@ -869,53 +865,8 @@ elseif ($ProfileState -ne 'ok') { Write-Host "! tycon: sin scripts/lib/tycon-con
 $ProfileFull = ($ProfileState -eq 'ok') -and -not $ProfileIsMinimal
 $ProfileOff = @()   # lo que se saca por el perfil (su línea lo dice)
 
-# ▼ CLAUDE_OFF: desde acá hasta «▲ CLAUDE_OFF» (los nombres viejos, los hooks de settings.json, los bloques de CLAUDE.md y la línea del índice) no corre sin Claude Code
+# ▼ CLAUDE_OFF: desde acá hasta «▲ CLAUDE_OFF» (los hooks de settings.json, los bloques de CLAUDE.md y la línea del índice) no corre sin Claude Code
 if (-not $ClaudeOff) {
-# ── Los nombres viejos (espejo del .sh, la misma lista y el mismo guion) ────────────────────────────────────────
-# Las rutas de archivos renombrados a inglés, a su nombre nuevo, en settings.json (hooks y permisos),
-# settings.local.json, ~/.codex/hooks.json y ~/.git-hooks/*, comparando la ruta COMPLETA. Va antes de cargar
-# settings.json, así el bloque de hooks encuentra el nuevo ya registrado y no lo duplica. Con el mapa vacío no toca nada.
-if ((Test-Path $LegacyNames) -and (Get-Command node -ErrorAction SilentlyContinue)) {
-    $lnOut = @(); $lnRc = 0
-    if ($ApplyBatch -and $ApplyBatch['legacy']) {
-        # lo corrió la tanda de la aplicación: sus dos canales en renglones, como los da `2>&1`
-        $lnOut = @(Get-MergedLines $ApplyBatch['legacy'].Chunks); $lnRc = $ApplyBatch['legacy'].Rc
-    } else {
-        # Un node que se cae NO lanza en PowerShell: se mira $LASTEXITCODE, como las otras llamadas a node de este archivo.
-        # EAP=Continue mientras corre (en Windows PowerShell 5.1 una línea por stderr sería NativeCommandError).
-        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $lnOut = @(& node $LegacyNames @lnArgs 2>&1 | ForEach-Object { "$_" }); $lnRc = $LASTEXITCODE }
-        catch { $lnOut = @("$($_.Exception.Message)"); $lnRc = -1 }
-        finally { $ErrorActionPreference = $eap }
-    }
-    if ($lnRc -ne 0) {
-        $lnErr = $lnOut | Where-Object { $_ -like '⛔*' } | Select-Object -First 1
-        if (-not $lnErr) { $lnErr = $lnOut | Select-Object -Last 1 }
-        Write-Output "⚠ tycon: la migración de nombres viejos falló (salió $lnRc) — $lnErr"
-    } else {
-        $lnN = ($lnOut | Where-Object { $_ -match '^RENAMED:(\d+)$' } | Select-Object -First 1) -replace '^RENAMED:', ''
-        if ($lnN -and $lnN -ne '0') {
-            if ($Check) { Write-Output "⚠ tycon: $lnN ruta(s) vieja(s) de archivos renombrados siguen en la configuración de esta máquina — corré install-tycon-hooks.ps1" }
-            else { Write-Output "✓ tycon: reescribí $lnN ruta(s) vieja(s) de archivos renombrados a su nombre nuevo (story 8.9):" }
-            $lnOut | Where-Object { $_ -like '  *' } | ForEach-Object { Write-Output $_ }
-        } else {
-            # nada reescrito, pero algo quedó sin tocar (un plist binario, un archivo sin respaldo): se dice igual
-            $lnNotas = @($lnOut | Where-Object { $_ -like '  ⚠*' })
-            if ($lnNotas.Count) {
-                Write-Output "⚠ tycon: la migración de nombres viejos dejó avisos (story 8.9):"
-                $lnNotas | ForEach-Object { Write-Output $_ }
-            }
-        }
-        # La última pasada (espejo del .sh): estados con nombre viejo, respaldos de antes y registro de usos. Sus
-        # renglones empiezan con «~ » y van sólo acá.
-        $lnRet = ($lnOut | Where-Object { $_ -match '^RETIRED:(\d+)$' } | Select-Object -First 1) -replace '^RETIRED:', ''
-        if ($lnRet -and $lnRet -ne '0') {
-            if ($Check) { Write-Output "⚠ tycon: $lnRet estado(s) con nombre viejo por migrar en esta máquina — corré install-tycon-hooks.ps1" }
-            else { Write-Output "✓ tycon: la última pasada de los nombres viejos dejó $lnRet cosa(s) en orden:" }
-            $lnOut | Where-Object { $_ -like '~ *' } | ForEach-Object { Write-Output ('  ' + $_.Substring(2)) }
-        }
-    }
-}
 
 # ============================================================
 # Los hooks de settings.json
@@ -1052,10 +1003,22 @@ if (-not $Check -and (Get-Command node -ErrorAction SilentlyContinue)) {
         elseif ($utTests.Count -gt 0) {
             # la carpeta del estado ya la sabe este archivo ($StateDir, de la tanda de lectura); si no la supo, una temporal
             $qsState = if ($StateDir) { $StateDir } else { Join-Path ([IO.Path]::GetTempPath()) 'tycon-quick-suite' }
-            & node $QuickSuiteJs --state-dir $qsState --watch $utDir @utTests *> $null
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull (skills: $utSkills) — hooks/gates pueden tener una regresión."
-                Write-Host "   Diagnóstico: node --test $($utTests -join ' ')"
+            # su renglón «rojas: …» dice qué suite y qué prueba: va primero en el aviso, que la salud corta a 300 letras.
+            # EAP=Continue mientras corre (en Windows PowerShell 5.1 una línea por stderr sería NativeCommandError)
+            $eapQs = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            try { $qsOut = @(& node $QuickSuiteJs --state-dir $qsState --watch $utDir @utTests 2>&1 | ForEach-Object { "$_" }); $qsRc = $LASTEXITCODE }
+            catch { $qsOut = @("$($_.Exception.Message)"); $qsRc = -1 }
+            finally { $ErrorActionPreference = $eapQs }
+            if ($qsRc -ne 0) {
+                # se busca en la salida ya juntada entera: ningún proceso que escribe muere a mitad (el .sh lee de un <<<
+                # por lo mismo: con pipefail, un tubo podía perder el renglón)
+                $qsRojas = $qsOut | Where-Object { $_ -like 'rojas: *' } | Select-Object -First 1
+                # sin ese renglón (se cayó o la cortaron), el último que dijo: el motivo, en vez de un «FALLÓ» sin causa
+                if (-not $qsRojas) { $qsRojas = $qsOut | Where-Object { "$_".Trim() } | Select-Object -Last 1 }
+                $qsRojasTxt = if ($qsRojas) { " — $(if ($qsRojas.Length -gt 400) { $qsRojas.Substring(0, 400) } else { $qsRojas })" } else { '' }
+                Write-Host "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull$qsRojasTxt (skills: $utSkills) — hooks/gates pueden tener una regresión."
+                # la misma corrida (la casa vacía y el mismo Node): un `node --test` suelto con la casa de verdad puede pasar
+                Write-Host "   Diagnóstico: & `"$($script:NodeProgram)`" `"$QuickSuiteJs`" --state-dir `"$qsState`" --watch `"$utDir`" $($utTests -join ' ') (el detalle, en $(Join-Path $qsState 'quick-suite.log'))"
             }
         }
     }

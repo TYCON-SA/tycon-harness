@@ -822,8 +822,10 @@ test('ControlesDelCommit_ColgadoNiega_SinGanchoPasa', (t) => {
 });
 
 // 🔴 Falla con: un corte que alcanza sólo a git (lo que lanzó el gancho sigue vivo después de la respuesta, con la carpeta
-// del repo tomada), o uno que se lleva también el gancho de otro guardado que corre a la vez.
-test('ControlesDelCommit_AlVencerElPlazo_CortaLoQueLanzoSuGancho_YNoElDeOtro', async (t) => {
+// del repo tomada), o uno que se lleva también el gancho de otro guardado que corre a la vez. En Windows no se corta lo
+// que lanzó el gancho (sus números no quedan reservados entre leerlos y cortar): falla con un motivo que no lo dice, o con
+// un corte que se lo lleva igual.
+test('ControlesDelCommit_AlVencerElPlazo_CortaLoQueLanzoSuGancho_YNoElDeOtro_EnWindowsLoDice', async (t) => {
   const vive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
   const lanzado = "require('fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 120000)";
   const conGancho = () => {
@@ -849,44 +851,21 @@ test('ControlesDelCommit_AlVencerElPlazo_CortaLoQueLanzoSuGancho_YNoElDeOtro', a
     assert.ok(a.pid() > 0, 'el gancho llegó a lanzarlo');
     assert.strictEqual(r.codigo, 2);
     assert.match(r.motivo, /no terminaron en \d+ s \(ETIMEDOUT\)/);
-    assert.doesNotMatch(r.motivo, /No pude confirmar que se cortó/);
-    // recién cortado, el sistema puede tardar un instante en darlo por terminado
-    for (let i = 0; i < 40 && vive(a.pid()); i += 1) await new Promise((ok) => { setTimeout(ok, 50); });
-    assert.ok(!vive(a.pid()), `lo que lanzó el gancho (${a.pid()}) sigue vivo después del corte`);
+    if (process.platform === 'win32') {
+      assert.ok(r.motivo.endsWith(SO.SIGUE_EN_WINDOWS), r.motivo);
+      assert.match(SO.SIGUE_EN_WINDOWS, /puede seguir corriendo/);
+      assert.ok(vive(a.pid()), 'en Windows lo que lanzó el gancho no se corta');
+    } else {
+      assert.ok(!r.motivo.includes(SO.SIGUE_EN_WINDOWS), r.motivo);
+      // recién cortado, el sistema puede tardar un instante en darlo por terminado
+      for (let i = 0; i < 40 && vive(a.pid()); i += 1) await new Promise((ok) => { setTimeout(ok, 50); });
+      assert.ok(!vive(a.pid()), `lo que lanzó el gancho (${a.pid()}) sigue vivo después del corte`);
+    }
     assert.ok(vive(otro.pid()), 'el gancho del otro guardado sigue corriendo');
   } finally {
     for (const x of [a, otro]) if (x.pid() && vive(x.pid())) process.kill(x.pid(), 'SIGKILL');
     await termino; // sin lo que lanzó, el gancho del otro termina solo
   }
-});
-
-// 🔴 Falla con: un corte por las dudas. Si la lectura de los procesos no salió entera (falló, no terminó, trae algo que no
-// es un número), no se corta nada y se dice.
-test('CortarBashDelGancho_SinLecturaEntera_NoCortaYLoDice', () => {
-  const con = (...lecturas) => {
-    const cortes = [];
-    const correr = (cmd, args) => {
-      if (/taskkill/.test(cmd)) { cortes.push(args); return { status: 0 }; }
-      return lecturas.length > 1 ? lecturas.shift() : lecturas[0];
-    };
-    return { dice: SO.cortarBashDelGancho('la-marca', { bash: 'bash', correr }), cortes };
-  };
-  for (const [caso, lectura] of Object.entries({
-    'no arrancó': { status: null, error: new Error('x') },
-    'salió mal': { status: 1, stdout: '12\nfin\n' },
-    'no llegó al final': { status: 0, stdout: '12\n34\n' },
-    'trae otra cosa': { status: 0, stdout: '12\nw34\nfin\n' },
-    'trae el cero': { status: 0, stdout: '0\nfin\n' },
-    'no encontró al gancho': { status: 0, stdout: 'fin\n' },
-  })) {
-    const r = con(lectura);
-    assert.deepStrictEqual(r.cortes, [], caso);
-    assert.match(r.dice, /No pude confirmar que se cortó/, caso);
-  }
-  assert.deepStrictEqual(con({ status: 0, stdout: '12\r\n34\r\nfin\r\n' }, { status: 0, stdout: 'fin\n' }), { dice: '', cortes: [['/T', '/F', '/PID', '12', '/PID', '34']] });
-  const terco = con({ status: 0, stdout: '12\nfin\n' });
-  assert.strictEqual(terco.cortes.length, 3);
-  assert.match(terco.dice, /No pude confirmar que se cortó/, 'sigue vivo después de tres cortes');
 });
 
 // 🔴 Falla con: el 124 de un gancho (el que deja `timeout`) contado como un plazo vencido, que pierde lo que dijo; o un

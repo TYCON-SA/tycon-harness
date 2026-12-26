@@ -342,15 +342,15 @@ _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
 ## scripts/lib/legacy-names.js
 
-_scripts/lib/legacy-names.js + scripts/lib/renames.json + guides/maintaining/english-names.md_
+_scripts/lib/legacy-names.js + guides/maintaining/english-names.md_
 
-**What it is:** What is left of the old-names translator: it rewrites the earlier paths on each machine, according to the `renames.json` map.
+**What it is:** What changes, on each machine, the harness's earlier folder to today's.
 
-**Why it exists:** A machine updated after a long time still has in its configuration the paths from before the rename to English.
+**Why it exists:** When the harness moves to another folder, the machine's configuration still points to the earlier one, and its hooks would stop working.
 
-**Who uses it:** The installer, with `--migrate-machine`, and the few pieces still to be moved.
+**Who uses it:** The harness move and the check of its folder at startup.
 
-**Where it is tested:** `scripts/tests/legacy-names.test.js` and `scripts/tests/legacy-names-install.test.sh`
+**Where it is tested:** `scripts/tests/harness-reroot.test.js` and `scripts/tests/legacy-names.test.js`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptsliblegacy-namesjs)
 

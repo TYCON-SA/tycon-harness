@@ -3556,6 +3556,12 @@
       "requiere": []
     },
     {
+      "__nota": "la actualización del freno de producción: el candado del sistema (un corte con KILL lo suelta, también con un hijo de fondo vivo), la lista de lo que se estaba instalando, la falla repetida después de un éxito y el paso desde el instalador de hoy. Raíz falsa y GitHub de juguete, como update-guard.test.sh.",
+      "raiz": "arnes",
+      "ruta": "tests/guard-update-fixes.test.sh",
+      "requiere": []
+    },
+    {
       "__nota": "el candado del instalador no vence por edad mientras su dueño vive; con el dueño vivo, a la hora. Evalúa sólo _lock_stale, sin correr el instalador.",
       "raiz": "arnes",
       "ruta": "tests/install-lock-owner.test.sh",
@@ -3574,6 +3580,17 @@
     {
       "raiz": "arnes",
       "ruta": "tests/session-approval.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/session-approval-interrupted.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la puerta anota al empezar y al terminar lo que cambia afuera; sólo sin el freno instalado (con /opt/tycon dice NO MEDIDO). Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-sql-interrupted.test.sh",
       "requiere": []
     },
     {
@@ -4538,18 +4555,10 @@
       ]
     },
     {
-      "__nota": "story 8.9 (tanda A2): el mapa de renombres y la biblioteca que hace andar un nombre viejo — el validador del mapa, variables, opciones, reemplazos por extensión, los controles que no se los exigen, el registro de usos, archivos con dos nombres y el cierre de lo que se copia a /opt con el freno de producción. Todo con mapas de laboratorio.",
+      "__nota": "la biblioteca que muda la carpeta del arnés de lugar: cada pieza que alguien le pide existe, y todo lo que carga un archivo que se copia a /opt con el freno de producción también se copia.",
       "raiz": "arnes",
       "ruta": "tests/legacy-names.test.js",
       "requiere": []
-    },
-    {
-      "__nota": "story 8.9 (tanda A2): el nombre viejo en bash 3.2 y en PowerShell (corrido si hay pwsh), la migración de la máquina que hace el instalador (por ruta completa, en hooks, permisos, Codex, ~/.git-hooks y LaunchAgents, con launchctl de mentira) y la máquina atrasada por la línea de arranque, con un arnés de laboratorio; T27 usa el agent-skills de la máquina para el cruce entre repos.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-install.test.sh",
-      "requiere": [
-        "agent-skills"
-      ]
     },
     {
       "__nota": "story 8.9 (tanda P): el freno de producción renombrado con escritura doble. La copia VIEJA del freno (ARCHIVOS del commit anterior al renombre, en un /opt de laboratorio) frena un servidor declarado con los nombres nuevos (T49); el freno nuevo protege los dos nombres (T50); el aviso dice «quedó viejo» y no «alguien lo cambió» (T51). En un clon superficial trae el commit viejo de origin (por eso requiere ado); sin él sale NO MEDIDO (exit 2). En una máquina con el freno instalado, T51d/e se saltean diciéndolo: los mide el nocturno.",

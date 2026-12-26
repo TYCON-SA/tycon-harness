@@ -27,11 +27,6 @@
  * TAMBIÉN LEE `hook-errors.log`: el freno anota ahí cuando no pudo decidir. Un registro que nadie
  * mira no sirve de nada.
  *
- * EL RENOMBRE A INGLÉS: la carpeta del freno pasó de `scripts/produccion/` a `scripts/production/`
- * y varios archivos cambiaron de nombre. Una copia instalada ANTES del renombre coincide con una versión publicada de la
- * ruta VIEJA: por eso la historia se busca en la ruta nueva y en la vieja (el mapa, scripts/lib/renames.json), y esa
- * copia es «quedó viejo: reinstalalo», nunca «alguien lo cambió».
- *
  * Nunca bloquea nada: imprime y sale 0. Off: TYCON_PRODUCTION_NOTICE=0
  * A mano:  node production-notice.js --report        (dice todo, aunque esté bien)
  *          node production-notice.js --reindex --json (regenera el índice e imprime el resumen)
@@ -109,7 +104,7 @@ function conTope(tope) {
   });
 }
 
-// apagado (TYCON_PRODUCTION_NOTICE=0, también con su nombre viejo), el hijo sale callado: lo decide él, que lee los dos
+// apagado (TYCON_PRODUCTION_NOTICE=0), el hijo sale callado: lo decide él
 if (require.main === module && process.argv.length === 2 && topeDelArranque() > 0) {
   conTope(topeDelArranque());
   return;
@@ -122,14 +117,11 @@ const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'har
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-// los nombres viejos de las variables y de las rutas: sin la biblioteca, sólo los nuevos
-const legacy = (() => { try { return require(path.join(__dirname, '..', 'lib', 'legacy-names.js')); } catch { return null; } })();
-const variable = (nombre) => (legacy ? legacy.readEnv(nombre, { where: 'scripts/hooks/production-notice.js' }) : process.env[nombre]);
 
 const ARGS = process.argv.slice(2);
 const REPORTE = ARGS.includes('--report');
 const COMO_MODULO = require.main !== module;
-if (!COMO_MODULO && variable('TYCON_PRODUCTION_NOTICE') === '0' && !REPORTE && !ARGS.includes('--reindex')) process.exit(0);
+if (!COMO_MODULO && process.env.TYCON_PRODUCTION_NOTICE === '0' && !REPORTE && !ARGS.includes('--reindex')) process.exit(0);
 
 const HOME = process.env.HOME || os.homedir();
 // La raíz alternativa se honra sólo si /opt/tycon no existe de verdad: es para las pruebas, no un
@@ -168,7 +160,7 @@ const SELLO_INSTALADOR = path.join(stateDirOf(HOME), 'instalar-freno-abierto');
 // el aviso de una sola vez de la máquina sin el llavero de producción (ver `soloPorRepo` en main)
 const SELLO_SIN_LLAVERO = path.join(stateDirOf(HOME), 'aviso-freno-sin-llavero-dado');
 function abrirInstalador() {
-  if (variable('TYCON_PRODUCTION_AUTOINSTALL') === '0') return false;
+  if (process.env.TYCON_PRODUCTION_AUTOINSTALL === '0') return false;
   if (process.platform !== 'darwin') return false;
   // con una casa de prueba (la HOME no es la de la cuenta) el sello del día no está y se abriría en cada arranque: el
   // instalador es de la máquina. Con la raíz de prueba del freno (RAIZ) no se abre ninguna ventana y sólo queda el sello,
@@ -190,22 +182,6 @@ const PUBLICADO = (() => {
 })();
 const git = (args) => (PUBLICADO ? spawnSync('git', ['-C', PUBLICADO, ...args], { windowsHide: true, encoding: 'utf8', timeout: 5000 }) : { status: 1, stdout: '', stderr: 'sin clon que mantener' });
 
-/**
- * Las rutas que tuvo `rutaEnRepo` antes del renombre a inglés, según el mapa: la de su entrada `file` y, si la carpeta
- * se renombró, la misma ruta en la carpeta vieja. Sin mapa (la copia pública), ninguna.
- */
-function rutasViejas(rutaEnRepo) {
-  let entradas = [];
-  try { entradas = legacy ? legacy.usableEntries(legacy.loadMap()) : []; } catch { entradas = []; }
-  const viejas = new Set();
-  for (const e of entradas) {
-    if (e.repo === 'agent-skills') continue;
-    if (e.kind === 'file' && e.new === rutaEnRepo) viejas.add(e.old);
-    if (e.kind === 'folder' && rutaEnRepo.startsWith(`${e.new}/`)) viejas.add(`${e.old}/${rutaEnRepo.slice(e.new.length + 1)}`);
-  }
-  viejas.delete(rutaEnRepo);
-  return [...viejas];
-}
 
 /**
  * @param {string} [antes] de dónde lo copiaba el instalador antes de la copia propia (la biblioteca compartida): un freno
@@ -219,11 +195,8 @@ function estadoContraPublicado(instalado, rutaEnRepo, antes) {
   const actual = git(['rev-parse', `origin/main:${rutaEnRepo}`]);
   if (actual.status !== 0) return 'sin-publicado';
   if (actual.stdout.trim() === blob) return 'al-dia';
-  // 🔴 En la historia de la ruta NUEVA y de la VIEJA: `git log -- <ruta nueva>` no sigue el renombre,
-  // así que una copia instalada antes de él no coincidiría con nada y se leería «alguien lo cambió». Lo mismo con la copia
-  // propia: una biblioteca instalada antes de ella sale de la historia de la compartida.
-  const rutas = [rutaEnRepo, ...rutasViejas(rutaEnRepo)];
-  if (antes) rutas.push(antes, ...rutasViejas(antes));
+  // la copia propia también se busca en la historia de la compartida: una biblioteca instalada antes de ella sale de ahí
+  const rutas = antes ? [rutaEnRepo, antes] : [rutaEnRepo];
   for (const ruta of rutas) {
     // las versiones publicadas de los últimos 100 commits que la tocaron, en UNA lectura: cada renglón «:modo modo
     // <antes> <después> M\t<ruta>» trae las huellas de las dos versiones (con `-m`, también la que dejó un merge). Un
@@ -249,6 +222,32 @@ const esVersionBajada = (dir) => !!dir && existe(path.join(dir, MANIFIESTO_BAJAD
 const BAJADA = [ARNES, path.resolve(__dirname, '..', '..')].find(esVersionBajada) || null;
 // lo que el instalador dejó, escrito por root (install-guard.sh): la misma forma que el manifiesto, `files: [{ path, blob }]`
 const CONSTANCIA_INSTALADO = path.join(OPT, 'production', 'installed-files.json');
+// lo que el instalador estaba instalando cuando se cortó o falló (install-guard.sh, antes de la primera pieza): blobs
+// ya verificados, varios por archivo
+const CONSTANCIA_PENDIENTE = path.join(OPT, 'production', 'installed-files.pending.json');
+
+/**
+ * `ruta → Set de blobs` de la lista de lo que se estaba instalando, o null. Vale sólo un archivo común (no un enlace),
+ * del mismo dueño que la constancia (root, fuera de las pruebas) y que nadie más escribe: uno ilegible o ajeno no cuenta,
+ * y la pieza sigue saliendo cambiada.
+ */
+function pendienteDe(archivo, constancia = CONSTANCIA_INSTALADO) {
+  try {
+    const st = fs.lstatSync(archivo);
+    if (!st.isFile() || (st.mode & 0o022) || st.uid !== fs.lstatSync(constancia).uid) return null;
+    const j = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    if (!j || !Array.isArray(j.files)) return null;
+    const m = new Map();
+    for (const f of j.files) {
+      if (!f || typeof f.path !== 'string' || typeof f.blob !== 'string') continue;
+      if (!m.has(f.path)) m.set(f.path, new Set());
+      m.get(f.path).add(f.blob);
+    }
+    return m;
+  } catch { return null; }
+}
+const enPendiente = (pendiente, ruta, antes, blob) => !!pendiente
+  && [ruta, antes].some((r) => r && pendiente.has(r) && pendiente.get(r).has(blob));
 
 /** El blob de git de un archivo, calculado acá: una máquina con una versión bajada puede no tener git. */
 function blobSinGit(archivo) {
@@ -273,7 +272,7 @@ function blobsDe(archivo) {
  * @param {string} [antes] la ruta de la biblioteca compartida de la que sale antes de la copia propia
  * @returns {'al-dia'|'vieja'|'alterada'|'sin-publicado'}
  */
-function estadoContraVersionBajada(instalado, rutaEnRepo, corre, dejado, antes) {
+function estadoContraVersionBajada(instalado, rutaEnRepo, corre, dejado, antes, pendiente = null) {
   const blob = blobSinGit(instalado);
   if (!blob) return 'alterada';
   const publicado = corre.get(rutaEnRepo);
@@ -283,7 +282,8 @@ function estadoContraVersionBajada(instalado, rutaEnRepo, corre, dejado, antes) 
   if (!dejado) return 'vieja';
   // una constancia de antes de la copia propia anota la biblioteca con la ruta de la compartida, de donde se copió
   const anotado = dejado.has(rutaEnRepo) ? dejado.get(rutaEnRepo) : (antes ? dejado.get(antes) : undefined);
-  return anotado === blob ? 'vieja' : 'alterada';
+  // la de una instalación que se cortó o falló a mitad: verificada, no cambiada a mano
+  return anotado === blob || enPendiente(pendiente, rutaEnRepo, antes, blob) ? 'vieja' : 'alterada';
 }
 
 // El texto exacto: lo busca una prueba y lo lee la persona en cada arranque.
@@ -323,8 +323,9 @@ function actualizacionSinTerminar(bajada) {
 // compartidas cambian todo el tiempo por motivos que no son del freno. Por eso `repo` es la copia del freno
 // (scripts/production/guard-libs/), que cambia sólo cuando alguien lo decide (guard-libs-check.js); `antes` es la
 // compartida de la que se copiaba hasta entonces: un freno instalado así se reconoce como «quedó viejo», no «alterado».
-// Las piezas armadas son la excepción (`built`): el lector de comandos, las tres que dicen dónde está cada cosa
-// (tycon-home, skills-dir, legacy-names) y guard-record. No tienen copia; el instalador copia la compartida sólo si su blob es el revisado
+// Las piezas armadas son la excepción (`built`): el lector de comandos, las dos que dicen dónde está cada cosa
+// (tycon-home, skills-dir) y guard-record. legacy-names.js también se instala, pero el freno no la carga: acá no se
+// compara. No tienen copia; el instalador copia la compartida sólo si su blob es el revisado
 // para el freno (`reviewed` en guard-libs/sources.json), y el aviso la compara con ese `reviewed`, no con un archivo. Su
 // `antes` es la ruta de la copia que tuvo: la constancia de un freno instalado entonces la nombra.
 const COPIA_PROPIA = 'scripts/production/guard-libs/';
@@ -335,7 +336,6 @@ const BIBLIOTECAS_DEL_FRENO = [
   { opt: 'lib/guard-record.js', repo: 'scripts/lib/guard-record.js', antes: `${COPIA_PROPIA}lib/guard-record.js`, built: true },
   { opt: 'lib/repos-root.js', repo: `${COPIA_PROPIA}lib/repos-root.js`, antes: 'scripts/lib/repos-root.js' },
   { opt: 'lib/tycon-config.js', repo: `${COPIA_PROPIA}lib/tycon-config.js`, antes: 'scripts/lib/tycon-config.js' },
-  { opt: 'lib/legacy-names.js', repo: 'scripts/lib/legacy-names.js', antes: `${COPIA_PROPIA}lib/legacy-names.js`, built: true },
   { opt: 'lib/skills-dir.js', repo: 'scripts/lib/skills-dir.js', antes: `${COPIA_PROPIA}lib/skills-dir.js`, built: true },
   // dónde vive cada cosa en la máquina: tycon-config.js y skills-dir.js la cargan si está
   { opt: 'setup/harness/tycon-home.js', repo: 'scripts/setup/harness/tycon-home.js', antes: `${COPIA_PROPIA}setup/harness/tycon-home.js`, built: true },
@@ -361,7 +361,7 @@ function revisadoDelLector(texto, copia) {
  * @param {{ bajada?: string, corre?: Map<string,string>, dejado?: Map<string,string>|null }} donde la versión bajada que
  *   corre, con su manifiesto y la constancia; sin `bajada`, el clon (origin/main)
  */
-function estadoDelLectorArmado(instalado, b, { bajada, dejado } = {}) {
+function estadoDelLectorArmado(instalado, b, { bajada, dejado, pendiente = null } = {}) {
   const blob = blobSinGit(instalado);
   if (!blob) return 'alterada';
   let texto = null;
@@ -373,7 +373,7 @@ function estadoDelLectorArmado(instalado, b, { bajada, dejado } = {}) {
   if (bajada) {
     if (!dejado) return 'vieja';
     const anotado = dejado.has(b.repo) ? dejado.get(b.repo) : dejado.get(b.antes);
-    return anotado === blob ? 'vieja' : 'alterada';
+    return anotado === blob || enPendiente(pendiente, b.repo, b.antes, blob) ? 'vieja' : 'alterada';
   }
   // en el clon, una versión publicada de la compartida o de la copia que tuvo es una que se revisó en su momento
   const e = estadoContraPublicado(instalado, b.repo, b.antes);
@@ -484,17 +484,19 @@ function juzgar({ soloLeer = false, reporte = REPORTE, reindex = false } = {}) {
     // contra qué se juzga cada pieza: la versión bajada que corre (sin git), o lo publicado del clon
     let estadoDe = null;
     let textoAlterada = 'el freno instalado NO coincide con ninguna versión publicada';
-    let causaAlterada = 'alguien lo cambió, o se instaló desde un disco retocado';
+    // contra un clon no se puede distinguir un freno retocado de uno muy viejo: no se acusa a nadie
+    let causaAlterada = 'no lo reconozco, puede ser uno viejo o estar cambiado';
     if (BAJADA) {
       const corre = blobsDe(path.join(BAJADA, MANIFIESTO_BAJADA));
       const dejado = blobsDe(CONSTANCIA_INSTALADO);
+      const pendiente = pendienteDe(CONSTANCIA_PENDIENTE);
       if (!corre) {
         avisos.push(`🟠 no pude leer el manifiesto de la versión bajada del arnés (${path.join(BAJADA, MANIFIESTO_BAJADA)}): no puedo decir si el freno instalado está al día ni si alguien lo cambió.`);
         if (bibliotecasFaltan.length) aMediasPorBibliotecas();
       } else {
         // 🟠 una constancia que está y no se lee no es «no hay constancia»: sin esto, romperla callaba «alguien lo cambió»
         if (!dejado && existe(CONSTANCIA_INSTALADO)) avisos.push(`🟠 no pude leer la constancia de lo que dejó el instalador del freno (/opt/tycon/production/installed-files.json): no puedo decir si alguien cambió el freno. Reinstalalo: open ${INSTALADOR}`);
-        estadoDe = (p) => (p.built ? estadoDelLectorArmado(p.instalado, p, { bajada: BAJADA, dejado }) : estadoContraVersionBajada(p.instalado, p.repo, corre, dejado, p.antes));
+        estadoDe = (p) => (p.built ? estadoDelLectorArmado(p.instalado, p, { bajada: BAJADA, dejado, pendiente }) : estadoContraVersionBajada(p.instalado, p.repo, corre, dejado, p.antes, pendiente));
         textoAlterada = 'el freno instalado NO coincide con la versión del arnés que corre ni con lo que dejó el instalador';
         causaAlterada = 'alguien lo cambió';
       }
@@ -678,7 +680,7 @@ function pieDeRaiz(indice, prod, cwd, reporte) {
 
 if (COMO_MODULO) {
   // para las pruebas: el juicio contra lo publicado, sin correr el aviso
-  module.exports = { abrirInstalador, juzgar, pieDeRaiz, TEXTO_WINDOWS, TEXTO_WINDOWS_DONDE, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, bibliotecasEn, COPIA_PROPIA, revisadoDelLector, estadoDelLectorArmado, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
+  module.exports = { abrirInstalador, juzgar, pieDeRaiz, TEXTO_WINDOWS, TEXTO_WINDOWS_DONDE, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, bibliotecasEn, COPIA_PROPIA, revisadoDelLector, estadoDelLectorArmado, pendienteDe, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
 } else {
   try { main(); } catch (e) {
     // un aviso que se rompe no puede romper el arranque de la sesión

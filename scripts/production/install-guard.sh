@@ -236,8 +236,8 @@ CANDADO="$DESTINO/production/update.lock"; CANDADO_MIO=0; COPIA_AUTO=""; ORIGEN=
 limpiar(){ [ -n "$ORIGEN" ] && rm -rf "$ORIGEN"; [ -n "$COPIA_AUTO" ] && rm -rf "$COPIA_AUTO"; [ -n "$ENSAYO" ] && rm -rf "$ENSAYO"; [ "$CANDADO_MIO" = 1 ] && rm -rf "$CANDADO"; return 0; }
 # En el modo --auto-update, una salida con error, por cualquier camino (también uno que no pasa por `muere`, como una
 # variable sin valor con set -u), deja un renglón `failed` en el registro, sin `to_version`: el aviso de arranque lo
-# muestra y el gancho de arranque no reintenta la misma versión. La misma versión con el mismo motivo no agrega otro
-# renglón. Si no se puede escribir, lo dice por su salida (queda en el registro del gancho). Un corte duro no deja nada.
+# muestra y el gancho de arranque no reintenta la misma versión. La misma versión con el mismo motivo, después de la
+# última actualización buena, no agrega otro renglón. Si no se puede escribir, lo dice por su salida (queda en el registro del gancho). Un corte duro no deja nada.
 anotar_falla(){ # $1 = código de salida
   [ "$AUTO" = 1 ] && [ "$1" != 0 ] && [ "$NO_ANOTAR" = 0 ] && [ -d "$DESTINO/production" ] || return 0
   local motivo="${MOTIVO_FALLA:-salió con código $1 sin decir por qué}"
@@ -247,13 +247,19 @@ reg, version, motivo, copia, bajada = sys.argv[1], sys.argv[2] or None, sys.argv
 if copia: motivo = motivo.replace(copia + "/harness", bajada or "~/.tycon/harness").replace(copia, "<temporal>")
 motivo = re.sub(r"(/private)?/tmp/tycon-ensayo\.[A-Za-z0-9]+", "<ensayo>", motivo)
 try:
+    repetida = False
     if os.path.exists(reg):
         for l in open(reg, encoding="utf-8", errors="replace"):
             try: r = json.loads(l)
             except Exception: continue
+            if not isinstance(r, dict): continue
+            # sólo cuenta lo de después de la última actualización buena: el gancho de arranque deja de mirar ahí, así que
+            # una falla igual de antes no frena que la relance en cada sesión (una vuelta atrás a una versión que ya falló)
+            if r.get("to_version"): repetida = False; continue
             # sin versión no se repite: una bajada nueva que falla igual y temprano tiene que dejar su renglón, o el
             # gancho de arranque la relanza en cada sesión (sólo la frena una falla posterior a la bajada)
-            if version and isinstance(r, dict) and r.get("status") == "failed" and r.get("attempted_version") == version and r.get("reason") == motivo: sys.exit(0)
+            if version and r.get("status") == "failed" and r.get("attempted_version") == version and r.get("reason") == motivo: repetida = True
+    if repetida: sys.exit(0)
     r = {"status": "failed", "attempted_version": version, "reason": motivo, "at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     with open(reg, "a", encoding="utf-8") as f: f.write(json.dumps(r, ensure_ascii=False) + "\n")
 except OSError as e:
@@ -263,6 +269,113 @@ except OSError as e:
   chmod 644 "$REGISTRO_AUTO" 2>/dev/null
   if [ "$SIN_SUDO" = 0 ]; then chown root:wheel "$REGISTRO_AUTO" 2>/dev/null || printf '⛔ además, no pude dejar %s como root:wheel\n' "$REGISTRO_AUTO" >&2; fi
   return 0
+}
+# ── el candado: una actualización del freno a la vez, sola o con contraseña ───────────────────────────────────────
+# Un candado del sistema (flock) sobre production/update.flock, de root y legible sólo por root: un proceso del usuario no
+# lo puede abrir, así que no lo puede tomar para trabar las actualizaciones. Lo tiene el descriptor 9 de ESTE bash, y el
+# sistema lo suelta solo cuando el proceso termina, también con KILL o con la Mac apagada: no queda un número de proceso
+# que otro pueda reusar después, y tomarlo es un solo paso, así que dos no lo toman a la vez. Un programa que este guion
+# lanza hereda el descriptor y, si quedara corriendo de fondo, lo seguiría teniendo: el único que corre código que no es
+# de este guion (node, en escribir_lugares) lo cierra antes (exec 9<&-); python lanza sus hijos sin él (close_fds). Un
+# comando de este guion que está corriendo cuando lo cortan lo tiene hasta que termina.
+# production/update.lock/pid sigue escrito, ahora sólo para el aviso de arranque (guard-update-notice.js) y para un
+# instalador de antes de este candado, que todavía mira esa carpeta.
+CANDADO_SO="$DESTINO/production/update.flock"; CANDADO_SO_TOMADO=0
+ESPERA_CANDADO=120   # lo que espera la instalación con contraseña (hay una persona mirando); la sola no espera
+# 0 tomado · 3 ocupado después de esperar $1 segundos, avisando cada 15 · otro: no se pudo (el motivo, por su error)
+probar_candado(){
+  /usr/bin/python3 -I -c 'import fcntl, sys, time
+espera = float(sys.argv[1]); fin = time.monotonic() + espera; aviso = time.monotonic() + 15
+while True:
+    try:
+        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB); sys.exit(0)
+    except BlockingIOError:
+        if time.monotonic() >= fin: sys.exit(3)
+        if time.monotonic() >= aviso:
+            print("   … sigo esperando (faltan %d s)" % max(0, fin - time.monotonic()), flush=True); aviso += 15
+        time.sleep(0.5)
+    except OSError as e:
+        sys.stderr.write("%s\n" % (e.strerror or e)); sys.exit(1)' "$1"
+}
+# El proceso de un instalador de ANTES de este candado que sigue corriendo (sólo miraba update.lock), o nada: su pid,
+# vivo, de bash o sh, escrito en este arranque de la máquina y hace menos de una hora. Un número viejo lo puede tener hoy otro
+# proceso: lo de un arranque anterior o de hace más de una hora no cuenta. Sin pid y de hace menos de un minuto, «?»:
+# uno de antes que lo acaba de tomar y todavía no lo escribió.
+instalador_viejo_vivo(){
+  /usr/bin/python3 -I -c 'import os, re, subprocess, sys, time
+d = sys.argv[1]; f = os.path.join(d, "pid")
+try: st = os.lstat(d)
+except OSError: sys.exit(0)
+try: txt = open(f, encoding="utf-8", errors="replace").read().strip()
+except OSError: txt = ""
+try: ref = os.stat(f).st_mtime
+except OSError: ref = st.st_mtime
+arranque = None
+try:
+    m = re.search(r"sec = ([0-9]+)", subprocess.run(["/usr/sbin/sysctl", "-n", "kern.boottime"], capture_output=True, text=True, timeout=5).stdout)
+    arranque = int(m.group(1)) if m else None
+except Exception: arranque = None
+if arranque is None:
+    try:
+        with open("/proc/stat") as fh: arranque = next((int(l.split()[1]) for l in fh if l.startswith("btime ")), None)
+    except Exception: arranque = None
+edad = time.time() - ref
+if (arranque is not None and ref < arranque - 5) or edad > 3600: sys.exit(0)
+if not txt:
+    if edad < 60: print("?")
+    sys.exit(0)
+if not re.fullmatch(r"[0-9]{1,10}", txt) or int(txt) < 2: sys.exit(0)
+try: os.kill(int(txt), 0)
+except PermissionError: pass
+except OSError: sys.exit(0)
+# el número lo puede tener hoy otro programa: un instalador es bash (o sh). Si ps no contesta, cuenta como vivo
+try:
+    c = subprocess.run(["/bin/ps", "-p", txt, "-o", "comm="], capture_output=True, text=True, timeout=5)
+    nombre = os.path.basename(c.stdout.strip()).lstrip("-")
+    if c.returncode == 0 and nombre and nombre not in ("bash", "sh"): sys.exit(0)
+except Exception: pass
+print(txt)' "$CANDADO"
+}
+# Abre el candado en el descriptor 9 (lo crea, de root y 600, si falta) y lo toma. Sin production/ (la primera
+# instalación) no hay con quién cruzarse: la sola no corre sin el freno instalado, así que no se toma (como antes). La sola no espera: con otra corriendo sale sin anotar nada (no es un intento fallido). La
+# con contraseña espera hasta $1 segundos diciendo qué espera, y si no se libera sale diciendo cómo seguir. Si el
+# candado no se puede tomar por un error (y no porque esté ocupado), no instala: la sola lo anota en el registro.
+# el archivo del candado, de root y 600 (lo crea si falta): sin enlaces ni otra cosa que un archivo
+preparar_candado(){
+  [ -L "$CANDADO_SO" ] && muere "el candado ($CANDADO_SO) es un enlace simbólico: no lo sigo, no instalo"
+  if [ ! -e "$CANDADO_SO" ]; then ( umask 077; : >> "$CANDADO_SO" ) || muere "no pude crear el candado $CANDADO_SO: no instalo"; fi
+  [ -f "$CANDADO_SO" ] || muere "el candado ($CANDADO_SO) no es un archivo: no instalo"
+  chmod 600 "$CANDADO_SO" || muere "no pude dejar el candado ($CANDADO_SO) legible sólo por root: no instalo"
+  if [ "$SIN_SUDO" = 0 ]; then chown root:wheel "$CANDADO_SO" || muere "no pude dejar el candado ($CANDADO_SO) como root:wheel: no instalo"; fi
+}
+tomar_candado(){ # $1 = segundos que espera la instalación con contraseña
+  local rc otro hasta
+  [ "$CANDADO_SO_TOMADO" = 1 ] && return 0
+  [ -d "$DESTINO/production" ] || return 0
+  preparar_candado
+  exec 9<"$CANDADO_SO" || muere "no pude abrir el candado $CANDADO_SO: no instalo"
+  probar_candado 0; rc=$?
+  if [ "$rc" = 3 ]; then
+    if [ "$AUTO" = 1 ]; then NO_ANOTAR=1; muere "ya hay una actualización del freno corriendo: no hago nada"; fi
+    echo "   ⏳ hay otra actualización del freno corriendo (la sola, o otra instalación): espero a que termine, hasta $1 segundos…"
+    probar_candado "$1"; rc=$?
+  fi
+  [ "$rc" = 3 ] && muere "pasaron $1 segundos y la otra actualización del freno sigue corriendo: no instalo encima. Esperá a que termine y volvé a correr este mismo comando; si en unos minutos sigue igual, reiniciá la Mac (el candado se suelta solo) y volvelo a correr"
+  [ "$rc" = 0 ] || muere "no pude tomar el candado de la actualización ($CANDADO_SO): no instalo"
+  CANDADO_SO_TOMADO=1
+  # un instalador de antes de este candado no lo ve: mira update.lock
+  # si no se puede mirar (el intérprete falla), cuenta como vivo: ante la duda no se instala encima
+  otro=""; if [ -e "$CANDADO" ] || [ -L "$CANDADO" ]; then otro="$(instalador_viejo_vivo)" || otro="?"; fi
+  if [ -n "$otro" ]; then
+    if [ "$AUTO" = 1 ]; then NO_ANOTAR=1; muere "ya hay una actualización corriendo (proceso $otro): no hago nada"; fi
+    echo "   ⏳ hay una actualización del freno de antes corriendo (proceso $otro): espero a que termine, hasta $1 segundos…"
+    hasta=$(( $(date +%s) + $1 ))
+    while [ -n "$otro" ] && [ "$(date +%s)" -lt "$hasta" ]; do sleep 2; otro="$(instalador_viejo_vivo)" || otro="?"; done
+    [ -z "$otro" ] || muere "pasaron $1 segundos y la otra actualización del freno (proceso $otro) sigue corriendo: no instalo encima. Esperá a que termine y volvé a correr este mismo comando"
+  fi
+  if [ -e "$CANDADO" ]; then ok "candado de una actualización que ya no corre: liberado"; fi
+  rm -rf "$CANDADO" && mkdir "$CANDADO" || muere "no pude escribir $CANDADO: no instalo"
+  CANDADO_MIO=1; printf '%s\n' "$$" > "$CANDADO/pid" || muere "no pude escribir $CANDADO/pid: no instalo"
 }
 rc=0   # la trampa lo pisa con el código de salida; declarado acá para que se lea asignado
 trap 'rc=$?; limpiar; anotar_falla "$rc"' EXIT
@@ -396,16 +509,6 @@ fi
 # puede cambiar entre la verificación y la copia, la copia no
 if [ "$AUTO" = 1 ]; then
   [ -d "$DESTINO/production" ] || muere "esta máquina no tiene el freno instalado: la primera instalación pide contraseña (sudo bash install-guard.sh)"
-  if ! mkdir "$CANDADO" 2>/dev/null; then
-    OTRO="$(cat "$CANDADO/pid" 2>/dev/null || true)"
-    # otra corrida viva no es un intento fallido: no se anota (el gancho reintentaría la versión que ésa está instalando)
-    if [[ "$OTRO" =~ ^[0-9]+$ ]] && kill -0 "$OTRO" 2>/dev/null; then NO_ANOTAR=1; muere "ya hay una actualización corriendo (proceso $OTRO): no hago nada"; fi
-    # sin pid puede ser otra corrida que acaba de tomarlo y todavía no lo escribió: vale como viva hasta que pase un minuto
-    if [ -z "$OTRO" ] && [ -z "$(/usr/bin/find "$CANDADO" -maxdepth 0 -mmin +1 -print 2>/dev/null)" ]; then NO_ANOTAR=1; muere "ya hay una actualización corriendo (el candado se acaba de tomar): no hago nada"; fi
-    rm -rf "$CANDADO" && mkdir "$CANDADO" 2>/dev/null || muere "no pude tomar el candado $CANDADO"
-    ok "candado de una actualización que ya no corre (proceso ${OTRO:-?}): liberado"
-  fi
-  CANDADO_MIO=1; printf '%s\n' "$$" > "$CANDADO/pid" || muere "no pude escribir el candado $CANDADO"
   [ -f "$MARCA" ] || muere "esta máquina no tiene el permiso de actualizarse sin contraseña: lo instala su persona con sudo bash install-guard.sh --allow-auto-update (pide su contraseña)"
   { [ -f "$DESTINO/production/trusted-origin.json" ] || [ -f "$DESTINO/produccion/origen-de-confianza.json" ]; } \
     || muere "no hay origen de confianza fijado: la primera instalación pide contraseña (sudo bash install-guard.sh)"
@@ -416,7 +519,12 @@ if [ "$AUTO" = 1 ]; then
   # se copia después seguirían pasando por un archivo del usuario, que puede cambiarlo entre las dos lecturas
   es_enlace "$ARNES" && muere "la versión bajada ($ARNES) es un enlace simbólico: la actualización sin contraseña no lo sigue"
   # la copia, con la actualización del arnés terminada: si no, se copiaría una carpeta que el estado todavía no registra
+  # y ANTES de tomar el candado: esperar con el candado tomado dejaría a la instalación con contraseña esperando al arnés
   if [ "$SIN_SUDO" = 1 ] && [ -n "${TYCON_PROD_STATE:-}" ]; then esperar_al_arnes "$TYCON_PROD_STATE"; else esperar_al_arnes "$(estado_del_arnes)"; fi
+fi
+# una actualización a la vez, sola o con contraseña: el mismo candado para las dos (ver tomar_candado)
+tomar_candado "$ESPERA_CANDADO"
+if [ "$AUTO" = 1 ]; then
   COPIA_AUTO="$(/usr/bin/mktemp -d)" || muere "no pude crear una carpeta temporal"
   /bin/cp -RP "$ARNES" "$COPIA_AUTO/harness" || muere "no pude copiar la versión bajada ($ARNES)"
   # un find que falla es «no sé», nunca «sin enlaces»
@@ -1143,6 +1251,8 @@ carpeta_de_root(){ # $1 = carpeta
 for d in "$DESTINO" "$DESTINO/bin" "$DESTINO/hooks" "$DESTINO/lib" "$DESTINO/production" "$DESTINO/setup" "$DESTINO/setup/harness" "$MANAGED_PADRE" "$MANAGED_D"; do
   carpeta_de_root "$d"
 done
+# la primera instalación deja el archivo del candado (sin tomarlo): lo toma la próxima
+[ "$CANDADO_SO_TOMADO" = 1 ] || preparar_candado
 
 instalar(){ # $1 = relativo en ORIGEN, $2 = destino, $3 = modo
   # escrito aparte y movido: una instalación cortada a mitad deja el archivo viejo entero, nunca uno truncado
@@ -1313,6 +1423,40 @@ elif viejo_log:
 }
 retirar_estados_viejos
 
+# ── la lista de lo que se está por instalar (installed-files.pending.json) ───────────────────────────────────────
+# Las piezas se reemplazan de a una y la constancia va al final (4b): una instalación que se corta o falla en el medio
+# deja piezas de esta versión con la constancia de la anterior. Si antes del próximo arranque llega otra versión, esas
+# piezas no son ni las de la que corre ni las de la constancia, y el aviso de arranque las daba por cambiadas a mano (y el
+# gancho no relanzaba). Esta lista, de root, escrita entera o nada ANTES de la primera pieza, anota el blob de cada archivo
+# que se va a instalar, ya verificado (la constancia calculada de $ORIGEN): el aviso cuenta como «vieja», no como
+# cambiada, una pieza cuyo blob está acá. Se suma lo de un intento anterior que no terminó, hasta 4 blobs por archivo, los
+# más nuevos primero: no crece sin fin. Se borra cuando la constancia queda escrita. Sin constancia (la primera
+# instalación) no se escribe: el aviso no la lee sin una constancia de root al lado.
+PENDIENTE="$DESTINO/production/installed-files.pending.json"
+if [ -f "$DESTINO/production/installed-files.json" ]; then
+/usr/bin/python3 -I -c 'import json, sys
+nueva, pend, out = sys.argv[1], sys.argv[2], sys.argv[3]
+def entradas(f):
+    j = json.load(open(f, encoding="utf-8"))
+    return [(e["path"], e["blob"]) for e in j["files"] if isinstance(e, dict) and isinstance(e.get("path"), str) and isinstance(e.get("blob"), str)]
+por = {}
+for p, b in entradas(nueva):
+    if b not in por.setdefault(p, []): por[p].append(b)
+try: antes = entradas(pend)
+except FileNotFoundError: antes = []
+except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    print("   ⚠ la lista de un intento anterior (%s) no se lee: la reemplazo" % pend); antes = []
+for p, b in antes:
+    l = por.setdefault(p, [])
+    if b not in l and len(l) < 4: l.append(b)
+doc = "Lo que install-guard.sh está instalando: el blob de cada archivo, ya verificado. Se borra cuando queda la constancia (installed-files.json)."
+json.dump({"__doc": doc, "files": [{"path": p, "blob": b} for p in sorted(por) for b in por[p]]}, open(out, "w", encoding="utf-8"), indent=1)' \
+  "$CONSTANCIA_CALCULADA" "$PENDIENTE" "$PENDIENTE.nuevo" || muere "no pude escribir la lista de lo que voy a instalar ($PENDIENTE): no toco ninguna pieza"
+chmod 644 "$PENDIENTE.nuevo" || muere "no pude poner permisos a $PENDIENTE.nuevo: no toco ninguna pieza"
+if [ "$SIN_SUDO" = 0 ]; then chown root:wheel "$PENDIENTE.nuevo" || muere "no pude dejar $PENDIENTE.nuevo como root:wheel: no toco ninguna pieza"; fi
+mv -f "$PENDIENTE.nuevo" "$PENDIENTE" || muere "no pude dejar $PENDIENTE: no toco ninguna pieza"
+fi
+
 instalar scripts/hooks/prod-access-guard.js       "$DESTINO/hooks/prod-access-guard.js" 644
 # el hook que cierra las reglas de firewall de la puerta, en el fin de sesión y en el barrido de arranque
 instalar scripts/hooks/prod-firewall-close.js     "$DESTINO/hooks/prod-firewall-close.js" 644
@@ -1459,7 +1603,7 @@ escribir_lugares(){
   # sólo en pruebas (--no-sudo): la copia de un node con bibliotecas propias no corre suelta (como en el ensayo)
   if [ "$SIN_SUDO" = 1 ] && [ "${TYCON_PROD_NODE_LOCAL:-}" = "1" ]; then nodo="$NODO_PRUEBAS"; fi
   err="$(/usr/bin/mktemp)" || muere "no pude crear un archivo temporal"
-  json="$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin "$nodo" -e 'const T = require(process.argv[1]); const h = process.argv[2];
+  json="$(exec 9<&-; cd / && /usr/bin/env -i PATH=/usr/bin:/bin "$nodo" -e 'const T = require(process.argv[1]); const h = process.argv[2];
 process.stdout.write(JSON.stringify({ home: h, claude_dir: T.claudeDir(h), legacy_state_dir: T.legacyStateDir(h), place: T.placePath(h), legacy_place: T.legacyPlacePath(h), config_file: T.configFile(h) }));' \
     "$DESTINO/setup/harness/tycon-home.js" "$HOME_LEIDA" 2>"$err")" \
     || { local motivo; motivo="$(head -c 300 "$err" | tr '\n' ' ')"; rm -f "$err"; muere "no pude preguntarle los lugares de la persona a $DESTINO/setup/harness/tycon-home.js con el node de root: ${motivo:-sin salida}"; }
@@ -1576,6 +1720,9 @@ else
   mv -f "$CONSTANCIA_INSTALADO.new" "$CONSTANCIA_INSTALADO" || muere "no pude dejar la constancia en $CONSTANCIA_INSTALADO — $INCOMPLETA"
   ok "constancia de lo instalado: $CONSTANCIA_INSTALADO"
 fi
+# con la constancia escrita, la lista de lo que se estaba instalando ya no hace falta (si no se puede borrar, sólo anota
+# blobs verificados y la próxima instalación la reemplaza)
+rm -f "$PENDIENTE" || echo "   ⚠ no pude borrar $PENDIENTE: la próxima instalación la reemplaza"
 
 # ── 4c. la actualización sin contraseña (story 8.88) ──────────────────────────────────────────────────────────────────
 # lo que va a /opt/tycon/setup: escrito aparte y movido (el modo del guion corre DESDE esa copia del instalador, y bash

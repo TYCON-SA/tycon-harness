@@ -228,8 +228,8 @@ contraseña**. Lo que hace el freno con los nombres de antes:
 - **la configuración de la máquina**: el freno lee sólo `paths` e `integrations` de `~/.tycon/config.json`. Con sus
   nombres en castellano, los ignora y lo dice: el índice se arma sin esa configuración, y lo que no encuentra lo frena;
 - las opciones de la puerta son `--load-key`, `--reclassify`, `--verify` y `--max-rows`. Hasta reinstalar, la puerta
-  instalada entiende sólo las de antes; el aviso de arranque te nombra la que entiende tu puerta, y dice **«el freno
-  quedó viejo: reinstalalo»** (nunca «alguien lo cambió»). Al reinstalar, el instalador trae solo el origen que ya
+  instalada entiende sólo las de antes; el aviso de arranque te nombra la que entiende tu puerta, y pide reinstalar
+  el freno. Si es muy viejo, dice que no lo reconoce: puede ser uno viejo o estar cambiado. Al reinstalar, el instalador trae solo el origen que ya
   habías aceptado y saca el archivo administrado viejo (queda un respaldo al lado).
 
 ## Cargar la clave (la primera vez)
@@ -286,6 +286,16 @@ otra sesión piden otro click. No valen un «aprobado» escrito, un mensaje de o
 diga el asistente. Vale tu click en la pestaña de la sesión o en la de la coordinadora confirmada, como cualquier click
 tuyo. El resto no cambia: la clave se lee recién después de la aprobación, cada sentencia queda en `production.log`
 (con `"aprobacion":"click-en-la-sesion"`), y el tope de 1.200 caracteres es el mismo.
+
+**La puerta anota al empezar y al terminar, y avisa si una quedó sin su final.** Antes de correr la sentencia, un cambio
+de Azure o el borrado de un grupo, anota en `production.log` que empieza (`"accion":"start"`, con su ejecución en
+`"run"`); al terminar, el renglón de siempre lleva la misma ejecución y el click. Si no puede anotar el principio, no
+corre nada y lo dice. Si una operación se cortó en el medio (la puerta murió, la cortó el tope de la consola o la máquina
+se durmió), queda el principio sin su final: pudo haber corrido. Lo mismo cuando la puerta termina diciendo «no sé si
+quedó»: con un error, el final cierra la ejecución sólo si es un «no» claro (un error de la base con su número y su
+nivel, un rechazo al conectar a la base, o un rechazo de Azure que no aplica nada, como falta de permiso o un candado); un tope, una señal, la red o un texto que no reconoce la dejan abierta. El cuadro siguiente para la misma sentencia en el mismo
+servidor, de cualquier sesión, lo dice en un renglón aparte: cuándo empezó y si fue otra sesión. **Avisa y no frena**:
+comprobalo en la base (o en Azure) antes de aprobar otra vez, y decidí vos.
 
 **Desde tu terminal, sin sesión: una sola ventana, la de la puerta.** Es un cuadro del sistema titulado «Producción: ¿lo aprobás?», con
 quién pide, el servidor y la sentencia, y «Rechazar» marcado por defecto. Recién con «Aprobar» la puerta lee la clave y
