@@ -176,17 +176,42 @@ function actualizacionViva(prod, now = Date.now(), uptimeS = require('os').uptim
  */
 // El último registro del gancho que lanza la actualización (guard-auto-update.js): `{ salida, primera }` si terminó con
 // un `exit=N` distinto de 0, o null (sin registro, en curso o bien).
-function ultimoArranqueFallido(logDir) {
+// `desde`: la última instalación. Un registro anterior es de un intento que una instalación posterior ya resolvió: no
+// cuenta. La bajada de una versión nueva NO es piso: el aviso corre antes que el gancho, y un sudo roto de siempre
+// quedaría callado cada vez que llega una versión entre dos sesiones. Un nombre sin fecha legible cuenta, del lado de
+// avisar.
+function ultimoArranqueFallido(logDir, desde) {
   let dir = logDir;
   if (!dir) { try { dir = require('./guard-auto-update.js').logDirDe(require('os').homedir()); } catch { return null; } }
   let nombres;
   try { nombres = fs.readdirSync(dir).filter((f) => f.endsWith('.log')).sort(); } catch { return null; }
   if (!nombres.length) return null;
+  const nombre = nombres[nombres.length - 1];
+  const f = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.log$/.exec(nombre);
+  const t = f ? Date.parse(`${f[1]}T${f[2]}:${f[3]}:${f[4]}.${f[5]}Z`) : NaN;
+  if (Number.isFinite(desde) && Number.isFinite(t) && t < desde) return null;
   let lineas;
-  try { lineas = fs.readFileSync(path.join(dir, nombres[nombres.length - 1]), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); } catch { return null; }
+  try { lineas = fs.readFileSync(path.join(dir, nombre), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); } catch { return null; }
   const m = /^exit=(\d+)$/.exec(lineas[lineas.length - 1] || '');
   if (!m || m[1] === '0') return null;
-  return { salida: Number(m[1]), primera: lineas.find((l) => !/^exit=/.test(l)) || 'sin mensaje' };
+  // el motivo está en el renglón ⛔; el primero suele ser el «espero» del candado
+  const motivo = lineas.find((l) => l.startsWith('⛔')) || lineas.find((l) => !/^exit=/.test(l)) || 'sin mensaje';
+  // texto de un archivo de la cuenta: sin caracteres de control y acotado a 300 caracteres enteros (no parte un emoji)
+  // eslint-disable-next-line no-control-regex
+  return { salida: Number(m[1]), primera: Array.from(motivo.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')).slice(0, 300).join('') };
+}
+
+// La última instalación, en ms: el renglón con `to_version` de update-log.jsonl o la fecha de installed-release.json (la
+// instalación con contraseña no deja renglón), la más nueva que no sea futura; NaN si no hay ninguna.
+function ultimaInstalacion(prod, now) {
+  const fechas = [];
+  const r = leerRegistro(path.join(prod, 'update-log.jsonl'));
+  for (let i = (r.renglones || []).length - 1; i >= 0; i--) {
+    if (r.renglones[i].to_version) { fechas.push(Date.parse(r.renglones[i].at)); break; }
+  }
+  try { fechas.push(fs.statSync(path.join(prod, 'installed-release.json')).mtimeMs); } catch { /* sin constancia */ }
+  const validas = fechas.filter((t) => Number.isFinite(t) && t <= now);
+  return validas.length ? Math.max(...validas) : NaN;
 }
 
 function atraso({ prod, arnes, now = Date.now(), logDir, uptimeS, env }) {
@@ -205,10 +230,10 @@ function atraso({ prod, arnes, now = Date.now(), logDir, uptimeS, env }) {
   // no es sudo pidiendo la contraseña
   if (u.tipo === 'espera') return { caso: 'espera', pideContrasena: false, texto: u.texto };
   // la actualización sola ni arrancó: sudo pidió la contraseña o no tiene la regla; el instalador no llegó a anotar nada
-  const sinArrancar = ultimoArranqueFallido(logDir);
-  if (sinArrancar) return { caso: 'no-arranco', pideContrasena: true, texto: `la actualización sola no arrancó (sudo salió ${sinArrancar.salida}: ${sinArrancar.primera}): ponelo al día con tu contraseña, en tu terminal (fuera del asistente): \`${comando}\`` };
   let bajada = NaN;
   try { bajada = Date.parse(JSON.parse(fs.readFileSync(path.join(arnes, '.tycon-release.json'), 'utf8')).downloaded_at); } catch { /* sin fecha */ }
+  const sinArrancar = ultimoArranqueFallido(logDir, ultimaInstalacion(prod, now));
+  if (sinArrancar) return { caso: 'no-arranco', pideContrasena: true, texto: `la actualización sola no arrancó (sudo salió ${sinArrancar.salida}: ${sinArrancar.primera}): ponelo al día con tu contraseña, en tu terminal (fuera del asistente): \`${comando}\`` };
   if (Number.isFinite(bajada) && now - bajada < DIA_MS) return { caso: 'actualizando', pideContrasena: false, texto: 'se actualiza solo al abrir una sesión: la versión nueva llegó hace menos de 24 h' };
   return { caso: 'trabado', pideContrasena: true, texto: `la actualización sola está trabada (pasaron más de 24 h sin que se instalara): ponelo al día con tu contraseña, en tu terminal (fuera del asistente): \`${comando}\`` };
 }

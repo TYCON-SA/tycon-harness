@@ -414,3 +414,57 @@ test('T36 FallaPasajera_SinVersionAntesDeLaBajada: una falla sin versión de ant
   assert.strictEqual(GA.primeraFalla([vieja, nueva], nueva, T0 - 60 * MIN), T0);
   assert.strictEqual(GA.primeraFalla([vieja, nueva], nueva, NaN), T0 - 300 * MIN);
 });
+
+test('T37 AvisoProduccion_ArranqueFallidoViejo_NoCuenta: un registro del gancho anterior a la última instalación no pide la contraseña; uno posterior sí, con el motivo del renglón ⛔, aunque haya bajado una versión nueva', () => {
+  const logName = (t) => new Date(t).toISOString().replace(/[:.]/g, '-') + '.log';
+  const failedLog = (l, t, text = 'el arnés se está actualizando con otra sesión: espero\n⛔ sudo: a password is required\nexit=1\n') => {
+    fs.mkdirSync(l.opts.logDir, { recursive: true });
+    fs.writeFileSync(path.join(l.opts.logDir, logName(t)), text);
+  };
+  const installedAt = (l, t) => fs.utimesSync(path.join(l.prod, 'installed-release.json'), new Date(t), new Date(t));
+  const ask = (l) => NOTICE.atraso({ prod: l.prod, arnes: l.arnes, now: T0 + 5 * MIN, logDir: l.opts.logDir, env: {} });
+  const installed = { status: 'ok', to_version: 'v-aaa', at: new Date(T0 - 120 * MIN).toISOString() };
+  // resuelto por la instalación anotada: el intento de 8 h antes quedó atrás
+  const old = lab({ log: [installed], downloadedAt: new Date(T0).toISOString() });
+  installedAt(old, T0 - 120 * MIN);
+  failedLog(old, T0 - 480 * MIN);
+  const quiet = ask(old);
+  assert.notStrictEqual(quiet.caso, 'no-arranco', quiet.texto);
+  assert.strictEqual(quiet.pideContrasena, false, quiet.texto);
+  // resuelto por una instalación con contraseña, que no deja renglón: cuenta la fecha de su constancia
+  const byPassword = lab({ downloadedAt: new Date(T0).toISOString() });
+  installedAt(byPassword, T0 - 60 * MIN);
+  failedLog(byPassword, T0 - 180 * MIN);
+  assert.notStrictEqual(ask(byPassword).caso, 'no-arranco');
+  // sudo roto de siempre y una versión que bajó después del intento: la bajada no lo calla
+  const chronic = lab({ downloadedAt: new Date(T0 - 120 * MIN).toISOString() });
+  installedAt(chronic, T0 - 30 * 60 * MIN);
+  failedLog(chronic, T0 - 20 * 60 * MIN);
+  const loud = ask(chronic);
+  assert.strictEqual(loud.caso, 'no-arranco', loud.texto);
+  assert.strictEqual(loud.pideContrasena, true);
+  // de ahora, sin resolver: avisa, con el motivo y no con el «espero»
+  failedLog(old, T0 + 2 * MIN);
+  const now = ask(old);
+  assert.strictEqual(now.caso, 'no-arranco', now.texto);
+  assert.match(now.texto, /⛔ sudo: a password is required/);
+  assert.doesNotMatch(now.texto, /espero/);
+  // una instalación con fecha futura (reloj adelantado) no es piso: avisa
+  const future = lab({ log: [{ ...installed, at: new Date(T0 + 30 * 24 * 60 * MIN).toISOString() }] });
+  installedAt(future, T0 + 30 * 24 * 60 * MIN);
+  failedLog(future, T0 - 10 * MIN);
+  assert.strictEqual(ask(future).caso, 'no-arranco');
+  // un nombre sin fecha legible cuenta; el texto sale sin caracteres de control y acotado
+  const odd = lab();
+  installedAt(odd, T0 - 60 * MIN);
+  fs.mkdirSync(odd.opts.logDir, { recursive: true });
+  fs.writeFileSync(path.join(odd.opts.logDir, 'zz-sin-fecha.log'), '⛔ sudo:\u001b[31m roto' + 'x'.repeat(500) + '\nexit=1\n');
+  const shown = ask(odd);
+  assert.strictEqual(shown.caso, 'no-arranco');
+  assert.doesNotMatch(shown.texto, /\u001b/);
+  assert.ok(!shown.texto.includes('x'.repeat(301)), 'el motivo no se acota');
+  // el corte no parte un carácter de dos mitades (quedaría un sustituto suelto)
+  fs.writeFileSync(path.join(odd.opts.logDir, 'zz-sin-fecha.log'), '⛔' + '😀'.repeat(400) + '\nexit=1\n');
+  const emoji = ask(odd).texto;
+  assert.doesNotMatch(emoji, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, 'quedó media letra al cortar');
+});
