@@ -15,6 +15,19 @@
         "ahora": "marker complete-step 4: el flag atddBypass sin firma no satisface el gate",
         "historia": "8.283",
         "motivo": "saltear pruebas primero pide la firma del dueño: el flag solo ya no satisface el gate; con la firma lo prueba atdd-skip.test.js (T4)"
+      },
+      {
+        "antes": "review → done con TYCON_REVIEW_A_DONE=block: BLOQUEA como una transición crítica (y el valor de antes de la story 8.9 sigue valiendo)",
+        "ahora": "review → done con TYCON_REVIEW_A_DONE=block: BLOQUEA como una transición crítica",
+        "historia": "épica 11, pedido 4",
+        "motivo": "el caso afirma lo mismo con el valor de hoy; el valor anterior de la variable ya no se lee"
+      }
+    ],
+    "casos_retirados": [
+      {
+        "caso": "el valor de antes en las dos llaves del portón frena Y se anota el uso; `block` no anota nada",
+        "historia": "épica 11, pedido 4",
+        "motivo": "probaba que el valor anterior de las dos variables siguiera frenando y que su uso quedara anotado, y ya no se lee. Que con `block` frenan lo siguen probando «review → done con TYCON_REVIEW_A_DONE=block» y «un registro de revisores que no cuadra: con TYCON_ROSTER_NAMES=block bloquea»"
       }
     ],
     "partida_en": [

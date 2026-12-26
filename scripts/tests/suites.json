@@ -316,6 +316,12 @@
       "requiere": []
     },
     {
+      "__nota": "una opción que un guion de scripts/ci o del conector de Azure DevOps no conoce sale 2 y se nombra (ya no hay traductor de las opciones de antes); las llaves del portón frenan sólo con block. Casas y carpetas de prueba vacías; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-unknown-options.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.197: el detector de consultas y temporizadores vivos en las pruebas de formularios (scripts/ci/test-setup/). Corre jest de verdad sobre formularios de juguete; jest se instala una vez en una carpeta de caché, y sin red cada prueba sale NO MEDIDO. Las de la plantilla leen el paquete bizuit por TYCON_PACKS_DIR.",
       "raiz": "arnes",
       "ruta": "tests/live-handles.test.js",
@@ -759,12 +765,6 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adversarial-result.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "cada nombre nuevo de la tabla propia de nombres viejos está en el texto de su guion: si no, el instalador no apila la capa del equipo (renamesProblems de team.js).",
-      "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/legacy-names-where-text.test.js",
       "requiere": []
     },
     {
@@ -4555,61 +4555,6 @@
       ]
     },
     {
-      "__nota": "story 8.9 (tanda C0): antes de la C1, la estructura destino — cada carpeta y cada ejecutable que cambia de carpeta tiene su entrada en el mapa con sus llamadores medidos (la lista sale de la tabla de la story y de git ls-files); «mudada» = el nuevo existe y el viejo ya no es el de verdad (isMoved), un error de disco que no sea «no existe» frena, y --stale-mentions y el exportador no tocan lo todavía no movido. La parte que lee el mapa y la story se saltea en la copia pública; --check-map mira agent-skills (por eso lo requiere).",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-c0.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
-      "__nota": "story 8.9 (tanda C1): lo que llaman la máquina y el otro repo, renombrado — un freno renombrado anota en frenos.jsonl con el mismo id, por el nombre nuevo y por el viejo (AC 32); legacy-names.js --migrate-bench migra las claves del banco y de las suites de lo ya mudado y nada más, y pr-verdict.js pasa las dos fotos por el mapa: un rojo viejo con la clave nueva sale como viejo (AC 33). La parte que lee el árbol real se saltea en la copia pública.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-c1.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "story 8.9 (tanda C2): lo que llaman los productos y las guías, renombrado — el artefacto arnes-ci (sólo scripts/ci) trae cada reemplazo y el nombre viejo corre el nuevo con los mismos argumentos y su código (T39a/b); las plantillas de pipeline de un producto nuevo no nombran ningún guion viejo (T39c); ninguna guía nombra un ejecutable viejo de la tanda (T39d, mira agent-skills); los pasos de un pipeline de producto real dan lo mismo contra el árbol renombrado (T39e = T32: trae el commit de antes de origin en un clon superficial, por eso requiere ado); la foto de un pipeline de producto no frena la copia (T39f) y el freno de castellano sigue a un archivo mudado en la foto de antes (T39g). Lo que lee el mapa se saltea en la copia pública.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-c2.test.js",
-      "requiere": [
-        "agent-skills",
-        "ado"
-      ]
-    },
-    {
-      "__nota": "story 8.9 (tanda C3): los internos y las pruebas, renombrados — los 30 de la tanda mudados, sin reemplazo salvo el que una guía manda a correr a mano (T41); --check-map pasa y no queda ningún ejecutable interno en castellano salvo el aviso del freno de producción y el mapa del arnés, que esperan a otra tanda (T41b, mira agent-skills); el reporte de suites une la foto anterior con la de hoy por el mapa y sólo anota como desaparecida una suite que no corrió (T42). Lo que lee el mapa se saltea en la copia pública.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-c3.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
-      "__nota": "story 8.9 (tanda C4): las cuatro carpetas a su destino — mudadas, con reemplazo para los ejecutables que se nombran de afuera y los cinco .json en castellano renombrados en la misma mudanza (T43); ninguna ruta vieja fuera de la historia y los valores clasificados intactos; el pre-commit de agent-skills corre el freno de verdad con un arnés al día y atrasado; el exportador sin exclusiones sin archivo y los pipelines de Azure con rutas que existen (T44). Lo que lee el mapa se saltea en la copia pública.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-c4.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
-      "__nota": "story 8.9 (tanda D1): configuración en inglés — los ocho .json que lee sólo su repo, mudados una vez con su entrada en el mapa, y el presupuesto de los bloques leído por los dos nombres con sus claves viejas; dos distintos salen 2 (T45); cada clave como dice la clasificación commiteada, los ids con historia intactos, schemaFiles completo, el termómetro sin claves en castellano y readKeysDeep (T46); el paquete Bizuit sin nombres en castellano en el exportador real (T48). Lo que lee el mapa se saltea en la copia pública.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-d1.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
-      "__nota": "story 8.9 (tanda D2): el estado de la máquina en inglés — cada estado de la lista con su entrada state-file; la primera escritura se lleva el viejo (un archivo, o una carpeta entera aunque cuatro procesos la migren a la vez) y lo deja intacto, la segunda no vuelve a copiar; --prepare-state para lo que abre bash; y una corrida de verdad de cada escritor en una HOME de juguete (nunca la real ni launchctl), los cuatro registros del arranque con el bloque del instalador (T47). Lo que lee el mapa se saltea en la copia pública.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-d2.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
       "__nota": "story 8.5 (tanda A): el manifiesto de las skills de terceros y su control sin red, sobre repos de juguete con manifiestos sintéticos; T6 corre el pre-commit de agent-skills (por eso requiere agent-skills).",
       "raiz": "arnes",
       "ruta": "tests/third-party-skills.test.js",
@@ -6841,25 +6786,13 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.9 (tanda F): las carpetas internas a su destino — el buzón de dependencias y el del vigilante a inbox/, la mini-clase a onboarding/ y los dos .json del nocturno de dependencias junto a sus guiones. Cambian las rutas y no los valores: cada aparición como dice la clasificación de la tanda, con las rutas armadas por pedazos listadas una por una (T59); los yml nocturnos parsean y nombran rutas que existen, y cada guion con sus valores por defecto encuentra las fichas y repos.json en la carpeta nueva (T60); y el aviso de dependencias cuenta los pendientes con las fichas en la carpeta nueva o todavía en la vieja (T61). Lo que lee el mapa se saltea en la copia pública.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-names-f.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "story 8.15 (tanda A): los archivos de deuda de los productos con su nombre nuevo —se leen con el nuevo o con el de antes, desde el arnés y desde el artefacto arnes-ci, y con los dos distintos cada lector dice «no puedo»— y el reporte de lo que un repo de producto nombra con nombre viejo (T2, T3, T6). Repos y mapas de laboratorio.",
       "raiz": "arnes",
       "ruta": "tests/legacy-retire.test.js",
       "requiere": []
     },
     {
-      "__nota": "story 8.15 (tanda A): el chequeo que dice qué nombres viejos se pueden retirar el 17/11 — el estado de cada entrada, las máquinas que no reportaron aparte, una consulta que falla nunca es «sin usos», la fecha propia de una entrada (T4, T5, T21). Buzón, máquinas, lista de productos y az de laboratorio.",
-      "raiz": "arnes",
-      "ruta": "tests/legacy-retire-check.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "Lo que baja del buzón y se descomprime (el hilo de una conversación en reviewers-cost.js y run-change.js, los usos de nombres viejos en legacy-retire-check.js) tiene tope de salida: un .gz chico que se abre a GB no deja sin memoria al proceso.",
+      "__nota": "Lo que baja del buzón y se descomprime (el hilo de una conversación en reviewers-cost.js y run-change.js) tiene tope de salida: un .gz chico que se abre a GB no deja sin memoria al proceso.",
       "raiz": "arnes",
       "ruta": "tests/decompress-limits.test.js",
       "requiere": []

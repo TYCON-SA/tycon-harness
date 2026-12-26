@@ -238,8 +238,6 @@ function verificar(skillPath) {
 
 // ── CLI ─────────────────────────────────────────────────────────────────────────────────────
 if (require.main === module) {
-  // Las opciones viejas siguen andando hasta el retiro
-  require('../lib/legacy-names.js').aliasArgv('skills/tycon-pipeline/scripts/tests/test-skill-contract.js');
   const args = process.argv.slice(2);
   try {
     if (args.includes('--generate')) { generar(); process.exit(0); }

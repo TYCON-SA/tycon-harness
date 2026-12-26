@@ -641,7 +641,7 @@ dos son «sin credencial o no vale», nunca «sin red»; 403 es «sin permiso de
 proyecto. El valor del PAT no aparece en ninguna salida ni registro.
 
 **Qué trae la capa (lista cerrada).** Tres rutas exactas —el perfil, `team-profile.json` _(del repo del equipo; no está en esta copia)_ (o `perfil-equipo.json`, su nombre de antes, que sigue valiendo: con los dos, gana el nuevo y el de antes no se apila), `scripts/metrics/corridas-buzon.json` _(del repo del equipo; no está en esta copia)_ y
-el mapa de renombres `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ (hasta su retiro, 2026-11-17)— y
+el mapa de renombres `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ (hasta que se borre la biblioteca que lo lee)— y
 revisores y skills del equipo por patrón: `packs/<paquete>/pack.json`, `agents/<nombre>.md` y los `.md`
 de una skill bajo `skills/` (su carpeta, con `SKILL.md`, a una, dos o tres carpetas de `skills/`: `skills/<s>`,
 `skills/<grupo>/<s>`, `skills/projects/<cliente>/<s>`). Y el texto del alta del equipo, `onboarding/<nombre>.md`: sólo
@@ -658,8 +658,8 @@ con el cargador de la versión que va a quedar (`packs.js validateTree`, sobre s
 si no vale, pasa lo mismo que con un perfil que no vale, y en `update` la versión queda anotada `team-invalid` para no
 volver a bajarla en cada arranque. La lista que leen las personas: `scripts/tests/fixtures/team-layer-paths.json`.
 
-**El mapa de renombres.** Sin él, una máquina instalada no entiende los nombres viejos de variables,
-opciones, subcomandos y archivos de estado. Se valida contra la versión que va a quedar con el lector de ESA versión
+**El mapa de renombres.** Con él, el instalador reescribe las rutas viejas que quedaron en la configuración de la máquina
+(sin él, no las toca). Se valida contra la versión que va a quedar con el lector de ESA versión
 (`scripts/lib/legacy-names.js`): la forma del mapa (`entries`, `retire_after` como fecha o `null`), la de cada entrada
 (un `kind` que el lector conoce, `old` y `new` distintos, rutas que pasan su regla, sin un tramo `.git` y, si son
 de la HOME, bajo `~/.claude/`; nombres con la forma de su tipo; `where` y `repo` sanos) y el nombre nuevo presente en lo que

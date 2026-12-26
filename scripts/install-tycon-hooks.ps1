@@ -44,14 +44,12 @@
 # Las skills de esa máquina llegan por la versión bajada y harness.js las enlaza en la carpeta de Codex. Cada parte
 # saltada lleva la guarda `CLAUDE_OFF`. (Las suites rápidas del .sh corren acá también: el bloque está más abajo.)
 
-# -Enlace es el nombre viejo de -Link (en castellano): sigue andando por el alias de PowerShell hasta el
-# retiro, y su uso se anota (más abajo, con la biblioteca ya cargada).
 # Sin parámetros por posición: con `& script --report-json x` desde PowerShell, la opción caería callada en
 # -Link; así falla con su nombre. `pwsh -File script --report-json x` (como lo lanza harness.js) la toma por el alias.
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [switch]$Check,
-    [Alias('Enlace')][string]$Link,
+    [string]$Link,
     [Alias('report-json')][string]$ReportJson,
     [Alias('plan-json')][string]$PlanJson
 )
@@ -519,21 +517,7 @@ Invoke-RepoLinks 'agent-skills'
 # ── ¿El arnés está donde el arnés cree que está? (mira el enlace) ────
 # Aviso por stdout si el clon que corre este instalador no es el que apunta el enlace (o el enlace
 # falta, está colgado o es una carpeta). Nunca frena; sin node, silencio. Detalle: scripts/lib/canonical-path.js.
-# Los nombres viejos de las variables: un interruptor renombrado se lee con Get-LegacyEnv, así el nombre
-# en castellano sigue apagando hasta su retiro. Sin la biblioteca, sólo el nombre nuevo.
-$legacyNamesPs1 = Join-Path (Join-Path $PSScriptRoot 'lib') 'legacy-names.ps1'
-$legacyLoaded = $false
-if (Test-Path $legacyNamesPs1) {
-    # con try/catch: una biblioteca que tira al cargarse mataría el instalador con el candado tomado
-    try {
-        . $legacyNamesPs1
-        $legacyLoaded = $true
-        # el uso del nombre viejo -Enlace (el alias de -Link) se anota como el de cualquier nombre viejo
-        if ($Link -and "$($MyInvocation.Line)" -match '(?i)(^|\s)-Enlace(\s|:|$)') { Write-LegacyUse 'option' 'enlace' 'link' 'scripts/install-tycon-hooks.ps1' }
-    } catch { Write-Host "⚠ tycon: no pude cargar scripts/lib/legacy-names.ps1 ($(Get-ErrText $_)) — sigo leyendo sólo los nombres nuevos de las variables" }
-}
-if (-not $legacyLoaded -or -not (Get-Command Get-LegacyEnv -ErrorAction SilentlyContinue)) { function Get-LegacyEnv([string]$Name, [string]$Where) { return [Environment]::GetEnvironmentVariable($Name) } }
-if (-not $ClaudeOff -and (Get-LegacyEnv 'TYCON_NO_CANONICAL_PATH' -Where 'scripts/install-tycon-hooks.ps1') -ne '1') {
+if (-not $ClaudeOff -and $env:TYCON_NO_CANONICAL_PATH -ne '1') {
     if (Test-Path $rutaCanonica) {
         # lo corrió la tanda de lectura: su salida estándar acá, como la llamada suelta con `2>$null`
         if ($ReadBatch -and $ReadBatch['notice']) { Write-NodeChunks @($ReadBatch['notice'].Chunks | Where-Object { $_ -and $_.Substring(0, 1) -eq 'o' }) }
@@ -1321,9 +1305,9 @@ $upJs = Join-Path (Join-Path $PSScriptRoot 'metrics') 'upload-runs.js'
 $cfJs = Join-Path (Join-Path $PSScriptRoot 'metrics') 'collect-findings.js'
 $enOrdenJs = Join-Path (Join-Path $PSScriptRoot 'lib') 'run-in-order.js'
 $tandaPuede = $StateDir -and -not $Check -and "$env:TF_BUILD" -notmatch '^(?i)true$'
-$subir = $tandaPuede -and (Integ-Prendida 'mailbox') -and (Get-LegacyEnv 'TYCON_NO_UPLOAD_RUNS' -Where 'scripts/install-tycon-hooks.ps1') -ne '1' -and (Test-Path $upJs)
+$subir = $tandaPuede -and (Integ-Prendida 'mailbox') -and $env:TYCON_NO_UPLOAD_RUNS -ne '1' -and (Test-Path $upJs)
 # la recolección necesita el lanzador en orden (sin él, en una copia parcial, la subida sale sola, como antes)
-$recolectar = $tandaPuede -and $ProfileFull -and (Get-LegacyEnv 'TYCON_NO_COLLECT_FINDINGS' -Where 'scripts/install-tycon-hooks.ps1') -ne '1' -and (Test-Path $cfJs) -and (Test-Path $enOrdenJs)
+$recolectar = $tandaPuede -and $ProfileFull -and $env:TYCON_NO_COLLECT_FINDINGS -ne '1' -and (Test-Path $cfJs) -and (Test-Path $enOrdenJs)
 if ($subir -or $recolectar) {
     $upLog = Join-Path $StateDir 'upload-runs.log'
     $cfLog = Join-Path $StateDir 'collect-findings.log'

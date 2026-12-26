@@ -10,8 +10,7 @@
  *   · en la copia, lo que no se puede medir se DICE (un caso salteado con su motivo, o «NO MEDIDO: …» en el diagnóstico):
  *     nunca se cuenta como verde en silencio ni se borra el caso.
  *
- * La señal: no existe `packs/clients/pack.json`. Que ese paquete no se borre por error en el repo del equipo lo cuida
- * `legacy-names-options.test.js`, que corre sólo adentro.
+ * La señal: no existe `packs/clients/pack.json`.
  *
  * Los revisores de un paquete no se escriben acá por su nombre: se leen de los manifiestos
  * instalados (`packReviewers`), y en la copia se reconoce al que no viaja porque le falta su definición

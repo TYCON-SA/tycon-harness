@@ -32,16 +32,16 @@ const siteLink = () => require(path.join(ROOT, 'scripts', 'tools', 'office', 'si
 const officeEvent = () => require(path.join(ROOT, 'scripts', 'lib', 'office-event.js'));
 const office = () => require(OFFICE);
 
-const started = new Set();
+const { ownProcesses, stopOffice } = require('./lib/dead-process.js');
+const started = ownProcesses();
 const dirs = new Set();
 const closers = new Set();
 const toys = new Set();
 test.after(async () => {
   // el servidor que el gancho lanza sin esperarlo escribe su candado después de que la prueba lo leyó: se lee de nuevo
   // acá, y se espera a que muera antes de borrar su casa. Sin esto seguía vivo y volvía a crear la casa (T-1840)
-  for (const m of toys) { const lock = readLock(m); if (lock && lock.pid) started.add(lock.pid); }
-  for (const pid of started) { try { process.kill(pid, 'SIGKILL'); } catch { /* ya salió */ } }
-  for (const pid of started) await until(() => !alive(pid), 3000);
+  for (const m of toys) started.office(readLock(m));
+  await started.stop();
   for (const close of closers) await close();
   for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
 });
@@ -136,20 +136,18 @@ function run(file, args, env) {
 async function hook(m, more) {
   applySite(m);
   const r = await run(HOOK(), [], envOf(m, more));
-  const lock = readLock(m);
-  if (lock && lock.pid) started.add(lock.pid);
+  started.office(readLock(m));
   return r;
 }
 async function openLocal(m, more) {
   applySite(m);
   const r = await run(OFFICE_RUN(), ['--open'], envOf(m, more));
-  const lock = readLock(m);
-  if (lock && lock.pid) started.add(lock.pid);
+  started.office(readLock(m));
   return r;
 }
 async function stopServer(m) {
   const lock = readLock(m);
-  if (lock && lock.pid) { try { process.kill(lock.pid, 'SIGTERM'); } catch { /* ya salió */ } await until(() => !alive(lock.pid)); }
+  if (lock && lock.pid) await stopOffice(lock, { signal: 'SIGTERM', waitMs: 4000 });
   // Windows no tiene SIGTERM: el proceso muere en el acto, sin su limpieza, y su candado queda (el arranque siguiente lo
   // toma como abandonado). Se saca acá, sólo si es el del proceso que se cortó. En Mac y Linux lo saca el proceso.
   if (process.platform === 'win32' && lock && !alive(lock.pid) && (readLock(m) || {}).pid === lock.pid) fs.rmSync(lockOf(m), { force: true });
@@ -165,7 +163,7 @@ const server = http.createServer((req, res) => { setTimeout(() => reply(res), Ma
 server.listen(0, '127.0.0.1', () => console.log(server.address().port));`;
 async function busyOffice(m, busyMs, answerPid = 0) {
   const child = spawn(process.execPath, ['-e', BUSY_OFFICE, String(busyMs), String(answerPid)], { stdio: ['ignore', 'pipe', 'ignore'] });
-  started.add(child.pid);
+  started.child(child);
   const port = await new Promise((resolve) => { child.stdout.once('data', (d) => resolve(Number(String(d).trim()))); });
   fs.mkdirSync(path.dirname(lockOf(m)), { recursive: true, mode: 0o700 });
   const lockText = JSON.stringify({ pid: child.pid, port, token: 'ocupada', startedAt: '2026-06-01T12:00:00.000Z' });
@@ -177,7 +175,7 @@ function runServer(m, more, ms = 8000) {
   applySite(m);
   return new Promise((resolve) => {
     const c = spawn(process.execPath, [inTree('scripts', 'tools', 'office', 'server.js')], { env: envOf(m, more), stdio: ['ignore', 'ignore', 'pipe'] });
-    started.add(c.pid);
+    started.child(c);
     let stderr = '';
     c.stderr.on('data', (d) => { stderr += d; });
     const limit = setTimeout(() => c.kill('SIGKILL'), ms);
@@ -882,7 +880,7 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   const a = withSite(toy(), site.url);
   assert.strictEqual((await hook(a)).status, 0);
   assert.ok(await until(() => readLock(a)), 'lanzó el proceso sin esperarlo');
-  started.add(readLock(a).pid);
+  started.office(readLock(a));
   assert.strictEqual((await hook(a)).status, 0);
   assert.strictEqual(startsOf(a).length, 1, 'el segundo reusa');
   assert.ok(await until(() => site.fotos.length >= 1), 'y la foto llega sola, sin ninguna página');
@@ -892,7 +890,7 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   const two = withSite(toy(), site.url);
   await Promise.all([hook(two), hook(two)]);
   assert.ok(await until(() => readLock(two)));
-  started.add(readLock(two).pid);
+  started.office(readLock(two));
   await sleep(300);
   assert.strictEqual(startsOf(two).length, 1, 'un solo proceso');
   await stopServer(two);
@@ -907,13 +905,12 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
 
   // sigue vivo con una sesión viva, sin páginas, más allá del plazo; muerta la sesión, se apaga
   const helper = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
-  started.add(helper.pid);
+  started.child(helper);
   const b = withSite(toy({ pid: helper.pid }), site.url);
   const fast = { TYCON_WAIT_TIMES: 'office.idle_ms=500,office.session_check_ms=100' };
   assert.strictEqual((await hook(b, fast)).status, 0);
   assert.ok(await until(() => readLock(b)));
-  const pid = readLock(b).pid;
-  started.add(pid);
+  const { pid } = started.office(readLock(b));
   await sleep(1500);
   assert.ok(alive(pid), 'con una sesión viva sigue');
   helper.kill('SIGKILL');
@@ -924,8 +921,7 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   const c = withSite(toy(), site.url);
   assert.strictEqual((await hook(c, { TYCON_WAIT_TIMES: 'office.max_ms=900' })).status, 0);
   assert.ok(await until(() => readLock(c)));
-  const capped = readLock(c).pid;
-  started.add(capped);
+  const capped = started.office(readLock(c)).pid;
   assert.ok(await until(() => !alive(capped), 5000), 'el tope lo cierra');
 
   // sin site.url el gancho no lanza nada, y el proceso se porta como siempre: sin páginas se va, con sesiones o sin ellas
@@ -1477,12 +1473,13 @@ test('Regresion_ProcesoCongelado_SigueUnoSolo: de punta a punta, con el proceso 
   const m = withSite(toy(), site.url);
   assert.strictEqual((await hook(m)).status, 0);
   assert.ok(await until(() => readLock(m) && site.fotos.length >= 1), 'el proceso está conectado');
-  const { pid } = readLock(m);
-  started.add(pid);
+  const { pid } = started.office(readLock(m));
   process.kill(pid, 'SIGSTOP');
-  assert.strictEqual((await hook(m)).status, 0);
-  await sleep(1000);
-  process.kill(pid, 'SIGCONT');
+  // despierta aunque el gancho falle: congelada no contesta, y el cierre de la prueba la dejaría viva
+  try {
+    assert.strictEqual((await hook(m)).status, 0);
+    await sleep(1000);
+  } finally { process.kill(pid, 'SIGCONT'); }
   assert.ok(await until(() => !fs.existsSync(startingOf(m)), 8000), 'nadie quedó esperando');
   assert.deepStrictEqual(startsOf(m), [String(pid)], 'un solo proceso arrancó');
   assert.strictEqual(readLock(m).pid, pid, 'y el candado sigue siendo suyo');
@@ -1519,7 +1516,7 @@ test('Regresion_OpenLive_ConLaOficinaOcupada_UsaLaQueEsta: /office no arranca ot
 
 test('Regresion_PidVivoQueNoEsLaOficina_NoFrenaElArranque: pid reusado, sin puerto, con otra respuesta o mudo pasado el plazo', async () => {
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  started.add(other.pid);
+  started.child(other);
   const closed = toy();
   fs.mkdirSync(path.dirname(lockOf(closed)), { recursive: true, mode: 0o700 });
   fs.writeFileSync(lockOf(closed), JSON.stringify({ pid: other.pid, port: await freePort(), token: 'ajeno', startedAt: '2026-06-01T12:00:00.000Z' }));
@@ -1545,7 +1542,7 @@ test('Regresion_PidVivoQueNoEsLaOficina_NoFrenaElArranque: pid reusado, sin puer
 
 test('Regresion_ProcesoQuePerdioElCandado_SeVa: si otro escribió su candado encima, sigue uno solo', async () => {
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  started.add(other.pid);
+  started.child(other);
   const m = toy();
   assert.strictEqual((await openLocal(m)).status, 0);
   const lock = readLock(m);
@@ -1559,7 +1556,7 @@ test('Regresion_ProcesoQuePerdioElCandado_SeVa: si otro escribió su candado enc
 test('Regresion_ProcesoQuePerdioElCandado_SeVaAunqueCorteElAviso: el aviso a un proceso que ya se fue cuenta como ido; otro error no', async () => {
   // la carrera de la cola, sin azar: el primer aviso dispara la foto que lo apaga, y el segundo llega a un proceso ido
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  started.add(other.pid);
+  started.child(other);
   const m = toy();
   assert.strictEqual((await openLocal(m)).status, 0);
   const lock = readLock(m);
@@ -1626,7 +1623,7 @@ test('Regresion_ClaveIlegible_ElGanchoLanzaElProcesoIgual: con una clave que no 
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout, '');
   assert.ok(await until(() => readLock(m)), 'lanzó el proceso');
-  started.add(readLock(m).pid);
+  started.office(readLock(m));
   assert.strictEqual(siteLink().readLinkState(m.sdir), 'aprobada', 'el estado sigue como estaba');
   assert.match(logOf(m), /site-key\.json/);
   await stopServer(m);
@@ -2013,8 +2010,7 @@ async function linkFlow(site, siteUrl, m, stepMs) {
   } finally {
     await refreshesExited();
     await until(() => readLock(m), LINK_STEP_MS);
-    const lock = readLock(m);
-    if (lock && lock.pid) started.add(lock.pid);
+    started.office(readLock(m));
     await stopServer(m);
   }
 }
@@ -2100,7 +2096,7 @@ test('T46 ProcesoVivo_ReleeSiteUrl: el proceso vivo se enlaza, cambia de sitio o
   // arranca sin dirección: sólo la oficina local, que se cierra sin la página abierta
   assert.strictEqual((await openLocal(m, { TYCON_WAIT_TIMES: 'office.idle_ms=60000' })).status, 0);
   const lock = readLock(m);
-  started.add(lock.pid);
+  started.office(lock);
   assert.deepStrictEqual((await countersOf(lock)).linked, { site: '', idleMs: 2 * 60 * 1000, capMs: 8 * 3600 * 1000 });
   // aparece la dirección: el aviso de la capa nueva lo enlaza, con la foto entera y la vida de las sesiones
   m.url = one.url; applySite(m);
@@ -2453,10 +2449,9 @@ test('Regresion_SuitesDeLaOficina_SeAislanDelSitio: con site.url en el perfil, l
   const suite = inTree('scripts', 'tests', 'office-server.test.js');
   fs.mkdirSync(path.dirname(suite), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'scripts', 'tests', 'office-server.test.js'), suite);
-  // y lo que la suite carga de al lado: quién le avisa los cambios de carpeta lejos de la CI
-  const steady = inTree('scripts', 'tests', 'lib', 'steady-folder-watch.js');
-  fs.mkdirSync(path.dirname(steady), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'tests', 'lib', 'steady-folder-watch.js'), steady);
+  // y lo que la suite carga de al lado: quién le avisa los cambios de carpeta lejos de la CI, y con qué cierra sus oficinas
+  fs.mkdirSync(inTree('scripts', 'tests', 'lib'), { recursive: true });
+  for (const file of ['steady-folder-watch.js', 'dead-process.js', 'time-budget.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'tests', 'lib', file), inTree('scripts', 'tests', 'lib', file));
   try {
     const r = await run('--test', ['--test-name-pattern=^T(8|10|14) ', suite], envOf(m));
     assert.strictEqual(r.status, 0, r.stdout.slice(-1500));

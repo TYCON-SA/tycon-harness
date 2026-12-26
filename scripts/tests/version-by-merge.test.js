@@ -1,17 +1,17 @@
 'use strict';
 
 /**
- * version-by-merge.test.js — el número de versión lo pone el merge, no cada pedido.
+ * version-by-merge.test.js — el número de versión lo pone una etiqueta, una por día, no cada pedido.
  *
  * Una máquina instalada compara números `AAAA.MM.DD.N` para saber si hay algo nuevo. Con `numbering: "merge-tag"` en
  * `version.json`, el número de un commit es el de su etiqueta `v<número>` (la pone .github/workflows/version-tag.yml
- * con scripts/ci/version-tag.js después de que el merge entra a main); el `version` del archivo queda fijo como piso,
- * que es lo que mira una máquina con el código de antes. Lo que no puede pasar:
+ * con scripts/ci/version-tag.js cuando la noche de Windows sobre main dio entera en verde); el `version` del archivo
+ * queda fijo como piso, que es lo que mira una máquina con el código de antes. Lo que no puede pasar:
  *   · que dos merges tomen el mismo número, o que el número baje (un reloj atrasado, el piso, la etiqueta de ayer);
  *   · que una máquina quede sin actualizarse: la vieja (mira el archivo) ve el piso subir una vez; la nueva lee la
  *     etiqueta, y una punta que todavía no la tiene espera en silencio —y lo dice si la espera pasa de unas horas—;
  *   · que una punta que se miró antes de su etiqueta quede recordada con el piso y no se baje nunca;
- *   · que un pedido toque el número cuando lo pone el merge, o que saque la marca;
+ *   · que un pedido toque el número cuando lo pone la etiqueta, o que saque la marca;
  *   · que el workflow que etiqueta cambie de forma sin que se diga, o que aparezca otro con permiso de escritura.
  *
  * Todo corre sobre repos de juguete (git de verdad) y clientes de mentira: no sale a la red.
@@ -331,7 +331,7 @@ test('T6 CheckPr_WithMark_NumberUntouched_WithoutMark_MustRise', () => {
   assert.strictEqual(VT.checkPr(m(FLOOR), m(FLOOR)).ok, true);
   const bumped = VT.checkPr(m(FLOOR), m('2030.01.15.8'));
   assert.strictEqual(bumped.ok, false);
-  assert.match(bumped.line, /lo pone el merge/);
+  assert.match(bumped.line, /lo pone una etiqueta, una por día/);
   const unmarked = VT.checkPr(m(FLOOR), { version: FLOOR });
   assert.strictEqual(unmarked.ok, false);
   assert.match(unmarked.line, /marca/);
@@ -578,7 +578,7 @@ test('T15 Workflows_OnlyCiAndTagger_TaggerHasItsExactShape', () => {
 test('T16 RealVersionJson_CarriesTheMark', () => {
   if (!fs.existsSync(path.join(ROOT, 'version.json'))) return;   // el repo de mantenimiento no lo lleva: lo mira el público
   const j = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8'));
-  assert.strictEqual(VO.numberedByTag(j), true, 'version.json dice que el número lo pone el merge');
+  assert.strictEqual(VO.numberedByTag(j), true, 'version.json dice que el número lo pone la etiqueta');
   assert.strictEqual(VO.isOrdered(j.version), true, 'y su piso tiene forma de número');
 });
 

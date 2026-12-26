@@ -2,14 +2,10 @@
 
 /**
  * legacy-names.test.js — el mapa de renombres y la biblioteca que hace que un nombre viejo siga andando.
- * T16-T23 y T25; la parte bash de T17 y T19, y T26-T27, están en legacy-names-install.test.sh;
- * T24, en exportador-real.test.sh. Además, T1 (los `callers` de cada entrada R contra la
- * medición, y un .yml que nombran sólo Azure DevOps, las guías y su repo), T2 (el `require` y el .ps1 que cambian de
- * carpeta) y T9 (el `role` de los hooks y su sufijo).
+ * T17-T23 y T25; T26-T27 están en legacy-names-install.test.sh. Además, T2 (el `require` y el .ps1 que cambian de
+ * carpeta) y T51 (el mapa contra la medición de la mudanza).
  *
  * Lo que no se puede perder:
- *   · Un mapa malo (repetido, un nombre nuevo en castellano, uno que choca, un valor sin su script, un archivo que
- *     llaman de afuera sin su reemplazo) es «no pude mirar» (2), nunca un verde.
  *   · Con el nombre viejo, el script hace lo mismo que con el nuevo y no imprime nada; un interruptor de apagado con el
  *     nombre viejo sigue apagando.
  *   · Un reemplazo es invisible: mismo resultado, mismo código, `require.main` y `argv[1]` del nuevo; y los controles
@@ -33,9 +29,7 @@ const { spawnSync, spawn } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const LIB = path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js');
-const SPANISH = path.join(RAIZ, 'scripts', 'publishing', 'spanish-names.js');
 const lib = () => require(LIB);
-const { KEPT_SHIMS, isRetired, shimProblem } = require('./lib/kept-shims.js');
 // niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura ni la escritura de una carpeta
 const NA = require('./lib/no-access.js');
 
@@ -62,110 +56,6 @@ function envWith(extra) {
   return { ...e, ...extra };
 }
 const mapOf = (entries, extra = {}) => ({ __about: 'mapa de laboratorio', retire_after: null, entries, ...extra });
-
-// ── T16 · el validador del mapa ─────────────────────────────────────────────────────────────────────────────────
-test('T16 LegacyNames_CheckMap_RejectsBadEntries', () => {
-  const repo = tmp('checkmap');
-  const carpeta = 'carp' + 'eta';
-  write(repo, {
-    'scripts/lab/new-tool.js': '#!/usr/bin/env node\nconsole.log(1)\n',
-    'scripts/lab/taken.js': '#!/usr/bin/env node\nconsole.log(2)\n',
-    'scripts/lab/other-tool.js': '#!/usr/bin/env node\nconsole.log(4)\n',
-    [`scripts/lab/${W.viejo}.js`]: '#!/usr/bin/env node\nconsole.log(3)\n',
-    // estructura destino (§4): a otra carpeta, a una carpeta anidada que todavía no existe, una guía, un yml
-    'scripts/tools/cross-tool.js': '#!/usr/bin/env node\nconsole.log(5)\n',
-    [`scripts/${carpeta}/a.js`]: '#!/usr/bin/env node\nconsole.log(6)\n',
-    'scripts/nightly/lab-board/tool.js': '#!/usr/bin/env node\nconsole.log(7)\n',
-    'guides/decisions/lab-guide.md': '# Guía de laboratorio\n',
-    'pipelines/azure-pipelines-lab.yml': 'trigger: none\n',
-  });
-  const run = (map, extra = [], env = {}) => {
-    const f = path.join(repo, `map-${Math.random().toString(36).slice(2)}.json`);
-    fs.writeFileSync(f, typeof map === 'string' ? map : JSON.stringify(map));
-    return spawnSync(process.execPath, [SPANISH, '--check-map', '--map', f, '--repo', repo, ...extra], { encoding: 'utf8', env: envWith(env) });
-  };
-  const goodEntries = [
-    { kind: 'env', old: OLD_ENV, new: NEW_ENV, batch: 'lab' },
-    { kind: 'option', old: OLD_OPT, new: NEW_OPT, where: 'scripts/lab/new-tool.js', batch: 'lab' },
-    { kind: 'file', old: `scripts/lab/${W.viejo}-cross.js`, new: 'scripts/tools/cross-tool.js', batch: 'lab', callers: ['machine'] },
-    { kind: 'folder', old: `scripts/${carpeta}`, new: 'scripts/nightly/lab-dashboard', batch: 'lab', callers: ['machine'] },
-    { kind: 'folder', old: `scripts/${carpeta}-dos`, new: 'scripts/nightly/lab-board', batch: 'lab', callers: ['machine'] },
-    { kind: 'file', old: `scripts/${carpeta}-dos/tool.js`, new: 'scripts/nightly/lab-board/tool.js', batch: 'lab', callers: ['machine'] },
-    { kind: 'file', old: `guides/${W.vieja}-guia.md`, new: 'guides/decisions/lab-guide.md', batch: 'lab', callers: ['docs'] },
-    { kind: 'file', old: `azure-pipelines-${W.viejo}.yml`, new: 'pipelines/azure-pipelines-lab.yml', batch: 'lab', callers: ['ado'] },
-    { kind: 'config-file', old: `~/.claude/${W.viejo}.json`, new: '~/.claude/lab-config.json', batch: 'lab' },
-  ];
-  const goodMap = path.join(repo, 'good-map.json');
-  fs.writeFileSync(goodMap, JSON.stringify(mapOf(goodEntries)));
-  const shims = spawnSync(process.execPath, [LIB, '--write-shims', '--map', goodMap, '--root', repo], { encoding: 'utf8', env: envWith({ HOME: repo }) });
-  assert.strictEqual(shims.status, 0, `los reemplazos se generan (la entrada todavía no movida y la de Azure no llevan): ${shims.stderr}`);
-  assert.ok(!fs.existsSync(path.join(repo, `azure-pipelines-${W.viejo}.yml`)), 'callers ado: sin reemplazo');
-  assert.ok(fs.existsSync(path.join(repo, `scripts/${carpeta}-dos/tool.js`)), 'la carpeta vieja se recreó para el reemplazo');
-  const good = run(mapOf(goodEntries));
-  assert.strictEqual(good.status, 0, `un mapa sano pasa (otra carpeta, destino anidado sin crear, carpeta con sólo reemplazos, guía .md, yml de Azure): ${good.stderr}`);
-  // el mensaje nombra el mapa de verdad, no la copia temporal del índice que le pasa el pre-commit
-  const named = run(mapOf([{ kind: 'value', old: W.nucleo, new: 'core', batch: 'lab' }]), ['--map-name', 'scripts/lib/renames.json']);
-  assert.strictEqual(named.status, 2);
-  assert.match(named.stderr, /scripts\/lib\/renames\.json/);
-  assert.doesNotMatch(named.stderr, /map-[a-z0-9]+\.json/, 'no nombra la copia temporal');
-  const broken = run('{ esto no es json');
-  assert.strictEqual(broken.status, 2, 'un mapa ilegible es «no pude mirar»');
-  assert.match(broken.stderr, /no es JSON válido/);
-  const noSkills = run(mapOf([{ kind: 'file', old: 'skills/lab/scripts/on-x.js', new: 'skills/lab/scripts/on-y.js', batch: 'lab', callers: ['machine'], repo: 'agent-skills' }]),
-    [], { TYCON_SKILLS_DIR: path.join(repo, 'no-existe', 'skills') });
-  assert.strictEqual(noSkills.status, 2, `una entrada de agent-skills sin agent-skills en la máquina es «no pude mirar»: ${noSkills.stderr}`);
-
-  const stale = `scripts/lab/${W.viejo}-stale.js`;
-  write(repo, { [stale]: '#!/usr/bin/env node\n// tycon-legacy-shim: scripts/lab/other-tool.js\n' });
-  const cases = {
-    'reemplazo que apunta a otro archivo': [{ kind: 'file', old: stale, new: 'scripts/lab/new-tool.js', batch: 'lab', callers: ['machine'] }],
-    'yml llamado de afuera, sin forma de reemplazo': [
-      { kind: 'file', old: `azure-pipelines-${W.viejo}-2.yml`, new: 'pipelines/azure-pipelines-lab.yml', batch: 'lab', callers: ['machine'] },
-    ],
-    'ni el viejo ni el nuevo existen': [{ kind: 'file', old: `scripts/lab/${W.viejo}-nada.js`, new: 'scripts/lab/nothing.js', batch: 'lab', callers: ['same-repo'] }],
-    'ruta con ..': [{ kind: 'file', old: 'scripts/../escape.js', new: 'scripts/lab/new-tool.js', batch: 'lab', callers: ['same-repo'] }],
-    'ruta absoluta': [{ kind: 'file', old: '/etc/escape.js', new: 'scripts/lab/new-tool.js', batch: 'lab', callers: ['same-repo'] }],
-    'ruta con ./': [{ kind: 'file', old: './scripts/lab/x.js', new: 'scripts/lab/new-tool.js', batch: 'lab', callers: ['same-repo'] }],
-    'ruta con caracteres que no son de ruta': [{ kind: 'file', old: 'scripts/lab/a"b;c.js', new: 'scripts/lab/new-tool.js', batch: 'lab', callers: ['same-repo'] }],
-    'carpeta con barra final': [{ kind: 'folder', old: `scripts/${carpeta}/`, new: 'scripts/nightly/lab-dashboard', batch: 'lab', callers: ['machine'] }],
-    'config-file que sale de la HOME': [{ kind: 'config-file', old: '~/../escape.json', new: '~/.claude/lab-config.json', batch: 'lab' }],
-    'opción escrita con --': [{ kind: 'option', old: `--${OLD_OPT}`, new: NEW_OPT, where: 'scripts/lab/new-tool.js', batch: 'lab' }],
-    'campo desconocido en una entrada': [{ kind: 'option', old: 'x-lab', new: 'y-lab', where: 'scripts/lab/new-tool.js', batch: 'lab', ['repe' + 'table']: true }],
-    'variable repetida con otro repo': [
-      { kind: 'env', old: OLD_ENV, new: NEW_ENV, batch: 'lab' },
-      { kind: 'env', old: 'TYCON_LAB_OTHER', new: NEW_ENV, batch: 'lab', repo: 'agent-skills' },
-    ],
-  };
-  const r0 = run(mapOf([], { retire_after: '2026-13-45' }));
-  assert.strictEqual(r0.status, 2, `una fecha de retiro que no existe sale 2: ${r0.stderr}`);
-  assert.match(r0.stderr, /retire_after tiene que ser una fecha AAAA-MM-DD que exista/, 'y lo dice por la fecha, no por otra cosa');
-  const r1 = run(mapOf([], { retire_after: '2026-12-01' }));
-  assert.strictEqual(r1.status, 0, `una fecha de retiro real pasa: ${r1.stderr}`);
-  for (const [name, entries] of Object.entries(cases)) {
-    const r = run(mapOf(entries));
-    assert.strictEqual(r.status, 2, `${name}: sale 2 (salió ${r.status}: ${r.stderr})`);
-    assert.match(r.stderr, /renames|mapa/i, `${name}: el mensaje nombra el mapa`);
-  }
-  const cases0 = {
-    'old repetido en el mismo kind y where': [
-      { kind: 'env', old: OLD_ENV, new: NEW_ENV, batch: 'lab' },
-      { kind: 'env', old: OLD_ENV, new: 'TYCON_OTHER_LAB', batch: 'lab' },
-    ],
-    'new en castellano': [{ kind: 'env', old: 'TYCON_LAB_OLD', new: 'TYCON_' + W.limpiar.toUpperCase() + '_' + W.todo.toUpperCase(), batch: 'lab' }],
-    'new que choca con un archivo que existe': [
-      { kind: 'file', old: `scripts/lab/${W.viejo}.js`, new: 'scripts/lab/taken.js', batch: 'lab', callers: ['same-repo'] },
-    ],
-    'value sin where': [{ kind: 'value', old: W.nucleo, new: 'core', batch: 'lab' }],
-    'file externo sin reemplazo': [
-      { kind: 'file', old: `scripts/lab/${W.viejo}-gone.js`, new: 'scripts/lab/new-tool.js', batch: 'lab', callers: ['machine'] },
-    ],
-  };
-  for (const [name, entries] of Object.entries(cases0)) {
-    const r = run(mapOf(entries));
-    assert.strictEqual(r.status, 2, `${name}: sale 2 (salió ${r.status}: ${r.stderr})`);
-    assert.match(r.stderr, /renames|mapa/i, `${name}: el mensaje nombra el mapa`);
-  }
-});
 
 // ── TEST-W4 · un mapa ilegible en tiempo de ejecución: paso directo, avisado una vez ────────────────────────────
 test('LegacyNames_BrokenMap_PassThroughWarnsOnce', () => {
@@ -831,28 +721,6 @@ test('T21 LegacyNames_ShimMarkerExempt', () => {
   const res = runner.runCase('claude', { script: path.join(lab, `scripts/hooks/${W.viejo}-hook.js`), event: 'Stop' },
     { id: 'via-shim', type: 'must-emit', stdin: {}, expect: { exit: 0, stdout_re: ['ran'] } });
   assert.ok(res && (res.ok === true || res.pass === true || (Array.isArray(res.failures) && res.failures.length === 0)), `el banco pasa por el reemplazo: ${JSON.stringify(res).slice(0, 300)}`);
-  // 3 · la paridad Codex: un hook desplegado que todavía apunta al reemplazo cuenta como el nuevo
-  const probe = `
-    const p = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'harness-parity.js'))});
-    const pol = require(${JSON.stringify(path.join(RAIZ, 'build', 'deploy-codex-hooks.js'))});
-    const ctx = p.buildCtx();
-    // lo que el desplegador registra en esta casa: el fragmento más los hooks de las integraciones que van, con los avisos
-    // de arranque juntos en el gancho único, como los despliega
-    const active = pol.activeFragment(JSON.parse(require('fs').readFileSync(pol.FRAGMENT, 'utf8'))).fragment;
-    const on = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'setup', 'apply-hooks.js'))}).startupDispatchOn(process.env);
-    const esperado = pol.substitute(pol.withStartupDispatch(active, { on, tcg: pol.TCG }).fragment.hooks, pol.TCG, pol.SKILLS);
-    const first = Object.values(esperado)[0][0].hooks[0];
-    // el guion del hook es la última ruta del comando: en Windows va detrás del lanzador, y las rutas llevan su disco
-    const guion = first.command.match(/(?:[A-Za-z]:)?\\/[^\\s"']+\\.(?:sh|js)/g).pop();
-    require('fs').writeFileSync(${JSON.stringify(path.join(lab, 'parity-shim.js'))}, '#!/usr/bin/env node\\n// tycon-legacy-shim: ' + guion + '\\n');
-    first.command = first.command.replace(guion, () => ${JSON.stringify(path.join(lab, 'parity-shim.js'))});
-    ctx.hooksDeployed = esperado;
-    const s = p.collect(ctx).find((x) => x.name === 'hooks');
-    process.stdout.write(JSON.stringify(s));`;
-  const par = spawnSync(process.execPath, ['-e', probe], { encoding: 'utf8', env: envWith({ HOME: lab, CODEX_HOME: path.join(lab, 'codex') }) });
-  assert.strictEqual(par.status, 0, par.stderr);
-  const s = JSON.parse(par.stdout);
-  assert.strictEqual(s.ok, true, `la paridad resuelve el reemplazo a su destino: ${s.detail}`);
 });
 
 // ── T22 · el registro de usos: una línea por día, sin valores; warning en CI ────────────────────────────────────
@@ -1027,7 +895,7 @@ test('T25 ProdGuard_ArchivosRequireClosure', () => {
     for (const q of reqs) {
       const n = path.normalize(q).replace(/\\/g, '/');
       // un require que ya trae su extensión no gana otra: en la copia pública el reemplazo del nombre de antes no viaja,
-      // y «no existe en el repo» no es «le falta el .js» (exportador-real T24 (c))
+      // y «no existe en el repo» no es «le falta el .js»
       const withExt = /\.js$/.test(n) || fs.existsSync(path.join(RAIZ, n)) ? n : `${n}.js`;
       if (!set.has(withExt)) missing.push(`${rel} → ${withExt}`);
     }
@@ -1102,132 +970,10 @@ test('T25c ProdGuard_OpcionalesDentroDeSuTry', () => {
   }
 });
 
-// ── laboratorio del mapa ─────────────────────────────────────────────────────────────────────────────────────────
-const checkMapLab = (repo, map) => {
-  const f = path.join(repo, `map-${Math.random().toString(36).slice(2)}.json`);
-  fs.writeFileSync(f, JSON.stringify(map));
-  return spawnSync(process.execPath, [SPANISH, '--check-map', '--map', f, '--repo', repo], { encoding: 'utf8', env: envWith({}) });
-};
-
-// ── T9 · el rol de un hook va en su nombre ───────────────────────────────────────────────────────────────
-test('T9 Restructure_CheckMap_HookRoleSuffix', () => {
-  const repo = tmp('role');
-  // la entrada de la tabla de constancia: cargada antes de la regla del sufijo (la única que acepta role_waiver)
-  const waivedOld = 'scripts/hooks/advisor-' + 'vi' + 'da' + '-on-change.js';
-  write(repo, {
-    'scripts/hooks/lab-check.js': '#!/usr/bin/env node\n',
-    'scripts/hooks/lab-check-guard.js': '#!/usr/bin/env node\n',
-    'scripts/hooks/advisor-liveness-on-change.js': '#!/usr/bin/env node\n',
-    'scripts/tools/lab-tool.js': '#!/usr/bin/env node\n',
-  });
-  const hook = (extra, newRel = 'scripts/hooks/lab-check.js', old = `scripts/hooks/${W.viejo}-lab.js`) => mapOf([
-    { kind: 'file', old, new: newRel, batch: 'lab', callers: ['same-repo'], ...extra },
-  ]);
-  const cases = [
-    ['guard sin el sufijo', hook({ role: 'guard' }), 2, /-guard/],
-    ['role none sin sufijo', hook({ role: 'none' }), 0],
-    ['guard con su sufijo', hook({ role: 'guard' }, 'scripts/hooks/lab-check-guard.js'), 0],
-    ['guard sin sufijo, con role_waiver, en la entrada de la tabla de constancia',
-      hook({ role: 'guard', role_waiver: 'cargada por la 8.9 antes de la regla del sufijo' }, 'scripts/hooks/advisor-liveness-on-change.js', waivedOld), 0],
-    ['role_waiver en una entrada que no es de la tabla de constancia', hook({ role: 'guard', role_waiver: 'un motivo cualquiera' }), 2, /role_waiver sólo vale/],
-    ['role_waiver vacío', hook({ role: 'guard', role_waiver: '' }, 'scripts/hooks/advisor-liveness-on-change.js', waivedOld), 2, /role_waiver/],
-    ['role_waiver sin role', hook({ role_waiver: 'x' }, 'scripts/hooks/advisor-liveness-on-change.js', waivedOld), 2, /role/],
-    ['role_waiver con role none', hook({ role: 'none', role_waiver: 'x' }, 'scripts/hooks/advisor-liveness-on-change.js', waivedOld), 2, /role_waiver/],
-    ['role fuera del vocabulario', hook({ role: 'checker' }), 2, /guard, notice, meter, none|guard\|notice/],
-    ['hook sin role', hook({}), 2, /role/],
-    ['role fuera de scripts/hooks/', hook({ role: 'none' }, 'scripts/tools/lab-tool.js'), 2, /scripts\/hooks/],
-  ];
-  for (const [name, map, want, re] of cases) {
-    const r = checkMapLab(repo, map);
-    assert.strictEqual(r.status, want, `${name}: sale ${want} (salió ${r.status}: ${r.stderr})`);
-    if (re) assert.match(r.stderr, re, `${name}: el mensaje dice por qué`);
-  }
-  fs.rmSync(repo, { recursive: true, force: true });
-});
-
-// ── T1 · los llamadores de cada entrada R, los de la medición ─────────────────────────────────────────────
 const MEASUREMENT = path.join(RAIZ, 'tasks', 'medicion-8.12-cada-pieza-en-su-carpeta-2026-09-30.md');
 const MAP_REAL = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
-const TEAM_812 = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && fs.existsSync(MAP_REAL) && fs.existsSync(MEASUREMENT);
-// lo que nombra Azure DevOps: la medición no lo clasifica siempre, y en ningún otro lado vale
-const ADO_NAMED = /^(?:azure-pipelines[^/]*\.yml|ci-templates(?:\/.*)?)$/;
-/** old (sin barra final) → llamadores, del §«Detalle por ítem» de la medición. Un ítem sin ruta de destino (un glob, una
- *  pregunta abierta, lo que renombra otra mudanza) no es una entrada del mapa. */
-function measuredCallers(text) {
-  const at = text.indexOf('## Detalle por ítem');
-  assert.ok(at >= 0, 'la medición tiene §«Detalle por ítem»');
-  const out = new Map();
-  let cur = null;
-  for (const line of text.slice(at).split('\n').slice(1)) {
-    if (/^## /.test(line)) break;
-    if (line.startsWith('### ')) {
-      const h = /^### (\S+) → (\S+)\s*$/.exec(line);
-      cur = h ? h[1].replace(/\/+$/, '') : null;
-      continue;
-    }
-    const c = cur && /^- grupo: .*· callers: (.*)$/.exec(line);
-    if (c) out.set(cur, [...c[1].matchAll(/`([^`]+)`/g)].map((m) => m[1]));
-  }
-  return out;
-}
-function callersProblems(entries, measured) {
-  const problems = [];
-  for (const e of entries) {
-    if (!e || (e.kind !== 'file' && e.kind !== 'folder') || typeof e.batch !== 'string' || !/^R/.test(e.batch)) continue;
-    const key = String(e.old).replace(/\/+$/, '');
-    if (!measured.has(key)) { problems.push(`${e.old}: no está en la medición`); continue; }
-    const want = [...new Set([...measured.get(key), ...(ADO_NAMED.test(key) ? ['ado'] : [])])].sort();
-    const got = [...new Set(e.callers || [])].sort();
-    // la entrada de un reemplazo retirado queda sólo para traducir: ya no la llama nadie de afuera
-    if (e.kind === 'file' && isRetired(e)) continue;
-    if (want.join(',') !== got.join(',')) problems.push(`${e.old}: callers [${got.join(', ')}] y la medición dice [${want.join(', ')}]`);
-  }
-  return problems;
-}
-
-test('T1 Restructure_CheckMap_CrossFolderEntriesCallersAndAdo — cada entrada R tiene los callers de la medición', { skip: !TEAM_812 && 'copia pública: sin el mapa ni la medición' }, () => {
-  const measured = measuredCallers(fs.readFileSync(MEASUREMENT, 'utf8'));
-  assert.ok(measured.size >= 50, `la medición trae sus ítems (leí ${measured.size})`);
-  const real = JSON.parse(fs.readFileSync(MAP_REAL, 'utf8')).entries;
-  assert.deepStrictEqual(callersProblems(real, measured), [], 'el mapa real: callers distintos de los medidos, o una entrada R que la medición no tiene');
-  // la comparación sabe fallar (con el mapa real sin entradas R pasa en vacío)
-  const [old, callers] = [...measured].find(([k, v]) => k.startsWith('scripts/') && v.includes('same-repo') && v.length > 1);
-  const lab = (extra) => [{ kind: 'file', old, new: `scripts/setup/${path.posix.basename(old)}`, batch: 'R1', callers, ...extra }];
-  assert.deepStrictEqual(callersProblems(lab({}), measured), [], 'con los callers medidos, pasa');
-  const fewer = callersProblems(lab({ callers: callers.filter((c) => c !== 'same-repo') }), measured);
-  assert.strictEqual(fewer.length, 1, 'con uno de menos, falla');
-  assert.ok(fewer[0].startsWith(`${old}:`), `y nombra la entrada: ${fewer[0]}`);
-  assert.strictEqual(callersProblems(lab({ callers: [...callers, 'ado'] }), measured).length, 1, 'ado fuera de un pipeline de Azure: falla');
-  assert.deepStrictEqual(callersProblems(lab({ batch: 'C1', callers: ['docs'] }), measured), [], 'una entrada que no es de una tanda R no se compara');
-  const unmeasured = callersProblems([{ kind: 'file', old: 'scripts/lab-unmeasured.sh', new: 'scripts/setup/lab-unmeasured.sh', batch: 'R1', callers: ['docs'] }], measured);
-  assert.deepStrictEqual(unmeasured, ['scripts/lab-unmeasured.sh: no está en la medición']);
-  // los pipelines: la medición más ado
-  const yml = [...measured.keys()].find((k) => /^azure-pipelines-.+\.yml$/.test(k));
-  const ymlCallers = [...new Set([...measured.get(yml), 'ado'])];
-  assert.deepStrictEqual(callersProblems([{ kind: 'file', old: yml, new: `pipelines/${yml}`, batch: 'R6', callers: ymlCallers }], measured), [], `${yml}: con ado, pasa`);
-  // la carpeta de plantillas, por su nombre de la medición (sin escribir la ruta vieja: ya se mudó y la copia
-  // pública no puede nombrarla)
-  const tplKey = [...measured.keys()].find((k) => ADO_NAMED.test(k) && !/\.yml$/.test(k));
-  if (tplKey) {
-    const ci = [...new Set([...measured.get(tplKey), 'ado'])];
-    assert.deepStrictEqual(callersProblems([{ kind: 'folder', old: `${tplKey}/`, new: 'pipelines/templates', batch: 'R6', callers: ci }], measured), [], `${tplKey}: con ado, pasa`);
-  }
-});
-
-test('T1 Restructure_CheckMap_CrossFolderEntriesCallersAndAdo — un .yml ya mudado que nombran sólo Azure, las guías y su repo no pide reemplazo', () => {
-  const repo = tmp('ado-yml');
-  write(repo, { 'pipelines/azure-pipelines-lab.yml': 'trigger: none\n' });
-  const entry = (callers) => mapOf([{ kind: 'file', old: 'azure-pipelines-lab.yml', new: 'pipelines/azure-pipelines-lab.yml', batch: 'lab', callers }]);
-  const ok = checkMapLab(repo, entry(['ado', 'docs', 'same-repo']));
-  assert.strictEqual(ok.status, 0, `[ado, docs, same-repo]: pasa sin reemplazo (${ok.stderr})`);
-  const bad = checkMapLab(repo, entry(['ado', 'products']));
-  assert.strictEqual(bad.status, 2, `[ado, products]: sale 2 (${bad.stderr})`);
-  assert.match(bad.stderr, /no hay forma de reemplazo/);
-  fs.rmSync(repo, { recursive: true, force: true });
-});
-
-// ── T51 · el mapa contra la medición, en la otra dirección, y sin fecha propia ─────────
-// T1 mira de cada entrada R hacia la medición (sus `callers`). Lo que falta para que el retiro
+const TEAM_812 = ['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(RAIZ, f))) && fs.existsSync(MAP_REAL) && fs.existsSync(MEASUREMENT);
+// Lo que hace falta para que el retiro
 // saque del mapa exactamente lo de esta mudanza: que todo ítem de la medición con una ruta de destino tenga su entrada (o lo
 // cubra la carpeta que lo contiene), que el `new` sea el destino medido, que la fecha de retiro de una entrada, si la
 // trae, sea válida y no anterior a la de la raíz (como la lee el guion de retiro) y que el conteo cierre. Los ítems se clasifican por la FORMA de su
@@ -1310,7 +1056,7 @@ function mapVsMeasurement(entries, items, exists = () => true) {
 
 /**
  * La fecha de retiro vive en la raíz del mapa. Una entrada puede traer la suya (`retire_after`), como la lee el guion de
- * retiro (scripts/tools/legacy-retire-check.js): una fecha AAAA-MM-DD que exista y no anterior a la de la raíz. Fuera
+ * retiro: una fecha AAAA-MM-DD que exista y no anterior a la de la raíz. Fuera
  * de eso, una entrada R trae sólo sus claves y ningún otro valor con forma de fecha.
  */
 function ownDateProblems(map) {
@@ -1524,8 +1270,8 @@ test('T2 Restructure_Shims_ComputedRelativePathAndMdForm', () => {
 });
 
 // Una entrada R guarda el destino medido y una mudanza posterior se encadena desde ahí. El reemplazo del nombre de la R
-// lanza el final de la cadena y --check-map lo acepta; si el paso intermedio existe en el disco, es un choque.
-test('LegacyNames_ChainedMove_ShimsAndCheckMapFollowTheChain (story 8.135)', () => {
+// lanza el final de la cadena.
+test('LegacyNames_ChainedMove_ShimsFollowTheChain (story 8.135)', () => {
   const repo = tmp('chain');
   write(repo, { 'tools/final/run-tool.sh': '#!/usr/bin/env bash\necho final\n' });
   const oldSh = `scripts/${W.viejo}-tool.sh`;
@@ -1542,16 +1288,8 @@ test('LegacyNames_ChainedMove_ShimsAndCheckMapFollowTheChain (story 8.135)', () 
   assert.strictEqual(gen.status, 0, gen.stderr);
   assert.strictEqual(path.resolve(lib().shimTarget(path.join(repo, oldSh))), path.join(repo, 'tools/final/run-tool.sh'), 'el reemplazo lanza el final de la cadena');
   assert.ok(!fs.existsSync(path.join(repo, mid)), 'el paso intermedio no deja reemplazo (sólo lo nombra su repo)');
-  const check = () => spawnSync(process.execPath, [SPANISH, '--check-map', '--map', mapFile, '--repo', repo], { encoding: 'utf8', env: envWith({}) });
-  const ok = check();
-  assert.strictEqual(ok.status, 0, `la cadena pasa --check-map: ${ok.stderr}`);
-  write(repo, { [mid]: '#!/usr/bin/env bash\necho intermedio\n' });
-  const clash = check();
-  assert.notStrictEqual(clash.status, 0, 'con el paso intermedio en el disco, la cadena es un choque');
-  assert.match(clash.stderr + clash.stdout, /choca con el viejo de otra entrada/);
-  fs.rmSync(path.join(repo, mid));
   // una cadena sin final (vuelve sobre sí misma, o un paso con dos salidas) no da destino: no se usa al correr,
-  // --write-shims frena y --check-map la nombra
+  // y --write-shims frena
   const L = lib();
   const badMaps = {
     ciclo: [entries[0], entries[1], { kind: 'file', old: 'tools/final/run-tool.sh', new: oldSh, batch: 'lab', callers: ['same-repo'] }],
@@ -1564,95 +1302,8 @@ test('LegacyNames_ChainedMove_ShimsAndCheckMapFollowTheChain (story 8.135)', () 
     write(repo, { 'renames.json': mapOf(bad) });
     const shims = spawnSync(process.execPath, [LIB, '--write-shims', '--map', mapFile, '--root', repo], { encoding: 'utf8', env: envWith({ HOME: repo }) });
     assert.notStrictEqual(shims.status, 0, `${name}: --write-shims frena`);
-    const cm = check();
-    assert.notStrictEqual(cm.status, 0, `${name}: --check-map frena`);
-    assert.ok((cm.stderr + cm.stdout).includes(oldSh), `${name}: --check-map nombra la entrada`);
   }
   fs.rmSync(repo, { recursive: true, force: true });
-});
-
-// Quien lee el mapa sigue la cadena: --stale-mentions sigue buscando el nombre más viejo de una cadena mudada, y un
-// paso intermedio que quedó como reemplazo generado (lo llaman de afuera) no es un choque para --check-map.
-test('LegacyNames_ChainedMove_StaleMentionsAndMiddleShim (story 8.135)', () => {
-  const repo = tmp('chain-uses');
-  const oldSh = `scripts/${W.viejo}-tool.sh`;
-  const mid = 'scripts/setup/run-tool.sh';
-  const end = 'tools/final/run-tool.sh';
-  const entries = [
-    { kind: 'file', old: oldSh, new: mid, batch: 'R1', callers: ['same-repo'] },
-    { kind: 'file', old: mid, new: end, batch: 'lab', callers: ['same-repo'] },
-  ];
-  write(repo, { [end]: '#!/usr/bin/env bash\necho final\n', 'scripts/lib/renames.json': mapOf(entries), 'guides/a.md': `Usar \`${oldSh}\` para instalar.\n` });
-  const git = (dir, ...a) => spawnSync('git', ['-c', 'user.email=lab@example.com', '-c', 'user.name=lab', ...a], { cwd: dir, encoding: 'utf8' });
-  git(repo, 'init', '-q'); git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'lab');
-  const skills = tmp('chain-skills');
-  git(skills, 'init', '-q'); git(skills, 'commit', '-q', '--allow-empty', '-m', 'lab');
-  const sm = spawnSync(process.execPath, [SPANISH, '--stale-mentions', '--repo', repo], { encoding: 'utf8', env: envWith({ TYCON_SKILLS_DIR: skills }) });
-  const out = sm.stdout + sm.stderr;
-  assert.ok(out.split('\n').some((l) => l.includes('guides/a.md:1') && l.includes(oldSh) && l.includes(end)), `--stale-mentions nombra el nombre más viejo con el final de la cadena:\n${out}`);
-  // --stale-mentions con el ciclo: dice qué cadena no busca y no la informa
-  write(repo, { 'scripts/lib/renames.json': mapOf([entries[0], { ...entries[1], new: oldSh }]) });
-  const smCiclo = spawnSync(process.execPath, [SPANISH, '--stale-mentions', '--repo', repo], { encoding: 'utf8', env: envWith({ TYCON_SKILLS_DIR: skills }) });
-  assert.ok(/vuelve sobre sí misma.*no busco sus menciones/.test(smCiclo.stderr), `--stale-mentions avisa la cadena sin final:\n${smCiclo.stderr}`);
-  assert.ok(!smCiclo.stdout.split('\n').some((l) => l.includes('guides/a.md:1')), `y no informa sus menciones:\n${smCiclo.stdout}`);
-  // el paso intermedio lo llaman de afuera: su reemplazo generado no es un choque, ni antes ni después de --write-shims
-  const called = [entries[0], { ...entries[1], callers: ['machine'] }];
-  const mapFile = path.join(repo, 'renames.json');
-  write(repo, { 'renames.json': mapOf(called) });
-  const gen = spawnSync(process.execPath, [LIB, '--write-shims', '--map', mapFile, '--root', repo], { encoding: 'utf8', env: envWith({ HOME: repo }) });
-  assert.strictEqual(gen.status, 0, gen.stderr);
-  assert.ok(lib().isShim(fs.readFileSync(path.join(repo, mid), 'utf8')), 'el paso intermedio quedó como reemplazo');
-  const cm = spawnSync(process.execPath, [SPANISH, '--check-map', '--map', mapFile, '--repo', repo], { encoding: 'utf8', env: envWith({}) });
-  assert.strictEqual(cm.status, 0, `un paso intermedio que es reemplazo no choca: ${cm.stderr}${cm.stdout}`);
-  fs.rmSync(repo, { recursive: true, force: true });
-  fs.rmSync(skills, { recursive: true, force: true });
-});
-
-// ── la mudanza a scripts/setup/ y scripts/hooks/ ──────────────────────────────────────────────
-// T10: las 17 entradas de esta mudanza en el mapa están mudadas de verdad (el nuevo existe y compila; en el viejo, el reemplazo
-// generado que apunta al nuevo, o nada si sólo lo nombra su repo), el mapa real valida, y quienes los llaman por ruta
-// (el instalador .sh y .ps1, install-codegraph) apuntan a la carpeta nueva y a un archivo que existe.
-test('T10 R1_SetupAndHooks_MovedRequiresAndShims', { skip: !TEAM_812 && 'copia pública: sin el mapa' }, () => {
-  const L = lib();
-  const all = JSON.parse(fs.readFileSync(MAP_REAL, 'utf8')).entries;
-  const r1 = all.filter((e) => e.batch === 'R1');
-  assert.strictEqual(r1.length, 17, 'las 17 entradas de la R1');
-  for (const e of r1) {
-    // una mudanza posterior se encadena desde el destino medido: lo que existe, compila y lanza el reemplazo es el final
-    const nuevo = path.join(RAIZ, L.chainEnd(e, all));
-    assert.ok(fs.existsSync(nuevo), `${e.new} existe`);
-    assert.ok(/^scripts\/(setup|hooks)\//.test(e.new), `${e.new} cae en scripts/setup/ o scripts/hooks/`);
-    assert.strictEqual(shimProblem(RAIZ, e, all), null);
-    const chequeo = e.new.endsWith('.js') ? spawnSync(process.execPath, ['--check', nuevo], { encoding: 'utf8' })
-      : e.new.endsWith('.sh') ? spawnSync('bash', ['-n', nuevo], { encoding: 'utf8' }) : { status: 0 };
-    assert.strictEqual(chequeo.status, 0, `${e.new} compila (${chequeo.stderr || ''})`);
-  }
-  const cm = spawnSync(process.execPath, [SPANISH, '--check-map'], { encoding: 'utf8', cwd: RAIZ, env: { ...process.env, TF_BUILD: '' } });
-  assert.strictEqual(cm.status, 0, `--check-map sobre el mapa real (${cm.stderr})`);
-  // quienes los llaman por ruta: la carpeta nueva, y el archivo existe
-  const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'install-tycon-hooks.sh'), 'utf8');
-  for (const b of ['sync-claude-md-blocks.sh', 'check-engram-version.sh', 'ensure-sqlite3.sh', 'check-engram-project.sh', 'harness-env-publish.sh']) {
-    assert.ok(sh.includes(`"$SCRIPT_DIR/setup/${b}"`), `install-tycon-hooks.sh llama ${b} desde setup/`);
-    assert.ok(fs.existsSync(path.join(RAIZ, 'scripts', 'setup', b)), `scripts/setup/${b} existe`);
-  }
-  const ps = fs.readFileSync(path.join(RAIZ, 'scripts', 'install-tycon-hooks.ps1'), 'utf8');
-  for (const b of ['agents-md-blocks.js', 'check-engram-version.ps1', 'ensure-sqlite3.ps1']) {
-    assert.ok(ps.includes(`Join-Path (Join-Path $PSScriptRoot 'setup') '${b}'`), `install-tycon-hooks.ps1 llama ${b} desde setup/`);
-  }
-  const cg = fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'install-codegraph.sh'), 'utf8');
-  assert.ok(cg.includes('"$SCRIPT_DIR/../hooks"') && cg.includes('codegraph-session-hook.sh'), 'install-codegraph.sh registra el hook desde scripts/hooks/');
-  const cgp = fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'install-codegraph.ps1'), 'utf8');
-  assert.ok(cgp.includes("(Split-Path -Parent $ScriptDir) 'hooks'"), 'install-codegraph.ps1 registra el hook desde scripts\\hooks\\');
-});
-
-// Los reemplazos que todavía hacen falta están, y lanzan el nuevo: sin ellos se cae un pipeline o un gancho de un producto.
-test('KeptShims_PresentAndLaunchNew — cada reemplazo que queda está en el mapa y en el disco', { skip: !TEAM_812 && 'copia pública: sin el mapa' }, () => {
-  const all = JSON.parse(fs.readFileSync(MAP_REAL, 'utf8')).entries;
-  for (const n of KEPT_SHIMS) {
-    const found = all.filter((e) => e.kind === 'file' && e.new === n);
-    assert.ok(found.length > 0, `${n}: sin entrada en el mapa`);
-    for (const e of found) assert.strictEqual(shimProblem(RAIZ, e, all), null);
-  }
 });
 
 // T10 (cont.): un instalador de scripts/setup/ que no encuentra scripts/hooks/ lo DICE y sale ≠ 0 — bajo `set -e`, un
@@ -2051,34 +1702,6 @@ test('T11 Shims_TemplatesPlaceOnly_VersionedEqualGenerated (story 8.19)', () => 
   fs.rmSync(repo, { recursive: true, force: true });
 });
 
-// El árbol que arma el portón con el privado adelgazado y el público encima trae las dos fuentes (el arnés y
-// agent-skills) en la misma raíz aunque no traiga el perfil del equipo. --check-map mira ahí las entradas de
-// agent-skills; si las buscara afuera, sin TYCON_SKILLS_DIR ni ~/.claude/agent-skills cada una sale «no pude mirar».
-// 🔴 mutación: exigir el perfil para tomar la raíz como repo unido → «no encontré agent-skills» y sale distinto de 0.
-test('T-thin CheckMap_ThinTreeWithoutProfile_LooksHere — el árbol adelgazado sin perfil mira agent-skills en su raíz', () => {
-  const repo = tmp('thin');
-  const home = tmp('thin-home');
-  write(repo, {
-    '.tycon/internal-forms.json': { layout: 'thin', forms: [] },
-    'skills/tycon-pipeline/SKILL.md': '# lab\n',
-    'agents/lab-agent.md': '# lab\n',
-    'packs/clients/pack.json': { name: 'lab' },
-  });
-  const f = path.join(repo, 'map.json');
-  fs.writeFileSync(f, JSON.stringify(mapOf([{ kind: 'folder', old: 'packs/lab-viejo', new: 'packs/clients', batch: 'lab', repo: 'agent-skills', callers: ['docs'] }])));
-  const r = spawnSync(process.execPath, [SPANISH, '--check-map', '--map', f, '--repo', repo], { encoding: 'utf8', env: envWith({ HOME: home, USERPROFILE: home }) });
-  assert.doesNotMatch(r.stderr + r.stdout, /no encontré agent-skills/);
-  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
-  // y mirar ahí no esconde una entrada que falta: con el destino ausente, el mapa no pasa
-  fs.rmSync(path.join(repo, 'packs', 'clients'), { recursive: true, force: true });
-  const falta = spawnSync(process.execPath, [SPANISH, '--check-map', '--map', f, '--repo', repo], { encoding: 'utf8', env: envWith({ HOME: home, USERPROFILE: home }) });
-  assert.notStrictEqual(falta.status, 0, falta.stderr + falta.stdout);
-  assert.match(falta.stderr + falta.stdout, /packs\/lab-viejo/);
-  assert.doesNotMatch(falta.stderr + falta.stdout, /no encontré agent-skills/);
-  fs.rmSync(repo, { recursive: true, force: true });
-  fs.rmSync(home, { recursive: true, force: true });
-});
-
 // Una guía que cambia de nombre en su misma carpeta (guides/<castellano>.md → guides/<inglés>.md) deja un
 // reemplazo de dos líneas cuyo enlace es el nombre nuevo solo, y el reemplazo de su par en inglés lleva al par nuevo.
 test('T7 WriteShims_GuiasConDosLineas @story-8.45 @ac-5 — una guía renombrada en su carpeta deja dos líneas con el enlace al nombre nuevo', () => {
@@ -2104,4 +1727,3 @@ test('T7 WriteShims_GuiasConDosLineas @story-8.45 @ac-5 — una guía renombrada
   }
   fs.rmSync(repo, { recursive: true, force: true });
 });
-

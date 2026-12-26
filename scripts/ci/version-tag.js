@@ -154,9 +154,9 @@ function checkPr(base, tip) {
   if (tip === null) return { ok: false, blocked: true, line: 'no pude correr: la punta no trae version.json' };
   if (base === null) return { ok: true, line: `version: la base no trae version.json; la punta dice ${tip.version}` };
   if (VO.numberedByTag(base)) {
-    if (!VO.numberedByTag(tip)) return { ok: false, line: `version: la punta le saca a version.json la marca «numbering: ${VO.NUMBERING_BY_TAG}»: el número lo pone la etiqueta del merge, y sin la marca las máquinas no lo saben` };
-    if (tip.version !== base.version) return { ok: false, line: `version: la punta dice ${tip.version} y la base ${base.version}: el número lo pone el merge (una etiqueta), el pedido no toca version.json` };
-    return { ok: true, line: `version: el número lo pone el merge; version.json sigue en ${base.version} (el piso)` };
+    if (!VO.numberedByTag(tip)) return { ok: false, line: `version: la punta le saca a version.json la marca «numbering: ${VO.NUMBERING_BY_TAG}»: el número lo pone la etiqueta de cada día, y sin la marca las máquinas no lo saben` };
+    if (tip.version !== base.version) return { ok: false, line: `version: la punta dice ${tip.version} y la base ${base.version}: el número lo pone una etiqueta, una por día; el pedido no toca version.json` };
+    return { ok: true, line: `version: el número lo pone una etiqueta, una por día; version.json sigue en ${base.version} (el piso)` };
   }
   const cmp = VO.compare(tip.version, base.version);
   if (!VO.isOrdered(tip.version)) return { ok: false, line: `version: «${tip.version}» no tiene la forma AAAA.MM.DD.N` };

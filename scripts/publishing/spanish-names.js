@@ -12,7 +12,7 @@
 // ejecutables, configuración, pruebas y el nombre de archivo de las guías de `guides/` (sin el sufijo de idioma; de un `.md`
 // nunca el contenido, ni las guías de los paquetes, ni los casos del banco). El termómetro no cuenta las guías. Frena un nombre en castellano que NO EXISTE en
 // ninguna parte de lo que había ANTES del cambio (en un merge, en ningún padre): una ruta, una opción `--x`,
-// un subcomando, un valor que declara el mapa de renombres, una variable de entorno leída o una clave de un archivo de
+// un subcomando, una variable de entorno leída o una clave de un archivo de
 // `schemaFiles`. Usar un nombre castellano que ya existe pasa: todavía no tiene reemplazo. Qué es castellano lo decide
 // scripts/lib/spanish-words.json más el diccionario inglés del sistema (/usr/share/dict/words).
 //
@@ -27,30 +27,24 @@
 //   node scripts/publishing/spanish-names.js [--repo <dir>] [--source arnes|agent-skills]      (lo stageado)
 //   node scripts/publishing/spanish-names.js --range <base>...<punta>
 //   node scripts/publishing/spanish-names.js --count [--json] [--repo <dir>] [--words <lista>]   (el termómetro)
-//   node scripts/publishing/spanish-names.js --check-map [--repo <dir>] [--map <archivo>]       (el mapa de renombres)
-//   node scripts/publishing/spanish-names.js --stale-mentions [--repo <dir>] [--json]           (nombres viejos que quedan)
 // Guía: guides/maintaining/english-names.md
 
 const fs = require('fs');
 const path = require('path');
 const nn = require('./new-names.js');
 const { NoPudo } = require('../publishing/export.js');
-const detector = require('./detector.js');
 
 const { CouldNotLook } = nn;
 const WORDS_PATH = 'scripts/lib/spanish-words.json';
 const CEILING_PATH = 'scripts/publishing/spanish-names-ceiling.json';
-const RENAMES_PATH = 'scripts/lib/renames.json';
 // el perfil del equipo con su nombre actual o el anterior (los dos dicen «este árbol es del equipo»)
 const PROFILES = ['team-profile.json', 'perfil-equipo.json'];
 const hasProfile = (dir) => PROFILES.some((n) => fs.existsSync(path.join(dir, n)));
 const DEFAULT_DICT = '/usr/share/dict/words';
 const LABEL = { path: 'ruta', option: 'opción', subcommand: 'subcomando', value: 'valor', env: 'variable', key: 'clave' };
 const CEILING_FIELDS = ['files', 'folders', 'options', 'subcommands', 'values', 'env', 'keys', 'total'];
-// Lo que puede cambiar qué sale o qué cuenta aunque no sea un ejecutable. El techo y la lista también por su ruta vieja
-// (un rango cuya punta es de antes de la mudanza de esos archivos), sacada del mapa.
-const TRIGGERS = [WORDS_PATH, CEILING_PATH, RENAMES_PATH, nn.CONFIG.list, nn.CONFIG.exporter,
-  ...nn.legacyPathsOf(CEILING_PATH), ...nn.legacyPathsOf(nn.CONFIG.list)];
+// Lo que puede cambiar qué sale o qué cuenta aunque no sea un ejecutable.
+const TRIGGERS = [WORDS_PATH, CEILING_PATH, nn.CONFIG.list, nn.CONFIG.exporter];
 const PACK = /^packs\/[^/]+\/pack\.json$/;
 
 const say = (s) => process.stderr.write(`${s}\n`);
@@ -217,12 +211,6 @@ const GUIDE = /^guides\/(?:[^/]+\/)*[^/]+\.md$/i;
 const isMd = (rel) => /\.md$/i.test(rel);
 function kindOf(rel, text) {
   if (CASES.test(rel) || (isMd(rel) && !GUIDE.test(rel))) return null;
-  // un reemplazo generado es un nombre VIEJO que sigue andando hasta el retiro, nunca uno nuevo: no depende de qué mapa
-  // haya a mano (sin su entrada, un mapa de laboratorio lo haría ver nuevo). Sólo el idéntico a lo que escribe
-  // --write-shims: la marca sola se escribe a mano. Con una biblioteca anterior a `isGeneratedShim` (una copia
-  // de trabajo a medio actualizar) no hay cómo saberlo: el archivo se mira como cualquier otro, que es el lado que frena.
-  const isGenerated = text && require('../lib/legacy-names.js').isGeneratedShim;
-  if (typeof isGenerated === 'function' && isGenerated(rel, text)) return null;
   if (isMd(rel)) return 'guide';
   const exec = EXEC_EXT.test(rel) || /(^|\/)\.githooks\//.test(rel) || /^#!/.test(text || '');
   const cfg = /\.json$/.test(rel);
@@ -431,7 +419,7 @@ function shellForeignRanges(code) {
 const BASH_CASE = /case\s+"?\$\{?(?:1|cmd|CMD|sub|SUB|accion|ACCION|modo|MODO|comando|COMANDO|command|COMMAND|action|ACTION)(?::-[^}"]*)?\}?"?\s+in\b/g;
 
 /** Los nombres de un archivo, por categoría: `[{ category, name, line }]`. */
-function extract(rel, text, { schemaFiles = [], renames = null } = {}) {
+function extract(rel, text, { schemaFiles = [] } = {}) {
   const kind = kindOf(rel, text);
   if (!kind || kind === 'guide' || text === null || text === undefined) return [];
   const out = [];
@@ -496,19 +484,6 @@ function extract(rel, text, { schemaFiles = [], renames = null } = {}) {
           if (depth < 0) break;
           at += line.length + 1;
         }
-      }
-    }
-    // valores: sólo los que el mapa de renombres declara, en el archivo que los lee
-    // el `where` de un valor sigue a su archivo cuando se muda: en la foto de antes, el archivo vive en la ruta
-    // vieja del mapa y sus valores tienen que contar como «ya existía» — si no, un valor viejo que el archivo mudado
-    // conserva (una etiqueta de pantalla igual al valor) frenaría como nuevo
-    const entriesAll = renames && Array.isArray(renames.entries) ? renames.entries : [];
-    const movedFrom = new Set(entriesAll.filter((f) => f && f.kind === 'file' && f.old === rel && typeof f.new === 'string').map((f) => f.new));
-    const values = entriesAll.filter((e) => e && e.kind === 'value' && (e.where === rel || movedFrom.has(e.where)));
-    for (const e of values) {
-      for (const v of [e.old, e.new].filter((x) => typeof x === 'string' && x)) {
-        const esc = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        for (const m of text.matchAll(new RegExp(`(['"\`])${esc}\\1`, 'g'))) add('value', v, m.index);
       }
     }
   }
@@ -588,10 +563,6 @@ function parseArgs(argv) {
     else if (x === '--source') a.source = value(++i, x);
     else if (x === '--staged') a.mode = 'staged';
     else if (x === '--range') { a.mode = 'range'; a.range = value(++i, x); } else if (x === '--count') a.mode = 'count';
-    else if (x === '--check-map') a.mode = 'check-map';
-    else if (x === '--stale-mentions') a.mode = 'stale-mentions';
-    else if (x === '--map') a.map = value(++i, x);
-    else if (x === '--map-name') a.mapName = value(++i, x);   // cómo se nombra el mapa en los mensajes (el pre-commit pasa una copia del índice)
     else if (x === '--words') a.words = value(++i, x);
     else if (x === '--json') a.json = true;
     else if (x === '--preview') a.preview = true;   // el aviso al escribir (on-publish-write.js): mira igual y no anota
@@ -711,10 +682,7 @@ function run(args) {
   words.ambiguous = new Set([...afterWords.ambiguous].filter((w) => !words.words.has(w) && (!beforeWords || beforeWords.ambiguous.has(w))));
   const det = makeDetector(words, { dictPath: process.env.TYCON_SPANISH_NAMES_DICTIONARY || DEFAULT_DICT });
   if (!det.dictionary) say(`⚠️  nombres en castellano: sin diccionario inglés (${det.dictPath}) — uso sólo la lista de palabras`);
-  let renames = null;
-  const renamesText = harnessText(trees, RENAMES_PATH);
-  if (renamesText !== null) renames = nn.parseJson(renamesText, RENAMES_PATH);
-  const opts = { schemaFiles: words.schemaFiles, renames };
+  const opts = { schemaFiles: words.schemaFiles };
 
   // 5 · lo que sale, después y antes
   const afterShip = shippedOf({ source, trees, read });
@@ -810,37 +778,18 @@ function run(args) {
   }
 
   // 9 · el techo sólo sube en el commit que suma palabras a words
-  if (source === 'arnes' && touched.some((c) => nn.isConfigPath(CEILING_PATH, c.path) || nn.isConfigPath(CEILING_PATH, c.oldPath))) {
-    // el techo de cada foto: con la ruta nueva o, en una foto de antes de la mudanza (la base del PR de la
-    // mudanza, o la punta de un rango histórico), con la vieja que dice el mapa (nunca escrita acá)
-    const pathIn = (t) => nn.configPathIn(new Map((harnessTree(t || {}) || []).map((x) => [x.ruta, x])), CEILING_PATH) || CEILING_PATH;
-    const b = parents[0].sha ? harnessText(beforeTrees[0], pathIn(beforeTrees[0])) : null;
-    const a = harnessText(trees, pathIn(trees));
+  if (source === 'arnes' && touched.some((c) => c.path === CEILING_PATH || c.oldPath === CEILING_PATH)) {
+    const b = parents[0].sha ? harnessText(beforeTrees[0], CEILING_PATH) : null;
+    const a = harnessText(trees, CEILING_PATH);
     if (b !== null && a !== null) {
       const before = nn.parseJson(b, `${CEILING_PATH} (antes)`);
       const after = nn.parseJson(a, CEILING_PATH);
-      // un paquete renombrado (`nucleo` → `core`, entrada value del exportador en el mapa) conserva su techo con
-      // el nombre nuevo: pasar la clave no es «perder la cifra»
-      const renamesText = harnessText(trees, RENAMES_PATH);
-      const renamedPkg = new Map();
-      if (renamesText !== null) {
-        const m = nn.parseJson(renamesText, RENAMES_PATH);
-        const entries = Array.isArray(m && m.entries) ? m.entries : [];
-        // el exportador se mudó: el mapa de una foto de antes nombra su valor con la ruta vieja, que sale
-        // de la entrada `file` de ese mismo mapa (nunca escrita acá)
-        const exporterWhere = new Set([nn.CONFIG.exporter,
-          ...entries.filter((e) => e && e.kind === 'file' && e.new === nn.CONFIG.exporter && typeof e.old === 'string').map((e) => e.old)]);
-        for (const e of entries) {
-          if (e && e.kind === 'value' && e.option === 'package' && exporterWhere.has(e.where)) renamedPkg.set(e.old, e.new);
-        }
-      }
       const raised = [];
       for (const [pkg, nums] of Object.entries(before)) {
         if (pkg.startsWith('__') || !nums || typeof nums !== 'object') continue;
-        const pkgAfter = after[pkg] === undefined && renamedPkg.has(pkg) ? renamedPkg.get(pkg) : pkg;
         for (const [k, was] of Object.entries(nums)) {
           if (typeof was !== 'number') continue;
-          const now = after[pkgAfter] && typeof after[pkgAfter] === 'object' ? after[pkgAfter][k] : undefined;
+          const now = after[pkg] && typeof after[pkg] === 'object' ? after[pkg][k] : undefined;
           if (typeof now !== 'number') raised.push(`${pkg}.${k} pasa de ${was} a ${now === undefined ? 'sin cifra' : JSON.stringify(now)}`);
           else if (now > was) raised.push(`${pkg}.${k} sube de ${was} a ${now}`);
         }
@@ -904,309 +853,7 @@ function count(args) {
   return { mode: 'public', dictionary: det.dictionary, packages };
 }
 
-// ── --check-map: el validador del mapa de renombres ───────────────────────────────────────────
-/**
- * Los problemas del mapa (scripts/lib/renames.json o `--map`), sobre el disco de `--repo`: forma de cada entrada, un
- * `old` o un `new` repetido en el mismo kind y where, un `new` en castellano, un `new` que choca, un valor o una clave sin
- * su `where`, y un archivo que llaman de afuera sin su reemplazo. Sin mapa no hay nada que validar.
- */
-const ENTRY_KEYS = ['kind', 'old', 'new', 'where', 'batch', 'callers', 'repo', 'repeatable', 'option', 'assigned_to', 'role', 'role_waiver', 'homonyms', 'retire_after', 'accepted_until'];
-// `homonyms` los archivos del repo de la entrada donde su nombre viejo es OTRO archivo que se llama
-// igual (el pipeline de cada producto se llama como el nocturno de métricas del arnés, que se mudó a `pipelines/`). Cada uno, un
-// glob relativo a la raíz de ese repo (`**` cruza carpetas, `*` y `?` no) y el motivo. --stale-mentions no cuenta esa
-// entrada en esos archivos; en cualquier otro, sí; y un glob que no matchea nada frena (una lista vieja no tapa callada).
-const HOMONYM_KEYS = ['glob', 'reason'];
-/** Los problemas de forma de `homonyms` de una entrada (los dos modos los usan: --check-map los lista, --stale-mentions frena). */
-function homonymProblems(e, at) {
-  if (e.homonyms === undefined) return [];
-  if (!Array.isArray(e.homonyms) || !e.homonyms.length) return [`${at}: homonyms es una lista no vacía de { glob, reason }`];
-  const problems = [];
-  e.homonyms.forEach((h, j) => {
-    const hat = `${at}: homonyms[${j}]`;
-    if (!h || typeof h !== 'object' || Array.isArray(h)) { problems.push(`${hat} no es un objeto { glob, reason }`); return; }
-    for (const k of Object.keys(h)) if (!HOMONYM_KEYS.includes(k)) problems.push(`${hat}: campo desconocido «${k}» en homonyms (van ${HOMONYM_KEYS.join(', ')})`);
-    if (typeof h.glob !== 'string' || !h.glob.trim()) problems.push(`${hat}: el glob de homonyms es un texto no vacío`);
-    else if (h.glob.startsWith('/') || h.glob.split('/').some((s) => s === '..' || s === '.')) problems.push(`${hat}: el glob de homonyms «${h.glob}» es relativo a la raíz del repo, sin «/» delante ni segmentos «..» o «.»`);
-    if (typeof h.reason !== 'string' || !h.reason.trim()) problems.push(`${hat}: homonyms lleva el motivo (reason) de por qué ahí el nombre es otro archivo`);
-  });
-  return problems;
-}
-// El rol de un hook va en su nombre: todo archivo que llega a scripts/hooks/ declara `role`, y con un
-// rol que no es `none` su nombre termina en `-<rol>` (`x-guard.js`, `x-notice.sh`, `x-meter.js`).
-const HOOKS_DIR = 'scripts/hooks/';
-const HOOK_ROLES = ['guard', 'notice', 'meter', 'none'];
-// 🔴 Las únicas entradas que pueden saltear el sufijo con `role_waiver`: las cargadas antes de que existiera la
-// regla, y que la tabla de constancia de guides/maintaining/english-names.md deja con su nombre.
-// Una entrada nueva no entra acá: se nombra con su sufijo. Van por su nombre NUEVO: el viejo no se escribe fuera del mapa
-// (--stale-mentions lo marcaría), y el nuevo identifica la entrada igual.
-const ROLE_WAIVER_NEWS = new Set(['scripts/hooks/advisor-liveness-on-change.js']);
-const NAME_RULES = {
-  env: { re: /^[A-Za-z_][A-Za-z0-9_]*$/, why: 'no es un nombre de variable (letras, dígitos y «_»)' },
-  option: { re: /^[A-Za-z0-9][A-Za-z0-9._-]*$/, why: 'no es un nombre de opción: va sin los guiones, con letras, dígitos, «.», «_» y «-»' },
-  subcommand: { re: /^[A-Za-z0-9][A-Za-z0-9._-]*$/, why: 'no es un nombre de subcomando (letras, dígitos, «.», «_» y «-»)' },
-  value: { re: /^[^\s'"`\\]+$/, why: 'tiene espacios, comillas o barras invertidas' },
-  key: { re: /^[^\s'"`\\/]+$/, why: 'tiene espacios, comillas o barras' },
-};
-/** ¿Una fecha AAAA-MM-DD que existe? (`2026-13-45` tiene la forma y no existe). */
-const realDate = (s) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
-  const d = new Date(`${s}T00:00:00Z`);
-  // Un mes 13 no da una fecha corrida: da una fecha inválida, y toISOString revienta en vez de contestar.
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
-};
-/**
- * ¿La carpeta nueva tiene sólo lo que llegó antes que su carpeta? Una sola mudanza por archivo (la «estructura
- * destino» del renombre): un archivo renombrado va directo a su destino final, que puede ser la carpeta nueva de una entrada
- * `folder` que todavía no se mudó. Eso no es un choque si cada archivo de la carpeta nueva es el `new` de una entrada
- * `file` del mismo repo que viene de la carpeta vieja. Cualquier otro archivo ahí sí lo es. Cuenta lo que git versiona: un
- * `.DS_Store` o un archivo de un editor no es un choque; sin git, el disco.
- */
-function onlyArrivals(e, newAbs, entries) {
-  const repo = e.repo || 'arnes';
-  const arrivals = new Set(entries.filter((x) => x && x.kind === 'file' && (x.repo || 'arnes') === repo
-    && typeof x.old === 'string' && typeof x.new === 'string' && x.old.startsWith(`${e.old}/`) && x.new.startsWith(`${e.new}/`)).map((x) => x.new));
-  const root = newAbs.slice(0, newAbs.length - e.new.length);
-  // sin repo (o sin git), el disco; si git falla de verdad, frena: caer callado al disco haría de un `.DS_Store` un choque, y
-  // de un git roto un veredicto
-  const ls = require('../lib/legacy-names.js').gitAt(root, ['ls-files', '-z', '--', e.new]);
-  if (ls.failed) throw new CouldNotLook(`no pude preguntarle a git qué versiona ${e.new} en ${root} (${ls.why}) para saber si la carpeta nueva tiene sólo lo que llegó antes — «no pude preguntar» no es «no hay nada»`);
-  if (!ls.notARepo) return ls.r.stdout.split('\0').filter(Boolean).every((f) => arrivals.has(f));
-  const walk = (dir, rel) => fs.readdirSync(dir, { withFileTypes: true })
-    .every((f) => (f.isDirectory() ? walk(path.join(dir, f.name), `${rel}/${f.name}`) : arrivals.has(`${rel}/${f.name}`)));
-  return walk(newAbs, e.new);
-}
-/** Los problemas de `role` y `role_waiver` de una entrada. */
-function roleProblems(e, at) {
-  const problems = [];
-  const isHook = e.kind === 'file' && typeof e.new === 'string' && e.new.startsWith(HOOKS_DIR);
-  if (e.role !== undefined && !isHook) problems.push(`${at}: role va sólo en un file cuyo new está bajo ${HOOKS_DIR}`);
-  else if (isHook && e.role === undefined) problems.push(`${at}: un hook (new bajo ${HOOKS_DIR}) declara su role: ${HOOK_ROLES.join(', ')}`);
-  else if (isHook && !HOOK_ROLES.includes(e.role)) problems.push(`${at}: role «${e.role}» desconocido (${HOOK_ROLES.join(', ')})`);
-  if (e.role_waiver !== undefined) {
-    if (typeof e.role_waiver !== 'string' || !e.role_waiver.trim()) problems.push(`${at}: role_waiver es el motivo de la excepción, un texto no vacío`);
-    else if (!ROLE_WAIVER_NEWS.has(e.new)) problems.push(`${at}: role_waiver sólo vale para las entradas de la tabla de constancia que la 8.9 cargó antes de la regla`);
-    if (e.role === undefined || e.role === 'none') problems.push(`${at}: role_waiver va sólo con un role que pide sufijo (guard, notice, meter)`);
-  }
-  if (isHook && HOOK_ROLES.includes(e.role) && e.role !== 'none') {
-    const base = path.posix.basename(e.new).replace(/\.[^.]+$/, '');
-    const waived = typeof e.role_waiver === 'string' && e.role_waiver.trim() && ROLE_WAIVER_NEWS.has(e.new);
-    if (!base.endsWith(`-${e.role}`) && !waived) problems.push(`${at}: un hook con role ${e.role} se llama «…-${e.role}» (el nuevo es ${e.new})`);
-  }
-  return problems;
-}
-
-function checkMap(args) {
-  const legacy = require('../lib/legacy-names.js');
-  const repo = path.resolve(args.repo || process.cwd());
-  const file = args.map ? path.resolve(args.map) : path.join(repo, RENAMES_PATH);
-  if (!fs.existsSync(file)) return { file, problems: [], entries: 0, missing: true };
-  let map;
-  try { map = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new CouldNotLook(`el mapa de renombres ${args.mapName || file} no es JSON válido (${e.message})`); }
-  const wordsFile = args.words ? path.resolve(args.words)
-    : [path.join(repo, WORDS_PATH), path.resolve(__dirname, '..', '..', WORDS_PATH)].find((p) => fs.existsSync(p));
-  if (!wordsFile) throw new CouldNotLook(`no está ${WORDS_PATH} — sin la lista de palabras no sé si un nombre nuevo es castellano`);
-  const words = loadWords(fs.readFileSync(wordsFile, 'utf8'), WORDS_PATH);
-  const det = makeDetector(words, { dictPath: process.env.TYCON_SPANISH_NAMES_DICTIONARY || DEFAULT_DICT });
-  const problems = [];
-  if (!map || typeof map !== 'object' || Array.isArray(map)) throw new CouldNotLook(`el mapa de renombres ${file} tiene que ser un objeto`);
-  for (const k of Object.keys(map)) if (!k.startsWith('__') && !['retire_after', 'entries'].includes(k)) problems.push(`clave desconocida «${k}» (van retire_after, entries y comentarios __…)`);
-  if (!(map.retire_after === null || map.retire_after === undefined || realDate(String(map.retire_after)))) problems.push(`retire_after tiene que ser una fecha AAAA-MM-DD que exista, o null (es ${JSON.stringify(map.retire_after)})`);
-  if (!Array.isArray(map.entries)) { problems.push('«entries» tiene que ser una lista'); return { file, problems, entries: 0 }; }
-  let skillsRoot = null;
-  const rootOf = (e) => {
-    if (e.repo !== 'agent-skills') return repo;
-    if (skillsRoot === null) {
-      // en el repo unido (y en el adelgazado con el público encima) agent-skills está en esta misma raíz
-      const o = bothSourcesHere(repo) ? { dir: repo } : nn.otherRepo('arnes');
-      skillsRoot = !o.missing && o.dir && fs.existsSync(o.dir) ? o.dir : '';
-    }
-    return skillsRoot || null;
-  };
-  const seen = new Map();
-  const isFile = (e) => e.kind === 'file' || e.kind === 'folder';
-  map.entries.forEach((e, i) => {
-    const at = `entries[${i}]${e && e.old ? ` (${e.old})` : ''}`;
-    if (!e || typeof e !== 'object') { problems.push(`${at}: no es un objeto`); return; }
-    for (const k of Object.keys(e)) if (!k.startsWith('__') && !ENTRY_KEYS.includes(k)) problems.push(`${at}: campo desconocido «${k}» (van ${ENTRY_KEYS.join(', ')})`);
-    if (!legacy.KINDS.includes(e.kind)) { problems.push(`${at}: kind «${e.kind}» desconocido (${legacy.KINDS.join(', ')})`); return; }
-    for (const k of ['old', 'new', 'batch']) if (typeof e[k] !== 'string' || !e[k]) problems.push(`${at}: falta «${k}»`);
-    if (typeof e.old !== 'string' || typeof e.new !== 'string') return;
-    if (e.old === e.new) problems.push(`${at}: old y new son iguales`);
-    // la fecha de retiro propia de una entrada: la que quedó con uso, o la que nació tarde
-    if (e.retire_after !== undefined && !realDate(String(e.retire_after))) problems.push(`${at}: retire_after tiene que ser una fecha AAAA-MM-DD que exista (es ${JSON.stringify(e.retire_after)})`);
-    // un nombre que se sigue aceptando dice hasta cuándo y por qué (el retiro lo deja aparte)
-    if (e.accepted_until !== undefined && !(typeof e.accepted_until === 'string' && e.accepted_until.trim())) problems.push(`${at}: accepted_until dice hasta cuándo y por qué se sigue aceptando el nombre viejo: un texto, no vacío (es ${JSON.stringify(e.accepted_until)})`);
-    if (['option', 'subcommand', 'value', 'key'].includes(e.kind) && (typeof e.where !== 'string' || !e.where)) problems.push(`${at}: un ${e.kind} tiene que nombrar su where (el script o archivo que lo lee)`);
-    if (e.repo !== undefined && !['arnes', 'agent-skills'].includes(e.repo)) problems.push(`${at}: repo es arnes o agent-skills (no «${e.repo}»)`);
-    if (e.repeatable !== undefined && (e.kind !== 'option' || typeof e.repeatable !== 'boolean')) problems.push(`${at}: repeatable es true/false y sólo en una opción`);
-    // un valor dice de qué opción es (su nombre nuevo, sin guiones): así se traduce sólo ahí y --stale-mentions lo encuentra
-    if (e.kind === 'value' && (typeof e.option !== 'string' || !NAME_RULES.option.re.test(e.option))) problems.push(`${at}: un value tiene que nombrar su option (la opción cuyo valor es, con su nombre nuevo y sin guiones)`);
-    if (e.kind !== 'value' && e.option !== undefined) problems.push(`${at}: option va sólo en un value`);
-    // un valor que no es de una opción de línea de comandos declara a qué claves o variables se asigna: ahí lo
-    // busca --stale-mentions (`"<nombre>": <viejo>`, `<NOMBRE>=<viejo>`)
-    if (e.assigned_to !== undefined) {
-      if (e.kind !== 'value') problems.push(`${at}: assigned_to va sólo en un value`);
-      else if (!Array.isArray(e.assigned_to) || !e.assigned_to.length || e.assigned_to.some((n) => typeof n !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(n))) {
-        problems.push(`${at}: assigned_to es una lista de nombres de clave o de variable (letras, números y _)`);
-      }
-    }
-    if (isFile(e)) {
-      if (!Array.isArray(e.callers) || !e.callers.length || e.callers.some((c) => !legacy.CALLERS.includes(c))) problems.push(`${at}: callers tiene que ser una lista de ${legacy.CALLERS.join(', ')}`);
-    } else if (e.callers !== undefined) problems.push(`${at}: callers va sólo en file y folder`);
-    problems.push(...roleProblems(e, at));
-    problems.push(...homonymProblems(e, at));
-    // las rutas: relativas, sin `..` ni `.`, con caracteres de ruta (nunca salen de la raíz ni de la HOME)
-    let pathsOk = true;
-    if (['file', 'folder', 'config-file', 'state-file'].includes(e.kind)) {
-      for (const side of ['old', 'new']) {
-        const why = legacy.pathProblem(e[side], e.kind);
-        if (why) { problems.push(`${at}: la ruta ${side} «${e[side]}» ${why}`); pathsOk = false; }
-      }
-    } else if (NAME_RULES[e.kind]) {
-      for (const side of ['old', 'new']) {
-        if (!NAME_RULES[e.kind].re.test(e[side])) problems.push(`${at}: el ${side} «${e[side]}» ${NAME_RULES[e.kind].why}`);
-      }
-    }
-    // repetidos: las variables y los archivos de la HOME son globales (el repo y el where no los separan)
-    const scope = ['env', 'config-file', 'state-file'].includes(e.kind) ? '' : isFile(e) ? `\0${e.repo || 'arnes'}` : `${e.where || ''}\0${e.repo || 'arnes'}`;
-    for (const side of ['old', 'new']) {
-      const k = `${e.kind}\0${scope}\0${side}\0${e[side]}`;
-      if (seen.has(k)) problems.push(`${at}: el ${side} «${e[side]}» se repite con ${seen.get(k)} (mismo kind y where)`);
-      else seen.set(k, at);
-    }
-    // de una ruta se juzgan sólo los nombres que el old no tenía: un archivo o una carpeta que nada más se muda conserva su
-    // nombre, también uno en castellano que se decidió dejar así. Un `file` que cambia de nombre
-    // es nuevo y se juzga ENTERO, también la carpeta que ya tenía
-    const keepsName = e.kind === 'folder' || path.posix.basename(e.old) === path.posix.basename(e.new);
-    const before = isFile(e) && keepsName ? new Set(pathNames(e.old)) : new Set();
-    const names = isFile(e) ? pathNames(e.new).filter((n) => !before.has(n)) : [e.kind === 'option' ? e.new.replace(/^-+/, '') : e.new];
-    const es = names.map((n) => det.isSpanish(n)).filter((s) => s.spanish);
-    if (es.length) problems.push(`${at}: el nombre nuevo «${e.new}» está en castellano (${[...new Set(es.flatMap((s) => s.words))].join(', ')})`);
-    if (isFile(e) && pathsOk) {
-      const root = rootOf(e);
-      if (!root) { problems.push(`${at}: no encontré agent-skills en esta máquina (TYCON_SKILLS_DIR o las skills instaladas): no pude mirar esta entrada`); return; }
-      const oldAbs = path.join(root, e.old);
-      const newAbs = path.join(root, e.new);
-      const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-      const chainWhy = legacy.chainProblem(e, map.entries);
-      if (chainWhy) { problems.push(`${at}: ${chainWhy}`); return; }
-      const oldExists = fs.existsSync(oldAbs);
-      // de un file vale el final de su cadena: el destino medido pudo mudarse después
-      const newExists = e.kind === 'folder' ? isDir(newAbs) : fs.existsSync(path.join(root, legacy.chainEnd(e, map.entries)));
-      // acá alcanza la marca, como en isMoved: un reemplazo generado con una versión anterior del texto sigue siendo un
-      // reemplazo (el freno de nombres, que es el que deja pasar, exige el generado tal cual). Una carpeta
-      // vieja se juzga con el mismo criterio que isMoved: sólo lo que git versiona
-      // la hace real; los restos de la máquina (el log del grabador, sus descartados, un `.DS_Store`), sin seguir o
-      // ignorados, no son un choque.
-      const oldIsShim = e.kind === 'folder' ? isDir(oldAbs) && !legacy.oldStillReal(oldAbs, 'folder', root)
-        : oldExists && fs.statSync(oldAbs).isFile() && legacy.isShim(fs.readFileSync(oldAbs, 'utf8'));
-      if (!oldExists && !newExists) {
-        problems.push(`${at}: no existe ni ${e.old} ni ${e.new}`);
-      } else if (oldExists && !oldIsShim && newExists && !(e.kind === 'folder' && onlyArrivals(e, newAbs, map.entries))) {
-        problems.push(`${at}: el nombre nuevo choca: ${e.new} ya existe y ${e.old} también (no es un reemplazo)`);
-      } else if (oldExists && !oldIsShim) {
-        // todavía no se movió: válido, no hace nada hasta la mudanza
-      } else if (e.kind === 'file' && legacy.needsShim(e)) {
-        const outside = e.callers.filter((c) => c !== 'same-repo' && c !== 'ado').join(', ');
-        if (!legacy.supportsShim(e.old)) problems.push(`${at}: lo llaman de afuera (${outside}) y no hay forma de reemplazo para «${path.extname(e.old) || 'sin extensión'}» — si lo nombra un pipeline de Azure DevOps, va con callers: ["ado"] (tarea humana)`);
-        else if (!oldIsShim) problems.push(`${at}: lo llaman de afuera (${outside}) y ${e.old} no es su reemplazo — generalo con node scripts/lib/legacy-names.js --write-shims`);
-        else {
-          // el reemplazo lanza el final de la cadena (una mudanza posterior se encadena desde el destino medido)
-          const end = legacy.chainEnd(e, map.entries);
-          const target = legacy.shimTarget(oldAbs);
-          if (!target || path.resolve(target) !== path.resolve(path.join(root, end))) problems.push(`${at}: el reemplazo de ${e.old} apunta a ${target ? path.relative(root, target) : '(nada)'}, no a ${end} — regeneralo con node scripts/lib/legacy-names.js --write-shims`);
-        }
-      }
-    }
-  });
-  // un new que es el old de otra entrada del mismo kind y where: una cadena, que choca con el nombre que se está retirando.
-  // De un file vale si el paso intermedio ya no está en el disco, o quedó como reemplazo generado porque lo llaman de
-  // afuera: es el destino medido de una mudanza posterior.
-  const middleGone = (e) => {
-    if (e.kind !== 'file' || legacy.pathProblem(e.new, e.kind)) return false;
-    const root = rootOf(e);
-    if (!root) return false;
-    const abs = path.join(root, e.new);
-    if (!fs.existsSync(abs)) return true;
-    return fs.statSync(abs).isFile() && legacy.isShim(fs.readFileSync(abs, 'utf8'));
-  };
-  for (const e of map.entries.filter((x) => x && typeof x.new === 'string')) {
-    const other = map.entries.find((x) => x && x !== e && x.kind === e.kind && (x.where || '') === (e.where || '') && x.old === e.new);
-    if (other && !middleGone(e)) problems.push(`el nombre nuevo «${e.new}» choca con el viejo de otra entrada (${other.old} → ${other.new})`);
-  }
-  problems.push(...ciPairsProblems(repo, map.entries));
-  return { file, problems, entries: map.entries.length };
-}
-
-// ── las opciones de scripts/ci: el mapa contra los pares declarados en cada guion ─────────────
-/**
- * Los guiones de scripts/ci viajan solos en el artefacto `arnes-ci` (sin scripts/lib ni el mapa), así que traducen
- * sus opciones viejas con el traductor de su carpeta (legacy-options.sh/.js) y los pares declarados en el propio guion.
- * El mapa sigue siendo la lista oficial: toda entrada `option` con `where` en scripts/ci/ tiene su par declarado en
- * ese guion, y todo par declarado tiene su entrada. Si no, los dos lados divergen en silencio: el retiro sacaría del
- * mapa un nombre que el guion sigue aceptando, o un guion aceptaría un nombre viejo que nadie va a retirar.
- */
-const CI_DIR = 'scripts/ci/';
-function ciPairsProblems(repo, entries) {
-  const { declaredPairs } = require('../ci/legacy-options.js');
-  const problems = [];
-  // opciones y valores (el par `opcion=viejo:nuevo`); `kind` distingue los dos lados del cruce
-  const opts = entries.filter((e) => e && (e.kind === 'option' || e.kind === 'value') && typeof e.where === 'string' && e.where.startsWith(CI_DIR)
-    && (e.repo || 'arnes') === 'arnes' && typeof e.old === 'string' && typeof e.new === 'string');
-  const pairText = (p) => (p.kind === 'value' ? `${p.option}=${p.old}:${p.new}` : `${p.old}:${p.new}`);
-  const what = (e) => (e.kind === 'value' ? `el valor ${e.old} de --${e.option} (→ ${e.new})` : `la opción --${e.old} (→ --${e.new})`);
-  const same = (p, e) => (p.kind || 'option') === e.kind && p.old === e.old && p.new === e.new && (e.kind !== 'value' || p.option === e.option);
-  // where → { pairs } (pairs null: el guion no declara nada) · { missing } (no existe) · { unreadable } (existe y no se
-  // pudo leer: no es lo mismo que no existir, y los dos son un problema)
-  const declared = new Map();
-  const read = (where) => {
-    if (!declared.has(where)) {
-      try {
-        declared.set(where, { pairs: declaredPairs(fs.readFileSync(path.join(repo, where), 'utf8')) });
-      } catch (err) {
-        declared.set(where, err && err.code === 'ENOENT' ? { missing: true } : { unreadable: (err && (err.code || err.message)) || String(err) });
-      }
-    }
-    return declared.get(where);
-  };
-  for (const e of opts) {
-    const r = read(e.where);
-    if (r.missing) problems.push(`${what(e)}: no existe su guion ${e.where}`);
-    else if (r.unreadable) problems.push(`${what(e)}: no pude leer su guion ${e.where} (${r.unreadable})`);
-    else if (!(r.pairs || []).some((p) => same(p, e))) problems.push(`${what(e)}: ${e.where} no declara el par «${pairText({ ...e, option: e.option })}» (legacy_options / aliasLegacyOptions) — sin él, el nombre viejo no anda desde el artefacto arnes-ci`);
-  }
-  let files = [];
-  try {
-    files = fs.readdirSync(path.join(repo, CI_DIR)).filter((f) => /\.(sh|js)$/.test(f) && !f.startsWith('legacy-options.'));
-  } catch (err) {
-    // sin scripts/ci no hay pares que declarar; cualquier otro error es «no pude mirar» esa mitad del cruce
-    if (!(err && err.code === 'ENOENT')) problems.push(`no pude listar ${CI_DIR} (${(err && (err.code || err.message)) || err}): no sé si algún guion declara pares que el mapa no tiene`);
-  }
-  for (const f of files) {
-    const where = `${CI_DIR}${f}`;
-    const r = read(where);
-    if (r.unreadable) { problems.push(`no pude leer ${where} (${r.unreadable}): no sé si declara pares que el mapa no tiene`); continue; }
-    for (const p of r.pairs || []) {
-      const kind = p.kind || 'option';
-      if (!opts.some((e) => e.where === where && same(p, e))) problems.push(`${where} declara el par «${pairText(p)}» y el mapa no tiene su entrada ${kind} (kind ${kind}${kind === 'value' ? `, option ${p.option}` : ''}, where ${where})`);
-    }
-  }
-  return problems;
-}
-
-// ── --stale-mentions: los nombres viejos que quedan fuera de su lugar ────────────────────────
-/**
- * Un nombre viejo del mapa nombrado en los dos repos fuera de las zonas donde tiene que seguir (una variable, en
- * cualquier archivo; una opción `--viejo`, en su guion y en los archivos de su repo que nombran ese guion): el mapa, los reemplazos,
- * la biblioteca de compatibilidad (`legacy-names.*`, también el puente de agent-skills), `specs/`, `tasks/`,
- * el registro de incidentes del equipo, la evidencia de corridas pasadas (`.advisors/`), la guía de la
- * convención y las pruebas de compatibilidad (`scripts/tests/legacy-names*`). En una variable con `repo`
- * (el único repo que la lee), el nombre viejo en el OTRO repo es una referencia entre repos y no cuenta: ese repo puede
- * estar un pull atrás hasta el retiro. Un kind que este modo todavía no sabe mirar es «no pude mirar»: se suma
- * con su primera entrada, nunca se saltea callado. Una entrada con `homonyms` no cuenta en los archivos de
- * sus globs, donde el nombre viejo es otro archivo que se llama igual; un glob muerto frena.
- */
-const STALE_KINDS = ['env', 'option', 'subcommand', 'value', 'folder', 'file', 'state-file', 'config-file', 'key'];
+// ── cómo se nombra un nombre viejo en un archivo ──
 // 🔴 Los que todavía LEEN, PROTEGEN o LIMPIAN un nombre viejo a propósito, cada uno con su motivo. No hay forma de
 // hacerlo sin escribir el nombre viejo, y en una plantilla JSON no hay comentario donde declararlo. Cuando el motivo se
 // va, el archivo sale de la lista: desde ahí, un nombre viejo en él vuelve a ser una mención de más.
@@ -1247,7 +894,7 @@ const LEGACY_READERS = new Set([
 // la vieja está dentro de la nueva y no es una mención. Detrás de otra cosa, sigue contando.
 // `onlyAsPath`: una carpeta vieja de UN solo pedazo es también una palabra común (la de los instintos: «propone
 // …», «Revisar y accionar …»); cuenta sólo escrita como ruta, con una barra detrás (`<vieja>/pending/`, `<vieja>\pending\`).
-// La palabra suelta es prosa. El exportador decide igual (`rutaViejaRe`, que lee PATH_SEP_AHEAD de acá).
+// La palabra suelta es prosa.
 // Qué es «una barra detrás»: una `/`, o una `\` que NO abre una secuencia de escape de
 // un string o de una expresión regular. `<vieja>\n`, `<vieja>\t`, `/<vieja>\b/` (también `\r`, `\f`, `\v`, `\0`, `\x`,
 // `\u`, una comilla o un acento grave detrás de la `\`) no son una ruta. `\\` (la barra de Windows escrita dentro de un
@@ -1334,18 +981,8 @@ function pathMatchers(entries) {
     }
     else if (e.kind === 'config-file') out.push({ e, repo, res: [pathRe(old, false)] });
   }
-  // El último pedazo de la ruta vieja: toda expresión de la entrada lo lleva entero (la ruta, su forma de Windows y el
-  // nombre suelto terminan en él), así que un texto que no lo tiene escrito no puede tener ninguna mención.
-  for (const m of out) m.needle = path.posix.basename(m.e.old.replace(/^~\//, '').replace(/\/+$/, ''));
   return out;
 }
-/**
- * Los buscadores de ruta que vale la pena probar contra `text`: los que tienen su último pedazo escrito ahí. Sin este
- * filtro, las ~316 entradas de ruta del mapa por cada archivo del repo costarían unos 41 s de cálculo en cada
- * --stale-mentions. spanish-names.test.js mide que el filtro no puede
- * tapar una mención, entrada por entrada del mapa real.
- */
-const pathsNaming = (matchers, text) => matchers.filter((m) => text.includes(m.needle));
 // Los esquemas AJENOS que se escriben con una clave vieja de un archivo del mapa y no son ese archivo: cada uno se reconoce por una clave propia en la misma línea (`marker`) y exime sólo SUS claves (`keys`).
 // Una lista declarada, no «cualquier clave que el .json no tenga»: eso tomaría por clave datos, textos y ternarios, y dejaría
 // pasar menciones viejas reales. Uno nuevo se suma acá, con su caso en spanish-names.test.js.
@@ -1357,12 +994,6 @@ const FOREIGN_SCHEMAS = Object.freeze([
 // archivo, como lo nombra el mapa de nombres (`where`), lo dice su lector.
 const MACHINE_CONFIG = require('../lib/tycon-config.js').DONDE_CLAVES;
 const CONFIG_READER = 'tycon-config.js';
-// Los nombres de las transformaciones que hacía el exportador: las guías y la historia los siguen nombrando, y dos se
-// escriben igual que una clave vieja de la lista blanca (`vaciar`, `sinteticos`).
-const TRANSFORMATION_IDS = Object.freeze(['revisores-de-paquete', 'manifiesto-codex', 'linea-base-banco', 'catalogo-de-reglas',
-  'suites-json', 'suite-parts-json', 'suites-y-casos-fuera', 'vaciar', 'public-texts', 'sinteticos', 'gitignore-publico',
-  'nombres-viejos', 'rutas-del-otro-repo', 'traducciones-codex', 'skill-rename', 'public-third-party', 'not-in-copy',
-  'internal-blocks', 'public-name', 'merged-gitignore', 'split-hooks', 'generated']);
 const quotedKeyRe = (k) => new RegExp(`(?<![\\w-])\\\\?["']${esc(k)}\\\\?["']\\s*:`);
 /**
  * Las menciones de una clave vieja: como clave JSON (`"x":`) o en prosa («x», `x`), en un archivo que nombra el .json de
@@ -1408,217 +1039,6 @@ function keyMatchers(entries, opts = {}) {
   }
   return out;
 }
-const SCRIPT_NAME = /[A-Za-z0-9_.-]+\.(?:sh|js|mjs|cjs|ps1|py)\b/g;
-// `.advisors/`: evidencia de corridas pasadas (historia, no se reescribe); la guía de la convención nombra un viejo como ejemplo.
-// La foto de un pipeline de producto copia las líneas de afuera, con los nombres viejos que los productos
-// siguen usando hasta el retiro: es la prueba de que siguen andando.
-// Más historia que no se reescribe: las métricas grabadas por merge (`.dashboard/`), el registro de propuestas
-// y las revisiones con fecha de guides/, y el techo de nombres (names-ceiling.json no se toca). La página del
-// tablero es zona mientras el nocturno no la regenere con el nombre nuevo.
-// La historia de agent-skills: el CHANGELOG de cada skill y la HISTORIA.md del pipeline (los párrafos que el
-// SKILL.md dejó al recortarse, con la fecha en que se escribieron).
-const STALE_ZONES = [/^specs\//, /^tasks\//, /^\.advisors\//, /^scripts\/publishing\/denylist\.json$/, /^guides\/maintaining\/incident-log\.md$/, /^guides\/maintaining\/english-names\.md$/, /^guides\/maintaining\/english-names\.en\.md$/, /^scripts\/tests\/legacy-names[^/]*$/,
-  /^scripts\/tests\/fixtures\/product-pipeline\//, /^\.dashboard\//, /^guides\/guide-update-proposals\.md$/, /^guides\/(?:decisions\/)?revision-adversarial-[^/]*\.md$/,
-  /^scripts\/publishing\/names-ceiling\.json$/,
-  // Los archivos de deuda de los productos: el lector de scripts/ci lleva los pares escritos a mano porque
-  // corre también desde el artefacto arnes-ci, sin el mapa (como legacy-options.*), y sus pruebas de compatibilidad
-  // arman productos de laboratorio con su propio pipeline. Salen con el retiro.
-  /^scripts\/ci\/legacy-files\.js$/, /^scripts\/tests\/legacy-retire[^/]*$/,
-  /^skills\/[^/]+\/CHANGELOG\.md$/, /^skills\/tycon-pipeline\/HISTORIA\.md$/,
-  // Más historia: la guía de prueba de cada story (qa/, como specs/) y los instintos ya archivados (viven en `inbox/`).
-  // Y las traducciones a Codex de los agentes de agent-skills: son texto de agent-skills, que nombra al arnés con el
-  // nombre viejo hasta el retiro, y build/check.js las compara con el agente de la máquina; la copia pública las
-  // regenera con la ruta ya traducida.
-  /^qa\//, /^inbox\/instincts\/archived\//, /^adapters\/codex\/agents(?:-native)?\/[^/]+\.toml$/,
-  // La foto del último nocturno (banco y suites). Es la copia de `.dashboard/controls-bench/` que viaja al lado
-  // del banco, y sus `motivos` copian tal cual la salida de una prueba roja de esa noche: una prueba renombrada que
-  // queda nombrada en un motivo pondría este modo en rojo la noche siguiente.
-  // Las claves de esas fotos sí se migran con el renombre (legacy-names.js --migrate-bench).
-  /^scripts\/controls-bench\/ultimo-(?:banco|suites)\.json$/,
-  // La clasificación commiteada de las claves (viejo → nuevo, una fila por clave y lugar) es dato de historia:
-  // nombra cada clave y ruta vieja a propósito, y se genera, no se reescribe.
-  /^scripts\/tests\/fixtures\/legacy-names-d1\//,
-  // Las fichas de las dos colas de los nocturnos (`pending/`, `promoted/` y `archived/` de cada una). Son datos
-  // que escribe un proceso, como `.dashboard/`: llevan el motivo de un rechazo tal cual lo escribió una persona en el pull
-  // request («se resuelve junto con <cola>/<id>», la rama de la cola) y rutas de archivos de los productos. Si una ficha trae
-  // una ruta vieja, este modo saldría rojo sin que nadie tocara código. El README de cada cola NO entra: es una guía, y una ruta vieja ahí es una instrucción viva.
-  /^inbox\/(?:dependencies|watcher)\/(?:pending|promoted|archived)\//,
-  // La página del tablero es zona hasta que el nocturno la regenere: puede traer escrito el comando de la vista de
-  // corridas con el nombre que tenía su opción, y no se edita a mano (la escribe dashboard.js, que imprime el nombre nuevo).
-  /^artifacts\/tablero-del-arnes\.html$/,
-  // La constancia de cada cambio de un control (`.github/control-changes/<hash>.json`): nombra los archivos tal como
-  // estaban cuando se firmó, también uno borrado, y su hash cubre esa lista. Reescribirla rompería la firma.
-  /^\.github\/control-changes\//];
-// Un `.gitignore` que ignora la carpeta vieja ENTERA (`/<vieja>/`) la nombra a propósito: es lo que esconde los restos que
-// cada máquina guarda ahí después de la mudanza —el log del grabador, sus descartados—. Sólo la línea que es la carpeta sola; un patrón de adentro (`<vieja>/drafts/`) sigue siendo una mención vieja.
-const ignoresOldFolder = (rel, line, e) => e.kind === 'folder' && path.posix.basename(rel) === '.gitignore'
-  && line.trim().replace(/^\//, '').replace(/\/(?:\*\*)?$/, '') === e.old.replace(/\/+$/, '');
-/** ¿Las dos fuentes viven en esta raíz? El repo unido con el perfil del equipo, o el adelgazado con el público encima
- * (el árbol que arma el portón), que puede venir sin el perfil. */
-function bothSourcesHere(repo) {
-  return nn.unifiedCheckout(repo) || (nn.thinMarkOnDisk(repo) && require('../lib/canonical-path.js').isSingleRepo(repo));
-}
-function staleMentions(args) {
-  const legacy = require('../lib/legacy-names.js');
-  const startDir = args.repo ? path.resolve(args.repo) : process.cwd();
-  if (!fs.existsSync(startDir)) throw new CouldNotLook(`--repo ${startDir} no existe`);
-  const repo = nn.realOr(nn.hookGit(startDir, ['rev-parse', '--show-toplevel']).trim());
-  const file = path.join(repo, RENAMES_PATH);
-  if (!fs.existsSync(file)) return { missing: true, findings: [] };
-  let map;
-  try { map = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new CouldNotLook(`el mapa de renombres ${RENAMES_PATH} no es JSON válido (${e.message})`); }
-  const entries = Array.isArray(map && map.entries) ? map.entries : [];
-  const unknown = [...new Set(entries.map((e) => e && e.kind).filter((k) => !STALE_KINDS.includes(k)))];
-  if (unknown.length) throw new CouldNotLook(`el mapa tiene entradas de ${unknown.join(', ')} y --stale-mentions todavía sabe mirar sólo ${STALE_KINDS.join(', ')}: se suma en la tanda que trae esa entrada`);
-  // en el repo unido las dos fuentes viven en esta raíz y cada archivo es de la suya por su ruta. Sin esto
-  // el recorrido tomaría `skills/` por archivos del arnés y contaría como menciones viejas las que agent-skills hace del
-  // arnés, que son referencias entre fuentes — o, sin «el otro repo» a mano, no miraría.
-  // El repo de mantenimiento adelgazado con el público encima (su lista de lo que repite dice `layout: "thin"`) también
-  // tiene las dos fuentes en esta raíz, aunque ya no traiga el perfil del equipo: se recorre una sola vez.
-  const unified = bothSourcesHere(repo);
-  const other = unified ? { dir: repo } : nn.otherRepo('arnes');
-  if (other.missing) throw new CouldNotLook(`no encontré agent-skills (${other.dir}): sin el otro repo no sé si quedan nombres viejos allá — seteá TYCON_SKILLS_DIR`);
-  const repos = { arnes: repo, 'agent-skills': other.dir };
-  const findings = [];
-  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const olds = entries.filter((e) => e && e.kind === 'env' && typeof e.old === 'string' && e.old).map((e) => ({ e, re: new RegExp(`(?<![A-Za-z0-9_])${esc(e.old)}(?![A-Za-z0-9_])`) }));
-  // una opción: el --viejo en su where y en los archivos de su repo que nombran ese guion; en el otro repo es
-  // una referencia entre repos. La declaración del par («viejo:nuevo», sin guiones) no es una mención.
-  const opts = entries.filter((e) => e && e.kind === 'option' && typeof e.old === 'string' && e.old && typeof e.where === 'string')
-    .map((e) => ({ e, flag: `--${e.old}`, base: path.posix.basename(e.where), re: new RegExp(`(?<![A-Za-z0-9_-])--${esc(e.old)}(?![A-Za-z0-9_-])`) }));
-  // rutas y claves: en su propio repo; en el otro es una referencia entre repos, que sigue andando porque el
-  // arnés lee los dos nombres. Un archivo o una carpeta cuenta recién cuando se mudó —el nuevo existe y el viejo
-  // ya no es el de verdad—: una entrada nace antes de su mudanza con sus llamadores medidos, y hasta
-  // entonces la ruta vieja es la real, como ya la tratan el validador del mapa, el instalador, --write-shims y el exportador.
-  // de un file vale el final de su cadena: el destino medido pudo mudarse después. La copia recuerda su entrada, que
-  // es la que lleva sus homónimos. Una cadena sin final no se busca, y se dice
-  const rawOf = new Map();
-  const chained = (e) => {
-    if (!e || e.kind !== 'file') return e;
-    const roto = legacy.chainProblem(e, entries);
-    if (roto) process.stderr.write(`⚠️  ${roto}: no busco sus menciones (--check-map la nombra)\n`);
-    const c = { ...e, new: legacy.chainEnd(e, entries) };
-    rawOf.set(c, e);
-    return c;
-  };
-  const moved = (e) => (e.kind !== 'file' && e.kind !== 'folder') || legacy.isMoved(e, repos[e.repo || 'arnes']);
-  const paths = pathMatchers(entries.map(chained).filter((e) => e && moved(e)));
-  // los ids de transformación del exportador, que se escriben como una clave vieja de la lista blanca y no cambian
-  const keys = keyMatchers(entries, { ids: TRANSFORMATION_IDS });
-  // un subcomando: el nombre de su script seguido del viejo en la misma línea (`tool.js <viejo>`);
-  // un valor: `--<opción> viejo` o `--<opción>=viejo`, con la opción nueva o su nombre viejo, donde se nombra el script.
-  // Como la opción, se busca en su where y en los archivos de su repo que nombran ese script.
-  const subs = entries.filter((e) => e && e.kind === 'subcommand' && typeof e.old === 'string' && e.old && typeof e.where === 'string')
-    .map((e) => {
-      const base = path.posix.basename(e.where);
-      return { e, flag: e.old, base, shown: [e.old, e.new], re: new RegExp(`${esc(base)}["'\`]?\\s+["']?${esc(e.old)}(?![A-Za-z0-9_-])`) };
-    });
-  const valueEntries = entries.filter((e) => e && e.kind === 'value' && typeof e.old === 'string' && e.old && typeof e.where === 'string' && typeof e.option === 'string');
-  // un valor de una clave de configuración o de una variable: se busca asignado a los nombres
-  // que declara (`"<nombre>": "<viejo>"`, `"<nombre>": [..., "<viejo>"]`, `<NOMBRE>=<viejo>`), en todo su repo. La
-  // declaración del par viejo:nuevo (`<NOMBRE>=<viejo>:<nuevo>`) no es una mención.
-  const assigned = valueEntries.filter((e) => Array.isArray(e.assigned_to) && e.assigned_to.length).map((e) => {
-    const names = e.assigned_to.map(esc).join('|');
-    return { e, re: new RegExp(`(?<![A-Za-z0-9_])["']?(?:${names})["']?\\s*(?::|=)\\s*(?:\\[[^\\]\\n]*?)?["']?${esc(e.old)}(?![A-Za-z0-9_-])(?!:${esc(e.new)})`) };
-  });
-  // un valor sin assigned_to se busca como `--<opción> <viejo>`: si su guion no tiene esa opción, esa forma no aparece
-  // nunca y el modo saldría 0 callado. Eso es «no pude mirar».
-  for (const e of valueEntries) {
-    if (Array.isArray(e.assigned_to)) continue;
-    const file = path.join(repos[e.repo || 'arnes'] || repo, e.where);
-    let text = null;
-    try { text = fs.readFileSync(file, 'utf8'); } catch (_) { continue; }   // el guion no está en este árbol: no se juzga
-    if (!text.includes(`--${e.option}`)) throw new CouldNotLook(`el valor «${e.old}» → «${e.new}» del mapa es de «${e.option}», y ${e.where} no tiene la opción --${e.option}: así no sé buscarlo — declarale assigned_to con las claves o variables a las que se asigna`);
-  }
-  const vals = valueEntries.filter((e) => !Array.isArray(e.assigned_to))
-    .map((e) => {
-      const renamed = entries.find((x) => x && x.kind === 'option' && x.where === e.where && x.new === e.option);
-      const names = [e.option, ...(renamed ? [renamed.old] : [])].map(esc).join('|');
-      return { e, flag: e.old, base: path.posix.basename(e.where), shown: [`--${e.option} ${e.old}`, `--${e.option} ${e.new}`],
-        re: new RegExp(`(?<![A-Za-z0-9_-])--(?:${names})(?:\\s+|=)["']?${esc(e.old)}(?![A-Za-z0-9_-])`) };
-    });
-  const scoped = [...subs, ...vals];
-  // lo que cada repo versiona (una vez por repo: lo usan los homónimos y la recorrida)
-  const versioned = {};
-  const filesOf = (source) => {
-    if (!versioned[source]) {
-      const all = nn.isolated(repos[source], ['ls-files', '-z']).stdout.split('\0').filter(Boolean);
-      versioned[source] = unified ? all.filter((rel) => nn.sourceOfPath(rel) === source) : all;
-    }
-    return versioned[source];
-  };
-  // los homónimos: una forma rota o un glob que no matchea ningún archivo del repo de la entrada es
-  // «no pude mirar» — una lista vieja o mal escrita taparía menciones en silencio
-  const homonymRes = new Map();
-  entries.forEach((e, i) => {
-    if (!e || e.homonyms === undefined) return;
-    const at = `entries[${i}] (${e.old})`;
-    const bad = homonymProblems(e, at);
-    if (bad.length) throw new CouldNotLook(`el mapa de renombres tiene un homonyms mal formado — ${bad.join('; ')}`);
-    const source = e.repo || 'arnes';
-    if (!repos[source]) throw new CouldNotLook(`${at}: homonyms en una entrada de un repo que este modo no mira (${source})`);
-    const res = e.homonyms.map((h) => {
-      const re = detector.globARegex(h.glob);
-      if (!filesOf(source).some((rel) => re.test(rel))) throw new CouldNotLook(`${at}: el glob de homonyms «${h.glob}» no matchea ningún archivo de ${source} — una lista vieja no puede tapar menciones: sacalo del mapa o corregilo`);
-      return re;
-    });
-    homonymRes.set(e, { source, res });
-  });
-  // ¿en este archivo el nombre viejo de la entrada es su homónimo (otro archivo que se llama igual)?
-  const homonymAt = (e, source, rel) => {
-    const h = homonymRes.get(rawOf.get(e) || e);
-    return Boolean(h) && h.source === source && h.res.some((re) => re.test(rel));
-  };
-  if (!olds.length && !opts.length && !scoped.length && !assigned.length && !paths.length && !keys.length) return { findings, entries: 0 };
-  for (const [source, dir] of Object.entries(repos)) {
-    for (const rel of filesOf(source)) {
-      if (source === 'arnes' && rel === RENAMES_PATH) continue;
-      if (path.posix.basename(rel).startsWith('legacy-names.') || STALE_ZONES.some((z) => z.test(rel))) continue;
-      let buf;
-      try { buf = fs.readFileSync(path.join(dir, rel)); } catch { continue; }   // borrado del árbol sin commitear
-      if (buf.includes(0)) continue;
-      const text = buf.toString('utf8');
-      // una entrada cuyo nombre viejo es, en este archivo, su homónimo no se mira acá; las demás entradas, sí
-      const own = (x) => !homonymAt(x.e, source, rel);
-      const mine = [
-        ...olds.filter(({ e }) => !(e.repo && e.repo !== source)),
-        ...assigned.filter(({ e }) => (e.repo || 'arnes') === source),
-      ].filter(({ e }) => text.includes(e.old)).filter(own);
-      const mineOpts = opts.filter((o) => source === (o.e.repo || 'arnes') && (rel === o.e.where || text.includes(o.base)) && text.includes(o.flag)).filter(own);
-      const mineScoped = scoped.filter((o) => source === (o.e.repo || 'arnes') && (rel === o.e.where || text.includes(o.base)) && text.includes(o.flag)).filter(own);
-      const reader = source === 'arnes' && LEGACY_READERS.has(rel);
-      const minePaths = reader ? [] : pathsNaming(paths, text).filter((p) => (p.repo === source || p.repo === '*') && !(p.e.kind === 'file' && rel === p.e.new && path.posix.basename(p.e.old) !== path.posix.basename(p.e.new)) && p.res.some((r) => r.test(text))).filter(own);
-      const mineKeys = reader ? [] : keys.filter((k) => k.repo === source && k.names.some((n) => text.includes(n)) && k.res.some((r) => r.test(text))).filter(own);
-      // lo que la mudanza no toca: el reemplazo generado, y el archivo ya RENOMBRADO cuyo propio nombre viejo aparece en su
-      // cabecera («se llamaba …») — eso es historia, no un llamador. Uno que sólo cambió de carpeta sí se
-      // mira a sí mismo: su «Uso:» con la ruta vieja es una instrucción viva.
-      // un reemplazo nombra su nombre viejo a propósito; sólo el generado tal cual (la marca sola se escribe a mano)
-      if ((!mine.length && !mineOpts.length && !mineScoped.length && !minePaths.length && !mineKeys.length) || legacy.isGeneratedShim(rel, text)) continue;
-      // en quien llama, una línea que nombra OTRO guion y no éste es de ese otro (`marker.js … --tipo`): no cuenta. Un
-      // guion que es el VALOR de una asignación (`TYCON_DEP_CMD="$TMP/doble.sh" node "$GUION" …`) no es el que se llama.
-      const otherScript = (line, base) => {
-        const s = [...line.matchAll(SCRIPT_NAME)].filter((m) => !/=["']?[^\s"'=]*$/.test(line.slice(0, m.index))).map((m) => m[0]);
-        return s.length > 0 && !s.includes(base);
-      };
-      text.split('\n').forEach((line, i) => {
-        for (const { e, re } of mine) if (re.test(line)) findings.push({ source, rel, line: i + 1, old: e.old, new: e.new, kind: e.kind });
-        for (const { e, re, base } of mineOpts) {
-          if (re.test(line) && (rel === e.where || !otherScript(line, base))) findings.push({ source, rel, line: i + 1, old: `--${e.old}`, new: `--${e.new}`, kind: e.kind, where: e.where });
-        }
-        // el subcomando ya ancla en el nombre de su script; el valor, como la opción, no cuenta en la línea de otro script
-        for (const { e, re, base, shown } of mineScoped) {
-          if (re.test(line) && (e.kind === 'subcommand' || rel === e.where || !otherScript(line, base))) findings.push({ source, rel, line: i + 1, old: shown[0], new: shown[1], kind: e.kind, where: e.where });
-        }
-        for (const { e, res, test } of [...minePaths, ...mineKeys]) {
-          if (ignoresOldFolder(rel, line, e)) continue;
-          if (test ? test(line, rel, dir) : res.some((r) => r.test(line))) findings.push({ source, rel, line: i + 1, old: e.old, new: e.new, kind: e.kind, ...(e.where ? { where: e.where } : {}) });
-        }
-      });
-    }
-  }
-  return { findings, entries: olds.length + opts.length + scoped.length + assigned.length + paths.length + keys.length };
-}
-
 function main() {
   let args;
   try {
@@ -1626,42 +1046,6 @@ function main() {
   } catch (e) {
     say(`⛔ nombres en castellano: no pude mirar — ${e.message}`);
     return 2;
-  }
-  if (args.mode === 'check-map') {
-    try {
-      const r = checkMap(args);
-      const label = args.mapName || r.file;
-      if (r.missing) { say(`nombres en castellano: no hay mapa de renombres (${label}) — nada que validar`); return 0; }
-      if (!r.problems.length) return 0;
-      say(`⛔ el mapa de renombres (${label}) no pasa — ${r.problems.length} problema(s):`);
-      for (const p of r.problems) say(`  · ${p}`);
-      say('Formato y reglas: AC 13 de specs/story-8.9-nombres-en-ingles.md · guides/maintaining/english-names.md.');
-      return 2;
-    } catch (e) {
-      const known = e instanceof CouldNotLook || e instanceof NoPudo || e instanceof require('../lib/legacy-names.js').LegacyNamesError;
-      say(`⛔ nombres en castellano: no pude validar el mapa de renombres —${known ? e.message : (e && e.stack) || e}`);
-      return 2;
-    }
-  }
-  if (args.mode === 'stale-mentions') {
-    try {
-      const r = staleMentions(args);
-      if (args.json) process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
-      if (r.missing) { say('nombres en castellano: no hay mapa de renombres — no hay nombres viejos que buscar'); return 0; }
-      if (!r.findings.length) return 0;
-      if (!args.json) {
-        process.stdout.write(`⛔ quedan ${r.findings.length} mención(es) de nombres viejos fuera de su lugar:\n`);
-        for (const f of r.findings) process.stdout.write(`  ${f.source}:${f.rel}:${f.line} — ${f.old} (→ ${f.new})\n`);
-        process.stdout.write('Van con el nombre nuevo. Se permiten sólo en el mapa, los reemplazos, legacy-names.*, specs/, tasks/, '
-          + 'guides/maintaining/incident-log.md, la lista privada del freno de publicación (sus excepciones nombran las rutas que conserva la historia del público), .advisors/, .dashboard/ y la foto del último nocturno, guides/guide-update-proposals.md, la guía de la convención, las pruebas de compatibilidad y, en una variable que lee un solo repo, en el otro (AC 25). '
-          + 'Una opción cuenta en su guion y en lo que nombra ese guion, en su mismo repo (AC 27). Las rutas y claves viejas del freno de producción no se miran en los archivos que las leen y protegen a propósito (LEGACY_READERS, AC 45).\n');
-      }
-      return 1;
-    } catch (e) {
-      const known = e instanceof CouldNotLook || e instanceof NoPudo || e instanceof require('../lib/legacy-names.js').LegacyNamesError;
-      say(`⛔ nombres en castellano: no pude buscar nombres viejos — ${known ? e.message : (e && e.stack) || e}`);
-      return 2;
-    }
   }
   if (args.mode === 'count') {
     try {
@@ -1717,5 +1101,5 @@ if (require.main === module) process.exitCode = main();
 
 module.exports = {
   CouldNotLook, WORDS_PATH, CEILING_PATH, loadWords, makeDetector, tokens, propose, kindOf, extract, pathNames, countFiles,
-  pathMatchers, pathsNaming, keyMatchers, FOREIGN_SCHEMAS, LEGACY_READERS, PATH_SEP_AHEAD, STALE_ZONES,
+  pathMatchers, keyMatchers, FOREIGN_SCHEMAS, LEGACY_READERS,
 };

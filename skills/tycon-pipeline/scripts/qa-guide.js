@@ -1347,7 +1347,5 @@ function main() {
 
 module.exports = { guiaApagadaPorElModo, estadoDelArnes, contarCriterios, cuandoEnLlano, parseAcsWithText, parseTestsFull, parsePasos, tienePasos, parseDefaultRole, resolveRoles, parsePasosSequence, detectJargon, JARGON_ALLOW, qaGuideTerms, isUiStory, renderHtml, qaLocation, qaPlace, parseOpenApp, teamLines, mockupLayers };
 if (require.main === module) {
-  // La opción vieja sigue andando hasta el retiro
-  require('./lib/legacy-names.js').aliasArgv('skills/tycon-pipeline/scripts/qa-guide.js');
   main();
 }

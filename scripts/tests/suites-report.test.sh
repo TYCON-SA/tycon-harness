@@ -56,7 +56,7 @@ node "$SCRIPT" --rep "$TMP/rep.json" --build 1001 --runs 83 --failures " lab-sui
 # reporte»). Que la salida guardada llegue de un paso al otro lo corre scripts/tests/nightly-suites-shards.test.js.
 paso(){ awk "/displayName: '$1'/{exit} {print}" "$YAML" | awk '/- script: \|/{buf=""} {buf=buf"\n"$0} END{print buf}'; }
 # Esta prueba viaja con la validación; el pipeline nocturno del banco, no.
-if [ ! -f "$YAML" ] && [ ! -f "$AQUI/perfil-equipo.json" ]; then
+if [ ! -f "$YAML" ] && [ ! -f "$AQUI/team-profile.json" ] && [ ! -f "$AQUI/perfil-equipo.json" ]; then
   echo "⏭ reporte-suites: R4 NO MEDIDO — la copia pública no trae el pipeline nocturno del banco. No es un verde."
 else
 corre=$(paso 'Correr las suites'); junta=$(paso 'Juntar lo que midió cada trabajo y armar el reporte')
@@ -211,7 +211,6 @@ node "$SCRIPT" --rep "$TMP/rep.json" --build 1011 --runs 2 --failures "lab-limpi
 mkdir -p "$TMP/lab/scripts/ci" "$TMP/lab/scripts/tests" "$TMP/lab/scripts/metrics" "$TMP/lab/scripts/lib"
 cp "$SCRIPT" "$TMP/lab/scripts/ci/" && cp "$AQUI/scripts/metrics/tokens-digest.js" "$TMP/lab/scripts/metrics/" \
   && cp "$AQUI/scripts/lib/legacy-names.js" "$TMP/lab/scripts/lib/" \
-  && { [ ! -f "$AQUI/scripts/ci/legacy-options.js" ] || cp "$AQUI/scripts/ci/legacy-options.js" "$TMP/lab/scripts/ci/"; } \
   && cp "$TMP/r10-decl.json" "$TMP/lab/scripts/tests/suites.json"
 node "$TMP/lab/scripts/ci/suites-report.js" --rep "$TMP/rep.json" --build 1012 --runs 2 --failures "lab-limpia.test.sh(no-medida) lab-a.test.sh" --detail "$TMP/r7" 2>"$TMP/r10b.err"; rc=$?
 { [ "$rc" -eq 0 ] && [ "$(campo 'r.failures.join()')" = "lab-a.test.sh" ] && [ "$(campo 'r.complete')" = true ] \

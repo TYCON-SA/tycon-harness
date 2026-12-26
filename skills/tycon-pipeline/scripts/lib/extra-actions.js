@@ -99,11 +99,13 @@ function available(repo) {
     const instalados = packs.cargarPaquetes({ banderas: packs.BANDERAS });
     const conAcciones = instalados.filter((p) => Array.isArray(p.acciones) && p.acciones.length);
     if (!conAcciones.length) return { acciones: [] };
-    const org = packs.activosDeLaOrganizacion({ instalados, dir: packs.dirPaquetes() }).map((p) => p.nombre);
+    const dir = packs.dirPaquetes();
+    const org = packs.activosDeLaOrganizacion({ instalados, dir }).map((p) => p.nombre);
     // la lista `packs:` del repo, de lo commiteado: un archivo sin commitear no cambia qué acciones corren
     const txt = repo ? require('./config-source.js').textoParaFreno(repo) : null;
     const declarados = txt ? packs.paquetesDeclarados(txt) : null;
-    const activos = declarados === null ? org : org.filter((n) => declarados.map((d) => packs.nombreActual(d)).includes(n));
+    packs.exigirInstalados({ declarados, instalados: instalados.map((p) => p.nombre), dir, archivo: '.tycon/advisors.yaml' });
+    const activos = declarados === null ? org : org.filter((n) => declarados.includes(n));
     const acciones = [];
     for (const p of conAcciones) {
       const fuera = activos.includes(p.nombre) ? null : `el paquete ${p.nombre} no está activo en este repo`;

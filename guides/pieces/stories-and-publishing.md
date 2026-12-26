@@ -342,31 +342,17 @@ _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
 ## scripts/lib/legacy-names.js
 
-_scripts/lib/legacy-names.js/.sh/.ps1 + scripts/lib/renames.json + guides/maintaining/english-names.md_
+_scripts/lib/legacy-names.js + scripts/lib/renames.json + guides/maintaining/english-names.md_
 
-**Qué es:** Biblioteca que hace que un nombre viejo siga andando mientras dura el renombre a inglés, según el mapa `renames.json`.
+**Qué es:** Lo que queda del traductor de nombres viejos: reescribe en cada máquina las rutas de antes, según el mapa `renames.json`.
 
-**Por qué existe:** Renombrar sin romper a nadie: variables, opciones, archivos y claves viejos hacen lo mismo que los nuevos hasta `retire_after`.
+**Por qué existe:** Una máquina que se actualiza después de mucho tiempo todavía tiene en su configuración las rutas anteriores al renombre a inglés.
 
-**Quién la usa:** Los guiones renombrados y el instalador, que reescribe las rutas viejas de la máquina con `--migrate-machine`.
+**Quién la usa:** El instalador, con `--migrate-machine`, y las pocas piezas que faltan pasar.
 
 **Dónde se prueba:** `scripts/tests/legacy-names.test.js` y `scripts/tests/legacy-names-install.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptsliblegacy-namesjs)
-
-## scripts/ci/legacy-options.sh y legacy-options.js
-
-_scripts/ci/legacy-options.sh/.js + guides/maintaining/english-names.md_
-
-**Qué es:** Traductor que pasa las opciones viejas de los pipelines de producto a las nuevas en los guiones de `scripts/ci`.
-
-**Por qué existe:** Las opciones viejas siguen andando hasta el retiro, también desde el artefacto `arnes-ci`, que no lleva la biblioteca general.
-
-**Quién la usa:** Los guiones de `scripts/ci` llamados por los pipelines de los productos.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscilegacy-optionssh-y-legacy-optionsjs)
 
 ## scripts/publishing/spanish-names.js
 

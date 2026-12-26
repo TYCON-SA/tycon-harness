@@ -64,42 +64,11 @@ function titulosConHistoria(texto) {
   return lineas.filter((l, i) => i > 0 && /^# =+\s*$/.test(lineas[i - 1]) && /^# \S/.test(l) && !/^# =+\s*$/.test(l) && HISTORIA_EN_TITULO.test(l));
 }
 
-// ── El presupuesto, por sus dos nombres ───────────────────────────────────
-// Este guion mide el disco o el ÍNDICE de otro repo (`--repo`), que puede ser otra versión del arnés:
-// un clon atrasado tiene el presupuesto con su nombre y sus claves de antes. Se lee el nombre nuevo y,
-// si no está, el viejo —que sale del mapa de renombres, nunca escrito acá—; las claves pasan por
-// `readKeysDeep`. Los dos presentes con contenido distinto es «no pude mirar» (sale 2) y nombra los dos:
-// medir contra uno cualquiera daría un verde que el otro desmiente. Sin la biblioteca o sin el mapa (la
-// copia pública) no hay nombres viejos: paso directo.
-const nombresViejos = (() => {
-  try { return require(path.join(__dirname, '..', 'lib', 'legacy-names.js')); } catch (_) { return null; }
-})();
-function rutasViejasDelPresupuesto() {
-  if (!nombresViejos) return [];
-  return [...new Set(nombresViejos.usableEntries(nombresViejos.loadMap())
-    .filter((e) => e.kind === 'file' && (e.repo || 'arnes') === 'arnes' && e.new === BUDGET && typeof e.old === 'string')
-    .map((e) => e.old))].filter((x) => x !== BUDGET);
-}
-const clavesNuevas = (obj) => (nombresViejos ? nombresViejos.readKeysDeep(obj, BUDGET) : obj);
-// igualdad por contenido, sin importar el orden de las claves (la versión vieja las trae con otro nombre y otro orden)
-const ordenado = (v) => (Array.isArray(v) ? v.map(ordenado)
-  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordenado(v[k])])) : v);
-const mismoValor = (a, b) => JSON.stringify(ordenado(a)) === JSON.stringify(ordenado(b));
+// ── El presupuesto ────────────────────────────────────────────────────────
 function leerPresupuesto(leer, staged) {
-  const donde = staged ? 'del índice de git (¿no está commiteado ni stageado, o git no contesta?)' : 'del disco';
-  const leidos = [];
-  for (const rel of [BUDGET, ...rutasViejasDelPresupuesto()]) {
-    const raw = leer(rel);
-    if (raw === null) continue;
-    let obj;
-    try { obj = JSON.parse(raw); } catch (e) { return { error: `${rel} no es JSON válido (${e.message})` }; }
-    try { obj = clavesNuevas(obj); } catch (e) { return { error: `${rel}: ${e.message}` }; }
-    leidos.push({ rel, obj });
-  }
-  if (!leidos.length) return { error: `no pude leer ${BUDGET} ${donde}` };
-  const distinto = leidos.find((l) => !mismoValor(l.obj, leidos[0].obj));
-  if (distinto) return { error: `hay dos presupuestos con contenido distinto: ${leidos[0].rel} y ${distinto.rel} — dejá uno solo` };
-  return { pres: leidos[0].obj };
+  const raw = leer(BUDGET);
+  if (raw === null) return { error: `no pude leer ${BUDGET} ${staged ? 'del índice de git (¿no está commiteado ni stageado, o git no contesta?)' : 'del disco'}` };
+  try { return { pres: JSON.parse(raw) }; } catch (e) { return { error: `${BUDGET} no es JSON válido (${e.message})` }; }
 }
 
 // ── Los archivos IMPORTADOS enteros en cada sesión ──────────────────────────────────────────────

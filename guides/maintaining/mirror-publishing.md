@@ -94,7 +94,6 @@ se publican, cubra lo que cubra «in»**: un `**` o un `scripts/**` no es error.
 | arnes | `scripts/lib/renames.json` _(del repo del equipo; no está en esta copia)_ (de «clase»: el retiro lo borra) | el mapa de renombres a inglés: los nombres viejos no viajan |
 | agent-skills | `skills/projects/` _(del repo del equipo; no está en esta copia)_ `skills/infrastructure/` _(del repo del equipo; no está en esta copia)_ | skills de proyectos de clientes y de la infraestructura de la empresa |
 | agent-skills | `**/denylist*.json` `**/replacements*.json` (de «clase»: agent-skills hoy no tiene ninguno) | lo privado de la publicación, por si algún día aparece |
-| los dos | los archivos privados de la publicación con su nombre viejo (de «clase») | salen del mapa de renombres, así que esta tabla no las enumera: nombrarlas sería escribir las rutas viejas en una guía que viaja |
 
 ## Los reemplazos
 

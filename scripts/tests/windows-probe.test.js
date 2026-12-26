@@ -703,7 +703,7 @@ test('Probe_NamesInEnglish_RefusesRealUserFolder', async (t) => {
   });
 
   await t.test('los dos frenos de nombres, sobre los archivos de la tanda (índice temporal: no toca el del repo)', (t2) => {
-    const team = fs.existsSync(path.join(ROOT, 'perfil-equipo.json')) && fs.existsSync(path.join(ROOT, '.git'));
+    const team = ['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(ROOT, f))) && fs.existsSync(path.join(ROOT, '.git'));
     if (!team) { t2.skip('NO MEDIDO — sin el repo del equipo (copia pública o sin git): ahí los frenos no tienen lista'); return; }
     const base = tmp('t5-index');
     try {

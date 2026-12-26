@@ -281,7 +281,7 @@ test('T7 InstinctDirs_IgnoresTheRealMachine — la configuración de quien corre
 
 test('T8 InstinctDirs_VersionedInboxKeepsItsReadme — en el repo interno, el README.md del buzón existe', (t) => {
   // el interno se reconoce por su perfil en la raíz, nunca por una carpeta que falta (eso daría verde falso)
-  if (!fs.existsSync(path.join(ROOT, 'perfil-equipo.json'))) { t.skip('NO MEDIDO — este árbol no es el repo interno (no trae su perfil): no versiona el buzón'); return; }
+  if (!['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(ROOT, f)))) { t.skip('NO MEDIDO — este árbol no es el repo interno (no trae su perfil): no versiona el buzón'); return; }
   assert.ok(fs.statSync(path.join(inbox(ROOT), 'README.md')).isFile(),
     'inbox/instincts/README.md es la señal de que el árbol trae su buzón (scripts/instincts/instinct-dirs.js): sin él, el grabador de este clon escribiría en la carpeta de usuario');
 });
