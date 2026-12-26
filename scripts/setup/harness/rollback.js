@@ -314,15 +314,96 @@ function dropMissingLauncher(home, say) {
   try { writeBytesAtomic(file, Buffer.from(`${JSON.stringify(s, null, 2)}\n`)); say(`saqué el lanzador del freno de publicación de ${n} línea(s): esta versión no lo trae`); } catch (e) { say(`no pude sacar el lanzador del freno de publicación (${e.message}): reinstalá el arnés`); }
 }
 
+// el filtro de un gancho como conjunto, como lo compara el aplicador: «Edit|Write» es «Write|Edit»
+const matcherSet = (m) => [...new Set(String(m || '').split('|').map((x) => x.trim()).filter(Boolean))];
+
+/**
+ * ¿La ruta `quoted` (escrita en un comando) es el guion `rel` de un árbol del arnés? Lo es si es ese mismo archivo en el
+ * árbol de destino `tree`, o si termina en `rel` y la carpeta donde empieza `rel` es un árbol del arnés (trae su lista
+ * de ganchos). Un guion de la persona o de otra herramienta no cumple ninguna de las dos.
+ */
+function isHarnessScript(quoted, rel, tree) {
+  const same = (a, b) => {
+    try {
+      const x = fs.realpathSync.native(a);
+      const y = fs.realpathSync.native(b);
+      return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
+    } catch (_) { return false; }
+  };
+  if (same(quoted, path.join(tree, rel))) return true;
+  const f = String(quoted).split('\\').join('/');
+  const tail = `/${rel}`;
+  const ends = process.platform === 'win32' ? f.toLowerCase().endsWith(tail.toLowerCase()) : f.endsWith(tail);
+  return ends && fs.existsSync(path.join(f.slice(0, f.length - tail.length), 'scripts', 'setup', 'hooks-list.json'));
+}
+
+/**
+ * Volver a una versión que registra un gancho del arnés con un filtro más angosto que el de hoy (un pedido que le sumó una
+ * herramienta): se saca el gancho de ese renglón antes del aplicador de esa versión, que lo vuelve a poner con su filtro.
+ * El aplicador mueve un gancho hacia un filtro más amplio, nunca hacia uno más angosto: sin esto, el de destino lo suma con
+ * su filtro y deja el de hoy, y el gancho corre dos veces. Sólo toca un gancho del arnés que la lista de destino registra
+ * para ese mismo evento, cuando el filtro de hoy contiene entero uno de los de destino y es más amplio; sólo ese gancho, y
+ * el resto del renglón queda. Un gancho de la persona o de otra herramienta no se toca, ni la entrada única de los frenos
+ * de consola. Sin poder leer la lista de destino o la configuración, no cambia nada y la vuelta sigue como antes.
+ */
+function narrowWidenedMatchers(home, tree, say) {
+  if (!tree) return;
+  let list;
+  try { list = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'setup', 'hooks-list.json'), 'utf8').replace(/^\uFEFF/, '')); } catch (_) { return; }
+  if (!isObject(list) || !Array.isArray(list.hooks)) return;
+  const file = path.join(home, '.claude', 'settings.json');
+  let s;
+  try { s = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch (_) { return; }
+  if (!isObject(s) || !isObject(s.hooks)) return;
+  // cada gancho de la lista de destino: su evento, su guion (relativo al árbol) y su filtro
+  const rows = list.hooks.filter((h) => isObject(h) && typeof h.spec === 'string' && typeof h.event === 'string' && matcherSet(h.matcher).length)
+    .map((h) => ({ event: h.event, rel: h.spec.startsWith('@tcg:') ? `scripts/hooks/${h.spec.slice(5)}` : `skills/${h.spec}`, want: matcherSet(h.matcher) }));
+  const names = new Set();
+  let n = 0;
+  for (const [event, bucket] of Object.entries(s.hooks)) {
+    if (!Array.isArray(bucket)) continue;
+    const ofEvent = rows.filter((r) => r.event === event);
+    if (!ofEvent.length) continue;
+    for (const entry of bucket) {
+      if (!isObject(entry) || !Array.isArray(entry.hooks)) continue;
+      const have = matcherSet(entry.matcher);
+      if (!have.length) continue;
+      entry.hooks = entry.hooks.filter((hk) => {
+        const cmd = isObject(hk) && typeof hk.command === 'string' ? hk.command : '';
+        if (!cmd || PRE_BASH_ENTRY.test(cmd)) return true;
+        const quoted = [...cmd.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+        const own = ofEvent.filter((r) => quoted.some((q) => isHarnessScript(q, r.rel, tree)));
+        if (!own.length) return true;
+        // con un filtro que la versión de destino ya usa, queda como está
+        if (own.some((r) => r.want.length === have.length && r.want.every((x) => have.includes(x)))) return true;
+        if (!own.some((r) => r.want.length < have.length && r.want.every((x) => have.includes(x)))) return true;
+        n += 1;
+        names.add(path.basename(own[0].rel));
+        return false;
+      });
+    }
+  }
+  if (!n) return;
+  for (const [event, bucket] of Object.entries(s.hooks)) {
+    if (Array.isArray(bucket)) s.hooks[event] = bucket.filter((entry) => !isObject(entry) || !Array.isArray(entry.hooks) || entry.hooks.length);
+  }
+  try {
+    writeBytesAtomic(file, Buffer.from(`${JSON.stringify(s, null, 2)}\n`));
+    say(`saqué ${[...names].join(', ')} del filtro más amplio de la versión nueva: esta versión lo registra con el suyo`);
+  } catch (e) { say(`no pude devolver ${[...names].join(', ')} al filtro de esta versión (${e.message}): puede quedar registrado dos veces hasta la próxima actualización`); }
+}
+
 // la entrada única de los frenos de consola (historia 10.27): `<…> "<…>/pre-bash.js" --member "<freno>" "<matcher>" …`
 const PRE_BASH_ENTRY = /[\\/]pre-bash\.js"\s+--member\s/;
 /**
  * Volver a una versión que no trae la entrada única de los frenos de consola (`scripts/hooks/pre-bash.js`): se saca
  * antes de su aplicador, que registra los frenos sueltos como siempre. Sin esto, el aplicador de esa versión la toma por
  * el gancho de su primer freno (namesFile) y en Windows no la reconoce (invokesRepoPath): cada freno quedaría dos veces,
- * y el remove.js de esa versión, que tampoco la conoce, la dejaría como «texto agregado».
+ * y el remove.js de esa versión, que tampoco la conoce, la dejaría como «texto agregado». Antes, a cualquier versión, devuelve
+ * al filtro de esa versión los ganchos que la de hoy registró con uno más amplio (narrowWidenedMatchers).
  */
 function dropPreBashEntry(home, tree, say) {
+  narrowWidenedMatchers(home, tree, say);
   if (tree && fs.existsSync(path.join(tree, 'scripts', 'hooks', 'pre-bash.js'))) return;
   const file = path.join(home, '.claude', 'settings.json');
   let s;
@@ -543,4 +624,4 @@ function dropUnreported(state, applied, { home = os.homedir(), env = process.env
   return result;
 }
 
-module.exports = { dropMissingLauncher, dropPreBashEntry, pickTarget, restore, dropUnreported, newestFirst, defaultIsOwnPiece, restoreFiles };
+module.exports = { dropMissingLauncher, dropPreBashEntry, narrowWidenedMatchers, pickTarget, restore, dropUnreported, newestFirst, defaultIsOwnPiece, restoreFiles };

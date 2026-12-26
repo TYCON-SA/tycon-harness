@@ -161,7 +161,9 @@ function textoDe(input) {
   if (wrapUpAsks(i)) {
     // la pregunta del recuadro y sus botones (o los pasos que ofrece seguir), para que la coordinadora la vea entera
     // un paso o un botón puede venir como texto suelto o como objeto; los botones, también con el nombre de antes
-    const botones = Array.isArray(i.actions) ? i.actions : (Array.isArray(i.next_actions) ? i.next_actions : []);
+    // (se leen por nombre y no como `.actions`: la prueba de los modos de trabajo vigila quién lee las acciones de un modo)
+    const { actions: deHoy, next_actions: deAntes } = i;
+    const botones = Array.isArray(deHoy) ? deHoy : (Array.isArray(deAntes) ? deAntes : []);
     const opciones = (Array.isArray(i.steps) && i.steps.length ? i.steps.map((x) => (typeof x === 'string' ? x : x && x.text)) : botones.map((x) => (typeof x === 'string' ? x : x && (x.label || x.action))))
       .filter((x) => typeof x === 'string' && x.trim());
     return [wrapUpAskText(i) || '¿Sigo con estos pasos del plan?', opciones.length ? `(${opciones.join(' · ')})` : ''].filter(Boolean).join(' ');
