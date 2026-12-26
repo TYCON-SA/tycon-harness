@@ -26,6 +26,53 @@ const { shellPath } = require('./lib/shell-path.js');
 const { systemBash } = require('./lib/real-shell.js');
 const owDelArnes = require('../lib/owner-window.js');
 
+// --- medición de una vez (rama -medir, no se mergea): el servicio de consultas de Windows dormido y despierto ---
+// Cada prueba sale roja a propósito con un renglón: el registro de la CI muestra pocos.
+{
+  const { performance } = require('perf_hooks');
+  const EN_WIN = process.platform === 'win32';
+  const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const MODS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules';
+  const codificado = (t) => Buffer.from(t, 'utf16le').toString('base64');
+  const CON_SERVICIO = `$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module '${MODS}\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1','${MODS}\\CimCmdlets\\CimCmdlets.psd1'
+$p = $PID; $n = 0
+for ($k = 0; $k -lt 64; $k++) { $x = @(Get-CimInstance Win32_Process -Filter "ProcessId=$p"); if ($x.Count -eq 0) { break }; $n++; if ($x[0].ParentProcessId -eq 0) { break }; $p = $x[0].ParentProcessId }
+[Console]::Out.WriteLine("niveles=$n")`;
+  const SIN_SERVICIO = `$ErrorActionPreference='Stop'
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class PadreSinWmi {
+  [StructLayout(LayoutKind.Sequential)] public struct PBI { public IntPtr a; public IntPtr peb; public IntPtr b0; public IntPtr b1; public IntPtr pid; public IntPtr ppid; }
+  [DllImport("ntdll.dll")] public static extern int NtQueryInformationProcess(IntPtr h, int c, ref PBI p, int l, out int r);
+  public static int Padre(int pid) { var pr = System.Diagnostics.Process.GetProcessById(pid); var p = new PBI(); int r; int s = NtQueryInformationProcess(pr.Handle, 0, ref p, Marshal.SizeOf(p), out r); if (s != 0) throw new Exception("nt " + s); return p.ppid.ToInt32(); }
+}
+"@
+$p = $PID; $n = 0
+for ($k = 0; $k -lt 64; $k++) { try { $q = [PadreSinWmi]::Padre($p); $n++; if ($q -eq 0 -or $q -eq $p) { break }; $p = $q } catch { break } }
+[Console]::Out.WriteLine("niveles=$n")`;
+  const correr = (texto) => {
+    const t0 = performance.now();
+    const r = spawnSync(PS, ['-NoProfile', '-NonInteractive', '-EncodedCommand', codificado(texto)], { encoding: 'utf8', timeout: 120000, windowsHide: true });
+    return `${Math.round(performance.now() - t0)} ms st=${r.status} ${String(r.stdout || '').trim()} ${String(r.stderr || '').replace(/\s+/g, ' ').slice(0, 120)}`;
+  };
+  const wmi = () => { try { return (execFileSync('tasklist', ['/fo', 'csv', '/nh', '/fi', 'IMAGENAME eq WmiPrvSE.exe'], { encoding: 'utf8', timeout: 10000, windowsHide: true }).match(/^"/gm) || []).length; } catch (e) { return -1; } };
+  const esperarQueSeDuerma = async (minutos) => {
+    const t0 = performance.now();
+    while (wmi() > 0 && performance.now() - t0 < minutos * 60000) await new Promise((ok) => setTimeout(ok, 10000));
+    return `${Math.round((performance.now() - t0) / 1000)} s, wmiprvse=${wmi()}`;
+  };
+  const S = { skip: !EN_WIN && 'sólo en Windows' };
+  test('W1 Windows_ServicioAlEmpezar', S, () => { assert.fail(`wmiprvse al empezar=${wmi()}`); });
+  test('W2 Windows_EsperaQueSeDuerma', { ...S, timeout: 15 * 60000 }, async () => { assert.fail(`se durmió: ${await esperarQueSeDuerma(10)}`); });
+  test('W3 Windows_PowerShellVacio', S, () => { assert.fail(`vacío ${correr('exit 0')}`); });
+  test('W4 Windows_PadresConServicio_EnFrio', S, () => { assert.fail(`con servicio, en frío ${correr(CON_SERVICIO)} · wmiprvse=${wmi()}`); });
+  test('W5 Windows_PadresConServicio_OtraVez', S, () => { assert.fail(`con servicio, otra vez ${correr(CON_SERVICIO)}`); });
+  test('W6 Windows_PadresSinServicio', S, () => { assert.fail(`sin servicio ${correr(SIN_SERVICIO)} · wmiprvse=${wmi()}`); });
+  test('W7 Windows_PadresSinServicio_OtraVez', S, () => { assert.fail(`sin servicio, otra vez ${correr(SIN_SERVICIO)}`); });
+  test('W8 Windows_SeDuermeOtraVez', { ...S, timeout: 15 * 60000 }, async () => { assert.fail(`se durmió otra vez: ${await esperarQueSeDuerma(10)}`); });
+  test('W9 Windows_PadresConServicio_DormidoOtraVez', S, () => { assert.fail(`con servicio, dormido otra vez ${correr(CON_SERVICIO)}`); });
+}
+
 // Los árboles de procesos de estas pruebas tienen la forma de Mac: la ventana los juzga con las reglas de Mac en
 // cualquier máquina. Sin la plataforma usa la de la máquina, y en Windows leía estos árboles con las reglas de Windows.
 // La llamada que dice su plataforma (las de Windows, más abajo) o que no trae árbol (lee el de la máquina) va tal cual.
