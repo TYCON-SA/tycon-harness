@@ -22,9 +22,6 @@
 # mirar una captura vieja creyendo que es la nueva.
 
 set -uo pipefail
-# Las variables renombradas a inglés: el nombre viejo sigue valiendo hasta el retiro.
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/legacy-names.sh"
-legacy_env TYCON_CAPTURE_DIR; legacy_env TYCON_CAPTURE_SOURCE; legacy_env TYCON_CAPTURE_SIDE
 DEST_DIR="${TYCON_CAPTURE_DIR:-${TMPDIR:-/tmp}/tycon-captura}"
 ORIGEN_DIR="${TYCON_CAPTURE_SOURCE:-$HOME/Desktop}"
 LADO="${TYCON_CAPTURE_SIDE:-1600}"   # lado más largo; el tope duro del otro lado es 2000

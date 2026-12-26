@@ -460,11 +460,11 @@ else mal "T33b rc=${RC} llamadas=$(llamadas) pendientes=[$(cat "${BASE}/estado/p
 # `scripts/lib/` y nada en la ruta vieja. Falla si el guion busca el envío en la ruta vieja (exit 3).
 # La copia pública no trae el resumen diario: `scripts/nightly/dependencies/` es del equipo y el exportador lo
 # deja afuera. Ahí T34 no se puede medir y se dice. La señal de «copia pública» es la de siempre (sin el perfil del
-# equipo o sin el mapa de renombres); en el repo del equipo, que falte el resumen sigue siendo un rojo.
+# equipo); en el repo del equipo, que falte el resumen sigue siendo un rojo.
 echo "T34 ResumenDiario_Ensayo_UsaElEnvioDeScriptsLib (story 8.12 T27)"
 T34_NOT_MEASURED=0
 if [ ! -f "${RAIZ}/scripts/nightly/dependencies/daily-summary.js" ] \
-   && { [ ! -f "${RAIZ}/perfil-equipo.json" ] || [ ! -f "${RAIZ}/scripts/lib/renames.json" ]; }; then
+   && [ ! -f "${RAIZ}/team-profile.json" ] && [ ! -f "${RAIZ}/perfil-equipo.json" ]; then
   T34_NOT_MEASURED=1
   echo "  ⏭   — T34 NO MEDIDO: la copia pública no trae el resumen diario del equipo (scripts/nightly/dependencies/). No es un verde."
 else

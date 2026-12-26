@@ -95,7 +95,6 @@
     {"path":"scripts/site/cloud/azure.js","ceiling":5,"reason":"la nube donde corre el sitio (Azure), no Azure DevOps: su API de recursos usa _apis"},
     {"path":"scripts/site/deploy/azure-container-apps.js","ceiling":5,"reason":"la nube donde corre el sitio (Azure), no Azure DevOps: su API de recursos usa _apis"},
     {"path":"scripts/site/texts.js","ceiling":1,"reason":"texto o registro que nombra el archivo viejo de configuración o la dirección de la plataforma de un pedido para mostrarlo"},
-    {"path":"scripts/tools/legacy-retire-check.js","ceiling":2,"reason":"revisa los pipelines de Azure que todavía nombran un archivo viejo antes de retirarlo"},
     {"path":"scripts/tools/merge-pr.js","ceiling":1,"reason":"la dirección de Azure DevOps con que el merge de un pedido arma su comando (la plataforma la elige la capa, tanda A)"},
     {"path":"scripts/tools/office/page.js","ceiling":1,"reason":"texto o registro que nombra el archivo viejo de configuración o la dirección de la plataforma de un pedido para mostrarlo"},
     {"path":"scripts/tools/work-in-progress.js","ceiling":3,"reason":"reconoce un remoto de Azure DevOps para sacar su identidad (la consulta de pedidos va por la capa, tanda E)"},

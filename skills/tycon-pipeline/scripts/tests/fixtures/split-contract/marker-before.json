@@ -788,7 +788,6 @@
     "skills/tycon-pipeline/scripts/lib/home-command.js",
     "skills/tycon-pipeline/scripts/lib/late-snapshot.js",
     "skills/tycon-pipeline/scripts/lib/ledger-honesty.js",
-    "skills/tycon-pipeline/scripts/lib/legacy-names.js",
     "skills/tycon-pipeline/scripts/lib/main-check.js",
     "skills/tycon-pipeline/scripts/lib/manual-checks.js",
     "skills/tycon-pipeline/scripts/lib/marker-command.js",

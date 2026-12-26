@@ -495,9 +495,6 @@ let memoriaDelExamen = null;
 const avisosDichos = new Set();
 function avisarUnaVez(texto) { if (texto && !avisosDichos.has(texto)) { avisosDichos.add(texto); console.log(`⚠️  ${texto}`); } }
 
-// Los nombres viejos de las opciones siguen andando: antes de la primera lectura de argv. Sólo corrido, no cargado: la
-// línea de comandos de quien carga el archivo como módulo no es de este guion, y el aviso puede terminar el proceso.
-if (require.main === module) require('../lib/legacy-names.js').aliasArgv('scripts/controls-bench/advisor-runner.js', { exitCode: 2 });
 const argv = process.argv.slice(2);
 let _benchSettings = null;
 function benchSettingsPath() {

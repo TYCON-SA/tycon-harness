@@ -332,28 +332,6 @@ elif [ -f "$INTERNAL_HISTORY" ]; then
   fi
 fi
 
-# ── El mapa de renombres ──
-# Si el commit lo toca, se valida el del índice (no el del disco): repetidos, un nombre nuevo en castellano, uno que
-# choca, un valor sin su script o un archivo que llaman de afuera sin su reemplazo frenan.
-if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/publishing/spanish-names.js; then :
-elif git -C "$REPO_ROOT" diff --cached --name-only -- scripts/lib/renames.json | grep -q . && [ -f "$SPANISH_NAMES" ]; then
-  # un borrado del mapa no tiene nada que validar; cualquier otra falla de git al leerlo es «no pude mirar», y frena
-  if ! git -C "$REPO_ROOT" diff --cached --name-status -- scripts/lib/renames.json | grep -q '^D'; then
-    _MAPA_IDX="$(mktemp)" || { echo "⛔ COMMIT RECHAZADO — no pude validar el mapa de renombres (sin carpeta temporal)." >&2; exit 1; }
-    if ! git -C "$REPO_ROOT" show :scripts/lib/renames.json > "$_MAPA_IDX"; then
-      rm -f "$_MAPA_IDX"
-      echo "⛔ COMMIT RECHAZADO — no pude leer el mapa de renombres del índice (git show falló): no se valida a ciegas." >&2
-      exit 1
-    fi
-    if ! node "$SPANISH_NAMES" --check-map --map "$_MAPA_IDX" --map-name scripts/lib/renames.json --repo "$REPO_ROOT"; then
-      rm -f "$_MAPA_IDX"
-      echo "⛔ COMMIT RECHAZADO — el mapa de renombres no pasa (arriba dice qué entrada y por qué)." >&2
-      exit 1
-    fi
-    rm -f "$_MAPA_IDX"
-  fi
-fi
-
 # ── `$VAR` pegado a un carácter no ASCII en los .sh ──
 # En el bash 3.2 de macOS eso parte la variable, y en Linux con bash 5 no se reproduce. Mira lo stageado; un guion que
 # no se puede leer del índice frena.

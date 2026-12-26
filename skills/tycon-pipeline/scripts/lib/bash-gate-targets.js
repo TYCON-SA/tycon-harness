@@ -1497,19 +1497,11 @@ function anotarBorradosDeLaStory({ stateDir, sessionId, marker, rutas, via }) {
  * Anota dónde escribe un comando de consola, en `<estado>/console-writes/<sesión>.jsonl`: una línea `{path, ts}` por
  * destino. Lo lee `scripts/metrics/run-change.js` al archivar la corrida, para saber en qué repos buscar el cambio.
  * 🔴 NO va a `file-events/` ni al marcador: esos los leen los frenos de ATDD, y una escritura por consola ahí cambiaría
- *    sus veredictos. Es un registro, no un control: nunca cambia la decisión. Apagado: TYCON_NO_RUN_CHANGE=1. Si la
- *    carpeta tiene el nombre viejo, `prepareStateWrite` la muda; si la mudanza falla, va a la vieja y queda en hook-errors.log.
+ *    sus veredictos. Es un registro, no un control: nunca cambia la decisión. Apagado: TYCON_NO_RUN_CHANGE=1.
  */
 function anotarEscriturasConsola(stateDir, sessionId, rutas, kind = null) {
-  const legacy = require('./legacy-names.js');
-  const where = 'skills/tycon-pipeline/scripts/on-bash-write-gate.js';
-  if (soloDecidir || !rutas.length || legacy.readEnv('TYCON_NO_RUN_CHANGE', { where }) === '1') return;
-  const nueva = path.join(stateDir, 'console-writes');
-  let dir;
-  try { dir = legacy.prepareStateWrite(nueva, { where }); } catch (e) {
-    logHookError(e);
-    try { dir = legacy.legacyStatePath(nueva) || nueva; } catch (_) { dir = nueva; }
-  }
+  if (soloDecidir || !rutas.length || process.env.TYCON_NO_RUN_CHANGE === '1') return;
+  const dir = path.join(stateDir, 'console-writes');
   try {
     fs.mkdirSync(dir, { recursive: true });
     const sid = String(sessionId || 'sin-sesion').replace(/[^\w.-]/g, '_');

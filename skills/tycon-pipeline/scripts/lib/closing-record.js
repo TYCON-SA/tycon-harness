@@ -65,7 +65,7 @@ function anotarErrorDeCarga(motivo) {
 function anotarCierre({ freno, regla, veredicto, huella, sesion } = {}) {
   // Las suites de agent-skills que llaman a estos hooks con el HOME real lo apagan: sus decisiones son de prueba y
   // no pueden mezclarse con las del equipo en el buzón.
-  if (String(require('./legacy-names.js').readEnv('TYCON_CLOSURE_RECORD', { where: 'skills/tycon-pipeline/scripts/lib/closing-record.js' }) || '').toLowerCase() === 'off') return { escrito: false, motivo: 'apagada' };
+  if (String(process.env.TYCON_CLOSURE_RECORD || '').toLowerCase() === 'off') return { escrito: false, motivo: 'apagada' };
   const lib = rutaDeLaLib();
   if (!fs.existsSync(lib)) return { escrito: false, motivo: 'sin-lib' };
   let mod;

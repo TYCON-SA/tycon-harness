@@ -80,37 +80,6 @@ function nodeDelDisparador(env = process.env) {
   }
   try { fs.accessSync(bin, fs.constants.X_OK); return bin; } catch (_) { return process.execPath; }
 }
-// Las variables renombradas a inglés: el nombre viejo sigue valiendo hasta el retiro — un interruptor de
-// apagado viejo en el .zshrc sigue apagando. Sin la biblioteca al lado (el banco copia este archivo a un arnés de
-// mentira sin scripts/lib): paso directo con el nombre nuevo.
-// Lo mismo con el estado de la máquina renombrado (el sello y el log de launchd): se lee el nombre nuevo
-// y, si falta, el viejo; antes de escribir, el viejo pasa al nuevo con su historia. Sin la biblioteca: paso directo.
-const DONDE = 'scripts/controls-bench/periodic-exam.js';
-const { leerVariable, leerEstado, prepararEstado, diasDeAntes, anotarDiaDeAntes } = (() => {
-  try {
-    const { readEnv, resolveFile, prepareStateWrite, loadMap, usableEntries, recordUse } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
-    return {
-      // Los días de `scheduled_days` con su nombre anterior (en castellano): los dice el mapa de renombres
-      // (entradas `value` de este guion). Sin mapa —la copia pública, o la copia del banco sin scripts/lib— no hay ninguno.
-      diasDeAntes: () => {
-        const out = {};
-        try { for (const e of usableEntries(loadMap())) if (e.kind === 'value' && e.where === DONDE && e.option === 'scheduled_days') out[e.old] = e.new; } catch (_) { /* paso directo */ }
-        return out;
-      },
-      anotarDiaDeAntes: (viejo, nuevo) => { try { recordUse({ kind: 'value', old: viejo, new: nuevo, script: DONDE }); } catch (_) { /* anotar nunca rompe */ } },
-      leerVariable: (n) => readEnv(n, { where: DONDE }),
-      // leer nunca rompe: con el mapa ilegible o un sello que no se deja mirar, el nombre nuevo — dicho, no callado
-      leerEstado: (p) => {
-        try { return resolveFile(p, { where: DONDE }); } catch (e) {
-          process.stderr.write(`⚠️  examen-periodico: ${(e && e.message) || e} — se lee ${p}\n`);
-          return p;
-        }
-      },
-      prepararEstado: (p) => prepareStateWrite(p, { where: DONDE }),
-    };
-  } catch (_) { return { leerVariable: (n) => process.env[n], leerEstado: (p) => p, prepararEstado: (p) => p, diasDeAntes: () => ({}), anotarDiaDeAntes: () => {} }; }
-})();
-
 // ── El ÚNICO umbral de vejez del examen ────────────────────────────────────────────────────────
 // El período son 3-4 días; 8 deja lugar a UNA corrida perdida sin gritar. Lo consume también
 // `bench-notice.js`, que lo importa de acá — una sola definición, un solo lugar donde cambiarlo.
@@ -158,7 +127,7 @@ const DIAS_POR_DEFECTO = ['tuesday', 'friday'];
 
 /**
  * Los días programados como números de launchd (0 = domingo) y los que no se reconocen, tal como estaban escritos.
- * Sin días, los por defecto. Mayúsculas, espacios y acentos no importan. Un nombre anterior (del mapa) vale por el actual.
+ * Sin días, los por defecto. Mayúsculas, espacios y acentos no importan.
  */
 function diasProgramados(scheduled_days) {
   // un valor que no es lista (un texto suelto, un objeto) no cae callado a los días por defecto: es desconocido (con
@@ -167,17 +136,11 @@ function diasProgramados(scheduled_days) {
     return { numeros: [], desconocidos: [`${JSON.stringify(scheduled_days)} (scheduled_days no es una lista)`] };
   }
   const lista = Array.isArray(scheduled_days) && scheduled_days.length ? scheduled_days : DIAS_POR_DEFECTO;
-  const deAntes = diasDeAntes();
   const numeros = [];
   const desconocidos = [];
   for (const d of lista) {
     const escrito = String(d).trim();
-    const llano = escrito.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    let dia = llano;
-    if (!Object.prototype.hasOwnProperty.call(DIAS, dia) && Object.prototype.hasOwnProperty.call(deAntes, llano)) {
-      dia = deAntes[llano];
-      anotarDiaDeAntes(llano, dia);
-    }
+    const dia = escrito.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     if (Object.prototype.hasOwnProperty.call(DIAS, dia)) numeros.push(DIAS[dia]);
     else desconocidos.push(escrito);
   }
@@ -213,8 +176,8 @@ const RUTA_CLAVES_DEL_EQUIPO = path.join('.tycon', 'exam-config.json');
 function lugarDelExamen() {
   const propio = path.resolve(__dirname, '..', '..');
   const configPropia = path.join(__dirname, 'exam-config.json');
-  const repoVar = leerVariable('TYCON_EXAM_REPO');
-  const configVar = leerVariable('TYCON_EXAM_CONFIG');
+  const repoVar = process.env.TYCON_EXAM_REPO;
+  const configVar = process.env.TYCON_EXAM_CONFIG;
   if (repoVar || configVar) return { repo: repoVar || propio, config: configVar || configPropia, origen: 'variable' };
   const lugarPropio = { repo: propio, config: configPropia, origen: 'propio' };
   if (designaMaquina(leerJson(configPropia))) return lugarPropio;
@@ -260,7 +223,7 @@ function leerConfig(lugar) {
 
 /** Cómo se llama esta máquina, en todas las formas en que se la puede nombrar (minúsculas). */
 function identidadesDeMaquina() {
-  const forzada = leerVariable('TYCON_EXAM_MACHINE');
+  const forzada = process.env.TYCON_EXAM_MACHINE;
   if (forzada) return [forzada.toLowerCase().replace(/\.local$/, '')];
   const nombres = [];
   try { nombres.push(os.hostname()); } catch (_) { /* */ }
@@ -316,7 +279,7 @@ function periodoCumplido(selloIso, ahora, diasEntreCorridas) {
  * abandonado?" la contesta el tiempo desde su último latido, no desde que empezó.
  */
 function latirCandado(ruta, maquina) {
-  const cada = Number(leerVariable('TYCON_EXAM_HEARTBEAT_MS') || 10 * 60 * 1000);
+  const cada = Number(process.env.TYCON_EXAM_HEARTBEAT_MS || 10 * 60 * 1000);
   let yaAvisado = false;
   const t = setInterval(() => {
     try {
@@ -461,7 +424,7 @@ function plistDeseado({ label, nodeBin, script, scheduled_days, hour }) {
  * Todos los "no" son exit 0: no le toca no es un error.
  */
 function decidir(ctx, opciones = {}) {
-  if (leerVariable('TYCON_NO_NIGHTLY_EXAM') === '1')
+  if (process.env.TYCON_NO_NIGHTLY_EXAM === '1')
     return { correr: false, motivo: 'apagado', detalle: 'TYCON_NO_NIGHTLY_EXAM=1', exit: 0 };
   if (!opciones.forzar && !esMaquinaDesignada(ctx.cfg, ctx.identidades))
     return { correr: false, motivo: 'no-designada', exit: 0,
@@ -489,7 +452,7 @@ function rutaLog() {
 }
 
 function leerSello() {
-  try { return fs.readFileSync(leerEstado(rutaSello()), 'utf8').trim(); } catch (_) { return null; }
+  try { return fs.readFileSync(rutaSello(), 'utf8').trim(); } catch (_) { return null; }
 }
 
 function escribirJsonAtomico(destino, obj) {
@@ -552,7 +515,7 @@ function registrarIntento(benchDir, datos) {
  * Sin esto, una sesión vencida produce 5 horas de errores y un reporte que no mide nada.
  */
 function sondaDeSesion() {
-  const inyectada = leerVariable('TYCON_EXAM_PROBE');
+  const inyectada = process.env.TYCON_EXAM_PROBE;
   if (inyectada === 'off') return { ok: true };
   if (inyectada) {
     const r = spawnSync(inyectada, [], { encoding: 'utf8', timeout: 60000 });
@@ -574,7 +537,7 @@ function sondaDeSesion() {
   // Antes de la consulta: ¿las herramientas siguen donde quedaron anotadas? Bajo launchd el PATH es el mínimo y no
   // sirve para anotar; si una se mudó, el que sabe adónde es el shell de inicio del usuario (tools-path.js). Sin
   // encontrarla en ningún lado no se lanza nada.
-  const revision = revalidarHerramientas(['claude', 'codex'].filter((bin) => !leerVariable(`TYCON_EXAM_PROBE_${bin.toUpperCase()}`)));
+  const revision = revalidarHerramientas(['claude', 'codex'].filter((bin) => !process.env[`TYCON_EXAM_PROBE_${bin.toUpperCase()}`]));
   if (!revision.ok) {
     const donde = revision.causa ? `no está en la carpeta anotada, y ${revision.causa}` : 'no está en la carpeta anotada ni en el PATH del usuario';
     return { ok: false, motivo: revision.faltan.map((bin) => `${bin} ${donde}`).join(' · ') };
@@ -587,7 +550,7 @@ function sondaDeSesion() {
     { nombre: 'Codex', env: 'TYCON_EXAM_PROBE_CODEX', bin: 'codex', args: ['exec', '--skip-git-repo-check', 'ok'] },
   ];
   for (const h of HERRAMIENTAS) {
-    const inyectadaPropia = leerVariable(h.env);
+    const inyectadaPropia = process.env[h.env];
     // 🔴 RUTA ABSOLUTA, no nombre pelado. Bajo launchd el PATH es el mínimo de macOS
     // (`/usr/bin:/bin:/usr/sbin:/sbin`) y `claude` no está ahí: con el nombre pelado la sonda muere con
     // `spawnSync claude ENOENT`. La ruta se deduce del node que está corriendo (ver `tools-path.js`) y si la
@@ -698,7 +661,7 @@ function homeAjena() {
   // la ruta canónica del SISTEMA: en APFS la misma carpeta escrita con otra caja es la misma HOME,
   // y `fs.realpathSync` (la versión de JS) no normaliza la caja: sin esto, la máquina designada nunca instalaría
   const canon = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return path.resolve(p); } };
-  let real = leerVariable('TYCON_EXAM_REAL_HOME') || null;
+  let real = process.env.TYCON_EXAM_REAL_HOME || null;
   if (!real) {
     try { real = os.userInfo().homedir || null; } catch (_) { real = null; }
   }
@@ -724,7 +687,7 @@ function instalarTarea({ soloChequear, platform = process.platform } = {}) {
     return { cambio: false, homeAjena: true };
   }
   const cfg = leerConfig();
-  const dir = leerVariable('TYCON_EXAM_LAUNCHAGENTS') || path.join(os.homedir(), 'Library', 'LaunchAgents');
+  const dir = process.env.TYCON_EXAM_LAUNCHAGENTS || path.join(os.homedir(), 'Library', 'LaunchAgents');
   const label = 'ar.com.tycon.examen-periodico';
   const destino = path.join(dir, `${label}.plist`);
   const launchctl = process.env.LAUNCHCTL_BIN || 'launchctl';
@@ -809,10 +772,6 @@ function instalarTarea({ soloChequear, platform = process.platform } = {}) {
     return { cambio: false, designada: true, rechazado: true, inalcanzables: inalcanzables.map((h) => h.bin) };
   }
 
-  // 🔴 El log lo abre launchd, no este proceso: si el viejo no pasó al nombre nuevo ANTES de cargar la tarea, el nuevo
-  // nace vacío y la historia de las corridas anteriores queda en un archivo que nadie mira. Una
-  // copia que falla no frena la instalación: la tarea igual corre y el log nuevo empieza de cero, pero queda dicho.
-  try { prepararEstado(rutaLog()); } catch (e) { console.error(`examen: ${e && e.message}`); }
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(destino, contenido);
   spawnSync(launchctl, ['bootout', `gui/${process.getuid()}/${label}`], { stdio: 'ignore' });
@@ -934,7 +893,7 @@ async function main(argv) {
       registrarIntento(benchDir, { estado: 'incompleto', motivo: sonda.motivo, fase: 'sonda-de-sesion' });
       return 2;   // no haber podido mirar sí es un error
     }
-    const runner = leerVariable('TYCON_EXAM_RUNNER') || path.join(__dirname, 'advisor-runner.js');
+    const runner = process.env.TYCON_EXAM_RUNNER || path.join(__dirname, 'advisor-runner.js');
     const scratch = path.join(benchDir, `examen-scratch-${process.pid}.json`);
     // 🔴 EL TRABAJO NOCTURNO ES EL CHEQUEO DE VIDA — ~12 min en vez de ~3 h.
     //
@@ -1026,11 +985,7 @@ async function main(argv) {
     examenCompleto = true;
     registrarIntento(benchDir, { estado: 'completo', motivo: 'terminó entero', inicio, fin: reporte.fin });
     fs.mkdirSync(path.dirname(rutaSello()), { recursive: true });
-    // El sello viejo pasa al nombre nuevo antes de pisarlo. Si esa copia falla se sella igual: lo que
-    // se pisa es una fecha, y no sellar una corrida completa la repetiría entera (5h30) en la próxima sesión.
-    let destinoSello = rutaSello();
-    try { destinoSello = prepararEstado(destinoSello); } catch (e) { log(`el sello viejo no pasó al nombre nuevo: ${e && e.message}`); }
-    fs.writeFileSync(destinoSello, `${reporte.fin}\n`);
+    fs.writeFileSync(rutaSello(), `${reporte.fin}\n`);
     // Un rubro que la corrida no pudo medir se registra como tal, no como 0. Se deriva
     // de `tool`/`runs` con el MISMO criterio que el corredor y el aviso (un solo archivo): si
     // este examen corre con un corredor que todavía escribe ceros, el log igual dice la verdad.
@@ -1090,12 +1045,12 @@ function contarCasosDeGuia() {
  */
 function casosDeGuia(argv, deps = {}) {
   if (['--help', '-h', '--dry-run', '--install-task'].some((f) => argv.includes(f))) return { corrio: false, motivo: 'no en este modo' };
-  if (leerVariable('TYCON_NO_NIGHTLY_EXAM') === '1') return { corrio: false, motivo: 'apagado' };
+  if (process.env.TYCON_NO_NIGHTLY_EXAM === '1') return { corrio: false, motivo: 'apagado' };
   const corrio = deps.corrioElExamen !== undefined ? deps.corrioElExamen : examenCompleto;
   if (!corrio) return { corrio: false, motivo: 'el examen no terminó entero' };
   // un examen con el corredor inyectado (sus pruebas) no lanza agentes de verdad: sólo el corredor de guías inyectado
-  const inyectado = leerVariable('TYCON_EXAM_GUIDE_RUNNER');
-  if (!deps.spawn && !inyectado && leerVariable('TYCON_EXAM_RUNNER')) return { corrio: false, motivo: 'examen con corredor inyectado' };
+  const inyectado = process.env.TYCON_EXAM_GUIDE_RUNNER;
+  if (!deps.spawn && !inyectado && process.env.TYCON_EXAM_RUNNER) return { corrio: false, motivo: 'examen con corredor inyectado' };
   const repo = deps.repo || lugarDelExamen().repo;
   const log = deps.log || ((m) => console.error(`examen-periodico: ${m}`));
   const salida = dondeSeGuarda('guides', RUTA_GUIAS_QUE_VIAJA, repo, deps.home);
@@ -1212,10 +1167,6 @@ module.exports = {
 };
 
 if (require.main === module) {
-  // Los nombres viejos siguen andando. Sin la biblioteca al lado (la copia del banco), paso directo.
-  let legacy = null;
-  try { legacy = require(path.join(__dirname, '..', 'lib', 'legacy-names.js')); } catch (_) { legacy = null; }
-  if (legacy) legacy.aliasArgv('scripts/controls-bench/periodic-exam.js', { exitCode: 2, prefix: 'examen-periodico: ' });
   main(process.argv.slice(2))
     .then((c) => {
       try { casosDeGuia(process.argv.slice(2)); } catch (e) { console.error(`examen-periodico: los casos de guía no se pudieron lanzar: ${e && e.message}`); }

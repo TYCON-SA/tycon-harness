@@ -602,12 +602,8 @@ function archivosDelArnes() {
 function archivosDeAgentSkills(repo) {
   const out = [];
   const declaradosClientes = new Set();
-  // la carpeta se llama `clients`; un agent-skills anterior todavía tiene la vieja
-  const carpeta = ['clients', 'clientes'].map((n) => path.join(repo, 'packs', n, 'pack.json')).find((f) => fs.existsSync(f));
   try {
-    // un agent-skills anterior trae las claves viejas del manifiesto: se leen por el mapa
-    const { readKeysDeep } = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
-    const pack = readKeysDeep(JSON.parse(fs.readFileSync(carpeta, 'utf8')), 'packs/pack.json');
+    const pack = JSON.parse(fs.readFileSync(path.join(repo, 'packs', 'clients', 'pack.json'), 'utf8'));
     for (const r of pack.reviewers || []) declaradosClientes.add(r.agent);
   } catch (_) { /* sin paquete de clientes: entran todos */ }
   for (const f of caminar(path.join(repo, 'agents'), { profundidad: 1 })) {
@@ -728,7 +724,7 @@ test('T8 — este archivo no trae la organización ni el chat del equipo, ni ent
 // de un pedido del público la leería como un rojo nuevo en cada corrida). En el repo del equipo tiene que estar, como todos.
 /** Las excepciones de `list` cuyo archivo no está en el árbol `root` (las de `skills/`, en `skillsRoot`): las huérfanas. */
 function orphanExceptions(list, root, skillsRoot) {
-  const publicCopy = !fs.existsSync(path.join(root, 'perfil-equipo.json'));
+  const publicCopy = !['team-profile.json', 'perfil-equipo.json'].some((f) => fs.existsSync(path.join(root, f)));
   const out = [];
   for (const x of list) {
     const abs = x.archivo.startsWith('skills/') ? path.join(skillsRoot, x.archivo) : path.join(root, x.archivo);
@@ -754,7 +750,7 @@ test('T8b — sólo la copia pública perdona el archivo que falta, y sólo a la
     const team = path.join(lab, 'equipo');
     const copy = path.join(lab, 'copia');
     for (const d of [team, copy]) fs.mkdirSync(d, { recursive: true });
-    fs.writeFileSync(path.join(team, 'perfil-equipo.json'), '{}');
+    fs.writeFileSync(path.join(team, 'team-profile.json'), '{}');
     const list = [{ archivo: 'datos/privado.json', noViaja: true }, { archivo: 'datos/comun.json' }];
     assert.deepStrictEqual(orphanExceptions(list, team, team), ['datos/privado.json', 'datos/comun.json'], 'en el repo del equipo el archivo tiene que estar, declarado o no');
     assert.deepStrictEqual(orphanExceptions(list, copy, copy), ['datos/comun.json'], 'en la copia sólo se perdona la declarada `noViaja`');

@@ -67,43 +67,18 @@ const CONFIG = {
   denied: 'scripts/publishing/denylist.json',
   exporter: 'scripts/publishing/export.js',
   ceiling: 'scripts/publishing/names-ceiling.json',
-  parity: 'scripts/ci/product-parity.json',   // su ruta anterior sale del mapa (legacyPathsOf)
+  parity: 'scripts/ci/product-parity.json',
   profile: 'team-profile.json',
   legacyProfile: 'perfil-equipo.json',   // el nombre anterior del perfil: sigue diciendo «este árbol es del equipo»
 };
 /** El perfil que trae `dir` (el nombre de hoy primero), o undefined. */
 const profileIn = (dir) => [CONFIG.profile, CONFIG.legacyProfile].find((n) => fs.existsSync(path.join(dir, n)));
 const hasProfile = (dir) => Boolean(profileIn(dir));
-// En una foto de antes de la mudanza, la configuración vive en su ruta vieja, que sale del mapa de renombres —nunca
-// escrita acá—. Sin mapa (la copia pública) no hay rutas viejas.
-const legacyNames = require('../lib/legacy-names.js');
-// La configuración tiene ruta nueva (y también la lista, la tabla y la de denegación): una foto de antes de la mudanza
-// —la base de un `--range`, el HEAD de un pre-commit— la tiene en su ruta vieja. La vieja sale del mapa, nunca escrita
-// acá: la entrada `file` con ese nombre nuevo, o la `folder` que lo contiene. Primero la ruta nueva; la vieja, sólo si en
-// esa foto no está. Sin mapa (la copia pública) no hay rutas viejas.
-function legacyPathsOf(ruta, map = legacyNames.loadMap()) {
-  const files = [];
-  const folders = [];
-  for (const e of legacyNames.usableEntries(map)) {
-    if ((e.repo || 'arnes') !== 'arnes' || typeof e.old !== 'string' || typeof e.new !== 'string') continue;
-    if (e.kind === 'file' && e.new === ruta) files.push(e.old);
-    else if (e.kind === 'folder' && ruta.startsWith(`${e.new}/`)) folders.push(`${e.old}/${ruta.slice(e.new.length + 1)}`);
-  }
-  return [...new Set([...files, ...folders])].filter((x) => x !== ruta);
-}
-const CONFIG_LEGACY = new Map(Object.values(CONFIG).map((ruta) => [ruta, legacyPathsOf(ruta)]));
-/** La ruta con que una foto (un Map ruta → entrada) tiene esa configuración: la nueva, o la vieja del mapa; null si ninguna. */
+/** La ruta con que una foto (un Map ruta → entrada) tiene esa configuración, o null si no la tiene. */
 function configPathIn(harness, ruta) {
-  for (const r of [ruta, ...(CONFIG_LEGACY.get(ruta) || legacyPathsOf(ruta))]) {
-    const e = harness.get(r);
-    if (e && e.tipo === 'blob') return r;
-  }
-  return null;
+  const e = harness.get(ruta);
+  return e && e.tipo === 'blob' ? ruta : null;
 }
-/** ¿`p` es esa configuración, por su ruta nueva o por una vieja del mapa? Un rango cuya punta es de antes de la mudanza
- *  (repetir un rango histórico con el código actual) la toca por la vieja: lo tocado se reconoce por las dos. */
-const legacyOf = (ruta) => CONFIG_LEGACY.get(ruta) || legacyPathsOf(ruta);
-const isConfigPath = (ruta, p) => typeof p === 'string' && (p === ruta || legacyOf(ruta).includes(p));
 
 class CouldNotLook extends Error {}
 const say = (s) => process.stderr.write(`${s}\n`);
@@ -394,7 +369,7 @@ const MODE_LINK = '120000';
 
 /**
  * ¿El árbol que se commitea ES la forma publicada del arnés? Una señal POSITIVA: trae `PUBLISHED_MARK` y no trae lista
- * propia (ni en su ruta vieja). «No tiene lista ni perfil» no alcanza: eso también lo cumple cualquier laboratorio de
+ * propia. «No tiene lista ni perfil» no alcanza: eso también lo cumple cualquier laboratorio de
  * prueba, que en la máquina de quien mantiene pasaría a mirarse con la lista de verdad. Un árbol interno al que le
  * borraron la lista no cae acá (no trae la señal): sigue saliendo «no pude mirar».
  *
@@ -410,10 +385,9 @@ const MODE_LINK = '120000';
  * El antes sale de deshacer los cambios que `run` ya leyó: no le cuesta otra pregunta a git.
  */
 function isPublishedForm(repo, parents) {
-  const lists = [CONFIG.denied, ...legacyOf(CONFIG.denied)];
   // (rutas tal cual, desde la raíz —`hookGit` corre parado ahí—: sin magia de git, que una variable de ambiente puede apagar)
-  const staged = new Set(hookGit(repo, ['ls-files', '-z', '--', PUBLISHED_MARK, ...lists]).split('\0').filter(Boolean));
-  const published = (has) => has(PUBLISHED_MARK) && !lists.some(has);
+  const staged = new Set(hookGit(repo, ['ls-files', '-z', '--', PUBLISHED_MARK, CONFIG.denied]).split('\0').filter(Boolean));
+  const published = (has) => has(PUBLISHED_MARK) && !has(CONFIG.denied);
   // el antes de cada padre: lo que hay en el índice, deshaciendo lo que el commit le hace a esas rutas
   const befores = parents.filter((p) => p.sha).map((p) => (ruta) => {
     const now = p.changes.find((c) => c.path === ruta);
@@ -422,7 +396,7 @@ function isPublishedForm(repo, parents) {
     return staged.has(ruta);
   });
   if (!befores.length) return published((ruta) => staged.has(ruta));   // el primer commit de un repo: no hay antes, vale el índice
-  if (befores.some((had) => lists.some(had))) return false;            // el veto: traía lista propia
+  if (befores.some((had) => had(CONFIG.denied))) return false;            // el veto: traía lista propia
   return befores.some((had) => had(PUBLISHED_MARK));
 }
 
@@ -628,7 +602,7 @@ function run(args) {
   const harnessDisk = source === 'arnes' || unifiedCheckout(repo) ? repo : otherRepo(source).dir;
   if (thinLayout(repo, parents[0].sha) || (harnessDisk !== repo && thinLayout(harnessDisk))) return { outcome: 'not-applicable' };
   // 3 · sin la lista de denegación ni el perfil del equipo no hay lista por diseño (un laboratorio, el público por rango)
-  const lists = [CONFIG.denied, ...legacyOf(CONFIG.denied)];
+  const lists = [CONFIG.denied];
   const inTree = configPathIn(new Map(afterTree().map((e) => [e.ruta, e])), CONFIG.denied);
   const profile = profileIn(harnessDisk);
   if (!profile && !inTree && !lists.some((r) => fs.existsSync(path.join(harnessDisk, r)))) return { outcome: 'quiet' };
@@ -740,7 +714,7 @@ module.exports = {
   // las dos preguntas del modo de la forma publicada, para poder hacerlas sueltas en las pruebas
   isPublishedForm, isTeamMachine,
   // el freno de nombres en castellano (spanish-names.js) y la capa del instalador leen los repos con lo mismo
-  CouldNotLook, CONFIG, legacyPathsOf, configPathIn, isConfigPath, SOURCES, EMPTY_TREE, hookGit, isolated, indexTree, commitTree, otherRepo, blobReader,
+  CouldNotLook, CONFIG, configPathIn, SOURCES, EMPTY_TREE, hookGit, isolated, indexTree, commitTree, otherRepo, blobReader,
   parseJson, realOr,
   // el repo unido, partido por ruta (lo reusa spanish-names.js)
   sourceOfPath, splitTree, unifiedCheckout,

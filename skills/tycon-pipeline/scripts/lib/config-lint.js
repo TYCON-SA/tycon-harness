@@ -357,7 +357,6 @@ function lintPaquetes(txt, opts = {}) {
     return [{ tipo: 'packs-sin-lista', llave: 'packs', mensaje: `${e.message}. Con esa clave \`pipeline.js advisors\` FRENA.` }];
   }
   if (!declarados || !declarados.length) return [];
-  declarados = declarados.map((n) => packs.nombreActual(n));   // un nombre viejo de paquete sigue andando
   // La carpeta por defecto ausente es «ninguno instalado» (máquina sin paquetes); sólo una
   // TYCON_PACKS_DIR explícita inexistente es «no se pudo leer». `opts` es para las pruebas.
   const dir = opts.packsDir || packs.dirPaquetes();

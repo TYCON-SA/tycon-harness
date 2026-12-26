@@ -16,8 +16,7 @@
 #   T12  list, bulk-list, show y status ven todos los lugares y no crean nada
 #   T13  approve y reject mueven el archivo dentro del lugar donde estaba
 #   T15  sin tycon-home.js nadie cae al árbol: el observador lo dice y sale 0, el comando de revisión sale 1
-# Además: una carpeta que existe y no se deja leer se DICE (nunca se muestra como vacía); la mudanza de descartados de la
-# carpeta anterior no corre en un árbol sin buzón; un borrado que falla al aprobar no pierde la decisión.
+# Además: una carpeta que existe y no se deja leer se DICE (nunca se muestra como vacía); un borrado que falla al aprobar no pierde la decisión.
 #
 # Cómo corre: los guiones se COPIAN a un árbol de prueba (su raíz es ese árbol) y HOME es una carpeta de usuario de
 # laboratorio, con el ambiente vacío (`env -i`). El modelo es un `claude` de mentira en el PATH: no gasta un token ni
@@ -262,22 +261,6 @@ observar "$A" "$H" "$B"
 if [ "$RC" = 0 ] && grep -F "no es JSON válido" "$LAB/t11h.log" | grep -F "puede volver a proponerse" >/dev/null && ls "$CASA/pending/"*"-$H_NUEVA.yaml" > /dev/null 2>&1; then
   ok "T11 (h) con la configuración de la máquina rota, el observador anota que el clon que mantiene no se lee, y sigue"
 else bad "T11 (h) configuración rota" "rc=$RC $(tail -3 "$LAB/t11h.log" | tr '\n' ' ' | cut -c1-300)"; fi
-# (f) la mudanza de descartados de la carpeta anterior no corre en un árbol que no trae su buzón: nada pasa a inbox/
-V_CARPETA=""
-[ -f "$TCG/scripts/lib/renames.json" ] && V_CARPETA=$(node -e '
-  const l = require(process.argv[1]);
-  const e = l.usableEntries(l.loadMap()).find((x) => x.kind === "folder" && x.new === "inbox/instincts");
-  process.stdout.write(e ? e.old : "");' "$TCG/scripts/lib/legacy-names.js" 2>/dev/null)
-if [ -z "$V_CARPETA" ]; then echo "⏭️  T11 (f) la mudanza de descartados sin buzón: NO MEDIDO — copia pública sin el mapa de renombres"; else
-  A=$(arbol t11f); casa casa-t11f; B=$(modelo t11f nueva)
-  instinto "$A/$V_CARPETA/descartados/20260901-v-9a9a9a9a9a.yaml" "DESCARTE-DE-ANTES" "hash: 9a9a9a9a9a" "veces_descartada: 2"
-  observar "$A" "$H" "$B"; RC_O=$RC
-  revisar "$A" "$H" list
-  if [ "$RC_O" = 0 ] && [ "$RC" = 0 ] && [ ! -e "$A/inbox" ] && [ -f "$A/$V_CARPETA/descartados/20260901-v-9a9a9a9a9a.yaml" ] \
-    && ! ls "$CASA/descartados/"*9a9a9a9a9a* > /dev/null 2>&1 && ! grep -qF "Llevé" "$LAB/t11f.log"; then
-    ok "T11 (f) sin buzón, la mudanza de descartados de antes de la 8.12 no corre (ni con el observador ni con list): el árbol no gana inbox/ y lo viejo queda donde estaba"
-  else bad "T11 (f) mudanza sin buzón" "rc=$RC_O/$RC árbol=[$(primer_nivel "$A")] $(grep -c Llevé "$LAB/t11f.log")"; fi
-fi
 
 # ═══ T12 · list, bulk-list, show y status ven todos los lugares y no crean nada ═════════════════════════════════
 A=$(arbol t12 sobrante); casa casa-t12 bajada

@@ -19,10 +19,12 @@
  *   T30 Lentas_MedicionConCarga          — el antes y el después también en un día normal, con su carga
  *   T31 Lentas_UnArchivoPorSuite         — cada suite bajada en su archivo, y dos pedidos con suites distintas no chocan
  *   T32 Lentas_PartidaEnOtroArchivo      — una suite partida declara sus partes; cuentan como de la suite, y sin motivo frena
+ *   T33 Lentas_CasoRetirado              — un caso sacado sin declararlo frena; declarado con su historia y su motivo, no
  *
  * 🔴 Falla con: un registro sin medir, un después sobre la meta sin lo que falta o sin la excepción del dueño, una meta
  *    de suite mal calculada, una suite con un caso de menos o renombrado (salvo el que el registro declara en
- *    `casos_renombrados`, con su historia y su motivo), un `skip`
+ *    `casos_renombrados` o en `casos_retirados`, con su historia y su motivo; un retirado va con su nombre entero, estaba
+ *    en el commit de antes y ya no está en la suite), un `skip`
  *    nuevo, un peso o un tope menor, o una suite que pasó a correr sólo cuando se la toca. Una suite partida en otro
  *    archivo lo declara en `partida_en`, con su historia y su motivo: los casos, los saltos y los topes de sus partes
  *    cuentan como suyos. Cada parte es un archivo nuevo (no existía en el commit de antes), no se repite, está en
@@ -126,6 +128,26 @@ function archivosDeLaSuite(b) {
   return [b.archivo, ...partes];
 }
 /**
+ * Los casos de antes que hoy no están y el registro no explica. `b` es la bajada; `antes` y `hoy`, los nombres de los casos.
+ * Uno renombrado a propósito cuenta con su nombre nuevo, y uno retirado no se pide: los dos, sólo si el registro los
+ * declara con su historia y su motivo. Un retirado se compara por su nombre entero: el que no estaba antes, o el que
+ * todavía está, frena.
+ */
+function casosPerdidos(b, antes, hoy) {
+  const renombrados = new Map((b.casos_renombrados || []).map((r) => {
+    assert.ok(r.antes && r.ahora && r.historia && String(r.motivo || '').trim(), `${b.archivo}: un renombrado sin su historia o su motivo`);
+    return [r.antes, r.ahora];
+  }));
+  const retirados = new Set((b.casos_retirados || []).map((r) => {
+    assert.ok(r && r.caso && String(r.historia || '').trim() && String(r.motivo || '').trim(), `${b.archivo}: un retirado sin su nombre, su historia o su motivo`);
+    assert.ok(antes.includes(r.caso), `${b.archivo}: el retirado «${r.caso}» no estaba en el commit de antes: va el nombre entero de un caso`);
+    assert.ok(!hoy.has(r.caso), `${b.archivo}: el retirado «${r.caso}» todavía está en la suite`);
+    assert.ok(!renombrados.has(r.caso), `${b.archivo}: «${r.caso}» está declarado como renombrado y como retirado`);
+    return r.caso;
+  }));
+  return antes.filter((c) => !retirados.has(c)).map((c) => renombrados.get(c) || c).filter((c) => !hoy.has(c));
+}
+/**
  * Los casos que la suite le pasó a la parte en el commit que creó la parte: los que la suite tenía justo antes, ya no
  * tiene y la parte trae. Vacío si la parte no nació de la suite (o no se encuentra el commit que la creó).
  */
@@ -211,17 +233,28 @@ test('T19 Lentas_MismosCasos — cada suite bajada tiene todos los casos del com
     const antes = enCommit(bases[i], b.archivo);
     assert.ok(antes !== null, `${b.archivo} no existía en el commit de antes`);
     assert.ok(casos(b.archivo, antes).length > 0, `${b.archivo}: no encontré sus casos`);
-    // un caso que una historia posterior renombró a propósito cuenta con su nombre nuevo: sólo si el registro lo declara,
-    // con su historia y su motivo
-    const renombrados = new Map((b.casos_renombrados || []).map((r) => {
-      assert.ok(r.antes && r.ahora && r.historia && String(r.motivo || '').trim(), `${b.archivo}: un renombrado sin su historia o su motivo`);
-      return [r.antes, r.ahora];
-    }));
     // un caso de menos o renombrado sin declararlo frena; uno nuevo no: la suite puede crecer después de bajada. Los de
     // sus partes declaradas cuentan como suyos
     const hoy = new Set(archivosDeLaSuite(b).flatMap((a) => casos(a, fs.readFileSync(path.join(ROOT, a), 'utf8'))));
-    assert.deepEqual(casos(b.archivo, antes).map((c) => renombrados.get(c) || c).filter((c) => !hoy.has(c)), [], `${b.archivo}: le faltan casos que tenía, o cambiaron de nombre`);
+    assert.deepEqual(casosPerdidos(b, casos(b.archivo, antes), hoy), [], `${b.archivo}: le faltan casos que tenía, o cambiaron de nombre`);
   }
+});
+
+test('T33 Lentas_CasoRetirado — un caso sacado sin declararlo frena; declarado con su historia y su motivo, no', () => {
+  const antes = ['T1 uno', 'T2 dos', 'T3 tres'];
+  const hoy = new Set(['T1 uno', 'T3 tres']);
+  const con = (retirados, mas = {}) => ({ archivo: 'x.test.js', casos_retirados: retirados, ...mas });
+  const dos = { caso: 'T2 dos', historia: '1.1', motivo: 'lo que probaba ya no existe' };
+  assert.deepEqual(casosPerdidos({ archivo: 'x.test.js' }, antes, hoy), ['T2 dos'], 'sin declararlo, el caso falta');
+  assert.deepEqual(casosPerdidos(con([dos]), antes, hoy), [], 'declarado con su historia y su motivo, no falta');
+  assert.deepEqual(casosPerdidos(con([dos]), antes, new Set(['T1 uno'])), ['T3 tres'], 'el retirado no tapa a otro que falta');
+  assert.throws(() => casosPerdidos(con([{ ...dos, motivo: ' ' }]), antes, hoy), /sin su nombre, su historia o su motivo/);
+  assert.throws(() => casosPerdidos(con([{ ...dos, historia: '' }]), antes, hoy), /sin su nombre, su historia o su motivo/);
+  assert.throws(() => casosPerdidos(con([{ ...dos, caso: 'T1 uno' }]), antes, hoy), /todavía está en la suite/);
+  for (const caso of ['T9 nunca estuvo', 'T2', 'T2*', '*', '.*']) {
+    assert.throws(() => casosPerdidos(con([{ ...dos, caso }]), antes, hoy), /no estaba en el commit de antes/, `«${caso}» no es el nombre entero de un caso`);
+  }
+  assert.throws(() => casosPerdidos(con([dos], { casos_renombrados: [{ antes: 'T2 dos', ahora: 'T3 tres', historia: '1.1', motivo: 'x' }] }), antes, hoy), /renombrado y como retirado/);
 });
 
 test('T20 Lentas_RomperDaRojo — cada bajada dice qué se rompió y qué caso suyo dio rojo', () => {

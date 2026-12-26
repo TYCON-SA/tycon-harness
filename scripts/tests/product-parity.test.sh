@@ -399,39 +399,6 @@ else
   sin_lista_real "20b (rasgos del despliegue reales)"
 fi
 
-# ---------------------------------------------------------------- 21. un rasgo que nombra un guion renombrado acepta LOS DOS nombres
-# Los guiones de scripts/ci tienen nombre en inglés. Los pipelines de los productos de hoy siguen
-# llamando al nombre viejo (su reemplazo los atiende hasta el retiro) y un producto nuevo nace con el nuevo: un patrón
-# que aceptara uno solo pondría roja la paridad entre productos que no cambiaron nada, o dejaría afuera al producto
-# nuevo. Este caso lee los patrones del JSON de verdad y arma los nombres desde el mapa de renombres (no literales).
-MAPA21="$AQUI/scripts/lib/renames.json"
-if [ ! -f "$MAPA21" ]; then
-  ok "NO MEDIDO: sin el mapa de renombres (copia pública) — el caso 21 no aplica"
-elif ! lista_real_de_productos; then
-  sin_lista_real "21 (guiones renombrados)"
-else
-  res21=$(node -e '
-const c=require(process.argv[1]); const m=require(process.argv[2]); const path=require("path"); const bad=[]; let vistos=0;
-const pares=m.entries.filter(e=>e&&e.kind==="file"&&typeof e.old==="string"&&e.old.startsWith("scripts/ci/")&&typeof e.new==="string")
-  .map(e=>[path.posix.basename(e.old), path.posix.basename(e.new)]);
-for (const r of c.rasgos) {
-  if (typeof r.patron!=="string") continue;
-  for (const [viejo,nuevo] of pares) {
-    // un paso de pipeline que llama al guion por el artefacto, con nombre de paso adelante (un rasgo puede anclarse a él)
-    const paso=(g)=>"  name: ChangedForms\n    bash \"$(Agent.TempDirectory)/arnes-ci/"+g+"\"\n";
-    const re=new RegExp(r.patron);
-    const conViejo=re.test(paso(viejo)), conNuevo=re.test(paso(nuevo));
-    if (!conViejo && !conNuevo) continue;
-    vistos++;
-    if (conViejo!==conNuevo) bad.push(r.id+" acepta "+(conViejo?viejo:nuevo)+" y no "+(conViejo?nuevo:viejo));
-  }
-}
-if (!vistos) bad.push("ningún rasgo nombra un guion renombrado de scripts/ci: el caso no mide nada");
-console.log(bad.join(" · "));' "$LISTA_ORG" "$MAPA21")
-  [ -z "$res21" ] && ok "🔴 cada rasgo que nombra un guion renombrado acepta el nombre viejo (productos de hoy) y el nuevo (producto nuevo)" \
-    || no "🔴 rasgos con un solo nombre: $res21"
-fi
-
 # ---------------------------------------------------------------- «sin productos» declarado a propósito
 # ParityControl_ExplicitNoProducts_ExitsZeroAndSaysSo — la copia pública trae un product-parity.json sintético sin productos:
 # el control dice que no comparó nada y sale 0, pero SÓLO con la marca explícita; sin ella, lo de siempre (2).

@@ -12,16 +12,9 @@
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SYNC="$AQUI/scripts/setup/sync-claude-md-blocks.sh"
-# La ruta vieja del guion, armada del mapa (nunca escrita a mano: es la que traen las marcas de cada máquina).
-# La copia pública no lleva el mapa (nace con los nombres nuevos): ahí no hay marcas viejas que probar y el caso 4 se
-# saltea con constancia; el resto usa la marca con la ruta actual.
-MAPA="$AQUI/scripts/lib/renames.json"
-VIEJA=""
-if [ -f "$MAPA" ]; then
-  VIEJA="$(node -e 'const e=require(process.argv[1]).entries.find((x)=>x.new==="scripts/setup/sync-claude-md-blocks.sh");process.stdout.write(e?e.old:"")' "$MAPA" 2>/dev/null)"
-  [ -n "$VIEJA" ] || { echo "❌ sync-codex: el mapa no trae la ruta vieja de sync-claude-md-blocks.sh"; exit 1; }
-fi
-MARCA_VIEJA="<!-- TYCON_BLOCK:response-style START — generado por tycon-claude-guides/${VIEJA:-scripts/setup/sync-claude-md-blocks.sh} · NO EDITAR A MANO (se pisa en el próximo SessionStart); editá claude-md-blocks/response-style.md y commiteá -->"
+# Una ruta que el guion no tiene: es lo que traen las marcas de una máquina que no se actualizó.
+VIEJA="scripts/otra-carpeta/sync-claude-md-blocks.sh"
+MARCA_VIEJA="<!-- TYCON_BLOCK:response-style START — generado por tycon-claude-guides/$VIEJA · NO EDITAR A MANO (se pisa en el próximo SessionStart); editá claude-md-blocks/response-style.md y commiteá -->"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 ok(){ echo "✅ sync-codex: $1"; }
 no(){ echo "❌ sync-codex: $1"; fallos=$((fallos+1)); }
@@ -58,28 +51,24 @@ corre "1"
 [ "$(marca "$TMP/AGENTS.md")" = "1" ] && ok "con la variable, el espejo se estrena" || no "con la variable no lo creó"
 
 # ── 4. T15 R1_SyncBlocks_OldMarkersRewrittenOnce las marcas que cada máquina ya tiene nombran
-# la ruta vieja del guion ($VIEJA, del mapa). Se reconocen por su prefijo y la corrida siguiente las reescribe con la
+# otra ruta del guion ($VIEJA). Se reconocen por su prefijo y la corrida siguiente las reescribe con la
 # ruta nueva (scripts/setup/), sin duplicar el bloque; una segunda corrida no cambia nada.
-if [ -z "$VIEJA" ]; then
-  echo "⏭ sync-codex: NO MEDIDO — T15: copia pública sin el mapa de renombres (no hay marcas viejas que reescribir)"
-else
-  rm -f "$TMP/AGENTS.md"
-  printf '%s\n%s\n%s\n' "# lo mío" \
-    "$MARCA_VIEJA" \
-    "VIEJO
+rm -f "$TMP/AGENTS.md"
+printf '%s\n%s\n%s\n' "# lo mío" \
+  "$MARCA_VIEJA" \
+  "VIEJO
 <!-- TYCON_BLOCK:response-style END -->" > "$TMP/CLAUDE.md"
-  corre ""
-  if [ "$(marca "$TMP/CLAUDE.md")" = "1" ] && grep -q 'scripts/setup/sync-claude-md-blocks.sh' "$TMP/CLAUDE.md" \
-     && ! grep -qF "tycon-claude-guides/$VIEJA " "$TMP/CLAUDE.md" && ! grep -q 'VIEJO' "$TMP/CLAUDE.md" \
-     && grep -q '^# lo mío$' "$TMP/CLAUDE.md"; then
-    ok "T15 una marca con la ruta vieja se reescribe con la nueva, una sola vez y sin tocar lo del dev"
-  else
-    no "T15 la marca vieja no quedó reescrita una sola vez con la ruta nueva"
-  fi
-  cp "$TMP/CLAUDE.md" "$TMP/CLAUDE.antes"
-  corre ""
-  cmp -s "$TMP/CLAUDE.md" "$TMP/CLAUDE.antes" && ok "T15 la segunda ejecución no cambia nada" || no "T15 la segunda ejecución volvió a cambiar el archivo"
+corre ""
+if [ "$(marca "$TMP/CLAUDE.md")" = "1" ] && grep -q 'scripts/setup/sync-claude-md-blocks.sh' "$TMP/CLAUDE.md" \
+   && ! grep -qF "tycon-claude-guides/$VIEJA " "$TMP/CLAUDE.md" && ! grep -q 'VIEJO' "$TMP/CLAUDE.md" \
+   && grep -q '^# lo mío$' "$TMP/CLAUDE.md"; then
+  ok "T15 una marca con la ruta vieja se reescribe con la nueva, una sola vez y sin tocar lo del dev"
+else
+  no "T15 la marca vieja no quedó reescrita una sola vez con la ruta nueva"
 fi
+cp "$TMP/CLAUDE.md" "$TMP/CLAUDE.antes"
+corre ""
+cmp -s "$TMP/CLAUDE.md" "$TMP/CLAUDE.antes" && ok "T15 la segunda ejecución no cambia nada" || no "T15 la segunda ejecución volvió a cambiar el archivo"
 
 # ── 5. T21 Applier_NoLegacyBakUnderHarness_YesStandalone lanzado por harness.js
 # (TYCON_HARNESS_SNAPSHOT_DIR puesta) el sync no deja sus .bak de CLAUDE.md ni del espejo AGENTS.md —la copia la tomó el

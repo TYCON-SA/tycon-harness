@@ -161,26 +161,6 @@ process.exit(ok ? 0 : 1);' "$reg"; } \
   && ok "C10: cada migración deja su resultado en sql-compile.jsonl (lo que permite medir antes de decidir si frena)" \
   || no "C10: $(cat "$reg" 2>/dev/null)"
 
-# ── C13. el registro con nombre viejo pasa al nuevo sin perder su historia ───
-# El nombre viejo sale del mapa de renombres (no se escribe literal). Con sólo el viejo, la primera
-# medición lo copia al nuevo y anota ahí; el viejo queda intacto hasta el retiro.
-# En la copia pública el mapa no viaja: sin nombre viejo no hay nada que migrar, el caso se saltea con motivo.
-if [ ! -f "$AQUI/scripts/lib/renames.json" ]; then
-  ok "C13: se saltea — copia pública, sin el mapa de renombres"
-else
-viejo="$(node -e 'const m=require(process.argv[1]);const e=m.entries.find(x=>x.batch==="D2"&&x.new.endsWith("/sql-compile.jsonl"));process.stdout.write(e?require("path").basename(e.old):"")' "$AQUI/scripts/lib/renames.json")"
-repo
-mkdir -p "$TMP/h/.claude/.tycon-pipeline"
-[ -n "$viejo" ] && echo '{"ts":"2026-09-01T00:00:00Z","repo":"historia-vieja"}' > "$TMP/h/.claude/.tycon-pipeline/$viejo"
-printf 'PRINT 1;\n' > database/064_ok.sql && git add database/064_ok.sql
-correr "${CONF[@]}" >/dev/null
-reg="$TMP/h/.claude/.tycon-pipeline/sql-compile.jsonl"
-{ [ -n "$viejo" ] && grep -q 'historia-vieja' "$reg" 2>/dev/null && grep -q '064_ok.sql' "$reg" \
-  && [ "$(wc -l < "$TMP/h/.claude/.tycon-pipeline/$viejo" | tr -d ' ')" = "1" ]; } \
-  && ok "C13: el registro nuevo trae la historia del viejo y la medición nueva; el viejo queda intacto" \
-  || no "C13: viejo=«${viejo}» · nuevo=$(cat "${reg}" 2>/dev/null)"
-fi
-
 # ── C11. apagado explícito: silencio ─────────────────────────────────────────────────────────────
 repo
 printf 'PRINT 1;\n' > database/062_ok.sql && git add database/062_ok.sql

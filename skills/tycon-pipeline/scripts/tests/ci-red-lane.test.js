@@ -274,6 +274,35 @@ test('CiRedLane_Save_RunsFailedCheck (T17) @story-8.322 @ac-14', () => {
   assert.strictEqual(lane.frenoAlGuardar({ reason: 'otro' }), null);
 });
 
+// 🔴 Falla con: un paquete declarado que no está instalado (el nombre que tuvo antes de renombrarse) saca sus controles sin
+// decirlo, y el arreglo se guarda sin correrlos.
+test('CiLocalChecks_DeclaredPackNotInstalled_Stops', (t) => {
+  const packs = require(path.join(SCRIPTS, 'lib', 'packs.js'));
+  const dir = tmp(t, 'ci-rojo-packs-');
+  escribir(dir, 'acme/agents/rev-acme.md', '---\nname: rev-acme\n---\n# rev-acme\n');
+  escribir(dir, 'acme/pack.json', JSON.stringify({ name: 'acme', description: 'controles de la prueba',
+    reviewers: [{ agent: 'rev-acme', group: 'base', when: { detection: 'csModified' }, surface: { paths: ['**/*.cs'] }, depth: 'lean', prefixes: ['ACM'] }],
+    ciLocalChecks: [{ name: 'Lint', run: ['node', '-e', '0'] }] }));
+  const antes = { TYCON_PACKS_DIR: process.env.TYCON_PACKS_DIR, TYCON_PACKS_DEFAULT: process.env.TYCON_PACKS_DEFAULT };
+  Object.assign(process.env, { TYCON_PACKS_DIR: dir, TYCON_PACKS_DEFAULT: 'all' });
+  packs.resetCache();
+  t.after(() => {
+    for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    packs.resetCache();
+  });
+  const conPacks = (lista) => {
+    const repo = tmp(t, 'ci-rojo-declara-');
+    git(repo, 'init', '-q', '-b', 'main');
+    escribir(repo, '.tycon/advisors.yaml', `packs: [${lista}]\n`);
+    git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'base');
+    return require(path.join(SCRIPTS, 'lib', 'ci-local-checks.js')).controlesDe(repo);
+  };
+  assert.deepStrictEqual(conPacks('acme').controles.map((c) => c.nombre), ['Lint'], 'con su nombre de hoy corre');
+  const viejo = conPacks('clientes');
+  assert.deepStrictEqual(viejo.controles, []);
+  assert.match(viejo.errores.join(' '), /el repo declara el paquete «clientes» en `packs:` y no está instalado en /);
+});
+
 // 🔴 Falla con: pedirle revisores y pase al arreglo de un rojo de CI por una ruta de riesgo alto.
 test('CiRedLane_NoPlanNoReviewers_HighRisk (T18) @story-8.322 @ac-15', () => {
   const carril = { ciRojo: { pedido: 6910 }, reason: 'x', riesgoAlto: { regla: 'produccion' } };

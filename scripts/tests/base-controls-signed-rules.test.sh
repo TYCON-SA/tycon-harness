@@ -580,7 +580,9 @@ done
 # cambiar sólo el permiso de ejecución: pide la firma en un archivo marcado y no en uno sin marca. 🔴 mutación: sin el
 # renglón que mira el permiso de los marcados, el primero entra sin constancia
 cambiar_el_permiso() { # cambiar_el_permiso <repo> <archivo>: el pedido le da permiso de ejecución y no toca el contenido
-  pr "$1"; chmod +x "$1/$2"; commit "$1" "cambia sólo el permiso"
+  # en los dos lugares: Windows no guarda el permiso en el disco y git toma el del índice; en Mac y Linux, el `git add` de
+  # commit() pone en el índice el del disco
+  pr "$1"; chmod +x "$1/$2"; git -C "$1" update-index --chmod=+x "$2"; commit "$1" "cambia sólo el permiso"
   is "T122 el pedido cambia sólo el permiso de $2" ":100644 100755" "$(lab_git -C "$1" diff --raw main pedido -- "$2" | cut -c1-14)"
 }
 P="${R}-permiso"; cp -R "${R}-sin-pedido" "${P}"

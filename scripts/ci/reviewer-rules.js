@@ -36,7 +36,6 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { runGit } = require('../lib/clean-git-env.js');
-const { readEnv, prepareStateWrite, LegacyNamesError } = require('../lib/legacy-names.js');
 
 const ARCHIVOS = ['CLAUDE.md', '.claude/CLAUDE.md'];
 const DENIED = path.join(__dirname, '..', 'publishing', 'denylist.json');
@@ -217,13 +216,10 @@ function registrar(fila) {
   try {
     const dir = path.join(stateDirOf(os.homedir()));
     fs.mkdirSync(dir, { recursive: true });
-    // El nombre viejo pasa al nuevo con su historia antes de la primera línea; si la copia falla,
-    // no se anota (un registro nuevo sin la historia del viejo la perdería para siempre).
-    const registro = prepareStateWrite(path.join(dir, 'reviewer-rules.jsonl'), { where: 'scripts/ci/reviewer-rules.js' });
-    fs.appendFileSync(registro, JSON.stringify({ ts: new Date().toISOString(), ...fila }) + '\n');
+    fs.appendFileSync(path.join(dir, 'reviewer-rules.jsonl'), JSON.stringify({ ts: new Date().toISOString(), ...fila }) + '\n');
   } catch (e) {
     // medir nunca rompe el commit, pero una medición que no se anota se dice (si no, la serie se corta callada)
-    process.stderr.write(`⚠️  reglas-revisores: no se anotó la medición — ${e instanceof LegacyNamesError ? e.message : (e && e.code) || (e && e.message) || e}\n`);
+    process.stderr.write(`⚠️  reglas-revisores: no se anotó la medición — ${(e && e.code) || (e && e.message) || e}\n`);
   }
 }
 
@@ -245,7 +241,7 @@ function git(repo, args) {
  * @param {number} [o.topeMs]
  */
 async function correr({ repo, env = process.env, fetchImpl = globalThis.fetch, escribir = (s) => process.stderr.write(s), deniedList, topeMs } = {}) {
-  if (readEnv('TYCON_REVIEWER_RULES', { env, where: 'scripts/ci/reviewer-rules.js' }) === '0') return 0;
+  if (env.TYCON_REVIEWER_RULES === '0') return 0;
   // Con renombres (`R`): mover CLAUDE.md ↔ .claude/CLAUDE.md en el mismo commit que agrega una regla
   // dejaría el aviso mudo con `--diff-filter=ACM` (sql-compile usa AMR).
   const staged = repo === null ? null : git(repo, ['diff', '--cached', '--name-status', '-M', '--diff-filter=ACMR']);
