@@ -4336,6 +4336,11 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/turn-meter.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-group-findings.js",
       "requiere": []

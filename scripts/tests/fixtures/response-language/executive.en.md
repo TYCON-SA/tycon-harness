@@ -29,7 +29,7 @@ weeks; affects other people or a client): recommendation in one line, the contex
 what it costs, and the question; in an options box, that goes in each description. Names, order, a small fix or the
 obvious: as usual.
 
-**Limits** — `response-style-meter.js` measures them when the turn closes and charges them on the
+**Limits** — `turn-meter.js` measures them when the turn closes and charges them on the
 next one: **1300 characters of prose** (≈13 lines; code and tables do not count)
 and 1 section heading. It is measured in characters: a paragraph with no breaks is "one line" and
 six lines for the reader. **Sentences of ~20 words, one idea per sentence** (from ASD-STE100,
@@ -55,7 +55,7 @@ answer** —the pipeline run dir, the session scratchpad, a `.md` in the repo if
 an Artifact if it is visual— and the chat gets conclusion + path. Without a destination, the dump
 always wins; hence the order. Applies to: advisor reports · subagent results (relaying is
 summarizing, not transcribing) · raw output of scripts, tests or linters · lists of touched files ·
-tables of more than ~8 rows · transcripts. **Never paste what already lives in a file** (`response-style-meter.js` measures the length).
+tables of more than ~8 rows · transcripts. **Never paste what already lives in a file** (`turn-meter.js` measures the length).
 
 ## Progress notices
 

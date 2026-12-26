@@ -688,11 +688,14 @@ function launchedFromApp({ home, sid, coord }) {
   let s = null;
   let names = [];
   try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (e) { return e.code === 'ENOENT' ? { launched: false } : { launched: false, problem: `no pude leer las sesiones (${e.code || e.message})` }; }
+  let ilegibles = 0;
   for (const f of names) {
     let x;
-    try { x = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { continue; }
+    try { x = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { ilegibles += 1; continue; }
     if (x && x.sessionId === sid) { s = x; break; }
   }
+  // sin la sesión y con archivos que no se pudieron leer (uno a medio escribir puede ser el suyo): no se sabe, y se dice
+  if (!s && ilegibles) return { launched: false, problem: `no pude leer ${ilegibles === 1 ? 'una sesión' : `${ilegibles} sesiones`} de ${dir}` };
   if (!s || s.entrypoint !== 'claude-desktop' || /^(bg|background)$/.test(String(s.kind)) || !APP_HOST_ID.test(String(s.hostSessionId || ''))) return { launched: false };
   // ya confirmada con esta misma coordinadora: no se vuelven a leer las conversaciones
   if (appLaunchedRead(home)[sid] === coord) return { launched: true };

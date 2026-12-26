@@ -29,7 +29,7 @@ Cada parte existe porque sin ella la regla se cumple en la letra y falla igual. 
 | Conclusión primero | Una regla que cubre sólo los mensajes que PIDEN una decisión deja afuera el cierre de una corrida, que sale como volcado técnico | "Conclusión primero, detalle a pedido", en todo mensaje y en el cierre del pipeline |
 | Castellano llano | "Conclusión primero" no dice CON QUÉ PALABRAS ni EN CUÁNTAS LÍNEAS: se puede escribir un muro perfectamente ordenado que igual no se entiende | Nada sin traducir, tope ~10 líneas, sin `##` para una pregunta puntual, una decisión por vez, opciones descritas por lo que pasa |
 | Avisos de progreso | Leída como si aplicara sólo DENTRO de un mensaje y no ENTRE mensajes: con 16 subagentes sale un aviso por cada uno; ninguno largo, todos juntos un muro | Cada aviso es una respuesta; se agrupa por tanda; se ofrece el detalle |
-| El detalle tiene destino | Decir QUÉ NO HACER no alcanza: cuando una tarea produce material, el chat es el único lugar adonde puede ir, así que va | El detalle tiene un destino OBLIGATORIO (archivo ANTES de la respuesta) + el medidor `response-style-meter.js` |
+| El detalle tiene destino | Decir QUÉ NO HACER no alcanza: cuando una tarea produce material, el chat es el único lugar adonde puede ir, así que va | El detalle tiene un destino OBLIGATORIO (archivo ANTES de la respuesta) + el medidor `turn-meter.js` |
 | El reporte de un subagente | "Mis respuestas" se lee como sólo del agente principal; el volcado se acumula en los reportes de los subagentes (40 renglones con rule IDs, sin una línea que diga qué pasó) | El reporte de un subagente también es una respuesta: 1-3 bullets + acción + detalle aparte; deberes del orquestador |
 | Sin alternativa | "Detalle abajo bajo `### Detalle`, **o** directamente ofrecido": esa "o" es la fuga; se cumple la letra y se pegan 30 renglones igual | El detalle va a un archivo y el reporte devuelve la ruta. Y mirar `tools:` antes de pedir el archivo |
 | Quién lee | Con la regla escrita y el medidor activo, se incumple igual. El patrón no es olvidarse: es ABANDONARLA apenas hay material técnico interesante que contar | "Quién lee esto: un ejecutivo" + la regla madre (§3) |
@@ -42,7 +42,7 @@ ENTIENDA y pueda DECIDIR, no para demostrar el trabajo hecho.**
 1. **Conclusión primero**, en palabras de negocio: qué pasó / qué se está haciendo / qué sigue.
 2. **Cero tecnicismos sin traducir** la primera vez que aparecen.
 3. **El detalle nunca viaja solo**: queda guardado en un archivo y se entrega únicamente si la persona
-   lo pide. El largo de cada respuesta lo mide `scripts/hooks/response-style-meter.js` al cerrar el turno.
+   lo pide. El largo de cada respuesta lo mide `scripts/hooks/turn-meter.js` al cerrar el turno.
 4. **Toda pregunta lleva contexto claro + pregunta clarita**, y una decisión por vez — si el lector no
    puede decidir con lo que le mandaste, el mensaje falló.
 
@@ -113,10 +113,10 @@ resumen es lo único que se lee en el chat.
 
 ## 6. El medidor: qué mide, por qué caracteres, por qué no bloquea
 
-Hooks `scripts/hooks/response-style-meter.js` (`Stop`: mide el mensaje final del turno) +
-`response-style-notice.js` (`UserPromptSubmit`: cobra el veredicto al inicio del turno siguiente, una
-vez por infracción, y re-inyecta la regla en compacto junto con la ruta del texto archivado). Instalados
-por `install-tycon-hooks.sh` en cada máquina; casos en `scripts/controls-bench/cases/hooks/02-meters.json`.
+Hook `scripts/hooks/turn-meter.js`, en dos eventos: `Stop` (mide el mensaje final del turno) y
+`UserPromptSubmit` (cobra el veredicto al inicio del turno siguiente, una
+vez por infracción, y re-inyecta la regla en compacto junto con la ruta del texto archivado). Lo instala
+`install-tycon-hooks.sh` en cada máquina; casos en `scripts/controls-bench/cases/hooks/02-meters.json`.
 
 - **Qué cuenta**: caracteres de prosa FUERA de bloques de código; las tablas y el código no cuentan (un
   artefacto que el user pidió no es verbosidad). También líneas de prosa y títulos de sección.
@@ -138,7 +138,7 @@ por `install-tycon-hooks.sh` en cada máquina; casos en `scripts/controls-bench/
   todos por texto pegado (`scripts/lib/message-language.js`).
 - **Opt-out**: `TYCON_RESPONSE_METER=0`. Se calla en el sandbox de evals (`TYCON_EVAL_SANDBOX=1`) para
   no sesgar las mediciones del banco.
-- **Estadística de cumplimiento**: `node scripts/hooks/response-style-meter.js --report [--all]`.
+- **Estadística de cumplimiento**: `node scripts/hooks/turn-meter.js --report style [--all]`.
 - **Desagüe automático**: el texto que se pasó queda archivado en `~/.claude/response-style/long/` —
   lo que se fue de largo ya está guardado y se puede citar por ruta en vez de re-pegarlo.
 
@@ -156,8 +156,8 @@ prosa; el tope se fijó apenas arriba.
 **Por qué un medidor y no más texto normativo**: esta regla era la única del arnés sin gate mecánico —
 todo lo demás que se cumple (tests, advisors, lints, safety-guard) se cumple porque algo lo verifica.
 **Por qué no bloquea el turno**: bloquear haría que el modelo escriba un segundo mensaje después del
-muro ya leído, o sea más ruido. Mide, archiva y cobra en el turno siguiente. (El medidor de ejecución
-en segundo plano, `blocking-meter.js`, copió este molde.)
+muro ya leído, o sea más ruido. Mide, archiva y cobra en el turno siguiente. (La medida de ejecución
+en segundo plano, en el mismo gancho, hace igual.)
 
 ## 7. Relación con el pipeline
 
@@ -203,7 +203,7 @@ están dichas y resumidas se vuelven ignorables:
   instrucción de formato" (el ítem de checklist del orquestador).
 
 Si en una próxima poda alguna de estas parece sobrar, este es el lugar para leer por qué está. Y si
-`node scripts/hooks/response-style-meter.js --report` muestra que el cumplimiento cae en las semanas
+`node scripts/hooks/turn-meter.js --report style` muestra que el cumplimiento cae en las semanas
 siguientes a la poda, lo primero que se devuelve al bloque son estas frases — no la historia.
 
 **Próximo candidato — PODADO el 2026-09-06**: tras esta poda el bloque más pesado del `CLAUDE.md`

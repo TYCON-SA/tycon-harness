@@ -100,8 +100,20 @@ function withSite(m, url) { m.url = url; return m; }
 
 const REMOVED = ['TF_BUILD', 'AGENT_ID', 'BUILD_BUILDID', 'SYSTEM_TEAMFOUNDATIONCOLLECTIONURI', 'GITHUB_ACTIONS', 'CI', 'NODE_TEST_CONTEXT',
   'TYCON_HOME', 'TYCON_GUIDES_DIR', 'TCG', 'TYCON_SKILLS_DIR', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_OFFICE_LINK', 'TYCON_EVAL_SANDBOX', 'TYCON_PROFILE'];
+// La carpeta de la cuenta, según el sistema, es la casa de juguete: así el gancho la trata como la casa de una máquina de
+// verdad. Sin esto la casa de juguete es una casa de prueba, y el gancho no pide el alta ni lanza el proceso. La precarga
+// va por NODE_OPTIONS para que llegue también a la puesta al día que el gancho lanza aparte. TEST_ACCOUNT_HOME vacío: la
+// casa vuelve a ser de prueba.
+let precarga = null;
+function comoLaCuenta(home) {
+  if (!precarga) {
+    precarga = path.join(tmp('office-cuenta-'), 'cuenta.js');
+    fs.writeFileSync(precarga, "const os = require('os'); const h = process.env.TEST_ACCOUNT_HOME; if (h) { const o = os.userInfo; os.userInfo = (...a) => ({ ...o(...a), homedir: h }); }\n");
+  }
+  return { TEST_ACCOUNT_HOME: home, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(precarga.replace(/\\/g, '/'))}`.trim() };
+}
 function envOf(m, more = {}) {
-  const env = { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_TEST: '1' };
+  const env = { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_TEST: '1', ...comoLaCuenta(m.home) };
   for (const k of REMOVED) delete env[k];
   return { ...env, ...more };
 }
@@ -2042,6 +2054,40 @@ test('T45b Enlace_SinAlta_FallaDiciendoQuePaso: si el alta no llega al sitio, el
   assert.strictEqual(site.enrolls.length, 0, 'el alta no llegó');
   const lock = readLock(m);
   assert.ok(!lock || !alive(lock.pid), 'el proceso que lanzó el gancho quedó parado');
+});
+
+const { accountHome } = require(path.join(ROOT, 'scripts', 'lib', 'sandbox-home.js'));
+const sinCuenta = () => (accountHome() ? false : 'el sistema no dice la carpeta de la cuenta');
+
+// 🔴 Falla con: un laboratorio que simulaba el arranque con otra HOME le mandaba su clave al sitio de la organización,
+// que la dejaba como una máquina por aprobar, y dejaba prendido el proceso de la oficina.
+test('T-CASA-1 CasaDePrueba_NoSeEnlaza: con una HOME que no es la de la cuenta, ni el arranque ni un pedido mandan nada al sitio ni lanzan el proceso', { skip: sinCuenta() }, async () => {
+  const site = await toySite();
+  const m = withSite(toy(), site.url);
+  const deCasa = { TEST_ACCOUNT_HOME: '' };
+  const first = await hook(m, deCasa);
+  assert.strictEqual(first.status, 0, first.stderr);
+  assert.strictEqual(first.stdout, '', 'no dice nada');
+  const pedido = await hookOn(m, 'UserPromptSubmit', deCasa);
+  assert.strictEqual(pedido.status, 0, pedido.stderr);
+  assert.ok(!fs.existsSync(stampOf(m)), 'un pedido no lanza la puesta al día de la capa');
+  await sleep(800);
+  assert.strictEqual(site.enrolls.length, 0, 'la clave de la casa de prueba llegó al sitio');
+  assert.strictEqual(siteLink().readKey(m.sdir), null, 'armó una clave');
+  assert.strictEqual(readLock(m), null, 'lanzó el proceso de la oficina');
+  await site.stop();
+});
+
+test('T-CASA-2 CasaDeLaCuenta_SeEnlaza: con la HOME de la cuenta, el mismo arranque pide el alta y lanza el proceso, como siempre', { skip: sinCuenta() }, async () => {
+  const site = await toySite();
+  const m = withSite(toy(), site.url);
+  const first = await hook(m);
+  assert.strictEqual(first.status, 0, first.stderr);
+  assert.strictEqual(site.enrolls.length, 1, 'un pedido de alta');
+  assert.ok(siteLink().readKey(m.sdir), 'armó el par');
+  assert.ok(await until(() => readLock(m) !== null), 'lanzó el proceso');
+  await stopServer(m);
+  await site.stop();
 });
 
 test('T46 ProcesoVivo_ReleeSiteUrl: el proceso vivo se enlaza, cambia de sitio o se desenlaza al aviso, sin cortarlo', async () => {

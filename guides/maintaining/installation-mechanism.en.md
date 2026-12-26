@@ -536,7 +536,8 @@ as files** (`kind: release`). It is used by the new machines that install with `
   as `failed` (only an older `harness/` is the fallback going back).
 - **Commands**: `update --check` (0 up to date · 3 new · 2 could not look, with the reason: no network, proxy not answering, no
   permission, 404, the cap with its time), `rollback` (the swap the other way round, downloading nothing; like the automatic way back, it removes the hooks the
-  undone version added, and leaves the person's own; without `previous/` it sends you to `install --version`),
+  undone version added, and leaves the person's own; without `previous/` it sends you to `install --version`. A Claude Code
+  or Codex session left open keeps the hooks it read at start, and one of them may be gone: restart it),
   `doctor` (each file against its manifest `.tycon-release.json`; without git; network only with `--fetch`), `uninstall` (it also removes
   the version folders and the links; it leaves the permission and the third-party cache, and says so).
 - **The notices** that look at the repo (`dependencias` (dependencies), `tablero` (dashboard), `producción` (production), `branch-guard`) do not run git

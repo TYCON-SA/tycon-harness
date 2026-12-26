@@ -44,6 +44,25 @@ test('T1 IsSandboxHome_OtherHomeYes_AccountHomeNo', () => {
   assert.strictEqual(isSandboxHome(casa(), null), false, 'sin saber la de la cuenta, no se dice que es de prueba');
 });
 
+test('T7 IsSandboxHome_Windows_SinMayusculasNiFormasDelAcento_MacYLinuxTalCual', () => {
+  // 🔴 rojo si: en Windows la misma casa escrita con otras mayúsculas, o con el acento en otra forma, cuenta como de
+  // prueba; o si en Mac y Linux dos carpetas que sólo difieren en mayúsculas pasan a contar como una
+  const { isSandboxHome } = require(LIB);
+  const nfc = path.join(tmp, 'no-esta', 'José');
+  const nfd = path.join(tmp, 'no-esta', 'José');
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...original, value: 'win32' });
+  try {
+    assert.strictEqual(isSandboxHome(nfc, nfd), false, 'el mismo acento en dos formas es la misma casa');
+    assert.strictEqual(isSandboxHome(path.join(tmp, 'no-esta', 'Ana'), path.join(tmp, 'no-esta', 'ana')), false, 'sin mayúsculas');
+    assert.strictEqual(isSandboxHome(path.join(tmp, 'no-esta', 'Ana'), path.join(tmp, 'no-esta', 'Otra')), true);
+  } finally { Object.defineProperty(process, 'platform', original); }
+  if (process.platform !== 'win32') {
+    assert.strictEqual(isSandboxHome(path.join(tmp, 'no-esta', 'Ana'), path.join(tmp, 'no-esta', 'ana')), true, 'en Mac y Linux, como siempre');
+    assert.strictEqual(isSandboxHome(nfc, nfd), true, 'en Mac y Linux, como siempre');
+  }
+});
+
 test('T2 TempSweep_InASandboxHome_DoesNotLookAtTheMachine', { skip: process.platform === 'win32' && 'en Windows la carpeta temporal está en la HOME: ya es de la casa' }, () => {
   // 🔴 rojo si: con la HOME de juguete el barrido lista las carpetas temporales de la máquina (con --dry-run: no borra)
   const home = casa();
