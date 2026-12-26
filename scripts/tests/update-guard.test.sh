@@ -634,7 +634,7 @@ else
     F72="$(foto "$SYS")"
     if [ -z "$OWN72" ] || [ -z "$FIXED72" ]; then no "T72 · no pude leer en el instalador de partida qué piezas piden la contraseña"
     elif [ -n "$CHANGED72" ]; then
-      if ! upd && dice "trae otro .*pide contraseña" && ["$(foto "$SYS")" = "$F72" ]; then
+      if ! upd && dice "trae otro .*pide contraseña" && [ "$(foto "$SYS")" = "$F72" ]; then
         ok "T72 · caso «cambió una pieza de la contraseña» (${CHANGED72# }): no se actualiza sola, no toca nada y dice que hace falta la contraseña"
       else no "T72 · cambió ${CHANGED72# } y la actualización no pidió la contraseña, o tocó lo instalado: $(salida)"; fi
     elif upd && dice "se actualizó solo" && cmp -s "$AQUI/scripts/lib/legacy-names.js" "$SYS/opt/tycon/lib/legacy-names.js" \
