@@ -5799,24 +5799,13 @@ function textoDe(seg) {
 /**
  * ¿El segmento arranca con el escape `TYCON_PR_BY_HAND=1` PEGADO al comando? Sólo así vale: desde
  * el entorno sería permanente y silencioso, y en cualquier otra parte del texto sería un accidente.
- * El nombre viejo de la variable sigue valiendo hasta el retiro y anota su uso.
  */
-// Los nombres de cada variable de escape, pedidos al mapa de renombres una sola vez por proceso: la revisión de la noche
-// llama a `tieneEscape` por cada pedido de cada comando, y cada consulta al mapa mira el disco y recorre el mapa entero.
-const NOMBRES = new Map();
 function tieneEscape(seg, nombre = 'TYCON_PR_BY_HAND') {
-  const legacy = (() => { try { return require('./legacy-names.js'); } catch (_) { return null; } })();
-  if (!NOMBRES.has(nombre)) NOMBRES.set(nombre, legacy ? legacy.envNames(nombre) : [nombre]);
-  const nombres = NOMBRES.get(nombre);
   let i = 0;
   let visto = false;
   while (i < seg.length && seg[i].esBandera && /^[A-Za-z_][A-Za-z0-9_]*=/.test(seg[i].texto)) {
     const [, val] = seg[i].texto.split(/=(.*)/s);
-    const cual = nombres.find((n) => seg[i].texto.startsWith(`${n}=`));
-    if (cual && CIERTO.has(String(val).toLowerCase())) {
-      visto = true;
-      if (cual !== nombre) legacy.recordUse({ kind: 'env', old: cual, new: nombre, script: 'scripts/lib/command-tokens.js' });
-    }
+    if (seg[i].texto.startsWith(`${nombre}=`) && CIERTO.has(String(val).toLowerCase())) visto = true;
     i++;
   }
   // Después de las variables puede venir `command` / `env` antes del binario: el escape vale igual.

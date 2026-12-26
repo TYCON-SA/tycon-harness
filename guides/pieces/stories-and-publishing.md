@@ -342,15 +342,15 @@ _scripts/publishing/ + guides/maintaining/mirror-publishing.md_
 
 ## scripts/lib/legacy-names.js
 
-_scripts/lib/legacy-names.js + scripts/lib/renames.json + guides/maintaining/english-names.md_
+_scripts/lib/legacy-names.js + guides/maintaining/english-names.md_
 
-**Qué es:** Lo que queda del traductor de nombres viejos: reescribe en cada máquina las rutas de antes, según el mapa `renames.json`.
+**Qué es:** Lo que cambia, en cada máquina, la carpeta anterior del arnés por la de hoy.
 
-**Por qué existe:** Una máquina que se actualiza después de mucho tiempo todavía tiene en su configuración las rutas anteriores al renombre a inglés.
+**Por qué existe:** Cuando el arnés se muda de carpeta, la configuración de la máquina sigue apuntando a la anterior, y sus ganchos dejarían de andar.
 
-**Quién la usa:** El instalador, con `--migrate-machine`, y las pocas piezas que faltan pasar.
+**Quién la usa:** La mudanza del arnés y el chequeo de su carpeta al arrancar.
 
-**Dónde se prueba:** `scripts/tests/legacy-names.test.js` y `scripts/tests/legacy-names-install.test.sh`
+**Dónde se prueba:** `scripts/tests/harness-reroot.test.js` y `scripts/tests/legacy-names.test.js`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptsliblegacy-namesjs)
 

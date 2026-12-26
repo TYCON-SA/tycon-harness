@@ -52,9 +52,6 @@ test('Config_LegacyClockifyTrue_ReadsClockify @story-7.40 @ac-5', () => {
   const t = TC.timeTracking(TC.leer({ home: viejo, env: env(viejo) }));
   assert.strictEqual(t.value, 'clockify');
   assert.strictEqual(t.legacy, true);
-  const log = path.join(viejo, '.claude', '.tycon-pipeline', 'legacy-names.jsonl');
-  const logs = [log, path.join(viejo, '.tycon', 'state', 'legacy-names.jsonl')].filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf8')).join('');
-  assert.match(logs, /integrations\.clockify/, 'el uso del nombre viejo queda anotado');
 
   const apagado = casa();
   machineFile(apagado, { integrations: { clockify: false } });

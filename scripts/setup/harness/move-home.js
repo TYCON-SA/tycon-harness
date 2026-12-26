@@ -350,8 +350,8 @@ function profileFold({ ctx, oldTree, ownConfigData = null, oldConfigData = null 
   // fallida con el motivo, no una excepción suelta en el plan
   let own, old;
   try {
-    own = isObject(ownConfigData) ? sectionsOfToday(ownConfigData, ctx) : {};
-    old = isObject(oldConfigData) ? sectionsOfToday(oldConfigData, ctx) : {};
+    own = isObject(ownConfigData) ? sectionsOfToday(ownConfigData) : {};
+    old = isObject(oldConfigData) ? sectionsOfToday(oldConfigData) : {};
   } catch (e) { return none('broken', r.ruta, `la configuración de la máquina no se puede fundir: ${(e && e.message) || e}`); }
   const moves = [], had = [], skipped = [];
   for (const e of r.entradas) {
@@ -604,18 +604,19 @@ function configPending(p) {
   const target = real(p.oldConfig);
   return Boolean(target) && target !== real(p.newConfig) && target !== p.newConfig;
 }
-// los nombres viejos de sección que la configuración sigue aceptando viven en el mapa de renombres (scripts/lib/renames.json)
-// y los traduce legacy-names.js, el mismo lector que usa tycon-config: al fundir dos archivos, el viejo puede
-// traer una sección con su nombre viejo y el nuevo con el actual; con las dos formas en un archivo, tycon-config lo rechaza
-// como roto. Acá cada archivo se pasa al nombre actual ANTES de fundir (y el uso del
-// nombre viejo queda anotado en la máquina, como cualquier otro)
-function sectionsOfToday(obj, ctx) {
-  const LN = require('../../lib/legacy-names.js');
-  const TC = require('../../lib/tycon-config.js');
-  // en TODOS los niveles (readKeysDeep): también las claves de adentro de una sección (nocturnos → nightly, buzon → mailbox).
-  // Con un solo nivel, un valor de la máquina escrito con el nombre viejo no contaría como «ya lo tenía», el perfil se
-  // escribiría al lado con el nombre nuevo y el archivo quedaría roto para todo lector. Las dos formas con valores distintos tiran LegacyNamesError: quien llama lo trata como configuración rota
-  return LN.readKeysDeep(obj, TC.DONDE_CLAVES, { home: ctx.home });
+// Dos secciones de la configuración se siguen leyendo con su nombre de antes (tycon-config.js las acepta). Al fundir dos
+// archivos, el viejo puede traer una con ese nombre y el nuevo con el de hoy; con las dos formas y valores distintos en un
+// archivo, tycon-config lo rechaza como roto. Por eso cada archivo se pasa al nombre de hoy ANTES de fundir. Las dos formas
+// con valores distintos en un mismo archivo tiran: quien llama lo trata como configuración rota
+const SECTION_TODAY = Object.freeze({ rutas: 'paths', integraciones: 'integrations' });
+function sectionsOfToday(obj) {
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const today = Object.hasOwn(SECTION_TODAY, k) ? SECTION_TODAY[k] : k;
+    if (Object.hasOwn(out, today) && !require('util').isDeepStrictEqual(out[today], v)) throw new Error(`«${today}» y su nombre de antes están los dos con valores distintos: dejá sólo «${today}»`);
+    out[today] = v;
+  }
+  return out;
 }
 /** Deja un archivo sólo para quien corre: 0600, o en Windows sin herencia y con control total sólo para su usuario. */
 function onlyForUser(file, platform = process.platform) {
@@ -676,12 +677,12 @@ function foldSplitConfig(ctx, { log = () => {}, symlink = (target, at) => fs.sym
   // traer aunque la vieja cambie después, así una que la persona sacó de config.json no vuelve desde la vieja
   const keysOf = (o) => Object.entries(o).flatMap(([k, v]) => (isObject(v) ? Object.keys(v).map((s) => `${k}.${s}`) : [k]));
   const seen = new Set(isObject(mark) && Array.isArray(mark.keys) ? mark.keys : []);
-  const oldAll = sectionsOfToday(old0, ctx);
+  const oldAll = sectionsOfToday(old0);
   const oldToday = {};
   for (const [k, v] of Object.entries(oldAll)) {
     if (isObject(v)) { const fresh = Object.fromEntries(Object.entries(v).filter(([s]) => !seen.has(`${k}.${s}`))); if (Object.keys(fresh).length) oldToday[k] = fresh; } else if (!seen.has(k)) oldToday[k] = v;
   }
-  const ownToday = sectionsOfToday(own0, ctx);
+  const ownToday = sectionsOfToday(own0);
   // `inCopy`: lo que queda escrito en la vieja (la copia de la fusión trae también lo de la propia)
   const remember = (inCopy = oldAll) => { try { writeJson(markFile, { copy_sha256: sha(readText(p.oldConfig)), keys: [...new Set([...seen, ...keysOf(oldAll), ...keysOf(inCopy)])], at: nowIso() }); return true; } catch (e) { log(`no pude anotar en ${markFile} que ${p.oldConfig} ya se miró (${e.code || e.message}): una clave que saques de ${p.newConfig} podría volver desde ella`); return false; } };
   // la vieja no trae ninguna clave que la propia no tenga: no hay nada que fundir ni que respaldar (los valores de la
@@ -726,7 +727,7 @@ function stageConfigMoved(ctx, j, log) {
     // se comprobó en las precondiciones; si dejó de leerse en el medio no se funde lo que no se lee, y tampoco se sigue
     // en silencio: es un fallo DURANTE (la mudanza se deshace y lo dice), no una etapa que «pasó»
     if (!isObject(old0)) throw new Error(`${p.oldConfig} dejó de leerse como JSON durante la mudanza: no fundo lo que no se lee`);
-    old = sectionsOfToday(old0, ctx);
+    old = sectionsOfToday(old0);
   }
   // la propia que existe y no se lee NO es «vacía»: pisarla perdería el permiso de GitHub (cazador de fallos silenciosos,
   // vuelta 2: el mismo caso que el tycon.json viejo, en el otro archivo)
@@ -734,7 +735,7 @@ function stageConfigMoved(ctx, j, log) {
   if (lexists(p.newConfig)) {
     const own0 = readJson(p.newConfig);
     if (!isObject(own0)) throw new Error(`${p.newConfig} no se lee como JSON: no fundo nada encima`);
-    own = sectionsOfToday(own0, ctx);
+    own = sectionsOfToday(own0);
   }
   const merged = mergeConfigs(old, own);
   let folded = 0;

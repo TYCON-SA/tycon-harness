@@ -172,7 +172,6 @@
     { "what": "el esqueleto de settings.json cuando no existe", "reason": "settings.json es del dev; el arnés posee sólo sus hooks y sus claves adentro", "kind": "file", "where_pattern": "settings\\.json$" },
     { "what": "la normalización de --ff-only --autostash en el git pull de la línea de arranque", "reason": "edita una línea que no es suya (la del dev, o la que escribe harness.js); no deja una pieza nueva" },
     { "what": "quitar los hooks reemplazados, los legacy y los opt-in apagados", "reason": "es sacar, no dejar: lo que se saca no está al terminar" },
-    { "what": "reescribir rutas viejas de archivos renombrados (legacy-names.js --migrate-machine)", "reason": "corrige entradas que ya están (y que el reporte anota por su nombre nuevo); no agrega piezas" },
     { "what": "instalar sqlite3", "reason": "es un paquete del sistema: lo instala el gestor de paquetes y queda del sistema" },
     { "what": "actualizar el binario de engram (brew o go)", "reason": "engram es una herramienta del dev con su propio instalador; el arnés sólo la lleva al pin" },
     { "what": "git config --unset core.hooksPath local vestigial", "reason": "quita una configuración rota de un repo; no deja nada" },
