@@ -4080,6 +4080,81 @@ test('Windows_LeerLosProcesos_RutaFijaSinModulosYSinTocarLaEmergencia', () => {
   assert.strictEqual(ow.leerArbol({ plataforma: 'win32', spawnSync: () => assert.fail('no lee') }), null, 'la lectura de la emergencia queda como estaba');
 });
 
+// --- la lectura de procesos de Windows: sus dos módulos, por su ruta fija y sin buscarlos ------------------------------
+
+const PS_MODULES = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules';
+const ON_WINDOWS = process.platform === 'win32';
+const MODULE_NOT_LOADED = { status: 1, stdout: '', stderr: "Import-Module : The specified module 'CimCmdlets.psd1' was not loaded because no valid module file was found in any module directory." };
+
+test('Windows_LeerLosProcesos_CargaSusDosModulosPorSuRutaYNoLosBusca', () => {
+  const queries = [];
+  const spy = (cmd, args, o) => { queries.push({ cmd, query: args[args.length - 1], o }); return { status: 0, stdout: '[]' }; };
+  ow.leerArbolWindows({ spawnSync: spy });
+  ow.leerCercanosWindows({ pid: 500, hijos: true, herramientas: true, spawnSync: spy });
+  ow.leerAncestrosWindows({ pid: 500, spawnSync: spy });
+  assert.strictEqual(queries.length, 3);
+  for (const { cmd, query, o } of queries) {
+    assert.strictEqual(cmd, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+    assert.ok(query.startsWith("$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module "), query.slice(0, 100));
+    assert.ok(query.includes(`'${PS_MODULES}\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1'`), 'el de Select-Object y ConvertTo-Json');
+    assert.ok(query.includes(`'${PS_MODULES}\\CimCmdlets\\CimCmdlets.psd1'`), 'el de Get-CimInstance');
+    assert.ok(query.indexOf('Import-Module') < query.indexOf('Get-CimInstance'), 'los módulos se cargan antes de la consulta');
+    assert.strictEqual(o.timeout, 15000, 'el tope no cambia');
+  }
+});
+
+test('Windows_UnModuloQueNoCarga_NoLeeLosProcesosYElClickNoSeAnota', () => {
+  assert.strictEqual(ow.leerArbolWindows({ spawnSync: () => MODULE_NOT_LOADED }), null);
+  assert.strictEqual(ow.leerCercanosWindows({ pid: 500, herramientas: true, spawnSync: () => MODULE_NOT_LOADED }), null);
+  // el gancho que anota el click lee los padres con la misma lectura: sin ella, no reconoce a la herramienta y no anota
+  const h = oaReal.lanzadoPorLaHerramienta({ pid: 500, casa: 'C:\\Users\\dev', plataforma: 'win32',
+    leerAncestros: ({ pid }) => ow.leerAncestrosWindows({ pid, spawnSync: () => MODULE_NOT_LOADED }) });
+  assert.strictEqual(h.ok, false);
+  assert.strictEqual(h.noLeida, true);
+  assert.match(require('../hooks/owner-approval-record.js').sinProcesos(h, [{ tipo: 'click' }]), /no aprobó nada/);
+});
+
+// En Windows de verdad: la lectura con PowerShell 5.1, también en una máquina con PowerShell 7 y sus módulos en el ambiente.
+// Una lectura que pasa su tope de 15 s da null: leer es haber terminado a tiempo
+test('Windows_LecturaReal_LeeSusProcesosAntesDelTope', { skip: !ON_WINDOWS && 'sólo en Windows' }, () => {
+  const previous = process.env.PSModulePath;
+  process.env.PSModulePath = ['C:\\Program Files\\PowerShell\\7\\Modules', path.join(os.homedir(), 'Documents', 'PowerShell', 'Modules'), previous].filter(Boolean).join(';');
+  let read;
+  try {
+    read = owDelArnes.leerCercanosWindows({ pid: process.pid, herramientas: true });
+  } finally {
+    if (previous === undefined) delete process.env.PSModulePath; else process.env.PSModulePath = previous;
+  }
+  assert.ok(read, 'leyó los procesos');
+  assert.ok(read.some((p) => p.pid === process.pid), 'con este proceso');
+});
+
+// En Windows de verdad: un módulo que no está en su ruta fija, o un comando de un módulo que no se cargó, no se buscan
+// en otra carpeta: la lectura falla entera
+test('Windows_LecturaReal_SinElModuloEnSuRutaNoLee', { skip: !ON_WINDOWS && 'sólo en Windows' }, () => {
+  const elsewhere = (cmd, args, o) => spawnSync(cmd, [...args.slice(0, -1), args[args.length - 1].split(`${PS_MODULES}\\CimCmdlets\\`).join(`${PS_MODULES}\\NoEstaAca\\`)], o);
+  assert.strictEqual(owDelArnes.leerCercanosWindows({ pid: process.pid, spawnSync: elsewhere }), null, 'el módulo fuera de su ruta');
+  // Get-Item vive en otro módulo: con la búsqueda prendida se cargaría solo y esta consulta daría un proceso
+  const asProcess = "Select-Object @{n='pid';e={1}},@{n='ppid';e={0}} | ConvertTo-Json -Compress";
+  assert.ok(owDelArnes.leerArbolWindows({ consulta: `[pscustomobject]@{x=1} | ${asProcess}` }), 'la misma consulta, sin ese comando, lee');
+  assert.strictEqual(owDelArnes.leerArbolWindows({ consulta: `Get-Item C:\\ | ${asProcess}` }), null, 'un comando de un módulo que no se cargó');
+});
+
+// En Windows de verdad: un proceso lanzado desde una carpeta con espacios y acentos llega con su línea entera
+test('Windows_LecturaReal_UnaCarpetaConEspaciosYAcentos_LlegaEntera', { skip: !ON_WINDOWS && 'sólo en Windows' }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carpeta con ñandú '));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = path.join(dir, 'espera acá.js');
+  fs.writeFileSync(script, 'setTimeout(() => {}, 60000);\n');
+  const child = require('child_process').spawn(process.execPath, [script], { stdio: 'ignore', windowsHide: true });
+  t.after(() => { try { child.kill(); } catch (_) { /* ya terminó */ } });
+  const read = owDelArnes.leerArbolWindows();
+  assert.ok(read, 'leyó los procesos');
+  const found = read.find((p) => p.pid === child.pid);
+  assert.ok(found, 'el proceso está');
+  assert.ok(found.comando.includes(script), found.comando);
+});
+
 test('Windows_FueraDeWindows_LaFormaDeWindowsNoFirma', (t) => {
   const casa = casaNueva(t);
   assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() }).decision, 'allow');

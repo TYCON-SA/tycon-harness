@@ -1046,7 +1046,7 @@ else
 fi
 [ "${WITH_RANGE}" -eq 0 ] || ! wants version || run_step version own version.json "git node" version_bumped
 # la máquina limpia, en su modo PÚBLICO: pedida de forma explícita (sin eso, fuera del nocturno sale NO MEDIDA) y sobre
-# ESTE repo (sin eso cae en el modo interno, que exporta la copia desde el repo del equipo)
+# ESTE repo (sin decirle cuál no mide: sale 1 y lo dice)
 [ "${CLEAN_MACHINE}" -eq 0 ] || ! wants clean-machine || run_step clean-machine file scripts/tests/clean-machine.test.sh "bash" \
   env TYCON_CLEAN_MACHINE=1 TYCON_CLEAN_MACHINE_SOURCE="${ROOT}" bash scripts/tests/clean-machine.test.sh
 

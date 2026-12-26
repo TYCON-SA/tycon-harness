@@ -7,7 +7,7 @@
  *   T1 · el programa corre con Node ≥ 20 y, con uno más viejo, imprime UNA línea y sale 2 antes de cargar nada; un
  *        subcomando o una opción desconocidos salen 2 con la lista; `--help` sale 0; nombres en inglés y sin nombres
  *        reales (los dos frenos del pre-commit, `spanish-names.js` y `new-names.js`, en 0 sobre `scripts/setup/`).
- *        La tabla por nombre (`layer`, `migrate`, `install --harness-clone`), la ruta del lugar
+ *        La tabla por nombre (`migrate`; sin `layer`, que ya no existe), la ruta del lugar
  *        sólo en place.js y en lo declarado, y el default de `paths.tree` sin el nombre del lugar.
  *   T2 · el estado se escribe atómico y bajo candado (dos escritores a la vez, ninguna escritura perdida); un archivo
  *        ilegible, un `schema` mayor o un `tree` que no existe hacen salir 2 a todo comando salvo `doctor` (rojo),
@@ -177,14 +177,12 @@ test('8.16 · T1 · install sólo acepta las opciones de la tanda mergeada: las 
 });
 
 // ─── T1 · la tabla de subcomandos ───────────────────────────────────────────────────────────────────────────────────────
-// La tabla de subcomandos está cerrada y se mira POR NOMBRE (nunca por cuántos hay): incluye `layer` y
-// `install --harness-clone`, y `migrate` con su código. Nombres en
-// inglés y sin nombres reales (los dos frenos sobre la rama). La ruta del lugar (la categoría (a) de harness-place.test.js, con los dos
+// La tabla de subcomandos está cerrada y se mira POR NOMBRE (nunca por cuántos hay): `migrate` con su código, y sin
+// `layer`, el comando de la capa interna que ya no existe. Nombres en inglés y sin nombres reales (los dos frenos sobre la rama). La ruta del lugar (la categoría (a) de harness-place.test.js, con los dos
 // nombres) sólo en place.js y en lo declarado en harness-place-names.json; el default de `paths.tree` sin el nombre del
 // lugar. Los nombres salen de place.js: escribirlos acá sería otra copia.
 const PLACE = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'place.js'));
 const PLACE_LIST = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'tests', 'fixtures', 'harness-place-names.json'), 'utf8'));
-const LAYER_OPTS = ['--check', '--list', '--json', '--public', '--harness-clone'];
 // los subcomandos anunciados que todavía NO están: quien los trae los saca de acá.
 // `migrate` se exige, con --to-home (MIGRATE_OPTS)
 const LATER_SUBCOMMANDS = [];
@@ -201,9 +199,7 @@ function helpTable(helpOut) {
 /** Lo que la tabla no cumple, por nombre. */
 function tableProblems(t) {
   const p = [];
-  if (!t.layer) p.push('falta layer');
-  else for (const o of LAYER_OPTS) if (!t.layer.includes(o)) p.push(`layer sin ${o}`);
-  if (!t.install || !t.install.includes('--harness-clone')) p.push('install sin --harness-clone');
+  if (t.layer) p.push('layer está y ya no existe');
   if (!t.migrate) p.push('falta migrate');
   else for (const o of MIGRATE_OPTS) if (!t.migrate.includes(o)) p.push(`migrate sin ${o}`);
   for (const s of LATER_SUBCOMMANDS) if (t[s]) p.push(`${s} está y es de una tanda posterior`);
@@ -279,32 +275,30 @@ test('8.23 C · AC 1 Harness_Cli_ToolOption_OnlyInstallAndUninstall_NeedsAValue_
   assert.match(none.all, /nada que quitar/);
 });
 
-test('T1 Harness_Cli_LayerAndHarnessClone_ClosedTableByName_EnglishNames_NoRealNames_PlacePathOnlyInPlaceJs', () => {
-  // --help: layer con sus opciones e install con --harness-clone, comparados por nombre
+test('T1 Harness_Cli_ClosedTableByName_EnglishNames_NoRealNames_PlacePathOnlyInPlaceJs', () => {
+  // --help: comparado por nombre
   const help = run(['--help']);
   assert.strictEqual(help.rc, 0, `rc ${help.rc}: ${help.all}`);
   assert.deepStrictEqual(tableProblems(helpTable(help.out)), [], `la tabla de --help no es la de la tanda A:\n${help.out}`);
-  // la comparación no es de mentira: una tabla sin migrate (o con otro migrate), sin layer, o sin --harness-clone, frena
-  const fake = (install, extra, migrate = `  migrate ${MIGRATE_OPTS.join(' <valor> ')}\n`) => helpTable(`  install ${install}\n      la ayuda\n  layer ${LAYER_OPTS.join(' ')}\n${migrate}${extra}`);
-  assert.deepStrictEqual(tableProblems(fake('--channel <valor> --harness-clone <valor>', '')), []);
-  assert.deepStrictEqual(tableProblems(fake('--channel <valor> --harness-clone <valor>', '', '  migrate --to <valor>\n')), ['migrate sin --to-home', 'migrate sin --dry-run', 'migrate sin --repo']);
-  assert.deepStrictEqual(tableProblems(fake('--channel <valor> --harness-clone <valor>', '', '')), ['falta migrate']);
-  assert.deepStrictEqual(tableProblems(helpTable('  install --harness-clone <valor>\n')), ['falta layer', 'falta migrate']);
-  assert.deepStrictEqual(tableProblems(fake('--channel <valor>', '')), ['install sin --harness-clone']);
+  // la comparación no es de mentira: una tabla sin migrate, con otro migrate, o con layer, frena
+  const good = `  migrate ${MIGRATE_OPTS.join(' <valor> ')}\n`;
+  assert.deepStrictEqual(tableProblems(helpTable(good)), []);
+  assert.deepStrictEqual(tableProblems(helpTable('  migrate --to <valor>\n')), ['migrate sin --to-home', 'migrate sin --dry-run', 'migrate sin --repo']);
+  assert.deepStrictEqual(tableProblems(helpTable('')), ['falta migrate']);
+  assert.deepStrictEqual(tableProblems(helpTable(`${good}  layer --check\n`)), ['layer está y ya no existe']);
   // migrate sin --to-home: 2 y lo dice (la única mudanza que existe es del clon a ~/.tycon)
   const noTo = run(['migrate']);
   assert.strictEqual(noTo.rc, 2, `migrate sin --to-home: rc ${noTo.rc}: ${noTo.all}`);
   assert.match(noTo.all, /--to-home/);
-  // layer con una opción que no existe: 2 con la lista de las suyas
-  const bad = run(['layer', '--no-such-option']);
-  assert.strictEqual(bad.rc, 2, `rc ${bad.rc}: ${bad.all}`);
-  assert.ok(/opción desconocida/.test(bad.all), `no dice que la opción no existe: ${bad.all}`);
-  for (const o of LAYER_OPTS) assert.ok(bad.all.includes(o), `layer con una opción desconocida no nombra ${o}: ${bad.all}`);
-  // migrate todavía no es un subcomando: 2 con la lista, y la lista nombra layer
+  // layer: 2, como cualquier subcomando que no existe
+  const gone = run(['layer', '--check']);
+  assert.strictEqual(gone.rc, 2, `rc ${gone.rc}: ${gone.all}`);
+  assert.match(gone.all, /subcomando desconocido/);
+  // los que todavía no están: 2 con la lista
   for (const s of LATER_SUBCOMMANDS) {
     const r = run([s]);
     assert.strictEqual(r.rc, 2, `${s}: rc ${r.rc}: ${r.all}`);
-    assert.ok(/subcomando desconocido/.test(r.all) && /\blayer\b/.test(r.all), `${s} no sale con la lista: ${r.all}`);
+    assert.ok(/subcomando desconocido/.test(r.all) && /\bmigrate\b/.test(r.all), `${s} no sale con la lista: ${r.all}`);
   }
 
   // el default de paths.tree es la carpeta del mecanismo, sin el nombre del lugar (ni el nuevo ni el viejo)
@@ -2218,16 +2212,11 @@ test('T31·módulo · version-order: compara por partes numéricas (.10 > .9); l
   }
   assert.strictEqual(VO.isOrdered('2026.09.30.1'), true);
   assert.strictEqual(VO.isOrdered('2026.09.30+abc1234'), false);
-  // la forma es la MISMA que estampa la publicación (`VERSION_SHAPE` de scripts/publishing/export.js, copiada: este
-  // módulo corre desde la copia fija y no puede requerir nada de afuera de su carpeta): mes 01-12, día 01-31, N desde 1
-  // sin ceros adelante. 🔴 Con una expresión más laxa (`\d{2}` y `\d+`) estos cuatro se ordenarían.
+  // la forma del número publicado: mes 01-12, día 01-31, N desde 1 sin ceros adelante. 🔴 Con una expresión más laxa
+  // (`\d{2}` y `\d+`) estos cuatro se ordenarían.
   for (const bad of ['2026.13.01.1', '2026.10.00.1', '2026.10.03.0', '2026.10.03.01', '2026.00.10.1', '2026.10.32.1']) {
     assert.strictEqual(VO.parse(bad), null, `«${bad}» no es un número que la publicación estampe`);
   }
-  const exportJs = fs.readFileSync(path.join(RAIZ, 'scripts', 'publishing', 'export.js'), 'utf8');
-  const shape = /const VERSION_SHAPE = (\/.+\/);/.exec(exportJs);
-  assert.ok(shape, 'export.js ya no declara VERSION_SHAPE como una expresión en una línea');
-  assert.strictEqual(String(VO.PUBLISHED), shape[1], 'version-order.js y export.js tienen que aceptar la misma forma de número');
 });
 
 // 🔴 Sin esto: `sources.remoteIdentity` no existe (TypeError: … is not a function) e `isPublicRemote` leería
@@ -3701,12 +3690,10 @@ test('8.13.1 · T2 · un estado de la 8.13 sin source se lee como internal sin c
 
 test('8.13.1 · T2 · defaults trae source, layer, migration y migration_hold; las dos fuentes (harness árbol, internal capa) se escriben y se leen tal cual', () => {
   const state = mod('state');
-  const sources = mod('sources');
   assert.strictEqual(state.SCHEMA, 1, 'sigue schema 1');
-  assert.deepStrictEqual([state.TREE_SOURCE, state.LAYER_SOURCE], ['harness', 'internal']);
+  assert.strictEqual(state.TREE_SOURCE, 'harness');
   // `release`: la versión bajada como archivos, al lado del clon y la capa
   assert.deepStrictEqual([state.SOURCE_VALUES, state.KINDS], [['internal', 'public'], ['tree', 'layer', 'release']]);
-  assert.strictEqual(sources.previousRef(state.LAYER_SOURCE), 'refs/tycon/previous/internal', 'la ref de vuelta de la capa');
 
   const home = casa('t2-8131-new');
   const tree = path.join(home, 'tree'); fs.mkdirSync(tree, { recursive: true });

@@ -9,8 +9,8 @@ sigue en castellano, que es como trabaja el equipo.
 
 La cuida un freno al commitear (`scripts/publishing/spanish-names.js`, en el pre-commit del repo, una vez por fuente, y
 en el pull request del arnés): no deja entrar un nombre **nuevo** en castellano en lo que se publica. Un nombre castellano que ya
-existe pasa hasta que se lo renombre. Y un termómetro nocturno cuenta lo que queda
-(`spanishNames` en el `--json` del exportador, contra `scripts/publishing/spanish-names-ceiling.json`, que sólo baja).
+existe pasa hasta que se lo renombre, y lo que queda no puede subir: el techo es
+`scripts/publishing/spanish-names-ceiling.json`, que sólo baja.
 
 ## Qué va en inglés
 
@@ -83,37 +83,12 @@ el nombre en inglés. Lo que todavía reconoce un nombre de antes es esto:
 
 | Qué | Hasta cuándo |
 |---|---|
-| Las opciones que los pipelines de los productos les pasan a los guiones de `scripts/ci` | mientras el guion declare el par (abajo) |
 | El perfil del equipo, `perfil-equipo.json` | sin fecha (arriba) |
 | Las pocas piezas que todavía leen `scripts/lib/legacy-names.js` | hasta que esa biblioteca se borre |
 | Las rutas viejas que quedaron en la configuración de una máquina (`settings.json`, permisos, Codex, `~/.git-hooks`, el LaunchAgent del examen) | el instalador las reescribe al actualizar, comparando la ruta **completa** |
 
-Una guía privada protegida por su nombre de archivo (una exclusión fija de `export.js` o un «afuera») se mueve **con su
-glob**: si no, sale en la copia por su ruta nueva. La exportación sale 2 y `export.js --explain --json` la lista en
-`exclusionesSinArchivo`.
-
-### El traductor de scripts/ci
-
-Los pipelines de los productos corren los guiones de `scripts/ci` también desde el artefacto `arnes-ci`, que es **sólo
-esa carpeta**: en la etapa de producción no hay `scripts/lib`.
-Por eso las opciones de esos guiones las traduce `scripts/ci/legacy-options.sh` (bash 3.2, sin node) o
-`scripts/ci/legacy-options.js`, que viven en la misma carpeta, con los pares **declarados en el guion**:
-
-    . "$(dirname "${BASH_SOURCE[0]}")/legacy-options.sh"
-    legacy_options 'usuario:user clave:password' "$@" || exit 2     # el código de «opción desconocida» del guion
-    set -- ${LEGACY_OPTIONS[@]+"${LEGACY_OPTIONS[@]}"}
-
-    argv = aliasLegacyOptions(argv, 'tipo:type proyecto:project', 'scripts/ci/<guion>.js');
-
-Un **valor** viejo de una opción se declara como `opcion=viejo:nuevo` (con el nombre nuevo de la opción): el traductor lo
-pasa al nuevo cuando va detrás de esa opción (`--environment produccion` o `--environment=produccion`), y sólo ahí:
-
-    legacy_options 'entorno:environment environment=produccion:production' "$@" || exit 2
-
-En Azure DevOps cada nombre viejo deja un warning en la corrida, **salvo** que la salida normal y la de error vayan al
-mismo lugar: eso es quien llama guardando la salida como dato (`NOTAS=$(release-notes.sh … 2>&1 | …)`), y el warning
-terminaría adentro de la nota de versión. Cuando ningún producto usa un nombre viejo, su par se saca del guion; sin pares,
-el traductor se borra.
+Una guía privada protegida por su nombre de archivo (una exclusión fija o un «afuera» de la lista blanca) se mueve
+**con su glob**: si no, se publica por su ruta nueva.
 
 ### El sufijo de rol de los hooks
 
@@ -201,7 +176,7 @@ la propuesta en inglés si el glosario tiene todas. Las salidas, en orden:
    mismo commit que el nombre que la necesita no vale).
 
 `TYCON_SPANISH_NAMES=0` lo apaga: lo dice en cada commit y deja constancia de escape. «No pude mirar» (la lista rota,
-el exportador que no clasifica, un archivo de `schemaFiles` que no parsea) sale 2 y el commit no se crea. Sin el otro
+un archivo de `schemaFiles` que no parsea) sale 2 y el commit no se crea. Sin el otro
 repo, avisa fuerte y deja pasar. En la copia pública (sin el perfil del equipo) todo lo del repo cuenta como que sale.
 
 A mano:

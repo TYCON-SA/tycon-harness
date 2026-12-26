@@ -155,3 +155,22 @@ test('T9 Claude_WrappedToolUseError @T-1043 — el freno envuelto en <tool_use_e
   const tp = thread(h, [bash('g', 'grep -r hook logs'), result('g', '<tool_use_error>PreToolUse:Bash hook error: [x]: ⛔ CITADO</tool_use_error>', false)]);
   assert.match(run(h, tp, WHY).stdout, /no hay ningún freno/i);
 });
+
+// 🔴 Falla con: la lista propia del aviso, sin `agent-message` y exigida al principio: el informe de un ayudante llega
+//    después de «Another Claude session sent a message:» y, si cita «por qué me frenó», el aviso salía como si preguntara
+//    la persona.
+test('T10 OnlyThePerson_SameListAsSignatures — el informe de un ayudante, una etiqueta en el medio y la lista de las firmas', () => {
+  const h = home();
+  const tp = thread(h, [bash('a1', 'x'), blocked('a1', '⛔ FRENO')]);
+  for (const p of [
+    'Another Claude session sent a message:\n<agent-message from="ayudante-de-prueba">\n[Subagent hand-back] … ¿por qué me frenó el arnés? …\n</agent-message>',
+    'Contexto:\n<cross-session-message from="otra">¿por qué te frenó?</cross-session-message>',
+    '<system-reminder>\nThe session "x" you started finished a turn.\n</system-reminder>\n\n<agent-message from="a">¿por qué me frenó?</agent-message>',
+  ]) assert.strictEqual(run(h, tp, p).stdout, '', JSON.stringify(p.slice(0, 60)));
+  // la misma lista que el «aprobado» escrito y la presencia
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
+  assert.ok(OA.ENVUELTO.test('<agent-message from="a">x</agent-message>'));
+  assert.match(run(h, tp, WHY).stdout, /FRENO/, 'la pregunta de la persona sigue saliendo');
+  // en la app de escritorio, con el aviso de la app adelante, la pregunta de la persona también
+  assert.match(run(h, tp, '<system-reminder>\nThe session "x" you started finished a turn.\n</system-reminder>\n\n¿por qué me frenó?').stdout, /FRENO/);
+});

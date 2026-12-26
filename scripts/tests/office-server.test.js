@@ -40,12 +40,12 @@ function avisaElSistema(env = process.env) {
 const REAL_WATCH = avisaElSistema();
 if (!REAL_WATCH) require(STEADY_WATCH);
 
-const started = new Set();
+const { deadPid, ownProcesses, stopOffice } = require('./lib/dead-process.js');
+const started = ownProcesses();
 // cada caso apaga los procesos que arrancó al terminar: no quedan decenas vivos, con su hilo de la foto, mientras corren
 // los siguientes
-const killStarted = () => { for (const pid of started) { try { process.kill(pid, 'SIGKILL'); } catch { /* ya salió */ } } started.clear(); };
-test.afterEach(killStarted);
-test.after(killStarted);
+test.afterEach(() => started.stop());
+test.after(() => started.stop());
 
 // A toy machine: the state folders the office watches and one live session. These tests measure the office without the
 // organization site: the team's profile, laid over the tree in the validation runs, does bring a site.url.
@@ -72,10 +72,25 @@ const readLock = (m) => { try { return JSON.parse(fs.readFileSync(lockOf(m), 'ut
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Reemplaza `archivo` de una vez: escribe un temporal al lado y lo renombra encima. En Windows el renombre falla (EPERM,
+// EACCES o EBUSY) si en ese momento otro proceso tiene abierto el archivo de destino, como el servidor cuando lee el
+// tablero: es pasajero, así que se reintenta un rato corto (hasta 2 s, de a 20 ms) antes de dar la falla por real
+const OCUPADO = new Set(['EPERM', 'EACCES', 'EBUSY']);
+function reemplazar(archivo, texto) {
+  const tmp = `${archivo}.tmp`;
+  fs.writeFileSync(tmp, texto);
+  for (let intento = 1; ; intento++) {
+    try { fs.renameSync(tmp, archivo); return; } catch (e) {
+      if (!OCUPADO.has(e.code) || intento >= 100) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
 function openSync(m, more) {
   const r = spawnSync('node', [OFFICE, '--open'], { input: '', env: envOf(m.home, more), encoding: 'utf8', timeout: 20000 });
   const lock = readLock(m);
-  if (lock && lock.pid) started.add(lock.pid);
+  started.office(lock);
   return r;
 }
 function openAsync(m, more) {
@@ -84,7 +99,7 @@ function openAsync(m, more) {
     let out = ''; let err = '';
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { err += d; });
-    c.on('close', (status) => { const lock = readLock(m); if (lock && lock.pid) started.add(lock.pid); resolve({ status, stdout: out, stderr: err }); });
+    c.on('close', (status) => { started.office(readLock(m)); resolve({ status, stdout: out, stderr: err }); });
   });
 }
 const urlOf = (stdout) => (stdout.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?t=([0-9a-f]+)/) || []);
@@ -170,6 +185,24 @@ test('T1 Server_StartsOnLoopback_WritesLock: arranca aparte, sólo en 127.0.0.1,
   assert.match(home.type, /text\/html/);
 });
 
+// 🔴 Falla con: un cierre que corta por el número guardado sin preguntar quién lo tiene
+test('Cleanup_NumberTakenByAnotherProcess_IsLeftAlive: el cierre corta la oficina de la prueba y nunca un proceso ajeno', async (t) => {
+  const other = started.child(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }));
+  const m = toy();
+  openSync(m);
+  const lock = readLock(m);
+  // la oficina sigue abierta y el número es de otro: contesta con el suyo, y no es ése
+  assert.strictEqual(await stopOffice({ ...lock, pid: other.pid }, { waitMs: 300 }), 'left');
+  assert.ok(alive(lock.pid) && alive(other.pid), 'no cortó a ninguno');
+  assert.strictEqual(await stopOffice(lock), 'stopped', 'la suya sí');
+  assert.ok(!alive(lock.pid));
+  // la oficina ya no está y su número lo tiene otro: nadie contesta
+  assert.strictEqual(await stopOffice({ ...lock, pid: other.pid }, { waitMs: 300 }), 'left');
+  assert.ok(alive(other.pid), 'el ajeno sigue vivo');
+  assert.strictEqual(await stopOffice({ ...lock, pid: deadPid() }), 'gone');
+  t.diagnostic(`el cierre cortó la oficina de la prueba y dejó vivo un proceso ajeno (${process.platform})`);
+});
+
 test('T2 Server_SecondOpen_ReusesTheLiveOne: la segunda apertura usa el que está', async () => {
   const m = toy();
   const first = openSync(m);
@@ -185,7 +218,7 @@ test('T2 Server_SecondOpen_ReusesTheLiveOne: la segunda apertura usa el que est�
 test('T3 Server_StaleLock_IsReplaced: un candado de un proceso muerto, o que no contesta, se reemplaza', async () => {
   const m = toy();
   fs.mkdirSync(path.dirname(lockOf(m)), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(lockOf(m), JSON.stringify({ pid: require('./lib/dead-process.js').deadPid(), port: 9, token: 'viejo', startedAt: new Date().toISOString() }));
+  fs.writeFileSync(lockOf(m), JSON.stringify({ pid: deadPid(), port: 9, token: 'viejo', startedAt: new Date().toISOString() }));
   assert.strictEqual(openSync(m).status, 0);
   const fresh = readLock(m);
   assert.notStrictEqual(fresh.token, 'viejo');
@@ -328,7 +361,7 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
   };
   // la relectura escribe el tablero entero de una vez (archivo aparte y renombre): a medio escribir, el servidor lo vería
   // vacío o roto y eso sería una novedad, no una relectura
-  const reescribir = () => { fs.writeFileSync(`${board}.tmp`, fs.readFileSync(board)); fs.renameSync(`${board}.tmp`, board); };
+  const reescribir = () => reemplazar(board, fs.readFileSync(board));
   const mirar = async (ms, conRelecturas) => {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
@@ -375,7 +408,7 @@ test('A336 Server_LecturasDesparejas_LosEnviosRespetanElIntervalo: con una lectu
   fs.mkdirSync(coordination, { recursive: true });
   const board = path.join(coordination, 'tablero.json');
   fs.writeFileSync(board, JSON.stringify({ pendientes: [] }));
-  const reescribir = () => { fs.writeFileSync(`${board}.tmp`, fs.readFileSync(board)); fs.renameSync(`${board}.tmp`, board); };
+  const reescribir = () => reemplazar(board, fs.readFileSync(board));
   const t0 = Date.now();
   // cada 300 ms, más que la espera del servidor antes de leer (DEBOUNCE_MS, 250), que cada cambio reinicia: a 250 la lectura
   // salía sólo cuando una reescritura llegaba tarde, y con la máquina cargada se postergaba (A461, como la T7c)
@@ -429,7 +462,7 @@ test('T7 Events_BurstOfChanges_OneSnapshot @story-8.301 @ac-7: cinco cambios jun
     const board = path.join(coordination, 'tablero.json');
     // se escribe como board.js: a un temporal, que el servidor no mira, y un renombre. Escrito en el lugar, una lectura
     // que cae entre el vaciado y la escritura ve el tablero vacío y manda una foto de más
-    const escribir = (texto) => { fs.writeFileSync(`${board}.tmp`, texto); fs.renameSync(`${board}.tmp`, board); };
+    const escribir = (texto) => reemplazar(board, texto);
     // el tablero existe antes de la ráfaga: el aviso de la carpeta nueva no cae en medio de ella
     let desde = p.fotos.length;
     escribir(fila('antes'));
@@ -555,8 +588,7 @@ test('T8c PrPhoto_NotRenewedWithKeeperAlive @T-600: con el cuidador de pedidos v
   // un cuidador que cuenta como vivo pero no dejó foto en 13 minutos: la oficina la renueva igual
   const vieja = (Date.now() - 13 * 60000) / 1000;
   fs.utimesSync(photo, vieja, vieja);
-  await sleep(1000);
-  assert.ok(runs() >= 1, `con la foto vieja lee ella (${runs()})`);
+  assert.ok(await until(() => runs() >= 1, PLAZO), `con la foto vieja lee ella (${runs()})`);
   const conVieja = runs();
   fs.writeFileSync(photo, JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
   await sleep(600);
@@ -564,8 +596,7 @@ test('T8c PrPhoto_NotRenewedWithKeeperAlive @T-600: con el cuidador de pedidos v
   // sin cuidador, la oficina vuelve a leer sola
   fs.rmSync(path.join(m.sdir, 'pr-keeper', 'keeper.json'));
   const antes = runs();
-  await sleep(1000);
-  assert.ok(runs() > antes, `sin cuidador lee ella (${runs()})`);
+  assert.ok(await until(() => runs() > antes, PLAZO), `sin cuidador lee ella (${runs()})`);
   p.close();
 });
 
@@ -894,8 +925,7 @@ test('Watch_ReplacedByRename_KeepsWatching @DEF-2.81-B-vigilancia-muda', async (
   const llega = async () => { await until(() => n > 0, PLAZO); return n; };
   try {
     await sleep(150);
-    fs.writeFileSync(`${file}.tmp`, 'b\n');
-    fs.renameSync(`${file}.tmp`, file);
+    reemplazar(file, 'b\n');
     assert.ok(await llega() > 0, 'el reemplazo mismo se ve');
     await sleep(300);
     n = 0;
@@ -1841,8 +1871,7 @@ test('OfficeServer_AvisosDeCarpetaEstables @T-1456: lejos de la CI los cambios d
     assert.strictEqual(await dice('rename nuevo.json'), true, '(a) un archivo nuevo');
     fs.writeFileSync(path.join(sub, 'estaba.json'), '{"otra":"cosa"}');
     assert.strictEqual(await dice('change estaba.json'), true, '(b) uno que cambia en el lugar');
-    fs.writeFileSync(path.join(sub, 'estaba.json.tmp'), '{"otra":"cosa"}');
-    fs.renameSync(path.join(sub, 'estaba.json.tmp'), path.join(sub, 'estaba.json'));
+    reemplazar(path.join(sub, 'estaba.json'), '{"otra":"cosa"}');
     assert.strictEqual(await dice('rename estaba.json'), true, '(c) uno reemplazado por renombre, aunque diga lo mismo');
     fs.rmSync(path.join(sub, 'nuevo.json'));
     assert.strictEqual(await dice('rename nuevo.json'), true, '(c) uno que se borra');

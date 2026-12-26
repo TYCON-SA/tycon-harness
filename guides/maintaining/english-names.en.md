@@ -1,7 +1,7 @@
 # English names — what the machine runs is named in English; what a person reads, in Spanish
 
 In Spanish: [english-names.md](english-names.md). Like the Spanish guide, this one names old paths on purpose, to
-explain the convention: the exporter and the old-names check leave both guides out by their exact path.
+explain the convention: the old-names check leaves both guides out by their exact path.
 
 A harness convention since 2026-09-29. Someone from outside has to be able to **use** the core without reading
 Spanish: what they write in a terminal or in a configuration file goes in English, and so does the file name
@@ -10,8 +10,8 @@ stays in Spanish, which is how the team works.
 
 A brake looks after it when committing (`scripts/publishing/spanish-names.js`, in the repo's pre-commit, once per source, and
 in the harness's pull request): it does not let a **new** Spanish name into what is published. A Spanish name that already
-exists passes until it is renamed. And a nightly thermometer counts what is left
-(`spanishNames` in the exporter's `--json`, against `scripts/publishing/spanish-names-ceiling.json`, which only goes down).
+exists passes until it is renamed, and what is left cannot go up: the ceiling is
+`scripts/publishing/spanish-names-ceiling.json`, which only goes down.
 
 ## What goes in English
 
@@ -84,39 +84,12 @@ is the one to use. What still recognizes an earlier name is this:
 
 | What | Until when |
 |---|---|
-| The options the products' pipelines pass to the scripts of `scripts/ci` | while the script declares the pair (below) |
 | The team profile, `perfil-equipo.json` | no date (above) |
 | The few pieces that still read `scripts/lib/legacy-names.js` | until that library is deleted |
 | The old paths left in a machine's configuration (`settings.json`, permissions, Codex, `~/.git-hooks`, the exam's LaunchAgent) | the installer rewrites them when updating, comparing the **complete** path |
 
-A private guide protected by its file name (a fixed exclusion of `export.js` or an «afuera», out) moves **with its
-glob**: otherwise, it goes out in the copy under its new path. The export exits 2 and `export.js --explain --json` lists it in
-`exclusionesSinArchivo` (exclusions without a file).
-
-### The scripts/ci translator
-
-The products' pipelines run the scripts of `scripts/ci` also from the `arnes-ci` artifact, which is **only
-that folder**: in the production stage there is no `scripts/lib`.
-That is why those scripts' options are translated by `scripts/ci/legacy-options.sh` (bash 3.2, without node) or
-`scripts/ci/legacy-options.js`, which live in the same folder, with the pairs **declared in the script**:
-
-    . "$(dirname "${BASH_SOURCE[0]}")/legacy-options.sh"
-    legacy_options 'usuario:user clave:password' "$@" || exit 2     # el código de «opción desconocida» del guion
-    set -- ${LEGACY_OPTIONS[@]+"${LEGACY_OPTIONS[@]}"}
-
-    argv = aliasLegacyOptions(argv, 'tipo:type proyecto:project', 'scripts/ci/<guion>.js');
-
-(The comment says «the script's unknown-option code»; `<guion>` is the script.)
-
-An old **value** of an option is declared as `opcion=viejo:nuevo` (option=old:new, with the option's new name): the translator
-turns it into the new one when it goes behind that option (`--environment produccion` or `--environment=produccion`), and only there:
-
-    legacy_options 'entorno:environment environment=produccion:production' "$@" || exit 2
-
-In Azure DevOps each old name leaves a warning in the run, **except** when the normal and the error output go to the same
-place: that is the caller keeping the output as data (`NOTAS=$(release-notes.sh … 2>&1 | …)`), and the warning would end up
-inside the release note. When no product uses an old name, its pair is removed from the script; without pairs, the
-translator is deleted.
+A private guide protected by its file name (a fixed exclusion or an «afuera», out, of the allowlist) moves **with its
+glob**: otherwise, it is published under its new path.
 
 ### The hooks' role suffix
 
@@ -204,7 +177,7 @@ the English proposal if the glossary has all of them. The ways out, in order:
    same commit as the name that needs it does not count).
 
 `TYCON_SPANISH_NAMES=0` turns it off: it says so on every commit and leaves an escape record. «I could not look» (the list broken,
-the exporter that does not classify, a `schemaFiles` file that does not parse) exits 2 and the commit is not created. Without the other
+a `schemaFiles` file that does not parse) exits 2 and the commit is not created. Without the other
 repo, it warns loudly and lets it through. In the public copy (without the team profile) everything in the repo counts as going out.
 
 By hand:

@@ -16,8 +16,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const METER = path.join(ROOT, 'scripts', 'hooks', 'response-style-meter.js');
-const NOTICE = path.join(ROOT, 'scripts', 'hooks', 'response-style-notice.js');
+const HOOK = path.join(ROOT, 'scripts', 'hooks', 'turn-meter.js');
 const LANG = require(path.join(ROOT, 'scripts', 'lib', 'message-language.js'));
 
 const INGLES = 'The fix is ready and the tests pass. I pushed the branch, and the pull request is open for review. '
@@ -53,14 +52,14 @@ const pendingDe = (l, sid) => path.join(l.home, '.claude', 'response-style', 'pe
 const logDe = (l) => path.join(l.home, '.claude', 'response-style', 'log.jsonl');
 
 function medir(l, sid, mensaje, transcript) {
-  const ev = { session_id: sid, last_assistant_message: mensaje };
+  const ev = { hook_event_name: 'Stop', session_id: sid, last_assistant_message: mensaje };
   if (transcript) ev.transcript_path = transcript;
-  const r = spawnSync(process.execPath, [METER], { env: l.env, input: JSON.stringify(ev), encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [HOOK], { env: l.env, input: JSON.stringify(ev), encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return fs.existsSync(pendingDe(l, sid)) ? JSON.parse(fs.readFileSync(pendingDe(l, sid), 'utf8')) : null;
 }
 function avisar(l, sid) {
-  const r = spawnSync(process.execPath, [NOTICE], { env: l.env, input: JSON.stringify({ session_id: sid }), encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [HOOK], { env: l.env, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sid }), encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
 }

@@ -75,7 +75,7 @@ function realCensus() {
   return real;
 }
 
-test('Arbol_NingunContadorPasaSuTecho — el arnés real no crece: subir un techo pide la firma del dueño', (t) => {
+test('Arbol_NingunContadorPasaSuTecho — el arnés real no crece: subir un techo es aflojar un control', (t) => {
   const { over, under } = census.compare(realCensus().counts, realCensus().ceilings);
   for (const line of under) t.diagnostic(`se puede bajar (node scripts/ci/growth-census.js --lower): ${line}`);
   assert.deepStrictEqual(over, [], 'el arnés creció: sacá o juntá algo en este mismo pedido');

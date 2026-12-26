@@ -3059,13 +3059,18 @@ function recordOwnerReply(opts = {}) {
   if (opts.turnId) return 'es de Codex';
   if (!sid || !text) return 'sin mensaje';
   const oa = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
-  if (oa.ENVUELTO.test(text)) return 'no lo escribió la persona';
-  if (SEAL.test(text)) return 'tiene la forma de un sello';
+  // en la app de escritorio, lo que escribe la persona puede llegar con un aviso de la app adelante: cuenta sólo para su
+  // presencia (pendiente hasta que la conversación lo confirme) y nunca se entrega como respuesta
+  const envuelto = oa.ENVUELTO.test(text);
+  const tras = envuelto ? oa.textoTrasElAvisoDeLaApp(text) : null;
+  if (envuelto && tras === null) return 'no lo escribió la persona';
+  if (SEAL.test(tras === null ? text : tras)) return 'tiene la forma de un sello';
   const t = opts.transcript;
   if (!isTranscriptOf(home, t, sid)) return 'sin conversación';
   // en cualquier sesión, con o sin coordinadora: la hora del último mensaje de la persona en esta máquina, para medir su
   // silencio (owner-away.js `status`). Nunca el encargo de una sesión de fondo, y sin dato de la sesión, tampoco
   noteTypedIfPerson(home, now, sid, text, t);
+  if (envuelto) return 'no lo escribió la persona';
   // la coordinadora antes que las sesiones: sin ella no hace falta leer nada más
   const coord = oa.coordinadoraConfirmada(home);
   if (!coord) return 'sin coordinadora';

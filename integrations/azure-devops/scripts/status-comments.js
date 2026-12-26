@@ -21,9 +21,13 @@
  * editarlo, y una lista que no se leyó entera es `no_medido`.
  *
  *   listar:  az devops invoke --area wit --resource comments --route-parameters project=<p> workItemId=<id>
- *              --api-version 7.1-preview.4 --organization <org> --output json [--query-parameters continuationToken=<t>]
+ *              --api-version 7.1-preview --organization <org> --output json [--query-parameters continuationToken=<t>]
  *   crear:   … --resource comments … --http-method POST --query-parameters format=markdown --in-file <cuerpo>
  *   editar:  … --resource comments … commentId=<c> --http-method PATCH --query-parameters format=markdown --in-file <cuerpo>
+ *
+ * La versión va sin el número de revisión («7.1-preview», no «7.1-preview.4»): la extensión azure-devops de az le saca
+ * «-preview» y la convierte a número antes de llamar a la plataforma, y «7.1.4» no se lee (T-2269). Sin revisión,
+ * Azure DevOps contesta con la que tenga para esa versión.
  */
 const fs = require('fs');
 const os = require('os');
@@ -82,7 +86,7 @@ function conMarcaALaVista(ctx, args) {
 function upsertWorkItemComment(ctx, { org, project, id, args, azJson, no }) {
   const { hasStatusMark } = require(path.join(ctx.root, 'scripts', 'lib', 'platform', 'contract.js'));
   const texto = conMarcaALaVista(ctx, args);
-  const base = ['devops', 'invoke', '--organization', org, '--area', 'wit', '--resource', 'comments', '--api-version', '7.1-preview.4', '--output', 'json'];
+  const base = ['devops', 'invoke', '--organization', org, '--area', 'wit', '--resource', 'comments', '--api-version', '7.1-preview', '--output', 'json'];
   const ruta = ['--route-parameters', `project=${project}`, `workItemId=${id}`];
   const todos = [];
   let token = null;

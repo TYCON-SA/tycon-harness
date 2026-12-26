@@ -21,14 +21,14 @@
 (* algo que owner-next no mide: el aviso a la persona que no sale, una     *)
 (* ampliacion que saca entradas, otro carril delegado en el repo.          *)
 (* risky: la lista nombra una ruta de riesgo alto en un repo del arnes.    *)
-(* owner-next y el guion la dejan abrir por delegacion (decision 98); el   *)
-(* freno de escribir la deja escribir a un carril delegado solo si el modo *)
-(* suspendido rige en ese repo y cubre esa regla (story-gate-io.js         *)
-(* `suspensionDelCarrilDelegado`). risky es el caso sin esa cobertura.     *)
+(* owner-next y el guion la dejan abrir por delegacion (decision 98), y el *)
+(* freno de escribir la deja con la misma medida (adhoc-list.js            *)
+(* `delegadoEnElArnes`). risky es lo que cambio despues de abrir: el       *)
+(* riesgo no se pudo medir al escribir, o el repo ya no se reconoce.       *)
 (***************************************************************************)
 EXTENDS Naturals
 
-CONSTANTS FixAsk,      \* owner-next pregunta lo mismo que el freno de escribir (la suspension que cubre el riesgo)
+CONSTANTS FixAsk,      \* owner-next pregunta lo mismo que el freno de escribir (si puede medir el riesgo)
           FixAfter,    \* lo que el guion le nego a la coordinadora pasa al dueno en la vuelta siguiente
           MaxTries     \* cuantas veces la coordinadora corre el comando delegado
 
@@ -103,8 +103,8 @@ OwnerNo ==
   /\ row' = "gone" /\ decided' = TRUE
   /\ UNCHANGED <<over, halves, preDeny, scriptDeny, risky, route, shownTo, lane, via, wrote, denied, tries>>
 
-\* la sesion escribe la lista. El freno de escribir no deja que un carril delegado escriba una ruta de riesgo alto sin
-\* la suspension que la cubre (story-gate.js `adhoc-high-risk`): la sesion pide el carril otra vez, con su renglon nuevo
+\* la sesion escribe la lista. El freno de escribir no deja que un carril delegado escriba una ruta de riesgo alto que
+\* no pudo medir (story-gate.js `adhoc-high-risk`): la sesion pide el carril otra vez, con su renglon nuevo
 Write ==
   /\ lane = "open" /\ ~wrote
   /\ IF via = "delegacion" /\ risky

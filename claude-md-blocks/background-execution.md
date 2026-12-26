@@ -32,12 +32,12 @@ deja al dev minutos sin respuesta.
 
 ## Esto se MIDE, no se confía (cableado 2026-07-30, mismo día)
 
-Hooks `blocking-meter.js` (Stop — mide la tool call bloqueante más larga del turno, excluyendo las
-de fondo y las que esperan una respuesta del dev, y los mensajes del dev encolados durante la espera) + `blocking-notice.js`
+Hooks `turn-meter.js` (Stop — mide la tool call bloqueante más larga del turno, excluyendo las
+de fondo y las que esperan una respuesta del dev, y los mensajes del dev encolados durante la espera) + `turn-meter.js`
 (UserPromptSubmit — cobra el veredicto al turno siguiente). Nunca bloquean el cierre del turno
 (misma decisión que el medidor de estilo: medir y cobrar después). Instalados por
 `install-tycon-hooks.sh` en cada máquina del equipo.
 
-- Estadística: `node <tcg>/scripts/hooks/blocking-meter.js --report [--all]`
+- Estadística: `node <tcg>/scripts/hooks/turn-meter.js --report blocking [--all]`
 - Umbral: `TYCON_BLOCKING_MAX_MS` (120000 = el corte de 2 min de la regla 1)
 - Opt-out: `TYCON_BLOCKING_METER=0`

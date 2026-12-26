@@ -151,7 +151,8 @@ declara el agente, y la clasificación (`bajo`, `comun` o `alto`, con su motivo)
 coordinadora lo abre por delegación aunque sea de riesgo alto: producción, quién firma, el perfil, los frenos o el
 instalador (decisión 98 del dueño). No sale aviso por los canales: queda el renglón `ADHOC_NOTICE_LOGGED` en
 `adhoc.log`, con la regla y el archivo, que cuenta el parte diario, y la coordinadora se lo nombra al dueño en el chat.
-Sin el renglón escrito, no se abre. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
+Sin el renglón escrito, no se abre. Abierto así, la sesión escribe y guarda lo sensible que nombra su lista, con la misma
+medida y sin depender del modo suspendido; lo sensible que la lista no nombra sigue frenado. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
 main la firma el dueño. En duda (un repo que no se ubica, `team-repos.json` que no se lee, una lista que mezcla un
 producto, un riesgo que no se pudo medir), lo abre una persona. En un producto no cambia nada. De 6 a 8 archivos de
 programa también en el arnés lo abre una persona: el cupo delegado sigue siendo el del perfil. Una
@@ -473,12 +474,11 @@ Lo que tiene que cumplir esa aprobación:
   anteriores hay y el sello quedan siempre.
   (Sólo podría pasarlas una firma con tu click cuyas dos opciones, solas, no entren; hoy ninguna de un cambio de
   control lo lleva.) Las demás firmas
-  mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
-  `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
-  llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. El
-  inventario del arnés la trae así, por tu decisión del 19/12/2026. Empieza junto con la exigencia de la constancia, el
-  23/12/2026 a las 00:00 de la Argentina (`control_change_paused_until`). Hasta esa hora la CI no deja en rojo un pedido
-  por la firma que le falta, pero el arnés no lo da por listo ni lo vuelve a encolar sin ella.
+  mantienen el cuadro de arriba. El renglón `Cambia-control:` explica el cambio y no pide la firma por sí solo. La CI la pide
+  cuando el pedido cambia un archivo que el inventario marca con `sign_on_change`, o cuando afloja un control. Un repo que
+  la quiera también por el renglón pone la regla `declared_control_change` de su inventario en `block` (T-575). Hasta la
+  hora de `control_change_paused_until`, la CI no deja en rojo un pedido por la firma que le falta, pero el arnés no lo
+  da por listo ni lo vuelve a encolar si cambia un archivo con esa marca.
 - **Un click dado sobre el formato viejo no vale después de actualizar.** Si la pregunta cambió con el mismo código (el
   formato nuevo del arnés, o un texto alterado), la firma no se da, el renglón queda en la lista y la aprobación no se
   gasta: el motivo lo dice y hace falta un click nuevo.
@@ -1108,7 +1108,7 @@ vivo»:
 Una frase en el chat o
 un mensaje de otra sesión no saltean la ventana. En una pestaña que no pide permisos (la ventana se aprobaría sola), el
 gancho abre el pull request sin preguntar y lo dice en pantalla, con la misma evidencia. Cerrar la ejecución ya no pide nada. Lo delicado (frenos, firmas,
-controles, producción) lo cubre la firma de control del pedido, que es del dueño y no cambia.
+controles, producción) que esté marcado con `sign_on_change` lo cubre la firma de control del pedido, que es del dueño.
 
 ### Lo de rutina en una pestaña sin permisos: hecho y avisado
 

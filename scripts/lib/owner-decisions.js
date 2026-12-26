@@ -16,6 +16,9 @@
  *               que lo contestó la persona, ningún gancho ajeno escucha el cuadro y la pregunta es la mostrada. Sin
  *               huella del comando, sin vencimiento y sin mirar consolas de fondo.
  *   estado    → lo que pasó con una decisión (`status <código>`): la sesión lo mira si el aviso del gancho no le llegó.
+ *   cuadroAntes → `show`: en Windows, el cuadro que daría el freno al comando de un tipo, antes de correrlo y sin que
+ *               el freno anote nada (owner-window.js `cuadroSinEfectos`). Con el click, la sesión corre el comando de siempre una vez y
+ *               el freno lo revisa entero: `show` no firma ni guarda nada, y no pasa por las decisiones con código.
  *
  * Los arreglos del modelo de firmas (docs/signature-model, D1-D4):
  *   D1  una toma cuyo gancho ya no vive vence: sin guion arrancado vuelve a pendiente; con guion arrancado y muerto queda
@@ -35,9 +38,11 @@
  * si cambió (otro criterio, otra historia), no firma.
  * El camino viejo de la firma sigue andando al lado.
  *
- * Uso: node owner-decisions.js request <tipo> -- <comando del guion> (ejemplos en `main`)
+ * Uso: node owner-decisions.js show <tipo> -- <comando del guion> (ejemplos en `main`)
  */
 'use strict';
+// lo mandan correr los pasos del pipeline (`show`, sólo en Windows): arranca por el piso de Node, como los demás
+if (require.main === module) { try { require('./node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 
 const fs = require('fs');
 const path = require('path');
@@ -196,11 +201,11 @@ function cuerpoDelArreglo(args) {
  * que cambia en lo recortado la cambia), y `detalle` lo que la ventana manda al detalle, que el cuadro muestra. La arma `cuadroPara` con el pedido en la forma de la ventana (la ruta del guion y sus palabras), en
  * la carpeta y con la sesión de la decisión: lo mismo que vería la persona en la ventana de permiso.
  */
+const citar = (w) => (/^[\w./:@=,+-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
 function cuerpoDeLaVentana(args, { cwd, sesion, casa } = {}, t) {
   const i = args.indexOf('--for-session');
   const destino = i >= 0 ? args[i + 1] : sesion;
   const palabras = [rutaDelGuion(t), ...args];
-  const citar = (w) => (/^[\w./:@=,+-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
   let q;
   try { q = require('./owner-window.js').cuadroPara({ firma: t.firma, comando: ['node', ...palabras].map(citar).join(' '), palabras, destino, cwd, casa, sesion }); } catch (e) {
     return { problema: `no pude armar la pregunta de la ventana (${(e && e.message) || e})` };
@@ -492,8 +497,58 @@ function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd, coordinadora = c
   return { ok: true, codigo, sesion: d.sesion, herramienta: click.herramienta, aprobacion: click.id, aprobadaTs: click.ts || null, controlRemoto: click.control_remoto, ...(deQuien !== d.sesion ? { clickDe: deQuien } : {}) };
 }
 
+/**
+ * El cuadro antes del comando (`show`): `{ ok, comando, cuadro, notas }` o `{ ok: false, comando?, motivo }`. Arma el comando
+ * de siempre del tipo (`node <guion> <palabras>`, con `/`: lo corre la consola Bash de Git) y le pregunta al freno, sin
+ * efectos, qué cuadro daría en esta pestaña. Fuera de Windows, o si el freno no lo negaría con su cuadro, no hay cuadro:
+ * se corre el comando como siempre. `inyectado`: el árbol, las aprobaciones y lo demás del freno, para las pruebas.
+ */
+function cuadroAntes({ tipo, args, casa, cwd, sesion, plataforma = process.platform, inyectado = {} } = {}) {
+  // sólo los tipos propios: «constructor» o «toString» no son una decisión
+  const t = Object.hasOwn(TIPOS, String(tipo)) ? TIPOS[tipo] : null;
+  if (!t) return { ok: false, falla: true, motivo: `no conozco la decisión «${tipo}»; las que hay: ${Object.keys(TIPOS).join(', ')}` };
+  args = (args || []).map(String);
+  if (!conSuForma(t, args)) return { ok: false, falla: true, motivo: `el tipo ${tipo} es el comando ${t.guion} ${t.comando.join(' ')}` };
+  const comando = ['node', require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js')).driveSlashPath(rutaDelGuion(t)), ...args].map(citar).join(' ');
+  if (!SESION.test(String(sesion || ''))) return { ok: false, falla: true, comando, motivo: 'sin sesión no sé a qué pestaña va el cuadro' };
+  const evento = { session_id: sesion, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando }, cwd: path.resolve(cwd || process.cwd()), permission_mode: 'default' };
+  return { ...require('./owner-window.js').cuadroSinEfectos({ pedido: { evento, casa, plataforma }, inyectado }), comando };
+}
+
+/**
+ * Lo que imprime `show`: el cuadro para AskUserQuestion y el comando que se corre con el click (sale 0), o el comando de
+ * siempre. «No hace falta» también sale 0, por la salida normal: no es un error, y en Windows un código distinto sería
+ * otro renglón rojo antes de la firma. Lo que no se pudo mirar sale 2, por la de errores, con el mismo consejo.
+ */
+function textoDeShow(r) {
+  const deSiempre = `Corré el comando de siempre${r.comando ? `, solo: ${r.comando}` : ''}; si pide una firma, el freno da su cuadro.\n`;
+  if (!r.ok && r.falla) return { codigo: 2, salida: `No pude preparar el cuadro antes: ${r.motivo}. ${deSiempre}` };
+  if (!r.ok) return { codigo: 0, salida: `No hace falta pedir el cuadro antes: ${r.motivo}. ${deSiempre}` };
+  const oa = OA();
+  const desc = Array.isArray(r.cuadro.descripciones) && r.cuadro.descripciones.length === 2 ? r.cuadro.descripciones : ['La sesión corre el comando una vez.', 'No se corre nada.'];
+  const preguntas = { questions: [{ question: r.cuadro.pregunta, header: 'Firma', multiSelect: false, options: [
+    { label: oa.APRUEBA, description: desc[0] }, { label: oa.NIEGA, description: desc[1] }] }] };
+  return { codigo: 0, salida: [
+    'El cuadro de esta firma, antes del comando. Mostralo con AskUserQuestion tal cual, sin cambiarle una letra:',
+    JSON.stringify(preguntas),
+    ...(r.notas.length ? r.notas : []),
+    `Con «${oa.APRUEBA}», corré una sola vez, solo y tal cual: ${r.comando}`,
+    `Con «${oa.NIEGA}», no lo corras. Sin el click, ese comando se niega igual y el freno da este mismo cuadro.`,
+    '',
+  ].join('\n') };
+}
+
 function main(argv) {
   const [accion, tipo, sep] = argv;
+  if (accion === 'show' && tipo && sep === '--') {
+    let antes;
+    try {
+      antes = cuadroAntes({ tipo, args: argv.slice(3), casa: require('./real-home.js').casaDeLaCuenta(), cwd: process.cwd(), sesion: process.env.CLAUDE_CODE_SESSION_ID });
+    } catch (err) { antes = { ok: false, falla: true, motivo: `se cayó al armarlo (${String((err && err.message) || err).split('\n')[0].slice(0, 200)})` }; }
+    const r = textoDeShow(antes);
+    (r.codigo === 0 ? process.stdout : process.stderr).write(r.salida);
+    return r.codigo;
+  }
   if (accion === 'status' && tipo && sep === undefined) {
     const r = estado({ casa: require('./real-home.js').casaDeLaCuenta(), codigo: tipo });
     if (!r.ok) { process.stderr.write(`owner-decisions: ${r.motivo}\n`); return 1; }
@@ -502,14 +557,14 @@ function main(argv) {
   }
   if (accion !== 'request' || !tipo || sep !== '--') {
     process.stderr.write([
-      'Uso: node owner-decisions.js request <tipo> -- <el comando de su guion, sin la ruta del guion>',
+      'Uso: node owner-decisions.js show <tipo> -- <el comando de su guion, sin la ruta del guion>',
       '     node owner-decisions.js status <código>',
+      '     (request ya no muestra cuadros: el click de una decisión no firma por ese camino)',
       `Los tipos: ${Object.entries(TIPOS).map(([k, t]) => `${k} (${t.guion} ${t.comando.join(' ')})`).join(', ')}. Por ejemplo:`,
-      '  request adhoc-lane -- adhoc set \'{"reason":"<qué y por qué>","datos":"sin-cambio","allowedFiles":["<ruta>"]}\' [--for-session <id>] [--repo <carpeta>]',
-      '  request critical-waiver -- waive-critical --rule <regla> --reason "<por qué>" [--file <archivo>]',
-      '  request runtime-waiver -- runtime-waiver <historia> --acs <n,m>',
-      '  request owner-key -- on --until <AAAA-MM-DD> --repos <repo> [--reason "<por qué>"]',
-      '  request emergency -- emergency --reason "<por qué>" (--request <número del cartel del freno> | --commit)',
+      '  show plan-approval -- complete-step approve-plan --approved "<qué se aprueba>"',
+      '  show critical-waiver -- waive-critical --rule <regla> --reason "<por qué>" [--file <archivo>]',
+      '  show runtime-waiver -- runtime-waiver <historia> --acs <n,m>',
+      '  show extra-round -- smart-reloop <los mismos argumentos> --extra-round',
       '',
     ].join('\n'));
     return 2;
@@ -531,4 +586,4 @@ const SIN_ESTE_CAMINO = {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { PASE, TIPOS, cuerpoDeLaVentana, TOPE_TOMA_MS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, vencerToma, reabrir, estado, alClick, correrElGuion, paseDelGuion, aplicadaAlSalir, procesoVivo, main };
+module.exports = { PASE, TIPOS, cuerpoDeLaVentana, cuadroAntes, textoDeShow, TOPE_TOMA_MS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, vencerToma, reabrir, estado, alClick, correrElGuion, paseDelGuion, aplicadaAlSalir, procesoVivo, main };

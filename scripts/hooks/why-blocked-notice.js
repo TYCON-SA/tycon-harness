@@ -39,14 +39,19 @@ const CLAUDE_BRAKE = /^(?:<tool_use_error>)?PreToolUse:\S+ hook error: /;
 const CLAUDE_WRAP_END = /\s*<\/tool_use_error>\s*$/;
 const CODEX_BRAKE = /(?:^|\n)Command blocked by PreToolUse hook: ([\s\S]*)$/;
 
-// lo que llega como prompt sin que lo escriba la persona: el mensaje de otra sesión, el aviso de una tarea de fondo, el
-// de un compañero de equipo (T-535)
-const NOT_THE_PERSON = /^\s*<(?:cross-session-message|task-notification|teammate-message)\b/;
+// lo que llega como prompt sin que lo escriba la persona: el mismo criterio que las firmas y la presencia
+// (owner-approvals.js `ENVUELTO`: otra sesión, un ayudante, el aviso de una tarea, un compañero de equipo), en cualquier
+// lugar del texto (T-535)
+const OA = require('../lib/owner-approvals.js');
+const NOT_THE_PERSON = OA.ENVUELTO;
 // lo citado entre comillas es de otro: un encargo que nombra el aviso «por qué me frenó» no pregunta nada
 const QUOTED = /«[^»]*»|“[^”]*”|"[^"\n]*"/g;
 
 /** ¿La persona pregunta por qué la frenó? Sin tildes ni mayúsculas, en castellano o en inglés. Sólo ella, no lo que cita. */
-function asksWhy(prompt) {
+function asksWhy(entrada) {
+  // en la app de escritorio, el aviso que la app pone adelante no es del texto: se mira lo que escribió la persona
+  const tras = OA.textoTrasElAvisoDeLaApp(entrada);
+  const prompt = tras === null ? entrada : tras;
   if (NOT_THE_PERSON.test(String(prompt || ''))) return false;
   const t = String(prompt || '').replace(QUOTED, ' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   if (/\bpor ?que\b.{0,60}?(fren|bloque|\bparaste\b|\bparo\b|\bpararon\b|\bcortaste\b)/.test(t)) return true;

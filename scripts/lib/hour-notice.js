@@ -1,7 +1,7 @@
 'use strict';
 /**
  * hour-notice.js — el recordatorio de la hora de fin: una sesión sin ejecución abierta que no anotó a qué hora termina sale
- * en la oficina «sin hora estimada», aunque la haya dicho en un mensaje. Lo dice blocking-notice.js con el mensaje de la persona:
+ * en la oficina «sin hora estimada», aunque la haya dicho en un mensaje. Lo dice turn-meter.js con el mensaje de la persona:
  * nunca frena, y si no hace falta no dice nada.
  *
  * Tiene su hora la nota con `--until` que todavía no pasó y el arreglo rápido con su hora; quien anotó `--waiting-for` no la

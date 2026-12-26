@@ -738,7 +738,7 @@ MISSING_CONTROLS=(
   "PreToolUse|Bash|PowerShell|Monitor|safety-guard-pre.sh" "PreToolUse|Bash|PowerShell|test-scope-guard-pre.sh" "PreToolUse|Bash|PowerShell|engram-pre-commit.sh"
   "PreToolUse|Bash|PowerShell|pr-auto-complete-guard.js"
   "PreToolUse|Bash|PowerShell|Monitor|tycon-pipeline/scripts/on-bash-write-gate.js" "PostToolUse|Skill|tycon-pipeline/scripts/on-skill-invoke.js"
-  "PostToolUse|Artifact|artifact-archive.js" "UserPromptSubmit||rebuild-before-verify.js" "Stop||large-read-meter.js"
+  "PostToolUse|Artifact|artifact-archive.js" "UserPromptSubmit||rebuild-before-verify.js" "Stop||turn-meter.js"
   "SessionStart|startup|resume|clear|dependencies-notice.js" "SessionStart|startup|resume|clear|lane-llm-notice.js"
 )
 DUPLICATES=("PostToolUse|Write|tycon-ado-story-wi/scripts/on-story-create.js" "PostToolUse|Write|tycon-story-followup-link/scripts/on-story-create.js")
@@ -842,7 +842,7 @@ BAD=""
 for rel in safety-guard-pre.sh test-scope-guard-pre.sh engram-pre-commit.sh; do
   same_cmd "$ST" PreToolUse "$(shell_m "$rel")" "$rel" "$SH_PREFIX\"$CLONE/scripts/hooks/$rel\"" || BAD="$BAD $rel(«$(hook_cmd "$ST" PreToolUse "$(shell_m "$rel")" "$rel")»)"
 done
-same_cmd "$ST" Stop '' large-read-meter.js "node \"$CLONE/scripts/hooks/large-read-meter.js\"" || BAD="$BAD large-read-meter.js(«$(hook_cmd "$ST" Stop '' large-read-meter.js)»)"
+same_cmd "$ST" Stop '' turn-meter.js "node \"$CLONE/scripts/hooks/turn-meter.js\"" || BAD="$BAD turn-meter.js(«$(hook_cmd "$ST" Stop '' turn-meter.js)»)"
 same_cmd "$ST" PreToolUse 'Bash|PowerShell|Monitor' tycon-pipeline/scripts/on-bash-write-gate.js "node \"$HT/.claude/agent-skills/skills/tycon-pipeline/scripts/on-bash-write-gate.js\"" || BAD="$BAD on-bash-write-gate.js(«$(hook_cmd "$ST" PreToolUse 'Bash|PowerShell|Monitor' tycon-pipeline/scripts/on-bash-write-gate.js)»)"
 same_cmd "$ST" PreToolUse 'Edit|Write' tycon-pipeline/scripts/hook-pre-edit.js "node \"$HT/.claude/agent-skills/scripts/lib/run-sh-hook.js\" --gate \"$HT/.claude/agent-skills/skills/tycon-pipeline/scripts/hook-pre-edit.js\"" || BAD="$BAD hook-pre-edit.js(«$(hook_cmd "$ST" PreToolUse 'Edit|Write' tycon-pipeline/scripts/hook-pre-edit.js)»)"
 if [ -z "$BAD" ]; then ok "(o) T91 el intérprete sale de la extensión: un .sh queda como bash \"<ruta>\", un .js como node \"<ruta>\" y un freno .js suelto detrás del lanzador"
@@ -993,18 +993,18 @@ else no "(p) T92 el opt-in que nace apagado (rc $RC y $RC2): con la variable:${B
 # otra copia del clon: un .sh de la lista con finales \r\n (un freno así sale 255: no frena), y dos guiones de la lista borrados
 CRLF_CLONE="$T/clone-crlf"; cp -R "$CLONE" "$CRLF_CLONE"
 awk '{ printf "%s\r\n", $0 }' "$CLONE/scripts/hooks/safety-guard-pre.sh" > "$CRLF_CLONE/scripts/hooks/safety-guard-pre.sh"
-rm -f "$CRLF_CLONE/scripts/hooks/large-read-meter.js" "$CRLF_CLONE/skills/tycon-pipeline/scripts/on-bash-write-gate.js"
+rm -f "$CRLF_CLONE/scripts/hooks/coordination-fill-gate.js" "$CRLF_CLONE/skills/tycon-pipeline/scripts/on-bash-write-gate.js"
 crlf_installer() { LAB_INSTALLER="$CRLF_CLONE/scripts/install-tycon-hooks.ps1" installer "$@"; }
 crlf_notice() { grep 'safety-guard-pre\.sh' "$1" | grep -c 'rm --cached'; }   # <salida>: las líneas que nombran el guion con su remedio
 HR="$(new_home crlf)"; SR="$HR/.claude/settings.json"
 crlf_installer "$HR" "${HELD[@]}" > "$T/r.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(hook_n "$SR" PreToolUse '*' safety-guard-pre.sh)" = 0 ] && [ "$(crlf_notice "$T/r.out")" = 1 ]; then ok "(q) T93 un .sh de la lista con finales \\r\\n no se registra, y UNA línea lo nombra con el remedio"
 else no "(q) T93 un .sh con \\r\\n (rc $RC): está registrado $(hook_n "$SR" PreToolUse '*' safety-guard-pre.sh) vez/veces, $(crlf_notice "$T/r.out") línea(s) con su nombre y el remedio · $(brief "$T/r.out" 200)"; fi
-if [ "$(hook_n "$SR" PreToolUse '*' test-scope-guard-pre.sh)$(hook_n "$SR" PreToolUse '*' pr-auto-complete-guard.js)$(hook_n "$SR" Stop '*' blocking-meter.js)" = 111 ] && ! grep -q 'test-scope-guard-pre\.sh.*rm --cached' "$T/r.out"; then
+if [ "$(hook_n "$SR" PreToolUse '*' test-scope-guard-pre.sh)$(hook_n "$SR" PreToolUse '*' pr-auto-complete-guard.js)$(hook_n "$SR" Stop '*' turn-meter.js)" = 111 ] && ! grep -q 'test-scope-guard-pre\.sh.*rm --cached' "$T/r.out"; then
   ok "(q) T93 el espejo: el .sh sano de al lado se registra sin aviso, y los demás controles también"
-else no "(q) T93 el espejo: con un .sh con \\r\\n, los demás no quedaron bien (test-scope $(hook_n "$SR" PreToolUse '*' test-scope-guard-pre.sh), pr-auto-complete $(hook_n "$SR" PreToolUse '*' pr-auto-complete-guard.js), blocking-meter $(hook_n "$SR" Stop '*' blocking-meter.js))"; fi
-if [ "$(hook_n "$SR" Stop '*' large-read-meter.js)$(hook_n "$SR" PreToolUse '*' tycon-pipeline/scripts/on-bash-write-gate.js)" = 00 ] \
-   && [ "$(grep -c 'large-read-meter\.js.*no está en el disco' "$T/r.out")" = 1 ] && [ "$(grep -c 'tycon-pipeline/scripts/on-bash-write-gate\.js.*no está en el disco' "$T/r.out")" = 1 ]; then
+else no "(q) T93 el espejo: con un .sh con \\r\\n, los demás no quedaron bien (test-scope $(hook_n "$SR" PreToolUse '*' test-scope-guard-pre.sh), pr-auto-complete $(hook_n "$SR" PreToolUse '*' pr-auto-complete-guard.js), turn-meter $(hook_n "$SR" Stop '*' turn-meter.js))"; fi
+if [ "$(hook_n "$SR" Stop '*' coordination-fill-gate.js)$(hook_n "$SR" PreToolUse '*' tycon-pipeline/scripts/on-bash-write-gate.js)" = 00 ] \
+   && [ "$(grep -c 'coordination-fill-gate\.js.*no está en el disco' "$T/r.out")" = 1 ] && [ "$(grep -c 'tycon-pipeline/scripts/on-bash-write-gate\.js.*no está en el disco' "$T/r.out")" = 1 ]; then
   ok "(q) T93 un guion de la lista que no está en el disco: no se registra y una línea lo dice por su nombre (uno del arnés y uno de las skills)"
 else no "(q) T93 un guion que falta: $(grep -c 'no está en el disco' "$T/r.out") línea(s) de aviso · $(grep 'no está en el disco' "$T/r.out" | head -2 | tr '\n' ' ' | cut -c1-240)"; fi
 cp "$SR" "$T/r.settings.json"
@@ -1056,9 +1056,9 @@ unread_installer "$HQ" "${HELD[@]}" > "$T/q.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(hook_n "$SQ" PreToolUse '*' safety-guard-pre.sh)" = 0 ] && [ "$(unread_notice "$T/q.out")" = 1 ] && grep 'safety-guard-pre\.sh' "$T/q.out" | grep 'NO quedó registrado' >/dev/null; then
   ok "(s) un .sh de la lista que no se puede leer (${UNREAD_HOW}) NO se registra, y UNA línea lo nombra con el motivo y «se vuelve a intentar en la próxima ejecución»"
 else no "(s) un .sh que no se puede leer (${UNREAD_HOW}; rc $RC): está registrado $(hook_n "$SQ" PreToolUse '*' safety-guard-pre.sh) vez/veces, $(unread_notice "$T/q.out") línea(s) con el motivo y el reintento · $(grep 'safety-guard-pre\.sh' "$T/q.out" | head -1 | cut -c1-240)"; fi
-if [ "$(hook_n "$SQ" PreToolUse '*' test-scope-guard-pre.sh)$(hook_n "$SQ" Stop '*' blocking-meter.js)" = 11 ] && ! grep 'test-scope-guard-pre\.sh' "$T/q.out" | grep 'no pude leer' >/dev/null; then
+if [ "$(hook_n "$SQ" PreToolUse '*' test-scope-guard-pre.sh)$(hook_n "$SQ" Stop '*' turn-meter.js)" = 11 ] && ! grep 'test-scope-guard-pre\.sh' "$T/q.out" | grep 'no pude leer' >/dev/null; then
   ok "(s) el espejo, en la misma ejecución: el .sh legible de al lado se registra sin aviso, y los demás controles también"
-else no "(s) el espejo en la misma ejecución: test-scope $(hook_n "$SQ" PreToolUse '*' test-scope-guard-pre.sh), blocking-meter $(hook_n "$SQ" Stop '*' blocking-meter.js) · $(grep -c 'no pude leer' "$T/q.out") aviso(s) de ilegible"; fi
+else no "(s) el espejo en la misma ejecución: test-scope $(hook_n "$SQ" PreToolUse '*' test-scope-guard-pre.sh), turn-meter $(hook_n "$SQ" Stop '*' turn-meter.js) · $(grep -c 'no pude leer' "$T/q.out") aviso(s) de ilegible"; fi
 # con -Check: lo dice, no lo cuenta entre «los que faltan» (correr el instalador no lo registraría) y no escribe nada
 HQC="$(new_home unreadable-check)"
 unread_installer "$HQC" "${HELD[@]}" -- -Check > "$T/qc.out" 2>&1; RC=$?
@@ -1217,8 +1217,8 @@ if [ "$RC" -eq 0 ] && [ "$(sh_state "$SM")" = 000 ] && [ "$(report_sh "$T/m1.rep
    && grep 'se registran en la ejecución siguiente' "$T/m1.out" | grep 'safety-guard-pre\.sh' >/dev/null; then
   ok "(u) lanzado por un harness.js de antes (sin TYCON_HARNESS_GIT_BASH_HEALTH): ningún .sh en settings.json ni en el reporte (sus $OLD_JUDGE_IDS ids de hook son .js de eventos que conoce), y UNA línea dice que se registran en la ejecución siguiente"
 else no "(u) lanzado por un harness.js de antes (rc $RC): .sh registrados «$(sh_state "$SM")» (esperaba 000), reporte «$(report_sh "$T/m1.report.json")» (esperaba «0 de ${OLD_JUDGE_IDS}»), $(deferred_notice "$T/m1.out") línea(s) · $(brief "$T/m1.out" 200)"; fi
-if [ "$(hook_n "$SM" Stop '*' large-read-meter.js)$(hook_n "$SM" PreToolUse 'Bash|PowerShell' pr-auto-complete-guard.js)$(hook_n "$SM" UserPromptSubmit '*' rebuild-before-verify.js)" = 111 ]; then ok "(u) …en esa misma ejecución los .js se registran como siempre"
-else no "(u) lanzado por un harness.js de antes, los .js no quedaron: large-read-meter $(hook_n "$SM" Stop '*' large-read-meter.js), pr-auto-complete $(hook_n "$SM" PreToolUse 'Bash|PowerShell' pr-auto-complete-guard.js)"; fi
+if [ "$(hook_n "$SM" Stop '*' turn-meter.js)$(hook_n "$SM" PreToolUse 'Bash|PowerShell' pr-auto-complete-guard.js)$(hook_n "$SM" UserPromptSubmit '*' rebuild-before-verify.js)" = 111 ]; then ok "(u) …en esa misma ejecución los .js se registran como siempre"
+else no "(u) lanzado por un harness.js de antes, los .js no quedaron: turn-meter $(hook_n "$SM" Stop '*' turn-meter.js), pr-auto-complete $(hook_n "$SM" PreToolUse 'Bash|PowerShell' pr-auto-complete-guard.js)"; fi
 # la corrida siguiente, ya con un harness.js actual: quedan los tres, una vez cada uno, en el reporte y sin la línea
 installer "$HM" "${HELD[@]}" "${TEAM[@]}" -- -ReportJson "$T/m2.report.json" > "$T/m2.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(sh_state "$SM")" = 111 ] && [ "$(report_sh "$T/m2.report.json")" = "${#SH_HOOKS[@]} de $REPORT_IDS" ] && [ "$(deferred_notice "$T/m2.out")" = 0 ]; then

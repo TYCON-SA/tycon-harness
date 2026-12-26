@@ -22,6 +22,7 @@ const { A, LEAD, tmp, hasta, pausa, montar, conectar, conectarMaquinas, ROOT, OF
 
 const { crearSitioDemo, CSP } = require(path.join(H.SITE, 'server.js'));
 const { limpiarFoto } = require(path.join(H.SITE, 'live-hub.js'));
+const { stopOffice } = require('./lib/dead-process.js');
 const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
 
 const dosMaquinas = (h) => conectarMaquinas(h, {
@@ -177,10 +178,12 @@ function juguete(arbol, { url, estado } = {}) {
   for (const k of QUITAR) delete env[k];
   return { home, sdir, env };
 }
-function correrOffice(arbol, m, args = []) {
+async function correrOffice(arbol, m, args = []) {
   const r = spawnSync(process.execPath, [path.join(arbol, 'scripts', 'tools', 'office.js'), '--open', ...args], { input: '', env: m.env, encoding: 'utf8', timeout: 40000 });
   // la local deja un proceso; lo apaga el fin de la prueba
-  try { const l = JSON.parse(fs.readFileSync(path.join(m.sdir, 'office', 'server.json'), 'utf8')); process.kill(l.pid); } catch { /* sin proceso */ }
+  let lock = null;
+  try { lock = JSON.parse(fs.readFileSync(path.join(m.sdir, 'office', 'server.json'), 'utf8')); } catch { /* sin proceso */ }
+  if (lock && lock.pid) await stopOffice(lock);
   return r;
 }
 
@@ -188,7 +191,7 @@ test('T22 Office_AbreElSitioSiEstaAprobada — @story-8.171 @ac-18', async () =>
   const arbol = arbolDeOffice();
   try {
     const m = juguete(arbol, { url: 'https://sitio.acme.example', estado: 'aprobada' });
-    const r = correrOffice(arbol, m);
+    const r = await correrOffice(arbol, m);
     assert.strictEqual(r.status, 0, r.stderr);
     // el nombre que usa la subida al buzón en esa misma casa: con él la conoce el sitio
     const nombre = spawnSync(process.execPath, ['-e', `process.stdout.write(require(${JSON.stringify(path.join(arbol, 'scripts', 'metrics', 'upload-runs.js'))}).nombreDeMaquina())`], { env: m.env, encoding: 'utf8' }).stdout;
@@ -215,25 +218,25 @@ test('T23 Office_SinSitioSinAprobarOPendiente_Local — @story-8.171 @ac-18', as
   const arbol = arbolDeOffice();
   try {
     const local = /La oficina (está abierta en|ya estaba abierta:) http:\/\/127\.0\.0\.1/;
-    const sinSitio = correrOffice(arbol, juguete(arbol, {}));
+    const sinSitio = await correrOffice(arbol, juguete(arbol, {}));
     assert.strictEqual(sinSitio.status, 0, sinSitio.stderr);
     assert.match(sinSitio.stdout, local);
 
-    const pendiente = correrOffice(arbol, juguete(arbol, { url: 'https://sitio.acme.example', estado: 'pendiente' }));
+    const pendiente = await correrOffice(arbol, juguete(arbol, { url: 'https://sitio.acme.example', estado: 'pendiente' }));
     assert.match(pendiente.stdout, local);
     assert.match(pendiente.stdout, /espera la aprobación de su oficina en el sitio \(huella /);
     assert.doesNotMatch(pendiente.stdout, /\/offices#/);
 
-    const sinPedir = correrOffice(arbol, juguete(arbol, { url: 'https://sitio.acme.example' }));
+    const sinPedir = await correrOffice(arbol, juguete(arbol, { url: 'https://sitio.acme.example' }));
     assert.match(sinPedir.stdout, local);
 
-    const aPropio = correrOffice(arbol, juguete(arbol, { url: 'https://sitio.acme.example', estado: 'aprobada' }), ['--local']);
+    const aPropio = await correrOffice(arbol, juguete(arbol, { url: 'https://sitio.acme.example', estado: 'aprobada' }), ['--local']);
     assert.match(aPropio.stdout, local, '--local la fuerza');
     assert.doesNotMatch(aPropio.stdout, /\/offices#/);
 
     const apagado = juguete(arbol, { url: 'https://sitio.acme.example', estado: 'aprobada' });
     apagado.env.TYCON_OFFICE_LINK = '0';
-    assert.match(correrOffice(arbol, apagado).stdout, local, 'con el enlace apagado, la local');
+    assert.match((await correrOffice(arbol, apagado)).stdout, local, 'con el enlace apagado, la local');
   } finally { fs.rmSync(arbol, { recursive: true, force: true }); }
 });
 

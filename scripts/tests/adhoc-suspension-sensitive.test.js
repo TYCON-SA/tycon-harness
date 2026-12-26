@@ -26,6 +26,14 @@ const { execFileSync } = require('child_process');
 // el texto del freno nombra cada archivo con su ruta entera: en Windows, con `\`; se compara en la forma con `/`
 const { slashText } = require('./lib/path-forms.js');
 
+// git corre sin la configuración global ni la del sistema de quien prueba: un `core.hooksPath` global correría sus ganchos
+// en cada commit de juguete, y un `insteadOf` haría que ningún `origin` cuente como del arnés. Un archivo vacío anda
+// también en Windows, donde git no abre el nulo del sistema como configuración
+const EMPTY_GIT_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'git-config-vacia-'));
+process.on('exit', () => { try { fs.rmSync(EMPTY_GIT_CONFIG_DIR, { recursive: true, force: true }); } catch (_) { /* la limpia el sistema */ } });
+fs.writeFileSync(path.join(EMPTY_GIT_CONFIG_DIR, 'gitconfig'), '');
+Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(EMPTY_GIT_CONFIG_DIR, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' });
+
 const ROOT = path.join(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const S = require(path.join(ROOT, 'scripts', 'lib', 'suspension.js'));
@@ -92,17 +100,21 @@ test('T5 LaSuspensionRigeSinRiesgo_PeroNoCubreLoSensibleDeProduccion', () => {
   assert.strictEqual(list.suspensionRigeEnLaLista([]), null);
 });
 
+/** Lo que ya cambió la rama no entra, ni se trae su `main` por la red: la medida es la de un pedido sobre una rama sin otros cambios. */
+function sinLoDeLaRama(t) {
+  const BASE = require.resolve(path.join(LIB, 'adhoc-base.js'));
+  const previa = require.cache[BASE];
+  const real = require(BASE);
+  require.cache[BASE] = { id: BASE, filename: BASE, loaded: true, exports: { ...real, medirLoPropio: () => ({ porRepo: {}, fallas: [] }), rutasDe: () => ({}) } };
+  t.after(() => { if (previa) require.cache[BASE] = previa; else delete require.cache[BASE]; });
+}
+
 // T6 ElMotivoDeVariosTemas_NoLoNiegaNingunaVia — T-1971, T-2115
 // 🔴 Falla con: que el freno y owner-next (owner-window.js pasaDelCupoDelegado) vuelvan a mandarle al dueño un camino
 //    corto por el motivo (varios temas o vago), por delegación o desde una pestaña sin permisos: el motivo lo juzga
 //    quien firma, no una cuenta de palabras.
 test('T6 ElMotivoDeVariosTemas_NoLoNiegaNingunaVia', (t) => {
-  // lo que ya cambió la rama de esta copia no entra: la medida es la de un pedido sobre una rama sin otros cambios
-  const BASE = require.resolve(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-base.js'));
-  const previa = require.cache[BASE];
-  const real = require(BASE);
-  require.cache[BASE] = { id: BASE, filename: BASE, loaded: true, exports: { ...real, medirLoPropio: () => ({ porRepo: {}, fallas: [] }), rutasDe: () => ({}) } };
-  t.after(() => { if (previa) require.cache[BASE] = previa; else delete require.cache[BASE]; });
+  sinLoDeLaRama(t);
   const ow = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
   const pedido = JSON.stringify({ reason: 'cierra T-1567; T-1568', datos: 'sin-cambio', allowedFiles: ['scripts/tests/adhoc-suspension-sensitive.test.js'] });
   const palabras = ['marker.js', 'adhoc', 'set', pedido];
@@ -288,6 +300,137 @@ test('T10 FrenoDeGuardar_ConLaSuspension_GuardaLoSensibleDeLosControles', () => 
     const avisado = saveBrake.frenoDeLaLista({ ...carril, via: 'avisado' }, 'del', home, { registrar: false, medida: medida(lista) });
     assert.ok(avisado && /algo sensible del arnés/.test(avisado.texto), JSON.stringify(avisado));
   } finally { suspender(); }
+});
+
+// ── los repos del arnés: escribir y guardar con la medida de abrir (decisión 98) ────────────────────────────────────
+
+const TC = require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
+const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+const RP = require(path.join(LIB, 'risk-paths.js'));
+const DE_LOS_CONTROLES = 'scripts/lib/pending/pending.js';
+
+/**
+ * Un carril de `via` sobre un repo de juguete cuyo `origin` es de `de` («arnes» o «producto»), con su team-repos.json.
+ * `mezcla` suma a la lista un archivo de otro repo, de un producto. `noAbre` (el motivo, o null), `escribe` y `guarda`
+ * corren el control de verdad de cada paso sobre `rel`.
+ */
+function carrilEn(t, { de = 'arnes', via = 'delegacion', rel, mezcla = false, extra = {} }) {
+  const { repo, state, carril } = escenario([rel]);
+  const padre = path.dirname(repo);
+  git(repo, 'remote', 'add', 'origin', `https://github.com/acme/${de === 'arnes' ? 'tycon-harness' : 'juguete-producto'}.git`);
+  if (mezcla) {
+    const otro = path.join(padre, 'juguete-producto');
+    execFileSync('git', ['init', '-q', '-b', 'main', otro], { windowsHide: true });
+    git(otro, 'remote', 'add', 'origin', 'https://github.com/acme/juguete-producto.git');
+    carril.allowedFiles.push(path.join(otro, 'b.js'));
+  }
+  Object.assign(carril, { via }, extra);
+  fs.writeFileSync(path.join(state, 'adhoc', 'del.json'), JSON.stringify(carril));
+  const ref = (r) => ({ platform: 'github', org: 'acme', repo: r });
+  const arnes = path.join(padre, 'arbol');
+  fs.mkdirSync(arnes);
+  fs.writeFileSync(path.join(arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('juguete-perfil'),
+    operations: ref('juguete-operaciones'), maintainers: ref('juguete-mantenedores') }));
+  const raizReal = TC.RAIZ_ARNES;
+  TC.RAIZ_ARNES = arnes;
+  sinLoDeLaRama(t);
+  t.after(() => { TC.RAIZ_ARNES = raizReal; });
+  const home = path.dirname(path.dirname(state));
+  const pedido = ['marker.js', 'adhoc', 'set', JSON.stringify({ reason: 'arreglo de prueba', datos: 'sin-cambio', allowedFiles: [rel] })];
+  const escritura = (f = rel) => io.evaluate({ filePath: path.join(repo, f), sessionId: 'del', cwd: repo, via: 'Edit', stateDir: state, installedRoots: [] }).verdict;
+  const guardado = (f = rel) => saveBrake.frenoDeLaLista(carril, 'del', home, { registrar: false,
+    medida: { fallas: [], porRepo: { [repo]: { cambios: [{ ruta: f }], sinSeguir: [], anotados: [] } } } });
+  return {
+    repo, arnes, escritura, guardado,
+    noAbre: () => OW.pasaDelCupoDelegado(pedido, 5, repo, { porDelegacion: true, soloRiesgoBajo: true, arnes }),
+    escribe: () => escritura().action !== 'block',
+    guarda: () => guardado() === null,
+  };
+}
+
+// T11 CarrilDelegadoDelArnes_LoQueAbreLoEscribeYLoGuarda — decisión 98
+// 🔴 Falla con: un camino corto que la coordinadora abre por delegación en un repo del arnés y que después no escribe o no
+//    guarda lo sensible de su lista, porque esos dos frenos miran sólo la suspensión: lo que ella no cubre, o cualquier
+//    cosa sensible cuando venció.
+for (const [caso, preparar] of [['con la suspensión', suspender], ['con la suspensión vencida', levantar]]) {
+  // el último es de riesgo alto y no sensible: lo frena la otra mitad del freno de escribir
+  for (const rel of [DE_PRODUCCION, DE_LOS_CONTROLES, 'scripts/lib/signatures.js', 'scripts/x.sql']) {
+    test(`T11 CarrilDelegadoDelArnes_LoQueAbreLoEscribeYLoGuarda — ${caso}, ${rel}`, (t) => {
+      const c = carrilEn(t, { rel });
+      t.after(suspender);
+      preparar();
+      assert.strictEqual(c.noAbre(), null);
+      assert.deepStrictEqual({ escribe: c.escribe(), guarda: c.guarda() }, { escribe: true, guarda: true });
+    });
+  }
+}
+
+// T12 LoQueSigueConUnaPersona — decisión 98
+// 🔴 Falla con: levantar los dos frenos para otra vía que la delegación, un producto, una lista que mezcla repos, el
+//    arreglo de un rojo de CI (va sin revisores), un team-repos.json que no se lee o un riesgo que no se pudo medir.
+const conElRiesgo = (medir) => (t) => { const r = RP.riesgoDeRuta; RP.riesgoDeRuta = medir; t.after(() => { RP.riesgoDeRuta = r; }); };
+for (const [caso, opciones, romper] of [
+  ['un producto', { de: 'producto' }],
+  ['una lista que mezcla un producto', { mezcla: true }],
+  ['«hecho y avisado»', { via: 'avisado' }],
+  ['el arreglo de un rojo de CI', { extra: { ciRojo: { pedido: 1, control: 'x' } } }],
+  ['un team-repos.json ilegible', {}, (t, c) => fs.writeFileSync(path.join(c.arnes, 'team-repos.json'), '{')],
+  ['un riesgo que no contesta', {}, conElRiesgo(() => { throw new Error('sin medir'); })],
+  ['un riesgo sin medir', {}, conElRiesgo(() => ({ value: true, rule: 'no-pude-saber', reason: 'x' }))],
+]) {
+  // una prueba por ruta: lo que cada una reemplaza se devuelve antes de la siguiente
+  for (const rel of [DE_PRODUCCION, DE_LOS_CONTROLES]) {
+    test(`T12 LoQueSigueConUnaPersona — ${caso}, ${rel}`, (t) => {
+      t.after(suspender);
+      levantar();
+      const c = carrilEn(t, { rel, ...opciones });
+      if (romper) romper(t, c);
+      assert.deepStrictEqual({ escribe: c.escribe(), guarda: c.guarda() }, { escribe: false, guarda: false });
+    });
+  }
+}
+
+// T13 LoSensibleFueraDeLaLista_SigueFrenado — decisión 98
+// 🔴 Falla con: que el carril delegado del arnés escriba o guarde algo sensible que su lista no nombra. Es el freno de lo
+//    sensible el que lo para, y no sólo el de la lista, que una ejecución abierta apaga.
+test('T13 LoSensibleFueraDeLaLista_SigueFrenado', (t) => {
+  const c = carrilEn(t, { rel: DE_LOS_CONTROLES });
+  t.after(suspender);
+  levantar();
+  assert.strictEqual(c.escritura(DE_PRODUCCION).kind, 'adhoc-sensitive');
+  assert.match(c.guardado(DE_PRODUCCION).texto, /algo sensible del arnés/);
+});
+
+// T14 UnaEntradaVueltaEnlace_NoAbreSuDestinoSensible — decisión 98
+// 🔴 Falla con: que una entrada común de la lista, vuelta un enlace a algo sensible después de abrir, deje escribirlo o
+//    guardarlo, por el enlace o por su destino: al abrir se midió la entrada, no ese destino.
+test('T14 UnaEntradaVueltaEnlace_NoAbreSuDestinoSensible', { skip: process.platform === 'win32' && 'crear un enlace pide permisos en Windows' }, (t) => {
+  const c = carrilEn(t, { rel: 'scripts/tools/comun.js' });
+  t.after(suspender);
+  levantar();
+  const destino = path.join(c.repo, DE_PRODUCCION);
+  fs.mkdirSync(path.dirname(destino), { recursive: true });
+  fs.writeFileSync(destino, '// x\n');
+  fs.mkdirSync(path.join(c.repo, 'scripts', 'tools'), { recursive: true });
+  fs.symlinkSync(destino, path.join(c.repo, 'scripts', 'tools', 'comun.js'));
+  assert.strictEqual(c.escritura().kind, 'adhoc-sensitive', 'por el enlace');
+  assert.strictEqual(c.escritura(DE_PRODUCCION).kind, 'adhoc-sensitive', 'por su destino');
+  assert.match(c.guardado(DE_PRODUCCION).texto, /algo sensible del arnés/);
+});
+
+// T15 UnEnlaceSinNombrar_NoEscribeLoSensibleDeLaLista — decisión 98
+// 🔴 Falla con: que un enlace que la lista no nombra escriba el archivo sensible de la lista al que apunta: lo frena lo
+//    sensible, y no sólo el freno de la lista, que una ejecución abierta apaga.
+test('T15 UnEnlaceSinNombrar_NoEscribeLoSensibleDeLaLista', { skip: process.platform === 'win32' && 'crear un enlace pide permisos en Windows' }, (t) => {
+  const c = carrilEn(t, { rel: DE_LOS_CONTROLES });
+  t.after(suspender);
+  levantar();
+  const destino = path.join(c.repo, DE_LOS_CONTROLES);
+  fs.mkdirSync(path.dirname(destino), { recursive: true });
+  fs.writeFileSync(destino, '// x\n');
+  fs.symlinkSync(destino, path.join(c.repo, 'otro.js'));
+  assert.strictEqual(c.escribe(), true, 'por su nombre');
+  assert.strictEqual(c.escritura('otro.js').kind, 'adhoc-sensitive', 'por el enlace');
 });
 
 test.after(() => { S.delPerfil = SIN_SUSPENSION.delPerfil; S.rigeEn = SIN_SUSPENSION.rigeEn; });

@@ -14,17 +14,15 @@
 //     anécdota se esconde en uno), y por párrafo: una forma partida por el corte de renglón se ve igual. Guiones,
 //     pruebas, datos y YAML no son de este control: ahí sigue valiendo scripts/tests/internal-history.test.js (sin
 //     números de pull request en nada de lo publicado).
-//   · Qué se publica: en el repo del equipo (trae `team-profile.json`, o `perfil-equipo.json`) lo dice el exportador (`whatShips`, como el freno
-//     de nombres) y se lee el texto COMO SALE —sin los bloques internos, el origen de un sintético con la ruta de su
-//     destino, y también lo que un paquete deja pendiente para la copia que une los paquetes—; en el repo público, todo
-//     lo versionado. Con el perfil y sin la tabla privada es «no pude mirar»: un clon del equipo incompleto no es el
-//     repo público.
+//   · Qué se publica: en el repo público, todo lo versionado; en el repo de mantenimiento adelgazado, lo que trae el
+//     público. Un árbol con el perfil del equipo (`team-profile.json`, o `perfil-equipo.json`) que no es ninguno de los
+//     dos es «no pude mirar».
 //   · Lo neto, por archivo: por forma y por lo que la identifica (el número de la story, el ancla del caso…), cuántas
 //     veces aparece después y cuántas antes EN ESE ARCHIVO (el mismo archivo aunque salga con otra ruta; en un renombre o
 //     una copia, el de origen). El antes sólo cuenta si se publicaba y era prosa: retocar o renombrar una guía no frena;
 //     lo que llega desde un archivo que no era prosa, sí. En un merge no es nuevo lo que traía cualquiera de las ramas.
-//     Un archivo que empieza a publicarse se mira entero, y si el commit toca lo que decide qué se publica (la lista
-//     blanca, la tabla, el manifiesto de un paquete, el exportador) se miran todos.
+//     Un archivo que empieza a publicarse se mira entero, y si el commit toca lo que decide qué se lee (la lista
+//     blanca, el manifiesto de un paquete, la configuración de este control) se miran todos.
 //   · Las formas: `FORMS`, abajo. Una ruta del equipo (`team-path`) necesita el árbol; las demás son expresiones.
 //
 // CÓMO FALLA: exit 0 = pasa · 1 = hallazgos · 2 = no pude mirar. El modo decide si eso frena: `block` frena con 1 y con
@@ -63,7 +61,6 @@ const SWITCH = 'TYCON_INTERNAL_HISTORY';
 const CONFIG_PATH = 'scripts/publishing/internal-history.json';
 const ALLOWED_PATH = 'scripts/tests/fixtures/internal-history-allowed.json';
 const LIST_PATH = 'scripts/publishing/allowlist.json';
-const TABLE_PATH = 'scripts/publishing/replacements.json';
 // el perfil del equipo con su nombre actual o el anterior (los dos dicen «este árbol es del equipo»)
 const PROFILES = ['team-profile.json', 'perfil-equipo.json'];
 // el repo de mantenimiento adelgazado: su lista de lo que repite del público, y la marca del commit local que pone el
@@ -667,12 +664,84 @@ function isPublicReference(f, lookup) {
   return false;
 }
 
+/** Un cerco de código (CommonMark): abre con 3+ ``` o ~~~ y cierra con el MISMO carácter, al menos igual de largo y
+ *  sin nada más en la línea. Devuelve el cerco abierto después de la línea. */
+function fence(line, open) {
+  const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line.replace(/\r$/, ''));
+  if (!m) return open;
+  if (!open) return m[1][0] === '`' && m[2].includes('`') ? null : { ch: m[1][0], len: m[1].length };
+  return m[1][0] === open.ch && m[1].length >= open.len && !m[2].trim() ? null : open;
+}
+
+/**
+ * El código en línea de la prosa de un `.md`, leído como CommonMark:
+ * fuera de los cercos, párrafo por párrafo (un renglón en blanco corta), una tanda de comillas invertidas abre y la cierra
+ * la próxima tanda del MISMO largo — puede estar en el renglón siguiente del párrafo—; una tanda sin pareja es texto y no
+ * se come la apertura de un código posterior. El contenido: los saltos de renglón pasan a espacio y, si empieza y termina
+ * con espacio (y no es sólo espacios), se le saca uno de cada lado.
+ * @returns {{ end: number, line: number, content: string }[]} `end`: la posición después de la tanda que cierra; `line`:
+ *   el renglón (desde 1) donde cierra.
+ */
+function proseCodeSpans(text) {
+  const spans = [];
+  const lines = text.split('\n');
+  const starts = [];
+  let pos = 0;
+  for (const l of lines) { starts.push(pos); pos += l.length + 1; }
+  let open = null;
+  let parrafo = null;   // { ini, fin } posiciones en `text`
+  const cerrar = () => {
+    if (!parrafo) return;
+    const t = text.slice(parrafo.ini, parrafo.fin);
+    const tandas = [];
+    for (const m of t.matchAll(/`+/g)) tandas.push({ at: m.index, len: m[0].length });
+    for (let i = 0; i < tandas.length; i++) {
+      const j = tandas.findIndex((x, k) => k > i && x.len === tandas[i].len);
+      if (j === -1) continue;
+      let content = t.slice(tandas[i].at + tandas[i].len, tandas[j].at).replace(/\n/g, ' ');
+      if (content.length > 1 && content.startsWith(' ') && content.endsWith(' ') && content.trim()) content = content.slice(1, -1);
+      const end = parrafo.ini + tandas[j].at + tandas[j].len;
+      spans.push({ end, line: text.slice(0, end).split('\n').length, content });
+      i = j;
+    }
+    parrafo = null;
+  };
+  lines.forEach((line, i) => {
+    const before = open;
+    open = fence(line, open);
+    if (before || open || !line.trim()) { cerrar(); return; }
+    const fin = starts[i] + line.length;
+    if (parrafo) parrafo.fin = fin; else parrafo = { ini: starts[i], fin };
+  });
+  cerrar();
+  return spans;
+}
+
+/** La ruta que nombra un código en línea, o `null` si no es una ruta que se pueda mirar: el primer pedazo, sin `#…`, sin
+ *  `:N`/`:N-M` y sin la barra final; con un prefijo de instalación (`installPrefixes`: las formas con que las skills
+ *  nombran un archivo del arnés instalado; las arma `installPrefixes` con el nombre del lugar), desde la raíz (`rootOnly`);
+ *  con `<`, `{`, `*`, `?` o una comilla invertida es un ejemplo, un glob o código. */
+function codePath(code, installPrefixes = []) {
+  let token = code.trim().split(/\s+/)[0] || '';
+  // cada prefijo: un texto con que empieza el pedazo, o un par [expresión, prefijo que queda]
+  const prefijo = installPrefixes.find((x) => (typeof x === 'string' ? token.startsWith(x) : x[0].test(token)));
+  if (prefijo !== undefined) token = typeof prefijo === 'string' ? token.slice(prefijo.length) : prefijo[1] + token.replace(prefijo[0], '');
+  if (!token || /[<{*?`]/.test(token) || /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(token)) return null;
+  const p = token.replace(/#.*$/, '').replace(/:\d+(?:-\d+)?$/, '').replace(/^\.\//, '').replace(/\/+$/, '');
+  if (!p || p.startsWith('/') || p.startsWith('~') || p.split('/').includes('..')) return null;
+  return { path: p, anchor: token.includes('#'), rootOnly: prefijo !== undefined };
+}
+
+/** La ruta de una convención del repo del lector (`allowlist.json → readerConventions`): con `/` al final, la carpeta y
+ *  todo lo de adentro; sin ella, sólo esa ruta exacta (`specs` es la carpeta suelta, no `specs/story-…`). */
+function isReaderConvention(p, conventions) {
+  return (conventions || []).some((c) => (c.endsWith('/') ? p === c.slice(0, -1) || p.startsWith(c) : p === c));
+}
+
 /**
  * Las rutas del equipo que nombra la prosa de un `.md`: una ruta entre comillas invertidas, fuera de los cercos, que
  * tendría que existir y no se publica.
- *   · En el repo del equipo (`env.team`): lo que el exportador marcaría — existe en el repo del equipo y no en la copia,
- *     desde la raíz o desde la carpeta del archivo, y no es una convención del repo del lector.
- *   · En el repo público (sin `env.team`) no hay repo del equipo contra el cual mirar: una ruta bajo una de las carpetas
+ *   · No hay repo del equipo contra el cual mirar: una ruta bajo una de las carpetas
  *     que el control declara como no públicas (`env.roots`), o la carpeta misma escrita con su barra, que no existe.
  *     Límite conocido: ahí no se ven `tasks/…` ni `specs/…` (no se distinguen de las del repo del lector) ni un archivo
  *     privado dentro de una carpeta pública. La regla más ancha —«toda ruta bajo una carpeta del repo que no existe»—
@@ -681,22 +750,18 @@ function isPublicReference(f, lookup) {
  * @returns {{form: 'team-path', value: string, line: number, col: number}[]}
  */
 function teamPaths(text, file, env) {
-  const pc = require('./public-copy.js');
   const conventions = env.conventions || [];
   const dir = path.posix.dirname(String(file).split('\\').join('/'));
   const out = [];
-  for (const s of pc.proseCodeSpans(text)) {
-    const cp = pc.codePath(s.content, env.installPrefixes || []);
+  for (const s of proseCodeSpans(text)) {
+    const cp = codePath(s.content, env.installPrefixes || []);
     if (!cp) continue;
     const p = cp.path;
     if (cp.anchor && /(^|\/)incident-log\.md$/.test(p)) continue;   // ese archivo es el registro de incidentes
     const relative = !cp.rootOnly && dir !== '.' ? path.posix.normalize(`${dir}/${p}`) : null;
     if (env.has(p) || (relative && env.has(relative))) continue;
     let hit = null;
-    if (env.team) {
-      const ours = (x) => x && env.team(x) && !pc.isReaderConvention(x, conventions);
-      hit = ours(relative) ? relative : ours(p) ? p : null;
-    } else if (!pc.isReaderConvention(p, conventions)) {
+    if (!isReaderConvention(p, conventions)) {
       const roots = env.roots || [];
       const folderAlone = !p.includes('/') && /\/\s*$/.test(s.content.trim().split(/\s+/)[0] || '');
       if (roots.includes(p.includes('/') ? p.slice(0, p.indexOf('/')) : folderAlone ? p : '')) hit = p;
@@ -740,7 +805,7 @@ function commitOf(repo, ref) {
   if (r.status !== 0) throw new CouldNot(`no encuentro el commit «${shown(ref)}» en ${shown(repo)}`);
   return r.stdout.trim();
 }
-/** Las entradas de un árbol (`ls-tree -r -z`) o del índice (`ls-files -s -z`), con la forma del exportador. */
+/** Las entradas de un árbol (`ls-tree -r -z`) o del índice (`ls-files -s -z`): `{ modo, tipo, obj, ruta }`. */
 function treeOf(repo, sha) {
   const index = sha === null;
   const out = git(repo, index ? ['ls-files', '-s', '-z'] : ['ls-tree', '-r', '-z', sha]).stdout;
@@ -786,16 +851,38 @@ function parseJson(text, what) {
 function utf8(buf, what) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { throw new CouldNot(`${shown(what)} no es UTF-8 válido: no puedo buscar formas en él`); }
 }
-/** Las formas con que una guía nombra un archivo del arnés instalado. Sin el exportador a mano (un laboratorio), ninguna. */
+/**
+ * Las formas con que una guía nombra un archivo del arnés instalado, con lo que queda como ruta desde la raíz del repo:
+ * pares `[expresión, prefijo que queda]`. El arnés por los dos nombres de su lugar (setup/harness/place.js) bajo la
+ * carpeta de Claude Code, la variable del arnés, y las skills instaladas. Sin el módulo del lugar (un laboratorio con
+ * guiones sueltos), ninguna; cualquier otro error sube.
+ */
+let installPrefixesCache = null;
 function installPrefixes() {
-  let mod;
-  try { mod = require('./export.js'); } catch (e) {
-    // sólo si el que falta es el exportador mismo: uno que está y no puede cargar algo suyo es «no pude mirar»
-    // (con `[]` se reconocerían menos rutas, en silencio)
-    if (e && e.code === 'MODULE_NOT_FOUND' && /['"]\.\/export\.js['"]/.test(String(e.message).split('\n')[0])) return [];
+  if (installPrefixesCache) return installPrefixesCache;
+  let P;
+  let TH;
+  try {
+    P = require('../setup/harness/place.js');
+    TH = require('../setup/harness/tycon-home.js');
+  } catch (e) {
+    // sólo si la que falta es una de las dos piezas (una copia suelta del control): una que está y no puede cargar algo
+    // suyo es «no pude mirar» (con `[]` se reconocerían menos rutas, en silencio)
+    if (e && e.code === 'MODULE_NOT_FOUND' && /['"]\.\.\/setup\/harness\/(?:place|tycon-home)\.js['"]/.test(String(e.message).split('\n')[0])) return [];
     throw e;
   }
-  return mod.installPrefixes();
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const names = [P.PLACE_NAME, P.LEGACY_PLACE_NAME].map(esc).join('|');
+  // la carpeta de Claude Code y las skills instaladas como se escriben bajo la de la persona (`~/`, `$HOME/`)
+  const underHome = (p) => `^(?:~|\\$HOME|\\$\\{HOME\\})\\/${esc(path.relative(os.homedir(), p).split(path.sep).join('/'))}\\/`;
+  installPrefixesCache = [
+    [new RegExp(`${underHome(TH.claudeDir(os.homedir()))}(?:${names})\\/`), ''],
+    [/^\$\{TYCON_GUIDES_DIR(?::-[^}]*)?\}\//, ''],
+    [/^\$TYCON_GUIDES_DIR\//, ''],
+    [new RegExp(underHome(TH.installedSkillsDir(os.homedir()))), ''],
+    [new RegExp(`${underHome(TH.claudeDir(os.homedir()))}skills\\/`), 'skills/'],
+  ];
+  return installPrefixesCache;
 }
 
 // ── qué se publica en una foto ───────────────────────────────────────────────────────────────────────────────────
@@ -812,84 +899,9 @@ function publishedPublic(repo, tree, config) {
   let conventions = [];
   const list = byPath.get(LIST_PATH);
   if (list) conventions = (parseJson(read(list), LIST_PATH).readerConventions || []).map((c) => c.path);
-  const pathsEnv = { has: (p) => all.has(p), team: null, roots: config.nonPublicRoots || [], conventions, installPrefixes: installPrefixes() };
-  return { files, pathsEnv, raw: (real) => (byPath.has(real) ? read(byPath.get(real)) : null) };
+  const pathsEnv = { has: (p) => all.has(p), roots: config.nonPublicRoots || [], conventions, installPrefixes: installPrefixes() };
+  return { files, pathsEnv };
 }
-function publishedTeam(repo, tree, name, { strict }) {
-  const nn = require('./new-names.js');
-  const pc = require('./public-copy.js');
-  if (!nn.unifiedTree(tree)) {
-    if (!strict) return null;
-    throw new CouldNot(`${name}: no tiene la forma del repo unido (el arnés con las skills adentro) — no sé qué sale`);
-  }
-  const trees = nn.splitTree(tree);
-  const dirs = { arnes: repo, 'agent-skills': repo };
-  const read = nn.blobReader(dirs);
-  let ctx;
-  let sh;
-  try {
-    const snap = nn.snapshot(name, trees, { dirs, read, disk: false, harnessDisk: repo, allowMissing: !strict });
-    if (snap.missingConfig) return null;
-    const lista = nn.parseJson(snap.listText, `${LIST_PATH} (${name})`);
-    const table = nn.parseJson(snap.tableText, `${TABLE_PATH} (${name})`);
-    ctx = nn.contextFor(snap, { lista, table, strict });
-    sh = nn.ships(snap, ctx);
-  } catch (e) {
-    // los «no pude mirar» del freno de nombres ya cuidan no imprimir lo privado; de cualquier otro error, sólo su clase
-    // y de ésos, sólo el primer renglón: algunos traen detrás lo que git dijo, que puede nombrar rutas
-    throw new CouldNot(e instanceof nn.CouldNotLook ? String(e.message).split('\n')[0] : `${name}: la clasificación de qué se publica falló (${e.name || 'Error'})`);
-  }
-  // de dónde sale cada papel: de la lista de la foto (lo que el exportador anota al colocarlos es por paquete)
-  const from = new Map(((ctx.lista && ctx.lista.synthetic) || []).map((s) => [`arnes/${s.target}`, s.from]));
-  // El texto de un archivo como sale: lo que de él lleva cada paquete MÁS lo que un paquete deja pendiente para la copia
-  // que une los paquetes (las secciones del catálogo de los revisores de un paquete): eso también se publica. Cada pieza
-  // sin sus bloques internos; una pieza repetida en dos paquetes cuenta una vez.
-  const blobOf = new Map(tree.filter((e) => e.tipo === 'blob').map((e) => [e.ruta, e]));
-  const textOf = (source, ruta, dest, real = ruta) => () => {
-    // el archivo de donde sale el texto tiene que ser UTF-8 de verdad: en UTF-16 o Latin-1 ninguna forma coincide
-    const blob = blobOf.get(real);
-    if (blob) utf8(read(nn.sourceOfPath(real), blob.obj), real);
-    const seen = new Set();
-    const parts = [];
-    for (const piece of sh.ofFile(source, ruta)) {
-      if (piece.kind === 'translation') continue;
-      if (piece.text === null) throw new CouldNot(`${shown(ruta)} no se deja leer como texto: no puedo buscar formas en él`);
-      const r = pc.internalBlocks(piece.text, dest);   // con marcadores rotos, entero (el exportador ahí frena)
-      const text = r.errors.length ? piece.text : r.text;
-      if (!seen.has(text)) { seen.add(text); parts.push(text); }
-    }
-    return parts.length ? parts.join('\n') : null;
-  };
-  const files = new Map();
-  const copyPaths = [];
-  const realsShipped = new Set();
-  for (const p of sh.packages) {
-    for (const [clave, a] of p.files) {
-      if (a.kind === 'synthetic-source') continue;
-      const dest = clave.slice(clave.indexOf('/') + 1);
-      copyPaths.push(dest);   // también una traducción: se regenera, pero está en la copia
-      if (a.kind === 'translation' || files.has(dest)) continue;
-      const real = a.kind === 'synthetic' ? from.get(clave) || a.ruta : a.ruta;
-      realsShipped.add(real);
-      files.set(dest, { real, text: zoneOf(dest) === 'prose' ? textOf(a.fuente, a.ruta, dest, real) : () => null });
-    }
-  }
-  // un `.md` de prosa que no está en ningún paquete suelto pero del que algún paquete deja algo pendiente
-  for (const source of nn.SOURCES) {
-    for (const e of trees[source]) {
-      if (e.tipo !== 'blob' || zoneOf(e.ruta) !== 'prose' || realsShipped.has(e.ruta) || files.has(e.ruta)) continue;
-      if (sh.ofFile(source, e.ruta).some((piece) => piece.kind !== 'translation')) files.set(e.ruta, { real: e.ruta, text: textOf(source, e.ruta, e.ruta) });
-    }
-  }
-  // lo que la publicación misma escribe en la copia (la lista blanca, `generated`: hoy version.json) también está en
-  // ella: nombrarlo no es nombrar un archivo del equipo (banco 13618, grupo C — las guías que hablan de version.json)
-  for (const g of (ctx.lista && ctx.lista.generated) || []) if (g && typeof g.target === 'string') copyPaths.push(g.target);
-  const team = withFolders(blobOf.keys());
-  const copy = withFolders(copyPaths);
-  const pathsEnv = { has: (p) => copy.has(p), team: (p) => team.has(p), conventions: ((ctx.lista && ctx.lista.readerConventions) || []).map((c) => c.path), installPrefixes: installPrefixes() };
-  return { files, pathsEnv, raw: (real) => (blobOf.has(real) ? read(nn.sourceOfPath(real), blobOf.get(real).obj).toString('utf8') : null) };
-}
-
 // ── los datos declarados ─────────────────────────────────────────────────────────────────────────────────────────
 function loadAllowed(text) {
   if (text === null) return [];
@@ -1003,15 +1015,14 @@ function isThin(repo) {
   return !!list && list.layout === 'thin';
 }
 /**
- * ¿Es el repo del equipo, el público, o el adelgazado? Las señales: la lista del adelgazado y el perfil, leídos en el
- * árbol de la BASE (`ref`, como en la zona de comentarios: un pedido que los agrega no cambia cómo se lo mira), y la
- * tabla privada, que el repo del equipo tiene que traer.
+ * ¿El público o el adelgazado? Las señales: la lista del adelgazado y el perfil, leídos en el árbol de la BASE (`ref`,
+ * como en la zona de comentarios: un pedido que los agrega no cambia cómo se lo mira). Con el perfil del equipo y sin la
+ * lista del adelgazado es «no pude mirar»: de ese árbol no sé qué se publica.
  */
-function teamOrPublic(repo, ref = 'HEAD') {
+function publishedKind(repo, ref = 'HEAD') {
   const kind = commentKind(repo, ref);
-  if (kind !== 'team') return kind;
-  if (!fs.existsSync(path.join(repo, TABLE_PATH))) throw new CouldNot(`este clon trae el perfil del equipo y le falta ${TABLE_PATH}: sin la tabla no sé qué sale, y un clon del equipo incompleto no es el repo público`);
-  return 'team';
+  if (kind === 'team') throw new CouldNot('este clon trae el perfil del equipo y no es el repo público ni el de mantenimiento adelgazado: no sé qué se publica de él');
+  return kind;
 }
 /**
  * Lo que se publica de un árbol del repo adelgazado: lo que trae el público. En un árbol armado, HEAD es el commit de
@@ -1083,11 +1094,7 @@ function travelling(repo, files, what) {
   if (!out.length) throw new CouldNot(`no se midió: lo que viaja no trae nada en ${what}`);
   return out;
 }
-const published = (kind, repo, tree, name, config, strict) => {
-  if (kind === 'team') return publishedTeam(repo, tree, name, { strict });
-  if (kind === 'thin') return publishedThin(repo, tree, config);
-  return publishedPublic(repo, tree, config);
-};
+const published = (kind, repo, tree, config) => (kind === 'thin' ? publishedThin(repo, tree, config) : publishedPublic(repo, tree, config));
 
 /** Qué cambia: los padres (`{ sha, changes }`) y el árbol del después. `null` = un rango sin commits. */
 function whatChanges(repo, args) {
@@ -1108,9 +1115,9 @@ function whatChanges(repo, args) {
     after: () => treeOf(repo, null),
   };
 }
-// Lo que, tocado, cambia QUÉ se publica o qué cuenta como una ruta del equipo sin tocar un `.md`: la lista blanca, la
-// tabla, el manifiesto de un paquete (qué revisores son suyos), el exportador y sus piezas, y la configuración del control.
-const RECLASSIFIES = [LIST_PATH, TABLE_PATH, CONFIG_PATH, 'scripts/publishing/export.js', 'scripts/publishing/public-copy.js', 'scripts/publishing/new-names.js'];
+// Lo que, tocado, cambia qué cuenta como una ruta del equipo sin tocar un `.md`: la lista blanca (las convenciones del
+// repo del lector), el manifiesto de un paquete y la configuración del control.
+const RECLASSIFIES = [LIST_PATH, CONFIG_PATH];
 const reclassifies = (p) => !!p && (RECLASSIFIES.includes(p) || /^packs\/[^/]+\/pack\.json$/.test(p));
 const mayMatter = (p) => !!p && (/\.md$/i.test(p) || reclassifies(p));
 
@@ -1175,9 +1182,9 @@ function runAll(repo, args) {
   const zone = args.zone || 'prose';
   if (commentNotApplicable(repo, zone, baseRef(repo, args))) return { outcome: 'not-applicable', zone };
   const config = zone === 'comment' ? commentConfig(args) : loadConfig(args);
-  const kind = zone === 'comment' ? commentKind(repo, baseRef(repo, args)) : teamOrPublic(repo, baseRef(repo, args));
+  const kind = zone === 'comment' ? commentKind(repo, baseRef(repo, args)) : publishedKind(repo, baseRef(repo, args));
   const tree = treeOf(repo, commitOf(repo, args.ref));
-  const pub = published(kind, repo, tree, shown(args.ref), config, true);
+  const pub = published(kind, repo, tree, config);
   const allowedEntry = tree.find((e) => e.ruta === ALLOWED_PATH && e.tipo === 'blob');
   const allowed = loadAllowed(allowedEntry ? git(repo, ['cat-file', 'blob', allowedEntry.obj]).stdout : null);
   const lookup = publicLookup(repo, args.publicRemote || null);
@@ -1212,9 +1219,8 @@ function runAll(repo, args) {
   // el equipo tiene versionado). Lo que acá no se puede ver la juzga el otro: el público, lo que está bajo una carpeta
   // no pública; el del equipo, todo lo demás. Así ninguna queda sin juez: una ruta que el equipo ya no tiene y que
   // tampoco está bajo una carpeta no pública no la ve nadie, y sobra acá.
-  const env = pub.pathsEnv;
   const underRoot = (value) => (config.nonPublicRoots || []).includes(String(value).split('/')[0]);
-  const visibleHere = (e) => e.form !== 'team-path' || (env.team ? !!env.team(e.value) || !underRoot(e.value) : underRoot(e.value));
+  const visibleHere = (e) => e.form !== 'team-path' || underRoot(e.value);
   // En el adelgazado, un archivo que el privado tiene en su versión propia («own») no se mira acá: la versión que se
   // publica es la del público, y sus declaraciones las juzga la CI pública.
   const own = kind === 'thin' ? thinOwnPaths(repo) : new Set();
@@ -1242,13 +1248,13 @@ function run(args) {
   const reclassified = zone !== 'comment' && touched.some(reclassifies);
 
   const config = zone === 'comment' ? commentConfig(args) : loadConfig(args);
-  const kind = zone === 'comment' ? commentKind(repo, base) : teamOrPublic(repo, base);
+  const kind = zone === 'comment' ? commentKind(repo, base) : publishedKind(repo, base);
   const afterTree = what.after();
-  const after = published(kind, repo, afterTree, 'el después', config, true);
+  const after = published(kind, repo, afterTree, config);
   const snapshotOf = (sha) => {
     if (!sha) return null;
-    const pub = published(kind, repo, treeOf(repo, sha), `el antes (${sha.slice(0, 12)})`, config, false);
-    return pub ? { pub, byReal: new Map([...pub.files].map(([dest, f]) => [f.real, dest])) } : null;
+    const pub = published(kind, repo, treeOf(repo, sha), config);
+    return { pub, byReal: new Map([...pub.files].map(([dest, f]) => [f.real, dest])) };
   };
   const befores = what.parents.map((p) => snapshotOf(p.sha));
   // en un merge, lo que cada rama agregó sobre el ancestro común se suma: juntar dos ramas no es agregar
@@ -1314,25 +1320,8 @@ function run(args) {
     // el pedazo que otra forma nueva ya informa no se repite (la story de un producto no es además un número de story)
     const said = fresh.filter((f) => !(f.covered && fresh.some((g) => g !== f && !g.covered && g.lid === f.lid && f.from < g.to && g.from < f.to)));
     if (!said.length) continue;
-    // la línea del archivo real (el texto que sale puede no traer un bloque interno): cada renglón se busca una vez
-    const raw = kind === 'team' ? after.raw(file.real) : null;
-    const rawLines = raw === null ? null : raw.split(/\r?\n/);
-    const shipped = now.text.split(/\r?\n/);
-    const placed = new Map();
-    const taken = new Set();
-    const realLine = (n) => {
-      if (!rawLines) return { line: n, approximate: false };
-      if (!placed.has(n)) {
-        // el renglón igual más cercano a su posición (con dos renglones iguales, el suyo y no el primero del archivo)
-        let at = -1;
-        rawLines.forEach((l, i) => { if (l === shipped[n - 1] && !taken.has(i) && (at === -1 || Math.abs(i - (n - 1)) < Math.abs(at - (n - 1)))) at = i; });
-        if (at !== -1) taken.add(at);
-        placed.set(n, at);
-      }
-      return placed.get(n) === -1 ? { line: n, approximate: true } : { line: placed.get(n) + 1, approximate: false };
-    };
     for (const f of said.sort((a, b) => a.line - b.line || a.col - b.col)) {
-      findings.push({ file: file.real, dest, ...realLine(f.line), form: f.form, formMode: formModeOf(config, f.form, zone) });
+      findings.push({ file: file.real, dest, line: f.line, form: f.form, formMode: formModeOf(config, f.form, zone) });
     }
   }
   findings.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
@@ -1370,7 +1359,7 @@ function report(findings, blocks, publicProblem = null) {
     ? `🛑 historia interna en la prosa que se publica — el commit no se crea (${findings.length} hallazgo(s)):`
     : `⚠️  historia interna en la prosa que se publica — avisa, no frena (${findings.length} hallazgo(s)):`, ''];
   for (const f of findings) {
-    l.push(`  ${shown(f.file)}:${f.line}${f.approximate ? ' (línea aproximada)' : ''}  ${f.form}${f.formMode === 'warn' ? '  (esta forma sólo avisa)' : ''}${f.dest !== f.file ? `  (sale como ${shown(f.dest)})` : ''}`);
+    l.push(`  ${shown(f.file)}:${f.line}  ${f.form}${f.formMode === 'warn' ? '  (esta forma sólo avisa)' : ''}${f.dest !== f.file ? `  (sale como ${shown(f.dest)})` : ''}`);
   }
   l.push('', 'Cómo salir:',
     '  (a) Reescribir sin la forma: la guía pública cuenta la regla y su porqué, de modo que se entienda sin el caso. El',
@@ -1476,7 +1465,7 @@ function main() {
       }
       if (args.json) process.stdout.write(`${JSON.stringify({ mode: r.mode, total: r.total, looked: r.looked, forms: r.forms, files: r.files, stale: r.stale }, null, 2)}\n`);
       else {
-        const l = [`historia interna en la prosa que se publica (${r.mode === 'team' ? 'repo del equipo: lo que sale' : r.mode === 'thin' ? 'repo de mantenimiento: lo que trae el público' : 'repo público: todo lo versionado'}): ${r.total} en ${Object.keys(r.files).length} de ${r.looked} archivos`, ''];
+        const l = [`historia interna en la prosa que se publica (${r.mode === 'thin' ? 'repo de mantenimiento: lo que trae el público' : 'repo público: todo lo versionado'}): ${r.total} en ${Object.keys(r.files).length} de ${r.looked} archivos`, ''];
         for (const [form, n] of Object.entries(r.forms).sort((a, b) => b[1] - a[1])) l.push(`  ${form.padEnd(16)} ${n}`);
         if (r.stale.length) l.push('', `declaraciones que ya no aparecen donde dicen (${ALLOWED_PATH}): ${r.stale.map((s) => `${shown(s.file)} [${shown(s.form)}]`).join(', ')}`);
         process.stdout.write(`${l.join('\n')}\n`);

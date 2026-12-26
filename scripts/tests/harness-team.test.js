@@ -86,7 +86,7 @@ test('T1 Cli_TeamOption_InstallAndMigrate_ClosedTable_EnglishNames_NoRealNames',
   const table = src.slice(tableStart, tableEnd);
   const names = [...table.matchAll(/^\s{2}([a-z]+):\s+\{/gm)].map((m) => m[1]);
   // `sign` (etapa D de las firmas) firma en la terminal: no instala nada ni declara --team
-  assert.deepEqual(names.sort(), ['apply', 'channel', 'config', 'doctor', 'install', 'layer', 'link', 'migrate', 'npx', 'relocate', 'rollback', 'sign', 'startup', 'uninstall', 'update', 'version'].sort(), 'la tabla de subcomandos no gana ninguno más que npx (que no declara --team: lo valida install) y sign');
+  assert.deepEqual(names.sort(), ['apply', 'channel', 'config', 'doctor', 'install', 'link', 'migrate', 'npx', 'relocate', 'rollback', 'sign', 'startup', 'uninstall', 'update', 'version'].sort(), 'la tabla de subcomandos no gana ninguno más que npx (que no declara --team: lo valida install) y sign');
   const optsOf = (cmd) => { const m = new RegExp(`^\\s{2}${cmd}:\\s+\\{ opts: \\{([^}]*)\\}`, 'm').exec(table); return m ? m[1] : ''; };
   assert.match(optsOf('install'), /'--team': 'value'/, 'install --team <org>/<repo>');
   assert.match(optsOf('migrate'), /'--team': 'value'/, 'migrate --team <org>/<repo>');

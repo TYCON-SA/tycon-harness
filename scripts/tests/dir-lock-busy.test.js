@@ -234,3 +234,65 @@ test('QuickSuite_CopyWithoutSetup_TakesTheLockAndRuns — una copia del arnés s
   assert.ok(held(path.join(state, 'quick-suite-ok')), 'corrió y quedó anotada en verde');
   assert.ok(!held(lock), 'y suelta el candado');
 });
+
+// El renombre que guarda el tablero: en Windows, con la oficina leyendo el tablero, renombrar encima de él da EPERM un
+// momento. Mismo mecanismo que el candado: los primeros `times` renombres hacia `target` dan EPERM, en la plataforma
+// `platform` y con el reloj simulado de lock.js
+function denyRename(t, target, times, platform = 'win32') {
+  const real = { rename: fs.renameSync, wait: { ...LOCK.forTests } };
+  const seen = { tries: 0, clock: 0 };
+  Object.assign(LOCK.forTests, { platform: () => platform, now: () => seen.clock, nap: (ms) => { seen.clock += ms; } });
+  fs.renameSync = (from, to, ...rest) => {
+    if (path.resolve(String(to)) !== path.resolve(target)) return real.rename(from, to, ...rest);
+    seen.tries += 1;
+    if (seen.tries <= times) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: 'EPERM' });
+    return real.rename(from, to, ...rest);
+  };
+  t.after(() => { fs.renameSync = real.rename; Object.assign(LOCK.forTests, real.wait); });
+  return seen;
+}
+const boardPlace = () => {
+  const board = load('tools', 'office', 'board-core.js');
+  const sdir = newDir();
+  const dir = path.join(sdir, 'coordination');
+  return { dir, add: (titulo) => board.add(sdir, ['corto=c', `titulo=${titulo}`, 'estado=espera']) };
+};
+const snapshot = (dir) => Object.fromEntries(fs.readdirSync(dir).filter((f) => !f.endsWith('.lock')).sort().map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
+
+// 🔴 Falla con: renombrar una sola vez, sin reintento: el guardado sale con EPERM aunque el archivo se libere enseguida
+for (const target of ['tablero.json', 'tablero-numeros.json', 'tablero-huella.json']) {
+  test(`BoardRename_HeldByAReader_RetriesAndSaves [${target}] — en Windows, el renombre que choca dos veces con quien lee se reintenta y el tablero se guarda`, (t) => {
+    const { dir, add } = boardPlace();
+    assert.strictEqual(add('Primera').code, 0);
+    const seen = denyRename(t, path.join(dir, target), 2);
+    const r = add('Segunda');
+    assert.strictEqual(r.code, 0, JSON.stringify(r.lines));
+    assert.strictEqual(seen.tries, 3, 'dos con EPERM y el que entra');
+    const rows = JSON.parse(fs.readFileSync(path.join(dir, 'tablero.json'), 'utf8')).pendientes.map((p) => p.titulo);
+    assert.deepStrictEqual(rows.sort(), ['Primera', 'Segunda']);
+    assert.deepStrictEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp')), [], 'no deja temporales');
+  });
+}
+
+// 🔴 Falla con: reintentar para siempre, o tapar el error: si el archivo no se libera, el guardado dice el error de hoy y
+// el tablero y el contador quedan como estaban
+test('BoardRename_AlwaysHeld_SameErrorAsToday — en Windows, si el renombre sigue chocando pasado el tope, sale el EPERM y no se guarda nada', (t) => {
+  const { dir, add } = boardPlace();
+  assert.strictEqual(add('Primera').code, 0);
+  const before = snapshot(dir);
+  const seen = denyRename(t, path.join(dir, 'tablero.json'), Infinity);
+  assert.throws(() => add('Segunda'), { code: 'EPERM' });
+  assert.ok(seen.clock >= LOCK.WIN_EPERM_RETRY_MS, `esperó el tope entero (${seen.clock} ms)`);
+  assert.ok(seen.tries < 100, `con pausas, no girando (${seen.tries} intentos)`);
+  assert.deepStrictEqual(snapshot(dir), before, 'el tablero, el contador y la huella quedan como estaban, sin temporales');
+});
+
+// 🔴 Falla con: reintentar también fuera de Windows: ahí un EPERM es un permiso que falta, y esperarlo sólo demora el error
+test('BoardRename_NotWindows_NoRetry — fuera de Windows el primer EPERM sale enseguida, como hoy', (t) => {
+  const { dir, add } = boardPlace();
+  assert.strictEqual(add('Primera').code, 0);
+  const seen = denyRename(t, path.join(dir, 'tablero.json'), 1, 'darwin');
+  assert.throws(() => add('Segunda'), { code: 'EPERM' });
+  assert.strictEqual(seen.tries, 1, 'un solo intento');
+  assert.strictEqual(seen.clock, 0, 'sin esperar');
+});

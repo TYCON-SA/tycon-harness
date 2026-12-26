@@ -3041,11 +3041,13 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
     // con el modo suspendido en el repo, lo sensible que la suspensión cubre lo guarda también el delegado: la misma regla
     // con la que se abre el carril y se escribe (adhoc-list.js `sensibleFueraDeLaSuspension`, T-1609)
     // sólo el que abrió la coordinadora, como el freno de edición: el de «hecho y avisado» no escribe lo sensible
+    // en los repos del arnés, además, lo sensible que nombra su lista, rija o no la suspensión: la medida con la que se
+    // abrió (adhoc-list.js `delegadoEnElArnes`, decisión 98)
     const suspendido = a.via === 'delegacion' && esSensible && suspensionDelCarril([repo]);
     for (const rel of rels) {
       const abs = path.join(repo, rel);
       // sin la lista de lo sensible, el delegado no guarda nada: lo firma una persona
-      if (delegado && (!esSensible || (suspendido ? fueraDeLaSuspension(rel, repo) : esSensible(rel)))) sensibles.push(abs);
+      if (delegado && (!esSensible || ((suspendido ? fueraDeLaSuspension(rel, repo) : esSensible(rel)) && !LISTA.delegadoEnElArnes({ carril: a, filePath: abs, repoRoot: repo })))) sensibles.push(abs);
       if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: repo, home, delegado, estricta: Boolean(a.ciRojo), maqueta: a.mockup && a.mockup.file })) fuera.push(abs);
     }
   }
