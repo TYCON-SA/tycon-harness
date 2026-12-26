@@ -873,11 +873,8 @@ function comandoDeArreglo(dir) {
 module.exports = { cruzar, serializar, reparar, adoptar, contarChunk, parsearIndice, insertarPorFecha, comandoDeReparacion, indiceLocal, modoDelIndice, rehacer, rehacerSiLocal, comandoDeRehacer, comandoDeArreglo, REL_INDICE, REL_CHUNKS };
 
 if (require.main === module) {
-  // El subcomando y la opción viejos siguen andando. Viejo y nuevo juntos: 3, el «no se pudo
-  // medir» de este criterio (nunca 2, que es el bloqueo de los hooks). Sin la biblioteca (una copia suelta), paso directo.
-  try { require('./legacy-names.js').aliasArgv('scripts/lib/manifest-engram.js', { exitCode: SALIDA.NO_MEDIDO }); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; }
   // `exitCode`, no `process.exit()`: el reporte `--json` es grande, y con la salida por un caño `process.exit()` corta
-  // lo que el caño todavía no tomó (en macOS llegaron 8192 bytes de 12 495: el intermitente de T34 de
-  // legacy-names-b3.test.js). `main` es toda sincrónica: al volver no queda nada pendiente salvo esa salida.
+  // lo que el caño todavía no tomó (en macOS llegaron 8192 bytes de 12 495). `main` es toda
+  // sincrónica: al volver no queda nada pendiente salvo esa salida.
   process.exitCode = main(process.argv.slice(2));
 }

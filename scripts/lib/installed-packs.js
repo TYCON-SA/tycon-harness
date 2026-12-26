@@ -33,19 +33,12 @@
  * Dónde busca: `TYCON_PACKS_DIR`, o `packs/` de las skills instaladas (`installedSkillsDir` de tycon-home.js; misma resolución que
  * `lib/packs.js` del pipeline, que toma la raíz de agent-skills desde su propia ruta).
  *
- * Las claves del manifiesto están en inglés. agent-skills se actualiza con su propio
- * pull y un paquete puede vivir fuera (`TYCON_PACKS_DIR`): un manifiesto con las claves en castellano se lee igual,
- * traducido con `readKeysDeep` (where `packs/pack.json`, el mismo del cargador del pipeline). Una clave vieja y su nueva
- * con valores distintos es un manifiesto roto (sale en `errores`). Lo que devuelve conserva su forma de siempre.
+ * Las claves del manifiesto están en inglés. Lo que devuelve conserva su forma de siempre.
  */
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { readKeysDeep } = require('./legacy-names.js');
-
-/** El `where` de las claves del manifiesto en el mapa de nombres viejos (el mismo que usa `lib/packs.js`). */
-const PACK_KEYS_WHERE = 'packs/pack.json';
 
 // las skills instaladas las sabe scripts/setup/harness/tycon-home.js; en una copia de scripts/lib sola (los laboratorios de
 // los ganchos) no está, y van al lado de la carpeta del estado de siempre
@@ -86,12 +79,6 @@ function leerPaquetes({ packsDir, explicito } = {}) {
       json = JSON.parse(fs.readFileSync(archivo, 'utf8'));
     } catch (e) {
       out.errores.push({ archivo, motivo: `JSON inválido o ilegible: ${e.message}` });
-      continue;
-    }
-    try {
-      json = readKeysDeep(json, PACK_KEYS_WHERE);
-    } catch (e) {
-      out.errores.push({ archivo, motivo: `claves viejas y nuevas en conflicto: ${e.message}` });
       continue;
     }
     // un paquete de sólo acciones extra (`extraActions` no vacía) puede no traer revisores, como en el cargador del pipeline

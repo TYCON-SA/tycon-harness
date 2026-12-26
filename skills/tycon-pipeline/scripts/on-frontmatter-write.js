@@ -496,8 +496,7 @@ function estadoAMano(event, filePath, oldContent, newContent, casa) {
   // llaman al gancho con el HOME real) y callada sin la biblioteca (el gancho decide igual). Con la biblioteca, un escape
   // que no quedó anotado no pasa callado
   try {
-    const legacy = require('./lib/legacy-names.js');
-    const apagada = String(legacy.readEnv('TYCON_CLOSURE_RECORD', { where: 'skills/tycon-pipeline/scripts/on-frontmatter-write.js' }) || '').toLowerCase() === 'off';
+    const apagada = String(process.env.TYCON_CLOSURE_RECORD || '').toLowerCase() === 'off';
     const { rutaDeLaLib } = require('./lib/closing-record.js');
     const lib = rutaDeLaLib();
     if (!apagada && fs.existsSync(lib)) {

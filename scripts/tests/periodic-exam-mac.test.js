@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const {
-  TCG, EXAMEN, SIN_MAPA, viejoD2, haceDias, limpiar, ejecutable, revisarEjecutables, banco, escribir,
+  TCG, EXAMEN, haceDias, limpiar, ejecutable, revisarEjecutables, banco, escribir,
   PATH_DE_LAUNCHD, copiarNode, binDeNode, correrComoLaunchd, instalarEn, maquinaConClonDeMantenimiento, ambienteDeLaMaquina,
   herramientasEn, shellDeInicio, rutaDeLaAnotacion, leerAnotacion,
 } = require('./lib/exam-lab.js');
@@ -53,31 +53,6 @@ test('T34 instalar_el_disparador_es_idempotente', () => {
   const dos = instalarEn(b, 'Devas-Mac-mini');
   assert.strictEqual(fs.statSync(dos.plist).mtimeMs, antes, 'no toca el archivo si el contenido es el mismo');
   assert.ok(!/programado/.test(dos.r.stdout), 'y no anuncia un cambio que no hubo');
-});
-
-test('T34b el_log_de_launchd_pasa_al_nombre_nuevo_al_reescribir_el_plist (story 8.9, D2)', { skip: SIN_MAPA }, () => {
-  const b = banco();
-  const st = path.join(b.casa, '.claude', '.tycon-pipeline');
-  const viejo = path.join(st, viejoD2('periodic-exam.log'));
-  const nuevo = path.join(st, 'periodic-exam.log');
-  fs.writeFileSync(viejo, 'ejecución del martes: el motivo de la última falla\n');
-  const mini = instalarEn(b, 'Devas-Mac-mini');
-  assert.strictEqual(mini.r.status, 0, `${mini.r.stdout}\n${mini.r.stderr}`);
-  const xml = fs.readFileSync(mini.plist, 'utf8');
-  assert.ok(xml.includes(`<key>StandardOutPath</key><string>${nuevo}</string>`), 'la salida va al log con nombre nuevo');
-  assert.ok(xml.includes(`<key>StandardErrorPath</key><string>${nuevo}</string>`), 'y los errores también');
-  assert.ok(!xml.includes(path.basename(viejo)), 'el plist ya no nombra el log viejo');
-  // 🔴 launchd abre el log por su cuenta: si la copia no pasa antes de cargar la tarea, el log nuevo nace vacío y
-  //    la historia de las corridas anteriores queda en un archivo que nadie mira.
-  assert.strictEqual(fs.readFileSync(nuevo, 'utf8'), 'ejecución del martes: el motivo de la última falla\n',
-    'la historia del log viejo pasa al nuevo');
-  assert.ok(fs.existsSync(viejo), 'el viejo queda intacto hasta el retiro');
-
-  // Sin plist que reescribir no hay nada que preparar: la reinstalación idéntica no toca el log.
-  fs.rmSync(nuevo);
-  const dos = instalarEn(b, 'Devas-Mac-mini');
-  assert.strictEqual(dos.r.status, 0);
-  assert.ok(!fs.existsSync(nuevo), 'idempotente: sin cambio en el plist no se copia nada');
 });
 
 test('T47 --install-task se NIEGA (y sale ≠ 0) si no alcanza a las herramientas', () => {

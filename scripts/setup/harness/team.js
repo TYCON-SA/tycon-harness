@@ -578,10 +578,8 @@ function contentProblems(dir, files) {
     if (isPack) {
       let j = null;
       try { j = JSON.parse(text.replace(/^﻿/, '')); } catch (e) { problems.push({ path: p, reason: `el manifiesto del paquete es ilegible (${e.message})` }); continue; }
-      // el nombre con su clave vieja (`nombre`) también vale: el cargador la traduce
-      const nm = isObject(j) ? (j.name !== undefined ? j.name : j.nombre) : null;
-      if (isObject(j) && j.name !== undefined && j.nombre !== undefined && j.name !== j.nombre) problems.push({ path: p, reason: `el paquete trae name (${JSON.stringify(j.name)}) y su nombre viejo nombre (${JSON.stringify(j.nombre)}) distintos: dejá uno` });
-      else if (nm !== want) problems.push({ path: p, reason: `el name del paquete (${JSON.stringify(nm)}) tiene que ser el de su carpeta (${want})` });
+      const nm = isObject(j) ? j.name : null;
+      if (nm !== want) problems.push({ path: p, reason: `el name del paquete (${JSON.stringify(nm)}) tiene que ser el de su carpeta (${want})` });
       continue;
     }
     const fm = frontmatterKeys(text);
@@ -662,9 +660,9 @@ function checkAgainstVersion(layerDir, files, versionDir, { env = process.env } 
   for (const pp of layerPacks) {
     let j = null;
     try { j = JSON.parse(fs.readFileSync(path.join(layerDir, ...pp.split('/')), 'utf8')); } catch (_) { j = null; }   // ilegible: lo dice contentProblems
-    const revs = isObject(j) ? (j.reviewers || j.revisores || []) : [];
+    const revs = isObject(j) ? (j.reviewers || []) : [];
     for (const r of Array.isArray(revs) ? revs : []) {
-      const agent = isObject(r) ? (r.agent !== undefined ? r.agent : r.agente) : null;
+      const agent = isObject(r) ? r.agent : null;
       if (typeof agent !== 'string' || exactAgents.has(agent)) continue;
       const near = [...exactAgents].find((a) => a.toLowerCase() === agent.toLowerCase());
       if (near) problems.push({ path: pp, reason: `el revisor ${agent} y su agente ${near} difieren sólo en la caja: el pipeline lo pide por su nombre exacto` });
@@ -808,11 +806,10 @@ function packProblems(layerDir, layerPaths, versionDir, idx) {
     // el núcleo de esa versión: sus agentes que ningún paquete PÚBLICO declara
     const declared = new Set();
     for (const p of fromVersion.filter((x) => /^packs\/[^/]+\/pack\.json$/.test(x))) {
-      // con sus claves viejas también (`revisores`/`agente`), como las lee el cargador: si no, ese agente caería en el núcleo
       let j = null;
       try { j = JSON.parse(fs.readFileSync(path.join(versionDir, ...p.split('/')), 'utf8')); } catch (e) { if (!e || e.code !== 'ENOENT') return [{ path: p, reason: `el manifiesto de un paquete de la versión no se puede leer (${(e && (e.code || e.message)) || e}): no sé qué agentes son de paquetes` }]; }
-      const revs = isObject(j) ? (j.reviewers || j.revisores || []) : [];
-      for (const r of Array.isArray(revs) ? revs : []) { const a = isObject(r) ? (r.agent !== undefined ? r.agent : r.agente) : null; if (typeof a === 'string') declared.add(a); }
+      const revs = isObject(j) ? (j.reviewers || []) : [];
+      for (const r of Array.isArray(revs) ? revs : []) { const a = isObject(r) ? r.agent : null; if (typeof a === 'string') declared.add(a); }
     }
     const nucleo = idx.agents.filter((a) => !declared.has(a));
     let errs;

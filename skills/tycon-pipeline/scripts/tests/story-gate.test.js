@@ -2544,8 +2544,7 @@ test('BashWrite_UnreadableFolder_MayHaveStories_Blocks', { skip: (process.platfo
     const b = correr(conCd);
     assert.match(b, /HISTORIA ESCRITA POR CONSOLA/, b);
     assert.match(b, /no pude leer [^\n]*privada[^\n]*puede tener historias/, b);
-    // 🔴 Falla con: el renglón de la falla en el hook-errors.log de quien corre la suite (pasó dentro de T27 de
-    // legacy-names-install, la noche del 2/12)
+    // 🔴 Falla con: el renglón de la falla en el hook-errors.log de quien corre la suite
     const registros = [];
     const buscar = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) buscar(p); else if (/^hook-errors/.test(e.name)) registros.push(p); } };
     buscar(casa);

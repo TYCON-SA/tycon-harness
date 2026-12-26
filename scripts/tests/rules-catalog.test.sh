@@ -30,9 +30,9 @@ set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LECTOR="${RAIZ}/scripts/lib/rules-catalog.js"
 CATALOGO_REAL="${RAIZ}/guides/advisor-rules-catalog.md"
-# La señal de «copia pública», sin el perfil del equipo o sin el mapa de renombres (C5 y C7).
+# La señal de «copia pública», sin el perfil del equipo (C5 y C7).
 PUBLIC_COPY=0
-if [ ! -f "${RAIZ}/perfil-equipo.json" ] || [ ! -f "${RAIZ}/scripts/lib/renames.json" ]; then PUBLIC_COPY=1; fi
+if { [ ! -f "${RAIZ}/team-profile.json" ] && [ ! -f "${RAIZ}/perfil-equipo.json" ]; }; then PUBLIC_COPY=1; fi
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }

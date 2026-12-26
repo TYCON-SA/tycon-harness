@@ -36,21 +36,8 @@ bash "$T/paso.sh" | tee "$T/paso.out"
 grep -qE '⏱ .*medición.*: [0-9]+ s' "$T/paso.out" \
   || { echo "🛑 el paso no imprimió su duración"; exit 1; }
 
-# El yml vive en pipelines/. Si origin/main todavía lo tiene en otra ruta, se compara contra la nueva si ya está
-# publicada; si no, contra la ruta vieja armada DESDE EL MAPA (nunca escrita acá), diciéndolo.
 NUEVA=pipelines/azure-pipelines.yml
-if git -C "$RAIZ" cat-file -e "origin/main:$NUEVA" 2>/dev/null; then
-  PUB="$NUEVA"
-else
-  [ -f "$RAIZ/scripts/lib/renames.json" ] || { echo "∅ NO MEDIDO — copia pública sin el mapa: no sé dónde estaba el nocturno en origin/main"; exit 2; }
-  PUB=$(node -e 'try { const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    const e = m.entries.find((x) => x && x.kind === "file" && x.new === process.argv[2]); if (e) console.log(e.old); } catch (_) {}' \
-    "$RAIZ/scripts/lib/renames.json" "$NUEVA")
-  { [ -n "$PUB" ] && git -C "$RAIZ" cat-file -e "origin/main:$PUB" 2>/dev/null; } \
-    || { echo "🛑 no encontré el nocturno en origin/main, ni en $NUEVA ni en su ruta de antes"; exit 1; }
-  echo "(origin/main todavía tiene $NUEVA en su ruta de antes, $PUB: se compara contra esa)"
-fi
-git -C "$RAIZ" show "origin/main:$PUB" > "$T/publicado.yml" || { echo "🛑 no pude leer $PUB de origin/main"; exit 1; }
+git -C "$RAIZ" show "origin/main:$NUEVA" > "$T/publicado.yml" || { echo "🛑 no pude leer $NUEVA de origin/main"; exit 1; }
 AGREGA="$(git diff --no-index -- "$T/publicado.yml" "$RAIZ/$NUEVA" | grep -cE '^\+.*(git clone|- script:)' || true)"
 [ "${AGREGA:-0}" = "0" ] \
   || { echo "🛑 la story agregó $AGREGA paso(s) o clon(es) al nocturno"; exit 1; }

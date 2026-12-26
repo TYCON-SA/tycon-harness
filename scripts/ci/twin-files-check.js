@@ -59,7 +59,6 @@ const PAIRS = [
   ['integrations/clockify/scripts/install-mcp.sh', 'integrations/clockify/scripts/install-mcp.ps1'],
   ['scripts/hooks/codegraph-session-hook.sh', 'scripts/hooks/codegraph-session-hook.ps1'],
   ['scripts/install-tycon-hooks.sh', 'scripts/install-tycon-hooks.ps1'],
-  ['scripts/lib/legacy-names.sh', 'scripts/lib/legacy-names.ps1'],
   ['scripts/setup/check-engram-version.sh', 'scripts/setup/check-engram-version.ps1'],
   ['scripts/setup/ensure-sqlite3.sh', 'scripts/setup/ensure-sqlite3.ps1'],
   ['scripts/setup/get-harness.sh', 'scripts/setup/get-harness.ps1'],

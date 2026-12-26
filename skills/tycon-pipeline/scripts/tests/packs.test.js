@@ -124,21 +124,6 @@ const PRUEBA = {
   ],
 };
 
-/** El mismo manifiesto con las claves anteriores a las del inglés: salen de la tabla del puente, nunca escritas acá
- *  (el freno y el termómetro cuentan los nombres de todo lo que se publica, pruebas incluidas). */
-const { OWN_PACK_KEYS } = require('../lib/legacy-names.js');
-const VIEJA_DE = new Map(Object.entries(OWN_PACK_KEYS).map(([viejo, nuevo]) => [nuevo, viejo]));
-function conClavesViejas(v) {
-  if (Array.isArray(v)) return v.map(conClavesViejas);
-  if (!v || typeof v !== 'object') return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [VIEJA_DE.get(k) || k, conClavesViejas(x)]));
-}
-/** Con el arnés, leer una clave vieja anota el uso en la HOME: en las pruebas, la de laboratorio (nunca la de la máquina). */
-function enHomeAislada(fn) {
-  const antes = process.env.HOME;
-  process.env.HOME = tmp('packs-home-uso-');
-  try { return fn(); } finally { process.env.HOME = antes; }
-}
 const AGENTES_PRUEBA = ['rev-base', 'rev-cond', 'rev-val', 'rev-otro'];
 
 function repo({ yaml, deps } = {}) {
@@ -341,7 +326,7 @@ test('Pack_Siblings_FieldValidatedAndDelivered', () => {
   packs.resetCache();
   const cargados = packs.cargarPaquetes({ packsDir: paquetes({ prueba: conHermanos }), agentsDir, nucleo: [TC, SB], banderas: ['csModified'] });
   // lo que entrega la biblioteca conserva su forma de siempre: ruta y nombre
-  assert.deepEqual(cargados[0].hermanos, conClavesViejas(conHermanos.siblings), 'el paquete entrega sus hermanos tal cual');
+  assert.deepEqual(cargados[0].hermanos, conHermanos.siblings.map((h) => ({ ruta: h.path, nombre: h.name })),'el paquete entrega sus hermanos tal cual');
   packs.resetCache();
   const sin = packs.cargarPaquetes({ packsDir: paquetes({ prueba: PRUEBA }), agentsDir, nucleo: [TC, SB], banderas: ['csModified'] });
   assert.deepEqual(sin[0].hermanos, [], 'sin el campo, una lista vacía');
@@ -360,90 +345,6 @@ test('Pack_Siblings_FieldValidatedAndDelivered', () => {
       `un «siblings» mal formado frena: ${re}`,
     );
   }
-});
-
-// ── Las claves del manifiesto en inglés; uno de afuera con las de antes sigue andando ──
-test('D1 Pack_OldKeysOutsideTheRepo_SameAsNew — un manifiesto en TYCON_PACKS_DIR con las claves viejas carga igual que el nuevo', () => {
-  const packs = require('../lib/packs.js');
-  const agentsDir = agentes();
-  const conHermanos = { ...JSON.parse(JSON.stringify(PRUEBA)), siblings: [{ path: 'AcmeCorp/Backend/src/AcmeCorpBackend', name: 'AcmeCorp' }] };
-  const viejo = conClavesViejas(conHermanos);
-  assert.ok(!('reviewers' in viejo) && Object.keys(viejo).length === Object.keys(conHermanos).length, 'el de laboratorio está escrito con las claves de antes');
-  const cargar = (manifiesto) => {
-    packs.resetCache();
-    return enHomeAislada(() => packs.cargarPaquetes({ packsDir: paquetes({ prueba: manifiesto }), agentsDir, nucleo: [TC, SB], banderas: ['csModified'] }));
-  };
-  const sinRutas = (ps) => ps.map(({ dir, archivo, agentes: _a, ...resto }) => resto);
-  // en este proceso, el puente va por el arnés de la máquina (TYCON_GUIDES_DIR o el enlace: al día o atrasado, según su
-  // mapa); en el hijo de abajo, sin arnés (la tabla propia)
-  const nuevo = sinRutas(cargar(conHermanos));
-  assert.deepEqual(sinRutas(cargar(viejo)), nuevo, 'con las claves viejas: el mismo paquete, revisor por revisor');
-  const sinArnes = spawnSync(process.execPath, ['-e', `
-    const packs = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'packs.js'))});
-    const r = packs.cargarPaquetes({ packsDir: process.argv[1], agentsDir: process.argv[2], nucleo: [], banderas: ['csModified'] });
-    process.stdout.write(JSON.stringify(r.map(({ dir, archivo, agentes, ...resto }) => resto)));`, paquetes({ prueba: viejo }), agentsDir],
-  { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmp('packs-home-'), TYCON_GUIDES_DIR: path.join(tmp('packs-nada-'), 'no-existe') } });
-  assert.equal(sinArnes.status, 0, sinArnes.stderr);
-  assert.deepEqual(JSON.parse(sinArnes.stdout), nuevo, 'sin arnés (o uno anterior a la D1): la tabla propia del puente traduce igual');
-  // y por el pipeline: la salida de `advisors` es la misma, con sus claves de siempre
-  const d = repo();
-  agregar(d, 'src/A.cs', 'class MagiaNegra {}\n');
-  const env = (m) => ({ TYCON_PACKS_DIR: paquetes({ prueba: m }), TYCON_AGENTS_DIR: agentsDir });
-  const rNuevo = advisors(d, ['src/A.cs'], env(conHermanos));
-  const rViejo = advisors(d, ['src/A.cs'], env(viejo));
-  assert.equal(rViejo.status, 0, rViejo.stderr);
-  assert.deepEqual([rViejo.json.base, rViejo.json.conditional], [rNuevo.json.base, rNuevo.json.conditional], 'el mismo set');
-  assert.deepEqual(rViejo.json.packs.map(({ dir, agentes, ...p }) => p), rNuevo.json.packs.map(({ dir, agentes, ...p }) => p), 'la misma salida');
-  assert.ok(rNuevo.json.packs[0].revisores[0].agente, 'la salida conserva sus claves de siempre (pregunta decidida 2)');
-});
-
-test('D1 Pack_OldAndNewKeyDiffer_BrokenPack — la clave vieja y la nueva con valores distintos es un paquete roto', () => {
-  const packs = require('../lib/packs.js');
-  const agentsDir = agentes();
-  const viejaDe = (nuevo) => VIEJA_DE.get(nuevo);
-  const casos = [
-    // arriba: la descripción con sus dos nombres
-    { ...PRUEBA, [viejaDe('description')]: 'otra descripción' },
-    // anidada: un revisor con la profundidad por los dos nombres
-    { ...PRUEBA, reviewers: [{ ...PRUEBA.reviewers[0], [viejaDe('depth')]: 'deep' }, ...PRUEBA.reviewers.slice(1)] },
-  ];
-  for (const manifiesto of casos) {
-    const packsDir = paquetes({ prueba: manifiesto });
-    packs.resetCache();
-    assert.throws(
-      () => enHomeAislada(() => packs.cargarPaquetes({ packsDir, agentsDir, nucleo: [TC, SB], banderas: ['csModified'] })),
-      (e) => e instanceof packs.PackError && e.errores.length === 1
-        && e.errores[0].archivo === path.join(packsDir, 'prueba', 'pack.json') && /valores distintos/.test(e.errores[0].motivo),
-      'frena como un paquete roto, nombrando el archivo',
-    );
-    // por el pipeline: exit ≠ 0 y sin set a medias (nunca «sin ese paquete»)
-    const d = repo();
-    agregar(d, 'src/A.cs', 'class X {}\n');
-    const r = advisors(d, ['src/A.cs'], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
-    assert.notEqual(r.status, 0);
-    assert.equal(r.json, null);
-    assert.ok(r.stderr.includes(path.join(packsDir, 'prueba', 'pack.json')), r.stderr);
-  }
-  // con los dos nombres y el MISMO valor no hay conflicto: queda la nueva
-  packs.resetCache();
-  const iguales = { ...PRUEBA, [viejaDe('description')]: PRUEBA.description };
-  assert.equal(enHomeAislada(() => packs.cargarPaquetes({ packsDir: paquetes({ prueba: iguales }), agentsDir, nucleo: [TC, SB], banderas: ['csModified'] }))[0].descripcion, PRUEBA.description);
-});
-
-test('D1 Bridge_OwnPackKeysEqualTheMap — la tabla propia de claves del manifiesto es la del mapa del arnés', (t) => {
-  const candidatos = [process.env.TYCON_GUIDES_DIR, path.join(os.homedir(), '.claude', 'tycon-harness'), path.join(os.homedir(), '.claude', 'tycon-claude-guides')].filter(Boolean);
-  const { PACK_KEYS_WHERE } = require('../lib/legacy-names.js');
-  let entradas = null;
-  for (const dir of candidatos) {
-    try {
-      const m = JSON.parse(fs.readFileSync(path.join(dir, 'scripts', 'lib', 'renames.json'), 'utf8'));
-      const es = m.entries.filter((e) => e && e.kind === 'key' && e.where === PACK_KEYS_WHERE);
-      if (es.length) { entradas = es; break; }
-    } catch (_) { /* no está o es anterior a la D1 */ }
-  }
-  if (!entradas) { t.skip(`no hay en esta máquina un arnés cuyo mapa tenga las claves de ${PACK_KEYS_WHERE}`); return; }
-  assert.deepEqual(entradas.map((e) => `${e.old}>${e.new}`).sort(), Object.entries(OWN_PACK_KEYS).map(([o, n]) => `${o}>${n}`).sort());
-  assert.ok(entradas.every((e) => e.repo === 'agent-skills'), 'las entradas son de agent-skills');
 });
 
 // ── T4 · AC 3 — descubrimiento: la variable, o packs/ de agent-skills ──────────────────────────
@@ -777,7 +678,7 @@ test('Validadores_ConYSinPaqueteClientes', (t) => {
   // con el paquete de prueba: el validador + el de validación del paquete, con su prompt rendido
   const packsDir = paquetes({ prueba: PRUEBA });
   const agentsDir = agentes();
-  const con = pipeline('validadores', ['--story', story, '--repo', d], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
+  const con = pipeline('validators', ['--story', story, '--repo', d], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
   assert.equal(con.status, 0, con.stderr);
   assert.deepEqual(con.json.validadores, ['tycon-story-validator', 'rev-val']);
   const l = con.json.lanzamientos.find((x) => x.agente === 'rev-val');
@@ -785,29 +686,29 @@ test('Validadores_ConYSinPaqueteClientes', (t) => {
   assert.equal(l.modelo, 'sonnet');
   assert.equal(l.prompt, `Modo pre. Validar la story ${story} contra el repo ${d}.`);
   // sin paquetes: sólo el validador
-  const sin = pipeline('validadores', ['--story', story, '--repo', d], { TYCON_PACKS_DIR: tmp('packs-vacio-') });
+  const sin = pipeline('validators', ['--story', story, '--repo', d], { TYCON_PACKS_DIR: tmp('packs-vacio-') });
   assert.equal(sin.status, 0, sin.stderr);
   assert.deepEqual(sin.json.validadores, ['tycon-story-validator']);
   assert.deepEqual(sin.json.lanzamientos, []);
   // una story sin .cs en un repo sin .csproj: el revisor de validación del paquete no aplica
   const storyFront = path.join(tmp('packs-story-'), 'story-1-2.md');
   fs.writeFileSync(storyFront, fs.readFileSync(story, 'utf8').replace('src/Foo.cs', 'src/foo.tsx'));
-  const front = pipeline('validadores', ['--story', storyFront, '--repo', d], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
+  const front = pipeline('validators', ['--story', storyFront, '--repo', d], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
   assert.deepEqual(front.json.validadores, ['tycon-story-validator']);
   // pero un repo .NET (con *.csproj) la vuelve de backend aunque la story no nombre .cs
   fs.writeFileSync(path.join(d, 'src', 'Foo.csproj'), '<Project />\n');
-  const back = pipeline('validadores', ['--story', storyFront, '--repo', d], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
+  const back = pipeline('validators', ['--story', storyFront, '--repo', d], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
   assert.deepEqual(back.json.validadores, ['tycon-story-validator', 'rev-val']);
   // una story o un repo que no existen no dan un set «válido» a medias: frenan
-  const sinStory = pipeline('validadores', ['--story', path.join(d, 'no-existe.md'), '--repo', d], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
+  const sinStory = pipeline('validators', ['--story', path.join(d, 'no-existe.md'), '--repo', d], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
   assert.notEqual(sinStory.status, 0);
   assert.match(sinStory.stderr, /no se pudo leer la story/);
-  const sinRepo = pipeline('validadores', ['--story', story, '--repo', path.join(d, 'no-existe')], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
+  const sinRepo = pipeline('validators', ['--story', story, '--repo', path.join(d, 'no-existe')], { TYCON_PACKS_DIR: packsDir, TYCON_AGENTS_DIR: agentsDir });
   assert.notEqual(sinRepo.status, 0);
   assert.match(sinRepo.stderr, /--repo no es una carpeta/);
   // instalando el paquete real de clientes: el revisor de hermanos entra igual que hoy
   if (SKIP_PUBLIC) { t.diagnostic('NO MEDIDO: packs/clients no está (la copia pública no lo trae) — el paquete real de clientes se mide en el repo del equipo'); return; }
-  const real = pipeline('validadores', ['--story', story, '--repo', d], { TYCON_PACKS_DIR: PACKS_REALES });
+  const real = pipeline('validators', ['--story', story, '--repo', d], { TYCON_PACKS_DIR: PACKS_REALES });
   assert.equal(real.status, 0, real.stderr);
   assert.ok(real.json.validadores.includes('tycon-sibling-pattern-reviewer'), JSON.stringify(real.json.validadores));
   const hermanos = real.json.lanzamientos.find((x) => x.agente === 'tycon-sibling-pattern-reviewer');

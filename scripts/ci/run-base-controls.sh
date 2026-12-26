@@ -378,15 +378,6 @@ function readInventory(root, rev) {
   } catch (e) { return { error: e.message }; }
 }
 
-// el destino de un atajo generado de un nombre viejo: su segunda línea es `tycon-legacy-shim: <destino>` (la forma que
-// escribe scripts/lib/legacy-names.js --write-shims); null si el texto no es un atajo
-const SHIM_LINE = /^\s*(?:\/\/|#|<!--)\s*tycon-legacy-shim:\s*(\S+?)\s*(?:-->)?\s*$/;
-function shimTarget(text) {
-  const lines = String(text || '').split('\n', 3);
-  const m = lines.length > 1 ? SHIM_LINE.exec(lines[1]) : null;
-  return m ? m[1] : null;
-}
-
 // La copia propia del pre-commit en el privado adelgazado (declarada en «own» de .tycon/internal-forms.json) le pide al
 // gancho público del arnés que corra los controles del inventario que ella no nombra: llama a `run-base-controls.sh
 // unnamed` y le pasa la lista. Esa copia no deja controles sin paso, porque el inventario público ya obliga a que el
@@ -534,35 +525,14 @@ function inventoryProblems(root, rev, inv, formsRev = rev) {
   }
   if (hookText === null) { problems.push(`el inventario nombra ${inv.hook} y el árbol no lo trae`); return problems; }
   const listed = new Set(inv.controls.map((c) => c.script));
-  // un guion que el pre-commit nombra y el árbol no trae (el respaldo de un nombre de antes) no corre: no es un control.
-  // Un atajo generado de un nombre viejo (segunda línea `tycon-legacy-shim: <destino>`) se sigue hasta su destino, que
-  // es el control; un destino fuera del árbol, que el árbol no trae o sin entrada frena. El atajo es regla (lo nombra el
-  // pre-commit): en la pasada de la base corre su versión de la base.
-  // un atajo vale sólo si el mapa de renombres del árbol lo declara (el nombre viejo con su destino): la línea sola la
-  // puede escribir cualquiera, y un control nuevo disfrazado de atajo no se inventariaría
-  let renames = [];
-  try { renames = (JSON.parse(show(root, rev, 'scripts/lib/renames.json') || '{}').entries || []); } catch (_) { renames = []; }
-  const declaredShim = (oldPath, newPath) => renames.some((e) => e && e.kind === 'file' && e.old === oldPath && e.new === newPath);
-  const viaShim = new Set();
-  for (const p of [...called].sort()) {
-    if (listed.has(p) || !exists(p)) continue;
-    const text = show(root, rev, p);
-    if (text === null) { problems.push(`no pude leer ${p}, que el pre-commit nombra: no sé si es un control`); continue; }
-    const target = shimTarget(text);
-    if (target === null) { problems.push(`control sin inventariar: ${p}`); continue; }
-    const norm = path.posix.normalize(target);
-    if (path.posix.isAbsolute(target) || norm.startsWith('..') || norm !== target) problems.push(`el atajo ${p} apunta fuera del árbol (${safe(target)})`);
-    else if (!exists(norm)) problems.push(`el atajo ${p} apunta a ${norm}, que el árbol no trae`);
-    else if (!declaredShim(p, norm)) problems.push(`control sin inventariar: ${p} (dice ser un atajo de ${norm}, pero el mapa de renombres no lo declara)`);
-    else if (!listed.has(norm)) problems.push(`control sin inventariar: ${norm} (el destino del atajo ${p})`);
-    else viaShim.add(norm);
-  }
-  // un control del inventario que nada corre (ni el pre-commit, directo o por un atajo declarado, ni una pasada) sobra;
+  // un guion que el pre-commit nombra y el árbol no trae no corre: no es un control
+  for (const p of [...called].sort()) if (!listed.has(p) && exists(p)) problems.push(`control sin inventariar: ${p}`);
+  // un control del inventario que nada corre (ni el pre-commit ni una pasada) sobra;
   // la copia del privado que delega en el gancho público (arriba) los corre todos
   const delegated = delegatesUnnamed(root, rev, inv, hookText, formsRev);
   for (const c of inv.controls) {
     if (!c.script || !exists(c.script) || c.script === SELF || delegated) continue;
-    if (!called.has(c.script) && !viaShim.has(c.script) && !passText.includes(c.script)) problems.push(`ningún paso corre ${c.script}: lo llama el pre-commit o una pasada del inventario, o no es un control`);
+    if (!called.has(c.script) && !passText.includes(c.script)) problems.push(`ningún paso corre ${c.script}: lo llama el pre-commit o una pasada del inventario, o no es un control`);
   }
   const { rules, closure } = resolveInventory(root, rev, inv);
   const classified = new Set([...rules, ...(inv.content || []).map(asPath), ...approvalFiles(inv)].filter(Boolean));
@@ -1368,20 +1338,10 @@ function cmdUnnamed() {
   try { inv = JSON.parse(read(path.join(harness, INVENTORY), 'el inventario del arnés')); } catch (e) { notRun(`el inventario del arnés no se lee: ${e.message}`); }
   if (!inv || !Array.isArray(inv.controls)) notRun('el inventario del arnés no trae «controls»');
   const listed = new Map(inv.controls.filter((c) => c && typeof c.script === 'string').map((c) => [c.script, c]));
-  // un gancho que llama al atajo de un nombre viejo (declarado en el mapa de renombres del arnés) llama a su destino
-  let renames = [];
-  try { renames = JSON.parse(fs.readFileSync(path.join(harness, 'scripts', 'lib', 'renames.json'), 'utf8')).entries || []; } catch (_) { renames = []; }
-  const control = (p) => {
-    if (listed.has(p)) return p;
-    let shim = null;
-    try { shim = fs.readFileSync(path.join(harness, p), 'utf8'); } catch (_) { return null; }
-    const target = shimTarget(shim);
-    return target && listed.has(target) && renames.some((e) => e && e.kind === 'file' && e.old === p && e.new === target) ? target : null;
-  };
-  const named = new Set([...scriptsCalledByHook(read(path.resolve(hookArg), 'la copia del pre-commit'))].map(control).filter(Boolean));
+  const named = new Set([...scriptsCalledByHook(read(path.resolve(hookArg), 'la copia del pre-commit'))].filter((p) => listed.has(p)));
   // se pide con el nombre que usa el gancho público, que es el que su filtro reconoce
   const unnamed = [...scriptsCalledByHook(read(pub, 'el gancho público'))]
-    .filter((s) => { const c = control(s); return c && c !== SELF && !named.has(c); }).sort();
+    .filter((s) => listed.has(s) && s !== SELF && !named.has(s)).sort();
   const missing = unnamed.filter((s) => !fs.existsSync(path.join(harness, s)) && (listed.get(s) || {}).optional !== true);
   if (missing.length) {
     for (const s of missing) console.log(`falta ${s} en el arnés (${harness}): ese control no podría correr`);
@@ -1495,11 +1455,9 @@ function cmdRun() {
     // hook del privado no llama, todo pedido del privado frenaría, también el que lo arregla. Se mira con el inventario
     // DE LA BASE sobre el árbol del pedido: sacar el control del inventario del pedido no lo arregla. Sin un inventario
     // del pedido que se lea, frena todo como siempre.
-    // Se perdona sólo «ningún paso corre X», y sólo si el pedido no cambia ningún archivo de control salvo el hook, ni el
-    // mapa de renombres: así no puede llamar al control y vaciarlo en el mismo pedido, ni llamarlo por un atajo nuevo. Un
-    // guion que falta no se perdona (el pedido lo traería con cualquier contenido).
-    const RENOMBRES = 'scripts/lib/renames.json';
-    const soloElHook = a.changed.every((f) => f === a.inv.hook) && blobOf(a.root, a.mb, RENOMBRES) === blobOf(a.root, a.tip, RENOMBRES);
+    // Se perdona sólo «ningún paso corre X», y sólo si el pedido no cambia ningún archivo de control salvo el hook:
+    // así no puede llamar al control y vaciarlo en el mismo pedido. Un guion que falta no se perdona (el pedido lo traería con cualquier contenido).
+    const soloElHook = a.changed.every((f) => f === a.inv.hook);
     const sigueEnElPedido = new Set(tipRead.inv ? inventoryProblems(a.root, a.tip, a.inv, a.base) : baseProblems);
     const arreglados = soloElHook ? baseProblems.filter((p) => p.startsWith('ningún paso corre ') && !sigueEnElPedido.has(p)) : [];
     const quedan = baseProblems.filter((p) => !arreglados.includes(p));

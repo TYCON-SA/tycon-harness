@@ -1018,26 +1018,13 @@ function renglonesTocados(repo, base, rel) {
  * Los candidatos de la historia (AC 10, 22): los archivos de `files_to_modify` que son un comando (cabecera `#!`, o un
  * JavaScript con `require.main === module`, en su versión de `main`), existen en `main` y la historia cambió, sin las
  * pruebas. El repo de cada uno sale de `repos` (los de la corrida); uno que podría ser un guion y no está en ninguno va a
- * `sinRepo`, salvo que el mapa de renombres (`renombres`, ver `rutaMudada`) lo declare mudado: entonces se mira donde está
- * ahora, y si tampoco está, va a `sinRepo` el de ahora con `mudadoDe`. Por candidato, `subcomandos` (los que el cambio toca), `funciones` (las que lo encierran) y `sinSubcomando`.
+ * `sinRepo`. Por candidato, `subcomandos` (los que el cambio toca), `funciones` (las que lo encierran) y `sinSubcomando`.
  * Uno que no se puede mirar (su versión de main, su diff o el archivo de ahora no se leen) va a `noMedidos` con su
  * motivo. `{ candidatos, sinRepo, noMedidos, avisos }`.
  */
 /** Una ruta de una lista de la historia, en la forma en que se comparan: sin el prefijo «(repo) » y normalizada. */
 function rutaDeLaLista(f) {
   return require('./batch-scope.js').normRuta(f);
-}
-
-/**
- * Dónde está ahora un archivo que el mapa de renombres declara mudado (`kind: file`, del repo del arnés): el final de su
- * cadena, o null si el mapa no lo nombra o la cadena no tiene final. `renombres`: el mapa; sin él, el de la copia
- * instalada (`legacy-names.js`), y una copia sin mapa no muda nada.
- */
-function rutaMudada(ruta, renombres) {
-  const ln = require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'legacy-names.js'));
-  const todas = ln.entriesOf(renombres === undefined ? ln.loadMap() : renombres);
-  const e = todas.find((x) => x.kind === 'file' && (x.repo || 'arnes') === 'arnes' && x.old === ruta);
-  return e ? ln.chainEnd(e, todas) || null : null;
 }
 
 /**
@@ -1066,7 +1053,7 @@ function archivosDeLaTanda(marker, storyPath) {
  * Si el hermano no trae nada para él desde su punto en común con `main`, su cambio ya entró (o nunca hubo): va a
  * `yaEnMain` y cuenta como comparado, porque el pedido no lo trae. Si lo trae, es candidato como cualquiera.
  */
-function candidatos({ storyPath, storyText, repos = [], hermanos = [], tanda = null, files = null, renombres }) {
+function candidatos({ storyPath, storyText, repos = [], hermanos = [], tanda = null, files = null }) {
   const texto = storyText != null ? storyText : (() => { try { return fs.readFileSync(storyPath, 'utf8'); } catch (_) { return ''; } })();
   const avisos = [];
   // con la lista de la tanda, sólo sus archivos: lo de otra tanda ya está en main o todavía no empezó. Las dos listas se
@@ -1121,9 +1108,9 @@ function candidatos({ storyPath, storyText, repos = [], hermanos = [], tanda = n
     }
     return enAlguno;
   };
-  // en los hermanos que no son repos de la corrida: se miran después de los repos de la corrida y del mapa de renombres
+  // en los hermanos que no son repos de la corrida: se miran después de los repos de la corrida
   const enHermano = (ruta) => hermanas.length > 0 && mirar(ruta, hermanas, sinCambioEnHermano);
-  // cada archivo una vez: la historia puede nombrar la ruta vieja y la nueva, o dos viejas que el mapa lleva a la misma
+  // cada archivo una vez
   const vistos = new Set();
   for (const ruta of rutasAModificar(texto)) {
     if (esPrueba(ruta)) continue;
@@ -1131,15 +1118,8 @@ function candidatos({ storyPath, storyText, repos = [], hermanos = [], tanda = n
     if (deLaTanda && !deLaTanda.has(enLaLista)) continue;
     if (vistos.has(enLaLista)) continue;
     vistos.add(enLaLista);
-    if (mirar(ruta)) continue;
-    // un archivo que otro pedido mudó: se mira donde está ahora, sea cual sea su extensión, y si tampoco está, falta el de
-    // ahora
-    const final = rutaMudada(enLaLista, renombres);
-    const mudado = final && !esPrueba(final) && !vistos.has(final) ? final : null;
-    if (mudado) { vistos.add(mudado); if (mirar(mudado)) continue; }
-    if (enHermano(ruta) || (mudado && enHermano(mudado))) continue;
-    if (!final) { if (PARECE_GUION.test(ruta)) sinRepo.push({ archivo: ruta }); continue; }
-    if (mudado && (PARECE_GUION.test(final) || PARECE_GUION.test(ruta))) sinRepo.push({ archivo: final, mudadoDe: ruta });
+    if (mirar(ruta) || enHermano(ruta)) continue;
+    if (PARECE_GUION.test(ruta)) sinRepo.push({ archivo: ruta });
   }
   // lo que el hermano no trae cuenta como comparado sólo si ninguna rama de la historia en él lo sigue trayendo
   const numero = storyPath ? require('./companion-repos.js').numeroDeLaStory(storyPath) : null;

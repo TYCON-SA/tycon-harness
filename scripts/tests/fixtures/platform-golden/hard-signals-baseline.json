@@ -67,7 +67,6 @@
     "scripts/setup/harness/team.js": 3,
     "scripts/setup/hooks-list.json": 1,
     "scripts/site/texts.js": 1,
-    "scripts/tools/legacy-retire-check.js": 2,
     "scripts/tools/merge-pr.js": 1,
     "scripts/tools/office/page.js": 1,
     "scripts/tools/work-in-progress.js": 5,

@@ -33,10 +33,9 @@ const MA = () => require(MY);
 const PS = () => require(path.join(ROOT, 'scripts', 'tools', 'office', 'project-stories.js'));
 
 const dirs = [];
-const started = new Set();
-const killStarted = () => { for (const pid of started) { try { process.kill(pid, 'SIGKILL'); } catch { /* ya salió */ } } started.clear(); };
-test.afterEach(killStarted);
-test.after(() => { killStarted(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+const started = require('./lib/dead-process.js').ownProcesses();
+test.afterEach(() => started.stop());
+test.after(async () => { await started.stop(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); dirs.push(d); return d; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (cond()) return true; await sleep(40); } return cond(); };
@@ -169,7 +168,7 @@ function abrir(m, more = {}) {
   let lock = null;
   try { lock = JSON.parse(fs.readFileSync(path.join(m.sdir, 'office', 'server.json'), 'utf8')); } catch { /* abajo */ }
   assert.ok(lock && lock.pid, `la oficina arrancó: ${r.stderr}`);
-  started.add(lock.pid);
+  started.office(lock);
   return lock;
 }
 function pagina(lock) {
@@ -307,7 +306,7 @@ test('T14 Office_Asignados_Apagado @story-8.343 @ac-11: apagado en el perfil (au
     await sleep(900);
     assert.deepStrictEqual(m.runs(), [], `${caso}: ninguna consulta`);
     p.close();
-    killStarted();
+    await started.stop();
   }
   // la máquina sola puede apagarlo, no prenderlo
   const solo = maquina();
