@@ -97,6 +97,20 @@ test('T15 NpmPublishWorkflow_StagePublish_PinnedNpm_Integrity', () => {
   assert.ok(broken('          npm stage publish\n', '          npm --tag x publish\n').includes('publisher-stage'), 'npm publish con una opción en el medio: rojo');
   assert.ok(broken('          npm stage publish\n', '          npm stage publish || true\n').includes('publisher-stage'), 'un error al publicar que se traga: rojo');
   assert.ok(broken("        if: steps.preflight.outputs.publish == 'yes'\n", '').includes('publisher-stage'), 'publicar sin mirar lo ya publicado: rojo');
+  // 🔴 Falla con: un comando de más antes del que publica. Corre con la misma identidad: puede publicar otra cosa en npm
+  const detail = (from, to) => { assert.ok(t.includes(from), from); return WF.check(t.replace(from, to), { publisher: true }).map((b) => `${b.rule}: ${b.detail}`).join('\n'); };
+  const preflight = '      - name: El paquete, la versión y lo que ya está publicado\n';
+  for (const [from, to] of [
+    [preflight, `      - run: node scripts/otro.js\n${preflight}`],
+    [preflight, `      - uses: actions/cache@${'a'.repeat(40)} # v5.0.0\n${preflight}`],
+    ['          echo "npm ${have}"\n', '          echo "npm ${have}"\n          node scripts/otro.js\n'],
+    ['          cp LICENSE scripts/setup/npm/LICENSE\n', '          cp LICENSE scripts/setup/npm/LICENSE\n          node scripts/otro.js\n'],
+    // otro sha de la misma acción: GitHub también acepta el de un commit de una copia ajena
+    [/actions\/setup-node@[0-9a-f]{40}/.exec(t)[0], `actions/setup-node@${'b'.repeat(40)}`],
+  ]) assert.match(detail(from, to), /^publisher-stage: cambió un paso de antes del que publica.*BEFORE_PUBLISH = '[0-9a-f]{64}'/, to);
+  assert.match(detail(preflight, `      - run: npm stage publish\n${preflight}`), /^publisher-stage: .*publica otro antes/, 'publicar en etapas en un paso anterior: rojo');
+  // un comentario no cambia lo que corre: verde
+  assert.strictEqual(detail(preflight, `      # una nota\n${preflight}`), '');
   // T-1908: el Node fijo del arnés, no «la última 24.x» (scripts/tests/pinned-node-workflows.test.js)
   assert.match(t, /^ {10}node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}$/m);
 });

@@ -1162,6 +1162,8 @@ else
   still_green "el piso del instalador con otro Node" 'return t.replace(/node-version: 22$/m, "node-version: 20");'
   # T-1886: instalar el de la matriz es instalar «la última 24.x», no el Node fijo del arnés
   altered "el chequeo final no espera al piso del instalador" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, windows, windows-pr, windows-bench]");'
+  altered "el chequeo final no espera a checks" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [installer-floor, windows, windows-pr, windows-bench]");'
+  altered "el chequeo final no espera a Windows en cada pedido" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-bench]");'
   altered "el chequeo final no espera al ensayo de Windows" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows-pr, windows-bench]");'
   altered "el chequeo final no espera al banco en Windows" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr]");'
   altered "una parte fija fuera del piso del instalador" "base-controls" 'return t.replace(/TYCON_PUBLIC_CI_PART: \$\{\{ matrix\.part \}\}/, "TYCON_PUBLIC_CI_PART: installer-floor");'

@@ -68,7 +68,7 @@ test('T3 Imagen_EtiquetasSinLatestYNombreDelContexto @story-2.30 @ac-1', () => {
   assert.doesNotMatch(t, /ghcr\.io\/[a-z0-9-]+\//i, 'ningún ghcr.io/<org>/ escrito');
   assert.match(t, /IMAGEN="ghcr\.io\/\$\{GITHUB_REPOSITORY,,\}"/, 'el nombre sale del contexto, en minúsculas');
   assert.match(t, /-t "\$\{IMAGEN\}:\$\{VERSION\}"/);
-  assert.match(t, /-t "\$\{IMAGEN\}:sha-\$\{COMMIT\}"/);
+  assert.match(t, /-t "\$\{IMAGEN\}:sha-\$\{COMMIT\}" "\$\{IMAGEN\}@\$\{HUELLA\}"/);
   // el Dockerfile del sitio pasa por la pieza común, y el build arma con su copia (T-1959)
   assert.match(t, /--file scripts\/site\/Dockerfile /);
   assert.match(t, /-f "\$RUNNER_TEMP\/sitio\/Dockerfile"/);
@@ -98,8 +98,6 @@ test('T3b Imagen_VersionDelMergeYFirmaConLaSesionAbierta @story-2.30 @ac-1', () 
     assert.strictEqual(r.stdout.trim(), `${buena} 2030.01.16.10`, r.stderr);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.ok(t.indexOf('git checkout --quiet --detach "$COMMIT"') > 0 && t.indexOf('git checkout --quiet --detach "$COMMIT"') < t.indexOf('docker build -f'), 'se arma el commit numerado, no la punta');
-  // la que ya tiene imagen no se vuelve a publicar
-  assert.match(t, /if docker manifest inspect "\$\{IMAGEN\}:sha-\$\{COMMIT\}"/);
   assert.match(t, /printf '\{ "version": "%s", "image": "%s" \}\\n' "\$VERSION" "\$IMAGEN" > \.tycon-release\.json/, 'la versión viaja adentro de la imagen');
   // sin ninguna versión no se publica una imagen con otro número: se dice y no se firma
   assert.match(t, /::warning::main no tiene ninguna versión numerada/);
@@ -114,6 +112,38 @@ test('T3b Imagen_VersionDelMergeYFirmaConLaSesionAbierta @story-2.30 @ac-1', () 
   // y la imagen trae ese archivo: el Dockerfile lo copia y el contexto lo deja pasar
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'Dockerfile'), 'utf8'), /^COPY version\.json\* \.tycon-release\.json\* \.\/$/m);
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'Dockerfile.dockerignore'), 'utf8'), /^!\.tycon-release\.json$/m);
+});
+
+// 🔴 Falla con: una versión que queda sin imagen firmada y relanzar dice «ya está», o un corte de red leído como «no existe».
+test('T3d Imagen_RelanzarReparaLaFirma_YUnCorteNoEsNoExiste', () => {
+  const t = read();
+  // los renglones tal cual del workflow, con lo que contesta docker en cada caso
+  const pregunta = (t.match(/if HAY=\$\(docker manifest inspect "\$\{IMAGEN\}:sha-\$\{COMMIT\}" 2>&1\); then\n[\s\S]*?\n\s*case "\$HAY" in .* esac\n/) || [])[0];
+  assert.ok(pregunta, 'los renglones que preguntan si la versión ya tiene imagen');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'site-image-'));
+  const preguntar = (rc, contesta) => {
+    const r = require('child_process').spawnSync('bash', ['-c', `set -euo pipefail\ndocker() { printf '%s\\n' "$CONTESTA"; return ${rc}; }\n${pregunta}echo ARMA`], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, IMAGEN: 'ghcr.io/acme/arnes', COMMIT: 'abc', VERSION: '2030.01.16.10', GITHUB_OUTPUT: 'salida', CONTESTA: contesta } });
+    return { rc: r.status, arma: /^ARMA$/m.test(r.stdout), out: r.stdout + r.stderr };
+  };
+  try {
+    const esta = preguntar(0, '{ "schemaVersion": 2 }');
+    assert.deepStrictEqual([esta.rc, esta.arma], [0, false], `con su imagen no arma otra: ${esta.out}`);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'salida'), 'utf8'), 'publicar=no\n');
+    for (const no of ['manifest unknown', 'no such manifest: ghcr.io/acme/arnes:sha-abc']) assert.deepStrictEqual([preguntar(1, no).rc, preguntar(1, no).arma], [0, true], `no está, se arma: ${no}`);
+    for (const corte of ['failed to configure transport: error pinging v2 registry: dial tcp: lookup ghcr.io: no such host', 'Get "https://ghcr.io/v2/acme/arnes/manifests/sha-abc": denied', '']) {
+      const r = preguntar(1, corte);
+      assert.deepStrictEqual([r.rc, r.arma], [1, false], `no se sabe, no se publica: ${corte}`);
+      assert.match(r.out, /::error::no pude preguntar si la versión 2030\.01\.16\.10 ya tiene su imagen/);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  // la etiqueta por la que pregunta se pone una sola vez y al final: después de firmar, verificar y mover stable
+  const marca = t.indexOf('imagetools create -t "${IMAGEN}:sha-${COMMIT}"');
+  assert.ok(marca > t.indexOf('imagetools create -t "${IMAGEN}:stable"') && marca > t.indexOf('gh attestation verify'), 'va al final');
+  assert.strictEqual(codigo(t).filter((l) => l.includes(':sha-$')).length, 2, 'sólo la pregunta y la marca: ni el build ni el push la ponen');
+  const paso6 = paso(t, 'Marcar la versión como publicada');
+  assert.match(paso6, /\n {8}if: steps\.imagen\.outputs\.publicar == 'si' && steps\.firma\.outcome == 'success'\n/);
+  assert.match(paso6, /\n {10}COMMIT: \$\{\{ steps\.imagen\.outputs\.commit \}\}\n/);
+  assert.match(t, /echo "commit=\$\{COMMIT\}" >> "\$GITHUB_OUTPUT"/);
 });
 
 test('T3c Imagen_EscaneoQueFrenaAntesDePublicar_YBaseFijada @story-2.30 @ac-1', () => {

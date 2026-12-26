@@ -1,9 +1,9 @@
 # site-image.yml — arma y publica la imagen del sitio de la organización en el registro de paquetes de GitHub de este
 # repo. Corre cuando termina version-tag.yml sobre main, y arma la imagen de la última versión numerada: el commit de esa
-# etiqueta, no la punta. Si esa versión ya tiene su imagen, no hace nada.
+# etiqueta, no la punta. Si esa versión ya tiene su imagen firmada, no hace nada; si quedó a medias, la arma de nuevo.
 #
 # El nombre de la imagen sale del contexto (ghcr.io/<este repo, en minúsculas>), nunca escrito. Etiquetas: la versión
-# (la etiqueta v<número> de version-tag.yml) y sha-<commit>; nunca latest: cada instalación
+# (la etiqueta v<número> de version-tag.yml) y sha-<commit>, que va al final; nunca latest: cada instalación
 # fija la imagen por su huella (@sha256:…) y la actualiza una persona. La versión viaja adentro, en .tycon-release.json,
 # para que el sitio diga la misma.
 # Antes de publicar, Trivy escanea la imagen armada: una vulnerabilidad HIGH o CRITICAL con arreglo publicado frena la
@@ -54,11 +54,14 @@ jobs:
             echo "publicar=no" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if docker manifest inspect "${IMAGEN}:sha-${COMMIT}" > /dev/null 2>&1; then
-            echo "la versión ${VERSION} ya tiene su imagen: no hay nada que publicar"
+          # sha-<commit> se pone al final, con la imagen firmada: si no está, la versión se arma, aunque ya se haya subido
+          if HAY=$(docker manifest inspect "${IMAGEN}:sha-${COMMIT}" 2>&1); then
+            echo "la versión ${VERSION} ya tiene su imagen firmada: no hay nada que publicar"
             echo "publicar=no" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # que no está lo dice el registro: un corte de red o un permiso no es eso, y no se publica a ciegas
+          case "$HAY" in *'manifest unknown'*|*'no such manifest'*) ;; *) echo "::error::no pude preguntar si la versión ${VERSION} ya tiene su imagen: ${HAY:0:300}"; exit 1 ;; esac
           git checkout --quiet --detach "$COMMIT"
           printf '{ "version": "%s", "image": "%s" }\n' "$VERSION" "$IMAGEN" > .tycon-release.json
           echo "publicar=si" >> "$GITHUB_OUTPUT"
@@ -67,7 +70,7 @@ jobs:
           # la base baja antes por la pieza común: de public.ecr.aws o, si ése corta, de un respaldo con la misma huella; el
           # build arma con la copia del Dockerfile (y su .dockerignore) que nombra la fuente que la dio (T-1959)
           bash scripts/ci/pull-pinned-image.sh --file scripts/site/Dockerfile "$RUNNER_TEMP/sitio/Dockerfile"
-          docker build -f "$RUNNER_TEMP/sitio/Dockerfile" -t "${IMAGEN}:${VERSION}" -t "${IMAGEN}:sha-${COMMIT}" \
+          docker build -f "$RUNNER_TEMP/sitio/Dockerfile" -t "${IMAGEN}:${VERSION}" \
             --label "org.opencontainers.image.version=$VERSION" --label "org.opencontainers.image.revision=$COMMIT" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" --label "org.opencontainers.image.created=$CREADA" \
             --label "tycon.image=site" .
@@ -93,12 +96,12 @@ jobs:
           [ "$SIN_ARREGLO" = 0 ] || echo "::warning::${SIN_ARREGLO} vulnerabilidad(es) HIGH o CRITICAL sin arreglo publicado todavía: se publica igual, mirarlas"
           printf '%s' "$REGISTRO_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "${IMAGEN}:${VERSION}"
-          docker push "${IMAGEN}:sha-${COMMIT}"
           HUELLA=$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGEN}:${VERSION}" | sed 's/^.*@//')
           echo "imagen=${IMAGEN}" >> "$GITHUB_OUTPUT"
           echo "huella=${HUELLA}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Publicada: ${IMAGEN}@${HUELLA} (etiquetas ${VERSION} y sha-${COMMIT})"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "Publicada: ${IMAGEN}@${HUELLA} (etiqueta ${VERSION})"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: steps.imagen.outputs.publicar == 'si'
         with:
@@ -135,6 +138,15 @@ jobs:
             printf 'stable no se movió: %s\n' "$(printf '%s\n' "$SALIDA" | tail -n 1)" >> "$GITHUB_STEP_SUMMARY"
             echo "::warning::stable no se movió: $(printf '%s\n' "$SALIDA" | tail -n 1)"
           fi
+      # lo último: esta etiqueta es la que dice que la versión ya está. Si algo de arriba falló, no se pone, y relanzar arma,
+      # firma y verifica de nuevo
+      - name: Marcar la versión como publicada
+        if: steps.imagen.outputs.publicar == 'si' && steps.firma.outcome == 'success'
+        env:
+          IMAGEN: ${{ steps.imagen.outputs.imagen }}
+          HUELLA: ${{ steps.imagen.outputs.huella }}
+          COMMIT: ${{ steps.imagen.outputs.commit }}
+        run: docker buildx imagetools create -t "${IMAGEN}:sha-${COMMIT}" "${IMAGEN}@${HUELLA}"
       - name: Cerrar la sesión del registro
         if: always()
         run: docker logout ghcr.io

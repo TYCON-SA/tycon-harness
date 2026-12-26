@@ -50,7 +50,8 @@
  * Las de npm-publish.yml (`--publisher`):
  *   publisher-enabled    publica sólo desde main y con la variable de repositorio que lo habilita
  *   publisher-npm        npm se instala una vez y en una versión exacta
- *   publisher-stage      publica en etapas, después de mirar lo ya publicado; el paso que publica va copiado
+ *   publisher-stage      publica en etapas, después de mirar lo ya publicado; el paso que publica va copiado, y los de antes,
+ *                        que corren con la misma identidad de npm, son los de la huella `BEFORE_PUBLISH`
  * site-image.yml usa dos de estas reglas, y su control vive en scripts/tests/site-image-workflow.test.js. Las descargas sin
  * reintento las mira scripts/tests/ci-downloads.test.js en toda la CI.
  *
@@ -62,6 +63,7 @@
  */
 
 const fs = require('fs');
+const crypto = require('crypto');
 
 /** Los únicos archivos que puede haber en `.github/workflows/`. */
 const WORKFLOWS = ['ci.yml', 'version-tag.yml', 'npm-publish.yml', 'site-image.yml', 'code-scanning.yml', 'windows-nightly.yml'];
@@ -315,6 +317,11 @@ const PUBLISH_STEP = [
   '          set -euo pipefail',
   '          npm stage publish',
 ];
+/**
+ * La huella de los pasos de antes, sin comentarios y con el sha de cada acción: un comando de más ahí, o una acción traída de
+ * otro commit, podría publicar con la identidad de la ejecución.
+ */
+const BEFORE_PUBLISH = '7df38ddc3f2796dfbe59f1553ceb958b29d63e83bcaafa99c523b6f77583d02c';
 
 // ── el lector ────────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
@@ -635,7 +642,10 @@ const PUBLISHER_RULES = [
       if (problem || steps.slice(0, -1).some((s) => /npm\s+stage\b/.test(runOf(s)))) return `publica el último paso de \`publish\`, y va copiado: ${problem || 'publica otro antes'}. ${CHANGE_BOTH}`;
       const before = steps.slice(0, -1).map(runOf).join('\n');
       if (!before.includes('cp LICENSE scripts/setup/npm/LICENSE')) return 'copia LICENSE a la carpeta del paquete antes de empaquetar (npm no empaqueta rutas de afuera)';
-      return before.includes('dist.integrity') ? null : 'mira lo ya publicado (`dist.integrity`) antes de publicar';
+      if (!before.includes('dist.integrity')) return 'mira lo ya publicado (`dist.integrity`) antes de publicar';
+      const rows = steps.slice(0, -1).flatMap((s) => codeRows(f, s)).map((r) => f.rows[r]);
+      const print = crypto.createHash('sha256').update(rows.join('\n')).digest('hex');
+      return print === BEFORE_PUBLISH ? null : `cambió un paso de antes del que publica, y corren con la misma identidad de npm. Si es a propósito, poné \`BEFORE_PUBLISH = '${print}'\` en scripts/ci/check-public-workflow.js en el mismo commit`;
     },
   },
 ];

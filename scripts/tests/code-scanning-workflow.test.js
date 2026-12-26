@@ -229,6 +229,9 @@ test('T12 CodeScanning_QualityInherits_SameDecisionAsCi — la calidad no se ana
     ['echo "corre entera: no pude traer las dos puntas"; exit 0;', 'true;'],
   ];
   for (const [de, a] of cambios) assert.ok(broken(de, a).length > 0, `no lo frena el control: ${JSON.stringify(a)}`);
+  // antes de decidir sólo se trae el repo: otro comando podría cambiar la decisión
+  const decide = '      - name: El verde de la punta anterior, si este commit sólo suma una constancia\n';
+  assert.deepStrictEqual(broken(decide, `      - run: node scripts/otro.js\n${decide}`), ['fast-path'], 'un comando antes del paso que decide: rojo');
   // el token, sólo en el paso que decide
   assert.ok(broken('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    env:\n      GH_TOKEN: ${{ github.token }}\n').includes('secrets'));
 });
