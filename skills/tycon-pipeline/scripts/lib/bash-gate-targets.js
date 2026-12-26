@@ -1430,8 +1430,8 @@ function mensajeRutaSinResolver(d, via) {
     `  El comando escribe en «${String(d.raw).slice(0, 120)}» y no pude saber qué vale ${nombres}: viene de afuera del`,
     '  comando, de un `$(…)`, de un bucle, o de una forma que el freno no lee. Sin la ruta real no sé si el archivo',
     '  está en la lista de este camino corto, así que frena.',
-    '  Para seguir: escribí la ruta entera, o poné la variable en el mismo comando con un valor fijo',
-    '  (`D=/ruta/de/la/carpeta; cat > "$D/x"`), sin `$(…)`.',
+    '  Para seguir: escribí el archivo con la herramienta de editar (Edit o Write; en Codex, apply_patch), con la ruta',
+    '  entera. Si lo escribe un programa que tenés que correr, pasale la ruta entera, sin variables ni `$(…)`.',
   ].join('\n') + '\n';
 }
 
@@ -1443,7 +1443,9 @@ function mensajeCarpetaSinSeguir(d, via) {
     `  El comando escribe en «${String(d.raw).slice(0, 120)}» después de cambiar de carpeta con un \`cd\` que el freno no`,
     '  sigue (adentro de un paréntesis, de un bucle o después de otro comando). Sin la carpeta no sé si el archivo está',
     '  en la lista de este camino corto, así que frena.',
-    '  Para seguir: escribí la ruta entera, o empezá el comando con el `cd` (`cd /ruta && cp a b`).',
+    '  Para seguir: escribí el archivo con la herramienta de editar (Edit o Write; en Codex, apply_patch), con la ruta',
+    '  entera. Si es un comando que copia o mueve, escribí la ruta entera o empezá el comando con el `cd`',
+    '  (`cd /ruta && cp a b`).',
   ].join('\n') + '\n';
 }
 

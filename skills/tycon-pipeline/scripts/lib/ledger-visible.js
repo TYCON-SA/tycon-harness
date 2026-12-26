@@ -82,8 +82,8 @@ function mensaje(files, storyId, opts = {}) {
     '',
     `   Ojo: ${nombres} sin resolver — sin ejecutar el comando no sé adónde escribe (la variable no está definida`,
     '   antes en el mismo comando ni en el ambiente, o se arma con `$(…)` o con `${VAR:-…}`), así que lo trato como si',
-    '   cayera en el repo. Si apunta afuera (el scratchpad), asignale la ruta LITERAL en el mismo comando',
-    '   (`SP=/ruta/al/scratchpad; …`) o escribí la ruta literal en el destino.',
+    '   cayera en el repo. Si es un archivo tuyo (la carpeta temporal), escribilo con',
+    `   ${codex ? 'apply_patch' : 'Write'} con la ruta entera; si lo escribe un programa, pasale la ruta entera.`,
   ];
   const avisoBorrar = !opts.borrarODeshacer ? [] : [
     '',
@@ -112,12 +112,12 @@ function mensaje(files, storyId, opts = {}) {
     "   (`apply_patch '*** Begin Patch…'`): una comilla del código lo parte en varios argumentos y sale",
     '   «apply_patch accepts exactly one argument». Si apply_patch da un error, leelo y corregí el parche:',
     '   no repitas el mismo comando, va a fallar igual.',
-    '   (El resto —`.md`, configuración, scripts del scratchpad— sigue pasando por la terminal sin fricción: esto es',
-    '   sólo código, y sólo mientras hay una corrida abierta.)',
+    '   (Este freno mira sólo el código mientras hay una ejecución abierta. Los demás archivos también se escriben',
+    '   con apply_patch.)',
   ] : [
     '   QUÉ HACER: editá esos archivos con las tools **Edit** o **Write**. Mismo resultado, y el',
-    '   registro los ve. (El resto —`.md`, configuración, scripts del scratchpad— sigue pasando por',
-    '   Bash sin fricción: esto es sólo código, y sólo mientras hay una corrida abierta.)',
+    '   registro los ve. (Este freno mira sólo el código mientras hay una ejecución abierta. Los demás',
+    '   archivos también se escriben con Edit o Write.)',
   ];
   // con un destino armado o sin resolver, la salida va primero: si es un archivo de trabajo, con la ruta literal pasa
   const salidaArriba = sinResolver.length || opts.armado
