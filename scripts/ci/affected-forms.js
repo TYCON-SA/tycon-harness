@@ -45,11 +45,9 @@
  *     Con `-` las lee de la entrada estándar.
  *   affected-forms.js --repo <dir> --all        → lista todos (para main)
  *   affected-forms.js --repo <dir> --graph      → imprime el grafo, para revisarlo
- *   (Los nombres viejos en castellano de --no-debt y --graph siguen andando hasta el retiro.)
  *
  * Sale 0 siempre que pueda dar una respuesta utilizable (aunque sea "todos") · 3 si no encontró
- * ningún formulario en el repo (no hay respuesta utilizable: que decida quien llama), o si llegó una opción
- * con su nombre viejo y el nuevo a la vez (la opción vieja sigue andando hasta el retiro).
+ * ningún formulario en el repo (no hay respuesta utilizable: que decida quien llama).
  */
 // >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
 if (require.main === module && /^true$/i.test(process.env.TF_BUILD || '') && !require('fs').existsSync(require('path').join(__dirname, '.from-team-profile'))) {
@@ -61,11 +59,6 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { PAIRS, resolveDebtFile, readDebtAtRevision, LegacyFilesError } = require('./legacy-files.js');
-// Las opciones renombradas a inglés: los pipelines de los productos siguen pasando las viejas
-// hasta el retiro. El traductor vive al lado y viaja con este archivo en el artefacto arnes-ci.
-const { aliasLegacyOptions, LegacyOptionsError } = (() => {
-  try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
-})();
 
 /** Un formulario es una carpeta de primer nivel con package.json (la raíz no cuenta). */
 function formularios(repo) {
@@ -292,14 +285,7 @@ function deltaDeDeuda(repo, base) {
   return { forms: [...forms].sort() };
 }
 
-function main(argv0) {
-  let argv;
-  try { argv = aliasLegacyOptions(argv0, 'cambiados:changed todos:all grafo:graph sin-deuda:no-debt', 'scripts/ci/affected-forms.js'); }
-  catch (e) {
-    if (!(e instanceof LegacyOptionsError)) throw e;
-    console.error(`[afectados] ${e.message} — no puedo decidir: exit 3`);
-    return 3;
-  }
+function main(argv) {
   const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
   const repo = path.resolve(arg('--repo') || process.cwd());
   const forms = formularios(repo);

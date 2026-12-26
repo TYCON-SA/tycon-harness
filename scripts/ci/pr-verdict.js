@@ -54,8 +54,7 @@
  *        [--suites-snapshot <json>] [--bench-snapshot <json>] [--baseline <json>] [--suites-warn] [--ado] [--json]
  *   Al menos uno de --suites-actual / --current-bench. Las fotos y la baseline tienen default:
  *   los archivos del propio repo (--tcg cambia la raíz).
- *   (--current-bench, --suites-snapshot, --bench-snapshot y --suites-warn tienen un nombre viejo en castellano que
- *   sigue andando hasta el retiro. La vieja y la nueva juntas salen 2.)
+ *   (otra opción sale 2: «opción desconocida», no se toma por ausente)
  *
  * 🔴 `--suites-warn`: un rojo NUEVO de una SUITE avisa y no frena; sólo frena el banco. Motivo:
  * suites verdes en la máquina del dev pueden salir rojas en el agente de Azure, y no siempre las
@@ -80,12 +79,7 @@ const path = require('path');
 // una cambia, la otra no tiene por qué seguirla.
 const FOTO_VIEJA_MS = 2 * 24 * 60 * 60 * 1000;
 
-// Las opciones renombradas a inglés: el traductor vive al lado y viaja con este archivo en el
-// artefacto arnes-ci. Se traduce SÓLO en la línea de comandos (main), nunca al cargar el módulo.
-const { aliasLegacyOptions, LegacyOptionsError } = (() => {
-  try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
-})();
-let args = process.argv.slice(2);
+const args = process.argv.slice(2);
 const opcion = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
 const TCG = path.resolve(opcion('--tcg', path.join(__dirname, '..', '..')));
 const ADO = args.includes('--ado');
@@ -286,12 +280,26 @@ function comparar({ etiqueta, rojosAhora, rojosFoto, fotoLeida, motivoFoto, edad
   return { nuevos, viejos, avisos };
 }
 
+// Las opciones que este guion conoce: las que llevan un valor y las que no. Otra opción no se toma por ausente.
+const OPCIONES_CON_VALOR = new Set(['--baseline', '--bench-snapshot', '--current-bench', '--suites-actual', '--suites-snapshot', '--tcg']);
+const OPCIONES_SOLAS = new Set(['--ado', '--json', '--public-notices', '--suites-warn']);
+/**
+ * La primera opción de la línea de comandos que no está entre las conocidas, o null. `conValor` son las que llevan un
+ * valor detrás (que no se mira); `solas`, las que no. La usa también suites-report.js, con sus listas.
+ */
+function opcionDesconocida(lista, conValor = OPCIONES_CON_VALOR, solas = OPCIONES_SOLAS) {
+  for (let i = 0; i < lista.length; i++) {
+    const a = String(lista[i]);
+    if (conValor.has(a)) i++;
+    else if (!solas.has(a) && a.startsWith('--')) return a;
+  }
+  return null;
+}
+
 function main() {
-  try {
-    args = aliasLegacyOptions(args, 'banco-actual:current-bench foto-banco:bench-snapshot foto-suites:suites-snapshot suites-avisan:suites-warn', 'scripts/ci/pr-verdict.js');
-  } catch (e) {
-    if (!(e instanceof LegacyOptionsError)) throw e;
-    console.error(`⛔ veredicto — NO PUDE DECIDIR: ${e.message}`);
+  const desconocida = opcionDesconocida(args);
+  if (desconocida) {
+    console.error(`⛔ veredicto — NO PUDE DECIDIR: opción desconocida: ${desconocida}`);
     return 2;
   }
   SUITES_AVISAN = args.includes('--suites-warn');
@@ -471,4 +479,4 @@ function main() {
 // escritura grande seguida de salir llega cortada en 8192 bytes y el JSON se rompe; el
 // consumidor lo lee como «no pude», nunca como un error.
 if (require.main === module) process.exitCode = main();
-module.exports = { rojosDelBanco, rojosDeSuites, comparar, saneadoParaAzure, FOTO_VIEJA_MS, nombreDeCaso, casosDeLaSalida, casosDe, MAX_CASOS };
+module.exports = { rojosDelBanco, rojosDeSuites, comparar, saneadoParaAzure, FOTO_VIEJA_MS, nombreDeCaso, casosDeLaSalida, casosDe, MAX_CASOS, opcionDesconocida };

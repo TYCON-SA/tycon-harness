@@ -101,27 +101,19 @@ function git(repo, args, opts) {
 // story rota un reporte de medición que declara `story:` en el CUERPO, sin frontmatter.
 // Dos detectores del mismo concepto son el drift de mañana.
 const detector = require(path.join(__dirname, '..', 'lib', 'lint-story-frontmatter.js'));
-const { readEnv, envNames } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
-const { aliasLegacyOptions } = require(path.join(__dirname, 'legacy-options.js'));
 // el catálogo de las constancias que llevan el cuadro del dueño, su verificación y el modo de la regla: la misma lista que
 // usan los escritores, y la regla la carga de la base como el resto del código de este portón
 const SRA = require(path.join(__dirname, '..', 'lib', 'signed-record-approval.js'));
 // el modo de trabajo de cada pedido: la fase por fecha, la verificación del registro y lo que el modo perdona
 const WMG = require(path.join(__dirname, '..', 'lib', 'work-mode-gate.js'));
-const WHERE = 'scripts/ci/tycon-ci-gate.js';
 
 // Las dos llaves que avisan (TYCON_REVIEW_A_DONE y TYCON_ROSTER_NAMES) vuelven a frenar con el mismo valor: `block`
-// (como TYCON_ATDD_COMMIT_GATE=block). El valor viejo, una palabra en castellano, sigue valiendo
-// hasta el retiro: el par va declarado acá como los de las opciones de esta carpeta (`<nombre>=<viejo>:<nuevo>`), para
-// que el mapa de renombres y el guion digan lo mismo (lo cruza `spanish-names.js --check-map`), y lo pasa al nuevo el
-// mismo traductor, que además anota el uso. El nombre del par es el de la primera de las dos llaves; vale para las dos.
+// (como TYCON_ATDD_COMMIT_GATE=block).
 const BLOCK = 'block';
-const PAR_DE_LA_LLAVE = 'TYCON_REVIEW_A_DONE';
 /** ¿El valor de una llave dice «frená»? */
 function llaveFrena(valor) {
   if (valor === undefined || valor === null) return false;
-  // (el primer argumento va sin comillas simples: `--check-map` lee la declaración del par con una expresión que no las cruza)
-  return aliasLegacyOptions([`--${PAR_DE_LA_LLAVE}`, String(valor)], 'TYCON_REVIEW_A_DONE=freno:block', WHERE)[1] === BLOCK;
+  return String(valor) === BLOCK;
 }
 
 /** Frontmatter de un texto, o null si no cierra. */
@@ -1738,7 +1730,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
       // no cuadra es una incoherencia REAL y frena. Uno sin `tramo` es del formato viejo —nadie lo
       // validó— y sigue avisando. Vuelve a frenar sola a medida que las corridas viejas dejan de
       // cerrarse, sin día de corte y sin depender de que alguien cierre una ventana de medición.
-      const nombresFrenan = llaveFrena(readEnv('TYCON_ROSTER_NAMES', { where: WHERE }));
+      const nombresFrenan = llaveFrena(process.env.TYCON_ROSTER_NAMES);
       const autoria = revisarAutoria(repo, idBruto, path.join(repo, rel));
       for (const h of autoria) {
         const esAviso = h.regla === 'roster-incoherente' && !nombresFrenan && !h.validado;
@@ -1948,14 +1940,11 @@ function autoprueba() {
   // (d1) la misma entrada con la llave puesta: la regla vuelve a frenar (el kill-switch se prueba,
   // no se confía — un interruptor que nadie ejerce es un interruptor que no se sabe si anda).
   const incoherenteFreno = (() => {
-    // Se guardan y se restauran los DOS nombres ([nuevo, viejo] del mapa): mientras dura la prueba sólo queda el nuevo
-    // (un viejo distinto no la estorba), y al salir cada uno vuelve a lo que era — el viejo nunca queda pisando al nuevo.
-    const nombres = envNames('TYCON_ROSTER_NAMES');
-    const antes = nombres.map((k) => process.env[k]);
-    for (const k of nombres) delete process.env[k];
+    // la llave vuelve a lo que era al salir de la prueba
+    const antes = process.env.TYCON_ROSTER_NAMES;
     process.env.TYCON_ROSTER_NAMES = 'block';
     try { return revisar({ hoy: HOY_FIJO, repo: tmp, base }); }
-    finally { nombres.forEach((k, i) => { if (antes[i] === undefined) delete process.env[k]; else process.env[k] = antes[i]; }); }
+    finally { if (antes === undefined) delete process.env.TYCON_ROSTER_NAMES; else process.env.TYCON_ROSTER_NAMES = antes; }
   })();
   // (d1b) el MISMO hallazgo, pero escrito por `write-findings` con su `tramo`: eso
   // quiere decir que el firmante se validó contra el registro al escribirlo, así que la

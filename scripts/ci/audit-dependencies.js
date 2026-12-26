@@ -50,19 +50,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { resolveDebtFile, LegacyFilesError } = require('./legacy-files.js');
-// Las variables renombradas a inglés: el nombre viejo sigue valiendo hasta el retiro. Sin la biblioteca al
-// lado (una copia suelta de este archivo, como la semilla de las pruebas de la noche), paso directo con el nombre nuevo.
-const { readEnv } = (() => {
-  try { return require('../lib/legacy-names.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-names.js no cargó (${e && e.message}): las variables viejas no se leen\n`); return { readEnv: (n) => process.env[n] }; }
-})();
-// Las opciones renombradas a inglés: los pipelines de los productos siguen pasando las viejas
-// hasta el retiro. El traductor vive al lado (viaja en el artefacto arnes-ci); una copia suelta de este archivo sin él
-// sólo entiende las nuevas.
-const { aliasLegacyOptions, LegacyOptionsError } = (() => {
-  try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
-})();
 
-const WHERE = 'scripts/ci/audit-dependencies.js';
 const SEVERIDADES_GRAVES = ['high', 'critical'];
 const GESTOR = { npm: 'npm', nuget: 'nuget', pip: 'pip-audit', vendored: 'npm' };
 const SEVERIDADES_CONOCIDAS = ['critical', 'high', 'moderate', 'low', 'info'];
@@ -82,13 +70,7 @@ function gravedad(sev) {
 
 function parseArgs(argv0) {
   const a = { repo: null, tipo: null, proyecto: null, declaradas: null, json: false, frenar: false, help: false };
-  let argv;
-  try {
-    argv = [...argv0.slice(0, 2), ...aliasLegacyOptions(argv0.slice(2), 'tipo:type proyecto:project declaradas:declared frenar:block', WHERE)];
-  } catch (e) {
-    if (e instanceof LegacyOptionsError) { a.error = e.message; return a; }
-    throw e;
-  }
+  const argv = argv0;
   for (let i = 2; i < argv.length; i++) {
     const v = argv[i];
     if (v === '--repo') a.repo = argv[++i];
@@ -229,8 +211,8 @@ function auditarNpm(repo) {
   // convierten un paso de 36 segundos en media hora, contra un techo de 60 minutos por trabajo.
   // Un reintento tiene que ayudar con un tropiezo,
   // no amplificar una caída: pasado el presupuesto se deja de insistir y se dice no-medido.
-  const INTENTOS = Number(readEnv('TYCON_DEP_ATTEMPTS', { where: WHERE }) || 3);
-  const PRESUPUESTO = Number(readEnv('TYCON_DEP_BUDGET_MS', { where: WHERE }) || 20000);
+  const INTENTOS = Number(process.env.TYCON_DEP_ATTEMPTS || 3);
+  const PRESUPUESTO = Number(process.env.TYCON_DEP_BUDGET_MS || 20000);
   const arranque = Date.now();
   let j = null, ultimo = null;
   for (let i = 1; i <= INTENTOS; i++) {
@@ -250,7 +232,7 @@ function auditarNpm(repo) {
       }
     }
     if (i < INTENTOS) {
-      const espera = Math.min(Number(readEnv('TYCON_DEP_WAIT_MS', { where: WHERE }) || 3000) * i,
+      const espera = Math.min(Number(process.env.TYCON_DEP_WAIT_MS || 3000) * i,
                               Math.max(0, PRESUPUESTO - (Date.now() - arranque)));
       esperar(espera);
       console.error(`[auditar] el registro de avisos no contestó (intento ${i}/${INTENTOS}): ${ultimo}`);
@@ -639,7 +621,7 @@ function main() {
   if (!a.repo || !a.tipo) { console.error(`error: faltan --repo y/o --type\n\n${AYUDA}`); return 2; }
   if (!['npm', 'nuget', 'pip', 'vendored'].includes(a.tipo)) { console.error(`error: --type tiene que ser npm, nuget, pip o vendored\n\n${AYUDA}`); return 2; }
 
-  const hoy = readEnv('TYCON_DEP_TODAY', { where: WHERE }) || new Date().toISOString().slice(0, 10);
+  const hoy = process.env.TYCON_DEP_TODAY || new Date().toISOString().slice(0, 10);
   const inf = auditar({ repo: path.resolve(a.repo), tipo: a.tipo, proyecto: a.proyecto, declaradas: a.declaradas, hoy });
 
   if (a.json) console.log(JSON.stringify(inf, null, 2));

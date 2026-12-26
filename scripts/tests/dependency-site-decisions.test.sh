@@ -83,7 +83,7 @@ rama_vieja() { # <id>
 }
 armar_arbol() {
   local J="$T/job"; rm -rf "$J"; mkdir -p "$J/scripts/ci" "$J/scripts/nightly"
-  cp "$RAIZ/scripts/ci/open-pr-per-finding.sh" "$RAIZ/scripts/ci/legacy-options.sh" "$RAIZ/scripts/ci/push-nightly-data.js" "$J/scripts/ci/"
+  cp "$RAIZ/scripts/ci/open-pr-per-finding.sh" "$RAIZ/scripts/ci/push-nightly-data.js" "$J/scripts/ci/"
   cp -R "$RAIZ/scripts/nightly/dependencies" "$RAIZ/scripts/nightly/findings" "$J/scripts/nightly/"
   cp -R "$RAIZ/scripts/lib" "$J/scripts/lib"
   echo 'process.exit(Number(process.env.GUARD_EXIT || 0));' > "$J/scripts/ci/harness-tree.js"

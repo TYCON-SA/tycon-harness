@@ -63,8 +63,6 @@
  *                      políticas de rama donde no hace falta.
  *   --harness <nombre> proyecto del arnés en Azure DevOps (default: el que declara team-repos.json del perfil,
  *                      `maintainers` o `public` si son de Azure; sin uno, o si no existe, los permisos 1 y 2 no aplican)
- *   (--project, --verify, --write-access y --harness tienen un nombre viejo en castellano que sigue
- *   andando hasta el retiro)
  *   --repo <nombre>    repo del arnés (default: el declarado, o igual que el proyecto)
  *   --org <url>        default: `ado.org` de la configuración del arnés (TYCON_ADO_ORG, ~/.tycon/config.json o
  *                      el perfil del equipo): sin ninguna, Azure DevOps está apagado en esta máquina y sale 2
@@ -72,8 +70,8 @@
  * Necesita un PAT en AZURE_DEVOPS_EXT_PAT (o AZURE_DEVOPS_PAT) con permiso para administrar
  * identidades y permisos. Si no alcanza, cada error trae el camino por interfaz.
  *
- * Salida: 0 todo en su lugar · 1 falta algo y no se pudo poner · 2 no se pudo medir (o llegó una opción con su
- * nombre viejo y el nuevo a la vez).
+ * Salida: 0 todo en su lugar · 1 falta algo y no se pudo poner · 2 no se pudo medir (o llegó una opción que no
+ * conoce).
  */
 
 try { require('../../../scripts/lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
@@ -84,28 +82,13 @@ const SALTEAR_POLITICAS = 128;     // PolicyExempt — para el commit de versió
 const ESCRITURA = CONTRIBUIR | SALTEAR_POLITICAS; // 132, lo mismo que tienen los productos que andan
 
 // El arnés, tres carpetas arriba (integrations/azure-devops/scripts/): de ahí salen el freno de la plataforma, la
-// configuración y el traductor de los nombres viejos. Este guion vive en el conector y no viaja en el artefacto arnes-ci,
-// así que el arnés entero siempre está: lo que falta se dice, no se saltea.
+// configuración. Este guion vive en el conector y no viaja en el artefacto arnes-ci, así que el arnés entero siempre
+// está: lo que falta se dice, no se saltea.
 const ARNES = require('path').resolve(__dirname, '..', '..', '..');
 const desdeElArnes = (...p) => require('path').join(ARNES, 'scripts', ...p);
-// Las opciones renombradas a inglés: el nombre viejo sigue andando hasta el retiro. El traductor de scripts/ci trae los
-// pares acá mismo y no necesita el mapa de renombres, que no viaja en el público. Sin el traductor, no_medido y frena.
-const args = (() => {
-  let tr;
-  try { tr = require(desdeElArnes('ci', 'legacy-options.js')); } catch (e) {
-    console.error(`no_medido: grant-new-product-permissions.js: no pude cargar scripts/ci/legacy-options.js del arnés para leer las opciones (${(e && (e.code || e.message)) || e})`);
-    process.exit(2);
-  }
-  try {
-    return tr.aliasLegacyOptions(process.argv.slice(2), 'arnes:harness escritura:write-access proyecto:project verificar:verify', 'integrations/azure-devops/scripts/grant-new-product-permissions.js');
-  } catch (e) {
-    if (!(e instanceof tr.LegacyOptionsError)) throw e;
-    console.error(`✗ ${e.message}`);
-    process.exit(2);
-  }
-})();
-// Una opción que este guion no conoce frena antes de todo: tomada por ausente, un nombre viejo sin traducir de --verify
-// dejaría dar los permisos en vez de sólo mirar
+const args = process.argv.slice(2);
+// Una opción que este guion no conoce frena antes de todo: tomada por ausente, una mal escrita de --verify dejaría dar
+// los permisos en vez de sólo mirar
 const OPCIONES = new Set(['--project', '--write-access', '--harness', '--repo', '--org', '--verify', '--json']);
 for (const a of args) {
   if (a.startsWith('--') && !OPCIONES.has(a)) { console.error(`✗ opción desconocida: ${a}`); process.exit(2); }

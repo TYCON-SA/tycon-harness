@@ -50,11 +50,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-// Las opciones renombradas a inglés: los pipelines de los productos siguen pasando las viejas
-// hasta el retiro. El traductor vive al lado y viaja con este archivo en el artefacto arnes-ci.
-const { aliasLegacyOptions, LegacyOptionsError } = (() => {
-  try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
-})();
 
 const SOLO_EN_EL_EJEMPLO = new Set(['defaultSettings']);
 const PUEDE_DIFERIR = new Set(['version']);
@@ -110,9 +105,7 @@ function unPar(nombre, fReal, fEjemplo, cuantas) {
 
 function main(argv0) {
   const o = { repo: null, pares: null, migraciones: null };
-  let argv;
-  try { argv = aliasLegacyOptions(argv0, 'pares:pairs migraciones:migrations', 'scripts/ci/check-plugin-manifests.js'); }
-  catch (e) { if (e instanceof LegacyOptionsError) { console.log(`🔴 ${e.message}`); return 2; } throw e; }
+  const argv = argv0;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--repo') o.repo = argv[++i];
     else if (argv[i] === '--pairs') o.pares = argv[++i];

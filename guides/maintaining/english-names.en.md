@@ -109,33 +109,6 @@ its lab home first (`HOME`, and `USERPROFILE` for Windows). The map is validated
 pre-commit when it changes. **The public copy carries neither the map nor the replacements** and no file that goes out can
 name an old path: outside they are born with the new names and `legacy-names.*` is a pass-through.
 
-### The scripts/ci translator
-
-The products' pipelines run the scripts of `scripts/ci` also from the `arnes-ci` artifact, which is **only
-that folder**: in the production stage there is no `scripts/lib` or map, and `aliasOptions`/`legacy_args` are not enough.
-That is why those scripts' options are translated by `scripts/ci/legacy-options.sh` (bash 3.2, without node) or
-`scripts/ci/legacy-options.js`, which live in the same folder, with the pairs **declared in the script**:
-
-    . "$(dirname "${BASH_SOURCE[0]}")/legacy-options.sh"
-    legacy_options 'usuario:user clave:password' "$@" || exit 2     # el código de «opción desconocida» del guion
-    set -- ${LEGACY_OPTIONS[@]+"${LEGACY_OPTIONS[@]}"}
-
-    argv = aliasLegacyOptions(argv, 'tipo:type proyecto:project', 'scripts/ci/<guion>.js');
-
-(The comment says «the script's unknown-option code»; `<guion>` is the script.)
-
-An old **value** of an option is declared as `opcion=viejo:nuevo` (option=old:new, with the option's new name): the translator
-turns it into the new one when it goes behind that option (`--environment produccion` or `--environment=produccion`), and only there:
-
-    legacy_options 'entorno:environment environment=produccion:production' "$@" || exit 2
-
-The map is still the official list: `--check-map` exits 2 if an `option` or `value` entry with `where` in
-`scripts/ci/` does not have its pair declared in the script, or if a declared pair does not have its entry. In Azure DevOps each old name leaves a
-warning in the run, **except** when the normal and the error output go to the same place: that is the caller keeping the
-output as data (`NOTAS=$(release-notes.sh … 2>&1 | …)`), and the warning would end up inside the release note. It is
-tested by `legacy-names-product-pipeline.test.sh` running the real lines of a product pipeline. At the retirement the pairs are
-removed from the map and from the scripts; without pairs, the translator is deleted.
-
 ### The hooks' role suffix
 
 A hook of `scripts/hooks/` says in its name what it does: **`-guard`** if it stops, **`-notice`** if it warns, **`-meter`** if it

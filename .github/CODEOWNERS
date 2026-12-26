@@ -73,7 +73,6 @@
 /scripts/ci/deploy-record.sh @TYCON-SA/harness-owners
 /scripts/ci/integration-guide-pairs.js @TYCON-SA/harness-owners
 /scripts/ci/legacy-files.js @TYCON-SA/harness-owners
-/scripts/ci/legacy-options.js @TYCON-SA/harness-owners
 /scripts/ci/lint-baseline.js @TYCON-SA/harness-owners
 /scripts/ci/modeled-files.js @TYCON-SA/harness-owners
 /scripts/ci/neutrality-allowlist.json @TYCON-SA/harness-owners

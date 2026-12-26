@@ -88,9 +88,9 @@ test('Move_AzureOnlyFiles_UnderIntegrations @story-8.85 @ac-24', () => {
     assert.match(r.out, /no_medido: /, `${n} sin el freno lo dice: ${r.out}`);
     assert.strictEqual(r.curl, false, `${n} sin el freno no consulta a Azure`);
   }
-  // con cualquier vecino que cargan desde la raíz del arnés escondido (el traductor de opciones viejas, la configuración),
-  // tampoco pasan callados: no_medido y salen 2, sin consultar a Azure
-  for (const vecinos of [['scripts/ci/legacy-options.js', 'scripts/ci/legacy-options.sh'], ['scripts/lib/tycon-config.js']]) {
+  // con el vecino que cargan desde la raíz del arnés escondido (la configuración), tampoco pasan callados: no_medido y
+  // salen 2, sin consultar a Azure
+  for (const vecinos of [['scripts/lib/tycon-config.js']]) {
     const sin = tmp('arnes-sin-vecino-');
     for (const d of ['scripts', 'integrations']) fs.cpSync(path.join(ROOT, d), path.join(sin, d), { recursive: true, filter: (f) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(f) });
     for (const v of vecinos) fs.rmSync(path.join(sin, v));
@@ -108,8 +108,8 @@ test('Move_AzureOnlyFiles_UnderIntegrations @story-8.85 @ac-24', () => {
 });
 
 test('Move_GrantOptions_OldNamesWithoutMap_UnknownRejected @story-8.85 @ac-24', () => {
-  // los nombres viejos de las opciones se traducen sin el mapa de renombres (que no viaja en el público), y una opción
-  // que el guion no conoce frena antes de todo: nunca se toma por ausente y sigue a dar permisos
+  // una opción que el guion no conoce frena antes de todo, también el nombre de antes de --verify (ya no hay traductor):
+  // nunca se toma por ausente y sigue a dar permisos
   const correr = (args) => {
     const r = spawnSync(process.execPath, [path.join(CONECTOR, 'grant-new-product-permissions.js'), ...args], { cwd: tmp('cwd-'), env: { ...mundo().env, TYCON_ADO_ORG: 'acme' }, encoding: 'utf8', timeout: 60000 });
     return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
@@ -118,8 +118,9 @@ test('Move_GrantOptions_OldNamesWithoutMap_UnknownRejected @story-8.85 @ac-24', 
   assert.strictEqual(desconocida.code, 2, desconocida.out);
   assert.match(desconocida.out, /opción desconocida: --no-such-option/, desconocida.out);
   const vieja = correr(['--project', 'Producto', '--' + 'verifi' + 'car']);
-  assert.doesNotMatch(vieja.out, /opción desconocida/, `el nombre viejo de --verify se traduce sin el mapa: ${vieja.out}`);
-  assert.match(vieja.out, /no_soportado: grant-new-product-permissions\.js/, vieja.out);
+  assert.strictEqual(vieja.code, 2, vieja.out);
+  assert.match(vieja.out, new RegExp(`opción desconocida: --${'verifi' + 'car'}`), `el nombre de antes de --verify frena: ${vieja.out}`);
+  assert.doesNotMatch(vieja.out, /no_soportado: grant-new-product-permissions\.js/, `frena antes de preguntar la plataforma: ${vieja.out}`);
 });
 
 // Grant_HarnessNotInAzure_ReadAndReadersNotApplicable

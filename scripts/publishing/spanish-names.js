@@ -1134,64 +1134,7 @@ function checkMap(args) {
     const other = map.entries.find((x) => x && x !== e && x.kind === e.kind && (x.where || '') === (e.where || '') && x.old === e.new);
     if (other && !middleGone(e)) problems.push(`el nombre nuevo «${e.new}» choca con el viejo de otra entrada (${other.old} → ${other.new})`);
   }
-  problems.push(...ciPairsProblems(repo, map.entries));
   return { file, problems, entries: map.entries.length };
-}
-
-// ── las opciones de scripts/ci: el mapa contra los pares declarados en cada guion ─────────────
-/**
- * Los guiones de scripts/ci viajan solos en el artefacto `arnes-ci` (sin scripts/lib ni el mapa), así que traducen
- * sus opciones viejas con el traductor de su carpeta (legacy-options.sh/.js) y los pares declarados en el propio guion.
- * El mapa sigue siendo la lista oficial: toda entrada `option` con `where` en scripts/ci/ tiene su par declarado en
- * ese guion, y todo par declarado tiene su entrada. Si no, los dos lados divergen en silencio: el retiro sacaría del
- * mapa un nombre que el guion sigue aceptando, o un guion aceptaría un nombre viejo que nadie va a retirar.
- */
-const CI_DIR = 'scripts/ci/';
-function ciPairsProblems(repo, entries) {
-  const { declaredPairs } = require('../ci/legacy-options.js');
-  const problems = [];
-  // opciones y valores (el par `opcion=viejo:nuevo`); `kind` distingue los dos lados del cruce
-  const opts = entries.filter((e) => e && (e.kind === 'option' || e.kind === 'value') && typeof e.where === 'string' && e.where.startsWith(CI_DIR)
-    && (e.repo || 'arnes') === 'arnes' && typeof e.old === 'string' && typeof e.new === 'string');
-  const pairText = (p) => (p.kind === 'value' ? `${p.option}=${p.old}:${p.new}` : `${p.old}:${p.new}`);
-  const what = (e) => (e.kind === 'value' ? `el valor ${e.old} de --${e.option} (→ ${e.new})` : `la opción --${e.old} (→ --${e.new})`);
-  const same = (p, e) => (p.kind || 'option') === e.kind && p.old === e.old && p.new === e.new && (e.kind !== 'value' || p.option === e.option);
-  // where → { pairs } (pairs null: el guion no declara nada) · { missing } (no existe) · { unreadable } (existe y no se
-  // pudo leer: no es lo mismo que no existir, y los dos son un problema)
-  const declared = new Map();
-  const read = (where) => {
-    if (!declared.has(where)) {
-      try {
-        declared.set(where, { pairs: declaredPairs(fs.readFileSync(path.join(repo, where), 'utf8')) });
-      } catch (err) {
-        declared.set(where, err && err.code === 'ENOENT' ? { missing: true } : { unreadable: (err && (err.code || err.message)) || String(err) });
-      }
-    }
-    return declared.get(where);
-  };
-  for (const e of opts) {
-    const r = read(e.where);
-    if (r.missing) problems.push(`${what(e)}: no existe su guion ${e.where}`);
-    else if (r.unreadable) problems.push(`${what(e)}: no pude leer su guion ${e.where} (${r.unreadable})`);
-    else if (!(r.pairs || []).some((p) => same(p, e))) problems.push(`${what(e)}: ${e.where} no declara el par «${pairText({ ...e, option: e.option })}» (legacy_options / aliasLegacyOptions) — sin él, el nombre viejo no anda desde el artefacto arnes-ci`);
-  }
-  let files = [];
-  try {
-    files = fs.readdirSync(path.join(repo, CI_DIR)).filter((f) => /\.(sh|js)$/.test(f) && !f.startsWith('legacy-options.'));
-  } catch (err) {
-    // sin scripts/ci no hay pares que declarar; cualquier otro error es «no pude mirar» esa mitad del cruce
-    if (!(err && err.code === 'ENOENT')) problems.push(`no pude listar ${CI_DIR} (${(err && (err.code || err.message)) || err}): no sé si algún guion declara pares que el mapa no tiene`);
-  }
-  for (const f of files) {
-    const where = `${CI_DIR}${f}`;
-    const r = read(where);
-    if (r.unreadable) { problems.push(`no pude leer ${where} (${r.unreadable}): no sé si declara pares que el mapa no tiene`); continue; }
-    for (const p of r.pairs || []) {
-      const kind = p.kind || 'option';
-      if (!opts.some((e) => e.where === where && same(p, e))) problems.push(`${where} declara el par «${pairText(p)}» y el mapa no tiene su entrada ${kind} (kind ${kind}${kind === 'value' ? `, option ${p.option}` : ''}, where ${where})`);
-    }
-  }
-  return problems;
 }
 
 // ── --stale-mentions: los nombres viejos que quedan fuera de su lugar ────────────────────────
@@ -1421,7 +1364,7 @@ const STALE_ZONES = [/^specs\//, /^tasks\//, /^\.advisors\//, /^scripts\/publish
   /^scripts\/tests\/fixtures\/product-pipeline\//, /^\.dashboard\//, /^guides\/guide-update-proposals\.md$/, /^guides\/(?:decisions\/)?revision-adversarial-[^/]*\.md$/,
   /^scripts\/publishing\/names-ceiling\.json$/,
   // Los archivos de deuda de los productos: el lector de scripts/ci lleva los pares escritos a mano porque
-  // corre también desde el artefacto arnes-ci, sin el mapa (como legacy-options.*), y sus pruebas de compatibilidad
+  // corre también desde el artefacto arnes-ci, sin el mapa, y sus pruebas de compatibilidad
   // arman productos de laboratorio con su propio pipeline. Salen con el retiro.
   /^scripts\/ci\/legacy-files\.js$/, /^scripts\/tests\/legacy-retire[^/]*$/,
   /^skills\/[^/]+\/CHANGELOG\.md$/, /^skills\/tycon-pipeline\/HISTORIA\.md$/,

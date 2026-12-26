@@ -29,7 +29,7 @@ const RUTAS = ["'scripts/site/**'", "'scripts/tools/office/**'", "'scripts/lib/*
   "'build/equivalences.json'",
   // el repo público: los «Ver el código» de la pestaña Cómo trabaja (2.61.2)
   "'scripts/setup/public-remotes.json'",
-  "'scripts/ci/check-product-parity.js'", "'scripts/ci/legacy-options.js'", "'skills/tycon-pipeline/scripts/**'", "'skills/tycon-pipeline/steps/**'",
+  "'scripts/ci/check-product-parity.js'", "'skills/tycon-pipeline/scripts/**'", "'skills/tycon-pipeline/steps/**'",
   // lo que lee la pestaña Cómo trabaja: los guiones de los controles, su lista y las guías
   "'integrations/**'", "'scripts/hooks/**'", "'scripts/setup/hooks-list.json'",
   // la marca con la que el lector del arnés reconoce un clon: la imagen dice que el arnés está en /app

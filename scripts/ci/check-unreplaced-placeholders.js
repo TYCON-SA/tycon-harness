@@ -24,25 +24,19 @@
 // CÓMO FALLA: fuerte. Una ruta que no existe, un directorio que no se puede leer → exit 2 con el
 // motivo. Nunca «no encontré nada» cuando en realidad no pudo mirar.
 //
-// SALIDA: 0 = limpio · 1 = hay marcadores vivos · 2 = no pude mirar (o llegó una opción con su nombre
-// viejo y el nuevo a la vez).
+// SALIDA: 0 = limpio · 1 = hay marcadores vivos · 2 = no pude mirar (o llegó una opción que no conoce).
 //
 // A mano:
 //   node scripts/ci/check-unreplaced-placeholders.js [--exclude <ruta>]... <dir-o-archivo>...
 //   node scripts/ci/check-unreplaced-placeholders.js            (el repo actual, desde su raíz)
 //
 // 🔴 NO correrlo sobre `new-product-templates/`: ahí los marcadores son el contenido. El control
-// saltea esa carpeta por nombre, y también cualquier ruta que el llamador excluya con --exclude
-// (el nombre viejo en castellano sigue andando hasta el retiro).
+// saltea esa carpeta por nombre, y también cualquier ruta que el llamador excluya con --exclude.
 
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { esRutaDelArnes } = require('../lib/harness-repo.js');
-// El traductor de las opciones viejas vive al lado.
-const { aliasLegacyOptions, LegacyOptionsError } = (() => {
-  try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
-})();
 
 const MARCADOR = /\{\{[A-Z][A-Z0-9_]*\}\}/g;
 
@@ -96,12 +90,7 @@ function recorrer(raiz, excluidas, acc) {
 }
 
 function main(argv0) {
-  let argv;
-  try { argv = aliasLegacyOptions(argv0, 'excluir:exclude', 'scripts/ci/check-unreplaced-placeholders.js'); }
-  catch (e) {
-    if (!(e instanceof LegacyOptionsError)) throw e;
-    morir(e.message);
-  }
+  const argv = argv0 || [];
   const excluidas = [];
   const objetivos = [];
   for (let i = 0; i < argv.length; i++) {
@@ -109,6 +98,9 @@ function main(argv0) {
       const v = argv[++i];
       if (!v) morir('--exclude sin ruta');
       excluidas.push(path.resolve(v));
+    } else if (String(argv[i]).startsWith('--')) {
+      // una opción que este guion no conoce no se toma por una ruta a revisar
+      morir(`opción desconocida: ${argv[i]}`);
     } else {
       objetivos.push(argv[i]);
     }
