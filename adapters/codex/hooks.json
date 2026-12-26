@@ -140,7 +140,7 @@
           },
           {
             "type": "command",
-            "command": "node ${TCG}/scripts/hooks/blocking-notice.js"
+            "command": "node ${TCG}/scripts/hooks/turn-meter.js"
           },
           {
             "type": "command",
@@ -149,10 +149,6 @@
           {
             "type": "command",
             "command": "node ${TCG}/scripts/hooks/rebuild-before-verify.js"
-          },
-          {
-            "type": "command",
-            "command": "node ${TCG}/scripts/hooks/response-style-notice.js"
           },
           {
             "type": "command",
@@ -288,11 +284,7 @@
           },
           {
             "type": "command",
-            "command": "node ${TCG}/scripts/hooks/blocking-meter.js"
-          },
-          {
-            "type": "command",
-            "command": "node ${TCG}/scripts/hooks/response-style-meter.js"
+            "command": "node ${TCG}/scripts/hooks/turn-meter.js"
           },
           {
             "type": "command",
@@ -301,10 +293,6 @@
           {
             "type": "command",
             "command": "node ${TCG}/scripts/hooks/unpushed-work-notice.js"
-          },
-          {
-            "type": "command",
-            "command": "node ${TCG}/scripts/hooks/large-read-meter.js"
           },
           {
             "type": "command",
@@ -426,13 +414,6 @@
       ]
     },
     {
-      "log": "UserPromptSubmit · large-read-notice.js (sin registrar en ninguna herramienta)",
-      "verdict": "UserPromptSubmit · large-read-notice.js — NO se registra en NINGUNA de las dos herramientas, a propósito (2026-09-20, decisión del dev). El script existe y está probado (12 casos en el banco, suite propia), pero su único efecto es empujar al agente a leer por rango, y eso se MIDIÓ como pérdida de hallazgos: el banco de 115 casos de revisores corrido dos veces —lectura normal contra «leé por rango, nunca el archivo entero»— dio 0 defectos no encontrados leyendo normal y 2 leyendo por rango, con 0 mejoras. El más claro: para ver que la cobertura de un archivo nuevo es baja hay que mirarlo ENTERO. Su compañero large-read-meter.js SÍ se registra (Stop): mide y anota, no empuja. Prender el aviso se decide en unas semanas con los datos de su propio --report. La paridad NO está rota: las dos herramientas lo dejan igualmente fuera.",
-      "scripts": [
-        "scripts/hooks/large-read-notice.js"
-      ]
-    },
-    {
       "log": "SessionStart · sweep.js y PostToolUse · touch-activity.js (integración de horas)",
       "verdict": "Los registra el despliegue desde el manifiesto de la integración elegida (integrations/<nombre>/integration.json, build/deploy-codex-hooks.js withIntegrationHooks): este fragmento no los trae escritos. Sin herramienta de horas elegida no se registran, a propósito.",
       "scripts": [
@@ -522,6 +503,17 @@
       "verdict": "DECLARADO (T-714, 2026-12-08): el gancho único de los avisos de arranque reemplaza, con la llave prendida, a los avisos que la lista de ganchos marca `\"dispatch\": \"startup\"` (salvo los `\"codex\": false`), y se registra en su lugar con `--tool codex`; apagada, el fragmento queda como está. Del lado de Claude Code lo registra el aplicador con la misma llave. Sus casos del banco corren con el gancho real; el fragmento no lo nombra porque lo escribe el despliegue, que es el que conoce la llave de la máquina.",
       "scripts": [
         "startup-notices.js"
+      ]
+    },
+    {
+      "log": "Stop y UserPromptSubmit · los cinco medidores de antes — no se registran en ninguna de las dos herramientas: los reemplaza turn-meter.js",
+      "verdict": "DECLARADO (T-2222, 2026-12-25): quedan una versión como archivo mínimo (lee la entrada y sale 0 sin decir nada), para que una sesión abierta antes de actualizar no vea un error por el archivo que ya no está. El aplicador y el despliegue de Codex sacan sus registros viejos (`superseded` de la lista de ganchos); sus casos del banco prueban que el archivo mínimo calla.",
+      "scripts": [
+        "blocking-meter.js",
+        "blocking-notice.js",
+        "large-read-meter.js",
+        "response-style-meter.js",
+        "response-style-notice.js"
       ]
     }
   ]

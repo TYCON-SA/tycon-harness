@@ -71,6 +71,30 @@ printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","co
 desplegar "$T/a" "$T/h5"
 grep -q "copia-vieja/scripts/hooks/retirado.js" "$T/h5/hooks.json" && mal "C-05 quedó un hook retirado apuntando a una copia temporal" || ok "C-05 un hook retirado que apunta a una copia temporal se limpia"
 
+# C-05b · el hooks.json de una máquina con la versión de antes: los nueve ganchos retirados (los seis medidores y los
+# tres avisos) salen, el medidor del turno entra en sus dos eventos y el gancho del dev se queda (T-2222).
+mkdir -p "$T/h5b"
+node -e '
+  const [tcg, out] = process.argv.slice(1);
+  const old = (n) => ({ type: "command", command: `node ${tcg}/scripts/hooks/${n}` });
+  const hooks = {
+    Stop: [{ hooks: ["response-style-meter.js", "blocking-meter.js", "large-read-meter.js"].map(old).concat({ type: "command", command: "node /home/dev/mi-gancho.js" }) }],
+    UserPromptSubmit: [{ hooks: ["response-style-notice.js", "blocking-notice.js", "large-read-notice.js"].map(old) }],
+    PostToolUse: [{ matcher: "Bash", hooks: ["failed-query-notice.js", "missing-path-notice.js", "push-phantom-ref-notice.js"].map(old) }],
+  };
+  require("fs").writeFileSync(out, JSON.stringify({ hooks }, null, 2));' "$T/a" "$T/h5b/hooks.json"
+desplegar "$T/a" "$T/h5b"
+QUEDAN5B="$(node -e '
+  const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks || {};
+  const of = (ev) => (h[ev] || []).flatMap((g) => (g.hooks || []).map((x) => x.command));
+  const all = Object.keys(h).flatMap(of);
+  const viejos = all.filter((c) => /(response-style|blocking|large-read)-(meter|notice)\.js|(failed-query|missing-path|push-phantom-ref)-notice\.js/.test(c));
+  const turno = ["Stop", "UserPromptSubmit"].map((ev) => of(ev).filter((c) => c.includes("turn-meter.js")).length).join(",");
+  const mio = of("Stop").includes("node /home/dev/mi-gancho.js");
+  console.log(`${viejos.length}|${turno}|${mio}`);' "$T/h5b/hooks.json" 2>&1)"
+[ "$QUEDAN5B" = "0|1,1|true" ] && ok "C-05b los nueve retirados salen, el medidor del turno entra en Stop y en UserPromptSubmit, y lo del dev se queda" \
+  || mal "C-05b después de desplegar: retirados que quedan|medidor del turno en Stop,UserPromptSubmit|el del dev = $QUEDAN5B (se esperaba 0|1,1|true)"
+
 # C-06 y C-07 · quien ESCRIBE rutas en la máquina usa las skills INSTALADAS.
 # La máquina del equipo con el repo unido: el clon del arnés ya trae skills/ y agents/ (es «unido») y además hay un
 # ~/.claude/agent-skills instalado aparte. Con «el propio clon primero» los comandos de ~/.codex/hooks.json pasarían a

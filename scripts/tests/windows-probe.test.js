@@ -398,7 +398,7 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
   // si un hook de éstos se retira del instalador, deja de esperarse (y de faltar); si se suma uno nuevo, falta también.
   const MISSING_AT_BASELINE = [
     'PostToolUse:tycon-pipeline/scripts/on-skill-invoke.js',
-    'PreToolUse:@tcg:pr-auto-complete-guard.js', 'PreToolUse:tycon-pipeline/scripts/on-bash-write-gate.js', 'Stop:@tcg:large-read-meter.js',
+    'PreToolUse:@tcg:pr-auto-complete-guard.js', 'PreToolUse:tycon-pipeline/scripts/on-bash-write-gate.js', 'Stop:@tcg:turn-meter.js',
     'SessionStart:@tcg:dependencies-notice.js', 'SessionStart:@tcg:lane-llm-notice.js',
     'UserPromptSubmit:@tcg:rebuild-before-verify.js', 'PostToolUse:@tcg:artifact-archive.js',
     'PreToolUse:@tcg:safety-guard-pre.sh', 'PreToolUse:@tcg:test-scope-guard-pre.sh', 'PreToolUse:@tcg:engram-pre-commit.sh',
@@ -421,8 +421,9 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
   // otro evento.
   assert.strictEqual(today.in_place, team.hooks.length - missing.length - today.misplaced.length);
   for (const m of today.misplaced) assert.strictEqual(m.found.event, m.expected.event, `${m.hook}: en su evento, con otro matcher`);
-  // el aviso de consulta vacía, que el arnés retiró: el de la foto sobra, y el instalador lo saca
-  assert.deepStrictEqual([today.duplicated.length, today.unexpected.length, today.dangling.length], [0, 1, 0]);
+  // el aviso de consulta vacía, que el arnés retiró, y los medidores de la foto que reemplaza turn-meter.js: sobran, y el
+  // instalador los saca
+  assert.deepStrictEqual([today.duplicated.length, today.unexpected.length, today.dangling.length], [0, 5, 0]);
   assert.match(JSON.stringify(today.unexpected), /failed-query-notice\.js/);
   assert.deepStrictEqual(today.startup_line, { count: 1, events: ['SessionStart'], is_async: [true] });
   assert.deepStrictEqual(today.runners, { node: 29 }, 'el de Windows sólo sabe escribir node');
