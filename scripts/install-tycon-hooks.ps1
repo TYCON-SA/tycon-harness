@@ -1003,10 +1003,22 @@ if (-not $Check -and (Get-Command node -ErrorAction SilentlyContinue)) {
         elseif ($utTests.Count -gt 0) {
             # la carpeta del estado ya la sabe este archivo ($StateDir, de la tanda de lectura); si no la supo, una temporal
             $qsState = if ($StateDir) { $StateDir } else { Join-Path ([IO.Path]::GetTempPath()) 'tycon-quick-suite' }
-            & node $QuickSuiteJs --state-dir $qsState --watch $utDir @utTests *> $null
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull (skills: $utSkills) — hooks/gates pueden tener una regresión."
-                Write-Host "   Diagnóstico: node --test $($utTests -join ' ')"
+            # su renglón «rojas: …» dice qué suite y qué prueba: va primero en el aviso, que la salud corta a 300 letras.
+            # EAP=Continue mientras corre (en Windows PowerShell 5.1 una línea por stderr sería NativeCommandError)
+            $eapQs = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            try { $qsOut = @(& node $QuickSuiteJs --state-dir $qsState --watch $utDir @utTests 2>&1 | ForEach-Object { "$_" }); $qsRc = $LASTEXITCODE }
+            catch { $qsOut = @("$($_.Exception.Message)"); $qsRc = -1 }
+            finally { $ErrorActionPreference = $eapQs }
+            if ($qsRc -ne 0) {
+                # se busca en la salida ya juntada entera: ningún proceso que escribe muere a mitad (el .sh lee de un <<<
+                # por lo mismo: con pipefail, un tubo podía perder el renglón)
+                $qsRojas = $qsOut | Where-Object { $_ -like 'rojas: *' } | Select-Object -First 1
+                # sin ese renglón (se cayó o la cortaron), el último que dijo: el motivo, en vez de un «FALLÓ» sin causa
+                if (-not $qsRojas) { $qsRojas = $qsOut | Where-Object { "$_".Trim() } | Select-Object -Last 1 }
+                $qsRojasTxt = if ($qsRojas) { " — $(if ($qsRojas.Length -gt 400) { $qsRojas.Substring(0, 400) } else { $qsRojas })" } else { '' }
+                Write-Host "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull$qsRojasTxt (skills: $utSkills) — hooks/gates pueden tener una regresión."
+                # la misma corrida (la casa vacía y el mismo Node): un `node --test` suelto con la casa de verdad puede pasar
+                Write-Host "   Diagnóstico: & `"$($script:NodeProgram)`" `"$QuickSuiteJs`" --state-dir `"$qsState`" --watch `"$utDir`" $($utTests -join ' ') (el detalle, en $(Join-Path $qsState 'quick-suite.log'))"
             }
         }
     }
