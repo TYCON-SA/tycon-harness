@@ -4099,8 +4099,66 @@ test('Windows_LeerLosProcesos_CargaSusDosModulosPorSuRutaYNoLosBusca', () => {
     assert.ok(query.includes(`'${PS_MODULES}\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1'`), 'el de Select-Object y ConvertTo-Json');
     assert.ok(query.includes(`'${PS_MODULES}\\CimCmdlets\\CimCmdlets.psd1'`), 'el de Get-CimInstance');
     assert.ok(query.indexOf('Import-Module') < query.indexOf('Get-CimInstance'), 'los módulos se cargan antes de la consulta');
-    assert.strictEqual(o.timeout, 15000, 'el tope no cambia');
+    assert.strictEqual(o.timeout, 7000, 'el primer intento, dentro del tope de 15 s');
   }
+});
+
+// la lectura con su segundo intento: `respuestas` son las salidas de cada consulta, en orden; devuelve lo leído, los
+// topes con que se lanzó cada una y los renglones que dejó en gates.log
+function leerConIntentos(respuestas, { timeout } = {}) {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-intentos-'));
+  const estado = require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(casa);
+  fs.mkdirSync(estado, { recursive: true });
+  const topes = [];
+  const spy = (cmd, args, o) => { topes.push(o.timeout); return respuestas[topes.length - 1]; };
+  const leido = ow.leerArbolWindows({ spawnSync: spy, casa, ...(timeout ? { timeout } : {}) });
+  const log = path.join(estado, 'gates.log');
+  const renglones = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+  return { leido, topes, renglones };
+}
+const COLGADA = { error: Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null, stdout: '' };
+const UNA_LISTA = { status: 0, stdout: '[{"pid":500,"ppid":4,"inicio":"","comando":"node"}]' };
+
+test('Windows_PrimerIntentoColgado_ElSegundoLeeDentroDelMismoTopeYQuedaAnotado', () => {
+  const { leido, topes, renglones } = leerConIntentos([COLGADA, UNA_LISTA]);
+  assert.deepStrictEqual(leido.map((p) => p.pid), [500], 'lo que leyó el segundo intento, entero');
+  assert.strictEqual(topes.length, 2);
+  assert.strictEqual(topes[0], 7000);
+  assert.ok(topes[1] > 0 && topes[0] + topes[1] <= 15000, `los dos intentos caben en los 15 s: ${topes}`);
+  assert.strictEqual(renglones.length, 1);
+  assert.strictEqual(renglones[0].name, 'windows-process-read');
+  assert.strictEqual(renglones[0].status, 'second-try-read');
+  assert.ok(Number.isInteger(renglones[0].firstMs) && Number.isInteger(renglones[0].secondMs), 'con el tiempo de cada intento');
+  assert.match(renglones[0].stage, /procesos de Windows/);
+});
+
+test('Windows_LosDosIntentosColgados_NoSeLeeYQuedaAnotado', () => {
+  const { leido, topes, renglones } = leerConIntentos([COLGADA, COLGADA]);
+  assert.strictEqual(leido, null, 'sin lectura, nada se da por comprobado');
+  assert.strictEqual(topes.length, 2, 'no hay tercer intento');
+  assert.strictEqual(renglones.length, 1);
+  assert.strictEqual(renglones[0].status, 'second-try-failed');
+});
+
+test('Windows_UnaLecturaQueFallaSinColgarse_NoTieneSegundoIntento', () => {
+  // la cadena que no termina (exit 3) o un módulo que no carga no se arreglan repitiendo
+  const { leido, topes, renglones } = leerConIntentos([{ status: 3, stdout: '' }, UNA_LISTA]);
+  assert.strictEqual(leido, null);
+  assert.deepStrictEqual(topes, [7000]);
+  assert.deepStrictEqual(renglones, []);
+});
+
+test('Windows_LecturaNormal_UnSoloIntentoYNadaAnotado', () => {
+  const { leido, topes, renglones } = leerConIntentos([UNA_LISTA]);
+  assert.deepStrictEqual(leido.map((p) => p.pid), [500]);
+  assert.deepStrictEqual(topes, [7000]);
+  assert.deepStrictEqual(renglones, []);
+});
+
+test('Windows_TopeMasChicoQueElPrimerIntento_UnSoloIntentoConEseTope', () => {
+  const { leido, topes } = leerConIntentos([COLGADA, UNA_LISTA], { timeout: 5000 });
+  assert.strictEqual(leido, null);
+  assert.deepStrictEqual(topes, [5000], 'el tope que pidió quien llama no se estira');
 });
 
 test('Windows_UnModuloQueNoCarga_NoLeeLosProcesosYElClickNoSeAnota', () => {

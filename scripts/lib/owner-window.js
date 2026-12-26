@@ -171,6 +171,16 @@ const FIXED_MODULES = "$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPrefer
   + `'${WINDOWS_POWERSHELL_DIR}\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1',`
   + `'${WINDOWS_POWERSHELL_DIR}\\Modules\\CimCmdlets\\CimCmdlets.psd1'; `;
 
+// Una lectura de procesos de Windows que se cuelga no es una lenta. En la CI de Windows (26/12) lo normal no pasó de
+// 4,4 s, ni con 16 lecturas a la vez ni en frío con la CPU llena, pero en una noche entera una sola esperó hasta el
+// tope y el click no se pudo comprobar. Por eso el tope se parte en dos intentos: el primero se corta a los 7 s y el
+// segundo, una consulta nueva, usa lo que queda del mismo tope. La espera más larga no cambia, el resultado sale entero
+// de una sola consulta, y si los dos fallan la lectura no se pudo hacer. Cortar el primero corta sólo el PowerShell que
+// se lanzó (spawnSync tiene su proceso). Cada segundo intento queda en gates.log (`windows-process-read`) con su tiempo.
+// Sin al menos `SEGUNDO_INTENTO_MIN_MS` de tope, no hay segundo intento.
+const PRIMER_INTENTO_MS = 7000;
+const SEGUNDO_INTENTO_MIN_MS = 1000;
+
 /**
  * Los procesos de Windows como los da `leerArbol`, o null si no se pueden leer. PowerShell sale de su ruta fija, sin
  * `PSModulePath` (un PowerShell 7 lo deja apuntando a sus módulos, y decide de dónde se carga la consulta) ni las variables
@@ -179,16 +189,34 @@ const FIXED_MODULES = "$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPrefer
  *
  * Es otra lectura que `leerArbol` porque en Windows la cadena termina en padres que ya murieron, y la emergencia exige
  * que llegue hasta el sistema: con esta lectura nunca llegaría.
+ *
+ * El tope (`timeout`) se parte en dos intentos (`PRIMER_INTENTO_MS`): ver ahí por qué. `casa` es la de gates.log, para
+ * las pruebas.
  */
-function leerArbolWindows({ spawnSync = require('child_process').spawnSync, consulta = CONSULTA_WINDOWS, etapa = 'leyendo la lista de procesos de Windows (con PowerShell)', timeout = 15000 } = {}) {
+function leerArbolWindows({ spawnSync = require('child_process').spawnSync, consulta = CONSULTA_WINDOWS, etapa = 'leyendo la lista de procesos de Windows (con PowerShell)', timeout = 15000, casa } = {}) {
   require('./owner-approvals.js').anotarEtapa(etapa);
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
-  let r;
-  try {
-    r = spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta],
-      { encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024, env });
-  } catch (_) { return null; }
+  const lanzar = (ms) => {
+    try {
+      return spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta],
+        { encoding: 'utf8', windowsHide: true, timeout: ms, maxBuffer: 64 * 1024 * 1024, env });
+    } catch (_) { return null; }
+  };
+  // mide el reloj: el tope es tiempo de pared, el que espera la persona
+  const t0 = Date.now();
+  const primero = Math.min(PRIMER_INTENTO_MS, timeout);
+  let r = lanzar(primero);
+  // un intento cortado gastó al menos su tope, aunque el reloj diga menos
+  const queda = timeout - Math.max(Date.now() - t0, primero);
+  if (r && r.error && r.error.code === 'ETIMEDOUT' && primero < timeout && queda >= SEGUNDO_INTENTO_MIN_MS) {
+    const t1 = Date.now();
+    r = lanzar(queda);
+    const leyo = Boolean(r && !r.error && r.status === 0 && r.stdout);
+    try {
+      fs.appendFileSync(path.join(stateDir(casa), 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'windows-process-read', status: leyo ? 'second-try-read' : 'second-try-failed', stage: una(etapa, 120), firstMs: t1 - t0, secondMs: Date.now() - t1 })}\n`);
+    } catch (_) { /* sin registro, la lectura vale igual: anotar es para verlo después */ }
+  }
   if (!r || r.error || r.status !== 0 || !r.stdout) return null;
   let lista;
   try { lista = JSON.parse(String(r.stdout).replace(/^\uFEFF/, '')); } catch (_) { return null; }
