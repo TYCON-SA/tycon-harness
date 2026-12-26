@@ -5,17 +5,13 @@
  *
  * Una guía que se mueve deja un reemplazo de dos líneas en su ruta vieja, y su contenido no cambia en el commit que la
  * mueve. Lo que se puede romper sin que nadie lo vea:
- *   - T4: un reemplazo que apunta a una guía que no existe, o que no es el que genera `--write-shims` (quien abre la
- *     ruta vieja lee «movida a…» y no encuentra nada);
  *   - T17: una guía que se reescribió en el mismo commit que la movió (git deja de seguir su historial);
  *   - T1: un enlace relativo de una guía, del índice o de una portada que no lleva a ningún archivo;
  *   - T2: una ruta `guides/…` nombrada que lleva a una guía que no existe (mide sólo con el privado en el árbol: las
  *     guías públicas nombran guías que viven ahí).
  *
  * Las rutas salen del mapa (`scripts/lib/renames.json`, las entradas de guías de esta mudanza), nunca escritas acá. La
- * copia pública no lleva el mapa: ahí la prueba dice NO MEDIDO, como `guides-moved.test.js`. Los reemplazos viven en el
- * privado (el arnés instalado trae el mapa con la capa del equipo, pero no los reemplazos), así que T4 mide sólo donde
- * está el privado: el árbol armado. T17 necesita además el historial de git de la guía: se corre en la copia pública
+ * copia pública no lleva el mapa: ahí la prueba dice NO MEDIDO. T17 necesita además el historial de git de la guía: se corre en la copia pública
  * pasándole el mapa del privado con TYCON_LEGACY_NAMES_MAP.
  *
  * Los commits del laboratorio llevan GIT_AUTHOR_DATE y GIT_COMMITTER_DATE fijos y el mantenimiento automático de git
@@ -34,13 +30,8 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const MAP = process.env.TYCON_LEGACY_NAMES_MAP || path.join(ROOT, 'scripts', 'lib', 'renames.json');
 const NOT_MEASURED = !fs.existsSync(MAP) && 'NO MEDIDO — copia pública sin el mapa (TYCON_LEGACY_NAMES_MAP lo pasa)';
-/** Sin el privado en el árbol no hay reemplazos que medir; lo marca `.tycon/internal-forms.json`, que sólo vive ahí. */
-function shimsElsewhere(root) {
-  return !fs.existsSync(path.join(root, '.tycon', 'internal-forms.json'))
-    && 'NO MEDIDO — los reemplazos de las guías viven en el privado: corre sobre el árbol armado';
-}
-const SHIMS_ELSEWHERE = !NOT_MEASURED && shimsElsewhere(ROOT);
-const L = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
+/** ¿Es el aviso de dos renglones que queda en la ruta vieja de una guía mudada? Viven en el repo de quien mantiene. */
+const isMovedNotice = (text) => text.trim().split('\n').length <= 2 && /<!--\s*tycon-legacy-shim:/.test(text);
 
 /** Las guías movidas a su nombre en inglés: entradas de archivo de `guides/` con su batch. Con el mapa y sin ninguna, falla. */
 function movedGuides() {
@@ -50,37 +41,6 @@ function movedGuides() {
   return all;
 }
 
-/** Los reemplazos que hay en `guides/` (en cualquier subcarpeta), como rutas relativas a la raíz. */
-function shimsInGuides(dir = path.join(ROOT, 'guides')) {
-  const out = [];
-  for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
-    const abs = path.join(dir, d.name);
-    if (d.isDirectory()) out.push(...shimsInGuides(abs));
-    else if (d.name.endsWith('.md') && L.isShim(fs.readFileSync(abs, 'utf8'))) out.push(path.relative(ROOT, abs).split(path.sep).join('/'));
-  }
-  return out;
-}
-
-test('T4 Reemplazos_ApuntanALaNueva @story-8.45 @ac-5 — cada ruta vieja es el reemplazo generado y lleva a la guía nueva', { skip: NOT_MEASURED || SHIMS_ELSEWHERE }, () => {
-  for (const e of movedGuides()) {
-    const oldAbs = path.join(ROOT, e.old);
-    const newAbs = path.join(ROOT, e.new);
-    assert.ok(fs.existsSync(newAbs), `${e.new}: la guía nueva existe`);
-    assert.ok(!L.isShim(fs.readFileSync(newAbs, 'utf8')), `${e.new}: es la guía, no un reemplazo`);
-    assert.ok(fs.existsSync(oldAbs), `${e.old}: la ruta vieja deja su reemplazo`);
-    const text = fs.readFileSync(oldAbs, 'utf8');
-    assert.ok(L.isGeneratedShim(e.old, text), `${e.old}: es el reemplazo que escribe --write-shims, no uno a mano`);
-    assert.strictEqual(text.replace(/\n$/, '').split('\n').length, 2, `${e.old}: dos líneas`);
-    assert.strictEqual(L.shimTarget(oldAbs), newAbs, `${e.old}: la marca lleva a ${e.new}`);
-    const link = /\]\(([^)]+)\)/.exec(text);
-    assert.ok(link, `${e.old}: trae un enlace`);
-    assert.strictEqual(path.resolve(path.dirname(oldAbs), link[1]), newAbs, `${e.old}: el enlace relativo resuelve a ${e.new}`);
-  }
-  // y al revés: cada reemplazo de una guía tiene su entrada en el mapa (si se pierde una, su reemplazo queda huérfano)
-  const enMapa = new Set(JSON.parse(fs.readFileSync(MAP, 'utf8')).entries.filter((e) => e && e.kind === 'file').map((e) => e.old));
-  const huerfanos = shimsInGuides().filter((rel) => !enMapa.has(rel));
-  assert.deepStrictEqual(huerfanos, [], 'reemplazos de guías sin su entrada en el mapa');
-});
 
 function git(root, args) {
   const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
@@ -237,16 +197,6 @@ test('T8, T9 y T15 laboratorio — una ruta vieja escrita entera o enlazada se e
   fs.rmSync(lab, { recursive: true, force: true });
 });
 
-test('T4 laboratorio — sin el privado en el árbol (el arnés instalado trae el mapa pero no los reemplazos) no se mide', () => {
-  const lab = fs.mkdtempSync(path.join(require('os').tmpdir(), 'guide-links-t4-'));
-  fs.mkdirSync(path.join(lab, 'scripts', 'lib'), { recursive: true });
-  fs.writeFileSync(path.join(lab, 'scripts', 'lib', 'renames.json'), '{"entries":[]}');
-  assert.match(String(shimsElsewhere(lab)), /NO MEDIDO/, 'con el mapa y sin el privado: no medido');
-  fs.mkdirSync(path.join(lab, '.tycon'));
-  fs.writeFileSync(path.join(lab, '.tycon', 'internal-forms.json'), '{}');
-  assert.strictEqual(shimsElsewhere(lab), false, 'con el privado: mide');
-  fs.rmSync(lab, { recursive: true, force: true });
-});
 
 // ── T1 y T2: ningún enlace ni mención de una guía apunta a nada ───────────────────────────────────────────────────────
 // Se miran las guías (`guides/`, `getting-started/`), el índice y las portadas. Un bloque de código no cuenta: ahí van
@@ -367,7 +317,7 @@ test('T20 NombresDeGuias_EnIngles @story-8.45 @ac-2 @ac-4 — ninguna guía del 
   assert.ok(guias.length > 20, `el árbol trae ${guias.length} guías: se esperaban más de 20`);
   const castellanas = guias.filter((rel) => {
     if (sn.kindOf(rel, '# x\n') !== 'guide') return false;
-    if (L.isShim(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) return false;
+    if (isMovedNotice(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) return false;
     const nombre = sn.pathNames(rel).pop();
     return !FALSOS_CASTELLANOS.includes(nombre) && d.isSpanish(nombre).spanish;
   });

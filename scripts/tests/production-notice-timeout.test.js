@@ -145,11 +145,11 @@ test('T2 AlCortar_NoQuedaNadaVivo — ni el chequeo ni lo que el chequeo lanzó'
 });
 
 // 🔴 Falla con (revisión de Fable): el aviso cargaba sus bibliotecas y leía el disco ANTES de armar el reloj, así que
-// un cuelgue ahí seguía siendo de 60 s. La biblioteca de los nombres viejos es una tubería: cargarla no vuelve.
+// un cuelgue ahí seguía siendo de 60 s. La biblioteca que dice dónde está el estado es una tubería: cargarla no vuelve.
 test('T3 LoQueElAvisoCargaAntes_TambienQuedaBajoElTope — una biblioteca que no carga no cuelga el arranque', { skip: SIN_FIFO && 'sin tuberías con nombre' }, () => {
   const lab = armar(null);
   try {
-    const aviso = juguete(lab, { mode: 'broken' }, [path.join('scripts', 'lib', 'legacy-names.js')]);
+    const aviso = juguete(lab, { mode: 'broken' }, [path.join('scripts', 'setup', 'harness', 'tycon-home.js')]);
     const r = correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '1500' }, [], aviso);
     assert.notStrictEqual(r.signal, 'SIGTERM', `el aviso se quedó colgado hasta el tope de la prueba (${r.ms} ms)`);
     assert.strictEqual(r.status, 0, r.stderr);

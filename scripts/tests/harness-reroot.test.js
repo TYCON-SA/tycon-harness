@@ -207,15 +207,8 @@ test('T20 Reroot_HooksRewritten_PermissionsAdded_RealPathTwinDropped_Dedupe_Laun
 });
 
 // ── T21 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('T21 Reroot_WithoutRenamesMap_OnlyExistingOption', () => {
-  const C = clone('sin-mapa');
-  const a = home('con-mapa'); const ma = machine(LAB, a, C, { plists: false });
-  const b = home('sin-mapa'); const mb = machine(LAB, b, C, { plists: false });
-  const withMap = reroot(a, ['--reroot', ma.legacy, ma.place, '--check']);
-  const noMap = reroot(b, ['--reroot', mb.legacy, mb.place, '--check'], { TYCON_LEGACY_NAMES_MAP: path.join(LAB, 'no-hay-mapa.json') });
-  assert.strictEqual(noMap.rc, 0, noMap.err);
-  assert.ok(withMap.n > 0, withMap.out);
-  assert.strictEqual(noMap.n, withMap.n, `sin el mapa: ${noMap.n}, con el mapa: ${withMap.n}`);
+test('T21 Reroot_OnlyExistingOption', () => {
+  const C = clone('solo-lo-que-existe');
   // --only-existing: una ruta que no existe bajo <a> no se toca; la que existe sí
   const h = home('only-existing'); const m = machine(LAB, h, C, { plists: false });
   const s = readJson(m.files.settings);

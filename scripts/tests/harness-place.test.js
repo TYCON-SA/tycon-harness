@@ -297,13 +297,6 @@ test('T13 Recognizers_BothNamesAsSegments_LegacyOnlyDeclared', () => {
   // remove.js: las raíces de los hooks incluyen los dos nombres
   const roots = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'remove.js')).hookRoots(home, path.join(home, 'clon'));
   for (const n of [PLACE.PLACE_NAME, PLACE.LEGACY_PLACE_NAME]) assert.ok(roots.some((r) => r.endsWith(`/.claude/${n}`)), `remove.js hookRoots: falta ${n}`);
-  // legacy-names.js: las formas de la raíz suman los dos enlaces si apuntan a ella
-  const ln = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
-  const clone = path.join(home, 'clon'); fs.mkdirSync(path.join(home, '.claude'), { recursive: true }); fs.mkdirSync(clone);
-  fs.symlinkSync(clone, PLACE.placePath(home), process.platform === 'win32' ? 'junction' : 'dir');
-  fs.symlinkSync(PLACE.placePath(home), PLACE.legacyPlacePath(home), process.platform === 'win32' ? 'junction' : 'dir');
-  const forms = ln.repoForms(clone, 'arnes', home);
-  assert.ok(forms.includes(`~/.claude/${PLACE.PLACE_NAME}`) && forms.includes(`~/.claude/${PLACE.LEGACY_PLACE_NAME}`), `legacy-names repoForms: ${forms.join(' · ')}`);
   // internal-history.js: las formas de escribir una ruta del arnés instalado (cualquiera de los dos nombres del lugar, la variable del arnés o la carpeta de las skills) se leen como ruta desde la raíz del repo
   const src = read('scripts/publishing/internal-history.js');
   assert.match(src, /function installPrefixes\(\)/);

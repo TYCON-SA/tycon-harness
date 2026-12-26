@@ -39,9 +39,8 @@
 #        aplicador; sin commit nuevo, same; sin acceso, failed sin tocar nada; con la política fijada por el perfil,
 #        TYCON_UPDATE=0 no la apaga (como en update); candado tomado, 3.
 #
-#   T33 · la capa con el mapa de renombres real sobre una versión que no lo trae: install sale 0 y la
-#        máquina traduce una variable vieja, un subcomando viejo y un archivo de estado viejo igual que el árbol interno; el
-#        commit que saca el mapa (su retiro) lo borra en el refresco y deja de traducirlos.
+#   T33 · la capa con un mapa de renombres sobre una versión que no lo trae: install sale 0 y la máquina lo apila tal
+#        cual; el commit que saca el mapa (su retiro) lo borra en el refresco.
 #
 # Laboratorio: scripts/tests/lib/harness-lab.sh (harness_lab_team_repo / harness_lab_team_server). Nunca ~/.claude ni el
 # checkout real. 🔴 Sin pipes sobre el comando medido. El perfil del laboratorio (TYCON_PROFILE) se VACÍA: la variable le
@@ -912,64 +911,23 @@ if corre T12; then
 fi
 
 # ───────────────────────────────────────────── T33 ───────────────────────────────────────────────────
-# El mapa de renombres en la capa: la versión de juguete NO lo trae (como la copia pública) y la capa trae el mapa
-# REAL. La máquina instalada trata una variable vieja, un subcomando viejo y un archivo de estado viejo igual que el árbol
-# interno; el día del retiro (un commit que lo saca del repo del equipo) el refresco lo borra y deja de traducirlos.
+# El mapa de renombres en la capa: la versión de juguete NO lo trae y la capa sí. La máquina instalada lo apila tal cual;
+# el día que el equipo lo saca de su repo, el refresco lo borra de la máquina.
 #
-# 🔴 En la copia pública el mapa real NO viaja (lo trae la capa: es lo que mide esta prueba). Ahí la prueba declara lo que
-# necesita: un mapa de juguete con los mismos tres tipos, y como referencia un árbol con el lector de la copia y ese mapa al
-# lado (lo que en el interno es el propio repo). Sin esto, daría rojo sobre la copia, pidiendo un archivo que no existe.
-MAPA_T33="$RAIZ/scripts/lib/renames.json"
-mapa_old() { # mapa_old <kind> <new> [<where>] — el nombre viejo, leído del mapa de la prueba (ninguno escrito a mano acá)
-  python3 - "$MAPA_T33" "$1" "$2" "${3:-}" <<'PY'
-import json,sys
-f,k,n,w=sys.argv[1:5]
-for e in json.load(open(f, encoding='utf-8'))['entries']:
-    if e.get('kind')==k and e.get('new')==n and (not w or e.get('where')==w):
-        print(e['old']); break
-PY
-}
-sondas() { # sondas <árbol> — tres líneas: la variable vieja leída, el subcomando viejo igual al nuevo (sí/no), el estado leído
-  # sin TF_BUILD: en Azure el lector agrega un aviso por cada nombre viejo usado (lo que se mide acá es la traducción, no
-  # el aviso)
-  local t="$1" a b
-  env -u TF_BUILD -u TYCON_TODAY "$OLD_VAR=2026-01-02" HOME="$LAB_HOME" node -e 'const L = require(process.argv[1] + "/scripts/lib/legacy-names.js"); process.stdout.write(String(L.readEnv("TYCON_TODAY")) + "\n")' "$t" 2>&1
-  a="$(env -u TF_BUILD HOME="$LAB_HOME" node "$t/scripts/lib/tycon-config.js" "$OLD_SUB" 2>&1; echo "rc=$?")"
-  b="$(env -u TF_BUILD HOME="$LAB_HOME" node "$t/scripts/lib/tycon-config.js" validate 2>&1; echo "rc=$?")"
-  [ "$a" = "$b" ] && echo "subcomando viejo: igual al nuevo" || echo "subcomando viejo: distinto"
-  env -u TF_BUILD HOME="$LAB_HOME" node -e 'const L = require(process.argv[1] + "/scripts/lib/legacy-names.js"); process.stdout.write(L.resolveFile(process.argv[2]) + "\n")' "$t" "$NEW_STATE" 2>&1
-}
+# El mapa es de juguete: una entrada por cada tipo que la máquina revisa contra la versión instalada.
 if corre T33; then
-  echo "T33 · el mapa de renombres en la capa: la máquina instalada traduce los nombres viejos como el interno"
-  NEW_STATE='~/.claude/.tycon-pipeline/findings-seal.json'
-  REF_T33="$RAIZ"
-  if [ ! -f "$MAPA_T33" ]; then
-    # la copia pública: el mapa de juguete y el árbol de referencia (el lector de ESTE árbol con el mapa al lado)
-    echo "  (la copia pública no trae el mapa real: T33 corre con un mapa de juguete y su árbol de referencia)"
-    MAPA_T33="$BASE/t33-renames.json"
-    printf '%s\n' '{ "retire_after": "2026-11-17", "entries": [' \
-      '  { "kind": "env", "old": "TYCON_LAB_PREVIOUS_TODAY", "new": "TYCON_TODAY", "batch": "LAB" },' \
-      '  { "kind": "subcommand", "old": "lab-previous-validate", "new": "validate", "where": "scripts/lib/tycon-config.js", "batch": "LAB" },' \
-      '  { "kind": "state-file", "old": "~/.claude/.tycon-pipeline/lab-previous-seal.json", "new": "~/.claude/.tycon-pipeline/findings-seal.json", "batch": "LAB" }' \
-      '] }' > "$MAPA_T33"
-    REF_T33="$BASE/t33-ref"
-    mkdir -p "$REF_T33/scripts/setup"
-    cp -R "$RAIZ/scripts/lib" "$REF_T33/scripts/lib" && cp -R "$RAIZ/scripts/setup/harness" "$REF_T33/scripts/setup/harness" && cp "$MAPA_T33" "$REF_T33/scripts/lib/renames.json" \
-      || mal "no pude armar el árbol de referencia de T33 en ${REF_T33}"
-  fi
-  OLD_VAR="$(mapa_old env TYCON_TODAY)"; OLD_SUB="$(mapa_old subcommand validate scripts/lib/tycon-config.js)"
-  OLD_STATE="$(mapa_old state-file "$NEW_STATE")"
-  [ -n "$OLD_VAR" ] && [ -n "$OLD_SUB" ] && [ -n "$OLD_STATE" ] && ok "los tres nombres viejos salen del mapa" || mal "el mapa no trae los tres: «${OLD_VAR}» «${OLD_SUB}» «${OLD_STATE}»"
+  echo "T33 · el mapa de renombres en la capa: se apila tal cual y el refresco lo borra cuando sale"
+  MAPA_T33="$BASE/t33-renames.json"
+  printf '%s\n' '{ "retire_after": "2026-11-17", "entries": [' \
+    '  { "kind": "env", "old": "TYCON_LAB_PREVIOUS_TODAY", "new": "TYCON_TODAY", "batch": "LAB" },' \
+    '  { "kind": "subcommand", "old": "lab-previous-validate", "new": "validate", "where": "scripts/lib/tycon-config.js", "batch": "LAB" },' \
+    '  { "kind": "state-file", "old": "~/.claude/.tycon-pipeline/lab-previous-seal.json", "new": "~/.claude/.tycon-pipeline/findings-seal.json", "batch": "LAB" }' \
+    '] }' > "$MAPA_T33"
   harness_lab_create "$BASE/lab33"
   export TYCON_PROFILE= TYCON_STARTUP_DETACH=0
   harness_lab_release_server
   # la versión, como la copia pública: sin el mapa
   rm -f "$LAB_AUTHOR_TREE/scripts/lib/renames.json"
-  # el aplicador de juguete vive en la ruta del real y el mapa nombra una opción del real (`link`): la máquina exige que el
-  # nombre nuevo esté en el texto de ese guion de la versión, así que el de juguete lo nombra, como el real
-  for f in scripts/install-tycon-hooks.sh scripts/install-tycon-hooks.ps1; do
-    [ -f "$LAB_AUTHOR_TREE/$f" ] && printf '\n# (laboratorio, T33) el aplicador real acepta --link: el mapa de renombres lo nombra\n' >> "$LAB_AUTHOR_TREE/$f"
-  done
   harness_lab_git "$LAB_AUTHOR_TREE" add -A >/dev/null
   harness_lab_git "$LAB_AUTHOR_TREE" commit -q -m "la versión sin el mapa, como la copia" >/dev/null
   harness_lab_git "$LAB_AUTHOR_TREE" push -q origin main >/dev/null 2>&1
@@ -984,27 +942,12 @@ if corre T33; then
   [ "$INSTALL_RC" = 0 ] && ok "install --team con el mapa en la capa sale 0" || mal "install: rc $INSTALL_RC: $INSTALL_OUT"
   cmp -s "$(NEW)/scripts/lib/renames.json" "$MAPA_T33" && ok "el mapa apilado es el de la capa, byte a byte" || mal "el mapa no quedó en $(NEW)/scripts/lib/renames.json"
   [ "$(j "$(NEW)/.tycon-team.json" "len(d['files'])")" = 3 ] && ok "la capa: perfil, llave y mapa" || mal "manifiesto de la capa: $(cat "$(NEW)/.tycon-team.json" 2>/dev/null)"
-  # el archivo de estado viejo, sin el nuevo
-  mkdir -p "$LAB_HOME/.claude/.tycon-pipeline"
-  printf '{ "lab": true }\n' > "$LAB_HOME/${OLD_STATE#\~/}"; rm -f "$LAB_HOME/${NEW_STATE#\~/}"
-  INTERNO="$(sondas "$REF_T33")"; MAQUINA="$(sondas "$(NEW)")"
-  case "$(said "$INTERNO")" in "2026-01-02"*"igual al nuevo"*"$(said_path "$LAB_HOME")/${OLD_STATE#\~/}") ok "el interno traduce los tres (la referencia)" ;; *) mal "la referencia del interno no es la esperada: $INTERNO" ;; esac
-  [ "$MAQUINA" = "$INTERNO" ] && ok "la máquina con el mapa en la capa se comporta como el interno" || mal "la máquina difiere del interno:
-$MAQUINA
---- interno:
-$INTERNO"
-  # el día del retiro: un commit que saca el mapa del repo del equipo; el refresco lo borra y los nombres viejos dejan de andar
+  # el día del retiro: un commit que saca el mapa del repo del equipo; el refresco lo borra
   rm -f "$LAB_AUTHOR_TEAM/scripts/lib/renames.json"
   harness_lab_team_publish "el retiro del mapa"
   ventana none
   OUT="$(harness_release startup 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ ! -e "$(NEW)/scripts/lib/renames.json" ] && ok "(retiro) el refresco borra el mapa de la máquina" || mal "(retiro) rc $RC, el mapa sigue: $OUT"
-  SIN="$(sondas "$(NEW)")"
-  # el control tiene que fallar por lo que mide, no por un error de la sonda: la variable vieja
-  # no se lee (undefined), el estado se busca en su nombre nuevo, y ninguna traza de Node en la salida
-  case "$(said "$SIN")" in "undefined"*"subcomando viejo: distinto"*"$(said_path "$LAB_HOME")/${NEW_STATE#\~/}") ok "(control) sin el mapa la máquina ya no traduce los nombres viejos" ;; *) mal "(control) sin el mapa no da lo esperado: $SIN" ;; esac
-  case "$SIN" in *"at Module."*|*"node:internal"*|*"Error: Cannot find module"*) mal "(control) la sonda tiró: $SIN" ;; *) ok "(control) …sin trazas de error en las sondas" ;; esac
-  case "$SIN" in *"subcomando viejo: distinto"*) ok "(control) …el subcomando viejo deja de andar" ;; *) mal "(control) el subcomando viejo sigue: $SIN" ;; esac
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

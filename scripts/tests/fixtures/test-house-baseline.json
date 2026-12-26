@@ -173,7 +173,6 @@
     "scripts/tests/lane-per-commit.test.sh",
     "scripts/tests/large-read-meter.test.sh",
     "scripts/tests/legacy-names-production.test.sh",
-    "scripts/tests/legacy-names.test.js",
     "scripts/tests/legacy-retire.test.js",
     "scripts/tests/lib/harness-lab.sh",
     "scripts/tests/lib/hook-failure-lab.js",

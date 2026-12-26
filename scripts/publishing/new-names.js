@@ -171,23 +171,7 @@ function otherRepo(source) {
   return { dir: realOr(dir), head: r.stdout.trim() };
 }
 
-// ── el repo unido: una fuente física, dos lógicas partidas por ruta ───────────────────────────────────
-// Desde que el arnés y agent-skills son UN repo, su pre-commit corre este freno dos veces sobre la misma raíz, una por
-// fuente. Cada corrida mira lo de SU fuente lógica y arma «el otro repo» con la otra mitad del mismo árbol: no lee
-// ningún otro clon y no hay «other-repo-missing». Las rutas de agent-skills son las de siempre, porque entró con cada
-// archivo en su lugar. Sin esto, la corrida de agent-skills vería cada carpeta del arnés como «sin clasificar» y la del
-// arnés lo mismo con `skills/`: ningún commit que agregara un archivo se podría crear.
-const SKILLS_FOLDERS = /^(?:agents|skills|packs)\//;
-const SKILLS_FILES = new Set(['.tycon/post-commit-ignore', '.githooks/pre-commit-skills']);
-/** La fuente lógica de una ruta del repo unido. */
-const sourceOfPath = (ruta) => (SKILLS_FOLDERS.test(ruta) || SKILLS_FILES.has(ruta) ? 'agent-skills' : 'arnes');
-/** El árbol de un commit (o el índice) del repo unido, partido en sus dos fuentes lógicas. */
-function splitTree(tree) {
-  const out = { arnes: [], 'agent-skills': [] };
-  for (const e of tree) out[sourceOfPath(e.ruta)].push(e);
-  return out;
-}
-/** Los cambios que le tocan a una fuente. Un renombre que cruza de una a la otra es, para cada una, un alta o una baja. */
+// ── el repo unido: el arnés y las skills en la misma raíz ─────────────────────────────────────────────
 /**
  * ¿Este checkout es el repo unido? El arnés del equipo —trae la lista blanca y el perfil— con agent-skills adentro (el
  * criterio de `isSingleRepo`: skills/tycon-pipeline y agents/ en su raíz). La copia pública no entra acá: no tiene
@@ -209,13 +193,6 @@ function thinLayout(repo, commit = 'HEAD') {
   try { return JSON.parse(r.stdout).layout === 'thin'; } catch {
     throw new CouldNotLook(`.tycon/internal-forms.json del commit ${String(commit).slice(0, 7)} no es JSON válido: no sé si es el repo adelgazado`);
   }
-}
-/**
- * La misma marca, leída del disco: sólo dice DÓNDE buscar (el árbol armado trae las dos fuentes en su raíz, aunque no
- * esté commiteado). Nunca decide si un freno mira o no: eso lo hace `thinLayout`.
- */
-function thinMarkOnDisk(repo) {
-  try { return JSON.parse(fs.readFileSync(path.join(repo, '.tycon', 'internal-forms.json'), 'utf8')).layout === 'thin'; } catch { return false; }
 }
 
 /** Un lector de objetos por sha, con memoria, por repo. */
@@ -710,12 +687,10 @@ function main() {
 if (require.main === module) process.exitCode = main();
 
 module.exports = {
-  parseArgs, netNew, parseChanges, reglaQueSeDice, nombresPegados, thinLayout, thinMarkOnDisk,
+  parseArgs, netNew, parseChanges, reglaQueSeDice, nombresPegados, thinLayout,
   // las dos preguntas del modo de la forma publicada, para poder hacerlas sueltas en las pruebas
   isPublishedForm, isTeamMachine,
   // el freno de nombres en castellano (spanish-names.js) y la capa del instalador leen los repos con lo mismo
   CouldNotLook, CONFIG, configPathIn, SOURCES, EMPTY_TREE, hookGit, isolated, indexTree, commitTree, otherRepo, blobReader,
   parseJson, realOr,
-  // el repo unido, partido por ruta (lo reusa spanish-names.js)
-  sourceOfPath, splitTree, unifiedCheckout,
 };

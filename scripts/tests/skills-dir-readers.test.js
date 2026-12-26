@@ -13,8 +13,6 @@
  *                                    carpeta de skills: <causa>», no «agent-skills no está en esta máquina».
  *   · `third-party-origin.test.sh` — con la biblioteca rota sale 2 (NO MEDIDO) ANTES de preguntarle nada a la red;
  *                                    seguir con la carpeta vacía podría terminar en «todo verde».
- *   · `legacy-names-install.test.sh` — con la biblioteca rota dice la causa y sale distinto de 0; no cae a
- *                                    `~/.claude/agent-skills`.
  *   · `controls-bench/runner.js`   — el respaldo a la ruta instalada queda sólo para «skills-dir.js no está» (el clon
  *                                    viejo); lo demás tira: un `catch` genérico se tragaría todo.
  *   · `third-party-real.test.sh`   — con la biblioteca rota sale 2 (NO MEDIDO) con la causa, aunque esté parada en un
@@ -237,29 +235,6 @@ test('SkillsReaders_LegacyNamesSuites_UseCommonRule — las suites del renombre 
   }
 });
 
-// ── legacy-names-install.test.sh ────────────────────────────────────────────────────────────────────────────────────
-
-const INSTALL = 'scripts/tests/legacy-names-install.test.sh';
-const INSTALL_EXTRA = ['scripts/tests/lib/fake-home.sh'];
-
-test('SkillsReaders_LegacyNamesInstall_BrokenNeighbor — con la biblioteca vecina rota dice la causa y sale distinto de 0, sin caer a la ruta instalada', (t) => {
-  // 🔴 rojo: `2>/dev/null` y, con la salida vacía, `SKILLS_REPO="$HOME/.claude/agent-skills"`: mide las skills
-  //    INSTALADAS en vez de las del clon, y con nada seleccionado cierra «todo verde».
-  if (!present(t, INSTALL)) return;
-  const r = run(lab(INSTALL, { unified: true, installed: true, broken: true, extra: INSTALL_EXTRA }), ['--only', 'NINGUNA']);
-  assert.notStrictEqual(r.code, 0, r.out);
-  assert.match(r.out, /NO MEDIDO — no pude resolver la carpeta de skills: /, r.out);
-  assert.ok(r.out.includes(BROKEN), `nombra la causa: ${r.out}`);
-  assert.doesNotMatch(r.out, /todo verde/, 'corta antes de medir: no hay ningún veredicto debajo');
-});
-
-test('SkillsReaders_LegacyNamesInstall_HealthyNeighbor — el espejo: con la biblioteca sana pasa de la resolución', (t) => {
-  if (!present(t, INSTALL)) return;
-  const r = run(lab(INSTALL, { unified: true, installed: true, extra: INSTALL_EXTRA }), ['--only', 'NINGUNA']);
-  assert.strictEqual(r.code, 0, r.out);
-  assert.doesNotMatch(r.out, /no pude resolver/, r.out);
-  assert.match(r.out, /legacy-names-install: todo verde/, r.out);
-});
 
 // ── controls-bench/runner.js ────────────────────────────────────────────────────────────────────────────────────────
 

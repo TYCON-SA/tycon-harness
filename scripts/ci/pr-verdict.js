@@ -94,51 +94,6 @@ function leerJson(ruta) {
   catch (e) { return { ok: false, motivo: e.code === 'ENOENT' ? 'no está' : `ilegible (${e.message})` }; }
 }
 
-// ── Los nombres renombrados ────────────────────────────────────────
-// La clave de un caso del banco lleva el nombre de su script (`<script>::<id>`) y la de una suite es
-// el nombre de su archivo: un renombre cambia la clave, y un rojo viejo con la clave nueva se leería
-// como nuevo. Las dos fotos y la baseline pasan por el MISMO mapa (scripts/lib/renames.json) antes de
-// comparar. Sin el mapa —la copia pública, el artefacto arnes-ci— no hay nada que unir; un mapa que
-// está y no se deja leer se dice, porque sin él un renombre reciente puede dar rojos nuevos falsos.
-function cargarRenombres(avisos) {
-  let ln;
-  try { ln = require(path.join(TCG, 'scripts', 'lib', 'legacy-names.js')); }
-  catch (e) {
-    if (e && e.code === 'MODULE_NOT_FOUND') return new Map();
-    avisos.push(`no pude cargar legacy-names.js (${e && e.message}) — los nombres renombrados no se unen: un rojo viejo de un script renombrado puede salir como nuevo`);
-    return new Map();
-  }
-  const ruta = path.join(TCG, 'scripts', 'lib', 'renames.json');
-  const m = leerJson(ruta);
-  if (!m.ok) {
-    if (m.motivo !== 'no está') avisos.push(`el mapa de renombres está ${m.motivo} — los nombres renombrados no se unen: un rojo viejo de un script renombrado puede salir como nuevo`);
-    return new Map();
-  }
-  return ln.basenameRenames(m.datos);
-}
-const conClaves = (obj, f) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [f(k), v]));
-/** Un reporte del banco (o la baseline) con las claves de sus casos en el nombre nuevo. */
-function bancoUnido(rep, renombres) {
-  if (!renombres.size || !rep || typeof rep !== 'object') return rep;
-  const ln = require(path.join(TCG, 'scripts', 'lib', 'legacy-names.js'));
-  const f = (k) => ln.renameKey(k, renombres);
-  const out = { ...rep };
-  if (rep.results && typeof rep.results === 'object') out.results = conClaves(rep.results, f);
-  if (rep.cases && typeof rep.cases === 'object') out.cases = conClaves(rep.cases, f);
-  return out;
-}
-/** Un reporte de suites con los nombres de sus suites en el nombre nuevo. */
-function suitesUnidas(rep, renombres) {
-  if (!renombres.size || !rep || typeof rep !== 'object') return rep;
-  const ln = require(path.join(TCG, 'scripts', 'lib', 'legacy-names.js'));
-  const f = (k) => ln.renameKey(k, renombres);
-  const out = { ...rep };
-  if (Array.isArray(rep.failures)) out.failures = rep.failures.map(f);
-  if (Array.isArray(rep.unmeasured)) out.unmeasured = rep.unmeasured.map(f);
-  for (const k of ['motivos', 'reintentos', 'casos']) if (rep[k] && typeof rep[k] === 'object') out[k] = conClaves(rep[k], f);
-  if (Array.isArray(rep.casos_incompletos)) out.casos_incompletos = rep.casos_incompletos.map(f);
-  return out;
-}
 
 // ── Los casos de una suite roja ─────────────────────────────────────────────────────────────────
 // Una suite roja en la foto que hoy está roja por OTRO caso no es la misma roja: el caso nuevo lo trajo el cambio. Los
@@ -316,7 +271,6 @@ function main() {
   // `nuevos` frena; `nuevosQueAvisan` es lo mismo pero sin frenar (hoy, las suites).
   // `rojosSinFoto`: los rojos de una sección cuya foto no se leyó (no se sabe si son nuevos; la corrida sale 2).
   const salida = { porCaso: {}, nuevos: [], nuevosQueAvisan: [], viejos: [], avisos: [], nomedidos: [], intermitentes: [], lentas: [], suitesSinMedir: [], noCorrieron: [], noViajan: [], sinFoto: [], rojosSinFoto: [] };
-  const renombres = cargarRenombres(salida.avisos);
 
   // ── suites ──
   if (rutaSuitesAhora) {
@@ -326,8 +280,8 @@ function main() {
       return 2;
     }
     const foto = leerJson(fotoSuitesRuta);
-    const fotoUnida = foto.ok ? suitesUnidas(foto.datos, renombres) : null;
-    const ahoraUnida = suitesUnidas(ahora.datos, renombres);
+    const fotoUnida = foto.ok ? foto.datos : null;
+    const ahoraUnida = ahora.datos;
     salida.suitesSinMedir.push(...noMedidasDeSuites(ahoraUnida));
     const notRun = (ahora.datos && ahora.datos.notRun && typeof ahora.datos.notRun === 'object' && !Array.isArray(ahora.datos.notRun)) ? ahora.datos.notRun : {};
     for (const [n, why] of Object.entries(notRun)) salida.noCorrieron.push(`${n} (${why})`);
@@ -390,12 +344,12 @@ function main() {
     if (!base.ok) salida.avisos.push(`banco: no pude leer la baseline (${base.motivo}) — las regresiones contra ella no se juzgan en esta ejecución`);
     const foto = leerJson(fotoBancoRuta);
     if (!foto.ok) salida.sinFoto.push('banco');
-    const baseUnida = base.ok ? bancoUnido(base.datos, renombres) : null;
-    const aq = rojosDelBanco(bancoUnido(ahora.datos, renombres), baseUnida);
+    const baseUnida = base.ok ? base.datos : null;
+    const aq = rojosDelBanco(ahora.datos, baseUnida);
     const r = comparar({
       etiqueta: 'banco',
       rojosAhora: aq.rojos,
-      rojosFoto: foto.ok ? rojosDelBanco(bancoUnido(foto.datos, renombres), baseUnida).rojos : new Map(),
+      rojosFoto: foto.ok ? rojosDelBanco(foto.datos, baseUnida).rojos : new Map(),
       fotoLeida: foto.ok,
       motivoFoto: foto.motivo,
       edad: foto.ok ? edadDias(foto.datos) : null,

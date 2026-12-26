@@ -11,6 +11,7 @@
 #                  avanza, registro e idempotencia, candado.
 #   T37-T41      — el instalador: --allow-auto-update (guion, regla validada con visudo, dueños) y --remove-auto-update.
 #   T43          — la guía production-with-permission.md nombra el riesgo.
+#   T72          — de una versión publicada con la biblioteca de nombres entera a la de este árbol, sin contraseña.
 #   T55-T57, T60-T62 — lo que eligió la organización (guard.update) y la marca de root.
 #
 # 🔴 Nada acá toca el sistema de verdad: raíz de sistema falsa (TYCON_PROD_ROOT), HOME falso, «GitHub» de juguete
@@ -601,6 +602,47 @@ fin29="$(grep -hs '^exit=' "$TMP"/ga29/*.log | tail -1)"
 if [ "$fin29" = exit=0 ] && cmp -s "$SRC/scripts/hooks/prod-access-guard.js" "$SYS/opt/tycon/hooks/prod-access-guard.js" && [ "$(corre_freno "$SYS/opt/tycon" ls)" = 0 ]; then
   ok "T29 · con el freno instalado roto, el gancho instala la versión arreglada y el común vuelve a pasar"
 else no "T29 · no se instaló la arreglada (fin de la actualización: «${fin29:-sin terminar a los 120 s}»): $(cat "$TMP"/ga29/* 2>/dev/null | tr '\n' ' ' | cut -c1-300)"; fi
+
+# ── T72 · AutoUpdate_FromPublishedVersionToThisTree_AsksOnlyIfAPieceChanged ───────────────────────────────────────────
+# una máquina con el freno de una versión publicada, puesto con el instalador de ESA versión, recibe la de este árbol:
+#   · si no cambió ninguna de las piezas que piden la contraseña, se actualiza sola;
+#   · si cambió alguna, no toca nada y dice que hace falta la contraseña.
+# La lista de esas piezas se lee del instalador de partida, que es el que decide en esa máquina. 🔴 Rojo si no se puede
+# leer o si pasa lo contrario de lo que toca; en el primer caso, también si una versión revisada de guard-libs/sources.json
+# quedó atrás. En el segundo eso no se mide: el instalador puede cortar antes de mirarlas.
+BASE72=0a0cf88c447a05ffacadf1032b0f1e3ae3559016
+if ! git -C "$AQUI" cat-file -e "${BASE72}^{commit}" 2>/dev/null; then
+  # la CI de GitHub baja la historia entera: ahí no poder medirlo es rojo, porque de una suite verde no publica los renglones
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then no "T72 · la CI no trae la versión publicada de partida (${BASE72:0:10}): no lo midió"
+  else echo "⏭  update-guard: T72 NO MEDIDO — este clon no trae la versión publicada de partida (${BASE72:0:10}). No es un verde."; fi
+else
+  BASE_DIR="$TMP/base72"; mkdir -p "$BASE_DIR"
+  EXTRA72="scripts/production/install-guard.sh scripts/production/update-guard.sh scripts/production/origin-moves.json scripts/production/sudoers.tycon-guard.template"
+  BASE_FILES="$(git -C "$AQUI" show "$BASE72:scripts/production/install-guard.sh" | sed -n '/^ARCHIVOS=(/,/^)/p' | grep '^  scripts/' | tr -d ' ')"
+  # shellcheck disable=SC2086
+  git -C "$AQUI" archive "$BASE72" $BASE_FILES $EXTRA72 | tar -x -C "$BASE_DIR"
+  rm -rf "$SYS"; cp -R "$BASE_DIR/scripts" "$SRC/"
+  G add -A >/dev/null; G commit -q -m "la versión publicada" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar; perfil auto
+  if ( INSTALADOR="$BASE_DIR/scripts/production/install-guard.sh"; inst --allow-auto-update ) && cmp -s "$BASE_DIR/scripts/lib/legacy-names.js" "$SYS/opt/tycon/lib/legacy-names.js"; then
+    for f in $ARCHIVOS_ARNES $EXTRA72; do [ -f "$AQUI/$f" ] && { mkdir -p "$SRC/$(dirname "$f")"; cp "$AQUI/$f" "$SRC/$f"; }; done
+    G add -A >/dev/null; G commit -q -m "la de este árbol" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
+    # el instalador las compara en dos lugares: él mismo y su guion, y después las que el ensayo no puede probar
+    BASE_INST="$BASE_DIR/scripts/production/install-guard.sh"
+    OWN72="$(grep -E '^ *for par in .*install-guard\.sh:scripts/production/install-guard\.sh' "$BASE_INST" | grep -oE ':scripts/[^ ;]+' | cut -c2-)"
+    FIXED72="$(sed -n '/PIEZAS_FIJAS="\$(/,/|| muere/p' "$BASE_INST" | grep 'for rel, ' | grep -oE '"scripts/[^"]+"' | tr -d '"')"
+    CHANGED72=""; for f in $OWN72 $FIXED72; do cmp -s "$BASE_DIR/$f" "$AQUI/$f" || CHANGED72="$CHANGED72 ${f##*/}"; done
+    F72="$(foto "$SYS")"
+    if [ -z "$OWN72" ] || [ -z "$FIXED72" ]; then no "T72 · no pude leer en el instalador de partida qué piezas piden la contraseña"
+    elif [ -n "$CHANGED72" ]; then
+      if ! upd && dice "trae otro .*pide contraseña" && [ "$(foto "$SYS")" = "$F72" ]; then
+        ok "T72 · caso «cambió una pieza de la contraseña» (${CHANGED72# }): no se actualiza sola, no toca nada y dice que hace falta la contraseña"
+      else no "T72 · cambió ${CHANGED72# } y la actualización no pidió la contraseña, o tocó lo instalado: $(salida)"; fi
+    elif upd && dice "se actualizó solo" && cmp -s "$AQUI/scripts/lib/legacy-names.js" "$SYS/opt/tycon/lib/legacy-names.js" \
+       && cmp -s "$AQUI/scripts/hooks/prod-access-guard.js" "$SYS/opt/tycon/hooks/prod-access-guard.js" && [ "$(corre_freno "$SYS/opt/tycon" ls)" = 0 ]; then
+      ok "T72 · caso «ninguna pieza de la contraseña cambió»: se actualiza sola a la de este árbol, y el freno que queda deja pasar el común"
+    else no "T72 · la de este árbol no se instaló sola: $(salida)"; fi
+  else no "T72 · no pude instalar la versión publicada de partida: $(grep '⛔' "$TMP/inst.out" | head -1)"; fi
+fi
 
 # ── T43 · Guide_ProduccionConPermiso_NamesTheRisk ─────────────────────────────────────────────────────────────────────
 for frase in "--allow-auto-update" "cualquier programa que corra con tu usuario" "sin una persona" "--remove-auto-update"; do
