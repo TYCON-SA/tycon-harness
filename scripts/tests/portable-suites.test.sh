@@ -318,13 +318,6 @@ if (SHARD) {
       'tycon-pipeline/scripts/tests/pre-commit-reader.test.js', 'tycon-pipeline/scripts/tests/run-status-comment.test.js', 'tycon-create-story/scripts/tests/story-without-bmad.test.js', 'tests/production-notice-windows.test.js', 'tests/guard-false-positives.test.js', 'tests/closing-evidence-parity.test.js', 'tycon-pipeline/scripts/tests/bash-write-unsaved-approval.test.js', 'tycon-pipeline/scripts/tests/test-gate-scope.test.js', 'tycon-pipeline/scripts/tests/gate-base-fork.test.js', 'tests/startup-batch.test.sh', 'tests/tokens-digest-other-tools.test.js', 'tests/upload-runs-open.test.js', 'tests/download-runs-cut.test.js', 'tycon-pipeline/scripts/tests/adversarial-unmeasured.test.js', 'tycon-pipeline/scripts/tests/installed-tree-windows-forms.test.js', 'tests/brake-windows-case.test.js', 'tests/office-tables.test.js', 'tests/pending-outside-door.test.js', 'tests/lab-inside-isolation.test.js', 'tests/background-question-guard.test.js', 'tests/review-load.test.js', 'tycon-pipeline/scripts/tests/estimate-real.test.js', 'tests/site-update.test.js', 'tests/owner-decisions.test.js', 'tests/dashboard-owner-cost.test.js', 'tests/signature-events.test.js', 'tests/platform-clickup.test.js', 'tests/config-shell-consumers.test.sh', 'tests/regex-backtracking.test.js', 'tests/no-access.test.js', 'tests/secret-read-linear.test.js', 'tests/health-one-go.test.js', 'tycon-pipeline/scripts/tests/marker-archive-signatures.test.js', 'tests/site-findings-titles.test.js', 'tests/windows-probe-adhoc.test.js'];
     portables = FIJA.map((r) => todas.find((e) => e.ruta === r)).filter(Boolean);
     console.log(`suites-portables: MEDICIÓN — la parte ${i} corre la parte 1 de la noche roja: ${portables.length} de ${FIJA.length} suites`);
-    // el calentamiento: la misma lectura de procesos que hace el click, una vez, antes de las suites
-    if (process.platform === 'win32') {
-      const { performance } = require('perf_hooks');
-      const t0 = performance.now();
-      const leido = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js')).leerCercanosWindows({ pid: process.pid, herramientas: true, timeout: 60000 });
-      console.log(`suites-portables: MEDICIÓN — calentamiento: una lectura de procesos antes de las suites, ${Math.round(performance.now() - t0)} ms, ${leido ? 'leyó' : 'no leyó'}`);
-    }
   }
 }
 // sólo algunas portables, por su ruta (TYCON_PORTABLE_ONLY=<ruta>,<ruta>…; 2026-10-16): el trabajo del piso del

@@ -180,15 +180,30 @@ const FIXED_MODULES = "$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPrefer
  * Es otra lectura que `leerArbol` porque en Windows la cadena termina en padres que ya murieron, y la emergencia exige
  * que llegue hasta el sistema: con esta lectura nunca llegaría.
  */
+const MEDIR = { primera: true };
 function leerArbolWindows({ spawnSync = require('child_process').spawnSync, consulta = CONSULTA_WINDOWS, etapa = 'leyendo la lista de procesos de Windows (con PowerShell)', timeout = 15000 } = {}) {
   require('./owner-approvals.js').anotarEtapa(etapa);
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
   let r;
+  // medición de una vez (rama -medir, no se mergea): la primera lectura de cada proceso espera hasta 60 s y deja en la
+  // temporal cuánto tardó cada etapa, contada desde que arrancó PowerShell: al empezar, con los módulos y al terminar
+  const primera = MEDIR.primera;
+  MEDIR.primera = false;
+  const desde = '([DateTime]::Now - [Diagnostics.Process]::GetCurrentProcess().StartTime).TotalMilliseconds';
+  const etapas = `$__a = ${desde}; `;
+  const conModulos = `$__b = ${desde}; `;
+  const alFinal = `; [Console]::Error.WriteLine('etapas-' + [int]$__a + '-' + [int]$__b + '-' + [int](${desde}))`;
+  const t0 = Date.now();
   try {
-    r = spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta],
-      { encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024, env });
+    r = spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', etapas + FIXED_MODULES + conModulos + consulta + alFinal],
+      { encoding: 'utf8', windowsHide: true, timeout: primera ? 60000 : timeout, maxBuffer: 64 * 1024 * 1024, env });
   } catch (_) { return null; }
+  try {
+    const ms = Date.now() - t0;
+    const e = (/etapas-[\d-]+/.exec(String((r && r.stderr) || '')) || ['sin-etapas'])[0];
+    if (primera || ms > 5000) fs.mkdirSync(path.join(os.tmpdir(), `aa-lectura-${primera ? 'primera' : 'otra'}-${ms}ms-${e}-st${r && r.status}-${String((r && r.error && r.error.code) || '')}-${process.pid}`), { recursive: true });
+  } catch (_) { /* medición */ }
   if (!r || r.error || r.status !== 0 || !r.stdout) return null;
   let lista;
   try { lista = JSON.parse(String(r.stdout).replace(/^\uFEFF/, '')); } catch (_) { return null; }
