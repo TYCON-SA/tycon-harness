@@ -47,8 +47,7 @@
  *   affected-forms.js --repo <dir> --graph      → imprime el grafo, para revisarlo
  *
  * Sale 0 siempre que pueda dar una respuesta utilizable (aunque sea "todos") · 3 si no encontró
- * ningún formulario en el repo (no hay respuesta utilizable: que decida quien llama), o si llegó una opción
- * con su nombre viejo y el nuevo a la vez (la opción vieja sigue andando hasta el retiro).
+ * ningún formulario en el repo (no hay respuesta utilizable: que decida quien llama).
  */
 // >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
 if (require.main === module && /^true$/i.test(process.env.TF_BUILD || '') && !require('fs').existsSync(require('path').join(__dirname, '.from-team-profile'))) {
