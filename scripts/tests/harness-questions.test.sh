@@ -349,14 +349,15 @@ if corre T46 && con_terminal "T46 (el orden preguntas, plan y conformidad en una
   else mal "T46 segunda ejecución: rc ${RC}; $(grep -e '¿' -e '^perfil' -e '^integraciones' -e '^paquete' "$T/t46-again.out" | head -5 | tr '\n' '|')"; fi
 
   # con el perfil del equipo (lo que fija el perfil no se pregunta nunca): sólo la conformidad de siempre. El perfil
-  # llega con la capa del equipo (`overlay-harness.js --team-from`), que deja perfil-equipo.json. Sin la capa no se mide;
+  # llega con la capa del equipo (`overlay-harness.js --team-from`), que deja team-profile.json. Sin la capa no se mide;
   # en una corrida de Azure (TF_BUILD) del repo interno la capa siempre se pone, así que ahí que falte es rojo.
-  if [ ! -f "$RAIZ/perfil-equipo.json" ] && [ -n "${TF_BUILD:-}" ] && [ -f "$RAIZ/scripts/publishing/public-repos.json" ]; then
-    mal "T46 perfil del equipo: falta la capa del equipo (perfil-equipo.json) en una ejecución que siempre la pone — revisá el paso del repo del equipo de traer-arnes.yml"
-  elif [ ! -f "$RAIZ/perfil-equipo.json" ]; then
-    echo "  ⏭   — T46 perfil del equipo: NO MEDIDO sin la capa del equipo — no está perfil-equipo.json"
+  T46_PROFILE="$RAIZ/team-profile.json"; [ -f "$T46_PROFILE" ] || T46_PROFILE="$RAIZ/perfil-equipo.json"
+  if [ ! -f "$T46_PROFILE" ] && [ -n "${TF_BUILD:-}" ] && [ -f "$RAIZ/scripts/publishing/public-repos.json" ]; then
+    mal "T46 perfil del equipo: falta la capa del equipo (team-profile.json) en una ejecución que siempre la pone — revisá el paso del repo del equipo de traer-arnes.yml"
+  elif [ ! -f "$T46_PROFILE" ]; then
+    echo "  ⏭   — T46 perfil del equipo: NO MEDIDO sin la capa del equipo — no está team-profile.json"
   else
-  qlab t46c || true; export TYCON_PROFILE="$RAIZ/perfil-equipo.json"
+  qlab t46c || true; export TYCON_PROFILE="$T46_PROFILE"
   RC=0; harness_lab_pty s harness install > "$T/t46-team.out" 2>&1 || RC=$?
   if [ "$RC" = 0 ] && ! grep -q -e 'Elegí 1, 2' -e 'Nombres separados por coma' -e 'paquete del stack en todos tus repos' "$T/t46-team.out" && [ ! -e "$LAB_HOME/.claude/tycon.json" ] \
      && grep -q '^perfil: full (perfil)' "$T/t46-team.out"; then ok "T46 con el perfil del equipo: ninguna pregunta de la instalación guiada, tycon.json sin tocar"

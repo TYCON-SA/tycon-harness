@@ -1617,9 +1617,6 @@ function formasDeFirmarArchivo(firma, archivo, sesion) {
   }
 }
 
-// Las opciones viejas siguen andando hasta el retiro (también desde una sesión abierta con las
-// instrucciones de antes en la memoria)
-require('./legacy-names.js').aliasArgv('skills/tycon-pipeline/scripts/marker.js');
 const cmd = process.argv[2];
 const arg1 = process.argv[3];
 const arg2 = process.argv[4];

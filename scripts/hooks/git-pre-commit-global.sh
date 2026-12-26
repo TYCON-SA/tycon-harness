@@ -204,12 +204,6 @@ harness_node_real_objects() (
   export GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE
   exec "$HNODE" "$@"
 )
-_LEGACY_SH="$_TCG_DIR/scripts/lib/legacy-names.sh"
-if [ -f "$_LEGACY_SH" ] && . "$_LEGACY_SH" 2>/dev/null && command -v legacy_env >/dev/null 2>&1; then
-  LEGACY_NAMES_WHERE="scripts/hooks/git-pre-commit-global.sh"
-  legacy_env TYCON_SQL_COMPILE
-  legacy_env TYCON_REVIEWER_RULES
-fi
 SQL_COMPILA="$_TCG_DIR/scripts/ci/sql-compile.js"
 if [ "$SOLO_LECTURA" = 0 ] && [ "${TYCON_SQL_COMPILE:-1}" != "0" ] && [ -f "$SQL_COMPILA" ] && command -v "$HNODE" >/dev/null 2>&1; then
   # tolera: la compilación de las migraciones avisa y nunca frena el commit

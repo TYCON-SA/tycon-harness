@@ -839,17 +839,6 @@ test(`${T79} — n · la forma se decide por lo que el árbol era: un commit no 
   assert.strictEqual(r.code, 2, r.out);
   assert.match(r.out, /no pude mirar[^\n]*denylist\.json[^\n]*no es la forma publicada/, 'no es la forma publicada');
   assert.ok(jsonl(stateFileOf(l, 'new-names.jsonl')).every((x) => x.form !== 'published'), 'no fue el modo de la forma publicada');
-  // …también si esa lista vive en su ruta de antes (la del mapa de renombres; sin mapa no hay ruta vieja)
-  const [legacy] = require(NEW_NAMES).legacyPathsOf(LIST_REL);
-  if (legacy) {
-    resetLab(l.pub);
-    fs.mkdirSync(path.dirname(path.join(l.pub, legacy)), { recursive: true });
-    git(l.pub, ['mv', LIST_REL, legacy]); commit(l.pub, 'la lista, en su ruta de antes');
-    stage(l.pub, guide);
-    r = pubBrake(l, { env: asTheHook(l.pub) });
-    assert.strictEqual(r.code, 2, `la lista en ${legacy}\n${r.out}`);
-    assert.match(r.out, /no pude mirar[^\n]*no es la forma publicada/);
-  } else console.log('⏭ T79 n: NO MEDIDO — la ruta vieja de la lista (sin el mapa de renombres no hay ninguna)');
   // 4 · en un clon del público, la señal que el commit MUEVE a otra ruta y la «lista» que llega por un renombre no
   //     cambian nada: el árbol era la forma publicada y se mira con la lista de la máquina
   const p = publishedLab();

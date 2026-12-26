@@ -53,7 +53,7 @@ function cmdSnapshotIter(nRaw, flags) {
   // (un «no medido» que se lee como «ok» es peor que no medir).
   let g = null;
   let motivoSinMedir = null;
-  if (require('./legacy-names.js').readEnv('TYCON_SNAPSHOT_GUARD', { where: 'skills/tycon-pipeline/scripts/marker.js' }) === '0') {
+  if (process.env.TYCON_SNAPSHOT_GUARD === '0') {
     motivoSinMedir = 'guarda de foto tardía apagada por el dev (TYCON_SNAPSHOT_GUARD=0)';
   } else {
     try {

@@ -401,36 +401,18 @@ else
   # 🔴 Rojo si story-discovery, unit, el humo de DoD, step-7c-macro y story-skill-gate
   #    llaman a estos hooks con el HOME real: el instalador las corre en cada arranque → decisiones de prueba
   #    en el frenos.jsonl que sube al buzón. Con TYCON_CLOSURE_RECORD=off el hook no anota; y esas suites lo ponen.
-  #    El nombre anterior del interruptor sigue apagando: sale del mapa de renombres, no se escribe acá.
-  VIEJO_CIERRE="$(node -e 'const e=(require(process.argv[1]).entries||[]).find((x)=>x&&x.kind==="env"&&x.new==="TYCON_CLOSURE_RECORD");process.stdout.write(e?e.old:"")' "$AQUI/scripts/lib/renames.json" 2>/dev/null)"
-  eoff=""; registro=""
-  for interruptor in TYCON_CLOSURE_RECORD ${VIEJO_CIERRE:+"$VIEJO_CIERRE"}; do
-    mundo; R="$TMP/r72d"; rm -rf "$R"; repo72 "$R"
-    ev_done "$R/specs/historia-confidencial.md" | (cd "$R" && env HOME="$CASA" TYCON_GUIDES_DIR="$AQUI" "$interruptor=off" node "$FW" >/dev/null 2>&1); eoff="$eoff $interruptor:$?"
-    [ -f "$(REG)" ] && registro="$registro $interruptor"
-  done
+  mundo; R="$TMP/r72d"; rm -rf "$R"; repo72 "$R"
+  ev_done "$R/specs/historia-confidencial.md" | (cd "$R" && env HOME="$CASA" TYCON_GUIDES_DIR="$AQUI" TYCON_CLOSURE_RECORD=off node "$FW" >/dev/null 2>&1); eoff=$?
+  registro=""; [ -f "$(REG)" ] && registro=si
   sin_marca=""
   for t in story-discovery.test.js unit.test.js unit-steps-and-closure.test.js dod-hook-smoke-test.sh step-7c-macro.test.js story-skill-gate.test.js; do
     f="$SKILLS72/tycon-pipeline/scripts/tests/$t"
-    # agent-skills puede estar un pull atrás o adelante: vale el nombre nuevo o el viejo del interruptor
-    [ -f "$f" ] && grep -qE "TYCON_CLOSURE_RECORD${VIEJO_CIERRE:+|$VIEJO_CIERRE}" "$f" || sin_marca="$sin_marca $t"
+    [ -f "$f" ] && grep -q "TYCON_CLOSURE_RECORD" "$f" || sin_marca="$sin_marca $t"
   done
-  # La copia pública sale sin el perfil del equipo y sin el mapa de renombres: ahí no hay nombre viejo que
-  # probar. Se mide la mitad del nombre nuevo y se dice que la otra no se midió. En el repo del equipo, que el mapa no
-  # traiga el nombre viejo sigue siendo un rojo.
-  PUBLIC_COPY=0
-  if [ ! -f "$AQUI/perfil-equipo.json" ] || [ ! -f "$AQUI/scripts/lib/renames.json" ]; then PUBLIC_COPY=1; fi
-  if [ "$PUBLIC_COPY" = 1 ] && [ -z "$VIEJO_CIERRE" ]; then
-    echo "⏭ constancia: 7.2-T2b NO MEDIDO para el nombre viejo del interruptor — copia pública sin el mapa de renombres. No es un verde."
-    if [ "$eoff" = " TYCON_CLOSURE_RECORD:2" ] && [ -z "$registro" ] && [ -z "$sin_marca" ]; then
-      ok "7.2-T2b con el interruptor apagado (sólo el nombre nuevo: la copia pública no tiene el viejo) el hook decide igual y no anota; las 6 suites de agent-skills lo ponen"
-    else
-      no "7.2-T2b (copia pública, sólo el nombre nuevo) exits=[$eoff] anotaron=[$registro] suites-sin-interruptor:[$sin_marca]"
-    fi
-  elif [ -n "$VIEJO_CIERRE" ] && [ "$eoff" = " TYCON_CLOSURE_RECORD:2 $VIEJO_CIERRE:2" ] && [ -z "$registro" ] && [ -z "$sin_marca" ]; then
-    ok "7.2-T2b con el interruptor apagado (nombre nuevo y viejo del mapa) el hook decide igual y no anota; las 6 suites de agent-skills lo ponen"
+  if [ "$eoff" = 2 ] && [ -z "$registro" ] && [ -z "$sin_marca" ]; then
+    ok "7.2-T2b con el interruptor apagado el hook decide igual y no anota; las 6 suites de agent-skills lo ponen"
   else
-    no "7.2-T2b viejo-del-mapa=[${VIEJO_CIERRE}] exits=[$eoff] anotaron=[$registro] suites-sin-interruptor:[$sin_marca]"
+    no "7.2-T2b exit=[$eoff] anotó=[$registro] suites-sin-interruptor:[$sin_marca]"
   fi
 fi
 

@@ -1038,81 +1038,6 @@ function dejarConstanciaDeDescarte(inst, idx, ts, proposedBy, candidates, cita, 
   }
 }
 
-// ── Los descartados de la carpeta anterior de datos ─────────────────────────────────────────────────────────────
-// Los datos viven en inbox/instincts/. En una máquina que ya corrió el observador pueden quedar, en la carpeta vieja,
-// archivos locales que nunca viajaron por git: el log se queda donde está (un log no se migra),
-// pero `descartados/` es estado — con su `veces_descartada`, el observador sabe cuántas veces ya descartó lo mismo. La
-// primera corrida después del pull (del observador o de instinct-promote) lleva esos archivos a la carpeta nueva y lo
-// dice en una línea; la siguiente no encuentra nada. El nombre viejo sale del mapa de renombres (la entrada `folder`
-// cuyo `new` es inbox/instincts): la copia pública no lleva el mapa, y ahí no hay nada que migrar.
-// Un archivo con el mismo nombre en las dos carpetas: gana el de MÁS veces descartada (es la memoria que se quiere
-// conservar: el siguiente descarte suma desde ahí); empate, el de `descartado_at` más nuevo; empate otra vez, el que
-// ya estaba en la nueva. Dos archivos distintos con el mismo hash no son choque: dejarConstanciaDeDescarte y la lista
-// de instinct-promote ya toman el máximo entre los archivos de una misma propuesta.
-// Nunca tumba a quien la llama: si no puede, lo dice y sigue (el viejo queda donde estaba, nada se pierde).
-function carpetaViejaDeInstintos() {
-  let l;
-  try { l = require(path.join(__dirname, '..', 'lib', 'legacy-names.js')); } catch (_) { return null; }
-  const e = l.usableEntries(l.loadMap()).find((x) => x.kind === 'folder' && x.new === 'inbox/instincts' && x.repo !== 'agent-skills');
-  if (!e || e.old === e.new) return null;
-  return path.join(REPO_ROOT, e.old);
-}
-
-function ganaElViejo(viejo, nuevo) {
-  const leer = (f) => { try { return fs.readFileSync(f, 'utf-8'); } catch (_) { return ''; } };
-  const tv = leer(viejo);
-  const tn = leer(nuevo);
-  const veces = (t) => Number(campoYaml(t, 'veces_descartada')) || 1;
-  if (veces(tv) !== veces(tn)) return veces(tv) > veces(tn);
-  const cuando = (t) => String(campoYaml(t, 'descartado_at') || '');
-  return cuando(tv) > cuando(tn);
-}
-
-function migrarDescartadosViejos(avisar = log) {
-  // Sólo en un árbol que trae su buzón: la carpeta vieja existe en clones del repo de
-  // mantenimiento, y es el único caso en que un comando que sólo lee puede crear `descartados/` en el árbol.
-  if (!DIRS.treeBringsInbox()) return 0;
-  const DESCARTADOS_DIR = path.join(DIRS.treeInbox(), 'descartados');
-  const vieja = carpetaViejaDeInstintos();
-  if (!vieja) return 0;
-  const origen = path.join(vieja, 'descartados');
-  const rel = path.relative(REPO_ROOT, origen).split(path.sep).join('/');
-  let archivos;
-  try {
-    archivos = fs.readdirSync(origen, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name);
-  } catch (e) {
-    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return 0;
-    avisar(`No pude mirar ${rel}/ (${e.code || e.message}): los descartados de antes de la mudanza no se migraron esta vez.`);
-    return 0;
-  }
-  let movidos = 0;
-  let choques = 0;
-  try {
-    if (archivos.length) fs.mkdirSync(DESCARTADOS_DIR, { recursive: true });
-    for (const f of archivos) {
-      const de = path.join(origen, f);
-      const a = path.join(DESCARTADOS_DIR, f);
-      if (fs.existsSync(a)) {
-        if (ganaElViejo(de, a)) fs.copyFileSync(de, a);
-        fs.unlinkSync(de);
-        choques++;
-      } else {
-        fs.renameSync(de, a);
-      }
-      movidos++;
-    }
-    fs.rmdirSync(origen);
-  } catch (e) {
-    avisar(`No pude llevar los descartados de ${rel}/ a inbox/instincts/descartados/ (${e.code || e.message}): ${movidos} de ${archivos.length} pasaron; lo demás sigue en la carpeta vieja y se reintenta en la próxima ejecución.`);
-    return movidos;
-  }
-  if (movidos) {
-    avisar(`Llevé ${movidos} descartado(s) de ${rel}/ a inbox/instincts/descartados/ (la carpeta de antes de la mudanza)`
-      + (choques ? `; ${choques} con el mismo nombre en las dos: quedó el de más veces descartada (empate: el más nuevo).` : '.'));
-  }
-  return movidos;
-}
-
 // ============================================================
 // Telegram notify
 // ============================================================
@@ -1158,8 +1083,6 @@ async function main() {
   // qué. Las carpetas sueltas ilegibles las anota `existingHashes` (recorre las mismas que lee la revisión; por eso
   // `leerCarpeta`, que arma el pedido al modelo y no puede escribir en la salida de error, no las repite).
   for (const n of DIRS.readNotes()) log(`${n} — lo ya decidido ahí puede volver a proponerse`);
-  // En --dry-run no se escribe nada, tampoco esta mudanza: la hace la próxima corrida de verdad.
-  if (!dryRun) migrarDescartadosViejos();
   // Los canales del aviso: si se pidió avisar y no hay por dónde, se dice UNA vez y al PRINCIPIO — al final, con cero
   // instintos nuevos, nunca se llegaría a saber. Configuración rota → un comando frena con su motivo.
   if (notify && process.env.TYCON_INSTINCT_NOTIFY === '1') {
@@ -1291,7 +1214,7 @@ async function main() {
 // (scripts/instincts/instinct-nightly.js); requerir el archivo no corre el observador.
 module.exports = {
   buildPrompt, catalogoDetallado, instintosYaDecididos, topeDecididos, promptDeRevision, leerRevision,
-  citaVerificada, decidirDescarte, contextoOllama, callModel, postSinCorte, OLLAMA_MAX_TOKENS, migrarDescartadosViejos, maybeNotify,
+  citaVerificada, decidirDescarte, contextoOllama, callModel, postSinCorte, OLLAMA_MAX_TOKENS, maybeNotify,
   extractYamlArray, instinctHash, existingHashes, loadObservations, MIN_CONFIDENCE,
 };
 

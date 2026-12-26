@@ -28,7 +28,7 @@ const { spawnSync, execFileSync } = require('child_process');
 // le preguntan a su shell de inicio están en periodic-exam-mac.test.js; lo que el examen contesta en Windows cuando le
 // piden instalarla lo mide T47b.
 const {
-  TCG, EXAMEN, NOTICE, E, RT, EN_WINDOWS, EXE, SIN_MAPA, viejoD2, DIA, haceDias, TMPS, limpiar, ejecutable, revisarEjecutables, banco, escribir,
+  TCG, EXAMEN, NOTICE, E, RT, EN_WINDOWS, EXE, DIA, haceDias, TMPS, limpiar, ejecutable, revisarEjecutables, banco, escribir,
   PATH_DE_LAUNCHD, binDeNode, correrComoLaunchd, instalarEn, arbolInstalado, maquinaConClonDeMantenimiento, ambienteDeLaMaquina,
   herramientasEn, shellDeInicio, rutaDeLaAnotacion, leerAnotacion,
 } = require('./lib/exam-lab.js');
@@ -162,26 +162,6 @@ test('T24 la_segunda_corrida_de_la_semana_corre: el sello es por ejecución, no 
   assert.strictEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /periodo-no-cumplido/);
   assert.ok(!fs.existsSync(b.bitacora));
-});
-
-test('T24c el_sello_con_nombre_viejo_sigue_valiendo: leerlo no lo migra, sellar sí y el viejo queda intacto (story 8.9, D2)', { skip: SIN_MAPA }, () => {
-  const b = banco();
-  const viejo = path.join(path.dirname(b.sello), viejoD2('periodic-exam-last-run'));
-  // Una máquina que corrió con el nombre viejo HOY: el período sigue cerrado, aunque el sello nuevo no exista.
-  fs.writeFileSync(viejo, `${new Date().toISOString()}\n`);
-  const r = correr(b);
-  assert.strictEqual(r.status, 0);
-  assert.match(r.stdout + r.stderr, /periodo-no-cumplido/, '🔴 sin leer el viejo, el examen se correría dos veces en el período');
-  assert.ok(!fs.existsSync(b.sello), 'leer no crea el nuevo');
-
-  // Con el viejo vencido le toca: la corrida completa sella en el nuevo y el viejo no se toca.
-  const vencido = `${haceDias(10)}\n`;
-  fs.writeFileSync(viejo, vencido);
-  const r2 = correr(b);
-  assert.strictEqual(r2.status, 0, r2.stdout + r2.stderr);
-  assert.ok(fs.existsSync(b.sello), 'la ejecución completa sella con el nombre nuevo');
-  assert.strictEqual(E.periodoCumplido(fs.readFileSync(b.sello, 'utf8').trim(), new Date(), 3), false, 'y el sello nuevo es el de recién');
-  assert.strictEqual(fs.readFileSync(viejo, 'utf8'), vencido, 'el viejo queda intacto hasta el retiro');
 });
 
 test('T59 cada_dia_programado_corre_con_la_config_real: el período no se come el disparador siguiente', () => {

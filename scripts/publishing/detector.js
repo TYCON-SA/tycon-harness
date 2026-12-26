@@ -837,11 +837,7 @@ function main() {
   }
 }
 
-if (require.main === module) {
-  // Las opciones viejas en castellano siguen andando hasta el retiro
-  require('../lib/legacy-names.js').aliasArgv('scripts/publishing/detector.js', { exitCode: 2, prefix: '⛔ detector: no pude mirar — ' });
-  main();
-}
+if (require.main === module) main();
 
 // `esBinario` se exporta para el exportador: decide texto o binario con esta MISMA regla, nunca por extensión.
 module.exports = {

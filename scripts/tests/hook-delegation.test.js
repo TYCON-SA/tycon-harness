@@ -164,7 +164,7 @@ test('PublicHook_OwnRepo_IgnoresChecksOnly', { skip: SIN_GANCHO_PUBLICO }, () =>
 });
 
 /** Un arnés de juguete para `unnamed`: su inventario, su gancho público y los guiones que existen. */
-function arnesUnnamed({ publico, controls, existen, renames = null }) {
+function arnesUnnamed({ publico, controls, existen }) {
   const h = tmpdir('delegacion-unnamed-');
   put(h, 'scripts/ci/controls-from-base.json', JSON.stringify({
     hook: '.githooks/pre-commit-checks',
@@ -173,7 +173,6 @@ function arnesUnnamed({ publico, controls, existen, renames = null }) {
   }));
   put(h, '.githooks/pre-commit-checks', `#!/usr/bin/env bash\n${publico.map((s) => `node "$REPO_ROOT/${s}" || exit 1`).join('\n')}\n`);
   for (const [rel, text] of Object.entries(existen)) put(h, rel, text);
-  if (renames) put(h, 'scripts/lib/renames.json', JSON.stringify({ entries: renames }));
   return h;
 }
 function unnamed(h, copia, extra = []) {
@@ -189,24 +188,15 @@ test('Unnamed_ListsWhatCopyDoesNotName', () => {
     .concat([{ name: 'o', script: 'scripts/ci/o.js', rules: [], optional: true }]);
   const existen = { 'scripts/ci/a.js': ok, 'scripts/ci/b.js': ok, 'scripts/ci/p.js': ok, 'scripts/ci/v.js': ok,
     'scripts/ci/viejo.js': "'use strict';\n// tycon-legacy-shim: scripts/ci/v.js\nrequire('./v.js');\n" };
-  const h = arnesUnnamed({ publico: ['scripts/ci/a.js', 'scripts/ci/b.js', 'scripts/ci/v.js', 'scripts/ci/o.js'], controls, existen,
-    renames: [{ kind: 'file', old: 'scripts/ci/viejo.js', new: 'scripts/ci/v.js' }] });
-  // b: el público lo llama y la copia no. p corre en una pasada; o es opcional y el arnés no lo trae; v lo nombra el
-  // atajo declarado que la copia llama
-  const r = unnamed(h, ['scripts/ci/a.js', 'scripts/ci/viejo.js']);
+  const h = arnesUnnamed({ publico: ['scripts/ci/a.js', 'scripts/ci/b.js', 'scripts/ci/v.js', 'scripts/ci/o.js'], controls, existen });
+  // b: el público lo llama y la copia no. p corre en una pasada; o es opcional y el arnés no lo trae
+  const r = unnamed(h, ['scripts/ci/a.js', 'scripts/ci/v.js']);
   assert.strictEqual(r.status, 0, r.out);
   assert.strictEqual(r.out, 'scripts/ci/b.js');
-  // un atajo que el mapa no declara no nombra a su destino
-  fs.writeFileSync(path.join(h, 'scripts/lib/renames.json'), JSON.stringify({ entries: [] }));
-  const sinMapa = unnamed(h, ['scripts/ci/a.js', 'scripts/ci/viejo.js']);
-  assert.strictEqual(sinMapa.out, 'scripts/ci/b.js\nscripts/ci/v.js');
+  // llamar a un guion por un nombre viejo no nombra al de hoy
+  assert.strictEqual(unnamed(h, ['scripts/ci/a.js', 'scripts/ci/viejo.js']).out, 'scripts/ci/b.js\nscripts/ci/v.js');
   // la copia que los nombra todos no pide nada
   assert.strictEqual(unnamed(h, ['scripts/ci/a.js', 'scripts/ci/b.js', 'scripts/ci/v.js']).out, '');
-  // un gancho público que llama al atajo declarado: se pide con su nombre, que es el que su filtro reconoce
-  fs.writeFileSync(path.join(h, 'scripts/lib/renames.json'), JSON.stringify({ entries: [{ kind: 'file', old: 'scripts/ci/viejo.js', new: 'scripts/ci/v.js' }] }));
-  fs.writeFileSync(path.join(h, '.githooks/pre-commit-checks'), '#!/usr/bin/env bash\nnode "$REPO_ROOT/scripts/ci/viejo.js" || exit 1\n');
-  assert.strictEqual(unnamed(h, ['scripts/ci/a.js']).out, 'scripts/ci/viejo.js');
-  assert.strictEqual(unnamed(h, ['scripts/ci/v.js']).out, '', 'la copia que llama al destino ya lo nombra');
 });
 
 test('Unnamed_MissingFromHarness_Exits1', () => {

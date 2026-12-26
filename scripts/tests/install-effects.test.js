@@ -98,10 +98,6 @@ function backgroundLaunches(sh) {
   }
   return out;
 }
-// Dentro de una tanda de fondo de varios renglones, lo que se invoca y NO es una tarea que corre sola, con su motivo.
-const NOT_A_TASK = [
-  { pattern: '--prepare-state', why: 'copia los registros con nombre viejo antes de abrirlos (story 8.9): no hace nada por su cuenta' },
-];
 /** Los renglones de una tanda de varios renglones que invocan un programa (los pasos que la tanda corre). */
 // un paso de la tanda llama a `node`, o al Node del arnés que la tanda recibe como argumento (`"$N"`)
 const NODE_CALL = /(?:\bnode|"\$N")\s+["$]/;
@@ -240,9 +236,9 @@ function crossProblems(root, effects) {
       if (launchedBy.has(t.id)) out.push(`lanzamiento de fondo sin declarar: ${INSTALLER}:${launch.line} cae en la tarea ${t.id}, que ya es del lanzamiento de la línea ${launchedBy.get(t.id)} — un lanzamiento nuevo lleva su propia entrada`);
       else launchedBy.set(t.id, launch.line);
     }
-    // una tanda de varios renglones: cada paso que corre es una tarea declarada (o está en NOT_A_TASK, con su motivo)
+    // una tanda de varios renglones: cada paso que corre es una tarea declarada
     for (const step of stepsOf(launch)) {
-      const known = ofInstaller.some((t) => step.includes(t.source.pattern)) || NOT_A_TASK.some((k) => step.includes(k.pattern));
+      const known = ofInstaller.some((t) => step.includes(t.source.pattern));
       if (!known) out.push(`lanzamiento de fondo sin declarar: un paso de la tanda de ${INSTALLER}:${launch.line} no es de ninguna tarea «${step.trim().slice(0, 100)}»`);
     }
   }

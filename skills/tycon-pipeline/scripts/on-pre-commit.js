@@ -107,16 +107,8 @@ function gitRaw(dir, args, { maxBuffer = 1024 * 1024, ...opts } = {}) {
 }
 
 // Las dos llaves que avisan (TYCON_REVIEW_A_DONE y TYCON_ROSTER_NAMES) frenan con el mismo valor que en el portón del
-// arnés (scripts/ci/tycon-ci-gate.js): `block`. El valor anterior también frena.
-const VALORES_QUE_FRENAN = Object.freeze(['block', ['fre', 'no'].join('')]);
-function llaveFrena(valor) {
-  const v = String(valor === undefined || valor === null ? '' : valor);
-  // el valor anterior frena igual, y se anota su uso (lo anota el arnés; sin él, no).
-  if (v === VALORES_QUE_FRENAN[1]) {
-    try { require('./lib/legacy-names.js').recordUse({ kind: 'value', old: v, new: VALORES_QUE_FRENAN[0], script: 'skills/tycon-pipeline/scripts/on-pre-commit.js' }); } catch (_) { /* anotar nunca frena */ }
-  }
-  return VALORES_QUE_FRENAN.includes(v);
-}
+// arnés (scripts/ci/tycon-ci-gate.js): `block`.
+const llaveFrena = (valor) => valor === 'block';
 
 // Dirs de evidencia DoD para el repo donde se COMMITEA: el repo +
 // sus companions declarados (`.tycon/advisors.yaml → evidence.companion_repos`) + subproyectos
@@ -714,7 +706,7 @@ function revisarRosterLocal(cwd, storyId, storyPath, sessionId) {
       // contra el registro de esa corrida, así que si igual no cuadra es
       // real y frena. Uno del formato viejo, que nadie validó, sigue avisando. Mismo criterio que
       // el portón — si acá y allá difieren, es el rojo del test de paridad.
-      const frenanNombres = llaveFrena(require('./lib/legacy-names.js').readEnv('TYCON_ROSTER_NAMES', { where: 'skills/tycon-pipeline/scripts/on-pre-commit.js' }));
+      const frenanNombres = llaveFrena(process.env.TYCON_ROSTER_NAMES);
       const esAviso = (x) => x.regla === 'roster-incoherente' && !frenanNombres && !x.validado;
       const avisos = v.problemas.filter(esAviso);
       const bloqueantes = v.problemas.filter((x) => !esAviso(x));
@@ -2485,7 +2477,7 @@ function main() {
     // donde el arnés la mira, y pasado el día el propio aviso trae el número y exige la decisión.
     // `TYCON_TODAY` existe sólo para que la suite pueda pararse en «después del 20» sin esperar.
     const REVIEW_A_DONE_VENCE = '2026-09-20';
-    const hoyPuesto = require('./lib/legacy-names.js').readEnv('TYCON_TODAY', { where: 'skills/tycon-pipeline/scripts/on-pre-commit.js' }) || '';
+    const hoyPuesto = process.env.TYCON_TODAY || '';
     const hoy = /^\d{4}-\d{2}-\d{2}$/.test(hoyPuesto) ? hoyPuesto : new Date().toISOString().slice(0, 10);
     const gl = path.join(stateDirOf(os.homedir()), 'gates.log');
     let hablo = 0;

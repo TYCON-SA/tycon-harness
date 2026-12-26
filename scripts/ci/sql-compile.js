@@ -48,9 +48,7 @@ const path = require('path');
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { spawnSync } = require('child_process');
 const { runGit } = require('../lib/clean-git-env.js');
-const { readEnv, prepareStateWrite, LegacyNamesError } = require('../lib/legacy-names.js');
 
-const WHERE = 'scripts/ci/sql-compile.js';
 const ES_MIGRACION = /(^|\/)(database|bd)\/.*\.sql$/i; // el mismo criterio que dispara al revisor de migraciones
 
 function arg(nombre) {
@@ -70,13 +68,10 @@ function registrar(fila) {
   try {
     const dir = path.join(stateDirOf(os.homedir()));
     fs.mkdirSync(dir, { recursive: true });
-    // El nombre viejo pasa al nuevo con su historia antes de la primera línea; si la copia falla,
-    // no se anota (un registro nuevo sin la historia del viejo la perdería para siempre).
-    const registro = prepareStateWrite(path.join(dir, 'sql-compile.jsonl'), { where: 'scripts/ci/sql-compile.js' });
-    fs.appendFileSync(registro, JSON.stringify({ ts: new Date().toISOString(), ...fila }) + '\n');
+    fs.appendFileSync(path.join(dir, 'sql-compile.jsonl'), JSON.stringify({ ts: new Date().toISOString(), ...fila }) + '\n');
   } catch (e) {
     // medir nunca rompe el commit, pero una medición que no se anota se dice (si no, la serie se corta callada)
-    process.stderr.write(`⚠️  sql: no se anotó la medición — ${e instanceof LegacyNamesError ? e.message : (e && e.code) || (e && e.message) || e}\n`);
+    process.stderr.write(`⚠️  sql: no se anotó la medición — ${(e && e.code) || (e && e.message) || e}\n`);
   }
 }
 
@@ -108,7 +103,7 @@ function resumenError(salida) {
 }
 
 function main() {
-  if (readEnv('TYCON_SQL_COMPILE', { where: WHERE }) === '0') return;
+  if (process.env.TYCON_SQL_COMPILE === '0') return;
   if (!process.argv.includes('--staged')) {
     console.error('uso: node sql-compile.js --staged [--repo <dir>]');
     return;
@@ -122,9 +117,9 @@ function main() {
   const archivos = lista.split('\0').filter((f) => f && ES_MIGRACION.test(f)).sort();
   if (!archivos.length) return;
 
-  const servidor = readEnv('TYCON_SQL_COMPILE_SERVER', { where: WHERE });
-  const base = readEnv('TYCON_SQL_COMPILE_DATABASE', { where: WHERE });
-  const usuario = readEnv('TYCON_SQL_COMPILE_USER', { where: WHERE });
+  const servidor = process.env.TYCON_SQL_COMPILE_SERVER;
+  const base = process.env.TYCON_SQL_COMPILE_DATABASE;
+  const usuario = process.env.TYCON_SQL_COMPILE_USER;
   const binario = process.env.TYCON_SQL_CMD || 'sqlcmd';
   const repoNombre = path.basename(repo);
 
@@ -160,7 +155,7 @@ function main() {
       const entrada = path.join(tmp, 'entrada.sql');
       fs.writeFileSync(entrada, `SET NOEXEC ON;\nGO\n${texto}\n`);
       const args = ['-S', servidor, '-d', base, '-U', usuario, '-b', '-x', '-l', '10', '-i', entrada];
-      if (readEnv('TYCON_SQL_COMPILE_TRUST_CERTIFICATE', { where: WHERE }) === '1') args.push('-C');
+      if (process.env.TYCON_SQL_COMPILE_TRUST_CERTIFICATE === '1') args.push('-C');
       // Tope corto a propósito: esto corre dentro de un commit. Con la base caída, 10 s de login y 30 s en total por archivo.
       const r = spawnSync(binario, args, { encoding: 'utf8', timeout: 30000, env: process.env });
       if (r.error) {

@@ -89,31 +89,9 @@ n="$(fake_home_count reviewer-rules.jsonl '"repo":"r"' 2>/dev/null)"
 [ "${n:-0}" -gt 0 ] && ok "T15 la medición del caso quedó en la HOME falsa (${n}), no en la real" \
   || no "T15 🔴 la medición del caso no está en la HOME falsa: fue al reviewer-rules.jsonl real"
 
-# ── T16 · el registro con nombre viejo pasa al nuevo sin perder su historia ─────
-# El nombre viejo sale del mapa de renombres (no se escribe literal). Con sólo el viejo en la HOME falsa,
-# la primera medición lo copia al nuevo y anota ahí; el viejo queda intacto hasta el retiro.
-# La copia pública sale sin el perfil del equipo y sin el mapa: ahí no hay nombre viejo que probar, y se dice.
+# La copia pública sale sin el perfil del equipo (T9).
 PUBLIC_COPY=0
-if [ ! -f "${AQUI}/perfil-equipo.json" ] || [ ! -f "${AQUI}/scripts/lib/renames.json" ]; then PUBLIC_COPY=1; fi
-not_measured=0
-viejo=""
-[ "${PUBLIC_COPY}" = 1 ] || viejo="$(node -e 'const m=require(process.argv[1]);const e=m.entries.find(x=>x.batch==="D2"&&x.new.endsWith("/reviewer-rules.jsonl"));process.stdout.write(e?require("path").basename(e.old):"")' "${AQUI}/scripts/lib/renames.json")"
-if [ "${PUBLIC_COPY}" = 1 ]; then
-  echo "⏭ reglas-revisores: T16 NO MEDIDO — copia pública sin el mapa de renombres: no hay nombre viejo del registro que probar. No es un verde."
-  not_measured=$((not_measured+1))
-elif [ -z "${viejo}" ]; then
-  no "T16 el mapa no tiene la entrada D2 de reviewer-rules.jsonl"
-else
-  repo; cambio_tipico
-  rm -f "${FAKE_HOME}/.claude/.tycon-pipeline/reviewer-rules.jsonl"
-  echo '{"ts":"2026-09-01T00:00:00Z","repo":"historia-vieja"}' > "${FAKE_HOME}/.claude/.tycon-pipeline/${viejo}"
-  rc=$(correr)
-  [ "$(fake_home_count reviewer-rules.jsonl 'historia-vieja')" = "1" ] && [ "$(fake_home_count reviewer-rules.jsonl '"repo":"r"')" -gt 0 ] \
-    && ok "T16 el registro nuevo trae la historia del viejo y la medición nueva" \
-    || no "T16 🔴 el registro nuevo no trae la historia del viejo: $(cat "${FAKE_HOME}/.claude/.tycon-pipeline/reviewer-rules.jsonl" 2>/dev/null)"
-  [ "$(wc -l < "${FAKE_HOME}/.claude/.tycon-pipeline/${viejo}" | tr -d ' ')" = "1" ] \
-    && ok "T16 el registro viejo queda intacto (no recibe la medición nueva)" || no "T16 el registro viejo cambió"
-fi
+if { [ ! -f "${AQUI}/team-profile.json" ] && [ ! -f "${AQUI}/perfil-equipo.json" ]; }; then PUBLIC_COPY=1; fi
 
 # Sin la sección: lo dice una vez
 repo; printf '# Proyecto\n\n- Una regla suelta.\n' > CLAUDE.md; git add CLAUDE.md
@@ -444,6 +422,5 @@ rc="$(correr)"
   && ok "T37 repo sin commits y sin CLAUDE.md preparado: silencio" || no "T37 rc=${rc} · «$(cat "${TMP}/o.txt")»"
 cd "${AQUI}" || exit 9
 
-if [ "${not_measured}" -gt 0 ]; then echo "reglas-revisores: ${pasaron} ok, ${fallos} fallos, ${not_measured} no medido(s) (copia pública)"
-else echo "reglas-revisores: ${pasaron} ok, ${fallos} fallos"; fi
+echo "reglas-revisores: ${pasaron} ok, ${fallos} fallos"
 [ "${fallos}" = "0" ]
