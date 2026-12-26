@@ -504,7 +504,8 @@ function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd, coordinadora = c
  * se corre el comando como siempre. `inyectado`: el árbol, las aprobaciones y lo demás del freno, para las pruebas.
  */
 function cuadroAntes({ tipo, args, casa, cwd, sesion, plataforma = process.platform, inyectado = {} } = {}) {
-  const t = TIPOS[tipo];
+  // sólo los tipos propios: «constructor» o «toString» no son una decisión
+  const t = Object.hasOwn(TIPOS, String(tipo)) ? TIPOS[tipo] : null;
   if (!t) return { ok: false, falla: true, motivo: `no conozco la decisión «${tipo}»; las que hay: ${Object.keys(TIPOS).join(', ')}` };
   args = (args || []).map(String);
   if (!conSuForma(t, args)) return { ok: false, falla: true, motivo: `el tipo ${tipo} es el comando ${t.guion} ${t.comando.join(' ')}` };

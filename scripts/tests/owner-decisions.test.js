@@ -298,6 +298,8 @@ test('show: el cuadro del freno antes del comando, con el comando que se corre c
     [od.cuadroAntes({ tipo: 'plan-approval', args: ['complete-step', 'otro'], casa, cwd: casa, sesion: SES }), /es el comando marker\.js complete-step approve-plan/],
     [od.cuadroAntes({ tipo: 'plan-approval', args: PLAN, casa, cwd: casa, sesion: '' }), /sin sesión/],
     [od.cuadroAntes({ tipo: 'no-existe', args: [], casa, cwd: casa, sesion: SES }), /no conozco la decisión/],
+    [od.cuadroAntes({ tipo: 'constructor', args: [], casa, cwd: casa, sesion: SES }), /no conozco la decisión «constructor»/],
+    [od.cuadroAntes({ tipo: '__proto__', args: [], casa, cwd: casa, sesion: SES }), /no conozco la decisión «__proto__»/],
   ];
   for (const [r, motivo] of fallas) {
     assert.match(r.motivo, motivo);
