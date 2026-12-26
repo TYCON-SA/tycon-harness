@@ -328,6 +328,8 @@ const RECORTES = [
   /\s*;\s*echo\s+("?)(?:[A-Za-z_]+=)?\$\?\1\s*$/,
   /\s*&&\s*echo\s+ok\s*$/,
   /\s+(?:2>&1|[12]?>\s*\/dev\/null|&>\s*\/dev\/null)\s*$/,
+  // un filtro de la salida, con palabras sueltas: sin otro tubo, separador, redirección ni nada que el shell evalúe
+  /\s*\|\s*grep(?:\s+[^\s|&;<>()`$\\]+)*\s*$/,
 ];
 
 /** El comando sin los recortes de atrás (`limpio`) y lo que se sacó (`recorte`), o null si no termina en uno. */
@@ -344,8 +346,12 @@ function sinRecorte(comando) {
       break;
     }
   }
+  if (resto === entero) return null;
+  const sacado = entero.slice(resto.length);
+  // sólo un tubo o los finales de la lista: con `||`, `|&`, `;;`, `&` o un salto de renglón, lo que queda no es el comando
+  if (/[|&;]$/.test(resto) || /[\r\n]/.test(sacado)) return null;
   // el recorte tal como lo escribió la sesión
-  return resto !== entero ? { limpio: resto, recorte: entero.slice(resto.length).trim() } : null;
+  return { limpio: resto, recorte: sacado.trim() };
 }
 
 /**
@@ -357,13 +363,14 @@ function comandoLimpio({ comando, guion, guiones }) {
   if (!comando || !guion || guiones.length !== 1 || guion === A().CONTROL) return null;
   const s = sinRecorte(comando);
   // una barra invertida al final cambiaría lo que el shell lee del último argumento
-  if (!s || /\\$/.test(s.limpio) || s.limpio.length > 900) return null;
+  if (!s || /\\$/.test(s.limpio)) return null;
   let can;
   let firmas;
   try { can = A().canonicaDe(s.limpio); firmas = OW().firmasDelComando(s.limpio); } catch (_) { return null; }
   if (!can || can.id !== guion || firmas.length !== 1 || firmas[0] !== guion) return null;
   if (can.palabras.some((w) => w === '--terminal' || /^--terminal=/.test(w))) return null;
-  return s;
+  // largo, no se repite entero: la negativa ya lo muestra
+  return { ...s, largo: s.limpio.length > 900 };
 }
 
 /**
@@ -376,6 +383,7 @@ function firmaEnSuFormaExacta({ guiones, guion, can, enWindows, comando }) {
   const forma = `la firma va en su forma exacta, sola, sin \`cd …&&\`, variables ni envolturas (${(enWindows && s.windowsCommand) || s.command} …)`;
   const sin = comandoLimpio({ comando, guion, guiones });
   if (!sin) return niego(forma);
+  if (sin.largo) return niego(`corré el mismo comando, solo, sin «${una(sin.recorte, 80)}» atrás: ${forma}`);
   return niego(`${sin.limpio}\n↑ corré ése, solo y tal cual, sin «${una(sin.recorte, 80)}» atrás: ${forma}`);
 }
 

@@ -795,9 +795,15 @@ test('T18 Decidir_OrdenDeLasReglas @story-10.35 @ac-18', async (t) => {
 // firmas.
 // 🔴 Falla con: ofrecer un comando que no es el que pidió la sesión menos el recorte (otro texto, otra firma), o que el
 //    comando cambie lo que se decide.
-const OFRECE = [' 2>&1 | tail -5', ' | tail -n 20', ' | tail -n20', ' | head -3', '; echo $?', '; echo "$?"', ' 2>&1; echo "exit=$?"', ' > /dev/null', ' 1>/dev/null', ' 2>/dev/null', ' &>/dev/null', ' 2>&1', ' && echo ok', ' 2>&1 | tail -5; echo $?'];
-const NO_OFRECE = [' | grep x', ' | tee x.log', ' > x.txt', ' | tail -5 | sh', ' || true', ' --terminal 2>&1 | tail -5', ' "$(cat x)" | tail -5', ' \\ | tail -5', ' | tail -5; ls'];
+const OFRECE = [' 2>&1 | tail -5', ' | tail -n 20', ' | tail -n20', ' | head -3', '; echo $?', '; echo "$?"', ' 2>&1; echo "exit=$?"', ' > /dev/null', ' 1>/dev/null', ' 2>/dev/null', ' &>/dev/null', ' 2>&1', ' && echo ok', ' 2>&1 | tail -5; echo $?', ' | grep x', ' 2>&1 | grep -v hermanos | tail -30'];
+const NO_OFRECE = [' | grep "a|b"', ' | grep x > y.txt', ' | tee x.log', ' > x.txt', ' | tail -5 | sh', ' || true', ' --terminal 2>&1 | tail -5', ' "$(cat x)" | tail -5', ' \\ | tail -5', ' | tail -5; ls'];
 const ADELANTE = ['cd /r && ', 'X=1 '];
+// cada separador delante de un recorte: sólo un tubo y los finales de la lista dan el comando limpio
+const SEPARADORES = [
+  ['|', ' | tail -5', true], ['||', ' || tail -5', false], ['|&', ' |& tail -5', false], [';', '; echo $?', true],
+  [';;', ' ;; echo $?', false], ['&&', ' && echo ok', true], ['&', ' & echo ok', false], ['salto de renglón', '\n| tail -5', false],
+];
+const LARGO = `node ${MARKER} complete-step approve-plan --approved '${'x'.repeat(950)}'`;
 const CONTROL = `bash ${RAIZ_EN_LA_CONSOLA}/scripts/ci/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect ${'a'.repeat(64)}`;
 const SIN_EL_COMANDO = { firmaEnSuFormaExacta: (ctx) => R.REGLAS.firmaEnSuFormaExacta({ ...ctx, comando: undefined }) };
 const conComando = (command, o = {}) => ({ ...o, evento: { tool_input: { command } } });
@@ -847,15 +853,37 @@ test('T20 FirmaConRecorte_ElComandoOfrecidoEsUnComienzoExacto', async (t) => {
 });
 
 test('T21 FirmaConRecorte_ElComandoNoCambiaLoQueSeDecide', async (t) => {
-  const todos = [...OFRECE.map((s) => CMD + s), ...NO_OFRECE.map((s) => CMD + s), ...ADELANTE.map((a) => a + CMD), CMD, `${CONTROL} | tail -5`];
+  const todos = [...OFRECE.map((s) => CMD + s), ...NO_OFRECE.map((s) => CMD + s), ...ADELANTE.map((a) => a + CMD), ...SEPARADORES.map(([, s]) => CMD + s), CMD, `${CONTROL} | tail -5`, `${LARGO} | tail -5`];
   for (const cmd of todos) {
     for (const plataforma of ['darwin', 'win32']) {
       await t.test(`${plataforma}: ${cmd.slice(-28)}`, (tt) => {
         const con = pedir(casaNueva(tt), conComando(cmd, { plataforma }));
         const sin = pedir(casaNueva(tt), conComando(cmd, { plataforma }), SIN_EL_COMANDO);
         assert.deepStrictEqual([sin.decision, sin.firmas], [con.decision, con.firmas]);
-        if (!con.texto.startsWith(CMD) && !con.texto.startsWith('el mismo comando')) assert.strictEqual(sin.texto, con.texto);
+        if (!con.texto.startsWith(CMD) && !con.texto.startsWith('corré el mismo comando')) assert.strictEqual(sin.texto, con.texto);
       });
     }
   }
+});
+
+// Con `||`, `|&`, `;;`, `&` o un salto de renglón delante del recorte, sacarlo no deja el comando: queda la negativa de siempre.
+// 🔴 Falla con: un comando ofrecido que termina en un separador colgado (`CMD |`, `CMD ;`).
+test('T22 FirmaConRecorte_SoloUnTuboOLosFinalesDeLaListaDanElComandoLimpio', async (t) => {
+  for (const [sep, s, ofrece] of SEPARADORES) {
+    await t.test(`«${sep}»`, (tt) => {
+      const r = pedir(casaNueva(tt), conComando(CMD + s));
+      assert.strictEqual(r.decision, 'deny', r.texto);
+      if (ofrece) assert.ok(r.texto.startsWith(`${CMD}\n↑ corré ése`), r.texto);
+      else assert.ok(r.texto.startsWith('la firma va en su forma exacta, sola'), r.texto);
+    });
+  }
+});
+
+// Una firma de más de 900 letras con un recorte: la negativa dice qué sacar y no repite el comando, que ya muestra entero.
+// 🔴 Falla con: el comando largo escrito dos veces, o la negativa de siempre sin decir qué sacar.
+test('T23 FirmaLargaConRecorte_DiceQueSacarSinRepetirElComando', (t) => {
+  const r = pedir(casaNueva(t), conComando(`${LARGO} 2>&1 | tail -5`));
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.ok(r.texto.startsWith('corré el mismo comando, solo, sin «2>&1 | tail -5» atrás: la firma va en su forma exacta, sola'), r.texto);
+  assert.ok(!r.texto.includes('x'.repeat(950)), 'repite el comando largo');
 });
