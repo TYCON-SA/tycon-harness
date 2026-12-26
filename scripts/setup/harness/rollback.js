@@ -340,7 +340,7 @@ function isHarnessScript(quoted, rel, tree) {
 /**
  * Volver a una versión que registra un gancho del arnés con un filtro más angosto que el de hoy (un pedido que le sumó una
  * herramienta): antes del aplicador de esa versión, el gancho se mueve, tal cual, a un renglón con el filtro de destino
- * (el que ya hay con ese filtro, o uno nuevo en el lugar del de hoy). El aplicador mueve un gancho hacia un filtro más
+ * (el que ya hay con ese filtro, o uno nuevo en el lugar del de hoy); a cada uno, si el de hoy contiene varios. El aplicador mueve un gancho hacia un filtro más
  * amplio, nunca hacia uno más angosto: sin esto, el de destino lo suma con su filtro y deja el de hoy, y el gancho corre
  * dos veces. Se mueve y no se saca: si el aplicador de destino no corre o no lo registra (un perfil que no lee, una
  * falla), el freno sigue registrado. Sólo toca un gancho del arnés que la lista de destino registra para ese mismo
@@ -379,11 +379,13 @@ function narrowWidenedMatchers(home, tree, say) {
         if (!own.length) return true;
         // con un filtro que la versión de destino ya usa, queda como está
         if (own.some((r) => r.want.length === have.length && r.want.every((x) => have.includes(x)))) return true;
-        const to = own.find((r) => r.want.length < have.length && r.want.every((x) => have.includes(x)));
-        if (!to) return true;
-        moves.push({ from: entry, to, hk });
+        // a cada filtro de destino que el de hoy contiene: si la versión de destino lo registra en dos renglones, va a
+        // los dos, así cada herramienta sigue con su freno aunque el aplicador de destino no corra
+        const tos = own.filter((r) => r.want.length < have.length && r.want.every((x) => have.includes(x)));
+        if (!tos.length) return true;
+        tos.forEach((to, i) => moves.push({ from: entry, to, hk: i ? { ...hk } : hk }));
         n += 1;
-        names.add(path.basename(to.rel));
+        names.add(path.basename(tos[0].rel));
         return false;
       });
     }

@@ -549,6 +549,12 @@ test('T15 Rollback_NarrowsWidenedMatcher_OnlyHarnessHooks', (t) => {
   RB.narrowWidenedMatchers(C.home, target, () => {});
   assert.deepStrictEqual(leer(C).hooks.PreToolUse, [{ matcher: 'SendMessage|AskUserQuestion', hooks: [{ type: 'command', command: 'echo "otro"' }, { type: 'command', command: guard }] }]);
   assert.match(said.join('\n'), /background-question-guard\.js/);
+  // un filtro de hoy que contiene dos de destino del mismo guion: el gancho va a los dos, cada herramienta con su freno
+  fs.writeFileSync(C.settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'AskUserQuestion|SendMessage|Edit|Write', hooks: [{ type: 'command', command: guard }] }] } }));
+  RB.narrowWidenedMatchers(C.home, target, () => {});
+  const both = leer(C).hooks.PreToolUse;
+  assert.deepStrictEqual(both.map((e) => e.matcher).sort(), ['Edit|Write', NARROW].sort(), JSON.stringify(both));
+  for (const e of both) assert.deepStrictEqual(e.hooks, [{ type: 'command', command: guard }], e.matcher);
   // con el filtro que el destino ya usa, nada cambia
   fs.writeFileSync(C.settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'SendMessage|AskUserQuestion', hooks: [{ type: 'command', command: guard }] }] } }));
   const same = fs.readFileSync(C.settings, 'utf8');
