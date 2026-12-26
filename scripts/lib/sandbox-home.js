@@ -30,7 +30,12 @@ function isSandboxHome(home = os.homedir(), account = accountHome()) {
   if (!home || !account) return false;
   const a = canonical(home);
   const b = canonical(account);
-  return process.platform === 'win32' ? a.toLowerCase() !== b.toLowerCase() : a !== b;
+  // en Mac y Linux, tal cual: dos carpetas que sólo difieren en mayúsculas pueden ser dos en un disco que las distingue
+  if (process.platform !== 'win32') return a !== b;
+  // en Windows, sin mayúsculas y con los acentos en una sola forma: la comparación común, que se carga sólo acá para que
+  // en Mac y Linux el ayudante no dependa de la carpeta de skills (sin ella, quien lo llama sigue como siempre)
+  const { samePath } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
+  return !samePath(a, b, 'win32');
 }
 
 module.exports = { isSandboxHome, accountHome };

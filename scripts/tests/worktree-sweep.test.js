@@ -98,10 +98,17 @@ function mergear(L, rama) {
   git(L.repo, 'fetch', '-q', 'origin');
 }
 
-function correr(L, args = [], env = {}, cwd = L.base) {
+// La carpeta de la cuenta, según el sistema, es la casa de juguete: así el barrido la trata como la casa de una máquina
+// de verdad. Sin esto la casa de juguete es una casa de prueba, y el arranque y la pasada de fondo no barren nada. La
+// precarga va por NODE_OPTIONS para que llegue también a la pasada de fondo que lanza el arranque.
+const PRECARGA = path.join(tmp, 'cuenta.js');
+fs.writeFileSync(PRECARGA, "const os = require('os'); const h = process.env.TEST_ACCOUNT_HOME; if (h) { const o = os.userInfo; os.userInfo = (...a) => ({ ...o(...a), homedir: h }); }\n");
+const comoLaCuenta = (home) => ({ TEST_ACCOUNT_HOME: home, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(PRECARGA.replace(/\\/g, '/'))}`.trim() });
+
+function correr(L, args = [], env = {}, cwd = L.base, { cuenta = true } = {}) {
   const r = spawnSync(process.execPath, [HOOK, ...args], {
     cwd, encoding: 'utf8',
-    env: { ...process.env, ...GIT_ENV, HOME: L.home, USERPROFILE: L.home, XDG_DATA_HOME: path.join(L.home, '.local', 'share'), TYCON_REPOS_ROOT: L.root, TYCON_WORKTREE_SWEEP_IDLE_HOURS: '0', TYCON_WORKTREE_SWEEP: '', TYCON_EVAL_SANDBOX: '', ...env },
+    env: { ...process.env, ...GIT_ENV, HOME: L.home, USERPROFILE: L.home, XDG_DATA_HOME: path.join(L.home, '.local', 'share'), TYCON_REPOS_ROOT: L.root, TYCON_WORKTREE_SWEEP_IDLE_HOURS: '0', TYCON_WORKTREE_SWEEP: '', TYCON_EVAL_SANDBOX: '', ...(cuenta ? comoLaCuenta(L.home) : {}), ...env },
   });
   return { rc: r.status, out: r.stdout, err: r.stderr };
 }
@@ -960,6 +967,41 @@ test('T-2176 Ramas_ElConteoSemanal_NoCuentaLaQueElServidorYaBorro', () => {
   assert.strictEqual(r.rc, 0, r.err);
   assert.ok(remotas(L).includes('feat/sigue'), 'sacó la que sigue una rama local');
   assert.strictEqual(resultado(L).branches.total, 1, 'contó como «el servidor no borró» una que el servidor ya borró');
+});
+
+// ── Una casa de prueba no barre las carpetas de la máquina ─────────────────────────────────────────────────────────
+
+const { accountHome } = require(path.join(REPO, 'scripts', 'lib', 'sandbox-home.js'));
+const sinCuenta = () => (accountHome() ? false : 'el sistema no dice la carpeta de la cuenta');
+
+// 🔴 Falla con: un laboratorio que simulaba el arranque con otra HOME barría las carpetas de trabajo de la máquina.
+test('T-CASA-1 CasaDePrueba_NoBarre — con una HOME que no es la de la cuenta, ni el arranque ni la pasada de fondo tocan una carpeta ya mergeada', { skip: sinCuenta() }, () => {
+  const L = lugar();
+  const wt = carpeta(L, 'producto-wt-casa', 'feat/casa');
+  mergear(L, 'feat/casa');
+  const pasada = correr(L, ['--pass'], {}, L.base, { cuenta: false });
+  assert.strictEqual(pasada.rc, 0, pasada.err);
+  assert.ok(fs.existsSync(wt), 'la pasada de fondo barrió desde una casa de prueba');
+  const inicio = correr(L, [], {}, L.base, { cuenta: false });
+  assert.strictEqual(inicio.rc, 0, inicio.err);
+  assert.strictEqual(inicio.out, '');
+  // el arranque no lanza la pasada: tras un rato sigue sin resultado, sin candado y con la carpeta en su lugar
+  for (let i = 0; i < 30 && !resultado(L); i++) esperar(100);
+  assert.strictEqual(resultado(L), null, 'el arranque lanzó una pasada desde una casa de prueba');
+  assert.ok(!fs.existsSync(candado(L)));
+  assert.ok(fs.existsSync(wt));
+  assert.ok(ramas(L).includes('feat/casa'), 'borró la rama');
+});
+
+test('T-CASA-2 CasaDeLaCuenta_BarreComoSiempre — con la HOME de la cuenta, la misma carpeta mergeada se borra', { skip: sinCuenta() }, () => {
+  const L = lugar();
+  const wt = carpeta(L, 'producto-wt-cuenta', 'feat/cuenta');
+  mergear(L, 'feat/cuenta');
+  const r = arranque(L);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.ok(resultado(L), 'el arranque no lanzó la pasada');
+  assert.ok(!fs.existsSync(wt), 'con la casa de la cuenta no barrió');
+  assert.ok(!ramas(L).includes('feat/cuenta'));
 });
 
 // ── Una sola carpeta, al cerrar su sesión o al entrar su pedido (T-1905) ───────────────────────────────────────────
