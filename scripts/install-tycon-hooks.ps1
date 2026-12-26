@@ -1059,7 +1059,9 @@ if (-not $Check -and (Get-Command node -ErrorAction SilentlyContinue)) {
             catch { $qsOut = @("$($_.Exception.Message)"); $qsRc = -1 }
             finally { $ErrorActionPreference = $eapQs }
             if ($qsRc -ne 0) {
-                $qsRojas = @($qsOut | Where-Object { $_ -like 'rojas: *' })[0]
+                $qsRojas = $qsOut | Where-Object { $_ -like 'rojas: *' } | Select-Object -First 1
+                # sin ese renglón (se cayó o la cortaron), el último que dijo: el motivo, en vez de un «FALLÓ» sin causa
+                if (-not $qsRojas) { $qsRojas = $qsOut | Where-Object { "$_".Trim() } | Select-Object -Last 1 }
                 $qsRojasTxt = if ($qsRojas) { " — $(if ($qsRojas.Length -gt 400) { $qsRojas.Substring(0, 400) } else { $qsRojas })" } else { '' }
                 Write-Host "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull$qsRojasTxt (skills: $utSkills) — hooks/gates pueden tener una regresión."
                 # la misma corrida (la casa vacía y el mismo Node): un `node --test` suelto con la casa de verdad puede pasar

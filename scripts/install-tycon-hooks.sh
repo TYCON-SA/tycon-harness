@@ -812,6 +812,8 @@ elif [[ ${#UT_PRESENT[@]} -gt 0 ]]; then
     if [[ -f "$SKILLS_DIR_JS" ]]; then UT_FROM="$(_skills_dir read --source 2>/dev/null)" || UT_FROM="sin dato"; fi
     # sin el renglón (no corrió, la cortaron, se cayó) grep sale 1: con set -e y pipefail cortaría el instalador callado
     QS_ROJAS="$(printf '%s\n' "$QS_OUT" | grep -m1 '^rojas: ' | cut -c1-400)" || QS_ROJAS=""
+    # sin ese renglón (se cayó o la cortaron), el último que dijo: el motivo, en vez de un «FALLÓ» sin causa
+    [[ -n "$QS_ROJAS" ]] || QS_ROJAS="$(printf '%s\n' "$QS_OUT" | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-400)" || QS_ROJAS=""
     echo "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull${QS_ROJAS:+ — $QS_ROJAS} (skills: ${UT_SKILLS} · salió de: ${UT_FROM}) — hooks/gates pueden tener una regresión."
     # la misma corrida (la casa vacía y el mismo Node): un `node --test` suelto con la casa de verdad puede pasar
     echo "   Diagnóstico: \"$HNODE\" \"$QUICK_SUITE_JS\" --state-dir \"$QS_STATE\" --watch \"$UT_SKILLS/tycon-pipeline/scripts\" ${UT_PRESENT[*]} (el detalle, en $QS_STATE/quick-suite.log)"

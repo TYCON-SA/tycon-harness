@@ -234,6 +234,8 @@ test('QuickSuite_Installer_UsesRunner — el aplicador corre la suite rápida po
   assert.match(sh, /grep -m1 '\^rojas: '/, 'el rojo del aplicador no dice qué suite ni qué prueba');
   // sin el renglón (no corrió, la cortaron) grep sale 1: con set -e y pipefail el instalador se cortaba callado
   assert.match(sh, /grep -m1 '\^rojas: ' \| cut -c1-400\)" \|\| QS_ROJAS=""/, 'sin el renglón «rojas:» el instalador se corta sin avisar');
+  // y sin ese renglón (se cayó o la cortaron) dice el último que dijo, no un «FALLÓ» sin causa
+  assert.match(sh, /\[\[ -n "\$QS_ROJAS" \]\] \|\| QS_ROJAS="\$\(printf '%s\\n' "\$QS_OUT" \| grep -v '\^\[\[:space:\]\]\*\$' \| tail -n 1/, 'sin el renglón «rojas:» el aviso no dice la causa');
   assert.match(sh, /Diagnóstico: \\"\$HNODE\\" \\"\$QUICK_SUITE_JS\\"/, 'el diagnóstico no repite la corrida del arranque');
   assert.doesNotMatch(sh, /Diagnóstico: node --test/, 'el diagnóstico sigue proponiendo un node --test suelto');
 });
@@ -335,6 +337,19 @@ test('QuickSuite_Roja_DiceQueSuiteYQuePrueba — la salida y el registro nombran
   const v = correr(verde, [suite(verde, 'verde')]);
   assert.strictEqual(v.status, 0);
   assert.doesNotMatch(v.stdout || '', /rojas: /, 'con todo verde no dice nada');
+});
+
+test('QuickSuite_RojaConMuchaSalida_IgualDiceQuePrueba — el nombre llega aunque los tubos se vacíen después de salir', () => {
+  // 'exit' llega antes de que los tubos terminen de vaciarse: el renglón de las rojas se leía a medias
+  const c = armar();
+  const f = path.join(c.watch, 'tests', 'ruidosa.test.js');
+  fs.writeFileSync(f, `'use strict';
+const { test } = require('node:test');
+test('ruidosa al final', () => { process.stdout.write('x'.repeat(4 * 1024 * 1024) + '\\n'); throw new Error('roja a propósito'); });
+`);
+  const r = correr(c, [f]);
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stdout || '', /^rojas: .*ruidosa\.test\.js \(ruidosa al final\)/m, `el renglón perdió el nombre de la prueba: ${(r.stdout || '').slice(0, 300)}`);
 });
 
 test('QuickSuite_RojaPorElPisoDeNode_DiceLaCausa — si la frenó el piso de Node, el renglón lo dice', () => {

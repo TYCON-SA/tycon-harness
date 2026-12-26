@@ -55,6 +55,7 @@ test('InstaladorWindows_LasCorrePorElCorredorYNoConCheck', () => {
   assert.match(bloque, /la suite de la capa determinista FALLÓ tras el pull/, 'el rojo se dice como en el .sh');
   // como en el .sh: el rojo nombra la suite y la prueba, y el diagnóstico repite la corrida del arranque
   assert.match(bloque, /-like 'rojas: \*'/, 'el rojo no dice qué suite ni qué prueba');
+  assert.match(bloque, /if \(-not \$qsRojas\) \{ \$qsRojas = \$qsOut \| Where-Object \{ "\$_"\.Trim\(\) \} \| Select-Object -Last 1 \}/, 'sin el renglón «rojas:» el aviso no dice la causa');
   assert.match(bloque, /Diagnóstico: & `"\$\(\$script:NodeProgram\)`" `"\$QuickSuiteJs`"/, 'el diagnóstico no repite la corrida del arranque');
   assert.doesNotMatch(bloque, /Diagnóstico: node --test/, 'el diagnóstico sigue proponiendo un node --test suelto');
   assert.doesNotMatch(PS1, /no corre las suites rápidas del \.sh/, 'la cabecera ya no dice que no las corre');

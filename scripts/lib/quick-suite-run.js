@@ -134,6 +134,8 @@ const WIN = process.platform === 'win32';
 const TOPE_SIN_CORREDOR_MS = 10 * 60000;
 // Después del SIGTERM al grupo de una suite cortada por su tope, el SIGKILL.
 const GRACIA_MS = 5000;
+// Lo que se espera a que cierren los tubos de una suite ya terminada, para leer sus últimos renglones.
+const TUBOS_MS = 2000;
 const duracion = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.round(ms / 1000)} s`);
 
 /**
@@ -265,6 +267,18 @@ function runOne(file, ruta, { env, tope, base, stateDir, rojas }) {
     const child = spawn(process.execPath, ['--test', '--test-reporter=tap', file], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], detached: !WIN, env: LAB.entornoDeSuite(env, carpeta.dir) });
     const lector = lectorDeSalida();
     for (const s of [child.stdout, child.stderr]) if (s) { s.setEncoding('utf8'); s.on('data', lector.leer); s.on('error', () => { /* la salida no decide el veredicto */ }); }
+    // 'exit' puede llegar con salida todavía en los tubos: se lee hasta que cierran, con un tope por si un proceso de
+    // fondo de la suite los deja abiertos (lo que falte sólo le quita nombres al renglón, no cambia el veredicto)
+    const tubosCerrados = Promise.all([child.stdout, child.stderr].map((s) => new Promise((r) => {
+      if (!s || s.destroyed || s.readableEnded) { r(); return; }
+      s.once('close', r);
+      s.once('end', r);
+    })));
+    const leerHastaElCierre = () => new Promise((r) => {
+      const t = setTimeout(r, TUBOS_MS);
+      if (t.unref) t.unref();
+      tubosCerrados.then(() => { clearTimeout(t); r(); });
+    });
     const roja = (motivo) => {
       lector.fin();
       const r = resumenDeRoja(ruta, lector);
@@ -290,6 +304,7 @@ function runOne(file, ruta, { env, tope, base, stateDir, rojas }) {
       // su número de proceso puede ser ya de otro programa, y no se corta nada
       if (child.pid && !WIN) matarGrupo(child.pid, 'SIGKILL');
       vivas.delete(v); // antes de esperar: su grupo ya no es de esta suite, y un corte en la espera no lo vuelve a matar
+      await leerHastaElCierre();
       // los de fondo que se fueron de su grupo terminan antes de medir (o se cortan pasado el tope, y se dice): lo que
       // escriben o borran tarde no cambia el veredicto según la carga (T-1893). La cortada por su tope no espera.
       const espera = LAB.esperarALaSuite ? await LAB.esperarALaSuite(carpeta.dir, { tope: cortada ? 0 : LAB.topeDeEspera(env) }) : null;
