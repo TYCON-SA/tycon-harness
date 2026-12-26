@@ -567,7 +567,7 @@
       "guion": "background-question-guard.js",
       "spec": "@tcg:background-question-guard.js",
       "evento": "PreToolUse",
-      "matcher": "AskUserQuestion|mcp__spokenly__ask_user_dictation|SendMessage",
+      "matcher": "AskUserQuestion|mcp__spokenly__ask_user_dictation|mcp__ccd_turn__wrap_up|SendMessage",
       "clase": "calidad",
       "como_frena": "deny",
       "entrada_tipica": {
@@ -582,7 +582,7 @@
       },
       "varios_registros": {
         "cuantos": 3,
-        "cuales": "las preguntas y los mensajes (AskUserQuestion, el dictado, SendMessage), la consola (Bash, PowerShell) y las ediciones (Edit, Write, MultiEdit, NotebookEdit): un registro de hooks-list.json para cada uno, y un renglón para cada registro"
+        "cuales": "las preguntas y los mensajes (AskUserQuestion, el dictado, el recuadro de cierre de la app, SendMessage), la consola (Bash, PowerShell) y las ediciones (Edit, Write, MultiEdit, NotebookEdit): un registro de hooks-list.json para cada uno, y un renglón para cada registro"
       }
     },
     {
@@ -618,7 +618,7 @@
       "entrada_tipica": "rm -rf x",
       "varios_registros": {
         "cuantos": 3,
-        "cuales": "las preguntas y los mensajes (AskUserQuestion, el dictado, SendMessage), la consola (Bash, PowerShell) y las ediciones (Edit, Write, MultiEdit, NotebookEdit): un registro de hooks-list.json para cada uno, y un renglón para cada registro"
+        "cuales": "las preguntas y los mensajes (AskUserQuestion, el dictado, el recuadro de cierre de la app, SendMessage), la consola (Bash, PowerShell) y las ediciones (Edit, Write, MultiEdit, NotebookEdit): un registro de hooks-list.json para cada uno, y un renglón para cada registro"
       }
     },
     {
@@ -660,7 +660,7 @@
       },
       "varios_registros": {
         "cuantos": 3,
-        "cuales": "las preguntas y los mensajes (AskUserQuestion, el dictado, SendMessage), la consola (Bash, PowerShell) y las ediciones (Edit, Write, MultiEdit, NotebookEdit): un registro de hooks-list.json para cada uno, y un renglón para cada registro"
+        "cuales": "las preguntas y los mensajes (AskUserQuestion, el dictado, el recuadro de cierre de la app, SendMessage), la consola (Bash, PowerShell) y las ediciones (Edit, Write, MultiEdit, NotebookEdit): un registro de hooks-list.json para cada uno, y un renglón para cada registro"
       }
     },
     {
