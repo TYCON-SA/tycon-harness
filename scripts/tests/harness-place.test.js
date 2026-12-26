@@ -171,7 +171,7 @@ test('T1 PlaceNames_EnglishIdentifiers_NoRealNames_PublicRepoNameUnwritten', () 
 // los archivos que toman el nombre de place.js
 const AC3_FILES = ['scripts/lib/canonical-path.js', 'scripts/setup/harness.js', 'scripts/setup/harness/remove.js',
   'scripts/setup/harness/shared.js', 'scripts/setup/harness/snapshot.js', 'scripts/setup/harness/channel.js', 'scripts/setup/harness/report.js',
-  'scripts/instincts/instinct-draft.js', 'scripts/publishing/export.js', 'scripts/tests/lib/settings-hooks-diff.js'];
+  'scripts/instincts/instinct-draft.js', 'scripts/publishing/internal-history.js', 'scripts/tests/lib/settings-hooks-diff.js'];
 test('T3 PlaceConstant_SingleDefinition_SamePathWin32', () => {
   // los dos nombres y sus rutas se definen en tycon-home.js (la raíz de todas las rutas del arnés, sin
   // dependencias); place.js es su fachada y no carga nada más
@@ -311,9 +311,9 @@ test('T13 Recognizers_BothNamesAsSegments_LegacyOnlyDeclared', () => {
   fs.symlinkSync(PLACE.placePath(home), PLACE.legacyPlacePath(home), process.platform === 'win32' ? 'junction' : 'dir');
   const forms = ln.repoForms(clone, 'arnes', home);
   assert.ok(forms.includes(`~/.claude/${PLACE.PLACE_NAME}`) && forms.includes(`~/.claude/${PLACE.LEGACY_PLACE_NAME}`), `legacy-names repoForms: ${forms.join(' · ')}`);
-  // export.js: las formas de escribir una ruta del arnés instalado (cualquiera de los dos nombres del lugar, la variable del arnés o la carpeta de las skills) se leen como ruta desde la raíz del repo
-  const src = read('scripts/publishing/export.js');
-  assert.match(src, /function PREFIJOS_COMANDO\(\)/);
+  // internal-history.js: las formas de escribir una ruta del arnés instalado (cualquiera de los dos nombres del lugar, la variable del arnés o la carpeta de las skills) se leen como ruta desde la raíz del repo
+  const src = read('scripts/publishing/internal-history.js');
+  assert.match(src, /function installPrefixes\(\)/);
   // los que no se pueden llamar (un guion y dos hooks): los dos nombres como segmento, nunca como subcadena
   const ws = read('scripts/tools/tycon-worktree.sh');
   for (const n of [PLACE.PLACE_NAME, PLACE.LEGACY_PLACE_NAME]) assert.ok(ws.includes(`*"/${n}"|*"/${n}/"*`), `tycon-worktree.sh: ${n} como segmento`);
@@ -578,7 +578,7 @@ test('T48 PublishedProse_InternalRepoName_SaysTheHarness_ReadmeUnderLimit', () =
   // lo que el núcleo deja afuera (allowlist.json → packages.core.*.out: una skill interna, una historia) no se publica
   const allowFile = path.join(ROOT, 'scripts', 'publishing', 'allowlist.json');
   const out = fs.existsSync(allowFile) ? Object.values(JSON.parse(fs.readFileSync(allowFile, 'utf8')).packages.core).flatMap((src) => (src.out || []).map((x) => x.glob)) : [];
-  const { coincide } = require(path.join(ROOT, 'scripts', 'publishing', 'export.js'));
+  const { matchesGlob: coincide } = require(path.join(ROOT, 'scripts', 'ci', 'check-publishable-tree.js'));
   const shippedProse = prose.filter((f) => !out.some((g) => coincide(g, f)));
   const bad = [];
   for (const f of shippedProse) for (const l of publishedLines(read(f))) if (INTERNAL_NAME_RX.test(l.replace(new RegExp(LEGACY_PATH_RX.source, 'g'), ''))) bad.push(`${f}: ${l.trim().slice(0, 140)}`);
@@ -596,7 +596,7 @@ test('T48 PublishedProse_InternalRepoName_SaysTheHarness_ReadmeUnderLimit', () =
   assert.deepStrictEqual(publishedLines(toy).filter((l) => INTERNAL_NAME_RX.test(l)).length, 1, 'el espejo de publishedLines');
 });
 
-// T49-T51. Lo publicado se decide como lo decide el exportador por la lista blanca
+// T49-T51. Lo publicado se decide por la lista blanca, con las exclusiones fijas del control de lo publicable
 // (allowlist.json: `in` de algún paquete y ningún `out` de esa fuente); la medición de verdad, sobre la copia armada, es
 // T52 en export-real.test.sh. Sin allowlist.json (la copia pública no lo trae) estas tres no se pueden medir, y se dice.
 const INTERNAL_LIST = JSON.parse(read('scripts/tests/fixtures/public-copy-internal-name.json'));
@@ -608,7 +608,7 @@ const withoutPlacePath = (l) => l.replace(new RegExp(LEGACY_PATH_RX.source, 'g')
 function shippedPredicate() {
   const allowFile = path.join(ROOT, 'scripts', 'publishing', 'allowlist.json');
   if (!fs.existsSync(allowFile)) return null;
-  const { coincide, EXCLUIDOS_SIEMPRE } = require(path.join(ROOT, 'scripts', 'publishing', 'export.js'));
+  const { matchesGlob: coincide, ALWAYS_EXCLUDED: EXCLUIDOS_SIEMPRE } = require(path.join(ROOT, 'scripts', 'ci', 'check-publishable-tree.js'));
   const allow = JSON.parse(fs.readFileSync(allowFile, 'utf8'));
   const never = (EXCLUIDOS_SIEMPRE || []).map((x) => x.glob);
   const glob = (x) => (typeof x === 'string' ? x : x.glob);

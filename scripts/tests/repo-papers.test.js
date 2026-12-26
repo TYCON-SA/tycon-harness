@@ -817,15 +817,9 @@ const effectName = (e) => String(e.id || e.id_pattern);
  */
 const wholeToken = (token) => new RegExp(`${escapeRe(token)}(?![A-Za-z0-9_./-])`, 'g');
 const namesToken = (text, token) => wholeToken(token).test(text);
-/**
- * Los KB del índice (INDEX.md) que la línea de import carga en cada sesión, TAL COMO SALE en la copia pública: el de la raíz sin sus
- * bloques internos (la misma transformación que le aplica el exportador). El del repo interno pesa más.
- */
+/** Los KB del índice (INDEX.md) que la línea de import carga en cada sesión: el archivo entero, como se publica. */
 function importedReadmeKb() {
-  const { internalBlocks } = require(path.join(PUBLISHING, 'public-copy.js'));
-  const r = internalBlocks(fs.readFileSync(path.join(RAIZ, 'INDEX.md'), 'utf8'), 'INDEX.md');
-  assert.deepStrictEqual(r.errors, [], 'INDEX.md: sus bloques internos están mal marcados');
-  return Math.round(Buffer.byteLength(r.text, 'utf8') / 1024);
+  return Math.round(fs.statSync(path.join(RAIZ, 'INDEX.md')).size / 1024);
 }
 
 /** Los efectos de portada que una portada no nombra, el orden de la sección y el tamaño del README. */
@@ -1741,7 +1735,7 @@ test('Papeles_Referencia_SeccionDePalabras', async (t) => {
 // Cada papel sale por la lista blanca desde su lugar: lo toma un «in» del núcleo. La clasificación del exportador —la que
 // usan el freno de nombres y el de historia interna— decide con esa lista qué sale y qué se mira. Un papel que ningún
 // «in» toma no lo mira nadie, y LICENSE o NOTICE en la raíz quedan sin clasificar.
-const { coincide } = require(path.join(PUBLISHING, 'export.js'));
+const { matchesGlob: coincide } = require(path.join(RAIZ, 'scripts', 'ci', 'check-publishable-tree.js'));
 const corePublicIn = () => {
   const list = JSON.parse(fs.readFileSync(path.join(PUBLISHING, 'allowlist.json'), 'utf8'));
   return (((list.packages || {}).core || {}).arnes || {}).in || [];

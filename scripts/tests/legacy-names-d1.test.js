@@ -36,9 +36,10 @@ const WORDS = path.join(RAIZ, 'scripts', 'lib', 'spanish-words.json');
 const EXPECTED_RENAMED_FILES = 8;
 // value-vocabulary: un umbral retirado del tablero sale de la clasificación (lo guardado en su historia queda)
 const EXPECTED_COUNT = { key: 118, comment: 26, 'value-vocabulary': 37, path: 1 };
-// Claves opcionales que hoy ninguna entrada usa: `archivo\tclave` →
-// quién la lee. La clave no se puede buscar en el archivo; se busca, con su nombre nuevo, en su lector.
-const UNUSED_TODAY = new Map([['scripts/publishing/allowlist.json\tuntil', 'scripts/publishing/export.js']]);
+// Claves opcionales que hoy ninguna entrada usa: `archivo\tclave` → quién la lee. La clave no se puede buscar en el
+// archivo; se busca, con su nombre nuevo, en su lector. Sin lector (`null`): ya nadie la lee —`until` de la lista blanca
+// la leía el exportador cuando clasificaba— y no hay dónde mirarla.
+const UNUSED_TODAY = new Map([['scripts/publishing/allowlist.json\tuntil', null]]);
 const BUDGET_NEW = 'claude-md-blocks/budget.json';
 const PACK = 'packs/bizuit/pack.json';
 
@@ -160,7 +161,9 @@ test('T46a · BatchD_KeysClassifiedAndRecounted — cada clave quedó como dice 
       } else {
         assert.ok(!kept.has(r.old), `${file}: «${r.old}» es esquema y también un id con historia en el mismo archivo — lo decide el dueño antes de renombrar`);
         assert.ok(!keys.has(r.old), `${file}: la clave «${r.old}» (${r.cls}) sigue en castellano; va «${r.new}»`);
+        const unused = UNUSED_TODAY.has(`${file}\t${r.new}`);
         const reader = UNUSED_TODAY.get(`${file}\t${r.new}`);
+        if (unused && !reader && !keys.has(r.new)) continue;
         if (reader && !keys.has(r.new)) {
           // la clave es opcional y hoy ninguna entrada la usa: el nombre nuevo se mira en quien la lee
           const src = fs.readFileSync(path.join(root, reader), 'utf8');

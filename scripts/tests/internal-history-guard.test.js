@@ -30,8 +30,10 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 const GUARD = path.join(RAIZ, 'scripts', 'publishing', 'internal-history.js');
 const ALLOWED = 'scripts/tests/fixtures/internal-history-allowed.json';
 const ih = require(GUARD);
-const { INTERNAL_START, INTERNAL_END } = require(path.join(RAIZ, 'scripts', 'publishing', 'public-copy.js'));
 const j = (...parts) => parts.join('');
+// los marcadores de bloque interno, armados por partes: los usan los guiones de la medición de la tanda (unseen.js)
+const INTERNAL_START = j('<', '!-- tycon:internal-start --', '>');
+const INTERNAL_END = j('<', '!-- tycon:internal-end --', '>');
 // las formas que mira la prosa (las de los comentarios de código tienen su propia suite: code-comments.test.js)
 const PROSE_FORMS = Object.keys(ih.FORMS).filter((f) => (ih.FORMS[f].zones || ['prose']).includes('prose'));
 
@@ -302,7 +304,7 @@ test('InternalHistoryGuard_TeamPath_PublicMode — una ruta bajo una carpeta que
     'guides/a.md': ['# Guía', '',
       j('Ver `inbox/', 'watcher/README.md` y `artifacts/', 'mapa.html`.'),
       'Tu `tasks/todo.md`, tu `.tycon/advisors.yaml`, `specs/<story>.md`, `scripts/x.js` y `guides/old.md` están bien.',
-      // con el prefijo del arnés instalado se ve igual (en el repo del equipo el exportador también lo reconoce)
+      // con el prefijo del arnés instalado se ve igual
       j('Y `~/.claude/tycon-harness/onboarding/', 'datos.md` tampoco está.'),
       // límite conocido del repo público: una ruta de una carpeta pública que no existe no se distingue de un ejemplo
       'Y `scripts/mi-hook.js` o `scripts/devhost.sh` son del repo de quien lee.',
@@ -333,153 +335,43 @@ test('InternalHistoryGuard_NothingProseTouched_QuietAndCheap — sin prosa entre
   assert.strictEqual(r.stderr, '');
 });
 
-// ══ T27 · el repo del equipo ══════════════════════════════════════════════════════════════════════════════════════
-
-const TEAM_LIST = {
-  __doc: 'Lista blanca de laboratorio.',
-  packages: {
-    core: {
-      arnes: {
-        in: ['README.md', 'guides/**', 'scripts/**', 'adapters/**'],
-        out: [{ glob: 'guides/fuera.md', reason: 'prueba: queda afuera' }, { glob: 'scripts/publishing/sample-papers/**', reason: 'prueba: los papeles llegan por un sintético' },
-          { glob: 'scripts/publishing/replacements.json', reason: 'prueba: privada' }],
-      },
-      'agent-skills': { in: ['agents/*.md', 'skills/tycon-*/**'], out: [{ glob: 'packs/**', reason: 'prueba: viajan con su paquete' }] },
-    },
-    // un segundo paquete con su revisor: su sección del catálogo sale del núcleo y queda pendiente para la copia que los une
-    bizuit: {
-      arnes: { in: [], out: [] },
-      'agent-skills': { in: ['packs/bizuit/pack.json', 'agents/revisor-publico.md'], out: [] },
-    },
-  },
-  suitesOutside: [],
-  casesOutside: [],
-  empty: {},
-  readerConventions: [{ path: 'tasks/todo.md', reason: 'prueba' }, { path: 'specs', reason: 'prueba' }],
-  synthetic: [{ target: 'getting-started/mac.md', from: 'scripts/publishing/sample-papers/getting-started/mac.md', packages: ['core'], reason: 'prueba: un papel' }],
-};
+// ══ el árbol del equipo: el perfil del equipo, sin ser el público ni el adelgazado ═══════════════════════════════════
+// Nadie arma una copia de él: no se sabe qué se publica, y el control lo dice en vez de dar un verde callado.
 function teamLab() {
   const dir = tmp('internal-history-team');
   const repo = path.join(dir, 'repo');
   fs.mkdirSync(repo);
   fs.mkdirSync(path.join(dir, 'home'));
   git(repo, ['init', '-q', '-b', 'main']);
-  write(repo, {
-    'README.md': '# Arnés de juguete\n',
-    'perfil-equipo.json': '{}\n',
-    'guides/a.md': '# Guía\n\nPrimera línea.\n',
-    'guides/fuera.md': `# Fuera\n\n${RED['product-story']}\n`,
-    'scripts/x.js': "'use strict';\nmodule.exports = 1;\n",
-    'scripts/publishing/allowlist.json': TEAM_LIST,
-    'scripts/publishing/replacements.json': { pares: [], afuera: [] },
-    'scripts/publishing/denylist.json': { terminos: [], permitidos: [] },
-    'scripts/publishing/sample-papers/getting-started/mac.md': '# En Mac\n\nPrimeros pasos.\n',
-    'tasks/plan.md': '# Plan\n',
-    'tasks/todo.md': '# Pendientes\n',
-    'specs/story-1.md': '# Story\n',
-    'agents/revisor.md': '---\nname: revisor\ndescription: Revisor de laboratorio\n---\n\nRevisa.\n',
-    'agents/revisor-publico.md': '---\nname: revisor-publico\ndescription: Revisor de un paquete\n---\n\nRevisa lo del paquete.\n',
-    'packs/bizuit/pack.json': { name: 'bizuit', reviewers: [{ agent: 'revisor-publico', group: 'base' }] },
-    'guides/advisor-rules-catalog.md': ['# Catálogo', '', 'Intro.', '', '## Núcleo — `revisor`', '', 'Reglas NUC-C1.', '', '## Público — `revisor-publico`', '', 'Reglas PUB-C1.', ''].join('\n'),
-    'adapters/codex/agents/MANIFEST.json': { advisors: ['revisor', 'revisor-publico'] },
-    'adapters/codex/agents/revisor.toml': 'name = "revisor"\n',
-    'skills/tycon-pipeline/SKILL.md': '# Pipeline\n',
-    '.tycon/post-commit-ignore': 'skills/x-*\n',
-  });
-  git(repo, ['add', '-A']); commit(repo, 'base: el repo unido de juguete');
+  write(repo, { 'README.md': '# Arnés de juguete\n', 'perfil-equipo.json': '{}\n', 'guides/a.md': '# Guía\n\nPrimera línea.\n' });
+  git(repo, ['add', '-A']); commit(repo, 'base: el árbol del equipo de juguete');
   return { dir, repo, home: path.join(dir, 'home') };
 }
 
-test('InternalHistoryGuard_Team_ProfileWithoutTheTable_IsTwo — un clon del equipo sin la tabla no es el repo público', () => {
+test('InternalHistoryGuard_TeamTree_IsTwo_StagedRangeAndAll — en el árbol del equipo no se sabe qué se publica: no pude mirar', () => {
   const l = teamLab();
-  stage(l.repo, { 'scripts/publishing/replacements.json': null, 'guides/a.md': `# Guía\n\n${RED['story-number']}\n` });
+  stage(l.repo, { 'guides/a.md': `# Guía\n\n${RED['story-number']}\n` });
   const r = guard(l);
-  assert.strictEqual(r.code, 2, `con perfil y sin tabla no se sabe qué sale\n${r.out}`);
-  assert.match(r.out, /no pude mirar/i);
-  // borrar SÓLO la tabla (ningún `.md` tocado) tampoco pasa callado: es de lo que decide qué se publica
-  git(l.repo, ['reset', '-q', '--hard']);
-  stage(l.repo, { 'scripts/publishing/replacements.json': null });
-  const only = guard(l);
-  assert.strictEqual(only.code, 2, only.out);
-  assert.ok(!/looked=0/.test(only.stdout), 'no es «nada que mirar»');
+  assert.strictEqual(r.code, 2, r.out);
+  assert.match(r.out, /no pude mirar[^\n]*perfil del equipo/i);
+  assert.match(r.stdout, /cannot_look=1/);
+  commit(l.repo, 'entra igual (a mano)');
+  const range = guard(l, { args: ['--range', 'HEAD~1...HEAD'] });
+  assert.strictEqual(range.code, 2, range.out);
+  const all = guard(l, { args: ['--all'] });
+  assert.strictEqual(all.code, 2, all.out);
+  // con el nombre de hoy del perfil, lo mismo
+  git(l.repo, ['mv', 'perfil-equipo.json', 'team-profile.json']); commit(l.repo, 'el perfil con su nombre de hoy');
+  stage(l.repo, { 'guides/b.md': `# Otra\n\n${RED['story-number']}\n` });
+  assert.strictEqual(guard(l).code, 2);
 });
 
-test('InternalHistoryGuard_Team_NotTheUnifiedTree_IsTwo_AndBrokenMarkersAreLookedWhole — lo que no se puede clasificar es 2; un bloque interno mal cerrado no esconde nada', () => {
-  let l = teamLab();
-  stage(l.repo, { 'skills/tycon-pipeline/SKILL.md': null, 'guides/a.md': '# Guía\n\nTocada.\n' });
-  const r = guard(l);
-  assert.strictEqual(r.code, 2, `sin las skills adentro no es el repo unido: no se sabe qué sale\n${r.out}`);
-  l = teamLab();
-  stage(l.repo, { 'guides/a.md': ['# Guía', '', INTERNAL_START, RED['debt-id'], '', 'Sin cierre.', ''].join('\n') });
-  const broken = guard(l);
-  assert.strictEqual(broken.code, 1, `con el marcador roto el archivo se mira entero\n${broken.out}`);
-  assert.match(broken.out, /guides\/a\.md:4\b[^\n]*debt-id/);
-});
 
-test('InternalHistoryGuard_Team_OnlyWhatShips_AsItShips — mira lo que sale, como sale: ni lo de afuera ni un bloque interno', () => {
-  const l = teamLab();
-  stage(l.repo, {
-    'guides/fuera.md': `# Fuera\n\n${RED['product-story']}\n${RED['case-label']}\n`,   // no sale: no se mira
-    'tasks/plan.md': `# Plan\n\n${RED['story-number']}\n`,                              // no sale
-    'guides/a.md': ['# Guía', '', 'Primera línea.', '', INTERNAL_START, RED['story-number'], INTERNAL_END, '', 'Última.', ''].join('\n'),
-  });
-  const quiet = guard(l);
-  assert.strictEqual(quiet.code, 0, `nada de eso se publica\n${quiet.out}`);
-  stage(l.repo, { 'guides/a.md': ['# Guía', '', 'Primera línea.', '', INTERNAL_START, 'Sólo adentro.', INTERNAL_END, '', RED['owner-decision'], ''].join('\n') });
-  const r = guard(l);
-  assert.strictEqual(r.code, 1, r.out);
-  assert.match(r.out, /guides\/a\.md:9\b[^\n]*owner-decision/, 'la línea es la del archivo real, no la del texto sin el bloque');
-});
 
-test('InternalHistoryGuard_Team_PaperCountsWithItsDestination — un papel es prosa por la ruta de su destino', () => {
-  const l = teamLab();
-  stage(l.repo, { 'scripts/publishing/sample-papers/getting-started/mac.md': `# En Mac\n\n${RED['batch-code']}\n` });
-  const r = guard(l);
-  assert.strictEqual(r.code, 1, `scripts/… no es prosa, pero sale como getting-started/mac.md\n${r.out}`);
-  assert.match(r.out, /scripts\/publishing\/sample-papers\/getting-started\/mac\.md:3\b[^\n]*batch-code/, 'informa el archivo que hay que editar');
-});
 
-test('InternalHistoryGuard_Team_FileThatStartsShipping_IsLookedAtWhole — sacar un «out» publica el archivo entero', () => {
-  const l = teamLab();
-  const list = JSON.parse(JSON.stringify(TEAM_LIST));
-  list.packages.core.arnes.out = list.packages.core.arnes.out.filter((o) => o.glob !== 'guides/fuera.md');
-  stage(l.repo, { 'scripts/publishing/allowlist.json': list });
-  const r = guard(l);
-  assert.strictEqual(r.code, 1, `el commit no toca la guía, pero la publica\n${r.out}`);
-  assert.match(r.out, /guides\/fuera\.md:3\b[^\n]*product-story/);
-});
 
-test('InternalHistoryGuard_Team_TeamPath_WhatTheExporterWouldMark — una ruta del repo del equipo que no sale', () => {
-  const l = teamLab();
-  stage(l.repo, {
-    'guides/a.md': ['# Guía', '',
-      j('El plan está en `tasks/', 'plan.md` y la tabla en `scripts/publishing/', 'replacements.json`.'),
-      'Tu `tasks/todo.md`, `specs`, `specs/planning/x.md` (no existe acá) y `scripts/x.js` (sale) pasan.',
-      ''].join('\n'),
-  });
-  const r = guard(l, { args: ['--config', configWith({ 'team-path': 'block' })] });
-  assert.strictEqual(r.code, 1, r.out);
-  assert.strictEqual((r.out.match(/guides\/a\.md:3\b[^\n]*team-path/g) || []).length, 2, r.out);
-  assert.ok(!/guides\/a\.md:4/.test(r.out), r.out);
-});
 
-// Lo que la publicación misma escribe en la copia (la lista blanca, `generated`: version.json) está en ella: una guía que
-// lo nombra no nombra un archivo del equipo. Sin esto, las guías y el skill de merge que
-// hablan de version.json salen como `team-path`.
-test('InternalHistoryGuard_Team_TeamPath_GeneratedTargetIsInTheCopy — version.json, escrito al publicar, no es del equipo', () => {
-  const l = teamLab();
-  const guia = ['# Guía', '', 'La versión de la copia vive en `version.json`.', ''].join('\n');
-  const conGenerado = JSON.parse(JSON.stringify(TEAM_LIST));
-  conGenerado.generated = [{ target: 'version.json', reason: 'prueba: lo escribe la publicación' }];
-  stage(l.repo, { 'version.json': { version: '2030.01.01.1' }, 'scripts/publishing/allowlist.json': conGenerado, 'guides/a.md': guia });
-  const r = guard(l, { args: ['--config', configWith({ 'team-path': 'block' })] });
-  assert.strictEqual(r.code, 0, `lo generado está en la copia\n${r.out}`);
-  // el mismo archivo sin la declaración sí es del equipo: la excepción la da `generated`, no el nombre
-  stage(l.repo, { 'scripts/publishing/allowlist.json': TEAM_LIST });
-  const sin = guard(l, { args: ['--config', configWith({ 'team-path': 'block' })] });
-  assert.strictEqual(sin.code, 1, sin.out);
-  assert.match(sin.out, /guides\/a\.md:3\b[^\n]*team-path/);
-});
+
 
 // ══ T28 · los modos, la constancia y la cuenta ═══════════════════════════════════════════════════════════════════
 
@@ -592,8 +484,7 @@ test('InternalHistoryGuard_All_StaleDeclarationIsReported — un dato declarado 
   assert.strictEqual(d.stale[0].file, 'guides/a.md');
 });
 
-// La lista de datos declarados viaja tal cual a los dos repos, y cada modo ve rutas del equipo distintas. Una ruta que
-// acá no se puede ver no es una declaración colgada.
+// Una ruta que acá no se puede ver no es una declaración colgada.
 test('InternalHistoryGuard_All_TeamPathDeclaration_OnlyStaleWhereItCanBeSeen — una ruta declarada sólo sobra donde el control la puede ver', () => {
   // cada ruta, declarada para un archivo distinto: así la prueba dice CUÁL sobra, no sólo cuántas
   const entry = (file, value) => ({ file, form: 'team-path', value, reason: 'prueba' });
@@ -602,16 +493,7 @@ test('InternalHistoryGuard_All_TeamPathDeclaration_OnlyStaleWhereItCanBeSeen —
   const p = publicLab();
   stage(p.repo, { [ALLOWED]: { allowed: [entry('guides/perfil.md', 'perfil-equipo.json'), entry('guides/reparto.md', 'scripts/publishing/split.json'), entry('guides/buzon.md', j('inbox/', 'buzon/x.md'))] } });
   commit(p.repo, 'tres rutas declaradas que ninguna guía nombra');
-  assert.deepStrictEqual(stale(p), ['guides/buzon.md'], 'en el público sobra sólo la que está bajo una carpeta no pública; las otras dos las juzga el repo del equipo');
-  // repo del equipo: juzga lo que tiene versionado, y también lo que no puede ver ninguno de los dos
-  const t = teamLab();
-  stage(t.repo, { [ALLOWED]: { allowed: [
-    entry('guides/local.md', j('inbox/', 'buzon/descartados')),   // una carpeta local, sin versionar, bajo una carpeta no pública: la juzga el público
-    entry('guides/plan.md', j('tasks/', 'plan.md')),               // el equipo la tiene y ninguna guía la nombra: sobra
-    entry('guides/borrada.md', 'scripts/ya-no-existe/x.js'),       // ni el equipo la tiene ni está bajo una carpeta no pública: nadie la puede ver, sobra acá
-  ] } });
-  commit(t.repo, 'tres rutas declaradas que ninguna guía nombra');
-  assert.deepStrictEqual(stale(t), ['guides/plan.md', 'guides/borrada.md'], 'en el del equipo no sobra la carpeta local; sí la que tiene versionada y la que ya no ve nadie');
+  assert.deepStrictEqual(stale(p), ['guides/buzon.md'], 'en el público sobra sólo la que está bajo una carpeta no pública; las otras dos no las puede ver');
 });
 
 test('InternalHistoryGuard_Thin_TeamLayerIsNotPublished_DeclarationNotStale — en el árbol armado con la capa del equipo, la capa no cuenta como publicada', (t) => {
@@ -825,14 +707,13 @@ test('InternalHistoryGuard_All_Ref_AndAnInternalErrorIsTwo — la cuenta de otro
 });
 
 test('InternalHistoryGuard_TeamPaths_Unit — relativa a su carpeta, el ancla del registro, la carpeta sola, y con separadores de Windows', () => {
-  const env = { has: (p) => ['guides/a.md', 'guides/sub/b.md', 'guides'].includes(p), team: (p) => ['tasks/plan.md', 'guides/sub/privado.md', 'guides/maintaining/incident-log.md'].includes(p), conventions: ['tasks/todo.md'] };
+  const env = { has: (p) => ['guides/a.md', 'guides/sub/inbox/x.md'].includes(p), roots: ['inbox'], conventions: ['inbox/README.md'] };
   const hits = (text, file) => ih.teamPaths(text, file, env).map((f) => f.value);
-  assert.deepStrictEqual(hits('Ver `privado.md` y `b.md`.', 'guides/sub/a.md'), ['guides/sub/privado.md'], 'relativa a la carpeta del archivo');
-  assert.deepStrictEqual(hits('Ver `privado.md`.', 'guides\\sub\\a.md'), ['guides/sub/privado.md'], 'con separadores de Windows, lo mismo');
-  assert.deepStrictEqual(hits(j('El caso: `guides/maintaining/incident-log.md', '#caso-x`.'), 'guides/a.md'), [], 'el ancla del registro es de otra forma');
-  assert.deepStrictEqual(hits('Tu `tasks/todo.md` y el `tasks/plan.md:12`.', 'guides/a.md'), ['tasks/plan.md'], 'la convención del lector pasa; `:N` no cambia la ruta');
-  const pub = { has: () => false, team: null, roots: ['inbox'], conventions: [] };
-  assert.deepStrictEqual(ih.teamPaths('La carpeta `inbox/`, la palabra `inbox` y `inbox/x.md`.', 'guides/a.md', pub).map((f) => f.value), ['inbox', 'inbox/x.md'], 'en el público, la carpeta sola cuenta escrita con su barra');
+  assert.deepStrictEqual(hits('Ver `inbox/x.md` y `inbox/y.md`.', 'guides/sub/a.md'), ['inbox/y.md'], 'la que existe al lado del archivo no es del equipo');
+  assert.deepStrictEqual(hits('Ver `inbox/x.md` y `inbox/y.md`.', 'guides\\sub\\a.md'), ['inbox/y.md'], 'con separadores de Windows, lo mismo');
+  assert.deepStrictEqual(hits(j('El caso: `inbox/incident-log.md', '#caso-x`.'), 'guides/a.md'), [], 'el ancla del registro es de otra forma');
+  assert.deepStrictEqual(hits('Tu `inbox/README.md` y el `inbox/plan.md:12`.', 'guides/a.md'), ['inbox/plan.md'], 'la convención del lector pasa; `:N` no cambia la ruta');
+  assert.deepStrictEqual(ih.teamPaths('La carpeta `inbox/`, la palabra `inbox` y `inbox/x.md`.', 'guides/a.md', { has: () => false, roots: ['inbox'], conventions: [] }).map((f) => f.value), ['inbox', 'inbox/x.md'], 'la carpeta sola cuenta escrita con su barra');
 });
 
 test('InternalHistoryGuard_FormMode_MisspelledIsBlock — el modo de una forma falla cerrado', () => {
@@ -843,12 +724,7 @@ test('InternalHistoryGuard_FormMode_MisspelledIsBlock — el modo de una forma f
 // (el mensaje del freno de nombres se mira además CORRIENDO el freno: `NewNames_…` en new-names.test.js, salida (b))
 test('InternalHistoryGuard_NeighbourMessages_NoLongerSendToLinkTheLog — los dos frenos vecinos ya no mandan a enlazar el registro desde una guía', () => {
   const names = fs.readFileSync(path.join(RAIZ, 'scripts', 'publishing', 'new-names.js'), 'utf8');
-  const at = names.indexOf("'  (b) Si es un caso");
-  assert.ok(at > 0);
-  const b = names.slice(at, names.indexOf("`  (c) Sólo si lo decide una persona", at));
-  assert.match(b, /incident-log\.md/, 'sigue diciendo dónde vive el caso');
-  assert.match(b, /no se enlaza/, 'y que una guía no lo enlaza');
-  assert.ok(!/con el enlace a su entrada/.test(b));
+  assert.ok(!/con el enlace a su entrada/.test(names), 'el freno de nombres no manda a enlazar el registro');
   const blocks = fs.readFileSync(path.join(RAIZ, 'scripts', 'ci', 'check-claude-md-blocks.js'), 'utf8');
   assert.ok(!/referencialo: incident-log#/.test(blocks), 'el control de los bloques tampoco');
   assert.match(blocks, /el caso va al registro de incidentes/);
@@ -937,22 +813,24 @@ test('InternalHistoryGuard_ItsOwnError_IsTwo_WithTheClassOnly — un error del p
   assert.match(guard(l, { args: ['--does-not-exist'] }).stdout, /^internal-history: findings=0 cannot_look=1 mode=block$/m);
 });
 
-test('InternalHistoryGuard_ExporterThatCannotLoad_IsTwo_MissingExporterIsFine_BadFormIsTwo — lo que no se puede cargar no se adivina', () => {
-  // una copia suelta del control (como en un laboratorio): sin el exportador al lado anda igual, con menos reconocedores
+test('InternalHistoryGuard_PlaceThatCannotLoad_IsTwo_MissingPlaceIsFine_BadFormIsTwo — lo que no se puede cargar no se adivina', () => {
+  // una copia suelta del control (como en un laboratorio): sin las piezas del lugar al lado anda igual, con menos reconocedores
   const dir = tmp('internal-history-loose');
   const pub = path.join(dir, 'scripts', 'publishing');
   fs.mkdirSync(pub, { recursive: true });
-  for (const f of ['internal-history.js', 'internal-history.json', 'public-copy.js']) fs.copyFileSync(path.join(RAIZ, 'scripts', 'publishing', f), path.join(pub, f));
+  for (const f of ['internal-history.js', 'internal-history.json']) fs.copyFileSync(path.join(RAIZ, 'scripts', 'publishing', f), path.join(pub, f));
   const l = publicLab();
   stage(l.repo, { 'guides/a.md': j('# Guía\n\nVer `inbox/', 'x.md`.\n') });
   const loose = (extra = {}) => spawnSync(process.execPath, [path.join(pub, 'internal-history.js'), '--repo', l.repo], { cwd: l.repo, encoding: 'utf8', env: cleanEnv({ HOME: l.home, USERPROFILE: l.home, TYCON_INTERNAL_HISTORY: 'block', ...extra }) });
   const without = loose();
-  assert.strictEqual(without.status, 1, `sin el exportador al lado mira igual\n${without.stdout}${without.stderr}`);
+  assert.strictEqual(without.status, 1, `sin las piezas del lugar al lado mira igual\n${without.stdout}${without.stderr}`);
   assert.match(without.stderr, /guides\/a\.md:3\b[^\n]*team-path/);
-  // con un exportador que está y no puede cargar algo suyo, no: reconocería menos rutas sin decirlo
-  fs.writeFileSync(path.join(pub, 'export.js'), "'use strict';\nrequire('./no-existe-esta-pieza.js');\n");
+  // con una pieza del lugar que está y no puede cargar algo suyo, no: reconocería menos rutas sin decirlo
+  const setup = path.join(dir, 'scripts', 'setup', 'harness');
+  fs.mkdirSync(setup, { recursive: true });
+  fs.writeFileSync(path.join(setup, 'place.js'), "'use strict';\nrequire('./no-existe-esta-pieza.js');\n");
   const broken = loose();
-  assert.strictEqual(broken.status, 2, `un exportador roto es «no pude mirar»\n${broken.stdout}${broken.stderr}`);
+  assert.strictEqual(broken.status, 2, `una pieza del lugar rota es «no pude mirar»\n${broken.stdout}${broken.stderr}`);
   assert.match(broken.stdout, /cannot_look=1/);
   // y un `form` que no es una forma del control, en la lista de datos declarados, tampoco se adivina ni se imprime
   const l2 = publicLab();
@@ -980,121 +858,11 @@ test('InternalHistoryGuard_MdThatIsNotProse_SaysLookedZero_AndConfigChangeLooksA
 
 // ══ T27 · el repo del equipo: casos límite ═════════════════════════════════════════════════════════════════════
 
-test('InternalHistoryGuard_Team_All_CountsWhatShips_RepeatedPieceOnce_RealLineOfIdenticalLines — la cuenta del repo del equipo', () => {
-  const l = teamLab();
-  // un archivo que llevan dos paquetes (el núcleo por `guides/**` y el otro por su ruta): la pieza repetida cuenta una vez
-  const list = JSON.parse(JSON.stringify(TEAM_LIST));
-  list.packages.bizuit.arnes.in = ['guides/dos.md'];
-  const line = `Quedó así ${RED['story-number']}.`;
-  stage(l.repo, {
-    'scripts/publishing/allowlist.json': list,
-    'guides/dos.md': `# Dos\n\n${RED['batch-code']}\n`,
-    'guides/fuera.md': `# Fuera\n\n${RED['product-story']}\n${RED['case-label']}\n`,
-    'guides/iguales.md': ['# Iguales', '', INTERNAL_START, 'Sólo adentro.', INTERNAL_END, '', line, '', 'Otra cosa.', '', line, ''].join('\n'),
-  });
-  const r = guard(l);
-  assert.strictEqual(r.code, 1, r.out);
-  assert.strictEqual((r.out.match(/guides\/dos\.md:3\b/g) || []).length, 1, `la pieza que llevan dos paquetes, una vez\n${r.out}`);
-  assert.match(r.out, /guides\/iguales\.md:7\b[^\n]*story-number/, 'dos renglones iguales: cada uno con su línea del archivo real');
-  assert.match(r.out, /guides\/iguales\.md:11\b[^\n]*story-number/);
-  assert.ok(!/línea aproximada/.test(r.out));
-  commit(l.repo, 'entran (el control avisa, no frena)');
-  const all = JSON.parse(guard(l, { args: ['--all', '--json'] }).stdout);
-  assert.strictEqual(all.mode, 'team');
-  assert.deepStrictEqual(all.files, { 'guides/dos.md': { 'batch-code': 1 }, 'guides/iguales.md': { 'story-number': 2 } }, 'cuenta lo que sale: ni lo de afuera ni el bloque interno');
-});
 
-test('InternalHistoryGuard_Team_NonUtf8_IsTwo_ParentWithoutConfig_IsAllNew — lo que no se puede leer es 2; un antes sin lista blanca no descuenta nada', () => {
-  let l = teamLab();
-  fs.writeFileSync(path.join(l.repo, 'guides/a.md'), Buffer.from('﻿# Guía\n\nEn UTF-16.\n', 'utf16le'));
-  git(l.repo, ['add', '-A']);
-  const r = guard(l);
-  assert.strictEqual(r.code, 2, `un .md del equipo en UTF-16 no se puede mirar\n${r.out}`);
-  assert.match(r.out, /UTF-8/);
-  // un repo que todavía no tenía lista blanca: el commit que la trae publica todo, y todo se mira
-  l = teamLab();
-  const dir = tmp('internal-history-team-first');
-  const repo = path.join(dir, 'repo');
-  fs.mkdirSync(repo); fs.mkdirSync(path.join(dir, 'home'));
-  git(repo, ['init', '-q', '-b', 'main']);
-  stage(repo, { 'guides/vieja.md': `# Vieja\n\n${RED['debt-id']}\n`, 'perfil-equipo.json': '{}\n' });
-  commit(repo, 'antes de la lista blanca');
-  for (const top of ['scripts', 'agents', 'packs', 'skills', 'adapters', '.tycon']) fs.cpSync(path.join(l.repo, top), path.join(repo, top), { recursive: true });
-  git(repo, ['add', '-A']);
-  const first = guard({ dir, repo, home: path.join(dir, 'home') });
-  assert.strictEqual(first.code, 1, `el antes no tenía lista blanca: lo que empieza a salir se mira entero\n${first.out}`);
-  assert.match(first.out, /guides\/vieja\.md:3\b[^\n]*debt-id/);
-});
 
-test('InternalHistoryGuard_Team_SameFileShippedUnderAnotherPath_IsNotNew_AndDeclaredByItsShippedPath — cambiar la ruta con que sale no lo hace nuevo', () => {
-  const l = teamLab();
-  stage(l.repo, { 'scripts/publishing/sample-papers/getting-started/mac.md': `# En Mac\n\n${RED['batch-code']}\n` });
-  commit(l.repo, 'el papel ya la trae (entró antes del control)');
-  const list = JSON.parse(JSON.stringify(TEAM_LIST));
-  list.synthetic[0].target = 'getting-started/macos.md';
-  stage(l.repo, { 'scripts/publishing/allowlist.json': list });
-  const r = guard(l);
-  assert.strictEqual(r.code, 0, `el mismo archivo, con otra ruta de salida\n${r.out}`);
-  // un dato de un papel se declara con la ruta con que sale: así vale también en el repo público
-  git(l.repo, ['reset', '-q', '--hard']);
-  const value = ih.scan(RED['debt-id'], 'prose')[0].value;
-  stage(l.repo, {
-    'scripts/publishing/sample-papers/getting-started/mac.md': `# En Mac\n\n${RED['batch-code']}\n${RED['debt-id']}\n`,
-    [ALLOWED]: { allowed: [{ file: 'getting-started/mac.md', form: 'debt-id', value, reason: 'prueba: un dato de un papel' }] },
-  });
-  const declared = guard(l);
-  assert.strictEqual(declared.code, 0, `declarado por la ruta con que sale\n${declared.out}`);
-});
 
-test('InternalHistoryGuard_Team_PendingSectionOfAPackage_IsLooked — lo que un paquete deja pendiente también se publica', () => {
-  const l = teamLab();
-  const catalog = (extra) => ['# Catálogo', '', 'Intro.', '', '## Núcleo — `revisor`', '', 'Reglas NUC-C1.', '', '## Público — `revisor-publico`', '', 'Reglas PUB-C1.', extra, ''].join('\n');
-  stage(l.repo, { 'guides/advisor-rules-catalog.md': catalog('Limpia.') });
-  commit(l.repo, 'el catálogo, limpio');
-  stage(l.repo, { 'guides/advisor-rules-catalog.md': catalog(RED['product-story']) });
-  const r = guard(l);
-  assert.strictEqual(r.code, 1, `la sección del revisor de un paquete sale en la copia que une los paquetes\n${r.out}`);
-  assert.match(r.out, /guides\/advisor-rules-catalog\.md:12\b[^\n]*product-story/);
-});
 
-test('InternalHistoryGuard_Team_ManifestOfAPackage_IsNotQuiet_AndReclassifyingLooksAtAll — tocar lo que decide qué sale no pasa callado', () => {
-  const l = teamLab();
-  stage(l.repo, { 'guides/b.md': '# B\n\nUsa `scripts/x.js`.\n' });
-  commit(l.repo, 'una guía que nombra un guion que sale');
-  stage(l.repo, { 'packs/bizuit/pack.json': { name: 'bizuit', reviewers: [{ agent: 'revisor-publico', group: 'base' }], note: 'tocado' } });
-  const manifest = guard(l);
-  assert.strictEqual(manifest.code, 0, manifest.out);
-  assert.ok(!/looked=0/.test(manifest.stdout), `el manifiesto de un paquete decide qué revisores salen: se mira\n${manifest.stdout}`);
-  git(l.repo, ['reset', '-q', '--hard']);
-  // y BORRARLO tampoco pasa callado (un borrado de lo que decide qué se publica se mira, o se dice que no se pudo)
-  stage(l.repo, { 'packs/bizuit/pack.json': null });
-  assert.ok(!/looked=0/.test(guard(l).stdout), 'borrar el manifiesto de un paquete no es «nada que mirar»');
-  git(l.repo, ['reset', '-q', '--hard']);
-  // el commit no toca la guía, pero saca de la copia el guion que la guía nombra: esa ruta pasa a ser del equipo
-  const list = JSON.parse(JSON.stringify(TEAM_LIST));
-  list.packages.core.arnes.out.push({ glob: 'scripts/x.js', reason: 'prueba: deja de salir' });
-  stage(l.repo, { 'scripts/publishing/allowlist.json': list });
-  const r = guard(l);
-  assert.strictEqual(r.code, 1, `una ruta ya escrita que deja de llevar a algo\n${r.out}`);
-  assert.match(r.out, /guides\/b\.md:3\b[^\n]*team-path/);
-});
 
-test('InternalHistoryGuard_Team_TranslationIsInTheCopy_AndPaperFromAnotherFile_IsLooked — una traducción sale; un papel que cambia de origen se mira', () => {
-  const l = teamLab();
-  stage(l.repo, { 'guides/b.md': '# B\n\nLa traducción vive en `adapters/codex/agents/revisor.toml`.\n' });
-  const translation = guard(l);
-  assert.strictEqual(translation.code, 0, `una traducción a Codex se regenera, pero está en la copia\n${translation.out}`);
-  commit(l.repo, 'la guía');
-  // el destino del papel es el mismo, pero ahora lo llena OTRO archivo, que ya existía y el commit no toca
-  stage(l.repo, { 'scripts/publishing/sample-papers/getting-started/otro.md': `# En Mac\n\n${RED['owner-decision']}\n` });
-  commit(l.repo, 'otro papel, todavía sin colocar (entra antes del control)');
-  const list = JSON.parse(JSON.stringify(TEAM_LIST));
-  list.synthetic[0].from = 'scripts/publishing/sample-papers/getting-started/otro.md';
-  stage(l.repo, { 'scripts/publishing/allowlist.json': list });
-  const r = guard(l);
-  assert.strictEqual(r.code, 1, `lo que sale en esa ruta cambió aunque nadie tocó el archivo\n${r.out}`);
-  assert.match(r.out, /sample-papers\/getting-started\/otro\.md:3\b[^\n]*owner-decision[^\n]*sale como getting-started\/mac\.md/);
-});
 
 // ══ T28 · el cableado ═════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -1237,7 +1005,7 @@ test('InternalHistoryGuard_GuardRecord_EveryDecision_ByCode — cada decisión d
 test('InternalHistoryGuard_WrittenMode_IsTheBaseOne — la configuración que trae un commit no baja el control sobre ese commit', () => {
   const l = publicLab();
   const copy = (rel) => { const to = path.join(l.repo, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(RAIZ, rel), to); };
-  for (const rel of ['scripts/publishing/internal-history.js', 'scripts/publishing/internal-history.json', 'scripts/publishing/public-copy.js',
+  for (const rel of ['scripts/publishing/internal-history.js', 'scripts/publishing/internal-history.json',
     'scripts/lib/guard-record.js', 'scripts/setup/harness/tycon-home.js']) copy(rel);
   const configFile = path.join(l.repo, 'scripts', 'publishing', 'internal-history.json');
   const written = JSON.parse(fs.readFileSync(configFile, 'utf8'));

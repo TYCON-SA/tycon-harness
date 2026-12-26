@@ -156,19 +156,6 @@ test('T39e · BatchC2_ProductPipelineSameOutput — los pasos de un pipeline de 
   assert.strictEqual(r.status, 0, `T32 salió ${r.status}:\n${(r.stdout + r.stderr).split('\n').filter((l) => /❌|MAL|error/i.test(l)).join('\n')}`);
 });
 
-test('T39f · BatchC2_ProductSnapshotDoesNotBlockCopy — la foto de un pipeline de producto nombra guiones viejos a propósito y no frena la copia; una guía sí', { skip: SKIP_PUBLIC }, () => {
-  const { mencionesViejas } = require(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
-  const e = c2Ci()[0];
-  assert.ok(e, 'la tanda no tiene guiones de scripts/ci');
-  const viejos = { rutas: [{ ruta: e.old, nueva: e.new, carpeta: false, fuente: 'arnes' }] };
-  const line = `bash ${e.old} --help`;
-  const textos = new Map([
-    ['arnes/scripts/tests/fixtures/product-pipeline/backend-azure-pipelines.yml', line],
-    ['arnes/guides/una-guia.md', line],
-  ]);
-  assert.deepStrictEqual(mencionesViejas(textos, viejos).map((h) => h.archivo), ['arnes/guides/una-guia.md']);
-});
-
 test('T39g · BatchC2_ValueFollowsMovedFile — en la foto de antes, los valores de un archivo mudado se leen en su ruta vieja', () => {
   // laboratorio con nombres en inglés: el mapa muda tools/old.js → tools/new/tool.js y declara un valor en la ruta nueva
   const { extract } = require(path.join(RAIZ, 'scripts', 'publishing', 'spanish-names.js'));

@@ -2384,6 +2384,8 @@ function rollback(ctx, state, H, { log = null } = {}) {
   // recordado sin commit (el arranque siguiente la trae); un estado sin team y un árbol con capa la toma
   let teamSyncProblem = null;
   try { require('./team.js').syncStateWithTree(state, own.harness, { adopt: true }); } catch (e) { teamSyncProblem = `no pude leer la capa del equipo del árbol que quedó (${e.message}): el estado puede nombrar otra capa — harness.js doctor lo detalla`; if (log) log(`rollback: ${teamSyncProblem}`); }
+  // la entrada única de los frenos de consola, si la que vuelve no trae pre-bash.js: antes de su aplicador
+  if (rec.rollback && typeof rec.rollback.dropPreBashEntry === 'function') rec.rollback.dropPreBashEntry(ctx.home, own.harness, (l) => { if (log) log(`rollback: ${l}`); });
   const a = H.runApplier(ctx, own.harness, { log, snapshotDir: snap && snap.dir });
   state.last_apply = nowIso();
   const lines = [`vuelta atrás a ${state.version.number} (lo deshecho, ${undone}, queda en previous/: otro rollback lo vuelve a poner)`];

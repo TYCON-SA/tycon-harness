@@ -1098,8 +1098,8 @@ fi
 # ═══ T39 · Docs_InstallAndOnboarding_SayOneRepo ══════════════════════════════════════════════════
 # Los papeles del alta, por su texto: `INSTALL.md` y los archivos de `onboarding/` dicen «clonar UN repo y correr el
 # instalador». Ninguna línea manda clonar agent-skills, ni crear un enlace a mano, ni pegar la línea de arranque vieja
-# (la escribe `harness.js install`). El bloque `<!-- install:internal -->` de INSTALL.md es el que la máquina limpia
-# ejecuta tal cual (clean-machine/scenarios/unified.sh): un `git clone` y `harness.js install`, nada más.
+# (la escribe `harness.js install`). El bloque `<!-- install:internal -->` de INSTALL.md es
+# un `git clone` y `harness.js install`, nada más.
 # Sin esto, quien sigue los pasos manuales al pie de la letra termina con la máquina sin
 # `~/.claude/skills` (ningún paso lo creaba), con 32 hooks dos veces y con el diagnóstico en rojo.
 # 🔴 Lo que la prueba rechaza: INSTALL.md §1 «Clonar los dos repos», con `git clone <URL de agent-skills>`

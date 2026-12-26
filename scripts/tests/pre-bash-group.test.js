@@ -502,6 +502,48 @@ test('T15 PreBash_Upgrade_NoDuplicates_Rollback @story-10.27 @ac-15', (t) => {
   assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), conGrupo, 'una versión que trae el grupo lo deja');
 });
 
+// La vuelta atrás de una versión bajada (release.js) a una versión sin pre-bash.js: si la entrada única queda, cada
+// comando de consola llama a un archivo que no está, y la salud de la vuelta sale roja. En Windows el aplicador de antes
+// no la reconoce y la deja; acá el aplicador es de juguete y no toca nada, así que la entrada sólo se va si la saca la vuelta.
+test('T15 PreBash_ReleaseRollback_DropsEntryBeforeOldApplier @story-10.27 @ac-15', { skip: EN_WINDOWS ? 'en Windows la vuelta usa enlaces; la mide el ensayo de la máquina virtual' : false }, (t) => {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const REL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const RB = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'rollback.js'));
+  const run = (withPreBash) => {
+    const C = casa(t);
+    aplicar(C);
+    assert.ok(antes(leer(C)).some((x) => ah.isPreBashCmd(x.command)), 'la versión de hoy escribe la entrada única');
+    const ctx = { home: C.home, env: { TYCON_HOME: path.join(C.home, TH.OWN_DIR_NAME) }, platform: process.platform, opts: {} };
+    const own = TH.ownPathsOf(ctx);
+    const tree = (dir, version, preBash) => {
+      fs.mkdirSync(path.join(dir, 'scripts', 'hooks'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.tycon-release.json'), JSON.stringify({ version, commit: 'a'.repeat(40), files: [] }));
+      if (preBash) fs.writeFileSync(path.join(dir, 'scripts', 'hooks', 'pre-bash.js'), '');
+    };
+    tree(own.harness, '2026.12.26.5', true);
+    tree(own.previous, '2026.12.08.40', withPreBash);
+    const state = { version: { number: '2026.12.26.5' }, sources: [{ kind: 'release', name: 'harness', version: '2026.12.26.5', commit: 'a'.repeat(40) }], tree: own.harness, managed: [] };
+    const hasEntry = () => antes(leer(C)).some((x) => ah.isPreBashCmd(x.command));
+    let atApplier = null;
+    const fakeHarness = {
+      preloadRecovery: () => ({ rollback: RB }), takeSnapshot: () => null, finishSnapshot: () => {},
+      runApplier: () => { atApplier = hasEntry(); return { ok: true, report: [], shared: [], out: '' }; }, applierReportEnv: () => ({}),
+      recordPieces: () => {}, runHealth: () => ({ ok: true, failures: [] }),
+    };
+    const said = [];
+    const out = REL.rollback(ctx, state, fakeHarness, { log: (l) => said.push(l) });
+    assert.strictEqual(out.ok, true, out.lines.join(' | '));
+    return { left: hasEntry(), atApplier, said: said.join('\n') };
+  };
+  const old = run(false);
+  assert.strictEqual(old.left, false, 'la vuelta a una versión sin pre-bash.js deja la entrada única registrada');
+  assert.strictEqual(old.atApplier, false, 'el aplicador de la versión que vuelve ve todavía la entrada única');
+  assert.match(old.said, /saqué la entrada única/);
+  assert.strictEqual(run(true).left, true, 'una versión que trae pre-bash.js conserva la entrada');
+  // La vuelta sola por una salud roja (fail() en update) no la llama: vuelve a la versión que la corre, y una versión con
+  // esta vuelta trae pre-bash.js.
+});
+
 // ── T16 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('T16 Health_GroupRecognized_MissingOrLooseWarned @story-10.27 @ac-16', (t) => {
   const M = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'managed.js'));

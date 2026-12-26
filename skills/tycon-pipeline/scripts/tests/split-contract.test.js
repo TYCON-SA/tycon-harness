@@ -426,10 +426,24 @@ function correr(caso, scripts = SCRIPTS) {
  * La primera diferencia entre dos resultados de un caso, en una línea legible, o null si son iguales: qué campo, qué
  * renglón y qué decía antes y después.
  */
-// Por qué una firma no pasó por la ventana depende del árbol de procesos de donde corre la prueba (un encierro sin
-// permiso para listar procesos, o una consola que no es la de la herramienta), no del subcomando: se compara sin él, de
-// los dos lados (la foto lo trae escrito)
-const sinArbolDeProcesos = (texto) => String(texto).replace(/no pasó por la ventana: (?:el guion no lo lanzó la consola de la herramienta|no pude leer los procesos de la máquina)\./g, 'no pasó por la ventana: <ARBOL DE PROCESOS>.');
+// Por qué una firma no pasó por la ventana depende del árbol de procesos de donde corre la prueba, no del subcomando:
+// se compara sin él, de los dos lados (la foto lo trae escrito). Son todos los motivos que el guion de la firma
+// (owner-window.js `verificar`) saca de leer los procesos, en la Mac y en Windows (`consolaDeWindows`): no poder
+// leerlos (un encierro sin permiso, o la lectura que se pasa de su plazo), una consola que no es la de la herramienta y,
+// en Windows, el proceso o los niveles que no tienen la forma medida, más el aviso de una máquina sin Git Bash. Con el
+// proceso de la prueba como lanzador sólo salen los tres primeros; «la consola no es de la herramienta» y «los niveles…»
+// piden una consola debajo y hoy no pueden salir, pero dependen igual de la máquina. Queda afuera el de la consola con
+// otra forma: no lleva el comando de la terminal y deja un aviso anotado, así que si sale tiene que dar rojo. La parte
+// variable de cada motivo no cruza un «;»: lo que viene después (salvo el aviso de Git Bash) se sigue comparando
+const MOTIVOS_DEL_ARBOL = [
+  'no pude leer los procesos de la máquina',
+  'el guion no lo lanzó la consola de la herramienta',
+  'la consola no es de la herramienta(?: \\(arriba de la consola: [^\\n;]*?\\))?',
+  'el guion no lo lanzó la consola Bash de la herramienta, en la forma medida en Windows: [^\\n;]*?',
+  'los niveles de la consola no dicen el mismo comando',
+];
+const ARBOL_DE_PROCESOS = new RegExp(`no pasó por la ventana: (?:${MOTIVOS_DEL_ARBOL.join('|')})(?:; esta máquina no tiene Git Bash: [^\\n]*?)?\\.(?= Pedila de nuevo)`, 'g');
+const sinArbolDeProcesos = (texto) => String(texto).replace(ARBOL_DE_PROCESOS, 'no pasó por la ventana: <ARBOL DE PROCESOS>.');
 
 function diferencia(antes, despues) {
   if (antes.status !== despues.status) return `código de salida: antes ${antes.status}, después ${despues.status}`;
@@ -635,6 +649,47 @@ test('T3c Marker_WindowsShapes: la ruta de Windows entra en un JSON, y los dos c
   const deMas = conCasa('win32').filter((r) => !conCasa('darwin').includes(r));
   assert.strictEqual(deMas.length, 1);
   assert.ok(fotoDe('story-skill-bypass', casos['story-skill-bypass'], 'win32').stderr.includes(`     · ${deMas[0]}\n`), deMas[0]);
+});
+
+test('T3d Marker_ProcessTreeReasons: lo que sale de leer los procesos no cuenta como cambio, y cualquier otra diferencia en ese renglón sí', () => {
+  const { verificar } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'split-arbol-'));
+  // los motivos como los dice el guion de la firma, con el árbol que ve la prueba: el guion lo lanza el proceso de la
+  // prueba (node), o nadie, o no se pudo leer; en Windows, con Git Bash y sin él
+  const nodo = (pid, ppid, comando) => ({ pid, ppid, ejecutable: 'C:\\node\\node.exe', comando, inicio: '1' });
+  const enWindows = [nodo(10, 5, '"C:\\node\\node.exe" marker.js adhoc set'), nodo(5, 1, '"C:\\node\\node.exe" --test x.js')];
+  const enLaMac = [{ pid: 10, ppid: 5, comando: 'node marker.js adhoc set' }, { pid: 5, ppid: 1, comando: 'node --test x.js' }];
+  const conGit = () => ({ path: 'C:\\Git\\bin\\bash.exe' });
+  const sinGit = () => ({ path: null });
+  const motivo = (plataforma, arbol, gitBash) => {
+    const r = verificar({ firma: 'adhoc-lane:datos', argv: [], pid: 10, arbol, casa, plataforma, gitBash, sesion: SID });
+    assert.strictEqual(r.ok, false, `${plataforma}: la firma no pasa sin la ventana`);
+    return r.motivo.match(/no pasó por la ventana: (.*?)\. Pedila de nuevo/)[1];
+  };
+  let delPrograma;
+  try {
+    delPrograma = [
+      motivo('darwin', enLaMac), motivo('darwin', null),
+      motivo('win32', enWindows, conGit), motivo('win32', enWindows, sinGit), motivo('win32', [enWindows[0]], conGit), motivo('win32', null, conGit),
+    ];
+  } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+  // los que piden una consola con la forma de la herramienta debajo: como los escribe el guion
+  const escritos = ['la consola no es de la herramienta', 'la consola no es de la herramienta (arriba de la consola: explorer.exe)', 'los niveles de la consola no dicen el mismo comando'];
+  const { casos } = JSON.parse(fs.readFileSync(FOTO, 'utf8'));
+  const foto = casos['adhoc-set-sin-terminal'];
+  const conMotivo = (m) => ({ ...foto, stderr: foto.stderr.replace(/(no pasó por la ventana: ).*?(\. Pedila de nuevo)/, (_, a, b) => `${a}${m}${b}`) });
+  assert.ok(foto.stderr.includes('no pasó por la ventana: el guion no lo lanzó la consola de la herramienta. Pedila de nuevo'), 'la foto trae el motivo de la Mac');
+  for (const m of [...new Set([...delPrograma, ...escritos])]) assert.strictEqual(diferencia(foto, conMotivo(m)), null, `no cuenta como cambio: ${m}`);
+  // un cambio puesto a propósito sigue en rojo: otro motivo que no sale de los procesos, un motivo de los procesos con
+  // algo de más, o lo que viene después (el comando de la terminal)
+  for (const otro of ['el comando no tiene la forma canónica de la firma', 'no hay un pedido vigente de la ventana para este comando']) {
+    assert.ok(diferencia(foto, conMotivo(otro)), `cuenta como cambio: ${otro}`);
+  }
+  assert.ok(diferencia(foto, conMotivo('no pude leer los procesos de la máquina; y algo más')), 'un motivo de los procesos con algo de más');
+  assert.ok(diferencia(foto, conMotivo(`${delPrograma[2]}; y algo más`)), 'el motivo de Windows con algo de más');
+  const otraTerminal = { ...conMotivo(delPrograma[2]), stderr: conMotivo(delPrograma[2]).stderr.replace('O en tu terminal: ', 'O en tu terminal: X') };
+  assert.ok(foto.stderr.includes('O en tu terminal: '), 'la foto trae el comando de la terminal');
+  assert.ok(diferencia(foto, otraTerminal), 'con el motivo de Windows, un cambio en el comando de la terminal');
 });
 
 test('T11 Split_ChangedOutput_Named @story-8.163 @ac-11', () => {

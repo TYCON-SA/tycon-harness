@@ -389,7 +389,6 @@
 /scripts/publishing/internal-history.json @TYCON-SA/harness-owners
 /scripts/publishing/names-ceiling.json @TYCON-SA/harness-owners
 /scripts/publishing/new-names.js @TYCON-SA/harness-owners
-/scripts/publishing/public-copy.js @TYCON-SA/harness-owners
 /scripts/publishing/public-name-exceptions.json @TYCON-SA/harness-owners
 /scripts/publishing/public-repos.json @TYCON-SA/harness-owners
 /scripts/publishing/replacements.json @TYCON-SA/harness-owners

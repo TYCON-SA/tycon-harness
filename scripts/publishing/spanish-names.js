@@ -8,24 +8,20 @@
 // guías, los comentarios y los ids de los casos siguen en castellano: la convención está en
 // guides/maintaining/english-names.md.
 //
-// QUÉ MIRA: lo que sale en alguna copia pública (la clasificación del exportador, reusada de new-names.js) y, de eso, sólo
+// QUÉ MIRA: todo lo versionado del repo público (todo lo que se commitea ahí se publica) y, de eso, sólo
 // ejecutables, configuración, pruebas y el nombre de archivo de las guías de `guides/` (sin el sufijo de idioma; de un `.md`
 // nunca el contenido, ni las guías de los paquetes, ni los casos del banco). El termómetro no cuenta las guías. Frena un nombre en castellano que NO EXISTE en
-// ninguna parte de lo que sale ANTES del cambio (los dos repos; en un merge, en ningún padre): una ruta, una opción `--x`,
+// ninguna parte de lo que había ANTES del cambio (en un merge, en ningún padre): una ruta, una opción `--x`,
 // un subcomando, un valor que declara el mapa de renombres, una variable de entorno leída o una clave de un archivo de
 // `schemaFiles`. Usar un nombre castellano que ya existe pasa: todavía no tiene reemplazo. Qué es castellano lo decide
 // scripts/lib/spanish-words.json más el diccionario inglés del sistema (/usr/share/dict/words).
 //
-// MODOS: en el arnés del equipo (tiene team-profile.json, o perfil-equipo.json) lo que sale lo dice la lista blanca; en la copia pública (sin
-// perfil) todo lo del repo sale, con las mismas reglas, y nunca sale 2 por no tener la configuración privada.
+// EN OTROS ÁRBOLES: en el repo de mantenimiento adelgazado (y en el árbol que se arma con el público encima) no aplica:
+// lo que se publica se mira en el repo público. Un árbol con el perfil del equipo (team-profile.json, o perfil-equipo.json)
+// que no es ninguno de los dos es «no pude mirar»; nunca sale 2 por no tener la configuración privada.
 //
 // CÓMO FALLA: 0 = pasa · 1 = hallazgos (el commit no se crea) · 2 = no pude mirar (tampoco se crea). Sin el otro repo,
 // avisa fuerte y deja pasar. `TYCON_SPANISH_NAMES=0` lo apaga, lo dice en cada commit y deja constancia.
-//
-// EN EL REPO UNIDO (el arnés con agent-skills adentro) no hay «otro repo» en ningún modo: las dos fuentes
-// son las dos mitades del mismo árbol, partidas por ruta (new-names.js → sourceOfPath). El freno, --count, --check-map
-// y --stale-mentions las arman así; cada hallazgo sale una vez, y un rango cuya base es de antes de la unión compara
-// la mitad que esa base no trae con su propia historia.
 //
 // A mano:
 //   node scripts/publishing/spanish-names.js [--repo <dir>] [--source arnes|agent-skills]      (lo stageado)
@@ -38,7 +34,7 @@
 const fs = require('fs');
 const path = require('path');
 const nn = require('./new-names.js');
-const exporter = require('../publishing/export.js');
+const { NoPudo } = require('../publishing/export.js');
 const detector = require('./detector.js');
 
 const { CouldNotLook } = nn;
@@ -533,7 +529,8 @@ function extract(rel, text, { schemaFiles = [], renames = null } = {}) {
 }
 
 /** Una excepción por ruta (`allowed` con `path`, un glob de la raíz del repo): lo de esos archivos no es nuestro. */
-const pathAllowed = (words, rel) => (words.allowedPaths || []).some((a) => exporter.coincide(a.path, rel));
+const { matchesGlob } = require('../ci/check-publishable-tree.js');
+const pathAllowed = (words, rel) => (words.allowedPaths || []).some((a) => matchesGlob(a.path, rel));
 
 // ── el conteo (el termómetro y --count) ──────────────────────────────────────────────────────────────────────────
 /** Cuenta los nombres en castellano de un conjunto de archivos `[{ source, rel, text }]`: los distintos por categoría. */
@@ -572,14 +569,6 @@ function countFiles(files, words, det) {
   return { ...c, detail };
 }
 
-/** Para el exportador: el conteo de una copia ya armada (`final`: `{ fuente, ruta, datos }`). */
-function countCopy(entries, harnessDir) {
-  const words = loadWords(fs.readFileSync(path.join(harnessDir, WORDS_PATH), 'utf8'), WORDS_PATH);
-  const det = makeDetector(words, { dictPath: process.env.TYCON_SPANISH_NAMES_DICTIONARY || DEFAULT_DICT });
-  const files = entries.map((a) => ({ source: a.fuente, rel: a.ruta, text: textOf(a.datos) }));
-  return { ...countFiles(files, words, det), dictionary: det.dictionary };
-}
-
 const textOf = (buf) => {
   if (buf === null || buf === undefined) return null;
   const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf));
@@ -615,46 +604,16 @@ function parseArgs(argv) {
 // ── las fotos ────────────────────────────────────────────────────────────────────────────────────────────────────
 const blobText = (read, source, entry) => (entry && entry.tipo === 'blob' ? textOf(read(source, entry.obj)) : null);
 
-/**
- * Lo que sale en una foto: `files` (clave `source\0rel` → `{ source, rel, text() }`). En modo equipo, la clasificación
- * del exportador con la configuración de esa foto; en modo público, todo el árbol del repo propio.
- */
+/** Lo que sale en una foto del repo público: todo su árbol (`files`: clave `source\0rel` → `{ source, rel, text() }`). */
 function shippedOf(snap) {
   const files = new Map();
-  if (snap.public) {
-    for (const e of snap.trees[snap.source]) {
-      if (e.tipo !== 'blob') continue;
-      files.set(`${snap.source}\0${e.ruta}`, { source: snap.source, rel: e.ruta, obj: e.obj, text: () => blobText(snap.read, snap.source, e) });
-    }
-    // leerlos todos en una tanda (`prefetch`): de a uno son dos procesos de git por archivo, minutos en el árbol entero
-    if (typeof snap.read.prefetch === 'function') files.prefetch = (objs) => snap.read.prefetch(snap.source, objs);
-    return files;
+  for (const e of snap.trees[snap.source]) {
+    if (e.tipo !== 'blob') continue;
+    files.set(`${snap.source}\0${e.ruta}`, { source: snap.source, rel: e.ruta, obj: e.obj, text: () => blobText(snap.read, snap.source, e) });
   }
-  for (const pk of snap.ships.packages) {
-    for (const [, a] of pk.files) {
-      if (a.kind === 'translation') continue;
-      const k = `${a.fuente}\0${a.ruta}`;
-      if (files.has(k)) continue;
-      files.set(k, {
-        source: a.fuente,
-        rel: a.ruta,
-        text: () => {
-          const pieces = snap.ships.ofFile(a.fuente, a.ruta).filter((p) => p.text !== null);
-          return pieces.length ? pieces.map((p) => p.text).join('\n') : null;
-        },
-      });
-    }
-  }
+  // leerlos todos en una tanda (`prefetch`): de a uno son dos procesos de git por archivo, minutos en el árbol entero
+  if (typeof snap.read.prefetch === 'function') files.prefetch = (objs) => snap.read.prefetch(snap.source, objs);
   return files;
-}
-
-function teamSnapshot(name, trees, ctxBase, strict) {
-  const snap = nn.snapshot(name, trees, { ...ctxBase, disk: false, allowMissing: !strict });
-  if (snap.missingConfig) return null;
-  const lista = nn.parseJson(snap.listText, `${nn.CONFIG.list} (${name})`);
-  const table = nn.parseJson(snap.tableText, `${nn.CONFIG.table} (${name})`);
-  const ctx = nn.contextFor(snap, { lista, table, strict });
-  return nn.ships(snap, ctx);
 }
 
 // ── la corrida ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -669,7 +628,6 @@ function run(args) {
   // 1 · qué cambia, contra cada padre
   let parents;
   let afterTree;
-  let range = null;
   if (args.mode === 'range') {
     const m = /^(.+?)(\.{2,3})(.+)$/.exec(args.range);
     if (!m) throw new CouldNotLook(`--range ${args.range}: tiene que ser <base>...<punta> o <base>..<punta>`);
@@ -684,7 +642,6 @@ function run(args) {
     if (!commits) return { outcome: 'not-measured', message: `nombres en castellano: no medido: el rango no trae commits (${args.range}) — la red de esta ejecución es el termómetro nocturno` };
     parents = [{ sha: base, changes: nn.parseChanges(nn.isolated(repo, ['diff', '-M', '-z', '--name-status', base, tip]).stdout) }];
     afterTree = () => nn.commitTree(repo, tip);
-    range = { base, tip };
   } else {
     const { spawnGit } = require('../lib/clean-git-env.js');
     const head = spawnGit(repo, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { env: process.env, timeout: 'none' });
@@ -694,13 +651,10 @@ function run(args) {
     parents = shas.map((sha) => ({ sha, changes: nn.parseChanges(nn.hookGit(repo, ['diff-index', '--cached', '-M', '-z', '--name-status', sha || nn.EMPTY_TREE])) }));
     afterTree = () => nn.indexTree(repo);
   }
-  // en el repo unido (el arnés con agent-skills adentro) esta corrida mira sólo los cambios de su fuente
-  // lógica, y la otra fuente es la otra mitad del mismo árbol: no se lee ningún otro clon (ver new-names.js). En un
-  // rango que cruza la unión, la mitad que la base no trae se compara con su historia.
+  // el repo de mantenimiento adelgazado (y el árbol que se arma con el público encima) no publica nada por copia
+  if (nn.thinLayout(repo, parents[0].sha)) return { outcome: 'not-applicable' };
   let afterMemo = null;
   const afterOnce = () => (afterMemo || (afterMemo = afterTree()));
-  const unified = nn.unifiedCheckout(repo) && (args.mode !== 'range' || nn.unifiedTree(afterOnce()));
-  if (unified) parents = nn.unifiedParents(repo, parents, source, range);
 
   // 2 · si nada de lo tocado es un ejecutable, configuración, prueba o disparador, no se carga nada
   const touched = parents.flatMap((p) => p.changes);
@@ -710,29 +664,25 @@ function run(args) {
   const maybe = (rel) => !!rel && (trigger(rel) || ((!isMd(rel) || GUIDE.test(rel)) && !CASES.test(rel)));
   if (!touched.some((c) => (c.status !== 'D' && maybe(c.path)) || maybe(c.oldPath))) return { outcome: 'quiet' };
 
-  // 3 · el modo: el arnés del equipo tiene perfil; la copia pública, no
-  const otherInfo = unified ? { dir: repo } : nn.otherRepo(source);
+  // 3 · el repo público: sin el perfil del equipo
+  const otherInfo = nn.otherRepo(source);
   const harnessDisk = source === 'arnes' ? repo : otherInfo.dir;
   if (source === 'agent-skills' && otherInfo.missing) return { outcome: 'other-repo-missing', otherDir: otherInfo.dir, other };
-  const isPublic = !hasProfile(harnessDisk);
-  if (!isPublic && otherInfo.missing) return { outcome: 'other-repo-missing', otherDir: otherInfo.dir, other };
+  if (hasProfile(harnessDisk)) throw new CouldNotLook('este árbol trae el perfil del equipo y no es el repo público ni el de mantenimiento adelgazado: no sé qué se publica de él');
 
   const dirs = { [source]: repo, [other]: otherInfo.dir };
   const read = nn.blobReader(dirs);
-  const trees = unified ? nn.splitTree(afterOnce()) : { [source]: afterOnce() };
-  if (!isPublic && !unified) trees[other] = nn.commitTree(otherInfo.dir, otherInfo.head);
+  const trees = { [source]: afterOnce() };
   // la copia de un solo repo: el arnés y agent-skills viven en la MISMA raíz, así que el árbol del
   // otro es el mismo índice (y en cada antes, el mismo commit) — sin eso, el lado agent-skills no encuentra la lista
-  const mismaRaiz = isPublic && !otherInfo.missing && path.resolve(otherInfo.dir || '') === path.resolve(repo);
+  const mismaRaiz = !otherInfo.missing && path.resolve(otherInfo.dir || '') === path.resolve(repo);
   if (mismaRaiz) trees[other] = trees[source];
   const beforeTrees = parents.map((p) => {
-    if (unified) return nn.beforeHalves(repo, p);   // el antes de las dos fuentes: del mismo padre, o de su historia
     const t = { [source]: nn.commitTree(repo, p.sha) };
-    if (!isPublic) t[other] = trees[other];
-    else if (mismaRaiz) t[other] = t[source];
+    if (mismaRaiz) t[other] = t[source];
     return t;
   });
-  const harnessTree = (t) => (unified || source === 'arnes' ? t.arnes : trees.arnes || []);
+  const harnessTree = (t) => (source === 'arnes' ? t.arnes : trees.arnes || []);
   const harnessText = (t, rel) => {
     const e = (harnessTree(t) || []).find((x) => x.ruta === rel);
     return blobText(read, 'arnes', e);
@@ -767,19 +717,8 @@ function run(args) {
   const opts = { schemaFiles: words.schemaFiles, renames };
 
   // 5 · lo que sale, después y antes
-  const ctxBase = { dirs, read, harnessDisk };
-  let afterShip;
-  let beforeShips;
-  if (isPublic) {
-    afterShip = shippedOf({ public: true, source, trees, read });
-    beforeShips = beforeTrees.map((t) => shippedOf({ public: true, source, trees: t, read }));
-  } else {
-    afterShip = shippedOf({ ships: teamSnapshot('el después', trees, ctxBase, true) });
-    beforeShips = beforeTrees.map((t, i) => {
-      const sh = parents[i].sha ? teamSnapshot(`el antes (${parents[i].sha.slice(0, 12)})`, t, ctxBase, false) : null;
-      return sh ? shippedOf({ ships: sh }) : new Map();
-    });
-  }
+  const afterShip = shippedOf({ source, trees, read });
+  const beforeShips = beforeTrees.map((t) => shippedOf({ source, trees: t, read }));
 
   // 6 · qué se mira: lo cambiado (contra todos los padres) que sale, y lo que empieza a salir
   const changedIn = parents.map((p) => new Map(p.changes.map((c) => [c.path, c])));
@@ -791,18 +730,13 @@ function run(args) {
     if (!changedIn.every((m) => m.has(c.path) && m.get(c.path).status !== 'D')) continue;
     const k = `${source}\0${c.path}`;
     if (!afterShip.has(k)) continue;
-    // la ruta es nueva para la copia si el archivo es nuevo, o si empieza a salir aunque el commit además lo modifique
-    // (un modificado que empieza a salir por la lista blanca se juzga por su ruta, y en el repo unido el reparto del
-    // doble aviso se lo deja a esta corrida, la de su fuente)
+    // la ruta es nueva si el archivo es nuevo, o si empieza a salir aunque el commit además lo modifique
     const newPath = changedIn.every((m) => ['A', 'R', 'C'].includes(m.get(c.path).status)) || startsShipping(k);
     looked.set(k, { source, rel: c.path, newPath });
   }
-  // en el repo unido, cada archivo que empieza a salir lo mira una sola de las dos corridas, para no avisar dos veces
-  const mine = unified ? nn.startsHere(source, parents) : () => true;
   for (const [k, f] of afterShip) {
     if (looked.has(k)) continue;
     if (!startsShipping(k)) continue;
-    if (!mine(f.source, f.rel)) continue;
     looked.set(k, { source: f.source, rel: f.rel, newPath: true });
   }
 
@@ -916,7 +850,7 @@ function run(args) {
     } else if (a !== null) nn.parseJson(a, CEILING_PATH);
   }
 
-  return { outcome: findings.length ? 'blocked' : 'clean', findings, files: looked.size, isPublic, ms: Date.now() - t0, source };
+  return { outcome: findings.length ? 'blocked' : 'clean', findings, files: looked.size, isPublic: true, ms: Date.now() - t0, source };
 }
 
 // ── el mensaje ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -963,30 +897,11 @@ function count(args) {
   const words = loadWords(fs.readFileSync(wordsFile, 'utf8'), WORDS_PATH);
   const det = makeDetector(words, { dictPath: process.env.TYCON_SPANISH_NAMES_DICTIONARY || DEFAULT_DICT });
   if (!det.dictionary) say(`⚠️  nombres en castellano: sin diccionario inglés (${det.dictPath}) — uso sólo la lista de palabras`);
-  const isPublic = !hasProfile(repo);
-  const packages = {};
-  if (isPublic) {
-    const tree = nn.commitTree(repo, 'HEAD');
-    const read = nn.blobReader({ arnes: repo, 'agent-skills': repo });
-    packages.copy = countFiles(tree.filter((e) => e.tipo === 'blob').map((e) => ({ source: 'arnes', rel: e.ruta, text: blobText(read, 'arnes', e) })), words, det);
-  } else {
-    // en el repo unido las dos fuentes son las dos mitades del mismo HEAD, partidas por ruta
-    const unified = nn.unifiedCheckout(repo);
-    const otherInfo = unified ? { dir: repo } : nn.otherRepo('arnes');
-    if (otherInfo.missing) throw new CouldNotLook(`no encontré agent-skills (${otherInfo.dir}): sin la segunda fuente no hay copia que contar`);
-    const dirs = { arnes: repo, 'agent-skills': otherInfo.dir };
-    const read = nn.blobReader(dirs);
-    const trees = unified ? nn.splitTree(nn.commitTree(repo, 'HEAD'))
-      : { arnes: nn.commitTree(repo, 'HEAD'), 'agent-skills': nn.commitTree(otherInfo.dir, otherInfo.head) };
-    const ships = teamSnapshot('HEAD', trees, { dirs, read, harnessDisk: repo }, false);
-    if (!ships) throw new CouldNotLook(`HEAD no tiene ${nn.CONFIG.list} ni ${nn.CONFIG.table}: sin la lista blanca no sé qué sale`);
-    for (const pk of ships.packages) {
-      const files = [];
-      for (const [clave, a] of pk.files) if (a.kind !== 'translation') files.push({ source: a.fuente, rel: a.ruta, text: textOf(pk.content(clave)) });
-      packages[pk.pkg] = countFiles(files, words, det);
-    }
-  }
-  return { mode: isPublic ? 'public' : 'team', dictionary: det.dictionary, packages };
+  if (hasProfile(repo)) throw new CouldNotLook('este árbol trae el perfil del equipo: el termómetro cuenta el repo público');
+  const tree = nn.commitTree(repo, 'HEAD');
+  const read = nn.blobReader({ arnes: repo, 'agent-skills': repo });
+  const packages = { copy: countFiles(tree.filter((e) => e.tipo === 'blob').map((e) => ({ source: 'arnes', rel: e.ruta, text: blobText(read, 'arnes', e) })), words, det) };
+  return { mode: 'public', dictionary: det.dictionary, packages };
 }
 
 // ── --check-map: el validador del mapa de renombres ───────────────────────────────────────────
@@ -1442,6 +1357,12 @@ const FOREIGN_SCHEMAS = Object.freeze([
 // archivo, como lo nombra el mapa de nombres (`where`), lo dice su lector.
 const MACHINE_CONFIG = require('../lib/tycon-config.js').DONDE_CLAVES;
 const CONFIG_READER = 'tycon-config.js';
+// Los nombres de las transformaciones que hacía el exportador: las guías y la historia los siguen nombrando, y dos se
+// escriben igual que una clave vieja de la lista blanca (`vaciar`, `sinteticos`).
+const TRANSFORMATION_IDS = Object.freeze(['revisores-de-paquete', 'manifiesto-codex', 'linea-base-banco', 'catalogo-de-reglas',
+  'suites-json', 'suite-parts-json', 'suites-y-casos-fuera', 'vaciar', 'public-texts', 'sinteticos', 'gitignore-publico',
+  'nombres-viejos', 'rutas-del-otro-repo', 'traducciones-codex', 'skill-rename', 'public-third-party', 'not-in-copy',
+  'internal-blocks', 'public-name', 'merged-gitignore', 'split-hooks', 'generated']);
 const quotedKeyRe = (k) => new RegExp(`(?<![\\w-])\\\\?["']${esc(k)}\\\\?["']\\s*:`);
 /**
  * Las menciones de una clave vieja: como clave JSON (`"x":`) o en prosa («x», `x`), en un archivo que nombra el .json de
@@ -1532,14 +1453,10 @@ const STALE_ZONES = [/^specs\//, /^tasks\//, /^\.advisors\//, /^scripts\/publish
 // cada máquina guarda ahí después de la mudanza —el log del grabador, sus descartados—. Sólo la línea que es la carpeta sola; un patrón de adentro (`<vieja>/drafts/`) sigue siendo una mención vieja.
 const ignoresOldFolder = (rel, line, e) => e.kind === 'folder' && path.posix.basename(rel) === '.gitignore'
   && line.trim().replace(/^\//, '').replace(/\/(?:\*\*)?$/, '') === e.old.replace(/\/+$/, '');
-/** ¿El repo de mantenimiento adelgazado? Lo dice su lista de lo que repite del público. */
-function thinLayout(repo) {
-  try { return JSON.parse(fs.readFileSync(path.join(repo, '.tycon', 'internal-forms.json'), 'utf8')).layout === 'thin'; } catch { return false; }
-}
 /** ¿Las dos fuentes viven en esta raíz? El repo unido con el perfil del equipo, o el adelgazado con el público encima
  * (el árbol que arma el portón), que puede venir sin el perfil. */
 function bothSourcesHere(repo) {
-  return nn.unifiedCheckout(repo) || (thinLayout(repo) && require('../lib/canonical-path.js').isSingleRepo(repo));
+  return nn.unifiedCheckout(repo) || (nn.thinMarkOnDisk(repo) && require('../lib/canonical-path.js').isSingleRepo(repo));
 }
 function staleMentions(args) {
   const legacy = require('../lib/legacy-names.js');
@@ -1587,7 +1504,7 @@ function staleMentions(args) {
   const moved = (e) => (e.kind !== 'file' && e.kind !== 'folder') || legacy.isMoved(e, repos[e.repo || 'arnes']);
   const paths = pathMatchers(entries.map(chained).filter((e) => e && moved(e)));
   // los ids de transformación del exportador, que se escriben como una clave vieja de la lista blanca y no cambian
-  const keys = keyMatchers(entries, { ids: (exporter.TRANSFORMACIONES || []).map((t) => t.nombre) });
+  const keys = keyMatchers(entries, { ids: TRANSFORMATION_IDS });
   // un subcomando: el nombre de su script seguido del viejo en la misma línea (`tool.js <viejo>`);
   // un valor: `--<opción> viejo` o `--<opción>=viejo`, con la opción nueva o su nombre viejo, donde se nombra el script.
   // Como la opción, se busca en su where y en los archivos de su repo que nombran ese script.
@@ -1721,7 +1638,7 @@ function main() {
       say('Formato y reglas: AC 13 de specs/story-8.9-nombres-en-ingles.md · guides/maintaining/english-names.md.');
       return 2;
     } catch (e) {
-      const known = e instanceof CouldNotLook || e instanceof exporter.NoPudo || e instanceof require('../lib/legacy-names.js').LegacyNamesError;
+      const known = e instanceof CouldNotLook || e instanceof NoPudo || e instanceof require('../lib/legacy-names.js').LegacyNamesError;
       say(`⛔ nombres en castellano: no pude validar el mapa de renombres —${known ? e.message : (e && e.stack) || e}`);
       return 2;
     }
@@ -1741,7 +1658,7 @@ function main() {
       }
       return 1;
     } catch (e) {
-      const known = e instanceof CouldNotLook || e instanceof exporter.NoPudo || e instanceof require('../lib/legacy-names.js').LegacyNamesError;
+      const known = e instanceof CouldNotLook || e instanceof NoPudo || e instanceof require('../lib/legacy-names.js').LegacyNamesError;
       say(`⛔ nombres en castellano: no pude buscar nombres viejos — ${known ? e.message : (e && e.stack) || e}`);
       return 2;
     }
@@ -1753,7 +1670,7 @@ function main() {
       else for (const [pkg, c] of Object.entries(out.packages)) process.stdout.write(`${pkg}: ${CEILING_FIELDS.map((k) => `${k} ${c[k]}`).join(' · ')}\n`);
       return 0;
     } catch (e) {
-      const known = e instanceof CouldNotLook || e instanceof exporter.NoPudo;
+      const known = e instanceof CouldNotLook || e instanceof NoPudo;
       say(`⛔ nombres en castellano: no pude contar — ${known ? e.message : (e && e.stack) || e}`);
       return 2;
     }
@@ -1767,7 +1684,7 @@ function main() {
   try {
     result = run(args);
   } catch (e) {
-    const known = e instanceof CouldNotLook || e instanceof exporter.NoPudo;
+    const known = e instanceof CouldNotLook || e instanceof NoPudo;
     say(`⛔ nombres en castellano: no pude mirar — ${known ? e.message : (e && e.stack) || e}. No poder mirar no es verde: el commit no se crea.`);
     record(args, { outcome: 'could-not-look', verdict: 'bloqueo', rule: 'could-not-look' });
     return 2;
@@ -1777,6 +1694,11 @@ function main() {
     return 0;
   }
   if (result.outcome === 'quiet') return 0;
+  if (result.outcome === 'not-applicable') {
+    say('nombres en castellano: no aplica en el repo de mantenimiento adelgazado: lo que se publica se mira en el repo público.');
+    if (args.json) process.stdout.write(`${JSON.stringify({ outcome: 'not-applicable', blocked: false })}\n`);
+    return 0;
+  }
   if (result.outcome === 'other-repo-missing') {
     say(`⚠️⚠️ nombres en castellano: no encontré ${result.other} (${result.otherDir}) — no se miró si entran nombres nuevos en castellano en lo que se publica. `
       + `Cloná o ubicá ${result.other}${result.other === 'agent-skills' ? ' o seteá TYCON_SKILLS_DIR' : ' o seteá TYCON_GUIDES_DIR'}.`);
@@ -1794,6 +1716,6 @@ function main() {
 if (require.main === module) process.exitCode = main();
 
 module.exports = {
-  CouldNotLook, WORDS_PATH, CEILING_PATH, loadWords, makeDetector, tokens, propose, kindOf, extract, pathNames, countFiles, countCopy,
+  CouldNotLook, WORDS_PATH, CEILING_PATH, loadWords, makeDetector, tokens, propose, kindOf, extract, pathNames, countFiles,
   pathMatchers, pathsNaming, keyMatchers, FOREIGN_SCHEMAS, LEGACY_READERS, PATH_SEP_AHEAD, STALE_ZONES,
 };
