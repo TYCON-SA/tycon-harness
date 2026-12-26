@@ -180,10 +180,20 @@ const REGLA_DESCONOCIDA = 'otra';
 
 // El motivo de un bloqueo, para las reglas que frenan por causas distintas: medirlas juntas mezcla un freno que acierta
 // con uno que molesta. Lista cerrada por regla; un motivo fuera de la lista no se escribe y la línea sale igual.
+// Por qué una firma de la persona no tuvo un click que se pudiera comprobar (owner-window-rules.js): el click que no se
+// pudo leer, el que no valió, el que no se anotó (los tres, al tercer cuadro del mismo pedido, una sola vez), y los casos
+// donde no hay click posible: la consola PowerShell, sin Git Bash, los procesos ilegibles y la herramienta no encontrada.
+// Van en el lugar del motivo de la negativa, no en un renglón aparte: el freno no cuenta dos veces la misma negativa
+const CAUSAS_SIN_CLICK = ['click-sin-leer', 'click-que-no-vale', 'click-sin-anotar',
+  'consola-powershell', 'sin-git-bash', 'procesos-ilegibles', 'sin-herramienta'];
+// las reglas con que frena la ventana de permiso (safety-guard-pre.sh `ow_regla`): cualquiera puede quedarse sin click
+const REGLAS_DE_LA_VENTANA = ['ESC-C1', 'ESC-C4', 'ESC-C6', 'ESC-C7', 'GIT-C5', 'GIT-C7', 'GIT-C8', 'GIT-C9'];
+
 const MOTIVOS = {
   'safety-guard': {
     'ESC-C3': ['trust-ran', 'force-manual', 'no-deep-review', 'set-autonomous', 'cerrar-la-ejecucion',
-      'firma-fuera-de-la-ventana', 'ejecucion-perdida', 'lector-caido'],
+      'firma-fuera-de-la-ventana', 'ejecucion-perdida', 'lector-caido', ...CAUSAS_SIN_CLICK],
+    ...Object.fromEntries(REGLAS_DE_LA_VENTANA.map((r) => [r, CAUSAS_SIN_CLICK])),
   },
   'prod-access-guard': {
     produccion: ['escritura-protegida', 'nombre-armado', 'servidor-no-literal', 'base-de-produccion', 'llavero'],
@@ -341,4 +351,4 @@ if (require.main === module) {
   process.exit(main(process.argv.slice(2)));
 }
 
-module.exports = { anotar, reglaNormalizada, veredictoValido, FRENOS, MOTIVOS, REGLA_DESCONOCIDA };
+module.exports = { anotar, reglaNormalizada, veredictoValido, FRENOS, MOTIVOS, CAUSAS_SIN_CLICK, REGLA_DESCONOCIDA };

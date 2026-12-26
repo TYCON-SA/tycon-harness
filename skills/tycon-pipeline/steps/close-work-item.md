@@ -21,7 +21,7 @@ Antes de postear nada en ADO, validar que se cumple TODO esto:
      en VERDE. Verde quiere decir: cada AC con evidencia de EJECUCIÓN real (gate E2E o
      `smoke-run.sh` con exit code capturado), o declarado imposible en el frontmatter
      `runtime_not_verifiable:` (con `reason:` + `covered_by:`) **y firmado por el dev** con
-     `marker.js runtime-waiver <abs spec.md>` (su click en el cuadro, la ventana de permiso o su terminal).
+     `marker.js runtime-waiver <abs spec.md>` (su click en el cuadro o la ventana de permiso).
    - Un imposible-declarado no pide esa firma si la noche lo cubre (`COVERED-NIGHTLY`): su prueba, con `@story-N` y
      `@ac-N`, ya está en main, en una suite de las diarias, y la última noche, de hace menos de 36 h, la corrió en verde.
      Si esa noche sale roja, vieja o sin foto, la matriz vuelve a pedir la firma.

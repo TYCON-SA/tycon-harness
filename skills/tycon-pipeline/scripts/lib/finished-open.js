@@ -287,7 +287,11 @@ function tocadoDe(adhoc, file) {
 // las dos formas de la salida perdida, con la ruta estable: las mismas que el cartel de los frenos (open-runs.js)
 function salidaPerdida(sid, home) {
   const { salidas } = require('./open-runs.js').formasDeSalida({ sesion: sid }, { home });
-  const forma = (x) => (x.sinCitar ? '' : `${x.ventana} (en la ventana) · `) + (x.terminal ? `${x.terminal} (en la terminal)` : '');
+  // la terminal, sólo en Codex (que no tiene cuadro) o con una carpeta personal que no se puede citar, donde la ventana no
+  // firma (decisión 285)
+  const forma = (x) => (x.sinCitar
+    ? `${x.terminal || require('./home-command.js').SIN_SESION_TERMINAL} (sólo va en la terminal: la carpeta personal no se puede citar)`
+    : `${x.ventana} (en la ventana de permiso${x.terminal ? `; en Codex, en su terminal: ${x.terminal}` : ''})`);
   return salidas.map((x) => `${forma(x)} — ${x.que}`).join('; o ');
 }
 

@@ -68,3 +68,17 @@ on their own. Those only the owner gives, such as `escape:dod_runtime_exempt`, `
 the next Edit or Write of that session on that file uses the record, once and within 30 minutes. Without
 `--for-session`, or with the coordinator's own session, the safety guard and the script refuse it before the box: in the
 coordinator's name it would serve nobody. The notice names the session working in the file's copy and gives the exact command.
+
+## No signature by terminal
+
+The safety guard does not offer the terminal when a click could not be checked: once offered, people kept using it even
+where the click worked. On Windows, the agent shows the same box again and says one click is enough, up to three times.
+If the third click cannot be checked either, the run waits: it is not signed by terminal, and the person's signature
+does not pass to the coordinator. It is a harness failure on that machine, recorded once in the record that goes to the
+team mailbox, with a closed cause code. Meanwhile the person can work on another story or run, review, or write. After
+12 hours the same command gives the box again.
+
+The terminal stays only as a last resort where there is no click to check: the PowerShell console, a machine without Git
+Bash, process lists that cannot be read, or the tool not found in the process tree. The message first tells the agent
+what avoids it. Codex is the one exception: it has no box, so the person gives the signature with the same command from
+a Claude Code session, or in their terminal if they have no other.

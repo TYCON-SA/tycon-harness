@@ -279,7 +279,7 @@
       "status": 2,
       "signal": null,
       "stdout": "",
-      "stderr": "🔒 set-flag atddBypass es un pedido de saltear «pruebas primero», no un salteo: sin la firma de una persona el freno sigue.\n   Muestra <SELLO> · historia 9.1 · ejecución <FECHA> · null\n   No pude anotar la muestra (la ejecución no tiene carpeta o no dice cuándo arrancó): sin ella no hay firma posible.\n   Con la muestra anotada, una persona firma con: node <GUIONES>/marker.js sign-atdd-skip --story 9.1 --reason \"<motivo>\"  (o en su terminal: node <GUIONES>/marker.js sign-atdd-skip --story 9.1 --reason \"<motivo>\" --terminal)\n\n",
+      "stderr": "🔒 set-flag atddBypass es un pedido de saltear «pruebas primero», no un salteo: sin la firma de una persona el freno sigue.\n   Muestra <SELLO> · historia 9.1 · ejecución <FECHA> · null\n   No pude anotar la muestra (la ejecución no tiene carpeta o no dice cuándo arrancó): sin ella no hay firma posible.\n   Con la muestra anotada, una persona firma con: node <GUIONES>/marker.js sign-atdd-skip --story 9.1 --reason \"<motivo>\"\n\n",
       "archivos": {}
     },
     "start-warning": {
@@ -478,7 +478,7 @@
       "status": 2,
       "signal": null,
       "stdout": "",
-      "stderr": "marker.js mark-tested: falta --acs <números de criterio, separados por coma> (la persona lo aprueba en la ventana de permiso, con un click o un «aprobado», o con --terminal).\n",
+      "stderr": "marker.js mark-tested: falta --acs <números de criterio, separados por coma> (la persona lo aprueba en la ventana de permiso, con un click o un «aprobado»).\n",
       "archivos": {}
     },
     "mark-adversarial-launched": {
@@ -553,7 +553,7 @@
       "status": 1,
       "signal": null,
       "stdout": "",
-      "stderr": "marker.js adhoc set: la lista (1 archivos): src/a.js\n🔒 marker.js adhoc set: la persona no lo aprobó — esta firma no pasó por la ventana: el guion no lo lanzó la consola de la herramienta. Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito. O en tu terminal: marker.js adhoc set --reason \"<motivo>\" [--max-files N] --data sin-cambio --file <ruta> --terminal --for-session <id>\n   El arreglo rápido lo aprueba una persona, no el agente: en la ventana de permiso, corriendo este comando solo y en su forma\n   exacta (la ventana le muestra el motivo y el cupo), o en su terminal:\n     node \"<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" adhoc set '{\"reason\":\"arreglo del texto del botón\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"src/a.js\"]}' --terminal --for-session ses-contrato-8163 --repo \"<RAIZ>/repo\"\n   Si la persona no lo pidió, preguntale en castellano llano si lo quiere como ajuste puntual o con story.\n",
+      "stderr": "marker.js adhoc set: la lista (1 archivos): src/a.js\n🔒 marker.js adhoc set: la persona no lo aprobó — esta firma no pasó por la ventana: el guion no lo lanzó la consola de la herramienta. Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito. O en tu terminal: marker.js adhoc set --reason \"<motivo>\" [--max-files N] --data sin-cambio --file <ruta> --terminal --for-session <id>\n   El arreglo rápido lo aprueba una persona, no el agente: en la ventana de permiso, corriendo este comando solo y en su forma\n   exacta (la ventana le muestra el motivo y el cupo), o con un click en el cuadro. En Codex, que no tiene cuadro, en su terminal:\n     node \"<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" adhoc set '{\"reason\":\"arreglo del texto del botón\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"src/a.js\"]}' --terminal --for-session ses-contrato-8163 --repo \"<RAIZ>/repo\"\n   Si la persona no lo pidió, preguntale en castellano llano si lo quiere como ajuste puntual o con story.\n",
       "archivos": {}
     },
     "adhoc-desconocido": {

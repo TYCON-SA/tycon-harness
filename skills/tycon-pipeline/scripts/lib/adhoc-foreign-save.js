@@ -631,13 +631,13 @@ function textoDelPedido({ harness, motivoDelCarril, archivo, regla, pedido, mark
     `🔒 GUARDAR: esto no es del camino corto ${carril}, pero ese carril espera sus revisores y el pase por una ruta de riesgo alto (${archivo}, regla: ${regla}), y mientras tanto no guarda nada.`,
     `  Lo que guarda: ${pedido.comando} en ${pedido.repo} (rama ${pedido.rama}).`,
     '  Si es ajeno al carril, lo deja pasar una vez el click de una persona, con lo que guarda a la vista, en esta pestaña o en la',
-    '  de la coordinadora (o su terminal), o la coordinadora por delegación si el perfil se la da. No vale un «aprobado» escrito. Pedilo con:',
+    '  de la coordinadora, o la coordinadora por delegación si el perfil se la da. No vale un «aprobado» escrito. Pedilo con:',
     comando,
     '  Después repetí el mismo comando, sin cambiar nada. Si no, corré los revisores y el pase del carril, con sus dos constancias.',
   ] : [
     `🔒 GUARDAR: esto no es del camino corto ${carril}, pero ese carril espera sus revisores y el pase por una ruta de riesgo alto (${archivo}, regla: ${regla}), y mientras tanto no guarda nada.`,
     `  Lo que guarda: ${pedido.comando} en ${pedido.repo} (rama ${pedido.rama}).`,
-    '  Si es ajeno al carril, lo dejás pasar vos una vez con un click, con lo que guarda a la vista (o desde tu terminal):',
+    '  Si es ajeno al carril, lo dejás pasar vos una vez con un click, con lo que guarda a la vista:',
     comando,
     '  Después repetí el mismo comando, sin cambiar nada. Si no, corré los revisores y el pase del carril.',
   ]).join('\n');

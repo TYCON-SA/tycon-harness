@@ -3622,7 +3622,10 @@ test('Windows_SobreCupo_ConElClick_Firma_SinElClick_NiegaConSuCuadro @story-8.18
   assert.deepStrictEqual(sin.firmas, [SOBRE_CUPO]);
   assert.ok(sin.cuadro && sin.cuadro.clickDelDueno && sin.texto.includes(sin.cuadro.pregunta), 'trae el cuadro entero');
   assert.doesNotMatch(sin.texto, /--terminal/, 'la primera vez, sólo el cuadro');
-  assert.match(pedirWin(casaSin, cmd, { evento: DE_LA_PROPIA }).texto, /--terminal/, 'el mismo cuadro otra vez: ofrece la terminal');
+  // el mismo cuadro otra vez: el cuadro de nuevo, con el intento, y sin la terminal (decisión 285)
+  const otraVez = pedirWin(casaSin, cmd, { evento: DE_LA_PROPIA }).texto;
+  assert.match(otraVez, /El click anterior no se pudo comprobar[^]*intento 2 de 3/, otraVez);
+  assert.doesNotMatch(otraVez, /--terminal/, otraVez);
   const casa = casaNueva(t);
   const r = pedirWin(casa, cmd, { evento: DE_LA_PROPIA, aprobaciones: conMensaje() });
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'mensaje'], r.texto);
@@ -3631,18 +3634,23 @@ test('Windows_SobreCupo_ConElClick_Firma_SinElClick_NiegaConSuCuadro @story-8.18
   assert.strictEqual(v.registro.via, 'mensaje');
 });
 
-test('Windows_SinAprobacion_NiegaConElCuadroYLaTerminal_NuncaLaVentana', (t) => {
+test('Windows_SinAprobacion_NiegaConElCuadro_SinTerminal_NuncaLaVentana', (t) => {
   const casa = casaNueva(t);
-  // el mismo cuadro pedido otra vez en la misma casa: la terminal sale desde el segundo pedido, nunca en el primero
-  for (const [vez, modo] of ['default', 'acceptEdits', 'plan', 'bypassPermissions'].entries()) {
+  // el mismo cuadro pedido otra vez en la misma casa: sale de nuevo, contando el intento, y nunca la terminal (decisión
+  // 285); al cuarto, la ejecución espera
+  for (const [vez, modo] of ['default', 'acceptEdits', 'plan'].entries()) {
     const r = pedirWin(casa, W_ADHOC, { evento: { permission_mode: modo } });
     assert.strictEqual(r.decision, 'deny', `${modo}: ni ventana ni hecho y avisado`);
     assert.match(r.texto, /en Windows la ventana de permiso no firma/);
     assert.ok(r.cuadro && r.texto.includes(r.cuadro.pregunta), 'da el cuadro');
     const terminal = /adhoc set --reason "<motivo>" \[--max-files N\] --data sin-cambio --file <ruta> --terminal --for-session <id>/;
-    if (vez === 0) assert.doesNotMatch(r.texto, terminal, 'la primera vez, sólo el cuadro');
-    else assert.match(r.texto, terminal, 'y el comando de la terminal');
+    assert.doesNotMatch(r.texto, terminal, `vez ${vez + 1}: sin la terminal`);
+    if (vez > 0) assert.match(r.texto, new RegExp(`intento ${vez + 1} de 3`), r.texto);
   }
+  const espera = pedirWin(casa, W_ADHOC, { evento: { permission_mode: 'bypassPermissions' } });
+  assert.strictEqual(espera.decision, 'deny');
+  assert.match(espera.texto, /queda esperando la firma: no se firma por la terminal ni la da la coordinadora/);
+  assert.strictEqual(espera.cuadro, undefined, 'sin cuadro');
   assert.strictEqual(vigentes(casa).length, 0, 'no queda un pedido escrito');
 });
 
@@ -3668,7 +3676,7 @@ test('Windows_PorPowerShell_NiegaSinGastarLaAprobacion', (t) => {
   const nunca = { buscar: () => assert.fail('no se mira'), consumir: () => assert.fail('no se gasta'), devolver: () => {}, coordinadoraConfirmada: () => null };
   const r = pedirWin(casa, W_ADHOC, { evento: { tool_name: 'PowerShell' }, aprobaciones: nunca });
   assert.strictEqual(r.decision, 'deny');
-  assert.match(r.texto, /consola Bash de la herramienta, o con --terminal/);
+  assert.match(r.texto, /por la consola Bash de la herramienta: ahí sale el cuadro[^]*como último recurso/);
   assert.strictEqual(vigentes(casa).length, 0);
 });
 
@@ -3677,8 +3685,8 @@ test('Windows_SinGitBash_DiceComoSeguir', (t) => {
   const nunca = { buscar: () => assert.fail('no se mira'), consumir: () => assert.fail('no se gasta'), devolver: () => {}, coordinadoraConfirmada: () => null };
   const r = pedirWin(casa, W_ADHOC, { evento: { tool_name: 'PowerShell' }, aprobaciones: nunca, gitBash: SIN_GIT });
   assert.strictEqual(r.decision, 'deny');
-  assert.match(r.texto, /instalá Git para Windows/);
-  assert.match(r.texto, /ventana nueva de tres palabras/);
+  assert.match(r.texto, /instale Git para Windows/);
+  assert.match(r.texto, /como último recurso/);
   assert.doesNotMatch(r.texto, /corré la firma por la consola Bash/, 'sin Git no hay consola Bash a la que mandarlo');
   // sin Git, el guion lanzado por PowerShell tampoco firma, y dice lo mismo
   const ps = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
@@ -3686,8 +3694,8 @@ test('Windows_SinGitBash_DiceComoSeguir', (t) => {
     { pid: 400, ppid: 300, inicio: W_INICIO(10), ejecutable: 'C:\\node.exe', comando: `C:\\node.exe ${W_ADHOC}` }];
   const v = verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbol, { gitBash: SIN_GIT });
   assert.ok(!v.ok);
-  assert.match(v.motivo, /instalá Git para Windows/);
-  assert.doesNotMatch(verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbol).motivo, /instalá Git para Windows/);
+  assert.match(v.motivo, /instale Git para Windows/);
+  assert.doesNotMatch(verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbol).motivo, /instale Git para Windows/);
 });
 
 test('Windows_ConsolaViva_NoFrena', (t) => {
@@ -5488,8 +5496,9 @@ test('Exencion_NuncaPorDelegacion', (t) => {
 test('Exencion_ElCartelDiceComoPedirlaALaCoordinadora', () => {
   const f = ow.formasDeFirmar('dod_runtime_exempt', '/r/specs/story-9.99.md', 'ses-a');
   assert.strictEqual(f.desdeLaCoordinadora, `${ow.comoSeFirma('dod_runtime_exempt', '/r/specs/story-9.99.md')} --for-session ses-a`);
-  // la ventana o el cuadro, y la pestaña de la coordinadora; la terminal no va en el cartel fuera de Windows (T-453)
-  assert.strictEqual(f.renglones.length, process.platform === 'win32' ? 3 : 2);
+  // la ventana o el cuadro, y la pestaña de la coordinadora; la terminal no va en el cartel, tampoco en Windows (T-453,
+  // decisión 285)
+  assert.strictEqual(f.renglones.length, 2);
   assert.match(f.renglones[f.renglones.length - 1], /pestaña de la coordinadora.*nunca por delegación/);
   // la otra sólo del dueño sobre un archivo, también; una de trámite (la pide la coordinadora por delegación), o sin
   // sesión, no lo dice

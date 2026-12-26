@@ -1793,11 +1793,18 @@ function negarSinCuadroDeControl(motivo, ids) {
  * PowerShell de Windows), con su comando. Sin él, no da el comando de la terminal: la sesión se lo pasaba al dueño como
  * salida, cuando lo que falta es corregir la forma o que la firma salga por su cuadro (T-453).
  */
-function negarCon(motivo, ids, sesion, { terminal = false } = {}) {
+function negarCon(motivo, ids, sesion, { terminal = false, causa } = {}) {
+  // el código de la causa (owner-window-rules.js `niego`): el freno lo anota en el registro que sube al buzón
+  const conCausa = causa ? { motivo: causa } : {};
+  // donde el click no se puede comprobar, el texto ya dice lo que lo evita: la terminal va después, como último recurso
+  if (terminal && causa && !vaATerminal(ids)) {
+    const t = terminalDe(ids, sesion);
+    return { decision: 'deny', firmas: ids, texto: `${motivo}. Sólo si eso no se puede, como último recurso, la firma la da la persona en su terminal${t ? `: ${t}` : ''}.`, ...conCausa };
+  }
   // lo irreversible va siempre a la terminal, sea cual sea el motivo de la negativa
   if (terminal || vaATerminal(ids)) {
     const t = terminalDe(ids, sesion);
-    return { decision: 'deny', firmas: ids, texto: `${motivo}. Esta firma se da en tu terminal${t ? `: ${t}` : ''}.` };
+    return { decision: 'deny', firmas: ids, texto: `${motivo}. Esta firma se da en tu terminal${t ? `: ${t}` : ''}.`, ...conCausa };
   }
   return { decision: 'deny', firmas: ids, texto: `${motivo}. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella.` };
 }
@@ -1907,11 +1914,13 @@ function ofrecerEnWindows({ evento = {}, escapes = [], firmas = [], plataforma =
   // el texto fijo del freno nombra el guion de bash de los controles: en Windows la forma que firma es la de node
   if (herramienta === 'Bash' && !noPasa) {
     const deWindows = can && DE_CONTROL.has(can.id) ? firmaDe(can.id).windowsCommand : null;
-    return deWindows ? `Corré la firma en su forma exacta, sola (${deWindows} …): la persona la aprueba con un click en el cuadro de opciones o un «aprobado» escrito. La terminal queda como opción.` : '';
+    return deWindows ? `Corré la firma en su forma exacta, sola (${deWindows} …): la persona la aprueba con un click en el cuadro de opciones o un «aprobado» escrito.` : '';
   }
   const destino = can ? destinoDe(can.palabras, sesion, can.id) : sesion;
   const t = terminalDe(firmas, SESION.test(destino) ? destino : sesion);
   const terminal = t ? `en la terminal de la persona: ${t}` : 'en la terminal de la persona, con el mismo comando y --terminal';
+  // lo que evita la terminal va primero; ella queda como último recurso (decisión 285)
+  const ultimo = `Sólo si esa consola no anda, como último recurso, va ${terminal}.`;
   // sin nombrar la ventana, el cuadro ni el «aprobado»: el agente los leería como una vía más
   const nada = 'Desde esta consola, nada de lo que se aprueba en la pestaña firma.';
   let hayGitBash = false;
@@ -1920,12 +1929,12 @@ function ofrecerEnWindows({ evento = {}, escapes = [], firmas = [], plataforma =
   const porNode = noPasa && !escapes.length && can && DE_CONTROL.has(can.id) && hayGitBash ? controlEnLaOtraForma(can.palabras, { casa }) : null;
   if (porNode) {
     const forma = `En Windows la firma de un cambio de control entra por node, no por el guion de bash: corré, solo y en su forma exacta, ${una(porNode, 900)}`;
-    return herramienta === 'Bash' ? `${forma}. La persona lo aprueba con un click en el cuadro de opciones o un «aprobado» escrito. Si no, va ${terminal}.`
-      : `${nada} ${forma}, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña), o va ${terminal}.`;
+    return herramienta === 'Bash' ? `${forma}. La persona lo aprueba con un click en el cuadro de opciones o un «aprobado» escrito.`
+      : `${nada} ${forma}, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña). ${ultimo}`;
   }
   if (noPasa) return `${nada} ${noPasa[0].toUpperCase()}${noPasa.slice(1)}: va sólo ${terminal}.`;
-  if (!hayGitBash) return `${nada} Va sólo ${terminal}. ${SIN_GIT_BASH}.`;
-  return `${nada} Corré el mismo comando, solo y en su forma exacta, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña), o va ${terminal}.`;
+  if (!hayGitBash) return `${nada} ${SIN_GIT_BASH[0].toUpperCase()}${SIN_GIT_BASH.slice(1)}. Mientras tanto, como último recurso, va ${terminal}.`;
+  return `${nada} Corré el mismo comando, solo y en su forma exacta, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña). ${ultimo}`;
 }
 
 /**
@@ -3081,7 +3090,7 @@ function decidirConOrden(orden, opciones = {}) {
     // lo que contesta una regla, traducido: seguir con la siguiente (con lo que supo), o lo que devuelve `decidir`
     if (r.que === 'respondo') return r.respuesta;
     const ids = entrada.firmas === 'delCatalogo' ? e.pedidas.filter((id) => firmaDe(id)) : e.pedidas;
-    if (r.que === 'niego') return negarCon(r.texto, ids, e.paraTerminal, { terminal: r.terminal });
+    if (r.que === 'niego') return negarCon(r.texto, ids, e.paraTerminal, { terminal: r.terminal, causa: r.motivo });
     if (r.que === 'no-hace-falta') return { decision: 'none', firmas: [] };
     if (r.datos) Object.assign(e, r.datos);
   }
@@ -3557,17 +3566,17 @@ function comoSeFirmaEnLaTerminal(firma, archivo, sesion, { casa } = {}) {
 /**
  * Las formas de firmar, cada una dicha para quién es: `{ ventana, terminal, renglonTerminal, renglones }`. Los carteles
  * imprimen `renglones` (con la sangría que quieran), así ninguno escribe el comando a mano. La forma de la terminal no
- * va en `renglones` (T-453): el agente se la pasaba al dueño, cuando la firma tiene su ventana o su cuadro. Va sólo en
- * Windows, donde el click no siempre se puede comprobar; `renglonTerminal` la trae siempre, para quien la necesite.
+ * va en `renglones`, tampoco en Windows (T-453, decisión 285): el agente se la pasaba al dueño, cuando la firma tiene su
+ * ventana o su cuadro, y una vez ofrecida se seguía usando. `renglonTerminal` la trae aparte, para Codex.
  */
-function formasDeFirmar(firma, archivo, sesion, { casa, plataforma = process.platform } = {}) {
+function formasDeFirmar(firma, archivo, sesion, { casa } = {}) {
   const ventana = comoSeFirma(firma, archivo, { casa });
   const terminal = comoSeFirmaEnLaTerminal(firma, archivo, sesion, { casa });
   const sinCita = sinFormaDeTerminal(archivo, { casa });
   // la que la coordinadora pide para esta sesión sin delegarla: el dueño la aprueba en la pestaña de ella
   const desdeLaCoordinadora = PARA_OTRA_SESION_SIN_DELEGAR.includes(`escape:${firma}`) && SESION.test(String(sesion || '')) && sesion !== SIN_SESION
     ? `${ventana} --for-session ${sesion}` : null;
-  const renglonTerminal = terminal ? `o en tu terminal: ${terminal}` : `o en tu terminal: ${sinCita || SIN_SESION_TERMINAL}`;
+  const renglonTerminal = terminal ? `en la terminal: ${terminal}` : `en la terminal: ${sinCita || SIN_SESION_TERMINAL}`;
   return {
     ventana,
     terminal,
@@ -3575,7 +3584,6 @@ function formasDeFirmar(firma, archivo, sesion, { casa, plataforma = process.pla
     desdeLaCoordinadora,
     renglones: [
       `en la ventana de permiso (la corre el agente y vos decís que sí), o, donde la ventana no llega, con tu click en el cuadro: ${ventana}`,
-      ...(plataforma === 'win32' ? [renglonTerminal] : []),
       ...(desdeLaCoordinadora ? [`o desde la pestaña de la coordinadora, que la pide para esta sesión y vos la aprobás ahí (nunca por delegación): ${desdeLaCoordinadora}`] : []),
     ],
   };
@@ -3909,7 +3917,8 @@ if (require.main === module) {
     // la pregunta sale por la salida común de los ganchos: en Codex, como negativa (`decidir` ya la niega allí)
     const json = r.decision === 'ask' ? require('./hook-ask.js').salidaDePregunta({ evento, texto: r.texto, extra: aviso })
       : r.decision === 'allow' && r.aviso ? JSON.stringify(aviso) : undefined;
-    lineas({ decision: r.decision, firma: (r.firmas || [])[0], via: r.via, relevo: r.relevo, avisos: (r.avisos || []).join(' ') || undefined, texto: r.texto, ofrece: r.ofrece || undefined, json });
+    // `motivo`: el código de por qué el click no se pudo comprobar; el freno lo anota en lugar del de siempre
+    lineas({ decision: r.decision, firma: (r.firmas || [])[0], via: r.via, relevo: r.relevo, avisos: (r.avisos || []).join(' ') || undefined, texto: r.texto, ofrece: r.ofrece || undefined, motivo: r.decision === 'deny' ? r.motivo : undefined, json });
     salirTrasElAviso();
     return;
   }

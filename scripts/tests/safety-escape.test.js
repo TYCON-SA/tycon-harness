@@ -271,7 +271,7 @@ test('T14 SafetyEscape_Cartel_DiceLaVentanaYNoLaFrase — el cartel dice que lo 
   for (const comando of casos) {
     const r = freno(comando, { codex: true });
     assert.strictEqual(r.status, 2, comando);
-    assert.match(r.stderr, /lo decide la persona, no el agente[^]*(ventana de permiso de la herramienta, o lo corre ella en su terminal|firma la emergencia en su terminal)/, `${comando}: el cartel no dice quién lo decide`);
+    assert.match(r.stderr, /lo decide la persona, no el agente[^]*(ventana de permiso de la herramienta o, donde no la hay, como dice el renglón de arriba|firma la emergencia en su terminal)/, `${comando}: el cartel no dice quién lo decide`);
     assert.doesNotMatch(r.stderr, /autorizo TYCON_/, `${comando}: el cartel todavía pide la frase`);
     assert.doesNotMatch(r.stderr, /Override por comando|TYCON_SAFETY_OFF=1 (npm publish|<cmd>)/, `${comando}: el cartel enseña la receta`);
   }
@@ -325,7 +325,7 @@ test('T18b SinAyudante_FrenaDeMas @story-8.24 — sin scripts/lib/state-dir.sh a
 test('T19 EscC1_MotivoEnElCartel — el cartel de ESC-C1 dice por qué la ventana no lo dejó pasar y cómo se firma', () => {
   const r = freno('TYCON_NEW_NAMES=0 git commit -m x', { codex: true, conversacion: [deLaPersona('autorizo TYCON_NEW_NAMES', 45)] });
   assert.strictEqual(r.status, 2);
-  assert.match(r.stderr, /\[ESC-C1\][^]*\nCodex no tiene ventana de permiso: pedirla deja correr el comando\. Esta firma se da en tu terminal: TYCON_NEW_NAMES=0 <comando>\.\n/);
+  assert.match(r.stderr, /\[ESC-C1\][^]*\nCodex no tiene ventana de permiso: pedirla deja correr el comando\. La persona también la puede dar con el mismo comando desde una sesión de Claude Code\. Esta firma se da en tu terminal: TYCON_NEW_NAMES=0 <comando>\.\n/);
   assert.match(r.stderr, /lo decide la persona, no el agente: se repite el comando con TYCON_NEW_NAMES=0 adelante/, 'dice quién lo decide, con el valor de la variable');
   assert.doesNotMatch(r.stderr, /\.\.$/m, 'el motivo no cierra con dos puntos');
 });
@@ -2278,4 +2278,31 @@ test('T-1762 Mensajes_NombranLoQueNoSeLee — check-count con $(…) y eval de v
   assert.strictEqual(armado.status, 2, armado.stderr);
   assert.match(armado.stderr, /ESC-C1/);
   assert.doesNotMatch(armado.stderr, /una por una/);
+});
+
+// 🔴 Falla con: el freno entero (el guion, no la decisión suelta) que, sin un click que se pueda comprobar, deja pasar,
+//    ofrece la terminal sin decir antes lo que la evita, o no anota la falla con un código de la lista cerrada, una vez
+//    por intento. Corre igual en Windows (la parcial de la CI), que es donde el pase no midió el modo del freno: ahí la
+//    causa sale del árbol de procesos de verdad (decisión 285)
+test('T-285 Freno_SinClickComprobable_NiegaYAnotaLaCausaUnaVez — de punta a punta', (t) => {
+  const GR = require('../lib/guard-record.js');
+  const home = nuevaHome([]);
+  const frenos = () => {
+    try { return fs.readFileSync(path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'frenos.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; }
+  };
+  // la ventana lee el árbol de procesos de verdad: dentro de una sesión de Claude Code la herramienta está arriba de la
+  // prueba y el caso «sin un click que se pueda comprobar» no se arma. En la CI (y en la parcial de Windows) sí
+  const dentroDeLaHerramienta = Boolean(process.env.CLAUDE_CODE_SESSION_ID);
+  // en la CI la causa se mide siempre: un verde sin medirla ahí sería un verde que no midió nada
+  assert.ok(!(dentroDeLaHerramienta && process.env.CI), 'en la CI la prueba corre con la sesión de Claude Code en el ambiente: la causa no se mediría');
+  if (dentroDeLaHerramienta) t.diagnostic('NO MEDIDO: la prueba corre dentro de Claude Code, y la herramienta está en su árbol de procesos: la causa se mide en la CI');
+  for (let intento = 1; intento <= 2; intento++) {
+    const r = freno('TYCON_STORY_REVIEW=0 git status', { home });
+    assert.notStrictEqual(veredicto(r), 'allow', r.stderr);
+    assert.match(r.stderr, /ESC-C1/, r.stderr);
+    assert.doesNotMatch(r.stderr, /[oO],? (?:\p{L}+ ){0,3}en (?:su|tu|la) terminal/u, 'no ofrece la terminal como una salida más');
+    if (dentroDeLaHerramienta) continue;
+    const conCausa = frenos().filter((l) => l.regla === 'ESC-C1' && GR.CAUSAS_SIN_CLICK.includes(l.motivo));
+    assert.strictEqual(conCausa.length, intento, `una constancia con su causa por intento: ${JSON.stringify(frenos().map((l) => [l.regla, l.motivo]))}`);
+  }
 });
