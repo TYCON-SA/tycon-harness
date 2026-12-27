@@ -1016,11 +1016,17 @@ test('T32 WorkModeChoice_AtEntry_EleccionNuevaQueFalla_ConModoVigente', () => {
     assert.ok(rv.cuadro.questions, como);
   }
   // el que se rechazó por bajar con código escrito se dice una vez: después sigue el que tenía, sin volver a preguntar
-  const h = conModo('Funcionalidad nueva', hace(20));
+  // (tampoco vuelve otro que la persona ya había reemplazado con ése)
+  const h = conModo('Mejora', hace(20));
   fs.writeFileSync(path.join(h.dir, 'app.js'), 'x\n');
-  clickear(h.casa, 'ses-1', cuadroDe(h).pregunta, 'Mejora', { ahora: hace(5) });
+  clickear(h.casa, 'ses-1', cuadroDe(h).pregunta, 'Funcionalidad nueva', { ahora: hace(6) });
+  clickear(h.casa, 'ses-1', cuadroDe(h).pregunta, 'Cambio chico', { ahora: hace(5) });
   assert.match(h.entrar().motivo, /el cambio ya tiene código/);
-  for (const o of [{}, { ahora: AHORA + 60 * 60000 }]) assert.equal(h.entrar(o).registro.nombre, 'Funcionalidad nueva');
+  for (const o of [{}, { ahora: AHORA + 60 * 60000 }]) {
+    const r = h.entrar(o);
+    assert.equal(r.ok, true, r.motivo);
+    assert.equal(r.registro.nombre, 'Mejora');
+  }
   // lo mismo con la elección de la coordinadora que ya no vale
   const b = conModo('Mejora', hace(20));
   fs.writeFileSync(abrir(b, 'Cambio chico'), '{');

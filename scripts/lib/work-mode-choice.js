@@ -396,7 +396,8 @@ function record(o = {}) {
   const elegido = contestado && delNombre(valen, texto);
   if (contestado && !elegido) motivo = `«${una(texto, 60)}» no es un modo de los que ofreció el cuadro: valen ${nombres(valen)}`;
   // la que venció sin usarse tampoco se pierde callada: sin mirarla, seguiría el modo de antes
-  const vencida = sesion && !contestado && o.sigueVigente === true ? clickDe(casa, sesion, c.pregunta, ahora, Infinity) || terminalDe(casa, sesion, c.sello, ahora, Infinity) : null;
+  const sinUsar = () => clickDe(casa, sesion, c.pregunta, ahora, Infinity) || terminalDe(casa, sesion, c.sello, ahora, Infinity);
+  const vencida = sesion && !contestado && o.sigueVigente === true ? sinUsar() : null;
   if (vencida && !anterior(vencida)) motivo = `la elección «${una(vencida.respuesta || vencida.texto, 60)}» venció sin usarse (vale ${VENCE_MIN} minutos)`;
   const r = elegido ? contestado : null;
   // sin la persona no hay a quién preguntarle: la respuesta dice qué se descartó
@@ -431,9 +432,9 @@ function record(o = {}) {
     const f = primerCodigo(repo, o.base);
     if (f && f.ciego) return { ok: false, motivo: `bajar de modo sólo vale antes de programar, y no pude mirar el código del cambio (${f.ciego}). El vigente sigue siendo «${vig.nombre}»` };
     // rechazada no espera: la pendiente la tomaría el cambio siguiente de esta carpeta, y el click volvería a rechazarse o
-    // a darse por vencido en cada entrada
+    // a darse por vencido en cada entrada. Se gastan también los de antes en el mismo cuadro: la persona ya los reemplazó
     if (f && gastar && gastar.pendiente) soltar(gastar.pendiente);
-    else if (f && gastar) oa().consumir(casa, gastar.click, { ahora, firma: FIRMA, sesion });
+    else if (f && gastar) for (let x = gastar.click; x && oa().consumir(casa, x, { ahora, firma: FIRMA, sesion }).ok;) x = sinUsar();
     if (f) return { ok: false, motivo: `${BAJAR} (${f}). El vigente sigue siendo «${vig.nombre}»` };
   }
 
