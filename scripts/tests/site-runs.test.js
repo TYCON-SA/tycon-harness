@@ -879,9 +879,9 @@ test('T29 SinDisco_LoDelHiloNoMedido @story-2.27 @ac-11 @ac-18', async () => {
 test('T30 Pasos_NombresDeLaImagen @story-2.27 @ac-18', () => {
   const skills = tmp('site-runs-skills-');
   const lib = path.join(skills, 'tycon-pipeline', 'scripts', 'lib');
-  fs.mkdirSync(lib, { recursive: true });
-  // la tabla y sus datos, al lado, como los copia la imagen (skills/tycon-pipeline/scripts/ entero)
-  for (const f of ['steps.js', 'steps.json']) fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', f), path.join(lib, f));
+  // la carpeta lib entera, como la copia la imagen (skills/tycon-pipeline/scripts/ entero): la tabla carga lo que
+  // tenga al lado, y una lista de archivos se queda atrás con el próximo que sume
+  fs.cpSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib'), lib, { recursive: true });
   const M = runs.modelo(tmp('vacia-'), { buzon: mundo({ marcadores: false }), soloBuzon: true, skillsDir: skills });
   assert.strictEqual(M.pasos.fuente, 'skill');
   assert.ok(M.pasos.nombres.every((n) => !/^\d$/.test(n)), 'con nombre');
