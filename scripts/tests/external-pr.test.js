@@ -1082,6 +1082,10 @@ test('T40 TextoDeUnPedido_EnUnHeredocConComillas_NoEsUnComando — y el merge de
     // programa que lee la salida
     ...['\\.', '"."', "'source'"].map((p) => `${p} /dev/stdin <<'EOF'\ncat() { bash; }\nEOF\ngh pr view 5 -R acme/arnes --json mergeable | cat`),
     `eval "$(cat <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF\n)"`,
+    // el cuerpo corre en un shell adentro de una sustitución de proceso (T-2344)
+    `tee >(bash) <<'EOF'\ngh pr merge 5 -R acme/arnes --merge\nEOF`,
+    `cat <<'EOF' | tee >(bash)\ngh pr merge 5 -R acme/arnes --merge\nEOF`,
+    `cat <<'EOF' | tee >("bash" -s)\ngh pr merge 5 -R acme/arnes --merge\nEOF`,
     `bash <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
   ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
 });

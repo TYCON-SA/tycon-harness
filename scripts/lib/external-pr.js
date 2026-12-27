@@ -442,7 +442,7 @@ function leer(comando) {
     const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && !soloAyuda(c) && (c.grupo === null || apiConRutaArmada(c) || graphqlNoLeida(c)
       || (correLaSalida && (c.grupo === 'api' || c.grupo === 'pr')) || (c.porOtroPrograma && !(porLaTerminal(c) && !c.repoDesconocido) && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))
       || (ordenEnElTexto && c.enSustitucion)));
-    if (nombra) out.push({ ilegible: 'el comando nombra un merge que este freno no lee entero: escribilo en su forma exacta, solo' });
+    if (nombra || mergeEnUnCuerpoQueCorre(cmd)) out.push({ ilegible: 'el comando nombra un merge que este freno no lee entero: escribilo en su forma exacta, solo' });
   }
   return out;
 }
@@ -679,6 +679,24 @@ function textosQueSeMiran(cmd) {
       return SP.sinHeredocs(cmd, { salvoShell: true });
     }));
   } catch (_) { return [cmd]; }
+}
+
+/**
+ * Si un heredoc cuyo texto nombra un `gh` y un merge corre en un shell que el lector de `gh` no sigue: uno escrito en su
+ * renglón, antes o después del heredoc, también adentro de un `>(…)` (`cat <<'EOF' | tee >(bash)`). Con lo que no se
+ * pudo leer, como hasta ahora (T-2344).
+ */
+const UN_SHELL = /^\s*(?:(?:sudo|env|nohup|exec|command|builtin|time|nice|stdbuf|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+(?:-\S+\s+)*)*(?:\S*\/)?(?:(?:ba|z|da|k|c|tc|fi|mk|y)?sh|eval|source|\.)(?:\s|$)/;
+function mergeEnUnCuerpoQueCorre(cmd) {
+  if (!cmd.includes('<<')) return false;
+  try {
+    return ['operador', 'comillas'].some((lectura) => SP.conLectura(lectura, () => SP.heredocs(cmd).some((h) => {
+      if (!/\bgh\b/.test(h.cuerpo || '') || !EN_TEXTO.test(h.cuerpo || '')) return false;
+      const renglon = `${cmd.slice(cmd.lastIndexOf('\n', h.indice - 1) + 1, h.indice)} ; ${h.resto || ''}`
+        .replace(/["'\\]/g, '').replace(/[<>]\(([^()]*)\)/g, ' ; $1 ; ');
+      return renglon.split(/\$\(|[<>]\(|[|;&(`{]/).some((tramo) => UN_SHELL.test(tramo));
+    })));
+  } catch (_) { return false; }
 }
 
 /** `salidaAOtroPrograma` sobre el texto tal cual lo recibe. */
