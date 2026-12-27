@@ -15,40 +15,15 @@ const { check, WORKFLOWS } = require(path.join(ROOT, 'scripts', 'ci', 'check-pub
 const read = () => fs.readFileSync(ARCHIVO, 'utf8');
 /** Las líneas de código (sin vacías ni comentarios). */
 const codigo = (t) => t.split('\n').filter((l) => l.trim() && !/^\s*#/.test(l));
-// lo que copia scripts/site/Dockerfile: si cambia algo que la imagen trae, la imagen se vuelve a armar
-const RUTAS = ["'scripts/site/**'", "'scripts/tools/office/**'", "'scripts/lib/**'", "'scripts/metrics/**'",
-  // el armado de los días de instintos: lo pide la subida, que el sitio carga
-  "'scripts/instincts/instinct-upload.js'",
-  "'scripts/instincts/instinct-nightly.js'",
-  "'scripts/instincts/instinct-observer.js'",
-  "'scripts/instincts/instinct-dirs.js'",
-  "'scripts/instincts/instinct-draft.js'",
-  "'scripts/instincts/instinct-model.js'",
-  "'scripts/nightly/**'", "'scripts/setup/harness/**'", "'scripts/setup/install-effects.json'",
-  // las equivalencias de cada modelo en Codex: la línea chica de la sección de modelos
-  "'build/equivalences.json'",
-  // el repo público: los «Ver el código» de la pestaña Cómo trabaja (2.61.2)
-  "'scripts/setup/public-remotes.json'",
-  "'scripts/ci/check-product-parity.js'", "'skills/tycon-pipeline/scripts/**'", "'skills/tycon-pipeline/steps/**'",
-  // lo que lee la pestaña Cómo trabaja: los guiones de los controles, su lista y las guías
-  "'integrations/**'", "'scripts/hooks/**'", "'scripts/setup/hooks-list.json'",
-  // la marca con la que el lector del arnés reconoce un clon: la imagen dice que el arnés está en /app
-  "'scripts/install-tycon-hooks.sh'", "'guides/**'", "'agents/**'", "'packs/**'", "'LICENSE*'", "'NOTICE*'",
-  // la guía del sitio y sus capturas: la pestaña Ayuda la arma de la imagen
-  "'guides/organization-site.md'", "'guides/organization-site.en.md'", "'guides/sitio-de-la-organizacion/capturas/**'",
-  // y el propio workflow: un cambio a cómo se arma la imagen la vuelve a armar
-  "'.github/workflows/site-image.yml'"];
-
 /** Las reglas propias, con su id; [] = cumple. */
 function rotas(t) {
   const r = [];
   for (const b of check(t)) if (['pull-request-target', 'uses-by-sha'].includes(b.rule)) r.push(b.rule);
   const on = t.match(/^on:\n((?: {2}.*\n|\n)*)/m);
   const bloque = on ? on[1] : '';
-  const disparadores = [...bloque.matchAll(/^ {2}([a-z_]+):/gm)].map((x) => x[1]);
-  const rutas = [...bloque.matchAll(/^ {6}- (.+)$/gm)].map((x) => x[1].trim());
-  if (disparadores.join(',') !== 'push' || !/^ {4}branches: \[main\]$/m.test(bloque) || rutas.join(',') !== RUTAS.join(',')) r.push('disparador');
-  if (/pull_request/.test(t) || /version\.json/.test(bloque)) r.push('disparador');
+  // sólo cuando termina el que numera, sobre main: la imagen es de la última versión numerada
+  if (bloque.trimEnd() !== '  workflow_run:\n    workflows: [version-tag]\n    types: [completed]\n    branches: [main]') r.push('disparador');
+  if (/pull_request/.test(t) || !/^ {4}if: github\.event\.workflow_run\.conclusion == 'success'$/m.test(t)) r.push('disparador');
   const perms = [...t.matchAll(/^( *)permissions:/gm)];
   const PERMISOS = 'permissions:\n  contents: read\n  packages: write\n  id-token: write\n  attestations: write\n';
   if (perms.length !== 1 || perms[0][1] !== '' || !t.includes(PERMISOS) || /^permissions:\n(?: {2}\S.*\n){5}/m.test(t)) r.push('permisos');
@@ -59,30 +34,16 @@ function rotas(t) {
   return [...new Set(r)];
 }
 
-test('T1 Imagen_SoloEnPushAMainConSusRutas @story-2.30 @ac-1 @ac-2', () => {
+test('T1 Imagen_SoloDespuesDeNumerarEnMain @story-2.30 @ac-1 @ac-2', () => {
   const t = read();
   assert.deepStrictEqual(rotas(t), [], 'el workflow cumple sus reglas');
   assert.doesNotMatch(t, /pull_request/, 'ni pull_request ni pull_request_target');
   // copias alteradas que tienen que salir rojas
-  assert.ok(rotas(t.replace('on:\n  push:', 'on:\n  pull_request:\n  push:')).includes('disparador'), 'correr en pull_request');
-  assert.ok(rotas(t.replace("      - 'scripts/nightly/**'", "      - 'scripts/nightly/**'\n      - 'version.json'")).includes('disparador'), 'version.json solo lo dispararía en cada merge');
+  assert.ok(rotas(t.replace('on:\n', 'on:\n  pull_request:\n')).includes('disparador'), 'correr en pull_request');
+  assert.ok(rotas(t.replace('on:\n', 'on:\n  push:\n    branches: [main]\n')).includes('disparador'), 'en cada push: ese commit no tiene número');
   assert.ok(rotas(t.replace('    branches: [main]', '    branches: [main, dev]')).includes('disparador'), 'otra rama');
-  // cada COPY del Dockerfile tiene su ruta en el disparador
-  const docker = fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'Dockerfile'), 'utf8');
-  for (const [, origen] of docker.matchAll(/^COPY (.+) \S+$/gm)) {
-    // version.json no dispara (cambia en cada merge) y .tycon-release.json no está en el repo: lo escribe el workflow
-    // `guide[s]/x.md*` es el comodín que deja armar la imagen sin la carpeta: la ruta que cubre es `guides/x.md`
-    for (const o of origen.split(/\s+/).filter((x) => !/^(version|\.tycon-release)\.json\*?$/.test(x)).map((x) => (/\[\w\]/.test(x) ? x.replace(/\[(\w)\]/g, '$1').replace(/\*$/, '') : x))) {
-      // una carpeta que se copia con comodín (`agents*`, para armarse igual sin ella) la cubre su `agents/**`
-      const cubierta = RUTAS.some((r) => {
-        const x = r.slice(1, -1);
-        if (!x.endsWith('/**')) return o === x;
-        const base = x.slice(0, -2);
-        return o.startsWith(base) || (o.endsWith('*') && `${o.slice(0, -1)}/` === base);
-      });
-      assert.ok(cubierta, `el disparador no cubre ${o}, que la imagen copia`);
-    }
-  }
+  assert.ok(rotas(t.replace("    if: github.event.workflow_run.conclusion == 'success'\n", '')).includes('disparador'), 'con el que numera en rojo');
+  assert.match(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'version-tag.yml'), 'utf8'), /^name: version-tag$/m, 'el que se espera se llama así');
   // el control de la lista cerrada de workflows lo conoce
   assert.ok(WORKFLOWS.includes('site-image.yml'), 'check-public-workflow.js lo tiene en su lista de workflows conocidos');
 });
@@ -107,7 +68,7 @@ test('T3 Imagen_EtiquetasSinLatestYNombreDelContexto @story-2.30 @ac-1', () => {
   assert.doesNotMatch(t, /ghcr\.io\/[a-z0-9-]+\//i, 'ningún ghcr.io/<org>/ escrito');
   assert.match(t, /IMAGEN="ghcr\.io\/\$\{GITHUB_REPOSITORY,,\}"/, 'el nombre sale del contexto, en minúsculas');
   assert.match(t, /-t "\$\{IMAGEN\}:\$\{VERSION\}"/);
-  assert.match(t, /-t "\$\{IMAGEN\}:sha-\$\{GITHUB_SHA\}"/);
+  assert.match(t, /-t "\$\{IMAGEN\}:sha-\$\{COMMIT\}" "\$\{IMAGEN\}@\$\{HUELLA\}"/);
   // el Dockerfile del sitio pasa por la pieza común, y el build arma con su copia (T-1959)
   assert.match(t, /--file scripts\/site\/Dockerfile /);
   assert.match(t, /-f "\$RUNNER_TEMP\/sitio\/Dockerfile"/);
@@ -118,16 +79,28 @@ test('T3 Imagen_EtiquetasSinLatestYNombreDelContexto @story-2.30 @ac-1', () => {
 
 test('T3b Imagen_VersionDelMergeYFirmaConLaSesionAbierta @story-2.30 @ac-1', () => {
   const t = read();
-  // la versión es la etiqueta v<número> que el merge le puso a ESTE commit, nunca el piso de version.json
+  // la versión es la última etiqueta v<número> de main, nunca el piso de version.json, y se arma ESE commit
   assert.doesNotMatch(t, /require\('\.\/version\.json'\)/, 'la versión no sale de version.json');
-  assert.match(t, /git ls-remote --tags "https:\/\/github\.com\/\$\{GITHUB_REPOSITORY\}\.git" 'refs\/tags\/v\*'/, 'se busca la etiqueta del merge');
-  assert.match(t, /awk -v s="\$GITHUB_SHA" '\$1 == s/, 'la etiqueta de este commit, no otra');
-  // con `set -o pipefail`, un awk que sale antes de leer todo corta la tubería (código 141) y tumba el paso: lee hasta el final
-  const programa = (t.match(/awk -v s="\$GITHUB_SHA" '([^']*)'/) || [])[1] || '';
-  assert.ok(programa && !/\bexit\b/.test(programa), `el awk no sale antes de tiempo: ${programa}`);
+  const elegir = (t.match(/ULTIMA=\$\(.*\)\n\s*COMMIT=.*\n\s*VERSION=.*\n/) || [])[0];
+  assert.ok(elegir, 'los renglones que eligen la versión');
+  // los renglones tal cual del workflow, en un repo de juguete: la más alta que main contiene, sin las de afuera ni las anotadas
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'site-image-'));
+  try {
+    const run = (cmd, args) => require('child_process').spawnSync(cmd, args, { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: path.join(dir, 'sin-config'), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2030-01-15T12:00:00Z', GIT_COMMITTER_DATE: '2030-01-15T12:00:00Z' } });
+    const git = (...a) => { const r = run('git', ['-c', 'maintenance.auto=false', '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', ...a]); assert.strictEqual(r.status, 0, r.stderr); return r.stdout.trim(); };
+    const commit = (m) => { git('commit', '-q', '--allow-empty', '-m', m); return git('rev-parse', 'HEAD'); };
+    git('init', '-q', '-b', 'main');
+    commit('a'); git('tag', 'v2030.01.16.9');
+    const buena = commit('b'); git('tag', 'v2030.01.16.10');
+    commit('punta'); git('tag', '-a', '-m', 'a mano', 'v2030.01.16.11');
+    git('checkout', '-q', '-b', 'otra'); commit('afuera'); git('tag', 'v2030.01.17.1'); git('checkout', '-q', 'main');
+    const r = run('bash', ['-c', `set -euo pipefail\n${elegir}echo "$COMMIT $VERSION"`]);
+    assert.strictEqual(r.stdout.trim(), `${buena} 2030.01.16.10`, r.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.ok(t.indexOf('git checkout --quiet --detach "$COMMIT"') > 0 && t.indexOf('git checkout --quiet --detach "$COMMIT"') < t.indexOf('docker build -f'), 'se arma el commit numerado, no la punta');
   assert.match(t, /printf '\{ "version": "%s", "image": "%s" \}\\n' "\$VERSION" "\$IMAGEN" > \.tycon-release\.json/, 'la versión viaja adentro de la imagen');
-  // sin etiqueta no se publica una imagen con otro número: se dice y no se firma
-  assert.match(t, /::warning::este commit no recibió la etiqueta del merge/);
+  // sin ninguna versión no se publica una imagen con otro número: se dice y no se firma
+  assert.match(t, /::warning::main no tiene ninguna versión numerada/);
   assert.match(t, /echo "publicar=no" >> "\$GITHUB_OUTPUT"\n {12}exit 0/);
   assert.match(t, /attest-build-provenance@[0-9a-f]{40} # v[\d.]+\n {8}if: steps\.imagen\.outputs\.publicar == 'si'/);
   // la firma se sube con la sesión del registro abierta: el cierre va después, en su propio paso, pase lo que pase
@@ -139,6 +112,38 @@ test('T3b Imagen_VersionDelMergeYFirmaConLaSesionAbierta @story-2.30 @ac-1', () 
   // y la imagen trae ese archivo: el Dockerfile lo copia y el contexto lo deja pasar
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'Dockerfile'), 'utf8'), /^COPY version\.json\* \.tycon-release\.json\* \.\/$/m);
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'Dockerfile.dockerignore'), 'utf8'), /^!\.tycon-release\.json$/m);
+});
+
+// 🔴 Falla con: una versión que queda sin imagen firmada y relanzar dice «ya está», o un corte de red leído como «no existe».
+test('T3d Imagen_RelanzarReparaLaFirma_YUnCorteNoEsNoExiste', () => {
+  const t = read();
+  // los renglones tal cual del workflow, con lo que contesta docker en cada caso
+  const pregunta = (t.match(/if HAY=\$\(docker manifest inspect "\$\{IMAGEN\}:sha-\$\{COMMIT\}" 2>&1\); then\n[\s\S]*?\n\s*case "\$HAY" in .* esac\n/) || [])[0];
+  assert.ok(pregunta, 'los renglones que preguntan si la versión ya tiene imagen');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'site-image-'));
+  const preguntar = (rc, contesta) => {
+    const r = require('child_process').spawnSync('bash', ['-c', `set -euo pipefail\ndocker() { printf '%s\\n' "$CONTESTA"; return ${rc}; }\n${pregunta}echo ARMA`], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, IMAGEN: 'ghcr.io/acme/arnes', COMMIT: 'abc', VERSION: '2030.01.16.10', GITHUB_OUTPUT: 'salida', CONTESTA: contesta } });
+    return { rc: r.status, arma: /^ARMA$/m.test(r.stdout), out: r.stdout + r.stderr };
+  };
+  try {
+    const esta = preguntar(0, '{ "schemaVersion": 2 }');
+    assert.deepStrictEqual([esta.rc, esta.arma], [0, false], `con su imagen no arma otra: ${esta.out}`);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'salida'), 'utf8'), 'publicar=no\n');
+    for (const no of ['manifest unknown', 'no such manifest: ghcr.io/acme/arnes:sha-abc']) assert.deepStrictEqual([preguntar(1, no).rc, preguntar(1, no).arma], [0, true], `no está, se arma: ${no}`);
+    for (const corte of ['failed to configure transport: error pinging v2 registry: dial tcp: lookup ghcr.io: no such host', 'Get "https://ghcr.io/v2/acme/arnes/manifests/sha-abc": denied', '']) {
+      const r = preguntar(1, corte);
+      assert.deepStrictEqual([r.rc, r.arma], [1, false], `no se sabe, no se publica: ${corte}`);
+      assert.match(r.out, /::error::no pude preguntar si la versión 2030\.01\.16\.10 ya tiene su imagen/);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  // la etiqueta por la que pregunta se pone una sola vez y al final: después de firmar, verificar y mover stable
+  const marca = t.indexOf('imagetools create -t "${IMAGEN}:sha-${COMMIT}"');
+  assert.ok(marca > t.indexOf('imagetools create -t "${IMAGEN}:stable"') && marca > t.indexOf('gh attestation verify'), 'va al final');
+  assert.strictEqual(codigo(t).filter((l) => l.includes(':sha-$')).length, 2, 'sólo la pregunta y la marca: ni el build ni el push la ponen');
+  const paso6 = paso(t, 'Marcar la versión como publicada');
+  assert.match(paso6, /\n {8}if: steps\.imagen\.outputs\.publicar == 'si' && steps\.firma\.outcome == 'success'\n/);
+  assert.match(paso6, /\n {10}COMMIT: \$\{\{ steps\.imagen\.outputs\.commit \}\}\n/);
+  assert.match(t, /echo "commit=\$\{COMMIT\}" >> "\$GITHUB_OUTPUT"/);
 });
 
 test('T3c Imagen_EscaneoQueFrenaAntesDePublicar_YBaseFijada @story-2.30 @ac-1', () => {
@@ -186,7 +191,7 @@ function paso(t, nombre) {
 test('T2 2.33-Imagen_EtiquetasOciDelContexto @story-2.33 @ac-3 — las etiquetas OCI y el nombre adentro, del contexto', () => {
   // 🔴 rojo: la imagen sale sin versión legible desde el registro, o con un nombre de registro escrito en el código.
   const t = read();
-  for (const [k, v] of [['version', '\\$VERSION'], ['revision', '\\$GITHUB_SHA'], ['source', '\\$\\{GITHUB_SERVER_URL\\}/\\$\\{GITHUB_REPOSITORY\\}'], ['created', '\\$CREADA']]) {
+  for (const [k, v] of [['version', '\\$VERSION'], ['revision', '\\$COMMIT'], ['source', '\\$\\{GITHUB_SERVER_URL\\}/\\$\\{GITHUB_REPOSITORY\\}'], ['created', '\\$CREADA']]) {
     assert.match(t, new RegExp(`--label "org\\.opencontainers\\.image\\.${k}=${v}"`), `la etiqueta OCI ${k}`);
   }
   assert.match(t, /CREADA=\$\(date -u \+%Y-%m-%dT%H:%M:%SZ\)/, 'created en UTC');
@@ -309,6 +314,5 @@ test('T21 SiteImage_CopiesNightlyCall @story-4.15 @ac-16 — la pestaña Aprendi
   for (const l of ignore.filter((x) => !x.startsWith('!'))) {
     assert.ok(!/nightly-call|models\.js|scripts\/lib\/\*|tycon-pipeline\/scripts\/lib/.test(l), `el dockerignore no saca la llamada ni los modelos: ${l}`);
   }
-  assert.match(read(), /^\s+- 'scripts\/lib\/\*\*'$/m, 'el filtro del workflow mira scripts/lib/**');
   assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'lib', 'nightly-call.js')), 'la llamada única existe donde la copia la imagen');
 });

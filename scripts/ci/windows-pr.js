@@ -156,6 +156,7 @@ const NOT_ON_WINDOWS = Object.freeze({
   'tests/update-guard.test.sh': 'el actualizador del freno de producción sólo se instala en Mac (guides/production-with-permission.md, «Sólo en una Mac»)',
   'tests/guard-update-fixes.test.sh': 'el actualizador del freno de producción sólo se instala en Mac (guides/production-with-permission.md, «Sólo en una Mac»)',
   'tests/tycon-prod-sql.test.sh': 'la puerta de consultas a producción sólo existe en Mac: usa el Llavero (guides/production-with-permission.md, «Sólo en una Mac»)',
+  'tests/prod-sql-interrupted.test.sh': 'mide sólo la puerta de producción (tycon-prod-sql): lo que anota al empezar y al terminar, y sus funciones con el bash y el shasum de una Mac. La puerta la instala sólo el instalador de macOS, y producción se toca sólo desde una Mac (guides/production-with-permission.md, «Sólo en una Mac»); el aviso del cuadro lo mide session-approval-interrupted.test.js, que corre en Windows',
   'tests/prod-firewall.test.sh': GATE_ONLY_WHY,
   'tests/prod-firewall-deleted-server.test.sh': GATE_ONLY_WHY,
   'tests/prod-guard-file-list.test.js': 'el freno de producción corre sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»): en Windows sale NO MEDIDO entera',
