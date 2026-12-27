@@ -269,21 +269,41 @@ const ESCRIBE_EN_NODE = 'writeFileSync|writeFile|appendFileSync|appendFile|creat
 function expresionesQueEscribe(script, { primerArgumento }) {
   const s = String(script || '');
   const out = [];
-  const MODO = /^\s*(?:mode\s*=\s*)?(['"])[rbt]*[wax+][^'"]*\1\s*$/;
+  // sólo letras de modo (`'w'`, `'rb+'`, `'xb'`): `'x.png'` es un archivo, no un modo
+  const MODO = /^\s*(?:mode\s*=\s*)?(['"])[rbtU]*[wax+][rwxabtU+]*\1\s*$/;
+  // el paréntesis que abre el que cierra en `k`; -1 si no está
+  const abre = (k) => {
+    let depth = 0;
+    for (let a = k; a >= 0; a--) { if (s[a] === ')') depth++; else if (s[a] === '(' && (depth -= 1) === 0) return a; }
+    return -1;
+  };
   for (const m of s.matchAll(/\.\s*(write_text|write_bytes|open)\s*\(/g)) {
     const desde = m.index + m[0].length;
     if (m[1] === 'open') {
-      const primero = primerArgumento(s, desde);
-      const modo = /^\s*mode\s*=/.test(primero.arg) ? primero.arg : (/\bmode\s*=\s*(['"])[^'"]*\1/.exec(s.slice(desde, desde + 300).split(')')[0]) || [primero.arg])[0];
-      if (!MODO.test(modo)) continue;
+      // el modo: el primer argumento sin nombre, o `mode=` en cualquier lugar, leídos de a uno
+      let modo = null;
+      let pos = desde;
+      for (let i = 0; i < 12; i++) {
+        const a = primerArgumento(s, pos);
+        if ((i === 0 && !/^\s*\w+\s*=/.test(a.arg)) || /^\s*mode\s*=/.test(a.arg)) modo = a.arg;
+        if (s[a.fin] !== ',') break;
+        pos = a.fin + 1;
+      }
+      if (!modo || !MODO.test(modo)) continue;
     }
     let k = m.index - 1;
     while (k >= 0 && /\s/.test(s[k])) k--;
+    // los métodos de pathlib que devuelven la misma ruta (`Path(p).resolve().write_text`): se mira lo de antes
+    for (let vuelta = 0; vuelta < 8 && s[k] === ')'; vuelta++) {
+      const a = abre(k);
+      const metodo = a < 0 ? null : /\.\s*(?:resolve|absolute|expanduser)\s*$/.exec(s.slice(Math.max(0, a - 40), a));
+      if (!metodo) break;
+      k = a - metodo[0].length - 1;
+      while (k >= 0 && /\s/.test(s[k])) k--;
+    }
     if (s[k] === ')') {
       // el paréntesis que abre: la expresión de adentro, o el argumento de `Path(…)`
-      let depth = 0;
-      let a = k;
-      for (; a >= 0; a--) { if (s[a] === ')') depth++; else if (s[a] === '(' && (depth -= 1) === 0) break; }
+      const a = abre(k);
       if (a < 0) continue;
       const nombre = /(?:^|[^\w.])((?:pathlib\.)?Path|[A-Za-z_][\w.]*)\s*$/.exec(s.slice(Math.max(0, a - 80), a));
       if (!nombre) out.push(s.slice(a + 1, k));
@@ -305,9 +325,11 @@ function expresionesQueEscribe(script, { primerArgumento }) {
   for (const nombre of otros) {
     for (const m of s.matchAll(new RegExp(`(?<![\\w$.])${nombre.replace(/\$/g, '\\$')}\\s*\\(`, 'g'))) out.push(primerArgumento(s, m.index + m[0].length).arg);
   }
-  for (const m of s.matchAll(/\b(?:File|IO)\.(?:write|binwrite)(\s*\(|[ \t]+)/g)) {
-    const a = primerArgumento(m[1].includes('(') ? s : `${s.slice(0, m.index + m[0].length)}(${s.slice(m.index + m[0].length)}`, m.index + m[0].length + (m[1].includes('(') ? 0 : 1));
-    out.push(a.arg);
+  // con paréntesis en cualquier lugar; sin paréntesis, sólo al principio de una orden (no en un comentario de otro
+  // lenguaje: `// File.write no existe en node`)
+  for (const m of s.matchAll(/\b(?:File|IO)\.(?:write|binwrite)(\s*\()|(?:^|[;{])[ \t]*(?:File|IO)\.(?:write|binwrite)[ \t]+(?=[\w'"$@:])/gm)) {
+    const fin = m.index + m[0].length;
+    out.push(m[1] ? primerArgumento(s, fin).arg : primerArgumento(`${s.slice(0, fin)}(${s.slice(fin)}`, fin + 1).arg);
   }
   return out.filter((x) => String(x || '').trim());
 }

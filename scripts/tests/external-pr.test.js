@@ -1075,6 +1075,13 @@ test('T40 TextoDeUnPedido_EnUnHeredocConComillas_NoEsUnComando — y el merge de
     `gh pr create -R acme/arnes --base main --head wt/x --title "t" --body ${cuerpo(texto, 'EOF')}`,
     // el cuerpo de un heredoc con comillas que se le da a un shell sí corre
     `cat <<'EOF' | bash\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
+    // un shell con opciones largas delante del heredoc también lo corre
+    `bash -o pipefail <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
+    `bash --norc <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
+    // el cuerpo corre en esta consola (con `.`, `source` o `eval`, también entre comillas o con una barra) y cambia el
+    // programa que lee la salida
+    ...['\\.', '"."', "'source'"].map((p) => `${p} /dev/stdin <<'EOF'\ncat() { bash; }\nEOF\ngh pr view 5 -R acme/arnes --json mergeable | cat`),
+    `eval "$(cat <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF\n)"`,
     `bash <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
   ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
 });

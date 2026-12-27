@@ -135,13 +135,28 @@ test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
     heredoc('node', `const { writeFileSync: w } = require('fs');\nconst p = '${ruta}';\nw(p, 'x');`),
     heredoc('node', `const fs = require('node:fs');\nconst w = fs.appendFileSync;\nconst p = '${ruta}';\nw(p, 'x');`),
     heredoc('ruby', `p = '${ruta}'\nFile.write(p, 'x')`),
+    heredoc('python3', `from pathlib import Path\np = Path('${ruta.split('/')[0]}') / '${ruta.split('/').slice(1, -1).join('/')}' / '${path.basename(ruta)}'\np.write_text('x')`),
+    heredoc('python3', `from pathlib import Path\np='${ruta}'\nPath(p).resolve().write_text('x')`),
+    heredoc('python3', `from pathlib import Path\np=Path('${ruta}')\nwith p.open('r+') as f:\n    f.write('x')`),
   ];
-  for (const cmd of formas(CONTROL)) assert.match(consola(tcg, clon, cmd).block || '', GRAVE, cmd);
+  for (const cmd of [...formas(CONTROL),
+    // un trozo absoluto reemplaza lo de antes, como en pathlib
+    heredoc('python3', `from pathlib import Path\np = Path('docs') / '${path.join(clon, CONTROL)}'\np.write_text('x')`),
+    // el modo con nombre después de otro argumento que llama una función
+    heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nenc = lambda: 'utf-8'\nwith p.open(encoding=enc(), mode='w') as f:\n    f.write('x')`),
+    // las otras formas de ruby con una variable (éstas frenan con cualquier archivo: el freno no lee su destino)
+    heredoc('ruby', `p = '${CONTROL}'\nIO.write(p, 'x')`),
+    heredoc('ruby', `p = '${CONTROL}'\nFile.open(p, 'w') { |f| f.write('x') }`),
+  ]) assert.match(consola(tcg, clon, cmd).block || '', GRAVE, cmd);
   for (const cmd of [...formas('docs/nota.md'),
     heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nprint(p.read_text())\nwith p.open() as f:\n    print(f.read())`),
     heredoc('node', `const { readFileSync: r } = require('fs');\nconsole.log(r('${CONTROL}', 'utf8'));`),
     // el `open` de otra cosa, sin un modo que escribe: una imagen, una función de un módulo propio
     heredoc('python3', `from PIL import Image\nf='${CONTROL}'\nim=Image.open(f)\nprint(im.size)`),
+    heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nwith p.open('rb') as f:\n    print(f.read())`),
+    // un archivo que empieza con una letra de modo no es un modo; `File.write` en un comentario de otro lenguaje
+    heredoc('python3', `from PIL import Image\nim = Image.open('x.png')\nim2 = Image.open('a.png')\nprint(im.size)`),
+    heredoc('node', `// File.write no existe en node\nconsole.log(require('fs').readFileSync('${CONTROL}', 'utf8').length);`),
     heredoc('node', `const C = require('./scripts/tools/coordination.js');\nconst p = '${CONTROL}';\nC.open({ home: p, env: {} });`),
   ]) assert.deepStrictEqual(consola(tcg, clon, cmd), { pasa: true }, cmd);
 });

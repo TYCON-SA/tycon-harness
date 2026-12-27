@@ -660,13 +660,22 @@ function tuberiaACuenta(cmd) {
  * corre: el cuerpo de un pedido escrito con `--body "$(cat <<'EOF' … EOF)"` es prosa, y una comilla invertida seguida de
  * un punto no es el `.` que corre otro archivo (T-2316). Un cuerpo que se le da a un shell (`cat <<'EOF' | bash`) se
  * queda. Uno por cada lectura de los heredocs, y frena si cualquiera frena. Con un heredoc sin comillas en cualquiera de
- * las dos lecturas, o si no se pudo leer, el texto entero, como siempre: bash corre sus comillas invertidas.
+ * las dos lecturas, uno con un shell o un intérprete delante en su renglón (`bash -o pipefail <<'EOF'`, `\. /dev/stdin
+ * <<'EOF'`, `eval "$(cat <<'EOF' …)"`, `python3 - <<'EOF'`: con opciones largas, comillas o una barra que el lector común
+ * no reconoce), o si no se pudo leer, el texto entero, como siempre.
  */
+const UN_SHELL_DELANTE = /^\s*(?:(?:sudo|env|nohup|exec|command|builtin|time|nice|stdbuf|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+(?:-\S+\s+)*)*(?:\S*\/)?(?:(?:ba|z|da|k|c|tc|fi|mk|y)?sh|pwsh|powershell|eval|source|\.|node|nodejs|deno|bun|python[\d.]*|perl|ruby|php|osascript|xargs|parallel)(?:\s|$)/;
 function textosQueSeMiran(cmd) {
   if (!cmd.includes('<<')) return [cmd];
   try {
     return ['operador', 'comillas'].map((lectura) => SP.conLectura(lectura, () => {
-      if (SP.heredocs(cmd).some((h) => !h.comillas)) throw new Error('un heredoc sin comillas');
+      for (const h of SP.heredocs(cmd)) {
+        if (!h.comillas) throw new Error('un heredoc sin comillas');
+        // lo que hay delante en su renglón, sin comillas ni barras, partido en cada `$(`, tubo o separador, con lo de
+        // adentro de un `>(…)` o `<(…)` como un comando más: si alguno es un shell, el cuerpo puede correr
+        const delante = cmd.slice(cmd.lastIndexOf('\n', h.indice - 1) + 1, h.indice).replace(/["'\\]/g, '').replace(/[<>]\(([^()]*)\)/g, ' ; $1 ; ');
+        if (delante.split(/\$\(|[<>]\(|[|;&(`{]/).some((tramo) => UN_SHELL_DELANTE.test(tramo))) throw new Error('un heredoc que lee un shell');
+      }
       return SP.sinHeredocs(cmd, { salvoShell: true });
     }));
   } catch (_) { return [cmd]; }

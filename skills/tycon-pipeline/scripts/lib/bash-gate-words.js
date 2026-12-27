@@ -925,9 +925,9 @@ function literalesDe(expr) {
   };
   const lista = /^\[([\s\S]*)\]$/.exec(e);
   if (lista) return partes(lista[1]);
-  // pathlib con `/`: `Path('a') / 'b' / 'c.js'`
+  // pathlib con `/`: `Path('a') / 'b' / 'c.js'`; un trozo absoluto reemplaza lo de antes, como en pathlib
   const conBarras = /^(?:pathlib\.)?Path\s*\(\s*(['"])([^'"]*)\1\s*\)((?:\s*\/\s*(['"])[^'"]*\4)+)$/.exec(e);
-  if (conBarras) return [[conBarras[2], ...[...conBarras[3].matchAll(/(['"])([^'"]*)\1/g)].map((x) => x[2])].join('/')];
+  if (conBarras) return [[conBarras[2], ...[...conBarras[3].matchAll(/(['"])([^'"]*)\1/g)].map((x) => x[2])].reduce((a, t) => (t.startsWith('/') ? t : `${a}/${t}`))];
   const llamada = /^(os\.path\.expanduser|os\.path\.abspath|os\.path\.join|path\.join|path\.resolve|Path)\s*\(([\s\S]*)\)$/.exec(e);
   if (llamada) {
     const p = partes(llamada[2]);

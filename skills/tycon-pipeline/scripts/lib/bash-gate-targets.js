@@ -22,7 +22,9 @@ const { rutasDePowerShell } = TEXTOS;
 // Una ruta de Windows con barras invertidas (`C:\medir\x.ps1`) en un comando que manda un guion a otra máquina
 // (`az vm run-command`, `ssh`): fuera de Windows no hay letras de unidad, y la barra invertida no separa carpetas, así que
 // no es un archivo de esta copia. Cuenta en Windows, si el texto arma una unidad (`New-PSDrive`, sus alias) o corre un
-// texto armado, y si lleva barras normales (`C:/x`), que bash sigue como carpetas (T-2310).
+// texto armado, y si lleva barras normales (`C:/x`), que bash sigue como carpetas (T-2310). Basta con que el comando
+// nombre la otra máquina en cualquier parte: fuera de Windows, una ruta así que sí corre acá crea un archivo nuevo con `:`
+// y `\` en el nombre, en la carpeta de trabajo, y ése no puede ser ningún archivo de la copia.
 const A_OTRA_MAQUINA = /\b(?:az\s+vm\s+run-command|ssh|Invoke-Command|Enter-PSSession|New-PSSession)\b/i;
 const ARMA_UNIDAD = /PSDrive|\b(?:ndr|mount|subst|iex|Invoke-Expression|EncodedCommand|enc)\b/i;
 function deEstaMaquina(rutas, texto) {
