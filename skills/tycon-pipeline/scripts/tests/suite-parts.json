@@ -635,6 +635,11 @@
         "T2136-15 SinVersionar_LoTocadoOLoQueElComandoSube_CuentaComoHoy (T-2136)": 5.8
       }
     },
+    "adhoc-list.test.js": {
+      "__note": "Va en seis partes: entera tarda hasta 1541 s en Windows, y su parte de la noche queda cerca de su tope de 40 min. Sus 70 pruebas no tienen duración medida: pesan todas igual y cada parte lleva 11 o 12. No cuestan todas lo mismo: contando los procesos que lanzan, la parte más cargada daría unos 376 s en Windows. Al medirlas, van acá.",
+      "parts": 6,
+      "seconds": {}
+    },
     "bash-write-nested.test.js": {
       "__note": "Partida en 2 el 2026-12-24 y en 4 el 2026-12-25: en la tanda de los frenos de cada pedido de Windows la parte 1 tardaba de 308 a 582 s contra su tope de 600, y dos veces se cortó. Las duraciones son de una Mac cargada; con 4 partes, 15+16+17+17 de las 65 pruebas.",
       "parts": 4,
