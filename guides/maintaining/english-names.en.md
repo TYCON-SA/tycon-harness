@@ -88,6 +88,9 @@ is the one to use. What still recognizes an earlier name is this:
 | Two configuration sections (`rutas`, `integraciones`) | no date: they are read the same as `paths` and `integrations` |
 | The harness's earlier folder, written in a machine's configuration (`settings.json`, permissions, Codex, `~/.git-hooks`, the LaunchAgents) | no date: `scripts/lib/legacy-names.js` changes it to today's when moving the harness, comparing the **complete** path |
 
+A variable set under its earlier name has no effect. Startup says so once per machine, with today's name, until the
+`until` date of `scripts/lib/renamed-settings.json`; after that date, the list and the notice are deleted.
+
 A private guide protected by its file name (a fixed exclusion or an «afuera», out, of the allowlist) moves **with its
 glob**: otherwise, it is published under its new path.
 

@@ -87,6 +87,9 @@ el nombre en inglés. Lo que todavía reconoce un nombre de antes es esto:
 | Dos secciones de la configuración (`rutas`, `integraciones`) | sin fecha: se leen igual que `paths` e `integrations` |
 | La carpeta anterior del arnés, escrita en la configuración de una máquina (`settings.json`, permisos, Codex, `~/.git-hooks`, los LaunchAgents) | sin fecha: `scripts/lib/legacy-names.js` la cambia por la de hoy al mudar el arnés, comparando la ruta **completa** |
 
+Una variable puesta con su nombre anterior no tiene efecto. El arranque lo avisa una sola vez por máquina, con el nombre
+de hoy, hasta la fecha `until` de `scripts/lib/renamed-settings.json`; pasada esa fecha, la lista y el aviso se borran.
+
 Una guía privada protegida por su nombre de archivo (una exclusión fija o un «afuera» de la lista blanca) se mueve
 **con su glob**: si no, se publica por su ruta nueva.
 
