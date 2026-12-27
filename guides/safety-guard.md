@@ -372,6 +372,13 @@ Los interruptores que apagan un control para toda la sesión (`TYCON_ROSTER_GATE
 entorno de la herramienta: pegados al comando no hacen nada. Los pone la persona antes de abrir la sesión. Que el agente
 los persista lo frenan `HARNESS-C1` (el `.zshrc`) y `HARNESS-C2` (la configuración de la herramienta).
 
+**Con los modos de trabajo, esos interruptores dejan de apagar.** Qué controles corren lo decide el modo que eligió la
+persona. Catorce variables de la lista (las que traen `drops` en `with_modes`) pierden el valor que apaga o afloja su
+control: el control corre y, si frena, su salida lo dice; queda un renglón `machine-switch` en `gates.log` y el arranque
+de la sesión avisa cuáles sacar de la máquina. Un valor que aprieta (`block`) sigue valiendo. Para trabajar con menos
+controles se elige otro modo. Los modos vienen apagados: mientras no haya uno elegido, todo sigue como dice el párrafo
+de arriba.
+
 ### Tres frenos que corren sólo en el arnés
 
 Por decisión del dueño (la 110), tres frenos no corren cuando lo que se toca es de un repo de producto. Cuidan cosas

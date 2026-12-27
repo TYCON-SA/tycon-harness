@@ -7,7 +7,8 @@
  * si ESC-C1 pide la firma (`firma`), si la revisión de la noche la cuenta como escape (`noche`) y si en la configuración
  * de la herramienta apaga con cualquier valor que no sea 0 ni vacío (`en_configuracion: 'cualquiera'`). Una entrada
  * puede traer su fecha de corte (`enforce_from`): hasta ese día su escape avisa y anota; desde ese día pide la firma, o su
- * escotilla deja de valer (`corteDe`, `antesDelCorte`).
+ * escotilla deja de valer (`corteDe`, `antesDelCorte`). `with_modes` dice qué le pasa con los modos de trabajo: los
+ * valores que pierde (`drops`) o por qué queda (`stays`); la aplica lib/mode-switches.js del pipeline.
  *
  * La leen `apaga()` (controls-off.js, HARNESS-C2) y la revisión de la noche (runs-review/rules.js). Los dos frenos de
  * bash (ESC-C1 y HARNESS-C1) corren en cada comando y no la leen: una prueba los ata a ella
@@ -25,6 +26,11 @@ const RUTA = path.join(__dirname, 'env-switches.json');
 // las clases que apagan o aflojan un control: sólo éstas suman a `apaga()` y a HARNESS-C1
 const APAGAN_UN_CONTROL = ['debilita-evidencia', 'kill-switch', 'escape-de-diseno'];
 
+/** `with_modes`: `{ drops: [valores en minúsculas] }` o `{ stays: motivo }` (con `notice`, el arranque avisa que sobra). */
+const conModosBienArmado = (w) => Boolean(w) && (w.drops !== undefined
+  ? Array.isArray(w.drops) && w.drops.length > 0 && w.drops.every((v) => typeof v === 'string' && v !== '' && v === v.toLowerCase()) && w.stays === undefined
+  : typeof w.stays === 'string' && w.stays.trim() !== '');
+
 let cache = null;
 
 /** La lista: `{ ok: true, entradas }`, o `{ ok: false, error }` si falta o no se puede leer. */
@@ -38,6 +44,8 @@ function leer({ ruta = RUTA } = {}) {
     const mal = datos.entradas.find((e) => !e || typeof e.nombre !== 'string' || !Array.isArray(e.apagan) || !Array.isArray(e.lectores)
       || typeof e.clase !== 'string' || typeof e.firma !== 'boolean' || typeof e.noche !== 'boolean');
     if (mal !== undefined) throw new Error(`entrada mal armada: ${mal && mal.nombre ? mal.nombre : JSON.stringify(mal)}`);
+    const conModos = datos.entradas.find((e) => e.with_modes !== undefined && !conModosBienArmado(e.with_modes));
+    if (conModos) throw new Error(`with_modes mal armado: ${conModos.nombre}`);
     // los nombres que el código nombra y no son una lectura (un ejemplo, una marca, un nombre viejo, la de un hijo),
     // cada uno con su motivo: sin esta parte, cualquier nombre del código tendría que estar en la lista
     const fuera = datos.fuera_de_la_lista === undefined ? [] : datos.fuera_de_la_lista;

@@ -1509,6 +1509,11 @@ function main() {
   if (event.tool_name !== 'Bash' && event.tool_name !== 'PowerShell') {
     process.exit(0);
   }
+  // con los modos de trabajo, una variable de la máquina no apaga los controles del commit (lib/mode-switches.js)
+  try { require('./lib/mode-switches.js').dropMachineSwitches({ repo: event.cwd || process.cwd(), sessionId: event.session_id }); } catch (e) {
+    process.stderr.write(`⚠️  no pude mirar las variables de la máquina (${e.message})\n`);
+    try { fs.appendFileSync(path.join(stateDirOf(os.homedir()), 'hook-errors.log'), `[${new Date().toISOString()}] on-pre-commit.js FAILED OPEN: no pude mirar las variables de la máquina (${e.message.split('\n')[0]})\n`); } catch { /* quedó dicho arriba */ }
+  }
 
   const command = event.tool_input?.command || '';
 

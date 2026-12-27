@@ -418,6 +418,8 @@ function dispatch(mode, { hoy = new Date().toISOString().slice(0, 10) } = {}) {
   // Un block en CUALQUIER archivo de un patch bloquea el patch entero (es un solo tool call
   // atómico — semántica correcta).
   const events = prepareEvents(rawEvent);
+  // con los modos de trabajo, una variable de la máquina no apaga los controles de la cadena (lib/mode-switches.js)
+  try { require('./lib/mode-switches.js').dropMachineSwitches({ repo: [...events.map((ev) => ev && ev.tool_input && ev.tool_input.file_path), rawEvent.cwd], sessionId: rawEvent.session_id }); } catch (e) { logHookError('mode-switches', e); }
   const reminders = [];
   const paraLaPersona = [];
   let escribioAparte = false;

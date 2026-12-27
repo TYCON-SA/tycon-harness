@@ -331,5 +331,9 @@ function main(argv, deps = {}) {
   return frena ? 1 : 0;
 }
 
-if (require.main === module) process.exit(main(process.argv.slice(2)));
+if (require.main === module) {
+  // con los modos de trabajo, una variable de la máquina no apaga este chequeo (mode-switches.js)
+  try { require('../../skills/tycon-pipeline/scripts/lib/mode-switches.js').dropMachineSwitches({ repo: process.cwd() }); } catch (e) { process.stderr.write(`⚠️  no pude mirar las variables de la máquina (${e.message})\n`); }
+  process.exit(main(process.argv.slice(2)));
+}
 module.exports = { decidir, advisorDeArchivo, canariosDe, cartelDeBloqueo, conCarpetaPropia, leerReporte, noPudoCorrer, main };

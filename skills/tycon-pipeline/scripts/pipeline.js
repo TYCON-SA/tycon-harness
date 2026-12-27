@@ -110,6 +110,8 @@ function main() {
     process.exit(2);
   }
   const args = parseArgs(crudos);
+  // con los modos de trabajo, una variable de la máquina no apaga los controles de la corrida (lib/mode-switches.js)
+  try { require('./lib/mode-switches.js').dropMachineSwitches({ repo: [args.repo, args.story, process.cwd()] }); } catch (e) { process.stderr.write(`⚠️  no pude mirar las variables de la máquina (${e.message})\n`); }
   const otra = paraOtraSesion(cmd, args, process.argv.slice(3));
   if (otra) { process.stderr.write(otra); process.exit(2); }
   if (cmd === 'review-rounds') return cargar('pipeline-rounds.js').cmdReviewRounds(cmd, args);

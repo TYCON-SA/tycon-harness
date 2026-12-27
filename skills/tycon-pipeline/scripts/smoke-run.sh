@@ -485,7 +485,8 @@ fi
 # 🔴 Si el tapado no puede correr, el comando NO se escribe: queda un aviso en su lugar. Si no, un
 # intérprete ausente (Windows) dejaría pasar el comando tal cual.
 SECRETS_JS="$(cd "$(dirname "$0")" && pwd)/lib/smoke-secrets.js"
-CMD_JSON=$(node "$SECRETS_JS" ledger-cmd -- "$@")
+# con la carpeta de la evidencia: qué modo de trabajo vale para el tapado lo dice el repo donde queda, no la carpeta actual
+CMD_JSON=$(node "$SECRETS_JS" ledger-cmd --evidence-dir "$EVIDENCE_DIR" -- "$@")
 if [ $? -ne 0 ] || [ -z "$CMD_JSON" ]; then
   CMD_JSON='"[comando no registrado: no se pudieron tapar sus secretos]"'
   echo "[smoke-run] ⚠️ no se pudo correr el tapado de secretos ($SECRETS_JS): el comando NO se escribe en la evidencia." >&2
@@ -498,10 +499,10 @@ mkdir -p "$EVIDENCE_DIR"
 # <story>-smoke-outputs/ y devuelve dos fragmentos: el de la línea del registro y el del espejo (los sha256).
 # Si el tapado no puede correr, no se escribe NINGUNO de los tres: queda un aviso, como con `cmd`, y la línea
 # sale con output: null — una línea `"v":2` sin salida no cuenta.
-EXTRA_ARGS=()
+EXTRA_ARGS=(--evidence-dir "$EVIDENCE_DIR")
 [ "$PASA_SI_SET" = 1 ] && EXTRA_ARGS+=(--pass-if "$PASA_SI")
 [ "$FALLA_SI_SET" = 1 ] && EXTRA_ARGS+=(--fail-if "$FALLA_SI")
-[ -n "$SALIDA_TMP" ] && [ "$GUARDAR_SALIDA" = 1 ] && EXTRA_ARGS+=(--output-tmp "$SALIDA_TMP" --evidence-dir "$EVIDENCE_DIR" --key "$STORY_ID" --ts "$TS")
+[ -n "$SALIDA_TMP" ] && [ "$GUARDAR_SALIDA" = 1 ] && EXTRA_ARGS+=(--output-tmp "$SALIDA_TMP" --key "$STORY_ID" --ts "$TS")
 # `${arr[@]+…}`: bash 3.2 (el de macOS) da «unbound variable» con un arreglo vacío bajo `set -u`.
 if EXTRAS="$(node "$SECRETS_JS" ledger-extras ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"})" && [ -n "$EXTRAS" ]; then
   LEDGER_EXTRA="$(printf '%s\n' "$EXTRAS" | sed -n 1p)"

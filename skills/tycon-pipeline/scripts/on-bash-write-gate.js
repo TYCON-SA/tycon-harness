@@ -1264,6 +1264,11 @@ if (require.main === module) {
   const cruda = leerEntrada();
   let event = null;
   try { event = JSON.parse(cruda || 'null'); } catch (e) { salirPorLaRed(e, textoDeUnaEntradaRota(cruda)); }
+  // con los modos de trabajo, una variable de la máquina no apaga este freno (lib/mode-switches.js). Sin esa pieza el
+  // freno está entero: su falta se anota y no cuenta como una pieza rota de las que frenan todo
+  const rotaAntes = piezaRota;
+  try { require('./lib/mode-switches.js').dropMachineSwitches({ repo: event && event.cwd, sessionId: event && event.session_id }); } catch (e) { logHookError(e); }
+  piezaRota = rotaAntes;
   let r = null;
   try { r = handle(event || {}); } catch (e) { salirPorLaRed(e, event && event.tool_input && event.tool_input.command); }
   // decidió, pero con una pieza rota que un control pidió dentro de su propia red, o con un archivo que no es el instalado

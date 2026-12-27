@@ -487,6 +487,11 @@ function main() {
     }
   }
 
+  // con los modos de trabajo, una variable de la máquina no apaga los controles del cierre (lib/mode-switches.js)
+  try { require('./lib/mode-switches.js').dropMachineSwitches({ repo: event.cwd || process.cwd(), sessionId }); } catch (e) {
+    process.stderr.write(`⚠️  no pude mirar las variables de la máquina (${e.message})\n`);
+    try { fs.appendFileSync(path.join(STATE_DIR, 'hook-errors.log'), `[${new Date().toISOString()}] on-stop-dod-gate.js FAILED OPEN: no pude mirar las variables de la máquina (${e.message.split('\n')[0]})\n`); } catch { /* quedó dicho arriba */ }
+  }
   // Un borrador de la sesión sin validar: la orden concreta al agente, hasta un tope; después, el aviso a la persona.
   try {
     const r = require('./lib/story-claim-check.js').insistir(event, { stateDir: STATE_DIR, home: os.homedir() });
