@@ -1049,3 +1049,30 @@ test('T39 Bucle_GhQueSoloLee_ConLaPalabraMerge_NoFrena — y lo que mergea en el
     'for n in 5; do gh api -X PUT repos/acme/arnes/pulls/$n/merge; done',
   ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
 });
+
+// 🔴 Falla con: el texto de un pedido escrito con `--body "$(cat <<'EOF' … EOF)"` se juzgaba como comando. Una comilla
+//    invertida seguida de un punto (`` `substr()`. El ``) se leía como el `.` que corre otro archivo, y con «merge» en
+//    el mismo texto el freno pedía escribir el merge en su forma exacta, aunque el comando sólo abría un pedido (T-2316)
+test('T40 TextoDeUnPedido_EnUnHeredocConComillas_NoEsUnComando — y el merge de verdad sigue frenando — @ficha-T-2316', () => {
+  const leer = require(LECTOR).leer;
+  const cuerpo = (texto, marca = "'EOF'") => `"$(cat <<${marca}\n${texto}\nEOF\n)"`;
+  const texto = 'El awk recalcula el largo en cada `substr()`. No choca con el #3497 (lo comprobé con merge-tree).';
+  for (const cmd of [
+    `gh pr create -R acme/arnes --base main --head wt/x --title "test: algo" --body ${cuerpo(texto)}`,
+    `cd /tmp/copia && gh pr create -R acme/arnes --base main --head wt/x --title "test: algo" --body ${cuerpo(texto)}`,
+    `gh pr comment 5 -R acme/arnes --body ${cuerpo(`${texto}\nNo usa eval ni source, ni sh -c, ni a <(b).`)}`,
+    `gh pr edit 5 -R acme/arnes --body ${cuerpo(`${texto}\nUn caso: \`a\\ #\` y \`| ((x))\`.`)}`,
+    `gh issue create -R acme/arnes --title "merge" --body ${cuerpo(texto, '"EOF"')}`,
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
+  for (const cmd of [
+    // un merge de verdad fuera del cuerpo, en el mismo comando
+    `gh pr create -R acme/arnes --base main --head wt/x --title "t" --body ${cuerpo(texto)} && gh pr merge 5 -R acme/arnes --merge`,
+    // la salida del pedido corrida por otro programa, fuera del cuerpo
+    `gh pr create -R acme/arnes --base main --head wt/x --title "t" --body ${cuerpo(texto)} | bash`,
+    // un heredoc sin comillas: bash corre sus comillas invertidas, y se juzga como hoy
+    `gh pr create -R acme/arnes --base main --head wt/x --title "t" --body ${cuerpo(texto, 'EOF')}`,
+    // el cuerpo de un heredoc con comillas que se le da a un shell sí corre
+    `cat <<'EOF' | bash\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
+    `bash <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
+  ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
+});

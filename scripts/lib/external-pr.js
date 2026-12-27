@@ -655,24 +655,43 @@ function tuberiaACuenta(cmd) {
   return false;
 }
 
+/**
+ * El comando como lo miran los patrones de texto de abajo. Sin el texto de los heredocs con comillas, que bash nunca
+ * corre: el cuerpo de un pedido escrito con `--body "$(cat <<'EOF' … EOF)"` es prosa, y una comilla invertida seguida de
+ * un punto no es el `.` que corre otro archivo (T-2316). Un cuerpo que se le da a un shell (`cat <<'EOF' | bash`) se
+ * queda. Uno por cada lectura de los heredocs, y frena si cualquiera frena. Con un heredoc sin comillas en cualquiera de
+ * las dos lecturas, o si no se pudo leer, el texto entero, como siempre: bash corre sus comillas invertidas.
+ */
+function textosQueSeMiran(cmd) {
+  if (!cmd.includes('<<')) return [cmd];
+  try {
+    return ['operador', 'comillas'].map((lectura) => SP.conLectura(lectura, () => {
+      if (SP.heredocs(cmd).some((h) => !h.comillas)) throw new Error('un heredoc sin comillas');
+      return SP.sinHeredocs(cmd, { salvoShell: true });
+    }));
+  } catch (_) { return [cmd]; }
+}
+
 /** `salidaAOtroPrograma` sobre el texto tal cual lo recibe. */
 function salidaAOtroProgramaEnElTexto(cmd) {
-  // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
-  // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero: de más, nunca de menos
-  if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(cmd)) return true;
-  // un lector de la lista que el mismo comando cambia por otra cosa: una función o un alias con su nombre (`cat() { bash;
-  // }`, `alias cat=bash`), o el PATH donde se busca (T-990). En el texto entero: de más, nunca de menos
-  if (LECTOR_REDEFINIDO.test(cmd)) return true;
-  // lo que recibe la tubería empieza con `((`: bash lo prueba como cuenta y, si no lo es, lo corre como dos subshells
-  // (`| ((cat /dev/null); bash)`). El lector común lo lee como cuenta; main lo frenaba por el `(`, y así sigue (revisión
-  // de Fable de T-990). Entre la tubería y el `((` puede haber blancos, una `\` al final del renglón o un comentario
-  // (pase adversarial de T-990); un `||` no es una tubería, salvo que su primer `|` vaya escapado (`a\||((…`)
-  if (tuberiaACuenta(cmd)) return true;
-  // un blanco o un operador escapado delante de un `#` (`: a\ #; … | bash`, `a\;#`): el `#` no abre un comentario, y el
-  // lector común lo toma por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión y
-  // novena mirada de Fable de T-990). Lo mismo con un blanco que bash toma por letra (un salto de página, U+00A0, U+2028):
-  // el lector lo toma por blanco (décima mirada)
-  if (/\\[\s;&|()]#|[^\S \t\n]#/.test(cmd)) return true;
+  for (const texto of textosQueSeMiran(cmd)) {
+    // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
+    // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero salvo la prosa de arriba: de más, nunca de menos
+    if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(texto)) return true;
+    // un lector de la lista que el mismo comando cambia por otra cosa: una función o un alias con su nombre (`cat() {
+    // bash; }`, `alias cat=bash`), o el PATH donde se busca (T-990). En el mismo texto: de más, nunca de menos
+    if (LECTOR_REDEFINIDO.test(texto)) return true;
+    // lo que recibe la tubería empieza con `((`: bash lo prueba como cuenta y, si no lo es, lo corre como dos subshells
+    // (`| ((cat /dev/null); bash)`). El lector común lo lee como cuenta; main lo frenaba por el `(`, y así sigue
+    // (revisión de Fable de T-990). Entre la tubería y el `((` puede haber blancos, una `\` al final del renglón o un
+    // comentario (pase adversarial de T-990); un `||` no es una tubería, salvo que su primer `|` vaya escapado (`a\||((…`)
+    if (tuberiaACuenta(texto)) return true;
+    // un blanco o un operador escapado delante de un `#` (`: a\ #; … | bash`, `a\;#`): el `#` no abre un comentario, y el
+    // lector común lo toma por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión y
+    // novena mirada de Fable de T-990). Lo mismo con un blanco que bash toma por letra (un salto de página, U+00A0,
+    // U+2028): el lector lo toma por blanco (décima mirada)
+    if (/\\[\s;&|()]#|[^\S \t\n]#/.test(texto)) return true;
+  }
   // un `<<` que una lectura toma por heredoc y la otra no (`: '<<EOF'`, `x=$((1<<EOF))`): los renglones de abajo pueden
   // ser comandos o cuerpo. Se juzgan siempre las dos lecturas: que terminen en el mismo lugar no dice que lean lo mismo
   // (una `\` al final del renglón del `<<`; revisión de Fable de U1c)
