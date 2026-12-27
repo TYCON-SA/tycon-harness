@@ -2390,7 +2390,12 @@ function capWait({ home = require('os').homedir(), env = process.env, arnes, pid
   const pause = sleep || ((ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
   let repoKey;
   try { repoKey = fs.realpathSync(repo); } catch { repoKey = path.resolve(String(repo)); }
-  const key = capKey(`${sid || 'sin-sesion'}\n${repoKey}\n${scope || ''}`);
+  const sameGate = `${sid || 'sin-sesion'}\n${repoKey}\n${scope || ''}`;
+  // la espera de otro portón vivo con la misma clave (dos terminales sin id de sesión en el mismo repo) no es un comando
+  // cortado y repetido: ésta espera aparte, con su propio archivo, y la otra sigue la suya
+  const twin = readTurn(path.join(capWaitsDir(home), `espera-${capKey(sameGate)}.json`));
+  const twinPid = twin ? Number(twin.pid) : NaN;
+  const key = capKey(twin && twinPid !== pid && alive(twinPid) ? `${sameGate}\n${pid}` : sameGate);
   const file = path.join(capWaitsDir(home), `espera-${key}.json`);
   const label = oneLine(what) || 'pruebas de un producto';
   const session = sessionName(home, sid) || 'una terminal';
@@ -2460,7 +2465,9 @@ function capWait({ home = require('os').homedir(), env = process.env, arnes, pid
       try { writeWhole(file, rec); } catch (e) { out(`heavy-turn: no pude anotar la espera del tope de pruebas (${e.code || oneLine(e.message)}): espero igual`); }
       const who = running.length >= cap.limit
         ? `corren ${running.length} de ${cap.limit} (${running.map((t) => `${oneLine(t.session) || 'una sesión sin nombre'}, desde las ${hhmm(t.at)}`).join('; ')})`
-        : `hay lugar, pero antes ${ahead.length === 1 ? 'espera' : 'esperan'} ${ahead.map((w) => `${oneLine(w.session) || 'una sesión sin nombre'} (desde las ${hhmm(w.at)})`).join(', ')}`;
+        : ahead.length
+          ? `hay lugar, pero antes ${ahead.length === 1 ? 'espera' : 'esperan'} ${ahead.map((w) => `${oneLine(w.session) || 'una sesión sin nombre'} (desde las ${hhmm(w.at)})`).join(', ')}`
+          : `hay lugar, pero no lo pude tomar todavía (otro portón lo tomó a la vez, o un lugar no se pudo leer)`;
       noteText = capNoteDoing(home, sid, `${CAP_NOTE}${who}`, at) ? `${CAP_NOTE}${who}` : null;
       out(`heavy-turn: tope de pruebas — espera: ${who}. Arranca sola cuando se libere un lugar; a las ${hhmm(at + CAP_WAIT_MS)} corre igual. Si la herramienta corta los comandos largos, corré el portón de fondo.`);
     } else if (now - lastBeat >= CAP_BEAT_EVERY_MS) {

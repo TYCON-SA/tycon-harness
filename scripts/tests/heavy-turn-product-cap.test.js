@@ -24,6 +24,8 @@
  *   T14 toma el lugar la espera viva más vieja.
  *   T15 dos portones que entran a la vez no pasan el tope: el que lo ve pasado suelta su lugar y espera.
  *   T16 las pruebas que se repiten sobre la base para juzgar lo heredado corren con el lugar todavía tomado.
+ *   T17 sin id de sesión, dos terminales vivas en el mismo repo esperan cada una la suya.
+ *   T18 con lugar y nadie delante, un lugar que no se pudo tomar no deja la lista del aviso vacía.
  * 🔴 Nada toca el HOME real: cada máquina de juguete vive en una carpeta temporal.
  */
 const test = require('node:test');
@@ -418,6 +420,45 @@ test('@story-9.29 @ac-2 T15 TopeDePruebas_DosALaVez_NoPasanElTope — si otro po
   } }), /cortada/);
   assert.match(out.lines[0], /espera: corren 2 de 2/);
   assert.strictEqual(waits(m).length, 1, 'queda en la fila');
+});
+
+test('@story-9.29 @ac-8 T17 TopeDePruebas_DosTerminalesSinSesion_CadaUnaSuEspera — sin id de sesión, otra terminal viva en el mismo repo no se queda con la espera de la primera', (t) => {
+  const m = toy();
+  machine(m, { max_heavy_runs: 1 });
+  slot(m, otherProcess(t));
+  const clock = fakeClock(Date.now());
+  const noSession = (pid, opts) => HT.capWait({ home: m.home, arnes: m.arnes, env: {}, pid, what: 'pruebas de prod', repo: m.root, scope: '', pollMs: 1, clock, ...opts });
+  const cut = () => { throw new Error('cortada'); };
+  const first = otherProcess(t);
+  assert.throws(() => noSession(first, { out: lines(), sleep: cut }), /cortada/);
+  const firstFile = path.join(HT.capWaitsDir(m.home), waits(m)[0]);
+  clock.advance(10000);
+  const out = lines();
+  assert.throws(() => noSession(process.pid, { out, sleep: cut }), /cortada/);
+  assert.doesNotMatch(out.lines[0], /sigo la espera/);
+  assert.match(out.lines[0], /espera: corren 1 de 1/);
+  assert.strictEqual(waits(m).length, 2, 'cada terminal tiene su espera');
+  assert.strictEqual(Number(JSON.parse(fs.readFileSync(firstFile, 'utf8')).pid), first, 'la espera de la primera sigue siendo suya');
+  // el portón de la primera ya no corre: repetida enseguida, sigue la cuenta como siempre
+  for (const n of waits(m)) if (path.join(HT.capWaitsDir(m.home), n) !== firstFile) fs.rmSync(path.join(HT.capWaitsDir(m.home), n));
+  fs.writeFileSync(firstFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(firstFile, 'utf8')), pid: deadPid() }));
+  const again = lines();
+  assert.throws(() => noSession(process.pid, { out: again, sleep: cut }), /cortada/);
+  assert.match(again.lines[0], /sigo la espera que empezó a las/);
+});
+
+test('@story-9.29 @ac-2 T18 TopeDePruebas_LugarQueNoSeToma_DiceQuePasa — con lugar y sin nadie delante, si no lo pudo tomar no deja la lista vacía', () => {
+  const m = toy();
+  machine(m, { max_heavy_runs: 1 });
+  const first = HT.slotFiles(m.home)[0];
+  fs.mkdirSync(path.dirname(first), { recursive: true });
+  fs.writeFileSync(first, '{roto');
+  const out = lines();
+  const r = capAs(m, 's-ana', { out, sleep: () => fs.rmSync(first, { force: true }) });
+  assert.strictEqual(r.code, 0);
+  assert.match(out.lines[0], /hay lugar, pero no lo pude tomar todavía/);
+  assert.doesNotMatch(out.lines[0], /esperan? \./);
+  HT.release({ home: m.home, pid: process.pid });
 });
 
 test('@story-9.29 @ac-2 T16 TopeDePruebas_BaseMedida_DentroDelLugar — las pruebas que se repiten sobre la base corren con el lugar todavía tomado', { ...POSIX, timeout: 180000 }, async () => {
