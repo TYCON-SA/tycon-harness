@@ -155,10 +155,9 @@ function modosPrendidos(raiz) {
  * El click en el cuadro que arma `adhoc set` (sólo los modos sin historia, con su renglón), anotado como lo anota el
  * gancho para `sesion`, sin registrar nada todavía.
  */
-function clickDelCuadro(casa, dir, nombre, sesion) {
+function clickDelCuadro(casa, dir, nombre, sesion, modos = WMC.modosActivos(perfil()).filter((m) => m.story === 'none').map((m) => m.id)) {
   const ahora = Date.now();
   const tree = perfil();
-  const modos = WMC.modosActivos(tree).filter((m) => m.story === 'none').map((m) => m.id);
   const { CUADRO_SIN_HISTORIA } = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
   const c = WMC.askFor({ live: true, ahora, presencia: null, casa, tree, sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda: null, historia: null, repo: dir, modos, porque: CUADRO_SIN_HISTORIA });
   const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: `toolu_${sha(c.pregunta + nombre + ahora).slice(0, 6)}`, tool_response: { answers: { [c.pregunta]: nombre } } };
@@ -250,7 +249,7 @@ function portonDeGuion(raiz) {
     'repo="$1"',
     'mkdir -p "$repo/.advisors"',
     'printf "%s" "${TYCON_COVERAGE_BASE:-sin-base}" > "$repo/base-vista.txt"',
-    'printf "%s" "${TYCON_TEST_SCOPE:-}${TYCON_TEST_GATE_PART:-}${TYCON_TEST_GATE_OUT_FILE:-}${REPO_RUN:-}${GENERICO:-}${BASH_ENV:-}" > "$repo/ajeno-visto.txt"',
+    'printf "%s" "${TYCON_TEST_SCOPE:-}${TYCON_TEST_GATE_PART:-}${TYCON_TEST_GATE_OUT_FILE:-}${REPO_RUN:-}${GENERICO:-}${BASH_ENV:-}${TYCON_GATE_ALL_SUITES:-}${TYCON_COVERAGE_MIN:-}${TYCON_FULL_SUITE:-}" > "$repo/ajeno-visto.txt"',
     'case "$(cat "$repo/modo-falso.txt" 2>/dev/null)" in',
     '  roto) printf "{" > "$repo/.advisors/tests-result.json"; exit 1 ;;',
     '  nada) exit 3 ;;',
@@ -258,7 +257,7 @@ function portonDeGuion(raiz) {
     'esac',
     'echo "corrio el porton"',
     '',
-  ].join('\n'));
+  ].join('\n'), { mode: 0o755 });
   return f;
 }
 
@@ -268,7 +267,9 @@ test('T26b LaneTestGate_CorreElPortonConLaBaseDelCarril @story-9.7 @ac-26', () =
   fs.mkdirSync(dir);
   const porton = portonDeGuion(raiz);
   const vista = () => fs.readFileSync(path.join(dir, 'base-vista.txt'), 'utf8');
-  const AJENAS = { TYCON_COVERAGE_BASE: 'HEAD', TYCON_TEST_SCOPE: 'nada', TYCON_TEST_GATE_PART: '9', TYCON_TEST_GATE_OUT_FILE: '/dev/null', REPO_RUN: '/otra', GENERICO: '1', BASH_ENV: '/dev/null' };
+  const AJENAS = { TYCON_COVERAGE_BASE: 'HEAD', TYCON_TEST_SCOPE: 'nada', TYCON_TEST_GATE_PART: '9', TYCON_TEST_GATE_OUT_FILE: '/dev/null', REPO_RUN: '/otra', GENERICO: '1', BASH_ENV: '/dev/null',
+    // también lo que cambia cuánto corre o con qué umbral mide
+    TYCON_GATE_ALL_SUITES: '1', TYCON_COVERAGE_MIN: '0', TYCON_FULL_SUITE: '1' };
   const antes = Object.fromEntries(Object.keys(AJENAS).map((k) => [k, process.env[k]]));
   // lo que traiga la sesión en su entorno no llega al portón: podría dejarlo sin nada tocado
   Object.assign(process.env, AJENAS);
@@ -307,6 +308,10 @@ test('T26c LaneTestGate_EnWindowsConElBashDeGit @story-9.7 @ac-26', () => {
   assert.equal(sinGit.codigo, 127);
   assert.match(sinGit.tocado.sinCruce, /el portón no se pudo lanzar: .*lanzador de WSL/);
   assert.equal(fs.existsSync(path.join(dir, 'base-vista.txt')), false);
+  // sin consola y sin «bash» por su nombre: el guion como programa, y en Windows el bash encontrado con el guion primero
+  assert.deepEqual(laneGate.lanzamientoDelPorton(porton, dir, { platform: 'linux' }), { file: porton, args: [dir, '--touched'] });
+  assert.deepEqual(laneGate.lanzamientoDelPorton(porton, dir, { platform: 'win32', findGitBash: () => ({ path: 'C:/Git/bin/bash.exe' }) }),
+    { file: 'C:/Git/bin/bash.exe', args: [porton, dir, '--touched'] });
   if (process.platform === 'win32') return;
   const conGit = laneGate.correr({ repo: dir, porton, lanzamiento: { platform: 'win32', findGitBash: () => ({ path: '/bin/bash' }) } });
   assert.equal(conGit.codigo, 0, conGit.salida);
@@ -365,7 +370,8 @@ test('T7c AdhocSet_RojoDeCI_NoMiraElModo @story-9.11 @ac-7', () => {
 test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
   const visto = [];
-  const fake = (registro) => ({ LIVE: true, atEntry: (o) => { visto.push(o); return registro; } });
+  const activos = () => [{ id: 'new-feature', story: 'full' }, { id: 'improvement', story: 'short' }, { id: 'small-change', story: 'none' }];
+  const fake = (registro, modosActivos = activos) => ({ LIVE: true, modosActivos, atEntry: (o) => { visto.push(o); return registro; } });
   const sinHistoria = { workMode: CAMBIO_CHICO, historia: 'none' };
   const comun = { repo: '/r', propia: 'ses-coord', sid: 'ses-d', destino: 'ses-d', firma: { via: 'delegacion', automatica: true } };
   // registra con la vía de la firma y la sesión que corre el comando (la que ve el cuadro), y el carril lleva lo leído
@@ -375,6 +381,8 @@ test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   assert.equal(visto[0].sesionDeTrabajo, 'ses-d');
   assert.deepEqual(visto[0].firma, { via: 'delegacion', automatica: true });
   assert.equal(visto[0].presente, undefined, 'al abrir, la persona ausente cuenta');
+  assert.deepEqual(visto[0].modos, ['small-change'], 'el cuadro ofrece sólo los modos sin historia');
+  assert.match(r.texto, /el camino corto lo lleva/);
   // un carril que ya estaba: sólo con el click
   MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: false, motivo: 'falta elegir' }), ciRojo: null, yaElegido: null, soloConClick: true, leer: () => null });
   assert.equal(visto[1].presente, true);
@@ -388,6 +396,17 @@ test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   const nueva = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'Funcionalidad nueva' } }), ciRojo: null, yaElegido: null, leer: () => ({ workMode: { id: 'new-feature' }, historia: 'full' }) });
   assert.equal(nueva.modoDelCarril.comoHoy, true, 'abre como hoy, y el carril lo anota');
   assert.equal(nueva.negado, undefined);
+  assert.match(nueva.texto, /pide historia: el camino corto abre como hoy, sin modo/);
+  // registrado pero sin leerlo en la rama: lo dice, y abre sin modo
+  const sinLeer = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'Cambio chico' } }), ciRojo: null, yaElegido: null, leer: () => null });
+  assert.equal(sinLeer.modoDelCarril, null);
+  assert.match(sinLeer.texto, /no lo leo en la rama: el camino corto abre sin modo/);
+  // sin saber qué modos no piden historia no se ofrece el cuadro (ofrecería todos), y lo dice
+  const antes = visto.length;
+  const sinModos = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true }, () => { throw new Error('perfil roto'); }), ciRojo: null, yaElegido: null, leer: () => sinHistoria });
+  assert.equal(visto.length, antes, 'no llama al registro');
+  assert.equal(sinModos.modoDelCarril, null);
+  assert.match(sinModos.texto, /no ofrezco el cuadro: no pude leer qué modos no piden historia \(perfil roto\)/);
   // uno de historia corta: se niega, sin carril
   const mejora = { workMode: { id: 'improvement', nombre: 'Mejora' }, historia: 'short' };
   assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'Mejora' } }), ciRojo: null, yaElegido: null, leer: () => mejora }).negado, mejora);
@@ -452,7 +471,7 @@ test('T42c Noche_LaRespuestaNoEsUnRenglon @story-9.7 @ac-22', () => {
   // compilado aparte: no entra en require.cache
   conNo._compile(fuente.replace(RENGLON, 'const SIN_PERSONA_ABRE_COMO_HOY = false;'), MA_JS);
   const MA = require(MA_JS);
-  const fake = { LIVE: true, atEntry: () => ({ ok: true, registro: { nombre: 'Funcionalidad nueva' } }) };
+  const fake = { LIVE: true, modosActivos: () => [], atEntry: () => ({ ok: true, registro: { nombre: 'Funcionalidad nueva' } }) };
   const comun = { WMC: fake, ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null };
   const sinPersona = { workMode: { id: 'new-feature', nombre: 'Funcionalidad nueva' }, historia: 'full', como: 'sin-persona' };
   const porClick = { ...sinPersona, como: 'click' };
@@ -510,6 +529,24 @@ test('T10b AdhocSet_RepetirDespuesDelClick_RegistraElModo @story-9.7 @ac-23', ()
   const tercera = pedir(h, 's10b', dir, PEDIDO, { preload: [prendidos] });
   assert.equal(tercera.status, 0, tercera.stderr);
   assert.equal(registrosDelModo(dir).length, 1);
+});
+
+test('T10d AdhocSet_RepetirDespuesDelClick_ModoConHistoria_NoLoSuma @story-9.7 @ac-22', () => {
+  // si el cuadro llegara a ofrecer un modo de historia corta (aquí, una lectura de los modos que lo da por «sin
+  // historia»), repetir el pedido después del click lo registra pero no lo suma al carril: sale 2 y el carril queda igual
+  const raiz = tmp('t10d-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  const torcido = path.join(raiz, 'modos-torcidos.js');
+  fs.writeFileSync(torcido, `'use strict';\nconst W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});\nW.LIVE = true;\nconst leer = W.modosActivos;\nW.modosActivos = (t) => leer(t).map((m) => (m.id === 'improvement' ? { ...m, story: 'none' } : m));\n`);
+  const primero = pedir(h, 's10d', dir, PEDIDO, { preload: [torcido] });
+  assert.equal(primero.status, 0, primero.stderr);
+  const antes = carrilDe(h, 's10d');
+  clickDelCuadro(cuentaDe(h), dir, 'Mejora', 's10d', ['improvement', 'small-change', 'urgent']);
+  const otra = pedir(h, 's10d', dir, PEDIDO, { preload: [torcido] });
+  assert.equal(otra.status, 2, otra.stderr);
+  assert.match(otra.stderr, /el modo Mejora lleva historia: este camino corto sigue sin modo/);
+  assert.deepEqual(carrilDe(h, 's10d'), antes, 'el carril no cambia');
 });
 
 test('T10c AdhocSet_CarrilViejo_AmpliarSinPersona_NoEligeUnModo @story-9.7 @story-9.24', () => {

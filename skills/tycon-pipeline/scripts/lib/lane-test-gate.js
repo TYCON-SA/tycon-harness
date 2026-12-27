@@ -16,9 +16,10 @@ const { spawnSync } = require('child_process');
 
 const PORTON = path.join(__dirname, '..', 'test-gate.sh');
 const ES_SHA = /^[0-9a-f]{7,64}$/i;
-// las variables con que el portón elige qué correr y dónde deja su informe: las suyas, las de adentro del guion que lee
-// si vienen puestas (la carpeta que corre, la herramienta) y la que hace que bash cargue otro guion antes
-const DEL_PORTON = /^(TYCON_(COVERAGE_BASE|TEST_SCOPE|TEST_GATE_\w+|EVIDENCE_\w+)|REPO_RUN|GENERICO|BASH_ENV)$/;
+// las variables con que el portón elige qué correr, cuánto, con qué umbral mide y dónde deja su informe: las suyas, las
+// de adentro del guion que lee si vienen puestas (la carpeta que corre, la herramienta, la suite entera) y la que hace
+// que bash cargue otro guion antes
+const DEL_PORTON = /^(TYCON_(COVERAGE_\w+|TEST_SCOPE|TEST_GATE_\w+|GATE_\w+|FULL_SUITE|EVIDENCE_\w+)|REPO_RUN|GENERICO|BASH_ENV)$/;
 
 /** Lo tocado, sacado del informe del portón (`tests-result.json`): sólo lo que decide el freno. Nunca tira. */
 function tocadoDe(resultado) {
@@ -48,6 +49,19 @@ function baseDelCarril(carril, repo, mismoRepo = (a, b) => a === b) {
 }
 
 /**
+ * Con qué se lanza el portón, sin consola: el guion mismo como programa (`#!/usr/bin/env bash`) y, en Windows, el bash de
+ * Git encontrado con el guion de primer argumento: no el primero del PATH, que puede ser el lanzador de WSL y no lee una
+ * ruta C:\…. Sin él no se lanza otro. `{ file, args }` o `{ file: null, error }`.
+ */
+function lanzamientoDelPorton(porton, repo, lanzamiento = {}) {
+  const args = [repo, '--touched'];
+  if ((lanzamiento.platform || process.platform) !== 'win32') return { file: porton, args };
+  const bash = require('./portable-tools.js').gitBashFor({ ...lanzamiento, cwd: repo });
+  if (bash.path) return { file: bash.path, args: [porton, ...args] };
+  return { file: null, error: `no lanzo el portón en Windows sin el bash de Git for Windows (el primero del PATH puede ser el lanzador de WSL): ${bash.reason || 'sin motivo'}` };
+}
+
+/**
  * Corre el portón sobre `repo` con `--touched` y devuelve `{ codigo, salida, tocado }`. `salida` es lo que imprimió;
  * `tocado`, lo que dice su informe (`tocadoDe`). Sin informe (el portón no corrió o salió antes de escribirlo), `tocado`
  * dice por qué. `porton` (otro guion con la misma forma) y `lanzamiento` (lo que recibe `runCheckLaunch`: la plataforma,
@@ -62,8 +76,7 @@ function correr({ repo, base = null, porton = PORTON, lanzamiento = {} } = {}) {
   const informe = path.join(repo, '.advisors', 'tests-result.json');
   let antes = null;
   try { antes = fs.statSync(informe).mtimeMs; } catch (_) { antes = null; }
-  // en Windows, el bash de Git y no el primero del PATH, que puede ser el lanzador de WSL y no lee una ruta C:\…
-  const lanzar = require('./portable-tools.js').runCheckLaunch(['bash', porton, repo, '--touched'], { ...lanzamiento, cwd: repo });
+  const lanzar = lanzamientoDelPorton(porton, repo, lanzamiento);
   if (!lanzar.file) return { codigo: 127, salida: lanzar.error, tocado: { porArchivo: {}, sinDatos: [], sinCruce: `el portón no se pudo lanzar: ${lanzar.error}` } };
   const r = spawnSync(lanzar.file, lanzar.args, { cwd: repo, env, encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
   const salida = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n${r.error.message}` : ''}`;
@@ -77,4 +90,4 @@ function correr({ repo, base = null, porton = PORTON, lanzamiento = {} } = {}) {
   return { codigo, salida, tocado };
 }
 
-module.exports = { correr, tocadoDe, baseDelCarril, PORTON };
+module.exports = { correr, tocadoDe, baseDelCarril, lanzamientoDelPorton, PORTON };

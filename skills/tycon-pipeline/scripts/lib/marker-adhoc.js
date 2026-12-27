@@ -1586,7 +1586,10 @@ function avisoDeOtraCopia({ destino, copias, carril, tocados }) {
 
 /** El registro del modo (scripts/lib/work-mode-choice.js), o null si no carga: sin él, el camino corto de hoy. */
 function cargarWMC() {
-  try { return require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { return null; }
+  try { return require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (e) {
+    console.error(`marker.js adhoc set: modo de trabajo: no cargó el registro de modos (${e.message}): el camino corto abre como hoy, sin modo`);
+    return null;
+  }
 }
 
 // el renglón del cuadro de un camino corto, que ofrece sólo los modos sin historia
@@ -1602,8 +1605,11 @@ const CUADRO_SIN_HISTORIA = 'En un camino corto van sólo los modos sin historia
 function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, soloConClick = false }) {
   if (!WMC) return null;
   let modos = null;
-  if (WMC.LIVE && typeof WMC.modosActivos === 'function') {
-    try { modos = WMC.modosActivos().filter((m) => m.story === 'none').map((m) => m.id); } catch (_) { modos = null; }
+  if (WMC.LIVE) {
+    // sin saber cuáles no piden historia, el cuadro ofrecería todos: no se ofrece, y el camino corto abre como hoy
+    try { modos = WMC.modosActivos().filter((m) => m.story === 'none').map((m) => m.id); } catch (e) {
+      return { ok: false, motivo: `no ofrezco el cuadro: no pude leer qué modos no piden historia (${e.message}); abro como hoy, sin modo` };
+    }
   }
   // el click es de quien contestó el cuadro (quienLlama); la ficha de la prioridad, de la sesión que trabaja el cambio
   return WMC.atEntry({ live: WMC.LIVE, repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}),
@@ -1623,10 +1629,13 @@ function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, f
   const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, soloConClick });
   if (!modo) return { modoDelCarril: null };
   if (!modo.ok) return { modoDelCarril: null, texto: `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}` };
-  const texto = `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}`;
+  const registrado = `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}`;
   const leido = marcarComoHoy(leer());
-  if (!abre(leido)) return { modoDelCarril: null, negado: leido, texto };
-  return { modoDelCarril: leido || null, texto };
+  if (!abre(leido)) return { modoDelCarril: null, negado: leido, texto: registrado };
+  // lo que queda en el carril, dicho: el registro solo no dice si el camino corto lleva el modo
+  const enElCarril = !leido ? 'no lo leo en la rama: el camino corto abre sin modo'
+    : leido.comoHoy ? 'pide historia: el camino corto abre como hoy, sin modo, y queda anotado' : 'el camino corto lo lleva';
+  return { modoDelCarril: leido || null, texto: `${registrado} — ${enElCarril}` };
 }
 
 /**

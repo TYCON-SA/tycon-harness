@@ -143,7 +143,10 @@ function windowsLookup(name, ctx) {
   return { exe: null, script: null, shim: null };
 }
 
-/** La búsqueda del bash de Git: la inyectada, o la del arnés. Nunca tira: un error vuelve como motivo. */
+/**
+ * La búsqueda del bash de Git: la inyectada, o la del arnés. Nunca tira: un error vuelve como motivo. La usa también quien
+ * lanza un guion `.sh` del arnés en Windows con su ruta (lib/lane-test-gate.js), sin `bash` por su nombre.
+ */
 function gitBashFor(ctx) {
   try {
     return (ctx.findGitBash || harnessFindGitBash(ctx))() || { path: null, reason: 'sin motivo' };
@@ -300,7 +303,7 @@ function canLaunch(cmd, ctx = {}) {
   return { ok: false, reason: seen.length ? `«${cmd}» está en ${seen[0]} pero no se puede ejecutar` : `«${cmd}» no está en el PATH` };
 }
 
-module.exports = { whichCommand, findBinary, windowsLookup, runCheckLaunch, canLaunch, toolLaunch, spawnTool, execTool, consolePath, consoleArg };
+module.exports = { whichCommand, findBinary, windowsLookup, runCheckLaunch, canLaunch, toolLaunch, spawnTool, execTool, consolePath, consoleArg, gitBashFor };
 
 // A mano (y desde test-gate.sh):  node lib/portable-tools.js can-launch <programa>   → 0 se puede · 1 no (motivo a stderr)
 if (require.main === module) {
