@@ -355,8 +355,10 @@ function record(o = {}) {
   // `sinPendiente` (choose, record-process): la elección pendiente de la coordinadora para esta carpeta no se lee ni se toca
   const pend = o.sinPendiente === true ? null : pendientePath(casa, repo);
   let pendiente = pend && fs.existsSync(pend) ? leerJson(pend) : null;
-  const vig = read({ repo, base: o.base, casa, tanda }).aceptados.filter((x) => x.cambio === cambio && x.tanda === tanda)
+  const escrito = read({ repo, base: o.base, casa, tanda }).aceptados.filter((x) => x.cambio === cambio && x.tanda === tanda)
     .sort((a, b) => Date.parse(b.en) - Date.parse(a.en))[0];
+  // se lee completo, porque lo pudo escribir otra versión; el nombre de su archivo sale de lo escrito
+  const vig = escrito && withFullCopy(escrito);
   const causa = o.presencia && typeof o.presencia === 'object' && 'causa' in o.presencia ? o.presencia.causa : sinPersonaDe({ casa, sesion, ahora });
   // un modo sin historia no sirve para arrancar una historia: con la persona presente se vuelve a preguntar
   const sigue = o.sigueVigente === true && vig && (causa || o.historia == null || vig.copia.story !== 'none');
@@ -375,11 +377,12 @@ function record(o = {}) {
     pendiente = null;
   }
   // el click vale también si la persona se fue después de contestar: `presente` arma el mismo cuadro para buscarlo. Uno
-  // anterior al modo vigente (el cuadro contestado dos veces) no es una elección nueva
+  // anterior al modo vigente (el cuadro contestado dos veces) no es una elección nueva, salvo que ése sea el
+  // predeterminado que se puso sin la persona
   const c = sesion ? askFor({ ...o, casa, live: true, cambio, tanda, presente: true }) : {};
   const click = sesion ? clickDe(casa, sesion, c.pregunta, ahora) : null;
   const term = click || !sesion ? null : terminalDe(casa, sesion, c.sello, ahora);
-  const contestado = [click || term].find((x) => x && !(vig && Date.parse(x.ts) < Date.parse(vig.en)));
+  const contestado = [click || term].find((x) => x && !(vig && vig.como !== 'sin-persona' && Date.parse(x.ts) < Date.parse(vig.en)));
   // una respuesta que no es un modo de los ofrecidos vale como ninguna: se dice y se vuelve a preguntar
   const valen = ofrecidos(activos, o);
   const texto = contestado && (click ? click.respuesta : term.texto);
@@ -398,7 +401,7 @@ function record(o = {}) {
       nota: pedido.id === p.propuesta.mode ? null : `la coordinadora había propuesto «${propuesto ? propuesto.name : p.propuesta.mode}»`, copia: pedido };
     gastar = { click: p.click, via: 'click', pendiente: pend };
   } else if (sigue && !r) {
-    return conFicha({ casa, repo, sesion: o.sesionDeTrabajo || sesion }, vig, path.join(repo, CARPETA, require(path.join(LIB, 'signed-record-folder.js')).nombreDe(JSON.stringify(vig))));
+    return conFicha({ casa, repo, sesion: o.sesionDeTrabajo || sesion }, vig, path.join(repo, CARPETA, require(path.join(LIB, 'signed-record-folder.js')).nombreDe(JSON.stringify(escrito))));
   } else if (causa && !r) {
     if (!CAUSAS.includes(causa)) return { ok: false, motivo: `«${causa}» no es una causa de sin persona (${CAUSAS.join(', ')})` };
     const nota = o.proposal ? `la coordinadora habría propuesto «${una(o.proposal, 60)}»${o.why ? `: ${una(o.why, 200)}` : ''}` : null;

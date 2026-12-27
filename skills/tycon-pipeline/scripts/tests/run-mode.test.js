@@ -380,7 +380,7 @@ test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
   assert.equal(E.leer('s-t34').workMode.id, 'new-feature');
   // recién arrancada, sin nada programado, deja pasar a un modo más liviano; con un renglón propio en el .gitignore, no
   const elegirOtro = (nombre) => {
-    const o = { live: true, casa: E.casa, repo: E.dir, sesion: 's-t34' };
+    const o = { live: true, casa: E.casa, repo: E.dir, sesion: 's-t34', packsDir: tmp('rm-packs-') };
     clickear(E.casa, 's-t34', WMC.choose(o).cuadro.pregunta, nombre, Date.now());
     return WMC.choose(o);
   };
