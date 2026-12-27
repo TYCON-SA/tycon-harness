@@ -25,6 +25,17 @@ const oa = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
 const WMG = () => require(WMG_FILE);
+// El registro del modo anota su ficha de prioridad en la casa de la CUENTA (scripts/lib/real-home.js), no en la de HOME:
+// un guion lanzado aparte con sólo HOME cambiado escribe en la casa real. Con esto lee la casa de prueba como la de la
+// cuenta (account-home-stub.js); `base` es lo que ya traía NODE_OPTIONS. La ruta va con `/`: entre comillas, la barra
+// invertida de Windows es un escape.
+const ACCOUNT_HOME_STUB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'account-home-stub.js');
+const accountHome = (home, base = '') => ({
+  TYCON_TEST_ACCOUNT_HOME: home,
+  NODE_OPTIONS: `${base} --require ${JSON.stringify(ACCOUNT_HOME_STUB.replace(/\\/g, '/'))}`.trim(),
+});
+// Las fichas de prioridad que el registro dejó en una casa de prueba, estén en la carpeta del estado que estén.
+const priorityCardsIn = (home) => fs.readdirSync(home, { recursive: true }).filter((f) => /work-mode-choices[\\/]vigentes[\\/][^\\/]+\.json$/.test(f));
 
 const AHORA = Date.parse('2026-12-06T13:00:00Z');
 const HOY = '2026-12-06';
@@ -762,7 +773,7 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
     env: { ...ENV_GIT, HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
       TYCON_GH_CMD: path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js'), FAKE_GH_STATE: estado, FAKE_GH_LOG: log,
-      NODE_OPTIONS: fase === 'aviso' ? `--require ${pre}` : '' },
+      ...accountHome(casa, fase === 'aviso' ? `--require ${pre}` : '') },
   });
   const rama = 'dependencias/aa11';
   const punta = () => { const r = spawnSync('git', ['-C', remoto, 'rev-parse', '-q', '--verify', `refs/heads/${rama}`], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
@@ -776,7 +787,7 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
     g(c, 'checkout', '-q', rama);
     return gate.revisar({ repo: c, base: g(c, 'rev-parse', 'origin/main'), hoy: HOY, modeGate: 'aviso' });
   };
-  return { correr, armar, punta, registros, pedidos, ajustar, porton, remoto, rama };
+  return { correr, armar, punta, registros, pedidos, ajustar, porton, remoto, rama, casa };
 }
 
 test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
@@ -787,7 +798,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   const fijar = (fecha) => { const f = path.join(tmp('wmg-pre-'), 'f.js'); fs.writeFileSync(f, `require(${JSON.stringify(WMG_FILE)}).MODE_GATE_FROM = ${JSON.stringify(fecha)};\n`); return f; };
   const home = tmp('wmg-home-');
   const correrOrden = (pre) => spawnSync(process.execPath, [...(pre ? ['-r', pre] : []), WMC_FILE, 'record-process', '--repo', r.dir, '--change', 'vigilante/abc', '--to', destino],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+    { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, ...accountHome(home, process.env.NODE_OPTIONS || '') } });
   const apagado = correrOrden(null);
   assert.equal(apagado.status, 0, apagado.stderr);
   assert.equal(fs.readdirSync(destino).length, 0, 'en apagado no escribe nada');
@@ -799,6 +810,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(reg.sin_persona_por, 'proceso');
   assert.equal(reg.cambio, 'vigilante/abc');
   assert.equal(aviso.stdout.trim(), nombre, 'imprime el nombre del archivo');
+  assert.equal(priorityCardsIn(home).length, 1, 'la ficha de prioridad queda en la casa de prueba, no en la de la cuenta');
   assert.equal(WMG().verificarRegistro({ texto: fs.readFileSync(path.join(destino, nombre), 'utf8'), ruta: `${CARPETA}/${nombre}` }).ok, true);
   // el guion la llama en cada lugar donde arma la rama, y abre el pedido aunque no pueda escribir el registro
   const guion = fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'open-pr-per-finding.sh'), 'utf8');
@@ -831,6 +843,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   const regs2 = n.registros();
   assert.equal(regs2.length, 1, `uno solo en el commit nuevo: ${regs2.join(', ')}`);
   assert.equal(git(n.remoto, 'rev-list', '--count', `main..${n.rama}`), '1', 'rehecha desde la base: un commit sobre main');
+  assert.ok(priorityCardsIn(n.casa).length >= 1, 'la ficha de prioridad del guion queda en la casa de prueba, no en la de la cuenta');
   const res = n.porton();
   assert.ok(!reglas(res).includes('modo-registro-cambiado'), JSON.stringify(res.hallazgos));
   assert.ok(!reglas(res).includes('modo-sin-registro'), JSON.stringify(res.hallazgos));
