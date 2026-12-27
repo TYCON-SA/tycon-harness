@@ -362,16 +362,16 @@ function escribirCobertura() {
     console.log(`suites-portables: cobertura de ${coberturaCuenta.procesos} proceso(s) de Node, ${coberturaAcumulada.size} archivo(s) del repo${coberturaCuenta.ilegibles ? `, ${coberturaCuenta.ilegibles} medición(es) ilegible(s)` : ''}${coberturaCuenta.sinMedir ? `, ${coberturaCuenta.sinMedir} suite(s) sin medir (no_coverage en suites.json)` : ''} → ${COBERTURA} (leerla llevó ${seg(coberturaCuenta.ms)})`);
   } catch (e) { console.log(`⚠️  suites-portables: no pude escribir la cobertura en ${COBERTURA} (${e.message})`); }
 }
-/**
- * La HOME vacía de UNA suite (sólo los dos enlaces de instalación) y su carpeta temporal propia: una por suite, así no se
- * pisan entre sí. Sin carpeta temporal, `{ problem }`: la suite no corre.
- */
 // en Windows, la limpieza de una prueba espera a que suelten sus archivos (lib/cleanup-retry.js dice cuál y por qué no
 // alcanza a los borrados del arnés). Un corredor copiado solo a un repo de juguete no trae la pieza: corre sin ella
 const LIMPIEZA_JS = path.join(RAIZ, 'scripts', 'tests', 'lib', 'cleanup-retry.js');
 const LIMPIEZA = WIN && [LIMPIEZA_JS, path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')].every((f) => fs.existsSync(f))
   ? require(LIMPIEZA_JS) : null;
 const registroDeLimpieza = (tmp) => `${tmp}.cleanup-retry.jsonl`;
+/**
+ * La HOME vacía de UNA suite (sólo los dos enlaces de instalación) y su carpeta temporal propia: una por suite, así no se
+ * pisan entre sí. Sin carpeta temporal, `{ problem }`: la suite no corre.
+ */
 let nCasa = 0;
 function casaVacia() {
   if (!LAB) return { problem: LAB_FALTA };

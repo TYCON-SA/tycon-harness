@@ -473,10 +473,11 @@ test('@story-10.4 @ac-1 @ac-21 @ac-22 @ac-23 T22 PreCommit_Lint_OnlyStagedScope 
   assert.match(mira.out, /COMMIT RECHAZADO/);
   assert.match(mira.out, /scripts\/lib\/nuevo\.js:2.*no-undef/);
   // los 2 s son en la máquina de quien commitea. En una más lenta, o que corre otras suites a la vez, el tope sale de lo
-  // que tarda ahí lo mínimo: un Node que carga ESLint y mira el mismo archivo, sin pasar por el tramo ni por su guion.
+  // que tarda ahí lo mínimo: un Node que carga ESLint y mira el mismo archivo, sin pasar por el tramo ni por su guion. Nunca
+  // pasa de 6 s: reglas que vuelvan lento a ESLint también agrandan esa medida, y no tienen que esconderse en ella.
   // Cuenta el mejor de tres de cada uno, medidos de a pares: una carga pasajera de la máquina no es el tramo lento
   let ms = mira.ms; let vara = bareEslintMs(d);
-  const tope = () => Math.max(2000, vara * SECTION_OVER_ESLINT);
+  const tope = () => Math.min(6000, Math.max(2000, vara * SECTION_OVER_ESLINT));
   for (let i = 0; i < 2 && ms >= tope(); i++) { ms = Math.min(ms, runSection(t, d).ms); vara = Math.min(vara, bareEslintMs(d)); }
   t.diagnostic(`el tramo ${ms} ms, ESLint solo ${vara} ms, tope ${tope()} ms`);
   assert.ok(ms < tope(), `tardó ${ms} ms (el mejor de tres): el tramo con las herramientas instaladas tiene que tardar menos de ${tope()} ms (ESLint solo: ${vara} ms)`);

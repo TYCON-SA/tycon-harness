@@ -447,9 +447,10 @@ test('@story-10.13 @ac-16 T16 PreCommit_Shell_QuietAndFast — sin .sh calla; co
     return ms;
   };
   // los 3 s son en la máquina de quien commitea. En una más lenta, o que corre otras suites a la vez, el tope sale de lo
-  // que tardan ahí los mismos programas sin el control. Cuenta el mejor de tres de cada uno, medidos de a pares
+  // que tardan ahí los mismos programas sin el control, y nunca pasa de 6 s. Cuenta el mejor de tres de cada uno, medidos
+  // de a pares
   let ms = checkMs(); let vara = bareProgramsMs(d, bin, files);
-  const tope = () => Math.max(3000, vara * CHECK_OVER_PROGRAMS);
+  const tope = () => Math.min(6000, Math.max(3000, vara * CHECK_OVER_PROGRAMS));
   for (let i = 0; i < 2 && ms >= tope(); i++) { ms = Math.min(ms, checkMs()); vara = Math.min(vara, bareProgramsMs(d, bin, files)); }
   t.diagnostic(`el control ${ms} ms, los programas solos ${vara} ms, tope ${tope()} ms`);
   assert.ok(ms < tope(), `tardó ${ms} ms (el mejor de tres): con diez guiones tiene que tardar menos de ${tope()} ms (los programas solos: ${vara} ms)`);

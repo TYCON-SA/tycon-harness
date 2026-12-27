@@ -227,13 +227,14 @@ test('BorradoDelArnes_FallaAlPrimerIntento — también adentro del proceso de u
     assert.strictEqual(await f.pedir(DEL_ARNES, { metodo }), 'EPERM', metodo);
     assert.deepStrictEqual([f.cuenta, f.notas()], [{ intentos: 1, esperas: 0 }, []], metodo);
   }
-  // la prueba llama al arnés, que borra; y el arnés llama a una función de la prueba, que borra
-  for (const [afuera, adentro] of [[DE_UNA_PRUEBA, DEL_ARNES], [DEL_ARNES, DE_UNA_PRUEBA]]) {
+  // la prueba llama al arnés, que borra; el arnés llama a una función de la prueba, que borra; y la prueba llama a código
+  // armado con `new Function`, que no dice de qué archivo es
+  for (const [afuera, adentro] of [[DE_UNA_PRUEBA, DEL_ARNES], [DEL_ARNES, DE_UNA_PRUEBA], [DE_UNA_PRUEBA, 'new Function']]) {
     const f = fsDeMentira(`mezcla ${path.basename(afuera)}`, []);
     const falso = { rmSync: () => { f.cuenta.intentos++; throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); }, promises: {} };
     falso.rmdirSync = falso.unlinkSync = falso.promises.rm = falso.rmSync;
     LIMPIEZA.install(falso, { tmp: BASE, root: RAIZ, log: path.join(BASE, 'mezcla.jsonl'), pause: () => {} });
-    const borra = escritoEn(adentro, '(f, p) => f.rmSync(p)');
+    const borra = adentro === 'new Function' ? new Function('f', 'p', 'return f.rmSync(p)') : escritoEn(adentro, '(f, p) => f.rmSync(p)');
     const code = await new Promise((ok) => { setImmediate(escritoEn(afuera, '(borra, f, p, ok) => { try { borra(f, p); ok(null); } catch (e) { ok(e.code); } }'), borra, falso, path.join(BASE, 'caja'), ok); });
     assert.deepStrictEqual([code, f.cuenta.intentos], ['EPERM', 1], `${path.basename(afuera)} llama a ${path.basename(adentro)}`);
   }
@@ -285,9 +286,10 @@ fs.rmSync = (...a) => {
 };\n`);
   const programa = `import fs, { rmSync } from 'fs'; import vm from 'vm'; import { spawn } from 'child_process';
 const { FOLDER, CALLER } = process.env;
-globalThis.tomado = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: FOLDER, stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: '' } });
+globalThis.tomado = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000); console.log(1)'], { cwd: FOLDER, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, NODE_OPTIONS: '' } });
 const borra = vm.runInThisContext('(rmSync, p, dice) => { let code = null; try { rmSync(p, { recursive: true, force: true }); } catch (e) { code = e.code; } dice(code); }', { filename: CALLER });
-setImmediate(borra, rmSync, FOLDER, (code) => { const queda = fs.existsSync(FOLDER); globalThis.tomado.kill(); console.log(JSON.stringify({ code, queda, intentos: globalThis.intentos })); });`;
+// la carpeta queda tomada cuando el otro proceso ya arrancó, no cuando se lo lanza
+globalThis.tomado.stdout.once('data', () => setImmediate(borra, rmSync, FOLDER, (code) => { const queda = fs.existsSync(FOLDER); globalThis.tomado.kill(); console.log(JSON.stringify({ code, queda, intentos: globalThis.intentos })); }));`;
   const correrla = (nombre, CALLER, RELEASE) => {
     const FOLDER = carpeta(`${nombre}/caja`);
     const log = path.join(BASE, nombre, 'registro.jsonl');

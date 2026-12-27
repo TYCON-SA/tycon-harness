@@ -34,13 +34,16 @@ const PAUSE_MS = 100;
 const pauseSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const pauseAsync = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 
-/** Los archivos de la pila de quien llamó a `below`, del más cercano al más lejano, sin los de Node. */
+/**
+ * Los archivos de la pila de quien llamó a `below`, del más cercano al más lejano, sin los de Node. El código armado con
+ * `eval` o `new Function` no tiene archivo: va como `[eval]`, que no es de una prueba.
+ */
 function callers(below) {
   const { stackTraceLimit, prepareStackTrace } = Error;
   const holder = {};
   try {
     Error.stackTraceLimit = Infinity;
-    Error.prepareStackTrace = (_, sites) => sites.map((s) => s.getFileName());
+    Error.prepareStackTrace = (_, sites) => sites.map((s) => s.getFileName() || (s.isEval() ? '[eval]' : null));
     Error.captureStackTrace(holder, below);
     return holder.stack.filter((f) => f && !f.startsWith('node:')).map((f) => (f.startsWith('file:') ? fileURLToPath(f) : f));
   } finally {

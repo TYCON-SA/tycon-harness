@@ -98,7 +98,7 @@ test('Photo_SeesTheSame · prepara lo que el sync creó o cambió, y no lo que y
 //    muy cargada tardó 56 s, más que el tope entero del freno (50 s), y el commit no salía (2 de 2 intentos). Con un tope
 //    más corto, una exportación que lo pasa por 2 s es la misma cuenta. El tope es de todo el gancho y la prórroga sólo
 //    llega con la exportación empezada: el de la prueba es el doble de lo que el gancho entero tarda acá con una
-//    exportación que no espera, y 5 s como mínimo. Con uno fijo, una máquina lenta lo gasta antes de exportar.
+//    exportación que no espera, entre 5 y 20 s. Con uno fijo, una máquina lenta lo gasta antes de exportar.
 test('Export_SlowerThanTheClock_GetsItsExtension · una exportación lenta termina y su trozo va en el commit', () => {
   const sinEspera = correr('sin-espera', { engram: 'true' });
   assert.equal(sinEspera.status, 0, sinEspera.stderr);
