@@ -887,7 +887,7 @@ function negativaSinVentana(e) {
   const dado = cuenta ? cuadroYaDado(casa, { firma: pendientes[0], sesion, sello: r.cuadro.sello, ahora: e.ahora }) : { antes: 0, recienAnotada: false };
   if (dado.antes >= INTENTOS_DEL_CUADRO) {
     const motivo = dado.recienAnotada ? { motivo: causaDelClick(clickSinLeer, motivoDeLaAprobacion) } : {};
-    return respondo({ decision: 'deny', firmas: pendientes, texto: esperaSinClick(motivoDeLaAprobacion, dado.recienAnotada), ...motivo });
+    return respondo({ decision: 'deny', firmas: pendientes, texto: esperaSinClick(motivoDeLaAprobacion, dado.recienAnotada, dado.hasta), ...motivo });
   }
   const fallas = cuenta ? Math.max(dado.antes, clickSinLeer ? 1 : 0) : 0;
   // en Windows la negativa es la forma de entregar el cuadro: con el cuadro en esta pestaña se dice que no es un error, y
@@ -904,8 +904,12 @@ const NO_ES_UN_ERROR = 'No es un error: así llega el cuadro de esta firma. Sin 
 // cuántas veces se da el mismo cuadro sin un click comprobado antes de dejar la ejecución esperando (lo decidió la
 // coordinadora el 26/12): a la tercera falla no es mala suerte, es la máquina
 const INTENTOS_DEL_CUADRO = 3;
-// cuánto vale la marca de un cuadro ya dado: pasado ese tiempo, el mismo cuadro cuenta como pedido por primera vez
-const CUADRO_DADO_MS = 12 * 60 * 60 * 1000;
+// cuánto vale la marca de un cuadro ya dado: pasado ese tiempo, el mismo cuadro cuenta como pedido por primera vez. Cada
+// pedido cuenta, aunque nadie haya visto el cuadro: una sesión que insiste sola llega a la espera, y por eso la espera es
+// corta: la persona nunca queda más de media hora sin cuadro
+const CUADRO_DADO_MS = 30 * 60 * 1000;
+// cuánto se recuerda que la falla de un cuadro ya quedó en el registro: las medias horas que siguen no la anotan otra vez
+const FALLA_ANOTADA_MS = 12 * 60 * 60 * 1000;
 
 /** El segundo y el tercer intento: el click anterior no se pudo comprobar, y va el mismo cuadro otra vez. */
 function otraVezElCuadro(fallas, conCuadro) {
@@ -923,13 +927,23 @@ function causaDelClick(clickSinLeer, motivo) {
   return /no hay un click (?:del dueño |de la persona )?en el cuadro/.test(String(motivo || '')) ? 'click-sin-anotar' : 'click-que-no-vale';
 }
 
-/** La negativa después del último intento: la ejecución espera. Ni terminal ni coordinadora, y la persona sabe qué hacer. */
-function esperaSinClick(motivo, recienAnotada) {
+/** La hora `ms` como la lee la persona en su reloj: HH:MM, en la hora de la máquina. */
+function horaDeReloj(ms) {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * La negativa después del último intento: la ejecución espera hasta `hasta` (la hora en que vence la marca del cuadro).
+ * Ni terminal ni coordinadora, y la persona sabe qué hacer y a qué hora.
+ */
+function esperaSinClick(motivo, recienAnotada, hasta) {
+  const cuando = Number.isFinite(hasta) ? `desde las ${horaDeReloj(hasta)}` : `en ${Math.round(CUADRO_DADO_MS / 60000)} minutos`;
   return `El cuadro de esta firma ya se dio ${INTENTOS_DEL_CUADRO} veces y ningún click se pudo comprobar en esta máquina (${una(motivo, 300)}). `
     + `No es algo que la persona hizo mal: es una falla del arnés en esta máquina, y ${recienAnotada ? 'quedó' : 'ya está'} anotada en el registro que sube al buzón del equipo, así quien mantiene el arnés la ve hoy. `
-    + 'Esta ejecución queda esperando la firma: no se firma por la terminal ni la da la coordinadora. No vuelvas a pedir el cuadro. '
+    + 'Esta ejecución queda esperando la firma: no se firma por la terminal ni la da la coordinadora. No vuelvas a pedir el cuadro antes de esa hora. '
     + 'Decíselo así a la persona, y que mientras tanto puede seguir con otra historia u otra ejecución, revisar el código o escribir la próxima historia. '
-    + 'Cuando se arregle la falla, o pasadas 12 horas, el mismo comando vuelve a dar el cuadro.';
+    + `El cuadro se puede pedir otra vez ${cuando}: pedí el mismo comando una sola vez, y vuelve a dar el cuadro.`;
 }
 
 /** La marca de cuadros dados de una firma y una sesión (`cuadroYaDado`), o null si la sesión no tiene la forma de siempre. */
@@ -941,7 +955,7 @@ function marcaDeCuadros(casa, firma, sesion) {
 /**
  * El click de este cuadro valió: su sello sale de la marca, así el mismo comando pedido otra vez (un escape repetido, la
  * misma firma en otra vuelta) empieza la cuenta de cero y no llega a la espera con una falla que no hubo. Lo que no se
- * puede leer o escribir queda como está: la marca vence sola a las 12 horas.
+ * puede leer o escribir queda como está: la marca vence sola a la media hora.
  */
 function olvidarCuadro(casa, { firma, sesion, sello }) {
   // sin efectos (owner-window.js `cuadroSinEfectos`) no se toca la marca, igual que en `cuadroYaDado`
@@ -959,11 +973,13 @@ function olvidarCuadro(casa, { firma, sesion, sello }) {
 }
 
 /**
- * Cuántas veces se le dio a la sesión este mismo cuadro (su sello: la firma, la sesión y el código) en las últimas horas,
- * antes de ahora: `{ antes, recienAnotada }`. Cada sello guarda en la marca de su firma y sesión la hora de la primera
+ * Cuántas veces se le dio a la sesión este mismo cuadro (su sello: la firma, la sesión y el código) en la última media
+ * hora, antes de ahora: `{ antes, recienAnotada, hasta }`; `hasta`, desde la segunda vez, es la hora en que la cuenta
+ * vence y el cuadro se puede pedir otra vez. Cada sello guarda en la marca de su firma y sesión la hora de la primera
  * vez y las veces, así que pedir otro en el medio no lo borra. Cada llamada suma una. `recienAnotada` es true una sola
- * vez por sello: en la llamada que llega a INTENTOS_DEL_CUADRO, que es la que anota la falla. Una marca que no se puede
- * leer ni escribir cuenta como la primera vez: se da el cuadro, nunca la terminal.
+ * vez por sello en FALLA_ANOTADA_MS, aunque la cuenta venza varias veces: en la llamada que llega a INTENTOS_DEL_CUADRO,
+ * que es la que anota la falla. Una marca que no se puede leer ni escribir cuenta como la primera vez: se da el cuadro,
+ * nunca la terminal.
  */
 function cuadroYaDado(casa, { firma, sesion, sello, ahora }) {
   const primera = { antes: 0, recienAnotada: false };
@@ -991,16 +1007,23 @@ function cuadroYaDado(casa, { firma, sesion, sello, ahora }) {
     try { antes = JSON.parse(texto); } catch (_) { /* dañada: se trata abajo */ }
     // una marca dañada se anota limpia
     if (!antes || typeof antes !== 'object' || Array.isArray(antes)) { anotar({}, nuevo()); return primera; }
-    // los sellos vencidos o ilegibles se van: la marca no crece
-    const quedan = Object.fromEntries(Object.entries(antes).filter(([clave, v]) => clave !== sello && vigente(v)));
-    // una hora de este cuadro que no se lee, vencida o en el futuro: la primera vez otra vez
-    if (!vigente(antes[sello])) { anotar(quedan, nuevo()); return primera; }
+    // la hora en que la falla de este sello quedó en el registro, mientras se recuerde: las medias horas que siguen no la
+    // anotan otra vez
+    const fallaQueSigue = (v) => { const x = leer(v); const edad = x && x.falla ? ahora - Date.parse(x.falla) : NaN; return edad >= 0 && edad < FALLA_ANOTADA_MS ? x.falla : null; };
+    // los sellos vencidos o ilegibles se van, salvo los que recuerdan su falla: la marca no crece
+    const quedan = Object.fromEntries(Object.entries(antes).filter(([clave, v]) => clave !== sello && (vigente(v) || fallaQueSigue(v))));
+    // una hora de este cuadro que no se lee, vencida o en el futuro: la primera vez otra vez, con la falla que recuerda
+    if (!vigente(antes[sello])) {
+      const recordada = fallaQueSigue(antes[sello]);
+      anotar(quedan, recordada ? { desde: nuevo(), veces: 1, falla: recordada } : nuevo());
+      return primera;
+    }
     const este = leer(antes[sello]);
     const veces = Number.isInteger(este.veces) && este.veces > 0 ? este.veces : 1;
     const recienAnotada = veces >= INTENTOS_DEL_CUADRO && !este.falla;
     const falla = este.falla || (recienAnotada ? new Date(ahora).toISOString() : null);
     anotar(quedan, { desde: este.desde, veces: veces + 1, ...(falla ? { falla } : {}) });
-    return { antes: veces, recienAnotada };
+    return { antes: veces, recienAnotada, hasta: Date.parse(este.desde) + CUADRO_DADO_MS };
   } catch (_) { return primera; }
 }
 

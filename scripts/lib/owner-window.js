@@ -1876,7 +1876,10 @@ function anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, pal
   if (!guion || !palabras || destino !== sesion || pendientes.length !== 1 || pendientes[0] === DESIGNACION || vaATerminal(pendientes) || !cuadro || cuadro.error) return false;
   if (deFondo && (firmaDe(pendientes[0]) || {}).soloClick) return false;
   try {
-    return require('./signature-list.js').alNegar({ casa, firma: pendientes[0], titulo: tituloDeLaFirma(pendientes[0], palabras, sesion), sesion, destino, comando, palabras, cwd, ahora, deFondo, ...lista });
+    // acá sólo llega un comando de la consola Bash: la de PowerShell y las herramientas que no son consola se niegan antes
+    // (owner-window-rules.js `powerShellSinComando`, `herramientaQueNoEsConsola`). El renglón pedido antes desde
+    // PowerShell pierde su marca, y owner-next da el cuadro
+    return require('./signature-list.js').alNegar({ casa, firma: pendientes[0], titulo: tituloDeLaFirma(pendientes[0], palabras, sesion), sesion, destino, comando, palabras, cwd, ahora, deFondo, ...lista, consola: 'bash' });
   } catch (_) { return false; }
 }
 

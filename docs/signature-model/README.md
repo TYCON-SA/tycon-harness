@@ -130,11 +130,16 @@ repos del arnés, la delegación abre también el riesgo alto (decisión 98), y 
 con la misma medida (adhoc-list.js `delegadoEnElArnes`), sin mirar el modo suspendido. En el modelo, `risky` queda como
 lo que cambió después de abrir: el riesgo que al escribir no se pudo medir, o el repo que ya no se reconoce.
 
-Hay dos arreglos posibles, que se prenden por separado. `FixAsk`: owner-next pregunta lo mismo que el freno de escribir
-antes de decir «firmala vos». `FixAfter`: lo que el guion le negó a la coordinadora pasa al dueño en la vuelta
-siguiente.
+En Windows, la sesión puede pedirlo desde la consola PowerShell, que no firma (`fromPs`). El renglón queda marcado y
+owner-next no da el cuadro: le pide a la sesión que lo repita por la consola Bash, donde el click se comprueba. En Windows
+el freno no delega.
 
-| Propiedad | hoy | con los dos arreglos |
+Hay tres arreglos, que se prenden por separado. `FixAsk`: owner-next pregunta lo mismo que el freno de escribir
+antes de decir «firmala vos». `FixAfter`: lo que el guion le negó a la coordinadora pasa al dueño en la vuelta
+siguiente. `FixConsole`: el pedido repetido por la consola Bash le saca al renglón la marca de PowerShell
+(signature-list.js `anotarFirma`, con la consola que le pasa el freno).
+
+| Propiedad | hoy | con los arreglos |
 |---|---|---|
 | `NoRowVanishes`: ningún renglón desaparece sin decisión | se cumple | — |
 | `OverCapNeedsHalves`: pasar el tope por delegación, sólo con las dos mitades | se cumple | — |
@@ -148,6 +153,9 @@ siguiente.
 - **El freno de escribir no deja usar el carril.** Pasos: la lista nombra una ruta de riesgo alto cuyo riesgo no se
   puede medir al escribir → owner-next lo da a la coordinadora → ella lo firma y se declara → la sesión escribe y el freno la
   frena → la sesión pide el carril otra vez → owner-next se lo vuelve a dar a ella.
+- **La marca de PowerShell no se va** (`-consola`, con los otros dos arreglos prendidos). Pasos: la sesión lo pide
+  desde PowerShell → el renglón queda marcado → owner-next le pide repetirlo por Bash → la sesión lo repite → el renglón
+  sigue marcado → owner-next le pide lo mismo otra vez. Nunca sale como cuadro.
 - Cada arreglo solo no alcanza; con las constantes de `-arreglo` y uno solo en `TRUE`, TLC encuentra la vuelta. `FixAsk`
   solo, porque el aviso que no sale se sabe recién al correr. `FixAfter` solo, porque el guion aceptó el carril que
   después no se puede usar.

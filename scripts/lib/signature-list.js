@@ -441,6 +441,17 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
     if (abierto && ((consola === 'powershell' && abierto.consola !== 'powershell') || (windows === 'solo-terminal' && abierto.windows !== 'solo-terminal'))) {
       escribir(casa, lista.map((f) => (f === abierto ? { ...f, ...(consola === 'powershell' ? { consola } : {}), ...(windows === 'solo-terminal' ? { windows } : {}) } : f)));
     }
+    // repetido por la consola Bash, donde el cuadro firma, pierde la marca de PowerShell: owner-next le pedía a la sesión
+    // repetirlo por Bash, y con la marca puesta se lo volvía a pedir sin fin. La de sólo la terminal sale de la firma, no
+    // de la consola: se queda
+    if (abierto && consola === 'bash' && abierto.consola === 'powershell') {
+      escribir(casa, leer(casa).map((f) => {
+        if (!(f && f.id === abierto.id)) return f;
+        const sinMarca = { ...f };
+        delete sinMarca.consola;
+        return sinMarca;
+      }));
+    }
     // el mismo pedido escrito de otra forma (la carpeta con otras barras, un enlace): la fila toma el comando de ahora, el
     // que la sesión va a repetir, así el cuadro de owner-next es el suyo y el click le sirve. El desviado a la
     // coordinadora conserva el suyo: lo corre ella
@@ -455,6 +466,7 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
     if (abierto) return { ok: true, id: abierto.id, nuevo: false, reemplaza: [] };
     const id = `firma-${crypto.randomBytes(4).toString('hex')}`;
     // en Windows, la consola con que se pidió (D2 de la 8.319): owner-next no adivina la de la sesión destino
+    // (la consola Bash no se anota: es la que firma)
     const marca = { ...(consola === 'powershell' ? { consola } : {}), ...(windows === 'solo-terminal' ? { windows } : {}) };
     const fila = { tipo: 'firma', id, key, firma, sesion, destino, comando, cwd: cwd || null, title: una(titulo), at: ahora, ...(delegable ? { delegable } : {}), ...marca };
     // los renglones abiertos del mismo pedido que éste deja sin firmar (`criterioDeCierre`): quedan anotados en la fila
