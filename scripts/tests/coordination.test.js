@@ -1980,10 +1980,11 @@ test('T12 Stop_SigueVivaOParo @T-2326: la que sigue viva tras la orden lo dice c
   assert.strictEqual(r.ok, false, r.message);
   assert.strictEqual(r.message, `«vieja» no paró: su proceso ${process.pid} sigue vivo a los 300 ms de pedirle que pare a ${launcher.where} (versión 2.0.74), que salió sin error. No la doy por parada.`);
   assert.deepStrictEqual(closed(t), ['stop job-vieja'], 'una sola orden: no mata ni reintenta');
-  // la que no dice su versión: lo dice igual
+  // la que no dice su versión: lo dice igual. Sin `where` (el claude de npm en Windows: node y su guion), nombra el guion
   const u = closeLab();
   bg(u, 'muda', u.repo);
-  assert.match(stopIt(u, 'muda', { launcher: oldClaude(u, null), pidAlive: undefined, stopWaitMs: 0 }).message, /\(no supe su versión: no sé\), que salió sin error/);
+  const muda = { ...oldClaude(u, null), where: undefined };
+  assert.ok(stopIt(u, 'muda', { launcher: muda, pidAlive: undefined, stopWaitMs: 0 }).message.endsWith(`pedirle que pare a ${muda.prefix[0]} (no supe su versión: no sé), que salió sin error. No la doy por parada.`));
   // la que paró de verdad dentro de la espera: «paré», igual que antes, sin preguntar la versión
   const w = closeLab();
   bg(w, 'lenta', w.repo);

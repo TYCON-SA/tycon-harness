@@ -6015,7 +6015,8 @@ function jobVerbs(opts, id, what) {
       const [alive, waitMs, t0] = [opts.pidAlive || pidAlive, opts.stopWaitMs == null ? STOP_WAIT_MS : opts.stopWaitMs, performance.now()];
       while (alive(pid) && performance.now() - t0 < waitMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
       if (!alive(pid)) return null;
-      const where = launcher.where || (path.isAbsolute(launcher.bin) ? launcher.bin : String(process.env.PATH || '').split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.join(d, launcher.bin)).find((f) => fs.existsSync(f)) || launcher.bin);
+      // el Claude Code que se lanzó: el elegido, el guion que corre node (el de npm en Windows), o el primero del PATH
+      const where = launcher.where || (launcher.prefix || [])[0] || (path.isAbsolute(launcher.bin) ? launcher.bin : String(process.env.PATH || '').split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.join(d, launcher.bin)).find((f) => fs.existsSync(f)) || launcher.bin);
       const v = launcherStarts(launcher);
       return `su proceso ${pid} sigue vivo a los ${waitMs >= 1000 ? `${Math.round(waitMs / 1000)} s` : `${waitMs} ms`} de pedirle que pare a ${where} (${v.ok ? `versión ${v.version}` : `no supe su versión: ${v.why}`}), que salió sin error`;
     },
