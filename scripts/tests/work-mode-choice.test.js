@@ -785,6 +785,7 @@ test('T26 WorkModeChoice_AtEntry_ModoYaElegido_NoPregunta', () => {
   const sigueMejora = (r, que) => {
     assert.equal(r.ok, true, `${que}: ${r.motivo}`);
     assert.equal(r.registro.nombre, 'Mejora', que);
+    assert.equal(r.aviso, undefined, `${que}: nada que avisar`);
     assert.ok(fs.existsSync(r.archivo), `${que}: dice el archivo del registro`);
     assert.equal(archivos(dir).length, 1, `${que}: sin otro registro`);
   };
@@ -1021,14 +1022,39 @@ test('T32 WorkModeChoice_AtEntry_EleccionNuevaQueFalla_ConModoVigente', () => {
   assert.equal(fs.existsSync(pendiente), false, 'la elección vieja se borra');
   // hay uno más nuevo que esta máquina no puede comprobar: no sigue el viejo sin preguntar
   const e = conModo('Mejora', hace(20));
-  const otra = tmp('wmc-casa-');
-  const cop = repo();
-  const { archivo } = elegir({ casa: otra, dir: cop, tree, respuesta: 'Funcionalidad nueva', ahora: hace(10) });
-  fs.copyFileSync(archivo, path.join(e.dir, '.tycon', 'work-mode-choices', path.basename(archivo)));
+  const traer = (dir, o = {}) => {
+    const { archivo } = elegir({ casa: tmp('wmc-casa-'), dir: repo(), tree, respuesta: 'Funcionalidad nueva', ahora: hace(10), ...o });
+    fs.mkdirSync(path.join(dir, '.tycon', 'work-mode-choices'), { recursive: true });
+    fs.copyFileSync(archivo, path.join(dir, '.tycon', 'work-mode-choices', path.basename(archivo)));
+  };
+  const seFue = (cual) => OA.set({ estado: stateDir(cual), quien: 'coord', frase: 'me voy', ahora: hace(2) });
+  traer(e.dir, { tanda: 'b' });
+  traer(e.dir, { ahora: hace(25) });
+  assert.equal(e.entrar().registro.nombre, 'Mejora', 'ni el de otra tanda ni uno más viejo hacen preguntar');
+  traer(e.dir);
   const re = e.entrar();
   assert.match(re.motivo, /otra máquina/);
+  seFue(e.casa);
+  const reSola = e.entrar();
+  assert.equal(reSola.registro.nombre, 'Mejora');
+  assert.match(reSola.aviso, /otra máquina/);
+  OA.clear({ estado: stateDir(e.casa) });
   clickear(e.casa, 'ses-1', re.cuadro.pregunta, 'Funcionalidad nueva', { ahora: hace(1) });
-  for (const vez of ['primera', 'segunda']) assert.equal(e.entrar().registro.nombre, 'Funcionalidad nueva', vez);
+  for (const vez of ['primera', 'segunda']) {
+    const r = e.entrar();
+    assert.equal(r.registro.nombre, 'Funcionalidad nueva', vez);
+    assert.equal(r.aviso, undefined, vez);
+  }
+  // si es el único que hay y no está la persona, el predeterminado no se pone callado
+  const f = { casa: tmp('wmc-casa-'), dir: repo() };
+  traer(f.dir);
+  seFue(f.casa);
+  assert.match(WMC.atEntry(base({ casa: f.casa, repo: f.dir, tree, sesion: 'ses-1' })).aviso, /otra máquina/);
+  // el predeterminado que puso un proceso no le gana a lo que la persona contestó antes en el cuadro de la coordinadora
+  const g = { casa: tmp('wmc-casa-'), dir: repo() };
+  assert.equal(WMC.atEntry(base({ casa: g.casa, repo: g.dir, tree, sesion: null, ahora: hace(3.5) })).registro.como, 'sin-persona');
+  abrir(g, 'Funcionalidad nueva');
+  assert.equal(WMC.atEntry(base({ casa: g.casa, repo: g.dir, tree, sesion: 'ses-1' })).registro.nombre, 'Funcionalidad nueva');
 });
 
 test('T28 WorkModeChoice_PrimerCodigo_LoQueEscribeElArranque', () => {

@@ -723,6 +723,8 @@ function computeStart(args) {
     modoVigente = RMODE.modeOf({ repo, tanda: nombreTanda });
     const pausa = RMODE.modoAlArrancar({ eleccion: elegida ? elegida.r : null, vigente: modoVigente });
     if (pausa) pauses.push({ id: pausa.id, detail: pausa.detail, ...(pausa.cuadro ? { cuadro: pausa.cuadro } : {}) });
+    // va ya, y no al final: si el arranque frena más abajo, la línea sale igual. Con el cuadro, lo dice la pausa
+    if (modo && !(pausa && pausa.cuadro)) actions.push(modo);
   }
 
   if (pauses.length) {
@@ -856,9 +858,6 @@ function computeStart(args) {
   } else {
     actions.push('PIPE-C6: modo autónomo OFF (--no-autonomous o TYCON_PIPELINE_NO_AUTONOMOUS=1) → HITL puro');
   }
-
-  // El modo de trabajo de esta corrida, elegido antes del marcador
-  if (modo) actions.push(modo);
 
   // PIPE-C7 (discoverability): si el repo tiene specs Playwright pero NO declaró su
   // gate E2E en .tycon/advisors.yaml → avisar FUERTE acá (si no, el pipeline saltearía los E2E

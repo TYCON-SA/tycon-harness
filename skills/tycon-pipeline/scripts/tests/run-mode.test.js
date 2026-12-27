@@ -369,7 +369,9 @@ test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
   assert.equal(p.detail.match(/volvé a entrar/g).length, 1, p.detail);
   // con un modo sin historia no arranca, y la vez siguiente vuelve a ofrecer el cuadro en vez de quedar sin salida
   clickear(E.casa, 's-t34', p.cuadro.questions[0].question, 'Cambio chico', Date.now());
-  assert.deepEqual(JSON.parse(start('s-t34').stdout).pauses.map((x) => x.id), ['modo-sin-historia']);
+  const chico = JSON.parse(start('s-t34').stdout);
+  assert.deepEqual(chico.pauses.map((x) => x.id), ['modo-sin-historia']);
+  assert.ok(chico.acciones.some((a) => /^MODO: registrado «Cambio chico»/.test(a)), 'la línea del modo sale aunque el arranque frene después');
   assert.ok(JSON.parse(start('s-t34').stdout).pauses.find((x) => x.id === 'modo-sin-elegir').cuadro.questions);
   // con el click arranca, y volver a correr `start` no vuelve a preguntar
   clickear(E.casa, 's-t34', p.cuadro.questions[0].question, 'Funcionalidad nueva', Date.now());

@@ -66,7 +66,7 @@ const NO_ES_CODIGO = [/^\.tycon\/work-mode-choices\//, /^specs\//, /^\.advisors\
 const APAGADO = 'los modos de trabajo todavía están apagados: no se pide ni se registra el modo';
 const SIN_ELEGIR = 'el modo no quedó elegido: el cuadro no tiene una respuesta de la persona (no se toma el predeterminado por eso)';
 const NO_TAREA = 'esa tarea no tiene modo elegido: falta el click del dev en el cuadro de la coordinadora, o venció';
-const DE_OTRA_MAQUINA = 'la rama tiene un modo elegido después en otra máquina, y ésta no lo puede comprobar';
+const DE_OTRA_MAQUINA = 'la rama tiene un modo elegido en otra máquina, y ésta no lo puede comprobar';
 const BAJAR = 'bajar de modo sólo vale antes de programar: el cambio ya tiene código';
 const POCOS = (n) => `hay menos de dos modos activos (${n}): no hay nada que elegir, así que no se arma el cuadro ni se registra el modo`;
 
@@ -364,7 +364,7 @@ function record(o = {}) {
   const vig = escrito && withFullCopy(escrito);
   // un click anterior al modo vigente no es una elección nueva, salvo que ése sea el predeterminado que se puso sin la persona
   const anterior = (x) => Boolean(vig) && vig.como !== 'sin-persona' && Date.parse(x.ts) < Date.parse(vig.en);
-  const ajeno = vig && o.sigueVigente === true && deLaRama.rechazados.map((x) => leerJson(x.archivo)).some((x) => deEste(x) && Date.parse(x.en) > Date.parse(vig.en));
+  const ajeno = o.sigueVigente === true && deLaRama.rechazados.map((x) => leerJson(x.archivo)).some((x) => deEste(x) && !(vig && Date.parse(x.en) <= Date.parse(vig.en)));
   const causa = o.presencia && typeof o.presencia === 'object' && 'causa' in o.presencia ? o.presencia.causa : sinPersonaDe({ casa, sesion, ahora });
   // un modo sin historia no sirve para arrancar una historia: con la persona presente se vuelve a preguntar
   const sigue = o.sigueVigente === true && vig && (causa || o.historia == null || vig.copia.story !== 'none');
