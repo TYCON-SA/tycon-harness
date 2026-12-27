@@ -19,21 +19,25 @@
 # limit exceeded», y una base que bajaba de un solo registro dejaba en rojo el trabajo entero (y sacaba de la cola
 # pedidos ajenos). Una imagen oficial (public.ecr.aws/docker/library/…) se prueba en el orden de abajo: su copia de
 # public.ecr.aws, el espejo de Google y Docker Hub, siempre con la misma huella. La huella es el contenido: docker no
-# acepta otra cosa al bajar por huella, y esta pieza la comprueba otra vez en lo que quedó. Una imagen de otro
-# registro (mcr.microsoft.com, ghcr.io, o de public.ecr.aws fuera de docker/library) no tiene un respaldo conocido con
-# la misma huella: baja de su registro, con los mismos tres intentos.
+# acepta otra cosa al bajar por huella, y esta pieza la comprueba otra vez en lo que quedó. El escáner de la imagen del
+# sitio (public.ecr.aws/aquasecurity/trivy) tiene su propia lista, abajo: ghcr.io y Docker Hub. Cualquier otra imagen
+# (mcr.microsoft.com, ghcr.io, o el resto de public.ecr.aws) no tiene un respaldo conocido con la misma huella: baja de
+# su registro, con los mismos tres intentos.
 #
 # Salida: 0 la imagen (o cada base) está en la máquina · 1 ninguna fuente la dio (cada falla, en la salida de errores)
 # · 2 uso. Lo que dice docker va a la salida de errores; en la salida queda sólo la referencia.
 #
-# Su control: scripts/tests/ci-downloads.test.js (que la principal sea un registro sin corte y los respaldos sólo el
-# espejo de Google y Docker Hub, y lo que hace frente a un docker de juguete). La usan el ci.yml (bash 3.2),
+# Su control: scripts/tests/ci-downloads.test.js (que cada principal sea un registro sin corte y cada respaldo de un
+# registro conocido, y lo que hace frente a un docker de juguete). La usan el ci.yml (bash 3.2),
 # clean-machine.test.sh, site-image.test.js y site-image.yml.
 set -u
 
 # las fuentes de una imagen oficial, en orden: la principal (un registro sin corte anónimo) y sus respaldos
 PRINCIPAL=public.ecr.aws/docker/library
 RESPALDOS="mirror.gcr.io/library docker.io/library"
+# las del escáner de la imagen del sitio: su dueño publica cada versión con la misma huella en estos registros
+TRIVY=public.ecr.aws/aquasecurity/trivy
+TRIVY_BACKUPS="ghcr.io/aquasecurity/trivy docker.io/aquasec/trivy"
 HUELLA_RE='@sha256:[0-9a-f]{64}$'
 # un FROM con su registro escrito y su huella: el prefijo (FROM y --platform), la imagen y lo que sigue (AS <etapa>)
 FROM_RE='^(FROM[[:space:]]+(--platform=[^[:space:]]+[[:space:]]+)?)([a-z0-9.-]+\.[a-z0-9-]+/[^[:space:]]+@sha256:[0-9a-f]{64})([[:space:]].*)?$'
@@ -56,14 +60,17 @@ bajar() {
   docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${imagen}" | grep -q "@${huella}\$" || { avisar "lo que bajó de ${imagen%%/*} no tiene la huella ${huella}"; return 1; }
 }
 
-# fuentes <imagen> — las referencias con las que se pide, en orden, un renglón cada una: una imagen oficial, en la
-# principal y en cada respaldo; otra, sólo en su registro
+# fuentes <imagen> — las referencias con las que se pide, en orden, un renglón cada una: una imagen oficial o el escáner,
+# en la principal y en cada respaldo; otra, sólo en su registro
 fuentes() {
   local imagen="$1" fuente
   case "${imagen}" in
     "${PRINCIPAL}"/*)
       # shellcheck disable=SC2086 # RESPALDOS es una lista separada por espacios
       for fuente in "${PRINCIPAL}" ${RESPALDOS}; do echo "${fuente}/${imagen#"${PRINCIPAL}"/}"; done ;;
+    "${TRIVY}"[:@]*)
+      # shellcheck disable=SC2086 # TRIVY_BACKUPS es una lista separada por espacios
+      for fuente in "${TRIVY}" ${TRIVY_BACKUPS}; do echo "${fuente}${imagen#"${TRIVY}"}"; done ;;
     *) echo "${imagen}" ;;
   esac
 }
