@@ -787,7 +787,7 @@ del tiempo de verificación de una historia.
     `runtime_not_verifiable:` (`reason:` + `covered_by:`), se le muestra al dev cada criterio en el
     chat con el resumen llano ("probado corriendo: N de T; solo tests de código: M; sin evidencia: K")
     y, sin preguntarle antes, se corre la firma: «Sí» lo exime, «No» lo deja abierto. **El agente nunca firma por su
-    cuenta.** Tres caminos:
+    cuenta.** Dos caminos:
     1. **La ventana de permiso** (el principal). Corré
        `node <skill>/scripts/marker.js runtime-waiver <abs spec.md> --acs <n,m> --approved-by "<el dev>"`, sin
        `--quote`: la herramienta le abre al dev la ventana de permiso con el comando, y lo aprueba ahí. Lo que escriba
@@ -798,8 +798,8 @@ del tiempo de verificación de una historia.
        la persona, repetí el comando. Cada aprobación sirve para un solo pedido. **Sólo en Windows**, antes del comando:
        `node ~/.claude/tycon-harness/scripts/lib/owner-decisions.js show runtime-waiver -- runtime-waiver <abs spec.md> --acs <n,m> --approved-by "<el dev>"`. Si
        imprime un cuadro, mostralo tal cual y, con el click, corré una sola vez el comando que dice; si no, el de siempre.
-    3. **Desde su terminal**, si el dev prefiere: `node <skill>/scripts/marker.js runtime-waiver <abs spec.md> --terminal`
-       (pide confirmación criterio por criterio; en Windows abre una ventana para firmar).
+       No le ofrezcas la terminal: una vez ofrecida, se sigue usando aunque el click ande. Si en Windows el click no se pudo
+       comprobar, el mismo cuadro sale otra vez; al tercero, la ejecución espera (ver `guides/owner-signatures.md`).
 
     Después, re-correr el `run-check acmatrix` (ahora verde).
   - 🔴 **NO se escribe `runtime_verification_ack` en el frontmatter**: el ack escribible por
@@ -844,14 +844,13 @@ en el frontmatter `runtime_not_verifiable:` con `reason:`+`covered_by:` → impo
 corriendo la app → lo decide el usuario). El agente presenta CADA `NOT-VERIFIABLE` en la
 conversación (razón + test que lo cubre) y el usuario decide AC por AC: lo aprueba en la ventana de permiso
 (`runtime-waiver <historia> --acs N --approved-by "<quién>"`, sin `--quote`); donde la ventana no llega, con un click o
-un «aprobado» escrito; o desde su terminal (`--terminal`). Donde hay ventana, lo que escriba en el chat no firma. Ver
+un «aprobado» escrito. Donde hay ventana, lo que escriba en el chat no firma. Ver
 SKILL.md F.ii.
 
 **Un crítico de este paso también lo decide una persona**. Si el revisor de la prueba en vivo marca un
 CRITICAL que el dev decide no arreglar, el agente nunca se exime solo: corre
 `marker.js waive-critical --rule <regla> --file <archivo> --reason "<por qué>" --approved-by "<el dev>"` y el dev lo
-aprueba en la ventana de permiso; donde la ventana no llega, con un click o un «aprobado» escrito (o lo corre desde su
-terminal con `--terminal`). La cita o el reenvío ya no eximen.
+aprueba en la ventana de permiso; donde la ventana no llega, con un click o un «aprobado» escrito. La cita o el reenvío ya no eximen.
 Recién ahí el hallazgo se anota `waived`.
 
 #### Una función sin pantalla ni servidor
@@ -907,7 +906,6 @@ mano. Se pide así, nunca se pone por la persona:
 2. Corré `node <skill>/scripts/marker.js mark-tested --acs 1,2 --approved-by "<quién>"`, sin `--quote`: la persona lo
    aprueba en la ventana de permiso, que le muestra los criterios. Donde hay ventana, lo que escriba en el chat no marca.
 3. Donde la ventana no llega, el comando se niega y dice cómo pedir el click o el «aprobado»; con eso, se repite.
-4. O la persona lo firma en su terminal: `marker.js mark-tested --acs 1,2 --terminal`.
 Un reenvío de la sesión coordinadora no marca: la marca es de quien probó. Las marcas quedan en
 `<carpeta de la corrida>/manual-checks.jsonl`, cada una con su par en el registro del arnés.
 

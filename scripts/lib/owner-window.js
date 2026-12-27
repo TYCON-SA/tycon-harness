@@ -182,8 +182,7 @@ const FIXED_MODULES = "$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPrefer
  */
 function leerArbolWindows({ spawnSync = require('child_process').spawnSync, consulta = CONSULTA_WINDOWS, etapa = 'leyendo la lista de procesos de Windows (con PowerShell)', timeout = 15000 } = {}) {
   require('./owner-approvals.js').anotarEtapa(etapa);
-  const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
+  const env = entornoDePowerShell();
   let r;
   try {
     r = spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta],
@@ -195,6 +194,69 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync, cons
   const fuera = (Array.isArray(lista) ? lista : [lista]).filter((p) => p && Number.isInteger(p.pid) && Number.isInteger(p.ppid))
     .map((p) => ({ pid: p.pid, ppid: p.ppid, inicio: String(p.inicio || ''), comando: String(p.comando || ''), ...(p.ejecutable ? { ejecutable: String(p.ejecutable) } : {}) }));
   return fuera.length ? conPadresValidos(fuera) : null;
+}
+
+// El ambiente de PowerShell, sin `PSModulePath` (un PowerShell 7 lo deja apuntando a sus módulos) ni las variables con
+// las que .NET carga otro código en el proceso
+function entornoDePowerShell(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)));
+}
+
+const TOPE_DESPERTAR_MS = 30000;
+// La marca con la hora del último PowerShell preparado, en la carpeta de la ventana, y cuánto la respeta el siguiente
+const MARCA_DESPERTAR = 'powershell-despertado';
+const ENTRE_DESPERTARES_MS = 30000;
+
+/**
+ * En Windows, la primera lectura de procesos de la máquina paga arrancar PowerShell en frío. Con la máquina cargada,
+ * tarda 13,7 s: 9,3 s arrancar PowerShell, 2,4 s cargar sus módulos y 1,9 s la consulta. El click se lee con un tope de
+ * 15 s, y una lectura que vence no deja contar el click.
+ * Por eso, cuando se muestra un cuadro que espera un click, quien lo muestra lanza aparte un PowerShell con los mismos
+ * módulos y la consulta de un solo proceso, y no lo espera. Mientras la persona lee el cuadro, PowerShell arranca.
+ * Medido en la noche de Windows, tres máquinas por caso, sin preparar contra preparado: con el click a los 3 s, 8,0 ·
+ * 12,8 · 19,2 s contra 3,7 · 10,5 · 12,9 s; a los 8 s, 8,2 · 16,1 · 17,2 contra 2,1 · 6,5 · 8,6. Si el click llega
+ * mientras la preparación todavía arranca, los dos PowerShell se reparten la máquina: con mucha carga todavía puede
+ * tardar más que el tope.
+ * No prepara otro si hay uno de hace menos de 30 s (la marca con su hora): tres seguidos no mejoraban el click
+ * (6,5 · 6,6 · 17,2 contra 3,8 · 12,5 · 19,7), y uno reciente sigue tibio o todavía arrancando. Si la marca no se puede
+ * leer o escribir, prepara igual.
+ * Sólo en una sesión de Claude Code (`CLAUDECODE=1`, la marca que deja en sus ganchos y en sus comandos). Las casas de
+ * prueba y la CI de Windows la sacan del ambiente (lab-home.js, windows-pr.js): así una prueba no lanza uno por cuadro.
+ * En Codex no se lanza, y no hace falta: ahí la firma va por la terminal, sin un click que leer.
+ * Devuelve qué hizo: 'lanzado', 'reciente', 'sin-windows', 'sin-sesion' o 'no-se-pudo'. Si no se pudo lanzar, el click
+ * se lee igual, sin preparación: no hay nada que avisar.
+ */
+function despertarPowerShell({ env = process.env, plataforma = process.platform, spawn = require('child_process').spawn, tope = TOPE_DESPERTAR_MS, casa, ahora = Date.now() } = {}) {
+  if (plataforma !== 'win32') return 'sin-windows';
+  if (!env || env.CLAUDECODE !== '1') return 'sin-sesion';
+  // una consulta sin efectos (`cuadroSinEfectos`) no lanza procesos
+  sinEscribir('despertar PowerShell');
+  const marca = (() => {
+    try { return path.join(carpeta(casa === undefined ? casaDeLaCuenta() : casa), MARCA_DESPERTAR); } catch (_) { return null; }
+  })();
+  const antes = (() => {
+    try { return marca ? Number(fs.readFileSync(marca, 'utf8')) : NaN; } catch (_) { return NaN; }
+  })();
+  if (Number.isFinite(antes) && ahora >= antes && ahora - antes < ENTRE_DESPERTARES_MS) return 'reciente';
+  // el proceso aparte: corre el programa con sus argumentos, que recibe en un JSON, y lo espera hasta el tope; al vencer,
+  // corta sólo a ese hijo. Después termina solo
+  const despertador = "const [p, a, t] = JSON.parse(process.argv[1]); require('child_process').spawnSync(p, a, { stdio: 'ignore', windowsHide: true, timeout: t });";
+  const consulta = 'Get-CimInstance Win32_Process -Filter "ProcessId=$PID" | Out-Null';
+  const pedido = [`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta], tope];
+  try {
+    const hijo = spawn(process.execPath, ['-e', despertador, JSON.stringify(pedido)], { detached: true, stdio: 'ignore', windowsHide: true, env: entornoDePowerShell(env) });
+    // un error al lanzarlo llega después, como evento: sin quien lo escuche, tiraría abajo al freno que mostró el cuadro
+    hijo.on('error', () => {});
+    hijo.unref();
+  } catch (_) { return 'no-se-pudo'; }
+  // sin la marca, el próximo cuadro prepara otro: nada se traba
+  try { fs.mkdirSync(path.dirname(marca), { recursive: true }); fs.writeFileSync(marca, String(ahora)); } catch (_) { /* sin marca */ }
+  return 'lanzado';
+}
+
+/** La respuesta del freno espera un click si pregunta o niega con una firma pendiente: ahí se despierta PowerShell. */
+function despertarSiPideClick(r, opciones) {
+  return r && ['ask', 'deny'].includes(r.decision) && (r.firmas || []).length ? despertarPowerShell(opciones) : 'sin-click';
 }
 
 // Lo cercano a un proceso, por consultas chicas en lugar de la lista entera: su cadena de padres, de a uno
@@ -1793,13 +1855,20 @@ function negarSinCuadroDeControl(motivo, ids) {
  * PowerShell de Windows), con su comando. Sin él, no da el comando de la terminal: la sesión se lo pasaba al dueño como
  * salida, cuando lo que falta es corregir la forma o que la firma salga por su cuadro (T-453).
  */
-function negarCon(motivo, ids, sesion, { terminal = false } = {}) {
+function negarCon(motivo, ids, sesion, { terminal = false, causa } = {}) {
+  // el código de la causa (owner-window-rules.js `niego`): el freno lo anota en el registro que sube al buzón
+  const conCausa = causa ? { motivo: causa } : {};
+  // donde el click no se puede comprobar, el texto ya dice lo que lo evita: la terminal va después, como último recurso
+  if (terminal && causa && !vaATerminal(ids)) {
+    const t = terminalDe(ids, sesion);
+    return { decision: 'deny', firmas: ids, texto: `${motivo}. Sólo si eso no se puede, como último recurso, la firma la da la persona en su terminal${t ? `: ${t}` : ''}.`, ...conCausa };
+  }
   // lo irreversible va siempre a la terminal, sea cual sea el motivo de la negativa
   if (terminal || vaATerminal(ids)) {
     const t = terminalDe(ids, sesion);
-    return { decision: 'deny', firmas: ids, texto: `${motivo}. Esta firma se da en tu terminal${t ? `: ${t}` : ''}.` };
+    return { decision: 'deny', firmas: ids, texto: `${motivo}. Esta firma se da en tu terminal${t ? `: ${t}` : ''}.`, ...conCausa };
   }
-  return { decision: 'deny', firmas: ids, texto: `${motivo}. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella.` };
+  return { decision: 'deny', firmas: ids, texto: `${motivo}. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella.`, ...conCausa };
 }
 
 /**
@@ -1869,7 +1938,10 @@ function anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, pal
   if (!guion || !palabras || destino !== sesion || pendientes.length !== 1 || pendientes[0] === DESIGNACION || vaATerminal(pendientes) || !cuadro || cuadro.error) return false;
   if (deFondo && (firmaDe(pendientes[0]) || {}).soloClick) return false;
   try {
-    return require('./signature-list.js').alNegar({ casa, firma: pendientes[0], titulo: tituloDeLaFirma(pendientes[0], palabras, sesion), sesion, destino, comando, palabras, cwd, ahora, deFondo, ...lista });
+    // acá sólo llega un comando de la consola Bash: la de PowerShell y las herramientas que no son consola se niegan antes
+    // (owner-window-rules.js `powerShellSinComando`, `herramientaQueNoEsConsola`). El renglón pedido antes desde
+    // PowerShell pierde su marca, y owner-next da el cuadro
+    return require('./signature-list.js').alNegar({ casa, firma: pendientes[0], titulo: tituloDeLaFirma(pendientes[0], palabras, sesion), sesion, destino, comando, palabras, cwd, ahora, deFondo, ...lista, consola: 'bash' });
   } catch (_) { return false; }
 }
 
@@ -1907,11 +1979,13 @@ function ofrecerEnWindows({ evento = {}, escapes = [], firmas = [], plataforma =
   // el texto fijo del freno nombra el guion de bash de los controles: en Windows la forma que firma es la de node
   if (herramienta === 'Bash' && !noPasa) {
     const deWindows = can && DE_CONTROL.has(can.id) ? firmaDe(can.id).windowsCommand : null;
-    return deWindows ? `Corré la firma en su forma exacta, sola (${deWindows} …): la persona la aprueba con un click en el cuadro de opciones o un «aprobado» escrito. La terminal queda como opción.` : '';
+    return deWindows ? `Corré la firma en su forma exacta, sola (${deWindows} …): la persona la aprueba con un click en el cuadro de opciones o un «aprobado» escrito.` : '';
   }
   const destino = can ? destinoDe(can.palabras, sesion, can.id) : sesion;
   const t = terminalDe(firmas, SESION.test(destino) ? destino : sesion);
   const terminal = t ? `en la terminal de la persona: ${t}` : 'en la terminal de la persona, con el mismo comando y --terminal';
+  // lo que evita la terminal va primero; ella queda como último recurso (decisión 285)
+  const ultimo = `Sólo si esa consola no anda, como último recurso, va ${terminal}.`;
   // sin nombrar la ventana, el cuadro ni el «aprobado»: el agente los leería como una vía más
   const nada = 'Desde esta consola, nada de lo que se aprueba en la pestaña firma.';
   let hayGitBash = false;
@@ -1920,12 +1994,12 @@ function ofrecerEnWindows({ evento = {}, escapes = [], firmas = [], plataforma =
   const porNode = noPasa && !escapes.length && can && DE_CONTROL.has(can.id) && hayGitBash ? controlEnLaOtraForma(can.palabras, { casa }) : null;
   if (porNode) {
     const forma = `En Windows la firma de un cambio de control entra por node, no por el guion de bash: corré, solo y en su forma exacta, ${una(porNode, 900)}`;
-    return herramienta === 'Bash' ? `${forma}. La persona lo aprueba con un click en el cuadro de opciones o un «aprobado» escrito. Si no, va ${terminal}.`
-      : `${nada} ${forma}, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña), o va ${terminal}.`;
+    return herramienta === 'Bash' ? `${forma}. La persona lo aprueba con un click en el cuadro de opciones o un «aprobado» escrito.`
+      : `${nada} ${forma}, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña). ${ultimo}`;
   }
   if (noPasa) return `${nada} ${noPasa[0].toUpperCase()}${noPasa.slice(1)}: va sólo ${terminal}.`;
-  if (!hayGitBash) return `${nada} Va sólo ${terminal}. ${SIN_GIT_BASH}.`;
-  return `${nada} Corré el mismo comando, solo y en su forma exacta, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña), o va ${terminal}.`;
+  if (!hayGitBash) return `${nada} ${SIN_GIT_BASH[0].toUpperCase()}${SIN_GIT_BASH.slice(1)}. Mientras tanto, como último recurso, va ${terminal}.`;
+  return `${nada} Corré el mismo comando, solo y en su forma exacta, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña). ${ultimo}`;
 }
 
 /**
@@ -2592,12 +2666,19 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
  * sola lista (@story-8.319).
  */
 function noPasaEnWindows({ escapes = [], palabras = null } = {}) {
-  if (escapes.some((id) => { const s = firmaDe(id); return !s || s.kind !== 'guion'; })) return 'en Windows un escape no se aprueba en la pestaña';
+  if (escapes.some((id) => { const s = firmaDe(id); return !s || s.kind !== 'guion'; })) return NO_PASA_EN_WINDOWS.escape;
   // entre la consola de la herramienta y el bash del guion queda un proceso que termina apenas lo lanza: la cadena de
   // padres se corta ahí y nunca se comprobaría. El de los controles entra por su entrada de node (`controlEnLaOtraForma`)
-  if (palabras && palabras[0] && base(palabras[0]).endsWith('.sh')) return 'en Windows un guion de consola no se puede comprobar en la pestaña';
+  if (palabras && palabras[0] && base(palabras[0]).endsWith('.sh')) return NO_PASA_EN_WINDOWS.guion;
   return null;
 }
+// los dos motivos de `noPasaEnWindows`, y el código de causa con que el freno anota cada uno (guard-record.js
+// CAUSAS_SIN_CLICK): en Windows, la negativa que más se va a ver en las máquinas
+const NO_PASA_EN_WINDOWS = {
+  escape: 'en Windows un escape no se aprueba en la pestaña',
+  guion: 'en Windows un guion de consola no se puede comprobar en la pestaña',
+};
+const CAUSA_DE_NO_PASA = new Map([[NO_PASA_EN_WINDOWS.escape, 'escape-en-windows'], [NO_PASA_EN_WINDOWS.guion, 'guion-en-windows']]);
 
 /**
  * El período de aviso de `decidir`: una firma cuya variable tiene fecha de corte (`enforce_from` en env-switches.json)
@@ -3081,7 +3162,7 @@ function decidirConOrden(orden, opciones = {}) {
     // lo que contesta una regla, traducido: seguir con la siguiente (con lo que supo), o lo que devuelve `decidir`
     if (r.que === 'respondo') return r.respuesta;
     const ids = entrada.firmas === 'delCatalogo' ? e.pedidas.filter((id) => firmaDe(id)) : e.pedidas;
-    if (r.que === 'niego') return negarCon(r.texto, ids, e.paraTerminal, { terminal: r.terminal });
+    if (r.que === 'niego') return negarCon(r.texto, ids, e.paraTerminal, { terminal: r.terminal, causa: r.motivo });
     if (r.que === 'no-hace-falta') return { decision: 'none', firmas: [] };
     if (r.datos) Object.assign(e, r.datos);
   }
@@ -3557,17 +3638,17 @@ function comoSeFirmaEnLaTerminal(firma, archivo, sesion, { casa } = {}) {
 /**
  * Las formas de firmar, cada una dicha para quién es: `{ ventana, terminal, renglonTerminal, renglones }`. Los carteles
  * imprimen `renglones` (con la sangría que quieran), así ninguno escribe el comando a mano. La forma de la terminal no
- * va en `renglones` (T-453): el agente se la pasaba al dueño, cuando la firma tiene su ventana o su cuadro. Va sólo en
- * Windows, donde el click no siempre se puede comprobar; `renglonTerminal` la trae siempre, para quien la necesite.
+ * va en `renglones`, tampoco en Windows (T-453, decisión 285): el agente se la pasaba al dueño, cuando la firma tiene su
+ * ventana o su cuadro, y una vez ofrecida se seguía usando. `renglonTerminal` la trae aparte, para Codex.
  */
-function formasDeFirmar(firma, archivo, sesion, { casa, plataforma = process.platform } = {}) {
+function formasDeFirmar(firma, archivo, sesion, { casa } = {}) {
   const ventana = comoSeFirma(firma, archivo, { casa });
   const terminal = comoSeFirmaEnLaTerminal(firma, archivo, sesion, { casa });
   const sinCita = sinFormaDeTerminal(archivo, { casa });
   // la que la coordinadora pide para esta sesión sin delegarla: el dueño la aprueba en la pestaña de ella
   const desdeLaCoordinadora = PARA_OTRA_SESION_SIN_DELEGAR.includes(`escape:${firma}`) && SESION.test(String(sesion || '')) && sesion !== SIN_SESION
     ? `${ventana} --for-session ${sesion}` : null;
-  const renglonTerminal = terminal ? `o en tu terminal: ${terminal}` : `o en tu terminal: ${sinCita || SIN_SESION_TERMINAL}`;
+  const renglonTerminal = terminal ? `en la terminal: ${terminal}` : `en la terminal: ${sinCita || SIN_SESION_TERMINAL}`;
   return {
     ventana,
     terminal,
@@ -3575,7 +3656,6 @@ function formasDeFirmar(firma, archivo, sesion, { casa, plataforma = process.pla
     desdeLaCoordinadora,
     renglones: [
       `en la ventana de permiso (la corre el agente y vos decís que sí), o, donde la ventana no llega, con tu click en el cuadro: ${ventana}`,
-      ...(plataforma === 'win32' ? [renglonTerminal] : []),
       ...(desdeLaCoordinadora ? [`o desde la pestaña de la coordinadora, que la pide para esta sesión y vos la aprobás ahí (nunca por delegación): ${desdeLaCoordinadora}`] : []),
     ],
   };
@@ -3862,9 +3942,11 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
 }
 
 module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComando,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, vencidoPorOtroComando, escribirRegistro,
-  anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
+  anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, CAUSA_DE_NO_PASA, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA, cuadroSinEfectos,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
+// despertar PowerShell al mostrar un cuadro (`despertarPowerShell`)
+Object.assign(module.exports, { despertarPowerShell, despertarSiPideClick, entornoDePowerShell });
 // lo que las reglas de owner-window-rules.js usan para leer el comando y la sesión, y la ventana no ofrece afuera
 module.exports.AYUDAS_DE_LAS_REGLAS = Object.freeze({
   firmaDe, base, vaATerminal, sinPermisoDeEjecucion, esEntradaDeControl, esGuionDeControl, pathWithTilde, sesionNombrada,
@@ -3904,12 +3986,15 @@ if (require.main === module) {
       // en Windows, lo que anda en esta consola reemplaza la ventana, el cuadro y el «aprobado» del cartel (@story-8.319)
       if (r.decision === 'deny') { try { r.ofrece = ofreceTrasDecidir(r, { evento, escapes }); } catch (_) { r.ofrece = ''; } }
     } catch (e) { r = negarCon(`no pude decidir la firma (${e.message})`, escapes.filter((id) => firmaDe(id))); }
+    // un cuadro que espera un click: PowerShell arranca mientras la persona lo lee (`despertarPowerShell`)
+    despertarSiPideClick(r);
     // el aviso del período antes del corte le llega a la persona en el mensaje del gancho; al agente se lo dice el lector
     const aviso = r.aviso ? { systemMessage: `⚠️ ${r.aviso}` } : {};
     // la pregunta sale por la salida común de los ganchos: en Codex, como negativa (`decidir` ya la niega allí)
     const json = r.decision === 'ask' ? require('./hook-ask.js').salidaDePregunta({ evento, texto: r.texto, extra: aviso })
       : r.decision === 'allow' && r.aviso ? JSON.stringify(aviso) : undefined;
-    lineas({ decision: r.decision, firma: (r.firmas || [])[0], via: r.via, relevo: r.relevo, avisos: (r.avisos || []).join(' ') || undefined, texto: r.texto, ofrece: r.ofrece || undefined, json });
+    // `motivo`: el código de por qué el click no se pudo comprobar; el freno lo anota en lugar del de siempre
+    lineas({ decision: r.decision, firma: (r.firmas || [])[0], via: r.via, relevo: r.relevo, avisos: (r.avisos || []).join(' ') || undefined, texto: r.texto, ofrece: r.ofrece || undefined, motivo: r.decision === 'deny' ? r.motivo : undefined, json });
     salirTrasElAviso();
     return;
   }

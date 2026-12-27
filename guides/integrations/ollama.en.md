@@ -363,13 +363,12 @@ profiles.
   `TYCON_SAFETY_OFF` and `TYCON_PROD_LINT` no longer turn anything off, even if someone signs them. The way out of the
   security control is the emergency, which the person signs in their own terminal for one command; for the production
   catalog check, the emergency with `--commit` ([control guide](../safety-guard.md)). The names escape
-  (`TYCON_NEW_NAMES`) is still there: it only counts if the person signs it in the permission prompt or in their own
-  terminal. The tests control keeps its light escape: `beam` used it on its own, and it only protects the machine's
+  (`TYCON_NEW_NAMES`) is still there: it only counts if the person signs it in the permission prompt or with a click in the box. The tests control keeps its light escape: `beam` used it on its own, and it only protects the machine's
   load. Codex has no permission prompt, so there the names escape is signed in the terminal.
 - **A model may skip the steps of the stories skill.** In the lab, `gemma4` called `tycon-create-story` without
   following its steps, authorized the hand-written-story bypass by itself and wrote the story anyway. That no longer
   works: writing a story without the skill only counts if the person signs it with
-  `node ~/.codex/skills/tycon-pipeline/scripts/marker.js sign-file story-skill-bypass <story>`, in the permission prompt or in their own terminal.
+  `node ~/.codex/skills/tycon-pipeline/scripts/marker.js sign-file story-skill-bypass <story>` (in Codex, which has no box, in their terminal).
 - **Check the state, not the story.** `gpt-oss` loaded the pipeline skill and, over five turns, reported steps 1 to 7
   as "completed" without running a script or writing a file. The controls did not stop it because there was nothing to
   stop. What gives it away is the state: the story stayed in `ready-for-dev` and no new files appeared. Check

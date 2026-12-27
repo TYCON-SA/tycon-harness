@@ -84,11 +84,11 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `compare-waiver` | 1 · rutina | dev y mantenimiento | eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only) | `compare-waiver` |
 | `refresh-after-main` | 1 · rutina | sólo mantenimiento | refirmar los controles tras traer main, sin cambio propio (ya no se pide: el guion comprueba que es lo que el dueño firmó más lo que trajo main, dice que no hace falta, y la revisión lo acepta con esa constancia) | `refresh-after-main` |
 | `lost-run:particion` | 1 · rutina | dev y mantenimiento | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto) | `lost-run:particion` |
-| `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite, y la coordinadora designada la firma sólo con el dueño ausente | `extra-round` |
+| `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click; no es trámite, y la coordinadora designada la firma sólo con el dueño ausente | `extra-round` |
 | `save:sensible` | 2 · excepción | dev y mantenimiento | guardar cuando un commit toca algo de lo sensible | `save` |
 | `adhoc-lane:datos` | 2 · excepción | dev y mantenimiento | dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño) | `adhoc-lane:datos` |
-| `adhoc-lane:guardado-ajeno` | 2 · excepción | dev y mantenimiento | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega) | `adhoc-lane:guardado-ajeno` |
-| `autonomy-resume` | 2 · excepción | dev y mantenimiento | volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (el click o la terminal de la persona, o la coordinadora designada por defecto, hasta 2 veces por historia o por sesión detenida) | `autonomy-resume` |
+| `adhoc-lane:guardado-ajeno` | 2 · excepción | dev y mantenimiento | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click de una persona, o la coordinadora si el perfil se lo delega) | `adhoc-lane:guardado-ajeno` |
+| `autonomy-resume` | 2 · excepción | dev y mantenimiento | volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (el click de la persona, o la coordinadora designada por defecto, hasta 2 veces por historia o por sesión detenida) | `autonomy-resume` |
 | `adhoc-lane:sobre-cupo` | 2 · excepción | dev y mantenimiento | abrir un arreglo rápido que pasa el tope de archivos del camino corto, aunque se recomienda una historia (cuentan sólo los archivos de implementación, sin pruebas ni guías) | `adhoc-lane:sobre-cupo` |
 | `escape:DOD_BYPASS` | 2 · excepción | dev y mantenimiento | saltear todos los controles del commit | `escape:DOD_BYPASS` |
 | `critical-waiver` | 2 · excepción | dev y mantenimiento | eximir un hallazgo crítico | `critical-waiver` |
@@ -135,8 +135,7 @@ sin ellas y con un aviso.
 
 Tres firmas dejaron de ser del dueño: **eximir un comando de la comparación con main** (`compare-waiver`), **dar por
 perdida una ejecución** (`lost-run` y su forma `lost-run:particion`) y **volver al modo autónomo** (`autonomy-resume`). Las firma la coordinadora designada aunque
-el perfil no las nombre en `approvals.delegated_signing`. Sin coordinadora, las firma la persona que trabaja, con su
-click o su terminal. Volver al modo autónomo la coordinadora lo hace hasta 2 veces por historia, y también por sesión
+el perfil no las nombre en `approvals.delegated_signing`. Sin coordinadora, las firma la persona que trabaja, con su click. Volver al modo autónomo la coordinadora lo hace hasta 2 veces por historia, y también por sesión
 (aunque la sesión cambie de historia): la tercera espera a una persona, para que el tope de vueltas siga frenando.
 Una sesión nueva que abre la misma historia con otro número y otra ruta arranca su cuenta de cero, pero también su
 corrida, con los controles y el pase. Lo que deja de firmar el dueño no vuelve a él.
@@ -246,7 +245,7 @@ una sesión con una decisión con código, y se pone con el click del dueño en 
 node scripts/lib/owner-decisions.js request owner-key -- on --until <AAAA-MM-DD> --repos tycon-harness
 ```
 
-La firma `owner-key` es sólo del dueño: su click en el cuadro o su terminal (`owner-key.js on … --terminal`); nunca la
+La firma `owner-key` es sólo del dueño: su click en el cuadro (en Codex, su terminal: `owner-key.js on … --terminal`); nunca la
 ventana, un «aprobado» escrito ni la coordinadora, tampoco con la suspensión puesta. Queda en
 `~/.tycon/state/owner-approvals/llave.json` (la carpeta que el freno de escrituras protege), se anota en
 `~/.tycon/state/suspension/llave.jsonl` y en el registro de firmas, y se avisa por los canales de la sesión. Vale sólo
@@ -276,12 +275,12 @@ firmar, y en la columna tu situación:
 
 - **Vos**: aprobás sin terminal. En una pestaña que pide permisos te aparece la ventana de permiso; en una que no pide, o
   en una sesión de fondo, aprobás con un click en el cuadro de opciones o con un «aprobado» escrito (ver «Aprobar sin
-  terminal»). En Windows, siempre con el click o el «aprobado», o en tu terminal (ver «En Windows»). **La coordinadora**:
+  terminal»). En Windows, siempre con el click o el «aprobado»; si el click no se pudo comprobar, el cuadro sale otra vez (ver «En Windows»). **La coordinadora**:
   la firma ella, sin molestarte; en Windows no hay delegación. **Espera**: nadie firma; el trabajo queda frenado en ese
   paso hasta que alguien firme, y no se rompe nada.
 - \* **La coordinadora** firma sin ventana sólo lo que el perfil pone en `approvals.delegated_signing`, en las máquinas de
   `approvals.delegated_machines`, y sólo con la designación confirmada por el dueño (`designation-confirm`: con un click en
-  la pestaña de la sesión designada, o en su terminal; ver «Aprobar en nombre del dueño»). Si la firma no está delegada, tu máquina no está en la lista o nadie confirmó la designación, la
+  la pestaña de la sesión designada; ver «Aprobar en nombre del dueño»). Si la firma no está delegada, tu máquina no está en la lista o nadie confirmó la designación, la
   fila es igual que sin coordinadora. Lo que queda en 2 o más sale de esa lista, salvo las excepciones de trámite («Qué
   excepciones se delegan»); lo que queda en 3, siempre. Una designación de otra sesión anotada después y
   sin confirmar no desplaza a la confirmada: firma la confirmada hasta que el dueño confirme la otra.
@@ -314,9 +313,10 @@ firmar, y en la columna tu situación:
   comando de tu terminal: un agente que no podía mostrar el cuadro te pasaba ese comando. Si la sesión es de fondo y el
   pedido no entró a tu lista de firmas, el cuadro se muestra en su pestaña: lo contestás ahí o por control remoto, y la
   coordinadora se entera de qué se decide. La terminal sigue en el mensaje sólo donde el click no se puede comprobar: la
-  emergencia, Codex, la consola PowerShell de Windows, una sesión sin pantalla (`-p`) o sin la herramienta en el árbol
-  de procesos. El cartel de una firma sobre un archivo (la evidencia, una exención, la prueba de un control) también
-  dice sólo la ventana o el cuadro, y la pestaña de la coordinadora; la forma de la terminal va en él sólo en Windows. Si igual una coordinadora te pasa un comando de firma por terminal, o una sesión se lo manda a ella, el
+  emergencia, Codex, una sesión sin pantalla (`-p`), y en Windows como último recurso, después de lo que la evita (la
+  consola PowerShell, sin Git Bash, sin poder leer los procesos o sin la herramienta en el árbol). Un click de Windows
+  que no se pudo comprobar no lleva a la terminal: el cuadro sale otra vez (ver «En Windows»). El cartel de una firma sobre un archivo (la evidencia, una exención, la prueba de un control) también
+  dice sólo la ventana o el cuadro, y la pestaña de la coordinadora. Si igual una coordinadora te pasa un comando de firma por terminal, o una sesión se lo manda a ella, el
   aviso de su turno siguiente lo dice (`scripts/lib/terminal-offer.js`).
 - **Con una coordinadora confirmada y viva, todo te llega por ella.** Lo que pide cualquier otra sesión, de fondo o en
   una pestaña común, va a su lista: una firma no abre la ventana de permiso en la pestaña de la sesión, y una pregunta
@@ -439,7 +439,7 @@ Lo que tiene que cumplir esa aprobación:
   cede «si sale mal», que pasa entero al detalle («Si sale mal: en el detalle»). Si igual no entra (dos destinos y una
   rama de nombre muy largo), el renglón dice que sigue en el detalle. Lo que guarda, entero y tal cual, va al detalle y
   a un archivo de la máquina que el detalle nombra.
-- **El cambio de controles se aprueba con un click**, como las demás firmas de la máquina, o en tu terminal. La CI sigue
+- **El cambio de controles se aprueba con un click**, como las demás firmas de la máquina. La CI sigue
   siendo la segunda llave: un pedido que cambia un control pide la constancia de `control-change`, y sin ella sale en
   rojo. Antes del cuadro, la sesión te muestra la salida de `run-base-controls.sh pending` y el diff de esas rutas; nada
   lo frena, es lo que se espera de ella. El cuadro dice qué cambia, por qué y el riesgo, con lo que escribió la sesión en
@@ -516,7 +516,8 @@ La terminal también es la salida cuando el freno no puede decidir:
 
 ### En Codex
 
-En Codex todo se firma en la terminal, y es una decisión, no algo que falta. Su cuadro (`request_user_input`) no sirve de
+En Codex todo se firma en la terminal, y es una decisión, no algo que falta. Es la única excepción a que nadie firme por la terminal: la persona
+da la firma con el mismo comando desde una sesión de Claude Code, o en su terminal si no tiene otra. Su cuadro (`request_user_input`) no sirve de
 firma con la forma normal de abrir Codex: la terminal usa un servidor compartido, y otro programa conectado a ese servidor
 contesta el cuadro con un resultado idéntico al de un click. El comando `codex queue`, además, mete un mensaje que para el
 gancho se ve igual que uno tipeado. Medido en Codex 0.162.1.
@@ -547,8 +548,21 @@ intención de una historia; las firmas de hoy siguen como están. En Codex el cl
 
 En Windows firmás con un click en el cuadro de opciones o con un «aprobado» escrito, si el agente corre la firma por su
 consola Bash. El freno niega el comando la primera vez y le da al agente el cuadro para mostrarte; con tu click, el agente
-repite el mismo comando. La otra salida es `--terminal`, que abre una ventana nueva donde escribís tres palabras al azar.
-Para un arreglo rápido, ese comando es `marker.js adhoc set --reason "<motivo>" [--max-files N] --data sin-cambio
+repite el mismo comando.
+
+**Si tu click no se pudo comprobar, el cuadro sale otra vez, no la terminal.** Una vez ofrecida, la terminal se sigue
+usando aunque el click ande, así que el freno no la ofrece en ese caso. El agente te muestra el mismo cuadro y te dice
+que un click alcanza, hasta tres veces. Si al tercero tampoco se pudo comprobar, la ejecución espera: no se firma por la
+terminal ni la firma pasa a la coordinadora. Es una falla del arnés en tu máquina, no tuya: queda anotada una sola vez
+en el registro que sube al buzón del equipo, con su causa (el click no se pudo leer, no valió, o no quedó anotado).
+Mientras tanto podés seguir con otra historia u otra ejecución, revisar o escribir. Pasadas 12 horas, el mismo comando
+vuelve a dar el cuadro.
+
+La terminal (`--terminal`, que abre una ventana nueva donde escribís tres palabras al azar) queda como último recurso
+donde no hay click que comprobar: la consola PowerShell, una máquina sin Git Bash, los procesos que no se pueden leer, o
+la herramienta que no aparece. En esos casos el freno le dice primero al agente lo que lo evita (repetir por la consola
+Bash, instalar Git para Windows, repetir con la máquina menos cargada), y anota la causa en el mismo registro.
+Para un arreglo rápido, el comando de la terminal es `marker.js adhoc set --reason "<motivo>" [--max-files N] --data sin-cambio
 --file <ruta> [--file <ruta> …] --terminal --for-session <id>`, sin JSON.
 
 Un arreglo rápido con archivos de varios repos (`<Nombre>/<ruta>` de un hermano declarado en `repo_group` en los dos
@@ -564,7 +578,8 @@ Esto no firma en Windows:
   agente podría imitar la consola y firmar sin tu «Sí». Con el click, el pedido se escribe después de que aprobaste ese
   comando exacto, y imitar la consola no le da nada nuevo.
 - **La consola PowerShell.** Su línea no dice qué comando corre, así que no se puede comparar con lo que aprobaste. El
-  freno lo niega antes de usar tu aprobación, y dice que se corra por Bash o con `--terminal`.
+  freno lo niega antes de usar tu aprobación, y le dice al agente que repita el mismo comando por la consola Bash; la
+  terminal, sólo como último recurso.
 - **La delegación y «hecho y avisado».** Nada se firma sin una acción tuya.
 - **Un escape que ningún guion comprueba.** Va en tu terminal. El escape de una variable, o el de `marker.js` que mira
   sólo el freno (cerrar la ejecución, apagar el modo autónomo), no deja un pedido que un guion pueda comprobar. Un
@@ -587,7 +602,8 @@ Una consola de fondo viva no frena la firma, tampoco una PowerShell: no hace fal
 
 **El freno ofrece sólo lo que anda en tu consola.** En Windows la firma por cuadro o por «aprobado» anda sólo desde la
 consola Bash de Git. Si el agente pidió la firma desde la consola PowerShell, el freno no le ofrece la ventana, el cuadro
-ni el «aprobado»: le dice que la corra por la consola Bash de Git (si está) o te da la forma de la terminal. Un escape que
+ni el «aprobado»: le dice que la corra por la consola Bash de Git (si está; si no, que instales Git para Windows), y la
+forma de la terminal va después, como último recurso. Un escape que
 ningún guion comprueba va sólo por la terminal, también desde Bash de Git; el cambio de controles pedido con el guion de
 bash se niega con su comando de node, que sí firma desde Bash de Git. La lista de firmas guarda con qué consola se pidió cada
 una, y `owner-next` le da a la coordinadora la terminal en lugar del cuadro cuando el cuadro no firmaría; lo mismo con una
@@ -608,7 +624,7 @@ Los límites de esto:
 - Git para Windows hace falta para firmar con un click, porque sin él la herramienta no tiene consola Bash, y para que
   corran los controles que son guiones de bash, entre ellos el freno de seguridad. Qué pasa con esos controles sin Git no
   se midió en una máquina sin Git: por eso se pide. El diagnóstico (`/tycon-harness`) avisa si falta, y no impide instalar.
-  Para firmar sin él queda `--terminal`, en la ventana nueva.
+  Mientras no está, como último recurso queda `--terminal`, en la ventana nueva.
 - No está medido un usuario con espacios en la ruta, ni una carpeta temporal fuera de la casa de la cuenta: si la forma no
   coincide, se niega.
 - Git Bash le cambia a un programa los argumentos que parecen rutas. Si uno llega distinto de lo que aprobaste, se
@@ -653,7 +669,7 @@ la forma no coincide, se niega y queda `--terminal`.
 
 La columna «¿Desde otra sesión?» dice si el comando se puede correr desde la pestaña de otra sesión (medido el
 2026-10-26). Un escape se firma en la pestaña de la propia sesión (con la ventana, o con tu click o tu «aprobado» dado ahí
-o en la coordinadora) o corriendo el comando en tu terminal, donde no hay freno; en Windows, sólo en tu terminal. Los
+o en la coordinadora); en Windows, sólo en tu terminal. Los
 escapes que pide su guion en su forma exacta, como las firmas de guion (`escape:force-manual`, `escape:trust-ran` y los
 de `sign-file`), se firman igual que ellas, también en Windows con tu click o tu «aprobado»; desde otra sesión van con
 `--for-session <D>`. Con un tubo atrás (`2>&1 | tail`) o una envoltura dejan de estar en su forma: el freno los niega
@@ -927,7 +943,7 @@ ventana sólo si se cumple todo esto:
 - el perfil del equipo pone la firma en `approvals.delegated_signing` (un grupo cuenta por cada firma que nombra) y no en
   `approvals.owner_only`: si está en las dos, gana «sólo del dueño»;
 - esta máquina está en `approvals.delegated_machines`;
-- la sesión que la corre es la designada, y el dueño confirmó la designación (con su click en esa pestaña, o en su terminal);
+- la sesión que la corre es la designada, y el dueño confirmó la designación (con su click en esa pestaña);
 - la sesión destino no es la propia, ni trabaja la misma historia que una ejecución abierta de la sesión designada;
 
 **Las consolas de fondo no quitan la firma por delegación.** La coordinadora firma igual con cualquier consola de fondo
@@ -955,7 +971,7 @@ avisado»; y lo que el guion iba a negar se niega con su texto, sin renglón.
   firma delegable no se desvió, la ventana o el cuadro dicen el motivo («No se desvió a la coordinadora: …»).
 
 Pasar el tope de 8 archivos del camino corto (por defecto) es otra firma, `adhoc-lane:sobre-cupo`: la elige el dueño con
-su click en el cuadro, en la pestaña que hace el trabajo o en la de la coordinadora vigente, o en su terminal, y queda
+su click en el cuadro, en la pestaña que hace el trabajo o en la de la coordinadora vigente, y queda
 anotado. Un «aprobado» escrito no la da, ni la ventana de permiso. La coordinadora la firma por delegación sólo con dos
 condiciones a la vez: el perfil la nombra por su nombre en `approvals.delegated_signing` (un grupo no la trae), y cada
 repo de la lista es uno de los del arnés que nombra `team-repos.json` (el público, el del perfil, el de operaciones y el de
@@ -968,8 +984,7 @@ es `adhoc-lane:sobre-cupo-signed`, y abre el portón igual que `adhoc-lane-signe
 Un camino corto que cambia de dónde sale un dato o quién lo puede ver no guarda: el freno de guardar busca en las líneas
 del carril las señales del paquete del stack y, con una fuerte, frena. Al abrir, la sesión ya respondió esa pregunta
 (`"datos"`), y con «cambian» no abre. Dejarlo pasar es la firma `adhoc-lane:datos` (`marker.js adhoc allow-data-change`),
-de nivel 2: la aprueba sólo el click del dueño, en la pestaña que trabaja o en la de la coordinadora confirmada y viva, o
-su terminal. Un «aprobado» escrito no la da, ni la ventana de permiso, ni la delegación. El cuadro dice qué lo frenó, qué
+de nivel 2: la aprueba sólo el click del dueño, en la pestaña que trabaja o en la de la coordinadora confirmada y viva. Un «aprobado» escrito no la da, ni la ventana de permiso, ni la delegación. El cuadro dice qué lo frenó, qué
 cambió de verdad y qué recomienda la sesión, con «Sí, aprobar» (dejar pasar) y «No» (la sesión escribe la historia, o
 descarta lo del carril si el dueño lo dice). El click cubre esas señales: otra línea con una señal, o la misma editada,
 frena de nuevo. Ante la duda, historia.
@@ -1061,7 +1076,7 @@ perfil no dice con certeza quién firma el commit, la ventana pregunta.
 
 Saltear «pruebas primero» en una ejecución (`atdd-skip`) lo firma el dueño, como saltear el pase adversarial: el agente
 lo pide con `complete-step implement --no-atdd` o `set-flag atddBypass`, el pedido anota la muestra, y el dueño firma
-`marker.js sign-atdd-skip --story <S> --reason <R>` en la ventana o en su terminal. Vale para la ejecución entera y se
+`marker.js sign-atdd-skip --story <S> --reason <R>` en la ventana o con un click en el cuadro. Vale para la ejecución entera y se
 pide sólo cuando el freno frena.
 
 El control del commit corre además el freno de publicación sobre lo que agrega ese commit: lo que el empuje frenaría (un

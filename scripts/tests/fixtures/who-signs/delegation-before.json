@@ -28,7 +28,7 @@
     },
     {
       "delegada": null,
-      "sinDelegar": "la designación de la sesión no está confirmada por el dueño: la sesión designada corre `node scripts/lib/delegated-signing.js confirm-designation` y el dueño la aprueba con un click en el cuadro de opciones, o la confirma en su terminal",
+      "sinDelegar": "la designación de la sesión no está confirmada por el dueño: la sesión designada corre `node scripts/lib/delegated-signing.js confirm-designation` y el dueño la aprueba con un click en el cuadro de opciones",
       "soloClick": false,
       "clickDelDueno": false
     },
@@ -69,7 +69,7 @@
     },
     {
       "delegada": null,
-      "sinDelegar": "la designación de la sesión no está confirmada por el dueño: la sesión designada corre `node scripts/lib/delegated-signing.js confirm-designation` y el dueño la aprueba con un click en el cuadro de opciones, o la confirma en su terminal",
+      "sinDelegar": "la designación de la sesión no está confirmada por el dueño: la sesión designada corre `node scripts/lib/delegated-signing.js confirm-designation` y el dueño la aprueba con un click en el cuadro de opciones",
       "soloClick": false,
       "clickDelDueno": true
     },

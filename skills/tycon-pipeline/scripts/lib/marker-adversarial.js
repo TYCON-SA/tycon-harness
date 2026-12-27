@@ -421,8 +421,8 @@ function cmdMarkAdversarialSkipped(argsGate) {
     console.error(`marker.js mark-adversarial-skipped: el portón dice que el pase CORRE — ${gate.reason || '(sin reason)'}`);
     if (Array.isArray(gate.sign_commands) && gate.sign_commands.length) {
       console.error('  El pedido de saltear no alcanza: lo firma una persona, no el agente, y después se repite este comando:');
-      console.error(`    en la ventana de permiso: ${gate.sign_commands[0]}`);
-      if (gate.sign_commands[1]) console.error(`    en su terminal:           ${gate.sign_commands[1]}`);
+      console.error(`    en la ventana de permiso o con un click en el cuadro: ${gate.sign_commands[0]}`);
+      if (gate.sign_commands[1]) console.error(`    en Codex, que no tiene cuadro, en su terminal: ${gate.sign_commands[1]}`);
     }
     console.error('  No se saltea: se lanza (guía del pase adversarial §Lanzamiento temprano o §Acción) y se registra con');
     console.error('    marker.js mark-adversarial-launched <runId> 4');

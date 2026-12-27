@@ -399,12 +399,12 @@ function cmdAdhocAllowDataChange(io) {
     propia: PROPIA, anotar: anotarFirma });
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js adhoc allow-data-change: una persona no lo dejó pasar — ${r.motivo}`);
-    console.error('   Lo deja pasar sólo el click de una persona, en esta pestaña o en la de la coordinadora: pedíselo a ella con la pregunta que te da el freno, o en su terminal:');
+    console.error('   Lo deja pasar sólo el click de una persona, en esta pestaña o en la de la coordinadora: pedíselo a ella con la pregunta que te da el freno. En Codex, que no tiene cuadro, lo corre ella en su terminal:');
     console.error(`     node ${citar(MARKER_JS)} adhoc allow-data-change --changed ${citar(v.changed)} --recommends pasar --why ${citar(v.why)} --terminal --for-session ${citar(estado.SID)}${repoParaRepetir(io, a)}`);
     process.exit(r.codigo === 2 ? 2 : 1);
   }
   if (!['click', 'terminal'].includes(r.via)) {
-    console.error(`🔒 marker.js adhoc allow-data-change: esto lo aprueba sólo el click de una persona o su terminal, y volvió por ${r.via}; no anoté nada.`);
+    console.error(`🔒 marker.js adhoc allow-data-change: esto lo aprueba sólo el click de una persona, y volvió por ${r.via}; no anoté nada.`);
     process.exit(1);
   }
   const at = nowIso();
@@ -449,12 +449,12 @@ function cmdAdhocAllowForeignSave(io) {
     propia: PROPIA, anotar: anotarFirma });
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js adhoc allow-foreign-save: una persona no lo dejó pasar — ${r.motivo}`);
-    console.error('   Lo deja pasar el click de una persona, en esta pestaña o en la de la coordinadora, su terminal, o la coordinadora por delegación si el perfil se la da:');
+    console.error('   Lo deja pasar el click de una persona, en esta pestaña o en la de la coordinadora, o la coordinadora por delegación si el perfil se la da:');
     console.error(`     node ${citar(MARKER_JS)} adhoc allow-foreign-save --terminal --for-session ${citar(estado.SID)}${repoParaRepetir(io, a)}`);
     process.exit(r.codigo === 2 ? 2 : 1);
   }
   if (!['click', 'terminal', 'delegacion'].includes(r.via)) {
-    console.error(`🔒 marker.js adhoc allow-foreign-save: esto lo aprueba sólo el click de una persona o su terminal (o la coordinadora, si el perfil se lo delega), y volvió por ${r.via}; no anoté nada.`);
+    console.error(`🔒 marker.js adhoc allow-foreign-save: esto lo aprueba sólo el click de una persona (o la coordinadora, si el perfil se lo delega), y volvió por ${r.via}; no anoté nada.`);
     process.exit(1);
   }
   // la firma de trámite vuelve como la delegación, con `automatica`: no la dio nadie. El freno acepta la delegación, así
@@ -1345,7 +1345,7 @@ function cmdAdhoc(sub, payloadJson) {
       const pedidoEnTerminal = sinJson || ciRojo ? `${delRojoEnTerminal}--reason "${reason}"${payload.maxFiles !== undefined ? ` --max-files ${payload.maxFiles}` : ''}${payload.datos ? ` --data ${payload.datos}` : ''}${conLista}` : `'${pedidoEnJson.replace(/'/g, "'\\''")}'`;
       console.error(`🔒 marker.js adhoc set: la persona no lo aprobó — ${r.motivo}`);
       console.error('   El arreglo rápido lo aprueba una persona, no el agente: en la ventana de permiso, corriendo este comando solo y en su forma');
-      console.error('   exacta (la ventana le muestra el motivo y el cupo), o en su terminal:');
+      console.error('   exacta (la ventana le muestra el motivo y el cupo), o con un click en el cuadro. En Codex, que no tiene cuadro, en su terminal:');
       // con la carpeta en --repo: la lista va relativa a ella, y la terminal de la persona puede estar en otra (o en otro
       // repo). Sin `cd … &&`, que Windows PowerShell 5.1 no tiene, y con la ruta estable de marker.js (@story-8.319, AC 8)
       const repoEnTerminal = /["$`%\r\n]/.test(carpetaDeLaLista) ? citar(carpetaDeLaLista) : `"${carpetaDeLaLista}"`;

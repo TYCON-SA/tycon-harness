@@ -1790,7 +1790,7 @@ test('T4 OwnerApprovals_LongTranscript_ReadByLines @story-8.287 @ac-6 @ac-7 @ac-
   limite(t, { bytes: 10 });
   const r = oa.validarEnClaude(mensaje(), CTX(casa));
   assert.strictEqual(r.ok, false);
-  assert.strictEqual(r.motivo, 'la transcripción de esta pestaña pasa de 10 bytes: un «aprobado» escrito no se puede confirmar; aprobá con el click del cuadro o en la terminal');
+  assert.strictEqual(r.motivo, 'la transcripción de esta pestaña pasa de 10 bytes: un «aprobado» escrito no se puede confirmar; aprobá con el click del cuadro');
   // el click, en cambio, sigue valiendo con la transcripción por encima del tope
   transcripcion(casa, 'ses-a', [cuadro('toolu_1'), respuesta('toolu_1')]);
   assert.ok(oa.validarEnClaude(click(), CTX(casa)).ok, 'el click no depende del tope');

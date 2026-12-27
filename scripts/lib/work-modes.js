@@ -75,19 +75,9 @@ const ACTIONS_MAX = 5;
 const ACTION_ROW_KEYS = Object.freeze(['action', 'stop_on_fail']);
 const ACTION_REF_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/**
- * Los controles de adentro de un paso: la casilla, su paso, si necesita historia y, si necesita otra casilla prendida,
- * cuál (`needsCheck`). Sin historia sólo queda la cobertura mínima, que mide lo tocado también en el camino corto.
- */
-const MODE_CHECKS = Object.freeze([
-  { id: 'story_review', name: 'revisión adversarial de la historia', step: 'validate-story', needsStory: true },
-  { id: 'tests_first', name: 'pruebas antes del código', step: 'implement', needsStory: true },
-  { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests', needsStory: true },
-  { id: 'coverage_min', name: 'cobertura mínima que frena', step: 'run-tests' },
-  { id: 'criteria_matrix', name: 'matriz por criterio', step: 'live-check', needsStory: true },
-  { id: 'tester_guide', name: 'guía para el tester', step: 'live-check', needsStory: true },
-  { id: 'manual_check', name: 'prueba a mano por una persona', step: 'live-check', needsStory: true, needsCheck: 'tester_guide' },
-].map(Object.freeze));
+// Los controles de adentro de un paso (las siete casillas) viven con lo que lee una corrida, en run-facts.js: el freno
+// que pregunta si una casilla corre los necesita sin subir hasta acá. Es el mismo objeto.
+const { MODE_CHECKS } = require(path.join(PIPELINE_LIB, 'run-facts.js'));
 const checksOfStep = (stepId) => MODE_CHECKS.filter((c) => c.step === stepId).map((c) => c.id);
 
 const deepFreeze = (o) => {

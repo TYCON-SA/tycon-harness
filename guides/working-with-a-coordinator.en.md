@@ -41,7 +41,7 @@ nothing.
    > This session is the coordinadora
 
 2. The session records it and is told to read her rules. With the role in the profile, it asks you to confirm, with a
-   click or from your terminal. Unconfirmed, or without a profile, she organizes the others, but she signs nothing and
+   click. Unconfirmed, or without a profile, she organizes the others, but she signs nothing and
    does not take your signatures for another session.
 
 That is all. `/coordinate` shows you the state of the machine whenever you want to see it.

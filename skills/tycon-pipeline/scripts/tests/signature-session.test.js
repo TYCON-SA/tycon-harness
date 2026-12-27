@@ -1,14 +1,15 @@
 'use strict';
 /**
- * signature-session.test.js — los comandos de firma que imprimen los carteles de exención traen la sesión.
+ * signature-session.test.js — los carteles de exención dan el comando para el cuadro, sin la terminal, y el comando
+ * corrido en la terminal sin marcador dice cómo apuntar a la sesión.
  *
- * POR QUÉ. La terminal de la persona no tiene la sesión de la corrida en el ambiente: el comando que le pasaba el cartel
- * (`waive-critical … --terminal`) le daba «no hay marker activo para esta sesión», y ese error no decía cómo apuntar a la
- * sesión. El armador de la forma de terminal (home-command.js enLaTerminal) existía, pero estos carteles no lo usaban.
+ * POR QUÉ. La terminal de la persona no tiene la sesión de la corrida en el ambiente: `waive-critical` corrido ahí da
+ * «no hay marker activo para esta sesión», y ese error tiene que decir cómo apuntar a la sesión. Los carteles no le dan
+ * la terminal a la persona: la firma va con un click en el cuadro.
  *
- * QUÉ MIDE. T1: los caminos para eximir un crítico dan la forma de terminal con `--terminal --for-session <sesión>`; sin
- * una sesión conocida, lo dicen en vez de dar un comando que no anda. T2: el cartel de un revisor sin reporte, igual. T3:
- * `waive-critical` sin marcador dice cómo apuntar a la sesión de la corrida.
+ * QUÉ MIDE. T1: los caminos para eximir un crítico no ofrecen la terminal (decisión 285): una vez ofrecida, la persona la
+ * sigue usando aunque el click ande; dan el comando y el cuadro. T2: el cartel de un revisor sin reporte, igual. T3:
+ * `waive-critical` corrido sin marcador (en la terminal de la persona) dice cómo apuntar a la sesión de la corrida.
  *
  * Correr:   node --test skills/tycon-pipeline/scripts/tests/signature-session.test.js
  */
@@ -23,22 +24,24 @@ const SCRIPTS = path.join(__dirname, '..');
 const cw = () => require(path.join(SCRIPTS, 'lib', 'critical-waivers.js'));
 const rc = () => require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
 
-test('T1 los caminos para eximir un crítico dan la terminal con la sesión, o dicen que falta', () => {
-  // 🔴 mutación: `--terminal` sin la sesión (en la terminal da «no hay marker activo»)
-  const con = cw().caminos({ marker: 'marker.js', ruleId: 'SEC-C1', file: 'src/a.js', sesion: 'ses-123' }).join('\n');
-  // la regla y el archivo van entre comillas simples (los escribe el agente)
-  assert.match(con, /waive-critical --rule 'SEC-C1' --file 'src\/a\.js' --reason '<por qué>' --terminal --for-session ses-123/);
-  const sin = cw().caminos({ marker: 'marker.js', ruleId: 'SEC-C1', file: 'src/a.js' }).join('\n');
-  assert.doesNotMatch(sin, /--terminal(?! --for-session)/, 'sin sesión no se da un --terminal que no anda');
-  assert.match(sin, /necesita la sesión/);
+test('T1 los caminos para eximir un crítico no ofrecen la terminal, con o sin sesión', () => {
+  // 🔴 mutación: volver a sumar el renglón «por la terminal» → la persona recibe el comando de terminal
+  for (const sesion of ['ses-123', undefined]) {
+    const txt = cw().caminos({ marker: 'marker.js', ruleId: 'SEC-C1', file: 'src/a.js', sesion }).join('\n');
+    // la regla y el archivo van entre comillas simples (los escribe el agente)
+    assert.match(txt, /waive-critical --rule 'SEC-C1' --file 'src\/a\.js' --reason '<por qué>'/);
+    assert.match(txt, /click en el cuadro/);
+    assert.doesNotMatch(txt, /terminal/, txt);
+  }
 });
 
-test('T2 el cartel de un revisor sin reporte da la terminal con la sesión', () => {
+test('T2 el cartel de un revisor sin reporte no ofrece la terminal', () => {
   const r = { problemas: [{ tipo: 'sin-reporte', advisor: 'tycon-plugin-security-basics', iter: 1, pedido: true, texto: 'no pude leer lo que reportó' }] };
-  const con = rc().renglones(r, { marker: 'marker.js', sesion: 'ses-123' }).join('\n');
-  assert.match(con, /waive-critical --rule SIN-REPORTE --file tycon-plugin-security-basics --reason '<por qué>' --terminal --for-session ses-123/);
-  const sin = rc().renglones(r, { marker: 'marker.js' }).join('\n');
-  assert.match(sin, /necesita la sesión/);
+  for (const sesion of ['ses-123', undefined]) {
+    const txt = rc().renglones(r, { marker: 'marker.js', sesion }).join('\n');
+    assert.match(txt, /waive-critical --rule SIN-REPORTE --file tycon-plugin-security-basics --reason '<por qué>'/);
+    assert.doesNotMatch(txt, /terminal/, txt);
+  }
 });
 
 test('T3 waive-critical sin marcador dice cómo apuntar a la sesión de la corrida', () => {

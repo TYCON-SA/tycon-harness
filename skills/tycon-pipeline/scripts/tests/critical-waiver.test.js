@@ -341,9 +341,10 @@ test('WriteFindings_CriticoEximidoSinConstancia_NoEscribe @story-8.63 @ac-1', ()
   const salida = `${r.stdout}${r.stderr}`;
   assert.match(salida, /un crítico lo decide una persona/i);
   assert.match(salida, /DODRT-C9/);
-  assert.match(salida, /en la ventana de permiso: corré .*waive-critical/);
+  assert.match(salida, /corré .*waive-critical.*la persona lo aprueba en la ventana de permiso o con un click en el cuadro/);
   assert.doesNotMatch(salida, /--quote|--relayed-by/);
-  assert.match(salida, /--terminal/);
+  // sin la terminal (decisión 285): una vez ofrecida, se sigue usando aunque el click ande
+  assert.doesNotMatch(salida, /--terminal/);
   assert.equal(fs.existsSync(path.join(lab.runDir, 'findings.json')), false, 'no se escribió nada');
   // el WARNING eximido solo se sigue escribiendo
   const w = lab.writeFindings([{ rule_id: 'SEC-W1', severity: 'WARNING', advisor: 'orquestador', file: 'a', disposition: 'waived', reason: 'no aplica' }]);
@@ -567,7 +568,7 @@ test('Caminos_ComandosQueSeCopianNoEjecutanNada @story-8.63 @ac-1', () => {
   const r = lab.writeFindings([{ ...CRITICO, file: 'a"; touch /tmp/pwned-8-63; echo "$(id)' }]);
   assert.notEqual(r.status, 0);
   const salida = JSON.parse(r.stdout).error;
-  const renglon = salida.split('\n').find((l) => /--terminal/.test(l));
+  const renglon = salida.split('\n').find((l) => /waive-critical/.test(l));
   assert.ok(renglon.includes(`--file 'a"; touch /tmp/pwned-8-63; echo "$(id)'`), renglon);
 });
 
@@ -751,9 +752,9 @@ test('Guias_DicenElOrdenEnLlano @story-8.63 @ac-13', () => {
   const fii = skill.slice(skill.indexOf('**F.ii'), skill.indexOf('**F.iii'));
   for (const [nombre, texto] of [['F.ii', fii], ['paso 7', leer('skills/tycon-pipeline/steps/step-09-findings.md')], ['paso 7c', leer('skills/tycon-pipeline/steps/step-10-live-check.md')]]) {
     assert.match(texto, /nunca se exime solo|nunca firma por su cuenta/i, `${nombre}: el agente no decide solo`);
-    const ventana = texto.search(/ventana de permiso/i);
-    const terminal = texto.search(/--terminal|desde su terminal|en su terminal/i);
-    assert.ok(ventana >= 0 && terminal > ventana, `${nombre}: la ventana de permiso va antes que la terminal`);
+    // la ventana de permiso o el cuadro, y nunca la terminal (decisión 285)
+    assert.match(texto, /ventana de permiso/i, `${nombre}: nombra la ventana de permiso`);
+    assert.doesNotMatch(texto, /(waive-critical|runtime-waiver|mark-tested)[^\n]*--terminal|desde su terminal \(|o en su terminal|o lo corre desde su\s+terminal/i, `${nombre}: no ofrece la terminal`);
     // la cita y el reenvío ya no firman: ninguna guía enseña a pasarlos a estos comandos
     assert.doesNotMatch(texto, /(waive-critical|runtime-waiver|mark-tested)[^\n]*--(quote|relayed-by) ["<]/, `${nombre}: no enseña la cita`);
   }

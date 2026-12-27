@@ -258,7 +258,7 @@ function freno({ storyPath, storyId, runDir, stateDir, esPantalla, arnes, home, 
     ...(v.sinPar.length ? [`  Criterio${v.sinPar.length > 1 ? 's' : ''} ${v.sinPar.join(', ')}: marca sin muestra previa, no cuenta (el renglón no lo dejó el arnés).`] : []),
     '  Cómo se marca: la persona prueba cada criterio con la guía y lo aprueba en la ventana de permiso al correr',
     `    marker.js mark-tested --acs ${ns.join(',')} --approved-by "<quién>"`,
-    '  O lo firma en su terminal con --terminal. El agente no puede marcarlo.',
+    '  O con un click en el cuadro que da el freno. El agente no puede marcarlo.',
   ];
   return { status: 'blocked', faltan: ns, mensaje };
 }

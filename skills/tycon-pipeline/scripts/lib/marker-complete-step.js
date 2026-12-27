@@ -488,7 +488,7 @@ function cierreAprobarElPlan(c) {
     if (reemplaza) {
       const motivo = !STEPS_LIB.isDone(marker, 'approve-plan') || !planPrevia ? 'no hay un plan aprobado que reemplazar'
         : !hechaSinPersona(planPrevia) ? `el plan ya lo aprobó una persona (${planPrevia.via || planPrevia.mode}): no hay una firma por delegación que reemplazar`
-          : !approved && !enTerminal ? 'falta la aprobación de una persona: --approved "<su cita>", con su click o su «aprobado» a este pedido, o --terminal'
+          : !approved && !enTerminal ? 'falta la aprobación de una persona: --approved "<su cita>", con su click o su «aprobado» a este pedido (en Codex, --terminal)'
             : null;
       if (motivo) {
         appendLog('gates.log', { name: 'approval-replaced', status: 'blocked', story: marker.storyId, que: 'plan', motivo });
@@ -769,7 +769,7 @@ function cierreRevisoresDeEstaVuelta(c) {
       console.error('      --repo <repo> --story <story_path> --files <archivos modificados…>');
       console.error('  Set esperado vacío (mech-check sin advisors aplicables): check-count sale 0 con el expected:[] persistido.');
       console.error('  Una lista de revisores dada por vos (provenance trust-ran = self-report) NO alcanza. Declarar el control');
-      console.error('  a mano lo decide la persona, no el agente: si quiere, lo firma en la ventana de permiso o en su terminal.');
+      console.error('  a mano lo decide la persona, no el agente: si quiere, lo firma en la ventana de permiso o con un click.');
       process.exit(1);
     }
   }
@@ -1413,7 +1413,7 @@ function bloqueoDeProbarEnVivo(c, isUi, previo) {
       console.error('  Una story de UI exige el EXIT CODE REAL del Playwright — no un flag ni un archivo de texto:');
       console.error('    marker.js run-check dod -- npx playwright test <spec> --workers=1');
       console.error('  Marcada UI pero sin superficie de UI real: declararla a mano lo decide la persona, no el agente');
-      console.error('    (lo firma en la ventana de permiso o en su terminal; queda manual-forced en gates.log).');
+      console.error('    (lo firma en la ventana de permiso o con un click en el cuadro; queda manual-forced en gates.log).');
       console.error('  Si el repo no tiene cómo probar en un navegador: la persona decide en la oferta (e2e-setup.js prepare|defer).');
     }
   } else if (marker.dodRuntimeChecked !== true) {
@@ -1616,7 +1616,7 @@ function cortarPorLosBloqueosDelPedido(c, { bloqueoMaqueta, bloqueoAdversarial, 
       process.exit(2);
     }
     console.error('  Saltear este bloqueo lo decide la persona, no el agente: si quiere, lo firma en la ventana de');
-    console.error('  permiso o en su terminal; queda had_dod_bypass=true en bypass.log.');
+    console.error('  permiso o con un click en el cuadro; queda had_dod_bypass=true en bypass.log.');
     console.error('');
     console.error(`Ver: ~/${pipelineRel('steps')}/${STEPS_LIB.byId('live-check').file}`);
     if (process.env.DOD_BYPASS !== '1') {

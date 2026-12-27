@@ -275,11 +275,12 @@ test('T4 Windows_ElGuionDeBash_SiguePorLaTerminal_YDaElComandoDeNode', { skip: S
   assert.ok(r.texto.includes(`node ${path.join(inst, 'scripts', 'ci', 'run-base-controls-window.js')} ${resto.join(' ')}`), r.texto);
   // sin renglón de sólo terminal en la lista de la persona: la sesión repite con la forma de node y ahí sale su cuadro
   assert.strictEqual(fs.existsSync(sl.archivo(casa)), false, 'no anota un renglón');
-  // lo que le ofrece el freno: la forma de node desde la consola Bash, y la terminal como opción
+  // lo que le ofrece el freno: la forma de node desde la consola Bash, sin la terminal (decisión 285); desde PowerShell,
+  // la consola Bash primero y la terminal como último recurso
   const ofrece = (tool_name) => ow.ofreceTrasDecidir(r, { evento: evento(cmd, { tool_name }), escapes: [], plataforma: 'win32', gitBash: CON_GIT, casa });
   assert.match(ofrece('Bash'), /entra por node, no por el guion de bash: corré, solo y en su forma exacta, node .*run-base-controls-window\.js approve/);
-  assert.match(ofrece('Bash'), /run-base-controls\.sh approve --terminal/);
-  assert.match(ofrece('PowerShell'), /por la consola Bash de Git de la herramienta/);
+  assert.doesNotMatch(ofrece('Bash'), /terminal/);
+  assert.match(ofrece('PowerShell'), /por la consola Bash de Git de la herramienta.*Sólo si esa consola no anda, como último recurso, va en la terminal/);
   // el guion, con un pedido escrito a mano para ese comando: tampoco firma
   const herramienta = { pid: W_TOOL.pid, inicio: W_TOOL.inicio };
   fs.mkdirSync(ow.carpeta(casa), { recursive: true });
@@ -372,7 +373,9 @@ test('T7 Windows_LaEntradaDeNode_PorPowerShell_NiegaSinGastarElClick', (t) => {
   const r = pedirWin(casa, cmd, { ...LIVIANO, evento: { tool_name: 'PowerShell' }, aprobaciones: nuncaSeMira });
   assert.strictEqual(r.decision, 'deny');
   assert.match(r.texto, /la línea de la consola PowerShell no dice qué comando corre/);
-  assert.match(r.texto, /consola Bash de la herramienta, o con --terminal/);
+  // primero la consola Bash; la terminal, como último recurso (decisión 285)
+  assert.match(r.texto, /por la consola Bash de la herramienta: ahí sale el cuadro.*como último recurso, la firma la da la persona en su terminal/);
+  assert.strictEqual(r.motivo, 'consola-powershell');
   assert.strictEqual(registros(casa).length, 0);
   // fuera de su forma exacta tampoco: dice la forma de Windows, no la de bash
   const envuelto = pedirWin(casa, `cd /c/r && ${cmd}`, { ...LIVIANO, aprobaciones: nuncaSeMira });

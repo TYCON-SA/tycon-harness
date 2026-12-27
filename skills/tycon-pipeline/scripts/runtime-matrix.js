@@ -1610,7 +1610,7 @@ function avisoFirmasDescartadas(r, storyPath) {
   const acs = [...new Set(ds.map((d) => d.ac))].sort((a, b) => a - b);
   const L = [`🟧 firma(s) DESCARTADA(S) por la cadena del registro (existen, pero no cuentan): ${acs.map((n) => '#' + n).join(', ')}`];
   for (const d of ds) L.push(`   AC#${d.ac} — ${d.approvedBy || '(sin nombre)'}${d.ts ? `, ${d.ts}` : ''} · ${d.log}:${d.line} · ${MOTIVO_EN_PALABRAS[d.motivo] || d.motivo}`);
-  L.push(`   Volvé a firmar desde tu terminal: node <skill>/scripts/marker.js runtime-waiver ${storyPath}`);
+  L.push(`   Volvé a firmar: node <skill>/scripts/marker.js runtime-waiver ${storyPath}, en la ventana de permiso o con un click en el cuadro`);
   return L;
 }
 

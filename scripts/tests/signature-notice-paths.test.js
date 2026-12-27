@@ -90,8 +90,11 @@ test('el aviso que exime a un revisor sin reporte: una ruta común sale igual qu
   assert.ok(aviso(comun).includes(`node ${comun} waive-critical`), aviso(comun));
   const blancos = '/Users/dev/mi arnes/skills/tycon-pipeline/scripts/marker.js';
   const texto = aviso(blancos);
-  // el comando y su forma para la terminal, las dos citadas
-  assert.strictEqual(texto.split(`node "${blancos}" waive-critical`).length - 1, 2, texto);
+  // el comando citado, una vez: lo aprueba la persona en la ventana o con un click en el cuadro, y la terminal ya no se
+  // ofrece (decisión 285)
+  assert.strictEqual(texto.split(`node "${blancos}" waive-critical`).length - 1, 1, texto);
+  assert.match(texto, /en la ventana o con un click en el cuadro/, texto);
+  assert.doesNotMatch(texto, /terminal/, texto);
 });
 
 test('consoleArg: lo común va sin comillas, y el bash lee cada argumento difícil tal cual se escribió (T-1155)', (t) => {
@@ -268,11 +271,13 @@ test('waive-critical, mark-tested y runtime-waiver: el comando del aviso llega i
     sinRutaSuelta(r.salida, marker);
   }
 
-  // la cita ya no firma un criterio: lo aprueba la persona en la ventana o en su terminal
+  // la cita ya no firma un criterio: lo aprueba la persona en la ventana o con un click en el cuadro, el mismo comando
+  // sin --quote; la terminal ya no se ofrece (decisión 285)
   const cita = correrEn(repo, conVentana(sinTerminal))(marker, 'runtime-waiver', story, '--acs', '1', '--approved-by', 'Dev de Prueba', '--quote', 'ok');
   assert.strictEqual(cita.status, 1, cita.salida);
   assert.match(cita.salida, /la cita ya no firma/);
-  assert.ok(cita.salida.includes(`node ${cli} runtime-waiver ${consolePath(story)} --terminal`), cita.salida);
+  assert.match(cita.salida, /en la ventana de permiso o con un click en el cuadro: este comando sin --quote/, cita.salida);
+  assert.doesNotMatch(cita.salida, /--terminal|en su terminal/, cita.salida);
   sinRutaSuelta(cita.salida, marker);
 
   // fuera de git y sin corrida, la firma va a la terminal

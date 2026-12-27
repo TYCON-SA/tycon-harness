@@ -130,7 +130,7 @@ function runtimeWaiverConOk(storyPath, argv, m) {
   // lo firma la persona que vio el criterio: el ok reenviado por otra sesión no vale acá
   if (argv.includes('--relayed-by')) {
     console.error('🚫 marker.js runtime-waiver: no se firmó — el ok para un criterio que no se puede probar en vivo no se acepta reenviado');
-    console.error('   por otra sesión: lo da la persona que lo vio, en la ventana de permiso o en su terminal.');
+    console.error('   por otra sesión: lo da la persona que lo vio, en la ventana de permiso o con un click en el cuadro.');
     process.exit(2);
   }
   const pedido = pedidoDeFirma(storyPath, argv, m);
@@ -139,7 +139,7 @@ function runtimeWaiverConOk(storyPath, argv, m) {
   // la persona lo aprueba en la ventana de permiso; la cita en la conversación ya no alcanza
   if (val('--quote')) {
     console.error('🚫 marker.js runtime-waiver: no se firmó — la cita ya no firma un criterio que no se puede probar en vivo: lo aprueba la persona');
-    console.error(`   en la ventana de permiso (este comando sin --quote) o en su terminal: node ${MARKER_CLI} runtime-waiver ${consolePath(storyPath)} --terminal`);
+    console.error('   en la ventana de permiso o con un click en el cuadro: este comando sin --quote.');
     process.exit(1);
   }
   const firma = firmaDelDueno('runtime-waiver', `criterios ${pedidos.join(', ')} de ${matrix.sid}, imposibles de probar en vivo`);
@@ -411,7 +411,7 @@ function cmdWaiveCritical(argv) {
   } else {
     // eximir un crítico lo aprueba la persona en la ventana de permiso; la cita en la conversación ya no alcanza
     if (val('--relayed-by') || val('--quote')) {
-      console.error(`🚫 marker.js waive-critical: no se eximió ${rule} — la cita o el reenvío ya no eximen un crítico: lo aprueba la persona en la ventana de permiso (este comando sin --quote ni --relayed-by) o en su terminal (--terminal).`);
+      console.error(`🚫 marker.js waive-critical: no se eximió ${rule} — la cita o el reenvío ya no eximen un crítico: lo aprueba la persona en la ventana de permiso (este comando sin --quote ni --relayed-by) o con un click en el cuadro.`);
       process.exit(1);
     }
     const firma = firmaDelDueno('critical-waiver', `${rule}${file ? ` en ${file}` : ''}: ${reason}`);
@@ -662,7 +662,7 @@ function firmasDeLaCorrida(m) {
 function cmdApproveSave(argv) {
   const { tiene } = opcionesDe(argv);
   if (tiene('--quote') || tiene('--relayed-by') || tiene('--ok')) {
-    console.error('🚫 marker.js approve-save: la cita, el reenvío y --ok no dan el ok de guardar: es una firma (la delegación, la ventana o --terminal).');
+    console.error('🚫 marker.js approve-save: la cita, el reenvío y --ok no dan el ok de guardar: es una firma (la delegación, la ventana o el click en el cuadro).');
     process.exit(1);
   }
   const m = readMarker();
@@ -748,7 +748,7 @@ function firmaDeLaDesignacion(firma, resumen, antes, alNegar) {
   const r = ownerWindow().exigir({ firma, argv: process.argv.slice(1), resumen, propia: PROPIA, antes });
   if (r.codigo !== 0) { alNegar(r.motivo); process.exit(r.codigo === 2 ? 2 : 1); }
   if (r.via !== 'click' && r.via !== 'terminal') {
-    alNegar(`la firma volvió por ${r.via}, y esto lo firma la persona con su click o en su terminal`);
+    alNegar(`la firma volvió por ${r.via}, y esto lo firma la persona con su click en el cuadro`);
     process.exit(1);
   }
   return r;
@@ -789,10 +789,10 @@ function cmdDesignateRelay(argv) {
   }
   const vigente = cw.designacionVigente();
   if (vigente && !vigente.error && vigente.sesion !== e.sesion) {
-    console.error(`⏳ La designación de esta sesión (${e.sesion}) quedó pendiente: la coordinadora sigue siendo ${vigente.sesion}, confirmada, hasta que una persona confirme ésta. Corré node scripts/lib/delegated-signing.js confirm-designation en esta pestaña y aprobala con un click, o confirmala en su terminal.`);
+    console.error(`⏳ La designación de esta sesión (${e.sesion}) quedó pendiente: la coordinadora sigue siendo ${vigente.sesion}, confirmada, hasta que una persona confirme ésta. Corré node scripts/lib/delegated-signing.js confirm-designation en esta pestaña y aprobala con un click.`);
     process.exit(0);
   }
-  if (r.firma) console.error(`✅ Esta sesión (${e.sesion}) es la «${e.rol}» de esta máquina, designada por ${e.quien}. Vale cuando una persona la confirma: corré node scripts/lib/delegated-signing.js confirm-designation en esta pestaña y aprobala con un click, o confirmala en su terminal`);
+  if (r.firma) console.error(`✅ Esta sesión (${e.sesion}) es la «${e.rol}» de esta máquina, designada por ${e.quien}. Vale cuando una persona la confirma: corré node scripts/lib/delegated-signing.js confirm-designation en esta pestaña y aprobala con un click`);
   else console.error(`✅ Esta sesión (${e.sesion}) es la «${e.rol}» de esta máquina, designada por ${e.quien}: ordena esta máquina, y las firmas siguen yendo a la ventana de la persona (${porQueNoFirma(r.aviso)}).`);
   console.error(`   Antes de seguir, leé tus reglas completas: ${path.join(SCRIPTS_DIR, '..', '..', '..', 'guides', 'coordination.md')}`);
   process.exit(0);
@@ -949,7 +949,7 @@ function cmdMarkTested(argv) {
   const { val, tiene } = opcionesDe(argv);
   const acs = [...new Set(String(val('--acs') || '').split(/[,\s]+/).filter(Boolean).map(Number))];
   if (!acs.length || acs.some((n) => !Number.isInteger(n) || n <= 0)) {
-    console.error('marker.js mark-tested: falta --acs <números de criterio, separados por coma> (la persona lo aprueba en la ventana de permiso, con un click o un «aprobado», o con --terminal).');
+    console.error('marker.js mark-tested: falta --acs <números de criterio, separados por coma> (la persona lo aprueba en la ventana de permiso, con un click o un «aprobado»).');
     process.exit(2);
   }
   // el marcador antes de decidir: con un modo de trabajo manda su casilla, no la opción de la organización
@@ -1008,7 +1008,7 @@ function cmdMarkTested(argv) {
     const persona = val('--approved-by') !== null ? cw.noEsPersona(val('--approved-by')) : null;
     if (persona) { console.error(`🚫 marker.js mark-tested: no se marcó nada — ${persona}.`); process.exit(1); }
     if (val('--quote') || val('--relayed-by')) {
-      console.error('🚫 marker.js mark-tested: no se marcó nada — la cita o el reenvío ya no firman: lo aprueba la persona en la ventana de permiso (este comando sin --quote ni --relayed-by) o en su terminal (--terminal).');
+      console.error('🚫 marker.js mark-tested: no se marcó nada — la cita o el reenvío ya no firman: lo aprueba la persona en la ventana de permiso (este comando sin --quote ni --relayed-by) o con un click en el cuadro.');
       process.exit(1);
     }
     const firma = firmaDelDueno('manual-test', `criterios ${acs.join(', ')} de ${m.storyId}`);

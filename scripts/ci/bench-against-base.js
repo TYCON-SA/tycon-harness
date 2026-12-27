@@ -371,7 +371,7 @@ function main(argv) {
     return 0;
   }
   if (signed || viaMain) return 1;
-  say(`El pedido afloja ${loose.length === 1 ? 'un freno' : `${loose.length} frenos`} sin la constancia del dueño. La firma es del dueño, en la ventana del dueño o en su terminal: ni la delegación ni la sesión designada la cubren. Cubre lo que cambia el pedido y el dueño todavía no firmó (${faltan.length} de ${entries.length} archivo(s)): lo ya firmado no se vuelve a pedir mientras no cambie, y traer main no lo vence; un archivo que cambia después pide su propia firma.`);
+  say(`El pedido afloja ${loose.length === 1 ? 'un freno' : `${loose.length} frenos`} sin la constancia del dueño. La firma es del dueño, en la ventana del dueño o con su click en el cuadro: ni la delegación ni la sesión designada la cubren. Cubre lo que cambia el pedido y el dueño todavía no firmó (${faltan.length} de ${entries.length} archivo(s)): lo ya firmado no se vuelve a pedir mientras no cambie, y traer main no lo vence; un archivo que cambia después pide su propia firma.`);
   const command = signCommand(faltan, approvalFiles[0]);
   if (command) say(`El comando, en la rama del pedido:\n   ${command}`);
   else say(`Una ruta del pedido no se puede mostrar tal cual en un comando: armá las entradas de --entries a mano con ${faltan.length} archivo(s) (${hashOf(faltan)}).`);

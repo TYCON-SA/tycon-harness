@@ -28,7 +28,8 @@ aprobarlo solo sale 2 sin escribir nada. Lo aprueba:
 
 - **una persona**, en la ventana de permiso; donde la ventana no llega (una pestaña sin permisos, una sesión de fondo),
   con un click en el cuadro de opciones o un «aprobado» escrito, según `guides/owner-signatures.md`, «Aprobar sin
-  terminal»; o en su terminal (`--approved "<su respuesta>"`, o `--terminal`); o
+  terminal»; en Codex, que no tiene cuadro, en su terminal (`--terminal`). No le ofrezcas la terminal en Claude
+  Code: una vez ofrecida, se sigue usando aunque el click ande; o
 - **la revisión automática, en un plan de rutina** (`plan_review.routine_approval: review`, de fábrica): con
   coordinadora, ella firma por delegación con la revisión que lanzó; sin coordinadora, `complete-step approve-plan` sin
   `--approved` cierra con el «aprobado» de la revisión que lanzó la propia sesión. Con `plan_review.routine_approval:
@@ -336,7 +337,7 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js complete-ste
 #   … --mockup-approved "<cita: quién aprobó la maqueta y por qué vía>"
 ```
 
-Sin `--approved` (o `--terminal`) el comando bloquea, salvo un plan de rutina con el «aprobado» de la revisión de la propia sesión (4a); en una story con pantalla, también sin `--mockup-approved`. Queda en `marker.planApproval` y en `gates.log`. No se codea "mientras tanto": el orden es plan aprobado → tests (4.0 ATDD) → código.
+Sin `--approved` (en Codex, `--terminal`) el comando bloquea, salvo un plan de rutina con el «aprobado» de la revisión de la propia sesión (4a); en una story con pantalla, también sin `--mockup-approved`. Queda en `marker.planApproval` y en `gates.log`. No se codea "mientras tanto": el orden es plan aprobado → tests (4.0 ATDD) → código.
 
 ### Quién aprobó: manual o automática
 
@@ -362,7 +363,7 @@ de rol de agente, como «coordinadora» o «claude», queda automático; un corr
 
 El límite, dicho para que nadie le pida más: el registro distingue tipos, **no prueba identidad**. Un agente que escribe
 el correo de una persona en `--approved-by` queda anotado como manual. Lo firmado de verdad por una persona es lo que
-pasa por su click en el cuadro o por su terminal (como la firma de los AC imposibles de verificar, `runtime-waiver`). El plan y la maqueta que la
+pasa por su click en el cuadro o, en Codex, por su terminal (como la firma de los AC imposibles de verificar, `runtime-waiver`). El plan y la maqueta que la
 persona firma por su cuenta (con «firmo» en su terminal, `--terminal`, con su click en el cuadro o con su «aprobado»
 escrito) quedan manuales, a nombre del usuario de la máquina; un nombre escrito en el comando no cuenta. Por las demás
 vías (la ventana de permiso), sin `--approved-by` ni `--delegated-by`, la línea queda automática «sin nombrar». La maqueta la

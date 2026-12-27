@@ -173,3 +173,48 @@ test('T8 SafetyGuardClock_AnswerCutsTheWait @decision-91 — al contestar, el fr
   for (let i = 0; i < 40 && quedan > antes; i++) { await new Promise((ok) => setTimeout(ok, 50)); quedan = vivos(); }
   assert.ok(quedan <= antes, `quedaron ${quedan - antes} sleep del reloj vivos después de contestar`);
 });
+
+// Una copia del arnés con el freno cambiado y todo lo demás enlazado: el freno carga sus ayudantes de ../lib y ../..
+function arnesConFreno(cambiar) {
+  const raiz = carpeta('sg-clock-copia-');
+  const real = path.join(__dirname, '..', '..');
+  for (const e of fs.readdirSync(real)) if (e !== 'scripts') fs.symlinkSync(path.join(real, e), path.join(raiz, e));
+  fs.mkdirSync(path.join(raiz, 'scripts', 'hooks'), { recursive: true });
+  for (const e of fs.readdirSync(path.join(real, 'scripts'))) if (e !== 'hooks') fs.symlinkSync(path.join(real, 'scripts', e), path.join(raiz, 'scripts', e));
+  for (const e of fs.readdirSync(path.dirname(GUARD))) if (e !== path.basename(GUARD)) fs.symlinkSync(path.join(path.dirname(GUARD), e), path.join(raiz, 'scripts', 'hooks', e));
+  const copia = path.join(raiz, 'scripts', 'hooks', path.basename(GUARD));
+  fs.writeFileSync(copia, cambiar(fs.readFileSync(GUARD, 'utf8')), { mode: 0o755 });
+  return copia;
+}
+
+test('T9 SafetyGuardClock_AnswerBetweenSleepAndItsNumber_LeavesNoSleep — un corte entre lanzar el sleep del reloj y anotar su número no lo deja suelto', { skip: SKIP }, async () => {
+  // 🔴 rojo si: el freno contesta justo después de que el vigía lanzó su sleep y antes de que anotara su número, y ese
+  // sleep queda vivo hasta el tope (daba rojo T8 cada tanto). En la copia, el vigía deja una marca al lanzar su sleep y
+  // no anota su número hasta que el freno terminó; el freno espera esa marca antes de cortarlo. Así el corte cae siempre
+  // en el hueco, también con la máquina cargada.
+  const lanzar = 'sleep "$SG_CLOCK_S" & _sg_s=$!';
+  const cortar = 'kill "${SG_WATCHER:-x}"';
+  const fuente = fs.readFileSync(GUARD, 'utf8');
+  assert.strictEqual(fuente.split(lanzar).length, 2, 'el vigía lanza su sleep con ese renglón: sin él, la prueba no agranda nada');
+  assert.strictEqual(fuente.split(cortar).length, 2, 'el freno corta al vigía con ese renglón: sin él, la prueba no espera la marca');
+  const copia = arnesConFreno((s) => s
+    .replace(lanzar, 'sleep "$SG_CLOCK_S" & echo hueco >> "$T9_GAP_MARK"; '
+      + 'for ((_sg_i = 0; _sg_i < 200; _sg_i++)); do kill -0 "$_sg_pid" 2>/dev/null || break; sleep 0.05; done; _sg_s=$!')
+    .replace(cortar, `for ((_sg_j = 0; _sg_j < 200; _sg_j++)); do [[ -s "$T9_GAP_MARK" ]] && break; sleep 0.05; done; ${cortar}`));
+  const vivos = () => (spawnSync('pgrep', ['-f', '^sleep 46$'], { encoding: 'utf8' }).stdout.match(/\d+/g) || []).length;
+  const antes = vivos();
+  for (const command of ['ls', 'rm -rf /']) {
+    const home = carpeta('sg-clock-home-');
+    const marca = path.join(home, 'hueco');
+    const r = spawnSync('bash', [copia], {
+      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: 'sg-clock', cwd: os.tmpdir() }),
+      encoding: 'utf8', timeout: 60000, env: { ...process.env, HOME: home, TYCON_SAFETY_TIMEOUT_S: '46', T9_GAP_MARK: marca },
+    });
+    assert.strictEqual(r.status, command === 'ls' ? 0 : 2, r.stderr);
+    // el vigía llegó al hueco: el corte llegó con el sleep lanzado y su número sin anotar
+    assert.ok(fs.existsSync(marca), `con «${command}» el vigía no llegó al hueco: así la prueba no mide nada`);
+  }
+  let quedan = vivos();
+  for (let i = 0; i < 40 && quedan > antes; i++) { await new Promise((ok) => setTimeout(ok, 50)); quedan = vivos(); }
+  assert.ok(quedan <= antes, `quedaron ${quedan - antes} sleep del reloj vivos después de contestar`);
+});

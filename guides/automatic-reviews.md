@@ -154,8 +154,7 @@ vez, al mismo revisor y sin que cambie su revisión: en Claude Code, el gancho d
 pedido; en Codex, el lanzador lo corre una vez más sobre el mismo contexto, con su propio reporte. Lo que conteste
 después cuenta en la misma vuelta, y el pedido no suma una vuelta ni una salida. Si tampoco lo da, el cierre lo dice
 («ya se le pidió el renglón una vez») y queda la exención de una persona: el agente corre `marker.js waive-critical
---rule SIN-REPORTE --file <revisor> --reason '<por qué>'` y ella la aprueba en la ventana o en el cuadro (o lo corre en
-su terminal, con `--terminal`). Si nunca se le pidió (por ejemplo, el gancho no corrió), el cierre dice primero
+--rule SIN-REPORTE --file <revisor> --reason '<por qué>'` y ella la aprueba en la ventana o en el cuadro. Si nunca se le pidió (por ejemplo, el gancho no corrió), el cierre dice primero
 cómo pedírselo al mismo agente. Una exención por delegación no alcanza para dar algo por arreglado: eso lo cierra una
 vuelta nueva del revisor o el dueño. Una ejecución sin nada anotado (por ejemplo, de antes de este control) lo dice en
 una línea y sigue.

@@ -473,15 +473,11 @@ function diferencia(antes, despues) {
   return null;
 }
 
-// Los dos carteles que en Windows dicen otra cosa a propósito: la foto, grabada fuera de Windows, se pasa a lo que dicen ahí
-const MARKER_ESTABLE = 'node "<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js"';
+// El cartel que en Windows dice otra cosa a propósito: la foto, grabada fuera de Windows, se pasa a lo que dice ahí
 const EN_WINDOWS = {
   // la consola de Windows no cita un JSON igual que las otras: el comando va con banderas (marker-adhoc.js)
   'adhoc-set-sin-terminal': [`'{"reason":"arreglo del texto del botón","datos":"sin-cambio","allowedFiles":["src/a.js"]}' --terminal`,
     '--reason "arreglo del texto del botón" --data sin-cambio --file src/a.js --terminal'],
-  // la forma de la terminal va como un renglón más (owner-window.js `formasDeFirmar`)
-  'story-skill-bypass': ['     · o desde la pestaña de la coordinadora,',
-    `     · o en tu terminal: ${MARKER_ESTABLE} sign-file story-skill-bypass <archivo> --terminal --for-session ${SID}\n     · o desde la pestaña de la coordinadora,`],
 };
 
 /** La foto de un caso como sale en esta plataforma. Si el texto que cambia ya no está en la foto, tira: no lo saltea. */
@@ -634,7 +630,7 @@ if (GRABAR) {
   });
 }
 
-test('T3c Marker_WindowsShapes: la ruta de Windows entra en un JSON, y los dos carteles de Windows son los del programa', () => {
+test('T3c Marker_WindowsShapes: la ruta de Windows entra en un JSON, y el cartel de Windows es el del programa', () => {
   const m = { repo: 'C:\\Users\\x\\repo', story: 'C:\\Users\\x\\repo\\specs\\story.md', home: 'C:\\Users\\x', env: {} };
   assert.deepStrictEqual(JSON.parse(argumento(CASOS.find((c) => c.id === 'set-ok').argv[1], m)), { storyId: '9.1', storyPath: m.story, repoPath: m.repo });
   assert.strictEqual(argumento('{REPO}', m), m.repo, 'un argumento suelto va tal cual');
@@ -643,12 +639,11 @@ test('T3c Marker_WindowsShapes: la ruta de Windows entra en un JSON, y los dos c
     assert.strictEqual(fotoDe(id, casos[id], 'darwin'), casos[id], 'fuera de Windows, la foto tal cual');
     assert.ok(diferencia(casos[id], fotoDe(id, casos[id], 'win32')), `${id}: en Windows cambia`);
   }
-  // el renglón de más es el que arma el programa para Windows, no uno escrito acá
+  // las formas de firmar son las mismas en Windows: sin el renglón de la terminal (decisión 285)
   const { formasDeFirmar } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
-  const conCasa = (plataforma) => formasDeFirmar('story-skill-bypass', undefined, SID, { plataforma }).renglones.map((r) => r.replace(/node "[^"]+"/, () => MARKER_ESTABLE));
-  const deMas = conCasa('win32').filter((r) => !conCasa('darwin').includes(r));
-  assert.strictEqual(deMas.length, 1);
-  assert.ok(fotoDe('story-skill-bypass', casos['story-skill-bypass'], 'win32').stderr.includes(`     · ${deMas[0]}\n`), deMas[0]);
+  const conCasa = (plataforma) => formasDeFirmar('story-skill-bypass', undefined, SID, { plataforma }).renglones;
+  assert.deepStrictEqual(conCasa('win32'), conCasa('darwin'));
+  assert.strictEqual(fotoDe('story-skill-bypass', casos['story-skill-bypass'], 'win32'), casos['story-skill-bypass'], 'en Windows, la foto tal cual');
 });
 
 test('T3d Marker_ProcessTreeReasons: lo que sale de leer los procesos no cuenta como cambio, y cualquier otra diferencia en ese renglón sí', () => {
