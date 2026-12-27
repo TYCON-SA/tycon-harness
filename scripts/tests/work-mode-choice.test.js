@@ -628,6 +628,40 @@ test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', () => {
   assert.match(o.message, /apagad/);
 });
 
+// La versión que corre de la T23 de los modos, que mira en el código quién los carga: con los modos apagados de fábrica y
+// sin registro en la rama, ningún lector abre los modos de la organización. Es lo que cuida que un dev de producto no
+// vea nada distinto hasta el día de salida.
+// 🔴 mutación: leer los modos antes de mirar si el cuadro está prendido (`modosDe` antes de `on` en askFor, record o
+// atEntry), dejar la ficha de una tarea sin mirar LIVE en el gancho, o que la corrida tome el modo predeterminado cuando
+// la rama no tiene registro: cualquiera abre los modos con todo apagado.
+test('T18b WorkModes_LectoresDetrasDelRegistro_SinRegistroNadieLee @story-9.5 @ac-21', (t) => {
+  const RM = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
+  const GANCHO = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
+  const leidas = [];
+  const original = WM.readModes;
+  WM.readModes = (...args) => { leidas.push(new Error('lectura').stack.split('\n')[2].trim()); return original(...args); };
+  t.after(() => { WM.readModes = original; });
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  const tree = perfil();
+  // las entradas del encargo, con lo de fábrica
+  assert.equal(WMC.atEntry({ casa, repo: dir, tree, sesion: 'ses-1', cambio: 'wt/a' }), null);
+  assert.equal(WMC.askFor({ casa, tree, sesion: 'ses-1', cambio: 'wt/a' }), null);
+  assert.equal(WMC.record({ casa, repo: dir, tree, sesion: 'ses-1', cambio: 'wt/a' }).ok, false);
+  assert.equal(WMC.proposeModes({ casa, tree, sesion: 'c', tasks: [{ task: 'x', mode: 'improvement', why: 'y' }] }).ok, false);
+  // el gancho del cuadro, con una respuesta a un cuadro de modo: sin LIVE no deja ficha
+  const sello = `modo de trabajo · tarea ${'a'.repeat(12)} · sesión c`;
+  assert.deepEqual(GANCHO.fichasDeTareas(casa, [{ tipo: 'modo', sesion: 'c', ts: new Date(AHORA).toISOString(), pregunta: sello, respuesta: 'Urgencia' }], { tree }), { escritas: [], problemas: [] });
+  // la corrida, en una rama sin registro: sin modo, los pasos de hoy
+  assert.equal(RM.modeOf({ repo: dir, casa, log: () => {} }), null);
+  assert.deepEqual(leidas, [], `nadie lee los modos con todo apagado:\n${leidas.join('\n')}`);
+  assert.equal(archivos(dir).length, 0);
+  assert.ok(!fs.existsSync(path.join(stateDir(casa), 'work-mode-choices')));
+  // la misma espía ve la lectura cuando el cuadro se prende: la prueba no pasa por una espía que nunca mira
+  assert.ok(WMC.askFor({ casa, tree, sesion: 'ses-1', cambio: 'wt/a', live: true }));
+  assert.ok(leidas.length > 0, 'con el cuadro prendido, askFor lee los modos');
+});
+
 test('T20 WorkModeChoice_Tandas_UnModoCadaUna @story-9.5 @ac-15', () => {
   const casa = tmp('wmc-casa-');
   const tree = perfil();
