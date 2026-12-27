@@ -10,8 +10,9 @@
 # marcha. La categoría de cada lenguaje es la misma que usaba la de fábrica (`/language:<lenguaje>`), así las alertas
 # siguen siendo las mismas.
 #
-# Su forma exacta la lleva scripts/ci/check-public-workflow.js (`--code-scanning`): cambiar este archivo es cambiar
-# `SCANNING_SHAPE` en el mismo commit. Las pruebas: scripts/tests/code-scanning-workflow.test.js.
+# Lo controla scripts/ci/check-public-workflow.js (`--code-scanning`): cuándo corre, los permisos, las acciones por sha, el
+# checkout sin la credencial y el paso que decide si se hereda la calidad, que va copiado ahí: se cambian juntos. Las
+# pruebas: scripts/tests/code-scanning-workflow.test.js.
 name: code-scanning
 # el final del título dice de qué pedido y contra qué base es cada ejecución: lo lee pr-quality-gate.js
 run-name: ${{ github.event_name == 'pull_request' && format('{0} · pedido {1} → {2}', github.event.pull_request.title, github.event.pull_request.number, github.base_ref) || '' }}
@@ -79,7 +80,7 @@ jobs:
       # sobre la base de datos que ya armó el análisis. Nunca rojo (scripts/ci/new-quality-findings.js sale 0 y dice «NO MEDIDA» si no
       # pudo medir). Corre el guion del pedido, así que cambiarlo pide la firma del dueño (scripts/ci/controls-from-base.json,
       # `workflow-shape`), como cambiar este archivo. El análisis tiene su propio tope: colgado, el aviso dice «NO MEDIDA».
-      # Quien frena con ese aviso es el trabajo `quality` de ci.yml (T-862), que lee las anotaciones de este paso.
+      # Quien frena con ese aviso es el paso «Calidad del pedido» de ci.yml (T-862), que lee las anotaciones de este paso.
       # La base es el primer padre del commit de mezcla, main en el momento de mezclar. La que trae el evento no se mueve con
       # main: comparar con ella le cobraría a este pedido los renglones de los que entraron después.
       # En la cola es la base del grupo.
