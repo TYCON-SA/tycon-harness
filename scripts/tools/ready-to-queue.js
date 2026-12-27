@@ -133,7 +133,8 @@ function perfilAca(repo, p, { home = os.homedir(), reposRoot, topeMs = 120000 } 
     const a = git(['-c', `core.attributesFile=${vacio}`, '-c', 'core.autocrlf=false', 'archive', '--format=tar', '-o', tar, punta], sinGitDelPadre({ GIT_ATTR_NOSYSTEM: '1' }));
     if (!a.ok) return no(`no pude extraer la punta del pedido (${limpio(a.err, 120)})`);
     if (queda() <= 0) { vencido = true; return no('sin tiempo'); }
-    const x = spawnSync('tar', ['-xf', tar, '-C', arbol], { encoding: 'utf8', timeout: queda(), windowsHide: true });
+    // con nombres sueltos desde la temporal: el tar de Git en Windows lee el `C:` de una ruta como el nombre de otra máquina
+    const x = spawnSync('tar', ['-xf', path.basename(tar), '-C', path.basename(arbol)], { cwd: tmp, encoding: 'utf8', timeout: queda(), windowsHide: true });
     if (x.error && x.error.code === 'ETIMEDOUT') vencido = true;
     if (x.status !== 0) return no(`no pude extraer la punta del pedido (${limpio(x.stderr || (x.error && x.error.message), 120)})`);
     // lo extraído tiene que ser la punta entera: tantos archivos como los de la punta
