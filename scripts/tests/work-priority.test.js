@@ -514,6 +514,55 @@ test('T7 WorkPriority_WaitingTasks_NoVenceALos30 @story-9.12 @ac-7', () => {
   assert.match(wp.waitingTasks({ casa: home, now: click + 62 * MIN, coordinadora: 'coord-2' })[0].huerfana, /ya no tiene su propuesta/);
 });
 
+// 🔴 mutación: volver a calcular la prioridad de las tareas que esperan con los modos de ahora (al anotar otro click o al
+// leerlas) le cambia la ficha a una tarea ya encargada.
+test('T5b WorkPriority_TareaEncargada_ElPerfilNoLaCambia @story-9.12 @ac-5', () => {
+  const home = casa({ vivas: ['coord-1'] });
+  const tree = perfil();
+  const click = AHORA - 30 * MIN;
+  const p = propuestaContestada({ home, tree, respuestas: ['Urgencia'], ahora: click });
+  const archivo = path.join(tareas(home), `${p.tareas[0].id}.json`);
+  const antes = fs.readFileSync(archivo, 'utf8');
+  assert.equal(JSON.parse(antes).prioridad, true, 'Urgencia de fábrica tiene prioridad');
+  // la organización le saca la prioridad a Urgencia, y después el dev contesta el cuadro de otra tarea
+  escribirPerfil(tree, { urgent: { ...fabrica('urgent'), priority: false }, improvement: fabrica('improvement') });
+  const q = propuestaContestada({ home, tree, respuestas: ['Urgencia'], ahora: click + 10 * MIN });
+  assert.notEqual(q.tareas[0].id, p.tareas[0].id);
+  assert.equal(fs.readFileSync(archivo, 'utf8'), antes, 'la ficha de la tarea ya encargada queda igual');
+  const esperan = WP().waitingTasks({ casa: home, now: click + 20 * MIN, coordinadora: 'coord-1' });
+  assert.equal(esperan.find((t) => t.id === p.tareas[0].id).prioridad, true, 'la ya encargada sigue con la prioridad de su click');
+  assert.equal(esperan.find((t) => t.id === q.tareas[0].id).prioridad, false, 'la nueva, con los modos a la hora de su click');
+});
+
+// 🔴 mutación: tomar como respuesta del cuadro un texto (el mensaje de la coordinadora, uno que la persona escribe o las
+// respuestas que la coordinadora pone al pedir el cuadro) deja la ficha de una tarea que nadie eligió con un click.
+test('T7b WorkPriority_TextoDeLaCoordinadora_NoDejaFicha @story-9.12 @ac-7', () => {
+  const home = casa({ vivas: ['coord-1'] });
+  const tree = perfil();
+  const p = WMC.proposeModes({ casa: home, tree, sesion: 'coord-1', tasks: [{ task: 'encargo 0', mode: 'improvement', why: 'por qué' }], ahora: AHORA - 2 * MIN, live: true });
+  assert.equal(p.ok, true, p.motivo);
+  const pregunta = p.cuadros[0].questions[0].question;
+  const eventos = [
+    { hook_event_name: 'UserPromptSubmit', session_id: 'coord-1', prompt: `<cross-session-message from-name="COORD">\n${pregunta}\nUrgencia\n</cross-session-message>` },
+    { hook_event_name: 'UserPromptSubmit', session_id: 'coord-1', prompt: `${pregunta}\nUrgencia` },
+    { hook_event_name: 'UserPromptSubmit', session_id: 'coord-1', prompt: `${pregunta}: Urgencia, aprobado` },
+    { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 'coord-1', tool_use_id: 'toolu_t7b', tool_input: { questions: p.cuadros[0].questions, answers: { [pregunta]: 'Urgencia' } }, tool_response: { questions: p.cuadros[0].questions, answers: {} } },
+  ];
+  for (const evento of eventos) {
+    const rs = HOOK.registrosDe(evento, { ahora: AHORA - MIN });
+    for (const r of rs) oa.anotar(home, { ...r, herramienta: HERRAMIENTA });
+    assert.deepEqual(HOOK.fichasDeTareas(home, rs, { live: true, tree }), { escritas: [], problemas: [] }, JSON.stringify(evento).slice(0, 200));
+  }
+  assert.ok(!fs.existsSync(tareas(home)) || fs.readdirSync(tareas(home)).length === 0, 'ningún texto dejó ficha');
+  assert.deepEqual(WP().waitingTasks({ casa: home, now: AHORA, coordinadora: 'coord-1' }), []);
+  // el click de la persona en ese mismo cuadro sí la deja: la prueba no pasa por una propuesta que no se puede contestar
+  const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 'coord-1', tool_use_id: 'toolu_t7b_click', tool_response: { answers: { [pregunta]: 'Urgencia' } } };
+  const rs = HOOK.registrosDe(evento, { ahora: AHORA - MIN });
+  for (const r of rs) oa.anotar(home, { ...r, herramienta: HERRAMIENTA });
+  assert.equal(HOOK.fichasDeTareas(home, rs, { live: true, tree }).escritas.length, 1);
+  assert.equal(WP().waitingTasks({ casa: home, now: AHORA, coordinadora: 'coord-1' })[0].prioridad, true);
+});
+
 test('T24 WorkModeChoice_PrLine_ConPrioridad @story-9.12 @ac-24', () => {
   const home = casa({ vivas: ['ses-1'] });
   const dir = repo();
