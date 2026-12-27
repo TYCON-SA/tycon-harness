@@ -82,7 +82,7 @@ const carpetaDeLaSesion = (stateDir, sid) => path.join(carpetaDeComparar(stateDi
 
 /**
  * Borra los clones de las corridas que ya no están abiertas (sin marcador en `active/` y fuera de `enUso`, las sesiones
- * que marker-shared.js `sesionesEnUso` da por usadas). Devuelve las sesiones barridas.
+ * que frozen-tree.js `sesionesEnUso` da por usadas). Devuelve las sesiones barridas.
  */
 function barrer(stateDir, { enUso = new Set(), fallas = [] } = {}) {
   let sesiones = [];

@@ -628,7 +628,7 @@ test('T15 Regression_OldLedgersAndCleanup @story-8.161 @ac-14 — (parte A) las 
 // 🔴 Falla con: las copias de una corrida podada o cortada quedando para siempre (8,4 GB en una máquina, una semana
 // después), o un barrido que se lleva las de una sesión en uso: la que adoptó la ejecución abierta lee las vueltas de la
 // anterior, una sesión viva o una podada hace poco la puede rearmar. Sin saber cuáles están en uso, no borra nada.
-test('Barrido_CopiasDeCorridasCerradas — se borran las de sesiones sin uso; las de una ejecución abierta, viva o podada hace poco quedan', () => {
+test('Barrido_CopiasDeCorridasCerradas — se borran las de sesiones sin uso; las de una ejecución abierta, viva o podada hace poco (con su cadena) quedan', () => {
   const home = tmp('ft-barrido-');
   const estado = path.join(home, 'estado');
   const poner = (rel, texto = null) => {
@@ -637,8 +637,9 @@ test('Barrido_CopiasDeCorridasCerradas — se borran las de sesiones sin uso; la
     if (texto !== null) fs.writeFileSync(p, texto);
   };
   poner(path.join('active', 's-abierta.json'), JSON.stringify({ sessionId: 's-abierta', lastTouch: new Date().toISOString(), sesionesAnteriores: ['s-adoptada'] }));
-  poner(path.join('pruned', 's-podada.json'), '{}');
-  const copias = ['frozen/s-abierta', 'frozen/s-adoptada', 'frozen/s-podada', 'frozen/s-viva', 'compare-previous/s-abierta',
+  // la podada hace poco adoptó otra: rearmada, vuelve a leer lo que congeló ésa (hallazgo del pase)
+  poner(path.join('pruned', 's-podada.json'), JSON.stringify({ adoptedFrom: 's-de-la-podada' }));
+  const copias = ['frozen/s-abierta', 'frozen/s-adoptada', 'frozen/s-podada', 'frozen/s-de-la-podada', 'frozen/s-viva', 'compare-previous/s-abierta',
     'green-full/s-abierta-0123456789ab', 'green-full/sesion-0123456789ab'];
   const cerradas = ['frozen/s-cerrada', 'compare-previous/s-cerrada', 'green-full/s-cerrada-0123456789ab', 'red-full/s-cerrada-0123456789ab'];
   for (const c of [...copias, ...cerradas]) poner(path.join(c, 'algo.txt'), 'x\n');

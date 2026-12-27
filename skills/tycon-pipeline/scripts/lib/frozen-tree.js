@@ -489,8 +489,8 @@ function remove(stateDir, sid) {
 
 /**
  * Borra las copias de las corridas que ya no están abiertas (sin marcador en `active/`): las de una corrida cortada o
- * cerrada con `clear-session --lost`. `enUso`: las sesiones que no se tocan aunque no tengan marcador (marker-shared.js
- * `sesionesEnUso`: la cadena de una ejecución abierta, las vivas). Devuelve las sesiones barridas; lo que no pudo borrar
+ * cerrada con `clear-session --lost`. `enUso`: las sesiones que no se tocan aunque no tengan marcador (`sesionesEnUso`, abajo:
+ * la cadena de una ejecución abierta o podada hace poco, las vivas). Devuelve las sesiones barridas; lo que no pudo borrar
  * lo suma a `fallas`, si se la pasan.
  */
 function sweep(stateDir, { enUso = new Set(), fallas = [] } = {}) {
@@ -519,8 +519,8 @@ const PODADA_EN_USO_MS = 7 * 24 * 3600 * 1000;
 
 /**
  * Las sesiones en uso: la cadena de sesiones de cada ejecución abierta (la que adoptó lee las vueltas que congeló la
- * anterior; advisor-round.js `sesionesDeLaEjecucion`), una sesión de Claude Code con su proceso vivo, y una ejecución
- * podada hace menos de 7 días. `{ usadas }` o `{ motivo }` si algo de eso no se pudo leer: no saber no es «sin uso».
+ * anterior; advisor-round.js `sesionesDeLaEjecucion`), una sesión de Claude Code con su proceso vivo, y la cadena de una
+ * ejecución podada hace menos de 7 días. `{ usadas }` o `{ motivo }` si algo de eso no se pudo leer: no saber no es «sin uso».
  * `sesionesDe(marcador, sid)` la pasa quien llama (advisor-round.js `sesionesDeLaEjecucion`): este archivo lo carga
  * también el sitio, y aquélla le sumaría a su imagen medio arnés.
  */
@@ -545,7 +545,12 @@ function sesionesEnUso(stateDir, { sesionesDe, home = os.homedir(), vivas, ahora
   const podadas = leer(path.join(stateDir, 'pruned'));
   if (podadas.error) return { motivo: `no pude leer las ejecuciones podadas (${podadas.error})` };
   for (const f of podadas.nombres.filter((n) => n.endsWith('.json'))) {
-    try { if (fs.statSync(path.join(stateDir, 'pruned', f)).mtimeMs > ahora - PODADA_EN_USO_MS) sumar(f.replace(/\.json$/, '')); } catch (_) { return { motivo: `no pude leer la ejecución podada ${f}` }; }
+    // con su cadena entera, como una abierta: rearmada, vuelve a leer las vueltas que congelaron las que adoptó
+    try {
+      const p = path.join(stateDir, 'pruned', f);
+      if (fs.statSync(p).mtimeMs <= ahora - PODADA_EN_USO_MS) continue;
+      for (const s of sesionesDe(nativeRecord(JSON.parse(fs.readFileSync(p, 'utf8'))), f.replace(/\.json$/, ''))) sumar(s);
+    } catch (_) { return { motivo: `no pude leer la ejecución podada ${f}` }; }
   }
   return { usadas };
 }
