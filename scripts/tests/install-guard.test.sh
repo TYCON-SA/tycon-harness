@@ -487,8 +487,10 @@ fi
 # afuera. Sin ella, el vigía también mata, y no se sabe cuál de los dos fue. En los dos casos sale 2.
 { sed -n -e '/^registro_de() {/,/^}/p' -e '/^anotar() {/,/^}/p' -e '/^frenar() {/,/^}/p' -e '/^donde_estaba() {/,/^}/p' -e '/^sin_decidir() {/,/^}/p' \
     -e '/^matar_arbol() {/p' "$SHIM"
-  # $1 = la señal del reloj (vacía: ninguna se pudo atrapar) · $2 = la señal que mata al trabajo
-  printf 'RAIZ="${RAIZ_CORTE:-}"; RELOJ=60; SENAL="$1"\nsleep 30 & pid=$!\nsleep 30 & vigia=$!\nkill -"$2" "$pid"\n'
+  # $1 = la señal del reloj (vacía: ninguna se pudo atrapar) · $2 = la señal que mata al trabajo. La señal llega con el
+  # lanzador ya esperando, como en un corte de verdad (el reloj o una señal de afuera llegan durante el `wait`): mandada
+  # antes, con la máquina cargada bash cosecha el trabajo antes del `wait` y su «Killed» sale fuera del `2>/dev/null`
+  printf 'RAIZ="${RAIZ_CORTE:-}"; RELOJ=60; SENAL="$1"\nsleep 30 & pid=$!\nsleep 30 & vigia=$!\n( exec >/dev/null 2>&1 </dev/null; sleep 0.5; kill -"$2" "$pid" ) &\n'
   sed -n '/^wait "\$pid"/,/^esac/p' "$SHIM"
   # si el tramo no frena, 99: ni 0 ni 2
   echo 'exit 99'

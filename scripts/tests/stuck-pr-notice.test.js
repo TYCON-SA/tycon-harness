@@ -1970,6 +1970,31 @@ test('T25 StuckPr_ConPrioridad_RetencionTermina @story-9.12 @ac-19', () => {
   assert.ok(r.lines.includes('⚠️ el pedido 900 con prioridad lleva una hora listo sin encolar: ya no retengo los demás de harness.'), r.lines.join('\n'));
 });
 
+// 🔴 mutación: seguir reteniendo con lo anotado de una lectura anterior cuando el pedido con prioridad ya no aparece (se
+// cerró), o tomar el choque como «la plataforma todavía calcula», deja a los demás de su repo esperando a uno que no entra.
+test('T25b StuckPr_ConPrioridad_RetencionTermina_SeCerroOChoca @story-9.12 @ac-19', () => {
+  const ahora = Date.now();
+  const casos = [['se cerró', []], ['quedó en choque', [conPrio({ mergeState: 'conflict', mergeStatus: 'DIRTY' })]]];
+  for (const [que, despues] of casos) {
+    const w = mundo([]);
+    conPrioridad(w.home, 'fix/900', 'Urgencia', ahora - 30 * 60000);
+    const dir = stateDir(w.home);
+    fs.mkdirSync(dir, { recursive: true });
+    const otro = listo(1039, { sourceCommit: OID(1039) });
+    // listo y fuera de la cola: retiene al del mismo repo
+    const antes = llamadasDe();
+    SPN().reencolarLosListos(dir, [ghRepo], { 'acme/harness': { ok: true, value: [conPrio(), otro] } }, ahora - 5 * 60000, { run: antes.run, env: {}, equipo, home: w.home, accountHome: w.home, calidad: EN_CERO });
+    assert.deepStrictEqual(antes.calls, [], `${que}: mientras está listo, retiene`);
+    // la lectura siguiente: ya no retiene, y el del mismo repo se re-encola como hoy
+    const leidas = { 'acme/harness': { ok: true, value: [...despues, otro] } };
+    const r = SPN().retencion({ dir, casa: w.home, repos: [ghRepo], leidas, ahora, escribir: false });
+    assert.deepStrictEqual(r.porRepo, {}, `${que}: ${JSON.stringify(r)}`);
+    const a = llamadasDe();
+    SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora, { run: a.run, env: {}, equipo, home: w.home, accountHome: w.home, calidad: EN_CERO });
+    assert.ok(a.calls.some((c) => c.includes('PR_kw1039')), `${que}: el del mismo repo vuelve a re-encolarse\n${a.calls.join('\n')}`);
+  }
+});
+
 // 🔴 mutación: armar las líneas con la retención de la foto sin mirar la consulta en vivo deja al 882 con «esperá: primero el pedido 900».
 test('R3 StuckPr_ConPrioridad_YaEntro_SueltaLaRetencion @story-9.12 @ac-19', () => {
   const w = mundo([]);

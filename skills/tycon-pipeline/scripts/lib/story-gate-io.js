@@ -1732,7 +1732,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   let extraActionStop = null;
   if (conHistoria && marker.workMode && marker.workMode.acciones) {
     try {
-      if (require('./steps.js').isPending(marker, 'implement')) extraActionStop = require('./extra-actions.js').pendingStop({ marker, paso: 'implement', momento: 'before' });
+      if (require('./run-facts.js').isPending(marker, 'implement')) extraActionStop = require('./extra-actions.js').pendingStop({ marker, paso: 'implement', momento: 'before' });
     } catch (e) { extraActionStop = { ref: null, nombre: '(no pude leerla)', motivo: `no pude leer las acciones extra (${String(e.message).split('\n')[0]})` }; }
   }
   // sin camino rápido ni historia, la regla del camino corto para la ruta (sólo en el repo del arnés da algo)

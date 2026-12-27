@@ -33,7 +33,7 @@
 
     "command-reader-copies": { "ceiling": 1, "day4": 1 },
 
-    "upward-dependencies": { "ceiling": 245 },
+    "upward-dependencies": { "ceiling": 241, "margin": 2 },
 
     "unread-loads": { "ceiling": 356 },
 
@@ -65,16 +65,17 @@
       "skills/tycon-pipeline/scripts/lib/state-dir.js", "skills/tycon-pipeline/scripts/lib/tmp-path.js",
       "skills/tycon-pipeline/scripts/lib/trunk-branch.js"
     ] },
-    { "name": "hechos", "what": "el lector de comandos y el registro de las firmas", "paths": [
+    { "name": "hechos", "what": "el lector de comandos, el registro de las firmas y lo que se lee de una corrida", "paths": [
       "scripts/lib/command-readers.js", "scripts/lib/command-tokens.js", "scripts/lib/guard-record.js",
       "scripts/lib/shell-parse.js", "scripts/lib/shell-parse-texts.js", "scripts/lib/signature-log.js",
       "scripts/lib/signatures.js",
       "scripts/lib/signed-record-approval.js", "skills/tycon-pipeline/scripts/lib/command-vars.js",
       "skills/tycon-pipeline/scripts/lib/command-vars-dual.js",
-      "skills/tycon-pipeline/scripts/lib/signed-record-folder.js"
+      "skills/tycon-pipeline/scripts/lib/signed-record-folder.js", "skills/tycon-pipeline/scripts/lib/run-facts.js"
     ] },
     { "name": "decision", "what": "los frenos y las firmas: con los hechos y las reglas, pasa, avisa, pregunta o frena", "paths": [
       "scripts/lib/approver.js", "scripts/lib/automatic-signing.js", "scripts/lib/bmad-guard.js",
+      "scripts/lib/mode-signatures.js", "scripts/lib/modes-launch.js", "skills/tycon-pipeline/scripts/lib/rule-check.js",
       "scripts/lib/ci-bypass.js", "scripts/lib/delegated-signing.js", "scripts/lib/harness-sign.js",
       "scripts/lib/owner-*.js", "scripts/lib/shadow-mode.js", "scripts/lib/signature-list.js",
       "scripts/lib/signature-sources.js", "scripts/lib/suspension.js", "scripts/lib/who-signs.js",
