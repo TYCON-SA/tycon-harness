@@ -61,10 +61,7 @@
           { "glob": "scripts/ci/overlay-harness.js", "reason": "pone la copia de GitHub encima del checkout de Azure en los nocturnos del equipo, que quedan afuera, y usa el reparto del corte (split.js), que también (story 8.26, tanda B)" },
           { "glob": "new-product-templates/**", "reason": "las plantillas con que el equipo da de alta un producto en su Azure DevOps: copian los pipelines de productos reales. Quedan sólo en el interno (decidido el 2026-09-28)" },
           { "glob": ".engram-project", "reason": "prende la memoria del equipo en este repo; sin él, la memoria está apagada (el default documentado)" },
-          { "glob": "scripts/tests/fixtures/legacy-names-d1/**", "reason": "la clasificación de claves de la tanda D1 de la 8.9: nombra a propósito los nombres viejos (es la historia de la tanda) y su prueba se saltea en la copia pública, sin el mapa del equipo" },
-          { "glob": "scripts/tests/fixtures/legacy-names-f/**", "reason": "la clasificación de la tanda F de la 8.9 (las carpetas internas), archivo por archivo: es la historia de la tanda, nombra archivos que la copia no trae, y su prueba se saltea en la copia pública, sin el mapa del equipo" },
           { "glob": "scripts/controls-bench/evidence/**", "reason": "salida cruda de ejecuciones reales; las conclusiones están en las guías (story 8.10.3)" },
-          { "glob": "scripts/tests/fixtures/product-pipeline/**", "reason": "los pipelines de un producto del equipo; sólo los usa legacy-names-product-pipeline.test.sh, que no viaja (story 8.10.3)" },
           { "glob": "scripts/nightly/dashboard/declared.json", "reason": "datos operativos del equipo; la copia lleva un sintético con la misma forma (story 8.10.3)" }
         ]
       },
@@ -136,8 +133,7 @@
     { "root": "arnes", "path": "tests/split.test.js", "reason": "prueba el reparto del corte (scripts/publishing/split.js y split.json), que queda afuera (story 8.26, tanda A)" },
     { "root": "arnes", "path": "tests/team-repo.test.js", "reason": "prueba scripts/publishing/team-repo.js, que queda afuera (story 8.25, tanda A2b)" },
     { "root": "arnes", "path": "tests/overlay-harness.test.js", "reason": "prueba la superposición de los nocturnos del equipo (scripts/ci/overlay-harness.js), que queda afuera (story 8.26, tanda B)" },
-    { "root": "arnes", "path": "tests/mirror-pipeline.test.sh", "reason": "prueba pipelines/azure-pipelines-public-leak-check.yml y lee scripts/publishing/public-repos.json, que quedan afuera: en la copia no hay pipeline de publicación que medir (story 8.8, tanda B)" },
-    { "root": "arnes", "path": "tests/legacy-names-product-pipeline.test.sh", "reason": "necesita un commit del repo del equipo (su dato de prueba BASE): afuera no corre nunca (story 8.10.3)" }
+    { "root": "arnes", "path": "tests/mirror-pipeline.test.sh", "reason": "prueba pipelines/azure-pipelines-public-leak-check.yml y lee scripts/publishing/public-repos.json, que quedan afuera: en la copia no hay pipeline de publicación que medir (story 8.8, tanda B)" }
   ],
   "casesOutside": [],
   "__empty": "Claves de un JSON del arnés que no viajan con su valor: quedan vacías y el resto del archivo igual.",

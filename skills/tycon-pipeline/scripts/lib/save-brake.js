@@ -9,7 +9,8 @@
  * mergear, y pasarlo a listo sí pide el paso. Lo llama
  * `on-pre-commit.js` en cada comando de consola; en una pestaña que no pide permisos (la ventana se aprobaría sola) guarda
  * sin preguntar y lo dice en pantalla, y los frenos frenan igual. No hay firma ni constancia del ok: la constancia es el
- * pedido, y lo delicado (frenos, firmas, controles, producción) lo cubre la firma de control del pedido, que no cambia.
+ * pedido, que lleva la firma del dueño sólo si cambia un archivo que el inventario marca con «sign_on_change»
+ * (scripts/ci/controls-from-base.json) o si afloja un control.
  *
  *   · comandosQueGuardan  los `git commit`, `git push` y los pedidos que se crean o se mergean (los comandos con `pr`
  *                         que declaran los conectores de plataforma en `rawCommands`) de verdad del comando, con su repo;

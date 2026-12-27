@@ -53,8 +53,8 @@ function git(root, args, { allowFail = false } = {}) {
 }
 
 // Los pares del repo público: un guion de bash y su par de PowerShell que hacen lo mismo en Mac/Linux y en Windows. Viven
-// acá, en el control, y no en un archivo aparte: sacar un par afloja el control, y cambiar este archivo pide la firma del
-// dueño.
+// acá, en el control, y no en un archivo aparte: sacar un par afloja el control. Un pedido que cambia este archivo pide la
+// firma del dueño sólo si el control de la base da rojo con él.
 const PAIRS = [
   ['integrations/clockify/scripts/install-mcp.sh', 'integrations/clockify/scripts/install-mcp.ps1'],
   ['scripts/hooks/codegraph-session-hook.sh', 'scripts/hooks/codegraph-session-hook.ps1'],

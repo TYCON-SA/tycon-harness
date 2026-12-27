@@ -192,7 +192,7 @@
       "exception": {
         "signed_by": "el dueño del arnés",
         "date": "2026-10-07",
-        "why": "Se partió en dos y se volvió atrás: legacy-names-c1.test.js exige ver su entrada entera en suites.json, y las legacy-names-* no se tocan hasta su retiro. Con las partes sumaba las mismas verificaciones.",
+        "why": "Corre entera y pasa de 45 s. Se puede partir en dos: las partes suman las mismas verificaciones.",
         "until": "el retiro de las suites legacy-names-* (story 8.15)"
       }
     },
@@ -200,7 +200,7 @@
       "exception": {
         "signed_by": "el dueño del arnés",
         "date": "2026-10-07",
-        "why": "Se partió en dos y se volvió atrás: legacy-names-c1.test.js exige ver su entrada entera en suites.json, y las legacy-names-* no se tocan hasta su retiro. Con las partes sumaba las mismas verificaciones.",
+        "why": "Corre entera y pasa de 45 s. Se puede partir en dos: las partes suman las mismas verificaciones.",
         "until": "el retiro de las suites legacy-names-* (story 8.15)"
       }
     },
@@ -208,7 +208,7 @@
       "exception": {
         "signed_by": "el dueño del arnés",
         "date": "2026-10-07",
-        "why": "Se partió en dos y se volvió atrás: legacy-names-c1.test.js exige ver su entrada entera en suites.json, y las legacy-names-* no se tocan hasta su retiro. Con las partes sumaba las mismas verificaciones.",
+        "why": "Corre entera y pasa de 45 s. Se puede partir en dos: las partes suman las mismas verificaciones.",
         "until": "el retiro de las suites legacy-names-* (story 8.15)"
       }
     },

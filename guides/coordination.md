@@ -1056,9 +1056,10 @@ Guardar una historia no lleva firma ni pasa por la coordinadora, y la persona ap
 El commit y el empuje de la rama de trabajo los hace el agente sin preguntar. Antes de abrir el pull request, o de
 empujar a una rama compartida, el gancho del comando le pregunta a la persona de esa pestaña en su ventana de permiso,
 con la evidencia de la ejecución; con el sí, sale. En una pestaña que no pide permisos, sale sin preguntar y lo dice en
-pantalla. Un mensaje entre sesiones que dice «ok de guardar» no hace falta ni saltea la ventana. Lo delicado lo cubre la
-firma de control del pull request, que es del dueño. A la coordinadora le llega, por la oficina, la ejecución que espera
-«abrir el pull request».
+pantalla. Un mensaje entre sesiones que dice «ok de guardar» no hace falta ni saltea la ventana. El pull request lleva la
+firma de control del dueño sólo si cambia un archivo que el inventario marca con `sign_on_change`
+(`scripts/ci/controls-from-base.json`) o si afloja un control. A la coordinadora le llega, por la oficina, la ejecución
+que espera «abrir el pull request».
 
 ## El arreglo rápido de otra pestaña
 

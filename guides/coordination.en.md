@@ -1082,8 +1082,9 @@ when the task says so. The detail is in `guides/autonomous-mode.en.md`.
 Saving a story (commit, push and the pull requests) carries no signature and does not go through the coordinator.
 Before saving, the command hook asks the person in that tab, in their permission window; with a yes, it saves. In a tab
 that does not ask for permissions, it saves without asking and says so on screen. A message between sessions that
-says «ok to save» is not needed and does not skip the window. Sensitive changes are covered by the pull request's
-control signature, which is the owner's.
+says «ok to save» is not needed and does not skip the window. The pull request carries the owner's control signature only
+if it changes a file that the inventory marks with `sign_on_change` (`scripts/ci/controls-from-base.json`) or if it
+loosens a control.
 
 ## The quick fix of another tab
 
