@@ -4,7 +4,8 @@
 // run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga ningún otro archivo de código, y
 // `checkOn` pide dónde anotar: la de run-mode.js sigue anotando en `gates.log` cuando no se lo dicen.
 //
-// stable-data: sin red ni disco; la carga se mira en un proceso aparte, en una casa de prueba.
+// stable-data: sin red ni disco; la carga se mira en un proceso aparte, en una casa de prueba, contando sólo lo que se pide
+// desde que empieza a cargar run-facts.js.
 // Correr: node --test skills/tycon-pipeline/scripts/tests/run-facts.test.js < /dev/null
 
 const test = require('node:test');
@@ -37,8 +38,20 @@ test('T1 RunFacts_LosQueReenvian_DevuelvenElMismoObjeto', () => {
 test('T2 RunFacts_NoCargaOtroArchivoDeCodigo', () => {
   const casa = casaDePrueba('run-facts');
   try {
-    const guion = `require(${JSON.stringify(path.join(LIB, 'run-facts.js'))});`
-      + 'process.stdout.write(JSON.stringify(Object.keys(require.cache)));';
+    // Cuenta sólo lo que se pide desde que empieza a cargar run-facts.js: lo que el proceso ya traía antes no es suyo (en
+    // Windows, el corredor de suites le suma por el entorno la pieza que sigue la casa de prueba, con las suyas). Se
+    // anota cada pedido, no lo que queda en la caché: un archivo que ya venía cargado y run-facts.js pide también cuenta.
+    const guion = [
+      "const Module = require('module');",
+      'const requested = new Set();',
+      'const load = Module._load;',
+      'Module._load = function (request, parent, ...rest) {',
+      '  if (!Module.isBuiltin(request)) requested.add(Module._resolveFilename(request, parent));',
+      '  return load.call(this, request, parent, ...rest);',
+      '};',
+      `require(${JSON.stringify(path.join(LIB, 'run-facts.js'))});`,
+      'process.stdout.write(JSON.stringify([...requested]));',
+    ].join('\n');
     const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', env: casa.env, windowsHide: true });
     assert.equal(r.status, 0, r.stderr);
     const cargados = JSON.parse(r.stdout).map((f) => path.basename(f)).sort();
