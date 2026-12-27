@@ -161,13 +161,33 @@ for (const [name, command] of MUST_PASS) {
   });
 }
 
-test('un renglón largo con muchos << se lee en una pasada', () => {
-  const command = lines(`echo ${'$((1<<2)) '.repeat(40000)}`, 'echo listo');
-  const started = process.hrtime.bigint();
-  const r = runGuard(command);
-  const seconds = Number(process.hrtime.bigint() - started) / 1e9;
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.ok(seconds < 20, `tardó ${seconds.toFixed(1)} s`);
+// Un renglón largo con muchos `<<`: el caso mide cómo crece el tiempo con el largo, no cuántos segundos tarda, así no
+// depende de la máquina ni de su carga. Hoy crece más que en línea: el lector de CMD-C2 pide un `substr()` por letra, y
+// el awk de macOS recalcula el largo del renglón en cada uno. En una Mac, el renglón cuatro veces más largo tarda unas
+// ocho veces más (7,3 a 8,1, mínimo de tres corridas). El tope deja ese margen chico y frena si empeora. Cada largo
+// corre tres veces, intercalado con el otro, y vale el mínimo: una corrida frenada por la carga de la máquina no cuenta.
+const SHORT_LINE = 10000;
+const LONG_LINE = 40000;
+const GROWTH_CAP = 10;
+test('un renglón largo con muchos << no tarda más de 10 veces lo que uno cuatro veces más corto', () => {
+  const secondsFor = (count) => {
+    const started = process.hrtime.bigint();
+    const r = runGuard(lines(`echo ${'$((1<<2)) '.repeat(count)}`, 'echo listo'));
+    const seconds = Number(process.hrtime.bigint() - started) / 1e9;
+    assert.strictEqual(r.status, 0, r.stderr);
+    return seconds;
+  };
+  const short = [];
+  const long = [];
+  for (let round = 0; round < 3; round++) {
+    short.push(secondsFor(SHORT_LINE));
+    long.push(secondsFor(LONG_LINE));
+  }
+  const growth = Math.min(...long) / Math.min(...short);
+  const shown = (list) => list.map((s) => s.toFixed(2)).join(' / ');
+  assert.ok(growth < GROWTH_CAP,
+    `el renglón ${LONG_LINE / SHORT_LINE} veces más largo tardó ${growth.toFixed(1)} veces más (tope ${GROWTH_CAP}): ` +
+    `${SHORT_LINE} «<<» en ${shown(short)} s, ${LONG_LINE} en ${shown(long)} s`);
 });
 
 test('PowerShell no se mira: no tiene heredocs', () => {

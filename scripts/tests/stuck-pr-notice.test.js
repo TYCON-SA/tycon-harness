@@ -153,9 +153,28 @@ test('Notice_QuietCases_Silent @story-8.131 @ac-10', () => {
     [clave(1)]: { estado: 'clean+borrador', punta: '1'.padStart(40, 'a'), vistoDesde: HACE_61() },
     [clave(2)]: { estado: 'conflict', punta: '2'.padStart(40, 'a'), vistoDesde: HACE_61() },
   });
+  // Este caso mira qué calla, no cuánto tarda la lectura: los pedidos los lee la lectura de fondo, que acá tiene 30 s
+  // (la guarda de refrescar), seis veces el tope del arranque, y el arranque usa su foto. Leídos por el arranque, con su
+  // tope de 5 s, una máquina cargada dice «no medido» en vez de callar (el tope lo prueban los casos Notice_Timeout_*).
+  // De lo que deja la lectura de fondo vale sólo la foto de los pedidos: lo demás (las reglas de la rama, lo de afuera,
+  // las alertas, los pedidos propios) vuelve a como lo dejó mundo(). Son otros avisos, con sus casos, y en Windows lo de
+  // afuera no se lee con el gh de mentira, que es un .js y ahí no se ejecuta solo.
+  const stateBefore = new Map(fs.readdirSync(stateDir(w.home), { withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => [e.name, fs.readFileSync(path.join(stateDir(w.home), e.name))]));
+  refrescar(w);
+  for (const e of fs.readdirSync(stateDir(w.home), { withFileTypes: true })) {
+    if (!e.isFile() || e.name === path.basename(fotoArchivo(w))) continue;
+    const file = path.join(stateDir(w.home), e.name);
+    if (stateBefore.has(e.name)) fs.writeFileSync(file, stateBefore.get(e.name));
+    else fs.rmSync(file, { force: true });
+  }
+  assert.ok(fs.existsSync(fotoArchivo(w)), 'la lectura de fondo no dejó la foto de los pedidos');
+  const readsByBackground = llamadas(w);
+  assert.ok(readsByBackground > 0, 'la lectura de fondo no leyó los pedidos del az de mentira');
   let r = correr(w);
   assert.strictEqual(r.rc, 0, r.err);
   assert.strictEqual(r.out, '', 'borrador limpio y sin auto-completar');
+  assert.strictEqual(llamadas(w), readsByBackground, 'el arranque no lee los pedidos: usa la foto de la lectura de fondo');
   // un pedido trabado, pero fuera de un repo del arnés, o con el aviso apagado
   const v = mundo([pr(3, { mergeStatus: 'conflicts' })]);
   escribirEstado(v, { [clave(3)]: { estado: 'conflict', punta: '3'.padStart(40, 'a'), vistoDesde: HACE_61() } });
