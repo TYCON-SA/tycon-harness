@@ -3171,6 +3171,24 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
   // la cuenta que `adhoc test` hizo sobre la salida entera; una corrida anotada antes de que la guardara, sobre lo guardado
   const sinPruebas = (p) => !!p && p.codigo === 0 && (Object.prototype.hasOwnProperty.call(p, 'cuantas') ? p.cuantas : cuantasPruebas(p.salida, p.comando)) === 0;
   const verde = (p, huella) => !!p && p.codigo === 0 && !sinPruebas(p) && p.huella === huella && base.huellaCompleta(huella);
+  // con un modo sin historia, la corrida del portón dice si las pruebas pasan por lo tocado (adhoc-touched-tests.js): lo
+  // anota en gates.log, o frena, según la decisión de esa pieza. Lee sólo el carril. El repo del arnés sigue su regla, con
+  // su identidad versionada: una corrida sin el portón en un producto cuenta como lo tocado sin medir
+  // un modo que no se entiende no afloja: cuenta como un modo, sin nombre
+  const wm = a.workMode == null ? null : typeof a.workMode === 'object' ? a.workMode : { id: 'ilegible', nombre: 'ilegible' };
+  const arnesVersionado = wm && !a.ciRojo ? esDelArnesVersionado(arnes, a.bases) : () => true;
+  const loTocado = (p, nombre, enRepo) => {
+    const conModo = wm && !a.ciRojo && !enRepo.some(arnesVersionado);
+    const d = require('./adhoc-touched-tests.js').decidir({ modo: conModo ? wm : null, pruebas: p, repo: nombre });
+    if (!d) return null;
+    const frena = d.accion === require('./adhoc-touched-tests.js').FRENAR;
+    if (registrar) {
+      const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+      require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'touched-tests', status: frena ? 'blocked' : 'noted', estado: d.estado, reason: `camino corto: ${d.texto}`,
+        archivos: d.archivos.slice(0, 10), modo: wm.id, ...(nombre ? { repo: nombre } : {}) });
+    }
+    return frena ? { texto: `🛑 ${d.texto}.` } : null;
+  };
   const porqueDe = (p) => (!p ? 'no hay una corrida de pruebas' : p.codigo !== 0 ? `la última corrida salió con ${p.codigo}`
     : sinPruebas(p) ? 'la última ejecución no corrió ninguna prueba (sin pruebas no es verde): no hay pruebas' : 'el código cambió después de la última corrida');
   // un carril de varios repos (la misma cuenta que `adhoc test --repo`: todos los repos del carril) pide una corrida en
@@ -3184,7 +3202,11 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
       const huella = base.huellaDelCarril(a, m, { repo });
       const clave = Object.keys(corridas).find((k) => base.mismoRepo(k, repo));
       const p = clave ? corridas[clave] : null;
-      if (verde(p, huella)) continue;
+      if (verde(p, huella)) {
+        const t = loTocado(p, path.basename(repo), archivos.filter(adentro(repo)));
+        if (t) return t;
+        continue;
+      }
       // con dos copias del mismo repo en el carril, el nombre no dice cuál: va la ruta de la copia
       const RG = require('./repo-group.js');
       const principal = RG.checkoutPrincipal(repo) || repo;
@@ -3196,7 +3218,7 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
   }
   const huella = base.huellaDelCarril(a, m);
   const p = a.pruebas;
-  if (verde(p, huella)) return null;
+  if (verde(p, huella)) return loTocado(p, null, archivos);
   return frenar(porqueDe(p), archivos, p && p.comando, null);
 }
 

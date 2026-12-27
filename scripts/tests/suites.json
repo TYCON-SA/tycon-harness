@@ -5451,6 +5451,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Un modo con historia no abre; uno sin historia queda escrito en el carril y lo conserva aunque se saque el registro; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode-adhoc.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",

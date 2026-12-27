@@ -627,7 +627,16 @@ function cmdAdhoc(sub, payloadJson) {
   if (sub === 'test') {
     const i = process.argv.indexOf('--');
     const comando = i >= 0 ? process.argv.slice(i + 1) : [];
-    if (!comando.length) { console.error('marker.js adhoc test: uso — adhoc test -- <comando de pruebas> (por ejemplo: adhoc test -- npm test -- src/combo)'); process.exit(2); }
+    const usoDeHoy = () => { console.error('marker.js adhoc test: uso — adhoc test -- <comando de pruebas> (por ejemplo: adhoc test -- npm test -- src/combo)'); process.exit(2); };
+    // sin comando corre sólo un carril con un modo sin historia: ahí las pruebas las corre el portón
+    if (!comando.length) {
+      let previo = null;
+      try { previo = io.carrilDeLaSesion(STATE_DIR, estado.SID, { cwd: carpetaDelComando({ soloCarpeta: true }) }); } catch (e) {
+        console.error(`marker.js adhoc test: no pude leer el camino corto de esta sesión (${e.message}).`);
+        previo = null;
+      }
+      if (!(previo && previo.carril && previo.carril.workMode && !previo.carril.ciRojo)) usoDeHoy();
+    }
     // el carril, por la carpeta del proceso: acá `--repo` es el nombre de un repo del carril, no una carpeta
     const elegido = carrilDelComando(io, 'test', { carpeta: carpetaDelComando({ soloCarpeta: true }) });
     const a = elegido && elegido.carril;
@@ -646,6 +655,12 @@ function cmdAdhoc(sub, payloadJson) {
       if (r.problema) { console.error(`marker.js adhoc test --repo: ${r.problema}; no corrí nada.`); process.exit(2); }
       repo = r.raiz;
     }
+    // con un modo sin historia y sin comando, las pruebas las corre el portón sobre lo tocado. Con un comando, el de la
+    // sesión, como hoy. Qué repo es del arnés lo juzga una sola regla, la del freno de guardar: en un producto, una
+    // corrida sin el portón cuenta como lo tocado sin medir
+    const lane = require('./lane-test-gate.js');
+    const dirDelRepo = repo || adhocBase.raizDe(a.cwd || process.cwd()) || a.cwd || process.cwd();
+    const conPorton = !!(a.workMode && !a.ciRojo && !comando.length);
     // los controles del commit, en seco, ANTES de correr (T-1263): lo que piden (un comentario «stable-data», un nombre
     // real) cambia la huella, y pedido después de una corrida verde la vencía y obligaba a repetirla entera. Con lo del
     // disco que ya pasó, la mirada de después no vuelve a correr el gancho (queda anotado por árbol)
@@ -666,17 +681,22 @@ function cmdAdhoc(sub, payloadJson) {
     // en Windows `npm`, `npx` o `yarn` son `.cmd` y sólo corren por la consola: ahí va con su shell, cada palabra citada
     const enWindows = process.platform === 'win32';
     const citarWin = (w) => (/[\s"&|<>^]/.test(w) ? `"${String(w).replace(/"/g, '""')}"` : w);
-    const r = require('child_process').spawnSync(enWindows ? citarWin(comando[0]) : comando[0], enWindows ? comando.slice(1).map(citarWin) : comando.slice(1),
-      { windowsHide: true, encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, shell: enWindows, ...(repo ? { cwd: repo } : {}) });
+    // con el portón, lo que imprimió y lo tocado de su informe; si no, el comando de la sesión
+    const porton = conPorton ? lane.correr({ repo: dirDelRepo, base: lane.baseDelCarril(a, dirDelRepo, adhocBase.mismoRepo) }) : null;
+    const r = porton ? { stdout: porton.salida, stderr: '', status: porton.codigo }
+      : require('child_process').spawnSync(enWindows ? citarWin(comando[0]) : comando[0], enWindows ? comando.slice(1).map(citarWin) : comando.slice(1),
+        { windowsHide: true, encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, shell: enWindows, ...(repo ? { cwd: repo } : {}) });
     if (r.stdout) process.stdout.write(r.stdout);
     if (r.stderr) process.stderr.write(r.stderr);
     const codigo = r.error ? 127 : (r.status === null ? 1 : r.status);
     const { cuantasPruebas, TOPE } = require('./zero-tests.js');
     const entera = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n${r.error.message}` : ''}`;
     const salida = entera.slice(-TOPE);
+    const comandoTexto = porton ? `${lane.PORTON} ${dirDelRepo} --touched` : comando.join(' ');
     // cuántas corrieron se cuenta sobre la salida entera, antes de recortarla: con lo guardado, un recorte puede perder
     // el resumen de una parte y dar cero, o dejar sólo archivos sin pruebas de node y dar más de cero
-    const pruebas = { comando: comando.join(' '), codigo, at: nowIso(), huella, salida, cuantas: codigo === 0 ? cuantasPruebas(entera, comando.join(' '), { entera: true }) : null };
+    const pruebas = { comando: comandoTexto, codigo, at: nowIso(), huella, salida, cuantas: codigo === 0 ? cuantasPruebas(entera, comandoTexto, { entera: true }) : null,
+      ...(porton ? { porton: true, tocado: porton.tocado } : {}) };
     const ahora = io.carrilVigente(STATE_DIR, CARRIL) || a;
     // con `--repo`, la corrida de ese repo, con su huella; en un carril de un solo repo también vale como la general
     const conRepo = repo ? { pruebasPorRepo: { ...(ahora.pruebasPorRepo || {}), [repo]: { ...pruebas, huella: huellaDelRepo } } } : {};
@@ -1281,6 +1301,14 @@ function cmdAdhoc(sub, payloadJson) {
     // hecho allá. Se avisa antes de la firma; no frena, porque uno detrás del otro es el uso normal
     const copiasViejas = require('./adhoc-base.js').copiasQueSeReemplazan(actual, allowedFiles);
     if (copiasViejas) console.error(`⚠ ${avisoDeOtraCopia({ destino, copias: copiasViejas, carril: actual, tocados })}`);
+    // el modo de trabajo de la rama, antes de la firma y de escribir el carril: un modo con historia no abre el camino
+    // corto, y nadie clickea una firma que no va a servir. Sin registro, como hoy
+    const modoDelCarril = modoParaAbrir({ ciRojo, actual, otraCopia: !!copiasViejas, leer: () => modoDeLaRama(carpetaDeLaLista) });
+    if (modoDelCarril && modoDelCarril.historia !== 'none') {
+      appendLog('gates.log', { name: 'adhoc-mode', status: 'denied', reason: 'modo-con-historia', modo: modoDelCarril.workMode.id, destino });
+      console.error(`marker.js adhoc set: el modo ${modoDelCarril.workMode.nombre} lleva historia: arrancá la corrida con \`pipeline.js start\`. No abrí el camino corto.`);
+      process.exit(2);
+    }
     const enLaLista = `${allowedFiles.length} archivo${allowedFiles.length === 1 ? '' : 's'} (${relLista.slice(0, 2).join(', ')}${relLista.length > 2 ? ', …' : ''})`;
     const delRojo = ciRojo ? `arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}${ciRojo.etapa ? `, falló «${ciRojo.etapa}»` : ''}), control «${ciRojo.control}», sin plan ni revisores, de la sesión ${destino}` : null;
     // ampliar la lista firmada sin otra firma: con las condiciones de `ampliacionSinFirma` y el aviso a la persona
@@ -1445,6 +1473,8 @@ function cmdAdhoc(sub, payloadJson) {
       ...(existing && existing.untilAt ? { untilAt: existing.untilAt } : {}),
       // el arreglo de un rojo de CI: el pedido, el control que falló y la punta desde la que se mide
       ...(ciRojo ? { ciRojo } : {}),
+      // el modo sin historia de la rama: las pruebas y el guardado leen esta copia, no el registro
+      ...(modoDelCarril ? { workMode: modoDelCarril.workMode } : {}),
       // las rutas anotadas, la marca de riesgo, las constancias y el pase en vuelo, con el motivo que sea: valen por su
       // huella, y declarar el carril de nuevo no las vence
       ...(delMismoRepo ? Object.fromEntries(['rutas', 'riesgoAlto', 'revisoresEsperados', 'revisores', 'pase', 'paseLanzado', 'pruebas', 'pruebasPorRepo']
@@ -1551,6 +1581,36 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino }) {
   return WMC.atEntry({ live: WMC.LIVE, repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}) });
 }
 
+/**
+ * El modo de trabajo de la rama: `{ workMode, historia }` o null sin registro aceptado. `workMode` es el mismo que
+ * escribe la corrida con historia en su marcador (`run-mode.workModeOf`), y es lo que queda en el carril; `historia`
+ * (full, short o none) sólo decide si el camino corto abre. Lo lee `run-mode.js`, como la corrida con historia.
+ */
+function modoDeLaRama(repo) {
+  // un registro que no se pudo leer abre como sin modo, igual que la corrida con historia; se dice, no sólo se anota
+  const log = (o) => {
+    appendLog('gates.log', o);
+    if (o && o.name === 'mode-read-failed') console.error(`⚠ marker.js adhoc set: no pude leer el modo de trabajo de la rama (${o.error}): el camino corto abre como sin modo.`);
+  };
+  const RM = require('./run-mode.js');
+  const reg = RM.modeOf({ repo, log });
+  if (!reg || !reg.copia) return null;
+  return { workMode: RM.workModeOf(reg, { log }), historia: reg.copia.story || 'full' };
+}
+
+/**
+ * El modo con que abre el camino corto. El arreglo de un rojo de CI no lo mira: es una casilla de «Guardar el cambio»,
+ * no un camino corto aparte. Un carril ya abierto en esta copia conserva el suyo, también sin modo: lo escrito al abrir
+ * es lo que leen las pruebas y el guardado, aunque después se saque la fecha de los modos. Si no, el de la rama
+ * (`leer`). Devuelve `{ workMode, historia }` o null; un carril con `workMode` sólo pudo abrir sin historia.
+ */
+function modoParaAbrir({ ciRojo, actual, otraCopia, leer }) {
+  if (ciRojo) return null;
+  if (actual && !otraCopia) return actual.workMode ? { workMode: actual.workMode, historia: 'none' } : null;
+  return leer();
+}
+
 module.exports = {
   cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, tomarAlLeer, modoAlAbrir, textoDeLoQuePide,
+  modoParaAbrir,
 };
