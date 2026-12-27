@@ -302,7 +302,7 @@ function expresionesQueEscribe(script, { primerArgumento }) {
     }
     // una variable suelta, no el atributo de otro objeto (`os.open`, `self.p`) ni el fin de un `\n` escrito en un texto
     const v = /(?:^|[^\w.$\\])([A-Za-z_]\w*)$/.exec(s.slice(Math.max(0, k - 80), k + 1));
-    const asignada = v ? [...s.matchAll(new RegExp(`(?<![\\w.])${v[1]}\\s*=(?!=)([^\\n;]*)|\\bwith\\s+([^\\n;]*?)\\s+as\\s+${v[1]}\\b|\\bfor\\s+${v[1]}\\s+in\\s+([^\\n;]*)`, 'g'))].map((a) => a[1] || a[2] || a[3]) : [], deRuta = asignada.some((a) => /^[\s[(]*(?:[\w.]*Path\b|[\w.]+(?:\(\))?\s*\/)/.test(a)) || (MODO.test(modo || '') && !asignada.length);
+    const asignada = v ? [...s.matchAll(new RegExp(`(?<![\\w.])${v[1]}\\s*=(?!=)([^\\n;]*)|\\bwith\\s+([^\\n;]*?)\\s+as\\s+${v[1]}\\b|\\bfor\\s+${v[1]}\\s+in\\s+([^\\n;]*)`, 'g'))].map((a) => a[1] || a[2] || a[3]) : [], deRuta = MODO.test(modo || '') ? !asignada.length || asignada.some((a) => !/^[\s(]*(?:\{|(?:zipfile\.)?ZipFile\b|tarfile\.|shelve\.|dbm\.|Image\.|sqlite3\.|webbrowser\.)/.test(a)) : asignada.some((a) => /^[\s[(]*(?:[\w.]*Path\b|[\w.]+(?:\(\))?\s*\/|[\w.]+\.(?:joinpath|with_\w+|iterdir|r?glob|parent|resolve|absolute|expanduser)\b)/.test(a));
     if (v && !/^(?:os|io|codecs|gzip|bz2|lzma|tarfile|zipfile|shelve|dbm|webbrowser|window|fs|File|IO|Dir)$/.test(v[1]) && (m[1] !== 'open' || deRuta)) out.push(v[1]);
   }
   const otros = new Set();

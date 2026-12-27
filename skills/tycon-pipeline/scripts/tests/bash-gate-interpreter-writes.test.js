@@ -150,6 +150,9 @@ test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
     // con el modo a la vista, una ruta de `pathlib.Path` o una variable que no se asignó (la de un `for`)
     heredoc('python3', `import pathlib\np = pathlib.Path('${CONTROL}')\np.open('w').write('x')`),
     heredoc('python3', `from pathlib import Path\nfor p in [Path('${CONTROL}')]:\n    p.open('w').write('x')`),
+    heredoc('python3', `from pathlib import Path\nfor p in sorted([Path('${CONTROL}')]):\n    p.open('w').write('x')`),
+    heredoc('python3', `from pathlib import Path\np = (\n    Path('${CONTROL}')\n)\np.open('w').write('x')`),
+    heredoc('python3', `from pathlib import Path\nm = 'w'\nd = Path('${path.dirname(CONTROL)}')\nfor p in d.glob('${path.basename(CONTROL)}'):\n    p.open(m).write('x')`),
     // el modo con nombre después de otro argumento que llama una función
     heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nenc = lambda: 'utf-8'\nwith p.open(encoding=enc(), mode='w') as f:\n    f.write('x')`),
     // las otras formas de ruby con una variable (éstas frenan con cualquier archivo: el freno no lee su destino)
