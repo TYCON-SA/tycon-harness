@@ -84,7 +84,7 @@ const carpetaDeLaSesion = (stateDir, sid) => path.join(carpetaDeComparar(stateDi
  * Borra los clones de las corridas que ya no están abiertas (sin marcador en `active/` y fuera de `enUso`, las sesiones
  * que marker-shared.js `sesionesEnUso` da por usadas). Devuelve las sesiones barridas.
  */
-function barrer(stateDir, { enUso = new Set() } = {}) {
+function barrer(stateDir, { enUso = new Set(), fallas = [] } = {}) {
   let sesiones = [];
   try { sesiones = fs.readdirSync(carpetaDeComparar(stateDir)); } catch (_) { return []; }
   const out = [];
@@ -92,7 +92,8 @@ function barrer(stateDir, { enUso = new Set() } = {}) {
     // sólo lo que pudo crear este módulo: un nombre que ya es seguro y queda dentro de la carpeta de comparar
     if (sid !== seguro(sid) || !dentroDe(carpetaDeComparar(stateDir), path.join(carpetaDeComparar(stateDir), sid))) continue;
     if (enUso.has(sid) || fs.existsSync(path.join(stateDir, 'active', `${sid}.json`))) continue;
-    try { borrar(path.join(carpetaDeComparar(stateDir), sid)); out.push(sid); } catch (_) { /* la próxima vez */ }
+    // la que no se pudo borrar, la próxima vez; `fallas` (si se la pasan) dice cuál y por qué
+    try { borrar(path.join(carpetaDeComparar(stateDir), sid)); out.push(sid); } catch (e) { fallas.push(`compare-previous/${sid}: ${String(e.message).split('\n')[0]}`); }
   }
   return out.sort();
 }

@@ -649,19 +649,34 @@ test('Barrido_CopiasDeCorridasCerradas — se borran las de sesiones sin uso; la
   // están en uso: no borra ninguna y dice por qué
   assert.deepStrictEqual(ft().barrerCorridasCerradas(estado, { home }).motivo, 'no sé leer la cadena de sesiones de una ejecución');
   const sinSaber = ft().barrerCorridasCerradas(estado, { home, sesionesDe });
-  assert.deepStrictEqual(sinSaber, { barridas: [], motivo: 'no pude leer las sesiones vivas' });
+  assert.deepStrictEqual(sinSaber, { barridas: [], motivo: 'no pude leer las sesiones vivas', fallas: [] });
   for (const c of [...copias, ...cerradas]) assert.ok(fs.existsSync(path.join(estado, c)), c);
   // con ellas: la viva, con el proceso de la prueba
   fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'sessions', '1.json'), JSON.stringify({ pid: process.pid, sessionId: 's-viva' }));
   const r = ft().barrerCorridasCerradas(estado, { home, sesionesDe, barrerComparados });
-  assert.deepStrictEqual(r, { barridas: ['s-cerrada'], motivo: null });
+  assert.deepStrictEqual(r, { barridas: ['s-cerrada'], motivo: null, fallas: [] });
   for (const c of copias) assert.ok(fs.existsSync(path.join(estado, c)), `${c} está en uso y quedó borrada`);
   for (const c of cerradas) assert.ok(!fs.existsSync(path.join(estado, c)), `${c} es de una corrida cerrada y quedó`);
+  // lo que no se deja borrar o mirar se dice en `fallas`, no se calla (fuera de Windows y sin ser el administrador, que
+  // no respetan los permisos de una carpeta)
+  if (process.platform !== 'win32' && !(typeof process.getuid === 'function' && process.getuid() === 0)) {
+    poner(path.join('red-full', 's-otra-0123456789ab', 'algo.txt'), 'x\n');
+    poner(path.join('compare-previous', 's-otra', 'algo.txt'), 'x\n');
+    fs.chmodSync(path.join(estado, 'red-full'), 0o555);
+    fs.chmodSync(path.join(estado, 'compare-previous'), 0o555);
+    fs.chmodSync(path.join(estado, 'green-full'), 0o000);
+    try {
+      const f = ft().barrerCorridasCerradas(estado, { home, sesionesDe, barrerComparados });
+      assert.deepStrictEqual(f.barridas, []);
+      assert.deepStrictEqual(f.fallas.map((x) => x.split(':')[0]).sort(), ['compare-previous/s-otra', 'green-full', 'red-full/s-otra-0123456789ab']);
+      assert.ok(fs.existsSync(path.join(estado, 'red-full', 's-otra-0123456789ab')));
+    } finally { for (const d of ['red-full', 'compare-previous', 'green-full']) fs.chmodSync(path.join(estado, d), 0o755); }
+  }
   // sin copias no mira nada: ni las sesiones vivas
   fs.rmSync(path.join(home, '.claude', 'sessions'), { recursive: true });
   const vacio = tmp('ft-barrido-vacio-');
-  assert.deepStrictEqual(ft().barrerCorridasCerradas(vacio, { home }), { barridas: [], motivo: null });
+  assert.deepStrictEqual(ft().barrerCorridasCerradas(vacio, { home }), { barridas: [], motivo: null, fallas: [] });
 });
 
 // ── El papeleo que escribe el cierre ─────────────────────────────────────────────────────────────────────────────────

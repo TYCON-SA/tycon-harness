@@ -1461,6 +1461,7 @@ function cmdClear(rest = []) {
       sesionesDe: require('./advisor-round.js').sesionesDeLaEjecucion, barrerComparados: require('./compare-previous.js').barrer,
     });
     if (b.motivo) process.stderr.write(`[marker] no barrí las copias de las corridas cerradas: ${b.motivo}; sin saber cuáles están en uso, no borro ninguna\n`);
+    if (b.fallas.length) process.stderr.write(`[marker] no pude borrar ${b.fallas.length} copia(s) de corridas cerradas: ${b.fallas[0]}\n`);
   } catch (e) { process.stderr.write(`[marker] no barrí las copias de las corridas cerradas (${e.message})\n`); }
   // y los laboratorios de los cazadores que quedaron, aunque nadie arme uno nuevo. Va como programa aparte: el
   // laboratorio es una herramienta de los cazadores, no una parte del marcador. Lo que borra no se dice; lo que no pudo, sí

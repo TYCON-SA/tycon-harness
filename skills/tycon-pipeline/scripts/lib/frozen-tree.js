@@ -490,9 +490,10 @@ function remove(stateDir, sid) {
 /**
  * Borra las copias de las corridas que ya no están abiertas (sin marcador en `active/`): las de una corrida cortada o
  * cerrada con `clear-session --lost`. `enUso`: las sesiones que no se tocan aunque no tengan marcador (marker-shared.js
- * `sesionesEnUso`: la cadena de una ejecución abierta, las vivas). Devuelve las sesiones barridas.
+ * `sesionesEnUso`: la cadena de una ejecución abierta, las vivas). Devuelve las sesiones barridas; lo que no pudo borrar
+ * lo suma a `fallas`, si se la pasan.
  */
-function sweep(stateDir, { enUso = new Set() } = {}) {
+function sweep(stateDir, { enUso = new Set(), fallas = [] } = {}) {
   const raiz = raizDeCopias(stateDir);
   let sesiones = [];
   try { sesiones = fs.readdirSync(raiz); } catch (_) { return []; }
@@ -502,7 +503,8 @@ function sweep(stateDir, { enUso = new Set() } = {}) {
     if (sid !== seguro(sid) || !dentroDe(raiz, path.join(raiz, sid))) continue;
     if (enUso.has(sid) || fs.existsSync(path.join(stateDir, 'active', `${sid}.json`))) continue;
     // la que no se pudo borrar, la próxima vuelta lo vuelve a intentar
-    if (!remover(path.join(raiz, sid))) barridas.push(sid);
+    const quedo = remover(path.join(raiz, sid));
+    if (quedo) fallas.push(`frozen/${sid}: ${quedo}`); else barridas.push(sid);
   }
   return barridas.sort();
 }
@@ -552,30 +554,33 @@ function sesionesEnUso(stateDir, { sesionesDe, home = os.homedir(), vivas, ahora
  * Borra las copias de las corridas cerradas: las de `CARPETAS_DE_CORRIDAS` de las sesiones que no están en uso
  * (`sesionesEnUso`). Lo llaman el cierre de una corrida (marker.js clear) y cada laboratorio nuevo del pase
  * (hunter-lab.js new). Si no hay copias, no mira nada; si no puede saber cuáles están en uso, no borra ninguna.
- * `{ barridas, motivo }`; nunca tira. `opts.sesionesDe` y `opts.barrerComparados`, de quien llama (ver `sesionesEnUso`);
- * home, vivas y ahora, para las pruebas.
+ * `{ barridas, motivo, fallas }`: `fallas`, lo que no pudo borrar o mirar (la próxima vuelta lo vuelve a intentar);
+ * nunca tira. `opts.sesionesDe` y `opts.barrerComparados`, de quien llama (ver `sesionesEnUso`); home, vivas y ahora,
+ * para las pruebas.
  */
 function barrerCorridasCerradas(stateDir, opts = {}) {
-  const hay = CARPETAS_DE_CORRIDAS.some((d) => { try { return fs.readdirSync(path.join(stateDir, d)).length > 0; } catch (_) { return false; } });
-  if (!hay) return { barridas: [], motivo: null };
+  const fallas = [];
+  const leer = (d) => { try { return fs.readdirSync(path.join(stateDir, d)); } catch (e) { if (e.code !== 'ENOENT') fallas.push(`${d}: ${unaLinea(e.message)}`); return []; } };
+  const listas = Object.fromEntries(CARPETAS_DE_CORRIDAS.map((d) => [d, leer(d)]));
+  const hay = Object.values(listas).some((n) => n.length > 0);
+  if (!hay) return { barridas: [], motivo: null, fallas };
   const { usadas, motivo } = sesionesEnUso(stateDir, opts);
-  if (motivo) return { barridas: [], motivo };
-  const barridas = [...sweep(stateDir, { enUso: usadas })];
+  if (motivo) return { barridas: [], motivo, fallas };
+  const barridas = [...sweep(stateDir, { enUso: usadas, fallas })];
   // el de los humos comparados (compare-previous.js `barrer`) también lo pasa quien llama, por lo mismo que `sesionesDe`
   if (typeof opts.barrerComparados === 'function') {
-    try { barridas.push(...opts.barrerComparados(stateDir, { enUso: usadas })); } catch (_) { /* la próxima vuelta */ }
+    try { barridas.push(...opts.barrerComparados(stateDir, { enUso: usadas, fallas })); } catch (e) { fallas.push(`compare-previous: ${unaLinea(e.message)}`); }
   }
   for (const d of ['green-full', 'red-full']) {
-    let nombres = [];
-    try { nombres = fs.readdirSync(path.join(stateDir, d)); } catch (_) { continue; }
-    for (const n of nombres) {
+    for (const n of listas[d]) {
       // `<sesión>-<12 del hash del repo>` (marker-checks.js); `sesion-…` es de un marcador sin sesión: no se sabe de quién
       const sid = /^(.+)-[0-9a-f]{12}$/.exec(n);
       if (!sid || sid[1] === 'sesion' || usadas.has(seguro(sid[1])) || fs.existsSync(path.join(stateDir, 'active', `${sid[1]}.json`))) continue;
-      if (!remover(path.join(stateDir, d, n))) barridas.push(sid[1]);
+      const quedo = remover(path.join(stateDir, d, n));
+      if (quedo) fallas.push(`${d}/${n}: ${quedo}`); else barridas.push(sid[1]);
     }
   }
-  return { barridas: [...new Set(barridas)].sort(), motivo: null };
+  return { barridas: [...new Set(barridas)].sort(), motivo: null, fallas };
 }
 
 /**

@@ -54,8 +54,9 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *     se deja mirar cuenta como cambiado. El arnés da por terminado o colgado un pase de más de una hora;
  *   · los de una sesión de Claude Code que ya no vive (la marca anota la sesión que lo armó; viva es la que tiene su
  *     proceso en `sessions/` de Claude Code), quietos hace 10 minutos. Nunca los de la sesión que barre, que pueden ser
- *     de otro cazador del mismo pase. Los de una sesión de Codex, los que no anotan sesión, y todos si no puede leer
- *     las sesiones vivas, esperan las 2 horas.
+ *     de otro cazador del mismo pase, ni los armados desde otra casa (la marca la anota): una prueba con su casa propia
+ *     no ve las sesiones de la real. Los de una sesión de Codex, los que no anotan sesión, y todos si no puede leer las
+ *     sesiones vivas, esperan las 2 horas.
  * Siempre hijos directos de la raíz de laboratorios, con el nombre y la marca de uno, carpetas propias del usuario (no
  * enlaces). Lo que no puede borrar lo deja y lo dice en una línea; nunca frena.
  *
@@ -378,11 +379,17 @@ function sesionPropia(ctx = {}) {
 const sesionDeClaude = (sesion, ctx = {}) => (ctx.deClaude !== undefined ? ctx.deClaude
   : !!sesion && sesion === process.env.CLAUDE_CODE_SESSION_ID);
 
+/**
+ * La casa de quien arma o barre. Las sesiones vivas se leen de ella, y la carpeta temporal es la de la máquina: una
+ * prueba con su casa propia no ve las sesiones de la casa real, y sus laboratorios no se juzgan desde ahí.
+ */
+const casaPropia = (ctx = {}) => (ctx.casa !== undefined ? ctx.casa : os.homedir());
+
 /** Las sesiones de Claude Code con su proceso vivo (un Set), o null si no se pueden leer: no saber no es «terminó». */
 function sesionesVivas(ctx = {}) {
   if (ctx.vivas !== undefined) return ctx.vivas;
   try {
-    const p = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'live-sessions.js')).procesos(os.homedir());
+    const p = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'live-sessions.js')).procesos(casaPropia(ctx));
     return p ? p.conProceso : null;
   } catch (_) { return null; }
 }
@@ -404,7 +411,9 @@ function barrerViejos(ctx = {}) {
   return barrerLaboratorios((dir, marca) => {
     // armado hace menos del plazo, o con algo de adentro tocado en el plazo (un cazador que trabaja): queda
     if (ahora - (Date.parse(marca.at) || 0) > VIEJO_MS && !cambioDespues(dir, ahora - VIEJO_MS)) return true;
-    if (typeof marca.sesion !== 'string' || !marca.sesion || marca.sesion === propia || marca.sesionDeClaude !== true) return false;
+    // la sesión se juzga terminada sólo desde la casa donde vive: otra casa no ve sus procesos
+    if (typeof marca.sesion !== 'string' || !marca.sesion || marca.sesion === propia || marca.sesionDeClaude !== true
+      || marca.casaDeLaSesion !== casaPropia(ctx)) return false;
     if (vivas === undefined) vivas = sesionesVivas(ctx);
     return !!vivas && !vivas.has(marca.sesion) && !cambioDespues(dir, ahora - QUIETO_MS);
   }, ctx);
@@ -462,7 +471,7 @@ function nuevo({ from = null, repo = null, rev = null, deps = null } = {}, ctx =
   try { dir = fs.mkdtempSync(path.join(raiz, PREFIJO)); } catch (e) { return { error: `no pude armar el laboratorio en ${raiz}: ${e.message}` }; }
   const lab = { dir, repo: path.join(dir, 'repo'), casa: path.join(dir, 'casa') };
   fs.mkdirSync(lab.repo); fs.mkdirSync(lab.casa);
-  fs.writeFileSync(path.join(dir, MARCA), JSON.stringify({ lab: path.basename(dir), at: new Date().toISOString(), from: origen, repo: delRepo, rev, sesion: sesionPropia(ctx), sesionDeClaude: sesionDeClaude(sesionPropia(ctx), ctx) }, null, 2) + '\n');
+  fs.writeFileSync(path.join(dir, MARCA), JSON.stringify({ lab: path.basename(dir), at: new Date().toISOString(), from: origen, repo: delRepo, rev, sesion: sesionPropia(ctx), sesionDeClaude: sesionDeClaude(sesionPropia(ctx), ctx), casaDeLaSesion: casaPropia(ctx) }, null, 2) + '\n');
   const ini = git(['init', '-q', lab.repo]);
   if (!ini.ok) return { error: `git init: ${ini.err}` };
   if (origen) {
@@ -805,6 +814,7 @@ function main(argv) {
       const b = require('./lib/frozen-tree.js').barrerCorridasCerradas(require('./lib/state-dir.js').stateDir(os.homedir()),
         { sesionesDe: require('./lib/advisor-round.js').sesionesDeLaEjecucion, barrerComparados: require('./lib/compare-previous.js').barrer });
       if (b.motivo) process.stderr.write(`hunter-lab: no barrí las copias de las corridas cerradas: ${b.motivo}\n`);
+      if (b.fallas.length) process.stderr.write(`hunter-lab: no pude borrar ${b.fallas.length} copia(s) de corridas cerradas: ${b.fallas[0]}\n`);
     } catch (e) { process.stderr.write(`hunter-lab: no barrí las copias de las corridas cerradas (${e.message})\n`); }
     const r = nuevo({ from: valor('--from'), repo: valor('--repo'), rev: valor('--rev'), deps: valor('--deps') });
     if (r.error) return falla(r.error);

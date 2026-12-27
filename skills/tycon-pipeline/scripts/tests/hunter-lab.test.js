@@ -1022,11 +1022,13 @@ test('T31 New_BarreLosDeSesionesTerminadas — quietos y sin su sesión viva se 
   const sinSesion = armar(null);
   // una sesión de Codex nunca figura entre las de Claude Code: no se puede dar por terminada
   const deCodex = armar('s-codex', false);
+  // armado desde otra casa (una prueba con su casa propia): desde acá no se ven sus sesiones
+  const deOtraCasa = lab.nuevo({ from: src }, { ...ctx, sesion: 's-muerta', deClaude: true, casa: path.join(src, 'otra-casa') });
   // ctime no se puede atrasar: el reloj de la prueba se corre 11 minutos, y el que trabaja se toca a esa hora
   const ahora = Date.now() + 11 * 60 * 1000;
   const editado = path.join(trabajando.repo, 'a.test.js');
   fs.utimesSync(editado, new Date(ahora), new Date(ahora));
-  const todos = [muerta, trabajando, viva, propia, sinSesion, deCodex].map((x) => x.lab);
+  const todos = [muerta, trabajando, viva, propia, sinSesion, deCodex, deOtraCasa].map((x) => x.lab);
   assert.deepEqual(lab.barrerViejos({ ...ctx, ahora, sesion: 's-propia', vivas: null }).borrados, [], 'sin saber quién vive, no borra');
   const r = lab.barrerViejos({ ...ctx, ahora, sesion: 's-propia', vivas: new Set(['s-viva']) });
   assert.deepEqual(r.fallas, []);
