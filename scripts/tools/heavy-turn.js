@@ -2269,6 +2269,182 @@ function release({ home = require('os').homedir(), pid = process.pid, now = Date
   return done;
 }
 
+// ── El tope de pruebas de un dev de producto (historia 9.29) ────────────────────────────────────────────────────────
+// Sin coordinadora viva, dos o tres sesiones de un dev pueden correr las pruebas de sus productos juntas y congelarle la
+// máquina. Si el dev escribe la misma clave de la coordinadora, `coordination.max_heavy_runs` (en su máquina o en el
+// perfil; gana la máquina), el portón de pruebas de un producto (test-gate.sh) toma un lugar del turno antes de correr y
+// lo suelta al terminar (`capWait`). Con el tope lleno espera, dice quién corre y desde qué hora, y arranca solo cuando
+// se libera un lugar. Sin la clave escrita no hay tope y no se dice nada; con coordinadora viva tampoco cambia nada: ahí
+// las pruebas de un producto siguen sin turno, como antes. Las suites del arnés no pasan por acá (piden `take`).
+//
+// La espera mira cada CAP_POLL_MS y queda anotada en la fila (`suite-waits/tope/espera-<llave>.json`), una por sesión,
+// repo y proyecto, con su hora y un latido. Un comando cortado (la herramienta de la sesión corta los largos) y repetido
+// sigue la cuenta si su espera latió hace menos de CAP_BEAT_MS; otra tanda empieza de cero. Toma el lugar la espera viva
+// más vieja: una sesión que encadena tandas no se adelanta a la que espera. A los CAP_WAIT_MS corre igual, ocupa un lugar
+// de más (así las otras cuentan bien) y deja un renglón `heavy-run-cap` en gates.log. Nunca se corta lo que ya corre.
+const CAP_WAIT_MS = 30 * 60000;
+const CAP_BEAT_MS = 2 * 60000;
+// el latido se escribe cada tanto, no en cada vuelta: la oficina vigila la carpeta de la coordinación
+const CAP_BEAT_EVERY_MS = 30000;
+const CAP_POLL_MS = 5000;
+// Lo que contesta `take --wait`: 0 = tomó un lugar (soltarlo al terminar); RUN_FREE = corre sin lugar (sin tope, con
+// coordinadora o vencida sin lugar que tomar); DONT_RUN = no corre (el portón que esperaba ya no está, u otra corrida
+// del mismo portón siguió su espera).
+const CAP_RUN_FREE = 10;
+const CAP_DONT_RUN = 11;
+const capWaitsDir = (home) => path.join(waitsDir(home), 'tope');
+const capKey = (s) => crypto.createHash('sha1').update(String(s)).digest('hex').slice(0, 16);
+
+/**
+ * El tope de pruebas a la vez de un dev de producto: `{ limit, problem }`. `limit` null = sin tope: la clave no está
+ * escrita, hay coordinadora viva (manda la suya, que no toca las pruebas de un producto) o el turno está apagado
+ * (TYCON_SUITE_TURN=0). Un valor roto también es sin tope, con el motivo en `problem`.
+ */
+function productCap({ home = require('os').homedir(), env = process.env, arnes } = {}) {
+  if (env.TYCON_SUITE_TURN === '0') return { limit: null, problem: null };
+  const r = configured('max_heavy_runs', null, 'el tope de pruebas a la vez', { home, env, arnes });
+  // sin escribir, la configuración da el valor de fábrica de la coordinadora (origen `sin-valor`): para un producto es «sin tope»
+  if (!r.problem && (r.value == null || r.origin === 'sin-valor')) return { limit: null, problem: null };
+  if (designatedAlive(home)) return { limit: null, problem: null };
+  if (r.problem) return { limit: null, problem: r.problem };
+  if (!(Number.isInteger(r.value) && r.value >= 1 && r.value <= MAX_HEAVY_SLOTS)) return { limit: null, problem: `el tope de pruebas a la vez no vale (${oneLine(r.value)})` };
+  return { limit: r.value, origin: r.origin, problem: null };
+}
+
+// El valor roto se dice una vez por sesión; sin sesión (una terminal), cada vez.
+function capWarnOnce(home, sid, problem, out) {
+  const file = sid ? path.join(capWaitsDir(home), `aviso-${capKey(sid)}.json`) : null;
+  if (file && fs.existsSync(file)) return;
+  out(`heavy-turn: ${problem}: las pruebas corren sin tope (coordination.max_heavy_runs va de 1 a ${MAX_HEAVY_SLOTS})`);
+  if (file) { try { writeWhole(file, { sid, problem: oneLine(problem), at: Date.now() }); } catch { /* se vuelve a decir */ } }
+}
+
+/**
+ * Las esperas del tope que siguen vivas: `[{ key, sid, session, at, pid }]`, de la más vieja a la más nueva. Una que no
+ * latió en CAP_BEAT_MS se borra; la de un portón que ya no vive no cuenta, pero queda hasta vencer su latido: es la que
+ * sigue un comando repetido.
+ */
+function capWaiters(home, now) {
+  let names = [];
+  try { names = fs.readdirSync(capWaitsDir(home)).filter((n) => /^espera-[0-9a-f]+\.json$/.test(n)); } catch { return []; }
+  const out = [];
+  for (const n of names) {
+    const file = path.join(capWaitsDir(home), n);
+    const w = readTurn(file);
+    if (!w || !Number.isFinite(w.beat) || now - w.beat >= CAP_BEAT_MS) { try { fs.unlinkSync(file); } catch { /* otro la sacó */ } continue; }
+    if (alive(Number(w.pid)) && Number.isFinite(w.at)) out.push({ key: n.slice(7, -5), sid: w.sid || null, session: w.session, at: w.at, pid: Number(w.pid) });
+  }
+  return out.sort((a, b) => (a.at - b.at) || a.key.localeCompare(b.key));
+}
+
+// La espera también va en la nota de la sesión, como cualquier espera de turno: así /wip y la oficina la muestran. Una
+// espera que la sesión ya declaró no se pisa. Devuelve si la escribió.
+function capNoteDoing(home, sid, text, at) {
+  if (!sid) return false;
+  const file = path.join(stateDir(home), 'doing', `${String(sid).replace(/[/\\]/g, '_')}.json`);
+  let prev = null;
+  try { prev = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { prev = null; }
+  if (prev && prev.waitingFor) return false;
+  try {
+    writeWhole(file, { ...(prev || {}), ...(prev && prev.at ? {} : { at: new Date(at).toISOString() }), waitingFor: text, waitingSince: new Date(at).toISOString(), waitingKind: 'turno' });
+    return true;
+  } catch { return false; }
+}
+function capClearDoing(home, sid, text) {
+  const file = path.join(stateDir(home), 'doing', `${String(sid).replace(/[/\\]/g, '_')}.json`);
+  try {
+    const note = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (note && note.waitingFor === text) clearWait(home, sid);
+  } catch { /* sin nota: nada que sacar */ }
+}
+
+/**
+ * La espera del tope de pruebas de un producto para el portón `pid` (el número de test-gate.sh): `{ code, took,
+ * overdue, message }`, con `code` en 0, CAP_RUN_FREE o CAP_DONT_RUN. Sin tope contesta enseguida y sin decir nada. El
+ * primer renglón de la espera sale enseguida, por `out`. `clock` y `sleep` son para las pruebas.
+ */
+function capWait({ home = require('os').homedir(), env = process.env, arnes, pid, what, repo = process.cwd(), scope = '', clock = Date.now, sleep = null, pollMs = CAP_POLL_MS, out = (s) => process.stderr.write(`${s}\n`) } = {}) {
+  const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  const cap = productCap({ home, env, arnes });
+  if (!cap.limit) {
+    if (cap.problem) capWarnOnce(home, sid, cap.problem, out);
+    return { code: CAP_RUN_FREE, took: false, overdue: false, message: null };
+  }
+  const pause = sleep || ((ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
+  let repoKey;
+  try { repoKey = fs.realpathSync(repo); } catch { repoKey = path.resolve(String(repo)); }
+  const key = capKey(`${sid || 'sin-sesion'}\n${repoKey}\n${scope || ''}`);
+  const file = path.join(capWaitsDir(home), `espera-${key}.json`);
+  const label = oneLine(what) || 'pruebas de un producto';
+  const session = sessionName(home, sid) || 'una terminal';
+  const files = slotFiles(home);
+  fs.mkdirSync(path.dirname(files[0]), { recursive: true });
+  const ours = () => { const w = readTurn(file); return Boolean(w) && Number(w.pid) === pid; };
+  let rec = null;
+  let noteText = null;
+  const finish = () => {
+    if (ours()) { try { fs.unlinkSync(file); } catch { /* ya no está */ } }
+    if (noteText) capClearDoing(home, sid, noteText);
+  };
+  const start = clock();
+  const prev = readTurn(file);
+  let at = null;
+  if (prev && Number.isFinite(prev.at) && Number.isFinite(prev.beat) && start - prev.beat < CAP_BEAT_MS) {
+    // un comando cortado y repetido: sigue la cuenta de la espera de antes, que deja de ser de su portón viejo
+    at = prev.at;
+    rec = { ...prev, pid, beat: start };
+    writeWhole(file, rec);
+    out(`heavy-turn: tope de pruebas: sigo la espera que empezó a las ${hhmm(at)}; a las ${hhmm(at + CAP_WAIT_MS)} corre igual`);
+  } else if (prev) {
+    try { fs.unlinkSync(file); } catch { /* otro la sacó */ }
+  }
+  let lastBeat = start;
+  const place = (now, extra) => ({ pid, sid, session, what: label, at: now, cap: true, ...extra });
+  const tryPlace = (list, now, extra) => {
+    const free = list.map((f) => readSlot(f)).find((s) => !s.unreadable && !inForce(s.turn, now));
+    if (!free) return false;
+    evict(free.file, now);
+    return publish(free.file, place(now, extra));
+  };
+  for (;;) {
+    const now = clock();
+    if (!alive(pid)) { finish(); return { code: CAP_DONT_RUN, took: false, overdue: false, message: 'el portón que esperaba el tope de pruebas ya no corre' }; }
+    if (rec && !ours() && fs.existsSync(file)) return { code: CAP_DONT_RUN, took: false, overdue: false, message: 'otra ejecución de este mismo portón siguió la espera del tope de pruebas' };
+    const running = holders({ home, now });
+    const ahead = capWaiters(home, now).filter((w) => w.key !== key && (at == null || w.at < at || (w.at === at && w.key < key)));
+    if (running.length < cap.limit && !ahead.length && tryPlace(files.slice(0, cap.limit), now)) {
+      finish();
+      if (rec) out(`heavy-turn: tope de pruebas: arranco (esperé desde las ${hhmm(at)})`);
+      return { code: 0, took: true, overdue: false, message: null };
+    }
+    if (at != null && now - at >= CAP_WAIT_MS) {
+      // vencida: corre igual, con un lugar de más si queda alguno de los MAX_HEAVY_SLOTS, para que las otras cuenten bien
+      const took = tryPlace(files, now, { overdue: true });
+      try {
+        fs.appendFileSync(path.join(stateDir(home), 'gates.log'), `${JSON.stringify({ ts: new Date(now).toISOString(), name: 'heavy-run-cap', status: 'overdue', sesion: sid, repo: repoKey, scope: scope || '', waitedMin: Math.round((now - at) / 60000), limit: cap.limit, running: running.length })}\n`);
+      } catch { /* un registro que no se escribe no frena las pruebas */ }
+      finish();
+      out(`heavy-turn: tope de pruebas: pasaron ${Math.round(CAP_WAIT_MS / 60000)} min esperando (desde las ${hhmm(at)}): corro igual${took ? ', con un lugar de más' : ''}, y queda anotado`);
+      return { code: took ? 0 : CAP_RUN_FREE, took, overdue: true, message: null };
+    }
+    if (!rec) {
+      at = at == null ? now : at;
+      rec = { sid, session, pid, repo: repoKey, scope: scope || '', what: label, at, beat: now };
+      try { writeWhole(file, rec); } catch (e) { out(`heavy-turn: no pude anotar la espera del tope de pruebas (${e.code || oneLine(e.message)}): espero igual`); }
+      const who = running.length >= cap.limit
+        ? `corren ${running.length} de ${cap.limit} (${running.map((t) => `${oneLine(t.session) || 'una sesión sin nombre'}, desde las ${hhmm(t.at)}`).join('; ')})`
+        : `hay lugar, pero antes ${ahead.length === 1 ? 'espera' : 'esperan'} ${ahead.map((w) => `${oneLine(w.session) || 'una sesión sin nombre'} (desde las ${hhmm(w.at)})`).join(', ')}`;
+      noteText = capNoteDoing(home, sid, `tope de pruebas: ${who}`, at) ? `tope de pruebas: ${who}` : null;
+      out(`heavy-turn: tope de pruebas — espera: ${who}. Arranca sola cuando se libere un lugar; a las ${hhmm(at + CAP_WAIT_MS)} corre igual. Si la herramienta corta los comandos largos, corré el portón de fondo.`);
+    } else if (now - lastBeat >= CAP_BEAT_EVERY_MS) {
+      rec = { ...rec, pid, beat: now };
+      try { writeWhole(file, rec); } catch { /* el próximo latido lo intenta de nuevo */ }
+      lastBeat = now;
+    }
+    pause(Math.min(pollMs, Math.max(1, at + CAP_WAIT_MS - now)));
+  }
+}
+
 function main(argv) {
   const [cmd, ...rest] = argv;
   const val = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : undefined; };
@@ -2294,6 +2470,12 @@ function main(argv) {
   }
   const pid = val('--process') !== undefined ? Number(val('--process')) : process.ppid;
   if ((cmd === 'take' || cmd === 'release') && !(Number.isInteger(pid) && pid > 0)) { process.stderr.write('heavy-turn.js: --process va con un número de proceso\n'); return 2; }
+  // el tope de pruebas de un dev de producto (historia 9.29): espera, toma y contesta 0, 10 u 11 (capWait)
+  if (cmd === 'take' && rest.includes('--wait')) {
+    const r = capWait({ pid, what: val('--what'), repo: val('--repo') || process.cwd(), scope: val('--scope') || '' });
+    if (r.message) process.stderr.write(`heavy-turn: ${r.message}\n`);
+    return r.code;
+  }
   if (cmd === 'take') {
     const r = take({ pid, what: val('--what') });
     if (!r.ok) process.stderr.write(`${r.message}\n`);
@@ -2389,6 +2571,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { turnQueue, giveQueue, priorityPassCeded, waitGrant,grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, heavyRunLimit, closedText, MAX_HEAVY_RUNS, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { capWait, productCap, capWaiters, CAP_WAIT_MS, CAP_BEAT_MS, CAP_RUN_FREE, CAP_DONT_RUN, capWaitsDir, turnQueue, giveQueue, priorityPassCeded, waitGrant,grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, heavyRunLimit, closedText, MAX_HEAVY_RUNS, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

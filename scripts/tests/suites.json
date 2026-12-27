@@ -7398,6 +7398,12 @@
       "requiere": []
     },
     {
+      "__nota": "historia 9.29: el tope de pruebas a la vez de un dev de producto (heavy-turn.js take --wait y test-gate.sh). Sin coordinadora viva y con coordination.max_heavy_runs escrita, el portón de un producto toma un lugar del turno: con el tope lleno espera, dice quién corre y arranca solo; a los 30 min corre igual y deja el renglón heavy-run-cap. Sin la clave o con coordinadora viva no cambia nada; las suites del arnés no esperan; la espera cortada sigue la cuenta y no lanza los hermanos; toma la espera más vieja. Con HOME de juguete y portones de verdad sobre productos de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/heavy-turn-product-cap.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tandas W3 y W4 (T33-T37 y los casos del pase adversarial): el aplicador de la lista única de hooks (scripts/setup/apply-hooks.js) — qué decide con cada integración, perfil y opt-in, que deja el mismo settings.json que el instalador de antes, las dos reglas de identidad (Mac/Linux por archivo, Windows por la ruta del repo), la marca de codificación, los permisos, los matchers repetidos, la sección de rutas que no se pueden registrar y la desinstalación de un bash entre comillas y de los enlaces duros anotados. Con HOME y settings.json de prueba; no usa bash ni pwsh.",
       "raiz": "arnes",
       "ruta": "tests/apply-hooks.test.js",
