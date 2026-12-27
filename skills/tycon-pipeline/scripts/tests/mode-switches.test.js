@@ -16,7 +16,6 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const { RAIZ, SCRIPTS, tmp, git, limpiar } = require('./lib/mode-run.js');
-const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
 const { windowsShim } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'fake-tool.js'));
 const ES = require(path.join(RAIZ, 'scripts', 'lib', 'env-switches.js'));
 const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
