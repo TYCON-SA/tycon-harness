@@ -153,9 +153,18 @@ test('Notice_QuietCases_Silent @story-8.131 @ac-10', () => {
     [clave(1)]: { estado: 'clean+borrador', punta: '1'.padStart(40, 'a'), vistoDesde: HACE_61() },
     [clave(2)]: { estado: 'conflict', punta: '2'.padStart(40, 'a'), vistoDesde: HACE_61() },
   });
+  // Este caso mira qué calla, no cuánto tarda la lectura: los pedidos los lee la lectura de fondo, que acá tiene 30 s
+  // (la guarda de refrescar), seis veces el tope del arranque, y el arranque usa su foto. Leídos por el arranque, con su tope de 5 s, una máquina cargada dice «no medido» en vez de
+  // callar (el tope lo prueban los casos Notice_Timeout_*). La comparación de las reglas de la rama, que la lectura de
+  // fondo también deja, se borra: es otro aviso, y su caso es otro.
+  refrescar(w);
+  fs.rmSync(path.join(stateDir(w.home), 'branch-rules-check.json'), { force: true });
+  const readsByBackground = llamadas(w);
+  assert.ok(readsByBackground > 0, 'la lectura de fondo no leyó los pedidos del az de mentira');
   let r = correr(w);
   assert.strictEqual(r.rc, 0, r.err);
   assert.strictEqual(r.out, '', 'borrador limpio y sin auto-completar');
+  assert.strictEqual(llamadas(w), readsByBackground, 'el arranque no lee los pedidos: usa la foto de la lectura de fondo');
   // un pedido trabado, pero fuera de un repo del arnés, o con el aviso apagado
   const v = mundo([pr(3, { mergeStatus: 'conflicts' })]);
   escribirEstado(v, { [clave(3)]: { estado: 'conflict', punta: '3'.padStart(40, 'a'), vistoDesde: HACE_61() } });
