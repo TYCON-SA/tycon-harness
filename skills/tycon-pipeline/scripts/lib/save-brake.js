@@ -1854,7 +1854,7 @@ function frenoDelPrivado(cs) {
  * camino corto firmado después de la corrida y en su repo (`quienManda`), y la corrida sin nada que sólo el dueño puede
  * dejar atrás (la tanda ágil, `sinNadaDelDueno`), decide el carril. Un marcador que existe
  * y no se lee deja pasar el commit con un aviso y frena lo que sale hacia el equipo. Sin corrida, decide el camino
- * rápido abierto (`decidirCarril`); sin ninguno de los dos, nada pregunta. Lo delicado lo cubre la firma de control.
+ * rápido abierto (`decidirCarril`); sin ninguno de los dos, nada pregunta.
  * Si el perfil del equipo pide que la coordinadora firme cada commit (`approvals.local_commit: coordinator`), el commit
  * de la corrida no guarda sin su ok de guardar vigente; si el perfil no dice con certeza quién lo firma, pregunta.
  * `arnes`: otra raíz del árbol, para las pruebas. `soloCorrida`: juzga sólo por la corrida (la mitad de la corrida de

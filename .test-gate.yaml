@@ -3,7 +3,8 @@
 # El portón de cierre corre en la máquina sólo las suites que leen lo que el cambio toca. La suite completa la corre
 # la CI de cada pedido (`public-ci`, .github/workflows/ci.yml), que es el control obligatorio de la cola de merge y
 # frena el merge en rojo. Las que no corren en la CI (red, modelo, docker) las corre el banco nocturno.
-# Cambiar este archivo pide la constancia del dueño (scripts/ci/controls-from-base.json, «sign_on_change»).
+# Es una regla del inventario de controles (scripts/ci/controls-from-base.json) sin la marca «sign_on_change»: un pedido
+# que lo cambia pide la firma del dueño sólo si los controles de la base dan rojo con él.
 test_gate:
   scope: touched
   full_suite_by: "la CI del pedido (public-ci, control obligatorio de la cola de merge)"
