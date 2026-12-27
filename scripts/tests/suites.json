@@ -5421,6 +5421,18 @@
       "requiere": []
     },
     {
+      "__nota": "Con los modos apagados, un dev lee lo mismo que antes: abre sesión, camino corto, guardado y arranque del pipeline en una casa de juguete contra una foto (tests/fixtures/modes-off-texts.json); una copia con un texto cambiado o los modos prendidos da distinto. Cerca de un minuto.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-off-texts.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Volver a esta versión con el perfil del equipo ya sin las claves que reemplazan los modos: vale lo de fábrica y nadie dice que esté roto; con las claves, vale lo que dicen. Perfil inventado. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/profile-without-old-keys.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.6: el portón de CI controla el modo de trabajo de cada pedido (scripts/lib/work-mode-gate.js y tycon-ci-gate.js). Las tres fases por fecha (apagado da lo mismo que antes), el registro verificado sin la máquina, el renglón del modo y lo que no tuvo, la línea del pedido, lo que el modo perdona sólo en freno y lo malo que frena siempre, choose con el núcleo medido, record-process y copy-to. Repos de juguete en temporales; alrededor de un minuto.",
       "raiz": "arnes",
       "ruta": "tests/ci-gate-work-mode.test.js",
@@ -7437,6 +7449,12 @@
       "__nota": "T-1176: la regla del segundo turno, una sola para el aviso de la coordinadora y heavy-turn.js (un pase no va al lado de una ejecución grande: grant no da ese «arrancá»), y la fila al liberarse el turno (take y next no se adelantan a la que espera; la coordinadora no frena; la espera declarada con la nota también es fila). Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-second-rule.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "historia 9.29: el tope de pruebas a la vez de un dev de producto (heavy-turn.js take --wait y test-gate.sh). Sin coordinadora viva y con coordination.max_heavy_runs escrita, el portón de un producto toma un lugar del turno: con el tope lleno espera, dice quién corre y arranca solo; a los 30 min corre igual y deja el renglón heavy-run-cap. Sin la clave o con coordinadora designada (viva o en el relevo) no cambia nada; las suites del arnés no esperan; la espera cortada sigue la cuenta y no lanza los hermanos; toma la espera más vieja; dos a la vez no pasan el tope. Con HOME de juguete y portones de verdad sobre productos de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/heavy-turn-product-cap.test.js",
       "requiere": []
     },
     {

@@ -13,7 +13,7 @@ const { relativeInside, slashPath } = require('./path-resolver.js');
 // parseFrontmatterPipeline (más abajo) es single-line; esto da las LISTAS del frontmatter (`files_to_modify`,
 // `files_to_create`). Las lee la función común, igual escritas con sangría, al margen o en línea: con un lector propio
 // que entendía sólo la primera, una historia escrita de las otras dos se clasificaba sin sus archivos.
-const { declaredPaths } = require('./frontmatter-list.js');
+const { declaredPaths, configListPaths } = require('./frontmatter-list.js');
 function parseFrontmatterList(content, key) {
   return declaredPaths(content, key);
 }
@@ -449,42 +449,11 @@ function deepReviewAlwaysPaths(repo) {
   const txt = readText(path.join(repo, '.tycon', 'advisors.yaml')) ||
               readText(path.join(repo, '.tycon', 'advisors.yml'));
   if (!txt) return [];
-  // 🔴 La lista se lee en sus tres formas, no sólo una. Leer UNA sola forma
-  // de escribir la lista (bloque con guiones) descartaría en silencio las otras dos que YAML
-  // acepta — y que el propio lib/config-lint.js ya soporta en su helper `lista()`:
-  //     deep_review_always_paths: [Services/Plugins/**]      ← flow,    se leería VACÍA
-  //     deep_review_always_paths: Services/Plugins/**        ← escalar, se leería VACÍA
-  // Y un comentario al final del item quedaría pegado al glob (`- Services/Plugins/**  # el cargador`),
-  // así que el patrón no matchearía nunca. Los tres casos terminan igual: el repo declaró su
-  // superficie, el pase adversarial se saltea lo mismo, y el veredicto AFIRMA que no había nada
-  // declarado. Una falla silenciosa en el control que existe para que no haya fallas silenciosas.
-  const limpiar = (v) => String(v).replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '').trim();
-  const out = [];
-  let dentro = false;
-  for (const linea of txt.split(/\r?\n/)) {
-    if (/^\s*#/.test(linea) || linea.trim() === '') continue;
-    const cab = linea.match(/^deep_review_always_paths\s*:\s*(.*)$/);
-    if (cab) {
-      const valor = limpiar(cab[1]);
-      const flow = valor.match(/^\[(.*)\]$/);
-      if (flow) {                        // forma [a, b]
-        for (const it of flow[1].split(',')) { const v = limpiar(it); if (v) out.push(v); }
-        dentro = false;
-      } else if (valor) {                // forma escalar en el mismo renglón
-        out.push(valor);
-        dentro = false;
-      } else {                           // bloque: los items vienen abajo
-        dentro = true;
-      }
-      continue;
-    }
-    if (dentro) {
-      const item = linea.match(/^\s+-\s*(.+)$/);
-      if (item) { const v = limpiar(item[1]); if (v) out.push(v); continue; }
-      if (/^\S/.test(linea)) dentro = false;   // arrancó otra llave de primer nivel
-    }
-  }
-  return out;
+  // 🔴 La lista se lee en todas las formas que YAML acepta (en bloque, al margen, en corchetes, la ruta sola, con
+  // comentarios, un ancla o una marca), con el mismo lector que `concurrency_paths:`. Un lector que entiende una sola
+  // forma descarta las otras en silencio: el repo declaró su superficie, el pase se saltea igual y el veredicto afirma
+  // que no había nada declarado. Las rutas van como están escritas.
+  return configListPaths(txt, 'deep_review_always_paths');
 }
 
 /** ¿Alguno de los archivos del diff cae en la superficie compartida declarada? */

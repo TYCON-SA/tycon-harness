@@ -199,6 +199,32 @@ The `TYCON_FULL_SUITE=1` escape hatch works when it goes with the test command: 
   for hours in a temporary tree, with the machine out of processes. `TYCON_SUITE_MAX_SECONDS` sets the cap for all of them; with `0`
   there is no cap.
 
+## How many test batches at once, on a product dev's machine
+
+With two or three sessions open, each one's tests can run together and freeze the machine. To have them run one at a
+time (or two), the dev writes it in their machine's configuration:
+
+```bash
+node ~/.claude/tycon-harness/scripts/lib/tycon-config.js set coordination.max_heavy_runs 1
+```
+
+It is the same key the coordinator uses for large runs, from 1 to 8. It is better set on each machine and not in the
+team profile: on a machine with a coordinator it would also apply.
+
+- **What counts.** The tests the gate closes a story with in a product repo (`test-gate.sh`): each repo, and each project
+  inside a repo, is one batch. Loose tests run by hand do not count, nor do the harness suites, which ask for their turn
+  on their own.
+- **With the cap full**, the batch waits and says so: «espera: corren 1 de 1 (Ana, desde las 10:12)» (waiting: 1 of 1
+  running (Ana, since 10:12)). It starts by itself when a place frees up; if another session has been waiting longer,
+  that one goes first. If the session's tool cuts long commands, run the gate in the background: a wait that is cut and
+  repeated right away keeps counting from where it was, and a cut wait runs neither the tests nor the sibling repos.
+- **After 30 minutes of waiting** the batch runs anyway, and the line `heavy-run-cap` is left in `gates.log`. A batch
+  that is already running is not cut.
+- **Without the key**, or on a machine with a designated coordinator (even one that closed and awaits its relief), everything
+  stays as before. A badly written value means
+  «no cap», and the gate says so once per session.
+- **A declared test environment** (`stack.test_environments`) is prepared before the wait and stays up while it waits.
+
 ## The durable technical fix (per project)
 
 Behavior discipline is not enough (a human dev, or a future agent, can run the full suite

@@ -151,14 +151,13 @@ function registrosDelPedido({ repo, base, staged }) {
   return out;
 }
 
-/** La copia del modo como la valida work-modes.js: sin `source`, que readModes le agrega a cada modo. */
-const sinFuente = (copia) => { const resto = { ...(copia || {}) }; delete resto.source; return resto; };
-
 /**
- * ¿Vale este registro en la CI? Sin la máquina: claves, copia, huella, cuadro y aprobación sin repetir.
- * `aprobacionesDeLaBase`: las del historial de la base; `delPedido`: por aprobación, las huellas de los registros del pedido.
+ * ¿Vale este registro en la CI? Sin la máquina: claves, copia, huella, cuadro y aprobación sin repetir. El que vale sale
+ * con la copia completa, la que leen `noTuvo` y `perdona`; lo que esta versión no conoce no lo rechaza.
+ * `aprobacionesDeLaBase`: las del historial de la base; `delPedido`: por aprobación, las huellas de los registros del
+ * pedido; `log`: recibe lo que se completó y lo que no se conoce.
  */
-function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido = new Map() } = {}) {
+function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido = new Map(), log } = {}) {
   const W = wmc();
   const reg = objeto(texto);
   const no = (motivo) => ({ ok: false, motivo });
@@ -174,13 +173,13 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
   if (!reg.copia || typeof reg.copia !== 'object' || Array.isArray(reg.copia)) return no('no trae la copia del modo');
   if (reg.huella_modo !== sha(sra().canonico(reg.copia))) return no('la huella del modo no es la de su copia');
   if (reg.copia.id !== reg.modo || reg.copia.name !== reg.nombre) return no('la copia no es la del modo registrado');
-  const problemas = wm().validateMode(sinFuente(reg.copia));
+  const problemas = wm().validateMode(reg.copia);
   if (problemas.length) return no(`la copia no es un modo válido (${problemas[0]})`);
   if (sinPersona) {
     if (reg.copia.default !== true) return no('sin persona con un modo que no era el predeterminado');
     if (reg.eligio !== null) return no('sin persona con alguien que eligió');
     if (!W.CAUSAS.includes(reg.sin_persona_por)) return no('sin persona sin una causa conocida');
-    return { ok: true, registro: reg };
+    return { ok: true, registro: W.withFullCopy(reg, { log }) };
   }
   const c = reg.cuadro;
   if (!c || typeof c !== 'object') return no('no trae el cuadro de la persona');
@@ -193,7 +192,7 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
   if (c.huella !== sra().huella(reg)) return no('la huella del cuadro no es la de este archivo');
   if (aprobacionesDeLaBase.has(c.aprobacion)) return no('esa aprobación ya se usó en el historial de la base');
   if ((delPedido.get(c.aprobacion) || []).some((h) => h !== c.huella)) return no('la misma aprobación aparece en otro registro del pedido con otra elección');
-  return { ok: true, registro: reg };
+  return { ok: true, registro: W.withFullCopy(reg, { log }) };
 }
 
 /** El vigente de cada tanda (el de `en` más reciente), en el orden del renglón del pedido. */
@@ -262,10 +261,15 @@ function revisarModo({ repo, base, staged, fase, prBody = null, aprobacionesDeLa
   }
   const aceptados = [];
   const rechazados = [];
+  // lo que le faltaba a una copia y lo que trae y no se conoce: va al lado de lo que el modo no tuvo, que sale de ahí
+  const deOtraVersion = new Map();
   for (const a of p.agregados) {
-    const v = verificarRegistro({ texto: a.texto, aprobacionesDeLaBase, delPedido });
-    if (v.ok) aceptados.push(v.registro);
-    else {
+    const notas = [];
+    const v = verificarRegistro({ texto: a.texto, aprobacionesDeLaBase, delPedido, log: (x) => notas.push(`${x.name === 'mode-copy-completed' ? 'completé' : 'no conozco'} ${x.rutas.join(', ')}`) });
+    if (v.ok) {
+      aceptados.push(v.registro);
+      if (notas.length) deOtraVersion.set(v.registro, ` (lo escribió otra versión del arnés: ${notas.join('; ')})`);
+    } else {
       rechazados.push({ archivo: seguro(a.ruta), motivo: seguro(v.motivo) });
       decir('modo-registro-rechazado', a.ruta, `\`${a.ruta}\`: el registro del modo no vale (${v.motivo}). Lo escribe el arnés con el click de la persona: uno escrito a mano o cambiado no vale. ${ARREGLO}`);
     }
@@ -292,7 +296,7 @@ function revisarModo({ repo, base, staged, fase, prBody = null, aprobacionesDeLa
     faltantes: hallazgos.map((h) => `${h.regla}: ${h.archivo}`),
     // para mostrar: la comparación con el texto del pedido usó los renglones tal cual
     renglones: renglones.map(seguro),
-    noTuvo: vig.map((r) => seguro(noTuvo(r))),
+    noTuvo: vig.map((r) => seguro(noTuvo(r) + (deOtraVersion.get(r) || ''))),
     linea,
     verificacion: VERIFICACION,
   };

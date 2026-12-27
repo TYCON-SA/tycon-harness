@@ -175,6 +175,28 @@ for (const [nombre, yaml] of Object.entries(FORMAS)) {
   });
 }
 
+// Las formas que YAML acepta y que este lector perdía o leía como ruta (la nota, el ancla o la marca del renglón de la
+// clave), con el mismo lector que `concurrency_paths:` (lib/frontmatter-list.js, `configListPaths`).
+const FORMAS_920 = {
+  'guiones pegados al margen': 'deep_review_always_paths:\n- Services/Plugins/**\ne2e:\n  gate: x\n',
+  'una nota en el renglón de la clave': 'deep_review_always_paths:   # el cargador de plugins\n  - Services/Plugins/**\n',
+  'un ancla y la lista abajo': 'deep_review_always_paths: &sup\n  - Services/Plugins/**\n',
+  'una marca y guiones al margen': 'deep_review_always_paths: !!seq\n- Services/Plugins/**\n',
+  'un ancla y la lista en el renglón': 'deep_review_always_paths: &sup [src/Abs/**, Services/Plugins/**]\n',
+  'corchetes en varios renglones': 'deep_review_always_paths: [\n  src/Abs/**,\n  Services/Plugins/**\n]\n',
+  'el corchete en el renglón de abajo': 'deep_review_always_paths:\n  [src/Abs/**, Services/Plugins/**]\n',
+};
+
+for (const [nombre, yaml] of Object.entries(FORMAS_920)) {
+  test(`T1 DeepReviewPaths_GuionesAlMargenYAncla @story-9.20 @ac-1: ${nombre}`, () => {
+    const repo = mkRepo(yaml);
+    const out = gate(repo, 'Services/Plugins/PluginManager.cs');
+    assert.equal(out.run, true, `la forma "${nombre}" se leyó vacía → el control quedó inerte en silencio`);
+    assert.equal(out.risk, 'shared-surface');
+    assert.equal(out.shared_surface.pattern, 'Services/Plugins/**');
+  });
+}
+
 test('la lista cortada por otra llave NO se come las llaves siguientes', () => {
   const repo = mkRepo(FORMAS['lista cortada por otra llave']);
   const out = gate(repo, 'src/ui/Boton.tsx');

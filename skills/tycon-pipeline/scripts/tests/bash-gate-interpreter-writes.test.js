@@ -121,6 +121,66 @@ test('T-1894 Interprete_EscrituraQueNoSeLee_SinCaminoCorto_FrenaComoRiesgoAlto �
   }
 });
 
+// El freno de escrituras lee mejor los guiones en línea: más formas de escribir a una ruta guardada en una variable.
+// Sobre un control grave frenan sin camino corto; sobre un archivo común, o si sólo leen, pasan.
+test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
+  const tcg = tcgDeMentira();
+  const clon = clonDelArnes();
+  const formas = (ruta) => [
+    heredoc('python3', `from pathlib import Path\np=Path('${ruta}')\np.write_text('x')`),
+    heredoc('python3', `from pathlib import Path\np = Path('${path.dirname(ruta)}') / '${path.basename(ruta)}'\np.write_bytes(b'x')`),
+    heredoc('python3', `from pathlib import Path\n(Path('${path.dirname(ruta)}') / '${path.basename(ruta)}').write_text('x')`),
+    heredoc('python3', `from pathlib import Path\np=Path('${ruta}')\nwith p.open('w') as f:\n    f.write('x')`),
+    heredoc('python3', `from pathlib import Path\np='${ruta}'\nwith Path(p).open(mode='a') as f:\n    f.write('x')`),
+    heredoc('node', `const { writeFileSync: w } = require('fs');\nconst p = '${ruta}';\nw(p, 'x');`),
+    heredoc('node', `const fs = require('node:fs');\nconst w = fs.appendFileSync;\nconst p = '${ruta}';\nw(p, 'x');`),
+    heredoc('ruby', `p = '${ruta}'\nFile.write(p, 'x')`),
+    heredoc('python3', `from pathlib import Path\np = Path('${ruta.split('/')[0]}') / '${ruta.split('/').slice(1, -1).join('/')}' / '${path.basename(ruta)}'\np.write_text('x')`),
+    heredoc('python3', `from pathlib import Path\np='${ruta}'\nPath(p).resolve().write_text('x')`),
+    heredoc('python3', `from pathlib import Path\np=Path('${ruta}')\nwith p.open('r+') as f:\n    f.write('x')`),
+  ];
+  for (const cmd of [...formas(CONTROL),
+    // un trozo absoluto reemplaza lo de antes, como en pathlib (con barras normales: en un texto de python, `\t` de una
+    // ruta de Windows es un tabulador)
+    heredoc('python3', `from pathlib import Path\np = Path('docs') / '${path.join(clon, CONTROL).replace(/\\/g, '/')}'\np.write_text('x')`),
+    // un trozo vacío no suma una barra: la ruta sigue relativa
+    heredoc('python3', `from pathlib import Path\np = Path('') / '${CONTROL}'\np.write_text('x')`),
+    // el modo en una variable, sobre una ruta de pathlib
+    heredoc('python3', `from pathlib import Path\nm='w'\np=Path('${CONTROL}')\nwith p.open(m) as f:\n    f.write('x')`),
+    heredoc('python3', `from pathlib import Path\nm='w'\nwith Path('${CONTROL}').open(m) as f:\n    f.write('x')`),
+    // con el modo a la vista, una ruta de `pathlib.Path` o una variable que no se asignó (la de un `for`)
+    heredoc('python3', `import pathlib\np = pathlib.Path('${CONTROL}')\np.open('w').write('x')`),
+    heredoc('python3', `from pathlib import Path\nfor p in [Path('${CONTROL}')]:\n    p.open('w').write('x')`),
+    heredoc('python3', `from pathlib import Path\nfor p in sorted([Path('${CONTROL}')]):\n    p.open('w').write('x')`),
+    heredoc('python3', `from pathlib import Path\np = (\n    Path('${CONTROL}')\n)\np.open('w').write('x')`),
+    heredoc('python3', `from pathlib import Path\nm = 'w'\nd = Path('${path.dirname(CONTROL)}')\nfor p in d.glob('${path.basename(CONTROL)}'):\n    p.open(m).write('x')`),
+    // el modo con nombre después de otro argumento que llama una función
+    heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nenc = lambda: 'utf-8'\nwith p.open(encoding=enc(), mode='w') as f:\n    f.write('x')`),
+    // las otras formas de ruby con una variable (éstas frenan con cualquier archivo: el freno no lee su destino)
+    heredoc('ruby', `p = '${CONTROL}'\nIO.write(p, 'x')`),
+    heredoc('ruby', `p = '${CONTROL}'\nFile.open(p, 'w') { |f| f.write('x') }`),
+  ]) assert.match(consola(tcg, clon, cmd).block || '', GRAVE, cmd);
+  for (const cmd of [...formas('docs/nota.md'),
+    heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nprint(p.read_text())\nwith p.open() as f:\n    print(f.read())`),
+    heredoc('node', `const { readFileSync: r } = require('fs');\nconsole.log(r('${CONTROL}', 'utf8'));`),
+    // el `open` de otra cosa, sin un modo que escribe: una imagen, una función de un módulo propio
+    heredoc('python3', `from PIL import Image\nf='${CONTROL}'\nim=Image.open(f)\nprint(im.size)`),
+    heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nwith p.open('rb') as f:\n    print(f.read())`),
+    // el `open` de otra cosa con una letra de modo: una ventana del navegador, un miembro de un zip
+    heredoc('node', `const window = { open() {} };\nwindow.open('a', 'b');\nconsole.log(require('fs').readFileSync('${CONTROL}', 'utf8').length);`),
+    heredoc('python3', `import zipfile\nz = zipfile.ZipFile('x.zip')\nwith z.open('a') as f:\n    print(f.read())\nprint(open('${CONTROL}').read())`),
+    heredoc('python3', `import zipfile\nwith zipfile.ZipFile('x.zip') as z:\n    print(z.open('a').read())\nprint(open('${CONTROL}').read())`),
+    heredoc('python3', `import shelve\nd = shelve.open('x')\nprint(open('${CONTROL}').read())`),
+    // un guion de node que guarda un guion de python como texto, con `\n` escrito: `\np.write_text` no es la variable `np`
+    heredoc('node', `const casos = ['from pathlib import Path\\np = Path(x)\\np.write_text(1)\\np.open(\\'w\\')'];\nconsole.log(casos.length, require('fs').readFileSync('${CONTROL}', 'utf8').length);`),
+    heredoc('python3', `import zipfile\nfrom pathlib import Path\nwith zipfile.ZipFile(Path('x.zip')) as z:\n    print(z.open('a').read())\nprint(open('${CONTROL}').read())`),
+    // un archivo que empieza con una letra de modo no es un modo; `File.write` en un comentario de otro lenguaje
+    heredoc('python3', `from PIL import Image\nim = Image.open('x.png')\nim2 = Image.open('a.png')\nprint(im.size)`),
+    heredoc('node', `// File.write no existe en node\nconsole.log(require('fs').readFileSync('${CONTROL}', 'utf8').length);`),
+    heredoc('node', `const C = require('./scripts/tools/coordination.js');\nconst p = '${CONTROL}';\nC.open({ home: p, env: {} });`),
+  ]) assert.deepStrictEqual(consola(tcg, clon, cmd), { pasa: true }, cmd);
+});
+
 test('T-1894 Interprete_SoloLeeOEscribeLoComun_SinCaminoCorto_Pasa — @ficha-T-1894', () => {
   const tcg = tcgDeMentira();
   const clon = clonDelArnes();

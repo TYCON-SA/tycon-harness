@@ -1183,3 +1183,129 @@ test('T12 WorkModeChoice_PrLine_Cursor @story-9.13 @ac-12', () => {
     assert.ok(!/equilibrado|potente|económico/.test(texto), 'sin inventar un nivel');
   } finally { MR13().limpiar(); }
 });
+
+// --- un registro escrito por otra versión del arnés: la copia del modo se completa y lo que no conoce no la rechaza -------
+
+/** El mismo registro con la copia cambiada por `f`, con su huella y su cuadro al día: el que escribe otra versión. */
+function deOtraVersion(registro, f) {
+  const { cuadro, ...linea } = JSON.parse(JSON.stringify(registro));
+  f(linea.copia);
+  linea.huella_modo = sha(SRA.canonico(linea.copia));
+  return SRA.conCuadro(linea, { aprobacion: cuadro.aprobacion, firma: cuadro.firma, via: cuadro.via, aprobada_en: cuadro.aprobada_en });
+}
+
+test('T21 WorkModeGate_CopiaCompletada_MismaDecision @story-9.10 @ac-21', () => {
+  const WMG = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  // el perfil guardado antes de la casilla: el registro sale con la copia completa
+  const guardado = fabrica('improvement');
+  delete guardado.steps['run-tests'].checks.coverage_min;
+  delete guardado.steps['live-check'];
+  const r = elegir({ casa, dir, tree: perfil({ improvement: guardado }) });
+  assert.equal(r.ok, true, r.motivo);
+  const nuevo = r.registro;
+  assert.deepEqual(nuevo.copia, { ...fabrica('improvement'), source: 'organization' }, 'todas las casillas, con su valor');
+  const futuro = deOtraVersion(nuevo, (c) => { c.steps['run-tests'].checks.casilla_futura = true; c.steps['paso-futuro'] = { on: true }; });
+  const viejo = deOtraVersion(nuevo, (c) => { delete c.steps['run-tests'].checks.coverage_min; delete c.steps['live-check']; });
+  const anotado = {};
+  const verificar = (caso, reg) => {
+    anotado[caso] = [];
+    const v = WMG.verificarRegistro({ texto: JSON.stringify(reg), log: (x) => anotado[caso].push(x) });
+    assert.equal(v.ok, true, `${caso}: ${v.motivo}`);
+    return v.registro;
+  };
+  const vistos = { nuevo: verificar('nuevo', nuevo), futuro: verificar('futuro', futuro), viejo: verificar('viejo', viejo) };
+  assert.deepEqual(anotado.nuevo, []);
+  const dicho = (caso) => anotado[caso].map((x) => [x.name, x.rutas]);
+  assert.deepEqual(dicho('viejo'), [['mode-copy-completed', ['steps.run-tests.checks.coverage_min', 'steps.live-check']]]);
+  assert.deepEqual(dicho('futuro'), [['mode-copy-ignored', ['steps.paso-futuro', 'steps.run-tests.checks.casilla_futura']]]);
+  // la misma decisión con los tres: lo que no tuvo y lo que el modo deja de pedir
+  for (const [caso, reg] of Object.entries(vistos)) {
+    assert.equal(WMG.noTuvo(reg), WMG.noTuvo(vistos.nuevo), caso);
+    for (const p of WMG.PERDONES) for (const regla of p.reglas) assert.equal(WMG.perdona(regla, [reg]), WMG.perdona(regla, [vistos.nuevo]), `${caso}: ${regla}`);
+  }
+  assert.equal(WMG.perdona('sin-evidencia-de-cierre', [vistos.viejo]), true, '«Mejora» no tiene «Probar en vivo»');
+  // lo que conoce y está mal escrito se sigue rechazando
+  const roto = deOtraVersion(nuevo, (c) => { c.steps.plan.max_rounds = 99; });
+  assert.match(WMG.verificarRegistro({ texto: JSON.stringify(roto) }).motivo, /no es un modo válido/);
+  // en la máquina que lo escribió, `read` acepta los dos, y el renglón del pedido dice lo mismo que con el nuevo
+  const f = path.join(dir, '.tycon', 'work-mode-choices', archivos(dir)[0]);
+  const renglones = () => WMC.prLine({ repo: dir, casa }).lines;
+  const conNuevo = renglones();
+  for (const reg of [futuro, viejo]) {
+    fs.writeFileSync(f, `${JSON.stringify(reg)}\n`);
+    assert.deepEqual(WMC.read({ repo: dir, casa }).rechazados, []);
+    assert.deepEqual(renglones(), conNuevo);
+  }
+  // unos pasos que no son un objeto no se completan ni tiran: los rechaza quien los lee
+  for (const steps of ['abc', null, 7]) {
+    const raro = { ...nuevo, copia: { ...nuevo.copia, steps } };
+    assert.deepEqual(WMC.withFullCopy(raro).copia.steps, steps);
+    assert.equal(WMC.sube(raro.copia, nuevo.copia), false);
+  }
+  // una casilla que esta versión no conoce no cuenta para subir o bajar de modo
+  assert.equal(WMC.sube(futuro.copia, nuevo.copia), true);
+  assert.equal(WMC.sube(fabrica('new-feature'), nuevo.copia), false);
+});
+
+test('T21 WorkModeGate_LoCompletadoPrendido_CuentaYSeMuestra @story-9.10 @ac-21', () => {
+  const WMG = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  const r = elegir({ casa, dir, tree: perfil(), respuesta: 'Funcionalidad nueva' });
+  assert.equal(r.ok, true, r.motivo);
+  const nuevo = r.registro;
+  // en «Funcionalidad nueva» lo que falta entra prendido: leer la copia tal cual diría que el modo no lo tuvo
+  const quitar = (c) => { delete c.steps['live-check']; delete c.steps['run-tests'].checks.mutation; };
+  const viejo = deOtraVersion(nuevo, quitar);
+  assert.equal(WMG.noTuvo(WMG.verificarRegistro({ texto: JSON.stringify(viejo) }).registro), WMG.noTuvo(nuevo));
+  const { cuadro, ...sinCuadro } = viejo;
+  const solo = WMG.verificarRegistro({ texto: JSON.stringify({ ...sinCuadro, como: 'sin-persona', eligio: null, sin_persona_por: 'proceso' }) });
+  assert.equal(solo.ok, true, solo.motivo);
+  assert.ok(cuadro);
+  assert.equal(WMG.noTuvo(solo.registro), WMG.noTuvo(nuevo), 'también sin persona');
+  // el renglón del pedido, en la máquina que lo escribió
+  const nombre = archivos(dir)[0];
+  const f = path.join(dir, '.tycon', 'work-mode-choices', nombre);
+  const conNuevo = WMC.prLine({ repo: dir, casa }).lines;
+  const revisar = () => { git(dir, 'add', '.tycon'); return WMG.revisarModo({ repo: dir, base: 'main', staged: true, fase: 'freno' }); };
+  assert.deepEqual(revisar().modo.noTuvo, [WMG.noTuvo(nuevo)], 'un registro entero no suma nada');
+  fs.writeFileSync(f, `${JSON.stringify(viejo)}\n`);
+  assert.deepEqual(WMC.prLine({ repo: dir, casa }).lines, conNuevo);
+  // el portón acepta el registro y dice qué completó y qué no conoce, en el renglón que va a la consola y al resumen
+  const v = revisar();
+  assert.deepEqual(v.hallazgos, []);
+  const dicho = 'lo escribió otra versión del arnés: completé steps.run-tests.checks.mutation, steps.live-check';
+  assert.deepEqual(v.modo.noTuvo, [`${WMG.noTuvo(nuevo)} (${dicho})`]);
+  assert.ok(WMG.resumen(v.modo).includes(dicho), WMG.resumen(v.modo));
+  fs.writeFileSync(f, `${JSON.stringify(deOtraVersion(nuevo, (c) => { c.steps['paso-futuro'] = { on: true }; }))}\n`);
+  assert.deepEqual(revisar().modo.noTuvo, [`${WMG.noTuvo(nuevo)} (lo escribió otra versión del arnés: no conozco steps.paso-futuro)`]);
+  // bajar se mide contra el vigente completo; con una copia mal formada no se puede medir, y cuenta como bajar
+  const sinVivo = fabrica('new-feature');
+  Object.assign(sinVivo.steps['live-check'], { on: false, checks: { criteria_matrix: false, tester_guide: false, manual_check: false } });
+  assert.equal(WMC.sube(viejo.copia, sinVivo), false);
+  assert.equal(WMC.sube(viejo.copia, nuevo.copia), true);
+  for (const mal of [{ steps: null }, { steps: { plan: null } }, { steps: { plan: { checks: null } } }, null]) {
+    assert.equal(WMC.sube(mal && { ...fabrica('new-feature'), ...mal }, nuevo.copia), false, JSON.stringify(mal));
+  }
+});
+
+test('WorkModes_Apagado_UnModoIncompletoNoCambiaNada @story-9.10 @ac-18', () => {
+  const WMG = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
+  assert.equal(WMC.LIVE, false);
+  assert.equal(WMG.faseDelPorton(), 'apagado');
+  const incompleto = fabrica('improvement');
+  delete incompleto.steps['live-check'];
+  incompleto.steps.plan.checks.casilla_futura = true;
+  // lo que ve un dev de una organización con modos guardados de otra versión es lo que ve uno sin modos: nada
+  const ver = (tree) => {
+    const casa = tmp('wmc-casa-');
+    const dir = repo();
+    const o = { casa, repo: dir, tree, sesion: 'ses-1', cambio: 'wt/a' };
+    const visto = [WMC.askFor(o), WMC.atEntry(o), WMC.record(o), WMC.read(o)];
+    assert.deepEqual(archivos(dir), []);
+    return visto;
+  };
+  assert.deepEqual(ver(perfil({ improvement: incompleto })), ver(perfil()));
+});

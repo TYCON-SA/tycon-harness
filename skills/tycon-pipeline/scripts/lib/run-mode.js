@@ -113,7 +113,9 @@ function topesOf(copia) {
   return { reviewers: n('reviewers'), 'plan-review': st['plan-review'] && st['plan-review'].on === true ? n('plan-review') : null, 'run-tests': n('run-tests') };
 }
 
-function workModeOf(reg, { log } = {}) {
+/** El `workMode` del marcador: sale de la copia completa del registro, con lo que esta versión conoce. */
+function workModeOf(registro, { log } = {}) {
+  const reg = WMC().withFullCopy(registro, { log });
   const wm = { id: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, tanda: reg.tanda == null ? null : String(reg.tanda),
     pasos: stepsFor(reg.copia, { log }), topes: topesOf(reg.copia), checks: checksOfCopia(reg.copia) };
   // las acciones extra de la copia, por paso y momento (lib/extra-actions.js, la única que lee `actions`): sólo si hay
@@ -224,11 +226,20 @@ function anotarCasillasApagadas(wm, donde, log) {
 // --- el registro -------------------------------------------------------------------------------------------------------
 
 /**
+ * El registro vigente para leer el modo: con la copia completa, la misma que usa la corrida. Lo que se completó lo anota
+ * `sync`; la constancia guarda el registro tal como se escribió (`writtenRecord`).
+ */
+function modeOf(o) {
+  const reg = writtenRecord(o);
+  return reg && WMC().withFullCopy(reg);
+}
+
+/**
  * El registro vigente de la rama del repo, o null. Sólo cuentan los aceptados cuyo `cambio` es la rama de ahora: uno de
  * otra rama que llegó al árbol (un merge, un cherry-pick) no le cambia el modo a la corrida. Sin rama (HEAD suelto),
  * ninguno. Si leerlo falla, la corrida sigue como sin registro y queda `mode-read-failed`.
  */
-function modeOf({ repo, tanda = null, casa, log = gatesLog } = {}) {
+function writtenRecord({ repo, tanda = null, casa, log = gatesLog } = {}) {
   if (!repo) return null;
   const t = tanda == null ? null : String(tanda);
   try {
@@ -255,7 +266,7 @@ function sync(marker, o = {}) {
   if (!marker || marker.stepScheme !== S.SCHEME || !marker.repoPath) return { marker, entraron: [], salieron: [] };
   const log = o.log || gatesLog;
   const tanda = marker.batch == null ? null : String(marker.batch);
-  const reg = modeOf({ repo: marker.repoPath, tanda, casa: o.casa, log });
+  const reg = writtenRecord({ repo: marker.repoPath, tanda, casa: o.casa, log });
   const antes = marker.workMode || null;
   const hechos = new Set((marker.stepsCompleted || []).map(String));
   const out = { ...marker };
@@ -382,7 +393,7 @@ function stampPath({ storyPath, tanda = null } = {}) {
 
 function stampOf(lugar, reg) {
   return { version: STAMP_VERSION, historia: lugar.rel, tanda: reg.tanda == null ? null : String(reg.tanda), cambio: reg.cambio,
-    modo: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, pasos: stepsFor(reg.copia), registro: reg, en: reg.en };
+    modo: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, pasos: stepsFor(WMC().withFullCopy(reg).copia), registro: reg, en: reg.en };
 }
 
 function writeStamp(marker, reg, { log = gatesLog } = {}) {
@@ -427,8 +438,15 @@ function stampedSteps({ storyPath, tanda = null } = {}) {
   if (reg.cambio !== c.cambio) return no('el registro es de otra rama');
   if ((reg.tanda == null ? null : String(reg.tanda)) !== c.tanda) return no('el registro es de otra tanda');
   if (reg.huella_modo !== c.huella_modo || reg.modo !== c.modo || reg.nombre !== c.nombre) return no('el modo de la constancia no es el del registro');
-  if (!sameJson(stepsFor(reg.copia), c.pasos)) return no('los pasos de la constancia no son los del modo');
-  return { ok: true, pasos: c.pasos, modo: c.modo, nombre: c.nombre, checks: checksOfCopia(reg.copia) };
+  // la constancia la pudo dejar otra versión: un paso que ésta no conoce no cuenta, y vale con los pasos de la copia
+  // completa o con los de la copia escrita, la de una corrida de antes de que existiera el paso. Las casillas salen de la
+  // copia completa, sin las de un paso que esa corrida no tuvo
+  const pasos = Array.isArray(c.pasos) ? c.pasos.filter((id) => IDS.includes(id)) : null;
+  const completa = WMC().withFullCopy(reg).copia;
+  if (![completa, reg.copia].some((x) => sameJson(stepsFor(x), pasos))) return no('los pasos de la constancia no son los del modo');
+  const checks = checksOfCopia(completa);
+  for (const k of WM().MODE_CHECKS) if (!pasos.includes(k.step)) checks[k.id] = false;
+  return { ok: true, pasos, modo: c.modo, nombre: c.nombre, checks };
 }
 
 /** Lo que el cierre de `prepare-commit` pide de la constancia: null si está bien, o el motivo. */

@@ -251,4 +251,75 @@ function leerYJuzgar({ cmd, cwd, lector, primeraGrave, deLoGrave, resolveTarget,
   return null;
 }
 
-module.exports = { graveDeUnInterprete, codigosDeLaLectura, interpreteDe, leeDeLaEntrada, motivoDeDuda, rutasCitadas, edicionEnSitio, CORRE_CODIGO, OTRAS_FORMAS_DE_ESCRIBIR };
+// las funciones de node que escriben el archivo de su primer argumento
+const ESCRIBE_EN_NODE = 'writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream';
+
+/**
+ * Los destinos de un guion en línea que destinosArmados (bash-gate-targets.js) suma a los suyos, como expresiones: lo
+ * que escribe pathlib (`p.write_text`, `p.write_bytes`, y `p.open` sólo con un modo que escribe a la vista, primero o
+ * `mode=`; sobre una variable, `(Path('a') / 'b')` o `Path(p)`), las funciones de escribir de node con otro nombre
+ * (`{ writeFileSync: w }`, `{ appendFile as w }`, `w = fs.writeFileSync`) y `File.write`/`IO.write` de ruby.
+ * El `p.open` sin modo es una lectura o el `open` de otra cosa (`Image.open(f)`, `C.open({…})`): leerlo como escritura
+ * frenaba lecturas; un modo armado de otra forma lo ve el `open(` del lector de destinos.
+ */
+function expresionesQueEscribe(script, { primerArgumento }) {
+  const s = String(script || '');
+  const out = [];
+  // sólo letras de modo (`'w'`, `'rb+'`): `'x.png'` es un archivo
+  const MODO = /^\s*(?:mode\s*=\s*)?(['"])[rbtU]*[wax+][rwxabtU+]*\1\s*$/;
+  // el paréntesis que abre el que cierra en `k` (-1 si no está), y el primer carácter que no es espacio hacia atrás
+  const abre = (k) => { for (let a = k, depth = 0; a >= 0; a--) { if (s[a] === ')') depth++; else if (s[a] === '(' && (depth -= 1) === 0) return a; } return -1; };
+  const atras = (k) => { while (k >= 0 && /\s/.test(s[k])) k--; return k; };
+  for (const m of s.matchAll(/\.\s*(write_text|write_bytes|open)\s*\(/g)) {
+    let modo = null, pos = m.index + m[0].length;
+    if (m[1] === 'open') {
+      // el modo: el primer argumento sin nombre, o `mode=` en cualquier lugar, leídos de a uno
+      for (let i = 0, a; i < 12; i++, pos = a.fin + 1) {
+        a = primerArgumento(s, pos);
+        if ((i === 0 && !/^\s*\w+\s*=/.test(a.arg)) || /^\s*mode\s*=/.test(a.arg)) modo = a.arg;
+        if (s[a.fin] !== ',') break;
+      }
+      // sin modo, con uno de leer o con un objeto no escribe. Sobre una variable (abajo): con el modo a la vista, salvo si
+      // se asignó sólo desde otra cosa (`z = zipfile.ZipFile(…)`, `window = {…}`: su `.open('a')` lee); con el modo en
+      // una variable, sólo si se asignó desde `Path(…)` o `base / 'x'` (`Image.open(f)` no escribe)
+      if (!modo || (/^\s*(?:mode\s*=\s*)?['"{[]/.test(modo) && !MODO.test(modo))) continue;
+    }
+    let k = atras(m.index - 1);
+    // los métodos de pathlib que devuelven la misma ruta (`Path(p).resolve().write_text`): se mira lo de antes
+    for (let vuelta = 0; vuelta < 8 && s[k] === ')'; vuelta++) {
+      const a = abre(k);
+      const metodo = a < 0 ? null : /\.\s*(?:resolve|absolute|expanduser)\s*$/.exec(s.slice(Math.max(0, a - 40), a));
+      if (!metodo) break;
+      k = atras(a - metodo[0].length - 1);
+    }
+    if (s[k] === ')') {
+      // el paréntesis que abre: la expresión de adentro, o el argumento de `Path(…)`
+      const a = abre(k); if (a < 0) continue;
+      const nombre = /(?:^|[^\w.])((?:pathlib\.)?Path|[A-Za-z_][\w.]*)\s*$/.exec(s.slice(Math.max(0, a - 80), a));
+      if (!nombre) out.push(s.slice(a + 1, k));
+      else if (/Path$/.test(nombre[1])) out.push(primerArgumento(s, a + 1).arg);
+      continue;
+    }
+    // una variable suelta, no el atributo de otro objeto (`os.open`, `self.p`) ni el fin de un `\n` escrito en un texto
+    const v = /(?:^|[^\w.$\\])([A-Za-z_]\w*)$/.exec(s.slice(Math.max(0, k - 80), k + 1));
+    const asignada = v ? [...s.matchAll(new RegExp(`(?<![\\w.])${v[1]}\\s*=(?!=)([^\\n;]*)|\\bwith\\s+([^\\n;]*?)\\s+as\\s+${v[1]}\\b|\\bfor\\s+${v[1]}\\s+in\\s+([^\\n;]*)`, 'g'))].map((a) => a[1] || a[2] || a[3]) : [], deRuta = MODO.test(modo || '') ? !asignada.length || asignada.some((a) => !/^[\s(]*(?:\{|(?:zipfile\.)?ZipFile\b|tarfile\.|shelve\.|dbm\.|Image\.|sqlite3\.|webbrowser\.)/.test(a)) : asignada.some((a) => /^[\s[(]*(?:[\w.]*Path\b|[\w.]+(?:\(\))?\s*\/|[\w.]+\.(?:joinpath|with_\w+|iterdir|r?glob|parent|resolve|absolute|expanduser)\b)/.test(a));
+    if (v && !/^(?:os|io|codecs|gzip|bz2|lzma|tarfile|zipfile|shelve|dbm|webbrowser|window|fs|File|IO|Dir)$/.test(v[1]) && (m[1] !== 'open' || deRuta)) out.push(v[1]);
+  }
+  const otros = new Set();
+  const ALIAS = new RegExp(`^\\s*(?:${ESCRIBE_EN_NODE})\\s*(?::|\\bas\\b)\\s*([A-Za-z_$][\\w$]*)\\s*$`);
+  for (const m of s.matchAll(/\{([^{}]*)\}\s*(?:=\s*(?:require\s*\(\s*['"](?:node:)?fs(?:\/promises)?['"]\s*\)|[\w$]+)|from\s*['"](?:node:)?fs(?:\/promises)?['"])/g)) {
+    for (const par of m[1].split(',')) { const x = ALIAS.exec(par); if (x) otros.add(x[1]); }
+  }
+  for (const m of s.matchAll(new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]*)\\s*=\\s*(?:[\\w$]+\\s*\\.\\s*)+(?:${ESCRIBE_EN_NODE})\\b(?!\\s*\\()`, 'g'))) otros.add(m[1]);
+  for (const nombre of otros) {
+    for (const m of s.matchAll(new RegExp(`(?<![\\w$.])${nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(`, 'g'))) out.push(primerArgumento(s, m.index + m[0].length).arg);
+  }
+  // sin paréntesis, sólo al principio de una orden (no en un comentario: `// File.write no existe en node`)
+  for (const m of s.matchAll(/\b(?:File|IO)\.(?:write|binwrite)(\s*\()|(?:^|[;{])[ \t]*(?:File|IO)\.(?:write|binwrite)[ \t]+(?=[\w'"$@:])/gm)) {
+    const fin = m.index + m[0].length;
+    out.push(m[1] ? primerArgumento(s, fin).arg : primerArgumento(`${s.slice(0, fin)}(${s.slice(fin)}`, fin + 1).arg);
+  }
+  return out.filter((x) => String(x || '').trim());
+}
+
+module.exports = { expresionesQueEscribe, graveDeUnInterprete, codigosDeLaLectura, interpreteDe, leeDeLaEntrada, motivoDeDuda, rutasCitadas, edicionEnSitio, CORRE_CODIGO, OTRAS_FORMAS_DE_ESCRIBIR };

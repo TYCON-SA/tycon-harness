@@ -84,12 +84,13 @@ jobs:
           case "$SONDA_IMAGEN" in *'"problems":[]}') ;; *) echo "::error::la pestaña Cómo trabaja no arma su modelo en la imagen: ${SONDA_IMAGEN:0:400}"; exit 1 ;; esac
           # el escaneo, ANTES de publicar: una vulnerabilidad HIGH o CRITICAL con arreglo publicado frena todo (exit 1, nada
           # se sube); las que todavía no tienen arreglo se avisan. Trivy fijado por versión y por huella; la imagen le llega
-          # como archivo, sin el socket de Docker. Baja del espejo público de AWS, con la misma huella que en el registro de
-          # origen: sin cuenta, el de origen corta con «429 Too Many Requests»
+          # como archivo, sin el socket de Docker. Baja por la pieza común: de public.ecr.aws o, si ése corta, de un respaldo
+          # con la misma huella; si ninguno lo da, el paso termina acá y no se publica nada (T-2340)
           TRIVY="public.ecr.aws/aquasecurity/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa"
+          TRIVY_LOCAL=$(bash scripts/ci/pull-pinned-image.sh "$TRIVY")
           mkdir -p "$RUNNER_TEMP/escaneo/cache"
           docker save "${IMAGEN}:${VERSION}" -o "$RUNNER_TEMP/escaneo/imagen.tar"
-          ESCANEAR=(docker run --rm -v "$RUNNER_TEMP/escaneo:/escaneo" -e TRIVY_CACHE_DIR=/escaneo/cache "$TRIVY" image --input /escaneo/imagen.tar --severity HIGH,CRITICAL --no-progress)
+          ESCANEAR=(docker run --rm -v "$RUNNER_TEMP/escaneo:/escaneo" -e TRIVY_CACHE_DIR=/escaneo/cache "$TRIVY_LOCAL" image --input /escaneo/imagen.tar --severity HIGH,CRITICAL --no-progress)
           "${ESCANEAR[@]}" --ignore-unfixed --exit-code 1
           SIN_ARREGLO=$("${ESCANEAR[@]}" --skip-db-update --format json --quiet \
             | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{const r=JSON.parse(s).Results||[];process.stdout.write(String(r.reduce((n,x)=>n+(x.Vulnerabilities||[]).length,0)))})')

@@ -876,6 +876,119 @@ test('T33 Constancia_CierreDespuesDelMerge @story-9.7 @ac-7 @ac-32', () => {
   assert.equal(RM.liveCheckOff({ storyPath: V.story, marker: V.leer('s-t33g') }), false, 'la tanda b tiene «Probar en vivo»');
 });
 
+test('T21 RunMode_CopiaDeOtraVersion_SeCompletaOSeIgnora @story-9.10 @ac-21', () => {
+  const de = (copia) => ({ copia, modo: copia.id, nombre: copia.name, huella_modo: sha(JSON.stringify(copia)), tanda: null });
+  const corrida = (copia) => {
+    const anotado = [];
+    const { huella_modo: _h, ...wm } = RM.workModeOf(de(copia), { log: (x) => anotado.push(x) });
+    return { wm, anotado: anotado.filter((x) => x.name === 'mode-copy-completed') };
+  };
+  const entera = corrida(fabrica('new-feature'));
+  assert.deepEqual(entera.anotado, []);
+  // una copia de antes de una casilla y de un paso: la corrida los hace, como en el modo de fábrica, y lo anota
+  const vieja = fabrica('new-feature');
+  delete vieja.steps['live-check'];
+  delete vieja.steps['run-tests'].checks.mutation;
+  const conVieja = corrida(vieja);
+  assert.deepEqual(conVieja.wm, entera.wm);
+  assert.deepEqual(conVieja.anotado.map((x) => x.rutas), [['steps.run-tests.checks.mutation', 'steps.live-check']]);
+  // una más nueva: lo que esta versión no conoce no entra en la corrida
+  const futura = fabrica('new-feature');
+  futura.steps['paso-futuro'] = { on: true };
+  futura.steps['run-tests'].checks.casilla_futura = true;
+  assert.deepEqual(corrida(futura), entera);
+  // tampoco sus acciones: «Hallazgos» es un paso de la corrida que los modos no tienen, y correrían al cerrarlo
+  futura.steps.findings = { actions: { before: [{ action: 'pk/marca', stop_on_fail: true }], after: [] } };
+  assert.deepEqual(corrida(futura), entera);
+  futura.steps.implement.actions.after = [{ action: 'pk/marca' }];
+  assert.deepEqual(Object.keys(corrida(futura).wm.acciones), ['implement.after'], 'las de un paso que conoce siguen');
+});
+
+test('T21 Constancia_DeOtraVersion_Vale @story-9.10 @ac-21', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  const r = E.arrancar('s-t21');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const { file } = RM.stampPath({ storyPath: E.story, tanda: null });
+  const buena = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const leer = (c) => { fs.writeFileSync(file, JSON.stringify(c)); return RM.stampedSteps({ storyPath: E.story, tanda: null }); };
+  const pasos = leer(buena).pasos;
+  // la que deja una versión con un paso más: el que no conoce no cuenta
+  const futura = leer({ ...buena, pasos: [...buena.pasos, 'paso-futuro'] });
+  assert.deepEqual([futura.ok, futura.pasos], [true, pasos], futura.motivo);
+  // los pasos que conoce tienen que ser los del modo
+  assert.equal(leer({ ...buena, pasos: buena.pasos.filter((id) => id !== 'reviewers') }).ok, false);
+  assert.equal(leer({ ...buena, pasos: [...buena.pasos, 'live-check'] }).ok, false);
+  assert.equal(leer({ ...buena, pasos: 'start' }).ok, false);
+});
+
+test('T21 Constancia_ConUnaCopiaVieja_Vale @story-9.10 @ac-21', () => {
+  const SRA = require(path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js'));
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  const r = E.arrancar('s-t21b');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const { file } = RM.stampPath({ storyPath: E.story, tanda: null });
+  const buena = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // el registro que escribió una versión sin «Probar en vivo», con su huella y su cuadro al día
+  const { cuadro, ...linea } = buena.registro;
+  delete linea.copia.steps['live-check'];
+  linea.huella_modo = sha(SRA.canonico(linea.copia));
+  const registro = SRA.conCuadro(linea, { aprobacion: cuadro.aprobacion, firma: cuadro.firma, via: cuadro.via, aprobada_en: cuadro.aprobada_en });
+  const leer = (pasos) => { fs.writeFileSync(file, JSON.stringify({ ...buena, huella_modo: linea.huella_modo, pasos, registro })); return RM.stampedSteps({ storyPath: E.story, tanda: null }); };
+  // la corrida de esta versión hizo el paso; la de la versión vieja no lo tenía
+  const deAhora = leer(buena.pasos);
+  assert.deepEqual([deAhora.ok, deAhora.checks.criteria_matrix], [true, true], deAhora.motivo);
+  const deAntes = leer(buena.pasos.filter((id) => id !== 'live-check'));
+  assert.deepEqual([deAntes.ok, deAntes.checks.criteria_matrix], [true, false], deAntes.motivo);
+  assert.equal(leer(buena.pasos.filter((id) => id !== 'reviewers')).ok, false);
+  // a la copia vieja también le puede faltar una casilla de un paso que la corrida sí hizo: vale completa, no apagada
+  const otra = JSON.parse(JSON.stringify(linea));
+  delete otra.copia.steps['run-tests'].checks.mutation;
+  otra.huella_modo = sha(SRA.canonico(otra.copia));
+  const sinCasilla = SRA.conCuadro(otra, { aprobacion: cuadro.aprobacion, firma: cuadro.firma, via: cuadro.via, aprobada_en: cuadro.aprobada_en });
+  fs.writeFileSync(file, JSON.stringify({ ...buena, huella_modo: otra.huella_modo, pasos: buena.pasos.filter((id) => id !== 'live-check'), registro: sinCasilla }));
+  const conDosFaltas = RM.stampedSteps({ storyPath: E.story, tanda: null });
+  assert.deepEqual([conDosFaltas.ok, conDosFaltas.checks.mutation, conDosFaltas.checks.criteria_matrix], [true, true, false], conDosFaltas.motivo);
+  // y la que deja esta versión con ese registro en la rama trae el paso, con el registro tal como se escribió
+  const carpeta = path.join(E.dir, '.tycon', 'work-mode-choices');
+  const [nombre] = fs.readdirSync(carpeta).filter((x) => x.endsWith('.json'));
+  fs.writeFileSync(path.join(carpeta, nombre), JSON.stringify(registro));
+  const anotado = [];
+  RM.sync(E.leer('s-t21b'), { casa: E.casa, log: (x) => anotado.push(x) });
+  const sellada = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(sellada.pasos, buena.pasos);
+  assert.deepEqual(sellada.registro, registro);
+  assert.deepEqual(anotado.filter((x) => x.name === 'mode-copy-completed').map((x) => x.rutas), [['steps.live-check']]);
+  // quien lee el modo por su registro (el reparto de los lanzamientos, el aviso del plan salteado) ve el paso
+  const leido = RM.modeOf({ repo: E.dir, casa: E.casa, log: () => {} });
+  assert.equal(leido.copia.steps['live-check'].on, true);
+  assert.equal(leido.huella_modo, registro.huella_modo);
+});
+
+test('T21 RunMode_AccionesDeUnPasoDesconocido_NoCorren @story-9.10 @ac-21', () => {
+  const SRA = require(path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js'));
+  const EA = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'extra-actions.js'));
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  const r = E.arrancar('s-t21c');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  // otra versión deja acciones en «Hallazgos», que acá es un paso de la corrida y no de los modos
+  const carpeta = path.join(E.dir, '.tycon', 'work-mode-choices');
+  const [nombre] = fs.readdirSync(carpeta).filter((x) => x.endsWith('.json'));
+  const { cuadro, ...linea } = JSON.parse(fs.readFileSync(path.join(carpeta, nombre), 'utf8'));
+  linea.copia.steps.findings = { actions: { before: [{ action: 'pk/marca', stop_on_fail: true }], after: [] } };
+  linea.huella_modo = sha(SRA.canonico(linea.copia));
+  fs.writeFileSync(path.join(carpeta, nombre), JSON.stringify(SRA.conCuadro(linea, { aprobacion: cuadro.aprobacion, firma: cuadro.firma, via: cuadro.via, aprobada_en: cuadro.aprobada_en })));
+  const anotado = [];
+  const { marker } = RM.sync(E.leer('s-t21c'), { casa: E.casa, log: (x) => anotado.push(x) });
+  assert.equal(marker.workMode.huella_modo, linea.huella_modo, 'la corrida leyó ese registro');
+  assert.ok(marker.workMode.pasos.includes('findings'), 'y pasa por «Hallazgos»');
+  assert.deepEqual(anotado.filter((x) => x.name === 'mode-copy-ignored').map((x) => x.rutas), [['steps.findings']]);
+  assert.deepEqual(EA.forMarker({ marker, paso: 'findings', momento: 'before', log: () => {} }), { resultados: [], frenada: null });
+  assert.equal(EA.pendingStop({ marker, paso: 'findings', momento: 'before' }), null);
+});
+
 test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2', { timeout: 20 * 60000 }, async (t) => {
   const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'tests', 'lib', 'product-lab.js'), '--json', '--with-mode'], { encoding: 'utf8', input: '', timeout: 20 * 60000, maxBuffer: 64 * 1024 * 1024 });
   assert.ok([0, 2].includes(r.status), r.stderr);
