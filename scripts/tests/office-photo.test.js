@@ -1711,11 +1711,12 @@ test('T2097 Foto_LlevaLosArchivosDeclarados_SoloRutasDelRepo @ficha-T-2097 — l
   assert.ok(chica.cut.includes('los archivos declarados'));
 });
 
-test('Foto_TemasDeLoTerminadoOtrosDias_NoViajanNiSeClasifican — con cientos de filas terminadas otros días, la foto entra entera', async () => {
+test('Foto_TemasDeLoTerminadoOtrosDias_NoViajanNiSeClasifican — con cientos de filas terminadas otros días, la foto entra entera', async (t) => {
   const { collect, buildBoard } = require(OFFICE);
   const { pick, fitPhoto, MAX_MESSAGE_BYTES } = require(path.join(path.dirname(OFFICE), 'office', 'fields.js'));
   const topics = require(path.join(path.dirname(OFFICE), 'office', 'topics.js'));
   const m = toyMachine();
+  t.after(() => fs.rmSync(m.root, { recursive: true, force: true }));
   const viejas = Array.from({ length: 1500 }, (_, i) => ({ id: `T-${1000 + i}`, titulo: `Terminada ${i}`, estado: 'hecho', realIso: '2026-01-10T10:00', alta: '2026-01-09' }));
   const vivas = [
     { id: 'T-2', titulo: 'Sin empezar', estado: 'sin-empezar', alta: ymd(NOW) },
