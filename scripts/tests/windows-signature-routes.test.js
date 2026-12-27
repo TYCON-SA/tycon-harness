@@ -627,6 +627,13 @@ test('T21 Negativa_ConCuadroEnWindows_OtraVezElCuadro_YAlCuartoEspera', (t) => {
   fs.mkdirSync(path.dirname(marcaDe(vieja)), { recursive: true });
   fs.writeFileSync(marcaDe(vieja), JSON.stringify({ s: new Date(AHORA - 60000).toISOString() }));
   assert.deepStrictEqual(dado(vieja), { antes: 1, recienAnotada: false, hasta: AHORA - 60000 + 30 * 60000 });
+  // la falla arrastrada que ya pasó sus 12 horas no tapa la de ahora: el cuarto pedido la anota
+  // 🔴 mutación: mirar la falla sin su edad → «ya está anotada» y la falla de ahora no llega al registro
+  const arrastrada = newHome();
+  fs.mkdirSync(path.dirname(marcaDe(arrastrada)), { recursive: true });
+  fs.writeFileSync(marcaDe(arrastrada), JSON.stringify({ s: { desde: new Date(AHORA - 20 * 60000).toISOString(), veces: 3, falla: new Date(AHORA - 12 * 3600000 - 60000).toISOString() } }));
+  assert.strictEqual(dado(arrastrada).recienAnotada, true, 'la falla vencida no cuenta como anotada');
+  assert.strictEqual(JSON.parse(fs.readFileSync(marcaDe(arrastrada), 'utf8')).s.falla, new Date(AHORA).toISOString(), 'queda la de ahora');
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(marcaDe(vieja), 'utf8')).s, { desde: new Date(AHORA - 60000).toISOString(), veces: 2 });
   const unreadable = newHome();
   fs.mkdirSync(marcaDe(unreadable), { recursive: true });

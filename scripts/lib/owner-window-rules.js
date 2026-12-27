@@ -1020,8 +1020,10 @@ function cuadroYaDado(casa, { firma, sesion, sello, ahora }) {
     }
     const este = leer(antes[sello]);
     const veces = Number.isInteger(este.veces) && este.veces > 0 ? este.veces : 1;
-    const recienAnotada = veces >= INTENTOS_DEL_CUADRO && !este.falla;
-    const falla = este.falla || (recienAnotada ? new Date(ahora).toISOString() : null);
+    // la falla arrastrada de otra media hora vale mientras se recuerde: vencida, la de ahora se anota
+    const anotada = fallaQueSigue(antes[sello]);
+    const recienAnotada = veces >= INTENTOS_DEL_CUADRO && !anotada;
+    const falla = anotada || (recienAnotada ? new Date(ahora).toISOString() : null);
     anotar(quedan, { desde: este.desde, veces: veces + 1, ...(falla ? { falla } : {}) });
     return { antes: veces, recienAnotada, hasta: Date.parse(este.desde) + CUADRO_DADO_MS };
   } catch (_) { return primera; }
