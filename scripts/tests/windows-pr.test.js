@@ -585,6 +585,15 @@ test('NotOnWindows_GateOnlySuites_Declared_TheOnesThatAlsoMeasureTheBrakeStay @T
   }
   // la suite de la puerta tampoco: los casos del freno van en prod-access-guard, que corre en Windows
   assert.match(W.NOT_ON_WINDOWS['tests/tycon-prod-sql.test.sh'] || '', /sólo existe en Mac/);
+  // ni la de lo que anota la puerta al empezar y al terminar: su aviso del cuadro va en session-approval-interrupted, que sí corre
+  assert.match(W.NOT_ON_WINDOWS['tests/prod-sql-interrupted.test.sh'] || '', /sólo la puerta de producción/);
+  assert.match(W.NOT_ON_WINDOWS['tests/prod-sql-interrupted.test.sh'], /sólo desde una Mac/);
+  assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/session-approval-interrupted.test.js'));
+  // sacarla de Windows no la apaga en otro lado: sigue portable en suites.json, y la Mac y la CI de Linux la corren
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  const entry = [...(cfg.diarias || []), ...(cfg.semanales || [])].find((e) => e && e.ruta === 'tests/prod-sql-interrupted.test.sh');
+  assert.ok(entry, 'prod-sql-interrupted.test.sh no está en suites.json');
+  assert.deepStrictEqual(entry.requiere, [], 'prod-sql-interrupted.test.sh dejó de ser portable: ni la Mac ni Linux la correrían');
   assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/prod-access-guard.test.sh'));
   // el freno corre en Windows (lo registra Codex), y estas dos miden veredictos suyos que ninguna otra suite mide ahí
   for (const ruta of ['tests/prod-emergency.test.sh', 'tests/prod-azure-admin.test.sh', 'tests/production-single-name.test.sh']) {
