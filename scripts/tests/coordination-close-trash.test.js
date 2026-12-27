@@ -62,8 +62,10 @@ function lab() {
   git(repo, 'fetch', '-q', 'origin');
   const closer = path.join(root, 'closer.js');
   fs.writeFileSync(closer, `require('fs').appendFileSync(${JSON.stringify(path.join(root, 'closed.log'))}, process.argv.slice(2).join(' ') + '\\n');\n`);
-  return { root, home, repo, wt, opts: { home, arnes, now: NOW, cwd: root, env: { CLAUDE_CODE_SESSION_ID: COORD_SID, TYCON_REPOS_ROOT: repos }, launcher: { bin: process.execPath, prefix: [closer] } } };
+  return { root, home, repo, wt, opts: { home, arnes, now: NOW, cwd: root, env: { CLAUDE_CODE_SESSION_ID: COORD_SID, TYCON_REPOS_ROOT: repos }, launcher: { bin: process.execPath, prefix: [closer] }, ...STOPS } };
 }
+// el lanzador de juguete no para nada: el proceso de la sesión, el de esta prueba, se da por terminado tras la orden
+const STOPS = { pidAlive: () => false };
 // una sesión de fondo, viva (el pid de esta prueba) y quieta, en `cwd`
 const bg = (t, name, cwd, extra = {}) => fs.writeFileSync(path.join(t.home, '.claude', 'sessions', `sid-${name}.json`), JSON.stringify({
   pid: process.pid, sessionId: `sid-${name}`, name, nameSource: 'user', status: 'idle', statusUpdatedAt: NOW - 20 * 60000, cwd, kind: 'bg', jobId: `job-${name}`, startedAt: 1000, ...extra,
