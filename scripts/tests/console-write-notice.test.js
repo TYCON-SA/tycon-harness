@@ -216,4 +216,9 @@ test('T8 Report_CountsTimesAndSessions — el conteo dice veces, sesiones y hast
   assert.strictEqual(r.times, veces(3));
   assert.strictEqual(r.sessions, veces(2));
   assert.strictEqual(r.until, CW.UNTIL);
+  const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lib', 'console-write-notice.js'), 'report', '--json'], { encoding: 'utf8', env: env(l), windowsHide: true });
+  assert.strictEqual(cli.status, 0, cli.stderr);
+  assert.deepStrictEqual(JSON.parse(cli.stdout), Object.assign({}, r), 'el comando da el mismo conteo');
+  const usage = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lib', 'console-write-notice.js'), 'otra-cosa'], { encoding: 'utf8', env: env(l), windowsHide: true });
+  assert.strictEqual(usage.status, 2, 'un subcomando que no existe dice el uso');
 });
