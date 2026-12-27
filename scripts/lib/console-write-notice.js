@@ -59,7 +59,11 @@ function generates(text, sp) {
   try { words = sp.tokens(String(text).trim().replace(PREFIXES, '')); } catch (_) { return false; }
   const prog = programOf(words);
   if (PROGRAMS.has(prog)) return true;
+  // un guion corrido directo (`./scripts/gen.sh`, `scripts\gen.ps1`)
+  if (SCRIPT.test(prog) && /[\\/]/.test(String(words[0]))) return true;
   if (!RUNNERS.has(prog)) return false;
+  // `python3 -m modulo`: un módulo que genera
+  if (words.slice(1).includes('-m')) return true;
   const first = words.slice(1).find((w) => !w.startsWith('-'));
   // `node -e "…"`: la primera palabra sin guion es el código, no un guion
   const inline = words.slice(1).some((w) => /^-(?:[A-Za-z]*[ce]|-eval)$/.test(w));
@@ -96,9 +100,10 @@ function repoRootOf(file) {
 
 /** De estas rutas relativas a `root`, las que git sigue; `null` si git no contestó (no se sabe). */
 function trackedIn(root, rels) {
-  const r = require('child_process').spawnSync('git', ['ls-files', '-z', '--', ...rels], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 5000 });
-  if (r.error || r.status !== 0 || typeof r.stdout !== 'string') return null;
-  return new Set(r.stdout.split('\0').filter(Boolean));
+  // la copia la armó quien escribe el comando: se lee como lee un freno una copia ajena
+  const r = require('./clean-git-env.js').gitEnCopiaAjena(root, ['ls-files', '-z', '--', ...rels], { timeout: 5000 });
+  if (!r.ok || typeof r.raw !== 'string') return null;
+  return new Set(r.raw.split('\0').filter(Boolean));
 }
 
 /**

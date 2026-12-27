@@ -136,9 +136,11 @@ function main() {
     const { out, nuevos } = porDecir(notices, shown, errors);
     // el aviso de escritura por consola (scripts/lib/console-write-notice.js), con fecha de vencimiento: no es de una
     // extensión, pero usa la misma marca de «ya se dijo». Cuenta cada vez y avisa una vez por sesión
-    if (!ilegible) {
+    // el gancho copiado suelto (el banco lo copia sin esa pieza) no lo dice
+    const cwLib = path.join(__dirname, '..', 'lib', 'console-write-notice.js');
+    if (!ilegible && fs.existsSync(cwLib)) {
       try {
-        const cw = require(path.join(__dirname, '..', 'lib', 'console-write-notice.js'));
+        const cw = require(cwLib);
         const r = cw.decide(input, { alreadySaid: shown.includes(cw.KEY) });
         if (r) {
           cw.record(input);

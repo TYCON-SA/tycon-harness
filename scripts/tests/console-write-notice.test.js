@@ -23,6 +23,16 @@ const CW = require(path.join(ROOT, 'scripts', 'lib', 'console-write-notice.js'))
 const HARNESS_ORIGIN = 'https://example.com/team/harness-lab.git';
 const PRODUCT_ORIGIN = 'https://example.com/team/product-lab.git';
 const GT = String.fromCharCode(62);
+// con el aviso vencido, lo que avisaba calla y no cuenta: las pruebas siguen verdes el día que vence
+const VIGENTE = !CW.expired();
+const NOTICE = /escribiste por consola/;
+/** Avisa si está vigente; vencido, calla. */
+function noticed(context, re, msg) {
+  if (VIGENTE) assert.match(context, re, msg);
+  else assert.ok(!NOTICE.test(context), `vencido no avisa: ${context}`);
+}
+/** Las veces que cuenta: vencido, ninguna. */
+const veces = (n) => (VIGENTE ? n : 0);
 
 /** La casa de prueba con un repo de juguete: su origen, dos archivos seguidos y una carpeta ignorada. */
 function lab(t, { origin = HARNESS_ORIGIN } = {}) {
@@ -86,12 +96,13 @@ test('T1 TrackedFile_FirstWrite_NoticesOnceInOneLine — un archivo seguido, esc
   const command = `printf 'x' ${GT} guides/tracked.md`;
   const r = afterCommand(l, command);
   assert.strictEqual(r.code, 0, r.err);
-  assert.match(r.context, /escribiste por consola guides\/tracked\.md/);
+  noticed(r.context, /escribiste por consola guides\/tracked\.md/);
+  const lines = counted(l);
+  assert.strictEqual(lines.length, veces(1));
+  if (!VIGENTE) return;
   assert.match(r.context, /Edit o Write/);
   assert.match(r.context, /apply_patch/);
   assert.ok(!r.context.includes('\n'), 'un renglón');
-  const lines = counted(l);
-  assert.strictEqual(lines.length, 1);
   assert.strictEqual(lines[0].sesion, 'session-1');
   assert.ok(!JSON.stringify(lines[0]).includes('printf'), 'sin el texto del comando');
 });
@@ -101,10 +112,10 @@ test('T2 TrackedFile_SecondWrite_SilentButCounted — la segunda escritura de la
   afterCommand(l, `printf 'x' ${GT} guides/tracked.md`);
   const r = afterCommand(l, `printf 'y' ${GT}${GT} notes.md`);
   assert.strictEqual(r.code, 0, r.err);
-  assert.ok(!/escribiste por consola/.test(r.context), r.context);
-  assert.strictEqual(counted(l).length, 2);
+  assert.ok(!NOTICE.test(r.context), r.context);
+  assert.strictEqual(counted(l).length, veces(2));
   const other = afterCommand(l, `printf 'z' ${GT} notes.md`, { session: 'session-2' });
-  assert.match(other.context, /escribiste por consola notes\.md/, 'otra sesión, otro aviso');
+  noticed(other.context, /escribiste por consola notes\.md/, 'otra sesión, otro aviso');
 });
 
 test('T3 NotTracked_Silent — un temporal, un archivo nuevo y uno ignorado no avisan ni cuentan', (t) => {
@@ -117,7 +128,7 @@ test('T3 NotTracked_Silent — un temporal, un archivo nuevo y uno ignorado no a
   ]) {
     const r = afterCommand(l, command);
     assert.strictEqual(r.code, 0, r.err);
-    assert.ok(!/escribiste por consola/.test(r.context), `${command}: ${r.context}`);
+    assert.ok(!NOTICE.test(r.context), `${command}: ${r.context}`);
   }
   assert.strictEqual(counted(l).length, 0);
 });
@@ -127,14 +138,16 @@ test('T4 GeneratedOutput_Silent — la salida de un guion o de un programa no se
   for (const command of [
     `node scripts/tools/gen.js ${GT} guides/tracked.md`,
     `npm run gen ${GT} notes.md`,
+    `./scripts/gen.sh ${GT} notes.md`,
+    `python3 -m gen ${GT} notes.md`,
     `git show HEAD:notes.md ${GT} notes.md`,
   ]) {
     const r = afterCommand(l, command);
-    assert.ok(!/escribiste por consola/.test(r.context), `${command}: ${r.context}`);
+    assert.ok(!NOTICE.test(r.context), `${command}: ${r.context}`);
   }
   assert.strictEqual(counted(l).length, 0);
   const inline = afterCommand(l, `node -e "require('fs').writeFileSync('notes.md', 'x')"`);
-  assert.match(inline.context, /escribiste por consola notes\.md/, 'el código en el comando sí se escribió a mano');
+  noticed(inline.context, /escribiste por consola notes\.md/, 'el código en el comando sí se escribió a mano');
 });
 
 test('T9 UnfollowedCdOrCopiedOutput_Silent — tras un cd que no se sigue, o copiando lo que generó un guion, no avisa', (t) => {
@@ -144,13 +157,13 @@ test('T9 UnfollowedCdOrCopiedOutput_Silent — tras un cd que no se sigue, o cop
     `bash scripts/ci/gen.sh ${GT} "$TMPDIR/out.md" && cp "$TMPDIR/out.md" notes.md`,
   ]) {
     const r = afterCommand(l, command);
-    assert.ok(!/escribiste por consola/.test(r.context), `${command}: ${r.context}`);
+    assert.ok(!NOTICE.test(r.context), `${command}: ${r.context}`);
   }
   assert.strictEqual(counted(l).length, 0);
   const followed = afterCommand(l, `cd guides && printf 'x' ${GT} tracked.md`);
-  assert.match(followed.context, /escribiste por consola guides\/tracked\.md/, 'un cd que se sigue, sí');
+  noticed(followed.context, /escribiste por consola guides\/tracked\.md/, 'un cd que se sigue, sí');
   const inText = afterCommand(l, `cat ${GT}${GT} notes.md <<'EOF'\nun cd /x escrito en el texto\nEOF`, { session: 'session-2' });
-  assert.match(inText.context, /escribiste por consola notes\.md/, 'un cd dentro del texto de un heredoc no corre');
+  noticed(inText.context, /escribiste por consola notes\.md/, 'un cd dentro del texto de un heredoc no corre');
 });
 
 test('T10 GitDoesNotAnswer_SaysSoInTheHarness — git que no contesta no es «no lo sigue»: en el arnés se dice; en un producto, nada', (t) => {
@@ -189,9 +202,9 @@ test('T6 Expired_Silent — pasado su último día no avisa; ese día, sí', (t)
 test('T7 CodexAndPowerShell_SameNotice — un evento de Codex y la herramienta PowerShell avisan igual', (t) => {
   const l = lab(t);
   const codex = afterCommand(l, `printf 'x' ${GT} guides/tracked.md`, { session: 'codex-1', extra: { turn_id: 'turn-1' } });
-  assert.match(codex.context, /escribiste por consola guides\/tracked\.md/);
+  noticed(codex.context, /escribiste por consola guides\/tracked\.md/);
   const ps = afterCommand(l, `echo x ${GT} notes.md`, { session: 'ps-1', tool: 'PowerShell' });
-  assert.match(ps.context, /escribiste por consola notes\.md/);
+  noticed(ps.context, /escribiste por consola notes\.md/);
 });
 
 test('T8 Report_CountsTimesAndSessions — el conteo dice veces, sesiones y hasta cuándo', (t) => {
@@ -200,7 +213,7 @@ test('T8 Report_CountsTimesAndSessions — el conteo dice veces, sesiones y hast
   afterCommand(l, `printf 'x' ${GT} notes.md`);
   afterCommand(l, `printf 'x' ${GT} notes.md`, { session: 'session-2' });
   const r = CW.report({ home: l.home });
-  assert.strictEqual(r.times, 3);
-  assert.strictEqual(r.sessions, 2);
+  assert.strictEqual(r.times, veces(3));
+  assert.strictEqual(r.sessions, veces(2));
   assert.strictEqual(r.until, CW.UNTIL);
 });
