@@ -333,8 +333,9 @@ const decodificar = (buf) => require('./source-signals.js').leerTexto(buf);
 // la regla inversa, con una carpeta de un solo nombre en un archivo de código fuente (`isSource` de code-files.js): cuenta
 // escrita como ruta (una barra antes o después, cualquiera de las dos), como el texto entero entre comillas o en un renglón
 // con un comando que copia o corre SQL. La palabra suelta de un comentario, un mensaje o un nombre no cuenta; en lo que no
-// es código fuente (un pipeline, un Dockerfile, un package.json) sigue contando. Límite: un archivo de código que arma el
-// comando en dos renglones (la carpeta en una variable, el comando en otro) no cuenta
+// es código fuente (un pipeline, un Dockerfile, un package.json) sigue contando. Límite: en un archivo de código no cuenta
+// el comando armado en dos renglones (la carpeta en una variable, el comando en otro) ni el de una herramienta que no está
+// en esta lista
 const COPIA_O_CORRE_SQL = /(^|[^\w-])(cp|mv|copy|xcopy|robocopy|rsync|scp|tar|zip|copy-item|sqlcmd|invoke-sqlcmd|psql|pg_restore|mysql|mariadb|sqlite3|sqlplus|sqlpackage|bcp|flyway|liquibase)($|[^\w-])/;
 function nombraComoRuta(t, d) {
   const re = new RegExp(`(^|[^\\w.-])${escaparRe(d)}($|[/\\\\"'\\s\`;,)\\]])`, 'g');
