@@ -203,6 +203,26 @@ test('T13 Lectores_FormasDeHoy_SinCambio @story-9.20 @ac-13', () => {
   for (const vacia of ['K: ~\n', 'K: null\n', 'K: []\n', 'K:\notra: 1\n']) assert.deepEqual(leer(vacia), { s: [], c: [] }, vacia);
   // la referencia a otra lista queda como hoy: se toma como ruta
   assert.deepEqual(leer('K: *sup\n'), { s: ['*sup'], c: ['*sup'] });
+  // el fin del documento corta la lista: lo de abajo no es una ruta
+  assert.deepEqual(leer('K:\n  - src/a\n---\n- src/b\notra: 1\n'), { s: ['src/a'], c: ['src/a'] });
+  assert.deepEqual(leer('K:\n  - src/a\n...\n'), { s: ['src/a'], c: ['src/a'] });
+});
+
+// 🔴 Falla con: una lista en corchetes mal cerrada que se come la clave siguiente (también una con un punto o entre
+// comillas), o una forma de borde del renglón de la clave que se lee vacía.
+test('T1 Lectores_BordesDeLaClave @story-9.20 @ac-1', () => {
+  const ambos = (yaml) => [superficie(clon('s', { 'advisors.yaml': conClave(yaml, 'deep_review_always_paths') })),
+    concurrencia(clon('c', { 'advisors.yaml': conClave(yaml, 'concurrency_paths') }))];
+  for (const otra of ['foo.bar:\n  - z\n', '"q": [z]\n']) {
+    for (const rutas of ambos(`K: [src/a, src/b\n${otra}`)) {
+      assert.ok(rutas.includes('src/a'), JSON.stringify(rutas));
+      assert.ok(!rutas.some((r) => /z|q|foo/.test(r)), `la clave siguiente no es una ruta: ${JSON.stringify(rutas)}`);
+    }
+  }
+  // comentarios y blancos entre la clave y el corchete de abajo; un ancla con un `|`
+  for (const yaml of ['K:  # las dos\n\n  # la cola\n  [src/a/**, src/b]\n', 'K: &sup |\n  - src/a/**\n  - src/b\n']) {
+    for (const rutas of ambos(yaml)) assert.deepEqual(rutas, ['src/a/**', 'src/b'], yaml);
+  }
 });
 
 // 🔴 Falla con: un rechazo de una regla mal escrita que deja de dar su problema, o convert sin --tree que no sale 2.

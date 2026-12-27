@@ -197,14 +197,19 @@ function declaredPaths(text, key) {
  * las formas de `listInFrontmatter`, entiende lo que YAML deja en el renglón de la clave y no es una ruta (un ancla
  * `&x`, una marca `!!seq`, un `|` o un `>`), el `[` en el renglón de abajo, y `~` o `null` como la lista vacía. Suma
  * todas las apariciones de la clave, con la ruta suelta de cada una. Una referencia a otra lista (`*x`) queda como ruta.
+ * La lista termina en la clave siguiente al margen (también una entre comillas o con un punto) o en el fin del
+ * documento (`---`, `...`): una lista mal cerrada no se come lo que sigue.
  */
 function configListPaths(text, key) {
-  const lines = String(text == null ? '' : text).split(/\r?\n/);
+  const all = String(text == null ? '' : text).split(/\r?\n/);
   const keyLine = keyLineOf(key);
   const out = [];
-  lines.forEach((line, at) => {
+  all.forEach((line, at) => {
     const m = keyLine.exec(line);
     if (!m) return;
+    let end = at + 1;
+    while (end < all.length && !/^(?:---|\.\.\.)\s*(#.*)?$|^[^\s#[\]-][^#]*?:(?:\s|$)/.test(all[end])) end += 1;
+    const lines = all.slice(0, end);
     const rest = m[1].replace(/^\s*(?:[&!]\S*\s*)+/, ' ').replace(/^\s*[|>][-+0-9]*(?=\s|$)/, '');
     if (/^(~|null)$/i.test(cleanValue(rest))) return;
     let below = at + 1;
