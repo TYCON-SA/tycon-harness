@@ -205,10 +205,10 @@ function clickDe(casa, sesion, pregunta, ahora, ventanaMin = VENCE_MIN) {
 }
 
 /** La constancia de Codex con el sello del cuadro y su marca de la terminal. */
-function terminalDe(casa, sesion, sello, ahora) {
+function terminalDe(casa, sesion, sello, ahora, ventanaMin = VENCE_MIN) {
   let rs = [];
   try { rs = oa().leerSesion(casa, sesion); } catch (_) { rs = []; }
-  const c = rs.filter((r) => r.sesion === sesion && r.tipo === 'terminal' && r.plataforma === 'codex' && r.sello === sello && fresca(r, ahora) && !usada(casa, r.id))
+  const c = rs.filter((r) => r.sesion === sesion && r.tipo === 'terminal' && r.plataforma === 'codex' && r.sello === sello && fresca(r, ahora, ventanaMin) &&!usada(casa, r.id))
     .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   return c.find((r) => marcaVale(casa, r)) || null;
 }
@@ -301,12 +301,14 @@ function primerCodigo(repo, base) {
   if (!mb) return { ciego: `git merge-base con ${b} falló` };
   // la carpeta y lo preparado contra el punto en común, no los commits más el estado contra HEAD: con una mezcla de main
   // sin cerrar, el estado muestra lo que trae la mezcla como tocado, y no es del cambio
-  const diff = git(repo, ['diff', '--name-only', mb]);
-  const preparado = git(repo, ['diff', '--name-only', '--cached', mb]);
+  // sin `core.quotePath`, un nombre con acentos llega escapado y `onlyFromStart` no puede leer el archivo
+  const TAL_CUAL = ['-c', 'core.quotePath=false'];
+  const diff = git(repo, [...TAL_CUAL, 'diff', '--name-only', mb]);
+  const preparado = git(repo, [...TAL_CUAL, 'diff', '--name-only', '--cached', mb]);
   if (diff == null || preparado == null) return { ciego: 'git diff falló' };
   cambiados.push(...diff.split('\n'), ...preparado.split('\n'));
   // todo el repo y desde su raíz, como el diff: `repo` puede ser una subcarpeta
-  const sinSeguir = git(repo, ['ls-files', '--others', '--exclude-standard', '--full-name', '--', ':/']);
+  const sinSeguir = git(repo, [...TAL_CUAL, 'ls-files', '--others', '--exclude-standard', '--full-name', '--', ':/']);
   if (sinSeguir == null) return { ciego: 'git ls-files falló' };
   cambiados.push(...sinSeguir.split('\n'));
   return cambiados.map((p) => p.trim().replace(/^"|"$/g, '')).filter(Boolean).find((p) => !NO_ES_CODIGO.some((re) => re.test(p)) && !onlyFromStart(repo, mb, p)) || null;
@@ -394,8 +396,8 @@ function record(o = {}) {
   const elegido = contestado && delNombre(valen, texto);
   if (contestado && !elegido) motivo = `«${una(texto, 60)}» no es un modo de los que ofreció el cuadro: valen ${nombres(valen)}`;
   // la que venció sin usarse tampoco se pierde callada: sin mirarla, seguiría el modo de antes
-  const vencida = sesion && !contestado && o.sigueVigente === true ? clickDe(casa, sesion, c.pregunta, ahora, VENCE_TAREA_MIN) : null;
-  if (vencida && !anterior(vencida)) motivo = `la elección «${una(vencida.respuesta, 60)}» venció sin usarse (vale ${VENCE_MIN} minutos)`;
+  const vencida = sesion && !contestado && o.sigueVigente === true ? clickDe(casa, sesion, c.pregunta, ahora, Infinity) || terminalDe(casa, sesion, c.sello, ahora, Infinity) : null;
+  if (vencida && !anterior(vencida)) motivo = `la elección «${una(vencida.respuesta || vencida.texto, 60)}» venció sin usarse (vale ${VENCE_MIN} minutos)`;
   const r = elegido ? contestado : null;
   // sin la persona no hay a quién preguntarle: la respuesta dice qué se descartó
   const dicho = causa && motivo !== SIN_ELEGIR ? { aviso: motivo } : {};
@@ -428,8 +430,10 @@ function record(o = {}) {
   if (vig && !sube(vig.copia, reg.copia)) {
     const f = primerCodigo(repo, o.base);
     if (f && f.ciego) return { ok: false, motivo: `bajar de modo sólo vale antes de programar, y no pude mirar el código del cambio (${f.ciego}). El vigente sigue siendo «${vig.nombre}»` };
-    // rechazada no espera: la tomaría el cambio siguiente de esta carpeta
+    // rechazada no espera: la pendiente la tomaría el cambio siguiente de esta carpeta, y el click volvería a rechazarse o
+    // a darse por vencido en cada entrada
     if (f && gastar && gastar.pendiente) soltar(gastar.pendiente);
+    else if (f && gastar) oa().consumir(casa, gastar.click, { ahora, firma: FIRMA, sesion });
     if (f) return { ok: false, motivo: `${BAJAR} (${f}). El vigente sigue siendo «${vig.nombre}»` };
   }
 

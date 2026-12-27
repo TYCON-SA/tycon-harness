@@ -1000,12 +1000,27 @@ test('T32 WorkModeChoice_AtEntry_EleccionNuevaQueFalla_ConModoVigente', () => {
   assert.equal(sola.registro.nombre, 'Mejora');
   assert.match(sola.aviso, /«Rapidito» no es un modo/);
   // contestó otro modo y venció sin usarse: se dice y se pregunta; el que ya se usó no vuelve a preguntar
-  const v = conModo('Mejora', hace(60));
-  assert.equal(v.entrar().registro.nombre, 'Mejora');
-  clickear(v.casa, 'ses-1', WMC.askFor(base({ casa: v.casa, tree, sesion: 'ses-1', cambio: 'wt/a' })).pregunta, 'Funcionalidad nueva', { ahora: hace(31) });
-  const rv = v.entrar();
-  assert.match(rv.motivo, /«Funcionalidad nueva» venció sin usarse/);
-  assert.ok(rv.cuadro.questions);
+  const cuadroDe = (x) => WMC.askFor(base({ casa: x.casa, tree, sesion: 'ses-1', cambio: 'wt/a' }));
+  const enLaTerminal = (x, ahora) => {
+    const r = require(path.join(ROOT, 'scripts', 'lib', 'harness' + '-sign.js')).workMode({ casa: x.casa, session: 'ses-1', seal: cuadroDe(x).sello, tree, ahora, signer: 'el-dev', live: true,
+      tty: { windows: false, hay: () => true, preguntar: () => '1' }, origen: () => ({ ok: true }) });
+    assert.equal(r.code, 0, r.lines.join('\n'));
+  };
+  const conClick = (x, ahora) => clickear(x.casa, 'ses-1', cuadroDe(x).pregunta, 'Funcionalidad nueva', { ahora });
+  for (const [como, contestar, minutos] of [['click', conClick, 31], ['terminal', enLaTerminal, 31], ['al otro día', conClick, 20 * 60]]) {
+    const v = conModo('Mejora', hace(minutos + 30));
+    assert.equal(v.entrar().registro.nombre, 'Mejora', como);
+    contestar(v, hace(minutos));
+    const rv = v.entrar();
+    assert.match(String(rv.motivo), /«Funcionalidad nueva» venció sin usarse/, como);
+    assert.ok(rv.cuadro.questions, como);
+  }
+  // el que se rechazó por bajar con código escrito se dice una vez: después sigue el que tenía, sin volver a preguntar
+  const h = conModo('Funcionalidad nueva', hace(20));
+  fs.writeFileSync(path.join(h.dir, 'app.js'), 'x\n');
+  clickear(h.casa, 'ses-1', cuadroDe(h).pregunta, 'Mejora', { ahora: hace(5) });
+  assert.match(h.entrar().motivo, /el cambio ya tiene código/);
+  for (const o of [{}, { ahora: AHORA + 60 * 60000 }]) assert.equal(h.entrar(o).registro.nombre, 'Funcionalidad nueva');
   // lo mismo con la elección de la coordinadora que ya no vale
   const b = conModo('Mejora', hace(20));
   fs.writeFileSync(abrir(b, 'Cambio chico'), '{');
@@ -1117,11 +1132,19 @@ test('T28 WorkModeChoice_PrimerCodigo_LoQueEscribeElArranque', () => {
   fs.mkdirSync(path.join(otra, 'docs'));
   fs.writeFileSync(archivo, historia('ready-for-dev'));
   assert.equal(WMC.primerCodigo(otra), 'docs/story-9.9.md', 'una nueva cuenta');
+  const conAcento = path.join(otra, 'docs', 'sesión del año.md');
+  fs.writeFileSync(conAcento, historia('ready-for-dev'));
   git(otra, 'add', '.');
   git(otra, 'commit', '-q', '-m', 'historia');
   git(otra, 'push', '-q', 'origin', 'HEAD:main');
   fs.writeFileSync(archivo, historia('in-progress'));
   assert.equal(WMC.primerCodigo(otra), null, 'sólo el estado del arranque');
+  // un nombre con acentos se lee igual: sólo el estado no cuenta, y otro cambio sí
+  fs.writeFileSync(conAcento, historia('in-progress'));
+  assert.equal(WMC.primerCodigo(otra), null, 'con acentos en el nombre');
+  fs.writeFileSync(conAcento, historia('review'));
+  assert.equal(String(WMC.primerCodigo(otra)).normalize('NFC'), 'docs/sesión del año.md');
+  fs.writeFileSync(conAcento, historia('ready-for-dev'));
   for (const [texto, que] of [[historia('review'), 'otro estado'], [historia('in-progress', 'algo más\n'), 'un renglón más'], [historia('in-progress').replace('nota', 'otra'), 'otro cambio en el mismo renglón']]) {
     fs.writeFileSync(archivo, texto);
     assert.equal(WMC.primerCodigo(otra), 'docs/story-9.9.md', que);
