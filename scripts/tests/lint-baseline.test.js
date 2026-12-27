@@ -376,6 +376,21 @@ function runSection(t, d, { env = {}, checksOnly = '' } = {}) {
   return { code: r.status, out: `${r.stdout}${r.stderr}`, ms: Date.now() - t0 };
 }
 
+// Cuántas veces ESLint solo puede tardar el tramo: arranca bash, git, el guion y ESLint una vez cada uno
+const SECTION_OVER_ESLINT = 3;
+/** Lo que tarda acá un Node que carga ESLint con las reglas del repo de juguete `d` y mira su archivo stageado. */
+function bareEslintMs(d) {
+  const code = `const { createRequire } = require('module'); const path = require('path');
+const req = createRequire(path.join(process.cwd(), 'build', 'lint', 'package.json'));
+const overrideConfig = require(path.join(process.cwd(), 'build', 'lint', 'rules.cjs'))({ n: req('eslint-plugin-n'), regexp: req('eslint-plugin-regexp'), globals: req('globals') });
+new (req('eslint').ESLint)({ cwd: process.cwd(), overrideConfigFile: true, overrideConfig }).lintFiles(['scripts/lib/nuevo.js']).then((r) => { if (r.length !== 1 || !r[0].messages.length) process.exit(9); });`;
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, ['-e', code], { cwd: d, encoding: 'utf8' });
+  const ms = Date.now() - t0;
+  assert.equal(r.status, 0, `la vara no midió nada: ${r.stderr}`);
+  return ms;
+}
+
 test('@story-10.4 @ac-16 T18 PreCommit_Lint_InCI_Skips — en la CI el tramo no mira: lo mira el paso lint', (t) => {
   const d = toyRepo(t);
   stage(d, 'scripts/lib/nuevo.js', "'use strict';\nmodule.exports = () => fooNoDefinida;\n");
@@ -457,12 +472,14 @@ test('@story-10.4 @ac-1 @ac-21 @ac-22 @ac-23 T22 PreCommit_Lint_OnlyStagedScope 
   assert.equal(mira.code, 1, mira.out);
   assert.match(mira.out, /COMMIT RECHAZADO/);
   assert.match(mira.out, /scripts\/lib\/nuevo\.js:2.*no-undef/);
-  // los 2 s son en la máquina de quien commitea; un trabajo de la CI corre con otras suites a la vez y tiene más margen.
-  // Cuenta el mejor de tres: una carga pasajera de la máquina no es el tramo lento
-  const tope = process.env.CI ? 6000 : 2000;
-  let ms = mira.ms;
-  for (let i = 0; i < 2 && ms >= tope; i++) ms = Math.min(ms, runSection(t, d).ms);
-  assert.ok(ms < tope, `tardó ${ms} ms (el mejor de tres): el tramo con las herramientas instaladas tiene que tardar menos de ${tope / 1000} s`);
+  // los 2 s son en la máquina de quien commitea. En una más lenta, o que corre otras suites a la vez, el tope sale de lo
+  // que tarda ahí lo mínimo: un Node que carga ESLint y mira el mismo archivo, sin pasar por el tramo ni por su guion.
+  // Cuenta el mejor de tres de cada uno, medidos de a pares: una carga pasajera de la máquina no es el tramo lento
+  let ms = mira.ms; let vara = bareEslintMs(d);
+  const tope = () => Math.max(2000, vara * SECTION_OVER_ESLINT);
+  for (let i = 0; i < 2 && ms >= tope(); i++) { ms = Math.min(ms, runSection(t, d).ms); vara = Math.min(vara, bareEslintMs(d)); }
+  t.diagnostic(`el tramo ${ms} ms, ESLint solo ${vara} ms, tope ${tope()} ms`);
+  assert.ok(ms < tope(), `tardó ${ms} ms (el mejor de tres): el tramo con las herramientas instaladas tiene que tardar menos de ${tope()} ms (ESLint solo: ${vara} ms)`);
 });
 
 test('@story-10.4 @ac-3 T24 Lint_RenamedFile_KeepsItsBaseline — un archivo movido se lleva su entrada de la línea de base', (t) => {

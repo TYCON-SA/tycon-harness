@@ -7,6 +7,9 @@
  * `entornoDeSuite` recibe `plataforma: 'win32'`. La carpeta «real» es una de juguete. No imita los permisos ni los
  * programas de Windows.
  *
+ * Y la otra pieza que el corredor carga en Windows: la limpieza de una prueba espera a que suelten sus archivos, y el
+ * borrado que hace el código del arnés no (lib/cleanup-retry.js).
+ *
  * 🔴 REGLA DE ADMISIÓN: cada caso trae escrita la mutación que lo pone en rojo.
  */
 const { test, after } = require('node:test');
@@ -14,6 +17,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 const { spawnSync } = require('child_process');
 const { partialSuites } = require('../ci/windows-pr.js');
 const { findGitBash } = require('../lib/git-bash.js');
@@ -149,12 +153,16 @@ test('LosCorredores_MuestranLoAnotado', () => {
 //    máquina, y en el de la CI de Windows la búsqueda da vacío.
 test('RegistroDeLaCIDeWindows_LoTrae — de una suite verde y de una roja', () => {
   const root = carpeta('corredor');
-  for (const f of ['scripts/tests/portable-suites.test.sh', 'scripts/lib/lab-home.js', 'scripts/lib/git-bash.js']) {
+  for (const f of ['scripts/tests/portable-suites.test.sh', 'scripts/lib/lab-home.js', 'scripts/lib/git-bash.js', 'scripts/tests/lib/cleanup-retry.js',
+    'skills/tycon-pipeline/scripts/lib/path-resolver.js', 'skills/tycon-pipeline/scripts/lib/path-shape.js']) {
     fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
     fs.copyFileSync(path.join(RAIZ, f), path.join(root, f));
   }
   // cada suite deja lo que anotaría la pieza, que sólo se carga en Windows
-  const suite = (sale) => `require('fs').writeFileSync(process.env.TMPDIR + '.home-follow.jsonl', JSON.stringify({ program: 'x.js', from: 'a', to: 'b' }) + '\\n');\nconsole.log('✅ bien\\n\\nfin');\nprocess.exit(${sale});\n`;
+  // y, donde el corredor carga la que reintenta la limpieza, lo que anotaría ella
+  const suite = (sale) => `require('fs').writeFileSync(process.env.TMPDIR + '.home-follow.jsonl', JSON.stringify({ program: 'x.js', from: 'a', to: 'b' }) + '\\n');
+if (Object.keys(require.cache).some((k) => k.endsWith('cleanup-retry.js'))) require('fs').appendFileSync(process.env.SUITE_CLEANUP_LOG, JSON.stringify({ test: 'x.test.js', target: 'caja', code: 'EPERM', attempts: 3, ok: true }) + '\\n');
+console.log('✅ bien\\n\\nfin');\nprocess.exit(${sale});\n`;
   const nombres = { 'verde.js': 0, 'roja.js': 1 };
   for (const [n, sale] of Object.entries(nombres)) fs.writeFileSync(path.join(root, 'scripts', 'tests', n), suite(sale));
   fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: Object.keys(nombres).map((n) => ({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] })), semanales: [] }));
@@ -166,6 +174,135 @@ test('RegistroDeLaCIDeWindows_LoTrae — de una suite verde y de una roja', () =
   const busca = (bloque) => bloque.filter((l) => l.includes('HOME-SIN-USERPROFILE'));
   assert.ok(vistas.measured.some((x) => x.name === 'verde.js' && busca(x.lines).length === 1), citado);
   assert.ok(vistas.red.some((x) => x.name === 'roja.js' && busca(x.block).length === 1), citado);
+  // 🔴 mutación: no cargar cleanup-retry.js en Windows, o cargarla en otro sistema
+  const reintentos = (bloque) => bloque.filter((l) => l.includes('BORRADO-REINTENTADO x.test.js · caja · EPERM · se borró en el intento 3')).length;
+  const espera = process.platform === 'win32' ? 1 : 0;
+  assert.strictEqual(reintentos(vistas.measured.find((x) => x.name === 'verde.js').lines), espera, citado);
+  assert.strictEqual(reintentos(vistas.red.find((x) => x.name === 'roja.js').block), espera, citado);
+});
+
+// ── La limpieza de una prueba espera a que suelten sus archivos (lib/cleanup-retry.js) ───────────────────────────────
+const LIMPIEZA_JS = path.join(RAIZ, 'scripts', 'tests', 'lib', 'cleanup-retry.js');
+const LIMPIEZA = require(LIMPIEZA_JS);
+const DE_UNA_PRUEBA = path.join(RAIZ, 'scripts', 'tests', 'de-mentira.test.js');
+const DEL_ARNES = path.join(RAIZ, 'scripts', 'lib', 'de-mentira.js');
+/** El mismo código, como si estuviera escrito en `archivo`: la pila lo nombra a él. */
+const escritoEn = (archivo, codigo) => vm.runInThisContext(codigo, { filename: archivo });
+
+/**
+ * Un `fs` de mentira que falla con `errores` en orden y después borra; `pedir` borra desde un archivo dado. Se llama con
+ * `setImmediate`, para que en la pila esté sólo ese archivo.
+ */
+function fsDeMentira(nombre, errores) {
+  const log = path.join(carpeta(nombre), 'registro.jsonl');
+  const cuenta = { intentos: 0, esperas: 0 };
+  const borrar = () => { const code = errores[cuenta.intentos++]; if (code) throw Object.assign(new Error(`${code}: de mentira`), { code }); };
+  const falso = { rmSync: borrar, rmdirSync: borrar, unlinkSync: borrar, promises: { rm: async () => borrar() } };
+  LIMPIEZA.install(falso, { tmp: BASE, root: RAIZ, log, pause: () => { cuenta.esperas++; }, pausePromise: async () => { cuenta.esperas++; } });
+  const pedir = (archivo, { que = path.join(BASE, 'caja'), metodo = 'rmSync' } = {}) => new Promise((ok) => {
+    const llama = metodo === 'promises.rm' ? 'async (f, p, ok) => { try { await f.promises.rm(p); ok(null); } catch (e) { ok(e.code); } }'
+      : `(f, p, ok) => { try { f.${metodo}(p); ok(null); } catch (e) { ok(e.code); } }`;
+    setImmediate(escritoEn(archivo, llama), falso, que, ok);
+  });
+  return { cuenta, pedir, notas: () => LIMPIEZA.notes(log) };
+}
+const METODOS = ['rmSync', 'rmdirSync', 'unlinkSync', 'promises.rm'];
+
+// 🔴 mutación: no reintentar, o no anotarlo.
+test('Limpieza_TomadaYSoltada_Borra — y queda anotado cuántos intentos llevó', async () => {
+  for (const metodo of METODOS) {
+    const f = fsDeMentira(`soltada ${metodo}`, ['EPERM', 'EBUSY', 'ENOTEMPTY']);
+    assert.strictEqual(await f.pedir(DE_UNA_PRUEBA, { metodo }), null, metodo);
+    assert.deepStrictEqual(f.cuenta, { intentos: 4, esperas: 3 }, metodo);
+    assert.deepStrictEqual(f.notas(), ['BORRADO-REINTENTADO de-mentira.test.js · caja · EPERM · se borró en el intento 4'], metodo);
+  }
+  const yaNoEsta = fsDeMentira('ya no está', ['EPERM', 'ENOENT']);
+  assert.strictEqual(await yaNoEsta.pedir(DE_UNA_PRUEBA), null, 'lo que faltaba se terminó de borrar');
+});
+
+// 🔴 mutación: no mirar la pila, mirar sólo el primero o el último archivo, o que alcance con que uno sea de una prueba.
+test('BorradoDelArnes_FallaAlPrimerIntento — también adentro del proceso de una prueba', async () => {
+  for (const metodo of METODOS) {
+    const f = fsDeMentira(`del arnés ${metodo}`, ['EPERM']);
+    assert.strictEqual(await f.pedir(DEL_ARNES, { metodo }), 'EPERM', metodo);
+    assert.deepStrictEqual([f.cuenta, f.notas()], [{ intentos: 1, esperas: 0 }, []], metodo);
+  }
+  // la prueba llama al arnés, que borra; y el arnés llama a una función de la prueba, que borra
+  for (const [afuera, adentro] of [[DE_UNA_PRUEBA, DEL_ARNES], [DEL_ARNES, DE_UNA_PRUEBA]]) {
+    const f = fsDeMentira(`mezcla ${path.basename(afuera)}`, []);
+    const falso = { rmSync: () => { f.cuenta.intentos++; throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); }, promises: {} };
+    falso.rmdirSync = falso.unlinkSync = falso.promises.rm = falso.rmSync;
+    LIMPIEZA.install(falso, { tmp: BASE, root: RAIZ, log: path.join(BASE, 'mezcla.jsonl'), pause: () => {} });
+    const borra = escritoEn(adentro, '(f, p) => f.rmSync(p)');
+    const code = await new Promise((ok) => { setImmediate(escritoEn(afuera, '(borra, f, p, ok) => { try { borra(f, p); ok(null); } catch (e) { ok(e.code); } }'), borra, falso, path.join(BASE, 'caja'), ok); });
+    assert.deepStrictEqual([code, f.cuenta.intentos], ['EPERM', 1], `${path.basename(afuera)} llama a ${path.basename(adentro)}`);
+  }
+});
+
+// 🔴 mutación: sacar cualquiera de las otras condiciones: el error, la carpeta temporal, el repo, un archivo de verdad.
+test('LoQueNoEsLimpieza_FallaAlPrimerIntento — otro error, otra carpeta, otro repo, `node -e`', async () => {
+  const casos = {
+    'otro error': { errores: ['EACCES'], archivo: DE_UNA_PRUEBA },
+    'afuera de la temporal': { archivo: DE_UNA_PRUEBA, que: path.join(RAIZ, 'no-existe') },
+    'la temporal entera': { archivo: DE_UNA_PRUEBA, que: BASE },
+    'una prueba de otro repo': { archivo: path.join(BASE, 'scripts', 'tests', 'x.test.js') },
+    'node -e': { archivo: '[eval]' },
+    // un nombre suelto no es una ruta, aunque desde la carpeta en la que corre dé la de una prueba
+    'un nombre que no es una ruta': { archivo: path.relative(process.cwd(), DE_UNA_PRUEBA) },
+  };
+  for (const [nombre, { errores = ['EPERM'], archivo, que }] of Object.entries(casos)) {
+    const f = fsDeMentira(nombre, errores);
+    assert.strictEqual(await f.pedir(archivo, { que }), errores[0], nombre);
+    assert.deepStrictEqual([f.cuenta, f.notas()], [{ intentos: 1, esperas: 0 }, []], nombre);
+  }
+  // otro error en un reintento también sale, y no el primero
+  const cambia = fsDeMentira('cambia', ['EPERM', 'EACCES']);
+  assert.strictEqual(await cambia.pedir(DE_UNA_PRUEBA), 'EACCES');
+});
+
+// 🔴 mutación: dar por borrado lo que sigue tomado, o esperar sin tope.
+test('LoQueNadieSuelta_SigueSaliendoRojo — con el error original y anotado', async () => {
+  for (const metodo of ['rmSync', 'promises.rm']) {
+    const f = fsDeMentira(`tomada siempre ${metodo}`, Array(LIMPIEZA.ATTEMPTS + 5).fill('EBUSY'));
+    assert.strictEqual(await f.pedir(DE_UNA_PRUEBA, { metodo }), 'EBUSY');
+    assert.strictEqual(f.cuenta.intentos, LIMPIEZA.ATTEMPTS);
+    assert.deepStrictEqual(f.notas(), [`BORRADO-REINTENTADO de-mentira.test.js · caja · EBUSY · seguía tomado después de ${LIMPIEZA.ATTEMPTS} intentos`]);
+  }
+});
+
+// Con la pieza cargada como la carga el corredor y una carpeta tomada de verdad por otro proceso. En Windows el error lo da
+// el sistema; en los demás, que dejan borrar igual, se imita mientras ese proceso vive.
+// 🔴 mutación: no cargar la pieza al arrancar, o que no cambie el `fs` que importa un módulo.
+test('CarpetaTomadaPorOtroProceso_LaPruebaEspera_ElArnesNo', () => {
+  const mira = path.join(BASE, 'mira.js');
+  fs.writeFileSync(mira, `const fs = require('fs'); const real = fs.rmSync; globalThis.intentos = 0;
+fs.rmSync = (...a) => {
+  globalThis.intentos++;
+  try {
+    if (process.platform !== 'win32' && globalThis.tomado.signalCode === null && !globalThis.tomado.killed) throw Object.assign(new Error('EPERM: imitado'), { code: 'EPERM' });
+    return real(...a);
+  } catch (e) { if (process.env.RELEASE === '1') globalThis.tomado.kill(); throw e; }
+};\n`);
+  const programa = `import fs, { rmSync } from 'fs'; import vm from 'vm'; import { spawn } from 'child_process';
+const { FOLDER, CALLER } = process.env;
+globalThis.tomado = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: FOLDER, stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: '' } });
+const borra = vm.runInThisContext('(rmSync, p, dice) => { let code = null; try { rmSync(p, { recursive: true, force: true }); } catch (e) { code = e.code; } dice(code); }', { filename: CALLER });
+setImmediate(borra, rmSync, FOLDER, (code) => { const queda = fs.existsSync(FOLDER); globalThis.tomado.kill(); console.log(JSON.stringify({ code, queda, intentos: globalThis.intentos })); });`;
+  const correrla = (nombre, CALLER, RELEASE) => {
+    const FOLDER = carpeta(`${nombre}/caja`);
+    const log = path.join(BASE, nombre, 'registro.jsonl');
+    const env = { ...process.env, TMPDIR: BASE, TEMP: BASE, TMP: BASE, NODE_OPTIONS: `${pide(mira)} ${pide(LIMPIEZA_JS)}`, [LIMPIEZA.LOG_VAR]: log, FOLDER, CALLER, RELEASE };
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', programa], { env, encoding: 'utf8', timeout: 60000 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stderr, '', 'la pieza no escribe en la salida que una prueba compara');
+    return { ...JSON.parse(r.stdout), notas: LIMPIEZA.notes(log) };
+  };
+  const dePrueba = correrla('la prueba espera', DE_UNA_PRUEBA, '1');
+  assert.deepStrictEqual([dePrueba.code, dePrueba.queda, dePrueba.notas.length], [null, false, 1], JSON.stringify(dePrueba));
+  assert.ok(dePrueba.intentos > 1, JSON.stringify(dePrueba));
+  const delArnes = correrla('el arnés no', DEL_ARNES, '0');
+  assert.ok(['EPERM', 'EBUSY', 'ENOTEMPTY'].includes(delArnes.code), JSON.stringify(delArnes));
+  assert.deepStrictEqual([delArnes.queda, delArnes.intentos, delArnes.notas], [true, 1, []], JSON.stringify(delArnes));
 });
 
 // 🔴 mutación: cargar la pieza dos veces (una casa de prueba dentro de una suite), o perder el registro del corredor.
