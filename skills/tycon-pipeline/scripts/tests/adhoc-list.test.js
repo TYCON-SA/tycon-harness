@@ -27,10 +27,11 @@
  *       enlazada (worktree) o un repo/ que es un enlace
  *
  * stable-data: crea repos de git en carpetas temporales con commits propios; nunca toca el repo real.
- * Correr: node --test skills/tycon-pipeline/scripts/tests/adhoc-list.test.js
+ * Correr: node --test skills/tycon-pipeline/scripts/tests/adhoc-list.test.js (todo). El portón y el nocturno
+ * corren sus partes, adhoc-list.p<k>.test.js (cuáles pruebas, lo dice suite-parts.json de esta carpeta).
  */
 
-const { test } = require('node:test');
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
