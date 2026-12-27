@@ -183,6 +183,26 @@ function paradasDeUnaPasada(casa) {
 }
 
 /**
+ * ¿La sesión se cerró de seguro sin dejar nada que retomar? Cerrada (con la carpeta de las sesiones leída, sin su
+ * archivo), no es una de fondo parada que se puede relanzar (`paradaDe`) y no tiene una ejecución abierta (su marcador en
+ * `active/`). Lo que quedó pendiente de ella, como una pregunta de revisar, ya no lo contesta nadie. Sin dato de si vive,
+ * o sin poder mirar su marcador, no: se sigue esperando. `s`: las sesiones ya leídas (`sesiones`). No tira.
+ */
+function cerradaSinEjecucion(casa, sid, s = sesiones(casa)) {
+  if (!SESION.test(String(sid || '')) || vive(s, sid) !== false || paradaDe(casa, sid)) return false;
+  // la ficha de su trabajo de fondo, si está, se tiene que leer: una que no se lee (o una parada sin saber si otra la
+  // retomó) no es «cerrada»
+  let j = null;
+  let hay = false;
+  try { j = JSON.parse(fs.readFileSync(path.join(claudeDir(casa), 'jobs', String(sid).slice(0, 8), 'state.json'), 'utf8')); hay = true; } catch (e) { if (!e || e.code !== 'ENOENT') return false; }
+  if (hay && (!j || typeof j !== 'object')) return false;
+  // terminado (done, failed) o parado sin forma de relanzarlo; uno que todavía anda o espera (working, blocked) no
+  if (j && !['done', 'failed', 'stopped'].includes(j.state)) return false;
+  if (j && j.state === 'stopped') { try { if (require('./resumed-sessions.js').leer(stateDir(casa), { entero: true }).problema) return false; } catch (_) { return false; } }
+  try { fs.accessSync(path.join(stateDir(casa), 'active', `${sid}.json`)); return false; } catch (e) { return Boolean(e && e.code === 'ENOENT'); }
+}
+
+/**
  * La coordinadora confirmada por el dueño y con su sesión viva, o null. Es el único criterio, y lo usan el freno, el aviso
  * y `owner-next`: sin dato de si vive, cuenta como cerrada. `donde` ({ env, arnes }) es el perfil que se lee: el de la
  * llave de la lista, para que las dos digan lo mismo; sin él, el de la máquina.
@@ -1235,3 +1255,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
 module.exports = { carpetaDelRepo, raizNormalizada,RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona,
   // sólo para las pruebas: lo que contesta la lectura de la conversación cuando no se lee (registry-folder.test.js)
   __test: { mensajesDe } };
+module.exports.cerradaSinEjecucion = cerradaSinEjecucion;

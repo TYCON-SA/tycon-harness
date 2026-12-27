@@ -243,6 +243,39 @@ test('StepArg_PasoConBandera_NombraSuComando — complete-step de «Probar en vi
   }
 });
 
+// El agente cierra cada paso por su nombre, y tras dejar la bandera del pase o de «Probar en vivo» pedía también
+// `complete-step` de ese paso: 274 rechazos en dos meses, la mitad con la bandera ya puesta. Con la bandera puesta el
+// paso ya está hecho y el comando lo dice sin error; sin la bandera, con una que no es de esta ejecución (la bandera
+// sola, sin el resultado del pase, o un PASS de antes de arrancar), o con un nombre que no es un paso, frena como antes.
+const CASA_QUIETA = { TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_WORKTREE_SWEEP: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0' };
+test('StepArg_PasoConBanderaPuesta_CierraSinError — complete-step de un paso con su bandera vigente no es un error', () => {
+  const ahora = () => new Date().toISOString();
+  const casos = [
+    ['adversarial-pass', { deepReviewDone: true }, () => ({ deepReviewDone: true, adversarialPasses: [{ tipo: '5b', ts: ahora(), veredicto: 'listo' }] })],
+    ['live-check', { dodRuntimeChecked: true, dodRuntime: { verdict: 'PASS', timestamp: '2020-01-01T00:00:00.000Z' } },
+      () => ({ dodRuntimeChecked: true, dodRuntime: { verdict: 'PASS', timestamp: ahora() } })],
+  ];
+  for (const [paso, vieja, vigente] of casos) {
+    const E = entorno();   // una historia por ejecución: dos en la misma serían dos sesiones sobre una historia
+    const sid = `s-flag-${paso}`;
+    arrancar(E, sid, CASA_QUIETA);
+    const sinBandera = E.correr('marker.js', ['complete-step', paso], sid, undefined, CASA_QUIETA);
+    assert.strictEqual(sinBandera.status, 2, `${paso} sin bandera sigue frenando: ${sinBandera.stderr}`);
+    assert.match(sinBandera.stderr, /no se cierra con complete-step/);
+    E.escribir(sid, { ...E.leer(sid), ...vieja });
+    const conVieja = E.correr('marker.js', ['complete-step', paso], sid, undefined, CASA_QUIETA);
+    assert.strictEqual(conVieja.status, 2, `${paso} con una bandera que no es de esta ejecución sigue frenando: ${conVieja.stdout}`);
+    E.escribir(sid, { ...E.leer(sid), ...vigente() });
+    const antes = fs.readFileSync(E.activo(sid), 'utf8');
+    const conBandera = E.correr('marker.js', ['complete-step', paso], sid, undefined, CASA_QUIETA);
+    assert.strictEqual(conBandera.status, 0, `${paso} con bandera: ${conBandera.stderr}`);
+    assert.match(conBandera.stdout, /ya está hecho/);
+    assert.strictEqual(fs.readFileSync(E.activo(sid), 'utf8'), antes, `${paso}: el marcador no cambia`);
+    const parecido = E.correr('marker.js', ['complete-step', paso.split('-')[0]], sid, undefined, CASA_QUIETA);
+    assert.strictEqual(parecido.status, 2, `«${paso.split('-')[0]}» no es un paso: ${parecido.stderr}`);
+  }
+});
+
 test('T10 Start_OptionalPartsHiddenOrWarned @story-7.23 @ac-10 — las partes opcionales del Arranque: o no aparecen, o avisan', () => {
   // (a) sin herramienta de horas ni pedido de ADO: ninguna parte en ningún lado
   const E = entorno();

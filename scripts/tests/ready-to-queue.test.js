@@ -226,3 +226,120 @@ test('T15 MeasureApproval_FromTheClone — mide la punta con el clon de la máqu
   assert.equal(medir({ run }).estado, 'firmada');
   assert.equal(medir({ run }, { fromFork: true }).estado, 'falta');
 });
+
+// Una versión que ya estaba en main no se instalaba con el perfil real del equipo, y nada lo decía antes de encolarla.
+test('T16 ReadyToQueue_PerfilDelEquipo — que la capa del perfil no valga con la punta es «no»; sin medirla, se dice y no frena', async () => {
+  const base = { repos: [ghRepo], medir: sinMedir, run: correr({ 'change-request.list': { ok: true, value: [listo()] }, 'quality-findings.list': CERO }) };
+  const con = (perfil, json) => CLI.main(['--repo', 'acme/harness', '--number', '7', ...(json ? ['--json'] : [])], { ...base, perfil: () => perfil });
+  const noVale = await con({ estado: 'no-vale', motivo: 'scripts/lib/renames.json: entries[3] nombra --type, que scripts/ci/tool.js ya no lee' });
+  assert.equal(noVale.code, 1);
+  assert.match(noVale.out, /no:\n {2}· perfil del equipo: no vale con su punta: .*renames\.json.* \[perfil\]/);
+  const noMedido = await con({ estado: 'no-medido', motivo: 'esta máquina no tiene la capa del equipo' }, true);
+  assert.equal(noMedido.code, 0, 'no medido no frena');
+  assert.deepStrictEqual(JSON.parse(noMedido.out), { listo: true, motivos: [], avisos: ['perfil del equipo: no medido: esta máquina no tiene la capa del equipo'] });
+  const vale = await con({ estado: 'vale', motivo: null });
+  assert.equal(vale.code, 0);
+  assert.match(vale.out, /sí\.\n {2}\(perfil del equipo: vale con su punta\)/);
+  // quien juzga recibe la punta y el «de afuera» tal como los dio la plataforma
+  const vistos = [];
+  const conFork = { ...base, run: correr({ 'change-request.list': { ok: true, value: [listo({ fromFork: false })] }, 'quality-findings.list': CERO }), perfil: (r, p) => { vistos.push([r.repo, p.sourceCommit, p.fromFork]); return null; } };
+  await CLI.main(['--repo', 'acme/harness', '--number', '7'], conFork);
+  assert.deepStrictEqual(vistos, [['harness', PUNTA, false]]);
+  // un pedido a otro repo (sin la validación de la capa) no dice nada del perfil
+  const otro = await con(null);
+  assert.equal(otro.code, 0);
+  assert.doesNotMatch(otro.out, /perfil/);
+  // quien juzga y se cae: no medido, no frena
+  const cae = await CLI.main(['--repo', 'acme/harness', '--number', '7'], { ...base, perfil: () => { throw new Error('se cayó'); } });
+  assert.equal(cae.code, 0);
+  assert.match(cae.out, /perfil del equipo: no medido: se cayó/);
+});
+
+test('T17 PerfilAca_LaPuntaExtraida — sólo en el repo del arnés, nunca con el código de una copia ajena, y contra la punta, no la copia de trabajo', (t) => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'rtq-perfil-test-'));
+  t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
+  const home = path.join(raiz, 'home');
+  const env = { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T10:00:00', GIT_COMMITTER_DATE: '2026-01-01T10:00:00' };
+  const git = (dir, ...a) => spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...a], { encoding: 'utf8', env, windowsHide: true }).stdout.trim();
+  const repo = (nombre, archivos) => {
+    const d = path.join(raiz, 'repos', nombre);
+    fs.mkdirSync(d, { recursive: true });
+    git(d, 'init', '-q', '-b', 'main');
+    git(d, 'config', 'user.email', 't@t'); git(d, 'config', 'user.name', 't');
+    for (const [p, txt] of Object.entries(archivos)) { fs.mkdirSync(path.dirname(path.join(d, p)), { recursive: true }); fs.writeFileSync(path.join(d, p), txt); }
+    git(d, 'add', '.'); git(d, 'commit', '-qm', 'inicio');
+    return { dir: d, punta: git(d, 'rev-parse', 'HEAD') };
+  };
+  const reposRoot = path.join(raiz, 'repos');
+  const opts = { home, reposRoot };
+  const producto = repo('producto', { 'src/a.js': '1;\n' });
+  assert.equal(CLI.perfilAca({ repo: 'producto' }, { sourceCommit: producto.punta }, opts), null, 'otro repo: nada que decir');
+  assert.equal(CLI.perfilAca({ repo: 'producto' }, { sourceCommit: 'f'.repeat(40) }, opts), null, 'otro repo sin la punta: tampoco');
+  // el arnés de juguete: un árbol con la validación de la capa y una guía que la capa traería también
+  const arnes = repo('harness', { 'scripts/setup/harness/team.js': '// la del árbol\n', 'onboarding/alta.md': '# del público\n' });
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: arnes.punta, fromFork: true }, opts).motivo, /copia ajena/);
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: 'f'.repeat(40), fromFork: false }, opts).motivo, /no tiene la punta/);
+  // sin la punta y con el clon parado en una rama vieja, sin la validación: la principal del remoto dice que es el arnés
+  const vieja = repo('vieja', { 'README.md': '# vieja\n' });
+  assert.equal(CLI.perfilAca({ repo: 'vieja' }, { sourceCommit: 'f'.repeat(40), fromFork: false }, opts), null, 'sin la validación en ninguna rama: no es el arnés');
+  git(vieja.dir, 'fetch', '-q', arnes.dir, 'main:refs/remotes/origin/main');
+  assert.match(CLI.perfilAca({ repo: 'vieja' }, { sourceCommit: 'f'.repeat(40), fromFork: false }, opts).motivo, /no tiene la punta/, 'la principal del remoto la trae');
+  // sin el «no» de la plataforma tampoco se corre su código
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: arnes.punta }, opts).motivo, /no dijo si viene de una copia ajena/);
+  // un git que falla no es «otro repo»: no medido, nunca nada que decir
+  fs.mkdirSync(path.join(reposRoot, 'roto', '.git'), { recursive: true });
+  assert.equal(CLI.perfilAca({ repo: 'roto' }, { sourceCommit: arnes.punta, fromFork: false }, opts).estado, 'no-medido');
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: arnes.punta, fromFork: false }, opts).motivo, /no tiene el arnés instalado/);
+  assert.match(CLI.perfilAca({ repo: 'sin-clon' }, { sourceCommit: arnes.punta }, opts).motivo, /no tiene el clon/);
+  // instalado, con una capa que trae onboarding/alta.md: la punta ya la trae, así que choca y no vale
+  const S = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js'));
+  const TEAM = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'team.js'));
+  const instalada = path.join(raiz, 'instalada');
+  const alta = '# del equipo\n';
+  fs.mkdirSync(path.join(instalada, 'onboarding'), { recursive: true });
+  fs.writeFileSync(path.join(instalada, 'onboarding', 'alta.md'), alta);
+  fs.writeFileSync(path.join(instalada, TEAM.MANIFEST_NAME), JSON.stringify({ schema: 1, repo: 'acme/equipo', commit: '3'.repeat(40), files: [{ path: 'onboarding/alta.md', blob: TEAM.blobOf(Buffer.from(alta)) }] }));
+  S.write(home, S.defaults({ tree: instalada, sources: [{ kind: 'release', name: 'harness', repo: 'acme/harness' }] }));
+  assert.equal(S.read(home).status, 'ok');
+  const choca = CLI.perfilAca({ repo: 'harness' }, { sourceCommit: arnes.punta, fromFork: false }, opts);
+  assert.equal(choca.estado, 'no-vale', JSON.stringify(choca));
+  assert.match(choca.motivo, /onboarding\/alta\.md/);
+  // la copia de trabajo con el archivo borrado sin commitear no cuenta: se juzga la punta
+  fs.rmSync(path.join(arnes.dir, 'onboarding', 'alta.md'));
+  assert.equal(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: arnes.punta, fromFork: false }, opts).estado, 'no-vale', 'la punta, no la copia');
+  // sin tiempo para medirla: no medido, con el tope en el motivo
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: arnes.punta, fromFork: false }, { ...opts, topeMs: 0 }).motivo, /no hubo tiempo de medirla \(tope de 0 s\)/);
+  // una punta sin esa ruta: vale, y no queda ninguna temporal de la extracción
+  git(arnes.dir, 'add', '-A'); git(arnes.dir, 'commit', '-qm', 'sin el alta');
+  const antes = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('rtq-perfil-') && !raiz.endsWith(n)).length;
+  assert.deepStrictEqual(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: git(arnes.dir, 'rev-parse', 'HEAD'), fromFork: false }, opts), { estado: 'vale', motivo: null });
+  assert.equal(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('rtq-perfil-') && !raiz.endsWith(n)).length, antes, 'la temporal se borró');
+  // lo extraído tiene que ser el pedido y quedar en la temporal: con un enlace simbólico o reglas de extracción, no se mide
+  fs.symlinkSync('/etc', path.join(arnes.dir, 'afuera'));
+  git(arnes.dir, 'add', '-A'); git(arnes.dir, 'commit', '-qm', 'con un enlace');
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: git(arnes.dir, 'rev-parse', 'HEAD'), fromFork: false }, opts).motivo, /enlaces simbólicos/);
+  git(arnes.dir, 'rm', '-q', 'afuera');
+  git(arnes.dir, 'update-index', '--add', '--cacheinfo', `160000,${arnes.punta},sub`); git(arnes.dir, 'commit', '-qm', 'con un submódulo');
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: git(arnes.dir, 'rev-parse', 'HEAD'), fromFork: false }, opts).motivo, /submódulos/);
+  git(arnes.dir, 'rm', '-q', '--cached', 'sub');
+  fs.writeFileSync(path.join(arnes.dir, 'onboarding', '.gitattributes'), 'alta.md export-ignore\n');
+  git(arnes.dir, 'add', '-A'); git(arnes.dir, 'commit', '-qm', 'con una regla');
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: git(arnes.dir, 'rev-parse', 'HEAD'), fromFork: false }, opts).motivo, /reglas de extracción/);
+  fs.writeFileSync(path.join(arnes.dir, 'onboarding', '.gitattributes'), 'alta.md export-subst\n');
+  git(arnes.dir, 'add', '-A'); git(arnes.dir, 'commit', '-qm', 'otra regla');
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: git(arnes.dir, 'rev-parse', 'HEAD'), fromFork: false }, opts).motivo, /reglas de extracción/);
+  // las del clon (no las trae el pedido) también cambian lo extraído
+  git(arnes.dir, 'rm', '-q', 'onboarding/.gitattributes'); git(arnes.dir, 'commit', '-qm', 'sin reglas');
+  const limpia = git(arnes.dir, 'rev-parse', 'HEAD');
+  assert.equal(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: limpia, fromFork: false }, opts).estado, 'vale');
+  fs.mkdirSync(path.join(arnes.dir, '.git', 'info'), { recursive: true });
+  fs.writeFileSync(path.join(arnes.dir, '.git', 'info', 'attributes'), 'scripts/** export-ignore\n');
+  assert.match(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: limpia, fromFork: false }, opts).motivo, /el clon de esta máquina trae reglas de extracción/);
+  // un pedido que borra la validación sigue siendo al arnés: se mide (o se dice que no), nunca se calla
+  fs.rmSync(path.join(arnes.dir, '.git', 'info', 'attributes'));
+  git(arnes.dir, 'checkout', '-q', '-b', 'sin-validacion');
+  git(arnes.dir, 'rm', '-q', 'scripts/setup/harness/team.js'); git(arnes.dir, 'commit', '-qm', 'sin la validación');
+  const sinValidacion = git(arnes.dir, 'rev-parse', 'HEAD');
+  git(arnes.dir, 'checkout', '-q', 'main');
+  assert.notEqual(CLI.perfilAca({ repo: 'harness' }, { sourceCommit: sinValidacion, fromFork: false }, opts), null, 'la rama del clon dice que es el arnés');
+});

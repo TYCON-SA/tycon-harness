@@ -597,6 +597,50 @@ test('T8 Advisors_y_DeepReviewGate_ConAdhoc — @story-8.174 @ac-7', () => {
   assert.equal(leerCarril(s2, 's8b').pase, undefined);
 });
 
+// Volver a pedir la lista para mirarla (la evidencia de pruebas, por ejemplo) reescribía la hora desde la que se cuentan
+// los revisores, y los que ya habían dado limpio dejaban de contar. Mirar no cambia la cuenta; la vence sólo un cambio en
+// lo revisado, como antes.
+test('Advisors_Adhoc_PedirDeNuevoNoReiniciaLaCuenta — la cuenta se vence sólo si cambió lo revisado', () => {
+  const raiz = tmp('t8c-');
+  const prod = repoConOrigen(raiz, 'producto');
+  const home = tmp('home-');
+  const f = path.join(prod, 'src/auth/x.ts');
+  const guia = path.join(prod, 'docs/guia.md');
+  escribir(prod, 'src/auth/x.ts', 'export const a = 1;\n');
+  escribir(prod, 'docs/guia.md', '# la guía\n');
+  const state = conCarril(home, 's8c', { rutas: [f, guia], bases: { [prod]: adhocBase.traerBase(prod) }, riesgoAlto: { regla: 'rutas-sensibles', archivo: f } });
+  const ctx = { home, sid: 's8c', cwd: prod, env: { TYCON_GUIDES_DIR: path.resolve(SCRIPTS, '..', '..', '..'),
+    TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_WORKTREE_SWEEP: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0' } };
+  const adv = cli(PIPELINE, ['advisors', '--adhoc'], ctx);
+  assert.equal(adv.status, 0, adv.stderr);
+  const lista = JSON.parse(adv.stdout).all;
+  const pedido = leerCarril(state, 's8c').revisoresEsperados;
+  // los revisores dan limpio enseguida de pedirlos
+  const runs = path.join(state, 'advisor-runs');
+  fs.mkdirSync(runs, { recursive: true });
+  const ts = new Date(Date.parse(pedido.desde) + 1).toISOString();
+  fs.writeFileSync(path.join(runs, 's8c.jsonl'), lista.map((r) => JSON.stringify({ ts, advisor: r })).join('\n') + '\n');
+  // volver a pedir la lista sin cambiar nada: la misma lista y la cuenta intacta
+  const otraVez = cli(PIPELINE, ['advisors', '--adhoc'], ctx);
+  assert.equal(otraVez.status, 0, otraVez.stderr);
+  assert.deepStrictEqual(JSON.parse(otraVez.stdout).all, lista);
+  assert.deepStrictEqual(leerCarril(state, 's8c').revisoresEsperados, pedido, 'mirar la lista no toca la cuenta');
+  const ok = cli(PIPELINE, ['check-count', '--adhoc'], ctx);
+  assert.equal(ok.status, 0, ok.stderr);
+  // lo contrario: un archivo de lo revisado cambia y se vuelve a pedir: la cuenta arranca de nuevo, como antes. También
+  // una guía, que la huella no cuenta (sólo código y riesgo) y el sello sí
+  fs.writeFileSync(guia, '# la guía, cambiada\n');
+  assert.equal(cli(PIPELINE, ['advisors', '--adhoc'], ctx).status, 0);
+  assert.notEqual(leerCarril(state, 's8c').revisoresEsperados.desde, pedido.desde, 'cambiar una guía del carril vence la cuenta');
+  fs.writeFileSync(f, 'export const a = 2;\n');
+  const cambiado = cli(PIPELINE, ['advisors', '--adhoc'], ctx);
+  assert.equal(cambiado.status, 0, cambiado.stderr);
+  assert.notEqual(leerCarril(state, 's8c').revisoresEsperados.desde, pedido.desde, 'un cambio vence la cuenta');
+  const falta = cli(PIPELINE, ['check-count', '--adhoc'], ctx);
+  assert.equal(falta.status, 2, falta.stdout);
+  assert.match(falta.stderr, /faltan/);
+});
+
 // ── T9 ───────────────────────────────────────────────────────────────────────────────────────────
 
 test('T9 RiesgoAlto_ConConstancias_NoFrena_YVencen — @story-8.174 @ac-8 @ac-9', () => {
