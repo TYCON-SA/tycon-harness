@@ -182,8 +182,7 @@ const FIXED_MODULES = "$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPrefer
  */
 function leerArbolWindows({ spawnSync = require('child_process').spawnSync, consulta = CONSULTA_WINDOWS, etapa = 'leyendo la lista de procesos de Windows (con PowerShell)', timeout = 15000 } = {}) {
   require('./owner-approvals.js').anotarEtapa(etapa);
-  const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
+  const env = entornoDePowerShell();
   let r;
   try {
     r = spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta],
@@ -195,6 +194,49 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync, cons
   const fuera = (Array.isArray(lista) ? lista : [lista]).filter((p) => p && Number.isInteger(p.pid) && Number.isInteger(p.ppid))
     .map((p) => ({ pid: p.pid, ppid: p.ppid, inicio: String(p.inicio || ''), comando: String(p.comando || ''), ...(p.ejecutable ? { ejecutable: String(p.ejecutable) } : {}) }));
   return fuera.length ? conPadresValidos(fuera) : null;
+}
+
+// El ambiente de PowerShell, sin `PSModulePath` (un PowerShell 7 lo deja apuntando a sus módulos) ni las variables con
+// las que .NET carga otro código en el proceso
+function entornoDePowerShell(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)));
+}
+
+// El proceso aparte que despierta PowerShell: corre el programa con sus argumentos, que recibe en un JSON, y lo espera
+// hasta el tope; al vencer, corta sólo a ese hijo. Después termina solo
+const DESPERTADOR = "const [p, a, t] = JSON.parse(process.argv[1]); require('child_process').spawnSync(p, a, { stdio: 'ignore', windowsHide: true, timeout: t });";
+const TOPE_DESPERTAR_MS = 30000;
+
+/**
+ * En Windows, la primera lectura de procesos de la máquina paga arrancar PowerShell en frío. Con la máquina cargada,
+ * tarda 13,7 s: 9,3 s arrancar PowerShell, 2,4 s cargar sus módulos y 1,9 s la consulta. El click se lee con un tope de
+ * 15 s, y una lectura que vence no deja contar el click. Con PowerShell tibio, la misma lectura tarda de 0,5 a 1,1 s.
+ * Por eso, cuando se muestra un cuadro que espera un click, quien lo muestra lanza aparte un PowerShell con los mismos
+ * módulos y la consulta de un solo proceso, y no lo espera. Mientras la persona lee el cuadro, PowerShell arranca, y el
+ * click lo encuentra tibio. Si el click llega antes, se lee como sin esto.
+ * Sólo en una sesión de Claude Code (`CLAUDECODE=1`, la marca que deja en sus ganchos y en sus comandos). Las casas de
+ * prueba y la CI de Windows la sacan del ambiente (lab-home.js, windows-pr.js): así una prueba no lanza uno por cuadro.
+ * En Codex no se lanza, y no hace falta: ahí la firma va por la terminal, sin un click que leer.
+ * Devuelve qué hizo: 'lanzado', 'sin-windows', 'sin-sesion' o 'no-se-pudo'. Si no se pudo lanzar, el click se lee en
+ * frío, como sin esto: no hay nada que avisar.
+ */
+function despertarPowerShell({ env = process.env, plataforma = process.platform, spawn = require('child_process').spawn, tope = TOPE_DESPERTAR_MS } = {}) {
+  if (plataforma !== 'win32') return 'sin-windows';
+  if (!env || env.CLAUDECODE !== '1') return 'sin-sesion';
+  const consulta = 'Get-CimInstance Win32_Process -Filter "ProcessId=$PID" | Out-Null';
+  const pedido = [`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta], tope];
+  try {
+    const hijo = spawn(process.execPath, ['-e', DESPERTADOR, JSON.stringify(pedido)], { detached: true, stdio: 'ignore', windowsHide: true, env: entornoDePowerShell(env) });
+    // un error al lanzarlo llega después, como evento: sin quien lo escuche, tiraría abajo al freno que mostró el cuadro
+    hijo.on('error', () => {});
+    hijo.unref();
+    return 'lanzado';
+  } catch (_) { return 'no-se-pudo'; }
+}
+
+/** La respuesta del freno espera un click si pregunta o niega con una firma pendiente: ahí se despierta PowerShell. */
+function despertarSiPideClick(r, opciones) {
+  return r && ['ask', 'deny'].includes(r.decision) && (r.firmas || []).length ? despertarPowerShell(opciones) : 'sin-click';
 }
 
 // Lo cercano a un proceso, por consultas chicas en lugar de la lista entera: su cadena de padres, de a uno
@@ -3861,7 +3903,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComando,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, vencidoPorOtroComando, escribirRegistro,
+module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComando,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, despertarPowerShell, despertarSiPideClick, entornoDePowerShell, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, vencidoPorOtroComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA, cuadroSinEfectos,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
@@ -3904,6 +3946,8 @@ if (require.main === module) {
       // en Windows, lo que anda en esta consola reemplaza la ventana, el cuadro y el «aprobado» del cartel (@story-8.319)
       if (r.decision === 'deny') { try { r.ofrece = ofreceTrasDecidir(r, { evento, escapes }); } catch (_) { r.ofrece = ''; } }
     } catch (e) { r = negarCon(`no pude decidir la firma (${e.message})`, escapes.filter((id) => firmaDe(id))); }
+    // un cuadro que espera un click: PowerShell arranca mientras la persona lo lee (`despertarPowerShell`)
+    despertarSiPideClick(r);
     // el aviso del período antes del corte le llega a la persona en el mensaje del gancho; al agente se lo dice el lector
     const aviso = r.aviso ? { systemMessage: `⚠️ ${r.aviso}` } : {};
     // la pregunta sale por la salida común de los ganchos: en Codex, como negativa (`decidir` ya la niega allí)
