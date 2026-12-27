@@ -94,10 +94,10 @@ function repoRootOf(file) {
   return null;
 }
 
-/** De estas rutas relativas a `root`, las que git sigue. Si git no contesta, ninguna: el aviso no inventa. */
+/** De estas rutas relativas a `root`, las que git sigue; `null` si git no contestó (no se sabe). */
 function trackedIn(root, rels) {
   const r = require('child_process').spawnSync('git', ['ls-files', '-z', '--', ...rels], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 5000 });
-  if (r.status !== 0 || typeof r.stdout !== 'string') return new Set();
+  if (r.error || r.status !== 0 || typeof r.stdout !== 'string') return null;
   return new Set(r.stdout.split('\0').filter(Boolean));
 }
 
@@ -157,6 +157,12 @@ function trackedWrites(command, { cwd = process.cwd(), platform = process.platfo
   const out = [];
   for (const [root, rels] of byRoot) {
     const tracked = trackedIn(root, [...rels]);
+    // git que no contesta no es «no lo sigue»: en un repo del arnés se dice (el gancho lo avisa una vez por sesión), y el
+    // conteo de esos días no queda en cero callado
+    if (!tracked) {
+      if (harness(root)) throw new Error(`git no contestó qué archivos sigue en ${path.basename(root)}`);
+      continue;
+    }
     if (!tracked.size || !harness(root)) continue;
     for (const rel of rels) if (tracked.has(rel)) out.push({ abs: path.join(root, rel), root, rel });
   }
@@ -193,17 +199,24 @@ function record(event, { home } = {}) {
   } catch (_) { /* anotar nunca cambia el aviso */ }
 }
 
-/** El conteo: `{ times, sessions, from, until, expired }`, desde el registro de frenos de la máquina. */
+/**
+ * El conteo: `{ times, sessions, from, until, expired, unreadable }`, desde el registro de frenos de la máquina. Sin
+ * registro es cero; un registro que no se puede leer no es cero: `unreadable` dice por qué.
+ */
 function report({ home = os.homedir(), now = Date.now() } = {}) {
   const dir = require('../setup/harness/tycon-home.js').stateDir(home);
   let lines = [];
+  let unreadable = null;
   try {
     lines = fs.readFileSync(path.join(dir, 'frenos.jsonl'), 'utf8').split('\n').filter((l) => l.includes(`"${GUARD}"`) && l.includes(`"${VERDICT}"`))
       .map((l) => { try { return JSON.parse(l); } catch (_) { return null; } })
       .filter((l) => l && l.freno === GUARD && l.regla === RULE && l.veredicto === VERDICT);
-  } catch (_) { lines = []; }
+  } catch (e) {
+    lines = [];
+    if (!e || e.code !== 'ENOENT') unreadable = (e && (e.code || e.message)) || 'error';
+  }
   const days = lines.map((l) => String(l.ts).slice(0, 10)).sort();
-  return { times: lines.length, sessions: new Set(lines.map((l) => l.sesion).filter(Boolean)).size, from: days[0] || null, until: UNTIL, expired: expired(now) };
+  return { times: lines.length, sessions: new Set(lines.map((l) => l.sesion).filter(Boolean)).size, from: days[0] || null, until: UNTIL, expired: expired(now), unreadable };
 }
 
 module.exports = { UNTIL, KEY, GUARD, RULE, VERDICT, expired, generates, trackedWrites, noticeText, decide, record, report };
@@ -215,5 +228,6 @@ if (require.main === module) {
   }
   const r = report();
   process.stdout.write(`${process.argv.includes('--json') ? JSON.stringify(r)
+    : r.unreadable ? `aviso de escritura por consola: no pude leer el registro de frenos (${r.unreadable}); avisa hasta el ${r.until}`
     : `aviso de escritura por consola: habría avisado ${r.times} ${r.times === 1 ? 'vez' : 'veces'} en ${r.sessions} ${r.sessions === 1 ? 'sesión' : 'sesiones'}${r.from ? ` desde el ${r.from}` : ''}; ${r.expired ? 'venció' : 'avisa hasta'} el ${r.until}`}\n`);
 }

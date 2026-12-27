@@ -153,6 +153,21 @@ test('T9 UnfollowedCdOrCopiedOutput_Silent — tras un cd que no se sigue, o cop
   assert.match(inText.context, /escribiste por consola notes\.md/, 'un cd dentro del texto de un heredoc no corre');
 });
 
+test('T10 GitDoesNotAnswer_SaysSoInTheHarness — git que no contesta no es «no lo sigue»: en el arnés se dice; en un producto, nada', (t) => {
+  const l = lab(t);
+  // un `.git` que apunta a una carpeta que no existe: git no puede contestar en esa copia
+  const broken = path.join(l.base, 'broken');
+  fs.mkdirSync(path.join(broken, 'guides'), { recursive: true });
+  fs.writeFileSync(path.join(broken, '.git'), `gitdir: ${path.join(l.base, 'missing-gitdir')}\n`);
+  const command = `printf 'x' ${GT} guides/tracked.md`;
+  const opts = { cwd: broken, tempDirs: [l.temp] };
+  assert.throws(() => CW.trackedWrites(command, Object.assign({ isHarnessRepo: () => true }, opts)), /git no contestó/);
+  assert.deepStrictEqual(CW.trackedWrites(command, Object.assign({ isHarnessRepo: () => false }, opts)), []);
+  const unreadable = path.join(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(l.home), 'frenos.jsonl');
+  fs.mkdirSync(unreadable, { recursive: true });
+  assert.ok(CW.report({ home: l.home }).unreadable, 'un registro que no se lee no es cero');
+});
+
 test('T5 ProductRepo_Silent — en un repo de producto no avisa ni cuenta', (t) => {
   const l = lab(t, { origin: PRODUCT_ORIGIN });
   const r = afterCommand(l, `printf 'x' ${GT} guides/tracked.md`);
