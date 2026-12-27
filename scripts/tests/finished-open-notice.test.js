@@ -80,7 +80,7 @@ test('T19b Arranque_EjecucionPerdida_ConLost @story-8.195 @ac-19 — la ejecuci�
   });
   assert.equal(r.status, 0, r.stderr);
   // las dos formas, con la ruta estable bajo la carpeta personal (8.318, AC 9)
-  assert.match(r.stdout, new RegExp(`story 9\\.7 .*su ejecución está perdida; la salida la firma una persona: node "[^"]*/\\.claude/agent-skills/skills/tycon-pipeline/scripts/marker\\.js" clear-session ${sid} --lost \\(en la ventana\\) · .*clear-session ${sid} --lost --terminal --for-session ${sid} \\(en la terminal\\)`));
+  assert.match(r.stdout, new RegExp(`story 9\\.7 .*su ejecución está perdida; la salida la firma una persona: node "[^"]*/\\.claude/agent-skills/skills/tycon-pipeline/scripts/marker\\.js" clear-session ${sid} --lost \\(en la ventana de permiso; en Codex, en su terminal: .*clear-session ${sid} --lost --terminal --for-session ${sid}\\)`));
 });
 
 test('T20 Avisos_NadaAbierto_Callan @story-8.195 @ac-20 — sin nada terminado, sin salida; con uno terminado, la línea', () => {

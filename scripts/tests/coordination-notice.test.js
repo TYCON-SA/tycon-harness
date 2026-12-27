@@ -875,7 +875,16 @@ function greenRequest(t, medida, extra = {}) {
   if (medida) fs.writeFileSync(path.join(t.state, 'control-approvals.json'), JSON.stringify({ 'acme/harness#882': { punta: 'c882', archivos: ['scripts/ci/x.sh'], exige: false, ...medida } }));
 }
 
-test('Q3 Notice_GreenRequestNobodyQueued_SaysHowToQueue: un pedido verde sin auto-merge y con su constancia medida, de la foto, con el comando; sin salir a la red', () => {
+// El aviso de los pedidos verdes se lee en este proceso y se apaga con TYCON_STUCK_PR_NOTICE=0, como lo traen las casas
+// de prueba de la coordinadora: la prueba lo prende en su entorno y lo deja como estaba al terminar (T-2318).
+function stuckNoticeOn(ctx) {
+  const before = process.env.TYCON_STUCK_PR_NOTICE;
+  process.env.TYCON_STUCK_PR_NOTICE = '1';
+  ctx.after(() => { if (before === undefined) delete process.env.TYCON_STUCK_PR_NOTICE; else process.env.TYCON_STUCK_PR_NOTICE = before; });
+}
+
+test('Q3 Notice_GreenRequestNobodyQueued_SaysHowToQueue: un pedido verde sin auto-merge y con su constancia medida, de la foto, con el comando; sin salir a la red', (ctx) => {
+  stuckNoticeOn(ctx);
   const t = toy();
   greenRequest(t, { estado: 'firmada' });
   const n = C.capNotice(t.opts);
@@ -886,7 +895,8 @@ test('Q3 Notice_GreenRequestNobodyQueued_SaysHowToQueue: un pedido verde sin aut
 });
 
 // 🔴 mutación: sin la pregunta por la constancia, el aviso vuelve a dar el comando para un pedido que no tiene la firma.
-test('Q3b Notice_GreenRequestWithoutApproval_SaysWhyNotToQueue @T-1685: sin la constancia del dueño, o sin medirla, no da el comando y dice por qué', () => {
+test('Q3b Notice_GreenRequestWithoutApproval_SaysWhyNotToQueue @T-1685: sin la constancia del dueño, o sin medirla, no da el comando y dice por qué', (ctx) => {
+  stuckNoticeOn(ctx);
   // en todo lo demás está listo: lo único que le falta es la constancia
   const ready = { mergeStatus: 'CLEAN', ciState: 'SUCCESS', reviewDecision: null, nodeId: 'PR_kw882' };
   const notice = (medida) => {

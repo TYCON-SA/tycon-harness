@@ -209,7 +209,7 @@ function textoDeUso() {
     '  node pipeline.js reviewer-agents [--json]   (por revisor de la corrida: vuelta, agente y si su reporte se leyó)\n' +
     '  node pipeline.js check-count    [--ran a,b,c]\n' +
     '       (valida contra el expected persistido del último step5-start; FALLA CERRADO\n' +
-    '       si hay step5-start sin spawns registrados — confiar en la lista lo decide la persona, en la ventana de permiso o en su terminal)\n' +
+    '       si hay step5-start sin spawns registrados — confiar en la lista lo decide la persona, en la ventana de permiso o con un click)\n' +
     '  node pipeline.js smart-reloop   --iter N --repo <r> --story <s> --files ... [--force-full-reloop]\n' +
     '                                  [--allow-missing-files]\n' +
     '       (SPEED-1 — delta = unión(nombres nuevos ∪ fileEvents ∪ mtime post-snapshot);\n' +

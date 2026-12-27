@@ -6009,8 +6009,21 @@ function jobVerbs(opts, id, what) {
       const r = spawnSync(launcher.bin, launchArgv(launcher, [verb, id]), { encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv() });
       return r.error || r.status !== 0 ? why(r) : null;
     },
+    // null si el proceso de la sesión terminó dentro de la espera; si no, la frase que lo dice con el Claude Code que se
+    // usó y su versión: uno viejo no conoce `claude stop`, lo toma como un mensaje y sale 0 (T-2326). No mata nada
+    stillRunning: (pid) => {
+      const [alive, waitMs, t0] = [opts.pidAlive || pidAlive, opts.stopWaitMs == null ? STOP_WAIT_MS : opts.stopWaitMs, performance.now()];
+      while (alive(pid) && performance.now() - t0 < waitMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+      if (!alive(pid)) return null;
+      // el Claude Code que se lanzó: el elegido, el guion que corre node (el de npm en Windows), o el primero del PATH
+      const where = launcher.where || (launcher.prefix || [])[0] || (path.isAbsolute(launcher.bin) ? launcher.bin : String(process.env.PATH || '').split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.join(d, launcher.bin)).find((f) => fs.existsSync(f)) || launcher.bin);
+      const v = launcherStarts(launcher);
+      return `su proceso ${pid} sigue vivo a los ${waitMs >= 1000 ? `${Math.round(waitMs / 1000)} s` : `${waitMs} ms`} de pedirle que pare a ${where} (${v.ok ? `versión ${v.version}` : `no supe su versión: ${v.why}`}), que salió sin error`;
+    },
   };
 }
+// cuánto miran `stop` y `close` que termine el proceso de la sesión después de `claude stop`
+const STOP_WAIT_MS = 10000;
 // el id va como argumento del lanzador: uno que empieza con guion se leería como una opción
 const JOB_ID_RE = /^\w[\w-]*$/;
 // el id de fondo entero, como lo guarda Claude Code en su carpeta de trabajos
@@ -6106,6 +6119,8 @@ function closeFound(opts, found, name, no) {
   if (s.alive) {
     const stopFailed = job.run('stop');
     if (stopFailed) return no(`«${name}» quedó limpia, pero no la pude parar (${stopFailed}): no la cerré.${job.note}`);
+    const vivo = job.stillRunning(s.pid);
+    if (vivo) return no(`«${name}» quedó limpia, pero no paró: ${vivo}. No la cerré ni borré nada.${job.note}`);
   }
   const rmFailed = job.run('rm');
   if (rmFailed) return no(`«${name}» quedó parada, pero no la pude borrar (${rmFailed}).${job.note}`);
@@ -6162,7 +6177,8 @@ function freeRows({ home = require('os').homedir(), name, board = null } = {}) {
 /**
  * Para una sesión de fondo por su nombre, con el id de fondo que anotó la sesión: `claude stop` no la encuentra ni por
  * el nombre ni por el ref que muestra ListAgents. No mira si quedó limpia, porque parar no borra nada (borrar es de
- * `close`), y se retoma con `relaunch`. Quién puede y cuál es la sesión, como en `close`. `{ ok, message }`.
+ * `close`), y se retoma con `relaunch`. Quién puede y cuál es la sesión, como en `close`. Después de la orden mira que
+ * su proceso haya terminado, como `close` antes de borrarla: la orden puede salir bien sin parar nada (T-2326). `{ ok, message }`.
  */
 /**
  * Saca a `name` de las recién abiertas (`opened.json`): una sesión cerrada o parada ya no ocupa su lugar en el tope.
@@ -6200,6 +6216,8 @@ function stop(opts = {}) {
   if (job.error) return no(job.error);
   const failed = job.run('stop');
   if (failed) return no(`«${name}»: no la pude parar (${failed}), no paré nada.${job.note}`);
+  const vivo = job.stillRunning(s.pid);
+  if (vivo) return no(`«${name}» no paró: ${vivo}. No la doy por parada.${job.note}`);
   // parada, Claude Code no deja su archivo de sesión: si sigue entre las recién abiertas, el tope la cuenta hasta que vence
   const home = opts.home || require('os').homedir();
   const sacada = sacarDeLasAbiertas(home, [name, s.name, fullSessionName(home, found.sid, opts)], opts.now == null ? Date.now() : Number(opts.now));

@@ -31,6 +31,10 @@
       "reason": "la misma bandera vieja del marcador, para dar por hecho el aviso de trabajo del arranque en una sesión en curso"
     },
     {
+      "path": "skills/tycon-pipeline/scripts/lib/run-facts.js",
+      "reason": "la bandera vieja del marcador con que un marcador de antes daba por hecho el aviso de trabajo del arranque: isDone, que se mudó de steps.js, la lee para una sesión en curso"
+    },
+    {
       "path": "mods/harness-mods/hooks/steps.mjs",
       "reason": "copia de la bandera vieja del marcador que usa el panel de pasos"
     },

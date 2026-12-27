@@ -492,7 +492,8 @@ test('AdversarialSkip_SetSizeLivianaConCodigo_PideFirma (T7)', async (t) => {
     const r = spawnSync(process.execPath, [MARKER, 'set-size', 'liviana', '--reason', 'apuro'], { encoding: 'utf8', env: entornoLimpio(home) });
     assert.strictEqual(r.status, 1, r.stderr);
     assert.match(r.stderr, /sign-adversarial-skip/);
-    assert.match(r.stderr, /--terminal/);
+    // la terminal, sólo dicha para Codex (decisión 285)
+    assert.doesNotMatch(r.stderr, /o en su terminal/);
     assert.strictEqual(JSON.parse(fs.readFileSync(mk, 'utf8')).size, undefined, 'el tamaño no cambió');
   });
   await t.test('set-size liviana sin código declarado: como hoy', (tt) => {

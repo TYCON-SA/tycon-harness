@@ -291,7 +291,8 @@ test('T12 Cartel_DiceCuandoNoHayVentana @story-8.318 @ac-11 — no dice «no el 
   const t = require(OR).cartel({ sesion: 's-t12', story: '9.9', falta: 'copia' }, { home: '/casa' });
   assert.doesNotMatch(t, /no el agente/);
   assert.match(t, /el agente la lanza por la consola Bash y la persona la aprueba en el cuadro/);
-  assert.match(t, /consola PowerShell de la herramienta o en Codex no hay cuadro/);
+  // la terminal, sólo en Codex o como último recurso en Windows (decisión 285)
+  assert.match(t, /Sólo en Codex, que no tiene cuadro, o si en Windows la consola Bash de la herramienta no anda \(como último recurso\)/);
 });
 
 test('T13 Cartel_ComandoImpreso_CorreEnPowerShell51PwshYCmd @story-8.318 @ac-12 @story-8.319 @ac-9 — cada comando impreso, con get, llega a marker.js en las tres consolas', { skip: !WIN && 'sólo en Windows: la corre el trabajo windows de la CI del pedido' }, () => {

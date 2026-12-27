@@ -9,7 +9,8 @@
  * mergear, y pasarlo a listo sí pide el paso. Lo llama
  * `on-pre-commit.js` en cada comando de consola; en una pestaña que no pide permisos (la ventana se aprobaría sola) guarda
  * sin preguntar y lo dice en pantalla, y los frenos frenan igual. No hay firma ni constancia del ok: la constancia es el
- * pedido, y lo delicado (frenos, firmas, controles, producción) lo cubre la firma de control del pedido, que no cambia.
+ * pedido, que lleva la firma del dueño sólo si cambia un archivo que el inventario marca con «sign_on_change»
+ * (scripts/ci/controls-from-base.json) o si afloja un control.
  *
  *   · comandosQueGuardan  los `git commit`, `git push` y los pedidos que se crean o se mergean (los comandos con `pr`
  *                         que declaran los conectores de plataforma en `rawCommands`) de verdad del comando, con su repo;
@@ -1853,7 +1854,7 @@ function frenoDelPrivado(cs) {
  * camino corto firmado después de la corrida y en su repo (`quienManda`), y la corrida sin nada que sólo el dueño puede
  * dejar atrás (la tanda ágil, `sinNadaDelDueno`), decide el carril. Un marcador que existe
  * y no se lee deja pasar el commit con un aviso y frena lo que sale hacia el equipo. Sin corrida, decide el camino
- * rápido abierto (`decidirCarril`); sin ninguno de los dos, nada pregunta. Lo delicado lo cubre la firma de control.
+ * rápido abierto (`decidirCarril`); sin ninguno de los dos, nada pregunta.
  * Si el perfil del equipo pide que la coordinadora firme cada commit (`approvals.local_commit: coordinator`), el commit
  * de la corrida no guarda sin su ok de guardar vigente; si el perfil no dice con certeza quién lo firma, pregunta.
  * `arnes`: otra raíz del árbol, para las pruebas. `soloCorrida`: juzga sólo por la corrida (la mitad de la corrida de

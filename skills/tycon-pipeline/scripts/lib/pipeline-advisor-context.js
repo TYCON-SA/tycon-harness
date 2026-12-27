@@ -642,7 +642,7 @@ function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, storyPath = null, 
   if (falta) {
     pasos.push(`la nota de repensar de la vuelta ${iter}: ${rt.noteCommand(iter)}`);
   }
-  pasos.push(`${pedido} --extra-round, y una persona lo aprueba en la ventana de permiso (o lo corre en su terminal con --terminal)`);
+  pasos.push(`${pedido} --extra-round, y una persona lo aprueba en la ventana de permiso o con un click en el cuadro que da el freno`);
   return pasos.map((p, i) => `${i + 1}) ${p}`);
 }
 
@@ -760,13 +760,13 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     return null;
   }
   if (args.extraRound && args.delegated) {
-    return `🛑 No se autorizó la vuelta extra ${iter}: --delegated ya no la autoriza. Va el mismo comando sin --delegated: lo aprueba una persona en la ventana de permiso, o en su terminal con --terminal.\n`;
+    return `🛑 No se autorizó la vuelta extra ${iter}: --delegated ya no la autoriza. Va el mismo comando sin --delegated: lo aprueba una persona en la ventana de permiso o con un click en el cuadro que da el freno.\n`;
   }
   if (args.extraRound) {
-    // la aprueba la persona en la ventana de permiso (o con --terminal), después del aviso del tope de ESTA vuelta
+    // la aprueba la persona en la ventana de permiso o en el cuadro, después del aviso del tope de ESTA vuelta
     const aviso = rr.avisoDelTope({ stateDir, story: storyId, iter, ...corrida });
     if (!aviso || !aviso.ts) return `🛑 No se autorizó la vuelta extra ${iter}: todavía no se avisó el tope de esta vuelta. Pedí el set sin --extra-round, el arnés dice qué quedó abierto, y recién ahí vale la aprobación.\n`;
-    if (args.quote) return `🛑 No se autorizó la vuelta extra ${iter}: la cita ya no la autoriza. La aprueba una persona en la ventana de permiso (este comando sin --quote) o en su terminal (--terminal).\n`;
+    if (args.quote) return `🛑 No se autorizó la vuelta extra ${iter}: la cita ya no la autoriza. La aprueba una persona con este comando sin --quote, en la ventana de permiso o con un click en el cuadro que da el freno.\n`;
     // desde la tercera vuelta, la nota de repensar se pide antes de gastar la firma: sin ella el set no se sirve igual
     const rt = require('./rethink.js');
     const antes = () => {
@@ -811,14 +811,10 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     for (const l of rr.resumen(bloquean)) renglones.push(`     · ${l}`);
     renglones.push('   (a) Una vuelta más para arreglarlo, en este orden (no es trámite; la coordinadora la firma sólo si la persona que firma no está):');
     for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`       ${p}`);
-    // la forma de la terminal de la persona trae la sesión de la corrida (2.8 del reporte de fricción): sin ella, en su
-    // terminal sale «no hay marker activo». La sesión: la que dio el gancho, la pedida con --for-session o la propia
-    const { enLaTerminal, SIN_SESION_TERMINAL } = require('./home-command.js');
-    // marker.js en forma de firma, del ayudante de siempre (lib/open-runs.js): la ventana de permiso no aprueba `$HOME`
+    // marker.js en forma de firma, del ayudante de siempre (lib/open-runs.js): la ventana de permiso no aprueba `$HOME`.
+    // Sin la forma de la terminal (decisión 285): una vez ofrecida, la persona la sigue usando aunque el click ande
     const eximir = `${require('./open-runs.js').markerEstable(os.homedir())} waive-critical --rule <regla> --file <archivo> --reason "<por qué>"`;
-    const terminal = enLaTerminal(eximir, sesion || (estadoPipeline.paraOtra && estadoPipeline.paraOtra.pedida) || PROPIA);
-    renglones.push(`   (b) Eximirlo: ${eximir} (la persona lo aprueba en la ventana de permiso)`);
-    renglones.push(terminal ? `       o en su terminal: ${terminal}` : `       (en su terminal: ${SIN_SESION_TERMINAL}; va con --terminal --for-session <sesión de la corrida>)`);
+    renglones.push(`   (b) Eximirlo: ${eximir} (la persona lo aprueba en la ventana de permiso o con un click en el cuadro que da el freno)`);
   }
   if (deuda.length) {
     renglones.push(`   ${bloquean.length ? 'El resto' : 'Lo abierto'} queda como deuda visible (${deuda.length})${conCambios ? '' : ' y el recorrido sigue sin otra vuelta'}:`);

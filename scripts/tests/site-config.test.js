@@ -4140,7 +4140,7 @@ test('8.88 T51 · Site_Approvals_DelegatedSigningSelector_DefaultOff @story-8.88
   assert.ok(sel, 'hay un selector de firma delegada');
   assert.deepStrictEqual(p.todo(sel).filter((n) => n.tag === 'option').map((n) => n.attrs.value), ['', 'delegada', 'dueno']);
   assert.strictEqual(sel.attrs.value || '', '', 'de fábrica, apagada');
-  assert.match(p.textoDe('aprobaciones'), /Aflojar un control siempre lo aprueba una persona, con un click o en su terminal, y la emergencia sólo en su terminal: no se delega\./);
+  assert.match(p.textoDe('aprobaciones'), /Aflojar un control siempre lo aprueba una persona, con un click \(en Codex, en su terminal\), y la emergencia sólo en su terminal: no se delega\./);
   const rev = ORG.revisar({ seccion: 'aprobaciones', texto: ORG.formatJson(PERFIL_TYCON), borrador: { approvals: { relay_session: 'coordinadora', delegated_signing: 'refresh-after-main' } }, lectores: { 'harness-config': TC } });
   assert.strictEqual(rev.ok, true, JSON.stringify(rev.problems));
   const prendida = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: { relay_session: 'coordinadora', delegated_signing: 'refresh-after-main' } })]);
@@ -4400,7 +4400,7 @@ test('8.88 T53 · Site_Texts_EsAndEn @story-8.88 @ac-30', () => {
     assert.ok(es && en && es !== k && en !== k, `${k} existe en las dos lenguas`);
     assert.notStrictEqual(es, en, `${k} está traducida`);
   }
-  assert.match(textos.t('en', 'pantalla.firmaDelegadaAviso'), /approved by a person, with a click or at their terminal/);
+  assert.match(textos.t('en', 'pantalla.firmaDelegadaAviso'), /approved by a person, with a click \(in Codex, at their terminal\)/);
 });
 
 test('8.88 T54 · Guide_OrganizationSite_DescribesBothOptions @story-8.88 @ac-30', () => {
@@ -7447,8 +7447,8 @@ test('8.176-Textos_ConUnClickOEnSuTerminal @story-8.176 @ac-7', () => {
   const guias = { es: fs.readFileSync(path.join(ROOT, 'guides', 'organization-site.md'), 'utf8'),
     en: fs.readFileSync(path.join(ROOT, 'guides', 'organization-site.en.md'), 'utf8') };
   const espera = {
-    es: { click: /con un click o en su terminal/, sola: /emergencia[^.]*sólo en su terminal/, noDelega: /no se delega/ },
-    en: { click: /with a click or at their terminal/, sola: /emergency[^.]*only at their terminal/, noDelega: /not delegated/ },
+    es: { click: /con un click \(en Codex, en su terminal\)/, sola: /emergencia[^.]*sólo en su terminal/, noDelega: /no se delega/ },
+    en: { click: /with a click \(in Codex, at their terminal\)/, sola: /emergency[^.]*only at their terminal/, noDelega: /not delegated/ },
   };
   for (const lengua of ['es', 'en']) {
     for (const clave of ['pantalla.firmaDelegadaAviso', 'pantalla.firmasNivel3Frase']) {

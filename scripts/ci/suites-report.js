@@ -64,8 +64,7 @@
  *   node scripts/ci/suites-report.js --check-quarantine <nightly-known-red.json>   (la prueba del archivo: sale 1 si una
  *     entrada no trae suite, dueño, desde cuándo o vencimiento)
  *   Una opción que no es de éstas sale 2 («opción desconocida»): no se toma por ausente.
- * Red: scripts/tests/suites-report.test.sh ·
- *   scripts/tests/ci-unknown-options.test.js
+ * Red: scripts/tests/suites-report.test.sh · scripts/tests/ci-unknown-options.test.js
  */
 'use strict';
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto

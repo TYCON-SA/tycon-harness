@@ -8,9 +8,9 @@
  *
  * Las tres fases, por una fecha. `MODE_GATE_FROM` en null: apagado, el portón no lee la carpeta y da lo mismo que antes.
  * Con una fecha: antes de ese día avisa lo que falta y no perdona nada; desde ese día frena lo que falta y deja de pedir
- * lo que el modo no tiene. La fecha la pone un commit con su constancia de cambio de control; ninguna variable ni
- * opción de la línea de comandos la cambia. Las pruebas la fijan dentro del proceso con `module.exports.MODE_GATE_FROM`,
- * o pasan la fase a `revisar({ modeGate })`.
+ * lo que el modo no tiene. La fecha la pone un commit, que pide la firma del dueño sólo si los controles de la base dan
+ * rojo con el pedido; ninguna variable ni opción de la línea de comandos la cambia. Las pruebas la fijan dentro del
+ * proceso con `module.exports.MODE_GATE_FROM`, o pasan la fase a `revisar({ modeGate })`.
  *
  * Qué vale en la CI («ejecución registrada»). La CI no ve el registro de aprobaciones de la máquina: se fija que el
  * archivo tenga las claves del registro, que la copia del modo sea un modo válido y la de su huella, y que el cuadro

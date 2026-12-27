@@ -19,7 +19,8 @@
  * Sin ninguna de las tres piezas de la sesión, no hay ejecución y nada cambia.
  *
  * La salida es del dueño: `marker.js clear-session <sesión> --lost` o `marker.js restore <sesión>`, la firma `lost-run`
- * en la ventana de permiso o en su terminal. El cartel da las dos formas con la ruta estable (`formasDeSalida`), y
+ * en la ventana de permiso o con un click en el cuadro; la terminal, sólo donde no hay cuadro (Codex, o como último
+ * recurso la consola PowerShell de Windows). El cartel da las dos formas con la ruta estable (`formasDeSalida`), y
  * `abiertasDentro` dice qué ejecución abierta se perdería al borrar o mover una carpeta (@story-8.318). Desde la sesión designada, para otra sesión (`--for-session <sesión>`),
  * corre sin ventana si el perfil la delega: lo decide la ventana con `approvals.delegated_signing`. Si nadie la toca en 7
  * días, se cierra sola con una nota en su carpeta (marker-shared.js `cerrarPerdidasViejas`, T-950).
@@ -372,7 +373,8 @@ function formasDeSalida(r, { home } = {}) {
   } else {
     renglones.push('Tu carpeta personal tiene un carácter que no se puede citar: el comando sale con $HOME, que no es una firma de la ventana, y va en la terminal.');
   }
-  renglones.push('En la terminal de la persona: con la consola PowerShell de la herramienta o en Codex no hay cuadro, y va ésta.');
+  // la terminal, sólo donde no hay cuadro: Codex, y como último recurso la consola PowerShell de Windows (decisión 285)
+  renglones.push('Sólo en Codex, que no tiene cuadro, o si en Windows la consola Bash de la herramienta no anda (como último recurso), la persona la corre en su terminal:');
   for (const x of salidas) renglones.push(x.terminal ? `  ${x.terminal}   (${x.que})` : `  ${SIN_SESION_TERMINAL}`);
   return { salidas, renglones };
 }
@@ -389,7 +391,7 @@ function cartelBorraAbierta(abiertas, sid, via) {
     lineas.push(`  · story ${a.story || '?'} (sesión ${a.sesion}), su carpeta ${a.runDir}, dentro de ${a.en}.`);
     lineas.push(propia
       ? `    Cerrala antes, después del último push y del último pedido: ${f.ventana}`
-      : `    Es de otra sesión: se cierra desde esa sesión, con ${f.ventana}. Si esa sesión ya no está, la cierra una persona en su terminal: ${f.terminal}`);
+      : `    Es de otra sesión: se cierra desde esa sesión, con ${f.ventana}. Si esa sesión ya no está, corré ese mismo comando desde acá y la persona lo aprueba con un click en el cuadro que da el freno.`);
   }
   lineas.push('Con la ejecución cerrada, el mismo comando pasa.');
   return lineas.join('\n');

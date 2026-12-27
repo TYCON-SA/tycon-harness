@@ -441,7 +441,9 @@ test('Cap_ExtraRound_TheWholeProcedure (2.3): al tope con algo de seguridad, la 
   assert.ok(nota >= 0, `trae la nota de repensar armada: ${r.stderr}`);
   assert.ok(extra >= 0, `trae el pedido con --extra-round armado: ${r.stderr}`);
   assert.ok(nota < extra, 'la nota va antes de la aprobación');
-  assert.match(r.stderr, /--terminal/);
+  // la aprobación va en la ventana o con un click en el cuadro, sin la terminal (decisión 285)
+  assert.match(r.stderr, /una persona lo aprueba en la ventana de permiso o con un click en el cuadro que da el freno/);
+  assert.doesNotMatch(r.stderr, /--terminal/);
   // con la nota escrita, ese paso ya no se pide
   const n = lab.cmd(MARKER, ['rethink', '--iter', '3', '--repeated', 'El mismo hallazgo de seguridad en las dos vueltas sobre el mismo archivo',
     '--change', 'Cambia el enfoque: la validación pasa a la entrada del endpoint, antes de tocar la base', '--repo', lab.repo, '--story', lab.story]);
@@ -464,13 +466,14 @@ test('Cap_ExtraRound_PedidoLiteralYConSubcomando (2.3): el pedido de la vuelta e
   assert.doesNotMatch(desdeElGancho, /\$HOME/);
 });
 
-test('Cap_Eximirlo_ConLaSesion (2.8): la exención del tope trae la forma de la terminal con la sesión de la corrida', () => {
-  // 🔴 mutación: «marker.js waive-critical …» sin la ruta ni la sesión (en la terminal de la persona da «no hay marker activo»)
+test('Cap_Eximirlo_ConLaSesion (2.8): la exención del tope da el comando con la ruta estable, para la ventana o el cuadro, sin la terminal', () => {
+  // 🔴 mutación: volver a sumar la forma de la terminal (decisión 285: una vez ofrecida, se sigue usando aunque el click ande)
   const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'open')] });
   const r = lab.reloop(3);
   assert.equal(r.status, 3);
   assert.match(r.stderr, /\(b\) Eximirlo: [^\n]*marker\.js"? waive-critical --rule <regla> --file <archivo> --reason "<por qué>"/);
-  assert.match(r.stderr, /marker\.js"? waive-critical --rule <regla> --file <archivo> --reason "<por qué>" --terminal --for-session \S+/);
+  assert.match(r.stderr, /\(b\) Eximirlo: [^\n]*\(la persona lo aprueba en la ventana de permiso o con un click en el cuadro que da el freno\)/);
+  assert.doesNotMatch(r.stderr, /waive-critical [^\n]*--terminal/);
 });
 
 test('Cap_OtherOpen_DebtCommandFirst (5.4): la deuda se anota con el comando primero, y el archivo no se edita a mano', () => {
