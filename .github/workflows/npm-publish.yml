@@ -12,8 +12,8 @@
 # del dueño). Con ella, CUALQUIER error es rojo, también la identidad que npm no acepta (E401/E403/OIDC). El
 # paquete que todavía no existe en npm (E404) se publica: es la primera publicación, también en etapas.
 #
-# Su forma exacta la lleva scripts/ci/check-public-workflow.js (`--publisher`): cambiar este archivo es cambiar
-# `PUBLISHER_SHAPE` en el mismo commit. Las pruebas: scripts/tests/npm-publish-workflow.test.js.
+# Lo controla scripts/ci/check-public-workflow.js (`--publisher`): cuándo corre, los permisos, qué npm instala y el paso que
+# publica, que va copiado allá (cambiarlo es cambiar los dos en el mismo commit). Las pruebas: scripts/tests/npm-publish-workflow.test.js.
 name: npm-publish
 on:
   push:

@@ -234,8 +234,9 @@ git -C <repo> fetch origin '<target>'
 node "${TYCON_GUIDES_DIR:-$HOME/.claude/tycon-harness}/scripts/tools/merge-pr.js" check-version --repo <repo> --base 'origin/<target>^1' --head 'origin/<target>'
 ```
 
-- Sale 0 → la versión subió, el repo no numera versiones, o el número lo pone el merge: en ese caso la etiqueta
-  `v<número>` aparece sola en un minuto (`git ls-remote --tags origin 'v*'`).
+- Sale 0 → la versión subió, el repo no numera versiones, o el número lo pone una etiqueta: en ese caso
+  `v<número>` aparece sola, y no enseguida: en el repo del arnés sale una por día, cuando la noche de Windows corre entera
+  y en verde (`git ls-remote --tags origin 'v*'`).
 - **Sale 1 → el número quedó igual al de antes**: entre el verde y el merge entró otro pedido con el mismo número. Las
   máquinas instaladas no van a ver este cambio hasta el próximo merge que suba el número. **Avisarlo**, no taparlo.
 
