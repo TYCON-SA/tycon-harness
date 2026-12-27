@@ -118,11 +118,11 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-modes.js — los modos de trabajo
 
-**Qué es:** Los modos de trabajo como dato: qué pasos de la ejecución se hacen y qué controles corren en cada uno. Sin la sección `work_modes` en `team-repos.json` valen los cuatro de fábrica; uno de la organización con el mismo id reemplaza al de fábrica, y uno roto cae solo. `work-modes.js check` los lista con sus fallas.
+**Qué es:** Los modos de trabajo como dato: qué pasos se hacen y qué controles corren en cada uno. Sin `work_modes` en `team-repos.json` valen los cuatro de fábrica; uno de la organización con el mismo id reemplaza al de fábrica, y uno roto cae solo. A un modo guardado, lo que le falta entra con el valor de fábrica (en uno propio, con el que cuida), y lo que no se conoce se ignora: `check` lo lista.
 
-**Por qué existe:** Para que todo el arnés lea de un solo lugar los pasos y los controles de cada modo, y la organización nunca quede sin modos ni sin predeterminado.
+**Por qué existe:** Para leer de un solo lugar los pasos y los controles de cada modo, y que nunca falten los modos.
 
-**Quién la usa:** El registro del modo que elige el dev (`work-mode-choice.js`), apagado; la ejecución (`run-mode.js`), sólo con un registro aceptado; y «Corrió con», que anota los modos activos.
+**Quién la usa:** `work-mode-choice.js`, apagado; la ejecución (`run-mode.js`), sólo con un registro aceptado; y «Corrió con», que anota los modos activos.
 
 **Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
 

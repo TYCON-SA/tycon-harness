@@ -118,7 +118,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 ## scripts/lib/work-modes.js — the work modes
 
-**What it is:** The work modes as data: which steps of the run are done and which controls run inside each step. Without the `work_modes` section of `team-repos.json` the four factory modes apply (New feature, Improvement, Small change and Urgent); an organization mode with the same id replaces the factory one. A broken mode drops out alone. `work-modes.js check` prints the modes and the problems.
+**What it is:** The work modes as data: which steps of the run are done and which controls run inside each step. Without the `work_modes` section of `team-repos.json` the four factory modes apply (New feature, Improvement, Small change and Urgent); an organization mode with the same id replaces the factory one. A broken mode drops out alone. Whatever a saved mode lacks takes the value of the factory mode with the same id (in a mode of your own, the careful value); what this version does not know is ignored. `work-modes.js check` prints the modes, both lists and the problems.
 
 **Why it exists:** So that the whole harness reads from a single place which steps and controls each mode has, and the organization is never left without modes or without a default.
 

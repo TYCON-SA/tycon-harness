@@ -233,16 +233,39 @@ function aprobacionEnLaMaquina(casa, id) {
 
 // --- subir y bajar ---------------------------------------------------------------------------------------------------
 
-/** ¿`nuevo` tiene prendido cada paso y cada casilla que tenía `vigente`? Lo que ni sube ni baja cuenta como bajar. */
-function sube(vigente, nuevo) {
-  const vs = (vigente && vigente.steps) || {};
-  const ns = (nuevo && nuevo.steps) || {};
-  for (const [id, s] of Object.entries(vs)) {
-    const n = ns[id] || {};
-    if (s.on === true && n.on !== true) return false;
-    for (const [c, v] of Object.entries(s.checks || {})) if (v === true && !(n.checks && n.checks[c] === true)) return false;
+/**
+ * El registro con la copia del modo completa, para leer sus pasos y sus casillas: la pudo escribir otra versión del arnés
+ * (work-modes.js `completeMode`). La huella sigue siendo la de la copia escrita, así que se mira antes. Con `log`, anota
+ * qué se completó y qué no se conoce. Un paso desconocido no queda en la copia: sus acciones correrían. El mismo
+ * registro si no hay nada que cambiar.
+ */
+function withFullCopy(reg, { log } = {}) {
+  const { MODE_STEPS, completeMode } = require('./work-modes.js');
+  const { mode, completed, ignored } = completeMode(reg.copia);
+  // una constancia armada a mano puede traer cualquier cosa en `steps`: la rechaza quien la lee
+  const pasos = mode && typeof mode.steps === 'object' ? mode.steps : null;
+  const deMas = Object.keys(pasos || {}).filter((id) => !MODE_STEPS.some((s) => s.id === id));
+  for (const id of deMas) delete mode.steps[id];
+  // `source` lo agrega readModes a cada modo: no es de otra versión
+  const rutas = { completed: completed.map((c) => c.ruta), ignored: ignored.map((c) => c.ruta).filter((r) => r !== 'source') };
+  for (const [que, lista] of Object.entries(rutas)) {
+    if (log && lista.length) log({ name: `mode-copy-${que}`, status: 'ok', modo: reg.modo, tanda: reg.tanda == null ? null : String(reg.tanda), cambio: reg.cambio, rutas: lista });
   }
-  return true;
+  return completed.length || deMas.length ? { ...reg, copia: mode } : reg;
+}
+
+/**
+ * ¿`nuevo` tiene prendido cada paso y cada casilla que tenía `vigente`? Lo que ni sube ni baja cuenta como bajar. Se
+ * comparan completos, y sólo lo que esta versión conoce: lo demás no corre. Con una copia mal formada no se puede
+ * comparar, y cuenta como bajar.
+ */
+function sube(vigente, nuevo) {
+  const WM = require('./work-modes.js');
+  const copias = [vigente, nuevo].map((c) => WM.completeMode(c));
+  if (copias.some((c) => c.problems.length)) return false;
+  const [v, n] = copias.map((c) => c.mode.steps);
+  return WM.MODE_STEPS.every((s) => v[s.id].on !== true || n[s.id].on === true)
+    && WM.MODE_CHECKS.every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
 }
 
 /**
@@ -477,7 +500,7 @@ function vigentesDe(aceptados) {
 function prLine(o = {}) {
   const { aceptados } = read({ ...o, tanda: undefined });
   if (!aceptados.length) return { code: 1, lines: ['Modo de trabajo: sin registro'] };
-  const vig = vigentesDe(aceptados);
+  const vig = vigentesDe(aceptados).map((r) => withFullCopy(r));
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
@@ -1037,6 +1060,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro };
+module.exports = { LIVE, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, withFullCopy };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
