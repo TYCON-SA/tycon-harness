@@ -330,11 +330,12 @@ const delPortonPorOtraCosa = (rel) => RE_PORTON.test(String(rel).replace(/\.sql$
 // marca): la regla del .sql suelto y el control de datos leen igual el mismo archivo
 const decodificar = (buf) => require('./source-signals.js').leerTexto(buf);
 
-// la regla inversa, con una carpeta de un solo nombre fuera de un guion o un pipeline: cuenta escrita como ruta (una barra
-// antes o después, cualquiera de las dos), como el texto entero entre comillas o en un renglón con un comando que copia o
-// corre SQL. La palabra suelta de un comentario, un mensaje o un nombre no cuenta. Límite: un archivo de otro tipo que arma
-// el comando en dos renglones (la carpeta en una variable, el comando en otro) no cuenta
-const COPIA_O_CORRE_SQL = /(^|[^\w-])(cp|copy|xcopy|robocopy|rsync|scp|tar|zip|copy-item|sqlcmd|invoke-sqlcmd|psql|mysql|bcp)($|[^\w-])/;
+// la regla inversa, con una carpeta de un solo nombre en un archivo de código fuente (`isSource` de code-files.js): cuenta
+// escrita como ruta (una barra antes o después, cualquiera de las dos), como el texto entero entre comillas o en un renglón
+// con un comando que copia o corre SQL. La palabra suelta de un comentario, un mensaje o un nombre no cuenta; en lo que no
+// es código fuente (un pipeline, un Dockerfile, un package.json) sigue contando. Límite: un archivo de código que arma el
+// comando en dos renglones (la carpeta en una variable, el comando en otro) no cuenta
+const COPIA_O_CORRE_SQL = /(^|[^\w-])(cp|mv|copy|xcopy|robocopy|rsync|scp|tar|zip|copy-item|sqlcmd|invoke-sqlcmd|psql|mysql|bcp)($|[^\w-])/;
 function nombraComoRuta(t, d) {
   const re = new RegExp(`(^|[^\\w.-])${escaparRe(d)}($|[/\\\\"'\\s\`;,)\\]])`, 'g');
   for (let m = re.exec(t); m; m = re.exec(t)) {
@@ -361,7 +362,7 @@ function comodinesDeSql(t) {
 /**
  * ¿El texto (en minúsculas, con cualquiera de las dos barras) nombra a `rel`? 'nombrado', 'carpeta', 'comodin' o null. `desde`: el
  * archivo que nombra; su carpeta cuenta como raíz de lo que escribe (un `.csproj` con `Scripts\**\*.sql`, un guion con
- * `sql/*.sql`), además de la raíz del repo. `palabraSuelta: false` (la regla inversa): fuera de un guion o un pipeline, una
+ * `sql/*.sql`), además de la raíz del repo. `palabraSuelta: false` (la regla inversa): en un archivo de código fuente, una
  * carpeta de un solo nombre cuenta sólo como dice `nombraComoRuta`.
  */
 function nombraA(t, rel, desde = null, memo = null, { palabraSuelta = true } = {}) {
@@ -371,7 +372,7 @@ function nombraA(t, rel, desde = null, memo = null, { palabraSuelta = true } = {
   const enSuCarpeta = dir !== '.' ? relativeInside(dir, r) : null;
   const rutas = [r, ...(enSuCarpeta ? [enSuCarpeta] : [])];
   const conClaves = !!desde && CLAVES_QUE_NO_SON_RUTAS.test(slashPath(desde));
-  const soloRutas = !palabraSuelta && !(desde && (GUION_A_MANO.test(desde) || RE_PIPELINE_YML.test(slashPath(desde))));
+  const soloRutas = !palabraSuelta && !!desde && require('./code-files.js').isSource(desde);
   for (const x of rutas) {
     for (let d = path.posix.dirname(x); d && d !== '.'; d = path.posix.dirname(d)) {
       // en un package.json o un dotnet-tools.json, la carpeta como clave exacta de un objeto (`"scripts": {`,

@@ -2639,6 +2639,12 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
       ['ops/run.sh', 'cp -r BD "$DEST"\n'],
       ['tools/deploy.js', 'execSync("cp -r BD out");\n'],
       ['tools/cargar.js', 'const orden = "xcopy BD salida /E";\nexecSync(orden);\n'],
+      ['tools/mover.py', 'os.system("mv BD /opt/salida")\n'],
+      // lo que no es código fuente cuenta la palabra suelta como siempre
+      ['.github/workflows/deploy.yml', 'jobs:\n  db:\n    steps:\n    - run: flyway -locations=filesystem:BD migrate\n      working-directory: BD\n'],
+      ['docker/Dockerfile.db', 'FROM x\nADD BD /docker-entrypoint-initdb.d\n'],
+      ['package.json', '{ "scripts": { "migrar": "dbmate --migrations-dir BD up" } }\n'],
+      ['docker-compose.yml', 'services:\n  db:\n    environment:\n      SQL_DIR: BD\n'],
     ];
     for (const [rel, c] of nombran) assert.strictEqual(pideConUnArchivo(d, rel, c), 'porton-instalador-migracion', rel);
   });
