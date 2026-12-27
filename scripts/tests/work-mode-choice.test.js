@@ -177,7 +177,7 @@ test('T4 WorkModeChoice_MasDeCuatroModos_Other @story-9.5 @ac-3', () => {
   const dir2 = repo();
   const no = elegir({ casa, dir: dir2, tree, sesion: 'ses-2', respuesta: 'Rapidito' });
   assert.equal(no.ok, false);
-  assert.equal(no.repetir, true);
+  assert.equal(no.sinClick, true, 'vuelve a preguntar');
   assert.match(no.motivo, /Rapidito/);
   assert.match(no.motivo, /Documentación/);
   assert.equal(archivos(dir2).length, 0);
@@ -874,6 +874,80 @@ test('T29 WorkModeChoice_AtEntry_VigenteSinHistoria', () => {
   require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js')).set({ estado: stateDir(casa), quien: 'coord', frase: 'me voy', ahora: hace(2) });
   assert.equal(entrar({ historia: '9.9' }).registro.nombre, 'Cambio chico');
   assert.equal(archivos(dir).length, 1);
+});
+
+test('T30 WorkModeChoice_AtEntry_RespuestaInvalidaOPendienteVencida_VuelveElCuadro', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
+  const tree = perfil();
+  // un nombre que no existe, escrito en «Other»: la entrada y `choose` dicen cuáles valen y vuelven a mostrar el cuadro
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  const entrar = (o = {}) => WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', ...o }));
+  const { pregunta } = entrar().cuadro;
+  clickear(casa, 'ses-1', pregunta, 'Rapidito', { ahora: hace(6) });
+  for (const r of [entrar(), entrar(), WMC.choose({ casa, repo: dir, tree, sesion: 'ses-1', ahora: AHORA })]) {
+    assert.equal(r.ok, false);
+    assert.match(r.motivo, /«Rapidito» no es un modo .*Mejora.*Mostrá este cuadro tal cual/);
+    assert.ok(r.cuadro.questions, r.motivo);
+  }
+  assert.equal(archivos(dir).length, 0);
+  // el click nuevo vale
+  clickear(casa, 'ses-1', pregunta, 'Mejora', { ahora: hace(3) });
+  for (const vez of ['primera', 'segunda']) assert.equal(entrar().registro.nombre, 'Mejora', vez);
+  assert.equal(archivos(dir).length, 1);
+  // y la respuesta inválida de antes no vuelve a leerse, tampoco cuando el modo elegido no sirve para la historia y se pregunta otra vez
+  const casa3 = tmp('wmc-casa-');
+  const dir3 = repo();
+  const conHistoria = () => WMC.atEntry(base({ casa: casa3, repo: dir3, tree, sesion: 'ses-1', historia: '9.9' }));
+  const c3 = conHistoria().cuadro;
+  clickear(casa3, 'ses-1', c3.pregunta, 'Rapidito', { ahora: hace(6) });
+  clickear(casa3, 'ses-1', c3.pregunta, 'Cambio chico', { ahora: hace(5) });
+  assert.equal(conHistoria().registro.nombre, 'Cambio chico');
+  const otraVez = conHistoria();
+  assert.ok(otraVez.cuadro.questions);
+  assert.match(otraVez.motivo, /^el modo no quedó elegido/);
+  // contestó mal y se fue: el predeterminado, como sin respuesta
+  const casa2 = tmp('wmc-casa-');
+  const dir2 = repo();
+  const entrar2 = () => WMC.atEntry(base({ casa: casa2, repo: dir2, tree, sesion: 'ses-1' }));
+  clickear(casa2, 'ses-1', entrar2().cuadro.pregunta, 'Rapidito', { ahora: hace(6) });
+  OA.set({ estado: stateDir(casa2), quien: 'coord', frase: 'me voy', ahora: hace(2) });
+  assert.equal(entrar2().registro.como, 'sin-persona');
+  // la elección de la coordinadora que ya no vale (vencida, ilegible o con un nombre que no existe) se borra
+  const pendienteCon = (respuesta, romper) => {
+    const c = tmp('wmc-casa-');
+    const d = repo();
+    const p = propuestaContestada({ casa: c, tree, respuestas: [respuesta] });
+    const op = WMC.openChoice({ casa: c, tarea: p.tareas[0].id, coordinadora: 'coord-1', name: 'S', cwd: d, ahora: hace(3), live: true });
+    assert.equal(op.ok, true, op.motivo);
+    if (romper) romper(op.pendiente);
+    return { c, d, archivo: op.pendiente };
+  };
+  const vencida = (f) => fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), ts: new Date(AHORA + 60 * 60000).toISOString() }));
+  for (const [que, respuesta, romper, dice] of [
+    ['vencida', 'Mejora', vencida, /esa tarea no tiene modo elegido/],
+    ['ilegible', 'Mejora', (f) => fs.writeFileSync(f, '{'), /esa tarea no tiene modo elegido/],
+    ['nombre que no existe', 'Rapidito', null, /«Rapidito» no es un modo activo/],
+  ]) {
+    const { c, d, archivo } = pendienteCon(respuesta, romper);
+    const va = () => WMC.atEntry(base({ casa: c, repo: d, tree, sesion: 'nueva' }));
+    const r = va();
+    assert.match(r.motivo, dice, que);
+    assert.ok(r.cuadro.questions, `${que}: vuelve el cuadro`);
+    assert.equal(fs.existsSync(archivo), false, `${que}: la pendiente se borra`);
+    clickear(c, 'nueva', r.cuadro.pregunta, 'Cambio chico', { ahora: hace(1) });
+    assert.equal(va().registro.nombre, 'Cambio chico', `${que}: vale el click nuevo`);
+  }
+  // la que baja de modo con código ya escrito se rechaza y también se borra: si no, la toma otro cambio de la carpeta
+  const { c, d, archivo } = pendienteCon('Cambio chico');
+  const elegirAntes = () => WMC.choose({ casa: c, repo: d, tree, sesion: 'ses-1', ahora: hace(20) });
+  clickear(c, 'ses-1', elegirAntes().cuadro.pregunta, 'Funcionalidad nueva', { ahora: hace(21) });
+  assert.equal(elegirAntes().registro.nombre, 'Funcionalidad nueva');
+  fs.writeFileSync(path.join(d, 'nuevo.js'), 'x\n');
+  const baja = () => WMC.atEntry(base({ casa: c, repo: d, tree, sesion: 'nueva' }));
+  assert.match(baja().motivo, /el cambio ya tiene código \(nuevo\.js\)/);
+  assert.equal(fs.existsSync(archivo), false, 'la rechazada se borra');
+  assert.equal(baja().registro.nombre, 'Funcionalidad nueva');
 });
 
 test('T28 WorkModeChoice_PrimerCodigo_LoQueEscribeElArranque', () => {

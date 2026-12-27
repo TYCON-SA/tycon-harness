@@ -303,13 +303,15 @@ function escribirEn(carpeta, reg) {
 }
 
 function pendientePath(casa, cwd) { return path.join(estadoModos(casa), 'pending', `${sha(real(cwd))}.json`); }
+/** Borra la elección pendiente. Si no se puede, sigue en el disco y la próxima entrada la vuelve a mirar. */
+function soltar(f) { try { fs.rmSync(f, { force: true }); } catch (_) { /* la mira la próxima entrada */ } }
 function leerJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } }
 
 /**
  * Escribe el registro de la elección de `cambio` en el repo. En orden: la elección pendiente que dejó la coordinadora
  * para esta carpeta; el click de la persona (o la constancia de Codex) en el cuadro de `askFor`; con `sigueVigente` (las
  * entradas), el modo que la rama ya tiene, sin escribir otro registro; sin persona presente, el predeterminado.
- * `{ ok, archivo, registro }` o `{ ok: false, motivo, sinClick?, repetir? }`.
+ * `{ ok, archivo, registro }` o `{ ok: false, motivo, sinClick? }`: con `sinClick`, falta una respuesta que valga.
  */
 function record(o = {}) {
   if (!on(o)) return { ok: false, motivo: APAGADO };
@@ -335,10 +337,18 @@ function record(o = {}) {
   const causa = o.presencia && typeof o.presencia === 'object' && 'causa' in o.presencia ? o.presencia.causa : sinPersonaDe({ casa, sesion, ahora });
   // un modo sin historia no sirve para arrancar una historia: con la persona presente se vuelve a preguntar
   const sigue = o.sigueVigente === true && vig && (causa || o.historia == null || vig.copia.story !== 'none');
+  // los 30 minutos del click se midieron hasta el open, que dejó la pendiente con su hora: una sesión que tarda en
+  // arrancar no pierde la elección. La pendiente la escribe sólo openChoice (la carpeta del estado no se toca a mano)
+  const alAbrir = pendiente && Number.isFinite(Date.parse(pendiente.ts)) ? Date.parse(pendiente.ts) : ahora;
+  const p = pend && fs.existsSync(pend) && !(pendiente && pendiente.sinPersona === true) ? propuestaElegida(casa, pendiente, alAbrir) : null;
+  const pedido = p && p.ok ? delNombre(activos, p.click.respuesta) : null;
+  let motivo = SIN_ELEGIR;
+  if (p && !pedido) motivo = p.ok ? `«${una(p.click.respuesta, 60)}» no es un modo activo: valen ${nombres(activos)}` : p.motivo;
   // la propuesta sin persona vale mientras la persona siga ausente: si volvió antes de que arranque la sesión, se
-  // descarta y la elección va por su cuadro. Tampoco vale si la rama ya tiene modo
-  if (pendiente && pendiente.sinPersona === true && (sigue || !ausente(casa, ahora))) {
-    try { fs.rmSync(pend, { force: true }); } catch (_) { /* sigue en el disco: la próxima entrada la vuelve a descartar */ }
+  // descarta y la elección va por su cuadro. Tampoco vale si la rama ya tiene modo. La elección vencida o sin un modo
+  // activo se descarta igual
+  if ((p && !pedido) || (pendiente && pendiente.sinPersona === true && (sigue || !ausente(casa, ahora)))) {
+    soltar(pend);
     pendiente = null;
   }
   // el click vale también si la persona se fue después de contestar: `presente` arma el mismo cuadro para buscarlo. Uno
@@ -346,24 +356,23 @@ function record(o = {}) {
   const c = sesion ? askFor({ ...o, casa, live: true, cambio, tanda, presente: true }) : {};
   const click = sesion ? clickDe(casa, sesion, c.pregunta, ahora) : null;
   const term = click || !sesion ? null : terminalDe(casa, sesion, c.sello, ahora);
-  const r = [click || term].find((x) => x && !(vig && Date.parse(x.ts) < Date.parse(vig.en)));
+  const contestado = [click || term].find((x) => x && !(vig && Date.parse(x.ts) < Date.parse(vig.en)));
+  // una respuesta que no es un modo de los ofrecidos vale como ninguna: se dice y se vuelve a preguntar
+  const valen = ofrecidos(activos, o);
+  const texto = contestado && (click ? click.respuesta : term.texto);
+  const elegido = contestado && delNombre(valen, texto);
+  if (contestado && !elegido) motivo = `«${una(texto, 60)}» no es un modo de los que ofreció el cuadro: valen ${nombres(valen)}`;
+  const r = elegido ? contestado : null;
   if (pendiente && pendiente.sinPersona === true) {
     // la propuesta de la coordinadora con la persona ausente (openProposal): el predeterminado, con su propuesta como nota
     const propuesto = activos.find((m) => m.id === pendiente.mode);
     const nota = `la coordinadora habría propuesto «${propuesto ? propuesto.name : una(pendiente.mode, 60)}»${pendiente.why ? `: ${una(pendiente.why, 200)}` : ''}`;
     reg = { ...vacio, modo: def.id, nombre: def.name, como: 'sin-persona', eligio: null, nota, sin_persona_por: 'owner-away', copia: def };
     gastar = { pendiente: pend };
-  } else if (pend && (pendiente || fs.existsSync(pend))) {
-    // los 30 minutos del click se midieron hasta el open, que dejó la pendiente con su hora: una sesión que tarda en
-    // arrancar no pierde la elección. La pendiente la escribe sólo openChoice (la carpeta del estado no se toca a mano)
-    const alAbrir = pendiente && Number.isFinite(Date.parse(pendiente.ts)) ? Date.parse(pendiente.ts) : ahora;
-    const p = propuestaElegida(casa, pendiente, alAbrir);
-    if (!p.ok) return { ok: false, motivo: p.motivo };
-    const modo = delNombre(activos, p.click.respuesta);
-    if (!modo) return { ok: false, motivo: `«${una(p.click.respuesta, 60)}» no es un modo activo: valen ${nombres(activos)}`, repetir: true };
+  } else if (pedido) {
     const propuesto = activos.find((m) => m.id === p.propuesta.mode);
-    reg = { ...vacio, modo: modo.id, nombre: modo.name, como: 'propuesta', eligio: devDe(repo), propuso: 'coordinadora',
-      nota: modo.id === p.propuesta.mode ? null : `la coordinadora había propuesto «${propuesto ? propuesto.name : p.propuesta.mode}»`, copia: modo };
+    reg = { ...vacio, modo: pedido.id, nombre: pedido.name, como: 'propuesta', eligio: devDe(repo), propuso: 'coordinadora',
+      nota: pedido.id === p.propuesta.mode ? null : `la coordinadora había propuesto «${propuesto ? propuesto.name : p.propuesta.mode}»`, copia: pedido };
     gastar = { click: p.click, via: 'click', pendiente: pend };
   } else if (sigue && !r) {
     return conFicha({ casa, repo, sesion: o.sesionDeTrabajo || sesion }, vig, path.join(repo, CARPETA, require(path.join(LIB, 'signed-record-folder.js')).nombreDe(JSON.stringify(vig))));
@@ -372,12 +381,8 @@ function record(o = {}) {
     const nota = o.proposal ? `la coordinadora habría propuesto «${una(o.proposal, 60)}»${o.why ? `: ${una(o.why, 200)}` : ''}` : null;
     reg = { ...vacio, modo: def.id, nombre: def.name, como: 'sin-persona', eligio: null, nota, sin_persona_por: causa, sesion: causa === 'proceso' ? null : sesion, copia: def };
   } else {
-    if (!r) return { ok: false, motivo: SIN_ELEGIR, sinClick: true };
-    const texto = click ? click.respuesta : term.texto;
-    const valen = ofrecidos(activos, o);
-    const modo = delNombre(valen, texto);
-    if (!modo) return { ok: false, motivo: `«${una(texto, 60)}» no es un modo de los que ofreció el cuadro: valen ${nombres(valen)}. Repetí el cuadro`, repetir: true };
-    reg = { ...vacio, modo: modo.id, nombre: modo.name, como: click ? 'click' : 'terminal', eligio: devDe(repo), copia: modo };
+    if (!r) return { ok: false, motivo, sinClick: true };
+    reg = { ...vacio, modo: elegido.id, nombre: elegido.name, como: click ? 'click' : 'terminal', eligio: devDe(repo), copia: elegido };
     gastar = { click: r, via: click ? 'click' : 'terminal' };
   }
   reg.copia = JSON.parse(JSON.stringify(reg.copia));
@@ -387,6 +392,8 @@ function record(o = {}) {
   if (vig && !sube(vig.copia, reg.copia)) {
     const f = primerCodigo(repo, o.base);
     if (f && f.ciego) return { ok: false, motivo: `bajar de modo sólo vale antes de programar, y no pude mirar el código del cambio (${f.ciego}). El vigente sigue siendo «${vig.nombre}»` };
+    // rechazada no espera: la tomaría el cambio siguiente de esta carpeta
+    if (f && gastar && gastar.pendiente) soltar(gastar.pendiente);
     if (f) return { ok: false, motivo: `${BAJAR} (${f}). El vigente sigue siendo «${vig.nombre}»` };
   }
 
@@ -404,7 +411,7 @@ function record(o = {}) {
     if (gastar && gastar.click) oa().devolver(casa, gastar.click);
     return { ok: false, motivo: `no pude escribir el registro del modo (${e.code || e.message})` };
   }
-  if (gastar && gastar.pendiente) { try { fs.rmSync(gastar.pendiente, { force: true }); } catch (_) { /* la vuelve a ver la próxima entrada, ya gastada */ } }
+  if (gastar && gastar.pendiente) soltar(gastar.pendiente);
   return conFicha({ casa, repo, sesion: o.sesionDeTrabajo }, final, archivo);
 }
 
@@ -828,7 +835,7 @@ function choose(o = {}) {
   if (r.ok || !r.sinClick) return r;
   const c = askFor(opciones);
   if (!c || !c.questions) return { ok: false, motivo: (c && c.motivo) || SIN_ELEGIR };
-  return { ok: false, motivo: `${SIN_ELEGIR}. Mostrá este cuadro tal cual y volvé a correr choose`, cuadro: c };
+  return { ok: false, motivo: `${r.motivo}. Mostrá este cuadro tal cual y volvé a correr choose`, cuadro: c };
 }
 
 /**
@@ -1022,7 +1029,7 @@ function atEntry(o = {}) {
   const c = askFor(o);
   if (c && c.sinModos) return { ok: false, motivo: c.motivo };
   if (c && c.sinPersona) return record({ ...o, presencia: { causa: c.sinPersona } });
-  return { ok: false, motivo: `${SIN_ELEGIR}. Mostrá este cuadro tal cual y volvé a entrar`, cuadro: c };
+  return { ok: false, motivo: `${r.motivo}. Mostrá este cuadro tal cual y volvé a entrar`, cuadro: c };
 }
 
 // --- línea de comandos -----------------------------------------------------------------------------------------------
