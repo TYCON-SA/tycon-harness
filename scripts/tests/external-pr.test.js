@@ -1063,6 +1063,8 @@ test('T40 TextoDeUnPedido_EnUnHeredocConComillas_NoEsUnComando — y el merge de
     `gh pr comment 5 -R acme/arnes --body ${cuerpo(`${texto}\nNo usa eval ni source, ni sh -c, ni a <(b).`)}`,
     `gh pr edit 5 -R acme/arnes --body ${cuerpo(`${texto}\nUn caso: \`a\\ #\` y \`| ((x))\`.`)}`,
     `gh issue create -R acme/arnes --title "merge" --body ${cuerpo(texto, '"EOF"')}`,
+    // el texto por la entrada, con comandos citados en un bloque (un tubo a awk, `$?`), como lo abre una sesión
+    `gh pr create -R acme/arnes --base main --head wt/x --title "feat: algo" --body-file - <<'EOF'\n${texto}\n\`\`\`\n$ git show abc:.github/CODEOWNERS | grep -vE '^#' | awk '{print $1}' \\\n    | grep -nxF -e /scripts/x.js\n$ echo $?\n1\n\`\`\`\nEOF`,
   ]) assert.deepStrictEqual(leer(cmd), [], cmd);
   for (const cmd of [
     // un merge de verdad fuera del cuerpo, en el mismo comando
