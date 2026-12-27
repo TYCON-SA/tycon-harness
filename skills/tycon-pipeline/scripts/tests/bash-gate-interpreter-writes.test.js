@@ -140,6 +140,9 @@ test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
   for (const cmd of [...formas('docs/nota.md'),
     heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nprint(p.read_text())\nwith p.open() as f:\n    print(f.read())`),
     heredoc('node', `const { readFileSync: r } = require('fs');\nconsole.log(r('${CONTROL}', 'utf8'));`),
+    // el `open` de otra cosa, sin un modo que escribe: una imagen, una función de un módulo propio
+    heredoc('python3', `from PIL import Image\nf='${CONTROL}'\nim=Image.open(f)\nprint(im.size)`),
+    heredoc('node', `const C = require('./scripts/tools/coordination.js');\nconst p = '${CONTROL}';\nC.open({ home: p, env: {} });`),
   ]) assert.deepStrictEqual(consola(tcg, clon, cmd), { pasa: true }, cmd);
 });
 

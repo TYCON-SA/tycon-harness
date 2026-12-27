@@ -838,7 +838,7 @@ function destinosArmados(cmd, guiones = scriptsInline(cmd)) {
     for (const r of rutasDePowerShell(script, true)) add(r);
     llamadas(/\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\s*\(/gi);
     // pathlib sobre una variable, las funciones de node con otro nombre y `File.write` de ruby (bash-gate-interpreter-writes.js)
-    for (const e of require('./bash-gate-interpreter-writes.js').expresionesQueEscribe(script, { primerArgumento, abreParaEscribir })) add(e);
+    for (const e of require('./bash-gate-interpreter-writes.js').expresionesQueEscribe(script, { primerArgumento })) add(e);
   }
   return [...vistos.values()];
 }

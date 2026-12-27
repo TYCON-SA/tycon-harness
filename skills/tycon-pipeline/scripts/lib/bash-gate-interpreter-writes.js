@@ -257,19 +257,26 @@ const ESCRIBE_EN_NODE = 'writeFileSync|writeFile|appendFileSync|appendFile|creat
 /**
  * Los destinos de un guion en línea que el lector de destinos (destinosArmados de bash-gate-targets.js) junta además de
  * los suyos: la expresión de cada uno, que después lee como las demás (`p`, `Path('a') / 'b'`). Son:
- *   · lo que escribe un objeto de pathlib: `p.write_text(…)`, `p.write_bytes(…)`, `p.open('w')` (con un modo que escribe),
- *     sobre una variable, sobre `(Path('a') / 'b')` o sobre `Path(p)`, que es la ruta de `p`;
+ *   · lo que escribe un objeto de pathlib: `p.write_text(…)`, `p.write_bytes(…)`, `p.open('w')`, sobre una variable,
+ *     sobre `(Path('a') / 'b')` o sobre `Path(p)`, que es la ruta de `p`. El `.open(` cuenta sólo con un modo que escribe
+ *     escrito a la vista (`'w'`, `'a'`, `'x'`, con `+`; primero o `mode=`): sin eso es una lectura o el `open` de otra
+ *     cosa (`Image.open(f)`, `C.open({…})`), y lo que lo arma de otra forma lo ve el `open(` del lector de destinos;
  *   · las funciones de escribir de node con otro nombre: `const { writeFileSync: w } = require('fs')`,
  *     `import { appendFile as w } from 'fs'`, `const w = fs.writeFileSync`; cada llamada a `w(…)` escribe su primero;
  *   · `File.write` e `IO.write` de ruby, con o sin paréntesis.
- * `primerArgumento` y `abreParaEscribir` son los del freno (bash-gate-words.js y bash-gate-expansions.js).
+ * `primerArgumento` es el del freno (bash-gate-words.js).
  */
-function expresionesQueEscribe(script, { primerArgumento, abreParaEscribir }) {
+function expresionesQueEscribe(script, { primerArgumento }) {
   const s = String(script || '');
   const out = [];
+  const MODO = /^\s*(?:mode\s*=\s*)?(['"])[rbt]*[wax+][^'"]*\1\s*$/;
   for (const m of s.matchAll(/\.\s*(write_text|write_bytes|open)\s*\(/g)) {
     const desde = m.index + m[0].length;
-    if (m[1] === 'open' && !abreParaEscribir(s, desde, true)) continue;
+    if (m[1] === 'open') {
+      const primero = primerArgumento(s, desde);
+      const modo = /^\s*mode\s*=/.test(primero.arg) ? primero.arg : (/\bmode\s*=\s*(['"])[^'"]*\1/.exec(s.slice(desde, desde + 300).split(')')[0]) || [primero.arg])[0];
+      if (!MODO.test(modo)) continue;
+    }
     let k = m.index - 1;
     while (k >= 0 && /\s/.test(s[k])) k--;
     if (s[k] === ')') {
