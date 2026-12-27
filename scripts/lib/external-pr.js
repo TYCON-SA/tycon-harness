@@ -673,8 +673,10 @@ const SIN_ORDENES = String.raw`(?:[^;&|\x60(){}<>!$]|\$(?!\())*`;
 const VERBOS_DE_TEXTO = String.raw`gh\s+(?:pr|issue)\s+(?:create|edit|comment|review|close)\b`;
 const SOLO_TEXTO = new RegExp(String.raw`^\s*(?:(?:${VERBOS_DE_TEXTO}|git\s+(?:commit|tag|notes)\b)${SIN_ORDENES}\$\(\s*cat\s*`
   + String.raw`|${VERBOS_DE_TEXTO}${SIN_ORDENES}(?:--body-file|-F)[\s=]+-\s*|cat\s*>>?\s*[^\s;&|<>()\x60$]+\s*)$`);
-// cualquier función, alias o camino de programas nuevo, fuera de los cuerpos y sin comillas ni barras (`ca''t() {`, `\cat() {`)
-const REDEFINE = /\(\s*\)|\bfunction\s|\balias\b|\bPATH\s*\+?=|\bhash\s+-p|\benable\b|\bBASH_ENV\b|\bENV=/;
+// cualquier función, alias o camino de programas nuevo, fuera de los cuerpos y sin comillas ni barras (`ca''t() {`,
+// `\cat() {`): PATH nombrado de cualquier forma (`printf -v PATH`, `read PATH`, `for PATH in`), hash, y un archivo
+// cargado o un texto evaluado, que pueden definir funciones
+const REDEFINE = /\(\s*\)|\bfunction\s|\balias\b|\bPATH\b|\bhash\b|\benable\b|\bBASH_ENV\b|\bENV=|\beval\b|(?:^|[;&|({]\s*|\n\s*)(?:source|\.)\s/;
 function cuerpoSoloTexto(cmd, h) {
   if (REDEFINE.test(SP.sinHeredocs(cmd).replace(/["'\\]/g, ''))) return false;
   // sin lo de adentro de los textos que no corren nada (un título con paréntesis), y después sin comillas ni barras
