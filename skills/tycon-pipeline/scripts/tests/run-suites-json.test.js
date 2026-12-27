@@ -21,6 +21,9 @@ const RUNNER = path.join(__dirname, '..', 'lib', 'run-suites-json.js');
 // «Correr todas» heredada de quien lanza esta suite haría correr todo a cada corredor de juguete y rompería los casos
 // del recorte; los que la prueban la ponen ellos en su propio entorno.
 delete process.env.TYCON_GATE_ALL_SUITES;
+// En Windows, quien lanza esta suite carga en cada Node la pieza de la limpieza (scripts/tests/lib/cleanup-retry.js). Los
+// corredores de juguete arrancan sin ella, como en la máquina: la cobertura la contaría en una suite que no corre Node.
+if (process.env.NODE_OPTIONS) process.env.NODE_OPTIONS = process.env.NODE_OPTIONS.replace(/(?<!\S)--require "[^"]*\/cleanup-retry\.js"(?!\S)/g, '').trim();
 
 // Lo que crea cada caso se borra al terminar la suite: una suite que deja algo en su carpeta temporal sale roja.
 const creadas = [];

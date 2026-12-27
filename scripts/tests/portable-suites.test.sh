@@ -362,6 +362,12 @@ function escribirCobertura() {
     console.log(`suites-portables: cobertura de ${coberturaCuenta.procesos} proceso(s) de Node, ${coberturaAcumulada.size} archivo(s) del repo${coberturaCuenta.ilegibles ? `, ${coberturaCuenta.ilegibles} medición(es) ilegible(s)` : ''}${coberturaCuenta.sinMedir ? `, ${coberturaCuenta.sinMedir} suite(s) sin medir (no_coverage en suites.json)` : ''} → ${COBERTURA} (leerla llevó ${seg(coberturaCuenta.ms)})`);
   } catch (e) { console.log(`⚠️  suites-portables: no pude escribir la cobertura en ${COBERTURA} (${e.message})`); }
 }
+// en Windows, la limpieza de una prueba espera a que suelten sus archivos (lib/cleanup-retry.js dice cuál y por qué no
+// alcanza a los borrados del arnés). Un corredor copiado solo a un repo de juguete no trae la pieza: corre sin ella
+const LIMPIEZA_JS = path.join(RAIZ, 'scripts', 'tests', 'lib', 'cleanup-retry.js');
+const LIMPIEZA = WIN && [LIMPIEZA_JS, path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')].every((f) => fs.existsSync(f))
+  ? require(LIMPIEZA_JS) : null;
+const registroDeLimpieza = (tmp) => `${tmp}.cleanup-retry.jsonl`;
 /**
  * La HOME vacía de UNA suite (sólo los dos enlaces de instalación) y su carpeta temporal propia: una por suite, así no se
  * pisan entre sí. Sin carpeta temporal, `{ problem }`: la suite no corre.
@@ -388,6 +394,7 @@ function casaVacia() {
     PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }) : {};
   return { home: h, tmp, env: LAB.entornoDeSuite({
     ...deWindows,
+    ...(LIMPIEZA ? { NODE_OPTIONS: `--require "${LIMPIEZA_JS.replace(/\\/g, '/')}"`, [LIMPIEZA.LOG_VAR]: registroDeLimpieza(tmp) } : {}),
     HOME: h, USERPROFILE: h, PATH: PATH_SUITES, LANG: process.env.LANG || 'en_US.UTF-8',
     TYCON_PROFILE: '0', TYCON_GUIDES_DIR: RAIZ, TYCON_SKILLS_DIR: SK ? path.join(SK, 'skills') : '', TYCON_MAILBOX_JSON: path.join(h, 'no-hay-llave.json'),
     // la máquina vacía tampoco tiene navegador: Chrome sin sesión se queda colgado para siempre en una HOME sin perfil
@@ -747,7 +754,8 @@ function siguiente() {
       if (dijoEspera) console.log(dijoEspera);
       // en Windows, los programas que recibieron HOME cambiada sin USERPROFILE (lab-home.js, `casasSeguidas`). Van debajo
       // de su suite, con sangría y «ℹ»: windows-pr.js pasa al registro de la CI sólo esos renglones
-      const casas = LAB.casasSeguidas(casa.tmp, e.ruta).map((renglon) => `     ℹ ${renglon}`);
+      // y, igual, los borrados de su limpieza que necesitaron más de un intento
+      const casas = [...LAB.casasSeguidas(casa.tmp, e.ruta), ...(LIMPIEZA ? LIMPIEZA.notes(registroDeLimpieza(casa.tmp)) : [])].map((renglon) => `     ℹ ${renglon}`);
       // el corte de los que seguían vivos queda a la vista: en la salida de la suite y en el renglón CORTE-DE-FONDO
       if (espera && espera.cortados.length) {
         salida += `\n${dijoEspera.trim()}\n`;

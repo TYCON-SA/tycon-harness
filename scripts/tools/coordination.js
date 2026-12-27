@@ -2628,9 +2628,9 @@ function configDelAviso(opts) {
 function reviewAskLines(opts, sid, now, problems = []) {
   const home = opts.home || require('os').homedir();
   const PR = require(path.join(SKILL_LIB, 'plan-review.js'));
-  // un registro ilegible no es «ninguna pregunta»: el motivo va a `problems`, y lo que sí se leyó sigue
+  // un registro ilegible no es «ninguna pregunta»: el motivo va a `problems`, y lo que sí se leyó sigue. La de una sesión cerrada sin nada que retomar ya no la contesta nadie: no sale
   const noLeido = [];
-  const abiertas = PR.preguntasAbiertas({ estado: stateDir(home), problemas: noLeido }).filter((p) => p.sesion !== sid);
+  const abiertas = PR.preguntasAbiertas({ estado: stateDir(home), problemas: noLeido }).filter((p) => p.sesion !== sid && !signatureList.cerradaSinEjecucion(home, p.sesion));
   for (const m of noLeido) problems.push(`las preguntas de revisar (${m}): puede haber alguna sin respuesta que no veo`);
   if (!abiertas.length) return [];
   const cfg = configDelAviso(opts);

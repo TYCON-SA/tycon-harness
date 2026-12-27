@@ -99,6 +99,8 @@ const ROOT = path.join(__dirname, '..', '..');
 const TOPE_MS = 5000;
 const FOTO_MS = 10 * 60000;
 const MAX_LINEAS = 5;
+// el tope de medir el perfil del equipo de un pedido antes de re-encolarlo: pasado, «no medido» (se encola como antes)
+const PERFIL_TOPE_MS = 30000;
 const HORA_MS = 3600000;
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const readVar = (n) => process.env[n];
@@ -995,7 +997,7 @@ function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equip
         continue;
       }
       if (!conEquipo) continue;
-      encolar.push({ clave, repo, number: p.number, nodeId: p.nodeId, punta: p.sourceCommit });
+      encolar.push({ clave, repo, number: p.number, nodeId: p.nodeId, punta: p.sourceCommit, fromFork: p.fromFork });
     }
   }
   return { encolar, esperan };
@@ -1070,7 +1072,20 @@ function reencolarLosListos(dir, repos, leidas, ahora, opciones = {}) {
   try { retenidos = retencion({ dir, casa: opciones.home || os.homedir(), repos, leidas, ahora }).porRepo; } catch { return; }
   // la calidad de main de la misma vuelta; si quien llama no la trae, la de la foto de hoy, y sin foto no se sabe (T-1002)
   const calidad = opciones.calidad !== undefined ? opciones.calidad : calidadDeLaFoto(dir, ahora);
-  const { encolar } = paraReencolar(repos, leidas, intentos, ahora, { equipo, retenidos, calidad });
+  const todos = paraReencolar(repos, leidas, intentos, ahora, { equipo, retenidos, calidad }).encolar;
+  // el perfil del equipo contra la punta, como antes del primer encolado (ready-to-queue.js `perfilAca`, con tope): «no
+  // vale» no se encola y queda anotado como el intento de esa punta, que no se mide ni se intenta otra vez; «no medido»
+  // se encola como antes
+  const perfil = opciones.perfil || ((repo, p) => require(path.join(__dirname, '..', 'tools', 'ready-to-queue.js')).perfilAca(repo, p, { home: opciones.home, topeMs: PERFIL_TOPE_MS }));
+  const noVale = {};
+  const encolar = todos.filter((e) => {
+    let pf;
+    try { pf = perfil(e.repo, { sourceCommit: e.punta, fromFork: e.fromFork }); } catch { pf = null; }
+    if (!pf || pf.estado !== 'no-vale') return true;
+    noVale[e.clave] = { punta: e.punta, nodeId: e.nodeId, at: new Date(ahora).toISOString(), ok: false, perfil: true, detalle: limpio(pf.motivo, 200) };
+    return false;
+  });
+  if (Object.keys(noVale).length) { try { escribirJson(reencoladosDe(dir), { ...intentos, ...noVale }); Object.assign(intentos, noVale); } catch { return; } }
   if (!encolar.length) return;
   const pendientes = Object.fromEntries(encolar.map((e) => [e.clave, { punta: e.punta, nodeId: e.nodeId, at: new Date(ahora).toISOString(), ok: false, detalle: 'sin respuesta todavía' }]));
   try { escribirJson(reencoladosDe(dir), { ...intentos, ...pendientes }); } catch { return; }
@@ -1092,7 +1107,8 @@ function lineasDeReencolado(repos, leidas, intentos, ahora) {
       const despues = p.lastQueueDrop && Date.parse(p.lastQueueDrop.at) > Date.parse(i.at);
       if (despues && !pidioEntrarAntes(p)) continue;
       const volvio = despues && i.ok;
-      const que = volvio ? `lo re-encolé hace ${haceDe(ahora - Date.parse(i.at))} y volvió a caerse; con esta punta no lo intento otra vez`
+      const que = i.perfil ? `no lo re-encolo: el perfil del equipo no vale con esta punta (${limpio(i.detalle, 120)}); con una punta nueva se mide otra vez`
+        : volvio ? `lo re-encolé hace ${haceDe(ahora - Date.parse(i.at))} y volvió a caerse; con esta punta no lo intento otra vez`
         : i.ok ? `lo re-encolé hace ${haceDe(ahora - Date.parse(i.at))}`
           : `no pude re-encolarlo (${limpio(i.detalle, 120)}); encolalo a mano${ID_PEDIDO.test(String(i.nodeId || '')) ? ` con ${comandoDeLaCola(i.nodeId)}` : ''}`;
       lineas.push(`⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) quedó fuera de la cola ${comoQuedoAfuera(p, ahora)}: ${que} · ${limpio(p.sourceBranch, 120)}`);
