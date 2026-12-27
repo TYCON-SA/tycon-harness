@@ -365,13 +365,13 @@ quien usa los modelos de OpenAI; con él, el despliegue saca la línea `model =`
   no alcanza: `TYCON_SAFETY_OFF` y `TYCON_PROD_LINT` ya no apagan nada, aunque se firmen. La salida del freno de
   seguridad es la emergencia, que la persona firma en su terminal para un comando; la de la revisión del catálogo de
   producción, la emergencia con `--commit` ([guía del freno](../safety-guard.md)). El escape de nombres
-  (`TYCON_NEW_NAMES`) sigue: vale sólo si la persona lo firma en la ventana de permiso o en su terminal. El freno de
+  (`TYCON_NEW_NAMES`) sigue: vale sólo si la persona lo firma en la ventana de permiso o con un click en el cuadro. El freno de
   pruebas sigue con su escape liviano: `beam` lo usó por su cuenta, y sólo cuida la carga de la máquina. Codex no tiene
   ventana de permiso: ahí el escape de nombres se firma en la terminal.
 - **Un modelo puede saltearse los pasos de la skill de historias.** En el laboratorio, `gemma4` llamó a
   `tycon-create-story` sin seguir sus pasos, se autorizó solo el bypass del freno de historia a mano y escribió la
   historia igual. Ya no alcanza: escribir una historia sin la skill vale sólo si la persona lo firma con
-  `node ~/.codex/skills/tycon-pipeline/scripts/marker.js sign-file story-skill-bypass <historia>`, en la ventana de permiso o en su terminal.
+  `node ~/.codex/skills/tycon-pipeline/scripts/marker.js sign-file story-skill-bypass <historia>` (en Codex, que no tiene cuadro, en su terminal).
 - **Mirá el estado, no el relato.** `gpt-oss` cargó la skill del pipeline y contó en cinco vueltas los pasos 1 a 7
   «completados» sin correr un guion ni escribir un archivo. Los controles no lo frenaron porque no había nada que
   frenar. Lo que lo delata es el estado: la story seguía en `ready-for-dev` y no había archivos nuevos. Revisá

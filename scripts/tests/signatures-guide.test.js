@@ -434,7 +434,9 @@ test('8.176-Guia_ControlChange_ConUnClickYLaCi @story-8.176 @ac-8', () => {
   const i = guia.indexOf('**El cambio de controles se aprueba con un click**');
   assert.ok(i >= 0, 'la guía tiene el párrafo del click para control-change');
   const parrafo = guia.slice(i, guia.indexOf('\n\n', i) < 0 ? undefined : guia.indexOf('\n\n', i)).replace(/\s+/g, ' ');
-  for (const re of [/`control-change`/, /constancia/, /sale en rojo/, /run-base-controls\.sh pending/, /diff/, /cuántos archivos/, /terminal/]) {
+  for (const re of [/`control-change`/, /constancia/, /sale en rojo/, /run-base-controls\.sh pending/, /diff/, /cuántos archivos/]) {
     assert.match(parrafo, re, `el párrafo dice ${re}`);
   }
+  // la terminal no se ofrece donde hay cuadro (decisión 285)
+  assert.doesNotMatch(parrafo, /o en tu terminal/);
 });

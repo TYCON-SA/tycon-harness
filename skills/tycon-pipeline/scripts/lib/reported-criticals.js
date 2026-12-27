@@ -637,10 +637,9 @@ function cross(o) {
 }
 
 /**
- * Los renglones del mensaje de un freno, con los caminos de salida. `marker`: la ruta de marker.js; `sesion`: la de la
- * corrida, para la forma de la terminal de la persona (sin ella, se dice que falta).
+ * Los renglones del mensaje de un freno, con los caminos de salida. `marker`: la ruta de marker.js.
  */
-function renglones(r, { marker, sesion = null }) {
+function renglones(r, { marker }) {
   const out = r.problemas.map((p) => `   · ${p.texto}`);
   const sinReporte = r.problemas.filter((p) => p.tipo === 'sin-reporte' || p.tipo === 'registro-ilegible');
   if (sinReporte.length) {
@@ -650,14 +649,9 @@ function renglones(r, { marker, sesion = null }) {
       out.push(`   Primero, a ${sinPedir.map((p) => p.advisor).join(', ')}: continuá al mismo agente con un mensaje que pida sólo el renglón de veredicto`
         + ' («Veredicto: limpio» o «Veredicto: hallazgos (REGLA, REGLA) · bloquea: sí|no»), sin cambiar su revisión.');
     }
-    out.push(`   ${sinPedir.length ? 'Si no lo da, lo exime una' : 'Lo exime una'} persona: corré esto solo, y ella lo aprueba en la ventana o en el cuadro que da el freno:`);
-    const { enLaTerminal, SIN_SESION_TERMINAL } = require('./home-command.js');
-    for (const p of sinReporte) {
-      const cmd = `node ${require('./portable-tools.js').consolePath(marker)} waive-critical --rule ${NO_REPORT_RULE} --file ${p.advisor} --reason '<por qué>'`;
-      out.push(`     ${cmd}`);
-      const terminal = enLaTerminal(cmd, sesion);
-      out.push(terminal ? `       o en su terminal: ${terminal}` : `       (en su terminal: ${SIN_SESION_TERMINAL}; va con --terminal --for-session <sesión de la corrida>)`);
-    }
+    out.push(`   ${sinPedir.length ? 'Si no lo da, lo exime una' : 'Lo exime una'} persona: corré esto solo, y ella lo aprueba en la ventana o con un click en el cuadro que da el freno:`);
+    // sin la forma de la terminal (decisión 285): una vez ofrecida, la persona la sigue usando aunque el click ande
+    for (const p of sinReporte) out.push(`     node ${require('./portable-tools.js').consolePath(marker)} waive-critical --rule ${NO_REPORT_RULE} --file ${p.advisor} --reason '<por qué>'`);
   }
   if (r.problemas.length > sinReporte.length) {
     out.push('   Cada crítico que reportó un revisor va en findings.json como CRITICAL con su regla, tantas veces como lo reportó (pipeline.js write-findings).');

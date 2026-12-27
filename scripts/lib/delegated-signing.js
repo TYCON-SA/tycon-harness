@@ -136,7 +136,7 @@ function confirmadaEnElRegistro(p) {
     return { ok: false, reason: `no pude leer el registro del arnés (${e.code || e.message})` };
   }
   const ok = lineas.some((l) => confirmaLaDesignacion(l, d));
-  if (!ok) return { ok: false, reason: 'la designación de la sesión no está confirmada por el dueño: la sesión designada corre `node scripts/lib/delegated-signing.js confirm-designation` y el dueño la aprueba con un click en el cuadro de opciones, o la confirma en su terminal' };
+  if (!ok) return { ok: false, reason: 'la designación de la sesión no está confirmada por el dueño: la sesión designada corre `node scripts/lib/delegated-signing.js confirm-designation` y el dueño la aprueba con un click en el cuadro de opciones' };
   return { ok: true, designacion: d };
 }
 
@@ -339,7 +339,7 @@ function cli(argv) {
     // la terminal, la frase. Una firma que no dio una persona no confirma nada
     if (!argv.includes('--terminal') && !rw.hasTty()) {
       const propia = process.env.CLAUDE_CODE_SESSION_ID || process.env.TYCON_SESSION_ID || '';
-      if (propia !== d.sesion && propia !== vigente.sesion) { console.error(`🔒 confirm-designation: se corre desde la pestaña de la sesión designada (${d.sesion})${d.sesion !== vigente.sesion ? ` o de la vigente (${vigente.sesion})` : ''}, o en la terminal del dueño.`); return 1; }
+      if (propia !== d.sesion && propia !== vigente.sesion) { console.error(`🔒 confirm-designation: se corre desde la pestaña de la sesión designada (${d.sesion})${d.sesion !== vigente.sesion ? ` o de la vigente (${vigente.sesion})` : ''}; en Codex, el dueño en su terminal.`); return 1; }
       const r = require('./owner-window.js').exigir({ firma: 'designation-confirm', argv: [__filename, ...argv], resumen: `la sesión ${d.sesion} es la «${d.rol}» de esta máquina`, propia });
       if (r.codigo !== 0) { console.error(`🔒 confirm-designation: ${r.motivo}`); return r.codigo === 2 ? 2 : 1; }
       if (!['ventana', 'click', 'mensaje'].includes(r.via)) { console.error(`🔒 confirm-designation: la firma volvió por ${r.via}, y esto lo confirma una persona: no se confirmó nada.`); return 1; }

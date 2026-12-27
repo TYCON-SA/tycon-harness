@@ -18,22 +18,16 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 const fs = require('fs');
 const path = require('path');
 
-const SCHEME = 2;
-
 // Los datos de cada paso (número, nombre de máquina y llano, archivo, equivalencia con el marcador viejo, bandera, si
 // espera a una persona, cómo lo prende un modo y su caja en la oficina) viven al lado, en steps.json, sin dependencias:
 // lo leen también los modos y la oficina. Qué es cada campo lo dice su `__doc`. Va acá y no en la carpeta común de
 // scripts: el pipeline carga solo, también con las skills en un clon aparte.
-const DATA = require('./steps.json');
-const STEPS = DATA.steps;
-// Corre aparte, después del merge (`/tycon-pipeline close`): no está en la numeración.
-const CLOSE_STEP = DATA.close;
+//
+// Lo que sólo lee el marcador (si un paso está hecho o pendiente, el esquema, el cierre de los revisores) vive en
+// run-facts.js, que carga los frenos sin subir al pipeline: acá se devuelve el mismo objeto.
+const RF = require('./run-facts.js');
+const { SCHEME, STEPS, CLOSE_STEP, OLD_IDS, OLD_FLAG, byId, schemeOf, isDone, isPending, pendingSteps, reviewersClose } = RF;
 const TOTAL = STEPS.length;
-
-// Los pasos del marcador viejo, por su número de entonces. Sólo para leer ejecuciones en vuelo y volcados guardados.
-const OLD_IDS = ['0', '0b', '0c', '1', '2', '3', '4', '5', '5b', '6', '7', '7b', '7c', '8', '9'];
-// Sus sub-pasos se daban por hechos con una bandera, como hoy el pase adversarial y la prueba en vivo.
-const OLD_FLAG = { '0b': ['workSignalStarted', 'clockiStarted'], '0c': ['adoMarkedActive'], '5b': ['deepReviewDone'], '7c': ['dodRuntimeChecked'] };
 // El comando que deja la bandera, con su constancia: el freno de complete-step lo nombra (su paso dice el detalle).
 const CLOSE_COMMAND = {
   deepReviewDone: 'marker.js mark-adversarial-result <N confirmados> --type 5b --result <RUN_DIR>/step-05b-adversarial.json --run <runId> --model <modelo> --tests <k promovidas> [--own <p> --in "<rutas de prueba>"] [--deferred <d> --reason "<por qué>"] (con 0 confirmados, sin --tests; step-08-adversarial-pass.md)',
@@ -94,23 +88,11 @@ const OLD_NUMBERS_UNTIL = null;
 // La versión del arnés que trae el esquema 2: la pone el merge. Hasta entonces `--retire-check` la pide con `--since`.
 const SCHEME_TWO_SINCE = null;
 
-const byId = (id) => STEPS.find((s) => s.id === String(id)) || (String(id) === CLOSE_STEP.id ? CLOSE_STEP : null);
 const byNumber = (n) => STEPS.find((s) => s.number === Number(n)) || null;
 /** El paso nuevo que equivale a un id del marcador viejo (el 4 viejo da `implement`; ver `newFromOld` para los dos). */
 const fromOld = (oldId) => STEPS.find((s) => s.old.includes(String(oldId))) || (CLOSE_STEP.old.includes(String(oldId)) ? CLOSE_STEP : null);
 /** Los pasos nuevos que equivalen a un id viejo: el 4 viejo era implementar y correr las pruebas. */
 const newFromOld = (oldId) => [...STEPS, CLOSE_STEP].filter((s) => s.old.includes(String(oldId)));
-
-/** 2 si el marcador es nuevo, 1 si es viejo, `null` si no es ninguno de los dos (ilegible o de un esquema desconocido). */
-function schemeOf(marker) {
-  if (!marker || typeof marker !== 'object' || Array.isArray(marker)) return null;
-  const listas = [marker.stepsCompleted, marker.stepsPending].filter((l) => l !== undefined);
-  if (listas.some((l) => !Array.isArray(l))) return null;
-  const items = listas.flat().map(String);
-  if (marker.stepScheme === SCHEME) return items.every((x) => byId(x)) ? 2 : null;
-  if (marker.stepScheme !== undefined) return null;
-  return items.every((x) => OLD_IDS.includes(x)) ? 1 : null;
-}
 
 /**
  * El nombre llano de un paso: por su nombre de máquina, o por un id del marcador viejo (con el nombre nuevo de la
@@ -131,48 +113,6 @@ function stepNames(ids) {
     if (!out.includes(n)) out.push(n);
   }
   return out.join(', ');
-}
-
-const viejoHecho = (marker, oldId) => {
-  if (OLD_FLAG[oldId] && OLD_FLAG[oldId].some((f) => marker[f] === true)) return true;
-  return (marker.stepsCompleted || []).map(String).includes(oldId);
-};
-
-/** ¿Está hecho el paso `id` (nombre de máquina), en un marcador de cualquiera de los dos esquemas? */
-function isDone(marker, id) {
-  const s = byId(id);
-  if (!marker || !s) return false;
-  if (s.flag && marker[s.flag] === true) return true;
-  if (schemeOf(marker) === 2) return (marker.stepsCompleted || []).map(String).includes(s.id);
-  // el viejo, con la equivalencia: el Arranque con el 0; Hallazgos con el 6 y el 7; los revisores con el 5
-  const old = s.id === 'start' ? ['0'] : s.id === 'reviewers' ? ['5'] : s.old;
-  return old.every((o) => viejoHecho(marker, o));
-}
-
-/** ¿Está pendiente el paso `id`? Sin marcador, o con uno ilegible, nada está pendiente. */
-function isPending(marker, id) {
-  if (!marker || !byId(id)) return false;
-  // una corrida con modo de trabajo (lib/run-mode.js) no tiene pendiente un paso que su modo no hace
-  if (marker.workMode && Array.isArray(marker.workMode.pasos) && byId(id) !== CLOSE_STEP && !marker.workMode.pasos.includes(id)) return false;
-  // y uno que el modo sí hace y no está hecho está pendiente, aunque el marcador lo haya perdido de su lista
-  if (marker.workMode && Array.isArray(marker.workMode.pasos) && schemeOf(marker) === 2 && !byId(id).flag && marker.workMode.pasos.includes(id)) return !isDone(marker, id);
-  const sc = schemeOf(marker);
-  // los que se cierran con su bandera no van en la lista de pendientes (ninguna bandera la vaciaría): están pendientes
-  // mientras la ejecución tenga pasos abiertos y su bandera no esté puesta
-  if (sc !== null && byId(id).flag) return !isDone(marker, id) && Array.isArray(marker.stepsPending) && marker.stepsPending.length > 0;
-  if (sc === 2) return (marker.stepsPending || []).map(String).includes(id) && !isDone(marker, id);
-  if (sc === 1) {
-    const s = byId(id);
-    const old = s.id === 'reviewers' ? ['5'] : s.old;
-    const pend = (marker.stepsPending || []).map(String);
-    return old.some((o) => pend.includes(o)) && !isDone(marker, id);
-  }
-  return false;
-}
-
-/** Los pasos pendientes de un marcador, como nombres de máquina, en el orden de la tabla. */
-function pendingSteps(marker) {
-  return [...STEPS, CLOSE_STEP].filter((s) => isPending(marker, s.id)).map((s) => s.id);
 }
 
 const hoyIso = () => new Date().toISOString().slice(0, 10);
@@ -275,13 +215,6 @@ function startWarningPersonLine(aviso) {
   if (!p || !p.person) return null;
   const que = (aviso.unconfirmed && p.unconfirmed) || p.failed;
   return `Decile a la persona en una línea, ahora: ${que}${aviso.message ? ` (${String(aviso.message).slice(0, 160)})` : ''}; ${p.person}.`;
-}
-
-/** El último cierre de los revisores, en milisegundos: `completedAt` guarda el de la primera vuelta. */
-function reviewersClose(marker) {
-  const t = ((marker && marker.stepTimings) || {}).reviewers || {};
-  const cierre = Date.parse(t.lastCompletedAt || t.completedAt || '');
-  return Number.isFinite(cierre) ? cierre : null;
 }
 
 /**

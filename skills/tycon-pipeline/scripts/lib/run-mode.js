@@ -41,6 +41,7 @@ const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..', '..', '..', '..');
 const S = require('./steps.js');
+const RF = require('./run-facts.js');
 const { isInside, spawnGit } = require('./path-resolver.js');
 const WMC = () => require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
 const WM = () => require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
@@ -132,23 +133,11 @@ function stepName(id) {
   return (s && (s.name || s.label)) || String(id);
 }
 
-function capOf(marker, paso) {
-  const v = marker && marker.workMode && marker.workMode.topes ? marker.workMode.topes[paso] : undefined;
-  return Number.isInteger(v) ? { value: v, source: 'modo' } : null;
-}
-
-function has(marker, paso) {
-  const wm = marker && marker.workMode;
-  if (!wm || !Array.isArray(wm.pasos)) return true;
-  return wm.pasos.includes(paso);
-}
+// `capOf`, `has` y la casilla de `checkOn` sólo leen `marker.workMode`: viven en run-facts.js, que cargan los frenos sin
+// subir al pipeline. Acá se devuelven los mismos.
+const { capOf, has, checkDef, exigirCasilla } = RF;
 
 // --- las casillas de adentro de cada paso ------------------------------------------------------------------------------
-
-const checkDef = (id) => WM().MODE_CHECKS.find((c) => c.id === id);
-function exigirCasilla(casilla) {
-  if (!checkDef(casilla)) throw new Error(`run-mode: «${casilla}» no es una casilla de MODE_CHECKS (${WM().MODE_CHECKS.map((c) => c.id).join(', ')})`);
-}
 
 /** `{ <casilla>: booleano }` con las siete: el valor de la copia, y `false` si el modo no tiene el paso de la casilla. */
 function checksOfCopia(copia) {
@@ -159,23 +148,11 @@ function checksOfCopia(copia) {
 }
 
 /**
- * ¿Corre la casilla en esta corrida? `true` o `false` con `workMode`; `null` sin él (el freno hace lo de hoy). Un
- * `workMode` sin `checks` (un marcador de antes), o con `checks` sin esa casilla o con un valor que no es booleano (un
- * marcador a medio escribir), cuenta como prendida y lo anota: ante la duda, cerrado. Una casilla que no es de
- * `MODE_CHECKS` es un error de quien llama, nunca un `false` callado.
+ * ¿Corre la casilla en esta corrida? La respuesta es la de run-facts.js `checkOn`; acá, sin `log`, una casilla faltante
+ * se anota en `gates.log`.
  */
 function checkOn(marker, casilla, { log = gatesLog } = {}) {
-  exigirCasilla(casilla);
-  const wm = marker && marker.workMode;
-  if (!wm) return null;
-  const faltante = () => {
-    log({ name: 'mode-checks-missing', status: 'warning', casilla, repo: marker.repoPath || null, modo: wm.id || null });
-    return true;
-  };
-  if (!wm.checks || typeof wm.checks !== 'object' || Array.isArray(wm.checks)) return faltante();
-  if (Array.isArray(wm.pasos) && !wm.pasos.includes(checkDef(casilla).step)) return false;
-  if (typeof wm.checks[casilla] !== 'boolean') return faltante();
-  return wm.checks[casilla];
+  return RF.checkOn(marker, casilla, { log });
 }
 
 /**

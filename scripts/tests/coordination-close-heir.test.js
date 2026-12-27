@@ -46,7 +46,7 @@ function closeLab() {
   git(repo, 'add', '.');
   git(repo, 'commit', '-qm', 'base');
   git(repo, 'push', '-q', 'origin', 'main');
-  return { root, home, repo, closeOpts: { home, arnes, now: NOW, env: { CLAUDE_CODE_SESSION_ID: COORD_SID, TYCON_REPOS_ROOT: repos } } };
+  return { root, home, repo, closeOpts: { home, arnes, now: NOW, env: { CLAUDE_CODE_SESSION_ID: COORD_SID, TYCON_REPOS_ROOT: repos }, pidAlive: () => false } };
 }
 function commitIn(dir, file = 'b.txt') {
   fs.writeFileSync(path.join(dir, file), 'y\n');
@@ -57,7 +57,7 @@ function commitIn(dir, file = 'b.txt') {
 const bg = (t, name, cwd, extra = {}) => fs.writeFileSync(path.join(t.home, '.claude', 'sessions', `sid-${name}.json`), JSON.stringify({
   pid: process.pid, sessionId: `sid-${name}`, name, nameSource: 'user', status: 'idle', statusUpdatedAt: NOW - 20 * 60000, cwd, kind: 'bg', jobId: `job-${name}`, startedAt: 1000, ...extra,
 }));
-// A toy launcher that keeps every call.
+// A toy launcher that keeps every call. closeOpts takes the session's process (this test's) as ended after the stop.
 function closer(t) {
   const script = path.join(t.root, 'closer.js');
   fs.writeFileSync(script, `require('fs').appendFileSync(${JSON.stringify(path.join(t.root, 'closed.log'))}, process.argv.slice(2).join(' ') + '\\n');\n`);

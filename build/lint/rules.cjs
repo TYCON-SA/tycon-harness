@@ -56,7 +56,8 @@ const installedNeighbors = {
 module.exports = function lintConfig({ n, regexp, globals }) {
   return [
     // un comentario dentro del archivo (`eslint-disable`, `global`) no apaga nada: si lo hiciera, un archivo nuevo
-    // callaría una regla sin dejar rastro. Toda excepción va en este archivo, con su motivo (y su cambio pide firma)
+    // callaría una regla sin dejar rastro. Toda excepción va en este archivo, con su motivo; el pedido que la suma pide la
+    // firma del dueño sólo si las reglas de la base dan rojo con él
     { linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'off' } },
     {
       files: ['**/*.js', '**/*.cjs'],

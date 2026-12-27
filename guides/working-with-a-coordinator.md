@@ -37,8 +37,7 @@ También puede decidir qué firmas de rutina le delega y en qué máquinas. Si n
 
    > Esta sesión es la coordinadora
 
-2. La sesión lo anota y recibe la orden de leer sus reglas. Con el rol en el perfil, te pide que lo confirmes, con un
-   click o desde tu terminal. Sin confirmar, o sin perfil, ordena a las demás, pero no firma nada ni recibe tus firmas
+2. La sesión lo anota y recibe la orden de leer sus reglas. Con el rol en el perfil, te pide que lo confirmes con un click. Sin confirmar, o sin perfil, ordena a las demás, pero no firma nada ni recibe tus firmas
    para otra sesión.
 
 Con eso ya está. `/coordinate` te muestra el estado de la máquina cuando quieras verlo.

@@ -546,6 +546,8 @@ function main(argv) {
       antes = cuadroAntes({ tipo, args: argv.slice(3), casa: require('./real-home.js').casaDeLaCuenta(), cwd: process.cwd(), sesion: process.env.CLAUDE_CODE_SESSION_ID });
     } catch (err) { antes = { ok: false, falla: true, motivo: `se cayó al armarlo (${String((err && err.message) || err).split('\n')[0].slice(0, 200)})` }; }
     const r = textoDeShow(antes);
+    // un cuadro que espera un click: PowerShell arranca mientras la persona lo lee (owner-window.js `despertarPowerShell`)
+    if (antes && antes.ok) require('./owner-window.js').despertarPowerShell();
     (r.codigo === 0 ? process.stdout : process.stderr).write(r.salida);
     return r.codigo;
   }

@@ -98,8 +98,8 @@ function muestra({ story, carpeta: dada, ejecucion, camino, casa, userInfo, ahor
   } catch (e) { error = (e && e.message) || String(e); }
   const texto = error
     ? `${cabeza}   No pude anotar la muestra (${error}): sin ella no hay firma posible, y el pase corre.\n`
-      + `   Con la muestra anotada, una persona firma con: ${cmds[0]}  (o en su terminal: ${cmds[1]})\n`
-    : `${cabeza}   Para saltearlo, que lo firme una persona, no el agente:\n     en la ventana de permiso o, sin ventana, con su click en el cuadro de opciones o su «aprobado»: ${cmds[0]}\n     en su terminal:           ${cmds[1]}\n`;
+      + `   Con la muestra anotada, una persona firma con: ${cmds[0]}\n`
+    : `${cabeza}   Para saltearlo, que lo firme una persona, no el agente:\n     en la ventana de permiso o, sin ventana, con su click en el cuadro de opciones o su «aprobado»: ${cmds[0]}\n     en Codex, que no tiene cuadro, en su terminal: ${cmds[1]}\n`;
   return { renglon, texto, comandos: cmds, ...(error ? { error } : {}) };
 }
 
@@ -257,7 +257,7 @@ function idDeLaHistoria(story) {
 function firmarSalteo({ story: dada, motivo, argv = [], sesion = null, casa, userInfo, ahora = Date.now(), maquina, exigir, aprobar } = {}) {
   const story = dada ? idDeLaHistoria(dada) : dada;
   const prohibida = PROHIBIDAS.find((b) => argv.some((w) => w === b || String(w).startsWith(`${b}=`)));
-  if (prohibida) return { codigo: 1, motivo: `${prohibida} no firma: el salteo lo firma una persona en la ventana de permiso o, sin ventana, con su click en el cuadro de opciones o su «aprobado» (este comando sin ${prohibida}), o en su terminal (--terminal)` };
+  if (prohibida) return { codigo: 1, motivo: `${prohibida} no firma: el salteo lo firma una persona en la ventana de permiso o, sin ventana, con su click en el cuadro de opciones o su «aprobado» (este comando sin ${prohibida})` };
   if (!story || !String(motivo || '').trim()) return { codigo: 2, motivo: 'faltan --story <S> y --reason "<motivo>"' };
   let c;
   try { c = casaDe(casa, userInfo); } catch (e) { return { codigo: 2, motivo: e.message }; }

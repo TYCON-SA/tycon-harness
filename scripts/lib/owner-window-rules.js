@@ -24,14 +24,18 @@ const path = require('path');
 const SIGO = Object.freeze({ que: 'sigo' });
 const NO_HACE_FALTA = Object.freeze({ que: 'no-hace-falta' });
 const sigo = (datos) => (datos ? Object.freeze({ que: 'sigo', datos: Object.freeze({ ...datos }) }) : SIGO);
-const niego = (texto, { terminal = false } = {}) => Object.freeze({ que: 'niego', texto: String(texto), terminal: !!terminal });
+// `motivo`: el código de la causa, de la lista cerrada del registro (guard-record.js `CAUSAS_SIN_CLICK`); el freno lo
+// anota en lugar del motivo de siempre, así el buzón dice en qué caso cae cada máquina
+const niego = (texto, { terminal = false, motivo } = {}) => Object.freeze({ que: 'niego', texto: String(texto), terminal: !!terminal, ...(motivo ? { motivo } : {}) });
 
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const una = (s, n = 300) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 // owner-window.js carga este archivo al arrancar: las reglas que usan sus funciones la cargan en el momento
 const OW = () => require('./owner-window.js');
 
-const SIN_GIT_BASH = 'esta máquina no tiene Git Bash: instalá Git para Windows (winget install Git.Git, y volvé a abrir la herramienta), que hace falta para los controles que son guiones de bash y para firmar con un click; mientras tanto, para firmar queda --terminal, en la ventana nueva de tres palabras';
+// lo que evita la terminal va primero; la terminal queda como último recurso (decisión 285), y `harness.js doctor` ya
+// avisa que falta Git para Windows antes de la primera firma
+const SIN_GIT_BASH = 'esta máquina no tiene Git Bash: decile a la persona que instale Git para Windows (winget install Git.Git, y que vuelva a abrir la herramienta), que hace falta para los controles que son guiones de bash y para firmar con un click; hasta entonces, en esta máquina ningún click se puede comprobar';
 
 // --- la tabla de formas de la consola ---------------------------------------------------------------------------------
 
@@ -239,7 +243,8 @@ function herramientaQueNoEsConsola({ herramienta }) {
  */
 function codexSinVentana({ evento }) {
   if (!(evento && evento.turn_id)) return SIGO;
-  return niego('Codex no tiene ventana de permiso: pedirla deja correr el comando', { terminal: true });
+  // la única excepción de la decisión 285: Codex no tiene cuadro, y la terminal es su salida
+  return niego('Codex no tiene ventana de permiso: pedirla deja correr el comando. La persona también la puede dar con el mismo comando desde una sesión de Claude Code', { terminal: true });
 }
 
 /**
@@ -249,19 +254,23 @@ function codexSinVentana({ evento }) {
  */
 function powerShellSinComando({ enWindows, herramienta, gitBash, anotar }) {
   if (!enWindows || herramienta === 'Bash') return SIGO;
-  const seguir = gitBash().path ? 'corré la firma por la consola Bash de la herramienta, o con --terminal' : SIN_GIT_BASH;
+  const hay = Boolean(gitBash().path);
+  const seguir = hay ? 'repetí el mismo comando, solo y en su forma exacta, por la consola Bash de la herramienta: ahí sale el cuadro y el click se comprueba' : SIN_GIT_BASH;
   anotar({ consola: 'powershell' });
-  return niego(`la línea de la consola PowerShell no dice qué comando corre, así que no se puede comparar con lo aprobado: ${seguir}`, { terminal: true });
+  return niego(`la línea de la consola PowerShell no dice qué comando corre, así que no se puede comparar con lo aprobado: ${seguir}`, { terminal: true, motivo: hay ? 'consola-powershell' : 'sin-git-bash' });
 }
 
-/** Sin el árbol de procesos, el click no se puede comprobar: ahí la terminal es la única vía. */
+/**
+ * Sin el árbol de procesos, el click no se puede comprobar. La lectura vence con la máquina muy cargada: lo primero es
+ * repetir cuando baje la carga; la terminal, el último recurso.
+ */
 function arbolIlegible({ arbol }) {
-  return arbol ? SIGO : niego('no pude leer los procesos de la máquina', { terminal: true });
+  return arbol ? SIGO : niego('no pude leer los procesos de la máquina, y sin ellos el click no se puede comprobar: repetí el mismo comando en un rato, cuando la máquina esté menos cargada', { terminal: true, motivo: 'procesos-ilegibles' });
 }
 
 /** Sin la herramienta en el árbol, el click tampoco se puede comprobar. */
 function sinLaHerramienta({ arriba, i }) {
-  return i >= 0 ? SIGO : niego(OW().sinHerramienta(arriba), { terminal: true });
+  return i >= 0 ? SIGO : niego(`${OW().sinHerramienta(arriba)}, y sin ella el click no se puede comprobar. Si la sesión corre en Claude Code, es una falla del arnés en esta máquina y queda anotada`,{ terminal: true, motivo: 'sin-herramienta' });
 }
 
 /**
@@ -467,7 +476,8 @@ function soloPorTerminalEnWindows({ porQueNoPasa, anotar }) {
   const motivo = porQueNoPasa();
   if (!motivo) return SIGO;
   anotar({ windows: 'solo-terminal' });
-  return niego(motivo);
+  // el click tampoco se puede comprobar: la negativa lleva su código de causa, que el freno anota (decisión 285)
+  return niego(motivo, { motivo: OW().CAUSA_DE_NO_PASA.get(motivo) });
 }
 
 // --- la sesión destino ------------------------------------------------------------------------------------------------
@@ -789,7 +799,11 @@ function aprobacionDeLaPersona(e) {
   // la que ganó a la firma de trámite ya se buscó con este mismo cuadro
   const ap = e.aprobadaAntes || a.aprobacionExplicita({ pendientes: e.pendientes, sesion: e.sesion, destino: e.destino, casa: e.casa, ahora: e.ahora, cwd: e.evento.cwd, aprobaciones: e.aprobaciones,
     herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, cuadro: cuadro || {}, arbol: e.arbol, ...(e.enSuPestana ? { enLaLista: false } : {}) });
-  if (ap.ok) return sigo({ aprobada: ap, delegada: null });
+  if (ap.ok) {
+    // el click valió: el mismo cuadro pedido otra vez más tarde es un pedido nuevo, no un intento fallido
+    if (e.enWindows && cuadro && cuadro.sello) olvidarCuadro(e.casa, { firma: e.pendientes[0], sesion: e.sesion, sello: cuadro.sello });
+    return sigo({ aprobada: ap, delegada: null });
+  }
   if (e.delegada) return sigo({ sinAprobacion: ap.motivo });
   return sigo({ sinAprobacion: ap.motivo, sinPersona: { aprobacion: ap, cuadro } });
 }
@@ -816,7 +830,7 @@ function negativaSinVentana(e) {
   }
   if (!(enWindows || deFondo || !rutina.ok || haciaLaCoordinadora)) return SIGO;
   const porQue = soloClick ? (firmaGuion === a.SOBRE_CUPO ? 'pasar el tope del camino corto no se aprueba en la ventana' : 'esto lo firma el dueño con un click en esta pestaña, no la ventana')
-    : clickDelDueno ? (a.DELEGADAS_POR_DEFECTO.includes(pendientes[0]) ? 'esto lo firma el click del dueño, o la coordinadora pedida para esta sesión; no la ventana' : 'esto lo firma sólo el click del dueño, no la ventana ni la delegación') : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
+    : clickDelDueno ? (a.DELEGADAS_POR_DEFECTO.includes(pendientes[0]) ? 'esto lo firma el click del dueño, o la coordinadora pedida para esta sesión; no la ventana' : 'esto lo firma sólo el click del dueño, no la ventana; la coordinadora, sólo en el modo suspendido') : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
     : haciaLaCoordinadora ? 'con la coordinadora viva, la firma no se pide en la ventana de esta pestaña: se la pasa ella al dueño'
     : `${e.laPestana}: la ventana se aprobaría sola, sin el Sí del dueño`;
   // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería. La que se comprueba
@@ -834,13 +848,13 @@ function negativaSinVentana(e) {
     // si el guion la negara, el cuadro cambiaría después del click (T-1829)
     const nadieMira = deFondo || haciaLaCoordinadora;
     if (c && c.sinRespuesta && nadieMira && yaComprobada && !a.CHEQUEO_APARTE[firmaGuion]) {
-      const t = a.terminalDe(pendientes, e.paraTerminal);
-      return respondo({ decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Volvé a correr el mismo comando cuando baje la carga.${t ? ` Si el chequeo vuelve a no contestar, la firma la da el dueño en su terminal: ${una(t, 600)}` : ''}` });
+      // sin la terminal (decisión 285): la ejecución espera a que el chequeo conteste
+      return respondo({ decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Volvé a correr el mismo comando cuando baje la carga. Si el chequeo vuelve a no contestar, la ejecución espera: repetí el mismo comando más tarde, y la firma no se pide por otro camino` });
     }
     // sin respuesta del chequeo, la que tiene su comando aparte no va a la lista: no se sabe si el click serviría (T-1208)
     if (nadieMira && c && c.sinRespuesta && a.CHEQUEO_APARTE[firmaGuion]) {
       const mirar = (can.palabras || []).map((p) => (p === firmaGuion ? a.CHEQUEO_APARTE[firmaGuion] : p)).join(' ');
-      return respondo({ decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Mirá antes si pasaría, sin firmar: ${una(mirar, 600)}. Si dice «pasaría», volvé a pedirla; si no, arreglá lo que diga. Si el chequeo vuelve a no contestar, la firma la da el dueño en su terminal: ${una(`${(can.palabras || []).join(' ')} --terminal`, 600)}` });
+      return respondo({ decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Mirá antes si pasaría, sin firmar: ${una(mirar, 600)}. Si dice «pasaría», volvé a pedirla; si no, arreglá lo que diga. Si el chequeo vuelve a no contestar, la ejecución espera: repetí el mismo comando más tarde, y la firma no se pide por otro camino` });
     }
   }
   const anotado = a.anotarNegativa({ casa, sesion, destino, guion: e.guion, pendientes, comando: e.comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora: e.ahora, deFondo, lista: e.lista, enSuPestana: e.enSuPestana });
@@ -863,63 +877,159 @@ function negativaSinVentana(e) {
   const sinLista = coordinadora && !anotado ? a.porQueSinLista({ casa, pendientes, destino, sesion, cuadro }) : null;
   const noSeDesvio = e.sinDesvio ? `No se desvió a la coordinadora: ${una(e.sinDesvio, 200)}` : null;
   const r = a.negarSinVentana(`${porQue}${rutina.motivo && !enWindows ? `, y ${rutina.motivo}` : ''}; ${motivoDeLaAprobacion}${noSeDesvio ? `. ${noSeDesvio}` : ''}`, pendientes, e.paraTerminal, cuadro, deFondo, anotado, coordinadora, sinLista);
-  // en Windows la terminal sigue a mano sólo si el click no se pudo comprobar: uno de esta firma que no se pudo leer, o el
-  // mismo cuadro pedido otra vez (un click que el gancho no anotó, o que no valió, se ve como ninguno; con el cuadro en la
-  // lista de la coordinadora, el comando repetido después de su aviso). La primera vez, sólo el cuadro. La lista que no
-  // terminó en su plazo no habla de ningún click: se repite el comando
-  const otraVez = enWindows && r.cuadro && r.cuadro.sello ? cuadroYaDado(casa, { firma: pendientes[0], sesion, sello: r.cuadro.sello, ahora: e.ahora }) : false;
-  const conTerminal = enWindows && (clickSinLeer || otraVez) && !/terminal/.test(r.texto) && !a.listaSinTerminar(cuadro && cuadro.error);
+  // en Windows un click que no se pudo comprobar no lleva a la terminal (decisión 285): se vuelve a dar el mismo cuadro,
+  // con el motivo. Cada vez que se pide el mismo cuadro cuenta como un click que no llegó (uno que el gancho no anotó, que
+  // no valió o que no se pudo leer; con el cuadro en la lista de la coordinadora, el comando repetido después de su
+  // aviso). Después de INTENTOS_DEL_CUADRO la ejecución espera: sin cuadro ni terminal, y la firma no pasa a la
+  // coordinadora. La falla se anota una sola vez en el registro que sube al buzón, con el código de su causa. La lista que
+  // no terminó en su plazo no habla de ningún click: se repite el comando y no cuenta
+  const cuenta = Boolean(enWindows && r.cuadro && r.cuadro.sello && !a.listaSinTerminar(cuadro && cuadro.error));
+  const dado = cuenta ? cuadroYaDado(casa, { firma: pendientes[0], sesion, sello: r.cuadro.sello, ahora: e.ahora }) : { antes: 0, recienAnotada: false };
+  if (dado.antes >= INTENTOS_DEL_CUADRO) {
+    const motivo = dado.recienAnotada ? { motivo: causaDelClick(clickSinLeer, motivoDeLaAprobacion) } : {};
+    return respondo({ decision: 'deny', firmas: pendientes, texto: esperaSinClick(motivoDeLaAprobacion, dado.recienAnotada, dado.hasta), ...motivo });
+  }
+  const fallas = cuenta ? Math.max(dado.antes, clickSinLeer ? 1 : 0) : 0;
   // en Windows la negativa es la forma de entregar el cuadro: con el cuadro en esta pestaña se dice que no es un error, y
-  // que repetir el comando sin la aprobación no firma. Sólo la primera vez: con la terminal, el click pudo haberse dado. No
-  // va donde el cuadro lo muestra la coordinadora, ni donde no hay cuadro
-  const aviso = enWindows && !conTerminal && r.cuadro && /mostrale AskUserQuestion/.test(r.texto) ? `${NO_ES_UN_ERROR} Por qué: ` : '';
-  const texto = `${aviso}${r.texto}${conTerminal ? ` Si el click no se puede comprobar en esta máquina, va en la terminal: ${a.terminalDe(pendientes, e.paraTerminal) || 'el mismo comando con --terminal'}.` : ''}`;
+  // que repetir el comando sin la aprobación no firma; desde el segundo intento, que el click anterior no se pudo
+  // comprobar. No va donde no hay cuadro
+  const conCuadro = Boolean(enWindows && r.cuadro && /mostrale AskUserQuestion/.test(r.texto));
+  const aviso = fallas > 0 ? `${otraVezElCuadro(fallas, conCuadro)} Por qué: ` : conCuadro ? `${NO_ES_UN_ERROR} Por qué: ` : '';
+  const texto = `${aviso}${r.texto}`;
   return respondo(texto === r.texto ? r : { ...r, texto });
 }
 
 // lo primero que dice la negativa de Windows que trae el cuadro para esta pestaña
 const NO_ES_UN_ERROR = 'No es un error: así llega el cuadro de esta firma. Sin la aprobación de la persona, repetir el comando se niega igual.';
-// cuánto vale la marca de un cuadro ya dado: pasado ese tiempo, el mismo cuadro cuenta como pedido por primera vez
-const CUADRO_DADO_MS = 12 * 60 * 60 * 1000;
+// cuántas veces se da el mismo cuadro sin un click comprobado antes de dejar la ejecución esperando (lo decidió la
+// coordinadora el 26/12): a la tercera falla no es mala suerte, es la máquina
+const INTENTOS_DEL_CUADRO = 3;
+// cuánto vale la marca de un cuadro ya dado: pasado ese tiempo, el mismo cuadro cuenta como pedido por primera vez. Cada
+// pedido cuenta, aunque nadie haya visto el cuadro: una sesión que insiste sola llega a la espera, y por eso la espera es
+// corta: la persona nunca queda más de media hora sin cuadro
+const CUADRO_DADO_MS = 30 * 60 * 1000;
+// cuánto se recuerda que la falla de un cuadro ya quedó en el registro: las medias horas que siguen no la anotan otra vez
+const FALLA_ANOTADA_MS = 12 * 60 * 60 * 1000;
+
+/** El segundo y el tercer intento: el click anterior no se pudo comprobar, y va el mismo cuadro otra vez. */
+function otraVezElCuadro(fallas, conCuadro) {
+  const intento = `intento ${fallas + 1} de ${INTENTOS_DEL_CUADRO}`;
+  return conCuadro ? `El click anterior no se pudo comprobar, así que la firma sigue pendiente. No es un error de la persona: mostrale el mismo cuadro otra vez y decile que un click alcanza (${intento}).`
+    : `El click anterior no se pudo comprobar, así que la firma sigue pendiente (${intento}).`;
+}
 
 /**
- * ¿Este mismo cuadro (su sello: la firma, la sesión y el código) ya se le dio a la sesión en las últimas horas? Cada sello
- * guarda su hora en la marca de su firma y sesión, así que pedir otro en el medio no lo borra. La primera vez lo anota y
- * dice que no. Una marca que no se puede leer ni escribir dice que sí: la terminal sale, como antes.
+ * La causa de la falla, con un código de la lista cerrada del registro (guard-record.js `CAUSAS_SIN_CLICK`): un click
+ * que no se pudo leer, uno que se leyó y no valió, o ninguno anotado (el cuadro no se contestó, o el gancho no lo anotó).
+ */
+function causaDelClick(clickSinLeer, motivo) {
+  if (clickSinLeer) return 'click-sin-leer';
+  return /no hay un click (?:del dueño |de la persona )?en el cuadro/.test(String(motivo || '')) ? 'click-sin-anotar' : 'click-que-no-vale';
+}
+
+/**
+ * La hora `ms` como la lee la persona en su reloj: HH:MM, en la hora de la máquina, redondeada al minuto siguiente si
+ * trae segundos: cortada, un pedido hecho a esa hora en punto llega antes de que venza la cuenta y suma un intento.
+ */
+function horaDeReloj(ms) {
+  const d = new Date(Math.ceil(ms / 60000) * 60000);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * La negativa después del último intento: la ejecución espera hasta `hasta` (la hora en que vence la marca del cuadro).
+ * Ni terminal ni coordinadora, y la persona sabe qué hacer y a qué hora.
+ */
+function esperaSinClick(motivo, recienAnotada, hasta) {
+  const cuando = Number.isFinite(hasta) ? `desde las ${horaDeReloj(hasta)}` : `en ${Math.round(CUADRO_DADO_MS / 60000)} minutos`;
+  return `El cuadro de esta firma ya se dio ${INTENTOS_DEL_CUADRO} veces y ningún click se pudo comprobar en esta máquina (${una(motivo, 300)}). `
+    + `No es algo que la persona hizo mal: es una falla del arnés en esta máquina, y ${recienAnotada ? 'quedó' : 'ya está'} anotada en el registro que sube al buzón del equipo, así quien mantiene el arnés la ve hoy. `
+    + 'Esta ejecución queda esperando la firma: no se firma por la terminal ni la da la coordinadora. No vuelvas a pedir el cuadro antes de esa hora. '
+    + 'Decíselo así a la persona, y que mientras tanto puede seguir con otra historia u otra ejecución, revisar el código o escribir la próxima historia. '
+    + `El cuadro se puede pedir otra vez ${cuando}: pedí el mismo comando una sola vez, y vuelve a dar el cuadro.`;
+}
+
+/** La marca de cuadros dados de una firma y una sesión (`cuadroYaDado`), o null si la sesión no tiene la forma de siempre. */
+function marcaDeCuadros(casa, firma, sesion) {
+  if (!/^[\w-]+$/.test(String(sesion || ''))) return null;
+  try { return path.join(OW().carpeta(casa), 'cuadros-dados', `${String(firma).replace(/[^\w-]/g, '_')}--${sesion}.json`); } catch (_) { return null; }
+}
+
+/**
+ * El click de este cuadro valió: su sello sale de la marca, así el mismo comando pedido otra vez (un escape repetido, la
+ * misma firma en otra vuelta) empieza la cuenta de cero y no llega a la espera con una falla que no hubo. Lo que no se
+ * puede leer o escribir queda como está: la marca vence sola a la media hora.
+ */
+function olvidarCuadro(casa, { firma, sesion, sello }) {
+  // sin efectos (owner-window.js `cuadroSinEfectos`) no se toca la marca, igual que en `cuadroYaDado`
+  if (A().enModoSinEfectos()) return;
+  const marca = marcaDeCuadros(casa, firma, sesion);
+  if (!marca) return;
+  try {
+    const sellos = JSON.parse(fs.readFileSync(marca, 'utf8'));
+    if (!sellos || typeof sellos !== 'object' || Array.isArray(sellos) || !(sello in sellos)) return;
+    delete sellos[sello];
+    const temporal = `${marca}.${process.pid}.tmp`;
+    fs.writeFileSync(temporal, `${JSON.stringify(sellos)}\n`);
+    fs.renameSync(temporal, marca);
+  } catch (_) { /* sin la marca, o ilegible: nada que olvidar */ }
+}
+
+/**
+ * Cuántas veces se le dio a la sesión este mismo cuadro (su sello: la firma, la sesión y el código) en la última media
+ * hora, antes de ahora: `{ antes, recienAnotada, hasta }`; `hasta`, desde la segunda vez, es la hora en que la cuenta
+ * vence y el cuadro se puede pedir otra vez. Cada sello guarda en la marca de su firma y sesión la hora de la primera
+ * vez y las veces, así que pedir otro en el medio no lo borra. Cada llamada suma una. `recienAnotada` es true una sola
+ * vez por sello en FALLA_ANOTADA_MS, aunque la cuenta venza varias veces: en la llamada que llega a INTENTOS_DEL_CUADRO,
+ * que es la que anota la falla. Una marca que no se puede leer ni escribir cuenta como la primera vez: se da el cuadro,
+ * nunca la terminal.
  */
 function cuadroYaDado(casa, { firma, sesion, sello, ahora }) {
+  const primera = { antes: 0, recienAnotada: false };
   // sin efectos (owner-window.js `cuadroSinEfectos`) no se anota: la marca cambia el texto de la negativa, no el cuadro
-  if (A().enModoSinEfectos()) return false;
-  // una sesión con otra forma no arma la ruta de la marca, y sin la hora no se sabe la edad: la terminal sale, como antes
-  if (!/^[\w-]+$/.test(String(sesion || '')) || !Number.isFinite(ahora)) return true;
+  if (A().enModoSinEfectos()) return primera;
+  // una sesión con otra forma no arma la ruta de la marca, y sin la hora no se sabe la edad
+  const marca = marcaDeCuadros(casa, firma, sesion);
+  if (!marca || !Number.isFinite(ahora)) return primera;
   try {
-    const marca = path.join(OW().carpeta(casa), 'cuadros-dados', `${String(firma).replace(/[^\w-]/g, '_')}--${sesion}.json`);
-    const vigente = (ts) => { const edad = ahora - Date.parse(ts); return edad >= 0 && edad < CUADRO_DADO_MS; };
+    // la primera vez se guarda sólo la hora (vale como una vez); desde la segunda, la hora y las veces
+    const leer =(v) => (typeof v === 'string' ? { desde: v, veces: 1 } : v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+    const vigente = (v) => { const x = leer(v); const edad = x ? ahora - Date.parse(x.desde) : NaN; return edad >= 0 && edad < CUADRO_DADO_MS; };
     // con un temporal y un renombre, una escritura cortada no deja una marca a medias
-    const anotar = (sellos) => {
+    const anotar = (sellos, este) => {
       fs.mkdirSync(path.dirname(marca), { recursive: true });
       const temporal = `${marca}.${process.pid}.tmp`;
-      fs.writeFileSync(temporal, `${JSON.stringify({ ...sellos, [sello]: new Date(ahora).toISOString() })}\n`);
+      fs.writeFileSync(temporal, `${JSON.stringify({ ...sellos, [sello]: este })}\n`);
       fs.renameSync(temporal, marca);
     };
+    const nuevo = () => new Date(ahora).toISOString();
     let texto;
-    try { texto = fs.readFileSync(marca, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') return true; }
-    if (texto === undefined) { anotar({}); return false; }
+    try { texto = fs.readFileSync(marca, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') return primera; }
+    if (texto === undefined) { anotar({}, nuevo()); return primera; }
     let antes = null;
     try { antes = JSON.parse(texto); } catch (_) { /* dañada: se trata abajo */ }
-    // una marca dañada, o una hora de este cuadro que no se lee o está en el futuro, no dice que sea la primera vez: se
-    // anota limpia y la terminal sale
-    if (!antes || typeof antes !== 'object' || Array.isArray(antes)) { anotar({}); return true; }
-    const edad = ahora - Date.parse(antes[sello]);
-    // los sellos vencidos o ilegibles se van: la marca no crece
-    const quedan = Object.fromEntries(Object.entries(antes).filter(([clave, ts]) => clave !== sello && vigente(ts)));
-    if (Object.prototype.hasOwnProperty.call(antes, sello) && !(edad >= CUADRO_DADO_MS)) {
-      if (!vigente(antes[sello])) anotar(quedan);
-      return true;
+    // una marca dañada se anota limpia
+    if (!antes || typeof antes !== 'object' || Array.isArray(antes)) { anotar({}, nuevo()); return primera; }
+    // la hora en que la falla de este sello quedó en el registro, mientras se recuerde: las medias horas que siguen no la
+    // anotan otra vez
+    const fallaQueSigue = (v) => { const x = leer(v); const edad = x && x.falla ? ahora - Date.parse(x.falla) : NaN; return edad >= 0 && edad < FALLA_ANOTADA_MS ? x.falla : null; };
+    // los sellos vencidos o ilegibles se van, salvo los que recuerdan su falla: la marca no crece
+    const quedan = Object.fromEntries(Object.entries(antes).filter(([clave, v]) => clave !== sello && (vigente(v) || fallaQueSigue(v))));
+    // una hora de este cuadro que no se lee, vencida o en el futuro: la primera vez otra vez, con la falla que recuerda
+    if (!vigente(antes[sello])) {
+      const recordada = fallaQueSigue(antes[sello]);
+      anotar(quedan, recordada ? { desde: nuevo(), veces: 1, falla: recordada } : nuevo());
+      return primera;
     }
-    anotar(quedan);
-    return false;
-  } catch (_) { return true; }
+    const este = leer(antes[sello]);
+    const veces = Number.isInteger(este.veces) && este.veces > 0 ? este.veces : 1;
+    // la falla arrastrada de otra media hora vale mientras se recuerde: vencida, la de ahora se anota
+    const anotada = fallaQueSigue(antes[sello]);
+    const recienAnotada = veces >= INTENTOS_DEL_CUADRO && !anotada;
+    const falla = anotada || (recienAnotada ? new Date(ahora).toISOString() : null);
+    anotar(quedan, { desde: este.desde, veces: veces + 1, ...(falla ? { falla } : {}) });
+    return { antes: veces, recienAnotada, hasta: Date.parse(este.desde) + CUADRO_DADO_MS };
+  } catch (_) { return primera; }
 }
 
 /**
@@ -1100,6 +1210,6 @@ const REGLAS = Object.freeze({
 
 module.exports = {
   SIGO, NO_HACE_FALTA, sigo, niego, respondo, REGLAS, REGLAS_DE_QUIEN_FIRMA, SIN_GIT_BASH,
-  FORMAS_DE_CONSOLA, expresionDe, reconocerConsola, consolaConOtraForma, guardiaDe, cuadroYaDado,
+  FORMAS_DE_CONSOLA, expresionDe, reconocerConsola, consolaConOtraForma, guardiaDe, cuadroYaDado, causaDelClick,
   ...REGLAS,
 };

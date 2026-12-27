@@ -76,7 +76,7 @@ function cmdMarkDodRuntimeChecked(payloadJson) {
       console.error('  Corré el E2E y apuntá evidencePath a un archivo .advisors/dod-runtime/<story>-*.md');
       console.error('  que documente el resultado (debe mencionar playwright / tests/e2e / @story- / E2E-N).');
       console.error('  Una story de UI no se exime («Probar en vivo»). Si está marcada UI y no tiene superficie de UI real,');
-      console.error('  declararla a mano lo decide la persona (lo firma en la ventana de permiso o en su terminal; queda en gates.log).');
+      console.error('  declararla a mano lo decide la persona (lo firma en la ventana de permiso o con un click en el cuadro; queda en gates.log).');
       process.exit(2);
     }
   }
@@ -546,7 +546,7 @@ function cmdSetCheck(name, status, flag) {
     console.error("  CADA AC de UI (regla DODRT-C5.1). Usá:");
     console.error("    marker.js run-check dod -- npx playwright test <spec> --workers=1");
     console.error("  (captura el exit code real → provenance=run-check, no falseable).");
-    console.error("  Una excepción (raro, p.ej. story sin superficie de UI real) la decide la persona (la firma en la ventana de permiso o en su terminal).");
+    console.error("  Una excepción (raro, p.ej. story sin superficie de UI real) la decide la persona (la firma en la ventana de permiso o con un click en el cuadro).");
     console.error("  (queda logueado como provenance=manual-forced en gates.log).");
     process.exit(2);
   }

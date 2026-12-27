@@ -47,8 +47,8 @@ const VSCODE_ENTRYPOINT = 'claude-vscode';
 const DESKTOP_ENTRYPOINT = 'claude-desktop';
 // `claude -p` no tiene quien lea el aviso ni conteste un cuadro: al arrancar no se dice nada.
 const STARTUP_ENTRYPOINTS = ['cli', VSCODE_ENTRYPOINT];
-// El aviso de la versión vieja sale también en la app de escritorio. La medición del cuadro (`boxNotice`) no: en la app
-// no se midió todavía cómo sale el cuadro ni cómo se anota el click.
+// El aviso de la versión vieja sale también en la app de escritorio. La medición del cuadro (`boxNotice`) no corre ahí:
+// en la app el cuadro de firma sale y el click se anota, así que no hay nada que medir.
 const VERSION_NOTICE_ENTRYPOINTS = [...STARTUP_ENTRYPOINTS, DESKTOP_ENTRYPOINT];
 
 const SHAPE = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -283,8 +283,8 @@ function doctorItems({ env = process.env, platform = process.platform, run = spa
     if (p.status === 'old') return { level: 'warn', text: `Claude — ${lateText(p.key, p.version)}` };
     return { level: 'ok', text: `Claude — ${NAMES[p.key]}: ${p.version}` };
   });
-  // en la app no se mide el cuadro (`boxNotice`): una versión al día no dice que la firma con cuadro ande ahí
-  if (entrypoint === DESKTOP_ENTRYPOINT) items.push({ level: 'warn', text: `Claude — ${NAMES.desktop}: no medí si el cuadro de firma sale ni si tu click se anota; ahí aprobá escribiendo «aprobado», o firmá por la terminal` });
+  // en la app el cuadro de firma sale y el click se anota: se firma con un click, como en la terminal
+  if (entrypoint === DESKTOP_ENTRYPOINT) items.push({ level: 'ok', text: `Claude — ${NAMES.desktop}: el cuadro de firma sale y tu click se anota; firmá con un click en el cuadro` });
   return items;
 }
 

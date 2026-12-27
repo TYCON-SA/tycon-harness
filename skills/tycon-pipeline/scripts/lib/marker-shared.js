@@ -156,7 +156,7 @@ function paraOtraSesion(argv) {
   // el plan sin --approved ni --terminal es la firma de otra sesión sin su cita: se dice qué falta y el comando, sin firmar
   if (t && t.si && !t.si(argv) && t.sinCita && t.sinCita(argv) && s && s.otherSession === 'yes') {
     const paso = `${argv[2]} ${argv[3]}`;
-    no(`«${paso}» firma el plan de otra sesión y le falta la cita de la persona que lo aprobó. Con la cita, el freno arma el cuadro: node ${require('./portable-tools.js').consolePath(MARKER_JS)} ${paso} --approved '<la cita de la persona>' --for-session ${PEDIDA}; o en la terminal de la persona: node ${require('./portable-tools.js').consolePath(MARKER_JS)} ${paso} --terminal --for-session ${PEDIDA}`);
+    no(`«${paso}» firma el plan de otra sesión y le falta la cita de la persona que lo aprobó. Con la cita, el freno arma el cuadro: node ${require('./portable-tools.js').consolePath(MARKER_JS)} ${paso} --approved '<la cita de la persona>' --for-session ${PEDIDA}; en Codex, la persona en su terminal: node ${require('./portable-tools.js').consolePath(MARKER_JS)} ${paso} --terminal --for-session ${PEDIDA}`);
   }
   if (!t || (t.si && !t.si(argv)) || !s || s.otherSession !== 'yes') no(`«${argv.slice(2, 4).join(' ')}» no es una firma que se pida para otra sesión`);
   if (t.nombra && String(argv[t.nombra] || '').replace(/[/\\]/g, '_') !== PEDIDA) no(`el comando nombra la sesión ${argv[t.nombra]}, y la firma es para ${PEDIDA}`);
@@ -1080,7 +1080,7 @@ function soloLaPersona(via, registro) {
   if (!registro && via !== 'delegacion') return null;
   const v = registro ? (registro.via || 'ventana') : via;
   if (conPersona(v)) return null;
-  return { codigo: 2, motivo: 'reemplazar una firma hecha por delegación pide el click, el «aprobado» o el «sí» en la ventana de una persona a este pedido, o su terminal: por la delegación o como trámite no se reemplaza' };
+  return { codigo: 2, motivo: 'reemplazar una firma hecha por delegación pide el click, el «aprobado» o el «sí» en la ventana de una persona a este pedido: por la delegación o como trámite no se reemplaza' };
 }
 
 // ¿La aprobación `ap` es de una persona y sigue valiendo para la huella de ahora (`shaAhora`)? `campo` es dónde guarda
@@ -1099,7 +1099,7 @@ function noPisaLaPersona(protegidos, via) {
   const que = protegidos.includes('plan')
     ? `el plan${protegidos.includes('maqueta') ? ' (y su maqueta)' : ''} ya lo aprobó una persona; un trámite no lo pisa`
     : 'la maqueta ya la aprobó una persona; un trámite no la pisa';
-  return { codigo: 2, motivo: `${que}. Para aprobarlo de nuevo, que lo apruebe la persona (su click o su «aprobado» a este pedido, o su terminal). No se escribió nada.` };
+  return { codigo: 2, motivo: `${que}. Para aprobarlo de nuevo, que lo apruebe la persona (su click o su «aprobado» a este pedido). No se escribió nada.` };
 }
 
 // Quién aprobó la maqueta, para approvals.jsonl (lo lee el portón de la CI): la persona con su click, su «aprobado» o su

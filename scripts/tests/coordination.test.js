@@ -1321,7 +1321,8 @@ function closeLab() {
   git(repo, 'add', '.');
   git(repo, 'commit', '-qm', 'base');
   git(repo, 'push', '-q', 'origin', 'main');
-  return { ...t, repo, closeOpts: { ...t.opts, env: { CLAUDE_CODE_SESSION_ID: COORD_SID } } };
+  // el lanzador de juguete no para nada: el proceso de la sesión, el de esta prueba, se da por terminado tras la orden
+  return { ...t, repo, closeOpts: { ...t.opts, env: { CLAUDE_CODE_SESSION_ID: COORD_SID }, pidAlive: () => false } };
 }
 function commitIn(dir, file = 'b.txt') {
   fs.writeFileSync(path.join(dir, file), 'y\n');
@@ -1954,6 +1955,69 @@ test('T11 Stop_DosMuertasORefQueEsNombre @story-8.284 @ac-15: dos muertas sin vi
   assert.strictEqual(ok.ok, true, ok.message);
   assert.doesNotMatch(ok.message, /ListAgents/);
   assert.deepStrictEqual(closed(t), ['stop job-cafe12']);
+});
+
+// Un Claude Code viejo (2.0.74) no conoce `claude stop`: toma la orden como un mensaje, contesta «Entendido» y sale 0.
+// `version` es lo que contesta a --version (null: falla).
+function oldClaude(t, version = '2.0.74 (Claude Code)') {
+  const script = path.join(t.root, 'claude-viejo.js');
+  fs.writeFileSync(script, `
+const args = process.argv.slice(2);
+if (args[0] === '--version') { if (${JSON.stringify(version)} === null) { console.error('no sé'); process.exit(1); } console.log(${JSON.stringify(version)}); process.exit(0); }
+require('fs').appendFileSync(${JSON.stringify(path.join(t.root, 'closed.log'))}, args.join(' ') + '\\n');
+console.log('Entendido');
+`);
+  return { bin: process.execPath, prefix: [script], where: script };
+}
+
+// 🔴 mutación: sin mirar el proceso después de la orden, stop dice «paré» y la sesión sigue viva (T-2326).
+test('T12 Stop_SigueVivaOParo @T-2326: la que sigue viva tras la orden lo dice con su Claude Code; la que paró dice «paré» como siempre', () => {
+  const t = closeLab();
+  bg(t, 'vieja', t.repo, { status: 'busy' });
+  const launcher = oldClaude(t);
+  // sin la comprobación de juguete: el proceso de la sesión es el de esta prueba, que sigue vivo
+  const r = stopIt(t, 'vieja', { launcher, pidAlive: undefined, stopWaitMs: 300 });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.strictEqual(r.message, `«vieja» no paró: su proceso ${process.pid} sigue vivo a los 300 ms de pedirle que pare a ${launcher.where} (versión 2.0.74), que salió sin error. No la doy por parada.`);
+  assert.deepStrictEqual(closed(t), ['stop job-vieja'], 'una sola orden: no mata ni reintenta');
+  // la que no dice su versión: lo dice igual. Sin `where` (el claude de npm en Windows: node y su guion), nombra el guion
+  const u = closeLab();
+  bg(u, 'muda', u.repo);
+  const muda = { ...oldClaude(u, null), where: undefined };
+  assert.ok(stopIt(u, 'muda', { launcher: muda, pidAlive: undefined, stopWaitMs: 0 }).message.endsWith(`pedirle que pare a ${muda.prefix[0]} (no supe su versión: no sé), que salió sin error. No la doy por parada.`));
+  // la que paró de verdad dentro de la espera: «paré», igual que antes, sin preguntar la versión
+  const w = closeLab();
+  bg(w, 'lenta', w.repo);
+  let looks = 0;
+  const ok = stopIt(w, 'lenta', { launcher: oldClaude(w), pidAlive: () => { looks += 1; return looks < 3; } });
+  assert.strictEqual(ok.ok, true, ok.message);
+  assert.strictEqual(ok.message, 'paré lenta (job-lenta); se retoma con coordination.js relaunch --id job-lenta');
+  assert.ok(looks >= 3, 'miró hasta que terminó');
+  assert.deepStrictEqual(closed(w), ['stop job-lenta']);
+});
+
+// La línea de comandos, con el Claude Code viejo primero en el PATH, como en la máquina donde pasó: sale con 1.
+test('T12b Stop_ClaudeViejoPrimeroEnElPath_SaleConUno @T-2326', { skip: process.platform === 'win32' && 'en Windows el lanzador busca claude.cmd o claude.exe' }, () => {
+  const t = closeLab();
+  bg(t, 'vieja', t.repo);
+  const bin = path.join(t.root, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.0.74 (Claude Code)"; exit 0; fi\necho "$*" >> "${path.join(t.root, 'closed.log')}"\necho Entendido\n`, { mode: 0o755 });
+  const cli = spawnSync(process.execPath, [COORD, 'stop', '--name', 'vieja'], { encoding: 'utf8', windowsHide: true, env: { ...process.env, HOME: t.home, CLAUDE_CODE_SESSION_ID: '', PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
+  assert.strictEqual(cli.status, 1, cli.stdout + cli.stderr);
+  assert.match(cli.stdout, new RegExp(`^«vieja» no paró: su proceso ${process.pid} sigue vivo a los 10 s de pedirle que pare a ${path.join(bin, 'claude').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(versión 2\\.0\\.74\\)`));
+  assert.deepStrictEqual(closed(t), ['stop job-vieja']);
+});
+
+test('T13 Close_ClaudeQueContestaEntendido_NoBorraNada @T-2326: si no paró, close no la borra ni manda su carpeta a la Papelera', () => {
+  const t = closeLab();
+  bg(t, 'vieja', t.repo);
+  const r = closeIt(t, 'vieja', { launcher: oldClaude(t), pidAlive: undefined, stopWaitMs: 300 });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.strictEqual(r.closed, false);
+  assert.match(r.message, /^«vieja» quedó limpia, pero no paró: su proceso \d+ sigue vivo .*\(versión 2\.0\.74\).*No la cerré ni borré nada\.$/);
+  assert.deepStrictEqual(closed(t), ['stop job-vieja'], 'sin rm');
+  assert.ok(fs.existsSync(t.repo), 'su carpeta sigue en su lugar');
 });
 
 test('T9 GuiaCoordinacion_PararPorNombre_EnLosDosIdiomas @story-8.284 @ac-17: las dos guías nombran stop --name y dicen que el ref de ListAgents no es el id', () => {

@@ -3243,9 +3243,39 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.174, tanda A2: la lista de archivos del camino rápido — se declara y se valida antes de la firma, el motivo que no se delega, uno delegado por repo, fuera de la lista frena en el portón y al guardar, por la ruta real.",
+      "__nota": "Parte 1 de 6 de tycon-pipeline/scripts/tests/adhoc-list.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tarda hasta 1541 s en Windows). story 8.174, tanda A2: la lista de archivos del camino rápido — se declara y se valida antes de la firma, el motivo que no se delega, uno delegado por repo, fuera de la lista frena en el portón y al guardar, por la ruta real.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/adhoc-list.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 6 de tycon-pipeline/scripts/tests/adhoc-list.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tarda hasta 1541 s en Windows). story 8.174, tanda A2: la lista de archivos del camino rápido — se declara y se valida antes de la firma, el motivo que no se delega, uno delegado por repo, fuera de la lista frena en el portón y al guardar, por la ruta real.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 6 de tycon-pipeline/scripts/tests/adhoc-list.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tarda hasta 1541 s en Windows). story 8.174, tanda A2: la lista de archivos del camino rápido — se declara y se valida antes de la firma, el motivo que no se delega, uno delegado por repo, fuera de la lista frena en el portón y al guardar, por la ruta real.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 6 de tycon-pipeline/scripts/tests/adhoc-list.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tarda hasta 1541 s en Windows). story 8.174, tanda A2: la lista de archivos del camino rápido — se declara y se valida antes de la firma, el motivo que no se delega, uno delegado por repo, fuera de la lista frena en el portón y al guardar, por la ruta real.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list.p4.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 6 de tycon-pipeline/scripts/tests/adhoc-list.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tarda hasta 1541 s en Windows). story 8.174, tanda A2: la lista de archivos del camino rápido — se declara y se valida antes de la firma, el motivo que no se delega, uno delegado por repo, fuera de la lista frena en el portón y al guardar, por la ruta real.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list.p5.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 6 de 6 de tycon-pipeline/scripts/tests/adhoc-list.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tarda hasta 1541 s en Windows). story 8.174, tanda A2: la lista de archivos del camino rápido — se declara y se valida antes de la firma, el motivo que no se delega, uno delegado por repo, fuera de la lista frena en el portón y al guardar, por la ruta real.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list.p6.test.js",
       "requiere": []
     },
     {
@@ -5418,6 +5448,12 @@
       "__nota": "Historia 9.8: los controles de adentro de cada paso, con una casilla sí/no por modo (tycon-pipeline/scripts/lib/run-mode.js checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor): pruebas primero, mutantes, cobertura mínima, revisión de la historia, matriz por criterio, guía para el tester y prueba a mano; las banderas no apagan una casilla prendida; el renglón del pedido. Sin registro, todo como hoy. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode-checks.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",
       "requiere": []
     },
     {

@@ -108,7 +108,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Qué es:** El registro de firmas con el que el dev perdona un criterio que no se puede verificar corriendo, en `.tycon/runtime-waivers.jsonl`.
 
-**Por qué existe:** Perdonar sin firma abriría la puerta a saltear la matriz. La firma la da la persona (en la ventana de permiso, con un click o un «aprobado» donde la ventana no llega, o en su terminal) y lleva una cadena de hash que detecta ediciones a mano. Una firma descartada se dice, con el motivo.
+**Por qué existe:** Perdonar sin firma abriría la puerta a saltear la matriz. La firma la da la persona (en la ventana de permiso, con un click o un «aprobado» donde la ventana no llega) y lleva una cadena de hash que detecta ediciones a mano. Una firma descartada se dice, con el motivo.
 
 **Quién la usa:** El comando `marker.js runtime-waiver`, la matriz, el paso 8 y el freno del commit.
 

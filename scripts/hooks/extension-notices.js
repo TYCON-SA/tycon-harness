@@ -158,8 +158,16 @@ function main() {
   const { notices, errors } = lib.applicable({ cwd, when: 'session-start' });
   if (problem) errors.unshift(problem);
   const { out, nuevos } = porDecir(notices, shown, errors);
+  // un ajuste con su nombre anterior, una vez por máquina y hasta la fecha de scripts/lib/renamed-settings.json; suelto
+  // (el banco copia este hook así), la pieza no está al lado y no hay nada que decir
+  let ajustes = '';
+  try {
+    if (fs.existsSync(path.join(__dirname, '..', 'lib', 'renamed-settings.js'))) ajustes = require('../lib/renamed-settings.js').renamedSettingsNotice({ stateDir: stateDirOf(os.homedir()) });
+  } catch (e) { errors.push(`no se pudo mirar si hay ajustes con su nombre anterior (${e.message})`); }
   for (const e of errors) out.push(`⚠️ avisos de extensiones: ${e}`);
-  if (out.length) process.stdout.write(out.join('\n\n') + '\n');
+  // el texto suelto le llega sólo al asistente: lo que sale una única vez va además como mensaje que ve la persona
+  if (ajustes) process.stdout.write(JSON.stringify({ systemMessage: ajustes, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [...out, ajustes].join('\n\n') } }) + '\n');
+  else if (out.length) process.stdout.write(out.join('\n\n') + '\n');
   if (nuevos.length || contextoNuevo) guardar(nuevos);
 }
 

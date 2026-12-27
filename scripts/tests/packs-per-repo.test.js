@@ -127,3 +127,34 @@ test('PacksPerRepo_NoRepoLosesReviewer', (t) => {
     { encoding: 'utf8', timeout: 3600000, env: process.env });
   assert.equal(real.status, 0, `${real.stderr}\n${fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : ''}`);
 });
+
+test('PacksPerRepo_BaseCommit_ExtractsTheOldTreeWithTar', () => {
+  // con --base el árbol de antes sale de `git archive` y lo abre tar: en Windows el tar de Git leía el `C:` de una ruta
+  // completa como el nombre de otra máquina y la medición se caía antes de mirar un solo repo
+  const clone = arbol({ prueba: ['rev-uno'] });
+  const fixedDate = '2020-01-01T00:00:00Z';
+  // cada paso de git tiene que salir bien: un repo sin su commit también da «no medido», y la prueba pasaría por otra razón
+  const gitIn = (dir, ...a) => {
+    const g = spawnSync('git', ['-C', dir, '-c', 'user.email=b@b', '-c', 'user.name=b', '-c', 'maintenance.auto=false', '-c', 'commit.gpgsign=false', ...a],
+      { encoding: 'utf8', windowsHide: true, env: { ...process.env, GIT_AUTHOR_DATE: fixedDate, GIT_COMMITTER_DATE: fixedDate } });
+    assert.equal(g.status, 0, `git ${a.join(' ')}: ${g.stderr}`);
+    return g;
+  };
+  gitIn(clone, 'init', '-q', '-b', 'main', '.'); gitIn(clone, 'add', '-A'); gitIn(clone, 'commit', '-q', '-m', 'árbol de antes');
+  const sha = gitIn(clone, 'rev-parse', 'HEAD').stdout.trim();
+  assert.match(sha, /^[0-9a-f]{40}$/, 'el clon de juguete tiene su commit');
+  const oldRepo = tmp('ppr-repo-');
+  gitIn(oldRepo, 'init', '-q', '-b', 'main', '.'); W(path.join(oldRepo, 'A.cs'), 'class A {}\n'); gitIn(oldRepo, 'add', '-A'); gitIn(oldRepo, 'commit', '-q', '-m', 'viejo');
+  const profile = path.join(tmp('ppr-perfil-'), 'team-profile.json');
+  W(profile, JSON.stringify({ packs: { default: 'all' } }));
+  const out = path.join(tmp('ppr-out-'), 'medicion.md');
+  const r = spawnSync(process.execPath, [path.join(clone, 'skills', 'tycon-pipeline', 'scripts', 'package-equivalence.js'), 'per-repo', '--base', 'HEAD', '--new-tree', clone,
+    '--repos', oldRepo, '--since', '30', '--profile', profile, '--out', out],
+  { encoding: 'utf8', timeout: 300000, windowsHide: true, env: { PATH: process.env.PATH, HOME: tmp('ppr-home-'), LANG: 'en_US.UTF-8' } });
+  const md = fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : '';
+  // pasó del tar: el informe nombra el commit extraído, y el «no medido» es por los repos sin commits en la ventana
+  assert.doesNotMatch(r.stderr, /tar: |Cannot connect/, r.stderr);
+  assert.ok(md.includes(`\`${sha}\` (git archive)`), `${r.stderr}\n${md}`);
+  assert.equal(r.status, 2, r.stderr + md);
+  assert.match(md, /NO MEDIDO — 1 repo\(s\) y ningún commit medido/);
+});

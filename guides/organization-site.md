@@ -793,14 +793,13 @@ Las secciones, en el orden de la pantalla:
   ventana. El sitio no la propone a una capa que pide una versión del arnés que todavía no la lee.
   Debajo está **quién firma cada cosa**: una fila por cada firma del catálogo (`guides/owner-signatures.md`), con tres
   opciones. «A la ventana del dueño» es lo de fábrica, salvo para las cuatro que firma la coordinadora (`guides/owner-signatures.md`, «Lo que firma la coordinadora sin que el perfil lo diga»), que muestran «A la coordinadora (de fábrica)»: el dueño contesta en la ventana de permiso; donde la ventana no
-  llega, aprueba con un click en el cuadro de opciones o un «aprobado» escrito; o firma en su terminal.
+  llega, aprueba con un click en el cuadro de opciones o un «aprobado» escrito; en Codex, firma en su terminal.
   «Delegada a la coordinadora» (`approvals.delegated_signing`) la vuelve de trámite: la da el arnés solo, en cualquier
   sesión, con o sin coordinadora (`guides/owner-signatures.md`, «Las firmas de trámite las da el arnés»), y su
   frase queda registrada; lo delegado no está protegido contra un agente: si la coordinadora decide aprobarlo por su
   cuenta, el arnés no lo distingue de un ok del dueño, así que se delega sólo lo de bajo riesgo. «Sólo del dueño»
   (`approvals.owner_only`) la traba: el sitio no ofrece delegarla, y lo que no se firma desde la pestaña de otra sesión
-  tampoco se ofrece. El aviso fijo lo dice: «Aflojar un control siempre lo aprueba una persona, con un click o en su
-  terminal, y la emergencia sólo en su terminal: no se delega.» Sin sesión designada, lo delegado no sirve, y la sección lo avisa. Lo delegado vale sólo en las máquinas de
+  tampoco se ofrece. El aviso fijo lo dice: «Aflojar un control siempre lo aprueba una persona, con un click (en Codex, en su terminal), y la emergencia sólo en su terminal: no se delega.» Sin sesión designada, lo delegado no sirve, y la sección lo avisa. Lo delegado vale sólo en las máquinas de
   la lista de abajo (`approvals.delegated_machines`), nombradas por su huella: las que el buzón de ejecuciones vio se
   agregan con un botón, y otra escribiendo su huella. De fábrica, en ninguna. Todo vale sólo desde acá, nunca desde
   una máquina.
@@ -850,7 +849,7 @@ Las secciones, en el orden de la pantalla:
   - **En cada máquina**, la designación: el dueño se lo pide a la sesión elegida, la sesión corre
     `marker.js designate-relay` y el dueño hace click en su cuadro; ese click la nombra y la confirma para firmar lo
     delegado. Con la frase de respaldo, además corre `node scripts/lib/delegated-signing.js confirm-designation` y el
-    dueño lo aprueba con un click, o en su terminal (ver `guides/owner-signatures.md`, «Aprobar en nombre del dueño»). Se la reconoce por su
+    dueño lo aprueba con un click (ver `guides/owner-signatures.md`, «Aprobar en nombre del dueño»). Se la reconoce por su
     conversación, sigue valiendo si se reinicia, y hay que repetirla tras un chat nuevo o un `/clear`. Si nadie la
     designó, nadie confirmó la designación, o la sesión está cerrada, no hay coordinadora: todo le llega al dev.
 
