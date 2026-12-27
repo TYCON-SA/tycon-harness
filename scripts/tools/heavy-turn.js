@@ -2293,7 +2293,7 @@ const CAP_POLL_MS = 5000;
 const CAP_RUN_FREE = 10;
 const CAP_DONT_RUN = 11;
 const capWaitsDir = (home) => path.join(waitsDir(home), 'tope');
-const capKey = (s) => crypto.createHash('sha1').update(String(s)).digest('hex').slice(0, 16);
+const capKey = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 16);
 
 /**
  * El tope de pruebas a la vez de un dev de producto: `{ limit, problem }`. `limit` null = sin tope: la clave no está

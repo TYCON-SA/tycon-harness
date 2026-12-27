@@ -106,10 +106,13 @@ function gitRepo(dir, files) {
 }
 // Un producto con una prueba que anota cuándo empieza y cuándo termina, y dura `ms`.
 // reloj: dos procesos distintos anotan su hora de pared para saber si sus pruebas corrieron juntas o una detrás de otra
+// El programa de la prueba es fijo: sus datos van en un archivo al lado (cfg.json), no pegados en el código.
+const SLOW_TEST = "const fs=require('fs');const path=require('path');const {test}=require('node:test');const c=JSON.parse(fs.readFileSync(path.join(__dirname,'cfg.json'),'utf8'));test('lenta',async()=>{fs.appendFileSync(c.log,c.name+' start '+Date.now()+'\\n');await new Promise((r)=>setTimeout(r,c.ms));fs.appendFileSync(c.log,c.name+' end '+Date.now()+'\\n');});\n";
 function product(m, name, ms, log) {
-  const body = `const fs=require('fs');const {test}=require('node:test');test('lenta',async()=>{fs.appendFileSync(${JSON.stringify(log)},${JSON.stringify(name)}+' start '+Date.now()+'\\n');await new Promise((r)=>setTimeout(r,${ms}));fs.appendFileSync(${JSON.stringify(log)},${JSON.stringify(name)}+' end '+Date.now()+'\\n');});\n`;
-  return gitRepo(path.join(m.root, name), { 'package.json': PKG_NODE_TEST, 'test/a.test.js': body });
+  return gitRepo(path.join(m.root, name), { 'package.json': PKG_NODE_TEST, 'test/a.test.js': SLOW_TEST, 'test/cfg.json': JSON.stringify({ name, ms, log }) });
 }
+// Una prueba que anota en `cfg.json → log` su texto `cfg.json → text`.
+const NOTE_TEST = "const fs=require('fs');const path=require('path');const c=JSON.parse(fs.readFileSync(path.join(__dirname,'cfg.json'),'utf8'));fs.appendFileSync(c.log,c.text+'\\n');\n";
 // El entorno de una sesión en la máquina de juguete: el de la casa de prueba, sin las variables del arnés que trae quien
 // corre la prueba.
 function gateEnv(m, sid, extra = {}) {
@@ -231,8 +234,8 @@ test('@story-9.29 @ac-6 T6 TopeDePruebas_Windows — el lugar que toma el portó
   machine(m, { max_heavy_runs: 1 });
   const seen = path.join(m.root, 'visto.txt');
   const coord = path.join(m.state, 'coordination');
-  const body = `const fs=require('fs');const path=require('path');const {test}=require('node:test');test('mira',()=>{const d=${JSON.stringify(coord)};const mine=fs.readdirSync(d).filter((n)=>/^suite-turn(-\\d+)?\\.json$/.test(n)).map((n)=>JSON.parse(fs.readFileSync(path.join(d,n),'utf8'))).filter((t)=>t.cap);let v=mine.length?'muerto':'sin lugar';for(const t of mine){try{process.kill(Number(t.pid),0);v='vivo';}catch(e){if(e.code==='EPERM')v='vivo';}}fs.writeFileSync(${JSON.stringify(seen)},v);});\n`;
-  const p = gitRepo(path.join(m.root, 'prod'), { 'package.json': PKG_NODE_TEST, 'test/a.test.js': body });
+  const body = "const fs=require('fs');const path=require('path');const {test}=require('node:test');const c=JSON.parse(fs.readFileSync(path.join(__dirname,'cfg.json'),'utf8'));test('mira',()=>{const d=c.dir;const mine=fs.readdirSync(d).filter((n)=>/^suite-turn(-\\d+)?\\.json$/.test(n)).map((n)=>JSON.parse(fs.readFileSync(path.join(d,n),'utf8'))).filter((t)=>t.cap);let v=mine.length?'muerto':'sin lugar';for(const t of mine){try{process.kill(Number(t.pid),0);v='vivo';}catch(e){if(e.code==='EPERM')v='vivo';}}fs.writeFileSync(c.seen,v);});\n";
+  const p = gitRepo(path.join(m.root, 'prod'), { 'package.json': PKG_NODE_TEST, 'test/a.test.js': body, 'test/cfg.json': JSON.stringify({ dir: coord, seen }) });
   const r = await gate(m, p, 's-ana').done;
   assert.strictEqual(r.status, 0, r.out);
   assert.strictEqual(fs.readFileSync(seen, 'utf8'), 'vivo');
@@ -346,8 +349,8 @@ test('@story-9.29 @ac-2 T12 TopeDePruebas_EsperaCortada_NoLanzaHermanos — una 
   slot(m, otherProcess(t));
   const story = ['---', 'epic: 9', 'story: "9.29"', 'title: "dos repos"', 'status: in-progress', 'files_to_modify:', '  - Front/app/tests/x.test.js', '---', '', '# Story 9.29', ''].join('\n');
   const log = path.join(m.root, 'log.txt');
-  const back = gitRepo(path.join(m.root, 'Back'), { 'package.json': PKG_NODE_TEST, 'test/b.test.js': `require('fs').appendFileSync(${JSON.stringify(log)},'back corrió\\n');\n${PRUEBA_VERDE}`, 'specs/s.md': story, '.tycon/advisors.yaml': 'evidence:\n  companion_repos:\n    - Front\n' });
-  const front = gitRepo(path.join(m.root, 'Front'), { 'app/package.json': PKG_NODE_TEST, 'app/tests/x.test.js': `require('fs').appendFileSync(${JSON.stringify(log)},'front corrió\\n');\n${PRUEBA_VERDE}` });
+  const back = gitRepo(path.join(m.root, 'Back'), { 'package.json': PKG_NODE_TEST, 'test/b.test.js': `${NOTE_TEST}${PRUEBA_VERDE}`, 'test/cfg.json': JSON.stringify({ log, text: 'back corrió' }),'specs/s.md': story, '.tycon/advisors.yaml': 'evidence:\n  companion_repos:\n    - Front\n' });
+  const front = gitRepo(path.join(m.root, 'Front'), { 'app/package.json': PKG_NODE_TEST, 'app/tests/x.test.js': `${NOTE_TEST}${PRUEBA_VERDE}`, 'app/tests/cfg.json': JSON.stringify({ log, text: 'front corrió' }) });
   const g = gate(m, back, 's-ana', [path.join(back, 'specs', 's.md')]);
   await until(() => /tope de pruebas — espera/.test(g.out()), 90000, 'que el portón espere');
   g.child.kill('SIGTERM');
@@ -366,7 +369,8 @@ test('@story-9.29 @ac-1 T13 TopeDePruebas_SuitesDelArnes_NoEsperan — con la cl
   const repo = path.join(m.root, 'arnes-de-juguete');
   const rutas = ['tests/s0.test.js', 'tests/s1.test.js'];
   const files = { 'scripts/tests/suites.json': JSON.stringify({ diarias: rutas.map((ruta) => ({ raiz: 'arnes', ruta, requiere: ['x'] })) }),
-    'scripts/tools/heavy-turn.js': `module.exports = require(${JSON.stringify(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'))});\n` };
+    'scripts/tools/heavy-turn.js': "module.exports = require(require('./heavy-turn-target.json').path);\n",
+    'scripts/tools/heavy-turn-target.json': JSON.stringify({ path: path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js') }) };
   for (const ruta of rutas) files[`scripts/${ruta}`] = 'process.exit(0)\n';
   gitRepo(repo, files);
   const r = await gate(m, repo, 's-ana', [], { TYCON_SKILLS_DIR: path.join(ROOT, 'skills'), TYCON_GATE_ALL_SUITES: '1' }).done;
