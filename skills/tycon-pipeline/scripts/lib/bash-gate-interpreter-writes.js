@@ -255,28 +255,19 @@ function leerYJuzgar({ cmd, cwd, lector, primeraGrave, deLoGrave, resolveTarget,
 const ESCRIBE_EN_NODE = 'writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream';
 
 /**
- * Los destinos de un guion en línea que el lector de destinos (destinosArmados de bash-gate-targets.js) junta además de
- * los suyos: la expresión de cada uno, que después lee como las demás (`p`, `Path('a') / 'b'`). Son:
- *   · lo que escribe un objeto de pathlib: `p.write_text(…)`, `p.write_bytes(…)`, `p.open('w')`, sobre una variable,
- *     sobre `(Path('a') / 'b')` o sobre `Path(p)`, que es la ruta de `p`. El `.open(` cuenta sólo con un modo que escribe
- *     escrito a la vista (`'w'`, `'a'`, `'x'`, con `+`; primero o `mode=`): sin eso es una lectura o el `open` de otra
- *     cosa (`Image.open(f)`, `C.open({…})`), y lo que lo arma de otra forma lo ve el `open(` del lector de destinos;
- *   · las funciones de escribir de node con otro nombre: `const { writeFileSync: w } = require('fs')`,
- *     `import { appendFile as w } from 'fs'`, `const w = fs.writeFileSync`; cada llamada a `w(…)` escribe su primero;
- *   · `File.write` e `IO.write` de ruby, con o sin paréntesis.
- * `primerArgumento` es el del freno (bash-gate-words.js).
+ * Los destinos de un guion en línea que destinosArmados (bash-gate-targets.js) suma a los suyos, como expresiones: lo
+ * que escribe pathlib (`p.write_text`, `p.write_bytes`, y `p.open` sólo con un modo que escribe a la vista, primero o
+ * `mode=`; sobre una variable, `(Path('a') / 'b')` o `Path(p)`), las funciones de escribir de node con otro nombre
+ * (`{ writeFileSync: w }`, `{ appendFile as w }`, `w = fs.writeFileSync`) y `File.write`/`IO.write` de ruby.
  */
 function expresionesQueEscribe(script, { primerArgumento }) {
   const s = String(script || '');
   const out = [];
-  // sólo letras de modo (`'w'`, `'rb+'`, `'xb'`): `'x.png'` es un archivo, no un modo
+  // sólo letras de modo (`'w'`, `'rb+'`): `'x.png'` es un archivo
   const MODO = /^\s*(?:mode\s*=\s*)?(['"])[rbtU]*[wax+][rwxabtU+]*\1\s*$/;
-  // el paréntesis que abre el que cierra en `k`; -1 si no está
-  const abre = (k) => {
-    let depth = 0;
-    for (let a = k; a >= 0; a--) { if (s[a] === ')') depth++; else if (s[a] === '(' && (depth -= 1) === 0) return a; }
-    return -1;
-  };
+  // el paréntesis que abre el que cierra en `k` (-1 si no está), y el primer carácter que no es espacio hacia atrás
+  const abre = (k) => { for (let a = k, depth = 0; a >= 0; a--) { if (s[a] === ')') depth++; else if (s[a] === '(' && (depth -= 1) === 0) return a; } return -1; };
+  const atras = (k) => { while (k >= 0 && /\s/.test(s[k])) k--; return k; };
   for (const m of s.matchAll(/\.\s*(write_text|write_bytes|open)\s*\(/g)) {
     const desde = m.index + m[0].length;
     if (m[1] === 'open') {
@@ -291,15 +282,13 @@ function expresionesQueEscribe(script, { primerArgumento }) {
       }
       if (!modo || !MODO.test(modo)) continue;
     }
-    let k = m.index - 1;
-    while (k >= 0 && /\s/.test(s[k])) k--;
+    let k = atras(m.index - 1);
     // los métodos de pathlib que devuelven la misma ruta (`Path(p).resolve().write_text`): se mira lo de antes
     for (let vuelta = 0; vuelta < 8 && s[k] === ')'; vuelta++) {
       const a = abre(k);
       const metodo = a < 0 ? null : /\.\s*(?:resolve|absolute|expanduser)\s*$/.exec(s.slice(Math.max(0, a - 40), a));
       if (!metodo) break;
-      k = a - metodo[0].length - 1;
-      while (k >= 0 && /\s/.test(s[k])) k--;
+      k = atras(a - metodo[0].length - 1);
     }
     if (s[k] === ')') {
       // el paréntesis que abre: la expresión de adentro, o el argumento de `Path(…)`
@@ -315,18 +304,15 @@ function expresionesQueEscribe(script, { primerArgumento }) {
     if (v && !/^(?:os|io|codecs|gzip|bz2|lzma|tarfile|zipfile|webbrowser|fs|File|IO|Dir)$/.test(v[1])) out.push(v[1]);
   }
   const otros = new Set();
+  const ALIAS = new RegExp(`^\\s*(?:${ESCRIBE_EN_NODE})\\s*(?::|\\bas\\b)\\s*([A-Za-z_$][\\w$]*)\\s*$`);
   for (const m of s.matchAll(/\{([^{}]*)\}\s*(?:=\s*(?:require\s*\(\s*['"](?:node:)?fs(?:\/promises)?['"]\s*\)|[\w$]+)|from\s*['"](?:node:)?fs(?:\/promises)?['"])/g)) {
-    for (const par of m[1].split(',')) {
-      const x = new RegExp(`^\\s*(?:${ESCRIBE_EN_NODE})\\s*(?::|\\bas\\b)\\s*([A-Za-z_$][\\w$]*)\\s*$`).exec(par);
-      if (x) otros.add(x[1]);
-    }
+    for (const par of m[1].split(',')) { const x = ALIAS.exec(par); if (x) otros.add(x[1]); }
   }
   for (const m of s.matchAll(new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]*)\\s*=\\s*(?:[\\w$]+\\s*\\.\\s*)+(?:${ESCRIBE_EN_NODE})\\b(?!\\s*\\()`, 'g'))) otros.add(m[1]);
   for (const nombre of otros) {
     for (const m of s.matchAll(new RegExp(`(?<![\\w$.])${nombre.replace(/\$/g, '\\$')}\\s*\\(`, 'g'))) out.push(primerArgumento(s, m.index + m[0].length).arg);
   }
-  // con paréntesis en cualquier lugar; sin paréntesis, sólo al principio de una orden (no en un comentario de otro
-  // lenguaje: `// File.write no existe en node`)
+  // sin paréntesis, sólo al principio de una orden (no en un comentario: `// File.write no existe en node`)
   for (const m of s.matchAll(/\b(?:File|IO)\.(?:write|binwrite)(\s*\()|(?:^|[;{])[ \t]*(?:File|IO)\.(?:write|binwrite)[ \t]+(?=[\w'"$@:])/gm)) {
     const fin = m.index + m[0].length;
     out.push(m[1] ? primerArgumento(s, fin).arg : primerArgumento(`${s.slice(0, fin)}(${s.slice(fin)}`, fin + 1).arg);
