@@ -525,14 +525,20 @@ function avisoTapado(count) {
 }
 
 // CLI, lo usa smoke-run.sh (los avisos salen por stderr):
-//   `node smoke-secrets.js ledger-cmd -- <comando…>` — escribe en stdout el `cmd` del registro como texto JSON.
+//   `node smoke-secrets.js ledger-cmd [--evidence-dir <dir>] -- <comando…>` — escribe en stdout el `cmd` del registro como texto JSON.
 //   `node smoke-secrets.js ledger-extras [--pass-if <t>] [--fail-if <t>] [--output-tmp <archivo> --evidence-dir <dir>
 //        --key <clave> --ts <sello>]` — escribe dos líneas: el fragmento de la línea del registro y el del espejo.
 if (require.main === module) {
   const [sub, ...rest] = process.argv.slice(2);
+  const finDeOpciones = rest.indexOf('--');
+  const opcionesDelTapado = finDeOpciones >= 0 ? rest.slice(0, finDeOpciones) : rest;
+  const evidencia = opcionesDelTapado.includes('--evidence-dir') ? opcionesDelTapado[opcionesDelTapado.indexOf('--evidence-dir') + 1] : null;
+  // con los modos de trabajo, una variable de la máquina no apaga el tapado (mode-switches.js): vale también el modo del
+  // repo donde queda la evidencia, que puede no ser el de la carpeta de quien llama. Sólo escribe en stderr
+  try { require('./mode-switches.js').dropMachineSwitches({ repo: [process.cwd(), evidencia] }); } catch (e) { process.stderr.write(`⚠️  no pude mirar las variables de la máquina (${e.message})\n`); }
   const legacy = process.env.TYCON_SMOKE_REDACT !== '0';
-  if (sub === 'ledger-cmd' && rest[0] === '--') {
-    const r = ledgerCmdFromArgs(rest.slice(1), { legacy });
+  if (sub === 'ledger-cmd' && (finDeOpciones === 0 || (finDeOpciones === 2 && rest[0] === '--evidence-dir'))) {
+    const r = ledgerCmdFromArgs(rest.slice(finDeOpciones + 1), { legacy });
     avisoTapado(r.count);
     process.stdout.write(JSON.stringify(r.text));
   } else if (sub === 'ledger-extras') {
@@ -564,7 +570,7 @@ if (require.main === module) {
     const r = liveScript(o);
     if (r) process.stdout.write(fragmento(r));
   } else {
-    process.stderr.write('uso: smoke-secrets.js ledger-cmd -- <comando…> | ledger-extras [--pass-if <texto>] … | live-script --evidence-dir <d> --key <clave> --repo <r> -- <comando…>\n');
+    process.stderr.write('uso: smoke-secrets.js ledger-cmd [--evidence-dir <d>] -- <comando…> | ledger-extras [--pass-if <texto>] … | live-script --evidence-dir <d> --key <clave> --repo <r> -- <comando…>\n');
     process.exit(2);
   }
 }

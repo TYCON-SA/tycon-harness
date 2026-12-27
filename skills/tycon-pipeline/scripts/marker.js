@@ -245,6 +245,9 @@ const cmdStorySkillBypass = (...a) => parte(() => require('./lib/marker-steps.js
 const cmdUpdatePipelineStatus = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdUpdatePipelineStatus(...a);
 const cmdUpdateStoryStatus = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdUpdateStoryStatus(...a);
 
+// con los modos de trabajo, una variable de la máquina no apaga los controles de la corrida (lib/mode-switches.js)
+try { require('./lib/mode-switches.js').dropMachineSwitches({ repo: process.cwd() }); } catch (e) { process.stderr.write(`⚠️  no pude mirar las variables de la máquina (${e.message})\n`); }
+
 switch (cmd) {
   case 'set':
     cmdSet(arg1);

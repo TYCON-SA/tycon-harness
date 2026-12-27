@@ -27,10 +27,11 @@
       ]
     },
     {
-      "why": "el registro del modo de trabajo: escribe la elección del dev con el click que la eligió, y lo cargan el marcador y el pipeline al encargar; editarlo dejaría al agente elegir el modo por la persona. Y quien lo lee en la corrida (run-mode.js): decide qué pasos hace la corrida y qué frenos corren; editarlo dejaría al agente sacarse pasos. Y la tabla de los pasos (steps.json), de donde run-mode.js saca qué pasos no se apagan: editarla dejaría al agente sacarse pasos. Y lo que run-mode.js le pide a run-facts.js (si la corrida hace un paso, su tope y si una casilla corre): editarlo dejaría al agente apagar un paso o una casilla",
+      "why": "el registro del modo de trabajo: escribe la elección del dev con el click que la eligió, y lo cargan el marcador y el pipeline al encargar; editarlo dejaría al agente elegir el modo por la persona. Y quien lo lee en la corrida (run-mode.js): decide qué pasos hace la corrida y qué frenos corren; editarlo dejaría al agente sacarse pasos. Y la tabla de los pasos (steps.json), de donde run-mode.js saca qué pasos no se apagan: editarla dejaría al agente sacarse pasos. Y lo que run-mode.js le pide a run-facts.js (si la corrida hace un paso, su tope y si una casilla corre): editarlo dejaría al agente apagar un paso o una casilla. Y quien decide si una variable de la máquina apaga un control (mode-switches.js): editarlo dejaría al agente apagarlo con una variable",
       "paths": [
         "scripts/lib/work-mode-choice.js",
         "skills/tycon-pipeline/scripts/lib/run-mode.js",
+        "skills/tycon-pipeline/scripts/lib/mode-switches.js",
         "skills/tycon-pipeline/scripts/lib/run-facts.js",
         "skills/tycon-pipeline/scripts/lib/steps.json"
       ]

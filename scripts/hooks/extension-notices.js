@@ -20,6 +20,8 @@
 // una decisión.
 // Después de un comando dice también, hasta su fecha, el aviso de escritura por consola (lib/console-write-notice.js): un
 // archivo que git sigue en un repo del arnés, escrito por consola. Una vez por sesión, con la misma marca.
+// Al arrancar dice además, en cada sesión y mientras duren, las variables de la máquina que con los modos de trabajo no
+// apagan ningún control: es de los controles y no de una extensión, así que sale también con los avisos apagados.
 // Off: TYCON_EXTENSION_NOTICES=0.
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
@@ -86,10 +88,28 @@ function porDecir(notices, shown, errors) {
   return { out, nuevos };
 }
 
+/**
+ * Con los modos de trabajo, las variables de la máquina que no apagan ningún control (mode-switches.js del pipeline):
+ * `{ text }`, `{ error }` o `{}`. Suelto (el banco copia este gancho así), la pieza no está y no hay nada que decir.
+ */
+function variablesSinEfecto(input, cwd) {
+  try {
+    if (!fs.existsSync(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'mode-switches.js'))) return {};
+    return { text: require('../../skills/tycon-pipeline/scripts/lib/mode-switches.js').switchesNotice({ repo: cwd, sessionId: input.session_id }) };
+  } catch (e) { return { error: `no se pudo mirar si hay variables de la máquina sin efecto (${e.message})` }; }
+}
+
+/** Al arrancar, lo que además ve la persona (`paraLaPersona`): el texto suelto le llega sólo al asistente. */
+const alArrancar = (out, paraLaPersona) => JSON.stringify({ systemMessage: paraLaPersona, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [...out, paraLaPersona].join('\n\n') } }) + '\n';
+
 function main() {
-  if (process.env.TYCON_EXTENSION_NOTICES === '0') return;
   const { input, problem: ilegible } = readStdin();
   const cwd = input.cwd || process.cwd();
+  if (process.env.TYCON_EXTENSION_NOTICES === '0') {
+    const { text, error } = EVENTOS_DE_COMANDO.includes(input.hook_event_name) ? {} : variablesSinEfecto(input, cwd);
+    if (text || error) process.stdout.write(alArrancar([], text || error));
+    return;
+  }
   const conSesion = Boolean(input.session_id);
   // un subagente comparte la sesión con su madre: lo que se le dijo a él no está en el contexto de ella, y anota aparte
   const agente = typeof input.agent_id === 'string' && input.agent_id ? `--${input.agent_id}` : '';
@@ -164,9 +184,11 @@ function main() {
   try {
     if (fs.existsSync(path.join(__dirname, '..', 'lib', 'renamed-settings.js'))) ajustes = require('../lib/renamed-settings.js').renamedSettingsNotice({ stateDir: stateDirOf(os.homedir()) });
   } catch (e) { errors.push(`no se pudo mirar si hay ajustes con su nombre anterior (${e.message})`); }
+  const { text: variables, error: sinMirar } = variablesSinEfecto(input, cwd);
+  if (sinMirar) errors.push(sinMirar);
   for (const e of errors) out.push(`⚠️ avisos de extensiones: ${e}`);
-  // el texto suelto le llega sólo al asistente: lo que sale una única vez va además como mensaje que ve la persona
-  if (ajustes) process.stdout.write(JSON.stringify({ systemMessage: ajustes, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [...out, ajustes].join('\n\n') } }) + '\n');
+  const paraLaPersona = [ajustes, variables].filter(Boolean).join('\n\n');
+  if (paraLaPersona) process.stdout.write(alArrancar(out, paraLaPersona));
   else if (out.length) process.stdout.write(out.join('\n\n') + '\n');
   if (nuevos.length || contextoNuevo) guardar(nuevos);
 }

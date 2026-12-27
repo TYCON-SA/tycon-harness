@@ -37,6 +37,21 @@ function conError(fn) {
   try { return { valor: fn(), err }; } finally { process.stderr.write = orig; }
 }
 
+// 🔴 Falla con: un `with_modes` mal armado que se lee igual: la pieza que saca las variables lo usaría sin más chequeos.
+test('EnvSwitches_WithModesMalArmado_InvalidaLaLista @story-9.19 @ac-3', () => {
+  const ruta = path.join(tmp('es-modos-'), 'lista.json');
+  const con = (with_modes) => {
+    const e = { nombre: 'TYCON_X', apagan: ['off'], lectores: [], clase: 'kill-switch', firma: false, noche: false, with_modes };
+    fs.writeFileSync(ruta, JSON.stringify({ entradas: [e] }));
+    return ES.leer({ ruta });
+  };
+  for (const bien of [{ drops: ['off'] }, { stays: 'su motivo' }, { stays: 'su motivo', notice: true }]) assert.ok(con(bien).ok, JSON.stringify(bien));
+  for (const mal of [null, {}, 'off', { drops: [] }, { drops: 'off' }, { drops: ['OFF'] }, { drops: [''] }, { drops: [0] }, { stays: ' ' }, { drops: ['off'], stays: 'x' }]) {
+    const l = con(mal);
+    assert.ok(!l.ok && /TYCON_X/.test(l.error), `${JSON.stringify(mal)}: ${l.error}`);
+  }
+});
+
 // T1 EnvSwitches_SchemaAndReportVariables @story-8.256 @ac-1 @ac-7
 // 🔴 Falla con: una entrada sin alguno de sus campos, una clase fuera de las seis, una variable del informe que falta, o
 //    TYCON_ADVISORS_GATE dada por sin lector cuando la lee el gancho del commit.

@@ -165,10 +165,7 @@ function salirPorLaRedConLaEntrada(e) {
   salirPorLaRed(e, texto);
 }
 
-// ── la pieza rota: el freno que no tiene todas sus piezas ─────────────────────────────────────────
-// Sin terminar de cargarse, el freno no decidió nada: frena todo comando y dice qué no cargó. Igual con una pieza rota
-// al decidir. La red de fallas queda para lo que se cae con todas las piezas: ahí sabe lo bastante para frenar lo que
-// importa.
+// ── la pieza rota: el freno que no tiene todas sus piezas (qué hace con cada falla, en la cabecera) ─────────────────
 let cargado = false;
 // La primera pieza rota que se pidió al decidir, también la que pide un control dentro de su propia red (un `try` que
 // traga el error y sigue sin ella): sin esto, ese control se apagaba callado y el resto decidía sin él. La de más
@@ -1264,6 +1261,9 @@ if (require.main === module) {
   const cruda = leerEntrada();
   let event = null;
   try { event = JSON.parse(cruda || 'null'); } catch (e) { salirPorLaRed(e, textoDeUnaEntradaRota(cruda)); }
+  // con los modos, una variable de la máquina no apaga este freno. Si esa pieza falta, se anota y no cuenta como rota
+  const rotaAntes = piezaRota;
+  try { require('./lib/mode-switches.js').dropMachineSwitches({ repo: event && event.cwd, sessionId: event && event.session_id }); } catch (e) { logHookError(e); } finally { piezaRota = rotaAntes; }
   let r = null;
   try { r = handle(event || {}); } catch (e) { salirPorLaRed(e, event && event.tool_input && event.tool_input.command); }
   // decidió, pero con una pieza rota que un control pidió dentro de su propia red, o con un archivo que no es el instalado

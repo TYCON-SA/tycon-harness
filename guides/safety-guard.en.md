@@ -361,6 +361,13 @@ anything off and nothing asked for them. The way out of both brakes is the emerg
 signatures, so a team profile that names them in `approvals.owner_only` is still read: the reader takes them out of the
 list, warns that they can be deleted and leaves the other signatures as they were.
 
+**With work modes, the switches that turn a check off for the whole session stop working.** The mode the person chose
+decides which checks run. Fourteen variables of the list (`scripts/lib/env-switches.json`, the ones with `drops` in
+`with_modes`) lose the value that turns their check off or loosens it: the check runs and, if it blocks, its output says so;
+a `machine-switch` line is left in `gates.log`, and the session start says which ones to remove from the machine. A
+value that tightens a check (`block`) still counts. To work with fewer checks, choose another mode. Modes ship turned
+off: until one is chosen, each variable turns its check off.
+
 ### Three brakes that run only in the harness
 
 By the owner's decision (number 110), three brakes do not run when what is touched belongs to a product repo. They guard

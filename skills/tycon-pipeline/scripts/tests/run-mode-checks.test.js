@@ -276,12 +276,12 @@ test('T5 PruebasPrimero_Prendida_TresCapas @story-9.8 @ac-5', () => {
   assert.doesNotMatch(commit.stderr, /TYCON_ATDD_COMMIT_GATE/, commit.stderr);
   assert.match(commit.stderr, /lo decide la persona, no el agente/, commit.stderr);
   // con la casilla prendida, `.tycon/atdd-gate: off` del repo no apaga la capa del commit: queda en el modo de hoy sin
-  // archivo (D15); la variable de máquina sigue mandando (9.19)
+  // archivo (D15). La variable de máquina tampoco la apaga (9.19): queda en el mismo modo que sin ella
   llaveDelRepo(E.dir, 'off');
   let c = commitEn(E, 's-t5', E.dir);
   assert.ok(c.renglon && c.renglon.mode === 'warn', `el archivo del repo no la apaga: ${JSON.stringify(c.renglon)} ${c.commit.stderr}`);
   c = commitEn(E, 's-t5', E.dir, { TYCON_ATDD_COMMIT_GATE: 'off' });
-  assert.ok(c.renglon && c.renglon.mode === 'off', `la variable de máquina es de la 9.19: ${JSON.stringify(c.renglon)}`);
+  assert.ok(c.renglon && c.renglon.mode === 'warn', `la variable de máquina no la apaga: ${JSON.stringify(c.renglon)} ${c.commit.stderr}`);
 });
 
 test('T6 PruebasPrimero_Apagada_NoFrena @story-9.8 @ac-5', () => {

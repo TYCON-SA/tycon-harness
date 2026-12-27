@@ -5463,6 +5463,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.19, tanda a: con los modos de trabajo, una variable de la máquina no apaga un control (tycon-pipeline/scripts/lib/mode-switches.js). Cada uno de los controles de las catorce variables, corrido de verdad con la variable y sin ella: sin modos, como hoy; con un modo, corre igual, lo dice y lo anota. Los valores que aprietan, el modo que no se lee, cada lector detrás de una puerta y el aviso de arranque. Con los guiones reales en una casa de prueba, alrededor de dos minutos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mode-switches.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",
