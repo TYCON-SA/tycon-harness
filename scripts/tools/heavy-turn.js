@@ -2392,10 +2392,23 @@ function capWait({ home = require('os').homedir(), env = process.env, arnes, pid
   try { repoKey = fs.realpathSync(repo); } catch { repoKey = path.resolve(String(repo)); }
   const sameGate = `${sid || 'sin-sesion'}\n${repoKey}\n${scope || ''}`;
   // la espera de otro portón vivo con la misma clave (dos terminales sin id de sesión en el mismo repo) no es un comando
-  // cortado y repetido: ésta espera aparte, con su propio archivo, y la otra sigue la suya
-  const twin = readTurn(path.join(capWaitsDir(home), `espera-${capKey(sameGate)}.json`));
-  const twinPid = twin ? Number(twin.pid) : NaN;
-  const key = capKey(twin && twinPid !== pid && alive(twinPid) ? `${sameGate}\n${pid}` : sameGate);
+  // cortado y repetido: ésta espera aparte, con su propio archivo, y la otra sigue la suya. Un comando cortado y repetido
+  // sigue la espera de su portón muerto, esté en el archivo común o en uno aparte (la más vieja, si hay varias)
+  const gate = capKey(sameGate);
+  const t0 = clock();
+  let orphan = null;
+  let twinAlive = false;
+  let names = [];
+  try { names = fs.readdirSync(capWaitsDir(home)).filter((n) => /^espera-[0-9a-f]+\.json$/.test(n)); } catch { names = []; }
+  for (const n of names) {
+    const k = n.slice(7, -5);
+    const w = readTurn(path.join(capWaitsDir(home), n));
+    if (!w || (k !== gate && w.gate !== gate) || !Number.isFinite(w.at) || !Number.isFinite(w.beat) || t0 - w.beat >= CAP_BEAT_MS) continue;
+    const wPid = Number(w.pid);
+    if (wPid !== pid && alive(wPid)) { if (k === gate) twinAlive = true; continue; }
+    if (!orphan || w.at < orphan.at) orphan = { key: k, at: w.at };
+  }
+  const key = orphan ? orphan.key : (twinAlive ? capKey(`${sameGate}\n${pid}`) : gate);
   const file = path.join(capWaitsDir(home), `espera-${key}.json`);
   const label = oneLine(what) || 'pruebas de un producto';
   const session = sessionName(home, sid) || 'una terminal';
@@ -2461,7 +2474,7 @@ function capWait({ home = require('os').homedir(), env = process.env, arnes, pid
     }
     if (!rec) {
       at = at == null ? now : at;
-      rec = { sid, session, pid, repo: repoKey, scope: scope || '', what: label, at, beat: now };
+      rec = { sid, session, pid, gate, repo: repoKey, scope: scope || '', what: label, at, beat: now };
       try { writeWhole(file, rec); } catch (e) { out(`heavy-turn: no pude anotar la espera del tope de pruebas (${e.code || oneLine(e.message)}): espero igual`); }
       const who = running.length >= cap.limit
         ? `corren ${running.length} de ${cap.limit} (${running.map((t) => `${oneLine(t.session) || 'una sesión sin nombre'}, desde las ${hhmm(t.at)}`).join('; ')})`

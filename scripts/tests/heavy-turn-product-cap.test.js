@@ -439,6 +439,17 @@ test('@story-9.29 @ac-8 T17 TopeDePruebas_DosTerminalesSinSesion_CadaUnaSuEspera
   assert.match(out.lines[0], /espera: corren 1 de 1/);
   assert.strictEqual(waits(m).length, 2, 'cada terminal tiene su espera');
   assert.strictEqual(Number(JSON.parse(fs.readFileSync(firstFile, 'utf8')).pid), first, 'la espera de la primera sigue siendo suya');
+  // la segunda se corta (su portón ya no corre) y se repite con la primera todavía viva: sigue su propia cuenta
+  const secondFile = waits(m).map((n) => path.join(HT.capWaitsDir(m.home), n)).find((f) => f !== firstFile);
+  const secondAt = JSON.parse(fs.readFileSync(secondFile, 'utf8')).at;
+  fs.writeFileSync(secondFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(secondFile, 'utf8')), pid: deadPid() }));
+  clock.advance(10000);
+  const repeated = lines();
+  assert.throws(() => noSession(otherProcess(t), { out: repeated, sleep: cut }), /cortada/);
+  assert.match(repeated.lines[0], /sigo la espera que empezó a las/);
+  assert.strictEqual(waits(m).length, 2, 'no abre una tercera espera');
+  assert.strictEqual(JSON.parse(fs.readFileSync(secondFile, 'utf8')).at, secondAt, 'sigue la cuenta de la segunda');
+  assert.strictEqual(Number(JSON.parse(fs.readFileSync(firstFile, 'utf8')).pid), first, 'la primera no se toca');
   // el portón de la primera ya no corre: repetida enseguida, sigue la cuenta como siempre
   for (const n of waits(m)) if (path.join(HT.capWaitsDir(m.home), n) !== firstFile) fs.rmSync(path.join(HT.capWaitsDir(m.home), n));
   fs.writeFileSync(firstFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(firstFile, 'utf8')), pid: deadPid() }));
