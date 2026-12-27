@@ -466,7 +466,6 @@
     "scripts/tests/site-shared-board.test.js",
     "scripts/tests/site-sources.test.js",
     "scripts/tests/site-texts.test.js",
-    "scripts/tests/smoke-expectation.test.sh",
     "scripts/tests/smokes-2.1/ac13-step-duration.sh",
     "scripts/tests/smokes-2.1/ac14-retroactivity.js",
     "scripts/tests/sql-text-search.test.js",
