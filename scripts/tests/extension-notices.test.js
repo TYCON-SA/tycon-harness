@@ -478,3 +478,136 @@ test('TrackedFiles_GitLento_SegundoIntento_Y_GitDir — @fix-T-711', (t) => {
   process.env.GIT_DIR = path.join(repo, '.git');
   assert.deepStrictEqual(N().repoRoot(suelta), { root: repo });
 });
+
+// ── un ajuste con su nombre anterior: el aviso, una vez por máquina y hasta una fecha ─────────────────────────────────
+// Los nombres salen de la lista (scripts/lib/renamed-settings.json) y el día es fijo, el último en que avisa. El
+// gancho entero corre con el día de verdad y se compara con la pieza ese mismo día: pasada la fecha, las dos callan.
+const RS = require(path.join(ROOT, 'scripts', 'lib', 'renamed-settings.js'));
+const PREVIO = Object.keys(RS.LIST.renamed).find((k) => RS.LIST.renamed[k] === 'TYCON_NO_UPLOAD_RUNS');
+const RETIRADO = Object.keys(RS.LIST.renamed).find((k) => RS.LIST.renamed[k] === null);
+const VALOR = 'valor-que-no-se-muestra';
+function carpetaDePrueba(t) {
+  const dir = tmp('ajustes-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+const avisoDe = (stateDir, env, today = RS.LIST.until) => RS.renamedSettingsNotice({ stateDir, env, today });
+
+test('Ajustes_ConElNombreAnterior_DiceElNuevoUnaSolaVezYNuncaElValor', (t) => {
+  // 🔴 mutación: no nombrar el de hoy, un aviso por ajuste, repetirlo en el segundo arranque, o mostrar o guardar el valor
+  const estado = path.join(carpetaDePrueba(t), 'todavia-no-existe');
+  const env = { [PREVIO]: VALOR, [RETIRADO]: VALOR };
+  const out = avisoDe(estado, env);
+  assert.ok(out.includes(`${PREVIO} ahora se llama TYCON_NO_UPLOAD_RUNS`), out);
+  assert.ok(out.includes(`${RETIRADO} ya no existe`), out);
+  assert.match(out, /sale una sola vez/);
+  assert.strictEqual(out.trimEnd().split('\n').length, 1, `un solo renglón para todos:\n${out}`);
+  assert.ok(!out.includes(VALOR), out);
+  assert.ok(!fs.readFileSync(path.join(estado, RS.MARK), 'utf8').includes(VALOR), 'la marca guardó el valor');
+  assert.strictEqual(avisoDe(estado, env), '', 'el segundo arranque lo repitió');
+});
+
+test('Ajustes_ConElNombreDeHoyOVencido_CallaYNoMarca', (t) => {
+  // 🔴 mutación: avisar por el nombre de hoy, seguir avisando después de la fecha, o gastar la única vez sin avisar
+  const estado = carpetaDePrueba(t);
+  assert.strictEqual(avisoDe(estado, { TYCON_NO_UPLOAD_RUNS: '1' }), '');
+  const diaSiguiente = new Date(Date.parse(RS.LIST.until) + 24 * 3600 * 1000).toISOString().slice(0, 10);
+  assert.strictEqual(avisoDe(estado, { [PREVIO]: '1' }, diaSiguiente), '');
+  assert.deepStrictEqual(fs.readdirSync(estado), [], 'dejó la marca sin haber avisado');
+  assert.notStrictEqual(avisoDe(estado, { [PREVIO]: '1' }), '', 'el último día todavía avisa');
+  // sin decirle el día usa el de verdad, en la misma forma que `until`: contra una fecha lejana avisa, contra una pasada no
+  const { until } = RS.LIST;
+  t.after(() => { RS.LIST.until = until; });
+  for (const [fecha, avisa] of [['9999-12-31', true], ['2000-01-01', false]]) {
+    RS.LIST.until = fecha;
+    assert.strictEqual(RS.renamedSettingsNotice({ stateDir: carpetaDePrueba(t), env: { [PREVIO]: '1' } }) !== '', avisa, fecha);
+  }
+});
+
+test('Ajustes_EnUnaSesionQueNadieLee_NoLoDiceNiLoGasta', (t) => {
+  // 🔴 mutación: gastar la única vez en un `claude -p` o en una sesión de fondo, o callar en una que sí se lee
+  const estado = carpetaDePrueba(t);
+  assert.strictEqual(avisoDe(estado, { [PREVIO]: '1', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }), '');
+  assert.strictEqual(avisoDe(estado, { [PREVIO]: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_JOB_DIR: estado }), '');
+  assert.deepStrictEqual(fs.readdirSync(estado), [], 'gastó la única vez');
+  for (const entrada of ['cli', 'claude-vscode', 'claude-desktop']) {
+    assert.notStrictEqual(avisoDe(carpetaDePrueba(t), { [PREVIO]: '1', CLAUDE_CODE_ENTRYPOINT: entrada }), '', entrada);
+  }
+});
+
+test('Ajustes_SinPoderAnotarQueYaSeDijo_AvisaYDicePorQueSeRepite', (t) => {
+  // 🔴 mutación: callar, o repetirse en cada sesión diciendo que sale una sola vez
+  const archivo = path.join(carpetaDePrueba(t), 'no-es-una-carpeta');
+  fs.writeFileSync(archivo, '');
+  for (const estado of [archivo, path.join(archivo, 'adentro')]) {
+    for (const vez of ['primera', 'segunda']) {
+      const out = avisoDe(estado, { [PREVIO]: '1' });
+      assert.ok(out.includes(PREVIO), `${vez}: ${out}`);
+      assert.ok(out.includes(`en cada sesión hasta el ${RS.LIST.until}, porque no se pudo anotar`), `${vez}: ${out}`);
+      assert.ok(out.includes(path.join(estado, RS.MARK)), `${vez}: no dice qué archivo`);
+      assert.doesNotMatch(out, /una sola vez/, vez);
+    }
+  }
+});
+
+test('Ajustes_ElGancho_LoDiceAlArrancarYNoDespuesDeUnComando', (t) => {
+  // 🔴 mutación: el gancho no llama a la pieza, la llama también después de un comando, usa otra carpeta de estado, se lo
+  // dice sólo al asistente o pierde los otros avisos del arranque
+  const l = hookLab();
+  t.after(() => fs.rmSync(l.base, { recursive: true, force: true }));
+  const env = { [PREVIO]: VALOR };
+  const comando = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ session_id: 's-ajustes', cwd: l.repo, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: l.home, USERPROFILE: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin'), ...env },
+  });
+  assert.strictEqual(comando.stdout, '', 'habló después de un comando');
+  const primero = runHook(l, { env });
+  assert.strictEqual(primero.code, 0, primero.err);
+  // lo ve la persona (systemMessage) y lo sabe el asistente, junto con el aviso del paquete que sale en ese arranque
+  const esperado = RS.renamedSettingsNotice({ stateDir: carpetaDePrueba(t), env });
+  const json = esperado ? JSON.parse(primero.out) : { hookSpecificOutput: { additionalContext: primero.out } };
+  assert.strictEqual(json.systemMessage || '', esperado);
+  assert.ok(json.hookSpecificOutput.additionalContext.includes('REGLA-DE-LA-URL'), primero.out);
+  assert.ok(json.hookSpecificOutput.additionalContext.includes(esperado), primero.out);
+  assert.ok(!runHook(l, { session: 'otra', env }).out.includes(PREVIO), 'otra sesión de la misma máquina lo repitió');
+});
+
+test('Ajustes_PorElGanchoUnicoDeArranque_LleganEnClaudeCodeYEnCodex', (t) => {
+  // 🔴 mutación: leer el entorno de una forma que en un hilo no anda (así corre en las dos herramientas), o repetirlo
+  // lo que un arranque podría hacer en la máquina de verdad, apagado
+  const apagado = Object.fromEntries(['TYCON_PRODUCTION_AUTOINSTALL', 'TYCON_GUARD_AUTO_UPDATE', 'TYCON_WORKTREE_SWEEP', 'TYCON_TEMP_SWEEP', 'TYCON_STUCK_PR_NOTICE', 'TYCON_OFFICE_LINK'].map((k) => [k, '0']));
+  for (const tool of ['claude', 'codex']) {
+    const base = carpetaDePrueba(t);
+    const casa = spawnSync(process.execPath, ['-p', 'require("os").homedir()'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: base, USERPROFILE: base } }).stdout.trim();
+    assert.strictEqual(casa, base, 'la casa del arranque no es la temporal');
+    const estado = path.join(base, '.claude', '.tycon-pipeline');
+    fs.mkdirSync(estado, { recursive: true });
+    fs.writeFileSync(path.join(estado, `startup-notices.${tool}.json`), JSON.stringify({ tool, notices: [{ name: 'extension-notices.js', matcher: '' }] }));
+    const arrancar = (session) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'hooks', 'startup-notices.js'), '--tool', tool], {
+      input: JSON.stringify({ session_id: session, cwd: base, hook_event_name: 'SessionStart', source: 'startup' }), encoding: 'utf8',
+      env: { ...apagado, PATH: process.env.PATH, HOME: base, USERPROFILE: base, TYCON_HOME: path.join(base, 'sin-casa-propia'), TYCON_NOTICES_WAIT_MS: '30000', TYCON_INTEGRATIONS_DIR: path.join(base, 'sin'), [PREVIO]: VALOR },
+    });
+    const primero = arrancar('s-1');
+    assert.strictEqual(primero.status, 0, primero.stderr);
+    const esperado = RS.renamedSettingsNotice({ stateDir: carpetaDePrueba(t), env: { [PREVIO]: VALOR } });
+    if (esperado) assert.ok(JSON.parse(primero.stdout).systemMessage.includes(esperado), `${tool}: ${primero.stdout}`);
+    assert.strictEqual(fs.existsSync(path.join(estado, RS.MARK)), esperado !== '', `${tool}: la marca no quedó en la casa temporal`);
+    assert.ok(!primero.stdout.includes(VALOR), `${tool}: mostró el valor`);
+    assert.ok(!arrancar('s-2').stdout.includes(PREVIO), `${tool}: el segundo arranque lo repitió`);
+  }
+});
+
+test('Ajustes_LaLista_EstaEnteraYElGanchoCorreEnTodosLados', () => {
+  // 🔴 mutación: perder una de las 87, mandar a un nombre que nadie lee, o apagar el gancho en Windows o en Codex
+  const { renamed, until } = RS.LIST;
+  assert.strictEqual(Object.keys(renamed).length, 87);
+  assert.match(until, /^\d{4}-\d{2}-\d{2}$/);
+  const { entradas } = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'env-switches.json'), 'utf8'));
+  // las que alguien lee: la lista de ajustes y, aparte, las del examen nocturno, que esa lista no lleva
+  const examen = fs.readFileSync(path.join(ROOT, 'scripts', 'controls-bench', 'periodic-exam.js'), 'utf8').match(/\bTYCON_EXAM_[A-Z_]+\b/g);
+  const seLeen = new Set([...entradas.filter((e) => e.clase !== 'sin-lector').map((e) => e.nombre), ...examen]);
+  assert.deepStrictEqual(Object.values(renamed).filter((hoy) => hoy !== null && (!seLeen.has(hoy) || hoy in renamed)), []);
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json'), 'utf8'));
+  const h = hooks.find((x) => x.event === 'SessionStart' && x.spec === '@tcg:extension-notices.js');
+  assert.deepStrictEqual([h.when, h.platforms.windows, h.codex !== false], ['always', true, true]);
+});
