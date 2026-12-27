@@ -392,17 +392,20 @@ test('Tooling_ConsolePath_CopiedCommandRunsInBash @windows-launch @fix-T-1116', 
 });
 
 // 🔴 Falla con: el portón le pasa al corredor el número de bash de MSYS; Windows no lo conoce, el corredor lo da por
-// muerto a los 2 s y corta las suites (salida 143).
+// muerto a los 2 s y corta las suites (salida 143). El número lo da una función del portón, que también usa el tope de
+// pruebas de un producto (historia 9.29) para su lugar del turno.
 test('Tooling_TestGatePid_IsOneNodeCanSee @windows-launch @fix-T-1119', async (t) => {
   const source = fs.readFileSync(path.join(SCRIPTS, 'test-gate.sh'), 'utf8');
-  const m = /\n([ \t]*TG_GATE_PID=\$\$\n[\s\S]*?\n[ \t]*fi)\n/.exec(source);
-  assert.ok(m, 'test-gate.sh no arma TG_GATE_PID');
+  const m = /\n(tg_numero_del_porton\(\) \{\n[\s\S]*?\n\})\n/.exec(source);
+  assert.ok(m, 'test-gate.sh no arma el número del portón');
+  assert.match(source, /\n[ \t]*TG_GATE_PID="\$\(tg_numero_del_porton\)"\n/, 'el corredor no recibe el número del portón');
+  assert.match(source, /--process "\$n"/, 'el tope de pruebas no toma el lugar con el número del portón');
   assert.doesNotMatch(source, /TYCON_GATE_PROCESS=\$\$/, 'test-gate.sh sigue pasando $$');
   assert.strictEqual((source.match(/TYCON_GATE_PROCESS=\$TG_GATE_PID /g) || []).length, 2);
   const bash = machineBash();
   assert.ok(bash, 'no encontré el bash de Git: en Windows esta prueba tiene que correr');
-  // el mismo trozo del portón, en un bash que queda vivo mientras Node mira el número
-  const child = require('child_process').spawn(bash, ['-c', `${m[1]}\necho "$TG_GATE_PID"\nsleep 20`], { windowsHide: true });
+  // la misma función del portón, en un bash que queda vivo mientras Node mira el número
+  const child = require('child_process').spawn(bash, ['-c', `${m[1]}\nTG_GATE_PID="$(tg_numero_del_porton)"\necho "$TG_GATE_PID"\nsleep 20`], { windowsHide: true });
   t.after(() => { try { child.kill(); } catch { /* ya terminó */ } });
   const pid = await new Promise((resolve, reject) => {
     let buffered = '';
