@@ -45,6 +45,7 @@ const STALE_CLAIM_MS = 15 * 1000;
 // cargada (hasta 3 s), y menos que el vencimiento del candado de arranque, que sigue tomado mientras tanto
 const OWNER_WAIT_MS = 10 * 1000;
 const NAME_MAX = 64;
+const LOG_MAX = 256 * 1024;
 
 const CONNECTABLE = new Set(['pedida', 'pendiente', 'aprobada']);
 const WAITING = new Set(['pedida', 'pendiente']);
@@ -64,9 +65,16 @@ function ensureOfficeDir(sdir) {
   fs.chmodSync(officeDir(sdir), 0o700);
 }
 
+/** Un renglón en el registro, con su hora. Pasado el tope quedan los más nuevos, desde uno entero. */
 function appendLog(sdir, line, now = Date.now()) {
   try {
     ensureOfficeDir(sdir);
+    try {
+      if (fs.statSync(logFile(sdir)).size > LOG_MAX) {
+        const tail = fs.readFileSync(logFile(sdir)).subarray(-LOG_MAX / 2);
+        fs.writeFileSync(logFile(sdir), tail.subarray(tail.indexOf(10) + 1));
+      }
+    } catch { /* sin registro todavía */ }
     fs.appendFileSync(logFile(sdir), `${new Date(now).toISOString()} ${line}\n`, { mode: 0o600 });
   } catch { /* el registro nunca frena la conexión */ }
 }
@@ -432,7 +440,8 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
   let awaitingPong = false;
   let latest = null;
   let lastSent = null;
-  let notedSize = null;
+  // cómo salió la última foto: el registro lleva un renglón cuando cambia, no uno por foto
+  let fotoState = 'entera';
   // desde cuándo la máquina tiene una foto que no pudo mandar (null: el sitio tiene la de ahora). Viaja en el latido: una
   // oficina quieta no manda fotos, y el sitio no tiene otra forma de saber que la que muestra quedó vieja
   let heldSince = null;
@@ -459,6 +468,11 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
     }, HEARTBEAT_MS);
   }
 
+  function noteFoto(state, line) {
+    if (fotoState !== state) note(line);
+    fotoState = state;
+  }
+
   function sendFoto() {
     if (!sock || !authed || !latest) return;
     let data = pick(latest, home);
@@ -468,14 +482,14 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
       // el tablero crece más que el tope: se achica y dice qué recortó; sólo la que ni así entra se queda sin salir
       const fit = fitPhoto(data, MAX_MESSAGE_BYTES);
       if (!fit) {
-        if (notedSize !== bytes) { notedSize = bytes; note(`una foto de ${bytes} bytes pasa de 64 KB y ni achicada entra: no se mandó, el sitio sigue con la anterior`); }
+        noteFoto('retenida', `una foto de ${bytes} bytes pasa de 64 KB y ni achicada entra: no se mandó, el sitio sigue con la anterior`);
         if (heldSince === null) heldSince = clock.now();
         return;
       }
       data = fit.data;
       msg = JSON.stringify({ type: 'foto', data });
-      if (notedSize !== data.meta.recorte) { notedSize = data.meta.recorte; note(`una foto de ${bytes} bytes pasa de 64 KB: se achicó (${data.meta.recorte})`); }
-    } else notedSize = null;
+      noteFoto('achicada', `una foto de ${bytes} bytes pasa de 64 KB: se achicó (${data.meta.recorte})`);
+    } else noteFoto('entera', `la foto, de ${bytes} bytes, vuelve a entrar entera`);
     heldSince = null;
     if (msg === lastSent) return;
     sock.send(msg);

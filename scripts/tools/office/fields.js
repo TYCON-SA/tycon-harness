@@ -305,10 +305,15 @@ function pick(foto, home) {
 /**
  * La foto ya armada (`pick`), achicada hasta que entre en `max` bytes como mensaje. El tablero crece más que el tope del
  * sitio, y una foto que no entra no sale: el sitio se quedaba con una de horas antes. Se recorta, en este orden y hasta que
- * entre: las notas de las tarjetas; después, desde la cola, las tarjetas y filas de hechos, las sin empezar, las filas de
- * pendientes y las de hoy. Lo de las sesiones y lo que está en curso no se toca. Lo recortado se dice en `meta.recorte`.
- * Devuelve `{ data, cut }` (la misma foto, sin copiar, si ya entra) o null si ni así entra. No cambia la foto que recibe.
+ * entre: las notas de las tarjetas; desde la cola, las tarjetas y filas de hechos; los temas del tablero; y, desde la cola,
+ * las tarjetas sin empezar, las filas de pendientes y las de hoy. Si ni así entra, queda lo esencial: los archivos
+ * declarados, si entran, y desde la cola las sesiones, las tarjetas en curso, las de la firma y lo que le toca al dueño.
+ * Lo recortado se dice en `meta.recorte`. Devuelve `{ data, cut }` (la misma foto, sin copiar, si ya entra) o null si ni
+ * lo esencial entra. No cambia la foto que recibe.
  */
+const ESSENTIAL = ['agents', 'kanban', 'meta', 'archivos'];
+const ESSENTIAL_META = ['actualizado', 'arnes', 'quietMin', 'maquina', 'puestos', 'teToca', 'esperan'];
+const keepOnly = (o, names) => { for (const k of Object.keys(o)) if (!names.includes(k)) delete o[k]; };
 const RESERVED_FOR_CUT_LINE = 2 * TEXT_MAX;
 function fitPhoto(data, max = MAX_MESSAGE_BYTES) {
   const size = (d) => Buffer.byteLength(JSON.stringify({ type: 'foto', data: d }));
@@ -322,26 +327,37 @@ function fitPhoto(data, max = MAX_MESSAGE_BYTES) {
   let notes = 0;
   for (const c of columns) for (const t of (c && Array.isArray(c.tarjetas) ? c.tarjetas : [])) if (t && t.nota) { delete t.nota; notes += 1; }
   if (notes) cut.push(`las notas de ${notes} tarjetas`);
-  const lists = [['hechos', () => column('hechos'), 'tarjetas'], ['filas de hechos', () => table('hechos'), 'filas'],
-    ['sin empezar', () => column('sinEmpezar'), 'tarjetas'], ['filas de pendientes', () => table('pendientes'), 'filas'], ['filas de hoy', () => table('hoy'), 'filas']];
-  for (const [name, of, key] of lists) {
-    if (fits()) break;
-    const o = of();
-    if (!o) continue;
-    const all = o[key];
-    // la mayor cantidad que entra, desde el principio de la lista
-    let lo = 0;
-    let hi = all.length;
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2);
-      o[key] = all.slice(0, mid);
-      if (fits()) lo = mid; else hi = mid - 1;
+  const trim = (lists) => {
+    for (const [name, o, key] of lists) {
+      if (fits()) break;
+      if (!o || !Array.isArray(o[key])) continue;
+      const all = o[key];
+      // la mayor cantidad que entra, desde el principio de la lista
+      let lo = 0;
+      let hi = all.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        o[key] = all.slice(0, mid);
+        if (fits()) lo = mid; else hi = mid - 1;
+      }
+      o[key] = all.slice(0, lo);
+      if (lo < all.length) cut.push(`${all.length - lo} de ${all.length} ${name}`);
     }
-    o[key] = all.slice(0, lo);
-    if (lo < all.length) cut.push(`${all.length - lo} de ${all.length} ${name}`);
+  };
+  trim([['hechos', column('hechos'), 'tarjetas'], ['filas de hechos', table('hechos'), 'filas']]);
+  // sin ellos el sitio muestra las mismas filas del tablero, sin agrupar
+  if (!fits() && d.temasTablero) { delete d.temasTablero; cut.push('los temas del tablero'); }
+  trim([['sin empezar', column('sinEmpezar'), 'tarjetas'], ['filas de pendientes', table('pendientes'), 'filas'], ['filas de hoy', table('hoy'), 'filas']]);
+  if (!fits()) {
+    keepOnly(d, ESSENTIAL);
+    if (d.kanban) keepOnly(d.kanban, ['columnas']);
+    if (d.meta) keepOnly(d.meta, ESSENTIAL_META);
+    cut.splice(0, cut.length, 'las tablas ni los detalles de la oficina');
+    // sin ellos, la otra máquina no ve qué archivos declara esta (T-2097), pero la foto sale
+    if (!fits() && Array.isArray(d.archivos) && d.archivos.length) { delete d.archivos; cut.push('los archivos declarados'); }
+    trim([['tarjetas que esperan entrar', column('entrando'), 'tarjetas'], ['tarjetas en curso', column('curso'), 'tarjetas'],
+      ['sesiones', d, 'agents'], ['tarjetas de tu firma', column('firma'), 'tarjetas'], ['líneas de «Te toca»', d.meta, 'teToca']]);
   }
-  // lo último que se saca: sin ellos, la otra máquina no ve qué archivos declara esta (T-2097), pero la foto sale
-  if (!fits() && Array.isArray(d.archivos) && d.archivos.length) { delete d.archivos; cut.push('los archivos declarados'); }
   if (!fits()) return null;
   d.meta = Object.assign({}, d.meta, { recorte: `foto achicada para el sitio: no viajaron ${cut.join(', ')}`.slice(0, TEXT_MAX) });
   return size(d) <= max ? { data: d, cut } : null;
