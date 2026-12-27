@@ -318,7 +318,8 @@ entero. Con ella:
 
 - `hunter-lab.js new --from <copia> [--deps <repo>]` o `new --repo <repo> --rev <commit>` arma
   `<temporal>/tycon-lab.XXXXXX/` con `repo/` (su propio git, con un commit «base», sin remotos) y `casa/` (la casa de
-  prueba). Con `--deps`, las dependencias del repo se enlazan, no se copian.
+  prueba). Con `--deps`, las dependencias del repo se enlazan, no se copian. `--from` no copia el índice de código
+  (`.codegraph`), y en macOS la copia no ocupa lugar hasta que se escribe.
 - `hunter-lab.js commit <laboratorio> -m <mensaje>` guarda en el laboratorio sin ganchos y con una identidad propia.
 - `hunter-lab.js test <laboratorio> --out <carpeta de la lente> -- <comando>` corre las pruebas con la casa de prueba y
   guarda la salida entera, el conteo (`conteo-de-las-pruebas.json`) y un renglón en `runs.jsonl`: cada corrida suma, la
@@ -330,9 +331,10 @@ entero. Con ella:
   conteo de pruebas), sale con su código y la deja en `runs.jsonl`. Una que no imprime nada no cuenta como algo corrido.
 - `hunter-lab.js clear <laboratorio>` borra el laboratorio. Cada cazador lo corre al terminar: él no puede borrar con
   `rm` (Claude Code espera el click de una persona), y un laboratorio con `--deps` y su casa ocupa gigas. Los que quedan
-  igual (un cazador cortado) los borra el próximo `new` a las 12 horas sin cambios, y el barrido diario del arranque a
-  las 24. Por eso `--out` va a la carpeta de la lente del pase y no adentro del laboratorio: el registro de lo corrido
-  se borraría con él, y la lente quedaría sin medir.
+  igual (un cazador cortado) no dependen de él: cada `new` y cada cierre de una corrida (`marker.js clear`, que corre
+  `hunter-lab.js sweep`) borran los de 2 horas sin nada de adentro cambiado y los de una sesión que ya no vive, quietos
+  10 minutos. Lo que no se deja mirar no se borra. Por eso `--out` va a la carpeta de la lente del pase y no adentro
+  del laboratorio: el registro de lo corrido se borraría con él, y la lente quedaría sin medir.
 
 Las pruebas del laboratorio encuentran el arnés aunque la casa esté vacía: si el repo es una copia del arnés, el de esa
 copia; si no, el de la máquina, por `TYCON_GUIDES_DIR`. La carpeta de paquetes de la sesión no se hereda.

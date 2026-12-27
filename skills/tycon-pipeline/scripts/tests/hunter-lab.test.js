@@ -926,7 +926,7 @@ test('T27 Clear_NoEsUnHueco — fuera de un laboratorio, sin marca o la raíz: e
 // T28 New_BarreLosViejos
 // 🔴 Falla con: laboratorios de cazadores que no corrieron `clear` acumulándose para siempre, o un barrido que se lleva
 // el laboratorio de un cazador que está trabajando, una carpeta sin la marca, o una con otro nombre.
-test('T28 New_BarreLosViejos — más de 12 h sin cambios se borra; el que trabaja adentro, el sin marca y el de otro nombre quedan', () => {
+test('T28 New_BarreLosViejos — más de 2 h sin cambios se borra; el que trabaja adentro, el sin marca y el de otro nombre quedan', () => {
   const { root, src, ctx } = corral();
   fs.mkdirSync(path.join(src, 'src'));
   fs.writeFileSync(path.join(src, 'src', 'x.js'), '1\n');
@@ -943,8 +943,8 @@ test('T28 New_BarreLosViejos — más de 12 h sin cambios se borra; el que traba
   fs.utimesSync(path.join(viejo.lab, lab.MARCA), hace(dias), hace(dias));
   fs.writeFileSync(path.join(reciente.lab, lab.MARCA), JSON.stringify({ lab: path.basename(reciente.lab), at: hace(dias).toISOString() }));
   // ctime no se puede atrasar: el reloj de la prueba se corre al futuro, y el reciente se toca justo antes, en una
-  // subcarpeta de `repo/`: las fechas de arriba no cambian, como con un cazador que edita y prueba
-  const ahora = Date.now() + 13 * 3600 * 1000;
+  // subcarpeta de `repo/`: la fecha de su carpeta no cambia, como con un cazador que edita y prueba
+  const ahora = Date.now() + 3 * 3600 * 1000;
   const editado = path.join(reciente.repo, 'src', 'x.js');
   fs.writeFileSync(editado, '2\n');
   fs.utimesSync(editado, new Date(ahora), new Date(ahora));
@@ -954,8 +954,86 @@ test('T28 New_BarreLosViejos — más de 12 h sin cambios se borra; el que traba
   assert.deepEqual(r.borrados, [esperado]);
   assert.equal(fs.existsSync(viejo.lab), false);
   for (const d of [reciente.lab, sinMarca, otroNombre]) assert.ok(fs.existsSync(d), d);
+  // la carpeta del reciente no se movió: lo que lo salvó es el archivo de adentro
+  assert.ok(fs.statSync(reciente.lab).mtimeMs < ahora - 2 * 3600 * 1000);
   // con el reloj de verdad, nada de lo recién armado es viejo
   assert.deepEqual(lab.barrerViejos(ctx).borrados, []);
+});
+
+// Lo que no se deja mirar no se borra
+// 🔴 Falla con: un laboratorio borrado porque una carpeta de adentro no deja ver la fecha de lo suyo (se leía como «sin
+// cambios»): ahí puede estar escribiendo un cazador.
+test('T33 BarrerViejos_SinPoderMedirNoBorra — una carpeta de adentro que no deja mirar lo suyo lo deja quedar', { skip: process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0) }, () => {
+  const { src, ctx } = corral();
+  const tapado = lab.nuevo({ from: src }, ctx);
+  const cerrada = path.join(tapado.repo, 'cerrada');
+  fs.mkdirSync(cerrada);
+  fs.writeFileSync(path.join(cerrada, 'x.txt'), '1\n');
+  const marca = path.join(tapado.lab, lab.MARCA);
+  fs.writeFileSync(marca, JSON.stringify({ ...JSON.parse(fs.readFileSync(marca, 'utf8')), at: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString() }));
+  // se puede leer la lista, pero no la fecha de lo que tiene adentro
+  fs.chmodSync(cerrada, 0o600);
+  try {
+    const r = lab.barrerViejos({ ...ctx, ahora: Date.now() + 3 * 3600 * 1000 });
+    assert.deepEqual(r.borrados, []);
+    assert.ok(fs.existsSync(tapado.lab));
+  } finally { if (fs.existsSync(cerrada)) fs.chmodSync(cerrada, 0o700); }
+});
+
+// Lo que pesa un laboratorio: el índice de código era 491 de sus 603 MB
+// 🔴 Falla con: `--from` copiando el índice de código o un `node_modules` de una subcarpeta (31 laboratorios llenaron
+// el disco de una máquina), o dejando afuera algo que git ignora y las pruebas de un producto pueden necesitar.
+test('T30 New_NoCopiaElIndiceDeCodigo — sin .codegraph ni node_modules de adentro; lo demás ignorado sí, por las dos copias', () => {
+  // en macOS: por `cp -c` (que se tiene que haber usado), por el respaldo cuando `cp` falla, y por la copia de Node
+  // (la de Linux y Windows)
+  const llamadas = [];
+  const espia = (falla) => (prog, args, o) => { llamadas.push([prog, args[0]]); return falla ? { status: 1 } : spawnSync(prog, args, o); };
+  const formas = process.platform === 'darwin'
+    ? [{ platform: 'darwin', spawnSync: espia(false) }, { platform: 'darwin', spawnSync: espia(true) }, { platform: 'linux' }]
+    : [{ platform: process.platform }];
+  for (const forma of formas) {
+    const { platform } = forma;
+    const { src, ctx } = corral();
+    fs.writeFileSync(path.join(src, '.gitignore'), '.codegraph/\ndist/\n');
+    for (const [rel, texto] of [['.codegraph/codegraph.db', 'indice\n'], ['sub/node_modules/y.js', '1\n'], ['sub/b.js', '2\n'], ['dist/salida.txt', 'hecho\n']]) {
+      fs.mkdirSync(path.dirname(path.join(src, rel)), { recursive: true });
+      fs.writeFileSync(path.join(src, rel), texto);
+    }
+    const r = lab.nuevo({ from: src }, { ...ctx, ...forma });
+    assert.ok(!r.error, r.error);
+    for (const rel of ['.codegraph', 'node_modules', path.join('sub', 'node_modules')]) assert.ok(!fs.existsSync(path.join(r.repo, rel)), `${platform}: ${rel} no va`);
+    for (const rel of ['a.test.js', path.join('sub', 'b.js'), path.join('dist', 'salida.txt')]) assert.ok(fs.existsSync(path.join(r.repo, rel)), `${platform}: ${rel} va`);
+    assert.strictEqual(fs.readFileSync(path.join(r.repo, 'dist', 'salida.txt'), 'utf8'), 'hecho\n');
+  }
+  if (process.platform === 'darwin') assert.deepEqual(llamadas, [['cp', '-cR'], ['cp', '-cR']]);
+});
+
+// El borrado que no depende de un cazador: los de una sesión que ya no vive
+// 🔴 Falla con: laboratorios de una sesión terminada esperando 2 horas, o el barrido llevándose el de la sesión que
+// llama (otro cazador del mismo pase), el de una sesión viva, uno que todavía cambia, uno sin sesión anotada, o
+// cualquiera cuando no se pueden leer las sesiones vivas.
+test('T31 New_BarreLosDeSesionesTerminadas — quietos y sin su sesión viva se borran; el resto queda', () => {
+  const { src, ctx } = corral();
+  const armar = (sesion, deClaude = true) => lab.nuevo({ from: src }, { ...ctx, sesion, deClaude });
+  const muerta = armar('s-muerta');
+  const trabajando = armar('s-muerta');
+  const viva = armar('s-viva');
+  const propia = armar('s-propia');
+  const sinSesion = armar(null);
+  // una sesión de Codex nunca figura entre las de Claude Code: no se puede dar por terminada
+  const deCodex = armar('s-codex', false);
+  // armado desde otra casa (una prueba con su casa propia): desde acá no se ven sus sesiones
+  const deOtraCasa = lab.nuevo({ from: src }, { ...ctx, sesion: 's-muerta', deClaude: true, casa: path.join(src, 'otra-casa') });
+  // ctime no se puede atrasar: el reloj de la prueba se corre 11 minutos, y el que trabaja se toca a esa hora
+  const ahora = Date.now() + 11 * 60 * 1000;
+  const editado = path.join(trabajando.repo, 'a.test.js');
+  fs.utimesSync(editado, new Date(ahora), new Date(ahora));
+  const todos = [muerta, trabajando, viva, propia, sinSesion, deCodex, deOtraCasa].map((x) => x.lab);
+  assert.deepEqual(lab.barrerViejos({ ...ctx, ahora, sesion: 's-propia', vivas: null }).borrados, [], 'sin saber quién vive, no borra');
+  const r = lab.barrerViejos({ ...ctx, ahora, sesion: 's-propia', vivas: new Set(['s-viva']) });
+  assert.deepEqual(r.fallas, []);
+  assert.deepEqual(r.borrados, [path.join(fs.realpathSync(ctx.root), path.basename(muerta.lab))]);
+  for (const d of todos.slice(1)) assert.ok(fs.existsSync(d), d);
 });
 
 // U4 de la revisión de Fable

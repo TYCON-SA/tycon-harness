@@ -73,7 +73,8 @@ function pipelineViejo(sha) {
   const tar = path.join(dir, 'viejo.tar');
   // con `scripts/lib`: el pipeline sella el árbol de cada vuelta con bibliotecas de ahí (clean-git-env.js)
   git(RAIZ, ['archive', '-o', tar, shaCompleto, 'skills/tycon-pipeline/scripts', 'scripts/lib']);
-  const t = spawnSync('tar', ['-xf', tar, '-C', dir], { windowsHide: true, encoding: 'utf8' });
+  // con el nombre suelto desde la carpeta: el tar de Git en Windows lee el `C:` de una ruta como el nombre de otra máquina
+  const t = spawnSync('tar', ['-xf', path.basename(tar)], { cwd: dir, windowsHide: true, encoding: 'utf8' });
   if (t.error) throw new Error(`tar no se pudo ejecutar (${t.error.code || t.error.message})`);
   if (t.status !== 0) throw new Error(`tar: ${t.stderr}`);
   const pipeline = path.join(dir, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
@@ -333,7 +334,8 @@ function arbolViejo(sha) {
   const tar = path.join(dir, 'arbol.tar');
   const rutas = ['skills/tycon-pipeline/scripts', 'packs', 'agents'].filter((r) => git(RAIZ, ['ls-tree', '--name-only', shaCompleto, r]).trim());
   git(RAIZ, ['archive', '-o', tar, shaCompleto, ...rutas]);
-  const t = spawnSync('tar', ['-xf', tar, '-C', dir], { windowsHide: true, encoding: 'utf8' });
+  // con el nombre suelto desde la carpeta: el tar de Git en Windows lee el `C:` de una ruta como el nombre de otra máquina
+  const t = spawnSync('tar', ['-xf', path.basename(tar)], { cwd: dir, windowsHide: true, encoding: 'utf8' });
   if (t.error || t.status !== 0) throw new Error(`tar: ${(t.error && t.error.message) || t.stderr}`);
   return { dir, sha: shaCompleto };
 }
