@@ -489,9 +489,10 @@ function remove(stateDir, sid) {
 
 /**
  * Borra las copias de las corridas que ya no están abiertas (sin marcador en `active/`): las de una corrida cortada o
- * cerrada con `clear-session --lost`. Devuelve las sesiones barridas.
+ * cerrada con `clear-session --lost`. `enUso`: las sesiones que no se tocan aunque no tengan marcador (marker-shared.js
+ * `sesionesEnUso`: la cadena de una ejecución abierta, las vivas). Devuelve las sesiones barridas.
  */
-function sweep(stateDir) {
+function sweep(stateDir, { enUso = new Set() } = {}) {
   const raiz = raizDeCopias(stateDir);
   let sesiones = [];
   try { sesiones = fs.readdirSync(raiz); } catch (_) { return []; }
@@ -499,11 +500,82 @@ function sweep(stateDir) {
   for (const sid of sesiones) {
     // sólo lo que pudo crear este módulo: un nombre que ya es seguro y queda dentro de la carpeta de las copias
     if (sid !== seguro(sid) || !dentroDe(raiz, path.join(raiz, sid))) continue;
-    if (fs.existsSync(path.join(stateDir, 'active', `${sid}.json`))) continue;
+    if (enUso.has(sid) || fs.existsSync(path.join(stateDir, 'active', `${sid}.json`))) continue;
     // la que no se pudo borrar, la próxima vuelta lo vuelve a intentar
     if (!remover(path.join(raiz, sid))) barridas.push(sid);
   }
   return barridas.sort();
+}
+
+// Las copias que deja una corrida en la carpeta del estado (las congeladas, `frozen/`; los clones de los humos
+// comparados, `compare-previous/`; lo guardado de las suites completas, `green-full/` y `red-full/`) pesan gigas. El
+// cierre (`clear`) borra las suyas, pero una corrida podada, perdida o cortada no pasa por ahí, y los barridos de cada una
+// sólo corrían en un camino que casi nunca pasa: en una máquina quedaron 8,4 GB de corridas cerradas hacía una semana.
+const CARPETAS_DE_CORRIDAS = ['frozen', 'compare-previous', 'green-full', 'red-full'];
+// una ejecución podada la puede rearmar `restore` (marker-shared.js `DIAS_DE_LA_PERDIDA`)
+const PODADA_EN_USO_MS = 7 * 24 * 3600 * 1000;
+
+/**
+ * Las sesiones en uso: la cadena de sesiones de cada ejecución abierta (la que adoptó lee las vueltas que congeló la
+ * anterior; advisor-round.js `sesionesDeLaEjecucion`), una sesión de Claude Code con su proceso vivo, y una ejecución
+ * podada hace menos de 7 días. `{ usadas }` o `{ motivo }` si algo de eso no se pudo leer: no saber no es «sin uso».
+ * `sesionesDe(marcador, sid)` la pasa quien llama (advisor-round.js `sesionesDeLaEjecucion`): este archivo lo carga
+ * también el sitio, y aquélla le sumaría a su imagen medio arnés.
+ */
+function sesionesEnUso(stateDir, { sesionesDe, home = os.homedir(), vivas, ahora = Date.now() } = {}) {
+  if (typeof sesionesDe !== 'function') return { motivo: 'no sé leer la cadena de sesiones de una ejecución' };
+  const usadas = new Set();
+  const sumar = (s) => { if (typeof s === 'string' && s) usadas.add(seguro(s)); };
+  const leer = (dir) => { try { return { nombres: fs.readdirSync(dir) }; } catch (e) { return e.code === 'ENOENT' ? { nombres: [] } : { error: e.code }; } };
+  const activos = leer(path.join(stateDir, 'active'));
+  if (activos.error) return { motivo: `no pude leer los marcadores (${activos.error})` };
+  for (const f of activos.nombres.filter((n) => n.endsWith('.json'))) {
+    let m;
+    try { m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir, 'active', f), 'utf8'))); } catch (_) { return { motivo: `no pude leer el marcador ${f}` }; }
+    for (const s of sesionesDe(m, f.replace(/\.json$/, ''))) sumar(s);
+  }
+  let conProceso = vivas;
+  if (conProceso === undefined) {
+    try { const p = require(path.join(RAIZ, 'scripts', 'lib', 'live-sessions.js')).procesos(home); conProceso = p ? p.conProceso : null; } catch (_) { conProceso = null; }
+  }
+  if (!conProceso) return { motivo: 'no pude leer las sesiones vivas' };
+  for (const s of conProceso) sumar(s);
+  const podadas = leer(path.join(stateDir, 'pruned'));
+  if (podadas.error) return { motivo: `no pude leer las ejecuciones podadas (${podadas.error})` };
+  for (const f of podadas.nombres.filter((n) => n.endsWith('.json'))) {
+    try { if (fs.statSync(path.join(stateDir, 'pruned', f)).mtimeMs > ahora - PODADA_EN_USO_MS) sumar(f.replace(/\.json$/, '')); } catch (_) { return { motivo: `no pude leer la ejecución podada ${f}` }; }
+  }
+  return { usadas };
+}
+
+/**
+ * Borra las copias de las corridas cerradas: las de `CARPETAS_DE_CORRIDAS` de las sesiones que no están en uso
+ * (`sesionesEnUso`). Lo llaman el cierre de una corrida (marker.js clear) y cada laboratorio nuevo del pase
+ * (hunter-lab.js new). Si no hay copias, no mira nada; si no puede saber cuáles están en uso, no borra ninguna.
+ * `{ barridas, motivo }`; nunca tira. `opts.sesionesDe` y `opts.barrerComparados`, de quien llama (ver `sesionesEnUso`);
+ * home, vivas y ahora, para las pruebas.
+ */
+function barrerCorridasCerradas(stateDir, opts = {}) {
+  const hay = CARPETAS_DE_CORRIDAS.some((d) => { try { return fs.readdirSync(path.join(stateDir, d)).length > 0; } catch (_) { return false; } });
+  if (!hay) return { barridas: [], motivo: null };
+  const { usadas, motivo } = sesionesEnUso(stateDir, opts);
+  if (motivo) return { barridas: [], motivo };
+  const barridas = [...sweep(stateDir, { enUso: usadas })];
+  // el de los humos comparados (compare-previous.js `barrer`) también lo pasa quien llama, por lo mismo que `sesionesDe`
+  if (typeof opts.barrerComparados === 'function') {
+    try { barridas.push(...opts.barrerComparados(stateDir, { enUso: usadas })); } catch (_) { /* la próxima vuelta */ }
+  }
+  for (const d of ['green-full', 'red-full']) {
+    let nombres = [];
+    try { nombres = fs.readdirSync(path.join(stateDir, d)); } catch (_) { continue; }
+    for (const n of nombres) {
+      // `<sesión>-<12 del hash del repo>` (marker-checks.js); `sesion-…` es de un marcador sin sesión: no se sabe de quién
+      const sid = /^(.+)-[0-9a-f]{12}$/.exec(n);
+      if (!sid || sid[1] === 'sesion' || usadas.has(seguro(sid[1])) || fs.existsSync(path.join(stateDir, 'active', `${sid[1]}.json`))) continue;
+      if (!remover(path.join(stateDir, d, n))) barridas.push(sid[1]);
+    }
+  }
+  return { barridas: [...new Set(barridas)].sort(), motivo: null };
 }
 
 /**
@@ -1553,7 +1625,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 module.exports = {
   choqueResuelto,
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, vueltasDelMarcador, vueltaSelladaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, barrerCorridasCerradas, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, vueltasDelMarcador, vueltaSelladaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta, entradasDelArbol, entradaEnElArbol,
 };
 

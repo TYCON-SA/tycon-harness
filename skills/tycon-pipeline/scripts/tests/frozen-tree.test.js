@@ -624,6 +624,46 @@ test('T15 Regression_OldLedgersAndCleanup @story-8.161 @ac-14 — (parte A) las 
   assert.ok(!fs.existsSync(path.join(estado, 'frozen', 's-cerrada')));
 });
 
+// El barrido de las copias de las corridas cerradas (`barrerCorridasCerradas`, que corren el cierre y hunter-lab.js new)
+// 🔴 Falla con: las copias de una corrida podada o cortada quedando para siempre (8,4 GB en una máquina, una semana
+// después), o un barrido que se lleva las de una sesión en uso: la que adoptó la ejecución abierta lee las vueltas de la
+// anterior, una sesión viva o una podada hace poco la puede rearmar. Sin saber cuáles están en uso, no borra nada.
+test('Barrido_CopiasDeCorridasCerradas — se borran las de sesiones sin uso; las de una ejecución abierta, viva o podada hace poco quedan', () => {
+  const home = tmp('ft-barrido-');
+  const estado = path.join(home, 'estado');
+  const poner = (rel, texto = null) => {
+    const p = path.join(estado, rel);
+    fs.mkdirSync(texto === null ? p : path.dirname(p), { recursive: true });
+    if (texto !== null) fs.writeFileSync(p, texto);
+  };
+  poner(path.join('active', 's-abierta.json'), JSON.stringify({ sessionId: 's-abierta', lastTouch: new Date().toISOString(), sesionesAnteriores: ['s-adoptada'] }));
+  poner(path.join('pruned', 's-podada.json'), '{}');
+  const copias = ['frozen/s-abierta', 'frozen/s-adoptada', 'frozen/s-podada', 'frozen/s-viva', 'compare-previous/s-abierta',
+    'green-full/s-abierta-0123456789ab', 'green-full/sesion-0123456789ab'];
+  const cerradas = ['frozen/s-cerrada', 'compare-previous/s-cerrada', 'green-full/s-cerrada-0123456789ab', 'red-full/s-cerrada-0123456789ab'];
+  for (const c of [...copias, ...cerradas]) poner(path.join(c, 'algo.txt'), 'x\n');
+  // la cadena de sesiones de una ejecución, como la pasan el cierre y hunter-lab.js
+  const sesionesDe = require(path.join(SCRIPTS, 'lib', 'advisor-round.js')).sesionesDeLaEjecucion;
+  const barrerComparados = require(path.join(SCRIPTS, 'lib', 'compare-previous.js')).barrer;
+  // sin la cadena, o sin las sesiones vivas (la casa de la prueba no tiene la carpeta de Claude Code), no se sabe cuáles
+  // están en uso: no borra ninguna y dice por qué
+  assert.deepStrictEqual(ft().barrerCorridasCerradas(estado, { home }).motivo, 'no sé leer la cadena de sesiones de una ejecución');
+  const sinSaber = ft().barrerCorridasCerradas(estado, { home, sesionesDe });
+  assert.deepStrictEqual(sinSaber, { barridas: [], motivo: 'no pude leer las sesiones vivas' });
+  for (const c of [...copias, ...cerradas]) assert.ok(fs.existsSync(path.join(estado, c)), c);
+  // con ellas: la viva, con el proceso de la prueba
+  fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'sessions', '1.json'), JSON.stringify({ pid: process.pid, sessionId: 's-viva' }));
+  const r = ft().barrerCorridasCerradas(estado, { home, sesionesDe, barrerComparados });
+  assert.deepStrictEqual(r, { barridas: ['s-cerrada'], motivo: null });
+  for (const c of copias) assert.ok(fs.existsSync(path.join(estado, c)), `${c} está en uso y quedó borrada`);
+  for (const c of cerradas) assert.ok(!fs.existsSync(path.join(estado, c)), `${c} es de una corrida cerrada y quedó`);
+  // sin copias no mira nada: ni las sesiones vivas
+  fs.rmSync(path.join(home, '.claude', 'sessions'), { recursive: true });
+  const vacio = tmp('ft-barrido-vacio-');
+  assert.deepStrictEqual(ft().barrerCorridasCerradas(vacio, { home }), { barridas: [], motivo: null });
+});
+
 // ── El papeleo que escribe el cierre ─────────────────────────────────────────────────────────────────────────────────
 // Sin esto, una historia frenaba sólo por su sección de seguimientos, u otra por esa sección más su renglón de
 // sprint-status, y cada una pedía una vuelta de revisores sin nada que revisar.

@@ -13,9 +13,9 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  * el pase. Y un cazador que filtra la salida de sus pruebas (`| tail`, `| grep`) pierde la línea del conteo: no sabe
  * cuántas corrieron y su lente queda sin medir aunque las pruebas hayan corrido.
  *
- * QUÉ HACE. Cuatro comandos, y ninguno toca otra carpeta que la del laboratorio:
+ * QUÉ HACE. Cinco comandos, y ninguno toca otra carpeta que la de los laboratorios:
  *   new [--from <carpeta>] [--repo <repo> --rev <commit>] [--deps <repo>]
- *       antes de armar, borra los laboratorios suyos que nadie toca hace más de 12 horas (abajo). Después
+ *       antes de armar, borra los laboratorios que quedaron de otros cazadores (abajo). Después
  *       arma <temporal>/tycon-lab.XXXXXX con `repo/` (un repo de git con un commit «base»: lo de la carpeta, o el árbol
  *       de ese commit de ese repo), `casa/` (la casa de prueba; si `repo/` es una copia del arnés, con el
  *       enlace a ella) y la marca del laboratorio. Con `--deps`, `repo/node_modules`
@@ -43,12 +43,26 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *       borra el laboratorio entero (se nombra por su carpeta; una ruta de adentro se rechaza). Cada cazador lo corre al terminar: el cazador no puede borrar con `rm` (Claude Code
  *       frena el borrado que no puede resolver y espera el click de una persona), y un laboratorio con `--deps` y su casa
  *       de prueba ocupa gigas. Los enlaces de `--deps` se borran como enlaces: los paquetes del repo de origen quedan.
+ *   sweep
+ *       borra los laboratorios que quedaron (abajo). Lo corre el cierre de una corrida (marker.js clear).
  *
- * LOS LABORATORIOS VIEJOS (T-930). Un cazador que no corre `clear` (cortado, o de antes de que existiera) deja su
- * laboratorio. `new` borra los que cumplen todo esto: hijos directos de la raíz de laboratorios, con el nombre y la marca
- * de uno, carpetas propias del usuario (no enlaces), armados hace más de 12 horas y sin nada de adentro (recorrido entero,
- * sin seguir enlaces) cambiado en ese plazo. Un pase dura menos que eso. Lo que no puede borrar lo deja y lo dice en una línea; nunca frena
- * el `new`. El barrido diario del arranque también los reconoce, a las 24 horas.
+ * LOS LABORATORIOS QUE QUEDAN (T-930). Un cazador que no corre `clear` (cortado, o sin disco) deja su laboratorio, y en
+ * un día con muchos pases se juntan decenas. Su borrado no depende del cazador ni de una hora: lo hacen cada `new` y
+ * cada cierre de una corrida (`sweep`):
+ *   · los armados hace más de 2 horas y sin nada de adentro cambiado en ese plazo. Se mira cada archivo y carpeta de
+ *     adentro (sin seguir enlaces), no la fecha de la carpeta, que no se mueve cuando se escribe más abajo; lo que no
+ *     se deja mirar cuenta como cambiado. El arnés da por terminado o colgado un pase de más de una hora;
+ *   · los de una sesión de Claude Code que ya no vive (la marca anota la sesión que lo armó; viva es la que tiene su
+ *     proceso en `sessions/` de Claude Code), quietos hace 10 minutos. Nunca los de la sesión que barre, que pueden ser
+ *     de otro cazador del mismo pase. Los de una sesión de Codex, los que no anotan sesión, y todos si no puede leer
+ *     las sesiones vivas, esperan las 2 horas.
+ * Siempre hijos directos de la raíz de laboratorios, con el nombre y la marca de uno, carpetas propias del usuario (no
+ * enlaces). Lo que no puede borrar lo deja y lo dice en una línea; nunca frena.
+ *
+ * LO QUE PESA. `--from` copia la carpeta sin su `.git`, sin `node_modules` y sin el índice de código (`.codegraph`, que
+ * en el arnés es el 80 % de la carpeta), y la copia no ocupa lugar donde el disco lo permite (`copiarSinOcupar`): en
+ * macOS un laboratorio del arnés pasó de 603 MB a casi nada. Lo demás que git ignora se copia: en un producto puede
+ * hacer falta para las pruebas.
  *
  * POR QUÉ NO ES UN HUECO. Sólo opera sobre un laboratorio que armó él: una carpeta `tycon-lab.*` hija directa de la
  * carpeta temporal, con su marca, cuyo `repo/` (y su `.git`) es una carpeta propia, la raíz de su propio git y sin
@@ -74,8 +88,9 @@ const { runGit } = require('./lib/path-resolver.js');
 const MARCA = '.tycon-lab.json';
 const PREFIJO = 'tycon-lab.';
 const NOMBRE = /^tycon-lab\.[A-Za-z0-9_-]+$/;
-// un pase dura menos: un laboratorio que nadie toca hace más que esto quedó de un cazador que no corrió `clear`
-const VIEJO_MS = 12 * 3600 * 1000;
+// el arnés da por terminado o colgado un pase de más de una hora: un laboratorio que nadie toca hace más que esto quedó
+// de un cazador que no corrió `clear`, aunque su sesión siga viva
+const VIEJO_MS = 2 * 3600 * 1000;
 const SALIDA = 'salida-de-las-pruebas.txt';
 const CONTEO = 'conteo-de-las-pruebas.json';
 // un renglón por corrida (`test` o `probe`), en orden
@@ -313,7 +328,8 @@ function cambioDespues(dir, desde) {
   while (pendientes.length) {
     const actual = pendientes.pop();
     let st;
-    try { st = fs.lstatSync(actual); } catch (_) { continue; }
+    // lo que se borró mientras se recorre no cuenta; lo que no se deja mirar no se sabe si cambió: cuenta como en uso
+    try { st = fs.lstatSync(actual); } catch (e) { if (e.code === 'ENOENT') continue; return true; }
     if (Math.max(st.mtimeMs, st.ctimeMs) > desde) return true;
     if (!st.isDirectory()) continue;
     let hijos = [];
@@ -325,14 +341,13 @@ function cambioDespues(dir, desde) {
 }
 
 /**
- * Los laboratorios viejos de la raíz: los que nadie toca hace más de `VIEJO_MS` (ver «LOS LABORATORIOS VIEJOS» arriba).
- * `{ borrados, fallas }`; nunca tira. `ctx.ahora` (milisegundos) sólo para las pruebas.
+ * Borra los laboratorios de la raíz para los que `seBorra(dir, marca)` dice que sí: sólo los hijos directos con el
+ * nombre y la marca de uno, carpetas propias del usuario (no enlaces). `{ borrados, fallas }`; nunca tira.
  */
-function barrerViejos(ctx = {}) {
+function barrerLaboratorios(seBorra, ctx = {}) {
   const out = { borrados: [], fallas: [] };
   const raiz = real(ctx.root || raizDeLaboratorios(ctx));
   if (!raiz) return out;
-  const ahora = Number.isFinite(ctx.ahora) ? ctx.ahora : Date.now();
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
   let nombres = [];
   try { nombres = fs.readdirSync(raiz); } catch (_) { return out; }
@@ -343,14 +358,92 @@ function barrerViejos(ctx = {}) {
       const st = fs.lstatSync(dir);
       if (!st.isDirectory() || (uid !== null && st.uid !== uid)) continue;
       const marca = marcaDe(dir);
-      if (!marca) continue;
-      // armado hace menos del plazo, o con algo de adentro tocado en el plazo (un cazador que trabaja): queda
-      if (ahora - (Date.parse(marca.at) || 0) <= VIEJO_MS || cambioDespues(dir, ahora - VIEJO_MS)) continue;
+      if (!marca || !seBorra(dir, marca)) continue;
       const falla = borrarCarpeta(dir);
       if (falla) out.fallas.push(`${conBarras(dir)}: ${falla}`); else out.borrados.push(dir);
     } catch (e) { out.fallas.push(`${conBarras(dir)}: ${e.message}`); }
   }
   return out;
+}
+
+/** La sesión que arma el laboratorio (la de quien lanzó al cazador), o null si no se sabe. */
+function sesionPropia(ctx = {}) {
+  if (ctx.sesion !== undefined) return ctx.sesion;
+  try { const s = require('./lib/session-id.js').resolveSessionId(); return s === '_nosession' ? null : s; } catch (_) { return null; }
+}
+/**
+ * ¿La sesión es de Claude Code? Sólo ésas figuran en `sessions/` con su proceso: una de Codex o del banco nunca está
+ * ahí, y por eso no se puede dar por terminada.
+ */
+const sesionDeClaude = (sesion, ctx = {}) => (ctx.deClaude !== undefined ? ctx.deClaude
+  : !!sesion && sesion === process.env.CLAUDE_CODE_SESSION_ID);
+
+/** Las sesiones de Claude Code con su proceso vivo (un Set), o null si no se pueden leer: no saber no es «terminó». */
+function sesionesVivas(ctx = {}) {
+  if (ctx.vivas !== undefined) return ctx.vivas;
+  try {
+    const p = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'live-sessions.js')).procesos(os.homedir());
+    return p ? p.conProceso : null;
+  } catch (_) { return null; }
+}
+
+// un laboratorio de una sesión que ya no vive se borra si además nadie lo tocó en este rato: una prueba que todavía
+// escribe adentro no es de una sesión terminada
+const QUIETO_MS = 10 * 60 * 1000;
+
+/**
+ * Los laboratorios que quedaron (ver «LOS LABORATORIOS QUE QUEDAN» arriba): los que nadie toca hace más de `VIEJO_MS`,
+ * y los de una sesión que ya no vive, quietos hace `QUIETO_MS`. Nunca el de la sesión que llama, ni uno sin sesión
+ * anotada o cuando no se pueden leer las sesiones vivas: ésos esperan el plazo largo. `{ borrados, fallas }`; nunca
+ * tira. `ctx.ahora`, `ctx.vivas` y `ctx.sesion`, sólo para las pruebas.
+ */
+function barrerViejos(ctx = {}) {
+  const ahora = Number.isFinite(ctx.ahora) ? ctx.ahora : Date.now();
+  const propia = sesionPropia(ctx);
+  let vivas;
+  return barrerLaboratorios((dir, marca) => {
+    // armado hace menos del plazo, o con algo de adentro tocado en el plazo (un cazador que trabaja): queda
+    if (ahora - (Date.parse(marca.at) || 0) > VIEJO_MS && !cambioDespues(dir, ahora - VIEJO_MS)) return true;
+    if (typeof marca.sesion !== 'string' || !marca.sesion || marca.sesion === propia || marca.sesionDeClaude !== true) return false;
+    if (vivas === undefined) vivas = sesionesVivas(ctx);
+    return !!vivas && !vivas.has(marca.sesion) && !cambioDespues(dir, ahora - QUIETO_MS);
+  }, ctx);
+}
+
+// lo que `--from` no copia, esté donde esté: el git y las dependencias (van enlazadas, con `--deps`) y el índice de
+// código, que pesa más que el repo (491 de los 603 MB de un laboratorio del arnés) y ninguna prueba lee
+const NO_SE_COPIA = ['.git', 'node_modules', '.codegraph'];
+
+/**
+ * Copia `origen` en `destino` (que existe y está vacío) sin `NO_SE_COPIA`, y sin ocupar lugar donde el disco lo permite:
+ * cada archivo queda compartido con el de origen hasta que alguien lo escribe. En macOS lo hace `cp -c` (Node no clona
+ * ahí: con `COPYFILE_FICLONE` copia entero, medido); si no puede, queda la copia de Node. En Linux, Node clona en btrfs
+ * y xfs y copia en ext4. En Windows copia.
+ */
+function copiarSinOcupar(origen, destino, ctx = {}) {
+  const fuera = (s) => NO_SE_COPIA.includes(path.basename(s)) && s !== origen;
+  if ((ctx.platform || process.platform) === 'darwin') {
+    const hijos = fs.readdirSync(origen).filter((n) => !NO_SE_COPIA.includes(n)).map((n) => path.join(origen, n));
+    const r = hijos.length ? (ctx.spawnSync || spawnSync)('cp', ['-cR', ...hijos, destino], { windowsHide: true, encoding: 'utf8' }) : { status: 0 };
+    // lo copiado, no lo que ya tenía el destino (su `.git`, del `git init`)
+    const copiados = hijos.map((h) => path.join(destino, path.basename(h)));
+    if (r.status === 0) { quitarDeAdentro(copiados); return; }
+    for (const c of copiados) borrarCarpeta(c);
+  }
+  fs.cpSync(origen, destino, { recursive: true, mode: fs.constants.COPYFILE_FICLONE, filter: (s) => !fuera(s) });
+}
+
+/** Borra lo de `NO_SE_COPIA` que quedó adentro de lo copiado (un `node_modules` de una subcarpeta), sin seguir enlaces. */
+function quitarDeAdentro(copiados) {
+  const pendientes = copiados.filter((c) => { try { return fs.lstatSync(c).isDirectory(); } catch (_) { return false; } });
+  while (pendientes.length) {
+    const actual = pendientes.pop();
+    for (const e of fs.readdirSync(actual, { withFileTypes: true })) {
+      const p = path.join(actual, e.name);
+      if (NO_SE_COPIA.includes(e.name)) borrarCarpeta(p);
+      else if (e.isDirectory()) pendientes.push(p);
+    }
+  }
 }
 
 /** `new`: `{ lab, repo, casa }` con rutas nativas, o `{ error }`. */
@@ -369,12 +462,12 @@ function nuevo({ from = null, repo = null, rev = null, deps = null } = {}, ctx =
   try { dir = fs.mkdtempSync(path.join(raiz, PREFIJO)); } catch (e) { return { error: `no pude armar el laboratorio en ${raiz}: ${e.message}` }; }
   const lab = { dir, repo: path.join(dir, 'repo'), casa: path.join(dir, 'casa') };
   fs.mkdirSync(lab.repo); fs.mkdirSync(lab.casa);
-  fs.writeFileSync(path.join(dir, MARCA), JSON.stringify({ lab: path.basename(dir), at: new Date().toISOString(), from: origen, repo: delRepo, rev }, null, 2) + '\n');
+  fs.writeFileSync(path.join(dir, MARCA), JSON.stringify({ lab: path.basename(dir), at: new Date().toISOString(), from: origen, repo: delRepo, rev, sesion: sesionPropia(ctx), sesionDeClaude: sesionDeClaude(sesionPropia(ctx), ctx) }, null, 2) + '\n');
   const ini = git(['init', '-q', lab.repo]);
   if (!ini.ok) return { error: `git init: ${ini.err}` };
   if (origen) {
     try {
-      fs.cpSync(origen, lab.repo, { recursive: true, filter: (s) => !['.git', 'node_modules'].includes(path.basename(s)) || s === origen });
+      copiarSinOcupar(origen, lab.repo, ctx);
       escribible(lab.repo);
     } catch (e) { return { error: `no pude copiar ${from}: ${e.message}` }; }
   }
@@ -687,6 +780,7 @@ function uso() {
     '     hunter-lab.js test <laboratorio> --out <carpeta de la prueba> [--cwd <subcarpeta>] [--timeout-s N] -- <comando…>',
     '     hunter-lab.js probe <laboratorio> --out <carpeta de la prueba> [--cwd <subcarpeta>] [--timeout-s N] -- <comando…>',
     '     hunter-lab.js clear <laboratorio>',
+    '     hunter-lab.js sweep',
   ].join('\n');
 }
 
@@ -696,11 +790,22 @@ function main(argv) {
   const opciones = fin >= 0 ? argv.slice(1, fin) : argv.slice(1);
   const valor = (k) => { const i = opciones.indexOf(k); return i >= 0 ? opciones[i + 1] : null; };
   const falla = (m) => { process.stderr.write(`hunter-lab: ${m}\n`); return 2; };
-  if (sub === 'new') {
-    // los laboratorios que quedaron de otros cazadores: se barren antes de armar uno, sin frenar el `new`
+  // los laboratorios que quedaron de otros cazadores; nunca frena
+  const barrer = () => {
     const viejos = barrerViejos();
-    if (viejos.borrados.length) process.stderr.write(`hunter-lab: borré ${viejos.borrados.length} laboratorio(s) de más de 12 horas\n`);
+    if (viejos.borrados.length) process.stderr.write(`hunter-lab: borré ${viejos.borrados.length} laboratorio(s) que quedaron de otros cazadores\n`);
     if (viejos.fallas.length) process.stderr.write(`hunter-lab: no pude borrar ${viejos.fallas.length} laboratorio(s) viejo(s): ${viejos.fallas[0]}\n`);
+  };
+  if (sub === 'sweep') { barrer(); return 0; }
+  if (sub === 'new') {
+    barrer();
+    // y las copias de las corridas cerradas en la carpeta del estado: un día de muchos pases es también uno de muchas
+    // corridas. Nunca frena el `new`
+    try {
+      const b = require('./lib/frozen-tree.js').barrerCorridasCerradas(require('./lib/state-dir.js').stateDir(os.homedir()),
+        { sesionesDe: require('./lib/advisor-round.js').sesionesDeLaEjecucion, barrerComparados: require('./lib/compare-previous.js').barrer });
+      if (b.motivo) process.stderr.write(`hunter-lab: no barrí las copias de las corridas cerradas: ${b.motivo}\n`);
+    } catch (e) { process.stderr.write(`hunter-lab: no barrí las copias de las corridas cerradas (${e.message})\n`); }
     const r = nuevo({ from: valor('--from'), repo: valor('--repo'), rev: valor('--rev'), deps: valor('--deps') });
     if (r.error) return falla(r.error);
     if (r.aviso) process.stderr.write(`hunter-lab: ⚠ ${r.aviso}\n`);

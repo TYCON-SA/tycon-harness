@@ -1449,6 +1449,28 @@ function cmdClear(rest = []) {
   try { require('./frozen-tree.js').remove(STATE_DIR, estado.SID); } catch (e) { process.stderr.write(`[marker] no pude borrar las copias congeladas de la corrida (${e.message}): las barre la próxima vuelta\n`); }
   // y los clones de los humos comparados (historia 8.167)
   try { require('./compare-previous.js').limpiar(STATE_DIR, estado.SID); } catch (e) { process.stderr.write(`[marker] no pude borrar los clones de los humos comparados (${e.message}): los barre la próxima comparación\n`); }
+  // y lo guardado de sus suites completas, verde y roja (marker-checks.js): sólo lo que está en su carpeta
+  for (const g of [].concat((marcadorAntes && marcadorAntes.testsGreenFull) || [], (marcadorAntes && marcadorAntes.testsRedFull) || [])) {
+    const dir = g && typeof g.dir === 'string' ? path.resolve(g.dir) : '';
+    if (!['green-full', 'red-full'].some((d) => dir.startsWith(path.join(STATE_DIR, d) + path.sep))) continue;
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { process.stderr.write(`[marker] no pude borrar lo guardado de las suites completas (${e.message}): lo barre el próximo cierre\n`); }
+  }
+  // y las copias que dejaron otras corridas ya cerradas (podadas, perdidas o cortadas, que no pasan por acá)
+  try {
+    const b = require('./frozen-tree.js').barrerCorridasCerradas(STATE_DIR, {
+      sesionesDe: require('./advisor-round.js').sesionesDeLaEjecucion, barrerComparados: require('./compare-previous.js').barrer,
+    });
+    if (b.motivo) process.stderr.write(`[marker] no barrí las copias de las corridas cerradas: ${b.motivo}; sin saber cuáles están en uso, no borro ninguna\n`);
+  } catch (e) { process.stderr.write(`[marker] no barrí las copias de las corridas cerradas (${e.message})\n`); }
+  // y los laboratorios de los cazadores que quedaron, aunque nadie arme uno nuevo. Va como programa aparte: el
+  // laboratorio es una herramienta de los cazadores, no una parte del marcador. Lo que borra no se dice; lo que no pudo, sí
+  try {
+    const { spawnSync } = require('child_process');
+    const r = spawnSync(process.execPath, [path.join(SCRIPTS_DIR, 'hunter-lab.js'), 'sweep'], { encoding: 'utf8', input: '', timeout: 60000, windowsHide: true });
+    const fallas = String(r.stderr || '').split('\n').filter((l) => /no pude borrar/.test(l));
+    if (r.error || r.status !== 0) process.stderr.write(`[marker] no barrí los laboratorios de los cazadores (${r.error ? r.error.message : `salió ${r.status}`})\n`);
+    for (const l of fallas) process.stderr.write(`[marker] ${l}\n`);
+  } catch (e) { process.stderr.write(`[marker] no barrí los laboratorios de los cazadores (${e.message})\n`); }
   syncSessionState(estado.SID);
   // la historia terminó: la sesión se cierra, y la próxima arranca sin arrastrar esta conversación (si el archivo de la
   // ejecución falló antes de decirlo)
