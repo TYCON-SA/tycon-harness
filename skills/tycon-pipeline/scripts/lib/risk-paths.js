@@ -335,16 +335,21 @@ const decodificar = (buf) => require('./source-signals.js').leerTexto(buf);
 // con un comando que copia o corre SQL. La palabra suelta de un comentario, un mensaje o un nombre no cuenta; en lo que no
 // es código fuente (un pipeline, un Dockerfile, un package.json) sigue contando. Límite: un archivo de código que arma el
 // comando en dos renglones (la carpeta en una variable, el comando en otro) no cuenta
-const COPIA_O_CORRE_SQL = /(^|[^\w-])(cp|mv|copy|xcopy|robocopy|rsync|scp|tar|zip|copy-item|sqlcmd|invoke-sqlcmd|psql|mysql|bcp)($|[^\w-])/;
+const COPIA_O_CORRE_SQL = /(^|[^\w-])(cp|mv|copy|xcopy|robocopy|rsync|scp|tar|zip|copy-item|sqlcmd|invoke-sqlcmd|psql|pg_restore|mysql|mariadb|sqlite3|sqlplus|sqlpackage|bcp|flyway|liquibase)($|[^\w-])/;
 function nombraComoRuta(t, d) {
   const re = new RegExp(`(^|[^\\w.-])${escaparRe(d)}($|[/\\\\"'\\s\`;,)\\]])`, 'g');
+  // cada renglón se mira una vez: en un archivo de un solo renglón largo, la carpeta puede aparecer miles de veces
+  let finDelVisto = -1;
   for (let m = re.exec(t); m; m = re.exec(t)) {
     const at = m.index + m[1].length;
     const antes = t[at - 1] || '';
     const despues = t[at + d.length] || '';
     if (/[/\\]/.test(antes + despues) || (antes && '"\'`'.includes(antes) && despues === antes)) return true;
-    const fin = t.indexOf('\n', at);
-    if (COPIA_O_CORRE_SQL.test(t.slice(t.lastIndexOf('\n', at) + 1, fin < 0 ? t.length : fin))) return true;
+    if (at > finDelVisto) {
+      const fin = t.indexOf('\n', at);
+      finDelVisto = fin < 0 ? t.length : fin;
+      if (COPIA_O_CORRE_SQL.test(t.slice(t.lastIndexOf('\n', at) + 1, finDelVisto))) return true;
+    }
     re.lastIndex = at + d.length;
   }
   return false;

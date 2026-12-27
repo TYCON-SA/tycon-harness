@@ -2621,6 +2621,12 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
       ['src/web/pantalla.tsx', 'export const titulo = "Ejecuciones de tests";\n'],
     ];
     for (const [rel, c] of sueltas) assert.notStrictEqual(pideConUnArchivo(d, rel, c), 'porton-instalador-migracion', rel);
+    // un archivo minificado de un solo renglón con la palabra repetida se mira una vez por renglón, no una por aparición
+    const { tiempoDeProcesador } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'time-budget.js'));
+    let regla;
+    const ms = tiempoDeProcesador(() => { regla = pideConUnArchivo(d, 'src/web/app.min.js', `var a="${'la BD '.repeat(200000)}";\n`); });
+    assert.notStrictEqual(regla, 'porton-instalador-migracion');
+    assert.ok(ms < 20000, `tardó ${Math.round(ms)} ms de procesador`);
   });
 
   // 🔴 Falla con: lo que de verdad nombra un .sql deja de pedir revisores (el nombre, un comodín, la carpeta como ruta con
@@ -2640,6 +2646,7 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
       ['tools/deploy.js', 'execSync("cp -r BD out");\n'],
       ['tools/cargar.js', 'const orden = "xcopy BD salida /E";\nexecSync(orden);\n'],
       ['tools/mover.py', 'os.system("mv BD /opt/salida")\n'],
+      ['src/Migrar.cs', 'class Migrar { void M() => Run("flyway -locations=filesystem:BD migrate"); }\n'],
       // lo que no es código fuente cuenta la palabra suelta como siempre
       ['.github/workflows/deploy.yml', 'jobs:\n  db:\n    steps:\n    - run: flyway -locations=filesystem:BD migrate\n      working-directory: BD\n'],
       ['docker/Dockerfile.db', 'FROM x\nADD BD /docker-entrypoint-initdb.d\n'],
