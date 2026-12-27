@@ -113,11 +113,29 @@ function noFirmaLaFrase(comando, conFrase, sinFrase = { conversacion: [deLaPerso
   assert.notStrictEqual(veredicto(con), 'allow', `${comando}: la frase dejó pasar: ${con.stderr}`);
   assert.strictEqual(veredicto(con), veredicto(sin), `${comando}: con la frase decide distinto que sin ella`);
   assert.ok(!constancias(con.home).some((c) => c.via === 'persona'), `${comando}: anotó a la persona`);
-  // sin la herramienta en el árbol (la CI) niega con la terminal; desde una sesión de fondo niega y manda la firma al
-  // cuadro de la persona, sin darle la terminal a la sesión (T-453); si el guion la negaría igual, niega con su motivo y
-  // sin cuadro (T-1832)
-  if (veredicto(con) === 'deny') assert.match(con.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro|No anoté el pedido en la lista ni te doy el cuadro/, comando);
+  // sin la herramienta en el árbol (la CI) niega y da la terminal sólo como último recurso, con su motivo; desde una
+  // sesión de fondo niega y manda la firma al cuadro de la persona, sin darle la terminal a la sesión (T-453); si el
+  // guion la negaría igual, niega con su motivo y sin cuadro (T-1832)
+  if (veredicto(con) === 'deny') {
+    assert.match(con.stderr, /como último recurso, la firma la da la persona en su terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro|No anoté el pedido en la lista ni te doy el cuadro/, comando);
+    terminalSoloComoUltimoRecurso(con.stderr, comando);
+  }
   return con;
+}
+
+/**
+ * Decisión 285: donde hay cuadro, la terminal no se ofrece. Sólo donde el click no se puede comprobar sale, como último
+ * recurso y en el mismo renglón que su motivo; en Windows, lo que no pasa por la pestaña (un escape, un guion de
+ * consola) va sólo por ella, también después de su motivo. La emergencia y lo irreversible se firman siempre en la
+ * terminal.
+ */
+function terminalSoloComoUltimoRecurso(stderr, comando) {
+  const EXCEPCIONES = /firma la emergencia en su terminal|\(lo irreversible, en su terminal\)/g;
+  for (const renglon of String(stderr).split(/\r?\n/)) {
+    if (!/\b(?:su|tu|la) terminal\b/.test(renglon.replace(EXCEPCIONES, ''))) continue;
+    assert.match(renglon, /\S.{20,}(?:\. Sólo si eso no se puede, como último recurso, la firma la da la persona en su terminal|, como último recurso, va en la terminal de la persona|: va sólo en la terminal de la persona)\b/,
+      `${comando}: la terminal sale sin ser el último recurso, o sin su motivo: ${renglon}`);
+  }
 }
 
 /** Las constancias del freno de seguridad en el registro de escapes de esa HOME. */
@@ -271,7 +289,7 @@ test('T14 SafetyEscape_Cartel_DiceLaVentanaYNoLaFrase — el cartel dice que lo 
   for (const comando of casos) {
     const r = freno(comando, { codex: true });
     assert.strictEqual(r.status, 2, comando);
-    assert.match(r.stderr, /lo decide la persona, no el agente[^]*(ventana de permiso de la herramienta, o lo corre ella en su terminal|firma la emergencia en su terminal)/, `${comando}: el cartel no dice quién lo decide`);
+    assert.match(r.stderr, /lo decide la persona, no el agente[^]*(ventana de permiso de la herramienta o, donde no la hay, como dice el renglón de arriba|firma la emergencia en su terminal)/, `${comando}: el cartel no dice quién lo decide`);
     assert.doesNotMatch(r.stderr, /autorizo TYCON_/, `${comando}: el cartel todavía pide la frase`);
     assert.doesNotMatch(r.stderr, /Override por comando|TYCON_SAFETY_OFF=1 (npm publish|<cmd>)/, `${comando}: el cartel enseña la receta`);
   }
@@ -325,7 +343,7 @@ test('T18b SinAyudante_FrenaDeMas @story-8.24 — sin scripts/lib/state-dir.sh a
 test('T19 EscC1_MotivoEnElCartel — el cartel de ESC-C1 dice por qué la ventana no lo dejó pasar y cómo se firma', () => {
   const r = freno('TYCON_NEW_NAMES=0 git commit -m x', { codex: true, conversacion: [deLaPersona('autorizo TYCON_NEW_NAMES', 45)] });
   assert.strictEqual(r.status, 2);
-  assert.match(r.stderr, /\[ESC-C1\][^]*\nCodex no tiene ventana de permiso: pedirla deja correr el comando\. Esta firma se da en tu terminal: TYCON_NEW_NAMES=0 <comando>\.\n/);
+  assert.match(r.stderr, /\[ESC-C1\][^]*\nCodex no tiene ventana de permiso: pedirla deja correr el comando\. La persona también la puede dar con el mismo comando desde una sesión de Claude Code\. Esta firma se da en tu terminal: TYCON_NEW_NAMES=0 <comando>\.\n/);
   assert.match(r.stderr, /lo decide la persona, no el agente: se repite el comando con TYCON_NEW_NAMES=0 adelante/, 'dice quién lo decide, con el valor de la variable');
   assert.doesNotMatch(r.stderr, /\.\.$/m, 'el motivo no cierra con dos puntos');
 });
@@ -357,7 +375,10 @@ test('T21 SafetyEscape_SinSesion_NoAutoriza — el freno sin la sesión en la en
     env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_SAFETY_OFF: '' }, encoding: 'utf8' });
   const v = veredicto({ status: sin.status, stdout: sin.stdout || '' });
   assert.notStrictEqual(v, 'allow', sin.stderr);
-  if (v === 'deny') assert.match(sin.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro/);
+  if (v === 'deny') {
+    assert.match(sin.stderr, /como último recurso, la firma la da la persona en su terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro/);
+    terminalSoloComoUltimoRecurso(sin.stderr, PREFIJO);
+  }
 });
 
 test('T22 SafetyEscape_ReenvioPorElFreno_NoFirma — el freno entero, con un árbol que declara la sesión que reenvía', () => {
@@ -1860,10 +1881,10 @@ test('8.116 T52 EscC7_FirmaPorDelegacion_OtraSesionOComandoArmado_Frena', () => 
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /ESC-C7/);
   assert.match(r.stderr, /la cita, el reenvío o el --ok ya no firman: el mismo comando sin --quote, --relayed-by ni --ok\. No se firmó nada\./);
-  // en Windows el guion de bash no firma desde la pestaña: el cartel dice que esa firma va en la terminal de la persona, con
-  // su comando (windows-control-signature.test.js)
-  if (process.platform === 'win32') assert.match(r.stderr, /en la terminal de la persona: .*approve --terminal/);
-  else assert.doesNotMatch(r.stderr, /approve --terminal/);
+  // en Windows el guion de bash no firma desde la pestaña: el cartel da la forma que entra por node, con el cuadro
+  // (windows-control-signature.test.js); la terminal no se ofrece en ninguna (decisión 285)
+  if (process.platform === 'win32') assert.match(r.stderr, /node scripts\/ci\/run-base-controls-window\.js approve/);
+  assert.doesNotMatch(r.stderr, /approve --terminal/);
   const armado = freno(firma.replace("'Firmá abc1234'", '"$FRASE"'));
   assert.strictEqual(armado.status, 2, armado.stderr);
   assert.match(armado.stderr, /ESC-C7/);
@@ -2278,4 +2299,39 @@ test('T-1762 Mensajes_NombranLoQueNoSeLee — check-count con $(…) y eval de v
   assert.strictEqual(armado.status, 2, armado.stderr);
   assert.match(armado.stderr, /ESC-C1/);
   assert.doesNotMatch(armado.stderr, /una por una/);
+});
+
+// 🔴 Falla con: el freno entero (el guion, no la decisión suelta) que, sin un click que se pueda comprobar, deja pasar,
+//    ofrece la terminal sin decir antes lo que la evita, o no anota la falla con un código de la lista cerrada, una vez
+//    por intento. Corre igual en Windows (la parcial de la CI), que es donde el pase no midió el modo del freno: ahí la
+//    causa sale del árbol de procesos de verdad (decisión 285)
+test('T-285 Freno_SinClickComprobable_NiegaYAnotaLaCausaUnaVez — de punta a punta', (t) => {
+  const GR = require('../lib/guard-record.js');
+  const home = nuevaHome([]);
+  const frenos = () => {
+    try { return fs.readFileSync(path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'frenos.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; }
+  };
+  // la ventana lee el árbol de procesos de verdad: dentro de una sesión de Claude Code la herramienta está arriba de la
+  // prueba y el caso «sin un click que se pueda comprobar» no se arma. En la CI (y en la parcial de Windows) sí. Se
+  // decide con el mismo árbol que lee la ventana, no sólo con la variable: sin ella, la herramienta sigue arriba
+  const OW = require('../lib/owner-window.js');
+  const arbol = OW.ancestrosDeLaPlataforma(process.pid);
+  const dentroDeLaHerramienta = Boolean(process.env.CLAUDE_CODE_SESSION_ID) || Boolean(arbol && OW.padres(arbol, process.pid).some(OW.esHerramienta));
+  // en la CI la causa se mide siempre: un verde sin medirla ahí sería un verde que no midió nada
+  assert.ok(!(dentroDeLaHerramienta && process.env.CI), 'en la CI la prueba corre con la sesión de Claude Code en el ambiente: la causa no se mediría');
+  if (dentroDeLaHerramienta) t.diagnostic('NO MEDIDO: la prueba corre dentro de Claude Code, y la herramienta está en su árbol de procesos: la causa se mide en la CI');
+  for (let intento = 1; intento <= 2; intento++) {
+    const r = freno('TYCON_STORY_REVIEW=0 git status', { home });
+    assert.notStrictEqual(veredicto(r), 'allow', r.stderr);
+    assert.match(r.stderr, /ESC-C1/, r.stderr);
+    assert.doesNotMatch(r.stderr, /[oO],? (?:\p{L}+ ){0,3}en (?:su|tu|la) terminal/u, 'no ofrece la terminal como una salida más');
+    terminalSoloComoUltimoRecurso(r.stderr, 'TYCON_STORY_REVIEW=0 git status');
+    if (dentroDeLaHerramienta) continue;
+    const conCausa = frenos().filter((l) => l.regla === 'ESC-C1' && GR.CAUSAS_SIN_CLICK.includes(l.motivo));
+    // si falta la causa, el cartel entero y lo que el registro no pudo anotar dicen en qué paso se cortó
+    const fallos = () => { try { return fs.readFileSync(path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'hook-errors.log'), 'utf8'); } catch (_) { return '(sin registro de fallos)'; } };
+    assert.strictEqual(conCausa.length, intento, `una constancia con su causa por intento: ${JSON.stringify(frenos().map((l) => [l.regla, l.motivo]))}\n--- el cartel:\n${r.stderr}\n--- lo que no se pudo anotar:\n${fallos()}`);
+    // con la causa en el lugar del motivo, el renglón dice igual qué firma se pidió, con el nombre de la lista cerrada
+    for (const l of conCausa) assert.strictEqual(l.escape, 'TYCON_STORY_REVIEW', `el renglón no dice qué firma se pidió: ${JSON.stringify(l)}`);
+  }
 });

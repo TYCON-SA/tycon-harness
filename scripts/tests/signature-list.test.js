@@ -823,12 +823,14 @@ test('OwnerNext_SoloClickDeOtraSesion_SinCuadroYConLaViaQueAnda — @story-8.207
   const nombrar = `node ${MARKER} designate-relay`;
   sl.anotarFirma({ casa: toy.casa, firma: 'designation-set', titulo: 'nombrar a esta sesión coordinadora', sesion: 'ses-b', destino: 'ses-b', comando: nombrar, palabras: palabras(nombrar), cwd: '/r', ahora: antes(20) });
   firma(toy);
-  // la de sólo click de otra sesión no lleva cuadro: sale con la vía que anda (el click en esa pestaña, o la terminal)
+  // la de sólo click de otra sesión no lleva cuadro: sale con la vía que anda (el click en esa pestaña), sin la terminal
+  // (decisión 285)
   const sinCuadro = sl.siguiente(opts(toy, { sesion: 'ses-coord', validar: () => ({ ok: false }), delegacion: () => ({ ok: false, motivo: 'no se delega' }) }));
   assert.strictEqual(sinCuadro.tipo, 'via', JSON.stringify(sinCuadro));
   assert.strictEqual(sinCuadro.destino, 'ses-b');
   assert.strictEqual(sinCuadro.pregunta, undefined, 'sin cuadro');
-  assert.match(sinCuadro.texto, /no se aprueba desde esta pestaña.*click en el cuadro de la pestaña de ses-b.*designate-relay --terminal/);
+  assert.match(sinCuadro.texto, /no se aprueba desde esta pestaña.*click en el cuadro de la pestaña de ses-b/);
+  assert.doesNotMatch(sinCuadro.texto, /terminal/, sinCuadro.texto);
   const r = sl.siguiente(opts(toy, { sesion: 'ses-coord', after: sinCuadro.id, validar: () => ({ ok: false }), delegacion: () => ({ ok: false, motivo: 'no se delega' }) }));
   // la de otra sesión que no es de sólo click sí le llega
   assert.strictEqual(r.tipo, 'firma', JSON.stringify(r));

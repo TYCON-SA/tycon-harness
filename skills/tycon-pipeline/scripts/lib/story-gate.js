@@ -820,8 +820,8 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       viaLine.replace(/\n$/, ''),
       `  ${f}`,
       '  La escribe `bash scripts/ci/run-base-controls.sh approve`, con la firma de una persona: corré el comando que da',
-      '  `pending`, solo y en su forma exacta, y ella lo aprueba en la ventana o en el cuadro; o lo corre en su terminal',
-      '  con `--terminal`. Un reenvío (`--relayed-by`) no la da.',
+      '  `pending`, solo y en su forma exacta, y ella lo aprueba en la ventana o en el cuadro, con un click.',
+      '  Un reenvío (`--relayed-by`) no la da.',
       '  Si sólo la NOMBRA un texto entre comillas (la descripción de un pedido, un mensaje): en un comando con un',
       '  programa que puede correr un texto (gh, az, git, un shell…) ese texto cuenta como comando. Escribilo antes en',
       `  un archivo de tu carpeta temporal con la herramienta de editar (${HERRAMIENTA_DE_EDITAR}) y pasalo con`,
@@ -843,7 +843,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       viaLine.replace(/\n$/, ''),
       `  ${f}`,
       '  La escribe `marker.js sign-adversarial-skip --story <S> --reason "<motivo>"`, con la firma de una persona en la',
-      '  ventana de permiso o en su terminal (`--terminal`). Sin ella, el pase corre.',
+      '  ventana de permiso o con un click en el cuadro. Sin ella, el pase corre.',
       '  Cómo seguir: dejá que el pase corra, o pedile a una persona que firme el salteo.',
     ].filter((l) => l !== '').join('\n');
   }

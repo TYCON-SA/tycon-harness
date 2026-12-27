@@ -1013,7 +1013,7 @@ and what it sees on each request.
 ## The owner's signatures
 
 A task or a message between sessions signs nothing, even if it says «aprobado». The owner signs in the permission window;
-where the window does not reach, with a click in the options box or an «aprobado» they typed; or in their terminal. Their
+where the window does not reach, with a click in the options box or an «aprobado» they typed; in Codex, in their terminal. Their
 click or «aprobado» in the coordinator's tab is the owner's, not a delegation. What the coordinator can sign on the
 owner's behalf is in `guides/owner-signatures.md`.
 
@@ -1156,8 +1156,7 @@ lane does not name is still judged by the run. The four pieces read the same rul
 
 **Going past the limit almost never goes through you.** Asking for more than 8 files (by default; each organization sets
 it) is the `adhoc-lane:sobre-cupo` signature,
-and the owner chooses it: with a click in the question box, in the tab doing the work or in yours while you are the current
-coordinator, or in their terminal. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» does not
+and the owner chooses it: with a click in the question box, in the tab doing the work or in yours while you are the current coordinator. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» does not
 count. You sign it by delegation only if the profile names it in `approvals.delegated_signing` and the list is in the
 harness repos that `team-repos.json` names, with nothing high-risk: it is recorded and shows in the report. In a product,
 always the owner. Only the implementation files the fix changed count: what came in from `main`, tests, guides
@@ -1256,7 +1255,7 @@ not part of the lane and can be seen whole, the brake writes down the request an
 allow-foreign-save`. That command asks for the signature `adhoc-lane:guardado-ajeno`. The box says which server, repo
 and branch it pushes to, how many hooks and machine settings run on saving, and the commit. The whole of it (the
 command, the commit's files or the push's commits, each hook and each setting) goes to the detail and to a file on the
-machine. It is approved by the owner's click, in the session's tab or in yours, their terminal, or you by delegation
+machine. It is approved by the owner's click, in the session's tab or in yours, or you by delegation
 when the profile gives it to you (`approvals.delegated_signing`). It never comes out as a routine signature, and «hecho
 y avisado» and a written «aprobado» do not count. It lets that same command through once, in that folder and with the
 repo as it was, for 30 minutes from the signature; any change stops it again. The click is not offered,
@@ -1410,12 +1409,10 @@ a round with no progress), it writes the time into its marker and leaves a reque
 `autonomy-resume` signature: "does this session go back to autonomous mode?", with the reason, the time and the failures
 as they stood. The coordinator decides it herself with `marker.js resume-autonomy --for-session <session>`: the signature is
 delegated to her by default, and the profile makes it the owner's only with `approvals.owner_only`. Otherwise she passes
-it with `owner-next` like any other, and a person answers it with their click (in the coordinator's tab or in the
-session's) or from their terminal (`marker.js resume-autonomy --terminal --for-session <session>`, which leaves a
-permit). The decision is taken by the stopped session itself with
+it with `owner-next` like any other, and a person answers it with their click (in the coordinator's tab or in the session's); in Codex, from their terminal (`marker.js resume-autonomy --terminal --for-session <session>`, which leaves a permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
-only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. The coordinator resumes the same story, or the same stopped session, up to 2 times; the third waits for a person (a person's resumes do not count). While it is stopped, neither `set-autonomous true`, nor `set` with another
+only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click. The coordinator resumes the same story, or the same stopped session, up to 2 times; the third waits for a person (a person's resumes do not count). While it is stopped, neither `set-autonomous true`, nor `set` with another
 story, nor closing it without a signature, nor clearing it from another session are ways out. The panic button
 (`STOP_AUTONOMY`) leaves no row: a person lifts it by hand.
 

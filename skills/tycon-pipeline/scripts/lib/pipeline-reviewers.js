@@ -650,9 +650,9 @@ function sinRondaQueHacer() {
     '  (a) Una vuelta extra: 1) pedí el set con `pipeline.js smart-reloop` sin --extra-round: el arnés avisa el tope y dice qué quedó\n' +
     `      abierto; 2) desde la vuelta ${rt.FIRST_ITER}, escribí la nota de repensar:\n        ${rt.noteCommand('<vuelta>')};\n` +
     '      3) la persona aprueba el mismo pedido con --extra-round en la\n' +
-    '      ventana de permiso, o lo corre en su terminal con --terminal.\n' +
+    '      ventana de permiso o con un click en el cuadro.\n' +
     '  (b) Contar los que corrieron sin la constancia: este mismo comando con --trust-ran --ran <los revisores>, que firma la persona\n' +
-    '      en la ventana de permiso o en su terminal.\n';
+    '      en la ventana de permiso o con un click en el cuadro.\n';
 }
 
 function cmdCheckCount(cmd, args) {
@@ -739,7 +739,7 @@ function cmdCheckCount(cmd, args) {
           : '🛑 check-count FALLÓ CERRADO — no hay step5-start en el registro: `pipeline.js advisors` no corrió en esta corrida.\n') +
         'Sin ese registro no hay set esperado ni spawns contra qué contar, y un OK sería un verde sobre nada.\n' +
         sinRondaQueHacer() +
-        'Confiar en una lista de revisores dada por vos lo decide la persona, no el agente: si quiere, lo firma en la ventana de permiso o en su terminal.\n',
+        'Confiar en una lista de revisores dada por vos lo decide la persona, no el agente: si quiere, lo firma en la ventana de permiso o con un click.\n',
       );
       process.exit(2);
     }
@@ -769,7 +769,7 @@ function cmdCheckCount(cmd, args) {
             'Verificá:\n' +
             '  1. ¿Invocaste los Agent(...) después de correr pipeline.js advisors?\n' +
             '  2. ¿on-advisor-run.js está en settings.json (PreToolUse Task|Agent)? → install-tycon-hooks.sh --check\n') +
-        'Confiar en una lista de revisores dada por vos lo decide la persona, no el agente: si quiere, lo firma en la ventana de permiso o en su terminal.\n',
+        'Confiar en una lista de revisores dada por vos lo decide la persona, no el agente: si quiere, lo firma en la ventana de permiso o con un click.\n',
       );
       process.exit(2);
     }

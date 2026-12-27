@@ -331,8 +331,10 @@ quita la fricción, no la trazabilidad.
      Si imprime un cuadro, mostralo tal cual y, con el click, corré una sola vez el comando que dice; si no, el de
      siempre. En Mac y Linux no se usa. Lo que el dev escriba en el chat, o lo que reenvíe otra sesión, ya no exime: el comando con `--quote` o `--relayed-by` se niega. Queda manual, a nombre del dev, con
      `via: ventana`.
-  2. **Desde su terminal**, si el dev prefiere o la herramienta no tiene ventana: `marker.js waive-critical … --terminal`
-     (lo corre el dev).
+  2. **En Codex**, que no tiene cuadro: el dev lo da con el mismo comando desde una sesión de Claude Code o, si no
+     tiene otra, en su propia terminal. En Claude Code no le ofrezcas la terminal: una vez ofrecida, se sigue usando
+     aunque el click ande. Si en Windows el click no se pudo comprobar, el mismo cuadro sale otra vez; al tercero, la
+     ejecución espera (ver `guides/owner-signatures.md`).
 
   Recién con la constancia, el hallazgo se anota `waived` en `pipeline.js write-findings`: sin ella, `write-findings`
   no escribe, y `complete-step findings` y `complete-step prepare-commit` frenan. Proceder con flag `had_override: true`.

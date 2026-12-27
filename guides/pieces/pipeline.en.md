@@ -108,7 +108,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **What it is:** The signature record with which the dev waives a criterion that cannot be verified by running, in `.tycon/runtime-waivers.jsonl`.
 
-**Why it exists:** Waiving without a signature would open the door to skipping the matrix. The person gives the signature (in the permission window, with a click or an «aprobado» where the window does not reach, or in their terminal) and it carries a hash chain that detects hand edits. A discarded signature is reported, with the reason.
+**Why it exists:** Waiving without a signature would open the door to skipping the matrix. The person gives the signature (in the permission window, with a click or an «aprobado» where the window does not reach) and it carries a hash chain that detects hand edits. A discarded signature is reported, with the reason.
 
 **Who uses it:** The `marker.js runtime-waiver` command, the matrix, step 8 and the commit guard.
 

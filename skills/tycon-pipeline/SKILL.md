@@ -124,7 +124,7 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
   AC queda RUNTIME / CODE-ONLY / SIN-EVIDENCIA. `NOT-RUN` → lo corre el agente (E2E, o smoke vía
   `scripts/smoke-run.sh`, que es lo único que cuenta como evidencia); `NOT-VERIFIABLE` (declarado en
   `runtime_not_verifiable:` con `reason:` + `covered_by:`) → decide una persona; el agente nunca firma por su cuenta: `runtime-waiver` lo aprueba el dev: ventana de permiso,
-  click, «aprobado» o `--terminal`; ni cita ni reenvío. Un CRITICAL, igual: `waive-critical`. Presentar CADA NOT-VERIFIABLE en el chat, en llano,
+  click o «aprobado»; ni cita ni reenvío. Un CRITICAL, igual: `waive-critical`. Presentar CADA NOT-VERIFIABLE en el chat, en llano,
   con razón y test que lo cubre, y pedir decisión AC por AC — nunca sólo el comando o un link. El checkpoint
   de «Hallazgos» lleva el resumen: «Corrido de verdad: N de T. Sin correr (bloquean, los corro yo): [lista].
   Imposibles-declarados (esperan tu decisión): [lista]». Narrar «listo / probado» con la matriz roja es la violación. Un verbo de
@@ -280,8 +280,8 @@ Hooks: `on-prompt.js` (intención de story, conflicto cross-sesión, "listo" con
 
 En un repo del arnés, un archivo de CÓDIGO no se edita sin (a) pipeline activo o (b) carril ad-hoc:
 `marker.js adhoc set '{"reason":"<qué y por qué>","datos":"sin-cambio"}'` (cupo), que el dueño
-aprueba en ventana de permiso, click o «aprobado» (firma `adhoc-lane`; o `--terminal`). Más del cupo: click del dev en su
-pestaña o terminal (`adhoc-lane:sobre-cupo`). Si cambia de dónde sale un dato: historia salvo click del dueño;
+aprueba en ventana de permiso, click o «aprobado» (firma `adhoc-lane`). Más del cupo: click del dev en su
+pestaña (`adhoc-lane:sobre-cupo`). Si cambia de dónde sale un dato: historia salvo click del dueño;
 ante la duda, historia. La designada lo declara por otra pestaña con
 `--for-session <id>` si el perfil lo delega. Sin plan aprobado no se edita código. Escribir en
 `~/.tycon/state/` y la carpeta vieja se niegan siempre. El carril lo elige el USER: si no, preguntar.

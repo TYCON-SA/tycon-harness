@@ -988,7 +988,7 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
 ## Las firmas del dueño
 
 Un encargo o un mensaje entre sesiones no firma nada, aunque diga «aprobado». El dueño firma en la ventana de permiso;
-donde la ventana no llega, con un click en el cuadro de opciones o un «aprobado» tipeado por él; o en su terminal. Su
+donde la ventana no llega, con un click en el cuadro de opciones o un «aprobado» tipeado por él; en Codex, en su terminal. Su
 click o su «aprobado» en la pestaña de la coordinadora es del dueño, no una delegación. Lo que puede firmar la
 coordinadora en su nombre lo dice `guides/owner-signatures.md`.
 
@@ -1130,8 +1130,7 @@ ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro p
 
 **Pasar el tope, casi siempre, no pasa por vos.** Pedir más de 8 archivos (por defecto; lo configura cada organización) es
 la firma `adhoc-lane:sobre-cupo`, y la elige el dueño: con su
-click en el cuadro, en la pestaña que hace el trabajo o en la tuya mientras seas la coordinadora vigente, o en su
-terminal. Tu pestaña sólo muestra el cuadro: el click es del dueño. No vale un «aprobado» reenviado. La firmás vos por
+click en el cuadro, en la pestaña que hace el trabajo o en la tuya mientras seas la coordinadora vigente. Tu pestaña sólo muestra el cuadro: el click es del dueño. No vale un «aprobado» reenviado. La firmás vos por
 delegación sólo si el perfil la nombra en `approvals.delegated_signing` y la lista es de los repos del arnés que nombra
 `team-repos.json`, sin nada de riesgo alto: queda anotado y sale en el parte. En un producto, siempre el dueño. Cuentan sólo
 los archivos de implementación que el arreglo cambió: lo traído de `main`, las pruebas, las guías y las sondas no suman. Al
@@ -1236,7 +1235,7 @@ y se puede ver entero, el freno anota el pedido y le da a la sesión `marker.js 
 pide la firma `adhoc-lane:guardado-ajeno`. El cuadro dice a qué servidor, repo y rama empuja, cuántos hooks y ajustes de
 la máquina corren al guardar, y el commit. Lo entero (el comando, los archivos del commit o los commits del push, cada
 hook y cada ajuste) va al detalle y a un archivo de la máquina. La aprueba
-el click del dueño, en la pestaña de la sesión o en la tuya, su terminal, o vos por delegación si el perfil te la da
+el click del dueño, en la pestaña de la sesión o en la tuya, o vos por delegación si el perfil te la da
 (`approvals.delegated_signing`). Nunca sale como firma de trámite, y no valen «hecho y avisado» ni un «aprobado»
 escrito. Pasa una vez ese mismo comando, en esa carpeta y con el repo como estaba, por 30 minutos desde la firma;
 cualquier cambio vuelve a frenar. No se ofrece el click, y frena como siempre, para lo que no se ve entero o
@@ -1396,11 +1395,10 @@ de vueltas o una vuelta sin progreso), anota la hora en su marcador y deja en la
 `autonomy-resume`: «¿esta sesión vuelve al modo autónomo?», con el motivo, la hora y los fallos tal como quedaron. La
 coordinadora lo decide ella misma con `marker.js resume-autonomy --for-session <sesión>`: la firma se le delega por
 defecto, y el perfil la vuelve sólo del dueño con `approvals.owner_only`. Si no, lo pasa con `owner-next` como cualquier
-otro, y lo contesta una persona con su click (en la pestaña de la coordinadora o en la de la sesión) o desde su
-terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`, que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
+otro, y lo contesta una persona con su click (en la pestaña de la coordinadora o en la de la sesión); en Codex, desde su terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`, que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
 coordinadora le manda sólo la despierta, y si el comando sale 1 la sesión sigue detenida. Un «No» (`owner-reject`) queda
 anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo. Después
-de un «No», la coordinadora ya no la retoma por delegación: la decide una persona, con su click o su terminal. La
+de un «No», la coordinadora ya no la retoma por delegación: la decide una persona, con su click. La
 coordinadora retoma la misma historia, o la misma sesión detenida, hasta 2 veces; la tercera espera a una persona (las retomas de una persona no
 cuentan).
 Mientras está detenida, ni `set-autonomous true`, ni `set` con otra historia, ni cerrarla sin firma, ni borrarla desde

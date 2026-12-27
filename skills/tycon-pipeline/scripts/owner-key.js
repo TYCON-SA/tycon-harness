@@ -99,8 +99,8 @@ function on(argv, { home = os.homedir(), exigir, propia, aviso = avisar } = {}) 
   const antes = (via, registro) => {
     if (p.problema) return { codigo: 2, motivo: p.problema };
     // con la suspensión puesta la delegación no la firma (suspension.js SIGUEN_DEL_DUENO); acá, tampoco nada sin persona
-    if (registro && !DE_UNA_PERSONA.has(registro.via)) return { codigo: 1, motivo: `la llave la pone sólo una persona, con su click o su terminal (volvió por ${registro.via})` };
-    if (['delegacion', 'revision', 'avisado', 'automatica'].includes(via)) return { codigo: 1, motivo: `la llave la pone sólo una persona, con su click o su terminal (no por ${via})` };
+    if (registro && !DE_UNA_PERSONA.has(registro.via)) return { codigo: 1, motivo: `la llave la pone sólo una persona, con su click (en Codex, su terminal) (volvió por ${registro.via})` };
+    if (['delegacion', 'revision', 'avisado', 'automatica'].includes(via)) return { codigo: 1, motivo: `la llave la pone sólo una persona, con su click (en Codex, su terminal) (no por ${via})` };
     return null;
   };
   // un pedido que no vale no llega a la firma, tampoco en el chequeo previo: el guion lo niega antes de preguntar
@@ -108,7 +108,7 @@ function on(argv, { home = os.homedir(), exigir, propia, aviso = avisar } = {}) 
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   const r = (exigir || ow.exigir)({ firma: FIRMA, argv: process.argv.slice(1), resumen: p.valor ? resumenDe(p.valor) : '', propia, antes });
   if (r.codigo !== 0) { console.error(`🔒 owner-key on: la llave no se puso — ${r.motivo}`); return r.codigo === 2 ? 2 : 1; }
-  if (!DE_UNA_PERSONA.has(r.via)) { console.error(`🔒 owner-key on: la llave la pone sólo una persona, con su click o su terminal, y volvió por ${r.via}; no puse nada`); return 1; }
+  if (!DE_UNA_PERSONA.has(r.via)) { console.error(`🔒 owner-key on: la llave la pone sólo una persona, con su click (en Codex, su terminal), y volvió por ${r.via}; no puse nada`); return 1; }
   const llave = { ...p.valor, puesta: new Date().toISOString(), via: r.via, sesion: r.sesion || propia || null, ...(r.registro && r.registro.decision ? { decision: r.registro.decision } : {}) };
   let ruta;
   try { ruta = escribir(home, llave); } catch (e) { console.error(`🔒 owner-key on: no pude escribir la llave (${e.code || e.message})`); return 1; }

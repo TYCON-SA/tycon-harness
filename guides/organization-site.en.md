@@ -798,15 +798,13 @@ The sections, in the order of the screen:
   that cannot read it yet.
   Below it is **who signs each thing**: one row for each signature in the catalog
   (`guides/owner-signatures.md`), with three choices. "In the owner's window" is the default, except for the four the coordinator signs (`guides/owner-signatures.md`), which show "To the coordinator (default)": the owner answers in the
-  permission window; where the window does not reach, approves with a click in the options box or a written "aprobado";
-  or signs at their terminal. "Delegated to the coordinator" (`approvals.delegated_signing`) makes it routine: the
+  permission window; where the window does not reach, approves with a click in the options box or a written "aprobado"; in Codex, signs at their terminal. "Delegated to the coordinator" (`approvals.delegated_signing`) makes it routine: the
   harness gives it on its own, in any session, with or without a coordinator (`guides/owner-signatures.md`, «Las firmas
   de trámite las da el arnés»), and its sentence is recorded; what is delegated is not protected against an
   agent: if the coordinator decides to approve it on its own, the harness cannot tell it apart from the owner's ok, so
   delegate only low-risk things. "Owner only" (`approvals.owner_only`) locks it: the site does not offer to delegate it,
   and it does not offer it for what cannot be signed from another session's tab either. The fixed notice says so:
-  "Loosening a control is always approved by a person, with a click or at their terminal, and the emergency only at
-  their terminal: it is not delegated." Without a
+  "Loosening a control is always approved by a person, with a click (in Codex, at their terminal), and the emergency only at their terminal: it is not delegated." Without a
   designated session, delegation does nothing, and the section warns about it. Delegation applies only on the machines
   in the list below (`approvals.delegated_machines`), named by their fingerprint: the ones the runs mailbox saw are
   added with a button, and another one by typing its fingerprint. By default, on none. All of it counts only from
@@ -861,7 +859,7 @@ The sections, in the order of the screen:
   - **On each machine**, the designation: the owner asks the chosen session, the session runs
     `marker.js designate-relay`, and the owner clicks its box; that click names it and confirms it to sign what is
     delegated. With the fallback sentence, that session also runs `node scripts/lib/delegated-signing.js confirm-designation`
-    and the owner approves it with a click, or at their terminal (see
+    and the owner approves it with a click (see
     `guides/owner-signatures.md`, «Aprobar en nombre del dueño»). It is recognized by its conversation, keeps counting
     after a restart, and has to be repeated after a new chat or a `/clear`. If nobody designated it, nobody confirmed
     the designation, or the session is closed, there is no coordinator: everything goes to the developer.

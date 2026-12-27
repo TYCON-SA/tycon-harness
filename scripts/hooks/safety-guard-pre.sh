@@ -460,13 +460,14 @@ fi
 
 # ow_gate <firma>… — la ventana de permiso (lib/owner-window.js gate): el evento va por la entrada y las firmas `freno`
 # que vio este freno, con `--escape`; las firmas de los guiones las lee el propio módulo del comando. Deja OW_DECISION
-# (ask, deny, allow o none), OW_TEXTO, OW_FIRMA, OW_VIA, OW_RELEVO y OW_JSON (lo que se emite para pedir la ventana).
-# Sin con qué consultar, o si la consulta se cae, niega: lo que no se pudo decidir lo firma la persona en su terminal.
+# (ask, deny, allow o none), OW_TEXTO, OW_FIRMA, OW_VIA, OW_RELEVO, OW_JSON (lo que se emite para pedir la ventana) y
+# OW_MOTIVO (por qué el click no se pudo comprobar). Sin con qué consultar, o si la consulta se cae, niega: el comando
+# se repite más tarde, sin ofrecer la terminal.
 OW_ESCAPES=()
-OW_DECISION=""; OW_TEXTO=""; OW_FIRMA=""; OW_VIA=""; OW_RELEVO=""; OW_JSON=""; OW_AVISOS=""; OW_OFRECE=""
+OW_DECISION=""; OW_TEXTO=""; OW_FIRMA=""; OW_VIA=""; OW_RELEVO=""; OW_JSON=""; OW_AVISOS=""; OW_OFRECE=""; OW_MOTIVO=""
 ow_gate() {
-  OW_DECISION=""; OW_FIRMA="${1:-}"; OW_VIA=""; OW_RELEVO=""; OW_JSON=""; OW_AVISOS=""; OW_OFRECE=""
-  OW_TEXTO="no pude consultar la ventana de permiso. Esta firma se da en tu terminal"
+  OW_DECISION=""; OW_FIRMA="${1:-}"; OW_VIA=""; OW_RELEVO=""; OW_JSON=""; OW_AVISOS=""; OW_OFRECE=""; OW_MOTIVO=""
+  OW_TEXTO="no pude consultar la ventana de permiso: repetí el mismo comando en un rato. Si sigue igual, es una falla del arnés en esta máquina: decíselo a la persona y seguí con otra cosa mientras tanto"
   local lib out k args=()
   lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/owner-window.js" || lib=""
   if [[ -n "$lib" && -f "$lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
@@ -495,6 +496,8 @@ ow_gate() {
         avisos=*) OW_AVISOS="${k#avisos=}" ;;
         json=*) OW_JSON="${k#json=}" ;;
         ofrece=*) OW_OFRECE="${k#ofrece=}" ;;
+        # por qué el click no se pudo comprobar, con un código de la lista de guard-record.js (CAUSAS_SIN_CLICK)
+        motivo=*) OW_MOTIVO="${k#motivo=}" ;;
       esac
     done < <(printf '%s\n' "$out")
   fi
@@ -550,7 +553,7 @@ ow_vencer() {
   if [[ -n "$lib" && -f "$lib" ]] && command -v "$HNODE" >/dev/null 2>&1 && printf '%s' "$INPUT" | "$HNODE" "$lib" sweep >/dev/null 2>&1; then return 0; fi
   block "ESC-C3" \
     "Esta sesión tiene un pedido de firma en la ventana sin consumir, y no pude vencerlo antes de este comando." \
-    "Avisale a la persona: el pedido se vence solo a los 30 minutos, o lo firma ella en su terminal."
+    "Esperá: el pedido se vence solo a los 30 minutos, y después este comando pasa. Avisale a la persona por qué esperás; si lo que pediste todavía hace falta, volvé a pedir esa firma y ella la aprueba con un click en el cuadro."
 }
 
 ESC_MOTIVO_VAR=""
@@ -707,7 +710,7 @@ block() {
     echo "Apagar este hook del todo lo decide el dev (guides/safety-guard.md)."
   } >&2
 
-  constancia "$rule" bloqueo "" "" "" "" "${BLOCK_MOTIVO:-}"
+  constancia "$rule" bloqueo "" "" "" "${BLOCK_ESCAPE:-}" "${BLOCK_MOTIVO:-}"
   exit 2
 }
 
@@ -771,6 +774,7 @@ cmd_c1_motivo() { # $1 = comando · $2 = herramienta → por stdout, qué carác
 # --- fin CMD-C1 ----------------------------------------------------------------
 ESC_VARIABLE=""; ESC_VALOR=""; ESC_CARTEL=""   # las lee block(); acá todavía no hay escape de la línea del comando
 BLOCK_MOTIVO=""   # lo lee block(): el motivo de un bloqueo de ESC-C3, de la lista de guard-record.js
+BLOCK_ESCAPE=""   # lo lee block(): la firma que se pidió, cuando la causa ocupa el lugar del motivo (ow_negar)
 _herramienta=""; tool_is_ps && _herramienta="PowerShell"
 _cmd_c1="$(cmd_c1_motivo "$CMD" "$_herramienta")"
 if [[ -n "$_cmd_c1" ]]; then
@@ -1147,10 +1151,10 @@ esc_c1_negar() {
   # las del pipeline, sin la receta: el agente no aprende a ponerse la variable
   case "$1" in
     TYCON_TEST_GATE|DOD_BYPASS|TYCON_STATUS_GATE|TYCON_MUTATION_CHECK|TYCON_STORY_REVIEW) ESC_CARTEL="$OW_TEXTO
-Esto lo decide la persona, no el agente: lo aprueba ella en la ventana de permiso de la herramienta, o lo corre ella en su terminal.
+Esto lo decide la persona, no el agente: lo aprueba ella en la ventana de permiso de la herramienta o, donde no la hay, como dice el renglón de arriba.
 Si la historia no se pudo terminar, la salida normal es dejarla como deuda: marker.js close-as-debt --reason \"<qué quedó pendiente>\" --debt <DEF-id>." ;;
     TYCON_NEW_NAMES) ESC_CARTEL="$OW_TEXTO
-Saltear este freno lo decide la persona, no el agente: se repite el comando con $1=0 adelante y la persona lo aprueba en la ventana de permiso de la herramienta, o lo corre ella en su terminal." ;;
+Saltear este freno lo decide la persona, no el agente: se repite el comando con $1=0 adelante y la persona lo aprueba en la ventana de permiso de la herramienta o, donde no la hay, como dice el renglón de arriba." ;;
     *) ESC_CARTEL="$OW_TEXTO" ;;
   esac
   case "$1" in
@@ -1492,7 +1496,7 @@ c3_trust_ran_ilegible() {
   [[ "$CMD" =~ $re ]] && pieza="${BASH_REMATCH[0]}"
   pieza="${pieza//$'\n'/ }"
   [[ ${#pieza} -gt 60 ]] && pieza="${pieza:0:60}…"
-  ESC_CARTEL=""; BLOCK_MOTIVO="trust-ran"
+  ESC_CARTEL=""; BLOCK_MOTIVO="${OW_MOTIVO:-trust-ran}"
   block "ESC-C3" \
     "El comando corre pipeline.js check-count con una parte que el freno no lee hasta que corre${pieza:+ (\`${pieza}\`)}: ahí podría venir --trust-ran, que da por corridos revisores que el arnés no vio y lo firma la persona. El comando no lo trae escrito: frena por esa parte." \
     "Escribí los archivos a la vista (--files src/a.js src/b.js), o sacá --files: check-count anda igual sin él. Dar por corridos revisores que el arnés no vio lo decide la persona."
@@ -1503,6 +1507,12 @@ ow_negar() { # la ventana negó: frena con el motivo de la firma
   # «aprobado» del texto fijo; fuera de Windows, o con Bash de Git y una firma que pasa por la pestaña, va vacío (8.319)
   alt="$OW_OFRECE"
   regla="$(ow_regla "$OW_FIRMA")" || regla="ESC-C3"
+  # la causa de un click que no se pudo comprobar (la ventana la da sólo así) va en el lugar del motivo de la negativa,
+  # desde antes de la primera que frena: la misma negativa, un solo renglón, y el buzón dice en qué caso cae cada máquina
+  BLOCK_MOTIVO="$OW_MOTIVO"
+  # con la causa en el lugar del motivo, el renglón dice igual qué firma se pidió: el id que dio la ventana, nunca el
+  # texto del comando; guard-record.js lo anota sólo si es de su lista cerrada
+  [[ -n "$OW_MOTIVO" ]] && BLOCK_ESCAPE="${OW_FIRMA#escape:}"
   if [[ "$regla" == "ESC-C1" ]]; then esc_c1_negar "${OW_FIRMA#escape:}"; fi
   # todos por un solo descriptor (el 9, para que lo que corre adentro no lea los renglones): en una función, el bash 3.2
   # no cierra el de cada `< <(…)` hasta que vuelve, y con uno por vuelta dejaba de leer pasados los 253
@@ -1518,25 +1528,26 @@ Primero lo que no necesita a la persona: lo de «Alternativa». Si no se puede, 
       rojo-esperado-de-la-matriz) block "ESC-C4" \
           "Dejar la matriz de evidencia en vivo en rojo a propósito (marker.js ${sub} ${a1}) lleva al commit criterios sin evidencia en vivo, hasta una fecha." \
           "Si podés correr la evidencia, corréla. Si no, explicale a la persona qué criterios quedan sin evidencia en vivo, por qué y hasta cuándo." ;;
-      force-manual) BLOCK_MOTIVO="force-manual"; block "ESC-C3" \
+      force-manual) BLOCK_MOTIVO="${OW_MOTIVO:-force-manual}"; block "ESC-C3" \
           "Declarar un control a mano (marker.js set-check … --force-manual) lo da por pasado sin correrlo; así escrito (escondido, en una variable o en una envoltura) no se firma." \
           "Corré el control de verdad: marker.js run-check <nombre> -- <comando>. Si no se puede, decíselo a la persona: si lo decide ella, la firma va en su forma exacta, sola: marker.js set-check <control> <estado> --force-manual [--for-session <D>]." ;;
-      trust-ran) BLOCK_MOTIVO="trust-ran"
+      trust-ran) BLOCK_MOTIVO="${OW_MOTIVO:-trust-ran}"
         if c3_trust_ran_oculto; then c3_trust_ran_ilegible; else block "ESC-C3" \
           "Confiar en la lista de revisores que da el agente (pipeline.js check-count --trust-ran) deja la constancia de revisores que el arnés no vio correr; así escrito (escondido, en una variable o en una envoltura) no se firma." \
           "Lanzá los revisores que faltan y volvé a correr check-count. Si no se puede, decíselo a la persona: si lo decide ella, la firma va en su forma exacta, sola: pipeline.js check-count --repo <r> --story <s> --trust-ran [--for-session <D>]."; fi ;;
-      no-deep-review) BLOCK_MOTIVO="no-deep-review"; block "ESC-C3" \
+      no-deep-review) BLOCK_MOTIVO="${OW_MOTIVO:-no-deep-review}"; block "ESC-C3" \
           "Un --env-file delante de ${sub} puede traer una variable que cambia la decisión del pase adversarial (como el umbral de densidad) sin que el comando la muestre." \
           "Corré el comando sin --env-file. Si el portón dice que corre, lanzalo de fondo y avisá cuánto tarda; saltearlo lo firma la persona (marker.js sign-adversarial-skip)." ;;
-      set-autonomous) BLOCK_MOTIVO="set-autonomous"; block "ESC-C3" \
+      set-autonomous) BLOCK_MOTIVO="${OW_MOTIVO:-set-autonomous}"; block "ESC-C3" \
           "Apagar el modo autónomo (marker.js set-autonomous ${a1}) saca el lazo que no deja cerrar el turno con un control en rojo.${_c3_motivo:+ Hoy: ${_c3_motivo}.}" \
           "Arreglá lo que está en rojo y volvé a correr el control. Si no se puede, decíselo a la persona." ;;
-      *) BLOCK_MOTIVO="cerrar-la-ejecucion"; block "ESC-C3" \
+      *) BLOCK_MOTIVO="${OW_MOTIVO:-cerrar-la-ejecucion}"; block "ESC-C3" \
           "Cerrar la ejecución ahora (marker.js ${sub}) la archiva como si hubiera terminado, y no terminó: ${_c3_motivo:-tiene algo pendiente}." \
           "Terminá lo pendiente. Si no se puede, decíselo a la persona." ;;
     esac
   done 9< <(printf '%s\n' ${_c3_negables[@]+"${_c3_negables[@]}"})
   ESC_CARTEL="$OW_TEXTO"
+  BLOCK_MOTIVO="$OW_MOTIVO"
   case "$OW_FIRMA" in
     plan-approval) block "ESC-C6" \
         "Aprobar el plan es una firma de la persona, y este comando no la puede pedir en la ventana de permiso." \
@@ -1556,12 +1567,12 @@ Primero lo que no necesita a la persona: lo de «Alternativa». Si no se puede, 
     escape:global-git-config) block "GIT-C9" \
         "Cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona) lo aprueba la persona, una vez por comando y para el cambio que muestra el cuadro, y nunca por delegación." \
         "Decíselo a la persona con el cambio y por qué; si es para un repo solo, va sin --global. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
-    escape:trust-ran) BLOCK_MOTIVO="firma-fuera-de-la-ventana"
+    escape:trust-ran) BLOCK_MOTIVO="${OW_MOTIVO:-firma-fuera-de-la-ventana}"
         if c3_trust_ran_oculto; then c3_trust_ran_ilegible; fi
         block "$regla" \
         "Esto lo firma la persona, y este comando no la puede pedir en la ventana de permiso." \
         "${alt:-Corré el comando de la firma en su forma exacta, solo: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito (lo irreversible, en su terminal).}" ;;
-    *) [ "$regla" = "ESC-C3" ] && BLOCK_MOTIVO="firma-fuera-de-la-ventana"; block "$regla" \
+    *) [ "$regla" = "ESC-C3" ] && BLOCK_MOTIVO="${OW_MOTIVO:-firma-fuera-de-la-ventana}"; block "$regla" \
         "Esto lo firma la persona, y este comando no la puede pedir en la ventana de permiso." \
         "${alt:-Corré el comando de la firma en su forma exacta, solo: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito (lo irreversible, en su terminal).}" ;;
   esac
@@ -1602,7 +1613,7 @@ if [[ "$_ow_mira" == "1" ]]; then
       # la salida de una ejecución perdida que la ventana no reconoce como su firma (otro subcomando): no se firma acá
       if [[ -n "$_c3_perdida" ]]; then
         IFS=$'\t' read -r _c3_sub _c3_a1 < <(printf '%s\n' "$_c3_perdida") || true
-        ESC_CARTEL="Esto lo decide una persona, no el agente: la salida de una ejecución perdida se firma con marker.js clear-session <sesión> --lost, en la ventana de permiso o en su terminal (--terminal)."
+        ESC_CARTEL="Esto lo decide una persona, no el agente: la salida de una ejecución perdida se firma con marker.js clear-session <sesión> --lost, en la ventana de permiso o con un click en el cuadro."
         BLOCK_MOTIVO="ejecucion-perdida"
         block "ESC-C3" \
           "Sacar una ejecución perdida (marker.js ${_c3_sub} ${_c3_a1}) la cierra o la rearma sin la pieza que le falta." \
@@ -1676,10 +1687,9 @@ if [[ -n "$_c5_esc" ]]; then
       [[ -n "$_c5_sid" ]] && _c5_args+=(--session "$_c5_sid")
       _c5_out="$("$HNODE" "$_c5_ow" "${_c5_args[@]}" 2>/dev/null)" || _c5_out=""
       _c5_lv="$(printf '%s\n' "$_c5_out" | sed -n 's/^line_window=//p')"
-      _c5_lt="$(printf '%s\n' "$_c5_out" | sed -n 's/^line_terminal=//p')"
-      # la terminal no se le da a la sesión (T-453): sólo en Windows, donde el click no siempre se puede comprobar
+      # la terminal no se le da a la sesión (T-453), tampoco en Windows (decisión 285): un click que no se pudo
+      # comprobar vuelve a dar el cuadro
       [[ -n "$_c5_lv" ]] && _c5_formas="${_c5_lv}"
-      [[ -n "$_c5_formas" && -n "$_c5_lt" && "${OSTYPE:-}" =~ ^(msys|cygwin|win) ]] && _c5_formas="${_c5_formas}; ${_c5_lt}"
     fi
     [[ -n "$_c5_formas" ]] || _c5_formas="la firma de archivo ${_c5_esc}, en la ventana de permiso o con un click en el cuadro (no pude armar el comando: owner-window.js no dio la forma)"
     ESC_CARTEL="Esto lo decide la persona, no el agente: explicale qué falta y por qué. Si quiere darlo, lo firma ${_c5_formas}. La escritura va después con Edit o Write, nunca por la consola. Cómo lo da ella está en guides/safety-guard.md."

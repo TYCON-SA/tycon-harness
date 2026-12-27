@@ -53,7 +53,7 @@ El workflow se lanza **al cierre de «Implementar»** (ver `step-06-run-tests.md
   el comando le vuelve a preguntar al portón y, si el portón dice que corre, se niega.
 - **Abandonar un pase ya lanzado** lo firma el dueño, no es un salteo ni algo que el agente ofrece:
   `mark-adversarial-skipped` anota el pedido (la muestra) y da los dos comandos de `marker.js sign-adversarial-skip`
-  (la ventana de permiso, o `--terminal`). Con la constancia, queda en `bypass.log` como `ADVERSARIAL_ABANDONADO`, con
+  (la ventana de permiso o un click en el cuadro; en Codex, `--terminal`). Con la constancia, queda en `bypass.log` como `ADVERSARIAL_ABANDONADO`, con
   el runId y quién firmó. La respuesta a una pregunta de opciones no cuenta: la pregunta la armaría el agente.
 
 La bandera que lee `pipeline.js next` no se escribe a mano, y `complete-step prepare-commit` **frena** si el pase

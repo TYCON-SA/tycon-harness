@@ -75,9 +75,11 @@ test('T1 Freno_WindowsPowerShell_SinCuadroNiAprobado @story-8.319 @ac-1', () => 
 });
 
 test('T2 Freno_WindowsSinGitBash_SoloTerminal @story-8.319 @ac-1', () => {
+  // sin Git Bash, primero lo que falta instalar; la terminal, como último recurso (decisión 285)
   const t = ofrece(PLAN, { evento: { tool_name: 'PowerShell' }, firmas: ['plan-approval'], gitBash: SIN_GIT });
-  assert.match(t, /Va sólo en la terminal/);
-  assert.ok(t.includes(ow.SIN_GIT_BASH || 'esta máquina no tiene Git Bash'), t);
+  assert.match(t, /Esta máquina no tiene Git Bash: decile a la persona que instale Git para Windows/);
+  assert.match(t, /Mientras tanto, como último recurso, va en la terminal/);
+  assert.ok(t.indexOf('instale Git') < t.indexOf('terminal'), 'lo que lo evita va antes que la terminal');
   assert.doesNotMatch(t, /cuadro|aprobado/i);
 });
 
@@ -92,7 +94,8 @@ test('T3 Freno_WindowsBashYOtras_SegunLaFirma @story-8.319 @ac-2', () => {
   assert.match(porBash, /entra por node, no por el guion de bash: corré, solo y en su forma exacta, node /);
   assert.ok(porBash.includes(`node ${ENTRADA_DE_NODE} approve --root /repo --entries '[]'`), porBash);
   assert.match(porBash, /click en el cuadro de opciones o un «aprobado» escrito/);
-  assert.match(porBash, /Si no, va en la terminal de la persona: run-base-controls\.sh approve --terminal/);
+  // desde la consola Bash la entrada de node firma con el click: la terminal no se ofrece (decisión 285)
+  assert.doesNotMatch(porBash, /terminal/, porBash);
   // en darwin y linux, el texto de hoy, letra por letra: ow_negar no recibe nada que lo cambie
   for (const plataforma of ['darwin', 'linux']) {
     for (const [cmd, o] of [[PLAN, {}], [ESCAPE_VAR, { escapes: ['escape:TYCON_TEST_GATE'] }], [GUION_SH, {}]]) {
@@ -162,7 +165,9 @@ test('T4 OwnerNext_RenglonSoloTerminal_DaLaTerminal @story-8.319 @ac-3', (t) => 
   assert.strictEqual(vistos.length, 2, JSON.stringify(r));
   for (const v of vistos) {
     assert.strictEqual(v.pregunta, undefined, 'sin cuadro');
-    assert.match(v.texto, /en Windows esta firma sólo se da en la terminal/);
+    // pedida desde PowerShell: primero repetirla por la consola Bash; la terminal, como último recurso (decisión 285)
+    if (v.destino === 'ses-a') assert.match(v.texto, /que repita el mismo comando, solo y en su forma exacta, por la consola Bash de la herramienta[^]*Sólo si esa consola no anda, como último recurso/);
+    else assert.match(v.texto, /en Windows esta firma sólo se da en la terminal/);
     assert.ok(v.texto.includes(`--terminal --for-session ${v.destino}`), v.texto);
     assert.ok(v.texto.includes('mark-tested --acs'), 'sale de f.comando');
   }
@@ -189,7 +194,8 @@ test('T5 OwnerNext_OtraSesionNo_DaLaPestana @story-8.319 @ac-4', (t) => {
   assert.ok(v, 'un escape de otra sesión no va por el cuadro');
   assert.match(v.texto, /no muestres un cuadro/);
   assert.match(v.texto, /pestaña de ses-a/);
-  assert.ok(v.texto.includes('--terminal --for-session ses-a'), v.texto);
+  // sin la terminal (decisión 285)
+  assert.doesNotMatch(v.texto, /terminal/, v.texto);
   // el salteo del pase adversarial lo repite ses-a: la coordinadora muestra su cuadro
   const cmd = `node ${MARKER} sign-adversarial-skip --story s --reason porque`;
   renglon(toy, { firmaId: 'adversarial-skip', comando: cmd, titulo: 'saltear el pase adversarial con constancia' });
@@ -237,6 +243,52 @@ test('T8b Renglon_YaAbierto_RecibeLaMarca @story-8.319 @ac-3 — del pase advers
   const filas = JSON.parse(fs.readFileSync(sl.archivo(toy.casa), 'utf8'));
   assert.strictEqual(filas.length, 1);
   assert.strictEqual(filas[0].consola, 'powershell', 'el renglón abierto quedó marcado');
+});
+
+// Pedida desde PowerShell, owner-next le dice a la sesión que la repita por la consola Bash. Repetida por Bash, el renglón
+// pierde la marca y owner-next da el cuadro: con la marca puesta para siempre, pedía repetirla por Bash sin fin. La marca
+// de `windows: 'solo-terminal'` no se saca: sale de la firma, no de la consola, y repetirla da lo mismo
+test('T8c Renglon_PedidoDesdePowerShell_RepetidoPorBash_DaElCuadro', (t) => {
+  const inicio = 'Thu Nov 19 12:00:00 2026';
+  const arbol = [{ pid: 1, ppid: 0, inicio, comando: '/sbin/launchd' },
+    { pid: 100, ppid: 1, inicio, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' },
+    { pid: 200, ppid: 100, inicio, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
+    { pid: 201, ppid: 200, inicio, comando: 'node /h/scripts/lib/owner-window.js gate' }];
+  const SIN_CLICK = { ok: false, motivo: 'no hay un click en el cuadro ni un «aprobado» tuyo sin usar' };
+  const cmd = `node ${MARKER} mark-tested --acs 3`;
+  const pedir = (toy, herramienta, ahora) => ow.decidir({
+    plataforma: 'win32', evento: evento(cmd, { tool_name: herramienta, permission_mode: 'default', cwd: '/r' }), escapes: [], arbol, pid: 201, casa: toy.casa, ahora,
+    gitBash: CON_GIT, aprobaciones: { buscar: () => SIN_CLICK, consumir: () => ({ ok: true }), devolver: () => {}, coordinadoraConfirmada: () => null },
+    delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }), huellaDeLaMaquina: () => ({ huella: 'maquina-de-prueba' }),
+    clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Lo aprueba el dueño' }), lista: { arnes: toy.arnes, env: {} }, env: {}, lanzarAviso: () => {}, topes: { delegado: 5, maximo: 8 },
+  });
+  const filas = (toy) => JSON.parse(fs.readFileSync(sl.archivo(toy.casa), 'utf8'));
+  const toy = casaNueva(t);
+  designar(toy.casa);
+  for (const s of ['ses-coord', 'ses-a']) sesion(toy.casa, s);
+  assert.strictEqual(pedir(toy, 'PowerShell', AHORA).decision, 'deny');
+  assert.strictEqual(filas(toy)[0].consola, 'powershell');
+  const antes = pasar(toy);
+  assert.strictEqual(antes.tipo, 'via', JSON.stringify(antes));
+  assert.match(antes.texto, /por la consola Bash de la herramienta/);
+  // la sesión hace lo que le pidieron: el mismo comando por la consola Bash
+  // 🔴 mutación: no sacar la marca al repetir por Bash → owner-next vuelve a pedir la consola Bash, sin fin
+  assert.strictEqual(pedir(toy, 'Bash', AHORA + 60000).decision, 'deny');
+  assert.strictEqual(filas(toy).length, 1, 'el mismo renglón');
+  assert.strictEqual(filas(toy)[0].consola, undefined, 'repetido por Bash, el renglón pierde la marca');
+  const despues = pasar(toy);
+  assert.strictEqual(despues.tipo, 'firma', JSON.stringify(despues));
+  assert.ok(despues.pregunta, 'con su cuadro');
+  // pedida otra vez desde PowerShell, la marca vuelve
+  pedir(toy, 'PowerShell', AHORA + 120000);
+  assert.strictEqual(filas(toy)[0].consola, 'powershell');
+  // la de sólo la terminal no la saca la consola: el renglón la conserva aunque llegue otra vez sin marca
+  const otra = casaNueva(t);
+  sesion(otra.casa, 'ses-a');
+  renglon(otra, { windows: 'solo-terminal' });
+  renglon(otra, { consola: 'bash' });
+  assert.strictEqual(filas(otra)[0].windows, 'solo-terminal');
+  assert.strictEqual(filas(otra)[0].consola, undefined, 'la consola Bash no se anota');
 });
 
 test('T9b SignFile_RutaDeRed_SinFormaDeTerminal @story-8.319 @ac-6 — del pase adversarial', () => {
@@ -422,13 +474,13 @@ test('T1c Freno_SignFile_ClickComoEnMac_TerminalDeEmergencia @story-8.319 @ac-1 
   assert.match(ps, /--terminal/, ps);
   assert.doesNotMatch(ps, /un escape no se aprueba en la pestaña/, ps);
   // sin Git Bash no hay pestaña que compare el comando: queda sólo la terminal
-  assert.match(ofrece(ESCAPE, { evento: { tool_name: 'PowerShell' }, firmas, gitBash: SIN_GIT }), /Va sólo en la terminal/);
+  assert.match(ofrece(ESCAPE, { evento: { tool_name: 'PowerShell' }, firmas, gitBash: SIN_GIT }), /instale Git para Windows.*como último recurso, va en la terminal/);
   // y decidir desde PowerShell manda a la consola Bash, no sólo a la terminal
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-casa-'));
   try {
     const r = ow.decidir({ plataforma: 'win32', evento: evento(ESCAPE, { tool_name: 'PowerShell' }), casa, ahora: AHORA, gitBash: CON_GIT });
     assert.strictEqual(r.decision, 'deny');
-    assert.match(r.texto, /corré la firma por la consola Bash de la herramienta, o con --terminal/, r.texto);
+    assert.match(r.texto, /por la consola Bash de la herramienta: ahí sale el cuadro y el click se comprueba\. Sólo si eso no se puede, como último recurso, la firma la da la persona en su terminal/, r.texto);
   } finally { fs.rmSync(casa, { recursive: true, force: true }); }
 });
 
@@ -454,13 +506,13 @@ test('T20 CerrarLaEjecucion_RutasDeWindows — @T-577', (t) => {
   }
 });
 
-// En Windows, la negativa con el cuadro no da el comando de la terminal la primera vez: lo que no se puede comprobar ya
-// se negó antes (la consola PowerShell, sin el árbol o sin la herramienta). Lo da cuando un click de esta firma se dio y
-// no se pudo leer para confirmarlo (`noLeida`), o cuando el mismo cuadro se pide otra vez: un click que el gancho no
-// anotó, o que no valió, se ve como ninguno.
-// Con el cuadro en esta pestaña, la negativa abre diciendo que no es un error.
-// 🔴 mutación: sumar el renglón de la terminal a toda negativa con cuadro en Windows → la primera vez da la terminal.
-test('T21 Negativa_ConCuadroEnWindows_LaTerminalSoloSiElClickNoSeComprobo', (t) => {
+// En Windows, la negativa con el cuadro nunca da la terminal (decisión 285): una vez ofrecida, la persona la sigue usando
+// aunque el click ande. Si el mismo cuadro se pide otra vez (un click que el gancho no anotó, que no valió o que no se
+// pudo leer), se da otra vez, contando el intento. Al cuarto, la ejecución espera: ni terminal ni coordinadora, y la
+// causa va una sola vez con un código de la lista cerrada del registro (guard-record.js CAUSAS_SIN_CLICK).
+// 🔴 mutación: volver a sumar la terminal al segundo cuadro → «--terminal» en la negativa.
+// 🔴 mutación: dar el motivo en cada negativa de espera → la falla se anota más de una vez.
+test('T21 Negativa_ConCuadroEnWindows_OtraVezElCuadro_YAlCuartoEspera', (t) => {
   const startedAt = 'Thu Nov 19 12:00:00 2026';
   const tree = [{ pid: 1, ppid: 0, inicio: startedAt, comando: '/sbin/launchd' },
     { pid: 100, ppid: 1, inicio: startedAt, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' },
@@ -478,59 +530,137 @@ test('T21 Negativa_ConCuadroEnWindows_LaTerminalSoloSiElClickNoSeComprobo', (t) 
     huellaDeLaMaquina: () => ({ huella: 'maquina-de-prueba' }), clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Lo aprueba el dueño' }),
     lista: { arnes: toy.arnes, env: {} }, env: {}, lanzarAviso: () => {}, topes: { delegado: 5, maximo: 8 },
   });
-  const TERMINAL = /Si el click no se puede comprobar en esta máquina, va en la terminal: marker\.js complete-step approve-plan --terminal/;
   const NO_CLICK = { ok: false, motivo: 'no hay un click en el cuadro ni un «aprobado» tuyo sin usar' };
+  const cuadro = (r, intento) => {
+    assert.strictEqual(r.decision, 'deny', r.texto);
+    assert.match(r.texto, /mostrale AskUserQuestion/, r.texto);
+    assert.doesNotMatch(r.texto, /terminal/, r.texto);
+    assert.strictEqual(r.motivo, undefined, 'mientras hay cuadro, la falla no se anota');
+    if (intento) assert.match(r.texto, new RegExp(`El click anterior no se pudo comprobar.*intento ${intento} de 3`), r.texto);
+  };
   const home = newHome();
   const first = ask(home, NO_CLICK);
-  assert.strictEqual(first.decision, 'deny', first.texto);
+  cuadro(first);
   assert.match(first.texto, /en Windows la ventana de permiso no firma/, first.texto);
-  assert.match(first.texto, /mostrale AskUserQuestion/, first.texto);
-  assert.doesNotMatch(first.texto, /terminal/, 'la primera vez, sólo el cuadro');
   // la negativa dice que es la forma de entregar el cuadro, no un error
   assert.ok(first.texto.startsWith('No es un error: así llega el cuadro de esta firma. Sin la aprobación de la persona, repetir el comando se niega igual. Por qué: en Windows la ventana de permiso no firma'), first.texto);
-  // el mismo cuadro otra vez: el click que se dio no se reconoció, y la terminal queda a mano
-  const again = ask(home, NO_CLICK, AHORA + 60000);
-  assert.match(again.texto, /mostrale AskUserQuestion/, 'el cuadro sigue siendo el camino');
-  assert.match(again.texto, TERMINAL, again.texto);
-  assert.doesNotMatch(again.texto, /No es un error/, 'con la terminal, el click pudo haberse dado');
-  // pasadas las horas de la marca, el mismo cuadro cuenta como pedido por primera vez
-  assert.doesNotMatch(ask(home, NO_CLICK, AHORA + 13 * 3600000).texto, /terminal/, 'una marca vieja no cuenta');
-  // otro plan en el medio no borra el primero: A, B y otra vez A da la terminal en la segunda A
+  // el mismo cuadro otra vez, y otra: el click no se reconoció, y se pide de nuevo diciendo el intento
+  cuadro(ask(home, NO_CLICK, AHORA + 60000), 2);
+  cuadro(ask(home, NO_CLICK, AHORA + 120000), 3);
+  // al cuarto, la ejecución espera: sin cuadro, sin terminal y sin la coordinadora; la causa, una sola vez
+  const espera = ask(home, NO_CLICK, AHORA + 180000);
+  assert.strictEqual(espera.decision, 'deny', espera.texto);
+  assert.doesNotMatch(espera.texto, /mostrale AskUserQuestion|--terminal|--for-session/, espera.texto);
+  assert.match(espera.texto, /queda esperando la firma: no se firma por la terminal ni la da la coordinadora/);
+  assert.match(espera.texto, /otra historia u otra ejecución/);
+  assert.strictEqual(espera.motivo, 'click-sin-anotar');
+  const otraVez = ask(home, NO_CLICK, AHORA + 240000);
+  assert.match(otraVez.texto, /queda esperando la firma/);
+  assert.match(otraVez.texto, /ya está anotada/);
+  assert.strictEqual(otraVez.motivo, undefined, 'la falla se anota una sola vez');
+  // la espera dice a qué hora se puede pedir otra vez (media hora después del primer pedido), y que se pide una sola vez
+  const MEDIA_HORA = 30 * 60000;
+  const reloj = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  assert.ok(espera.texto.includes(`El cuadro se puede pedir otra vez desde las ${reloj(AHORA + MEDIA_HORA)}: pedí el mismo comando una sola vez`), espera.texto);
+  assert.doesNotMatch(espera.texto, /12 horas/, espera.texto);
+  // un minuto antes de esa hora sigue esperando
+  assert.match(ask(home, NO_CLICK, AHORA + MEDIA_HORA - 60000).texto, /queda esperando/);
+  // pasada la media hora, el mismo cuadro cuenta como pedido por primera vez
+  // 🔴 mutación: volver la marca a 12 horas → a la media hora sigue esperando
+  cuadro(ask(home, NO_CLICK, AHORA + MEDIA_HORA));
+  cuadro(ask(home, NO_CLICK, AHORA + MEDIA_HORA + 1000), 2);
+  cuadro(ask(home, NO_CLICK, AHORA + MEDIA_HORA + 2000), 3);
+  // la falla de la segunda media hora ya está en el registro: no se anota otra vez
+  // 🔴 mutación: no recordar la falla al vencer la marca → se anota cada media hora
+  const segunda = ask(home, NO_CLICK, AHORA + MEDIA_HORA + 3000);
+  assert.match(segunda.texto, /queda esperando la firma/);
+  assert.match(segunda.texto, /ya está anotada/);
+  assert.strictEqual(segunda.motivo, undefined, 'la falla se anota una sola vez, aunque pasen varias medias horas');
+  assert.ok(segunda.texto.includes(`desde las ${reloj(AHORA + 2 * MEDIA_HORA)}`), segunda.texto);
+  // con segundos, la hora del aviso es el minuto siguiente: un pedido a esa hora en punto ya da el cuadro
+  // 🔴 mutación: cortar los segundos → el aviso dice un minuto antes y ese pedido suma otro intento
+  const conSegundos = newHome();
+  const t0 = AHORA + 45000;
+  for (const [i, n] of [[0, undefined], [1000, 2], [2000, 3]]) cuadro(ask(conSegundos, NO_CLICK, t0 + i), n);
+  const avisoConSegundos = ask(conSegundos, NO_CLICK, t0 + 3000);
+  const enPunto = Math.ceil((t0 + MEDIA_HORA) / 60000) * 60000;
+  assert.ok(avisoConSegundos.texto.includes(`desde las ${reloj(enPunto)}`), avisoConSegundos.texto);
+  assert.notStrictEqual(reloj(enPunto), reloj(t0 + MEDIA_HORA), 'la prueba tiene segundos');
+  cuadro(ask(conSegundos, NO_CLICK, enPunto));
+  // pasadas 12 horas desde que se anotó, la falla se anota otra vez
+  const despues = AHORA + 13 * 3600000;
+  for (const [i, n] of [[0, undefined], [1000, 2], [2000, 3]]) cuadro(ask(home, NO_CLICK, despues + i), n);
+  assert.strictEqual(ask(home, NO_CLICK, despues + 3000).motivo, 'click-sin-anotar');
+  // otro plan en el medio no borra el primero: A, B y otra vez A es el segundo intento de A
   const other = newHome();
   const otherPlan = `node ${MARKER} complete-step approve-plan --approved "seguí con el otro"`;
-  assert.doesNotMatch(ask(other, NO_CLICK).texto, /terminal/, 'A, la primera vez');
+  cuadro(ask(other, NO_CLICK));
   const b = ask(other, NO_CLICK, AHORA + 1000, otherPlan);
-  assert.match(b.texto, /mostrale AskUserQuestion/, b.texto);
-  assert.doesNotMatch(b.texto, /terminal/, 'B es otro cuadro: la primera vez');
-  assert.match(ask(other, NO_CLICK, AHORA + 2000).texto, TERMINAL, 'A otra vez');
-  // la marca que no se puede escribir: la terminal sale, como antes
+  cuadro(b);
+  assert.doesNotMatch(b.texto, /El click anterior/, 'B es otro cuadro: la primera vez');
+  cuadro(ask(other, NO_CLICK, AHORA + 2000), 2);
+  // un click que valió borra la cuenta: el mismo comando firmado bien varias veces nunca llega a la espera
+  // 🔴 mutación: no olvidar el cuadro al aprobar → la cuarta firma buena del mismo comando espera con una falla falsa
+  const buenas = newHome();
+  const CLICK = { ok: true, aprobacion: { id: 'a1', sesion: 'ses-a', tipo: 'click' }, via: 'click' };
+  for (let vez = 0; vez < 4; vez++) {
+    const en = AHORA + vez * 600000;
+    const pedido = ask(buenas, NO_CLICK, en);
+    cuadro(pedido);
+    assert.doesNotMatch(pedido.texto, /El click anterior/, `vez ${vez + 1}: es un pedido nuevo`);
+    const ok = ask(buenas, CLICK, en + 1000);
+    assert.strictEqual(ok.decision, 'allow', `vez ${vez + 1}: ${ok.texto}`);
+  }
+  // la marca que no se puede escribir: el cuadro como la primera vez, nunca la terminal
   const blocked = newHome();
   fs.mkdirSync(path.join(estado(blocked.casa), 'owner-window'), { recursive: true });
   fs.writeFileSync(path.join(estado(blocked.casa), 'owner-window', 'cuadros-dados'), 'no es una carpeta');
-  assert.match(ask(blocked, NO_CLICK).texto, TERMINAL, 'sin poder anotar la marca');
-  // una sesión con otra forma no arma la ruta de la marca (no sale de su carpeta): dice «ya dado», y la terminal sale
+  for (const at of [AHORA, AHORA + 1000, AHORA + 2000, AHORA + 3000]) cuadro(ask(blocked, NO_CLICK, at));
+  // una sesión con otra forma no arma la ruta de la marca (no sale de su carpeta): la primera vez, sin escribir
   const odd = newHome();
   const rules = require('../lib/owner-window-rules.js');
-  assert.strictEqual(rules.cuadroYaDado(odd.casa, { firma: 'plan-approval', sesion: 'a/../../x', sello: 's', ahora: AHORA }), true);
+  const PRIMERA = { antes: 0, recienAnotada: false };
+  assert.deepStrictEqual(rules.cuadroYaDado(odd.casa, { firma: 'plan-approval', sesion: 'a/../../x', sello: 's', ahora: AHORA }), PRIMERA);
   assert.strictEqual(fs.existsSync(path.join(estado(odd.casa), 'owner-window')), false, 'no escribió nada');
-  // una marca dañada, ilegible o con la hora en el futuro no dice que sea la primera vez: la terminal sale
+  // una marca dañada, ilegible o con la hora en el futuro cuenta como la primera vez, y queda anotada limpia
   const marcaDe = (toy) => path.join(estado(toy.casa), 'owner-window', 'cuadros-dados', 'plan-approval--ses-a.json');
   const dado = (toy) => rules.cuadroYaDado(toy.casa, { firma: 'plan-approval', sesion: 'ses-a', sello: 's', ahora: AHORA });
-  for (const [que, contenido] of [['cortada', '{"s":"2026'], ['un arreglo', '[]'], ['nula', 'null'], ['en el futuro', JSON.stringify({ s: new Date(AHORA + 60000).toISOString() })], ['sin hora', '{"s":"ayer"}']]) {
+  for (const [que, contenido] of [['cortada', '{"s":"2026'], ['un arreglo', '[]'], ['nula', 'null'], ['en el futuro', JSON.stringify({ s: new Date(AHORA + 60000).toISOString() })], ['sin hora', '{"s":"ayer"}'], ['veces raras', JSON.stringify({ s: { desde: 'ayer', veces: 9 } })]]) {
     const toy = newHome();
     fs.mkdirSync(path.dirname(marcaDe(toy)), { recursive: true });
     fs.writeFileSync(marcaDe(toy), contenido);
-    assert.strictEqual(dado(toy), true, que);
+    assert.deepStrictEqual(dado(toy), PRIMERA, que);
     assert.strictEqual(JSON.parse(fs.readFileSync(marcaDe(toy), 'utf8')).s, new Date(AHORA).toISOString(), `${que}: queda anotada limpia`);
   }
+  // la marca de antes (sólo la hora) vale como una vez
+  const vieja = newHome();
+  fs.mkdirSync(path.dirname(marcaDe(vieja)), { recursive: true });
+  fs.writeFileSync(marcaDe(vieja), JSON.stringify({ s: new Date(AHORA - 60000).toISOString() }));
+  assert.deepStrictEqual(dado(vieja), { antes: 1, recienAnotada: false, hasta: AHORA - 60000 + 30 * 60000 });
+  // la falla arrastrada que ya pasó sus 12 horas no tapa la de ahora: el cuarto pedido la anota
+  // 🔴 mutación: mirar la falla sin su edad → «ya está anotada» y la falla de ahora no llega al registro
+  const arrastrada = newHome();
+  fs.mkdirSync(path.dirname(marcaDe(arrastrada)), { recursive: true });
+  fs.writeFileSync(marcaDe(arrastrada), JSON.stringify({ s: { desde: new Date(AHORA - 20 * 60000).toISOString(), veces: 3, falla: new Date(AHORA - 12 * 3600000 - 60000).toISOString() } }));
+  assert.strictEqual(dado(arrastrada).recienAnotada, true, 'la falla vencida no cuenta como anotada');
+  assert.strictEqual(JSON.parse(fs.readFileSync(marcaDe(arrastrada), 'utf8')).s.falla, new Date(AHORA).toISOString(), 'queda la de ahora');
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(marcaDe(vieja), 'utf8')).s, { desde: new Date(AHORA - 60000).toISOString(), veces: 2 });
   const unreadable = newHome();
   fs.mkdirSync(marcaDe(unreadable), { recursive: true });
-  assert.strictEqual(dado(unreadable), true, 'la marca que no se puede leer');
-  assert.strictEqual(rules.cuadroYaDado(newHome().casa, { firma: 'plan-approval', sesion: 'ses-a', sello: 's', ahora: undefined }), true, 'sin la hora');
-  // un click de esta firma que no se pudo leer: la terminal ya la primera vez
-  const unread = ask(newHome(), { ok: false, motivo: 'la aprobación no vale: no pude leer la transcripción (EIO)', noLeida: true });
-  assert.match(unread.texto, /mostrale AskUserQuestion/, 'el cuadro sigue siendo el camino');
-  assert.match(unread.texto, TERMINAL, unread.texto);
+  assert.deepStrictEqual(dado(unreadable), PRIMERA, 'la marca que no se puede leer');
+  assert.deepStrictEqual(rules.cuadroYaDado(newHome().casa, { firma: 'plan-approval', sesion: 'ses-a', sello: 's', ahora: undefined }), PRIMERA, 'sin la hora');
+  // un click de esta firma que no se pudo leer: el cuadro otra vez ya la primera vez, y al cuarto la causa es ésa
+  const leida = newHome();
+  const UNREAD = { ok: false, motivo: 'la aprobación no vale: no pude leer la transcripción (EIO)', noLeida: true };
+  const unread = ask(leida, UNREAD);
+  cuadro(unread, 2);
+  for (const at of [AHORA + 1000, AHORA + 2000]) cuadro(ask(leida, UNREAD, at));
+  assert.strictEqual(ask(leida, UNREAD, AHORA + 3000).motivo, 'click-sin-leer');
+  // un click que se leyó y no valió
+  const otro = newHome();
+  const NO_VALE = { ok: false, motivo: 'la aprobación no vale: el código no es el de este cuadro' };
+  for (const at of [AHORA, AHORA + 1000, AHORA + 2000]) cuadro(ask(otro, NO_VALE, at));
+  assert.strictEqual(ask(otro, NO_VALE, AHORA + 3000).motivo, 'click-que-no-vale');
 });
 
 // ── El cuadro antes del comando (owner-decisions.js show, fila 68) ───────────────────────────────────────────────────
@@ -677,7 +807,7 @@ test('T23 SinEfectos_CadaEscritorDelFreno_TieneLaGuardaODiceSuMotivo', () => {
     'owner-window.js': ['avisarConsolaDesconocida', 'anotarMergeBypass', 'devolverLaAprobacion', 'anotarClickPerdido', 'escribirRegistro', 'anotarRojoPropio', 'lanzarAvisoDeFirma'],
     'owner-window-rules.js': ['gastoDeLaAprobacion'],
   };
-  const CON_SU_PROPIA_GUARDA = { 'owner-window.js': { anotarNegativa: 'if (sinEfectos) return false' }, 'owner-window-rules.js': { cuadroYaDado: 'enModoSinEfectos()' } };
+  const CON_SU_PROPIA_GUARDA = { 'owner-window.js': { anotarNegativa: 'if (sinEfectos) return false' }, 'owner-window-rules.js': { cuadroYaDado: 'enModoSinEfectos()', olvidarCuadro: 'enModoSinEfectos()' } };
   const SIN_GUARDA = {
     'owner-window.js': {
       leerArbol: 'lee la lista de procesos: no escribe',
