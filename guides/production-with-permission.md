@@ -160,7 +160,10 @@ prenderlo.
 **Quién la lanza.** Al abrir una sesión, un gancho de arranque mira si hay una versión publicada más nueva que la
 instalada. Si la hay, y la máquina tiene el permiso y la organización eligió «solo», lanza `sudo -n
 /opt/tycon/setup/update-guard.sh` como proceso aparte: no lo espera ni traba el arranque. No lo vuelve a lanzar para una
-versión que ya falló, hasta que se publique otra.
+versión que ya falló, hasta que se publique otra. La excepción es una falla del servidor de versiones que se arregla
+sola esperando: el tope de consultas, la red caída, o el servidor caído o saturado. Ésa la vuelve a lanzar a la hora
+que dio el servidor, o 30 minutos después de la falla o del último reintento, hasta 3 veces. Mientras tanto el aviso de arranque dice
+que no hace falta nada.
 
 **Antes de reemplazar nada, ensaya el freno nuevo.** El instalador arma en una carpeta temporal la misma disposición de
 `/opt/tycon`, desde la copia verificada, y corre ahí el freno nuevo con tu usuario, sin tus variables ni tus catálogos:

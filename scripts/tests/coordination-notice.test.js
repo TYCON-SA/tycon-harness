@@ -1404,6 +1404,39 @@ test('T56 CoordinationNotice_LasPreguntasDeRevisionSinRespuesta @story-8.221 @ac
   assert.match(n, /marca de ausente puesta.*dueño ausente.*routine_owner_away: review/);
 });
 
+// La pregunta de una sesión que se cerró sin nada que retomar se repetía en cada turno de la coordinadora (una, siete días
+// seguidos), pidiéndole revisar por una sesión que ya no existe. Ésa no sale; la de una sesión viva, la de una con su
+// ejecución abierta y la de una de fondo parada que se puede relanzar siguen saliendo.
+test('T56d CoordinationNotice_PreguntaDeUnaSesionCerrada_NoSale — sin sesión viva, ejecución ni forma de relanzarla, nadie la va a contestar', () => {
+  const t = toy();
+  const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+  session(t, 's-viva', 'Viva');
+  marker(t, 's-corrida', { storyId: '9.9' });
+  const job = path.join(t.home, '.claude', 'jobs', 'parada-1');
+  fs.mkdirSync(job, { recursive: true });
+  fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ state: 'stopped', sessionId: 'parada-1234', cwd: t.root }));
+  // parada pero sin dónde relanzarla (su carpeta ya no está): tampoco la contesta nadie
+  const sinCarpeta = path.join(t.home, '.claude', 'jobs', 'perdida');
+  fs.mkdirSync(sinCarpeta, { recursive: true });
+  fs.writeFileSync(path.join(sinCarpeta, 'state.json'), JSON.stringify({ state: 'stopped', sessionId: 'perdida-5678', cwd: path.join(t.root, 'ya-no-esta') }));
+  // una ficha de trabajo de fondo que no se lee no es «cerrada»: la pregunta sigue saliendo
+  fs.mkdirSync(path.join(t.home, '.claude', 'jobs', 'ilegible'), { recursive: true });
+  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', 'ilegible', 'state.json'), '{ rota');
+  // ni una que su ficha dice que todavía anda
+  fs.mkdirSync(path.join(t.home, '.claude', 'jobs', 'andando-'), { recursive: true });
+  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', 'andando-', 'state.json'), JSON.stringify({ state: 'working', sessionId: 'andando-7' }));
+  fs.mkdirSync(path.join(t.home, '.claude', 'jobs', 'vaciaaa-'), { recursive: true });
+  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', 'vaciaaa-', 'state.json'), 'null');
+  for (const s of ['s-muerta', 's-viva', 's-corrida', 'parada-1234', 'perdida-5678', 'ilegible-9', 'andando-7', 'vaciaaa-8']) PR.anotarPregunta({ estado: t.state, sesion: s, kind: 'plan', huella: `h-${s}`, ahora: mins(5) });
+  const n = C.reviewAskLines(t.opts, COORD, NOW, []).join('\n');
+  assert.doesNotMatch(n, /s-muerta/, 'la de la sesión cerrada no sale');
+  assert.doesNotMatch(n, /perdida-5678/, 'la de una parada sin carpeta no sale');
+  for (const s of ['s-viva', 's-corrida', 'parada-1234', 'ilegible-9', 'andando-7', 'vaciaaa-8']) assert.match(n, new RegExp(`revisar el plan de .*${s}`), `${s} sigue saliendo`);
+  // sin poder leer las sesiones no se sabe si se cerró: sale como antes
+  fs.rmSync(path.join(t.home, '.claude', 'sessions'), { recursive: true, force: true });
+  assert.match(C.reviewAskLines(t.opts, COORD, NOW, []).join('\n'), /revisar el plan de .*s-muerta/);
+});
+
 test('T56c CoordinationNotice_LaConfiguracionEsLaDelArbolDelAviso @fix-T-703 — los minutos de «dueño ausente» y la espera de la coordinadora salen del árbol que recibe el aviso, no del arnés instalado en la máquina', () => {
   // 🔴 mutación: leer la configuración del arnés de la máquina (en una con otros minutos, T56 salía roja; acá, 20 o los
   // de la máquina en vez de 30 y 7)

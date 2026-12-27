@@ -98,12 +98,29 @@ function fallaResuelta(falla, prod) {
   return c !== null && c >= 0;
 }
 
+const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+// Lo que decide el gancho con esa falla (guard-auto-update.js `reintento`, contando desde la primera falla de esa versión
+// en `renglones`): null si es una falla de verdad o si no se puede preguntar (el aviso queda como antes, pidiendo la
+// contraseña: del lado seguro).
+function reintentoDe(falla, renglones, logDir, now, env = process.env, arnes) {
+  try {
+    const ga = require('./guard-auto-update.js');
+    // con el gancho apagado nadie la reintenta: el aviso queda como antes
+    if (ga.apagado(env)) return null;
+    let bajada = NaN;
+    try { bajada = Date.parse(JSON.parse(fs.readFileSync(path.join(arnes || ARBOL, '.tycon-release.json'), 'utf8')).downloaded_at); } catch { /* sin fecha: no recorta las fallas sin versión */ }
+    return ga.reintento(falla, { logDir: logDir || ga.logDirDe(require('os').homedir()), primera: ga.primeraFalla(renglones, falla, bajada), now });
+  } catch { return null; }
+}
+
 /**
- * Lo último del registro: `{ tipo: 'ok' | 'fallo' | 'nada' | 'problema', texto }`. Un renglón de falla (`status:
+ * Lo último del registro: `{ tipo: 'ok' | 'fallo' | 'espera' | 'nada' | 'problema', texto }`. `espera`: una falla
+ * pasajera del servidor de versiones que el gancho va a reintentar solo. Un renglón de falla (`status:
  * failed`, sin `to_version`) nunca se lee como una actualización: dice qué versión sigue andando, cuál falló y por qué,
  * con el comando con contraseña, que es la salida si el ensayo frenó de más.
  */
-function ultimoDelRegistro(prod, arnes) {
+function ultimoDelRegistro(prod, arnes, { logDir, now = Date.now(), env } = {}) {
   const r = leerRegistro(path.join(prod, 'update-log.jsonl'));
   if (r.problema) return { tipo: 'problema', texto: r.problema };
   const ultimo = r.renglones[r.renglones.length - 1];
@@ -112,6 +129,12 @@ function ultimoDelRegistro(prod, arnes) {
   }
   if (ultimo && ultimo.status === 'failed') {
     const anda = laQueAnda(r.renglones, prod);
+    // la falla pasajera del servidor de versiones (guard-auto-update.js): mientras el gancho la reintenta, no hace falta nada
+    const p = reintentoDe(ultimo, r.renglones, logDir, now, env, arnes);
+    if (p && !p.agotada) {
+      const cuandoSigue = now < p.hasta ? `se reintenta sola después de las ${hhmm(p.hasta)}` : 'se reintenta sola al abrir la próxima sesión';
+      return { tipo: 'espera', texto: `sigue andando ${anda}; la actualización sola a ${ultimo.attempted_version || 'la versión nueva'} no se instaló porque ${p.texto}${cuando(ultimo.at)}: ${cuandoSigue}. No hace falta hacer nada` };
+    }
     return { tipo: 'fallo', texto: `sigue andando ${anda}; la actualización sola a ${ultimo.attempted_version || 'la versión nueva'} falló${cuando(ultimo.at)}: ${ultimo.reason || 'sin motivo anotado'}. Ponelo al día con tu contraseña, en tu terminal (fuera del asistente, cuya terminal frena el freno): \`${comandoConContrasena(arnes)}\`` };
   }
   for (let i = r.renglones.length - 1; i >= 0; i--) {
@@ -153,20 +176,47 @@ function actualizacionViva(prod, now = Date.now(), uptimeS = require('os').uptim
  */
 // El último registro del gancho que lanza la actualización (guard-auto-update.js): `{ salida, primera }` si terminó con
 // un `exit=N` distinto de 0, o null (sin registro, en curso o bien).
-function ultimoArranqueFallido(logDir) {
+// `desde`: la última instalación. Un registro anterior es de un intento que una instalación posterior ya resolvió: no
+// cuenta. La bajada de una versión nueva NO es piso: el aviso corre antes que el gancho, y un sudo roto de siempre
+// quedaría callado cada vez que llega una versión entre dos sesiones. Un nombre sin fecha legible cuenta, del lado de
+// avisar.
+function ultimoArranqueFallido(logDir, desde) {
   let dir = logDir;
   if (!dir) { try { dir = require('./guard-auto-update.js').logDirDe(require('os').homedir()); } catch { return null; } }
   let nombres;
   try { nombres = fs.readdirSync(dir).filter((f) => f.endsWith('.log')).sort(); } catch { return null; }
   if (!nombres.length) return null;
+  const nombre = nombres[nombres.length - 1];
+  const f = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.log$/.exec(nombre);
+  const t = f ? Date.parse(`${f[1]}T${f[2]}:${f[3]}:${f[4]}.${f[5]}Z`) : NaN;
+  // con 1 s de margen: el nombre sale del reloj de node y `desde` puede ser la fecha que el disco le pone a la constancia,
+  // que en Linux llega a quedar apenas después de un lanzamiento posterior; ante la duda, avisa
+  if (Number.isFinite(desde) && Number.isFinite(t) && t < desde - 1000) return null;
   let lineas;
-  try { lineas = fs.readFileSync(path.join(dir, nombres[nombres.length - 1]), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); } catch { return null; }
+  try { lineas = fs.readFileSync(path.join(dir, nombre), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); } catch { return null; }
   const m = /^exit=(\d+)$/.exec(lineas[lineas.length - 1] || '');
   if (!m || m[1] === '0') return null;
-  return { salida: Number(m[1]), primera: lineas.find((l) => !/^exit=/.test(l)) || 'sin mensaje' };
+  // el motivo está en el renglón ⛔; el primero suele ser el «espero» del candado
+  const motivo = lineas.find((l) => l.startsWith('⛔')) || lineas.find((l) => !/^exit=/.test(l)) || 'sin mensaje';
+  // texto de un archivo de la cuenta: sin caracteres de control y acotado a 300 caracteres enteros (no parte un emoji)
+  // eslint-disable-next-line no-control-regex
+  return { salida: Number(m[1]), primera: Array.from(motivo.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')).slice(0, 300).join('') };
 }
 
-function atraso({ prod, arnes, now = Date.now(), logDir, uptimeS }) {
+// La última instalación, en ms: el renglón con `to_version` de update-log.jsonl o la fecha de installed-release.json (la
+// instalación con contraseña no deja renglón), la más nueva que no sea futura; NaN si no hay ninguna.
+function ultimaInstalacion(prod, now) {
+  const fechas = [];
+  const r = leerRegistro(path.join(prod, 'update-log.jsonl'));
+  for (let i = (r.renglones || []).length - 1; i >= 0; i--) {
+    if (r.renglones[i].to_version) { fechas.push(Date.parse(r.renglones[i].at)); break; }
+  }
+  try { fechas.push(fs.statSync(path.join(prod, 'installed-release.json')).mtimeMs); } catch { /* sin constancia */ }
+  const validas = fechas.filter((t) => Number.isFinite(t) && t <= now);
+  return validas.length ? Math.max(...validas) : NaN;
+}
+
+function atraso({ prod, arnes, now = Date.now(), logDir, uptimeS, env }) {
   const comando = comandoConContrasena(arnes);
   const nuevo = path.join(arnes, 'scripts', 'production', 'install-guard.sh');
   const deRoot = path.join(prod, '..', 'setup', 'install-guard.sh');
@@ -176,13 +226,16 @@ function atraso({ prod, arnes, now = Date.now(), logDir, uptimeS }) {
     }
   } catch { /* sin poder comparar, sigue: el ensayo del instalador lo vuelve a mirar */ }
   if (actualizacionViva(prod, now, uptimeS)) return { caso: 'actualizando', pideContrasena: false, texto: 'se está actualizando solo ahora mismo: no hace falta hacer nada' };
-  const u = ultimoDelRegistro(prod, arnes);
+  const u = ultimoDelRegistro(prod, arnes, { logDir, now, env });
   if (u.tipo === 'fallo') return { caso: 'fallo', pideContrasena: true, texto: u.texto };
+  // la pasajera va antes de «no arrancó»: su intento salió con error (el registro del gancho termina en exit≠0) y eso
+  // no es sudo pidiendo la contraseña
+  if (u.tipo === 'espera') return { caso: 'espera', pideContrasena: false, texto: u.texto };
   // la actualización sola ni arrancó: sudo pidió la contraseña o no tiene la regla; el instalador no llegó a anotar nada
-  const sinArrancar = ultimoArranqueFallido(logDir);
-  if (sinArrancar) return { caso: 'no-arranco', pideContrasena: true, texto: `la actualización sola no arrancó (sudo salió ${sinArrancar.salida}: ${sinArrancar.primera}): ponelo al día con tu contraseña, en tu terminal (fuera del asistente): \`${comando}\`` };
   let bajada = NaN;
   try { bajada = Date.parse(JSON.parse(fs.readFileSync(path.join(arnes, '.tycon-release.json'), 'utf8')).downloaded_at); } catch { /* sin fecha */ }
+  const sinArrancar = ultimoArranqueFallido(logDir, ultimaInstalacion(prod, now));
+  if (sinArrancar) return { caso: 'no-arranco', pideContrasena: true, texto: `la actualización sola no arrancó (sudo salió ${sinArrancar.salida}: ${sinArrancar.primera}): ponelo al día con tu contraseña, en tu terminal (fuera del asistente): \`${comando}\`` };
   if (Number.isFinite(bajada) && now - bajada < DIA_MS) return { caso: 'actualizando', pideContrasena: false, texto: 'se actualiza solo al abrir una sesión: la versión nueva llegó hace menos de 24 h' };
   return { caso: 'trabado', pideContrasena: true, texto: `la actualización sola está trabada (pasaron más de 24 h sin que se instalara): ponelo al día con tu contraseña, en tu terminal (fuera del asistente): \`${comando}\`` };
 }

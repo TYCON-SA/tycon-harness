@@ -939,7 +939,7 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
 
 const LINE = (shown) => `Esta máquina pidió el alta en la oficina del sitio (huella ${shown}): la aprueba quien mantiene, no tenés que hacer nada`;
 
-test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, el buzón, sin red, 4404 y dos a la vez', async () => {
+test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, el buzón, sin red, 4404 y dos a la vez', async (t) => {
   const { displayFingerprint, fingerprintOf } = fields();
   const site = await toySite();
   const m = withSite(toy(), site.url);
@@ -1102,13 +1102,22 @@ test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, e
   assert.ok(await until(() => readLock(broken)), 'y lanzó el proceso');
   await stopServer(broken);
 
-  // el arranque no pasa de 3 s, ni con un sitio que acepta y no contesta
+  // el arranque no pasa de 3 s, ni con un sitio que acepta y no contesta: el gancho le espera 2 s y se corta solo a los
+  // 2,8 s de vida. En una máquina lenta, arrancar y cerrar Node se suma a eso: el tope pasa a ser 2 s más el doble de lo
+  // que tarda ahí, en el momento, el mismo gancho con un sitio que contesta; nunca más de 5 s
+  const answered = withSite(toy(), site.url);
+  const bare = await hook(answered);
+  assert.strictEqual(bare.status, 0, bare.stderr);
+  assert.strictEqual(bare.stdout.trim(), LINE(displayFingerprint(siteLink().readKey(answered.sdir).fingerprint)), 'el sitio contestó');
+  await stopServer(answered);
+  const limit = Math.min(5000, Math.max(3000, 2000 + 2 * bare.ms));
   site.hangEnroll = true;
   const hanging = withSite(toy(), site.url);
   const slow = await hook(hanging);
   site.hangEnroll = false;
   assert.strictEqual(slow.status, 0);
-  assert.ok(slow.ms < 3000, `${slow.ms} ms`);
+  t.diagnostic(`sin respuesta ${slow.ms} ms, con respuesta ${bare.ms} ms, tope ${limit} ms`);
+  assert.ok(slow.ms < limit, `${slow.ms} ms; tope ${limit} ms (con un sitio que contesta: ${bare.ms} ms)`);
   assert.strictEqual(slow.stdout, '');
   await stopServer(hanging);
   await site.stop();
