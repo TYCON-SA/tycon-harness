@@ -797,6 +797,9 @@ test('T26 WorkModeChoice_AtEntry_ModoYaElegido_NoPregunta', () => {
   const { modoAlAbrir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'marker-adhoc.js'));
   const prendido = { LIVE: true, atEntry: (o) => WMC.atEntry(base({ ...o, casa, tree })) };
   sigueMejora(modoAlAbrir({ WMC: prendido, repo: dir, quienLlama: 'ses-3', destino: 'ses-3' }), 'el segundo arreglo rápido');
+  // abierto por otra: la prioridad es de la sesión que lo trabaja, no de la que lo abre
+  sigueMejora(modoAlAbrir({ WMC: prendido, repo: dir, quienLlama: 'coord-1', destino: 'ses-4' }), 'el arreglo rápido delegado');
+  assert.deepEqual(fs.readdirSync(vigentes).map((f) => JSON.parse(fs.readFileSync(path.join(vigentes, f), 'utf8')).sesion), ['ses-4']);
   // con la persona ausente no se registra el predeterminado encima, tampoco con una propuesta de la coordinadora
   OA.set({ estado: stateDir(casa), quien: 'coord', frase: 'me voy', ahora: hace(10) });
   sigueMejora(entrar(), 'la persona se fue');
@@ -967,6 +970,67 @@ test('T30 WorkModeChoice_AtEntry_RespuestaInvalidaOPendienteVencida_VuelveElCuad
   assert.equal(baja().registro.nombre, 'Funcionalidad nueva');
 });
 
+test('T32 WorkModeChoice_AtEntry_EleccionNuevaQueFalla_ConModoVigente', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
+  const tree = perfil();
+  /** Una rama que ya tiene `modo`, elegido en `en`, con la entrada de su sesión. */
+  const conModo = (modo, en) => {
+    const casa = tmp('wmc-casa-');
+    const dir = repo();
+    assert.equal(elegir({ casa, dir, tree, respuesta: modo, ahora: en }).ok, true);
+    return { casa, dir, entrar: (o = {}) => WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', ...o })) };
+  };
+  /** La elección pendiente de la coordinadora para esa carpeta, contestada con `respuesta` hace 4 minutos. */
+  const abrir = ({ casa, dir }, respuesta) => {
+    const p = propuestaContestada({ casa, tree, respuestas: [respuesta] });
+    const op = WMC.openChoice({ casa, tarea: p.tareas[0].id, coordinadora: 'coord-1', name: 'S', cwd: dir, ahora: hace(3), live: true });
+    assert.equal(op.ok, true, op.motivo);
+    return op.pendiente;
+  };
+  // la persona contestó algo que no es un modo: no sigue el de antes sin decirlo, vuelve el cuadro
+  const a = conModo('Mejora', hace(20));
+  clickear(a.casa, 'ses-1', WMC.askFor(base({ casa: a.casa, tree, sesion: 'ses-1', cambio: 'wt/a' })).pregunta, 'Rapidito', { ahora: hace(5) });
+  const ra = a.entrar();
+  assert.match(ra.motivo, /«Rapidito» no es un modo/);
+  assert.ok(ra.cuadro.questions);
+  // si se fue, sigue el que tenía, y se dice qué se descartó
+  OA.set({ estado: stateDir(a.casa), quien: 'coord', frase: 'me voy', ahora: hace(2) });
+  const sola = a.entrar();
+  assert.equal(sola.registro.nombre, 'Mejora');
+  assert.match(sola.aviso, /«Rapidito» no es un modo/);
+  // lo mismo con la elección de la coordinadora que ya no vale
+  const b = conModo('Mejora', hace(20));
+  fs.writeFileSync(abrir(b, 'Cambio chico'), '{');
+  const rb = b.entrar();
+  assert.match(rb.motivo, /esa tarea no tiene modo elegido/);
+  assert.ok(rb.cuadro.questions);
+  // y sin modo previo ni persona: el predeterminado, con el motivo
+  const casa = tmp('wmc-casa-');
+  const c = { casa, dir: repo() };
+  fs.writeFileSync(abrir(c, 'Cambio chico'), '{');
+  OA.set({ estado: stateDir(casa), quien: 'coord', frase: 'me voy', ahora: hace(2) });
+  const rc = WMC.atEntry(base({ casa, repo: c.dir, tree, sesion: 'ses-1' }));
+  assert.equal(rc.registro.como, 'sin-persona');
+  assert.match(rc.aviso, /esa tarea no tiene modo elegido/);
+  // la persona eligió después otro modo a mano: el click de antes en el cuadro de la coordinadora no lo pisa
+  const d = conModo('Funcionalidad nueva', hace(2));
+  const pendiente = abrir(d, 'Cambio chico');
+  const rd = d.entrar();
+  assert.equal(rd.registro.nombre, 'Funcionalidad nueva');
+  assert.equal(rd.aviso, undefined);
+  assert.equal(fs.existsSync(pendiente), false, 'la elección vieja se borra');
+  // hay uno más nuevo que esta máquina no puede comprobar: no sigue el viejo sin preguntar
+  const e = conModo('Mejora', hace(20));
+  const otra = tmp('wmc-casa-');
+  const cop = repo();
+  const { archivo } = elegir({ casa: otra, dir: cop, tree, respuesta: 'Funcionalidad nueva', ahora: hace(10) });
+  fs.copyFileSync(archivo, path.join(e.dir, '.tycon', 'work-mode-choices', path.basename(archivo)));
+  const re = e.entrar();
+  assert.match(re.motivo, /otra máquina/);
+  clickear(e.casa, 'ses-1', re.cuadro.pregunta, 'Funcionalidad nueva', { ahora: hace(1) });
+  for (const vez of ['primera', 'segunda']) assert.equal(e.entrar().registro.nombre, 'Funcionalidad nueva', vez);
+});
+
 test('T28 WorkModeChoice_PrimerCodigo_LoQueEscribeElArranque', () => {
   const { GITIGNORE_ADVISORS } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'pipeline-reports.js'));
   const delArnes = [...GITIGNORE_ADVISORS, '.dashboard/'];
@@ -990,6 +1054,16 @@ test('T28 WorkModeChoice_PrimerCodigo_LoQueEscribeElArranque', () => {
     assert.equal(WMC.primerCodigo(dir), null, 'preparado');
     git(dir, 'commit', '-q', '-m', 'arranque');
     assert.equal(WMC.primerCodigo(dir), null, 'commiteado');
+  }
+  // un bloque de antes, sin el registro de aprobaciones ni el plan: el arranque le suma esos renglones con sus comentarios
+  const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'pipeline-reports.js'));
+  for (const sacar of [/approvals\.jsonl/, /plan.aprobado/]) {
+    const deAntes = `${GITIGNORE_ADVISORS.filter((l) => !sacar.test(l)).join('\n')}\n`;
+    const dir = conBase(deAntes);
+    const { append } = PR.computeGitignoreNeeds(PR.gitIgnoraProbe(dir), { gitignore: deAntes });
+    assert.ok(append.some((l) => sacar.test(l)) && append.some((l) => l.startsWith('#') && !GITIGNORE_ADVISORS.includes(l)), JSON.stringify(append));
+    poner(dir, `${deAntes}${append.join('\n')}\n`);
+    assert.equal(WMC.primerCodigo(dir), null, String(sacar));
   }
   // cualquier otro cambio sigue contando: un renglón propio, uno borrado, uno cambiado, un comentario
   for (const despues of [`*.log\n${nuestros}src/nuevo.js\n`, `src/nuevo.js\n*.log\n${nuestros}`, nuestros, `*.txt\n${nuestros}`, `*.log\n# nota\n${nuestros}`, `*.log.dashboard/\n`]) {

@@ -391,6 +391,12 @@ test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
   const no = elegirOtro('Cambio chico');
   assert.equal(no.ok, false);
   assert.match(no.motivo, /el cambio ya tiene código \(\.gitignore\)/);
+  // la persona contestó algo que no es un modo y se fue: arranca con el que tenía, y la línea dice qué se descartó
+  clickear(E.casa, 's-t34', p.cuadro.questions[0].question, 'Rapidito', Date.now());
+  require(path.join(RAIZ, 'scripts', 'lib', 'owner-away.js')).set({ estado: require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(E.casa), quien: 'coord', frase: 'me voy', ahora: Date.now() });
+  const sola = start('s-t34');
+  assert.equal(sola.status, 0, sola.stderr + sola.stdout);
+  assert.match(sola.stdout, /MODO: registrado «Mejora» [^"]*«Rapidito» no es un modo/);
 });
 
 test('T35 PipelineStart_ModosApagados_SalidaDeHoy', () => {

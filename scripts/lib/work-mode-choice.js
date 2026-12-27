@@ -66,6 +66,7 @@ const NO_ES_CODIGO = [/^\.tycon\/work-mode-choices\//, /^specs\//, /^\.advisors\
 const APAGADO = 'los modos de trabajo todavía están apagados: no se pide ni se registra el modo';
 const SIN_ELEGIR = 'el modo no quedó elegido: el cuadro no tiene una respuesta de la persona (no se toma el predeterminado por eso)';
 const NO_TAREA = 'esa tarea no tiene modo elegido: falta el click del dev en el cuadro de la coordinadora, o venció';
+const DE_OTRA_MAQUINA = 'la rama tiene un modo elegido después en otra máquina, y ésta no lo puede comprobar';
 const BAJAR = 'bajar de modo sólo vale antes de programar: el cambio ya tiene código';
 const POCOS = (n) => `hay menos de dos modos activos (${n}): no hay nada que elegir, así que no se arma el cuadro ni se registra el modo`;
 
@@ -334,7 +335,8 @@ function leerJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } ca
  * Escribe el registro de la elección de `cambio` en el repo. En orden: la elección pendiente que dejó la coordinadora
  * para esta carpeta; el click de la persona (o la constancia de Codex) en el cuadro de `askFor`; con `sigueVigente` (las
  * entradas), el modo que la rama ya tiene, sin escribir otro registro; sin persona presente, el predeterminado.
- * `{ ok, archivo, registro }` o `{ ok: false, motivo, sinClick? }`: con `sinClick`, falta una respuesta que valga.
+ * `{ ok, archivo, registro, aviso? }` (`aviso`: la elección que se descartó sin la persona) o `{ ok: false, motivo,
+ * sinClick? }`: con `sinClick`, falta una respuesta que valga.
  */
 function record(o = {}) {
   if (!on(o)) return { ok: false, motivo: APAGADO };
@@ -355,10 +357,14 @@ function record(o = {}) {
   // `sinPendiente` (choose, record-process): la elección pendiente de la coordinadora para esta carpeta no se lee ni se toca
   const pend = o.sinPendiente === true ? null : pendientePath(casa, repo);
   let pendiente = pend && fs.existsSync(pend) ? leerJson(pend) : null;
-  const escrito = read({ repo, base: o.base, casa, tanda }).aceptados.filter((x) => x.cambio === cambio && x.tanda === tanda)
-    .sort((a, b) => Date.parse(b.en) - Date.parse(a.en))[0];
+  const deLaRama = read({ repo, base: o.base, casa, tanda });
+  const deEste = (x) => Boolean(x) && x.cambio === cambio && x.tanda === tanda;
+  const escrito = deLaRama.aceptados.filter(deEste).sort((a, b) => Date.parse(b.en) - Date.parse(a.en))[0];
   // se lee completo, porque lo pudo escribir otra versión; el nombre de su archivo sale de lo escrito
   const vig = escrito && withFullCopy(escrito);
+  // un click anterior al modo vigente no es una elección nueva, salvo que ése sea el predeterminado que se puso sin la persona
+  const anterior = (x) => Boolean(vig) && vig.como !== 'sin-persona' && Date.parse(x.ts) < Date.parse(vig.en);
+  const ajeno = vig && o.sigueVigente === true && deLaRama.rechazados.map((x) => leerJson(x.archivo)).some((x) => deEste(x) && Date.parse(x.en) > Date.parse(vig.en));
   const causa = o.presencia && typeof o.presencia === 'object' && 'causa' in o.presencia ? o.presencia.causa : sinPersonaDe({ casa, sesion, ahora });
   // un modo sin historia no sirve para arrancar una historia: con la persona presente se vuelve a preguntar
   const sigue = o.sigueVigente === true && vig && (causa || o.historia == null || vig.copia.story !== 'none');
@@ -366,9 +372,11 @@ function record(o = {}) {
   // arrancar no pierde la elección. La pendiente la escribe sólo openChoice (la carpeta del estado no se toca a mano)
   const alAbrir = pendiente && Number.isFinite(Date.parse(pendiente.ts)) ? Date.parse(pendiente.ts) : ahora;
   const p = pend && fs.existsSync(pend) && !(pendiente && pendiente.sinPersona === true) ? propuestaElegida(casa, pendiente, alAbrir) : null;
-  const pedido = p && p.ok ? delNombre(activos, p.click.respuesta) : null;
-  let motivo = SIN_ELEGIR;
-  if (p && !pedido) motivo = p.ok ? `«${una(p.click.respuesta, 60)}» no es un modo activo: valen ${nombres(activos)}` : p.motivo;
+  const viejo = Boolean(p && p.ok) && anterior(p.click);
+  const pedido = p && p.ok && !viejo ? delNombre(activos, p.click.respuesta) : null;
+  // por qué no vale la elección más nueva: con la persona presente se vuelve a preguntar, aunque la rama ya tenga modo
+  let motivo = ajeno ? DE_OTRA_MAQUINA : SIN_ELEGIR;
+  if (p && !pedido && !viejo) motivo = p.ok ? `«${una(p.click.respuesta, 60)}» no es un modo activo: valen ${nombres(activos)}` : p.motivo;
   // la propuesta sin persona vale mientras la persona siga ausente: si volvió antes de que arranque la sesión, se
   // descarta y la elección va por su cuadro. Tampoco vale si la rama ya tiene modo. La elección vencida o sin un modo
   // activo se descarta igual
@@ -376,19 +384,19 @@ function record(o = {}) {
     soltar(pend);
     pendiente = null;
   }
-  // el click vale también si la persona se fue después de contestar: `presente` arma el mismo cuadro para buscarlo. Uno
-  // anterior al modo vigente (el cuadro contestado dos veces) no es una elección nueva, salvo que ése sea el
-  // predeterminado que se puso sin la persona
+  // el click vale también si la persona se fue después de contestar: `presente` arma el mismo cuadro para buscarlo
   const c = sesion ? askFor({ ...o, casa, live: true, cambio, tanda, presente: true }) : {};
   const click = sesion ? clickDe(casa, sesion, c.pregunta, ahora) : null;
   const term = click || !sesion ? null : terminalDe(casa, sesion, c.sello, ahora);
-  const contestado = [click || term].find((x) => x && !(vig && vig.como !== 'sin-persona' && Date.parse(x.ts) < Date.parse(vig.en)));
+  const contestado = [click || term].find((x) => x && !anterior(x));
   // una respuesta que no es un modo de los ofrecidos vale como ninguna: se dice y se vuelve a preguntar
   const valen = ofrecidos(activos, o);
   const texto = contestado && (click ? click.respuesta : term.texto);
   const elegido = contestado && delNombre(valen, texto);
   if (contestado && !elegido) motivo = `«${una(texto, 60)}» no es un modo de los que ofreció el cuadro: valen ${nombres(valen)}`;
   const r = elegido ? contestado : null;
+  // sin la persona no hay a quién preguntarle: la respuesta dice qué se descartó
+  const dicho = causa && motivo !== SIN_ELEGIR ? { aviso: motivo } : {};
   if (pendiente && pendiente.sinPersona === true) {
     // la propuesta de la coordinadora con la persona ausente (openProposal): el predeterminado, con su propuesta como nota
     const propuesto = activos.find((m) => m.id === pendiente.mode);
@@ -400,8 +408,8 @@ function record(o = {}) {
     reg = { ...vacio, modo: pedido.id, nombre: pedido.name, como: 'propuesta', eligio: devDe(repo), propuso: 'coordinadora',
       nota: pedido.id === p.propuesta.mode ? null : `la coordinadora había propuesto «${propuesto ? propuesto.name : p.propuesta.mode}»`, copia: pedido };
     gastar = { click: p.click, via: 'click', pendiente: pend };
-  } else if (sigue && !r) {
-    return conFicha({ casa, repo, sesion: o.sesionDeTrabajo || sesion }, vig, path.join(repo, CARPETA, require(path.join(LIB, 'signed-record-folder.js')).nombreDe(JSON.stringify(escrito))));
+  } else if (sigue && !r && (causa || motivo === SIN_ELEGIR)) {
+    return { ...conFicha({ casa, repo, sesion: o.sesionDeTrabajo || sesion }, vig, path.join(repo, CARPETA, require(path.join(LIB, 'signed-record-folder.js')).nombreDe(JSON.stringify(escrito)))), ...dicho };
   } else if (causa && !r) {
     if (!CAUSAS.includes(causa)) return { ok: false, motivo: `«${causa}» no es una causa de sin persona (${CAUSAS.join(', ')})` };
     const nota = o.proposal ? `la coordinadora habría propuesto «${una(o.proposal, 60)}»${o.why ? `: ${una(o.why, 200)}` : ''}` : null;
@@ -438,7 +446,7 @@ function record(o = {}) {
     return { ok: false, motivo: `no pude escribir el registro del modo (${e.code || e.message})` };
   }
   if (gastar && gastar.pendiente) soltar(gastar.pendiente);
-  return conFicha({ casa, repo, sesion: o.sesionDeTrabajo }, final, archivo);
+  return { ...conFicha({ casa, repo, sesion: o.sesionDeTrabajo }, final, archivo), ...dicho };
 }
 
 /**
