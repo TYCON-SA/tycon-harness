@@ -664,7 +664,7 @@ function tuberiaACuenta(cmd) {
  * <<'EOF'`, `eval "$(cat <<'EOF' …)"`, `python3 - <<'EOF'`: con opciones largas, comillas o una barra que el lector común
  * no reconoce), o si no se pudo leer, el texto entero, como siempre.
  */
-const UN_SHELL_DELANTE = /^\s*(?:(?:sudo|env|nohup|exec|command|builtin|time|nice|stdbuf|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+(?:-\S+\s+)*)*(?:\S*\/)?(?:(?:ba|z|da|k|c|tc|fi|mk|y)?sh|pwsh|powershell|eval|source|\.|node|nodejs|deno|bun|python[\d.]*|perl|ruby|php|osascript|xargs|parallel)(?:\s|$)/;
+const UN_SHELL_DELANTE = /^\s*(?:(?:sudo|env|nohup|exec|command|builtin|time|nice|stdbuf|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+(?:-\S+\s+)*)*(?:\S*\/)?(?:[\w.+-]*sh|busybox|powershell|eval|source|\.|node|nodejs|deno|bun|python[\d.]*|perl|ruby|php|osascript|xargs|parallel)(?:\s|$)/;
 function textosQueSeMiran(cmd) {
   if (!cmd.includes('<<')) return [cmd];
   try {
@@ -683,10 +683,11 @@ function textosQueSeMiran(cmd) {
 
 /**
  * Si un heredoc cuyo texto nombra un `gh` y un merge corre en un shell que el lector de `gh` no sigue: uno escrito en su
- * renglón, antes o después del heredoc, también adentro de un `>(…)` (`cat <<'EOF' | tee >(bash)`). Con lo que no se
- * pudo leer, como hasta ahora (T-2344).
+ * renglón, antes o después del heredoc, también adentro de un `>(…)` (`cat <<'EOF' | tee >(bash)`). Un shell es todo
+ * nombre que termina en `sh` (`ash`, `rbash`, `posh`, también `ssh`, que corre el cuerpo en otra máquina) y busybox: uno
+ * de más sólo hace mirar el texto entero. Si no se pudo leer y nombra un `gh`, frena (T-2344).
  */
-const UN_SHELL = /^\s*(?:(?:sudo|env|nohup|exec|command|builtin|time|nice|stdbuf|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+(?:-\S+\s+)*)*(?:\S*\/)?(?:(?:ba|z|da|k|c|tc|fi|mk|y)?sh|eval|source|\.)(?:\s|$)/;
+const UN_SHELL = /^\s*(?:(?:sudo|env|nohup|exec|command|builtin|time|nice|stdbuf|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+(?:-\S+\s+)*)*(?:\S*\/)?(?:[\w.+-]*sh|busybox|eval|source|\.)(?:\s|$)/;
 function mergeEnUnCuerpoQueCorre(cmd) {
   if (!cmd.includes('<<')) return false;
   try {
@@ -696,7 +697,7 @@ function mergeEnUnCuerpoQueCorre(cmd) {
         .replace(/["'\\]/g, '').replace(/[<>]\(([^()]*)\)/g, ' ; $1 ; ');
       return renglon.split(/\$\(|[<>]\(|[|;&(`{]/).some((tramo) => UN_SHELL.test(tramo));
     })));
-  } catch (_) { return false; }
+  } catch (_) { return /\bgh\b/.test(cmd); }
 }
 
 /** `salidaAOtroPrograma` sobre el texto tal cual lo recibe. */

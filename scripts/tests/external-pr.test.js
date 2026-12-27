@@ -1086,6 +1086,8 @@ test('T40 TextoDeUnPedido_EnUnHeredocConComillas_NoEsUnComando — y el merge de
     `tee >(bash) <<'EOF'\ngh pr merge 5 -R acme/arnes --merge\nEOF`,
     `cat <<'EOF' | tee >(bash)\ngh pr merge 5 -R acme/arnes --merge\nEOF`,
     `cat <<'EOF' | tee >("bash" -s)\ngh pr merge 5 -R acme/arnes --merge\nEOF`,
+    // otras consolas, que el lector común no nombra
+    ...['ash', 'rbash', 'posh', 'busybox sh'].map((sh) => `gh pr create -R acme/arnes --title t --body "$(${sh} <<'EOF'\ngh pr merge 5 -R acme/arnes --squash\nEOF\n)"`),
     `bash <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
   ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
 });

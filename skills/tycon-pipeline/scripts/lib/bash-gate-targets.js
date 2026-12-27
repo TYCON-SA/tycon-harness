@@ -27,10 +27,8 @@ const { rutasDePowerShell } = TEXTOS;
 // y `\` en el nombre, en la carpeta de trabajo, y ése no puede ser ningún archivo de la copia.
 const A_OTRA_MAQUINA = /\b(?:az\s+vm\s+run-command|ssh|Invoke-Command|Enter-PSSession|New-PSSession)\b/i;
 const ARMA_UNIDAD = /PSDrive|\b(?:ndr|mount|subst|iex|Invoke-Expression|EncodedCommand|enc)\b/i;
-function deEstaMaquina(rutas, texto) {
-  if (process.platform === 'win32' || !A_OTRA_MAQUINA.test(texto) || ARMA_UNIDAD.test(texto)) return rutas;
-  return [...rutas].filter((r) => !/^['"]?[A-Za-z]:\\[^/]*$/.test(String(r)));
-}
+const deEstaMaquina = (rutas, texto) => (process.platform === 'win32' || !A_OTRA_MAQUINA.test(texto) || ARMA_UNIDAD.test(texto)
+  ? rutas : [...rutas].filter((r) => !/^['"]?[A-Za-z]:\\[^/]*$/.test(String(r))));
 const { HEREDOC_CON_CUERPO, TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, conLecturas, desdeElProgramaEnLecturas, lecturasConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, rutaDesde, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**

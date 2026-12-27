@@ -142,6 +142,9 @@ test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
   for (const cmd of [...formas(CONTROL),
     // un trozo absoluto reemplaza lo de antes, como en pathlib
     heredoc('python3', `from pathlib import Path\np = Path('docs') / '${path.join(clon, CONTROL)}'\np.write_text('x')`),
+    // el modo en una variable, sobre una ruta de pathlib
+    heredoc('python3', `from pathlib import Path\nm='w'\np=Path('${CONTROL}')\nwith p.open(m) as f:\n    f.write('x')`),
+    heredoc('python3', `from pathlib import Path\nm='w'\nwith Path('${CONTROL}').open(m) as f:\n    f.write('x')`),
     // el modo con nombre después de otro argumento que llama una función
     heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nenc = lambda: 'utf-8'\nwith p.open(encoding=enc(), mode='w') as f:\n    f.write('x')`),
     // las otras formas de ruby con una variable (éstas frenan con cualquier archivo: el freno no lee su destino)
