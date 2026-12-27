@@ -276,9 +276,66 @@ cortar_corrida() {
   trap - EXIT
   exit "$1"
 }
+# El número de este portón para quien lo vigila desde Node con process.kill: el corredor de suites.json
+# (`TYCON_GATE_PROCESS`) y el tope de pruebas de un producto. En el bash de Git `$$` es el número de MSYS, que Windows no
+# conoce: lo daría por muerto. Ahí va el de Windows, que MSYS deja en /proc/<pid>/winpid.
+tg_numero_del_porton() {
+  local n=$$ w=""
+  if [[ -r "/proc/$$/winpid" ]]; then
+    read -r w < "/proc/$$/winpid" || true
+    [[ "$w" =~ ^[0-9]+$ ]] && n=$w
+  fi
+  echo "$n"
+}
+# --- El tope de pruebas de un dev de producto (historia 9.29) ---------------------------------------------------------
+# Sin coordinadora viva y con `coordination.max_heavy_runs` escrita, las pruebas de un producto toman un lugar del turno
+# de la máquina antes de correr (heavy-turn.js take --wait) y lo sueltan al terminar. Con el tope lleno esperan, dicen
+# quién corre y arrancan solas; a los 30 minutos corren igual. Sin la clave no cambia nada. Las suites del arnés
+# (suites.json) no pasan por acá: su corredor pide el turno como siempre.
+HEAVY_TURN_JS="$SCRIPT_DIR/../../../scripts/tools/heavy-turn.js"
+TG_TOPE_TOMADO=""
+TG_TOPE_ESPERA=""
+# Suelta el lugar tomado: después de correr y, antes de lanzar los repos hermanos, en la trampa de salida (cada hermano
+# lanza su propio portón: con tope 1, se esperaría a sí mismo).
+tg_tope_soltar() {
+  [[ -n "$TG_TOPE_TOMADO" ]] || return 0
+  node "$HEAVY_TURN_JS" release --process "$TG_TOPE_TOMADO" >/dev/null 2>&1 || true
+  TG_TOPE_TOMADO=""
+}
+# Una señal mientras espera: no corrió nada, así que no toca el check `tests` ni lanza los hermanos. La espera queda
+# anotada: repetida enseguida, sigue la cuenta.
+tg_tope_cortado() {
+  [[ -n "$TG_TOPE_ESPERA" ]] && kill -TERM "$TG_TOPE_ESPERA" 2>/dev/null
+  echo "🟡 [test-gate] la espera del tope de pruebas se cortó: no corrí las pruebas ni los repos hermanos. Repetí el portón: sigue la cuenta de la espera." >&2
+  trap - EXIT
+  exit "$1"
+}
+tg_tope_tomar() {
+  local n rc=0
+  n="$(tg_numero_del_porton)"
+  # de fondo y con `wait`: así una señal corta la espera enseguida, sin esperar al proceso que mira
+  trap 'tg_tope_cortado 143' TERM
+  trap 'tg_tope_cortado 130' INT
+  trap 'tg_tope_cortado 129' HUP
+  node "$HEAVY_TURN_JS" take --wait --process "$n" --what "pruebas de $(basename "$REPO_RUN")${SCOPE:+ ($SCOPE)}" --repo "$REPO_RUN" --scope "${SCOPE:-}" &
+  TG_TOPE_ESPERA=$!
+  wait "$TG_TOPE_ESPERA" || rc=$?
+  TG_TOPE_ESPERA=""
+  trap - TERM INT HUP
+  case "$rc" in
+    0) TG_TOPE_TOMADO="$n" ;;
+    10) ;;
+    11)
+      TG_NO_COMPANIONS="otra ejecución de este portón siguió la espera del tope de pruebas"
+      echo "🟡 [test-gate] no corrí nada: otra ejecución de este mismo portón siguió la espera del tope de pruebas." >&2
+      exit 75 ;;
+    *) echo "[test-gate] ⚠️  no pude mirar el tope de pruebas (salida $rc): corro sin tope" >&2 ;;
+  esac
+}
 correr_hermanos_al_salir() {
   local rc=$?
   trap - EXIT
+  tg_tope_soltar
   borrar_arbol_privado
   if [[ "${TYCON_TEST_GATE_COMPANION:-}" == "1" || "${TYCON_TEST_GATE_PART:-}" == "1" || -z "$STORY_ARG" || ! -f "$STORY_ARG" ]]; then exit "$rc"; fi
   # El árbol del privado adelgazado no se pudo armar (o su lista está rota): el portón ya sale 4 sin medir nada, y
@@ -894,6 +951,8 @@ export TYCON_TEST_GATE=1
 # máquina está en el árbol). La llave apunta a un archivo que no existe; una prueba que mide la subida pone sus propias
 # variables y su destino de prueba.
 export TYCON_MAILBOX=0 TYCON_NO_UPLOAD_RUNS=1 TYCON_MAILBOX_JSON="${TMPDIR:-/tmp}/sin-llave-del-buzon-$$/corridas-buzon.json" TYCON_SUITE_RUNNER=test-gate
+# el tope de pruebas de un dev de producto: las suites del arnés piden su turno en su corredor
+if [[ "$RUNNER" != "suites-json" ]]; then tg_tope_tomar; fi
 
 # `--touched`: el filtro de lo tocado para vitest, jest y dotnet (lib/touched-filter.js). Sin poder filtrar bien (no se
 # sabe qué se tocó, se tocó la configuración o un proyecto), corre entero y lo dice. Las demás herramientas, entero.
@@ -1483,12 +1542,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
   # El número de este portón para el corredor (`TYCON_GATE_PROCESS`), que lo vigila desde Node con process.kill. En el
   # bash de Git `$$` es el número de MSYS, que Windows no conoce: el corredor daría el portón por muerto a los 2 s y
   # cortaría las suites (salida 143). Ahí va el de Windows, que MSYS deja en /proc/<pid>/winpid.
-  TG_GATE_PID=$$
-  if [[ -r "/proc/$$/winpid" ]]; then
-    _tg_winpid=""
-    read -r _tg_winpid < "/proc/$$/winpid" || true
-    [[ "$_tg_winpid" =~ ^[0-9]+$ ]] && TG_GATE_PID=$_tg_winpid
-  fi
+  TG_GATE_PID="$(tg_numero_del_porton)"
   [[ "$TG_CLOSE_MODE" == "same" ]] || echo "[test-gate] suites.json — corriendo scripts/tests/suites.json en paralelo, con cobertura (1 sola corrida, resumen → $RESULTS_DIR/suites.json)"
   if [[ "$TG_CLOSE_MODE" == "same" ]]; then
     ( cd "$_TG_CLOSE_CWD" && node "$MARKER_JS" run-check tests -- \
@@ -1634,6 +1688,9 @@ if [[ "$RUNNER" != "suites-json" && "$SUITE_EXIT" == "1" ]]; then
     SUITE_EXIT=0
   fi
 fi
+# Las pruebas ya corrieron, también las que se repiten sobre la base: el lugar del tope de pruebas queda para otra sesión.
+# Una salida de antes (75, 78) o una medición de la base cortada lo suelta por la salida común, antes de los hermanos.
+tg_tope_soltar
 # Lo que corrió en esta corrida (la de arriba, una parte o un hermano) sale de la espera a main, suite por suite. Roja, con
 # una suite que esperaba: si main ya pasó y esta rama no lo trae, se dice antes de pedir que se arregle.
 if [[ "$RUNNER" == "suites-json" ]]; then

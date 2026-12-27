@@ -141,6 +141,90 @@ test('T15 BatchScope_Concurrencia_FormasYComentarios @story-9.26 @ac-13', () => 
   assert.deepEqual([v.value, v.rule], [true, 'concurrencia'], v.reason);
 });
 
+// Las formas que el lector de la superficie compartida perdía o leía como ruta (@story-9.20): «K» es la clave.
+const FORMAS_920 = {
+  'guiones al margen': 'K:\n- src/a/**\n- src/b\notra: 1\n- src/no\n',
+  'una nota en la clave': 'K:   # la carpeta de los plugins\n  - src/a/**\n  - src/b\n',
+  'un ancla y la lista abajo': 'K: &sup\n  - src/a/**\n  - src/b\n',
+  'una marca y guiones al margen': 'K: !!seq\n- src/a/**\n- src/b\n',
+  'un ancla y la lista en el renglón': 'K: &sup [src/a/**, src/b]\n',
+  'corchetes en varios renglones': 'K: [\n  src/a/**,\n  src/b\n]\notra: 1\n',
+  'el corchete en el renglón de abajo': 'K:\n  [src/a/**, src/b]  # las dos\n',
+};
+// Las formas que hoy los dos lectores leen bien.
+const FORMAS_DE_HOY = {
+  'en bloque, con comentario y comillas': 'K:\n  - src/a/**   # la cola\n  - "src/b"\n',
+  'en línea, con comentario': 'K: [src/a/**, src/b]  # las dos\n',
+  'en bloque con comentarios y blancos': 'K:\n  - src/a/**\n# la cola\n\n  - src/b\notra: 1\n  - src/no\n',
+};
+const conClave = (yaml, clave) => yaml.replace(/^K:/gm, `${clave}:`);
+const superficie = (dir) => require(path.join(LIB, 'pipeline-risk.js')).deepReviewAlwaysPaths(dir);
+const concurrencia = (dir) => scope().rutasDeConcurrencia(dir);
+
+// 🔴 Falla con: una forma que YAML acepta y que el lector de la superficie compartida pierde o lee como ruta (la nota,
+// el ancla o la marca del renglón de la clave), o `convert` que no saca la regla con esas rutas.
+test('T1 DeepReviewPaths_GuionesAlMargenYAncla_Convert @story-9.20 @ac-1', () => {
+  for (const [forma, yaml] of Object.entries(FORMAS_920)) {
+    const dir = clon('uno', { 'advisors.yaml': conClave(yaml, 'deep_review_always_paths') });
+    assert.deepEqual(superficie(dir), ['src/a/**', 'src/b'], forma);
+    const c = WR().convert({ tree: perfil(goodTeam()), repos: [dir] });
+    assert.deepEqual(c.salida.work_rules['superficie-uno'].params, [{ repo: 'uno', glob: 'src/a/**' }, { repo: 'uno', glob: 'src/b' }], forma);
+  }
+});
+
+// 🔴 Falla con: los dos lectores de .tycon/advisors.yaml que vuelven a separarse: una forma que uno lee y el otro no.
+// Con rutas sin barra final ni prefijo de repo: ahí cada uno conserva su limpieza y dan distinto a propósito.
+test('T1 Lectores_MismasRutasEnCadaForma @story-9.20 @ac-1', () => {
+  for (const [forma, yaml] of Object.entries({ ...FORMAS_920, ...FORMAS_DE_HOY })) {
+    const s = superficie(clon('s', { 'advisors.yaml': conClave(yaml, 'deep_review_always_paths') }));
+    const c = concurrencia(clon('c', { 'advisors.yaml': conClave(yaml, 'concurrency_paths') }));
+    assert.deepEqual(s, c, forma);
+    assert.deepEqual(s, ['src/a/**', 'src/b'], forma);
+  }
+});
+
+// 🔴 Falla con: un lector que deja de leer igual lo que hoy lee bien, o la superficie que pierde la ruta suelta de una
+// clave repetida (`listInFrontmatter` guarda sólo la primera).
+test('T13 Lectores_FormasDeHoy_SinCambio @story-9.20 @ac-13', () => {
+  const leer = (yaml) => ({
+    s: superficie(clon('s', { 'advisors.yaml': conClave(yaml, 'deep_review_always_paths') })),
+    c: concurrencia(clon('c', { 'advisors.yaml': conClave(yaml, 'concurrency_paths') })),
+  });
+  for (const [forma, yaml] of Object.entries(FORMAS_DE_HOY)) assert.deepEqual(leer(yaml), { s: ['src/a/**', 'src/b'], c: ['src/a/**', 'src/b'] }, forma);
+  // cada uno con su limpieza: la superficie devuelve lo escrito, la concurrencia sin la barra final
+  assert.deepEqual(leer('K: src/b/\n'), { s: ['src/b/'], c: ['src/b'] });
+  assert.deepEqual(leer('K: "src/b"  # la cola\n'), { s: ['src/b'], c: ['src/b'] });
+  // la clave repetida, una ruta suelta en cada una: la superficie suma las dos, como hoy; la concurrencia ahora también
+  assert.deepEqual(leer('K: src/a\notra: 1\nK: src/b\n'), { s: ['src/a', 'src/b'], c: ['src/a', 'src/b'] });
+  // un `|` o un `>` mandan la lista abajo, como hoy en la concurrencia
+  assert.deepEqual(leer('K: |\n  - src/a\n').c, ['src/a']);
+  assert.deepEqual(leer('K: >-\n  - src/a\n').c, ['src/a']);
+  // `~` y `null` son la lista vacía; `[]` y la clave sin ítems, también
+  for (const vacia of ['K: ~\n', 'K: null\n', 'K: []\n', 'K:\notra: 1\n']) assert.deepEqual(leer(vacia), { s: [], c: [] }, vacia);
+  // la referencia a otra lista queda como hoy: se toma como ruta
+  assert.deepEqual(leer('K: *sup\n'), { s: ['*sup'], c: ['*sup'] });
+  // el fin del documento corta la lista: lo de abajo no es una ruta
+  assert.deepEqual(leer('K:\n  - src/a\n---\n- src/b\notra: 1\n'), { s: ['src/a'], c: ['src/a'] });
+  assert.deepEqual(leer('K:\n  - src/a\n...\n'), { s: ['src/a'], c: ['src/a'] });
+});
+
+// 🔴 Falla con: una lista en corchetes mal cerrada que se come la clave siguiente (también una con un punto o entre
+// comillas), o una forma de borde del renglón de la clave que se lee vacía.
+test('T1 Lectores_BordesDeLaClave @story-9.20 @ac-1', () => {
+  const ambos = (yaml) => [superficie(clon('s', { 'advisors.yaml': conClave(yaml, 'deep_review_always_paths') })),
+    concurrencia(clon('c', { 'advisors.yaml': conClave(yaml, 'concurrency_paths') }))];
+  for (const otra of ['foo.bar:\n  - z\n', '"q": [z]\n']) {
+    for (const rutas of ambos(`K: [src/a, src/b\n${otra}`)) {
+      assert.ok(rutas.includes('src/a'), JSON.stringify(rutas));
+      assert.ok(!rutas.some((r) => /z|q|foo/.test(r)), `la clave siguiente no es una ruta: ${JSON.stringify(rutas)}`);
+    }
+  }
+  // comentarios y blancos entre la clave y el corchete de abajo; un ancla con un `|`
+  for (const yaml of ['K:  # las dos\n\n  # la cola\n  [src/a/**, src/b]\n', 'K: &sup |\n  - src/a/**\n  - src/b\n']) {
+    for (const rutas of ambos(yaml)) assert.deepEqual(rutas, ['src/a/**', 'src/b'], yaml);
+  }
+});
+
 // 🔴 Falla con: un rechazo de una regla mal escrita que deja de dar su problema, o convert sin --tree que no sale 2.
 test('T16 WorkRules_Rechazos_CadaUnoSuProblema @story-9.26 @ac-14', () => {
   const topics = { ids: new Set(T().TOPICS.map((x) => x.id)), error: null };

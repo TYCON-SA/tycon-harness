@@ -553,7 +553,10 @@ test('T2 Foto_SaneadaYRecortada: un token no viaja; 200 caracteres por texto; de
   }
 });
 
-test('T3 Foto_TopeDe64KB: una foto de más de 64 KB no sale y queda anotado; la de 21,4 KB sale', async () => {
+// Una foto que no entra ni con lo esencial: ninguna de verdad llega acá, y sirve para probar qué hace la conexión con ella.
+const NO_ENTRA = (n = 0) => ({ ...FOTO('no entra'), meta: { actualizado: '10:00', puestos: Array.from({ length: 20000 + n }, () => [1, 2]) } });
+
+test('T3 Foto_TopeDe64KB: la de 21,4 KB sale entera, una de más de 64 KB sale recortada, y la que ni así entra no sale y queda anotado', async () => {
   const { MAX_MESSAGE_BYTES } = fields();
   assert.strictEqual(MAX_MESSAGE_BYTES, 64 * 1024);
   const sized = (bytes) => {
@@ -569,12 +572,16 @@ test('T3 Foto_TopeDe64KB: una foto de más de 64 KB no sale y queda anotado; la 
   assert.ok(await until(() => site.fotos.length === 1), 'la de 21,4 KB sale');
   assert.ok(site.fotos[0].bytes >= 21400 && site.fotos[0].bytes < 64 * 1024, String(site.fotos[0].bytes));
   link.update(sized(70000));
+  assert.ok(await until(() => site.fotos.length === 2), 'la que sólo tiene sesiones y pasa del tope también sale');
+  assert.ok(site.fotos[1].bytes <= MAX_MESSAGE_BYTES, String(site.fotos[1].bytes));
+  assert.match(site.fotos[1].data.meta.recorte, /\d+ de \d+ sesiones/);
+  link.update(NO_ENTRA());
   await sleep(150);
-  assert.strictEqual(site.fotos.length, 1, 'la grande no sale');
-  assert.match(logOf(m), /64 KB/);
+  assert.strictEqual(site.fotos.length, 2, 'la que ni así entra no sale');
+  assert.match(logOf(m), /64 KB y ni achicada entra: no se mandó/);
   assert.strictEqual(site.connections[0].readyState, WebSocket.OPEN, 'la conexión sigue; el sitio se queda con la anterior');
   link.update(FOTO('chica otra vez'));
-  assert.ok(await until(() => site.fotos.length === 2), 'la siguiente que entra, sale');
+  assert.ok(await until(() => site.fotos.length === 3), 'la siguiente que entra, sale');
   link.stop();
   await site.stop();
 });
@@ -632,17 +639,92 @@ test('Foto_PasaPorElTablero_ElSitioLaRecibeAchicada', async () => {
   await site.stop();
 });
 
+test('Foto_NiSinElTableroEntra_SaleConLoEsencialYLoDice', () => {
+  const { MAX_MESSAGE_BYTES, pick, fitPhoto } = fields();
+  const { limpiarFoto } = require(path.join(ROOT, 'scripts', 'site', 'live-hub.js'));
+  const bytes = (d) => Buffer.byteLength(JSON.stringify({ type: 'foto', data: d }));
+  const sesiones = (n) => Array.from({ length: n }, (_, i) => ({ nombre: `Sesión ${i}`, estado: 'trabajando', titulo: 'ñ'.repeat(190), haciendo: 'h'.repeat(190) }));
+  const temasTablero = Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [`tarea:t-${1000 + i}`, 'Tablero y oficina']));
+  const archivos = [{ sesion: 'Sesión 0', archivos: ['acme-repo/src/app.js'] }];
+  const firma = { titulo: 'Aprobar el plan', numero: 'T-7', quien: 'Sesión 3', hora: '10:00' };
+  const resto = { kanban: { columnas: [{ id: 'curso', nombre: 'En curso', tarjetas: [] }, { id: 'firma', nombre: 'Tu firma', tarjetas: [firma] }] }, meta: { actualizado: '10:00', teToca: ['Firmar: T-7'], esperan: { dueno: ['Sesión 3'], main: [], sesion: [] } } };
+
+  // si los temas son lo que sobra, se van sólo ellos: ni las sesiones ni los archivos que lee la otra máquina
+  const conTemas = pick({ agents: sesiones(40), ...resto, temasTablero, archivos }, '/home/nadie');
+  assert.ok(bytes(conTemas) > MAX_MESSAGE_BYTES, 'la prueba no arma una foto que pase el tope');
+  const a = fitPhoto(conTemas, MAX_MESSAGE_BYTES);
+  assert.ok(a, 'no salió');
+  assert.deepStrictEqual(a.cut, ['los temas del tablero']);
+  assert.deepStrictEqual(a.data.agents, conTemas.agents);
+  assert.deepStrictEqual(a.data.archivos, archivos);
+
+  // con pocos temas y muchos hechos, se van hechos: los temas agrupan el tablero del sitio y casi no pesan
+  const hechos = { id: 'hechos', nombre: 'Terminados hoy', tarjetas: Array.from({ length: 300 }, (_, i) => ({ titulo: 't'.repeat(190), numero: `T-${i}` })) };
+  const c = fitPhoto(pick({ agents: sesiones(20), kanban: { columnas: [hechos] }, temasTablero: { 'tarea:t-1': 'Frenos' }, archivos }, '/home/nadie'), MAX_MESSAGE_BYTES);
+  assert.deepStrictEqual(c.data.temasTablero, { 'tarea:t-1': 'Frenos' });
+  assert.match(c.cut.join(), /^\d+ de 300 hechos$/);
+
+  // si alcanza con sacar los detalles, quedan todas las sesiones y los archivos que lee la otra máquina
+  const e = fitPhoto(pick({ agents: sesiones(80), rows: Array.from({ length: 150 }, () => ({ work: 'w'.repeat(190) })), archivos }, '/home/nadie'), MAX_MESSAGE_BYTES);
+  assert.strictEqual(e.data.agents.length, 80);
+  assert.deepStrictEqual(e.data.archivos, archivos);
+  assert.ok(!('rows' in e.data));
+  assert.match(e.data.meta.recorte, /no viajaron lo terminado, lo sin empezar, las tablas ni los detalles$/);
+
+  // con más sesiones de las que entran: las primeras, enteras, y la firma del dueño
+  const muchas = pick({ agents: sesiones(300), ...resto, rows: [{ work: 'w' }], unreadable: ['x'.repeat(190)], temasTablero, archivos }, '/home/nadie');
+  const b = fitPhoto(muchas, MAX_MESSAGE_BYTES);
+  assert.ok(b, 'no salió');
+  assert.ok(bytes(b.data) <= MAX_MESSAGE_BYTES, String(bytes(b.data)));
+  const quedan = b.data.agents.length;
+  assert.ok(quedan > 50 && quedan < 300, String(quedan));
+  assert.deepStrictEqual(b.data.agents, muchas.agents.slice(0, quedan), 'las que quedan van enteras');
+  assert.deepStrictEqual(b.data.kanban.columnas.find((c) => c.id === 'firma').tarjetas, [firma]);
+  assert.deepStrictEqual(b.data.meta.teToca, ['Firmar: T-7']);
+  assert.deepStrictEqual(b.data.meta.esperan.dueno, ['Sesión 3']);
+  assert.match(b.data.meta.recorte, /^foto achicada para el sitio: /);
+  assert.ok(b.data.meta.recorte.includes(`${300 - quedan} de 300 sesiones`), b.data.meta.recorte);
+  assert.ok(limpiarFoto(b.data).ok, 'el sitio la acepta');
+  assert.strictEqual(muchas.agents.length, 300, 'la que recibe no cambia');
+});
+
+test('Registro_UnRenglonAlEmpezarYUnoAlResolverse_YConTope', async () => {
+  const m = toy();
+  const site = await toySite();
+  const { link } = linkOf(m, site);
+  const de = (re) => logOf(m).split('\n').filter((l) => re.test(l)).length;
+  link.update(FOTO('uno'));
+  link.start();
+  assert.ok(await until(() => site.fotos.length === 1));
+  assert.strictEqual(de(/entra entera/), 1, 'la primera del proceso se anota: el anterior pudo terminar con una sin mandar');
+  // cada foto pesa distinto, como en una oficina con actividad
+  for (let i = 0; i < 5; i += 1) link.update(NO_ENTRA(i));
+  assert.strictEqual(de(/no se mandó/), 1, logOf(m));
+  const grande = TABLERO_GRANDE();
+  for (let i = 0; i < 5; i += 1) link.update({ ...grande, tablas: { ...grande.tablas, hoy: { ...grande.tablas.hoy, filas: Array.from({ length: i + 1 }, () => grande.tablas.hoy.filas[0]) } } });
+  assert.strictEqual(de(/se achicó/), 1, logOf(m));
+  link.update(FOTO('dos'));
+  link.update(FOTO('tres'));
+  assert.strictEqual(de(/entra entera/), 2, logOf(m));
+  link.stop();
+  await site.stop();
+
+  // el archivo no crece sin tope: quedan los renglones más nuevos, enteros
+  const { appendLog, logFile } = siteLink();
+  fs.writeFileSync(logFile(m.sdir), `${'renglón viejo '.repeat(8)}\n`.repeat(40000));
+  appendLog(m.sdir, 'el más nuevo');
+  const queda = logOf(m);
+  assert.ok(Buffer.byteLength(queda) < 256 * 1024, String(Buffer.byteLength(queda)));
+  assert.match(queda, /el más nuevo\n$/);
+  assert.ok(queda.startsWith('renglón viejo'), 'empieza en un renglón entero');
+});
+
 test('Foto_QueNoSale_ElLatidoLoDice_YLaSiguienteLoBorra', async () => {
   // una oficina quieta no manda fotos nuevas (una igual no sale): el sitio sólo sabe que la que ve es vieja si la máquina
   // se lo dice. El latido lleva desde cuándo tiene una foto que no pudo mandar; un sitio que no lo conoce lo ignora
   const m = toy();
   const site = await toySite();
   const { link, clock } = linkOf(m, site);
-  const sesiones = (bytes) => {
-    const agents = [];
-    while (JSON.stringify(agents).length < bytes) agents.push({ nombre: `Sesión ${agents.length}`, estado: 'trabajando', haciendo: 'h'.repeat(180), titulo: 't'.repeat(180) });
-    return { agents, items: [], meta: { actualizado: '10:00' }, rows: [], free: [], unreadable: [] };
-  };
   link.update(FOTO('uno'));
   link.start();
   assert.ok(await until(() => site.fotos.length === 1));
@@ -650,7 +732,7 @@ test('Foto_QueNoSale_ElLatidoLoDice_YLaSiguienteLoBorra', async () => {
   assert.ok(await until(() => site.pings.length === 1));
   assert.strictEqual(site.pings[0].retenida, undefined, 'con todo mandado, el latido no dice nada');
   const desde = clock.now();
-  link.update(sesiones(70000));
+  link.update(NO_ENTRA());
   await sleep(100);
   assert.strictEqual(site.fotos.length, 1, 'la que ni achicada entra no sale');
   clock.advance(60000);

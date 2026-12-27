@@ -207,6 +207,33 @@ sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frena
   horas en un árbol temporal, con la máquina sin procesos. `TYCON_SUITE_MAX_SECONDS` fija el tope para todas; con `0`
   no hay tope.
 
+## Cuántas tandas de pruebas a la vez, en la máquina de un dev de producto
+
+Con dos o tres sesiones abiertas, las pruebas de cada una pueden correr juntas y congelar la máquina. Para que corran de a
+una (o de a dos), el dev lo escribe en la configuración de su máquina:
+
+```bash
+node ~/.claude/tycon-harness/scripts/lib/tycon-config.js set coordination.max_heavy_runs 1
+```
+
+Es la misma clave que usa la coordinadora para las ejecuciones grandes, de 1 a 8. Conviene ponerla en cada máquina y no
+en el perfil del equipo: en una máquina con coordinadora también valdría.
+
+- **Qué cuenta.** Las pruebas con las que el portón cierra una historia en un repo de producto (`test-gate.sh`): cada
+  repo, y cada proyecto dentro de un repo, es una tanda. No cuentan las pruebas sueltas que se corren a mano, ni las
+  suites del arnés, que piden su turno por su lado.
+- **Con el tope lleno**, la tanda espera y lo dice: «espera: corren 1 de 1 (Ana, desde las 10:12)». Arranca sola cuando se
+  libera un lugar; si espera otra sesión desde antes, va primero ésa. Si la herramienta de la sesión corta los comandos
+  largos, conviene correr el portón de fondo: una espera cortada y repetida enseguida sigue contando desde donde quedó, y
+  cortada no corre las pruebas ni los repos hermanos.
+- **A los 30 minutos de espera** la tanda corre igual, y queda el renglón `heavy-run-cap` en `gates.log`. Una tanda que ya
+  corre no se corta.
+- **Sin la clave**, o en una máquina con una coordinadora designada (aunque se haya cerrado y espere su relevo), todo sigue
+  como antes. Un valor mal escrito es «sin tope»,
+  y el portón lo dice una vez por sesión.
+- **Un entorno de pruebas declarado** (`stack.test_environments`) se prepara antes de la espera y queda levantado mientras
+  espera.
+
 ## El fix técnico durable (por proyecto)
 
 La disciplina de comportamiento no alcanza (un dev humano, o un agente futuro, puede correr la suite
