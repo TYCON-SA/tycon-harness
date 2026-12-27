@@ -66,7 +66,6 @@ const NO_ES_CODIGO = [/^\.tycon\/work-mode-choices\//, /^specs\//, /^\.advisors\
 const APAGADO = 'los modos de trabajo todavía están apagados: no se pide ni se registra el modo';
 const SIN_ELEGIR = 'el modo no quedó elegido: el cuadro no tiene una respuesta de la persona (no se toma el predeterminado por eso)';
 const NO_TAREA = 'esa tarea no tiene modo elegido: falta el click del dev en el cuadro de la coordinadora, o venció';
-const DE_OTRA_MAQUINA = 'la rama tiene un modo elegido en otra máquina, y ésta no lo puede comprobar';
 const BAJAR = 'bajar de modo sólo vale antes de programar: el cambio ya tiene código';
 const POCOS = (n) => `hay menos de dos modos activos (${n}): no hay nada que elegir, así que no se arma el cuadro ni se registra el modo`;
 
@@ -364,7 +363,7 @@ function record(o = {}) {
   const vig = escrito && withFullCopy(escrito);
   // un click anterior al modo vigente no es una elección nueva, salvo que ése sea el predeterminado que se puso sin la persona
   const anterior = (x) => Boolean(vig) && vig.como !== 'sin-persona' && Date.parse(x.ts) < Date.parse(vig.en);
-  const ajeno = o.sigueVigente === true && deLaRama.rechazados.map((x) => leerJson(x.archivo)).some((x) => deEste(x) && !(vig && Date.parse(x.en) <= Date.parse(vig.en)));
+  const ajeno = o.sigueVigente === true && deLaRama.rechazados.map((x) => ({ reg: leerJson(x.archivo), porque: x.motivo })).find(({ reg: x }) => deEste(x) && !(vig && Date.parse(x.en) <= Date.parse(vig.en)));
   const causa = o.presencia && typeof o.presencia === 'object' && 'causa' in o.presencia ? o.presencia.causa : sinPersonaDe({ casa, sesion, ahora });
   // un modo sin historia no sirve para arrancar una historia: con la persona presente se vuelve a preguntar
   const sigue = o.sigueVigente === true && vig && (causa || o.historia == null || vig.copia.story !== 'none');
@@ -375,7 +374,7 @@ function record(o = {}) {
   const viejo = Boolean(p && p.ok) && anterior(p.click);
   const pedido = p && p.ok && !viejo ? delNombre(activos, p.click.respuesta) : null;
   // por qué no vale la elección más nueva: con la persona presente se vuelve a preguntar, aunque la rama ya tenga modo
-  let motivo = ajeno ? DE_OTRA_MAQUINA : SIN_ELEGIR;
+  let motivo = ajeno ? `la rama tiene un modo que esta máquina no puede dar por elegido: ${una(ajeno.porque, 120)}` : SIN_ELEGIR;
   if (p && !pedido && !viejo) motivo = p.ok ? `«${una(p.click.respuesta, 60)}» no es un modo activo: valen ${nombres(activos)}` : p.motivo;
   // la propuesta sin persona vale mientras la persona siga ausente: si volvió antes de que arranque la sesión, se
   // descarta y la elección va por su cuadro. Tampoco vale si la rama ya tiene modo. La elección vencida o sin un modo
@@ -394,6 +393,9 @@ function record(o = {}) {
   const texto = contestado && (click ? click.respuesta : term.texto);
   const elegido = contestado && delNombre(valen, texto);
   if (contestado && !elegido) motivo = `«${una(texto, 60)}» no es un modo de los que ofreció el cuadro: valen ${nombres(valen)}`;
+  // la que venció sin usarse tampoco se pierde callada: sin mirarla, seguiría el modo de antes
+  const vencida = sesion && !contestado && o.sigueVigente === true ? clickDe(casa, sesion, c.pregunta, ahora, VENCE_TAREA_MIN) : null;
+  if (vencida && !anterior(vencida)) motivo = `la elección «${una(vencida.respuesta, 60)}» venció sin usarse (vale ${VENCE_MIN} minutos)`;
   const r = elegido ? contestado : null;
   // sin la persona no hay a quién preguntarle: la respuesta dice qué se descartó
   const dicho = causa && motivo !== SIN_ELEGIR ? { aviso: motivo } : {};

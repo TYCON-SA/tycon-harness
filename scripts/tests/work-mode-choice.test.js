@@ -999,6 +999,13 @@ test('T32 WorkModeChoice_AtEntry_EleccionNuevaQueFalla_ConModoVigente', () => {
   const sola = a.entrar();
   assert.equal(sola.registro.nombre, 'Mejora');
   assert.match(sola.aviso, /«Rapidito» no es un modo/);
+  // contestó otro modo y venció sin usarse: se dice y se pregunta; el que ya se usó no vuelve a preguntar
+  const v = conModo('Mejora', hace(60));
+  assert.equal(v.entrar().registro.nombre, 'Mejora');
+  clickear(v.casa, 'ses-1', WMC.askFor(base({ casa: v.casa, tree, sesion: 'ses-1', cambio: 'wt/a' })).pregunta, 'Funcionalidad nueva', { ahora: hace(31) });
+  const rv = v.entrar();
+  assert.match(rv.motivo, /«Funcionalidad nueva» venció sin usarse/);
+  assert.ok(rv.cuadro.questions);
   // lo mismo con la elección de la coordinadora que ya no vale
   const b = conModo('Mejora', hace(20));
   fs.writeFileSync(abrir(b, 'Cambio chico'), '{');
@@ -1033,11 +1040,11 @@ test('T32 WorkModeChoice_AtEntry_EleccionNuevaQueFalla_ConModoVigente', () => {
   assert.equal(e.entrar().registro.nombre, 'Mejora', 'ni el de otra tanda ni uno más viejo hacen preguntar');
   traer(e.dir);
   const re = e.entrar();
-  assert.match(re.motivo, /otra máquina/);
+  assert.match(re.motivo, /no puede dar por elegido: el cuadro no está en esta máquina/);
   seFue(e.casa);
   const reSola = e.entrar();
   assert.equal(reSola.registro.nombre, 'Mejora');
-  assert.match(reSola.aviso, /otra máquina/);
+  assert.match(reSola.aviso, /no está en esta máquina/);
   OA.clear({ estado: stateDir(e.casa) });
   clickear(e.casa, 'ses-1', re.cuadro.pregunta, 'Funcionalidad nueva', { ahora: hace(1) });
   for (const vez of ['primera', 'segunda']) {
@@ -1049,7 +1056,7 @@ test('T32 WorkModeChoice_AtEntry_EleccionNuevaQueFalla_ConModoVigente', () => {
   const f = { casa: tmp('wmc-casa-'), dir: repo() };
   traer(f.dir);
   seFue(f.casa);
-  assert.match(WMC.atEntry(base({ casa: f.casa, repo: f.dir, tree, sesion: 'ses-1' })).aviso, /otra máquina/);
+  assert.match(WMC.atEntry(base({ casa: f.casa, repo: f.dir, tree, sesion: 'ses-1' })).aviso, /no está en esta máquina/);
   // el predeterminado que puso un proceso no le gana a lo que la persona contestó antes en el cuadro de la coordinadora
   const g = { casa: tmp('wmc-casa-'), dir: repo() };
   assert.equal(WMC.atEntry(base({ casa: g.casa, repo: g.dir, tree, sesion: null, ahora: hace(3.5) })).registro.como, 'sin-persona');

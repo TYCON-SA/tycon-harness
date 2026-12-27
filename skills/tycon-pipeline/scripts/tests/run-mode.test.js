@@ -365,7 +365,7 @@ test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
   assert.ok(p, r.stdout);
   // la salida corta trae el cuadro que dice mostrar, y lo dice una sola vez
   assert.equal(p.cuadro.questions[0].options.length, 4, r.stdout);
-  assert.equal(p.detail.match(/cuadro tal cual/g).length, 1, p.detail);
+  assert.equal(r.stdout.match(/cuadro tal cual/g).length, 1, r.stdout);
   assert.equal(p.detail.match(/volvé a entrar/g).length, 1, p.detail);
   // con un modo sin historia no arranca, y la vez siguiente vuelve a ofrecer el cuadro en vez de quedar sin salida
   clickear(E.casa, 's-t34', p.cuadro.questions[0].question, 'Cambio chico', Date.now());
