@@ -577,6 +577,16 @@ test('T21 Negativa_ConCuadroEnWindows_OtraVezElCuadro_YAlCuartoEspera', (t) => {
   assert.match(segunda.texto, /ya está anotada/);
   assert.strictEqual(segunda.motivo, undefined, 'la falla se anota una sola vez, aunque pasen varias medias horas');
   assert.ok(segunda.texto.includes(`desde las ${reloj(AHORA + 2 * MEDIA_HORA)}`), segunda.texto);
+  // con segundos, la hora del aviso es el minuto siguiente: un pedido a esa hora en punto ya da el cuadro
+  // 🔴 mutación: cortar los segundos → el aviso dice un minuto antes y ese pedido suma otro intento
+  const conSegundos = newHome();
+  const t0 = AHORA + 45000;
+  for (const [i, n] of [[0, undefined], [1000, 2], [2000, 3]]) cuadro(ask(conSegundos, NO_CLICK, t0 + i), n);
+  const avisoConSegundos = ask(conSegundos, NO_CLICK, t0 + 3000);
+  const enPunto = Math.ceil((t0 + MEDIA_HORA) / 60000) * 60000;
+  assert.ok(avisoConSegundos.texto.includes(`desde las ${reloj(enPunto)}`), avisoConSegundos.texto);
+  assert.notStrictEqual(reloj(enPunto), reloj(t0 + MEDIA_HORA), 'la prueba tiene segundos');
+  cuadro(ask(conSegundos, NO_CLICK, enPunto));
   // pasadas 12 horas desde que se anotó, la falla se anota otra vez
   const despues = AHORA + 13 * 3600000;
   for (const [i, n] of [[0, undefined], [1000, 2], [2000, 3]]) cuadro(ask(home, NO_CLICK, despues + i), n);

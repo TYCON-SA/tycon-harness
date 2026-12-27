@@ -927,9 +927,12 @@ function causaDelClick(clickSinLeer, motivo) {
   return /no hay un click (?:del dueño |de la persona )?en el cuadro/.test(String(motivo || '')) ? 'click-sin-anotar' : 'click-que-no-vale';
 }
 
-/** La hora `ms` como la lee la persona en su reloj: HH:MM, en la hora de la máquina. */
+/**
+ * La hora `ms` como la lee la persona en su reloj: HH:MM, en la hora de la máquina, redondeada al minuto siguiente si
+ * trae segundos: cortada, un pedido hecho a esa hora en punto llega antes de que venza la cuenta y suma un intento.
+ */
 function horaDeReloj(ms) {
-  const d = new Date(ms);
+  const d = new Date(Math.ceil(ms / 60000) * 60000);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
