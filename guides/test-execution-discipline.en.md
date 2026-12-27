@@ -220,7 +220,8 @@ team profile: on a machine with a coordinator it would also apply.
   repeated right away keeps counting from where it was, and a cut wait runs neither the tests nor the sibling repos.
 - **After 30 minutes of waiting** the batch runs anyway, and the line `heavy-run-cap` is left in `gates.log`. A batch
   that is already running is not cut.
-- **Without the key**, or with a live coordinator on the machine, everything stays as before. A badly written value means
+- **Without the key**, or on a machine with a designated coordinator (even one that closed and awaits its relief), everything
+  stays as before. A badly written value means
   «no cap», and the gate says so once per session.
 - **A declared test environment** (`stack.test_environments`) is prepared before the wait and stays up while it waits.
 

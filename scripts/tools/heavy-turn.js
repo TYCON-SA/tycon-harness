@@ -2305,7 +2305,11 @@ function productCap({ home = require('os').homedir(), env = process.env, arnes }
   const r = configured('max_heavy_runs', null, 'el tope de pruebas a la vez', { home, env, arnes });
   // sin escribir, la configuración da el valor de fábrica de la coordinadora (origen `sin-valor`): para un producto es «sin tope»
   if (!r.problem && (r.value == null || r.origin === 'sin-valor')) return { limit: null, problem: null };
-  if (designatedAlive(home)) return { limit: null, problem: null };
+  // una máquina con coordinadora designada (viva o en el hueco del relevo), o con el turno del arnés prendido a mano, sigue
+  // con su turno de siempre: un lugar del producto ahí haría esperar a las suites del arnés
+  if (env.TYCON_SUITE_TURN === '1') return { limit: null, problem: null };
+  const d = designacionVigente({ home });
+  if (d && !d.error && d.sesion) return { limit: null, problem: null };
   if (r.problem) return { limit: null, problem: r.problem };
   if (!(Number.isInteger(r.value) && r.value >= 1 && r.value <= MAX_HEAVY_SLOTS)) return { limit: null, problem: `el tope de pruebas a la vez no vale (${oneLine(r.value)})` };
   return { limit: r.value, origin: r.origin, problem: null };
@@ -2338,23 +2342,36 @@ function capWaiters(home, now) {
 }
 
 // La espera también va en la nota de la sesión, como cualquier espera de turno: así /wip y la oficina la muestran. Una
-// espera que la sesión ya declaró no se pisa. Devuelve si la escribió.
+// espera que la sesión ya declaró no se pisa; una del tope sí. Devuelve si la escribió.
+const CAP_NOTE = 'tope de pruebas: ';
+const capNoteFile = (home, sid) => path.join(stateDir(home), 'doing', `${String(sid).replace(/[/\\]/g, '_')}.json`);
 function capNoteDoing(home, sid, text, at) {
   if (!sid) return false;
-  const file = path.join(stateDir(home), 'doing', `${String(sid).replace(/[/\\]/g, '_')}.json`);
+  const file = capNoteFile(home, sid);
   let prev = null;
   try { prev = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { prev = null; }
-  if (prev && prev.waitingFor) return false;
+  if (prev && prev.waitingFor && !String(prev.waitingFor).startsWith(CAP_NOTE)) return false;
   try {
     writeWhole(file, { ...(prev || {}), ...(prev && prev.at ? {} : { at: new Date(at).toISOString() }), waitingFor: text, waitingSince: new Date(at).toISOString(), waitingKind: 'turno' });
     return true;
   } catch { return false; }
 }
 function capClearDoing(home, sid, text) {
-  const file = path.join(stateDir(home), 'doing', `${String(sid).replace(/[/\\]/g, '_')}.json`);
   try {
-    const note = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const note = JSON.parse(fs.readFileSync(capNoteFile(home, sid), 'utf8'));
     if (note && note.waitingFor === text) clearWait(home, sid);
+  } catch { /* sin nota: nada que sacar */ }
+}
+
+// Una espera cortada por una señal no alcanza a sacar su nota (duerme sin ceder el control). La saca el portón siguiente
+// de la misma sesión, si ninguna otra espera viva de esa sesión la sostiene.
+function capClearLeftover(home, sid, key, now) {
+  if (!sid) return;
+  try {
+    const note = JSON.parse(fs.readFileSync(capNoteFile(home, sid), 'utf8'));
+    if (!note || !String(note.waitingFor || '').startsWith(CAP_NOTE)) return;
+    if (capWaiters(home, now).some((w) => w.sid === sid && w.key !== key)) return;
+    clearWait(home, sid);
   } catch { /* sin nota: nada que sacar */ }
 }
 
@@ -2387,6 +2404,7 @@ function capWait({ home = require('os').homedir(), env = process.env, arnes, pid
     if (noteText) capClearDoing(home, sid, noteText);
   };
   const start = clock();
+  capClearLeftover(home, sid, key, start);
   const prev = readTurn(file);
   let at = null;
   if (prev && Number.isFinite(prev.at) && Number.isFinite(prev.beat) && start - prev.beat < CAP_BEAT_MS) {
@@ -2394,6 +2412,8 @@ function capWait({ home = require('os').homedir(), env = process.env, arnes, pid
     at = prev.at;
     rec = { ...prev, pid, beat: start };
     writeWhole(file, rec);
+    const text = `${CAP_NOTE}sigo la espera que empezó a las ${hhmm(at)}`;
+    noteText = capNoteDoing(home, sid, text, at) ? text : null;
     out(`heavy-turn: tope de pruebas: sigo la espera que empezó a las ${hhmm(at)}; a las ${hhmm(at + CAP_WAIT_MS)} corre igual`);
   } else if (prev) {
     try { fs.unlinkSync(file); } catch { /* otro la sacó */ }
@@ -2410,12 +2430,19 @@ function capWait({ home = require('os').homedir(), env = process.env, arnes, pid
     const now = clock();
     if (!alive(pid)) { finish(); return { code: CAP_DONT_RUN, took: false, overdue: false, message: 'el portón que esperaba el tope de pruebas ya no corre' }; }
     if (rec && !ours() && fs.existsSync(file)) return { code: CAP_DONT_RUN, took: false, overdue: false, message: 'otra ejecución de este mismo portón siguió la espera del tope de pruebas' };
-    const running = holders({ home, now });
+    let running = holders({ home, now });
     const ahead = capWaiters(home, now).filter((w) => w.key !== key && (at == null || w.at < at || (w.at === at && w.key < key)));
     if (running.length < cap.limit && !ahead.length && tryPlace(files.slice(0, cap.limit), now)) {
-      finish();
-      if (rec) out(`heavy-turn: tope de pruebas: arranco (esperé desde las ${hhmm(at)})`);
-      return { code: 0, took: true, overdue: false, message: null };
+      // dos portones que contaron a la vez pueden pasar el tope cuando una espera vencida ocupa un lugar de más: quien lo
+      // ve pasado suelta el suyo y sigue en la fila, por hora
+      const after = holders({ home, now: clock() });
+      if (after.length <= cap.limit) {
+        finish();
+        if (rec) out(`heavy-turn: tope de pruebas: arranco (esperé desde las ${hhmm(at)})`);
+        return { code: 0, took: true, overdue: false, message: null };
+      }
+      release({ home, pid });
+      running = after.filter((x) => Number(x.pid) !== pid);
     }
     if (at != null && now - at >= CAP_WAIT_MS) {
       // vencida: corre igual, con un lugar de más si queda alguno de los MAX_HEAVY_SLOTS, para que las otras cuenten bien
@@ -2434,7 +2461,7 @@ function capWait({ home = require('os').homedir(), env = process.env, arnes, pid
       const who = running.length >= cap.limit
         ? `corren ${running.length} de ${cap.limit} (${running.map((t) => `${oneLine(t.session) || 'una sesión sin nombre'}, desde las ${hhmm(t.at)}`).join('; ')})`
         : `hay lugar, pero antes ${ahead.length === 1 ? 'espera' : 'esperan'} ${ahead.map((w) => `${oneLine(w.session) || 'una sesión sin nombre'} (desde las ${hhmm(w.at)})`).join(', ')}`;
-      noteText = capNoteDoing(home, sid, `tope de pruebas: ${who}`, at) ? `tope de pruebas: ${who}` : null;
+      noteText = capNoteDoing(home, sid, `${CAP_NOTE}${who}`, at) ? `${CAP_NOTE}${who}` : null;
       out(`heavy-turn: tope de pruebas — espera: ${who}. Arranca sola cuando se libere un lugar; a las ${hhmm(at + CAP_WAIT_MS)} corre igual. Si la herramienta corta los comandos largos, corré el portón de fondo.`);
     } else if (now - lastBeat >= CAP_BEAT_EVERY_MS) {
       rec = { ...rec, pid, beat: now };

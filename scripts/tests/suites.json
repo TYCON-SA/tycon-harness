@@ -7398,7 +7398,7 @@
       "requiere": []
     },
     {
-      "__nota": "historia 9.29: el tope de pruebas a la vez de un dev de producto (heavy-turn.js take --wait y test-gate.sh). Sin coordinadora viva y con coordination.max_heavy_runs escrita, el portón de un producto toma un lugar del turno: con el tope lleno espera, dice quién corre y arranca solo; a los 30 min corre igual y deja el renglón heavy-run-cap. Sin la clave o con coordinadora viva no cambia nada; las suites del arnés no esperan; la espera cortada sigue la cuenta y no lanza los hermanos; toma la espera más vieja. Con HOME de juguete y portones de verdad sobre productos de juguete.",
+      "__nota": "historia 9.29: el tope de pruebas a la vez de un dev de producto (heavy-turn.js take --wait y test-gate.sh). Sin coordinadora viva y con coordination.max_heavy_runs escrita, el portón de un producto toma un lugar del turno: con el tope lleno espera, dice quién corre y arranca solo; a los 30 min corre igual y deja el renglón heavy-run-cap. Sin la clave o con coordinadora designada (viva o en el relevo) no cambia nada; las suites del arnés no esperan; la espera cortada sigue la cuenta y no lanza los hermanos; toma la espera más vieja; dos a la vez no pasan el tope. Con HOME de juguete y portones de verdad sobre productos de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-product-cap.test.js",
       "requiere": []

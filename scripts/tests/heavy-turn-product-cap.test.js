@@ -3,10 +3,10 @@
 /**
  * heavy-turn-product-cap.test.js — el tope de pruebas a la vez de un dev de producto (historia 9.29).
  *
- * Sin coordinadora viva, dos o tres sesiones de un dev podían correr las pruebas de sus productos juntas y congelarle la
+ * Sin coordinadora, dos o tres sesiones de un dev podían correr las pruebas de sus productos juntas y congelarle la
  * máquina. Con `coordination.max_heavy_runs` escrita, el portón de pruebas de un producto toma un lugar del turno
  * (heavy-turn.js take --wait): con el tope lleno espera, dice quién corre y arranca solo; a los 30 minutos corre igual y
- * queda anotado. Sin la clave, o con coordinadora viva, nada cambia.
+ * queda anotado. Sin la clave, o con una coordinadora designada (viva o en el hueco del relevo), nada cambia.
  *
  *   T1  sin la clave no espera, no dice nada ni deja nada, con y sin coordinadora; el portón de verdad, igual.
  *   T2  con tope 1, dos portones de verdad: el segundo espera, dice quién corre y arranca al terminar el primero.
@@ -14,13 +14,15 @@
  *   T4  un valor roto es sin tope, y se dice una vez por sesión.
  *   T5  un proceso muerto suelta su lugar; un portón que murió deja de esperar.
  *   T6  el lugar que toma el portón lo ve vivo Node (en Windows, con el número de Windows).
- *   T7  con coordinadora viva el producto no espera, y el turno del arnés sigue igual.
+ *   T7  con coordinadora viva, en el hueco del relevo o con el turno del arnés prendido a mano, el producto no espera, y
+ *       el turno del arnés sigue igual.
  *   T8  la espera vence a los 30 minutos: corre con un lugar de más y deja el renglón en gates.log.
  *   T10 un repo hermano no espera al portón que lo lanzó.
- *   T11 la espera cortada y repetida sigue la cuenta; otra tanda empieza de cero.
+ *   T11 la espera cortada y repetida sigue la cuenta; otra tanda empieza de cero; la nota de la sesión no queda colgada.
  *   T12 la espera cortada por una señal no corre nada ni lanza los hermanos.
  *   T13 las suites del arnés no esperan el tope.
  *   T14 toma el lugar la espera viva más vieja.
+ *   T15 dos portones que entran a la vez no pasan el tope: el que lo ve pasado suelta su lugar y espera.
  * 🔴 Nada toca el HOME real: cada máquina de juguete vive en una carpeta temporal.
  */
 const test = require('node:test');
@@ -249,6 +251,16 @@ test('@story-9.29 @ac-7 T7 TopeDePruebas_ConCoordinadora_MandaElDelArnes — con
   const h = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-ana' }, pid: process.pid, what: '204 suites de repo', readMemory: () => ({ pct: 90 }) });
   assert.strictEqual(h.ok, false);
   assert.match(h.message, /Va una por vez/);
+  // el hueco del relevo (la designada se cerró): sigue el relevo de siempre, y el producto tampoco toma lugar
+  fs.rmSync(path.join(m.home, '.claude', 'sessions', `${COORD}.json`));
+  assert.strictEqual(HT.relayGap({ home: m.home, arnes: m.arnes, env: {} }), true);
+  assert.strictEqual(capAs(m, 's-ana', { sleep: () => assert.fail('en el relevo no espera') }).code, HT.CAP_RUN_FREE);
+  // el turno del arnés prendido a mano, sin coordinadora: el producto tampoco toma lugar
+  const m2 = toy();
+  machine(m2, { max_heavy_runs: 1 });
+  slot(m2, otherProcess(t));
+  assert.strictEqual(capAs(m2, 's-ana', { env: { CLAUDE_CODE_SESSION_ID: 's-ana', TYCON_SUITE_TURN: '1' }, sleep: () => assert.fail('con el turno del arnés prendido no espera') }).code, HT.CAP_RUN_FREE);
+  assert.strictEqual(HT.holders({ home: m.home }).filter((x) => x.cap).length + HT.holders({ home: m2.home }).filter((x) => x.cap).length, 0);
 });
 
 test('@story-9.29 @ac-8 T8 TopeDePruebas_EsperaVence_CorreYAnota — a los 30 min corre igual, con un lugar de más, y queda el renglón', (t) => {
@@ -295,12 +307,24 @@ test('@story-9.29 @ac-8 T11 TopeDePruebas_EsperaCortada_SigueLaCuenta — repeti
   // la herramienta de la sesión corta el comando a los 20 min
   assert.throws(() => capAs(m, 's-ana', { clock, out: lines(), sleep: () => { clock.advance(60000); if (clock() - start >= 20 * 60000) throw new Error('cortada'); } }), /cortada/);
   assert.strictEqual(readWaitRec(m).at, start, 'la espera queda anotada con su hora');
-  // repetida enseguida: sigue la cuenta y corre igual a los 30 min del principio
+  const note = () => { try { return JSON.parse(fs.readFileSync(path.join(m.state, 'doing', 's-ana.json'), 'utf8')).waitingFor || null; } catch { return null; } };
+  assert.match(String(note()), /^tope de pruebas: /, 'la espera cortada no alcanza a sacar su nota');
+  // repetida enseguida: sigue la cuenta, la nota dice que sigue, y corre igual a los 30 min del principio
   const out = lines();
-  const r = capAs(m, 's-ana', { clock, out, sleep: () => clock.advance(60000) });
+  let during = null;
+  const r = capAs(m, 's-ana', { clock, out, sleep: () => { during = during || note(); clock.advance(60000); } });
   assert.strictEqual(r.overdue, true);
   assert.strictEqual(clock() - start, HT.CAP_WAIT_MS);
   assert.match(out.lines[0], /sigo la espera que empezó a las/);
+  assert.match(String(during), /^tope de pruebas: sigo la espera/);
+  assert.strictEqual(note(), null, 'al correr, la nota de la espera se va');
+  HT.release({ home: m.home, pid: process.pid });
+  // cortada otra vez y repetida cuando ya hay lugar: arranca sin esperar y la nota que quedó se va
+  assert.throws(() => capAs(m, 's-ana', { clock, out: lines(), sleep: () => { throw new Error('cortada'); } }), /cortada/);
+  assert.match(String(note()), /^tope de pruebas: /);
+  fs.rmSync(HT.turnFile(m.home), { force: true });
+  assert.strictEqual(capAs(m, 's-ana', { clock, out: lines(), sleep: () => assert.fail('no debía esperar') }).code, 0);
+  assert.strictEqual(note(), null, 'la nota de la espera cortada no queda colgada');
   HT.release({ home: m.home, pid: process.pid });
   // otra tanda, cuando la espera de antes ya no late: empieza de cero
   const m2 = toy();
@@ -368,4 +392,25 @@ test('@story-9.29 @ac-2 T14 TopeDePruebas_TomaLaMasVieja — con lugar libre, la
   assert.strictEqual(slept, 1);
   assert.match(out.lines[0], /hay lugar, pero antes espera Uma \(desde las \d\d:\d\d\)/);
   HT.release({ home: m.home, pid: process.pid });
+});
+
+test('@story-9.29 @ac-2 T15 TopeDePruebas_DosALaVez_NoPasanElTope — si otro portón entró a la vez y el tope quedó pasado, el último suelta su lugar y espera', (t) => {
+  const m = toy();
+  machine(m, { max_heavy_runs: 2 });
+  const files = HT.slotFiles(m.home);
+  fs.mkdirSync(path.dirname(files[0]), { recursive: true });
+  const put = (file, pid, session) => fs.writeFileSync(file, JSON.stringify({ pid, sid: 's-uma', session, what: 'pruebas de otro', at: Date.now(), cap: true }));
+  // una espera vencida corre con un lugar de más, fuera de los dos primeros
+  put(files[2], otherProcess(t), 'Uma');
+  // otro portón publica entre la cuenta de éste y su segunda mirada (la tercera vez que mira la hora)
+  const base = Date.now();
+  let calls = 0;
+  const clock = () => { calls += 1; if (calls === 3) put(files[1], otherProcess(t), 'Eva'); return base; };
+  const out = lines();
+  assert.throws(() => capAs(m, 's-ana', { clock, out, sleep: () => {
+    assert.ok(!HT.holders({ home: m.home }).some((x) => Number(x.pid) === process.pid), 'soltó el lugar que lo pasaba del tope');
+    throw new Error('cortada');
+  } }), /cortada/);
+  assert.match(out.lines[0], /espera: corren 2 de 2/);
+  assert.strictEqual(waits(m).length, 1, 'queda en la fila');
 });

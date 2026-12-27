@@ -228,7 +228,8 @@ en el perfil del equipo: en una máquina con coordinadora también valdría.
   cortada no corre las pruebas ni los repos hermanos.
 - **A los 30 minutos de espera** la tanda corre igual, y queda el renglón `heavy-run-cap` en `gates.log`. Una tanda que ya
   corre no se corta.
-- **Sin la clave**, o con una coordinadora viva en la máquina, todo sigue como antes. Un valor mal escrito es «sin tope»,
+- **Sin la clave**, o en una máquina con una coordinadora designada (aunque se haya cerrado y espere su relevo), todo sigue
+  como antes. Un valor mal escrito es «sin tope»,
   y el portón lo dice una vez por sesión.
 - **Un entorno de pruebas declarado** (`stack.test_environments`) se prepara antes de la espera y queda levantado mientras
   espera.
