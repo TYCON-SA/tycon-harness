@@ -773,6 +773,172 @@ test('T23 WorkModeChoice_CambioMixto_CuentaComoBajar @story-9.5 @ac-18', () => {
   assert.equal(WMC.sube(fabrica('urgent'), fabrica('small-change')), true);
 });
 
+test('T26 WorkModeChoice_AtEntry_ModoYaElegido_NoPregunta', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
+  const tree = perfil();
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree, respuesta: 'Mejora', ahora: hace(20) }).ok, true);
+  const entrar = (o = {}) => WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', ...o }));
+  const sigueMejora = (r, que) => {
+    assert.equal(r.ok, true, `${que}: ${r.motivo}`);
+    assert.equal(r.registro.nombre, 'Mejora', que);
+    assert.ok(fs.existsSync(r.archivo), `${que}: dice el archivo del registro`);
+    assert.equal(archivos(dir).length, 1, `${que}: sin otro registro`);
+  };
+  sigueMejora(entrar(), 'la misma sesión, después de una pausa');
+  sigueMejora(entrar({ sesion: 'ses-2', historia: '9.9' }), 'otra sesión retoma la historia');
+  // la prioridad del cambio pasa a la sesión que lo trabaja ahora
+  const vigentes = path.join(stateDir(casa), 'work-mode-choices', 'vigentes');
+  assert.deepEqual(fs.readdirSync(vigentes).map((f) => JSON.parse(fs.readFileSync(path.join(vigentes, f), 'utf8')).sesion), ['ses-2']);
+  // un segundo arreglo rápido en la misma rama
+  const { modoAlAbrir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'marker-adhoc.js'));
+  const prendido = { LIVE: true, atEntry: (o) => WMC.atEntry(base({ ...o, casa, tree })) };
+  sigueMejora(modoAlAbrir({ WMC: prendido, repo: dir, quienLlama: 'ses-3', destino: 'ses-3' }), 'el segundo arreglo rápido');
+  // con la persona ausente no se registra el predeterminado encima, tampoco con una propuesta de la coordinadora
+  OA.set({ estado: stateDir(casa), quien: 'coord', frase: 'me voy', ahora: hace(10) });
+  sigueMejora(entrar(), 'la persona se fue');
+  const op = WMC.openProposal(base({ casa, tree, cwd: dir, coordinadora: 'coord-1', mode: 'small-change', why: 'x' }));
+  assert.equal(op.ok, true, op.motivo);
+  sigueMejora(entrar(), 'la persona se fue y la coordinadora propuso otro');
+  assert.equal(fs.existsSync(op.pendiente), false, 'la propuesta no queda para otra rama de la carpeta');
+  OA.clear({ estado: stateDir(casa) });
+  // otra tanda y otra rama no tienen modo: el cuadro
+  assert.ok(entrar({ tanda: 'b' }).cuadro.questions, 'otra tanda pregunta');
+  assert.ok(entrar({ cambio: 'wt/otra' }).cuadro.questions, 'otra rama pregunta');
+  // el registro que ya está en la base es de un cambio anterior: pregunta
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'modo');
+  git(dir, 'push', '-q', 'origin', 'HEAD:main');
+  assert.ok(entrar().cuadro.questions, 'el registro de la base no cuenta');
+  // el click es de otra máquina: rechazado, pregunta
+  const ajena = repo();
+  assert.equal(elegir({ casa: tmp('wmc-casa-'), dir: ajena, tree }).ok, true);
+  assert.ok(entrar({ repo: ajena }).cuadro.questions, 'un registro rechazado no cuenta');
+  // el que se registró sin la persona se usa igual cuando vuelve
+  const casa2 = tmp('wmc-casa-');
+  const dir2 = repo();
+  assert.equal(WMC.atEntry(base({ casa: casa2, repo: dir2, tree, sesion: null })).registro.como, 'sin-persona');
+  const vuelve = WMC.atEntry(base({ casa: casa2, repo: dir2, tree, sesion: 'ses-1' }));
+  assert.equal(vuelve.ok, true, vuelve.motivo);
+  assert.equal(vuelve.registro.como, 'sin-persona');
+  assert.equal(archivos(dir2).length, 1);
+});
+
+test('T27 WorkModeChoice_AtEntry_LaEleccionNuevaGana', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
+  const tree = perfil();
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree, respuesta: 'Cambio chico', ahora: hace(25) }).ok, true);
+  // un click nuevo en el cuadro de la entrada, sin usar, gana al modo que ya tenía la rama
+  const c = WMC.askFor(base({ casa, tree, sesion: 'ses-1', cambio: 'wt/a' }));
+  clickear(casa, 'ses-1', c.pregunta, 'Mejora', { ahora: hace(5) });
+  // y vale aunque la persona se haya ido después de contestar
+  OA.set({ estado: stateDir(casa), quien: 'coord', frase: 'me voy', ahora: hace(2) });
+  const r = WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1' }));
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(r.registro.nombre, 'Mejora');
+  assert.equal(r.registro.como, 'click');
+  OA.clear({ estado: stateDir(casa) });
+  // elegir otro a propósito (`choose`) sigue pidiendo el cuadro y registra lo que se contestó
+  const elegirOtro = () => WMC.choose({ casa, repo: dir, tree, sesion: 'ses-1', ahora: AHORA + 2 * 60000 });
+  const pide = elegirOtro();
+  assert.equal(pide.ok, false);
+  assert.ok(pide.cuadro.questions, 'choose no se conforma con el modo vigente');
+  clickear(casa, 'ses-1', pide.cuadro.pregunta, 'Funcionalidad nueva', { ahora: AHORA + 60000 });
+  assert.equal(elegirOtro().registro.nombre, 'Funcionalidad nueva');
+  assert.equal(archivos(dir).length, 3);
+  // el mismo cuadro contestado dos veces: queda lo último, y el click viejo no baja el modo en la entrada siguiente
+  const casa2 = tmp('wmc-casa-');
+  const dir2 = repo();
+  const c2 = WMC.askFor(base({ casa: casa2, tree, sesion: 'ses-1', cambio: 'wt/a' }));
+  clickear(casa2, 'ses-1', c2.pregunta, 'Mejora', { ahora: hace(6) });
+  clickear(casa2, 'ses-1', c2.pregunta, 'Funcionalidad nueva', { ahora: hace(5) });
+  for (const vez of ['primera', 'segunda']) {
+    assert.equal(WMC.atEntry(base({ casa: casa2, repo: dir2, tree, sesion: 'ses-1' })).registro.nombre, 'Funcionalidad nueva', vez);
+  }
+  assert.equal(archivos(dir2).length, 1);
+});
+
+test('T29 WorkModeChoice_AtEntry_VigenteSinHistoria', () => {
+  const tree = perfil();
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree, tanda: 'b1', historia: '9.9', respuesta: 'Cambio chico', ahora: hace(20) }).ok, true);
+  const entrar = (o = {}) => WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', tanda: 'b1', ...o }));
+  // para arrancar una historia no sirve: se vuelve a preguntar por esa tanda; para el camino corto, sí
+  assert.match(entrar({ historia: '9.9' }).cuadro.pregunta, /tanda b1/);
+  assert.equal(entrar().registro.nombre, 'Cambio chico');
+  // con la persona ausente no hay a quién preguntarle: queda lo que eligió, nunca el predeterminado encima
+  require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js')).set({ estado: stateDir(casa), quien: 'coord', frase: 'me voy', ahora: hace(2) });
+  assert.equal(entrar({ historia: '9.9' }).registro.nombre, 'Cambio chico');
+  assert.equal(archivos(dir).length, 1);
+});
+
+test('T28 WorkModeChoice_PrimerCodigo_LoQueEscribeElArranque', () => {
+  const { GITIGNORE_ADVISORS } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'pipeline-reports.js'));
+  const delArnes = [...GITIGNORE_ADVISORS, '.dashboard/'];
+  const conBase = (texto) => {
+    const dir = repo();
+    if (texto == null) return dir;
+    fs.writeFileSync(path.join(dir, '.gitignore'), texto);
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'gitignore');
+    git(dir, 'push', '-q', 'origin', 'HEAD:main');
+    return dir;
+  };
+  const poner = (dir, texto) => fs.writeFileSync(path.join(dir, '.gitignore'), texto);
+  const nuestros = `${delArnes.join('\n')}\n`;
+  // sólo los renglones del arnés: sin archivo, con uno de antes, sin su salto final, con fin de línea de Windows
+  for (const [antes, despues] of [[null, nuestros], ['*.log\n', `*.log\n${nuestros}`], ['*.log', `*.log\n${nuestros}`], ['*.log\r\n', `*.log\r\n${delArnes.join('\r\n')}\r\n`]]) {
+    const dir = conBase(antes);
+    poner(dir, despues);
+    assert.equal(WMC.primerCodigo(dir), null, `de ${JSON.stringify(antes)}`);
+    git(dir, 'add', '.');
+    assert.equal(WMC.primerCodigo(dir), null, 'preparado');
+    git(dir, 'commit', '-q', '-m', 'arranque');
+    assert.equal(WMC.primerCodigo(dir), null, 'commiteado');
+  }
+  // cualquier otro cambio sigue contando: un renglón propio, uno borrado, uno cambiado, un comentario
+  for (const despues of [`*.log\n${nuestros}src/nuevo.js\n`, `src/nuevo.js\n*.log\n${nuestros}`, nuestros, `*.txt\n${nuestros}`, `*.log\n# nota\n${nuestros}`, `*.log.dashboard/\n`]) {
+    const dir = conBase('*.log\n');
+    poner(dir, despues);
+    assert.equal(WMC.primerCodigo(dir), '.gitignore', JSON.stringify(despues.slice(0, 40)));
+  }
+  // uno propio que quedó preparado y ya no está en el disco también
+  const dir = conBase('*.log\n');
+  poner(dir, '*.log\nsrc/nuevo.js\n');
+  git(dir, 'add', '.');
+  poner(dir, `*.log\n${nuestros}`);
+  assert.equal(WMC.primerCodigo(dir), '.gitignore', 'lo preparado cuenta');
+  // el arranque también cambia el estado de la historia, en el encabezado y bajo el título: fuera de specs/ no cuenta sólo eso
+  const historia = (estado, resto = '') => `---\nstory: "9.9"\nstatus: ${estado}  # nota\n---\n# Story 9.9\n\nStatus: ${estado}\n${resto}`;
+  const otra = repo();
+  const archivo = path.join(otra, 'docs', 'story-9.9.md');
+  fs.mkdirSync(path.join(otra, 'docs'));
+  fs.writeFileSync(archivo, historia('ready-for-dev'));
+  assert.equal(WMC.primerCodigo(otra), 'docs/story-9.9.md', 'una nueva cuenta');
+  git(otra, 'add', '.');
+  git(otra, 'commit', '-q', '-m', 'historia');
+  git(otra, 'push', '-q', 'origin', 'HEAD:main');
+  fs.writeFileSync(archivo, historia('in-progress'));
+  assert.equal(WMC.primerCodigo(otra), null, 'sólo el estado del arranque');
+  for (const [texto, que] of [[historia('review'), 'otro estado'], [historia('in-progress', 'algo más\n'), 'un renglón más'], [historia('in-progress').replace('nota', 'otra'), 'otro cambio en el mismo renglón']]) {
+    fs.writeFileSync(archivo, texto);
+    assert.equal(WMC.primerCodigo(otra), 'docs/story-9.9.md', que);
+  }
+  // el mismo renglón en un documento que no es una historia cuenta
+  const agente = (estado) => fs.writeFileSync(path.join(otra, 'docs', 'agente.md'), `---\nname: x\nstatus: ${estado}\n---\n`);
+  fs.writeFileSync(archivo, historia('ready-for-dev'));
+  agente('disabled');
+  git(otra, 'add', '.');
+  git(otra, 'commit', '-q', '-m', 'agente');
+  git(otra, 'push', '-q', 'origin', 'HEAD:main');
+  agente('in-progress');
+  assert.equal(WMC.primerCodigo(otra), 'docs/agente.md');
+});
+
 // ── el bloque «Modelo y esfuerzo:» del pedido ────────────────────────────────────────────────────────────────────
 const MR13 = () => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
 const RUNDIR = () => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-dir.js'));

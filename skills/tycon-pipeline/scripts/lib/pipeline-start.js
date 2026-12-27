@@ -926,7 +926,7 @@ function recortarStart(result) {
 
   const breve = { ready: result.ready, story_id: result.story_id, branch: result.branch };
   if (result.pauses && result.pauses.length) {
-    breve.pauses = result.pauses.map((p) => ({ id: p.id, detail: p.detail }));
+    breve.pauses = result.pauses.map((p) => ({ id: p.id, detail: p.detail, ...(p.cuadro ? { cuadro: p.cuadro } : {}) }));
   }
   if (result.risk) {
     breve.riesgo = result.risk.risk;
