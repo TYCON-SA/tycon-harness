@@ -123,19 +123,21 @@ const readLock = (m) => { try { return JSON.parse(fs.readFileSync(lockOf(m), 'ut
 const startsOf = (m) => { try { return fs.readFileSync(path.join(m.sdir, 'office', 'starts.log'), 'utf8').trim().split('\n').filter(Boolean); } catch { return []; } };
 const logOf = (m) => { try { return fs.readFileSync(path.join(m.sdir, 'office', 'site-link.log'), 'utf8'); } catch { return ''; } };
 
-function run(file, args, env) {
+// Con `killAfterMs`, uno que no termina se corta ahí: cuenta lo que tardó hasta el corte, y su estado es null.
+function run(file, args, env, killAfterMs = 0) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     const c = spawn(process.execPath, [file, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const cut = killAfterMs ? setTimeout(() => c.kill('SIGKILL'), killAfterMs) : null;
     let stdout = ''; let stderr = '';
     c.stdout.on('data', (d) => { stdout += d; });
     c.stderr.on('data', (d) => { stderr += d; });
-    c.on('close', (status) => resolve({ status, stdout, stderr, ms: Date.now() - t0 }));
+    c.on('close', (status) => { clearTimeout(cut); resolve({ status, stdout, stderr, ms: Date.now() - t0 }); });
   });
 }
-async function hook(m, more) {
+async function hook(m, more, killAfterMs = 0) {
   applySite(m);
-  const r = await run(HOOK(), [], envOf(m, more));
+  const r = await run(HOOK(), [], envOf(m, more), killAfterMs);
   started.office(readLock(m));
   return r;
 }
@@ -1102,24 +1104,34 @@ test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, e
   assert.ok(await until(() => readLock(broken)), 'y lanzó el proceso');
   await stopServer(broken);
 
-  // el arranque no pasa de 3 s, ni con un sitio que acepta y no contesta: el gancho le espera 2 s y se corta solo a los
-  // 2,8 s de vida. En una máquina lenta, arrancar y cerrar Node se suma a eso: el tope pasa a ser 2 s más el doble de lo
-  // que tarda ahí, en el momento, el mismo gancho con un sitio que contesta; nunca más de 5 s
-  const answered = withSite(toy(), site.url);
-  const bare = await hook(answered);
-  assert.strictEqual(bare.status, 0, bare.stderr);
-  assert.strictEqual(bare.stdout.trim(), LINE(displayFingerprint(siteLink().readKey(answered.sdir).fingerprint)), 'el sitio contestó');
-  await stopServer(answered);
-  const limit = Math.min(5000, Math.max(3000, 2000 + 2 * bare.ms));
+  // un sitio que acepta y no contesta no cuelga el arranque: el gancho le espera 2 s y se corta solo a los 2,8 s de vida.
+  // Arrancar y cerrar Node se suma a eso, y en una máquina cargada varía de una corrida a la otra: el tope es la vida del
+  // gancho más el doble de lo que tarda ahí el mismo gancho con un sitio que contesta, medido antes y después, y se toma
+  // la más lenta de las dos. Una sola medición rápida dejaba un tope de 60 ms de margen. Colgado es no terminar: a los 8 s
+  // se corta y queda en rojo, sin colgar la suite
+  const HOOK_LIFE_MS = 2800;
+  const CAP_MS = 8000;
+  const answeredRun = async () => {
+    const answered = withSite(toy(), site.url);
+    const r = await hook(answered);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout.trim(), LINE(displayFingerprint(siteLink().readKey(answered.sdir).fingerprint)), 'el sitio contestó');
+    await stopServer(answered);
+    return r.ms;
+  };
+  const answeredBeforeMs = await answeredRun();
   site.hangEnroll = true;
   const hanging = withSite(toy(), site.url);
-  const slow = await hook(hanging);
+  const slow = await hook(hanging, {}, CAP_MS);
   site.hangEnroll = false;
-  assert.strictEqual(slow.status, 0);
-  t.diagnostic(`sin respuesta ${slow.ms} ms, con respuesta ${bare.ms} ms, tope ${limit} ms`);
-  assert.ok(slow.ms < limit, `${slow.ms} ms; tope ${limit} ms (con un sitio que contesta: ${bare.ms} ms)`);
-  assert.strictEqual(slow.stdout, '');
   await stopServer(hanging);
+  const answeredAfterMs = await answeredRun();
+  const baselineMs = Math.max(answeredBeforeMs, answeredAfterMs);
+  const limit = Math.min(CAP_MS, HOOK_LIFE_MS + 2 * baselineMs);
+  t.diagnostic(`sin respuesta ${slow.ms} ms, con respuesta ${answeredBeforeMs} y ${answeredAfterMs} ms, tope ${limit} ms`);
+  assert.ok(slow.ms < limit, `${slow.ms} ms; tope ${limit} ms (con un sitio que contesta: ${answeredBeforeMs} y ${answeredAfterMs} ms)`);
+  assert.strictEqual(slow.status, 0);
+  assert.strictEqual(slow.stdout, '');
   await site.stop();
 });
 
