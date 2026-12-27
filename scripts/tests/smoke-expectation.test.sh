@@ -28,8 +28,8 @@
 #   T23  sin temporal para la salida (mktemp falla) el comando corre, conserva su código y queda output: null
 #
 # 🔴 HOME falso siempre: el espejo de los humos (`gates.log`) vive bajo el home.
-# stable-data: lee el reloj a propósito y no compara contra un valor fijo: mide cuánto tarda un humo con un proceso de
-# fondo (T20), y el sello de cada humo lo pone smoke-run.sh con la hora real, que es lo que se prueba.
+# stable-data: el sello de cada humo lo pone smoke-run.sh con la hora real, que es lo que se prueba; no se compara contra
+# un valor fijo.
 # Correr: bash scripts/tests/smoke-expectation.test.sh
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -225,22 +225,25 @@ fi
 # ── casos de borde ──────────────────────────────────────────────────────────────────────
 # Un humo que deja un proceso de fondo con la salida abierta (arrancar la app para sembrar el «Given») no puede colgar
 # el envoltorio: con `| tee` se espera al último que tenga la salida abierta, que con un servidor es nunca.
-inicio=$(date +%s)
-# El proceso de fondo dura 8 s: más que los 5 s que se lo espera, y menos que la prueba, que después mira que su `tee`,
-# al terminar, no dejó el `.rc` suelto en $TMPDIR (el trap ya había borrado el temporal).
-aviso="$(bash "$SMOKE" "$EV" 9.20 -- sh -c 'sleep 8 & echo listo' 2>&1 >/dev/null)"; rc=$?
-dura=$(( $(date +%s) - inicio ))
+# El proceso de fondo sigue vivo hasta que la prueba lo suelta (o dos minutos): si el humo volvió antes, no lo esperó. No
+# se cuentan segundos, así una máquina lenta da lo mismo que una rápida.
+suelta="$TMP/t20-suelta"
+aviso="$(bash "$SMOKE" "$EV" 9.20 -- sh -c '(i=0; while [ ! -e "$0" ] && [ "$i" -lt 120 ]; do sleep 1; i=$((i+1)); done; : > "$0.fin") & echo listo' "$suelta" 2>&1 >/dev/null)"; rc=$?
+espero=no; [ -e "$suelta.fin" ] && espero=si
 f20="$EV/$(ultima "$EV/9.20-smoke-ledger.jsonl" 'e.output' 2>/dev/null)"
-sleep 5
+# Después, que su `tee`, al terminar, no dejó el `.rc` suelto en $TMPDIR (el trap ya había borrado el temporal).
+: > "$suelta"
+for _ in $(seq 1 60); do [ -e "$suelta.fin" ] && break; sleep 1; done
+sleep 3
 # La marca va dentro del sello: el sha del registro y del espejo es el del archivo con la marca.
-if [ "$rc" = 0 ] && [ "$dura" -lt 15 ] && echo "$aviso" | grep 'proceso de fondo' >/dev/null \
+if [ "$rc" = 0 ] && [ "$espero" = no ] && [ -e "$suelta.fin" ] && echo "$aviso" | grep 'proceso de fondo' >/dev/null \
   && [ -f "$f20" ] && grep -q 'listo' "$f20" && grep -q 'un proceso de fondo la mantenía abierta' "$f20" \
   && [ "$(ultima "$EV/9.20-smoke-ledger.jsonl" 'e.output_sha')" = "$(sha "$f20")" ] \
   && [ "$(ultima "$GATES" 'e.story==="9.20"?e.output_sha:""')" = "$(sha "$f20")" ] \
   && [ -z "$(ls -A "$TMPDIR")" ]; then
-  ok "T20 un proceso de fondo con la salida abierta no cuelga el humo (${dura}s), se avisa, la salida guardada lo dice dentro de su sello y no queda nada suelto"
+  ok "T20 un proceso de fondo con la salida abierta no cuelga el humo, se avisa, la salida guardada lo dice dentro de su sello y no queda nada suelto"
 else
-  no "T20 proceso de fondo: rc=$rc, ${dura}s, aviso: $aviso"
+  no "T20 proceso de fondo: rc=$rc, el humo lo esperó: $espero, aviso: $aviso"
 fi
 # `smoke-run.sh … | head -1`: si la copia de la salida se corta, el humo no puede contar con un pedazo.
 bash "$SMOKE" "$EV" 9.21 --acs 1 --pass-if 'imprime los números' -- node -e 'for(let i=0;i<200000;i++) console.log(i)' 2>/dev/null | head -1 >/dev/null

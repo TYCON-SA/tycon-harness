@@ -27,6 +27,7 @@ const access = require(path.join(H.SITE, 'access.js'));
 const { validarConfiguracion } = require(path.join(H.SITE, 'server.js'));
 const TAB = () => require(path.join(H.SITE, 'tabs', 'runs.js'));
 const NA = require('./lib/no-access.js');
+const { crecimientoEstable } = require('./lib/growth-ratio.js');
 
 const LEAD = 'lead@ejemplo.test';
 const DEV_A = 'dev-a@ejemplo.test';
@@ -2384,14 +2385,14 @@ test('Cambios_ConsolaLargaEnTiempoLineal — un comando con «sed -i» repetido 
   // 🔴 rojo: `destinosDeConsola` buscaba el archivo de cada `sed -i` hasta el fin del renglón: con el comando repetido,
   //    el tiempo crecía al cuadrado (70 KB, 1,7 s; unos MB pasaban los 10 minutos del hilo del resumen)
   const ch = require(path.join(__dirname, '..', 'nightly', 'dashboard', 'changes.js'));
-  // ~280 KB de cada forma: sin el tope, `sed -i` repetido tardaba unos 16 s y `open(` repetido unos 7 s; con el tope,
-  // menos de medio segundo cada una, así que los 3 s dejan margen para una máquina lenta de la CI
-  for (const cmd of ['sed -i x '.repeat(32000), 'python - <<x\nopen( '.repeat(1) + 'open( '.repeat(45000)]) {
+  // ~280 KB de cada forma contra un octavo: con el tope de caracteres da unas 8 veces, y sin él unas 64. Se compara el
+  // crecimiento y no los segundos: una máquina lenta tarda más en los dos largos
+  const formas = { 'sed -i': (n) => 'sed -i x '.repeat(n), 'open(': (n) => `python - <<x\n${'open( '.repeat(n)}` };
+  for (const [forma, grande] of [['sed -i', 32000], ['open(', 45000]]) {
     // stable-data: el reloj mide cuánto tarda la lectura; no compara fechas
-    const t = Date.now();
-    ch.destinosDeConsola(cmd);
-    const ms = Date.now() - t;
-    assert.ok(ms < 3000, `tardó ${ms} ms con ${cmd.slice(0, 12)}…`);
+    const medir = (n) => { const cmd = formas[forma](n); const t = process.hrtime.bigint(); ch.destinosDeConsola(cmd); return Number(process.hrtime.bigint() - t) / 1e6; };
+    const r = crecimientoEstable({ medir, chico: grande / 8, grande, tope: 20 });
+    assert.ok(r.veces <= 20, `«${forma}» repetido ocho veces más tardó ${r.veces.toFixed(1)} veces más (${r.chico.toFixed(0)} ms → ${r.grande.toFixed(0)} ms, ${r.vueltas} vueltas): lineal da unas 8`);
   }
   // una expresión de sed larga (más de 500 caracteres) sigue dando su archivo
   assert.deepStrictEqual(ch.destinosDeConsola(`sed -i 's/${'a'.repeat(1500)}/b/' docs/largo.md`), ['docs/largo.md']);

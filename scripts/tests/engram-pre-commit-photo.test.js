@@ -96,11 +96,15 @@ test('Photo_SeesTheSame · prepara lo que el sync creó o cambió, y no lo que y
 
 // 🔴 Falla con (T-1128, 14/12): `engram sync` relee todos los trozos de memoria del repo en cada commit; con la máquina
 //    muy cargada tardó 56 s, más que el tope entero del freno (50 s), y el commit no salía (2 de 2 intentos). Con un tope
-//    de 5 s, una exportación de 7 s es la misma cuenta (el tope es de todo el gancho: lo de antes de exportar ya gasta
-//    uno o dos segundos con la máquina cargada).
+//    más corto, una exportación que lo pasa por 2 s es la misma cuenta. El tope es de todo el gancho y la prórroga sólo
+//    llega con la exportación empezada: el de la prueba es el doble de lo que el gancho entero tarda acá con una
+//    exportación que no espera, entre 5 y 20 s. Con uno fijo, una máquina lenta lo gasta antes de exportar.
 test('Export_SlowerThanTheClock_GetsItsExtension · una exportación lenta termina y su trozo va en el commit', () => {
-  const r = correr('lenta', { engram: 'sleep 7\nprintf nuevo > .engram/chunks/lento.jsonl.gz', env: { TYCON_ENGRAM_HOOK_TIMEOUT_S: '5' } });
-  assert.equal(r.status, 0, `la exportación lenta no frena el commit (salió ${r.status} a los ${r.ms} ms)\n${r.stderr}`);
+  const sinEspera = correr('sin-espera', { engram: 'true' });
+  assert.equal(sinEspera.status, 0, sinEspera.stderr);
+  const tope = Math.min(20, Math.max(5, Math.ceil(sinEspera.ms * 2 / 1000)));
+  const r = correr('lenta', { engram: `sleep ${tope + 2}\nprintf nuevo > .engram/chunks/lento.jsonl.gz`, env: { TYCON_ENGRAM_HOOK_TIMEOUT_S: String(tope) } });
+  assert.equal(r.status, 0, `la exportación lenta no frena el commit (salió ${r.status} a los ${r.ms} ms, con ${tope} s de tope)\n${r.stderr}`);
   assert.deepEqual(r.preparado, ['.engram/chunks/lento.jsonl.gz']);
 });
 

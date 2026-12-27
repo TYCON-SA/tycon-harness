@@ -416,6 +416,20 @@ test('@story-10.33 T5b Shell_Bash32_MismaHuellaDeOtraFuente — la imagen de un 
   assert.ok(fs.readFileSync(log, 'utf8').split('\n').includes(BASH32_ECR), 'con otra huella tenía que pedir la imagen tal cual');
 });
 
+// Cuántas veces los programas solos puede tardar el control: además lee la línea de base y el cambio, y pide la versión
+const CHECK_OVER_PROGRAMS = 3;
+/** Lo que tarda acá un Node que saca `files` del índice de `d`, uno por uno, y se los pasa juntos a shellcheck. */
+function bareProgramsMs(d, bin, files) {
+  const code = `const { spawnSync } = require('child_process'); const [bin, ...files] = process.argv.slice(1);
+for (const f of files) if (spawnSync('git', ['show', ':' + f]).status !== 0) process.exit(8);
+process.exit(spawnSync(bin, ['--norc', '-s', 'bash', '-S', 'warning', '-f', 'json1', ...files]).status === 0 ? 0 : 9);`;
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, ['-e', code, bin, ...files], { cwd: d, encoding: 'utf8' });
+  const ms = Date.now() - t0;
+  assert.equal(r.status, 0, `la vara no midió nada: ${r.stderr}`);
+  return ms;
+}
+
 test('@story-10.13 @ac-16 T16 PreCommit_Shell_QuietAndFast — sin .sh calla; con diez, menos de 3 s', (t) => {
   const d = toyRepo(t);
   stage(d, 'scripts/lib/x.js', 'module.exports = 1;\n');
@@ -424,8 +438,20 @@ test('@story-10.13 @ac-16 T16 PreCommit_Shell_QuietAndFast — sin .sh calla; co
   assert.equal(quiet.out.trim(), '');
   const bin = needsShellcheck(t); if (!bin) return;
   for (let i = 0; i < 10; i++) stage(d, `scripts/lib/g${i}.sh`, '#!/usr/bin/env bash\nset -euo pipefail\necho "hola ${1:-}"\n');
-  const t0 = Date.now();
-  const r = run(['check', '--staged', '--root', d], { cwd: d, bin });
-  assert.equal(r.code, 0, r.out);
-  assert.ok(Date.now() - t0 < (process.env.CI ? 6000 : 3000), `tardó ${Date.now() - t0} ms`);
+  const files = Array.from({ length: 10 }, (_, i) => `scripts/lib/g${i}.sh`);
+  const checkMs = () => {
+    const t0 = Date.now();
+    const r = run(['check', '--staged', '--root', d], { cwd: d, bin });
+    const ms = Date.now() - t0;
+    assert.equal(r.code, 0, r.out);
+    return ms;
+  };
+  // los 3 s son en la máquina de quien commitea. En una más lenta, o que corre otras suites a la vez, el tope sale de lo
+  // que tardan ahí los mismos programas sin el control, y nunca pasa de 6 s. Cuenta el mejor de tres de cada uno, medidos
+  // de a pares
+  let ms = checkMs(); let vara = bareProgramsMs(d, bin, files);
+  const tope = () => Math.min(6000, Math.max(3000, vara * CHECK_OVER_PROGRAMS));
+  for (let i = 0; i < 2 && ms >= tope(); i++) { ms = Math.min(ms, checkMs()); vara = Math.min(vara, bareProgramsMs(d, bin, files)); }
+  t.diagnostic(`el control ${ms} ms, los programas solos ${vara} ms, tope ${tope()} ms`);
+  assert.ok(ms < tope(), `tardó ${ms} ms (el mejor de tres): con diez guiones tiene que tardar menos de ${tope()} ms (los programas solos: ${vara} ms)`);
 });
