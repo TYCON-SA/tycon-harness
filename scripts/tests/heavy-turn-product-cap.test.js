@@ -23,6 +23,7 @@
  *   T13 las suites del arnés no esperan el tope.
  *   T14 toma el lugar la espera viva más vieja.
  *   T15 dos portones que entran a la vez no pasan el tope: el que lo ve pasado suelta su lugar y espera.
+ *   T16 las pruebas que se repiten sobre la base para juzgar lo heredado corren con el lugar todavía tomado.
  * 🔴 Nada toca el HOME real: cada máquina de juguete vive en una carpeta temporal.
  */
 const test = require('node:test');
@@ -413,4 +414,35 @@ test('@story-9.29 @ac-2 T15 TopeDePruebas_DosALaVez_NoPasanElTope — si otro po
   } }), /cortada/);
   assert.match(out.lines[0], /espera: corren 2 de 2/);
   assert.strictEqual(waits(m).length, 1, 'queda en la fila');
+});
+
+test('@story-9.29 @ac-2 T16 TopeDePruebas_BaseMedida_DentroDelLugar — las pruebas que se repiten sobre la base corren con el lugar todavía tomado', { ...POSIX, timeout: 180000 }, async () => {
+  const m = toy();
+  machine(m, { max_heavy_runs: 1 });
+  const log = path.join(m.root, 'visto.txt');
+  // un jest falso: «vieja» falla siempre (también en la base), y cada vez anota si el lugar del portón sigue vivo
+  const bin = path.join(m.root, 'bin');
+  fs.mkdirSync(bin);
+  const look = `const fs=require('fs');const path=require('path');const d=process.env.FAKE_TURN_DIR;let v='sin lugar';try{for(const n of fs.readdirSync(d).filter((x)=>/^suite-turn(-\\d+)?\\.json$/.test(x))){const t=JSON.parse(fs.readFileSync(path.join(d,n),'utf8'));if(!t.cap)continue;try{process.kill(Number(t.pid),0);v='vivo';}catch(e){if(e.code==='EPERM')v='vivo';}}}catch(e){}fs.appendFileSync(process.env.FAKE_LOG,v+'\\n');`;
+  const write = `const r={numTotalTests:1,numFailedTests:1,numPassedTests:0,success:false,testResults:[{name:require('path').resolve('a.test.js'),status:'failed',assertionResults:[{fullName:'vieja',status:'failed'}]}]};require('fs').writeFileSync(process.env.OUT_FILE,JSON.stringify(r));`;
+  fs.writeFileSync(path.join(bin, 'npx'), `#!/usr/bin/env bash\nprev=""; for a in "$@"; do [ "$prev" = "--outputFile" ] && O="$a"; prev="$a"; done\nnode -e ${JSON.stringify(look)}\nOUT_FILE="$O" node -e ${JSON.stringify(write)}\nexit 1\n`);
+  fs.chmodSync(path.join(bin, 'npx'), 0o755);
+  // un producto con jest, su rama principal publicada en un remoto local y un cambio encima
+  const repo = gitRepo(path.join(m.root, 'prod'), { 'package.json': `${JSON.stringify({ name: 'p', version: '1.0.0', scripts: { test: 'jest' }, devDependencies: { jest: '29.0.0' } })}\n`, 'a.test.js': '\n', '.gitignore': 'node_modules\n' });
+  const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8', windowsHide: true });
+  const origin = path.join(m.root, 'origen.git');
+  spawnSync('git', ['clone', '-q', '--bare', repo, origin], { windowsHide: true });
+  git('remote', 'add', 'origin', origin);
+  git('fetch', '-q', 'origin');
+  git('remote', 'set-head', 'origin', 'main');
+  git('switch', '-q', '-c', 'historia');
+  fs.writeFileSync(path.join(repo, 'nuevo.txt'), 'x\n');
+  git('add', '-A');
+  git('-c', 'user.email=prueba@ejemplo.invalid', '-c', 'user.name=prueba', 'commit', '-q', '-m', 'historia');
+  const r = await gate(m, repo, 's-ana', [], { PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_LOG: log, FAKE_TURN_DIR: path.join(m.state, 'coordination') }).done;
+  const seen = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+  assert.ok(seen.length >= 2, `no corrió la base: ${seen.join(', ')}\n${r.out}`);
+  assert.deepStrictEqual(seen, seen.map(() => 'vivo'), `cada corrida, también la de la base, con el lugar tomado: ${seen.join(', ')}`);
+  assert.match(r.out, /ya fallaba en la base/);
+  assert.deepStrictEqual(HT.holders({ home: m.home }), [], 'lo soltó al terminar');
 });

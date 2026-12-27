@@ -1603,8 +1603,6 @@ else
         bash -c "set -o pipefail; npx vitest ${_TGF_VITEST} --coverage.enabled=false --reporter=json --outputFile $(printf %q "$RESULTS_DIR/vitest.json") 2>&1 | tee $(printf %q "$RESULTS_DIR/run.log")" ) || SUITE_EXIT=$?
   fi
 fi
-# las pruebas ya corrieron: el lugar del tope de pruebas queda para otra sesión
-tg_tope_soltar
 
 # De 3 a 7 son salidas del propio gate («sin suite», «no sé el alcance»…): una herramienta de pruebas que sale así
 # es un rojo, y se pasa a 1 como ya hace el corredor genérico.
@@ -1690,6 +1688,9 @@ if [[ "$RUNNER" != "suites-json" && "$SUITE_EXIT" == "1" ]]; then
     SUITE_EXIT=0
   fi
 fi
+# Las pruebas ya corrieron, también las que se repiten sobre la base: el lugar del tope de pruebas queda para otra sesión.
+# Una salida de antes (75, 78) o una medición de la base cortada lo suelta por la salida común, antes de los hermanos.
+tg_tope_soltar
 # Lo que corrió en esta corrida (la de arriba, una parte o un hermano) sale de la espera a main, suite por suite. Roja, con
 # una suite que esperaba: si main ya pasó y esta rama no lo trae, se dice antes de pedir que se arregle.
 if [[ "$RUNNER" == "suites-json" ]]; then
