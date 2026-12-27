@@ -140,8 +140,9 @@ test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
     heredoc('python3', `from pathlib import Path\np=Path('${ruta}')\nwith p.open('r+') as f:\n    f.write('x')`),
   ];
   for (const cmd of [...formas(CONTROL),
-    // un trozo absoluto reemplaza lo de antes, como en pathlib
-    heredoc('python3', `from pathlib import Path\np = Path('docs') / '${path.join(clon, CONTROL)}'\np.write_text('x')`),
+    // un trozo absoluto reemplaza lo de antes, como en pathlib (con barras normales: en un texto de python, `\t` de una
+    // ruta de Windows es un tabulador)
+    heredoc('python3', `from pathlib import Path\np = Path('docs') / '${path.join(clon, CONTROL).replace(/\\/g, '/')}'\np.write_text('x')`),
     // un trozo vacío no suma una barra: la ruta sigue relativa
     heredoc('python3', `from pathlib import Path\np = Path('') / '${CONTROL}'\np.write_text('x')`),
     // el modo en una variable, sobre una ruta de pathlib
