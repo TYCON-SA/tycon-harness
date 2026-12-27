@@ -648,6 +648,11 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   const anidada = sinTocar(raro, () => show(raro, undefined, { reglas: { sesionDeFondo: () => { adentro = show(raro); throw new Error('corto acá'); } } }));
   assert.deepStrictEqual([adentro.ok, adentro.falla, adentro.motivo], [false, true, 'ya hay otra consulta sin efectos en curso']);
   assert.strictEqual(anidada.falla, true);
+  // despertar PowerShell lanza un proceso: adentro de una consulta sin efectos, corta antes de lanzarlo
+  const lanzados = [];
+  const despierta = sinTocar(raro, () => show(raro, undefined, { reglas: { sesionDeFondo: () => ow.despertarPowerShell({ env: { CLAUDECODE: '1' }, plataforma: 'win32', spawn: (...a) => { lanzados.push(a); return { on() {}, unref() {} }; } }) } }));
+  assert.deepStrictEqual([despierta.ok, despierta.motivo, lanzados.length], [false, 'el freno escribiría antes del cuadro (despertar PowerShell)', 0]);
+  assert.strictEqual(ow.AYUDAS_DE_LAS_REGLAS.enModoSinEfectos(), false, 'el corte apaga el modo');
   const sl2 = require('../lib/signature-list.js');
   const llave = sl2.llave;
   try {
@@ -674,7 +679,7 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
 test('T23 SinEfectos_CadaEscritorDelFreno_TieneLaGuardaODiceSuMotivo', () => {
   const ESCRIBE = /(writeFileSync|appendFileSync|mkdirSync|renameSync|unlinkSync|rmSync|openSync|\.consumir\(|\.devolver\(|spawn\(|spawnSync\(|execFileSync\()/;
   const CON_GUARDA = {
-    'owner-window.js': ['avisarConsolaDesconocida', 'anotarMergeBypass', 'devolverLaAprobacion', 'anotarClickPerdido', 'escribirRegistro', 'anotarRojoPropio', 'lanzarAvisoDeFirma'],
+    'owner-window.js': ['avisarConsolaDesconocida', 'anotarMergeBypass', 'devolverLaAprobacion', 'anotarClickPerdido', 'escribirRegistro', 'anotarRojoPropio', 'lanzarAvisoDeFirma', 'despertarPowerShell'],
     'owner-window-rules.js': ['gastoDeLaAprobacion'],
   };
   const CON_SU_PROPIA_GUARDA = { 'owner-window.js': { anotarNegativa: 'if (sinEfectos) return false' }, 'owner-window-rules.js': { cuadroYaDado: 'enModoSinEfectos()' } };

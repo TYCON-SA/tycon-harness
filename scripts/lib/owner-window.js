@@ -202,9 +202,6 @@ function entornoDePowerShell(env = process.env) {
   return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)));
 }
 
-// El proceso aparte que despierta PowerShell: corre el programa con sus argumentos, que recibe en un JSON, y lo espera
-// hasta el tope; al vencer, corta sólo a ese hijo. Después termina solo
-const DESPERTADOR = "const [p, a, t] = JSON.parse(process.argv[1]); require('child_process').spawnSync(p, a, { stdio: 'ignore', windowsHide: true, timeout: t });";
 const TOPE_DESPERTAR_MS = 30000;
 
 /**
@@ -223,10 +220,15 @@ const TOPE_DESPERTAR_MS = 30000;
 function despertarPowerShell({ env = process.env, plataforma = process.platform, spawn = require('child_process').spawn, tope = TOPE_DESPERTAR_MS } = {}) {
   if (plataforma !== 'win32') return 'sin-windows';
   if (!env || env.CLAUDECODE !== '1') return 'sin-sesion';
-  const consulta = 'Get-CimInstance Win32_Process -Filter "ProcessId=$PID" | Out-Null';
+  // una consulta sin efectos (`cuadroSinEfectos`) no lanza procesos
+  sinEscribir('despertar PowerShell');
+  // el proceso aparte: corre el programa con sus argumentos, que recibe en un JSON, y lo espera hasta el tope; al vencer,
+  // corta sólo a ese hijo. Después termina solo
+  const despertador = "const [p, a, t] = JSON.parse(process.argv[1]); require('child_process').spawnSync(p, a, { stdio: 'ignore', windowsHide: true, timeout: t });";
+  const consulta ='Get-CimInstance Win32_Process -Filter "ProcessId=$PID" | Out-Null';
   const pedido = [`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta], tope];
   try {
-    const hijo = spawn(process.execPath, ['-e', DESPERTADOR, JSON.stringify(pedido)], { detached: true, stdio: 'ignore', windowsHide: true, env: entornoDePowerShell(env) });
+    const hijo = spawn(process.execPath, ['-e', despertador, JSON.stringify(pedido)], { detached: true, stdio: 'ignore', windowsHide: true, env: entornoDePowerShell(env) });
     // un error al lanzarlo llega después, como evento: sin quien lo escuche, tiraría abajo al freno que mostró el cuadro
     hijo.on('error', () => {});
     hijo.unref();
