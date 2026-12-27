@@ -2637,6 +2637,8 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
       ['src/RutaLiteral.cs', 'class RutaLiteral { string Dir = @"..\\BD"; }\n'],
       ['src/Carpeta.cs', 'class Carpeta { string Dir(string raiz) => Path.Combine(raiz, "BD"); }\n'],
       ['src/Fixtures.cs', 'class Fixtures { string Dir(string raiz) => Path.Combine(raiz, "tests", "Ventas.Tests", "Fixtures"); }\n'],
+      ['src/web/carga.ts', 'export const dir = `BD`;\n'],
+      ['src/DosTramos.cs', 'class DosTramos { string Dir = Path.Combine(raiz, "tests/Ventas.Tests"); }\n'],
       ['Dockerfile', 'FROM x\nCOPY BD /app/scripts\n'],
       ['ops/run.sh', 'cp -r BD "$DEST"\n'],
       // lo que no es código fuente cuenta la palabra suelta como siempre
