@@ -505,8 +505,9 @@ test('T5 SinPoderMedir_DiceQueNoMidio @story-9.19 @ac-9', () => {
 test('T5 SinLaPieza_LosFrenosSiguenYLoDicen @story-9.19 @ac-9', () => {
   const L = lab('record');
   const rota = path.join(L.casa, 'rota.js');
+  // con el código de un archivo que falta: es la falla que el freno de escrituras cuenta como pieza rota y frena todo
   fs.writeFileSync(rota, "const M = require('module'); const cargar = M._load;\n"
-    + "M._load = function (id, ...r) { if (/mode-switches\\.js$/.test(id)) throw new Error('pieza rota'); return cargar.call(this, id, ...r); };\n");
+    + "M._load = function (id, ...r) { if (/mode-switches\\.js$/.test(id)) throw Object.assign(new Error('pieza rota'), { code: 'MODULE_NOT_FOUND' }); return cargar.call(this, id, ...r); };\n");
   const env = { NODE_OPTIONS: `--require ${STUB} --require ${rota}` };
   const mira = consola(L, 'ls', env);
   assert.equal(mira.status, 0, contar(mira));
