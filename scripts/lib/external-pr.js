@@ -673,9 +673,10 @@ const SIN_ORDENES = String.raw`(?:[^;&|\x60(){}<>!$]|\$(?!\())*`;
 const VERBOS_DE_TEXTO = String.raw`gh\s+(?:pr|issue)\s+(?:create|edit|comment|review|close)\b`;
 const SOLO_TEXTO = new RegExp(String.raw`^\s*(?:(?:${VERBOS_DE_TEXTO}|git\s+(?:commit|tag|notes)\b)${SIN_ORDENES}\$\(\s*cat\s*`
   + String.raw`|${VERBOS_DE_TEXTO}${SIN_ORDENES}(?:--body-file|-F)[\s=]+-\s*|cat\s*>>?\s*[^\s;&|<>()\x60$]+\s*)$`);
-const REDEFINE = /\b(?:cat|gh|git)\s*\(\s*\)|\bfunction\s+(?:cat|gh|git)\b|\balias\b|\bPATH\s*\+?=|\bhash\s+-p|\benable\b|\bBASH_ENV\b|\bENV=/;
+// cualquier función, alias o camino de programas nuevo, fuera de los cuerpos y sin comillas ni barras (`ca''t() {`, `\cat() {`)
+const REDEFINE = /\(\s*\)|\bfunction\s|\balias\b|\bPATH\s*\+?=|\bhash\s+-p|\benable\b|\bBASH_ENV\b|\bENV=/;
 function cuerpoSoloTexto(cmd, h) {
-  if (REDEFINE.test(cmd)) return false;
+  if (REDEFINE.test(SP.sinHeredocs(cmd).replace(/["'\\]/g, ''))) return false;
   // sin lo de adentro de los textos que no corren nada (un título con paréntesis), y después sin comillas ni barras
   const delante = cmd.slice(cmd.lastIndexOf('\n', h.indice - 1) + 1, h.indice).replace(/(?<!\$)'[^']*'|"[^"$\x60\\]*"/g, '""')
     .replace(/\$(?=['"])/g, '').replace(/["'\\]/g, '');

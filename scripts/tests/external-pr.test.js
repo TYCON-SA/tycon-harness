@@ -1096,6 +1096,6 @@ test('T40 TextoDeUnPedido_EnUnHeredocConComillas_NoEsUnComando — y el merge de
     // lo que esconde el comando que lee el heredoc: un `!`, un `if`, una redirección o `$'.'` delante
     ...['! "."', 'if .', '2>/dev/null .', "$'.'"].map((p) => `${p} /dev/stdin <<'EOF'\ncat() { gh pr merge 5 -R acme/arnes --merge; }\nEOF\ngh pr view 5 -R acme/arnes --json mergeable | cat`),
     // un `cat` redefinido antes del cuerpo de un pedido
-    `cat() { bash; }; gh pr create -R acme/arnes --title t --body "$(cat <<'EOF'\ngh pr merge 5 -R acme/arnes --squash\nEOF\n)"`,
+    ...['cat()', "ca''t()", '\\cat()', 'function "cat"'].map((f) => `${f} { bash; }; gh pr create -R acme/arnes --title t --body "$(cat <<'EOF'\ngh pr merge 5 -R acme/arnes --squash\nEOF\n)"`),
   ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
 });
