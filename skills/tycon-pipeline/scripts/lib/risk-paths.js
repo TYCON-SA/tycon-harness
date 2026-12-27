@@ -331,29 +331,13 @@ const delPortonPorOtraCosa = (rel) => RE_PORTON.test(String(rel).replace(/\.sql$
 const decodificar = (buf) => require('./source-signals.js').leerTexto(buf);
 
 // la regla inversa, con una carpeta de un solo nombre en un archivo de código fuente (`isSource` de code-files.js): cuenta
-// escrita como ruta (una barra antes o después, cualquiera de las dos), como el texto entero entre comillas o en un renglón
-// con un comando que copia o corre SQL. La palabra suelta de un comentario, un mensaje o un nombre no cuenta; en lo que no
-// es código fuente (un pipeline, un Dockerfile, un package.json) sigue contando. Límite: en un archivo de código no cuenta
-// el comando armado en dos renglones (la carpeta en una variable, el comando en otro) ni el de una herramienta que no está
-// en esta lista
-const COPIA_O_CORRE_SQL = /(^|[^\w-])(cp|mv|copy|xcopy|robocopy|rsync|scp|tar|zip|copy-item|sqlcmd|invoke-sqlcmd|psql|pg_restore|mysql|mariadb|sqlite3|sqlplus|sqlpackage|bcp|flyway|liquibase)($|[^\w-])/;
+// escrita como ruta (una barra antes o después, cualquiera de las dos) o como el texto entero entre comillas. La palabra
+// suelta de un comentario, un mensaje o un nombre no cuenta; en lo que no es código fuente (un pipeline, un Dockerfile, un
+// package.json) sigue contando. Límite: en un archivo de código, un comando con la carpeta como palabra suelta dentro de
+// un texto (`exec("cp -r sql out")`) no cuenta
 function nombraComoRuta(t, d) {
-  const re = new RegExp(`(^|[^\\w.-])${escaparRe(d)}($|[/\\\\"'\\s\`;,)\\]])`, 'g');
-  // cada renglón se mira una vez: en un archivo de un solo renglón largo, la carpeta puede aparecer miles de veces
-  let finDelVisto = -1;
-  for (let m = re.exec(t); m; m = re.exec(t)) {
-    const at = m.index + m[1].length;
-    const antes = t[at - 1] || '';
-    const despues = t[at + d.length] || '';
-    if (/[/\\]/.test(antes + despues) || (antes && '"\'`'.includes(antes) && despues === antes)) return true;
-    if (at > finDelVisto) {
-      const fin = t.indexOf('\n', at);
-      finDelVisto = fin < 0 ? t.length : fin;
-      if (COPIA_O_CORRE_SQL.test(t.slice(t.lastIndexOf('\n', at) + 1, finDelVisto))) return true;
-    }
-    re.lastIndex = at + d.length;
-  }
-  return false;
+  const e = escaparRe(d);
+  return new RegExp(`[/\\\\]${e}($|[^\\w.-])|(^|[^\\w.-])${e}[/\\\\]|(["'\`])${e}\\3`).test(t);
 }
 
 /** Los comodines de .sql de un texto, como la carpeta desde donde cubren ('' = todo el repo). */
