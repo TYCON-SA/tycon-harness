@@ -721,6 +721,7 @@
 /skills/tycon-pipeline/scripts/lib/round-seen.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-close.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-dir.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/run-facts.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-lines.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-mode.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-size.js @TYCON-SA/harness-owners

@@ -5415,6 +5415,12 @@
       "requiere": []
     },
     {
+      "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.13, tanda a: el nivel y el esfuerzo de cada paso del modo (tycon-pipeline/scripts/lib/step-runners.js). Quién hace cada paso por herramienta, el nivel y el esfuerzo de cada lanzamiento con la excepción del revisor y el pedido de la corrida, el techo de esfuerzo, el máximo que pide el dev, lo anotado en la carpeta de la ejecución y en el gancho, y sin modo todo como hoy. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/step-runners.test.js",
