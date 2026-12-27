@@ -8,11 +8,18 @@
  * «Funcionalidad nueva» (el predeterminado), «Mejora», «Cambio chico» y «Urgencia». Un modo de la organización con el
  * id de uno de fábrica lo reemplaza; uno con otro id se suma. Un modo archivado no se ofrece, pero conserva su historial.
  *
- * La forma de un modo (exactamente estas claves):
+ * La forma de un modo:
  *   { version: 1, id, name, default, archived, delegate, priority, story: «full» | «short» | «none»,
- *     steps: { <paso>: { on, checks: { <casilla>: <bool> }, max_rounds: 1..6, level, effort } } }
+ *     steps: { <paso>: { on, checks: { <casilla>: <bool> }, max_rounds: 1..6, level, effort, actions } } }
  * Los once pasos están siempre, también los fijos, para que la forma sea una sola. `level` es un nivel de
  * `models.js` (`LEVELS`), nunca el nombre de un modelo: el modo sobrevive a los cambios de modelos.
+ *
+ * Un modo escrito por otra versión del arnés sigue valiendo (`completeMode`). Lo que le falta entra con el valor del modo
+ * de fábrica del mismo id; en un modo inventado por la organización, con el valor que cuida (`cuida` de cada paso y de
+ * cada casilla, `CARE` para las demás claves). Lo que el modo no puede tener, porque le falta la historia, el paso o la
+ * casilla que necesita, entra apagado. Lo que esta versión no conoce se ignora. `check` dice las dos cosas. Lo que conoce y
+ * está mal escrito sigue siendo un problema. Adentro de `actions` no se completa ni se ignora nada: una opción mal escrita
+ * ahí podría dejar de frenar sin que nadie lo note.
  *
  * Quién valida qué. `team-repos.js` sólo mira la forma de la sección (un objeto de objetos): con otra forma la descarta
  * entera y el archivo sigue valiendo. Cada modo lo valida este archivo: un modo roto queda afuera y los demás siguen.
@@ -23,12 +30,13 @@
  * los leen sus pruebas, esta línea de comandos y «Corrió con» (scripts/lib/ran-with.js), que sólo anota cuáles estaban
  * activos al arrancar una ejecución.
  *
- *   readModes({ tree }) → { all, active, default, defaultSource, problems }
- *   validateMode(mode, { key }) → [<problema>, …]
+ *   readModes({ tree }) → { all, active, default, defaultSource, problems, completed: [{ modo, ruta, valor }], ignored: [{ modo, ruta }] }
+ *   completeMode(mode, { key }) → { mode, completed: [{ ruta, valor }], ignored: [{ ruta }], problems }
+ *   validateMode(mode, { key }) → [<problema>, …], los del modo ya completado
  *   stepsOf(mode) → los ids de `steps.js` que corren en ese modo, en su orden
  *
  * Línea de comandos:
- *   node scripts/lib/work-modes.js check [--tree <carpeta>]   los modos activos, el predeterminado y los problemas
+ *   node scripts/lib/work-modes.js check [--tree <carpeta>]   los modos activos, el predeterminado, lo completado, lo ignorado y los problemas
  *   node scripts/lib/work-modes.js list --json [--tree <carpeta>]   lo que devuelve readModes
  * Sale 0 sin problemas, 1 con problemas (un modo roto, sin predeterminado, la sección con otra forma, la capa pide una
  * versión del arnés que no conoce la sección) y 2 si la carpeta no existe o no se puede leer.
@@ -58,9 +66,10 @@ const DEFAULT_ID = 'new-feature';
  * Los pasos de un modo, en el orden de la ejecución, sacados de los datos de los pasos (steps.json, `mode` y `modePart`). `runs`: los
  * pasos de `steps.js` que corren si éste está prendido (`plan-review` vive hoy adentro de `approve-plan`, así que no suma
  * uno propio). `core`: no se apaga. `needs`: el paso que tiene que estar prendido. `needsStory`: no se prende sin historia.
+ * `cuida`: cómo entra en un modo de la organización que no lo escribe.
  */
 const modeStep = (id, m, runs) => Object.freeze({ id, name: m.name, runs, ...(m.core ? { core: true } : {}), ...(m.needs ? { needs: m.needs } : {}),
-  ...(m.needsStory ? { needsStory: true } : {}) });
+  ...(m.needsStory ? { needsStory: true } : {}), cuida: m.cuida });
 const MODE_STEPS = Object.freeze(STEPS.flatMap((s) => [...(s.modePart ? [modeStep(s.modePart.id, s.modePart, [])] : []),
   ...(s.mode ? [modeStep(s.id, s.mode, [s.id, ...(s.mode.alsoRuns || [])])] : [])]));
 const STEP_IDS = Object.freeze(MODE_STEPS.map((s) => s.id));
@@ -123,61 +132,125 @@ const FACTORY_MODES = deepFreeze([
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const show = (v) => JSON.stringify(v);
 const isComment = (k) => k.startsWith('__');
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/** Lo que vale cada clave que un modo inventado por la organización no escribe. El `id` es su clave en la sección, y el nombre, el id. */
+const CARE = deepFreeze({
+  mode: { version: VERSION, default: false, archived: false, delegate: false, priority: false, story: 'full' },
+  step: { max_rounds: 3, level: 'balanced', effort: 'medium', actions: { before: [], after: [] } },
+});
 
 /**
- * Los problemas de un modo; `[]` si está bien. `key` es su clave en la sección (sin ella, no se compara con el id).
- * Cada problema es un texto que nombra el modo, la clave y el valor: nada se ignora en silencio.
+ * Una copia de `mode` con lo que le falta, lo que se completó, lo que esta versión no conoce y los problemas que quedan.
+ * Un paso que falta entero es un solo renglón. Lo que no se conoce queda en la copia: la puede leer una versión que sí.
  */
-function validateMode(mode, { key } = {}) {
+function completeMode(mode, { key } = {}) {
+  const completed = [];
+  const ignored = [];
+  if (!isObject(mode)) return { mode, completed, ignored, problems: problemsOf(mode, { key }) };
+  const out = clone(mode);
+  const id = key === undefined ? out.id : key;
+  const factory = FACTORY_MODES.find((m) => m.id === id);
+  const fill = (o, k, ruta, valor, list = completed) => {
+    if (o[k] !== undefined || valor === undefined) return;
+    o[k] = clone(valor);
+    list.push({ ruta, valor: o[k] });
+  };
+  const ignore = (o, known, at) => { for (const k of Object.keys(o)) if (!known.includes(k)) ignored.push({ ruta: `${at}${k}` }); };
+
+  ignore(out, MODE_KEYS, '');
+  const base = factory || { ...CARE.mode, id, name: id };
+  for (const k of MODE_KEYS) if (k !== 'steps') fill(out, k, k, base[k]);
+  if (out.steps === undefined) out.steps = {};
+  if (isObject(out.steps)) {
+    ignore(out.steps, STEP_IDS, 'steps.');
+    const noStory = (x) => Boolean(x.needsStory) && out.story === 'none';
+    for (const s of MODE_STEPS) {
+      const at = `steps.${s.id}`;
+      const whole = out.steps[s.id] === undefined;
+      if (whole) out.steps[s.id] = {};
+      const step = out.steps[s.id];
+      if (!isObject(step)) continue;
+      const list = whole ? [] : completed;
+      const from = factory && factory.steps[s.id];
+      // `needs` nombra un paso anterior de la lista, que ya está completo
+      const can = s.core || !(noStory(s) || (s.needs && !(isObject(out.steps[s.needs]) && out.steps[s.needs].on === true)));
+      fill(step, 'on', `${at}.on`, can && (from ? from.on : s.cuida), list);
+      ignore(step, STEP_KEYS, `${at}.`);
+      for (const k of STEP_KEYS) if (k !== 'checks') fill(step, k, `${at}.${k}`, (from || CARE.step)[k], list);
+      if (step.checks === undefined) step.checks = {};
+      if (isObject(step.checks)) {
+        ignore(step.checks, MODE_CHECKS.map((c) => c.id), `${at}.checks.`);
+        for (const c of MODE_CHECKS.filter((x) => x.step === s.id)) {
+          const canCheck = step.on === true && !noStory(c) && (!c.needsCheck || step.checks[c.needsCheck] === true);
+          fill(step.checks, c.id, `${at}.checks.${c.id}`, canCheck && (from ? from.checks[c.id] : c.cuida), list);
+        }
+      }
+      if (whole) completed.push({ ruta: at, valor: step });
+    }
+  }
+  return { mode: out, completed, ignored, problems: problemsOf(out, { key }) };
+}
+
+const validateMode = (mode, o) => completeMode(mode, o).problems;
+
+/** Dónde va un paso o una casilla que esta versión conoce; `null` si no lo conoce. */
+function placeOf(name) {
+  if (STEP_IDS.includes(name)) return `steps.${name}`;
+  const c = MODE_CHECKS.find((x) => x.id === name);
+  return c ? `steps.${c.step}.checks.${name}` : null;
+}
+
+/**
+ * Los problemas de un modo ya completado; `[]` si está bien. `key` es su clave en la sección (sin ella, no se compara con
+ * el id). Cada problema es un texto que nombra el modo, la clave y el valor.
+ */
+function problemsOf(mode, { key } = {}) {
   const label = `modo «${key || (isObject(mode) && typeof mode.id === 'string' ? mode.id : '?')}»`;
   const out = [];
   const add = (where, message) => out.push(`${label}: ${where ? `${where}: ` : ''}${message}`);
   if (!isObject(mode)) { add('', `tiene que ser un objeto (es ${show(mode)})`); return out; }
+  // un paso o una casilla que se conoce, escrito en otro lugar, está mal escrito: no es de una versión más nueva
+  const misplaced = (o, known, at) => {
+    for (const k of Object.keys(o)) if (!known.includes(k) && placeOf(k)) add(`${at}${k}`, `no va acá: su lugar es ${placeOf(k)}`);
+  };
 
-  for (const k of Object.keys(mode)) if (!MODE_KEYS.includes(k)) add(k, `clave desconocida (vale ${show(mode[k])})`);
-  for (const k of MODE_KEYS) if (mode[k] === undefined) add(k, 'falta');
-
-  if (mode.version !== undefined && mode.version !== VERSION) add('version', `tiene que ser ${VERSION} (es ${show(mode.version)})`);
-  if (mode.id !== undefined) {
-    if (typeof mode.id !== 'string' || !ID_RE.test(mode.id) || mode.id.length > ID_MAX) add('id', `tiene que ser minúsculas, números y guiones, hasta ${ID_MAX} letras (es ${show(mode.id)})`);
-    else if (key !== undefined && mode.id !== key) add('id', `tiene que ser igual a su clave en la sección, «${key}» (es ${show(mode.id)})`);
-  }
-  if (mode.name !== undefined && (typeof mode.name !== 'string' || !mode.name.trim() || [...mode.name.normalize('NFC')].length > NAME_MAX)) add('name', `tiene que ser un texto no vacío de hasta ${NAME_MAX} letras (es ${show(mode.name)})`);
+  misplaced(mode, MODE_KEYS, '');
+  if (mode.version !== VERSION) add('version', `tiene que ser ${VERSION} (es ${show(mode.version)})`);
+  if (typeof mode.id !== 'string' || !ID_RE.test(mode.id) || mode.id.length > ID_MAX) add('id', `tiene que ser minúsculas, números y guiones, hasta ${ID_MAX} letras (es ${show(mode.id)})`);
+  else if (key !== undefined && mode.id !== key) add('id', `tiene que ser igual a su clave en la sección, «${key}» (es ${show(mode.id)})`);
+  if (typeof mode.name !== 'string' || !mode.name.trim() || [...mode.name.normalize('NFC')].length > NAME_MAX) add('name', `tiene que ser un texto no vacío de hasta ${NAME_MAX} letras (es ${show(mode.name)})`);
   for (const k of ['default', 'archived', 'delegate', 'priority']) {
-    if (mode[k] !== undefined && typeof mode[k] !== 'boolean') add(k, `tiene que ser true o false (es ${show(mode[k])})`);
+    if (typeof mode[k] !== 'boolean') add(k, `tiene que ser true o false (es ${show(mode[k])})`);
   }
-  if (mode.story !== undefined && !STORY_VALUES.includes(mode.story)) add('story', `tiene que ser ${STORY_VALUES.join(', ')} (es ${show(mode.story)})`);
+  if (!STORY_VALUES.includes(mode.story)) add('story', `tiene que ser ${STORY_VALUES.join(', ')} (es ${show(mode.story)})`);
 
-  if (mode.steps === undefined) return out;
   if (!isObject(mode.steps)) { add('steps', `tiene que ser un objeto con los ${STEP_IDS.length} pasos (es ${show(mode.steps)})`); return out; }
   const before = out.length;
-  for (const k of Object.keys(mode.steps)) if (!STEP_IDS.includes(k)) add(`steps.${k}`, `paso desconocido (vale ${show(mode.steps[k])})`);
+  misplaced(mode.steps, STEP_IDS, 'steps.');
   for (const s of MODE_STEPS) {
     const at = `steps.${s.id}`;
     const step = mode.steps[s.id];
-    if (step === undefined) { add(at, 'falta'); continue; }
     if (!isObject(step)) { add(at, `tiene que ser un objeto con ${STEP_KEYS.join(', ')} (es ${show(step)})`); continue; }
-    for (const k of Object.keys(step)) if (!STEP_KEYS.includes(k)) add(`${at}.${k}`, `clave desconocida (vale ${show(step[k])})`);
-    for (const k of STEP_KEYS) if (step[k] === undefined) add(`${at}.${k}`, 'falta');
-    if (step.on !== undefined && typeof step.on !== 'boolean') add(`${at}.on`, `tiene que ser true o false (es ${show(step.on)})`);
-    if (step.max_rounds !== undefined && !(Number.isInteger(step.max_rounds) && step.max_rounds >= ROUNDS_MIN && step.max_rounds <= ROUNDS_MAX)) {
+    misplaced(step, STEP_KEYS, `${at}.`);
+    if (typeof step.on !== 'boolean') add(`${at}.on`, `tiene que ser true o false (es ${show(step.on)})`);
+    if (!(Number.isInteger(step.max_rounds) && step.max_rounds >= ROUNDS_MIN && step.max_rounds <= ROUNDS_MAX)) {
       add(`${at}.max_rounds`, `tiene que ser un entero de ${ROUNDS_MIN} a ${ROUNDS_MAX} (es ${show(step.max_rounds)})`);
     }
-    if (step.level !== undefined && !LEVELS.includes(step.level)) add(`${at}.level`, `tiene que ser ${LEVELS.join(', ')} (es ${show(step.level)})`);
-    if (step.effort !== undefined && !EFFORTS.includes(step.effort)) add(`${at}.effort`, `tiene que ser ${EFFORTS.join(', ')} (es ${show(step.effort)})`);
-    if (step.checks === undefined) continue;
+    if (!LEVELS.includes(step.level)) add(`${at}.level`, `tiene que ser ${LEVELS.join(', ')} (es ${show(step.level)})`);
+    if (!EFFORTS.includes(step.effort)) add(`${at}.effort`, `tiene que ser ${EFFORTS.join(', ')} (es ${show(step.effort)})`);
     if (!isObject(step.checks)) { add(`${at}.checks`, `tiene que ser un objeto de casillas (es ${show(step.checks)})`); continue; }
     const own = checksOfStep(s.id);
-    for (const c of Object.keys(step.checks)) {
+    misplaced(step.checks, MODE_CHECKS.map((c) => c.id), `${at}.checks.`);
+    for (const k of STEP_KEYS) if (k in step.checks) add(`${at}.checks.${k}`, `no va acá: su lugar es ${at}.${k}`);
+    for (const { id: c } of MODE_CHECKS) {
+      if (step.checks[c] === undefined) continue;
+      // una casilla de otro paso se conoce y está mal puesta: no es una de una versión más nueva
       if (!own.includes(c)) add(`${at}.checks.${c}`, own.length ? `no es una casilla de este paso (las suyas: ${own.join(', ')})` : 'este paso no tiene casillas');
       else if (typeof step.checks[c] !== 'boolean') add(`${at}.checks.${c}`, `tiene que ser true o false (es ${show(step.checks[c])})`);
     }
-    for (const c of own) if (step.checks[c] === undefined) add(`${at}.checks.${c}`, 'falta');
   }
-  for (const s of MODE_STEPS) {
-    const step = mode.steps[s.id];
-    if (isObject(step) && step.actions !== undefined) actionProblems(s.id, step.actions, add);
-  }
+  for (const s of MODE_STEPS) if (isObject(mode.steps[s.id])) actionProblems(s.id, mode.steps[s.id].actions, add);
   // las dependencias se miran sólo sobre una forma sana: con un paso mal escrito, el problema ya está dicho
   if (out.length > before) return out;
   out.push(...dependencyProblems(mode, label));
@@ -248,11 +321,10 @@ function stepsOf(mode) {
   return STEPS.map((s) => s.id).filter((id) => running.has(id));
 }
 
-const clone = (o) => JSON.parse(JSON.stringify(o));
 const withSource = (mode, source) => ({ ...clone(mode), source });
 const factoryResult = (problems) => {
   const all = FACTORY_MODES.map((m) => withSource(m, 'factory'));
-  return { all, active: all, default: all.find((m) => m.id === DEFAULT_ID), defaultSource: 'factory', problems };
+  return { all, active: all, default: all.find((m) => m.id === DEFAULT_ID), defaultSource: 'factory', problems, completed: [], ignored: [] };
 };
 
 /** La sección `work_modes` del `team-repos.json` de `tree`, leída con el lector del arnés. */
@@ -285,16 +357,20 @@ function readModes({ tree = ROOT } = {}) {
   const { section, problems } = readSection(tree);
   if (!isObject(section) || !Object.keys(section).some((k) => !isComment(k))) return factoryResult(problems);
 
+  const completed = [];
+  const ignored = [];
   const byId = new Map(FACTORY_MODES.map((m) => [m.id, withSource(m, 'factory')]));
   for (const [key, mode] of Object.entries(section)) {
     if (isComment(key)) continue;
-    const ps = validateMode(mode, { key });
+    const { problems: ps, ...r } = completeMode(mode, { key });
     if (ps.length) {
       const kept = byId.has(key) && byId.get(key).source === 'factory' ? ' (queda el de fábrica)' : '';
       problems.push(`modo «${key}» no se usa${kept}: ${ps.map((p) => p.replace(/^modo «[^»]*»: /, '')).join('; ')}`);
       continue;
     }
-    byId.set(key, withSource(mode, 'organization'));
+    byId.set(key, withSource(r.mode, 'organization'));
+    completed.push(...r.completed.map((c) => ({ modo: key, ...c })));
+    ignored.push(...r.ignored.map((c) => ({ modo: key, ...c })));
   }
 
   // un nombre repetido entre los activos confundiría a quien elige: el segundo queda afuera. Se comparan sin mayúsculas,
@@ -320,6 +396,10 @@ function readModes({ tree = ROOT } = {}) {
     all.push(mode);
   }
 
+  // lo que se completó o se ignoró se dice sólo de los modos que quedaron
+  const kept = ({ modo }) => all.some((m) => m.id === modo && m.source === 'organization');
+  const seen = { completed: completed.filter(kept), ignored: ignored.filter(kept) };
+
   let active = all.filter((m) => !m.archived);
   if (!active.length) {
     problems.push(`todos los modos están archivados: queda «${DEFAULT_ID}» de fábrica para que la organización tenga uno`);
@@ -327,12 +407,12 @@ function readModes({ tree = ROOT } = {}) {
   }
   for (const m of all) if (m.archived && m.default) problems.push(`el predeterminado «${m.id}» está archivado`);
   const defaults = active.filter((m) => m.default);
-  if (defaults.length === 1) return { all, active, default: defaults[0], defaultSource: defaults[0].source, problems };
+  if (defaults.length === 1) return { all, active, default: defaults[0], defaultSource: defaults[0].source, problems, ...seen };
   problems.push(defaults.length
     ? `hay ${defaults.length} modos predeterminados (${defaults.map((m) => `«${m.id}»`).join(', ')}): tiene que haber uno solo`
     : 'ningún modo activo es el predeterminado');
   problems.push(`el predeterminado es «${DEFAULT_ID}» de fábrica, el de más controles`);
-  return { all, active, default: withSource(FACTORY_MODES[0], 'factory'), defaultSource: 'fallback', problems };
+  return { all, active, default: withSource(FACTORY_MODES[0], 'factory'), defaultSource: 'fallback', problems, ...seen };
 }
 
 // ── la línea de comandos ─────────────────────────────────────────────────────────────────────────────────────────
@@ -376,6 +456,12 @@ function versionProblems(tree) {
   return [`la capa pide el arnés ${req.version} (${req.from}) y work_modes lo conoce desde ${ORG.WORK_MODES_SINCE}: una máquina con un arnés anterior rechazaría la capa entera; subí la versión que pide la capa`];
 }
 
+/** Un valor completado para quien mantiene: prendido o apagado (de un paso entero, si corre), o el valor tal cual. */
+function sayValue(valor) {
+  const v = isObject(valor) && 'on' in valor ? valor.on : valor;
+  return typeof v === 'boolean' ? (v ? 'prendido' : 'apagado') : show(v);
+}
+
 function main(argv) {
   const [cmd, ...rest] = argv;
   const at = rest.indexOf('--tree');
@@ -404,18 +490,23 @@ function main(argv) {
   const lines = [`modos de trabajo de ${path.resolve(tree)}:`];
   for (const m of r.active) lines.push(`  ${m.id === r.default.id && m.source === r.default.source ? '★' : '·'} ${m.id} — ${m.name} (${m.source === 'factory' ? 'de fábrica' : 'de la organización'})`);
   lines.push(`  predeterminado: ${r.default.id}${r.defaultSource === 'fallback' ? ' (de fábrica, porque el de la organización no vale)' : ''}`);
+  for (const c of r.completed) lines.push(`  el modo «${c.modo}» no tiene «${c.ruta}»: vale ${sayValue(c.valor)} hasta que el perfil lo escriba`);
+  for (const c of r.ignored) lines.push(`  el modo «${c.modo}» trae «${c.ruta}», que esta versión no conoce: lo ignoro`);
   if (problems.length) {
     lines.push(`${problems.length} problema(s):`);
     for (const p of problems) lines.push(`  ✖ ${p}`);
   } else lines.push('sin problemas');
-  process.stdout.write(`${lines.join('\n')}\n`);
+  // las claves y los valores los escribe el perfil: un renglón es uno solo, y sin `##` ni `::`, con que una compilación
+  // recibe órdenes de lo que se imprime
+  const seguro = (l) => l.replace(/[\r\n\p{Zl}\p{Zp}]+/gu, ' ').replace(/#{2,}/g, '#').replace(/:{2,}/g, ':');
+  process.stdout.write(`${lines.map(seguro).join('\n')}\n`);
   return problems.length ? 1 : 0;
 }
 
 module.exports = {
   VERSION, MODE_KEYS, STEP_KEYS, STORY_VALUES, EFFORTS, MODE_STEPS, MODE_CHECKS, STEP_IDS, FACTORY_MODES, DEFAULT_ID,
   CONTROL_STEPS, ACTION_MOMENTS, ACTIONS_MAX,
-  validateMode, readModes, stepsOf, layerRequires,
+  completeMode, validateMode, readModes, stepsOf, layerRequires,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
