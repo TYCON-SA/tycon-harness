@@ -1332,11 +1332,14 @@ test('Regresion_SinPaginas_ElRelojDePedidosSeCorta_LaVidaLaDecideReviewLife: con
   const opened = (ws) => new Promise((resolve) => { if (ws.fotos.length) resolve(); else ws.once('message', () => resolve()); });
   const closeOf = (ws) => new Promise((resolve) => { ws.once('close', resolve); ws.close(); });
   const waitAll = (lock, ms) => until(() => !alive(lock.pid), ms);
+  // la lectura de los pedidos se apaga con TYCON_STUCK_PR_NOTICE=0, como lo traen las casas de prueba de la
+  // coordinadora: el proceso de la oficina de esta prueba la tiene prendida (T-2318)
+  const prOn = { TYCON_STUCK_PR_NOTICE: '1' };
 
   // sin sitio: la página sostiene el proceso y el reloj de los pedidos; sin ella, las dos cosas se cortan
   const a = toy();
   const readerA = fakePrReader(a);
-  assert.strictEqual((await openLocal(a, { TYCON_WAIT_TIMES: 'office.idle_ms=2000,office.pr_photo_ms=200', TYCON_OFFICE_PR_REFRESH: readerA.script, TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
+  assert.strictEqual((await openLocal(a, { ...prOn, TYCON_WAIT_TIMES: 'office.idle_ms=2000,office.pr_photo_ms=200', TYCON_OFFICE_PR_REFRESH: readerA.script, TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
   const lockA = readLock(a);
   assert.ok(alive(lockA.pid), 'sin páginas, el proceso espera su reloj');
   assert.strictEqual(readerA.reads(), 0, 'sin páginas no se leen los pedidos');
@@ -1377,7 +1380,7 @@ test('Regresion_SinPaginas_ElRelojDePedidosSeCorta_LaVidaLaDecideReviewLife: con
   const b = withSite(toy(), site.url);
   const readerB = fakePrReader(b);
   const session = path.join(b.sessions, 's1.json');
-  assert.strictEqual((await openLocal(b, { TYCON_WAIT_TIMES: 'office.idle_ms=500,office.session_check_ms=100,office.pr_photo_ms=200', TYCON_OFFICE_PR_REFRESH: readerB.script, TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
+  assert.strictEqual((await openLocal(b, { ...prOn, TYCON_WAIT_TIMES: 'office.idle_ms=500,office.session_check_ms=100,office.pr_photo_ms=200', TYCON_OFFICE_PR_REFRESH: readerB.script, TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
   const lockB = readLock(b);
   const pageB = pageOf(lockB);
   await opened(pageB);
