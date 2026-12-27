@@ -676,7 +676,7 @@ function arbolesRevisados(dir, real) {
     return { arboles: [], aviso: noPudeLeer('active', e) };
   }
   const ft = require('./frozen-tree.js');
-  const { reviewersClose } = require('./steps.js');
+  const { reviewersClose } = require('./run-facts.js');
   const arboles = [];
   let rotos = 0;
   for (const n of nombres) {

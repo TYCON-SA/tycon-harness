@@ -1612,7 +1612,7 @@ const textoEscribe = (que) => `🔒 este comando cambia el código antes de que 
 // el paso cerrado, por su nombre (también en un marcador sin el número de esquema) o, en el esquema viejo, por su
 // número de entonces (el 8)
 const pasoPreparado = (m) => (Array.isArray(m.stepsCompleted) && m.stepsCompleted.map(String).includes(PASO_PREPARAR))
-  || require('./steps.js').isDone(m, PASO_PREPARAR);
+  || require('./run-facts.js').isDone(m, PASO_PREPARAR);
 
 /**
  * ¿Lo que sale es lo que se preparó? `{ ok, repos }` o `{ texto }`. «Preparar el pull request» cerrado, su foto presente y medible, cada
@@ -1693,7 +1693,7 @@ function preparado(m, salientes = [], home) {
  */
 function paseSinResultado(m) {
   try {
-    if (!require('./run-mode.js').has(m, 'adversarial-pass')) return null;
+    if (!require('./run-facts.js').has(m, 'adversarial-pass')) return null;
     const v = require('./adversarial-verdict.js').veredictoPaseAdversarial(m);
     // todo lo que no pasó frena, también lo que el pase anotó después de «Preparar» (un resultado no medido, un registro
     // ilegible). Menos el pase nunca lanzado ni salteado: lo frena siempre «Preparar», y la pregunta del pedido lo
@@ -1717,7 +1717,7 @@ function paseSinResultado(m) {
  */
 function paseConHallazgosDespuesDePreparar(m) {
   try {
-    if (!require('./run-mode.js').has(m, 'adversarial-pass')) return null;
+    if (!require('./run-facts.js').has(m, 'adversarial-pass')) return null;
     const pases = (Array.isArray(m.adversarialPasses) ? m.adversarialPasses : []).filter((p) => p && p.tipo === '5b');
     const ultimo = pases[pases.length - 1];
     if (!ultimo || !(Number(ultimo.confirmados) > 0)) return null;
@@ -1727,7 +1727,7 @@ function paseConHallazgosDespuesDePreparar(m) {
     const pedir = 'Escribí sus hallazgos con pipeline.js write-findings y volvé a prepararlo (marker.js complete-step prepare-commit) antes de abrir el pedido o empujar.';
     if (Number.isFinite(cierre) && Number.isFinite(anotado) && anotado <= cierre) {
       // un modo de trabajo sin «Hallazgos» no tiene findings.json ni ese freno: alcanza con haber vuelto a preparar
-      if (!require('./run-mode.js').has(m, 'findings')) return null;
+      if (!require('./run-facts.js').has(m, 'findings')) return null;
       // la carpeta de la corrida, como la elige «Preparar» (la del marcador, con la historia desde la carpeta del repo)
       const repo = path.resolve(m.repoPath || process.cwd());
       const story = m.storyPath ? path.resolve(repo, String(m.storyPath)) : undefined;
