@@ -1870,3 +1870,40 @@ test('TPN Team_ProfileName_NewOldBoth_LayerAcceptsBoth_OldSaysHowToRename_BothNe
   assert.deepEqual(TEAM.readTeamManifest(harness).files.map((f) => f.path), ['team-profile.json']);
 });
 
+// Una versión que ya estaba en main no se instalaba con el perfil real del equipo: su mapa de renombres nombraba una opción
+// que la versión había sacado. La capa instalada se juzga, sin escribir nada, contra la punta de un pedido extraída (un
+// árbol sin `.tycon-release.json`), con lo mismo que mira la actualización.
+test('Team_CheckLayerAgainstTree — la capa instalada contra la punta de un pedido: vale, no vale o no medido, sin escribir', () => {
+  const lab = casa('capa-punta');
+  const instalada = path.join(lab, 'instalada');
+  const mapa = JSON.stringify(saneMap());
+  fs.mkdirSync(path.join(instalada, 'scripts', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(instalada, ...MAP_PATH.split('/')), mapa);
+  fs.writeFileSync(path.join(instalada, TEAM.MANIFEST_NAME), JSON.stringify({ schema: 1, repo: 'acme/equipo', commit: SHA(3), files: [{ path: MAP_PATH, blob: TEAM.blobOf(Buffer.from(mapa)) }] }));
+  // la punta: el árbol de la versión, sin su manifiesto (como lo deja extraer un commit)
+  const punta = (dir, tool) => {
+    const v = mapVersion(path.join(lab, dir));
+    fs.rmSync(path.join(v, '.tycon-release.json'));
+    if (tool !== undefined) fs.writeFileSync(path.join(v, 'scripts', 'ci', 'tool.js'), tool);
+    return v;
+  };
+  const sana = punta('sana');
+  const antes = fs.readdirSync(sana).sort();
+  assert.deepEqual(TEAM.checkLayerAgainstTree(instalada, sana, { home: lab, env: {} }), { estado: 'vale', motivo: null });
+  assert.deepEqual(fs.readdirSync(sana).sort(), antes, 'no escribe nada en el árbol');
+  // el pedido saca la opción que el mapa nombra como nueva: la capa no vale con esa punta
+  const sinType = punta('sin-type', "'use strict';\nconst OPTIONS = ['json'];\nmodule.exports = OPTIONS;\n");
+  const r = TEAM.checkLayerAgainstTree(instalada, sinType, { home: lab, env: {} });
+  assert.equal(r.estado, 'no-vale', JSON.stringify(r));
+  assert.match(r.motivo, /renames\.json.*type.*scripts\/ci\/tool\.js/);
+  // sin capa instalada en la máquina: no medido, nunca «vale»
+  const sinCapa = TEAM.checkLayerAgainstTree(path.join(lab, 'sin-capa'), sana, { home: lab, env: {} });
+  assert.equal(sinCapa.estado, 'no-medido');
+  assert.match(sinCapa.motivo, /no tiene la capa del equipo/);
+  // un manifiesto de la versión que está y no se lee no es «no hay»: no medido, nunca «vale»
+  fs.writeFileSync(path.join(sana, '.tycon-release.json'), '{ roto');
+  const roto = TEAM.checkLayerAgainstTree(instalada, sana, { home: lab, env: {} });
+  assert.equal(roto.estado, 'no-medido', JSON.stringify(roto));
+  assert.match(roto.motivo, /no se puede leer/);
+});
+
