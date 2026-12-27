@@ -81,6 +81,8 @@ function normalize(text, folders) {
   }
   return t.replace(/\r\n/g, '\n')
     .replace(/<(casa|arnés|node)>[^\s"'`),;]*/g, (m) => m.replace(/\\+(?=[\w.])/g, '/'))
+    // la clave del trabajo sale de la carpeta: en minúsculas donde el disco no distingue mayúsculas (Mac, Windows)
+    .replace(/"clave": "[^"]*"/g, (m) => m.toLowerCase())
     .replace(/(agregado a \.gitignore: )[^"\n]*/g, '$1<lista>')
     .replace(/\d{4}-\d{2}-\d{2}T[\d:.-]+Z?/g, '<momento>')
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '<fecha>')
