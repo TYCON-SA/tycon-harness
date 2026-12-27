@@ -192,7 +192,7 @@ _scripts/ci/label-prs.sh + scripts/ci/run-base.sh_
 
 _scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + the connector's shortcut (`ci-fast-path.js`) + the `ci.yml`_
 
-**What it is:** The public repo's CI in a script anyone can run on their machine, plus `scripts/ci/check-public-workflow.js`, which checks the exact shape of `ci.yml`. The run ends in a stable job called `public-ci`.
+**What it is:** The public repo's CI in a script anyone can run on their machine, plus `scripts/ci/check-public-workflow.js`, which checks the security of `ci.yml`. The run ends in a stable job called `public-ci`.
 
 **Why it exists:** The public repo accepts changes from strangers, and the CI cannot be an untested list of commands. It does not stop at the first red, and a step that could not run is red.
 
@@ -366,11 +366,11 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 ## scripts/tools/ready-to-queue.js
 
-**What it is:** "Ready to queue?": it says yes or no for an open pull request and, with no, each reason with its code, in the order to fix them. The decision lives in a single function, `scripts/lib/ready-to-queue.js`, with no network.
+**What it is:** "Ready to queue?": it says yes or no for an open pull request and, with no, each reason with its code, in order. The decision lives in `scripts/lib/ready-to-queue.js`, with no network.
 
-**Why it exists:** Each session decided by hand whether a pull request was ready, and one got in with a red nobody had looked at. Not knowing is never "yes": it exits 3, "not measured".
+**Why it exists:** Each session decided by hand, and a pull request got in with a red nobody had looked at. Not knowing is never "yes": it exits 3, "not measured". On a pull request to the harness it also checks the team profile layer against the head: if it does not hold, it is "no"; if it cannot be measured, it says so and does not block.
 
-**Who uses it:** Whoever is about to queue a pull request, by hand; the startup notice's background read, which re-queues only with a yes.
+**Who uses it:** Whoever is about to queue, by hand; and the startup notice's background read, which re-queues only with a yes. Before re-queuing on its own, it also checks the profile, once per head and with a time cap.
 
 **Where it is tested:** `scripts/tests/ready-to-queue.test.js`
 

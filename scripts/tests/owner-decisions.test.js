@@ -29,6 +29,24 @@ function casaNueva(t) {
   return casa;
 }
 const pedir = (casa, o = {}) => od.pedir({ casa, tipo: 'adhoc-lane', args: ARGS, cwd: casa, sesion: SES, comprobar: SIEMPRE, ...o });
+
+// En Windows, la primera lectura de procesos de la máquina paga arrancar PowerShell en frío. En la CI de Windows, con
+// cuatro suites pesadas a la vez, esa primera lectura vence el tope de 15 s; sin tope tarda 13,7 s: 9,3 s arrancar
+// PowerShell, 2,4 s cargar sus módulos y 1,9 s la consulta. Con PowerShell tibio, la misma lectura tarda de 0,5 a 1,1 s. Las pruebas de
+// paseDelGuion leen los procesos de verdad, con el tope de 15 s del click, y pueden ser la primera lectura de la máquina.
+// Ésta hace antes la misma lectura, con un tope de 60 s sólo para calentar. Así, lo que miden después es la lectura del
+// click y no el arranque de PowerShell. El tope del click no cambia, y si calentar falla, esta prueba sale roja con su
+// motivo: el vencimiento, el error al lanzarlo o la salida de PowerShell
+test('Windows_PowerShellTibio_AntesDeLeerElClick', { skip: process.platform !== 'win32' && 'sólo en Windows' }, () => {
+  const { spawnSync } = require('child_process');
+  let ultimo;
+  const lanzar = (programa, args, opciones) => (ultimo = spawnSync(programa, args, { ...opciones, windowsHide: true }));
+  const leido = ow.leerCercanosWindows({ pid: process.pid, herramientas: true, timeout: 60000, spawnSync: lanzar });
+  const causa = !ultimo ? 'no lanzó PowerShell'
+    : ultimo.error ? `${ultimo.error.code || ultimo.error.message}`
+      : `salió ${ultimo.status}: ${String(ultimo.stderr || '').trim().slice(0, 300) || 'sin una lista de procesos'}`;
+  assert.ok(leido, `no pude leer los procesos para calentar PowerShell (${causa}): las pruebas del click medirían su arranque en frío`);
+});
 const salida = (pregunta, respuesta) => ({ answers: { [pregunta]: respuesta } });
 /**
  * La conversación de la sesión con el cuadro contestado, como la escribe Claude Code: la pregunta, las opciones que mostró

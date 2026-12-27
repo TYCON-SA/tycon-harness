@@ -218,3 +218,258 @@ test('8.187 T26 AvisoProduccion_ConPermiso_DistingueLosTresCasos @story-8.187 @a
   fs.writeFileSync(path.join(unknown.arnes, '.tycon-release.json'), JSON.stringify(rel));
   assert.strictEqual(NOTICE.atraso(args(unknown)).caso, 'trabado');
 });
+
+// ── La falla pasajera de GitHub: se reintenta sola, con tope ────────────────────────────────────────────────────
+// Los textos salen del instalador mismo: si uno cambia, desaparece o aparece, esta tabla no coincide y da rojo.
+const INSTALLER = path.join(ROOT, 'scripts', 'production', 'install-guard.sh');
+// Cada `muere("…")` del python que nombra GitHub, relleno con valores de ejemplo: el primer %s es el estado HTTP en los
+// «GitHub contestó», y lo que diga el tope en el suyo.
+function githubTexts(status) {
+  const src = fs.readFileSync(INSTALLER, 'utf8');
+  return [...src.matchAll(/muere\("([^"]*)"/g)].map((m) => m[1]).filter((t) => /github/i.test(t)).map((t) => {
+    let first = true;
+    return t.replace(/%s/g, () => {
+      const fill = first ? (t.startsWith('GitHub contestó') ? String(status) : t.startsWith('GitHub limita') ? 'sin permiso de esta conexión' : 'TYCON-SA/x') : (t.startsWith('GitHub limita') ? '14:34' : 'abc1234');
+      first = false;
+      return fill;
+    });
+  });
+}
+const launchLog = (l, ms) => { fs.mkdirSync(l.opts.logDir, { recursive: true }); fs.writeFileSync(path.join(l.opts.logDir, `${new Date(ms).toISOString().replace(/[:.]/g, '-')}.log`), 'exit=1\n'); };
+const localHHMM = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const T0 = Date.parse('2026-12-26T15:00:00Z');
+const MIN = 60000;
+
+test('T30 FallaPasajera_TextosDelInstalador: el tope, la red y un 5xx/429 de GitHub son pasajeros; un 404, un 200 ilegible y lo demás, de verdad', () => {
+  const at = new Date(T0).toISOString();
+  const classes = (status) => githubTexts(status).map((t) => [t.slice(0, 60), (GA.pasajera(t, at) || {}).clase || null]);
+  const with503 = classes(503);
+  const transient = with503.filter(([, c]) => c);
+  assert.deepStrictEqual(transient.map(([, c]) => c).sort(), ['red', 'servidor', 'servidor', 'servidor', 'servidor', 'servidor', 'tope'],
+    `los textos pasajeros del instalador cambiaron: ${JSON.stringify(transient)}`);
+  assert.strictEqual(with503.length, 17, `el instalador tiene otra cantidad de motivos que nombran GitHub (${with503.length}): mirá si alguno nuevo es pasajero`);
+  assert.deepStrictEqual(classes(429).filter(([, c]) => c).length, 7);
+  for (const status of [404, 401, 200, 'None']) {
+    assert.deepStrictEqual(classes(status).filter(([, c]) => c).map(([, c]) => c).sort(), ['red', 'tope'], `con ${status} sólo el tope y la red`);
+  }
+  // el motivo puede traer renglones antes: manda el último, y con el comienzo anclado
+  const tope = githubTexts(503).find((t) => t.startsWith('GitHub limita'));
+  assert.strictEqual(GA.pasajera(`aviso de antes\n${tope}\n`, at).clase, 'tope');
+  assert.strictEqual(GA.pasajera(`${tope}\notra cosa`, at), null);
+  assert.strictEqual(GA.pasajera(`⛔ ${tope}`, at), null);
+  // «dentro de una hora»: una hora después del renglón
+  assert.strictEqual(GA.pasajera(tope.replace('14:34', 'dentro de una hora'), at).hasta, T0 + 60 * MIN);
+});
+
+test('T31 FallaPasajera_SeReintentaALaHora: el tope espera la hora de GitHub; la red y el 5xx, 30 min desde el último intento; una de verdad no se reintenta', () => {
+  const at = new Date(T0).toISOString();
+  const topeLine = (hhmm) => ({ status: 'failed', attempted_version: 'v-bbb', reason: `GitHub limita las consultas sin permiso de esta conexión hasta las ${hhmm}: no instalo el freno; volvé a correrlo después de esa hora`, at });
+  // el tope hasta 20 min después
+  const tope = lab({ log: [topeLine(localHHMM(T0 + 20 * MIN))], downloadedAt: '2026-12-26T14:00:00Z' });
+  launchLog(tope, T0 - MIN);   // el lanzamiento que produjo la falla: no es un reintento
+  const antes = GA.decide({ ...tope.opts, now: T0 + 10 * MIN });
+  assert.strictEqual(antes.launch, false, antes.reason);
+  // la hora del tope viene sin segundos: vence al final de ese minuto
+  assert.match(antes.reason, new RegExp(`se reintenta sola después de las ${localHHMM(T0 + 21 * MIN)}`));
+  assert.strictEqual(GA.decide({ ...tope.opts, now: T0 + 20 * MIN + 30000 }).launch, false, 'a mitad del minuto del tope todavía no');
+  const despues = GA.decide({ ...tope.opts, now: T0 + 21 * MIN });
+  assert.strictEqual(despues.launch, true, despues.reason);
+  assert.match(despues.reason, /intento 1 de 3/);
+  // relanzada a las +21 y todavía sin renglón nuevo (corre, o falló igual y el instalador no repite el motivo): pasada la
+  // hora del tope, espera igual 30 min desde ese relanzamiento
+  launchLog(tope, T0 + 21 * MIN);
+  const corriendo = GA.decide({ ...tope.opts, now: T0 + 22 * MIN });
+  assert.strictEqual(corriendo.launch, false, corriendo.reason);
+  assert.match(corriendo.reason, new RegExp(`después de las ${localHHMM(T0 + 51 * MIN)}`));
+  assert.strictEqual(GA.decide({ ...tope.opts, now: T0 + 52 * MIN }).launch, true);
+  // «dentro de una hora»: una hora después del renglón
+  const unaHora = lab({ log: [{ ...topeLine('x'), reason: 'GitHub limita las consultas de tu permiso hasta las dentro de una hora: no instalo' }], downloadedAt: '2026-12-26T14:00:00Z' });
+  assert.strictEqual(GA.decide({ ...unaHora.opts, now: T0 + 59 * MIN }).launch, false);
+  assert.strictEqual(GA.decide({ ...unaHora.opts, now: T0 + 61 * MIN }).launch, true);
+  // la red: 30 min desde la falla, sin la carpeta de los registros (nunca se lanzó desde esta casa): cero intentos
+  const red = lab({ log: [{ status: 'failed', attempted_version: 'v-bbb', reason: 'no pude preguntarle a GitHub por el repo TYCON-SA/x (<urlopen error timed out>): sin eso no instalo — el disco lo puede tocar el asistente', at }], downloadedAt: '2026-12-26T14:00:00Z' });
+  assert.ok(!fs.existsSync(red.opts.logDir));
+  assert.strictEqual(GA.decide({ ...red.opts, now: T0 + 20 * MIN }).launch, false);
+  assert.match(GA.decide({ ...red.opts, now: T0 + 30 * MIN }).reason, /intento 1 de 3/);
+  // GitHub caído
+  const caido = lab({ log: [{ status: 'failed', attempted_version: 'v-bbb', reason: 'GitHub contestó 503 al pedir el commit abc1234 de TYCON-SA/x: no instalo', at }], downloadedAt: '2026-12-26T14:00:00Z' });
+  launchLog(caido, T0 - MIN);
+  assert.strictEqual(GA.decide({ ...caido.opts, now: T0 + 31 * MIN }).launch, true);
+  // sin la hora del renglón no se sabe cuándo esperar: falla de verdad, como antes
+  const sinHora = lab({ log: [{ status: 'failed', attempted_version: 'v-bbb', reason: 'GitHub contestó 503 al pedir el commit abc1234 de TYCON-SA/x: no instalo', at: 'ayer' }], downloadedAt: '2026-12-26T14:00:00Z' });
+  assert.match(GA.decide({ ...sinHora.opts, now: T0 + 600 * MIN }).reason, /ya falló .*espero otra/);
+  // un 404 es de verdad: no se reintenta nunca
+  const real = lab({ log: [{ status: 'failed', attempted_version: 'v-bbb', reason: 'GitHub contestó 404 al pedir el commit abc1234 de TYCON-SA/x: no instalo', at }], downloadedAt: '2026-12-26T14:00:00Z' });
+  const r = GA.decide({ ...real.opts, now: T0 + 600 * MIN });
+  assert.strictEqual(r.launch, false, r.reason);
+  assert.match(r.reason, /espero otra/);
+  // una falla sin versión, posterior a la bajada, también se reintenta si es pasajera
+  const sinVersion = lab({ log: [{ status: 'failed', attempted_version: null, reason: 'GitHub contestó 502 al pedir el commit abc1234 de TYCON-SA/x: no instalo', at }], downloadedAt: '2026-12-26T14:00:00Z' });
+  launchLog(sinVersion, T0 - MIN);
+  assert.strictEqual(GA.decide({ ...sinVersion.opts, now: T0 + 31 * MIN }).launch, true);
+});
+
+test('T32 FallaPasajera_TopeDeReintentos: cuenta los relanzamientos desde la primera falla de la versión; con 4 pasa a falla de verdad; un motivo nuevo no vuelve a cero; sin poder contarlos, no relanza', () => {
+  const at = new Date(T0).toISOString();
+  const line = { status: 'failed', attempted_version: 'v-bbb', reason: 'GitHub contestó 503 al pedir el commit abc1234 de TYCON-SA/x: no instalo', at };
+  const tres = lab({ log: [line], downloadedAt: '2026-12-26T14:00:00Z' });
+  // varias sesiones abiertas antes de la primera falla: ninguna es un reintento
+  for (const k of [1, 2, 3, 4]) launchLog(tres, T0 - k * MIN);
+  const d0 = GA.decide({ ...tres.opts, now: T0 + 31 * MIN });
+  assert.strictEqual(d0.launch, true, d0.reason);
+  assert.match(d0.reason, /intento 1 de 3/);
+  // dos reintentos que fallan igual (el instalador no agrega renglón) y uno con fecha futura, que no cuenta
+  for (const k of [31, 62]) launchLog(tres, T0 + k * MIN);
+  launchLog(tres, T0 + 900 * MIN);
+  const d3 = GA.decide({ ...tres.opts, now: T0 + 93 * MIN });
+  assert.strictEqual(d3.launch, true, d3.reason);
+  assert.match(d3.reason, /intento 3 de 3/);
+  // el tercero falla con otro motivo: renglón nuevo, la cuenta sigue desde la primera
+  launchLog(tres, T0 + 93 * MIN);
+  const otro = lab({ log: [line, { ...line, reason: 'GitHub contestó 502 al pedir el commit abc1234 de TYCON-SA/x: no instalo', at: new Date(T0 + 94 * MIN).toISOString() }], downloadedAt: '2026-12-26T14:00:00Z' });
+  fs.cpSync(tres.opts.logDir, otro.opts.logDir, { recursive: true });
+  const d4 = GA.decide({ ...otro.opts, now: T0 + 600 * MIN });
+  assert.strictEqual(d4.launch, false, d4.reason);
+  assert.match(d4.reason, /ya falló 3 veces por el servidor de versiones.*espero otra/);
+  // la carpeta de los registros no se puede leer (es un archivo): sin contar, no relanza
+  const ciega = lab({ log: [line], downloadedAt: '2026-12-26T14:00:00Z' });
+  fs.writeFileSync(ciega.opts.logDir, 'no es una carpeta');
+  const dc = GA.decide({ ...ciega.opts, now: T0 + 600 * MIN });
+  assert.strictEqual(dc.launch, false, dc.reason);
+  assert.match(dc.reason, /no pude contar los intentos/);
+});
+
+test('T33 FallaPasajera_ElAvisoNoPideLaContrasena: mientras se reintenta dice hasta qué hora y que no hace falta nada; pasado el tope, pide la contraseña como antes', () => {
+  const at = new Date(T0).toISOString();
+  const line = { status: 'failed', attempted_version: 'v-bbb', reason: 'GitHub contestó 503 al pedir el commit abc1234 de TYCON-SA/x: no instalo', at };
+  const l = lab({ log: [line], downloadedAt: '2026-12-26T14:00:00Z' });
+  launchLog(l, T0 - MIN);
+  const c = NOTICE.atraso({ prod: l.prod, arnes: l.arnes, now: T0 + 5 * MIN, logDir: l.opts.logDir, env: {} });
+  assert.strictEqual(c.caso, 'espera', c.texto);
+  assert.strictEqual(c.pideContrasena, false);
+  assert.match(c.texto, new RegExp(`v-bbb.*el servidor de versiones no contestó bien.*se reintenta sola después de las ${localHHMM(T0 + 30 * MIN)}.*No hace falta hacer nada`));
+  assert.doesNotMatch(c.texto, /sudo/);
+  // con el gancho apagado nadie la reintenta: pide la contraseña como antes
+  assert.strictEqual(NOTICE.atraso({ prod: l.prod, arnes: l.arnes, now: T0 + 5 * MIN, logDir: l.opts.logDir, env: { TYCON_GUARD_AUTO_UPDATE: '0' } }).caso, 'fallo');
+  for (const k of [31, 62, 93]) launchLog(l, T0 + k * MIN);
+  const agotada = NOTICE.atraso({ prod: l.prod, arnes: l.arnes, now: T0 + 200 * MIN, logDir: l.opts.logDir, env: {} });
+  assert.strictEqual(agotada.caso, 'fallo', agotada.texto);
+  assert.strictEqual(agotada.pideContrasena, true);
+  assert.match(agotada.texto, /sudo bash/);
+  // sin poder leer la carpeta de los registros: como antes, pide la contraseña
+  const ciega = lab({ log: [line], downloadedAt: '2026-12-26T14:00:00Z' });
+  fs.writeFileSync(ciega.opts.logDir, 'no es una carpeta');
+  const cc = NOTICE.atraso({ prod: ciega.prod, arnes: ciega.arnes, now: T0 + 5 * MIN, logDir: ciega.opts.logDir, env: {} });
+  assert.strictEqual(cc.caso, 'fallo', cc.texto);
+  assert.strictEqual(cc.pideContrasena, true);
+});
+
+test('T34 FallaPasajera_TopeQueCruzaLaMedianoche: una hora del tope anterior a la del renglón es la del día siguiente', () => {
+  const at = new Date(2026, 11, 26, 23, 50).toISOString();
+  const r = GA.pasajera('GitHub limita las consultas sin permiso de esta conexión hasta las 00:20: no instalo el freno', at);
+  assert.strictEqual(r.clase, 'tope');
+  assert.strictEqual(r.hasta, new Date(2026, 11, 27, 0, 21).getTime());
+  // la misma hora (o un minuto antes, por el redondeo) no salta un día
+  assert.strictEqual(GA.pasajera('GitHub limita las consultas sin permiso de esta conexión hasta las 23:50: no instalo', at).hasta, new Date(2026, 11, 26, 23, 51).getTime());
+});
+
+test('T35 FallaPasajera_SinRegistroNoRelanza: sin poder anotar el registro del reintento no se relanza y el aviso pide la contraseña; la cuenta corta en la última actualización buena; con la hora cumplida, el aviso dice que sigue en la próxima sesión', { skip: process.platform === 'win32' ? 'permisos de carpeta de unix' : false }, () => {
+  const at = new Date(T0).toISOString();
+  const line = { status: 'failed', attempted_version: 'v-bbb', reason: 'GitHub contestó 503 al pedir el commit abc1234 de TYCON-SA/x: no instalo', at };
+  // la carpeta de los registros no existe y no se puede crear: decide relanzaría, run no
+  const l = lab({ log: [line], downloadedAt: '2026-12-26T14:00:00Z' });
+  const padre = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-ro-'));
+  fs.chmodSync(padre, 0o500);
+  const opts = { ...l.opts, logDir: path.join(padre, 'registros'), now: T0 + 31 * MIN };
+  try {
+    // ni decide la relanza (no podría contarla) ni el aviso promete el reintento: pide la contraseña
+    const d = GA.run(opts);
+    assert.strictEqual(d.launch, false, d.reason);
+    assert.match(d.reason, /no pude contar los intentos/);
+    const ro = NOTICE.atraso({ prod: l.prod, arnes: l.arnes, now: T0 + 31 * MIN, logDir: opts.logDir, env: {} });
+    assert.strictEqual(ro.caso, 'fallo', ro.texto);
+  } finally { fs.chmodSync(padre, 0o700); }
+  // una falla de la misma versión antes de una actualización buena no es la primera: sus lanzamientos no cuentan
+  const vieja = { ...line, at: new Date(T0 - 300 * MIN).toISOString() };
+  const buena = { status: 'ok', to_version: 'v-aaa', at: new Date(T0 - 200 * MIN).toISOString() };
+  const corte = lab({ log: [vieja, buena, line], downloadedAt: '2026-12-26T14:00:00Z' });
+  for (const k of [290, 280, 270, 260]) launchLog(corte, T0 - k * MIN);
+  assert.match(GA.decide({ ...corte.opts, now: T0 + 31 * MIN }).reason, /intento 1 de 3/);
+  // la hora ya cumplida y sin agotar: el aviso no pide nada y dice que sigue sola
+  const c = NOTICE.atraso({ prod: l.prod, arnes: l.arnes, now: T0 + 90 * MIN, logDir: l.opts.logDir, env: {} });
+  assert.strictEqual(c.caso, 'espera', c.texto);
+  assert.match(c.texto, /se reintenta sola al abrir la próxima sesión/);
+});
+
+test('T36 FallaPasajera_SinVersionAntesDeLaBajada: una falla sin versión de antes de la bajada no es la primera de la que corre; sus lanzamientos no cuentan', () => {
+  const vieja = { status: 'failed', attempted_version: null, reason: 'GitHub contestó 503 al pedir el commit abc1234 de TYCON-SA/x: no instalo', at: new Date(T0 - 300 * MIN).toISOString() };
+  const nueva = { ...vieja, at: new Date(T0).toISOString() };
+  const l = lab({ log: [vieja, nueva], downloadedAt: new Date(T0 - 60 * MIN).toISOString() });
+  // cuatro lanzamientos entre la falla vieja y la nueva (otra versión, y la bajada de ésta)
+  for (const k of [250, 200, 150, 30]) launchLog(l, T0 - k * MIN);
+  const d = GA.decide({ ...l.opts, now: T0 + 31 * MIN });
+  assert.strictEqual(d.launch, true, d.reason);
+  assert.match(d.reason, /intento 1 de 3/);
+  // la cuenta que usa también el aviso: sin la bajada, la vieja sería la primera
+  assert.strictEqual(GA.primeraFalla([vieja, nueva], nueva, T0 - 60 * MIN), T0);
+  assert.strictEqual(GA.primeraFalla([vieja, nueva], nueva, NaN), T0 - 300 * MIN);
+});
+
+test('T37 AvisoProduccion_ArranqueFallidoViejo_NoCuenta: un registro del gancho anterior a la última instalación no pide la contraseña; uno posterior sí, con el motivo del renglón ⛔, aunque haya bajado una versión nueva', () => {
+  const logName = (t) => new Date(t).toISOString().replace(/[:.]/g, '-') + '.log';
+  const failedLog = (l, t, text = 'el arnés se está actualizando con otra sesión: espero\n⛔ sudo: a password is required\nexit=1\n') => {
+    fs.mkdirSync(l.opts.logDir, { recursive: true });
+    fs.writeFileSync(path.join(l.opts.logDir, logName(t)), text);
+  };
+  const installedAt = (l, t) => fs.utimesSync(path.join(l.prod, 'installed-release.json'), new Date(t), new Date(t));
+  const ask = (l) => NOTICE.atraso({ prod: l.prod, arnes: l.arnes, now: T0 + 5 * MIN, logDir: l.opts.logDir, env: {} });
+  const installed = { status: 'ok', to_version: 'v-aaa', at: new Date(T0 - 120 * MIN).toISOString() };
+  // resuelto por la instalación anotada: el intento de 8 h antes quedó atrás
+  const old = lab({ log: [installed], downloadedAt: new Date(T0).toISOString() });
+  installedAt(old, T0 - 120 * MIN);
+  failedLog(old, T0 - 480 * MIN);
+  const quiet = ask(old);
+  assert.notStrictEqual(quiet.caso, 'no-arranco', quiet.texto);
+  assert.strictEqual(quiet.pideContrasena, false, quiet.texto);
+  // resuelto por una instalación con contraseña, que no deja renglón: cuenta la fecha de su constancia
+  const byPassword = lab({ downloadedAt: new Date(T0).toISOString() });
+  installedAt(byPassword, T0 - 60 * MIN);
+  failedLog(byPassword, T0 - 180 * MIN);
+  assert.notStrictEqual(ask(byPassword).caso, 'no-arranco');
+  // sudo roto de siempre y una versión que bajó después del intento: la bajada no lo calla
+  const chronic = lab({ downloadedAt: new Date(T0 - 120 * MIN).toISOString() });
+  installedAt(chronic, T0 - 30 * 60 * MIN);
+  failedLog(chronic, T0 - 20 * 60 * MIN);
+  const loud = ask(chronic);
+  assert.strictEqual(loud.caso, 'no-arranco', loud.texto);
+  assert.strictEqual(loud.pideContrasena, true);
+  // la fecha del disco de la constancia apenas después del lanzamiento (pasó en la CI de Linux): no lo calla
+  const sameTime = lab({ downloadedAt: new Date(T0).toISOString() });
+  installedAt(sameTime, T0 + 400);
+  failedLog(sameTime, T0);
+  assert.strictEqual(ask(sameTime).caso, 'no-arranco');
+  // de ahora, sin resolver: avisa, con el motivo y no con el «espero»
+  failedLog(old, T0 + 2 * MIN);
+  const now = ask(old);
+  assert.strictEqual(now.caso, 'no-arranco', now.texto);
+  assert.match(now.texto, /⛔ sudo: a password is required/);
+  assert.doesNotMatch(now.texto, /espero/);
+  // una instalación con fecha futura (reloj adelantado) no es piso: avisa
+  const future = lab({ log: [{ ...installed, at: new Date(T0 + 30 * 24 * 60 * MIN).toISOString() }] });
+  installedAt(future, T0 + 30 * 24 * 60 * MIN);
+  failedLog(future, T0 - 10 * MIN);
+  assert.strictEqual(ask(future).caso, 'no-arranco');
+  // un nombre sin fecha legible cuenta; el texto sale sin caracteres de control y acotado
+  const odd = lab();
+  installedAt(odd, T0 - 60 * MIN);
+  fs.mkdirSync(odd.opts.logDir, { recursive: true });
+  fs.writeFileSync(path.join(odd.opts.logDir, 'zz-sin-fecha.log'), '⛔ sudo:\u001b[31m roto' + 'x'.repeat(500) + '\nexit=1\n');
+  const shown = ask(odd);
+  assert.strictEqual(shown.caso, 'no-arranco');
+  assert.doesNotMatch(shown.texto, /\u001b/);
+  assert.ok(!shown.texto.includes('x'.repeat(301)), 'el motivo no se acota');
+  // el corte no parte un carácter de dos mitades (quedaría un sustituto suelto)
+  fs.writeFileSync(path.join(odd.opts.logDir, 'zz-sin-fecha.log'), '⛔' + '😀'.repeat(400) + '\nexit=1\n');
+  const emoji = ask(odd).texto;
+  assert.doesNotMatch(emoji, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, 'quedó media letra al cortar');
+});
