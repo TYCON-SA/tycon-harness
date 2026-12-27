@@ -271,8 +271,8 @@ function sube(vigente, nuevo) {
 
 /**
  * ¿En `p` cambió sólo lo que escribe el arranque de una corrida, en el disco y en lo preparado? En el `.gitignore`, los
- * renglones que agrega al final: con uno propio cuenta, porque puede esconder código nuevo de esta misma cuenta. En una
- * historia fuera de `specs/`, los renglones de su estado.
+ * renglones que agrega al final: con uno propio, el archivo cuenta. En una historia fuera de `specs/`, los renglones de su
+ * estado.
  */
 function onlyFromStart(repo, mb, p) {
   const ignore = p === '.gitignore';
