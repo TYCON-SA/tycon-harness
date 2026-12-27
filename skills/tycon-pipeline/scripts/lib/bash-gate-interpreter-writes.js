@@ -271,19 +271,18 @@ function expresionesQueEscribe(script, { primerArgumento }) {
   const abre = (k) => { for (let a = k, depth = 0; a >= 0; a--) { if (s[a] === ')') depth++; else if (s[a] === '(' && (depth -= 1) === 0) return a; } return -1; };
   const atras = (k) => { while (k >= 0 && /\s/.test(s[k])) k--; return k; };
   for (const m of s.matchAll(/\.\s*(write_text|write_bytes|open)\s*\(/g)) {
-    let enVariable = false;
+    let modo = null, pos = m.index + m[0].length;
     if (m[1] === 'open') {
       // el modo: el primer argumento sin nombre, o `mode=` en cualquier lugar, leídos de a uno
-      let modo = null, pos = m.index + m[0].length;
       for (let i = 0, a; i < 12; i++, pos = a.fin + 1) {
         a = primerArgumento(s, pos);
         if ((i === 0 && !/^\s*\w+\s*=/.test(a.arg)) || /^\s*mode\s*=/.test(a.arg)) modo = a.arg;
         if (s[a.fin] !== ',') break;
       }
-      // sin modo, con uno de leer o con un objeto no escribe; con el modo en una variable (`p.open(m)`), sólo si `p` es
-      // una ruta de pathlib: `Image.open(f)` no lo es
+      // sin modo, con uno de leer o con un objeto no escribe. Sobre una variable (abajo): con el modo a la vista, salvo si
+      // se asignó sólo desde otra cosa (`z = zipfile.ZipFile(…)`, `window = {…}`: su `.open('a')` lee); con el modo en
+      // una variable, sólo si se asignó desde `Path(…)` o `base / 'x'` (`Image.open(f)` no escribe)
       if (!modo || (/^\s*(?:mode\s*=\s*)?['"{[]/.test(modo) && !MODO.test(modo))) continue;
-      enVariable = !MODO.test(modo);
     }
     let k = atras(m.index - 1);
     // los métodos de pathlib que devuelven la misma ruta (`Path(p).resolve().write_text`): se mira lo de antes
@@ -301,9 +300,10 @@ function expresionesQueEscribe(script, { primerArgumento }) {
       else if (/Path$/.test(nombre[1])) out.push(primerArgumento(s, a + 1).arg);
       continue;
     }
-    // una variable suelta, no el atributo de otro objeto (`os.open`, `self.p`)
-    const v = /(?:^|[^\w.$])([A-Za-z_]\w*)$/.exec(s.slice(Math.max(0, k - 80), k + 1));
-    if (v && !/^(?:os|io|codecs|gzip|bz2|lzma|tarfile|zipfile|webbrowser|fs|File|IO|Dir)$/.test(v[1]) && (!enVariable || new RegExp(`\\b${v[1]}\\s*=\\s*(?:pathlib\\.)?Path\\s*\\(`).test(s))) out.push(v[1]);
+    // una variable suelta, no el atributo de otro objeto (`os.open`, `self.p`) ni el fin de un `\n` escrito en un texto
+    const v = /(?:^|[^\w.$\\])([A-Za-z_]\w*)$/.exec(s.slice(Math.max(0, k - 80), k + 1));
+    const asignada = v ? [...s.matchAll(new RegExp(`(?<![\\w.])${v[1]}\\s*=(?!=)([^\\n;]*)|\\bwith\\s+([^\\n;]*?)\\s+as\\s+${v[1]}\\b|\\bfor\\s+${v[1]}\\s+in\\s+([^\\n;]*)`, 'g'))].map((a) => a[1] || a[2] || a[3]) : [], deRuta = asignada.some((a) => /^[\s[(]*(?:[\w.]*Path\b|[\w.]+(?:\(\))?\s*\/)/.test(a)) || (MODO.test(modo || '') && !asignada.length);
+    if (v && !/^(?:os|io|codecs|gzip|bz2|lzma|tarfile|zipfile|shelve|dbm|webbrowser|window|fs|File|IO|Dir)$/.test(v[1]) && (m[1] !== 'open' || deRuta)) out.push(v[1]);
   }
   const otros = new Set();
   const ALIAS = new RegExp(`^\\s*(?:${ESCRIBE_EN_NODE})\\s*(?::|\\bas\\b)\\s*([A-Za-z_$][\\w$]*)\\s*$`);

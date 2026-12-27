@@ -147,6 +147,9 @@ test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
     // el modo en una variable, sobre una ruta de pathlib
     heredoc('python3', `from pathlib import Path\nm='w'\np=Path('${CONTROL}')\nwith p.open(m) as f:\n    f.write('x')`),
     heredoc('python3', `from pathlib import Path\nm='w'\nwith Path('${CONTROL}').open(m) as f:\n    f.write('x')`),
+    // con el modo a la vista, una ruta de `pathlib.Path` o una variable que no se asignó (la de un `for`)
+    heredoc('python3', `import pathlib\np = pathlib.Path('${CONTROL}')\np.open('w').write('x')`),
+    heredoc('python3', `from pathlib import Path\nfor p in [Path('${CONTROL}')]:\n    p.open('w').write('x')`),
     // el modo con nombre después de otro argumento que llama una función
     heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nenc = lambda: 'utf-8'\nwith p.open(encoding=enc(), mode='w') as f:\n    f.write('x')`),
     // las otras formas de ruby con una variable (éstas frenan con cualquier archivo: el freno no lee su destino)
@@ -159,6 +162,14 @@ test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
     // el `open` de otra cosa, sin un modo que escribe: una imagen, una función de un módulo propio
     heredoc('python3', `from PIL import Image\nf='${CONTROL}'\nim=Image.open(f)\nprint(im.size)`),
     heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nwith p.open('rb') as f:\n    print(f.read())`),
+    // el `open` de otra cosa con una letra de modo: una ventana del navegador, un miembro de un zip
+    heredoc('node', `const window = { open() {} };\nwindow.open('a', 'b');\nconsole.log(require('fs').readFileSync('${CONTROL}', 'utf8').length);`),
+    heredoc('python3', `import zipfile\nz = zipfile.ZipFile('x.zip')\nwith z.open('a') as f:\n    print(f.read())\nprint(open('${CONTROL}').read())`),
+    heredoc('python3', `import zipfile\nwith zipfile.ZipFile('x.zip') as z:\n    print(z.open('a').read())\nprint(open('${CONTROL}').read())`),
+    heredoc('python3', `import shelve\nd = shelve.open('x')\nprint(open('${CONTROL}').read())`),
+    // un guion de node que guarda un guion de python como texto, con `\n` escrito: `\np.write_text` no es la variable `np`
+    heredoc('node', `const casos = ['from pathlib import Path\\np = Path(x)\\np.write_text(1)\\np.open(\\'w\\')'];\nconsole.log(casos.length, require('fs').readFileSync('${CONTROL}', 'utf8').length);`),
+    heredoc('python3', `import zipfile\nfrom pathlib import Path\nwith zipfile.ZipFile(Path('x.zip')) as z:\n    print(z.open('a').read())\nprint(open('${CONTROL}').read())`),
     // un archivo que empieza con una letra de modo no es un modo; `File.write` en un comentario de otro lenguaje
     heredoc('python3', `from PIL import Image\nim = Image.open('x.png')\nim2 = Image.open('a.png')\nprint(im.size)`),
     heredoc('node', `// File.write no existe en node\nconsole.log(require('fs').readFileSync('${CONTROL}', 'utf8').length);`),
