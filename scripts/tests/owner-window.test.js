@@ -4242,6 +4242,11 @@ test('Windows_Despertar_SinPoderUsarLaMarca_PreparaIgual', (t) => {
   assert.strictEqual(owDelArnes.despertarPowerShell(opts(bloqueada, a.spawn)), 'lanzado');
   assert.strictEqual(owDelArnes.despertarPowerShell(opts(bloqueada, a.spawn, T + 1000)), 'lanzado', 'sin marca, prepara cada vez');
   assert.strictEqual(a.calls.length, 2);
+  // una casa con la que no se arma la ruta de la marca: prepara igual y no escribe nada
+  const sinRuta = fakeSpawn();
+  assert.strictEqual(owDelArnes.despertarPowerShell(opts(42, sinRuta.spawn)), 'lanzado');
+  assert.strictEqual(owDelArnes.despertarPowerShell(opts(42, sinRuta.spawn, T + 1000)), 'lanzado');
+  assert.strictEqual(sinRuta.calls.length, 2);
   // una marca que no es una hora, o una hora del futuro, no frena la preparación
   for (const contenido of ['no es una hora', '', String(T + 60000)]) {
     const casa = casaNueva(t);
