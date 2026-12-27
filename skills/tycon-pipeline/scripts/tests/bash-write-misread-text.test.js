@@ -22,7 +22,10 @@
  *   8. «constancia a mano» con una lectura parada en la casa del arnés (`cd ~/.tycon && …`): esa casa no es la carpeta
  *      `.tycon` de un repo, y la de un repo sigue frenando;
  *   9. «borrado del estado del pipeline» con un `ls` de la carpeta `trash` de la casa del arnés y del estado: la carpeta
- *      `.tycon/trash` no es el programa `trash`, que sigue frenando.
+ *      `.tycon/trash` no es el programa `trash`, que sigue frenando;
+ *  10. «fuera de la lista» del camino corto con una ruta de Windows (`C:\medir\x.ps1`) que escribe un guion para otra
+ *      máquina (`az vm run-command`, `ssh`): fuera de Windows no es un archivo de esta copia. En Windows, o si el guion
+ *      arma esa unidad, sigue contando.
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-misread-text.test.js
  */
@@ -869,4 +872,40 @@ test('OrdenDePowerShellEnUnTexto_NoEscribeNada', () => {
   // con el freno entero, la historia sigue frenando
   const e = escena();
   for (const c of [`echo 'x'; ${escribe}`, `echo '${escribe}' | pwsh -Command -`]) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
+});
+
+// T29 RutaDeWindows_EnUnGuionParaOtraMaquina_NoEsDeEstaCopia
+// 🔴 Falla con: tomar `C:\medir\nt.ps1`, que escribe un guion de PowerShell mandado a una máquina virtual, como un archivo
+//    de la copia de la sesión (`<copia>/C:\medir\nt.ps1`): el camino corto frenaba «fuera de la lista» (T-2310). En
+//    Windows esa ruta es de esta máquina; y si el guion arma la unidad (`New-PSDrive`), PowerShell escribe acá.
+test('T29 RutaDeWindows_EnUnGuionParaOtraMaquina_NoEsDeEstaCopia — @ficha-T-2310', () => {
+  const { extractWriteTargets } = require(path.join(__dirname, '..', 'lib', 'bash-gate-targets.js'));
+  const comoEn = (plataforma, c) => {
+    const antes = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { value: plataforma });
+    try { return extractWriteTargets(c, { keep: () => true, cuentas: true }); } finally { Object.defineProperty(process, 'platform', antes); }
+  };
+  const remotos = [
+    String.raw`az vm run-command invoke -g lab -n vm --command-id RunPowerShellScript --scripts @/dev/stdin <<'EOF'
+New-Item -ItemType Directory -Force C:\medir | Out-Null
+Set-Content C:\medir\nt.ps1 'x'
+Get-Date | Out-File -Append C:\medir\log.txt
+Copy-Item C:\medir\nt.ps1 D:\copia\nt.ps1
+[IO.File]::WriteAllText('C:\medir\b.txt', 'x')
+EOF`,
+    String.raw`ssh vm 'Set-Content C:\notas\nota.txt x'`,
+  ];
+  const conUnidad = (l) => l.filter((d) => /^['"]?[A-Za-z]:/.test(d));
+  for (const c of remotos) {
+    assert.deepStrictEqual(conUnidad(comoEn('darwin', c)), [], `fuera de Windows no es de esta copia: ${c}`);
+    assert.deepStrictEqual(conUnidad(comoEn('linux', c)), [], `en Linux tampoco: ${c}`);
+    assert.ok(conUnidad(comoEn('win32', c)).length > 0, `en Windows es de esta máquina: ${c}`);
+  }
+  // la unidad armada por el guion, y una ruta con barras normales (que bash sí sigue), cuentan igual
+  for (const c of [String.raw`pwsh -c 'New-PSDrive -Name C -PSProvider FileSystem -Root ./scripts; Set-Content C:\hooks\x.js y'`,
+    String.raw`ssh vm x; pwsh -c 'ndr C FileSystem ./scripts; Set-Content C:\hooks\x.js y'`, 'ssh vm x; Set-Content C:/hooks/x.js y']) {
+    assert.ok(conUnidad(comoEn('darwin', c)).length > 0, `cuenta: ${c}`);
+  }
+  // lo que escribe en esta copia en el mismo comando sigue contando
+  assert.ok(comoEn('darwin', `${remotos[1]}; Set-Content notas.md x`).includes('notas.md'), 'el destino de esta copia sigue');
 });

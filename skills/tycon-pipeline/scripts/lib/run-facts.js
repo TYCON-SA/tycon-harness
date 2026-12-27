@@ -102,16 +102,18 @@ function has(marker, paso) {
 
 /**
  * Los controles de adentro de un paso: la casilla, su paso, si necesita historia y, si necesita otra casilla prendida,
- * cuál (`needsCheck`). Sin historia sólo queda la cobertura mínima, que mide lo tocado también en el camino corto.
+ * cuál del mismo paso, escrita antes (`needsCheck`). Sin historia sólo queda la cobertura mínima, que mide lo tocado
+ * también en el camino corto. `cuida`: cómo entra en un modo inventado por la organización que no la escribe: prendida,
+ * salvo una casilla que afloje; en un modo con el id de uno de fábrica entra como en ése (work-modes.js `completeMode`).
  */
 const MODE_CHECKS = Object.freeze([
-  { id: 'story_review', name: 'revisión adversarial de la historia', step: 'validate-story', needsStory: true },
-  { id: 'tests_first', name: 'pruebas antes del código', step: 'implement', needsStory: true },
-  { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests', needsStory: true },
-  { id: 'coverage_min', name: 'cobertura mínima que frena', step: 'run-tests' },
-  { id: 'criteria_matrix', name: 'matriz por criterio', step: 'live-check', needsStory: true },
-  { id: 'tester_guide', name: 'guía para el tester', step: 'live-check', needsStory: true },
-  { id: 'manual_check', name: 'prueba a mano por una persona', step: 'live-check', needsStory: true, needsCheck: 'tester_guide' },
+  { id: 'story_review', name: 'revisión adversarial de la historia', step: 'validate-story', needsStory: true, cuida: true },
+  { id: 'tests_first', name: 'pruebas antes del código', step: 'implement', needsStory: true, cuida: true },
+  { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests', needsStory: true, cuida: true },
+  { id: 'coverage_min', name: 'cobertura mínima que frena', step: 'run-tests', cuida: true },
+  { id: 'criteria_matrix', name: 'matriz por criterio', step: 'live-check', needsStory: true, cuida: true },
+  { id: 'tester_guide', name: 'guía para el tester', step: 'live-check', needsStory: true, cuida: true },
+  { id: 'manual_check', name: 'prueba a mano por una persona', step: 'live-check', needsStory: true, needsCheck: 'tester_guide', cuida: true },
 ].map(Object.freeze));
 
 const checkDef = (id) => MODE_CHECKS.find((c) => c.id === id);

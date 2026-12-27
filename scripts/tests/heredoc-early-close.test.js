@@ -162,14 +162,15 @@ for (const [name, command] of MUST_PASS) {
 }
 
 // Un renglón largo con muchos `<<`: el caso mide cómo crece el tiempo con el largo, no cuántos segundos tarda, así no
-// depende de la máquina ni de su carga. Hoy crece más que en línea: el lector de CMD-C2 pide un `substr()` por letra, y
-// el awk de macOS recalcula el largo del renglón en cada uno. En una Mac, el renglón cuatro veces más largo tarda unas
-// ocho veces más (7,3 a 8,1, mínimo de tres corridas). El tope deja ese margen chico y frena si empeora. Cada largo
-// corre tres veces, intercalado con el otro, y vale el mínimo: una corrida frenada por la carga de la máquina no cuenta.
+// depende de la máquina ni de su carga. El lector de CMD-C2 parte el renglón en letras una sola vez, así que crece en
+// línea: el renglón cuatro veces más largo tarda unas cuatro veces más (en una Mac, 4,0 el lector solo). Cuando pedía un
+// `substr()` por letra, el awk de macOS recalculaba el largo del renglón en cada una y tardaba unas ocho veces más con el
+// freno entero, catorce el lector solo (T-2314). El tope frena si vuelve a crecer con el cuadrado. Cada largo corre tres
+// veces, intercalado con el otro, y vale el mínimo: una corrida frenada por la carga de la máquina no cuenta.
 const SHORT_LINE = 10000;
 const LONG_LINE = 40000;
-const GROWTH_CAP = 10;
-test('un renglón largo con muchos << no tarda más de 10 veces lo que uno cuatro veces más corto', () => {
+const GROWTH_CAP = 6;
+test('un renglón largo con muchos << no tarda más de 6 veces lo que uno cuatro veces más corto', () => {
   const secondsFor = (count) => {
     const started = process.hrtime.bigint();
     const r = runGuard(lines(`echo ${'$((1<<2)) '.repeat(count)}`, 'echo listo'));

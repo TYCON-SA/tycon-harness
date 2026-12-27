@@ -1049,3 +1049,55 @@ test('T39 Bucle_GhQueSoloLee_ConLaPalabraMerge_NoFrena — y lo que mergea en el
     'for n in 5; do gh api -X PUT repos/acme/arnes/pulls/$n/merge; done',
   ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
 });
+
+// 🔴 Falla con: el texto de un pedido escrito con `--body "$(cat <<'EOF' … EOF)"` se juzgaba como comando. Una comilla
+//    invertida seguida de un punto (`` `substr()`. El ``) se leía como el `.` que corre otro archivo, y con «merge» en
+//    el mismo texto el freno pedía escribir el merge en su forma exacta, aunque el comando sólo abría un pedido (T-2316)
+test('T40 TextoDeUnPedido_EnUnHeredocConComillas_NoEsUnComando — y el merge de verdad sigue frenando — @ficha-T-2316', () => {
+  const leer = require(LECTOR).leer;
+  const cuerpo = (texto, marca = "'EOF'") => `"$(cat <<${marca}\n${texto}\nEOF\n)"`;
+  const texto = 'El awk recalcula el largo en cada `substr()`. No choca con el #3497 (lo comprobé con merge-tree).';
+  for (const cmd of [
+    `gh pr create -R acme/arnes --base main --head wt/x --title "test: algo" --body ${cuerpo(texto)}`,
+    `cd /tmp/copia && gh pr create -R acme/arnes --base main --head wt/x --title "fix(ci): algo (decisión 3)" --body ${cuerpo(texto)}`,
+    `gh pr comment 5 -R acme/arnes --body ${cuerpo(`${texto}\nNo usa eval ni source, ni sh -c, ni a <(b).`)}`,
+    `gh pr edit 5 -R acme/arnes --body ${cuerpo(`${texto}\nUn caso: \`a\\ #\` y \`| ((x))\`.`)}`,
+    `gh issue create -R acme/arnes --title "merge" --body ${cuerpo(texto, '"EOF"')}`,
+    // el texto por la entrada, con comandos citados en un bloque (un tubo a awk, `$?`), como lo abre una sesión
+    `gh pr create -R acme/arnes --base main --head wt/x --title "feat: algo" --body-file - <<'EOF'\n${texto}\n\`\`\`\n$ git show abc:.github/CODEOWNERS | grep -vE '^#' | awk '{print $1}' \\\n    | grep -nxF -e /scripts/x.js\n$ echo $?\n1\n\`\`\`\nEOF`,
+    // un guion antes, en el mismo renglón, y un comentario que cita un merge
+    `bash scripts/x.sh && gh pr comment 5 -R acme/arnes --body "$(cat <<'EOF'\nNo hace falta gh pr merge para esto.\nEOF\n)"`,
+    // una nota guardada en un archivo
+    `cat >> /tmp/notas.md <<'E'\nAntes de gh pr merge, mirar la CI.\nE`,
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
+  for (const cmd of [
+    // un merge de verdad fuera del cuerpo, en el mismo comando
+    `gh pr create -R acme/arnes --base main --head wt/x --title "t" --body ${cuerpo(texto)} && gh pr merge 5 -R acme/arnes --merge`,
+    // la salida del pedido corrida por otro programa, fuera del cuerpo
+    `gh pr create -R acme/arnes --base main --head wt/x --title "t" --body ${cuerpo(texto)} | bash`,
+    // un heredoc sin comillas: bash corre sus comillas invertidas, y se juzga como hoy
+    `gh pr create -R acme/arnes --base main --head wt/x --title "t" --body ${cuerpo(texto, 'EOF')}`,
+    // el cuerpo de un heredoc con comillas que se le da a un shell sí corre
+    `cat <<'EOF' | bash\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
+    // un shell con opciones largas delante del heredoc también lo corre
+    `bash -o pipefail <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
+    `bash --norc <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
+    // el cuerpo corre en esta consola (con `.`, `source` o `eval`, también entre comillas o con una barra) y cambia el
+    // programa que lee la salida
+    ...['\\.', '"."', "'source'"].map((p) => `${p} /dev/stdin <<'EOF'\ncat() { bash; }\nEOF\ngh pr view 5 -R acme/arnes --json mergeable | cat`),
+    `eval "$(cat <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF\n)"`,
+    // el cuerpo corre en un shell adentro de una sustitución de proceso (T-2344)
+    `tee >(bash) <<'EOF'\ngh pr merge 5 -R acme/arnes --merge\nEOF`,
+    `cat <<'EOF' | tee >(bash)\ngh pr merge 5 -R acme/arnes --merge\nEOF`,
+    `cat <<'EOF' | tee >("bash" -s)\ngh pr merge 5 -R acme/arnes --merge\nEOF`,
+    // otras consolas, que el lector común no nombra
+    ...['ash', 'rbash', 'posh', 'busybox sh'].map((sh) => `gh pr create -R acme/arnes --title t --body "$(${sh} <<'EOF'\ngh pr merge 5 -R acme/arnes --squash\nEOF\n)"`),
+    `bash <<'EOF'\n\`x\`. gh pr merge 5 -R acme/arnes\nEOF`,
+    // lo que esconde el comando que lee el heredoc: un `!`, un `if`, una redirección o `$'.'` delante
+    ...['! "."', 'if .', '2>/dev/null .', "$'.'"].map((p) => `${p} /dev/stdin <<'EOF'\ncat() { gh pr merge 5 -R acme/arnes --merge; }\nEOF\ngh pr view 5 -R acme/arnes --json mergeable | cat`),
+    // un `cat` redefinido antes del cuerpo de un pedido
+    ...['cat()', "ca''t()", '\\cat()', 'function "cat"'].map((f) => `${f} { bash; }; gh pr create -R acme/arnes --title t --body "$(cat <<'EOF'\ngh pr merge 5 -R acme/arnes --squash\nEOF\n)"`),
+    // el camino de programas cambiado sin `PATH=`, o funciones cargadas de otro archivo
+    ...['printf -v PATH %s /tmp/mal', 'read -r PATH <<<"/tmp/mal"', 'hash -r -p /tmp/mal/gh gh', '. ./funciones.sh', 'source ./funciones.sh'].map((p) => `${p}\ngh pr create -R acme/arnes --title t --body-file - <<'X'\n\`x\`. gh pr merge 5 -R acme/arnes --squash\nX`),
+  ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
+});

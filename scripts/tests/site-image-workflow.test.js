@@ -176,6 +176,66 @@ test('T3c Imagen_EscaneoQueFrenaAntesDePublicar_YBaseFijada @story-2.30 @ac-1', 
   for (const x of ['/usr/local/lib/node_modules/npm', '/usr/local/lib/node_modules/corepack', '/usr/local/bin/npx', '/usr/local/bin/yarn']) assert.ok(docker.includes(x), `la imagen saca ${x}`);
 });
 
+// Un docker de juguete: niega los registros de FAKE_DOCKER_DENY, y un `docker run` baja solo la imagen que no está
+const FAKE_DOCKER = [
+  '#!/bin/sh',
+  'echo "$*" >> "$FAKE_DOCKER_LOG"',
+  'pull() {',
+  '  for d in $FAKE_DOCKER_DENY; do [ "$d" = "${1%%/*}" ] && { echo "error from registry: Data limit exceeded" >&2; return 1; }; done',
+  '  echo "$1" >> "$FAKE_DOCKER_STORE"',
+  '}',
+  'has() { grep -qxF "$1" "$FAKE_DOCKER_STORE" 2>/dev/null; }',
+  'case "$1" in',
+  '  pull) pull "$2" || exit 1 ;;',
+  '  image) if [ "$3" = --format ]; then has "$5" || exit 1; echo "x@${5##*@}"; else has "$3" || exit 1; fi ;;',
+  '  run)',
+  '    for a in "$@"; do case "$a" in */trivy:*) has "$a" || pull "$a" || exit 125 ;; esac; done',
+  '    case "$*" in *"--exit-code 1"*) exit "$FAKE_SCAN_RC" ;; esac',
+  '    echo \'{"Results":[]}\' ;;',
+  '  login) cat > /dev/null ;;',
+  'esac',
+  'exit 0',
+].join('\n');
+
+// 🔴 Falla con: un solo registro corta la descarga del escáner y la imagen, ya armada, no se publica (27/12, corrida
+// 52123409238); o ninguno lo da, o el escáner encuentra algo, y se publica igual.
+test('T3e Imagen_ElEscanerBajaDeOtroRegistro_YSinEscanerNoSePublica @ficha-T-2340', { skip: process.platform === 'win32' ? 'el paso corre con bash, en la CI de Linux y en la Mac' : false }, () => {
+  // los renglones tal cual del workflow, del escáner fijado a la publicación, con la pieza común real
+  const steps = (read().match(/ {10}TRIVY="[\s\S]*?\n {10}docker push "\$\{IMAGEN\}:\$\{VERSION\}"\n/) || [])[0];
+  assert.ok(steps, 'los renglones que escanean y publican');
+  // también el renglón que corta el paso ante un error, el suyo: sin él, un escáner que no bajó no frenaría la publicación
+  const strict = (paso(read(), 'Armar y publicar la imagen').match(/\n {8}run: \|\n {10}(set [^\n]+)\n/) || [])[1];
+  assert.ok(strict, 'el paso arranca con su `set`');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'site-image-'));
+  const scan = (deny, scanRc = 0) => {
+    const log = path.join(dir, 'log');
+    const store = path.join(dir, 'store');
+    for (const f of [log, store]) fs.rmSync(f, { force: true });
+    const r = require('child_process').spawnSync('bash', ['-c', `${strict}\n${steps}`], {
+      cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true,
+      env: { PATH: `${dir}${path.delimiter}${process.env.PATH}`, RUNNER_TEMP: dir, IMAGEN: 'ghcr.io/acme/arnes', VERSION: '2030.01.16.10', REGISTRO_TOKEN: 'x', GITHUB_ACTOR: 'lab', FAKE_DOCKER_DENY: deny, FAKE_SCAN_RC: String(scanRc), FAKE_DOCKER_LOG: log, FAKE_DOCKER_STORE: store },
+    });
+    const calls = fs.readFileSync(log, 'utf8').split('\n');
+    return { rc: r.status, err: r.stderr, runs: calls.filter((l) => l.startsWith('run ')), published: calls.some((l) => /^(login|push) /.test(l)) };
+  };
+  try {
+    fs.writeFileSync(path.join(dir, 'docker'), `${FAKE_DOCKER}\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const pinned = (steps.match(/TRIVY="[^":]+(:[^"]+)"/) || [])[1];
+    for (const [deny, source] of [['', 'public.ecr.aws/aquasecurity/trivy'], ['public.ecr.aws', 'ghcr.io/aquasecurity/trivy'], ['public.ecr.aws ghcr.io', 'docker.io/aquasec/trivy']]) {
+      const r = scan(deny);
+      assert.deepStrictEqual([r.rc, r.published], [0, true], `sin «${deny}» se escanea y se publica: ${r.err}`);
+      assert.strictEqual(r.runs.length, 2);
+      for (const l of r.runs) assert.ok(l.includes(` ${source}${pinned} image `), `el escáner, de ${source} y con la misma versión y huella: ${l}`);
+    }
+    const none = scan('public.ecr.aws ghcr.io docker.io');
+    assert.notStrictEqual(none.rc, 0);
+    assert.deepStrictEqual([none.runs, none.published], [[], false], 'ningún registro dio el escáner: no se publica nada');
+    const found = scan('public.ecr.aws', 1);
+    assert.deepStrictEqual([found.rc, found.published], [1, false], 'el escáner del respaldo también frena');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // ── la etiqueta móvil `stable` ───────────────────────────────────────────────────────────────────────
 const http = require('http');
 const { spawn } = require('child_process');

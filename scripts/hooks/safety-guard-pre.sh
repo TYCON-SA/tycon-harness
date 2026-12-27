@@ -815,14 +815,15 @@ cmd_c2_suelto() { # $1 = comando → por stdout, la palabra del heredoc que qued
       if (match(s, /^[^ \t;&|()<>]+/)) return substr(s, 1, RLENGTH)
       return ""
     }
-    # después de un `((` en j: dónde está el `))` que lo cierra como cuenta; 0 si no es una cuenta (un subshell)
-    function fin_cuenta(s, j, largo,    hondo, x) {
+    # después de un `((` en j: dónde está el `))` que lo cierra como cuenta; 0 si no es una cuenta (un subshell). Lee
+    # las letras del renglón en L
+    function fin_cuenta(j, largo,    hondo, x) {
       hondo = 2
       for (; j <= largo; j++) {
-        x = substr(s, j, 1)
+        x = L[j]
         if (x == "(") hondo++
         else if (x == ")") {
-          if (hondo == 2) return (substr(s, j + 1, 1) == ")") ? j + 1 : 0
+          if (hondo == 2) return (L[j + 1] == ")") ? j + 1 : 0
           hondo--
         }
       }
@@ -853,22 +854,24 @@ cmd_c2_suelto() { # $1 = comando → por stdout, la palabra del heredoc que qued
         w = linea; gsub(/^[ \t]+|[ \t]+$/, "", w)
         if (sospecha == "" && (w in cerrada)) sospecha = w
       }
-      largo = length(linea); k = 1
+      # el renglón partido una vez en letras: con un `substr()` por letra, el awk de macOS mide el renglón entero en cada
+      # una, y un renglón largo tardaba con el cuadrado del largo (T-2314)
+      largo = split(linea, L, ""); k = 1
       while (k <= largo) {
-        c = substr(linea, k, 1)
+        c = L[k]
         t = tipo[d]
         if (t == "S") { if (c == Q) d--; k++; continue }
         if (c == "\\") { k += 2; continue }
-        if (c == "$" && substr(linea, k + 1, 1) == "(") {
-          if (substr(linea, k + 2, 1) == "(" && (f = fin_cuenta(linea, k + 3, largo)) > 0) { k = f + 1; continue }
+        if (c == "$" && L[k + 1] == "(") {
+          if (L[k + 2] == "(" && (f = fin_cuenta(k + 3, largo)) > 0) { k = f + 1; continue }
           d++; tipo[d] = "C"; par[d] = 0; esub[d] = 1; k += 2; continue
         }
         if (t == "D") { if (c == "\"") d--; k++; continue }
         if (c == Q) { d++; tipo[d] = "S"; k++; continue }
         if (c == "\"") { d++; tipo[d] = "D"; k++; continue }
-        if (c == "#" && (k == 1 || substr(linea, k - 1, 1) ~ /[ \t;&|(]/)) break
+        if (c == "#" && (k == 1 || L[k - 1] ~ /[ \t;&|(]/)) break
         if (c == "(") {
-          if (substr(linea, k + 1, 1) == "(" && (f = fin_cuenta(linea, k + 2, largo)) > 0) { k = f + 1; continue }
+          if (L[k + 1] == "(" && (f = fin_cuenta(k + 2, largo)) > 0) { k = f + 1; continue }
           par[d]++; k++; continue
         }
         if (c == ")") {
@@ -876,14 +879,17 @@ cmd_c2_suelto() { # $1 = comando → por stdout, la palabra del heredoc que qued
           else if (esub[d] && d > 1) d--
           k++; continue
         }
-        if (c == "<" && substr(linea, k + 1, 1) == "<") {
-          if (substr(linea, k + 2, 1) == "<") { k += 3; continue }
+        if (c == "<" && L[k + 1] == "<") {
+          if (L[k + 2] == "<") { k += 3; continue }
           k += 2
           menos = 0
-          if (substr(linea, k, 1) == "-") { menos = 1; k++ }
-          while (k <= largo && substr(linea, k, 1) ~ /[ \t]/) k++
-          if (!match(substr(linea, k, 256), /^[^ \t;&|<>()]+/)) continue
-          w = substr(linea, k, RLENGTH); k += RLENGTH
+          if (L[k] == "-") { menos = 1; k++ }
+          while (k <= largo && L[k] ~ /[ \t]/) k++
+          # la palabra del heredoc: hasta un blanco o un operador, como mucho 256 letras
+          w = ""
+          for (j = k; j <= largo && j < k + 256 && L[j] !~ /[ \t;&|<>()]/; j++) w = w L[j]
+          if (w == "") continue
+          k += length(w)
           gsub(Q, "", w); gsub(/"/, "", w); gsub(/\\/, "", w)
           if (w == "") continue
           n++; palabra[n] = w; tabs[n] = menos
