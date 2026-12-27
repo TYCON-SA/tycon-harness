@@ -281,6 +281,7 @@ test('T26b LaneTestGate_CorreElPortonConLaBaseDelCarril @story-9.7 @ac-26', () =
     assert.equal(fs.readFileSync(path.join(dir, 'ajeno-visto.txt'), 'utf8'), '', 'ni el alcance, ni la parte, ni la salida de la sesión');
     assert.deepEqual(r.tocado.porArchivo, { 'src/a.js': { cubiertas: 1, medibles: 2 } });
     r = laneGate.correr({ repo: dir, porton });
+    assert.equal(r.codigo, 0, r.salida);
     assert.equal(vista(), 'sin-base', 'sin base en el carril, el portón busca la suya');
     // un informe roto no cuenta
     fs.writeFileSync(path.join(dir, 'modo-falso.txt'), 'roto');
