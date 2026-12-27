@@ -145,6 +145,8 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI](pieces/pipeline.md#scriptslibwork-mode-gatejs--el-modo-de-cada-pedido-en-el-portón-de-ci)
 - [scripts/lib/work-priority.js — la prioridad de un modo](pieces/pipeline.md#scriptslibwork-priorityjs--la-prioridad-de-un-modo)
 - [skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo](pieces/pipeline.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)
+- [skills/tycon-pipeline/scripts/lib/lane-test-gate.js — las pruebas del camino corto con un modo](pieces/pipeline.md#skillstycon-pipelinescriptsliblane-test-gatejs--las-pruebas-del-camino-corto-con-un-modo)
+- [skills/tycon-pipeline/scripts/lib/adhoc-touched-tests.js — qué hace el guardado si las pruebas no pasan por lo tocado](pieces/pipeline.md#skillstycon-pipelinescriptslibadhoc-touched-testsjs--qué-hace-el-guardado-si-las-pruebas-no-pasan-por-lo-tocado)
 - [skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué](pieces/pipeline.md#skillstycon-pipelinescriptslibstep-runnersjs--quién-hace-cada-paso-y-con-qué)
 - [skills/tycon-pipeline/scripts/lib/extra-actions.js — acciones extra antes y después de un paso](pieces/pipeline.md#skillstycon-pipelinescriptslibextra-actionsjs--acciones-extra-antes-y-después-de-un-paso)
 - [skills/tycon-pipeline/scripts/lib/edit-check.js — el chequeo de después de cada edición](pieces/pipeline.md#skillstycon-pipelinescriptslibedit-checkjs--el-chequeo-de-después-de-cada-edición)
