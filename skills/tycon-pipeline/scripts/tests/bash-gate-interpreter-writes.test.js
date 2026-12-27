@@ -142,6 +142,8 @@ test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
   for (const cmd of [...formas(CONTROL),
     // un trozo absoluto reemplaza lo de antes, como en pathlib
     heredoc('python3', `from pathlib import Path\np = Path('docs') / '${path.join(clon, CONTROL)}'\np.write_text('x')`),
+    // un trozo vacío no suma una barra: la ruta sigue relativa
+    heredoc('python3', `from pathlib import Path\np = Path('') / '${CONTROL}'\np.write_text('x')`),
     // el modo en una variable, sobre una ruta de pathlib
     heredoc('python3', `from pathlib import Path\nm='w'\np=Path('${CONTROL}')\nwith p.open(m) as f:\n    f.write('x')`),
     heredoc('python3', `from pathlib import Path\nm='w'\nwith Path('${CONTROL}').open(m) as f:\n    f.write('x')`),

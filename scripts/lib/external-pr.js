@@ -660,21 +660,34 @@ function tuberiaACuenta(cmd) {
  * corre: el cuerpo de un pedido escrito con `--body "$(cat <<'EOF' … EOF)"` es prosa, y una comilla invertida seguida de
  * un punto no es el `.` que corre otro archivo (T-2316). Un cuerpo que se le da a un shell (`cat <<'EOF' | bash`) se
  * queda. Uno por cada lectura de los heredocs, y frena si cualquiera frena. Con un heredoc sin comillas en cualquiera de
- * las dos lecturas, uno con un shell o un intérprete delante en su renglón (`bash -o pipefail <<'EOF'`, `\. /dev/stdin
- * <<'EOF'`, `eval "$(cat <<'EOF' …)"`, `python3 - <<'EOF'`: con opciones largas, comillas o una barra que el lector común
- * no reconoce), o si no se pudo leer, el texto entero, como siempre.
+ * las dos lecturas, uno que no está en una de las formas de `cuerpoSoloTexto`, o si no se pudo leer, el texto entero,
+ * como siempre.
  */
-const UN_SHELL_DELANTE = /^\s*(?:(?:sudo|env|nohup|exec|command|builtin|time|nice|stdbuf|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+(?:-\S+\s+)*)*(?:\S*\/)?(?:[\w.+-]*sh|busybox|powershell|eval|source|\.|node|nodejs|deno|bun|python[\d.]*|perl|ruby|php|osascript|xargs|parallel)(?:\s|$)/;
+/**
+ * Si el cuerpo del heredoc `h` es sólo texto, por LISTA CERRADA: el argumento de un comando de pedidos o de un commit
+ * (`--body "$(cat <<'EOF'`, `commit -m "$(cat <<'EOF'`), el cuerpo que se lee con `--body-file -`, o un `cat`
+ * que lo guarda en un archivo. Una lista de shells deja fugas (un `!`, un `if`, una redirección o `$'.'` delante, un
+ * `cat` redefinido): todo lo que no es una de estas formas, escrita entera en su comando, se mira entero.
+ */
+const SIN_ORDENES = String.raw`(?:[^;&|\x60(){}<>!$]|\$(?!\())*`;
+const VERBOS_DE_TEXTO = String.raw`gh\s+(?:pr|issue)\s+(?:create|edit|comment|review|close)\b`;
+const SOLO_TEXTO = new RegExp(String.raw`^\s*(?:(?:${VERBOS_DE_TEXTO}|git\s+(?:commit|tag|notes)\b)${SIN_ORDENES}\$\(\s*cat\s*`
+  + String.raw`|${VERBOS_DE_TEXTO}${SIN_ORDENES}(?:--body-file|-F)[\s=]+-\s*|cat\s*>>?\s*[^\s;&|<>()\x60$]+\s*)$`);
+const REDEFINE = /\b(?:cat|gh|git)\s*\(\s*\)|\bfunction\s+(?:cat|gh|git)\b|\balias\b|\bPATH\s*\+?=|\bhash\s+-p|\benable\b|\bBASH_ENV\b|\bENV=/;
+function cuerpoSoloTexto(cmd, h) {
+  if (REDEFINE.test(cmd)) return false;
+  // sin lo de adentro de los textos que no corren nada (un título con paréntesis), y después sin comillas ni barras
+  const delante = cmd.slice(cmd.lastIndexOf('\n', h.indice - 1) + 1, h.indice).replace(/(?<!\$)'[^']*'|"[^"$\x60\\]*"/g, '""')
+    .replace(/\$(?=['"])/g, '').replace(/["'\\]/g, '');
+  return SOLO_TEXTO.test(delante.split(/&&|\|\||;/).pop()) && /^[\s)]*$/.test(h.resto || '');
+}
 function textosQueSeMiran(cmd) {
   if (!cmd.includes('<<')) return [cmd];
   try {
     return ['operador', 'comillas'].map((lectura) => SP.conLectura(lectura, () => {
       for (const h of SP.heredocs(cmd)) {
         if (!h.comillas) throw new Error('un heredoc sin comillas');
-        // lo que hay delante en su renglón, sin comillas ni barras, partido en cada `$(`, tubo o separador, con lo de
-        // adentro de un `>(…)` o `<(…)` como un comando más: si alguno es un shell, el cuerpo puede correr
-        const delante = cmd.slice(cmd.lastIndexOf('\n', h.indice - 1) + 1, h.indice).replace(/["'\\]/g, '').replace(/[<>]\(([^()]*)\)/g, ' ; $1 ; ');
-        if (delante.split(/\$\(|[<>]\(|[|;&(`{]/).some((tramo) => UN_SHELL_DELANTE.test(tramo))) throw new Error('un heredoc que lee un shell');
+        if (!cuerpoSoloTexto(cmd, h)) throw new Error('un heredoc que puede correr');
       }
       return SP.sinHeredocs(cmd, { salvoShell: true });
     }));
@@ -692,7 +705,7 @@ function mergeEnUnCuerpoQueCorre(cmd) {
   if (!cmd.includes('<<')) return false;
   try {
     return ['operador', 'comillas'].some((lectura) => SP.conLectura(lectura, () => SP.heredocs(cmd).some((h) => {
-      if (!/\bgh\b/.test(h.cuerpo || '') || !EN_TEXTO.test(h.cuerpo || '')) return false;
+      if (!/\bgh\b/.test(h.cuerpo || '') || !EN_TEXTO.test(h.cuerpo || '') || cuerpoSoloTexto(cmd, h)) return false;
       const renglon = `${cmd.slice(cmd.lastIndexOf('\n', h.indice - 1) + 1, h.indice)} ; ${h.resto || ''}`
         .replace(/["'\\]/g, '').replace(/[<>]\(([^()]*)\)/g, ' ; $1 ; ');
       return renglon.split(/\$\(|[<>]\(|[|;&(`{]/).some((tramo) => UN_SHELL.test(tramo));
