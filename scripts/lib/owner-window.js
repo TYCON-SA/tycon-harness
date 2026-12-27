@@ -203,37 +203,53 @@ function entornoDePowerShell(env = process.env) {
 }
 
 const TOPE_DESPERTAR_MS = 30000;
+// La marca con la hora del último PowerShell preparado, en la carpeta de la ventana, y cuánto la respeta el siguiente
+const MARCA_DESPERTAR = 'powershell-despertado';
+const ENTRE_DESPERTARES_MS = 30000;
 
 /**
  * En Windows, la primera lectura de procesos de la máquina paga arrancar PowerShell en frío. Con la máquina cargada,
  * tarda 13,7 s: 9,3 s arrancar PowerShell, 2,4 s cargar sus módulos y 1,9 s la consulta. El click se lee con un tope de
- * 15 s, y una lectura que vence no deja contar el click. Con PowerShell tibio, la misma lectura tarda de 0,5 a 1,1 s.
+ * 15 s, y una lectura que vence no deja contar el click.
  * Por eso, cuando se muestra un cuadro que espera un click, quien lo muestra lanza aparte un PowerShell con los mismos
- * módulos y la consulta de un solo proceso, y no lo espera. Mientras la persona lee el cuadro, PowerShell arranca, y el
- * click lo encuentra tibio. Si el click llega antes, se lee como sin esto.
+ * módulos y la consulta de un solo proceso, y no lo espera. Mientras la persona lee el cuadro, PowerShell arranca.
+ * Medido en la noche de Windows, tres máquinas por caso, sin preparar contra preparado: con el click a los 3 s, 8,0 ·
+ * 12,8 · 19,2 s contra 3,7 · 10,5 · 12,9 s; a los 8 s, 8,2 · 16,1 · 17,2 contra 2,1 · 6,5 · 8,6. Si el click llega
+ * mientras la preparación todavía arranca, los dos PowerShell se reparten la máquina: con mucha carga todavía puede
+ * tardar más que el tope.
+ * No prepara otro si hay uno de hace menos de 30 s (la marca con su hora): tres seguidos no mejoraban el click
+ * (6,5 · 6,6 · 17,2 contra 3,8 · 12,5 · 19,7), y uno reciente sigue tibio o todavía arrancando. Si la marca no se puede
+ * leer o escribir, prepara igual.
  * Sólo en una sesión de Claude Code (`CLAUDECODE=1`, la marca que deja en sus ganchos y en sus comandos). Las casas de
  * prueba y la CI de Windows la sacan del ambiente (lab-home.js, windows-pr.js): así una prueba no lanza uno por cuadro.
  * En Codex no se lanza, y no hace falta: ahí la firma va por la terminal, sin un click que leer.
- * Devuelve qué hizo: 'lanzado', 'sin-windows', 'sin-sesion' o 'no-se-pudo'. Si no se pudo lanzar, el click se lee en
- * frío, como sin esto: no hay nada que avisar.
+ * Devuelve qué hizo: 'lanzado', 'reciente', 'sin-windows', 'sin-sesion' o 'no-se-pudo'. Si no se pudo lanzar, el click
+ * se lee igual, sin preparación: no hay nada que avisar.
  */
-function despertarPowerShell({ env = process.env, plataforma = process.platform, spawn = require('child_process').spawn, tope = TOPE_DESPERTAR_MS } = {}) {
+function despertarPowerShell({ env = process.env, plataforma = process.platform, spawn = require('child_process').spawn, tope = TOPE_DESPERTAR_MS, casa, ahora = Date.now() } = {}) {
   if (plataforma !== 'win32') return 'sin-windows';
   if (!env || env.CLAUDECODE !== '1') return 'sin-sesion';
   // una consulta sin efectos (`cuadroSinEfectos`) no lanza procesos
   sinEscribir('despertar PowerShell');
+  let marca = null;
+  try { marca = path.join(carpeta(casa === undefined ? casaDeLaCuenta() : casa), MARCA_DESPERTAR); } catch (_) { marca = null; }
+  let antes = NaN;
+  try { antes = marca ? Number(fs.readFileSync(marca, 'utf8')) : NaN; } catch (_) { antes = NaN; }
+  if (Number.isFinite(antes) && ahora >= antes && ahora - antes < ENTRE_DESPERTARES_MS) return 'reciente';
   // el proceso aparte: corre el programa con sus argumentos, que recibe en un JSON, y lo espera hasta el tope; al vencer,
   // corta sólo a ese hijo. Después termina solo
   const despertador = "const [p, a, t] = JSON.parse(process.argv[1]); require('child_process').spawnSync(p, a, { stdio: 'ignore', windowsHide: true, timeout: t });";
-  const consulta ='Get-CimInstance Win32_Process -Filter "ProcessId=$PID" | Out-Null';
+  const consulta = 'Get-CimInstance Win32_Process -Filter "ProcessId=$PID" | Out-Null';
   const pedido = [`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta], tope];
   try {
     const hijo = spawn(process.execPath, ['-e', despertador, JSON.stringify(pedido)], { detached: true, stdio: 'ignore', windowsHide: true, env: entornoDePowerShell(env) });
     // un error al lanzarlo llega después, como evento: sin quien lo escuche, tiraría abajo al freno que mostró el cuadro
     hijo.on('error', () => {});
     hijo.unref();
-    return 'lanzado';
   } catch (_) { return 'no-se-pudo'; }
+  // sin la marca, el próximo cuadro prepara otro: nada se traba
+  try { fs.mkdirSync(path.dirname(marca), { recursive: true }); fs.writeFileSync(marca, String(ahora)); } catch (_) { /* sin marca */ }
+  return 'lanzado';
 }
 
 /** La respuesta del freno espera un click si pregunta o niega con una firma pendiente: ahí se despierta PowerShell. */
