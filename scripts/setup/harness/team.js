@@ -601,10 +601,9 @@ function contentProblems(dir, files) {
 /**
  * La versión que va a quedar, como LISTA (nunca la carpeta, que ya puede traer la capa vieja): las rutas de su
  * `.tycon-release.json`, los destinos de sus skills de terceros, y los nombres de sus agentes, skills y paquetes. null si
- * la carpeta no trae su manifiesto.
+ * la carpeta no trae su manifiesto. `relm`: la lista ya armada (la de un árbol que no es una versión publicada).
  */
-function versionIndex(versionDir) {
-  const relm = rel().readManifest(versionDir);
+function versionIndex(versionDir, relm = rel().readManifest(versionDir)) {
   if (!relm) return null;
   const paths = relm.files.map((f) => f.path).filter((p) => typeof p === 'string');
   let thirdPartyRoots = [];
@@ -629,10 +628,10 @@ function versionIndex(versionDir) {
  * núcleo es un agente de la versión) y, si la capa trae paquetes, el cargador DE ESA VERSIÓN (`validateTree`) sobre el árbol
  * armado: los paquetes y agentes de su lista más los de la capa, en una temporal. `{ ok, problems }`; nunca tira.
  */
-function checkAgainstVersion(layerDir, files, versionDir, { env = process.env } = {}) {
+function checkAgainstVersion(layerDir, files, versionDir, { env = process.env, relm } = {}) {
   void env;   // a propósito: el cargador corre con carpetas explícitas, ninguna variable decide qué se valida
   const paths = files.map((f) => f.path);
-  const idx = versionIndex(versionDir);
+  const idx = versionIndex(versionDir, relm);
   // sin la lista de la versión no hay contra qué comparar nombres ni paquetes: una capa básica (perfil y llave) no los tiene
   if (!idx) return paths.every((p) => A1_PATHS.includes(p)) ? { ok: true, problems: [] } : { ok: false, problems: [{ path: '(versión)', reason: `${versionDir} no trae el manifiesto de su versión: no hay contra qué validar los revisores, las skills ni el mapa de renombres de la capa` }] };
   const problems = setProblems(paths, { publicPaths: idx.paths, thirdPartyRoots: idx.thirdPartyRoots }).filter((x) => /versión|terceros/.test(x.reason));
@@ -1236,6 +1235,26 @@ function stackTeam(fetched, incomingDir, { home = os.homedir(), env = process.en
  * blob por blob). `{ ok, files, manifest }` o `{ ok: false, reason }`.
  */
 function carryTeam(harnessDir, incomingDir, { home = os.homedir(), env = process.env, log = null } = {}) {
+  const c = checkInstalled(harnessDir, incomingDir, { home, env });
+  if (!c.ok) return c;
+  const { m, intact } = c;
+  for (const f of intact) {
+    if (!saneTarget(incomingDir, f.path)) return { ok: false, reason: `capa del equipo: ${JSON.stringify(f.path)} no es un destino dentro del árbol: no se arrastra nada` };
+    writeAtomic(path.join(incomingDir, ...f.path.split('/')), fs.readFileSync(path.join(harnessDir, ...f.path.split('/'))));
+  }
+  // (lo que el refresco conservó editado —`kept`— no viaja: queda en harness/, que pasa a previous/)
+  const manifest = Object.assign({}, m, { files: intact, kept: undefined, carried_at: nowIso() });
+  writeAtomic(path.join(incomingDir, MANIFEST_NAME), `${JSON.stringify(manifest, null, 1)}\n`);
+  if (log) log(`team: ${m.repo} @ ${sha7(m.commit)} arrastrada de ${harnessDir} a ${incomingDir} (sin acceso al repo del equipo)`);
+  return { ok: true, files: intact.length, manifest };
+}
+
+/**
+ * La capa instalada en `harnessDir` contra el árbol `incomingDir`, sin escribir nada: lo que mira `carryTeam` antes de
+ * arrastrarla. `relm`: la lista del árbol (por defecto, su `.tycon-release.json`). `{ ok: true, m, intact }` o
+ * `{ ok: false, reason }`, con `invalid` si el árbol no acepta la capa y `collision` si trae una de sus rutas.
+ */
+function checkInstalled(harnessDir, incomingDir, { home = os.homedir(), env = process.env, relm = rel().readManifest(incomingDir) } = {}) {
   const m = readTeamManifest(harnessDir);
   if (!m) return { ok: false, reason: `${harnessDir} no trae ${MANIFEST_NAME}: no hay capa que arrastrar` };
   const intact = filesIntact(harnessDir, m.files);
@@ -1252,20 +1271,36 @@ function carryTeam(harnessDir, incomingDir, { home = os.homedir(), env = process
     if (!v.ok) return { ok: false, invalid: true, reason: `la capa del equipo instalada (${m.repo} @ ${sha7(m.commit)}) no vale para la versión que va a quedar: ${v.reason} — no se arrastra` };
   }
   // los nombres y los paquetes contra la versión nueva: una versión cuyo cargador no acepta la capa instalada tampoco la recibe
-  const cv = checkAgainstVersion(harnessDir, intact, incomingDir, { env });
+  const cv = checkAgainstVersion(harnessDir, intact, incomingDir, { env, relm });
   if (!cv.ok) return { ok: false, invalid: true, reason: `la capa del equipo instalada (${m.repo} @ ${sha7(m.commit)}) no vale para la versión que va a quedar: ${cv.problems.map((x) => `${x.path}: ${x.reason}`).join(' · ')} — no se arrastra` };
-  const relm = rel().readManifest(incomingDir);
   const collision = foldedCollision(intact.map((f) => f.path), relm);
   if (collision.length) return { ok: false, collision, reason: `la versión ${relm && relm.version ? relm.version : 'bajada'} trae ${collision.join(', ')}: choca con la capa del equipo (${m.repo}) y no se instala` };
-  for (const f of intact) {
-    if (!saneTarget(incomingDir, f.path)) return { ok: false, reason: `capa del equipo: ${JSON.stringify(f.path)} no es un destino dentro del árbol: no se arrastra nada` };
-    writeAtomic(path.join(incomingDir, ...f.path.split('/')), fs.readFileSync(path.join(harnessDir, ...f.path.split('/'))));
-  }
-  // (lo que el refresco conservó editado —`kept`— no viaja: queda en harness/, que pasa a previous/)
-  const manifest = Object.assign({}, m, { files: intact, kept: undefined, carried_at: nowIso() });
-  writeAtomic(path.join(incomingDir, MANIFEST_NAME), `${JSON.stringify(manifest, null, 1)}\n`);
-  if (log) log(`team: ${m.repo} @ ${sha7(m.commit)} arrastrada de ${harnessDir} a ${incomingDir} (sin acceso al repo del equipo)`);
-  return { ok: true, files: intact.length, manifest };
+  return { ok: true, m, intact };
+}
+
+/**
+ * La capa del equipo instalada en `harnessDir` contra un árbol que no es una versión publicada (la punta de un pedido,
+ * extraída en `treeDir`), sin escribir nada: lo mismo que mira la actualización al llevarla a una versión nueva
+ * (`checkInstalled`). Sin `.tycon-release.json`, la lista del árbol son sus archivos. `{ estado, motivo }`: `vale`,
+ * `no-vale` (el árbol no la acepta, o trae una de sus rutas) o `no-medido` (no hay capa, la instalada no está entera, o
+ * algo no se pudo leer). No tira.
+ */
+function checkLayerAgainstTree(harnessDir, treeDir, { home = os.homedir(), env = process.env } = {}) {
+  try {
+    if (!readTeamManifest(harnessDir)) return { estado: 'no-medido', motivo: `esta máquina no tiene la capa del equipo (${harnessDir} no trae ${MANIFEST_NAME})` };
+    const lista = (dir, rel0 = '') => fs.readdirSync(path.join(dir, rel0), { withFileTypes: true }).flatMap((d) => {
+      const r = rel0 ? `${rel0}/${d.name}` : d.name;
+      return d.isDirectory() ? (d.name === '.git' ? [] : lista(dir, r)) : [{ path: r }];
+    });
+    // sin el manifiesto de la versión (una punta extraída no lo trae), la lista es la del árbol. Uno que está y no se lee
+    // no es «no hay»: la actualización no tendría contra qué comparar
+    const leido = rel().readManifest(treeDir);
+    if (!leido && fs.existsSync(path.join(treeDir, '.tycon-release.json'))) return { estado: 'no-medido', motivo: 'el árbol trae un .tycon-release.json que no se puede leer' };
+    const relm = leido || { files: lista(treeDir) };
+    const c = checkInstalled(harnessDir, treeDir, { home, env, relm });
+    if (c.ok) return { estado: 'vale', motivo: null };
+    return { estado: c.invalid || c.collision ? 'no-vale' : 'no-medido', motivo: c.reason };
+  } catch (e) { return { estado: 'no-medido', motivo: `no pude validar la capa del equipo (${e.code || e.message})` }; }
 }
 
 // ── el refresco EN EL LUGAR ─────────────────────────────────────────────────────────────────────
@@ -1882,7 +1917,7 @@ module.exports = {
   CLOSED_PATHS, MANIFEST_NAME, DECLARATION, TEAM_REF, MAX_TOTAL_BYTES, MAX_FILES, ROOT_NOT_STACKED, FORBIDDEN_PROFILE_KEYS, TMP_PREFIX, PENDING_NAME, isLayerTemp,
   EXTRAS_FILE, MAX_EXTRAS, validateExtras, loadExtras, extrasEntryFor, extrasPathProblem, extrasReviewDue, dataHomeOf,
   extrasInLayer, findLegacyData, moveSkillData, extrasForeign, skillDataDoctor, userStuffIn, blobStore,
-  layerPathProblem, contentProblems, frontmatterKeys, versionIndex, checkAgainstVersion, judgeContent, dropStaged, isContentChecked, pruneEmptyDirs,
+  layerPathProblem, contentProblems, frontmatterKeys, versionIndex, checkAgainstVersion, checkLayerAgainstTree, judgeContent, dropStaged, isContentChecked, pruneEmptyDirs,
   parseTeam, openSource, teamOf, planTeam, validateDeclaration, validateProfile, validateTeamRepos, TEAM_REPOS_PATH, validatePilotFile, PILOT_PATH, resolveTeam, planLine, collisionWith, collisionReason, fetchTeam, stackTeam, carryTeam,
   stateEntry, readTeamManifest, layerPaths, cacheDirOf, syncStateWithTree, refreshInPlace, teamStatus, keepEdited, blobOf, filesIntact,
 };
