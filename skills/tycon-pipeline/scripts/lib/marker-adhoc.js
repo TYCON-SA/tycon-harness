@@ -1605,8 +1605,9 @@ const CUADRO_SIN_HISTORIA = 'En un camino corto van sólo los modos sin historia
 function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, soloConClick = false }) {
   if (!WMC) return null;
   let modos = null;
-  if (WMC.LIVE) {
-    // sin saber cuáles no piden historia, el cuadro ofrecería todos: no se ofrece, y el camino corto abre como hoy
+  // un registro sin la lista de los modos (otra versión) arma el cuadro sin filtrar, como antes de la lista
+  if (WMC.LIVE && typeof WMC.modosActivos === 'function') {
+    // la lista que falla: sin saber cuáles no piden historia, el cuadro ofrecería todos; no se ofrece y abre como hoy
     try { modos = WMC.modosActivos().filter((m) => m.story === 'none').map((m) => m.id); } catch (e) {
       return { ok: false, motivo: `no ofrezco el cuadro: no pude leer qué modos no piden historia (${e.message}); abro como hoy, sin modo` };
     }

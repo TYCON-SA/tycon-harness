@@ -407,6 +407,12 @@ test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   assert.equal(visto.length, antes, 'no llama al registro');
   assert.equal(sinModos.modoDelCarril, null);
   assert.match(sinModos.texto, /no ofrezco el cuadro: no pude leer qué modos no piden historia \(perfil roto\)/);
+  // un registro sin la lista de los modos (otra versión, o el doble de otras pruebas): el cuadro sin filtrar, como antes
+  const sinLista = { LIVE: true, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Cambio chico' } }; } };
+  const n0 = visto.length;
+  assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: sinLista, ciRojo: null, yaElegido: null, leer: () => sinHistoria }).modoDelCarril, sinHistoria);
+  assert.equal(visto.length, n0 + 1);
+  assert.equal(visto[n0].modos, undefined);
   // uno de historia corta: se niega, sin carril
   const mejora = { workMode: { id: 'improvement', nombre: 'Mejora' }, historia: 'short' };
   assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'Mejora' } }), ciRojo: null, yaElegido: null, leer: () => mejora }).negado, mejora);
