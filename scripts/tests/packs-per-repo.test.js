@@ -133,8 +133,13 @@ test('PacksPerRepo_BaseCommit_ExtractsTheOldTreeWithTar', () => {
   // completa como el nombre de otra máquina y la medición se caía antes de mirar un solo repo
   const clone = arbol({ prueba: ['rev-uno'] });
   const fixedDate = '2020-01-01T00:00:00Z';
-  const gitIn = (dir, ...a) => spawnSync('git', ['-C', dir, '-c', 'user.email=b@b', '-c', 'user.name=b', '-c', 'maintenance.auto=false', '-c', 'commit.gpgsign=false', ...a],
-    { encoding: 'utf8', windowsHide: true, env: { ...process.env, GIT_AUTHOR_DATE: fixedDate, GIT_COMMITTER_DATE: fixedDate } });
+  // cada paso de git tiene que salir bien: un repo sin su commit también da «no medido», y la prueba pasaría por otra razón
+  const gitIn = (dir, ...a) => {
+    const g = spawnSync('git', ['-C', dir, '-c', 'user.email=b@b', '-c', 'user.name=b', '-c', 'maintenance.auto=false', '-c', 'commit.gpgsign=false', ...a],
+      { encoding: 'utf8', windowsHide: true, env: { ...process.env, GIT_AUTHOR_DATE: fixedDate, GIT_COMMITTER_DATE: fixedDate } });
+    assert.equal(g.status, 0, `git ${a.join(' ')}: ${g.stderr}`);
+    return g;
+  };
   gitIn(clone, 'init', '-q', '-b', 'main', '.'); gitIn(clone, 'add', '-A'); gitIn(clone, 'commit', '-q', '-m', 'árbol de antes');
   const sha = gitIn(clone, 'rev-parse', 'HEAD').stdout.trim();
   assert.match(sha, /^[0-9a-f]{40}$/, 'el clon de juguete tiene su commit');
