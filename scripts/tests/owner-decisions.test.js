@@ -326,6 +326,34 @@ test('show: el cuadro del freno antes del comando, con el comando que se corre c
   assert.equal(fs.existsSync(od.carpeta(casa)), false, 'show no guarda una decisión');
 });
 
+// show despierta PowerShell sólo cuando da un cuadro: el click lo encuentra tibio (owner-window.js `despertarPowerShell`)
+test('show: despierta PowerShell cuando da el cuadro, y no cuando no lo da', () => {
+  const llamadas = [];
+  const originales = { despertar: ow.despertarPowerShell, cuadro: ow.cuadroSinEfectos, escribir: [process.stdout.write, process.stderr.write], sesion: process.env.CLAUDE_CODE_SESSION_ID };
+  ow.despertarPowerShell = () => { llamadas.push('despertar'); return 'lanzado'; };
+  ow.cuadroSinEfectos = () => ({ ok: true, firma: 'plan-approval', cuadro: { pregunta: '¿Aprobás el plan? (firma plan-approval · sesión ses-decide-1 · código abc)', opciones: [oa.APRUEBA, oa.NIEGA] }, notas: [] });
+  process.stdout.write = () => true;
+  process.stderr.write = () => true;
+  process.env.CLAUDE_CODE_SESSION_ID = SES;
+  let sinCuadro;
+  let conCuadro;
+  try {
+    sinCuadro = od.main(['show', 'no-existe', '--', 'x']);
+    const antes = llamadas.length;
+    // con el cuadro que da la ventana (fuera de Windows, ella dice que no hace falta: acá lo da siempre)
+    conCuadro = od.main(['show', 'plan-approval', '--', 'complete-step', 'approve-plan', '--approved', 'dale']);
+    llamadas.push(`antes:${antes}`);
+  } finally {
+    ow.despertarPowerShell = originales.despertar;
+    ow.cuadroSinEfectos = originales.cuadro;
+    [process.stdout.write, process.stderr.write] = originales.escribir;
+    if (originales.sesion === undefined) delete process.env.CLAUDE_CODE_SESSION_ID; else process.env.CLAUDE_CODE_SESSION_ID = originales.sesion;
+  }
+  assert.equal(sinCuadro, 2, 'la decisión que no existe no da cuadro');
+  assert.equal(conCuadro, 0);
+  assert.deepStrictEqual(llamadas, ['despertar', 'antes:0'], 'ninguna sin cuadro (antes:0), una con cuadro');
+});
+
 // el subcomando de verdad: qué salida usa y con qué código sale, y las descripciones y notas del cuadro
 test('show por consola: «no hace falta» sale 0 por la salida normal; una falla, 2 por la de errores; sin «--», el uso', (t) => {
   const casa = casaNueva(t);
