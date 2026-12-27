@@ -4685,6 +4685,12 @@
       "requiere": []
     },
     {
+      "__nota": "decisión 305: un archivo que git sigue en un repo del arnés, escrito por consola, se avisa una vez por sesión y se cuenta cada vez, sin frenar; un temporal, uno nuevo o ignorado, la salida de un guion y un repo de producto no avisan; vencido, tampoco; igual en Codex y en PowerShell.",
+      "raiz": "arnes",
+      "ruta": "tests/console-write-notice.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-1028: a quién y cuántas veces se dice un aviso de arranque: lo verde y lo que es sólo información no se dicen, lo de la máquina va a la coordinadora una vez por día, lo de los productos a sus repos, lo largo en una línea con el comando del detalle; fuera de una sesión sale entero.",
       "raiz": "arnes",
       "ruta": "tests/startup-audience.test.js",
