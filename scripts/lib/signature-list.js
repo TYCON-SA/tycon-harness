@@ -626,7 +626,7 @@ function avisoALaSesion(f, palabras, planEnElCuadro = false, casa = undefined) {
 function planDe(casa, destino) {
   try {
     const m = ow().marcadorEn(path.join(stateDir(casa), 'active', `${destino}.json`));
-    if (!m || !m.storyId || require(path.join(SKILL_LIB, 'steps.js')).isDone(m, 'approve-plan')) return {};
+    if (!m || !m.storyId || require(path.join(SKILL_LIB, 'run-facts.js')).isDone(m, 'approve-plan')) return {};
     const storyPath = m.storyPath && !path.isAbsolute(m.storyPath) ? path.join(m.repoPath || process.cwd(), m.storyPath) : m.storyPath;
     const run = require(path.join(SKILL_LIB, 'run-dir.js')).resolveRunDir(m.repoPath || process.cwd(), String(m.storyId), false, storyPath || undefined, { marker: m });
     if (!run) return {};

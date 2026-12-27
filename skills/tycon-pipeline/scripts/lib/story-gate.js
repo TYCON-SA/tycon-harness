@@ -516,7 +516,7 @@ function computeStoryGate({
   if (marker && marker.storyId) {
     // `approve-plan` en un marcador nuevo, el 3 en uno viejo: lo decide la tabla de pasos. Un marcador que no es de
     // ningún esquema no dice si el plan está aprobado: se trata como pendiente (frena, no abre)
-    const S = require('./steps.js');
+    const S = require('./run-facts.js');
     const planPending = S.schemeOf(marker) === null || S.isPending(marker, 'approve-plan');
     // Un repo fuera del grupo de la historia (ni el de la corrida, ni el de su historia, ni un hermano declarado), o uno
     // del que no se pudo saber: en freno, frena por esta regla aunque el plan esté pendiente; en aviso, pasa y el borde
@@ -999,7 +999,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '      presentáselo al user. NO codees "mientras tanto".',
       '   2. Si ya le mostraste el plan → corré esto solo, sin preguntar antes: el cuadro del freno es la pregunta.',
       // el paso como lo acepta el marcador de esta ejecución: por nombre en el nuevo, por número en el viejo
-      `        ${signatureCommand(MARKER_REL)} complete-step ${require('./steps.js').schemeOf(marker) === 2 ? 'approve-plan' : '3'} --approved "<qué se aprueba, en una línea>"`,
+      `        ${signatureCommand(MARKER_REL)} complete-step ${require('./run-facts.js').schemeOf(marker) === 2 ? 'approve-plan' : '3'} --approved "<qué se aprueba, en una línea>"`,
       ...(storyNeedsMockup(marker) ? ['        --mockup-approved "<cita: quién aprobó la maqueta y por qué vía>"   (story con pantalla: la maqueta la ve una persona)'] : []),
       '      (un plan de rutina lo aprueba el «aprobado» de su revisión automática, con o sin coordinadora;',
       '      uno delicado, o con plan_review.routine_approval: person, el user).',
