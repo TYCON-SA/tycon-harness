@@ -636,7 +636,7 @@
       }
     },
     "adhoc-list.test.js": {
-      "__note": "Va en seis partes: entera tarda hasta 1541 s en Windows, y su parte de la noche queda cerca de su tope de 40 min. Sus 70 pruebas no tienen duración medida: pesan todas igual y cada parte lleva 11 o 12. No cuestan todas lo mismo: contando los procesos que lanzan, la parte más cargada daría unos 376 s en Windows. Al medirlas, van acá.",
+      "__note": "Va en seis partes: entera tarda hasta 1541 s en Windows, y su parte de la noche queda cerca de su tope de 40 min. Sus 70 pruebas no tienen duración medida: pesan todas igual y cada parte lleva 11 o 12. Con ese reparto las partes tardan de 135 a 200 s en Windows (corrida parcial 52058829212). Al medir las pruebas, van acá.",
       "parts": 6,
       "seconds": {}
     },
