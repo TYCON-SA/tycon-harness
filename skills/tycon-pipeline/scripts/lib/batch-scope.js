@@ -355,9 +355,9 @@ function frenoDelCierre({ markerPath, estado, sid }) {
 /**
  * Las rutas de `concurrency_paths:` de la configuración del repo (una lista; sin el archivo o sin declaración,
  * ninguna). El archivo se elige como en `deepReviewAlwaysPaths`: `.tycon/advisors.yaml`, y `.tycon/advisors.yml` si el
- * primero no está o su texto está vacío. La lista se lee en sus tres formas (en línea con corchetes, en bloque y el
- * escalar); en el bloque, un comentario o un renglón en blanco no la cortan (@story-9.26). Un archivo que existe y no se
- * lee tira el error: quien llama lo dice, no lo toma como «sin declaración».
+ * primero no está o su texto está vacío. La lista se lee con el mismo lector que `deep_review_always_paths:`
+ * (`configListPaths` de frontmatter-list.js), en todas sus formas; cada ruta, sin la barra final ni el prefijo de repo.
+ * Un archivo que existe y no se lee tira el error: quien llama lo dice, no lo toma como «sin declaración».
  */
 function rutasDeConcurrencia(repo) {
   const leer = (nombre) => {
@@ -368,26 +368,7 @@ function rutasDeConcurrencia(repo) {
   };
   const texto = leer('advisors.yaml') || leer('advisors.yml');
   if (!texto) return [];
-  const lineas = texto.split(/\r?\n/);
-  const i = lineas.findIndex((l) => /^concurrency_paths\s*:/.test(l));
-  if (i < 0) return [];
-  // un ancla (`&conc`) o una marca (`!!seq`) de YAML no son una ruta: la lista sigue en el renglón o abajo, y un `|` o
-  // un `>` también la mandan abajo
-  const enLinea = lineas[i].replace(/^concurrency_paths\s*:\s*/, '').replace(/(^|\s+)#.*$/, '').trim()
-    .replace(/^(?:[&!]\S*\s*)+/, '').replace(/^[|>][-+0-9]*$/, '');
-  if (enLinea.startsWith('[')) return enLinea.replace(/^\[|\]$/g, '').split(',').map(normRuta).filter(Boolean);
-  // el escalar: una sola ruta (`~` y `null` son la lista vacía de YAML)
-  if (/^(~|null)$/i.test(enLinea)) return [];
-  if (enLinea) return [normRuta(enLinea)].filter(Boolean);
-  const out = [];
-  for (const l of lineas.slice(i + 1)) {
-    if (l.trim() === '' || /^\s*#/.test(l)) continue;
-    // un elemento, con sangría o con el guion pegado al margen (las dos son listas en bloque de YAML)
-    const it = l.match(/^\s*-\s+(.+?)\s*$/) || l.match(/^\s+-(.+?)\s*$/);
-    if (it) { out.push(normRuta(it[1])); continue; }
-    if (/^\S/.test(l)) break;
-  }
-  return out.filter(Boolean);
+  return require('./frontmatter-list.js').configListPaths(texto, 'concurrency_paths').map(normRuta).filter(Boolean);
 }
 // `**/` es cero o más carpetas (`src/**/lock.js` también es src/lock.js), como en lib/match-glob.js; un `**` suelto, cualquier cosa
 const comoPatron = (p) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0002').replace(/\*\*/g, '\u0001').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')

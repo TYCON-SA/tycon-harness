@@ -136,7 +136,7 @@ test('T2 RiskVsTopics_RepoRoto_NoMedido @story-9.26 @ac-2', () => {
     assert.equal(c.status, 0, c.stdout + c.stderr);
     assert.deepEqual(JSON.parse(c.stdout).repos.map((x) => x.medido), [true]);
   }
-  const conAcento = repo('año');   // en el disco, la forma descompuesta
+  const conAcento = repo('an\u0303o');   // en el disco, la forma descompuesta
   const compuesta = conAcento.normalize('NFC');
   if (compuesta !== conAcento && fs.existsSync(compuesta)) {
     const c = cli(['--repo', compuesta, '--json']);
@@ -160,6 +160,26 @@ test('T2 RiskVsTopics_RepoRoto_NoMedido @story-9.26 @ac-2', () => {
     assert.deepEqual([nm.repo, nm.commit], ['cerrado', sha]);
     assert.match(nm.motivo, /advisors\.yaml/);
   }
+});
+
+// 🔴 Falla con: el nombre de la carpeta con acento de T2 escrito con los bytes de la forma descompuesta (un editor que
+// normaliza el archivo lo deja en la compuesta y T2 pasa sin probar nada), o T2 que no ve que falta `realpathSync.native`
+// en la herramienta: sin él, el clon escrito con la otra forma del acento sale «no es la raíz».
+test('T7 RiskVsTopics_AcentoConEscape @story-9.20 @ac-7', () => {
+  const fuente = fs.readFileSync(__filename);
+  const tilde = String.fromCharCode(0x303);
+  assert.ok(!fuente.includes(Buffer.from(`n${tilde}`)), 'el nombre de la carpeta va con su escape, no con los bytes crudos');
+  assert.ok(fuente.includes(Buffer.from(`repo('an${String.fromCharCode(92)}u0303o')`)), 'T2 arma la carpeta con el escape a la vista');
+  const conAcento = repo(`an${tilde}o`);
+  const compuesta = conAcento.normalize('NFC');
+  if (compuesta === conAcento || !fs.existsSync(compuesta)) return;   // un disco que distingue las dos formas: no aplica
+  // la herramienta con `realpathSync.native` cambiado por `realpathSync`, sin tocar el archivo
+  const sinArreglo = path.join(tmp('risk-vs-topics-mutante-'), 'sin-native.js');
+  fs.writeFileSync(sinArreglo, "const fs = require('fs'); fs.realpathSync.native = fs.realpathSync;\n");
+  const r = spawnSync(process.execPath, ['-r', sinArreglo, CLI, '--repo', compuesta, '--json'], { encoding: 'utf8',
+    env: { ...process.env, HOME: tmp('risk-vs-topics-home-'), TYCON_PACKS_DIR: tmp('risk-vs-topics-packs-'), TYCON_PACKS_DEFAULT: 'all' } });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(JSON.parse(r.stdout).noMedidos[0].motivo, /no es la raíz/);
 });
 
 // 🔴 Falla con: la herramienta que escribe algo en el repo que mide.
