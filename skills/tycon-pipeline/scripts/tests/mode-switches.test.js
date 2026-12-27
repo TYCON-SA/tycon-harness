@@ -268,12 +268,16 @@ test('T2 Consola_PorElGrupo_TambienPasaPorLaPuerta @story-9.19 @ac-14', () => {
   const ev = { session_id: SID, tool_name: 'Bash', hook_event_name: 'PreToolUse', tool_input: { command: "cat > src/b.js <<'EOF'\nx\nEOF" } };
   const miembro = ['--member', path.join(SCRIPTS, 'on-bash-write-gate.js'), 'Bash|PowerShell|Monitor'];
   const porGrupo = (L) => L.correr(path.join(RAIZ, 'scripts', 'hooks', 'pre-bash.js'), miembro, { [x.variable]: x.valor }, { ...ev, cwd: L.repo });
-  const sin = lab();
-  assert.equal(porGrupo(sin).status, 0, 'sin modos, la variable apaga');
-  const con = lab('record');
-  const r = porGrupo(con);
-  assert.equal(r.status, 2, contar(r));
-  assert.match(r.stderr, SIN_EFECTO, contar(r));
+  // el grupo frena con salida 2 y el texto en la salida de error; en Windows, con salida 0 y la negativa en JSON (pre-bash.js)
+  const enWindows = process.platform === 'win32';
+  const pasa = porGrupo(lab());
+  assert.equal(pasa.status, 0, `sin modos, la variable apaga: ${contar(pasa)}`);
+  assert.doesNotMatch(pasa.stdout, /"permissionDecision":"deny"/, `sin modos, la variable apaga: ${contar(pasa)}`);
+  const r = porGrupo(lab('record'));
+  assert.equal(r.status, enWindows ? 0 : 2, contar(r));
+  const negativa = enWindows ? JSON.parse(r.stdout).hookSpecificOutput : null;
+  if (enWindows) assert.equal(negativa.permissionDecision, 'deny', contar(r));
+  assert.match(enWindows ? negativa.permissionDecisionReason : r.stderr, SIN_EFECTO, contar(r));
 });
 
 // 🔴 Falla con: una sesión que no puede anotar y no lo dice, o que por eso deja la variable puesta.
