@@ -231,10 +231,12 @@ function despertarPowerShell({ env = process.env, plataforma = process.platform,
   if (!env || env.CLAUDECODE !== '1') return 'sin-sesion';
   // una consulta sin efectos (`cuadroSinEfectos`) no lanza procesos
   sinEscribir('despertar PowerShell');
-  let marca = null;
-  try { marca = path.join(carpeta(casa === undefined ? casaDeLaCuenta() : casa), MARCA_DESPERTAR); } catch (_) { marca = null; }
-  let antes = NaN;
-  try { antes = marca ? Number(fs.readFileSync(marca, 'utf8')) : NaN; } catch (_) { antes = NaN; }
+  const marca = (() => {
+    try { return path.join(carpeta(casa === undefined ? casaDeLaCuenta() : casa), MARCA_DESPERTAR); } catch (_) { return null; }
+  })();
+  const antes = (() => {
+    try { return marca ? Number(fs.readFileSync(marca, 'utf8')) : NaN; } catch (_) { return NaN; }
+  })();
   if (Number.isFinite(antes) && ahora >= antes && ahora - antes < ENTRE_DESPERTARES_MS) return 'reciente';
   // el proceso aparte: corre el programa con sus argumentos, que recibe en un JSON, y lo espera hasta el tope; al vencer,
   // corta sólo a ese hijo. Después termina solo
