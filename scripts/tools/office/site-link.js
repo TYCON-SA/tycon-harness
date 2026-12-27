@@ -440,8 +440,9 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
   let awaitingPong = false;
   let latest = null;
   let lastSent = null;
-  // cómo salió la última foto: el registro lleva un renglón cuando cambia, no uno por foto
-  let fotoState = 'entera';
+  // cómo salió la última foto: el registro lleva un renglón cuando cambia, no uno por foto. La primera de cada proceso
+  // siempre se anota: el anterior pudo terminar con una sin mandar
+  let fotoState = null;
   // desde cuándo la máquina tiene una foto que no pudo mandar (null: el sitio tiene la de ahora). Viaja en el latido: una
   // oficina quieta no manda fotos, y el sitio no tiene otra forma de saber que la que muestra quedó vieja
   let heldSince = null;
@@ -489,7 +490,7 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
       data = fit.data;
       msg = JSON.stringify({ type: 'foto', data });
       noteFoto('achicada', `una foto de ${bytes} bytes pasa de 64 KB: se achicó (${data.meta.recorte})`);
-    } else noteFoto('entera', `la foto, de ${bytes} bytes, vuelve a entrar entera`);
+    } else noteFoto('entera', `la foto, de ${bytes} bytes, entra entera`);
     heldSince = null;
     if (msg === lastSent) return;
     sock.send(msg);

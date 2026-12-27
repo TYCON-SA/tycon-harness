@@ -669,6 +669,7 @@ test('Foto_NiSinElTableroEntra_SaleConLoEsencialYLoDice', () => {
   assert.strictEqual(e.data.agents.length, 80);
   assert.deepStrictEqual(e.data.archivos, archivos);
   assert.ok(!('rows' in e.data));
+  assert.match(e.data.meta.recorte, /no viajaron lo terminado, lo sin empezar, las tablas ni los detalles$/);
 
   // con más sesiones de las que entran: las primeras, enteras, y la firma del dueño
   const muchas = pick({ agents: sesiones(300), ...resto, rows: [{ work: 'w' }], unreadable: ['x'.repeat(190)], temasTablero, archivos }, '/home/nadie');
@@ -695,6 +696,7 @@ test('Registro_UnRenglonAlEmpezarYUnoAlResolverse_YConTope', async () => {
   link.update(FOTO('uno'));
   link.start();
   assert.ok(await until(() => site.fotos.length === 1));
+  assert.strictEqual(de(/entra entera/), 1, 'la primera del proceso se anota: el anterior pudo terminar con una sin mandar');
   // cada foto pesa distinto, como en una oficina con actividad
   for (let i = 0; i < 5; i += 1) link.update(NO_ENTRA(i));
   assert.strictEqual(de(/no se mandó/), 1, logOf(m));
@@ -703,7 +705,7 @@ test('Registro_UnRenglonAlEmpezarYUnoAlResolverse_YConTope', async () => {
   assert.strictEqual(de(/se achicó/), 1, logOf(m));
   link.update(FOTO('dos'));
   link.update(FOTO('tres'));
-  assert.strictEqual(de(/vuelve a entrar entera/), 1, logOf(m));
+  assert.strictEqual(de(/entra entera/), 2, logOf(m));
   link.stop();
   await site.stop();
 

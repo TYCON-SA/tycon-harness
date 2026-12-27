@@ -352,10 +352,11 @@ function fitPhoto(data, max = MAX_MESSAGE_BYTES) {
     keepOnly(d, ESSENTIAL);
     if (d.kanban) keepOnly(d.kanban, ['columnas']);
     if (d.meta) keepOnly(d.meta, ESSENTIAL_META);
-    cut.splice(0, cut.length, 'las tablas ni los detalles de la oficina');
+    // acá las tarjetas de hechos y las sin empezar ya se recortaron todas
+    cut.splice(0, cut.length, 'lo terminado, lo sin empezar, las tablas ni los detalles');
     // sin ellos, la otra máquina no ve qué archivos declara esta (T-2097), pero la foto sale
     if (!fits() && Array.isArray(d.archivos) && d.archivos.length) { delete d.archivos; cut.push('los archivos declarados'); }
-    trim([['tarjetas que esperan entrar', column('entrando'), 'tarjetas'], ['tarjetas en curso', column('curso'), 'tarjetas'],
+    trim([['por entrar', column('entrando'), 'tarjetas'], ['en curso', column('curso'), 'tarjetas'],
       ['sesiones', d, 'agents'], ['tarjetas de tu firma', column('firma'), 'tarjetas'], ['líneas de «Te toca»', d.meta, 'teToca']]);
   }
   if (!fits()) return null;
