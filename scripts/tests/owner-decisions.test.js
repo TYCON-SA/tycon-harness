@@ -29,6 +29,19 @@ function casaNueva(t) {
   return casa;
 }
 const pedir = (casa, o = {}) => od.pedir({ casa, tipo: 'adhoc-lane', args: ARGS, cwd: casa, sesion: SES, comprobar: SIEMPRE, ...o });
+
+// MEDICIÓN (rama que no se mergea): el lado bueno. Se despierta PowerShell como al mostrar el cuadro, se espera lo que
+// tarda una persona en leerlo (15 s) y se mide la lectura del click. Queda una marca con los milisegundos en la temporal
+// reloj: es la medición del tiempo de la lectura, en una rama que no se mergea
+// tmp-de-la-maquina: la marca va a la temporal de la suite para que la liste el informe de la parte
+test('MEDICION_ClickTibio', { skip: process.platform !== 'win32' && 'sólo en Windows' }, () => {
+  const res = ow.despertarPowerShell({ env: { ...process.env, CLAUDECODE: '1' } });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15000);
+  const t0 = performance.now();
+  const leido = ow.leerCercanosWindows({ pid: process.pid, herramientas: true, timeout: 60000 });
+  const ms = Math.round(performance.now() - t0);
+  fs.writeFileSync(path.join(os.tmpdir(), `aa-click-tibio-${ms}ms-${res}-${leido ? 'leyo' : 'no-leyo'}`), '');
+});
 const salida = (pregunta, respuesta) => ({ answers: { [pregunta]: respuesta } });
 /**
  * La conversación de la sesión con el cuadro contestado, como la escribe Claude Code: la pregunta, las opciones que mostró

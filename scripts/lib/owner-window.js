@@ -3947,7 +3947,8 @@ if (require.main === module) {
       if (r.decision === 'deny') { try { r.ofrece = ofreceTrasDecidir(r, { evento, escapes }); } catch (_) { r.ofrece = ''; } }
     } catch (e) { r = negarCon(`no pude decidir la firma (${e.message})`, escapes.filter((id) => firmaDe(id))); }
     // un cuadro que espera un click: PowerShell arranca mientras la persona lo lee (`despertarPowerShell`)
-    despertarSiPideClick(r);
+    // MEDICIÓN (rama que no se mergea): cada vez que el freno llega a la entrada, una marca en la temporal de la suite
+    { const res = despertarSiPideClick(r); try { fs.writeFileSync(path.join(require('os').tmpdir(), `aa-despertar-gate-${res}-${process.pid}`), ''); } catch (_) { /* medición */ } }
     // el aviso del período antes del corte le llega a la persona en el mensaje del gancho; al agente se lo dice el lector
     const aviso = r.aviso ? { systemMessage: `⚠️ ${r.aviso}` } : {};
     // la pregunta sale por la salida común de los ganchos: en Codex, como negativa (`decidir` ya la niega allí)

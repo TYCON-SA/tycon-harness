@@ -547,7 +547,8 @@ function main(argv) {
     } catch (err) { antes = { ok: false, falla: true, motivo: `se cayó al armarlo (${String((err && err.message) || err).split('\n')[0].slice(0, 200)})` }; }
     const r = textoDeShow(antes);
     // un cuadro que espera un click: PowerShell arranca mientras la persona lo lee (owner-window.js `despertarPowerShell`)
-    if (antes && antes.ok) require('./owner-window.js').despertarPowerShell();
+    // MEDICIÓN (rama que no se mergea): cada vez que el guion llega a la entrada, una marca en la temporal de la suite
+    { const res = antes && antes.ok ? require('./owner-window.js').despertarPowerShell() : 'sin-cuadro'; try { fs.writeFileSync(path.join(require('os').tmpdir(), `aa-despertar-show-${res}-${process.pid}`), ''); } catch (_) { /* medición */ } }
     (r.codigo === 0 ? process.stdout : process.stderr).write(r.salida);
     return r.codigo;
   }
