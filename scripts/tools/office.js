@@ -2850,8 +2850,9 @@ async function collect(opts = {}) {
   if (savedTopics.problem) problems.push(savedTopics.problem);
   data.tablas = buildTables({ kanban: data.kanban, nowMs, ...topicsCtx, nota: topics.tableNote(topicState, nowMs) });
   // las tarjetas del tablero compartido salieron del kanban de la foto: se clasifican igual, y sus temas viajan por su
-  // número, historia o pedido (nunca por su título) para que el sitio, sin modelo, las agrupe
-  const boardWorkCards = data.tableroVista ? workCards({ columnas: [...data.tableroVista.columnas, { tarjetas: data.tableroVista.anteriores || [] }] }) : [];
+  // número, historia o pedido (nunca por su título) para que el sitio, sin modelo, las agrupe. Las de `anteriores` no: la
+  // tabla «Hechos» no agrupa por tema, y son cientos que sólo crecen, contra un tope fijo de la foto en el sitio
+  const boardWorkCards = data.tableroVista ? workCards(data.tableroVista) : [];
   if (boardWorkCards.length) {
     const temasTablero = {};
     for (const c of boardWorkCards) {

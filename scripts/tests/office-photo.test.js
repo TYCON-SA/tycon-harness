@@ -1710,3 +1710,31 @@ test('T2097 Foto_LlevaLosArchivosDeclarados_SoloRutasDelRepo @ficha-T-2097 — l
   assert.ok(chica && !('archivos' in chica.data), 'la foto salió sin los archivos');
   assert.ok(chica.cut.includes('los archivos declarados'));
 });
+
+test('Foto_TemasDeLoTerminadoOtrosDias_NoViajanNiSeClasifican — con cientos de filas terminadas otros días, la foto entra entera', async (t) => {
+  const { collect, buildBoard } = require(OFFICE);
+  const { pick, fitPhoto, MAX_MESSAGE_BYTES } = require(path.join(path.dirname(OFFICE), 'office', 'fields.js'));
+  const topics = require(path.join(path.dirname(OFFICE), 'office', 'topics.js'));
+  const m = toyMachine();
+  t.after(() => fs.rmSync(m.root, { recursive: true, force: true }));
+  const viejas = Array.from({ length: 1500 }, (_, i) => ({ id: `T-${1000 + i}`, titulo: `Terminada ${i}`, estado: 'hecho', realIso: '2026-01-10T10:00', alta: '2026-01-09' }));
+  const vivas = [
+    { id: 'T-2', titulo: 'Sin empezar', estado: 'sin-empezar', alta: ymd(NOW) },
+    { id: 'T-3', titulo: 'Terminada hoy', estado: 'hecho', realIso: atIso(NOW - 60000), alta: ymd(NOW) },
+  ];
+  const sinTema = { id: 'T-9000', titulo: 'Terminada sin tema', estado: 'hecho', realIso: '2026-01-10T10:00', alta: '2026-01-09' };
+  topics.saveTopics(m.state, Object.fromEntries([...viejas, ...vivas].map((r) => [`tarea:${r.id.toLowerCase()}`, 'Tablero y oficina'])), NOW);
+  const writtenAt = NOW - 600000;
+  const board = buildBoard({ pendientes: [...vivas, ...viejas, sinTema] }, { now: NOW, writtenAt });
+  const none = async () => ({ code: 3, out: '' });
+  const data = await collect({ envelopes: createEnvelopes(), stateDir: m.state, sessionsDir: m.sessions, home: m.root, now: atIso(NOW), siteUrl: none, quietMinutes: none, machine: false, boardRead: () => ({ board, writtenAt, compartido: true, copiaHora: null }) });
+  assert.strictEqual(data.tableroVista.anteriores.length, 1501, 'la oficina local las sigue teniendo');
+  // las sesiones y lo demás de una oficina con trabajo: unos 33 KB
+  data.agents = Array.from({ length: 60 }, (_, i) => ({ nombre: `Sesión ${i}`, estado: 'trabajando', titulo: 't'.repeat(190), haciendo: 'h'.repeat(190), tarea: 'e'.repeat(100) }));
+  const sale = pick(data, m.root);
+  assert.deepStrictEqual(Object.keys(sale.temasTablero).sort(), ['tarea:t-2', 'tarea:t-3'], 'viajan los de las filas que alguna tabla agrupa');
+  const r = fitPhoto(sale, MAX_MESSAGE_BYTES);
+  assert.ok(r, 'la foto no entra ni achicada');
+  assert.deepStrictEqual(r.cut, [], 'entra entera');
+  assert.ok(!topics.readPending(m.state).some((w) => w.clave === 'tarea:t-9000'), 'una terminada otro día no va al modelo');
+});
