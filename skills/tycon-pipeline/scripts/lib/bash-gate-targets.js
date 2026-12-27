@@ -18,6 +18,17 @@ const { archivosQueCreaVacios, logHookError } = require('./bash-gate-net.js');
 const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos, TEXTOS } = require('./bash-gate-words.js');
 // lo que el lector común aprende de los textos: lo carga bash-gate-words.js, con todas las funciones que usa el freno
 const { rutasDePowerShell } = TEXTOS;
+
+// Una ruta de Windows con barras invertidas (`C:\medir\x.ps1`) en un comando que manda un guion a otra máquina
+// (`az vm run-command`, `ssh`): fuera de Windows no hay letras de unidad, y la barra invertida no separa carpetas, así que
+// no es un archivo de esta copia. Cuenta en Windows, si el texto arma una unidad (`New-PSDrive`, sus alias) o corre un
+// texto armado, y si lleva barras normales (`C:/x`), que bash sigue como carpetas (T-2310).
+const A_OTRA_MAQUINA = /\b(?:az\s+vm\s+run-command|ssh|Invoke-Command|Enter-PSSession|New-PSSession)\b/i;
+const ARMA_UNIDAD = /PSDrive|\b(?:ndr|mount|subst|iex|Invoke-Expression|EncodedCommand|enc)\b/i;
+function deEstaMaquina(rutas, texto) {
+  if (process.platform === 'win32' || !A_OTRA_MAQUINA.test(texto) || ARMA_UNIDAD.test(texto)) return rutas;
+  return [...rutas].filter((r) => !/^['"]?[A-Za-z]:\\[^/]*$/.test(String(r)));
+}
 const { HEREDOC_CON_CUERPO, TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, conLecturas, desdeElProgramaEnLecturas, lecturasConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, rutaDesde, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**
@@ -542,7 +553,7 @@ function destinosDeEscritura(raw, s, keep, out, enBash) {
   // mayúsculas), por la herramienta PowerShell de Windows: el destino es el último argumento
   for (const seg of splitSegments(s)) {
     const comando = sinRedireccionesDelante(sinPalabrasDeBloque(seg));
-    if (/^(?:copy-item|move-item|copy|cpi|move|mi)\b/i.test(comando)) for (const t of cpMvDest(comando)) out.add(t);
+    if (/^(?:copy-item|move-item|copy|cpi|move|mi)\b/i.test(comando)) for (const t of deEstaMaquina(cpMvDest(comando), raw)) out.add(t);
   }
 
   // 5) scripts inline: open('f','w'|'a'), writeFileSync('f'), fs.writeFile('f', Set-Content/Out-File —
@@ -589,10 +600,10 @@ function destinosDeEscritura(raw, s, keep, out, enBash) {
     const reRubyWrite = /\b(?:File|IO)\.(?:write|binwrite)\(\s*(['"])([^'"]+)\1/g;
     while ((m = reRubyWrite.exec(texto))) out.add(m[2]);
   }
-  for (const r of rutasDePowerShell(enBash ? TEXTOS.sinOrdenesDeEcho(raw) : raw)) out.add(r);
+  for (const r of deEstaMaquina(rutasDePowerShell(enBash ? TEXTOS.sinOrdenesDeEcho(raw) : raw), raw)) out.add(r);
   // [IO.File]::WriteAllText / AppendAllText / WriteAllLines('f', …): escriben como Set-Content
   const reDotNet = /\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\(\s*(['"])([^'"]+)\1/gi;
-  while ((m = reDotNet.exec(raw))) out.add(m[2]);
+  for (const r of deEstaMaquina([...raw.matchAll(reDotNet)].map((x) => x[2]), raw)) out.add(r);
 
   // 6) dd of=… y truncate … <file>: dos escritores que, sin esta extracción, permitirían escribir el estado
   //    del pipeline esquivando esta puerta.
@@ -826,6 +837,8 @@ function destinosArmados(cmd, guiones = scriptsInline(cmd)) {
     // powershell: Set-Content / Out-File / Add-Content con una variable o una expresión, y [IO.File]::Write*
     for (const r of rutasDePowerShell(script, true)) add(r);
     llamadas(/\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\s*\(/gi);
+    // pathlib sobre una variable, las funciones de node con otro nombre y `File.write` de ruby (bash-gate-interpreter-writes.js)
+    for (const e of require('./bash-gate-interpreter-writes.js').expresionesQueEscribe(script, { primerArgumento, abreParaEscribir })) add(e);
   }
   return [...vistos.values()];
 }

@@ -251,4 +251,58 @@ function leerYJuzgar({ cmd, cwd, lector, primeraGrave, deLoGrave, resolveTarget,
   return null;
 }
 
-module.exports = { graveDeUnInterprete, codigosDeLaLectura, interpreteDe, leeDeLaEntrada, motivoDeDuda, rutasCitadas, edicionEnSitio, CORRE_CODIGO, OTRAS_FORMAS_DE_ESCRIBIR };
+// las funciones de node que escriben el archivo de su primer argumento
+const ESCRIBE_EN_NODE = 'writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream';
+
+/**
+ * Los destinos de un guion en línea que el lector de destinos (destinosArmados de bash-gate-targets.js) junta además de
+ * los suyos: la expresión de cada uno, que después lee como las demás (`p`, `Path('a') / 'b'`). Son:
+ *   · lo que escribe un objeto de pathlib: `p.write_text(…)`, `p.write_bytes(…)`, `p.open('w')` (con un modo que escribe),
+ *     sobre una variable, sobre `(Path('a') / 'b')` o sobre `Path(p)`, que es la ruta de `p`;
+ *   · las funciones de escribir de node con otro nombre: `const { writeFileSync: w } = require('fs')`,
+ *     `import { appendFile as w } from 'fs'`, `const w = fs.writeFileSync`; cada llamada a `w(…)` escribe su primero;
+ *   · `File.write` e `IO.write` de ruby, con o sin paréntesis.
+ * `primerArgumento` y `abreParaEscribir` son los del freno (bash-gate-words.js y bash-gate-expansions.js).
+ */
+function expresionesQueEscribe(script, { primerArgumento, abreParaEscribir }) {
+  const s = String(script || '');
+  const out = [];
+  for (const m of s.matchAll(/\.\s*(write_text|write_bytes|open)\s*\(/g)) {
+    const desde = m.index + m[0].length;
+    if (m[1] === 'open' && !abreParaEscribir(s, desde, true)) continue;
+    let k = m.index - 1;
+    while (k >= 0 && /\s/.test(s[k])) k--;
+    if (s[k] === ')') {
+      // el paréntesis que abre: la expresión de adentro, o el argumento de `Path(…)`
+      let depth = 0;
+      let a = k;
+      for (; a >= 0; a--) { if (s[a] === ')') depth++; else if (s[a] === '(' && (depth -= 1) === 0) break; }
+      if (a < 0) continue;
+      const nombre = /(?:^|[^\w.])((?:pathlib\.)?Path|[A-Za-z_][\w.]*)\s*$/.exec(s.slice(Math.max(0, a - 80), a));
+      if (!nombre) out.push(s.slice(a + 1, k));
+      else if (/Path$/.test(nombre[1])) out.push(primerArgumento(s, a + 1).arg);
+      continue;
+    }
+    // una variable suelta, no el atributo de otro objeto (`os.open`, `self.p`)
+    const v = /(?:^|[^\w.$])([A-Za-z_]\w*)$/.exec(s.slice(Math.max(0, k - 80), k + 1));
+    if (v && !/^(?:os|io|codecs|gzip|bz2|lzma|tarfile|zipfile|webbrowser|fs|File|IO|Dir)$/.test(v[1])) out.push(v[1]);
+  }
+  const otros = new Set();
+  for (const m of s.matchAll(/\{([^{}]*)\}\s*(?:=\s*(?:require\s*\(\s*['"](?:node:)?fs(?:\/promises)?['"]\s*\)|[\w$]+)|from\s*['"](?:node:)?fs(?:\/promises)?['"])/g)) {
+    for (const par of m[1].split(',')) {
+      const x = new RegExp(`^\\s*(?:${ESCRIBE_EN_NODE})\\s*(?::|\\bas\\b)\\s*([A-Za-z_$][\\w$]*)\\s*$`).exec(par);
+      if (x) otros.add(x[1]);
+    }
+  }
+  for (const m of s.matchAll(new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]*)\\s*=\\s*(?:[\\w$]+\\s*\\.\\s*)+(?:${ESCRIBE_EN_NODE})\\b(?!\\s*\\()`, 'g'))) otros.add(m[1]);
+  for (const nombre of otros) {
+    for (const m of s.matchAll(new RegExp(`(?<![\\w$.])${nombre.replace(/\$/g, '\\$')}\\s*\\(`, 'g'))) out.push(primerArgumento(s, m.index + m[0].length).arg);
+  }
+  for (const m of s.matchAll(/\b(?:File|IO)\.(?:write|binwrite)(\s*\(|[ \t]+)/g)) {
+    const a = primerArgumento(m[1].includes('(') ? s : `${s.slice(0, m.index + m[0].length)}(${s.slice(m.index + m[0].length)}`, m.index + m[0].length + (m[1].includes('(') ? 0 : 1));
+    out.push(a.arg);
+  }
+  return out.filter((x) => String(x || '').trim());
+}
+
+module.exports = { expresionesQueEscribe, graveDeUnInterprete, codigosDeLaLectura, interpreteDe, leeDeLaEntrada, motivoDeDuda, rutasCitadas, edicionEnSitio, CORRE_CODIGO, OTRAS_FORMAS_DE_ESCRIBIR };

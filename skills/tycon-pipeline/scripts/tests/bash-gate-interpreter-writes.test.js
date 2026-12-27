@@ -121,6 +121,28 @@ test('T-1894 Interprete_EscrituraQueNoSeLee_SinCaminoCorto_FrenaComoRiesgoAlto �
   }
 });
 
+// El freno de escrituras lee mejor los guiones en línea: más formas de escribir a una ruta guardada en una variable.
+// Sobre un control grave frenan sin camino corto; sobre un archivo común, o si sólo leen, pasan.
+test('GuionEnLinea_MasFormasDeEscribir_SeLeen', () => {
+  const tcg = tcgDeMentira();
+  const clon = clonDelArnes();
+  const formas = (ruta) => [
+    heredoc('python3', `from pathlib import Path\np=Path('${ruta}')\np.write_text('x')`),
+    heredoc('python3', `from pathlib import Path\np = Path('${path.dirname(ruta)}') / '${path.basename(ruta)}'\np.write_bytes(b'x')`),
+    heredoc('python3', `from pathlib import Path\n(Path('${path.dirname(ruta)}') / '${path.basename(ruta)}').write_text('x')`),
+    heredoc('python3', `from pathlib import Path\np=Path('${ruta}')\nwith p.open('w') as f:\n    f.write('x')`),
+    heredoc('python3', `from pathlib import Path\np='${ruta}'\nwith Path(p).open(mode='a') as f:\n    f.write('x')`),
+    heredoc('node', `const { writeFileSync: w } = require('fs');\nconst p = '${ruta}';\nw(p, 'x');`),
+    heredoc('node', `const fs = require('node:fs');\nconst w = fs.appendFileSync;\nconst p = '${ruta}';\nw(p, 'x');`),
+    heredoc('ruby', `p = '${ruta}'\nFile.write(p, 'x')`),
+  ];
+  for (const cmd of formas(CONTROL)) assert.match(consola(tcg, clon, cmd).block || '', GRAVE, cmd);
+  for (const cmd of [...formas('docs/nota.md'),
+    heredoc('python3', `from pathlib import Path\np=Path('${CONTROL}')\nprint(p.read_text())\nwith p.open() as f:\n    print(f.read())`),
+    heredoc('node', `const { readFileSync: r } = require('fs');\nconsole.log(r('${CONTROL}', 'utf8'));`),
+  ]) assert.deepStrictEqual(consola(tcg, clon, cmd), { pasa: true }, cmd);
+});
+
 test('T-1894 Interprete_SoloLeeOEscribeLoComun_SinCaminoCorto_Pasa — @ficha-T-1894', () => {
   const tcg = tcgDeMentira();
   const clon = clonDelArnes();
