@@ -155,10 +155,11 @@ function readOccurrence(lines, at, afterKey) {
  * La clave es la que está al margen: una con sangría es texto de otra clave (un bloque de notas que la nombra). Si
  * está repetida se leen todas sus apariciones, en orden: con una sola ilegible, el conjunto es ilegible.
  */
+const keyLineOf = (key) => new RegExp(`^${String(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:(.*)$`);
+
 function listInFrontmatter(frontmatter, key) {
   const lines = String(frontmatter == null ? '' : frontmatter).split(/\r?\n/);
-  const escaped = String(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const keyLine = new RegExp(`^${escaped}\\s*:(.*)$`);
+  const keyLine = keyLineOf(key);
   const found = [];
   lines.forEach((line, at) => { const m = keyLine.exec(line); if (m) found.push(readOccurrence(lines, at, m[1])); });
   if (!found.length) return result('ausente', []);
@@ -191,4 +192,27 @@ function declaredPaths(text, key) {
   return frontmatter === null ? [] : declaredPathsIn(frontmatter, key);
 }
 
-module.exports = { frontmatterList, listInFrontmatter, frontmatterOf, declaredPaths, declaredPathsIn };
+/**
+ * Las rutas de la lista `key` de un archivo de configuración (`.tycon/advisors.yaml`), como están escritas. Además de
+ * las formas de `listInFrontmatter`, entiende lo que YAML deja en el renglón de la clave y no es una ruta (un ancla
+ * `&x`, una marca `!!seq`, un `|` o un `>`), el `[` en el renglón de abajo, y `~` o `null` como la lista vacía. Suma
+ * todas las apariciones de la clave, con la ruta suelta de cada una. Una referencia a otra lista (`*x`) queda como ruta.
+ */
+function configListPaths(text, key) {
+  const lines = String(text == null ? '' : text).split(/\r?\n/);
+  const keyLine = keyLineOf(key);
+  const out = [];
+  lines.forEach((line, at) => {
+    const m = keyLine.exec(line);
+    if (!m) return;
+    const rest = m[1].replace(/^\s*(?:[&!]\S*\s*)+/, ' ').replace(/^\s*[|>][-+0-9]*(?=\s|$)/, '');
+    if (/^(~|null)$/i.test(cleanValue(rest))) return;
+    let below = at + 1;
+    while (below < lines.length && /^\s*(#.*)?$/.test(lines[below])) below += 1;
+    const r = !cleanValue(rest) && /^\s*\[/.test(lines[below] || '') ? readOccurrence(lines, below, lines[below]) : readOccurrence(lines, at, rest);
+    out.push(...r.rutas, ...(r.suelto ? [r.suelto] : []));
+  });
+  return out;
+}
+
+module.exports = { frontmatterList, listInFrontmatter, frontmatterOf, declaredPaths, declaredPathsIn, configListPaths };
