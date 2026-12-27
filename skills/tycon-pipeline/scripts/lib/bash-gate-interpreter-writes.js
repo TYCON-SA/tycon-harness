@@ -312,7 +312,7 @@ function expresionesQueEscribe(script, { primerArgumento }) {
   }
   for (const m of s.matchAll(new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]*)\\s*=\\s*(?:[\\w$]+\\s*\\.\\s*)+(?:${ESCRIBE_EN_NODE})\\b(?!\\s*\\()`, 'g'))) otros.add(m[1]);
   for (const nombre of otros) {
-    for (const m of s.matchAll(new RegExp(`(?<![\\w$.])${nombre.replace(/\$/g, '\\$')}\\s*\\(`, 'g'))) out.push(primerArgumento(s, m.index + m[0].length).arg);
+    for (const m of s.matchAll(new RegExp(`(?<![\\w$.])${nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(`, 'g'))) out.push(primerArgumento(s, m.index + m[0].length).arg);
   }
   // sin paréntesis, sólo al principio de una orden (no en un comentario: `// File.write no existe en node`)
   for (const m of s.matchAll(/\b(?:File|IO)\.(?:write|binwrite)(\s*\()|(?:^|[;{])[ \t]*(?:File|IO)\.(?:write|binwrite)[ \t]+(?=[\w'"$@:])/gm)) {
