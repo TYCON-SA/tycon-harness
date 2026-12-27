@@ -4163,6 +4163,139 @@ test('Windows_LecturaReal_UnaCarpetaConEspaciosYAcentos_LlegaEntera', { skip: !O
   assert.ok(found.comando.includes(script), found.comando);
 });
 
+// --- despertar PowerShell al mostrar un cuadro: el click lo encuentra tibio (owner-window.js `despertarPowerShell`) ------
+// Un `spawn` de mentira que anota lo que le piden y devuelve un hijo con `on` y `unref`
+function fakeSpawn() {
+  const calls = [];
+  const spawn = (program, args, options) => {
+    const child = new (require('events'))();
+    child.unref = () => { child.unrefCalled = true; };
+    calls.push({ program, args, options, child });
+    return child;
+  };
+  return { calls, spawn };
+}
+const SESSION_ENV = { CLAUDECODE: '1', PATH: 'C:\\Windows', PSModulePath: 'C:\\Program Files\\PowerShell\\7\\Modules', DOTNET_STARTUP_HOOKS: 'C:\\x.dll' };
+// la marca con la hora del último PowerShell preparado, en la carpeta de la ventana de esa casa
+const marcaDespertar = (casa) => path.join(require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(casa), 'owner-window', 'powershell-despertado');
+
+test('Windows_Despertar_FueraDeWindows_NoLanzaNada', () => {
+  const { calls, spawn } = fakeSpawn();
+  assert.strictEqual(owDelArnes.despertarPowerShell({ plataforma: 'darwin', env: SESSION_ENV, spawn }), 'sin-windows');
+  assert.strictEqual(calls.length, 0);
+});
+
+test('Windows_Despertar_SinLaMarcaDeClaudeCode_NoLanzaNada', () => {
+  // la CI y las casas de prueba sacan la marca del ambiente; Codex no la pone: firma por la terminal
+  const { calls, spawn } = fakeSpawn();
+  assert.strictEqual(owDelArnes.despertarPowerShell({ plataforma: 'win32', env: { PATH: 'C:\\Windows' }, spawn }), 'sin-sesion');
+  assert.strictEqual(owDelArnes.despertarPowerShell({ plataforma: 'win32', env: { CLAUDECODE: '0' }, spawn }), 'sin-sesion');
+  assert.strictEqual(calls.length, 0);
+});
+
+test('Windows_Despertar_EnUnaSesion_LanzaAparteSinEsperarlo', (t) => {
+  const { calls, spawn } = fakeSpawn();
+  assert.strictEqual(owDelArnes.despertarPowerShell({ plataforma: 'win32', env: SESSION_ENV, spawn, casa: casaNueva(t) }), 'lanzado');
+  assert.strictEqual(calls.length, 1);
+  const [call] = calls;
+  assert.strictEqual(call.program, process.execPath, 'un node aparte');
+  assert.strictEqual(call.args[0], '-e');
+  const [psPath, psArgs, cap] = JSON.parse(call.args[2]);
+  assert.match(psPath, /\\WindowsPowerShell\\v1\.0\\powershell\.exe$/, 'el PowerShell de su ruta fija');
+  assert.deepStrictEqual(psArgs.slice(0, 3), ['-NoProfile', '-NonInteractive', '-Command']);
+  assert.match(psArgs[3], /PSModuleAutoLoadingPreference='None'; Import-Module .*CimCmdlets\.psd1'; Get-CimInstance Win32_Process -Filter "ProcessId=\$PID"/, 'los mismos módulos y un solo proceso');
+  assert.strictEqual(cap, 30000, 'con tope');
+  assert.strictEqual(call.options.detached, true);
+  assert.strictEqual(call.options.stdio, 'ignore');
+  assert.strictEqual(call.options.windowsHide, true);
+  assert.strictEqual(call.options.env.PSModulePath, undefined, 'sin los módulos de otro PowerShell');
+  assert.strictEqual(call.options.env.DOTNET_STARTUP_HOOKS, undefined, 'sin las variables de .NET');
+  assert.strictEqual(call.options.env.PATH, 'C:\\Windows');
+  assert.strictEqual(call.child.unrefCalled, true, 'no lo espera');
+  assert.doesNotThrow(() => call.child.emit('error', new Error('ENOENT')), 'un error al lanzarlo no tira abajo al freno');
+});
+
+test('Windows_Despertar_SiNoSePuedeLanzar_ElFrenoSigue', (t) => {
+  const spawn = () => { throw new Error('EAGAIN'); };
+  const casa = casaNueva(t);
+  assert.strictEqual(owDelArnes.despertarPowerShell({ plataforma: 'win32', env: SESSION_ENV, spawn, casa }), 'no-se-pudo');
+  assert.strictEqual(fs.existsSync(marcaDespertar(casa)), false, 'sin lanzar no deja marca: el próximo cuadro prepara');
+});
+
+// tres preparaciones seguidas no mejoraban el click: con uno de hace menos de 30 s, no prepara otro
+test('Windows_Despertar_ConUnoDeHaceMenosDe30s_NoPreparaOtro', (t) => {
+  const { calls, spawn } = fakeSpawn();
+  const casa = casaNueva(t);
+  const opts = (ahora) => ({ plataforma: 'win32', env: SESSION_ENV, spawn, casa, ahora });
+  const T = 1767000000000;
+  assert.strictEqual(owDelArnes.despertarPowerShell(opts(T)), 'lanzado');
+  assert.strictEqual(fs.readFileSync(marcaDespertar(casa), 'utf8'), String(T), 'la marca guarda su hora');
+  assert.strictEqual(owDelArnes.despertarPowerShell(opts(T + 29999)), 'reciente');
+  assert.strictEqual(calls.length, 1, 'el reciente sigue tibio o arrancando: no lanza otro');
+  assert.strictEqual(owDelArnes.despertarPowerShell(opts(T + 30000)), 'lanzado', 'a los 30 s prepara otro');
+  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(fs.readFileSync(marcaDespertar(casa), 'utf8'), String(T + 30000));
+});
+
+// la marca es una ayuda: si no se puede leer o escribir, o dice algo raro, prepara igual y nada se traba
+test('Windows_Despertar_SinPoderUsarLaMarca_PreparaIgual', (t) => {
+  const T = 1767000000000;
+  const opts = (casa, spawn, ahora = T) => ({ plataforma: 'win32', env: SESSION_ENV, spawn, casa, ahora });
+  // la carpeta de la ventana es un archivo: no se puede leer ni escribir la marca
+  const bloqueada = casaNueva(t);
+  const ventana = path.dirname(marcaDespertar(bloqueada));
+  fs.mkdirSync(path.dirname(ventana), { recursive: true });
+  fs.writeFileSync(ventana, 'no soy una carpeta');
+  const a = fakeSpawn();
+  assert.strictEqual(owDelArnes.despertarPowerShell(opts(bloqueada, a.spawn)), 'lanzado');
+  assert.strictEqual(owDelArnes.despertarPowerShell(opts(bloqueada, a.spawn, T + 1000)), 'lanzado', 'sin marca, prepara cada vez');
+  assert.strictEqual(a.calls.length, 2);
+  // una casa con la que no se arma la ruta de la marca: prepara igual y no escribe nada
+  const sinRuta = fakeSpawn();
+  assert.strictEqual(owDelArnes.despertarPowerShell(opts(42, sinRuta.spawn)), 'lanzado');
+  assert.strictEqual(owDelArnes.despertarPowerShell(opts(42, sinRuta.spawn, T + 1000)), 'lanzado');
+  assert.strictEqual(sinRuta.calls.length, 2);
+  // una marca que no es una hora, o una hora del futuro, no frena la preparación
+  for (const contenido of ['no es una hora', '', String(T + 60000)]) {
+    const casa = casaNueva(t);
+    fs.mkdirSync(path.dirname(marcaDespertar(casa)), { recursive: true });
+    fs.writeFileSync(marcaDespertar(casa), contenido);
+    const b = fakeSpawn();
+    assert.strictEqual(owDelArnes.despertarPowerShell(opts(casa, b.spawn)), 'lanzado', JSON.stringify(contenido));
+    assert.strictEqual(b.calls.length, 1);
+  }
+});
+
+test('Windows_Despertar_SoloCuandoElFrenoEsperaUnClick', (t) => {
+  const opts = () => ({ plataforma: 'win32', env: SESSION_ENV, spawn: fakeSpawn().spawn, casa: casaNueva(t) });
+  assert.strictEqual(owDelArnes.despertarSiPideClick({ decision: 'ask', firmas: ['adhoc-lane'] }, opts()), 'lanzado');
+  assert.strictEqual(owDelArnes.despertarSiPideClick({ decision: 'deny', firmas: ['adhoc-lane'] }, opts()), 'lanzado');
+  assert.strictEqual(owDelArnes.despertarSiPideClick({ decision: 'deny', firmas: [] }, opts()), 'sin-click', 'una negativa sin firma no tiene cuadro');
+  assert.strictEqual(owDelArnes.despertarSiPideClick({ decision: 'allow', firmas: ['adhoc-lane'] }, opts()), 'sin-click');
+  assert.strictEqual(owDelArnes.despertarSiPideClick({ decision: 'none' }, opts()), 'sin-click');
+  assert.strictEqual(owDelArnes.despertarSiPideClick(null, opts()), 'sin-click');
+});
+
+// El proceso aparte de verdad: con un programa que no termina, lo corta al tope y termina; no queda nada vivo
+test('Windows_Despertar_AlVencerCortaASuHijoYTermina', (t) => {
+  const { calls, spawn } = fakeSpawn();
+  owDelArnes.despertarPowerShell({ plataforma: 'win32', env: SESSION_ENV, spawn, casa: casaNueva(t) });
+  const code = calls[0].args[1];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'despertar-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pidFile = path.join(dir, 'pid');
+  const hang = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`;
+  const started = performance.now();
+  const r = spawnSync(process.execPath, ['-e', code, JSON.stringify([process.execPath, ['-e', hang], 1500])], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  const elapsed = performance.now() - started;
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(elapsed < 20000, `terminó al tope: ${Math.round(elapsed)} ms`);
+  const childPid = Number(fs.readFileSync(pidFile, 'utf8'));
+  let alive = true;
+  try { process.kill(childPid, 0); } catch (e) { alive = e.code !== 'ESRCH'; }
+  assert.strictEqual(alive, false, 'el hijo quedó cortado');
+});
+
 test('Windows_FueraDeWindows_LaFormaDeWindowsNoFirma', (t) => {
   const casa = casaNueva(t);
   assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() }).decision, 'allow');

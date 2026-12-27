@@ -182,8 +182,7 @@ const FIXED_MODULES = "$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPrefer
  */
 function leerArbolWindows({ spawnSync = require('child_process').spawnSync, consulta = CONSULTA_WINDOWS, etapa = 'leyendo la lista de procesos de Windows (con PowerShell)', timeout = 15000 } = {}) {
   require('./owner-approvals.js').anotarEtapa(etapa);
-  const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
+  const env = entornoDePowerShell();
   let r;
   try {
     r = spawnSync(`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta],
@@ -195,6 +194,69 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync, cons
   const fuera = (Array.isArray(lista) ? lista : [lista]).filter((p) => p && Number.isInteger(p.pid) && Number.isInteger(p.ppid))
     .map((p) => ({ pid: p.pid, ppid: p.ppid, inicio: String(p.inicio || ''), comando: String(p.comando || ''), ...(p.ejecutable ? { ejecutable: String(p.ejecutable) } : {}) }));
   return fuera.length ? conPadresValidos(fuera) : null;
+}
+
+// El ambiente de PowerShell, sin `PSModulePath` (un PowerShell 7 lo deja apuntando a sus módulos) ni las variables con
+// las que .NET carga otro código en el proceso
+function entornoDePowerShell(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)));
+}
+
+const TOPE_DESPERTAR_MS = 30000;
+// La marca con la hora del último PowerShell preparado, en la carpeta de la ventana, y cuánto la respeta el siguiente
+const MARCA_DESPERTAR = 'powershell-despertado';
+const ENTRE_DESPERTARES_MS = 30000;
+
+/**
+ * En Windows, la primera lectura de procesos de la máquina paga arrancar PowerShell en frío. Con la máquina cargada,
+ * tarda 13,7 s: 9,3 s arrancar PowerShell, 2,4 s cargar sus módulos y 1,9 s la consulta. El click se lee con un tope de
+ * 15 s, y una lectura que vence no deja contar el click.
+ * Por eso, cuando se muestra un cuadro que espera un click, quien lo muestra lanza aparte un PowerShell con los mismos
+ * módulos y la consulta de un solo proceso, y no lo espera. Mientras la persona lee el cuadro, PowerShell arranca.
+ * Medido en la noche de Windows, tres máquinas por caso, sin preparar contra preparado: con el click a los 3 s, 8,0 ·
+ * 12,8 · 19,2 s contra 3,7 · 10,5 · 12,9 s; a los 8 s, 8,2 · 16,1 · 17,2 contra 2,1 · 6,5 · 8,6. Si el click llega
+ * mientras la preparación todavía arranca, los dos PowerShell se reparten la máquina: con mucha carga todavía puede
+ * tardar más que el tope.
+ * No prepara otro si hay uno de hace menos de 30 s (la marca con su hora): tres seguidos no mejoraban el click
+ * (6,5 · 6,6 · 17,2 contra 3,8 · 12,5 · 19,7), y uno reciente sigue tibio o todavía arrancando. Si la marca no se puede
+ * leer o escribir, prepara igual.
+ * Sólo en una sesión de Claude Code (`CLAUDECODE=1`, la marca que deja en sus ganchos y en sus comandos). Las casas de
+ * prueba y la CI de Windows la sacan del ambiente (lab-home.js, windows-pr.js): así una prueba no lanza uno por cuadro.
+ * En Codex no se lanza, y no hace falta: ahí la firma va por la terminal, sin un click que leer.
+ * Devuelve qué hizo: 'lanzado', 'reciente', 'sin-windows', 'sin-sesion' o 'no-se-pudo'. Si no se pudo lanzar, el click
+ * se lee igual, sin preparación: no hay nada que avisar.
+ */
+function despertarPowerShell({ env = process.env, plataforma = process.platform, spawn = require('child_process').spawn, tope = TOPE_DESPERTAR_MS, casa, ahora = Date.now() } = {}) {
+  if (plataforma !== 'win32') return 'sin-windows';
+  if (!env || env.CLAUDECODE !== '1') return 'sin-sesion';
+  // una consulta sin efectos (`cuadroSinEfectos`) no lanza procesos
+  sinEscribir('despertar PowerShell');
+  const marca = (() => {
+    try { return path.join(carpeta(casa === undefined ? casaDeLaCuenta() : casa), MARCA_DESPERTAR); } catch (_) { return null; }
+  })();
+  const antes = (() => {
+    try { return marca ? Number(fs.readFileSync(marca, 'utf8')) : NaN; } catch (_) { return NaN; }
+  })();
+  if (Number.isFinite(antes) && ahora >= antes && ahora - antes < ENTRE_DESPERTARES_MS) return 'reciente';
+  // el proceso aparte: corre el programa con sus argumentos, que recibe en un JSON, y lo espera hasta el tope; al vencer,
+  // corta sólo a ese hijo. Después termina solo
+  const despertador = "const [p, a, t] = JSON.parse(process.argv[1]); require('child_process').spawnSync(p, a, { stdio: 'ignore', windowsHide: true, timeout: t });";
+  const consulta = 'Get-CimInstance Win32_Process -Filter "ProcessId=$PID" | Out-Null';
+  const pedido = [`${WINDOWS_POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', FIXED_MODULES + consulta], tope];
+  try {
+    const hijo = spawn(process.execPath, ['-e', despertador, JSON.stringify(pedido)], { detached: true, stdio: 'ignore', windowsHide: true, env: entornoDePowerShell(env) });
+    // un error al lanzarlo llega después, como evento: sin quien lo escuche, tiraría abajo al freno que mostró el cuadro
+    hijo.on('error', () => {});
+    hijo.unref();
+  } catch (_) { return 'no-se-pudo'; }
+  // sin la marca, el próximo cuadro prepara otro: nada se traba
+  try { fs.mkdirSync(path.dirname(marca), { recursive: true }); fs.writeFileSync(marca, String(ahora)); } catch (_) { /* sin marca */ }
+  return 'lanzado';
+}
+
+/** La respuesta del freno espera un click si pregunta o niega con una firma pendiente: ahí se despierta PowerShell. */
+function despertarSiPideClick(r, opciones) {
+  return r && ['ask', 'deny'].includes(r.decision) && (r.firmas || []).length ? despertarPowerShell(opciones) : 'sin-click';
 }
 
 // Lo cercano a un proceso, por consultas chicas en lugar de la lista entera: su cadena de padres, de a uno
@@ -3883,6 +3945,8 @@ module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComa
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, CAUSA_DE_NO_PASA, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA, cuadroSinEfectos,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
+// despertar PowerShell al mostrar un cuadro (`despertarPowerShell`)
+Object.assign(module.exports, { despertarPowerShell, despertarSiPideClick, entornoDePowerShell });
 // lo que las reglas de owner-window-rules.js usan para leer el comando y la sesión, y la ventana no ofrece afuera
 module.exports.AYUDAS_DE_LAS_REGLAS = Object.freeze({
   firmaDe, base, vaATerminal, sinPermisoDeEjecucion, esEntradaDeControl, esGuionDeControl, pathWithTilde, sesionNombrada,
@@ -3922,6 +3986,8 @@ if (require.main === module) {
       // en Windows, lo que anda en esta consola reemplaza la ventana, el cuadro y el «aprobado» del cartel (@story-8.319)
       if (r.decision === 'deny') { try { r.ofrece = ofreceTrasDecidir(r, { evento, escapes }); } catch (_) { r.ofrece = ''; } }
     } catch (e) { r = negarCon(`no pude decidir la firma (${e.message})`, escapes.filter((id) => firmaDe(id))); }
+    // un cuadro que espera un click: PowerShell arranca mientras la persona lo lee (`despertarPowerShell`)
+    despertarSiPideClick(r);
     // el aviso del período antes del corte le llega a la persona en el mensaje del gancho; al agente se lo dice el lector
     const aviso = r.aviso ? { systemMessage: `⚠️ ${r.aviso}` } : {};
     // la pregunta sale por la salida común de los ganchos: en Codex, como negativa (`decidir` ya la niega allí)

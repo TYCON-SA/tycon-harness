@@ -191,12 +191,17 @@ sg_clock_fired() {
 }
 trap 'sg_clock_fired' TERM
 _sg_pid=$$
-# SG_WATCHER es el número del vigía: el freno lo corta al contestar (sg_fin), y el vigía corta su `sleep`
+# SG_WATCHER es el número del vigía: el freno lo corta al contestar (sg_fin), y el vigía corta su `sleep`.
+# Un corte que llega entre lanzar el `sleep` y anotar su número no encuentra a quién cortar: la trampa lo deja anotado
+# y el vigía corta el `sleep` apenas lo anota. Sin eso, ese `sleep` quedaba suelto hasta el tope
 SG_WATCHER="$( (
-  trap 'kill "$_sg_s" 2>/dev/null; exit 0' TERM
+  _sg_s=""; _sg_cut=""
+  trap '_sg_cut=1; if [[ -n "$_sg_s" ]]; then kill "$_sg_s" 2>/dev/null; exit 0; fi' TERM
   _sg_id="$(sg_identity "$_sg_pid")"
-  [[ "$_sg_id" == *safety-guard-pre.sh* ]] || exit 0
+  [[ "$_sg_id" == *safety-guard-pre.sh* && -z "$_sg_cut" ]] || exit 0
   sleep "$SG_CLOCK_S" & _sg_s=$!
+  # tolera: el sleep pudo terminar solo; cortarlo es sólo para que no quede vivo
+  [[ -z "$_sg_cut" ]] || { kill "$_sg_s" 2>/dev/null; exit 0; }
   wait "$_sg_s" || exit 0
   # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
   _sg_now="$(sg_identity "$_sg_pid")"
