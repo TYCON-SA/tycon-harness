@@ -18,6 +18,8 @@
 // del comando dice el problema por ese canal, sin los avisos del arranque. Un `notices.json` roto, o no poder saber qué
 // está activo, se dice en una línea (después de un comando, una vez por sesión) y no frena. Sale 0 siempre y nunca trae
 // una decisión.
+// Después de un comando dice también, hasta su fecha, el aviso de escritura por consola (lib/console-write-notice.js): un
+// archivo que git sigue en un repo del arnés, escrito por consola. Una vez por sesión, con la misma marca.
 // Off: TYCON_EXTENSION_NOTICES=0.
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
@@ -132,6 +134,20 @@ function main() {
     const { notices, errors } = lib.afterCommand({ cwd, command, powershell: input.tool_name === 'PowerShell', yaDichos: shown });
     if (problem) errors.unshift(problem);
     const { out, nuevos } = porDecir(notices, shown, errors);
+    // el aviso de escritura por consola (scripts/lib/console-write-notice.js), con fecha de vencimiento: no es de una
+    // extensión, pero usa la misma marca de «ya se dijo». Cuenta cada vez y avisa una vez por sesión
+    // el gancho copiado suelto (el banco lo copia sin esa pieza) no lo dice
+    const cwLib = path.join(__dirname, '..', 'lib', 'console-write-notice.js');
+    if (!ilegible && fs.existsSync(cwLib)) {
+      try {
+        const cw = require(cwLib);
+        const r = cw.decide(input, { alreadySaid: shown.includes(cw.KEY) });
+        if (r) {
+          cw.record(input);
+          if (r.text) { out.push(r.text); nuevos.push(cw.KEY); }
+        }
+      } catch (e) { errors.push(`el aviso de escritura por consola no pudo mirar (${String((e && e.message) || e).split('\n')[0].slice(0, 160)})`); }
+    }
     // un problema se dice una vez por sesión: este gancho corre después de cada comando
     for (const e of errors) { const key = `aviso-roto:${e}`; if (!shown.includes(key)) { out.push(`⚠️ avisos de extensiones: ${e}`); nuevos.push(key); } }
     if (out.length) process.stdout.write(despuesDelComando(out.join('\n\n')));
