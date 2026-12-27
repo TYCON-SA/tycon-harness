@@ -259,6 +259,8 @@ const ESCRIBE_EN_NODE = 'writeFileSync|writeFile|appendFileSync|appendFile|creat
  * que escribe pathlib (`p.write_text`, `p.write_bytes`, y `p.open` sólo con un modo que escribe a la vista, primero o
  * `mode=`; sobre una variable, `(Path('a') / 'b')` o `Path(p)`), las funciones de escribir de node con otro nombre
  * (`{ writeFileSync: w }`, `{ appendFile as w }`, `w = fs.writeFileSync`) y `File.write`/`IO.write` de ruby.
+ * El `p.open` sin modo es una lectura o el `open` de otra cosa (`Image.open(f)`, `C.open({…})`): leerlo como escritura
+ * frenaba lecturas; un modo armado de otra forma lo ve el `open(` del lector de destinos.
  */
 function expresionesQueEscribe(script, { primerArgumento }) {
   const s = String(script || '');
@@ -269,11 +271,9 @@ function expresionesQueEscribe(script, { primerArgumento }) {
   const abre = (k) => { for (let a = k, depth = 0; a >= 0; a--) { if (s[a] === ')') depth++; else if (s[a] === '(' && (depth -= 1) === 0) return a; } return -1; };
   const atras = (k) => { while (k >= 0 && /\s/.test(s[k])) k--; return k; };
   for (const m of s.matchAll(/\.\s*(write_text|write_bytes|open)\s*\(/g)) {
-    const desde = m.index + m[0].length;
     if (m[1] === 'open') {
       // el modo: el primer argumento sin nombre, o `mode=` en cualquier lugar, leídos de a uno
-      let modo = null;
-      let pos = desde;
+      let modo = null, pos = m.index + m[0].length;
       for (let i = 0; i < 12; i++) {
         const a = primerArgumento(s, pos);
         if ((i === 0 && !/^\s*\w+\s*=/.test(a.arg)) || /^\s*mode\s*=/.test(a.arg)) modo = a.arg;
