@@ -285,7 +285,14 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
   // y el gancho del cuadro, que deja la ficha de la tarea con prioridad, también detrás de LIVE
   const gancho = 'scripts/hooks/owner-approval-record.js';
-  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro y el portón del modo');
+  // y la pieza que saca del entorno las variables de la máquina que apagan un control: sólo mira si los modos deciden, y
+  // eso es LIVE prendido, el modo de la corrida o un registro aceptado de la rama
+  const VARIABLES = 'skills/tycon-pipeline/scripts/lib/mode-switches.js';
+  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, RUN_MODE, PORTON, VARIABLES].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro, el portón del modo y la pieza de las variables de la máquina');
+  const mv = fs.readFileSync(path.join(ROOT, VARIABLES), 'utf8');
+  assert.match(mv, /typeof live === 'boolean' \? live : WMC\(\)\.LIVE\b/, `${VARIABLES} mira LIVE`);
+  assert.match(mv, /\{ aceptados, rechazados \} = WMC\(\)\.read\(\{/, `${VARIABLES} lee el modo por \`read\` del registro`);
+  assert.deepEqual([...new Set(mv.match(/WMC\(\)\.\w+/g))].sort(), ['WMC().LIVE', 'WMC().read'], `${VARIABLES} sólo lee: no escribe registros`);
   for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
   assert.match(fs.readFileSync(path.join(ROOT, gancho), 'utf8'), /typeof live === 'boolean' \? live : WMC\.LIVE\b/, `${gancho} escribe detrás de LIVE`);
   // run-mode.js lee el registro con `read`, que sólo devuelve registros aceptados (vigente sale de los aceptados)
