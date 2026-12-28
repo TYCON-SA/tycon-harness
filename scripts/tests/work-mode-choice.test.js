@@ -1941,6 +1941,7 @@ test('T14c PrLine_ElPlan_LoQueNoSeMideSeDice @story-9.10 @ac-14', () => {
   // cada motivo, en palabras de quien lee el pedido
   const motivos = [['sin-revisar-el-plan', 'persona', 'una persona · el modo no revisa el plan'],
     ['no-medido', 'persona', 'una persona · no se pudo medir quién tenía que aprobarlo'],
+    ['organizacion', 'persona', 'una persona · la organización pide una persona'],
     ['revision-sin-persona', 'revision', 'la revisión automática (aprobado) · ojo: se pedía una persona (lo exige la regla Pagos (x.cs))'],
     ['otra-cosa', 'persona', 'una persona · sin motivo anotado']];
   for (const [fuente, aprobador, dice] of motivos) {
