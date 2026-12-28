@@ -50,15 +50,22 @@ const MOMENTO_TEXTO = { before: 'antes de', after: 'después de' };
 const sinGit = () => require(path.join(RAIZ_DEL_ARNES, 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 const primerRenglon = (e) => String((e && e.message) || e).split('\n')[0];
-/** La carpeta de los paquetes de este proceso (`TYCON_PACKS_DIR` o la del arnés), o null si no se sabe. */
-function carpetaDePaquetes() { try { return real(require('./packs.js').dirPaquetes()); } catch (_) { return null; } }
-/** ¿Salió bien con la carpeta de paquetes de ahora? Un «ok» con otra carpeta (otra variable) no cuenta. */
+/** La carpeta de los paquetes del propio arnés (ninguna variable la cambia), o null si no se sabe. */
+function carpetaDePaquetes() { try { return real(require('./packs.js').harnessPacksDir()); } catch (_) { return null; } }
+/** ¿Salió bien con la carpeta de paquetes de ahora? Un «ok» con otra carpeta no cuenta. */
 const okVigente = (p, carpeta) => !!p && p.resultado === 'ok' && !!carpeta && p.carpeta === carpeta;
 
 /** El nombre de un paso para la persona («Programar», «Armar el plan»). */
 function stepName(paso) { return RM.stepName(paso); }
 /** «antes de Programar», «después de Armar el plan». */
 const cuando = (paso, momento) => `${MOMENTO_TEXTO[momento] || momento} ${stepName(paso)}`;
+const SIN_CARPETA = 'esta corrida no tiene carpeta de la ejecución: corré `pipeline.js start`, que se la pone';
+
+/** El paso que sigue en la corrida: el primero pendiente, sin contar el Arranque ni los de bandera; null si no queda ninguno. */
+function nextStep(marker) {
+  const { byId } = require('./steps.js');
+  return ((marker && marker.stepsPending) || []).map(String).find((id) => id !== 'start' && !(byId(id) && byId(id).flag)) || null;
+}
 
 // --- la acción, en su paquete ------------------------------------------------------------------------------------------
 
@@ -91,16 +98,19 @@ function describir(paquete, dir, crudo, motivoDelPaquete = null) {
 /**
  * Las acciones de los paquetes instalados, cada una con si está disponible en `repo`: lo está si su paquete es de los
  * activos del repo (`packs.default` y la lista `packs:` commiteada de `.tycon/advisors.yaml`, como los revisores) y está
- * bien escrita. `{ acciones }`, o `{ acciones: [], error }` si no se pueden leer los paquetes.
+ * bien escrita. Salen siempre de la carpeta del propio arnés: ni `TYCON_PACKS_DIR` ni `TYCON_PACKS_DEFAULT` cambian qué
+ * código corre. `{ acciones }`, o `{ acciones: [], error }` si no se pueden leer los paquetes.
  */
 function available(repo) {
   try {
     const packs = require('./packs.js');
-    const instalados = packs.cargarPaquetes({ banderas: packs.BANDERAS });
+    const dir = packs.harnessPacksDir();
+    if (!fs.existsSync(dir)) return { acciones: [] };
+    const instalados = packs.cargarPaquetes({ packsDir: dir, agentsDir: path.join(RAIZ_DEL_ARNES, 'agents'), banderas: packs.BANDERAS });
     const conAcciones = instalados.filter((p) => Array.isArray(p.acciones) && p.acciones.length);
     if (!conAcciones.length) return { acciones: [] };
-    const dir = packs.dirPaquetes();
-    const org = packs.activosDeLaOrganizacion({ instalados, dir }).map((p) => p.nombre);
+    const env = { ...process.env, TYCON_PACKS_DEFAULT: '' };
+    const org = packs.activosDeLaOrganizacion({ instalados, dir, env, arnes: RAIZ_DEL_ARNES }).map((p) => p.nombre);
     // la lista `packs:` del repo, de lo commiteado: un archivo sin commitear no cambia qué acciones corren
     const txt = repo ? require('./config-source.js').textoParaFreno(repo) : null;
     const declarados = txt ? packs.paquetesDeclarados(txt) : null;
@@ -127,14 +137,15 @@ function available(repo) {
 
 /**
  * Las acciones de la copia de un modo, por paso y momento: `{ '<paso>.<momento>': [{ action, stop_on_fail }] }`, sólo
- * los momentos con alguna. Una copia sin `actions` en un paso (escrita antes de las acciones) vale como listas vacías.
+ * los momentos con alguna. Una copia sin `actions` en un paso (escrita antes de las acciones) vale como listas vacías. Las
+ * de un paso apagado no cuentan; `apagados: true` da sólo ésas.
  */
-function momentsOf(copia) {
+function momentsOf(copia, { apagados = false } = {}) {
   const out = {};
   const pasos = copia && copia.steps && typeof copia.steps === 'object' ? copia.steps : {};
   for (const [paso, st] of Object.entries(pasos)) {
     const acciones = st && st.actions && typeof st.actions === 'object' ? st.actions : null;
-    if (!acciones) continue;
+    if (!acciones || (st.on === false) !== apagados) continue;
     for (const momento of MOMENTS) {
       const lista = Array.isArray(acciones[momento]) ? acciones[momento] : [];
       const filas = lista.filter((r) => r && typeof r.action === 'string').map((r) => ({ action: r.action, stop_on_fail: r.stop_on_fail === true }));
@@ -175,6 +186,11 @@ function escribirResultados(file, j) {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(j, null, 2)}\n`);
   fs.renameSync(tmp, file);
+}
+/** Copia un archivo de resultados ilegible antes de pisarlo (`<archivo>.ilegible-<hora>`); null si no pudo. */
+function guardarIlegible(file) {
+  const copia = `${file}.ilegible-${Date.now()}`;
+  try { fs.copyFileSync(file, copia); return copia; } catch (_) { return null; }
 }
 
 // --- cómo corre --------------------------------------------------------------------------------------------------------
@@ -281,7 +297,7 @@ function correrUna({ accion, repo, out, logFile, contexto }) {
     return { resultado: 'falla', motivo };
   }
   const r = spawnSync(programa, args, {
-    cwd: repo, encoding: 'utf8', windowsHide: true, timeout: accion.topeS * 1000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: repo, encoding: 'utf8', windowsHide: true, timeout: accion.topeS * 1000, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, TYCON_HARNESS_DIR: RAIZ_DEL_ARNES, TYCON_REPO_DIR: repo, TYCON_PACK_DIR: accion.dir, TYCON_ACTION_OUT: out, TYCON_ACTION_CONTEXT: ctxFile },
   });
   try {
@@ -312,9 +328,10 @@ function correrUna({ accion, repo, out, logFile, contexto }) {
  * («no corrió: frenó <nombre>», que cuenta como no corrida). `filtro`: 'todas' · 'no-ok' (las que no salieron bien) ·
  * 'pendientes' (las que no corrieron, o una «frena si falla» que no salió bien) · 'sin-correr' (las que nunca corrieron). Escribe `resultsFile`,
  * la salida de cada una en `dir` y su renglón en `log`. Devuelve `{ resultados, frenada }`: `frenada`, la primera «frena
- * si falla» que no salió bien en este momento (también una de antes que no se volvió a correr), o null.
+ * si falla» que no salió bien en este momento (también una de antes que no se volvió a correr), o null. Con `sinPrevios`,
+ * ningún resultado anterior cuenta.
  */
-function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}, log = RM.gatesLog, filtro = 'todas', soloPendientes = false }) {
+function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}, log = RM.gatesLog, filtro = 'todas', soloPendientes = false, sinPrevios = false }) {
   const filas = Array.isArray(lista) ? lista : [];
   const clave = `${paso}.${momento}`;
   const base = { repo: repo ? real(repo) : null, rama: contexto.rama == null ? null : contexto.rama, tanda: contexto.tanda == null ? null : String(contexto.tanda), paso, momento };
@@ -324,7 +341,7 @@ function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}
     return { resultados: [], frenada: null };
   }
   const efectivo = soloPendientes ? 'no-ok' : filtro;
-  const todos = leerResultados(resultsFile);
+  const todos = sinPrevios ? { version: VERSION, momentos: {} } : leerResultados(resultsFile);
   const previos = todos.momentos[clave] || {};
   const disp = available(repo);
   const porRef = new Map(disp.acciones.map((a) => [a.ref, a]));
@@ -373,9 +390,7 @@ function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}
   todos.momentos[clave] = previos;
   if (todos.ilegible) {
     // lo que no se pudo leer no se pisa sin dejar una copia
-    let copia = null;
-    try { copia = `${resultsFile}.ilegible-${Date.now()}`; fs.copyFileSync(resultsFile, copia); } catch (_) { copia = null; }
-    log({ name: 'extra-action-results-unreadable', status: 'warning', ...base, copia });
+    log({ name: 'extra-action-results-unreadable', status: 'warning', ...base, copia: guardarIlegible(resultsFile) });
     delete todos.ilegible;
   }
   try { escribirResultados(resultsFile, todos); } catch (e) {
@@ -386,11 +401,11 @@ function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}
 
 // --- en la corrida -----------------------------------------------------------------------------------------------------
 
-/** La carpeta de las acciones y el archivo de resultados de una corrida. */
+/** La carpeta de las acciones y el archivo de resultados de una corrida. Sin carpeta de la ejecución, `sinPrevios`: es de todas las de la historia. */
 function lugarDe(marker) {
   const runDir = marker && marker.runDir ? marker.runDir
     : path.join(require('./state-dir.js').stateDir(), 'extra-actions', 'sin-carpeta', String((marker && marker.storyId) || 'sin-historia'));
-  return { dir: path.join(runDir, 'extra-actions'), resultsFile: path.join(runDir, RESULTS) };
+  return { dir: path.join(runDir, 'extra-actions'), resultsFile: path.join(runDir, RESULTS), sinPrevios: !(marker && marker.runDir) };
 }
 
 function ramaDe(repo) {
@@ -431,7 +446,9 @@ function pendingStop({ marker, paso, momento }) {
   if (RM.controlSteps().includes(paso)) return null;
   const lista = listaDe(marker, paso, momento).filter((f) => f.stop_on_fail === true);
   if (!lista.length) return null;
-  const previos = leerResultados(lugarDe(marker).resultsFile).momentos[`${paso}.${momento}`] || {};
+  const lugar = lugarDe(marker);
+  if (lugar.sinPrevios) return { ref: lista[0].action, nombre: lista[0].action, motivo: SIN_CARPETA };
+  const previos = leerResultados(lugar.resultsFile).momentos[`${paso}.${momento}`] || {};
   const carpeta = carpetaDePaquetes();
   for (const f of lista) {
     const p = previos[f.action];
@@ -444,6 +461,14 @@ function pendingStop({ marker, paso, momento }) {
   return null;
 }
 
+/** Las acciones de un paso y un momento de la corrida que todavía no salieron bien (sus renglones del modo). */
+function notOk({ marker, paso, momento }) {
+  const lugar = lugarDe(marker);
+  const previos = (!lugar.sinPrevios && leerResultados(lugar.resultsFile).momentos[`${paso}.${momento}`]) || {};
+  const carpeta = carpetaDePaquetes();
+  return listaDe(marker, paso, momento).filter((f) => !okVigente(previos[f.action], carpeta));
+}
+
 /** El texto de una «frena si falla» que no salió bien al cerrar un paso. */
 const textoDelFreno = (fr, paso, momento) => `la acción extra ${fr.nombre} (${cuando(paso, momento)}) falló: ${fr.motivo}; el paso sigue abierto`;
 
@@ -454,15 +479,18 @@ const avisos = (r, paso, momento) => r.resultados.filter((x) => x.resultado !== 
 /**
  * `marker.js extra-actions retry`: vuelve a correr las acciones que no salieron bien, o que nunca corrieron, de los
  * momentos que ya pasaron: los que tienen resultados, los de un paso cerrado y los de antes del primer paso pendiente
- * (el que el freno de edición espera). No cierra ni abre pasos. `{ lineas, frenadas }`.
+ * (el que el freno de edición espera). No cierra ni abre pasos: con el Arranque abierto y sus acciones bien, dice cómo
+ * cerrarlo. `{ lineas, frenadas }`.
  */
 function retry({ marker, log = RM.gatesLog }) {
   const lineas = [];
   if (!marker || !marker.workMode) return { lineas: ['sin modo de trabajo en esta corrida: no hay acciones extra'], frenadas: 0 };
-  const todos = leerResultados(lugarDe(marker).resultsFile).momentos;
   const ac = marker.workMode.acciones || {};
+  const lugar = lugarDe(marker);
+  if (lugar.sinPrevios && Object.keys(ac).length) return { lineas: [SIN_CARPETA], frenadas: 1 };
+  const todos = leerResultados(lugar.resultsFile).momentos;
   const cerrados = new Set(marker.stepsCompleted || []);
-  const actual = (marker.stepsPending || [])[0] || null;
+  const actual = nextStep(marker);
   const yaPaso = (paso, momento) => cerrados.has(paso) || (momento === 'before' && paso === actual);
   let frenadas = 0;
   let corridas = 0;
@@ -477,6 +505,7 @@ function retry({ marker, log = RM.gatesLog }) {
     if (r.frenada) frenadas += 1;
   }
   if (!corridas) lineas.push('no hay acciones extra para volver a correr: las de los momentos que ya pasaron salieron bien');
+  if (Object.keys(ac).length && (marker.stepsPending || []).map(String).includes('start') && !pendingStop({ marker, paso: 'start', momento: 'after' })) lineas.push('falta cerrar el Arranque: corré `pipeline.js start`');
   return { lineas, frenadas };
 }
 
@@ -498,22 +527,31 @@ function beforeStart({ copia, repo, clave, contexto, log = RM.gatesLog }) {
 
 /**
  * Lo que `pipeline.js start` hace con las acciones de antes del Arranque, con el modo vigente (`modeOf` de run-mode.js)
- * y antes de escribir el marcador. `{ carpeta, avisos, freno }`: `freno` es la pausa si una «frena si falla» falló.
- * Sin modo o sin acciones, `{ carpeta: null, avisos: [], freno: null }`.
+ * y antes de escribir el marcador. `{ carpeta, avisos, freno }`: `freno` es la pausa si una «frena si falla» falló
+ * (`abierta`: la sesión ya tiene abierta la corrida de esta historia). Sin modo o sin acciones, `{ carpeta: null, avisos: [],
+ * freno: null }`. Las acciones de un paso apagado de la copia no corren: queda un renglón de cada una.
  */
-function startBefore({ vigente, repo, clave, rama, tanda, historia, sesion }) {
+function startBefore({ vigente, repo, clave, rama, tanda, historia, sesion, abierta = false, log = RM.gatesLog }) {
   if (!vigente || !vigente.copia) return { carpeta: null, avisos: [], freno: null };
+  for (const [enUno, filas] of Object.entries(momentsOf(vigente.copia, { apagados: true }))) {
+    const [paso, momento] = enUno.split('.');
+    for (const f of filas) {
+      log({ name: 'extra-action-ignored', status: 'warning', repo: repo ? real(repo) : null, rama: rama || null, tanda: tanda || null, paso, momento,
+        accion: f.action, motivo: 'el paso está apagado: no lleva acciones extra' });
+    }
+  }
   const antes = beforeStart({ copia: vigente.copia, repo, clave,
     contexto: { modo: { id: vigente.modo || null, nombre: vigente.nombre || null }, rama: rama || null, tanda: tanda || null, historia, sesion } });
-  return { carpeta: antes.carpeta, avisos: avisos(antes, 'start', 'before'), freno: startStopPause(antes) };
+  return { carpeta: antes.carpeta, avisos: avisos(antes, 'start', 'before'), freno: startStopPause(antes, abierta) };
 }
 
 /** La pausa de `pipeline.js start` cuando una «frena si falla» de antes del Arranque falló; null si no frenó. */
-function startStopPause(antes) {
+function startStopPause(antes, abierta = false) {
   if (!antes || !antes.frenada) return null;
   const fr = antes.frenada;
+  const como = abierta ? 'la corrida sigue abierta; el Arranque no se volvió a hacer' : 'la corrida no arrancó y no hay marcador';
   return { id: 'accion-extra-freno',
-    detail: `la acción extra ${fr.nombre} (antes del Arranque) falló: ${fr.motivo}; la corrida no arrancó y no hay marcador. Su salida está en ${antes.carpeta}. Arreglá la acción y volvé a correr pipeline.js start, o pedí a quien mantiene los modos que la saque.` };
+    detail: `la acción extra ${fr.nombre} (antes del Arranque) falló: ${fr.motivo}; ${como}. Su salida está en ${antes.carpeta}. Arreglá la acción y volvé a correr pipeline.js start, o pedí a quien mantiene los modos que la saque.` };
 }
 
 /**
@@ -542,13 +580,22 @@ function closeStart(markerJs, paso) {
   return { avisos: String(r.stderr || '').split('\n').filter((l) => /^⚠️\s+acción extra /.test(l)) };
 }
 
-/** Con el marcador escrito, lo de antes del Arranque pasa a la carpeta de la ejecución. Nunca tira. */
-function moveStart(carpeta, runDir) {
+/**
+ * Con el marcador escrito, lo de antes del Arranque pasa a la carpeta de la ejecución. Nunca tira. Un archivo de resultados
+ * ilegible ahí se copia y se anota; si no se puede copiar, no se pisa.
+ */
+function moveStart(carpeta, runDir, { log = RM.gatesLog } = {}) {
   if (!carpeta || !runDir || !fs.existsSync(carpeta)) return;
   try {
     const desde = leerResultados(path.join(carpeta, RESULTS));
     const destino = path.join(runDir, RESULTS);
     const hacia = leerResultados(destino);
+    if (hacia.ilegible) {
+      const copia = guardarIlegible(destino);
+      log({ name: 'extra-action-results-unreadable', status: 'warning', paso: 'start', momento: 'before', copia });
+      if (!copia) return;
+      delete hacia.ilegible;
+    }
     hacia.momentos = { ...hacia.momentos, ...desde.momentos };
     const dirDesde = path.join(carpeta, 'extra-actions');
     const dirHacia = path.join(runDir, 'extra-actions');
@@ -632,7 +679,7 @@ function main(argv) {
 }
 
 module.exports = {
-  VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, retry,
+  VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, notOk, nextStep, retry,
   beforeStart, startBefore, moveStart, startStopPause, closeStart, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
   ramaDe, programaDe,
 };
