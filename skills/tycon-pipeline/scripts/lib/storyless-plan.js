@@ -15,9 +15,8 @@
  *   partesDelCuadro → lo que muestra el cuadro de la firma (scripts/lib/signature-sources.js): «Qué hace», los archivos,
  *                     lo que miden las reglas y lo que todavía no corre sin historia.
  *
- * El modo: el que lleva el camino corto, si lleva uno; si no, el registro aceptado de la rama (run-mode.js `modeOf`).
- * Si los dos dicen modos distintos, manda el del camino corto y se dice. Un registro que no se puede leer no es «sin
- * plan»: frena el código y dice cómo volver a elegir el modo. Sin modo, o con un modo sin «Aprobar el plan», nada cambia.
+ * El modo: sólo el que lleva el camino corto. Uno que no se entiende no es «sin plan»: frena el código y dice cómo
+ * volver a abrir el camino corto. Sin modo, o con un modo sin «Aprobar el plan», nada cambia.
  *
  * Lo que no corre sin historia lo dice scripts/lib/mode-owed.js (`noCorreSinHistoria`): esta pieza no tiene lista propia.
  */
@@ -62,30 +61,16 @@ function repoDelCarril(adhoc, abs) {
 }
 
 /**
- * El modo del camino corto: `{ workMode, fuente, aviso? }` o `{ error }` si el registro de la rama no se pudo leer y el
- * carril no lleva modo. `fuente`: 'carril', 'registro' o null (sin modo).
+ * El modo del camino corto: el que lleva su carril (`workMode`), o ninguno. El registro de la rama no decide: uno de
+ * antes (de una historia en la misma rama) no le pone un plan a un camino corto que abrió sin modo. Un carril de la
+ * versión de antes no trae el campo: es «sin modo», como hoy. `{ workMode, fuente }`, o `{ error }` si trae un modo
+ * que no se entiende: eso no es «sin plan».
  */
-function modoDelCarril({ adhoc, repo, modeOf = null }) {
-  const fallas = [];
-  let reg = null;
-  try {
-    reg = (modeOf || RM().modeOf)({ repo, log: (l) => { if (l && l.name === 'mode-read-failed') fallas.push(l.error || 'sin detalle'); } });
-  } catch (e) { fallas.push(primera(e)); }
-  let delRegistro = null;
-  // sólo cuenta el registro elegido para este camino corto: uno anterior a su firma (de una historia en la misma rama, o
-  // de un carril que abrió «como hoy, sin modo») no le pone un plan a un camino corto que abrió sin él
-  const desde = adhoc && Date.parse(adhoc.firmadaEn || adhoc.declaredAt || '');
-  if (reg && reg.copia && Number.isFinite(desde) && !(Date.parse(reg.en || '') >= desde)) reg = null;
-  if (reg && reg.copia) {
-    try { delRegistro = RM().workModeOf(reg); } catch (e) { fallas.push(primera(e)); }
-  }
-  if (adhoc && adhoc.workMode) {
-    const otro = delRegistro && delRegistro.id !== adhoc.workMode.id;
-    return { workMode: adhoc.workMode, fuente: 'carril',
-      ...(otro ? { aviso: `el camino corto lleva el modo «${adhoc.workMode.nombre || adhoc.workMode.id}» y el registro de la rama dice «${delRegistro.nombre || delRegistro.id}»: vale el del camino corto` } : {}) };
-  }
-  if (fallas.length) return { error: fallas[0] };
-  return { workMode: delRegistro, fuente: delRegistro ? 'registro' : null };
+function modoDelCarril({ adhoc }) {
+  const wm = adhoc ? adhoc.workMode : null;
+  if (wm == null) return { workMode: null, fuente: null };
+  if (typeof wm !== 'object' || !Array.isArray(wm.pasos)) return { error: 'el camino corto lleva un modo de trabajo que no entiendo (sin sus pasos)' };
+  return { workMode: wm, fuente: 'carril' };
 }
 
 /** ¿El modo trae «Aprobar el plan»? */
@@ -105,15 +90,15 @@ function leerAprobacion(stateDir, numero) {
 
 /**
  * Cómo está el plan del carril: `{ aplica: false }` sin modo con plan; `{ error, salida }` si el modo no se puede leer;
- * si no, `{ aplica: true, repo, rama, modo, ruta, plan, aprobacion, vale, motivo, aviso }`. `vale`: aprobado por una
+ * si no, `{ aplica: true, repo, rama, modo, ruta, plan, aprobacion, vale, motivo }`. `vale`: aprobado por una
  * persona, para este plan (su huella), este repo y esta rama.
  */
-function estadoDelPlan({ stateDir, numero, adhoc, abs = null, modeOf = null }) {
+function estadoDelPlan({ stateDir, numero, adhoc, abs = null }) {
   const repo = repoDelCarril(adhoc, abs);
   if (!repo) return { aplica: false };
-  const m = modoDelCarril({ adhoc, repo, modeOf });
+  const m = modoDelCarril({ adhoc });
   if (m.error) return { error: `no pude leer el modo de trabajo de la rama (${m.error})`, repo };
-  if (!pidePlan(m.workMode)) return { aplica: false, ...(m.aviso ? { aviso: m.aviso } : {}) };
+  if (!pidePlan(m.workMode)) return { aplica: false };
   let rama = null;
   try { rama = RM().branchOf(repo); } catch (_) { rama = null; }
   const ruta = planPath(repo, numero);
@@ -127,7 +112,7 @@ function estadoDelPlan({ stateDir, numero, adhoc, abs = null, modeOf = null }) {
   else if (!VIAS_DE_PERSONA.includes(ap.via)) motivo = `la aprobación no es de una persona (${ap.via || 'sin vía'})`;
   else if (ap.planSha !== plan.sha) motivo = 'el plan cambió desde que se aprobó';
   else if (real(ap.repo || '') !== real(repo) || (ap.rama || null) !== rama) motivo = 'la aprobación es de otro repo o de otra rama';
-  return { aplica: true, repo, rama, modo: m.workMode, fuenteDelModo: m.fuente, ruta, plan, aprobacion: ap, vale: !motivo, motivo, ...(m.aviso ? { aviso: m.aviso } : {}) };
+  return { aplica: true, repo, rama, modo: m.workMode, fuenteDelModo: m.fuente, ruta, plan, aprobacion: ap, vale: !motivo, motivo };
 }
 
 /** El comando con que se pide la aprobación del plan, como el de una historia. */
@@ -135,17 +120,17 @@ const COMANDO_APROBAR = 'marker.js complete-step approve-plan --approved "<la re
 
 /**
  * El freno del código para un camino corto con un modo que trae plan: null si no aplica o si el plan está aprobado; si
- * no, `{ kind, reason, salida, aviso? }`. El arreglo de un rojo de CI no lo mira (no es un camino corto aparte).
+ * no, `{ kind, reason, salida }`. El arreglo de un rojo de CI no lo mira (no es un camino corto aparte).
  */
-function frenoDeEdicion({ stateDir, numero, adhoc, abs, modeOf = null }) {
+function frenoDeEdicion({ stateDir, numero, adhoc, abs }) {
   if (!adhoc || !adhoc.reason || adhoc.ciRojo) return null;
   let e;
-  try { e = estadoDelPlan({ stateDir, numero, adhoc, abs, modeOf }); } catch (err) { e = { error: `no pude saber si este cambio lleva plan (${primera(err)})` }; }
+  try { e = estadoDelPlan({ stateDir, numero, adhoc, abs }); } catch (err) { e = { error: `no pude saber si este cambio lleva plan (${primera(err)})` }; }
   if (e.error) {
     return { kind: FRENO_MODO, reason: e.error,
       salida: [`${e.error}: sin saber el modo, no sé si este cambio sin historia lleva plan.`,
-        `Mostrale esto a la persona y pedile que elija el modo de nuevo: corré node "${path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')}" choose --repo "${e.repo || (adhoc && adhoc.cwd) || '<repo>'}",`,
-        'mostrale el cuadro que devuelve tal cual y, con su click, volvé a correrlo. Después volvé a editar.'] };
+        'Mostrale esto a la persona: el camino corto se cierra (marker.js adhoc clear) y se vuelve a abrir con el modo, y eso lo firma ella.',
+        'Después volvé a editar.'] };
   }
   if (!e.aplica || e.vale) return null;
   const nombre = e.modo.nombre || e.modo.id;
@@ -154,7 +139,7 @@ function frenoDeEdicion({ stateDir, numero, adhoc, abs, modeOf = null }) {
     ? [`Escribí el plan en ${e.ruta}, con «## Qué hace» (hasta 3 líneas llanas) y «## Archivos» (un archivo por renglón).`,
       `Mostráselo entero a la persona y pedí su aprobación: ${COMANDO_APROBAR}`]
     : [`${e.motivo[0].toUpperCase()}${e.motivo.slice(1)}. Mostrale el plan (${e.ruta}) entero a la persona y pedí su aprobación: ${COMANDO_APROBAR}`];
-  return { kind: FRENO_PLAN, reason: `${pendiente} en el cambio sin historia (modo ${nombre}): ${e.motivo}`, salida, ...(e.aviso ? { aviso: e.aviso } : {}) };
+  return { kind: FRENO_PLAN, reason: `${pendiente} en el cambio sin historia (modo ${nombre}): ${e.motivo}`, salida };
 }
 
 /** Las rutas que el plan dice que toca, más la lista del camino corto, relativas al repo. */
@@ -218,13 +203,13 @@ const lineasDeLoQueNoCorre = (r) => (Array.isArray(r) ? r.map((x) => `${x.nombre
  * cuadro sigue como siempre); `{ error }` si no se puede armar; si no, las partes del cuadro, como las del plan de una
  * historia (`queHace`, `archivos`, `completo`, `fuente`, `cita`), con las reglas y lo que no corre en `nota`.
  */
-function partesDelCuadro({ estado, destino, cwd = null, cita = null, owed = null, modeOf = null }) {
+function partesDelCuadro({ estado, destino, cwd = null, cita = null, owed = null }) {
   if (!estado || !destino) return null;
   const io = require('./story-gate-io.js');
   let el;
   try { el = io.carrilDeLaSesion(estado, destino, { cwd }); } catch (e) { return { error: `no pude leer el camino corto de la sesión (${primera(e)})` }; }
   if (!el || el.problema) return el && el.problema ? { error: el.problema } : null;
-  const e = estadoDelPlan({ stateDir: estado, numero: el.numero, adhoc: el.carril, abs: cwd ? path.join(cwd, '.') : null, modeOf });
+  const e = estadoDelPlan({ stateDir: estado, numero: el.numero, adhoc: el.carril, abs: cwd ? path.join(cwd, '.') : null });
   if (e.error) return { error: `${e.error}: no armo el cuadro sin saber si este cambio lleva plan` };
   if (!e.aplica) return null;
   const noCorre = lineasDeLoQueNoCorre(loQueNoCorre(e.modo, { owed }));
@@ -232,7 +217,7 @@ function partesDelCuadro({ estado, destino, cwd = null, cita = null, owed = null
     return { queHace: [`no encuentro el plan escrito en ${e.ruta}`], fuente: '', cita, nota: noCorre.join(' · ') };
   }
   const reglas = medirReglas({ repo: e.repo, texto: e.plan.texto, adhoc: el.carril, pasos: e.modo.pasos });
-  const extra = [`Sin historia (modo ${e.modo.nombre || e.modo.id}). Lo aprueba una persona.`, ...reglas.lineas, ...noCorre, ...(e.aviso ? [e.aviso] : [])];
+  const extra = [`Sin historia (modo ${e.modo.nombre || e.modo.id}). Lo aprueba una persona.`, ...reglas.lineas, ...noCorre];
   const fuente = `${e.plan.texto}\n${extra.join('\n')}`;
   const s = SS().seccionesDelPlan(e.plan.texto);
   if (s.error) return { queHace: s.errores, completo: e.ruta, completoEnPalabras: EL_PLAN, fuente, cita, nota: extra.join(' · ') };
@@ -255,14 +240,14 @@ function escribir(archivo, datos) {
  *                            proceso si no la hay
  *   paraOtra               → la firma se pidió para otra sesión (--for-session): no; el plan lo aprueba la persona en la suya
  */
-function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = false, cwd = process.cwd(), firmar, log = () => {}, ahora = Date.now(), modeOf = null }) {
+function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = false, cwd = process.cwd(), firmar, log = () => {}, ahora = Date.now() }) {
   if (!['approve-plan', '3'].includes(String(paso))) return null;
   const io = require('./story-gate-io.js');
   let el;
   try { el = io.carrilDeLaSesion(stateDir, sesion, { cwd }); } catch (e) { return { codigo: 1, mensajes: [`no pude leer el camino corto de la sesión (${primera(e)})`] }; }
   if (!el) return null;
   if (el.problema) return { codigo: 1, mensajes: [el.problema] };
-  const e = estadoDelPlan({ stateDir, numero: el.numero, adhoc: el.carril, abs: cwd ? path.join(cwd, '.') : null, modeOf });
+  const e = estadoDelPlan({ stateDir, numero: el.numero, adhoc: el.carril, abs: cwd ? path.join(cwd, '.') : null });
   if (e.error) return { codigo: 1, mensajes: [`${e.error}: no sé si este cambio sin historia lleva plan. Pedile a la persona que vuelva a elegir el modo (work-mode-choice.js choose).`] };
   if (!e.aplica) return null;
   const no = (codigo, motivo) => { log({ name: 'storyless-plan-approval', status: 'blocked', carril: el.numero, motivo }); return { codigo, mensajes: [motivo] }; };

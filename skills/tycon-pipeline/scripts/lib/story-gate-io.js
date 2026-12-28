@@ -1740,9 +1740,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   // el camino corto en un modo que trae plan: el código espera su aprobación (lib/storyless-plan.js). Sólo con código,
   // sin historia abierta y con un carril firmado; sin modo con plan, null y nada cambia
   const storylessPlan = adhoc && !(marker && marker.storyId) && gate.isCodeFile(abs)
-    ? require('./storyless-plan.js').frenoDeEdicion({ stateDir, numero: numero || sessionId, adhoc, abs }) : null;
-  if (storylessPlan && storylessPlan.aviso) appendLog(stateDir, 'gates.log', sessionId, { name: 'storyless-plan-mode', status: 'warning', file: abs, reason: storylessPlan.aviso });
-  const hipotetico = (isHarness) => gate.computeStoryGate({
+    ? require('./storyless-plan.js').frenoDeEdicion({ stateDir, numero: numero || sessionId, adhoc, abs }) : null;  const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
     extraActionStop, controlGrave, storylessPlan, ...(delArnes ? { sensitiveCheck: () => false } : suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),

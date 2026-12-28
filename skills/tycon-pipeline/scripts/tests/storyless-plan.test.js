@@ -11,8 +11,8 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T4   con el plan escrito y sin aprobar, frena; aprobado por una persona, pasa
  *   T5   sólo una persona: la delegación, la revisión, la firma de trámite y la firma para otra sesión no aprueban
  *   T6   el plan que cambia después de aprobado, o la rama que cambia, vuelve a frenar
- *   T7   un registro del modo que no se puede leer no es «sin plan»: frena y dice cómo volver a elegirlo desde el chat
- *   T8   si el camino corto y el registro dicen modos distintos, vale el del camino corto y se dice
+ *   T7   un modo del camino corto que no se entiende no es «sin plan»: frena y dice cómo volver a abrirlo
+ *   T8   sólo cuenta el modo del camino corto: el registro de la rama no decide
  *   T9   sin historia se miden dependencias nuevas y concurrencia
  *   T10  lo que todavía no corre sin historia sale de mode-owed.js (un doble acá); sin esa tabla, se dice que no se sabe
  *   T11  con historia abierta, nada cambia: el freno mira la corrida y no el camino corto
@@ -72,7 +72,6 @@ function modo(id) {
   const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id)));
   return RM.workModeOf({ copia, modo: copia.id, nombre: copia.name, huella_modo: sha(JSON.stringify(copia)), tanda: null });
 }
-const sinRegistro = () => null;
 const CON_PLAN = 'new-feature';
 const SIN_PLAN = 'small-change';
 
@@ -98,7 +97,7 @@ function escribirPlan(dir, numero, texto = PLAN) {
 /** Aprobar en proceso con la firma que devuelve `via` (y que pasa por `antes`, como la ventana). */
 function aprobarCon(estado, sid, dir, via, o = {}) {
   let llamada = null;
-  const r = SP.aprobar({ stateDir: estado, sesion: sid, paso: 'approve-plan', cita: 'sí, va', cwd: dir, modeOf: sinRegistro, ...o,
+  const r = SP.aprobar({ stateDir: estado, sesion: sid, paso: 'approve-plan', cita: 'sí, va', cwd: dir, ...o,
     firmar: (resumen, antes) => {
       llamada = { resumen };
       const n = antes(via);
@@ -109,10 +108,10 @@ function aprobarCon(estado, sid, dir, via, o = {}) {
 }
 
 /** El veredicto del freno para `archivo` con el carril de la sesión y el freno del plan calculado como el borde. */
-function decidir(estado, sid, dir, archivo, { marker = null, modeOf = sinRegistro, conPlan = true } = {}) {
+function decidir(estado, sid, dir, archivo, { marker = null, conPlan = true } = {}) {
   const adhoc = io.readAdhoc(estado, sid);
   const storylessPlan = conPlan && adhoc && !(marker && marker.storyId) && gate.isCodeFile(archivo)
-    ? SP.frenoDeEdicion({ stateDir: estado, numero: sid, adhoc, abs: archivo, modeOf }) : null;
+    ? SP.frenoDeEdicion({ stateDir: estado, numero: sid, adhoc, abs: archivo }) : null;
   return gate.computeStoryGate({ filePath: archivo, stateDir: estado, homeDir: os.homedir(), repoRoot: dir, repoHasTycon: true, repoHasStories: false,
     marker, adhoc, isHarness: false, adhocRepoRoot: dir, listGateEnabled: true, storylessPlan });
 }
@@ -127,14 +126,14 @@ test('T1 SinModo_ElFrenoDecideComoAntes', () => {
     const despues = decidir(estado, 's1', dir, f);
     assert.deepEqual(despues, antes, `mismo veredicto para ${path.basename(f)}`);
   }
-  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's1', adhoc: io.readAdhoc(estado, 's1'), abs: casos[0], modeOf: sinRegistro }), null);
+  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's1', adhoc: io.readAdhoc(estado, 's1'), abs: casos[0] }), null);
 });
 
 test('T2 ModoSinPlan_NoPideNada', () => {
   const estado = tmp('slp-estado-');
   const dir = repo();
   carril(estado, 's2', dir, { workMode: modo(SIN_PLAN) });
-  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's2', adhoc: io.readAdhoc(estado, 's2'), abs: path.join(dir, 'src', 'a.js'), modeOf: sinRegistro }), null);
+  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's2', adhoc: io.readAdhoc(estado, 's2'), abs: path.join(dir, 'src', 'a.js') }), null);
   assert.equal(decidir(estado, 's2', dir, path.join(dir, 'src', 'a.js')).action, 'pass');
 });
 
@@ -234,35 +233,30 @@ test('T6 PlanOTramaCambiados_FrenaOtraVez', () => {
   assert.match(decidir(estado, 's6', dir, a).reason, /otra rama/);
 });
 
-test('T7 RegistroIlegible_FrenaYDiceComoVolverAElegir', () => {
+test('T7 ModoQueNoSeEntiende_FrenaYDiceComoVolverAAbrir', () => {
   const estado = tmp('slp-estado-');
   const dir = repo();
-  carril(estado, 's7', dir);
-  const roto = ({ log }) => { log({ name: 'mode-read-failed', error: 'disco roto' }); return null; };
-  const v = decidir(estado, 's7', dir, path.join(dir, 'src', 'a.js'), { modeOf: roto });
-  assert.equal(v.action, 'block');
-  assert.equal(v.kind, 'storyless-mode-unread');
-  assert.match(v.reason, /no pude leer el modo de trabajo de la rama \(disco roto\)/);
-  const texto = gate.blockMessage(v, { filePath: path.join(dir, 'src', 'a.js') });
-  assert.match(texto, /work-mode-choice\.js" choose --repo "/, 'la ruta va entre comillas: en Windows lleva espacios');
-  assert.match(texto, /mostrale el cuadro que devuelve/);
-  // el modo que tira también es «no pude leer», nunca «sin plan»
-  const tira = () => { throw new Error('sin permiso'); };
-  assert.equal(decidir(estado, 's7', dir, path.join(dir, 'src', 'a.js'), { modeOf: tira }).kind, 'storyless-mode-unread');
+  for (const roto of [{ id: CON_PLAN, nombre: 'Funcionalidad nueva' }, 'new-feature', 7]) {
+    carril(estado, 's7', dir, { workMode: roto });
+    const v = decidir(estado, 's7', dir, path.join(dir, 'src', 'a.js'));
+    assert.equal(v.action, 'block', `${JSON.stringify(roto)} no es «sin plan»`);
+    assert.equal(v.kind, 'storyless-mode-unread');
+    assert.match(v.reason, /lleva un modo de trabajo que no entiendo/);
+    const texto = gate.blockMessage(v, { filePath: path.join(dir, 'src', 'a.js') });
+    assert.match(texto, /marker\.js adhoc clear/);
+    assert.match(texto, /lo firma ella/);
+  }
 });
 
-test('T8 CarrilYRegistroDistintos_ValeElDelCarrilYSeDice', () => {
-  const dir = repo();
-  const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === SIN_PLAN)));
-  const delRegistro = () => ({ copia, modo: copia.id, nombre: copia.name, huella_modo: sha(JSON.stringify(copia)), tanda: null });
-  const m = SP.modoDelCarril({ adhoc: { workMode: modo(CON_PLAN) }, repo: dir, modeOf: delRegistro });
+test('T8 SoloElModoDelCaminoCorto_ElRegistroDeLaRamaNoDecide', () => {
+  // un carril sin modo es «sin modo», aunque la rama tenga un modo con plan de una historia (no se lee el registro)
+  assert.deepEqual(SP.modoDelCarril({ adhoc: { reason: 'x' } }), { workMode: null, fuente: null });
+  assert.deepEqual(SP.modoDelCarril({ adhoc: { reason: 'x', workMode: null } }), { workMode: null, fuente: null });
+  const m = SP.modoDelCarril({ adhoc: { workMode: modo(CON_PLAN) } });
   assert.equal(m.workMode.id, CON_PLAN);
   assert.equal(m.fuente, 'carril');
-  assert.match(m.aviso, /vale el del camino corto/);
-  // sin modo en el carril, el del registro
-  const r = SP.modoDelCarril({ adhoc: {}, repo: dir, modeOf: delRegistro });
-  assert.equal(r.workMode.id, SIN_PLAN);
-  assert.equal(r.fuente, 'registro');
+  const fuente = fs.readFileSync(path.join(SCRIPTS, 'lib', 'storyless-plan.js'), 'utf8');
+  assert.doesNotMatch(fuente, /\.modeOf\(|writtenRecord|work-mode-choices/, 'la pieza no lee el registro de la rama');
 });
 
 test('T9 SinHistoria_MideDependenciasYConcurrencia', () => {
@@ -301,7 +295,7 @@ test('T12 RojoDeCI_NoLoMira', () => {
   const estado = tmp('slp-estado-');
   const dir = repo();
   carril(estado, 's12', dir, { workMode: modo(CON_PLAN), ciRojo: { pedido: 1 } });
-  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's12', adhoc: io.readAdhoc(estado, 's12'), abs: path.join(dir, 'src', 'a.js'), modeOf: sinRegistro }), null);
+  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's12', adhoc: io.readAdhoc(estado, 's12'), abs: path.join(dir, 'src', 'a.js') }), null);
 });
 
 test('T13 LosTopesSiguen_ConElPlanAprobado', () => {
@@ -322,7 +316,7 @@ test('T14 ElCuadro_MuestraQueHaceArchivosReglasYLoQueNoCorre', () => {
   carril(estado, 's14', dir, { workMode: modo(CON_PLAN) });
   escribirPlan(dir, 's14');
   const doble = { noCorreSinHistoria: () => [{ id: 'plan-review', nombre: 'Revisar el plan' }] };
-  const p = SP.partesDelCuadro({ estado, destino: 's14', cwd: dir, cita: 'sí, va', owed: doble, modeOf: sinRegistro });
+  const p = SP.partesDelCuadro({ estado, destino: 's14', cwd: dir, cita: 'sí, va', owed: doble });
   assert.deepEqual(p.queHace, ['cambia el combo de clientes']);
   assert.deepEqual(p.archivos, ['src/a.js']);
   assert.equal(p.cita, 'sí, va');
@@ -332,7 +326,7 @@ test('T14 ElCuadro_MuestraQueHaceArchivosReglasYLoQueNoCorre', () => {
   assert.ok(p.fuente.startsWith(PLAN), 'la huella del click cubre el plan entero');
   // sin modo con plan, el cuadro sigue como siempre
   carril(estado, 's14b', dir, { workMode: modo(SIN_PLAN) });
-  assert.equal(SP.partesDelCuadro({ estado, destino: 's14b', cwd: dir, modeOf: sinRegistro }), null);
+  assert.equal(SP.partesDelCuadro({ estado, destino: 's14b', cwd: dir }), null);
 });
 
 test('T15 LaAprobacionVivaAparte_LosCarrilesNoCambian', () => {
@@ -376,17 +370,23 @@ test('T16 DePuntaAPunta_ConLaVentanaApruebaYPorDelegacionNo', () => {
   assert.match(sinCarril.stderr, /no hay marker activo para esta sesión/);
 });
 
-test('T18 ElRegistroCuentaSoloSiSeEligioParaEsteCaminoCorto', () => {
+test('T18 CaminoCortoDeLaVersionDeAntes_SigueSinModoAlActualizar', () => {
+  // abierto con la versión de antes: el carril no trae workMode (ni las claves nuevas); la máquina se actualiza en el medio
+  const estado = tmp('slp-estado-');
   const dir = repo();
-  const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === CON_PLAN)));
-  const reg = (en) => () => ({ copia, modo: copia.id, nombre: copia.name, huella_modo: sha(JSON.stringify(copia)), tanda: null, en });
-  const firmado = '2026-12-28T10:00:00.000Z';
-  // elegido antes de la firma (una historia en la misma rama, o un carril que abrió «como hoy, sin modo»): no pide plan
-  assert.equal(SP.modoDelCarril({ adhoc: { firmadaEn: firmado }, repo: dir, modeOf: reg('2026-12-28T09:00:00.000Z') }).workMode, null);
-  // elegido al abrir este camino corto: pide plan
-  assert.equal(SP.modoDelCarril({ adhoc: { firmadaEn: firmado }, repo: dir, modeOf: reg('2026-12-28T10:00:01.000Z') }).workMode.id, CON_PLAN);
-  // un registro sin fecha no cuenta para un carril con fecha
-  assert.equal(SP.modoDelCarril({ adhoc: { firmadaEn: firmado }, repo: dir, modeOf: reg(undefined) }).workMode, null);
+  fs.mkdirSync(path.join(estado, 'adhoc'), { recursive: true });
+  const viejo = { reason: 'arreglo de antes', maxFiles: 5, allowedFiles: [path.join(dir, 'src', 'a.js')], files: [], declaredAt: '2026-12-27T10:00:00.000Z', lastTouch: '2026-12-27T10:00:00.000Z' };
+  fs.writeFileSync(path.join(estado, 'adhoc', 's18.json'), JSON.stringify(viejo));
+  const a = path.join(dir, 'src', 'a.js');
+  const adhoc = io.readAdhoc(estado, 's18');
+  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's18', adhoc, abs: a }), null);
+  assert.deepEqual(decidir(estado, 's18', dir, a), decidir(estado, 's18', dir, a, { conPlan: false }), 'decide como antes');
+  // aprobar no aplica (null: el comando dice lo de siempre) y no deja nada escrito
+  const r = SP.aprobar({ stateDir: estado, sesion: 's18', paso: 'approve-plan', cita: 'sí', cwd: dir, firmar: () => assert.fail('no pide firma') });
+  assert.equal(r, null);
+  assert.equal(fs.existsSync(path.join(estado, SP.CARPETA)), false);
+  assert.equal(SP.partesDelCuadro({ estado, destino: 's18', cwd: dir }), null);
+  assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo' }), []);
 });
 
 test('T19 EnLaTerminal_LaPersonaApruebaNombrandoLaSesion', () => {
