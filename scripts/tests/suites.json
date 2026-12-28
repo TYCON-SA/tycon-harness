@@ -4783,6 +4783,12 @@
       "requiere": []
     },
     {
+      "__nota": "«Solo dejarlo local» elegido con el click en el cuadro de guardar queda anotado con su commit y su rama: el aviso de trabajo sin subir lo dice una vez sin retener el cierre, el cierre de la ejecución no pide pedido y /wip lo muestra hasta que se suba; sin elección, con un commit encima o en otra rama, todo sigue como siempre.",
+      "raiz": "arnes",
+      "ruta": "tests/keep-local-choice.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.54: el aviso de contexto. Avisa al cruzar el umbral de tokens y cada 100 mil más; /clear y compactar lo vuelven a cero; máquina sobre organización sobre fábrica; lo que no puede medir lo dice. Nunca frena.",
       "raiz": "arnes",
       "ruta": "tests/context-size-notice.test.js",
