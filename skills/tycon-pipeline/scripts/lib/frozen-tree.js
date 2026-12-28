@@ -196,6 +196,17 @@ function archivosDeCodigo(repo, base, sello) {
   return { files: r.crudo.split('\0').filter((f) => f && (isCode(f, { extra }) || /\.sql$/i.test(f))) };
 }
 
+/**
+ * Cuántos archivos muestra el diff de `repo` entre `base` y `sello` (sin sello, contra el árbol de trabajo), sin
+ * renombres: lo mismo que el último renglón de `git diff --stat --no-renames` que corre cada cazador del pase. Con ese
+ * número el guion del pase sabe si el cazador miró el cambio de la historia, sin pedirle que copie la base. null si git
+ * no contesta (una base que no está, un repo ilegible): sin el número, el guion compara la base como antes.
+ */
+function archivosEnElDiff(repo, base, sello) {
+  const r = git(['-C', repo, 'diff', '--name-only', '-z', '--no-renames', base, ...(sello ? [sello] : [])]);
+  return r.ok ? r.crudo.split('\0').filter(Boolean).length : null;
+}
+
 // Cuánto de lo quitado viaja en la lista del pase. Va en el pedido del cazador de integración, que el corredor del pase
 // pasa también por una variable de entorno con tope (en Windows, unos 32.000 caracteres): un borrado grande no tiene que
 // llenarlo. El texto tiene tope por archivo y en total, y los nombres de los archivos borrados, el suyo. Lo que no entra
@@ -353,9 +364,10 @@ function loQuitado(repo, base, sello, presupuesto = { queda: TOPE_QUITADO_TOTAL,
  * quitado es `{ repo, base, files }`, sin campos de más. Un repo cuyo cambio sólo quita código entra con `files` vacío.
  * Un repo sin código queda afuera. Uno sin base y con código no se puede revisar: va a `frenan` con el motivo, y el pase
  * no se lanza; también uno cuyo cambio no se deja leer. Lo quitado comparte un tope entre todos los repos, en su orden.
- * `archivosDe` y `quitadoDe` se pasan en las pruebas.
+ * Cada entrada lleva además `archivos_en_el_diff` (`archivosEnElDiff`), contra el que el guion compara lo que vio cada
+ * cazador; si git no lo da, la entrada va sin el campo. `archivosDe`, `quitadoDe` y `contarDe` se pasan en las pruebas.
  */
-function listaDelPase(repos, { archivosDe = archivosDeCodigo, quitadoDe = loQuitado } = {}) {
+function listaDelPase(repos, { archivosDe = archivosDeCodigo, quitadoDe = loQuitado, contarDe = archivosEnElDiff } = {}) {
   const lista = [];
   const frenan = [];
   const presupuesto = { queda: TOPE_QUITADO_TOTAL, nombres: TOPE_NOMBRES_QUITADO };
@@ -374,7 +386,8 @@ function listaDelPase(repos, { archivosDe = archivosDeCodigo, quitadoDe = loQuit
     const borradosMas = Number(q.borrados_mas) || 0;
     const quitadoMas = q.quitado_mas && q.quitado_mas.archivos ? q.quitado_mas : null;
     if (!a.files.length && !borrados.length && !quitado.length && !borradosMas && !quitadoMas) continue;
-    lista.push({ repo: r.repo, base: r.base, files: a.files, ...(borrados.length ? { borrados } : {}), ...(borradosMas ? { borrados_mas: borradosMas } : {}),
+    const conteo = contarDe(r.repo, r.base, r.sello);
+    lista.push({ repo: r.repo, base: r.base, files: a.files, ...(Number.isInteger(conteo) ? { archivos_en_el_diff: conteo } : {}), ...(borrados.length ? { borrados } : {}), ...(borradosMas ? { borrados_mas: borradosMas } : {}),
       ...(quitado.length ? { quitado } : {}), ...(quitadoMas ? { quitado_mas: quitadoMas } : {}) });
   }
   return { repos: lista, frenan };
@@ -1635,7 +1648,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 module.exports = {
   choqueResuelto,
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, barrerCorridasCerradas, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, vueltasDelMarcador, vueltaSelladaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, archivosEnElDiff, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, barrerCorridasCerradas, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, vueltasDelMarcador, vueltaSelladaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta, entradasDelArbol, entradaEnElArbol,
 };
 

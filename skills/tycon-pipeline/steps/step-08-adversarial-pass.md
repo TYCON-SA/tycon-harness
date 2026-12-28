@@ -236,8 +236,10 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/frozen-tree.js lis
 - `freeze-adversarial` sella y copia cada repo, y devuelve `repos: [{ repo, sello, copia, base }]`. La base de cada repo
   es el `merge-base` de su `HEAD` con su rama principal: la de `origin/HEAD`, `origin/main` u `origin/master`, la
   primera que exista. Primero trae el remoto (`git fetch origin`), porque el pase compara contra lo último.
-- `lista-del-pase` devuelve `repos: [{ repo, base, files }]`. Son los repos con código en su cambio, cada uno con sus
-  archivos de código relativos a él. Un repo sin código queda afuera, y los demás siguen.
+- `lista-del-pase` devuelve `repos: [{ repo, base, files, archivos_en_el_diff }]`. Son los repos con código en su
+  cambio, cada uno con sus archivos de código relativos a él. Un repo sin código queda afuera, y los demás siguen.
+  `archivos_en_el_diff` es cuántos archivos muestra el diff de ese repo contra su base, contados por el programa
+  (§«Lo que el cazador no copia»).
 - Si el cambio quitó código, la entrada de ese repo suma `borrados` (los archivos de código que borró, o que renombró a
   algo que no es código) y `quitado` (por archivo, los renglones que quitó): es lo que recibe la lente de integración
   (§Lo que el cambio quitó). Lo que no entra en el tope se cuenta en `borrados_mas` y `quitado_mas`. Un repo cuyo
@@ -253,7 +255,7 @@ Los `files` del repo de la corrida son los que van a `pipeline.js advisors` en �
 Workflow({
   scriptPath: "<$HOME>/.claude/agent-skills/skills/tycon-pipeline/scripts/adversarial-verify.workflow.js",
   args: {
-    repos:     <los `repos` que devolvió `frozen-tree.js lista-del-pase`, tal cual: [{ "repo": "<abs>", "base": "<hash>", "files": ["<código, relativo a ese repo>"] }], con `borrados` y `quitado` cuando los trae>,
+    repos:     <los `repos` que devolvió `frozen-tree.js lista-del-pase`, tal cual: [{ "repo": "<abs>", "base": "<hash>", "files": ["<código, relativo a ese repo>"], "archivos_en_el_diff": <n> }], con `borrados` y `quitado` cuando los trae. Copiados del archivo sin rearmarlos: una entrada de `quitado` que no es un objeto con su `file` hace que el pase no se lance>,
     storyPath: "<abs story .md>",
     decisions: "<las decisiones aprobadas, textual — ej: 'D3: escanea solo $attrs bizuit:*; R2: sidecar fail-loud; ...'>",
     model:     "<el `model` que devolvió deep-review-gate: sonnet|opus — o 'fable' SOLO con --deep-review-fable>",
@@ -269,7 +271,8 @@ Workflow({
 ```
 
 **En un camino corto** (sin corrida), los args salen de `marker.js freeze-adversarial --adhoc`, con el carril firmado:
-`laboratorio`, `huella_del_carril`, `runDir` y la `base` de cada repo en `repos`, a los que se les suman sus `files`.
+`laboratorio`, `huella_del_carril`, `runDir` y la `base` de cada repo en `repos`, con su `archivos_en_el_diff` (contado
+contra el árbol de trabajo, como lo ve el cazador sin sello), a los que se les suman sus `files`.
 `runDir` es la carpeta de las constancias del pase en el camino corto (`<primer repo>/.advisors/pipeline-runs/adversarial-sin-corrida`),
 que aceptan la lista del carril y el permiso de los cazadores: nunca la carpeta temporal de la sesión, que Claude Code
 protege; el laboratorio de cada cazador armado con `hunter-lab.js new` también pasa la lista. No hay `sellos` ni `copias`:
@@ -401,6 +404,20 @@ reproduce → cero ruido). Devuelve `{ confirmed: [...], all_lenses: [...], prob
 (la carpeta con su prueba; `""` si el verificador no pudo guardarla — su `verify_reasoning` dice por
 qué). Al terminar, anotar el resultado con `mark-adversarial-result` (§Decisiones post-output): eso cierra el pase.
 
+### Lo que el cazador no copia
+
+Lo que el programa sabe no se le pide al cazador: ni la base ni la carpeta de su prueba. Las pone el guion en el
+resultado. Copiar 40 letras a mano falla: una letra de más dejaba la lente sin medir, y el pase se repetía entero.
+El cazador dice lo que encontró: si la base existe (`base_existe`), si guardó su prueba (`guardo_la_prueba`) y cuántos
+archivos mostró su diff (`archivos_en_el_diff`, el número del último renglón de
+`git -C <repo> diff --stat --stat-count=1 --no-renames <base> [<sello>]`). Ese número es la prueba de que miró el cambio
+de la historia: el guion lo compara con el que contó el programa (`frozen-tree.js archivosEnElDiff`, en la lista del
+pase y en `freeze-adversarial --adhoc`). Con varios repos, cada uno va por su número en el pedido (`n`), sin copiar su
+ruta. Un número distinto relanza esa lente sola, una vez, en la misma corrida: miró otra cosa (otra rama, otra base, la
+carpeta viva en vez del sello) o contó mal. Si lo repite, la lente queda sin medir con los dos números en su motivo.
+Sin `archivos_en_el_diff` en los args (args armados a mano, una lista de antes), el cazador devuelve la base como antes
+y el guion la compara: un pase que no valía no pasa a valer por faltarle el número.
+
 ### Lo que el cambio quitó
 
 Las lentes leen lo que está en la copia, y un permiso, una validación o un aviso que el cambio sacó ya no está ahí. Por
@@ -422,9 +439,9 @@ que traen más señal, después los borrados, y lo que no entra se cuenta en un 
 su tope, un pase que no revisó nada salió «6 lentes limpias». Ahora:
 
 - Una lente cuyo cazador no contestó queda **`sin-medir`** (en `lentes` y en `lentes_sin_medir`).
-- Un cazador que contesta tampoco alcanza: la lente queda **`sin-medir`**, con su `motivo`, si comparó contra otra
-  base que la pedida (la `base` de cada repo de `repos`, o `args.base`), o si no encontró nada y no guardó la prueba que corrió en
-  `<RUN_DIR>/step-05b-probes/caza-<lente>/`. Sin la base de algún repo, o con una que no es un hash, el pase no lanza ningún
+- Un cazador que contesta tampoco alcanza: la lente queda **`sin-medir`**, con su `motivo`, si su diff no es el del
+  pase (otro `archivos_en_el_diff` dos veces; sin el número en los args, otra base que la pedida), o si no dice que
+  guardó la prueba que corrió en `<RUN_DIR>/step-05b-probes/caza-<lente>/` (§«Lo que el cazador no copia»). Sin la base de algún repo, o con una que no es un hash, el pase no lanza ningún
   cazador y sale no medido. Medido en la 8.213: seis lentes «limpias» en 20 s, sin pruebas, tres contra un `main` local
   atrasado.
 - Un cazador que dice que la base no está en el repo se relanza una vez, solo, con la indicación de correr git con
@@ -449,6 +466,9 @@ su tope, un pase que no revisó nada salió «6 lentes limpias». Ahora:
 - Con alguno de los dos, el pase sale **`medido: false`** y su `aviso` lo dice. **No medido no es verde**:
   `mark-adversarial-result` lo anota `no-medido` y no cierra el pase, `complete-step prepare-commit` frena (`pase-no-medido`, y
   `DOD_BYPASS` no lo abre), `deep-review-gate` dice que corre (el salteo se niega) y `next` pide relanzarlo.
+- **Una corrida que terminó no se reanuda** (`resumeFromRunId` de la herramienta Workflow): la reanudación devuelve las
+  mismas respuestas guardadas, también las que el guion rechazó, en 0 s. Reanudar sirve sólo para una corrida cortada
+  a la mitad. El aviso de un pase a medio medir dice qué lentes repetir, con `solo_lentes`.
 - **Si el pase midió algunas lentes y lo congelado no cambió, se repiten sólo las que faltan**, no el pase entero:
   el mismo pase, sin relanzarlo (sin `mark-adversarial-launched`), con `solo_lentes: [<las sin medir>]` en sus args
   (los mismos `sellos`, `copias` y `laboratorio`; en un camino corto, los args pedidos otra vez a `freeze-adversarial

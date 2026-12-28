@@ -163,8 +163,10 @@ test('T2b PasoPase_RepoSinBase_ConCodigoNoLanza_SinCodigoSigue: con código y si
   const sinBaseSinCodigo = { repo: historias.repo, sello: sello(historias), base: null, sin_base: 'no se pudo traer origin' };
   const l = ft().listaDelPase([conBase, sinBaseConCodigo, sinBaseSinCodigo]);
   // lo que el cambio quitó (el renglón de src/a.js) lo mira la lente de integración: frozen-tree.test.js lo cubre
-  const sinLoQuitado = (repos) => repos.map(({ quitado, ...r }) => r);
+  // y cuántos archivos muestra su diff, lo cubre adversarial-copied-data.test.js: acá, que vaya y cuente al menos el código
+  const sinLoQuitado = (repos) => repos.map(({ quitado, archivos_en_el_diff: _n, ...r }) => r);
   assert.deepStrictEqual(sinLoQuitado(l.repos), [{ repo: back.repo, base, files: ['src/a.js', 'src/nuevo.js'] }], 'los archivos de código, relativos a su repo');
+  assert.ok(l.repos[0].archivos_en_el_diff >= 2, JSON.stringify(l.repos[0]));
   assert.deepStrictEqual(l.repos[0].quitado.map((q) => q.file), ['src/a.js'], 'y lo que el cambio quitó');
   assert.strictEqual(l.frenan.length, 1, JSON.stringify(l.frenan));
   assert.strictEqual(l.frenan[0].repo, front.repo);
