@@ -13,6 +13,8 @@
 //   T46  · la casa propia sale del CONTEXTO: con un ambiente sin TYCON_HOME, `places`, el diario, `undo` y
 //          `classifyPersonal` miran `<home pedida>/.tycon`, nunca la de quien corre (sin esto, el `undo` de T42, con el
 //          ambiente vacío, borraría el arnés instalado de una máquina mudada).
+//   T2360 · la copia de seguridad de una mudanza cortada, con el corte antes y después de anotar cada etapa: completada por
+//          el arranque, se cierra y no queda el aviso de corte; deshecha, el aviso sigue.
 //   T47  · nada de esta suite intentó escribir ni borrar en la casa real (scripts/tests/lib/real-home-guard.js, que
 //          además lo frena). Va última.
 //
@@ -27,6 +29,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const MH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'move-home.js'));
 const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+const SN = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'snapshot.js'));
+const L = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'lock.js'));
 
 const casa = (name) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), `move-home-${name}-`));
@@ -770,6 +774,112 @@ test('T713-4 Startups_FoldNextToFixedCopyHeal: los dos arranques juntan la confi
   // antes de la política (canal, aplicar solo), de la copia del arranque y de la salida a la versión bajada
   for (const despues of ['policyOf(ctx, tree)', 'takeSnapshot(ctx, tree', "mod('release').startup(ctx", 'SL.migrate(settingsPath(ctx)']) {
     assert.ok(funde > 0 && funde < clon.indexOf(despues), `cmdStartup: funde antes de ${despues}`);
+  }
+});
+
+// ── T-2360: el aviso de «un cambio del arnés se cortó» y la mudanza ──────────────────────────────────────────────────
+// Un corte de la mudanza deja abierta su copia de seguridad, y de ahí sale el aviso. Si el arranque la completa, el aviso
+// sería falso y mandaría a volver atrás una máquina sana; si la deshace, el corte fue de verdad y se tiene que decir.
+const V = '2026.10.08.1';
+const CUT = /un cambio del arnés se cortó \(copia (\S+), migrate, /;
+const AFTER_INSTALL = MH.STAGES.slice(MH.STAGES.indexOf('state-moved'), MH.STAGES.indexOf('done'));
+// una máquina de clon con la versión ya instalada en ~/.tycon/harness y la copia de la mudanza abierta
+const mudanza = (name, { stage = 'installed' } = {}) => {
+  const home = casa(name);
+  const ctx = { home, env: {}, platform: process.platform, opts: {} };
+  const oldTree = path.join(home, 'clon');
+  writeJson(path.join(oldTree, '.dashboard', 'metrics.json'), {});
+  const stateFile = path.join(TH.legacyStateDir(home), 'harness-state.json');
+  writeJson(stateFile, { schema: 1, tree: oldTree, sources: [] });
+  writeJson(TH.legacyConfigFile(home), { install: { profile: 'full' } });
+  fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'lo de la persona\n');
+  writeJson(path.join(MH.__test.places(ctx, oldTree).own.harness, '.tycon-release.json'), { version: V, tree: 'a'.repeat(40), files: [] });
+  SN.take({ home, env: {}, tree: oldTree, reason: 'startup', force: true });   // la del arranque que lanzó la mudanza, también cortado
+  const copy = path.basename(SN.take({ home, env: {}, tree: oldTree, reason: 'migrate', to: V, force: true }).dir);
+  const j = {
+    schema: 1, stage, at: new Date().toISOString(), version: V, commit: 'b'.repeat(40), ref: 'main', repo: 'https://github.com/o/r', repoName: 'o/r',
+    oldTree, tools: ['claude'], harnessExisted: false, previousExisted: false, versionsExisted: false, oldStateText: fs.readFileSync(stateFile, 'utf8'),
+    oldConfigText: fs.readFileSync(TH.legacyConfigFile(home), 'utf8'), ownConfigText: null, notes: [], personalPlan: {}, personal: {},
+    links: { place: null, legacy: null, skills: { kind: 'absent', target: null, aside: null } },
+  };
+  writeJson(MH.journalPath(ctx), j);
+  const H = {
+    healthy: true,
+    ensureLink: () => ({ ok: true }), policyOf: () => ({ errors: ['sin política'] }), copyBootstrap: () => {}, runApplier: () => ({ ok: true }),
+    settingsPath: () => path.join(home, '.claude', 'settings.json'), recordPieces: () => {}, noteHooksPath: () => null, profileOf: () => ({ ok: false }),
+    runHealth: () => (H.healthy ? { ok: true } : { ok: false, failures: ['salud en rojo'] }),
+    // el cierre de harness.js, con la biblioteca de copias de verdad
+    finishSnapshot: (c, snap, log, { closedBy = null, rewroteAll = false, supersede = false } = {}) => SN[snap.created ? 'finish' : 'close'](snap.dir, { home, env: {}, closedBy, older: rewroteAll, beforeRollback: supersede ? 'superseded' : null, log }),
+  };
+  return { home, ctx, j, H, copy, notice: () => SN.cutNoticeOf(home), manifest: () => SN.list(home).find((c) => c.name === copy).manifest, state: () => readJson(path.join(TH.stateDir(home), 'harness-state.json')) };
+};
+const named = (m) => (CUT.exec(m.notice()) || [])[1];
+// el proceso muere justo antes del `rename` que elige `hit`, o justo después (`moved`)
+const dead = () => Object.assign(new Error('corte'), { code: L.LOCK_LOST });   // lo único que ninguna etapa atrapa
+const dyingAt = (hit, fn, { moved = false } = {}) => {
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => { const cut = hit(from, to); if (cut && !moved) throw dead(); rename(from, to); if (cut) throw dead(); };
+  try { assert.throws(fn, { code: L.LOCK_LOST }); } finally { fs.renameSync = rename; }
+};
+// el proceso muere `before` (con el trabajo de la etapa hecho y sin anotarla) o `after` de anotarla en el diario
+const cutAt = (m, stage, when) => {
+  dyingAt((from, to) => to === MH.journalPath(m.ctx) && readJson(from).stage === stage, () => MH.__test.advance(m.ctx, m.j, m.H, { log: () => {} }), { moved: when === 'after' });
+  assert.ok(fs.existsSync(MH.journalPath(m.ctx)), `cortada ${when} «${stage}», quedó el diario`);
+  assert.equal(named(m), m.copy, `cortada ${when} «${stage}», el aviso nombra la copia de la mudanza`);
+};
+const eachCut = (prefix, fn) => {
+  for (const stage of AFTER_INSTALL) for (const when of ['before', 'after']) { const m = mudanza(`${prefix}-${stage}-${when}`); cutAt(m, stage, when); fn(m, `${when} «${stage}»`); }
+};
+const repair = (m) => MH.repair(m.ctx, m.H, { log: () => {} });
+
+test('T2360-1 CutMigration_CompletedAtStartup_CopyClosed_NoFalseNotice', () => {
+  const check = (m, label) => {
+    assert.equal(repair(m).repaired, true, label);
+    assert.deepEqual([m.state().migrate_home.status, m.notice()], ['done', null], `cortada ${label} y completada: no hay nada a medias`);
+    assert.deepEqual([m.manifest().open, m.manifest().closed_by], [false, 'migrate'], label);
+    // lo que la persona cambió después del corte no pasa por dejado por la mudanza: una vuelta atrás lo pisaría
+    assert.ok(m.manifest().files.every((f) => f.sha256_after === null), `${label}: la copia no anota un «después»`);
+  };
+  check(mudanza('t2360-installed'), 'after «installed»');
+  eachCut('t2360', check);
+});
+
+test('T2360-2 CutMigration_UndoneAtStartup_NoticeStays', () => {
+  const check = (m, label) => {
+    assert.equal(repair(m).repaired, true, label);
+    assert.equal(fs.existsSync(MH.journalPath(m.ctx)), false, label);
+    assert.equal(named(m), m.copy, `cortada ${label} y deshecha: el aviso sigue`);
+  };
+  check(mudanza('t2360-start', { stage: 'start' }), 'before «installed»');
+  const installed = mudanza('t2360u-installed'); installed.H.healthy = false; check(installed, 'after «installed»');
+  eachCut('t2360u', (m, label) => { m.H.healthy = false; check(m, label); });
+  // muerta a los dos lados de mover las copias de seguridad: vuelven con el estado, y el aviso con ellas
+  for (const moved of [false, true]) {
+    const m = mudanza(`t2360u-backups-${moved}`);
+    dyingAt((from, to) => to === MH.__test.places(m.ctx, m.j.oldTree).newBackups, () => MH.__test.advance(m.ctx, m.j, m.H, { log: () => {} }), { moved });
+    m.H.healthy = false;
+    check(m, `${moved ? 'after' : 'before'} mover las copias`);
+  }
+});
+
+test('T2360-3 CutAfterTheMigrationEnded_OnlyItsOwnCopyIsClosed', () => {
+  // el corte cae entre el final de la mudanza y el cierre de su copia: ya no hay diario y el estado dice que terminó
+  const ended = (name) => { const m = mudanza(name); assert.equal(MH.__test.advance(m.ctx, m.j, m.H, { log: () => {} }).ok, true); assert.equal(named(m), m.copy); return m; };
+  const m = ended('t2360-end');
+  assert.deepEqual(repair(m), { repaired: false, lines: [] });
+  assert.deepEqual([m.notice(), m.manifest().closed_by], [null, 'migrate']);
+  // con el estado ya escrito y el diario todavía en su lugar
+  const w = ended('t2360-state-written');
+  writeJson(MH.journalPath(w.ctx), w.j);
+  assert.equal(repair(w).repaired, true);
+  assert.deepEqual([w.notice(), w.manifest().closed_by], [null, 'migrate']);
+  // lo que se corta después de la mudanza no es suyo: otro cambio, u otra mudanza a la misma versión
+  for (const reason of ['update', 'migrate']) {
+    const n = ended(`t2360-later-${reason}`);
+    const later = path.basename(SN.take({ home: n.home, env: {}, tree: n.state().tree, reason, to: V, force: true, now: new Date(Date.now() + 60000) }).dir);
+    repair(n);
+    assert.equal(n.manifest().open, false, reason);
+    assert.match(n.notice(), new RegExp(`copia ${later}, ${reason}, `), 'el corte de después se sigue diciendo');
   }
 });
 

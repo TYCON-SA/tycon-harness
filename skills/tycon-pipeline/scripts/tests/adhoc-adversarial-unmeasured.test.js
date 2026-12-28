@@ -176,6 +176,11 @@ test('T3 Congelar_CaminoCorto_DaElLaboratorioYLaHuella (T-753) — sin ejecució
   assert.ok(fs.existsSync(o.laboratorio) && /hunter-lab\.js$/.test(o.laboratorio), r.stdout);
   assert.match(o.huella_del_carril, /^[0-9a-f]{16,}$/);
   assert.deepEqual(o.repos.map((x) => x.repo), [dir]);
+  // con base, cada repo lleva cuántos archivos muestra su diff: contra eso se compara lo que vio el cazador, que ya no
+  // copia la base (adversarial-copied-data.test.js)
+  // (sin base, sin el campo: el guion compara la base como antes)
+  if (o.repos[0].base) assert.equal(o.repos[0].archivos_en_el_diff, require('../lib/frozen-tree.js').archivosEnElDiff(dir, o.repos[0].base), r.stdout);
+  else assert.equal(o.repos[0].archivos_en_el_diff, undefined, r.stdout);
   // la carpeta de las constancias del pase va declarada: la que acepta la lista del carril, no la temporal de la sesión (T-1092)
   assert.equal(o.runDir, path.join(dir, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida').replace(/\\/g, '/'));
   assert.equal(o.sellos, undefined, 'el camino corto no congela: no inventa sellos');

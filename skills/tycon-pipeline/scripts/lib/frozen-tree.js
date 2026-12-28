@@ -184,7 +184,8 @@ function baseDelPase(repo) {
 /**
  * Los archivos de código del cambio congelado de `repo`, relativos a él: lo distinto entre la base y el sello (lo
  * commiteado, lo que no y lo nuevo, porque el sello lo tiene todo), sin lo borrado, que no está en la copia. Código es
- * lo que cuenta el portón del pase: lo de lib/code-files.js, con lo que sume la organización, más `.sql`. Sin base no
+ * lo que cuenta el portón del pase: lo de lib/code-files.js, con lo que sume la organización, más `.sql` y los
+ * manifiestos de dependencias (`esManifiestoDelPase`), que piden el pase por sí solos. Sin base no
  * se sabe qué cambió, y cuenta todo el código del sello: un repo con código y sin base frena de más, nunca de menos.
  * `{ files }` o `{ error }` en una línea.
  */
@@ -193,7 +194,24 @@ function archivosDeCodigo(repo, base, sello) {
   if (!r.ok) return { error: `${path.basename(repo)}: no pude leer el cambio (${unaLinea(r.err)})` };
   const { isCode } = require('./code-files.js');
   const extra = require('./stack-config.js').orgExtra();
-  return { files: r.crudo.split('\0').filter((f) => f && (isCode(f, { extra }) || /\.sql$/i.test(f))) };
+  return { files: r.crudo.split('\0').filter((f) => f && (isCode(f, { extra }) || /\.sql$/i.test(f) || esManifiestoDelPase(f))) };
+}
+
+// La misma regla que `esManifiesto` de risk-paths.js, que pide el pase por un manifiesto de dependencias. Va copiada y
+// no pedida porque risk-paths.js carga media herramienta (las firmas, la ventana del dueño) y este archivo lo carga el
+// sitio de la organización; tests/adversarial-copied-data.test.js frena si las dos dejan de decir lo mismo.
+const RE_MANIFIESTO_DEL_PASE = /^(package\.json|.+\.csproj|requirements[^/]*\.txt|pyproject\.toml|go\.mod|Gemfile|pom\.xml|build\.gradle[^/]*)$/i;
+const esManifiestoDelPase = (rel) => RE_MANIFIESTO_DEL_PASE.test(path.posix.basename(String(rel || '').replace(/\\/g, '/')));
+
+/**
+ * Cuántos archivos muestra el diff de `repo` entre `base` y `sello` (sin sello, contra el árbol de trabajo), sin
+ * renombres: lo mismo que el último renglón de `git diff --stat --no-renames` que corre cada cazador del pase. Con ese
+ * número el guion del pase sabe si el cazador miró el cambio de la historia, sin pedirle que copie la base. null si git
+ * no contesta (una base que no está, un repo ilegible): sin el número, el guion compara la base como antes.
+ */
+function archivosEnElDiff(repo, base, sello) {
+  const r = git(['-C', repo, 'diff', '--name-only', '-z', '--no-renames', base, ...(sello ? [sello] : [])]);
+  return r.ok ? r.crudo.split('\0').filter(Boolean).length : null;
 }
 
 // Cuánto de lo quitado viaja en la lista del pase. Va en el pedido del cazador de integración, que el corredor del pase
@@ -353,9 +371,10 @@ function loQuitado(repo, base, sello, presupuesto = { queda: TOPE_QUITADO_TOTAL,
  * quitado es `{ repo, base, files }`, sin campos de más. Un repo cuyo cambio sólo quita código entra con `files` vacío.
  * Un repo sin código queda afuera. Uno sin base y con código no se puede revisar: va a `frenan` con el motivo, y el pase
  * no se lanza; también uno cuyo cambio no se deja leer. Lo quitado comparte un tope entre todos los repos, en su orden.
- * `archivosDe` y `quitadoDe` se pasan en las pruebas.
+ * Cada entrada lleva además `archivos_en_el_diff` (`archivosEnElDiff`), contra el que el guion compara lo que vio cada
+ * cazador; si git no lo da, la entrada va sin el campo. `archivosDe`, `quitadoDe` y `contarDe` se pasan en las pruebas.
  */
-function listaDelPase(repos, { archivosDe = archivosDeCodigo, quitadoDe = loQuitado } = {}) {
+function listaDelPase(repos, { archivosDe = archivosDeCodigo, quitadoDe = loQuitado, contarDe = archivosEnElDiff } = {}) {
   const lista = [];
   const frenan = [];
   const presupuesto = { queda: TOPE_QUITADO_TOTAL, nombres: TOPE_NOMBRES_QUITADO };
@@ -374,7 +393,8 @@ function listaDelPase(repos, { archivosDe = archivosDeCodigo, quitadoDe = loQuit
     const borradosMas = Number(q.borrados_mas) || 0;
     const quitadoMas = q.quitado_mas && q.quitado_mas.archivos ? q.quitado_mas : null;
     if (!a.files.length && !borrados.length && !quitado.length && !borradosMas && !quitadoMas) continue;
-    lista.push({ repo: r.repo, base: r.base, files: a.files, ...(borrados.length ? { borrados } : {}), ...(borradosMas ? { borrados_mas: borradosMas } : {}),
+    const conteo = contarDe(r.repo, r.base, r.sello);
+    lista.push({ repo: r.repo, base: r.base, files: a.files, ...(Number.isInteger(conteo) ? { archivos_en_el_diff: conteo } : {}), ...(borrados.length ? { borrados } : {}), ...(borradosMas ? { borrados_mas: borradosMas } : {}),
       ...(quitado.length ? { quitado } : {}), ...(quitadoMas ? { quitado_mas: quitadoMas } : {}) });
   }
   return { repos: lista, frenan };
@@ -1635,7 +1655,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 module.exports = {
   choqueResuelto,
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, barrerCorridasCerradas, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, vueltasDelMarcador, vueltaSelladaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, esManifiestoDelPase, archivosEnElDiff, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, barrerCorridasCerradas, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, vueltasDelMarcador, vueltaSelladaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta, entradasDelArbol, entradaEnElArbol,
 };
 

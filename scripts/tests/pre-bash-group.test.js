@@ -1143,3 +1143,59 @@ test('PreBash_MemberFileGone_TheOthersDecideAsBefore', (t) => {
   const p = launch(L, [[pasa, 'Bash|PowerShell|Monitor'], [falta, 'Bash|PowerShell|Monitor']], ev('Bash', 'ls'));
   assert.strictEqual(blockText(p), null, `lo que pasaba sigue pasando: ${p.code} ${p.stdout} ${p.stderr}`);
 });
+
+// En Windows, la negativa del freno de seguridad con el cuadro de una firma se cambia por el pedido de ese cuadro: el
+// comando pasa a ser su `show`, con «allow» y el comando cambiado. Sólo con esa única negativa y todos los frenos corridos;
+// con cualquier otra cosa, o si algo se cae, la negativa de siempre. Lo que decide si el comando se puede cambiar (el
+// cuadro, la versión, el comando solo) lo prueba windows-signature-routes.test.js (T22); acá, el juntar de los frenos.
+// 🔴 mutación: cambiar con dos negativas → la otra regla queda tapada por un pedido de cuadro
+// 🔴 mutación: no atrapar la caída de `cambiar` → un error deja pasar el comando de la firma
+test('PreBash_Windows_LaNegativaConCuadro_SeCambiaPorSuPedido_ConCualquierDudaNiega', (t) => {
+  const { responder } = require(LAUNCHER);
+  const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'pre-bash-cuadro-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const input = JSON.stringify({ session_id: 'ses-a', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'node /h/marker.js adhoc set x', description: 'abrir el camino' } });
+  const SG = '/h/scripts/hooks/safety-guard-pre.sh';
+  const negativa = { file: SG, code: 2, stdout: '', stderr: '🛑 TYCON safety-guard BLOCK [ESC-C3] … mostrale AskUserQuestion …' };
+  const pasa = (file, stdout = '') => ({ file, code: 0, stdout, stderr: '' });
+  const vistos = [];
+  const cambiar = (o) => { vistos.push(o); return { comando: 'node "/h/owner-decisions.js" show -- adhoc set x' }; };
+  const o = (extra = {}) => ({ input, env: {}, platform: 'win32', home, cambiar, ...extra });
+  const negoComoHoy = (r) => r.code === 0 && JSON.parse(r.stdout).hookSpecificOutput.permissionDecision === 'deny';
+
+  const r = responder([pasa('/h/a.js'), negativa, pasa('/h/b.js', JSON.stringify({ systemMessage: 'aviso de b' }))], o());
+  const h = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.strictEqual(h.permissionDecision, 'allow');
+  assert.deepStrictEqual(h.updatedInput, { command: 'node "/h/owner-decisions.js" show -- adhoc set x', description: 'abrir el camino' }, 'el resto del pedido queda igual');
+  assert.match(h.permissionDecisionReason, /no ejecuta la firma ni deja un permiso/);
+  assert.strictEqual(JSON.parse(r.stdout).systemMessage, 'aviso de b', 'los avisos de los demás frenos siguen');
+  const conContexto = responder([negativa, pasa('/h/e.js', JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'contexto de e' } }))], o());
+  assert.strictEqual(JSON.parse(conContexto.stdout).hookSpecificOutput.additionalContext, 'contexto de e', 'el contexto de los demás frenos sigue');
+  assert.strictEqual(vistos[0].texto, negativa.stderr, 'decide con el texto de la negativa');
+  assert.strictEqual(vistos[0].plataforma, 'win32');
+  // la negativa en JSON (la forma de Windows) también
+  const enJson = { file: SG, code: 0, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: negativa.stderr } }), stderr: '' };
+  assert.strictEqual(JSON.parse(responder([enJson], o()).stdout).hookSpecificOutput.permissionDecision, 'allow');
+
+  const casos = {
+    'fuera de Windows': responder([negativa], o({ platform: 'darwin' })),
+    'dos negativas': responder([negativa, { file: '/h/otro.js', code: 2, stdout: '', stderr: 'otra regla' }], o()),
+    'la negativa es de otro freno': responder([{ ...negativa, file: '/h/background-question-guard.js' }], o()),
+    'un freno vencido': responder([negativa, { file: '/h/lento.js', code: null, timedOut: true, stdout: '', stderr: '' }], o()),
+    'un freno que pide la ventana': responder([negativa, pasa('/h/c.js', JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'x' } }))], o()),
+    'la consulta dice que no': responder([negativa], o({ cambiar: () => null })),
+    'la consulta se cae': responder([negativa], o({ cambiar: () => { throw new Error('se cayó'); } })),
+    'un evento que no se lee': responder([negativa], o({ input: '{roto' })),
+    'un freno que corta la sesión': responder([negativa, pasa('/h/d.js', JSON.stringify({ continue: false, stopReason: 'paro' }))], o()),
+  };
+  for (const [caso, x] of Object.entries(casos)) {
+    if (caso === 'fuera de Windows') assert.strictEqual(x.code, 2, caso);
+    else assert.ok(negoComoHoy(x), `${caso}: la negativa de siempre (${x.stdout})`);
+  }
+  const estadoDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
+  assert.match(fs.readFileSync(path.join(estadoDir, 'hook-errors.log'), 'utf8'), /pre-bash FRENÓ POR FALLA: el pedido del cuadro en lugar de la negativa se cayó \(se cayó\): queda la negativa/);
+  // lo que no se niega no pasa por la consulta
+  vistos.length = 0;
+  assert.deepStrictEqual(responder([pasa('/h/a.js')], o()), { code: 0, stdout: '', stderr: '' });
+  assert.strictEqual(vistos.length, 0);
+});

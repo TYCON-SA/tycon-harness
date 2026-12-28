@@ -526,6 +526,7 @@
 /skills/tycon-pipeline/scripts/lib/adhoc-list.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adhoc-screen.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adhoc-take.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/adhoc-touched-tests.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adversarial-skip.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adversarial-verdict.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/advisor-ledger.js @TYCON-SA/harness-owners
@@ -635,6 +636,7 @@
 /skills/tycon-pipeline/scripts/lib/isolated-run.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/jsonl-lines.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/junit-report.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/lane-test-gate.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/late-snapshot.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/layer-probe.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/ledger-honesty.js @TYCON-SA/harness-owners
