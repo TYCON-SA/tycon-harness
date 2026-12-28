@@ -1085,6 +1085,164 @@ test('T32 WorkModeChoice_AtEntry_EleccionNuevaQueFalla_ConModoVigente', () => {
   assert.equal(WMC.atEntry(base({ casa: g.casa, repo: g.dir, tree, sesion: 'ses-1' })).registro.nombre, 'Funcionalidad nueva');
 });
 
+// --- el camino corto que abre una firma delegada, con la persona ausente ---------------------------------------------
+
+/** La firma de abrir el camino corto, en el registro de esa casa, como la deja `firmar()` de owner-window.js. */
+function firmarCarril(casa, { via = 'delegacion', destino = 'ses-trabajo', ahora = AHORA - 1000, firma = 'adhoc-lane' } = {}) {
+  const comun = { delegacion: 'delegation', automatica: 'automatic', click: 'click' }[via];
+  const ts = new Date(ahora).toISOString();
+  const r = require(path.join(ROOT, 'scripts', 'lib', 'signature-log.js')).appendSignature({ signature: firma, via: comun, orderedBy: 'coord-1', target: destino, reason: 'x', home: casa, now: ahora, huella: () => ({ huella: 'm' }),
+    gatesLine: { ts, name: `${firma}-signed`, status: 'ok', via, sesion: 'coord-1', destino, resumen: 'x' } });
+  assert.equal(r.ok, true, r.error);
+}
+/** El registro de firmas de esa casa, tal cual está en el disco. */
+const firmasDe = (casa) => { try { return fs.readFileSync(path.join(stateDir(casa), 'signatures.jsonl'), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return ''; throw e; } };
+const irse = (casa) => require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js')).set({ estado: stateDir(casa), quien: 'coord', frase: 'me voy', ahora: hace(10) });
+const POR_DELEGACION = { via: 'delegacion' };
+const POR_TRAMITE = { via: 'delegacion', automatica: true };
+/** Lo que hace `adhoc set --for-session` después de la firma: la coordinadora corre el comando y otra sesión trabaja. */
+const abrirDelegado = (o) => WMC.atEntry(base({ sesion: 'coord-1', sesionDeTrabajo: 'ses-trabajo', firma: POR_DELEGACION, why: 'el freno lee mal una ruta', ...o }));
+/** Una casa con la persona ausente y la firma dada, y un repo. */
+function deNoche({ ausente = true, firma = {} } = {}) {
+  const casa = tmp('wmc-casa-');
+  if (ausente) irse(casa);
+  if (firma) firmarCarril(casa, firma);
+  return { casa, dir: repo(), tree: perfil() };
+}
+
+test('RecordDelegado_DuenoAusente_ModoSinHistoria', () => {
+  const { casa, dir, tree } = deNoche();
+  const r = abrirDelegado({ casa, repo: dir, tree });
+  assert.equal(r.ok, true, r.motivo);
+  const reg = leerUno(dir);
+  assert.deepEqual(Object.keys(reg).sort(), CLAVES.filter((k) => k !== 'cuadro').sort());
+  assert.deepEqual([reg.modo, reg.como, reg.eligio, reg.propuso, reg.sin_persona_por, reg.sesion, reg.nota],
+    ['small-change', 'sin-persona', null, 'coordinadora', 'delegacion', 'ses-trabajo', 'el freno lee mal una ruta']);
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /^Modo de trabajo: Cambio chico · lo abrió la coordinadora por tu delegación · 2026-12-06 13:00 UTC$/);
+  // el segundo arreglo de la rama usa el que ya está
+  firmarCarril(casa, { ahora: AHORA + 59000 });
+  const otra = abrirDelegado({ casa, repo: dir, tree, ahora: AHORA + 60000 });
+  assert.equal(otra.registro.en, reg.en, otra.motivo);
+  assert.equal(archivos(dir).length, 1);
+  // la nota se publica con el pedido: sin rutas de la máquina
+  const n = deNoche();
+  assert.equal(abrirDelegado({ ...n, repo: n.dir, why: 'mirá /Users/dev/privado/plan.md' }).ok, true);
+  assert.ok(!leerUno(n.dir).nota.includes('privado'), leerUno(n.dir).nota);
+  // la propuesta que dejó al abrir la sesión no lo sube al predeterminado, y se gasta
+  const p = deNoche();
+  const op = WMC.openProposal({ live: true, ahora: hace(3), casa: p.casa, tree: p.tree, cwd: p.dir, coordinadora: 'coord-1', mode: 'improvement', why: 'x' });
+  assert.equal(abrirDelegado({ ...p, repo: p.dir }).registro.modo, 'small-change');
+  assert.equal(fs.existsSync(op.pendiente), false);
+  // lo que la persona aprobó antes de irse gana
+  const q = deNoche();
+  const c = WMC.askFor(base({ casa: q.casa, tree: q.tree, sesion: 'coord-1', cambio: 'wt/a', presente: true }));
+  clickear(q.casa, 'coord-1', c.pregunta, 'Urgencia');
+  assert.equal(abrirDelegado({ ...q, repo: q.dir }).registro.como, 'click');
+});
+
+test('RecordDelegado_FirmaDeTramite_DiceLaSesion', () => {
+  const { casa, dir, tree } = deNoche({ firma: { via: 'automatica', destino: 'ses-1' } });
+  const r = abrirDelegado({ casa, repo: dir, tree, sesion: 'ses-1', sesionDeTrabajo: undefined, firma: POR_TRAMITE });
+  assert.equal(r.ok, true, r.motivo);
+  assert.deepEqual([r.registro.modo, r.registro.propuso, r.registro.sesion], ['small-change', null, 'ses-1']);
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /Cambio chico · lo abrió la sesión con la delegación del perfil · /);
+});
+
+test('RecordDelegado_DuenoPresente_PideElCuadro', () => {
+  const { casa, dir, tree } = deNoche({ ausente: false });
+  const r = abrirDelegado({ casa, repo: dir, tree });
+  assert.equal(r.ok, false);
+  assert.ok(Array.isArray(r.cuadro.questions));
+  assert.equal(archivos(dir).length, 0);
+  // y ausente, pero con la firma de una persona: el predeterminado, como sin la firma
+  irse(casa);
+  assert.equal(abrirDelegado({ casa, repo: dir, tree, firma: { via: 'click' } }).registro.modo, 'new-feature');
+});
+
+test('RecordDelegado_SinModoSinHistoria_NoAbre', () => {
+  const archivado = (id) => ({ ...fabrica(id), archived: true });
+  for (const [caso, tree] of [
+    ['sólo queda Urgencia', perfil({ 'small-change': archivado('small-change') })],
+    ['ninguno', perfil({ 'small-change': archivado('small-change'), urgent: archivado('urgent') })],
+  ]) {
+    const { casa, dir } = deNoche();
+    const r = abrirDelegado({ casa, repo: dir, tree });
+    assert.deepEqual([r.ok, r.negado], [false, true], caso);
+    assert.match(r.motivo, /no hay un modo activo sin historia y sin prioridad/, caso);
+    assert.equal(archivos(dir).length, 0, caso);
+  }
+  // los que ofrece la entrada: uno que no está en su lista no se usa
+  const n = deNoche();
+  assert.equal(abrirDelegado({ ...n, repo: n.dir, modos: ['urgent'] }).negado, true);
+});
+
+test('RecordDelegado_NoBajaUnaRamaConHistoria', () => {
+  const negado = (o, caso) => {
+    const antes = archivos(o.repo).length;
+    const r = abrirDelegado(o);
+    assert.deepEqual([r.ok, r.negado], [false, true], caso);
+    assert.match(r.motivo, /la rama ya tiene «(Mejora|Funcionalidad nueva)», que lleva historia/, caso);
+    assert.equal(archivos(o.repo).length, antes, caso);
+  };
+  for (const tanda of [null, 'b1']) {
+    const { casa, dir, tree } = deNoche();
+    assert.equal(elegir({ casa, dir, tree, tanda, ahora: hace(20) }).ok, true);
+    negado({ casa, repo: dir, tree }, `elegida en la tanda ${tanda}`);
+    // en otra máquina el registro se rechaza, y cuenta igual
+    const otra = tmp('wmc-casa-');
+    irse(otra); firmarCarril(otra);
+    negado({ casa: otra, repo: dir, tree }, `en otra máquina, tanda ${tanda}`);
+  }
+  // una historia que arranca después en la rama de un arreglo delegado sube el modo, y otro arreglo ya no lo baja
+  const { casa, dir, tree } = deNoche();
+  assert.equal(abrirDelegado({ casa, repo: dir, tree }).ok, true);
+  const h = WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', historia: '9.9', ahora: AHORA + 60000 }));
+  assert.equal(h.registro.modo, 'new-feature', h.motivo);
+  firmarCarril(casa, { ahora: AHORA + 119000 });
+  negado({ casa, repo: dir, tree, ahora: AHORA + 120000 }, 'después de la historia');
+});
+
+test('Rechazo_DelegacionSinSuFirma', () => {
+  // sin la firma en esta máquina no se escribe, aunque quien llama diga que fue delegada
+  for (const [caso, firma] of [
+    ['sin firma', null],
+    ['de otra sesión', { destino: 'ses-otra' }],
+    ['vieja', { ahora: AHORA - 121000 }],
+    ['de después', { ahora: AHORA + 1000 }],
+    ['de trámite, y dice que fue la coordinadora', { via: 'automatica' }],
+  ]) {
+    const { casa, dir, tree } = deNoche({ firma });
+    const antes = firmasDe(casa);
+    const r = abrirDelegado({ casa, repo: dir, tree });
+    assert.deepEqual([r.ok, r.negado], [false, true], caso);
+    assert.equal(firmasDe(casa), antes, `${caso}: la firma se busca, no se da`);
+    assert.match(r.motivo, /la firma delegada no está en esta máquina/, caso);
+    assert.equal(archivos(dir).length, 0, caso);
+  }
+  // la de pasar el tope abre igual
+  const { casa, dir, tree } = deNoche({ firma: { firma: 'adhoc-lane:sobre-cupo' } });
+  const antes = firmasDe(casa);
+  assert.equal(abrirDelegado({ casa, repo: dir, tree }).ok, true);
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  assert.equal(firmasDe(casa), antes, 'abrir con la firma no agrega ni cambia ninguna');
+  // leído donde no está la firma se rechaza; la forma vale
+  assert.match(WMC.read({ repo: dir, casa: tmp('wmc-otra-casa-') }).rechazados[0].motivo, /la firma delegada no está en esta máquina/);
+  assert.equal(WMC.formaDelRegistro(leerUno(dir)), null);
+  // la que dio una persona con un click no es una delegación; y dada con la marca puesta, la persona volvió: va el cuadro
+  const conClick = tmp('wmc-otra-casa-');
+  firmarCarril(conClick, { via: 'click' });
+  assert.match(WMC.read({ repo: dir, casa: conClick }).rechazados[0].motivo, /la firma delegada no está en esta máquina/);
+  const v = deNoche({ firma: { via: 'click' } });
+  assert.ok(abrirDelegado({ ...v, repo: v.dir }).cuadro);
+  assert.equal(archivos(v.dir).length, 0);
+  // con un modo con historia o con prioridad no vale, tenga la firma o no
+  for (const id of ['improvement', 'urgent', 'new-feature']) {
+    const copia = fabrica(id);
+    const malo = { ...leerUno(dir), modo: copia.id, nombre: copia.name, copia, huella_modo: sha(SRA.canonico(copia)) };
+    assert.match(WMC.formaDelRegistro(malo), /una delegación con un modo que lleva historia o prioridad/, id);
+  }
+});
+
 test('T28 WorkModeChoice_PrimerCodigo_LoQueEscribeElArranque', () => {
   const { GITIGNORE_ADVISORS } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'pipeline-reports.js'));
   const delArnes = [...GITIGNORE_ADVISORS, '.dashboard/'];
