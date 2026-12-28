@@ -218,8 +218,11 @@ function sumar(marker, res, { log = gatesLog, step = null } = {}) {
   const hechos = new Set((marker.stepsCompleted || []).map(String));
   const out = { ...marker, workMode: { ...wm, sumados: [...previos, ...nuevos], pasos: ordered([...(wm.pasos || []), ...nuevos.map((s) => s.paso)]) } };
   out.stepsPending = ordered([...(marker.stepsPending || []).map(String), ...nuevos.map((s) => s.paso).filter((p) => !isFlag(p) && !hechos.has(p))]);
+  // con la rama de la corrida: el renglón del pedido de ese repo lee los de su rama (work-mode-choice.js prLine)
+  let rama = null;
+  try { rama = require('./run-mode.js').branchOf(marker.repoPath); } catch (_) { rama = null; }
   for (const s of nuevos) {
-    log({ name: 'rule-added', status: 'ok', repo: marker.repoPath || null, tanda: wm.tanda == null ? null : wm.tanda, step, paso: s.paso,
+    log({ name: 'rule-added', status: 'ok', repo: marker.repoPath || null, rama, tanda: wm.tanda == null ? null : wm.tanda, step, paso: s.paso,
       regla: s.regla, archivo: s.archivo, renglon: s.texto });
   }
   return out;

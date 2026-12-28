@@ -707,8 +707,18 @@ function cierreAprobarElPlan(c) {
     let quienAprobo = {};
     if (marker.workMode) {
       let fuente;
-      try { fuente = require('./plan-review.js').aprobadorDe(marker).fuente; } catch (_e) { fuente = 'no-medido'; }
-      quienAprobo = { aprobador: porRevision ? 'revision' : 'persona', fuente };
+      let por = null;
+      try {
+        const ap = require('./plan-review.js').aprobadorDe(marker);
+        fuente = ap.fuente;
+        // con una regla, su nombre y el archivo, que es lo que lee la persona en el pedido
+        if (/^regla:/.test(String(fuente))) por = ap.motivo || null;
+      } catch (_e) { fuente = 'no-medido'; }
+      // con el repo y la rama de la corrida, que es lo que lee el renglón del pedido de ese repo
+      let rama = null;
+      try { rama = require('./run-mode.js').branchOf(marker.repoPath); } catch (_e) { rama = null; }
+      quienAprobo = { aprobador: porRevision ? 'revision' : 'persona', fuente, ...(por ? { por } : {}), repo: marker.repoPath || null, rama,
+        tanda: marker.workMode.tanda == null ? null : String(marker.workMode.tanda) };
     }
     appendLog('gates.log', { name: 'plan-approval', status: 'ok', story: marker.storyId, mode: marker.planApproval.mode, text: marker.planApproval.text, ...quienAprobo, ...firmaPlan.constancia });
     // `--approved` sin `--approved-by` ni `--delegated-by` queda automática «sin nombrar»; por la revisión, automática a
