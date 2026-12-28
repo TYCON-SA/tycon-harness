@@ -537,6 +537,12 @@ test('T17 WorkModes_ValorQueCuida_Declarado @story-9.10 @ac-17', () => {
   assert.deepEqual(sinValor(WM.MODE_STEPS), [], 'cada paso dice su valor que cuida (`cuida` en steps.json)');
   assert.deepEqual(sinValor(WM.MODE_CHECKS), [], 'cada casilla dice su valor que cuida');
   assert.deepEqual(sinValor([...WM.MODE_CHECKS, { id: 'casilla_de_prueba' }]), ['casilla_de_prueba'], 'una sin declarar se nombra');
+  // un paso sin el suyo en steps.json llega a esa cuenta: se le saca a uno, en memoria y en otro proceso
+  const sinUno = spawnSync(process.execPath, ['-e', `const [datos, modos] = process.argv.slice(1);
+    delete require(datos).steps.find((s) => s.id === 'live-check').mode.cuida;
+    console.log(JSON.stringify(require(modos).MODE_STEPS.filter((s) => typeof s.cuida !== 'boolean').map((s) => s.id)));`,
+  path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.json'), path.join(ROOT, 'scripts', 'lib', 'work-modes.js')], { encoding: 'utf8', windowsHide: true });
+  assert.equal(sinUno.stdout.trim(), '["live-check"]', sinUno.stderr);
   // cada clave: un modo propio que no escribe nada queda entero y vale
   const vacio = WM.completeMode({}, { key: 'propio' });
   assert.deepEqual(vacio.problems, []);

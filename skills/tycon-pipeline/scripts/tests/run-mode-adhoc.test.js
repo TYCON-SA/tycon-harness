@@ -410,6 +410,10 @@ test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   const sinLeer = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'Cambio chico' } }), ciRojo: null, yaElegido: null, leer: () => null });
   assert.equal(sinLeer.modoDelCarril, null);
   assert.match(sinLeer.texto, /no lo leo en la rama: el camino corto abre sin modo/);
+  // la elección que se descartó sin la persona se dice, también si el modo no abre el camino corto
+  const conAviso = (historia) => MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'x' }, aviso: 'la elección «Urgencia» venció' }), ciRojo: null, yaElegido: null, leer: () => ({ workMode: CAMBIO_CHICO, historia }) }).texto;
+  assert.match(conAviso('none'), /registrado «x» — la elección «Urgencia» venció — el camino corto lo lleva/);
+  assert.match(conAviso('short'), /la elección «Urgencia» venció/);
   // sin saber qué modos no piden historia no se ofrece el cuadro (ofrecería todos), y lo dice
   const antes = visto.length;
   const sinModos = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true }, () => { throw new Error('perfil roto'); }), ciRojo: null, yaElegido: null, leer: () => sinHistoria });
