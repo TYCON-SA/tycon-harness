@@ -24,7 +24,7 @@
  *   has(marker, paso)                 ¿la corrida hace ese paso? (sin modo: sí)
  *   checkOn(marker, casilla)          ¿corre la casilla? true/false con modo, null sin modo (el freno hace lo de hoy)
  *   checkOnStamp({ storyPath, marker, casilla })  lo mismo al pasar a `done`: la corrida viva o la constancia de cada tanda
- *   checksOf(copia)                   las nueve casillas con su estado (si, no, no-aplica), para mostrarlas
+ *   checksOf(copia)                   las casillas que ya deciden algo, con su estado (si, no, no-aplica), para mostrarlas
  *   flagCheck(marker, casilla, bandera)  { accion: 'refuse' | 'redundant' | null, texto }: una bandera de salteo frente a la casilla
  *   qaGuideModeFor(marker, modoDelRepo)  el modo de la guía para el tester (auto, off, always) con la casilla
  *   modeOf({ repo, tanda, casa })     el registro vigente aceptado, o null
@@ -141,12 +141,15 @@ const { capOf, has, checkDef, exigirCasilla } = RF;
 
 // --- las casillas de adentro de cada paso ------------------------------------------------------------------------------
 
-/** `{ <casilla>: booleano }` con las nueve: el valor de la copia, y `false` si el modo no tiene el paso de la casilla. */
+/**
+ * `{ <casilla>: booleano }` con todas: el valor de la copia, y `false` si el modo no tiene el paso de la casilla. «Revisar
+ * el plan» no está entre los pasos de la corrida (corre adentro de «Aprobar el plan»): lo dice la copia.
+ */
 function checksOfCopia(copia) {
   const pasos = new Set(stepsFor(copia));
   const st = (copia && copia.steps) || {};
   return Object.fromEntries(WM().MODE_CHECKS.map((c) => [c.id,
-    pasos.has(c.step) && Boolean(st[c.step] && st[c.step].checks && st[c.step].checks[c.id] === true)]));
+    Boolean(st[c.step] && (pasos.has(c.step) || st[c.step].on === true) && st[c.step].checks && st[c.step].checks[c.id] === true)]));
 }
 
 /**
@@ -182,11 +185,11 @@ function checkOnStamp({ storyPath, marker = null, casilla, log = gatesLog } = {}
   return prendida;
 }
 
-/** Las nueve casillas de una copia, en el orden de `MODE_CHECKS`, con su estado (`si`, `no`, `no-aplica`). */
+/** Las casillas de una copia que ya deciden algo, en el orden de `MODE_CHECKS`, con su estado (`si`, `no`, `no-aplica`). */
 function checksOf(copia) {
   const valores = checksOfCopia(copia);
   const sinHistoria = noHistoria(copia);
-  return WM().MODE_CHECKS.map((c) => ({ id: c.id, nombre: c.name, paso: c.step,
+  return WM().MODE_CHECKS.filter((c) => !c.onlyData).map((c) => ({ id: c.id, nombre: c.name, paso: c.step,
     estado: sinHistoria && c.needsStory ? 'no-aplica' : (valores[c.id] ? 'si' : 'no') }));
 }
 
@@ -218,7 +221,7 @@ function qaGuideModeFor(marker, modoDelRepo) {
 /** Un renglón `mode-check` por cada casilla apagada del modo nuevo (al entrar o cambiar de huella; nunca en cada pasada). */
 function anotarCasillasApagadas(wm, donde, log) {
   for (const c of WM().MODE_CHECKS) {
-    if (wm.checks[c.id] === true) continue;
+    if (c.onlyData || wm.checks[c.id] === true) continue;
     log({ name: 'mode-check', status: 'ok', casilla: c.id, estado: 'apagada', paso: c.step, modo: wm.id, ...donde });
   }
 }
@@ -445,7 +448,7 @@ function stampedSteps({ storyPath, tanda = null } = {}) {
   const completa = WMC().withFullCopy(reg).copia;
   if (![completa, reg.copia].some((x) => sameJson(stepsFor(x), pasos))) return no('los pasos de la constancia no son los del modo');
   const checks = checksOfCopia(completa);
-  for (const k of WM().MODE_CHECKS) if (!pasos.includes(k.step)) checks[k.id] = false;
+  for (const k of WM().MODE_CHECKS) if (IDS.includes(k.step) && !pasos.includes(k.step)) checks[k.id] = false;
   return { ok: true, pasos, modo: c.modo, nombre: c.nombre, checks };
 }
 

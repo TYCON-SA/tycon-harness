@@ -64,14 +64,14 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   assert.deepEqual(onSteps(nf), WM.STEP_IDS, 'funcionalidad nueva: todos los pasos');
   assert.deepEqual(rounds(nf), [3]);
   assert.deepEqual(tuning(nf), flat({ 'plan-review': 'strong/high', 'adversarial-pass': 'max/high' }));
-  assert.deepEqual(onChecks(nf), ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary']);
+  assert.deepEqual(onChecks(nf), ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary']);
 
   const im = factory('improvement');
   assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', true, false, false]);
   assert.deepEqual(onSteps(im), ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit']);
   assert.deepEqual(rounds(im), [3]);
   assert.deepEqual(tuning(im), flat());
-  assert.deepEqual(onChecks(im), ['tests_first', 'mutation', 'ci_fix', 'final_summary']);
+  assert.deepEqual(onChecks(im), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary']);
 
   const sc = factory('small-change');
   assert.deepEqual([sc.story, sc.delegate, sc.priority, sc.default], ['none', false, false, false]);
@@ -354,7 +354,9 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   // carga a las bibliotecas del click (base-controls T115c)
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'), 'utf8'), /run-mode\.js['"]/, 'owner-window.js no carga run-mode.js');
   // MODE_CHECKS no cambia de ids ni de pasos
-  assert.deepEqual(WM.MODE_CHECKS.map((c) => [c.id, c.step]), [['story_review', 'validate-story'], ['tests_first', 'implement'], ['mutation', 'run-tests'],
+  assert.deepEqual(WM.MODE_CHECKS.map((c) => [c.id, c.step]), [['story_review', 'validate-story'],
+    ['ac_sin_cubrir', 'plan-review'], ['suposicion_falsa', 'plan-review'], ['riesgo_sin_defensa', 'plan-review'], ['prueba_que_falta', 'plan-review'],
+    ['demasiado_complicado', 'plan-review'], ['by_person', 'approve-plan'], ['tests_first', 'implement'], ['mutation', 'run-tests'],
     ['coverage_min', 'run-tests'], ['criteria_matrix', 'live-check'], ['tester_guide', 'live-check'], ['manual_check', 'live-check'],
     ['ci_fix', 'prepare-commit'], ['final_summary', 'prepare-commit']]);
 });
@@ -777,4 +779,125 @@ test('WorkModes_Precio_LaFrase @story-9.18 @ac-20 — la lista de lo que no trae
   // la prioridad se dice en el modo que la tiene, también en uno propio de la organización
   const says = (id, priority) => WM.priceLine({ ...factory(id), priority }).startsWith('pasa primero en la fila · ');
   assert.deepEqual([says('urgent', true), says('urgent', false), says('improvement', true)], [true, false, true]);
+});
+
+// --- quién aprueba el plan y qué miradas lo revisan ---------------------------------------------------------------------
+
+const PIPELINE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts');
+const { PLAN_LENSES } = require(path.join(PIPELINE, 'lib', 'review-policy.js'));
+const PLAN_REVIEW = require(path.join(PIPELINE, 'lib', 'plan-review.js'));
+const checksIn = (step) => WM.MODE_CHECKS.filter((c) => c.step === step);
+const lensesOn = (m) => checksIn('plan-review').filter((c) => m.steps['plan-review'].checks[c.id]).map((c) => c.lens);
+const byPerson = (m) => m.steps['approve-plan'].checks.by_person;
+/** Un modo guardado antes de que existieran estas casillas. */
+const before = (m) => { m.steps['plan-review'].checks = {}; m.steps['approve-plan'].checks = {}; return m; };
+/** Lo que hace hoy una corrida con ese modo, según las funciones que lo deciden: quién aprueba el plan y con qué miradas. */
+const today = (m) => {
+  const cfg = PLAN_REVIEW.configUsada({}).plan_review;
+  const reviews = m.steps['plan-review'].on;
+  const marker = { workMode: { id: m.id, nombre: m.name, topes: { 'plan-review': reviews ? m.steps['plan-review'].max_rounds : null } } };
+  return { person: m.steps['approve-plan'].on && (Boolean(PLAN_REVIEW.sinRevisionDelModo(marker)) || cfg.routine_approval !== 'review'),
+    lenses: reviews ? PLAN_LENSES.filter((l) => cfg.lenses.includes(l)) : [] };
+};
+const says = (m) => ({ person: byPerson(m), lenses: lensesOn(m) });
+
+test('T1 WorkModes_ByPerson_CasillaDelPaso @story-9.10 @ac-1', () => {
+  assert.deepEqual(checksIn('approve-plan').map((c) => [c.id, c.name, c.cuida]), [['by_person', 'lo aprueba una persona', true]]);
+  assert.deepEqual(WM.MODE_KEYS, ['version', 'id', 'name', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
+  assert.deepEqual(WM.STEP_KEYS, ['on', 'checks', 'max_rounds', 'level', 'effort', 'actions']);
+});
+
+test('T2 WorkModes_Fabrica_ByPerson @story-9.10 @ac-2', () => {
+  assert.deepEqual(WM.FACTORY_MODES.map((m) => [m.id, byPerson(m)]), [['new-feature', false], ['improvement', true], ['small-change', false], ['urgent', false]]);
+});
+
+// 🔴 Falla con: un modo de fábrica que dice otra cosa que la que hace hoy una corrida con ese modo.
+test('WorkModes_Fabrica_ComoDecideHoy @story-9.10 @ac-2 @ac-23', () => {
+  for (const m of WM.FACTORY_MODES) assert.deepEqual(says(m), today(m), m.id);
+});
+
+test('T3 WorkModes_RevisionSinRevisarElPlan_Problema @story-9.10 @ac-3', () => {
+  const m = factory('new-feature');
+  m.steps['plan-review'].on = false;
+  for (const c of checksIn('plan-review')) m.steps['plan-review'].checks[c.id] = false;
+  const ps = WM.validateMode(m, { key: 'new-feature' });
+  assert.equal(ps.length, 1, ps.join(' | '));
+  assert.match(ps[0], /«new-feature».*steps\.approve-plan\.checks\.by_person.*no puede aprobar un plan que el modo no revisa.*«Revisar el plan».*«lo aprueba una persona»/);
+  m.steps['approve-plan'].checks.by_person = true;
+  assert.deepEqual(WM.validateMode(m, { key: 'new-feature' }), []);
+  const sinPaso = factory('small-change');
+  sinPaso.steps['approve-plan'].checks.by_person = true;
+  assert.match(WM.validateMode(sinPaso, { key: 'small-change' }).join(), /«by_person» está prendida y su paso «approve-plan» está apagado/);
+});
+
+test('T4 WorkModes_SinByPerson_VaUnaPersona @story-9.10 @ac-4', () => {
+  const chico = { ...before(factory('small-change')), id: 'chico', name: 'Chico', default: false };
+  const dir = withModes({ propio: before(propio()), chico });
+  const r = WM.readModes({ tree: dir });
+  assert.deepEqual(r.problems, []);
+  assert.equal(byPerson(deLaOrg(r, 'propio')), true, 'en un modo inventado, el valor que cuida');
+  assert.equal(byPerson(deLaOrg(r, 'chico')), false, 'su paso está apagado');
+  const cli = spawnSync(process.execPath, [CLI, 'check', '--tree', dir], { encoding: 'utf8', windowsHide: true });
+  assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+  assert.match(cli.stdout, /«propio» no tiene «steps\.approve-plan\.checks\.by_person»: vale prendido/);
+});
+
+// 🔴 Falla con: un modo guardado antes de estas casillas que deja de valer, o que cambia quién aprueba o qué miradas corren,
+//    porque la organización prendió o apagó «Revisar el plan» y el de fábrica del mismo nombre lo tiene al revés.
+test('WorkModes_GuardadoSinLasCasillas_SigueIgual @story-9.10 @ac-4 @ac-23', () => {
+  const r = WM.readModes({ tree: withModes(guardados(before)) });
+  assert.deepEqual(r.problems, []);
+  for (const m of WM.FACTORY_MODES) assert.deepEqual(deLaOrg(r, m.id), { ...factory(m.id), source: 'organization' }, m.id);
+  for (const { id } of WM.FACTORY_MODES) {
+    for (const reviews of [true, false]) {
+      const m = before(factory(id));
+      for (const s of ['plan', 'approve-plan']) m.steps[s].on = true;
+      m.steps['plan-review'].on = reviews;
+      const c = WM.completeMode(m, { key: id });
+      assert.deepEqual([c.problems, says(c.mode)], [[], today(m)], `${id}, «Revisar el plan» ${reviews ? 'prendido' : 'apagado'}`);
+    }
+  }
+  // «Mejora» con sólo ese paso prendido, como lo escribe convert-to-modes.js: las dos miradas de hoy
+  const c = WM.completeMode({ steps: { 'plan-review': { on: true } } }, { key: 'improvement' });
+  assert.deepEqual([c.problems, lensesOn(c.mode)], [[], PLAN_REVIEW.configUsada({}).plan_review.lenses]);
+});
+
+test('T22 WorkModes_Miradas_SonLasDelPase @story-9.10 @ac-22', () => {
+  const guion = fs.readFileSync(path.join(PIPELINE, 'adversarial-verify.workflow.js'), 'utf8');
+  const lista = /const LENTES_PLAN = \[\n([\s\S]*?)\n {2}\]/.exec(guion)[1];
+  assert.deepEqual([...lista.matchAll(/^ {4}\{ key: '([a-z-]+)'/gm)].map((x) => x[1]), PLAN_LENSES, 'las del guion del pase');
+  assert.deepEqual(checksIn('plan-review').map((c) => c.lens), PLAN_LENSES);
+  for (const c of checksIn('plan-review')) {
+    assert.equal(c.id, c.lens.replace(/-/g, '_'));
+    assert.match(c.name, /^mirada: /);
+    assert.equal(c.cuida, true, c.id);
+  }
+});
+
+test('T23 WorkModes_Fabrica_Miradas @story-9.10 @ac-23', () => {
+  assert.deepEqual(WM.FACTORY_MODES.map(lensesOn), [['suposicion-falsa', 'demasiado-complicado'], [], [], []]);
+});
+
+test('T24 WorkModes_RevisarElPlanSinMiradas_Problema @story-9.10 @ac-24', () => {
+  const m = factory('new-feature');
+  for (const c of checksIn('plan-review')) m.steps['plan-review'].checks[c.id] = false;
+  const ps = WM.validateMode(m, { key: 'new-feature' });
+  assert.equal(ps.length, 1, ps.join(' | '));
+  assert.match(ps[0], /«new-feature».*steps\.plan-review\.checks: «Revisar el plan» sin ninguna mirada no revisa nada: prendé al menos una/);
+  const mejora = factory('improvement');
+  mejora.steps['plan-review'].checks.suposicion_falsa = true;
+  assert.match(WM.validateMode(mejora, { key: 'improvement' }).join(), /«suposicion_falsa» está prendida y su paso «plan-review» está apagado/);
+});
+
+// 🔴 Falla con: un modo que pretende que algo delicado no pida a una persona y entra sin que nadie se entere. Ninguna
+//    casilla apaga esa regla: lo mal escrito deja el modo afuera, y una clave inventada se ignora y se dice.
+test('WorkModes_SacarALaPersonaDeLoDelicado_NoEntraCallado @story-9.10 @ac-13', () => {
+  const nunca = factory('new-feature');
+  nunca.steps['approve-plan'].checks.by_person = 'never';
+  assert.match(WM.readModes({ tree: withModes({ 'new-feature': nunca }) }).problems.join(),
+    /«new-feature» no se usa \(queda el de fábrica\).*by_person: tiene que ser true o false \(es "never"\)/);
+  const inventada = factory('new-feature');
+  inventada.steps['approve-plan'].checks.production_without_person = true;
+  assert.deepEqual(WM.readModes({ tree: withModes({ 'new-feature': inventada }) }).ignored,
+    [{ modo: 'new-feature', ruta: 'steps.approve-plan.checks.production_without_person' }]);
 });

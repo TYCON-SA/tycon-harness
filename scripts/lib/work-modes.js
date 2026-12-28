@@ -85,7 +85,7 @@ const ACTIONS_MAX = 5;
 const ACTION_ROW_KEYS = Object.freeze(['action', 'stop_on_fail']);
 const ACTION_REF_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-// Los controles de adentro de un paso (las nueve casillas) viven con lo que lee una corrida, en run-facts.js: el freno
+// Los controles de adentro de un paso (las casillas) viven con lo que lee una corrida, en run-facts.js: el freno
 // que pregunta si una casilla corre los necesita sin subir hasta acá. Es el mismo objeto.
 const { MODE_CHECKS } = require(path.join(PIPELINE_LIB, 'run-facts.js'));
 const checksOfStep = (stepId) => MODE_CHECKS.filter((c) => c.step === stepId).map((c) => c.id);
@@ -122,13 +122,13 @@ const FACTORY_MODES = deepFreeze([
   factoryMode({
     id: 'new-feature', name: 'Funcionalidad nueva', isDefault: true, story: 'full', delegate: true,
     on: ALL_OPTIONAL_STEPS,
-    checks: conCiFix('new-feature', ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'final_summary']),
+    checks: conCiFix('new-feature', ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'final_summary']),
     tuned: { 'plan-review': { level: 'strong', effort: 'high' }, 'adversarial-pass': { level: 'max', effort: 'high' } },
   }),
   factoryMode({
     id: 'improvement', name: 'Mejora', story: 'short', delegate: true,
     on: ['validate-story', 'plan', 'approve-plan', 'reviewers'],
-    checks: conCiFix('improvement', ['tests_first', 'mutation', 'final_summary']),
+    checks: conCiFix('improvement', ['by_person', 'tests_first', 'mutation', 'final_summary']),
   }),
   factoryMode({ id: 'small-change', name: 'Cambio chico', story: 'none', delegate: false, on: [], checks: conCiFix('small-change', ['final_summary']) }),
   factoryMode({ id: 'urgent', name: 'Urgencia', story: 'none', delegate: false, priority: true, on: [], checks: conCiFix('urgent', []), rounds: 1 }),
@@ -144,6 +144,17 @@ const CARE = deepFreeze({
   mode: { version: VERSION, default: false, archived: false, delegate: false, priority: false, story: 'full' },
   step: { max_rounds: 3, level: 'balanced', effort: 'medium', actions: { before: [], after: [] } },
 });
+
+/**
+ * Lo que vale una casilla que no escribe un modo con el id de uno de fábrica: lo de ese modo. Quién aprueba el plan y qué
+ * miradas lo revisan dependen de «Revisar el plan», que la organización pudo cambiar: sin revisión aprueba una persona, y
+ * con una que fábrica no trae corren las miradas del modo predeterminado.
+ */
+function factoryCheck(factory, c, reviewsPlan) {
+  if (c.id === 'by_person') return !reviewsPlan;
+  const from = c.lens && !factory.steps[c.step].on ? FACTORY_MODES[0] : factory;
+  return from.steps[c.step].checks[c.id];
+}
 
 /**
  * Una copia de `mode` con lo que le falta, lo que se completó, lo que esta versión no conoce y los problemas que quedan.
@@ -188,7 +199,7 @@ function completeMode(mode, { key } = {}) {
         ignore(step.checks, MODE_CHECKS.map((c) => c.id), `${at}.checks.`);
         for (const c of MODE_CHECKS.filter((x) => x.step === s.id)) {
           const canCheck = step.on === true && !noStory(c) && (!c.needsCheck || step.checks[c.needsCheck] === true);
-          fill(step.checks, c.id, `${at}.checks.${c.id}`, canCheck && (from ? from.checks[c.id] : c.cuida), list);
+          fill(step.checks, c.id, `${at}.checks.${c.id}`, canCheck && (factory ? factoryCheck(factory, c, isObject(out.steps['plan-review']) && out.steps['plan-review'].on === true) : c.cuida), list);
         }
       }
       if (whole) completed.push({ ruta: at, valor: step });
@@ -294,7 +305,10 @@ function actionProblems(stepId, actions, add) {
   if (alguna && CONTROL_STEPS.includes(stepId)) add(at, `${stepId}: es un paso de control: no lleva acciones extra`);
 }
 
-/** Los pasos y las casillas prendidos que necesitan algo apagado, y los pasos del núcleo apagados. */
+/**
+ * Los pasos y las casillas prendidos que necesitan algo apagado, los pasos del núcleo apagados, y un plan que nadie
+ * miraría: revisado sin ninguna mirada, o sin revisar y sin una persona que lo apruebe.
+ */
 function dependencyProblems(mode, label) {
   const out = [];
   const on = (id) => mode.steps[id].on === true;
@@ -315,6 +329,13 @@ function dependencyProblems(mode, label) {
         out.push(`${label}: steps.${c.step}.checks.${c.id}: la casilla «${c.id}» está prendida y necesita «${otra.id}» (${otra.name}), que está apagada`);
       }
     }
+  }
+  const lenses = MODE_CHECKS.filter((c) => c.lens);
+  if (on('plan-review') && !lenses.some((c) => mode.steps[c.step].checks[c.id] === true)) {
+    out.push(`${label}: steps.plan-review.checks: «Revisar el plan» sin ninguna mirada no revisa nada: prendé al menos una (${lenses.map((c) => c.id).join(', ')})`);
+  }
+  if (on('approve-plan') && !on('plan-review') && mode.steps['approve-plan'].checks.by_person !== true) {
+    out.push(`${label}: steps.approve-plan.checks.by_person: la revisión automática no puede aprobar un plan que el modo no revisa: prendé «Revisar el plan» (steps.plan-review.on) o «lo aprueba una persona» (by_person)`);
   }
   return out;
 }

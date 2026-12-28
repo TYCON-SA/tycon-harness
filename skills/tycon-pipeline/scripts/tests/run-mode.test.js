@@ -50,7 +50,7 @@ const con = (base, id, name, cambios) => {
 };
 // los modos de la organización de la historia (Given/Fixture)
 const MODOS_ORG = {
-  'sin-plan-aprobado': con('improvement', 'sin-plan-aprobado', 'Sin plan aprobado', { 'approve-plan': { on: false } }),
+  'sin-plan-aprobado': con('improvement', 'sin-plan-aprobado', 'Sin plan aprobado', { 'approve-plan': { on: false, checks: {} } }),
   'con-historia-sin-revisores': con('improvement', 'con-historia-sin-revisores', 'Con historia sin revisores', { reviewers: { on: false } }),
   'plan-con-tope-dos': con('new-feature', 'plan-con-tope-dos', 'Plan con tope dos', { 'plan-review': { max_rounds: 2 } }),
 };
@@ -1016,8 +1016,10 @@ test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2', {
     igualesConYSinRegistro();
     const wm = RM.workModeOf({ copia: fabrica('new-feature'), modo: 'new-feature', nombre: 'Funcionalidad nueva', huella_modo: 'x', tanda: null });
     // prendidas las cinco que hoy corren y frenan; apagadas la cobertura (hoy sólo avisa) y la prueba a mano (apagada
-    // en una organización sin `qa.manual_check`); y las dos de «Guardar el cambio», prendidas
-    assert.deepEqual(wm.checks, { story_review: true, tests_first: true, mutation: true, coverage_min: false, criteria_matrix: true, tester_guide: true, manual_check: false,
+    // en una organización sin `qa.manual_check`); y las dos de «Guardar el cambio», prendidas. Del plan, las dos miradas de
+    // hoy, y sin pedir a una persona en lo de rutina
+    assert.deepEqual(wm.checks, { story_review: true, ac_sin_cubrir: false, suposicion_falsa: true, riesgo_sin_defensa: false, prueba_que_falta: false,
+      demasiado_complicado: true, by_person: false, tests_first: true, mutation: true, coverage_min: false, criteria_matrix: true, tester_guide: true, manual_check: false,
       ci_fix: true, final_summary: true });
   });
 });
