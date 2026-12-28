@@ -26,6 +26,9 @@
  *   T16 las pruebas que se repiten sobre la base para juzgar lo heredado corren con el lugar todavía tomado.
  *   T17 sin id de sesión, dos terminales vivas en el mismo repo esperan cada una la suya.
  *   T18 con lugar y nadie delante, un lugar que no se pudo tomar no deja la lista del aviso vacía.
+ *   T19 dos portones que entran a la vez: el otro toma su lugar entre la cuenta y la segunda mirada de éste, que lo ve
+ *       pasado, suelta el suyo y espera.
+ *   T20 el portón de una sesión de Codex espera al de Claude Code, lo dice y arranca solo.
  * 🔴 Nada toca el HOME real: cada máquina de juguete vive en una carpeta temporal.
  */
 const test = require('node:test');
@@ -116,13 +119,14 @@ function product(m, name, ms, log) {
 // Una prueba que anota en `cfg.json → log` su texto `cfg.json → text`.
 const NOTE_TEST = "const fs=require('fs');const path=require('path');const c=JSON.parse(fs.readFileSync(path.join(__dirname,'cfg.json'),'utf8'));fs.appendFileSync(c.log,c.text+'\\n');\n";
 // El entorno de una sesión en la máquina de juguete: el de la casa de prueba, sin las variables del arnés que trae quien
-// corre la prueba.
+// corre la prueba. `sid` es el id de una sesión de Claude Code, o `{ codex: <id> }` para una de Codex.
 function gateEnv(m, sid, extra = {}) {
   const env = { ...m.env };
   for (const k of Object.keys(env)) {
     if ((/^TYCON_/.test(k) && k !== 'TYCON_TEST_RUN' && process.env[k] === env[k]) || ['CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_TEST_CONTEXT', 'TCG'].includes(k)) delete env[k];
   }
-  return { ...env, CLAUDE_CODE_SESSION_ID: sid, TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_WORKTREE_SWEEP: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0', ...extra };
+  const session = sid && sid.codex ? { CODEX_SESSION_ID: sid.codex } : { CLAUDE_CODE_SESSION_ID: sid };
+  return { ...env, ...session, TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_WORKTREE_SWEEP: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0', ...extra };
 }
 // El portón de fondo: `{ child, done, out() }`; `done` da `{ status, signal, out }`.
 function gate(m, repo, sid, args = [], extra = {}) {
@@ -501,4 +505,59 @@ test('@story-9.29 @ac-2 T16 TopeDePruebas_BaseMedida_DentroDelLugar — las prue
   assert.deepStrictEqual(seen, seen.map(() => 'vivo'), `cada corrida, también la de la base, con el lugar tomado: ${seen.join(', ')}`);
   assert.match(r.out, /ya fallaba en la base/);
   assert.deepStrictEqual(HT.holders({ home: m.home }), [], 'lo soltó al terminar');
+});
+
+// 🔴 Falla con: un portón que se queda con su lugar aunque, al mirar de nuevo, el tope quedó pasado porque otro entró
+// entre su cuenta y su segunda mirada.
+test('@story-9.29 @ac-2 T19 TopeDePruebas_DosEntranALaVez_ElSegundoEntreLaCuentaYLaMirada — si otro portón toma su lugar entre la cuenta y la segunda mirada, el que ve el tope pasado suelta el suyo y espera', (t) => {
+  const m = toy();
+  machine(m, { max_heavy_runs: 2 });
+  const files = HT.slotFiles(m.home);
+  fs.mkdirSync(path.dirname(files[0]), { recursive: true });
+  const put = (file, pid, session) => fs.writeFileSync(file, JSON.stringify({ pid, sid: 's-uma', session, what: 'pruebas de otro', at: Date.now(), cap: true }));
+  // una espera vencida corre con un lugar de más: cuenta 1 de 2 y hay lugar
+  put(files[2], otherProcess(t), 'Uma');
+  // la cuarta vez que mira la hora es la segunda mirada: éste ya publicó su lugar, y otro portón publica el suyo
+  const base = Date.now();
+  let calls = 0;
+  let heldWhenRaced = null;
+  const clock = () => {
+    calls += 1;
+    if (calls === 4) {
+      heldWhenRaced = HT.holders({ home: m.home }).some((x) => Number(x.pid) === process.pid);
+      put(files[1], otherProcess(t), 'Eva');
+    }
+    return base;
+  };
+  const out = lines();
+  assert.throws(() => capAs(m, 's-ana', { clock, out, sleep: () => {
+    assert.ok(!HT.holders({ home: m.home }).some((x) => Number(x.pid) === process.pid), 'soltó el lugar que lo pasaba del tope');
+    throw new Error('cortada');
+  } }), /cortada/);
+  assert.strictEqual(heldWhenRaced, true, 'el otro entró después de que éste publicó su lugar, no antes de la cuenta');
+  assert.match(out.lines[0], /espera: corren 2 de 2/);
+  assert.strictEqual(HT.holders({ home: m.home }).length, 2, 'quedan los dos otros, dentro del tope más el de más');
+  assert.strictEqual(waits(m).length, 1, 'queda en la fila');
+});
+
+// 🔴 Falla con: un portón que no toma el id de una sesión de Codex: su espera no es de nadie y no sigue la cuenta.
+test('@story-9.29 @ac-6 T20 TopeDePruebas_SesionDeCodex_EsperaComoLasDemas — con tope 1, el portón de una sesión de Codex espera al de Claude Code, lo dice y arranca solo', { timeout: 240000 }, async () => {
+  const m = toy();
+  machine(m, { max_heavy_runs: 1 });
+  const log = path.join(m.root, 'log.txt');
+  const a = product(m, 'prod-a', 8000, log);
+  const b = product(m, 'prod-b', 500, log);
+  const ga = gate(m, a, 's-ana');
+  await until(() => fs.existsSync(log) && /prod-a start/.test(fs.readFileSync(log, 'utf8')), 90000, 'que arranquen las pruebas del primero');
+  const gb = gate(m, b, { codex: 'codex-1' });
+  await until(() => /tope de pruebas — espera/.test(gb.out()), 90000, 'que el portón de Codex espere');
+  assert.strictEqual(readWaitRec(m).sid, 'codex-1', 'la espera es de la sesión de Codex');
+  const [ra, rb] = await Promise.all([ga.done, gb.done]);
+  assert.strictEqual(ra.status, 0, ra.out);
+  assert.strictEqual(rb.status, 0, rb.out);
+  assert.match(rb.out, /tope de pruebas — espera: corren 1 de 1 \(Ana, desde las \d\d:\d\d\)/);
+  assert.match(rb.out, /tope de pruebas: arranco \(esperé desde las \d\d:\d\d\)/);
+  const at = (what) => Number((fs.readFileSync(log, 'utf8').match(new RegExp(`${what} (\\d+)`)) || [])[1]);
+  assert.ok(at('prod-b start') >= at('prod-a end'), `corrieron juntas: ${fs.readFileSync(log, 'utf8')}`);
+  assert.deepStrictEqual(HT.holders({ home: m.home }), [], 'los dos soltaron su lugar');
 });

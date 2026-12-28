@@ -336,6 +336,49 @@ test('T3b ProviderShapes_DiffYPalabras: la línea «++ …» se mira y «sk-» e
   for (const linea of [sk, `clave=${sk}`, `"${sk}"`]) assert.strictEqual(SHAPES.find(linea).length, 1, linea);
 });
 
+// Las claves con guiones y guiones bajos adentro: cada una frena en lo que agrega el commit y en el árbol entero, dice
+// su proveedor sin mostrarla, y se tapa hasta el último carácter. El cuerpo va armado en el momento, con el largo real.
+// 🔴 Falla con: la forma sacada de la lista, una que corta la clave en el primer guion, o una que no la ve después de un
+//    salto escapado.
+const cuerpo = (n) => 'aB3dE6gH9jK2mN5pQ8sT'.repeat(10).slice(0, n);
+const CON_GUIONES = [
+  ['GitHub', ['github', 'pat', `${cuerpo(22)}_${cuerpo(59)}`].join('_')],
+  ['Anthropic', ['sk', 'ant', 'api03', `${cuerpo(40)}_${cuerpo(30)}`, `${cuerpo(20)}-_`].join('-')],
+  ['OpenAI', ['sk', 'proj', `${cuerpo(50)}_${cuerpo(50)}`, `${cuerpo(50)}_-`].join('-')],
+];
+for (const [proveedor, clave] of CON_GUIONES) {
+  test(`T3c ProviderShapes_ClaveConGuiones: la de ${proveedor} frena en --staged y en --all, y se tapa entera`, () => {
+    const repo = tmp('shapes-guiones-');
+    spawnSync('git', ['-C', repo, 'init', '-q']);
+    fs.writeFileSync(path.join(repo, 'a.txt'), `la clave "${clave}" va acá\n`);
+    spawnSync('git', ['-C', repo, 'add', 'a.txt']);
+    for (const modo of ['--staged', '--all']) {
+      const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'provider-secret-shapes.js'), modo, '--repo', repo], { encoding: 'utf8' });
+      assert.strictEqual(r.status, 1, `${modo}: ${r.stderr}`);
+      assert.ok(r.stderr.includes(`a.txt:1: clave entera con forma de ${proveedor} (`), `${modo}: ${r.stderr}`);
+      assert.ok(!r.stderr.includes(clave.slice(0, 12)), `${modo} muestra la clave`);
+    }
+    for (const [antes, despues] of [['', ''], ['clave=', ' y sigue'], ['"', '"'], ['(', ').'], ['{"salida":"clave:\\n', '\\n"}'], ['\\r', '\\r'], ['\\t', '\\t']]) {
+      assert.strictEqual(SHAPES.redactShapes(antes + clave + despues), `${antes}***${despues}`);
+    }
+  });
+}
+
+// 🔴 Falla con: una forma que se conforma con el prefijo, o que lo busca en medio de una palabra.
+test('T3d ProviderShapes_PrefijoSinClave: el prefijo suelto, el texto que lo nombra y la expresión que lo busca no cuentan', () => {
+  for (const [, clave] of CON_GUIONES) {
+    const prefijo = /^(?:github_pat_|sk-[a-z]+-)/.exec(clave)[0];
+    for (const linea of [prefijo, `una clave que empieza con ${prefijo}… o ${prefijo}...`, `/${prefijo}[A-Za-z0-9_-]{20,}/`, `${prefijo}<tu-clave-va-en-este-lugar>`]) {
+      assert.deepEqual(SHAPES.find(linea), [], linea);
+      assert.strictEqual(SHAPES.redactShapes(linea), linea);
+    }
+  }
+  for (const nombre of [['github', 'pat', 'token_for_the_workflow_scope'].join('_'), 'flask-ant-design-admin-template-pro', 'task-proj-migration-of-the-database', 'C:\\repos\\ask-proj-onboarding-checklist-template',
+    'C:\\repos\\ask-ant-design-admin-template-pro']) {
+    assert.deepEqual(SHAPES.find(nombre), [], nombre);
+  }
+});
+
 // Un JWT son tres tramos unidos por puntos: {"alg":"HS256"}, {"sub":"dev"} y la firma (una larga y una corta).
 const JWT_PARTS = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiJkZXYifQ'];
 const JWT_LONG = [...JWT_PARTS, 'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'].join('.');

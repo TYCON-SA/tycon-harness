@@ -42,7 +42,7 @@ const PATRONES_GENERICOS = [
   { nombre: 'sas-azure', categoria: 'secreto', regex: /\bsig=[A-Za-z0-9%+/=]{16,}/g },
   { nombre: 'token-github', categoria: 'secreto', regex: /\bgh[pousr]_[A-Za-z0-9]{30,}\b|\bgithub_pat_[A-Za-z0-9_]{40,}/g },
   { nombre: 'llave-anthropic', categoria: 'secreto', regex: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
-  { nombre: 'llave-openai', categoria: 'secreto', regex: /\bsk-(?:proj-)?[A-Za-z0-9]{32,}\b/g },
+  { nombre: 'llave-openai', categoria: 'secreto', regex: /\bsk-(?:proj-[A-Za-z0-9_-]{32,}|[A-Za-z0-9]{32,}\b)/g },
   { nombre: 'token-telegram', categoria: 'secreto', regex: /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/g },
   { nombre: 'llave-aws', categoria: 'secreto', regex: /\bAKIA[0-9A-Z]{16}\b/g },
   { nombre: 'llave-privada', categoria: 'secreto', regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
