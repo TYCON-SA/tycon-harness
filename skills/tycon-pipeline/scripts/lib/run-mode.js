@@ -305,6 +305,9 @@ function sync(marker, o = {}) {
   const wm = reg === SIGUE ? { ...antes } : workModeOf(reg, { log });
   const nucleo = antes && Array.isArray(antes.nucleo) ? antes.nucleo : [];
   if (nucleo.length) { wm.nucleo = nucleo; wm.pasos = ordered([...wm.pasos, ...nucleo]); }
+  // lo que sumaron las reglas (rule-check.js) se conserva con el modo nuevo, como el núcleo
+  const sumados = antes && Array.isArray(antes.sumados) ? antes.sumados : [];
+  if (sumados.length) { wm.sumados = sumados; wm.pasos = ordered([...wm.pasos, ...sumados.map((s) => s.paso)]); }
   const deseados = wm.pasos.filter((id) => !isFlag(id) && !hechos.has(id));
   const entraron = deseados.filter((id) => !actuales.includes(id));
   const salieron = actuales.filter((id) => !deseados.includes(id) && !hechos.has(id));
