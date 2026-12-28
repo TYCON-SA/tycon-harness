@@ -230,6 +230,88 @@ test('T38 RuleCheck_Sumar_SoloLoDeHoy_LaSombraNunca @story-9.9 @ac-18', () => {
   assert.equal(RC.sumar(s, res, { log: sinRegistro }), s, 'sumar dos veces no duplica');
 });
 
+// 🔴 Falla con: al volver a una versión anterior, que rearma los pasos desde el modo y conserva sólo `nucleo`, lo que
+//    sumó una regla se apaga; o el núcleo pisa `nucleo` y pierde lo sumado.
+test('T54 RuleCheck_LoSumado_SobreviveALaVersionAnterior @story-9.9 @ac-18', () => {
+  const R = repo({ declara: ['db/migrations/0042-alta.sql'] });
+  const chico = marcador('small-change', { repoPath: R.dir, storyPath: R.story });
+  const s = RC.sumar(chico, RC.evaluate({ story: R.story, repo: R.dir, pasos: chico.workMode.pasos }), { log: sinRegistro, step: 'start' });
+  assert.deepEqual(s.workMode.nucleo, ['reviewers', 'findings', 'adversarial-pass'], 'lo sumado también vive en nucleo');
+  // la corrida la lee el run-mode.js de v2026.12.27.3 de verdad, sacado de git. Sin ese commit en el clon, rojo: no medido
+  const VIEJA = '2fb021835562c3b07be5c63a81b1d65d258e848e';
+  const hay = spawnSync('git', ['-C', RAIZ, 'cat-file', '-e', `${VIEJA}^{commit}`], { encoding: 'utf8', env: sinGitDelPadre() });
+  assert.equal(hay.status, 0, `NO MEDIDO: el commit ${VIEJA} (v2026.12.27.3) no está en la historia de este clon`);
+  const arbol = tmp('rc-vieja-');
+  const tar = spawnSync('git', ['-C', RAIZ, 'archive', VIEJA, 'scripts/lib', 'scripts/setup', 'skills/tycon-pipeline/scripts/lib'], { env: sinGitDelPadre(), maxBuffer: 1 << 30 });
+  assert.equal(tar.status, 0, String(tar.stderr));
+  const x = spawnSync('tar', ['-x', '-C', arbol], { input: tar.stdout });
+  assert.equal(x.status, 0, String(x.stderr));
+  const RMV = require(path.join(arbol, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
+  const WMCV = require(path.join(arbol, 'scripts', 'lib', 'work-mode-choice.js'));
+  const WMCN = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+  const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'small-change')));
+  const registro = () => ({ aceptados: [{ modo: 'small-change', nombre: copia.name, huella_modo: 'h-chica', tanda: null, cambio: 'main', copia }] });
+  const [leerV, leerN] = [WMCV.read, WMCN.read];
+  try {
+    WMCV.read = registro;
+    WMCN.read = registro;
+    // el viaje entero, con un `next` en cada versión (lo que corre `pipeline.js next`: sync, y el núcleo tras las pruebas)
+    const next = (M, m) => M.nucleo(M.sync(m, { log: sinRegistro }).marker, { log: sinRegistro, step: 'pipeline.js next' });
+    // «Preparar» ya cerrado y el pase lanzado sin resultado: el freno real de abrir el pedido (save-brake.js `preparado`)
+    // de cada versión tiene que frenar en todo el viaje, sin esperar otro cierre
+    const SBV = require(path.join(arbol, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js'));
+    const SBN = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
+    const frenaElPedido = (B, m) => /el pase adversarial no tiene resultado/.test(((B.preparado(m)) || {}).texto || '');
+    const lanzado = { stepsCompleted: ['run-tests', 'prepare-commit'], adversarial: { runId: 'wf_T54', launchedAt: '2026-12-28T10:00:00.000Z' }, adversarialPasses: [] };
+    const nueva = next(RM, { ...s, ...lanzado });
+    assert.ok(frenaElPedido(SBN, nueva), 'la nueva frena el pedido');
+    const atras = next(RMV, nueva);
+    assert.ok(frenaElPedido(SBV, atras), 'la versión anterior frena el pedido');
+    // sin el paso en nucleo, la versión anterior lo dejaría salir: la prueba muerde
+    const sinNucleo = next(RMV, { ...nueva, workMode: { ...nueva.workMode, nucleo: undefined } });
+    assert.ok(!frenaElPedido(SBV, sinNucleo), 'sin nucleo, la versión anterior no lo frenaba');
+    for (const paso of ['reviewers', 'findings', 'adversarial-pass']) assert.ok(atras.workMode.pasos.includes(paso), `la versión anterior sigue pidiendo ${paso}`);
+    for (const paso of ['reviewers', 'findings']) assert.ok(atras.stepsPending.includes(paso), `${paso} sigue pendiente`);
+    assert.equal(atras.workMode.sumados, undefined, 'la versión anterior no conoce sumados');
+    // el núcleo de la versión anterior ve los revisores y no pisa `nucleo`
+    assert.equal(RMV.addCore(atras, [{ id: 'borra-datos', strength: 'strong', repo: R.dir, file: 'db/x.sql' }], { log: sinRegistro }), atras);
+    // y al adelantar otra vez, también
+    const adelante = next(RM, atras);
+    for (const paso of ['reviewers', 'findings', 'adversarial-pass']) assert.ok(adelante.workMode.pasos.includes(paso), `al adelantar sigue pidiendo ${paso}`);
+    assert.ok(frenaElPedido(SBN, adelante), 'al volver a la nueva frena el pedido, sin esperar otro cierre');
+    // sin su renglón, el motivo no se inventa
+    assert.deepEqual(RC.renglones(adelante).map((x) => [x.paso, x.regla, x.texto]), [
+      ['reviewers', null, 'revisores: sumado antes en la corrida; no se sabe qué lo pidió'],
+      ['adversarial-pass', null, 'pase: sumado antes en la corrida; no se sabe qué lo pidió']]);
+    // la regla sigue aplicando: al cerrar el paso vuelve a quedar anotada, sin repetir pasos
+    const anotado = RC.alCerrar(adelante, { paso: 'start', log: sinRegistro });
+    assert.deepEqual(anotado.workMode.sumados.map((x) => [x.paso, x.regla]), [['reviewers', 'base-de-datos'], ['findings', 'base-de-datos'], ['adversarial-pass', 'base-de-datos']]);
+    assert.deepEqual(RC.renglones(anotado).map((x) => x.regla), ['base-de-datos', 'base-de-datos', 'base-de-datos']);
+    for (const p of ['reviewers', 'findings', 'adversarial-pass']) assert.equal(anotado.workMode.pasos.filter((x) => x === p).length, 1, `${p} una sola vez`);
+    // al cerrar «Preparar» (la misma llamada que hace marker-complete-step.js), sobre el diff real de la corrida: la
+    // regla vuelve con su archivo, y el freno del pedido sigue frenando
+    const base = git(R.dir, 'rev-parse', 'HEAD');
+    fs.mkdirSync(path.join(R.dir, 'db', 'migrations'), { recursive: true });
+    fs.writeFileSync(path.join(R.dir, 'db', 'migrations', '0042-alta.sql'), 'insert into t values (1);\n');
+    const preparar = RC.alCerrar({ ...adelante, baseSha: base }, { paso: 'prepare-commit', log: sinRegistro });
+    assert.deepEqual(preparar.workMode.sumados.map((x) => [x.paso, x.regla, x.archivo]), [['reviewers', 'base-de-datos', 'db/migrations/0042-alta.sql'],
+      ['findings', 'base-de-datos', 'db/migrations/0042-alta.sql'], ['adversarial-pass', 'base-de-datos', 'db/migrations/0042-alta.sql']]);
+    assert.ok(RC.renglones(preparar).every((x) => x.regla === 'base-de-datos'), 'ningún «no se sabe» después de medir «Preparar»');
+    assert.ok(frenaElPedido(SBN, preparar), 'con la regla anotada, el pedido sigue esperando el pase');
+    // la regla ya no aplica (la historia no declara la migración): el pase sigue, y el motivo sigue sin inventarse
+    const sinRegla = repo({ declara: ['src/x.js'] });
+    const otra = RC.alCerrar({ ...adelante, repoPath: sinRegla.dir, storyPath: sinRegla.story }, { paso: 'start', log: sinRegistro });
+    assert.ok(otra.workMode.pasos.includes('adversarial-pass'), 'el pase no se apaga');
+    assert.ok(RC.renglones(otra).every((x) => x.regla === null), JSON.stringify(RC.renglones(otra)));
+  } finally { WMCV.read = leerV; WMCN.read = leerN; }
+  // el núcleo une, no reemplaza: un modo con revisores apagados al que una regla le sumó sólo el pase
+  const soloPase = { ...chico, workMode: { ...chico.workMode, nucleo: ['adversarial-pass'], pasos: [...chico.workMode.pasos, 'adversarial-pass'] } };
+  const conNucleo = RM.addCore(soloPase, [{ id: 'borra-datos', strength: 'strong', repo: R.dir, file: 'db/x.sql' }], { log: sinRegistro });
+  assert.deepEqual(conNucleo.workMode.nucleo, ['adversarial-pass', 'reviewers', 'findings']);
+  // y una segunda regla une con lo que ya había
+  assert.deepEqual(RC.sumar(s, RC.evaluate({ story: R.story, repo: R.dir, pasos: s.workMode.pasos }), { log: sinRegistro }).workMode.nucleo, s.workMode.nucleo);
+});
+
 test('T39 RuleCheck_CambioDeModo_NoPierdeNiDuplica @story-9.9 @ac-18', () => {
   const R = repo({ declara: ['db/migrations/0042-alta.sql'] });
   const chico = marcador('small-change', { repoPath: R.dir, storyPath: R.story });
@@ -416,4 +498,196 @@ test('T44 RuleCheck_NombreConParentesisYListaEnUnRenglon @story-9.9 @ac-30', () 
     const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('small-change') });
     assert.deepEqual(r.hits.map((h) => h.regla).sort(), [...reglas].sort(), arriba[0]);
   }
+});
+
+test('T45 Sombra_DelCarril_ConSuHuella_YNuncaTira @story-9.9 @ac-27', () => {
+  // un archivo de bloqueo solo: la sombra lo ve y nadie lo pide
+  const R = repo({ archivos: { 'package-lock.json': '{}\n' } });
+  const carril = { workMode: { pasos: pasosDe('small-change') } };
+  const r = RC.delCarril(carril, { huella: 'h1', porRepo: { [R.dir]: ['package-lock.json'] } });
+  assert.equal(r.huella, 'h1', 'va con la huella de lo probado');
+  assert.deepEqual(r.sombra.map((x) => x.regla), ['dependencias']);
+  assert.deepEqual(r.nombres, [], 'la sombra nunca entra en lo que se pide');
+  // un carril sin nada de más: sombra vacía
+  assert.deepEqual(RC.delCarril(carril, { porRepo: { [R.dir]: ['README.md'] } }).sombra, []);
+  // sin la lista del carril, no medido: no es un carril limpio
+  const sinLista = RC.delCarril(carril, { porRepo: {}, sinMedida: 'no pude listar' });
+  assert.deepEqual(sinLista.sombra.map((x) => x.texto), ['no medido: no pude listar']);
+  // con un carril que no se puede medir, `adhoc test` no se cae: devuelve algo, con la huella
+  for (const raro of [{}, { allowedFiles: 'no-es-lista' }, null]) {
+    const x = RC.alProbarElCarril(raro, { huella: 'h2' });
+    assert.equal(x.huella, 'h2');
+    assert.ok(Array.isArray(x.sombra) && Array.isArray(x.nombres));
+  }
+});
+
+test('T48 Sombra_AlRegistro_UnaVezPorCarrilYPorRegla @story-9.9 @ac-27', () => {
+  // las líneas de este freno en el registro de frenos de una casa de prueba
+  const lineas = (home) => {
+    const hallados = [];
+    const recorrer = (d) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) recorrer(p); else if (e.name === 'frenos.jsonl') hallados.push(p);
+      }
+    };
+    recorrer(home);
+    return hallados.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)))
+      .filter((l) => l.freno === 'reglas-de-trabajo').map((l) => [l.regla, l.veredicto]);
+  };
+  const R = repo({ archivos: { 'package-lock.json': '{}\n' } });
+  const carril = { workMode: { pasos: pasosDe('small-change') } };
+  // dos `adhoc test` sobre lo mismo: una línea
+  const home = tmp('rc-casa-');
+  const primera = RC.delCarril(carril, { porRepo: { [R.dir]: ['package-lock.json'] }, home });
+  RC.delCarril({ ...carril, reglas: primera }, { porRepo: { [R.dir]: ['package-lock.json'] }, home });
+  assert.deepEqual(lineas(home), [['dependencias', 'sombra']], 'una vez por carril y por regla');
+  // un carril sin nada de más también cuenta, una vez
+  const limpio = tmp('rc-casa-');
+  const l1 = RC.delCarril(carril, { porRepo: { [R.dir]: ['README.md'] }, home: limpio });
+  RC.delCarril({ ...carril, reglas: l1 }, { porRepo: { [R.dir]: ['README.md'] }, home: limpio });
+  assert.deepEqual(lineas(limpio), [['sin-hallazgo', 'paso']]);
+  // sin la lista del carril: no medido, que no es un carril limpio
+  const sinLista = tmp('rc-casa-');
+  RC.delCarril(carril, { porRepo: {}, home: sinLista, sinMedida: 'no pude listar' });
+  assert.deepEqual(lineas(sinLista), [['no-medido', 'sombra']]);
+  // una regla de la organización es texto libre: lo que no tiene forma de id entra como «otra», sin renglones
+  const libre = tmp('rc-casa-');
+  const GR = require(path.join(RAIZ, 'scripts', 'lib', 'guard-record.js'));
+  GR.anotar({ freno: 'reglas-de-trabajo', regla: 'Regla Nueva\ncon renglón', veredicto: 'sombra', cmd: 'x', home: libre });
+  GR.anotar({ freno: 'reglas-de-trabajo', regla: `r${'x'.repeat(80)}`, veredicto: 'sombra', cmd: 'x', home: libre });
+  assert.deepEqual(lineas(libre), [['otra', 'sombra'], ['otra', 'sombra']]);
+});
+
+// 🔴 Falla con: un carril cuyo repo no se pudo medir que queda anotado como limpio (la medida no tira: trae sus fallas).
+test('T52 Sombra_LaMedidaConFallas_EsNoMedido @story-9.9 @ac-27', () => {
+  // un repo con una base que no existe: la medida lo deja fuera, con su falla
+  const R = repo({ archivos: { 'src/x.js': 'x\n' } });
+  const carril = { allowedFiles: [path.join(R.dir, 'src', 'x.js')], workMode: { pasos: pasosDe('small-change') },
+    bases: { [R.dir]: { sha: '0123456789abcdef0123456789abcdef01234567', traida: true } } };
+  const r = RC.alProbarElCarril(carril, { huella: 'h3' });
+  assert.equal(r.huella, 'h3');
+  assert.ok(r.sombra.some((x) => /^no medido: /.test(x.texto)), `no medido, no limpio: ${JSON.stringify(r.sombra)}`);
+  // por la falla que dejó la medida (la base que no existe), no por un error al medir
+  assert.ok(r.sombra.some((x) => /^no medido: camino corto: .*\(0123456789ab\) no está en el repo/.test(x.texto)), JSON.stringify(r.sombra));
+  assert.ok(!r.anotadas.includes('paso:sin-hallazgo'), JSON.stringify(r.anotadas));
+});
+
+// 🔴 Falla con: un carril sin ningún repo para medir se anota como «sin-hallazgo», un carril limpio.
+test('T55 Sombra_SinNingunRepo_EsNoMedido @story-9.9 @ac-27', () => {
+  const carril = { allowedFiles: [], workMode: { pasos: pasosDe('small-change') } };
+  const vacio = RC.delCarril(carril, { huella: 'h5', porRepo: {} });
+  assert.deepEqual(vacio.sombra.map((x) => x.texto), ['no medido: el carril no tiene ningún repo para medir']);
+  assert.ok(!vacio.anotadas.includes('paso:sin-hallazgo'), JSON.stringify(vacio.anotadas));
+  // un repo medido sin nada de más sí es limpio
+  const R = repo({ archivos: { 'src/x.js': 'x\n' } });
+  const limpio = RC.delCarril(carril, { huella: 'h5', porRepo: { [R.dir]: [] } });
+  assert.deepEqual(limpio.sombra, []);
+  assert.deepEqual(limpio.anotadas, ['paso:sin-hallazgo']);
+  // un repo cuyo riesgo de hoy no se pudo medir tampoco es limpio
+  const RP = require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
+  const antes = RP.riesgoDeArchivos;
+  RP.riesgoDeArchivos = () => { throw new Error('riesgo roto de prueba'); };
+  let roto;
+  try { roto = RC.delCarril(carril, { huella: 'h5', porRepo: { [R.dir]: ['src/x.js'] } }); } finally { RP.riesgoDeArchivos = antes; }
+  assert.ok(roto.sombra.some((x) => x.texto === 'no medido: no pude saber: riesgo roto de prueba'), JSON.stringify(roto.sombra));
+  assert.ok(!roto.anotadas.includes('paso:sin-hallazgo'), JSON.stringify(roto.anotadas));
+});
+
+// Sin modos, una corrida delicada pide las tres cosas: revisores, el pase (la matriz de la organización con
+// `delicate: true`) y el plan aprobado por una persona. Es la vara: una regla nunca pide menos que eso.
+const SIN_MODOS = ['reviewers', 'adversarial-pass', 'human-plan'];
+const pideMenos = (h) => SIN_MODOS.filter((c) => !h.adds.includes(c));
+
+// 🔴 Falla con: una historia que declara algo sin regla propia y que en «Cambio chico» no suma nada.
+test('T49 Declarada_PideLoDeHoy_EnCambioChico @story-9.9 @ac-4 @ac-21', () => {
+  const valores = [
+    ['sensible: base de datos'], ['sensible: una-cosa-cualquiera'],
+    ...['alcance', 'seguridad', 'dependencia-nueva', 'plata', 'clientes', 'personas'].map((v) => [`riesgo_alto_por: [${v}]`]),
+  ];
+  // la misma historia tocando una migración de verdad: lo que pide «Cambio chico» con la regla de base de datos
+  const migracion = repo({ declara: ['db/migrations/0042-alta.sql'] });
+  const deVerdad = RC.evaluate({ story: migracion.story, repo: migracion.dir, pasos: pasosDe('small-change') });
+  assert.deepEqual(deVerdad.adds, ['reviewers', 'adversarial-pass']);
+  for (const arriba of valores) {
+    const R = repo({ arriba, declara: ['src/a.js'], archivos: { 'src/a.js': 'x\n' } });
+    const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('small-change') });
+    assert.ok(r.hoy.value, `${arriba}: hoy es delicada`);
+    for (const h of r.hits) assert.deepEqual(pideMenos(h), [], `${arriba}: la regla ${h.regla} pide lo de hoy`);
+    assert.deepEqual(r.adds, deVerdad.adds, `${arriba}: «Cambio chico» suma lo mismo que con una migración`);
+    // el camino corto no lee la historia: lo declarado no llega, ni hoy ni con las reglas
+    const corto = RC.evaluate({ repo: R.dir, files: ['src/a.js'], pasos: pasosDe('small-change') });
+    assert.deepEqual([corto.hoy.value, corto.hits], [false, []], `${arriba}: camino corto`);
+  }
+});
+
+// 🔴 Falla con: la carpeta de concurrency_paths sin el pase, o la regla declarada de fábrica con sólo el plan.
+test('T50 ConcurrenciaDeCarpeta_PideLoDeHoy @story-9.9 @ac-4 @ac-9', () => {
+  const R = repo({ declara: ['src/colas/q.js'], archivos: { 'src/colas/q.js': 'x\n' }, yaml: 'concurrency_paths:\n  - src/colas/\n' });
+  const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('small-change') });
+  assert.deepEqual(r.hits.map((h) => h.tema), ['folder']);
+  assert.deepEqual(pideMenos(r.hits[0]), [], 'revisores, pase y plan, como hoy');
+  assert.deepEqual(r.adds, ['reviewers', 'adversarial-pass']);
+  assert.deepEqual(WR.FACTORY_RULES.find((x) => x.id === 'declarada').adds, SIN_MODOS);
+});
+
+// 🔴 Falla con: un motivo de hoy cuya regla pide menos que revisores, pase y plan, o un motivo nuevo sin su caso acá.
+test('T51 LaVara_CadaMotivoDeHoy_NuncaPideMenos @story-9.9 @ac-4', () => {
+  const si = (rule, extra) => ({ value: true, rule, ...extra });
+  const casos = [
+    si('rutas-sensibles', { file: 'src/auth/Login.cs' }), si('rutas-sensibles', { file: 'src/payment/Cobro.cs' }),
+    si('rutas-sensibles', { file: 'config/secrets.json' }),
+    si('superficie-compartida', { file: 'src/compartido/a.js' }),
+    si('produccion', { file: 'deploy/produccion.yml' }),
+    si('porton-instalador-migracion', { file: 'db/migrations/0042-alta.sql' }), si('porton-instalador-migracion', { file: 'install-tycon-hooks.sh' }),
+    si('controles', { file: 'scripts/hooks/freno.js' }),
+    si('dependencias', { file: 'package.json' }),
+    si('concurrencia', { reason: 'concurrencia: src/q.js usa hilos, colas o candados' }),
+    si('concurrencia', { reason: 'concurrencia: src/colas/q.js está en concurrency_paths de .tycon/advisors.yaml' }),
+    ...['alcance', 'seguridad', 'dependencia-nueva', 'plata', 'clientes', 'personas']
+      .map((v) => si('riesgo-alto-por', { reason: `riesgo-alto-por: la historia declara riesgo_alto_por: ${v}` })),
+    ...['base de datos', 'seguridad', 'produccion', 'una-cosa-cualquiera']
+      .map((v) => si('sensible', { reason: `sensible: la parte uno declara sensible: ${v}` })),
+    si('no-pude-saber', { reason: 'no pude saber: la historia no se lee' }),
+  ];
+  assert.deepEqual(RC.MOTIVOS.filter((m) => !casos.some((c) => c.rule === m)), [], 'cada motivo de hoy tiene su caso');
+  for (const hoy of casos) {
+    const hits = RC.nombrar(hoy, { repo: '/r/uno' });
+    const de = `${hoy.rule} ${hoy.file || hoy.reason}`;
+    assert.ok(hits.length, `${de}: tiene regla`);
+    for (const h of hits) assert.deepEqual(pideMenos(h), [], `${de}: ${h.regla || h.nombre} pide lo de hoy`);
+  }
+});
+
+// 🔴 Falla con: los revisores que sumó el núcleo por un hallazgo fuerte se le atribuyen después a una regla (renglón en
+//    `sumados` y `rule-added` en el registro), o se dicen «no se sabe qué lo pidió». Lo puso el núcleo y lo dice el núcleo.
+test('T57 RuleCheck_LoDelNucleo_NoSeLoAtribuyeAUnaRegla @story-9.9 @ac-18', () => {
+  const base = { storyId: '1.1', stepsCompleted: ['start'], stepsPending: [], workMode: { pasos: ['start', 'prepare-commit'], sumados: [] } };
+  const conNucleo = RM.addCore(base, [{ strength: 'strong', id: 'secretos', file: 'src/x.js' }], { log: sinRegistro });
+  assert.ok(conNucleo.workMode.pasos.includes('reviewers'));
+  const logs = [];
+  const r = RC.sumar(conNucleo, { adds: ['reviewers'], hits: [{ regla: 'secretos', nombre: 'Secretos', archivo: 'src/x.js', adds: ['reviewers'] }] }, { log: (l) => logs.push(l) });
+  assert.deepEqual(r.workMode.sumados || [], [], 'lo del núcleo no se vuelve a anotar como de una regla');
+  assert.ok(!logs.some((l) => l && l.name === 'rule-added'), JSON.stringify(logs));
+  assert.ok(!RC.renglones(conNucleo).some((x) => /no se sabe/.test(x.texto)), 'lo del núcleo no es «no se sabe»');
+  // y lo que sumó una regla, perdido en la versión anterior, sigue volviendo a anotarse
+  const deRegla = { ...base, workMode: { ...base.workMode, nucleo: ['adversarial-pass'], pasos: ['start', 'prepare-commit', 'adversarial-pass'] } };
+  const otra = RC.sumar(deRegla, { adds: ['adversarial-pass'], hits: [{ regla: 'secretos', nombre: 'Secretos', archivo: 'src/x.js', adds: ['adversarial-pass'] }] }, { log: sinRegistro });
+  assert.deepEqual(otra.workMode.sumados.map((s) => [s.paso, s.regla]), [['adversarial-pass', 'secretos']]);
+  // un segundo hallazgo fuerte une con lo que ya había anotado el núcleo
+  const dosVeces = RM.addCore({ ...conNucleo, workMode: { ...conNucleo.workMode, pasos: ['start', 'prepare-commit'], delNucleo: ['findings'] } },
+    [{ strength: 'strong', id: 'otro', file: 'src/y.js' }], { log: sinRegistro });
+  assert.deepEqual([...dosVeces.workMode.delNucleo].sort(), ['findings', 'reviewers']);
+  // la persona cambia de modo: `sync` relee el registro y conserva lo que anotó el núcleo
+  const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+  const original = WMC.read;
+  try {
+    const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((x) => x.id === 'small-change')));
+    WMC.read = () => ({ aceptados: [{ modo: 'small-change', nombre: copia.name, huella_modo: 'h-chica-57', tanda: null, cambio: 'main', copia }] });
+    const R = repo();
+    const cambiado = RM.sync({ ...conNucleo, stepScheme: S.SCHEME, repoPath: R.dir }, { log: sinRegistro }).marker;
+    assert.equal(cambiado.workMode.id, 'small-change', 'el cambio de modo corrió');
+    assert.deepEqual(cambiado.workMode.delNucleo, conNucleo.workMode.delNucleo, 'el cambio de modo no borra lo del núcleo');
+    assert.ok(!RC.renglones(cambiado).some((x) => /no se sabe/.test(x.texto)), 'después del cambio de modo tampoco es «no se sabe»');
+  } finally { WMC.read = original; }
 });

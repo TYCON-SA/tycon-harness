@@ -703,7 +703,9 @@ function cmdAdhoc(sub, payloadJson) {
     const unSoloRepo = !repo || adhocBase.reposDelCarril(ahora).length <= 1;
     if (!repo && adhocBase.reposDelCarril(ahora).length > 1) console.error('⚠ marker.js adhoc test: este camino corto es de varios repos: para guardar cuenta la corrida de cada repo con código, con --repo <Nombre>.');
     // correr las pruebas es trabajar en el carril: lo renueva, como editar uno de sus archivos (T-1562)
-    io.writeAdhoc(STATE_DIR, CARRIL, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo, lastTouch: nowIso() });
+    // lo que las reglas verían de más (rule-check.js): queda en el carril con la huella de lo probado; nunca pide nada
+    const reglas = require('./rule-check.js').alProbarElCarril(ahora, { huella, sesion: estado.SID });
+    io.writeAdhoc(STATE_DIR, CARRIL, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo, reglas, lastTouch: nowIso() });
     appendLog('adhoc.log', { kind: 'ADHOC_TEST', comando: pruebas.comando, codigo, huella, ...(repo ? { repo } : {}) });
     // un comando que sale 0 sin correr ninguna prueba no es verde (@story-9.3): sale 1, y el freno de guardar no guarda
     const cuantas = pruebas.cuantas;

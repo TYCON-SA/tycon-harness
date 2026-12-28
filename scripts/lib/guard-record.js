@@ -174,6 +174,12 @@ const FRENOS = {
   // Las pruebas de lo tocado que corre el empuje (scripts/hooks/pre-push-repo-rules.js con scripts/tools/test-changed.js):
   // un rojo es lo que frenaría. Está en sombra desde el código (lib/shadow-mode.js, IN_CODE): anota y deja salir.
   'pre-push-repo-rules': { reglas: ['pruebas-de-lo-tocado'], veredictos: ['bloqueo', 'paso'], sombra: true },
+
+  // Las reglas de los modos de trabajo en el camino corto (skills/tycon-pipeline/scripts/lib/rule-check.js, al correr
+  // `adhoc test`): nunca frena. `sombra` = una regla habría sumado un control que hoy no se pide, una vez por carril y por
+  // regla; `paso` con `sin-hallazgo` = un carril sin nada de más. La regla es el id de una regla de trabajo (de fábrica o
+  // de la organización, que es texto libre: lo que no tiene la forma de un id se anota «otra»), `no-medido` o `sin-hallazgo`.
+  'reglas-de-trabajo': { forma: /^[a-z0-9][a-z0-9-]{0,63}$/, veredictos: ['sombra', 'paso'], sombra: true },
 };
 
 const REGLA_DESCONOCIDA = 'otra';

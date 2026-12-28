@@ -76,7 +76,8 @@ const FACTORY_RULES = Object.freeze([
   fabrica('controles-del-arnes', 'Controles del arnés', 'harness-controls'),
   fabrica('dependencias', 'Dependencias', 'dependencies'),
   fabrica('concurrencia', 'Concurrencia', 'concurrency'),
-  fabrica('declarada', 'Declarada por la historia', 'declared', { adds: ['human-plan'] }),
+  // lo que declara la historia también pide las tres: hoy esa historia es delicada, y una delicada las pide
+  fabrica('declarada', 'Declarada por la historia', 'declared'),
 ].map(congelar));
 const FACTORY_IDS = Object.freeze(FACTORY_RULES.map((r) => r.id));
 
@@ -308,7 +309,8 @@ function convertirRepo(dir) {
     reglas.push({ version: VERSION, id, name: `${name} de ${repo}`.slice(0, NAME_MAX), topic: 'folder',
       params: [...new Set(globs)].map((glob) => ({ repo, glob })), modes: 'all', adds: [...adds], skippable: false, state: 'applied', source: 'converted' });
   };
-  if (concurrencia.length) regla('concurrencia', 'Concurrencia', concurrencia, ['reviewers', 'human-plan']);
+  // una carpeta de concurrency_paths deja hoy la corrida delicada, y una delicada pide el pase: las tres, como la de superficie
+  if (concurrencia.length) regla('concurrencia', 'Concurrencia', concurrencia, FULL);
   if (superficie.length) regla('superficie', 'Superficie compartida', superficie, FULL);
   return { reglas, problemas, avisos };
 }

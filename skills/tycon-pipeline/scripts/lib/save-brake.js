@@ -3602,19 +3602,42 @@ function copiaDelCarrilParaElComando(io, dir, sid, a) {
 // ── el camino rápido de riesgo alto ─────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * El nombre de la regla que pide los revisores y el pase, el mismo que ve la corrida: «Secretos», «Base de datos». Sale
+ * de lo que anotó `adhoc test` en el carril (`reglas.nombres`, de rule-check.js), del renglón de ese archivo; así el
+ * freno no carga las reglas. Sin nombre, el id del riesgo de hoy: el freno frena igual.
+ */
+/** Los nombres de las reglas que dejó la última prueba del carril; los de una prueba anterior pueden ser de otro código. */
+function nombresVigentes(a) {
+  const reglas = a && a.reglas;
+  return reglas && Array.isArray(reglas.nombres) && reglas.huella && a.pruebas && reglas.huella === a.pruebas.huella ? reglas.nombres : [];
+}
+
+function nombreDeLaRegla(regla, archivo, nombresDelCarril = []) {
+  const { samePath } = require('./path-resolver.js');
+  const nombres = [...new Set((Array.isArray(nombresDelCarril) ? nombresDelCarril : [])
+    .filter((n) => n && n.nombre && n.archivo && n.repo && samePath(path.resolve(n.repo, n.archivo), archivo))
+    // el nombre de una regla de la organización es texto libre: en un renglón y recortado
+    .map((n) => { const t = String(n.nombre).replace(/\s+/g, ' ').trim(); const letras = Array.from(t); return letras.length > 80 ? `${letras.slice(0, 79).join('')}…` : t; }))];
+  return nombres.length ? nombres.map((n) => `«${n}»`).join(' y ') : `«${regla}»`;
+}
+
+/**
  * El texto del freno cuando faltan los revisores y el pase, en los dos perfiles: en un producto lo lee el dev («vos») y
  * no nombra las piezas de la capa de mantenimiento; en el arnés dice «constancia», que es lo que se escribe.
  */
-function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null, porque = [] }) {
+function textoFaltanRevisoresYPase({ harness, regla, archivo, motivo = null, choques = null, porque = [], nombres = [] }) {
   const gate = require('./story-gate.js');
   const marker = gate.MARKER_JS;
   const pipeline = require('./home-command.js').homePath(gate.MARKER_REL.replace(/marker\.js$/, 'pipeline.js'));
-  const que = `${archivo} (regla: ${regla})`;
+  // lo que no se pudo medir no es una regla: se dice como tal, con su motivo
+  const que = regla === 'no-pude-saber'
+    ? `lo que no se pudo medir${motivo ? ` (${String(motivo).replace(/^no pude saber:\s*/, '')})` : ''}`
+    : `la regla ${nombreDeLaRegla(regla, archivo, nombres)}, por ${archivo}`;
   // lo único que vence las constancias es un choque con main resuelto a mano: se revisa sólo lo resuelto (T-883)
   if (choques && choques.length) {
     const lista = require('./adhoc-base.js').choquesEnTexto(choques);
     return [
-      `🔒 GUARDAR: falta revisar el choque con main resuelto a mano. Este camino rápido toca una ruta de riesgo alto: ${que}.`,
+      `🔒 GUARDAR: falta revisar el choque con main resuelto a mano. Este camino rápido toca lo que pide ${que}.`,
       `  Lo revisado sigue valiendo; lo único que nadie vio es lo resuelto: ${lista}.`,
       `   node ${pipeline} advisors --adhoc --conflict   → lanzá los revisores que devuelve, mirando esos renglones; después: node ${pipeline} check-count --adhoc`,
       harness ? '  Esa vuelta renueva las constancias de los revisores y del pase. No hace falta volver a correr el pase.'
@@ -3627,7 +3650,7 @@ function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null, po
     ? '  Si el pase encontró algo: arreglalo, sumá su prueba y recién después anotá el resultado; anotar antes de arreglar vence la constancia y pide el pase otra vez.'
     : '  Si el pase encontró algo: arreglalo, sumá su prueba y recién después anotá el resultado; si anotás antes, el arreglo te hace repetir el pase.';
   return (harness ? [
-    `🔒 GUARDAR: faltan los revisores y el pase. Este camino rápido toca una ruta de riesgo alto: ${que}.`,
+    `🔒 GUARDAR: faltan los revisores y el pase. Los pide ${que}.`,
     ...noValen,
     '  Antes de guardar corren los revisores y el pase adversarial sobre el diff del camino rápido contra su base, y quedan',
     '  sus dos constancias en el registro del carril (sin ok firmado: con las dos, guardar sigue como siempre).',
@@ -3639,7 +3662,7 @@ function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null, po
     '  Un cambio de código después de las constancias las vence. Si no lo abrió una persona, este camino rápido no se',
     '  delega: pedíselo a una persona, o escribí la historia que lo lleva.',
   ] : [
-    `🔒 GUARDAR: faltan los revisores y el pase. Este cambio toca una ruta de riesgo alto: ${que}.`,
+    `🔒 GUARDAR: faltan los revisores y el pase. Los pide ${que}.`,
     ...noValen,
     '  Antes de guardar, corré vos los revisores y el pase adversarial sobre lo que cambió; el arnés anota que corrieron',
     '  y después guardás como siempre, con tu sí.',
@@ -3859,7 +3882,8 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid
     return { texto: `🔒 GUARDAR: no pude medir si este camino corto toca una ruta de riesgo alto (${e.message}). Sin medir no guarda: arreglá eso y repetí el comando.` };
   }
   const harness = (() => { try { return io.isHarnessRepo(marca.archivo); } catch (_) { return true; } })();
-  return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo, choques, porque }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
+  const nombres = nombresVigentes(a);
+  return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo, motivo: marca.motivo, choques, porque, nombres }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
 }
 
 /** El riesgo alto de un repo que no es del carril, en un comando que no se lee entero. */
@@ -3909,4 +3933,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, decidirFuera, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos, masEstricto };
+module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, decidirFuera, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, nombresVigentes, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos, masEstricto };
