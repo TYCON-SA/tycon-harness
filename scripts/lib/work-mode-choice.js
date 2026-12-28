@@ -577,10 +577,9 @@ function prLine(o = {}) {
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
   const tandas = vig.map((r) => r.tanda);
-  // quién aprobó el plan, sólo si algún modo vigente tiene «Aprobar el plan»
-  if (vig.some((r) => require(path.join(LIB, 'run-mode.js')).stepsFor(r.copia).includes('approve-plan'))) {
-    lines.push(...lineasDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
-  }
+  // quién aprobó el plan, sólo si algún modo vigente tiene «Aprobar el plan»; lo que sumó cada regla, siempre
+  const conAprobacion = vig.some((r) => require(path.join(LIB, 'run-mode.js')).stepsFor(r.copia).includes('approve-plan'));
+  lines.push(...lineasDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion }));
   lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
   lines.push(...lineasDeControles({ repo: real(o.repo || process.cwd()), casa: casaDe(o) }));
   // las acciones extra (lib/extra-actions.js): sólo si el modo de alguna tanda las tiene
@@ -628,22 +627,26 @@ function porQueAprobo(l) {
   if (f === 'sin-revisar-el-plan') return 'el modo no revisa el plan';
   if (f === 'maquina') return 'esta máquina pide una persona';
   if (f === 'no-medido') return 'no se pudo medir quién tenía que aprobarlo';
+  if (f === 'persona-sin-esperar') return 'aprobó sin esperar la revisión, que el modo dejaba';
+  if (f === 'revision-sin-persona') return `ojo: se pedía una persona${l.por ? ` (${l.por})` : ''}`;
   return 'sin motivo anotado';
 }
 
 /**
- * De `gates.log` de esta máquina, por repo y rama: quién aprobó el plan (el último `plan-approval` de cada tanda con
- * `aprobador`) y lo que sumaron las reglas (`rule-added`), un renglón por cada uno. Nunca de lo que escribe el agente.
+ * De `gates.log` de esta máquina, por repo y rama: quién aprobó el plan (el último `plan-approval` con `aprobador` de cada
+ * tanda e historia, si `conAprobacion`) y lo que sumaron las reglas (`rule-added`), un renglón por regla y control. Nunca
+ * de lo que escribe el agente.
  */
-function lineasDelPlan({ repo, tandas, casa }) {
+function lineasDelPlan({ repo, tandas, casa, conAprobacion = true }) {
   let texto;
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) {
-    return ['Aprobación del plan: no medido — no pude leer el registro de esta máquina'];
+    return conAprobacion ? ['Aprobación del plan: no medido — no pude leer el registro de esta máquina'] : [];
   }
   const rama = ramaDe(repo);
   const { nativeRecord } = rutas();
   const aprobaciones = new Map();
-  // un renglón por paso y regla: el primer archivo y cuántos más, para que no crezca
+  // un renglón por regla y control: «revisores» se anota una vez por paso (Revisores y Hallazgos) con el mismo texto, y
+  // varios archivos dan el primero y cuántos más
   const reglas = new Map();
   for (const t of texto.split('\n')) {
     let l;
@@ -652,19 +655,28 @@ function lineasDelPlan({ repo, tandas, casa }) {
     if (!l || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
     const tanda = l.tanda == null ? null : String(l.tanda);
     if (tanda != null && !tandas.includes(tanda)) continue;
-    if (l.name === 'plan-approval' && l.status === 'ok' && l.aprobador) aprobaciones.set(tanda, l);
+    if (l.name === 'plan-approval' && l.status === 'ok' && l.aprobador) aprobaciones.set(`${tanda}\0${l.story || ''}`, l);
     if (l.name === 'rule-added' && l.renglon) {
-      const clave = l.regla ? `${l.paso}\0${l.regla}` : `\0${l.renglon}`;
-      const r = reglas.get(clave) || { renglon: String(l.renglon), archivos: new Set() };
-      if (l.archivo) r.archivos.add(l.archivo);
+      const que = String(l.renglon).replace(/, por .*$/, '');
+      const clave = `${l.regla || ''}\0${que}`;
+      const r = reglas.get(clave) || { que, archivos: [] };
+      if (l.archivo && !r.archivos.includes(l.archivo)) r.archivos.push(l.archivo);
       reglas.set(clave, r);
     }
   }
-  const out = aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan: ${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'}`
-    + ` · ${porQueAprobo(l)}`) : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama'];
-  // «Revisores: lo pide la regla X, por a.cs» (rule-check.js renglon) → «Se sumó: Revisores — lo pide la regla X, por a.cs y 2 más»
-  const sumadas = [...reglas.values()].map((r) => `Se sumó: ${r.renglon.replace(/^([^:]+): /, '$1 — ')}${r.archivos.size > 1 ? ` y ${r.archivos.size - 1} más` : ''}`);
-  return [...out, ...sumadas];
+  const out = [];
+  if (conAprobacion) {
+    const varias = new Set([...aprobaciones.values()].map((l) => l.story || '')).size > 1;
+    out.push(...(aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan${varias && l.story ? ` (historia ${l.story})` : ''}: `
+      + `${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'} · ${porQueAprobo(l)}`)
+      : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama']));
+  }
+  // «revisores: lo pide la regla X, por a.cs» (rule-check.js renglon) → «Se sumó: revisores — lo pide la regla X, por a.cs y 2 más»
+  for (const r of reglas.values()) {
+    const donde = r.archivos.length ? `, por ${r.archivos[0]}${r.archivos.length > 1 ? ` y ${r.archivos.length - 1} más` : ''}` : '';
+    out.push(`Se sumó: ${r.que.replace(/^([^:]+): /, '$1 — ')}${donde}`);
+  }
+  return out;
 }
 
 // los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)

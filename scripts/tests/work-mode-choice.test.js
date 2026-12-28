@@ -1572,46 +1572,54 @@ test('WorkModes_Apagado_UnModoIncompletoNoCambiaNada @story-9.10 @ac-18', () => 
 });
 
 test('T14 PrLine_QuienAproboElPlan @story-9.10 @ac-14', () => {
+  const RC = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'rule-check.js'));
+  const RM = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
   const tree = perfil();
   const casa = tmp('wmc-casa-');
   const dir = repo();
   assert.equal(elegir({ casa, dir, tree, respuesta: 'Mejora' }).ok, true);
   const lineas = () => WMC.prLine({ repo: dir, casa }).lines;
-  // sin gates.log: no medido
+  // sin gates.log: no medido, con el motivo
   assert.ok(lineas().includes('Aprobación del plan: no medido — no pude leer el registro de esta máquina'), lineas().join('\n'));
   const estado = stateDir(casa);
   fs.mkdirSync(estado, { recursive: true });
   const repoReal = fs.realpathSync(dir);
   const log = (filas) => fs.writeFileSync(path.join(estado, 'gates.log'), filas.map((l) => JSON.stringify(l)).join('\n') + '\n');
-  // con gates.log y sin el renglón con `aprobador`: no medido
-  log([{ name: 'plan-approval', status: 'ok', story: '1.1', mode: 'revision', repo: repoReal, rama: 'wt/a', tanda: null }]);
+  const aprobo = (o) => ({ name: 'plan-approval', status: 'ok', story: '1.1', repo: repoReal, rama: 'wt/a', tanda: null, ...o });
+  // con gates.log y sin el renglón con `aprobador`: no medido, con el motivo
+  log([aprobo({ mode: 'revision' })]);
   assert.ok(lineas().includes('Aprobación del plan: no medido — no hay registro de la aprobación en esta rama'), lineas().join('\n'));
   // la revisión, porque lo elige el modo; lo de otra rama no cuenta
-  log([
-    { name: 'plan-approval', status: 'ok', story: '1.1', mode: 'revision', aprobador: 'revision', fuente: 'modo', repo: repoReal, rama: 'wt/a', tanda: null },
-    { name: 'plan-approval', status: 'ok', story: '1.1', mode: 'user', aprobador: 'persona', fuente: 'maquina', repo: repoReal, rama: 'wt/otra', tanda: null },
-  ]);
+  log([aprobo({ mode: 'revision', aprobador: 'revision', fuente: 'modo' }), aprobo({ mode: 'user', aprobador: 'persona', fuente: 'maquina', rama: 'wt/otra' })]);
   assert.ok(lineas().includes('Aprobó el plan: la revisión automática (aprobado) · lo elige el modo'), lineas().join('\n'));
   assert.ok(!lineas().some((l) => l.includes('esta máquina')), 'nada de otra rama');
-  // una persona por una regla, con lo que la regla sumó
-  log([
-    { name: 'plan-approval', status: 'ok', story: '1.1', mode: 'user', aprobador: 'persona', fuente: 'regla:pagos', por: 'lo exige la regla Pagos (src/payment/Cobro.cs)', repo: repoReal, rama: 'wt/a', tanda: null },
-    { name: 'rule-added', status: 'ok', repo: repoReal, rama: 'wt/a', tanda: null, paso: 'reviewers', regla: 'pagos', archivo: 'src/payment/Cobro.cs', renglon: 'Revisores: lo pide la regla Pagos, por src/payment/Cobro.cs' },
-    // la misma regla por otros dos archivos: un solo renglón, con cuántos más
-    { name: 'rule-added', status: 'ok', repo: repoReal, rama: 'wt/a', tanda: null, paso: 'reviewers', regla: 'pagos', archivo: 'src/payment/Pago.cs', renglon: 'Revisores: lo pide la regla Pagos, por src/payment/Pago.cs' },
-    { name: 'rule-added', status: 'ok', repo: repoReal, rama: 'wt/a', tanda: null, paso: 'reviewers', regla: 'pagos', archivo: 'src/payment/Caja.cs', renglon: 'Revisores: lo pide la regla Pagos, por src/payment/Caja.cs' },
-  ]);
-  assert.ok(lineas().includes('Aprobó el plan: una persona · lo exige la regla Pagos (src/payment/Cobro.cs)'), lineas().join('\n'));
-  assert.ok(lineas().includes('Se sumó: Revisores — lo pide la regla Pagos, por src/payment/Cobro.cs y 2 más'), lineas().join('\n'));
-  assert.equal(lineas().filter((l) => l.startsWith('Se sumó:')).length, 1, 'un renglón por regla');
-  // un modo sin «Aprobar el plan» no dice nada del plan
+  // una persona que aprobó aunque el modo dejaba la revisión: lo dice, no «el modo pide una persona»
+  log([aprobo({ mode: 'user', aprobador: 'persona', fuente: 'persona-sin-esperar' })]);
+  assert.ok(lineas().includes('Aprobó el plan: una persona · aprobó sin esperar la revisión, que el modo dejaba'), lineas().join('\n'));
+  // dos historias en la misma rama: una por historia
+  log([aprobo({ aprobador: 'revision', fuente: 'modo' }), aprobo({ story: '1.2', aprobador: 'persona', fuente: 'regla:pagos', por: 'lo exige la regla Pagos (src/payment/Cobro.cs)' })]);
+  assert.deepEqual(lineas().filter((l) => l.startsWith('Aprobó el plan')), ['Aprobó el plan (historia 1.1): la revisión automática (aprobado) · lo elige el modo',
+    'Aprobó el plan (historia 1.2): una persona · lo exige la regla Pagos (src/payment/Cobro.cs)']);
+  // lo que sumó una regla, con los renglones que escribe rule-check.js (revisores se anota en dos pasos con el mismo
+  // texto), en un modo sin «Aprobar el plan»: sale igual, y sin el renglón de la aprobación
   const casaC = tmp('wmc-casa-');
   const dirC = repo();
   assert.equal(elegir({ casa: casaC, dir: dirC, tree, respuesta: 'Cambio chico' }).ok, true);
-  const RM = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
-  if (!RM.stepsFor(fabrica('small-change')).includes('approve-plan')) {
-    assert.ok(!WMC.prLine({ repo: dirC, casa: casaC }).lines.some((l) => /^(Aprobó el plan|Aprobación del plan)/.test(l)));
-  }
+  assert.ok(!RM.stepsFor(fabrica('small-change')).includes('approve-plan'), 'Cambio chico no tiene «Aprobar el plan»');
+  const copia = fabrica('small-change');
+  const m = { storyId: null, repoPath: dirC, workMode: RM.workModeOf({ copia, modo: 'small-change', nombre: copia.name, huella_modo: sha('small-change'), tanda: null }) };
+  const filas = [];
+  const pagos = (archivo) => ({ regla: 'pagos', nombre: 'Pagos', tema: null, archivo, por: 'prueba', adds: ['reviewers'] });
+  RC.sumar(m, { hits: [pagos('src/payment/Cobro.cs')], adds: ['reviewers'] }, { log: (l) => filas.push(l), step: 'implement' });
+  assert.ok(filas.length >= 2, 'una fila por paso');
+  const estadoC = stateDir(casaC);
+  fs.mkdirSync(estadoC, { recursive: true });
+  // otra corrida de la misma rama, por otro archivo: la misma regla y el mismo control, un solo renglón
+  fs.writeFileSync(path.join(estadoC, 'gates.log'), [...filas, ...filas.map((l) => ({ ...l, archivo: 'src/payment/Caja.cs',
+    renglon: l.renglon.replace('Cobro', 'Caja') }))].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const lc = WMC.prLine({ repo: dirC, casa: casaC }).lines;
+  assert.deepEqual(lc.filter((l) => l.startsWith('Se sumó:')), ['Se sumó: revisores — lo pide la regla Pagos, por src/payment/Cobro.cs y 1 más'], lc.join('\n'));
+  assert.ok(!lc.some((l) => /^(Aprobó el plan|Aprobación del plan)/.test(l)), lc.join('\n'));
 });
 
 test('T25 PrLine_QueMiroLaRevisionDelPlan @story-9.10 @ac-25', () => {
