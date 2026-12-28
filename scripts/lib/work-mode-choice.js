@@ -698,6 +698,7 @@ function porQueAprobo(l) {
   if (f === 'modo') return l.aprobador === 'revision' ? 'lo elige el modo' : 'el modo pide una persona';
   if (f === 'sin-revisar-el-plan') return 'el modo no revisa el plan';
   if (f === 'cierre') return 'el diff entero salió delicado al guardar';
+  if (f === 'organizacion') return 'la organización pide una persona';
   if (f === 'maquina') return 'esta máquina pide una persona';
   if (f === 'no-medido') return 'no se pudo medir quién tenía que aprobarlo';
   if (f === 'persona-sin-esperar') return 'aprobó sin esperar la revisión, que el modo dejaba';
@@ -1313,6 +1314,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, precioDe, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
+module.exports = { LIVE, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

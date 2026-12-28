@@ -1901,6 +1901,11 @@ test('T14d PrLine_LoSumado_ConElNombreDelPaso_YNoEntreLosQueNoTiene @story-9.10 
   assert.ok(!sucias.some((l) => l.includes(ESC)), JSON.stringify(sucias));
 });
 
+test('T14e PorQueAprobo_LaOrganizacionPideUnaPersona @story-9.10 @ac-14', () => {
+  assert.equal(WMC.porQueAprobo({ fuente: 'organizacion', aprobador: 'persona' }), 'la organización pide una persona');
+  assert.equal(WMC.porQueAprobo({ fuente: 'maquina', aprobador: 'persona' }), 'esta máquina pide una persona');
+});
+
 test('T14c PrLine_ElPlan_LoQueNoSeMideSeDice @story-9.10 @ac-14', () => {
   const tree = perfil();
   // un modo con «Aprobar el plan» (Mejora) y uno sin (Cambio chico), cada uno en su repo y su casa
