@@ -282,9 +282,28 @@ test('la salida se recorta a 8 KB con las primeras y las últimas líneas y la m
 });
 
 // Mutación: cortar la línea larga sin tope → una sola línea de 1 MB entra entera.
+// Mutación: leer la cola sólo de lo que queda después de la ventana de la cabeza → una salida apenas pasada del tope se
+// guarda sin sus últimas líneas.
+test('de cualquier largo pasado del tope quedan las primeras y las últimas líneas', () => {
+  for (let n = 280; n <= 1000; n += 9) {
+    const lineas = Array.from({ length: n }, (_, i) => `renglon ${String(i).padStart(4, '0')} ${'x'.repeat(17)}`);
+    const texto = lineas.join('\n');
+    assert.ok(Buffer.byteLength(texto) > s.SALIDA_MAX_BYTES);
+    const out = s.salidaParaGuardar(Buffer.from(texto)).text.split('\n');
+    const marca = out.findIndex((l) => l.startsWith('[… '));
+    const cola = out.length - marca - 1;
+    assert.ok(marca > 100 && cola > 100, `con ${n} líneas quedaron ${marca} del principio y ${cola} del final`);
+    assert.deepEqual([...out.slice(0, marca), ...out.slice(marca + 1)], [...lineas.slice(0, marca), ...lineas.slice(-cola)]);
+    assert.equal(out[marca], `[… ${n - marca - cola} líneas omitidas …]`);
+  }
+});
+
 test('una sola línea enorme también queda dentro del tope', () => {
   const out = s.salidaParaGuardar(Buffer.from('x'.repeat(1024 * 1024))).text;
   assert.ok(Buffer.byteLength(out) <= s.SALIDA_MAX_BYTES, `${Buffer.byteLength(out)} bytes`);
+  const conFin = s.salidaParaGuardar(Buffer.from(`${'x'.repeat(1024 * 1024)}\nfin`)).text;
+  assert.match(conFin, /^x{1000,} \[… línea recortada …\]\n(?:[\s\S]*\n)?fin(?:\n|$)/);
+  assert.ok(Buffer.byteLength(conFin) <= s.SALIDA_MAX_BYTES);
 });
 
 // Mutación: guardar la salida sin pasar por `redact` → la contraseña queda en el archivo que viaja por git.
@@ -401,6 +420,207 @@ test('una línea larga no deja un pedazo de token sin tapar', () => {
     const out = s.salidaParaGuardar(Buffer.from(json + '\nfin\n')).text;
     assert.ok(!out.includes('Zq9'), `con el token en ${pos} quedó un pedazo`);
     assert.ok(Buffer.byteLength(out) <= s.SALIDA_MAX_BYTES);
+  }
+});
+
+// ── La lista de formas de clave y el volcado de las variables ──────────────────────────────────────
+// Claves de juguete, armadas por partes en el momento: ninguna se escribe entera ni sale de la máquina que corre.
+const azar = (n) => require('crypto').randomBytes(64).toString('hex').slice(0, n);
+const FORMA = 'gh' + 'p_' + azar(36);
+const SIN_FORMA = azar(40);
+// un renglón de llave mezcla mayúsculas y minúsculas; `aB` lo asegura cualquiera sea el azar
+const renglon = (n) => ('aB' + require('crypto').randomBytes(64).toString('base64').replace(/[+/=]/g, 'x')).slice(0, n);
+const LLAVE = [renglon(64), renglon(64), renglon(12)];
+const PEM = [`-----BEGIN ${'PRIVATE'} KEY-----`, ...LLAVE, `-----END ${'PRIVATE'} KEY-----`].join('\n');
+const JUGUETE = {
+  X: FORMA,
+  SESION: `eyJ${azar(20)}.eyJ${azar(20)}.${azar(43)}`,
+  DEMO_TOKEN: SIN_FORMA, DEMO_PAT: azar(40), OTRO_PAT_DEMO: azar(52), DEMOPAT: azar(44),
+  DEMO_KEY: azar(32), DB_PASSWORD: `con espacio ${azar(8)}`, Correo__ClientSecret: `Zz9#${azar(12)}`,
+  Db__Password: `${azar(9)} con espacio ${azar(8)}`, Jwt__Key: azar(32), SecretKey: azar(32),
+  BASE_URL: `postgres://u:${azar(12)}@h/db`, OTRA_URL: `postgres://u:ab@${azar(12)}@h/db`, CERTIFICADO: PEM,
+};
+const LIMPIAS = { NODE_COMPAT: 'modo-anterior', TOKEN_TTL: '3600', APP_URL: 'http://localhost:5001/api', ESTADO: 'verde', PATHEXT_DEMO: '.exe;.cmd', LOGIN_TOKEN_URL: 'https://demo/login' };
+const PARTES = Object.entries(JUGUETE).flatMap(([k, v]) => {
+  if (v === PEM) return LLAVE.map((l) => [k, l]);
+  if (k === 'SESION') return v.split('.').map((l) => [k, l]);
+  if (k.endsWith('_URL')) return [[k, v.slice(-17, -5)]];
+  return [[k, v], [k, v.slice(-8)]];
+});
+const aLaVista = (texto) => [...new Set(PARTES.filter(([, p]) => texto.includes(p)).map(([k]) => k))];
+
+/** De la máquina, sólo lo que hace falta para arrancar un programa. */
+const entornoBase = () => Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'TMPDIR', 'TEMP', 'TMP'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
+
+/** Corre smoke-run.sh con un entorno armado acá (nunca el de la máquina): `{ res, entry, salida, espejo }`. */
+function correrConEntorno(args, entorno, pasaSi = 'el comando termina bien') {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-entorno-'));
+  try {
+    const repo = path.join(home, 'repo');
+    fs.mkdirSync(repo);
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    const evidence = path.join(repo, '.advisors', 'dod-runtime');
+    const res = spawnSync('bash', [SMOKE_RUN, evidence, '9.9', '--acs', '1', '--pass-if', pasaSi, '--fail-if', `sale DEMO_PAT=${JUGUETE.DEMO_PAT}`, '--', ...args],
+      { env: { ...entornoBase(), HOME: home, USERPROFILE: home, ...entorno }, cwd: repo, encoding: 'utf8' });
+    const linea = fs.readFileSync(path.join(evidence, '9.9-smoke-ledger.jsonl'), 'utf8').split('\n')[0];
+    const entry = JSON.parse(linea);
+    const espejo = fs.readFileSync(path.join(home, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8');
+    return { res, linea, entry, espejo, salida: entry.output ? fs.readFileSync(path.join(evidence, entry.output), 'utf8') : '' };
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+}
+
+const deNode = (codigo) => [process.execPath, '-e', codigo];
+const VOLCADOS = [
+  ['env', ['env']],
+  ['declare -x', ['bash', '-c', 'export -p']],
+  ['JSON con sangría', deNode('console.log(JSON.stringify(process.env, null, 2))')],
+  ['JSON en un renglón', deNode('console.log(JSON.stringify(process.env))')],
+  ['el objeto de Node', deNode('console.log(process.env)')],
+  ['clave: valor', deNode(String.raw`for (const [k, v] of Object.entries(process.env)) console.log(k + ': ' + (/\s/.test(v) ? JSON.stringify(v) : v))`)],
+  ['tabla de PowerShell', deNode(String.raw`console.log('Name'.padEnd(30) + ' Value\n----'.padEnd(37) + '-----'); for (const [k, v] of Object.entries(process.env)) console.log(k.padEnd(30) + ' ' + v)`)],
+];
+
+// Mutación: sacar una de las formas del volcado (REDACT_ONLY), la llave privada o la lista de formas → su variable
+// aparece en `aLaVista`; o tapar por cualquier nombre → falta un valor de LIMPIAS.
+for (const [nombre, comando] of VOLCADOS) {
+  test(`volcado de las variables (${nombre}): se tapan las claves y queda lo demás`, () => {
+    const r = spawnSync(comando[0], comando.slice(1), { env: { ...entornoBase(), ...JUGUETE, ...LIMPIAS } });
+    assert.equal(r.status, 0, String(r.stderr));
+    assert.equal(aLaVista(String(r.stdout)).length, Object.keys(JUGUETE).length, 'el volcado trae todas las claves de juguete');
+    const salida = s.salidaParaGuardar(r.stdout).text;
+    assert.deepEqual(aLaVista(salida), []);
+    assert.equal(salida.split('\n').length, String(r.stdout).split('\n').length, 'el tapado no cambia cuántos renglones hay');
+    for (const [k, v] of Object.entries(LIMPIAS)) assert.ok(salida.includes(v), `${k} se tapó de más:\n${salida}`);
+    assert.deepEqual(s.findLeaksInContent(salida), []);
+  });
+}
+
+// Mutación: que smoke-run.sh guarde la salida sin pasarla por el módulo → el archivo trae las claves.
+test('smoke-run.sh: un volcado de las variables se guarda tapado, con la huella de lo guardado', () => {
+  const { res, linea, espejo, salida, entry } = correrConEntorno(['bash', '-c', 'export -p'], { ...JUGUETE, ...LIMPIAS });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(salida.includes(LIMPIAS.APP_URL), salida);
+  assert.deepEqual(aLaVista(salida + linea + espejo), []);
+  assert.equal(entry.output_sha, require('crypto').createHash('sha256').update(salida).digest('hex'));
+});
+
+// Mutación: tapar sólo la salida → la clave queda en el comando, en lo esperado o en el motivo de un «NO MEDIDO».
+test('el comando, lo esperado y el motivo de un «NO MEDIDO» pasan por el mismo tapado', () => {
+  const cmd = correrConEntorno(['true', ...Object.entries(JUGUETE).map(([k, v]) => `${k}=${v}`)], {}, `sale X=${FORMA} y DEMO_PAT=${JUGUETE.DEMO_PAT}`);
+  assert.deepEqual(aLaVista(cmd.linea + cmd.espejo), []);
+  assert.equal(cmd.entry.pass_if, 'sale X=*** y DEMO_PAT=***');
+  assert.equal(cmd.entry.fail_if, 'sale DEMO_PAT=***');
+  // con el tapado general apagado, las formas siguen y lo que sólo tapa el general queda como salió
+  const nm = correrConEntorno(['bash', '-c', 'echo "⏭ demo: NO MEDIDO — sin servidor, X=$X DEMO_PAT=$DEMO_PAT x-api-key: valor-bajo-prueba"'], { ...JUGUETE, TYCON_SMOKE_REDACT: '0' });
+  assert.equal(nm.res.status, 77);
+  assert.deepEqual(aLaVista(nm.linea.replace(/"cmd":"[^"]*"/, '') + nm.espejo), []);
+  assert.equal(nm.entry.not_measured, 'sin servidor, X=*** DEMO_PAT=*** x-api-key: valor-bajo-prueba');
+});
+
+// Mutación: tapar lo esperado y la salida con dos funciones distintas → dejan de coincidir.
+test('lo esperado y lo que salió se tapan igual', () => {
+  for (const t of [`X=${FORMA}`, `declare -x DEMO_PAT="${SIN_FORMA}"`, `"DEMO_PAT": "${SIN_FORMA}"`, `clave ${FORMA} vigente`, `DEMO_TOKEN=${SIN_FORMA}`,
+    `DB_PASSWORD: ${SIN_FORMA} con ${SIN_FORMA}`, `Db__Password=${SIN_FORMA} con ${SIN_FORMA}`, `"Correo__ClientSecret": "ab ${SIN_FORMA}"`, `postgres://u:abc?${SIN_FORMA}@h/db`,
+    `{\\"DEMO_PAT\\": \\"${SIN_FORMA}\\", \\"n\\": 1}`, `DEMOAPIKEY=${SIN_FORMA}`, `DB_PASSWORD: abcdef,x}${SIN_FORMA}`,
+    `{"name":"DB_PASSWORD","value":"${SIN_FORMA}"}`, `{\n  "name": "DEMO_PAT",\n  "slotSetting": false,\n  "value": "${SIN_FORMA}"\n}`,
+    // lo que un nombre, un valor o una URL pueden traer de más
+    ...['AWSSecretKey', 'JWTSigningKey', 'OpenAIKey', 'GHPat', 'E2E_KEY', 'K8SPAT', 'SIGNINGKEY', 'DB_PASS'].flatMap((n) => [`${n}=${SIN_FORMA}`, `${n}: ${SIN_FORMA}`, `{"${n}":"${SIN_FORMA}"}`]),
+    ...[',', ' ', '}'].map((c) => `{"log":"{\\"DB_PASSWORD\\": \\"abcdefgh${c}${SIN_FORMA}\\"}"}`),
+    `            "Db__Password=abc ${SIN_FORMA}",`, `Jwt__Key='abc'\\''${SIN_FORMA}'`,
+    `- name: DEMO_PAT\n  value: ${SIN_FORMA}`, `{"name":"DEMO_PAT","type":"Custom","value":"${SIN_FORMA}"}`,
+    `postgres://u:2024?${SIN_FORMA}@h/db`, `postgres://u:2024?${SIN_FORMA}=@h/db`, `smtp://yo@example.com:${SIN_FORMA}@h:25`, `postgres://u:ab'${SIN_FORMA}@h/db`,
+    `Name     Value\n----     -----\nDEMO_PAT ${SIN_FORMA}`, `Name     Value\n----     -----\nDEMO_SERVICIO… ${SIN_FORMA}`, `Name     Value\n----     -----\nDEMO_SERVICIO... ${SIN_FORMA}`]) {
+    const esperado = s.expectativaParaGuardar(t).text;
+    assert.ok(!esperado.includes(SIN_FORMA) && !esperado.includes(FORMA), esperado);
+    assert.equal(s.salidaParaGuardar(Buffer.from(t)).text, esperado);
+  }
+  assert.equal(s.redact(`DEMOAPIKEY=${SIN_FORMA}`, { legacy: false }).text, 'DEMOAPIKEY=***', 'sin la ayuda del tapado general');
+});
+
+// Mutación: sumar las formas del volcado a FORMS → el freno del commit frenaría por ellas, y esto sólo tapa.
+test('las formas del volcado sólo tapan: el freno del commit no las mira', () => {
+  assert.deepEqual(s.findLeaks(`DEMO_PAT=${SIN_FORMA} X=${FORMA} DEMO_KEY=${SIN_FORMA}\n"DEMO_PAT": "${SIN_FORMA}"\n${PEM}\n${JUGUETE.OTRA_URL}\n`
+    + `Db__Password=${SIN_FORMA} con ${SIN_FORMA}\nDB_PASSWORD: ${SIN_FORMA} con blancos\nDEMO_TOKEN   ${SIN_FORMA}\n{"name":"DEMO_PAT","value":"${SIN_FORMA}"}`), []);
+});
+
+// Mutación: buscar el título de la tabla en cada ventana del recorte y no en la salida entera → la cola lo pierde.
+test('en una tabla de variables larga, la clave con blancos de la cola también se tapa', () => {
+  const filas = Array.from({ length: 900 }, (_, i) => `VARIABLE_${i}`.padEnd(30) + ' valor comun');
+  const tabla = ['Name'.padEnd(30) + ' Value', '----'.padEnd(30) + ' -----', ...filas, 'Z_PASSWORD'.padEnd(30) + ` ab cd ${SIN_FORMA}`, ''].join('\n');
+  const out = s.salidaParaGuardar(Buffer.from(tabla)).text;
+  assert.ok(out.endsWith(`${'Z_PASSWORD'.padEnd(30)} ***\n`), out.slice(-200));
+  assert.ok(out.includes('valor comun'));
+});
+
+// Mutación: aflojar un nombre o un valor de las formas del volcado → una de estas líneas de evidencia cambia.
+test('la evidencia común queda como salió', () => {
+  const lineas = [
+    'PASS  src/login.test.ts', 'PASS: el login responde 200', '# pass 12', 'pass=12 fail=0', 'Token  Descripcion',
+    'HTTP/1.1 200 OK', 'GET http://localhost:5001/api/acciones?page=1&pageSize=3 → 200',
+    '{"tokenType":"Bearer","tokenValid":true,"expiresIn":3600}', '{"errors":{"Password":"La clave es obligatoria"}}',
+    '{"hasToken":false,"key":"accion-pendiente-de-firma","compat":"modo-anterior"}', 'NODE_COMPAT=modo-anterior', 'DEMO_PAT=',
+    'DEMO_PAT=***','PRIMARY KEY (Id)', 'cacheKey=lista', 'DEMO_TOKEN   falta', 'risk-assessment-de-la-historia',
+    'correo a persona@example.com: enviado', 'https://demo.com/a:b/c@d', 'http://localhost:5001?para=a@example.com',
+    'RESET_PASSWORD   200 OK en 35 ms', 'Path  : C:/x\nname value\nRESET_PASSWORD   200 OK en 35 ms','DEMO_TOKEN: falta en el servidor', 'DEMO_KEY=lista-corta', '"clientSecret": "falta"',
+    'TESTS_PASS: login-responde', 'http://localhost:5001;Contacto=a@example.com', 'url=http://localhost:5001,email=qa@example.com listo',
+    'http://localhost:4200#?para=a@example.com', 'http://[::1]:5001?para=a@example.com', "{'url':'http://localhost:80','correo':'a@example.com'}",
+    'GET /a?demoSecret=abc&estado=listo&pagina=2','{"storyKey":"9-4-titulo-de-la-historia"}',
+  ];
+  for (const l of lineas) assert.equal(s.salidaParaGuardar(Buffer.from(l)).text, l);
+});
+
+// Mutación: tapar todo lo que hay entre la cabecera y el final → se pierde el resultado de las pruebas del medio.
+test('entre dos menciones de una llave privada, el resultado de las pruebas queda', () => {
+  const [inicio, final] = [PEM.split('\n')[0], PEM.split('\n').pop()];
+  const medio = ['ok 2 el login responde 200', 'not ok 3 la factura total da 0', 'FAILED', 'ab'.repeat(20) + ' correcto', '# fail 1'];
+  const out = s.salidaParaGuardar(Buffer.from([`ok 1 rechaza una sin ${inicio}`, ...medio, `ok 4 rechaza una sin ${final}`, 'fin'].join('\n'))).text;
+  assert.equal(out, ['ok 1 rechaza una sin ***', ...medio, 'ok 4 rechaza una sin ***', 'fin'].join('\n'));
+});
+
+// Mutación: tapar sólo los renglones largos → el último de la llave, corto y con algo delante o detrás, queda a la vista.
+test('de una llave privada no queda ni su último renglón, con un prefijo o una coma', () => {
+  const linea = 'aB3'.repeat(21);
+  const llave = [PEM.split('\n')[0], linea, linea, 'cOlA9xyz=', PEM.split('\n').pop()];
+  for (const [antes, despues] of [['web | ', ''], ['12:', ''], ['+', ''], ["  '", "',"]]) {
+    const out = s.salidaParaGuardar(Buffer.from(['inicio', ...llave.map((l) => antes + l + despues), 'fin'].join('\n'))).text;
+    assert.ok(!out.includes('cOlA9xyz') && !out.includes(linea), out);
+    assert.ok(out.startsWith('inicio\n') && out.endsWith('\nfin') && out.split('\n').length === 7, out);
+  }
+});
+
+// Mutación: contar sobre los renglones de la salida cruda → el tapado general se lleva un salto y el final se repite.
+test('el recorte no repite renglones cuando el tapado general se lleva un salto', () => {
+  const medio = Array.from({ length: 60 }, (_, i) => `r${i} sqlcmd ${PASSWORD}=${'ab'.repeat(100)};`);
+  const texto = [...Array(3).fill('auth: Basic\nconfiguration').flatMap((l) => l.split('\n')), ...medio, 'ANTEULTIMA', 'fin'].join('\n');
+  const out = s.salidaParaGuardar(Buffer.from(texto)).text.split('\n');
+  assert.equal(out.filter((l) => l === 'fin').length, 1);
+  assert.equal(out.filter((l) => l.startsWith('r59 ')).length, 1);
+});
+
+// Mutación: tapar la llave privada sólo desde su cabecera → el recorte la parte y la cola queda en la segunda ventana.
+test('una llave privada partida por el recorte se tapa entera', () => {
+  const cuerpo = Array.from({ length: 25 }, () => azar(64));
+  const llave = [`-----BEGIN ${'PRIVATE'} KEY-----`, ...cuerpo, `-----END ${'PRIVATE'} KEY-----`];
+  const maneras = { tal: (l) => l, sangría: (l) => `    ${l}`, Node: (l) => `    '${l}\\n' +`, JSON: (l) => `  "${l}\\n"` };
+  for (const [manera, escribir] of Object.entries(maneras)) for (let antes = 150; antes <= 420; antes += 9) {
+    const lineas = Array.from({ length: antes }, (_, i) => `renglon ${i} ${'x'.repeat(24)}`);
+    const out = s.salidaParaGuardar(Buffer.from([...lineas, ...llave.map(escribir), 'fin'].join('\n'))).text;
+    assert.deepEqual(cuerpo.filter((l) => out.includes(l.slice(0, 20))), [], `${manera}: con ${antes} renglones antes`);
+  }
+});
+
+// Mutación: una forma que relee el mismo tramo desde cada posición → una salida larga cuelga el humo.
+test('el tapado termina a tiempo con salidas largas y repetidas', () => {
+  for (const t of ['a=', 'aKey: ', 'A_KEY=x', '://a:', 'a'.repeat(19) + ' ', `${'A'.repeat(64)}\n`, '"a":"\\"', '"A=\\', ':1,a=', '"name":"A",', `-----BEGIN ${'PRIVATE'} KEY-----\n`, ' ']) {
+    const t0 = Date.now();
+    s.salidaParaGuardar(Buffer.from(t.repeat(Math.ceil(60000 / t.length))));
+    assert.ok(Date.now() - t0 < 5000, `${JSON.stringify(t.slice(0, 20))} tardó ${Date.now() - t0} ms`);
+  }
+  // una llave que se corta y sigue con renglones en blanco: 22 alcanzan para notar una forma que los lee de dos maneras
+  for (const t of ['  \n', '\\n\n', '" +\n', '    \'\n', '\\n']) {
+    const t0 = Date.now();
+    s.redact(`-----BEGIN ${'PRIVATE'} KEY-----${t.repeat(22)}-`, { literal: true });
+    assert.ok(Date.now() - t0 < 1000, `la llave cortada con ${JSON.stringify(t)} tardó ${Date.now() - t0} ms`);
   }
 });
 

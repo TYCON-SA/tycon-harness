@@ -385,8 +385,10 @@ if [ "$EXIT" = 0 ] && [ -n "$SALIDA_TMP" ] && [ -s "$SALIDA_TMP" ]; then
   case "$ULTIMA" in
     "⏭ "*": NO MEDIDO"*)
       POR_QUE="${ULTIMA#*NO MEDIDO}"; POR_QUE="${POR_QUE# — }"; [ -n "$POR_QUE" ] || POR_QUE="sin motivo"
-      POR_QUE_JSON="$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$POR_QUE" 2>/dev/null)" || POR_QUE_JSON='"sin motivo"'
-      [ -n "$POR_QUE_JSON" ] || POR_QUE_JSON='"sin motivo"'
+      # el motivo sale de la salida y viaja por git: pasa por el mismo tapado que ella
+      POR_QUE_JSON="$(node -e 'process.stdout.write(JSON.stringify(require(process.argv[1]).expectativaParaGuardar(process.argv[2], { legacy: process.env.TYCON_SMOKE_REDACT !== "0" }).text))' "$(cd "$(dirname "$0")" && pwd)/lib/smoke-secrets.js" "$POR_QUE" 2>/dev/null)" || POR_QUE_JSON=''
+      # si el tapado no puede correr, el aviso sale más abajo, con el del comando
+      [ -n "$POR_QUE_JSON" ] || POR_QUE_JSON='"[motivo no registrado: no se pudo tapar]"'
       NOMED_FIELD=",\"not_measured\":$POR_QUE_JSON"
       EXIT=77
       echo "[smoke-run] ⏭ el comando salió 0 pero su última línea dice NO MEDIDO ($POR_QUE): queda con exit 77 y la matriz no lo cuenta." >&2 ;;

@@ -17,6 +17,9 @@
  *   · `Password=`, `Pwd=` y `AccountKey=` de una cadena de conexión;
  *   · `Authorization: Bearer …`;
  *   · el `sig=` de una URL con SAS.
+ * Y, sólo al tapar (el freno del commit no las mira): las claves de la lista de formas del arnés
+ * (scripts/lib/provider-secret-shapes.js), las llaves privadas, la clave de una URL y las variables volcadas cuyo nombre
+ * es de clave (`REDACT_ONLY`).
  * El valor se reemplaza por `***` (las comillas quedan). Un valor que ya es `***` o una variable (`$X`, `${X}`,
  * `$(…)`) no se toca: eso es lo que hay que escribir.
  *
@@ -109,6 +112,127 @@ const FORMS = [
   },
 ];
 
+// ── Lo que sólo se tapa ─────────────────────────────────────────────────────────────────────────────
+// Un comando que vuelca las variables de la máquina las escribe de varias maneras (`env`, `export -p`, un JSON, el objeto
+// de Node, la tabla de PowerShell). Estas formas van aparte de FORMS a propósito: `redact` las tapa y `findLeaks`, el
+// lector del freno del commit, no las mira.
+
+const PAT_NAME = /(?<!COM|EX)PAT$|(?:^|_)PAT_/;
+const MIXED_NAME = /(?:PASSWORD|PASSWD|SECRET|TOKEN|_PASS|_PWD|(?:^|_)PAT|(?:^|_)(?:AI|API|ACCESS|ACCOUNT|PRIVATE|SECRET|JWT|ENCRYPTION|SIGNING)_?KEY|__KEY)$/;
+const UPPER_KEY_NAME = /(?:_|API|ACCESS|ACCOUNT|PRIVATE|SECRET|JWT|ENCRYPTION|SIGNING)KEY$/;
+const TEST_RESULT_NAME = /^(?:(?:TESTS?|SUITES?|CHECKS?)_)?PASS$/;   // `TESTS_PASS: login` es un resultado, `DB_PASS: …` no
+
+/** El nombre en mayúsculas y con sus palabras separadas: `AWSSecretKey` → `AWS_SECRET_KEY`; uno ya en mayúsculas, tal cual. */
+function upperName(name) {
+  const upper = name.toUpperCase();
+  return name === upper ? name : name.replace(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/g, '_').toUpperCase();
+}
+
+/** ¿El nombre de una variable volcada dice que su valor es una clave? En mayúsculas o no (`Correo__ClientSecret`). */
+function dumpIsSecret(name, value) {
+  const v = value.replace(/^["']|["']$/g, '');
+  const upper = upperName(name);
+  if (name === 'PWD' || CONFIG_SUFFIX.test(upper) || /^(?:true|false|null|undefined|none|-?\d+[.,;:]?)$/i.test(v)) return false;
+  // con el nombre en minúsculas o mezclado, una frase no es una clave (`"Password": "La clave es obligatoria"`), salvo con
+  // `__`, que sólo lo lleva una variable de configuración (`Correo__ClientSecret`)
+  if (name !== upper) return MIXED_NAME.test(upper) && (name.includes('__') ? v.length >= 6 : /^\S{6,}$/.test(v));
+  return envIsSecret(name, v) || PAT_NAME.test(name) || (UPPER_KEY_NAME.test(name) && /^\S{16,}$/.test(v));
+}
+
+const DUMP_NAME = '[A-Za-z_][A-Za-z0-9_]*';
+const QUOTED = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`;
+const REDACT_ONLY = [
+  {
+    id: 'dump-line', // un renglón entero sin comillas, con lo que traiga el valor: `Db__Password=ab cd`, `DB_PASSWORD: abcdef, gh`
+    re: (opts = {}) => (opts.literal
+      ? new RegExp(String.raw`^([ \t]*(?:(?:declare -x|export)[ \t]+)?(${DUMP_NAME})(=|:[ \t]+))([^\s"'{[][^\n]*)$`, 'gm')
+      : /(?!)/g),
+    // con `:`, `DEMO_TOKEN: falta en el servidor` es una frase: sólo si la primera palabra ya es larga como una clave
+    accept: (m) => (m[2].includes('__') || (m[3] !== '=' && /_/.test(m[2]) && m[2] === m[2].toUpperCase() && !TEST_RESULT_NAME.test(m[2]) && /^\S{6}/.test(m[4])))
+      && dumpIsSecret(m[2], m[4]),
+  },
+  {
+    id: 'dump-quoted', // "X=…" entero entre comillas, como la lista de variables de un contenedor
+    re: () => new RegExp(String.raw`(?<=(?<!\\)")((${DUMP_NAME})=)((?:[^"\\\n]|\\.)+)(?=")`, 'g'),
+    accept: (m) => dumpIsSecret(m[2], m[3]),
+  },
+  {
+    // X=… y declare -x X="…"; el parámetro de una URL (`?token=…&x=1`) queda para el tapado general. Tras una comilla
+    // simple escapada (`'ab'\''cd'`, como la escribe el shell) el valor sigue
+    id: 'dump-assign',
+    re: (opts = {}) => new RegExp(String.raw`(?<![A-Za-z0-9_$?&])((${DUMP_NAME})=)(${opts.literal ? String.raw`(?:${QUOTED})(?:\\'(?:${QUOTED}))*|(?:[^\s"']|["'](?![\s,;:}\])]|$))+` : SHELL_VALUE})`, 'g'),
+    accept: (m) => dumpIsSecret(m[2], m[3]),
+  },
+  {
+    id: 'dump-pair', // "X": "…", X: '…' y X: …, también dentro de un texto JSON (\"X\": \"…\")
+    re: () => new RegExp(String.raw`(?<![A-Za-z0-9_$])((${DUMP_NAME})(?:\\?["'])?[ \t]*:[ \t]*(?:\\")?)((?<=\\")(?:[^\\\n]|\\(?!"))+|${QUOTED}|[^\s"',}\]\\]+)`, 'g'),
+    accept: (m) => (/^["']/.test(m[3]) || m[1].endsWith('\\"') || (m[3].length >= 6 && !TEST_RESULT_NAME.test(m[2]))) && dumpIsSecret(m[2], m[3]),
+  },
+  {
+    id: 'dump-name-value', // {"name": "X", "value": "…"}, como listan las variables Azure y Kubernetes, con algún campo en el medio
+    re: () => new RegExp(String.raw`("name"\s*:\s*"(${DUMP_NAME})"\s*,\s*(?:"(?!value")\w+"\s*:\s*(?:"[^"\n]*"|\w+)\s*,\s*){0,3}"value"\s*:\s*)(${QUOTED})`, 'gi'),
+    accept: (m) => dumpIsSecret(m[2], m[3]),
+  },
+  {
+    id: 'dump-name-value-yaml', // lo mismo en YAML: `- name: X` y en el renglón de abajo `value: …`
+    re: () => new RegExp(String.raw`^([ \t]*(?:-[ \t]+)?name:[ \t]*["']?(${DUMP_NAME})["']?[ \t]*\n[ \t]*value:[ \t]*)(\S[^\n]*)$`, 'gm'),
+    accept: (m) => dumpIsSecret(m[2], m[3]),
+  },
+  {
+    // la tabla de PowerShell: el nombre al principio del renglón y el valor. Un nombre que llena la columna deja un solo
+    // espacio, y uno cortado (`DEMO_SERVICIO…`) no dice si es de clave: se tapa. En otra tabla
+    // (`RESET_PASSWORD   200 OK en 35 ms`), dos espacios o más y sólo un valor de una palabra
+    id: 'dump-table',
+    re: (opts = {}) => new RegExp(opts.envTable
+      ? String.raw`^((${DUMP_NAME}(?:…|\.\.\.)?)[ \t]+)(\S[^\n]*)`
+      : String.raw`^((${DUMP_NAME})[ \t]{2,})(\S{8,}(?=[ \t]*$))`, 'gm'),
+    // `PASS  src/login.test.ts` es el resultado de una prueba, y `Token  Descripcion`, el título de una tabla
+    accept: (m, opts = {}) => m[2] !== 'PASS' && (opts.envTable || /_/.test(m[2]) || m[2] === m[2].toUpperCase())
+      && (/[….]$/.test(m[2]) || dumpIsSecret(m[2], m[3])),
+  },
+  {
+    // esquema://usuario:clave@servidor; el usuario puede ser un correo. `localhost:5001?para=a@b` y `:5001;Contacto=a@b`
+    // son un puerto con lo que lo sigue
+    id: 'url-password',
+    re: () => /(:\/\/[^\s:/"'[\]]*:)(?!\d{1,5}(?:["']|[?#;,&|]+[\w.-]+=[^=@]))((?:[^\s/"']|'(?=[^\s"'@]*@))+)(?=@)/g,
+  },
+];
+
+/** ¿El texto trae la tabla de variables de PowerShell? Se reconoce por su título subrayado. */
+const isEnvTable = (text) => /^Name[ \t]+Value[ \t]*\n-+[ \t]+-+[ \t]*$/m.test(text);
+
+// Una llave privada ocupa varios renglones: entera, sin su final (la partió el recorte) o sin su principio. Cada renglón
+// puede llevar sangría, o las comillas y el ` +` con que Node parte un texto largo.
+const PEM_END = '-----END [A-Z ]*PRIVATE KEY-----';
+const PEM_OPEN = String.raw`[ \t]*["']?`;
+const PEM_CLOSE = String.raw`(?:\\[nr])*["']?(?:[ \t]+\+)?[ \t]*\n`;
+const PRIVATE_KEY = new RegExp(String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?${PEM_END}|(?:(?:(?:\\[nr])+|${PEM_CLOSE}${PEM_OPEN})[A-Za-z0-9+/=]{20,})*)|^(?:${PEM_OPEN}[A-Za-z0-9+/=]{20,}${PEM_CLOSE})*(?:${PEM_OPEN}[A-Za-z0-9+/=]+${PEM_CLOSE})?${PEM_OPEN}${PEM_END}`, 'gm');
+
+const PEM_MARK = /-----(?:BEGIN|END) [A-Z ]*PRIVATE KEY-----/g;
+const PEM_BODY = new RegExp(String.raw`^${PEM_OPEN}[A-Za-z0-9+/=]{20,}(?:\\[nr])*["']?(?:[ \t]+\+)?[ \t]*$`);
+
+/** ¿Entre la cabecera y el final hay una llave? Un tramo largo con mayúsculas y minúsculas; un hash va en una sola caja. */
+const hasKeyBody = (text) => (text.match(/[A-Za-z0-9+/=]{40,}/g) || []).some((run) => /[a-z]/.test(run) && /[A-Z]/.test(run));
+
+/**
+ * Tapa la llave privada renglón por renglón, sin cambiar cuántos hay. Entre una mención de su cabecera y una de su final
+ * puede haber otra cosa (el resultado de unas pruebas): sin una llave en el medio, ese texto queda.
+ */
+function redactPrivateKeys(text, seen) {
+  if (!text.includes('PRIVATE KEY-----')) return text;
+  return text.replace(PRIVATE_KEY, (m) => {
+    seen();
+    const mentions = (m.match(PEM_MARK) || []).length > 1 && !hasKeyBody(m);
+    return m.split('\n').map((l) => (mentions && !PEM_BODY.test(l) ? l.replace(PEM_MARK, MASK) : MASK)).join('\n');
+  });
+}
+
+/** Tapa las claves con forma de proveedor (la lista del arnés), con la cola que la forma no abarca (la firma de un JWT). */
+function redactProviderShapes(text, seen) {
+  const { ANY } = require('../../../../scripts/lib/provider-secret-shapes.js');
+  return text.replace(new RegExp(String.raw`(?:${ANY.source})[\w+/=-]*`, 'g'), () => { seen(); return MASK; });
+}
+
 /** Las comillas que abren y cierran el valor, para conservarlas al tapar: `'a'\''b'` → `'***'`. */
 function quotesOf(value) {
   const v = String(value);
@@ -140,7 +264,7 @@ function eachFormMatch(text, form, fn, opts = {}) {
   let m;
   while ((m = re.exec(text)) !== null) {
     if (m[0] === '') { re.lastIndex += 1; continue; }
-    if (form.accept && !form.accept(m)) {
+    if (form.accept && !form.accept(m, opts)) {
       // La variable no era un secreto: seguir desde después de su nombre, no saltear el resto del valor.
       re.lastIndex = m.index + m[1].length;
       continue;
@@ -169,10 +293,14 @@ const LEGACY_PATTERNS = [
  * Tapa los secretos de `text`. Devuelve `{ text, count }`.
  * @param {{ legacy?: boolean }} [opts]  legacy=false apaga sólo el tapado general (TYCON_SMOKE_REDACT=0).
  */
-function redact(text, opts = {}) {
+function redact(text, options = {}) {
   let s = String(text === undefined || text === null ? '' : text);
+  const opts = { envTable: isEnvTable(s), ...options };
   let count = 0;
-  for (const form of FORMS) {
+  const seen = () => { count += 1; };
+  // la llave privada va primero: una forma que tape su primer renglón dejaría el resto sin su cabecera
+  s = redactPrivateKeys(s, seen);
+  for (const form of [...FORMS, ...REDACT_ONLY]) {
     let out = '';
     let last = 0;
     eachFormMatch(s, form, (m, prefix, value) => {
@@ -184,6 +312,8 @@ function redact(text, opts = {}) {
     }, opts);
     s = out + s.slice(last);
   }
+  // después de las formas: un valor que ya empieza con `***` se da por tapado, y su cola quedaría como salió
+  s = redactProviderShapes(s, seen);
   if (opts.legacy !== false) {
     for (const [re, rep] of LEGACY_PATTERNS) {
       count += (s.match(re) || []).length;
@@ -371,9 +501,12 @@ function recortarSalida(text, max = SALIDA_MAX_BYTES, tapar = (t) => t) {
   const vTail = [];
   let tb = 0;
   for (let j = lines.length - 1; j >= i && tb < ventana; j -= 1) { const l = deVentana(lines[j]); vTail.unshift(l); tb += bytes(l); }
-  // Ninguna forma del tapado se lleva un salto de línea: las ventanas tapadas tienen las mismas líneas.
-  const hLines = tapar(vHead.join('\n')).split('\n');
-  const tLines = vTail.length ? tapar(vTail.join('\n')).split('\n') : [];
+  // Si entre las dos está la salida entera, se tapa junta y la cola sale de ahí: la ventana de la cola puede ser corta.
+  const juntas = tb < ventana;
+  const hLines = tapar([...vHead, ...(juntas ? vTail : [])].join('\n')).split('\n');
+  const tLines = juntas ? hLines : tapar(vTail.join('\n')).split('\n');
+  // el tapado general puede llevarse un salto (`Basic` al final de un renglón): se cuenta sobre lo tapado
+  const total = juntas ? hLines.length : lines.length;
   const corta = (l) => (bytes(l) > mitad - 40 ? `${cortaSinPartirMascara(l, mitad - 64)} [… línea recortada …]` : l);
   const head = [];
   let hb = 0;
@@ -384,12 +517,12 @@ function recortarSalida(text, max = SALIDA_MAX_BYTES, tapar = (t) => t) {
   }
   const tail = [];
   let kb = 0;
-  for (let j = tLines.length - 1; j >= 0 && lines.length - tail.length > head.length; j -= 1) {
+  for (let j = tLines.length - 1; j >= 0 && total - tail.length > head.length; j -= 1) {
     const l = corta(tLines[j]);
     if (kb + bytes(l) > mitad) break;
     tail.unshift(l); kb += bytes(l);
   }
-  const omitidas = lines.length - head.length - tail.length;
+  const omitidas = total - head.length - tail.length;
   return [...head, `[… ${omitidas} líneas omitidas …]`, ...tail].join('\n');
 }
 
@@ -411,7 +544,8 @@ const LINEA_TAPADA = '[línea tapada: el freno del commit la lee como un secreto
 function salidaParaGuardar(buf, opts = {}) {
   const texto = (Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf)).replace(/\r\n/g, '\n');
   let count = 0;
-  const tapar = (t) => { const r = redact(t, { ...opts, literal: true }); count += r.count; return r.text; };
+  const envTable = isEnvTable(texto);   // sobre la salida entera: el recorte puede dejar el título en la otra punta
+  const tapar = (t) => { const r = redact(t, { ...opts, literal: true, envTable }); count += r.count; return r.text; };
   let out = recortarSalida(texto, SALIDA_MAX_BYTES, tapar);
   const vistas = new Set(findLeaksInContent(out).map((l) => l.line));
   if (vistas.size) {
