@@ -107,6 +107,33 @@ function elegir({ casa, dir, tree, nombre, sesion = 'ses-mr' }) {
 }
 
 /**
+ * Para las pruebas que no son de los modos: con la llave de los modos prendida, cada entrada (`pipeline.js start`,
+ * `marker.js adhoc set`, `coordination.js open`) pregunta el modo y la prueba se frenaría ahí. Deja registrado en la rama
+ * de `dir` el modo predeterminado de fábrica («Funcionalidad nueva», el arnés de hoy), con el click de la persona en
+ * `casa`, como lo dejaría ella al contestar el cuadro. Se llama después de crear la rama donde arranca la ejecución.
+ * → `{ registro, env }`: `env` va en el entorno de los guiones que lanza la prueba, para que lean el click en `casa` (la
+ * casa de la cuenta, account-home-stub.js). Con la llave apagada no hace nada (`{ registro: null, env: {} }`): la prueba
+ * corre igual que antes.
+ */
+function modoPredeterminado({ casa, dir, sesion = 'ses-predeterminado', tree = null }) {
+  if (!WMC.LIVE) return { registro: null, env: {} };
+  const def = WM.FACTORY_MODES.find((m) => m.default);
+  const registro = elegir({ casa, dir, tree, nombre: def.name, sesion });
+  return { registro, env: { TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB}`.trim() } };
+}
+
+/**
+ * La llave de los modos para los guiones que lanza una prueba, sin importar cómo está guardada: escribe en `dir` el
+ * archivo que se carga antes de cada guion y la deja en `prendida`. Sirve para abrir algo con una llave y seguirlo con
+ * la otra. → el `env` que va en el entorno de esos guiones.
+ */
+function llave({ dir, prendida }) {
+  const f = path.join(dir, `llave-de-los-modos-${prendida ? 'prendida' : 'apagada'}.js`);
+  fs.writeFileSync(f, `'use strict';\nrequire(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))}).LIVE = ${prendida ? 'true' : 'false'};\n`);
+  return { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${f}`.trim() };
+}
+
+/**
  * La casa de prueba con el arnés enlazado y un repo; con `modos` y `nombre`, el registro de ese modo en la rama.
  * Devuelve cómo correr un guion del pipeline en esa casa con una sesión (`correr`), abrir la corrida (`arrancar`) y leer
  * o escribir el marcador y los registros de la máquina.
@@ -175,4 +202,4 @@ function codexDeMentira(E, sid, revisores, { conSet = true } = {}) {
   return { r, argv };
 }
 
-module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, entorno, codexDeMentira, limpiar };
+module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, modoPredeterminado, llave, entorno, codexDeMentira, limpiar };

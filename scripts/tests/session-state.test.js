@@ -32,6 +32,7 @@ const OFFICE = path.join(ROOT, 'scripts', 'tools', 'office.js');
 const { stateDir } = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
 const STEPS = require(path.join(SCRIPTS, 'lib', 'steps.js'));
 const { conVentana } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { modoPredeterminado } = require(path.join(SCRIPTS, 'tests', 'lib', 'mode-run.js'));
 
 const lib = () => require(LIB);
 const FIELDS = ['schema', 'session', 'tool', 'name', 'sentence', 'step', 'endAt', 'endWithoutHour', 'waitingForOwner', 'waitingFor', 'updatedAt', 'pid', 'busy'];
@@ -445,8 +446,10 @@ test('T32 OtherSession_ClearAndRestore_UpdateItsFile @story-2.81 @ac-20 — los 
   fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
   git('add', '.');
   git('commit', '-qm', 'inicio');
+  // con la llave de los modos prendida, las ejecuciones abren con el modo predeterminado ya elegido
+  const modo = modoPredeterminado({ casa: home, dir: repo });
   const w = { home, sdir: stateDir(home) };
-  const env = (sid, extra = {}) => cleanEnv(home, { TYCON_HOME: '', TYCON_GUIDES_DIR: ROOT, CLAUDE_CODE_SESSION_ID: sid, ...extra });
+  const env = (sid, extra = {}) => cleanEnv(home, { TYCON_HOME: '', TYCON_GUIDES_DIR: ROOT, CLAUDE_CODE_SESSION_ID: sid, ...modo.env, ...extra });
   const run = (script, args, sid, extra) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: repo });
   const start = (sid) => { const r = run('pipeline.js', ['start', '--story', stories[sid], '--repo', repo, '--brief'], sid); assert.strictEqual(r.status, 0, r.stderr + r.stdout); };
   const withStep = (sid) => lib().update(w.sdir, sid, { step: 'Implementar', sentence: 'Va por el paso «Implementar».' }, { create: true, tool: 'claude' });
@@ -573,8 +576,10 @@ test('T118 Park_LostRestoreNewRun @story-2.81 @ac-60 — la salida del dueño si
   fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
   git('add', '.');
   git('commit', '-qm', 'inicio');
+  // con la llave de los modos prendida, las ejecuciones abren con el modo predeterminado ya elegido
+  const modo = modoPredeterminado({ casa: home, dir: repo });
   const w = { home, sdir: stateDir(home) };
-  const env = (sid, extra = {}) => cleanEnv(home, { TYCON_HOME: '', TYCON_GUIDES_DIR: ROOT, CLAUDE_CODE_SESSION_ID: sid, ...extra });
+  const env = (sid, extra = {}) => cleanEnv(home, { TYCON_HOME: '', TYCON_GUIDES_DIR: ROOT, CLAUDE_CODE_SESSION_ID: sid, ...modo.env, ...extra });
   const run = (script, args, sid, extra) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: repo });
   const start = (sid) => { const r = run('pipeline.js', ['start', '--story', stories[sid], '--repo', repo, '--brief'], sid); assert.strictEqual(r.status, 0, r.stderr + r.stdout); };
   const park = (id) => { const r = run('marker.js', ['park', id, '--queue'], 's-z'); assert.strictEqual(r.status, 0, r.stderr + r.stdout); };
