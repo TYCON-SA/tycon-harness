@@ -757,8 +757,13 @@ PY
   corte
   ! en_copia rm program/harness/team-skill-extras.json && ok "la copia ya no tiene team-skill-extras.json" || mal "no pude sacar team-skill-extras.json de la copia fija"
   harness_lab_bootstrap startup >/dev/null 2>&1
-  log_cc="$(node -e "const fs = require('fs'); try { process.stdout.write(fs.readFileSync(require(process.argv[1]).paths(process.argv[2]).log, 'utf8').trim().split('\n').slice(-4).join(' | ')); } catch (e) { process.stdout.write(e.message); }" "$STATE_JS" "$LAB_HOME")"
-  [ "$(estado "d['version']['number']")" = 2026.10.07.1 ] && ok "con un archivo que la 2 trae y falta, la salud sigue en rojo y vuelve a la 1" || mal "no volvió atrás con la copia de verdad incompleta: versión $(estado "d['version']['number']"), failed $(estado "d.get('failed')"), candado $([ -e "$lock_cc" ] && echo tomado || echo libre) — registro: $log_cc — doctor: $(harness_release doctor 2>&1 | grep -i "copia fija" | head -3 | tr '\n' ' ')"
+  if [ "$(estado "d['version']['number']")" = 2026.10.07.1 ]; then ok "con un archivo que la 2 trae y falta, la salud sigue en rojo y vuelve a la 1"
+  else
+    # cada dato en su renglón: el resumen de la CI corta cada renglón que falla a unas 300 letras
+    mal "no volvió atrás con la copia de verdad incompleta: versión $(estado "d['version']['number']"), failed.reason $(estado "(d.get('failed') or {}).get('reason')"), candado $([ -e "$lock_cc" ] && echo tomado || echo libre)"
+    while IFS= read -r l; do mal "registro: $l"; done < <(node -e "const fs = require('fs'); try { console.log(fs.readFileSync(require(process.argv[1]).paths(process.argv[2]).log, 'utf8').split(/\r?\n/).filter(Boolean).slice(-10).map((x) => x.slice(0, 260)).join('\n')); } catch (e) { console.log(e.message); }" "$STATE_JS" "$LAB_HOME")
+    while IFS= read -r l; do mal "doctor: ${l:0:260}"; done < <(harness_release doctor 2>&1 | grep -i "copia fija" | head -3)
+  fi
   case "$(estado "d.get('notice') or ''")" in *"copia fija de arranque incompleta"*team-skill-extras.json*) ok "el aviso nombra el archivo que falta" ;; *) mal "el aviso: $(estado "d.get('notice')")" ;; esac
   case "$(estado "d.get('notice') or ''")" in *lab-retired.js*) mal "el aviso cuenta también el módulo retirado: $(estado "d.get('notice')")" ;; *) ok "el aviso no cuenta el módulo retirado" ;; esac
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
