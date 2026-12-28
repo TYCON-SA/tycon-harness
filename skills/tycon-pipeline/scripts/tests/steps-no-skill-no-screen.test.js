@@ -211,6 +211,29 @@ test('T5 CorridaAbierta_ConservaElArchivoDelPlan @story-8.305 @ac-5', () => {
   }
 });
 
+test('Plan_SugiereSinFrenar @story-9.31', () => {
+  const s = seccion(leer('step-03-plan.md'), '## Sugerencias, sólo en un repo de producto').replace(/\n> ?/g, ' ').replace(/\s+/g, ' ');
+  // las dos preguntas, los dos mensajes con la respuesta que espera cada uno, y qué pasa si nadie contesta
+  for (const dicho of [/cambian el mismo dato, y si [^.]*llega tarde, dos veces/, /siempre se cumple <regla>/, /plata, fechas/,
+    /«hacé el modelo»\. Si no, sigo igual/, /«sumá la prueba al azar»\. Si no, sigo igual/, /no frena/, /sin esperar la respuesta/,
+    /`Sugerencia: /, /Ante la duda, es «no»/, /en tu último mensaje del turno, [^.]*en un párrafo aparte y sin agregar una opinión/,
+    /cuatro cosas: qué puede pasar \(la frase\), qué ofrecés, que no frena y qué contestar/, /la de la librería dice también que sumarla hace que el plan lo apruebe una persona/i,
+    /Este repo no tiene la librería, y sumarla hace que el plan lo apruebe una persona\. Si la querés/]) assert.match(s, dicho);
+  assert.match(s, /Sólo con el sí de la persona se escribe algo/);
+  // la guía baja el jar con la dirección de la prueba de los modelos: su versión y su huella tienen que ser las mismas
+  const [, version, huella] = delArnes('scripts/tests/signature-model.test.sh').match(/^JAR_URL=".*\/v([\d.]+)\/tla2tools\.jar"\nJAR_SHA=(\w{64})$/m);
+  for (const [guia, dichos] of [['guides/formal-checks.md', [/con el plan ya aprobado no lo cambia/, /«el modelo no mostró la falla que sugerí»/, /antes de cada ejecución/,
+      /también dice «No pude correr el modelo», con el motivo\. Nunca lo cuenta como hecho/]],
+    ['guides/formal-checks.en.md', [/after the plan was approved does not change it/, /«el modelo no mostró la falla que sugerí»/, /before every run/,
+      /also says «No pude correr el modelo», with the reason\. It never counts it as done/]]]) {
+    const g = enUnaLinea(guia);
+    for (const dicho of dichos) assert.match(g, dicho, guia);
+    assert.ok(g.includes('-metadir') && g.includes(huella), guia);
+    assert.deepStrictEqual([...new Set(g.match(/tla2tools[-\w.]*\.jar/g))], [`tla2tools-${version}.jar`], guia);
+  }
+  assert.match(s, /`~\/\.claude\/tycon-harness\/guides\/formal-checks\.md`/);
+});
+
 // 🔴 Falla con: la guía que compara el primer veredicto contra una base del último (la de los 149 resultados), o que
 // no dice lo medido antes y después.
 test('T7 MedicionPendiente_TraeLaBaseYLaRegla @story-8.305 @ac-6', () => {
