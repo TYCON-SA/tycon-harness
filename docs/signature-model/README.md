@@ -422,6 +422,12 @@ falla y no graba nada. `Fix` es el arranque del #3422: `harness/` más nueva que
 - **El arreglo vale desde que la versión que se instala lo trae**: el arranque que retoma el corte corre el código de
   `harness/`, el de la versión nueva.
 - **Fuera del modelo:** el corte de la vuelta atrás misma, y una versión que se corta y además no arranca.
+- **También fuera: la copia fija y su lista (T-2371).** Con la salud en verde, la actualización refresca la copia fija,
+  borra los módulos que la versión nueva ya no trae y recién después graba la lista nueva. Cortada en ese hueco, la
+  salud retomada leía la lista vieja, daba la copia por incompleta y volvía a la versión anterior. La máquina quedaba
+  ahí: la versión siguiente fallaba por lo mismo. `NoFalseMark` no lo veía porque el modelo no tiene la copia. Desde
+  T-2371, con la salud pendiente, el doctor no cuenta como faltante lo que la versión juzgada ya no trae. Lo que sí trae
+  y falta sigue dando falla. Lo prueba el caso CC de `harness-release.test.sh`.
 - **También fuera: la limpieza de `versions/` en la forma con enlaces (T-2379).** Una salud pendiente que sale en rojo al
   arrancar vuelve por el enlace, y la versión deshecha queda sin enlace en el mismo arranque que corre desde ella. La
   limpieza la borraba ahí, lo que el programa cargaba después ya no estaba y el arranque se caía sin grabar: el estado
