@@ -429,7 +429,12 @@ test('T45 RuleCheck_SumarRevisionDelPlan_UnaVezYSinPaso @story-9.10 @ac-13', () 
     [['plan-review', 'base-de-datos', 'db/0042.sql', 'revisión del plan: lo pide la regla Base de datos, por db/0042.sql']]);
   assert.deepEqual(s.workMode.pasos, m.workMode.pasos, 'no entra en pasos');
   assert.deepEqual(s.stepsPending, ['approve-plan'], 'ni en los pendientes');
-  assert.deepEqual(anotado.map((x) => [x.name, x.paso, x.regla, x.step]), [['rule-added', 'plan-review', 'base-de-datos', 'approve-plan']]);
+  assert.deepEqual(anotado.map((x) => [x.name, x.paso, x.regla, x.step, x.corrio]), [['rule-added', 'plan-review', 'base-de-datos', 'approve-plan', null]]);
+  // si corrió o no, como lo dice quien llama: el pedido lo cuenta
+  const deVuelta = [];
+  RC.sumarRevisionDelPlan(m, { regla: 'pagos', nombre: 'Pagos', archivo: 'a.cs' }, { log: (x) => deVuelta.push(x), corrio: false });
+  RC.sumarRevisionDelPlan(m, { regla: 'pagos', nombre: 'Pagos', archivo: 'a.cs' }, { log: (x) => deVuelta.push(x), corrio: true });
+  assert.deepEqual(deVuelta.map((x) => x.corrio), [false, true]);
   // dos veces: ni otro renglón ni otro registro
   assert.equal(RC.sumarRevisionDelPlan(s, { regla: 'permisos', nombre: 'Permisos', archivo: 'a.js' }, { log: (x) => anotado.push(x) }), s);
   assert.equal(anotado.length, 1);
