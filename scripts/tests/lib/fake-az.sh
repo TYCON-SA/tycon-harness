@@ -38,6 +38,9 @@
 #   defaultBranch: 'refs/heads/main'}`.
 # · `politicas`: `repos policy list --repository-id ID --branch refs/heads/B --project P` → `politicas-ID.json` (la lista
 #   tal cual, sin filtrar: el filtro por rama y por tipo es del lector); sin fixture, `[]` (una rama sin reglas).
+# · `repos-listar`: `repos list --project P` → `repos-P.json`; sin fixture, `[]` (un proyecto sin repos).
+# · `politica-crear`: `repos policy approver-count create --repository-id ID --branch B …` (con las ocho opciones que az
+#   exige; sin una sale 1) suma la regla a `politicas-ID.json`, con su alcance en `refs/heads/B`, y la devuelve.
 #
 # · `categorias`: `devops invoke --area wit --resource workitemtypecategories --route-parameters project=P` →
 #   `categorias-P.json`; sin fixture, un proceso cuyo elemento de backlog por defecto es el Bug.
@@ -168,7 +171,9 @@ else if (tiene('repos', 'pr', 'create')) paso = 'pr-crear';
 else if (tiene('repos', 'pr', 'update')) paso = 'pr-actualizar';
 else if (tiene('repos', 'pr', 'show')) paso = 'pr-ver';
 else if (tiene('repos', 'policy', 'list')) paso = 'politicas';
+else if (tiene('repos', 'policy', 'approver-count', 'create')) paso = 'politica-crear';
 else if (args[0] === 'repos' && args[1] === 'show') paso = 'repo-ver';
+else if (args[0] === 'repos' && args[1] === 'list') paso = 'repos-listar';
 else if (tiene('pipelines', 'runs', 'list')) paso = 'builds';
 else if (tiene('pipelines', 'runs', 'show')) paso = 'corrida';
 else if (tiene('pipelines', 'list')) paso = 'definiciones';
@@ -597,6 +602,28 @@ switch (paso) {
   case 'politicas': {
     if (!arg('--repository-id') || !arg('--branch')) falla('repos policy list: falta --repository-id o --branch');
     out(fixJson(`politicas-${arg('--repository-id')}.json`, []));
+    break;
+  }
+  case 'repos-listar': {
+    if (!arg('--project')) falla('repos list: falta --project');
+    out(fixJson(`repos-${arg('--project')}.json`, []));
+    break;
+  }
+  case 'politica-crear': {
+    // las ocho opciones que az exige; la regla nueva queda en politicas-ID.json, donde la lee la relectura
+    for (const k of ['--repository-id', '--branch', '--minimum-approver-count', '--creator-vote-counts', '--reset-on-source-push', '--allow-downvotes', '--blocking', '--enabled']) {
+      if (arg(k) === undefined) falla(`repos policy approver-count create: falta ${k}`);
+    }
+    const id = arg('--repository-id');
+    const rama = String(arg('--branch'));
+    const lista = fixJson(`politicas-${id}.json`, []);
+    const nueva = { id: 900 + lista.length, isEnabled: arg('--enabled') === 'true', isBlocking: arg('--blocking') === 'true', isDeleted: false,
+      type: { id: 'id-del-tipo-de-revisores', displayName: 'Minimum number of reviewers' },
+      settings: { minimumApproverCount: Number(arg('--minimum-approver-count')), creatorVoteCounts: arg('--creator-vote-counts') === 'true',
+        resetOnSourcePush: arg('--reset-on-source-push') === 'true', allowDownvotes: arg('--allow-downvotes') === 'true',
+        scope: [{ repositoryId: id, refName: rama.startsWith('refs/') ? rama : `refs/heads/${rama}`, matchKind: 'Exact' }] } };
+    fs.writeFileSync(path.join(FIX, `politicas-${id}.json`), JSON.stringify([...lista, nueva]));
+    out(nueva);
     break;
   }
   default: falla(`doble-az: paso sin respuesta: ${paso}`, 2);
