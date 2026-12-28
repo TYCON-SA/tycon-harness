@@ -730,3 +730,95 @@ test('T31 MarcadorDeAntes_ConPruebaMarcadaCodigo @story-8.195 @ac-31 — sin el 
     assert.strictEqual(readRun(JSON.stringify(despues), NOW).reloop, null);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
+
+// ── El cartel y la oficina con el modo de trabajo ────────────────────────────────────────────────────────────────
+
+const PIPE_LIB = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib');
+/** Un marcador con el modo de fábrica `id` y los pasos `done` hechos, como los escribe el pipeline. `core`: el núcleo le sumó los revisores. */
+function markerWithMode(id, done, { core = false, ...extra } = {}) {
+  const WM = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
+  const mode = WM.FACTORY_MODES.find((m) => m.id === id);
+  const pasos = WM.stepsOf(mode);
+  const FLAGS = { 'adversarial-pass': 'deepReviewDone', 'live-check': 'dodRuntimeChecked' };
+  const m = {
+    storyId: '9.18', stepScheme: 2, startedAt: at(0), autonomous: true,
+    stepsCompleted: done.filter((p) => !FLAGS[p]), stepsPending: pasos.filter((p) => !done.includes(p) && !FLAGS[p]),
+    stepTimings: Object.fromEntries(done.map((p, i) => [p, { startedAt: at(i * 2), completedAt: at(i * 2 + 1) }])),
+    ...Object.fromEntries(done.filter((p) => FLAGS[p]).map((p) => [FLAGS[p], true])),
+    workMode: { id, nombre: mode.name, pasos }, ...extra,
+  };
+  return core ? require(path.join(PIPE_LIB, 'run-mode.js')).addCore(m, [{ id: 'pagos', strength: 'strong', file: 'src/Cobro.cs' }], { log() {} }) : m;
+}
+const UNTIL_PLAN = ['start', 'validate-story', 'plan', 'approve-plan'];
+
+test('T5 Board_ConModo_PasoNDeM @story-9.18 @ac-4 @ac-5 — cuenta los pasos del modo, lo nombra y tacha los que no hace', async () => {
+  const { readRun, boardLine, pipelineTable } = await mod('run.mjs');
+  const run = readRun(JSON.stringify(markerWithMode('improvement', UNTIL_PLAN)), NOW);
+  assert.match(boardLine(run, 10), /^Story 9\.18 · Implementar · paso 5 de 9 · Mejora · /);
+  const table = pipelineTable(run);
+  assert.match(table, /^Story 9\.18 — Implementar · paso 5 de 9 · Mejora · /);
+  assert.deepStrictEqual(table.split('\n').slice(4).map((l) => l.split(' | ').slice(0, 2).join(' | ')), [
+    '| 1. Arranque | hecho', '| 2. Validar la historia | hecho', '| 3. Armar el plan | hecho', '| 4. Aprobar el plan | hecho',
+    '| 5. Implementar | corriendo', '| 6. Correr las pruebas | pendiente', '| 7. Revisores | pendiente',
+    '| Pase adversarial | salteado por el modo', '| 8. Hallazgos | pendiente', '| Probar en vivo | salteado por el modo',
+    '| 9. Preparar el pull request | pendiente']);
+  assert.match(table, /\| Pase adversarial \| salteado por el modo \| — \|/);
+  // con todos hechos, llega a M de M
+  const all = readRun(JSON.stringify(markerWithMode('small-change', ['start', 'implement', 'run-tests', 'prepare-commit'])), NOW);
+  assert.strictEqual(all.current, null);
+  assert.match(boardLine(all, 10), / · 4 de 4 hechos · Cambio chico · /);
+});
+
+test('T5b Board_ModoSinRevisores_SinOtraVuelta @story-9.18 @ac-4 — un modo sin revisores no habla de otra vuelta; con ellos, como siempre', async () => {
+  const { readRun, boardLine } = await mod('run.mjs');
+  const otraVuelta = { round: 2, archivos: ['src/a.js'], desde: at(20) };
+  const without = readRun(JSON.stringify(markerWithMode('small-change', ['start', 'implement', 'run-tests'], { otraVuelta })), NOW);
+  assert.strictEqual(without.reloop, null);
+  assert.match(boardLine(without, 10), /^Story 9\.18 · Preparar el pull request · paso 4 de 4 · Cambio chico · /);
+  const added = readRun(JSON.stringify(markerWithMode('small-change', ['start', 'implement', 'run-tests', 'reviewers', 'findings'], { core: true, otraVuelta })), NOW);
+  assert.match(boardLine(added, 10), /falta revisar lo cambiado después de los revisores \(vuelta 2, 1 archivo\) · 4 de 6 hechos · Cambio chico/);
+});
+
+test('T7 Board_IgualQueLaOficina @story-9.18 @ac-4 @ac-11 — el mismo marcador da la misma cuenta en el cartel y en la oficina', async () => {
+  const { readRun, SKIPPED_TEXT } = await mod('run.mjs');
+  const { stagesOf } = require(path.join(RAIZ, 'scripts', 'tools', 'work-in-progress.js'));
+  let compared = 0;
+  for (const id of ['new-feature', 'improvement', 'small-change', 'urgent']) {
+    for (const core of [false, true]) {
+      const { pasos } = markerWithMode(id, [], { core }).workMode;
+      for (let n = 0; n <= pasos.length; n += 1) {
+        const m = markerWithMode(id, pasos.slice(0, n), { core });
+        const run = readRun(JSON.stringify(m), NOW);
+        const office = stagesOf(m);
+        const label = `${id}, núcleo ${core}, ${n} hechos`;
+        const own = office.steps.filter((s) => !s.skipped);
+        assert.deepStrictEqual([run.done, run.total], [n, pasos.length], label);
+        assert.deepStrictEqual([own.filter((s) => s.done).length, own.length], [run.done, run.total], label);
+        assert.strictEqual(office.progress, Math.round((100 * run.done) / run.total), label);
+        assert.strictEqual(office.current, run.current ? run.current.id : null, label);
+        assert.strictEqual(office.mode, run.mode, label);
+        assert.deepStrictEqual(office.steps.filter((s) => s.skipped).map((s) => s.id), run.rows.filter((r) => r.state === SKIPPED_TEXT).map((r) => r.id), label);
+        compared += 1;
+      }
+      assert.strictEqual(stagesOf(markerWithMode(id, pasos, { core })).progress, 100, `${id}: el avance llega a 100`);
+    }
+  }
+  assert.ok(compared > 40, `se compararon ${compared} marcadores`);
+});
+
+test('T2 Pantallas_SinModo_ComoHoy @story-9.18 @ac-2 @ac-19 — sin modo, el cartel, /pipeline y la foto de la oficina son los de siempre', async () => {
+  const { readRun, boardLine, pipelineTable } = await mod('run.mjs');
+  const { stagesOf } = require(path.join(RAIZ, 'scripts', 'tools', 'work-in-progress.js'));
+  const m = markerWithMode('new-feature', [...UNTIL_PLAN, 'implement', 'run-tests']);
+  delete m.workMode;
+  const run = readRun(JSON.stringify(m), NOW);
+  assert.strictEqual(boardLine(run, 10), 'Story 9.18 · Revisores · paso 7 de 11 · 29 min en este paso · 40 min en total · contexto usado 10 %');
+  const table = pipelineTable(run);
+  assert.match(table, /^Story 9\.18 — Revisores · paso 7 de 11 · 40 min en total\n/);
+  assert.match(table, /\| 7\. Revisores \| corriendo \| — \|\n\| 8\. Pase adversarial \| pendiente \| — \|/);
+  assert.doesNotMatch(table, /salteado/);
+  const photo = stagesOf(m);
+  assert.deepStrictEqual(Object.keys(photo), ['steps', 'current', 'progress']);
+  assert.ok(photo.steps.length === 11 && photo.steps.every((s) => Object.keys(s).join() === 'id,name,done'), JSON.stringify(photo.steps));
+  assert.deepStrictEqual([photo.current, photo.progress], ['reviewers', 55]);
+});

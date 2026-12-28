@@ -76,6 +76,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const PLATFORM = path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js');
 const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
 const { stepName, isDone, byId, schemeOf, pendingSteps, STEPS } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
+const { has } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-facts.js'));
 const { tiempos } = require(path.join(ROOT, 'scripts', 'metrics', 'step-times.js'));
 const { parsePipelinesBlock } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-checks.js'));
 const ENTERED = require(path.join(ROOT, 'scripts', 'lib', 'entered-sessions.js'));
@@ -582,11 +583,13 @@ const promisedOf = (m) => {
   return Number.isFinite(t) && Number.isFinite(min) && min > 0 ? t + min * 60000 : null;
 };
 
-// Los pasos de una corrida, en orden, con los hechos marcados: para quien la dibuja (el comando /office).
+// Los pasos de una corrida, en orden, con los hechos marcados: para quien la dibuja (el comando /office). Con modo de
+// trabajo (`workMode`), los que el modo no hace van con `skipped` y no cuentan: ni para el avance ni como el que sigue.
 function stagesOf(m) {
-  const steps = STEPS.map((s) => ({ id: s.id, name: s.name, done: isDone(m, s.id) }));
-  const current = steps.find((s) => !s.done);
-  return { steps, current: current ? current.id : null, progress: Math.round((100 * steps.filter((s) => s.done).length) / steps.length) };
+  const steps = STEPS.map((s) => ({ id: s.id, name: s.name, done: isDone(m, s.id), ...(has(m, s.id) ? {} : { skipped: true }) }));
+  const own = steps.filter((s) => !s.skipped);
+  const current = own.find((s) => !s.done);
+  return { steps, current: current ? current.id : null, progress: Math.round((100 * own.filter((s) => s.done).length) / own.length), ...(m.workMode && m.workMode.nombre ? { mode: m.workMode.nombre } : {}) };
 }
 const MAIN_BRANCHES = ['main', 'master'];
 const PER_QUERY_MS = 15000;

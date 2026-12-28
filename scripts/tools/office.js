@@ -494,7 +494,7 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
     // el «mientras tanto» es de ahora: tocado en la última hora y después de que arrancó la corrida
     const current = !Number.isFinite(x.meanwhileAt) || (nowMs - x.meanwhileAt <= LOOSE_STALE_MS && !(Number.isFinite(x.runStartedAt) && x.meanwhileAt < x.runStartedAt));
     if (meanwhile && current) { a.mientras = meanwhile; a.mientrasEstado = 'trabajando'; }
-    if (x.steps) { a.pasos = x.steps; a.avance = x.progress; }
+    if (x.steps) { a.pasos = x.steps; a.avance = x.progress; if (x.mode) a.modo = x.mode; }
     // el renglón del paso, el mismo que /wip muestra en Estado (run-lines.js): sólo de la ejecución que la tarjeta dibuja, y
     // no con una marca, que ya dice lo suyo
     if (!replaced && !x.mark && typeof x.stepLine === 'string' && x.stepLine) a.renglon = x.stepLine;
