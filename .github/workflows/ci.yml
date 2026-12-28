@@ -116,7 +116,9 @@ jobs:
         node: [24]
         part: [checks, controls-bench, controls-bench-base, suites-1-of-5, suites-2-of-5, suites-3-of-5, suites-4-of-5, suites-5-of-5]
     steps:
+      # 20 minutos: lo normal son segundos, y una descarga colgada no espera el tope del trabajo entero (T-2416)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 20
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -294,6 +296,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 20
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -338,6 +341,7 @@ jobs:
         scenario: [all, waiver, old-node, npx]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 20
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -386,6 +390,7 @@ jobs:
         scenario: [install-pwsh, install-gitbash, update-published, edges, brakes-by-shell, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 20
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -449,6 +454,7 @@ jobs:
         scenario: [bench-1-of-6, bench-2-of-6, bench-3-of-6, bench-4-of-6, bench-5-of-6, bench-6-of-6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 20
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -568,6 +574,7 @@ jobs:
       checks: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 20
         with:
           fetch-depth: 0
           persist-credentials: false
