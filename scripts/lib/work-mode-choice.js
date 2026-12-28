@@ -689,11 +689,16 @@ function porQueAprobo(l) {
  * de lo que escribe el agente.
  */
 function lineasDelPlan({ repo, tandas, casa, conAprobacion = true }) {
+  const noMedido = (motivo) => [conAprobacion ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`];
   let texto;
-  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) {
-    return conAprobacion ? ['Aprobación del plan: no medido — no pude leer el registro de esta máquina'] : [];
+  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (e) {
+    // sin registro todavía no hay nada que una regla haya sumado; ilegible, no se sabe, y se dice
+    if (!conAprobacion && e && e.code === 'ENOENT') return [];
+    return noMedido('no pude leer el registro de esta máquina');
   }
+  // sin una rama con nombre, los renglones de otra corrida del mismo repo se confundirían con los de ésta
   const rama = ramaDe(repo);
+  if (!rama || rama === 'HEAD') return noMedido('la copia no está en una rama con nombre');
   const { nativeRecord } = rutas();
   const aprobaciones = new Map();
   // un renglón por regla y control: «revisores» se anota una vez por paso (Revisores y Hallazgos) con el mismo texto, y
@@ -703,23 +708,28 @@ function lineasDelPlan({ repo, tandas, casa, conAprobacion = true }) {
     let l;
     try { l = JSON.parse(t); } catch (_) { continue; }
     l = nativeRecord(l);
-    if (!l || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
+    if (!l || !l.repo || real(l.repo) !== repo) continue;
+    // una regla que sumó sin poder anotar la rama sale igual, marcada: callarla escondería un control
+    const sinRama = l.name === 'rule-added' && l.rama == null;
+    if (l.rama !== rama && !sinRama) continue;
     const tanda = l.tanda == null ? null : String(l.tanda);
     if (tanda != null && !tandas.includes(tanda)) continue;
     if (l.name === 'plan-approval' && l.status === 'ok' && l.aprobador) aprobaciones.set(`${tanda}\0${l.story || ''}`, l);
     if (l.name === 'rule-added' && l.renglon) {
-      const que = String(l.renglon).replace(/, por .*$/, '');
+      // el texto del registro, en un renglón: un nombre de archivo con un salto de línea no arma un renglón falso
+      const que = una(String(l.renglon).replace(/, por .*$/, ''), 160) + (sinRama ? ' (rama sin anotar)' : '');
       const clave = `${l.regla || ''}\0${que}`;
       const r = reglas.get(clave) || { que, archivos: [] };
-      if (l.archivo && !r.archivos.includes(l.archivo)) r.archivos.push(l.archivo);
+      const archivo = l.archivo ? una(l.archivo, 160) : null;
+      if (archivo && !r.archivos.includes(archivo)) r.archivos.push(archivo);
       reglas.set(clave, r);
     }
   }
   const out = [];
   if (conAprobacion) {
     const varias = new Set([...aprobaciones.values()].map((l) => l.story || '')).size > 1;
-    out.push(...(aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan${varias && l.story ? ` (historia ${l.story})` : ''}: `
-      + `${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'} · ${porQueAprobo(l)}`)
+    out.push(...(aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan${varias && l.story ? ` (historia ${una(l.story, 40)})` : ''}: `
+      + `${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'} · ${una(porQueAprobo(l), 200)}`)
       : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama']));
   }
   // «revisores: lo pide la regla X, por a.cs» (rule-check.js renglon) → «Se sumó: revisores — lo pide la regla X, por a.cs y 2 más»

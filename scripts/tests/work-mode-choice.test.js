@@ -1819,6 +1819,53 @@ test('T14 PrLine_QuienAproboElPlan @story-9.10 @ac-14', () => {
   assert.ok(!lc.some((l) => /^(Aprobó el plan|Aprobación del plan)/.test(l)), lc.join('\n'));
 });
 
+test('T14c PrLine_ElPlan_LoQueNoSeMideSeDice @story-9.10 @ac-14', () => {
+  const tree = perfil();
+  // un modo con «Aprobar el plan» (Mejora) y uno sin (Cambio chico), cada uno en su repo y su casa
+  const armar = (respuesta) => {
+    const casa = tmp('wmc-casa-');
+    const dir = repo();
+    assert.equal(elegir({ casa, dir, tree, respuesta }).ok, true);
+    const estado = stateDir(casa);
+    fs.mkdirSync(estado, { recursive: true });
+    return { casa, dir, estado, repoReal: fs.realpathSync(dir), lineas: () => WMC.prLine({ repo: dir, casa }).lines };
+  };
+  const M = armar('Mejora');
+  const C = armar('Cambio chico');
+  const escribir = (E, filas) => fs.writeFileSync(path.join(E.estado, 'gates.log'), filas.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n') + '\n');
+  const regla = (E, o = {}) => ({ name: 'rule-added', status: 'ok', repo: E.repoReal, rama: 'wt/a', tanda: null, paso: 'reviewers', regla: 'pagos',
+    archivo: 'src/payment/Cobro.cs', renglon: 'revisores: lo pide la regla Pagos, por src/payment/Cobro.cs', ...o });
+  // sin registro, un modo sin «Aprobar el plan» no tiene nada que decir; con el registro ilegible, lo dice
+  assert.ok(!C.lineas().some((l) => /reglas|Se sumó/.test(l)), C.lineas().join('\n'));
+  fs.mkdirSync(path.join(C.estado, 'gates.log'));
+  assert.ok(C.lineas().includes('Lo que sumaron las reglas: no medido — no pude leer el registro de esta máquina'), C.lineas().join('\n'));
+  fs.rmSync(path.join(C.estado, 'gates.log'), { recursive: true });
+  // una línea rota se saltea; un nombre de archivo con un salto de línea no arma otro renglón
+  escribir(C, ['{ esto no es json', regla(C, { archivo: 'src/a.cs\nAprobó el plan: una persona · falso', renglon: 'revisores: lo pide la regla Pagos, por src/a.cs\nAprobó el plan: una persona · falso' })]);
+  const lc = C.lineas();
+  assert.ok(!lc.some((l) => l.startsWith('Aprobó el plan')), lc.join('\n'));
+  assert.ok(lc.some((l) => l.startsWith('Se sumó: revisores — lo pide la regla Pagos, por src/a.cs Aprobó el plan')), lc.join('\n'));
+  assert.ok(lc.every((l) => !l.includes('\n')));
+  // una regla que sumó sin poder anotar la rama sale igual, marcada
+  escribir(C, [regla(C, { rama: null })]);
+  assert.ok(C.lineas().includes('Se sumó: revisores — lo pide la regla Pagos (rama sin anotar), por src/payment/Cobro.cs'), C.lineas().join('\n'));
+  // sin una rama con nombre no se lee el registro: se dice
+  git(M.dir, 'checkout', '-q', '--detach');
+  escribir(M, [{ name: 'plan-approval', status: 'ok', story: '1.1', repo: M.repoReal, rama: 'HEAD', tanda: null, aprobador: 'revision', fuente: 'modo' }]);
+  assert.ok(M.lineas().includes('Aprobación del plan: no medido — la copia no está en una rama con nombre'), M.lineas().join('\n'));
+  git(M.dir, 'checkout', '-q', 'wt/a');
+  // cada motivo, en palabras de quien lee el pedido
+  const motivos = [['sin-revisar-el-plan', 'persona', 'una persona · el modo no revisa el plan'],
+    ['no-medido', 'persona', 'una persona · no se pudo medir quién tenía que aprobarlo'],
+    ['revision-sin-persona', 'revision', 'la revisión automática (aprobado) · ojo: se pedía una persona (lo exige la regla Pagos (x.cs))'],
+    ['otra-cosa', 'persona', 'una persona · sin motivo anotado']];
+  for (const [fuente, aprobador, dice] of motivos) {
+    escribir(M, [{ name: 'plan-approval', status: 'ok', story: '1.1', repo: M.repoReal, rama: 'wt/a', tanda: null, aprobador, fuente,
+      ...(fuente === 'revision-sin-persona' ? { por: 'lo exige la regla Pagos (x.cs)' } : {}) }]);
+    assert.ok(M.lineas().includes(`Aprobó el plan: ${dice}`), `${fuente}: ${M.lineas().join('\n')}`);
+  }
+});
+
 test('T25 PrLine_QueMiroLaRevisionDelPlan @story-9.10 @ac-25', () => {
   const tree = perfil();
   const casa = tmp('wmc-casa-');
