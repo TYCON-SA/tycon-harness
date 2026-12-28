@@ -214,8 +214,9 @@ test('T7 MarkerClear_LocalChoice_ClosesWithoutPr @T-2382', (t) => {
   fs.writeFileSync(activo, JSON.stringify({ storyId: '9.9', sessionId: SES, storyPath: story, repoPath: repo, runDir, startedAt: new Date(Date.now() - 3600000).toISOString(),
     stepScheme: 2, iterations: {}, checks: {}, stepsCompleted: pasos, stepsPending: [], deepReviewDone: true, dodRuntimeChecked: true,
     fileEvents: [{ path: path.join(repo, 'b.txt'), ts: new Date().toISOString() }, { path: path.join(otro.repo, 'b.txt'), ts: new Date().toISOString() }] }));
-  const env = { ...c.env, CLAUDE_CODE_SESSION_ID: SES, TYCON_LANE_LLM: '0', TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off' };
-  const clear = () => spawnSync(process.execPath, [MARKER, 'clear'], { cwd: repo, env, input: '', encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  // sin el comentario de estado: el cierre lo escribe con un proceso suelto que en Windows deja tomada la casa de prueba
+  const env = { ...c.env, CLAUDE_CODE_SESSION_ID: SES, TYCON_LANE_LLM: '0', TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_STATUS_COMMENT: '0' };
+  const clear =() => spawnSync(process.execPath, [MARKER, 'clear'], { cwd: repo, env, input: '', encoding: 'utf8', windowsHide: true, timeout: 60000 });
   const sinEleccion = clear();
   assert.strictEqual(sinEleccion.status, 2, sinEleccion.stderr);
   assert.match(sinEleccion.stderr, /clear: producto, otro tienen commits de la corrida y sin pedido anotado/);
