@@ -18,6 +18,9 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T27  sin pruebas de lo tocado: de entrada el freno de guardar lo anota y guarda; con «frenar», no guarda
  *   T28  lo tocado sin medir: lo mismo, con su motivo
  *   T29  un archivo sin líneas tocadas medibles no cuenta
+ *   T32  decisión 345: el código de datos que una prueba simula y la pantalla fuera de la cobertura o sin pruebas no se
+ *        anotan; T33 la decisión los saca de lo anotado; T34 sin poder leer las pruebas, no se anota; T35 el portón suma
+ *        lo que no se exige a lo tocado
  *   T38  la decisión no carga nada de arriba, y el freno decide con el carril aunque se borre el registro del modo
  *   T41  un carril abierto con modo sigue con él aunque se saque el registro (la fecha de salida, 9.24)
  *   T31  sin registro del modo, el camino corto es el de hoy: sin modo en el carril, el comando de la sesión, sin
@@ -228,6 +231,138 @@ test('T28 Decision_SinMedir_ConSuMotivo @story-9.7 @ac-28', () => {
 test('T29 Decision_SinLineasMedibles_NoCuenta @story-9.7 @ac-29', () => {
   assert.equal(decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado: { porArchivo: { 'src/a.js': { cubiertas: 0, medibles: 0 } }, sinDatos: [] } } }), null);
   assert.equal(decision.decidir({ modo: null, pruebas: { tocado: { porArchivo: { 'src/a.js': { cubiertas: 0, medibles: 3 } } } } }), null, 'sin modo, nada');
+});
+
+// --- lo que no se exige (decisión 345) --------------------------------------------------------------------------------
+
+/** Un repo de producto con código de datos, pantallas y sus pruebas: lo que cada una simula o no. */
+function repoConDobles(raiz) {
+  const dir = path.join(raiz, 'producto');
+  execFileSync('git', ['init', '-q', '-b', 'main', dir], { windowsHide: true });
+  const escribir = (f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+  escribir('src/Data/AcmeRepository.cs', 'public class AcmeRepository : IAcmeRepository { }\n');
+  escribir('tests/Data.Tests/AcmeRepositoryTests.cs', 'public class AcmeRepositoryTests { void T() { var repo = new Mock<IAcmeRepository>(); } }\n');
+  escribir('src/Data/BetaRepository.cs', 'public class BetaRepository { }\n');
+  escribir('tests/Data.Tests/BetaTests.cs', 'class BetaTests { void T() { o.UseInMemoryDatabase("x"); var r = new BetaRepository(ctx); } }\n');
+  // una prueba que nombra la clase sin doble ni base de prueba no la simula
+  escribir('src/Data/GammaRepository.cs', 'public class GammaRepository { }\n');
+  escribir('tests/Data.Tests/GammaTests.cs', 'class GammaTests { void T() { var r = new GammaRepository(); } }\n');
+  escribir('src/Security/RolesConstants.cs', 'public static class RolesConstants { }\n');
+  escribir('web/src/api/clientes.ts', 'export const listar = () => 1;\n');
+  escribir('web/src/api/clientes.test.ts', "import { listar } from './clientes';\njest.mock('axios');\n");
+  escribir('web/src/api/pagos.ts', 'export const pagar = () => 1;\n');
+  escribir('web/src/api/pagos.spec.ts', "import { pagar } from './pagos';\nvi.mock('../http');\n");
+  escribir('web/src/api/deudas.ts', 'export const deber = () => 1;\n');
+  escribir('web/src/api/deudas.test.ts', "import { setupServer } from 'msw/node';\nimport { deber } from './deudas';\n");
+  escribir('web/src/api/otros.ts', 'export const otro = () => 1;\n');
+  escribir('Views/Home.cshtml', '<h1>x</h1>\n');
+  escribir('web/src/Pantalla.tsx', 'export const Pantalla = () => null;\n');
+  escribir('web/src/Lista.tsx', 'export const Lista = () => null;\n');
+  escribir('web/src/Lista.test.tsx', "import { Lista } from './Lista';\n");
+  // el código de un proyecto de pantallas que el repo no mide es parte de la pantalla; un guion suelto, no
+  escribir('forms/alta/package.json', JSON.stringify({ dependencies: { react: '^18.0.0' } }));
+  escribir('forms/alta/src/api.service.ts', 'export const traer = () => 1;\n');
+  escribir('scripts/tarea.mjs', 'export const t = 1;\n');
+  // el package.json de la raíz, sin framework de pantallas: corta la búsqueda; uno ilegible no cuenta; el de afuera del
+  // repo no se mira
+  escribir('package.json', JSON.stringify({ devDependencies: { eslint: '^9.0.0' } }));
+  escribir('forms/vista/package.json', JSON.stringify({ devDependencies: { vue: '^3.0.0' } }));
+  escribir('forms/vista/a.ts', 'export const a = 1;\n');
+  escribir('forms/roto/package.json', '{');
+  escribir('forms/roto/b.ts', 'export const b = 1;\n');
+  fs.writeFileSync(path.join(raiz, 'package.json'), JSON.stringify({ dependencies: { react: '^18.0.0' } }));
+  // un módulo con punto en el nombre se importa sin su extensión; una prueba con `[` en el nombre es una ruta literal
+  escribir('web/src/api/cuentas.service.ts', 'export const c = 1;\n');
+  escribir('web/src/api/cuentas.service.test.ts', "import { c } from './cuentas.service';\njest.mock('axios');\n");
+  escribir('src/Data/DeltaRepository.cs', 'public class DeltaRepository : IDeltaRepository { }\n');
+  escribir('tests/Data.Tests/Delta[1]Tests.cs', 'class DeltaTests { void T() { var r = new Mock<IDeltaRepository>(); } }\n');
+  // una prueba con tilde o eñe en su ruta: git la cita si no se le pide la ruta tal cual (hallazgo confirmado del pase)
+  escribir('src/Data/EpsilonRepository.cs', 'public class EpsilonRepository : IEpsilonRepository { }\n');
+  escribir('tests/Data.Tests/EpsilonCaféTests.cs', 'class EpsilonTests { void T() { var r = new Mock<IEpsilonRepository>(); } }\n');
+  escribir('web/src/api/zeta.ts', 'export const z = 1;\n');
+  escribir('web/src/ñandú/zeta.test.ts', "import { z } from '../api/zeta';\njest.mock('axios');\n");
+  git(dir, 'add', '.');
+  commitear(dir, 'base');
+  return dir;
+}
+const NO_CUBIERTO = { cubiertas: 0, medibles: 2 };
+const TOCADO_DE_DOBLES = {
+  porArchivo: Object.fromEntries(['src/Data/AcmeRepository.cs', 'src/Data/GammaRepository.cs', 'src/Security/RolesConstants.cs',
+    'web/src/api/clientes.ts', 'web/src/api/pagos.ts', 'web/src/api/deudas.ts', 'web/src/api/otros.ts', 'web/src/Pantalla.tsx', 'web/src/Lista.tsx',
+    'web/src/api/cuentas.service.ts', 'src/Data/DeltaRepository.cs', 'src/Data/EpsilonRepository.cs', 'web/src/api/zeta.ts'].map((f) => [f, NO_CUBIERTO])),
+  sinDatos: ['Views/Home.cshtml', 'src/Data/BetaRepository.cs', 'forms/alta/src/api.service.ts', 'scripts/tarea.mjs', 'forms/vista/a.ts', 'forms/roto/b.ts', '../fuera/x.ts'],
+  sinCruce: null,
+};
+
+test('T32 LaneTestGate_LoQueUnaPruebaSimula_NoSeExige @story-9.7 @ac-32', () => {
+  const dir = repoConDobles(tmp('t32-'));
+  // una prueba nueva todavía sin agregar también cuenta
+  fs.writeFileSync(path.join(dir, 'web', 'src', 'api', 'nuevo.ts'), 'export const n = 1;\n');
+  fs.writeFileSync(path.join(dir, 'web', 'src', 'api', 'nuevo.test.ts'), "import { n } from './nuevo';\njest.mock('axios');\n");
+  const tocado = { ...TOCADO_DE_DOBLES, porArchivo: { ...TOCADO_DE_DOBLES.porArchivo, 'web/src/api/nuevo.ts': NO_CUBIERTO } };
+  const r = laneGate.loQueNoSeExige({ repo: dir, tocado });
+  assert.deepEqual(r.simuladas, ['src/Data/AcmeRepository.cs', 'src/Data/BetaRepository.cs', 'src/Data/DeltaRepository.cs', 'src/Data/EpsilonRepository.cs', 'web/src/api/clientes.ts',
+    'web/src/api/cuentas.service.ts', 'web/src/api/deudas.ts', 'web/src/api/nuevo.ts', 'web/src/api/pagos.ts', 'web/src/api/zeta.ts'],
+  'la clase o su interfaz con un doble o una base de prueba; el módulo importado con jest.mock, vi.mock o msw');
+  assert.deepEqual(r.noExigidas, ['Views/Home.cshtml', 'forms/alta/src/api.service.ts', 'forms/vista/a.ts', 'web/src/Pantalla.tsx'], 'una pantalla fuera de la cobertura o sin pruebas');
+  assert.equal(r.sinSaber, null);
+  // sin lo no cubierto, lo sin datos que queda (el guion suelto) se anota sin medir
+  const soloSinDatos = { porArchivo: {}, sinDatos: TOCADO_DE_DOBLES.sinDatos, sinCruce: null };
+  const m = decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado: { ...soloSinDatos, ...laneGate.loQueNoSeExige({ repo: dir, tocado: soloSinDatos }) } } });
+  assert.equal(m.estado, 'sin-medir');
+  assert.deepEqual(m.archivos, ['../fuera/x.ts', 'forms/roto/b.ts', 'scripts/tarea.mjs'], 'el guion suelto, el proyecto con un package.json ilegible y lo de afuera del repo');
+  const d = decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado: { ...tocado, ...r } } });
+  assert.equal(d.estado, 'sin-pruebas');
+  assert.deepEqual(d.archivos, ['src/Data/GammaRepository.cs', 'src/Security/RolesConstants.cs', 'web/src/Lista.tsx', 'web/src/api/otros.ts'],
+    'se anota sólo el código medible que ninguna prueba alcanza ni simula');
+  assert.equal(d.motivo, 'ninguna prueba pasa por las líneas que cambiaste');
+});
+
+test('T33 Decision_LoNoExigido_SaleDeLoAnotado @story-9.7 @ac-32', () => {
+  // con todo lo no cubierto simulado o no exigido, no queda nada que anotar
+  const tocado = { porArchivo: { 'src/R.cs': NO_CUBIERTO, 'web/P.tsx': NO_CUBIERTO }, sinDatos: ['Views/H.cshtml'], sinCruce: null, simuladas: ['src/R.cs'], noExigidas: ['web/P.tsx', 'Views/H.cshtml'] };
+  assert.equal(decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado } }), null);
+  // lo sin datos que queda se anota sin medir, con su motivo
+  const d = decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado: { ...tocado, sinDatos: ['Views/H.cshtml', 'src/Otro.cs'] } } });
+  assert.equal(d.estado, 'sin-medir');
+  assert.deepEqual(d.archivos, ['src/Otro.cs']);
+  assert.equal(d.motivo, 'sin datos de cobertura');
+  // una corrida sin cruce sigue sin medir: no hay archivo que sacar, aunque no se hayan podido leer las pruebas
+  assert.equal(decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado: { porArchivo: {}, sinDatos: [], sinCruce: 'sin base', simuladas: [], noExigidas: [] } } }).estado, 'sin-medir');
+  assert.equal(decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado: { porArchivo: { 'src/R.cs': NO_CUBIERTO }, sinDatos: [], sinCruce: 'sin base', sinSaber: 'no pude leer las pruebas de x' } } }).estado, 'sin-medir');
+  // listas que no se entienden no sacan nada
+  assert.deepEqual(decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado: { porArchivo: { 'src/R.cs': NO_CUBIERTO }, sinDatos: [], simuladas: 'src/R.cs', noExigidas: { a: 1 } } } }).archivos, ['src/R.cs']);
+});
+
+test('T34 LaneTestGate_SinPoderLeerLasPruebas_NoSeAnota @story-9.7 @ac-32', () => {
+  const dir = tmp('t34-');
+  const tocado = { porArchivo: { 'src/R.cs': NO_CUBIERTO }, sinDatos: ['src/S.cs'], sinCruce: null };
+  const r = laneGate.loQueNoSeExige({ repo: dir, tocado });
+  assert.match(r.sinSaber, /no pude leer las pruebas/);
+  assert.deepEqual(r.simuladas, []);
+  // cuando no se puede saber, no se anota ningún archivo, pero queda escrito por qué; nunca frena
+  const d = decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado: { ...tocado, ...r } }, accion: decision.FRENAR });
+  assert.equal(d.estado, 'no-se-sabe');
+  assert.deepEqual(d.archivos, []);
+  assert.equal(d.accion, decision.ANOTAR);
+  assert.match(d.motivo, /no pude leer las pruebas/);
+  assert.match(d.texto, /no se sabe qué simulan .*no se anota ningún archivo/);
+  // nada no cubierto: ni lee el repo
+  assert.deepEqual(laneGate.loQueNoSeExige({ repo: dir, tocado: { porArchivo: { 'a.js': { cubiertas: 1, medibles: 1 } }, sinDatos: [] } }), { simuladas: [], noExigidas: [], sinSaber: null });
+});
+
+test('T35 LaneTestGate_CorrerSumaLoQueNoSeExige @story-9.7 @ac-32', () => {
+  const raiz = tmp('t35-');
+  const dir = repoConDobles(raiz);
+  const porton = path.join(raiz, 'porton.sh');
+  const informeDelPorton = JSON.stringify({ coverage: { touched_lines: { per_file: { 'src/Data/AcmeRepository.cs': { covered: 0, measurable: 2 }, 'src/Security/RolesConstants.cs': { covered: 0, measurable: 1 } } } } });
+  fs.writeFileSync(porton, ['#!/usr/bin/env bash', 'mkdir -p "$1/.advisors"', `printf '%s' '${informeDelPorton}' > "$1/.advisors/tests-result.json"`, ''].join('\n'), { mode: 0o755 });
+  const r = laneGate.correr({ repo: dir, porton });
+  assert.equal(r.codigo, 0, r.salida);
+  assert.deepEqual(r.tocado.simuladas, ['src/Data/AcmeRepository.cs']);
+  assert.deepEqual(r.tocado.noExigidas, []);
+  const d = decision.decidir({ modo: CAMBIO_CHICO, pruebas: { tocado: r.tocado } });
+  assert.deepEqual(d.archivos, ['src/Security/RolesConstants.cs']);
 });
 
 test('T26a LaneTestGate_LoTocadoDelInforme @story-9.7 @ac-26', () => {
@@ -775,6 +910,7 @@ test('T27b Guardar_SinPruebasDeLoTocado_AnotaYGuarda @story-9.7 @ac-27', () => {
   assert.deepEqual(anotado[0].archivos, ['src/a.js']);
   // un carril de un solo repo también anota cuál, para contar lo anotado por repo y por motivo
   assert.equal(anotado[0].repo, 'producto');
+  assert.equal(anotado[0].motivo, 'ninguna prueba pasa por las líneas que cambiaste');
 });
 
 test('T27c Guardar_SinPruebasDeLoTocado_ConFrenar_NoGuarda @story-9.7 @ac-27', (t) => {

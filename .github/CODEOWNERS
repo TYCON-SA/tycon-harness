@@ -321,6 +321,7 @@
 /scripts/lib/work-mode-gate.js @TYCON-SA/harness-owners
 /scripts/lib/work-modes.js @TYCON-SA/harness-owners
 /scripts/lib/work-priority.js @TYCON-SA/harness-owners
+/scripts/lib/work-rules.js @TYCON-SA/harness-owners
 /scripts/lib/work-signal.js @TYCON-SA/harness-owners
 /scripts/lib/worked-time.js @TYCON-SA/harness-owners
 /scripts/metrics/author-concentration.js @TYCON-SA/harness-owners
