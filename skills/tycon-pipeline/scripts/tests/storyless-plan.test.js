@@ -244,7 +244,7 @@ test('T7 RegistroIlegible_FrenaYDiceComoVolverAElegir', () => {
   assert.equal(v.kind, 'storyless-mode-unread');
   assert.match(v.reason, /no pude leer el modo de trabajo de la rama \(disco roto\)/);
   const texto = gate.blockMessage(v, { filePath: path.join(dir, 'src', 'a.js') });
-  assert.match(texto, /work-mode-choice\.js choose --repo/);
+  assert.match(texto, /work-mode-choice\.js" choose --repo "/, 'la ruta va entre comillas: en Windows lleva espacios');
   assert.match(texto, /mostrale el cuadro que devuelve/);
   // el modo que tira también es «no pude leer», nunca «sin plan»
   const tira = () => { throw new Error('sin permiso'); };
@@ -374,4 +374,29 @@ test('T16 DePuntaAPunta_ConLaVentanaApruebaYPorDelegacionNo', () => {
   // sin camino corto con plan, el mensaje de siempre
   const sinCarril = spawnSync(process.execPath, [MARKER, 'complete-step', 'approve-plan', '--approved', 'x'], { cwd: dir, encoding: 'utf8', env: entorno(tmp('slp-casa-'), 's16b'), windowsHide: true, input: '' });
   assert.match(sinCarril.stderr, /no hay marker activo para esta sesión/);
+});
+
+test('T18 ElRegistroCuentaSoloSiSeEligioParaEsteCaminoCorto', () => {
+  const dir = repo();
+  const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === CON_PLAN)));
+  const reg = (en) => () => ({ copia, modo: copia.id, nombre: copia.name, huella_modo: sha(JSON.stringify(copia)), tanda: null, en });
+  const firmado = '2026-12-28T10:00:00.000Z';
+  // elegido antes de la firma (una historia en la misma rama, o un carril que abrió «como hoy, sin modo»): no pide plan
+  assert.equal(SP.modoDelCarril({ adhoc: { firmadaEn: firmado }, repo: dir, modeOf: reg('2026-12-28T09:00:00.000Z') }).workMode, null);
+  // elegido al abrir este camino corto: pide plan
+  assert.equal(SP.modoDelCarril({ adhoc: { firmadaEn: firmado }, repo: dir, modeOf: reg('2026-12-28T10:00:01.000Z') }).workMode.id, CON_PLAN);
+  // un registro sin fecha no cuenta para un carril con fecha
+  assert.equal(SP.modoDelCarril({ adhoc: { firmadaEn: firmado }, repo: dir, modeOf: reg(undefined) }).workMode, null);
+});
+
+test('T19 EnLaTerminal_LaPersonaApruebaNombrandoLaSesion', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's19', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's19');
+  const { r } = aprobarCon(estado, 's19', dir, 'terminal', { cita: null, enTerminal: true, paraOtra: false });
+  assert.equal(r.codigo, 0, r.mensajes.join('\n'));
+  const ap = JSON.parse(fs.readFileSync(SP.approvalPath(estado, 's19'), 'utf8'));
+  assert.equal(ap.via, 'terminal');
+  assert.equal(ap.cita, 'firmado en la terminal');
 });

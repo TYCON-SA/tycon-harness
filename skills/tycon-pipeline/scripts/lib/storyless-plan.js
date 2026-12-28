@@ -72,6 +72,10 @@ function modoDelCarril({ adhoc, repo, modeOf = null }) {
     reg = (modeOf || RM().modeOf)({ repo, log: (l) => { if (l && l.name === 'mode-read-failed') fallas.push(l.error || 'sin detalle'); } });
   } catch (e) { fallas.push(primera(e)); }
   let delRegistro = null;
+  // sólo cuenta el registro elegido para este camino corto: uno anterior a su firma (de una historia en la misma rama, o
+  // de un carril que abrió «como hoy, sin modo») no le pone un plan a un camino corto que abrió sin él
+  const desde = adhoc && Date.parse(adhoc.firmadaEn || adhoc.declaredAt || '');
+  if (reg && reg.copia && Number.isFinite(desde) && !(Date.parse(reg.en || '') >= desde)) reg = null;
   if (reg && reg.copia) {
     try { delRegistro = RM().workModeOf(reg); } catch (e) { fallas.push(primera(e)); }
   }
@@ -140,7 +144,7 @@ function frenoDeEdicion({ stateDir, numero, adhoc, abs, modeOf = null }) {
   if (e.error) {
     return { kind: FRENO_MODO, reason: e.error,
       salida: [`${e.error}: sin saber el modo, no sé si este cambio sin historia lleva plan.`,
-        `Mostrale esto a la persona y pedile que elija el modo de nuevo: corré node ${path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')} choose --repo "${e.repo || (adhoc && adhoc.cwd) || '<repo>'}",`,
+        `Mostrale esto a la persona y pedile que elija el modo de nuevo: corré node "${path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')}" choose --repo "${e.repo || (adhoc && adhoc.cwd) || '<repo>'}",`,
         'mostrale el cuadro que devuelve tal cual y, con su click, volvé a correrlo. Después volvé a editar.'] };
   }
   if (!e.aplica || e.vale) return null;
