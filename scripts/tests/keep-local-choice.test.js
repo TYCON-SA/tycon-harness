@@ -201,7 +201,7 @@ test('T7 MarkerClear_LocalChoice_ClosesWithoutPr @T-2382', (t) => {
   const c = casa(t);
   const { repo, sha } = repoConCommit(c);
   fs.mkdirSync(claudeDir(c.home), { recursive: true });
-  fs.symlinkSync(ROOT, path.join(claudeDir(c.home), 'agent-skills'));
+  fs.symlinkSync(ROOT, path.join(claudeDir(c.home), 'agent-skills'), process.platform === 'win32' ? 'junction' : 'dir');
   fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
   const story = path.join(repo, 'specs', 'story-9.9-resta.md');
   fs.writeFileSync(story, '---\nstory: "9.9"\ntitle: "la resta"\nstatus: review\n---\n# Story 9.9\n');

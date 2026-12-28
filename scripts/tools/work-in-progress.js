@@ -1876,7 +1876,7 @@ function keepLocalNow(home, nowMs, unreadable) {
   return out;
 }
 function renderKeepLocal(list) {
-  if (!list || !list.length) return '';
+  if (!list.length) return '';
   const lugar = (p) => `${path.basename(path.dirname(p))}/${path.basename(p)}`;
   return `\n\nQuedaron sólo en local, porque lo eligió la persona: ${list.length}\n${list.map((c) => `- ${shown(lugar(c.repo), 80)} → ${shown(c.rama, 80)} @ ${c.sha.slice(0, 7)}: desde el ${String(c.ts).slice(0, 10)}, sesión ${shown(String(c.sesion), 8)}`).join('\n')}`;
 }
