@@ -186,6 +186,15 @@ test('T6 UnpushedStop_NoChoiceLaterCommitOtherBranch_HoldsAsToday @T-2382', (t) 
   assert.strictEqual(otra.decision, 'block');
   assert.match(otra.reason, / otra @/);
   assert.match(otra.reason, /quedó sólo en local/, 'la elegida se dice aparte, una vez');
+  // el registro de las elecciones no se puede leer: retiene como si nadie hubiera elegido, y dice por qué
+  const e = repoConCommit(c, 'registro-roto');
+  clickDelGancho(c, KL.pregunta({ repo: e.repo, sesion: 'ses-e', casa: c.home }).cuadro.questions[0].question, KL.OPCION_LOCAL, { sesion: 'ses-e' });
+  fs.rmSync(KL.archivoElecciones(c.home));
+  fs.mkdirSync(KL.archivoElecciones(c.home));
+  anotarCommitDeLaSesion(c, e.repo, e.sha, 'ses-e');
+  const roto = cierreDelTurno(c, 'ses-e');
+  assert.strictEqual(roto.decision, 'block');
+  assert.match(roto.reason, /no pude leer las elecciones de «Solo dejarlo local» \(.+\): si la persona eligió dejarlo local, por eso insisto/);
 });
 
 test('T7 MarkerClear_LocalChoice_ClosesWithoutPr @T-2382', (t) => {

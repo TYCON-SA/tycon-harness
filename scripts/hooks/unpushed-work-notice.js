@@ -141,10 +141,15 @@ const keepLocal = (() => {
     return null;
   }
 })();
-/** Las elecciones anotadas; ninguna si no se pueden leer: sin leerlas, el cierre retiene como si nadie hubiera elegido. */
+/**
+ * Las elecciones anotadas, `{ lista, falla }`. Sin poder leerlas, ninguna: el cierre retiene como si nadie hubiera elegido,
+ * y `falla` dice por qué, para que el aviso lo nombre en vez de insistir sin motivo a la vista.
+ */
 function eleccionesLocales() {
-  if (!keepLocal) return [];
-  try { return keepLocal.elecciones({ casa: keepLocal.casaDeLasElecciones() }); } catch (_) { return []; }
+  if (!keepLocal) return { lista: [], falla: null };
+  try { return { lista: keepLocal.elecciones({ casa: keepLocal.casaDeLasElecciones() }), falla: null }; } catch (e) {
+    return { lista: [], falla: String((e && e.message) || e).split('\n')[0] };
+  }
 }
 /** La elección que cubre la punta de esa rama (el mismo repo, la misma rama y su commit exacto), o null. */
 function eleccionDeLaRama(repoPath, b, lista) {
@@ -623,7 +628,7 @@ function stop(event) {
   const state = loadState();
   const seen = state.stopSeen || {};
   const own = []; const foreign = []; const unknown = []; const problems = []; const gone = []; const locales = [];
-  const elegidas = eleccionesLocales();
+  const { lista: elegidas, falla: fallaElecciones } = eleccionesLocales();
   const reported = state.reported || {};
   for (const repoPath of repos.values()) {
     // una carpeta borrada no se escanea: se prueban sus commits y, si hace falta, se avisa una sola vez por sesión
@@ -676,6 +681,7 @@ function stop(event) {
   if (problems.length) parts.push(`⚠️ repos que no se pudieron escanear (esto NO es verde):\n${problems.join('\n')}`);
   if (gone.length) parts.push(`⚠️ carpetas de trabajo que ya no existen (este aviso sale una sola vez por carpeta):\n${gone.join('\n')}\nSi esos commits ya entraron por otra rama, no hace falta nada; si no, decíselo al dev en una línea.`);
   if (local) parts.push(local);
+  if (fallaElecciones) parts.push(`⚠️ no pude leer las elecciones de «Solo dejarlo local» (${fallaElecciones}): si la persona eligió dejarlo local, por eso insisto.`);
   // un repo que no se pudo mirar no queda en la memoria de lo avisado, y sin poder guardarla nada queda: los dos
   // volverían en cada cierre. El tope de cierres seguidos (lib/stop-cap.js) deja cerrar pasada la tercera, con el aviso
   if (problems.length || !guardado) {
