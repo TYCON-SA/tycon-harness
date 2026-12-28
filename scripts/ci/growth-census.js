@@ -260,7 +260,7 @@ function main(argv) {
   const ceilings = readCeilings(root);
   for (const [id, n] of Object.entries(counts)) {
     const c = ceilings[id] || {};
-    console.log(`${String(n).padStart(8)}  techo ${String(c.ceiling ?? '—').padStart(7)}  día 4 ${String(c.day4 ?? '—').padStart(7)}  ${COUNTERS[id].what}`);
+    console.log(`${String(n).padStart(8)}  techo ${String(c.ceiling ?? '—').padStart(7)}  libres ${String(Number.isInteger(c.ceiling) ? c.ceiling - n : '—').padStart(6)}  día 4 ${String(c.day4 ?? '—').padStart(7)}  ${COUNTERS[id].what}`);
   }
   const { over } = compare(counts, ceilings);
   for (const line of over) console.error(`❌ growth-census: ${line}`);
