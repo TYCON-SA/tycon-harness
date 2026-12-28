@@ -225,3 +225,25 @@ test('T8 Wip_ShowsLocalChoiceUntilPushed @T-2382', (t) => {
   c.git(repo, ['push', '-q', 'origin', 'historia']);
   assert.doesNotMatch(foto(), /Quedaron sólo en local/, 'subido, ya no se muestra');
 });
+
+test('T9 KeepLocal_NoClick_NoChoice @T-2382', (t) => {
+  const c = casa(t);
+  const { repo } = repoConCommit(c);
+  const LIB = path.join(ROOT, 'scripts', 'lib', 'keep-local-choice.js');
+  // el comando sólo arma el cuadro: no hay orden para anotar, y armar el cuadro no anota nada
+  for (const orden of ['record', 'choose', 'local']) {
+    const r = spawnSync(process.execPath, [LIB, orden, '--repo', repo, '--session', SES], { env: c.env, encoding: 'utf8', windowsHide: true, timeout: 60000 });
+    assert.strictEqual(r.status, 2, `«${orden}» no es una orden`);
+  }
+  const q = spawnSync(process.execPath, [LIB, 'question', '--repo', repo, '--session', SES], { env: c.env, encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  assert.strictEqual(q.status, 0, q.stderr);
+  assert.deepStrictEqual(KL.elecciones({ casa: c.home }), [], 'mostrar el cuadro no es elegir');
+  // un texto de la sesión que dice la opción, sin pasar por el cuadro, no anota
+  const { atender } = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
+  atender({ hook_event_name: 'PostToolUse', tool_name: 'Bash', session_id: SES, tool_input: { command: `echo "${KL.OPCION_LOCAL}"` }, tool_response: { stdout: KL.OPCION_LOCAL } },
+    { casaDe: () => c.home, env: { CLAUDECODE: '1', CLAUDE_PROJECT_DIR: c.home, CLAUDE_PID: '4242' }, escribir: () => {} });
+  assert.deepStrictEqual(KL.elecciones({ casa: c.home }), [], 'un texto no es el click');
+  // el archivo de las elecciones está en la carpeta que el freno de escrituras no deja tocar a la sesión
+  const { isOwnerApprovalsRecord } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate.js'));
+  assert.ok(isOwnerApprovalsRecord(KL.archivoElecciones(c.home)), 'la sesión no puede escribir la elección a mano');
+});
