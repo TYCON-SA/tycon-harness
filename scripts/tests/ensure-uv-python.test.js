@@ -176,9 +176,7 @@ test('UvPython_LaboratorioDePrueba_NoInstalaNada @fable-H3', () => {
 test('UvPython_ElAplicadorSinTerminal_NoHaceNada @fable-H4', () => {
   // el aplicador corre en cada arranque y en las pruebas con la salida a un caño: ahí el guion sale 0 sin correr nada
   const { spawnSync } = require('child_process');
-  // la HOME es la casa verdadera (el hijo no carga el cambio de casa de la suite): sale 0 por no tener terminal
-  const verdadera = require(path.join(__dirname, '..', 'lib', 'lab-home.js')).casaDeLaCuenta();
-  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'setup', 'ensure-uv-python.js')], { encoding: 'utf8', env: { PATH: '', HOME: verdadera } });
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'setup', 'ensure-uv-python.js')], { encoding: 'utf8', env: { PATH: '', HOME: os.userInfo().homedir } });
   assert.strictEqual(r.status, 0);
   assert.strictEqual(`${r.stdout}${r.stderr}`, '');
 });
