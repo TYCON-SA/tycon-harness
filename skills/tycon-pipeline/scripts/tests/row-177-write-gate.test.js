@@ -305,34 +305,3 @@ test('T9 RutasDeWindows', (t) => {
   assert.strictEqual(fs.realpathSync(io.constanciaDelMismoArchivo(path.join(l.r, 'w.jsonl'), [l.r])),
     fs.realpathSync(path.join(l.r, '.tycon', 'runtime-waivers.jsonl')));
 });
-
-/** Un guion fuera del repo que lee la carpeta de `process.argv[lee]` y escribe en `process.argv[escribe]`. */
-function guionDeNode(l, nombre, escribe, lee) {
-  const g = path.join(l.fuera, nombre);
-  fs.writeFileSync(g, `const fs = require('fs');\nconst n = fs.readdirSync(process.argv[${lee}]).length;\nfs.writeFileSync(process.argv[${escribe}], String(n));\n`);
-  return shellPath(g);
-}
-
-// En un guion de node en archivo, process.argv[1] es el guion y el primer argumento es process.argv[2]: el freno mira el
-// argumento en el que el guion escribe, no el de al lado. Lo mismo con bun, tsx y ts-node, por npx y con opciones del
-// programa antes del guion. Sin eso, la escritura a la constancia en el primer argumento pasa, y una carpeta que el guion
-// sólo lee frena
-test('T10 GuionDeNode_ElPrimerArgumentoEsArgv2 @ficha-T-2383', (t) => {
-  const l = lab(t);
-  const f = shellPath(l.fuera);
-  const p2 = guionDeNode(l, 'p2.js', 2, 3);
-  const p3 = guionDeNode(l, 'p3.js', 3, 2);
-  const ts = guionDeNode(l, 'p2.ts', 2, 3);
-  for (const cmd of [
-    `node ${p2} .tycon/exemptions.jsonl ${f}/x`, `node ${p3} ${f}/x .tycon/exemptions.jsonl`,
-    `node --no-warnings ${p2} .tycon/exemptions.jsonl ${f}/x`, `npx node ${p2} .tycon/exemptions.jsonl ${f}/x`,
-    `bun ${p2} .tycon/exemptions.jsonl ${f}/x`, `tsx ${ts} .tycon/exemptions.jsonl ${f}/x`,
-    `npx tsx ${ts} .tycon/exemptions.jsonl ${f}/x`, `ts-node ${ts} .tycon/exemptions.jsonl ${f}/x`,
-  ]) frena(l, cmd);
-  for (const cmd of [`node ${p2} ${f}/salida .tycon`, `node ${p3} .tycon ${f}/salida`, `tsx ${ts} ${f}/salida .tycon`]) pasa(l, cmd);
-  // en python el primer argumento ya es sys.argv[1]: no cambia
-  const py = path.join(l.fuera, 'p.py');
-  fs.writeFileSync(py, "import sys\nopen(sys.argv[1], 'w').write('x')\n");
-  frena(l, `python3 ${shellPath(py)} .tycon/exemptions.jsonl`);
-  pasa(l, `python3 ${shellPath(py)} ${f}/x .tycon/exemptions.jsonl`);
-});

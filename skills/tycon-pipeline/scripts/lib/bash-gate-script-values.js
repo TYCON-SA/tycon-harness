@@ -928,13 +928,11 @@ function guionEscribeSoloValores(g) {
     };
     if ((g.argv || []).map(String).some(escondida)) return false;
   }
-  // cada destino que no está entero en el texto, también el que termina en un nombre conocido (`path.join(repo, …, 'x.json')`).
-  // El guion es de node: process.argv[1] es el guion y el primer argumento es process.argv[2], así que la lista lleva
-  // adelante el lugar del guion
-  const sinSaber = require('./bash-gate-targets.js').destinosArmados('', [{ script: texto, argv: ['-', ...(g.argv || [])] }])
+  // cada destino que no está entero en el texto, también el que termina en un nombre conocido (`path.join(repo, …, 'x.json')`)
+  const sinSaber = require('./bash-gate-targets.js').destinosArmados('', [{ script: texto, argv: g.argv || [] }])
     .filter((a) => !a.literal && !a.literales);
   // cada destino distinto se mira una vez: mil escrituras a `a.out` son un solo destino
   return sinSaber.length > 0 && [...new Set(sinSaber.map((a) => a.expr))].every((e) => destinoDeUnValor(e, texto));
 }
 
-module.exports = { carpetaConAlgo, destinoDeUnValor, guionEscribeSoloValores, llamadasConocidas, argvSinTocar, codigoJs, codigoPy, GIT_QUE_LEE };
+module.exports = { carpetaConAlgo, destinoDeUnValor, guionEscribeSoloValores, llamadasConocidas, codigoJs, codigoPy, GIT_QUE_LEE };

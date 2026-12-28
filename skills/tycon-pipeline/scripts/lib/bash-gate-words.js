@@ -27,8 +27,7 @@ const { logHookError } = require('./bash-gate-net.js');
 const { versionadoEnElArbolPropio, versionadoSinMemo } = require('./bash-gate-git-batch.js');
 // lo que el lector común aprende de los textos, en su archivo aparte: al lado del común o en el arnés instalado, como el
 // común (partidorComun). Lo carga esta parte para todo el freno, con todas las funciones que el freno usa: sin el
-// archivo, o con uno al que le falta alguna (a mitad de una actualización), el freno no carga y frena ese comando. El
-// motivo dice qué hacer, como el de una parte del freno que falta: reinstalar el arnés
+// archivo, o con uno al que le falta alguna (a mitad de una actualización), el freno no carga y frena ese comando
 const TEXTOS = (() => {
   const alLado = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse-texts.js');
   const t = fs.existsSync(alLado) ? require(alLado) : require('./harness-path.js').lib('scripts/lib/shell-parse-texts.js');

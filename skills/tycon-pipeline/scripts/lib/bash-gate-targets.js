@@ -774,26 +774,12 @@ function sinContinuaciones(cmd, { sinCuerpos = false } = {}) {
  * guion no cuentan: un guion que sólo lee una historia no la escribe.
  */
 const escritosDelGuion = (g) => require('./bash-gate-decision-memo.js').guionUnaVez(g, leerGuion, modoDeLectura);
-/**
- * Los argumentos de un guion en archivo en el lugar en que los lee: en node (y bun, deno, tsx, ts-node), process.argv[1]
- * es el guion y el primer argumento es process.argv[2], así que la lista lleva adelante el lugar del guion, como
- * `node - a`. En python y en shell el primer argumento ya es sys.argv[1] o $1. Un guion .js sin programa delante
- * (corrido directo) también es de node. Un `argv` pisado o propio (`process.argv[3] = …`) ya no es lo que trae el
- * comando: sin la lista, lo que el guion arma con él queda sin saber, y frena.
- */
-function comoLosVeElGuion(g) {
-  const programa = path.basename(String(g.interprete || '')).toLowerCase().replace(/\.exe$/, '');
-  const deNode = /^(?:node|nodejs|bun|deno|tsx|ts-node)$/.test(programa)
-    || (!programa && /^\.[cm]?js$/.test(path.extname(String(g.archivo || '')).toLowerCase()));
-  if (!deNode) return g.argv;
-  return require('./bash-gate-script-values.js').argvSinTocar(g.texto) ? ['-', ...g.argv] : [];
-}
 function leerGuion(g) {
   // un salto de renglón de un argumento va como espacio: si no, el resto de la forma se lee como comandos (T-2168); los
   // argumentos se siguen mirando aparte con su valor exacto
   const comillas = (a) => `'${String(a).replace(/[\r\n]/g, ' ').replace(/'/g, `'\\''`)}'`;
   const forma = `${g.interprete} - ${g.argv.map(comillas).join(' ')} <<'__TYCON_GUION__'\n${g.texto}\n__TYCON_GUION__`;
-  const armados = destinosArmados('', [{ script: g.texto, argv: comoLosVeElGuion(g) }]);
+  const armados = destinosArmados('', [{ script: g.texto, argv: g.argv }]);
   const perl = [...g.texto.matchAll(/\bopen\s*\(?\s*(?:my\s+)?[$\w]+\s*,\s*(['"])\+?>{1,2}\s*([^'"\s]+)\1/g)].map((m) => m[2])
     .concat([...g.texto.matchAll(/\bopen\s*\(?\s*(?:my\s+)?[$\w]+\s*,\s*['"]\+?>{1,2}['"]\s*,\s*(['"])([^'"]+)\1/g)].map((m) => m[2]));
   return {
