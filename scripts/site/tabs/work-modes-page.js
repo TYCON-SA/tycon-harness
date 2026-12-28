@@ -30,7 +30,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 function vistaDe(m) {
   const d = m.drawing;
   return { key: m.key, name: m.name, default: m.default, source: m.source, story: d.story, priority: d.priority, purpose: d.purpose,
-    count: d.price.steps, missing: d.price.missing, steps: d.steps, rises: m.rises.map((r) => ({ name: r.name, adds: r.adds })) };
+    steps: d.steps, rises: m.rises.map((r) => ({ name: r.name, adds: r.adds })) };
 }
 
 /**
@@ -66,8 +66,12 @@ function drawMode(m, o) {
     cuerpo.push('<div class="wm-vuelta c' + (id === 'reviewers' ? 1 : 2) + '" style="grid-row:' + fila[o.loops[id]] + '/' + (fila[id] + 1) + '"><span>' + e(vueltaTexto(s)) + '</span></div>');
   });
   var ap = porId['approve-plan'];
-  var parada = ap ? '<a class="wm-parada' + (ap.on ? '' : ' apagada') + (o.open === ap.id ? ' abierta' : '') + '" style="grid-row:' + fila[ap.id] + '" href="' + e(href(ap.id)) + '" data-paso="' + e(ap.id) + '"' + (o.open === ap.id ? ' aria-current="true"' : '') + '>'
-    + icono(ap.who) + '<span class="wm-nom">' + e(nombre(ap.id)) + '</span><span class="wm-quien">' + e(ap.on ? t('editorModos.parada') : (sumado('human-plan').length ? t('editorModos.aVecesDelicado') : t('editorModos.noLoHace'))) + '</span></a>' : '';
+  var paradaSumada = ap && !ap.on && sumado('human-plan').length;
+  var parada = ap ? '<a class="wm-parada' + (ap.on ? '' : ' apagada') + (paradaSumada ? ' sumada' : '') + (o.open === ap.id ? ' abierta' : '') + '" style="grid-row:' + fila[ap.id] + '" href="' + e(href(ap.id)) + '" data-paso="' + e(ap.id) + '"' + (o.open === ap.id ? ' aria-current="true"' : '') + '>'
+    + icono(ap.who) + '<span class="wm-nom">' + e(nombre(ap.id)) + '</span>'
+    + (ap.on ? '<span class="wm-quien">' + e(t(ap.checks.some(function (c) { return c.id === 'by_person' && c.state !== 'si'; }) ? 'editorModos.paradaRevision' : 'editorModos.parada')) + '</span>'
+      : '<span class="wm-quien">' + e(t('editorModos.quien.' + ap.who)) + '</span><span class="wm-estado">' + e(paradaSumada ? t('editorModos.aVecesDelicado') : t('editorModos.noLoHace')) + '</span>')
+    + '</a>' : '';
   if (porId.plan && ap) cuerpo.push('<div class="wm-caja" style="grid-row:' + fila.plan + '/' + (fila[ap.id] + 1) + '"><span>' + e(t('editorModos.elPlan')) + '</span></div>');
   m.steps.forEach(function (s) {
     if (s.id === 'approve-plan') { cuerpo.push(parada); return; }
@@ -81,7 +85,9 @@ function drawMode(m, o) {
   if (abierto) {
     var s = abierto;
     var filas = [];
-    var objetivo = t('paso.' + s.id + '.objetivo');
+    // «Aprobar el plan» dice quién lo aprueba en este modo; los demás, qué hace el paso
+    var porPersona = s.checks.filter(function (c) { return c.id === 'by_person'; })[0];
+    var objetivo = s.id === 'approve-plan' ? t(porPersona && porPersona.state !== 'si' ? 'editorModos.apruebaRevision' : 'editorModos.apruebaPersona') : t('paso.' + s.id + '.objetivo');
     if (objetivo !== 'paso.' + s.id + '.objetivo') filas.push('<p>' + e(objetivo) + '</p>');
     filas.push('<p><b>' + e(t('editorModos.loHace')) + '</b> ' + e(t('editorModos.quien.' + s.who)) + '</p>');
     filas.push('<p>' + (s.core ? '🔒 ' + e(t('editorModos.candado')) : e(s.on ? t('editorModos.prendido') : t('editorModos.noLoHaceFicha'))) + '</p>');
@@ -104,9 +110,14 @@ function drawMode(m, o) {
     if (!s.on && reglas.length) filas.push('<p class="wm-nota">' + e(t('editorModos.aVeces', { regla: reglas.join(', ') })) + '</p>');
     lado = '<section class="wm-lado card" id="wm-ficha" aria-labelledby="wm-ficha-titulo"><div class="wm-ficha-cab"><h2 id="wm-ficha-titulo">' + e(nombre(s.id)) + '</h2><a class="btn" href="' + e(href(null)) + '" data-cerrar="' + e(s.id) + '">' + e(t('editorModos.cerrar')) + '</a></div>' + filas.join('') + '</section>';
   } else {
-    var falta = m.missing.map(nombre);
-    var ni = falta.length > 1 ? falta.slice(0, -1).join(', ') + ' ' + t('editorModos.ni') + ' ' + falta[falta.length - 1] : falta[0];
-    var precio = [].concat(m.priority ? [t('editorModos.pasaPrimero')] : [], [t('editorModos.nPasos', { n: m.count })], ni ? [t('editorModos.noTrae', { pasos: ni })] : []).join(' · ');
+    // lo que no trae, y aparte lo que suman las reglas si toca algo delicado: igual que dicen las tarjetas
+    var lista = function (ids, y) { var n = ids.map(nombre); return n.length > 1 ? n.slice(0, -1).join(', ') + ' ' + y + ' ' + n[n.length - 1] : n[0]; };
+    var lasSuma = function (id) { return sumado(id === 'approve-plan' ? 'human-plan' : id).length > 0; };
+    var apagados = m.steps.filter(function (x) { return !x.on; }).map(function (x) { return x.id; });
+    var noTrae = apagados.filter(function (id) { return !lasSuma(id); });
+    var suma = apagados.filter(lasSuma);
+    var faltan = [].concat(noTrae.length ? [t('editorModos.noTrae', { pasos: lista(noTrae, t('editorModos.ni')) })] : [], suma.length ? [t('editorModos.suma', { pasos: lista(suma, t('editorModos.y')) })] : []).join('; ');
+    var precio = [].concat(m.priority ? [t('editorModos.pasaPrimero')] : [], [t('editorModos.nPasos', { n: m.steps.filter(function (x) { return x.on; }).length })], faltan ? [faltan] : []).join(' · ');
     lado = '<section class="wm-lado card" aria-labelledby="wm-modo-titulo"><h2 id="wm-modo-titulo">' + e(m.name) + '</h2>'
       + (m.purpose ? '<p class="wm-nota">' + e(m.purpose) + '</p>' : '')
       + '<p>' + e(t('editorModos.historia.' + m.story)) + (m.default ? ' ' + e(t('editorModos.esPredeterminado')) : '') + '</p>'

@@ -469,7 +469,7 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
     const rises = reglas.applied.filter((r) => WR.appliesToMode(r, m.id)).map((r) => ({ id: r.id, name: r.name, adds: r.adds.filter(falta), skippable: r.skippable === true })).filter((r) => r.adds.length);
     // la clave de la página: el id, o id~origen si el de respaldo comparte id con un modo de la organización
     const key = ids.indexOf(m.id) === ids.lastIndexOf(m.id) ? m.id : `${m.id}~${m.source || 'factory'}`;
-    return { id: m.id, key, name: m.name, source: m.source || 'factory', default: i === 0, steps, rises, drawing: drawingOf(m, { on, momentos, accion, pasos }) };
+    return { id: m.id, key, name: m.name, source: m.source || 'factory', default: i === 0, steps, rises, drawing: drawingOf(m, { on, momentos, accion }) };
   });
   // sin las rutas de esta máquina, como los demás problemas de la página
   const limpio = (t) => withoutAbsolutePaths(t, [profileDir, CODE]);
@@ -484,7 +484,7 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
  * el plan») con si lo hace, quién lo hace, su nivel y esfuerzo donde los usa, sus vueltas, sus casillas que ya deciden algo
  * y las acciones que trae. Quién hace cada paso sale de step-runners.js con «delega» apagado: hoy ningún ayudante programa.
  */
-function drawingOf(m, { on, momentos, accion, pasos }) {
+function drawingOf(m, { on, momentos, accion }) {
   const WM = require(path.join(CODE, 'scripts', 'lib', 'work-modes.js'));
   const RM = require('./run-mode.js');
   const SR = require('./step-runners.js');
@@ -494,11 +494,12 @@ function drawingOf(m, { on, momentos, accion, pasos }) {
   const quien = Object.fromEntries(SR.runnersFor(todos).map((r) => [r.paso, r.quien]));
   const corre = Object.fromEntries(SR.runnersFor(sinDelegar).map((r) => [r.paso, r]));
   const topes = RM.topesOf(m);
-  const casillas = RM.checksOf(m);
+  // una casilla que sólo se guarda no decide nada todavía: no se muestra
+  const soloDato = new Set(WM.MODE_CHECKS.filter((c) => c.onlyData).map((c) => c.id));
+  const casillas = RM.checksOf(m).filter((c) => !soloDato.has(c.id));
   const prendido = (s) => Boolean(s.core) || on(s.id);
   return {
     story: m.story, priority: m.priority === true, purpose: typeof m.purpose === 'string' ? m.purpose : null,
-    price: { steps: pasos.size, missing: WM.MODE_STEPS.filter((s) => WM.CONTROL_STEPS.includes(s.id) && !prendido(s)).map((s) => s.id) },
     steps: WM.MODE_STEPS.map((s) => {
       const r = corre[s.id];
       return {

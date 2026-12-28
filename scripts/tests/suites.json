@@ -6319,6 +6319,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.16: la página «Modos de trabajo» del sitio, cada modo dibujado con los datos del lector de «Cómo trabaja»: los pasos de MODE_STEPS en orden con los nombres de las pantallas, lo apagado y los candados, las vueltas con su tope, lo que suman las reglas, la ficha de cada paso (sin lo que sólo se guarda, sin «delega»), los datos del modo, el estado del perfil como Configuración, el modo roto y la sección ilegible, la misma función de dibujo en el servidor y en el navegador, los dos idiomas; sólo para quien mantiene y apagada con los modos. Levanta el servidor del sitio con sesiones reales del emisor local; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-work-modes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el editor de texto largo del sitio (static/long-text-editor.js): la vista previa escapada, qué cambió renglón por renglón contra el texto con que se abrió y la búsqueda sin mirar mayúsculas, con las posiciones del texto tal cual. Funciones puras, sin navegador ni red.",
       "raiz": "arnes",
       "ruta": "tests/long-text-editor.test.js",

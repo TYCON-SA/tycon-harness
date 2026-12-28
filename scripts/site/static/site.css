@@ -618,6 +618,11 @@ body.demo header.barra{top:36px}
 body.demo .side{top:calc(var(--barra) + 36px);height:calc(100vh - var(--barra) - 36px)}
 /* en el celular el menú va arriba, con su alto: el del demo no ocupa la pantalla entera */
 @media (max-width:900px){body.demo .side{height:auto}}
+/* un paso que el modo no hace ocupa un renglón */
+.wm-dibujo .apagada:not(.sumada){display:flex;gap:8px;align-items:center;padding:5px 12px;box-shadow:none}
+.wm-dibujo .apagada:not(.sumada) .wm-ic{width:16px;height:16px}
+.wm-dibujo .apagada:not(.sumada) .wm-quien{display:none}
+.wm-dibujo .apagada:not(.sumada) .wm-nom{font-weight:600;font-size:13px}
 @media (max-width:760px){.franja-demo{padding:0 12px}.franja-demo .franja-texto{display:none}}
 /* en el celular el rótulo «Ver como» queda para el lector de pantalla, y el título y el selector se achican: el botón
    no queda fuera de la vista */
@@ -785,10 +790,11 @@ table.horas td{min-width:13em}
 .wm-modos a[aria-current="page"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
 .wm-archivados{font-size:13px;color:var(--ink-2)}
 .wm-cuerpo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:18px;align-items:start}
-.wm-dibujo{display:grid;grid-template-columns:8.5rem 8.5rem minmax(0,19rem);row-gap:18px;justify-content:center;padding:18px 10px;background:var(--surface-2);border:1px solid var(--line);border-radius:14px}
+.wm-dibujo{display:grid;grid-template-columns:7rem 7rem minmax(0,19rem) 14rem;row-gap:18px;justify-content:center;padding:18px 10px;background:var(--surface-2);border:1px solid var(--line);border-radius:14px}
 .wm-tarjeta,.wm-parada{grid-column:3;position:relative;z-index:1;display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px 8px;align-items:center;padding:9px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink);text-decoration:none;box-shadow:var(--shadow)}
 .wm-tarjeta::before,.wm-parada::before{content:"";position:absolute;left:50%;top:-19px;height:18px;border-left:1.5px solid var(--line-strong)}
-.wm-tarjeta[data-paso="start"]::before{display:none}
+.wm-tarjeta::after,.wm-parada::after{content:"";position:absolute;left:calc(50% - 4px);top:-7px;border-top:6px solid var(--line-strong);border-left:4px solid transparent;border-right:4px solid transparent}
+.wm-tarjeta[data-paso="start"]::before,.wm-tarjeta[data-paso="start"]::after{display:none}
 .wm-tarjeta:hover,.wm-parada:hover{border-color:var(--ink-2)}
 .wm-tarjeta.abierta,.wm-parada.abierta{outline:2px solid var(--wm-sesion);outline-offset:1px}
 .wm-tarjeta.apagada,.wm-parada.apagada{background:transparent;box-shadow:none;color:var(--muted)}
@@ -807,6 +813,7 @@ table.horas td{min-width:13em}
 .wm-tarjeta.primera{margin-top:22px}
 .wm-tarjeta.primera::before{top:-41px;height:40px}
 .wm-vuelta{position:relative;margin:20px 6px 20px 0;border:1.5px dashed var(--wm-v);border-right:0;border-radius:12px 0 0 12px;display:flex;align-items:center;z-index:2}
+.wm-vuelta::after{content:"";position:absolute;right:-2px;top:-6px;border-left:8px solid var(--wm-v);border-top:5px solid transparent;border-bottom:5px solid transparent}
 .wm-vuelta.c1{grid-column:1/3}.wm-vuelta.c2{grid-column:2}
 .wm-vuelta span{margin-left:-8px;padding:3px 8px;border:1px solid var(--wm-v);border-radius:9px;background:var(--surface);color:var(--wm-v);font-size:11.5px;font-weight:700;line-height:1.25;max-width:8rem}
 .wm-lado{padding:16px 18px;display:grid;gap:8px;position:sticky;top:calc(var(--barra) + 12px);font-size:14px}
