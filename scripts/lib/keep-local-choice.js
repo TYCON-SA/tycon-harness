@@ -40,11 +40,7 @@ const GIT_MS = 5000;
 const carpetaPropuestas = (casa) => path.join(stateDir(casa), 'keep-local', 'proposals');
 const archivoElecciones = (casa) => path.join(stateDir(casa), 'owner-approvals', 'keep-local', 'choices.jsonl');
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(String(p)); } };
-const mismaRuta = (a, b) => {
-  const plegar = process.platform === 'darwin' || process.platform === 'win32';
-  const x = real(a); const y = real(b);
-  return plegar ? x.toLowerCase() === y.toLowerCase() : x === y;
-};
+const mismaRuta = (a, b) => require(path.join(LIB_PIPELINE, 'path-resolver.js')).samePath(real(a), real(b));
 
 /** La salida de git en `repo`, recortada, o null si falló o no contestó. */
 function git(repo, args) {
