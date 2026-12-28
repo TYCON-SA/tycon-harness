@@ -134,15 +134,30 @@ function sinPersonaDe({ casa, sesion, ahora }) {
 
 // --- el cuadro -------------------------------------------------------------------------------------------------------
 
-/** Para qué conviene un modo, si lo dice, y lo que cuesta: la misma frase en el cuadro y en la terminal de Codex. */
-const precioDe = (modo) => [typeof modo.purpose === 'string' ? una(sinControles(modo.purpose), 160) : null, require('./work-modes.js').priceLine(modo)].filter(Boolean).join(' · ');
+/** Para qué conviene un modo, en un renglón y sin caracteres de control, o null si no lo dice. */
+const fraseDe = (modo) => (typeof modo.purpose === 'string' && modo.purpose.trim() ? una(sinControles(modo.purpose), 160) : null);
+/**
+ * ¿La frase del modo es la de fábrica y ya dice `que`? Entonces el cuadro no lo repite: «pasa primero» en «Urgencia»,
+ * «historia» en «Cambio chico». La frase de la organización puede no contarlo, y con ella todo se dice.
+ */
+const yaLoDice = (modo, que) => {
+  const fabrica = require('./work-modes.js').FACTORY_MODES.find((m) => m.id === modo.id);
+  return Boolean(fabrica) && typeof modo.purpose === 'string' && modo.purpose === fabrica.purpose && fabrica.purpose.includes(que);
+};
+const soloPrecio = (modo) => require('./work-modes.js').priceLine(modo, { conLaFila: !yaLoDice(modo, 'pasa primero') });
+/** Para qué conviene un modo, si lo dice, y lo que cuesta: lo que la terminal de Codex dice al lado del nombre. */
+const precioDe = (modo) => [fraseDe(modo), soloPrecio(modo)].filter(Boolean).join(' · ');
+/** «con historia completa», «con historia corta» o «sin historia»; nada si la frase de fábrica ya lo dice. */
+const historiaDe = (modo) => (yaLoDice(modo, 'historia') ? null
+  : modo.story === 'full' ? 'con historia completa' : modo.story === 'short' ? 'con historia corta' : 'sin historia');
 
 // `def`: el predeterminado; `activos` puede venir filtrada y no traerlo, y entonces no lleva la marca ninguno
 function opcionesDe(activos, { def = activos[0], primero = null, porque = null } = {}) {
   const orden = primero ? [primero, ...activos.filter((m) => m !== primero)] : activos;
   const opciones = orden.slice(0, MAX_OPCIONES).map((m) => ({
     label: m.name,
-    description: [m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def ? '(predeterminado)' : null, m.story === 'full' ? 'con historia completa' : m.story === 'short' ? 'con historia corta' : 'sin historia', precioDe(m)]
+    // la frase primero: es lo que se lee sin desplegar la opción
+    description: [fraseDe(m), m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def ? '(predeterminado)' : null, historiaDe(m), soloPrecio(m)]
       .filter(Boolean).join(' · '),
   }));
   if (orden.length > MAX_OPCIONES) {
