@@ -108,7 +108,7 @@ const EN={
   // lo que arma la foto (office.js y sus piezas): columnas, tablas, grupos, horas y lo que hace cada sesión
   "Hoy":"Today","Sin tema":"No topic","Esta semana":"This week","La semana que viene":"Next week","Más adelante":"Later","Tema":"Topic","Qué tendremos":"What we will have","Cómo va":"How it goes","Qué queda":"What is left",
   "En curso":"In progress","Esperan entrar":"Waiting to merge","Terminado":"Done","Terminados hoy":"Done today","Sin sesión":"No session","Lo terminado antes de hoy":"Done before today","No hay pendientes":"Nothing pending","Ninguno en esta oficina: los del equipo están en «El tablero del equipo», arriba.":"None in this office: the team's are in «The team board», above.",
-  "Otra cosa":"Something else","Otro proyecto":"Other project","Qué":"What","Sesión de prueba":"Test session","Pase adversarial":"Adversarial pass",
+  "Otra cosa":"Something else","Otro proyecto":"Other project","Qué":"What","Sesión de prueba":"Test session","Revisión a fondo":"Adversarial pass","Pase adversarial":"Adversarial pass",
   "se pasó de la hora":"past its time","en hora":"on time","sin hora estimada":"no estimated time","sin número":"no number","sin respuesta":"no answer","se cerró sin entrar":"closed without merging",
   "parada, no anotó qué espera":"stopped, did not note what it waits for","espera a su persona":"waits for its person","espera una tarea de fondo":"waits for a background task","esperando entrar":"waiting to merge",
   "que apruebes el plan":"for you to approve the plan","la firma la coordinadora":"the coordinator signs it","el dueño":"the owner","no se ve qué hace":"what it does is not visible",

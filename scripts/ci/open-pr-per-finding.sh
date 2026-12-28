@@ -242,13 +242,37 @@ escalar(){ sed -n "s/^$2:[ \\t]*//p" "$1" | head -1 | awk '{print $1}' | tr -d '
 # apagados no escribe nada). Va en cada commit que arma la rama, también al rehacerla desde la base: es un archivo que el
 # pedido agrega, no uno de la base que cambia. Si no se pudo escribir, el pedido se abre igual y se avisa: el portón lo
 # avisa o lo frena. El aviso va a la salida de error del guion (fd 4), no al error que se lee sólo si la rama falla.
+# Al rehacer una rama que ya trae su registro va ése, no uno nuevo: el texto del pedido lleva el renglón de ése, con la
+# hora, y el portón frena uno distinto. Pero sólo si lo escribió la noche para esa rama: cualquiera que empuje a ella le
+# puede sumar otro, y ése entraría a `main` con la identidad de este guion.
 exec 4>&2
 WMC_GUION="$(cd "$(dirname "$0")/.." && pwd)/lib/work-mode-choice.js"
-registro_del_modo(){ # <índice temporal> <rama>
-  local DIR NOMBRE BLOB MOTIVO
+registros_agregados(){ git diff --no-renames --name-only --diff-filter=A "$1" "$2" -- .tycon/work-mode-choices/; } # <base> <commit>
+# Deja en <carpeta> el registro de la noche que <commit> ya trae para <rama> e imprime su nombre; nada si no trae ninguno.
+registro_de_la_noche(){ # <base> <commit> <rama> <carpeta>
+  local LISTA RUTA
+  LISTA=$(registros_agregados "$1" "$2") || return 1
+  while IFS= read -r RUTA; do
+    [ -n "$RUTA" ] || continue
+    git show "$2:$RUTA" > "$4/viejo" || return 1
+    if node -e 'let r = null; try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch (_) { /* ilegible: no es de la noche */ }
+      process.exit(!require(process.argv[1]).formaDelRegistro(r) && r.como === "sin-persona" && r.sin_persona_por === "proceso" && r.cambio === process.argv[2] ? 0 : 1)' "$WMC_GUION" "$3" < "$4/viejo"; then
+      mv "$4/viejo" "$4/${RUTA##*/}" && printf '%s\n' "${RUTA##*/}"
+      return
+    fi
+  done <<< "$LISTA"
+}
+registro_del_modo(){ # <índice temporal> <rama> <base>
+  local DIR NOMBRE BLOB MOTIVO VIEJO LEIDO
   DIR=$(mktemp -d) || { echo "aviso: no pude crear una carpeta temporal para el registro del modo de $2: el pedido sale sin él" >&4; return 0; }
   if NOMBRE=$(node "$WMC_GUION" record-process --repo "$PWD" --change "$2" --to "$DIR" 2>"$DIR.err"); then
     if [ -n "$NOMBRE" ] && [ -f "$DIR/$NOMBRE" ]; then
+      VIEJO=""; LEIDO=1
+      # tolera: la primera vez la rama no existe, y eso lo dice ls-remote (2); cualquier otra falla se avisa
+      if git fetch -q origin "refs/heads/$2" 2>/dev/null; then VIEJO=$(registro_de_la_noche "$3" FETCH_HEAD "$2" "$DIR") || LEIDO=0
+      else git ls-remote --exit-code origin "refs/heads/$2" >/dev/null 2>&1; [ $? = 2 ] || LEIDO=0; fi
+      [ "$LEIDO" = 1 ] || echo "aviso: no pude leer el registro del modo que ya tenía la rama $2: lleva uno nuevo, y si su pedido ya está abierto el portón puede frenarlo" >&4
+      [ -z "$VIEJO" ] || NOMBRE="$VIEJO"
       if ! BLOB=$(git hash-object -w "$DIR/$NOMBRE") || ! GIT_INDEX_FILE="$1" git update-index --add --cacheinfo "100644,$BLOB,.tycon/work-mode-choices/$NOMBRE"; then
         echo "aviso: no pude sumar el registro del modo a la rama $2: el pedido sale sin él" >&4
       fi
@@ -260,6 +284,15 @@ registro_del_modo(){ # <índice temporal> <rama>
   fi
   rm -rf "$DIR" "$DIR.err"
   return 0
+}
+
+# El renglón «Modo de trabajo: …» del registro que agrega la rama, para el texto del pedido; nada si no agrega ninguno.
+renglon_del_modo(){ # <base> <commit>
+  local REGISTRO
+  if ! REGISTRO=$(registros_agregados "$1" "$2"); then echo "aviso: no pude buscar el registro del modo: el texto del pedido sale sin su renglón" >&4; return 0; fi
+  [ -n "$REGISTRO" ] || return 0
+  git show "$2:$REGISTRO" | node -e 'console.log("\n" + require(process.argv[1]).renglonDe(JSON.parse(require("fs").readFileSync(0, "utf8"))))' "$WMC_GUION" \
+    || echo "aviso: no pude armar el renglón del modo de trabajo: el texto del pedido sale sin él" >&4
 }
 
 commit_de_rama(){ # <base> <id> [<el>]
@@ -277,7 +310,7 @@ commit_de_rama(){ # <base> <id> [<el>]
     && GIT_INDEX_FILE="$INDICE" git read-tree "$BASE" \
     && GIT_INDEX_FILE="$INDICE" git update-index --force-remove "$COLA/pending/$ID.yaml" \
     && GIT_INDEX_FILE="$INDICE" git update-index --add --cacheinfo "$MODO,$CONTENIDO,$COLA/promoted/$ID.yaml" \
-    && registro_del_modo "$INDICE" "$PREFIJO/$ID" \
+    && registro_del_modo "$INDICE" "$PREFIJO/$ID" "$BASE" \
     && ARBOL=$(GIT_INDEX_FILE="$INDICE" git write-tree)
   local RC=$?
   rm -f "$INDICE"
@@ -1165,6 +1198,7 @@ for ID in ${ABRIR:-}; do   # con --record-only viene vacío: `por_abrir` no agre
   if ! COMMIT_RAMA=$(commit_de_rama "$MAIN_AL_ABRIR" "$ID" 2>"$ERR"); then
     fallo "$ID: no se pudo armar la rama $RAMA — el borrador sigue en main — $(cat "$ERR")"; continue
   fi
+  renglon_del_modo "$MAIN_AL_ABRIR" "$COMMIT_RAMA" >> "$TEXTOS/pr-body-$ID.md"
   # 🔴 Un push rechazado no puede dejar la corrida trabada: sin permiso de crear ramas el push
   # falla, se intentaría igual el pull request (falla), y el paso moriría sin decir QUÉ faltaba.
   if ! empujar_rama "$COMMIT_RAMA" "$RAMA"; then
