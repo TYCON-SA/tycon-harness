@@ -35,6 +35,15 @@ One example of each:
 **In every mode:** «Arranque» (start), «Programar» (coding), «Correr las pruebas de lo tocado» (running the tests of
 what changed) and «Guardar el cambio» (saving the change).
 
+Besides the steps, a mode turns small checks on or off inside each step. Two belong to «Guardar el cambio»:
+
+- «Resumen con lo difícil de deshacer» (summary of what is hard to undo): when work with a story closes, the assistant
+  adds two lines: what is hardest to undo and what it decided without asking you. It comes on in «Funcionalidad
+  nueva», «Mejora» and «Cambio chico». In work without a story it adds nothing yet.
+- «Arreglar la verificación sola» (fix the verification on its own): it comes on in «Funcionalidad nueva», «Mejora»,
+  «Cambio chico» and «Urgencia», but it does not work yet. A red in the pull request's verification (the CI) is fixed
+  as today, whatever the mode says.
+
 No mode turns this off:
 
 - If the change touches who can see which data, deletes data or cannot be measured by the harness, the reviewers come
@@ -85,7 +94,9 @@ the box apply. The organization can:
 - archive one: it is no longer offered and keeps what already happened with it.
 
 In each mode, each step says whether it runs, which checks run inside it, how many review rounds it has and at which
-model level. The four steps of «In every mode» always run, whatever the mode says. To check what you wrote before
+model level. The four steps of «In every mode» always run, whatever the mode says. A mode without a story that also turns on
+reviewers, the plan, the deep review or the live check does not work yet: that fix opens without a mode, as today, and
+those steps do not run. To check what you wrote before
 proposing it: `node <harness>/scripts/lib/work-modes.js check --tree <profile clone>`.
 
 To go further: the organization's own actions a mode runs before or after a step, in

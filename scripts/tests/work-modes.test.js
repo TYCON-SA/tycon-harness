@@ -829,13 +829,19 @@ function guideProblems(text, lang, modes = WM.FACTORY_MODES) {
     const end = lines.findIndex((line, i) => i > start && (!line.trim() || line.startsWith('- ')));
     return lines.slice(start, end < 0 ? undefined : end).join(' ');
   };
-  const quoted = (prefix) => [...block(prefix).matchAll(/«([^»]+)»/g)].map((m) => m[1]);
+  const quoted = (prefix) => [...block(prefix).matchAll(/«([^»]+)»/g)].map((m) => m[1].replace(/\s+/g, ' '));
   const same = (what, got, want) => {
     if (got.join(', ') !== want.join(', ')) problems.push(`${words.file}: ${what} dice ${got.join(', ') || 'nada'} y el código da ${want.join(', ') || 'nada'}`);
   };
   same(`«${words.core}»`, quoted(words.core), WM.MODE_STEPS.filter((s) => s.core).map((s) => s.name));
   same(`«${words.withStory}»`, quoted(words.withStory).filter((n) => names.includes(n)), modes.filter((m) => m.story !== 'none').map((m) => m.name));
   same(`«${words.withoutStory}»`, quoted(words.withoutStory).filter((n) => names.includes(n)), modes.filter((m) => m.story === 'none').map((m) => m.name));
+  // las casillas de «Guardar el cambio»: cada una con su viñeta, que nombra los modos que la traen prendida
+  for (const check of WM.MODE_CHECKS.filter((c) => c.step === 'prepare-commit')) {
+    const bullet = `- «${check.name[0].toUpperCase()}${check.name.slice(1)}»`;
+    if (!block(bullet)) { problems.push(`${words.file}: falta la viñeta ${bullet}`); continue; }
+    same(bullet, quoted(bullet).filter((n) => names.includes(n)), modes.filter((m) => m.steps[check.step].checks[check.id] === true).map((m) => m.name));
+  }
   same(`«${words.ids}»`, [...block(words.ids).matchAll(/`([^`]+)`/g)].map((m) => m[1]), modes.map((m) => m.id));
   const defaultLine = lines.find((line) => line.includes(words.isDefault)) || '';
   const defaultMode = modes.find((m) => m.default === true);
@@ -860,6 +866,8 @@ test('WorkModesDocs_Guia_UnValorDistinto_Falla @story-9.23 @ac-7 — una guía o
     ['otro predeterminado', text.replace('«Funcionalidad nueva» es el predeterminado', '«Mejora» es el predeterminado')],
     ['un id de más', text.replace('o `urgent`', '`urgent` o `prototype`')],
     ['la historia en otro modo', text.replace('(«Funcionalidad nueva» y «Mejora»)', '(«Funcionalidad nueva»)')],
+    ['una casilla en otro modo', text.replace('«Mejora» y «Cambio\n  chico». En un trabajo', '«Mejora». En un trabajo')],
+    ['sin la viñeta de una casilla', text.replace('- «Arreglar la verificación sola»', '- Arreglar la verificación sola')],
     ['fines de renglón de Windows y una fila de más', text.replace(/\n/g, '\r\n').replace('| Urgencia |', '| Otro | sin historia | 4 | — | no |\r\n| Urgencia |')],
   ];
   // los mismos fines de renglón de Windows, sin otro cambio, no dan problemas

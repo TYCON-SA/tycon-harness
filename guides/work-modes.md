@@ -33,6 +33,14 @@ Un ejemplo de cada uno:
 
 **En todos los modos:** «Arranque», «Programar», «Correr las pruebas de lo tocado» y «Guardar el cambio».
 
+Además de los pasos, un modo prende o apaga controles chicos adentro de cada paso. Dos son de «Guardar el cambio»:
+
+- «Resumen con lo difícil de deshacer»: al cerrar un trabajo con historia, el asistente suma dos renglones: lo más
+  difícil de deshacer y lo que decidió sin preguntarte. Viene prendida en «Funcionalidad nueva», «Mejora» y «Cambio
+  chico». En un trabajo sin historia todavía no suma nada.
+- «Arreglar la verificación sola»: viene prendida en «Funcionalidad nueva», «Mejora», «Cambio chico» y «Urgencia», pero
+  todavía no funciona. Un rojo en la verificación del pedido (la CI) se arregla como hoy, mire lo que mire el modo.
+
 Ningún modo apaga esto:
 
 - Si el cambio toca quién puede ver qué dato, borra datos o el arnés no lo puede medir, vuelven los revisores aunque el
@@ -79,7 +87,9 @@ cuatro de fábrica. La organización puede:
 - archivar uno: deja de ofrecerse y conserva lo que ya pasó con él.
 
 En cada modo, cada paso dice si va, qué controles corre adentro, cuántas vueltas de revisión tiene y con qué nivel de
-modelo. Los cuatro pasos de «En todos los modos» van siempre, diga lo que diga el modo. Para revisar lo escrito antes
+modelo. Los cuatro pasos de «En todos los modos» van siempre, diga lo que diga el modo. Un modo sin historia que además
+prende revisores, plan, revisión a fondo o prueba en vivo todavía no anda: ese arreglo se abre sin modo, como hoy, y
+esos pasos no corren. Para revisar lo escrito antes
 de proponerlo: `node <arnés>/scripts/lib/work-modes.js check --tree <clon del perfil>`.
 
 Para seguir: las acciones propias que un modo corre antes o después de un paso, en
