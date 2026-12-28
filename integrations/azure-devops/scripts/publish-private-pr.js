@@ -11,8 +11,9 @@ if (require.main === module) { try { require('../../../scripts/lib/node-floor.js
  * firma lo lee `pedidoPrivado` (scripts/lib/signature-sources.js), el mismo que arma el cuadro.
  *
  * QUÉ HACE. Saca el pedido de borrador con el auto-completar prendido y sin aplastar, y lo vota a favor si la regla de su
- * rama pide un voto. No borra una rama compartida (main, master, dev, develop, release/…) ni una que no sepa cuál es. Son dos llamadas a la consola de Azure DevOps,
- * por la organización del repo: el `update` del pedido y su `set-vote`.
+ * rama pide un voto. No borra una rama compartida (main, master, dev, develop, release/…) ni una que no sepa cuál es. Son
+ * llamadas a la consola de Azure DevOps, por la organización del repo: el `update` del pedido, su `set-vote` y un `show`
+ * al final, que dice cómo quedó: si sigue en borrador, sin el auto-completar o sin el voto, sale 1 y dice qué falta.
  *
  * USO
  *   (con el prefijo de la firma) node publish-private-pr.js --repo <clave de team-repos.json> --id <n>
@@ -46,6 +47,13 @@ function main(argv, { env = process.env, out = (t) => process.stdout.write(t), e
     const v = az(['set-vote', '--vote', 'approve']);
     if (v.problem) { err(`publiqué el pedido ${numero} y no lo pude votar: ${v.problem.detail}\n`); return 1; }
   }
+  // lo que dice Azure después, no lo que se le pidió: puede contestar bien y dejarlo en borrador
+  const ahora = az(['show']);
+  if (ahora.problem) { err(`publiqué el pedido ${numero} y no pude leerlo para ver cómo quedó: ${ahora.problem.detail}\n`); return 1; }
+  const q = ahora.value || {};
+  const falta = [q.isDraft !== false && 'sigue en borrador', !q.autoCompleteSetBy && 'no tiene el auto-completar',
+    p.vota && !(q.reviewers || []).some((r) => r && r.vote === 10) && 'no tiene el voto a favor'].filter(Boolean);
+  if (falta.length) { err(`el pedido ${numero} de ${p.repo.repo} ${falta.join(', ')}: Azure DevOps no lo dejó como se pidió\n`); return 1; }
   out(`pedido ${numero} de ${p.repo.repo}: ${p.vota ? 'publicado y votado' : 'publicado'}; entra a main cuando pasen sus controles\n`);
   return 0;
 }

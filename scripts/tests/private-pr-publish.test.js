@@ -128,6 +128,17 @@ test('UnClick_FallaVotar_DiceQuePublicoYSale1', () => {
   assert.match(r.out, /publiqué el pedido 41 y no lo pude votar/);
 });
 
+test('UnClick_AzureLoDejaEnBorrador_DiceQueFaltaYSale1', () => {
+  for (const [variable, falta] of [['TYCON_AZ_PR_DRAFT_IGNORED', /sigue en borrador/], ['TYCON_AZ_PR_WITHOUT_AUTO', /no tiene el auto-completar/]]) {
+    const m = mundo();
+    m.env[variable] = '1';
+    const r = publicar(m);
+    assert.strictEqual(r.code, 1, `${variable}: ${r.out}`);
+    assert.match(r.out, falta);
+    assert.doesNotMatch(r.out, /publicado y votado/);
+  }
+});
+
 test('UnClick_SinPoderLeerElPedido_NoPublicaYSale1', () => {
   const m = mundo();
   m.env.TYCON_AZ_FAIL = 'pr-ver';

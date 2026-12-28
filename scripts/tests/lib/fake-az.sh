@@ -372,7 +372,13 @@ if (/^pr-/.test(paso)) {
     guardar(); out(conUrl(p));
   }
   // `set-vote`: anota el voto en el pedido
-  if (paso === 'pr-votar') { p.votos = [...(p.votos || []), arg('--vote')]; guardar(); out({ vote: arg('--vote') === 'approve' ? 10 : 0 }); }
+  // (y en `reviewers`, como lo devuelve `show`: quien vota con su voto, 10 a favor)
+  if (paso === 'pr-votar') {
+    const voto = arg('--vote') === 'approve' ? 10 : 0;
+    p.votos = [...(p.votos || []), arg('--vote')];
+    p.reviewers = [...(p.reviewers || []).filter((r) => r.id !== 'quien-vota'), { id: 'quien-vota', vote: voto }];
+    guardar(); out({ vote: voto });
+  }
   // `show --query "{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage}"`: lo que verifica el paso
   if (/ac:autoCompleteSetBy\.id/.test(String(arg('--query') || ''))) {
     out({ ac: (p.autoCompleteSetBy && p.autoCompleteSetBy.id) || null, msg: p.completionOptions.mergeCommitMessage || null, ...(/draft:isDraft/.test(arg('--query')) ? { draft: p.isDraft === true } : {}) });
