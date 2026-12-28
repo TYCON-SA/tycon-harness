@@ -154,11 +154,11 @@ function frenoDeEdicion({ stateDir, numero, adhoc, abs, modeOf = null }) {
 }
 
 /** Las rutas que el plan dice que toca, más la lista del camino corto, relativas al repo. */
-function archivosDelPlan({ texto, repo, adhoc }) {
+function archivosDelPlan({ texto, repo, adhoc, conLista = true }) {
   const ss = SS();
   const cuerpo = texto ? ss.seccion(texto, 'Archivos') : null;
   const delPlan = cuerpo ? require('./pipeline-risk.js').rutasDelPlan(cuerpo.join('\n')) : [];
-  const lista = adhoc && Array.isArray(adhoc.allowedFiles) ? adhoc.allowedFiles : [];
+  const lista = conLista && adhoc && Array.isArray(adhoc.allowedFiles) ? adhoc.allowedFiles : [];
   const rel = (f) => { const p = path.isAbsolute(f) ? path.relative(repo, f) : f; return p.split(path.sep).join('/'); };
   return [...new Set([...delPlan, ...lista].map(rel).filter((f) => f && !f.startsWith('..')))];
 }
@@ -282,6 +282,7 @@ function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = 
   const reglas = medirReglas({ repo: e.repo, texto: e.plan.texto, adhoc: el.carril, pasos: e.modo.pasos });
   const datos = { version: 1, carril: el.numero, repo: e.repo, rama: e.rama, modo: { id: e.modo.id, nombre: e.modo.nombre || null, huella_modo: e.modo.huella_modo || null },
     planSha: huella, plan: path.relative(e.repo, e.ruta).split(path.sep).join('/'), via, cita: cita || (enTerminal ? 'firmado en la terminal' : null),
+    planArchivos: archivosDelPlan({ texto: e.plan.texto, repo: e.repo, adhoc: el.carril, conLista: false }), workMode: e.modo, dependencias: reglas.dependencias, concurrencia: reglas.concurrencia,
     reglas: reglas.lineas, en: new Date(ahora).toISOString(), sesion };
   try { escribir(approvalPath(stateDir, el.numero), datos); } catch (err) { return no(1, `no pude guardar la aprobación del plan (${err.code || primera(err)}): el código sigue frenado`); }
   log({ name: 'storyless-plan-approval', status: 'ok', carril: el.numero, repoPath: e.repo, rama: e.rama, modo: e.modo.id, planSha: huella.slice(0, 12), via,
@@ -291,15 +292,17 @@ function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = 
 }
 
 /**
- * El renglón del pedido del plan sin historia de `repo` y `rama`: la aprobación más nueva de esta máquina, o null si no
- * hay. «Aprobar el plan: lo aprobó una persona (click), sin historia — dependencias nuevas: … · concurrencia: …».
+ * Los renglones del pedido del plan sin historia de `repo` y `rama`, con las palabras de una historia: [] sin aprobación
+ * en esta máquina. «Aprobó el plan: una persona», salvo que el plan haya cambiado después o que el código (`tocados`, las
+ * rutas relativas que cambia el pedido) toque código que el plan no nombra: entonces lo dice y no dice «aprobó» a secas.
+ * Dependencias nuevas y concurrencia, sólo si dieron algo o no se pudieron medir. Y lo que todavía no corre sin historia.
  */
-function lineaDelPedido({ stateDir, repo, rama }) {
+function lineasDelPedido({ stateDir, repo, rama, tocados = null, owed = null }) {
   const dir = path.join(stateDir, CARPETA);
   let nombres = [];
   try { nombres = fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch (e) {
-    if (e.code === 'ENOENT') return null;
-    return `Aprobar el plan: no pude leer las aprobaciones del plan sin historia (${e.code || primera(e)})`;
+    if (e.code === 'ENOENT') return [];
+    return [`Aprobó el plan: no se pudo leer quién (${e.code || primera(e)})`];
   }
   const deEste = [];
   for (const n of nombres) {
@@ -307,14 +310,26 @@ function lineaDelPedido({ stateDir, repo, rama }) {
     try { ap = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch (_) { continue; }
     if (ap && real(ap.repo || '') === real(repo) && (ap.rama || null) === (rama || null)) deEste.push(ap);
   }
-  if (!deEste.length) return null;
+  if (!deEste.length) return [];
   const ap = deEste.sort((a, b) => String(a.en).localeCompare(String(b.en))).pop();
-  const medidas = (ap.reglas || []).filter((l) => /^(dependencias nuevas|concurrencia):/.test(l));
-  return `Aprobar el plan: lo aprobó una persona (${ap.via}), sin historia${medidas.length ? ` — ${medidas.join(' · ')}` : ''}`;
+  const ahora = ap.plan ? leerPlan(path.join(repo, ap.plan)) : { texto: null };
+  const codigo = (f) => require('./run-size.js').classifyFile(f).kind === 'code' && !require('./code-files.js').isTestFile(f);
+  const delPlan = new Set(ap.planArchivos || []);
+  const deMas = Array.isArray(tocados) ? tocados.filter((f) => codigo(f) && !delPlan.has(f)) : [];
+  const lineas = [ahora.sha !== ap.planSha ? 'Aprobó el plan: una persona, pero el plan cambió después: así no lo aprobó nadie'
+    : deMas.length ? `Aprobó el plan: una persona; el código toca además lo que el plan no nombra: ${deMas.join(', ')}`
+      : 'Aprobó el plan: una persona'];
+  const d = ap.dependencias || {};
+  if (d.archivo) lineas.push(`cambia dependencias (${d.archivo})`);
+  else if (d.noPude) lineas.push('no se pudo medir si cambia dependencias');
+  const c = ap.concurrencia || {};
+  if (c.archivo) lineas.push(`toca concurrencia (${c.archivo})`);
+  else if (c.noPude) lineas.push('no se pudo medir si toca concurrencia');
+  return [...lineas, ...lineasDeLoQueNoCorre(loQueNoCorre(ap.workMode || ap.modo, { owed }))];
 }
 
 module.exports = {
-  lineaDelPedido,
+  lineasDelPedido,
   PLAN_FILE, CARPETA, FRENO_PLAN, FRENO_MODO, VIAS_DE_PERSONA, COMANDO_APROBAR,
   planPath, approvalPath, repoDelCarril, modoDelCarril, pidePlan, estadoDelPlan, frenoDeEdicion, archivosDelPlan, medirReglas,
   loQueNoCorre, lineasDeLoQueNoCorre, partesDelCuadro, aprobar,

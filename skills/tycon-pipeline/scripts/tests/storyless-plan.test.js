@@ -169,11 +169,29 @@ test('T4 PlanSinAprobarFrena_AprobadoPorUnaPersonaPasa', () => {
   assert.equal(ap.via, 'click');
   assert.equal(ap.planSha, sha(PLAN));
   assert.equal(ap.rama, 'wt/arreglo');
-  // el renglón del pedido dice quién aprobó y lo que se midió; otra rama no lo ve
-  assert.equal(SP.lineaDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo' }),
-    'Aprobar el plan: lo aprobó una persona (click), sin historia — dependencias nuevas: ninguna en los archivos del plan · concurrencia: ninguna en los archivos del plan');
-  assert.equal(SP.lineaDelPedido({ stateDir: estado, repo: dir, rama: 'wt/otra' }), null);
-  assert.equal(SP.lineaDelPedido({ stateDir: tmp('slp-vacio-'), repo: dir, rama: 'wt/arreglo' }), null);
+  // el renglón del pedido, con las palabras de una historia: limpio no nombra las medidas; otra rama no lo ve
+  const doble = { noCorreSinHistoria: () => [{ id: 'plan-review', nombre: 'Revisar el plan' }] };
+  assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js', 'src/a.test.js'], owed: doble }),
+    ['Aprobó el plan: una persona', 'Revisar el plan: todavía no corre sin historia']);
+  assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/otra', owed: doble }), []);
+  assert.deepEqual(SP.lineasDelPedido({ stateDir: tmp('slp-vacio-'), repo: dir, rama: 'wt/arreglo', owed: doble }), []);
+});
+
+test('T17 ElPedidoNoDiceAproboDeOtroPlan', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's17', dir, { workMode: modo(CON_PLAN), allowedFiles: [path.join(dir, 'src', 'a.js'), path.join(dir, 'src', 'b.js'), path.join(dir, 'package.json')] });
+  fs.writeFileSync(path.join(dir, 'package.json'), '{}\n');
+  escribirPlan(dir, 's17', '## Qué hace\n\n- cambia el combo\n\n## Archivos\n\n- src/a.js\n- package.json\n');
+  assert.equal(aprobarCon(estado, 's17', dir, 'click').r.codigo, 0);
+  const doble = { noCorreSinHistoria: () => [] };
+  // el código tocó un archivo que el plan no nombra (dentro de la lista del camino corto): se dice
+  const deMas = SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js', 'src/b.js'], owed: doble });
+  assert.deepEqual(deMas, ['Aprobó el plan: una persona; el código toca además lo que el plan no nombra: src/b.js', 'cambia dependencias (package.json)']);
+  // el plan cambió después de aprobado: no dice «aprobó» a secas
+  escribirPlan(dir, 's17', '## Qué hace\n\n- otra cosa\n\n## Archivos\n\n- src/a.js\n');
+  assert.equal(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js'], owed: doble })[0],
+    'Aprobó el plan: una persona, pero el plan cambió después: así no lo aprobó nadie');
 });
 
 test('T5 SoloUnaPersona_NingunaOtraViaAprueba', () => {
