@@ -14,6 +14,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOL = path.join(ROOT, 'scripts', 'tools', 'convert-to-modes.js');
+const C = require(TOOL);
 const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 const TR = require(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'));
@@ -169,20 +170,40 @@ test('Convert_SinDestinoIgual_LoDiceYNoInventa', () => {
   }
 });
 
-test('Convert_SinLaOpcionVieja_DiceLoQueCambiaPorElValorDeHoy', () => {
+test('Convert_DiceElNivelQueCambia_AunqueNadieLoHayaDeclarado', () => {
+  const says = (extra, re) => assert.match(run(profile(extra)).out, re, JSON.stringify(extra));
+  const quiet = (extra, re) => assert.doesNotMatch(run(profile(extra)).out, re, JSON.stringify(extra));
   // sin declararlas, hoy las vueltas siguientes de revisores y las historias pesadas corren con su valor de fábrica
-  assert.match(run(profile({ models: { reviewers: 'strong' } })).out, /reviewers_reloop.*equilibrado/);
-  assert.match(run(profile({ models: { adversarial: { model: 'balanced' } } })).out, /adversarial\.heavy.*potente/);
-  // prender un paso también le pone el nivel del modo
-  assert.match(run(profile({ deep_review: { default: 'always' } })).out, /adversarial\.heavy.*potente/);
-  assert.match(run(profile({ plan_review: { routine: 'always' } })).out, /revisión del plan.*potente/);
+  says({ models: { reviewers: 'strong' } }, /los revisores, desde la segunda vuelta: hoy en nivel equilibrado → .*«Mejora», nivel potente/);
+  says({ models: { adversarial: { model: 'balanced' } } }, /una historia pesada: hoy en nivel potente → «Funcionalidad nueva», nivel equilibrado/);
+  // prender un paso también le pone el nivel del modo: la historia común sube y la pesada baja
+  says({ deep_review: { default: 'always' } }, /una historia común: hoy en nivel equilibrado → «Funcionalidad nueva», nivel potente\n/);
+  says({ deep_review: { default: 'always' } }, /una historia pesada: hoy en nivel potente → «Mejora», nivel equilibrado\n/);
+  says({ plan_review: { routine: 'always' } }, /la revisión del plan: hoy en nivel potente → «Mejora», nivel equilibrado\n/);
   // el revisor con modelo propio no sigue al nivel del modo, salvo que la organización lo fije
-  assert.match(run(profile({ models: { reviewers: 'balanced' } })).out, /tycon-spec-first-checker.*potente/);
-  assert.doesNotMatch(run(profile({ models: { reviewers: 'balanced', reviewer: { 'tycon-spec-first-checker': 'balanced' } } })).out, /tycon-spec-first-checker/);
-  // un nivel más alto para las vueltas siguientes no sube nada hoy: corren con el de la primera
-  assert.match(run(profile({ models: { reviewers: 'balanced', reviewers_reloop: 'strong' } })).out, /reviewers_reloop.*hoy en nivel equilibrado/);
-  // y si el valor de hoy no cambia nada, no lo dice
-  assert.doesNotMatch(run(profile({ models: { reviewers: 'economy' } })).out, /reviewers_reloop/);
+  says({ models: { reviewers: 'balanced' } }, /tycon-spec-first-checker: hoy en nivel equilibrado → .*potente/);
+  quiet({ models: { reviewers: 'balanced', reviewer: { 'tycon-spec-first-checker': 'balanced' } } }, /tycon-spec-first-checker/);
+  // con el techo obligatorio, tampoco cambia
+  quiet({ models: { reviewers: 'balanced', ceiling: 'balanced', mandatory_ceiling: true } }, /tycon-spec-first-checker/);
+  // las vueltas siguientes, con su nivel propio o con un revisor aparte
+  says({ models: { reviewers_reloop: 'strong' } }, /tycon-spec-first-checker, desde la segunda vuelta: hoy en nivel potente → .*equilibrado/);
+  says({ models: { reviewers: 'economy', reviewer: { 'tycon-plugin-security-basics': 'strong' } } }, /tycon-plugin-security-basics, desde la segunda vuelta: hoy en nivel equilibrado → .*económico/);
+  // y si el nivel no cambia, no lo dice
+  quiet({ models: { reviewers: 'economy' } }, /los revisores/);
+});
+
+test('Convert_LasVueltas_DiceCuandoDecideUnaPersonaYElAjusteDelRepo', () => {
+  const five = run(profile({ review: { max_rounds: 5 } })).out;
+  assert.match(five, /review\.max_rounds: 5 → .*plan que no converge.*hoy en la vuelta 3.*«Funcionalidad nueva», en la 5/);
+  assert.match(five, /advisors\.yaml/);
+  // 3 es la vuelta de hoy: no cambia
+  assert.doesNotMatch(run(profile({ review: { max_rounds: 3 } })).out, /no converge/);
+});
+
+test('Convert_PruebaAManoApagada_DiceElModoQueLaPide', () => {
+  const off = { 'team-profile.json': { qa: { manual_check: 'off' } } };
+  assert.match(run(profile({ work_modes: { propio: { name: 'Propio' } } }, off)).out, /qa\.manual_check: off → .*sí se pide en «Propio»/);
+  assert.doesNotMatch(run(profile({}, off)).out, /sí se pide/);
 });
 
 test('Convert_DosVeces_DaLoMismo', () => {
@@ -263,6 +284,45 @@ test('Convert_MismoRecorrido', () => {
     assert.equal(M.resolveStoryReview({ org, modeModel: level(full, 'validate-story') }).model, M.resolveStoryReview({ org }).model, value);
     assert.equal(full.steps['live-check'].checks.manual_check, true);
   }
+});
+
+test('Convert_CadaCombinacion_LoQueCambiaDeNivelSeDice', () => {
+  // lo que se compara es lo mismo que decide una ejecución; el texto se lee como lo lee una persona
+  const LEVEL = { haiku: 'económico', sonnet: 'equilibrado', opus: 'potente', fable: 'máximo' };
+  const some = [undefined, 'economy', 'balanced', 'strong', 'max'];
+  const cases = [];
+  for (const reviewers of some) for (const reviewers_reloop of some) for (const own of [undefined, 'strong']) cases.push({ models: { reviewers, reviewers_reloop, reviewer: own && { 'tycon-plugin-security-basics': own } } });
+  for (const model of some) for (const heavy of some) for (const deep of ['auto', 'always']) cases.push({ models: { adversarial: { model, heavy } }, deep_review: { default: deep } });
+  for (const c of cases.slice()) cases.push({ ...c, models: { ...c.models, ceiling: 'balanced', mandatory_ceiling: true } });
+  const work_modes = { propio: { name: 'Propio' } };
+  const { active } = WM.readModes({ tree: profile({ work_modes }) });
+  let changed = 0;
+  for (const c of cases) {
+    const data = TR.parse(JSON.stringify(team({ ...c, work_modes }))).data;
+    const options = C.optionsOf(data);
+    const { modes } = C.convert(team({ ...c, work_modes }), options, active);
+    const notes = C.notesOf(options, modes);
+    const org = M.toClaudeModels(data.models);
+    const check = (what, step, decide) => {
+      for (const mode of modes.filter((m) => m.steps[step].on)) {
+        const [today, then] = [decide(undefined), decide(SR.modeLevel({ copia: mode, step }).model)];
+        const line = notes.find((n) => n.startsWith(`${what}: hoy en nivel ${LEVEL[today]} → `) && n.includes(`«${mode.name}», nivel ${LEVEL[then]}`));
+        if (today !== then) changed += 1;
+        assert.equal(Boolean(line), today !== then, `${JSON.stringify(c)} · ${mode.name} · ${what}: hoy ${today}, con modo ${then}\n${notes.join('\n')}`);
+      }
+    };
+    const m = data.models || {};
+    if (m.reviewers || m.reviewers_reloop || Object.keys(m.reviewer || {}).length) {
+      for (const r of ['tycon-spec-first-checker', ...Object.keys(m.reviewer || {})]) for (const iter of [1, 2]) {
+        check(`${r}${iter > 1 ? ', desde la segunda vuelta' : ''}`, 'reviewers', (modeModel) => M.resolveReviewers({ org, set: [r], iter, modeModel })[r].model);
+      }
+    }
+    const a = m.adversarial || {};
+    if (a.model || a.heavy || (data.deep_review || {}).default === 'always') {
+      for (const heavy of [false, true]) check(`la revisión a fondo de una historia ${heavy ? 'pesada' : 'común'}`, 'adversarial-pass', (modeModel) => M.resolveAdversarial({ org, heavy, modeModel }).model);
+    }
+  }
+  assert.ok(changed > 50, `el caso mide algo: ${changed} cambios`);
 });
 
 test('Convert_SubeLaVersionQuePideElPerfil', () => {

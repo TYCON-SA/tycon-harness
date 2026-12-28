@@ -21,6 +21,8 @@ const TR = require('../lib/team-repos.js');
 const ORG = require('../lib/org-config.js');
 const WM = require('../lib/work-modes.js');
 const M = require('../../skills/tycon-pipeline/scripts/lib/models.js');
+const PR = require('../../skills/tycon-pipeline/scripts/lib/plan-review.js');
+const SR = require('../../skills/tycon-pipeline/scripts/lib/step-runners.js');
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const LEVEL_TEXT = { economy: 'económico', balanced: 'equilibrado', strong: 'potente', max: 'máximo' };
@@ -32,7 +34,7 @@ const SAY = { on: (v) => (v ? 'prendido' : 'apagado'), max_rounds: (v) => (v ===
 /** Las opciones viejas del perfil: `data` es lo que el lector del arnés acepta hoy; `manual`, `qa.manual_check`. */
 const optionsOf = (data, manual) => {
   const models = data.models || {};
-  return { rounds: (data.review || {}).max_rounds, reviewers: models.reviewers, reviewer: models.reviewer || {}, reloop: models.reviewers_reloop, adversarial: models.adversarial || {},
+  return { models, rounds: (data.review || {}).max_rounds, reviewers: models.reviewers, reviewer: models.reviewer || {}, reloop: models.reviewers_reloop, adversarial: models.adversarial || {},
     deep: (data.deep_review || {}).default, plan: data.plan_review || {}, coverage: (data.coverage || {}).min_touched_lines_pct, manual };
 };
 
@@ -57,33 +59,57 @@ function rulesOf(o) {
   ].filter((r) => r.value !== undefined);
 }
 
-/** Lo que un modo no puede decir igual: un renglón por cosa que se pierde o cambia. */
-function notesOf(o) {
+/**
+ * Los niveles que cambian: lo que el arnés decide hoy contra lo que decide con cada modo ya convertido, con las mismas
+ * funciones que usa una corrida (models.js, step-runners.js). Sólo de lo que la organización había elegido.
+ */
+function levelChanges(o, modes) {
+  const org = M.toClaudeModels(o.models);
   const out = [];
-  const add = (option, value, why) => out.push(`${option}: ${value === undefined ? 'sin declarar' : value} → ${why}`);
-  // hoy, sin declararlas, las vueltas siguientes y las historias pesadas corren con su valor de fábrica
-  const first = M.modelOf(o.reviewers || M.DEFAULTS.reviewers);
-  const next = M.modelOf(o.reloop || M.DEFAULTS.reviewers_reloop);
-  if (o.reloop ? next !== first : M.rank(next) < M.rank(first)) add('models.reviewers_reloop', o.reloop, `un modo tiene un solo nivel para todas las vueltas de revisores: las siguientes a la primera, hoy en ${levelText(M.capAt(first, next))}, corren con el del modo`);
-  // el modo no le cambia el modelo a un revisor que trae uno propio de fábrica; `models.reviewers`, sí
-  for (const [name, own] of Object.entries(M.DEFAULTS.reviewer)) {
-    if (o.reviewers && !o.reviewer[name] && M.modelOf(o.reviewers) !== own) add('models.reviewers', o.reviewers, `en un modo, ${name} corre en ${levelText(own)}, el suyo de fábrica; para fijarlo está models.reviewer`);
+  const compare = (what, step, decide, applies = () => true) => {
+    const today = decide();
+    const changes = modes.filter((m) => m.steps[step].on && applies(m)).map((m) => [m.name, decide(SR.modeLevel({ copia: m, step }).model)]).filter(([, then]) => then !== today);
+    if (changes.length) out.push(`${what}: hoy en ${levelText(today)} → ${changes.map(([name, then]) => `«${name}», ${levelText(then)}`).join('; ')}`);
+  };
+  const own = Object.keys(o.reviewer).filter((r) => !r.startsWith('_'));
+  if (o.reviewers || o.reloop || own.length) {
+    for (const r of new Set(['los revisores', ...Object.keys(M.DEFAULTS.reviewer), ...own])) {
+      for (const iter of [1, 2]) compare(`${r}${iter > 1 ? ', desde la segunda vuelta' : ''}`, 'reviewers', (modeModel) => M.resolveReviewers({ org, set: [r], iter, modeModel })[r].model);
+    }
   }
-  const heavy = M.modelOf(o.adversarial.heavy || M.DEFAULTS.adversarial.heavy);
-  const deep = o.adversarial.model || (o.deep === 'always' ? M.DEFAULTS.adversarial.model : heavy);
-  if (o.adversarial.heavy || heavy !== M.modelOf(deep)) add('models.adversarial.heavy', o.adversarial.heavy, `un modo no distingue una historia pesada: su revisión a fondo, hoy en ${levelText(heavy)}, corre con el nivel del modo`);
+  if (o.adversarial.model || o.adversarial.heavy || o.deep === 'always') {
+    for (const heavy of [false, true]) compare(`la revisión a fondo de una historia ${heavy ? 'pesada' : 'común'}`, 'adversarial-pass', (modeModel) => M.resolveAdversarial({ org, heavy, modeModel }).model);
+  }
+  if (o.adversarial.story) compare('el revisor de la historia', 'validate-story', (modeModel) => M.resolveStoryReview({ org, modeModel }).model, (m) => m.steps['validate-story'].checks.story_review);
+  // sin modo, la revisión del plan no mira ni la configuración ni el techo
+  if (o.plan.routine === 'always') compare('la revisión del plan', 'plan-review', (modeModel) => (modeModel ? M.capAt(modeModel, M.ceilingOf(org)) : PR.modeloDeLaRevision(null).model));
+  return out;
+}
+
+/** Lo que un modo no puede decir igual: un renglón por cosa que se pierde o cambia. `modes`, ya convertidos. */
+function notesOf(o, modes) {
+  const out = levelChanges(o, modes);
+  const add = (option, value, why) => out.push(`${option}: ${value} → ${why}`);
+  if (o.rounds !== undefined) {
+    const later = modes.filter((m) => m.steps['plan-review'].on && m.steps['plan-review'].max_rounds !== PR.VUELTA_PARA_PARTIR);
+    if (later.length) add('review.max_rounds', o.rounds, `el plan que no converge pasa a decidirlo una persona en otra vuelta: hoy en la vuelta ${PR.VUELTA_PARA_PARTIR}; ${later.map((m) => `«${m.name}», en la ${m.steps['plan-review'].max_rounds}`).join('; ')}`);
+    add('review.max_rounds', o.rounds, 'con modo no vale el tope propio de un repo (.tycon/advisors.yaml): mandan las vueltas del modo');
+  }
+  if (o.reloop) add('models.reviewers_reloop', o.reloop, 'un modo tiene un solo nivel para todas las vueltas de revisores');
+  if (o.adversarial.heavy) add('models.adversarial.heavy', o.adversarial.heavy, 'un modo no distingue una historia pesada');
   if (o.adversarial.story) add('models.adversarial.story', o.adversarial.story, 'en un modo, el nivel de «Revisar la historia» también lo usa el validador de la historia');
   if ([o.reviewers, o.adversarial.model, o.adversarial.story].some((m) => M.levelOf(m) === 'max')) out.push('nivel máximo → en un modo lo pide el dev cada vez; sin ese pedido, corre en potente');
-  if (o.plan.routine === 'always') add('plan_review.routine', o.plan.routine, 'la revisión del plan, hoy siempre en nivel potente, corre en un modo con el nivel del paso');
   if (o.manual === 'required') add('qa.manual_check', o.manual, 'en un modo sin «Probar en vivo» o sin guía para el tester no se pide la prueba a mano');
-  else if (o.manual !== undefined && o.manual !== 'off') add('qa.manual_check', o.manual, 'no es off ni required, y no se convierte');
+  const asked = modes.filter((m) => m.steps['live-check'].on && m.steps['live-check'].checks.manual_check);
+  if (o.manual === 'off' && asked.length) add('qa.manual_check', o.manual, `con modo sí se pide en ${asked.map((m) => `«${m.name}»`).join(', ')}: la casilla está prendida`);
+  if (![undefined, 'off', 'required'].includes(o.manual)) add('qa.manual_check', o.manual, 'no es off ni required, y no se convierte');
   if (o.coverage !== undefined) add('coverage.min_touched_lines_pct', o.coverage, 'hoy sólo avisa y en un modo la casilla frena: no la prendo; si la querés, la prende quien edita el modo');
   if (o.plan.lenses !== undefined) add('plan_review.lenses', o.plan.lenses.join(', '), 'un modo no elige qué mira la revisión del plan: sigue valiendo la opción');
   return out;
 }
 
 /**
- * Pasa las opciones a `doc.work_modes`: `{ doc, rows, writes }`, con `doc` una copia. `modes` son los activos de
+ * Pasa las opciones a `doc.work_modes`: `{ doc, rows, writes, modes }`, con `doc` una copia y `modes` como quedan. `modes` son los activos de
  * readModes: cada uno se vuelve a completar sobre la copia, para ver lo que ya escribió una opción anterior.
  */
 function convert(doc, options, modes) {
@@ -115,7 +141,7 @@ function convert(doc, options, modes) {
     }
     if (!found) rows.push(`${r.option}: ${r.value} → ningún modo tiene dónde ponerlo (${place})`);
   }
-  return { doc: out, rows, writes };
+  return { doc: out, rows, writes, modes: modes.map(({ id }) => WM.completeMode((out.work_modes || {})[id] || {}, { key: id }).mode) };
 }
 
 /** `{ text, version }` de team-layer.json con la versión que pide `doc`; `text` null si ya la pide; `{ problem }` si no se entiende. */
@@ -148,10 +174,10 @@ function main(argv) {
   if (team.ilegible) return fail(1, 'no pude leer el perfil del equipo (team-profile.json), no escribo nada: no sé si pide la prueba a mano');
 
   const options = optionsOf(parsed.data, ((team.doc || {}).qa || {}).manual_check);
-  const { doc, rows, writes } = convert(JSON.parse(text), options, active);
+  const { doc, rows, writes, modes } = convert(JSON.parse(text), options, active);
   // un problema en `models` deja sin efecto la sección entera; en las demás cae sólo la clave mal escrita
   const invalid = CONVERTED.flatMap((k) => ((parsed.sectionProblems || {})[k] || []).map((p) => `${p.path}: ${p.message}: hoy no vale${k === 'models' ? ' nada de models' : ''}, y no se convierte`));
-  const notes = [...notesOf(options), ...invalid];
+  const notes = [...notesOf(options, modes), ...invalid];
   if (rows.length) say(['Las opciones viejas y en qué modo quedan:', ...rows.map((l) => `  ${l}`)]);
   if (notes.length) say(['Lo que no tiene un destino igual:', ...notes.map((l) => `  ${l}`)]);
   // con los modos ya escritos también se mira la versión: una corrida cortada pudo dejarla sin subir
