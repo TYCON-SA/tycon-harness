@@ -143,60 +143,6 @@ test('T15 Proponer_RamaCommitEmpujeYPedido_AzureYGithub @story-2.29 @ac-14 @ac-1
   }
 });
 
-// el pedido del sitio no lo abre una persona en su máquina: con los modos prendidos lleva el registro del modo y su renglón
-test('T15d Proponer_ConLosModosPrendidos_LlevaElRegistroYElRenglon', { skip: SIN_BACKEND }, async (t) => {
-  const WMG = require('../lib/work-mode-gate.js');
-  const before = WMG.MODE_GATE_FROM;
-  t.after(() => { WMG.MODE_GATE_FROM = before; });
-  const bodyOf = (m) => m.api.llamadas.find((l) => l.method === 'POST' && /pullrequests$/.test(l.ruta)).cuerpo.description;
-  const filesOf = (m, res) => gitSync(m.r.bare, ['diff-tree', '--no-commit-id', '--name-only', '-r', m.r.ref(`refs/heads/${res.rama}`)]).stdout.trim().split('\n');
-
-  const off = await montar();
-  try {
-    await proponer(off.base());
-    assert.doesNotMatch(bodyOf(off), /Modo de trabajo/, 'apagado: el pedido sale como siempre');
-  } finally { await off.cerrar(); }
-
-  WMG.MODE_GATE_FROM = '2026-10-01';
-  const priority = require('../lib/work-priority.js');
-  const { writeChange } = priority;
-  const cards = [];
-  priority.writeChange = (casa) => { cards.push({ casa }); };
-  t.after(() => { priority.writeChange = writeChange; });
-  const m = await montar();
-  try {
-    const res = await proponer({ ...m.base(), marca: 'ab'.repeat(16) });
-    assert.strictEqual(res.ok, true, textoDe(res));
-    const files = filesOf(m, res);
-    assert.strictEqual(files.length, 2, files.join(', '));
-    const name = files.find((f) => WMG.ES_REGISTRO.test(f));
-    const text = m.r.archivoEn(res.rama, name);
-    const rec = JSON.parse(text);
-    assert.deepStrictEqual([rec.cambio, rec.como, rec.sin_persona_por, rec.en], [res.rama, 'sin-persona', 'proceso', AHORA.toISOString()]);
-    assert.ok(!text.includes(QUIEN), 'el registro no trae a la persona');
-    assert.deepStrictEqual(cards.filter((c) => !c.casa.startsWith(os.tmpdir())), [], 'el sitio no deja la ficha de la prioridad en la casa de la cuenta');
-    assert.ok(cards.length > 0 && cards.every((c) => !fs.existsSync(c.casa)), 'la casa temporal se borra');
-    const v = WMG.verificarRegistro({ texto: text, aprobacionesDeLaBase: new Map(), delPedido: new Map(), log: () => {} });
-    assert.strictEqual(v.ok, true, v.motivo);
-    const body = bodyOf(m);
-    assert.strictEqual(body.split('\n')[0], `propuesta: ${'ab'.repeat(16)}`, 'la marca sigue en la primera línea');
-    assert.strictEqual(WMG.compararLinea(body, [require('../lib/work-mode-choice.js').renglonDe(rec)]).estado, 'igual', body);
-    clonLimpio(m.clon);
-  } finally { await m.cerrar(); }
-
-  // si el registro no se puede escribir, el pedido se abre igual y el registro del sitio lo dice
-  const broken = await montar();
-  const WMC = require('../lib/work-mode-choice.js');
-  const { recordProcess } = WMC;
-  WMC.recordProcess = () => ({ ok: false, motivo: 'hay menos de dos modos activos' });
-  try {
-    const res = await proponer(broken.base());
-    assert.strictEqual(res.ok, true, textoDe(res));
-    assert.deepStrictEqual(filesOf(broken, res), ['operations.json']);
-    assert.ok(broken.registro.some((l) => /sin el registro del modo de trabajo \(hay menos de dos modos activos\)/.test(l)), broken.registro.join('\n'));
-  } finally { WMC.recordProcess = recordProcess; await broken.cerrar(); }
-});
-
 test('T15b Credencial_NuncaEnDiscoNiEnRegistro @story-2.29 @ac-14', { skip: SIN_BACKEND }, async () => {
   const m = await montar({ plataforma: 'github' });
   try {

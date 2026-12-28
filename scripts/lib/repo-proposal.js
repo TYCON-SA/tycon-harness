@@ -461,12 +461,11 @@ const lineasDe = (cuerpo) => String(cuerpo || '').split('\n').map((l) => l.repla
 
 /**
  * El cuerpo del pedido. La marca de la propuesta va en la PRIMERA línea: Azure DevOps corta la descripción al listar
- * pedidos y una marca al final se perdería con un cuerpo largo; quien busca el pedido por su marca la lee de ahí. `modo`
- * es el renglón del modo de trabajo, si el pedido lleva su registro.
+ * pedidos y una marca al final se perdería con un cuerpo largo; quien busca el pedido por su marca la lee de ahí.
  */
-function cuerpoDelPedido({ secciones = [], quien, aplicarSolo = false, marca = null, modo = null }) {
+function cuerpoDelPedido({ secciones = [], quien, aplicarSolo = false, marca = null }) {
   const resto = `Secciones cambiadas: ${secciones.length ? secciones.join(', ') : 'sin detallar'}. Pedido por ${quien || 'alguien'} desde el sitio.${aplicarSolo ? ' Lo aplica el sitio solo: la organización tiene prendida «los cambios de un mantenedor se aplican solos» (site.auto_apply en operations.json).' : ''}`;
-  return `${marca ? `${LINEA_DE_MARCA}${marca}\n` : ''}${resto}${modo ? `\n\n${modo}` : ''}`;
+  return marca ? `${LINEA_DE_MARCA}${marca}\n${resto}` : resto;
 }
 
 /**
@@ -617,30 +616,6 @@ async function aplicarEnGithub({ remote, cred, urlBase, fetch: f, secretos, pedi
   return { ok: true, codigo: 'no_aplica_solo', rama, enlace, message: M('rp.githubNoAprueba', { motivo: `${porQue}; auto-merge: ${motivo}`, enlace }) };
 }
 
-/**
- * El registro del modo de trabajo de un pedido del sitio (work-mode-choice.js `recordProcess`): nadie contestó su cuadro
- * en una máquina, así que va el predeterminado. `{ archivo, contenido, renglon }`, o null con los modos apagados o si no se
- * pudo escribir: el pedido se abre igual, y el portón lo avisa o lo frena. La casa también es temporal: la ficha de la
- * prioridad es de la máquina de quien trabaja, no del sitio.
- */
-function registroDelModo({ clon, rama, ahora, registrar }) {
-  let casa = null;
-  try {
-    const WMC = require('./work-mode-choice.js');
-    casa = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-proposal-modo-'));
-    const destino = path.join(casa, 'registro');
-    const r = WMC.recordProcess({ repo: clon, cambio: rama, casa, destino, ahora });
-    if (r.apagado) return null;
-    if (!r.ok) throw new Error(r.motivo);
-    const [nombre] = fs.readdirSync(destino);
-    const contenido = fs.readFileSync(path.join(destino, nombre), 'utf8');
-    return { archivo: `${require('./work-mode-gate.js').CARPETA}/${nombre}`, contenido, renglon: WMC.renglonDe(JSON.parse(contenido)) };
-  } catch (e) {
-    registrar(`la rama ${rama} sale sin el registro del modo de trabajo (${e.message})`);
-    return null;
-  } finally { if (casa) fs.rmSync(casa, { recursive: true, force: true }); }
-}
-
 /** El enlace para abrir el pedido a mano (el mismo que `proposalPlan` de team-config.js). */
 function enlaceManual(remote, rama) {
   if (remote.platform === 'github') return `${remote.web}/compare/${RAMA_PRINCIPAL}...${rama}?expand=1`;
@@ -730,11 +705,10 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
     const envIndice = { ...env, GIT_INDEX_FILE: indice };
     const fecha = fechaDe(now).toISOString();
     const envCommit = { ...envIndice, ...AUTOR, GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha };
-    const modo = registroDelModo({ clon, rama, ahora: fechaDe(now).getTime(), registrar });
     let sha;
     try {
       const pasos = [['read-tree', punta]];
-      for (const x of modo ? [...lista, modo] : lista) {
+      for (const x of lista) {
         const blob = await correr(['hash-object', '-w', '--stdin'], { cwd: clon, env, input: x.contenido });
         if (blob.status !== 0) return { ok: false, codigo: 'git', message: M('rp.noGuarde', { error: fallaGit(blob, 'git hash-object') }) };
         pasos.push(['update-index', '--add', '--cacheinfo', `100644,${String(blob.stdout).trim()},${x.archivo}`]);
@@ -762,7 +736,7 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
 
     // 6. el pedido (uno por archivo, con las secciones)
     // con la opción de aplicar solo, el pedido dice quién lo pidió y que lo aplica el sitio (el registro de quién lo hizo)
-    const cuerpo = cuerpoDelPedido({ secciones, quien, aplicarSolo, marca, modo: modo && modo.renglon });
+    const cuerpo = cuerpoDelPedido({ secciones, quien, aplicarSolo, marca });
     const pedido = await abrirPedido({ remote, cred, urlBase, rama, titulo, cuerpo, fetch: f, secretos });
     if (!pedido.ok) {
       const manual = enlaceManual(remote, rama);
