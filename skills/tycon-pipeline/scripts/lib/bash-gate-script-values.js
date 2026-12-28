@@ -937,4 +937,4 @@ function guionEscribeSoloValores(g) {
   return sinSaber.length > 0 && [...new Set(sinSaber.map((a) => a.expr))].every((e) => destinoDeUnValor(e, texto));
 }
 
-module.exports = { carpetaConAlgo, destinoDeUnValor, guionEscribeSoloValores, llamadasConocidas, codigoJs, codigoPy, GIT_QUE_LEE };
+module.exports = { carpetaConAlgo, destinoDeUnValor, guionEscribeSoloValores, llamadasConocidas, argvSinTocar, codigoJs, codigoPy, GIT_QUE_LEE };
