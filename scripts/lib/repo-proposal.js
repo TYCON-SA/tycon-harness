@@ -620,14 +620,16 @@ async function aplicarEnGithub({ remote, cred, urlBase, fetch: f, secretos, pedi
 /**
  * El registro del modo de trabajo de un pedido del sitio (work-mode-choice.js `recordProcess`): nadie contestó su cuadro
  * en una máquina, así que va el predeterminado. `{ archivo, contenido, renglon }`, o null con los modos apagados o si no se
- * pudo escribir: el pedido se abre igual, y el portón lo avisa o lo frena.
+ * pudo escribir: el pedido se abre igual, y el portón lo avisa o lo frena. La casa también es temporal: la ficha de la
+ * prioridad es de la máquina de quien trabaja, no del sitio.
  */
 function registroDelModo({ clon, rama, ahora, registrar }) {
-  let destino = null;
+  let casa = null;
   try {
     const WMC = require('./work-mode-choice.js');
-    destino = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-proposal-modo-'));
-    const r = WMC.recordProcess({ repo: clon, cambio: rama, destino, ahora });
+    casa = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-proposal-modo-'));
+    const destino = path.join(casa, 'registro');
+    const r = WMC.recordProcess({ repo: clon, cambio: rama, casa, destino, ahora });
     if (r.apagado) return null;
     if (!r.ok) throw new Error(r.motivo);
     const [nombre] = fs.readdirSync(destino);
@@ -636,7 +638,7 @@ function registroDelModo({ clon, rama, ahora, registrar }) {
   } catch (e) {
     registrar(`la rama ${rama} sale sin el registro del modo de trabajo (${e.message})`);
     return null;
-  } finally { if (destino) fs.rmSync(destino, { recursive: true, force: true }); }
+  } finally { if (casa) fs.rmSync(casa, { recursive: true, force: true }); }
 }
 
 /** El enlace para abrir el pedido a mano (el mismo que `proposalPlan` de team-config.js). */

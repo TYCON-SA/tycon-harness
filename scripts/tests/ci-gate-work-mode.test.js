@@ -834,6 +834,12 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(reg1.sin_persona_por, 'proceso');
   assert.equal(reg1.cambio, n.rama);
   const punta1 = n.punta();
+  // entre las dos entra a main otro pedido de la noche con su registro, casi igual: git no lo puede tomar por el de ésta
+  const other = tmp('wmg-otro-');
+  git(other, 'clone', '-q', n.remoto, 'c');
+  const main = path.join(other, 'c');
+  escribir(main, `${CARPETA}/${'0'.repeat(64)}.json`, git(n.remoto, 'show', `${n.rama}:${regs1[0]}`).replaceAll('aa11', 'bb22'));
+  git(main, 'add', '-A'); git(main, 'commit', '-q', '-m', 'otro pedido de la noche'); git(main, 'push', '-q', 'origin', 'HEAD:main');
   // la segunda noche retoma la misma rama: la rehace desde la base, abre el pedido y sigue un solo registro
   n.ajustar((st) => { st.no_pr_create = false; });
   n.armar();
@@ -842,7 +848,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(n.pedidos().length, 1, 'abre un pedido');
   assert.equal(n.pedidos()[0].head.ref, n.rama);
   assert.notEqual(n.punta(), punta1, 'la rama se rehizo');
-  const regs2 = n.registros();
+  const regs2 = n.registros().filter((x) => !n.registros('main').includes(x));
   // el mismo de la primera noche: la rama se rehace también con el pedido ya abierto, y su texto lleva el renglón de ése
   assert.deepEqual(regs2, regs1, 'rehacer la rama no cambia el registro');
   assert.equal(git(n.remoto, 'rev-list', '--count', `main..${n.rama}`), '1', 'rehecha desde la base: un commit sobre main');

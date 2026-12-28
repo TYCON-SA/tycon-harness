@@ -158,6 +158,11 @@ test('T15d Proponer_ConLosModosPrendidos_LlevaElRegistroYElRenglon', { skip: SIN
   } finally { await off.cerrar(); }
 
   WMG.MODE_GATE_FROM = '2026-10-01';
+  const priority = require('../lib/work-priority.js');
+  const { writeChange } = priority;
+  const cards = [];
+  priority.writeChange = (casa) => { cards.push({ casa }); };
+  t.after(() => { priority.writeChange = writeChange; });
   const m = await montar();
   try {
     const res = await proponer({ ...m.base(), marca: 'ab'.repeat(16) });
@@ -169,6 +174,8 @@ test('T15d Proponer_ConLosModosPrendidos_LlevaElRegistroYElRenglon', { skip: SIN
     const rec = JSON.parse(text);
     assert.deepStrictEqual([rec.cambio, rec.como, rec.sin_persona_por, rec.en], [res.rama, 'sin-persona', 'proceso', AHORA.toISOString()]);
     assert.ok(!text.includes(QUIEN), 'el registro no trae a la persona');
+    assert.deepStrictEqual(cards.filter((c) => !c.casa.startsWith(os.tmpdir())), [], 'el sitio no deja la ficha de la prioridad en la casa de la cuenta');
+    assert.ok(cards.length > 0 && cards.every((c) => !fs.existsSync(c.casa)), 'la casa temporal se borra');
     const v = WMG.verificarRegistro({ texto: text, aprobacionesDeLaBase: new Map(), delPedido: new Map(), log: () => {} });
     assert.strictEqual(v.ok, true, v.motivo);
     const body = bodyOf(m);

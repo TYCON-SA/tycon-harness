@@ -246,7 +246,7 @@ escalar(){ sed -n "s/^$2:[ \\t]*//p" "$1" | head -1 | awk '{print $1}' | tr -d '
 # hora, y el portón frena uno distinto.
 exec 4>&2
 WMC_GUION="$(cd "$(dirname "$0")/.." && pwd)/lib/work-mode-choice.js"
-registro_agregado(){ git diff --name-only --diff-filter=A "$1" "$2" -- .tycon/work-mode-choices/ | tail -n 1; } # <base> <commit>
+registro_agregado(){ git diff --no-renames --name-only --diff-filter=A "$1" "$2" -- .tycon/work-mode-choices/ | tail -n 1; } # <base> <commit>
 registro_del_modo(){ # <índice temporal> <rama> <base>
   local DIR NOMBRE BLOB MOTIVO VIEJO
   DIR=$(mktemp -d) || { echo "aviso: no pude crear una carpeta temporal para el registro del modo de $2: el pedido sale sin él" >&4; return 0; }
