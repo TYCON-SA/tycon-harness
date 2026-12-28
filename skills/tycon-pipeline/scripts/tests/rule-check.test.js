@@ -349,3 +349,37 @@ test('T42 RuleCheck_AlCerrar_SubcarpetaHistoriaYPapeleo @story-9.9 @ac-18', () =
   assert.deepEqual(c.hits.map((h) => h.regla), ['concurrencia']);
   assert.ok(c.adds.includes('adversarial-pass'), 'la regla de fábrica pide el pase');
 });
+
+test('T43 RuleCheck_AlCerrar_SinMedirCuentaComoDisparado @story-9.9 @ac-18 @ac-19', () => {
+  const R = repo({ declara: ['README.md'] });
+  const noMedido = (m, motivo) => {
+    const r = RC.alCerrar(m, { paso: 'prepare-commit', log: sinRegistro });
+    const s = (r.workMode.sumados || []).find((x) => x.regla === null);
+    assert.ok(s, `${motivo}: ${JSON.stringify(r.workMode.sumados || null)}`);
+    assert.ok(r.workMode.pasos.includes('reviewers') && r.workMode.pasos.includes('adversarial-pass'), `${motivo}: suma revisores y pase`);
+    return s.texto;
+  };
+  // una base que no existe, una que no tiene forma de commit, y una carpeta que no es un repo
+  assert.match(noMedido(marcador('small-change', { repoPath: R.dir, storyPath: R.story, extra: { baseSha: 'a'.repeat(40) } }), 'base ajena'), /no es anterior a HEAD/);
+  assert.match(noMedido(marcador('small-change', { repoPath: R.dir, storyPath: R.story, extra: { baseSha: '--output=x' } }), 'base con forma de opción'), /no es un commit/);
+  const suelta = tmp('rc-suelta-');
+  assert.match(noMedido(marcador('small-change', { repoPath: suelta, storyPath: R.story, extra: { baseSha: git(R.dir, 'rev-parse', 'HEAD') } }), 'fuera de un repo'), /no pude listar el diff/);
+
+  // la historia borrada: lo declarado no se puede leer, y eso también suma
+  const B = repo({ declara: ['README.md'], arriba: ['sensible: produccion'] });
+  fs.rmSync(B.story);
+  const borrada = RC.alCerrar(marcador('small-change', { repoPath: B.dir, storyPath: B.story }), { paso: 'start', log: sinRegistro });
+  assert.ok((borrada.workMode.sumados || []).some((x) => x.regla === null && x.paso === 'reviewers'), JSON.stringify(borrada.workMode.sumados || null));
+
+  // la historia tocada y nombrada por un enlace: no cuenta como archivo, y lo que ahora declara se vuelve a leer
+  const E = repo({ declara: ['README.md'] });
+  const baseE = git(E.dir, 'rev-parse', 'HEAD');
+  fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('status: ready-for-dev', 'status: ready-for-dev\nriesgo_alto_por: [plata]'));
+  const enlace = path.join(tmp('rc-enlace-h-'), 'repo');
+  fs.symlinkSync(E.dir, enlace, process.platform === 'win32' ? 'junction' : 'dir');
+  const porEnlace = RC.alCerrar(marcador('small-change', { repoPath: enlace, storyPath: path.join(enlace, 'specs', 'story-1.1-prueba.md'), extra: { baseSha: baseE } }),
+    { paso: 'prepare-commit', log: sinRegistro });
+  const sumados = porEnlace.workMode.sumados || [];
+  assert.ok(sumados.some((x) => x.regla === 'pagos'), JSON.stringify(sumados));
+  assert.ok(!sumados.some((x) => /story-1\.1/.test(String(x.archivo || ''))), 'la historia no es un archivo de la corrida');
+});

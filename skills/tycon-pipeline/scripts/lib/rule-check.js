@@ -127,7 +127,10 @@ function sombraDe({ files, repo, hoyPide }) {
   if (!repo || !files.length) return [];
   const nombre = path.basename(path.resolve(repo));
   let vistos;
-  try { vistos = T().detect({ files: files.map((file) => ({ repo: nombre, file })), roots: { [nombre]: repo } }).hits; } catch (_) { return []; }
+  try { vistos = T().detect({ files: files.map((file) => ({ repo: nombre, file })), roots: { [nombre]: repo } }).hits; } catch (e) {
+    // sin los detectores la sombra no midió: se anota así, no como «nada de más»
+    return [{ regla: null, tema: null, archivo: null, texto: `no medido: los detectores fallaron (${e.message})`, sumaria: [] }];
+  }
   const out = [];
   for (const h of vistos) {
     const r = WR().FACTORY_RULES.find((x) => x.topic === h.topic && x.modes === 'all');
@@ -216,6 +219,7 @@ function sumar(marker, res, { log = gatesLog, step = null } = {}) {
  */
 function archivosDeLaCorrida(marker, story) {
   if (!marker.baseSha || !marker.repoPath) return { error: 'la corrida no guardó su base (baseSha)' };
+  if (!/^[0-9a-f]{7,64}$/i.test(String(marker.baseSha))) return { error: 'la base guardada (baseSha) no es un commit' };
   const { spawnGit, relativeInside } = require('./path-resolver.js');
   const correr = (cwd, args) => {
     const r = spawnGit(cwd, args, { timeout: 'none', maxBuffer: 16 * 1024 * 1024 });
@@ -229,7 +233,7 @@ function archivosDeLaCorrida(marker, story) {
       return { error: `la base ${String(marker.baseSha).slice(0, 8)} no es anterior a HEAD` };
     }
     const lista = (args) => correr(raiz, args).split('\0').filter(Boolean);
-    const rels = [...new Set([...lista(['diff', '-z', '--name-only', '--no-renames', marker.baseSha]),
+    const rels = [...new Set([...lista(['diff', '-z', '--name-only', '--no-renames', marker.baseSha, '--']),
       ...lista(['ls-files', '-z', '--others', '--exclude-standard'])])];
     const { esPapeleo } = require('./adhoc-list.js');
     // con la ruta real: git da la raíz resuelta y la historia puede venir por un enlace (en macOS, /var y /private/var)
@@ -253,6 +257,8 @@ function archivosDeLaCorrida(marker, story) {
 
 /** Al cerrar el arranque (lo declarado) o «Preparar» (el diff real): el marcador con lo que suman las reglas. */
 function alCerrar(marker, { paso, log = gatesLog } = {}) {
+  // sólo una corrida del pipeline pasa por acá, y siempre arranca de una historia. El camino corto, que no tiene, no
+  // cierra pasos: lo mide el freno de guardar (save-brake.js), con riesgoDeArchivos, como hoy
   if (!marker || !marker.workMode || !marker.storyPath) return marker;
   const story = path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(marker.repoPath || process.cwd(), marker.storyPath);
   const pasos = marker.workMode.pasos || [];
