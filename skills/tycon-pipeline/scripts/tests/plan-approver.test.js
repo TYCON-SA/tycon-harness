@@ -284,3 +284,18 @@ test('T25 PlanReview_ConModo_LasMiradasDelModo @story-9.10 @ac-25', () => {
   assert.deepEqual(PR.miradasDelModo({ ...nf, workMode: { ...nf.workMode, checks: { ...nf.workMode.checks, ...sola } } }), ['prueba-que-falta']);
   assert.equal(PR.miradasDelModo({ storyId: '1.1' }), null, 'sin modo, las de la organización');
 });
+
+test('T26 ApproverOf_ModoDeLaOrganizacionSinLasCasillas_UnaPersonaYLasCincoMiradas @story-9.10 @ac-6', () => {
+  // un modo inventado por la organización, escrito antes de estas casillas: entran como «cuida», prendidas
+  const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'new-feature')));
+  copia.id = 'propio';
+  copia.name = 'Propio';
+  for (const c of RF.MODE_CHECKS.filter((x) => x.lens || x.id === 'by_person')) delete copia.steps[c.step].checks[c.id];
+  const r = WM.completeMode(copia, { key: 'propio' });
+  for (const c of RF.MODE_CHECKS.filter((x) => x.lens || x.id === 'by_person')) assert.equal(r.mode.steps[c.step].checks[c.id], true, `${c.id} prendida`);
+  const wm = RM.workModeOf({ copia: r.mode, modo: 'propio', nombre: 'Propio', huella_modo: crypto.createHash('sha256').update('propio').digest('hex'), tanda: null });
+  const m = { storyId: '1.1', stepScheme: S.SCHEME, stepsCompleted: ['start'], repoPath: null, storyPath: null, workMode: wm };
+  const a = PR.approverOf(base(m, { evaluar: () => sinReglas() }));
+  assert.deepEqual([a.quien, a.fuente], ['persona', 'modo']);
+  assert.deepEqual(PR.miradasDelModo(m, { log: () => {} }), RP.PLAN_LENSES);
+});

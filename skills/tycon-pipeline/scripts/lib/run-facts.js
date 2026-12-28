@@ -106,18 +106,18 @@ function has(marker, paso) {
  * también en el camino corto. `cuida`: cómo entra en un modo inventado por la organización que no la escribe: prendida,
  * salvo una casilla que afloje; en un modo con el id de uno de fábrica entra como en ése (work-modes.js `completeMode`).
  * `lens`: la mirada de la revisión del plan que prende (`PLAN_LENSES` de review-policy.js). `onlyData`: el modo la guarda y
- * todavía no decide nada, así que no se muestra ni cuenta para subir o bajar de modo.
+ * todavía no decide nada, así que no se muestra ni cuenta para subir o bajar de modo (hoy ninguna la lleva).
  */
 const MODE_CHECKS = Object.freeze([
   { id: 'story_review', name: 'revisión adversarial de la historia', step: 'validate-story', needsStory: true, cuida: true },
-  { id: 'ac_sin_cubrir', name: 'mirada: criterio sin cubrir', step: 'plan-review', lens: 'ac-sin-cubrir', cuida: true, onlyData: true },
-  { id: 'suposicion_falsa', name: 'mirada: suposición falsa', step: 'plan-review', lens: 'suposicion-falsa', cuida: true, onlyData: true },
-  { id: 'riesgo_sin_defensa', name: 'mirada: riesgo sin defensa', step: 'plan-review', lens: 'riesgo-sin-defensa', cuida: true, onlyData: true },
-  { id: 'prueba_que_falta', name: 'mirada: prueba que falta', step: 'plan-review', lens: 'prueba-que-falta', cuida: true, onlyData: true },
-  { id: 'demasiado_complicado', name: 'mirada: demasiado complicado', step: 'plan-review', lens: 'demasiado-complicado', cuida: true, onlyData: true },
+  { id: 'ac_sin_cubrir', name: 'mirada: criterio sin cubrir', step: 'plan-review', lens: 'ac-sin-cubrir', cuida: true },
+  { id: 'suposicion_falsa', name: 'mirada: suposición falsa', step: 'plan-review', lens: 'suposicion-falsa', cuida: true },
+  { id: 'riesgo_sin_defensa', name: 'mirada: riesgo sin defensa', step: 'plan-review', lens: 'riesgo-sin-defensa', cuida: true },
+  { id: 'prueba_que_falta', name: 'mirada: prueba que falta', step: 'plan-review', lens: 'prueba-que-falta', cuida: true },
+  { id: 'demasiado_complicado', name: 'mirada: demasiado complicado', step: 'plan-review', lens: 'demasiado-complicado', cuida: true },
   // apagada no saca a la persona de lo delicado (producción, borrar datos, quién ve qué) ni de una pantalla: sólo deja que
   // un plan de rutina lo apruebe la revisión automática
-  { id: 'by_person', name: 'lo aprueba una persona', step: 'approve-plan', cuida: true, onlyData: true },
+  { id: 'by_person', name: 'lo aprueba una persona', step: 'approve-plan', cuida: true },
   { id: 'tests_first', name: 'pruebas antes del código', step: 'implement', needsStory: true, cuida: true },
   { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests', needsStory: true, cuida: true },
   { id: 'coverage_min', name: 'cobertura mínima que frena', step: 'run-tests', cuida: true },
