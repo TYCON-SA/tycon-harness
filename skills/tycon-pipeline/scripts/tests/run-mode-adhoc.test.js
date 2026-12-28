@@ -715,6 +715,50 @@ test('T26 AdhocTest_ConModo_CorreElPortonYAnotaLoTocado @story-9.7 @ac-26 @ac-34
   assert.ok(!(g && (g.texto || g.pregunta)), JSON.stringify(g));
 });
 
+test('T26d Guardar_PortonSinPruebas_DiceLaSalidaConElComandoDelDev @story-9.7 @ac-26', () => {
+  // el portón no encontró ninguna prueba: repetirlo da lo mismo. El mensaje de guardar dice la salida, con su comando
+  // entero: correr las pruebas del proyecto con el comando del dev, que guarda y queda anotado «sin medir»
+  const raiz = tmp('t26d-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  conCarril(h, 's26d', dir, { workMode: CAMBIO_CHICO });
+  const falso = portonFalso(raiz);
+  informe(dir, { codigo: 0, salida: 'ℹ tests 0\nℹ pass 0\nℹ fail 0\n', tocado: { porArchivo: {}, sinDatos: ['src/a.js'], sinCruce: null } });
+  const r = marker(h, 's26d', ['adhoc', 'test'], dir, { preload: [falso] });
+  assert.equal(r.status, 1, r.stderr);
+  const g = guardar(dir, 's26d', h);
+  const texto = (g && g.texto) || '';
+  assert.match(texto, /faltan las pruebas/, JSON.stringify(g));
+  assert.match(texto, /no corrió ninguna prueba/);
+  const salida = `node ${require(path.join(SCRIPTS, 'lib', 'story-gate.js')).MARKER_JS} adhoc test -- <el comando de todas las pruebas del proyecto`;
+  assert.ok(texto.includes(salida), `falta la salida con su comando entero:\n${texto}`);
+  assert.match(texto, /queda anotado «sin medir»/);
+  assert.ok(!texto.includes(`adhoc test -- ${laneGate.PORTON}`), `no manda a repetir el portón:\n${texto}`);
+  // y esa salida guarda, anotada «sin medir»
+  assert.equal(marker(h, 's26d', ['adhoc', 'test', '--', process.execPath, '-e', 'console.log("ℹ tests 3\\nℹ pass 3")'], dir, { preload: [falso] }).status, 0);
+  const g2 = guardar(dir, 's26d', h);
+  assert.ok(!(g2 && (g2.texto || g2.pregunta)), JSON.stringify(g2));
+  const anotado = gates(h).filter((x) => x.name === 'touched-tests');
+  assert.equal(anotado.length, 1, JSON.stringify(gates(h)));
+  assert.equal(anotado[0].estado, 'sin-medir');
+});
+
+test('T26e TextoFaltanLasPruebas_CeroPruebas_ArnesYVariosRepos @story-9.7 @ac-26', () => {
+  const PRUEBAS = 'node scripts/tools/test-changed.js --lane';
+  // en el repo del arnés el comando sigue siendo las pruebas de lo tocado, aunque la corrida no haya corrido ninguna
+  const arnes = saveBrake.textoFaltanLasPruebas({ archivos: ['a.js'], comando: PRUEBAS, harness: true, cero: true });
+  assert.ok(arnes.includes(`adhoc test -- ${PRUEBAS}`), arnes);
+  assert.doesNotMatch(arnes, /Repetir esa corrida da lo mismo/);
+  // en un carril de varios repos, la salida nombra el repo
+  const varios = saveBrake.textoFaltanLasPruebas({ archivos: ['src/a.js'], comando: `${laneGate.PORTON} /x --touched`, repo: 'F', cero: true });
+  assert.match(varios, /faltan las pruebas de F/);
+  assert.ok(varios.includes('adhoc test --repo F -- <el comando de todas las pruebas del proyecto'), varios);
+  assert.ok(!varios.includes(laneGate.PORTON), varios);
+  // con una corrida en rojo, sigue mandando a repetir su comando
+  const rojo = saveBrake.textoFaltanLasPruebas({ archivos: ['src/a.js'], comando: 'npm test', cero: false });
+  assert.ok(rojo.includes('adhoc test -- npm test'), rojo);
+});
+
 test('T27b Guardar_SinPruebasDeLoTocado_AnotaYGuarda @story-9.7 @ac-27', () => {
   const raiz = tmp('t27-');
   const h = tmp('home-');
@@ -729,6 +773,8 @@ test('T27b Guardar_SinPruebasDeLoTocado_AnotaYGuarda @story-9.7 @ac-27', () => {
   assert.equal(anotado[0].status, 'noted');
   assert.equal(anotado[0].estado, 'sin-pruebas');
   assert.deepEqual(anotado[0].archivos, ['src/a.js']);
+  // un carril de un solo repo también anota cuál, para contar lo anotado por repo y por motivo
+  assert.equal(anotado[0].repo, 'producto');
 });
 
 test('T27c Guardar_SinPruebasDeLoTocado_ConFrenar_NoGuarda @story-9.7 @ac-27', (t) => {

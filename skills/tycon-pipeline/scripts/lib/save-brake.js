@@ -3157,14 +3157,14 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
     require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'pruebas-del-arnes-en-la-ci', status: 'ok', reason: 'camino corto: al código del arnés no se le pide corrida local; las pruebas las corre la CI del pedido (short_path.harness_tests)' });
   }
   if (!archivos.length) return null;
-  const frenar = (porque, enRepo, comando, nombre) => {
+  const frenar = (porque, enRepo, comando, nombre, cero = false) => {
     if (registrar) {
       const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
       require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: faltan las pruebas${nombre ? ` de ${nombre}` : ''} (${porque})` });
     }
     // en el repo del arnés el comando es uno: las pruebas de lo tocado (`test-changed.js --lane`)
     const harness = (() => { try { return require('./story-gate-io.js').isHarnessRepo(enRepo[0]) === true; } catch (_) { return false; } })();
-    return { texto: textoFaltanLasPruebas({ porque, archivos: enRepo, comando, repo: nombre, harness }) };
+    return { texto: textoFaltanLasPruebas({ porque, archivos: enRepo, comando, repo: nombre, harness, cero }) };
   };
   // una corrida que salió 0 sin correr ninguna prueba no es verde (@story-9.3); si no se sabe cuántas, sigue como antes
   const { cuantasPruebas } = require('./zero-tests.js');
@@ -3179,7 +3179,8 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
   // el arreglo de un rojo de CI no mira el modo; la identidad del arnés se calcula sólo si hay un modo que mirar
   const miraElModo = Boolean(wm) && !a.ciRojo;
   const arnesVersionado = miraElModo ? esDelArnesVersionado(arnes, a.bases) : null;
-  const loTocado = (p, nombre, enRepo) => {
+  // `delRegistro`: el repo que se anota aunque el texto no lo nombre (un carril de un solo repo), para contar por repo
+  const loTocado = (p, nombre, enRepo, delRegistro = nombre) => {
     const conModo = miraElModo && !enRepo.some(arnesVersionado);
     const d = require('./adhoc-touched-tests.js').decidir({ modo: conModo ? wm : null, pruebas: p, repo: nombre });
     if (!d) return null;
@@ -3187,7 +3188,7 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
     if (registrar) {
       const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
       require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'touched-tests', status: frena ? 'blocked' : 'noted', estado: d.estado, reason: `camino corto: ${d.texto}`,
-        archivos: d.archivos.slice(0, 10), modo: wm.id, ...(nombre ? { repo: nombre } : {}) });
+        archivos: d.archivos.slice(0, 10), modo: wm.id, ...(delRegistro ? { repo: delRegistro } : {}) });
     }
     return frena ? { texto: `🛑 ${d.texto}.` } : null;
   };
@@ -3214,14 +3215,17 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
       const principal = RG.checkoutPrincipal(repo) || repo;
       const gemelas = delCarril.filter((r) => (RG.checkoutPrincipal(r) || r) === principal).length > 1;
       const nombre = gemelas ? (/\s/.test(repo) ? `"${repo}"` : repo) : path.basename(principal);
-      return frenar(porqueDe(p), archivos.filter(adentro(repo)), p && p.comando, nombre);
+      return frenar(porqueDe(p), archivos.filter(adentro(repo)), p && p.comando, nombre, sinPruebas(p));
     }
     return null;
   }
   const huella = base.huellaDelCarril(a, m);
   const p = a.pruebas;
-  if (verde(p, huella)) return loTocado(p, null, archivos);
-  return frenar(porqueDe(p), archivos, p && p.comando, null);
+  if (verde(p, huella)) {
+    const unico = delCarril[0] || a.cwd;
+    return loTocado(p, null, archivos, unico ? path.basename(require('./repo-group.js').checkoutPrincipal(unico) || unico) : null);
+  }
+  return frenar(porqueDe(p), archivos, p && p.comando, null, sinPruebas(p));
 }
 
 /**
@@ -3301,14 +3305,19 @@ function pruebasDelArnesEnLaCI({ home, arnes } = {}) {
     return false;
   }
 }
-function textoFaltanLasPruebas({ porque = 'no hay una corrida de pruebas', archivos = [], comando = null, repo = null, harness = false } = {}) {
+function textoFaltanLasPruebas({ porque = 'no hay una corrida de pruebas', archivos = [], comando = null, repo = null, harness = false, cero = false } = {}) {
   const marker = require('./story-gate.js').MARKER_JS;
   const tope = require('./story-gate.js').TOPE_DE_NOMBRES;
+  // una corrida que no corrió ninguna prueba da lo mismo si se repite: en un producto, la salida es el comando del dev
+  const otraCorrida = cero && !harness;
   return [
     `🔒 GUARDAR: faltan las pruebas${repo ? ` de ${repo}` : ''}. Este camino corto cambió código${repo ? ` en ${repo}` : ''} y ${porque} en verde sobre lo que se guarda:`,
     ...archivos.slice(0, tope).map((f) => `   · ${f}`),
-    '  Corré vos las pruebas con el arnés, que anota el resultado, y guardá de nuevo:',
-    `   node ${marker} adhoc test${repo ? ` --repo ${repo}` : ''} -- ${harness ? PRUEBAS_DEL_ARNES : (comando || '<el comando de las pruebas>')}`,
+    otraCorrida
+      ? '  Repetir esa corrida da lo mismo. Sumá una prueba que pase por lo que cambiaste, o corré todas las pruebas del proyecto con su comando, que guarda (con un modo de trabajo, queda anotado «sin medir»):'
+      : '  Corré vos las pruebas con el arnés, que anota el resultado, y guardá de nuevo:',
+    `   node ${marker} adhoc test${repo ? ` --repo ${repo}` : ''} -- ${harness ? PRUEBAS_DEL_ARNES
+      : otraCorrida ? '<el comando de todas las pruebas del proyecto, por ejemplo dotnet test o npm test>' : (comando || '<el comando de las pruebas>')}`,
     ...(harness ? ['  Son las pruebas de lo tocado (las suites que nombran lo que cambiaste); el resto de las pruebas lo corre la CI del pedido.'] : []),
     '  Si cambiás código después, la corrida se vence y hay que repetirla.',
   ].join('\n');
