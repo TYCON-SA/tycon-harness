@@ -14,7 +14,7 @@
  *   phase(repo, hoy)   'antes' | 'aviso' | 'salida' (`hoy`: AAAA-MM-DD; sin él, el día de ahora)
  *   live(repo, hoy)    sólo en 'salida'
  *   anyLive(hoy)       ¿ya se prendió algún grupo? Para lo que no sabe en qué repo está
- *   notice(repo, ahora, { oldOptions })   { key, text } o null
+ *   notice(repo, ahora, { oldOptions, activeModes })   { key, text } o null
  *   problems(fechas)   lo que está mal en las tres fechas, un renglón por cosa
  */
 const fs = require('fs');
@@ -66,9 +66,10 @@ function startHere(date, verb) {
 /**
  * El aviso de una sesión en `repo`, o null. En el arnés sale desde su fecha; en los productos, desde que se prende el
  * arnés, con la prevista hasta que haya una confirmada. Los dos, hasta tres días después. `key` cambia con la fecha: una
- * nueva es otro aviso. `oldOptions` cuenta las opciones viejas de la organización que todavía no están en sus modos.
+ * nueva es otro aviso. `oldOptions` cuenta las opciones viejas de la organización que todavía no están en sus modos, y
+ * `activeModes`, los modos que se pueden elegir: los dos los lee quien llama.
  */
-function notice(repo, now = Date.now(), { oldOptions = () => 0 } = {}) {
+function notice(repo, now = Date.now(), { oldOptions = () => 0, activeModes = () => 2 } = {}) {
   const today = utcDay(now);
   const { MODES_FROM_HARNESS: harness, MODES_FROM_PRODUCTS: products, MODES_PLANNED_PRODUCTS: planned } = module.exports;
   if (!repo || !anyLive(today)) return null;
@@ -76,7 +77,7 @@ function notice(repo, now = Date.now(), { oldOptions = () => 0 } = {}) {
   const date = own ? harness : products || planned;
   if (!isDate(date) || today > plus(date, NOTICE_DAYS)) return null;
   // con un solo modo activo no hay nada que elegir
-  if (require('./work-modes.js').readModes().active.length < 2) return null;
+  if (activeModes() < 2) return null;
   const confirmed = own || products != null;
   const passed = today >= date;
   const lines = [];

@@ -155,6 +155,11 @@ test('Notice_OpcionesViejas_SoloSiHayYNoDiceQueAlgoDejaDeValer', () => withDates
   assert.doesNotMatch(ML.notice(HARNESS, at('2026-12-31')).text, /variable|firma|deja de valer/);
 }));
 
+test('Notice_ConUnSoloModo_NoHayNadaQueElegir', () => withDates({ harness: '2026-12-31' }, () => {
+  assert.equal(ML.notice(HARNESS, at('2026-12-31'), { activeModes: () => 1 }), null);
+  assert.ok(ML.notice(HARNESS, at('2026-12-31'), { activeModes: () => 2 }));
+}));
+
 test('Notice_LaHoraSaleDeLaZonaDeLaMaquina', (t) => withDates({ harness: '2026-12-31', planned: '2027-01-05' }, () => {
   t.after(() => { process.env.TZ = 'America/Argentina/Buenos_Aires'; });
   const end = (zone) => { process.env.TZ = zone; return ML.notice(PRODUCT, at('2026-12-31')).text.split('\n')[0].split('seguís. ')[1]; };

@@ -103,7 +103,7 @@ function modesNotice({ root, errors }) {
     const launch = require(file);
     // sin fechas no se le pregunta nada a git
     if (!launch.anyLive()) return '';
-    const n = launch.notice(root(), Date.now(), { oldOptions: () => { try { return oldOptions(); } catch (e) { cannot('no se pudieron contar las opciones que faltan pasar a los modos', e); return 0; } } });
+    const n = launch.notice(root(), Date.now(), { activeModes: () => require('../lib/work-modes.js').readModes().active.length, oldOptions: () => { try { return oldOptions(); } catch (e) { cannot('no se pudieron contar las opciones que faltan pasar a los modos', e); return 0; } } });
     return n && require('../lib/startup-audience.js').oncePerDay({ key: n.key, stateDir: stateDirOf(os.homedir()) }) ? n.text : '';
   } catch (e) { cannot('no se pudo mirar desde cuándo hay modos de trabajo', e); return ''; }
 }
