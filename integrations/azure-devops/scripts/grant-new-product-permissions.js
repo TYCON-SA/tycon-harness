@@ -36,11 +36,11 @@
  * dados a mano, lo que no se encuentra frena: se pidió mirar ese repo.
  *
  * 🔴 NO CABLEA NINGÚN IDENTIFICADOR. El de la colección sale de una identidad de compilación que ya
- * existe (un miembro de Readers del arnés o, sin el arnés en Azure, del grupo de la organización
- * «Project Collection Build Service Accounts»); los de proyectos, repos y del espacio de permisos
- * «Project» salen de sus nombres. Un guion con identificadores pegados sirve en una organización y
- * miente en la siguiente. El `instanceId` de `connectionData` NO es ese identificador: escribir con
- * él da TF14045 («la identidad no existe»).
+ * existe (un miembro de Readers del arnés o, sin el arnés en Azure, la del propio proyecto en sus permisos
+ * de Git; si no está ahí, un miembro del grupo «Project Collection Build Service Accounts»); los de
+ * proyectos, repos y del espacio de permisos «Project» salen de sus nombres. Un guion con identificadores
+ * pegados sirve en una organización y miente en la siguiente. El `instanceId` de `connectionData` NO es
+ * ese identificador: escribir con él da TF14045 («la identidad no existe»).
  *
  * 🔴 LA MISMA IDENTIDAD SE NOMBRA DE DOS MANERAS y cada API acepta sólo la suya. Pasarle a los
  * permisos el nombre del grafo devuelve HTTP 500 sin decir por qué:
@@ -290,13 +290,21 @@ async function bitsConReintento(token, proyectoId, esperados, ns = NS_REPOS_GIT)
       : `El arnés no está en Azure DevOps ("${ARNES_PROYECTO}/${ARNES_REPO}": HTTP 404): los pipelines lo clonan de su repo público y la lectura del arnés y Readers no aplican.`);
   }
   // El identificador de la colección: el que lleva una identidad de compilación que ya existe («<colección>:Build:<…>»).
-  // El de un miembro de Readers del arnés o, sin el arnés, el de un miembro del grupo de la organización «Project
-  // Collection Build Service Accounts». Nunca `connectionData.instanceId`: es otro número, y con él escribir da TF14045.
+  // El de un miembro de Readers del arnés o, sin el arnés, el de la identidad de este proyecto en sus permisos de Git, y
+  // si no está ahí, el de un miembro del grupo «Project Collection Build Service Accounts», que Azure puede devolver
+  // vacío. Nunca `connectionData.instanceId`: es otro número, y con él escribir da TF14045.
   // Sólo hace falta para escribir permisos.
   let coleccionLeida = arnes ? arnes.coleccion : null;
   const coleccion = async () => {
     if (coleccionLeida) return coleccionLeida;
     const porInterfaz = `Por interfaz: ${proy.datos.name} → Project Settings → Repositories → (cada repo) → Security → "${proy.datos.name} Build Service (${ORG_NOMBRE})".`;
+    const acl = await api(`${ORG}/_apis/accesscontrollists/${NS_REPOS_GIT}?token=${encodeURIComponent(`repoV2/${proyectoId}`)}&includeExtendedInfo=true&api-version=7.1`);
+    const suya = new RegExp(`^Microsoft\\.TeamFoundation\\.ServiceIdentity;([^:;]+):Build:${proyectoId}$`, 'i');
+    const listas = acl.ok && acl.datos && Array.isArray(acl.datos.value) ? acl.datos.value : null; // null: no se pudo leer
+    const propias = (listas || []).flatMap((l) => Object.keys(l.acesDictionary || {}))
+      .map((d) => (suya.exec(d) || [])[1]).filter(Boolean);
+    if (new Set(propias).size > 1) morir(2, `Los permisos de Git de "${proy.datos.name}" traen más de una identidad de compilación del proyecto, con colecciones distintas: no sé cuál usar. ${porInterfaz}`);
+    if (propias.length) return (coleccionLeida = propias[0]);
     const grupos = await todosLosGrupos();
     if (!grupos.ok) morir(2, `No pude listar los grupos para sacar el identificador de la colección (HTTP ${grupos.estado}). Si es 401 o 403, el PAT no alcanza para administrar identidades. ${porInterfaz}`);
     const grupo = (grupos.datos.value || []).find((g) => /\\Project Collection Build Service Accounts$/i.test(String(g.principalName || '')));
@@ -305,7 +313,7 @@ async function bitsConReintento(token, proyectoId, esperados, ns = NS_REPOS_GIT)
     const col = ((miembros && miembros.datos.value) || []).map((m) => String(m.memberDescriptor || ''))
       .filter((d) => d.startsWith('svc.')).map(decodificar)
       .map((t) => (/^([^:]+):Build:/.exec(t) || [])[1]).find(Boolean);
-    if (!col) morir(2, `No encontré ninguna identidad de compilación de la organización de la que sacar el identificador de la colección (el grupo «Project Collection Build Service Accounts» ${grupo ? 'no tiene ninguna' : 'no aparece'}). ${porInterfaz}`);
+    if (!col) morir(2, `No encontré ninguna identidad de compilación de la organización de la que sacar el identificador de la colección (los permisos de Git de "${proy.datos.name}" ${listas ? 'no traen la del proyecto' : `no se pudieron leer, HTTP ${acl.estado}`}, y el grupo «Project Collection Build Service Accounts» ${grupo ? 'no tiene ninguna' : 'no aparece'}). ${porInterfaz}`);
     coleccionLeida = col;
     return coleccionLeida;
   };
