@@ -93,7 +93,7 @@ function notesOf(o, modes) {
   if (o.rounds !== undefined) {
     const later = modes.filter((m) => m.steps['plan-review'].on && m.steps['plan-review'].max_rounds !== PR.VUELTA_PARA_PARTIR);
     if (later.length) add('review.max_rounds', o.rounds, `el plan que no converge pasa a decidirlo una persona en otra vuelta: hoy en la vuelta ${PR.VUELTA_PARA_PARTIR}; ${later.map((m) => `«${m.name}», en la ${m.steps['plan-review'].max_rounds}`).join('; ')}`);
-    add('review.max_rounds', o.rounds, 'con modo no vale el tope propio de un repo (.tycon/advisors.yaml): mandan las vueltas del modo');
+    add('review.max_rounds', o.rounds, 'con modo, el tope propio de un repo (.tycon/advisors.yaml) sigue mandando en las vueltas de revisores; sin él, mandan las del modo');
   }
   if (o.reloop) add('models.reviewers_reloop', o.reloop, 'un modo tiene un solo nivel para todas las vueltas de revisores');
   if (o.adversarial.heavy) add('models.adversarial.heavy', o.adversarial.heavy, 'un modo no distingue una historia pesada');
