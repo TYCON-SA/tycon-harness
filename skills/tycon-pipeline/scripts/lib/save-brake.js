@@ -3176,9 +3176,11 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
   // su identidad versionada: una corrida sin el portón en un producto cuenta como lo tocado sin medir
   // un modo que no se entiende no afloja: cuenta como un modo, sin nombre
   const wm = a.workMode == null ? null : typeof a.workMode === 'object' ? a.workMode : { id: 'ilegible', nombre: 'ilegible' };
-  const arnesVersionado = wm && !a.ciRojo ? esDelArnesVersionado(arnes, a.bases) : () => true;
+  // el arreglo de un rojo de CI no mira el modo; la identidad del arnés se calcula sólo si hay un modo que mirar
+  const miraElModo = Boolean(wm) && !a.ciRojo;
+  const arnesVersionado = miraElModo ? esDelArnesVersionado(arnes, a.bases) : null;
   const loTocado = (p, nombre, enRepo) => {
-    const conModo = wm && !a.ciRojo && !enRepo.some(arnesVersionado);
+    const conModo = miraElModo && !enRepo.some(arnesVersionado);
     const d = require('./adhoc-touched-tests.js').decidir({ modo: conModo ? wm : null, pruebas: p, repo: nombre });
     if (!d) return null;
     const frena = d.accion === require('./adhoc-touched-tests.js').FRENAR;

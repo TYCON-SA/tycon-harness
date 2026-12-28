@@ -81,23 +81,31 @@ function repo(raiz, nombre = 'producto', rama = 'wt/arreglo') {
 }
 
 /** El perfil del equipo, con los modos de fábrica. */
-function perfil() {
+function perfil(workModes = {}) {
   const dir = tmp('rma-tree-');
   fs.writeFileSync(path.join(dir, 'team-repos.json'), JSON.stringify({
     version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
     profile: { platform: 'azure', org: 'acme', project: 'P', repo: 'team-profile' },
-    operations: { platform: 'azure', org: 'acme', project: 'P', repo: 'team-operations' }, work_modes: {},
+    operations: { platform: 'azure', org: 'acme', project: 'P', repo: 'team-operations' }, work_modes: workModes,
   }, null, 2));
   return dir;
+}
+/** Un modo de la organización sin historia, como «Cambio chico», con los pasos de `prendidos` encendidos. */
+function modoSinHistoriaCon(id, nombre, prendidos) {
+  const m = JSON.parse(JSON.stringify(require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js')).FACTORY_MODES.find((x) => x.id === 'small-change')));
+  m.id = id;
+  m.name = nombre;
+  for (const p of prendidos) m.steps[p].on = true;
+  return { [id]: m };
 }
 
 // reloj: el click del modo vence a los minutos y el guion lo mira contra la hora de la máquina; no mide cuánto tarda nada
 let reloj = Date.now() - 50 * 60000;
 /** El registro aceptado del modo `nombre` en la rama, con el click anotado como lo anota el gancho. */
-function elegir(casa, dir, nombre, sesion = 'ses-rma') {
+function elegir(casa, dir, nombre, sesion = 'ses-rma', tree = perfil()) {
   reloj += 60000;
   const ahora = reloj;
-  const o = { live: true, ahora, presencia: null, casa, tree: perfil(), sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda: null, historia: null, repo: dir };
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda: null, historia: null, repo: dir };
   const c = WMC.askFor(o);
   const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: `toolu_${sha(c.pregunta + nombre + ahora).slice(0, 6)}`, tool_response: { answers: { [c.pregunta]: nombre } } };
   for (const r of registrosDe(evento, { ahora: ahora - 30000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
@@ -436,6 +444,64 @@ function ausente(casa) {
   fs.writeFileSync(path.join(estado, 'owner-away.json'), JSON.stringify({ setAt: new Date().toISOString(), quien: 'prueba', frase: 'me voy' }));
 }
 
+test('T24a AdhocSet_ModoSinHistoriaConRevisores_AbreComoHoy @story-9.7 @ac-24', () => {
+  // un modo de la organización sin historia con revisores prendidos: el camino corto todavía no los pide, así que abre
+  // como hoy, sin modo en el carril, y anota qué pedía el modo
+  const raiz = tmp('t24a-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  elegir(cuentaDe(h), dir, 'Cambio revisado', 'ses-rma', perfil(modoSinHistoriaCon('reviewed-change', 'Cambio revisado', ['reviewers'])));
+  const r = pedir(h, 's24a', dir, PEDIDO);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(carrilDe(h, 's24a').workMode, undefined, 'el carril no lleva un modo cuyos revisores no pasan');
+  assert.deepEqual(adhocLog(h).find((l) => l.kind === 'ADHOC_SET').abrioConHistoria, { modo: 'reviewed-change', como: 'click', pide: ['reviewers'] });
+});
+test('T24b ModoSinHistoriaConPase_NoDependeDeQuienElige_NiSeOfrece @story-9.7 @ac-24', () => {
+  const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
+  const visto = [];
+  const conPase = { workMode: { id: 'reviewed-change', nombre: 'Cambio revisado' }, historia: 'none', como: 'sin-persona', pide: ['adversarial-pass'] };
+  const activos = () => [{ id: 'new-feature', story: 'full' }, { id: 'small-change', story: 'none', steps: { reviewers: { on: false } } },
+    { id: 'reviewed-change', story: 'none', steps: { 'adversarial-pass': { on: true } } }];
+  const fake = { LIVE: true, modosActivos: activos, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Cambio revisado' } }; } };
+  const r = MA.modoTrasLaFirma({ WMC: fake, ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null, leer: () => conPase });
+  // el cuadro no lo ofrece: elegirlo gastaría el click en un modo que el camino corto no lleva
+  assert.deepEqual(visto[0].modos, ['small-change']);
+  // elegido sin persona también abre como hoy: no depende de la respuesta del dueño sobre la noche
+  assert.equal(r.negado, undefined);
+  assert.equal(r.modoDelCarril.comoHoy, true);
+  assert.match(r.texto, /pide adversarial-pass, que el camino corto todavía no pide: abre como hoy, sin modo, y queda anotado/);
+});
+test('T24c AdhocSet_RepetirDespuesDelClick_ModoSinHistoriaConRevisores_NoLoSuma @story-9.7 @ac-24', () => {
+  // si el cuadro llegara a ofrecer un modo sin historia que en su copia prende revisores (aquí, una lectura de los modos
+  // que los muestra apagados), repetir el pedido después del click lo registra pero el carril sigue sin modo
+  const raiz = tmp('t24c-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  const torcido = path.join(raiz, 'urgencia-con-revisores.js');
+  const conRevisores = (on) => `(m) => (m && m.id === 'urgent' ? { ...m, steps: { ...m.steps, reviewers: { ...m.steps.reviewers, on: ${on} } } } : m)`;
+  fs.writeFileSync(torcido, [
+    "'use strict';",
+    `const WM = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'))});`,
+    `const prender = ${conRevisores(true)};`,
+    'const leerModos = WM.readModes;',
+    'WM.readModes = (o) => { const x = leerModos(o); return { ...x, all: x.all.map(prender), active: x.active.map(prender), default: prender(x.default) }; };',
+    `const W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});`,
+    'W.LIVE = true;',
+    `const apagar = ${conRevisores(false)};`,
+    'const leer = W.modosActivos;',
+    'W.modosActivos = (t) => leer(t).map(apagar);',
+    '',
+  ].join('\n'));
+  const primero = pedir(h, 's24c', dir, PEDIDO, { preload: [torcido] });
+  assert.equal(primero.status, 0, primero.stderr);
+  const antes = carrilDe(h, 's24c');
+  clickDelCuadro(cuentaDe(h), dir, 'Urgencia', 's24c', ['small-change', 'urgent']);
+  const otra = pedir(h, 's24c', dir, PEDIDO, { preload: [torcido] });
+  assert.equal(otra.status, 0, otra.stderr);
+  assert.equal(registrosDelModo(dir).length, 1, 'el click quedó registrado');
+  assert.match(otra.stderr, /no cambié nada/);
+  assert.deepEqual(carrilDe(h, 's24c'), antes, 'el carril no suma un modo cuyos revisores no pasan');
+});
 test('T42b AdhocSet_ModosPrendidos_SinPersona_ElPredeterminado_AbreComoHoy @story-9.7 @ac-2 @ac-22', () => {
   const raiz = tmp('t42b-');
   const h = tmp('home-');
@@ -487,6 +553,9 @@ test('T42c Noche_LaRespuestaNoEsUnRenglon @story-9.7 @ac-22', () => {
   // con «no»: el elegido sin persona se niega; el que eligió una persona sigue abriendo como hoy (criterio 2)
   assert.deepEqual(conNo.exports.modoTrasLaFirma({ ...comun, leer: () => sinPersona }).negado, sinPersona);
   assert.equal(conNo.exports.modoTrasLaFirma({ ...comun, leer: () => porClick }).modoDelCarril.comoHoy, true);
+  // un modo sin historia con revisores, elegido sin persona, abre como hoy también con «no»: no es el predeterminado
+  const conRevisores = { workMode: { id: 'reviewed-change' }, historia: 'none', como: 'sin-persona', pide: ['reviewers'] };
+  assert.equal(conNo.exports.modoTrasLaFirma({ ...comun, leer: () => conRevisores }).modoDelCarril.comoHoy, true);
 });
 
 test('T10 AdhocSet_ForSession_ElClickEsDeQuienLlama @story-9.7 @ac-23', () => {
@@ -540,12 +609,14 @@ test('T10b AdhocSet_RepetirDespuesDelClick_RegistraElModo @story-9.7 @ac-23', ()
 
 test('T10d AdhocSet_RepetirDespuesDelClick_ModoConHistoria_NoLoSuma @story-9.7 @ac-22', () => {
   // si el cuadro llegara a ofrecer un modo de historia corta (aquí, una lectura de los modos que lo da por «sin
-  // historia»), repetir el pedido después del click lo registra pero no lo suma al carril: sale 2 y el carril queda igual
+  // historia» y sin revisores ni pase), repetir el pedido después del click lo registra pero no lo suma al carril: sale 2
+  // y el carril queda igual
   const raiz = tmp('t10d-');
   const h = tmp('home-');
   const dir = repo(raiz);
   const torcido = path.join(raiz, 'modos-torcidos.js');
-  fs.writeFileSync(torcido, `'use strict';\nconst W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});\nW.LIVE = true;\nconst leer = W.modosActivos;\nW.modosActivos = (t) => leer(t).map((m) => (m.id === 'improvement' ? { ...m, story: 'none' } : m));\n`);
+  const apagar = '(s) => ({ ...s, reviewers: { ...s.reviewers, on: false }, "adversarial-pass": { ...s["adversarial-pass"], on: false } })';
+  fs.writeFileSync(torcido, `'use strict';\nconst W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});\nW.LIVE = true;\nconst leer = W.modosActivos;\nconst apagar = ${apagar};\nW.modosActivos = (t) => leer(t).map((m) => (m.id === 'improvement' ? { ...m, story: 'none', steps: apagar(m.steps) } : m));\n`);
   const primero = pedir(h, 's10d', dir, PEDIDO, { preload: [torcido] });
   assert.equal(primero.status, 0, primero.stderr);
   const antes = carrilDe(h, 's10d');
