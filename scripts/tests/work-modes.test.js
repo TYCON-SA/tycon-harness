@@ -896,3 +896,35 @@ test('WorkModesDocs_Guia_UnValorDistinto_Falla @story-9.23 @ac-7 — una guía o
   toyModes.find((m) => m.id === 'improvement').steps['adversarial-pass'].on = true;
   for (const lang of Object.keys(GUIDE_WORDS)) assert.ok(guideProblems(readGuide(lang), lang, toyModes).length > 0, lang);
 });
+
+// El índice (INDEX.md) se carga en cada sesión. Con los modos apagados (LIVE en work-mode-choice.js) no nombra la guía de
+// los modos ni la de las acciones extra, que sólo corren con un modo elegido: el agente no le ofrece a un dev algo que
+// todavía no existe. El pedido que prende LIVE vuelve a poner los dos renglones, y esta prueba se los pide.
+const INDEX_GUIDES = Object.freeze([
+  { guide: 'guides/work-modes.md', pattern: /guides\/work-modes(?:\.en)?\.md/ },
+  { guide: 'guides/extra-actions.md', pattern: /guides\/extra-actions(?:\.en)?\.md/ },
+]);
+/** Lo que el índice dice de más (modos apagados) o de menos (prendidos): un renglón por diferencia, vacío si está bien. */
+function indexProblems(text, live) {
+  const problems = INDEX_GUIDES.filter(({ pattern }) => pattern.test(text) !== live)
+    .map(({ guide }) => (live ? `INDEX.md: con los modos prendidos falta el renglón de ${guide}` : `INDEX.md: nombra ${guide} con los modos apagados`));
+  if (!live && /\bmodos? de trabajo\b/i.test(text)) problems.push('INDEX.md: nombra los modos de trabajo con los modos apagados');
+  return problems;
+}
+
+test('WorkModesDocs_Indice_SoloConLosModosPrendidos — el índice nombra las guías de los modos sólo con LIVE prendido', () => {
+  const WMC = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
+  assert.deepEqual(indexProblems(fs.readFileSync(path.join(ROOT, 'INDEX.md'), 'utf8'), WMC.LIVE), []);
+});
+
+test('WorkModesDocs_Indice_DeJuguete — un índice con los renglones y los modos apagados, o sin ellos y prendidos, da problemas', () => {
+  const withRows = '| Qué hace cada modo de trabajo | `guides/work-modes.md` |\n| Una acción extra | `guides/extra-actions.md` |\n';
+  const without = '| Otra cosa | `guides/otra.md` |\n';
+  assert.deepEqual(indexProblems(withRows, true), []);
+  assert.deepEqual(indexProblems(without, false), []);
+  assert.equal(indexProblems(withRows, false).length, 3);
+  assert.equal(indexProblems(without, true).length, 2);
+  // la guía en inglés sola también cuenta, y la frase suelta también
+  assert.equal(indexProblems('| x | `guides/work-modes.en.md` |\n', false).length, 1);
+  assert.equal(indexProblems('| Elegir el modo de trabajo | `guides/otra.md` |\n', false).length, 1);
+});
