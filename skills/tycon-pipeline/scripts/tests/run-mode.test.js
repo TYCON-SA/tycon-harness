@@ -340,11 +340,86 @@ test('T13 PipelineStart_ModoSinHistoria_NoArranca @story-9.7 @ac-12', () => {
   assert.equal(RM.modoAlArrancar({ eleccion: { ok: true, registro: chico }, vigente: chico }).id, 'modo-sin-historia');
   const pend = RM.modoAlArrancar({ eleccion: { ok: false, motivo: 'falta el click', cuadro: { questions: [] } }, vigente: null });
   assert.equal(pend.id, 'modo-sin-elegir');
-  assert.match(pend.detail, /mostrá el cuadro y volvé a entrar/);
+  assert.equal(pend.detail, 'falta el click', 'la indicación la trae el motivo: la pausa no la repite');
   assert.equal(RM.modoAlArrancar({ eleccion: null, vigente: { copia: fabrica('improvement'), nombre: 'Mejora' } }), null);
   // el arranque decide el modo ANTES de escribir el marcador
   const src = fs.readFileSync(path.join(SCRIPTS, 'lib', 'pipeline-start.js'), 'utf8');
   assert.ok(src.indexOf('eleccionDelModo({') < src.indexOf("[markerJs, 'set'") || src.indexOf('eleccionDelModo({') < src.indexOf('markerJs, \'set\''), 'la elección va antes del set del marcador');
+});
+
+/** Corre `fn` con los guiones que lanza viendo los modos prendidos, sin tocar el archivo: una precarga cambia su `LIVE`. */
+function conModosPrendidos(fn) {
+  const pre = path.join(tmp('rm-live-'), 'live.js');
+  fs.writeFileSync(pre, `require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))}).LIVE = true;\n`);
+  const antes = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `${antes || ''} --require ${JSON.stringify(pre)}`.trim();
+  try { return fn(); } finally { if (antes === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = antes; }
+}
+
+test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
+  const E = entorno();
+  const start = (sid) => conModosPrendidos(() => E.arrancar(sid));
+  const r = start('s-t34');
+  assert.equal(r.status, 1, r.stderr + r.stdout);
+  const p = JSON.parse(r.stdout).pauses.find((x) => x.id === 'modo-sin-elegir');
+  assert.ok(p, r.stdout);
+  // la salida corta trae el cuadro que dice mostrar, y lo dice una sola vez
+  assert.equal(p.cuadro.questions[0].options.length, 4, r.stdout);
+  assert.equal(r.stdout.match(/cuadro tal cual/g).length, 1, r.stdout);
+  assert.equal(p.detail.match(/volvé a entrar/g).length, 1, p.detail);
+  // con un modo sin historia no arranca, y la vez siguiente vuelve a ofrecer el cuadro en vez de quedar sin salida
+  clickear(E.casa, 's-t34', p.cuadro.questions[0].question, 'Cambio chico', Date.now());
+  const chico = JSON.parse(start('s-t34').stdout);
+  assert.deepEqual(chico.pauses.map((x) => x.id), ['modo-sin-historia']);
+  assert.ok(chico.acciones.some((a) => /^MODO: registrado «Cambio chico»/.test(a)), 'la línea del modo sale aunque el arranque frene después');
+  assert.ok(JSON.parse(start('s-t34').stdout).pauses.find((x) => x.id === 'modo-sin-elegir').cuadro.questions);
+  // con el click arranca, y volver a correr `start` no vuelve a preguntar
+  clickear(E.casa, 's-t34', p.cuadro.questions[0].question, 'Funcionalidad nueva', Date.now());
+  const con = start('s-t34');
+  assert.equal(con.status, 0, con.stderr + con.stdout);
+  const otra = start('s-t34');
+  assert.equal(otra.status, 0, otra.stderr + otra.stdout);
+  assert.equal(E.leer('s-t34').workMode.id, 'new-feature');
+  // recién arrancada, sin nada programado, deja pasar a un modo más liviano; con un renglón propio en el .gitignore, no
+  const elegirOtro = (nombre) => {
+    const o = { live: true, casa: E.casa, repo: E.dir, sesion: 's-t34', packsDir: tmp('rm-packs-') };
+    clickear(E.casa, 's-t34', WMC.choose(o).cuadro.pregunta, nombre, Date.now());
+    return WMC.choose(o);
+  };
+  assert.match(git(E.dir, 'status', '--porcelain'), /\.gitignore/, 'el arranque tocó el .gitignore');
+  const baja = elegirOtro('Mejora');
+  assert.equal(baja.ok, true, baja.motivo);
+  fs.appendFileSync(path.join(E.dir, '.gitignore'), 'src/nuevo.js\n');
+  const no = elegirOtro('Cambio chico');
+  assert.equal(no.ok, false);
+  assert.match(no.motivo, /el cambio ya tiene código \(\.gitignore\)/);
+  // la persona contestó algo que no es un modo y se fue: arranca con el que tenía, y la línea dice qué se descartó
+  clickear(E.casa, 's-t34', p.cuadro.questions[0].question, 'Rapidito', Date.now());
+  require(path.join(RAIZ, 'scripts', 'lib', 'owner-away.js')).set({ estado: require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(E.casa), quien: 'coord', frase: 'me voy', ahora: Date.now() });
+  const sola = start('s-t34');
+  assert.equal(sola.status, 0, sola.stderr + sola.stdout);
+  assert.match(sola.stdout, /MODO: registrado «Mejora» [^"]*«Rapidito» no es un modo/);
+});
+
+test('T35 PipelineStart_ModosApagados_SalidaDeHoy', () => {
+  assert.equal(WMC.LIVE, false);
+  const E = entorno();
+  const correr = (sid, ...extra) => JSON.parse(E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--no-autonomous', ...extra], sid).stdout);
+  // frenado: la pausa entera, letra por letra, en las dos salidas
+  git(E.dir, 'checkout', '-q', 'main');
+  const pausa = [{ id: 'PIPE-C1-branch-guard', detail: "Estás en rama protegida 'main' — NO implementar acá. Creá/checkout una rama de trabajo primero." }];
+  assert.deepEqual(correr('s-t35').pauses, pausa);
+  const breve = correr('s-t35', '--brief');
+  assert.deepEqual(breve.pauses, pausa);
+  assert.deepEqual(Object.keys(breve).filter((k) => k !== 'models_provider'), ['ready', 'story_id', 'branch', 'pauses', 'acciones', 'next', 'completo']);
+  // arrancado: ni cuadro ni renglón del modo
+  git(E.dir, 'checkout', '-q', E.rama);
+  for (const extra of [[], ['--brief']]) {
+    const out = correr('s-t35', ...extra);
+    assert.equal(out.ready, true, JSON.stringify(out));
+    assert.doesNotMatch(JSON.stringify(out), /MODO:|cuadro|modo-sin/, `start ${extra.join('')}`);
+  }
+  assert.equal(fs.existsSync(path.join(E.dir, '.tycon', 'work-mode-choices')), false, 'sin registro');
 });
 
 test('T6 CompleteStep_OrdenDelModo @story-9.7 @ac-4 @ac-8', () => {
