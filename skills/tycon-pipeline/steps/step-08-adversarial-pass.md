@@ -237,7 +237,9 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/frozen-tree.js lis
   es el `merge-base` de su `HEAD` con su rama principal: la de `origin/HEAD`, `origin/main` u `origin/master`, la
   primera que exista. Primero trae el remoto (`git fetch origin`), porque el pase compara contra lo último.
 - `lista-del-pase` devuelve `repos: [{ repo, base, files, archivos_en_el_diff }]`. Son los repos con código en su
-  cambio, cada uno con sus archivos de código relativos a él. Un repo sin código queda afuera, y los demás siguen.
+  cambio, cada uno con sus archivos de código relativos a él. Cuentan como código también los `.sql` y los
+  manifiestos de dependencias (`package.json`, `.csproj`, `go.mod`…), que piden el pase por sí solos: un cambio sólo
+  de dependencias llega a las lentes con su manifiesto. Un repo sin código queda afuera, y los demás siguen.
   `archivos_en_el_diff` es cuántos archivos muestra el diff de ese repo contra su base, contados por el programa
   (§«Lo que el cazador no copia»).
 - Si el cambio quitó código, la entrada de ese repo suma `borrados` (los archivos de código que borró, o que renombró a

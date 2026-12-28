@@ -237,3 +237,32 @@ test('C10 ListaDelPase_LlevaElConteo: cada repo de la lista lleva archivos_en_el
   assert.equal(l.repos[0].archivos_en_el_diff, 4);
   assert.ok(!('archivos_en_el_diff' in l.repos[1]), 'sin conteo, el guion compara la base como antes');
 });
+
+// 🔴 Falla con: un cambio sólo de dependencias que pide el pase y le llega sin archivos (pase no medido seguro)
+test('C11 ListaDelPase_LlevaLosManifiestos: package.json cambiado entra en los archivos del pase; un .md no', (t) => {
+  const casa = require(LAB_HOME).casaDePrueba('adv-manifiesto');
+  t.after(casa.limpiar);
+  const env = { ...casa.env, GIT_AUTHOR_DATE: '2026-10-19T12:00:00Z', GIT_COMMITTER_DATE: '2026-10-19T12:00:00Z',
+    TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_WORKTREE_SWEEP: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0' };
+  const repo = path.join(casa.repos, 'm');
+  fs.mkdirSync(path.join(repo, 'web'), { recursive: true });
+  const git = (...a) => {
+    const r = spawnSync('git', ['-C', repo, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], { encoding: 'utf8', env, windowsHide: true });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('init', '-q');
+  git('config', 'user.email', 'prueba@ejemplo.invalid');
+  git('config', 'user.name', 'prueba');
+  fs.writeFileSync(path.join(repo, 'web', 'package.json'), '{"dependencies":{}}\n');
+  fs.writeFileSync(path.join(repo, 'LEEME.md'), '# a\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(repo, 'web', 'package.json'), '{"dependencies":{"nueva":"1.0.0"}}\n');
+  fs.writeFileSync(path.join(repo, 'LEEME.md'), '# b\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'dependencia');
+  const sello = git('rev-parse', 'HEAD^{tree}');
+  assert.deepEqual(require(FROZEN).archivosDeCodigo(repo, base, sello), { files: ['web/package.json'] });
+});
