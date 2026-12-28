@@ -682,6 +682,7 @@ function porQueAprobo(l) {
   if (f.startsWith('regla:')) return l.por || `lo exige la regla ${f.slice(6)}`;
   if (f === 'modo') return l.aprobador === 'revision' ? 'lo elige el modo' : 'el modo pide una persona';
   if (f === 'sin-revisar-el-plan') return 'el modo no revisa el plan';
+  if (f === 'cierre') return 'el diff entero salió delicado al guardar';
   if (f === 'maquina') return 'esta máquina pide una persona';
   if (f === 'no-medido') return 'no se pudo medir quién tenía que aprobarlo';
   if (f === 'persona-sin-esperar') return 'aprobó sin esperar la revisión, que el modo dejaba';
