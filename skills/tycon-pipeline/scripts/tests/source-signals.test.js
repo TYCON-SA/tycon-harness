@@ -697,12 +697,18 @@ test('Signals_RepoAdentroOEnlaceACarpeta_AvisaConSuNombre_YNoFrena (T-2368)', (t
   fs.symlinkSync(fuera, path.join(d, 'enlace'), 'junction');
   escribir(d, 'src/a.tsx', 'executeQuery("y");\n');
   const r = buscar(carril([d]));
+  const visto = JSON.stringify({ fuertes: fuertes(r).map((h) => h.file), avisos: r.avisos });
   assert.deepStrictEqual(r.fallas, [], 'ninguno deja la medición incompleta');
-  assert.deepStrictEqual(fuertes(r).map((h) => h.file), ['src/a.tsx'], 'lo de este repo se sigue mirando');
   for (const nombre of ['vendor-con', 'vendor-sin']) {
-    assert.ok(r.avisos.some((a) => a.includes(`${nombre} es otro repo dentro de`)), `avisa el repo ${nombre}: ${JSON.stringify(r.avisos)}`);
+    assert.ok(r.avisos.some((a) => a.includes(`${nombre} es otro repo dentro de`)), `avisa el repo ${nombre}: ${visto}`);
   }
-  assert.ok(r.avisos.some((a) => a.includes('enlace es un enlace a otra carpeta')), `avisa el enlace: ${JSON.stringify(r.avisos)}`);
+  // en Windows el enlace es una junction, y git la recorre como una carpeta común: lista sus archivos y se leen, como
+  // siempre. En los demás sistemas git lo lista como un archivo, y avisa
+  const enlaceLeido = fuertes(r).some((h) => h.file === 'enlace/w.ts');
+  const enlaceAvisado = r.avisos.some((a) => a.includes('enlace es un enlace a otra carpeta'));
+  if (process.platform === 'win32') assert.ok(enlaceLeido || enlaceAvisado, `el enlace se lee o se avisa: ${visto}`);
+  else assert.ok(enlaceAvisado && !enlaceLeido, `avisa el enlace: ${visto}`);
+  assert.deepStrictEqual(fuertes(r).map((h) => h.file).filter((f) => f !== 'enlace/w.ts'), ['src/a.tsx'], `lo de este repo se sigue mirando, y nada de los repos de adentro: ${visto}`);
 });
 
 // El límite de lo aprobado: sólo el repo de adentro y el enlace a una carpeta avisan. Un archivo sin seguimiento que no
