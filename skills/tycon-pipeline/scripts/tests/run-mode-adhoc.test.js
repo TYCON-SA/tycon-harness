@@ -105,10 +105,10 @@ function modoSinHistoriaCon(id, nombre, prendidos) {
 // reloj: el click del modo vence a los minutos y el guion lo mira contra la hora de la máquina; no mide cuánto tarda nada
 let reloj = Date.now() - 50 * 60000;
 /** El registro aceptado del modo `nombre` en la rama, con el click anotado como lo anota el gancho. */
-function elegir(casa, dir, nombre, sesion = 'ses-rma', tree = perfil()) {
+function elegir(casa, dir, nombre, sesion = 'ses-rma', tree = perfil(), tanda = null) {
   reloj += 60000;
   const ahora = reloj;
-  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda: null, historia: null, repo: dir };
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda, historia: null, repo: dir };
   const c = WMC.askFor(o);
   const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: `toolu_${sha(c.pregunta + nombre + ahora).slice(0, 6)}`, tool_response: { answers: { [c.pregunta]: nombre } } };
   for (const r of registrosDe(evento, { ahora: ahora - 30000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
@@ -515,7 +515,7 @@ test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
   const visto = [];
   const activos = () => [{ id: 'new-feature', story: 'full' }, { id: 'improvement', story: 'short' }, { id: 'small-change', story: 'none' }];
-  const fake = (registro, modosActivos = activos) => ({ LIVE: true, modosActivos, atEntry: (o) => { visto.push(o); return registro; } });
+  const fake = (registro, modosActivos = activos) => ({ LIVE: true, modosActivos, delegacionNoBaja: () => null, atEntry: (o) => { visto.push(o); return registro; } });
   const sinHistoria = { workMode: CAMBIO_CHICO, historia: 'none' };
   const comun = { repo: '/r', propia: 'ses-coord', sid: 'ses-d', destino: 'ses-d', firma: { via: 'delegacion', automatica: true } };
   // registra con la vía de la firma y la sesión que corre el comando (la que ve el cuadro), y el carril lleva lo leído
@@ -569,6 +569,11 @@ test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true }), ciRojo: null, yaElegido: sinHistoria, leer: () => null }).modoDelCarril, sinHistoria);
   assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true }), ciRojo: { pedido: 17 }, yaElegido: null, leer: () => sinHistoria }), { modoDelCarril: null });
   assert.equal(visto.length, n, 'ni con un modo elegido ni en el rojo de CI pasa por el registro');
+  // elegido uno sin historia, otra tanda con uno de historia corta no deja abrir por delegación; de historia completa, sí
+  const conOtra = (historia, o = {}) => MA.modoTrasLaFirma({ ...comun, WMC: { ...fake({ ok: true }), delegacionNoBaja: () => ({ historia, motivo: 'la rama ya tiene otro' }) }, ciRojo: null, yaElegido: sinHistoria, leer: () => null, ...o });
+  assert.deepEqual(conOtra('short'), { modoDelCarril: null, negado: {}, texto: 'modo de trabajo: la rama ya tiene otro' });
+  assert.deepEqual(conOtra('full'), { modoDelCarril: sinHistoria });
+  assert.deepEqual(conOtra('short', { firma: { via: 'click', automatica: false } }), { modoDelCarril: sinHistoria });
   assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: null, ciRojo: null, yaElegido: null, leer: () => sinHistoria }), { modoDelCarril: null });
 });
 
@@ -578,6 +583,146 @@ function ausente(casa) {
   fs.mkdirSync(estado, { recursive: true });
   fs.writeFileSync(path.join(estado, 'owner-away.json'), JSON.stringify({ setAt: new Date().toISOString(), quien: 'prueba', frase: 'me voy' }));
 }
+
+// lo que la delegación deja abrir en un producto: documentación, de riesgo bajo
+const DE_NOCHE = { ...PEDIDO, reason: 'arreglo de la guía de clientes', allowedFiles: ['README.md'] };
+/** De noche: la marca puesta y el registro de firmas de la casa de prueba, visto también desde la de la cuenta (en la máquina son la misma). */
+function deNoche(h) {
+  const SL = require(path.join(RAIZ, 'scripts', 'lib', 'signature-log.js'));
+  ausente(cuentaDe(h));
+  fs.mkdirSync(path.dirname(SL.logPath(h)), { recursive: true });
+  fs.writeFileSync(SL.logPath(h), '');
+  fs.linkSync(SL.logPath(h), SL.logPath(cuentaDe(h)));
+}
+/** Lo que se carga antes del guion: el aviso a la persona sale entregado, que sin él la delegación no abre en un producto. */
+function avisoEntregado(raiz) {
+  const f = path.join(raiz, 'aviso-entregado.js');
+  fs.writeFileSync(f, `'use strict';\nrequire(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'notify.js'))}).avisar = () => ({ resultados: [{ canal: 'telegram', entregado: true }] });\n`);
+  return f;
+}
+const elRegistro = (dir) => JSON.parse(fs.readFileSync(path.join(dir, '.tycon', 'work-mode-choices', registrosDelModo(dir)[0]), 'utf8'));
+
+test('AdhocSet_Delegado_DuenoAusente_CambioChico', () => {
+  const raiz = tmp('noche-');
+  for (const [caso, ventana, propuso, frase] of [
+    ['la coordinadora', { delegadaPor: 'ses-coord' }, 'coordinadora', /Cambio chico · lo abrió la coordinadora por tu delegación/],
+    ['la firma de trámite', { via: 'automatica' }, null, /Cambio chico · lo abrió la sesión con la delegación del perfil/],
+  ]) {
+    const h = tmp('home-');
+    const dir = repo(raiz, propuso || 'tramite');
+    deNoche(h);
+    const o = { preload: [avisoEntregado(raiz), modosPrendidos(raiz)], ventana };
+    const r = pedir(h, 's-noche', dir, DE_NOCHE, o);
+    assert.equal(r.status, 0, `${caso}: ${r.stderr}`);
+    assert.match(r.stderr, /registrado «Cambio chico» — el camino corto lo lleva/, caso);
+    assert.equal(carrilDe(h, 's-noche').workMode.id, 'small-change', caso);
+    const reg = elRegistro(dir);
+    assert.deepEqual([reg.modo, reg.como, reg.eligio, reg.propuso, reg.sin_persona_por, reg.sesion, reg.nota],
+      ['small-change', 'sin-persona', null, propuso, 'delegacion', 's-noche', DE_NOCHE.reason], caso);
+    assert.equal(adhocLog(h).find((l) => l.kind === 'ADHOC_SET').abrioConHistoria, undefined, caso);
+    // lo que muestra el pedido
+    assert.match(WMC.prLine({ repo: dir, casa: cuentaDe(h) }).lines[0], frase, caso);
+    // terminado ése, otra sesión abre otro arreglo en la misma rama: usa el que ya está
+    fs.unlinkSync(path.join(estadoDe(h), 'adhoc', 's-noche.json'));
+    git(dir, 'add', '.');
+    commitear(dir, 'el modo de la rama');
+    const otro = pedir(h, 's-otra', dir, { ...DE_NOCHE, reason: 'otro arreglo de la noche' }, o);
+    assert.equal(otro.status, 0, `${caso}: ${otro.stderr}`);
+    assert.equal(carrilDe(h, 's-otra').workMode.id, 'small-change', caso);
+    assert.equal(registrosDelModo(dir).length, 1, caso);
+  }
+});
+
+test('AdhocSet_Delegado_Apagado_NadaCambia', () => {
+  const raiz = tmp('noche-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  deNoche(h);
+  const r = pedir(h, 's-noche', dir, DE_NOCHE, { preload: [avisoEntregado(raiz)], ventana: { delegadaPor: 'ses-coord' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /modo de trabajo/);
+  assert.equal(carrilDe(h, 's-noche').workMode, undefined);
+  assert.deepEqual(registrosDelModo(dir), []);
+});
+
+test('AdhocSet_SinLaFirma_NoAbreSinPersona', () => {
+  const raiz = tmp('noche-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  deNoche(h);
+  // el pedido sin ninguna firma: ni carril ni registro
+  const env = { ...entorno(h, 's-noche', { preload: [avisoEntregado(raiz), modosPrendidos(raiz)] }), TYCON_REPOS_ROOT: raiz };
+  const r = spawnSync(process.execPath, [MARKER, 'adhoc', 'set', JSON.stringify(DE_NOCHE)], { cwd: dir, encoding: 'utf8', env, windowsHide: true, input: '' });
+  assert.notEqual(r.status, 0, r.stdout);
+  assert.equal(carrilDe(h, 's-noche'), null);
+  assert.deepEqual(registrosDelModo(dir), []);
+});
+
+test('AdhocSet_Delegado_QueNoVale_NoAbre', () => {
+  const raiz = tmp('noche-');
+  const elegidoEnOtraMaquina = (nombre) => (h, dir) => elegir(tmp('cuenta-'), dir, nombre);
+  // el perfil sin un modo sin historia ni prioridad: queda «Urgencia», que nunca va sola
+  const sinCambioChico = path.join(raiz, 'sin-cambio-chico.js');
+  fs.writeFileSync(sinCambioChico, [`const WM = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'))});`, 'const leer = WM.readModes;',
+    "WM.readModes = (o) => { const x = leer(o); return { ...x, active: x.active.filter((m) => m.id !== 'small-change') }; };", ''].join('\n'));
+  for (const [caso, antes, extra, abre, motivo] of [
+    ['Mejora elegida en otra máquina', elegidoEnOtraMaquina('Mejora'), [], false, /la rama ya tiene «Mejora», que lleva historia/],
+    // «Funcionalidad nueva» es el arnés de hoy: abre sin modo, y no la baja
+    ['Funcionalidad nueva elegida en otra máquina', elegidoEnOtraMaquina('Funcionalidad nueva'), [], true, /la rama ya tiene «Funcionalidad nueva»/],
+    ['sin un modo sin historia', () => {}, [sinCambioChico], false, /no hay un modo activo sin historia y sin prioridad/],
+  ]) {
+    const h = tmp('home-');
+    const dir = repo(raiz, `p${sha(caso).slice(0, 6)}`);
+    deNoche(h);
+    antes(h, dir);
+    const previos = registrosDelModo(dir).length;
+    const r = pedir(h, 's-noche', dir, DE_NOCHE, { preload: [...extra, avisoEntregado(raiz), modosPrendidos(raiz)], ventana: { delegadaPor: 'ses-coord' } });
+    assert.equal(r.status, abre ? 0 : 2, `${caso}: ${r.stderr}`);
+    assert.match(r.stderr, motivo, caso);
+    const c = carrilDe(h, 's-noche');
+    assert.equal(abre ? c.workMode : c, abre ? undefined : null, caso);
+    assert.equal(registrosDelModo(dir).length, previos, `${caso}: no escribe otro registro`);
+    assert.equal(gates(h).some((g) => g.name === 'adhoc-mode' && g.status === 'denied'), !abre, caso);
+  }
+});
+
+test('AdhocSet_Delegado_MejoraEnOtraTanda_NoAbreElSegundo', () => {
+  // la rama ya tiene «Cambio chico» de un arreglo delegado, y después una persona elige «Mejora» para otra tanda
+  const raiz = tmp('noche-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  deNoche(h);
+  const o = { preload: [avisoEntregado(raiz), modosPrendidos(raiz)], ventana: { delegadaPor: 'ses-coord' } };
+  assert.equal(pedir(h, 's-noche', dir, DE_NOCHE, o).status, 0);
+  fs.unlinkSync(path.join(estadoDe(h), 'adhoc', 's-noche.json'));
+  elegir(tmp('cuenta-'), dir, 'Mejora', 'ses-rma', perfil(), 'b1');
+  git(dir, 'add', '.');
+  commitear(dir, 'los modos de la rama');
+  const r = pedir(h, 's-otra', dir, { ...DE_NOCHE, reason: 'otro arreglo de la noche' }, o);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /la rama ya tiene «Mejora», que lleva historia/);
+  assert.equal(carrilDe(h, 's-otra'), null);
+  // apagados, el registro de la rama sigue valiendo como sin esto
+  const apagado = pedir(h, 's-otra', dir, DE_NOCHE, { ...o, preload: [avisoEntregado(raiz)] });
+  assert.equal(apagado.status, 0, apagado.stderr);
+  assert.equal(carrilDe(h, 's-otra').workMode.id, 'small-change');
+});
+
+test('AdhocSet_CiRed_NoTocaElModo', () => {
+  const raiz = tmp('noche-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  deNoche(h);
+  const guion = [
+    `const MA = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'))});`,
+    `const W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});`,
+    'W.LIVE = true;',
+    `for (const via of ['propia', 'delegacion']) MA.modoTrasLaFirma({ WMC: W, ciRojo: { pedido: 17 }, yaElegido: null, repo: ${JSON.stringify(dir)}, propia: 's', sid: 's', destino: 's', firma: { via, automatica: false }, leer: () => null });`,
+  ].join('\n');
+  const x = spawnSync(process.execPath, ['-e', guion], { cwd: dir, encoding: 'utf8', env: entorno(h, 's'), windowsHide: true, input: '' });
+  assert.equal(x.status, 0, x.stderr);
+  assert.deepEqual(registrosDelModo(dir), []);
+});
 
 test('T24a AdhocSet_ModoSinHistoriaConRevisores_AbreComoHoy @story-9.7 @ac-24', () => {
   // un modo de la organización sin historia con revisores prendidos: el camino corto todavía no los pide, así que abre

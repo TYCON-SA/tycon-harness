@@ -609,6 +609,32 @@ test('T14 CiGateWorkMode_ElModoDecideQueSePide @story-9.6 @ac-12', () => {
   assert.ok(todas(spRes).includes(FALTA_EVIDENCIA) && todas(spRes).includes(FALTA_AUTORIA), JSON.stringify(todas(spRes)));
 });
 
+/** El registro de un arreglo delegado, con el modo `id`: la CI no ve la firma, así que alcanza con su forma. */
+function registroDelegado(id = 'small-change') {
+  const copia = fabrica(id);
+  return comoArchivo({ ...registroSinPersona().registro, modo: copia.id, nombre: copia.name, copia, huella_modo: sha(SRA.canonico(copia)), propuso: 'coordinadora', sin_persona_por: 'delegacion', sesion: 's' });
+}
+
+test('Porton_DelegacionConModoConHistoria_Rechaza', () => {
+  const con = (r) => { const p = repo(); p.commit({ 'src/a.js': '1\n', ...enCarpeta(r) }); return correr(p, { modeGate: 'freno' }); };
+  const bien = con(registroDelegado());
+  assert.deepEqual(todas(bien).filter((r) => /^modo-/.test(r)), []);
+  assert.match(bien.modo.renglones[0], /^Modo de trabajo: Cambio chico · lo abrió la coordinadora por tu delegación · /);
+  for (const id of ['improvement', 'new-feature', 'urgent']) {
+    const mal = con(registroDelegado(id));
+    assert.ok(reglas(mal).includes('modo-registro-rechazado'), id);
+    assert.match(mal.modo.rechazados[0].motivo, /una delegación con un modo que lleva historia o prioridad/, id);
+  }
+});
+
+test('Perdona_DelegacionNunca', () => {
+  const p = repo();
+  p.commit({ ...historiaPelada(), ...enCarpeta(registroDelegado()) });
+  const res = correr(p, { modeGate: 'freno' });
+  assert.ok(todas(res).includes(FALTA_EVIDENCIA) && todas(res).includes(FALTA_AUTORIA), JSON.stringify(todas(res)));
+  for (const { reglas: rs } of WMG().PERDONES) for (const r of rs) assert.equal(WMG().perdona(r, [registroDelegado().registro]), false, r);
+});
+
 test('T15 CiGateWorkMode_MaloFrenaEnTodoModo @story-9.6 @ac-12', () => {
   const r = repo();
   const malo = { ...ROSTER, implementer: { kind: 'sesion-principal', session_id: 's1' }, reviewers: [{ agent: 'sesion-principal', kind: 'sesion-principal', session_id: 's1', model: 'opus' }] };
