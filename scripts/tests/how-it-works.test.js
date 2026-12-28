@@ -2002,15 +2002,15 @@ test('T17 HowItWorks_SubirDeNivel @story-9.18 @ac-17 @ac-18 — las reglas que l
   const T = (k, v, idioma = 'es') => TX().t(idioma, k, v);
   const m = conModos(null);
   const de = (id) => m.modos.list.find((x) => x.id === id).rises;
-  // «Cambio chico»: las de fábrica le suman revisores y pase (sin «aprobación del plan»: no tiene plan), y la de tamaño,
-  // que se puede saltear con firma
+  // «Cambio chico»: las de fábrica le suman revisores y pase (sin «aprobación del plan»: no tiene plan). No hay regla de
+  // tamaño: el tope de archivos lo cuida el camino corto, con el click de una persona
   assert.deepStrictEqual(de('small-change').find((r) => r.id === 'base-de-datos'), { id: 'base-de-datos', name: 'Base de datos', adds: ['reviewers', 'adversarial-pass'], skippable: false });
-  assert.deepStrictEqual(de('small-change').find((r) => r.id === 'tamano'), { id: 'tamano', name: 'Tamaño', adds: ['reviewers'], skippable: true });
+  assert.strictEqual(de('small-change').find((r) => r.id === 'tamano'), undefined, 'sin regla de tamaño');
   assert.deepStrictEqual(de('new-feature'), [], 'Funcionalidad nueva tiene todo prendido');
   const html = pagina(m);
   const bloque = (h, modo, idioma = 'es') => { const i = h.indexOf(`<h2>${esc(T('modos.subir', {}, idioma))}</h2>`); const sec = h.slice(i, h.indexOf('</section>', i)); const j = sec.indexOf(`data-modo="${modo}"`); return sec.slice(j, sec.indexOf('</div>', j)); };
   assert.ok(bloque(html, 'small-change').includes(esc(T('modos.regla', { regla: 'Base de datos', controles: 'Revisores, Pase adversarial', tipo: T('modos.obligatoria') }))), 'si toca Base de datos: suma Revisores, Pase adversarial (obligatoria)');
-  assert.ok(bloque(html, 'small-change').includes(esc(T('modos.regla', { regla: 'Tamaño', controles: 'Revisores', tipo: T('modos.salteable') }))), 'la de tamaño, salteable');
+  assert.ok(!bloque(html, 'small-change').includes(esc(T('modos.salteable'))), 'ninguna de fábrica se saltea');
   assert.ok(bloque(html, 'new-feature').includes(esc(T('modos.ningunaRegla'))), 'ninguna regla le suma controles');
   assert.ok(html.indexOf(`<h2>${esc(T('modos.subir'))}</h2>`) > html.lastIndexOf('<section class="ct-paso card"'), 'debajo de los pasos');
   // la regla «declarada» (sólo la aprobación del plan por una persona) en un modo que aprueba el plan con la revisión automática
