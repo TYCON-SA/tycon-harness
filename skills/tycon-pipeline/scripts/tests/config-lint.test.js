@@ -320,7 +320,7 @@ test('Llave_NoTocaProduccionBorradoNiPermisos', { skip: SIN_EL_ARNES }, () => {
   };
   recorrer('scripts');
   recorrer('skills');
-  const deLaClave = (texto) => CLAVES.filter((k) => new RegExp(`(^|[^\\w-])${k.replace(/-/g, '\\-')}(?![\\w-])`).test(texto));
+  const deLaClave = (texto) => CLAVES.filter((k) => new RegExp(`(^|[^\\w-])${k.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')}(?![\\w-])`).test(texto));
   const lectores = guiones.filter((g) => deLaClave(fs.readFileSync(path.join(RAIZ, g), 'utf8')).length);
   for (const f of FRENOS) assert.ok(fs.existsSync(path.join(RAIZ, f)), `${f}: el freno sigue donde estaba`);
   assert.deepStrictEqual(lectores.filter((g) => FRENOS.includes(g)), [], 'un freno de producción, borrado o permisos lee una clave de la llave');
