@@ -80,8 +80,8 @@ choose one without a story for a story, the harness stops and tells you how to g
 
 **Changing the mode.** Ask the assistant to change it: it runs
 `node <harness>/scripts/lib/work-mode-choice.js choose --repo <repo>` and the box comes back. Moving to a mode that has
-everything the current one has, and more, is always allowed; with the run already started, running the steps it
-adds is still pending. Moving to any other is allowed only before there is code.
+everything the current one has, and more, is always allowed. Moving to any other is allowed only before there is
+code.
 
 **The pull request says it.** Its text starts with a line such as «Modo de trabajo: Mejora · eligió <dev> (click) ·
 <date>».

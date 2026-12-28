@@ -75,8 +75,7 @@ por dónde seguir.
 
 **Cambiar de modo.** Pedile al asistente que lo cambie: corre
 `node <arnés>/scripts/lib/work-mode-choice.js choose --repo <repo>` y vuelve el cuadro. Pasar a un modo que trae todo
-lo del actual, y más, vale siempre; con la corrida empezada, que corran los pasos que suma está pendiente. Pasar a
-cualquier otro vale sólo antes de que haya código.
+lo del actual, y más, vale siempre. Pasar a cualquier otro vale sólo antes de que haya código.
 
 **El pedido lo dice.** Su texto arranca con un renglón como «Modo de trabajo: Mejora · eligió <dev> (click) · <fecha>».
 
