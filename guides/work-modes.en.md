@@ -47,9 +47,9 @@ Besides the steps, a mode turns small checks on or off inside each step. Two bel
 No mode turns this off:
 
 - If the change touches something sensitive (database, permissions, secrets, payments, production, dependencies,
-  processes running in parallel or the harness's own checks) or cannot be measured, the reviewers, the deep review and
-  plan approval by a person come back. They come back even if the mode does not have them, and, with a story, the
-  notice says which rule asked for them.
+  processes running in parallel or the harness's own checks) or cannot be measured, the reviewers and the deep review
+  come back even if the mode does not have them. With a story, a person also approves the plan, and the notice says
+  which rule asked for them.
 - The usual brakes, such as the production one or the one for dangerous commands, do not depend on the mode.
 
 ## How it is chosen
@@ -74,13 +74,14 @@ choose one without a story for a story, the harness stops and tells you how to g
   `coordination.js propose-modes --task "<task>" --mode <id> --why "<reason>"`. You see the box with the proposed one
   first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If you said
   you are away, `open … --proposal <id> --why "<reason>"` leaves its proposal noted, and the default runs.
-- **With nobody there to choose,** such as a nightly job, the default runs.
+- **With nobody there to choose,** such as a nightly job, the default runs. A fix without a story that the
+  coordinator opens on your delegation goes in «Cambio chico», and the pull request says so.
 - **With a single mode,** there is nothing to choose: no box shows up.
 
 **Changing the mode.** Ask the assistant to change it: it runs
 `node <harness>/scripts/lib/work-mode-choice.js choose --repo <repo>` and the box comes back. Moving to a mode that has
-everything the current one has, and more, is always allowed. Moving to any other is allowed only before there is
-code.
+everything the current one has, and more, is always allowed; with the run already started, running the steps it
+adds is still pending. Moving to any other is allowed only before there is code.
 
 **The pull request says it.** Its text starts with a line such as «Modo de trabajo: Mejora · eligió <dev> (click) ·
 <date>».

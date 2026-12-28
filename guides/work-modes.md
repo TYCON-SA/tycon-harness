@@ -44,8 +44,8 @@ Además de los pasos, un modo prende o apaga controles chicos adentro de cada pa
 Ningún modo apaga esto:
 
 - Si el cambio toca algo delicado (base de datos, permisos, secretos, pagos, producción, dependencias, procesos en
-  paralelo o los controles del arnés) o no se puede medir, vuelven los revisores, la revisión a fondo y la aprobación
-  del plan por una persona. Vuelven aunque el modo no los traiga, y, con historia, el aviso dice qué regla los pidió.
+  paralelo o los controles del arnés) o no se puede medir, vuelven los revisores y la revisión a fondo aunque el modo
+  no los traiga. Con historia, además, el plan lo aprueba una persona y el aviso dice qué regla los pidió.
 - Los frenos de siempre, como el de producción o el de los comandos peligrosos, no dependen del modo.
 
 ## Cómo se elige
@@ -69,12 +69,14 @@ por dónde seguir.
   `coordination.js propose-modes --task "<encargo>" --mode <id> --why "<porqué>"`. Vos ves el cuadro con el propuesto
   primero y elegís; ella abre la sesión con `coordination.js open … --mode-choice <tarea>`. Si avisaste que no estás,
   `open … --proposal <id> --why "<porqué>"` deja su propuesta anotada, y corre el predeterminado.
-- **Sin nadie para elegir,** como un trabajo de la noche, corre el predeterminado.
+- **Sin nadie para elegir,** como un trabajo de la noche, corre el predeterminado. Un arreglo sin historia que la
+  coordinadora abre por tu delegación va en «Cambio chico», y el pedido lo dice.
 - **Con un solo modo,** no hay nada que elegir: no sale el cuadro.
 
 **Cambiar de modo.** Pedile al asistente que lo cambie: corre
 `node <arnés>/scripts/lib/work-mode-choice.js choose --repo <repo>` y vuelve el cuadro. Pasar a un modo que trae todo
-lo del actual, y más, vale siempre. Pasar a cualquier otro vale sólo antes de que haya código.
+lo del actual, y más, vale siempre; con la corrida empezada, que corran los pasos que suma está pendiente. Pasar a
+cualquier otro vale sólo antes de que haya código.
 
 **El pedido lo dice.** Su texto arranca con un renglón como «Modo de trabajo: Mejora · eligió <dev> (click) · <fecha>».
 
