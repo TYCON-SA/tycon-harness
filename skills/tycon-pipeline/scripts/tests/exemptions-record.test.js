@@ -550,7 +550,7 @@ test('T13 Llave_LoQueLaOrganizacionPideSiempre_SeApagaALaVista', (t) => {
   const p = repo(t, { [YAML]: 'i18n:\n  required: false\n' }, { [YAML]: 'deep_review: auto\ni18n:\n  required: false\n', '.tycon/exemptions/llave.json': `${fila}\n` });
   p.git('commit', '-q', '--no-verify', '-m', 'con click');
   const resumen = path.join(p.home, 'resumen.md');
-  const texto = spawnSync(process.execPath, [GATE, '--repo', p.dir, '--base', p.base, '--summary', resumen], { encoding: 'utf8', env: { ...process.env, HOME: p.home, USERPROFILE: p.home } });
+  spawnSync(process.execPath, [GATE, '--repo', p.dir, '--base', p.base, '--summary', resumen], { encoding: 'utf8', env: { ...process.env, HOME: p.home, USERPROFILE: p.home } });
   // (la constancia escrita a mano, sin el cuadro, la frena otro control: acá se mira sólo lo que dice el pedido)
   assert.match(fs.readFileSync(resumen, 'utf8'), /deep_review: auto[^\n]*la organización pide siempre[^\n]*lo decidió el dev con su click/);
 });
