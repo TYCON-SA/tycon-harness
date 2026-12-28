@@ -1855,7 +1855,12 @@ function keepLocalNow(home, nowMs, unreadable) {
     return [];
   }
   const porRama = new Map();
-  for (const c of lista) if (nowMs - (Date.parse(c.ts) || 0) <= KEEP_LOCAL_DAYS * 86400000) porRama.set(`${c.repo}|${c.rama}`, c);
+  // la última elección de cada rama pasa al final: así la más nueva entra primero en el tope de 10
+  for (const c of lista) {
+    if (nowMs - (Date.parse(c.ts) || 0) > KEEP_LOCAL_DAYS * 86400000) continue;
+    porRama.delete(`${c.repo}|${c.rama}`);
+    porRama.set(`${c.repo}|${c.rama}`, c);
+  }
   const out = [];
   for (const c of [...porRama.values()].reverse()) {
     if (out.length >= 10) break;
@@ -1863,6 +1868,9 @@ function keepLocalNow(home, nowMs, unreadable) {
     // vacío: el commit ya está en un remoto; con error, git no lo encuentra
     const r = gitNow(c.repo, ['rev-list', '-n', '1', c.sha, '--not', '--remotes'], GIT_MS);
     if (!r.out) continue;
+    // la rama ya no lo lleva (se reescribió el commit o se borró la rama): lo elegido no es lo que hay
+    const base = gitNow(c.repo, ['merge-base', c.sha, `refs/heads/${c.rama}`], GIT_MS);
+    if (base.out !== c.sha) continue;
     out.push(c);
   }
   return out;

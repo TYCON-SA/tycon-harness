@@ -251,6 +251,28 @@ test('T8 Wip_ShowsLocalChoiceUntilPushed @T-2382', (t) => {
   assert.match(foto(), /Quedaron sólo en local, porque lo eligió la persona: 1/);
   c.git(repo, ['push', '-q', 'origin', 'historia']);
   assert.doesNotMatch(foto(), /Quedaron sólo en local/, 'subido, ya no se muestra');
+  // reelegida, la más nueva entra primero en el tope de 10, aunque haya once ramas elegidas
+  const linea = (rama, sha, dia) => `${JSON.stringify({ ts: `2026-12-${dia}T10:00:00.000Z`, sesion: SES, repo, rama, sha, codigo: 'a'.repeat(12) })}\n`;
+  const ahora = '2026-12-28T12:00:00Z';
+  const lugar = KL.archivoElecciones(c.home);
+  fs.writeFileSync(lugar, '');
+  for (let i = 0; i < 11; i++) {
+    c.git(repo, ['checkout', '-q', '-b', `r${i}`, 'main']);
+    fs.writeFileSync(path.join(repo, `r${i}.txt`), `${i}\n`);
+    c.git(repo, ['add', `r${i}.txt`]); c.git(repo, ['commit', '-qm', `r${i}`]);
+    fs.appendFileSync(lugar, linea(`r${i}`, c.git(repo, ['rev-parse', 'HEAD']), String(10 + i)));
+  }
+  fs.appendFileSync(lugar, linea('r0', c.git(repo, ['rev-parse', 'r0']), '27'));
+  const once = buildWip({ home: c.home, now: ahora, projectsDir: path.join(c.dir, 'sin-proyectos'), sessionsDir: path.join(c.dir, 'sin-sesiones') }).text;
+  assert.match(once, /Quedaron sólo en local, porque lo eligió la persona: 10\n- repos\/producto → r0 @/, 'la reelegida va primera');
+  assert.doesNotMatch(once, /→ r1 @/, 'la más vieja queda afuera del tope');
+  // el commit elegido se reescribió y la rama se subió: lo subido no se muestra como local
+  fs.writeFileSync(lugar, '');
+  c.git(repo, ['checkout', '-q', 'r3']);
+  fs.appendFileSync(lugar, linea('r3', c.git(repo, ['rev-parse', 'HEAD']), '27'));
+  c.git(repo, ['commit', '-q', '--amend', '-m', 'r3 reescrito']);
+  c.git(repo, ['push', '-q', 'origin', 'r3']);
+  assert.doesNotMatch(buildWip({ home: c.home, now: ahora, projectsDir: path.join(c.dir, 'sin-proyectos'), sessionsDir: path.join(c.dir, 'sin-sesiones') }).text, /Quedaron sólo en local/);
   // el registro que no se lee no rompe /wip ni inventa elecciones
   fs.rmSync(KL.archivoElecciones(c.home));
   fs.mkdirSync(KL.archivoElecciones(c.home));
