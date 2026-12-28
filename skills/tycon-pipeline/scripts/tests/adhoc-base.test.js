@@ -869,7 +869,8 @@ test('Ubicar_HeredaDeLaCarpetaDeArriba_MismaRespuestaQueGit (T-2368)', (t) => {
   fs.mkdirSync(path.join(otro, 'sub'), { recursive: true });
   sh(otro, 'init', '-q');
   escribir(otro, 'sub/w.js');
-  const con = path.join(repo, 'con');
+  // (no `con`: en Windows es un nombre reservado y la carpeta no se crea)
+  const con = path.join(repo, 'con-commits');
   fs.mkdirSync(con);
   sh(con, 'init', '-q', '-b', 'main');
   escribir(con, 'x/y.js');
