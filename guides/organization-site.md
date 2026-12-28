@@ -497,6 +497,23 @@ repo del perfil.
 **Qué hacer:** si una pieza no se entiende o falta algo, «Proponer una mejora». Si un paquete de tu organización dice
 que no se puede usar, se arregla a mano en el repo del perfil: hasta entonces el arnés tampoco lo carga.
 
+**Los modos de trabajo (apagados hasta el día de salida de los modos).** Con los modos prendidos, la pestaña suma un
+selector con los modos activos de tu organización, el predeterminado primero; sin el repo del perfil, los cuatro de
+fábrica. Un modo con un problema no se ofrece, y el problema se dice arriba del selector. Al elegir un modo, sin volver
+a cargar la página:
+
+- Cada paso dice si ese modo lo hace. Los que no hace quedan plegados y tachados en la lista. Arranque, Implementar,
+  Correr las pruebas y Preparar el pull request dicen «siempre», con candado: ningún modo los saca.
+- «Aprobar el plan» dice si el modo trae la revisión automática del plan.
+- **Antes:** y **Después:** nombran las acciones extra del modo en ese paso, con «frena si falla» si corresponde. Una que
+  no se puede correr dice por qué: no está en ningún paquete, su paquete no está activo o tiene problemas. Los pasos que
+  revisan o prueban no llevan acciones.
+- Debajo de los pasos, **Puede subir de nivel si…**: cada regla de tu organización que le suma a ese modo un control que
+  no tiene, y si es obligatoria o se puede saltear con firma. Si las reglas no se pueden leer, lo dice con el motivo.
+
+Los modos, las acciones y las reglas salen de los mismos lectores con que corre el arnés: la pestaña no los edita. Con
+los modos apagados, la pestaña es la de siempre.
+
 <!-- maintainers-only -->
 ### Horas y tokens
 

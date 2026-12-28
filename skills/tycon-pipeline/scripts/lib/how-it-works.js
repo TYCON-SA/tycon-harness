@@ -25,6 +25,9 @@ const PIPELINE_SCRIPTS = path.join('skills', 'tycon-pipeline', 'scripts');
 const HOOKS_LIST = path.join('scripts', 'setup', 'hooks-list.json');
 const EFFECTS = ['blocks', 'warns', 'records'];
 const EFFECT_RANK = { records: 0, warns: 1, blocks: 2 };
+// la sección de los modos de trabajo sale sólo con `live`; se prende el día de salida de los modos con esta constante,
+// nunca con una variable ni con una opción de la línea de comandos
+const LIVE = false;
 // una salida que niega la acción: la decisión de un hook (deny/block), un código de salida 2 o el `{ block }` de un hijo
 // de los despachadores
 const DENY_RX = /permissionDecision|['"]deny['"]|exit\(2\)|exitCode|\bexit 2\b|decision:\s*['"]block['"]|"decision":\s*"block"|\bblock:\s|\breturn 2\b/;
@@ -412,18 +415,73 @@ function readPacks({ treeDir, packsDir, origin, agentsDir = path.join(treeDir, '
       file: carpeta ? rel(path.join(n, carpeta, `${r.agent}.md`)) : rel(path.join(n, 'pack.json')),
       md: carpeta ? agentFileOf({ pack: n, json, agent: r.agent }) : null,
     })) : [];
-    out.push({ name: n, origin, dir: path.join(packsDir, n), reviewers, problems, missing });
+    out.push({ name: n, origin, dir: path.join(packsDir, n), reviewers, problems, missing, actions: json && Array.isArray(json.extraActions) ? json.extraActions : [] });
   }
   return out;
+}
+
+// ── los modos de trabajo ──
+
+/**
+ * Los modos del selector: los activos del clon del perfil (sin clon, los de fábrica), el predeterminado primero. De cada
+ * paso del recorrido, si el modo lo hace (`core`, `on` u `off`, con `stepsFor`, la cuenta de la ejecución), la revisión
+ * automática del plan en «Aprobar el plan» y, fuera de los pasos de control, las acciones extra con su nombre y por qué no
+ * está disponible una (`why`). `rises`: las reglas aplicadas en el modo que le suman controles que no tiene. Sólo dice lo
+ * que leen los lectores del arnés: no decide pasos.
+ */
+function readWorkModes({ profileDir, packs, activos, stepIds }) {
+  const WM = require(path.join(CODE, 'scripts', 'lib', 'work-modes.js'));
+  const WR = require(path.join(CODE, 'scripts', 'lib', 'work-rules.js'));
+  const RM = require('./run-mode.js');
+  const EA = require('./extra-actions.js');
+  const leidos = profileDir ? WM.readModes({ tree: profileDir }) : { active: WM.FACTORY_MODES, default: WM.FACTORY_MODES[0], problems: [] };
+  let reglas = { applied: WR.FACTORY_RULES, problems: [] };
+  let rulesError = null;
+  try { if (profileDir) reglas = WR.readRules({ tree: profileDir }); } catch (e) { rulesError = String((e && e.message) || e).split('\n')[0]; }
+  // sin el archivo de las reglas no se sabe cuáles valen en la organización: se dice el motivo, nunca una lista vacía
+  rulesError = rulesError || reglas.problems.find((p) => p.startsWith('team-repos.json no se pudo leer')) || null;
+  const accion = (row) => {
+    const [pack, id] = row.action.split('/');
+    // con un paquete del mismo nombre en el árbol y en el perfil, el que trae la acción
+    const delNombre = packs.filter((x) => x.name === pack);
+    const p = delNombre.find((x) => x.actions.some((a) => a && a.id === id)) || delNombre[0];
+    const crudas = p ? p.actions.filter((a) => a && a.id === id) : [];
+    const mal = crudas.length === 1 ? EA.actionProblem(crudas[0]) : null;
+    const why = !p ? { key: 'missing' } : p.problems.length ? { key: 'broken', pack, detail: p.problems[0] } : !crudas.length ? { key: 'missing' } : crudas.length > 1 ? { key: 'repeated', pack }
+      : mal ? { key: 'invalid', detail: mal } : activos && !activos.includes(pack) ? { key: 'inactive', pack } : null;
+    return { ref: row.action, name: crudas[0] && typeof crudas[0].name === 'string' && crudas[0].name.trim() ? crudas[0].name : row.action, stopOnFail: row.stop_on_fail === true, why };
+  };
+  // el predeterminado primero, como en el cuadro de la ejecución, aunque sea el de fábrica de respaldo y no esté activo
+  const esDefault = (m) => m.id === leidos.default.id && (m.source || 'factory') === (leidos.default.source || 'factory');
+  const orden = [leidos.default, ...leidos.active.filter((m) => !esDefault(m))];
+  const ids = orden.map((m) => m.id);
+  const list = orden.map((m, i) => {
+    const pasos = new Set(RM.stepsFor(m));
+    const on = (id) => Boolean(m.steps[id] && m.steps[id].on === true);
+    const momentos = EA.momentsOf(m);
+    const steps = Object.fromEntries(stepIds.map((id) => [id, {
+      state: RM.CORE.includes(id) ? 'core' : pasos.has(id) ? 'on' : 'off',
+      ...(id === 'approve-plan' ? { planReview: on('plan-review') } : {}),
+      ...(WM.CONTROL_STEPS.includes(id) ? {} : { before: (momentos[`${id}.before`] || []).map(accion), after: (momentos[`${id}.after`] || []).map(accion) }),
+    }]));
+    // la aprobación del plan por una persona le falta al modo que aprueba el plan sólo con la revisión automática
+    const falta = (add) => (add === 'human-plan' ? on('plan-review') && !on('approve-plan') : !pasos.has(add));
+    const rises = reglas.applied.filter((r) => WR.appliesToMode(r, m.id)).map((r) => ({ id: r.id, name: r.name, adds: r.adds.filter(falta), skippable: r.skippable === true })).filter((r) => r.adds.length);
+    // la clave de la página: el id, o id~origen si el de respaldo comparte id con un modo de la organización
+    const key = ids.indexOf(m.id) === ids.lastIndexOf(m.id) ? m.id : `${m.id}~${m.source || 'factory'}`;
+    return { id: m.id, key, name: m.name, source: m.source || 'factory', default: i === 0, steps, rises };
+  });
+  return { list, problems: [...leidos.problems, ...(rulesError ? [] : reglas.problems)], rulesError };
 }
 
 // ── el modelo ──
 
 /**
  * El recorrido entero para la pantalla. `profileDir`: el clon del perfil (o null, con `profileState` y `profileReason`
- * diciendo por qué); `packsTreeDir`: de dónde salen los paquetes del árbol (por defecto, el árbol).
+ * diciendo por qué); `packsTreeDir`: de dónde salen los paquetes del árbol (por defecto, el árbol). `live`: suma los
+ * modos de trabajo (`modos`); sin él, el modelo no tiene esa clave.
  */
-function buildModel({ treeDir, profileDir = null, profileState = null, profileReason = null, packsTreeDir = null }) {
+function buildModel({ treeDir, profileDir = null, profileState = null, profileReason = null, packsTreeDir = null, live = LIVE }) {
   treeDir = path.resolve(treeDir);
   const PIPE = require(path.join(CODE, PIPELINE_SCRIPTS, 'pipeline.js'));
   const org = readOrg({ treeDir, profileDir });
@@ -529,7 +587,8 @@ function buildModel({ treeDir, profileDir = null, profileState = null, profileRe
     packs: packs.map((p) => ({ name: p.name, origin: p.origin, problems: p.problems, missing: p.missing || [], reviewers: p.reviewers.map((r) => r.agent) })),
     // lo que no se pudo leer de las fuentes del arnés: la pantalla lo dice, no lo esconde detrás de un «no hay»
     problems: [...pasos.flatMap((s) => s.problems), ...problemasDelCierre, ...problemasDeControles.map((p) => `${p.spec}: ${p.message}`)],
+    ...(live ? { modos: readWorkModes({ profileDir, packs, activos, stepIds: pasos.filter((s) => s.inSequence).map((s) => s.id) }) } : {}),
   };
 }
 
-module.exports = { readSteps, citedGuides, readControls, controlProblems, STORY_CONDITIONALS, piezasDeLaHistoria, checkConditionals, readOrg, readPacks, agentsFolderOf, agentFileOf, withoutAbsolutePaths, buildModel, INTEGRATION_PIECES, PER_REPO_INTEGRATIONS, DENY_RX };
+module.exports = { LIVE, readWorkModes, readSteps, citedGuides, readControls, controlProblems, STORY_CONDITIONALS, piezasDeLaHistoria, checkConditionals, readOrg, readPacks, agentsFolderOf, agentFileOf, withoutAbsolutePaths, buildModel, INTEGRATION_PIECES, PER_REPO_INTEGRATIONS, DENY_RX };

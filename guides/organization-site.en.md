@@ -496,6 +496,22 @@ done by hand in the profile repo.
 **What to do:** if a piece is unclear or something is missing, "Suggest an improvement". If a pack of your organization
 says it cannot be used, it is fixed by hand in the profile repo: until then the harness does not load it either.
 
+**Work modes (off until the day work modes ship).** With work modes on, the tab adds a selector with your organization's
+active modes, the default first; without the profile repo, the four factory modes. A mode with a problem is not offered,
+and the problem is shown above the selector. When you pick a mode, without reloading the page:
+
+- Each step says whether that mode runs it. The steps it skips are folded away and struck through in the list. Start,
+  Implement, Run the tests and Prepare the pull request say "always", with a lock: no mode removes them.
+- "Approve the plan" says whether the mode brings the automatic plan review.
+- **Before:** and **After:** name the mode's extra actions on that step, with "stops if it fails" where it applies. One
+  that cannot run says why: it is in no pack, or its pack is not active or has problems. The steps that review or test
+  carry no actions.
+- Below the steps, **It can step up if…**: each rule of your organization that adds a control the mode does not have,
+  and whether it is required or can be skipped with a signature. If the rules cannot be read, it says so with the reason.
+
+Modes, actions and rules come from the same readers the harness runs on: the tab does not edit them. With work modes
+off, the tab is the same as always.
+
 <!-- maintainers-only -->
 ### Hours and tokens
 
