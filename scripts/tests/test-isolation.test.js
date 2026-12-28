@@ -639,13 +639,14 @@ test('T-2420 CambioDeCasa_LaPruebaArmaSuCuenta_GanaLaDeLaPrueba', () => {
     const realHome = path.join(RAIZ, 'scripts', 'lib', 'real-home.js').replace(/\\/g, '/');
     const stub = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'account-home-stub.js').replace(/\\/g, '/');
     const arma = path.join(raiz, 'arma su cuenta.js');
-    fs.writeFileSync(arma, `require('os').userInfo = () => ({ homedir: ${JSON.stringify(suya)} });\n`);
-    const guion = "const os = require('os'); const r = require(" + JSON.stringify(realHome) + ");"
+    // texto fijo: la carpeta «suya» está al lado del archivo, y el guion recibe la ruta de real-home.js como argumento
+    fs.writeFileSync(arma, "require('os').userInfo = () => ({ homedir: require('path').join(__dirname, 'suya') });\n");
+    const guion = "const os = require('os'); const r = require(process.argv[1]);"
       + ' console.log(JSON.stringify({ sinQuien: r.casaDeLaCuenta(), usuario: os.userInfo().homedir }));';
     const pideStub = `--require "${stub}"`;
     const pideArma = `--require "${arma.replace(/\\/g, '/')}"`;
     const correr = (nodeOptions, args = []) => {
-      const r = spawnSync(process.execPath, [...args, '-e', guion], { encoding: 'utf8', windowsHide: true,
+      const r = spawnSync(process.execPath, [...args, '-e', guion, realHome], { encoding: 'utf8', windowsHide: true,
         env: { ...process.env, TMPDIR: raiz, TEMP: raiz, TMP: raiz, TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: nodeOptions } });
       try { return JSON.parse(r.stdout); } catch (_) { return assert.fail(`${r.stdout}${r.stderr}`); }
     };
