@@ -218,7 +218,8 @@ const CHAINS = {
     // story existente pasa siempre. Ver lib/story-skill-gate.js.
     { name: 'on-story-skill-gate', path: path.join(PIPELINE_SCRIPTS, 'on-story-skill-gate.js'), steps: ['validate-story'], effect: 'blocks', failMode: 'open' },
     { name: 'on-dod-evidence-guard', path: path.join(PIPELINE_SCRIPTS, 'on-dod-evidence-guard.js'), steps: ['live-check'], effect: 'blocks', failMode: 'closed' },
-    { name: 'on-frontmatter-write', path: path.join(PIPELINE_SCRIPTS, 'on-frontmatter-write.js'), steps: ['live-check', 'prepare-commit'], effect: 'blocks', failMode: 'closed' },
+    // también la configuración del repo que afloja un control, en cualquier paso: la escribe el asistente con el click del dev
+    { name: 'on-frontmatter-write', path: path.join(PIPELINE_SCRIPTS, 'on-frontmatter-write.js'), steps: ['all'], effect: 'blocks', failMode: 'closed' },
     // Portón ATDD preventivo: deniega el PRIMER archivo de código de una corrida de
     // pipeline si no se tocó ningún test antes. Las capas post-mortem (complete-step run-tests, commit)
     // detectan; ésta impide. Ver on-atdd-preedit.js + lib/atdd-preedit.js.
