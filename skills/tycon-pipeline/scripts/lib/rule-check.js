@@ -222,14 +222,16 @@ function archivosDeLaCorrida(marker, story) {
   if (!/^[0-9a-f]{7,64}$/i.test(String(marker.baseSha))) return { error: 'la base guardada (baseSha) no es un commit' };
   const { spawnGit, relativeInside } = require('./path-resolver.js');
   const correr = (cwd, args) => {
-    const r = spawnGit(cwd, args, { timeout: 'none', maxBuffer: 16 * 1024 * 1024 });
+    // sin el monitor de archivos del repo (`core.fsmonitor`), que es un programa; con tope: un git colgado no traba el
+    // cierre, y lo que no termina cuenta como no medido
+    const r = spawnGit(cwd, ['-c', 'core.fsmonitor=false', ...args], { timeout: 60000, maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) throw new Error(String(r.stderr || `git ${args[0]} salió ${r.status}`).split('\n')[0]);
     return String(r.stdout);
   };
   try {
     const raiz = correr(String(marker.repoPath), ['rev-parse', '--show-toplevel']).trim();
     if (!raiz) throw new Error('git no dijo la raíz del repo');
-    if (spawnGit(raiz, ['merge-base', '--is-ancestor', marker.baseSha, 'HEAD'], {}).status !== 0) {
+    if (spawnGit(raiz, ['-c', 'core.fsmonitor=false', 'merge-base', '--is-ancestor', marker.baseSha, 'HEAD'], { timeout: 60000 }).status !== 0) {
       return { error: `la base ${String(marker.baseSha).slice(0, 8)} no es anterior a HEAD` };
     }
     const lista = (args) => correr(raiz, args).split('\0').filter(Boolean);

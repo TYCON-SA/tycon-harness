@@ -370,6 +370,24 @@ test('T43 RuleCheck_AlCerrar_SinMedirCuentaComoDisparado @story-9.9 @ac-18 @ac-1
   fs.rmSync(B.story);
   const borrada = RC.alCerrar(marcador('small-change', { repoPath: B.dir, storyPath: B.story }), { paso: 'start', log: sinRegistro });
   assert.ok((borrada.workMode.sumados || []).some((x) => x.regla === null && x.paso === 'reviewers'), JSON.stringify(borrada.workMode.sumados || null));
+  // el monitor de archivos que declara el repo de la corrida (un programa) no corre al listar el diff
+  if (process.platform !== 'win32') {
+    const M = repo({ declara: ['README.md'] });
+    const baseM = git(M.dir, 'rev-parse', 'HEAD');
+    const testigo = path.join(tmp('rc-testigo-'), 'corrio');
+    const monitor = path.join(tmp('rc-monitor-'), 'monitor.sh');
+    fs.writeFileSync(monitor, `#!/bin/sh\ntouch "${testigo}"\n`, { mode: 0o755 });
+    git(M.dir, 'config', 'core.fsmonitor', monitor);
+    fs.writeFileSync(path.join(M.dir, 'README.md'), '# cambiado\n');
+    RC.alCerrar(marcador('small-change', { repoPath: M.dir, storyPath: M.story, extra: { baseSha: baseM } }), { paso: 'prepare-commit', log: sinRegistro });
+    assert.ok(!fs.existsSync(testigo), 'el monitor de archivos del repo no corre');
+  }
+
+  // y al cerrar «Preparar», con el diff real, la historia borrada tampoco da verde
+  const B2 = repo({ declara: ['README.md'], arriba: ['sensible: produccion'] });
+  const baseB2 = git(B2.dir, 'rev-parse', 'HEAD');
+  fs.rmSync(B2.story);
+  assert.match(noMedido(marcador('small-change', { repoPath: B2.dir, storyPath: B2.story, extra: { baseSha: baseB2 } }), 'historia borrada al preparar'), /no pude/);
 
   // la historia tocada y nombrada por un enlace: no cuenta como archivo, y lo que ahora declara se vuelve a leer
   const E = repo({ declara: ['README.md'] });
