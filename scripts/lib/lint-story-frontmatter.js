@@ -420,7 +420,6 @@ function looksLikeStory(abs, storyDirSet, aviso) {
  *      en el proyecto (el script vive en el arnés, no en el repo)
  *   3. `../specs/stories` relativo al script (fallback para clones que lo tengan
  *      copiado adentro del propio repo)
- * Mismo criterio que scripts/tools/lint-wiki.sh, para que los dos lints se comporten igual.
  */
 function resolveDirs() {
   if (process.env.STORIES_DIR) {
