@@ -422,6 +422,12 @@ falla y no graba nada. `Fix` es el arranque del #3422: `harness/` más nueva que
 - **El arreglo vale desde que la versión que se instala lo trae**: el arranque que retoma el corte corre el código de
   `harness/`, el de la versión nueva.
 - **Fuera del modelo:** el corte de la vuelta atrás misma, y una versión que se corta y además no arranca.
+- **También fuera: la limpieza de `versions/` en la forma con enlaces (T-2379).** Una salud pendiente que sale en rojo al
+  arrancar vuelve por el enlace, y la versión deshecha queda sin enlace en el mismo arranque que corre desde ella. La
+  limpieza la borraba ahí, lo que el programa cargaba después ya no estaba y el arranque se caía sin grabar: el estado
+  seguía en la versión deshecha con la salud pendiente. El modelo no lo ve porque no tiene carpetas ni la limpieza. La
+  limpieza ahora deja la versión desde la que corre el programa para el arranque siguiente
+  (`harness-release-links.test.sh`, T16).
 - **El candado que reintenta (#3418)** no cambia ningún paso: tomar el candado sigue siendo un paso que pasa o no.
 
 ## 15. La actualización del freno de producción (`GuardUpdate.tla`)
