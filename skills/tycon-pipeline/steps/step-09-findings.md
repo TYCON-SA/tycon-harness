@@ -4,6 +4,11 @@
 
 > ⏱️ **Espera humana**: este paso mide cuánto se esperó a una persona, y sólo cuenta cuando de verdad pregunta (la anota sola el Stop-hook o la pregunta). Antes de presentar los hallazgos: cerrá «Pase adversarial» y consultá `pipeline.js next`. Si se presenta primero y se cierra el anterior después, la espera queda contada como trabajo del paso anterior.
 
+> 🔴 **Con el pase lanzado, «Hallazgos» espera su resultado.** Lo que el pase confirma va a este informe: `complete-step
+> findings` frena mientras el pase lanzado no tenga su resultado anotado (`mark-adversarial-result --result`) o lo tenga
+> no medido, y lo deja en `gates.log` (`findings-pass`). Sólo frena este cierre: los demás pasos siguen con el pase en
+> curso, y el abandono o el salteo firmado pasan como siempre. Sin pase lanzado no mira: el portón todavía puede saltearlo.
+
 # El informe
 
 ## Inputs
