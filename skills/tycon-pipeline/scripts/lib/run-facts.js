@@ -105,9 +105,19 @@ function has(marker, paso) {
  * cuál del mismo paso, escrita antes (`needsCheck`). Sin historia sólo queda la cobertura mínima, que mide lo tocado
  * también en el camino corto. `cuida`: cómo entra en un modo inventado por la organización que no la escribe: prendida,
  * salvo una casilla que afloje; en un modo con el id de uno de fábrica entra como en ése (work-modes.js `completeMode`).
+ * `lens`: la mirada de la revisión del plan que prende (`PLAN_LENSES` de review-policy.js). `onlyData`: el modo la guarda y
+ * todavía no decide nada, así que no se muestra ni cuenta para subir o bajar de modo (hoy ninguna la lleva).
  */
 const MODE_CHECKS = Object.freeze([
   { id: 'story_review', name: 'revisión adversarial de la historia', step: 'validate-story', needsStory: true, cuida: true },
+  { id: 'ac_sin_cubrir', name: 'mirada: criterio sin cubrir', step: 'plan-review', lens: 'ac-sin-cubrir', cuida: true },
+  { id: 'suposicion_falsa', name: 'mirada: suposición falsa', step: 'plan-review', lens: 'suposicion-falsa', cuida: true },
+  { id: 'riesgo_sin_defensa', name: 'mirada: riesgo sin defensa', step: 'plan-review', lens: 'riesgo-sin-defensa', cuida: true },
+  { id: 'prueba_que_falta', name: 'mirada: prueba que falta', step: 'plan-review', lens: 'prueba-que-falta', cuida: true },
+  { id: 'demasiado_complicado', name: 'mirada: demasiado complicado', step: 'plan-review', lens: 'demasiado-complicado', cuida: true },
+  // apagada no saca a la persona de lo delicado (producción, borrar datos, quién ve qué) ni de una pantalla: sólo deja que
+  // un plan de rutina lo apruebe la revisión automática
+  { id: 'by_person', name: 'lo aprueba una persona', step: 'approve-plan', cuida: true },
   { id: 'tests_first', name: 'pruebas antes del código', step: 'implement', needsStory: true, cuida: true },
   { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests', needsStory: true, cuida: true },
   { id: 'coverage_min', name: 'cobertura mínima que frena', step: 'run-tests', cuida: true },
@@ -126,6 +136,15 @@ function exigirCasilla(casilla) {
 }
 
 /**
+ * ¿La corrida con el modo `wm` tiene el paso de una casilla? «Revisar el plan» corre adentro de «Aprobar el plan» y no
+ * figura en `pasos`: apagado, su tope es `null`.
+ */
+function modeHasStep(wm, step) {
+  if (!byId(step)) return !(wm.topes && wm.topes[step] === null);
+  return !Array.isArray(wm.pasos) || wm.pasos.includes(step);
+}
+
+/**
  * ¿Corre la casilla en esta corrida? `true` o `false` con `workMode`; `null` sin él (el freno hace lo de hoy). Un
  * `workMode` sin `checks` (un marcador de antes), o con `checks` sin esa casilla o con un valor que no es booleano (un
  * marcador a medio escribir), cuenta como prendida y lo anota con `log`: ante la duda, cerrado. `log` es obligatorio,
@@ -141,7 +160,7 @@ function checkOn(marker, casilla, { log } = {}) {
     return true;
   };
   if (!wm.checks || typeof wm.checks !== 'object' || Array.isArray(wm.checks)) return faltante();
-  if (Array.isArray(wm.pasos) && !wm.pasos.includes(checkDef(casilla).step)) return false;
+  if (!modeHasStep(wm, checkDef(casilla).step)) return false;
   if (typeof wm.checks[casilla] !== 'boolean') return faltante();
   return wm.checks[casilla];
 }

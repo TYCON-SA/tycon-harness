@@ -500,6 +500,36 @@ test('T44 RuleCheck_NombreConParentesisYListaEnUnRenglon @story-9.9 @ac-30', () 
   }
 });
 
+// 🔴 Falla con: la revisión del plan que sumó una regla anotada dos veces, o que entra en `pasos` o en los pendientes (la
+// revisión del plan es parte de «Aprobar el plan», no un paso), o un renglón sin la regla y el archivo.
+test('T58 RuleCheck_SumarRevisionDelPlan_UnaVezYSinPaso @story-9.10 @ac-13', () => {
+  const R = repo({ declara: ['README.md'] });
+  const m = { ...marcador('improvement', { repoPath: R.dir, storyPath: R.story }), stepsPending: ['approve-plan'] };
+  const anotado = [];
+  const s = RC.sumarRevisionDelPlan(m, { regla: 'base-de-datos', nombre: 'Base de datos', archivo: 'db/0042.sql', por: 'prueba' }, { log: (x) => anotado.push(x) });
+  assert.deepEqual(s.workMode.sumados.map((x) => [x.paso, x.regla, x.archivo, x.texto]),
+    [['plan-review', 'base-de-datos', 'db/0042.sql', 'revisión del plan: lo pide la regla Base de datos, por db/0042.sql']]);
+  assert.deepEqual(s.workMode.pasos, m.workMode.pasos, 'no entra en pasos');
+  assert.deepEqual(s.stepsPending, ['approve-plan'], 'ni en los pendientes');
+  assert.deepEqual(anotado.map((x) => [x.name, x.paso, x.regla, x.step, x.corrio]), [['rule-added', 'plan-review', 'base-de-datos', 'approve-plan', null]]);
+  // si corrió o no, como lo dice quien llama: el pedido lo cuenta
+  const deVuelta = [];
+  RC.sumarRevisionDelPlan(m, { regla: 'pagos', nombre: 'Pagos', archivo: 'a.cs' }, { log: (x) => deVuelta.push(x), corrio: false });
+  RC.sumarRevisionDelPlan(m, { regla: 'pagos', nombre: 'Pagos', archivo: 'a.cs' }, { log: (x) => deVuelta.push(x), corrio: true });
+  assert.deepEqual(deVuelta.map((x) => x.corrio), [false, true]);
+  // dos veces: ni otro renglón ni otro registro
+  assert.equal(RC.sumarRevisionDelPlan(s, { regla: 'permisos', nombre: 'Permisos', archivo: 'a.js' }, { log: (x) => anotado.push(x) }), s);
+  assert.equal(anotado.length, 1);
+  // sin modo o sin lo que sumar, el marcador tal cual
+  const sinModo = { storyId: '1.1' };
+  assert.equal(RC.sumarRevisionDelPlan(sinModo, { regla: 'pagos' }, { log: sinRegistro }), sinModo);
+  assert.equal(RC.sumarRevisionDelPlan(m, null, { log: sinRegistro }), m);
+  // sin medir: el renglón dice por qué
+  const noMedido = RC.sumarRevisionDelPlan(m, { regla: null, nombre: 'no medido', archivo: null, por: 'no pude saber: git falló' }, { log: sinRegistro });
+  assert.equal(noMedido.workMode.sumados[0].texto, 'revisión del plan: no medido (git falló)');
+
+});
+
 test('T45 Sombra_DelCarril_ConSuHuella_YNuncaTira @story-9.9 @ac-27', () => {
   // un archivo de bloqueo solo: la sombra lo ve y nadie lo pide
   const R = repo({ archivos: { 'package-lock.json': '{}\n' } });

@@ -166,7 +166,7 @@ test('T3 CheckOn_DelMarcador @story-9.8 @ac-3', () => {
   const r = E.arrancar('s-t3');
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const m = E.leer('s-t3');
-  assert.deepEqual(Object.keys(m.workMode.checks).sort(), WM.MODE_CHECKS.map((c) => c.id).sort(), 'las nueve casillas');
+  assert.deepEqual(Object.keys(m.workMode.checks).sort(), WM.MODE_CHECKS.map((c) => c.id).sort(), 'todas las casillas');
   assert.equal(RM.checkOn(m, 'mutation'), true);
   assert.equal(RM.checkOn(m, 'criteria_matrix'), false, 'Mejora no tiene «Probar en vivo»');
   assert.equal(RM.checkOn({ storyId: '9.9' }, 'mutation'), null, 'sin workMode, null');
@@ -551,6 +551,8 @@ test('T14 Matriz_Apagada_NoFrena @story-9.8 @ac-12', () => {
   F.elegirAca('Funcionalidad nueva');
   assert.equal(F.arrancar('s-t14b').status, 0);
   assert.equal(RM.checkOnStamp({ storyPath: F.story, marker: null, casilla: 'criteria_matrix' }), true);
+  // la constancia no nombra «Revisar el plan» entre sus pasos: sus miradas salen de la copia del modo
+  assert.deepEqual(['suposicion_falsa', 'ac_sin_cubrir'].map((casilla) => RM.checkOnStamp({ storyPath: F.story, marker: null, casilla })), [true, false]);
   r = F.correr('marker.js', ['update-story-status', F.story, 'done'], 's-t14b');
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /BLOQUEADO/);
@@ -722,21 +724,24 @@ test('T17 PrLine_ControlesQueNoTuvo @story-9.8 @ac-15', () => {
   const F = entorno();
   F.elegirAca('Funcionalidad nueva');
   const fl = WMC.prLine({ repo: F.dir, casa: F.casa }).lines;
-  assert.ok(fl.includes('Controles que este modo no tiene: cobertura mínima que frena, prueba a mano por una persona'), fl.join('\n'));
+  // «lo aprueba una persona» apagada es un control que el modo no tiene; las miradas apagadas no (dice cuáles corrieron)
+  assert.ok(fl.includes('Controles que este modo no tiene: lo aprueba una persona, cobertura mínima que frena, prueba a mano por una persona'), fl.join('\n'));
 });
 
 test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
-  const orden = WM.MODE_CHECKS.map((c) => c.id);
+  const orden = WM.MODE_CHECKS.filter((c) => !c.onlyData).map((c) => c.id);
   const chico = RM.checksOf(fabrica('small-change'));
   assert.deepEqual(chico.map((c) => c.id), orden, 'en el orden de MODE_CHECKS');
   for (const c of chico) assert.ok(c.nombre && c.paso, JSON.stringify(c));
-  const sinHistoriaTambien = ['coverage_min', 'ci_fix', 'final_summary'];
+  // las miradas y «lo aprueba una persona» no necesitan historia: en un modo sin historia dicen «no», no «no aplica»
+  const sinHistoriaTambien = ['ac_sin_cubrir', 'suposicion_falsa', 'riesgo_sin_defensa', 'prueba_que_falta', 'demasiado_complicado', 'by_person',
+    'coverage_min', 'ci_fix', 'final_summary'];
   assert.deepEqual(chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id), orden.filter((id) => !sinHistoriaTambien.includes(id)));
   assert.equal(chico.find((c) => c.id === 'coverage_min').estado, 'no');
   assert.equal(RM.checksOf(MODOS_ORG['chico-con-cobertura']).find((c) => c.id === 'coverage_min').estado, 'si');
   const mejora = RM.checksOf(fabrica('improvement'));
   assert.ok(!mejora.some((c) => c.estado === 'no-aplica'), 'un modo con historia no tiene no-aplica');
-  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['tests_first', 'mutation', 'ci_fix', 'final_summary']);
+  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary']);
   const E = entorno();
   E.elegirAca('Cambio chico');
   const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
@@ -776,4 +781,57 @@ test('Step11_ResumenFinal_SegunLaCasilla @story-9.11 @ac-4', () => {
   assert.equal(WM.MODE_CHECKS.find((c) => c.id === 'final_summary').step, 'prepare-commit');
   const m = (id) => ({ storyId: '9.9', workMode: { id, pasos: RM.stepsFor(fabrica(id)), checks: Object.fromEntries(RM.checksOf(fabrica(id)).map((c) => [c.id, c.estado === 'si'])) } });
   assert.deepEqual(['new-feature', 'improvement', 'small-change', 'urgent'].map((id) => RM.checkOn(m(id), 'final_summary')), [true, true, true, false]);
+});
+
+// --- quién aprueba el plan y qué miradas lo revisan: las casillas del modo, que deciden y se ven ----------------------
+
+const SEIS = ['ac_sin_cubrir', 'suposicion_falsa', 'riesgo_sin_defensa', 'prueba_que_falta', 'demasiado_complicado', 'by_person'];
+const DEL_PLAN = WM.MODE_CHECKS.filter((c) => SEIS.includes(c.id));
+const prendidas = (m) => SEIS.filter((c) => RM.checkOn(m, c, { log: () => {} }));
+
+// CheckOn_MiradasYQuienAprueba_LasDelModo
+// 🔴 Falla con: una mirada que la corrida lee siempre apagada, porque «Revisar el plan» corre adentro de «Aprobar el plan»
+//    y no figura entre los pasos de la corrida.
+test('CheckOn_MiradasYQuienAprueba_LasDelModo @story-9.10 @ac-22 @ac-25', () => {
+  assert.deepEqual(DEL_PLAN.map((c) => c.id), SEIS, 'las seis, en el orden de MODE_CHECKS');
+  const nueva = marcador({ copia: fabrica('new-feature') });
+  assert.deepEqual(prendidas(nueva), ['suposicion_falsa', 'demasiado_complicado']);
+  assert.deepEqual(['improvement', 'small-change', 'urgent'].map((id) => prendidas(marcador({ copia: fabrica(id) }))), [['by_person'], [], []]);
+  // un marcador de antes, sin las casillas: con el paso prendido, cerrado y anotado; con el paso apagado, no corre
+  const renglones = [];
+  const viejo = (id) => { const m = marcador({ copia: fabrica(id) }); m.workMode.checks = { mutation: true }; return m; };
+  assert.equal(RM.checkOn(viejo('new-feature'), 'ac_sin_cubrir', { log: (l) => renglones.push(l) }), true);
+  assert.deepEqual(renglones.map((l) => [l.name, l.casilla]), [['mode-checks-missing', 'ac_sin_cubrir']]);
+  assert.equal(RM.checkOn(viejo('improvement'), 'ac_sin_cubrir', { log: () => assert.fail('no falta: no corre') }), false);
+  assert.equal(RM.checkOn({ storyId: '9.9' }, 'by_person'), null, 'sin modo, como hoy');
+});
+
+// LasSeis_CuentanEnElPedidoYLaSubida
+// 🔴 Falla con: una de las seis que el modo guarda y que no se ve o no se firma: el pedido no dice qué miró la revisión,
+//    apagar una mirada no cuenta como bajar, o «lo aprueba una persona» cuenta y pasar de «Mejora» a «Funcionalidad
+//    nueva» deja de ser subir.
+test('LasSeis_CuentanEnElPedidoYLaSubida @story-9.10 @ac-16 @ac-25', () => {
+  assert.deepEqual(DEL_PLAN.filter((c) => c.onlyData).map((c) => c.id), [], 'ninguna queda como dato solo');
+  const otra = conCasillas('new-feature', 'nueva-otra-mirada', 'Nueva otra mirada', { demasiado_complicado: false, ac_sin_cubrir: true, by_person: true });
+  // se ven: cada una entre las casillas del modo, con su nombre
+  for (const copia of [...WM.FACTORY_MODES, otra]) {
+    const nombres = RM.checksOf(copia).map((c) => c.nombre);
+    for (const c of DEL_PLAN) assert.ok(nombres.includes(c.name), `${copia.id}: ${c.name}`);
+  }
+  // subir: «lo aprueba una persona» no cuenta (Mejora → Funcionalidad nueva sigue siendo subir); una mirada sí
+  assert.equal(WMC.sube(fabrica('improvement'), fabrica('new-feature')), true);
+  assert.equal(WMC.sube(otra, fabrica('new-feature')), false, 'apagar «criterio sin cubrir» es bajar');
+  assert.equal(WMC.sube(fabrica('new-feature'), otra), false, 'apagar «demasiado complicado» es bajar');
+  assert.equal(WMC.sube(fabrica('new-feature'), fabrica('improvement')), false);
+  const E = entorno();
+  E.elegirAca('Funcionalidad nueva');
+  const r = E.arrancar('s-pedido');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.deepEqual(prendidas(E.leer('s-pedido')), ['suposicion_falsa', 'demasiado_complicado'], 'la corrida las guarda');
+  // el pedido dice qué miró la revisión, y no lista las miradas apagadas como controles que faltan
+  const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
+  assert.ok(lines.includes('Qué miró la revisión del plan: mirada: suposición falsa, mirada: demasiado complicado'), lines.join('\n'));
+  const faltan = lines.find((l) => l.startsWith('Controles que este modo no tiene')) || '';
+  for (const c of DEL_PLAN.filter((x) => x.lens)) assert.ok(!faltan.includes(c.name), faltan);
+  assert.ok(faltan.includes('lo aprueba una persona'), faltan);
 });

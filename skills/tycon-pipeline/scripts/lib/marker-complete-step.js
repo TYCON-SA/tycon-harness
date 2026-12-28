@@ -752,12 +752,60 @@ function cierreAprobarElPlan(c) {
       : (approved || 'firmado en la terminal');
     // la huella del plan aprobado: con ella, anotar la parte después no lo reabre si no cambió (set-batch)
     const planSha = huellaDelPlan(marker).sha;
+    // con modo, quién pedía approverOf se mide antes de anotar la aprobación: con ella anotada, el plan que volvió a una
+    // persona al guardar ya no espera, y el pedido perdería por qué aprobó una persona
+    let aprobadorAntes = null;
+    let aprobadorError = null;
+    if (marker.workMode) {
+      try { aprobadorAntes = require('./plan-review.js').aprobadorDe(marker); } catch (e) { aprobadorError = String((e && e.message) || e).split('\n')[0]; }
+    }
+    // la revisión que sumó una regla: si corrió sobre este plan (con su veredicto), para que el pedido no haga creer que
+    // hubo una revisión. null si no se pudo saber
+    let revisionCorrio = null;
+    if (aprobadorAntes && aprobadorAntes.sumaRevision) {
+      if (porRevision) revisionCorrio = true;
+      else {
+        try {
+          const a = require('./plan-review.js').accionDelPlan({ estado: STATE_DIR, sesion: estado.SID, marker, home: os.homedir() });
+          revisionCorrio = a && typeof a.corrio === 'boolean' ? a.corrio : null;
+        } catch (_e) { revisionCorrio = null; }
+      }
+    }
     marker.planApproval = { mode: porRevision ? 'revision' : 'user', text: textoPlan, at: at3, ...(planSha ? { planSha } : {}),
       ...(porRevision ? { revision: { id: revision.id, veredicto: revision.veredicto, modelo: revision.modelo, lanzo: revision.lanzo } } : {}),
       // un plan delicado que aprobó la coordinadora por delegación (`plan-approval:delicada`): el cierre no lo reabre por delicado
       ...(porRevision && revision.delicate && revision.delicate.value === true ? { delicada: true } : {}), ...firmaPlan.constancia,
       ...(reemplaza ? { reemplaza: reemplazada(planPrevia) } : {}) };
-    appendLog('gates.log', { name: 'plan-approval', status: 'ok', story: marker.storyId, mode: marker.planApproval.mode, text: marker.planApproval.text, ...firmaPlan.constancia });
+    // con modo de trabajo, quién aprobó de verdad (la revisión, también firmada por la coordinadora, o una persona) y por
+    // qué lo pedía approverOf: de acá sale el renglón del pedido (work-mode-choice.js prLine)
+    let quienAprobo = {};
+    if (marker.workMode) {
+      let fuente;
+      let por = null;
+      try {
+        if (!aprobadorAntes) throw new Error(aprobadorError || 'no pude medir quién aprobaba');
+        ({ fuente, por } = require('./plan-review.js').fuenteDeLoAprobado(aprobadorAntes, porRevision ? 'revision' : 'persona'));
+      } catch (e) {
+        fuente = 'no-medido';
+        appendLog('gates.log', { name: 'plan-approval-source', status: 'error', story: marker.storyId, error: String((e && e.message) || e).split('\n')[0] });
+      }
+      // la revisión del plan que sumó una regla en un modo sin «Revisar el plan» queda como lo demás que suman: el pedido
+      // la nombra con su regla. Si no se puede anotar, se dice, y quién aprobó queda como se midió
+      if (aprobadorAntes && aprobadorAntes.sumaRevision) {
+        try {
+          marker.workMode = require('./rule-check.js').sumarRevisionDelPlan(marker, aprobadorAntes.sumaRevision, { log: (l) => appendLog('gates.log', l), corrio: revisionCorrio }).workMode;
+        } catch (e) {
+          appendLog('gates.log', { name: 'rule-added', status: 'error', story: marker.storyId, paso: 'plan-review', error: String((e && e.message) || e).split('\n')[0] });
+          console.error(`⚠️  no pude anotar la revisión del plan que sumó la regla (${String((e && e.message) || e).split('\n')[0]}): el pedido no la va a nombrar`);
+        }
+      }
+      // con el repo y la rama de la corrida, que es lo que lee el renglón del pedido de ese repo
+      let rama = null;
+      try { rama = require('./run-mode.js').branchOf(marker.repoPath); } catch (_e) { rama = null; }
+      quienAprobo = { aprobador: porRevision ? 'revision' : 'persona', fuente, ...(por ? { por } : {}), repo: marker.repoPath || null, rama,
+        tanda: marker.workMode.tanda == null ? null : String(marker.workMode.tanda) };
+    }
+    appendLog('gates.log', { name: 'plan-approval', status: 'ok', story: marker.storyId, mode: marker.planApproval.mode, text: marker.planApproval.text, ...quienAprobo, ...firmaPlan.constancia });
     // `--approved` sin `--approved-by` ni `--delegated-by` queda automática «sin nombrar»; por la revisión, automática a
     // nombre de la revisión. La maqueta la aprueba quien aprobó el plan, en el mismo comando.
     // con su click, su «aprobado» o «firmo» en su terminal, aprobó la persona: a nombre del usuario de la máquina, porque

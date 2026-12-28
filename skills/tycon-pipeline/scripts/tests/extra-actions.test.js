@@ -577,7 +577,7 @@ test('T10 Antes_DelPasoQueSigue_UnaVez @story-9.14 @ac-10', () => {
 
   // el ciclo entero con un paso que cierra solo: antes de Programar, en un modo sin «Aprobar el plan»
   const F = entorno();
-  const tree2 = perfil({ 'sin-aprobar': conAcciones('improvement', 'sin-aprobar', 'Sin aprobar', { 'implement.before': [a('flag-file', true)] }, { 'approve-plan': { on: false } }) });
+  const tree2 = perfil({ 'sin-aprobar': conAcciones('improvement', 'sin-aprobar', 'Sin aprobar', { 'implement.before': [a('flag-file', true)] }, { 'approve-plan': { on: false, checks: {} } }) });
   elegir({ casa: F.casa, dir: F.dir, tree: tree2, nombre: 'Sin aprobar' });
   assert.equal(F.arrancar('s-t10b').status, 0);
   F.avanzar('s-t10b', ['start', 'validate-story']);
