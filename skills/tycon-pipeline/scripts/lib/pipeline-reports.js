@@ -53,6 +53,12 @@ const GITIGNORE_ADVISORS = [
   '# ...y el plan aprobado de la corrida, para quien revisa, retoma o audita la story en otra máquina.',
   LINEA_PLAN,
 ];
+// las líneas sueltas que se suman a un bloque de antes, cada una con su comentario, y la carpeta del tablero
+const SUMA_APROBACIONES = ['# ...y el registro de aprobaciones de la corrida (manual o automática), que el portón de CI lee:', LINEA_APROBACIONES];
+const SUMA_PLAN = ['# ...y el plan aprobado de la corrida, para quien revisa, retoma o audita la story en otra máquina:', LINEA_PLAN];
+const LINEA_DASHBOARD = '.dashboard/';
+/** Todo renglón que el arranque puede agregar a un `.gitignore`. */
+const GITIGNORE_FROM_START = [...GITIGNORE_ADVISORS, ...SUMA_APROBACIONES, ...SUMA_PLAN, LINEA_DASHBOARD];
 
 /** Las sondas: rutas que NO existen en el disco, sólo para preguntarle a git qué haría con ellas. */
 // 🔴 La sonda de lo efímero es un NIETO de `pipeline-runs/`, no un hijo directo: el
@@ -108,13 +114,13 @@ function computeGitignoreNeeds(probe, opts = {}) {
     // de aprobaciones. Agregar esa única negación es aditivo —no cambia lo que el repo decidió ignorar— y corre antes
     // de toda aprobación, así que la línea llega en el mismo commit que el primer registro.
     if (probe(SONDA_ROSTER) === false && probe(SONDA_APROBACIONES) === true) {
-      append.push('# ...y el registro de aprobaciones de la corrida (manual o automática), que el portón de CI lee:', LINEA_APROBACIONES);
+      append.push(...SUMA_APROBACIONES);
     }
     // Lo mismo con el plan aprobado, pero sólo sobre el bloque canónico reconocible: la negación al final pisaría lo que
     // un repo decidió a mano sobre la carpeta de la corrida. Si no se reconoce, se avisa y no se toca.
     if (probe(SONDA_ROSTER) === false && probe(SONDA_PLAN) === true && typeof opts.gitignore === 'string') {
       if (bloqueCanonicoReconocible(opts.gitignore)) {
-        append.push('# ...y el plan aprobado de la corrida, para quien revisa, retoma o audita la story en otra máquina:', LINEA_PLAN);
+        append.push(...SUMA_PLAN);
       } else {
         notices.push('PIPE-C2 AVISO: el plan aprobado de cada corrida no viaja: el .gitignore de este repo no trae el bloque '
           + 'canónico tal cual (le falta una línea, o decide algo propio sobre el plan), y no lo cambio solo. Para que viaje, '
@@ -130,7 +136,7 @@ function computeGitignoreNeeds(probe, opts = {}) {
   }
 
   const dash = probe(SONDA_DASHBOARD);
-  if (dash === false) append.push('.dashboard/');
+  if (dash === false) append.push(LINEA_DASHBOARD);
   else if (dash === null) {
     notices.push('PIPE-C2: no pude preguntarle a git si `.dashboard/` está ignorada — no toco el '
       + '.gitignore.');
@@ -731,4 +737,4 @@ function cmdE2eConfig(cmd, args) {
   return salidaGrande(JSON.stringify(cfg) + '\n', 0);
 }
 
-module.exports = { cmdTimingReport, cmdCostReport, cmdEvidenceKey, cmdRunDir, cmdEvidenceDir, cmdCompareCandidates, cmdE2eConfig, computeGitignoreNeeds, gitIgnoraProbe, GITIGNORE_ADVISORS, e2eConfig, selectE2eApps };
+module.exports = { cmdTimingReport, cmdCostReport, cmdEvidenceKey, cmdRunDir, cmdEvidenceDir, cmdCompareCandidates, cmdE2eConfig, computeGitignoreNeeds, gitIgnoraProbe, GITIGNORE_ADVISORS, GITIGNORE_FROM_START, e2eConfig, selectE2eApps };

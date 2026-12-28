@@ -34,20 +34,6 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptsliblint-story-frontmatterjs)
 
-## guides/wiki-topics.md
-
-_guides/wiki-topics.md + scripts/tools/lint-wiki.sh_
-
-**Qué es:** Patrón de wiki por temas: un resumen vivo del repo de specs, con alineación en ambos sentidos entre story y tema, controlada por `lint-wiki.sh`.
-
-**Por qué existe:** Mantiene el resumen del repo alineado con sus stories sin copiar el script a cada repo.
-
-**Quién la usa:** El `.githooks/pre-commit` de los repos de specs que lo adoptan.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#guideswiki-topicsmd)
-
 ## scripts/hooks/engram-pre-commit.sh
 
 **Qué es:** Hook `PreToolUse` que, antes de `git commit`, corre `engram sync --project <name>` y agrega `.engram/` al commit.

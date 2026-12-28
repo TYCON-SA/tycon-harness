@@ -303,7 +303,7 @@ function sync(marker, o = {}) {
 /** Si el modo no lleva historia, o el cuadro del modo sigue sin contestar, la pausa del arranque; si no, null. */
 function modoAlArrancar({ eleccion = null, vigente = null } = {}) {
   if (eleccion && !eleccion.ok && eleccion.cuadro) {
-    return { id: 'modo-sin-elegir', detail: `${eleccion.motivo}: mostrá el cuadro y volvé a entrar`, cuadro: eleccion.cuadro };
+    return { id: 'modo-sin-elegir', detail: eleccion.motivo, cuadro: eleccion.cuadro };
   }
   const reg = (eleccion && eleccion.ok && eleccion.registro) || vigente;
   if (noHistoria(reg && reg.copia)) {
