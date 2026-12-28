@@ -1120,7 +1120,8 @@ elif [ -z "${CHROME_BIN}" ]; then
   # En macOS, con una HOME que no es la de la persona (la casa de prueba con que corren las suites), Chrome no encuentra
   # el llavero y le muestra a la persona «Llavero no encontrado», aunque corra sin ventana. Ahí no se busca: se abre sólo
   # si TYCON_CHROME lo pide explícito.
-  if [ "$(uname)" = "Darwin" ] && ! node -e 'const os=require("os"),fs=require("fs");const r=(p)=>{try{return fs.realpathSync(p)}catch(_){return p}};process.exit(r(os.userInfo().homedir)===r(process.env.HOME||"")?0:1)'; then
+  # la casa verdadera de la cuenta se pide a lab-home.js: con la casa de la cuenta de la suite, os.userInfo() da la de prueba
+  if [ "$(uname)" = "Darwin" ] && ! node -e 'const fs=require("fs");const r=(p)=>{try{return fs.realpathSync(p)}catch(_){return p}};process.exit(r(require(process.argv[1]).casaDeLaCuenta())===r(process.env.HOME||"")?0:1)' "${RAIZ}/scripts/lib/lab-home.js"; then
     CHROME_MOTIVO="la HOME no es la de la persona, y en macOS Chrome le pediría el llavero (TYCON_CHROME lo pide explícito)"
   else
     for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" google-chrome google-chrome-stable chromium chromium-browser; do

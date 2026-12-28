@@ -248,7 +248,8 @@ test('T4 Matrix_NotApplicableMode_IsDeclaredAndTrue_PerPlatform @story-8.159 @ac
 
 // lo que mira T10: los registros de la casa de la cuenta. Otras sesiones de la máquina los escriben mientras corre la
 // matriz, así que no se compara el tamaño: se lee sólo lo que se agregó y se busca la sesión y la carpeta de esta corrida
-const casaReal = os.userInfo().homedir;
+// la casa verdadera, pedida a lab-home.js: con la casa de la cuenta de la suite, os.userInfo() da la de prueba
+const casaReal = require(path.join(__dirname, '..', 'lib', 'lab-home.js')).casaDeLaCuenta();
 const REGISTROS_REALES = ['.claude/.tycon-pipeline/hook-errors.log', '.claude/.tycon-pipeline/gates.log', '.tycon/state/hook-errors.log', '.tycon/state/gates.log'].map((r) => path.join(casaReal, r));
 const tamanos = () => new Map(REGISTROS_REALES.map((p) => { try { return [p, fs.statSync(p).size]; } catch (_) { return [p, 0]; } }));
 function agregadoDesde(antes) {

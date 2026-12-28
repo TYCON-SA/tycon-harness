@@ -19,6 +19,8 @@ const { spawnSync } = require('child_process');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const LAB = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
+// lo que hay en la carpeta de una suite, sin la casa de la cuenta que le arma el entorno (no es algo que dejó)
+const deLaSuite = (dir) => fs.readdirSync(dir).filter((n) => n !== LAB.CUENTA_DE_LA_SUITE);
 
 // Lo que pone una sesión de Claude Code (la lista medida en una Mac), las del arnés en la sesión, y las que describen
 // una corrida de la puerta o del carril.
@@ -294,7 +296,7 @@ test('EntornoDeSuite_SinCacheDeCompilacion @story-10.33 @ac-2 — la caché de N
     assert.ok(!('NODE_COMPILE_CACHE' in env), 'la caché de quien corre no llega a la suite');
     const r = spawnSync(process.execPath, ['-e', "const m = require('module'); if (m.enableCompileCache) m.enableCompileCache(); require('url'); if (m.flushCompileCache) m.flushCompileCache();"], { env, encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.deepStrictEqual(fs.readdirSync(dir), [], 'queda la caché de compilación');
+    assert.deepStrictEqual(deLaSuite(dir), [], 'queda la caché de compilación');
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
@@ -434,7 +436,7 @@ test('T-1700 EsperarALaSuite_ElDeFondoBorraLoSuyo_SeMideDespues @story-10.33 @ac
       fs.writeFileSync(path.join(os.tmpdir(), 'copia.json'), '{}');
       ${lanzarDeFondo(DE_FONDO(puerta, "fs.rmSync(path.join(os.tmpdir(), 'copia.json'), { force: true }); process.exit(0);"))}`);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.deepStrictEqual(fs.readdirSync(d), ['copia.json'], 'la suite ya salió y su proceso de fondo todavía no borró');
+    assert.deepStrictEqual(deLaSuite(d), ['copia.json'], 'la suite ya salió y su proceso de fondo todavía no borró');
     const vivos = await LAB.procesosDeLaSuite(d);
     assert.strictEqual(vivos.length, 1, `se ve al proceso de fondo de la suite: ${JSON.stringify(vivos)}`);
     // la puerta se abre recién cuando la espera ya lo vio vivo: en su primera pausa
@@ -537,4 +539,67 @@ test('T-1893 EsperarALaSuiteSync_ConTope_CortaSoloLosSuyos @story-10.33 @ac-2', 
   assert.match(LAB.detalleDeLaEspera(e, 'scripts/tests/x.test.js'), /seguían vivos .* los corté/);
   // sin poder ver los procesos, no espera nada
   assert.deepStrictEqual(LAB.esperarALaSuiteSync(d, { leer: () => null }), { visto: false, esperados: [], ms: 0, cortados: [] });
+});
+
+/**
+ * Un `node` con el entorno de una suite (`entornoDeSuite`) y una casa verdadera de mentira: un arranque cargado antes que
+ * todo hace que la base de usuarios devuelva `verdadera`, como si fuera la de la cuenta. Nunca se mira la de esta máquina.
+ * → lo que ve ese proceso: la casa de la cuenta que lee el registro del modo, si las dos redes de la casa real frenan
+ * `verdadera`, y la carpeta de la suite tal como la deja el entorno.
+ */
+function suiteConCasaVerdadera(env = {}) {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-cuenta-')));
+  const dir = path.join(raiz, 'suite');
+  const verdadera = path.join(raiz, 'verdadera');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(path.join(verdadera, '.tycon', 'state'), { recursive: true });
+  const arranque = path.join(raiz, 'casa-verdadera.js');
+  fs.writeFileSync(arranque, `'use strict';\nconst os = require('os');\nconst original = os.userInfo;\nos.userInfo = (...a) => ({ ...original.apply(os, a), homedir: ${JSON.stringify(verdadera)} });\n`);
+  // adentro de las comillas de NODE_OPTIONS, la barra invertida es un escape: la ruta va con `/`
+  const base = { ...process.env, ...env, NODE_OPTIONS: `--require "${arranque.replace(/\\/g, '/')}"` };
+  if (!('TYCON_TEST_ACCOUNT_HOME' in env)) delete base.TYCON_TEST_ACCOUNT_HOME;
+  const e = LAB.entornoDeSuite(base, dir);
+  // casa-de-prueba: la HOME es la casa verdadera de mentira, sólo para preguntarle a refuseRealHome si la frena
+  const guion = `const L = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'))});
+    const cuenta = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'real-home.js'))}).casaDeLaCuenta();
+    const sobreLoReal = L.pruebaSobreLoReal(${JSON.stringify(path.join(verdadera, '.tycon', 'state'))}, { env: { TYCON_TEST_RUN: '1' } });
+    let salida = null;
+    L.refuseRealHome('prueba', { env: { HOME: ${JSON.stringify(verdadera)} }, exit: (c) => { salida = c; }, err: () => {} });
+    console.log(JSON.stringify({ cuenta, sobreLoReal, salida, verdadera: L.casaDeLaCuenta() }));`;
+  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', env: e, windowsHide: true });
+  let visto = null;
+  try { visto = JSON.parse(r.stdout); } catch (_) { visto = null; }
+  return { raiz, dir, verdadera, e, r, visto };
+}
+
+// 🔴 mutación: que el entorno de la suite no arme su casa de la cuenta → con la llave de los modos prendida, el registro
+//    del modo de una prueba sin la suya lee la marca de ausente y escribe en el estado real de la máquina (T-2420).
+//    Y que lab-home.js no le pida al cambio de casa la verdadera → las dos redes miran la casa de la suite y dejan pasar
+//    una prueba que escribe la verdadera.
+test('T-2420 EntornoDeSuite_CasaDeLaCuentaVacia_YLasRedesSiguenMirandoLaVerdadera', () => {
+  const s = suiteConCasaVerdadera();
+  try {
+    assert.ok(s.visto, `${s.r.stdout}${s.r.stderr}`);
+    const cuenta = s.e.TYCON_TEST_ACCOUNT_HOME;
+    assert.ok(cuenta && LAB.adentro(cuenta, s.dir) && fs.statSync(cuenta).isDirectory(), `la casa de la cuenta va adentro de la carpeta de la suite: ${cuenta}`);
+    assert.deepStrictEqual(fs.readdirSync(cuenta), [], 'vacía');
+    assert.strictEqual(LAB.real(s.visto.cuenta), LAB.real(cuenta), 'el registro del modo lee la casa de la suite, no la verdadera');
+    assert.strictEqual(LAB.real(s.visto.verdadera), LAB.real(s.verdadera), 'lab-home.js sigue sabiendo cuál es la verdadera');
+    assert.ok(s.visto.sobreLoReal, 'pruebaSobreLoReal sigue frenando el estado de la casa verdadera');
+    assert.strictEqual(s.visto.salida, 3, 'refuseRealHome sigue frenando la casa verdadera');
+    // la casa de la cuenta no cuenta como algo que dejó la suite
+    assert.strictEqual(LAB.juzgarLoQueQueda(s.dir, 'x.test.js', {}, { rm: () => {} }).dejo, 0);
+  } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: pisar la casa de la cuenta que trae la suite → una prueba que escribió el click del modo en su casa de
+//    prueba ya no lo encuentra (mode-run.js, cuentaDePrueba).
+test('T-2420 EntornoDeSuite_ConLaSuya_NoLaPisa', () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-cuenta-')));
+  try {
+    const suya = path.join(raiz, 'suya');
+    const e = LAB.entornoDeSuite({ PATH: process.env.PATH, TYCON_TEST_ACCOUNT_HOME: suya, NODE_OPTIONS: '--require x.js' }, path.join(raiz, 'suite'));
+    assert.strictEqual(e.TYCON_TEST_ACCOUNT_HOME, suya);
+    assert.doesNotMatch(e.NODE_OPTIONS, /account-home-stub/);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });

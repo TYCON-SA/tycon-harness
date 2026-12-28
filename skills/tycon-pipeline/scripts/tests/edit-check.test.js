@@ -34,14 +34,15 @@ const SCRIPTS = path.join(__dirname, '..');
 const ROOT = path.join(SCRIPTS, '..', '..', '..');
 const EC = require(path.join(SCRIPTS, 'lib', 'edit-check.js'));
 const LINT = path.join(ROOT, 'scripts', 'ci', 'lint-baseline.js');
-const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+const { casaDePrueba, casaDeLaCuenta } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
 const WIN = process.platform === 'win32';
 
 let skipped = 0;
 process.on('exit', (code) => { if (code === 0 && skipped) { console.log(`NO MEDIDO edit-check: ${skipped} caso(s) sin ESLint`); process.exitCode = 77; } });
 
 function realTools() {
-  try { return require(LINT).findTools({ root: ROOT, home: os.userInfo().homedir }); } catch { return null; }
+  // el ESLint compartido vive en la casa verdadera de la cuenta, no en la de prueba de la suite: se pide explícito
+  try { return require(LINT).findTools({ root: ROOT, home: casaDeLaCuenta() }); } catch { return null; }
 }
 function needsEslint(t) {
   const dir = realTools();

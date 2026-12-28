@@ -36,9 +36,17 @@ const path = require('path');
 const FOLD = process.platform === 'darwin' || process.platform === 'win32';
 const fold = (p) => (FOLD ? p.toLowerCase() : p);
 
-/** La casa de la cuenta; `userInfo` se inyecta sólo en proceso (las pruebas). */
+// La marca con que el cambio de casa de las pruebas (skills/tycon-pipeline/scripts/tests/lib/account-home-stub.js) deja la
+// base de usuarios verdadera: sólo existe en un proceso que lo cargó.
+const VERDADERA = Symbol.for('tycon.account-home-stub.verdadera');
+/**
+ * La casa de la cuenta; `userInfo` se inyecta sólo en proceso (las pruebas). En un proceso con el cambio de casa de las
+ * pruebas cargado, es la verdadera, no la de prueba: estas preguntas son las redes que frenan a una prueba que escribe la
+ * casa real, y mirando la de prueba la dejarían pasar.
+ */
 function casaDeLaCuenta({ userInfo } = {}) {
-  return require('./real-home.js').casaDeLaCuenta(userInfo ? { userInfo } : {});
+  const verdadera = userInfo || (typeof os.userInfo[VERDADERA] === 'function' ? os.userInfo[VERDADERA] : null);
+  return require('./real-home.js').casaDeLaCuenta(verdadera ? { userInfo: verdadera } : {});
 }
 
 /** La ruta real: la del tramo que existe, con lo que falta agregado tal cual. */
@@ -246,12 +254,14 @@ function mktempDeMac(dir) {
  * también se borran las que difieren sólo en mayúsculas (`Temp`, `tmp`): una copia del ambiente las trae así, y la
  * que queda gana al leerlas. En Mac, además, el `mktemp` que mira TMPDIR va primero en el PATH. La caché de compilación
  * de Node va apagada: `npm` la prende y la deja en la carpeta temporal, cientos de archivos que no son de la suite.
- * En Windows, además, cada Node de la suite carga la pieza que hace que USERPROFILE siga a HOME (`seguirLaCasa`).
+ * En Windows, además, cada Node de la suite carga la pieza que hace que USERPROFILE siga a HOME (`seguirLaCasa`). Y la
+ * suite que no trae su casa de la cuenta de prueba recibe una vacía (`cuentaDeLaSuite`).
  */
 function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
   const out = { ...env };
   if (plataforma === 'win32') for (const k of Object.keys(out)) if (VARIABLES_TEMPORALES.includes(k.toUpperCase())) delete out[k];
   for (const k of VARIABLES_TEMPORALES) out[k] = dir;
+  cuentaDeLaSuite(out, dir);
   delete out.NODE_COMPILE_CACHE;
   out.NODE_DISABLE_COMPILE_CACHE = '1';
   const bin = plataforma === 'darwin' ? mktempDeMac(dir) : null;
@@ -265,6 +275,29 @@ function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
     out.GIT_CONFIG_NOSYSTEM = '1';
   }
   return out;
+}
+
+// La casa de la cuenta de una suite, adentro de su carpeta temporal: el cambio de casa sólo la acepta ahí.
+const CUENTA_DE_LA_SUITE = '.casa-de-la-cuenta';
+/**
+ * Si la suite no trae su casa de la cuenta de prueba (`TYCON_TEST_ACCOUNT_HOME`), le suma a `env` una vacía en la carpeta
+ * de la suite y la carga del cambio de casa de las pruebas (account-home-stub.js). Sin esto, el registro del modo de
+ * trabajo de una prueba que abre una ejecución lee la marca de ausente y escribe en el estado de la cuenta de quien la
+ * corre. La que trae la suite no se pisa. Sin el cambio de casa al lado, o sin la regla de rutas (una copia de este
+ * archivo sola), no se pide.
+ */
+function cuentaDeLaSuite(env, dir) {
+  if (env.TYCON_TEST_ACCOUNT_HOME) return;
+  const stub = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'account-home-stub.js');
+  const reglaDeRutas = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
+  if (!fs.existsSync(stub) || !fs.existsSync(reglaDeRutas)) return;
+  const casa = path.join(dir, CUENTA_DE_LA_SUITE);
+  try { fs.mkdirSync(casa, { recursive: true }); } catch (_) { return; }
+  // adentro de las comillas de NODE_OPTIONS, la barra invertida es un escape: la ruta va con `/`
+  const pedido = `--require "${require(reglaDeRutas).slashPath(stub)}"`;
+  const previas = String(env.NODE_OPTIONS || '').trim();
+  if (!previas.includes(pedido)) env.NODE_OPTIONS = `${previas} ${pedido}`.trim();
+  env.TYCON_TEST_ACCOUNT_HOME = casa;
 }
 
 // Lo que anota la pieza va al lado de la carpeta de la suite: adentro, la suite saldría roja por dejar algo.
@@ -462,7 +495,8 @@ function carpetaDeSuite(raiz, nombre, { mkdtemp = fs.mkdtempSync } = {}) {
  * sabe qué hay, y eso no es estar limpia. La que no existe, no cuenta.
  */
 function loQueHay(dir) {
-  try { return fs.readdirSync(dir).sort(); } catch (e) {
+  // la casa de la cuenta que le arma el entorno (`cuentaDeLaSuite`) no es algo que dejó la suite
+  try { return fs.readdirSync(dir).filter((n) => n !== CUENTA_DE_LA_SUITE).sort(); } catch (e) {
     return e.code === 'ENOENT' ? [] : [`. (no se pudo listar: ${e.code || e.message})`];
   }
 }
@@ -523,7 +557,7 @@ function leerBaseDeLoQueQueda(archivo) {
 module.exports = {
   refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real, fold, casaDeLaCuenta,
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
-  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
+  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
   procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
 };

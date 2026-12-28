@@ -62,11 +62,13 @@ const linkDir = (src, dst) => fs.symlinkSync(src, dst, WIN ? 'junction' : 'dir')
 let skipped = 0;
 process.on('exit', (code) => { if (code === 0 && skipped) { console.log(`NO MEDIDO lint-baseline: ${skipped} caso(s) sin ESLint`); process.exitCode = 77; } });
 
+// La carpeta compartida vive en la casa verdadera de la cuenta, no en la de prueba de la suite: se pide explícito.
+const casaVerdadera = () => require(path.join(__dirname, '..', 'lib', 'lab-home.js')).casaDeLaCuenta();
 // ESLint instalado: el del repo o el de la carpeta compartida de la máquina (sólo se lee).
 function realTools() {
   try {
     const L = lib();
-    return L.findTools({ root: ROOT, home: os.userInfo().homedir });
+    return L.findTools({ root: ROOT, home: casaVerdadera() });
   } catch { return null; }
 }
 function needsEslint(t) {
@@ -243,7 +245,7 @@ test('@story-10.4 @ac-8 @ac-9 T12 Lint_RealTree_ConfigAndZeroUndef — la config
     assert.ok(!rules['no-undef'] && !rules['n/no-missing-require'], `${file}: no-undef y n/no-missing-require en cero`);
   }
   const tools = needsEslint(t); if (!tools) return;
-  const r = run(['check', '--root', ROOT], { cwd: ROOT, home: os.userInfo().homedir });
+  const r = run(['check', '--root', ROOT], { cwd: ROOT, home: casaVerdadera() });
   assert.equal(r.code, 0, r.out);
 });
 
