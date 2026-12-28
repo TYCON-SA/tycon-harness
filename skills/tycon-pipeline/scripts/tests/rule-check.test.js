@@ -287,3 +287,36 @@ test('T41 RuleCheck_AlCerrar_DiffRealYSinBase @story-9.9 @ac-18 @ac-19', () => {
   assert.deepEqual(sinBase.workMode.sumados.map((x) => [x.paso, x.regla]), [['adversarial-pass', null]]);
   assert.match(sinBase.workMode.sumados[0].texto, /no medido \(la corrida no guardó su base/);
 });
+
+test('T42 RuleCheck_AlCerrar_SubcarpetaHistoriaYPapeleo @story-9.9 @ac-18', () => {
+  // la corrida en una subcarpeta del repo: el diff se lee desde la raíz y el archivo guardado se mide igual
+  const R = repo({ declara: ['app/README.md'], archivos: { 'app/README.md': '# app\n' } });
+  const base = git(R.dir, 'rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(R.dir, 'app', 'src'), { recursive: true });
+  fs.writeFileSync(path.join(R.dir, 'app', 'src', 'Worker.cs'), 'using System.Threading;\nclass W { SemaphoreSlim s = new SemaphoreSlim(1); }\n');
+  git(R.dir, 'add', '.');
+  git(R.dir, 'commit', '-q', '-m', 'worker');
+  const m = marcador('small-change', { repoPath: path.join(R.dir, 'app'), storyPath: R.story, extra: { baseSha: base } });
+  const sub = RC.alCerrar(m, { paso: 'prepare-commit', log: sinRegistro });
+  assert.ok(sub.workMode.sumados && sub.workMode.sumados.some((x) => x.paso === 'reviewers' && x.regla === 'concurrencia' && /Worker\.cs$/.test(x.archivo)),
+    JSON.stringify(sub.workMode.sumados));
+
+  // la propia historia y el papeleo del arnés, tocados en la corrida, no suman (aunque su nombre diga «auth» o «security»)
+  const H = repo({ declara: ['README.md'] });
+  const otra = path.join(H.dir, 'specs', 'story-1.2-auth-texto.md');
+  fs.writeFileSync(otra, fs.readFileSync(H.story, 'utf8').replace('story: "1.1"', 'story: "1.2"'));
+  git(H.dir, 'add', '.');
+  git(H.dir, 'commit', '-q', '-m', 'historia');
+  const baseH = git(H.dir, 'rev-parse', 'HEAD');
+  fs.appendFileSync(otra, '\nUn renglón más.\n');
+  fs.mkdirSync(path.join(H.dir, '.advisors', 'pipeline-runs', 'r1'), { recursive: true });
+  fs.writeFileSync(path.join(H.dir, '.advisors', 'pipeline-runs', 'r1', 'security-reviewer.json'), '{}\n');
+  const mh = marcador('small-change', { repoPath: H.dir, storyPath: otra, extra: { baseSha: baseH } });
+  assert.equal(RC.alCerrar(mh, { paso: 'prepare-commit', log: sinRegistro }), mh, 'ni la historia ni el papeleo suman');
+
+  // «concurrency_paths» en el nombre de un archivo no es la carpeta declarada: la regla de fábrica, con el pase
+  const C = repo({ declara: ['src/concurrency_paths_reader.cs'], archivos: { 'src/concurrency_paths_reader.cs': 'using System.Threading;\nclass R { SemaphoreSlim s = new SemaphoreSlim(1); }\n' } });
+  const c = RC.evaluate({ story: C.story, repo: C.dir, pasos: pasosDe('small-change') });
+  assert.deepEqual(c.hits.map((h) => h.regla), ['concurrencia']);
+  assert.ok(c.adds.includes('adversarial-pass'), 'la regla de fábrica pide el pase');
+});

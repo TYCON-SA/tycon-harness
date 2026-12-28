@@ -98,7 +98,8 @@ function nombrar(hoy, { story = null, repo = null } = {}) {
     case 'controles': return [hit('controles-del-arnes')];
     case 'dependencias': return [hit('dependencias')];
     case 'concurrencia':
-      return [/concurrency_paths/.test(por)
+      // la carpeta declarada se reconoce por la frase de computeDelicate, no por el nombre del archivo
+      return [/ está en concurrency_paths de /.test(por)
         ? hit(deRepo('concurrencia'), { nombre: `Concurrencia de ${path.basename(path.resolve(repo || '.'))}`, tema: 'folder', adds: ['reviewers', 'human-plan'] })
         : hit('concurrencia')];
     case 'riesgo-alto-por':
@@ -207,21 +208,35 @@ function sumar(marker, res, { log = gatesLog, step = null } = {}) {
   return out;
 }
 
-/** Los archivos que cambió la corrida contra `marker.baseSha` (pruebas incluidas, también lo sin guardar), o `{ error }`. */
-function archivosDeLaCorrida(marker) {
+/**
+ * Los archivos que cambió la corrida contra `marker.baseSha` (pruebas incluidas, también lo sin guardar), absolutos, o
+ * `{ error }`. git da las rutas desde la raíz del repo, y la corrida puede estar en una subcarpeta: se leen desde la raíz.
+ * Como en el cierre de la tanda, no cuentan el papeleo del arnés (la evidencia, la memoria) ni la propia historia.
+ */
+function archivosDeLaCorrida(marker, story) {
   if (!marker.baseSha || !marker.repoPath) return { error: 'la corrida no guardó su base (baseSha)' };
   const { spawnGit } = require('./path-resolver.js');
-  const lista = (args) => {
-    const r = spawnGit(String(marker.repoPath), args, { timeout: 'none', maxBuffer: 16 * 1024 * 1024 });
+  const correr = (cwd, args) => {
+    const r = spawnGit(cwd, args, { timeout: 'none', maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) throw new Error(String(r.stderr || `git ${args[0]} salió ${r.status}`).split('\n')[0]);
-    return String(r.stdout).split('\0').filter(Boolean);
+    return String(r.stdout);
   };
   try {
-    if (spawnGit(String(marker.repoPath), ['merge-base', '--is-ancestor', marker.baseSha, 'HEAD'], {}).status !== 0) {
+    const raiz = correr(String(marker.repoPath), ['rev-parse', '--show-toplevel']).trim();
+    if (!raiz) throw new Error('git no dijo la raíz del repo');
+    if (spawnGit(raiz, ['merge-base', '--is-ancestor', marker.baseSha, 'HEAD'], {}).status !== 0) {
       return { error: `la base ${String(marker.baseSha).slice(0, 8)} no es anterior a HEAD` };
     }
-    return { files: [...new Set([...lista(['diff', '-z', '--name-only', '--no-renames', marker.baseSha]),
-      ...lista(['ls-files', '-z', '--others', '--exclude-standard'])])] };
+    const lista = (args) => correr(raiz, args).split('\0').filter(Boolean);
+    const rels = [...new Set([...lista(['diff', '-z', '--name-only', '--no-renames', marker.baseSha]),
+      ...lista(['ls-files', '-z', '--others', '--exclude-standard'])])];
+    const { esPapeleo } = require('./adhoc-list.js');
+    // con la ruta real: git da la raíz resuelta y la historia puede venir por un enlace (en macOS, /var y /private/var)
+    const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+    const laHistoria = story ? real(story) : null;
+    const files = rels.filter((rel) => !esPapeleo(rel)).map((rel) => path.join(raiz, rel))
+      .filter((abs) => !laHistoria || real(abs) !== laHistoria);
+    return { files };
   } catch (e) { return { error: `no pude listar el diff de la corrida (${e.message})` }; }
 }
 
@@ -232,7 +247,7 @@ function alCerrar(marker, { paso, log = gatesLog } = {}) {
   const pasos = marker.workMode.pasos || [];
   let res;
   if (paso === 'prepare-commit') {
-    const d = archivosDeLaCorrida(marker);
+    const d = archivosDeLaCorrida(marker, story);
     // sin medir no hay verde: las reglas cuentan como disparadas
     res = d.error ? { hits: [{ regla: null, nombre: 'no medido', archivo: null, por: `no pude saber: ${d.error}`, adds: [...FULL] }],
       adds: FULL.filter((c) => c !== 'human-plan' && !pasos.includes(c)) }
