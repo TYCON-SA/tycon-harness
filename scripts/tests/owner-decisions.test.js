@@ -401,7 +401,7 @@ test('show por consola: «no hace falta» sale 0 por la salida normal; una falla
   if (process.platform !== 'win32') {
     const porComando = correr(['show', '--', 'adhoc', 'allow-data-change', '--why', 'y']);
     assert.deepStrictEqual([porComando.status, porComando.stderr], [0, ''], porComando.stderr);
-    assert.strictEqual(porComando.stdout, 'No hace falta pedir el cuadro antes: fuera de Windows la firma se pide con el comando de siempre. Corré tu comando como siempre, solo; si pide una firma, el freno da su cuadro.\n');
+    assert.strictEqual(porComando.stdout, 'No hace falta pedir el cuadro antes: fuera de Windows la firma se pide con el comando de siempre. Corré tu comando como siempre, solo; si pide una firma, el freno da su cuadro. Si el freno lo vuelve a cambiar por este pedido, no lo repitas: decíselo a la persona con este texto.\n');
   }
   const vacio = correr(['show', '--']);
   assert.equal(vacio.status, 2, vacio.stdout);

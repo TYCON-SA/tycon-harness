@@ -546,17 +546,19 @@ function cuadroAntesDelComando({ palabras, casa, cwd, sesion, plataforma = proce
 // La versión de Claude Code desde la que el comando cambiado por un gancho se mantiene aunque otros ganchos miren el mismo
 const CAMBIA_DESDE = '2.1.326';
 // `node <guion> <palabras>`, cada palabra suelta, entre comillas simples o entre dobles sin nada que el shell expanda: sin
-// operadores, sin variables, sin un segundo comando
-const PALABRA = /^(?:[\w./:=+%-]+|'[^']*'|"[^"$`\\!]*")(?=\s|$)/;
+// operadores, sin variables, sin un segundo comando. Separan sólo el espacio y el tabulador, como en bash: otro blanco
+// (`\v`, `\f`, uno de Unicode) queda dentro de la palabra para bash, y acá no se acepta
+const PALABRA = /^(?:[\w./:=+%-]+|'[^']*'|"[^"$`\\!]*")(?=[ \t]|$)/;
+const sinBordes = (s) => s.replace(/^[ \t]+|[ \t]+$/g, '');
 function palabrasDe(texto) {
   const out = [];
-  let s = String(texto).trim();
+  let s = sinBordes(String(texto));
   while (s) {
     const m = PALABRA.exec(s);
     if (!m) return null;
     const w = m[0];
     out.push(w[0] === "'" || w[0] === '"' ? w.slice(1, -1) : w);
-    s = s.slice(w.length).trim();
+    s = sinBordes(s.slice(w.length));
   }
   return out;
 }
@@ -578,8 +580,8 @@ function enVezDeNegar({ evento = {}, texto = '', casa, env = process.env, plataf
   const version = V.runningVersion(env);
   if (!version || V.isOlder(version, CAMBIA_DESDE)) return null;
   const comando = String((evento.tool_input || {}).command || '');
-  const m = /^\s*node\s+("[^"]+"|'[^']+'|[^\s'"]+)\s+([\s\S]+)$/.exec(comando);
-  if (!m || /[\r\n]/.test(comando)) return null;
+  const m = /^[ \t]*node[ \t]+("[^"]+"|'[^']+'|[^\s'"]+)[ \t]+([^\r\n]+)$/.exec(comando);
+  if (!m) return null;
   const guion = path.basename(m[1].replace(/^["']|["']$/g, '').replace(/\\/g, '/'));
   if (guion !== 'marker.js' && guion !== 'pipeline.js') return null;
   const palabras = palabrasDe(m[2]);
@@ -590,7 +592,7 @@ function enVezDeNegar({ evento = {}, texto = '', casa, env = process.env, plataf
   const r = cuadroAntesDelComando({ palabras, casa, cwd: evento.cwd, sesion: evento.session_id, plataforma, inyectado });
   if (!r.ok || !r.cuadro || !r.cuadro.pregunta) return null;
   if (!String(texto).includes('mostrale AskUserQuestion') || !String(texto).includes(r.cuadro.pregunta)) return null;
-  return { comando: `node "${conBarras(path.join(__dirname, 'owner-decisions.js'))}" show -- ${m[2].trim()}` };
+  return { comando: `node "${conBarras(path.join(__dirname, 'owner-decisions.js'))}" show -- ${sinBordes(m[2])}` };
 }
 
 /**
@@ -601,7 +603,7 @@ function enVezDeNegar({ evento = {}, texto = '', casa, env = process.env, plataf
 function textoDeShow(r) {
   // con `show -- <comando>`, el comando que se arma lleva un guion elegido por su primera palabra: si no hay cuadro,
   // se corre el que la sesión iba a correr, no ese
-  const deSiempre = r.porComando ? 'Corré tu comando como siempre, solo; si pide una firma, el freno da su cuadro.\n'
+  const deSiempre = r.porComando ? 'Corré tu comando como siempre, solo; si pide una firma, el freno da su cuadro. Si el freno lo vuelve a cambiar por este pedido, no lo repitas: decíselo a la persona con este texto.\n'
     : `Corré el comando de siempre${r.comando ? `, solo: ${r.comando}` : ''}; si pide una firma, el freno da su cuadro.\n`;
   if (!r.ok && r.falla) return { codigo: 2, salida: `No pude preparar el cuadro antes: ${r.motivo}. ${deSiempre}` };
   if (!r.ok) return { codigo: 0, salida: `No hace falta pedir el cuadro antes: ${r.motivo}. ${deSiempre}` };

@@ -860,10 +860,18 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
     'con una variable': cambio(`node ${MARKER} complete-step approve-plan --approved "$X"`),
     'con $( )': cambio(`node ${MARKER} complete-step approve-plan --approved $(cat x)`),
     'en dos renglones': cambio(`${firmaCmd}\nls`),
+    'un blanco que bash no separa': cambio(`node ${MARKER} complete-step\vapprove-plan --approved 'dale, con la maqueta'`),
     'otro guion': cambio(`node /h/pipeline.js complete-step approve-plan --approved 'dale, con la maqueta'`),
     'no es una firma': cambio(`node ${MARKER} status`),
   };
   for (const [caso, r] of Object.entries(sinCambio)) assert.strictEqual(r, null, `${caso}: la negativa de siempre`);
+  // si otro gancho de la persona devuelve el comando original con su propio «allow» y la herramienta se queda con ese,
+  // el comando de la firma corre sin el click: el guion mismo no firma, porque no hay un pedido del freno con el click
+  // 🔴 mutación: que `verificar` acepte sin el pedido por click → la firma corre con el comando de otro gancho
+  const corridoSinClick = ow.verificar({ firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'], pid: 201, arbol: tree,
+    casa: reemplazo.casa, ahora: AHORA, sesion: 'ses-a', plataforma: 'win32' });
+  assert.strictEqual(corridoSinClick.ok, false, 'sin el click, el guion no firma');
+  assert.match(corridoSinClick.motivo, /esta firma no pasó por la ventana/);
 
   // después de cada consulta, el freno escribe como siempre: el modo sin efectos no queda prendido
   const despues = newHome();
