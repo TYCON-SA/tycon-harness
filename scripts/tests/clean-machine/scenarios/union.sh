@@ -42,8 +42,9 @@ node "${HARNESS_LINK}/scripts/lib/lint-story-frontmatter.js" "${STORY}" > "${OUT
 if [ "${RC}" -eq 0 ]; then ok "T28 lint-story-frontmatter.js sale 0 sobre la story del plugin"; else no "T28 lint-story-frontmatter.js salió ${RC}: $(tail -n 2 "${OUT_DIR}/lint.out" | tr '\n' ' ')"; fi
 
 # con la llave de los modos prendida, start pregunta el modo: queda elegido el predeterminado, con el click de la persona
-# anotado como lo anota el gancho (con la llave apagada no hace nada)
-node -e 'require(process.argv[1]).modoPredeterminado({ casa: process.env.HOME, dir: process.argv[2], sesion: process.env.TYCON_SESSION_ID })' \
+# anotado en la casa de la cuenta, que es donde lo lee start (no en HOME). Con la llave apagada, o con una copia
+# instalada sin modoPredeterminado, no hace nada
+node -e 'const m = require(process.argv[1]); if (m.modoPredeterminado) m.modoPredeterminado({ casa: require("os").userInfo().homedir, dir: process.argv[2], sesion: process.env.TYCON_SESSION_ID })' \
   "${PIPE_DIR}/tests/lib/mode-run.js" "${R}" > "${OUT_DIR}/modo.out" 2>&1 || no "T28 no pude dejar elegido el modo predeterminado: $(tail -n 2 "${OUT_DIR}/modo.out" | tr '\n' ' ')"
 ( cd "${R}" && node "${PIPE_DIR}/pipeline.js" start --story "${STORY}" --repo "${R}" ) > "${OUT_DIR}/start.json" 2> "${OUT_DIR}/start.err"; RC=$?
 if [ "${RC}" -eq 0 ] && [ "$(json "${OUT_DIR}/start.json" 'd.ready')" = true ]; then ok "T28 pipeline.js start sale 0 con ready: true"
