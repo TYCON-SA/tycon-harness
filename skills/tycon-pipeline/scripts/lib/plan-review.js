@@ -1421,6 +1421,7 @@ const unaPersona = (fuente, motivo, extra = {}) => ({ quien: 'persona', fuente, 
  *
  * Sin modo de trabajo, lo de hoy: una historia delicada (`delicada`), `plan_review.routine_approval: person` de la
  * organización (`organizacion`) o de la máquina (`maquina`), y si no la revisión. Con modo, el primero que aplica:
+ *   0. el freno del cierre lo devolvió a una persona (el diff entero salió delicado) → persona (`cierre`)
  *   1. el modo no tiene «Revisar el plan»                          → persona (`sin-revisar-el-plan`)
  *   2. una regla que pide el plan de una persona, o sin medir       → persona (`regla:<id>` o `no-medido`)
  *   3. la casilla «lo aprueba una persona» prendida, o que falta    → persona (`modo`)
@@ -1448,6 +1449,9 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
     return { quien: 'revision', fuente: 'organizacion', motivo: 'plan de rutina: lo aprueba el «aprobado» de la revisión automática' };
   }
   const wm = marker.workMode;
+  // al guardar, el diff entero salió delicado y el plan volvió a una persona (batch-scope.js frenoDelCierre): la misma
+  // revisión no lo vuelve a aprobar, y el paso no figura aprobado mientras el guardado espera ese click
+  if (require('./batch-scope.js').planEsperaPersona(marker)) return unaPersona('cierre', 'el diff entero salió delicado al guardar y el plan volvió a una persona');
   const sinRevision = sinRevisionDelModo(marker);
   if (sinRevision) return unaPersona('sin-revisar-el-plan', sinRevision);
   if (planText == null || !storyFile) return unaPersona('no-medido', `no pude leer ${!storyFile ? 'la historia' : 'el plan'} de la corrida: sin medir, el plan lo aprueba una persona`);

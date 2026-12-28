@@ -219,7 +219,8 @@ function cmdPlanReview(argv) {
     // con modo de trabajo, el motivo de quién aprueba (el modo, la regla con su archivo, la máquina); sin modo, el de hoy
     if (p.informativa) {
       console.error(p.conModo && p.aprobador && p.aprobador.motivo
-        ? `ℹ️  revisión informativa: informa, y el plan lo firma una persona — ${p.aprobador.motivo}.`
+        // el motivo puede traer una ruta de la historia: en un renglón y sin códigos de la terminal
+        ? `ℹ️  revisión informativa: informa, y el plan lo firma una persona — ${String(p.aprobador.motivo).replace(/[\s\p{Cc}]+/gu, ' ').trim()}.`
         : 'ℹ️  revisión informativa (la story es delicada o la organización pide el click): informa, y el plan lo firma una persona.');
     }
     if (p.delicate && p.delicate.value) console.error(`⚠️  la story es delicada (${p.delicate.reason}): la revisión ataca y avisa, pero el plan lo aprueba el dev.`);

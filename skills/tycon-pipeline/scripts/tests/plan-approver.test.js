@@ -433,13 +433,17 @@ test('T40 CierreDeAprobarElPlan_DePuntaAPunta @story-9.10 @ac-6 @ac-13 @ac-14', 
       const m = S.marcador();
       assert.ok(!m.planApproval, `${callado}: la aprobación por la revisión sigue en pie`);
       assert.ok((m.stepsPending || []).includes('approve-plan'), `${callado}: ${JSON.stringify(m.stepsPending)}`);
-      // repetir el guardado no lo saltea, tampoco con «Aprobar el plan» cerrado otra vez por la misma revisión
+      // repetir el guardado no lo saltea, y la misma revisión ya no cierra «Aprobar el plan»: espera a una persona
       assert.match(S.guardar(callado).texto, /volvió a una persona/, callado);
-      S.correr('marker.js', ['complete-step', 'approve-plan']);
+      const otraVez = S.correr('marker.js', ['complete-step', 'approve-plan']);
+      assert.notStrictEqual(otraVez.status, 0, `${callado}: ${salida(otraVez)}`);
+      assert.match(salida(otraVez), /diff entero salió delicado al guardar/, callado);
+      assert.ok(!(S.marcador().stepsCompleted || []).map(String).includes('approve-plan'), `${callado}: el paso figura aprobado sin persona`);
       assert.match(S.guardar(callado).texto, /volvió a una persona/, callado);
-      // con el click de una persona, guarda
+      // un solo click, como hoy: con él pasan el paso y el guardado
       const conClick = S.click();
       assert.strictEqual(conClick.status, 0, `${callado}: ${salida(conClick)}`);
+      assert.ok((S.marcador().stepsCompleted || []).map(String).includes('approve-plan'), `${callado}: ${JSON.stringify(S.marcador().stepsCompleted)}`);
       assert.strictEqual(S.guardar(callado), null, callado);
     }
     // sin modo: el aviso de hoy, letra por letra
