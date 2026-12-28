@@ -75,8 +75,6 @@ const REPOS = (A && Array.isArray(A.repos))
     .map((r) => ({ repo: r.repo.trim(), base: String(r.base || '').trim(), files: r.files, ...conteoDe(r.archivos_en_el_diff), ...loQuitadoDe(r) }))
     .filter((r) => r.files.length || tieneQuitado(r))
   : [{ repo: (A && A.repo) || '.', base: String((A && A.base) || '').trim(), files: (A && Array.isArray(A.files)) ? A.files : [], ...conteoDe(A && A.archivos_en_el_diff) }]
-// Con el conteo de todos los repos, el cazador no copia ni la base ni su carpeta: dice cuántos archivos mostró su diff
-const CON_CONTEO = REPOS.length > 0 && REPOS.every((r) => Number.isInteger(r.archivos_en_el_diff))
 const HAY_QUITADO = REPOS.some(tieneQuitado)
 const VARIOS = REPOS.length > 1
 const REPO = REPOS.length ? REPOS[0].repo : ((A && A.repo) || '.')
@@ -126,6 +124,12 @@ const COPIAS = (A && A.copias && typeof A.copias === 'object' && !Array.isArray(
 const copiaDe = (repo) => selloDe(repo) && typeof COPIAS[repo] === 'string' ? COPIAS[repo].trim() : ''
 const SELLO = selloDe(REPO)
 const COPIA = copiaDe(REPO)
+// Con el conteo de todos los repos, el cazador no copia ni la base ni su carpeta: dice cuántos archivos mostró su diff.
+// El número vale si el cazador mira lo mismo que contó el programa: la copia sellada (la lista del pase cuenta contra el
+// sello) o, en el camino corto, la carpeta viva (lo cuenta contra el árbol de trabajo y los args traen su huella, sin
+// sellos). Lanzado a mano con la lista y sin las copias, el cazador miraría la carpeta viva: se compara la base.
+const CON_CONTEO = REPOS.length > 0 && REPOS.every((r) => Number.isInteger(r.archivos_en_el_diff)
+  && (!!copiaDe(r.repo) || (!SELLOS && !!HUELLA.huella_del_carril)))
 // La herramienta del laboratorio de los cazadores (hunter-lab.js): la ruta la da `marker.js freeze-adversarial` en
 // `laboratorio`. Con ella el cazador arma su repo de prueba, guarda en él y corre sus pruebas sin escribir el comando de
 // git que los frenos de la sesión no saben ubicar, y el conteo de sus pruebas queda en un archivo. Sin ella, el pedido de

@@ -55,7 +55,9 @@ async function correr(args, contestar) {
   return { r, pedidos, logs, cazas: pedidos.filter((p) => !/REFUTARLO/.test(p.prompt)) };
 }
 
-const ARGS = { repo: '/tmp/r', files: ['scripts/x.js'], runDir: RUN, base: BASE, archivos_en_el_diff: 3 };
+// los args del camino corto: el conteo contra la carpeta viva y la huella del carril, sin sellos
+const HUELLA = 'abcdef0123456789abcdef0123456789';
+const ARGS = { repo: '/tmp/r', files: ['scripts/x.js'], runDir: RUN, base: BASE, archivos_en_el_diff: 3, huella_del_carril: HUELLA };
 /** La respuesta de un cazador que miró bien y guardó su prueba. */
 const bien = (k, extra = {}) => ({ lens: k, base_existe: true, archivos_en_el_diff: 3, guardo_la_prueba: true, findings: [], ...extra });
 const porNombre = (r) => Object.fromEntries(r.lentes.map((l) => [l.lens, l]));
@@ -144,7 +146,7 @@ test('C5 Carpeta_LaPoneElPrograma: guardo_la_prueba en true alcanza; sin él y s
 // 🔴 Falla con: pedirle a un cazador de varios repos la ruta y la base de cada uno
 test('C6 VariosRepos_PorNumero: cada repo se nombra por su número; un conteo distinto nombra el repo', async () => {
   const BASE2 = 'abcdefabcdefabcdefabcdefabcdefabcdefabcd';
-  const args = { runDir: RUN, repos: [
+  const args = { runDir: RUN, huella_del_carril: HUELLA, repos: [
     { repo: '/tmp/a', base: BASE, files: ['x.js'], archivos_en_el_diff: 2 },
     { repo: '/tmp/b', base: BASE2, files: ['y.js'], archivos_en_el_diff: 5 }] };
   const mala = LENTES[1].key;
@@ -180,6 +182,21 @@ test('C8 QuitadoRoto_NoSeLanza: una entrada de lo quitado que no es un objeto fr
   assert.equal(r.medido, false);
   assert.match(r.aviso, /\/tmp\/r/);
   assert.match(r.aviso, /quitado/);
+});
+
+// 🔴 Falla con: comparar el conteo contra el sello cuando el cazador mira la carpeta viva (lanzado a mano sin las copias)
+test('C12 ConteoSoloSiMiraLoMismo: con sellos y copias usa el conteo; con sellos y sin copias compara la base', async () => {
+  const SELLO = '1111111111111111111111111111111111111111';
+  const conCopia = { repo: '/tmp/r', files: ['scripts/x.js'], runDir: RUN, base: BASE, archivos_en_el_diff: 3,
+    sellos: { '/tmp/r': SELLO }, copias: { '/tmp/r': '/tmp/copia' } };
+  const a = await correr(conCopia, (k) => bien(k));
+  assert.equal(a.r.medido, true, a.r.aviso);
+  assert.match(a.cazas[0].prompt, new RegExp(`--no-renames ${BASE} ${SELLO}`));
+  const { copias: _c, ...sinCopia } = conCopia;
+  const b = await correr(sinCopia, (k) => bien(k, { base: BASE, archivos_en_el_diff: 99 }));
+  assert.equal(b.r.medido, true, `un conteo que no se pidió no deja la lente sin medir: ${b.r.aviso}`);
+  assert.ok(b.cazas.every((c) => !/archivos_en_el_diff/.test(c.prompt)), 'sin copia el pedido no pide el conteo');
+  assert.ok(b.cazas[0].opts.schema.required.includes('base'));
 });
 
 // ── el conteo del programa ──
