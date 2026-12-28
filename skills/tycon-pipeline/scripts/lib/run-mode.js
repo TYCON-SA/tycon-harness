@@ -266,6 +266,7 @@ function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = nul
       queda(corrida.id, roto ? `no pude leer ${path.basename(roto.archivo)}` : 'su registro no está, y el que hay no lo eligió una persona o es de antes');
       return SIGUE;
     }
+    if (corrida && vale && roto) queda(vale.modo, `no pude leer ${path.basename(roto.archivo)}`);
     if (vale && vale !== deLaRama[deLaRama.length - 1]) queda(vale.modo, 'llegó uno que no eligió una persona y pide menos');
     return vale;
   } catch (e) {

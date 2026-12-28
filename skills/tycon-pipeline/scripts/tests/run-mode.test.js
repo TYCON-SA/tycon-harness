@@ -1227,17 +1227,20 @@ test('RunMode_RegistroQueNoSePuedeLeerOComparar_SigueConElSuyo', () => {
     const carpeta = path.join(E.dir, '.tycon', 'work-mode-choices');
     const viejo = path.join(carpeta, fs.readdirSync(carpeta)[0]);
     elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
-    const corrida = de(marcador({ hechos: ['start'], extra: { repoPath: E.dir } }));
+    const corrida = de(marcador({ hechos: ['start'], extra: { repoPath: E.dir, storyPath: E.story } }));
     assert.equal(corrida.workMode.id, 'new-feature');
     const suyo = fs.readdirSync(carpeta).map((f) => path.join(carpeta, f)).find((f) => f !== viejo);
     return { E, de, corrida, viejo, suyo, anotado };
   };
   const sigue = (a, que) => {
     a.anotado.length = 0;
+    const { file } = RM.stampPath({ storyPath: a.E.story, tanda: null });
+    const constancia = fs.readFileSync(file, 'utf8');
     // con un paso que le sacaron, vuelve: sigue siendo de su modo
     const m = a.de({ ...a.corrida, stepsPending: a.corrida.stepsPending.filter((id) => id !== 'reviewers') });
     assert.deepEqual([m.workMode, m.stepsPending], [a.corrida.workMode, a.corrida.stepsPending], que);
     assert.ok(a.anotado.some((l) => l.name === 'mode-kept'), `${que}: queda anotado`);
+    assert.equal(fs.readFileSync(file, 'utf8'), constancia, `${que}: la constancia del modo no se toca`);
   };
   // el suyo cortado: ni vuelve uno anterior, ni queda sin modo
   const a = armar();
@@ -1256,6 +1259,10 @@ test('RunMode_RegistroQueNoSePuedeLeerOComparar_SigueConElSuyo', () => {
   fs.rmSync(b.viejo);
   llegaSolo(b.E, { reviewers: false });
   sigue(b, 'sin comparar');
+  // el que no se puede leer es uno más nuevo que el suyo: sigue con el suyo, y también queda anotado
+  const c = armar();
+  fs.writeFileSync(path.join(path.dirname(c.suyo), 'nuevo.json'), '<<<<<<< HEAD');
+  sigue(c, 'uno más nuevo');
 });
 
 test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ timeout: 20 * 60000 }, async (t) => {
