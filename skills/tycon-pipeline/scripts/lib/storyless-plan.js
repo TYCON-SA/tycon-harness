@@ -290,7 +290,31 @@ function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = 
   return { codigo: 0, mensajes: [`✅ plan del cambio sin historia aprobado por una persona (${via}): ya se puede programar.`, ...reglas.lineas.map((l) => `   ${l}`), ...noCorre.map((l) => `   ${l}`)] };
 }
 
+/**
+ * El renglón del pedido del plan sin historia de `repo` y `rama`: la aprobación más nueva de esta máquina, o null si no
+ * hay. «Aprobar el plan: lo aprobó una persona (click), sin historia — dependencias nuevas: … · concurrencia: …».
+ */
+function lineaDelPedido({ stateDir, repo, rama }) {
+  const dir = path.join(stateDir, CARPETA);
+  let nombres = [];
+  try { nombres = fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    return `Aprobar el plan: no pude leer las aprobaciones del plan sin historia (${e.code || primera(e)})`;
+  }
+  const deEste = [];
+  for (const n of nombres) {
+    let ap;
+    try { ap = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch (_) { continue; }
+    if (ap && real(ap.repo || '') === real(repo) && (ap.rama || null) === (rama || null)) deEste.push(ap);
+  }
+  if (!deEste.length) return null;
+  const ap = deEste.sort((a, b) => String(a.en).localeCompare(String(b.en))).pop();
+  const medidas = (ap.reglas || []).filter((l) => /^(dependencias nuevas|concurrencia):/.test(l));
+  return `Aprobar el plan: lo aprobó una persona (${ap.via}), sin historia${medidas.length ? ` — ${medidas.join(' · ')}` : ''}`;
+}
+
 module.exports = {
+  lineaDelPedido,
   PLAN_FILE, CARPETA, FRENO_PLAN, FRENO_MODO, VIAS_DE_PERSONA, COMANDO_APROBAR,
   planPath, approvalPath, repoDelCarril, modoDelCarril, pidePlan, estadoDelPlan, frenoDeEdicion, archivosDelPlan, medirReglas,
   loQueNoCorre, lineasDeLoQueNoCorre, partesDelCuadro, aprobar,

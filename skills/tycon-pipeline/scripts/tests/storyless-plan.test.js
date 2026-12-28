@@ -169,6 +169,11 @@ test('T4 PlanSinAprobarFrena_AprobadoPorUnaPersonaPasa', () => {
   assert.equal(ap.via, 'click');
   assert.equal(ap.planSha, sha(PLAN));
   assert.equal(ap.rama, 'wt/arreglo');
+  // el renglón del pedido dice quién aprobó y lo que se midió; otra rama no lo ve
+  assert.equal(SP.lineaDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo' }),
+    'Aprobar el plan: lo aprobó una persona (click), sin historia — dependencias nuevas: ninguna en los archivos del plan · concurrencia: ninguna en los archivos del plan');
+  assert.equal(SP.lineaDelPedido({ stateDir: estado, repo: dir, rama: 'wt/otra' }), null);
+  assert.equal(SP.lineaDelPedido({ stateDir: tmp('slp-vacio-'), repo: dir, rama: 'wt/arreglo' }), null);
 });
 
 test('T5 SoloUnaPersona_NingunaOtraViaAprueba', () => {
