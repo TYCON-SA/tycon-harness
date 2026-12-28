@@ -395,7 +395,17 @@ test('show por consola: «no hace falta» sale 0 por la salida normal; una falla
   assert.match(sin.stderr, /sin sesión no sé a qué pestaña va el cuadro/);
   const uso = correr(['show', 'plan-approval']);
   assert.notEqual(uso.status, 0);
-  assert.match(uso.stderr, /^Uso: node owner-decisions\.js show <tipo> -- /);
+  assert.match(uso.stderr, /^Uso: node owner-decisions\.js show -- <el comando de una firma/);
+  assert.match(uso.stderr, /\n {5}node owner-decisions\.js show <tipo> -- /);
+  // `show -- <comando>`: en la Mac, «no hace falta», sin proponer otro comando que el de la sesión; sin comando, una falla
+  if (process.platform !== 'win32') {
+    const porComando = correr(['show', '--', 'adhoc', 'allow-data-change', '--why', 'y']);
+    assert.deepStrictEqual([porComando.status, porComando.stderr], [0, ''], porComando.stderr);
+    assert.strictEqual(porComando.stdout, 'No hace falta pedir el cuadro antes: fuera de Windows la firma se pide con el comando de siempre. Corré tu comando como siempre, solo; si pide una firma, el freno da su cuadro. Si el freno lo vuelve a cambiar por este pedido, no lo repitas: decíselo a la persona con este texto.\n');
+  }
+  const vacio = correr(['show', '--']);
+  assert.equal(vacio.status, 2, vacio.stdout);
+  assert.match(vacio.stderr, /^No pude preparar el cuadro antes: falta el comando después de «--»/);
   assert.equal(fs.existsSync(od.carpeta(casa)), false, 'show no guarda una decisión');
   // las descripciones del cuadro del freno, si trae las dos, y sin notas no hay renglón de notas
   const conDesc = od.textoDeShow({ ok: true, comando: 'node m.js x', notas: [], cuadro: { pregunta: 'P', descripciones: ['corre', 'no corre'] } });
