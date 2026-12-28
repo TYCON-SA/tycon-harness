@@ -269,8 +269,9 @@ function sube(vigente, nuevo) {
   if (copias.some((c) => c.problems.length)) return false;
   const [v, n] = copias.map((c) => c.mode.steps);
   return WM.MODE_STEPS.every((s) => v[s.id].on !== true || n[s.id].on === true)
-    // el resumen final no controla nada (dos renglones del cierre): no cuenta para subir ni bajar de modo
-    && WM.MODE_CHECKS.filter((c) => c.id !== 'final_summary').every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
+    // el resumen final no controla nada (dos renglones del cierre), y una casilla `onlyData` todavía no decide nada: no
+    // cuentan para subir ni bajar de modo
+    && WM.MODE_CHECKS.filter((c) => c.id !== 'final_summary' && !c.onlyData).every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
 }
 
 /**

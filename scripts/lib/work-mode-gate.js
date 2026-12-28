@@ -198,13 +198,13 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
 /** El vigente de cada tanda (el de `en` más reciente), en el orden del renglón del pedido. */
 const vigentes = (aceptados) => wmc().vigentesDe(aceptados);
 
-/** Lo que el modo no tuvo: sus pasos apagados y las casillas que «Funcionalidad nueva» prende y él apaga. */
+/** Lo que el modo no tuvo: sus pasos apagados y las casillas que «Funcionalidad nueva» prende, ya deciden algo y él apaga. */
 function noTuvo(reg) {
   const { MODE_STEPS, MODE_CHECKS, FACTORY_MODES, DEFAULT_ID } = wm();
   const pasos = (reg.copia && reg.copia.steps) || {};
   const completo = FACTORY_MODES.find((m) => m.id === DEFAULT_ID);
   const fuera = MODE_STEPS.filter((s) => !(pasos[s.id] && pasos[s.id].on === true)).map((s) => s.name);
-  const casillas = MODE_CHECKS.filter((c) => completo.steps[c.step].checks[c.id] === true && pasos[c.step] && pasos[c.step].on === true
+  const casillas = MODE_CHECKS.filter((c) => !c.onlyData && completo.steps[c.step].checks[c.id] === true && pasos[c.step] && pasos[c.step].on === true
     && !(pasos[c.step].checks && pasos[c.step].checks[c.id] === true)).map((c) => c.name);
   const todo = [...fuera, ...casillas];
   return `No tuvo: ${todo.length ? todo.join(', ') : 'nada'}`;
@@ -263,9 +263,14 @@ function revisarModo({ repo, base, staged, fase, prBody = null, aprobacionesDeLa
   const rechazados = [];
   // lo que le faltaba a una copia y lo que trae y no se conoce: va al lado de lo que el modo no tuvo, que sale de ahí
   const deOtraVersion = new Map();
+  // una casilla que todavía no decide nada no se nombra: que falte no cambia lo que el modo tuvo
+  const soloDato = wm().MODE_CHECKS.filter((c) => c.onlyData).map((c) => `steps.${c.step}.checks.${c.id}`);
   for (const a of p.agregados) {
     const notas = [];
-    const v = verificarRegistro({ texto: a.texto, aprobacionesDeLaBase, delPedido, log: (x) => notas.push(`${x.name === 'mode-copy-completed' ? 'completé' : 'no conozco'} ${x.rutas.join(', ')}`) });
+    const v = verificarRegistro({ texto: a.texto, aprobacionesDeLaBase, delPedido, log: (x) => {
+      const rutas = x.rutas.filter((r) => !soloDato.includes(r));
+      if (rutas.length) notas.push(`${x.name === 'mode-copy-completed' ? 'completé' : 'no conozco'} ${rutas.join(', ')}`);
+    } });
     if (v.ok) {
       aceptados.push(v.registro);
       if (notas.length) deOtraVersion.set(v.registro, ` (lo escribió otra versión del arnés: ${notas.join('; ')})`);

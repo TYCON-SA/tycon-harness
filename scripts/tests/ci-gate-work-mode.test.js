@@ -108,10 +108,10 @@ function perfil(work_modes) {
   return dir;
 }
 const fabrica = (id) => JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id)));
-/** Un modo de la organización a partir de uno de fábrica, con pasos prendidos o apagados. */
+/** Un modo de la organización a partir de uno de fábrica, con pasos prendidos o apagados; uno apagado, sin sus casillas. */
 function modoCon(id, name, desde, pasos = {}) {
   const m = { ...fabrica(desde), id, name, default: false };
-  for (const [paso, on] of Object.entries(pasos)) m.steps[paso].on = on;
+  for (const [paso, on] of Object.entries(pasos)) Object.assign(m.steps[paso], { on }, on ? {} : { checks: {} });
   return m;
 }
 

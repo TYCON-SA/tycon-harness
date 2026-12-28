@@ -166,7 +166,7 @@ test('T3 CheckOn_DelMarcador @story-9.8 @ac-3', () => {
   const r = E.arrancar('s-t3');
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const m = E.leer('s-t3');
-  assert.deepEqual(Object.keys(m.workMode.checks).sort(), WM.MODE_CHECKS.map((c) => c.id).sort(), 'las nueve casillas');
+  assert.deepEqual(Object.keys(m.workMode.checks).sort(), WM.MODE_CHECKS.map((c) => c.id).sort(), 'todas las casillas');
   assert.equal(RM.checkOn(m, 'mutation'), true);
   assert.equal(RM.checkOn(m, 'criteria_matrix'), false, 'Mejora no tiene «Probar en vivo»');
   assert.equal(RM.checkOn({ storyId: '9.9' }, 'mutation'), null, 'sin workMode, null');
@@ -551,6 +551,8 @@ test('T14 Matriz_Apagada_NoFrena @story-9.8 @ac-12', () => {
   F.elegirAca('Funcionalidad nueva');
   assert.equal(F.arrancar('s-t14b').status, 0);
   assert.equal(RM.checkOnStamp({ storyPath: F.story, marker: null, casilla: 'criteria_matrix' }), true);
+  // la constancia no nombra «Revisar el plan» entre sus pasos: sus miradas salen de la copia del modo
+  assert.deepEqual(['suposicion_falsa', 'ac_sin_cubrir'].map((casilla) => RM.checkOnStamp({ storyPath: F.story, marker: null, casilla })), [true, false]);
   r = F.correr('marker.js', ['update-story-status', F.story, 'done'], 's-t14b');
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /BLOQUEADO/);
@@ -726,7 +728,7 @@ test('T17 PrLine_ControlesQueNoTuvo @story-9.8 @ac-15', () => {
 });
 
 test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
-  const orden = WM.MODE_CHECKS.map((c) => c.id);
+  const orden = WM.MODE_CHECKS.filter((c) => !c.onlyData).map((c) => c.id);
   const chico = RM.checksOf(fabrica('small-change'));
   assert.deepEqual(chico.map((c) => c.id), orden, 'en el orden de MODE_CHECKS');
   for (const c of chico) assert.ok(c.nombre && c.paso, JSON.stringify(c));
@@ -776,4 +778,49 @@ test('Step11_ResumenFinal_SegunLaCasilla @story-9.11 @ac-4', () => {
   assert.equal(WM.MODE_CHECKS.find((c) => c.id === 'final_summary').step, 'prepare-commit');
   const m = (id) => ({ storyId: '9.9', workMode: { id, pasos: RM.stepsFor(fabrica(id)), checks: Object.fromEntries(RM.checksOf(fabrica(id)).map((c) => [c.id, c.estado === 'si'])) } });
   assert.deepEqual(['new-feature', 'improvement', 'small-change', 'urgent'].map((id) => RM.checkOn(m(id), 'final_summary')), [true, true, true, false]);
+});
+
+// --- quién aprueba el plan y qué miradas lo revisan: guardadas en la corrida, sin que nada las lea todavía ---------------
+
+const SOLO_DATO = WM.MODE_CHECKS.filter((c) => c.onlyData);
+const prendidas = (m) => SOLO_DATO.map((c) => c.id).filter((c) => RM.checkOn(m, c, { log: () => {} }));
+
+// CheckOn_MiradasYQuienAprueba_LasDelModo
+// 🔴 Falla con: una mirada que la corrida lee siempre apagada, porque «Revisar el plan» corre adentro de «Aprobar el plan»
+//    y no figura entre los pasos de la corrida.
+test('CheckOn_MiradasYQuienAprueba_LasDelModo @story-9.10 @ac-22 @ac-25', () => {
+  const nueva = marcador({ copia: fabrica('new-feature') });
+  assert.deepEqual(prendidas(nueva), ['suposicion_falsa', 'demasiado_complicado']);
+  assert.deepEqual(['improvement', 'small-change', 'urgent'].map((id) => prendidas(marcador({ copia: fabrica(id) }))), [['by_person'], [], []]);
+  // un marcador de antes, sin las casillas: con el paso prendido, cerrado y anotado; con el paso apagado, no corre
+  const renglones = [];
+  const viejo = (id) => { const m = marcador({ copia: fabrica(id) }); m.workMode.checks = { mutation: true }; return m; };
+  assert.equal(RM.checkOn(viejo('new-feature'), 'ac_sin_cubrir', { log: (l) => renglones.push(l) }), true);
+  assert.deepEqual(renglones.map((l) => [l.name, l.casilla]), [['mode-checks-missing', 'ac_sin_cubrir']]);
+  assert.equal(RM.checkOn(viejo('improvement'), 'ac_sin_cubrir', { log: () => assert.fail('no falta: no corre') }), false);
+  assert.equal(RM.checkOn({ storyId: '9.9' }, 'by_person'), null, 'sin modo, como hoy');
+});
+
+// SoloDato_NoCambiaElPedidoNiLaSubida
+// 🔴 Falla con: una casilla que todavía no decide nada y ya cambia lo que se ve o lo que se firma: el pedido, el registro de
+//    casillas apagadas, o pasar de «Mejora» a «Funcionalidad nueva» contado como bajar de modo.
+test('SoloDato_NoCambiaElPedidoNiLaSubida @story-9.10 @ac-16', () => {
+  assert.deepEqual(SOLO_DATO.map((c) => c.id), ['ac_sin_cubrir', 'suposicion_falsa', 'riesgo_sin_defensa', 'prueba_que_falta', 'demasiado_complicado', 'by_person']);
+  const WMG = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-gate.js'));
+  const otra = conCasillas('new-feature', 'nueva-otra-mirada', 'Nueva otra mirada', { demasiado_complicado: false, ac_sin_cubrir: true, by_person: true });
+  for (const copia of [...WM.FACTORY_MODES, otra]) {
+    const texto = [WMG.noTuvo({ copia }), ...RM.checksOf(copia).map((c) => c.nombre)].join('\n');
+    for (const c of SOLO_DATO) assert.ok(!texto.includes(c.name), `${copia.id}: ${texto}`);
+  }
+  assert.equal(WMC.sube(fabrica('improvement'), fabrica('new-feature')), true);
+  assert.equal(WMC.sube(otra, fabrica('new-feature')), true);
+  assert.equal(WMC.sube(fabrica('new-feature'), fabrica('improvement')), false);
+  const E = entorno();
+  E.elegirAca('Funcionalidad nueva');
+  const r = E.arrancar('s-pedido');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.deepEqual(prendidas(E.leer('s-pedido')), ['suposicion_falsa', 'demasiado_complicado'], 'la corrida las guarda');
+  const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
+  for (const c of SOLO_DATO) assert.ok(!lines.includes(c.name), lines);
+  assert.ok(!E.log('gates.log').some((l) => l.name === 'mode-check' && SOLO_DATO.some((c) => c.id === l.casilla)));
 });

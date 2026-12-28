@@ -1535,6 +1535,10 @@ test('T21 WorkModeGate_LoCompletadoPrendido_CuentaYSeMuestra @story-9.10 @ac-21'
   assert.ok(WMG.resumen(v.modo).includes(dicho), WMG.resumen(v.modo));
   fs.writeFileSync(f, `${JSON.stringify(deOtraVersion(nuevo, (c) => { c.steps['paso-futuro'] = { on: true }; }))}\n`);
   assert.deepEqual(revisar().modo.noTuvo, [`${WMG.noTuvo(nuevo)} (lo escribió otra versión del arnés: no conozco steps.paso-futuro)`]);
+  // las casillas que todavía no deciden nada no se nombran: a un registro de antes no le cambian nada
+  fs.writeFileSync(f, `${JSON.stringify(deOtraVersion(nuevo, (c) => { c.steps['plan-review'].checks = {}; c.steps['approve-plan'].checks = {}; }))}\n`);
+  const deAntes = revisar();
+  assert.deepEqual([deAntes.hallazgos, deAntes.modo.noTuvo], [[], [WMG.noTuvo(nuevo)]]);
   // bajar se mide contra el vigente completo; con una copia mal formada no se puede medir, y cuenta como bajar
   const sinVivo = fabrica('new-feature');
   Object.assign(sinVivo.steps['live-check'], { on: false, checks: { criteria_matrix: false, tester_guide: false, manual_check: false } });
