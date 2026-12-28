@@ -373,8 +373,42 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/nightly-dependencies.test.sh (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
       "raiz": "arnes",
-      "ruta": "tests/nightly-dependencies.test.sh",
+      "ruta": "tests/nightly-dependencies.p1.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/nightly/**",
+        "scripts/ci/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/nightly-dependencies.test.sh (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "raiz": "arnes",
+      "ruta": "tests/nightly-dependencies.p2.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/nightly/**",
+        "scripts/ci/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/nightly-dependencies.test.sh (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "raiz": "arnes",
+      "ruta": "tests/nightly-dependencies.p3.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/nightly/**",
+        "scripts/ci/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/nightly-dependencies.test.sh (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "raiz": "arnes",
+      "ruta": "tests/nightly-dependencies.p4.test.sh",
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/nightly/**",

@@ -20,8 +20,11 @@ TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 # el programa también va adentro del código de `node -e` (`require('$NOC')`) y en una variable que lee node
 NOC="$(native_path "$NOC")"
 fallos=0; pasaron=0
-ok(){ echo "✅ nocturno-deps: $1"; pasaron=$((pasaron+1)); }
-no(){ echo "❌ nocturno-deps: $1"; fallos=$((fallos+1)); }
+# Corre en cuatro partes (nightly-dependencies.p<k>.test.sh). Las funciones que usa más de una quedan fuera de los bloques.
+. "$AQUI/scripts/tests/lib/suite-parts.sh"
+suite_parts 4
+ok(){ suite_check; echo "✅ nocturno-deps: $1"; pasaron=$((pasaron+1)); }
+no(){ suite_check; echo "❌ nocturno-deps: $1"; fallos=$((fallos+1)); }
 
 # El comando externo, de mentira: elige el fixture por el nombre de la carpeta del repo, así cada
 # repo del mundo de prueba puede devolver algo distinto.
@@ -76,6 +79,7 @@ noche(){ # <config> <fecha> [<operations.json>]
     --out "$TMP/out" --pending "$TMP/pend" --today "$2" --operations "${3:-$OPS_N1}" >"$TMP/o.txt" 2>&1; echo $?; }
 anunciados(){ sed -n '/^--- anunciar ---$/,$p' "$TMP/o.txt" | tail -n +2 | grep -c . || true; }
 
+if suite_part 1; then
 # ── 1. la PRIMERA corrida es la línea base: no anuncia nada ──────────────────────────────────
 # Sin snapshot previo no hay con qué comparar. Anunciar acá dispararía un aviso por CADA
 # vulnerabilidad preexistente del equipo la primera noche — el estreno más ruidoso posible.
@@ -193,6 +197,7 @@ node "$NOC" pr-text --draft "$B" > "$TMP/pr.txt" 2>&1
 node "$NOC" report --pending "$TMP/pend" > "$TMP/rep.txt" 2>&1
 grep -qi "ignorado" "$TMP/rep.txt" && grep -qi "descartado" "$TMP/rep.txt" \
   && ok "la medición separa 'ignorado' de 'descartado'" || no "report no distingue los veredictos"
+fi
 
 # ── 15-18. 🔴 auditar LO PUBLICADO, no la rama que quedó en el disco ─────────────────────────
 # Este nocturno PROMETE mirar `main` —es lo que corre en producción—; si auditara el
@@ -222,6 +227,7 @@ repogit(){ # <ruta> — main con una vulnerabilidad, dev limpio y CHECKEADO
 noche2(){ FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble2" node "$NOC" run --config "$1" \
     --out "$TMP/out" --pending "$TMP/pend" --today "${2:-2026-09-10}" --operations "$OPS_N1" >"$TMP/o.txt" 2>&1; echo $?; }
 
+if suite_part 1; then
 rm -rf "$TMP/mundo" "$TMP/fix"; mkdir -p "$TMP/fix"
 echo "$UNA" > "$TMP/fix/main.json"; echo "$LIMPIO" > "$TMP/fix/dev.json"
 repogit "$TMP/mundo/ProdA"
@@ -281,6 +287,8 @@ echo "$LIMPIO" > "$TMP/fix/A.json"; noche "$TMP/c21.json" 2026-09-03 >/dev/null 
   && ok "el borrador dice los repos y las noches de HOY, y la decisión escrita no se toca" \
   || no "21: el borrador quedó congelado o pisó la decisión — $(grep -E '^(noches|repos|veredicto|  - )' "$B21" | tr '\n' ' ')"
 
+fi
+
 # ── 22-27. 🔴 SUBCARPETAS: el gateway de mensajería de Acme ─────────────────
 # `Acme/BackEnd` lleva en `tools/chat-gateway` un SEGUNDO programa (Node) que corre en
 # producción, con su propio lockfile y su propia deuda declarada. El pipeline del repo lo audita
@@ -302,6 +310,7 @@ CFG
 RAIZ_A='{"producto":"A","ruta":"A","ado":"ado/A","tipo":"npm","activo":true}'
 SUB_A='{"producto":"A","ruta":"A","subruta":"sub","ado":"ado/A","tipo":"npm","activo":true}'
 
+if suite_part 1; then
 # ── 22. 🔴 hoy una `ruta` que apunta a una subcarpeta NO FALLA: MIENTE ───────────────────────
 # `git -C <sub>` resuelve la raíz del repo desde cualquier subcarpeta, y después se auditaba la
 # raíz del árbol temporal rotulada con el nombre de la subcarpeta: un número equivocado con la
@@ -412,6 +421,7 @@ d=$(node -e "const r=require('$TMP/out/dependencias-2026-09-01.json').repos[0];c
 [ "$d" = 'true:["ws@8.22.0"]' ] \
   && ok "la noche deja escrito qué librerías copiadas midió, con su versión (ws@8.22.0)" \
   || no "27d: la noche no dice qué copias midió — repo=$d · $(tail -3 "$TMP/o.txt" | tr '\n' ' ')"
+fi
 
 # ═══════════════════════════════════════════════════════════════════════════════════════════════
 # Que «resuelto» signifique resuelto
@@ -470,6 +480,7 @@ aceptar(){ # <id>
 unaficha(){ ls "$TMP/pend/$1"/*.yaml 2>/dev/null | head -1; }
 snap(){ node -e "const s=require('$TMP/out/dependencias-$1.json');$2"; }
 
+if suite_part 1; then
 # ── T1. 🔴 la ficha ACEPTADA se sigue vigilando: sus datos son los de HOY ─────────────────────
 # El pipeline mueve la ficha a promoted/ al mergear su pull request, y desde ahí no la mira
 # nadie: sin esto, `noches` queda congelado en la primera noche para siempre.
@@ -593,6 +604,9 @@ noche "$TMP/c-t6.json" 2026-09-04 >/dev/null
   && ok "«en todos declarada o ausente» descarta la ficha, con el vencimiento en el motivo" \
   || no "T7: no se descartó con la deuda declarada en A y B ya limpio — $(ls "$TMP/pend"/*/*.yaml 2>/dev/null | tr '\n' ' ')"
 
+fi
+
+if suite_part 2; then
 # ── T8. una declaración que VENCE reactiva la MISMA ficha, no crea una segunda ────────────────
 rm -rf "$TMP/out" "$TMP/pend"; mundo A; echo "$LIMPIO" > "$TMP/fix/A.json"; configx "$TMP/c-t8.json" 2 A
 noche "$TMP/c-t8.json" 2026-09-01 >/dev/null
@@ -1011,6 +1025,7 @@ noche "$TMP/c-t25.json" 2026-09-03 >/dev/null
   && snap 2026-09-03 "process.exit(s.descartados_ids.includes('$ID25')&&s.resueltos_ids.length===0?0:1)"; } \
   && ok "🔴 un aviso re-puntuado que nace ya declarado se ve como deuda, no como arreglo" \
   || no "T25: la deuda declarada se contó como trabajo real — $(ls "$TMP/pend"/*/*.yaml | tr '\n' ' ') · $(grep -E '^(veredicto|resuelto|motivo)' "$TMP/pend"/*/"$ID25.yaml" | tr '\n' ' ')"
+fi
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # El pull request recordado. `note` es el ÚNICO que escribe la ficha: el guion
@@ -1037,6 +1052,7 @@ FICHA
 }
 note(){ node "$NOC" note "$@" >"$TMP/an.txt" 2>&1; echo $?; }
 
+if suite_part 2; then
 # ── U1. `note --pr` escribe la identidad del pull request en la ficha ────────────────
 # Sin esto la relación ficha↔PR vive SÓLO en el nombre de la rama, y "no encontré PR activo" —que
 # también es lo que devuelve una consulta que falló— se lee como "nunca tuvo": un PR por noche.
@@ -1174,6 +1190,9 @@ F6b="$TMP/u6b.yaml"; fichafalsa "$F6b"; T6b=$(node "$NOC" pr-text --draft "$F6b"
   && ok "U6: el pull request de una ficha reactivada avisa que ya se había rechazado, y por qué" \
   || no "U6: $(printf '%s' "$T6" | grep -i rechaz | head -2 | tr '\n' ' ')"
 
+fi
+
+if suite_part 3; then
 # ── U7. rechazar NO impide que la deuda declarada la archive ───────────────────────────────────
 # La única salida de una rechazada es la medición o la deuda en TODOS sus
 # repos. Si el rechazo bloqueara el descarte, la ficha quedaría viva para siempre.
@@ -1615,6 +1634,8 @@ fmx=$(grep -l "^paquete: acme-mx$" "$TMP/pend/pending"/*.yaml 2>/dev/null | head
 { [ -n "$fmx" ] && ! grep -q "falta de dato" "$fmx" && grep -q "^  - M1/M1$" "$fmx" && grep -q "^  - M2/M2$" "$fmx"; } \
   && ok "T11 8.55 con un repo que informa la gravedad, la ficha no dice «falta de dato»" || no "T11 8.55 mezcla: $(cat "$fmx" 2>/dev/null)"
 
+fi
+
 # ── la noche mira cada formulario ──────────────────────────────────────────────────────────────
 # Un repo de formularios tiene un lockfile por formulario: mirar sólo el de la raíz deja afuera una alta en
 # un formulario. La lista de carpetas sale del repo (lo publicado), no de repos.json. En los formularios no hay archivo SOY: el doble
@@ -1634,6 +1655,7 @@ publicar(){ # <repo> <formularios...> — suma formularios a origin/main
 snap(){ node -e "const s=require('$TMP/out/dependencias-$1.json');$2"; }
 CRIT='{"vulnerabilities":{"c1":{"severity":"critical","via":[{"url":"https://x/GHSA-c1"}]}},"metadata":{"vulnerabilities":{"critical":1,"high":0,"moderate":0,"low":0}}}'
 
+if suite_part 3; then
 # T1 Formularios_CadaLockfileSeAudita @story-4.8 @ac-1
 rm -rf "$TMP/out" "$TMP/pend"; mundoforms A F1a F1b
 echo "$LIMPIO" > "$TMP/fix/A.json"; echo "$UNA" > "$TMP/fix/F1a.json"; echo "$LIMPIO" > "$TMP/fix/F1b.json"
@@ -1700,6 +1722,9 @@ noche "$TMP/c48.json" 2026-09-02 >/dev/null
 r=$(snap 2026-09-02 "const c=s.carpetas[0];console.log(s.repos.some(r=>r.subruta==='F7b'&&r.medido)+'|'+c.miradas+'/'+c.total)")
 [ "$r" = "true|3/3" ] && ok "T7 4.8 un formulario nuevo entra solo, sin tocar repos.json" || no "T7 4.8 formulario nuevo: $r"
 
+fi
+
+if suite_part 4; then
 # T8 PrimeraNoche_NoAnunciaAltas @story-4.8 @ac-6
 # La primera noche de una carpeta no es novedad para las altas (una línea por repo en el
 # resumen y a la cola); la crítica sale igual esa noche. Desde la siguiente, el circuito normal.
@@ -2127,6 +2152,8 @@ configsub "$TMP/c401e.json" '{"producto":"B","ruta":"B","ado":"ado/B","tipo":"np
 node "$NOC" clone-list --config "$TMP/c401e.json" --with-platform --with-branch > "$TMP/cle.txt" 2> "$TMP/cle.err"
 grep -q 'repos\[1\]: su ruta ya se clona en otra rama (la de repos\[0\])' "$TMP/cle.err" && [ "$(grep -c . "$TMP/cle.txt")" = 1 ] \
   && ok "A401 dos entradas de una misma ruta con ramas distintas se avisan" || no "A401 ramas distintas: $(cat "$TMP/cle.err") · $(tr '\n' '|' < "$TMP/cle.txt")"
+fi
+suite_parts_end
 
 echo
 total=$((pasaron + fallos))
