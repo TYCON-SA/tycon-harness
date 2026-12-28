@@ -1883,6 +1883,16 @@ test('T14d PrLine_LoSumado_ConElNombreDelPaso_YNoEntreLosQueNoTiene @story-9.10 
   const revision = lineas();
   assert.ok(revision.includes('Se sumó: Revisar el plan — lo pide la regla Base de datos, por db/0042.sql'), revision.join('\n'));
   assert.ok(!revision.some((l) => l.startsWith('Pasos que este modo no tiene') && l.includes('Revisar el plan')), revision.join('\n'));
+  // si no corrió, lo dice en su propio renglón (no se junta con lo que la misma regla sumó y sí corrió); si no se supo, también
+  const revisionDe = (corrio) => fila({ paso: 'plan-review', renglon: 'revisión del plan: lo pide la regla Base de datos, por db/0042.sql', corrio });
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${fila({ paso: 'adversarial-pass' })}\n${revisionDe(false)}\n`);
+  const noCorrio = lineas();
+  assert.ok(noCorrio.includes('Se sumó: Revisar el plan — lo pide la regla Base de datos, por db/0042.sql · no corrió'), noCorrio.join('\n'));
+  assert.ok(noCorrio.includes(`Se sumó: ${PASO} — lo pide la regla Base de datos, por db/0042.sql`), noCorrio.join('\n'));
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${revisionDe(null)}\n`);
+  assert.ok(lineas().includes('Se sumó: Revisar el plan — lo pide la regla Base de datos, por db/0042.sql · no se pudo saber si corrió'), lineas().join('\n'));
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${revisionDe(true)}\n`);
+  assert.ok(lineas().includes('Se sumó: Revisar el plan — lo pide la regla Base de datos, por db/0042.sql'), lineas().join('\n'));
   // un archivo o un renglón con caracteres de control no le cambian la terminal a quien lee el pedido
   const ESC = String.fromCharCode(27);
   fs.writeFileSync(path.join(estado, 'gates.log'), `${fila({ paso: 'adversarial-pass', archivo: `db/${ESC}[31m0042.sql`, renglon: `pase: lo pide la regla Base${ESC}[2J de datos, por x` })}\n`);

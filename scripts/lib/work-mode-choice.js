@@ -753,8 +753,10 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
       const sinArchivo = una(sinControles(String(l.renglon).replace(/, por .*$/, '')), 160);
       const corte = sinArchivo.match(/^([^:]+): (.*)$/);
       const motivo = (corte ? corte[2] : sinArchivo) + (sinRama ? ' (rama sin anotar)' : '');
-      const clave = `${l.regla || ''}\0${motivo}`;
-      const r = reglas.get(clave) || { motivo, controles: [], pasos: [], archivos: [] };
+      // lo sumado que no corrió (o que no se supo) va en su propio renglón y lo dice: no se junta con lo que sí corrió
+      const nota = l.corrio === false ? 'no corrió' : l.corrio === null ? 'no se pudo saber si corrió' : null;
+      const clave = `${l.regla || ''}\0${motivo}\0${nota || ''}`;
+      const r = reglas.get(clave) || { motivo, nota, controles: [], pasos: [], archivos: [] };
       if (corte && !r.controles.includes(corte[1])) r.controles.push(corte[1]);
       const paso = l.paso && nombreDelPaso.has(String(l.paso)) ? String(l.paso) : null;
       if (paso && !r.pasos.includes(paso)) r.pasos.push(paso);
@@ -778,7 +780,7 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
   for (const r of reglas.values()) {
     const donde = r.archivos.length ? `, por ${r.archivos[0]}${r.archivos.length > 1 ? ` y ${r.archivos.length - 1} más` : ''}` : '';
     const que = r.pasos.length ? r.pasos.map((p) => nombreDelPaso.get(p)).join(', ') : r.controles.join(', ');
-    out.push(`Se sumó: ${que ? `${que} — ` : ''}${r.motivo}${donde}`);
+    out.push(`Se sumó: ${que ? `${que} — ` : ''}${r.motivo}${donde}${r.nota ? ` · ${r.nota}` : ''}`);
   }
   return { lineas: out, porRegla, sumados };
 }

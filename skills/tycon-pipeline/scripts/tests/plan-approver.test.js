@@ -536,7 +536,8 @@ test('T43 Mejora_UnaReglaSumaLaRevisionInformativa_ComoHoySinModos @story-9.10 @
       // el pedido nombra la regla, también como lo que sumó, y no dice que el modo no revisa el plan
       const pedido = M.delPedido();
       assert.ok(pedido.includes(`Aprobó el plan: una persona · lo exige la regla ${regla} (${archivo})`), pedido.join('\n'));
-      assert.ok(pedido.some((l) => l.startsWith('Se sumó: ') && l.includes('Revisar el plan') && l.endsWith(`lo pide la regla ${regla}, por ${archivo}`)), pedido.join('\n'));
+      // la persona aprobó sin lanzarla: el pedido no hace creer que hubo una revisión
+      assert.ok(pedido.includes(`Se sumó: Revisar el plan — lo pide la regla ${regla}, por ${archivo} · no corrió`), pedido.join('\n'));
       assert.ok(!pedido.some((l) => /el modo no revisa el plan/.test(l)), pedido.join('\n'));
       assert.ok(!pedido.some((l) => l.startsWith('Pasos que este modo no tiene') && l.includes('Revisar el plan')), pedido.join('\n'));
     }
@@ -552,6 +553,10 @@ test('T43 Mejora_UnaReglaSumaLaRevisionInformativa_ComoHoySinModos @story-9.10 @
     const R = caso({ archivo: 'database/migrations/001_agregar_columna.sql', revisar: true });
     const rc = R.click();
     assert.strictEqual(rc.status, 0, salida(rc));
+    // y el pedido la nombra sin «no corrió», junto con lo demás que sumó la misma regla
+    const conRevision = R.delPedido().filter((l) => l.startsWith('Se sumó: ') && l.includes('Revisar el plan'));
+    assert.strictEqual(conRevision.length, 1, R.delPedido().join('\n'));
+    assert.ok(conRevision[0].endsWith('lo pide la regla Base de datos, por database/migrations/001_agregar_columna.sql'), conRevision[0]);
   } finally { MR.limpiar(); }
 });
 

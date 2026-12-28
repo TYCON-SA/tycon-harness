@@ -297,9 +297,10 @@ function alCerrar(marker, { paso, log = gatesLog } = {}) {
  * La revisión del plan que una regla le sumó a un modo sin «Revisar el plan» (plan-review.js approverOf `sumaRevision`:
  * `{ regla, nombre, archivo, por }`): el marcador con su renglón en `workMode.sumados` y su `rule-added` en gates.log,
  * como lo demás que suman las reglas, para que el pedido la nombre. No entra en `pasos` ni en los pendientes: la revisión
- * del plan es parte de «Aprobar el plan», no un paso. Una vez por corrida.
+ * del plan es parte de «Aprobar el plan», no un paso. Una vez por corrida. `corrio`: si la revisión corrió sobre el plan
+ * aprobado (true, false, o null si no se supo); el pedido lo dice, para no hacer creer que hubo una revisión.
  */
-function sumarRevisionDelPlan(marker, suma, { log = gatesLog, step = 'approve-plan' } = {}) {
+function sumarRevisionDelPlan(marker, suma, { log = gatesLog, step = 'approve-plan', corrio = null } = {}) {
   const wm = marker && marker.workMode;
   if (!wm || !suma) return marker;
   const previos = Array.isArray(wm.sumados) ? wm.sumados : [];
@@ -309,7 +310,7 @@ function sumarRevisionDelPlan(marker, suma, { log = gatesLog, step = 'approve-pl
   let rama = null;
   try { rama = require('./run-mode.js').branchOf(marker.repoPath); } catch (_) { rama = null; }
   log({ name: 'rule-added', status: 'ok', repo: marker.repoPath || null, rama, tanda: wm.tanda == null ? null : wm.tanda, step, paso: 'plan-review',
-    regla: h.regla, archivo: h.archivo, renglon: texto });
+    regla: h.regla, archivo: h.archivo, renglon: texto, corrio: typeof corrio === 'boolean' ? corrio : null });
   return { ...marker, workMode: { ...wm, sumados: [...previos, { paso: 'plan-review', regla: h.regla, nombre: h.nombre, archivo: h.archivo, por: step, texto }] } };
 }
 

@@ -759,6 +759,18 @@ function cierreAprobarElPlan(c) {
     if (marker.workMode) {
       try { aprobadorAntes = require('./plan-review.js').aprobadorDe(marker); } catch (e) { aprobadorError = String((e && e.message) || e).split('\n')[0]; }
     }
+    // la revisión que sumó una regla: si corrió sobre este plan (con su veredicto), para que el pedido no haga creer que
+    // hubo una revisión. null si no se pudo saber
+    let revisionCorrio = null;
+    if (aprobadorAntes && aprobadorAntes.sumaRevision) {
+      if (porRevision) revisionCorrio = true;
+      else {
+        try {
+          const a = require('./plan-review.js').accionDelPlan({ estado: STATE_DIR, sesion: estado.SID, marker, home: os.homedir() });
+          revisionCorrio = Boolean(a && a.revisado);
+        } catch (_e) { revisionCorrio = null; }
+      }
+    }
     marker.planApproval = { mode: porRevision ? 'revision' : 'user', text: textoPlan, at: at3, ...(planSha ? { planSha } : {}),
       ...(porRevision ? { revision: { id: revision.id, veredicto: revision.veredicto, modelo: revision.modelo, lanzo: revision.lanzo } } : {}),
       // un plan delicado que aprobó la coordinadora por delegación (`plan-approval:delicada`): el cierre no lo reabre por delicado
@@ -781,7 +793,7 @@ function cierreAprobarElPlan(c) {
       // la nombra con su regla. Si no se puede anotar, se dice, y quién aprobó queda como se midió
       if (aprobadorAntes && aprobadorAntes.sumaRevision) {
         try {
-          marker.workMode = require('./rule-check.js').sumarRevisionDelPlan(marker, aprobadorAntes.sumaRevision, { log: (l) => appendLog('gates.log', l) }).workMode;
+          marker.workMode = require('./rule-check.js').sumarRevisionDelPlan(marker, aprobadorAntes.sumaRevision, { log: (l) => appendLog('gates.log', l), corrio: revisionCorrio }).workMode;
         } catch (e) {
           appendLog('gates.log', { name: 'rule-added', status: 'error', story: marker.storyId, paso: 'plan-review', error: String((e && e.message) || e).split('\n')[0] });
           console.error(`⚠️  no pude anotar la revisión del plan que sumó la regla (${String((e && e.message) || e).split('\n')[0]}): el pedido no la va a nombrar`);
