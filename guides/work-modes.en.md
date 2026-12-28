@@ -42,7 +42,7 @@ Besides the steps, a mode turns small checks on or off inside each step. Two bel
   nueva», «Mejora» and «Cambio chico». In work without a story it adds nothing yet.
 - «Arreglar la verificación sola» (fix the verification on its own): it comes on in «Funcionalidad nueva», «Mejora»,
   «Cambio chico» and «Urgencia», but it does not work yet. A red in the pull request's verification (the CI) is fixed
-  as today, whatever the mode says.
+  as today, with any mode.
 
 No mode turns this off:
 

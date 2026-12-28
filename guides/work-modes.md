@@ -39,7 +39,7 @@ Además de los pasos, un modo prende o apaga controles chicos adentro de cada pa
   difícil de deshacer y lo que decidió sin preguntarte. Viene prendida en «Funcionalidad nueva», «Mejora» y «Cambio
   chico». En un trabajo sin historia todavía no suma nada.
 - «Arreglar la verificación sola»: viene prendida en «Funcionalidad nueva», «Mejora», «Cambio chico» y «Urgencia», pero
-  todavía no funciona. Un rojo en la verificación del pedido (la CI) se arregla como hoy, mire lo que mire el modo.
+  todavía no funciona. Un rojo en la verificación del pedido (la CI) se arregla como hoy, con cualquier modo.
 
 Ningún modo apaga esto:
 
