@@ -507,7 +507,7 @@ a cargar la página:
 - «Aprobar el plan» dice si el modo trae la revisión automática del plan.
 - **Antes:** y **Después:** nombran las acciones extra del modo en ese paso, con «frena si falla» si corresponde. Una que
   no se puede correr dice por qué: no está en ningún paquete, su paquete no está activo o tiene problemas. Los pasos que
-  revisan o prueban no llevan acciones.
+  revisan o prueban no llevan acciones. En un paso que el modo no hace, sus acciones dicen «no corren».
 - Debajo de los pasos, **Puede subir de nivel si…**: cada regla de tu organización que le suma a ese modo un control que
   no tiene, y si es obligatoria o se puede saltear con firma. Si las reglas no se pueden leer, lo dice con el motivo.
 

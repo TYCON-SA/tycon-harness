@@ -2729,6 +2729,7 @@ const TEXTOS = {
   'modos.despues': { es: 'Después: {nombre}', en: 'After: {nombre}' },
   'modos.frena': { es: 'frena si falla', en: 'stops if it fails' },
   'modos.noDisponible': { es: 'no disponible: {motivo}', en: 'not available: {motivo}' },
+  'modos.noCorren': { es: 'no corren: el modo no hace este paso', en: 'they do not run: the mode skips this step' },
   'modos.motivo.missing': { es: 'no está en ningún paquete instalado', en: 'it is not in any installed pack' },
   'modos.motivo.broken': { es: 'el paquete {paquete} tiene problemas ({detalle})', en: 'the {paquete} pack has problems ({detalle})' },
   'modos.motivo.repeated': { es: 'su id está repetido en el paquete {paquete}', en: 'its id is repeated in the {paquete} pack' },

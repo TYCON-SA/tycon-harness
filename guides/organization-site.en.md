@@ -505,7 +505,7 @@ and the problem is shown above the selector. When you pick a mode, without reloa
 - "Approve the plan" says whether the mode brings the automatic plan review.
 - **Before:** and **After:** name the mode's extra actions on that step, with "stops if it fails" where it applies. One
   that cannot run says why: it is in no pack, or its pack is not active or has problems. The steps that review or test
-  carry no actions.
+  carry no actions. On a step the mode skips, its actions say "they do not run".
 - Below the steps, **It can step up if…**: each rule of your organization that adds a control the mode does not have,
   and whether it is required or can be skipped with a signature. If the rules cannot be read, it says so with the reason.
 

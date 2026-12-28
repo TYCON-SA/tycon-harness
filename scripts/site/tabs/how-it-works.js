@@ -170,7 +170,7 @@ function renderPage(model, { idioma, publicRepo, version }) {
   const M = model.modos;
   const motivoDe = (w) => T(`modos.motivo.${w.key}`, { paquete: w.pack || '', detalle: w.detail || '' });
   const accionesDe = (clave, l) => (l || []).map((a) => ` · ${T(clave, { nombre: a.name })}${a.stopOnFail ? ` · ${T('modos.frena')}` : ''}${a.why ? ` · ${T('modos.noDisponible', { motivo: motivoDe(a.why) })}` : ''}`).join('');
-  const lineaDeModo = (st) => `${st.state === 'core' ? `🔒 ${T('modos.siempre')}` : T(st.state === 'on' ? 'modos.loHace' : 'modos.noLoHace')}${st.planReview === undefined ? '' : ` · ${T('modos.revisionDelPlan', { valor: T(st.planReview ? 'modos.si' : 'modos.no') })}`}${accionesDe('modos.antes', st.before)}${accionesDe('modos.despues', st.after)}`;
+  const lineaDeModo = (st) => `${st.state === 'core' ? `🔒 ${T('modos.siempre')}` : T(st.state === 'on' ? 'modos.loHace' : 'modos.noLoHace')}${st.planReview === undefined ? '' : ` · ${T('modos.revisionDelPlan', { valor: T(st.planReview ? 'modos.si' : 'modos.no') })}`}${accionesDe('modos.antes', st.before)}${accionesDe('modos.despues', st.after)}${st.state === 'off' && [...(st.before || []), ...(st.after || [])].length ? ` · ${T('modos.noCorren')}` : ''}`;
   const porModo = (html) => M.list.map((m, i) => `<div class="ct-modo" data-modo="${esc(m.key)}"${i ? ' hidden' : ''}>${html(m)}</div>`).join('');
   const deModo = (s) => (!M || !s.inSequence ? '' : `<div class="ct-modos">${porModo((m) => `<p class="ct-nota">${esc(lineaDeModo(m.steps[s.id]))}</p>`)}</div>`);
   const fueraDe = (s) => (!M || !s.inSequence ? '' : ` data-fuera="${esc(M.list.filter((m) => m.steps[s.id].state === 'off').map((m) => m.key).join(' '))}"`);
