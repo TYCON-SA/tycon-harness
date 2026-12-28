@@ -768,9 +768,39 @@ test('T23 WorkModeChoice_CambioMixto_CuentaComoBajar @story-9.5 @ac-18', () => {
   assert.match(r.motivo, /bajar de modo sólo vale antes de programar/);
   assert.equal(WMC.sube(mixtoA, mixtoB), false);
   assert.equal(WMC.sube(fabrica('small-change'), fabrica('new-feature')), true);
-  // sólo cuentan pasos y casillas: «Cambio chico» y «Urgencia» tienen los mismos, y cada uno sube al otro
+  // sólo cuentan pasos y casillas que controlan: «Cambio chico» y «Urgencia» difieren sólo en el resumen final, que no
+  // controla nada, y cada uno sube al otro
   assert.equal(WMC.sube(fabrica('small-change'), fabrica('urgent')), true);
   assert.equal(WMC.sube(fabrica('urgent'), fabrica('small-change')), true);
+  // apagar sólo el resumen final no es bajar; apagar «arreglar la verificación sola», sí
+  const sinResumen = fabrica('small-change');
+  sinResumen.steps['prepare-commit'].checks.final_summary = false;
+  assert.equal(WMC.sube(fabrica('small-change'), sinResumen), true);
+  const sinArreglo = fabrica('small-change');
+  sinArreglo.steps['prepare-commit'].checks.ci_fix = false;
+  assert.equal(WMC.sube(fabrica('small-change'), sinArreglo), false);
+  // una mezcla con una bajada de verdad sigue negada aunque el resumen final suba
+  const mixtoC = JSON.parse(JSON.stringify(mixtoB));
+  mixtoC.steps['prepare-commit'].checks.final_summary = true;
+  const mixtoD = JSON.parse(JSON.stringify(mixtoA));
+  mixtoD.steps['prepare-commit'].checks.final_summary = false;
+  assert.equal(WMC.sube(mixtoD, mixtoC), false);
+});
+
+// CambioChicoAUrgencia_ConCodigo_SePuede
+// 🔴 Falla con: el resumen final contado como casilla para bajar de modo. Con código ya escrito, pasar de «Cambio chico»
+//    a «Urgencia» se negaba como bajada, y hoy se puede.
+test('CambioChicoAUrgencia_ConCodigo_SePuede @story-9.11 @ac-4', () => {
+  const tree = perfil({});
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree, respuesta: 'Cambio chico', ahora: hace(20) }).ok, true);
+  fs.writeFileSync(path.join(dir, 'app.js'), 'x\n');
+  git(dir, 'add', 'app.js');
+  git(dir, 'commit', '-q', '-m', 'código');
+  const r = elegir({ casa, dir, tree, respuesta: 'Urgencia' });
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(WMC.read({ repo: dir, casa }).vigente.nombre, 'Urgencia');
 });
 
 // ── el bloque «Modelo y esfuerzo:» del pedido ────────────────────────────────────────────────────────────────────

@@ -190,7 +190,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
 
-**Qué es:** Los pasos, los topes y las casillas de adentro de cada paso (`checkOn`) de una ejecución con historia, según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca datos o no se puede medir trae de vuelta a los revisores. En «Guardar el cambio» hay dos casillas: arreglar la verificación sola (prendida en los cuatro modos de fábrica) y el resumen con lo más difícil de deshacer y lo que el agente decidió sin preguntar (apagado en «Urgencia»), que lee el cierre del paso 11. **Apagada hasta la salida de los modos (9.24).**
+**Qué es:** Los pasos, los topes y las casillas de adentro de cada paso (`checkOn`) de una ejecución con historia, según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca datos o no se puede medir trae de vuelta a los revisores. **Apagada hasta la salida de los modos (9.24).**
 
 **Por qué existe:** Para que a un Cambio chico no lo frene un paso que su modo no tiene, sin que el agente cambie el modo ni apague una casilla con una bandera.
 
