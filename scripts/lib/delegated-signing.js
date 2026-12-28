@@ -47,6 +47,7 @@ const NUNCA_DELEGABLES = new Map([
   ['review-skip', 'contestar «skip» a la pregunta del pase del código es sólo del dueño, en su pestaña o la de la coordinadora: no se delega'],
   ['escape:dod_runtime_exempt', 'eximir una historia de la prueba en vivo es sólo del dueño, en su pestaña o la de la coordinadora: no se delega'],
   ['escape:advisors_exempt', 'eximir una historia de los revisores es sólo del dueño, en su pestaña o la de la coordinadora: no se delega'],
+  ['escape:aflojar-el-repo', 'aflojar un control del repo lo decide el dev con su click, en su pestaña o la de la coordinadora: no se delega'],
   ['runtime-waiver', 'aceptar un criterio imposible de probar en vivo es sólo del dueño, con su click: no se delega ni sale como trámite'],
 ]);
 
@@ -214,6 +215,8 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   if (susp.activa && !SUS.rigeEn(susp, repo)) susp = { activa: false };
   const suspendida = susp.activa ? { suspendida: SUS.hastaEn(susp, repo) } : {};
   if (susp.activa && SUS.SIGUEN_DEL_DUENO.includes(firma)) return no(`«${firma}» sigue siendo sólo del dueño también en el modo suspendido: no se delega`);
+  // la llave del dev no se delega nunca, tampoco con la suspensión puesta (decisiones 338 y 341)
+  if (firma === 'escape:aflojar-el-repo') return no(NUNCA_DELEGABLES.get(firma));
   const cat = require('./signatures.js');
   // la vuelta extra de revisores es del dueño; con la marca de dueño ausente la firma la coordinadora designada, como si el
   // perfil la delegara, para que la ejecución no espere días (T-1296). El perfil la sigue reservando con owner_only o approvals.levels

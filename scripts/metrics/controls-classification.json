@@ -318,6 +318,14 @@
     "ganchos": [],
     "dentro_de": "scripts/hooks/git-pre-push-global.sh"
   },
+  "reglas-de-trabajo": {
+    "tipo": "preferencia",
+    "motivo": "No frena: anota en sombra qué regla de trabajo habría sumado un control en un camino corto, para decidir con datos si pasa a pedirlo. Sin variable.",
+    "review_before": "2027-01-27",
+    "estado": "propuesta",
+    "ganchos": [],
+    "dentro_de": "skills/tycon-pipeline/scripts/lib/rule-check.js"
+  },
   "permission-relay": {
     "tipo": "exigencia",
     "motivo": "Maneja una firma del dueño: decide el permiso de una sesión de fondo con el click de la persona y lo niega sin él. Figura como «anota» en la lista de ganchos, pero decide.",

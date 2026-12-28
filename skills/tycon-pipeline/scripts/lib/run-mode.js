@@ -116,7 +116,7 @@ function topesOf(copia) {
 /** El `workMode` del marcador: sale de la copia completa del registro, con lo que esta versión conoce. */
 function workModeOf(registro, { log } = {}) {
   const reg = WMC().withFullCopy(registro, { log });
-  const wm = { id: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, tanda: reg.tanda == null ? null : String(reg.tanda),
+  const wm = { id: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, en: reg.en, tanda: reg.tanda == null ? null : String(reg.tanda),
     pasos: stepsFor(reg.copia, { log }), topes: topesOf(reg.copia), checks: checksOfCopia(reg.copia) };
   // las acciones extra de la copia, por paso y momento (lib/extra-actions.js, la única que lee `actions`): sólo si hay
   const acciones = require('./extra-actions.js').momentsOf(reg.copia);
@@ -241,21 +241,39 @@ function modeOf(o) {
  * El registro vigente de la rama del repo, o null. Sólo cuentan los aceptados cuyo `cambio` es la rama de ahora: uno de
  * otra rama que llegó al árbol (un merge, un cherry-pick) no le cambia el modo a la corrida. Sin rama (HEAD suelto),
  * ninguno. Si leerlo falla, la corrida sigue como sin registro y queda `mode-read-failed`.
+ *
+ * Con `corrida` (el `workMode` que ya tiene) y su registro perdido o ilegible, `SIGUE`: ni uno sin persona ni uno
+ * de antes le cambian el modo. El que una persona elige después, sí. Lo que no contó queda en `mode-kept`.
  */
-function writtenRecord({ repo, tanda = null, casa, log = gatesLog } = {}) {
+const SIGUE = 'sigue';
+function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = null } = {}) {
   if (!repo) return null;
   const t = tanda == null ? null : String(tanda);
+  const queda = (modo, motivo) => log({ name: 'mode-kept', status: 'warning', repo, tanda: t, modo, motivo });
   try {
     const r = WMC().read({ repo, tanda: t, ...(casa ? { casa } : {}) });
     const aceptados = (r && Array.isArray(r.aceptados)) ? r.aceptados : [];
-    if (!aceptados.length) return null;
+    const roto = ((r && r.rechazados) || []).find((x) => x.ilegible);
+    if (!aceptados.length) {
+      if (roto) throw new Error(`no pude leer ${path.basename(roto.archivo)}`);
+      return null;
+    }
     const rama = branchOf(repo);
     const deLaRama = rama && rama !== 'HEAD' ? aceptados.filter((x) => x && x.cambio === rama) : [];
     if (deLaRama.length < aceptados.length) {
       log({ name: 'mode-other-branch', status: 'warning', repo, rama: rama || null, tanda: t, otros: aceptados.length - deLaRama.length });
     }
-    return deLaRama[deLaRama.length - 1] || null;
+    const [vale = null] = WMC().vigentesDe(deLaRama);
+    if (corrida && (vale || roto) && !deLaRama.some((x) => x.huella_modo === corrida.huella_modo)
+      && (!vale || vale.como === 'sin-persona' || Date.parse(vale.en) < Date.parse(corrida.en))) {
+      queda(corrida.id, roto ? `no pude leer ${path.basename(roto.archivo)}` : 'su registro no está, y el que hay no lo eligió una persona o es de antes');
+      return SIGUE;
+    }
+    if (corrida && vale && roto) queda(vale.modo, `no pude leer ${path.basename(roto.archivo)}`);
+    if (vale && vale !== deLaRama[deLaRama.length - 1]) queda(vale.modo, 'llegó uno que no eligió una persona y pide menos');
+    return vale;
   } catch (e) {
+    if (corrida) { queda(corrida.id, String((e && e.message) || e).split('\n')[0]); return SIGUE; }
     log({ name: 'mode-read-failed', status: 'warning', repo, tanda: t, error: String((e && e.message) || e).split('\n')[0] });
     return null;
   }
@@ -269,8 +287,10 @@ function sync(marker, o = {}) {
   if (!marker || marker.stepScheme !== S.SCHEME || !marker.repoPath) return { marker, entraron: [], salieron: [] };
   const log = o.log || gatesLog;
   const tanda = marker.batch == null ? null : String(marker.batch);
-  const reg = writtenRecord({ repo: marker.repoPath, tanda, casa: o.casa, log });
   const antes = marker.workMode || null;
+  // una parte nueva de la historia trae su propio modo: no se compara con el de la anterior
+  const corrida = antes && (antes.tanda == null ? null : antes.tanda) === tanda ? antes : null;
+  const reg = writtenRecord({ repo: marker.repoPath, tanda, casa: o.casa, log, corrida });
   const hechos = new Set((marker.stepsCompleted || []).map(String));
   const out = { ...marker };
   const actuales = (out.stepsPending || []).map(String);
@@ -286,10 +306,11 @@ function sync(marker, o = {}) {
     writeStamp(out, null, { log });
     return { marker: out, entraron, salieron: [] };
   }
-  const wm = workModeOf(reg, { log });
+  const wm = reg === SIGUE ? { ...antes } : workModeOf(reg, { log });
   const nucleo = antes && Array.isArray(antes.nucleo) ? antes.nucleo : [];
   if (nucleo.length) { wm.nucleo = nucleo; wm.pasos = ordered([...wm.pasos, ...nucleo]); }
   // lo que sumaron las reglas (rule-check.js) se conserva con el modo nuevo, como el núcleo
+  if (antes && Array.isArray(antes.delNucleo) && antes.delNucleo.length) wm.delNucleo = antes.delNucleo;
   const sumados = antes && Array.isArray(antes.sumados) ? antes.sumados : [];
   if (sumados.length) { wm.sumados = sumados; wm.pasos = ordered([...wm.pasos, ...sumados.map((s) => s.paso)]); }
   const deseados = wm.pasos.filter((id) => !isFlag(id) && !hechos.has(id));
@@ -298,12 +319,29 @@ function sync(marker, o = {}) {
   out.stepsPending = ordered(deseados);
   out.workMode = wm;
   if (antes && antes.huella_modo !== wm.huella_modo) {
+    const apagados = (antes.pasos || []).filter((id) => !wm.pasos.includes(id));
     log({ name: 'mode-changed', status: 'ok', ...donde, de: antes.id, a: wm.id,
-      entraron: wm.pasos.filter((id) => !(antes.pasos || []).includes(id)), salieron: (antes.pasos || []).filter((id) => !wm.pasos.includes(id)) });
+      entraron: wm.pasos.filter((id) => !(antes.pasos || []).includes(id)), salieron: apagados });
+    anotarAccionesSinCorrer(marker, apagados.filter((id) => !RF.isDone(marker, id)), donde, log);
   }
   if (!antes || antes.huella_modo !== wm.huella_modo) anotarCasillasApagadas(wm, donde, log);
-  writeStamp(out, reg, { log });
+  if (reg !== SIGUE) writeStamp(out, reg, { log });
   return { marker: out, entraron, salieron };
+}
+
+/** Un renglón por cada acción extra de los pasos sin hacer que `apagados` nombra (el modo nuevo no los tiene) y que no corrió. */
+function anotarAccionesSinCorrer(marker, apagados, donde, log) {
+  let corridas = {};
+  let motivo = 'no corrió: el modo cambió y ese paso quedó apagado';
+  try { corridas = JSON.parse(fs.readFileSync(require('./extra-actions.js').lugarDe(marker).resultsFile, 'utf8')).momentos || {}; } catch (e) {
+    if (e.code !== 'ENOENT') motivo = 'no sé si corrió: no pude leer los resultados, y el modo cambió';
+  }
+  for (const [clave, filas] of Object.entries(marker.workMode.acciones || {}).filter(([k]) => apagados.includes(k.split('.')[0]))) {
+    const [paso, momento] = clave.split('.');
+    for (const f of filas.filter((x) => !(corridas[clave] || {})[x.action])) {
+      log({ name: 'extra-action-not-run', status: 'warning', ...donde, paso, momento, accion: f.action, nombre: f.action, motivo, stop_on_fail: f.stop_on_fail });
+    }
+  }
 }
 
 /** Si el modo no lleva historia, o el cuadro del modo sigue sin contestar, la pausa del arranque; si no, null. */
@@ -328,7 +366,11 @@ function addCore(marker, hallazgos, { log = gatesLog, step = null } = {}) {
   const fuertes = (hallazgos || []).filter((h) => h && h.strength === 'strong');
   if (!wm || !fuertes.length || (wm.pasos || []).includes('reviewers')) return marker;
   const hechos = new Set((marker.stepsCompleted || []).map(String));
-  const out = { ...marker, workMode: { ...wm, nucleo: ['reviewers', 'findings'], pasos: ordered([...(wm.pasos || []), 'reviewers', 'findings']) } };
+  // se une a lo que ya tenía `nucleo` (los pasos que sumó una regla también viven ahí): reemplazarlo los perdería
+  const nucleo = [...new Set([...(Array.isArray(wm.nucleo) ? wm.nucleo : []), 'reviewers', 'findings'])];
+  // lo que sumó el núcleo, aparte: rule-check.js no se lo atribuye a una regla
+  const delNucleo = [...new Set([...(Array.isArray(wm.delNucleo) ? wm.delNucleo : []), 'reviewers', 'findings'])];
+  const out = { ...marker, workMode: { ...wm, nucleo, delNucleo, pasos: ordered([...(wm.pasos || []), 'reviewers', 'findings']) } };
   out.stepsPending = ordered([...(marker.stepsPending || []).map(String), ...['reviewers', 'findings'].filter((id) => !hechos.has(id))]);
   const vistos = new Set();
   // el renglón va con el repo y la rama de la corrida, donde vive el registro del modo: es lo que lee `pr-line` de ese

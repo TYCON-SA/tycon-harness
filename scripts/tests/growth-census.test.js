@@ -102,18 +102,19 @@ test('Arbol_NingunContadorPasaSuTecho — el arnés real no crece: subir un tech
   assert.deepStrictEqual(over, [], 'el arnés creció: sacá o juntá algo en este mismo pedido');
 });
 
-test('TechoSubido_VuelveConElRetiro — sin guiones de productos en scripts/ci, el techo de renglones no puede quedar por encima de 472209', () => {
+test('TechoSubido_VuelveConElRetiro — sin guiones de productos en scripts/ci, el techo de renglones no puede quedar por encima de 472550', () => {
   // sin la lista del retiro tampoco quedan guiones: el rojo tiene que pedir el techo, no un módulo que falta
   const list = path.join(ROOT, 'scripts', 'ci', 'product-scripts-retire.js');
   const SCRIPTS = fs.existsSync(list) ? require(list).SCRIPTS : [];
-  const pending = (left, { ceiling, margin }) => left.length === 0 && (ceiling > 472209 || margin > 2000);
+  // 472550: lo de antes del plazo más los 341 renglones de la página «Modos de trabajo» del sitio
+  const pending = (left, { ceiling, margin }) => left.length === 0 && (ceiling > 472550 || margin > 2000);
   // mira lo que hay en el árbol, no la fecha: el que saca los guiones devuelve el lugar en ese mismo pedido
-  assert.strictEqual(pending([], { ceiling: 472210, margin: 2000 }), true);
-  assert.strictEqual(pending([], { ceiling: 472209, margin: 2001 }), true);
-  assert.strictEqual(pending([], { ceiling: 472209, margin: 2000 }), false);
+  assert.strictEqual(pending([], { ceiling: 472551, margin: 2000 }), true);
+  assert.strictEqual(pending([], { ceiling: 472550, margin: 2001 }), true);
+  assert.strictEqual(pending([], { ceiling: 472550, margin: 2000 }), false);
   assert.strictEqual(pending(['run-base.sh'], { ceiling: 480000, margin: 9000 }), false);
   const left = SCRIPTS.filter((n) => fs.existsSync(path.join(ROOT, 'scripts', 'ci', n)));
-  assert.strictEqual(pending(left, realCensus().ceilings['code-lines']), false, `los guiones ya salieron: en ${census.CEILINGS}, «code-lines» vuelve a 472209 con margen 2000`);
+  assert.strictEqual(pending(left, realCensus().ceilings['code-lines']), false, `los guiones ya salieron: en ${census.CEILINGS}, «code-lines» vuelve a 472550 con margen 2000`);
 });
 
 test('Censo_LaneCoversAlcanza — los renglones «lane-covers:» de esta suite cubren cada archivo que el censo lee', () => {

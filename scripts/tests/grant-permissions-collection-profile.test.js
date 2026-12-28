@@ -18,6 +18,10 @@
 //   T5 sin ninguna identidad de compilación de dónde sacar la colección, frena con el camino por interfaz
 //   T6 con el perfil en Azure pero en otra organización, lo del perfil no aplica
 //   T7 con un perfil que no se puede leer, da igual la escritura propia y termina en 1 diciendo qué falta del perfil
+//   T8 con el grupo de las identidades de compilación vacío, la colección sale de los permisos de Git del propio proyecto
+//   T8b si esos permisos no se pueden leer y el grupo tiene miembros, la colección sale del grupo
+//   T9 con el grupo vacío y sin la identidad de este proyecto en sus permisos (la de otro, dos distintas, sin acceso o sin datos),
+//      frena sin escribir y dice dónde buscó
 //
 // Cómo corre: copia el guion y lo que carga a una carpeta de laboratorio, dentro de la casa de prueba, y reemplaza
 // `fetch` por el Azure de juguete de fixtures/fake-azure-permissions.js (nombres inventados). No toca la red.
@@ -139,3 +143,38 @@ test('T7 PerfilIlegible_DaLaEscrituraPropiaYTerminaEnUno', () => {
   assert.strictEqual(j.ver_proyecto_perfil, false);
   assert.ok(j.notas.some((n) => /proyecto-que-no-existe/.test(n) && /HTTP 404/.test(n)), j.notas.join(' | '));
 });
+
+test('T8 GrupoVacio_LaColeccionSaleDeLosPermisosDelPropioProyecto', () => {
+  const back = AZ.REPOS_PRODUCTO[0];
+  const { rc, salida, pedidos } = correr(PERFIL_EN_GITHUB, ['--write-access', back.name],
+    { FAKE_AZURE_EMPTY_BUILD_GROUP: '1', FAKE_AZURE_PROJECT_IDENTITIES: `${AZ.COLECCION}:Build:${AZ.PRODUCTO.id}` });
+  assert.strictEqual(rc, 0, salida);
+  const dadas = aces(pedidos, NS_GIT, `repoV2/${AZ.PRODUCTO.id}/${back.id}`);
+  assert.deepStrictEqual(dadas.map((a) => [a.descriptor, a.allow]), [[IDENTIDAD(AZ.COLECCION, AZ.PRODUCTO.id), 132]]);
+  assert.strictEqual(escrituras(pedidos).length, 1, 'no escribe nada más');
+  assert.ok(pedidos.some((p) => p.url.includes('includeExtendedInfo=true')), 'la consulta es la que se midió contra Azure');
+});
+
+test('T8b PermisosIlegiblesYGrupoConMiembros_SigueSaliendoDelGrupo', () => {
+  const back = AZ.REPOS_PRODUCTO[0];
+  const { rc, salida, pedidos } = correr(PERFIL_EN_GITHUB, ['--write-access', back.name], { FAKE_AZURE_PROJECT_IDENTITIES: '403' });
+  assert.strictEqual(rc, 0, salida);
+  const dadas = aces(pedidos, NS_GIT, `repoV2/${AZ.PRODUCTO.id}/${back.id}`);
+  assert.deepStrictEqual(dadas.map((a) => a.descriptor), [IDENTIDAD(AZ.COLECCION, AZ.PRODUCTO.id)]);
+});
+
+for (const [caso, acl, dice] of [
+  ['LaDeOtroProyecto', `${AZ.COLECCION}:Build:${AZ.EQUIPO.id}`, /permisos de Git/],
+  ['DosColecciones', `${AZ.COLECCION}:Build:${AZ.PRODUCTO.id},${AZ.INSTANCIA}:Build:${AZ.PRODUCTO.id}`, /más de una/],
+  ['SinAcceso', '403', /no se pudieron leer, HTTP 403/],
+  ['RespuestaSinDatos', '203', /no se pudieron leer, HTTP 203/],
+]) {
+  test(`T9 GrupoVacio_${caso}_FrenaSinEscribir`, () => {
+    const { rc, salida, pedidos } = correr(PERFIL_EN_GITHUB, ['--write-access', AZ.REPOS_PRODUCTO[0].name],
+      { FAKE_AZURE_EMPTY_BUILD_GROUP: '1', FAKE_AZURE_PROJECT_IDENTITIES: acl });
+    assert.strictEqual(rc, 2, salida);
+    assert.match(salida, dice);
+    assert.match(salida, /Project Settings/);
+    assert.deepStrictEqual(escrituras(pedidos), [], 'sin la identidad del proyecto no escribe nada');
+  });
+}

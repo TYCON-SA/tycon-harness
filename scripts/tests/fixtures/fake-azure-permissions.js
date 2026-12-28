@@ -10,7 +10,10 @@
 // Los permisos escritos quedan en memoria y se releen (la verificación del guion los ve). Cada pedido se anota, con su
 // método, su dirección y su cuerpo, en el archivo de FAKE_AZURE_LOG (una línea JSON por pedido).
 //
-// Ambiente: FAKE_AZURE_LOG (obligatorio) · FAKE_AZURE_NO_BUILD_GROUP=1 (la organización no trae el grupo).
+// Ambiente: FAKE_AZURE_LOG (obligatorio) · FAKE_AZURE_NO_BUILD_GROUP=1 (la organización no trae el grupo) ·
+// FAKE_AZURE_EMPTY_BUILD_GROUP=1 (el grupo está y contesta 200 sin ningún miembro) · FAKE_AZURE_PROJECT_IDENTITIES
+// (los permisos de Git del proyecto del producto: las identidades que traen, separadas por coma; `403`, o `203` con una
+// respuesta sin datos, como la página de inicio de sesión; sin ella no traen ninguna).
 const fs = require('fs');
 
 const COLECCION = 'c0c0c0c0-1111-2222-3333-444444444444';
@@ -70,9 +73,22 @@ global.fetch = async (url, op = {}) => {
     return respuesta(200, { value: grupos });
   }
   if (p === '/acme/_apis/graph/memberships/vssgp.compilacion') {
+    if (process.env.FAKE_AZURE_EMPTY_BUILD_GROUP === '1') return respuesta(200, { count: 0, value: [] });
     return respuesta(200, { value: [{ memberDescriptor: svc(`${COLECCION}:Build:${COLECCION}`) }, { memberDescriptor: 'aad.otra-persona' }] });
   }
   m = /^\/acme\/_apis\/accesscontrollists\/([^/]+)$/.exec(p);
+  const delProyecto = process.env.FAKE_AZURE_PROJECT_IDENTITIES;
+  if (m && delProyecto && u.searchParams.get('token') === `repoV2/${PRODUCTO.id}`) {
+    if (delProyecto === '403') return respuesta(403, { message: 'sin acceso' });
+    if (delProyecto === '203') return respuesta(203, undefined);
+    const persona = 'Microsoft.TeamFoundation.Identity;S-1-9-1-1';
+    const dic = { [persona]: { descriptor: persona, allow: 0, deny: 0, extendedInfo: { inheritedAllow: 16386, effectiveAllow: 16386 } } };
+    for (const quien of delProyecto.split(',')) {
+      const d = `Microsoft.TeamFoundation.ServiceIdentity;${quien}`;
+      dic[d] = { descriptor: d, allow: 34, deny: 0, extendedInfo: { effectiveAllow: 34 } };
+    }
+    return respuesta(200, { count: 1, value: [{ inheritPermissions: true, token: `repoV2/${PRODUCTO.id}`, acesDictionary: dic, includeExtendedInfo: true }] });
+  }
   if (m) {
     const aces = acls.get(`${m[1]}|${u.searchParams.get('token')}`) || {};
     const dic = Object.fromEntries(Object.entries(aces).map(([d, allow]) => [d, { descriptor: d, allow, deny: 0 }]));

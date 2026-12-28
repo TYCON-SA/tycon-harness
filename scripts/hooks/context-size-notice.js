@@ -224,9 +224,9 @@ function run(evento, { env = process.env, home = os.homedir(), tree, now = Date.
 // 832 mil tokens sin cortar en sus puntos de control. `marker.js complete-step` lo pide al cerrar cada paso pesado; ahí
 // es el corte, así que lo dice cada vez que la sesión está sobre el umbral, sin el tramo de 100 mil del aviso.
 const PASOS_PESADOS = { implement: 'Implementar', 'run-tests': 'Correr las pruebas', reviewers: 'Revisores',
-  'adversarial-pass': 'Pase adversarial', 'live-check': 'Probar en vivo',
+  'adversarial-pass': 'Revisión a fondo', 'live-check': 'Probar en vivo',
   // el marcador viejo, por número
-  4: 'Implementar', 5: 'Revisores', '5b': 'Pase adversarial', '7c': 'Probar en vivo' };
+  4: 'Implementar', 5: 'Revisores', '5b': 'Revisión a fondo', '7c': 'Probar en vivo' };
 
 /** La conversación de la sesión donde la guarda Claude Code (`~/.claude/projects/<carpeta>/<sesión>.jsonl`), o null. */
 function conversacionDe(home, sid) {

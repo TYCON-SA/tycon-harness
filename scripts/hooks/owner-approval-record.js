@@ -8,7 +8,9 @@
  *                                       elegida en un cuadro de modo de trabajo de la sesión (no aprueba nada); si es el
  *                                       cuadro de un permiso que ya no espera, le dice a la coordinadora que no aprobó nada
  *                                       Si la pregunta trae el sello de una decisión con código, la aplica en el momento
- *                                       (scripts/lib/owner-decisions.js `alClick`): la sesión no repite ningún comando
+ *                                       (scripts/lib/owner-decisions.js `alClick`): la sesión no repite ningún comando.
+ *                                       «Solo dejarlo local» en el cuadro de guardar queda anotado con su commit y su
+ *                                       rama (scripts/lib/keep-local-choice.js `alClick`)
  *   PostToolUseFailure de un comando  → si salió 126 o 127 sin llegar a correr, el click que gastó vuelve a valer, una
  *                                       vez (owner-window.js `devolverSiNoCorrio`)
  *
@@ -271,8 +273,21 @@ function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')
       deDecisiones = [aviso];
     }
   }
+  // «Solo dejarlo local» en el cuadro de guardar (keep-local-choice.js): se anota con su commit y su rama, y se le dice a
+  // la sesión en el mismo evento; lo que no se anota también se dice
+  let deLocal = [];
+  if (cuadro) {
+    try {
+      const respuestas = oa.respuestasDelCuadro(evento.tool_response);
+      if (respuestas.ok) deLocal = require(path.join(LIB, 'keep-local-choice.js')).alClick({ casa, sesion: String(evento.session_id || ''), respuestas: respuestas.respuestas }).avisos;
+    } catch (e) {
+      const aviso = `No pude anotar la elección de dejarlo local (${String((e && e.message) || e).slice(0, 160)}): el aviso de trabajo sin subir va a insistir como siempre.`;
+      anotarFalla(casa, aviso);
+      deLocal = [aviso];
+    }
+  }
   const tarde = clickTardio(casa, rs);
-  const avisos = [...sinEscribir, ...deDecisiones, ...(tarde ? [tarde] : [])];
+  const avisos = [...sinEscribir, ...deDecisiones, ...deLocal, ...(tarde ? [tarde] : [])];
   // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente
   if (avisos.length) escribir(salidaDelClick(avisos.join('\n\n')));
 }

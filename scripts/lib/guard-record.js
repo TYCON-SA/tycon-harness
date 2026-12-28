@@ -174,6 +174,12 @@ const FRENOS = {
   // Las pruebas de lo tocado que corre el empuje (scripts/hooks/pre-push-repo-rules.js con scripts/tools/test-changed.js):
   // un rojo es lo que frenaría. Está en sombra desde el código (lib/shadow-mode.js, IN_CODE): anota y deja salir.
   'pre-push-repo-rules': { reglas: ['pruebas-de-lo-tocado'], veredictos: ['bloqueo', 'paso'], sombra: true },
+
+  // Las reglas de los modos de trabajo en el camino corto (skills/tycon-pipeline/scripts/lib/rule-check.js, al correr
+  // `adhoc test`): nunca frena. `sombra` = una regla habría sumado un control que hoy no se pide, una vez por carril y por
+  // regla; `paso` con `sin-hallazgo` = un carril sin nada de más. La regla es el id de una regla de trabajo (de fábrica o
+  // de la organización, que es texto libre: lo que no tiene la forma de un id se anota «otra»), `no-medido` o `sin-hallazgo`.
+  'reglas-de-trabajo': { forma: /^[a-z0-9][a-z0-9-]{0,63}$/, veredictos: ['sombra', 'paso'], sombra: true },
 };
 
 const REGLA_DESCONOCIDA = 'otra';
@@ -260,7 +266,7 @@ const RELEVO = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}$/u;
 // Qué escape con nombre se usó y en qué sesión: `marker.js clear` busca acá quién autorizó cerrar una ejecución abierta,
 // y `close-as-debt` quién autorizó la deuda. Lista cerrada; un valor fuera de la lista no se anota y queda el aviso.
 const ESCAPES_CON_NOMBRE = ['TYCON_SAFETY_OFF', 'TYCON_PROD_LINT', 'TYCON_NEW_NAMES', 'set-autonomous', 'cerrar-la-ejecucion', 'story-skill-bypass', 'cerrar-como-deuda',
-  'TYCON_TEST_GATE', 'DOD_BYPASS', 'force-manual', 'trust-ran', 'ALLOW_DOD_EVIDENCE_WRITE', 'dod_runtime_exempt', 'advisors_exempt',
+  'TYCON_TEST_GATE', 'DOD_BYPASS', 'force-manual', 'trust-ran', 'ALLOW_DOD_EVIDENCE_WRITE', 'dod_runtime_exempt', 'advisors_exempt', 'aflojar-el-repo',
   'TYCON_NO_DEEP_REVIEW', 'no-deep-review', 'TYCON_STATUS_GATE', 'cambiar-el-estado', 'merge-bypass', 'external-pr', 'red-control-test-edit', 'TYCON_PRIVATE_PR_PUBLISH',
   'rojo-esperado-de-la-matriz', 'TYCON_MUTATION_CHECK', 'TYCON_STORY_REVIEW', 'no-mutation',
   // las firmas del carril corto, que el freno de seguridad anota con su nombre cuando las aprueba la ventana

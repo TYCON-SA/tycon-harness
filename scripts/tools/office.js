@@ -176,7 +176,9 @@ const CODEX_AGENT = /^(?:\S*[\\/])?(?:(?:node|bun)(?:\.exe)?\s+\S*[\\/])?codex(?
 const CLAUDE_AGENT_ACTIVE_MS = 3 * 60000;
 // Una tanda de agentes con la carpeta quieta hace más que esto ya terminó: sus archivos no se miran
 const AGENT_BATCH_KEEP_MS = 6 * 3600000;
-const REVIEW_STEPS = new Set(['reviewers', 'adversarial-pass', 'Revisores', 'Pase adversarial']);
+// El archivo de una sesión guarda el paso por su nombre: con una versión anterior del arnés, la revisión a fondo viene así
+const OLD_REVIEW_NAME = 'Pase adversarial';
+const REVIEW_STEPS = new Set(['reviewers', 'adversarial-pass', 'Revisores', 'Revisión a fondo', OLD_REVIEW_NAME]);
 
 /**
  * Cuántos agentes de Codex corren bajo este proceso, mirando sus descendientes en `processes`. El lanzador de Node y su
@@ -906,7 +908,7 @@ function flowRuns({ agents, stepOf, halfwayCards = [], closedRuns = [] }) {
     if (a.tipo === 'pipeline') { paso = stepOf.get(a) || null; if (!paso) ahora = 'Terminó la ejecución'; }
     else if (RUN_ENDED.has(a.tipo)) ahora = a.tipo === 'finished' ? 'Terminó la ejecución' : 'Espera entrar a main';
     else if (a.tipo === 'archivo') {
-      paso = a.espera === 'que apruebes el plan' ? 'approve-plan' : FLOW.stepIdOfName(a.paso);
+      paso = a.espera === 'que apruebes el plan' ? 'approve-plan' : a.paso === OLD_REVIEW_NAME ? 'adversarial-pass' : FLOW.stepIdOfName(a.paso);
       if (!paso && a.espera !== SAVE_WAIT) continue;
       if (!paso) ahora = 'Terminó la ejecución';
     } else continue;

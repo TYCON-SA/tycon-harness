@@ -382,6 +382,110 @@ function lintPaquetes(txt, opts = {}) {
   }];
 }
 
+/** ── (5) la llave del dev: qué renglón afloja un control, antes y después ───────────────────────────────────────────
+ * Un repo puede aflojar un control con un renglón (decisión 341): lo escribe el asistente sólo con el click del dev
+ * (on-frontmatter-write.js) y el pedido dice qué se aflojó (scripts/ci/tycon-ci-gate.js). Cada valor se lee como lo lee
+ * su control: `pipeline.*` como `gateEnabledForRepo` (story-gate-io.js), `deep_review` como `deepReviewConfig`
+ * (pipeline-shared.js), los archivos de una palabra como `modoDeArchivo` (atdd-commit-gate.js). Afloja lo que deja un
+ * control por debajo de lo de fábrica y antes no lo estaba; sacar lo que el repo sumaba vuelve a fábrica y sólo se nombra.
+ */
+const ARCHIVO_QUE_AFLOJA = /(?:^|\/)(\.tycon\/(?:advisors\.ya?ml|atdd-gate|story-evidence-gate))$/i;
+function relQueAfloja(ruta) {
+  // `.tycon/./atdd-gate` y `x/../.tycon/atdd-gate` son el mismo archivo
+  const m = ARCHIVO_QUE_AFLOJA.exec(require('path').posix.normalize(require('./path-shape.js').slashPath(ruta || '') || '.'));
+  return m ? m[1] : null;
+}
+const esArchivoQueAfloja = (ruta) => relQueAfloja(ruta) !== null;
+// lo que la organización pide del pase adversarial (`deep_review.default`: always, auto o null), para decir cuando un
+// renglón del repo apaga algo que ella pide siempre (decisión 354)
+const politicaDeLaOrganizacion = () => require('./pipeline-models.js').orgDeepReview().value;
+
+const pipelineEnFalse = (txt, llave) => {
+  const bloque = String(txt || '').match(/^pipeline:\s*\n((?:[ \t]+.*\n?)*)/m);
+  return !!bloque && new RegExp(`^[ \\t]+${llave}:\\s*false\\b`, 'm').test(bloque[1]);
+};
+const deepReview = (txt) => {
+  for (const linea of String(txt || '').split(/\r?\n/)) {
+    if (/^\s*#/.test(linea) || linea.trim() === '') continue;
+    const m = linea.match(/^deep_review\s*:\s*(always|off|auto)\b/i);
+    if (m) return m[1].toLowerCase();
+  }
+  return null;
+};
+// Lo que dice una llave que es una lista, la escriba el repo como la escriba: estas listas las lee un agente, no un lector
+// de YAML, así que cuenta cualquier forma. En bloque (con o sin sangría en el `-`), `[a, b]` en uno o varios renglones,
+// un valor suelto o dentro de un mapa `{llave: [..]}`, en cualquier lugar del archivo y sin comentarios. Se juntan las
+// palabras de lo que la llave alcanza: ante la duda sobra una palabra (y se pide el click), nunca falta una
+function valoresDeLlave(txt, llave) {
+  const lineas = String(txt || '').split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, ''));
+  const llaveEn = new RegExp(`(^|[\\s{,'"])${llave.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]?\\s*:`);
+  const sangria = (l) => l.match(/^\s*/)[0].length;
+  const abiertos = (t) => (t.match(/[[{]/g) || []).length - (t.match(/[\]}]/g) || []).length;
+  const out = new Set();
+  for (let i = 0; i < lineas.length; i++) {
+    const m = llaveEn.exec(lineas[i]);
+    if (!m) continue;
+    let cuerpo = lineas[i].slice(m.index + m[0].length);
+    let j = i;
+    for (let prof = abiertos(cuerpo); prof > 0 && j + 1 < lineas.length; prof += abiertos(lineas[j])) cuerpo += `\n${lineas[++j]}`;
+    if (j === i && cuerpo.trim() === '') {
+      const base = sangria(lineas[i]);
+      while (j + 1 < lineas.length) {
+        const s = lineas[j + 1];
+        if (s.trim() !== '' && !(sangria(s) > base || (sangria(s) === base && /^\s*-(\s|$)/.test(s)))) break;
+        cuerpo += `\n${s}`;
+        j += 1;
+      }
+    }
+    for (const w of cuerpo.split(/[\s,[\]{}]+/)) {
+      const t = w.replace(/^-$/, '').replace(/^['"]+|['"]+$/g, '').trim();
+      if (t) out.add(t);
+    }
+  }
+  return [...out];
+}
+const modoDeUnaPalabra = (txt) => {
+  if (txt == null) return null;
+  const t = String(txt).toLowerCase();
+  return t.includes('block') ? 'block' : (t.includes('off') ? 'off' : null);
+};
+
+/**
+ * Los cambios de `viejo` a `nuevo` (null: el archivo no existía, o se borra) que tocan un control:
+ * `{ tipo: 'afloja' | 'saca-lo-sumado', clave, valor, control }`. Otro archivo: [].
+ */
+function cambiosDeControl({ archivo, viejo, nuevo }) {
+  const rel = relQueAfloja(archivo);
+  if (!rel) return [];
+  const out = [];
+  const dice = (tipo, clave, valor, control) => out.push({ tipo, clave, valor: String(valor), control });
+  if (!/advisors\.ya?ml$/i.test(rel)) {
+    const antes = modoDeUnaPalabra(viejo);
+    const ahora = modoDeUnaPalabra(nuevo);
+    const control = /atdd/i.test(rel) ? 'el aviso de la prueba antes que el código, al guardar' : 'el aviso de los criterios sin verificar, al guardar';
+    if (ahora === 'off' && antes !== 'off') dice('afloja', rel, 'off', control);
+    // de `block` a `off` es una sola cosa, que afloja: no es además volver a lo de fábrica
+    if (antes === 'block' && ahora !== 'block' && ahora !== 'off') dice('saca-lo-sumado', rel, ahora || '(sin el archivo)', control);
+    return out;
+  }
+  for (const [llave, control] of [['story_gate', 'el freno de editar código sin historia ni camino corto'], ['story_skill_gate', 'el freno de escribir historias sin la herramienta de historias']]) {
+    if (pipelineEnFalse(nuevo, llave) && !pipelineEnFalse(viejo, llave)) dice('afloja', `pipeline.${llave}`, 'false', control);
+  }
+  const drAntes = deepReview(viejo);
+  const drAhora = deepReview(nuevo);
+  if (drAhora === 'auto' && drAntes !== 'auto') dice('afloja', 'deep_review', 'auto', 'el pase adversarial pedido para todo el repo: lo decide el riesgo de cada cambio');
+  if (drAntes === 'always' && drAhora !== 'always' && drAhora !== 'auto') dice('saca-lo-sumado', 'deep_review', drAhora || '(sin la clave)', 'el pase adversarial en cada historia del repo');
+  const nuevas = (leer) => { const a = new Set(leer(viejo)); return leer(nuevo).filter((x) => !a.has(x)); };
+  const sacadas = (leer) => { const n = new Set(leer(nuevo)); return leer(viejo).filter((x) => !n.has(x)); };
+  const excl = nuevas((t) => valoresDeLlave(t, 'business_endpoint_excludes'));
+  if (excl.length) dice('afloja', 'e2e_realness.business_endpoint_excludes', excl.join(', '), 'el hallazgo grave de una parte del sistema fingida en las pruebas de navegador');
+  const perdon = nuevas((t) => valoresDeLlave(t, 'auto_waive'));
+  if (perdon.length) dice('afloja', 'auto_waive', perdon.join(', '), 'los avisos de los revisores, que se perdonan solos');
+  const rutas = sacadas((t) => valoresDeLlave(t, 'deep_review_always_paths'));
+  if (rutas.length) dice('saca-lo-sumado', 'deep_review_always_paths', rutas.join(', '), 'el pase adversarial en las carpetas delicadas del repo');
+  return out;
+}
+
 /**
  * Todo junto. `txtCommiteado` opcional (sin él, el chequeo (3) no corre).
  * @returns {{hallazgos: Array, ok: boolean}}
@@ -397,4 +501,4 @@ function lintConfig({ repoRoot, txtCarpeta, txtCommiteado }) {
   return { hallazgos, ok: hallazgos.length === 0 };
 }
 
-module.exports = { ESQUEMA, claves, lista, escalar, lintEsquema, lintSeamMuerta, lintExclusionesQueCrecen, lintPaquetes, lintConfig, specsE2e, llavesSinRegistrar, archivosQueLeenLaConfig, NO_SON_DE_LA_CONFIG };
+module.exports = { ESQUEMA, claves, lista, escalar, cambiosDeControl, esArchivoQueAfloja, relQueAfloja, valoresDeLlave, politicaDeLaOrganizacion, lintEsquema, lintSeamMuerta, lintExclusionesQueCrecen, lintPaquetes, lintConfig, specsE2e, llavesSinRegistrar, archivosQueLeenLaConfig, NO_SON_DE_LA_CONFIG };

@@ -99,8 +99,10 @@ test('T600f PrWaitCi_NoneForever_AndMergedDuringTheWait @T-600 — sin ninguna C
   const reloj = relojDeJuguete();
   const sinCi = async () => ({ ok: true, value: { state: 'none', stages: [] } });
   const r = await C.prWait({ rest: [], repo: 'acme/portal', number: '12', ci: true }, { leer: abiertoEn('wt/doc'), leerCi: sinCi, home, ahora: reloj.ahora, sleep: reloj.sleep, codeChanged: () => false });
-  assert.strictEqual(r.code, 2);
-  assert.match(r.error, /no tiene ninguna CI después de 15 lecturas/);
+  // no medido (T-2412): su código propio, y el texto no dice que todo está bien
+  assert.strictEqual(r.code, 4);
+  assert.match(r.text, /^no medido: .*no tiene ninguna CI después de 15 lecturas/);
+  assert.doesNotMatch(r.text, /no hay nada que esperar/);
   // 🔴 mutación: no volver a leer el pedido tras una lectura de la CI fallida (sale 2 en vez de merged)
   const estados = ['open', 'merged'];
   let lecturas = 0;
@@ -127,7 +129,57 @@ test('T600d PrWaitCi_Shapes @T-600 — --ci va con --number y de 60 s para arrib
   const reloj = relojDeJuguete();
   const falla = async () => ({ ok: false, reason: 'red', detail: 'sin red' });
   const r = await C.prWait({ rest: [], repo: 'acme/portal', number: '11', ci: true, interval: '60' }, { leer: abiertoEn('wt/z'), leerCi: falla, home, ahora: reloj.ahora, sleep: reloj.sleep, codeChanged: () => false });
-  assert.strictEqual(r.code, 2);
-  assert.match(r.error, /la lectura de la CI del pedido 11 de acme\/portal falló 3 veces seguidas: sin red/);
+  assert.strictEqual(r.code, 4);
+  assert.match(r.text, /^no medido: pr-wait --ci: la lectura de la CI del pedido 11 de acme\/portal falló 3 veces seguidas: sin red/);
+});
+
+// 🔴 Falla con: una espera que no pudo leer sale con el 2 de los argumentos mal escritos y el motivo sólo por la salida
+//    de errores, o con 1 (el rojo de --ci) si algo se cae; quien la deja de fondo la toma por verde o por rojo (T-2412).
+test('T2412a PrWait_NoMedido_CodigoPropioYRenglonUltimo @T-2412 — sin leer el pedido, su lista o su CI sale 4 con «no medido: …» en la salida normal', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'coord-ciwait-'));
+  const falla = async () => ({ ok: false, reason: 'no_medido', detail: 'sin conexión con la plataforma' });
+  const sin = { home, sleep: async () => {}, codeChanged: () => false };
+  const pedido = await C.prWait({ rest: [], repo: 'acme/portal', number: '7', interval: '1' }, { ...sin, leer: falla, cuidador: () => null });
+  const ci = await C.prWait({ rest: [], repo: 'acme/portal', number: '7', ci: true, interval: '60' }, { ...sin, leer: falla });
+  const lista = await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32', interval: '1' }, { ...sin, listar: falla });
+  for (const r of [pedido, ci, lista]) {
+    assert.strictEqual(r.code, C.PR_WAIT_NO_MEDIDO, JSON.stringify(r));
+    assert.strictEqual(C.PR_WAIT_NO_MEDIDO, 4);
+    assert.match(r.text, /^no medido: .*sin conexión con la plataforma/);
+    assert.ok(!r.text.includes('\n'), 'un renglón');
+    assert.strictEqual(r.error, undefined, 'el motivo va en la salida normal, último');
+  }
+  // un error que se escapa sale 4, no 1 (el rojo de --ci) ni el código de node
+  const caida = await C.prWaitEnd(Promise.reject(new Error('se cayó la capa')));
+  assert.deepStrictEqual(caida, { code: 4, text: 'no medido: pr-wait se cortó sin terminar de leer: se cayó la capa' });
+  assert.deepStrictEqual(await C.prWaitEnd(Promise.resolve({ code: 0, text: 'ci verde' })), { code: 0, text: 'ci verde' });
+});
+
+// 🔴 Falla con: un borrador cuya validación no arranca sola queda sin corrida y la espera sigue 15 lecturas en silencio, o
+//    corta con un motivo que no dice que es un borrador ni cómo se encola (T-2394).
+test('T2394 PrWaitCi_BorradorSinCorrida_LoDiceYCorta @T-2394 — un borrador sin ninguna CI corta a las 3 lecturas con su renglón; uno publicado espera las 15', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'coord-ciwait-'));
+  const reloj = relojDeJuguete();
+  let lecturasCi = 0;
+  const sinCi = async () => { lecturasCi += 1; return { ok: true, value: { state: 'none', stages: [] } }; };
+  const borrador = async (number) => ({ ok: true, value: { number, state: 'open', draft: true, sourceBranch: 'wt/b' } });
+  const r = await C.prWait({ rest: [], repo: 'acme/portal', number: '21', ci: true }, { leer: borrador, leerCi: sinCi, home, ahora: reloj.ahora, sleep: reloj.sleep, codeChanged: () => false });
+  assert.strictEqual(r.code, 4);
+  assert.strictEqual(lecturasCi, 3);
+  assert.match(r.text, /^no medido: el pedido 21 de acme\/portal es un borrador y no tiene ninguna CI después de 3 lecturas: /);
+  assert.match(r.text, /no arranca sola/);
+  assert.match(r.text, /se encola a mano/);
+  assert.match(r.text, /pr-wait no encola nada/);
+  assert.ok(!r.text.includes('\n'), 'un renglón');
+  // un borrador con su CI encolada a mano espera hasta que termine
+  const corre = [{ state: 'running', stages: [] }, { state: 'running', stages: [] }, { state: 'running', stages: [] }, { state: 'succeeded', stages: [] }];
+  const enCola = await C.prWait({ rest: [], repo: 'acme/portal', number: '22', ci: true }, { leer: borrador, leerCi: async () => ({ ok: true, value: corre.shift() }), home, ahora: reloj.ahora, sleep: reloj.sleep, codeChanged: () => false });
+  assert.deepStrictEqual(enCola, { code: 0, text: 'ci verde' });
+  // uno que no es borrador no corta a las 3: un filtro de rutas o una CI lenta esperan las 15
+  lecturasCi = 0;
+  const publicado = await C.prWait({ rest: [], repo: 'acme/portal', number: '23', ci: true }, { leer: abiertoEn('wt/p'), leerCi: sinCi, home, ahora: reloj.ahora, sleep: reloj.sleep, codeChanged: () => false });
+  assert.strictEqual(publicado.code, 4);
+  assert.strictEqual(lecturasCi, 15);
+  assert.doesNotMatch(publicado.text, /borrador/);
 });
 

@@ -257,3 +257,115 @@ test('Doctor_ConFetch_AvisaElRepoSinReglaYElNoMedido_NuncaRojo', () => {
   const d3 = doctor({ ...ok, env: { ...ok.env, TYCON_HARNESS_HEALTH: '1' } }, true);
   assert.deepStrictEqual([d3.items.length, d3.extra.branch_approval], [0, null]);
 });
+
+// ── El alta de un producto: la regla en main de todos los repos del proyecto (ensure-branch-approval.js) ──────────────
+const ENSURE = path.join(ROOT, 'integrations', 'azure-devops', 'scripts', 'ensure-branch-approval.js');
+const PRODUCTO = ['Backend', 'Formularios', 'Historias'];
+
+/** Los repos del proyecto como los devuelve `az repos list`; `sinRama` son los que todavía no tienen ninguna rama. */
+function proyecto(m, nombres = PRODUCTO, sinRama = []) {
+  fs.writeFileSync(path.join(m.fix, 'repos-Producto.json'), JSON.stringify(nombres.map((n) => (sinRama.includes(n)
+    ? { id: `id-${n}`, name: n } : { id: `id-${n}`, name: n, defaultBranch: 'refs/heads/main' }))));
+  for (const n of sinRama) fs.writeFileSync(path.join(m.fix, `repo-${n}.json`), JSON.stringify({ id: `id-${n}`, name: n }));
+}
+function asegurar(m, extra = [], extraEnv = {}) {
+  const r = spawnSync(process.execPath, [ENSURE, '--project', 'acme/Producto', ...extra], { env: { ...m.env, ...extraEnv }, encoding: 'utf8', timeout: 60000 });
+  return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}`, stdout: r.stdout || '' };
+}
+const creadas = (m) => {
+  const log = path.join(m.fix, 'llamadas.log');
+  return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('politica-crear\t')).map((l) => JSON.parse(l.slice(l.indexOf('\t') + 1)).args) : [];
+};
+const valor = (args, k) => args[args.indexOf(k) + 1];
+
+test('Alta_TresReposSinRegla_LaPoneEnLosTresYLaRelee_Sale0', () => {
+  const m = mundo();
+  proyecto(m);
+  const r = asegurar(m);
+  assert.strictEqual(r.code, 0, r.out);
+  for (const n of PRODUCTO) assert.match(r.out, new RegExp(`✓ acme/Producto/${n} · main: .*la puse ahora`), r.out);
+  const c = creadas(m);
+  assert.deepStrictEqual(c.map((a) => valor(a, '--repository-id')), PRODUCTO.map((n) => `id-${n}`));
+  // los valores de la skill, y no otros, con la organización y el proyecto explícitos
+  for (const a of c) {
+    assert.deepStrictEqual(['--branch', '--minimum-approver-count', '--creator-vote-counts', '--reset-on-source-push', '--blocking', '--enabled', '--project', '--org'].map((k) => valor(a, k)),
+      ['main', '1', 'true', 'true', 'true', 'true', 'Producto', 'https://dev.azure.com/acme']);
+  }
+  // repetirlo no duplica: ya está y sirve, no crea nada
+  const otra = asegurar(m, ['--json']);
+  assert.strictEqual(otra.code, 0, otra.out);
+  assert.strictEqual(creadas(m).length, 3, 'la segunda vuelta no crea ninguna');
+  assert.deepStrictEqual(JSON.parse(otra.stdout).repos.map((x) => [x.result, x.created]), PRODUCTO.map(() => ['sirve', false]));
+});
+
+test('Alta_DosConReglaYUnoSin_SoloLaPoneDondeFalta', () => {
+  const m = mundo();
+  proyecto(m);
+  sembrar(m, [politica()], 'id-Backend');
+  sembrar(m, [politica({}, { scope: [{ repositoryId: 'id-Formularios', refName: 'refs/heads/main', matchKind: 'Exact' }] })], 'id-Formularios');
+  const r = asegurar(m, ['--json']);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.deepStrictEqual(creadas(m).map((a) => valor(a, '--repository-id')), ['id-Historias']);
+  assert.deepStrictEqual(JSON.parse(r.stdout).repos.map((x) => [x.repo, x.result, x.created]),
+    [['acme/Producto/Backend', 'sirve', false], ['acme/Producto/Formularios', 'sirve', false], ['acme/Producto/Historias', 'sirve', true]]);
+});
+
+test('Alta_ReglaFloja_LaDiceYNoLaCambia_Sale1', () => {
+  const m = mundo();
+  proyecto(m);
+  sembrar(m, [politica()], 'id-Backend');
+  sembrar(m, [politica({}, { scope: [{ repositoryId: 'id-Historias', refName: 'refs/heads/main', matchKind: 'Exact' }] })], 'id-Historias');
+  const floja = [politica({ isBlocking: false }, { scope: [{ repositoryId: 'id-Formularios', refName: 'refs/heads/main', matchKind: 'Exact' }] })];
+  sembrar(m, floja, 'id-Formularios');
+  const r = asegurar(m);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /✗ acme\/Producto\/Formularios · main: .*no frena el pedido/, r.out);
+  assert.match(r.out, /no la cambio/, r.out);
+  assert.deepStrictEqual(creadas(m), [], 'no crea otra al lado de la floja');
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(m.fix, 'politicas-id-Formularios.json'), 'utf8')), floja, 'la floja quedó como estaba');
+});
+
+test('Alta_RepoSinMainTodavia_NoMedidoSale2YSigueConLosOtros', () => {
+  const m = mundo();
+  proyecto(m, PRODUCTO, ['Historias']);
+  const r = asegurar(m);
+  assert.strictEqual(r.code, 2, r.out);
+  assert.match(r.out, /\? acme\/Producto\/Historias: no medido — /, r.out);
+  assert.deepStrictEqual(creadas(m).map((a) => valor(a, '--repository-id')), ['id-Backend', 'id-Formularios'], 'los otros dos sí la tienen');
+});
+
+test('Alta_AzureSinContestar_NoMedidoSale2SinCrear', () => {
+  for (const sabotaje of [{ TYCON_AZ_FAIL: 'repos-listar' }, { TYCON_AZ_GARBAGE: 'repos-listar' }]) {
+    const m = mundo();
+    proyecto(m);
+    const r = asegurar(m, [], sabotaje);
+    assert.strictEqual(r.code, 2, `${JSON.stringify(sabotaje)}: ${r.out}`);
+    assert.match(r.out, /no medido/, r.out);
+    assert.deepStrictEqual(creadas(m), []);
+  }
+  // la regla de un repo que no se pudo leer no se crea a ciegas
+  const m = mundo();
+  proyecto(m);
+  const r = asegurar(m, [], { TYCON_AZ_FAIL: 'politicas:id-Formularios' });
+  assert.strictEqual(r.code, 2, r.out);
+  assert.match(r.out, /\? acme\/Producto\/Formularios: no medido/, r.out);
+  assert.ok(!creadas(m).some((a) => valor(a, '--repository-id') === 'id-Formularios'));
+  // Azure que no deja crearla: el repo queda sin la regla, nombrado, y sale 1
+  const n = mundo();
+  proyecto(n, ['Historias']);
+  const c = asegurar(n, [], { TYCON_AZ_FAIL: 'politica-crear' });
+  assert.strictEqual(c.code, 1, c.out);
+  assert.match(c.out, /✗ acme\/Producto\/Historias · main: .*no pude ponerla/, c.out);
+});
+
+test('Alta_ProyectoSinReposOMalUsado_Sale2', () => {
+  const m = mundo();
+  const v = asegurar(m);
+  assert.strictEqual(v.code, 2, v.out);
+  assert.match(v.out, /no medido — Azure DevOps no lista ningún repo en acme\/Producto/, v.out);
+  for (const args of [[], ['--project', 'solo'], ['--project', 'acme/Producto', '--unknown'], ['--project', '-x/Producto']]) {
+    const r = spawnSync(process.execPath, [ENSURE, ...args], { env: m.env, encoding: 'utf8', timeout: 60000 });
+    assert.strictEqual(r.status, 2, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+    assert.match(`${r.stdout}${r.stderr}`, /uso: ensure-branch-approval\.js/);
+  }
+});

@@ -1075,7 +1075,8 @@ test('tanda 4: el plan y la vuelta extra son decisiones de su guion, con la preg
 const { FIRMAS_DE_ARCHIVO } = require('../lib/signatures.js');
 
 test('tanda 5: cada firma sobre un archivo tiene su tipo, con el comando sign-file y su firma', () => {
-  assert.equal(FIRMAS_DE_ARCHIVO.length, 6);
+  // con aflojar-el-repo, la llave del dev (decisión 341)
+  assert.equal(FIRMAS_DE_ARCHIVO.length, 7);
   for (const f of FIRMAS_DE_ARCHIVO) {
     const t = od.TIPOS[`sign-file:${f}`];
     assert.ok(t, `falta el tipo de ${f}`);

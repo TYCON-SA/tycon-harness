@@ -512,6 +512,26 @@ and the problem is shown above the selector. When you pick a mode, without reloa
 Modes, actions and rules come from the same readers the harness runs on: the tab does not edit them. With work modes
 off, the tab is the same as always.
 
+**Work modes, each mode drawn.** With work modes on, above the selector there is a link to a separate page
+(`/como-trabaja/modos`), also only for maintainers. At the top, the active modes, with the default marked; the archived
+ones, apart and folded. In the middle, the chosen mode as a column of cards, one per step and with the screen names:
+
+- Each card says who runs the step: the harness, the dev's session, a separate agent or a person. "Approve the plan" is
+  the stop of the "The plan" box, below "Draft the plan" and "Review the plan".
+- A step the mode does not run takes one line, dimmed, with "does not run". The four steps no mode removes carry a
+  lock. A step that one of your organization's rules adds to the mode is dashed: "sometimes, if it touches something
+  sensitive".
+- On the left, the loops with their limit: "if there are errors, up to 3 times".
+
+Touching a card shows its details on the side: what it does, who runs it, its loops, its level and effort where it uses
+them, what it checks inside and its extra actions, as text. With no card open, the side shows the mode's data: whether it
+has a story, whether it goes first in the queue, how many steps it runs, which ones it leaves out and which ones it adds
+if it touches something sensitive. At the bottom, what a person decides in any mode.
+
+It is view only: there is nothing to change. A broken mode is listed at the top with its reason, and it is fixed by hand
+in the profile repo. Without the profile repo, the page says the same as Configuration and draws the four factory modes.
+With work modes off, the page says they are off.
+
 <!-- maintainers-only -->
 ### Hours and tokens
 

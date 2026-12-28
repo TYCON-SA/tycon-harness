@@ -6760,7 +6760,7 @@ test('T76 2.79-Firmas_PorNivelConMatrizYSinIds @story-2.79 @ac-69 — en el nave
 
 // 2.79-Firmas_UnaSolaTablaConNivel
 // 🔴 Falla con: la tabla «El nivel de cada firma» todavía aparte, una cosa cubierta sin su selector de nivel o con dos
-//    (`browser-test:no`, que comparte la fila de su firma, o `emergency`, que no tiene firma del catálogo), la misma firma con un nombre en
+//    (`save:sensible`, que comparte la fila de su firma, o `emergency`, que no tiene firma del catálogo), la misma firma con un nombre en
 //    la fila y otro en su selector de nivel, o subir el nivel que deja «Delegada» en el selector de quién firma de la fila.
 test('T78 2.79-Firmas_UnaSolaTablaConNivel @story-2.79 @ac-71 — una tabla con firma, nivel y quién; un selector por cada nivel; subir a 2 saca «Delegada» en la fila', async () => {
   const SIG = SIGS_79();
@@ -6789,7 +6789,7 @@ test('T78 2.79-Firmas_UnaSolaTablaConNivel @story-2.79 @ac-71 — una tabla con 
     // una de las dos cosas que cubre una firma, en la fila de su firma; lo cubierto sin firma del catálogo, en su fila y
     // sin grupo
     const sel = (id) => nodos().find((n) => n.tag === 'select' && n.attrs['data-path'] === id);
-    assert.strictEqual(filaDe(sel('approvals.nivel.browser-test:no')).attrs['data-firma-grupo'], 'browser-test:prepare,browser-test:no', `${idioma}: no hacer la prueba con navegador, en la fila de esa prueba`);
+    assert.strictEqual(filaDe(sel('approvals.nivel.save:sensible')).attrs['data-firma-grupo'], 'save,save:sensible', `${idioma}: guardar algo sensible, en la fila de guardar`);
     const suelta = filaDe(sel('approvals.nivel.emergency'));
     assert.strictEqual(suelta.attrs['data-nivel-suelto'], 'emergency', `${idioma}: la emergencia, en su fila`);
     assert.strictEqual(suelta.attrs['data-firma-grupo'], undefined, `${idioma}: sin grupo de firma`);
@@ -6894,7 +6894,7 @@ test('DeepReviewDefault_EditableOnSite_NoOff @story-7.54 @ac-6 — la política 
   // 🔴 rojo: la sección no existe, el selector ofrece «off», o un off se propone sin el motivo de la firma.
   const s = ORG.seccionPorId('paseAdversarial');
   assert.ok(s, 'hay una sección del pase adversarial');
-  assert.deepStrictEqual([s.titulo, s.archivo, s.repo, s.lector, s.claves, s.idCorto], ['Pase adversarial', 'team-repos.json', 'perfil', 'team-repos.js', ['deep_review'], 'repos']);
+  assert.deepStrictEqual([s.titulo, s.archivo, s.repo, s.lector, s.claves, s.idCorto], ['Revisión a fondo', 'team-repos.json', 'perfil', 'team-repos.js', ['deep_review'], 'repos']);
   const rev = (dr) => ORG.revisar({ seccion: 'paseAdversarial', texto: ORG.formatJson(TR_BASE), borrador: { deep_review: dr }, lectores: { 'team-repos.js': TR } });
   for (const v of ['always', 'auto']) {
     const bien = rev({ default: v });

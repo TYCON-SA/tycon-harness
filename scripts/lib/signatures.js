@@ -69,7 +69,6 @@ const LEVELS_EN = Object.freeze({
   'plan-approval': 'approve the plan (level 2 if the story is sensitive: risk-class works it out, and then the plan and its mockup are approved only by the owner, with a click or an «approved», even if the profile names plan-approval:delicada; level 1 is also approved by the approved verdict of the automatic review, with or without a coordinator, unless plan_review.routine_approval is person)',
   'extra-round': 'one more round of reviewers past the cap (the first of the run goes without a signature if nothing about security or data is open; from the second on, the owner signs it, or the designated coordinator with the owner away)',
   'save': 'save: commit, push and pull requests, if no commit touches anything sensitive',
-  'browser-test:prepare': 'prepare the browser test (no longer asked: the story decides, and e2e-setup.js runs without a signature)',
   'adhoc-lane': 'open a quick fix without a story, within the quota (a low-risk one, only tests, documentation or harness scripts with no data change, is signed by the designated coordinator by default; the profile makes it the owner\'s only with approvals.owner_only)',
   'compare-waiver': 'exempt a command the story modifies from the comparison with main (the designated coordinator signs it by default; the profile makes it the owner\'s only with approvals.owner_only)',
   'refresh-after-main': 're-sign the controls after pulling main, with no change of your own (no longer asked: the script checks it is what the owner signed plus what main brought, says it is not needed, and the review accepts it with that record)',
@@ -83,7 +82,6 @@ const LEVELS_EN = Object.freeze({
   'critical-waiver': 'waive a critical finding',
   'runtime-waiver': 'accept a criterion that cannot be tested live, or exempt the whole story',
   'manual-test': 'mark a criterion as tested by hand',
-  'browser-test:no': 'say no to the browser test (no longer asked: the person\'s answer goes into the story, without a signature)',
   'adversarial-skip': 'skip the adversarial pass',
   'atdd-skip': 'skip "tests first" for a run',
   'review-skip': 'answer «skip» to the question of whether to run the adversarial pass on the code (only the owner: their window, click or typed «approved»)',
@@ -98,6 +96,7 @@ const LEVELS_EN = Object.freeze({
   'escape:story-skill-bypass': 'write a story without the story skill',
   'escape:advisors_exempt': 'exempt a story from the reviewers',
   'escape:red-control-test-edit': "edit a control's old test that was failing",
+  'escape:aflojar-el-repo': "loosen a repo's control with a line of its configuration: the assistant writes it only with the dev's click; by hand, in the dev's editor, it is not asked",
   'escape:set-autonomous': 'change the autonomous mode of a run',
   'designation-confirm': 'confirm which session is the coordinator of this machine',
   'designation-set': "name a session as this machine's coordinator, with a click in its tab",
@@ -117,7 +116,6 @@ const LEVELS_EN = Object.freeze({
 const LEVELS = Object.freeze([
   ['plan-approval', 1, AMBOS, 'aprobar el plan (nivel 2 si la historia es delicada: lo calcula risk-class, y entonces el plan y su maqueta los aprueba sólo el dueño, con su click o su «aprobado», aunque el perfil nombre plan-approval:delicada; el nivel 1 lo aprueba también el veredicto aprobado de la revisión automática, con o sin coordinadora, salvo con plan_review.routine_approval: person)'],
   ['save', 1, AMBOS, 'guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible'],
-  ['browser-test:prepare', 1, AMBOS, 'preparar la prueba con navegador (ya no se pide: lo decide la historia, y e2e-setup.js corre sin firma)'],
   ['adhoc-lane', 1, AMBOS, 'abrir un arreglo rápido sin historia, dentro del cupo (el de riesgo bajo, sólo pruebas, documentación o guiones del arnés sin cambio de datos, lo firma la coordinadora designada por defecto; el perfil lo vuelve sólo del dueño con approvals.owner_only)'],
   ['adhoc-lane:ci-rojo', 1, AMBOS, 'abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas; el de su propio pull request lo abre la sesión sin firma, y esta firma se pide sólo para otra sesión)'],
   ['compare-waiver', 1, AMBOS, 'eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only)'],
@@ -133,7 +131,6 @@ const LEVELS = Object.freeze([
   ['critical-waiver', 2, AMBOS, 'eximir un hallazgo crítico'],
   ['runtime-waiver', 2, AMBOS, 'aceptar un criterio imposible de probar en vivo, o eximir la historia entera'],
   ['manual-test', 2, AMBOS, 'marcar un criterio como probado a mano'],
-  ['browser-test:no', 2, AMBOS, 'decir que no a la prueba con navegador (ya no se pide: la respuesta de la persona queda en la historia, sin firma)'],
   ['adversarial-skip', 2, AMBOS, 'saltear el pase adversarial'],
   ['atdd-skip', 2, AMBOS, 'saltear «pruebas primero» en una ejecución'],
   ['review-skip', 2, AMBOS, 'contestar «skip» a la pregunta de si correr el pase adversarial sobre el código (sólo el dueño: su ventana, su click o su «aprobado»)'],
@@ -160,6 +157,7 @@ const LEVELS = Object.freeze([
   ['escape:origin-change', 3, AMBOS, 'cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación'],
   ['escape:global-git-config', 3, AMBOS, 'cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación'],
   ['owner-key', 3, AMBOS, 'la llave del dueño: suspender al instante los controles del arnés en esta máquina, hasta 7 días y en los repos que nombra (no producción, borrado ni forzado): el click del dueño en una decisión, nunca por delegación'],
+  ['escape:aflojar-el-repo', 3, AMBOS, 'aflojar un control del repo con un renglón de su configuración: el asistente lo escribe sólo con el click del dev; a mano, en su editor, no se pide'],
 ].map(([id, level, profiles, approves]) => Object.freeze({ id, level, profiles, approves, approvesEn: LEVELS_EN[id] || null })));
 
 // lo que cubre cada firma de hoy que no es su propio id de la tabla: las dos que juntan dos cosas de distinto peso y
@@ -167,7 +165,6 @@ const LEVELS = Object.freeze([
 const COVERS = Object.freeze({
   'escape:no-mutation': ['escape:TYCON_MUTATION_CHECK'],
   'save': ['save', 'save:sensible'],
-  'browser-test': ['browser-test:prepare', 'browser-test:no'],
   'escape:dod_runtime_exempt': ['runtime-waiver'],
   'escape:ALLOW_DOD_EVIDENCE_WRITE': ['manual-test'],
   'escape:no-deep-review': ['adversarial-skip'],
@@ -191,7 +188,7 @@ const DELEGABLE_EXCEPTIONS = Object.freeze(['runtime-waiver', 'manual-test', 'es
 // las firmas sólo del dueño que la coordinadora pide para otra sesión sin delegarlas: le llegan al dueño en la pestaña de
 // ella (la ventana o el cuadro), así no tiene que entrar a la sesión que espera. Siguen siendo sólo suyas: el freno no
 // las pasa por la delegación (owner-window.js)
-const PARA_OTRA_SESION_SIN_DELEGAR = Object.freeze(['escape:dod_runtime_exempt', 'escape:advisors_exempt', 'escape:story-skill-bypass', 'adhoc-lane:datos']);
+const PARA_OTRA_SESION_SIN_DELEGAR = Object.freeze(['escape:dod_runtime_exempt', 'escape:advisors_exempt', 'escape:story-skill-bypass', 'escape:aflojar-el-repo', 'adhoc-lane:datos']);
 const otraSinDelegar = (id) => (PARA_OTRA_SESION_SIN_DELEGAR.includes(id) ? 'yes' : 'no');
 // las que la coordinadora designada firma por delegación aunque el perfil no las nombre en `approvals.delegated_signing`:
 // lo que deja de firmar el dueño no vuelve a él. Sin coordinadora las firma la persona que trabaja, con su click o su
@@ -235,6 +232,9 @@ const CON_NOMBRE = [
   ['ALLOW_DOD_EVIDENCE_WRITE', 'escribir a mano la evidencia de la prueba en vivo', 'file'],
   ['dod_runtime_exempt', 'eximir una story de la prueba en vivo', 'file'],
   ['advisors_exempt', 'eximir una story de los revisores', 'file'],
+  // la llave del dev (decisión 341): un renglón de la configuración del repo que afloja un control lo escribe el asistente
+  // sólo con esta firma sobre ese archivo (on-frontmatter-write.js); a mano, en su editor, el dev no la necesita
+  ['aflojar-el-repo', 'aflojar un control del repo con un renglón de su configuración', 'file'],
   ['no-deep-review', 'correr los guiones del pase adversarial con un --env-file, que puede cambiar su decisión', 'node --env-file=<archivo> pipeline.js start|deep-review-gate (o marker.js mark-adversarial-skipped)'],
   ['cambiar-el-estado', 'cambiar a mano el estado de una story', 'file'],
   ['merge-bypass', 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama', 'gh pr merge <n> --admin (o un merge, una regla o una política por la API)'],
@@ -266,6 +266,7 @@ const SI_SALE_MAL = Object.freeze({
   'escape:ALLOW_DOD_EVIDENCE_WRITE': 'la evidencia de la prueba en vivo queda escrita a mano, y puede decir algo que no pasó',
   'escape:dod_runtime_exempt': 'la historia entera queda sin prueba en vivo, y un error puede llegar a producción',
   'escape:advisors_exempt': 'la historia se cierra sin que ningún revisor la mire, y un error puede pasar sin que nadie lo vea',
+  'escape:aflojar-el-repo': 'un control del repo queda flojo y lo que frenaba pasa; el pedido lo dice, y se vuelve a prender sacando el renglón',
   'escape:merge-bypass': 'el cambio entra a main sin la cola ni la CI, o una política de la rama queda floja, y lo que la CI frenaba llega a main',
   'escape:external-pr': 'el código de alguien de afuera entra a main, y lo que hace corre en cada máquina que se actualiza',
   'escape:TYCON_PRIVATE_PR_PUBLISH': 'el pedido entra a main apenas pasan sus controles, aunque el dueño no lo haya leído',
@@ -279,7 +280,6 @@ const SI_SALE_MAL = Object.freeze({
   'compare-waiver': 'el cambio de ese comando entra sin compararse con la versión de main, y una diferencia que nadie declaró puede llegar a main',
   'runtime-waiver': 'un criterio queda sin probar en vivo, y un error puede llegar a producción',
   'manual-test': 'un criterio queda como probado sin una prueba automática que lo repita',
-  'browser-test': 'se prepara la prueba con navegador, o queda sin ella y un error de pantalla puede pasar',
   'lost-run': 'la ejecución se cierra y lo que le faltaba queda sin hacer',
   'lost-run:particion': 'se cierra una ejecución que la historia partida ya no necesitaba; lo hecho sigue en la copia de trabajo y se retoma con su tanda',
   'adversarial-skip': 'el código entra sin el pase adversarial, y un error que él encontraría puede llegar a main',
@@ -312,7 +312,6 @@ const APPROVES_EN = {
   'compare-waiver': 'exempt a command the story modifies from the comparison with main',
   'runtime-waiver': 'accept a criterion that cannot be tested live',
   'manual-test': 'mark a criterion as tested by hand',
-  'browser-test': 'set up the browser test, or say no to it',
   'lost-run': 'give up a run as lost and close it',
   'lost-run:particion': 'close a lost run that the split of its story into batches left without purpose',
   'adversarial-skip': 'skip the adversarial pass with a signed record',
@@ -343,6 +342,7 @@ const APPROVES_EN = {
   'escape:ALLOW_DOD_EVIDENCE_WRITE': 'write the live test evidence by hand',
   'escape:dod_runtime_exempt': 'exempt a story from the live test',
   'escape:advisors_exempt': 'exempt a story from the reviewers',
+  'escape:aflojar-el-repo': "loosen a repo's control with a line of its configuration",
   'escape:no-deep-review': "run the adversarial pass scripts with an --env-file, which can change its decision",
   'escape:cambiar-el-estado': "change a story's status by hand",
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies",
@@ -376,7 +376,6 @@ const SIGNATURES = Object.freeze([
   { id: 'runtime-waiver', approves: 'aceptar un criterio imposible de probar en vivo', command: 'marker.js runtime-waiver', otherSession: 'yes', terminal: 'marker.js runtime-waiver <historia> --terminal' },
   { id: 'compare-waiver', approves: 'eximir de la comparación con main a un comando que la historia modifica', command: 'marker.js compare-waiver --story <S> --command <candidato> --reason <R>', otherSession: 'yes', terminal: 'marker.js compare-waiver --story <S> --command <candidato> --reason <R> --terminal' },
   { id: 'manual-test', approves: 'marcar un criterio como probado a mano', command: 'marker.js mark-tested --acs', otherSession: 'yes', terminal: 'marker.js mark-tested --acs --terminal' },
-  { id: 'browser-test', approves: 'preparar la prueba con navegador, o decirle que no', command: 'e2e-setup.js prepare (o defer --no), sin firma: ya no se pide', otherSession: 'yes', terminal: 'no hace falta: corre sin firma', noLongerAsked: true },
   { id: 'lost-run', approves: 'dar por perdida una ejecución y cerrarla', command: 'marker.js clear-session --lost (o restore)', otherSession: 'yes', terminal: 'marker.js clear-session --lost --terminal (o restore --terminal)' },
   // la ejecución que la partición de su historia dejó sin objeto: el freno la elige por la bandera, y el guion comprueba
   // antes de la firma que la historia se partió después de la apertura
@@ -452,11 +451,11 @@ const SIGNATURES = Object.freeze([
 const ESCAPES = SIGNATURES.filter((s) => s.id.startsWith('escape:')).map((s) => s.id);
 // lo que nunca se delega (delegated-signing.js NUNCA_DELEGABLES) no entra al grupo que se delega junto; editar la prueba
 // de un control tampoco: se delega sólo nombrándola
-const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'TYCON_PRIVATE_PR_PUBLISH', 'origin-change', 'global-git-config', 'red-control-test-edit']);
+const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'TYCON_PRIVATE_PR_PUBLISH', 'origin-change', 'global-git-config', 'red-control-test-edit', 'aflojar-el-repo']);
 const ESCAPES_DEL_GRUPO = ESCAPES.filter((id) => ![...POR_GUION, ...POR_SU_PASO].includes(id.slice('escape:'.length)) && !FUERA_DEL_GRUPO.includes(id.slice('escape:'.length)));
 
 const GROUPS = Object.freeze(Object.fromEntries(['refresh-after-main', 'adversarial-skip', 'critical-waiver', 'escape-phrases',
-  'plan-approval', 'browser-test', 'runtime-waiver', 'compare-waiver', 'manual-test', 'extra-round', 'control-change', 'lost-run']
+  'plan-approval', 'runtime-waiver', 'compare-waiver', 'manual-test', 'extra-round', 'control-change', 'lost-run']
   .map((g) => [g, Object.freeze(g === 'escape-phrases' ? ESCAPES_DEL_GRUPO : [g])])));
 
 /**
@@ -522,6 +521,9 @@ const RETIRED = Object.freeze({
   'escape:TYCON_SAFETY_OFF': 'apagar el freno de seguridad para un comando: la variable ya no apaga nada; la salida es la emergencia',
   'escape:TYCON_PROD_LINT': 'apagar la revisión de producción del commit: la variable ya no apaga nada; la salida es la emergencia del commit',
   'escape:TYCON_NO_DEEP_REVIEW': 'pedir que se saltee el pase adversarial: la variable no lo saltea; saltearlo lo firma adversarial-skip',
+  // ya no se pedía: la prueba con navegador la decide la historia y e2e-setup.js corre sin firma. Su lugar en el catálogo lo
+  // toma aflojar-el-repo (decisión 341), sin subir el tope de tipos de firma
+  'browser-test': 'preparar la prueba con navegador, o decirle que no: ya no se pide; lo decide la historia, y e2e-setup.js corre sin firma',
 });
 function isRetired(v) { return Object.prototype.hasOwnProperty.call(RETIRED, v); }
 function isForm(v) { return Object.prototype.hasOwnProperty.call(DELEGABLE_FORMS, v); }
