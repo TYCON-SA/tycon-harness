@@ -1878,6 +1878,17 @@ test('T14d PrLine_LoSumado_ConElNombreDelPaso_YNoEntreLosQueNoTiene @story-9.10 
   const sin = lineas();
   assert.ok(sin.includes('Se sumó: pase — lo pide la regla Base de datos, por db/0042.sql'), sin.join('\n'));
   assert.ok(sin.some((l) => l.startsWith('Pasos que este modo no tiene') && l.includes(PASO)), sin.join('\n'));
+  // la revisión del plan que sumó una regla (parte de «Aprobar el plan», no un paso) sale con el nombre del modo
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${fila({ paso: 'plan-review', renglon: 'revisión del plan: lo pide la regla Base de datos, por db/0042.sql' })}\n`);
+  const revision = lineas();
+  assert.ok(revision.includes('Se sumó: Revisar el plan — lo pide la regla Base de datos, por db/0042.sql'), revision.join('\n'));
+  assert.ok(!revision.some((l) => l.startsWith('Pasos que este modo no tiene') && l.includes('Revisar el plan')), revision.join('\n'));
+  // un archivo o un renglón con caracteres de control no le cambian la terminal a quien lee el pedido
+  const ESC = String.fromCharCode(27);
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${fila({ paso: 'adversarial-pass', archivo: `db/${ESC}[31m0042.sql`, renglon: `pase: lo pide la regla Base${ESC}[2J de datos, por x` })}\n`);
+  const sucias = lineas();
+  assert.ok(sucias.some((l) => l.startsWith('Se sumó: ')), sucias.join('\n'));
+  assert.ok(!sucias.some((l) => l.includes(ESC)), JSON.stringify(sucias));
 });
 
 test('T14c PrLine_ElPlan_LoQueNoSeMideSeDice @story-9.10 @ac-14', () => {

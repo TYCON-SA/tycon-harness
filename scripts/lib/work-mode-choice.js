@@ -747,9 +747,10 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
     if (tanda != null && !tandas.includes(tanda)) continue;
     if (l.name === 'plan-approval' && l.status === 'ok' && l.aprobador) aprobaciones.set(`${tanda}\0${l.story || ''}`, l);
     if (l.name === 'rule-added' && l.renglon) {
-      // el texto del registro, en un renglón: un nombre de archivo con un salto de línea no arma un renglón falso
+      // el texto del registro, en un renglón y sin caracteres de control: un nombre de archivo con un salto de línea no
+      // arma un renglón falso, ni uno con un escape le cambia la terminal a quien lo lee
       // «pase: lo pide la regla X, por a.sql» (rule-check.js renglon): el control antes de los dos puntos, el motivo después
-      const sinArchivo = una(String(l.renglon).replace(/, por .*$/, ''), 160);
+      const sinArchivo = una(sinControles(String(l.renglon).replace(/, por .*$/, '')), 160);
       const corte = sinArchivo.match(/^([^:]+): (.*)$/);
       const motivo = (corte ? corte[2] : sinArchivo) + (sinRama ? ' (rama sin anotar)' : '');
       const clave = `${l.regla || ''}\0${motivo}`;
@@ -758,19 +759,19 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
       const paso = l.paso && nombreDelPaso.has(String(l.paso)) ? String(l.paso) : null;
       if (paso && !r.pasos.includes(paso)) r.pasos.push(paso);
       if (paso) sumados.set(tanda, new Set([...(sumados.get(tanda) || []), paso]));
-      const archivo = l.archivo ? una(l.archivo, 160) : null;
+      const archivo = l.archivo ? una(sinControles(l.archivo), 160) : null;
       if (archivo && !r.archivos.includes(archivo)) r.archivos.push(archivo);
       reglas.set(clave, r);
     }
   }
   for (const l of aprobaciones.values()) {
-    if (l.aprobador === 'persona' && /^regla:/.test(String(l.fuente || ''))) porRegla.set(l.tanda == null ? null : String(l.tanda), una(porQueAprobo(l), 200));
+    if (l.aprobador === 'persona' && /^regla:/.test(String(l.fuente || ''))) porRegla.set(l.tanda == null ? null : String(l.tanda), una(sinControles(porQueAprobo(l)), 200));
   }
   const out = [];
   if (conAprobacion) {
     const varias = new Set([...aprobaciones.values()].map((l) => l.story || '')).size > 1;
     out.push(...(aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan${varias && l.story ? ` (historia ${una(l.story, 40)})` : ''}: `
-      + `${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'} · ${una(porQueAprobo(l), 200)}`)
+      + `${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'} · ${una(sinControles(porQueAprobo(l)), 200)}`)
       : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama']));
   }
   // → «Se sumó: Revisión a fondo — lo pide la regla X, por a.sql y 2 más»; un renglón sin el paso anotado, con su control
