@@ -169,9 +169,14 @@ process.stdout.write(JSON.stringify({ seen, logged }));`);
 });
 
 test('T9 ValidatorRecord_FaltaUnaParte_MismoMotivoQueElFreno: «reinstalá el arnés», como al cargar el freno', () => {
-  const copy = path.join(fs.mkdtempSync(path.join(HOME, 'arbol-')), 'scripts');
+  // la copia tiene la forma del arnés (la skill y el `scripts/lib` de la raíz, donde vive el lector de textos que el freno
+  // carga al lado): así la única parte que falta es la que la prueba saca
+  const arbol = fs.mkdtempSync(path.join(HOME, 'arbol-'));
+  const copy = path.join(arbol, 'skills', 'tycon-pipeline', 'scripts');
   const scripts = path.join(__dirname, '..');
   fs.cpSync(scripts, copy, { recursive: true, filter: (s) => !/[\\/]tests([\\/]|$)/.test(s.slice(scripts.length)) && path.basename(s) !== 'bash-gate-scripts.js' });
+  const raizLib = path.join(scripts, '..', '..', '..', 'scripts', 'lib');
+  fs.cpSync(raizLib, path.join(arbol, 'scripts', 'lib'), { recursive: true, filter: (s) => !/[\\/]tests([\\/]|$)/.test(s.slice(raizLib.length)) });
   const reason = (code) => inChild(`let reason = null; try { ${code} } catch (e) { reason = e.message; } process.stdout.write(JSON.stringify({ reason }));`).reason;
   const viaRecord = reason(`require(${JSON.stringify(path.join(copy, 'lib', 'validator-record.js'))}).escritosPorTerminal('echo x > a.txt', process.cwd());`);
   const viaGate = reason(`require(${JSON.stringify(path.join(copy, 'on-bash-write-gate.js'))});`);
