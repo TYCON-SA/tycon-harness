@@ -833,6 +833,8 @@ test('T20 Topics_NadieLoUsaEnLaCorrida @story-9.4 @ac-24 @story-9.9 @ac-7', () =
   };
   carpetas.forEach(recorrer);
   assert.ok(carpetas.length >= 1);
+  // rule-check.js los usa para nombrar la regla de cada control; nadie más de la corrida
   assert.deepStrictEqual(quienes.sort(), ['skills/tycon-pipeline/scripts/lib/pipeline-risk.js', 'skills/tycon-pipeline/scripts/lib/risk-paths.js',
+    'skills/tycon-pipeline/scripts/lib/rule-check.js',
     'skills/tycon-pipeline/scripts/tests/risk-by-content.test.js', 'skills/tycon-pipeline/scripts/tests/topics.test.js']);
 });
