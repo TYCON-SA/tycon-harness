@@ -384,8 +384,8 @@ idénticos en cada corrida y enterraban el resumen real (feedback del dev 2026-0
 - {qué se verificó DE VERDAD — corrido, no leído: "la suite pasó entera", "el endpoint respondió 200 contra DevHost"}
 - {qué quedó pendiente o diferido, si hay algo}
 - Advisors: {🟢 limpio | 🟡 N warnings, ninguno bloqueante}
-- Lo más difícil de deshacer: {sólo con el resumen final prendido, ver abajo}
-- Lo que decidí sin preguntarte: {sólo con el resumen final prendido, ver abajo}
+{si va el resumen final (abajo): - Lo más difícil de deshacer: … · si no, estos dos renglones no se escriben}
+{si va el resumen final (abajo): - Lo que decidí sin preguntarte: …}
 
 Está listo para commitear: la ventana de permiso te pregunta antes de guardar.
 
