@@ -1074,6 +1074,8 @@ const versionOfDir = (dir) => { const m = readManifest(dir); return m && m.versi
 // casa escrita con otra caja, o /tmp y /private/tmp, hace parecer libre la versión en uso y la limpieza la borra)
 const canon = (p) => { let r = path.resolve(p); try { r = fs.realpathSync(r); } catch (_) { /* no está: tal cual */ } return process.platform === 'win32' ? r.toLowerCase() : r; };
 const sameDir = (a, b) => Boolean(a && b) && canon(a) === canon(b);
+// ¿corre desde `dir` este programa? (este módulo vive dentro de la versión que lo trajo)
+const runsFrom = (dir) => { const d = canon(dir); const here = canon(__dirname); return here === d || here.startsWith(d + path.sep); };
 // el mismo NOMBRE (sin seguir enlaces): para validar lo que nombra un diario
 const plain = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
 const sameName = (a, b) => Boolean(a && b) && typeof a === 'string' && typeof b === 'string' && plain(a) === plain(b);
@@ -1293,6 +1295,10 @@ function cleanupVersions(ctx, state, out, { log = null, tasks = {} } = {}) {
   for (const n of names) {
     const dir = path.join(own.versions, n);
     if (linked.some((t) => sameDir(t, dir))) continue;
+    // la versión desde la que corre este programa (la deshecha por una vuelta atrás en este mismo arranque) queda para el
+    // arranque siguiente, que ya corre desde otra: borrada, lo que este programa carga después ya no está y el arranque
+    // se cae antes de grabar el estado
+    if (runsFrom(dir)) { out.kept.push(dir); out.lines.push(`${dir} queda para el próximo arranque: este programa corre desde ahí`); continue; }
     const named = isNamed(ctx, dir, { state, tasks });
     // (lo nombrado también va a doctor, por el nombre de la versión, como lo pendiente)
     if (named) { namedBy[n] = named; out.kept.push(dir); out.lines.push(`${dir} no se borra: lo nombra ${named}`); continue; }

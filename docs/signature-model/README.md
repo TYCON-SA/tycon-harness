@@ -431,6 +431,12 @@ falla y no graba nada. `Fix` es el arranque del #3422: `harness/` más nueva que
   ahí: la versión siguiente fallaba por lo mismo. `NoFalseMark` no lo veía porque el modelo no tiene la copia. Desde
   T-2371, con la salud pendiente, el doctor no cuenta como faltante lo que la versión juzgada ya no trae. Lo que sí trae
   y falta sigue dando falla. Lo prueba el caso CC de `harness-release.test.sh`.
+- **También fuera: la limpieza de `versions/` en la forma con enlaces (T-2379).** Una salud pendiente que sale en rojo al
+  arrancar vuelve por el enlace, y la versión deshecha queda sin enlace en el mismo arranque que corre desde ella. La
+  limpieza la borraba ahí, lo que el programa cargaba después ya no estaba y el arranque se caía sin grabar: el estado
+  seguía en la versión deshecha con la salud pendiente. El modelo no lo ve porque no tiene carpetas ni la limpieza. La
+  limpieza ahora deja la versión desde la que corre el programa para el arranque siguiente
+  (`harness-release-links.test.sh`, T16).
 - **El candado que reintenta (#3418)** no cambia ningún paso: tomar el candado sigue siendo un paso que pasa o no.
 
 ## 15. La actualización del freno de producción (`GuardUpdate.tla`)
