@@ -23,7 +23,8 @@
  * Lo que no se mide, con su motivo: la copia propia del freno de producción (`scripts/production/guard-libs/`), que se
  * actualiza sólo al reinstalar el freno y cuya diferencia con la compartida decide `guard-libs-check.js`; y, del mapa de
  * renombres (`scripts/lib/renames.json`), la ruta vieja de cada entrada («"old":»), que a propósito es una guía que ya no
- * existe. Su ruta nueva sí se mira.
+ * existe. Su ruta nueva sí se mira. Tampoco la lista de denegación ni la tabla de reemplazos de `scripts/publishing/`,
+ * que nunca se publican y nombran rutas viejas a propósito.
  *
  * Correr: node --test scripts/tests/cited-guide-paths.test.js
  *         TYCON_PRIVATE_TREE=<clon del repo de mantenimiento> node --test scripts/tests/cited-guide-paths.test.js
@@ -41,6 +42,10 @@ const FOLDERS = ['scripts', 'agents', 'skills', 'commands', 'claude-md-blocks', 
 const EXTENSIONS = /\.(c|m)?js$|\.sh$|\.ps1$|\.md$|\.json$|\.ya?ml$|^pre-commit|^pre-push|^commit-msg/;
 const SKIPPED = [
   { prefix: 'scripts/production/guard-libs/', reason: 'copia propia del freno de producción: cambia al reinstalarlo y la compara guard-libs-check.js' },
+  // nunca se publican (check-publishable-tree.js, ALWAYS_EXCLUDED): sólo están en una copia propia del árbol, y nombran
+  // rutas viejas a propósito, para reconocerlas y reemplazarlas
+  { prefix: 'scripts/publishing/denylist', reason: 'la lista de denegación: nombra rutas viejas a propósito y no se publica' },
+  { prefix: 'scripts/publishing/replacements', reason: 'la tabla de reemplazos: nombra rutas viejas a propósito y no se publica' },
 ];
 /** Historias que citan los reemplazos a propósito: los modifican para retirarlos. */
 const SHIM_STORIES = [

@@ -61,14 +61,33 @@ function lab(t, files = {}, ceilings = {}) {
 const run = (repo, ...args) => spawnSync(process.execPath, [SCRIPT, '--root', repo, ...args], { encoding: 'utf8' });
 const numbered = (n, prefix) => Array.from({ length: n }, (_, i) => `${prefix}(${i});`).join('\n');
 
+/**
+ * En el árbol armado (una copia propia del árbol con el público encima: trae `.tycon/internal-forms.json`), el código
+ * que trajo el público: lo que el commit local de la superposición agregó o cambió. Los techos son del arnés que se
+ * publica; lo que esa copia tiene sólo para ella no es ese arnés. Fuera del árbol armado, null: se cuenta todo.
+ * Un árbol armado cuyo último commit no es el de la superposición falla: sin él no se sabe qué es del público.
+ */
+function publicCodeOfAssembledTree() {
+  if (!fs.existsSync(path.join(ROOT, '.tycon', 'internal-forms.json'))) return null;
+  const subject = git(ROOT, 'log', '-1', '--format=%s').stdout.trim();
+  assert.match(subject, /^arnés de GitHub [0-9a-f]{40} sobre la punta /, `el árbol armado no termina en el commit de la superposición («${subject}»): no sé qué trajo el público`);
+  const r = git(ROOT, 'diff', '--name-only', '--no-renames', '--diff-filter=AM', '-z', 'HEAD^', 'HEAD');
+  assert.strictEqual(r.status, 0, `no pude leer lo que trajo el público: ${r.stderr}`);
+  return new Set(r.stdout.split('\0').filter(Boolean));
+}
+
 let real = null;
 /** El censo del árbol real, contado una sola vez porque tarda segundos: `counts`, `ceilings` y las rutas que leyó. */
 function realCensus() {
   if (real) return real;
   const files = new Set();
   const { readFileSync } = fs;
+  const publicCode = publicCodeOfAssembledTree();
   fs.readFileSync = (file, ...rest) => {
-    if (typeof file === 'string') files.add(path.relative(ROOT, file).split(path.sep).join('/'));
+    const rel = typeof file === 'string' ? path.relative(ROOT, file).split(path.sep).join('/') : null;
+    if (rel) files.add(rel);
+    // el código que no trajo el público se lee vacío: no suma renglones, copias, funciones ni cargas
+    if (publicCode && rel && /\.(js|cjs|mjs|sh|ps1)$/.test(rel) && !publicCode.has(rel)) return '';
     return readFileSync(file, ...rest);
   };
   try { real = { counts: census.count(ROOT), ceilings: census.readCeilings(ROOT), files: [...files] }; } finally { fs.readFileSync = readFileSync; }

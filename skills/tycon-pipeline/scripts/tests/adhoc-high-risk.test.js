@@ -1383,11 +1383,17 @@ test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
   }
   // 🔴 Falla con: los guiones que despliegan a producción fuera de lo grave: sin carril, su edición pasaba y la frenaba
   // recién el guardar (T-1561)
-  const sinCarril = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js')).controlGraveSinCarril;
-  for (const rel of ['scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh']) {
-    const r = sinCarril(path.join(arnes, rel));
-    assert.ok(r && r.value, `${rel} sin carril: ${JSON.stringify(r)}`);
-  }
+  // La regla sólo mira los repos del arnés, y para saber cuál lo es carga el criterio del arnés instalado en la máquina.
+  // Una máquina sin el arnés instalado (el agente de la CI de noche) decide por el nombre de la carpeta, y la carpeta del
+  // checkout no lo nombra. Por eso se pregunta en otro proceso, con el criterio de ESTE árbol (TYCON_GUIDES_DIR): mide
+  // el código que se prueba y no depende de lo que tenga instalado la máquina.
+  const despliegue = ['scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh'];
+  const pregunta = spawnSync(process.execPath, ['-e',
+    `const s = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'story-gate-io.js'))});
+     process.stdout.write(JSON.stringify(${JSON.stringify(despliegue)}.map((rel) => s.controlGraveSinCarril(require('path').join(${JSON.stringify(arnes)}, rel)))));`],
+  { encoding: 'utf8', env: { ...process.env, TYCON_GUIDES_DIR: arnes } });
+  assert.strictEqual(pregunta.status, 0, pregunta.stderr);
+  JSON.parse(pregunta.stdout).forEach((r, i) => assert.ok(r && r.value, `${despliegue[i]} sin carril: ${JSON.stringify(r)}`));
   // lo que salió de lo grave: en la historia sigue siendo de los controles, en el camino corto no
   for (const rel of ['scripts/hooks/pr-auto-complete-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {
     assert.equal(riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null }).rule, 'controles', `${rel} en la historia`);

@@ -34,4 +34,10 @@ const todas = as.todasDeTramite;
 as.esDeTramite = (o = {}) => deTramite({ ...o, arnes: o.arnes || ARNES_SIN_PERFIL });
 as.todasDeTramite = (firmas, o = {}) => todas(firmas, { ...o, arnes: o.arnes || ARNES_SIN_PERFIL });
 
+// el rol de la coordinadora (`approvals.relay_session`) cambia el texto del cuadro de nombrarla: con el perfil del equipo
+// encima, la prueba vería el cuadro con el rol y no el que espera
+const cw = require(path.join(LIB, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'critical-waivers.js'));
+const reenvia = cw.sesionQueReenvia;
+cw.sesionQueReenvia = (o = {}) => reenvia({ ...o, arnes: o.arnes || ARNES_SIN_PERFIL });
+
 module.exports = { ARNES_SIN_PERFIL };
