@@ -85,7 +85,7 @@ function notice(repo, now = Date.now(), { activeModes = () => 2 } = {}) {
   } else {
     lines.push(`Modos de trabajo: desde el ${dayOf(date)}, al empezar un trabajo en ${own ? 'el arnés' : 'un producto'} ${passed ? 'elegís' : 'vas a elegir'} en qué modo lo hacés. Es un click y seguís. ${startHere(date, passed ? 'Empezó' : 'Empieza')}`);
     if (!confirmed) lines.push('Es una fecha prevista y se puede correr: si cambia, te llega otro aviso. Hasta ese día no cambia nada.');
-    if (fs.existsSync(path.join(__dirname, '..', '..', GUIDE))) lines.push(`Qué trae cada modo: ~/.claude/${require('../setup/harness/tycon-home.js').PLACE_NAME}/${GUIDE}`);
+    if (fs.existsSync(path.join(__dirname, '..', '..', GUIDE))) lines.push(`Qué trae cada modo: ${require('../setup/harness/tycon-home.js').placePath('~').split(path.sep).join('/')}/${GUIDE}`);
   }
   return { key: `modes-launch/${passed ? 'desde' : 'antes'}${confirmed ? '' : '-prevista'}/${date}`, text: lines.join('\n') };
 }
