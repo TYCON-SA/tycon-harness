@@ -451,3 +451,72 @@ test('T40 CierreDeAprobarElPlan_DePuntaAPunta @story-9.10 @ac-6 @ac-13 @ac-14', 
     assert.ok(H.preparada.stderr.includes('ℹ️  revisión informativa (la story es delicada o la organización pide el click): informa, y el plan lo firma una persona.'), H.preparada.stderr);
   } finally { MR.limpiar(); }
 });
+
+// ── el viaje de versión: nueva, la anterior y nueva otra vez, con un control que sumó una regla ────────────────────────
+// 🔴 Falla con: un arnés viejo en el medio de la corrida que le hace perder al pedido qué regla sumó el control y por qué
+// archivo (el renglón sale de gates.log, nunca del marcador), o un renglón que el portón de la CI no acepta.
+const VERSION_ANTERIOR = 'v2026.12.27.3';
+test('T41 ViajeDeVersion_ElPedidoSigueNombrandoLaRegla @story-9.10 @ac-13', (t) => {
+  const tiene = spawnSync('git', ['-C', RAIZ, 'cat-file', '-e', `${VERSION_ANTERIOR}^{commit}`], { encoding: 'utf8', windowsHide: true, env: ENV_GIT });
+  if (tiene.status !== 0) { t.skip(`NO MEDIDO: ${VERSION_ANTERIOR} no está en la historia de este clon`); return; }
+  const vieja = tmp('pa-vieja-');
+  // `tar` corre en la carpeta de destino, sin recibirla como argumento (el tar de Git Bash toma `C:` por una máquina)
+  const archivo = spawnSync('git', ['-C', RAIZ, 'archive', VERSION_ANTERIOR], { maxBuffer: 512 * 1024 * 1024, windowsHide: true, env: ENV_GIT });
+  assert.strictEqual(archivo.status, 0, String(archivo.stderr));
+  const tar = spawnSync('tar', ['-x'], { cwd: vieja, input: archivo.stdout, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  assert.strictEqual(tar.status, 0, tar.stderr);
+  const MR = require('./lib/mode-run.js');
+  const MIGRACION = 'db/migrations/0042-alta.sql';
+  const RENGLON = `Se sumó: pase — lo pide la regla Base de datos, por ${MIGRACION}`;
+  const salida = (r) => `[${r.status}] ${r.stdout}${r.stderr}`;
+  try {
+    const E = MR.entorno({ modos: { 'modo-viaje': MR.modo('improvement', 'modo-viaje', 'Modo del viaje') }, nombre: 'Modo del viaje' });
+    MR.llave({ dir: E.casa, prendida: true });
+    const sid = 's-viaje';
+    const conLlave = `${E.env(sid).NODE_OPTIONS} --require ${path.join(E.casa, 'llave-de-los-modos-prendida.js')}`;
+    const env = E.env(sid, { env: { NODE_OPTIONS: conLlave } });
+    const nueva = (script, args) => E.correr(script, args, sid, { env: { NODE_OPTIONS: conLlave } });
+    // la versión anterior, con sus propios guiones y la misma casa
+    const anterior = (args) => spawnSync(process.execPath, [path.join(vieja, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'), ...args],
+      { encoding: 'utf8', env, input: '', cwd: E.dir, timeout: 120000, windowsHide: true });
+    fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', `  - src/a.js\n  - ${MIGRACION}`));
+    // 1. la nueva abre la corrida: al cerrar el arranque, la regla suma el pase por la migración declarada
+    const inicio = nueva('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous']);
+    assert.strictEqual(inicio.status, 0, salida(inicio));
+    const sumados = (E.leer(sid).workMode || {}).sumados || [];
+    assert.deepEqual(sumados.map((s) => [s.paso, s.regla, s.archivo]), [['adversarial-pass', 'base-de-datos', MIGRACION]], JSON.stringify(E.leer(sid).workMode));
+    // 2. la anterior sigue la corrida y reescribe el marcador
+    const vieja1 = anterior(['complete-step', 'validate-story', '--out-of-order']);
+    assert.strictEqual(vieja1.status, 0, salida(vieja1));
+    assert.ok(E.leer(sid).stepsCompleted.map(String).includes('validate-story'), 'la anterior cerró su paso');
+    // la anterior no conoce lo que sumaron las reglas: al reescribir el marcador lo pierde, y el pedido igual lo dice
+    assert.strictEqual((E.leer(sid).workMode || {}).sumados, undefined, JSON.stringify(E.leer(sid).workMode));
+    // 3. la nueva otra vez
+    const nueva2 = nueva('marker.js', ['complete-step', 'plan', '--out-of-order']);
+    assert.strictEqual(nueva2.status, 0, salida(nueva2));
+    // el renglón del pedido sale de gates.log: sigue diciendo qué regla lo pidió y por qué archivo
+    // como función, en la casa de la prueba: la llave ya cargó work-mode-choice.js y, cargado, no corre como comando
+    const deLinea = `const r = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))}).prLine({ repo: ${JSON.stringify(E.dir)}, base: 'origin/main' }); `
+      + 'process.stdout.write(JSON.stringify(r));';
+    const linea = spawnSync(process.execPath, ['-e', deLinea], { encoding: 'utf8', env, cwd: E.dir, windowsHide: true, timeout: 120000 });
+    assert.strictEqual(linea.status, 0, salida(linea));
+    const pr = JSON.parse(linea.stdout);
+    assert.strictEqual(pr.code, 0, linea.stdout);
+    const lineas = pr.lines;
+    assert.ok(lineas.includes(RENGLON), salida(linea));
+    assert.strictEqual(lineas.filter((l) => l.startsWith('Se sumó:')).length, 1, lineas.join('\n'));
+    // el portón de la CI acepta el pedido con ese texto: el registro del modo va en la rama y el renglón coincide
+    git(E.dir, 'add', '.tycon/work-mode-choices');
+    git(E.dir, 'commit', '-q', '-m', 'el modo de la corrida');
+    const cuerpo = path.join(tmp('pa-cuerpo-'), 'cuerpo.md');
+    fs.writeFileSync(cuerpo, `${lineas.join('\n')}\n\nEl resto del pedido.\n`);
+    const base = git(E.dir, 'rev-parse', 'origin/main').trim();
+    const codigo = `const r = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-gate.js'))}).revisarModo({ repo: ${JSON.stringify(E.dir)}, `
+      + `base: ${JSON.stringify(base)}, staged: false, fase: 'freno', prBody: ${JSON.stringify(cuerpo)} }); process.stdout.write(JSON.stringify({ hallazgos: r.hallazgos, linea: r.modo.linea }));`;
+    const porton = spawnSync(process.execPath, ['-e', codigo], { encoding: 'utf8', env, cwd: E.dir, windowsHide: true, timeout: 120000 });
+    assert.strictEqual(porton.status, 0, salida(porton));
+    const res = JSON.parse(porton.stdout);
+    assert.deepEqual(res.hallazgos, [], porton.stdout);
+    assert.strictEqual(res.linea, 'igual', porton.stdout);
+  } finally { MR.limpiar(); }
+});
