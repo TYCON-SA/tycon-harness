@@ -81,7 +81,7 @@ test('Arbol_NingunContadorPasaSuTecho — el arnés real no crece: subir un tech
   assert.deepStrictEqual(over, [], 'el arnés creció: sacá o juntá algo en este mismo pedido');
 });
 
-test('TechoSubido_VuelveConElRetiro —sin guiones de productos en scripts/ci, el techo de renglones no puede quedar por encima de 472209', () => {
+test('TechoSubido_VuelveConElRetiro — sin guiones de productos en scripts/ci, el techo de renglones no puede quedar por encima de 472209', () => {
   const { SCRIPTS } = require(path.join(ROOT, 'scripts', 'ci', 'product-scripts-retire.js'));
   const pending = (left, { ceiling, margin }) => left.length === 0 && (ceiling > 472209 || margin > 2000);
   // mira lo que hay en el árbol, no la fecha: el que saca los guiones devuelve el lugar en ese mismo pedido
@@ -93,7 +93,7 @@ test('TechoSubido_VuelveConElRetiro —sin guiones de productos en scripts/ci, e
   assert.strictEqual(pending(left, realCensus().ceilings['code-lines']), false, `los guiones ya salieron: en ${census.CEILINGS}, «code-lines» vuelve a 472209 con margen 2000`);
 });
 
-test('Censo_LaneCoversAlcanza —los renglones «lane-covers:» de esta suite cubren cada archivo que el censo lee', () => {
+test('Censo_LaneCoversAlcanza — los renglones «lane-covers:» de esta suite cubren cada archivo que el censo lee', () => {
   const { laneCovers } = require(path.join(ROOT, 'scripts', 'tools', 'test-changed.js'));
   const covers = laneCovers(fs.readFileSync(__filename, 'utf8'));
   const { files } = realCensus();
