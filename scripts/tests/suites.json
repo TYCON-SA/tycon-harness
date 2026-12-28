@@ -295,12 +295,6 @@
       "census": true
     },
     {
-      "__nota": "el aviso del pedido cuando un archivo que los casos del banco copian a mano suma una dependencia que no copian (scripts/ci/bench-copied-deps.js): avisa con el caso y la dependencia, no avisa lo copiado, lo viejo ni lo de un try, y nunca frena. Árboles de juguete con su propio git; sin red.",
-      "raiz": "arnes",
-      "ruta": "tests/bench-copied-deps.test.js",
-      "requiere": []
-    },
-    {
       "raiz": "arnes",
       "ruta": "tests/core-pack-names.test.js",
       "requiere": []
@@ -5418,6 +5412,18 @@
       "__nota": "Historia 9.5: el modo de trabajo que elige el dev al encargar (scripts/lib/work-mode-choice.js). El cuadro con el predeterminado primero, el click que lo registra, sin persona el predeterminado, subir siempre y bajar sólo antes de programar, la copia del modo con su huella, la línea del pedido, la propuesta de la coordinadora y la constancia de Codex. Apagado (LIVE) hasta la salida de los modos: las entradas no cambian nada. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-mode-choice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Con los modos apagados, un dev lee lo mismo que antes: abre sesión, camino corto, guardado y arranque del pipeline en una casa de juguete contra una foto (tests/fixtures/modes-off-texts.json); una copia con un texto cambiado o los modos prendidos da distinto. Cerca de un minuto.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-off-texts.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Volver a esta versión con el perfil del equipo ya sin las claves que reemplazan los modos: vale lo de fábrica y nadie dice que esté roto; con las claves, vale lo que dicen. Perfil inventado. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/profile-without-old-keys.test.js",
       "requiere": []
     },
     {

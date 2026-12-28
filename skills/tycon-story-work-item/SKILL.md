@@ -5,8 +5,7 @@ description: Crea el work item en Azure DevOps cuando se crea una story Mary+GOL
 
 # tycon-story-work-item — Crear el pedido de trabajo al crear la story
 
-> Se llamaba `tycon-ado-story-wi` hasta el 2026-10-22: el nombre viejo sigue andando, con un reemplazo
-> que manda acá.
+> Se llamaba `tycon-ado-story-wi` hasta el 2026-10-22. El nombre viejo ya no se instala: se invoca con éste.
 
 ## Propósito
 

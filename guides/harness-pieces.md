@@ -278,7 +278,6 @@ En [pieces/stories-and-publishing.md](pieces/stories-and-publishing.md):
 
 - [scripts/tools/tycon-backfill-followups.js](pieces/stories-and-publishing.md#scriptstoolstycon-backfill-followupsjs)
 - [scripts/lib/lint-story-frontmatter.js](pieces/stories-and-publishing.md#scriptsliblint-story-frontmatterjs)
-- [guides/wiki-topics.md](pieces/stories-and-publishing.md#guideswiki-topicsmd)
 - [scripts/hooks/engram-pre-commit.sh](pieces/stories-and-publishing.md#scriptshooksengram-pre-commitsh)
 - [scripts/lib/manifest-engram.js](pieces/stories-and-publishing.md#scriptslibmanifest-engramjs)
 - [guides/ci-gate.md](pieces/stories-and-publishing.md#guidesci-gatemd)

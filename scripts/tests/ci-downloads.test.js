@@ -18,8 +18,9 @@
 //     se puede seguir se cuenta. Un respaldo de mirror.gcr.io o de Docker Hub vale sólo con la misma huella que una
 //     imagen buena del mismo archivo, nombrada antes: es la misma imagen, y baja sólo si la principal niega (T-1782);
 //   · la pieza común (scripts/ci/pull-pinned-image.sh) es ese respaldo para todos (T-1959): su principal es de un
-//     registro sin corte y sus respaldos sólo del espejo de Google o de Docker Hub; una llamada a ella se juzga como el
-//     `docker pull` de la imagen que recibe, y la de `--file` no juzga nada: el Dockerfile se juzga solo. Lo que
+//     registro sin corte y sus respaldos sólo del espejo de Google o de Docker Hub (los del escáner de la imagen del
+//     sitio, también de ghcr.io); una llamada a ella se juzga como el `docker pull` de la imagen que recibe, una variable
+//     que guarda lo que imprime vale esa imagen, y la de `--file` no juzga nada: el Dockerfile se juzga solo. Lo que
 //     hace (el orden, la huella, la copia del Dockerfile) se prueba con un docker de juguete;
 //   · lo que ya existía y no cumple está en fixtures/ci-downloads-baseline.json, por archivo y con su motivo: un archivo
 //     con más de lo anotado da rojo nombrando cada renglón, y uno con menos, o que ya no está, pide bajar o sacar su
@@ -55,6 +56,8 @@ const HUELLA = /@sha256:[0-9a-f]{64}$/;
 // juzgan aparte (revisarPieza), y una llamada a ella se juzga como un `docker pull` de la imagen que recibe
 const PIEZA = 'scripts/ci/pull-pinned-image.sh';
 const LLAMA_A_LA_PIEZA = /(?:^|\/)pull-pinned-image\.sh$/;
+// sus listas: la principal, sus respaldos y de qué registros valen. El escáner tiene además ghcr.io, que no corta (T-2340)
+const FUENTES_DE_LA_PIEZA = [{ main: 'PRINCIPAL', backups: 'RESPALDOS', allowed: RESPALDOS }, { main: 'TRIVY', backups: 'TRIVY_BACKUPS', allowed: new Set(['ghcr.io', ...RESPALDOS]) }];
 // una fuente con su registro escrito (`host.con.punto/…`): un nombre corto sería Docker Hub sin decirlo
 const CON_REGISTRO = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/[a-z0-9._/-]+$/;
 
@@ -440,9 +443,14 @@ function valoresDeVariable(texto, nombre) {
     if (yaml) out.push(yaml[1].replace(/^(['"])(.*)\1$/, '$2'));
     const arg = body.match(new RegExp(`^ARG\\s+${nombre}=(\\S+)`));
     if (arg) out.push(arg[1].replace(/^(['"])(.*)\1$/, '$2'));
-    for (const t of tokens(body)) {
+    const ts = tokens(body);
+    for (const [i, t] of ts.entries()) {
       const m = t.v.match(asigna);
-      if (m && !t.crudo.startsWith('"') && !t.crudo.startsWith("'")) out.push(m[1]);
+      if (!m || t.crudo.startsWith('"') || t.crudo.startsWith("'")) continue;
+      // `X=$(bash …/pull-pinned-image.sh <imagen>)`: lo que imprime la pieza es esa imagen, de la fuente que la dio
+      const viaPiece = m[1] === '$' && ts[i + 1]?.v === '(' && ts[i + 2]?.v === 'bash' && LLAMA_A_LA_PIEZA.test(ts[i + 3]?.v || '')
+        && ts[i + 4] && !ts[i + 4].v.startsWith('-') && ts[i + 5]?.v === ')';
+      out.push(viaPiece ? ts[i + 4].v : m[1]);
     }
   }
   return [...new Set(out)];
@@ -594,31 +602,34 @@ function llamadasALaPieza(body) {
 }
 
 /**
- * Las fuentes de la pieza común: la principal (`PRINCIPAL=`) tiene que ser de un registro sin corte anónimo, y los
- * respaldos (`RESPALDOS="…"`, separados por espacios) sólo del espejo de Google o de Docker Hub, todas con su registro
- * escrito y cada una con un solo valor. Devuelve lo que está mal: [{ n, imagen, que }].
+ * Las fuentes de la pieza común, en sus dos pares (FUENTES_DE_LA_PIEZA): la principal (`PRINCIPAL=`, `TRIVY=`) tiene que
+ * ser de un registro sin corte anónimo, y los respaldos (`RESPALDOS="…"`, `TRIVY_BACKUPS="…"`, separados por espacios)
+ * sólo de los registros que ese par admite, todas con su registro escrito y cada una con un solo valor. Devuelve lo que
+ * está mal: [{ n, imagen, que }].
  */
 function revisarPieza(texto) {
   const out = [];
   const renglonDe = (nombre) => (renglones(texto).find((l) => l.body.startsWith(`${nombre}=`)) || { n: 0 }).n;
-  const principal = valoresDeVariable(texto, 'PRINCIPAL');
-  const respaldos = valoresDeVariable(texto, 'RESPALDOS');
-  if (principal.length !== 1 || !CON_REGISTRO.test(principal[0])) {
-    out.push({ n: renglonDe('PRINCIPAL'), imagen: principal.join(' ') || 'PRINCIPAL', que: 'la principal tiene que estar escrita una vez, con su registro' });
-  } else if (!SIN_CORTE.has(registroDe(principal[0]))) {
-    out.push({ n: renglonDe('PRINCIPAL'), imagen: principal[0], que: `la principal no es de un registro sin corte anónimo (${REGISTROS.join(', ')})` });
+  for (const { main, backups, allowed } of FUENTES_DE_LA_PIEZA) {
+    const principal = valoresDeVariable(texto, main);
+    const respaldos = valoresDeVariable(texto, backups);
+    if (principal.length !== 1 || !CON_REGISTRO.test(principal[0])) {
+      out.push({ n: renglonDe(main), imagen: principal.join(' ') || main, que: 'la principal tiene que estar escrita una vez, con su registro' });
+    } else if (!SIN_CORTE.has(registroDe(principal[0]))) {
+      out.push({ n: renglonDe(main), imagen: principal[0], que: `la principal no es de un registro sin corte anónimo (${REGISTROS.join(', ')})` });
+    }
+    const lista = respaldos.length === 1 ? respaldos[0].split(/\s+/).filter(Boolean) : [];
+    if (!lista.length) out.push({ n: renglonDe(backups), imagen: backups, que: 'los respaldos tienen que estar escritos una vez' });
+    for (const x of lista) {
+      if (!CON_REGISTRO.test(x)) out.push({ n: renglonDe(backups), imagen: x, que: 'un respaldo sin su registro escrito' });
+      else if (!allowed.has(registroDe(x))) out.push({ n: renglonDe(backups), imagen: x, que: `un respaldo de ${registroDe(x)}: sólo valen ${[...allowed].join(', ')}` });
+    }
   }
-  const lista = respaldos.length === 1 ? respaldos[0].split(/\s+/).filter(Boolean) : [];
-  if (!lista.length) out.push({ n: renglonDe('RESPALDOS'), imagen: 'RESPALDOS', que: 'los respaldos tienen que estar escritos una vez' });
-  for (const x of lista) {
-    if (!CON_REGISTRO.test(x)) out.push({ n: renglonDe('RESPALDOS'), imagen: x, que: 'un respaldo sin su registro escrito' });
-    else if (!RESPALDOS.has(registroDe(x))) out.push({ n: renglonDe('RESPALDOS'), imagen: x, que: `un respaldo de ${registroDe(x)}: sólo valen el espejo de Google y Docker Hub` });
-  }
-  // fuera de esas dos listas la pieza no nombra ningún registro: uno escrito en otro renglón no pasaría por el juicio
+  // fuera de esas listas la pieza no nombra ningún registro: uno escrito en otro renglón no pasaría por el juicio
   for (const { n, body } of renglones(texto)) {
-    if (/^(PRINCIPAL|RESPALDOS)=/.test(body)) continue;
+    if (FUENTES_DE_LA_PIEZA.some(({ main, backups }) => body.startsWith(`${main}=`) || body.startsWith(`${backups}=`))) continue;
     for (const m of body.matchAll(/(?:^|[\s"'=(])([a-z0-9-]+(?:\.[a-z0-9-]+)+\/[^\s"'$)]*)/g)) {
-      out.push({ n, imagen: m[1], que: 'un registro escrito fuera de PRINCIPAL y RESPALDOS' });
+      out.push({ n, imagen: m[1], que: 'un registro escrito fuera de las listas de fuentes' });
     }
   }
   return out;
@@ -1030,9 +1041,12 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
       ['principal de Docker Hub', pieza.replace(/^PRINCIPAL=.*$/m, 'PRINCIPAL=docker.io/library')],
       ['principal sin registro', pieza.replace(/^PRINCIPAL=.*$/m, 'PRINCIPAL=library')],
       ['respaldo de otro registro', pieza.replace(/^RESPALDOS=.*$/m, 'RESPALDOS="mirror.gcr.io/library quay.io/library"')],
+      ['una imagen oficial con respaldo de ghcr.io, que vale sólo para el escáner', pieza.replace(/^RESPALDOS=.*$/m, 'RESPALDOS="mirror.gcr.io/library ghcr.io/library"')],
       ['respaldo sin registro', pieza.replace(/^RESPALDOS=.*$/m, 'RESPALDOS="mirror.gcr.io/library library"')],
       ['respaldos sin valor escrito', pieza.replace(/^RESPALDOS=.*$/m, 'RESPALDOS="$1"')],
       ['sin respaldos', pieza.replace(/^RESPALDOS=.*$/m, '')],
+      ['escáner de Docker Hub', pieza.replace(/^TRIVY=.*$/m, 'TRIVY=docker.io/aquasec/trivy')],
+      ['respaldo del escáner de otro registro', pieza.replace(/^TRIVY_BACKUPS=.*$/m, 'TRIVY_BACKUPS="quay.io/aquasec/trivy"')],
       ['un registro más en el bucle', pieza.replace(`${BACKUPS_VAR}; do`, `${BACKUPS_VAR} quay.io/library; do`)],
       ['un docker pull suelto', pieza.replace(/^set -u$/m, 'set -u\ndocker pull docker.io/library/bash:3.2')],
     ]) {
@@ -1050,11 +1064,14 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
       '          echo "no la dio scripts/ci/pull-pinned-image.sh"',
       `          IMG=public.ecr.aws/docker/library/node:24@${h}`,
       '          ./scripts/ci/pull-pinned-image.sh "$IMG" || echo nada',
+      // lo que imprime la pieza se sigue sólo si la variable guarda eso y nada más: con un `|| echo`, no se sabe (T-2340)
+      `          OTHER=$(bash scripts/ci/pull-pinned-image.sh public.ecr.aws/docker/library/node:24@${h} || echo docker.io/library/node:24)`,
+      '          docker run --rm "$OTHER" true',
     ].join('\n');
     const r = copia(wf, yml, 'workflows');
     assert.deepStrictEqual(r.malas.filter((m) => m.archivo === wf).map((m) => m.n), [6, 7], JSON.stringify(r.malas.filter((m) => m.archivo === wf)));
-    assert.deepStrictEqual(r.buenas.filter((b) => b.archivo === wf).map((b) => b.n), [5, 12]);
-    assert.deepStrictEqual(r.noSeguidas.filter((m) => m.archivo === wf).map((m) => m.n), [9]);
+    assert.deepStrictEqual(r.buenas.filter((b) => b.archivo === wf).map((b) => b.n), [5, 12, 13]);
+    assert.deepStrictEqual(r.noSeguidas.filter((m) => m.archivo === wf).map((m) => m.n), [9, 14]);
     // la llamada de la pieza no vuelve buena a un `docker pull` de respaldo suelto: ése pide su principal con docker pull
     const sh = 'scripts/ci/pieza-y-respaldo-de-prueba.sh';
     const r2 = copia(sh, ['#!/usr/bin/env bash', `bash scripts/ci/pull-pinned-image.sh public.ecr.aws/docker/library/bash:3.2@${h}`,
@@ -1215,7 +1232,9 @@ test('T28 SiteImage_TrivyDesdeElEspejo @story-10.33 @ac-25 @ac-26', () => {
   const real = revisarElArbol(RAIZ);
   const rel = '.github/workflows/site-image.yml';
   const trivy = real.imgs.buenas.filter((b) => b.archivo === rel && /\/trivy:/.test(b.literal));
-  assert.strictEqual(trivy.length, 1, `esperaba una imagen de Trivy en ${rel}: ${JSON.stringify(real.imgs.buenas.filter((b) => b.archivo === rel))}`);
+  // dos menciones de la misma imagen: la bajada por la pieza común y el `docker run` de lo que ella dejó (T-2340)
+  assert.deepStrictEqual(trivy.map((b) => [Boolean(b.porLaPieza), b.sub]), [[true, 'pull'], [false, 'run']], `esperaba la bajada y el escaneo de Trivy en ${rel}: ${JSON.stringify(real.imgs.buenas.filter((b) => b.archivo === rel))}`);
+  assert.strictEqual(trivy[1].literal, trivy[0].literal);
   assert.match(trivy[0].literal, /^public\.ecr\.aws\/aquasecurity\/trivy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
   const guion = fs.readFileSync(path.join(RAIZ, 'scripts/ci/public-ci.sh'), 'utf8');
   const comentarios = guion.split(/\r?\n/).filter((l) => l.trim().startsWith('#')).join('\n');
@@ -1288,6 +1307,23 @@ test('T29 PullPinnedImage_RespaldoPorHuella @ficha-T-1959', { skip: process.plat
     assert.strictEqual(r.status, 1, 'ninguna fuente la dio');
     assert.strictEqual(r.out, '');
     assert.strictEqual(r.pulls.length, 9);
+  });
+
+  await t.test('el escáner de la imagen del sitio: si public.ecr.aws corta, ghcr.io y Docker Hub, con la misma versión y huella @ficha-T-2340', () => {
+    const v = `:0.75.0@${h}`;
+    const sources = [`public.ecr.aws/aquasecurity/trivy${v}`, `ghcr.io/aquasecurity/trivy${v}`, `docker.io/aquasec/trivy${v}`];
+    assert.deepStrictEqual(correr(['--sources', sources[0]]).out.split('\n'), sources);
+    let r = correr([sources[0]], { FAKE_DOCKER_DENY: 'public.ecr.aws' });
+    assert.strictEqual(r.status, 0, r.err);
+    assert.strictEqual(r.out, sources[1]);
+    assert.deepStrictEqual(r.pulls, [sources[0], sources[0], sources[0], sources[1]]);
+    r = correr([sources[0]], { FAKE_DOCKER_DENY: 'public.ecr.aws ghcr.io docker.io' });
+    assert.deepStrictEqual([r.status, r.out, r.pulls.length], [1, '', 9], 'ninguna fuente lo dio');
+    r = correr([sources[0]], { FAKE_DOCKER_DIGEST: `sha256:${'d'.repeat(64)}` });
+    assert.deepStrictEqual([r.status, r.out], [1, ''], 'con otra huella no vale, de ninguna fuente');
+    // otra imagen del mismo dueño no hereda los respaldos del escáner
+    const other = `public.ecr.aws/aquasecurity/trivy-db:2@${h}`;
+    assert.strictEqual(correr(['--sources', other]).out, other);
   });
 
   await t.test('lo que quedó con otra huella no vale, de ninguna fuente', () => {

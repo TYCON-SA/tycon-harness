@@ -1,0 +1,111 @@
+{
+ "steps": {
+  "abrir-sesion": {
+   "exit": 0,
+   "lines": []
+  },
+  "cuadro-del-camino-corto": {
+   "exit": 0,
+   "lines": [
+    "¿Abrir el arreglo rápido de una sesión, sin historia? Sesión ses-foto. Qué hace: Abre un arreglo rápido sin historia, con el cupo de la organización (8 archivos de implementación, o el que ya tenía) · La sesión declara que no cambia de dónde salen los datos ni quién los ve. Si sale mal: la sesión escribe código sin historia; se cierra el arreglo, y nada entra a main sin revisión. Cita de la sesión: «el pedido no guarda la sucursal». (firma adhoc-lane · sesión ses-foto-textos · código <id>)",
+    "Sí, aprobar",
+    "No",
+    "El comando: node marker.js adhoc set {\"reason\":\"el pedido no guarda la sucursal\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"src/Pedidos/Base.cs\",\"tests/PedidoTests.cs\"]}"
+   ]
+  },
+  "abrir-camino-corto": {
+   "exit": 0,
+   "lines": [
+    "{",
+    "  \"reason\": \"el pedido no guarda la sucursal\",",
+    "  \"maxFiles\": 8,",
+    "  \"allowedFiles\": [",
+    "    \"<casa>/repos/Lab-Backend/src/Pedidos/Base.cs\",",
+    "    \"<casa>/repos/Lab-Backend/tests/PedidoTests.cs\"",
+    "  ],",
+    "  \"files\": [],",
+    "  \"declaredAt\": \"<momento>\",",
+    "  \"lastTouch\": \"<momento>\",",
+    "  \"cwd\": \"<casa>/repos/Lab-Backend\",",
+    "  \"trabajo\": {",
+    "    \"clave\": \"lab-backend--wt_foto--<id>\",",
+    "    \"repo\": \"<casa>/repos/Lab-Backend\",",
+    "    \"rama\": \"wt/foto\"",
+    "  },",
+    "  \"llevaDesde\": \"<momento>\",",
+    "  \"via\": \"click\",",
+    "  \"by\": \"ses-foto-textos\",",
+    "  \"firmadaEn\": \"<momento>\",",
+    "  \"datos\": \"sin-cambio\",",
+    "  \"bases\": {",
+    "    \"<casa>/repos/Lab-Backend\": {",
+    "      \"sha\": \"<id>\",",
+    "      \"traida\": true,",
+    "      \"ts\": \"<momento>\",",
+    "      \"origen\": \"<casa>/remotos/Lab-Backend.git\",",
+    "      \"rama\": \"main\"",
+    "    }",
+    "  }",
+    "}",
+    "marker.js adhoc set: la lista (2 archivos): src/Pedidos/Base.cs, tests/PedidoTests.cs",
+    "Si este camino corto cambia código, guardar pide una corrida en verde: node \"<casa>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" adhoc test -- <el comando de las pruebas>. Si cambiás código después, se vence.",
+    "Lo que este camino corto va a pedir antes de guardar:",
+    "· firmas: la de abrirlo, ya dada por una persona (click). Además, estos archivos los mira el control de datos (src/Pedidos/Base.cs, tests/PedidoTests.cs), y puede pedir un segundo click tuyo (adhoc allow-data-change) si no los puede medir o si cambian de dónde sale un dato o quién lo ve.",
+    "· revisores y pase: no los pide, la lista no tiene nada de riesgo alto. Si al guardar la rama lleva algo de riesgo alto, el freno lo dice."
+   ]
+  },
+  "guardar-frenado": {
+   "exit": 2,
+   "lines": [
+    "🔒 GUARDAR: faltan las pruebas. Este camino corto cambió código y no hay una corrida de pruebas en verde sobre lo que se guarda:",
+    "   · <casa>/repos/Lab-Backend/src/Pedidos/Base.cs",
+    "  Corré vos las pruebas con el arnés, que anota el resultado, y guardá de nuevo:",
+    "   node \"$HOME/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" adhoc test -- <el comando de las pruebas>",
+    "  Si cambiás código después, la corrida se vence y hay que repetirla."
+   ]
+  },
+  "adhoc-test": {
+   "exit": 0,
+   "lines": [
+    "# tests 1",
+    "# pass 1",
+    "# fail 0",
+    "marker.js adhoc test: en verde; anotado en el camino corto."
+   ]
+  },
+  "guardar-en-verde": {
+   "exit": 0,
+   "lines": []
+  },
+  "arranque-del-pipeline": {
+   "exit": 0,
+   "lines": [
+    "{",
+    "  \"ready\": true,",
+    "  \"story_id\": \"3.1\",",
+    "  \"branch\": \"wt/foto\",",
+    "  \"riesgo\": \"LOW\",",
+    "  \"tamano\": \"completa\",",
+    "  \"tamano_por\": \"src/a.js: archivo .js\",",
+    "  \"estimado_min\": 180,",
+    "  \"estimado_de\": \"estimado sin historia (180 min fijos para una completa)\",",
+    "  \"models_provider\": {",
+    "    \"provider\": \"anthropic\",",
+    "    \"origin\": \"derivado\"",
+    "  },",
+    "  \"modelo\": \"sonnet\",",
+    "  \"effort\": null,",
+    "  \"acciones\": [",
+    "    \"PIPE-C2: agregado a .gitignore: <lista>\",",
+    "    \"TAMAÑO: corrida completa (src/a.js: archivo .js) · estimado 180 min (estimado sin historia (180 min fijos para una completa))\",",
+    "    \"PIPE-C5: frontmatter status → in-progress\",",
+    "    \"PIPE-C4: marker seteado (Arranque cerrado)\",",
+    "    \"PIPE-C6: modo autónomo OFF (--no-autonomous o TYCON_PIPELINE_NO_AUTONOMOUS=1) → HITL puro\"",
+    "  ],",
+    "  \"next\": \"pipeline.js next te dice el próximo paso (el aviso de trabajo, el pedido en ADO o validar la story)\",",
+    "  \"completo\": \"<casa>/home/.claude/.tycon-pipeline/salidas/start-3.1-<momento>.json\"",
+    "}"
+   ]
+  }
+ }
+}
