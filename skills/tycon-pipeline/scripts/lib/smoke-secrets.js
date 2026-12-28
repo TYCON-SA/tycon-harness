@@ -118,7 +118,7 @@ const FORMS = [
 // lector del freno del commit, no las mira.
 
 const PAT_NAME = /(?<!COM|EX)PAT$|(?:^|_)PAT_/;
-const MIXED_NAME = /(?:PASSWORD|PASSWD|SECRET|TOKEN|_PASS|_PWD|(?:^|_)PAT|(?:^|_)(?:AI|API|ACCESS|ACCOUNT|PRIVATE|SECRET|JWT|ENCRYPTION|SIGNING)_?KEY|__KEY)$/;
+const MIXED_NAME = /(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|_PASS|_PWD|(?:^|_)PAT|(?:^|_)(?:AI|API|ACCESS|ACCOUNT|PRIVATE|SECRET|JWT|ENCRYPTION|SIGNING)_?KEY|__KEY)$/;
 const UPPER_KEY_NAME = /(?:_|API|ACCESS|ACCOUNT|PRIVATE|SECRET|JWT|ENCRYPTION|SIGNING)KEY$/;
 const TEST_RESULT_NAME = /^(?:(?:TESTS?|SUITES?|CHECKS?)_)?PASS$/;   // `TESTS_PASS: login` es un resultado, `DB_PASS: …` no
 
@@ -132,11 +132,13 @@ function upperName(name) {
 function dumpIsSecret(name, value) {
   const v = value.replace(/^["']|["']$/g, '');
   const upper = upperName(name);
-  if (name === 'PWD' || CONFIG_SUFFIX.test(upper) || /^(?:true|false|null|undefined|none|-?\d+[.,;:]?)$/i.test(v)) return false;
+  if (name === 'PWD' || CONFIG_SUFFIX.test(upper) || /^(?:true|false|null|undefined|none)$/i.test(v)) return false;
+  // un número es un dato (`"tokens": 1200`), salvo uno largo con nombre de contraseña
+  if (/^-?\d+[.,;:]?$/.test(v) && !(STRONG_NAME.test(upper) && !TEST_RESULT_NAME.test(upper) && /^\d{6}/.test(v))) return false;
   // con el nombre en minúsculas o mezclado, una frase no es una clave (`"Password": "La clave es obligatoria"`), salvo con
   // `__`, que sólo lo lleva una variable de configuración (`Correo__ClientSecret`)
-  if (name !== upper) return MIXED_NAME.test(upper) && (name.includes('__') ? v.length >= 6 : /^\S{6,}$/.test(v));
-  return envIsSecret(name, v) || PAT_NAME.test(name) || (UPPER_KEY_NAME.test(name) && /^\S{16,}$/.test(v));
+  if (name !== upper) return MIXED_NAME.test(upper.replace(/_VALUE$/, '')) && (name.includes('__') ? v.length >= 6 : /^\S{6,}$/.test(v));
+  return envIsSecret(name, v) || PAT_NAME.test(name) || /PASSPHRASE$/.test(name) || (UPPER_KEY_NAME.test(name) && /^\S{16,}$/.test(v));
 }
 
 const DUMP_NAME = '[A-Za-z_][A-Za-z0-9_]*';
@@ -164,13 +166,14 @@ const REDACT_ONLY = [
     accept: (m) => dumpIsSecret(m[2], m[3]),
   },
   {
-    id: 'dump-pair', // "X": "…", X: '…' y X: …, también dentro de un texto JSON (\"X\": \"…\")
-    re: () => new RegExp(String.raw`(?<![A-Za-z0-9_$])((${DUMP_NAME})(?:\\?["'])?[ \t]*:[ \t]*(?:\\")?)((?<=\\")(?:[^\\\n]|\\(?!"))+|${QUOTED}|[^\s"',}\]\\]+)`, 'g'),
+    id: 'dump-pair', // "X": "…", X: '…' y X: …, también dentro de un texto JSON (\"X\": \"…\"), y "X" => "…" (Ruby y PHP)
+    re: () => new RegExp(String.raw`(?<![A-Za-z0-9_$])((${DUMP_NAME})(?:(?:\\?["'])?[ \t]*:|\\?["'][ \t]*=>)[ \t]*(?:\\")?)((?<=\\")(?:[^\\\n]|\\(?!"))+|${QUOTED}|[^\s"',}\]\\]+)`, 'g'),
     accept: (m) => (/^["']/.test(m[3]) || m[1].endsWith('\\"') || (m[3].length >= 6 && !TEST_RESULT_NAME.test(m[2]))) && dumpIsSecret(m[2], m[3]),
   },
   {
-    id: 'dump-name-value', // {"name": "X", "value": "…"}, como listan las variables Azure y Kubernetes, con algún campo en el medio
-    re: () => new RegExp(String.raw`("name"\s*:\s*"(${DUMP_NAME})"\s*,\s*(?:"(?!value")\w+"\s*:\s*(?:"[^"\n]*"|\w+)\s*,\s*){0,3}"value"\s*:\s*)(${QUOTED})`, 'gi'),
+    // {"name": "X", "value": "…"} o con "key", como listan las variables Azure y Kubernetes, con algún campo en el medio
+    id: 'dump-name-value',
+    re: () => new RegExp(String.raw`("(?:name|key)"\s*:\s*"(${DUMP_NAME})"\s*,\s*(?:"(?!value")\w+"\s*:\s*(?:"[^"\n]*"|\w+)\s*,\s*){0,3}"value"\s*:\s*)(${QUOTED})`, 'gi'),
     accept: (m) => dumpIsSecret(m[2], m[3]),
   },
   {
@@ -179,13 +182,29 @@ const REDACT_ONLY = [
     accept: (m) => dumpIsSecret(m[2], m[3]),
   },
   {
+    id: 'dump-list', // la lista de PowerShell: `Name  : X` y abajo `Value : …`; un valor largo sigue en renglones con sangría
+    re: () => new RegExp(String.raw`^((?:name|key)[ \t]+:[ \t]*(${DUMP_NAME})[ \t]*\nvalue[ \t]*:[ \t]*)(\S[^\n]*(?:\n[ \t]{8,}\S[^\n]*)*)`, 'gim'),
+    accept: (m) => dumpIsSecret(m[2], m[3]),
+  },
+  {
+    id: 'dump-array', // la lista de PHP: `[X] => …`, con lo que traiga el renglón
+    re: () => new RegExp(String.raw`^([ \t]*\[["']?(${DUMP_NAME})["']?\][ \t]*=>[ \t]*)(\S[^\n]*)$`, 'gm'),
+    accept: (m) => !TEST_RESULT_NAME.test(m[2]) && dumpIsSecret(m[2], m[3]),
+  },
+  {
+    id: 'dump-csv', // "X","…" al principio del renglón; `"Token","Descripcion"` es el título
+    re: () => new RegExp(String.raw`^("(${DUMP_NAME})",)("(?:[^"\n]|"")+")(?=,|[ \t]*$)`, 'gm'),
+    accept: (m) => (/_/.test(m[2]) || m[2] === m[2].toUpperCase()) && dumpIsSecret(m[2], m[3]),
+  },
+  {
     // la tabla de PowerShell: el nombre al principio del renglón y el valor. Un nombre que llena la columna deja un solo
     // espacio, y uno cortado (`DEMO_SERVICIO…`) no dice si es de clave: se tapa. En otra tabla
-    // (`RESET_PASSWORD   200 OK en 35 ms`), dos espacios o más y sólo un valor de una palabra
+    // (`RESET_PASSWORD   200 OK en 35 ms`), dos espacios o un tabulador y sólo un valor de una palabra, con la columna de sí o
+    // no que agrega Azure antes o después
     id: 'dump-table',
     re: (opts = {}) => new RegExp(opts.envTable
       ? String.raw`^((${DUMP_NAME}(?:…|\.\.\.)?)[ \t]+)(\S[^\n]*)`
-      : String.raw`^((${DUMP_NAME})[ \t]{2,})(\S{8,}(?=[ \t]*$))`, 'gm'),
+      : String.raw`^((${DUMP_NAME})(?:[ \t]{2,}|\t)(?:(?:[Tt]rue|[Ff]alse)(?:[ \t]{2,}|\t))?)(\S{8,}(?=(?:(?:[ \t]{2,}|\t)(?:[Tt]rue|[Ff]alse))?[ \t]*$))`, 'gm'),
     // `PASS  src/login.test.ts` es el resultado de una prueba, y `Token  Descripcion`, el título de una tabla
     accept: (m, opts = {}) => m[2] !== 'PASS' && (opts.envTable || /_/.test(m[2]) || m[2] === m[2].toUpperCase())
       && (/[….]$/.test(m[2]) || dumpIsSecret(m[2], m[3])),
@@ -206,13 +225,17 @@ const isEnvTable = (text) => /^Name[ \t]+Value[ \t]*\n-+[ \t]+-+[ \t]*$/m.test(t
 const PEM_END = '-----END [A-Z ]*PRIVATE KEY-----';
 const PEM_OPEN = String.raw`[ \t]*["']?`;
 const PEM_CLOSE = String.raw`(?:\\[nr])*["']?(?:[ \t]+\+)?[ \t]*\n`;
-const PRIVATE_KEY = new RegExp(String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?${PEM_END}|(?:(?:(?:\\[nr])+|${PEM_CLOSE}${PEM_OPEN})[A-Za-z0-9+/=]{20,})*)|^(?:${PEM_OPEN}[A-Za-z0-9+/=]{20,}${PEM_CLOSE})*(?:${PEM_OPEN}[A-Za-z0-9+/=]+${PEM_CLOSE})?${PEM_OPEN}${PEM_END}`, 'gm');
+const PRIVATE_KEY = new RegExp(String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?${PEM_END}|(?:(?:(?:\\[nr])+|${PEM_CLOSE}${PEM_OPEN})[A-Za-z0-9+/=]{20,}(?![A-Za-z0-9+/=.:_]))*)|^(?:${PEM_OPEN}[A-Za-z0-9+/=]{20,}${PEM_CLOSE})*(?:${PEM_OPEN}[A-Za-z0-9+/=]+${PEM_CLOSE})?${PEM_OPEN}${PEM_END}`, 'gm');
 
 const PEM_MARK = /-----(?:BEGIN|END) [A-Z ]*PRIVATE KEY-----/g;
 const PEM_BODY = new RegExp(String.raw`^${PEM_OPEN}[A-Za-z0-9+/=]{20,}(?:\\[nr])*["']?(?:[ \t]+\+)?[ \t]*$`);
 
-/** ¿Entre la cabecera y el final hay una llave? Un tramo largo con mayúsculas y minúsculas; un hash va en una sola caja. */
-const hasKeyBody = (text) => (text.match(/[A-Za-z0-9+/=]{40,}/g) || []).some((run) => /[a-z]/.test(run) && /[A-Z]/.test(run));
+/**
+ * ¿Entre la cabecera y el final hay una llave? Un tramo largo con mayúsculas, minúsculas y números que no esté hecho de
+ * palabras, como una ruta o el nombre de una prueba. Un hash va en una sola caja.
+ */
+const hasKeyBody = (text) => (text.match(/[A-Za-z0-9+/=]{40,}/g) || []).some((run) => /[a-z]/.test(run) && /[A-Z]/.test(run) && /\d/.test(run)
+  && run.replace(/[a-z]{4,}/g, '').length > run.length * 0.7);
 
 /**
  * Tapa la llave privada renglón por renglón, sin cambiar cuántos hay. Entre una mención de su cabecera y una de su final
@@ -660,6 +683,7 @@ function avisoTapado(count) {
 
 // CLI, lo usa smoke-run.sh (los avisos salen por stderr):
 //   `node smoke-secrets.js ledger-cmd -- <comando…>` — escribe en stdout el `cmd` del registro como texto JSON.
+//   `node smoke-secrets.js reason -- <texto>` — lo mismo con el motivo de un «NO MEDIDO», sin aviso.
 //   `node smoke-secrets.js ledger-extras [--pass-if <t>] [--fail-if <t>] [--output-tmp <archivo> --evidence-dir <dir>
 //        --key <clave> --ts <sello>]` — escribe dos líneas: el fragmento de la línea del registro y el del espejo.
 if (require.main === module) {
@@ -669,6 +693,8 @@ if (require.main === module) {
     const r = ledgerCmdFromArgs(rest.slice(1), { legacy });
     avisoTapado(r.count);
     process.stdout.write(JSON.stringify(r.text));
+  } else if (sub === 'reason' && rest[0] === '--' && rest.length === 2) {
+    process.stdout.write(JSON.stringify(expectativaParaGuardar(rest[1], { legacy }).text));
   } else if (sub === 'ledger-extras') {
     const flags = { '--pass-if': 'pasaSi', '--fail-if': 'fallaSi', '--output-tmp': 'salidaTmp',
       '--evidence-dir': 'evidenceDir', '--key': 'key', '--ts': 'ts' };
@@ -698,7 +724,7 @@ if (require.main === module) {
     const r = liveScript(o);
     if (r) process.stdout.write(fragmento(r));
   } else {
-    process.stderr.write('uso: smoke-secrets.js ledger-cmd -- <comando…> | ledger-extras [--pass-if <texto>] … | live-script --evidence-dir <d> --key <clave> --repo <r> -- <comando…>\n');
+    process.stderr.write('uso: smoke-secrets.js ledger-cmd -- <comando…> | reason -- <texto> | ledger-extras [--pass-if <texto>] … | live-script --evidence-dir <d> --key <clave> --repo <r> -- <comando…>\n');
     process.exit(2);
   }
 }

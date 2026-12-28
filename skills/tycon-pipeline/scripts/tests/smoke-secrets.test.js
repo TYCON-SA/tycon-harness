@@ -529,12 +529,29 @@ test('lo esperado y lo que salió se tapan igual', () => {
     `            "Db__Password=abc ${SIN_FORMA}",`, `Jwt__Key='abc'\\''${SIN_FORMA}'`,
     `- name: DEMO_PAT\n  value: ${SIN_FORMA}`, `{"name":"DEMO_PAT","type":"Custom","value":"${SIN_FORMA}"}`,
     `postgres://u:2024?${SIN_FORMA}@h/db`, `postgres://u:2024?${SIN_FORMA}=@h/db`, `smtp://yo@example.com:${SIN_FORMA}@h:25`, `postgres://u:ab'${SIN_FORMA}@h/db`,
-    `Name     Value\n----     -----\nDEMO_PAT ${SIN_FORMA}`, `Name     Value\n----     -----\nDEMO_SERVICIO… ${SIN_FORMA}`, `Name     Value\n----     -----\nDEMO_SERVICIO... ${SIN_FORMA}`]) {
+    `Name     Value\n----     -----\nDEMO_PAT ${SIN_FORMA}`, `Name     Value\n----     -----\nDEMO_SERVICIO… ${SIN_FORMA}`, `Name     Value\n----     -----\nDEMO_SERVICIO... ${SIN_FORMA}`,
+    // los mismos volcados en Ruby, PHP, CSV, la lista de PowerShell y las tablas de Azure
+    `{"DEMO_PAT"=>"${SIN_FORMA}", "HOME"=>"/root"}`, `  'DEMO_PAT' => '${SIN_FORMA}',`, `    [DB_PASSWORD] => ab cd ${SIN_FORMA}`,
+    `"Name","Value"\n"DB_PASSWORD","ab ""cd"" ${SIN_FORMA}"`, `{"Key": "DEMO_PAT",\n "Value": "${SIN_FORMA}", "Name": "DEMO_PAT"}`,
+    ...['Name ', 'Key  '].map((c) => `${c} : DB_PASSWORD\nValue : ab cd\n        ${SIN_FORMA}\n\nName  : HOME`),
+    ...['  False          V', '  V  False', '\tFalse\tV', '\tV'].map((c) => `DB_PASSWORD${c.replace('V', SIN_FORMA)}`),
+    ...['GPG_PASSPHRASE', 'clientSecretValue'].flatMap((n) => [`${n}=${SIN_FORMA}`, `{"${n}":"${SIN_FORMA}"}`])]) {
     const esperado = s.expectativaParaGuardar(t).text;
     assert.ok(!esperado.includes(SIN_FORMA) && !esperado.includes(FORMA), esperado);
     assert.equal(s.salidaParaGuardar(Buffer.from(t)).text, esperado);
   }
   assert.equal(s.redact(`DEMOAPIKEY=${SIN_FORMA}`, { legacy: false }).text, 'DEMOAPIKEY=***', 'sin la ayuda del tapado general');
+});
+
+// Mutación: descartar todo valor numérico sin mirar el nombre → la contraseña de sólo números queda a la vista.
+test('una contraseña de sólo números se tapa en cada manera de volcarla', () => {
+  const numero = String(require('crypto').randomInt(1e9, 1e10));
+  for (const n of ['DB_PASS', 'DB_PASSWORD', 'Correo__ClientSecret']) {
+    for (const t of [`"${n}": "${numero}"`, `  ${n}: '${numero}',`, `{"name":"${n}","value":"${numero}"}`, `- name: ${n}\n  value: "${numero}"`,
+      `"${n}=${numero}"`, `${n}=${numero}`, `Name     Value\n----     -----\n${n} ${numero}`]) {
+      for (const legacy of [true, false]) assert.ok(!s.salidaParaGuardar(Buffer.from(t), { legacy }).text.includes(numero), `${t} quedó a la vista`);
+    }
+  }
 });
 
 // Mutación: sumar las formas del volcado a FORMS → el freno del commit frenaría por ellas, y esto sólo tapa.
@@ -565,6 +582,7 @@ test('la evidencia común queda como salió', () => {
     'TESTS_PASS: login-responde', 'http://localhost:5001;Contacto=a@example.com', 'url=http://localhost:5001,email=qa@example.com listo',
     'http://localhost:4200#?para=a@example.com', 'http://[::1]:5001?para=a@example.com', "{'url':'http://localhost:80','correo':'a@example.com'}",
     'GET /a?demoSecret=abc&estado=listo&pagina=2','{"storyKey":"9-4-titulo-de-la-historia"}',
+    'const f = token => buscarUsuario(token)', '"Token","Descripcion"', '"DEMO_PASS": 12', '"TESTS_PASS": 1234567', 'Name  : login\nValue : correcto', '[PASS] => login-responde',
   ];
   for (const l of lineas) assert.equal(s.salidaParaGuardar(Buffer.from(l)).text, l);
 });
@@ -572,9 +590,12 @@ test('la evidencia común queda como salió', () => {
 // Mutación: tapar todo lo que hay entre la cabecera y el final → se pierde el resultado de las pruebas del medio.
 test('entre dos menciones de una llave privada, el resultado de las pruebas queda', () => {
   const [inicio, final] = [PEM.split('\n')[0], PEM.split('\n').pop()];
-  const medio = ['ok 2 el login responde 200', 'not ok 3 la factura total da 0', 'FAILED', 'ab'.repeat(20) + ' correcto', '# fail 1'];
+  const medio = ['ok 2 el login responde 200', '    at /demo/dev/SourceCode/MyApp2/src/Features/Auth/LoginHandler', 'FAIL ShouldReturnUnauthorizedWhenRefreshTokenIsExpired2', 'not ok 3 la factura total da 0', 'FAILED', 'ab'.repeat(20) + ' correcto', '# fail 1'];
   const out = s.salidaParaGuardar(Buffer.from([`ok 1 rechaza una sin ${inicio}`, ...medio, `ok 4 rechaza una sin ${final}`, 'fin'].join('\n'))).text;
   assert.equal(out, ['ok 1 rechaza una sin ***', ...medio, 'ok 4 rechaza una sin ***', 'fin'].join('\n'));
+  // sin el final, la ruta del renglón de abajo no es la continuación de la llave
+  const ruta = `busca ${inicio}\n/demo/dev/SourceCode/MyApp/src/Features/Auth/Login.cs: limpio`;
+  assert.equal(s.salidaParaGuardar(Buffer.from(ruta)).text, ruta.replace(inicio, '***'));
 });
 
 // Mutación: tapar sólo los renglones largos → el último de la llave, corto y con algo delante o detrás, queda a la vista.
@@ -611,7 +632,7 @@ test('una llave privada partida por el recorte se tapa entera', () => {
 
 // Mutación: una forma que relee el mismo tramo desde cada posición → una salida larga cuelga el humo.
 test('el tapado termina a tiempo con salidas largas y repetidas', () => {
-  for (const t of ['a=', 'aKey: ', 'A_KEY=x', '://a:', 'a'.repeat(19) + ' ', `${'A'.repeat(64)}\n`, '"a":"\\"', '"A=\\', ':1,a=', '"name":"A",', `-----BEGIN ${'PRIVATE'} KEY-----\n`, ' ']) {
+  for (const t of ['a=', 'aKey: ', 'A_KEY=x', '://a:', 'a'.repeat(19) + ' ', `${'A'.repeat(64)}\n`, '"a":"\\"', '"A=\\', ':1,a=', '"name":"A",', '"A","', 'Name : A\nValue : b\n        c\n', '        c\n', '[A] => b\n', '"A"=>"', 'A\tFalse\t', '"key":"A",', `-----BEGIN ${'PRIVATE'} KEY-----\n`, ' ']) {
     const t0 = Date.now();
     s.salidaParaGuardar(Buffer.from(t.repeat(Math.ceil(60000 / t.length))));
     assert.ok(Date.now() - t0 < 5000, `${JSON.stringify(t.slice(0, 20))} tardó ${Date.now() - t0} ms`);
