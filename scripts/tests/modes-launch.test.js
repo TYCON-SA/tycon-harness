@@ -155,6 +155,13 @@ test('Notice_OpcionesViejas_SoloSiHayYNoDiceQueAlgoDejaDeValer', () => withDates
   assert.doesNotMatch(ML.notice(HARNESS, at('2026-12-31')).text, /variable|firma|deja de valer/);
 }));
 
+// el texto que aprobó el dueño: cambiar una letra pide su sí
+test('Notice_Productos_TextoAprobadoLetraPorLetra', () => withDates({ harness: '2026-12-31', planned: '2027-01-05' }, () => {
+  assert.equal(ML.notice(PRODUCT, at('2026-12-31')).text.split('\n').filter((l) => !l.startsWith('Qué trae cada modo: ')).join('\n'),
+    'Modos de trabajo: desde el martes 5/1, al empezar un trabajo en un producto vas a elegir en qué modo lo hacés. Es un click y seguís. Empieza la noche anterior, el lunes 4/1 a las 21:00.\n'
+    + 'Es una fecha prevista y se puede correr: si cambia, te llega otro aviso. Hasta ese día no cambia nada.');
+}));
+
 test('Notice_ConUnSoloModo_NoHayNadaQueElegir', () => withDates({ harness: '2026-12-31' }, () => {
   assert.equal(ML.notice(HARNESS, at('2026-12-31'), { activeModes: () => 1 }), null);
   assert.ok(ML.notice(HARNESS, at('2026-12-31'), { activeModes: () => 2 }));

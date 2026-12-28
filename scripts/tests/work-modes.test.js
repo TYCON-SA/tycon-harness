@@ -275,7 +275,16 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
     }
   };
   walk(ROOT);
-  assert.deepEqual(llaman, [], 'el programa que convierte lo corre una persona: ninguna pieza lo llama');
+  // salvo el aviso del día en que se prenden los modos: su gancho cuenta, sin escribir, cuántos modos hay para elegir y
+  // cuántas opciones faltan pasar, y su texto (modes-launch.js) le nombra el programa a la persona
+  const AVISO = 'scripts/hooks/extension-notices.js';
+  const TEXTO = 'scripts/lib/modes-launch.js';
+  assert.deepEqual(llaman.map((p) => p.split(path.sep).join('/')).sort(), [AVISO, TEXTO], 'el programa que convierte lo corre una persona: ninguna otra pieza lo nombra');
+  const aviso = fs.readFileSync(path.join(ROOT, AVISO), 'utf8');
+  assert.deepEqual(aviso.split('\n').filter((l) => /require\(.*convert-to-modes/.test(l)).map((l) => l.trim()), ["const { convert, optionsOf } = require('../tools/convert-to-modes.js');"], 'toma la cuenta, no lo que escribe');
+  assert.match(aviso, /return convert\(.*\)\.writes;/, 'y sólo devuelve cuántas son');
+  assert.deepEqual(aviso.match(/readModes\(\)\.active\S*/g), ['readModes().active.length,', 'readModes().active).writes;'], 'los modos, sólo para contar');
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, TEXTO), 'utf8'), /require\([^)]*(convert-to-modes|work-modes)/, 'el texto no los carga');
   // leen los modos el registro de la elección, la corrida y el portón del modo (work-mode-gate.js, para verificar el
   // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
@@ -283,7 +292,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // step-runners.js lee de work-modes.js sólo la tabla de pasos (MODE_STEPS); el modo de la corrida lo toma de
   // run-mode.js (`modeOf`), es decir del registro aceptado
   const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
-  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo y quién hace cada paso (salvo los que sólo los anotan)');
+  assert.deepEqual(found['work-modes'].sort(), [AVISO, 'scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo, quién hace cada paso y el aviso (salvo los que sólo los anotan)');
   assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).MODE_GATE_FROM, null, 'el portón del modo está apagado de fábrica');
   const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
   assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
@@ -294,7 +303,8 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // y el gancho del cuadro, que deja la ficha de la tarea con prioridad, también detrás de LIVE
   const gancho = 'scripts/hooks/owner-approval-record.js';
   assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro y el portón del modo');
-  for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
+  // la elección en la terminal de Codex anda también con los modos apagados: el sello sólo lo da una sesión que la pide
+  for (const rel of entradas.slice(1)) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
   assert.match(fs.readFileSync(path.join(ROOT, gancho), 'utf8'), /typeof live === 'boolean' \? live : WMC\.LIVE\b/, `${gancho} escribe detrás de LIVE`);
   // run-mode.js lee el registro con `read`, que sólo devuelve registros aceptados (vigente sale de los aceptados)
   assert.match(fs.readFileSync(path.join(ROOT, RUN_MODE), 'utf8'), /\.read\(\{/, 'run-mode.js lee el modo por `read` del registro');
