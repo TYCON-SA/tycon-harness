@@ -133,7 +133,7 @@ function eleccionDelModo(o) {
   try { WMC = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { return null; }
   const r = WMC.atEntry({ live: WMC.LIVE, ...o });
   if (!r) return null;
-  if (r.ok) return { r, linea: `MODO: registrado «${r.registro.nombre}» (${path.basename(r.archivo)})${r.motivo_ficha ? ` — ${r.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}` };
+  if (r.ok) return { r, linea: `MODO: registrado «${r.registro.nombre}» (${path.basename(r.archivo)})${r.motivo_ficha ? ` — ${r.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}${r.aviso ? ` — ${r.aviso}` : ''}` };
   return { r, linea: `MODO: ${r.motivo}${r.cuadro && r.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: r.cuadro.questions })}` : ''}` };
 }
 
@@ -723,6 +723,8 @@ function computeStart(args) {
     modoVigente = RMODE.modeOf({ repo, tanda: nombreTanda });
     const pausa = RMODE.modoAlArrancar({ eleccion: elegida ? elegida.r : null, vigente: modoVigente });
     if (pausa) pauses.push({ id: pausa.id, detail: pausa.detail, ...(pausa.cuadro ? { cuadro: pausa.cuadro } : {}) });
+    // va ya, y no al final: si el arranque frena más abajo, la línea sale igual. Con el cuadro, lo dice la pausa
+    if (modo && !(pausa && pausa.cuadro)) actions.push(modo);
   }
 
   if (pauses.length) {
@@ -857,9 +859,6 @@ function computeStart(args) {
     actions.push('PIPE-C6: modo autónomo OFF (--no-autonomous o TYCON_PIPELINE_NO_AUTONOMOUS=1) → HITL puro');
   }
 
-  // El modo de trabajo de esta corrida, elegido antes del marcador
-  if (modo) actions.push(modo);
-
   // PIPE-C7 (discoverability): si el repo tiene specs Playwright pero NO declaró su
   // gate E2E en .tycon/advisors.yaml → avisar FUERTE acá (si no, el pipeline saltearía los E2E
   // en silencio y el tier crítico no frenaría el merge). El orquestador relaya el warning al user.
@@ -926,7 +925,7 @@ function recortarStart(result) {
 
   const breve = { ready: result.ready, story_id: result.story_id, branch: result.branch };
   if (result.pauses && result.pauses.length) {
-    breve.pauses = result.pauses.map((p) => ({ id: p.id, detail: p.detail }));
+    breve.pauses = result.pauses.map((p) => ({ id: p.id, detail: p.detail, ...(p.cuadro ? { cuadro: p.cuadro } : {}) }));
   }
   if (result.risk) {
     breve.riesgo = result.risk.risk;
