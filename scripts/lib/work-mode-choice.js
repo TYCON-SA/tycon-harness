@@ -731,7 +731,8 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
   // primero y cuántos más
   const reglas = new Map();
   const S = require(path.join(LIB, 'steps.js'));
-  const deModo = new Set(require('./work-modes.js').MODE_STEPS.map((s) => s.id));
+  // el nombre de cada paso, el de las pantallas; «Revisar el plan» es parte de «Aprobar el plan» y lleva el suyo del modo
+  const nombreDelPaso = new Map(require('./work-modes.js').MODE_STEPS.map((s) => [s.id, S.byId(s.id) ? S.byId(s.id).name : s.name]));
   // por tanda, los pasos que sumó una regla: el pedido no los cuenta entre los que el modo no tiene
   const sumados = new Map();
   for (const t of texto.split('\n')) {
@@ -754,7 +755,7 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
       const clave = `${l.regla || ''}\0${motivo}`;
       const r = reglas.get(clave) || { motivo, controles: [], pasos: [], archivos: [] };
       if (corte && !r.controles.includes(corte[1])) r.controles.push(corte[1]);
-      const paso = l.paso && deModo.has(String(l.paso)) && S.byId(String(l.paso)) ? String(l.paso) : null;
+      const paso = l.paso && nombreDelPaso.has(String(l.paso)) ? String(l.paso) : null;
       if (paso && !r.pasos.includes(paso)) r.pasos.push(paso);
       if (paso) sumados.set(tanda, new Set([...(sumados.get(tanda) || []), paso]));
       const archivo = l.archivo ? una(l.archivo, 160) : null;
@@ -775,7 +776,7 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
   // → «Se sumó: Revisión a fondo — lo pide la regla X, por a.sql y 2 más»; un renglón sin el paso anotado, con su control
   for (const r of reglas.values()) {
     const donde = r.archivos.length ? `, por ${r.archivos[0]}${r.archivos.length > 1 ? ` y ${r.archivos.length - 1} más` : ''}` : '';
-    const que = r.pasos.length ? r.pasos.map((p) => S.byId(p).name).join(', ') : r.controles.join(', ');
+    const que = r.pasos.length ? r.pasos.map((p) => nombreDelPaso.get(p)).join(', ') : r.controles.join(', ');
     out.push(`Se sumó: ${que ? `${que} — ` : ''}${r.motivo}${donde}`);
   }
   return { lineas: out, porRegla, sumados };
