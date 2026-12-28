@@ -1784,6 +1784,9 @@ function negarSinVentana(motivo, ids, sesion, cuadro = null, deFondo = false, an
   return notas.length ? { ...r, texto: `${r.texto}\n${notas.join('\n')}` } : r;
 }
 
+// el click vale para el comando del cuadro: con otra cita u otro motivo, el freno arma otro cuadro y pide otro click
+const REPETIR_TAL_CUAL = 'Con su click, repetí el mismo comando, tal cual: con otra palabra (otra cita, otro motivo) es otro pedido, y pide otro click.';
+
 function negarConElCuadro(motivo, ids, sesion, cuadro = null, deFondo = false, anotado = false, coordinadora = null, sinLista = null) {
   if (vaATerminal(ids)) return negarCon(motivo, ids, sesion, { terminal: true });
   // la lista que no terminó en su plazo se dice con su propio motivo: el plazo y cómo seguir
@@ -1797,7 +1800,7 @@ function negarConElCuadro(motivo, ids, sesion, cuadro = null, deFondo = false, a
   // coordinadora, y ella se entera para que el dueño entre (o la abra por control remoto)
   if (aQuien && cuadro && cuadro.soloClick && !cuadro.error) {
     return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo elige la persona con un click en el cuadro de opciones de esta pestaña, aunque la sesión la haya abierto la coordinadora: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}», con la descripción «${cuadro.descripciones[0]}», y «${cuadro.opciones[1]}», con la descripción «${cuadro.descripciones[1]}». `
-      + `Antes, avisale a ${aQuien} por SendMessage que hay un cuadro esperando en esta pestaña, con lo que se decide en tres renglones: el dueño lo contesta acá o por control remoto. Con su click, repetí el mismo comando. Un mensaje escrito no vale, ni un click en otra pestaña.` };
+      + `Antes, avisale a ${aQuien} por SendMessage que hay un cuadro esperando en esta pestaña, con lo que se decide en tres renglones: el dueño lo contesta acá o por control remoto. ${REPETIR_TAL_CUAL} Un mensaje escrito no vale, ni un click en otra pestaña.` };
   }
   // sin la lista, el cuadro no le llega entero a la coordinadora: copiado por dos agentes no queda igual y el click no
   // vale. Se muestra en esta pestaña, como la de sólo click (el gancho de las lanzadas lo deja pasar: no tiene renglón en
@@ -1812,21 +1815,21 @@ function negarConElCuadro(motivo, ids, sesion, cuadro = null, deFondo = false, a
       ? `las opciones «${cuadro.opciones[0]}», con la descripción «${cuadro.descripciones[0]}», y «${cuadro.opciones[1]}», con la descripción «${cuadro.descripciones[1]}»`
       : `las opciones «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}»`;
     return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. ${porQue} El cuadro se muestra en esta pestaña, aunque la sesión la haya abierto la coordinadora: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y ${opciones}. `
-      + `Antes, avisale a ${aQuien} por SendMessage, en tres renglones y sin la pregunta (copiada no vale), que hay un cuadro esperando en esta pestaña y qué se decide: el dueño lo contesta acá o por control remoto. Con su click, repetí el mismo comando.` };
+      + `Antes, avisale a ${aQuien} por SendMessage, en tres renglones y sin la pregunta (copiada no vale), que hay un cuadro esperando en esta pestaña y qué se decide: el dueño lo contesta acá o por control remoto. ${REPETIR_TAL_CUAL}` };
   }
   if (cuadro && cuadro.clickDelDueno && !anotado && !cuadro.error) {
     return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba sólo el click del dueño: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}». `
-      + `Con su click, repetí el mismo comando. Un «aprobado» escrito no vale.${deFondo ? ' Si esta sesión corre de fondo, pasale la pregunta y el comando a la coordinadora: la muestra en su pestaña, y con el click repetís el comando acá.' : ''}` };
+      + `${REPETIR_TAL_CUAL} Un «aprobado» escrito no vale.${deFondo ? ' Si esta sesión corre de fondo, pasale la pregunta y el comando a la coordinadora: la muestra en su pestaña, y con el click repetís el comando acá.' : ''}` };
   }
   if (cuadro && cuadro.soloClick) {
     return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo elige la persona con un click en el cuadro de opciones de esta pestaña: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}», con la descripción «${cuadro.descripciones[0]}», y «${cuadro.opciones[1]}», con la descripción «${cuadro.descripciones[1]}». `
-      + `Con su click, repetí el mismo comando. Un mensaje escrito no vale, ni un click en otra pestaña.${deFondo ? ' Si nadie mira esta sesión de fondo, el dueño la contesta por control remoto: avisale a la coordinadora que hay un cuadro esperando acá.' : ''}` };
+      + `${REPETIR_TAL_CUAL} Un mensaje escrito no vale, ni un click en otra pestaña.${deFondo ? ' Si nadie mira esta sesión de fondo, el dueño la contesta por control remoto: avisale a la coordinadora que hay un cuadro esperando acá.' : ''}` };
   }
   if (!cuadro || cuadro.error || ids.length !== 1) return { decision: 'deny', firmas: ids, texto: `${motivo}. Esto lo aprueba la persona: corré cada firma sola, en su forma exacta, y este freno te da el cuadro de opciones para mostrarle.` };
   // una sola vía (T-864): la firma la da el dueño en el cuadro de la coordinadora, y un «aprobado» escrito acá no la firma
   if (anotado) return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona con el cuadro de la coordinadora, y ya quedó anotado en su lista: un «aprobado» escrito en esta pestaña no lo firma. No muestres el cuadro ni mandes un mensaje. No repitas el comando hasta que te avisen: repetirlo antes no usa ninguna firma. Cuando te avisen, repetí el mismo comando.` };
   return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}». `
-    + `Con su click, repetí el mismo comando. ${deFondo ? 'Si esta sesión corre de fondo, pasale el texto y el comando a la coordinadora: lo muestra en su pestaña, y con el click repetís el comando acá. ' : ''}`
+    + `${REPETIR_TAL_CUAL} ${deFondo ? 'Si esta sesión corre de fondo, pasale el texto y el comando a la coordinadora: lo muestra en su pestaña, y con el click repetís el comando acá. ' : ''}`
     + `No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «${cuadro.sello}» y ella contesta «aprobado».` };
 }
 

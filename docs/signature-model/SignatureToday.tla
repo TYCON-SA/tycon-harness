@@ -83,7 +83,8 @@ Deny ==
   /\ UNCHANGED <<ver, appr, pedido, nc, applied, life, relaunched, owner, old>>
 
 \* En Windows, owner-decisions.js show muestra el cuadro que daria el freno, antes del comando y sin escribir nada
-\* (owner-window.js cuadroSinEfectos): la misma pregunta con la huella vigente, sin negativa y sin decir clicks perdidos
+\* (owner-window.js cuadroSinEfectos): la misma pregunta con la huella vigente, sin negativa y sin decir clicks perdidos.
+\* Vale igual con el tipo (show <tipo> -- ...) que con el comando de cualquier firma (show -- <comando>)
 Show ==
   /\ alive /\ applied = 0
   /\ shown' = ver

@@ -196,6 +196,49 @@ function apartSinGrupo(member, input, { env, cwd, platform }) {
   });
 }
 
+/**
+ * En Windows, en lugar de la negativa en rojo con el cuadro de una firma, el pedido de ese cuadro: el comando cambia por
+ * su `owner-decisions.js show -- <…>`, que corre sin ejecutar la firma ni dejar un permiso (owner-decisions.js
+ * `enVezDeNegar` decide si se puede). Sólo con una única negativa, la del freno de seguridad, con todos los frenos
+ * corridos y ninguno que pida otra decisión; los avisos de los demás van igual. Null ante cualquier duda: la negativa
+ * de siempre.
+ */
+function cuadroEnVezDeNegar(results, { input, env, platform, home, cambiar }) {
+  if (platform !== 'win32' || results.some((r) => !r || r.code === null || r.timedOut)) return null;
+  const negoJson = (r) => ((jsonOf(r.stdout) || {}).hookSpecificOutput || {}).permissionDecision === 'deny';
+  const negaron = results.filter((r) => r.code === 2 || negoJson(r));
+  if (negaron.length !== 1 || path.basename(negaron[0].file) !== 'safety-guard-pre.sh') return null;
+  const n = negaron[0];
+  const texto = n.code === 2 ? String(n.stderr || '') : String(jsonOf(n.stdout).hookSpecificOutput.permissionDecisionReason || '');
+  const resto = jsonOf(combine(results.filter((r) => r !== n), { platform }).stdout) || {};
+  if (resto.continue === false || (resto.hookSpecificOutput && resto.hookSpecificOutput.permissionDecision)) return null;
+  let evento;
+  try { evento = JSON.parse(input); } catch { return null; }
+  const r = (cambiar || require(path.join(__dirname, '..', 'lib', 'owner-decisions.js')).enVezDeNegar)({ evento, texto, casa: home, env, plataforma: platform });
+  if (!r || typeof r.comando !== 'string' || !r.comando) return null;
+  const out = { hookSpecificOutput: {
+    hookEventName: 'PreToolUse',
+    permissionDecision: 'allow',
+    permissionDecisionReason: 'Este comando pide la firma de la persona: en su lugar corre el pedido de su cuadro, que no ejecuta la firma ni deja un permiso.',
+    updatedInput: { ...evento.tool_input, command: r.comando },
+  } };
+  if (resto.hookSpecificOutput && resto.hookSpecificOutput.additionalContext) out.hookSpecificOutput.additionalContext = resto.hookSpecificOutput.additionalContext;
+  if (resto.systemMessage) out.systemMessage = resto.systemMessage;
+  return { code: 0, stdout: `${JSON.stringify(out)}\n`, stderr: '' };
+}
+
+/** La respuesta juntada, o en Windows el pedido del cuadro en lugar de su negativa; un error acá deja la negativa. */
+function responder(results, o) {
+  const r = combine(results, { platform: o.platform });
+  try {
+    if (r.code === 0 && !/"permissionDecision":"deny"/.test(r.stdout)) return r;
+    return cuadroEnVezDeNegar(results, o) || r;
+  } catch (e) {
+    anotar(stateDirOf(o.home), `el pedido del cuadro en lugar de la negativa se cayó (${String(e && e.message).split('\n')[0].slice(0, 200)}): queda la negativa`, true);
+    return r;
+  }
+}
+
 const GROUP_PATH = path.join(__dirname, '..', 'lib', 'pre-bash-group.js');
 // La carpeta del evento que el padre le da al hijo en Windows (`asChild`): si el hijo se cae, el padre lee ahí lo que
 // cada freno ya decidió
@@ -249,7 +292,8 @@ async function main({ argv = process.argv.slice(2), env = process.env, cwd = pro
   }
   // la carpeta que eligió el padre (Windows) la borra él: si este hijo se cae al salir, ahí lee lo que ya se decidió
   if (!dirOf(argv)) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ } }
-  return combine(results, { platform });
+  // un grupo caído no llega acá: por el respaldo, la negativa queda como siempre
+  return responder(results, { input, env, platform, home });
 }
 
 // El argumento con que el padre lanza al grupo en Windows (`asChild`): con él, este proceso ya es el hijo.
@@ -293,7 +337,7 @@ async function asChild({ argv = process.argv, platform = process.platform, home 
   }
 }
 
-module.exports = { parseArgs, combine, fallback, leftBehind, main, asChild, CHILD_MARK, DIR_FLAG };
+module.exports = { parseArgs, combine, cuadroEnVezDeNegar, responder, fallback, leftBehind, main, asChild, CHILD_MARK, DIR_FLAG };
 
 if (require.main === module) {
   asChild().then((padre) => {

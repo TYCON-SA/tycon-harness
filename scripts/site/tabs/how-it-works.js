@@ -165,6 +165,21 @@ function renderPage(model, { idioma, publicRepo, version }) {
     franja = `<section class="ct-org card"><h2>${esc(T('comoTrabaja.orgTitulo'))}</h2><p class="ct-vacio">${esc(motivo)}</p></section>`;
   }
 
+  // los modos de trabajo, sólo con `modos` en el modelo: el selector, una línea por modo en cada paso del recorrido y lo
+  // que le puede sumar controles. El guion muestra la línea del modo elegido y pliega los pasos que no hace (`data-fuera`)
+  const M = model.modos;
+  const motivoDe = (w) => T(`modos.motivo.${w.key}`, { paquete: w.pack || '', detalle: w.detail || '' });
+  const accionesDe = (clave, l) => (l || []).map((a) => ` · ${T(clave, { nombre: a.name })}${a.stopOnFail ? ` · ${T('modos.frena')}` : ''}${a.why ? ` · ${T('modos.noDisponible', { motivo: motivoDe(a.why) })}` : ''}`).join('');
+  const lineaDeModo = (st) => `${st.state === 'core' ? `🔒 ${T('modos.siempre')}` : T(st.state === 'on' ? 'modos.loHace' : 'modos.noLoHace')}${st.planReview === undefined ? '' : ` · ${T('modos.revisionDelPlan', { valor: T(st.planReview ? 'modos.si' : 'modos.no') })}`}${accionesDe('modos.antes', st.before)}${accionesDe('modos.despues', st.after)}${st.state === 'off' && [...(st.before || []), ...(st.after || [])].length ? ` · ${T('modos.noCorren')}` : ''}`;
+  const porModo = (html) => M.list.map((m, i) => `<div class="ct-modo" data-modo="${esc(m.key)}"${i ? ' hidden' : ''}>${html(m)}</div>`).join('');
+  const deModo = (s) => (!M || !s.inSequence ? '' : `<div class="ct-modos">${porModo((m) => `<p class="ct-nota">${esc(lineaDeModo(m.steps[s.id]))}</p>`)}</div>`);
+  const fueraDe = (s) => (!M || !s.inSequence ? '' : ` data-fuera="${esc(M.list.filter((m) => m.steps[s.id].state === 'off').map((m) => m.key).join(' '))}"`);
+  const selModo = !M ? '' : `<section class="ct-org card" aria-label="${esc(T('modos.titulo'))}"><h2>${esc(T('modos.titulo'))}</h2>${M.problems.map((p) => `<p class="ct-error">${esc(p)}</p>`).join('')}<label class="ct-fila"><b>${esc(T('modos.elegir'))}</b><select data-action="mode">${M.list.map((m) => `<option value="${esc(m.key)}">${esc(m.default ? T('modos.predeterminado', { nombre: m.name }) : m.name)}</option>`).join('')}</select></label><p class="ct-nota">${esc(T('modos.ayuda'))}</p></section>`;
+  const nombreControl = (c) => T(c === 'human-plan' ? 'modos.planPorPersona' : `paso.${c}`);
+  const regla = (r) => `<li>${esc(T('modos.regla', { regla: r.name, controles: r.adds.map(nombreControl).join(', '), tipo: T(r.skippable ? 'modos.salteable' : 'modos.obligatoria') }))}</li>`;
+  const subir = !M ? '' : `<section class="ct-org card"><h2>${esc(T('modos.subir'))}</h2>${M.rulesError ? `<p class="ct-error">${esc(T('modos.reglasIlegibles', { motivo: M.rulesError }))}</p>`
+    : porModo((m) => (m.rises.length ? `<ul class="ct-lista">${m.rises.map(regla).join('')}</ul>` : `<p class="ct-vacio">${esc(T('modos.ningunaRegla'))}</p>`))}</section>`;
+
   // la lista de pasos (y, en el teléfono, la lista desplegable)
   // primero los del recorrido, en su orden; después, aparte, los que no van en él (la tabla los tiene intercalados)
   let n = 0; let aparte = false;
@@ -230,14 +245,14 @@ function renderPage(model, { idioma, publicRepo, version }) {
     if (!rev) rev = `<p class="ct-vacio">${esc(T('comoTrabaja.sinRevisores'))}</p>`;
     const itemsDeControl = [...s.controls.map((c) => control(c, paso)), ...(s.closeChecks || []).map((r) => frenoDelCierre(r, s, paso))];
     const controles = itemsDeControl.length ? `<p class="ct-nota">${esc(T('comoTrabaja.leyendaControles'))}</p>${agrupados(itemsDeControl)}` : `<p class="ct-vacio">${esc(T('comoTrabaja.sinControles'))}</p>`;
-    return `<section class="ct-paso card" id="paso-${esc(s.id)}" data-step="${esc(s.id)}" data-step-name="${esc(paso)}"><header><h2>${esc(paso)}</h2><p class="ct-goal">${esc(goal || '')}</p></header>${bloque(T('comoTrabaja.guias'), guias)}${deLaOrgPiezas}${bloque(T('comoTrabaja.segun'), segun)}${bloque(T('comoTrabaja.revisores'), rev)}${bloque(T('comoTrabaja.controles'), controles)}</section>`;
+    return `<section class="ct-paso card" id="paso-${esc(s.id)}" data-step="${esc(s.id)}" data-step-name="${esc(paso)}"${fueraDe(s)}><header><h2>${esc(paso)}</h2><p class="ct-goal">${esc(goal || '')}</p></header>${deModo(s)}${bloque(T('comoTrabaja.guias'), guias)}${deLaOrgPiezas}${bloque(T('comoTrabaja.segun'), segun)}${bloque(T('comoTrabaja.revisores'), rev)}${bloque(T('comoTrabaja.controles'), controles)}</section>`;
   }).join('');
   // «En todo el recorrido» es un paso más de la pantalla: el guion que esconde los pasos no elegidos la esconde a ella
   const todo = agrupados(model.allSteps.controls.map((c) => control(c, todoNombre)));
   const enTodo = `<section class="ct-paso card" id="paso-todo" data-step="todo" data-step-name="${esc(todoNombre)}"><header><h2>${esc(todoNombre)}</h2><p class="ct-goal">${esc(T('comoTrabaja.enTodoElRecorridoAyuda'))}</p></header><div class="ct-bloque"><h3>${esc(T('comoTrabaja.controles'))}</h3><p class="ct-nota">${esc(T('comoTrabaja.leyendaControles'))}</p>${todo}</div></section>`;
   // lo que no se pudo leer de las fuentes del arnés, arriba de todo: un paso o un control que falta no es «no hay»
   const ilegible = (model.problems || []).length ? `<section class="ct-org card ct-problemas"><h2>${esc(T('comoTrabaja.problemasArnes'))}</h2>${model.problems.map((p) => `<p class="ct-error">${esc(p)}</p>`).join('')}</section>` : '';
-  return `<div class="ct" data-version="${esc(version || '')}" data-public-repo="${esc(publicRepo || '')}">${ilegible}${franja}${elegir}<div class="ct-cuerpo">${lista}<div class="ct-detalle">${pasos}${enTodo}<p class="ct-fuente">${esc(T('comoTrabaja.fuente'))}</p></div></div></div>`;
+  return `<div class="ct" data-version="${esc(version || '')}" data-public-repo="${esc(publicRepo || '')}">${ilegible}${franja}${selModo}${elegir}<div class="ct-cuerpo">${lista}<div class="ct-detalle">${pasos}${enTodo}${subir}<p class="ct-fuente">${esc(T('comoTrabaja.fuente'))}</p></div></div></div>`;
 }
 
 /**
@@ -706,8 +721,25 @@ function textosDelGuion(idioma) {
   return Object.fromEntries(claves.map((k) => [k, TX.t(idioma, k)]));
 }
 
-/** El guion de la pestaña: elegir un paso, el cuadro de la mejora y el editor del revisor propio. Sin nada en línea. */
-function guion(idioma) {
+/**
+ * El modo elegido en el navegador: en cada paso, sólo la línea de ese modo; los pasos que no hace, plegados y tachados en
+ * la lista. Va al guion como texto: no pide nada al servidor.
+ */
+function elegirModo(d, id) {
+  d.querySelectorAll('.ct-modo').forEach(function (p) { p.hidden = p.getAttribute('data-modo') !== id; });
+  d.querySelectorAll('.ct-paso[data-fuera]').forEach(function (s) {
+    var fuera = s.getAttribute('data-fuera').split(' ').indexOf(id) >= 0;
+    s.querySelectorAll('.ct-bloque').forEach(function (b) { b.hidden = fuera; });
+    var a = d.querySelector('.ct-pasos a[data-step="' + s.getAttribute('data-step') + '"]');
+    if (a) a.style.textDecoration = fuera ? 'line-through' : '';
+  });
+}
+
+/**
+ * El guion de la pestaña: elegir un paso, el cuadro de la mejora y el editor del revisor propio. Sin nada en línea. Con
+ * `live` (la constante de how-it-works.js), también el selector de los modos.
+ */
+function guion(idioma, live = HIW().LIVE) {
   const banderas = PACKS().BANDERAS.map((b) => [b, (() => { try { return TX.t(idioma, `bandera.${b}`); } catch { return b; } })()]);
   return `'use strict';
 (function () {
@@ -734,7 +766,10 @@ mostrar(document.getElementById('paso-' + inicial) ? inicial : (document.querySe
 raiz.classList.add('con-guion');
 document.querySelectorAll('.ct-pasos a').forEach(function (a) { a.addEventListener('click', function (ev) { ev.preventDefault(); history.replaceState(null, '', '#paso-' + a.getAttribute('data-step')); mostrar(a.getAttribute('data-step')); }); });
 var sel = document.querySelector('select[data-action="step"]');
-if (sel) sel.addEventListener('change', function () { history.replaceState(null, '', '#paso-' + sel.value); mostrar(sel.value); });
+if (sel) sel.addEventListener('change', function () { history.replaceState(null, '', '#paso-' + sel.value); mostrar(sel.value); });${live ? `
+var elegirModo = ${elegirModo.toString()};
+var selModo = document.querySelector('select[data-action="mode"]');
+if (selModo) { selModo.addEventListener('change', function () { elegirModo(document, selModo.value); }); elegirModo(document, selModo.value); }` : ''}
 function cerrarPaneles() { document.querySelectorAll('.ct-panel').forEach(function (p) { p.remove(); }); document.querySelectorAll('[aria-expanded="true"]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); }); }
 function despuesDe(boton, panel) { var li = boton.closest('li') || boton; li.parentNode.insertBefore(panel, li.nextSibling); boton.setAttribute('aria-expanded', 'true'); }
 // la mejora de una pieza del arnés: un issue del repo público con el texto ya escrito
@@ -1052,4 +1087,4 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, fetc
   ];
 }
 
-module.exports = { crearRutas, renderPage, momentTextProblems, issueUrl, buildIssueUrl, reviewDraft, draftOf, publicRepoOf, ISSUE_URL_MAX, HERRAMIENTAS, modelosDe, avisoDeModelos, armarAgente, cabeceraDe, camposDe, guion, textosDelGuion };
+module.exports = { crearRutas, renderPage, elegirModo, momentTextProblems, issueUrl, buildIssueUrl, reviewDraft, draftOf, publicRepoOf, ISSUE_URL_MAX, HERRAMIENTAS, modelosDe, avisoDeModelos, armarAgente, cabeceraDe, camposDe, guion, textosDelGuion };

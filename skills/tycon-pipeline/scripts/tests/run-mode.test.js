@@ -1186,7 +1186,8 @@ test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ 
     igualesConYSinRegistro();
     const wm = RM.workModeOf({ copia: fabrica('new-feature'), modo: 'new-feature', nombre: 'Funcionalidad nueva', huella_modo: 'x', tanda: null });
     // prendidas las cinco que hoy corren y frenan; apagadas la cobertura (hoy sólo avisa) y la prueba a mano (apagada
-    // en una organización sin `qa.manual_check`)
-    assert.deepEqual(wm.checks, { story_review: true, tests_first: true, mutation: true, coverage_min: false, criteria_matrix: true, tester_guide: true, manual_check: false });
+    // en una organización sin `qa.manual_check`); y las dos de «Guardar el cambio», prendidas
+    assert.deepEqual(wm.checks, { story_review: true, tests_first: true, mutation: true, coverage_min: false, criteria_matrix: true, tester_guide: true, manual_check: false,
+      ci_fix: true, final_summary: true });
   });
 });

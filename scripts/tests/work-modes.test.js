@@ -64,28 +64,28 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   assert.deepEqual(onSteps(nf), WM.STEP_IDS, 'funcionalidad nueva: todos los pasos');
   assert.deepEqual(rounds(nf), [3]);
   assert.deepEqual(tuning(nf), flat({ 'plan-review': 'strong/high', 'adversarial-pass': 'max/high' }));
-  assert.deepEqual(onChecks(nf), ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide']);
+  assert.deepEqual(onChecks(nf), ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary']);
 
   const im = factory('improvement');
   assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', true, false, false]);
   assert.deepEqual(onSteps(im), ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit']);
   assert.deepEqual(rounds(im), [3]);
   assert.deepEqual(tuning(im), flat());
-  assert.deepEqual(onChecks(im), ['tests_first', 'mutation']);
+  assert.deepEqual(onChecks(im), ['tests_first', 'mutation', 'ci_fix', 'final_summary']);
 
   const sc = factory('small-change');
   assert.deepEqual([sc.story, sc.delegate, sc.priority, sc.default], ['none', false, false, false]);
   assert.deepEqual(onSteps(sc), CORE);
   assert.deepEqual(rounds(sc), [3]);
   assert.deepEqual(tuning(sc), flat());
-  assert.deepEqual(onChecks(sc), []);
+  assert.deepEqual(onChecks(sc), ['ci_fix', 'final_summary']);
 
   const ur = factory('urgent');
   assert.deepEqual([ur.story, ur.delegate, ur.priority, ur.default], ['none', false, true, false]);
   assert.deepEqual(onSteps(ur), CORE);
   assert.deepEqual(rounds(ur), [1]);
   assert.deepEqual(tuning(ur), flat());
-  assert.deepEqual(onChecks(ur), []);
+  assert.deepEqual(onChecks(ur), ['ci_fix']);
 });
 
 test('T3 WorkModes_FuncionalidadNueva_IgualAStepsJs @story-9.1 @ac-3', () => {
@@ -251,7 +251,15 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // arrancar una ejecución
   // y los que sólo VALIDAN contra los modos: las reglas que suman controles (9.9) leen los ids de los modos para decir
   // si una regla nombra uno que existe, y la versión que pide la capa; no deciden nada por el modo de una corrida
-  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js')]);
+  // y los que sólo MUESTRAN los modos: la pestaña «Cómo trabaja» del sitio (9.18, criterio 14) los lee para decir qué
+  // pasos hace cada uno, detrás de su LIVE; no decide nada de una corrida
+  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js'),
+    path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'how-it-works.js')]);
+  // y el que los ESCRIBE a mano: pasa las opciones viejas del perfil a los modos. Lo corre quien mantiene el perfil y
+  // ninguna otra pieza lo nombra (`llaman`, abajo): no decide nada en una corrida
+  const CONVIERTE = path.join(ROOT, 'scripts', 'tools', 'convert-to-modes.js');
+  soloAnotan.add(CONVIERTE);
+  const llaman = [];
   const found = { 'work-modes': [], 'work-mode-choice': [] };
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -259,6 +267,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
       if (e.isDirectory()) { if (!SKIP.has(e.name) && !tests.includes(p)) walk(p); continue; }
       if (!/\.(c|m)?js$/.test(e.name) || soloAnotan.has(p)) continue;
       const src = fs.readFileSync(p, 'utf8');
+      if (src.includes('convert-to-modes')) llaman.push(path.relative(ROOT, p));
       for (const mod of Object.keys(found)) {
         if (p === path.join(ROOT, 'scripts', 'lib', `${mod}.js`)) continue;
         if (new RegExp(`(require\\s*\\(|import\\s*\\(|from\\s+)[^;\\n]*${mod}(\\.js)?['"\`]`).test(src)) found[mod].push(path.relative(ROOT, p).split(path.sep).join('/'));
@@ -266,6 +275,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
     }
   };
   walk(ROOT);
+  assert.deepEqual(llaman, [], 'el programa que convierte lo corre una persona: ninguna pieza lo llama');
   // leen los modos el registro de la elección, la corrida y el portón del modo (work-mode-gate.js, para verificar el
   // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
@@ -328,7 +338,8 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   walk(ROOT);
   // work-mode-gate.js (el portón de CI del modo, 9.6) lee la copia del registro para escribir «No tuvo: …» en el
   // pedido, como work-mode-choice.js: no es un freno que decida con el marcador
-  const PERMITIDOS = ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-modes.js', 'scripts/lib/work-mode-gate.js', 'skills/tycon-pipeline/scripts/lib/run-mode.js'];
+  // convert-to-modes.js mira las casillas para pasarles las opciones viejas del perfil: lo corre una persona (T23)
+  const PERMITIDOS = ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-modes.js', 'scripts/lib/work-mode-gate.js', 'scripts/tools/convert-to-modes.js', 'skills/tycon-pipeline/scripts/lib/run-mode.js'];
   assert.deepEqual(quienes.filter((f) => !PERMITIDOS.includes(f)), [], 'nadie más lee las casillas de un modo');
   const P = (f) => fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', f), 'utf8');
   const frenos = {
@@ -347,7 +358,48 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'), 'utf8'), /run-mode\.js['"]/, 'owner-window.js no carga run-mode.js');
   // MODE_CHECKS no cambia de ids ni de pasos
   assert.deepEqual(WM.MODE_CHECKS.map((c) => [c.id, c.step]), [['story_review', 'validate-story'], ['tests_first', 'implement'], ['mutation', 'run-tests'],
-    ['coverage_min', 'run-tests'], ['criteria_matrix', 'live-check'], ['tester_guide', 'live-check'], ['manual_check', 'live-check']]);
+    ['coverage_min', 'run-tests'], ['criteria_matrix', 'live-check'], ['tester_guide', 'live-check'], ['manual_check', 'live-check'],
+    ['ci_fix', 'prepare-commit'], ['final_summary', 'prepare-commit']]);
+});
+
+// T1 WorkModes_CasillaCiFix
+// 🔴 Falla con: un modo de fábrica sin «arreglar la verificación sola», o la casilla atada a la historia o a los revisores.
+//    Va prendida en los cuatro: ningún modo pierde el arreglo sin click que hoy tiene.
+test('T1 WorkModes_CasillaCiFix @story-9.11 @ac-1 @ac-2', () => {
+  const def = WM.MODE_CHECKS.find((c) => c.id === 'ci_fix');
+  assert.equal(def.step, 'prepare-commit', 'vive en «Guardar el cambio», un paso del núcleo');
+  assert.equal(Boolean(def.needsStory), false, 'un modo sin historia también la tiene');
+  assert.equal(def.needsCheck, undefined, 'no depende de otra casilla ni de los revisores');
+  for (const id of ['new-feature', 'improvement', 'small-change', 'urgent']) {
+    assert.equal(factory(id).steps['prepare-commit'].checks.ci_fix, true, `${id}: prendida`);
+  }
+  // un modo propio de la organización que no la escribe la recibe prendida (lo que cuida)
+  const propio = WM.completeMode({ name: 'Propio', steps: {} }, { key: 'propio' }).mode;
+  assert.equal(propio.steps['prepare-commit'].checks.ci_fix, true);
+});
+
+// WorkModes_CasillaResumenFinal
+// 🔴 Falla con: el resumen final apagado en un modo que lo pide, o prendido en «Urgencia», donde el dueño no lo quiere.
+test('WorkModes_CasillaResumenFinal @story-9.11 @ac-4', () => {
+  const def = WM.MODE_CHECKS.find((c) => c.id === 'final_summary');
+  assert.equal(def.step, 'prepare-commit');
+  assert.equal(Boolean(def.needsStory), false, '«Cambio chico» no tiene historia y la lleva');
+  const valor = (id) => factory(id).steps['prepare-commit'].checks.final_summary;
+  assert.deepEqual(['new-feature', 'improvement', 'small-change', 'urgent'].map(valor), [true, true, true, false]);
+});
+
+// Casillas_CopiaSinLaClave_ValorDeFabrica
+// 🔴 Falla con: un modo guardado antes de las dos casillas que deja de valer, o que las recibe con otro valor que el del
+//    modo de fábrica del mismo nombre.
+test('Casillas_CopiaSinLaClave_ValorDeFabrica @story-9.11 @ac-5', () => {
+  const viejo = factory('urgent');
+  delete viejo.steps['prepare-commit'].checks.ci_fix;
+  delete viejo.steps['prepare-commit'].checks.final_summary;
+  const r = WM.completeMode(viejo, { key: 'urgent' });
+  assert.deepEqual(r.problems, [], 'sigue valiendo');
+  assert.equal(r.mode.steps['prepare-commit'].checks.ci_fix, true, 'urgente de fábrica la tiene prendida');
+  assert.equal(r.mode.steps['prepare-commit'].checks.final_summary, false, 'urgente de fábrica no la tiene');
+  assert.deepEqual(r.completed.map((c) => c.ruta).sort(), ['steps.prepare-commit.checks.ci_fix', 'steps.prepare-commit.checks.final_summary']);
 });
 
 // T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica
