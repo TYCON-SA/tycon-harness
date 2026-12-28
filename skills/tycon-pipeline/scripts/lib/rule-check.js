@@ -13,8 +13,7 @@
  *       camino corto. `pasos`: los del modo (`workMode.pasos`). `hits`: [{ regla, nombre, tema, archivo, por, adds }], uno
  *       por regla; `adds`: los controles que pide alguna regla y el modo no tiene (`reviewers`, `adversarial-pass`,
  *       `human-plan`); `noAplica`: los que no aplican (el plan en un modo sin plan); `unmeasured`: lo que no se pudo medir;
- *       `sombra`: [{ regla, tema, archivo, texto, sumaria }], lo que los detectores verían de más. Con
- *       `planDeUnaPersona` (el modo ya manda el plan a una persona), `human-plan` no va a `adds`.
+ *       `sombra`: [{ regla, tema, archivo, texto, sumaria }], lo que los detectores verían de más.
  *   nombrar(hoy, { story, repo, files })  los hits de un veredicto de hoy
  *   renglon(hit, controles)     el renglón para una persona: «revisores y pase: lo pide la regla Base de datos, por x.sql»
  *   delicada(marker, args)      `computeDelicate`; con modo, el motivo dice la regla y el archivo
@@ -162,7 +161,7 @@ function declarados(story) {
   } catch (_) { return []; }
 }
 
-function evaluate({ story = null, repo = null, files = null, planText = '', batch = null, base = null, pasos = null, planDeUnaPersona = false } = {}) {
+function evaluate({ story = null, repo = null, files = null, planText = '', batch = null, base = null, pasos = null } = {}) {
   let hoy;
   try {
     hoy = story
@@ -173,9 +172,7 @@ function evaluate({ story = null, repo = null, files = null, planText = '', batc
   const delModo = new Set(pasos || []);
   const pedidos = [...new Set(hits.flatMap((h) => h.adds))];
   const conPlan = delModo.has('approve-plan');
-  // `planDeUnaPersona`: el modo ya manda el plan a una persona (approverOf de plan-review.js con `sinReglas`), y la regla
-  // no lo suma otra vez: queda en `hits`
-  const adds = pedidos.filter((c) => (c === 'human-plan' ? conPlan && !planDeUnaPersona : !delModo.has(c)));
+  const adds = pedidos.filter((c) => (c === 'human-plan' ? conPlan : !delModo.has(c)));
   const noAplica = pedidos.includes('human-plan') && !conPlan ? [{ control: 'human-plan', motivo: 'no aplica: el modo no tiene plan' }] : [];
   const unmeasured = hoy.rule === 'no-pude-saber' ? [hoy.reason] : [];
   const repoDeLaSombra = repo || (story ? require('./pipeline-risk.js').repoDeLaStory(story, null) : null);

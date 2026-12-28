@@ -709,10 +709,8 @@ function cierreAprobarElPlan(c) {
       let fuente;
       let por = null;
       try {
-        const ap = require('./plan-review.js').aprobadorDe(marker);
-        fuente = ap.fuente;
-        // con una regla, su nombre y el archivo, que es lo que lee la persona en el pedido
-        if (/^regla:/.test(String(fuente))) por = ap.motivo || null;
+        const PRV = require('./plan-review.js');
+        ({ fuente, por } = PRV.fuenteDeLoAprobado(PRV.aprobadorDe(marker), porRevision ? 'revision' : 'persona'));
       } catch (_e) { fuente = 'no-medido'; }
       // con el repo y la rama de la corrida, que es lo que lee el renglón del pedido de ese repo
       let rama = null;

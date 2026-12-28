@@ -220,7 +220,9 @@ test('T7c PlanReview_LasCuatroLePreguntanAApproverOf @story-9.10 @ac-15', () => 
     const d = PR.planParaDelegar({ estado: conModo.estado, destino: 'ses-b' });
     assert.ok(d && /lo dice la prueba/.test(d.motivo), JSON.stringify(d));
     const p = PR.preparar({ lanza: 'ses-a', estado, config: CONFIG, home: LAB.home });
-    if (p.codigo === 0) assert.equal(p.informativa, true);
+    assert.equal(p.codigo, 0, JSON.stringify(p));
+    assert.equal(p.informativa, true, 'la revisión de una persona sólo informa');
+    assert.equal(p.aprobador.fuente, 'prueba');
     assert.ok(vistas.length >= 4, `approverOf se llamó ${vistas.length} veces`);
   } finally { PR.approverOf = original; }
   // sin el cambio, la misma rutina no la frena approverOf
@@ -239,20 +241,6 @@ test('T11 PlanParaDelegar_ConModo_ElMotivoDeApproverOf @story-9.10 @ac-11', () =
 });
 
 // ── las reglas y el modo ───────────────────────────────────────────────────────────────────────────────────────────
-
-test('T8 RuleCheck_HumanPlan_SegunElModo @story-9.10 @ac-8', () => {
-  const R = repo({ declara: ['src/payment/Cobro.cs'] });
-  const pasos = WM.stepsOf(WM.FACTORY_MODES.find((x) => x.id === 'new-feature'));
-  const sin = RC.evaluate({ story: R.story, repo: R.dir, pasos });
-  assert.ok(sin.adds.includes('human-plan'));
-  const con = RC.evaluate({ story: R.story, repo: R.dir, pasos, planDeUnaPersona: true });
-  assert.ok(!con.adds.includes('human-plan'), 'el modo ya manda el plan a una persona: no se suma otra vez');
-  assert.ok(con.hits.some((h) => h.regla === 'pagos'), 'la regla queda en hits');
-  // con sinReglas, approverOf no mide las reglas
-  let medidas = 0;
-  PR.approverOf(base(conCasilla(marcador('new-feature'), 'by_person', true), { sinReglas: true, evaluar: () => { medidas += 1; return sinReglas(); } }));
-  assert.equal(medidas, 0);
-});
 
 // ── el tope de rechazos de «Revisar el plan» ───────────────────────────────────────────────────────────────────────
 
@@ -298,4 +286,19 @@ test('T26 ApproverOf_ModoDeLaOrganizacionSinLasCasillas_UnaPersonaYLasCincoMirad
   const a = PR.approverOf(base(m, { evaluar: () => sinReglas() }));
   assert.deepEqual([a.quien, a.fuente], ['persona', 'modo']);
   assert.deepEqual(PR.miradasDelModo(m, { log: () => {} }), RP.PLAN_LENSES);
+});
+
+test('T14b FuenteDeLoAprobado_QuienAproboDeVerdad @story-9.10 @ac-14', () => {
+  const revision = { quien: 'revision', fuente: 'modo', motivo: 'el modo deja que lo apruebe la revisión' };
+  const regla = { quien: 'persona', fuente: 'regla:pagos', motivo: 'lo exige la regla Pagos (src/payment/Cobro.cs)' };
+  const modo = { quien: 'persona', fuente: 'modo', motivo: 'el modo pide una persona' };
+  // aprobó quien se pedía: la fuente de approverOf, con el motivo sólo para una regla
+  assert.deepEqual(PR.fuenteDeLoAprobado(revision, 'revision'), { fuente: 'modo', por: null });
+  assert.deepEqual(PR.fuenteDeLoAprobado(regla, 'persona'), { fuente: 'regla:pagos', por: regla.motivo });
+  assert.deepEqual(PR.fuenteDeLoAprobado(modo, 'persona'), { fuente: 'modo', por: null });
+  // una persona aprobó aunque el modo dejaba la revisión: no «el modo pide una persona»
+  assert.deepEqual(PR.fuenteDeLoAprobado(revision, 'persona'), { fuente: 'persona-sin-esperar', por: null });
+  assert.deepEqual(PR.fuenteDeLoAprobado({ quien: 'revision', fuente: 'maquina' }, 'persona'), { fuente: 'persona-sin-esperar', por: null });
+  // la revisión aprobó lo que pedía una persona: lo dice, con el motivo
+  assert.deepEqual(PR.fuenteDeLoAprobado(regla, 'revision'), { fuente: 'revision-sin-persona', por: regla.motivo });
 });

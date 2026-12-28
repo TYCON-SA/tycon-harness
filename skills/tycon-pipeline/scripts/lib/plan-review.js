@@ -1427,10 +1427,10 @@ const unaPersona = (fuente, motivo, extra = {}) => ({ quien: 'persona', fuente, 
  *   4. TYCON_PLAN_ROUTINE_APPROVAL=person en la máquina             → persona (`maquina`)
  *   5. ninguna                                                      → la revisión (`modo`)
  * Producción, base de datos y permisos van a una persona aunque la regla diga otra cosa. Sin poder leer la historia o el
- * plan, una persona (`no-medido`): sin medir, nunca la revisión. `sinReglas` saltea la fila 2 (lo usa rule-check.js para no
- * llamarse en círculo); `delicate` y `evaluar` evitan medir dos veces y los inyectan las pruebas.
+ * plan, una persona (`no-medido`): sin medir, nunca la revisión. `delicate` y
+ * `evaluar` evitan medir dos veces y los inyectan las pruebas.
  */
-function approverOf({ marker, storyFile = null, planText = null, batch, config, delicate = null, sinReglas = false, evaluar = null, log } = {}) {
+function approverOf({ marker, storyFile = null, planText = null, batch, config, delicate = null, evaluar = null, log } = {}) {
   if (!marker || !marker.workMode) {
     let d = delicate;
     if (!d) {
@@ -1451,22 +1451,20 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
   const sinRevision = sinRevisionDelModo(marker);
   if (sinRevision) return unaPersona('sin-revisar-el-plan', sinRevision);
   if (planText == null || !storyFile) return unaPersona('no-medido', `no pude leer ${!storyFile ? 'la historia' : 'el plan'} de la corrida: sin medir, el plan lo aprueba una persona`);
-  if (!sinReglas) {
-    let res;
-    try {
-      res = evaluar ? evaluar({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos })
-        : require('./rule-check.js').evaluate({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos });
-    } catch (e) { return unaPersona('no-medido', `no pude medir las reglas (${String((e && e.message) || e).split('\n')[0]}): el plan lo aprueba una persona`); }
-    const deUna = ((res && res.hits) || []).filter((h) => !h.regla || SIEMPRE_UNA_PERSONA.includes(h.regla) || (h.adds || []).includes('human-plan'));
-    if (deUna.length) {
-      const h = deUna.find((x) => x.regla && SIEMPRE_UNA_PERSONA.includes(x.regla)) || deUna.find((x) => !x.regla) || deUna[0];
-      // con varios archivos, el primero y cuántos más: el motivo va entero al renglón del pedido
-      const suyos = [...new Set(deUna.filter((x) => x.regla === h.regla && x.archivo).map((x) => x.archivo))];
-      const donde = suyos.length ? ` (${suyos[0]}${suyos.length > 1 ? ` y ${suyos.length - 1} más` : ''})` : '';
-      const motivo = h.regla ? `lo exige la regla ${h.nombre || h.regla}${donde}`
-        : `no medido (${String(h.por || '').replace(/^no pude saber: /, '')}): el plan lo aprueba una persona`;
-      return unaPersona(h.regla ? `regla:${h.regla}` : 'no-medido', motivo, { reglas: deUna.map((x) => x.regla) });
-    }
+  let res;
+  try {
+    res = evaluar ? evaluar({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos })
+      : require('./rule-check.js').evaluate({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos });
+  } catch (e) { return unaPersona('no-medido', `no pude medir las reglas (${String((e && e.message) || e).split('\n')[0]}): el plan lo aprueba una persona`); }
+  const deUna = ((res && res.hits) || []).filter((h) => !h.regla || SIEMPRE_UNA_PERSONA.includes(h.regla) || (h.adds || []).includes('human-plan'));
+  if (deUna.length) {
+    const h = deUna.find((x) => x.regla && SIEMPRE_UNA_PERSONA.includes(x.regla)) || deUna.find((x) => !x.regla) || deUna[0];
+    // con varios archivos, el primero y cuántos más: el motivo va entero al renglón del pedido
+    const suyos = [...new Set(deUna.filter((x) => x.regla === h.regla && x.archivo).map((x) => x.archivo))];
+    const donde = suyos.length ? ` (${suyos[0]}${suyos.length > 1 ? ` y ${suyos.length - 1} más` : ''})` : '';
+    const motivo = h.regla ? `lo exige la regla ${h.nombre || h.regla}${donde}`
+      : `no medido (${String(h.por || '').replace(/^no pude saber: /, '')}): el plan lo aprueba una persona`;
+    return unaPersona(h.regla ? `regla:${h.regla}` : 'no-medido', motivo, { reglas: deUna.map((x) => x.regla) });
   }
   let porPersona;
   try { porPersona = require('./run-mode.js').checkOn(marker, 'by_person', log ? { log } : undefined); } catch (e) {
@@ -1482,6 +1480,17 @@ function aprobadorDe(marker, { config } = {}) {
   let m;
   try { m = medirElPlan(marker, { config }); } catch (e) { return unaPersona('no-medido', `no pude medir el plan (${String((e && e.message) || e).split('\n')[0]})`); }
   return m.aprobador;
+}
+
+/**
+ * Lo que anota el renglón `plan-approval` de quién aprobó: la `fuente` de approverOf y, con una regla, su motivo. Si
+ * aprobó otro que el que pedía approverOf (una persona aunque el modo dejaba la revisión, que siempre puede; o la revisión
+ * lo que pedía una persona), lo dice así, no con el motivo de approverOf.
+ */
+function fuenteDeLoAprobado(ap, aprobo) {
+  if (aprobo === 'persona' && ap.quien !== 'persona') return { fuente: 'persona-sin-esperar', por: null };
+  if (aprobo === 'revision' && ap.quien !== 'revision') return { fuente: 'revision-sin-persona', por: ap.motivo || null };
+  return { fuente: ap.fuente, por: /^regla:/.test(String(ap.fuente)) ? ap.motivo || null : null };
 }
 
 /** Las miradas de «Revisar el plan» que corren en una corrida con modo (sus casillas, en el orden de PLAN_LENSES); sin modo, null. */
@@ -1833,7 +1842,7 @@ module.exports = {
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
   textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
-  approverOf, aprobadorDe, miradasDelModo, SIEMPRE_UNA_PERSONA,
+  approverOf, aprobadorDe, fuenteDeLoAprobado, miradasDelModo, SIEMPRE_UNA_PERSONA,
   cambioQueSoloResponde, juezPorElCorredor, cambioDelPlan, GUION_DEL_JUEZ,
 };
 
