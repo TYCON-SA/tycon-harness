@@ -1152,6 +1152,57 @@ test('T980e PrKeeper_Handoff_AzureKey @T-980 — la clave de tres partes con esp
   assert.deepStrictEqual(K.handoffs({ home: w.home }).map((t) => t.repo).sort(), ['acme/Custom Forms/harness', 'acme/Custom Forms/harness']);
 });
 
+// 🔴 Falla con: el traspaso que no se anota sugiere `pr-wait --repo` con el repo tal como se escribió (<proyecto>/<repo>
+//    de Azure DevOps, que pr-wait no puede leer sin la organización), y la espera falla tres veces sin medir (T-2412).
+test('T2412b PrKeeper_Handoff_SugiereUnaEsperaQuePrWaitLee @T-2412 — el comando que sugiere el traspaso, corrido, lee el pedido con su identidad entera', async (t) => {
+  // un equipo en Azure DevOps (proyecto con espacios o con acento) y uno en GitHub, cada uno con su plataforma por defecto
+  const equipos = [
+    { plataforma: 'azure', defecto: 'azure-devops', proyecto: 'Custom Forms', sinComando: ['Custom Forms/harness', 'Producto/Backend'], texto: [] },
+    { plataforma: 'azure', defecto: 'azure-devops', proyecto: 'Gestión', sinComando: ['Gestión/harness', 'Producto/Backend'], texto: [] },
+    // en GitHub, un repo sin declarar se lee como texto `org/repo`: el traspaso lo sugiere tal cual
+    { plataforma: 'github', defecto: 'github', proyecto: undefined, sinComando: [], texto: ['Producto/Backend'] },
+  ];
+  // la plataforma por defecto sale del perfil de cada equipo: la corrida de las portables lo apaga (TYCON_PROFILE=0)
+  const perfilAntes = process.env.TYCON_PROFILE;
+  delete process.env.TYCON_PROFILE;
+  t.after(() => { if (perfilAntes === undefined) delete process.env.TYCON_PROFILE; else process.env.TYCON_PROFILE = perfilAntes; });
+  for (const eq of equipos) {
+    const w = mundo();
+    fs.writeFileSync(path.join(w.tree, 'team-profile.json'), JSON.stringify({ integrations: { platform: { default: eq.defecto } } }));
+    fs.writeFileSync(path.join(w.tree, 'team-repos.json'), JSON.stringify({ version: 1, ...Object.fromEntries(['public', 'profile', 'operations', 'maintainers'].map((k) => [k, { platform: eq.plataforma, org: 'acme', project: eq.proyecto, repo: 'harness' }])) }));
+    const base = { home: w.home, arbol: w.tree, maquina: () => ({ otra: false }), folder: tmp('prk-copia-'), leer: leido({ draft: true }) };
+    // (revisor de seguridad) un repo con comillas, `$` o un JSON no sale entre las comillas de un comando que lee un agente
+    const raros = ['a/b" ; x #', '{"platform":"github","org":"$(x)/y","repo":"z"}', '../x', 'a/../c'];
+    eq.sinComando.push(...raros);
+    const escritos = [...(eq.proyecto ? [`acme/${eq.proyecto}/harness`, 'acme/harness', `${eq.proyecto}/harness`, 'Producto/Backend', 'acme/Producto/Backend'] : ['acme/harness', 'Producto/Backend']), ...raros];
+    // con el cuidador apagado, prendido (el repo no es suyo) y con el pedido en borrador
+    for (const vivo of [false, true]) {
+      if (vivo) cuidadorVivo(w);
+      for (const escrito of escritos) {
+        const que = `${eq.defecto} ${eq.proyecto || ''} «${escrito}»`;
+        const r = await K.handoff({ ...base, repo: escrito, number: 7 });
+        assert.strictEqual(r.code, 1, `${que}: ${r.text}`);
+        const literal = /pr-wait --repo "([^"]+)" --number 7 --ci\)/.exec(r.text);
+        if (!literal) {
+          // un repo que pr-wait no sabría leer no se sugiere como comando: se pide entero
+          assert.ok(eq.sinComando.includes(escrito), `${que} no sugirió un comando: ${r.text}`);
+          assert.match(r.text, /pr-wait --repo <organización>\/<proyecto>\/<repo> --number 7 --ci/, r.text);
+          assert.ok(r.text.includes(`«${escrito}»`), r.text);
+          continue;
+        }
+        assert.ok(!eq.sinComando.includes(escrito), `${que} sugirió ${literal[1]}, que pr-wait no lee`);
+        // el que se sugiere, pr-wait lo acepta y lo lee: con su identidad entera, o como texto donde la plataforma lo nombra así
+        const vistos = [];
+        const leer = async (number, repo) => { vistos.push(repo); return { ok: true, value: { number, state: 'merged' } }; };
+        const espera = await prWait({ rest: [], repo: literal[1], number: '7', ci: true }, { leer, tree: w.tree, codeChanged: () => false });
+        assert.deepStrictEqual(espera, { code: 0, text: 'merged' }, `${que} → ${literal[1]}`);
+        if (eq.texto.includes(escrito)) assert.strictEqual(vistos[0], escrito, que);
+        else assert.ok(vistos[0] && vistos[0].org && vistos[0].repo && (eq.plataforma !== 'azure' || vistos[0].project), `${que} → ${literal[1]} se leyó sin identidad: ${JSON.stringify(vistos[0])}`);
+      }
+    }
+  }
+});
+
 // 🔴 Falla con: el rojo o el choque de un pedido traspasado llega a la coordinadora sin decir dónde arreglarlo, el aviso
 //    manda a una carpeta que ya tomó otra ficha, lo avisado antes del traspaso no se repite con él, el borrador traspasado
 //    calla, o el traspaso queda anotado después de que el pedido entró.

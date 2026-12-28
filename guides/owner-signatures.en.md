@@ -69,6 +69,26 @@ the next Edit or Write of that session on that file uses the record, once and wi
 `--for-session`, or with the coordinator's own session, the safety guard and the script refuse it before the box: in the
 coordinator's name it would serve nobody. The notice names the session working in the file's copy and gives the exact command.
 
+## The dev's key: loosening a repo's control
+
+A repo can loosen some controls with a line of its configuration: the brakes on editing code or writing stories without
+the tool (`pipeline.story_gate`, `pipeline.story_skill_gate`), the adversarial pass for the whole repo
+(`deep_review: auto`), the exceptions of the browser tests and the reviewers (`business_endpoint_excludes`,
+`auto_waive`) and the save notices (`.tycon/atdd-gate` or `.tycon/story-evidence-gate` set to `off`).
+
+- **The dev decides.** The assistant writes that line only with the `aflojar-el-repo` signature on that file, which the
+  dev gives with a click, through the edit tool, where what remains can be seen. It is never delegated.
+- **For now, what is written from the console does not ask for the click; the pull request shows it.**
+- **By hand it asks nothing.** The dev writes it in their editor whenever they want.
+- **The pull request always says it.** Each line that loosens a control shows in the pull request summary, with who
+  decided it: the dev with a click (or with their signature, naming the way, where there is no click), or written
+  outside the assistant. If it turns off something the organization always
+  asks for (the pass with `deep_review.default: always`), it says that too. It does not stop the pull request.
+- **Turning it back on asks nothing.** Removing the line, or removing something the repo added, needs no signature; the
+  pull request names it anyway.
+- **Production, deleting data and who sees what are not loosened with the key.** None of those keys touch them, and a
+  test checks it.
+
 ## No signature by terminal
 
 The safety guard does not offer the terminal when a click could not be checked: once offered, people kept using it even

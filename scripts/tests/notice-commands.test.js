@@ -255,6 +255,12 @@ function frenosDeArchivo(t) {
       return r.verdict.action === 'pass' ? true : r.message;
     }],
     (() => { const c = controlEnRojo(t); return ['red-control-test-edit', c.prueba, c.escribir]; })(),
+    // la llave del dev (decisión 341): el renglón que afloja un control del repo
+    (() => {
+      const config = path.join(repo, '.tycon', 'advisors.yaml');
+      const antes = fs.readFileSync(config, 'utf8');
+      return ['aflojar-el-repo', config, (casa, s) => paso(fw().handle(ev(s, config, `${antes}pipeline:\n  story_gate: false\n`), { casa }))];
+    })(),
   ];
 }
 
@@ -309,7 +315,7 @@ test('Notices_GiveBothForms_SaidForWhom (T2) @story-8.165 @ac-2', (t) => {
     assert.match(texto, /cuadro/i, `${firma}: dice el cuadro`);
     vistas.add(firma);
   }
-  assert.deepStrictEqual([...vistas].sort(), ['ALLOW_DOD_EVIDENCE_WRITE', 'advisors_exempt', 'cambiar-el-estado', 'dod_runtime_exempt', 'red-control-test-edit', 'story-skill-bypass']);
+  assert.deepStrictEqual([...vistas].sort(), ['ALLOW_DOD_EVIDENCE_WRITE', 'advisors_exempt', 'aflojar-el-repo', 'cambiar-el-estado', 'dod_runtime_exempt', 'red-control-test-edit', 'story-skill-bypass']);
 });
 
 // ── T3 — ningún comando de firma escrito a mano ────────────────────────────────────────────────────────────────────

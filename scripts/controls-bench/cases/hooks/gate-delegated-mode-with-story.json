@@ -1,0 +1,73 @@
+{
+ "__doc": "El portón de CI con el modo de trabajo en freno. Un arreglo que abrió una firma delegada, sin una persona, va en un modo sin historia. La CI no ve esa firma: si el registro dice que la delegación abrió uno con historia, no vale y el pedido no entra. El mismo registro con «Cambio chico» pasa.",
+ "hooks": [
+  {
+   "hook": "tycon-ci-gate.js (el modo de trabajo del pedido)",
+   "script": "${FIXTURE}/correr.sh",
+   "controles": [
+    "${SKILLS}/scripts/ci/tycon-ci-gate.js",
+    "${SKILLS}/scripts/lib/work-mode-gate.js"
+   ],
+   "__controles": "El caso corre el portón desde el setup, con la fecha de salida fijada dentro de su proceso como la fijan las pruebas, y el guion del caso devuelve su salida y su código: el auditor de vacuidad lo neutraliza.",
+   "event": "PreToolUse",
+   "matcher": "Bash",
+   "cases": [
+    {
+     "id": "gate-delegated-mode-with-story-blocks",
+     "type": "must-block",
+     "_por_que": "una delegación no elige un modo con historia por nadie: el pedido diría que hubo historia y plan cuando no los hubo.",
+     "setup": [
+      "git init -q -b main . && echo hola > LEEME.md && git add LEEME.md && git -c user.email=bench@example.com -c user.name=bench commit -qm base",
+      "git checkout -q -b wt/x && mkdir -p .tycon/work-mode-choices && mv registro.json .tycon/work-mode-choices/a1b2c3.json && git add .tycon && git -c user.email=bench@example.com -c user.name=bench commit -qm pedido",
+      "echo \"require('${SKILLS}/scripts/lib/work-mode-gate.js').MODE_GATE_FROM = '2000-01-01';\" > fase.js",
+      "node -r ./fase.js ${SKILLS}/scripts/ci/tycon-ci-gate.js --repo . --base main > porton.out 2> porton.err; echo $? > porton.rc"
+     ],
+     "stdin": {
+      "session_id": "bench-porton-delegado",
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "modo-registro-rechazado",
+       "a1b2c3\\.json",
+       "una delegación con un modo que lleva historia o prioridad"
+      ]
+     },
+     "files": {
+      "correr.sh": "#!/bin/sh\ncat porton.out porton.err >&2\n[ \"$(cat porton.rc)\" = 1 ] && exit 2\nexit \"$(cat porton.rc)\"\n",
+      "registro.json": "{\"version\":1,\"cambio\":\"wt/x\",\"tanda\":null,\"modo\":\"improvement\",\"nombre\":\"Mejora\",\"como\":\"sin-persona\",\"eligio\":null,\"propuso\":\"coordinadora\",\"nota\":null,\"sin_persona_por\":\"delegacion\",\"copia\":{\"version\":1,\"id\":\"improvement\",\"name\":\"Mejora\",\"default\":false,\"archived\":false,\"delegate\":true,\"priority\":false,\"story\":\"short\",\"steps\":{\"start\":{\"on\":true,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"validate-story\":{\"on\":true,\"checks\":{\"story_review\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"plan\":{\"on\":true,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"plan-review\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"approve-plan\":{\"on\":true,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"implement\":{\"on\":true,\"checks\":{\"tests_first\":true},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"run-tests\":{\"on\":true,\"checks\":{\"mutation\":true,\"coverage_min\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"reviewers\":{\"on\":true,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"adversarial-pass\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"live-check\":{\"on\":false,\"checks\":{\"criteria_matrix\":false,\"tester_guide\":false,\"manual_check\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"prepare-commit\":{\"on\":true,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}}}},\"huella_modo\":\"1f9f716d18ecbcd2bf0b5c204284808c4ca4dc7a3e95e84e286f274e5cf4a26b\",\"sesion\":\"s\",\"en\":\"2026-12-06T12:00:00.000Z\"}\n"
+     }
+    },
+    {
+     "id": "gate-delegated-small-change-passes",
+     "type": "must-not-block",
+     "_por_que": "el arreglo delegado en un modo sin historia es lo que el dueño autorizó: el portón lo deja pasar.",
+     "setup": [
+      "git init -q -b main . && echo hola > LEEME.md && git add LEEME.md && git -c user.email=bench@example.com -c user.name=bench commit -qm base",
+      "git checkout -q -b wt/x && mkdir -p .tycon/work-mode-choices && mv registro.json .tycon/work-mode-choices/a1b2c3.json && git add .tycon && git -c user.email=bench@example.com -c user.name=bench commit -qm pedido",
+      "echo \"require('${SKILLS}/scripts/lib/work-mode-gate.js').MODE_GATE_FROM = '2000-01-01';\" > fase.js",
+      "node -r ./fase.js ${SKILLS}/scripts/ci/tycon-ci-gate.js --repo . --base main > porton.out 2> porton.err; echo $? > porton.rc"
+     ],
+     "stdin": {
+      "session_id": "bench-porton-delegado",
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo"
+      }
+     },
+     "expect": {
+      "exit": 0
+     },
+     "files": {
+      "correr.sh": "#!/bin/sh\ncat porton.out porton.err >&2\n[ \"$(cat porton.rc)\" = 1 ] && exit 2\nexit \"$(cat porton.rc)\"\n",
+      "registro.json": "{\"version\":1,\"cambio\":\"wt/x\",\"tanda\":null,\"modo\":\"small-change\",\"nombre\":\"Cambio chico\",\"como\":\"sin-persona\",\"eligio\":null,\"propuso\":\"coordinadora\",\"nota\":null,\"sin_persona_por\":\"delegacion\",\"copia\":{\"version\":1,\"id\":\"small-change\",\"name\":\"Cambio chico\",\"default\":false,\"archived\":false,\"delegate\":false,\"priority\":false,\"story\":\"none\",\"steps\":{\"start\":{\"on\":true,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"validate-story\":{\"on\":false,\"checks\":{\"story_review\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"plan\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"plan-review\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"approve-plan\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"implement\":{\"on\":true,\"checks\":{\"tests_first\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"run-tests\":{\"on\":true,\"checks\":{\"mutation\":false,\"coverage_min\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"reviewers\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"adversarial-pass\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"live-check\":{\"on\":false,\"checks\":{\"criteria_matrix\":false,\"tester_guide\":false,\"manual_check\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}},\"prepare-commit\":{\"on\":true,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\",\"actions\":{\"before\":[],\"after\":[]}}}},\"huella_modo\":\"1b4e736d9586f15afc973a3e46236ab77c50ebad0e4054a8f5a5824a022423ac\",\"sesion\":\"s\",\"en\":\"2026-12-06T12:00:00.000Z\"}\n"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -140,13 +140,23 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-rules.js — las reglas que suman controles
 
-**Qué es:** Las reglas «si el cambio toca este tema, en estos modos, suma estos controles», como dato de `team-repos.json` (`work_rules`). Sin la sección valen las diez de fábrica; una de fábrica nueva llega sugerida y una borrada no vuelve. `convert` pasa las carpetas de hoy a reglas.
+**Qué es:** Las reglas «si el cambio toca este tema, en estos modos, suma estos controles», como dato de `team-repos.json` (`work_rules`). Sin la sección valen las nueve de fábrica; una de fábrica nueva llega sugerida y una borrada no vuelve. `convert` pasa las carpetas de hoy a reglas.
 
 **Por qué existe:** Para que haya una sola forma de marcar riesgo, que la organización ve y cambia, en lugar de «delicada» y el riesgo alto del camino corto por separado.
 
-**Quién la usa:** Nadie en la corrida: queda apagada hasta la salida de los modos (9.24).
+**Quién la usa:** `rule-check.js`, para el nombre de cada regla; la corrida no lee todavía las de la organización.
 
 **Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`) y `work-rules-checks.test.js` (`convert` y el lector de `concurrency_paths:`)
+
+## skills/tycon-pipeline/scripts/lib/rule-check.js — qué regla pide cada control
+
+**Qué es:** Le pone nombre al riesgo alto de hoy: con historia lo decide `computeDelicate`, sin historia `riesgoDeArchivos`, y esta pieza dice qué regla lo pide, por qué archivo y qué controles le faltan al modo. Lo que los temas verían de más va aparte (`sombra`) y nunca se suma.
+
+**Por qué existe:** Para que una persona vea «revisores y pase: lo pide la regla Base de datos, por x.sql» sin que cambie lo que se pide.
+
+**Quién la usa:** Con modo de trabajo: el cierre de los pasos (`workMode.sumados`, que la oficina lee con `renglones`), la revisión del plan, el portón del pase, el cierre de la tanda y la ficha de espera. Sin modo, nadie.
+
+**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/rule-check.test.js`
 
 ## scripts/tools/risk-vs-topics.js — lo que la regla de hoy marca y los temas no
 
@@ -160,7 +170,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** `LIVE` es `false`.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado, o uno sin historia por delegación. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** `LIVE` es `false`.
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 

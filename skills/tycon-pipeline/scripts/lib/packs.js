@@ -93,6 +93,8 @@ class PackError extends Error {
 
 function raizAgentSkills() { return RAIZ_AGENT_SKILLS; }
 function dirPaquetes() { return process.env.TYCON_PACKS_DIR || path.join(RAIZ_AGENT_SKILLS, 'packs'); }
+/** La carpeta de paquetes del propio arnés, sin mirar ninguna variable: de acá salen las acciones extra (lib/extra-actions.js). */
+function harnessPacksDir() { return path.join(RAIZ_AGENT_SKILLS, 'packs'); }
 function dirAgentes() { return process.env.TYCON_AGENTS_DIR || path.join(RAIZ_AGENT_SKILLS, 'agents'); }
 
 /** Subcarpetas de `packsDir` con un `pack.json`, ordenadas por nombre. */
@@ -572,10 +574,10 @@ const textoDeDefault = (v) => (Array.isArray(v) ? `[${v.join(', ')}]` : String(v
  *   · un arnés cuyo lector no conoce la clave, o que no tiene lector → `all`: así el orden en que se mergean los dos
  *     repos no le quita los revisores del paquete al equipo ni un minuto.
  * El valor puede ser también una lista: la organización activa exactamente esos paquetes. Por la
- * variable, separada por comas (`bizuit,clients`).
+ * variable, separada por comas (`bizuit,clients`). Con `arnes`, la configuración es la de esa carpeta, sin buscar el arnés.
  * @returns {{ value: 'all'|'none'|string[], origin: string, harness: string }}
  */
-function packsDefault({ env = process.env } = {}) {
+function packsDefault({ env = process.env, arnes = null } = {}) {
   // La variable manda sobre todo (la precedencia de tycon-config): puesta, el default se sabe sin buscar el arnés. Un
   // valor que no es de la lista frena nombrándola, como frenaría el lector.
   // recortada, y sólo espacios = sin poner: como la lee tycon-config.js (los dos lectores no pueden dar distinto)
@@ -591,7 +593,7 @@ function packsDefault({ env = process.env } = {}) {
   }
   let harness;
   try {
-    harness = require('./harness-path.js').rutaArnes({ env });
+    harness = arnes || require('./harness-path.js').rutaArnes({ env });
   } catch (e) {
     throw new PackError([{ archivo: 'el arnés', revisor: null, clave: PACKS_DEFAULT_KEY,
       motivo: `no lo encuentro, y sin él no sé qué paquetes activar en un repo que no declara \`packs:\` — ${e.message}` }]);
@@ -653,8 +655,8 @@ function paquetesActivos({ repo, instalados, packsDir } = {}) {
 
 /** Los paquetes instalados que activa la organización (`packs.default`). Uno de una lista que no está instalado frena
  *  nombrando la carpeta donde se buscó: la organización pide algo que esta máquina no tiene. */
-function activosDeLaOrganizacion({ instalados, dir }) {
-  const { value, origin } = packsDefault();
+function activosDeLaOrganizacion({ instalados, dir, env, arnes }) {
+  const { value, origin } = packsDefault({ env, arnes });
   if (value === 'all') return instalados;
   if (value === 'none') return [];
   const faltan = value.filter((n) => !instalados.some((p) => p.nombre === n));
@@ -767,7 +769,7 @@ function notaDePaquetes({ repo, instalados, activos, packsDir } = {}) {
 
 module.exports = {
   VOCABULARIO, PackError, PacksDeclaradosError,
-  raizAgentSkills, dirPaquetes, dirAgentes,
+  raizAgentSkills, dirPaquetes, harnessPacksDir, dirAgentes,
   descubrir, nombresInstalados, cargarPaquetes, resetCache, BANDERAS, validateTree,
   validarManifiesto, validarCondicion, validarSuperficie,
   paquetesDeclarados, declaracionDelRepo, paquetesActivos, activosDeLaOrganizacion, queHacerSiFalta, exigirInstalados, packsDefault, notaDePaquetes, textoDeDefault,

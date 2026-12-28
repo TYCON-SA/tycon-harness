@@ -51,8 +51,9 @@ function huella(linea) {
   return sha256(canonico(resto));
 }
 
-// la firma de cada exención, por su campo (`marker.js sign-file <firma> <archivo>`)
-const FIRMA_DE_EXENCION = Object.freeze({ advisors_exempt: 'advisors_exempt', dod_runtime_exempt: 'dod_runtime_exempt' });
+// la firma de cada exención, por su campo (`marker.js sign-file <firma> <archivo>`). La llave del dev (decisión 341) deja
+// su constancia en la misma carpeta, con su campo y su firma: el click del dev
+const FIRMA_DE_EXENCION = Object.freeze({ advisors_exempt: 'advisors_exempt', dod_runtime_exempt: 'dod_runtime_exempt', 'aflojar-el-repo': 'aflojar-el-repo' });
 
 /**
  * Las constancias que viajan en git y firma una persona. `entero`: el archivo es una sola constancia

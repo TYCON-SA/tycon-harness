@@ -73,14 +73,6 @@
       "delegated-unconfirmed": "dueno",
       "owner-away": "dueno"
     },
-    "browser-test": {
-      "normal": "dueno",
-      "suspended-by-profile": "coordinadora",
-      "suspended-by-key": "coordinadora",
-      "delegated-confirmed": "dueno",
-      "delegated-unconfirmed": "dueno",
-      "owner-away": "dueno"
-    },
     "lost-run": {
       "normal": "dueno",
       "suspended-by-profile": "coordinadora",
@@ -244,6 +236,14 @@
       "delegated-unconfirmed": "tramite",
       "owner-away": "tramite"
     },
+    "escape:TYCON_PRIVATE_PR_PUBLISH": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
     "escape:TYCON_MUTATION_CHECK": {
       "normal": "dueno",
       "suspended-by-profile": "dueno",
@@ -356,6 +356,14 @@
       "delegated-unconfirmed": "dueno",
       "owner-away": "dueno"
     },
+    "escape:aflojar-el-repo": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
     "escape:no-deep-review": {
       "normal": "dueno",
       "suspended-by-profile": "dueno",
@@ -381,14 +389,6 @@
       "owner-away": "dueno"
     },
     "escape:external-pr": {
-      "normal": "dueno",
-      "suspended-by-profile": "dueno",
-      "suspended-by-key": "dueno",
-      "delegated-confirmed": "dueno",
-      "delegated-unconfirmed": "dueno",
-      "owner-away": "dueno"
-    },
-    "escape:TYCON_PRIVATE_PR_PUBLISH": {
       "normal": "dueno",
       "suspended-by-profile": "dueno",
       "suspended-by-key": "dueno",

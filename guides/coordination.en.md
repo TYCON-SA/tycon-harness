@@ -965,7 +965,8 @@ and what it sees on each request.
   closed. Without a live keeper, all three read as before.
 - **One CI wait per request, for the whole machine.** To wait for a request's CI, use
   `node <harness>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, not a loop of your own
-  with the platform's command line and a `sleep`: it ends with «ci verde» (0) or «ci rojo: <checks>» (1). The reading is one for the
+  with the platform's command line and a `sleep`: it ends with «ci verde» (0) or «ci rojo: <checks>» (1), or with «no medido: <what
+  it could not read>» (4) as its last line, and behind a pipe (`| tail`) the exit code you see is the pipe's. The reading is one for the
   whole machine: another session waiting for the same request reads the saved one and does not go to the network. The
   interval is 60 s or more. Run from a working copy of the harness (a slot, a worktree), which does not bring the team
   profile or `team-repos.json`, it reads the installed harness's ones from the same home.

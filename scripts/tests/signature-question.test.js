@@ -1766,6 +1766,8 @@ test('RunDir_RelativeInMarker_ResolvesAgainstItsRepo (T2) @story-8.287 @ac-2 @ac
   }
 });
 
+const { modoPredeterminado } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
+
 /** Una HOME con el arnés y un repo git de juguete con historias `9.91`…, en `<base>/repo`; corre los guiones reales. */
 function arnes(t) {
   const base = temporal(t, 'sigq-arnes-');
@@ -1792,11 +1794,13 @@ function arnes(t) {
   fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
   git('add', '.');
   git('commit', '-qm', 'inicio');
+  // con la llave de los modos prendida, las ejecuciones abren con el modo predeterminado ya elegido
+  const modo = modoPredeterminado({ casa: home, dir: repo });
   const env = (sid, extra = {}) => {
     const e = { ...process.env };
     for (const k of Object.keys(e)) if (/^TYCON_|^CODEX_SESSION_ID$|^CLAUDE_CODE_SESSION_ID$/.test(k)) delete e[k];
     Object.assign(e, { HOME: home, USERPROFILE: home, TYCON_LANE_LLM: '0', TYCON_HOME: '', TYCON_TIME_TRACKING: 'none',
-      TYCON_MUTATION_CHECK: 'off', TYCON_GUIDES_DIR: RAIZ });
+      TYCON_MUTATION_CHECK: 'off', TYCON_GUIDES_DIR: RAIZ, ...modo.env });
     if (sid) e.CLAUDE_CODE_SESSION_ID = sid;
     return Object.assign(e, extra);
   };

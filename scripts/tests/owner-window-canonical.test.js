@@ -110,9 +110,10 @@ test('T19 Huella_MismoPedidoEscritoDistinto_MismoCodigo @story-8.296 @ac-17 @ac-
     assert.strictEqual(ca.sello, cb.sello, `${a}\n${b}`);
     assert.strictEqual(ca.pregunta, cb.pregunta, 'la pregunta cambia: el click no se encontraría');
   }
-  // una firma sin fuente propia (la pregunta trae el comando): las opciones en otro orden, la misma pregunta
-  const a = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo /r --story s.md`);
-  const b = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --story s.md --repo /r`);
+  // una firma sin fuente propia para ese comando (la que ya no se pide quedó retirada): las opciones en otro orden, el
+  // mismo cuadro
+  const a = cuadroDe(casa, 'extra-round', `node ${E2E} prepare --repo /r --story s.md`);
+  const b = cuadroDe(casa, 'extra-round', `node ${E2E} prepare --story s.md --repo /r`);
   assert.ok(!a.error && !b.error, a.error || b.error);
   assert.strictEqual(a.sello, b.sello);
   assert.strictEqual(a.pregunta, b.pregunta);
@@ -316,8 +317,8 @@ test('T40 RepoRelativoYAbsoluto_MismaFormaCanonica (T-933) — la carpeta va por
   const padre = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ow-canon-repo-')));
   t.after(() => fs.rmSync(padre, { recursive: true, force: true }));
   fs.mkdirSync(path.join(padre, 'repo-x'));
-  const abs = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo ${shellPath(path.join(padre, 'repo-x'))} --story s.md`, padre);
-  const rel = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo repo-x --story s.md`, padre);
+  const abs = cuadroDe(casa, 'extra-round', `node ${E2E} prepare --repo ${shellPath(path.join(padre, 'repo-x'))} --story s.md`, padre);
+  const rel = cuadroDe(casa, 'extra-round', `node ${E2E} prepare --repo repo-x --story s.md`, padre);
   assert.ok(!abs.error && !rel.error, abs.error || rel.error);
   assert.strictEqual(rel.sello, abs.sello);
   assert.strictEqual(rel.pregunta, abs.pregunta);
@@ -326,7 +327,7 @@ test('T40 RepoRelativoYAbsoluto_MismaFormaCanonica (T-933) — la carpeta va por
   const activo = path.join(casa, '.claude', '.tycon-pipeline', 'active');
   fs.mkdirSync(activo, { recursive: true });
   fs.writeFileSync(path.join(activo, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '1.1', repoPath: path.join(padre, 'repo-x') }));
-  const conEjecucion = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo repo-x --story s.md`, padre);
+  const conEjecucion = cuadroDe(casa, 'extra-round', `node ${E2E} prepare --repo repo-x --story s.md`, padre);
   assert.ok(!conEjecucion.error, conEjecucion.error);
   assert.strictEqual(conEjecucion.sello, abs.sello, 'con la ejecución abierta, el mismo cuadro que la absoluta');
   // sin con qué resolverla, una carpeta relativa no tiene forma canónica; la absoluta sí, por su ruta real

@@ -342,6 +342,11 @@ function cierreOrdenDelModo(c) {
     for (const paso of ['run-tests', 'prepare-commit']) {
       if (ids.includes(paso)) s = RMODE.nucleo(s, { log: (l) => appendLog('gates.log', l), step: paso });
     }
+    // las reglas (rule-check.js): lo que hoy pide el riesgo alto y el modo no tiene, con la regla que lo pide. Se mide lo
+    // declarado al cerrar el arranque y el diff real al cerrar «Preparar»
+    for (const paso of ['start', 'prepare-commit']) {
+      if (ids.includes(paso)) s = require('./rule-check.js').alCerrar(s, { paso, log: (l) => appendLog('gates.log', l) });
+    }
     if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
     marker.stepsPending = s.stepsPending;
   }
@@ -392,7 +397,7 @@ function cierreAccionesDeAntes(c) {
       process.exit(5);
     }
   }
-  if (nuevo) for (const id of ids) accionesExtra(marker, id, 'before', 'pendientes', n);
+  if (nuevo && !enElClick(c)) for (const id of ids) accionesExtra(marker, id, 'before', 'pendientes', n);
 }
 
 /** «Armar el plan»: lo que el plan da por cierto del código, comprobado en el repo. */
@@ -466,7 +471,58 @@ function cierreLoRevisadoAntesDelPedido(c) {
   }
 }
 
-/** «Aprobar el plan»: la aprobación de una persona o de la revisión automática, y la maqueta. Con el reemplazo de una firma delegada devuelve PASO_SIN_CERRAR: el comando termina sin cerrar el paso. */
+/**
+ * ¿Es la aprobación del plan que corre dentro del click del cuadro? Ahí hay 50 s: se firma y se guarda, sin acciones
+ * extra. Sin plan escrito no hay huella con la que guardarla, y el paso se cierra en el mismo comando.
+ */
+const enElClick = (c) => Boolean(process.env.TYCON_OWNER_DECISION && c.ids.includes('approve-plan') && c.optVal('--approved') && huellaDelPlan(c.marker).sha);
+
+/** La corrida de la aprobación guardada: la historia y cuándo empezó. Volver a la misma historia empieza otra corrida. */
+const estaCorrida = (m) => `${m.storyId} ${m.startedAt}`;
+
+/**
+ * ¿La aprobación guardada con el paso todavía abierto (`stepOpen`, la corrida: una persona aprobó y faltaban acciones
+ * extra) vale para esta corrida, con el plan y la maqueta de ahora? Sin una huella, sin poder leerlos o con un rechazo de
+ * la revisión posterior a la firma, no: se pide la firma.
+ */
+function valeLaGuardada(marker) {
+  const ap = marker.planApproval;
+  if (!ap || ap.stepOpen !== estaCorrida(marker) || !ap.planSha) return false;
+  const { sha } = huellaDelPlan(marker);
+  if (!sha || !aprobadaPorPersona(ap, sha, 'planSha')) return false;
+  try {
+    const enContra = require('./plan-review.js').revisionEnContra({ estado: STATE_DIR, destino: estado.SID, marker });
+    if (enContra && !(enContra.revision && Date.parse(enContra.revision.ts) <= Date.parse(ap.at))) return false;
+    const mk = require('../mockup.js');
+    const sc = mk.screenStory(resolveStoryPath(marker.storyPath, marker) || marker.storyPath);
+    if (!sc.screen) return true;
+    const mq = marker.mockupApproval;
+    const ahora = mk.mockupHash(fs.readFileSync(mk.mockupPaths(sc.story).mockup, 'utf8'));
+    return Boolean(mq && mq.sha256 && aprobadaPorPersona(mq, ahora, 'sha256', ap));
+  } catch (_) { return false; }
+}
+
+/**
+ * Con acciones extra por correr alrededor de «Aprobar el plan», guarda lo que la persona firmó antes de correrlas: si una
+ * falla, la firma no se pierde. Dentro del click no las corre: devuelve PASO_SIN_CERRAR y la sesión cierra el paso.
+ */
+function guardarLoFirmado(c) {
+  const { marker, nuevo, n } = c;
+  if (!marker.planApproval.planSha) return undefined;
+  const ac = (nuevo && marker.workMode && marker.workMode.acciones) || {};
+  const sigue = require('./extra-actions.js').nextStep({ stepsPending: (marker.stepsPending || []).filter((s) => s !== 'approve-plan') });
+  if (!['approve-plan.before', 'approve-plan.after', `${sigue}.before`].some((k) => (ac[k] || []).length)) return undefined;
+  marker.planApproval.stepOpen = estaCorrida(marker);
+  marker.lastTouch = nowIso();
+  writeMarker(marker);
+  if (!enElClick(c)) return undefined;
+  syncSessionState(estado.SID);
+  console.error(`La aprobación quedó guardada y falta cerrar el paso, que corre sus acciones extra: \`marker.js complete-step ${n}\` sin \`--approved\`.`);
+  process.stdout.write(JSON.stringify(marker, null, 2));
+  return PASO_SIN_CERRAR;
+}
+
+/** «Aprobar el plan»: la aprobación de una persona o de la revisión automática, y la maqueta. Con el reemplazo de una firma delegada, o dentro del click con acciones extra por correr, devuelve PASO_SIN_CERRAR: el comando termina sin cerrar el paso. */
 function cierreAprobarElPlan(c) {
   const { marker, n, controles, opts, optVal } = c;
   // ── «Aprobar el plan» — lo aprueba una persona, o la revisión automática en un plan de rutina ──
@@ -501,6 +557,10 @@ function cierreAprobarElPlan(c) {
       console.error(`marker.js complete-step ${n} BLOQUEADO — --auto-approved no aprueba: un plan de rutina lo aprueba el «aprobado» de su revisión automática (con o sin coordinadora); uno delicado, una persona.`);
       console.error(`  Mostrale el plan a la persona y cerrá con --approved "<su respuesta>". Ver steps/${STEPS_LIB.byId('approve-plan').file}.`);
       process.exit(2);
+    }
+    if (!reemplaza && !enElClick(c) && valeLaGuardada(marker)) {
+      console.error('ℹ️  el plan ya lo aprobó una persona y no cambió: no se pide otra firma.');
+      return undefined;
     }
     // ── Sin --approved: un plan de rutina se aprueba con el «aprobado» de la revisión que lanzó la propia sesión ──
     // (lib/plan-review.js antesDeAprobar, con la propia sesión como firmante y destino: la misma corrida, la misma huella
@@ -739,7 +799,11 @@ function cierreAprobarElPlan(c) {
       process.stdout.write(JSON.stringify(marker, null, 2));
       return PASO_SIN_CERRAR;
     }
+    if (conPersona(firmaPlan.via)) return guardarLoFirmado(c);
+    // sin persona no hay click que cuidar: las de antes, que `enElClick` dejó para después, corren acá
+    if (c.nuevo && enElClick(c)) accionesExtra(marker, 'approve-plan', 'before', 'pendientes', n);
   }
+  return undefined;
 }
 
 /** Revisores: el conjunto esperado corrió de verdad, y en esta vuelta. */
@@ -1780,6 +1844,7 @@ function anotarElPasoHecho(c) {
       marker.stepTimings[id] = { ...previo, completedAt: nowIso(), ...(nuevo && id === 'reviewers' ? { rounds: 1 } : {}) };
     }
   }
+  if (ids.includes('approve-plan') && marker.planApproval) delete marker.planApproval.stepOpen;
   anotarOtraVuelta(marker);
   marker.lastTouch = nowIso();
   writeMarker(conHoraDelPaso(marker));
@@ -1788,14 +1853,14 @@ function anotarElPasoHecho(c) {
   // con el paso cerrado, las acciones de antes del paso que sigue, una sola vez por corrida: una falla avisa y no
   // reabre lo cerrado (lo que frena, lo frena al cerrar ese paso o al editar código antes de Programar)
   if (nuevo) {
-    const sigue = (marker.stepsPending || []).map(String).find((id) => !(STEPS_LIB.byId(id) && STEPS_LIB.byId(id).flag));
+    const sigue = require('./extra-actions.js').nextStep(marker);
     if (sigue) accionesExtra(marker, sigue, 'before', 'sin-correr', n, { frena: false });
   }
   if (nuevo) decirRenglonDelPaso(marker, paso);
   avisarContextoAlCerrar(ids);
 }
 
-// El reemplazo de una firma delegada en «Aprobar el plan» termina el comando sin cerrar el paso.
+// El reemplazo de una firma delegada en «Aprobar el plan», o su click con acciones extra por correr, no cierra el paso.
 const PASO_SIN_CERRAR = Symbol('paso-sin-cerrar');
 
 // Los cierres de un paso, en orden: cada uno mira lo suyo y frena el comando si no pasa. El último anota el paso hecho.
@@ -1825,7 +1890,8 @@ function accionesExtra(marker, paso, momento, filtro, n, { frena = true } = {}) 
   } catch (e) {
     // no poder correrlas no es que salieran bien: con una «frena si falla» en el momento, el paso no se cierra
     const motivo = `no pude correrlas (${String(e.message).split('\n')[0]})`;
-    const lista = (marker.workMode.acciones[`${paso}.${momento}`] || []);
+    let lista = marker.workMode.acciones[`${paso}.${momento}`] || [];
+    try { lista = EA.notOk({ marker, paso, momento }); } catch (_) { /* sin sus resultados, cuentan todas */ }
     const frenaAlguna = lista.find((f) => f && f.stop_on_fail === true) || null;
     let rama = null;
     try { rama = EA.ramaDe(marker.repoPath); } catch (_) { /* sin rama, el renglón igual queda */ }
@@ -1842,6 +1908,7 @@ function accionesExtra(marker, paso, momento, filtro, n, { frena = true } = {}) 
     appendLog('gates.log', { name: 'extra-action-stop', status: 'blocked', story: marker.storyId, step: String(n), paso, momento, accion: r.frenada.ref });
     console.error(`accion-extra-freno: ${EA.textoDelFreno(r.frenada, paso, momento)}`);
     console.error('  Arreglá la acción y volvé a cerrar el paso (o `marker.js extra-actions retry`), o pedí a quien mantiene los modos que la saque.');
+    if (marker.planApproval && marker.planApproval.stepOpen === estaCorrida(marker)) console.error('  La aprobación del plan quedó guardada: cerrá el paso sin `--approved`; se vuelve a pedir sólo si cambia el plan o la maqueta.');
     process.exit(5);
   }
 }

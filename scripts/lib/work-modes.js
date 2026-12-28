@@ -255,7 +255,7 @@ function problemsOf(mode, { key } = {}) {
       else if (typeof step.checks[c] !== 'boolean') add(`${at}.checks.${c}`, `tiene que ser true o false (es ${show(step.checks[c])})`);
     }
   }
-  for (const s of MODE_STEPS) if (isObject(mode.steps[s.id])) actionProblems(s.id, mode.steps[s.id].actions, add);
+  for (const s of MODE_STEPS) if (isObject(mode.steps[s.id])) actionProblems(s.id, mode.steps[s.id], add);
   // las dependencias se miran sólo sobre una forma sana: con un paso mal escrito, el problema ya está dicho
   if (out.length > before) return out;
   out.push(...dependencyProblems(mode, label));
@@ -265,9 +265,9 @@ function problemsOf(mode, { key } = {}) {
 /**
  * Los problemas de las acciones extra de un paso: `{ before: [...], after: [...] }`, cada renglón
  * `{ action: "<paquete>/<id>", stop_on_fail?: true|false }`, sin repetidas ni más de ACTIONS_MAX por momento, y ninguna
- * en un paso de control. No mira si el paquete está instalado: eso depende de la máquina y se mide al correr.
+ * en un paso de control ni en uno apagado. No mira si el paquete está instalado: eso depende de la máquina y se mide al correr.
  */
-function actionProblems(stepId, actions, add) {
+function actionProblems(stepId, { on, actions }, add) {
   const at = `steps.${stepId}.actions`;
   if (!isObject(actions)) { add(at, `tiene que ser un objeto con ${ACTION_MOMENTS.join(' y ')} (es ${show(actions)})`); return; }
   for (const k of Object.keys(actions)) if (!ACTION_MOMENTS.includes(k)) add(`${at}.${k}`, `clave desconocida (vale ${show(actions[k])})`);
@@ -292,6 +292,7 @@ function actionProblems(stepId, actions, add) {
     });
   }
   if (alguna && CONTROL_STEPS.includes(stepId)) add(at, `${stepId}: es un paso de control: no lleva acciones extra`);
+  if (alguna && on === false) add(at, 'el paso está apagado: no lleva acciones extra');
 }
 
 /** Los pasos y las casillas prendidos que necesitan algo apagado, y los pasos del núcleo apagados. */

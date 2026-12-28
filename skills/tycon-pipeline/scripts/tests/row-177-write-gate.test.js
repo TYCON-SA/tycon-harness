@@ -17,7 +17,6 @@ const { spawnSync, execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
-const GATE = path.join(SCRIPTS, 'on-bash-write-gate.js');
 const sg = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
 const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const { editEventsFrom } = require(path.join(RAIZ, 'scripts', 'lib', 'hook-io.js'));
@@ -64,19 +63,38 @@ function guion(l, nombre, rel, { ejecutable = true, cabeza = '#!/bin/sh\n' } = {
   return g;
 }
 
-/** El freno de consola sobre `command`, corrido en `cwd` (el repo). `{ status, stderr }`. */
-function consola(l, command, cwd = l.r) {
+/**
+ * El freno de consola sobre `command`, corrido en `cwd` (el repo). `{ status, stderr }`. `arnes` es la raíz del arnés
+ * que frena (por omisión, el de esta prueba; una copia, para los casos que dependen de lo que git tiene en main).
+ */
+function consola(l, command, cwd = l.r, arnes = RAIZ) {
   const env = { ...process.env, HOME: l.home, USERPROFILE: l.home };
   // también las variables que los casos escriben sin valor a propósito: quien corre la prueba puede tenerlas puestas
   // (el guion de las suites exporta OUT), y el freno las leería con ese valor
   for (const k of Object.keys(env)) if (/^TYCON_|^CLAUDE_CODE_SESSION_ID$|^CODEX_|^(?:OUT|NAME|RUN|SRC|X)$/.test(k)) delete env[k];
-  env.TYCON_GUIDES_DIR = RAIZ;
-  const p = spawnSync(process.execPath, [GATE], { cwd, env, encoding: 'utf8',
+  env.TYCON_GUIDES_DIR = arnes;
+  const p = spawnSync(process.execPath, [path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js')], { cwd, env, encoding: 'utf8',
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: SID, cwd, tool_name: 'Bash', tool_input: { command } }) });
   return { status: p.status, stderr: p.stderr || '' };
 }
-const frena = (l, cmd, motivo = cmd) => { const p = consola(l, cmd); assert.strictEqual(p.status, 2, `${motivo}: debía frenar\n${p.stderr}`); return p; };
-const pasa = (l, cmd, motivo = cmd) => { const p = consola(l, cmd); assert.strictEqual(p.status, 0, `${motivo}: debía pasar\n${p.stderr}`); return p; };
+const frena = (l, cmd, motivo = cmd, arnes = RAIZ) => { const p = consola(l, cmd, l.r, arnes); assert.strictEqual(p.status, 2, `${motivo}: debía frenar\n${p.stderr}`); return p; };
+const pasa = (l, cmd, motivo = cmd, arnes = RAIZ) => { const p = consola(l, cmd, l.r, arnes); assert.strictEqual(p.status, 0, `${motivo}: debía pasar\n${p.stderr}`); return p; };
+
+/**
+ * Dos copias del arnés para los casos que corren un guion suyo: una con su main (lo que carga el guion está revisado) y
+ * otra sin main (nada cuenta como revisado). El arnés de la prueba no sirve para esto: su main depende del clon (el árbol
+ * del nocturno pone el público en un commit local, sin main del público).
+ */
+const HC = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'harness-copy.js'));
+function copiaSinMain() {
+  const c = HC.makeCopy();
+  // sin las variables de git del ambiente: desde un gancho, GIT_DIR llevaría el borrado al repo de verdad
+  const env = { ...process.env };
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
+  execFileSync('git', ['-C', c, 'update-ref', '-d', 'refs/remotes/origin/main'], { stdio: 'pipe', env });
+  assert.notStrictEqual(spawnSync('git', ['-C', c, 'rev-parse', '-q', '--verify', 'refs/remotes/origin/main'], { env }).status, 0, 'la copia quedó sin main');
+  return c;
+}
 
 /** El freno de Edit y Write sobre `filePath`, por su borde, con el estado de la prueba. */
 function edicion(l, filePath) {
@@ -117,8 +135,13 @@ test('T1 Freno_LasDosConstanciasNuevas', (t) => {
   l.escribir(waivers, '{"story":"9.9"}\n{"story":"2.2"}\n');
   frena(l, 'git checkout otra', 'cambiar de rama con runtime-waivers.jsonl sin commitear');
   l.git('checkout', '--', waivers);
-  // el comando instalado que la escribe no nombra el archivo: pasa
-  pasa(l, `node "${path.join(SCRIPTS, 'marker.js')}" runtime-waiver --help`);
+  // el comando instalado que la escribe no nombra el archivo: pasa, con lo que carga marker.js en main
+  const conMain = HC.harnessCopy();
+  pasa(l, `node "${path.join(conMain, 'skills', 'tycon-pipeline', 'scripts', 'marker.js')}" runtime-waiver --help`, 'marker.js de un arnés en main', conMain);
+  // sin main, lo que carga no está revisado: el freno no lo puede leer entero y el mismo comando frena
+  const sinMain = copiaSinMain();
+  const p = frena(l, `node "${path.join(sinMain, 'skills', 'tycon-pipeline', 'scripts', 'marker.js')}" runtime-waiver --help`, 'marker.js de un arnés sin main', sinMain);
+  assert.match(p.stderr, /NO SE PUEDE LEER ENTERO/, 'frena porque no puede leer entero lo que carga el guion, no por otra cosa');
 });
 
 test('T2 Camino1_GuionDeShell_Frena', (t) => {
