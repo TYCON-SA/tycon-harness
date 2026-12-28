@@ -105,8 +105,8 @@ function ajusteViejoDeLaMaquina({ home, stateDir }) {
 /**
  * El tope de `paso` ('reviewers' o 'plan-review'): el repo › el modo de trabajo de la corrida (`marker.workMode`,
  * lib/run-mode.js) › la organización › 3. Lo que el dev puso en su repo, commiteado, le gana al modo; la organización
- * no, porque su valor ya lo llevan los modos (scripts/tools/convert-to-modes.js). Con modo y sin ajuste del repo, el del
- * modo; sin modo, el de la organización.
+ * no, porque su valor ya lo llevan los modos (lo pasa el programa que convierte a modos). Con modo y sin ajuste del
+ * repo, el del modo; sin modo, el de la organización.
  */
 function topeSinMaquina({ repo, env, home, marker = null, paso = 'reviewers' }) {
   const problems = [];
