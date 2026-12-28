@@ -335,24 +335,28 @@ test('T40 CierreDeAprobarElPlan_DePuntaAPunta @story-9.10 @ac-6 @ac-13 @ac-14', 
   const PLAN_E2E = '# Plan\n\n## Qué hace\n\nCambia el valor que exporta src/a.js y suma su prueba.\n\n## Archivos\n\n- src/a.js\n\n## Pasos\n\n'
     + '1. Cambiar el valor de src/a.js.\n2. Agregar la prueba del valor nuevo.\n';
   const salida = (r) => `[${r.status}] ${r.stdout}${r.stderr}`;
-  const caso = ({ persona, migracion }) => {
+  // `conModo` en false, la corrida de hoy, sin modo
+  // `callado`: la historia declara esa ruta y el plan, con su «## Archivos», no la nombra
+  const caso = ({ persona = false, migracion = false, conModo = true, callado = null }) => {
     const copia = MR.modo('new-feature', 'modo-e2e', 'Modo de prueba');
     copia.steps['approve-plan'].checks = { ...copia.steps['approve-plan'].checks, by_person: persona };
-    const E = MR.entorno({ modos: { 'modo-e2e': copia }, nombre: 'Modo de prueba' });
-    // la llave de los modos prendida sólo en los guiones de este laboratorio
-    MR.llave({ dir: E.casa, prendida: true });
+    const E = conModo ? MR.entorno({ modos: { 'modo-e2e': copia }, nombre: 'Modo de prueba' }) : MR.entorno();
+    // la llave de los modos prendida sólo en los guiones de este laboratorio, y sólo con modo
+    MR.llave({ dir: E.casa, prendida: conModo });
     const sid = 's-e2e';
-    const conLlave = `${E.env(sid).NODE_OPTIONS} --require ${path.join(E.casa, 'llave-de-los-modos-prendida.js')}`;
+    const conLlave = `${E.env(sid).NODE_OPTIONS} --require ${path.join(E.casa, `llave-de-los-modos-${conModo ? 'prendida' : 'apagada'}.js`)}`;
     const correr = (script, args, extra = {}) => E.correr(script, args, sid, { env: { NODE_OPTIONS: conLlave, ...extra } });
-    if (migracion) fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', `  - src/a.js\n  - ${MIGRACION}`));
+    const declara = migracion ? MIGRACION : callado;
+    if (declara) fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', `  - src/a.js\n  - ${declara}`));
     const inicio = correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous']);
     assert.strictEqual(inicio.status, 0, salida(inicio));
     const m = E.leer(sid);
-    assert.strictEqual(m.workMode.checks.by_person, persona, 'el modo de la corrida sale del registro');
+    if (conModo) assert.strictEqual(m.workMode.checks.by_person, persona, 'el modo de la corrida sale del registro');
+    else assert.strictEqual(m.workMode, undefined, 'sin modo');
     E.escribir(sid, { ...m, stepsCompleted: [...m.stepsCompleted, 'validate-story', 'plan'], stepsPending: m.stepsPending.filter((s) => !['validate-story', 'plan'].includes(s)) });
     const planFile = path.join(PIPE.resolveRunDir(E.dir, '9.9', true, E.story), 'step-02-bmad-plan.md');
     fs.mkdirSync(path.dirname(planFile), { recursive: true });
-    // el plan nombra la migración, como el de una historia que la declara
+    // el plan nombra la migración en su «## Archivos», como el de una historia que la declara
     fs.writeFileSync(planFile, migracion ? `${PLAN_E2E.replace('- src/a.js', `- src/a.js\n- ${MIGRACION}`)}3. Agregar la migración que suma la columna.\n` : PLAN_E2E);
     // la revisión del plan, como la lanza la propia sesión: preparar, el resultado donde lo nombró, anotar
     const preparada = correr('marker.js', ['plan-review']);
@@ -368,11 +372,23 @@ test('T40 CierreDeAprobarElPlan_DePuntaAPunta @story-9.10 @ac-6 @ac-13 @ac-14', 
       .filter((l) => l.name === 'plan-approval' && l.status === 'ok');
     // el renglón del pedido, con la llave prendida sólo mientras se arma
     const delPedido = () => { WMC.LIVE = true; try { return WMC.prLine({ repo: E.dir, casa: E.casa }).lines; } finally { WMC.LIVE = false; } };
-    return { preparada, anotada, solo, click, aprobaciones, delPedido };
+    // la corrida escribe `rel` y quiere guardar: el freno del cierre (el mismo que corren el commit y «Preparar el pull
+    // request») con la casa y la llave de este laboratorio
+    const guardar = (rel) => {
+      fs.mkdirSync(path.dirname(path.join(E.dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(E.dir, rel), '-- cambio de la corrida\n');
+      const codigo = `const r = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'batch-scope.js'))}).frenoDelCierre({ markerPath: ${JSON.stringify(E.activo(sid))}, `
+        + `estado: ${JSON.stringify(E.estado())}, sid: ${JSON.stringify(sid)} }); process.stdout.write(JSON.stringify(r));`;
+      const r = spawnSync(process.execPath, ['-e', codigo], { encoding: 'utf8', env: E.env(sid, { env: { NODE_OPTIONS: conLlave } }), cwd: E.dir, windowsHide: true, timeout: 120000 });
+      assert.strictEqual(r.status, 0, salida(r));
+      return JSON.parse(r.stdout);
+    };
+    return { preparada, anotada, solo, click, aprobaciones, delPedido, guardar, marcador: () => E.leer(sid), correr };
   };
   try {
     // el modo pide una persona: la revisión informa y el paso espera el click
     const A = caso({ persona: true, migracion: false });
+    assert.ok(A.preparada.stderr.includes('ℹ️  revisión informativa: informa, y el plan lo firma una persona — el modo Modo de prueba pide una persona.'), A.preparada.stderr);
     assert.match(salida(A.anotada), /informativa\): aprobado\nEs informativa: el plan lo firma una persona\./);
     assert.notStrictEqual(A.solo.status, 0, salida(A.solo));
     assert.match(A.solo.stderr, /No se aprueba sin click: el plan lo aprueba una persona: el modo Modo de prueba pide una persona/);
@@ -388,16 +404,46 @@ test('T40 CierreDeAprobarElPlan_DePuntaAPunta @story-9.10 @ac-6 @ac-13 @ac-14', 
     assert.deepStrictEqual(B.aprobaciones().map((l) => [l.aprobador, l.fuente]), [['revision', 'modo']]);
     assert.ok(B.delPedido().includes('Aprobó el plan: la revisión automática (aprobado) · lo elige el modo'), B.delPedido().join('\n'));
     assert.ok(B.delPedido().includes('Qué miró la revisión del plan: mirada: suposición falsa, mirada: demasiado complicado'), B.delPedido().join('\n'));
+    assert.ok(!B.delPedido().some((l) => /no pide una persona/.test(l)), B.delPedido().join('\n'));
     // con una migración, una persona en los dos modos: la revisión informa y la regla lo dice
     for (const persona of [true, false]) {
       const C = caso({ persona, migracion: true });
-      assert.match(C.preparada.stderr, /lo pide la regla Base de datos, por database\/migrations\/001_agregar_columna\.sql/);
+      assert.ok(C.preparada.stderr.includes(`ℹ️  revisión informativa: informa, y el plan lo firma una persona — lo exige la regla Base de datos (${MIGRACION}).`), salida(C.preparada));
       assert.notStrictEqual(C.solo.status, 0, salida(C.solo));
-      assert.match(C.solo.stderr, /No se aprueba sin click: el plan lo aprueba una persona: lo exige la regla Base de datos \(database\/migrations\/001_agregar_columna\.sql\)/);
+      assert.ok(C.solo.stderr.includes(`No se aprueba sin click: el plan lo aprueba una persona: lo exige la regla Base de datos (${MIGRACION})`), C.solo.stderr);
       const cc = C.click();
       assert.strictEqual(cc.status, 0, salida(cc));
       assert.deepStrictEqual(C.aprobaciones().map((l) => [l.aprobador, l.fuente]), [['persona', 'regla:base-de-datos']]);
-      assert.ok(C.delPedido().includes(`Aprobó el plan: una persona · lo exige la regla Base de datos (${MIGRACION})`), C.delPedido().join('\n'));
+      const pedido = C.delPedido();
+      assert.ok(pedido.includes(`Aprobó el plan: una persona · lo exige la regla Base de datos (${MIGRACION})`), pedido.join('\n'));
+      // el modo que no pide una persona lo dice en su renglón, con la regla que sí la pidió
+      const noLaPide = `Este modo no pide una persona para aprobar el plan; acá la pide la regla Base de datos (${MIGRACION})`;
+      assert.strictEqual(pedido.includes(noLaPide), !persona, pedido.join('\n'));
+      assert.ok(!pedido.some((l) => l.startsWith('Controles que este modo no tiene:') && l.includes('lo aprueba una persona')), pedido.join('\n'));
     }
+    // la historia declara lo de las tres que nadie apaga y el plan, con su lista, no lo nombra: el plan se aprueba solo,
+    // pero cuando la corrida lo escribe, el freno del cierre no guarda y el plan vuelve a una persona
+    for (const callado of [MIGRACION, 'src/auth/permisos.js', '.tycon/production.json']) {
+      const S = caso({ callado });
+      assert.strictEqual(S.solo.status, 0, `${callado}: ${salida(S.solo)}`);
+      assert.strictEqual(S.marcador().planApproval.mode, 'revision', callado);
+      const freno = S.guardar(callado);
+      assert.ok(freno && /el diff entero sale delicado/.test(freno.texto), `${callado}: ${JSON.stringify(freno)}`);
+      assert.ok(freno.texto.includes(callado), `${callado}: ${freno.texto}`);
+      const m = S.marcador();
+      assert.ok(!m.planApproval, `${callado}: la aprobación por la revisión sigue en pie`);
+      assert.ok((m.stepsPending || []).includes('approve-plan'), `${callado}: ${JSON.stringify(m.stepsPending)}`);
+      // repetir el guardado no lo saltea, tampoco con «Aprobar el plan» cerrado otra vez por la misma revisión
+      assert.match(S.guardar(callado).texto, /volvió a una persona/, callado);
+      S.correr('marker.js', ['complete-step', 'approve-plan']);
+      assert.match(S.guardar(callado).texto, /volvió a una persona/, callado);
+      // con el click de una persona, guarda
+      const conClick = S.click();
+      assert.strictEqual(conClick.status, 0, `${callado}: ${salida(conClick)}`);
+      assert.strictEqual(S.guardar(callado), null, callado);
+    }
+    // sin modo: el aviso de hoy, letra por letra
+    const H = caso({ migracion: true, conModo: false });
+    assert.ok(H.preparada.stderr.includes('ℹ️  revisión informativa (la story es delicada o la organización pide el click): informa, y el plan lo firma una persona.'), H.preparada.stderr);
   } finally { MR.limpiar(); }
 });

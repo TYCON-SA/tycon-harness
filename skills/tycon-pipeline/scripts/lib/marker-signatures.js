@@ -216,7 +216,12 @@ function cmdPlanReview(argv) {
     const comando = pr.comandoLite(p.argsFile, pr.rutaResultado(STATE_DIR, PROPIA, destino));
     process.stdout.write(`${JSON.stringify({ scriptPath: path.join(SCRIPTS_DIR, 'adversarial-verify.workflow.js'), args: p.args, argsFile: p.argsFile, delicate: p.delicate,
       informativa: p.informativa, comando, lite: comando, despues: `marker.js plan-review${conSesion} --result <resultado.json> --model ${p.args.model}` }, null, 2)}\n`);
-    if (p.informativa) console.error('ℹ️  revisión informativa (la story es delicada o la organización pide el click): informa, y el plan lo firma una persona.');
+    // con modo de trabajo, el motivo de quién aprueba (el modo, la regla con su archivo, la máquina); sin modo, el de hoy
+    if (p.informativa) {
+      console.error(p.conModo && p.aprobador && p.aprobador.motivo
+        ? `ℹ️  revisión informativa: informa, y el plan lo firma una persona — ${p.aprobador.motivo}.`
+        : 'ℹ️  revisión informativa (la story es delicada o la organización pide el click): informa, y el plan lo firma una persona.');
+    }
     if (p.delicate && p.delicate.value) console.error(`⚠️  la story es delicada (${p.delicate.reason}): la revisión ataca y avisa, pero el plan lo aprueba el dev.`);
     process.exit(0);
   }
