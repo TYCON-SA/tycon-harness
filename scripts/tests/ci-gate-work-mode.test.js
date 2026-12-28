@@ -781,11 +781,13 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
   const pedidos = () => (JSON.parse(fs.readFileSync(estado, 'utf8')).pulls[OPS] || []);
   const ajustar = (fn) => { const st = JSON.parse(fs.readFileSync(estado, 'utf8')); fn(st); fs.writeFileSync(estado, JSON.stringify(st)); };
   /** El portón sobre la rama del pedido, con `main` como base: una copia de trabajo de la rama, como la de la CI. */
-  const porton = () => {
+  const porton = (body = '') => {
     const c = path.join(tmp('wmg-pr-'), 'c');
+    const prBody = path.join(path.dirname(c), 'body.txt');
+    fs.writeFileSync(prBody, body);
     g(T, 'clone', '-q', remoto, c);
     g(c, 'checkout', '-q', rama);
-    return gate.revisar({ repo: c, base: g(c, 'rev-parse', 'origin/main'), hoy: HOY, modeGate: 'aviso' });
+    return gate.revisar({ repo: c, base: g(c, 'rev-parse', 'origin/main'), hoy: HOY, modeGate: 'aviso', prBody });
   };
   return { correr, armar, punta, registros, pedidos, ajustar, porton, remoto, rama, casa };
 }
@@ -841,10 +843,12 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(n.pedidos()[0].head.ref, n.rama);
   assert.notEqual(n.punta(), punta1, 'la rama se rehizo');
   const regs2 = n.registros();
-  assert.equal(regs2.length, 1, `uno solo en el commit nuevo: ${regs2.join(', ')}`);
+  // el mismo de la primera noche: la rama se rehace también con el pedido ya abierto, y su texto lleva el renglón de ése
+  assert.deepEqual(regs2, regs1, 'rehacer la rama no cambia el registro');
   assert.equal(git(n.remoto, 'rev-list', '--count', `main..${n.rama}`), '1', 'rehecha desde la base: un commit sobre main');
   assert.ok(priorityCardsIn(n.casa).length >= 1, 'la ficha de prioridad del guion queda en la casa de prueba, no en la de la cuenta');
-  const res = n.porton();
+  const res = n.porton(n.pedidos()[0].body);
+  assert.equal(res.modo.linea, 'igual', `el texto del pedido dice el modo con que va: ${n.pedidos()[0].body}`);
   assert.ok(!reglas(res).includes('modo-registro-cambiado'), JSON.stringify(res.hallazgos));
   assert.ok(!reglas(res).includes('modo-sin-registro'), JSON.stringify(res.hallazgos));
   assert.equal(res.modo.vigentes.length, 1, JSON.stringify(res.modo));
@@ -855,6 +859,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(rAp.status, 0, `${rAp.stdout}${rAp.stderr}`);
   assert.equal(ap.pedidos().length, 1);
   assert.deepEqual(ap.registros(), [], 'en apagado no escribe nada');
+  assert.doesNotMatch(ap.pedidos()[0].body, /Modo de trabajo/);
 
   // con un solo modo activo: el pedido se abre sin registro, y el registro del guion lo dice
   const archivado = (id) => ({ ...fabrica(id), archived: true });

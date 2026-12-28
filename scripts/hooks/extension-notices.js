@@ -20,6 +20,7 @@
 // una decisión.
 // Después de un comando dice también, hasta su fecha, el aviso de escritura por consola (lib/console-write-notice.js): un
 // archivo que git sigue en un repo del arnés, escrito por consola. Una vez por sesión, con la misma marca.
+// Al arrancar dice también desde qué día se prenden los modos de trabajo (lib/modes-launch.js); sin fechas, nada.
 // Off: TYCON_EXTENSION_NOTICES=0.
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
@@ -84,6 +85,38 @@ function porDecir(notices, shown, errors) {
     nuevos.push(key);
   }
   return { out, nuevos };
+}
+
+// las entradas de una sesión que lee una persona; en otra (de fondo, `claude -p`) el aviso del día se gastaría sin lector
+const READ_BY_A_PERSON = ['cli', 'claude-vscode', 'claude-desktop', ''];
+
+/**
+ * El aviso del día en que se prenden los modos de trabajo (lib/modes-launch.js), una vez por día en la máquina, o '': sin
+ * fechas, sin un repo, en una sesión que no lee nadie, o con el gancho copiado suelto (el banco lo copia sin la pieza).
+ * Lo que no se pudo mirar va a `errors`.
+ */
+function modesNotice({ root, errors }) {
+  const cannot = (what, e) => { errors.push(`${what} (${String((e && e.message) || e).split('\n')[0].slice(0, 160)})`); };
+  try {
+    const file = path.join(__dirname, '..', 'lib', 'modes-launch.js');
+    if (!fs.existsSync(file) || process.env.CLAUDE_JOB_DIR || !READ_BY_A_PERSON.includes(require('../lib/claude-versions.js').entrypointOf(process.env))) return '';
+    const launch = require(file);
+    // sin fechas no se le pregunta nada a git
+    if (!launch.anyLive()) return '';
+    const n = launch.notice(root(), Date.now(), { oldOptions: () => { try { return oldOptions(); } catch (e) { cannot('no se pudieron contar las opciones que faltan pasar a los modos', e); return 0; } } });
+    return n && require('../lib/startup-audience.js').oncePerDay({ key: n.key, stateDir: stateDirOf(os.homedir()) }) ? n.text : '';
+  } catch (e) { cannot('no se pudo mirar desde cuándo hay modos de trabajo', e); return ''; }
+}
+
+/** Cuántas opciones viejas de la organización todavía no están en sus modos (scripts/tools/convert-to-modes.js). */
+function oldOptions() {
+  const root = path.join(__dirname, '..', '..');
+  const file = path.join(root, 'team-repos.json');
+  if (!fs.existsSync(file)) return 0;
+  const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  const { convert, optionsOf } = require('../tools/convert-to-modes.js');
+  const manual = require(path.join(root, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'manual-checks.js')).prendida().prendida ? 'required' : undefined;
+  return convert(JSON.parse(text), optionsOf(require('../lib/team-repos.js').parse(text).data, manual), require('../lib/work-modes.js').readModes().active).writes;
 }
 
 function main() {
@@ -164,9 +197,11 @@ function main() {
   try {
     if (fs.existsSync(path.join(__dirname, '..', 'lib', 'renamed-settings.js'))) ajustes = require('../lib/renamed-settings.js').renamedSettingsNotice({ stateDir: stateDirOf(os.homedir()) });
   } catch (e) { errors.push(`no se pudo mirar si hay ajustes con su nombre anterior (${e.message})`); }
+  const modos = modesNotice({ root: () => lib.repoRoot(cwd).root, errors });
   for (const e of errors) out.push(`⚠️ avisos de extensiones: ${e}`);
-  // el texto suelto le llega sólo al asistente: lo que sale una única vez va además como mensaje que ve la persona
-  if (ajustes) process.stdout.write(JSON.stringify({ systemMessage: ajustes, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [...out, ajustes].join('\n\n') } }) + '\n');
+  // el texto suelto le llega sólo al asistente: lo que tiene que leer la persona va además como mensaje que ella ve
+  const visible = [ajustes, modos].filter(Boolean).join('\n');
+  if (visible) process.stdout.write(JSON.stringify({ systemMessage: visible, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [...out, visible].join('\n\n') } }) + '\n');
   else if (out.length) process.stdout.write(out.join('\n\n') + '\n');
   if (nuevos.length || contextoNuevo) guardar(nuevos);
 }
