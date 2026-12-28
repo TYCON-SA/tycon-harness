@@ -91,10 +91,11 @@ async function conSitio({ perfilDir = null, estado = null, live = true }, fn) {
     const cfg = validarConfiguracion(envSitio).cfg;
     const fuentes = H.fuentesFijas({ config: { version: 1, owners: { default: LEAD }, site: { maintainers: [LEAD] }, people: { machines: { 'maq-a': { person: DEV, reported_sha256: null, confirmed_by: LEAD, confirmed_on: '2026-10-01' } } } } });
     fuentes.clones = () => ({ operaciones: null, perfil: perfilDir ? { dir: perfilDir } : estado });
-    const rutasExtra = PAGE().crearRutas({ cfg, fuentes, live });
+    const anotado = [];
+    const rutasExtra = PAGE().crearRutas({ cfg, fuentes, live, log: (l) => anotado.push(l) });
     h = await H.arrancarSitio({ env: envSitio, fuentes, rutasExtra });
     const entrar = async (email) => (await H.ingresar(h, emisor, { sub: `s-${email}`, email, email_verified: true })).sesion;
-    await fn({ h, entrar });
+    await fn({ h, entrar, anotado });
   } finally { await Promise.allSettled([h, emisor].filter(Boolean).map((s) => s.cerrar())); }
 }
 
@@ -249,6 +250,18 @@ test('T9 Ficha_LoSuyoDeCadaPaso @story-9.16 @ac-9 — qué hace, casillas, vuelt
   conAviso.steps = conAviso.steps.map((s) => (s.id === 'reviewers' ? { ...s, unavailable: 'no disponible en Codex' } : s));
   const t = (k, v) => (TX().TEXTOS[k] ? TX().t('es', k, v) : k);
   assert.ok(PAGE().drawMode(conAviso, { t, open: 'reviewers', loops: PAGE().VUELTAS, base: PAGE().BASE, editable: false }).includes('no disponible en Codex'));
+  // «Aprobar el plan» dice quién lo aprueba según la casilla `by_person` del modo
+  const conQuien = (estado) => {
+    const v = { ...org.list.map(PAGE().vistaDe)[0] };
+    v.steps = v.steps.map((s) => (s.id === 'approve-plan' ? { ...s, on: true, checks: [{ id: 'by_person', name: 'lo aprueba una persona', state: estado }] } : s));
+    return { tarjeta: tarjetas(PAGE().drawMode(v, { t, open: null, loops: PAGE().VUELTAS, base: PAGE().BASE, editable: false })).find((x) => x.paso === 'approve-plan').html,
+      ficha: sinMarcas(PAGE().drawMode(v, { t, open: 'approve-plan', loops: PAGE().VUELTAS, base: PAGE().BASE, editable: false })) };
+  };
+  assert.ok(conQuien('si').tarjeta.includes(esc(T('editorModos.parada'))), 'por una persona: la parada de una persona');
+  assert.ok(conQuien('si').ficha.includes(T('editorModos.apruebaPersona')));
+  assert.ok(conQuien('no').tarjeta.includes(esc(T('editorModos.paradaRevision'))), 'sin ella: lo aprueba la revisión automática');
+  assert.ok(conQuien('no').ficha.includes(T('editorModos.apruebaRevision')));
+  assert.doesNotMatch(conQuien('no').ficha, /coordinadora/, 'dice sólo lo de ese modo');
   // al cerrarla el foco vuelve a la tarjeta: el guion lo pide con el paso que estaba abierto
   assert.match(PAGE().guion('es'), /data-cerrar[\s\S]*pintar\('\[data-paso="' \+ era \+ '"\]'\)/);
   assert.match(PAGE().guion('es'), /ev\.key === 'Escape'/, 'Escape la cierra');
@@ -271,7 +284,8 @@ test('T10 Ficha_NoPrometeLoQueNoHace @story-9.16 @ac-10 — lo que sólo se guar
   } finally { WM().MODE_CHECKS = antes; }
   // ci_fix, con su aviso
   const ci = RF.MODE_CHECKS.find((c) => c.id === 'ci_fix');
-  if (ci) assert.ok(sinMarcas(dibujo(modos, 'new-feature', ci.step)).includes(`${T('editorModos.casilla.ci_fix')} ${T('editorModos.todaviaNo')}`), 'Arreglar la verificación sola (todavía no funciona)');
+  assert.ok(ci, 'ci_fix sigue en la tabla de casillas');
+  assert.ok(sinMarcas(dibujo(modos, 'new-feature', ci.step)).includes(`${T('editorModos.casilla.ci_fix')} ${T('editorModos.todaviaNo')}`), 'Arreglar la verificación sola (todavía no funciona)');
   // un modo con delegate: true: «Implementar» lo hace la sesión del dev y la página no dice «delega»
   const dir = perfil();
   const org = modelo(dir).modos;
@@ -321,6 +335,10 @@ test('T12 Pagina_SinRepoModoRotoYSeccionIlegible @story-9.16 @ac-12 — el estad
   assert.ok(hr.includes(esc(T('editorModos.roto', { modo: 'roto', motivo: roto.broken[0].reason }))), 'el roto con su motivo');
   assert.match(T('editorModos.roto'), /Se arregla a mano en el repo del equipo/);
   assert.ok(hr.includes('data-modo="revision-liviana"'), 'los demás, bien');
+  // un problema de modo roto con otra forma de texto no se pierde: se dice tal cual
+  const otraForma = { ...roto, broken: [], problems: [...roto.problems.filter((p) => !p.startsWith('modo «roto»')), 'modo «roto» no se usa'] };
+  assert.ok(PAGE().renderPage(otraForma, { idioma: 'es', live: true }).includes(esc('modo «roto» no se usa')), 'el problema sin leer, tal cual');
+  assert.ok(!hr.includes(esc(roto.problems.find((p) => p.startsWith('modo «roto»')))), 'el leído no se repite crudo');
   // la sección entera ilegible: los cuatro de fábrica con el motivo arriba, sin «Editar»
   const lista = modelo(perfil({ modos: [] })).modos;
   assert.deepStrictEqual(lista.list.map((x) => x.key), ['new-feature', 'improvement', 'small-change', 'urgent']);
@@ -329,6 +347,44 @@ test('T12 Pagina_SinRepoModoRotoYSeccionIlegible @story-9.16 @ac-12 — el estad
   assert.ok(problema, `el motivo de la sección: ${lista.problems.join(' · ')}`);
   assert.ok(hl.indexOf(esc(problema)) > 0 && hl.indexOf(esc(problema)) < hl.indexOf('id="wm-vista"'), 'arriba del dibujo');
   assert.doesNotMatch(hl, /Editar|<button|<input/, 'sin «Editar»');
+  // un modo o un paso que no existen: el primero, sin ficha; un nombre con «</script>» no corta el bloque de datos
+  const raro = PAGE().renderPage(modelo(perfil()).modos, { idioma: 'es', live: true, modo: 'no-existe', paso: 'tampoco' });
+  assert.match(raro, /data-modo="revision-liviana" aria-current="page"/, 'cae al primero');
+  assert.ok(!raro.includes('id="wm-ficha"'), 'sin ficha');
+  const cortante = modelo(perfil({ modos: { ...MODOS, 'revision-liviana': { ...LIVIANO, name: 'Liviano </script><b>x' } } })).modos;
+  const hc = PAGE().renderPage(cortante, { idioma: 'es', live: true });
+  const bloque = /<script type="application\/json" id="wm-datos">([\s\S]*?)<\/script>/.exec(hc)[1];
+  assert.ok(!bloque.includes('<'), 'el bloque de datos no trae «<»');
+  assert.strictEqual(JSON.parse(bloque).modos[0].name, 'Liviano </script><b>x', 'y el nombre llega entero al navegador');
+  assert.ok(!hc.includes('<b>x'), 'el nombre, escapado en la página');
+});
+
+test('ModosPagina_FallaAlArmar_NuncaUn500 @story-9.16 @ac-12 — si el lector falla, la página dice el motivo y lo anota', async () => {
+  const hiw = HIW();
+  const armar = hiw.buildModel;
+  hiw.buildModel = () => { throw new Error('el lector se cayó\nsegundo renglón'); };
+  try {
+    await conSitio({ perfilDir: perfil({ repo: true }) }, async ({ h, entrar, anotado }) => {
+      const p = await h.pedir(PAGE().BASE, { cookie: await entrar(LEAD) });
+      assert.strictEqual(p.status, 200);
+      assert.ok(p.texto.includes(esc(T('comoTrabaja.noSePudo', { motivo: 'el lector se cayó' }))), 'el motivo, su primer renglón');
+      assert.ok(anotado.some((l) => /modos de trabajo: la página no se pudo armar \(el lector se cayó\)/.test(l)), 'y queda anotado');
+    });
+  } finally { hiw.buildModel = armar; }
+});
+
+test('Ficha_SinHistoriaYParadaSumada @story-9.16 @ac-8 @ac-9 — la casilla que pide historia; «Aprobar el plan» que suma una regla', () => {
+  const { modos } = modelo(null);
+  const t = (k, v) => (TX().TEXTOS[k] ? TX().t('es', k, v) : k);
+  const v = { ...modos.list.map(PAGE().vistaDe).find((x) => x.key === 'small-change') };
+  v.rises = [...v.rises, { name: 'Declarada por la historia', adds: ['human-plan'] }];
+  v.steps = v.steps.map((s) => (s.id === 'reviewers' ? { ...s, checks: [{ id: 'x', name: 'mira la historia', state: 'no-aplica' }] } : s));
+  const o = (open) => ({ t, open, loops: PAGE().VUELTAS, base: PAGE().BASE, editable: false });
+  const parada = tarjetas(PAGE().drawMode(v, o(null))).find((x) => x.paso === 'approve-plan');
+  assert.match(parada.clase, /\bapagada sumada\b/, 'apagada y punteada');
+  assert.ok(parada.html.includes(esc(T('editorModos.aVecesDelicado'))), '«a veces, si toca algo delicado»');
+  assert.ok(sinMarcas(PAGE().drawMode(v, o('approve-plan'))).includes(T('editorModos.aVeces', { regla: 'Declarada por la historia' })), 'la ficha nombra la regla');
+  assert.ok(sinMarcas(PAGE().drawMode(v, o('reviewers'))).includes(`mira la historia · ${T('editorModos.sinHistoria')}`), 'la casilla dice que no aplica sin historia');
 });
 
 // ════════════════════════════════════════ una pieza, dos usos ════════════════════════════════════════

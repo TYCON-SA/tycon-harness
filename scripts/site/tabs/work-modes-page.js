@@ -138,7 +138,8 @@ function renderPage(modos, { idioma, modo = null, paso = null, live = HIW().LIVE
   const avisos = [
     ...(perfil ? [`<p class="ct-error">${esc(perfil)}</p>`] : []),
     ...modos.broken.map((b) => `<p class="ct-error">${esc(T('editorModos.roto', { modo: b.key, motivo: b.reason }))}</p>`),
-    ...modos.problems.filter((p) => !/^modo «[^»]+» no se usa/.test(p)).map((p) => `<p class="ct-error">${esc(p)}</p>`),
+    // un problema de modo roto que no se pudo leer como tal se dice igual, tal cual
+    ...modos.problems.filter((p) => !modos.broken.some((b) => p.startsWith(`modo «${b.key}» no se usa`))).map((p) => `<p class="ct-error">${esc(p)}</p>`),
     ...(modos.rulesError ? [`<p class="ct-error">${esc(T('modos.reglasIlegibles', { motivo: modos.rulesError }))}</p>`] : []),
   ].join('');
   const archivados = modos.archived.length ? `<details class="wm-archivados"><summary>${esc(T('editorModos.archivados', { n: modos.archived.length }))}</summary><ul>${modos.archived.map((a) => `<li>${esc(a.name)}</li>`).join('')}</ul></details>` : '';
