@@ -184,3 +184,145 @@ test('el hook sólo se activa sobre .tycon/advisors.yaml', () => {
   assert.equal(esConfigTycon('/r/src/advisors.yaml'), false, 'un yaml con el mismo nombre fuera de .tycon no es la config del arnés');
   assert.equal(esConfigTycon(''), false);
 });
+
+// ── la llave del dev (decisión 341): qué renglón afloja un control, comparando antes y después ──────────────────────
+const YAML = '.tycon/advisors.yaml';
+const claves = (archivo, viejo, nuevo, tipo = 'afloja') => cl.cambiosDeControl({ archivo, viejo, nuevo }).filter((c) => c.tipo === tipo).map((c) => c.clave);
+
+test('Llave_RenglonesQueAflojan_SeNombranUnoPorUno', () => {
+  const base = 'i18n:\n  required: false\n';
+  assert.deepStrictEqual(claves(YAML, base, `${base}pipeline:\n  story_gate: false\n`), ['pipeline.story_gate']);
+  assert.deepStrictEqual(claves(YAML, base, `${base}pipeline:\n  story_skill_gate: false\n`), ['pipeline.story_skill_gate']);
+  assert.deepStrictEqual(claves(YAML, 'pipeline:\n  story_gate: true\n', 'pipeline:\n  story_gate: false\n'), ['pipeline.story_gate']);
+  assert.deepStrictEqual(claves(YAML, base, `${base}deep_review: auto\n`), ['deep_review']);
+  assert.deepStrictEqual(claves(YAML, EXCL('/api/legacy/'), EXCL('/api/legacy/', '/api/pedidos/')), ['e2e_realness.business_endpoint_excludes']);
+  assert.deepStrictEqual(claves(YAML, base, `${base}auto_waive:\n  - REAL-W1\n`), ['auto_waive']);
+  assert.deepStrictEqual(claves(YAML, 'auto_waive: [REAL-W1]\n', 'auto_waive: [REAL-W1, DOTNET-W2]\n'), ['auto_waive']);
+  // un archivo nuevo cuenta desde cero; el valor queda dicho
+  const [c] = cl.cambiosDeControl({ archivo: YAML, viejo: null, nuevo: 'pipeline:\n  story_gate: false\n' });
+  assert.strictEqual(c.clave, 'pipeline.story_gate');
+  assert.strictEqual(c.valor, 'false');
+  assert.match(c.control, /\S/, 'dice qué control afloja');
+  // los dos archivos de una palabra
+  for (const f of ['.tycon/atdd-gate', '.tycon/story-evidence-gate']) {
+    assert.deepStrictEqual(claves(f, null, 'off\n'), [f], `${f}: off`);
+    assert.deepStrictEqual(claves(f, 'warn\n', 'OFF\n'), [f], `${f}: OFF, como lo lee el control`);
+  }
+  // la ruta llega como la escribe la herramienta: absoluta, con barras de Windows o con .yml
+  assert.deepStrictEqual(claves('C:\\r\\.tycon\\advisors.yml', base, `${base}deep_review: auto\n`), ['deep_review']);
+  assert.deepStrictEqual(claves('/r/.tycon/atdd-gate', '', 'off'), ['.tycon/atdd-gate'], 'la clave es la ruta dentro del repo');
+});
+
+test('Llave_SumarOLoQueYaEstaba_NoAfloja', () => {
+  // lo que ya estaba (los dos repos de charlas): editar otra clave no cambia nada
+  const charla = 'pipeline:\n  story_gate: false\n';
+  assert.deepStrictEqual(cl.cambiosDeControl({ archivo: YAML, viejo: charla, nuevo: `${charla}i18n:\n  required: false\n` }), []);
+  // sumar un control no afloja
+  assert.deepStrictEqual(claves(YAML, '', 'deep_review: always\n'), []);
+  assert.deepStrictEqual(claves(YAML, '', 'deep_review_always_paths:\n  - src/pagos/**\n'), []);
+  assert.deepStrictEqual(claves('.tycon/atdd-gate', null, 'block\n'), []);
+  // `off` del pase es un pedido que sin firma no saltea: no afloja
+  assert.deepStrictEqual(claves(YAML, '', 'deep_review: off\n'), []);
+  // sacar el renglón que aflojaba, tampoco
+  assert.deepStrictEqual(claves(YAML, charla, ''), []);
+  assert.deepStrictEqual(claves(YAML, EXCL('/api/legacy/', '/api/pedidos/'), EXCL('/api/legacy/')), []);
+  // un comentario que nombra la clave no cuenta
+  assert.deepStrictEqual(claves(YAML, '', '# pipeline:\n#   story_gate: false\n'), []);
+  // otro archivo
+  assert.deepStrictEqual(cl.cambiosDeControl({ archivo: 'src/advisors.yaml', viejo: '', nuevo: charla }), []);
+});
+
+// 🔴 Falla con (pase a fondo): pasar de lo que el repo sumaba a apagado da dos renglones, y el segundo dice «vuelve a lo
+// de fábrica, sin firma», que es falso: es una sola cosa, que afloja
+test('Llave_DeLoSumadoAApagado_UnSoloRenglon', () => {
+  const tipos = (archivo, viejo, nuevo) => cl.cambiosDeControl({ archivo, viejo, nuevo }).map((c) => `${c.tipo} ${c.clave}`);
+  assert.deepStrictEqual(tipos('.tycon/atdd-gate', 'block\n', 'off\n'), ['afloja .tycon/atdd-gate']);
+  assert.deepStrictEqual(tipos('.tycon/story-evidence-gate', 'block\n', 'off\n'), ['afloja .tycon/story-evidence-gate']);
+  assert.deepStrictEqual(tipos(YAML, 'deep_review: always\n', 'deep_review: auto\n'), ['afloja deep_review']);
+  // volver a lo de fábrica sigue siendo eso
+  assert.deepStrictEqual(tipos('.tycon/atdd-gate', 'block\n', null), ['saca-lo-sumado .tycon/atdd-gate']);
+  assert.deepStrictEqual(tipos(YAML, 'deep_review: always\n', ''), ['saca-lo-sumado deep_review']);
+});
+
+test('Llave_SacarLoQueElRepoSumaba_NoPreguntaYSeNombra', () => {
+  assert.deepStrictEqual(claves(YAML, 'deep_review: always\n', '', 'saca-lo-sumado'), ['deep_review']);
+  assert.deepStrictEqual(claves(YAML, 'deep_review_always_paths:\n  - src/pagos/**\n  - db/**\n', 'deep_review_always_paths:\n  - db/**\n', 'saca-lo-sumado'), ['deep_review_always_paths']);
+  assert.deepStrictEqual(claves('.tycon/atdd-gate', 'block\n', null, 'saca-lo-sumado'), ['.tycon/atdd-gate']);
+  assert.deepStrictEqual(claves(YAML, 'deep_review: always\n', ''), [], 'no afloja: vuelve a lo de fábrica');
+  // `always` que pasa a `auto`: saca lo sumado y además afloja
+  assert.deepStrictEqual(claves(YAML, 'deep_review: always\n', 'deep_review: auto\n'), ['deep_review']);
+});
+
+test('Llave_ArchivosQueAflojan_PorSuRuta', () => {
+  for (const p of ['/r/.tycon/advisors.yaml', '/r/.tycon/advisors.yml', 'C:\\r\\.tycon\\atdd-gate', '.tycon/story-evidence-gate']) assert.strictEqual(cl.esArchivoQueAfloja(p), true, p);
+  for (const p of ['/r/src/advisors.yaml', '/r/.tycon/exemptions.jsonl', '/r/.tycon/atdd-gate.bak', '', null]) assert.strictEqual(cl.esArchivoQueAfloja(p), false, String(p));
+});
+
+// 🔴 Falla con: una lista escrita en otra forma de YAML (el `-` sin sangría, `[` en varios renglones, un valor suelto, un
+// comentario en la llave, un mapa en un renglón) que suma una excepción sin que se la vea. Estas listas las lee un
+// agente: cuenta cualquier forma
+test('Llave_ListasEnCualquierForma_SeVenIgual', () => {
+  const casos = [
+    ['auto_waive', 'i18n:\n  required: false\n', 'i18n:\n  required: false\nauto_waive:\n- SEC-W1\n', 'SEC-W1'],
+    ['auto_waive', '', 'auto_waive: [\n  SEC-W1,\n]\n', 'SEC-W1'],
+    ['auto_waive', '', 'auto_waive: SEC-W1\n', 'SEC-W1'],
+    ['auto_waive', 'auto_waive: [SEC-W1]\n', "auto_waive: [SEC-W1, 'SEC-W2']\n", 'SEC-W2'],
+    ['e2e_realness.business_endpoint_excludes', 'e2e_realness:\n  business_endpoint_excludes: # lista\n    - /a\n', 'e2e_realness:\n  business_endpoint_excludes: # lista\n    - /a\n    - /b\n', '/b'],
+    ['e2e_realness.business_endpoint_excludes', '', 'e2e_realness: {business_endpoint_excludes: [/x]}\n', '/x'],
+    ['e2e_realness.business_endpoint_excludes', '', 'e2e_realness:\n  business_endpoint_excludes:\n  - /c\n', '/c'],
+  ];
+  for (const [clave, viejo, nuevo, valor] of casos) {
+    const c = cl.cambiosDeControl({ archivo: YAML, viejo, nuevo }).filter((x) => x.tipo === 'afloja');
+    assert.deepStrictEqual(c.map((x) => [x.clave, x.valor]), [[clave, valor]], JSON.stringify(nuevo));
+  }
+  // lo que ya estaba, otra llave o un comentario nuevo no aflojan
+  assert.deepStrictEqual(claves(YAML, 'auto_waive:\n  - A\n', 'auto_waive:\n- A   # la misma\ni18n:\n  required: true\n'), []);
+  assert.deepStrictEqual(claves(YAML, 'auto_waive: [A, B]\n', 'auto_waive:\n  - A\n'), []);
+});
+
+// 🔴 Falla con: la misma ruta escrita de otra forma no es el mismo archivo para la herramienta de edición
+test('Llave_LaMismaRutaEscritaDeOtraForma_EsElMismoArchivo', () => {
+  assert.strictEqual(cl.relQueAfloja('/r/.tycon/./atdd-gate'), '.tycon/atdd-gate');
+  assert.strictEqual(cl.relQueAfloja('/r/otra/../.tycon/advisors.yaml'), '.tycon/advisors.yaml');
+});
+
+// 🔴 Falla con: un renglón de la llave que apaga el freno de producción, el de borrar datos o el de cambiar quién ve qué
+// (decisión 354: esos no se apagan con la llave). Las claves que afloja son estas, y las leen sólo estos guiones: una
+// clave nueva, o un guion nuevo que lee una de ellas, pide mirarlo acá antes de entrar.
+// en un clon de las skills sin el resto del arnés (la suite rápida del arranque) no están los frenos que mira
+const RAIZ_DEL_ARNES = path.join(__dirname, '..', '..', '..', '..');
+const SIN_EL_ARNES = !fs.existsSync(path.join(RAIZ_DEL_ARNES, 'scripts', 'hooks')) && 'sólo con el arnés al lado de las skills';
+test('Llave_NoTocaProduccionBorradoNiPermisos', { skip: SIN_EL_ARNES }, () => {
+  const RAIZ = RAIZ_DEL_ARNES;
+  const CLAVES = ['story_gate', 'story_skill_gate', 'business_endpoint_excludes', 'deep_review', 'auto_waive', 'atdd-gate', 'story-evidence-gate'];
+  // todo lo que la llave puede aflojar sale de una de estas claves
+  const todas = cl.cambiosDeControl({ archivo: '.tycon/advisors.yaml', viejo: 'deep_review_always_paths:\n  - x\n',
+    nuevo: 'pipeline:\n  story_gate: false\n  story_skill_gate: false\ndeep_review: auto\ne2e_realness:\n  business_endpoint_excludes:\n    - a\nauto_waive:\n  - b\n' })
+    .concat(cl.cambiosDeControl({ archivo: '.tycon/atdd-gate', viejo: null, nuevo: 'off' }), cl.cambiosDeControl({ archivo: '.tycon/story-evidence-gate', viejo: 'block', nuevo: 'off' }));
+  for (const c of todas) assert.ok(CLAVES.concat('deep_review_always_paths').some((k) => c.clave.endsWith(k)), c.clave);
+  // la llave misma: el gancho que pide el click y el portón que lo dice en el pedido
+  const LECTORES = ['skills/tycon-pipeline/scripts/on-frontmatter-write.js', 'scripts/ci/tycon-ci-gate.js', 'scripts/lib/org-config.js', 'scripts/lib/team-repos.js', 'scripts/tools/coordination.js',
+    // pasa `deep_review.default` del perfil de la organización a sus modos de trabajo
+    'scripts/tools/convert-to-modes.js',
+    ...['config-lint', 'config-source', 'story-gate-io', 'story-gate', 'story-claim-check', 'story-skill-gate-io', 'story-skill-gate',
+      'adversarial-skip', 'pipeline-deep-review', 'pipeline-models', 'pipeline-shared', 'pipeline-start', 'plan-review', 'review-policy',
+      'run-size', 'atdd-commit-gate', 'atdd-preedit', 'story-evidence-gate'].map((n) => `skills/tycon-pipeline/scripts/lib/${n}.js`),
+    ...['on-story-gate', 'on-story-skill-gate', 'on-pre-commit', 'pipeline'].map((n) => `skills/tycon-pipeline/scripts/${n}.js`)];
+  // los frenos de producción, de borrar datos y de cambiar quién ve qué: ninguno lee una clave de la llave
+  const FRENOS = ['scripts/hooks/prod-access-guard.js', 'scripts/hooks/prod-firewall-close.js', 'scripts/hooks/production-notice.js',
+    'scripts/hooks/safety-guard-pre.sh', 'skills/tycon-pipeline/scripts/lib/save-brake.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js'];
+  const guiones = [];
+  const recorrer = (dir) => {
+    for (const e of fs.readdirSync(path.join(RAIZ, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) { if (!/^(tests?|fixtures|node_modules)$/.test(e.name)) recorrer(rel); } else if (/\.(js|sh)$/.test(e.name) && !/test/.test(e.name)) guiones.push(rel);
+    }
+  };
+  recorrer('scripts');
+  recorrer('skills');
+  const deLaClave = (texto) => CLAVES.filter((k) => new RegExp(`(^|[^\\w-])${k.replace(/-/g, '\\-')}(?![\\w-])`).test(texto));
+  const lectores = guiones.filter((g) => deLaClave(fs.readFileSync(path.join(RAIZ, g), 'utf8')).length);
+  for (const f of FRENOS) assert.ok(fs.existsSync(path.join(RAIZ, f)), `${f}: el freno sigue donde estaba`);
+  assert.deepStrictEqual(lectores.filter((g) => FRENOS.includes(g)), [], 'un freno de producción, borrado o permisos lee una clave de la llave');
+  assert.deepStrictEqual(lectores.filter((g) => !LECTORES.includes(g)), [], 'un guion nuevo lee una clave de la llave: mirá que no sea de producción, borrado o permisos y sumalo');
+});
