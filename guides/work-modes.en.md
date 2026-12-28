@@ -46,8 +46,10 @@ Besides the steps, a mode turns small checks on or off inside each step. Two bel
 
 No mode turns this off:
 
-- If the change touches who can see which data, deletes data or cannot be measured by the harness, the reviewers come
-  back even if the mode does not have them.
+- If the change touches something sensitive (database, permissions, secrets, payments, production, dependencies,
+  processes running in parallel or the harness's own checks) or cannot be measured, the reviewers, the deep review and
+  plan approval by a person come back. They come back even if the mode does not have them, and, with a story, the
+  notice says which rule asked for them.
 - The usual brakes, such as the production one or the one for dangerous commands, do not depend on the mode.
 
 ## How it is chosen
@@ -55,15 +57,15 @@ No mode turns this off:
 You ask for the work as always, and how you ask depends on whether the mode has a story:
 
 - **With a story** («Funcionalidad nueva» and «Mejora»): the work starts from a story. If you do not have one yet, ask
-  the assistant to write it («create a story for …»), and then: «implementemos la story specs/story-3-2.md» (let's implement the story;
-  the harness recognizes the phrase as written).
+  the assistant to write it («create a story for …»), and then: «implementemos la story specs/story-3-2.md» (let's
+  implement the story; the harness recognizes the phrase as written).
 - **Without a story** («Cambio chico» and «Urgencia»): you ask for it directly, for example «fix the text of the Save
   button».
 
 When it starts, the harness shows a box: «¿Con qué modo de trabajo va…?» (which work mode does this go with?), with
 each mode and what it costs. You click one. The assistant cannot choose for you, and the choice is saved with the
-change. If you choose a mode with a story for work that has none, or the other way around, the harness stops and tells
-you how to go on.
+change. For work without a story, the box offers only the modes without a story; if you
+choose one without a story for a story, the harness stops and tells you how to go on.
 
 - **In Codex** there is no box. The session shows you its seal (a code that ties your choice to that session), and in
   your terminal you run
@@ -94,10 +96,10 @@ the box apply. The organization can:
 - archive one: it is no longer offered and keeps what already happened with it.
 
 In each mode, each step says whether it runs, which checks run inside it, how many review rounds it has and at which
-model level. The four steps of «In every mode» always run, whatever the mode says. A mode without a story that also turns on
-reviewers, the plan, the deep review or the live check does not work yet: that fix opens without a mode, as today, and
-those steps do not run. To check what you wrote before
-proposing it: `node <harness>/scripts/lib/work-modes.js check --tree <profile clone>`.
+model level. If a repo sets its own rounds in `review.max_rounds`, the repo's rounds rule. A mode without a story
+that also turns on reviewers, the plan, the deep review or the live check does not work yet: that fix opens without a
+mode, as today, and those steps do not run. To check what you wrote before proposing it:
+`node <harness>/scripts/lib/work-modes.js check --tree <profile clone>`.
 
 To go further: the organization's own actions a mode runs before or after a step, in
 [extra-actions.en.md](extra-actions.en.md); the level and effort of each step, in

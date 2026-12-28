@@ -8,8 +8,8 @@ En inglés: [work-modes.en.md](work-modes.en.md).
 ## Qué elegís y qué te cambia
 
 Un modo de trabajo es la receta de pasos de un trabajo: si lleva historia (el archivo que dice qué hay que hacer y cómo
-se prueba), plan, revisores, revisión a fondo y prueba en vivo antes del pedido. Lo elegís vos al encargar el trabajo, con un click. Más pasos dan más controles y más espera;
-menos pasos, un trabajo más rápido con menos ojos encima.
+se prueba), plan, revisores, revisión a fondo y prueba en vivo antes del pedido. Lo elegís vos al encargar el trabajo,
+con un click. Más pasos dan más controles y más espera; menos pasos, un trabajo más rápido con menos ojos encima.
 
 Vienen cuatro de fábrica:
 
@@ -43,8 +43,9 @@ Además de los pasos, un modo prende o apaga controles chicos adentro de cada pa
 
 Ningún modo apaga esto:
 
-- Si el cambio toca quién puede ver qué dato, borra datos o el arnés no lo puede medir, vuelven los revisores aunque el
-  modo no los traiga.
+- Si el cambio toca algo delicado (base de datos, permisos, secretos, pagos, producción, dependencias, procesos en
+  paralelo o los controles del arnés) o no se puede medir, vuelven los revisores, la revisión a fondo y la aprobación
+  del plan por una persona. Vuelven aunque el modo no los traiga, y, con historia, el aviso dice qué regla los pidió.
 - Los frenos de siempre, como el de producción o el de los comandos peligrosos, no dependen del modo.
 
 ## Cómo se elige
@@ -57,8 +58,9 @@ Pedís el trabajo como siempre, y cómo lo pedís depende de si el modo lleva hi
 - **Sin historia** («Cambio chico» y «Urgencia»): lo pedís directo, por ejemplo «arreglá el texto del botón Guardar».
 
 Al arrancar, el arnés muestra un cuadro: «¿Con qué modo de trabajo va…?», con cada modo y lo que cuesta. Hacés click en
-uno. El asistente no puede elegir por vos, y la elección queda guardada con el cambio. Si elegís un modo con historia
-para un trabajo que no la tiene, o al revés, el arnés frena y te dice por dónde seguir.
+uno. El asistente no puede elegir por vos, y la elección queda guardada con el cambio. Para un trabajo sin historia,
+el cuadro ofrece sólo los modos sin historia; si para una historia elegís uno sin historia, el arnés frena y te dice
+por dónde seguir.
 
 - **En Codex** no hay cuadro. La sesión te muestra su sello (un código que ata tu elección a esa sesión), y en tu
   terminal corrés
@@ -87,10 +89,10 @@ cuatro de fábrica. La organización puede:
 - archivar uno: deja de ofrecerse y conserva lo que ya pasó con él.
 
 En cada modo, cada paso dice si va, qué controles corre adentro, cuántas vueltas de revisión tiene y con qué nivel de
-modelo. Los cuatro pasos de «En todos los modos» van siempre, diga lo que diga el modo. Un modo sin historia que además
+modelo. Si un repo fija sus vueltas en `review.max_rounds`, mandan las del repo. Un modo sin historia que además
 prende revisores, plan, revisión a fondo o prueba en vivo todavía no anda: ese arreglo se abre sin modo, como hoy, y
-esos pasos no corren. Para revisar lo escrito antes
-de proponerlo: `node <arnés>/scripts/lib/work-modes.js check --tree <clon del perfil>`.
+esos pasos no corren. Para revisar lo escrito antes de proponerlo:
+`node <arnés>/scripts/lib/work-modes.js check --tree <clon del perfil>`.
 
 Para seguir: las acciones propias que un modo corre antes o después de un paso, en
 [extra-actions.md](extra-actions.md); el nivel y el esfuerzo de cada paso, en
