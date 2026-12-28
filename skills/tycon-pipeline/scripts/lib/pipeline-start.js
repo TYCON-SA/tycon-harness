@@ -1216,12 +1216,12 @@ function computeToolingExpected(repo, opts = {}) {
   expected.push({
     name: 'workflow-tool',
     mcp_prefix: 'Workflow',
-    why: 'el paso «Pase adversarial» (adversarial deep-verify) corre vía la tool Workflow — sin ella el pase adversarial NO corre y se pierde la capa que cazó los bugs de E1',
+    why: 'el paso «Revisión a fondo» (adversarial deep-verify) corre vía la tool Workflow — sin ella NO corre y se pierde la capa que cazó los bugs de E1',
     binary_found: null,
     cli_fallback: null,
-    fallback: 'saltear el pase adversarial (cobertura reducida: solo los advisors single-pass)',
-    raise_it: 'sin CLI alternativo (es una tool del harness) — si no está, PREGUNTAR al user si sigue sin el pase adversarial.',
-    if_unavailable: 'AVISAR al user — esto NO es un skip silencioso legítimo: "la tool Workflow no está disponible → el pase adversarial no puede correr; la ejecución queda solo con los advisors single-pass. ¿Sigo igual?" El user decide.',
+    fallback: 'saltear la revisión a fondo (cobertura reducida: solo los advisors single-pass)',
+    raise_it: 'sin CLI alternativo (es una tool del harness) — si no está, PREGUNTAR al user si sigue sin la revisión a fondo.',
+    if_unavailable: 'AVISAR al user — esto NO es un skip silencioso legítimo: "la tool Workflow no está disponible → la revisión a fondo no puede correr; la ejecución queda solo con los advisors single-pass. ¿Sigo igual?" El user decide.',
   });
   // Genérico: TODO MCP server que el
   // repo declare en su .mcp.json o en la config del proyecto (~/.claude.json →

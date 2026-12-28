@@ -110,7 +110,7 @@ test('T2 ContextAtStepClose_BelowThresholdOrLightStep_Silent — debajo del umbr
   fs.writeFileSync(tp, `${turno(900000)}\n`);
   assert.strictEqual(avisoAlCerrarPaso({ pasos: ['plan'], sessionId: 'c2b', home, env: {}, transcriptPath: tp }), '', 'armar el plan no es pesado');
   assert.match(avisoAlCerrarPaso({ pasos: ['reviewers'], sessionId: 'c2b', home, env: {}, transcriptPath: tp }), /Revisores/);
-  assert.match(avisoAlCerrarPaso({ pasos: ['5b'], sessionId: 'c2b', home, env: {}, transcriptPath: tp }), /Pase adversarial/, 'el marcador viejo, por número');
+  assert.match(avisoAlCerrarPaso({ pasos: ['5b'], sessionId: 'c2b', home, env: {}, transcriptPath: tp }), /Revisión a fondo/, 'el marcador viejo, por número');
 });
 
 test('T3 ContextAtStepClose_AfterCompactOrOff_Silent — después de compactar cuentan sólo los turnos nuevos; apagado, nada', () => {

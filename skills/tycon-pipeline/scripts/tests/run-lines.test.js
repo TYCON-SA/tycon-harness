@@ -64,7 +64,7 @@ test('RL1 Lines_OnePerStartedStep_InOrder_WithMark @story-8.293 @ac-1', () => {
   assert.deepStrictEqual(ls.map((l) => l.id), [...HASTA_REVISORES, 'reviewers', 'adversarial-pass'], textos(ls).join('\n'));
   assert.deepStrictEqual(ls.map((l) => l.mark), ['✓', '✓', '✓', '✓', '✓', '✗', '●', '–']);
   for (const l of ls) assert.match(l.text, new RegExp(`^${l.mark} ${l.name} — .+`));
-  assert.strictEqual(deUnPaso(ls, 'adversarial-pass').text, '– Pase adversarial — salteado: riesgo bajo');
+  assert.strictEqual(deUnPaso(ls, 'adversarial-pass').text, '– Revisión a fondo — salteado: riesgo bajo');
   assert.ok(!ls.some((l) => ['findings', 'live-check', 'prepare-commit'].includes(l.id)), 'los no empezados no salen');
 });
 
@@ -352,7 +352,7 @@ test('RG1 AdversarialSkip_RealMarker_SaysSkipped @story-8.293 @ac-1', () => {
   // lo que deja `mark-adversarial-skipped`: el salteo y la bandera en la misma escritura
   const m = marcador(j, { stepsCompleted: hasta('reviewers'), stepsPending: TODOS.slice(7), adversarialSkip: { motivo: 'riesgo bajo: 2 archivos' }, deepReviewDone: true });
   const ls = RL.lines({ marker: m, runDir: j.runDir, stateDir: j.stateDir, gatesLog: [], ...aislado(j) });
-  assert.strictEqual(deUnPaso(ls, 'adversarial-pass').text, '– Pase adversarial — salteado: riesgo bajo: 2 archivos');
+  assert.strictEqual(deUnPaso(ls, 'adversarial-pass').text, '– Revisión a fondo — salteado: riesgo bajo: 2 archivos');
 });
 
 test('RG2 Reviewers_WithoutFindingsFile_DoesNotSayNothingOpen @story-8.293 @ac-2', () => {
@@ -399,7 +399,7 @@ test('RG3b Reviewers_RoundNotMeasured_StepIsTheRealOne', () => {
     // el primer paso sin hacer de esta corrida es el pase adversarial
     const estado = String(RL.stateLine(o));
     assert.doesNotMatch(estado, /Revisores/, 'no «Revisores»');
-    assert.match(estado, /Pase adversarial/, 'el paso real');
+    assert.match(estado, /Revisión a fondo/, 'el paso real');
     assert.match(deUnPaso(RL.lines(o), 'reviewers').text, /no medido/);
   } finally { STEPS_LIB.reviewersRound = original; }
 });
@@ -460,16 +460,16 @@ test('RG7 AdversarialLine_FirstFindingNotClosed @story-8.293 @ac-1 @ac-2', () =>
   const m = marcador(j, { stepsCompleted: hasta('reviewers'), stepsPending: TODOS.slice(7), deepReviewDone: true, adversarialPasses: [{ tipo: '5b', confirmados: 2 }, { tipo: 'revision', confirmados: 9 }] });
   const linea = (marker) => deUnPaso(RL.lines({ marker, runDir: j.runDir, stateDir: j.stateDir, gatesLog: [], ...aislado(j) }), 'adversarial-pass');
   // sin findings.json nada está cerrado todavía
-  assert.strictEqual(linea(m).text, '✗ Pase adversarial — el primero, ya arreglado');
+  assert.strictEqual(linea(m).text, '✗ Revisión a fondo — el primero, ya arreglado');
   fs.writeFileSync(path.join(j.runDir, 'findings.json'), JSON.stringify([hallazgo('skills/x/lib/a.js', 'fixed'), hallazgo('skills/x/lib/b.js', 'open')]));
-  assert.strictEqual(linea(m).text, '✗ Pase adversarial — el segundo sigue abierto');
+  assert.strictEqual(linea(m).text, '✗ Revisión a fondo — el segundo sigue abierto');
   // reabierto: el mismo motivo, con ●
-  assert.strictEqual(linea({ ...m, deepReviewDone: false, stepTimings: { 'adversarial-pass': { startedAt: at(60) } } }).text, '● Pase adversarial — el segundo sigue abierto');
+  assert.strictEqual(linea({ ...m, deepReviewDone: false, stepTimings: { 'adversarial-pass': { startedAt: at(60) } } }).text, '● Revisión a fondo — el segundo sigue abierto');
   // todo cerrado: cuenta el pase del pipeline, no la revisión a mano posterior
   fs.writeFileSync(path.join(j.runDir, 'findings.json'), JSON.stringify([hallazgo('skills/x/lib/a.js', 'fixed'), hallazgo('skills/x/lib/b.js', 'fixed')]));
-  assert.strictEqual(linea(m).text, '✓ Pase adversarial — 2 hallazgos confirmados');
+  assert.strictEqual(linea(m).text, '✓ Revisión a fondo — 2 hallazgos confirmados');
   // un pase que no se pudo medir lo dice
-  assert.strictEqual(linea({ ...m, deepReviewDone: false, adversarialPasses: [{ tipo: '5b', confirmados: 0, veredicto: 'no-medido', motivo_no_medido: 'faltó una lente' }], stepTimings: { 'adversarial-pass': { startedAt: at(60) } } }).text, '● Pase adversarial — no medido: faltó una lente');
+  assert.strictEqual(linea({ ...m, deepReviewDone: false, adversarialPasses: [{ tipo: '5b', confirmados: 0, veredicto: 'no-medido', motivo_no_medido: 'faltó una lente' }], stepTimings: { 'adversarial-pass': { startedAt: at(60) } } }).text, '● Revisión a fondo — no medido: faltó una lente');
 });
 
 test('RG8 MarkerWithoutRunDir_SameTextAsWithIt @story-8.293 @ac-4', () => {
