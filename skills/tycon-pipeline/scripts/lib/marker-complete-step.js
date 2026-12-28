@@ -220,6 +220,16 @@ function yaCerradoPorSuBandera(marker, nRaw) {
 function contextoDelCierre(nRaw, flags) {
   const marker = readMarker();
   if (!marker) {
+    // sin corrida, el plan de un cambio sin historia en un modo que lo trae (lib/storyless-plan.js): lo aprueba una persona
+    const opts = Array.isArray(flags) ? flags : [];
+    const i = opts.indexOf('--approved');
+    const sinHistoria = require('./storyless-plan.js').aprobar({ stateDir: STATE_DIR, sesion: estado.SID, paso: nRaw, cita: i >= 0 ? citaDe(opts[i + 1]) : null,
+      enTerminal: opts.includes('--terminal'), paraOtra: !!(PEDIDA && PEDIDA !== PROPIA), log: (l) => appendLog('gates.log', l),
+      firmar: (resumen, antes) => firmaDelDueno('plan-approval', resumen, { antes }) });
+    if (sinHistoria) {
+      for (const l of sinHistoria.mensajes) (sinHistoria.codigo ? console.error : console.log)(sinHistoria.codigo ? `marker.js complete-step ${nRaw}: ${l}` : l);
+      process.exit(sinHistoria.codigo);
+    }
     console.error('marker.js complete-step: no hay marker activo para esta sesión');
     process.exit(1);
   }

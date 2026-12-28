@@ -48,9 +48,11 @@ function approvalPath(stateDir, numero) { return path.join(stateDir, CARPETA, `$
 /** La raíz del repo de `dir`, o null fuera de un repo. */
 function raizDe(dir) {
   if (!dir) return null;
-  const { spawnGit } = require('./path-resolver.js');
-  const r = spawnGit(['rev-parse', '--show-toplevel'], { cwd: dir });
-  return r && r.status === 0 && String(r.stdout || '').trim() ? real(String(r.stdout).trim()) : null;
+  // sin repo no hay registro del modo que leer: como hoy, sin plan
+  try {
+    const r = require('./path-resolver.js').spawnGit(dir, ['rev-parse', '--show-toplevel']);
+    return r && r.status === 0 && String(r.stdout || '').trim() ? real(String(r.stdout).trim()) : null;
+  } catch (_) { return null; }
 }
 
 /** El repo del camino corto: el de su copia, o el del archivo. */
