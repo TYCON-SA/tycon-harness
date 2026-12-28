@@ -140,6 +140,7 @@ In [pieces/pipeline.en.md](pieces/pipeline.en.md):
 - [scripts/lib/work-modes.js — the work modes](pieces/pipeline.en.md#scriptslibwork-modesjs--the-work-modes)
 - [skills/tycon-pipeline/scripts/lib/topics.js — the topics the harness recognizes](pieces/pipeline.en.md#skillstycon-pipelinescriptslibtopicsjs--the-topics-the-harness-recognizes)
 - [scripts/lib/work-rules.js — the rules that add controls](pieces/pipeline.en.md#scriptslibwork-rulesjs--the-rules-that-add-controls)
+- [skills/tycon-pipeline/scripts/lib/rule-check.js — which rule asks for each control](pieces/pipeline.en.md#skillstycon-pipelinescriptslibrule-checkjs--which-rule-asks-for-each-control)
 - [scripts/tools/risk-vs-topics.js — what today's rule marks and the topics do not](pieces/pipeline.en.md#scriptstoolsrisk-vs-topicsjs--what-todays-rule-marks-and-the-topics-do-not)
 - [skills/tycon-pipeline/scripts/lib/edit-check.js — the check after each edit](pieces/pipeline.en.md#skillstycon-pipelinescriptslibedit-checkjs--the-check-after-each-edit)
 

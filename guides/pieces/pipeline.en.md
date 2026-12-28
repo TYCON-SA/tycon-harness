@@ -144,9 +144,19 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Why it exists:** So there is a single way to mark risk, which the organization sees and changes, instead of «delicate» and the short path's high risk apart.
 
-**Who uses it:** Nothing in the run: it stays off until the modes go live (9.24).
+**Who uses it:** `rule-check.js`, for the name of each rule; the run does not read the organization's rules yet.
 
 **Where it is tested:** `scripts/tests/work-rules.test.js` (also the shape of the section in `team-repos.json`) and `work-rules-checks.test.js` (`convert` and the `concurrency_paths:` reader)
+
+## skills/tycon-pipeline/scripts/lib/rule-check.js — which rule asks for each control
+
+**What it is:** It names today's high risk (`computeDelicate` with a story, `riesgoDeArchivos` without one): which rule asks for it, because of which file, and which controls the mode is missing. What the topics would see on top goes apart (`sombra`, the shadow) and is never added.
+
+**Why it exists:** So a person sees "asked by the rule Database, because of x.sql" without changing what is asked.
+
+**Who uses it:** With a mode: the step closing (`workMode.sumados`), the plan review, the pass gate, the batch closing and the waiting card. In the short path: `adhoc test` keeps the shadow in the lane (`reglas`) and the save brake names the rule.
+
+**Where it is tested:** `rule-check.test.js` and `save-brake-rules.test.js`, in `skills/tycon-pipeline/scripts/tests/`
 
 ## scripts/tools/risk-vs-topics.js — what today's rule marks and the topics do not
 

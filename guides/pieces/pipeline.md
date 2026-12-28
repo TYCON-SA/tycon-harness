@@ -150,13 +150,13 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/rule-check.js — qué regla pide cada control
 
-**Qué es:** Le pone nombre al riesgo alto de hoy: con historia lo decide `computeDelicate`, sin historia `riesgoDeArchivos`, y esta pieza dice qué regla lo pide, por qué archivo y qué controles le faltan al modo. Lo que los temas verían de más va aparte (`sombra`) y nunca se suma.
+**Qué es:** Le pone nombre al riesgo alto de hoy (`computeDelicate` con historia, `riesgoDeArchivos` sin ella): qué regla lo pide, por qué archivo y qué controles le faltan al modo. Lo que los temas verían de más va aparte (`sombra`) y nunca se suma.
 
-**Por qué existe:** Para que una persona vea «revisores y pase: lo pide la regla Base de datos, por x.sql» sin que cambie lo que se pide.
+**Por qué existe:** Para que una persona vea «lo pide la regla Base de datos, por x.sql» sin que cambie lo que se pide.
 
-**Quién la usa:** Con modo de trabajo: el cierre de los pasos (`workMode.sumados`, que la oficina lee con `renglones`), la revisión del plan, el portón del pase, el cierre de la tanda y la ficha de espera. Sin modo, nadie.
+**Quién la usa:** Con modo: el cierre de los pasos (`workMode.sumados`), la revisión del plan, el portón del pase, el cierre de la tanda y la ficha de espera. En el camino corto: `adhoc test` guarda la sombra en el carril (`reglas`) y el freno de guardar nombra la regla.
 
-**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/rule-check.test.js`
+**Dónde se prueba:** `rule-check.test.js` y `save-brake-rules.test.js`, en `skills/tycon-pipeline/scripts/tests/`
 
 ## scripts/tools/risk-vs-topics.js — lo que la regla de hoy marca y los temas no
 
