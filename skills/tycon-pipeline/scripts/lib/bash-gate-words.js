@@ -34,7 +34,7 @@ const TEXTOS = (() => {
   const usadas = ['anotarFallas', 'guionDeSedSinEfectos', 'programaDePerlSoloSustituye', 'paraVerSiCorreTexto', 'sinMayoresDeEcho',
     'sinOrdenesDeEcho', 'editorQueCorre', 'carpetasDelEditor', 'forDelShell', 'palabrasDeSedsSinI', 'rutasDePowerShell'];
   const faltan = t ? usadas.filter((n) => typeof t[n] !== 'function') : usadas;
-  if (faltan.length) throw new Error(`scripts/lib/shell-parse-texts.js, lo que el lector común lee de los textos, no está entero: falta ${faltan.join(', ')}`);
+  if (faltan.length) throw new Error(`scripts/lib/shell-parse-texts.js, lo que el lector común lee de los textos, no está entero: falta ${faltan.join(', ')} (reinstalá el arnés)`);
   t.anotarFallas(logHookError);
   return t;
 })();

@@ -20,6 +20,7 @@ const os = require('os');
 const path = require('path');
 const { emptyGitConfig } = require('../../../../scripts/tests/lib/empty-git-config.js');
 const { execFileSync, spawnSync } = require('child_process');
+const { modoPredeterminado, llave } = require('./lib/mode-run.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
@@ -27,8 +28,11 @@ const FECHA = '2026-01-01T10:00:00';
 // git sin la configuración de la persona (sus ganchos globales no son de la prueba), con fechas fijas
 const ENV_GIT = { GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA };
 
-/** Una casa con el arnés enlazado y un repo con una historia y un gancho pre-commit que frena `prohibido.txt`. */
-function entorno() {
+/**
+ * Una casa con el arnés enlazado y un repo con una historia y un gancho pre-commit que frena `prohibido.txt`. Con
+ * `conModo` en false la rama queda sin modo elegido, aunque la llave de los modos esté prendida.
+ */
+function entorno({ conModo = true } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-cierre-pruebas-')));
   const home = path.join(base, 'home');
   const repo = path.join(base, 'repo');
@@ -47,11 +51,13 @@ function entorno() {
   fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
   git('add', '.');
   git('commit', '-qm', 'inicio');
+  // con la llave de los modos prendida, la ejecución abre con el modo predeterminado ya elegido
+  const modo = conModo ? modoPredeterminado({ casa: home, dir: repo }) : { env: {} };
   fs.mkdirSync(path.join(repo, '.git', 'hooks'), { recursive: true });
   fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'),
     '#!/bin/sh\nif git diff --cached --name-only | grep prohibido >/dev/null; then echo "⛔ falta el comentario stable-data en prohibido.txt" >&2; exit 1; fi\nexit 0\n', { mode: 0o755 });
   const env = (sid) => ({ ...process.env, ...ENV_GIT, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
-    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0', TYCON_COMMIT_CHECKS_FIRST: '' });
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0', TYCON_COMMIT_CHECKS_FIRST: '', ...modo.env });
   const correr = (script, args, sid, extra = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: { ...env(sid), ...extra }, input: '', cwd: repo });
   const dir = () => [path.join(home, '.tycon', 'state'), path.join(home, '.claude', '.tycon-pipeline')].find((d) => fs.existsSync(path.join(d, 'active')));
   const activo = (sid) => path.join(dir(), 'active', `${sid}.json`);
@@ -61,8 +67,40 @@ function entorno() {
     const r = correr('pipeline.js', ['start', '--story', story, '--repo', repo, '--brief'], sid);
     assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   };
-  return { home, repo, story, correr, leer, escribir, arrancar, dir };
+  return { base, home, repo, story, correr, leer, escribir, arrancar, dir };
 }
+
+// 🔴 Falla con: el día que se prenden los modos, una ejecución con historia abierta antes (sin modo) que ya no deja
+// cerrar un paso ni terminar, o que pide el cuadro del modo al cerrar. Se abre con la llave apagada y se sigue con la
+// llave prendida, como pasa ese día.
+test('EjecucionAbiertaAntesDeLosModos_SeSigueYSeCierra @story-9.24', () => {
+  const E = entorno({ conModo: false });
+  const apagada = llave({ dir: E.base, prendida: false });
+  const prendida = llave({ dir: E.base, prendida: true });
+  const salida = (r) => `${r.stdout}${r.stderr}`;
+  const PIDE_MODO = /modo-sin-elegir|¿Con qué modo de trabajo/;
+  // abierta con la llave apagada: sin modo
+  const antes = E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.repo, '--brief'], 's-924', apagada);
+  assert.strictEqual(antes.status, 0, salida(antes));
+  assert.strictEqual(E.leer('s-924').workMode, undefined, 'abierta sin modo');
+  // la llave prendida sí pide el modo a una ejecución nueva: es lo que esta prueba mira que no le pase a la abierta
+  const nueva = entorno({ conModo: false });
+  const pide = nueva.correr('pipeline.js', ['start', '--story', nueva.story, '--repo', nueva.repo, '--brief'], 's-924-nueva', llave({ dir: nueva.base, prendida: true }));
+  assert.notStrictEqual(pide.status, 0, salida(pide));
+  assert.match(salida(pide), PIDE_MODO, 'una ejecución nueva pide el modo');
+  // con la llave prendida, un paso cierra como hoy
+  E.escribir('s-924', { ...E.leer('s-924'), checks: { tests: 'green', build: 'green' }, checksProvenance: { tests: 'test-gate' } });
+  const paso = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-924', prendida);
+  assert.strictEqual(paso.status, 0, salida(paso));
+  assert.doesNotMatch(salida(paso), PIDE_MODO);
+  assert.ok((E.leer('s-924').stepsCompleted || []).includes('run-tests'), 'el paso quedó cerrado');
+  // y la ejecución termina: el cierre queda anotado
+  const fin = E.correr('marker.js', ['clear'], 's-924', prendida);
+  assert.strictEqual(fin.status, 0, salida(fin));
+  const cierres = fs.readFileSync(path.join(E.dir(), 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    .filter((l) => l.name === 'run-close' && l.sesion === 's-924');
+  assert.strictEqual(cierres.length, 1, 'la ejecución se cerró una vez');
+});
 
 test('T-822 CierreDePruebas_ControlDelCommitFrena_NoCierra @T-822', () => {
   const E = entorno();
