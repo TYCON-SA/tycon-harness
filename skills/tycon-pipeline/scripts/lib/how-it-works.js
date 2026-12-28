@@ -437,7 +437,7 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
   const leidos = profileDir ? WM.readModes({ tree: profileDir }) : { active: WM.FACTORY_MODES, default: WM.FACTORY_MODES[0], problems: [] };
   let reglas = { applied: WR.FACTORY_RULES, problems: [] };
   let rulesError = null;
-  try { if (profileDir) reglas = WR.readRules({ tree: profileDir }); } catch (e) { rulesError = String((e && e.message) || e).split('\n')[0]; }
+  try { if (profileDir) reglas = WR.readRules({ tree: profileDir }); } catch (e) { rulesError = String((e && e.message) || e).split('\n').map((x) => x.trim()).find(Boolean) || String((e && e.name) || 'Error'); }
   // sin el archivo de las reglas no se sabe cuáles valen en la organización: se dice el motivo, nunca una lista vacía
   rulesError = rulesError || reglas.problems.find((p) => p.startsWith('team-repos.json no se pudo leer')) || null;
   const accion = (row) => {
@@ -473,7 +473,7 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
   });
   // sin las rutas de esta máquina, como los demás problemas de la página
   const limpio = (t) => withoutAbsolutePaths(t, [profileDir, CODE]);
-  return { list, problems: [...leidos.problems, ...(rulesError ? [] : reglas.problems)].map(limpio), rulesError: rulesError && limpio(rulesError) };
+  return { list, problems: [...leidos.problems, ...reglas.problems.filter((p) => p !== rulesError)].map(limpio), rulesError: rulesError && limpio(rulesError) };
 }
 
 // ── el modelo ──

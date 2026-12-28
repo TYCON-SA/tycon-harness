@@ -2028,6 +2028,16 @@ test('T17 HowItWorks_SubirDeNivel @story-9.18 @ac-17 @ac-18 — las reglas que l
     const falla = conModos(perfilModos());
     assert.strictEqual(falla.modos.rulesError, 'regla rota');
     assert.ok(pagina(falla).includes(esc(T('modos.reglasIlegibles', { motivo: 'regla rota' }))));
+    // un mensaje que empieza con un salto de renglón: el motivo es su primer renglón con texto, nunca vacío
+    WR.readRules = () => { throw new Error('\nse cortó al leer'); };
+    assert.strictEqual(conModos(perfilModos()).modos.rulesError, 'se cortó al leer');
+    WR.readRules = () => { throw new Error(''); };
+    assert.strictEqual(conModos(perfilModos()).modos.rulesError, 'Error', 'sin mensaje, el nombre del error');
+    // el archivo ilegible es el motivo; los demás problemas de las reglas igual se dicen arriba
+    WR.readRules = () => ({ applied: [], problems: ['team-repos.json no se pudo leer (EACCES)', 'regla «rara» no se usa: falta «adds»'] });
+    const dos = conModos(perfilModos()).modos;
+    assert.strictEqual(dos.rulesError, 'team-repos.json no se pudo leer (EACCES)');
+    assert.deepStrictEqual(dos.problems, ['regla «rara» no se usa: falta «adds»'], 'el motivo no se repite; el otro problema, sí');
   } finally { WR.readRules = leer; }
   // criterio 18: cada texto nuevo, en la tabla del sitio, en castellano y en inglés
   const nuevos = Object.keys(TX().TEXTOS).filter((k) => k.startsWith('modos.'));
