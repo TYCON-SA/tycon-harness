@@ -84,7 +84,7 @@ const ACTIONS_MAX = 5;
 const ACTION_ROW_KEYS = Object.freeze(['action', 'stop_on_fail']);
 const ACTION_REF_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-// Los controles de adentro de un paso (las siete casillas) viven con lo que lee una corrida, en run-facts.js: el freno
+// Los controles de adentro de un paso (las nueve casillas) viven con lo que lee una corrida, en run-facts.js: el freno
 // que pregunta si una casilla corre los necesita sin subir hasta acá. Es el mismo objeto.
 const { MODE_CHECKS } = require(path.join(PIPELINE_LIB, 'run-facts.js'));
 const checksOfStep = (stepId) => MODE_CHECKS.filter((c) => c.step === stepId).map((c) => c.id);
@@ -112,21 +112,25 @@ function factoryMode({ id, name, isDefault = false, story, delegate, priority = 
 }
 
 const ALL_OPTIONAL_STEPS = MODE_STEPS.filter((s) => !s.core).map((s) => s.id);
+// «Arreglar la verificación sola» va prendida en los cuatro de fábrica (decisión 342 del dueño): ninguno pierde el
+// arreglo sin click de hoy. Sacar un modo de esta lista es apagarla en ese modo.
+const CI_FIX_EN = Object.freeze(['new-feature', 'improvement', 'small-change', 'urgent']);
+const conCiFix = (id, checks) => (CI_FIX_EN.includes(id) ? [...checks, 'ci_fix'] : checks);
 /** Los cuatro de fábrica, en el orden en que se ofrecen. `new-feature` es el de más controles y el predeterminado. */
 const FACTORY_MODES = deepFreeze([
   factoryMode({
     id: 'new-feature', name: 'Funcionalidad nueva', isDefault: true, story: 'full', delegate: true,
     on: ALL_OPTIONAL_STEPS,
-    checks: ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide'],
+    checks: conCiFix('new-feature', ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'final_summary']),
     tuned: { 'plan-review': { level: 'strong', effort: 'high' }, 'adversarial-pass': { level: 'max', effort: 'high' } },
   }),
   factoryMode({
     id: 'improvement', name: 'Mejora', story: 'short', delegate: true,
     on: ['validate-story', 'plan', 'approve-plan', 'reviewers'],
-    checks: ['tests_first', 'mutation'],
+    checks: conCiFix('improvement', ['tests_first', 'mutation', 'final_summary']),
   }),
-  factoryMode({ id: 'small-change', name: 'Cambio chico', story: 'none', delegate: false, on: [], checks: [] }),
-  factoryMode({ id: 'urgent', name: 'Urgencia', story: 'none', delegate: false, priority: true, on: [], checks: [], rounds: 1 }),
+  factoryMode({ id: 'small-change', name: 'Cambio chico', story: 'none', delegate: false, on: [], checks: conCiFix('small-change', ['final_summary']) }),
+  factoryMode({ id: 'urgent', name: 'Urgencia', story: 'none', delegate: false, priority: true, on: [], checks: conCiFix('urgent', []), rounds: 1 }),
 ]);
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

@@ -166,7 +166,7 @@ test('T3 CheckOn_DelMarcador @story-9.8 @ac-3', () => {
   const r = E.arrancar('s-t3');
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const m = E.leer('s-t3');
-  assert.deepEqual(Object.keys(m.workMode.checks).sort(), WM.MODE_CHECKS.map((c) => c.id).sort(), 'las siete casillas');
+  assert.deepEqual(Object.keys(m.workMode.checks).sort(), WM.MODE_CHECKS.map((c) => c.id).sort(), 'las nueve casillas');
   assert.equal(RM.checkOn(m, 'mutation'), true);
   assert.equal(RM.checkOn(m, 'criteria_matrix'), false, 'Mejora no tiene «Probar en vivo»');
   assert.equal(RM.checkOn({ storyId: '9.9' }, 'mutation'), null, 'sin workMode, null');
@@ -730,12 +730,13 @@ test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
   const chico = RM.checksOf(fabrica('small-change'));
   assert.deepEqual(chico.map((c) => c.id), orden, 'en el orden de MODE_CHECKS');
   for (const c of chico) assert.ok(c.nombre && c.paso, JSON.stringify(c));
-  assert.deepEqual(chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id), orden.filter((id) => id !== 'coverage_min'));
+  const sinHistoriaTambien = ['coverage_min', 'ci_fix', 'final_summary'];
+  assert.deepEqual(chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id), orden.filter((id) => !sinHistoriaTambien.includes(id)));
   assert.equal(chico.find((c) => c.id === 'coverage_min').estado, 'no');
   assert.equal(RM.checksOf(MODOS_ORG['chico-con-cobertura']).find((c) => c.id === 'coverage_min').estado, 'si');
   const mejora = RM.checksOf(fabrica('improvement'));
   assert.ok(!mejora.some((c) => c.estado === 'no-aplica'), 'un modo con historia no tiene no-aplica');
-  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['tests_first', 'mutation']);
+  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['tests_first', 'mutation', 'ci_fix', 'final_summary']);
   const E = entorno();
   E.elegirAca('Cambio chico');
   const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
@@ -743,4 +744,36 @@ test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
   assert.equal(noAplican, `No aplican sin historia: ${chico.filter((c) => c.estado === 'no-aplica').map((c) => c.nombre).join(', ')}`, lines.join('\n'));
   // las seis que no aplican no se cuentan como controles que no tiene; la cobertura mínima apagada, sí
   assert.ok(lines.includes('Controles que este modo no tiene: cobertura mínima que frena'), lines.join('\n'));
+});
+
+// T3 ChecksOf_CiFix
+// 🔴 Falla con: «arreglar la verificación sola» que sale «no aplica» en un modo sin historia (el rojo le llega igual), o
+//    que no se puede apagar en un modo de la organización.
+test('T3 ChecksOf_CiFix @story-9.11 @ac-3', () => {
+  for (const id of ['new-feature', 'improvement', 'small-change', 'urgent']) {
+    assert.equal(RM.checksOf(fabrica(id)).find((c) => c.id === 'ci_fix').estado, 'si', id);
+  }
+  const apagada = conCasillas('small-change', 'chico-sin-arreglo', 'Chico sin arreglo', { ci_fix: false });
+  assert.equal(RM.checksOf(apagada).find((c) => c.id === 'ci_fix').estado, 'no');
+  const m = (modo) => ({ storyId: '9.9', workMode: { id: modo.id, pasos: RM.stepsFor(modo), checks: Object.fromEntries(RM.checksOf(modo).map((c) => [c.id, c.estado === 'si'])) } });
+  assert.equal(RM.checkOn(m(fabrica('urgent')), 'ci_fix'), true);
+  assert.equal(RM.checkOn(m(apagada), 'ci_fix'), false);
+  assert.equal(RM.checkOn({ storyId: '9.9' }, 'ci_fix'), null, 'sin modo, como hoy');
+});
+
+// Step11_ResumenFinal_SegunLaCasilla
+// 🔴 Falla con: un cierre que pide los dos renglones sin mirar la casilla (sale también sin modos, o en «Urgencia»), o un
+//    texto que ya no nombra la casilla que lee: el agente no tendría de dónde saber si van.
+test('Step11_ResumenFinal_SegunLaCasilla @story-9.11 @ac-4', () => {
+  const texto = fs.readFileSync(path.join(SCRIPTS, '..', 'steps', 'step-11-prepare-commit.md'), 'utf8');
+  const cierre = texto.slice(texto.indexOf('## Output del pipeline al usuario'), texto.indexOf('**Reglas del cierre:**'));
+  assert.match(cierre, /- Lo más difícil de deshacer:/);
+  assert.match(cierre, /- Lo que decidí sin preguntarte:/);
+  assert.match(cierre, /marker\.js get/, 'dice cómo leer el modo');
+  assert.match(cierre, /checks\.final_summary/, 'nombra la casilla que lee');
+  assert.match(cierre, /Sin `workMode`, o con\s+`false`, el cierre no los lleva/, 'sin modos, como hoy');
+  // la casilla que nombra el texto existe y está donde la busca el agente
+  assert.equal(WM.MODE_CHECKS.find((c) => c.id === 'final_summary').step, 'prepare-commit');
+  const m = (id) => ({ storyId: '9.9', workMode: { id, pasos: RM.stepsFor(fabrica(id)), checks: Object.fromEntries(RM.checksOf(fabrica(id)).map((c) => [c.id, c.estado === 'si'])) } });
+  assert.deepEqual(['new-feature', 'improvement', 'small-change', 'urgent'].map((id) => RM.checkOn(m(id), 'final_summary')), [true, true, true, false]);
 });

@@ -384,6 +384,8 @@ idénticos en cada corrida y enterraban el resumen real (feedback del dev 2026-0
 - {qué se verificó DE VERDAD — corrido, no leído: "la suite pasó entera", "el endpoint respondió 200 contra DevHost"}
 - {qué quedó pendiente o diferido, si hay algo}
 - Advisors: {🟢 limpio | 🟡 N warnings, ninguno bloqueante}
+- Lo más difícil de deshacer: {sólo con el resumen final prendido, ver abajo}
+- Lo que decidí sin preguntarte: {sólo con el resumen final prendido, ver abajo}
 
 Está listo para commitear: la ventana de permiso te pregunta antes de guardar.
 
@@ -399,6 +401,22 @@ ruta ABSOLUTA, `[01-la-lista](/ruta/absoluta/01-la-lista.png)`: el editor lo abr
 queda la ruta para copiar—, y debajo la línea
 **«Así se ve: ¿se entiende?»**. Sin capturas, esa misma línea dice el motivo que trae la evidencia. Va arriba del
 «Está listo para commitear», no en el detalle diferido.
+
+**El resumen final: los dos renglones según el modo de trabajo.** Antes de escribir el cierre, mirá el modo de la
+corrida con `node <skill>/scripts/marker.js get`. Los dos renglones van sólo si el marcador trae `workMode` y su
+`checks.final_summary` no es `false` (la casilla «resumen con lo difícil de deshacer» del modo). Sin `workMode`, o con
+`false`, el cierre no los lleva, ni vacíos ni con «no aplica». Cuando van, cada uno dice algo concreto de esta historia,
+en llano y en una línea:
+
+- **Lo más difícil de deshacer**: lo que costaría volver atrás si sale mal después del merge (un dato que se borra o se
+  migra, algo que ya ven otras personas o sistemas, un nombre que otros empiezan a usar). Si todo vuelve atrás con un
+  revert, lo dice así: «nada: se deshace con un revert».
+- **Lo que decidí sin preguntarte**: cada decisión de diseño o de alcance que tomaste sin consultarla (un valor por
+  defecto, qué quedó afuera, cómo se resolvió algo que la historia no decía). Si no hubo, lo dice: «nada: lo que no
+  decía la historia lo consulté».
+
+Caso (decisión 286, 26/12): el dueño leía cierres que contaban lo verificado y no lo que se había decidido por él ni lo
+que no tenía vuelta atrás; eso es lo que tiene que saber antes de aprobar.
 
 **Reglas del cierre:**
 

@@ -24,7 +24,7 @@
  *   has(marker, paso)                 ¿la corrida hace ese paso? (sin modo: sí)
  *   checkOn(marker, casilla)          ¿corre la casilla? true/false con modo, null sin modo (el freno hace lo de hoy)
  *   checkOnStamp({ storyPath, marker, casilla })  lo mismo al pasar a `done`: la corrida viva o la constancia de cada tanda
- *   checksOf(copia)                   las siete casillas con su estado (si, no, no-aplica), para mostrarlas
+ *   checksOf(copia)                   las nueve casillas con su estado (si, no, no-aplica), para mostrarlas
  *   flagCheck(marker, casilla, bandera)  { accion: 'refuse' | 'redundant' | null, texto }: una bandera de salteo frente a la casilla
  *   qaGuideModeFor(marker, modoDelRepo)  el modo de la guía para el tester (auto, off, always) con la casilla
  *   modeOf({ repo, tanda, casa })     el registro vigente aceptado, o null
@@ -141,7 +141,7 @@ const { capOf, has, checkDef, exigirCasilla } = RF;
 
 // --- las casillas de adentro de cada paso ------------------------------------------------------------------------------
 
-/** `{ <casilla>: booleano }` con las siete: el valor de la copia, y `false` si el modo no tiene el paso de la casilla. */
+/** `{ <casilla>: booleano }` con las nueve: el valor de la copia, y `false` si el modo no tiene el paso de la casilla. */
 function checksOfCopia(copia) {
   const pasos = new Set(stepsFor(copia));
   const st = (copia && copia.steps) || {};
@@ -182,7 +182,7 @@ function checkOnStamp({ storyPath, marker = null, casilla, log = gatesLog } = {}
   return prendida;
 }
 
-/** Las siete casillas de una copia, en el orden de `MODE_CHECKS`, con su estado (`si`, `no`, `no-aplica`). */
+/** Las nueve casillas de una copia, en el orden de `MODE_CHECKS`, con su estado (`si`, `no`, `no-aplica`). */
 function checksOf(copia) {
   const valores = checksOfCopia(copia);
   const sinHistoria = noHistoria(copia);
