@@ -264,6 +264,7 @@
         "skills/tycon-pipeline/scripts/lib/comment-only.js",
         "skills/tycon-pipeline/scripts/runtime-matrix.js",
         "skills/tycon-pipeline/scripts/smoke-run.sh",
+        "skills/tycon-pipeline/scripts/lane-live-check.js",
         "skills/tycon-pipeline/scripts/lib/evidence-vs-commit.js",
         "skills/tycon-pipeline/scripts/lib/commit-story.js",
         "skills/tycon-pipeline/scripts/lib/story-requests.js",
