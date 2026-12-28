@@ -897,6 +897,20 @@ test('T2371-2 · CutAfterRefresh_PendingHealth_FileTheTreeHasStillMissing: con l
   assert.deepStrictEqual(bs.retired, ['program/harness/lab-retired.js']);
 });
 
+test('T2371-4 · CutAfterRefresh_PendingHealth_StartupFileNeverRetired: un archivo de arranque que falta sigue faltando aunque la versión juzgada no lo traiga', () => {
+  const c = cutAfterRefresh('t2371-arranque');
+  // un árbol de juguete sin el respaldo de PowerShell: el archivo no está ni en el árbol ni en la copia
+  const tree = path.join(BASE, `t2371-arbol-${++n}`);
+  fs.mkdirSync(path.join(tree, 'scripts', 'setup'), { recursive: true });
+  fs.cpSync(path.join(RAIZ, 'scripts', 'setup', 'harness'), path.join(tree, 'scripts', 'setup', 'harness'), { recursive: true });
+  fs.copyFileSync(path.join(RAIZ, 'scripts', 'setup', 'harness.js'), path.join(tree, 'scripts', 'setup', 'harness.js'));
+  fs.rmSync(path.join(tree, 'scripts', 'setup', 'harness', 'bootstrap-fallback.ps1'));
+  fs.rmSync(path.join(c.H.bootstrapStatus(c.ctx, tree, c.state).dir, 'bootstrap-fallback.ps1'));
+  const bs = c.H.bootstrapStatus(c.ctx, tree, c.state);
+  assert.ok(bs.missing.includes('bootstrap-fallback.ps1'), `los de arranque nunca se dan por retirados: ${JSON.stringify(bs)}`);
+  assert.ok(!bs.retired.includes('bootstrap-fallback.ps1'));
+});
+
 test('T2371-3 · RetiredModule_WithoutPendingHealth_StillMissing: sin una salud pendiente, lo registrado que falta sigue faltando (como siempre)', () => {
   const c = cutAfterRefresh('t2371-sin-pendiente', { pending: false });
   const bs = c.H.bootstrapStatus(c.ctx, RAIZ, c.state);
