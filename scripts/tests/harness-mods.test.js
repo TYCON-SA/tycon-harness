@@ -471,12 +471,12 @@ test('T4 (7.23) Board_ShowsPlainNamesWithoutStepId — el cartel, /pipeline y el
   });
   const run = readRun(en5b, NOW);
   const line = boardLine(run, 20);
-  assert.match(line, /^Story 9\.9 · Pase adversarial · paso 8 de 11 · /, line);
+  assert.match(line, /^Story 9\.9 · Revisión a fondo · paso 8 de 11 · /, line);
   assert.doesNotMatch(line, /\bpaso (?!8 de 11\b)\d|\b5b\b|búsqueda de fallas/);
   const t = pipelineTable(run);
-  assert.match(t.split('\n')[0], /^Story 9\.9 — Pase adversarial · paso 8 de 11/);
+  assert.match(t.split('\n')[0], /^Story 9\.9 — Revisión a fondo · paso 8 de 11/);
   assert.doesNotMatch(t, /\| (?:0|0b|0c|1|2|3|4|5|5b|6|7|7c|8) \|/, 'la tabla no muestra el id del paso');
-  assert.ok(t.includes('| 8. Pase adversarial | corriendo |'), t);
+  assert.ok(t.includes('| 8. Revisión a fondo | corriendo |'), t);
   // el aviso «te espera»: el paso por su nombre
   const en3 = JSON.stringify({ storyId: '9.9', startedAt: at(0), stepsCompleted: [0, 1, 2], autonomous: false, stepTimings: { 3: { startedAt: at(20) } } });
   assert.strictEqual(waitingToast(readRun(en3, NOW)), 'Story 9.9: Aprobar el plan te espera — contestá en el chat');
@@ -760,9 +760,9 @@ test('T5 Board_ConModo_PasoNDeM @story-9.18 @ac-4 @ac-5 — cuenta los pasos del
   assert.deepStrictEqual(table.split('\n').slice(4).map((l) => l.split(' | ').slice(0, 2).join(' | ')), [
     '| 1. Arranque | hecho', '| 2. Validar la historia | hecho', '| 3. Armar el plan | hecho', '| 4. Aprobar el plan | hecho',
     '| 5. Implementar | corriendo', '| 6. Correr las pruebas | pendiente', '| 7. Revisores | pendiente',
-    '| Pase adversarial | salteado por el modo', '| 8. Hallazgos | pendiente', '| Probar en vivo | salteado por el modo',
+    '| Revisión a fondo | salteado por el modo', '| 8. Hallazgos | pendiente', '| Probar en vivo | salteado por el modo',
     '| 9. Preparar el pull request | pendiente']);
-  assert.match(table, /\| Pase adversarial \| salteado por el modo \| — \|/);
+  assert.match(table, /\| Revisión a fondo \| salteado por el modo \| — \|/);
   // con todos hechos, llega a M de M
   const all = readRun(JSON.stringify(markerWithMode('small-change', ['start', 'implement', 'run-tests', 'prepare-commit'])), NOW);
   assert.strictEqual(all.current, null);
@@ -815,7 +815,7 @@ test('T2 Pantallas_SinModo_ComoHoy @story-9.18 @ac-2 @ac-19 — sin modo, el car
   assert.strictEqual(boardLine(run, 10), 'Story 9.18 · Revisores · paso 7 de 11 · 29 min en este paso · 40 min en total · contexto usado 10 %');
   const table = pipelineTable(run);
   assert.match(table, /^Story 9\.18 — Revisores · paso 7 de 11 · 40 min en total\n/);
-  assert.match(table, /\| 7\. Revisores \| corriendo \| — \|\n\| 8\. Pase adversarial \| pendiente \| — \|/);
+  assert.match(table, /\| 7\. Revisores \| corriendo \| — \|\n\| 8\. Revisión a fondo \| pendiente \| — \|/);
   assert.doesNotMatch(table, /salteado/);
   const photo = stagesOf(m);
   assert.deepStrictEqual(Object.keys(photo), ['steps', 'current', 'progress']);

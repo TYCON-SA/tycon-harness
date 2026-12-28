@@ -2010,7 +2010,7 @@ test('T17 HowItWorks_SubirDeNivel @story-9.18 @ac-17 @ac-18 — las reglas que l
   assert.deepStrictEqual(de('new-feature'), [], 'Funcionalidad nueva tiene todo prendido');
   const html = pagina(m);
   const bloque = (h, modo, idioma = 'es') => { const i = h.indexOf(`<h2>${esc(T('modos.subir', {}, idioma))}</h2>`); const sec = h.slice(i, h.indexOf('</section>', i)); const j = sec.indexOf(`data-modo="${modo}"`); return sec.slice(j, sec.indexOf('</div>', j)); };
-  assert.ok(bloque(html, 'small-change').includes(esc(T('modos.regla', { regla: 'Base de datos', controles: 'Revisores, Pase adversarial', tipo: T('modos.obligatoria') }))), 'si toca Base de datos: suma Revisores, Pase adversarial (obligatoria)');
+  assert.ok(bloque(html, 'small-change').includes(esc(T('modos.regla', { regla: 'Base de datos', controles: 'Revisores, Revisión a fondo', tipo: T('modos.obligatoria') }))), 'si toca Base de datos: suma Revisores, Revisión a fondo (obligatoria)');
   assert.ok(!bloque(html, 'small-change').includes(esc(T('modos.salteable'))), 'ninguna de fábrica se saltea');
   assert.ok(bloque(html, 'new-feature').includes(esc(T('modos.ningunaRegla'))), 'ninguna regla le suma controles');
   assert.ok(html.indexOf(`<h2>${esc(T('modos.subir'))}</h2>`) > html.lastIndexOf('<section class="ct-paso card"'), 'debajo de los pasos');

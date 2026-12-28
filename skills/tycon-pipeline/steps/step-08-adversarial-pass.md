@@ -1,4 +1,4 @@
-# Pase adversarial
+# Revisión a fondo
 
 **Objetivo**: correr un pase adversarial que **EJECUTA** el código del diff (bundlea/compila/parsea + corre
 probes contra datos/corpus reales) para CONFIRMAR o REFUTAR bugs de correctitud — la capa que los 6 advisors

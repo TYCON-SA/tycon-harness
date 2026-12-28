@@ -167,7 +167,7 @@ test('T10 StopGate_LineaDePendientes_DelModo @story-9.7 @ac-6', () => {
   const linea = S.stepNames(S.pendingSteps(m));
   assert.match(linea, /Revisores/);
   assert.match(linea, /Preparar el pull request/);
-  assert.doesNotMatch(linea, /Pase adversarial|Probar en vivo/);
+  assert.doesNotMatch(linea, /Revisión a fondo|Probar en vivo/);
 });
 
 test('T11 StoryGate_PlanPendiente_SegunElModo @story-9.7 @ac-8', () => {
@@ -584,7 +584,7 @@ test('T22 PrLine_PasosQueNoTuvoYSumados @story-9.7 @ac-20', () => {
   const prLine = (o = {}) => WMC.prLine({ repo: E.dir, casa: E.casa, ...o });
   // sin gates.log legible: no medido
   let r = prLine();
-  assert.ok(r.lines.some((l) => l === 'Pasos que este modo no tiene: Revisar el plan, Pase adversarial, Probar en vivo'), r.lines.join('\n'));
+  assert.ok(r.lines.some((l) => l === 'Pasos que este modo no tiene: Revisar el plan, Revisión a fondo, Probar en vivo'), r.lines.join('\n'));
   assert.ok(r.lines.includes('Lo que sumó el núcleo: no medido en esta máquina'));
   // con renglones del núcleo: los de la rama, no los de otra
   // la carpeta del estado que resuelve el arnés para esa casa (crear otra cambiaría dónde se leen las aprobaciones)
@@ -627,7 +627,7 @@ function listaParaPreparar(E, sid, { sinHallazgos = false } = {}) {
     encoding: 'utf8', input: '[]', cwd: E.dir, env: { ...process.env, HOME: E.casa, USERPROFILE: E.casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '' } });
   assert.equal(w.status, 0, w.stderr + w.stdout);
 }
-const FRENOS_DE_BANDERA = /Pase adversarial|pase adversarial|Probar en vivo|dodRuntimeChecked|deepReviewDone/;
+const FRENOS_DE_BANDERA = /Revisión a fondo|pase adversarial|Probar en vivo|dodRuntimeChecked|deepReviewDone/;
 
 test('T7 PrepareCommit_SinLosPasosDelModo_Cierra @story-9.7 @ac-5', () => {
   const E = entorno();
@@ -1017,7 +1017,255 @@ test('T21 RunMode_AccionesDeUnPasoDesconocido_NoCorren @story-9.10 @ac-21', () =
   assert.equal(EA.pendingStop({ marker, paso: 'findings', momento: 'before' }), null);
 });
 
-test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2', { timeout: 20 * 60000 }, async (t) => {
+test('T21 PipelineStart_RegistroSinUnPaso_QuedaAnotado @story-9.10 @ac-21', () => {
+  const SRA = require(path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js'));
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  // el registro que dejó una versión sin «Probar en vivo»
+  const carpeta = path.join(E.dir, '.tycon', 'work-mode-choices');
+  const [nombre] = fs.readdirSync(carpeta).filter((x) => x.endsWith('.json'));
+  const { cuadro, ...linea } = JSON.parse(fs.readFileSync(path.join(carpeta, nombre), 'utf8'));
+  delete linea.copia.steps['live-check'];
+  linea.huella_modo = sha(SRA.canonico(linea.copia));
+  fs.writeFileSync(path.join(carpeta, nombre), JSON.stringify(SRA.conCuadro(linea, { aprobacion: cuadro.aprobacion, firma: cuadro.firma, via: cuadro.via, aprobada_en: cuadro.aprobada_en })));
+  const r = E.arrancar('s-t21d');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const wm = E.leer('s-t21d').workMode;
+  assert.equal(wm.huella_modo, linea.huella_modo, 'la corrida leyó ese registro');
+  assert.ok(wm.pasos.includes('live-check'), 'la corrida hace el paso que faltaba');
+  const anotado = E.log('gates.log').filter((x) => x.name === 'mode-copy-completed');
+  assert.ok(anotado.length, 'queda en gates.log');
+  assert.deepEqual(anotado[0].rutas, ['steps.live-check']);
+});
+
+test('RunMode_RegistroIlegible_QuedaAnotado', () => {
+  const E = entorno();
+  const carpeta = path.join(E.dir, '.tycon', 'work-mode-choices');
+  fs.mkdirSync(carpeta, { recursive: true });
+  fs.writeFileSync(path.join(carpeta, 'x.json'), '{"version":1,"cam');
+  const anotado = [];
+  const leer = () => RM.modeOf({ repo: E.dir, casa: E.casa, log: (x) => anotado.push(x) });
+  assert.equal(leer(), null);
+  assert.deepEqual(anotado.map((x) => [x.name, x.error]), [['mode-read-failed', 'no pude leer x.json']]);
+  // con un modo elegido vale ése, y no es «sin modo»: lo dice la entrada
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  anotado.length = 0;
+  assert.equal(leer().nombre, 'Mejora');
+  assert.deepEqual(anotado, []);
+});
+
+test('RunMode_CambioDeModo_LaAccionDelPasoApagadoQuedaAnotada', () => {
+  const E = entorno();
+  const runDir = tmp('rm-corrida-');
+  const fila = (action, stop_on_fail = false) => ({ action, stop_on_fail });
+  const acciones = { 'live-check.before': [fila('pk/ya'), fila('pk/antes', true)], 'live-check.after': [fila('pk/despues')], 'implement.after': [fila('pk/sigue')] };
+  const nueva = marcador({ copia: fabrica('new-feature'), hechos: ['start'], extra: { repoPath: E.dir, runDir } });
+  nueva.workMode.acciones = acciones;
+  fs.writeFileSync(path.join(runDir, 'extra-actions.json'), JSON.stringify({ version: 1, momentos: { 'live-check.before': { 'pk/ya': { resultado: 'ok' } } } }));
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  const pasar = (m) => {
+    const anotado = [];
+    const { marker } = RM.sync(m, { casa: E.casa, log: (x) => anotado.push(x) });
+    return { marker, filas: anotado.filter((x) => x.name === 'extra-action-not-run') };
+  };
+  const r = pasar(nueva);
+  // «Probar en vivo» salió: van las suyas que no corrieron, con el repo y la rama por los que se buscan
+  assert.deepEqual(r.filas.map((x) => [x.paso, x.momento, x.accion, x.stop_on_fail]), [['live-check', 'before', 'pk/antes', true], ['live-check', 'after', 'pk/despues', false]]);
+  assert.deepEqual([r.filas[0].repo, r.filas[0].rama, r.filas[0].motivo], [E.dir, E.rama, 'no corrió: el modo cambió y ese paso quedó apagado']);
+  assert.deepEqual(pasar(r.marker).filas, [], 'una sola vez');
+  // un paso ya hecho corrió las suyas
+  const hecha = { ...nueva, stepsCompleted: ['start', 'live-check'], stepsPending: nueva.stepsPending.filter((id) => id !== 'live-check') };
+  assert.deepEqual(pasar(hecha).filas, []);
+  // sin poder leer los resultados no se dice que no corrió
+  fs.writeFileSync(path.join(runDir, 'extra-actions.json'), '{"momen');
+  assert.match(pasar(nueva).filas[0].motivo, /^no sé si corrió/);
+  // el pedido lo dice con el motivo, aunque el modo nuevo no tenga acciones
+  const estado = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(E.casa);
+  fs.mkdirSync(estado, { recursive: true });
+  fs.writeFileSync(path.join(estado, 'gates.log'), r.filas.map((x) => `${JSON.stringify(x)}\n`).join(''));
+  const { lines } = WMC.prLine({ repo: E.dir, casa: E.casa });
+  assert.ok(lines.includes('Acciones extra sin correr: pk/antes (antes de Probar en vivo): el modo cambió y ese paso quedó apagado'), lines.join('\n'));
+});
+
+/** Un registro que no eligió nadie, como llega por git: el predeterminado, con los cambios de `pasos` en sus pasos. */
+function llegaSolo(E, pasos, ahora = AHORA) {
+  const destino = path.join(E.dir, '.tycon', 'work-mode-choices');
+  const r = WMC.recordProcess({ repo: repoDePrueba().dir, cambio: E.rama, destino: tmp('rm-llega-'), casa: E.casa, tree: perfil(), ahora, fase: 'freno' });
+  assert.equal(r.ok, true, r.motivo);
+  const reg = JSON.parse(fs.readFileSync(r.archivo, 'utf8'));
+  for (const [id, on] of Object.entries(pasos)) reg.copia.steps[id].on = on;
+  reg.huella_modo = sha(require(path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js')).canonico(reg.copia));
+  fs.mkdirSync(destino, { recursive: true });
+  const archivo = path.join(destino, `llega-${sha(JSON.stringify(reg)).slice(0, 8)}.json`);
+  fs.writeFileSync(archivo, JSON.stringify(reg));
+  return { reg, archivo };
+}
+
+test('RunMode_LlegaSoloUnModoMasLiviano_LaCorridaSigueConElSuyo', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  assert.equal(E.arrancar('s-solo').status, 0);
+  const suyo = E.leer('s-solo').workMode;
+  llegaSolo(E, { reviewers: false, 'live-check': false });
+  // al pedir el paso que sigue y al cerrar uno
+  E.siguiente('s-solo');
+  assert.deepEqual(E.leer('s-solo').workMode, suyo);
+  E.escribir('s-solo', { ...E.leer('s-solo'), stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'] });
+  E.correr('marker.js', ['complete-step', 'implement'], 's-solo');
+  assert.deepEqual(E.leer('s-solo').workMode, suyo);
+  assert.ok(S.isPending(E.leer('s-solo'), 'reviewers'));
+  const anotado = E.log('gates.log');
+  assert.ok(anotado.some((l) => l.name === 'mode-kept' && l.modo === 'new-feature'), 'queda anotado');
+  assert.ok(!anotado.some((l) => l.name === 'mode-changed'));
+  // los lanzamientos usan la copia de su modo, y el pedido lo dice junto al modo con que corrió
+  assert.equal(RM.modeOf({ repo: E.dir, casa: E.casa, log: () => {} }).huella_modo, suyo.huella_modo);
+  const { lines } = WMC.prLine({ repo: E.dir, casa: E.casa });
+  assert.match(lines[0], /^Modo de trabajo: Funcionalidad nueva · eligió /);
+  assert.ok(lines.includes('Registro del modo que no cuenta: «Funcionalidad nueva» no lo eligió una persona, y pide menos que el modo del cambio'), lines.join('\n'));
+});
+
+test('RunMode_ModoMasLiviano_ElegidoPorUnaPersona_Vale', () => {
+  const E = entorno();
+  const { reg } = llegaSolo(E, {}, AHORA - 55 * 60000);
+  const de = (m) => RM.sync(m, { casa: E.casa, log: () => {} }).marker;
+  const corrida = de(marcador({ hechos: ['start'], extra: { repoPath: E.dir } }));
+  assert.equal(corrida.workMode.huella_modo, reg.huella_modo);
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  assert.equal(de(corrida).workMode.id, 'improvement');
+  assert.ok(!WMC.prLine({ repo: E.dir, casa: E.casa }).lines.some((l) => /no cuenta/.test(l)));
+});
+
+test('RunMode_ModoMasExigente_LoElijaAlguienONo_Vale', () => {
+  for (const solo of [true, false]) {
+    const E = entorno();
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+    const de = (m) => RM.sync(m, { casa: E.casa, log: () => {} }).marker;
+    const corrida = de(marcador({ hechos: ['start'], extra: { repoPath: E.dir } }));
+    assert.equal(corrida.workMode.id, 'improvement');
+    if (solo) llegaSolo(E, {}); else elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+    assert.equal(de(corrida).workMode.id, 'new-feature', `solo: ${solo}`);
+  }
+});
+
+/** El registro del arreglo que abre la coordinadora por delegación en `dir`, con su firma en la máquina de `E`. */
+function delegar(E, dir) {
+  const ts = new Date(AHORA - 1000).toISOString();
+  const f = require(path.join(RAIZ, 'scripts', 'lib', 'signature-log.js')).appendSignature({ signature: 'adhoc-lane', via: 'delegation', orderedBy: 'coord-1', target: 'ses-noche', reason: 'x', home: E.casa, now: AHORA - 1000, huella: () => ({ huella: 'm' }),
+    gatesLine: { ts, name: 'adhoc-lane-signed', status: 'ok', via: 'delegacion', sesion: 'coord-1', destino: 'ses-noche', resumen: 'x' } });
+  assert.equal(f.ok, true, f.error);
+  const r = WMC.atEntry({ live: true, ahora: AHORA, presencia: { causa: 'owner-away' }, casa: E.casa, tree: perfil(), sesion: 'coord-1', sesionDeTrabajo: 'ses-noche', repo: dir, firma: { via: 'delegacion' }, why: 'un arreglo' });
+  assert.equal(r.ok, true, r.motivo);
+  assert.deepEqual([r.registro.modo, r.registro.sin_persona_por], ['small-change', 'delegacion']);
+  return r;
+}
+
+test('RunMode_ArregloDelegado_NoLeBajaElModoALaHistoriaAbierta', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  assert.equal(E.arrancar('s-deleg').status, 0);
+  const suyo = E.leer('s-deleg');
+  // se abrió en otra copia de la misma rama, donde era el primero, y llega por git
+  const otra = repoDePrueba().dir;
+  const { archivo } = delegar(E, otra);
+  assert.equal(WMC.read({ repo: otra, casa: E.casa }).vigente.modo, 'small-change', 'para su arreglo vale');
+  fs.copyFileSync(archivo, path.join(E.dir, '.tycon', 'work-mode-choices', path.basename(archivo)));
+  assert.equal(WMC.read({ repo: E.dir, casa: E.casa }).aceptados.length, 2, 'llegó y su firma está');
+  E.siguiente('s-deleg');
+  const m = E.leer('s-deleg');
+  assert.deepEqual([m.workMode, m.stepsPending], [suyo.workMode, suyo.stepsPending]);
+  const { lines } = WMC.prLine({ repo: E.dir, casa: E.casa });
+  assert.match(lines[0], /^Modo de trabajo: Funcionalidad nueva · eligió /);
+  assert.ok(lines.includes('Registro del modo que no cuenta: «Cambio chico» no lo eligió una persona, y pide menos que el modo del cambio'), lines.join('\n'));
+});
+
+test('RunMode_ArregloDelegado_ConUnRegistroIlegible_SeDiceYNoBajaLaCorrida', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  const de = (m) => RM.sync(m, { casa: E.casa, log: () => {} }).marker;
+  const corrida = de(marcador({ hechos: ['start'], extra: { repoPath: E.dir } }));
+  const carpeta = path.join(E.dir, '.tycon', 'work-mode-choices');
+  const suyo = path.join(carpeta, fs.readdirSync(carpeta)[0]);
+  const texto = fs.readFileSync(suyo, 'utf8');
+  fs.writeFileSync(suyo, '<<<<<<< HEAD');
+  const r = delegar(E, E.dir);
+  assert.match(r.aviso, /no pude leer .+, del registro del modo/);
+  assert.deepEqual(de(corrida).workMode, corrida.workMode, 'la historia abierta sigue con el suyo');
+  assert.ok(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.some((l) => l.startsWith('Registro del modo que no cuenta: no pude leer ')));
+  // arreglado el archivo, la rama vuelve a tener el que eligió la persona
+  fs.writeFileSync(suyo, texto);
+  assert.equal(WMC.read({ repo: E.dir, casa: E.casa }).vigente.nombre, 'Mejora');
+});
+
+test('RunMode_PasoQueSumoUnaRegla_NoEsOtroModoNiLoHaceMasExigente', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  const anotado = [];
+  const de = (m) => RM.sync(m, { casa: E.casa, log: (l) => anotado.push(l.name) }).marker;
+  const RC = require(path.join(SCRIPTS, 'lib', 'rule-check.js'));
+  const antes = de(marcador({ hechos: ['start'], extra: { repoPath: E.dir } }));
+  const corrida = RC.sumar(antes, { adds: ['adversarial-pass'], hits: [{ regla: 'r', nombre: 'Una regla', archivo: 'src/a.js', por: 'files', adds: ['adversarial-pass'] }] }, { log: () => {} });
+  const sumado = corrida.workMode.sumados;
+  assert.deepEqual([antes.workMode.pasos.includes('adversarial-pass'), corrida.workMode.pasos.includes('adversarial-pass'), sumado.length], [false, true, 1]);
+  // el mismo modo con un paso más no es otro modo
+  anotado.length = 0;
+  const igual = de(corrida);
+  assert.deepEqual([igual.workMode.pasos, igual.workMode.sumados], [corrida.workMode.pasos, sumado]);
+  assert.deepEqual(anotado, []);
+  // uno sin persona que pide más que «Mejora» vale aunque no traiga ese paso, y el paso sigue
+  const { reg } = llegaSolo(E, { 'adversarial-pass': false });
+  const nuevo = de(corrida).workMode;
+  assert.deepEqual([nuevo.huella_modo, nuevo.pasos.includes('adversarial-pass'), nuevo.sumados], [reg.huella_modo, true, sumado]);
+  assert.deepEqual(anotado.filter((n) => /^mode-(changed|kept)$/.test(n)), ['mode-changed']);
+});
+
+test('RunMode_RegistroQueNoSePuedeLeerOComparar_SigueConElSuyo', () => {
+  const armar = () => {
+    const E = entorno();
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+    const anotado = [];
+    const de = (m) => RM.sync(m, { casa: E.casa, log: (l) => anotado.push(l) }).marker;
+    const carpeta = path.join(E.dir, '.tycon', 'work-mode-choices');
+    const viejo = path.join(carpeta, fs.readdirSync(carpeta)[0]);
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+    const corrida = de(marcador({ hechos: ['start'], extra: { repoPath: E.dir, storyPath: E.story } }));
+    assert.equal(corrida.workMode.id, 'new-feature');
+    const suyo = fs.readdirSync(carpeta).map((f) => path.join(carpeta, f)).find((f) => f !== viejo);
+    return { E, de, corrida, viejo, suyo, anotado };
+  };
+  const sigue = (a, que) => {
+    a.anotado.length = 0;
+    const { file } = RM.stampPath({ storyPath: a.E.story, tanda: null });
+    const constancia = fs.readFileSync(file, 'utf8');
+    // con un paso que le sacaron, vuelve: sigue siendo de su modo
+    const m = a.de({ ...a.corrida, stepsPending: a.corrida.stepsPending.filter((id) => id !== 'reviewers') });
+    assert.deepEqual([m.workMode, m.stepsPending], [a.corrida.workMode, a.corrida.stepsPending], que);
+    assert.ok(a.anotado.some((l) => l.name === 'mode-kept'), `${que}: queda anotado`);
+    assert.equal(fs.readFileSync(file, 'utf8'), constancia, `${que}: la constancia del modo no se toca`);
+  };
+  // el suyo cortado: ni vuelve uno anterior, ni queda sin modo
+  const a = armar();
+  fs.writeFileSync(a.suyo, '<<<<<<< HEAD');
+  sigue(a, 'con uno anterior');
+  assert.ok(WMC.prLine({ repo: a.E.dir, casa: a.E.casa }).lines.some((l) => l.startsWith('Registro del modo que no cuenta: no pude leer ')));
+  fs.rmSync(a.viejo);
+  sigue(a, 'sin otro');
+  // lo que una persona elige después sí
+  elegir({ casa: a.E.casa, dir: a.E.dir, nombre: 'Mejora' });
+  assert.equal(a.de(a.corrida).workMode.id, 'improvement');
+  // el suyo ya no está y llegó uno que no eligió nadie: no hay con qué compararlo
+  const b = armar();
+  fs.rmSync(b.suyo);
+  sigue(b, 'perdido, con uno anterior');
+  fs.rmSync(b.viejo);
+  llegaSolo(b.E, { reviewers: false });
+  sigue(b, 'sin comparar');
+  // el que no se puede leer es uno más nuevo que el suyo: sigue con el suyo, y también queda anotado
+  const c = armar();
+  fs.writeFileSync(path.join(path.dirname(c.suyo), 'nuevo.json'), '<<<<<<< HEAD');
+  sigue(c, 'uno más nuevo');
+});
+
+test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ timeout: 20 * 60000 }, async (t) => {
   const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'tests', 'lib', 'product-lab.js'), '--json', '--with-mode'], { encoding: 'utf8', input: '', timeout: 20 * 60000, maxBuffer: 64 * 1024 * 1024 });
   assert.ok([0, 2].includes(r.status), r.stderr);
   const out = JSON.parse(r.stdout);

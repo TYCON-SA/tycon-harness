@@ -1198,6 +1198,12 @@ the wait for a red fix) is not sent through the channels: it stays in `gates.log
 coordinator gets it from the pull request keeper. With no live coordinator, or with a product repo among those of the
 short path, it notifies as always.
 
+**Keeping it local, also in a short path.** If you are going to ask the person whether the commit goes up, the box is
+the one `scripts/lib/keep-local-choice.js question --repo <folder>` prints, as is; if you were not going to ask, do not
+ask. With "Solo dejarlo local" clicked in that box, the unpushed-work notice says it once when the turn ends, without
+holding it, and /wip shows it until it goes up. A typed "leave it local" does not count, and a new commit on top,
+another branch or another repo ask for the push as always.
+
 **A change to the data is not a short path.** On opening, the session answers whether the change alters where a piece of
 data comes from or who can see it (`"datos": "sin-cambio"` or `"cambian"`); with «cambian» it does not open, and an open
 lane does not change. On saving, the brake looks for the stack pack's signals (a call to a process, a role check, an

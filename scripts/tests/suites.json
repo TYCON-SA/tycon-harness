@@ -3941,6 +3941,12 @@
       "requiere": []
     },
     {
+      "__nota": "la revisión a fondo se llama igual en el paso, el cartel, el sitio y los avisos, y lo guardado con el nombre viejo se sigue reconociendo; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/one-step-name.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/office-page.test.js",
       "requiere": []
@@ -4777,6 +4783,12 @@
       "requiere": []
     },
     {
+      "__nota": "«Solo dejarlo local» elegido con el click en el cuadro de guardar queda anotado con su commit y su rama: el aviso de trabajo sin subir lo dice una vez sin retener el cierre, el cierre de la ejecución no pide pedido y /wip lo muestra hasta que se suba; sin elección, con un commit encima o en otra rama, todo sigue como siempre.",
+      "raiz": "arnes",
+      "ruta": "tests/keep-local-choice.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.54: el aviso de contexto. Avisa al cruzar el umbral de tokens y cada 100 mil más; /clear y compactar lo vuelven a cero; máquina sobre organización sobre fábrica; lo que no puede medir lo dice. Nunca frena.",
       "raiz": "arnes",
       "ruta": "tests/context-size-notice.test.js",
@@ -5432,6 +5444,12 @@
       "__nota": "el programa que pasa las opciones viejas del perfil a los modos de trabajo (scripts/tools/convert-to-modes.js): qué escribe cada opción, lo que dice en vez de inventar, que nunca borra, que dos veces da lo mismo y que el recorrido no cambia. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/convert-to-modes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: desde qué día deciden los modos de trabajo en cada repo (scripts/lib/modes-launch.js): sin fechas nadie ve nada, la fecha prevista de los productos no prende nada, una fecha mal puesta se frena, y el aviso del arranque sale una vez por día en la máquina. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch.test.js",
       "requiere": []
     },
     {

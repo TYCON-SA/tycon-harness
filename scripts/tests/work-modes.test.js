@@ -276,6 +276,10 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   };
   walk(ROOT);
   assert.deepEqual(llaman, [], 'el programa que convierte lo corre una persona: ninguna pieza lo llama');
+  // el aviso del día en que se prenden los modos los nombra una vez, para contar si hay más de uno que elegir
+  const AVISO = 'scripts/hooks/extension-notices.js';
+  const aviso = fs.readFileSync(path.join(ROOT, AVISO), 'utf8');
+  assert.deepEqual(aviso.match(/^.*work-modes\.js.*$/gm).map((l) => l.replace(/^.*(\{ activeModes:)/, '$1').trim()), ["{ activeModes: () => require('../lib/work-modes.js').readModes().active.length });"], 'el aviso sólo cuenta los modos');
   // leen los modos el registro de la elección, la corrida y el portón del modo (work-mode-gate.js, para verificar el
   // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
@@ -283,7 +287,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // step-runners.js lee de work-modes.js sólo la tabla de pasos (MODE_STEPS); el modo de la corrida lo toma de
   // run-mode.js (`modeOf`), es decir del registro aceptado
   const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
-  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo y quién hace cada paso (salvo los que sólo los anotan)');
+  assert.deepEqual(found['work-modes'].sort(), [AVISO, 'scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo, quién hace cada paso y el aviso (salvo los que sólo los anotan)');
   assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).MODE_GATE_FROM, null, 'el portón del modo está apagado de fábrica');
   const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
   assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
@@ -294,7 +298,8 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // y el gancho del cuadro, que deja la ficha de la tarea con prioridad, también detrás de LIVE
   const gancho = 'scripts/hooks/owner-approval-record.js';
   assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro y el portón del modo');
-  for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
+  // la elección en la terminal de Codex anda también con los modos apagados: el sello sólo lo da una sesión que la pide
+  for (const rel of entradas.slice(1)) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
   assert.match(fs.readFileSync(path.join(ROOT, gancho), 'utf8'), /typeof live === 'boolean' \? live : WMC\.LIVE\b/, `${gancho} escribe detrás de LIVE`);
   // run-mode.js lee el registro con `read`, que sólo devuelve registros aceptados (vigente sale de los aceptados)
   assert.match(fs.readFileSync(path.join(ROOT, RUN_MODE), 'utf8'), /\.read\(\{/, 'run-mode.js lee el modo por `read` del registro');
@@ -601,6 +606,12 @@ test('T17 WorkModes_ValorQueCuida_Declarado @story-9.10 @ac-17', () => {
   assert.deepEqual(sinValor(WM.MODE_STEPS), [], 'cada paso dice su valor que cuida (`cuida` en steps.json)');
   assert.deepEqual(sinValor(WM.MODE_CHECKS), [], 'cada casilla dice su valor que cuida');
   assert.deepEqual(sinValor([...WM.MODE_CHECKS, { id: 'casilla_de_prueba' }]), ['casilla_de_prueba'], 'una sin declarar se nombra');
+  // un paso sin el suyo en steps.json llega a esa cuenta: se le saca a uno, en memoria y en otro proceso
+  const sinUno = spawnSync(process.execPath, ['-e', `const [datos, modos] = process.argv.slice(1);
+    delete require(datos).steps.find((s) => s.id === 'live-check').mode.cuida;
+    console.log(JSON.stringify(require(modos).MODE_STEPS.filter((s) => typeof s.cuida !== 'boolean').map((s) => s.id)));`,
+  path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.json'), path.join(ROOT, 'scripts', 'lib', 'work-modes.js')], { encoding: 'utf8', windowsHide: true });
+  assert.equal(sinUno.stdout.trim(), '["live-check"]', sinUno.stderr);
   // cada clave: un modo propio que no escribe nada queda entero y vale
   const vacio = WM.completeMode({}, { key: 'propio' });
   assert.deepEqual(vacio.problems, []);
@@ -895,4 +906,36 @@ test('WorkModesDocs_Guia_UnValorDistinto_Falla @story-9.23 @ac-7 — una guía o
   const toyModes = WM.FACTORY_MODES.map((m) => factory(m.id));
   toyModes.find((m) => m.id === 'improvement').steps['adversarial-pass'].on = true;
   for (const lang of Object.keys(GUIDE_WORDS)) assert.ok(guideProblems(readGuide(lang), lang, toyModes).length > 0, lang);
+});
+
+// El índice (INDEX.md) se carga en cada sesión. Con los modos apagados (LIVE en work-mode-choice.js) no nombra la guía de
+// los modos ni la de las acciones extra, que sólo corren con un modo elegido: el agente no le ofrece a un dev algo que
+// todavía no existe. El pedido que prende LIVE vuelve a poner los dos renglones, y esta prueba se los pide.
+const INDEX_GUIDES = Object.freeze([
+  { guide: 'guides/work-modes.md', pattern: /guides\/work-modes(?:\.en)?\.md/ },
+  { guide: 'guides/extra-actions.md', pattern: /guides\/extra-actions(?:\.en)?\.md/ },
+]);
+/** Lo que el índice dice de más (modos apagados) o de menos (prendidos): un renglón por diferencia, vacío si está bien. */
+function indexProblems(text, live) {
+  const problems = INDEX_GUIDES.filter(({ pattern }) => pattern.test(text) !== live)
+    .map(({ guide }) => (live ? `INDEX.md: con los modos prendidos falta el renglón de ${guide}` : `INDEX.md: nombra ${guide} con los modos apagados`));
+  if (!live && /\bmodos? de trabajo\b/i.test(text)) problems.push('INDEX.md: nombra los modos de trabajo con los modos apagados');
+  return problems;
+}
+
+test('WorkModesDocs_Indice_SoloConLosModosPrendidos — el índice nombra las guías de los modos sólo con LIVE prendido', () => {
+  const WMC = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
+  assert.deepEqual(indexProblems(fs.readFileSync(path.join(ROOT, 'INDEX.md'), 'utf8'), WMC.LIVE), []);
+});
+
+test('WorkModesDocs_Indice_DeJuguete — un índice con los renglones y los modos apagados, o sin ellos y prendidos, da problemas', () => {
+  const withRows = '| Qué hace cada modo de trabajo | `guides/work-modes.md` |\n| Una acción extra | `guides/extra-actions.md` |\n';
+  const without = '| Otra cosa | `guides/otra.md` |\n';
+  assert.deepEqual(indexProblems(withRows, true), []);
+  assert.deepEqual(indexProblems(without, false), []);
+  assert.equal(indexProblems(withRows, false).length, 3);
+  assert.equal(indexProblems(without, true).length, 2);
+  // la guía en inglés sola también cuenta, y la frase suelta también
+  assert.equal(indexProblems('| x | `guides/work-modes.en.md` |\n', false).length, 1);
+  assert.equal(indexProblems('| Elegir el modo de trabajo | `guides/otra.md` |\n', false).length, 1);
 });

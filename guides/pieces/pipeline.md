@@ -178,6 +178,16 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `ci-gate-work-mode.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
 
+## scripts/lib/modes-launch.js — desde qué día deciden los modos en cada repo
+
+**Qué es:** Las fechas en que se prenden los modos de trabajo, una para los repos del arnés y otra para los productos, y el aviso que las anuncia. **Apagado:** las tres fechas están en `null`, y nadie ve nada. Cambiar una es cambiar su renglón.
+
+**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario. Por eso la fecha prevista sólo alimenta el aviso: aunque pase, no prende nada.
+
+**Quién la usa:** el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
+
+**Dónde se prueba:** `scripts/tests/modes-launch.test.js`
+
 ## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
 
 **Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. **Apagado:** `MODE_GATE_FROM` es `null`.
