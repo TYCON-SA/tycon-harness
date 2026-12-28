@@ -287,6 +287,7 @@ function sync(marker, o = {}) {
   const nucleo = antes && Array.isArray(antes.nucleo) ? antes.nucleo : [];
   if (nucleo.length) { wm.nucleo = nucleo; wm.pasos = ordered([...wm.pasos, ...nucleo]); }
   // lo que sumaron las reglas (rule-check.js) se conserva con el modo nuevo, como el núcleo
+  if (antes && Array.isArray(antes.delNucleo) && antes.delNucleo.length) wm.delNucleo = antes.delNucleo;
   const sumados = antes && Array.isArray(antes.sumados) ? antes.sumados : [];
   if (sumados.length) { wm.sumados = sumados; wm.pasos = ordered([...wm.pasos, ...sumados.map((s) => s.paso)]); }
   const deseados = wm.pasos.filter((id) => !isFlag(id) && !hechos.has(id));
@@ -325,7 +326,11 @@ function addCore(marker, hallazgos, { log = gatesLog, step = null } = {}) {
   const fuertes = (hallazgos || []).filter((h) => h && h.strength === 'strong');
   if (!wm || !fuertes.length || (wm.pasos || []).includes('reviewers')) return marker;
   const hechos = new Set((marker.stepsCompleted || []).map(String));
-  const out = { ...marker, workMode: { ...wm, nucleo: ['reviewers', 'findings'], pasos: ordered([...(wm.pasos || []), 'reviewers', 'findings']) } };
+  // se une a lo que ya tenía `nucleo` (los pasos que sumó una regla también viven ahí): reemplazarlo los perdería
+  const nucleo = [...new Set([...(Array.isArray(wm.nucleo) ? wm.nucleo : []), 'reviewers', 'findings'])];
+  // lo que sumó el núcleo, aparte: rule-check.js no se lo atribuye a una regla
+  const delNucleo = [...new Set([...(Array.isArray(wm.delNucleo) ? wm.delNucleo : []), 'reviewers', 'findings'])];
+  const out = { ...marker, workMode: { ...wm, nucleo, delNucleo, pasos: ordered([...(wm.pasos || []), 'reviewers', 'findings']) } };
   out.stepsPending = ordered([...(marker.stepsPending || []).map(String), ...['reviewers', 'findings'].filter((id) => !hechos.has(id))]);
   const vistos = new Set();
   // el renglón va con el repo y la rama de la corrida, donde vive el registro del modo: es lo que lee `pr-line` de ese

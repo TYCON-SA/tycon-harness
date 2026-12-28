@@ -259,7 +259,7 @@ test('T4 WorkRules_Fabrica_DiezReglas @story-9.9 @ac-4 — nueve desde la decisi
     const esperado = {
       'base-de-datos': ['database', 'all', FULL, false], pagos: ['payments', 'all', FULL, false], permisos: ['permissions', 'all', FULL, false],
       secretos: ['secrets', 'all', FULL, false], produccion: ['production', 'all', FULL, false], 'controles-del-arnes': ['harness-controls', 'all', FULL, false],
-      dependencias: ['dependencies', 'all', FULL, false], concurrencia: ['concurrency', 'all', FULL, false], declarada: ['declared', 'all', ['human-plan'], false],
+      dependencias: ['dependencies', 'all', FULL, false], concurrencia: ['concurrency', 'all', FULL, false], declarada: ['declared', 'all', FULL, false],
     };
     for (const [id, [topic, modes, adds, skippable]] of Object.entries(esperado)) {
       assert.deepEqual([f[id].topic, f[id].modes, f[id].adds, f[id].skippable, f[id].state, f[id].source], [topic, modes, adds, skippable, 'applied', 'factory'], id);
@@ -392,7 +392,7 @@ test('T9 WorkRules_Convertir_CarpetasDeHoy @story-9.9 @ac-9', () => {
   const reglas = out.work_rules;
   for (const id of FABRICA) assert.equal(reglas[id].source, 'factory', id);
   const conv = (id) => [reglas[id].topic, reglas[id].params, reglas[id].adds, reglas[id].state, reglas[id].source, reglas[id].modes, reglas[id].skippable];
-  assert.deepEqual(conv('concurrencia-uno'), ['folder', [{ repo: 'uno', glob: 'src/workers/**' }], ['reviewers', 'human-plan'], 'applied', 'converted', 'all', false]);
+  assert.deepEqual(conv('concurrencia-uno'), ['folder', [{ repo: 'uno', glob: 'src/workers/**' }], FULL, 'applied', 'converted', 'all', false]);
   assert.deepEqual(conv('superficie-dos'), ['folder', [{ repo: 'dos', glob: 'Services/Plugins/**' }, { repo: 'dos', glob: 'core/Host.cs' }], FULL, 'applied', 'converted', 'all', false]);
   // el flow convierte igual que el bloque; el glob absoluto da un problema que nombra el repo
   assert.deepEqual(reglas['superficie-tres'].params, [{ repo: 'tres', glob: 'lib/shared/**' }]);

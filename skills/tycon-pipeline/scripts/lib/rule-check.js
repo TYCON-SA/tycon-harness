@@ -112,7 +112,7 @@ function nombrar(hoy, { story = null, repo = null, files = null } = {}) {
     case 'concurrencia':
       // la carpeta declarada se reconoce por la frase de computeDelicate, no por el nombre del archivo
       return [/ está en concurrency_paths de /.test(por)
-        ? hit(deRepo('concurrencia'), { nombre: `Concurrencia de ${path.basename(path.resolve(repo || '.'))}`, tema: 'folder', adds: ['reviewers', 'human-plan'] })
+        ? hit(deRepo('concurrencia'), { nombre: `Concurrencia de ${path.basename(path.resolve(repo || '.'))}`, tema: 'folder' })
         : hit('concurrencia')];
     case 'riesgo-alto-por':
     case 'sensible': {
@@ -198,23 +198,39 @@ function delicada(marker, args) {
   return { ...r, reglas: hits, reason: hits.map((h) => renglon(h, ['human-plan'])).join('; ') };
 }
 
+/**
+ * Los pasos de `nucleo` que no tienen su renglón en `sumados`: los que sumó una regla antes de pasar por una versión
+ * anterior. Los que sumó el núcleo (`delNucleo`) tienen su motivo. Una versión anterior borra también `delNucleo`: después
+ * de pasar por ella, lo del núcleo se vuelve a medir como el resto y, si nada lo pide, se dice «no se sabe».
+ */
+function huerfanos(wm) {
+  const con = new Set([...(wm && Array.isArray(wm.sumados) ? wm.sumados : []).map((s) => s.paso),
+    ...(wm && Array.isArray(wm.delNucleo) ? wm.delNucleo : [])]);
+  return (wm && Array.isArray(wm.nucleo) ? wm.nucleo : []).filter((p) => !con.has(p));
+}
+
 /** El marcador con los pasos que faltan (los de `res.adds`) en `workMode.pasos` y `workMode.sumados`. La sombra no entra. */
 function sumar(marker, res, { log = gatesLog, step = null } = {}) {
   const wm = marker && marker.workMode;
   if (!wm || !res || !Array.isArray(res.adds) || !res.adds.length) return marker;
   const previos = Array.isArray(wm.sumados) ? wm.sumados : [];
   const nuevos = [];
+  // un paso de `nucleo` sin su renglón en `sumados` (lo borró una versión anterior) se vuelve a anotar con la regla
+  const sinMotivo = new Set(huerfanos(wm));
   for (const h of res.hits || []) {
     for (const c of h.adds.filter((x) => res.adds.includes(x))) {
       for (const paso of PASOS_DEL_CONTROL[c] || []) {
-        if ((wm.pasos || []).includes(paso) || [...previos, ...nuevos].some((s) => s.paso === paso)) continue;
+        if (((wm.pasos || []).includes(paso) && !sinMotivo.has(paso)) || [...previos, ...nuevos].some((s) => s.paso === paso)) continue;
         nuevos.push({ paso, regla: h.regla, nombre: h.nombre, archivo: h.archivo, por: step, texto: renglon(h, [c]) });
       }
     }
   }
   if (!nuevos.length) return marker;
   const hechos = new Set((marker.stepsCompleted || []).map(String));
-  const out = { ...marker, workMode: { ...wm, sumados: [...previos, ...nuevos], pasos: ordered([...(wm.pasos || []), ...nuevos.map((s) => s.paso)]) } };
+  // los pasos sumados van también en `nucleo`, unidos a lo que ya tenía: una versión anterior del arnés, al volver atrás,
+  // rearma los pasos desde el modo y conserva sólo `nucleo`. Nadie lee `nucleo` para decir el motivo: eso va en `sumados`
+  const nucleo = [...new Set([...(Array.isArray(wm.nucleo) ? wm.nucleo : []), ...nuevos.map((s) => s.paso)])];
+  const out = { ...marker, workMode: { ...wm, sumados: [...previos, ...nuevos], nucleo, pasos: ordered([...(wm.pasos || []), ...nuevos.map((s) => s.paso)]) } };
   out.stepsPending = ordered([...(marker.stepsPending || []).map(String), ...nuevos.map((s) => s.paso).filter((p) => !isFlag(p) && !hechos.has(p))]);
   for (const s of nuevos) {
     log({ name: 'rule-added', status: 'ok', repo: marker.repoPath || null, tanda: wm.tanda == null ? null : wm.tanda, step, paso: s.paso,
@@ -275,7 +291,10 @@ function alCerrar(marker, { paso, log = gatesLog } = {}) {
   // cierra pasos: lo mide el freno de guardar (save-brake.js), con riesgoDeArchivos, como hoy
   if (!marker || !marker.workMode || !marker.storyPath) return marker;
   const story = path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(marker.repoPath || process.cwd(), marker.storyPath);
-  const pasos = marker.workMode.pasos || [];
+  // lo de `nucleo` sin motivo se mide como si el modo no lo tuviera: si la regla sigue aplicando vuelve a quedar anotada, y
+  // si no se puede medir queda «no medido»; nunca un motivo inventado
+  const sinMotivo = huerfanos(marker.workMode);
+  const pasos = (marker.workMode.pasos || []).filter((p) => !sinMotivo.includes(p));
   let res;
   if (paso === 'prepare-commit') {
     const d = archivosDeLaCorrida(marker, story);
@@ -292,19 +311,25 @@ function alCerrar(marker, { paso, log = gatesLog } = {}) {
 /** Los renglones de lo que sumaron las reglas en la corrida, para una pantalla: no se recalcula nada. */
 function renglones(marker) {
   const s = marker && marker.workMode && Array.isArray(marker.workMode.sumados) ? marker.workMode.sumados : [];
-  return s.map((x) => ({ paso: x.paso, regla: x.regla, archivo: x.archivo, texto: x.texto }));
+  // lo de `nucleo` sin renglón (lo borró una versión anterior, o lo sumó el núcleo) se dice sin inventar el motivo
+  const sinMotivo = huerfanos(marker && marker.workMode).filter((p) => p !== 'findings')
+    .map((p) => ({ paso: p, regla: null, archivo: null, texto: `${DICHO[p] || p}: sumado antes en la corrida; no se sabe qué lo pidió` }));
+  return [...s.map((x) => ({ paso: x.paso, regla: x.regla, archivo: x.archivo, texto: x.texto })), ...sinMotivo];
 }
 
 /**
  * La sombra del camino corto, al correr `adhoc test`: lo que las reglas verían de más sobre los archivos del carril
  * (`porRepo`: { repo: [rutas relativas] }). Nunca pide nada: va al carril con la huella de lo probado. `nombres` son las
- * reglas de lo que hoy se pide, para que el freno de guardar las nombre. Devuelve `{ huella, sombra, nombres }`.
+ * reglas de lo que hoy se pide. Lo de más va también al registro de frenos (`reglas-de-trabajo`, en sombra), una vez por
+ * carril y por regla. Devuelve `{ huella, sombra, nombres, anotadas }`.
  */
-function delCarril(carril, { huella = null, porRepo = {}, sinMedida = null } = {}) {
+function delCarril(carril, { huella = null, porRepo = {}, sesion = null, home = undefined, sinMedida = null } = {}) {
   const wm = carril && carril.workMode;
   const pasos = wm && Array.isArray(wm.pasos) ? wm.pasos : [...FULL];
   // sin la lista del carril, la sombra no midió: se anota así, no como un carril sin nada de más
   const sombra = sinMedida ? [{ regla: null, tema: null, archivo: null, texto: `no medido: ${sinMedida}`, sumaria: [] }] : [];
+  // sin ningún repo para medir no se midió nada: no es un carril sin nada de más
+  if (!sinMedida && !Object.keys(porRepo || {}).length) sombra.push({ regla: null, tema: null, archivo: null, texto: 'no medido: el carril no tiene ningún repo para medir', sumaria: [] });
   const nombres = [];
   for (const [repo, files] of Object.entries(porRepo || {})) {
     if (!files || !files.length) continue;
@@ -312,22 +337,41 @@ function delCarril(carril, { huella = null, porRepo = {}, sinMedida = null } = {
     try { r = evaluate({ repo, files, pasos }); } catch (e) {
       r = { hits: [], sombra: [{ regla: null, tema: null, archivo: null, texto: `no medido: ${e.message}`, sumaria: [] }] };
     }
-    for (const h of r.hits) if (h.regla) nombres.push({ regla: h.regla, nombre: h.nombre, archivo: h.archivo });
+    for (const h of r.hits) if (h.regla) nombres.push({ regla: h.regla, nombre: h.nombre, archivo: h.archivo, repo });
     for (const x of r.sombra) sombra.push(x);
+    // el riesgo de hoy que no se pudo medir en ese repo tampoco es un carril sin nada de más
+    for (const u of r.unmeasured || []) sombra.push({ regla: null, tema: null, archivo: null, texto: `no medido: ${u}`, sumaria: [] });
   }
-  return { huella, sombra, nombres };
+  // al registro de frenos, una vez por carril y por regla; un carril sin nada de más, una vez, para que haya proporción.
+  // La regla puede ser de la organización (texto libre): guard-record.js anota «otra» si no tiene la forma de un id
+  const anotadas = [...(carril && carril.reglas && Array.isArray(carril.reglas.anotadas) ? carril.reglas.anotadas : [])];
+  const anotar = (regla, veredicto, archivo) => {
+    if (anotadas.includes(`${veredicto}:${regla}`)) return;
+    anotadas.push(`${veredicto}:${regla}`);
+    try {
+      require(path.join(ROOT, 'scripts', 'lib', 'guard-record.js'))
+        .anotar({ freno: 'reglas-de-trabajo', regla, veredicto: veredicto === 'paso' ? 'paso' : 'sombra', cmd: archivo || '', sesion, ...(home ? { home } : {}) });
+    } catch (_) { /* anotar nunca tira; sin registro, la sombra queda igual en el carril */ }
+  };
+  if (!sombra.length) anotar('sin-hallazgo', 'paso', null);
+  for (const x of sombra) anotar(x.regla || 'no-medido', 'sombra', x.archivo);
+  return { huella, sombra, nombres, anotadas };
 }
 
 /** `delCarril` con los archivos del carril como los mide su huella (adhoc-base.js). Nunca tira: sin medida, `no-medido`. */
-function alProbarElCarril(carril, { huella = null } = {}) {
+function alProbarElCarril(carril, { huella = null, sesion = null } = {}) {
   let porRepo;
+  let fallas = [];
   try {
     const AB = require('./adhoc-base.js');
-    porRepo = AB.rutasDe(AB.medirLoPropio(carril), carril, { como: 'todo', repos: AB.reposDelCarril(carril) });
+    // la medida no tira: un repo que no pudo medir queda en `fallas` y fuera de la lista, y eso no es un carril limpio
+    const medida = AB.medirLoPropio(carril);
+    fallas = (medida && Array.isArray(medida.fallas)) ? medida.fallas : [];
+    porRepo = AB.rutasDe(medida, carril, { como: 'todo', repos: AB.reposDelCarril(carril) });
   } catch (e) {
-    return delCarril(carril, { huella, porRepo: {}, sinMedida: e.message });
+    return delCarril(carril, { huella, sesion, porRepo: {}, sinMedida: e.message });
   }
-  return delCarril(carril, { huella, porRepo });
+  return delCarril(carril, { huella, porRepo, sesion, sinMedida: fallas.length ? fallas.join('; ') : null });
 }
 
 module.exports = { evaluate, nombrar, renglon, delicada, sumar, alCerrar, renglones, delCarril, alProbarElCarril, MOTIVOS, DE_LO_DECLARADO };

@@ -2014,12 +2014,14 @@ test('T17 HowItWorks_SubirDeNivel @story-9.18 @ac-17 @ac-18 — las reglas que l
   assert.ok(!bloque(html, 'small-change').includes(esc(T('modos.salteable'))), 'ninguna de fábrica se saltea');
   assert.ok(bloque(html, 'new-feature').includes(esc(T('modos.ningunaRegla'))), 'ninguna regla le suma controles');
   assert.ok(html.indexOf(`<h2>${esc(T('modos.subir'))}</h2>`) > html.lastIndexOf('<section class="ct-paso card"'), 'debajo de los pasos');
-  // la regla «declarada» (sólo la aprobación del plan por una persona) en un modo que aprueba el plan con la revisión automática
+  // la regla «declarada» pide lo mismo que una corrida delicada de hoy (revisores, pase y el plan aprobado por una persona),
+  // en un modo que no tiene revisores ni pase y aprueba el plan con la revisión automática
   const org = conModos(perfilModos());
-  assert.deepStrictEqual(org.modos.list.find((x) => x.id === 'revision-liviana').rises.find((r) => r.id === 'declarada'), { id: 'declarada', name: 'Declarada por la historia', adds: ['human-plan'], skippable: false });
-  assert.ok(!org.modos.list.find((x) => x.id === 'improvement').rises.some((r) => r.id === 'declarada'), 'Mejora aprueba el plan con una persona: la declarada no le suma');
+  assert.deepStrictEqual(org.modos.list.find((x) => x.id === 'revision-liviana').rises.find((r) => r.id === 'declarada'), { id: 'declarada', name: 'Declarada por la historia', adds: ['reviewers', 'adversarial-pass', 'human-plan'], skippable: false });
+  assert.deepStrictEqual(org.modos.list.find((x) => x.id === 'improvement').rises.find((r) => r.id === 'declarada').adds, ['adversarial-pass'], 'Mejora tiene revisores y el plan por una persona: la declarada le suma sólo el pase');
   const en = pagina(org, 'en');
-  assert.ok(bloque(en, 'revision-liviana', 'en').includes(esc(T('modos.regla', { regla: 'Declarada por la historia', controles: T('modos.planPorPersona', {}, 'en'), tipo: T('modos.obligatoria', {}, 'en') }, 'en'))), 'en inglés, con «plan approval by a person»');
+  const controlesEn = [T('paso.reviewers', {}, 'en'), T('paso.adversarial-pass', {}, 'en'), T('modos.planPorPersona', {}, 'en')].join(', ');
+  assert.ok(bloque(en, 'revision-liviana', 'en').includes(esc(T('modos.regla', { regla: 'Declarada por la historia', controles: controlesEn, tipo: T('modos.obligatoria', {}, 'en') }, 'en'))), 'en inglés, con «plan approval by a person»');
   // las reglas que no se pueden leer: el motivo, nunca la lista vacía
   const ilegible = carpeta(perfilCon({}));
   fs.mkdirSync(path.join(ilegible, 'team-repos.json'));

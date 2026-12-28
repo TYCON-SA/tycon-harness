@@ -154,7 +154,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Why it exists:** So a person sees "asked by the rule Database, because of x.sql" without changing what is asked.
 
-**Who uses it:** With a mode: the step closing (`workMode.sumados`), the plan review, the pass gate, the batch closing and the waiting card. In the short path: `adhoc test` keeps the shadow in the lane (`reglas`) and the save brake names the rule.
+**Who uses it:** With a mode: the step closing (`workMode.sumados`), the plan review, the pass gate, the batch closing and the waiting card. In the short path: `adhoc test` keeps the shadow in the lane and in the record (`reglas-de-trabajo`); the save brake names the rule.
 
 **Where it is tested:** `rule-check.test.js` and `save-brake-rules.test.js`, in `skills/tycon-pipeline/scripts/tests/`
 

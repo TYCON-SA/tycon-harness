@@ -154,7 +154,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que una persona vea «lo pide la regla Base de datos, por x.sql» sin que cambie lo que se pide.
 
-**Quién la usa:** Con modo: el cierre de los pasos (`workMode.sumados`), la revisión del plan, el portón del pase, el cierre de la tanda y la ficha de espera. En el camino corto: `adhoc test` guarda la sombra en el carril (`reglas`) y el freno de guardar nombra la regla.
+**Quién la usa:** Con modo: el cierre de los pasos (`workMode.sumados`), la revisión del plan, el portón del pase, el cierre de la tanda y la ficha de espera. En el camino corto: `adhoc test` guarda la sombra en el carril y en el registro (`reglas-de-trabajo`); el freno de guardar nombra la regla.
 
 **Dónde se prueba:** `rule-check.test.js` y `save-brake-rules.test.js`, en `skills/tycon-pipeline/scripts/tests/`
 
