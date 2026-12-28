@@ -494,7 +494,7 @@ function harnessWithCheapChecks() {
       else fs.symlinkSync(from, path.join(pub, e), 'file');
     }
   } catch (e) {
-    // Windows sin permiso para enlazar un archivo: la carpeta entera, como antes (el árbol público no trae esas dos)
+    // Windows sin permiso para enlazar un archivo: la carpeta entera (el árbol público no trae esas dos tablas)
     if (e.code !== 'EPERM') throw e;
     fs.rmSync(pub, { recursive: true, force: true });
     linkDir(src, pub);

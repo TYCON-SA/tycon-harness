@@ -65,6 +65,8 @@ const numbered = (n, prefix) => Array.from({ length: n }, (_, i) => `${prefix}($
  * En el árbol armado (una copia propia del árbol con el público encima: trae `.tycon/internal-forms.json`), el código
  * que trajo el público: lo que el commit local de la superposición agregó o cambió. Los techos son del arnés que se
  * publica; lo que esa copia tiene sólo para ella no es ese arnés. Fuera del árbol armado, null: se cuenta todo.
+ * Límite: un archivo del público idéntico al que ya traía la copia no sale en ese commit y no se cuenta; en el árbol
+ * público, que cuenta todo en cada pedido, sí.
  * Un árbol armado cuyo último commit no es el de la superposición falla: sin él no se sabe qué es del público.
  */
 function publicCodeOfAssembledTree() {

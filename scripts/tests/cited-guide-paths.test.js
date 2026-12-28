@@ -44,9 +44,10 @@ const SKIPPED = [
   { prefix: 'scripts/production/guard-libs/', reason: 'copia propia del freno de producción: cambia al reinstalarlo y la compara guard-libs-check.js' },
   // nunca se publican (check-publishable-tree.js, ALWAYS_EXCLUDED): sólo están en una copia propia del árbol, y nombran
   // rutas viejas a propósito, para reconocerlas y reemplazarlas
-  { prefix: 'scripts/publishing/denylist', reason: 'la lista de denegación: nombra rutas viejas a propósito y no se publica' },
-  { prefix: 'scripts/publishing/replacements', reason: 'la tabla de reemplazos: nombra rutas viejas a propósito y no se publica' },
+  { match: /^scripts\/publishing\/denylist[^/]*\.json$/, reason: 'la lista de denegación: nombra rutas viejas a propósito y no se publica' },
+  { match: /^scripts\/publishing\/replacements[^/]*\.json$/, reason: 'la tabla de reemplazos: nombra rutas viejas a propósito y no se publica' },
 ];
+const skipped = (rel) => SKIPPED.some((s) => (s.match ? s.match.test(rel) : rel.startsWith(s.prefix)));
 /** Historias que citan los reemplazos a propósito: los modifican para retirarlos. */
 const SHIM_STORIES = [
   { story: 'specs/story-8.15-el-retiro-de-los-nombres-viejos.md', reason: 'retira los nombres viejos: su lista son los reemplazos que borra' },
@@ -83,7 +84,7 @@ function citingFiles(root) {
       if (['node_modules', '.git'].includes(e.name)) continue;
       const abs = path.join(dir, e.name);
       const rel = path.relative(root, abs).split(path.sep).join('/');
-      if (isTestPath(rel + (e.isDirectory() ? '/' : '')) || SKIPPED.some((s) => rel.startsWith(s.prefix))) continue;
+      if (isTestPath(rel + (e.isDirectory() ? '/' : '')) || skipped(rel)) continue;
       if (e.isDirectory()) walk(abs);
       else if (EXTENSIONS.test(e.name)) out.push(rel);
     }
