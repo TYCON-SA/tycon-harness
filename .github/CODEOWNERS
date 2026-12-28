@@ -34,12 +34,7 @@
 /build/shellcheck/version @TYCON-SA/harness-owners
 /claude-md-blocks/budget.json @TYCON-SA/harness-owners
 /integrations/azure-devops/integration.json @TYCON-SA/harness-owners
-/integrations/azure-devops/scripts/change-requests.js @TYCON-SA/harness-owners
 /integrations/azure-devops/scripts/command-reader.js @TYCON-SA/harness-owners
-/integrations/azure-devops/scripts/pending.js @TYCON-SA/harness-owners
-/integrations/azure-devops/scripts/publish-private-pr.js @TYCON-SA/harness-owners
-/integrations/azure-devops/scripts/status-comments.js @TYCON-SA/harness-owners
-/integrations/azure-devops/scripts/work-items.js @TYCON-SA/harness-owners
 /integrations/clickup/integration.json @TYCON-SA/harness-owners
 /integrations/clockify/scripts/install-mcp.sh @TYCON-SA/harness-owners
 /integrations/gcs/integration.json @TYCON-SA/harness-owners
