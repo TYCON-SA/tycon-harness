@@ -216,7 +216,7 @@ function sumar(marker, res, { log = gatesLog, step = null } = {}) {
  */
 function archivosDeLaCorrida(marker, story) {
   if (!marker.baseSha || !marker.repoPath) return { error: 'la corrida no guardó su base (baseSha)' };
-  const { spawnGit } = require('./path-resolver.js');
+  const { spawnGit, relativeInside } = require('./path-resolver.js');
   const correr = (cwd, args) => {
     const r = spawnGit(cwd, args, { timeout: 'none', maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) throw new Error(String(r.stderr || `git ${args[0]} salió ${r.status}`).split('\n')[0]);
@@ -243,9 +243,7 @@ function archivosDeLaCorrida(marker, story) {
     for (const rel of rels) {
       const abs = path.join(raiz, rel);
       if (laHistoria && real(abs) === laHistoria) { historiaCambio = true; continue; }
-      const deLaCorrida = path.relative(repoReal, abs);
-      const adentro = Boolean(deLaCorrida) && !deLaCorrida.startsWith('..') && !path.isAbsolute(deLaCorrida);
-      const comoRuta = adentro ? deLaCorrida.split(path.sep).join('/') : null;
+      const comoRuta = relativeInside(repoReal, abs) || null;
       if (esPapeleo(rel) || (comoRuta && esPapeleo(comoRuta))) continue;
       files.push(comoRuta || abs);
     }
