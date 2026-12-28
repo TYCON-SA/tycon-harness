@@ -1,6 +1,6 @@
 'use strict';
 // work-rules.test.js — las reglas que suman controles como dato (scripts/lib/work-rules.js, @story-9.9 tanda a): la
-// forma de una regla, las diez de fábrica, las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea
+// forma de una regla, las nueve de fábrica, las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea
 // de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de
 // `riesgoDeArchivos`, `computeDelicate` y `computeRiskClass` en las ramas que se mudan a topics.js.
 //
@@ -184,7 +184,7 @@ const FULL = ['reviewers', 'adversarial-pass', 'human-plan'];
 const regla = (id, extra = {}) => ({ version: 1, id, name: `Regla ${id}`, topic: 'database', params: {}, modes: 'all', adds: ['reviewers'],
   skippable: false, state: 'applied', source: 'org', ...extra });
 const porId = (lista) => Object.fromEntries(lista.map((r) => [r.id, r]));
-const FABRICA = ['base-de-datos', 'pagos', 'permisos', 'secretos', 'produccion', 'controles-del-arnes', 'dependencias', 'concurrencia', 'declarada', 'tamano'];
+const FABRICA = ['base-de-datos', 'pagos', 'permisos', 'secretos', 'produccion', 'controles-del-arnes', 'dependencias', 'concurrencia', 'declarada'];
 
 test('T1 WorkRules_Forma_ClavesExactas @story-9.9 @ac-1', () => {
   const sana = regla('mi-regla');
@@ -248,7 +248,7 @@ test('T3 TeamRepos_WorkRules_SoloForma @story-9.9 @ac-3', () => {
   }
 });
 
-test('T4 WorkRules_Fabrica_DiezReglas @story-9.9 @ac-4', () => {
+test('T4 WorkRules_Fabrica_DiezReglas @story-9.9 @ac-4 — nueve desde la decisión 353: sale tamano', () => {
   for (const dir of [perfil(), perfil({ 'team-repos.json': goodTeam() })]) {
     const r = WR().readRules({ tree: dir });
     assert.deepEqual(r.problems, []);
@@ -260,13 +260,11 @@ test('T4 WorkRules_Fabrica_DiezReglas @story-9.9 @ac-4', () => {
       'base-de-datos': ['database', 'all', FULL, false], pagos: ['payments', 'all', FULL, false], permisos: ['permissions', 'all', FULL, false],
       secretos: ['secrets', 'all', FULL, false], produccion: ['production', 'all', FULL, false], 'controles-del-arnes': ['harness-controls', 'all', FULL, false],
       dependencias: ['dependencies', 'all', FULL, false], concurrencia: ['concurrency', 'all', FULL, false], declarada: ['declared', 'all', ['human-plan'], false],
-      tamano: ['size', ['small-change', 'urgent'], ['reviewers'], true],
     };
     for (const [id, [topic, modes, adds, skippable]] of Object.entries(esperado)) {
       assert.deepEqual([f[id].topic, f[id].modes, f[id].adds, f[id].skippable, f[id].state, f[id].source], [topic, modes, adds, skippable, 'applied', 'factory'], id);
     }
-    assert.deepEqual(f.tamano.params, { maxFiles: 6 });
-    for (const id of FABRICA.filter((x) => x !== 'tamano')) assert.deepEqual(f[id].params, {}, id);
+    for (const id of FABRICA) assert.deepEqual(f[id].params, {}, id);
   }
   assert.ok(Object.isFrozen(WR().FACTORY_RULES));
   for (const x of WR().FACTORY_RULES) assert.deepEqual(WR().validateRule(x, { key: x.id }), [], x.id);
@@ -278,9 +276,10 @@ test('T5 WorkRules_TodosLosModos_IncluyeUnModoNuevo @story-9.9 @ac-5', () => {
   assert.ok(WM.readModes({ tree: dir }).active.some((m) => m.id === 'mio'));
   const pagos = WR().readRules({ tree: dir }).applied.find((x) => x.id === 'pagos');
   assert.equal(WR().appliesToMode(pagos, 'mio'), true);
-  const tamano = WR().readRules({ tree: dir }).applied.find((x) => x.id === 'tamano');
-  assert.equal(WR().appliesToMode(tamano, 'mio'), false);
-  assert.equal(WR().appliesToMode(tamano, 'urgent'), true);
+  // una regla con modos listados no alcanza a un modo nuevo
+  const soloDos = { ...pagos, modes: ['small-change', 'urgent'] };
+  assert.equal(WR().appliesToMode(soloDos, 'mio'), false);
+  assert.equal(WR().appliesToMode(soloDos, 'urgent'), true);
 });
 
 /** El catálogo de unas terminaciones, sin los paquetes de la máquina. */
@@ -626,8 +625,8 @@ test('T9c WorkRules_Convertir_LoQueEncontroElPase @story-9.9 @ac-9 @ac-10', () =
   assert.ok(tres.problemas.some((p) => p.includes('a/***/b')), tres.problemas.join(' | '));
   // --tree vacío (una variable sin definir) es uso equivocado, no el árbol del arnés
   for (const args of [['check', '--tree', ''], ['list', '--json', '--tree', ''], ['check', '--tree']]) assert.equal(cli(args).status, 2, args.join(' '));
-  // sin --tree mira el árbol del propio arnés, como work-modes.js: las diez de fábrica
+  // sin --tree mira el árbol del propio arnés, como work-modes.js: las nueve de fábrica
   const sin = cli(['list', '--json']);
   assert.equal(sin.status, 0, sin.stderr);
-  assert.equal(JSON.parse(sin.stdout).applied.filter((x) => x.source === 'factory').length, 10, sin.stdout.slice(0, 300));
+  assert.equal(JSON.parse(sin.stdout).applied.filter((x) => x.source === 'factory').length, 9, sin.stdout.slice(0, 300));
 });

@@ -330,8 +330,9 @@ function frenoDelCierre({ markerPath, estado, sid }) {
   const path = require('path');
   const repo = marker.repoPath || null;
   const story = marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(repo || process.cwd(), marker.storyPath)) : null;
-  const pipeline = require('../pipeline.js');
-  const r = cierreDelPlanDelegado({ marker, repo, delicada: (files) => (files.length ? pipeline.computeDelicate({ story, repo, files }) : { value: false }) });
+  // con modo de trabajo, el motivo dice qué regla lo pide (rule-check.js); el veredicto es el de computeDelicate
+  const RC = require('./rule-check.js');
+  const r = cierreDelPlanDelegado({ marker, repo, delicada: (files) => (files.length ? RC.delicada(marker, { story, repo, files }) : { value: false }) });
   const io = require('./story-gate-io.js');
   if (r.problema) {
     try { io.appendLog(estado, 'gates.log', sid, { name: 'close-whole-diff', status: 'blocked', story: marker.storyId, reason: r.problema }); } catch (_) { /* el freno sale igual */ }

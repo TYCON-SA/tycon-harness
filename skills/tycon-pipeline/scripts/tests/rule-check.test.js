@@ -1,0 +1,419 @@
+#!/usr/bin/env node
+'use strict';
+// rule-check.test.js — qué regla pide cada control (lib/rule-check.js, @story-9.9, tanda b, versión corta): lo de hoy
+// sigue decidiendo y la regla le pone nombre; lo que los detectores ven de más va aparte y nunca suma; lo que suma una
+// regla queda en `workMode.sumados` y en `pasos`, y un cambio de modo no lo pierde ni lo duplica.
+//
+// stable-data: sin red; cada prueba arma su repo, su historia y su casa en temporales. El repo del arnés sólo se lee.
+// Correr: node --test skills/tycon-pipeline/scripts/tests/rule-check.test.js < /dev/null
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+
+// la casa de prueba, antes de cargar el arnés: el estado (gates.log, los registros) se escribe ahí y nunca en la casa real
+const LAB = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba('rule-check');
+for (const k of Object.keys(process.env)) if (!(k in LAB.env)) delete process.env[k];
+Object.assign(process.env, LAB.env);
+for (const v of ['TYCON_PRODUCTION_AUTOINSTALL', 'TYCON_GUARD_AUTO_UPDATE', 'TYCON_WORKTREE_SWEEP', 'TYCON_STUCK_PR_NOTICE', 'TYCON_OFFICE_LINK']) process.env[v] = '0';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const SCRIPTS = path.join(__dirname, '..');
+const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
+const RC = require(path.join(SCRIPTS, 'lib', 'rule-check.js'));
+const RM = require(path.join(SCRIPTS, 'lib', 'run-mode.js'));
+const S = require(path.join(SCRIPTS, 'lib', 'steps.js'));
+const RBC = require(path.join(SCRIPTS, 'lib', 'risk-by-content.js'));
+const PR = require(path.join(SCRIPTS, 'lib', 'pipeline-risk.js'));
+const RP = require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
+const WM = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
+const WR = require(path.join(RAIZ, 'scripts', 'lib', 'work-rules.js'));
+const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+
+const temps = [];
+test.after(() => { for (const d of temps) fs.rmSync(d, { recursive: true, force: true }); LAB.limpiar(); });
+const tmp = (pre) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), pre))); temps.push(d); return d; };
+const ENV_GIT = sinGitDelPadre();
+const git = (cwd, ...args) => {
+  const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { cwd, encoding: 'utf8', windowsHide: true, env: ENV_GIT });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+const pasosDe = (id) => WM.stepsOf(WM.FACTORY_MODES.find((m) => m.id === id));
+const sinRegistro = () => {};
+
+/** Un repo con su historia (`declara`: las rutas de files_to_modify; `arriba`: renglones del frontmatter) y sus archivos. */
+function repo({ declara = [], arriba = [], archivos = {}, yaml = null } = {}) {
+  const dir = tmp('rc-repo-');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Dev Uno');
+  git(dir, 'config', 'user.email', 'dev@example.com');
+  git(dir, 'config', 'commit.gpgsign', 'false');
+  const escribir = (rel, txt) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), txt); };
+  escribir('specs/story-1.1-prueba.md', ['---', 'story: "1.1"', 'title: "prueba"', 'status: ready-for-dev', ...arriba,
+    ...(declara.length ? ['files_to_modify:', ...declara.map((f) => `  - ${f}`)] : []), '---', '# Story 1.1', ''].join('\n'));
+  escribir('README.md', '# prueba\n');
+  if (yaml) escribir('.tycon/advisors.yaml', yaml);
+  for (const [rel, txt] of Object.entries(archivos)) escribir(rel, txt);
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'base');
+  return { dir, story: path.join(dir, 'specs', 'story-1.1-prueba.md') };
+}
+
+/** El marcador de una corrida con el modo de fábrica `id`. */
+function marcador(id, { repoPath = null, storyPath = null, extra = {} } = {}) {
+  const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id)));
+  const wm = RM.workModeOf({ copia, modo: id, nombre: copia.name, huella_modo: crypto.createHash('sha256').update(id).digest('hex'), tanda: null });
+  return { storyId: '1.1', stepScheme: S.SCHEME, stepsCompleted: ['start'], repoPath, storyPath, workMode: wm,
+    stepsPending: wm.pasos.filter((p) => !S.byId(p).flag && p !== 'start'), ...extra };
+}
+
+test('T14 RuleCheck_SumaSoloLoQueFalta @story-9.9 @ac-14', () => {
+  const R = repo({ declara: ['db/migrations/0042-alta.sql'] });
+  const fn = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('new-feature') });
+  assert.deepEqual(fn.hits.map((h) => [h.regla, h.archivo]), [['base-de-datos', 'db/migrations/0042-alta.sql']]);
+  assert.deepEqual(fn.adds, ['human-plan'], 'Funcionalidad nueva ya tiene revisores y pase: sólo el plan de una persona');
+  const mejora = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('improvement') });
+  assert.deepEqual(mejora.adds, ['adversarial-pass', 'human-plan'], 'Mejora no tiene el pase');
+  const chico = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('small-change') });
+  assert.deepEqual(chico.adds, ['reviewers', 'adversarial-pass']);
+  assert.deepEqual(chico.noAplica, [{ control: 'human-plan', motivo: 'no aplica: el modo no tiene plan' }]);
+});
+
+test('T15 RuleCheck_PlanSinPlan_NoAplica @story-9.9 @ac-15', () => {
+  const R = repo({ declara: ['src/payment/Cobro.cs'] });
+  const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('urgent') });
+  assert.deepEqual(r.hits.map((h) => h.regla), ['pagos']);
+  assert.ok(!r.adds.includes('human-plan'), 'el plan no se pide después');
+  assert.equal(r.noAplica[0].control, 'human-plan');
+});
+
+test('T17 RuleCheck_NoPudeSaber_Suma @story-9.9 @ac-17', () => {
+  const R = repo();
+  const r = RC.evaluate({ story: path.join(R.dir, 'specs', 'no-esta.md'), repo: R.dir, pasos: pasosDe('improvement') });
+  assert.equal(r.hoy.rule, 'no-pude-saber');
+  assert.deepEqual([r.hits[0].regla, r.hits[0].nombre], [null, 'no medido']);
+  assert.equal(r.unmeasured.length, 1);
+  assert.deepEqual(r.adds, ['adversarial-pass', 'human-plan'], 'sin medir no hay verde');
+  assert.match(RC.renglon(r.hits[0], ['adversarial-pass']), /^pase: no medido \(no pude leer la story/);
+});
+
+test('T21 RuleCheck_HistoriaDeclara_Tema @story-9.9 @ac-21', () => {
+  const casos = [
+    [['riesgo_alto_por: [plata, dependencia-nueva]'], ['pagos', 'dependencias']],
+    [['sensible: produccion'], ['produccion']],
+    [['riesgo_alto_por: [clientes]'], ['declarada']],
+    [['sensible: seguridad'], ['permisos']],
+    [['sensible:', '  - personas', '  - plata'], ['declarada', 'pagos']],
+  ];
+  for (const [arriba, reglas] of casos) {
+    const R = repo({ arriba, declara: ['README.md'] });
+    const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('new-feature') });
+    assert.deepEqual(r.hits.map((h) => h.regla), reglas, arriba.join(' '));
+    assert.ok(r.hits.every((h) => h.archivo === null), 'lo declarado no tiene archivo');
+  }
+});
+
+test('T27 RuleCheck_SombraDelRiesgo_MideConModo @story-9.9 @ac-27', () => {
+  const R = repo({ declara: ['src/auth/Login.cs'], archivos: { 'src/auth/Login.cs': 'class Login {}\n' } });
+  const original = RBC.pedirJuicio;
+  const pedidos = [];
+  RBC.pedirJuicio = (p) => { pedidos.push(p); };
+  try {
+    const conModo = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('improvement') });
+    const deHoy = PR.computeDelicate({ story: R.story, repo: R.dir, planText: '' });
+    assert.deepEqual(pedidos.map((p) => p.origen), ['historia', 'historia'], 'el juicio en sombra se pide una vez por medición, con su origen de hoy');
+    assert.equal(conModo.hoy.value, deHoy.value);
+    assert.deepEqual(conModo.hits.map((h) => h.regla), ['permisos']);
+  } finally { RBC.pedirJuicio = original; }
+});
+
+test('T30 RuleCheck_NombraElMotivoDeHoy @story-9.9', () => {
+  const R = repo();
+  const casos = {
+    'rutas-sensibles': { file: 'src/secret/Clave.cs' }, 'superficie-compartida': { file: 'src/Plugins/A.cs', reason: 'superficie-compartida: src/Plugins/A.cs (src/Plugins/**)' },
+    produccion: { file: '.tycon/production.json' }, 'porton-instalador-migracion': { file: 'scripts/setup/x.sh' }, controles: { file: 'scripts/lib/signatures.js' },
+    dependencias: { reason: 'dependencias: package.json (archivo de dependencias)' }, concurrencia: { reason: 'concurrencia: src/W.cs usa hilos, colas, candados o servicios de fondo (SemaphoreSlim)' },
+    'riesgo-alto-por': { reason: 'riesgo-alto-por: la historia declara riesgo_alto_por: alcance' }, sensible: { reason: 'sensible: la story declara sensible: clientes' },
+    'no-pude-saber': { reason: 'no pude saber: algo' },
+  };
+  assert.deepEqual(Object.keys(casos).sort(), [...RC.MOTIVOS].sort(), 'cada motivo de hoy tiene su caso');
+  for (const [rule, x] of Object.entries(casos)) {
+    const hits = RC.nombrar({ value: true, rule, file: x.file || null, reason: x.reason || `${rule}: ${x.file}` }, { repo: R.dir });
+    assert.ok(hits.length, rule);
+    for (const h of hits) {
+      if (rule === 'no-pude-saber') { assert.equal(h.regla, null); continue; }
+      assert.ok(WR.FACTORY_IDS.includes(h.regla) || /^superficie-/.test(h.regla), `${rule} → ${h.regla}`);
+    }
+  }
+  assert.equal(RC.nombrar({ value: true, rule: 'porton-instalador-migracion', file: 'db/0042.sql', reason: 'x' })[0].regla, 'base-de-datos');
+  assert.equal(RC.nombrar({ value: true, rule: 'porton-instalador-migracion', file: 'src/a.cs', reason: 'porton-instalador-migracion: src/a.cs empieza a nombrar db/x.sql: lo puede instalar' })[0].regla, 'base-de-datos');
+  assert.equal(RC.nombrar({ value: false, rule: null, reason: 'ninguna' }).length, 0);
+});
+
+test('T32 RuleCheck_ArchivoDeBloqueo_SombraEnLosDosModos @story-9.9', () => {
+  const R = repo({ declara: ['package-lock.json'], archivos: { 'package-lock.json': '{}\n', 'package.json': '{}\n' } });
+  for (const r of [RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('improvement') }),
+    RC.evaluate({ repo: R.dir, files: ['package-lock.json'], pasos: pasosDe('small-change') })]) {
+    assert.deepEqual([r.hits, r.adds], [[], []], 'el archivo de bloqueo no suma');
+    assert.deepEqual(r.sombra.map((s) => [s.regla, s.archivo]), [['dependencias', 'package-lock.json']]);
+  }
+  const conManifiesto = repo({ declara: ['package.json'], archivos: { 'package.json': '{}\n' } });
+  assert.deepEqual(RC.evaluate({ story: conManifiesto.story, repo: conManifiesto.dir, pasos: pasosDe('new-feature') }).hits.map((h) => h.regla), ['dependencias']);
+});
+
+test('T33 RuleCheck_SinHistoria_ConcurrenciaEnSombra @story-9.9', () => {
+  const R = repo({ archivos: { 'src/Worker.cs': 'class W { SemaphoreSlim s = new SemaphoreSlim(1); }\n' } });
+  const r = RC.evaluate({ repo: R.dir, files: ['src/Worker.cs'], pasos: pasosDe('small-change') });
+  assert.deepEqual([r.hits, r.adds], [[], []]);
+  assert.deepEqual(r.sombra.map((s) => s.regla), ['concurrencia']);
+});
+
+test('T34 RuleCheck_SinHistoria_ControlesNoGraves_EnSombra @story-9.9', () => {
+  const f = 'scripts/tools/coordination.js';
+  assert.equal(RP.esControlGrave(f), false, 'el caso es un control que no es grave');
+  const r = RC.evaluate({ repo: RAIZ, files: [f], pasos: pasosDe('small-change') });
+  assert.deepEqual(r.hits, [], 'el camino corto de hoy no lo pide');
+  assert.ok(r.sombra.some((s) => s.regla === 'controles-del-arnes' && s.archivo === f));
+});
+
+test('T35 RuleCheck_PermisosPorRuta_MarcaSinCubrir @story-9.9', () => {
+  const R = repo({ declara: ['src/auth/Login.cs'], archivos: { 'src/App.csproj': '<Project />\n' } });
+  const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('new-feature') });
+  assert.deepEqual(r.hits.map((h) => [h.regla, h.tema]), [['permisos', 'permissions']]);
+});
+
+test('T36 RuleCheck_SuperficieCompartida_SinConvertir @story-9.9', () => {
+  const R = repo({ declara: ['src/Plugins/A.cs'], yaml: 'deep_review_always_paths:\n  - src/Plugins/**\n' });
+  const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('improvement') });
+  assert.equal(r.hits.length, 1);
+  assert.match(r.hits[0].regla, /^superficie-rc-repo-/);
+  assert.deepEqual([r.hits[0].tema, r.hits[0].adds], ['folder', ['reviewers', 'adversarial-pass', 'human-plan']]);
+});
+
+test('T37 RuleCheck_IgualQueHoy_Arreglos @story-9.9', () => {
+  const R = repo({ archivos: { 'src/Worker.cs': 'class W { Thread t; }\n', 'db/migrations/0001.sql': 'select 1;\n', 'src/a.cs': 'class A {}\n' } });
+  const listas = [['src/a.cs'], ['db/migrations/0001.sql'], ['src/auth/Login.cs'], ['.tycon/production.json'], ['package-lock.json'], ['src/Worker.cs'], ['scripts/setup/x.sh']];
+  for (const files of listas) {
+    const hoy = RP.riesgoDeArchivos(files, { repo: R.dir, carril: 'corto' });
+    const r = RC.evaluate({ repo: R.dir, files, pasos: pasosDe('small-change') });
+    assert.equal(r.hits.length > 0, hoy.value, `sin historia, ${files}`);
+    assert.deepEqual(r.adds, hoy.value ? ['reviewers', 'adversarial-pass'] : [], `pide lo mismo que hoy: ${files}`);
+    const conHistoria = repo({ declara: files, archivos: { 'src/Worker.cs': 'class W { Thread t; }\n' } });
+    const delicada = PR.computeDelicate({ story: conHistoria.story, repo: conHistoria.dir, planText: '' });
+    const fn = RC.evaluate({ story: conHistoria.story, repo: conHistoria.dir, pasos: pasosDe('new-feature') });
+    assert.equal(fn.hits.length > 0, delicada.value, `con historia, ${files}`);
+    assert.deepEqual(fn.adds, delicada.value ? ['human-plan'] : [], `Funcionalidad nueva pide lo de hoy: ${files}`);
+  }
+});
+
+test('T38 RuleCheck_Sumar_SoloLoDeHoy_LaSombraNunca @story-9.9 @ac-18', () => {
+  const R = repo({ declara: ['db/migrations/0042-alta.sql', 'package-lock.json'], archivos: { 'package-lock.json': '{}\n' } });
+  const res = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('improvement') });
+  assert.deepEqual(res.sombra.map((s) => s.regla), [], 'la base ya pide todo: lo del archivo de bloqueo no es de más');
+  const chico = repo({ declara: ['package-lock.json'], archivos: { 'package-lock.json': '{}\n' } });
+  const soloSombra = RC.evaluate({ story: chico.story, repo: chico.dir, pasos: pasosDe('improvement') });
+  assert.equal(soloSombra.sombra.length, 1);
+  const m = marcador('improvement', { repoPath: chico.dir, storyPath: chico.story });
+  assert.equal(RC.sumar(m, soloSombra, { log: sinRegistro }), m, 'lo de más no suma ni un paso');
+  const anotado = [];
+  const s = RC.sumar(marcador('improvement', { repoPath: R.dir, storyPath: R.story }), res, { log: (x) => anotado.push(x), step: 'start' });
+  assert.deepEqual(s.workMode.sumados.map((x) => [x.paso, x.regla, x.archivo]), [['adversarial-pass', 'base-de-datos', 'db/migrations/0042-alta.sql']]);
+  assert.ok(s.workMode.pasos.includes('adversarial-pass'));
+  assert.ok(!s.stepsPending.includes('adversarial-pass'), 'el pase es de bandera: lo pide su freno, no la lista de pendientes');
+  assert.deepEqual(anotado.map((x) => [x.name, x.regla, x.renglon]), [['rule-added', 'base-de-datos', 'pase: lo pide la regla Base de datos, por db/migrations/0042-alta.sql']]);
+  assert.deepEqual(RC.renglones(s), [{ paso: 'adversarial-pass', regla: 'base-de-datos', archivo: 'db/migrations/0042-alta.sql', texto: 'pase: lo pide la regla Base de datos, por db/migrations/0042-alta.sql' }]);
+  assert.equal(RC.sumar(s, res, { log: sinRegistro }), s, 'sumar dos veces no duplica');
+});
+
+test('T39 RuleCheck_CambioDeModo_NoPierdeNiDuplica @story-9.9 @ac-18', () => {
+  const R = repo({ declara: ['db/migrations/0042-alta.sql'] });
+  const chico = marcador('small-change', { repoPath: R.dir, storyPath: R.story });
+  const s = RC.sumar(chico, RC.evaluate({ story: R.story, repo: R.dir, pasos: chico.workMode.pasos }), { log: sinRegistro, step: 'start' });
+  assert.deepEqual(s.workMode.sumados.map((x) => x.paso), ['reviewers', 'findings', 'adversarial-pass']);
+  assert.ok(s.stepsPending.includes('reviewers') && s.stepsPending.includes('findings'));
+  // el núcleo (run-mode.js addCore) ve los revisores ya sumados y no los repite
+  const conNucleo = RM.addCore(s, [{ id: 'borra-datos', strength: 'strong', repo: R.dir, file: 'db/x.sql' }], { log: sinRegistro });
+  assert.equal(conNucleo, s);
+  // la persona cambia de modo a mitad: `sync` relee el registro y conserva lo sumado, sin repetir pasos
+  const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+  const original = WMC.read;
+  const registro = (id, huella) => {
+    const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((x) => x.id === id)));
+    return { aceptados: [{ modo: id, nombre: copia.name, huella_modo: huella, tanda: null, cambio: 'main', copia }] };
+  };
+  try {
+    WMC.read = () => registro('new-feature', 'h-nueva');
+    const aNueva = RM.sync(s, { log: sinRegistro }).marker;
+    assert.equal(aNueva.workMode.id, 'new-feature');
+    assert.deepEqual(aNueva.workMode.sumados, s.workMode.sumados, 'lo sumado no se pierde callado');
+    for (const p of ['reviewers', 'findings', 'adversarial-pass']) assert.equal(aNueva.workMode.pasos.filter((x) => x === p).length, 1, `${p} una sola vez`);
+    WMC.read = () => registro('small-change', 'h-chica-otra');
+    const deVuelta = RM.sync(aNueva, { log: sinRegistro }).marker;
+    for (const p of ['reviewers', 'findings', 'adversarial-pass']) assert.ok(deVuelta.workMode.pasos.includes(p), `de vuelta en Cambio chico, ${p} sigue`);
+    for (const p of ['reviewers', 'findings']) assert.ok(deVuelta.stepsPending.includes(p), `${p} sigue pendiente`);
+  } finally { WMC.read = original; }
+  // sin registro en la rama, la corrida vuelve a los pasos de hoy (todos): tampoco se pierde nada
+  const rehecho = RM.sync(s, { log: sinRegistro }).marker;
+  assert.ok(!rehecho.workMode);
+  for (const p of ['reviewers', 'findings']) assert.ok(rehecho.stepsPending.includes(p), `${p} sigue pendiente`);
+});
+
+test('T40 RuleCheck_Delicada_NombraLaRegla @story-9.9 @ac-19', () => {
+  const R = repo({ declara: ['db/migrations/0042-alta.sql'] });
+  const args = { story: R.story, repo: R.dir, planText: '' };
+  const hoy = PR.computeDelicate(args);
+  assert.deepEqual(RC.delicada({ storyId: '1.1' }, args), hoy, 'sin modo, tal cual');
+  const conModo = RC.delicada(marcador('improvement'), args);
+  assert.equal(conModo.value, hoy.value);
+  assert.equal(conModo.rule, hoy.rule);
+  assert.equal(conModo.reason, 'el plan lo aprueba una persona: lo pide la regla Base de datos, por db/migrations/0042-alta.sql');
+});
+
+test('T41 RuleCheck_AlCerrar_DiffRealYSinBase @story-9.9 @ac-18 @ac-19', () => {
+  const R = repo({ declara: ['README.md'] });
+  const base = git(R.dir, 'rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(R.dir, 'db'), { recursive: true });
+  fs.writeFileSync(path.join(R.dir, 'db', '0042.sql'), 'insert into t values (1);\n');
+  const m = marcador('improvement', { repoPath: R.dir, storyPath: R.story, extra: { baseSha: base } });
+  assert.equal(RC.alCerrar(m, { paso: 'start', log: sinRegistro }), m, 'lo declarado no toca la base');
+  const cerrado = RC.alCerrar(m, { paso: 'prepare-commit', log: sinRegistro });
+  assert.deepEqual(cerrado.workMode.sumados.map((x) => [x.paso, x.regla, x.archivo]), [['adversarial-pass', 'base-de-datos', 'db/0042.sql']]);
+  const sinBase = RC.alCerrar(marcador('improvement', { repoPath: R.dir, storyPath: R.story }), { paso: 'prepare-commit', log: sinRegistro });
+  assert.deepEqual(sinBase.workMode.sumados.map((x) => [x.paso, x.regla]), [['adversarial-pass', null]]);
+  assert.match(sinBase.workMode.sumados[0].texto, /no medido \(la corrida no guardó su base/);
+});
+
+test('T42 RuleCheck_AlCerrar_SubcarpetaHistoriaYPapeleo @story-9.9 @ac-18', () => {
+  // la corrida en una subcarpeta del repo: el diff se lee desde la raíz y el archivo guardado se mide igual
+  const R = repo({ declara: ['app/README.md'], archivos: { 'app/README.md': '# app\n' } });
+  const base = git(R.dir, 'rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(R.dir, 'app', 'src'), { recursive: true });
+  fs.writeFileSync(path.join(R.dir, 'app', 'src', 'Worker.cs'), 'using System.Threading;\nclass W { SemaphoreSlim s = new SemaphoreSlim(1); }\n');
+  git(R.dir, 'add', '.');
+  git(R.dir, 'commit', '-q', '-m', 'worker');
+  const m = marcador('small-change', { repoPath: path.join(R.dir, 'app'), storyPath: R.story, extra: { baseSha: base } });
+  const sub = RC.alCerrar(m, { paso: 'prepare-commit', log: sinRegistro });
+  assert.ok(sub.workMode.sumados && sub.workMode.sumados.some((x) => x.paso === 'reviewers' && x.regla === 'concurrencia' && /Worker\.cs$/.test(x.archivo)),
+    JSON.stringify(sub.workMode.sumados));
+
+  // la propia historia y el papeleo del arnés, tocados en la corrida, no suman (aunque su nombre diga «auth» o «security»)
+  const H = repo({ declara: ['README.md'] });
+  const otra = path.join(H.dir, 'specs', 'story-1.2-auth-texto.md');
+  fs.writeFileSync(otra, fs.readFileSync(H.story, 'utf8').replace('story: "1.1"', 'story: "1.2"'));
+  git(H.dir, 'add', '.');
+  git(H.dir, 'commit', '-q', '-m', 'historia');
+  const baseH = git(H.dir, 'rev-parse', 'HEAD');
+  fs.appendFileSync(otra, '\nUn renglón más.\n');
+  fs.mkdirSync(path.join(H.dir, '.advisors', 'pipeline-runs', 'r1'), { recursive: true });
+  fs.writeFileSync(path.join(H.dir, '.advisors', 'pipeline-runs', 'r1', 'security-reviewer.json'), '{}\n');
+  const mh = marcador('small-change', { repoPath: H.dir, storyPath: otra, extra: { baseSha: baseH } });
+  assert.equal(RC.alCerrar(mh, { paso: 'prepare-commit', log: sinRegistro }), mh, 'ni la historia ni el papeleo suman');
+
+  // el papeleo adentro de la subcarpeta de la corrida tampoco suma
+  fs.mkdirSync(path.join(R.dir, 'app', '.advisors', 'pipeline-runs', 'r1'), { recursive: true });
+  fs.writeFileSync(path.join(R.dir, 'app', '.advisors', 'pipeline-runs', 'r1', 'security-reviewer.json'), '{}\n');
+  const baseApp = git(R.dir, 'rev-parse', 'HEAD');
+  const mApp = marcador('small-change', { repoPath: path.join(R.dir, 'app'), storyPath: R.story, extra: { baseSha: baseApp } });
+  assert.equal(RC.alCerrar(mApp, { paso: 'prepare-commit', log: sinRegistro }), mApp, 'el papeleo de la subcarpeta no suma');
+
+  // la carpeta de la corrida nombrada por un enlace: las reglas que declara el repo disparan igual
+  const E = repo({ declara: ['README.md'], yaml: 'deep_review_always_paths:\n  - src/Plugins/**\n' });
+  const baseE = git(E.dir, 'rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(E.dir, 'src', 'Plugins'), { recursive: true });
+  fs.writeFileSync(path.join(E.dir, 'src', 'Plugins', 'A.cs'), 'class A {}\n');
+  const enlace = path.join(tmp('rc-enlace-'), 'repo');
+  // en Windows, un enlace de carpeta sin permisos de administrador es un «junction»
+  fs.symlinkSync(E.dir, enlace, process.platform === 'win32' ? 'junction' : 'dir');
+  const me = marcador('small-change', { repoPath: enlace, storyPath: path.join(enlace, 'specs', 'story-1.1-prueba.md'), extra: { baseSha: baseE } });
+  const porEnlace = RC.alCerrar(me, { paso: 'prepare-commit', log: sinRegistro });
+  assert.ok(porEnlace.workMode.sumados && porEnlace.workMode.sumados.some((x) => x.paso === 'reviewers' && /^superficie-/.test(x.regla)),
+    JSON.stringify(porEnlace.workMode.sumados || null));
+
+  // sólo cambió la historia: lo que ahora declara se vuelve a leer
+  const S2 = repo({ declara: ['README.md'] });
+  const baseS = git(S2.dir, 'rev-parse', 'HEAD');
+  fs.writeFileSync(S2.story, fs.readFileSync(S2.story, 'utf8').replace('status: ready-for-dev', 'status: ready-for-dev\nriesgo_alto_por: [plata]'));
+  const ms = marcador('small-change', { repoPath: S2.dir, storyPath: S2.story, extra: { baseSha: baseS } });
+  const soloHistoria = RC.alCerrar(ms, { paso: 'prepare-commit', log: sinRegistro });
+  assert.ok(soloHistoria.workMode.sumados && soloHistoria.workMode.sumados.some((x) => x.paso === 'reviewers' && x.regla === 'pagos'),
+    JSON.stringify(soloHistoria.workMode.sumados || null));
+
+  // «concurrency_paths» en el nombre de un archivo no es la carpeta declarada: la regla de fábrica, con el pase
+  const C = repo({ declara: ['src/concurrency_paths_reader.cs'], archivos: { 'src/concurrency_paths_reader.cs': 'using System.Threading;\nclass R { SemaphoreSlim s = new SemaphoreSlim(1); }\n' } });
+  const c = RC.evaluate({ story: C.story, repo: C.dir, pasos: pasosDe('small-change') });
+  assert.deepEqual(c.hits.map((h) => h.regla), ['concurrencia']);
+  assert.ok(c.adds.includes('adversarial-pass'), 'la regla de fábrica pide el pase');
+});
+
+test('T43 RuleCheck_AlCerrar_SinMedirCuentaComoDisparado @story-9.9 @ac-18 @ac-19', () => {
+  const R = repo({ declara: ['README.md'] });
+  const noMedido = (m, motivo) => {
+    const r = RC.alCerrar(m, { paso: 'prepare-commit', log: sinRegistro });
+    const s = (r.workMode.sumados || []).find((x) => x.regla === null);
+    assert.ok(s, `${motivo}: ${JSON.stringify(r.workMode.sumados || null)}`);
+    assert.ok(r.workMode.pasos.includes('reviewers') && r.workMode.pasos.includes('adversarial-pass'), `${motivo}: suma revisores y pase`);
+    return s.texto;
+  };
+  // una base que no existe, una que no tiene forma de commit, y una carpeta que no es un repo
+  assert.match(noMedido(marcador('small-change', { repoPath: R.dir, storyPath: R.story, extra: { baseSha: 'a'.repeat(40) } }), 'base ajena'), /no es anterior a HEAD/);
+  assert.match(noMedido(marcador('small-change', { repoPath: R.dir, storyPath: R.story, extra: { baseSha: '--output=x' } }), 'base con forma de opción'), /no es un commit/);
+  const suelta = tmp('rc-suelta-');
+  assert.match(noMedido(marcador('small-change', { repoPath: suelta, storyPath: R.story, extra: { baseSha: git(R.dir, 'rev-parse', 'HEAD') } }), 'fuera de un repo'), /no pude listar el diff/);
+
+  // la historia borrada: lo declarado no se puede leer, y eso también suma
+  const B = repo({ declara: ['README.md'], arriba: ['sensible: produccion'] });
+  fs.rmSync(B.story);
+  const borrada = RC.alCerrar(marcador('small-change', { repoPath: B.dir, storyPath: B.story }), { paso: 'start', log: sinRegistro });
+  assert.ok((borrada.workMode.sumados || []).some((x) => x.regla === null && x.paso === 'reviewers'), JSON.stringify(borrada.workMode.sumados || null));
+  // el monitor de archivos que declara el repo de la corrida (un programa) no corre al listar el diff
+  if (process.platform !== 'win32') {
+    const M = repo({ declara: ['README.md'] });
+    const baseM = git(M.dir, 'rev-parse', 'HEAD');
+    const testigo = path.join(tmp('rc-testigo-'), 'corrio');
+    const monitor = path.join(tmp('rc-monitor-'), 'monitor.sh');
+    fs.writeFileSync(monitor, `#!/bin/sh\ntouch "${testigo}"\n`, { mode: 0o755 });
+    git(M.dir, 'config', 'core.fsmonitor', monitor);
+    fs.writeFileSync(path.join(M.dir, 'README.md'), '# cambiado\n');
+    RC.alCerrar(marcador('small-change', { repoPath: M.dir, storyPath: M.story, extra: { baseSha: baseM } }), { paso: 'prepare-commit', log: sinRegistro });
+    assert.ok(!fs.existsSync(testigo), 'el monitor de archivos del repo no corre');
+  }
+
+  // y al cerrar «Preparar», con el diff real, la historia borrada tampoco da verde
+  const B2 = repo({ declara: ['README.md'], arriba: ['sensible: produccion'] });
+  const baseB2 = git(B2.dir, 'rev-parse', 'HEAD');
+  fs.rmSync(B2.story);
+  assert.match(noMedido(marcador('small-change', { repoPath: B2.dir, storyPath: B2.story, extra: { baseSha: baseB2 } }), 'historia borrada al preparar'), /no pude/);
+
+  // la historia tocada y nombrada por un enlace: no cuenta como archivo, y lo que ahora declara se vuelve a leer
+  const E = repo({ declara: ['README.md'] });
+  const baseE = git(E.dir, 'rev-parse', 'HEAD');
+  fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('status: ready-for-dev', 'status: ready-for-dev\nriesgo_alto_por: [plata]'));
+  const enlace = path.join(tmp('rc-enlace-h-'), 'repo');
+  fs.symlinkSync(E.dir, enlace, process.platform === 'win32' ? 'junction' : 'dir');
+  const porEnlace = RC.alCerrar(marcador('small-change', { repoPath: enlace, storyPath: path.join(enlace, 'specs', 'story-1.1-prueba.md'), extra: { baseSha: baseE } }),
+    { paso: 'prepare-commit', log: sinRegistro });
+  const sumados = porEnlace.workMode.sumados || [];
+  assert.ok(sumados.some((x) => x.regla === 'pagos'), JSON.stringify(sumados));
+  assert.ok(!sumados.some((x) => /story-1\.1/.test(String(x.archivo || ''))), 'la historia no es un archivo de la corrida');
+});
+
+test('T44 RuleCheck_NombreConParentesisYListaEnUnRenglon @story-9.9 @ac-30', () => {
+  // con historia, el motivo de hoy empieza con la ruta: « (» o «: » en el nombre no cortan el archivo ni cambian la regla
+  for (const [rel, regla] of [['db/migrations/0042 (copia).sql', 'base-de-datos'], ['src/my (auth).js', 'permisos']]) {
+    const R = repo({ declara: [rel] });
+    const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('small-change') });
+    assert.deepEqual(r.hits.map((h) => [h.regla, h.archivo]), [[regla, rel]], rel);
+  }
+  // una lista en un renglón no suma una regla «declarada» de más
+  for (const [arriba, reglas] of [[['sensible: [produccion]'], ['produccion']], [['sensible: [seguridad, plata]'], ['permisos', 'pagos']],
+    [['riesgo_alto_por: ["plata"]'], ['pagos']]]) {
+    const R = repo({ declara: ['README.md'], arriba });
+    const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('small-change') });
+    assert.deepEqual(r.hits.map((h) => h.regla).sort(), [...reglas].sort(), arriba[0]);
+  }
+});

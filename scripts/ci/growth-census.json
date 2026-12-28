@@ -75,7 +75,7 @@
     ] },
     { "name": "decision", "what": "los frenos y las firmas: con los hechos y las reglas, pasa, avisa, pregunta o frena", "paths": [
       "scripts/lib/approver.js", "scripts/lib/automatic-signing.js", "scripts/lib/bmad-guard.js",
-      "scripts/lib/mode-signatures.js", "scripts/lib/modes-launch.js", "skills/tycon-pipeline/scripts/lib/rule-check.js",
+      "scripts/lib/mode-signatures.js", "scripts/lib/modes-launch.js",
       "scripts/lib/ci-bypass.js", "scripts/lib/delegated-signing.js", "scripts/lib/harness-sign.js",
       "scripts/lib/owner-*.js", "scripts/lib/shadow-mode.js", "scripts/lib/signature-list.js",
       "scripts/lib/signature-sources.js", "scripts/lib/suspension.js", "scripts/lib/who-signs.js",

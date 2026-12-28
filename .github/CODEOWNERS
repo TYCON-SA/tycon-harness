@@ -320,6 +320,7 @@
 /scripts/lib/work-mode-gate.js @TYCON-SA/harness-owners
 /scripts/lib/work-modes.js @TYCON-SA/harness-owners
 /scripts/lib/work-priority.js @TYCON-SA/harness-owners
+/scripts/lib/work-rules.js @TYCON-SA/harness-owners
 /scripts/lib/work-signal.js @TYCON-SA/harness-owners
 /scripts/lib/worked-time.js @TYCON-SA/harness-owners
 /scripts/metrics/author-concentration.js @TYCON-SA/harness-owners
@@ -720,6 +721,7 @@
 /skills/tycon-pipeline/scripts/lib/risk-paths.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/risk-score.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/round-seen.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/rule-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-close.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-dir.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-facts.js @TYCON-SA/harness-owners

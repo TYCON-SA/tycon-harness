@@ -325,6 +325,13 @@
       ]
     },
     {
+      "why": "qué regla pide cada control y qué pasos le suma a la corrida (rule-check.js, que cargan el marcador y el pipeline), con lo que suma cada regla de fábrica (work-rules.js): editarlos dejaría al agente sacarse los revisores o el pase que pide el riesgo alto",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/rule-check.js",
+        "scripts/lib/work-rules.js"
+      ]
+    },
+    {
       "why": "el juicio del riesgo por el contenido del cambio: hoy en sombra, y el día que el dueño lo pase a decidir cambia qué cambio pide revisores y plan con persona; lo carga pipeline-risk.js",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/risk-by-content.js",
