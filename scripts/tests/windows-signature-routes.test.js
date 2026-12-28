@@ -58,7 +58,8 @@ test('T1 Freno_WindowsPowerShell_SinCuadroNiAprobado @story-8.319 @ac-1', () => 
   const sh = ofrece(GUION_SH, { evento: ps, firmas: ['control-change'] });
   for (const [que, t] of [['plan', plan], ['escape', esc], ['.sh', sh]]) {
     assert.ok(t, `${que}: en Windows PowerShell hay texto`);
-    assert.doesNotMatch(t, /cuadro|aprobado/i, `${que}: ${t}`);
+    // sin la ruta del repo: la carpeta de una copia puede llevar esas palabras en su nombre
+    assert.doesNotMatch(t.split(shellPath(RAIZ)).join('<repo>').split(RAIZ).join('<repo>'), /cuadro|aprobado/i, `${que}: ${t}`);
     assert.match(t, /terminal/, que);
   }
   assert.match(plan, /consola Bash de Git/, 'la firma que pasa en Windows: por Bash de Git o la terminal');
