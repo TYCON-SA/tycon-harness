@@ -319,6 +319,7 @@ function crearModoDemo({ env = { SITE_DEMO: '1' }, dir, log = () => {}, ahora = 
   const rutasExtra = [
     ...require('./tabs/config.js').crearRutas({ ...comun, versionImagen: version, invitaciones, demo: true, repoDeEjemplo }),
     ...require('./tabs/how-it-works.js').crearRutas({ ...comun, versionImagen: version, demo: true }),
+    ...require('./tabs/work-modes.js').crearRutas(comun),
     // con la carpeta temporal propia como disco del sitio: las ejecuciones leen sus conversaciones de ejemplo
     ...require('./tabs/runs.js').crearRutas({ cfg: { ...cfg, dataDir: dir }, fuentes, version, skillsDir, log }),
     // las fichas de la noche de ejemplo: confirmar dice lo que pasaría, sin abrir ningún pedido
