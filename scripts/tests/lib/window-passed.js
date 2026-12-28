@@ -38,7 +38,9 @@ const path = require('path');
 const Module = require('module');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
-const { casaDeLaCuenta } = require(path.join(RAIZ, 'scripts', 'lib', 'real-home.js'));
+// la casa verdadera, pedida a lab-home.js: con el cambio de casa de las pruebas, real-home.js sin decir a quién da la de
+// prueba, y esta red dejaría firmar la ventana en la casa real
+const { casaDeLaCuenta } = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
 const MODULO_DE_LA_VENTANA = /[\\/]scripts[\\/]lib[\\/]owner-window\.js$/;
 
 function conVentana(env = process.env, { delegadaPor, arbol, sesionEn, via } = {}) {
