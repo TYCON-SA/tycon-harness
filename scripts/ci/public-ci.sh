@@ -45,7 +45,7 @@
 #                          --root <root> --base <base> --tip <punta>: los casos, la línea de base y el corredor de la base
 #                          sobre los ganchos de la punta; un freno que se afloja pide la firma del dueño. Si la base todavía
 #                          no trae el guion (el pedido que lo introduce), no aplica y lo dice
-#   7e fix-reproduces    sólo con --range y si algún commit del rango es un arreglo (su asunto empieza con «fix»): node
+#   7e fix-reproduces     sólo con --range y si algún commit del rango es un arreglo (su asunto empieza con «fix»): node
 #                          scripts/tools/fails-on-base.js --base <base> --head <punta>: las pruebas que el arreglo toca
 #                          tienen que fallar en la base y pasar con el cambio (T-513). AVISA Y NUNCA FRENA:
 #                          lo que no reproduce sube como `::warning::` del pedido
