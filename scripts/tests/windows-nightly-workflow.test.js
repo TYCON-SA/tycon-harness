@@ -12,6 +12,7 @@
  *   · T4 — corre todos los escenarios de los dos guiones, una vez cada uno, y una falla nueva pone roja la noche.
  *   · T6 — las lanzadas a mano: su fila, su tope de máquinas y las suites sueltas, que no cuentan como noche.
  *   · T5 — las formas de evasión conocidas, y la firma del dueño al cambiarlo.
+ *   · T7 — el resumen de cada parte se sube antes de la limpieza: sólo el resumen, y sin cambiar el color de la parte.
  *
  * Correr: node --test scripts/tests/windows-nightly-workflow.test.js
  */
@@ -116,6 +117,36 @@ test('T6 WindowsNightly_ManualRuns_OwnQueue_Capped_PartialSaysSo', () => {
   assert.match(t, /^run-name: .*PARCIAL, no cuenta como noche/m);
   // los tres trabajos de la noche se saltean en una parcial
   assert.strictEqual((t.match(/^ {4}if: \$\{\{ !inputs\.suites \}\}$/gm) || []).length, 3);
+});
+
+// 🔴 Falla con: una parte que se traba en la limpieza del checkout y se lleva el nombre de la prueba roja (el registro sale
+// recién cuando el trabajo cierra); subir más que el resumen; o una subida que falla y pone roja una parte sana
+test('T7 WindowsNightly_Summary_UploadedBeforeCleanup', () => {
+  const jobs = text().split(/^(?= {2}[\w-]+:\n)/m);
+  // con las pruebas en rojo también sube; en `scenarios`, sólo las suites: el resumen de brakes-by-shell trae de más
+  for (const [id, runs, when] of [['scenarios', 'Un escenario de Windows', "!cancelled() && startsWith(matrix.scenario, 'suites-')"], ['named', 'Las suites nombradas', '!cancelled()']]) {
+    const job = jobs.find((j) => j.startsWith(`  ${id}:\n`)).replace(/^\s*#.*\n/gm, '');
+    const steps = job.split(/^(?= {6}- )/m).slice(1);
+    // pegado al paso que corre las pruebas y el último: lo que sigue ya es la limpieza
+    assert.strictEqual(steps.findIndex((s) => s.startsWith(`      - name: ${runs}\n`)), steps.length - 2, `${id}: el resumen va justo después de las pruebas`);
+    const [tests, up] = steps.slice(-2);
+    // la carpeta es la del --work de las pruebas
+    assert.match(tests, /^ {10}WORK: \$\{\{ runner\.temp \}\}\\windows-pr$/m, id);
+    // entero, y no renglón por renglón: un `path` más ancho escrito de otra forma subiría lo que nadie revisó. Una subida que
+    // falla o se cuelga no cambia el color; el nombre lleva el intento, para que repetir una parte no pise lo del anterior
+    assert.strictEqual(up.trimEnd().replace(/@[0-9a-f]{40} # v[\d.]+$/m, '@<sha>'), [
+      '      - name: El resumen de esta parte, antes de la limpieza',
+      `        if: \${{ ${when} }}`,
+      '        continue-on-error: true',
+      '        timeout-minutes: 3',
+      '        uses: actions/upload-artifact@<sha>',
+      '        with:',
+      '          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}',
+      '          path: ${{ runner.temp }}/windows-pr/windows-pr.json',
+      '          if-no-files-found: warn',
+      '          retention-days: 7',
+    ].join('\n'), id);
+  }
 });
 
 // 🔴 Falla con: el nocturno sin el banco de controles. El banco de Windows corría sólo en la cola, y lo que cambia sin un
