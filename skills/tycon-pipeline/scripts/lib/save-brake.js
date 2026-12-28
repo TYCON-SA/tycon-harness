@@ -2270,7 +2270,10 @@ function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, dif
     if (registrar && datos && datos.texto) return { freno: { texto: datos.texto } };
     const riesgo = frenoDelRiesgo(carril, sid, home, medidos, { registrar, medida: m, alDia, numero, sinSeguir: subeLoSinSeguir });
     if (registrar && riesgo) return { freno: riesgo };
-    return { m, frenaria: !!(tope || lista || rama || pruebas || ciRojo || (pantalla && pantalla.texto) || (datos && datos.texto) || riesgo), pantalla, datos };
+    // lo que trae el modo de trabajo del carril, después de lo de riesgo alto, que no cambia con ningún modo
+    const modo = esDelCarril && carril.workMode != null ? frenoDelModo(carril, sid, home, { registrar, medida: m }) : null;
+    if (registrar && modo && modo.texto) return { freno: modo };
+    return { m, frenaria: !!(tope || lista || rama || pruebas || ciRojo || (pantalla && pantalla.texto) || (datos && datos.texto) || riesgo || (modo && modo.texto)), pantalla, datos, modo };
   };
   let v = vuelta(a, false, []);
   if (v.frenaria) {
@@ -2307,9 +2310,9 @@ function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, dif
   const enOtro = repos.length ? frenoDeLaListaEnOtroRepo(a, sid, home, cs.filter((c) => c.tipo === 'commit'), repos, raiz, subeSinSeguir) : null;
   if (enOtro) return enOtro;
   if (!esDelCarril && !cs.some((c) => c.tipo === 'pr')) { const f = decidirFuera({ command, cwd: donde, home }); return conAvisoAjeno(f && f.pregunta ? { pregunta: f.pregunta } : null); }
-  const { pantalla, datos } = v;
+  const { pantalla, datos, modo } = v;
   const de = `del camino rápido «${String(a.reason).slice(0, 160)}»`;
-  const como = [pantalla && pantalla.mostrar, datos && datos.mostrar, COMO_SE_AUTORIZA].filter(Boolean).join(' ');
+  const como = [pantalla && pantalla.mostrar, datos && datos.mostrar, modo && modo.mostrar, COMO_SE_AUTORIZA].filter(Boolean).join(' ');
   if (dudas.length || cs.some((c) => c.opaco)) return conAvisoAjeno({ pregunta: `¿GUARDO? no pude leer este comando; si guarda, es ${de}. ${como}` });
   // el pedido y el empuje a una rama compartida preguntan; el commit y el empuje de la rama de trabajo no, y lo que la
   // pregunta mostraba (la maqueta, el aviso de los datos) sale en pantalla
@@ -2338,7 +2341,7 @@ function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, dif
     }
   }
   if (esDelCarril) sombraAlGuardar(a, commitean);
-  const mostrar = [...(guarda ? [pantalla && pantalla.mostrar, datos && datos.mostrar].filter(Boolean) : []), ...sinAnotar];
+  const mostrar = [...(guarda ? [pantalla && pantalla.mostrar, datos && datos.mostrar, modo && modo.mostrar].filter(Boolean) : []), ...sinAnotar];
   return conAvisoAjeno(mostrar.length ? { aviso: mostrar.join(' ') } : null);
 }
 
@@ -3711,6 +3714,28 @@ function frenoDelRiesgo(a, sid, home, reposDelComando = [], { medida, alDia = []
     return decidirRiesgo(b.adhoc, sid, home, { medida: medir(b.adhoc), alDia: b.alDia, registrar: true, numero, sinSeguir });
   }
   return decidirRiesgo(a, sid, home, { medida, alDia, registrar, numero, sinSeguir });
+}
+/**
+ * Lo que pide el modo de trabajo del carril (mode-owed.js): `{ texto }` si falta algo, `{ mostrar }` si sólo hay que decir
+ * qué trae el modo que sin historia no corre, o null. No mira la suspensión del perfil. Sin medir no hay verde.
+ */
+function frenoDelModo(a, sid, home, { medida, registrar }) {
+  const anotar = (o) => {
+    if (registrar) require('./story-gate-io.js').appendLog(path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home))), 'gates.log', sid, { name: 'save-brake', status: 'blocked', ...o });
+  };
+  try {
+    const M = require('./mode-owed.js');
+    const f = M.freno(a, medida);
+    if (f) {
+      anotar({ reason: `falta lo que pide el modo de trabajo: ${f.faltan.map((x) => x.nombre).join(', ')}`, modo: f.id });
+      return { texto: f.texto };
+    }
+    const mostrar = M.aviso(a);
+    return mostrar ? { mostrar } : null;
+  } catch (e) {
+    anotar({ reason: `lo que pide el modo de trabajo, sin medir: ${e.message}` });
+    return { texto: `🔒 GUARDAR: no pude medir si está hecho lo que pide el modo de trabajo de este camino corto (${e.message}). Sin medir no guarda: arreglá eso y repetí el comando.` };
+  }
 }
 /**
  * La suspensión del perfil del equipo (scripts/lib/suspension.js, T-1257), si rige en todos los `repos` medidos del
