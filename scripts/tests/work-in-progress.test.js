@@ -2281,8 +2281,9 @@ test('T941 ReadPrs_EntroSinCommits_SeRelee @T-941 — uno que entró sin sus com
   assert.deepStrictEqual(pedidos.filter((n) => n === 6), [6, 6], 'sin los commits se relee a los 5 minutos');
 });
 
-test('T11 Wip_ModoEnLaFoto @story-9.18 @ac-11 — con modo, la foto lo nombra, marca lo que saltea y el avance cuenta sólo sus pasos', () => {
+test('T11 Wip_ModoEnLaFoto @story-9.18 @ac-11 — con modo, la foto lo nombra, marca lo que saltea y el avance cuenta sólo sus pasos', (t) => {
   const m = toyMachine();
+  t.after(() => fs.rmSync(m.root, { recursive: true, force: true }));
   const pasos = ['start', 'implement', 'run-tests', 'prepare-commit'];
   const fields = { stepsCompleted: ['start', 'implement', 'run-tests'], stepsPending: ['prepare-commit'], lastTouch: NOW };
   marker(m, 'conmodo0-1', hecha(m, '5.9', minsBeforeNow(10), { ...fields, workMode: { id: 'small-change', nombre: 'Cambio chico', pasos } }));
