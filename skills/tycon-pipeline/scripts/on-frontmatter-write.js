@@ -194,6 +194,90 @@ function exencionNueva(event, oldContent, newContent, casa) {
   };
 }
 
+/**
+ * La llave del dev (decisión 341): un renglón de la configuración del repo que afloja un control lo escribe el asistente
+ * sólo con la firma `aflojar-el-repo` del dev sobre ese archivo, que se da con su click. Sumar un control, sacar el
+ * renglón, sacar lo que el repo sumaba o lo que ya estaba no piden nada (lib/config-lint.js `cambiosDeControl`). Con la
+ * firma, anota en el repo qué se aflojó (lib/exemptions.js `anotarAflojado`) y el pedido lo dice (scripts/ci/
+ * tycon-ci-gate.js). A mano, en su editor, el dev no pasa por acá: es su potestad, y el pedido lo dice igual.
+ */
+const FIRMA_DE_LA_LLAVE = 'aflojar-el-repo';
+// La llave le gana a lo que la organización pide siempre (decisión 354): decide igual, pero el cuadro, la constancia y el
+// pedido dicen que se apaga algo que pide la organización. Hoy, el pase adversarial (team-repos.json → deep_review.default)
+function contraLaOrganizacion(c, orgDeepReview) {
+  if (c.clave !== 'deep_review') return null;
+  try {
+    const leer = typeof orgDeepReview === 'function' ? orgDeepReview : require('./lib/pipeline-models.js').orgDeepReview;
+    return (leer() || {}).value === 'always' ? 'deep_review.default: always' : null;
+  } catch (e) {
+    // sin la política, el cuadro sale sin la nota; la CI la vuelve a mirar y lo avisa en el pedido
+    process.stderr.write(`⚠ no pude leer la política de la organización (${e.message}): el cuadro no dice si apaga algo que la organización pide siempre.\n`);
+    return null;
+  }
+}
+// La ruta real de `p`, tramo por tramo: cada enlace se sigue (el del archivo o el de una carpeta, también uno cuyo destino
+// todavía no existe, que escribir por él crea) y un `..` sube desde lo ya resuelto. Desde el primer tramo que no existe,
+// el resto va tal cual. Con más de 40 enlaces, o sin poder leer uno, lo resuelto hasta ahí.
+function rutaReal(p) {
+  // la barra invertida separa sólo en Windows: fuera de Windows es parte del nombre
+  const tramos = (t) => String(t).split(process.platform === 'win32' ? /[\\/]+/ : /\/+/).filter(Boolean);
+  const abs = path.resolve(p);
+  let base = path.parse(abs).root;
+  const quedan = tramos(abs.slice(base.length));
+  let saltos = 0;
+  while (quedan.length) {
+    const t = quedan.shift();
+    if (t === '.') continue;
+    if (t === '..') { base = path.dirname(base); continue; }
+    const sig = path.join(base, t);
+    let st;
+    try { st = fs.lstatSync(sig); } catch (_) { return path.join(sig, ...quedan); }
+    if (!st.isSymbolicLink()) { base = sig; continue; }
+    let destino;
+    try { destino = fs.readlinkSync(sig); } catch (_) { return path.join(sig, ...quedan); }
+    if (++saltos > 40) return path.join(sig, ...quedan);
+    if (path.isAbsolute(destino)) base = path.parse(destino).root;
+    quedan.unshift(...tramos(path.isAbsolute(destino) ? destino.slice(path.parse(destino).root.length) : destino));
+  }
+  return base;
+}
+function llaveDelDev(event, filePath, oldContent, newContent, { casa, orgDeepReview = null, sinLeer = false } = {}) {
+  const CL = require('./lib/config-lint.js');
+  const sinSaber = (motivo) => [{ clave: CL.relQueAfloja(filePath), valor: motivo, control: 'lo que ese archivo pueda aflojar' }];
+  let afloja;
+  try {
+    afloja = sinLeer ? sinSaber('el cambio no se pudo leer')
+      : CL.cambiosDeControl({ archivo: filePath, viejo: oldContent, nuevo: newContent }).filter((c) => c.tipo === 'afloja');
+  } catch (e) { afloja = sinSaber(`no pude compararlo: ${e.message}`); }
+  if (!afloja.length) return null;
+  afloja = afloja.map((c) => ({ ...c, deLaOrg: contraLaOrganizacion(c, orgDeepReview) }));
+  const r = firmaDeLaVentana(FIRMA_DE_LA_LLAVE, event, filePath, casa);
+  if (r.ok === true) {
+    try {
+      const raiz = require('./lib/story-discovery.js').findRepoRoot(filePath);
+      if (!raiz) throw new Error('no encontré la raíz del repo');
+      const archivo = path.relative(raiz, filePath).split(path.sep).join('/');
+      for (const c of afloja) {
+        exenciones.anotarAflojado(raiz, { archivo, clave: c.clave, valor: c.valor, via: r.constancia.via, sesion: event.session_id, aprobacion: r.constancia.aprobacion || null, deLaOrg: c.deLaOrg });
+      }
+    } catch (e) {
+      return { block: `🚨 BLOQUEADO — la firma ${FIRMA_DE_LA_LLAVE} vale, pero no pude anotar en el repo qué se afloja (${e.message}).\nSin esa constancia el pedido no diría que lo decidió el dev. Arreglá eso y pedile la firma de nuevo.\n` };
+    }
+    return null;
+  }
+  return {
+    block: [
+      '🔑 BLOQUEADO — este cambio afloja un control del repo, y eso lo decide el dev con su click, no el asistente:',
+      ...afloja.map((c) => `  · ${c.clave}: ${c.valor} (afloja ${c.control})${c.deLaOrg ? ` — apaga en este repo algo que la organización pide siempre (${c.deLaOrg})` : ''}`),
+      '',
+      'Si el dev quiere, lo firma, y con su «Sí» se repite esta escritura:',
+      ...r.renglones.map((l) => `  · ${l}`),
+      'Escrito a mano en su editor no pasa por acá: es su potestad, y el pedido lo dice igual.',
+      `(No hay firma: ${r.motivo}.)`,
+    ].join('\n') + '\n',
+  };
+}
+
 // 🔴 Qué es «evidencia de cierre» lo decide UNA función compartida. Un hook que aceptara cualquier
 // `<id>-*.md` (matriz y self-audit incluidos) dejaría pasar una story que el freno del commit y el
 // portón de CI rechazan después. Ver `lib/closing-evidence.js` (criterio y motivo de cada exclusión).
@@ -594,7 +678,7 @@ function transicionDeStory(filePath, oldContent, newContent) {
  *   { block: msg }    → BLOQUEAR (el caller escribe msg a stderr + exit 2)
  * Lee el archivo del filesystem (oldContent) — eso es intencional.
  */
-function handle(event, { casa } = {}) {
+function handle(event, { casa, orgDeepReview = null } = {}) {
   if (!event) return null;
 
   const tool = event.tool_name;
@@ -611,8 +695,13 @@ function handle(event, { casa } = {}) {
   if (destino) event = { ...event, tool_input: { ...event.tool_input, file_path: destino } };
 
   // Sólo `.md`; que SEA una story lo decide el frontmatter, más abajo. No se filtra por ruta: un
-  // filtro tipo `specs/stories/` apagaría el freno en los repos con otro layout, sin un solo mensaje.
-  if (!/\.md$/i.test(filePath)) return null;
+  // filtro tipo `specs/stories/` apagaría el freno en los repos con otro layout, sin un solo mensaje. Y la configuración
+  // del repo que puede aflojar un control (la llave del dev, `llaveDelDev`)
+  // con la ruta real: un enlace con otro nombre que cae en la configuración es la configuración
+  const CL = require('./lib/config-lint.js');
+  const real = rutaReal(filePath);
+  const esConfig = CL.esArchivoQueAfloja(filePath) || CL.esArchivoQueAfloja(real);
+  if (!esConfig && !/\.md$/i.test(filePath)) return null;
 
   // Reconstruir el NEW state.
   let newContent;
@@ -635,10 +724,15 @@ function handle(event, { casa } = {}) {
       if (oldContent.includes(aCrlf(oldStr))) { oldStr = aCrlf(oldStr); newStr = aCrlf(newStr); }
     }
     newContent = reemplazoDelEdit(oldContent, oldStr, newStr, event.tool_input.replace_all === true);
+    // con old_string vacío sobre un archivo que no existe o está vacío, la herramienta lo crea con new_string
+    if (newContent === null && esConfig && oldStr === '' && oldContent === '') newContent = newStr;
     // El Edit va a fallar de todas formas (old_string no matchea). Dejá pasar
     // — Claude Code va a reportar el error real.
     if (newContent === null) return null;
   }
+
+  // un parche de Codex que no se pudo aplicar deja el archivo como estaba: el cambio no se lee, y se pide la firma
+  if (esConfig) return llaveDelDev(event, CL.esArchivoQueAfloja(filePath) ? filePath : real, oldContent, newContent, { casa, orgDeepReview, sinLeer: event.tool_name_raw === 'apply_patch' && newContent === oldContent });
 
   // La exención nueva en una historia la decide la persona, en cualquier estado.
   const exencion = exencionNueva(event, oldContent, newContent, casa);

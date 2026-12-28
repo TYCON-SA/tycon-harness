@@ -1984,7 +1984,7 @@ test('T28 FrenoDeSeguridad_RenglonForjado_NoApruebaNada @story-8.139 @ac-28 — 
     ['designation-withdraw', ['node', M, 'withdraw-relay']],
     // la llave del dueño (T-1275): la firma el guion owner-key.js, sólo con el click en una decisión o su terminal
     ['owner-key', ['node', path.join(SCRIPTS, 'owner-key.js'), 'on', '--until', '2099-12-31', '--repos', 'tycon-harness']],
-    ...['story-skill-bypass', 'ALLOW_DOD_EVIDENCE_WRITE', 'dod_runtime_exempt', 'advisors_exempt', 'cambiar-el-estado', 'red-control-test-edit']
+    ...['story-skill-bypass', 'ALLOW_DOD_EVIDENCE_WRITE', 'dod_runtime_exempt', 'advisors_exempt', 'cambiar-el-estado', 'red-control-test-edit', 'aflojar-el-repo']
       .map((n) => [`escape:${n}`, ['node', M, 'sign-file', n, '/r/specs/story-9.99.md']]),
   ];
   // todas las del catálogo que ya tienen comando están en la lista

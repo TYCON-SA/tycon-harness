@@ -31,6 +31,7 @@ const FOTO = path.join(__dirname, 'fixtures', 'models-snapshot.json');
 const MODELS_JS = path.join(SCRIPTS, 'lib', 'models.js');
 const SID = 'lab-modelos-729';
 const { plantilla } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'template-dir.js'));
+const { modoPredeterminado } = require('./lib/mode-run.js');
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `modelos-${p}-`));
 const models = () => require(MODELS_JS);
@@ -134,7 +135,14 @@ function ambiente({ home, tree, extra } = {}) {
 }
 
 function correr(script, argv, opts = {}) {
-  const r = spawnSync(process.execPath, [script, ...argv], { env: ambiente(opts), encoding: 'utf8', input: opts.input || '', cwd: opts.cwd });
+  // con la llave de los modos prendida, `start` abre con el modo predeterminado ya elegido en la rama de su repo
+  let modo = { env: {} };
+  if (argv[0] === 'start' && argv.includes('--repo')) {
+    opts = { ...opts, home: opts.home || tmp('home') };
+    modo = modoPredeterminado({ casa: opts.home, dir: argv[argv.indexOf('--repo') + 1] });
+  }
+  const env = { ...ambiente(opts), ...modo.env };
+  const r = spawnSync(process.execPath, [script, ...argv], { env, encoding: 'utf8', input: opts.input || '', cwd: opts.cwd });
   let json = null;
   try { json = JSON.parse(r.stdout); } catch (_) { /* no es JSON */ }
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, json };

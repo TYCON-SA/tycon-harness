@@ -196,6 +196,9 @@ test('Convert_LasVueltas_DiceCuandoDecideUnaPersonaYElAjusteDelRepo', () => {
   const five = run(profile({ review: { max_rounds: 5 } })).out;
   assert.match(five, /review\.max_rounds: 5 → .*plan que no converge.*hoy en la vuelta 3.*«Funcionalidad nueva», en la 5/);
   assert.match(five, /advisors\.yaml/);
+  // con modo, el tope del repo sigue mandando en las vueltas de revisores (T-2396): la nota no dice lo contrario
+  assert.match(five, /tope propio de un repo \(\.tycon\/advisors\.yaml\) sigue mandando en las vueltas de revisores/);
+  assert.doesNotMatch(five, /no vale el tope propio de un repo/);
   // 3 es la vuelta de hoy: no cambia
   assert.doesNotMatch(run(profile({ review: { max_rounds: 3 } })).out, /no converge/);
 });

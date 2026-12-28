@@ -161,8 +161,8 @@ const pausaSinTanda = (nombre, motivo) => ({
 /**
  * `start --batch <tanda>`, antes de tocar nada: la tanda tiene que estar en el bloque `pipelines`, sin estar hecha y sin
  * nombres repetidos. La misma sesión con su ejecución abierta de esta historia no rearranca: con la misma tanda sale
- * sin cambios, con otra pausa, y sin tanda anotada la anota. Devuelve `{ salida }` cuando el arranque termina acá, o
- * `{ nombre }` para seguir.
+ * sin cambios, con otra pausa, y sin tanda anotada la anota; con el Arranque todavía abierto se retoma. Devuelve
+ * `{ salida }` cuando el arranque termina acá, o `{ nombre }` para seguir.
  */
 function tandaDelArranque(content, storyId, storyPath, nombre) {
   const tandas = require('./story-checks.js').parsePipelinesBlock(content);
@@ -181,9 +181,10 @@ function tandaDelArranque(content, storyId, storyPath, nombre) {
   const suya = propio && propio.storyPath
     ? (path.isAbsolute(propio.storyPath) ? propio.storyPath : path.join(propio.repoPath || process.cwd(), propio.storyPath)) : null;
   if (!propio || String(propio.storyId) !== String(storyId) || !suya || real(suya) !== real(storyPath)) return { nombre };
+  // Arranque abierto (lo frenó una acción, o no se pudo cerrar), o con acciones extra y sin su carpeta: se retoma
+  const sinCarpeta = !propio.runDir && propio.workMode && propio.workMode.acciones;
+  if ((!propio.batch || String(propio.batch) === nombre) && (sinCarpeta || !STEPS_TABLE.isDone(propio, 'start'))) return { nombre };
   if (propio.batch) {
-    // Arranque abierto (lo frenó una acción): se retoma
-    if (String(propio.batch) === nombre && !(propio.stepsCompleted || []).includes('start')) return { nombre };
     if (String(propio.batch) === nombre) {
       return { salida: { ready: true, story_id: storyId, actions_done: [`TANDA: esta ejecución ya tenía anotada la tanda ${nombre}; no cambié nada.`], next: 'pipeline.js next te dice el próximo paso' } };
     }
@@ -752,7 +753,7 @@ function computeStart(args) {
   // las acciones de antes del Arranque (lib/extra-actions.js): si una frena, no se escribe nada
   const EA = require('./extra-actions.js');
   const antes = EA.startBefore({ vigente: modoVigente, repo, clave: runDirKey(storyId, storyPath).key || storyId, rama: branch,
-    tanda: tanda && tanda.nombre, historia: storyId, sesion: resolveSessionId() });
+    tanda: tanda && tanda.nombre, historia: storyId, sesion: resolveSessionId(), abierta: propioDeEstaStory });
   actions.push(...antes.avisos);
   if (antes.freno) return { ready: false, story_id: storyId, branch, pauses: [antes.freno], ...faltasOut, actions_done: actions };
 
@@ -846,7 +847,7 @@ function computeStart(args) {
 
   // el cierre del Arranque, último: con una «frena si falla» de después que falla, queda abierto
   const cierre = EA.closeStart(markerJs, esquema.arranque);
-  if (cierre.error) return { ready: false, story_id: storyId, branch, pauses: [EA.closeStartPause(cierre.error)], ...faltasOut, actions_done: actions };
+  if (cierre.error) return { ready: false, story_id: storyId, branch, pauses: [EA.closeStartPause(cierre.error), ...(tandaFallida ? [tandaFallida] : [])], ...faltasOut, actions_done: actions };
   actions.push(...cierre.avisos);
   actions.push(`PIPE-C4: marker seteado (Arranque cerrado${sigueVieja ? '; sigue el marcador viejo de esta ejecución' : ''})`);
 
