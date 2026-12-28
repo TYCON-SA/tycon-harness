@@ -82,7 +82,7 @@ const EN={
   "No hay nada pendiente en esta máquina.":"Nothing is pending on this machine.","No hay sesiones abiertas en esta máquina.":"There are no open sessions on this machine.","No le llegó.":"It did not get it.",
   "No pude traer las oficinas de ejemplo.":"I could not bring the sample offices.","No se guardan en el disco. Si esta máquina está aprobada en el sitio de la organización, se ven también ahí.":"They are not saved to disk. If this machine is approved on the organization's site, they show there too.",
   "No se pudo leer la conversación de esta sesión.":"This session's conversation could not be read.","No se pudo mandar.":"It could not be sent.","Oficinas del equipo":"Team offices","Sitio de la organización":"Organization site","Otros proyectos":"Other projects",
-  "Pasos de la ejecución":"Steps of the run","Por qué":"Why","Procesador: no medido":"Processor: not measured","Sin título":"Untitled","Te toca":"Your turn","Tocala para ver su sala.":"Tap it to see its room.",
+  "Pasos de la ejecución":"Steps of the run","Modo":"Mode","salteado por el modo":"skipped by the mode","Funcionalidad nueva":"New feature","Mejora":"Improvement","Cambio chico":"Small change","Urgencia":"Urgent","Por qué":"Why","Procesador: no medido":"Processor: not measured","Sin título":"Untitled","Te toca":"Your turn","Tocala para ver su sala.":"Tap it to see its room.",
   "Tenés demasiadas ventanas abiertas en las oficinas: cerrá otra pestaña y recargá esta.":"You have too many office windows open: close another tab and reload this one.",
   "Todavía no contestó: mirá su conversación más tarde.":"No answer yet: check its conversation later.","Todavía no hay oficinas para mostrarte: aparecen cuando una máquina confirmada a tu nombre se conecta.":"There are no offices to show you yet: they appear when a machine confirmed in your name connects.",
   "Tokens consumidos":"Tokens used","Tu sesión venció o tu cuenta ya no está en la lista: volvé a entrar al sitio.":"Your session expired or your account is no longer on the list: sign in to the site again.",
@@ -500,7 +500,7 @@ function ficha(a,abiertos){const r=[],add=(k,v,x)=>{if(v!=null&&v!=="")r.push({k
   if(a.haciendoAhora)add("Haciendo ahora",a.haciendoAhora);else if(a.haciendo!==a.titulo&&!SOLO_COORDINA.test(a.haciendo||""))add("Haciendo",a.haciendo);
   if(a.agentesAhora)r.push({k:"",v:a.agentesAhora});
   // el renglón del paso de la ejecución, el mismo de /wip: la marca, el paso y su motivo
-  add("Cómo va",a.renglon);
+  add("Cómo va",a.renglon);add("Modo",a.modo);
   add("Última acción",a.ultimaAccion);add("Espera",a.espera);add("Parada",a.parada);add("Novedades",a.callada);
   if(a.mano)add("Mano levantada",[a.manoEtiqueta,a.manoPor].filter(Boolean).join(" · "));
   // por qué espera al dueño: propone, nunca firma
@@ -535,8 +535,8 @@ const fuenteLocal=()=>LIVE?{fuente:"local",token:LIVE.token}:SOURCE==="site"?{fu
 function pintarFicha(a,box,abiertos){const dl=el("dl");
   ficha(a,abiertos).forEach(r=>{const dd=el("dd");if(r.pct!=null){const b=el("span","pbar"),i=el("i");i.style.width=r.pct+"%";b.appendChild(i);dd.appendChild(b);dd.appendChild(document.createTextNode(" "))}
     if(r.k==="Trabajo"&&!abiertos){dd.className="una-linea";dd.title=r.v}else if(r.title)dd.title=r.title;dd.appendChild(document.createTextNode(r.v));if(r.dif){const x=el("em",r.cls||null," · "+r.dif);dd.appendChild(x)}dl.appendChild(el("dt",null,r.k));dl.appendChild(dd)});box.appendChild(dl);
-  if(a.pasos&&a.pasos.length){const d=el("details","pasos");d.open=abiertos;d.appendChild(el("summary",null,"Pasos de la ejecución"));const ol=el("ol","steps");let now=false;
-    a.pasos.forEach(p=>{const cur=!p.done&&!now;if(cur)now=true;const li=el("li",p.done?"done":cur?"now":"");li.appendChild(el("span",null,p.done?"✓":cur?"▸":"·"));li.appendChild(document.createTextNode(p.name));ol.appendChild(li)});d.appendChild(ol);box.appendChild(d)}
+  if(a.pasos&&a.pasos.length){const d=el("details","pasos");d.open=abiertos;d.appendChild(el("summary",null,"Pasos de la ejecución"+(a.modo?" · "+a.modo:"")));const ol=el("ol","steps");let now=false;
+    a.pasos.forEach(p=>{if(p.skipped){const li=el("li");li.appendChild(el("span",null,"—"));const t=el("div");t.appendChild(el("s",null,p.name));t.appendChild(document.createTextNode(" · salteado por el modo"));li.appendChild(t);ol.appendChild(li);return}const cur=!p.done&&!now;if(cur)now=true;const li=el("li",p.done?"done":cur?"now":"");li.appendChild(el("span",null,p.done?"✓":cur?"▸":"·"));li.appendChild(document.createTextNode(p.name));ol.appendChild(li)});d.appendChild(ol);box.appendChild(d)}
   // la conversación se pide a la oficina abierta en esta máquina, o al sitio; en la foto fija y en la demo no hay de dónde
   const p={...(fuenteCharla||fuenteLocal()),nombre:a.nombre};
   if(a.nombre&&pedidoDeCharla(p))box.appendChild(botonCharla(a.nombre,p))}

@@ -3,7 +3,7 @@
 //
 // Nunca muestra dinero, a propósito.
 
-import { STEPS, TOTAL, OLD_IDS, OLD_FLAG, START_PART_FAILED } from './steps.mjs';
+import { STEPS, OLD_IDS, OLD_FLAG, START_PART_FAILED } from './steps.mjs';
 
 export const NO_RUN_TEXT = 'No hay una ejecución del pipeline en esta sesión.';
 export const BROKEN_RUN_TEXT = 'el contenido no es una ejecución del pipeline (el archivo está dañado)';
@@ -50,10 +50,23 @@ const stepText = (run) => (run.current ? run.current.name : idleStep(run.enterin
 /**
  * El avance, en el cartel y en /pipeline: el paso EN CURSO con su número de la tabla («paso 10 de 11»); sin paso abierto,
  * o con otra vuelta de revisores pendiente, los hechos («9 de 11 hechos»). «9/11» se leía como «estoy en el 9» con el
- * 10 en curso, y «paso 7» con todo lo demás hecho, como si la ejecución hubiera vuelto atrás.
+ * 10 en curso, y «paso 7» con todo lo demás hecho, como si la ejecución hubiera vuelto atrás. Con modo de trabajo, su
+ * nombre al lado: «paso 5 de 9 · Mejora».
  */
-export const progressText = (run) => (run.current && run.current.number && !run.reloop ? `paso ${run.current.number} de ${run.total}` : `${run.done} de ${run.total} hechos`);
+export const progressText = (run) => (run.current && run.current.number && !run.reloop ? `paso ${run.current.number} de ${run.total}` : `${run.done} de ${run.total} hechos`)
+  + (run.mode ? ` · ${run.mode}` : '');
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+
+export const SKIPPED_TEXT = 'salteado por el modo';
+/**
+ * Los pasos que hace la corrida. Con modo de trabajo, los de `workMode.pasos` (que ya trae los que sumó el núcleo),
+ * numerados del 1 al M; sin modo, los once. La oficina cuenta con la misma regla (`has` de lib/run-facts.js), y
+ * harness-mods.test.js frena si las dos cuentas se separan.
+ */
+function ownSteps(m) {
+  if (!isObj(m.workMode) || !Array.isArray(m.workMode.pasos)) return { mode: null, steps: STEPS };
+  return { mode: m.workMode.nombre || null, steps: STEPS.filter((s) => m.workMode.pasos.includes(s.id)).map((s, i) => ({ ...s, number: i + 1 })) };
+}
 
 /** 2 (pasos por nombre), 1 (el marker viejo, por número) o `null` (ninguno de los dos). */
 function schemeOf(m) {
@@ -129,11 +142,12 @@ export function readRun(text, now) {
   if (scheme === null) return null;
 
   const { completed, timings } = normalize(m, scheme);
-  const flagOf = (id) => (STEPS.find((s) => s.id === id) || {}).flag;
+  const { mode, steps } = ownSteps(m);
+  const flagOf = (id) => (steps.find((s) => s.id === id) || {}).flag;
   const startOf = (id) => ms(timings[id] && timings[id].startedAt);
   const endOf = (id) => ms(timings[id] && timings[id].completedAt);
-  const index = (id) => STEPS.findIndex((s) => s.id === id);
-  const later = (id) => STEPS.slice(index(id) + 1);
+  const index = (id) => steps.findIndex((s) => s.id === id);
+  const later = (id) => steps.slice(index(id) + 1);
   // `complete-step` anota sólo `completedAt` y `stepsCompleted`, sin `startedAt`: un paso posterior «tocado» es
   // cualquiera de las tres cosas
   const laterTouched = (id) => later(id).some((s) => startOf(s.id) !== null || endOf(s.id) !== null || completed.has(s.id));
@@ -169,6 +183,8 @@ export function readRun(text, now) {
       reloop = { round: (Number(tRev.rounds) || 1) + 1, files: new Set(cambios.map((e) => String(e.path))).size, since: Math.min(...cambios.map((e) => ms(e.ts))) };
     }
   }
+  // un modo sin revisores no tiene otra vuelta que dar
+  if (index('reviewers') < 0) reloop = null;
   const round = reloop ? reloop.round : null;
   // «Preparar el pull request» otra vez: los revisores cerraron después de su cierre. Es la copia de `prepareCommitStale` de
   // lib/steps.js (el cartel corre sin el arnés); la prueba de igualdad de harness-mods.test.js frena si se separan
@@ -188,9 +204,9 @@ export function readRun(text, now) {
     return flag ? laterTouched(id) : stale(id);
   };
 
-  const open = STEPS.filter((s) => startOf(s.id) !== null && !finished(s.id));
+  const open = steps.filter((s) => startOf(s.id) !== null && !finished(s.id));
   open.sort((a, b) => startOf(b.id) - startOf(a.id));
-  const current = reloop ? STEPS.find((s) => s.id === 'reviewers') : (open[0] || STEPS.find((s) => !finished(s.id)) || null);
+  const current = reloop ? steps.find((s) => s.id === 'reviewers') : (open[0] || steps.find((s) => !finished(s.id)) || null);
   // con otra vuelta, el cartel dice qué falta, no el paso: «Revisores, vuelta 2 · paso 7 de 11» con todo lo demás hecho
   // se leía como una ejecución que volvió atrás
   const nameOf = (s) => (s.id === 'reviewers' && reloop
@@ -198,7 +214,7 @@ export function readRun(text, now) {
     : s.name);
 
   // fin de un paso sin `completedAt`: el arranque del siguiente que arrancó después
-  const starts = STEPS.map((s) => startOf(s.id)).filter((t) => t !== null).sort((a, b) => a - b);
+  const starts = steps.map((s) => startOf(s.id)).filter((t) => t !== null).sort((a, b) => a - b);
   const stopOf = (id) => {
     const end = endOf(id);
     if (end !== null) return end;
@@ -212,13 +228,15 @@ export function readRun(text, now) {
   // un paso abierto sin `startedAt` (la sesión trabajó sin llamar `pipeline.js next`) cuenta desde el último cierre de
   // los pasos anteriores; sin cierre, no hay desde cuándo
   const previousClose = (id) => {
-    const ends = STEPS.slice(0, index(id)).map((s) => endOf(s.id)).filter((t) => t !== null);
+    const ends = steps.slice(0, index(id)).map((s) => endOf(s.id)).filter((t) => t !== null);
     return ends.length ? Math.max(...ends) : null;
   };
 
   const warnings = (Array.isArray(m.startWarnings) ? m.startWarnings : [])
     .filter((w) => w && START_PART_FAILED[w.part]).map((w) => `Arranque: hecho, con aviso: ${START_PART_FAILED[w.part]}`);
-  const rows = STEPS.map((s) => {
+  const rows = STEPS.map((step) => {
+    const s = steps.find((x) => x.id === step.id);
+    if (!s) return { id: step.id, number: null, name: step.name, state: SKIPPED_TEXT, minutes: null };
     const done = finished(s.id);
     const state = done ? (s.id === 'start' && warnings.length ? 'hecho, con aviso' : 'hecho')
       : s.id === 'reviewers' && reloop ? 'falta otra vuelta'
@@ -236,8 +254,9 @@ export function readRun(text, now) {
     storyId: m.storyId,
     title: typeof m.storyTitle === 'string' && m.storyTitle.trim() !== '' ? m.storyTitle.trim() : null,
     current: current ? { id: current.id, name: nameOf(current), number: current.number } : null,
-    done: STEPS.filter((s) => finished(s.id)).length,
-    total: TOTAL,
+    mode,
+    done: steps.filter((s) => finished(s.id)).length,
+    total: steps.length,
     // con otra vuelta, desde el primer cambio sin revisar; con «Preparar el pull request» pedido otra vez, desde el último
     // cierre de los revisores: el arranque de los dos pasos puede ser de ayer
     minutesStep: current

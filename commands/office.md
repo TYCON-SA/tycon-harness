@@ -99,7 +99,8 @@ permiso o una pregunta abiertos, el plan de su ejecución esperando que lo aprue
 para guardar. Una firma que se da en la terminal no la mueve: va como tarjeta a la columna «Tu firma» del kanban, y la
 persona sigue sentada en su escritorio, con «Esperando» y un reloj de arena si la sesión anotó qué espera, o «Parada» si
 no anotó nada. Al tocarla se abre su detalle, con
-los pasos de su corrida. Abajo, los pendientes son un kanban de cinco columnas (Tu firma, En curso, Esperan entrar, Sin
+los pasos de su corrida. Si la corrida tiene un modo de trabajo, el detalle lo nombra, el avance cuenta sólo los pasos de
+ese modo y los demás van tachados, con «salteado por el modo». Abajo, los pendientes son un kanban de cinco columnas (Tu firma, En curso, Esperan entrar, Sin
 sesión, Hechos), con lo que quedó a medio camino plegado debajo. El panel de la pared cuenta esas columnas y al tocarlo
 las lista.
 

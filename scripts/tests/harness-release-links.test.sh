@@ -591,7 +591,7 @@ if corre T12; then
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
   # la mudanza (migrate --to-home) también nace en la forma con enlaces: su suite, con la variable, lo asserta (T28)
   mh="$(bash "$RAIZ/scripts/tests/harness-move-home.test.sh" --only T28 < /dev/null 2>&1)"; rc=$?
-  [ "$rc" = 0 ] && case "$mh" in *"es un enlace a versions/"*) true ;; *) false ;; esac && ok "migrate --to-home deja ~/.tycon/harness como enlace a versions/ (harness-move-home T28 con la variable)" || mal "la mudanza con enlaces: rc=$rc — $(printf '%s\n' "$mh" | grep -E 'MAL|bad|❌' | head -3)"
+  [ "$rc" = 0 ] && case "$mh" in *"es un enlace a versions/"*) true ;; *) false ;; esac && ok "migrate --to-home deja ~/.tycon/harness como enlace a versions/ (harness-move-home T28 con la variable)" || { mal "la mudanza con enlaces: rc=$rc — $(printf '%s\n' "$mh" | grep -E 'MAL|bad|❌' | head -3)"; printf '%s\n' "$mh" | grep '^ *registro: ' | head -24; }
 fi
 
 # ───────────────────────────────────────────── T13 ────────────────────────────────────────────
