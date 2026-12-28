@@ -34,7 +34,7 @@
  *   completeMode(mode, { key }) → { mode, completed: [{ ruta, valor }], ignored: [{ ruta }], problems }
  *   validateMode(mode, { key }) → [<problema>, …], los del modo ya completado
  *   stepsOf(mode) → los ids de `steps.js` que corren en ese modo, en su orden
- *   priceLine(mode)     lo que cuesta el modo, en una frase
+ *   priceLine(mode, o)  lo que cuesta el modo, en una frase (`conLaFila: false` calla «pasa primero en la fila»)
  *
  * Línea de comandos:
  *   node scripts/lib/work-modes.js check [--tree <carpeta>]   los modos activos, el predeterminado, lo completado, lo ignorado y los problemas
@@ -355,11 +355,11 @@ function stepsOf(mode) {
  * Lo que cuesta un modo ya completado, en una frase: «9 pasos · no trae Revisar el plan, Revisión a fondo ni Probar en
  * vivo». Un modo con prioridad lo dice primero.
  */
-function priceLine(mode) {
+function priceLine(mode, { conLaFila = true } = {}) {
   const missing = MODE_STEPS.filter((s) => CONTROL_STEPS.includes(s.id) && mode.steps[s.id].on !== true).map((s) => s.name);
   const last = missing.length - 1;
   const not = last > 0 ? `${missing.slice(0, last).join(', ')} ni ${missing[last]}` : missing[0];
-  return [...(mode.priority ? ['pasa primero en la fila'] : []), `${stepsOf(mode).length} pasos`, ...(not ? [`no trae ${not}`] : [])].join(' · ');
+  return [...(mode.priority && conLaFila ? ['pasa primero en la fila'] : []), `${stepsOf(mode).length} pasos`, ...(not ? [`no trae ${not}`] : [])].join(' · ');
 }
 
 const withSource = (mode, source) => ({ ...clone(mode), source });
