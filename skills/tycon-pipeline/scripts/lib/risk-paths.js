@@ -330,6 +330,16 @@ const delPortonPorOtraCosa = (rel) => RE_PORTON.test(String(rel).replace(/\.sql$
 // marca): la regla del .sql suelto y el control de datos leen igual el mismo archivo
 const decodificar = (buf) => require('./source-signals.js').leerTexto(buf);
 
+// la regla inversa, con una carpeta de un solo nombre en un archivo de código fuente (`isSource` de code-files.js): cuenta
+// escrita como ruta (una barra antes o después, cualquiera de las dos) o como el texto entero entre comillas. La palabra
+// suelta de un comentario, un mensaje o un nombre no cuenta; en lo que no es código fuente (un pipeline, un Dockerfile, un
+// package.json) sigue contando. Límite: en un archivo de código, un comando con la carpeta como palabra suelta dentro de
+// un texto (`exec("cp -r sql out")`) no cuenta
+function nombraComoRuta(t, d) {
+  const e = escaparRe(d);
+  return new RegExp(`[/\\\\]${e}($|[^\\w.-])|(^|[^\\w.-])${e}[/\\\\]|(["'\`])${e}\\3`).test(t);
+}
+
 /** Los comodines de .sql de un texto, como la carpeta desde donde cubren ('' = todo el repo). */
 function comodinesDeSql(t) {
   const out = [];
@@ -342,21 +352,24 @@ function comodinesDeSql(t) {
 /**
  * ¿El texto (en minúsculas, con cualquiera de las dos barras) nombra a `rel`? 'nombrado', 'carpeta', 'comodin' o null. `desde`: el
  * archivo que nombra; su carpeta cuenta como raíz de lo que escribe (un `.csproj` con `Scripts\**\*.sql`, un guion con
- * `sql/*.sql`), además de la raíz del repo.
+ * `sql/*.sql`), además de la raíz del repo. `palabraSuelta: false` (la regla inversa): en un archivo de código fuente, una
+ * carpeta de un solo nombre cuenta sólo como dice `nombraComoRuta`.
  */
-function nombraA(t, rel, desde = null, memo = null) {
+function nombraA(t, rel, desde = null, memo = null, { palabraSuelta = true } = {}) {
   const r = slashPath(rel).toLowerCase();
   if (new RegExp(`(^|[^\\w.-])${escaparRe(path.posix.basename(r))}($|[^\\w.-])`).test(t)) return 'nombrado';
   const dir = desde ? path.posix.dirname(slashPath(desde).toLowerCase()) : '.';
   const enSuCarpeta = dir !== '.' ? relativeInside(dir, r) : null;
   const rutas = [r, ...(enSuCarpeta ? [enSuCarpeta] : [])];
   const conClaves = !!desde && CLAVES_QUE_NO_SON_RUTAS.test(slashPath(desde));
+  const soloRutas = !palabraSuelta && !!desde && require('./code-files.js').isSource(desde);
   for (const x of rutas) {
     for (let d = path.posix.dirname(x); d && d !== '.'; d = path.posix.dirname(d)) {
       // en un package.json o un dotnet-tools.json, la carpeta como clave exacta de un objeto (`"scripts": {`,
       // `"tools": {`) es una sección del formato, no una ruta: no cuenta. Como valor, como parte de una ruta
       // (`"./sql": {`) o en otro archivo (un manifiesto propio puede desplegar por sus claves), sí
       const texto = conClaves ? t.replace(new RegExp(`"${enTexto(d)}"\\s*:\\s*\\{`, 'g'), ' ') : t;
+      if (soloRutas && !d.includes('/')) { if (nombraComoRuta(texto, d)) return 'carpeta'; continue; }
       if (new RegExp(`(^|[^\\w.-])${enTexto(d)}($|[/\\\\"'\\s\`;,)\\]])`).test(texto)) return 'carpeta';
     }
   }
@@ -501,7 +514,8 @@ function empiezaANombrarUnSql(repo, files, base) {
     const antes = desde ? bytesDeGit(repo, ['show', `${desde}:${f.rel}`]) : null;
     const viejo = antes === null ? '' : (decodificar(antes) || '').toLowerCase();
     for (const s of l.sqls) {
-      if (nombraA(ahora, s, f.rel) && !nombraA(viejo, s, f.rel)) return { rel: f.rel, sql: s };
+      const nombra = (t) => nombraA(t, s, f.rel, null, { palabraSuelta: false });
+      if (nombra(ahora) && !nombra(viejo)) return { rel: f.rel, sql: s };
     }
   }
   return null;

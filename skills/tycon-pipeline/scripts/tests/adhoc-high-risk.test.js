@@ -2602,6 +2602,61 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
     assert.notStrictEqual(RP().riesgoDeArchivos([yml2], { repo: ya, carril: 'corto' }).rule, 'porton-instalador-migracion');
   });
 
+  // el producto del caso real, sin su nombre: las migraciones en BD/, y un .sql de prueba en tests/…/Fixtures/
+  const CON_CARPETAS = {
+    'BD/20260101-Cuotas/001-alta-cuotas.sql': 'CREATE TABLE dbo.Cuotas (Id int);\n',
+    'tests/Ventas.Tests/Fixtures/cuotas.sql': 'INSERT INTO dbo.Cuotas VALUES (1);\n',
+  };
+  // lo que pide el camino corto por un archivo nuevo del cambio, sólo con ese archivo
+  const pideConUnArchivo = (d, rel, contenido) => RP().riesgoDeArchivos([escribir(d, rel, contenido)], { repo: d, carril: 'corto' }).rule;
+
+  // 🔴 Falla con: la regla inversa toma una palabra suelta por la carpeta de un .sql: una prueba nueva que dice «INSERT
+  // rechazado por BD» en un comentario pide revisores y pase
+  test('T2356-1 ReglaInversa_LaPalabraSuelta_NoNombraLaCarpeta (T-2356)', (t) => {
+    const d = producto(t, CON_CARPETAS);
+    const sueltas = [
+      ['tests/Ventas.Tests/CuotasTests.cs', '// clave repetida: INSERT rechazado por BD\nclass CuotasTests {}\n'],
+      ['tests/Ventas.Tests/MensajesTests.cs', 'class MensajesTests { void T() { Assert.Fail("Error de BD al grabar la cuota"); } }\n'],
+      ['src/Cuotas.cs', '/// <summary>Cuenta las cuotas sin tocar la BD.</summary>\nclass Cuotas { int tests = 3; }\n'],
+      ['src/web/pantalla.tsx', 'export const titulo = "Ejecuciones de tests";\n'],
+      // el límite escrito en risk-paths.js: en código, un comando con la carpeta suelta dentro de un texto no cuenta
+      ['tools/deploy.js', 'execSync("cp -r BD out");\n'],
+    ];
+    for (const [rel, c] of sueltas) assert.notStrictEqual(pideConUnArchivo(d, rel, c), 'porton-instalador-migracion', rel);
+  });
+
+  // 🔴 Falla con: lo que de verdad nombra un .sql deja de pedir revisores (el nombre, un comodín, la carpeta como ruta con
+  // cualquiera de las dos barras, o como el texto entero), o un archivo que no es código fuente deja de contar la palabra
+  test('T2356-2 ReglaInversa_LoQueNombraDeVerdad_SiguePidiendo (T-2356)', (t) => {
+    const d = producto(t, CON_CARPETAS);
+    const nombran = [
+      ['tests/Ventas.Tests/AltaTests.cs', 'class AltaTests { const string Migracion = "001-alta-cuotas.sql"; }\n'],
+      ['src/Migrador.cs', 'class Migrador { string[] M() => Directory.GetFiles(raiz, "*.sql"); }\n'],
+      ['src/Rutas.cs', 'class Rutas { string Dir(string raiz) => raiz + "/BD"; }\n'],
+      ['src/RutasDeWindows.cs', 'class RutasDeWindows { string Dir(string raiz) => raiz + "\\\\BD\\\\"; }\n'],
+      ['src/RutaLiteral.cs', 'class RutaLiteral { string Dir = @"..\\BD"; }\n'],
+      ['src/Carpeta.cs', 'class Carpeta { string Dir(string raiz) => Path.Combine(raiz, "BD"); }\n'],
+      ['src/Fixtures.cs', 'class Fixtures { string Dir(string raiz) => Path.Combine(raiz, "tests", "Ventas.Tests", "Fixtures"); }\n'],
+      ['src/web/carga.ts', 'export const dir = `BD`;\n'],
+      ['src/DosTramos.cs', 'class DosTramos { string Dir = Path.Combine(raiz, "tests/Ventas.Tests"); }\n'],
+      ['Dockerfile', 'FROM x\nCOPY BD /app/scripts\n'],
+      ['ops/run.sh', 'cp -r BD "$DEST"\n'],
+      // lo que no es código fuente cuenta la palabra suelta como siempre
+      ['.github/workflows/deploy.yml', 'jobs:\n  db:\n    steps:\n    - run: flyway -locations=filesystem:BD migrate\n      working-directory: BD\n'],
+      ['docker/Dockerfile.db', 'FROM x\nADD BD /docker-entrypoint-initdb.d\n'],
+      ['package.json', '{ "scripts": { "migrar": "dbmate --migrations-dir BD up" } }\n'],
+      ['docker-compose.yml', 'services:\n  db:\n    environment:\n      SQL_DIR: BD\n'],
+    ];
+    for (const [rel, c] of nombran) assert.strictEqual(pideConUnArchivo(d, rel, c), 'porton-instalador-migracion', rel);
+  });
+
+  // 🔴 Falla con: un archivo con la palabra suelta en la base, que en el cambio escribe la ruta, no cuenta como nuevo (la
+  // base se mide con la misma regla que el cambio)
+  test('T2356-3 ReglaInversa_DeLaPalabraALaRuta_EsNuevo (T-2356)', (t) => {
+    const d = producto(t, { ...CON_CARPETAS, 'src/Notas.cs': '// la BD de prueba\nclass Notas {}\n' });
+    assert.strictEqual(pideConUnArchivo(d, 'src/Notas.cs', '// la BD de prueba\nclass Notas { string Dir = "../BD/"; }\n'), 'porton-instalador-migracion');
+  });
+
   test('T2136-6 SqlSuelto_BorrarSinCondicion_LoSigueViendoElControlDeDatos (T-2136 §1)', (t) => {
     const d = producto(t);
     const abs = [escribir(d, 'tools/limpiar.sql', 'DELETE FROM dbo.Pedidos;\nUPDATE dbo.Clientes SET Activo = 0;\n')];
