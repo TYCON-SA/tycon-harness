@@ -64,28 +64,28 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   assert.deepEqual(onSteps(nf), WM.STEP_IDS, 'funcionalidad nueva: todos los pasos');
   assert.deepEqual(rounds(nf), [3]);
   assert.deepEqual(tuning(nf), flat({ 'plan-review': 'strong/high', 'adversarial-pass': 'max/high' }));
-  assert.deepEqual(onChecks(nf), ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide']);
+  assert.deepEqual(onChecks(nf), ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary']);
 
   const im = factory('improvement');
   assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', true, false, false]);
   assert.deepEqual(onSteps(im), ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit']);
   assert.deepEqual(rounds(im), [3]);
   assert.deepEqual(tuning(im), flat());
-  assert.deepEqual(onChecks(im), ['tests_first', 'mutation']);
+  assert.deepEqual(onChecks(im), ['tests_first', 'mutation', 'ci_fix', 'final_summary']);
 
   const sc = factory('small-change');
   assert.deepEqual([sc.story, sc.delegate, sc.priority, sc.default], ['none', false, false, false]);
   assert.deepEqual(onSteps(sc), CORE);
   assert.deepEqual(rounds(sc), [3]);
   assert.deepEqual(tuning(sc), flat());
-  assert.deepEqual(onChecks(sc), []);
+  assert.deepEqual(onChecks(sc), ['ci_fix', 'final_summary']);
 
   const ur = factory('urgent');
   assert.deepEqual([ur.story, ur.delegate, ur.priority, ur.default], ['none', false, true, false]);
   assert.deepEqual(onSteps(ur), CORE);
   assert.deepEqual(rounds(ur), [1]);
   assert.deepEqual(tuning(ur), flat());
-  assert.deepEqual(onChecks(ur), []);
+  assert.deepEqual(onChecks(ur), ['ci_fix']);
 });
 
 test('T3 WorkModes_FuncionalidadNueva_IgualAStepsJs @story-9.1 @ac-3', () => {
@@ -355,7 +355,48 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'), 'utf8'), /run-mode\.js['"]/, 'owner-window.js no carga run-mode.js');
   // MODE_CHECKS no cambia de ids ni de pasos
   assert.deepEqual(WM.MODE_CHECKS.map((c) => [c.id, c.step]), [['story_review', 'validate-story'], ['tests_first', 'implement'], ['mutation', 'run-tests'],
-    ['coverage_min', 'run-tests'], ['criteria_matrix', 'live-check'], ['tester_guide', 'live-check'], ['manual_check', 'live-check']]);
+    ['coverage_min', 'run-tests'], ['criteria_matrix', 'live-check'], ['tester_guide', 'live-check'], ['manual_check', 'live-check'],
+    ['ci_fix', 'prepare-commit'], ['final_summary', 'prepare-commit']]);
+});
+
+// T1 WorkModes_CasillaCiFix
+// 🔴 Falla con: un modo de fábrica sin «arreglar la verificación sola», o la casilla atada a la historia o a los revisores.
+//    Va prendida en los cuatro: ningún modo pierde el arreglo sin click que hoy tiene.
+test('T1 WorkModes_CasillaCiFix @story-9.11 @ac-1 @ac-2', () => {
+  const def = WM.MODE_CHECKS.find((c) => c.id === 'ci_fix');
+  assert.equal(def.step, 'prepare-commit', 'vive en «Guardar el cambio», un paso del núcleo');
+  assert.equal(Boolean(def.needsStory), false, 'un modo sin historia también la tiene');
+  assert.equal(def.needsCheck, undefined, 'no depende de otra casilla ni de los revisores');
+  for (const id of ['new-feature', 'improvement', 'small-change', 'urgent']) {
+    assert.equal(factory(id).steps['prepare-commit'].checks.ci_fix, true, `${id}: prendida`);
+  }
+  // un modo propio de la organización que no la escribe la recibe prendida (lo que cuida)
+  const propio = WM.completeMode({ name: 'Propio', steps: {} }, { key: 'propio' }).mode;
+  assert.equal(propio.steps['prepare-commit'].checks.ci_fix, true);
+});
+
+// WorkModes_CasillaResumenFinal
+// 🔴 Falla con: el resumen final apagado en un modo que lo pide, o prendido en «Urgencia», donde el dueño no lo quiere.
+test('WorkModes_CasillaResumenFinal @story-9.11 @ac-4', () => {
+  const def = WM.MODE_CHECKS.find((c) => c.id === 'final_summary');
+  assert.equal(def.step, 'prepare-commit');
+  assert.equal(Boolean(def.needsStory), false, '«Cambio chico» no tiene historia y la lleva');
+  const valor = (id) => factory(id).steps['prepare-commit'].checks.final_summary;
+  assert.deepEqual(['new-feature', 'improvement', 'small-change', 'urgent'].map(valor), [true, true, true, false]);
+});
+
+// Casillas_CopiaSinLaClave_ValorDeFabrica
+// 🔴 Falla con: un modo guardado antes de las dos casillas que deja de valer, o que las recibe con otro valor que el del
+//    modo de fábrica del mismo nombre.
+test('Casillas_CopiaSinLaClave_ValorDeFabrica @story-9.11 @ac-5', () => {
+  const viejo = factory('urgent');
+  delete viejo.steps['prepare-commit'].checks.ci_fix;
+  delete viejo.steps['prepare-commit'].checks.final_summary;
+  const r = WM.completeMode(viejo, { key: 'urgent' });
+  assert.deepEqual(r.problems, [], 'sigue valiendo');
+  assert.equal(r.mode.steps['prepare-commit'].checks.ci_fix, true, 'urgente de fábrica la tiene prendida');
+  assert.equal(r.mode.steps['prepare-commit'].checks.final_summary, false, 'urgente de fábrica no la tiene');
+  assert.deepEqual(r.completed.map((c) => c.ruta).sort(), ['steps.prepare-commit.checks.ci_fix', 'steps.prepare-commit.checks.final_summary']);
 });
 
 // T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica

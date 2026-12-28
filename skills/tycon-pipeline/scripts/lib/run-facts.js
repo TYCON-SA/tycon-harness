@@ -114,6 +114,9 @@ const MODE_CHECKS = Object.freeze([
   { id: 'criteria_matrix', name: 'matriz por criterio', step: 'live-check', needsStory: true, cuida: true },
   { id: 'tester_guide', name: 'guía para el tester', step: 'live-check', needsStory: true, cuida: true },
   { id: 'manual_check', name: 'prueba a mano por una persona', step: 'live-check', needsStory: true, needsCheck: 'tester_guide', cuida: true },
+  // las dos de «Guardar el cambio» no piden historia: un modo sin historia también guarda, y también le llega un rojo
+  { id: 'ci_fix', name: 'arreglar la verificación sola', step: 'prepare-commit', cuida: true },
+  { id: 'final_summary', name: 'resumen con lo difícil de deshacer', step: 'prepare-commit', cuida: true },
 ].map(Object.freeze));
 
 const checkDef = (id) => MODE_CHECKS.find((c) => c.id === id);
