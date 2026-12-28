@@ -1388,9 +1388,11 @@ test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
   // checkout no lo nombra. Por eso se pregunta en otro proceso, con el criterio de ESTE árbol (TYCON_GUIDES_DIR): mide
   // el código que se prueba y no depende de lo que tenga instalado la máquina.
   const despliegue = ['scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh'];
+  // el código del otro proceso es fijo: la biblioteca, el árbol y las rutas le llegan como argumentos
   const pregunta = spawnSync(process.execPath, ['-e',
-    `const s = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'story-gate-io.js'))});
-     process.stdout.write(JSON.stringify(${JSON.stringify(despliegue)}.map((rel) => s.controlGraveSinCarril(require('path').join(${JSON.stringify(arnes)}, rel)))));`],
+    'const [lib, raiz, ...rutas] = process.argv.slice(1); const s = require(lib);'
+    + ' process.stdout.write(JSON.stringify(rutas.map((rel) => s.controlGraveSinCarril(require("path").join(raiz, rel)))));',
+    path.join(SCRIPTS, 'lib', 'story-gate-io.js'), arnes, ...despliegue],
   { encoding: 'utf8', env: { ...process.env, TYCON_GUIDES_DIR: arnes } });
   assert.strictEqual(pregunta.status, 0, pregunta.stderr);
   JSON.parse(pregunta.stdout).forEach((r, i) => assert.ok(r && r.value, `${despliegue[i]} sin carril: ${JSON.stringify(r)}`));
