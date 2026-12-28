@@ -64,8 +64,11 @@ const tieneQuitado = (r) => !!(r.borrados || r.quitado || r.borrados_mas || r.qu
 // que no es una ruta) son args armados a mano que se rompieron. Descartarlo en silencio dejaría a la lente de integración
 // sin saber que el cambio quitó código: el pase no se lanza y dice de qué repo es.
 const listaRota = (v, bien) => v !== undefined && (!Array.isArray(v) || v.some((x) => !bien(x)))
+const cuenta = (n) => Number.isInteger(n) && n >= 0
 const quitadoRoto = (r) => listaRota(r.quitado, (q) => !!q && typeof q === 'object' && typeof q.file === 'string' && !!q.file.trim())
   || listaRota(r.borrados, (f) => typeof f === 'string' && !!f.trim())
+  || (r.borrados_mas !== undefined && !cuenta(r.borrados_mas))
+  || (r.quitado_mas !== undefined && !(r.quitado_mas && typeof r.quitado_mas === 'object' && cuenta(r.quitado_mas.archivos) && cuenta(r.quitado_mas.renglones)))
 const REPOS_CON_QUITADO_ROTO = (A && Array.isArray(A.repos)) ? A.repos.filter((r) => r && typeof r.repo === 'string' && quitadoRoto(r)).map((r) => r.repo.trim()) : []
 // Cuántos archivos muestra el diff de cada repo contra su base, contado por el programa (frozen-tree.js archivosEnElDiff,
 // en la lista del pase): contra él se compara lo que vio el cazador. Sin él, como antes: el cazador devuelve la base.
@@ -130,6 +133,9 @@ const COPIA = copiaDe(REPO)
 // sellos). Lanzado a mano con la lista y sin las copias, el cazador miraría la carpeta viva: se compara la base.
 const CON_CONTEO = REPOS.length > 0 && REPOS.every((r) => Number.isInteger(r.archivos_en_el_diff)
   && (!!copiaDe(r.repo) || (!SELLOS && !!HUELLA.huella_del_carril)))
+// un repo sin conteo (git no contestó al armar la lista) apaga el conteo de todos: se dice, y se compara la base
+const REPOS_SIN_CONTEO = REPOS.filter((r) => !Number.isInteger(r.archivos_en_el_diff)).map((r) => r.repo)
+if (REPOS_SIN_CONTEO.length && REPOS_SIN_CONTEO.length < REPOS.length) log(`adversarial-verify: sin el conteo de archivos de ${REPOS_SIN_CONTEO.join(', ')}: los cazadores devuelven la base, como antes.`)
 // La herramienta del laboratorio de los cazadores (hunter-lab.js): la ruta la da `marker.js freeze-adversarial` en
 // `laboratorio`. Con ella el cazador arma su repo de prueba, guarda en él y corre sus pruebas sin escribir el comando de
 // git que los frenos de la sesión no saben ubicar, y el conteo de sus pruebas queda en un archivo. Sin ella, el pedido de
@@ -508,7 +514,7 @@ ${COPIA ? `  git -C ${REPO} diff ${BASE} ${SELLO}
 viva, que puede haber cambiado después)` : `  git -C ${REPO} diff ${BASE}              (lo commiteado y lo modificado del árbol de trabajo, contra la base)
   git -C ${REPO} status --porcelain        (los archivos nuevos sin seguir, que el diff no muestra)`}
 Nunca compares contra \`main\`, \`master\` ni otra rama local: pueden estar atrasadas y mostrarte un cambio que no es el
-de la historia. ${CON_CONTEO ? `${cuantoCambio(`  git -C ${REPO} diff --stat --stat-count=1 --no-renames ${BASE}${COPIA ? ` ${SELLO}` : ''}`)}
+de la historia. ${CON_CONTEO ? `${cuantoCambio(`  git -C ${cita(REPO)} diff --stat --stat-count=1 --no-renames ${BASE}${COPIA ? ` ${SELLO}` : ''}`)}
 Devolvé archivos_en_el_diff = el número del último renglón de ese comando (cuántos archivos cambiaron; 0 si no muestra
 nada).` : `Devolvé base = "${BASE}".`}
 
@@ -544,7 +550,7 @@ ${REPOS.map((r) => (copiaDe(r.repo)
     : `  git -C ${r.repo} diff ${r.base}              (lo commiteado y lo modificado del árbol de trabajo, contra su base)
   git -C ${r.repo} status --porcelain        (los archivos nuevos sin seguir, que el diff no muestra)`)).join('\n')}
 Nunca compares contra \`main\`, \`master\` ni otra rama local, ni un repo contra la base de otro: pueden mostrarte un
-cambio que no es el de la historia. ${CON_CONTEO ? `${cuantoCambio(REPOS.map((r, i) => `  (repo ${i + 1}) git -C ${r.repo} diff --stat --stat-count=1 --no-renames ${r.base}${copiaDe(r.repo) ? ` ${selloDe(r.repo)}` : ''}`).join('\n'))}
+cambio que no es el de la historia. ${CON_CONTEO ? `${cuantoCambio(REPOS.map((r, i) => `  (repo ${i + 1}) git -C ${cita(r.repo)} diff --stat --stat-count=1 --no-renames ${r.base}${copiaDe(r.repo) ? ` ${selloDe(r.repo)}` : ''}`).join('\n'))}
 Devolvé bases = una entrada por repo, con su número (el de arriba), lo que dijo git de su base y el número del último
 renglón de su comando (cuántos archivos cambiaron; 0 si no muestra nada):
 ${REPOS.map((_r, i) => `  { "n": ${i + 1}, "base_existe": <true o false>, "archivos_en_el_diff": <número> }`).join('\n')}` : `Devolvé bases = una entrada por repo, con su ruta y su base tal cual figuran acá y lo
@@ -1241,7 +1247,7 @@ const otraVezOtroDiff = (h) => {
 SEGUNDA VEZ: en tu vuelta anterior el diff que dijiste no tiene los archivos del cambio de la historia (el programa los
 contó). Puede que hayas comparado contra otra cosa: una rama, otra base, la carpeta viva en vez del sello. Corré de
 nuevo, tal cual, y revisá el cambio que muestra ese diff:
-${repos.map((r) => `  ${VARIOS ? `(repo ${REPOS.indexOf(r) + 1}) ` : ''}git -C ${r.repo} diff --stat --stat-count=1 --no-renames ${r.base}${copiaDe(r.repo) ? ` ${selloDe(r.repo)}` : ''}`).join('\n')}
+${repos.map((r) => `  ${VARIOS ? `(repo ${REPOS.indexOf(r) + 1}) ` : ''}git -C ${cita(r.repo)} diff --stat --stat-count=1 --no-renames ${r.base}${copiaDe(r.repo) ? ` ${selloDe(r.repo)}` : ''}`).join('\n')}
 Devolvé archivos_en_el_diff con el número del último renglón de lo que muestre, sin ajustarlo.`
 }
 const otraVezSinBase = (h) => (VARIOS ? `

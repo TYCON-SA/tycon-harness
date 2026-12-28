@@ -95,6 +95,22 @@ test('F3 PaseConResultado_HallazgosCierra: con el resultado anotado después del
   assert.match(l.gates(), /"name":"findings-pass"[^\n]*"status":"ok"/);
 });
 
+// 🔴 Falla con: frenar «Hallazgos» con el pase lanzado y abandonado por el dev (la salida que ofrece el pase no medido)
+test('F5 PaseAbandonado_HallazgosCierra: el abandono de ese lanzamiento pasa; el de otro lanzamiento no', (t) => {
+  const l = lab(t, { adversarial: LANZADO, adversarialSkip: { abandonado: true, runId: 'wf_1', at: at(-30) } });
+  const r = l.cerrar();
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  const otro = lab(t, { adversarial: LANZADO, adversarialSkip: { abandonado: true, runId: 'wf_viejo', at: at(-30) } });
+  assert.notEqual(otro.cerrar().status, 0, 'el abandono de otro lanzamiento no vale para éste');
+});
+
+// 🔴 Falla con: frenar «Hallazgos» con un salteo firmado cuando el pase no llegó a lanzarse
+test('F6 SalteoFirmadoSinLanzar_HallazgosCierra: sin lanzamiento y con salteo, cierra', (t) => {
+  const l = lab(t, { adversarialSkip: { forzado: true, motivo: 'firmado', at: at(-30) } });
+  const r = l.cerrar();
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+});
+
 // 🔴 Falla con: frenar «Hallazgos» cuando el pase no se lanzó (el portón puede saltearlo después, por riesgo bajo)
 test('F4 SinPaseLanzado_HallazgosCierraComoAntes: sin lanzamiento, el freno no mira', (t) => {
   const l = lab(t);

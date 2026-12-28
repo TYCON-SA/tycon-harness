@@ -182,6 +182,28 @@ test('C8 QuitadoRoto_NoSeLanza: una entrada de lo quitado que no es un objeto fr
   assert.equal(r.medido, false);
   assert.match(r.aviso, /\/tmp\/r/);
   assert.match(r.aviso, /quitado/);
+  // lo que no entró en el tope, con otra forma (un texto, un número que no es), también frena: volverlo 0 le diría a la
+  // lente de integración que no hubo más quitado
+  for (const roto of [{ borrados_mas: '3' }, { borrados_mas: -1 }, { quitado_mas: { archivos: 'dos', renglones: 4 } }, { quitado_mas: 'x' }]) {
+    const a = { ...ARGS, repos: [{ repo: '/tmp/r', base: BASE, files: ['scripts/x.js'], archivos_en_el_diff: 3, ...roto }] };
+    const o = await correr(a, (k) => bien(k));
+    assert.equal(o.cazas.length, 0, `con ${JSON.stringify(roto)} no se lanza`);
+    assert.equal(o.r.medido, false);
+  }
+});
+
+// 🔴 Falla con: un repo sin conteo que apaga la comparación por conteo de todos sin decirlo; o la ruta del repo sin
+// comillas en el comando del conteo (una carpeta con espacios hace fallar a cada cazador)
+test('C14 ConteoApagadoSeDice_RutaConEspacios: el aviso nombra el repo sin conteo; la ruta con espacios va entre comillas', async () => {
+  const BASE2 = 'abcdefabcdefabcdefabcdefabcdefabcdefabcd';
+  const args = { runDir: RUN, huella_del_carril: HUELLA, repos: [
+    { repo: '/tmp/a', base: BASE, files: ['x.js'], archivos_en_el_diff: 2 }, { repo: '/tmp/b', base: BASE2, files: ['y.js'] }] };
+  const { logs, cazas } = await correr(args, (k) => ({ lens: k, bases: [{ repo: '/tmp/a', base: BASE, base_existe: true }, { repo: '/tmp/b', base: BASE2, base_existe: true }], guardo_la_prueba: true, findings: [] }));
+  assert.ok(logs.some((m) => /sin el conteo de archivos de \/tmp\/b/.test(m)), logs.join('\n'));
+  assert.ok(cazas.every((c) => !/archivos_en_el_diff/.test(c.prompt)), 'sin el conteo de todos, se pide la base');
+  const conEspacios = { ...ARGS, repo: '/Users/Ana Pérez/repo' };
+  const o = await correr(conEspacios, (k) => bien(k));
+  assert.match(o.cazas[0].prompt, /git -C '\/Users\/Ana Pérez\/repo' diff --stat/);
 });
 
 // 🔴 Falla con: comparar el conteo contra el sello cuando el cazador mira la carpeta viva (lanzado a mano sin las copias)
