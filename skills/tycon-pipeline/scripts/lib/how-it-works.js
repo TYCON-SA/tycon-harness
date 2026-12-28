@@ -415,7 +415,7 @@ function readPacks({ treeDir, packsDir, origin, agentsDir = path.join(treeDir, '
       file: carpeta ? rel(path.join(n, carpeta, `${r.agent}.md`)) : rel(path.join(n, 'pack.json')),
       md: carpeta ? agentFileOf({ pack: n, json, agent: r.agent }) : null,
     })) : [];
-    out.push({ name: n, origin, dir: path.join(packsDir, n), reviewers, problems, missing, actions: json && Array.isArray(json.extraActions) ? json.extraActions : [] });
+    out.push({ name: n, origin, dir: path.join(packsDir, n), reviewers, problems, missing, extraActions: json && Array.isArray(json.extraActions) ? json.extraActions : [] });
   }
   return out;
 }
@@ -444,8 +444,8 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
     const [pack, id] = row.action.split('/');
     // con un paquete del mismo nombre en el árbol y en el perfil, el que trae la acción
     const delNombre = packs.filter((x) => x.name === pack);
-    const p = delNombre.find((x) => x.actions.some((a) => a && a.id === id)) || delNombre[0];
-    const crudas = p ? p.actions.filter((a) => a && a.id === id) : [];
+    const p = delNombre.find((x) => x.extraActions.some((a) => a && a.id === id)) || delNombre[0];
+    const crudas = p ? p.extraActions.filter((a) => a && a.id === id) : [];
     const mal = crudas.length === 1 ? EA.actionProblem(crudas[0]) : null;
     const why = !p ? { key: 'missing' } : p.problems.length ? { key: 'broken', pack, detail: p.problems[0] } : !crudas.length ? { key: 'missing' } : crudas.length > 1 ? { key: 'repeated', pack }
       : mal ? { key: 'invalid', detail: mal } : activos && !activos.includes(pack) ? { key: 'inactive', pack } : null;
