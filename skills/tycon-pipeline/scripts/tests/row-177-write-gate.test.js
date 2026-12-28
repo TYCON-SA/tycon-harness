@@ -92,6 +92,7 @@ function copiaSinMain() {
   const env = { ...process.env };
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
   execFileSync('git', ['-C', c, 'update-ref', '-d', 'refs/remotes/origin/main'], { stdio: 'pipe', env });
+  assert.notStrictEqual(spawnSync('git', ['-C', c, 'rev-parse', '-q', '--verify', 'refs/remotes/origin/main'], { env }).status, 0, 'la copia quedó sin main');
   return c;
 }
 
@@ -139,7 +140,8 @@ test('T1 Freno_LasDosConstanciasNuevas', (t) => {
   pasa(l, `node "${path.join(conMain, 'skills', 'tycon-pipeline', 'scripts', 'marker.js')}" runtime-waiver --help`, 'marker.js de un arnés en main', conMain);
   // sin main, lo que carga no está revisado: el freno no lo puede leer entero y el mismo comando frena
   const sinMain = copiaSinMain();
-  frena(l, `node "${path.join(sinMain, 'skills', 'tycon-pipeline', 'scripts', 'marker.js')}" runtime-waiver --help`, 'marker.js de un arnés sin main', sinMain);
+  const p = frena(l, `node "${path.join(sinMain, 'skills', 'tycon-pipeline', 'scripts', 'marker.js')}" runtime-waiver --help`, 'marker.js de un arnés sin main', sinMain);
+  assert.match(p.stderr, /NO SE PUEDE LEER ENTERO/, 'frena porque no puede leer entero lo que carga el guion, no por otra cosa');
 });
 
 test('T2 Camino1_GuionDeShell_Frena', (t) => {

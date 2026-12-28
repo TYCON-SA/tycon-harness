@@ -1468,6 +1468,7 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
     const env = { ...process.env };
     for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
     execFileSync('git', ['-C', c, 'update-ref', '-d', 'refs/remotes/origin/main'], { stdio: 'pipe', env });
+    assert.notStrictEqual(spawnSync('git', ['-C', c, 'rev-parse', '-q', '--verify', 'refs/remotes/origin/main'], { env }).status, 0, 'la copia quedó sin main');
     return path.join(c, 'skills', 'tycon-pipeline', 'scripts');
   })();
   const parteReal = path.join(conMain, '..', '..', '..', 'scripts', 'metrics', 'owner-cost.js');
@@ -1629,6 +1630,8 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
       `node ${parte} --repo ${clon} --since 2026-12-19 --until 2026-12-21 --out ${carpeta}/parte-real.md`,
     ]) cuenta(cmd, esperado, scripts);
   }
+  // sin main frena por lo que el lector no ve, no por otra cosa (el freno sin cargar, el guion que no está)
+  assert.match(String(consola(`node ${parteSinMain} --repo . --since 2026-12-19`, sinMain).block || ''), /lector de destinos no ve/);
   for (const cmd of [
     // python no entra en la excepción: ningún guion que destraba es de python
     `python3 ${work}/parte.py --repo . --out ${work}/parte.txt`,
