@@ -785,14 +785,11 @@ test('SkillAndHook_Renamed_RegisteredOnce @story-8.85 @ac-12', () => {
   const VIEJA = 'tycon-ado-story-wi';
   const NUEVA = 'tycon-story-work-item';
   const SK = path.join(ROOT, 'skills');
-  // el gancho vive en la integración de Azure DevOps; la skill vieja queda sólo con su reemplazo, que dice
-  // el nombre nuevo y manda a cargarla
+  // el gancho vive en la integración de Azure DevOps; la skill vieja, que sólo mandaba a la nueva, ya no viaja
+  // (decisión 324): su enlace en una máquina que la tenía lo saca la actualización, por colgado
   assert.ok(fs.existsSync(STORY_HOOK) && !fs.existsSync(path.join(SK, NUEVA, 'scripts', 'on-story-create.js')), 'el gancho vive en la integración');
   assert.match(fs.readFileSync(path.join(SK, NUEVA, 'SKILL.md'), 'utf8'), /^---\nname: tycon-story-work-item\n/);
-  assert.deepStrictEqual(fs.readdirSync(path.join(SK, VIEJA)), ['SKILL.md'], 'la carpeta vieja tiene sólo el reemplazo');
-  const reemplazo = fs.readFileSync(path.join(SK, VIEJA, 'SKILL.md'), 'utf8');
-  assert.match(reemplazo, /^---\nname: tycon-ado-story-wi\n/, 'el nombre viejo se sigue pudiendo invocar');
-  assert.match(reemplazo, /`tycon-story-work-item`/, 'y dice el nombre nuevo');
+  assert.ok(!fs.existsSync(path.join(SK, VIEJA)), 'la carpeta de la skill vieja ya no está');
   // el despachador lanza el gancho por la ruta nueva; «Cómo trabaja», con los ids neutros
   const disp = fs.readFileSync(path.join(SK, 'tycon-pipeline', 'scripts', 'dispatch.js'), 'utf8');
   assert.match(disp, /path\.join\(INTEGRATIONS_DIR, 'azure-devops', 'scripts', 'on-story-create\.js'\)/);
@@ -830,9 +827,9 @@ test('SkillAndHook_Renamed_RegisteredOnce @story-8.85 @ac-12', () => {
       assert.ok(cmds.some((c) => /hook-post-edit\.js/.test(c)), `${skill} ${platform}: el resto de la lista se registra`);
     }
   }
-  // en el núcleo, el nombre viejo sólo en el reemplazo, en la skill nueva (que lo cuenta) y en la lista de reemplazados;
+  // en el núcleo, el nombre viejo sólo en la skill nueva (que lo cuenta) y en la lista de reemplazados;
   // las pruebas lo nombran a propósito y version.json lo regenera la publicación
-  assert.deepStrictEqual(filesNaming(ROOT, VIEJA), ['scripts/setup/hooks-list.json', `skills/${NUEVA}/SKILL.md`, `skills/${VIEJA}/SKILL.md`].sort());
+  assert.deepStrictEqual(filesNaming(ROOT, VIEJA), ['scripts/setup/hooks-list.json', `skills/${NUEVA}/SKILL.md`].sort());
   // el mapa de renombres viaja sólo con el privado: con él debajo, no declara la carpeta vieja (la mudanza del gancho a
   // su integración la mira how-it-works.test.js)
   const mapa = path.join(ROOT, 'scripts', 'lib', 'renames.json');
