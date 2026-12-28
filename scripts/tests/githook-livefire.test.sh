@@ -67,6 +67,12 @@ montar() {
   cp "$HOOK_REPO" "$T/repo/.githooks/pre-commit"; chmod +x "$T/repo/.githooks/pre-commit"
   # el lint de stories vive en scripts/lib/: viaja con la carpeta
   cp -R "$RAIZ/scripts/lib" "$RAIZ/scripts/metrics" "$RAIZ/scripts/ci" "$T/repo/scripts/" 2>/dev/null
+  # los registros de scripts/ci, en su versión publicada (scripts/publishing/synthetic/): una copia propia del árbol los
+  # trae con sus datos, y sus claves contarían como «ya existía» para el freno de nombres en castellano (C-16)
+  local s
+  for s in "$RAIZ/scripts/publishing/synthetic/"*.json; do
+    [ -f "$T/repo/scripts/ci/$(basename "$s")" ] && cp "$s" "$T/repo/scripts/ci/"
+  done
   # sin la lista del candado de plataforma: el laboratorio no trae los conectores (integrations/), y una lista sin sus
   # manifiestos frena el commit por no poder contar. Sin los dos, el candado dice que no hay nada que contar
   rm -f "$T/repo/scripts/ci/neutrality-allowlist.json"

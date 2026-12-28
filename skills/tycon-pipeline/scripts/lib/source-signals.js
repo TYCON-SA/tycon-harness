@@ -412,7 +412,11 @@ function buscarEnRepo(repo, rels, { sha, cambios = [], senales, git = gitPorDefe
     const lista = typeof senales === 'function' ? senales(repo) : senales;
     const deLinea = lista.filter((s) => s.pattern).map((s) => ({ ...s, re: new RegExp(s.pattern) }));
     const deRuta = lista.filter((s) => s.path).map((s) => ({ ...s, re: new RegExp(s.path, 'i') }));
-    const sinSeguirDeGit = new Set(git(repo, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...rels]).split('\0').filter(Boolean));
+    // con más rutas que una tanda, la lista entera y sin rutas, cruzada con las pedidas: lo mismo para cada una, sin que git
+    // compare cada ruta contra cada archivo ni pase el tope de la línea de comandos (T-2368)
+    const pocas = require('./adhoc-base.js').porTandas(rels).length <= 1;
+    const listadas = git(repo, ['ls-files', '-z', '--others', '--exclude-standard', ...(pocas ? ['--', ...rels] : [])]).split('\0').filter(Boolean);
+    const sinSeguirDeGit = new Set(pocas ? listadas : rels.filter(((todas) => (r) => todas.has(r))(new Set(listadas))));
     const seguidos = rels.filter((r) => !sinSeguirDeGit.has(r));
     const lineas = [];
     if (sha && seguidos.length) {
@@ -446,6 +450,9 @@ function buscarEnRepo(repo, rels, { sha, cambios = [], senales, git = gitPorDefe
         if (out.binariosCubiertos && deLinea.some((s) => s.strength === 'strong' && aplica(s, b))) out.binariosCubiertos.push(b);
       }
     }
+    // lo sin seguimiento se mira archivo por archivo, sin juntar sus líneas: una carpeta generada sin ignorar (un giga de
+    // texto) no queda entera en memoria (T-2368). Sus hallazgos van después de los del diff, como siempre
+    const deLoNuevo = [];
     for (const rel of rels.filter((r) => sinSeguirDeGit.has(r) || !sha)) {
       let txt;
       try {
@@ -466,16 +473,25 @@ function buscarEnRepo(repo, rels, { sha, cambios = [], senales, git = gitPorDefe
         fallas.push(`${quien}: no pude leer ${rel} en ${repo} (${e && e.code ? e.code : String(e)})`);
         continue;
       }
-      txt.split('\n').forEach((t, i) => lineas.push({ file: rel, line: i + 1, borrada: false, texto: t }));
+      // las señales que no miran este archivo no encuentran nada en sus líneas
+      const suyas = deLinea.filter((s) => aplica(s, rel));
+      if (!suyas.length) continue;
+      txt.split('\n').forEach((t, i) => {
+        for (const s of suyas) if (s.re.test(t)) deLoNuevo.push({ id: s.id, strength: s.strength, says: s.says, repo, file: rel, line: i + 1, borrada: false, texto: corto(t) });
+      });
     }
     for (const l of lineas) {
       for (const s of deLinea) {
         if (aplica(s, l.file) && s.re.test(l.texto)) hallazgos.push({ id: s.id, strength: s.strength, says: s.says, repo, file: l.file, line: l.line, borrada: l.borrada, texto: corto(l.texto) });
       }
     }
+    for (const h of deLoNuevo) hallazgos.push(h);
     for (const rel of rels) {
-      if (!isCodeFile(rel)) continue;
-      for (const s of deRuta) if (s.re.test(rel)) hallazgos.push({ id: s.id, strength: s.strength, says: s.says, repo, file: rel, line: null, borrada: false, texto: '' });
+      // primero las señales de ruta, que casi nunca coinciden: «¿es código?» relee la configuración en cada pregunta, y
+      // con una carpeta generada eran miles de lecturas (T-2368)
+      const deEsta = deRuta.filter((s) => s.re.test(rel));
+      if (!deEsta.length || !isCodeFile(rel)) continue;
+      for (const s of deEsta) hallazgos.push({ id: s.id, strength: s.strength, says: s.says, repo, file: rel, line: null, borrada: false, texto: '' });
     }
     // un archivo que ya quedó «no medido» por no leerse como texto no se nombra dos veces
     const yaNoMedido = new Set(hallazgos.filter((h) => h.id === SIN_DETECTOR && h.repo === repo).map((h) => h.file));

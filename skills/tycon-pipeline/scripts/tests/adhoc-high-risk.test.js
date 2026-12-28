@@ -1083,14 +1083,29 @@ test('T23 SubagenteConGitQueNoContesta_SeAnotaIgual', { skip: process.platform =
   const bin = tmp('bin-');
   const disparo = path.join(bin, 'disparo');
   const gitReal = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-  const src = path.join(dir, 'src');
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"${src}"*"rev-parse --show-toplevel"*) : > "${disparo}"; echo "fatal: unable to read index" >&2; exit 128;; esac\nexec "${gitReal}" "$@"\n`, { mode: 0o755 });
+  // git no contesta en ningún lugar del repo: la carpeta del archivo hereda la búsqueda de la raíz (T-2368), y su falla
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"${dir}"*"rev-parse --show-toplevel"*) : > "${disparo}"; echo "fatal: unable to read index" >&2; exit 128;; esac\nexec "${gitReal}" "$@"\n`, { mode: 0o755 });
   const archivo = path.join(dir, 'src/a.js');
   escribir(dir, 'src/a.js', 'module.exports = 1;\n');
   comoSubagente(home, 's23', archivo, { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
   assert.ok(fs.existsSync(disparo), 'el git falso contestó con error: la prueba mide esa rama');
   assert.deepStrictEqual(adhocBase.ubicar(archivo).raiz, dir, 'con git sano el archivo está en el repo del carril');
   assert.ok(leerCarril(state, 's23').rutas.includes(archivo), 'ante la duda, se anota');
+});
+
+// 🔴 Falla con: una subcarpeta donde git falla de verdad (su propio `.git` roto) tomada por la del repo de arriba: el código
+// que un subagente escribe ahí se tomaría por trabajo medido. Se le pregunta a git, que no contesta, y se anota (T-2368).
+test('T23b SubcarpetaConGitRoto_SeAnotaIgual', () => {
+  const raiz = tmp('t23b-');
+  const home = tmp('home-');
+  const dir = repoConOrigen(raiz, 'producto');
+  const state = conCarril(home, 's23b', { rutas: [], bases: { [dir]: adhocBase.traerBase(dir) } });
+  escribir(dir, 'vendor/.git', 'esto no es un repo\n');
+  const archivo = path.join(dir, 'vendor/lib/a.js');
+  escribir(dir, 'vendor/lib/a.js', 'module.exports = 1;\n');
+  assert.ok(adhocBase.ubicar(archivo).falla, 'git no contesta en la subcarpeta del .git roto');
+  comoSubagente(home, 's23b', archivo);
+  assert.ok(leerCarril(state, 's23b').rutas.includes(archivo), 'ante la duda, se anota');
 });
 
 // 🔴 Falla con: un nombre que sólo parece de la carpeta de sondas (con `..`, o con `.advisors` dentro de src/) deja código sin anotar.
@@ -1131,10 +1146,12 @@ test('T26 RutaDelCarrilSinUbicar_LoDelSubagenteSeAnota', { skip: process.platfor
   const bin = tmp('bin-');
   const disparo = path.join(bin, 'disparo');
   const gitReal = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-  const lib = path.join(b, 'lib');
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"${lib}"*"rev-parse --show-toplevel"*) : > "${disparo}"; echo "fatal: unable to read index" >&2; exit 128;; esac\nexec "${gitReal}" "$@"\n`, { mode: 0o755 });
-  const archivo = path.join(b, 'src/nuevo.js');
-  escribir(b, 'src/nuevo.js', 'module.exports = 1;\n');
+  // git no contesta en el repo de la ruta anotada (cada carpeta hereda la búsqueda de su raíz, T-2368), y el código del
+  // subagente cae en un tercer repo que el carril no mide: sin esta regla, sería una sonda
+  const c = repoConOrigen(raiz, 'tercero');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"${b}"*"rev-parse --show-toplevel"*) : > "${disparo}"; echo "fatal: unable to read index" >&2; exit 128;; esac\nexec "${gitReal}" "$@"\n`, { mode: 0o755 });
+  const archivo = path.join(c, 'src/nuevo.js');
+  escribir(c, 'src/nuevo.js', 'module.exports = 1;\n');
   comoSubagente(home, 's26', archivo, { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
   assert.ok(fs.existsSync(disparo), 'git no ubicó la ruta anotada: la prueba mide esa rama');
   assert.ok(leerCarril(state, 's26').rutas.includes(archivo), 'con la lista de repos incompleta, se anota');
@@ -1383,11 +1400,19 @@ test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
   }
   // 🔴 Falla con: los guiones que despliegan a producción fuera de lo grave: sin carril, su edición pasaba y la frenaba
   // recién el guardar (T-1561)
-  const sinCarril = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js')).controlGraveSinCarril;
-  for (const rel of ['scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh']) {
-    const r = sinCarril(path.join(arnes, rel));
-    assert.ok(r && r.value, `${rel} sin carril: ${JSON.stringify(r)}`);
-  }
+  // La regla sólo mira los repos del arnés, y para saber cuál lo es carga el criterio del arnés instalado en la máquina.
+  // Una máquina sin el arnés instalado (el agente de la CI de noche) decide por el nombre de la carpeta, y la carpeta del
+  // checkout no lo nombra. Por eso se pregunta en otro proceso, con el criterio de ESTE árbol (TYCON_GUIDES_DIR): mide
+  // el código que se prueba y no depende de lo que tenga instalado la máquina.
+  const despliegue = ['scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh'];
+  // el código del otro proceso es fijo: la biblioteca, el árbol y las rutas le llegan como argumentos
+  const pregunta = spawnSync(process.execPath, ['-e',
+    'const [lib, raiz, ...rutas] = process.argv.slice(1); const s = require(lib);'
+    + ' process.stdout.write(JSON.stringify(rutas.map((rel) => s.controlGraveSinCarril(require("path").join(raiz, rel)))));',
+    path.join(SCRIPTS, 'lib', 'story-gate-io.js'), arnes, ...despliegue],
+  { encoding: 'utf8', env: { ...process.env, TYCON_GUIDES_DIR: arnes } });
+  assert.strictEqual(pregunta.status, 0, pregunta.stderr);
+  JSON.parse(pregunta.stdout).forEach((r, i) => assert.ok(r && r.value, `${despliegue[i]} sin carril: ${JSON.stringify(r)}`));
   // lo que salió de lo grave: en la historia sigue siendo de los controles, en el camino corto no
   for (const rel of ['scripts/hooks/pr-auto-complete-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {
     assert.equal(riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null }).rule, 'controles', `${rel} en la historia`);
