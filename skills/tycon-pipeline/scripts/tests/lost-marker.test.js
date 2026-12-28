@@ -33,6 +33,7 @@ const GUARD = path.join(RAIZ, 'scripts', 'hooks', 'safety-guard-pre.sh');
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const { inHarnessCopy } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'harness-copy.js'));
 const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
+const { modoPredeterminado } = require('./lib/mode-run.js');
 // el guion dentro del texto de un comando: en Windows va con `/`, como lo escribe un agente (bash se come cada `\`)
 const conElGuion = (command, guion) => command.split(MARKER).join(shellPath(guion));
 const TUID = 'toolu_8121';
@@ -71,12 +72,14 @@ function entorno() {
   fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
   git('add', '.');
   git('commit', '-qm', 'inicio');
+  // con la llave de los modos prendida, la ejecución abre con el modo predeterminado ya elegido
+  const modo = modoPredeterminado({ casa: home, dir: repo });
 
   const env = (sid, extra = {}) => {
     const e = { ...process.env };
     for (const k of Object.keys(e)) if (/^TYCON_|^CODEX_SESSION_ID$|^CLAUDE_CODE_SESSION_ID$/.test(k)) delete e[k];
     Object.assign(e, { HOME: home, USERPROFILE: home, TYCON_LANE_LLM: '0', TYCON_HOME: '', TYCON_TIME_TRACKING: 'none',
-      TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_GUIDES_DIR: RAIZ });
+      TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_GUIDES_DIR: RAIZ, ...modo.env });
     if (sid) e.CLAUDE_CODE_SESSION_ID = sid;
     return Object.assign(e, extra);
   };

@@ -26,6 +26,7 @@ const SCRIPTS = path.join(__dirname, '..');
 const SKILL = path.join(SCRIPTS, '..');
 const RAIZ = path.join(SKILL, '..', '..');
 const S = () => require(path.join(SCRIPTS, 'lib', 'steps.js'));
+const { modoPredeterminado } = require('./lib/mode-run.js');
 
 // La tabla, escrita acá a propósito: es la de la story, no la del código que se prueba.
 const TABLA = [
@@ -76,9 +77,11 @@ function entorno({ ado = false } = {}) {
   fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
   git('add', '.');
   git('commit', '-qm', 'inicio');
+  // con la llave de los modos prendida, el arranque abre con el modo predeterminado ya elegido en la rama
+  const modo = modoPredeterminado({ casa: home, dir: repo });
   const env = (sid, extra) => ({
     ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
-    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', ...(extra || {}),
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', ...modo.env, ...(extra || {}),
   });
   const correr = (script, args, sid, input, extra) => spawnSync('node', [path.join(SCRIPTS, script), ...args], {
     encoding: 'utf8', env: env(sid, extra), input: input === undefined ? '' : input, cwd: repo,

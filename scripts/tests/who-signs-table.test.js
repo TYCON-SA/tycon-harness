@@ -238,13 +238,28 @@ test('T6 TablaModosPorFirma_AdhocConVariasFichas @story-10.35 @ac-6', () => {
   }
 });
 
+// 🔴 Falla con: la llave del dev firmada por la coordinadora en algún modo, también con la suspensión del perfil o la
+// llave del dueño puestas (decisiones 338 y 341). Que cada celda sea lo que decide el código lo mide T5
+test('Llave_NuncaLaFirmaLaCoordinadora_NiConLaSuspension', () => {
+  const fila = TABLA.filas['escape:aflojar-el-repo'];
+  assert.ok(fila, 'la firma tiene su fila');
+  assert.deepStrictEqual(Object.keys(fila).sort(), [...M.MODOS].sort(), 'una celda por modo');
+  assert.deepStrictEqual(Object.entries(fila).filter(([, q]) => quienDe(q) !== 'dueno'), [], 'en cada modo la da una persona');
+  // directo: ni un perfil que la delega ni la marca de dueño ausente se la dan a la coordinadora
+  const DS = require(path.join(__dirname, '..', 'lib', 'delegated-signing.js'));
+  const d = DS.delegaSinVentana({ firma: 'escape:aflojar-el-repo', sesion: 'ses-coord', destino: 'ses-a', ausente: true,
+    perfil: () => ({ delegated_signing: ['escape:aflojar-el-repo'], owner_only: [], delegated_machines: [] }), huella: () => ({ huella: 'a1b2c3d4e5f60718' }) });
+  assert.strictEqual(d.ok, false, JSON.stringify(d));
+  assert.strictEqual(d.motivo, DS.NUNCA_DELEGABLES.get('escape:aflojar-el-repo'));
+});
+
 // T7 TablaModosPorFirma_FirmaSinFila_Rojo
 // 🔴 Falla con: sumar una firma al catálogo sin su fila, o dejar la fila de una firma retirada.
 test('T7 TablaModosPorFirma_FirmaSinFila_Rojo @story-10.35 @ac-7', () => {
-  const ids = [...cat.SIGNATURES.map((s) => s.id).filter((id) => id !== 'browser-test'), 'firma-nueva-de-juguete'];
+  const ids = [...cat.SIGNATURES.map((s) => s.id).filter((id) => id !== 'escape:aflojar-el-repo'), 'firma-nueva-de-juguete'];
   const rojo = validarTabla(TABLA, { ids, decide: () => ({ quien: 'dueno' }), hoy: () => 'dueno' }).filter((t) => /fila/.test(t));
   assert.ok(rojo.some((t) => t.includes('firma-nueva-de-juguete') && /no tiene su fila/.test(t)), rojo.join('\n'));
-  assert.ok(rojo.some((t) => t.includes('browser-test') && /ya no está en el catálogo/.test(t)), rojo.join('\n'));
+  assert.ok(rojo.some((t) => t.includes('escape:aflojar-el-repo') && /ya no está en el catálogo/.test(t)), rojo.join('\n'));
 });
 
 // T23 QuienFirma_NoPudoLeer_ElDueno

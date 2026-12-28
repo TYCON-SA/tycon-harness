@@ -2768,7 +2768,32 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
   };
   const pideRevisores = (r) => !!(r && /revisores/.test(r.texto || ''));
 
-  test('T2136-14 CasoReal_UsuarioYPermisos_ConArchivosSinVersionar_UnClickDePuntaAPunta (T-2136 §1 y §2 A)', (t) => {
+  /**
+   * Los paquetes activos del caso, fijados por la prueba y no por el árbol: el de la suite (cubre todo, nunca dispara) y,
+   * con `permisos`, uno que declara un permiso en SQL como señal fuerte, como lo hace un paquete de base de datos de la
+   * organización. Sin fijarlos, el resultado depende de los paquetes que traiga el árbol.
+   */
+  function paquetesDelCaso(t, { permisos }) {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'paquetes-caso-')));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const paquete = (nombre, senal) => {
+      fs.mkdirSync(path.join(dir, nombre, 'agents'), { recursive: true });
+      fs.writeFileSync(path.join(dir, nombre, 'agents', `rev-${nombre}.md`), `---\nname: rev-${nombre}\n---\n# rev-${nombre}\n`);
+      fs.writeFileSync(path.join(dir, nombre, 'pack.json'), JSON.stringify({ name: nombre, description: 'paquete del caso',
+        reviewers: [{ agent: `rev-${nombre}`, group: 'condicional', when: { files: '\\.nunca-esto$' }, surface: { paths: ['**/*.nunca-esto'] }, depth: 'lean', prefixes: [nombre.slice(0, 3).toUpperCase()] }],
+        shortPathSignals: [senal] }));
+    };
+    paquete('datos-de-prueba', { id: 'datos-de-prueba', strength: 'strong', pattern: '(?!)', says: 'nunca dispara' });
+    if (permisos) {
+      paquete('base-de-prueba', { id: 'permiso-sql', strength: 'strong', files: ['**/*.sql'],
+        pattern: '^\\s*(?:[Gg][Rr][Aa][Nn][Tt]|[Rr][Ee][Vv][Oo][Kk][Ee]|[Dd][Ee][Nn][Yy])\\b', says: 'un permiso en SQL' });
+    }
+    const antes = process.env.TYCON_PACKS_DIR;
+    process.env.TYCON_PACKS_DIR = dir;
+    t.after(() => { if (antes === undefined) delete process.env.TYCON_PACKS_DIR; else process.env.TYCON_PACKS_DIR = antes; });
+  }
+
+  test('T2136-14 CasoReal_UsuarioYPermisos_ConArchivosSinVersionar_UnClickSinPermisos_DosConUnGrant (T-2136 §1 y §2 A)', async (t) => {
     // the rule's 5 s limit counts from its saved reading, and here every step runs in one process (each hook is its own
     // in real use): on a slow Windows the save came 8-10 s later and the reading had expired. The clock stands still
     const rp = RP();
@@ -2776,9 +2801,27 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
     const t0 = Date.now();
     rp.paraPruebas.reloj = () => t0;
     t.after(() => { rp.paraPruebas.reloj = clock; });
-    const d = producto(t, CASO);
+    // un .sql suelto que da permisos pide además el click de los datos cuando la organización activa un paquete que
+    // declara los permisos como señal. Sin permisos, un solo click: el de abrir
+    await t.test('con un GRANT y el paquete que declara los permisos: dos clicks, el segundo por los permisos', (tt) => {
+      paquetesDelCaso(tt, { permisos: true });
+      const d = producto(tt, CASO);
+      sinVersionar(d);
+      const abs = Object.entries(CASO).map(([rel, c]) => escribir(d, rel, c.replace(/AppVentas/g, 'AppVentas2')));
+      const a = AB().conBase({ allowedFiles: abs, files: [], bases: {} }, d).adhoc;
+      const alAbrir = AB().datosAlAbrir(a, [d]);
+      assert.ok(alAbrir.huella, 'el control de datos pide su click');
+      assert.match(JSON.stringify(alAbrir.hallazgos), /permiso en SQL/, 'por el permiso del .sql');
+      git(d, 'add', '--', ...abs);
+      const sid = 'ses-caso-real-permisos';
+      const h = casaConCarril(tt, sid, { allowedFiles: abs, files: abs, bases: a.bases, cwd: d, via: 'click' });
+      assert.strictEqual(1 + clicksAlGuardar(d, sid, h), 2, 'el de abrir y el de los datos, al guardar');
+    });
+    paquetesDelCaso(t, { permisos: true });
+    const SIN_PERMISOS = { ...CASO, 'Herramientas/CambioUsuario/1-crear-usuario.sql': USUARIO.split('\n').filter((l) => !/^GRANT\b/.test(l)).join('\n') };
+    const d = producto(t, SIN_PERMISOS);
     sinVersionar(d);
-    const abs = Object.entries(CASO).map(([rel, c]) => escribir(d, rel, c.replace(/AppVentas/g, 'AppVentas2')));
+    const abs = Object.entries(SIN_PERMISOS).map(([rel, c]) => escribir(d, rel, c.replace(/AppVentas/g, 'AppVentas2')));
     // crear un usuario o dar permisos no es del esquema: el .sql es suelto
     assert.deepStrictEqual(RP().sqlSuelto(d, 'Herramientas/CambioUsuario/1-crear-usuario.sql'), { suelto: true });
     // en el camino corto la lista no es de riesgo alto; abrirla la firma una persona (el .sql es del portón fuera del
