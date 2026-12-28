@@ -327,7 +327,13 @@ test('T5 PipelineStart_ConRegistro_PendientesDelModo @story-9.7 @ac-3', () => {
 test('T13 PipelineStart_ModoSinHistoria_NoArranca @story-9.7 @ac-12', () => {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
-  const r = E.arrancar('s-t13');
+  let r = E.arrancar('s-t13');
+  if (WMC.LIVE) {
+    // con la llave prendida, un registro sin historia vuelve a ofrecer el cuadro: la persona contesta «Cambio chico»
+    const q = JSON.parse(r.stdout).pauses.find((x) => x.id === 'modo-sin-elegir').cuadro.questions[0].question;
+    clickear(E.casa, 's-t13', q, 'Cambio chico', Date.now());
+    r = E.arrancar('s-t13');
+  }
   const out = JSON.parse(r.stdout);
   const p = (out.pauses || []).find((x) => x.id === 'modo-sin-historia');
   assert.ok(p, r.stdout);
@@ -844,9 +850,18 @@ test('T33 Constancia_CierreDespuesDelMerge @story-9.7 @ac-7 @ac-32', () => {
   fs.rmSync(G.activo('s-t33c'), { force: true });
   // la historia quedó in-progress sin corrida: se reabre como la reabre una persona, y arranca otra corrida
   fs.writeFileSync(G.story, fs.readFileSync(G.story, 'utf8').replace(/^status: in-progress$/m, 'status: ready-for-dev'));
-  const otra = G.arrancar('s-t33d');
-  assert.equal(otra.status, 0, otra.stderr + otra.stdout);
-  assert.equal(fs.existsSync(lugarG.file), false, 'sin modo, el arranque la borra');
+  let otra = G.arrancar('s-t33d');
+  if (WMC.LIVE) {
+    // con la llave prendida, el arranque sin registro pide el modo: la persona contesta otro que el de la constancia vieja
+    const q = JSON.parse(otra.stdout).pauses.find((x) => x.id === 'modo-sin-elegir').cuadro.questions[0].question;
+    clickear(G.casa, 's-t33d', q, 'Funcionalidad nueva', Date.now());
+    otra = G.arrancar('s-t33d');
+    assert.equal(otra.status, 0, otra.stderr + otra.stdout);
+    assert.notEqual(fs.existsSync(lugarG.file) && fs.readFileSync(lugarG.file, 'utf8'), guardada, 'el arranque no deja la constancia vieja');
+  } else {
+    assert.equal(otra.status, 0, otra.stderr + otra.stdout);
+    assert.equal(fs.existsSync(lugarG.file), false, 'sin modo, el arranque la borra');
+  }
   fs.mkdirSync(path.dirname(lugarG.file), { recursive: true });
   fs.writeFileSync(lugarG.file, guardada);
   assert.match(RM.checkStamp(G.leer('s-t33d')) || '', /constancia del modo/, 'repuesta, el cierre frena');
@@ -1125,6 +1140,55 @@ test('RunMode_ModoMasExigente_LoElijaAlguienONo_Vale', () => {
     if (solo) llegaSolo(E, {}); else elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
     assert.equal(de(corrida).workMode.id, 'new-feature', `solo: ${solo}`);
   }
+});
+
+/** El registro del arreglo que abre la coordinadora por delegación en `dir`, con su firma en la máquina de `E`. */
+function delegar(E, dir) {
+  const ts = new Date(AHORA - 1000).toISOString();
+  const f = require(path.join(RAIZ, 'scripts', 'lib', 'signature-log.js')).appendSignature({ signature: 'adhoc-lane', via: 'delegation', orderedBy: 'coord-1', target: 'ses-noche', reason: 'x', home: E.casa, now: AHORA - 1000, huella: () => ({ huella: 'm' }),
+    gatesLine: { ts, name: 'adhoc-lane-signed', status: 'ok', via: 'delegacion', sesion: 'coord-1', destino: 'ses-noche', resumen: 'x' } });
+  assert.equal(f.ok, true, f.error);
+  const r = WMC.atEntry({ live: true, ahora: AHORA, presencia: { causa: 'owner-away' }, casa: E.casa, tree: perfil(), sesion: 'coord-1', sesionDeTrabajo: 'ses-noche', repo: dir, firma: { via: 'delegacion' }, why: 'un arreglo' });
+  assert.equal(r.ok, true, r.motivo);
+  assert.deepEqual([r.registro.modo, r.registro.sin_persona_por], ['small-change', 'delegacion']);
+  return r;
+}
+
+test('RunMode_ArregloDelegado_NoLeBajaElModoALaHistoriaAbierta', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  assert.equal(E.arrancar('s-deleg').status, 0);
+  const suyo = E.leer('s-deleg');
+  // se abrió en otra copia de la misma rama, donde era el primero, y llega por git
+  const otra = repoDePrueba().dir;
+  const { archivo } = delegar(E, otra);
+  assert.equal(WMC.read({ repo: otra, casa: E.casa }).vigente.modo, 'small-change', 'para su arreglo vale');
+  fs.copyFileSync(archivo, path.join(E.dir, '.tycon', 'work-mode-choices', path.basename(archivo)));
+  assert.equal(WMC.read({ repo: E.dir, casa: E.casa }).aceptados.length, 2, 'llegó y su firma está');
+  E.siguiente('s-deleg');
+  const m = E.leer('s-deleg');
+  assert.deepEqual([m.workMode, m.stepsPending], [suyo.workMode, suyo.stepsPending]);
+  const { lines } = WMC.prLine({ repo: E.dir, casa: E.casa });
+  assert.match(lines[0], /^Modo de trabajo: Funcionalidad nueva · eligió /);
+  assert.ok(lines.includes('Registro del modo que no cuenta: «Cambio chico» no lo eligió una persona, y pide menos que el modo del cambio'), lines.join('\n'));
+});
+
+test('RunMode_ArregloDelegado_ConUnRegistroIlegible_SeDiceYNoBajaLaCorrida', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  const de = (m) => RM.sync(m, { casa: E.casa, log: () => {} }).marker;
+  const corrida = de(marcador({ hechos: ['start'], extra: { repoPath: E.dir } }));
+  const carpeta = path.join(E.dir, '.tycon', 'work-mode-choices');
+  const suyo = path.join(carpeta, fs.readdirSync(carpeta)[0]);
+  const texto = fs.readFileSync(suyo, 'utf8');
+  fs.writeFileSync(suyo, '<<<<<<< HEAD');
+  const r = delegar(E, E.dir);
+  assert.match(r.aviso, /no pude leer .+, del registro del modo/);
+  assert.deepEqual(de(corrida).workMode, corrida.workMode, 'la historia abierta sigue con el suyo');
+  assert.ok(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.some((l) => l.startsWith('Registro del modo que no cuenta: no pude leer ')));
+  // arreglado el archivo, la rama vuelve a tener el que eligió la persona
+  fs.writeFileSync(suyo, texto);
+  assert.equal(WMC.read({ repo: E.dir, casa: E.casa }).vigente.nombre, 'Mejora');
 });
 
 test('RunMode_PasoQueSumoUnaRegla_NoEsOtroModoNiLoHaceMasExigente', () => {

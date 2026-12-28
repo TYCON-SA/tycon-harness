@@ -15,7 +15,8 @@
  * Qué vale en la CI («ejecución registrada»). La CI no ve el registro de aprobaciones de la máquina: se fija que el
  * archivo tenga las claves del registro, que la copia del modo sea un modo válido y la de su huella, y que el cuadro
  * tenga sus cinco campos, la firma `work-mode`, una vía de persona, la huella del archivo y una aprobación que no se usó
- * en la base ni en otro registro del pedido. Un registro sin persona va sin cuadro y con el modo predeterminado.
+ * en la base ni en otro registro del pedido. Un registro sin persona va sin cuadro y con el modo predeterminado, o con uno
+ * sin historia ni prioridad si lo abrió una delegación: su firma tampoco se ve acá, y por eso no perdona nada.
  *
  * Lo que el modo perdona, sólo en freno y sólo si todos los modos vigentes lo tienen apagado: la evidencia de cierre
  * (sin «Probar en vivo»), el registro de autoría (sin revisores ni revisión a fondo) y el registro de aprobaciones (sin
@@ -176,9 +177,9 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
   const problemas = wm().validateMode(reg.copia);
   if (problemas.length) return no(`la copia no es un modo válido (${problemas[0]})`);
   if (sinPersona) {
-    if (reg.copia.default !== true) return no('sin persona con un modo que no era el predeterminado');
     if (reg.eligio !== null) return no('sin persona con alguien que eligió');
-    if (!W.CAUSAS.includes(reg.sin_persona_por)) return no('sin persona sin una causa conocida');
+    const mal = W.malSinPersona(reg);
+    if (mal) return no(mal);
     return { ok: true, registro: W.withFullCopy(reg, { log }) };
   }
   const c = reg.cuadro;

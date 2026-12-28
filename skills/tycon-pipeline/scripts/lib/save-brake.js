@@ -3188,7 +3188,7 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
     if (registrar) {
       const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
       require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'touched-tests', status: frena ? 'blocked' : 'noted', estado: d.estado, reason: `camino corto: ${d.texto}`,
-        archivos: d.archivos.slice(0, 10), modo: wm.id, ...(delRegistro ? { repo: delRegistro } : {}) });
+        archivos: d.archivos.slice(0, 10), motivo: d.motivo, modo: wm.id, ...(delRegistro ? { repo: delRegistro } : {}) });
     }
     return frena ? { texto: `🛑 ${d.texto}.` } : null;
   };

@@ -272,7 +272,7 @@ test('T18 LectorIncompleto_ElFrenoNoCarga', () => {
     `if (${JSON.stringify(quitar)}) { require.cache[p].exports = { ...real }; delete require.cache[p].exports[${JSON.stringify(quitar)}]; }`,
     `try { require(${JSON.stringify(words)}); console.log('cargó'); } catch (e) { console.log(e.message); }`,
   ].join('\n')], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
-  assert.match(probe('forDelShell').stdout, /no está entero: falta forDelShell/);
-  assert.match(probe('anotarFallas').stdout, /no está entero: falta anotarFallas/);
+  assert.match(probe('forDelShell').stdout, /no está entero: falta forDelShell \(reinstalá el arnés\)/);
+  assert.match(probe('anotarFallas').stdout, /no está entero: falta anotarFallas \(reinstalá el arnés\)/);
   assert.match(probe('').stdout, /cargó/);
 });
