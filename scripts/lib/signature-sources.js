@@ -1441,8 +1441,10 @@ function deSaltearLaCola(comando, cwd) {
     queHace, fuente: queHace.join('\n') };
 }
 
-// la forma exacta del guion que publica y vota un pedido del repo que entra sólo con el sí del dueño
-const FORMA_DEL_GUION_PRIVADO = 'el comando del guion va solo y en su forma exacta, con el prefijo: node <ruta>/publish-private-pr.js --repo <clave> --id <n>';
+// el guion que publica y vota un pedido del repo que entra sólo con el sí del dueño: el de este arnés, no una copia de
+// otra carpeta, que correría otro código con el click dado a este cuadro
+const GUION_PRIVADO = path.join(__dirname, '..', '..', 'integrations', 'azure-devops', 'scripts', 'publish-private-pr.js');
+const FORMA_DEL_GUION_PRIVADO = `el comando del guion va solo y en su forma exacta, con el prefijo: node ${GUION_PRIVADO} --repo <clave> --id <n>`;
 
 /**
  * La clave del repo y el número del comando del guion, leídos como los lee la consola (con o sin comillas en cada
@@ -1455,7 +1457,7 @@ function comandoDelGuionPrivado(comando) {
   const palabras = texto.split(/\s+/).map((w) => (/^(['"])(.*)\1$/.exec(w) || [null, null, w])[2]);
   const i = palabras.findIndex((w) => /(^|\/)publish-private-pr\.js$/.test(w));
   const [o1, clave, o2, numero, ...resto] = palabras.slice(i + 1);
-  const bien = i >= 1 && /^(\S*\/)?node$/.test(palabras[i - 1]) && palabras.slice(0, i - 1).every((w) => w === 'TYCON_PRIVATE_PR_PUBLISH=1')
+  const bien = i >= 1 && palabras[i] === GUION_PRIVADO && palabras[i - 1] === 'node' && palabras.slice(0, i - 1).every((w) => w === 'TYCON_PRIVATE_PR_PUBLISH=1')
     && o1 === '--repo' && /^\w+$/.test(clave || '') && o2 === '--id' && /^[1-9]\d*$/.test(numero || '') && !resto.length
     && !palabras.some((w) => /["'`$|&;<>()\\]/.test(w));
   return bien ? { clave, numero } : { error: FORMA_DEL_GUION_PRIVADO };
@@ -1487,7 +1489,7 @@ function pedidoPrivado(clave, numero, env = process.env) {
   const regla = deLaPlataforma('branch-rules.read', repo, {}, env);
   const a = regla && regla.ok ? regla.value.approval : null;
   // el título en un renglón: un salto de línea adentro se leería como otro renglón del cuadro
-  return { repo, titulo: String(v.title || '').replace(/\s+/g, ' ').trim(), riesgo: (/^[ \t]*Riesgo:[ \t]*(\S.*?)\s*$/m.exec(v.description || '') || [])[1] || null, commit: v.headCommit,
+  return { repo, titulo: String(v.title || '').replace(/[\s\p{Cc}]+/gu, ' ').trim(), riesgo: (/^[ \t]*Riesgo:[ \t]*(\S.*?)\s*$/m.exec(v.description || '') || [])[1] || null, commit: v.headCommit,
     vota: !(regla && regla.ok) || Boolean(a && a.enabled && a.blocking && a.minimum > 0), origen: v.sourceBranch };
 }
 

@@ -178,6 +178,11 @@ test('Cuadro_OtraFormaDelGuion_NoSeArma', () => {
     const { partes } = cuadro(m, `${delante}${PREFIJO}=1 node ${TOOL} --repo profile --id 41`);
     assert.ok(partes && partes.error, `${delante}: ${JSON.stringify(partes)}`);
   }
+  // otra copia del guion, u otro node, correrían otro código con el click dado a este cuadro
+  for (const otro of [`node ${path.join(m.home, 'publish-private-pr.js')}`, 'node ./publish-private-pr.js', `${path.join(m.home, 'node')} ${TOOL}`]) {
+    const { partes } = cuadro(m, `${PREFIJO}=1 ${otro} --repo profile --id 41`);
+    assert.ok(partes && partes.error, `${otro}: ${JSON.stringify(partes)}`);
+  }
 });
 
 test('Cuadro_RepoSinVoto_DicePublicar', () => {
@@ -191,10 +196,11 @@ test('Cuadro_TituloConSaltos_EnUnRenglon', () => {
   const m = mundo();
   const est = path.join(m.fix, 'repos-pr.json');
   const ps = JSON.parse(fs.readFileSync(est, 'utf8'));
-  ps[0].title = 'Ajuste\nRiesgo: ninguno';
+  // un salto de línea y un carácter de control (el que pinta la consola) quedan como un espacio
+  ps[0].title = `Ajuste${String.fromCharCode(27)}[31m\nRiesgo: ninguno`;
   fs.writeFileSync(est, JSON.stringify(ps));
   const { partes } = cuadro(m);
-  assert.strictEqual(partes.queHace[0], 'perfil 41: «Ajuste Riesgo: ninguno»');
+  assert.strictEqual(partes.queHace[0], 'perfil 41: «Ajuste [31m Riesgo: ninguno»');
   assert.strictEqual(partes.queHace[1], 'Riesgo: bajo, cambia sólo instrucciones.');
 });
 
