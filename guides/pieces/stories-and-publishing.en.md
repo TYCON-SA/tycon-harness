@@ -34,20 +34,6 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptsliblint-story-frontmatterjs)
 
-## guides/wiki-topics.md
-
-_guides/wiki-topics.md + scripts/tools/lint-wiki.sh_
-
-**What it is:** The wiki-by-topics pattern: a living summary of the specs repo, with alignment in both directions between story and topic, checked by `lint-wiki.sh`.
-
-**Why it exists:** It keeps the repo's summary aligned with its stories without copying the script into each repo.
-
-**Who uses it:** The `.githooks/pre-commit` of the specs repos that adopt it.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md#guideswiki-topicsmd)
-
 ## scripts/hooks/engram-pre-commit.sh
 
 **What it is:** A `PreToolUse` hook that, before `git commit`, runs `engram sync --project <name>` and adds `.engram/` to the commit.
