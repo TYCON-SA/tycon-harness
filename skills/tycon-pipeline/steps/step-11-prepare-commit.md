@@ -272,6 +272,14 @@ firma de control del dueño, que no cambia.
    La foto de este paso no mira el estado de la historia: pasarla a `review` después de cerrarlo no la vence.
 4. **commitear** con el mensaje, la historia adentro: no pregunta. Después, **empujar** la rama de trabajo: tampoco
    pregunta.
+   **Si vas a preguntarle a la persona si se sube** (lo pidió, o el empuje no corre sin ella), no armes un cuadro propio:
+   el cuadro es el que imprime `node ~/.claude/tycon-harness/scripts/lib/keep-local-choice.js question --repo <carpeta del repo>`,
+   tal cual, con su pregunta y sus dos opciones. Si no ibas a preguntar, no preguntes: este paso empuja solo. Con
+   «Subirlo y abrir el pedido», seguí con el punto 5. Con **«Solo dejarlo local»** el gancho de los clicks lo anota con
+   ese commit y esa rama: no empujes ni vuelvas a preguntar por el empuje, y cerrá la ejecución con `marker.js clear`
+   (punto 6), que no pide pedido para ese repo. El aviso de trabajo sin subir lo dice una vez al cerrar el turno, sin
+   retenerlo, y /wip lo muestra mientras no se suba. La elección vale sólo con ese cuadro: un texto («dejalo local»)
+   no la anota, y un commit nuevo encima, otra rama u otro repo vuelven a pedir el empuje como siempre.
 5. Recién ahí, **abrir los pull requests**: la ventana de permiso pregunta, con la evidencia. Antes de pedir la
    aprobación, mostrale a la persona los renglones de la corrida, uno por paso con su motivo
    (`node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/run-lines.js --story <ruta de la story>`), tal cual.

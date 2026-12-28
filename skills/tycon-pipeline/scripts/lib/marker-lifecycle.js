@@ -1096,9 +1096,16 @@ function cmdPr(numRaw, rest = []) {
  * entrada no reconoce esa fusión como de esta historia, y el cierre no puede esperar su compilación. Nunca tira.
  */
 function pedidosDeLaCorrida(marker) {
-  const out = { pedidos: [], faltan: [], problemas: [] };
+  const out = { pedidos: [], faltan: [], problemas: [], locales: [] };
   try {
     const SR = require('./story-requests.js');
+    // «Solo dejarlo local» elegido por la persona en el cuadro de guardar: ese repo, en su rama y su commit, no lleva pedido
+    let KL = null;
+    let elegidas = [];
+    try {
+      KL = require('../../../../scripts/lib/keep-local-choice.js');
+      elegidas = KL.elecciones({ casa: KL.casaDeLasElecciones() });
+    } catch (e) { out.problemas.push(`no pude leer si la persona eligió dejar algún repo local (${e.message})`); }
     const storyFile = resolveStoryPath(marker.storyPath, marker);
     const { key } = require('./evidence-key.js').keyInfoOr(storyFile, String(marker.storyId));
     const { dir } = require('./evidence-config.js').evidenceDirForStory(storyFile, marker.repoPath);
@@ -1124,6 +1131,8 @@ function pedidosDeLaCorrida(marker) {
         continue;
       }
       if ((marker.noPr || {})[nombre]) continue;
+      const local = KL && elegidas.length ? KL.eleccionDeLaPunta({ repo, lista: elegidas }) : null;
+      if (local) { out.locales.push({ repo, nombre, rama: local.rama, commit: local.sha }); continue; }
       // sólo los commits de esta corrida: los de la historia escrita antes, o los de `dev` en un hermano, no piden pedido
       const r = git(repo, ['rev-list', '--count', ...(marker.startedAt ? [`--since=${marker.startedAt}`] : []), 'origin/main..HEAD']);
       if (r.status !== 0) out.problemas.push(`${nombre}: no pude ver si tiene commits sin pedido anotado (git no contestó)`);
@@ -1148,6 +1157,10 @@ function avisarPedidosSinAnotar(marker) {
 function frenarSiFaltanPedidos(marker) {
   if (!marker || !marker.storyId || !STEPS_LIB.isDone(marker, 'prepare-commit')) return;
   const p = pedidosDeLaCorrida(marker);
+  for (const l of p.locales) {
+    process.stderr.write(`[marker] ${l.nombre}: queda sólo en local, como eligió la persona en el cuadro (${l.rama} @ ${l.commit.slice(0, 7)}): no lleva pedido.\n`);
+    appendLog('gates.log', { name: 'clear-keep-local', story: marker.storyId, repo: l.nombre, rama: l.rama, commit: l.commit });
+  }
   if (!p.faltan.length) return;
   console.error(`marker.js clear: ${p.faltan.join(', ')} ${p.faltan.length === 1 ? 'tiene' : 'tienen'} commits de la corrida y sin pedido anotado. `
     + 'Sin el pedido de cada repo no se espera su compilación y la corrida no se puede dar por lista: abrí el pedido y anotalo con '

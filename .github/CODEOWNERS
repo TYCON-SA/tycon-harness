@@ -198,6 +198,7 @@
 /scripts/lib/http-get.js @TYCON-SA/harness-owners
 /scripts/lib/installed-packs.js @TYCON-SA/harness-owners
 /scripts/lib/integrations.js @TYCON-SA/harness-owners
+/scripts/lib/keep-local-choice.js @TYCON-SA/harness-owners
 /scripts/lib/known-secrets.js @TYCON-SA/harness-owners
 /scripts/lib/lab-home.js @TYCON-SA/harness-owners
 /scripts/lib/legacy-names.js @TYCON-SA/harness-owners
