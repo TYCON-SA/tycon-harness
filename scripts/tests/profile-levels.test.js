@@ -66,9 +66,9 @@ test('niveles Perfil_ExcepcionesDeTramite_PasanSoloPorSuNombre', () => {
 // niveles T6 Perfil_GrupoConExcepcion_Rechaza
 // 🔴 Falla con: un grupo que esconde una firma de nivel 2 o más detrás de su nombre.
 test('niveles T6 Perfil_GrupoConExcepcion_Rechaza', () => {
-  const r = check(perfil(['browser-test', 'escape-phrases']));
+  const r = check(perfil(['adversarial-skip', 'escape-phrases']));
   const de = (via) => r.rejected.filter((x) => x.via === via).map((x) => x.id);
-  assert.deepStrictEqual(de('browser-test'), ['browser-test'], 'decir que no a la prueba con navegador es nivel 2');
+  assert.deepStrictEqual(de('adversarial-skip'), ['adversarial-skip'], 'saltear el pase adversarial es nivel 2');
   assert.ok(de('escape-phrases').includes('escape:TYCON_NEW_NAMES'), 'el grupo de los escapes trae el control de nombres');
   assert.ok(de('escape-phrases').length > 1);
 });

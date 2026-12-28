@@ -943,7 +943,8 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   Sin cuidador vivo, los tres leen como antes.
 - **Una espera de la CI por pedido, para toda la máquina.** Para esperar la CI de un pedido va
   `node <arnés>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, no un bucle propio con
-  la consola de la plataforma y un `sleep`: termina con «ci verde» (0) o «ci rojo: <controles>» (1). La lectura es una para toda la
+  la consola de la plataforma y un `sleep`: termina con «ci verde» (0) o «ci rojo: <controles>» (1), o con «no medido: <qué no
+  pudo leer>» (4) como último renglón, y con un tubo (`| tail`) el código que se ve es el del tubo. La lectura es una para toda la
   máquina: otra sesión que espera el mismo pedido lee la guardada y no sale a la red. El intervalo va de 60 s para arriba.
   Corrido desde una copia de trabajo del arnés (un puesto, un worktree), que no trae el perfil del equipo ni
   `team-repos.json`, lee los del arnés instalado de la misma casa.

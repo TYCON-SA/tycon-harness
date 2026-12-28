@@ -192,11 +192,16 @@ test('T15 Topes_Revisores_DelModo @story-9.7 @ac-14', () => {
   const casa = tmp('rm-casa-');
   const urgencia = marcador({ copia: fabrica('urgent') });
   const fn = marcador({ copia: fabrica('new-feature') });
-  assert.deepEqual(RR.tope({ repo: dir, home: casa, marker: urgencia }), { value: 1, source: 'modo', problems: [] });
-  assert.equal(RR.tope({ repo: dir, home: casa, marker: fn }).value, 3);
-  assert.equal(RR.tope({ repo: dir, home: casa, marker: fn }).source, 'modo');
+  // lo que el dev puso en su repo le gana al modo (T-2396)
+  assert.deepEqual(RR.tope({ repo: dir, home: casa, marker: urgencia }), { value: 5, source: 'repo', problems: [] });
+  assert.deepEqual(RR.tope({ repo: dir, home: casa, marker: fn }), { value: 5, source: 'repo', problems: [] });
   assert.equal(RR.tope({ repo: dir, home: casa, marker: marcador() }).value, 5, 'sin workMode, el del repo como hoy');
-  assert.equal(RR.topeSinMaquina({ repo: dir, home: casa, marker: urgencia }).value, 1, 'el renglón de run-lines lee el mismo');
+  // sin ajuste en el repo, el del modo
+  const { dir: sinAjuste } = repoDePrueba();
+  assert.deepEqual(RR.tope({ repo: sinAjuste, home: casa, marker: urgencia }), { value: 1, source: 'modo', problems: [] });
+  assert.equal(RR.tope({ repo: sinAjuste, home: casa, marker: fn }).value, 3);
+  assert.equal(RR.tope({ repo: sinAjuste, home: casa, marker: fn }).source, 'modo');
+  assert.equal(RR.topeSinMaquina({ repo: sinAjuste, home: casa, marker: urgencia }).value, 1, 'el renglón de run-lines lee el mismo');
   // los seis lectores le pasan el marcador: se mira en su código
   const lectores = {
     'lib/pipeline-advisor-context.js': /rr\.tope\(\{[^}]*marker:/,

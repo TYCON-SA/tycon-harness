@@ -341,6 +341,33 @@ test('Cap_OrgAndRepo_RepoWins_BadValueSaid @story-7.37 @ac-4', () => {
   assert.match(m.problemas.join(' '), /max_rounds.*de 1 a 6.*no se usa/);
 });
 
+// 🔴 Falla con: con un modo de trabajo en la corrida, el tope salía sólo del modo y el review.max_rounds del repo se
+// ignoraba sin aviso: un repo con 1 pasaba a tener 3 vueltas el día que se prenden los modos (T-2396)
+test('Cap_RepoGanaAlModo_LaOrganizacionNo (T-2396)', () => {
+  const RR = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const conModo = (topes) => ({ storyId: '9.8', workMode: { id: 'new-feature', nombre: 'Funcionalidad nueva', topes } });
+  const modo = conModo({ reviewers: 3, 'plan-review': 4, 'run-tests': 3 });
+  const tope = (lab, marker, paso) => RR.topeSinMaquina({ repo: lab.repo, env: lab.env, home: lab.home, marker, paso });
+  // el repo pone 1 y el modo 3: gana el repo, y se dice de dónde salió
+  const repo = laboratorio({ org: { max_rounds: 5 }, advisorsYaml: 'review:\n  max_rounds: 1\n' });
+  assert.deepEqual(tope(repo, modo), { value: 1, source: 'repo', problems: [] });
+  assert.deepEqual(RR.tope({ repo: repo.repo, env: repo.env, home: repo.home, marker: modo }), { value: 1, source: 'repo', problems: [] }, 'tope() lee lo mismo');
+  assert.equal(tope(repo, modo, 'plan-review').value, 1, 'el mismo orden para la revisión del plan');
+  // sin ajuste del repo, el modo, y la organización no le gana
+  const sinRepo = laboratorio({ org: { max_rounds: 5 }, advisorsYaml: null });
+  assert.deepEqual(tope(sinRepo, modo), { value: 3, source: 'modo', problems: [] });
+  assert.deepEqual(tope(sinRepo, modo, 'plan-review'), { value: 4, source: 'modo', problems: [] });
+  // sin modo, como siempre: la organización
+  assert.deepEqual([tope(sinRepo, null).value, tope(sinRepo, null).source], [5, 'organizacion']);
+  // un valor del repo fuera de rango no se usa: el modo, y se dice
+  const mal = laboratorio({ org: { max_rounds: 5 }, advisorsYaml: 'review:\n  max_rounds: 9\n' });
+  const m = tope(mal, modo);
+  assert.deepEqual([m.value, m.source], [3, 'modo']);
+  assert.match(m.problems.join(' '), /max_rounds.*de 1 a 6.*no se usa/);
+  // un modo sin «Revisar el plan» (tope null) no tapa nada: el repo
+  assert.deepEqual(tope(repo, conModo({ reviewers: 2, 'plan-review': null, 'run-tests': 3 }), 'plan-review'), { value: 1, source: 'repo', problems: [] });
+});
+
 test('Cap_SecurityCritical_AsksThePerson @story-7.37 @ac-5', () => {
   const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'open'), hallazgo('TEST-W2', 'WARNING', 'open')] });
   const r = lab.reloop(3);

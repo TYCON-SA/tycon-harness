@@ -2098,7 +2098,7 @@ test('8.88 T47 · Config_DelegatedSigning_MachineFileSetAndExplain @story-8.88 @
 });
 
 // ── Qué firmas se delegan y en qué máquinas (approvals.delegated_signing en lista, approvals.delegated_machines) ──────
-const FIRMAS = ['refresh-after-main', 'adversarial-skip', 'critical-waiver', 'escape-phrases', 'plan-approval', 'browser-test',
+const FIRMAS = ['refresh-after-main', 'adversarial-skip', 'critical-waiver', 'escape-phrases', 'plan-approval',
   'runtime-waiver', 'compare-waiver', 'manual-test', 'extra-round', 'control-change', 'lost-run'];
 const MAQUINAS = [{ id: '0123456789abcdef', label: 'Mac de ejemplo' }, { id: 'fedcba9876543210', label: 'Portátil de ejemplo' }];
 
@@ -2236,7 +2236,7 @@ test('8.139 T4 TyconConfig_DelegatedSigning_IdsYGrupos', () => {
     const c = cargar({ home: casa(), arnes: arnesCon({ approvals: { delegated_signing: [v] } }) });
     assert.deepEqual(c.errores, [], v);
   }
-  assert.deepEqual([...catalogo().groupNames()].sort(), [...FIRMAS].sort(), 'los grupos son los 11 de la 8.116 y compare-waiver (8.167)');
+  assert.deepEqual([...catalogo().groupNames()].sort(), [...FIRMAS].sort(), 'los grupos son los de la 8.116 sin la prueba con navegador, que se retiró, y compare-waiver (8.167)');
   let c = cargar({ home: casa(), arnes: arnesCon({ approvals: { delegated_signing: 'escape:force-manual' } }) });
   assert.deepEqual(c.errores, [], 'un id suelto vale');
   c = cargar({ home: casa(), arnes: arnesCon({ approvals: { delegated_signing: ['plan-approval', 'escape:trust-ran', 'escape-phrases'] } }) });
@@ -2255,7 +2255,9 @@ test('8.139 T4 TyconConfig_DelegatedSigning_IdsYGrupos', () => {
   // (y mergear salteando la CI, encolar un pedido de afuera, o editar la prueba en rojo de un control, no entran al
   // grupo: nunca se delegan)
   const porSuGuion = ['escape:force-manual', 'escape:trust-ran', 'escape:no-mutation'];
-  const nuncaDelegable = ['escape:merge-bypass', 'escape:external-pr', 'escape:origin-change', 'escape:global-git-config', 'escape:red-control-test-edit', 'escape:TYCON_PRIVATE_PR_PUBLISH'];
+  const nuncaDelegable = ['escape:merge-bypass', 'escape:external-pr', 'escape:origin-change', 'escape:global-git-config', 'escape:red-control-test-edit', 'escape:TYCON_PRIVATE_PR_PUBLISH',
+    // aflojar un control del repo lo decide el dev con su click (decisión 341)
+    'escape:aflojar-el-repo'];
   assert.deepEqual(catalogo().expand('escape-phrases'), catalogo().ids().filter((id) => id.startsWith('escape:') && !porSuGuion.includes(id) && !nuncaDelegable.includes(id)));
   assert.deepEqual(catalogo().expand('lost-run'), ['lost-run']);
   assert.deepEqual(catalogo().expand('escape:trust-ran'), ['escape:trust-ran']);

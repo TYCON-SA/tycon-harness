@@ -5777,7 +5777,7 @@
       "requiere": []
     },
     {
-      "__nota": "La regla de aprobación de main: la lectura de la capa (branch-rules.read), el conector de Azure DevOps contra el az de mentira, el comando que la juzga (scripts/tools/branch-approval.js: sirve, falta, no sirve con cada falta, no medido) y el aviso de harness.js doctor con y sin --fetch, nunca en rojo.",
+      "__nota": "La regla de aprobación de main: la lectura de la capa (branch-rules.read), el conector de Azure DevOps contra el az de mentira, el comando que la juzga (scripts/tools/branch-approval.js: sirve, falta, no sirve con cada falta, no medido) y el aviso de harness.js doctor con y sin --fetch, nunca en rojo. Y el alta de un producto (integrations/azure-devops/scripts/ensure-branch-approval.js): la pone donde falta en todos los repos del proyecto, no toca la que sirve ni la floja, y sin main o sin respuesta de Azure no es verde.",
       "raiz": "arnes",
       "ruta": "tests/branch-approval.test.js",
       "requiere": []

@@ -117,6 +117,36 @@ lo que mira el cierre del paso. La revisión del plan sigue corriendo igual: est
 
 Esto es backstop: `VAL-C8` + los revisores de validación de los paquetes (`pipeline.js validators`) ya validaron la story en «Validar la historia». Acá el orquestador solo se asegura de que el plan no reintroduzca una asunción que la story ya había anclado.
 
+## Sugerencias, sólo en un repo de producto
+
+Con la historia y el código leídos, el orquestador se hace dos preguntas. Sugiere y no frena: el plan se cierra sin
+esperar la respuesta. Ante la duda, es «no», y con «no» no dice nada.
+
+1. **¿Un orden hace daño?** Primero, la historia misma tiene que decir que dos cosas se pueden cruzar, o nombrar un
+   reintento, un vencimiento o avisos que llegan por separado. Si el cruce lo suponés vos, es «no». Después, esta frase
+   se completa con lo que está escrito: «<A> y <B> cambian el mismo dato, y si <algo> llega tarde, dos veces o se corta a
+   la mitad, pasa <este daño>». A y B son personas, procesos, reintentos, mensajes o servicios. Cuenta un candado con
+   vencimiento: vence mientras su dueño sigue, y entra otro. Es «no» si lo resuelve entero una sola transacción o un
+   control que ya existe, o si es sólo pantalla.
+2. **¿Una regla vale para cualquier dato?** Es «sí» sólo si la historia crea o cambia una función de React/TS o .NET que
+   calcula plata, fechas o un formato, y esta frase se completa: «para cualquier <dato>, siempre se cumple <regla>». Un
+   formato cuenta sólo si la misma historia hace las dos partes: la que lo escribe y la que lo vuelve a leer. Es «no» si
+   son dos o tres casos fijos.
+
+Por cada «sí», el renglón `Sugerencia: <la frase>` en «Riesgos o ambigüedades» del plan, y la sugerencia en tu último
+mensaje del turno, que es el que lee la persona, en un párrafo aparte y sin agregar una opinión. Dice siempre cuatro
+cosas: qué puede pasar (la frase), qué ofrecés, que no frena y qué contestar si la quiere. La de la librería dice también
+que sumarla hace que el plan lo apruebe una persona. Van así:
+
+> 💡 Sugerencia, no frena: <frase 1>. Puedo escribir un modelo chico (TLA+) que prueba todos los órdenes antes de
+> programar. Si lo querés, decime «hacé el modelo». Si no, sigo igual.
+
+> 💡 Sugerencia, no frena: <frase 2>. Puedo sumar una prueba al azar. Este repo no tiene la librería, y sumarla hace que
+> el plan lo apruebe una persona. Si la querés, decime «sumá la prueba al azar». Si no, sigo igual.
+
+Con `fast-check` o `FsCheck` ya en el repo, el segundo va sin la oración de la librería. Sólo con el sí de la persona se
+escribe algo, y cómo lo dice `~/.claude/tycon-harness/guides/formal-checks.md`.
+
 ## Decisiones
 
 - **Si la historia es ambigua**: el orquestador consulta a la persona antes de seguir. El plan puede iterar antes de pasar a «Aprobar el plan».
