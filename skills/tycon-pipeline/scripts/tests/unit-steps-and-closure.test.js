@@ -3299,8 +3299,10 @@ test('7.32-Arranque_AnunciaYGuarda: start --brief dice tamaño, motivo y tiempo,
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'h732-start-'));
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.symlinkSync(path.resolve(SCRIPTS, '..', '..', '..'), path.join(home, '.claude', 'agent-skills'));
+  // con la llave de los modos prendida, la ejecución abre con el modo predeterminado ya elegido
+  const modo = require('./lib/mode-run.js').modoPredeterminado({ casa: home, dir: repo });
   const r = require('node:child_process').spawnSync(process.execPath, [path.join(SCRIPTS, 'pipeline.js'), 'start', '--repo', repo, '--story', story, '--brief'],
-    { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: 'start-732', TYCON_LANE_LLM: '0' } });
+    { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: 'start-732', TYCON_LANE_LLM: '0', ...modo.env } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const b = JSON.parse(r.stdout);
   assert.equal(b.tamano, 'liviana');

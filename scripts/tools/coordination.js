@@ -70,8 +70,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   (--repo también va como <org>/<proyecto>/<repo>, un repo de Azure DevOps que team-repos.json no declara)
  *                            el vigilante de sólo lectura de un pedido: repite sólo su lectura por la capa de plataforma
  *                            (cada 120 s por defecto) y termina con 0 e imprime el estado cuando deja de estar abierto;
- *                            con 2 si la lectura falla tres veces seguidas. Si el arnés se actualiza mientras mira (su
- *                            código cambió en el disco), se relanza con el mismo comando y sigue con la versión nueva.
+ *                            con 4 y «no medido: …», último renglón, si no pudo leer (T-2412); el 2, argumentos mal
+ *                            escritos. Si el arnés cambia en el disco mientras mira, se relanza con el mismo comando.
  *                            De fondo no le quita a la coordinadora la firma por delegación (scripts/lib/owner-window.js)
  *   keep-free --reason "<por qué>"
  *   keep-idle --reason "<por qué>" [--until HH:MM]   (por qué quedan quietas con trabajo liviano o caídas, éstas hasta 4 h)
@@ -6553,12 +6553,18 @@ const PR_WAIT_INTERVAL_S = 120;
 // el intervalo más largo: un día. Más que eso desborda el reloj de node (2^31 ms) y la espera leería sin pausa
 const PR_WAIT_INTERVAL_MAX_S = 86400;
 const PR_WAIT_MAX_FAILS = 3;
+// «no medido» (T-2412): la espera terminó sin poder decir cómo está el pedido. Su código no es el 2 de los argumentos ni
+// el 1 del rojo, y el motivo va en la salida normal, último, para que se vea aunque quien la corre le ponga un tubo
+const PR_WAIT_NO_MEDIDO = 4;
+const noMedido = (que) => ({ code: PR_WAIT_NO_MEDIDO, text: `no medido: ${oneLine(que)}` });
+/** La salida de la espera: un error que se escapa también es «no medido», no el 1 del rojo ni el código de node. */
+const prWaitEnd = (p) => p.catch((e) => noMedido(`pr-wait se cortó sin terminar de leer: ${(e && e.message) || e}`));
 // el título de un pedido encontrado por `--story`, recortado a esto en su renglón
 const PR_WAIT_TITLE_MAX = 80;
 const ENTERO = /^[1-9]\d*$/;
-const ORG_REPO = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+const ORG_REPO = /^(?!\.{1,2}\/)[A-Za-z0-9._-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 // un repo de Azure DevOps escrito entero: la organización, el proyecto (puede llevar espacios) y el repo
-const ORG_PROYECTO_REPO = /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-][A-Za-z0-9._ -]*[A-Za-z0-9._-]|[A-Za-z0-9._-])\/([A-Za-z0-9._-]+)$/;
+const ORG_PROYECTO_REPO = /^(?!(?:[^/]*\/)*\.{1,2}(?:\/|$))([A-Za-z0-9._-]+)\/([\p{L}\p{N}._-][\p{L}\p{N}._ -]*[\p{L}\p{N}._-]|[\p{L}\p{N}._-])\/([A-Za-z0-9._-]+)$/u;
 const FORMAS_DEL_REPO = '<organización/repo> (o <organización>/<proyecto>/<repo> para un repo de Azure DevOps que team-repos.json no declara)';
 // el número de una historia: `8.326`, `2.3` o uno suelto (`25`)
 const HISTORIA = /^\d+(?:\.\d+)*$/;
@@ -6589,7 +6595,7 @@ const PR_WAIT_UPDATED = { code: 3, relaunch: true, error: 'pr-wait: el arnés se
  */
 function prWaitRelaunch({ spawn: correr = spawnSync, execPath = process.execPath, execArgv = process.execArgv, argv = process.argv } = {}) {
   const r = correr(execPath, [...execArgv, ...argv.slice(1)], { stdio: 'inherit', windowsHide: true });
-  if (r.error || r.status === null) return { code: 2, error: `pr-wait: el arnés se actualizó y no pude relanzarme (${r.error ? r.error.message : `señal ${r.signal}`}): relanzá pr-wait con el mismo comando` };
+  if (r.error || r.status === null) return noMedido(`pr-wait: el arnés se actualizó y no pude relanzarme (${r.error ? r.error.message : `señal ${r.signal}`}): relanzá pr-wait con el mismo comando`);
   return { code: r.status };
 }
 
@@ -6644,7 +6650,7 @@ async function prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo,
       fallas += 1;
       if (fallas >= PR_WAIT_MAX_FAILS) {
         const motivo = r && r.ok ? 'la plataforma contestó algo que no es una lista' : ((r && (r.detail || r.reason)) || 'la plataforma contestó sin lista');
-        return { code: 2, error: `pr-wait: la lista de pedidos abiertos de ${f.repo} (para la historia ${f.story}) falló ${fallas} veces seguidas: ${motivo}${sinIdentidad}` };
+        return noMedido(`pr-wait: la lista de pedidos abiertos de ${f.repo} (para la historia ${f.story}) falló ${fallas} veces seguidas: ${motivo}${sinIdentidad}`);
       }
     }
     await sleep(Number(intervalo) * 1000);
@@ -6662,6 +6668,8 @@ const CI_WAIT_LOCK_STALE_MS = 5 * 60 * 1000;
 // las lecturas seguidas sin ninguna CI en la punta que cortan la espera: un pedido de sólo documentación con filtro de
 // rutas, o un repo sin CI, no la tiene nunca
 const CI_WAIT_NONE_MAX = 15;
+// las de un borrador: en una plataforma su validación no arranca sola, y la espera no tiene qué esperar (T-2394)
+const CI_WAIT_DRAFT_NONE_MAX = 3;
 // el intervalo más corto con --ci: una espera de 30 s era una de las que más gastaba (T-600)
 const CI_WAIT_MIN_S = 60;
 const ciWaitDir = (home) => path.join(stateDir(home), 'ci-wait');
@@ -6700,18 +6708,20 @@ async function ciCompartida({ home, clave, intervaloMs, now = Date.now, finalDes
 /**
  * La espera de la CI de la punta de un pedido abierto: lee el pedido una vez (su rama, por `change-request.read`) y
  * después la CI de esa rama (`ci.read`) por `ciCompartida`. 0 con `ci verde`, 1 con `ci rojo: <controles en rojo>`, 0 con
- * el estado si el pedido ya no está abierto, 2 tras tres lecturas fallidas seguidas o CI_WAIT_NONE_MAX sin ninguna CI. Una
- * lectura de la CI que falla vuelve a leer el pedido: pudo entrar y su rama ya no estar.
+ * el estado si el pedido ya no está abierto, 4 (`noMedido`) tras tres lecturas fallidas seguidas o CI_WAIT_NONE_MAX sin
+ * ninguna CI (CI_WAIT_DRAFT_NONE_MAX en un borrador, con cómo se encola). Una lectura de la CI que falla vuelve a leer el
+ * pedido: pudo entrar y su rama ya no estar.
  */
 async function prWaitCi({ n, repo, claveRepo, lectura, leerCi, home, ahora = Date.now, intervalo, sleep, cambio, sinIdentidad, repoTexto }) {
   const { verdictOf } = require('../lib/platform/contract.js');
   const desde = ahora();
   let rama = null;
+  let borrador = false;
   let fallas = 0;
   let ninguna = 0;
   const fallo = (que, motivo) => {
     fallas += 1;
-    return fallas >= PR_WAIT_MAX_FAILS ? { code: 2, error: `pr-wait --ci: ${que} del pedido ${n} de ${repoTexto} falló ${fallas} veces seguidas: ${motivo}${sinIdentidad}` } : null;
+    return fallas >= PR_WAIT_MAX_FAILS ? noMedido(`pr-wait --ci: ${que} del pedido ${n} de ${repoTexto} falló ${fallas} veces seguidas: ${motivo}${sinIdentidad}`) : null;
   };
   for (;;) {
     if (cambio()) return PR_WAIT_UPDATED;
@@ -6722,7 +6732,7 @@ async function prWaitCi({ n, repo, claveRepo, lectura, leerCi, home, ahora = Dat
       const estado = r && r.ok && r.value && typeof r.value.state === 'string' ? r.value.state : null;
       if (estado === 'merged' || estado === 'closed') return { code: 0, text: estado };
       // las fallas vuelven a cero sólo con una lectura buena de la CI: el pedido se relee después de cada una que falla
-      if (estado === 'open' && typeof r.value.sourceBranch === 'string' && r.value.sourceBranch) rama = r.value.sourceBranch;
+      if (estado === 'open' && typeof r.value.sourceBranch === 'string' && r.value.sourceBranch) { rama = r.value.sourceBranch; borrador = r.value.draft === true; }
       else corte = fallo('la lectura', estado === 'open' ? 'la plataforma no dijo su rama' : ((r && (r.detail || r.reason)) || 'la plataforma contestó sin estado'));
     }
     if (rama) {
@@ -6739,7 +6749,8 @@ async function prWaitCi({ n, repo, claveRepo, lectura, leerCi, home, ahora = Dat
       if (l && l.verdict === 'no_medido') { corte = fallo('la lectura de la CI', l.detalle || 'la plataforma no la dio'); rama = null; }
       else if (l) fallas = 0;
       ninguna = l && l.verdict === 'ninguna' ? ninguna + 1 : (l ? 0 : ninguna);
-      if (ninguna >= CI_WAIT_NONE_MAX) return { code: 2, error: `pr-wait --ci: la punta del pedido ${n} de ${repoTexto} no tiene ninguna CI después de ${ninguna} lecturas: si su CI no corre para este cambio (un filtro de rutas), no hay nada que esperar` };
+      if (borrador && ninguna >= CI_WAIT_DRAFT_NONE_MAX) return noMedido(`el pedido ${n} de ${repoTexto} es un borrador y no tiene ninguna CI después de ${ninguna} lecturas: en algunas plataformas la validación de un borrador no arranca sola: se encola a mano cada validación desde la página del pedido, o arranca al publicarlo. pr-wait no encola nada: encolala y lanzá otra vez esta espera`);
+      if (ninguna >= CI_WAIT_NONE_MAX) return noMedido(`pr-wait --ci: la punta del pedido ${n} de ${repoTexto} no tiene ninguna CI después de ${ninguna} lecturas: o su CI no corre para este cambio (un filtro de rutas), o no arrancó`);
     }
     if (corte) return corte;
     await sleep(Number(intervalo) * 1000);
@@ -6748,8 +6759,8 @@ async function prWaitCi({ n, repo, claveRepo, lectura, leerCi, home, ahora = Dat
 
 /**
  * `{ code, text?, error? }`. Con `--number`: 0 con el estado nuevo (`merged` o `closed`). Con `--story`: 0 con
- * `open <número…>` y el título de cada uno cuando la historia abre su pedido (`prWaitStory`). 2 con el motivo
- * (argumentos con otra forma, o la lectura que falla tres veces seguidas). 3 con `relaunch` si el arnés cambió en el
+ * `open <número…>` y el título de cada uno cuando la historia abre su pedido (`prWaitStory`). 2 con el motivo si los
+ * argumentos tienen otra forma; 4 (`noMedido`) si la lectura falla tres veces seguidas. 3 con `relaunch` si el arnés cambió en el
  * disco mientras miraba (`codeChangedSince`): no lee más con el código viejo. Con el cuidador de pedidos vivo y mirando
  * el pedido (scripts/tools/pr-keeper.js `prState`), espera a que el cuidador lo vea cerrado, sin salir a la red; si no
  * corre, no lo mira o lo vio hace demasiado, lo lee por su cuenta. `leer`, `listar`, `codeChanged`, `cuidador` y `sleep`
@@ -6767,19 +6778,8 @@ async function prWait(f, { leer, listar, leerCi, tree, home = require('os').home
   if (typeof intervalo !== 'string' || !ENTERO.test(intervalo) || Number(intervalo) > PR_WAIT_INTERVAL_MAX_S) return { code: 2, error: `pr-wait: --interval va en segundos, un entero de 1 a ${PR_WAIT_INTERVAL_MAX_S}` };
   if (f.rest.length || sobra.length) return { code: 2, error: `pr-wait no lleva más palabras (${[...sobra.map((k) => `--${k}`), ...f.rest].join(' ')})` };
   const platform = require('../lib/platform/platform.js');
-  // el repo con su identidad entera si team-repos.json lo declara (Azure DevOps necesita el proyecto); si no, el texto
-  // `org/repo`, que GitHub lee tal cual
   const opciones = tree ? { tree, home } : { home };
-  let repo = null;
-  let sinIdentidad = '';
-  // con el proyecto escrito, la identidad entera sin mirar el perfil: Azure DevOps necesita el proyecto
-  const entero = ORG_PROYECTO_REPO.exec(f.repo);
-  if (entero) repo = { platform: 'azure', org: entero[1], project: entero[2], repo: entero[3] };
-  else {
-    try { repo = platform.identityByName(f.repo, opciones); } catch (e) { sinIdentidad = ` (${(e && e.message) || e})`; }
-    // sin identidad, el motivo de una falla lo dice: en Azure DevOps es casi siempre por eso
-    if (!repo) { repo = f.repo; sinIdentidad = ` · ${f.repo} no tiene identidad en team-repos.json${sinIdentidad}: se leyó como org/repo; para un repo de Azure DevOps va --repo <organización>/<proyecto>/<repo>`; }
-  }
+  const { repo, sinIdentidad } = prWaitRepo(f.repo, opciones);
   // la foto del código cargado, ya con la capa de plataforma adentro
   const cambio = codeChanged || codeChangedSince();
   if (f.story !== undefined) return prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo, sleep, cambio });
@@ -6809,11 +6809,25 @@ async function prWait(f, { leer, listar, leerCi, tree, home = require('os').home
       fallas += 1;
       if (fallas >= PR_WAIT_MAX_FAILS) {
         const motivo = estado ? `la plataforma contestó un estado que no conozco: ${estado}` : ((r && (r.detail || r.reason)) || 'la plataforma contestó sin estado');
-        return { code: 2, error: `pr-wait: la lectura del pedido ${n} de ${f.repo} falló ${fallas} veces seguidas: ${motivo}${sinIdentidad}` };
+        return noMedido(`pr-wait: la lectura del pedido ${n} de ${f.repo} falló ${fallas} veces seguidas: ${motivo}${sinIdentidad}`);
       }
     }
     await sleep(Number(intervalo) * 1000);
   }
+}
+
+/**
+ * El repo como lo lee pr-wait: `{ repo, sinIdentidad }`, con `repo` la identidad entera (el proyecto escrito, o lo que
+ * declara team-repos.json) o, si no, el texto `org/repo` y en `sinIdentidad` por qué. El traspaso de pr-keeper.js lo usa
+ * para sugerir sólo un repo que pr-wait lee (T-2412).
+ */
+function prWaitRepo(texto, opciones) {
+  const entero = ORG_PROYECTO_REPO.exec(texto);
+  if (entero) return { repo: { platform: 'azure', org: entero[1], project: entero[2], repo: entero[3] }, sinIdentidad: '' };
+  let repo = null; let motivo = '';
+  try { repo = ORG_REPO.test(texto) ? require('../lib/platform/platform.js').identityByName(texto, opciones) : null; } catch (e) { motivo = ` (${(e && e.message) || e})`; }
+  // sin identidad, el motivo de una falla lo dice: en Azure DevOps es casi siempre por eso
+  return repo ? { repo, sinIdentidad: '' } : { repo: texto, sinIdentidad: ` · ${texto} no tiene identidad en team-repos.json${motivo}: se leyó como org/repo; para un repo de Azure DevOps va --repo <organización>/<proyecto>/<repo>` };
 }
 // El archivo de tareas de la coordinadora (scripts/lib/tasks-watch.js): declararlo es de la designada; mirarlo, de
 // cualquiera. `{ code, message }`.
@@ -7019,12 +7033,12 @@ function main(argv) {
   }
   if (cmd === 'pr-wait') {
     // la lectura por la capa de plataforma es asíncrona: devuelve la promesa del código de salida
-    return prWait(f).then((r) => {
+    return prWaitEnd(prWait(f)).then((r) => {
       if (r.text) process.stdout.write(`${r.text}\n`);
       if (r.error) process.stderr.write(`coordination.js: ${r.error}\n`);
       if (!r.relaunch) return r.code;
       const otra = prWaitRelaunch();
-      if (otra.error) process.stderr.write(`coordination.js: ${otra.error}\n`);
+      if (otra.text) process.stdout.write(`${otra.text}\n`);
       return otra.code;
     });
   }
@@ -7047,7 +7061,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { closedText, shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, unreadVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
+module.exports = { closedText, shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, prWaitRepo, prWaitEnd, PR_WAIT_NO_MEDIDO, ORG_REPO, ORG_PROYECTO_REPO, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, unreadVerdict, withOpenLock, fullSessionName, ownerReplyLines, label, oneLine, hhmm, realDir, readJson, idleReasonFile, mayTouch, RELAUNCH_ID_RE, withoutReminders, MID_TURN_TEXT,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS,
   // el estado sin medir la memoria: lo arma así `turnAhead` (heavy-turn.js)

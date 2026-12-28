@@ -3374,11 +3374,11 @@ test('PrWait_OnlyReadsAndStopsWhenNotOpen @story-8.270 @ac-26 — only reads the
   const calls = a.calls();
   assert.strictEqual(calls.length, 3, JSON.stringify(calls));
   for (const c of calls) assert.deepStrictEqual([c.operacion, c.args.number], ['change-request.read', 7]);
-  // three failures in a row: exit 2 with the reason
+  // three failures in a row: exit 4 (not measured, T-2412) with the reason as the last line of the normal output
   const b = toyPlatform(['fail', 'fail', 'fail']);
   const rb = b.run(['--repo', 'acme/portal', '--number', '7', '--interval', '1']);
-  assert.strictEqual(rb.status, 2, rb.stdout + rb.stderr);
-  assert.match(rb.stderr, /sin conexión con la plataforma/);
+  assert.strictEqual(rb.status, 4, rb.stdout + rb.stderr);
+  assert.match(rb.stdout.trim().split('\n').pop(), /^no medido: .*sin conexión con la plataforma/);
   assert.strictEqual(b.calls().length, 3);
   // a failure between answers does not add up: only three in a row stop it
   const c = toyPlatform(['fail', 'open', 'fail', 'fail', 'closed']);
@@ -3414,16 +3414,16 @@ test('PrWait_AdoRepoDeclared_ReadsWithItsProject @story-8.270 @ac-26 — a repo 
   // (vuelta 2 de revisores) un estado que no es open, merged ni closed no termina la espera: cuenta como lectura fallida
   const raro = async () => ({ ok: true, value: { state: 'draft' } });
   const r3 = await prWait({ rest: [], repo: 'acme/portal', number: '7', interval: '1' }, { leer: raro, tree, sleep: async () => {} });
-  assert.strictEqual(r3.code, 2, JSON.stringify(r3));
-  assert.match(r3.error, /estado que no conozco: draft/);
+  assert.strictEqual(r3.code, 4, JSON.stringify(r3));
+  assert.match(r3.text, /estado que no conozco: draft/);
   // un team-repos.json que no se lee: la lectura sigue con org/repo, y si falla, el motivo lo dice
   const roto = fs.mkdtempSync(path.join(os.tmpdir(), 'coord-pr-roto-'));
   fs.writeFileSync(path.join(roto, 'team-repos.json'), '{ roto');
   const falla = async () => ({ ok: false, reason: 'rechazado', detail: 'falta el proyecto' });
   const r4 = await prWait({ rest: [], repo: 'acme/operaciones', number: '7', interval: '1' }, { leer: falla, tree: roto, sleep: async () => {} });
-  assert.strictEqual(r4.code, 2);
-  assert.match(r4.error, /falta el proyecto/);
-  assert.match(r4.error, /team-repos\.json/, `el motivo no dice que la identidad no se resolvió: ${r4.error}`);
+  assert.strictEqual(r4.code, 4);
+  assert.match(r4.text, /falta el proyecto/);
+  assert.match(r4.text, /team-repos\.json/, `el motivo no dice que la identidad no se resolvió: ${r4.text}`);
 });
 
 // ── pr-wait --story: esperar a que una historia abra su pedido ───────────────────────────────────────────────────
@@ -3531,12 +3531,12 @@ test('PrWaitStory_SaysTheTitleOfWhatItFound: la salida trae el título de cada p
 test('PrWaitStory_FailuresAndShapes: tres lecturas fallidas seguidas cortan con el motivo; otra forma no lee nada', async () => {
   const falla = async () => ({ ok: false, reason: 'no_medido', detail: 'sin conexión con la plataforma' });
   const r = await prWait({ rest: [], repo: 'acme/portal', story: '8.32', interval: '1' }, { listar: falla, sleep: async () => {} });
-  assert.strictEqual(r.code, 2);
-  assert.match(r.error, /historia 8\.32/);
-  assert.match(r.error, /sin conexión con la plataforma/);
+  assert.strictEqual(r.code, 4);
+  assert.match(r.text, /historia 8\.32/);
+  assert.match(r.text, /sin conexión con la plataforma/);
   // una lista que no es una lista cuenta como falla
   const rara = async () => ({ ok: true, value: { nada: 1 } });
-  assert.strictEqual((await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: rara, sleep: async () => {} })).code, 2);
+  assert.strictEqual((await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: rara, sleep: async () => {} })).code, 4);
   // una falla entre lecturas buenas no suma
   const mezcla = [falla, async () => ({ ok: true, value: [] }), falla, falla, async () => ({ ok: true, value: [pedidoDe(9, 'story/8.32')] })];
   let i = 0;
@@ -3600,7 +3600,8 @@ test('PrWait_OrgProjectRepo_ReadsWithoutTheProfile: --repo <org>/<proyecto>/<rep
   assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/Seguimiento/seguimiento-backend', story: '2.1' }, { listar, tree, sleep: async () => {} }), { code: 0, text: 'open 3\n  3 «x»' });
   assert.strictEqual(listados[0].project, 'Seguimiento');
   // otra forma no lee, y el error dice las dos formas
-  for (const malo of ['a/b/c/d', 'a//c', '/b/c', 'a/b/']) {
+  // (revisor de seguridad, T-2412) un tramo «.» o «..» saldría del proyecto en la dirección del repo
+  for (const malo of ['a/b/c/d', 'a//c', '/b/c', 'a/b/', '../b/c', 'a/../c', 'a/./c', 'a/b/..', '../b', 'a/..']) {
     const r = await prWait({ rest: [], repo: malo, number: '7' }, { leer, tree });
     assert.strictEqual(r.code, 2, malo);
     assert.match(r.error, /<organización>\/<proyecto>\/<repo>/, malo);
@@ -3609,8 +3610,8 @@ test('PrWait_OrgProjectRepo_ReadsWithoutTheProfile: --repo <org>/<proyecto>/<rep
   // el repo sin identidad que falla dice la forma de Azure DevOps
   const falla = async () => ({ ok: false, reason: 'rechazado', detail: 'falta el proyecto' });
   const r = await prWait({ rest: [], repo: 'acme/seguimiento-backend', number: '7', interval: '1' }, { leer: falla, tree, sleep: async () => {} });
-  assert.strictEqual(r.code, 2);
-  assert.match(r.error, /<organización>\/<proyecto>\/<repo>/);
+  assert.strictEqual(r.code, 4);
+  assert.match(r.text, /<organización>\/<proyecto>\/<repo>/);
 });
 
 // ── pr-wait cuando el arnés se actualiza mientras mira (A262) ────────────────────────────────────────────────────
@@ -3667,8 +3668,12 @@ test('A262 PrWaitRelaunch_MismoComandoYSuCodigo_OElMotivoSiNoArranca', () => {
   assert.deepStrictEqual(visto.args, ['--x', '/a/coordination.js', 'pr-wait', '--repo', 'acme/portal', '--number', '7']);
   assert.strictEqual(visto.opts.stdio, 'inherit');
   const falla = C.prWaitRelaunch({ spawn: () => ({ error: new Error('ENOENT'), status: null }), execPath: 'n', execArgv: [], argv: ['n', 'c.js', 'pr-wait'] });
-  assert.strictEqual(falla.code, 2);
-  assert.match(falla.error, /relanzá pr-wait con el mismo comando/);
+  // sin relanzarse no mira: no medido (T-2412), en la salida normal
+  assert.strictEqual(falla.code, 4);
+  assert.match(falla.text, /^no medido: .*relanzá pr-wait con el mismo comando/);
+  const senal = C.prWaitRelaunch({ spawn: () => ({ status: null, signal: 'SIGKILL' }), execPath: 'n', execArgv: [], argv: ['n', 'c.js', 'pr-wait'] });
+  assert.strictEqual(senal.code, 4);
+  assert.match(senal.text, /señal SIGKILL/);
 });
 
 // ── El pase al lado de un portón acotado (8.286) ─────────────────────────────────────────────────────────────────

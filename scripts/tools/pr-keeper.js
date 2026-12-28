@@ -704,10 +704,34 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   if (!Number.isInteger(n) || n <= 0) return { code: 2, text: `--number va con el número del pedido: ${seguirSin}` };
   let carpeta = path.resolve(String(folder));
   if (!fs.existsSync(carpeta)) return { code: 2, text: `la carpeta ${carpeta} no existe: ${seguirSin}` };
-  const seguirCon = (k) => `${seguirSin} (la CI, de fondo: node "${path.join(__dirname, 'coordination.js')}" pr-wait --repo "${k}" --number ${n} --ci)`;
-  let seguir = seguirCon(pedida);
   let tree = arbol;
   try { if (!tree) tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }); } catch { tree = null; }
+  // el comando que se sugiere es uno que pr-wait lee (T-2412): el repo con su identidad entera, como lo resuelve pr-wait,
+  // o el texto si la plataforma que lo atiende nombra un repo con esas partes (`org/repo`). Uno que no (<proyecto>/<repo>
+  // donde la plataforma pide también la organización) se pide entero, sin un comando que fallaría
+  const coordinacion = require(path.join(__dirname, 'coordination.js'));
+  const opciones = tree ? { tree, home } : { home };
+  // El repo va entre comillas en un comando que lee un agente: sólo con una forma que pr-wait acepta (sin comillas ni `$`)
+  const tieneForma = (x) => coordinacion.ORG_REPO.test(x) || coordinacion.ORG_PROYECTO_REPO.test(x);
+  const seguirCon = (k) => {
+    let literal = null;
+    let porQue = 'no está en team-repos.json y así pr-wait no lo lee';
+    try {
+      const e = coordinacion.prWaitRepo(k, opciones);
+      if (e.repo && typeof e.repo === 'object') literal = claveDe(e.repo);
+      else if (tieneForma(k)) {
+        const c = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).choose('change-request.read', { ...opciones, repo: k });
+        const TR = require(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'));
+        const forma = c.ok ? TR.repoShape(Object.keys(TR.CONNECTORS).find((p) => TR.connectorOf(p) === c.value.connector)) : null;
+        if (forma && forma.keys.length === k.split('/').length) literal = k;
+      }
+    } catch (err) { literal = null; porQue = `no lo pude resolver como lo lee pr-wait (${limpio((err && err.message) || String(err), 160)})`; }
+    if (literal && !tieneForma(literal)) literal = null;
+    const espera = `node "${path.join(__dirname, 'coordination.js')}" pr-wait --repo`;
+    if (literal) return `${seguirSin} (la CI, de fondo: ${espera} "${literal}" --number ${n} --ci)`;
+    return `${seguirSin} (la CI, de fondo: ${espera} <organización>/<proyecto>/<repo> --number ${n} --ci; «${k}» ${porQue})`;
+  };
+  let seguir = seguirCon(pedida);
   let m = null;
   try { m = (maquina || (() => maquinaDelCuidador({ home, arnes: tree })))(); } catch { m = null; }
   if (m && m.otra) return { code: 1, text: `el cuidador de pedidos corre en la máquina ${m.designada}, no en ésta: ${seguir}` };

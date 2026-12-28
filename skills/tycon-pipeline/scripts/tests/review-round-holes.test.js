@@ -28,6 +28,7 @@ const os = require('os');
 const path = require('path');
 const { emptyGitConfig } = require('../../../../scripts/tests/lib/empty-git-config.js');
 const { execFileSync, spawnSync } = require('child_process');
+const { modoPredeterminado } = require('./lib/mode-run.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
@@ -89,9 +90,11 @@ function corrida(sid, { tope = 3 } = {}) {
   });
   codigo.git('branch', 'main');
   const story = path.join(historias.repo, 'specs', 'story-9.9-sello.md');
+  // con la llave de los modos prendida, la ejecución abre con el modo predeterminado ya elegido en el repo del código
+  const modo = modoPredeterminado({ casa: home, dir: codigo.repo });
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
-    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1',
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', ...modo.env,
   };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
   const correr = (script, args) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env, input: '', cwd: codigo.repo, windowsHide: true });

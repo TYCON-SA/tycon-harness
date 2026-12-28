@@ -23,14 +23,16 @@
  * Reglas:
  *   · Un cuadro cerrado sin respuesta no elige nada: no se toma el predeterminado.
  *   · Sin persona presente (la marca owner-away o un proceso sin sesión; el modo autónomo de la ejecución no cuenta) se escribe el
- *     predeterminado de ese momento, nunca otro.
+ *     predeterminado de ese momento, nunca otro. La excepción es el camino corto que abrió una firma delegada con la marca
+ *     puesta (`firma`, la que devolvió la firma: nunca un argumento del comando): va en un modo sin historia ni prioridad,
+ *     con la causa `delegacion`, y vale sólo con esa firma en el registro de ESTA máquina.
  *   · Subir de modo (el nuevo tiene prendido todo lo que tenía el vigente) vale siempre; bajar, sólo antes de programar.
  *   · Un registro se acepta sólo con su cuadro en el registro de aprobaciones de ESTA máquina: uno traído de otra rama u
  *     otra máquina sale rechazado. La CI todavía no lo verifica.
  *   · Con menos de dos modos activos no hay nada que elegir: ni cuadro ni registro.
  *
  *   askFor({ tree, sesion, cambio, tanda, historia, casa, live }) → { questions, pregunta, sello } | { sinPersona, motivo } | null
- *   record({ repo, sesion, cambio, tanda, historia, tree, casa, live, base, proposal, why }) → { ok, archivo } | { ok: false, motivo }
+ *   record({ repo, sesion, cambio, tanda, historia, tree, casa, live, base, proposal, why, firma }) → { ok, archivo } | { ok: false, motivo }
  *   read({ repo, base, tanda, casa }) → { aceptados, rechazados, vigente }
  *   prLine({ repo, base, casa }) → { code, lines }
  *   proposeModes({ tasks, tree, sesion, casa, live }) · openChoice({ tarea, coordinadora, name, cwd, casa, live })
@@ -59,7 +61,8 @@ const VENCE_MIN = 30;
 const MAX_OPCIONES = 4;
 const CLAVES = Object.freeze(['version', 'cambio', 'tanda', 'modo', 'nombre', 'como', 'eligio', 'propuso', 'nota', 'sin_persona_por', 'copia', 'huella_modo', 'sesion', 'en', 'cuadro']);
 const COMOS = Object.freeze(['click', 'terminal', 'propuesta', 'sin-persona']);
-const CAUSAS = Object.freeze(['owner-away', 'proceso']);
+const DELEGACION = 'delegacion';
+const CAUSAS = Object.freeze(['owner-away', 'proceso', DELEGACION]);
 // lo que no cuenta como código para bajar de modo: el registro, las historias y la carpeta de la corrida
 const NO_ES_CODIGO = [/^\.tycon\/work-mode-choices\//, /^specs\//, /^\.advisors\/pipeline-runs\//];
 
@@ -71,6 +74,7 @@ const POCOS = (n) => `hay menos de dos modos activos (${n}): no hay nada que ele
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const una = (s, n) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const sinControles = (s) => String(s == null ? '' : s).replace(/\p{Cc}|\p{Cf}/gu, ' ');
 const on = (o) => (o && typeof o.live === 'boolean' ? o.live : LIVE);
 const ahoraDe = (o) => (o && o.ahora != null ? Number(o.ahora) : Date.now());
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
@@ -131,13 +135,14 @@ function sinPersonaDe({ casa, sesion, ahora }) {
 // --- el cuadro -------------------------------------------------------------------------------------------------------
 
 /** Para qué conviene un modo, si lo dice, y lo que cuesta: la misma frase en el cuadro y en la terminal de Codex. */
-const precioDe = (modo) => [typeof modo.purpose === 'string' ? una(modo.purpose.replace(/\p{Cc}|\p{Cf}/gu, ' '), 160) : null, require('./work-modes.js').priceLine(modo)].filter(Boolean).join(' · ');
+const precioDe = (modo) => [typeof modo.purpose === 'string' ? una(sinControles(modo.purpose), 160) : null, require('./work-modes.js').priceLine(modo)].filter(Boolean).join(' · ');
 
-function opcionesDe(activos, { primero = null, porque = null } = {}) {
+// `def`: el predeterminado; `activos` puede venir filtrada y no traerlo, y entonces no lleva la marca ninguno
+function opcionesDe(activos, { def = activos[0], primero = null, porque = null } = {}) {
   const orden = primero ? [primero, ...activos.filter((m) => m !== primero)] : activos;
   const opciones = orden.slice(0, MAX_OPCIONES).map((m) => ({
     label: m.name,
-    description: [m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === activos[0] ? '(predeterminado)' : null, m.story === 'full' ? 'con historia completa' : m.story === 'short' ? 'con historia corta' : 'sin historia', precioDe(m)]
+    description: [m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def ? '(predeterminado)' : null, m.story === 'full' ? 'con historia completa' : m.story === 'short' ? 'con historia corta' : 'sin historia', precioDe(m)]
       .filter(Boolean).join(' · '),
   }));
   if (orden.length > MAX_OPCIONES) {
@@ -173,7 +178,8 @@ function askFor(o = {}) {
   if (!on(o)) return null;
   const casa = casaDe(o);
   const sesion = sesionDe(o);
-  const activos = ofrecidos(modosDe(o.tree).activos, o);
+  const { def, activos: todos } = modosDe(o.tree);
+  const activos = ofrecidos(todos, o);
   if (activos.length < 2 && !Array.isArray(o.modos)) return { sinModos: true, motivo: POCOS(activos.length) };
   if (!activos.length) return { sinModos: true, motivo: 'ningún modo activo cumple lo que pide el cambio: no hay nada que ofrecer' };
   if (!sesion) return { sinPersona: 'proceso', motivo: 'sin sesión no hay quién haga click: no se arma el cuadro; corre el predeterminado, sin persona presente' };
@@ -187,7 +193,7 @@ function askFor(o = {}) {
   const objeto = historia ? `la historia ${historia}${tanda ? `, tanda ${tanda}` : ''}` : `el cambio ${cambio}`;
   const porque = o.porque ? ` ${una(o.porque, 240)}.` : '';
   const pregunta = `¿Con qué modo de trabajo va ${objeto}?${porque} Queda registrado con el cambio. (${sello})`;
-  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos) }], pregunta, sello };
+  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos, { def }) }], pregunta, sello };
 }
 
 // --- los clicks ------------------------------------------------------------------------------------------------------
@@ -341,7 +347,8 @@ function leerJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } ca
  * para esta carpeta; el click de la persona (o la constancia de Codex) en el cuadro de `askFor`; con `sigueVigente` (las
  * entradas), el modo que la rama ya tiene, sin escribir otro registro; sin persona presente, el predeterminado.
  * `{ ok, archivo, registro, aviso? }` (`aviso`: la elección que se descartó sin la persona) o `{ ok: false, motivo,
- * sinClick? }`: con `sinClick`, falta una respuesta que valga.
+ * sinClick?, negado?, historia? }`: con `sinClick`, falta una respuesta que valga; con `negado`, la delegación no pone un
+ * modo (`historia`, la del que la rama ya tiene).
  */
 function record(o = {}) {
   if (!on(o)) return { ok: false, motivo: APAGADO };
@@ -362,7 +369,7 @@ function record(o = {}) {
   // `sinPendiente` (choose, record-process): la elección pendiente de la coordinadora para esta carpeta no se lee ni se toca
   const pend = o.sinPendiente === true ? null : pendientePath(casa, repo);
   let pendiente = pend && fs.existsSync(pend) ? leerJson(pend) : null;
-  const deLaRama = read({ repo, base: o.base, casa, tanda });
+  const deLaRama = read({ repo, base: o.base, casa });
   const deEste = (x) => Boolean(x) && x.cambio === cambio && x.tanda === tanda;
   const escrito = deLaRama.aceptados.filter(deEste).sort((a, b) => Date.parse(b.en) - Date.parse(a.en))[0];
   // se lee completo, porque lo pudo escribir otra versión; el nombre de su archivo sale de lo escrito
@@ -371,8 +378,9 @@ function record(o = {}) {
   const anterior = (x) => Boolean(vig) && vig.como !== 'sin-persona' && Date.parse(x.ts) < Date.parse(vig.en);
   const ajeno = o.sigueVigente === true && deLaRama.rechazados.map((x) => ({ reg: leerJson(x.archivo), porque: x.motivo })).find(({ reg: x }) => deEste(x) && !(vig && Date.parse(x.en) <= Date.parse(vig.en)));
   const causa = o.presencia && typeof o.presencia === 'object' && 'causa' in o.presencia ? o.presencia.causa : sinPersonaDe({ casa, sesion, ahora });
-  // un modo sin historia no sirve para arrancar una historia: con la persona presente se vuelve a preguntar
-  const sigue = o.sigueVigente === true && vig && (causa || o.historia == null || vig.copia.story !== 'none');
+  // un modo sin historia no sirve para arrancar una historia: con la persona presente se vuelve a preguntar, y el que puso
+  // una delegación no lo eligió nadie
+  const sigue = o.sigueVigente === true && vig && (o.historia == null || vig.copia.story !== 'none' || (causa && vig.sin_persona_por !== DELEGACION));
   // los 30 minutos del click se midieron hasta el open, que dejó la pendiente con su hora: una sesión que tarda en
   // arrancar no pierde la elección. La pendiente la escribe sólo openChoice (la carpeta del estado no se toca a mano)
   const alAbrir = pendiente && Number.isFinite(Date.parse(pendiente.ts)) ? Date.parse(pendiente.ts) : ahora;
@@ -406,7 +414,20 @@ function record(o = {}) {
   const r = elegido ? contestado : null;
   // sin la persona no hay a quién preguntarle: la respuesta dice qué se descartó
   const dicho = causa && motivo !== SIN_ELEGIR ? { aviso: motivo } : {};
-  if (pendiente && pendiente.sinPersona === true) {
+  const delegada = causa === 'owner-away' && Boolean(o.firma) && o.firma.via === 'delegacion' && !pedido && !r;
+  const chico = delegada ? valen.find((m) => m.story === 'none' && m.priority !== true) : null;
+  if (delegada) {
+    const noBaja = conHistoria(deLaRama);
+    if (noBaja) return { ok: false, negado: true, ...noBaja };
+    if (!sigue && !chico) return { ok: false, negado: true, motivo: 'no hay un modo activo sin historia y sin prioridad: sin una persona no se abre' };
+  }
+  if (delegada && !sigue) {
+    reg = { ...vacio, modo: chico.id, nombre: chico.name, como: 'sin-persona', eligio: null, propuso: o.firma.automatica ? null : 'coordinadora',
+      nota: o.why ? require(path.join(LIB, 'run-lines.js')).recortar(o.why) : null, sin_persona_por: DELEGACION, sesion: o.sesionDeTrabajo || sesion, copia: chico };
+    const falta = sinFirmaDelegada(reg, casa);
+    if (falta) return { ok: false, negado: true, motivo: falta };
+    if (pendiente) gastar = { pendiente: pend };
+  } else if (pendiente && pendiente.sinPersona === true) {
     // la propuesta de la coordinadora con la persona ausente (openProposal): el predeterminado, con su propuesta como nota
     const propuesto = activos.find((m) => m.id === pendiente.mode);
     const nota = `la coordinadora habría propuesto «${propuesto ? propuesto.name : una(pendiente.mode, 60)}»${pendiente.why ? `: ${una(pendiente.why, 200)}` : ''}`;
@@ -488,6 +509,25 @@ function archivosDeLaRama(repo, base) {
 }
 
 /**
+ * Por qué no vale lo que dice un registro sin persona, o null: el delegado va en un modo sin historia ni prioridad; los
+ * demás, en el predeterminado. Lo miran la máquina (`rechazo`) y la CI (work-mode-gate.js), que no ve la firma.
+ */
+function malSinPersona(reg) {
+  if (reg.sin_persona_por === DELEGACION) return reg.copia.story === 'none' && reg.copia.priority !== true ? null : 'una delegación con un modo que lleva historia o prioridad';
+  if (reg.copia.default !== true) return 'sin persona con un modo que no era el predeterminado';
+  return CAUSAS.includes(reg.sin_persona_por) ? null : 'sin persona sin una causa conocida';
+}
+
+/** Por qué falta la firma de un registro delegado, o null: la de abrir, de su sesión y su vía, de los 2 minutos de antes. */
+function sinFirmaDelegada(reg, casa) {
+  const en = Date.parse(reg.en);
+  const r = require('./run-signatures.js').deCorrida({ sesiones: [reg.sesion], desde: en - 2 * 60000, hasta: en, casas: [casa], sanear: String });
+  if (r.estado === 'no_medido') return `no pude leer el registro de firmas (${r.motivo})`;
+  const via = reg.propuso ? 'delegation' : 'automatic';
+  return (r.lineas || []).some((f) => ['adhoc-lane', 'adhoc-lane:sobre-cupo'].includes(f.firma) && f.via === via) ? null : 'la firma delegada no está en esta máquina';
+}
+
+/**
  * Por qué no se acepta un registro, o null si se acepta. Con `sinMaquina`, todo menos el click en el registro de
  * aprobaciones de esta máquina: la forma, las claves, la copia con su huella y el cuadro completo con la suya (lo que
  * mira la constancia del modo después del merge, que puede leerse en otra máquina: run-mode.js `stampedSteps`).
@@ -503,11 +543,7 @@ function rechazo(reg, casa, { sinMaquina = false } = {}) {
   if (reg.version !== VERSION || !COMOS.includes(reg.como)) return 'la versión o el «como» no son los de un registro';
   if (!reg.copia || typeof reg.copia !== 'object' || reg.huella_modo !== huellaModo(reg.copia)) return 'la copia no es la de su huella';
   if (reg.copia.id !== reg.modo || reg.copia.name !== reg.nombre) return 'la copia no es la del modo registrado';
-  if (sinPersona) {
-    if (reg.copia.default !== true) return 'sin persona con un modo que no era el predeterminado';
-    if (!CAUSAS.includes(reg.sin_persona_por)) return 'sin persona sin una causa conocida';
-    return null;
-  }
+  if (sinPersona) return malSinPersona(reg) || (reg.sin_persona_por === DELEGACION && !sinMaquina ? sinFirmaDelegada(reg, casa) : null);
   const c = reg.cuadro;
   if (!c || typeof c !== 'object' || ['aprobacion', 'firma', 'via', 'aprobada_en', 'huella'].some((k) => typeof c[k] !== 'string' || !c[k])) return 'el cuadro está incompleto';
   if (c.firma !== FIRMA) return `el cuadro no es de «${FIRMA}»`;
@@ -547,6 +583,7 @@ const dos = (n) => String(n).padStart(2, '0');
 const fecha = (iso) => { const d = new Date(iso); return `${d.getUTCFullYear()}-${dos(d.getUTCMonth() + 1)}-${dos(d.getUTCDate())} ${dos(d.getUTCHours())}:${dos(d.getUTCMinutes())} UTC`; };
 function quien(r) {
   if (r.como === 'propuesta') return `propuso la coordinadora, aprobó ${r.eligio || 'la persona'}`;
+  if (r.como === 'sin-persona' && r.sin_persona_por === DELEGACION) return r.propuso ? 'lo abrió la coordinadora por tu delegación' : 'lo abrió la sesión con la delegación del perfil';
   if (r.como === 'sin-persona') return `predeterminado, sin persona presente (${r.sin_persona_por})`;
   return `eligió ${r.eligio || 'la persona'} (${r.como === 'terminal' ? 'terminal' : 'click'})`;
 }
@@ -558,6 +595,20 @@ function vigentesDe(aceptados) {
   for (const r of [...aceptados].sort((a, b) => Date.parse(a.en) - Date.parse(b.en))) porTanda.set(r.tanda, r);
   return [...porTanda.keys()].sort((a, b) => String(a).localeCompare(String(b))).map((t) => porTanda.get(t));
 }
+
+/**
+ * El modo con historia que la rama ya tiene, que una delegación no baja: `{ historia, motivo }`, o null. Mira todas las
+ * tandas y también lo que esta máquina no puede comprobar: lo pudo elegir una persona en otra. Uno de historia corta va
+ * antes que uno de historia completa, que abre como hoy.
+ */
+function conHistoria({ aceptados, rechazados }) {
+  const con = [...vigentesDe(aceptados), ...rechazados.map((x) => leerJson(x.archivo))].filter((x) => x && x.copia && x.copia.story !== 'none');
+  const r = con.find((x) => x.copia.story === 'short') || con[0];
+  return r ? { historia: r.copia.story || 'full', motivo: `la rama ya tiene «${una(sinControles(r.nombre), 60)}», que lleva historia: una delegación no la baja` } : null;
+}
+
+/** Con la persona ausente, lo que le impide a una delegación abrir en una rama que ya tiene un modo sin historia. Sólo lee. */
+const delegacionNoBaja = (o = {}) => (on(o) && sinPersonaDe({ casa: casaDe(o), sesion: sesionDe(o), ahora: ahoraDe(o) }) === 'owner-away' ? conHistoria(read({ repo: o.repo, casa: casaDe(o) })) : null);
 
 /** El renglón del modo para el pedido: uno, o uno por tanda. `{ code: 0, lines }`, o `{ code: 1 }` sin registro aceptado. */
 function prLine(o = {}) {
@@ -1124,6 +1175,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, precioDe, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, withFullCopy };
+module.exports = { LIVE, precioDe, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

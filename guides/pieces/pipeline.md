@@ -170,7 +170,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** `LIVE` es `false`.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado, o uno sin historia por delegación. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** `LIVE` es `false`.
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 

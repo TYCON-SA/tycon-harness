@@ -78,7 +78,6 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | --- | --- | --- | --- | --- |
 | `plan-approval` | 1 · rutina | dev y mantenimiento | aprobar el plan (nivel 2 si la historia es delicada: lo calcula risk-class, y entonces el plan y su maqueta los aprueba sólo el dueño, con su click o su «aprobado», aunque el perfil nombre plan-approval:delicada; el nivel 1 lo aprueba también el veredicto aprobado de la revisión automática, con o sin coordinadora, salvo con plan_review.routine_approval: person) | `plan-approval` |
 | `save` | 1 · rutina | dev y mantenimiento | guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible | `save` |
-| `browser-test:prepare` | 1 · rutina | dev y mantenimiento | preparar la prueba con navegador (ya no se pide: lo decide la historia, y e2e-setup.js corre sin firma) | `browser-test` |
 | `adhoc-lane` | 1 · rutina | dev y mantenimiento | abrir un arreglo rápido sin historia, dentro del cupo (el de riesgo bajo, sólo pruebas, documentación o guiones del arnés sin cambio de datos, lo firma la coordinadora designada por defecto; el perfil lo vuelve sólo del dueño con approvals.owner_only) | `adhoc-lane` |
 | `adhoc-lane:ci-rojo` | 1 · rutina | dev y mantenimiento | abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas; el de su propio pull request lo abre la sesión sin firma, y esta firma se pide sólo para otra sesión) | `adhoc-lane:ci-rojo` |
 | `compare-waiver` | 1 · rutina | dev y mantenimiento | eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only) | `compare-waiver` |
@@ -94,7 +93,6 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `critical-waiver` | 2 · excepción | dev y mantenimiento | eximir un hallazgo crítico | `critical-waiver` |
 | `runtime-waiver` | 2 · excepción | dev y mantenimiento | aceptar un criterio imposible de probar en vivo, o eximir la historia entera | `runtime-waiver`, `escape:dod_runtime_exempt` |
 | `manual-test` | 2 · excepción | dev y mantenimiento | marcar un criterio como probado a mano | `manual-test`, `escape:ALLOW_DOD_EVIDENCE_WRITE` |
-| `browser-test:no` | 2 · excepción | dev y mantenimiento | decir que no a la prueba con navegador (ya no se pide: la respuesta de la persona queda en la historia, sin firma) | `browser-test` |
 | `adversarial-skip` | 2 · excepción | dev y mantenimiento | saltear el pase adversarial | `adversarial-skip`, `escape:no-deep-review` |
 | `atdd-skip` | 2 · excepción | dev y mantenimiento | saltear «pruebas primero» en una ejecución | `atdd-skip` |
 | `review-skip` | 2 · excepción | dev y mantenimiento | contestar «skip» a la pregunta de si correr el pase adversarial sobre el código (sólo el dueño: su ventana, su click o su «aprobado») | `review-skip` |
@@ -121,6 +119,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `escape:origin-change` | 3 · irreversible | dev y mantenimiento | cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación | `escape:origin-change` |
 | `escape:global-git-config` | 3 · irreversible | dev y mantenimiento | cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación | `escape:global-git-config` |
 | `owner-key` | 3 · irreversible | dev y mantenimiento | la llave del dueño: suspender al instante los controles del arnés en esta máquina, hasta 7 días y en los repos que nombra (no producción, borrado ni forzado): el click del dueño en una decisión, nunca por delegación | `owner-key` |
+| `escape:aflojar-el-repo` | 3 · irreversible | dev y mantenimiento | aflojar un control del repo con un renglón de su configuración: el asistente lo escribe sólo con el click del dev; a mano, en su editor, no se pide | `escape:aflojar-el-repo` |
 <!-- fin: niveles -->
 
 `emergency` todavía no tiene una firma de hoy que la pida: se da con `harness.js sign emergency --reason "<por qué>"
@@ -548,7 +547,17 @@ intención de una historia; las firmas de hoy siguen como están. En Codex el cl
 
 En Windows firmás con un click en el cuadro de opciones o con un «aprobado» escrito, si el agente corre la firma por su
 consola Bash. El freno niega el comando la primera vez y le da al agente el cuadro para mostrarte; con tu click, el agente
-repite el mismo comando.
+repite el mismo comando, tal cual: con otra cita u otro motivo es otro pedido, y te pide otro click.
+
+**El cuadro sale sin el renglón rojo de antes.** Cuando el agente corre el comando de una firma tuya sin tu click, el
+freno no lo niega: lo cambia por `owner-decisions.js show -- <ese comando>`, que le pregunta al freno qué cuadro daría,
+sin correr el comando, sin anotar nada y sin dejar un permiso. El agente recibe el cuadro, te lo muestra y, con tu
+click, corre una vez el comando que `show` le dio, que el freno revisa entero. Sin tu click, ese comando vuelve a dar
+el cuadro, nunca un permiso. No depende del modelo: el agente no tiene que acordarse de nada. El freno sólo lo cambia
+con una versión de Claude Code que mantiene el comando cambiado aunque otros ganchos miren el mismo, por la consola Bash, con el comando de la firma solo (sin `&&`, `;`, tuberías ni
+variables) y cuando es lo único que lo niega. Con cualquier otra cosa niega como siempre, con el mismo cuadro. El agente
+también puede pedirlo antes, con `show -- <el comando, sin node ni la ruta del guion>` (por ejemplo
+`show -- adhoc set '{…}'`).
 
 **Si tu click no se pudo comprobar, el cuadro sale otra vez, no la terminal.** Una vez ofrecida, la terminal se sigue
 usando aunque el click ande, así que el freno no la ofrece en ese caso. El agente te muestra el mismo cuadro y te dice
@@ -695,7 +704,6 @@ vuelve a pedir la firma del dueño.
 | `runtime-waiver` | aceptar un criterio imposible de probar en vivo | `marker.js runtime-waiver` | sí | `marker.js runtime-waiver <historia> --terminal` |
 | `compare-waiver` | eximir de la comparación con main a un comando que la historia modifica | `marker.js compare-waiver --story <S> --command <candidato> --reason <R>` | sí | `marker.js compare-waiver --story <S> --command <candidato> --reason <R> --terminal` |
 | `manual-test` | marcar un criterio como probado a mano | `marker.js mark-tested --acs` | sí | `marker.js mark-tested --acs --terminal` |
-| `browser-test` | preparar la prueba con navegador, o decirle que no | `e2e-setup.js prepare (o defer --no), sin firma: ya no se pide` | sí | `no hace falta: corre sin firma` |
 | `lost-run` | dar por perdida una ejecución y cerrarla | `marker.js clear-session --lost (o restore)` | sí | `marker.js clear-session --lost --terminal (o restore --terminal)` |
 | `lost-run:particion` | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto | `marker.js clear-session <S> --lost --partition` | sí | `marker.js clear-session <S> --lost --partition --terminal` |
 | `adversarial-skip` | saltear el pase adversarial con constancia | `marker.js sign-adversarial-skip --story <S> --reason <R>` | no, en la pestaña de esa sesión | `marker.js sign-adversarial-skip --story <S> --reason <R> --terminal` |
@@ -731,6 +739,7 @@ vuelve a pedir la firma del dueño.
 | `escape:ALLOW_DOD_EVIDENCE_WRITE` | escribir a mano la evidencia de la prueba en vivo | `marker.js sign-file ALLOW_DOD_EVIDENCE_WRITE <archivo>` | sí | `marker.js sign-file ALLOW_DOD_EVIDENCE_WRITE <archivo> --terminal --for-session <sesión del agente>` |
 | `escape:dod_runtime_exempt` | eximir una story de la prueba en vivo | `marker.js sign-file dod_runtime_exempt <archivo>` | sí | `marker.js sign-file dod_runtime_exempt <archivo> --terminal --for-session <sesión del agente>` |
 | `escape:advisors_exempt` | eximir una story de los revisores | `marker.js sign-file advisors_exempt <archivo>` | sí | `marker.js sign-file advisors_exempt <archivo> --terminal --for-session <sesión del agente>` |
+| `escape:aflojar-el-repo` | aflojar un control del repo con un renglón de su configuración | `marker.js sign-file aflojar-el-repo <archivo>` | sí | `marker.js sign-file aflojar-el-repo <archivo> --terminal --for-session <sesión del agente>` |
 | `escape:no-deep-review` | correr los guiones del pase adversarial con un --env-file, que puede cambiar su decisión | `node --env-file=<archivo> pipeline.js start|deep-review-gate (o marker.js mark-adversarial-skipped)` | no, en la pestaña de esa sesión | `el mismo comando` |
 | `escape:cambiar-el-estado` | cambiar a mano el estado de una story | `marker.js sign-file cambiar-el-estado <archivo>` | sí | `marker.js sign-file cambiar-el-estado <archivo> --terminal --for-session <sesión del agente>` |
 | `escape:merge-bypass` | mergear salteando la cola y la CI de main, o aflojar las políticas de la rama | `gh pr merge <n> --admin (o un merge, una regla o una política por la API)` | no, en la pestaña de esa sesión | `el mismo comando` |
@@ -761,7 +770,6 @@ sin objeto: un perfil que ya delega `lost-run` no la delega sin pedirla por su i
 | `critical-waiver` | `critical-waiver` |
 | `escape-phrases` | `escape:TYCON_NEW_NAMES`, `escape:TYCON_TEST_GATE`, `escape:DOD_BYPASS`, `escape:TYCON_STATUS_GATE`, `escape:TYCON_MUTATION_CHECK`, `escape:TYCON_STORY_REVIEW`, `escape:story-skill-bypass`, `escape:set-autonomous`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz`, `escape:ALLOW_DOD_EVIDENCE_WRITE`, `escape:dod_runtime_exempt`, `escape:advisors_exempt`, `escape:no-deep-review`, `escape:cambiar-el-estado` |
 | `plan-approval` | `plan-approval` |
-| `browser-test` | `browser-test` |
 | `runtime-waiver` | `runtime-waiver` |
 | `compare-waiver` | `compare-waiver` |
 | `manual-test` | `manual-test` |
@@ -769,6 +777,25 @@ sin objeto: un perfil que ya delega `lost-run` no la delega sin pedirla por su i
 | `control-change` | `control-change` |
 | `lost-run` | `lost-run` |
 <!-- fin: grupos -->
+
+## La llave del dev: aflojar un control del repo
+
+Un repo puede aflojar algunos controles con un renglón de su configuración: los frenos de editar código o escribir
+historias sin la herramienta (`pipeline.story_gate`, `pipeline.story_skill_gate`), el pase adversarial para todo el repo
+(`deep_review: auto`), las excepciones de las pruebas de navegador y de los revisores (`business_endpoint_excludes`,
+`auto_waive`) y los avisos al guardar (`.tycon/atdd-gate` o `.tycon/story-evidence-gate` en `off`).
+
+- **Lo decide el dev.** El asistente escribe ese renglón sólo con la firma `aflojar-el-repo` sobre ese archivo, que el
+  dev da con su click, con la herramienta de edición, donde se ve qué queda. No se delega.
+- **Por ahora, lo escrito por la consola no pide el click; el pedido lo muestra.**
+- **A mano no pide nada.** El dev lo escribe en su editor cuando quiere: es su potestad.
+- **El pedido lo dice siempre.** Cada renglón que afloja sale en el resumen del pedido, con quién lo decidió: «lo decidió
+  el dev con su click» (o «con su firma», con la vía, donde no hay click) o «escrito fuera del asistente». Si apaga algo que la organización pide siempre (el pase con
+  `deep_review.default: always`), también lo dice. No frena el pedido.
+- **Volver a prender no pide nada.** Sacar el renglón, o sacar algo que el repo sumaba, no pide firma; el pedido lo
+  nombra igual.
+- **Producción, borrar datos y cambiar quién ve qué no se aflojan con la llave.** Ninguna de esas claves los toca, y una
+  prueba lo comprueba.
 
 ## Lo que la ventana no ve
 

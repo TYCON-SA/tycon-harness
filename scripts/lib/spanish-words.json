@@ -1543,6 +1543,10 @@
       "reason": "opción de la CLI de Azure (`az resource --namespace`), que el freno de producción lee tal cual: story 6.3; aprobado por la coordinadora por delegación del dueño (2026-10-21)"
     },
     {
+      "words": ["downvotes"],
+      "reason": "opción obligatoria de la CLI de Azure (`--allow-downvotes`, al crear la regla de aprobación mínima de una rama), que el alta de un producto pasa tal cual al crear la regla de aprobación (T-2410); aprobado por la coordinadora por delegación del dueño (2026-12-28)"
+    },
+    {
       "words": ["postgres"],
       "reason": "nombre de producto (PostgreSQL) que el diccionario del sistema no trae: nombra el paquete nextjs-postgres (story 8.41); lo marcó --check-map al cargar sus renombres"
     },

@@ -25,6 +25,9 @@
 //   · lo que ya existía y no cumple está en fixtures/ci-downloads-baseline.json, por archivo y con su motivo: un archivo
 //     con más de lo anotado da rojo nombrando cada renglón, y uno con menos, o que ya no está, pide bajar o sacar su
 //     entrada (la lista sólo baja);
+//   · el código del repo: cada `actions/checkout` de los dos flujos que deciden si un pedido entra (ci.yml y
+//     code-scanning.yml) lleva su `timeout-minutes`, menor que el del trabajo. Sin él, una descarga colgada espera el tope
+//     del trabajo entero y retiene la cola de merge (T-2416);
 //   · nunca verde sin mirar: sin el ci.yml o sin ningún Dockerfile, es rojo.
 //
 // Qué mira: los workflows de la CI del arnés (.github/workflows/), los guiones de consola de scripts/ci/ y, sólo para
@@ -796,6 +799,46 @@ test('el árbol se mira de verdad: el ci.yml, Dockerfile y guiones @story-10.33 
   assert.ok(clases.workflows.includes(CI), `no encontré ${CI}: sin él esta prueba no mira nada`);
   assert.ok(clases.dockerfiles.length > 0, 'no encontré ningún Dockerfile en scripts/');
   assert.ok(clases.guiones.length > 0, 'no encontré ningún guion de consola en scripts/ci/');
+});
+
+/** Los `actions/checkout` de un flujo: { line, cap, jobCap }, con los minutos del paso y los de su trabajo (null: no los dice). */
+function checkoutSteps(text) {
+  const out = [];
+  let jobCap = null;
+  let step = null;
+  text.split(/\r?\n/).forEach((row, i) => {
+    if (/^ {2}[\w-]+:/.test(row)) { jobCap = null; step = null; }
+    if (/^ {6}-(?:\s|$)/.test(row)) step = { line: i + 1, cap: null, jobCap, listed: false };
+    const minutes = /^( {4}| {8}| {6}- )timeout-minutes: (\d+)\s*(?:#.*)?$/.exec(row);
+    if (minutes && minutes[1].length === 4) jobCap = Number(minutes[2]);
+    else if (minutes && step) step.cap = Number(minutes[2]);
+    if (step && !step.listed && /^(?: {8}| {6}- )uses: actions\/checkout@/i.test(row)) { step.listed = true; out.push(step); }
+  });
+  return out;
+}
+const uncapped = (text) => checkoutSteps(text).filter((c) => !(c.cap > 0 && c.cap < c.jobCap)).map((c) => c.line);
+
+// 🔴 Falla con: un checkout sin tope propio, o con uno que no corta antes que el del trabajo.
+test('T30 CiCheckout_OwnTimeout @ficha-T-2416', () => {
+  for (const rel of [CI, '.github/workflows/code-scanning.yml']) {
+    const text = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
+    const uses = text.split('\n').filter((row) => !/^\s*#/.test(row) && /actions\/checkout@/i.test(row));
+    assert.ok(uses.length > 0, `no encontré ningún checkout en ${rel}: esta prueba no mira nada`);
+    assert.strictEqual(checkoutSteps(text).length, uses.length, `${rel}: hay un checkout escrito de una forma que no sé leer`);
+    assert.deepStrictEqual(uncapped(text), [], `${rel}: el checkout de esos renglones va con \`timeout-minutes\` propio, menor que el del trabajo`);
+    // el lector ve cada uno: sin su tope, o con el del trabajo, nombra ése y ningún otro
+    checkoutSteps(text).forEach((c, k) => {
+      const rows = text.split('\n');
+      const at = rows.findIndex((row, i) => i >= c.line && /^ {8}timeout-minutes: /.test(row));
+      const without = rows.filter((_, i) => i !== at).join('\n');
+      assert.deepStrictEqual(uncapped(without), [c.line], `${rel}: el checkout ${k + 1} sin tope`);
+      rows[at] = `        timeout-minutes: ${c.jobCap}`;
+      assert.deepStrictEqual(uncapped(rows.join('\n')), [c.line], `${rel}: el checkout ${k + 1} con el tope del trabajo`);
+    });
+  }
+  // un paso que abre con el guion solo no hereda el tope del anterior
+  const alone = ['jobs:', '  a:', '    timeout-minutes: 50', '    steps:', '      - run: x', '        timeout-minutes: 5', '      -', '        uses: actions/checkout@v7'];
+  assert.deepStrictEqual(uncapped(alone.join('\n')), [7]);
 });
 
 test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) => {

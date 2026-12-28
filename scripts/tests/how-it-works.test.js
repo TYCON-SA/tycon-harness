@@ -1820,3 +1820,238 @@ test('A181 Arranque_CadaPiezaEnElGrupoDeLoQueHace — el aviso del disco avisa; 
   assert.match(TX.t('es', 'control.@tcg:guard-auto-update.js'), /lo dice al arrancar/);
   assert.match(TX.t('en', 'control.@tcg:guard-auto-update.js'), /says so at startup/);
 });
+
+// ════════════════════════ los modos de trabajo, apagados hasta el día de salida ════════════════════════
+// Un perfil con modos de la organización (inventados): uno propio predeterminado que aprueba el plan sólo con la revisión
+// automática, con una acción antes de «Armar el plan» y otra después de «Preparar el pull request», y uno archivado.
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const REPOS_MODOS = (modos) => ({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' }, profile: { platform: 'azure', org: 'acme', project: 'Main Project', repo: 'team-profile' }, operations: { platform: 'azure', org: 'acme', project: 'Main Project', repo: 'team-operations' }, work_modes: modos });
+const MODO_LIVIANO = { version: 1, id: 'revision-liviana', name: 'Revisión liviana', default: true, story: 'none', steps: {
+  'validate-story': { on: false }, plan: { on: true, actions: { before: [{ action: 'acme-pagos/avisar', stop_on_fail: true }], after: [] } }, 'approve-plan': { on: false }, 'plan-review': { on: true },
+  reviewers: { on: false }, 'adversarial-pass': { on: false }, 'live-check': { on: false }, 'prepare-commit': { actions: { before: [], after: [{ action: 'acme-pagos/publicar' }] } } } };
+const MODOS_ORG = { 'new-feature': { version: 1, id: 'new-feature', name: 'Funcionalidad nueva', default: false }, 'revision-liviana': MODO_LIVIANO, viejo: { version: 1, id: 'viejo', name: 'Viejo', archived: true } };
+const perfilModos = ({ modos = MODOS_ORG, extra = {} } = {}) => carpeta(perfilCon({ repos: REPOS_MODOS(modos), paquete: { ...PAQUETE(), extraActions: [{ id: 'avisar', name: 'Avisar al canal', run: ['node', 'avisar.js'] }] }, extra }));
+const conModos = (profileDir) => HIW().buildModel({ treeDir: ROOT, profileDir, live: true });
+const pagina = (m, idioma = 'es') => TAB().renderPage(m, { idioma, publicRepo: PUBLICO, version: 'v' });
+// la línea de un modo en un paso, como la dibuja la página
+const lineaDe = (html, paso, modo) => { const sec = seccionDe(html, paso); const i = sec.indexOf(`data-modo="${modo}"`); return i < 0 ? null : sec.slice(i, sec.indexOf('</div>', i)); };
+
+test('T13 HowItWorks_SinLive_ComoHoy @story-9.18 @ac-13 — con los modos apagados, el modelo, la página y su guion no cambian', () => {
+  const perfil = perfilModos();
+  assert.strictEqual(HIW().LIVE, false, 'la constante está apagada: se prende el día de salida de los modos');
+  const hoy = HIW().buildModel({ treeDir: ROOT, profileDir: perfil });
+  assert.ok(!('modos' in hoy), 'sin live, el modelo no trae la clave de los modos');
+  assert.deepStrictEqual(HIW().buildModel({ treeDir: ROOT, profileDir: perfil, live: false }), hoy, 'live: false es lo mismo que no decirlo');
+  // lo de los modos está sólo en `modos`: el mismo modelo sin esa clave da, byte a byte, la misma página
+  const { modos, ...sinModos } = conModos(perfil);
+  assert.ok(modos, 'con live, el modelo trae los modos');
+  assert.deepStrictEqual(sinModos, hoy, 'con live, lo demás del modelo es lo de hoy');
+  for (const idioma of ['es', 'en']) {
+    const html = pagina(hoy, idioma);
+    assert.strictEqual(pagina(sinModos, idioma), html, `${idioma}: la página sin modos es la misma`);
+    assert.doesNotMatch(html, /data-modo|data-action="mode"|data-fuera|ct-modos/, `${idioma}: ninguna marca de los modos en la página`);
+    const hoyG = TAB().guion(idioma);
+    assert.doesNotMatch(hoyG, /elegirModo|data-action="mode"/, `${idioma}: el guion de hoy no trae el selector`);
+    // el guion con los modos es el de hoy con un solo agregado en el medio, que empieza en un renglón propio: lo demás,
+    // byte a byte, no cambia
+    const vivoG = TAB().guion(idioma, true);
+    let i = 0;
+    while (i < hoyG.length && hoyG[i] === vivoG[i]) i += 1;
+    assert.ok(vivoG.endsWith(hoyG.slice(i)), `${idioma}: después del agregado, el guion es el de hoy`);
+    assert.match(vivoG.slice(i, vivoG.length - (hoyG.length - i)), /^\n?var elegirModo = [\s\S]*elegirModo\(document, selModo\.value\); \}\n?$/, `${idioma}: el agregado es sólo el del selector`);
+  }
+  // la constante no la prende una variable ni una opción: la pestaña llama a buildModel sin `live`
+  const fuente = fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'tabs', 'how-it-works.js'), 'utf8');
+  assert.match(fuente, /HIW\(\)\.buildModel\(\{ treeDir: TREE, profileDir: p\.dir, profileState: p\.estado, profileReason: p\.motivo \}\)/, 'la pestaña no pasa live');
+  assert.doesNotMatch(fs.readFileSync(path.join(SCRIPTS, 'lib', 'how-it-works.js'), 'utf8'), /process\.env\.[A-Z_]*(LIVE|MODO)/, 'ninguna variable prende los modos');
+});
+
+test('T14 HowItWorks_Modos @story-9.18 @ac-14 — los activos del perfil, el predeterminado primero; sin perfil, los de fábrica; los problemas arriba', () => {
+  const m = conModos(perfilModos());
+  assert.deepStrictEqual(m.modos.list.map((x) => [x.id, x.default, x.source]), [['revision-liviana', true, 'organization'], ['new-feature', false, 'organization'], ['improvement', false, 'factory'], ['small-change', false, 'factory'], ['urgent', false, 'factory']], 'el predeterminado primero; el archivado, afuera');
+  assert.deepStrictEqual(m.modos.problems, []);
+  const html = pagina(m);
+  assert.match(html, /<select data-action="mode"><option value="revision-liviana">Revisión liviana \(predeterminado\)<\/option><option value="new-feature">Funcionalidad nueva<\/option>/, 'el selector, con el predeterminado primero y marcado');
+  // sin clon del perfil: los cuatro de fábrica, con el aviso de hoy de que no hay perfil
+  const sin = conModos(null);
+  assert.deepStrictEqual(sin.modos.list.map((x) => [x.id, x.default, x.source]), [['new-feature', true, 'factory'], ['improvement', false, 'factory'], ['small-change', false, 'factory'], ['urgent', false, 'factory']]);
+  assert.ok(pagina(sin).includes(esc(TX().t('es', 'comoTrabaja.perfilNoConfigurado'))), 'el aviso de hoy «sin perfil»');
+  // un modo inválido: queda afuera y su problema se dice arriba de la sección, antes del selector
+  const roto = conModos(perfilModos({ modos: { ...MODOS_ORG, roto: { version: 1, id: 'roto', name: 'Roto', story: 'quizas' } } }));
+  const problema = roto.modos.problems.find((p) => p.startsWith('modo «roto» no se usa'));
+  assert.ok(problema, `el problema de readModes llega al modelo: ${roto.modos.problems.join(' · ')}`);
+  assert.ok(!roto.modos.list.some((x) => x.id === 'roto'), 'el inválido no se ofrece');
+  const h = pagina(roto);
+  assert.ok(h.indexOf(esc(problema)) > 0 && h.indexOf(esc(problema)) < h.indexOf('data-action="mode"'), 'el problema, arriba del selector');
+  // ningún activo es predeterminado: vale el de fábrica de respaldo, que va primero y marcado, como en el cuadro de la
+  // ejecución; comparte id con el de la organización, y cada uno tiene su clave en la página
+  const resp = conModos(perfilModos({ modos: { ...MODOS_ORG, 'revision-liviana': { ...MODO_LIVIANO, default: false } } }));
+  assert.deepStrictEqual(resp.modos.list.slice(0, 2).map((x) => [x.key, x.default, x.source]), [['new-feature~factory', true, 'factory'], ['new-feature~organization', false, 'organization']]);
+  assert.ok(resp.modos.problems.length, 'el problema del predeterminado se dice arriba');
+  assert.match(pagina(resp), /<select data-action="mode"><option value="new-feature~factory">Funcionalidad nueva \(predeterminado\)<\/option><option value="new-feature~organization">/);
+  assert.strictEqual(m.modos.list[0].key, 'revision-liviana', 'sin choque de id, la clave es el id');
+});
+
+test('T15 HowItWorks_PasosDelModo @story-9.18 @ac-15 — cada paso dice si el modo lo hace; el núcleo, con candado; el cambio de modo es en la página', () => {
+  const m = conModos(null);
+  const html = pagina(m);
+  const TXT = (k) => esc(TX().t('es', k));
+  // «Cambio chico»: «Validar la historia» no lo hace y se pliega; los cuatro del núcleo, con candado y «siempre»
+  assert.ok(lineaDe(html, 'validate-story', 'small-change').includes(TXT('modos.noLoHace')), 'Cambio chico no valida la historia');
+  assert.match(seccionDe(html, 'validate-story'), /data-fuera="small-change urgent"/, 'los modos que no lo hacen, en la sección: el guion la pliega');
+  for (const paso of ['start', 'implement', 'run-tests', 'prepare-commit']) {
+    for (const modo of ['new-feature', 'small-change']) assert.ok(lineaDe(html, paso, modo).includes(`🔒 ${TXT('modos.siempre')}`), `${paso} en ${modo}: siempre, con candado`);
+    assert.match(seccionDe(html, paso), /data-fuera=""/, `${paso}: ningún modo lo saca`);
+  }
+  // «Funcionalidad nueva» hace todos los del recorrido
+  for (const s of m.steps.filter((x) => x.inSequence)) assert.ok(!lineaDe(html, s.id, 'new-feature').includes(TXT('modos.noLoHace')), `Funcionalidad nueva hace ${s.id}`);
+  assert.strictEqual(lineaDe(html, 'close-work-item', 'new-feature'), null, 'el cierre, fuera del recorrido, no lleva línea de modo');
+  // la revisión automática del plan, adentro de «Aprobar el plan»
+  const revision = (valor) => esc(TX().t('es', 'modos.revisionDelPlan', { valor: TX().t('es', valor) }));
+  assert.ok(lineaDe(html, 'approve-plan', 'new-feature').includes(revision('modos.si')), 'Funcionalidad nueva: sí');
+  assert.ok(lineaDe(html, 'approve-plan', 'improvement').includes(revision('modos.no')), 'Mejora: no');
+  assert.ok(!lineaDe(html, 'plan', 'new-feature').includes(revision('modos.si')), 'la revisión del plan va sólo en «Aprobar el plan»');
+  // el guion: elegir un modo muestra su línea y pliega los pasos que no hace, sin pedir nada al servidor
+  const g = TAB().guion('es', true);
+  assert.doesNotThrow(() => new (require('vm').Script)(g), 'el guion con los modos se lee entero');
+  assert.match(g, /selModo\.addEventListener\('change'/, 'el selector cambia el modo en la página');
+  const doc = documentoDe(html);
+  TAB().elegirModo(doc, 'small-change');
+  assert.ok(doc.paso('validate-story').bloques.length && doc.paso('validate-story').bloques.every((b) => b.hidden), 'Cambio chico: «Validar la historia» plegado');
+  assert.ok(doc.paso('implement').bloques.every((b) => !b.hidden), 'Implementar, abierto');
+  assert.ok(doc.modos.filter((p) => p.modo === 'small-change').every((p) => !p.hidden) && doc.modos.filter((p) => p.modo !== 'small-change').every((p) => p.hidden), 'sólo las líneas del modo elegido');
+  assert.strictEqual(doc.enlace('validate-story').style.textDecoration, 'line-through', 'en la lista, tachado');
+  TAB().elegirModo(doc, 'new-feature');
+  assert.ok(doc.paso('validate-story').bloques.every((b) => !b.hidden) && doc.enlace('validate-story').style.textDecoration === '', 'otro modo lo vuelve a abrir');
+  assert.doesNotMatch(TAB().elegirModo.toString(), /fetch|XMLHttpRequest|pedir\(/, 'el cambio de modo no va al servidor');
+  assert.ok(lineaDe(html, 'plan', 'new-feature').includes(TXT('modos.loHace')), 'el paso que el modo hace dice «este modo lo hace»');
+  // con el predeterminado de respaldo, dos modos comparten id: el guion los distingue por su clave
+  const resp = pagina(conModos(perfilModos({ modos: { ...MODOS_ORG, 'revision-liviana': { ...MODO_LIVIANO, default: false } } })));
+  assert.match(seccionDe(resp, 'validate-story'), /data-fuera="[^"]*revision-liviana[^"]*"/);
+  const d2 = documentoDe(resp);
+  TAB().elegirModo(d2, 'new-feature~factory');
+  assert.ok(d2.modos.filter((p) => p.modo === 'new-feature~factory').every((p) => !p.hidden) && d2.modos.filter((p) => p.modo === 'new-feature~organization').every((p) => p.hidden), 'sólo las líneas del de respaldo');
+  TAB().elegirModo(d2, 'revision-liviana');
+  assert.ok(d2.paso('validate-story').bloques.every((b) => b.hidden), 'Revisión liviana pliega «Validar la historia»');
+});
+
+// un documento de juguete con lo que mira elegirModo: las líneas de cada modo, las secciones con `data-fuera` y sus
+// bloques, y los enlaces de la lista de pasos; sacado de la página dibujada
+function documentoDe(html) {
+  const nodo = (attrs) => ({ hidden: /\shidden(\s|>|$)/.test(attrs), style: {}, getAttribute: (k) => { const r = new RegExp(`${k}="([^"]*)"`).exec(attrs); return r ? r[1] : null; } });
+  const modos = [...html.matchAll(/<div class="ct-modo"([^>]*)>/g)].map((x) => Object.assign(nodo(x[1]), { modo: /data-modo="([^"]*)"/.exec(x[1])[1] }));
+  const pasos = [...html.matchAll(/<section class="ct-paso card"([^>]*data-fuera[^>]*)>([\s\S]*?)<\/section>/g)].map((x) => Object.assign(nodo(x[1]), { id: /data-step="([^"]*)"/.exec(x[1])[1], bloques: [...x[2].matchAll(/<div class="ct-bloque"/g)].map(() => nodo('')) }));
+  for (const p of pasos) p.querySelectorAll = (sel) => (sel === '.ct-bloque' ? p.bloques : []);
+  const enlaces = [...html.matchAll(/<a href="#paso-[^"]*" data-step="([^"]*)">/g)].map((x) => Object.assign(nodo(''), { id: x[1] }));
+  return {
+    modos, paso: (id) => pasos.find((p) => p.id === id), enlace: (id) => enlaces.find((a) => a.id === id),
+    querySelectorAll: (sel) => ({ '.ct-modo': modos, '.ct-paso[data-fuera]': pasos })[sel] || [],
+    querySelector: (sel) => { const r = /^\.ct-pasos a\[data-step="([^"]*)"\]$/.exec(sel); return r ? enlaces.find((a) => a.id === r[1]) || null : null; },
+  };
+}
+
+test('T16 HowItWorks_AccionesExtra @story-9.18 @ac-16 — «Antes:» y «Después:» con el nombre de cada acción; la no disponible, con su motivo', () => {
+  const m = conModos(perfilModos());
+  const liviano = m.modos.list.find((x) => x.id === 'revision-liviana');
+  assert.deepStrictEqual(liviano.steps.plan.before, [{ ref: 'acme-pagos/avisar', name: 'Avisar al canal', stopOnFail: true, why: null }], 'el nombre, del paquete');
+  assert.deepStrictEqual(liviano.steps['prepare-commit'].after, [{ ref: 'acme-pagos/publicar', name: 'acme-pagos/publicar', stopOnFail: false, why: { key: 'missing' } }], 'una que no está en ningún paquete, con su motivo');
+  const html = pagina(m);
+  const T = (k, v) => esc(TX().t('es', k, v));
+  assert.ok(lineaDe(html, 'plan', 'revision-liviana').includes(`${T('modos.antes', { nombre: 'Avisar al canal' })} · ${T('modos.frena')}`), 'Antes: Avisar al canal · frena si falla');
+  assert.ok(lineaDe(html, 'prepare-commit', 'revision-liviana').includes(`${T('modos.despues', { nombre: 'acme-pagos/publicar' })} · ${T('modos.noDisponible', { motivo: TX().t('es', 'modos.motivo.missing') })}`), 'Después: … · no disponible: <motivo>');
+  // los pasos de control no muestran nada de acciones (ni en el modelo)
+  const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+  for (const paso of WM.CONTROL_STEPS.filter((id) => m.steps.some((s) => s.id === id))) {
+    assert.ok(!('before' in liviano.steps[paso]) && !('after' in liviano.steps[paso]), `${paso}: sin acciones en el modelo`);
+    for (const modo of m.modos.list) assert.doesNotMatch(lineaDe(html, paso, modo.id), /Antes:|Después:/, `${paso} en ${modo.id}: sin acciones`);
+  }
+  // el paquete que no está activo en la organización: la acción sale con ese motivo, también en inglés
+  const inactivo = conModos(perfilModos({ extra: { 'team-profile.json': { integrations: {}, packs: { default: [] } } } }));
+  assert.deepStrictEqual(inactivo.modos.list.find((x) => x.id === 'revision-liviana').steps.plan.before[0].why, { key: 'inactive', pack: 'acme-pagos' });
+  assert.ok(lineaDe(pagina(inactivo, 'en'), 'plan', 'revision-liviana').includes(esc(TX().t('en', 'modos.motivo.inactive', { paquete: 'acme-pagos' }))), 'y en inglés');
+  // el paquete con el manifiesto ilegible: el motivo es el paquete roto, no «no está en ningún paquete»
+  const roto = carpeta(perfilCon({ repos: REPOS_MODOS(MODOS_ORG), paquete: null, extra: { 'packs/acme-pagos/pack.json': '{ esto no es json' } }));
+  assert.strictEqual(conModos(roto).modos.list.find((x) => x.id === 'revision-liviana').steps.plan.before[0].why.key, 'broken');
+  // un paquete del mismo nombre en el árbol, sin la acción: vale el del perfil, que la trae
+  const arbol = carpeta({ 'packs/acme-pagos/pack.json': { ...PAQUETE([]), extraActions: [{ id: 'otra', name: 'Otra', run: ['node', 'otra.js'] }] } });
+  const doble = HIW().buildModel({ treeDir: ROOT, profileDir: perfilModos(), packsTreeDir: arbol, live: true });
+  assert.deepStrictEqual(doble.modos.list.find((x) => x.id === 'revision-liviana').steps.plan.before[0], { ref: 'acme-pagos/avisar', name: 'Avisar al canal', stopOnFail: true, why: null });
+  // el id repetido, la acción mal escrita y el paquete sin esa acción, cada una con su motivo
+  const perfilCon2 = (acciones) => carpeta(perfilCon({ repos: REPOS_MODOS(MODOS_ORG), paquete: { ...PAQUETE(), extraActions: acciones } }));
+  const antesDelPlan = (perfil) => conModos(perfil).modos.list.find((x) => x.id === 'revision-liviana').steps.plan.before[0];
+  assert.deepStrictEqual(antesDelPlan(perfilCon2([{ id: 'avisar', name: 'A', run: ['a'] }, { id: 'avisar', name: 'B', run: ['b'] }])).why, { key: 'repeated', pack: 'acme-pagos' });
+  const malEscrita = perfilCon2([{ id: 'avisar', name: 'x'.repeat(5000), run: ['a'] }]);
+  const mal = antesDelPlan(malEscrita);
+  assert.strictEqual(mal.why.key, 'invalid');
+  assert.strictEqual(mal.name, 'acme-pagos/avisar', 'el nombre de una acción mal escrita no se muestra: sale su referencia');
+  assert.ok(lineaDe(pagina(conModos(malEscrita)), 'plan', 'revision-liviana').includes(esc(TX().t('es', 'modos.motivo.invalid', { detalle: mal.why.detail }))), 'su motivo, en la página');
+  assert.deepStrictEqual(antesDelPlan(perfilCon2([{ id: 'otra', name: 'Otra', run: ['a'] }])).why, { key: 'missing' }, 'el paquete está y la acción no');
+  // un modo con acciones en un paso que no hace no se usa, y la página dice por qué
+  const apagado = { ...MODO_LIVIANO, steps: { ...MODO_LIVIANO.steps, plan: { on: false, actions: { before: [{ action: 'acme-pagos/avisar' }], after: [] } }, 'plan-review': { on: false } } };
+  const conApagado = conModos(perfilModos({ modos: { ...MODOS_ORG, 'revision-liviana': apagado } }));
+  const rechazo = 'modo «revision-liviana» no se usa: steps.plan.actions: el paso está apagado: no lleva acciones extra';
+  assert.ok(conApagado.modos.problems.includes(rechazo), conApagado.modos.problems.join(' · '));
+  assert.ok(!conApagado.modos.list.some((x) => x.id === 'revision-liviana'), 'el modo no está entre los que se ofrecen');
+  assert.ok(pagina(conApagado).includes(esc(rechazo)), 'el motivo, en la página');
+  assert.ok(!lineaDe(pagina(conModos(perfilModos())), 'plan', 'revision-liviana').includes(T('modos.noCorren')), 'en un paso que hace, corren');
+  // cada motivo posible tiene su texto, en los dos idiomas: ninguno sale crudo en la página
+  for (const key of ['missing', 'broken', 'repeated', 'invalid', 'inactive']) for (const idioma of ['es', 'en']) assert.ok(TX().TEXTOS[`modos.motivo.${key}`] && TX().TEXTOS[`modos.motivo.${key}`][idioma], `modos.motivo.${key} en ${idioma}`);
+});
+
+test('T17 HowItWorks_SubirDeNivel @story-9.18 @ac-17 @ac-18 — las reglas que le suman controles a cada modo, con su motivo si no se leen', () => {
+  const T = (k, v, idioma = 'es') => TX().t(idioma, k, v);
+  const m = conModos(null);
+  const de = (id) => m.modos.list.find((x) => x.id === id).rises;
+  // «Cambio chico»: las de fábrica le suman revisores y pase (sin «aprobación del plan»: no tiene plan). No hay regla de
+  // tamaño: el tope de archivos lo cuida el camino corto, con el click de una persona
+  assert.deepStrictEqual(de('small-change').find((r) => r.id === 'base-de-datos'), { id: 'base-de-datos', name: 'Base de datos', adds: ['reviewers', 'adversarial-pass'], skippable: false });
+  assert.strictEqual(de('small-change').find((r) => r.id === 'tamano'), undefined, 'sin regla de tamaño');
+  assert.deepStrictEqual(de('new-feature'), [], 'Funcionalidad nueva tiene todo prendido');
+  const html = pagina(m);
+  const bloque = (h, modo, idioma = 'es') => { const i = h.indexOf(`<h2>${esc(T('modos.subir', {}, idioma))}</h2>`); const sec = h.slice(i, h.indexOf('</section>', i)); const j = sec.indexOf(`data-modo="${modo}"`); return sec.slice(j, sec.indexOf('</div>', j)); };
+  assert.ok(bloque(html, 'small-change').includes(esc(T('modos.regla', { regla: 'Base de datos', controles: 'Revisores, Pase adversarial', tipo: T('modos.obligatoria') }))), 'si toca Base de datos: suma Revisores, Pase adversarial (obligatoria)');
+  assert.ok(!bloque(html, 'small-change').includes(esc(T('modos.salteable'))), 'ninguna de fábrica se saltea');
+  assert.ok(bloque(html, 'new-feature').includes(esc(T('modos.ningunaRegla'))), 'ninguna regla le suma controles');
+  assert.ok(html.indexOf(`<h2>${esc(T('modos.subir'))}</h2>`) > html.lastIndexOf('<section class="ct-paso card"'), 'debajo de los pasos');
+  // la regla «declarada» (sólo la aprobación del plan por una persona) en un modo que aprueba el plan con la revisión automática
+  const org = conModos(perfilModos());
+  assert.deepStrictEqual(org.modos.list.find((x) => x.id === 'revision-liviana').rises.find((r) => r.id === 'declarada'), { id: 'declarada', name: 'Declarada por la historia', adds: ['human-plan'], skippable: false });
+  assert.ok(!org.modos.list.find((x) => x.id === 'improvement').rises.some((r) => r.id === 'declarada'), 'Mejora aprueba el plan con una persona: la declarada no le suma');
+  const en = pagina(org, 'en');
+  assert.ok(bloque(en, 'revision-liviana', 'en').includes(esc(T('modos.regla', { regla: 'Declarada por la historia', controles: T('modos.planPorPersona', {}, 'en'), tipo: T('modos.obligatoria', {}, 'en') }, 'en'))), 'en inglés, con «plan approval by a person»');
+  // las reglas que no se pueden leer: el motivo, nunca la lista vacía
+  const ilegible = carpeta(perfilCon({}));
+  fs.mkdirSync(path.join(ilegible, 'team-repos.json'));
+  const mal = conModos(ilegible);
+  assert.match(mal.modos.rulesError || '', /team-repos\.json no se pudo leer \(EISDIR\)/);
+  const hm = pagina(mal);
+  assert.ok(hm.includes(esc(T('modos.reglasIlegibles', { motivo: mal.modos.rulesError }))), 'no se pudieron leer las reglas: <motivo>');
+  assert.ok(!hm.includes(esc(T('modos.ningunaRegla'))), 'y no dice que ninguna regla suma');
+  // la lectura de las reglas que falla de otra forma: también el motivo
+  const WR = require(path.join(ROOT, 'scripts', 'lib', 'work-rules.js'));
+  const leer = WR.readRules;
+  WR.readRules = () => { throw new Error('regla rota\nsegundo renglón'); };
+  try {
+    const falla = conModos(perfilModos());
+    assert.strictEqual(falla.modos.rulesError, 'regla rota');
+    assert.ok(pagina(falla).includes(esc(T('modos.reglasIlegibles', { motivo: 'regla rota' }))));
+    // un mensaje que empieza con un salto de renglón: el motivo es su primer renglón con texto, nunca vacío
+    WR.readRules = () => { throw new Error('\nse cortó al leer'); };
+    assert.strictEqual(conModos(perfilModos()).modos.rulesError, 'se cortó al leer');
+    WR.readRules = () => { throw new Error(''); };
+    assert.strictEqual(conModos(perfilModos()).modos.rulesError, 'Error', 'sin mensaje, el nombre del error');
+    // el archivo ilegible es el motivo; los demás problemas de las reglas igual se dicen arriba
+    WR.readRules = () => ({ applied: [], problems: ['team-repos.json no se pudo leer (EACCES)', 'regla «rara» no se usa: falta «adds»'] });
+    const dos = conModos(perfilModos()).modos;
+    assert.strictEqual(dos.rulesError, 'team-repos.json no se pudo leer (EACCES)');
+    assert.deepStrictEqual(dos.problems, ['regla «rara» no se usa: falta «adds»'], 'el motivo no se repite; el otro problema, sí');
+  } finally { WR.readRules = leer; }
+  // criterio 18: cada texto nuevo, en la tabla del sitio, en castellano y en inglés
+  const nuevos = Object.keys(TX().TEXTOS).filter((k) => k.startsWith('modos.'));
+  assert.ok(nuevos.length >= 20, `los textos de los modos: ${nuevos.length}`);
+  for (const k of nuevos) {
+    assert.ok(TX().TEXTOS[k].es && TX().TEXTOS[k].en, `${k}: en los dos idiomas`);
+    assert.ok(!hasSpanish(TX().TEXTOS[k].en), `${k}: el inglés no está en castellano`);
+  }
+});
