@@ -846,8 +846,29 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   const otraVez = negativaDe(despuesDelClick);
   assert.strictEqual(otraVez.decision, 'deny', 'sin el click, se niega igual');
   assert.deepStrictEqual(cambio(despuesDelClick, { texto: otraVez.texto }), { comando: `${SHOW} complete-step approve-plan --approved 'dale, con la maqueta'` });
+  // la ruta del guion como la escribe Windows, con barras invertidas entre comillas dobles o simples, y con el guion en
+  // su nombre: se reconoce igual. Sin comillas, bash se come las barras invertidas, y no se reconoce
+  // 🔴 mutación: no pasar las barras invertidas a `/` → en Windows el comando nunca se cambia
+  const enCasaNueva = (command) => {
+    const toy = newHome();
+    const e = evento(command, { permission_mode: 'default', cwd: toy.casa });
+    const n = ow.decidir({ pedido: { evento: e, escapes: [], casa: toy.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(toy) });
+    return od.enVezDeNegar({ evento: e, texto: n.texto, casa: toy.casa, env: ENV, plataforma: 'win32', inyectado: inyectado(toy) });
+  };
+  for (const cmd of [`node "C:\\h\\scripts\\marker.js" complete-step approve-plan --approved 'dale, con la maqueta'`,
+    `node 'C:\\h\\scripts\\marker.js' complete-step approve-plan --approved 'dale, con la maqueta'`]) {
+    assert.deepStrictEqual(enCasaNueva(cmd), { comando: `${SHOW} complete-step approve-plan --approved 'dale, con la maqueta'` }, cmd);
+  }
+  // después del tercer cuadro sin click, el freno deja de darlo, y el comando ya no se cambia. Una sesión que repite
+  // sin el click no queda en círculo
+  // 🔴 mutación: cambiar el comando sin mirar que la negativa trae el cuadro → el pedido sigue sin fin
+  assert.match(negativaDe(firmaCmd).texto, /mostrale AskUserQuestion/, 'el tercero todavía trae el cuadro');
+  const despuesDelTope = negativaDe(firmaCmd);
+  assert.doesNotMatch(despuesDelTope.texto, /mostrale AskUserQuestion/, 'después de los cuadros sin click, el freno no da otro');
+  assert.strictEqual(cambio(firmaCmd, { texto: despuesDelTope.texto }), null, 'y el comando ya no se cambia');
   // cada duda deja la negativa de siempre
   const sinCambio = {
+    'sin palabras después del guion': cambio(`node ${MARKER}  `),
     'fuera de Windows': cambio(firmaCmd, { plataforma: 'darwin' }),
     'Codex (turn_id)': cambio(firmaCmd, { extra: { turn_id: 't1' } }),
     'la consola PowerShell': cambio(firmaCmd, { extra: { tool_name: 'PowerShell' } }),
