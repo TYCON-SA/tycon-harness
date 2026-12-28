@@ -36,17 +36,14 @@ const path = require('path');
 const FOLD = process.platform === 'darwin' || process.platform === 'win32';
 const fold = (p) => (FOLD ? p.toLowerCase() : p);
 
-// La marca con que el cambio de casa de las pruebas (skills/tycon-pipeline/scripts/tests/lib/account-home-stub.js) deja la
-// base de usuarios verdadera: sólo existe en un proceso que lo cargó.
-const VERDADERA = Symbol.for('tycon.account-home-stub.verdadera');
 /**
- * La casa de la cuenta; `userInfo` se inyecta sólo en proceso (las pruebas). En un proceso con el cambio de casa de las
- * pruebas cargado, es la verdadera, no la de prueba: estas preguntas son las redes que frenan a una prueba que escribe la
- * casa real, y mirando la de prueba la dejarían pasar.
+ * La casa de la cuenta; `userInfo` se inyecta sólo en proceso (las pruebas). Se pregunta siempre diciendo a quién
+ * (`os.userInfo`): con el cambio de casa de las pruebas cargado (skills/tycon-pipeline/scripts/tests/lib/
+ * account-home-stub.js), la pregunta sin decirlo da la casa de prueba, y estas preguntas son las redes que frenan a una
+ * prueba que escribe la casa real: mirando la de prueba la dejarían pasar.
  */
 function casaDeLaCuenta({ userInfo } = {}) {
-  const verdadera = userInfo || (typeof os.userInfo[VERDADERA] === 'function' ? os.userInfo[VERDADERA] : null);
-  return require('./real-home.js').casaDeLaCuenta(verdadera ? { userInfo: verdadera } : {});
+  return require('./real-home.js').casaDeLaCuenta({ userInfo: userInfo || os.userInfo });
 }
 
 /** La ruta real: la del tramo que existe, con lo que falta agregado tal cual. */
@@ -292,7 +289,12 @@ function cuentaDeLaSuite(env, dir) {
   const reglaDeRutas = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
   if (!fs.existsSync(stub) || !fs.existsSync(reglaDeRutas)) return;
   const casa = path.join(dir, CUENTA_DE_LA_SUITE);
-  try { fs.mkdirSync(casa, { recursive: true }); } catch (_) { return; }
+  try { fs.mkdirSync(casa, { recursive: true }); } catch (e) {
+    // sin la casa, la suite corre como antes de esta pieza: se dice, para que una suite que mira la casa real no se lea
+    // como aislada
+    process.stderr.write(`lab-home: no pude armar la casa de la cuenta de la suite en ${casa} (${(e && e.message) || e}): la suite corre sin ella\n`);
+    return;
+  }
   // adentro de las comillas de NODE_OPTIONS, la barra invertida es un escape: la ruta va con `/`
   const pedido = `--require "${require(reglaDeRutas).slashPath(stub)}"`;
   const previas = String(env.NODE_OPTIONS || '').trim();

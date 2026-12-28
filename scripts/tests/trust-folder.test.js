@@ -200,5 +200,9 @@ test('TrustFolder_DefaultHome_IsTheAccountHome_NotTheEnvironment', (t) => {
   const before = process.env.HOME;
   t.after(() => { if (before === undefined) delete process.env.HOME; else process.env.HOME = before; });
   process.env.HOME = path.join(os.tmpdir(), 'casa-falsa-del-agente');
-  assert.strictEqual(TF.casaPorDefecto(), os.userInfo().homedir, 'el click se busca en la casa de la cuenta, aunque cambie HOME');
+  // la casa de la cuenta es la que responde real-home.js: en una suite, el cambio de casa de las pruebas la cambia por la
+  // de prueba, pero nunca sigue a HOME
+  const cuenta = require(path.join(ROOT, 'scripts', 'lib', 'real-home.js')).casaDeLaCuenta();
+  assert.strictEqual(TF.casaPorDefecto(), cuenta, 'el click se busca en la casa de la cuenta, aunque cambie HOME');
+  assert.notStrictEqual(TF.casaPorDefecto(), process.env.HOME, 'no sigue a HOME');
 });

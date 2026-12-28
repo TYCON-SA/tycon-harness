@@ -565,7 +565,8 @@ function suiteConCasaVerdadera(env = {}) {
     const sobreLoReal = L.pruebaSobreLoReal(${JSON.stringify(path.join(verdadera, '.tycon', 'state'))}, { env: { TYCON_TEST_RUN: '1' } });
     let salida = null;
     L.refuseRealHome('prueba', { env: { HOME: ${JSON.stringify(verdadera)} }, exit: (c) => { salida = c; }, err: () => {} });
-    console.log(JSON.stringify({ cuenta, sobreLoReal, salida, verdadera: L.casaDeLaCuenta() }));`;
+    const usuario = require('os').userInfo().homedir;
+    console.log(JSON.stringify({ cuenta, sobreLoReal, salida, verdadera: L.casaDeLaCuenta(), usuario }));`;
   const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', env: e, windowsHide: true });
   let visto = null;
   try { visto = JSON.parse(r.stdout); } catch (_) { visto = null; }
@@ -574,8 +575,8 @@ function suiteConCasaVerdadera(env = {}) {
 
 // 🔴 mutación: que el entorno de la suite no arme su casa de la cuenta → con la llave de los modos prendida, el registro
 //    del modo de una prueba sin la suya lee la marca de ausente y escribe en el estado real de la máquina (T-2420).
-//    Y que lab-home.js no le pida al cambio de casa la verdadera → las dos redes miran la casa de la suite y dejan pasar
-//    una prueba que escribe la verdadera.
+//    Y que lab-home.js pregunte sin decir a quién → las dos redes miran la casa de la suite y dejan pasar una prueba que
+//    escribe la verdadera.
 test('T-2420 EntornoDeSuite_CasaDeLaCuentaVacia_YLasRedesSiguenMirandoLaVerdadera', () => {
   const s = suiteConCasaVerdadera();
   try {
@@ -590,6 +591,76 @@ test('T-2420 EntornoDeSuite_CasaDeLaCuentaVacia_YLasRedesSiguenMirandoLaVerdader
     // la casa de la cuenta no cuenta como algo que dejó la suite
     assert.strictEqual(LAB.juzgarLoQueQueda(s.dir, 'x.test.js', {}, { rm: () => {} }).dejo, 0);
   } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: que el cambio de casa de las pruebas vuelva a cambiar os.userInfo() → toda red que lo mira para saber
+//    cuál es la casa real (real-home-guard.js, sandbox-home.js, el examen periódico…) ve la de prueba y deja pasar la
+//    verdadera. El cambio de casa cambia sólo la respuesta de real-home.js a quien pregunta sin decir a quién.
+test('T-2420 CambioDeCasa_NoTocaOsUserInfo_SoloLaPreguntaSinQuien', () => {
+  const s = suiteConCasaVerdadera();
+  try {
+    assert.ok(s.visto, `${s.r.stdout}${s.r.stderr}`);
+    assert.match(s.e.NODE_OPTIONS, /account-home-stub/, 'la suite carga el cambio de casa');
+    assert.strictEqual(LAB.real(s.visto.usuario), LAB.real(s.verdadera), 'os.userInfo() sigue dando la casa verdadera');
+    assert.strictEqual(LAB.real(s.visto.cuenta), LAB.real(s.e.TYCON_TEST_ACCOUNT_HOME), 'real-home.js sin decir a quién da la de prueba');
+  } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: que el cambio de casa envuelva sólo el real-home.js que se carga después de él → una pieza que va antes
+//    en NODE_OPTIONS y ya lo cargó (la ventana de las pruebas, window-passed.js) deja al registro del modo leyendo la
+//    casa verdadera.
+test('T-2420 CambioDeCasa_RealHomeYaCargado_TambienDaLaDePrueba', () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-cuenta-')));
+  try {
+    const casa = path.join(raiz, 'cuenta');
+    fs.mkdirSync(casa);
+    const realHome = path.join(RAIZ, 'scripts', 'lib', 'real-home.js').replace(/\\/g, '/');
+    const stub = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'account-home-stub.js').replace(/\\/g, '/');
+    const guion = "const os = require('os'); const r = require(" + JSON.stringify(realHome) + ");"
+      + " console.log(JSON.stringify({ sinQuien: r.casaDeLaCuenta(), conQuien: r.casaDeLaCuenta({ userInfo: os.userInfo }), usuario: os.userInfo().homedir }));";
+    const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', windowsHide: true,
+      env: { ...process.env, TMPDIR: raiz, TEMP: raiz, TMP: raiz, TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `--require "${realHome}" --require "${stub}"` } });
+    const v = JSON.parse(r.stdout);
+    assert.strictEqual(LAB.real(v.sinQuien), LAB.real(casa), `real-home.js cargado antes da la de prueba: ${r.stdout}${r.stderr}`);
+    assert.strictEqual(v.conQuien, v.usuario, 'diciendo a quién, la verdadera');
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: pedir el cambio de casa aunque no esté al lado (una copia de lab-home.js sola) → ningún Node de la suite
+//    arranca, por un --require que no carga; o callar cuando no se puede armar la casa → la suite cae en la casa real
+//    sin que nadie lo vea; o sumar el pedido otra vez → NODE_OPTIONS crece en cada suite anidada.
+test('T-2420 CuentaDeLaSuite_SinElCambioAlLado_SinCarpeta_YConElPedidoYaPuesto', () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-cuenta-')));
+  try {
+    // una copia de lab-home.js sola: no pide nada
+    const copia = path.join(raiz, 'copia', 'scripts', 'lib');
+    fs.mkdirSync(copia, { recursive: true });
+    fs.copyFileSync(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'), path.join(copia, 'lab-home.js'));
+    // con la regla de rutas al lado y sin el cambio de casa: falta sólo él
+    const reglas = path.join(raiz, 'copia', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+    fs.mkdirSync(reglas, { recursive: true });
+    for (const n of ['path-resolver.js', 'path-shape.js']) fs.copyFileSync(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', n), path.join(reglas, n));
+    const sola = require(path.join(copia, 'lab-home.js')).entornoDeSuite({ PATH: process.env.PATH }, path.join(raiz, 's1'));
+    assert.strictEqual(sola.TYCON_TEST_ACCOUNT_HOME, undefined);
+    assert.doesNotMatch(String(sola.NODE_OPTIONS || ''), /account-home-stub/);
+    // la carpeta de la suite no se puede crear (adentro de un archivo): lo dice y corre sin ella
+    const archivo = path.join(raiz, 'un-archivo');
+    fs.writeFileSync(archivo, 'x');
+    const dicho = [];
+    const escribir = process.stderr.write;
+    process.stderr.write = (s) => { dicho.push(String(s)); return true; };
+    let sinCarpeta;
+    try { sinCarpeta = LAB.entornoDeSuite({ PATH: process.env.PATH }, path.join(archivo, 'suite')); } finally { process.stderr.write = escribir; }
+    assert.strictEqual(sinCarpeta.TYCON_TEST_ACCOUNT_HOME, undefined);
+    assert.doesNotMatch(String(sinCarpeta.NODE_OPTIONS || ''), /account-home-stub/);
+    assert.match(dicho.join(''), /no pude armar la casa de la cuenta de la suite/);
+    // con el pedido ya puesto (una suite adentro de otra), no se repite
+    const primera = LAB.entornoDeSuite({ PATH: process.env.PATH }, path.join(raiz, 's2'));
+    const { TYCON_TEST_ACCOUNT_HOME: _casa, ...sinCasa } = primera;
+    const segunda = LAB.entornoDeSuite(sinCasa, path.join(raiz, 's3'));
+    assert.strictEqual((segunda.NODE_OPTIONS.match(/account-home-stub/g) || []).length, 1, segunda.NODE_OPTIONS);
+    assert.ok(LAB.adentro(segunda.TYCON_TEST_ACCOUNT_HOME, path.join(raiz, 's3')), 'la casa nueva es la de la suite de adentro');
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
 // 🔴 mutación: pisar la casa de la cuenta que trae la suite → una prueba que escribió el click del modo en su casa de
