@@ -223,6 +223,8 @@ if suite_part 1 && runs T28; then
     [ ! -e "$(JOURNAL)" ] && ok "…y el diario se cerró" || bad_startup "el diario sigue tras el arranque (etapa $(j "$(JOURNAL)" "d['stage']"))"
     [ "$(state "d['sources'][0]['kind']")" = release ] && ok "…la máquina quedó release (la mudanza se completó)" || bad_startup "tras el corte en $STAGE la máquina no quedó release" "$(cat "$(STATE_FILE)" 2>/dev/null | head -c 300)"
     grep -q "mudanza" "$(LOG)" && ok "…y el registro lo cuenta" || bad "el registro no habla de la mudanza"
+    # T-2360: completada, no hay nada a medias; con el aviso, la persona volvería atrás una máquina sana
+    case "$(state "d.get('notice')")" in *"se cortó"*) bad "completada, y quedó el aviso de un corte: $(state "d['notice']")" ;; *) ok "…sin el aviso de un cambio cortado" ;; esac
     # la máquina vuelve a ser un clon para el corte siguiente: se rearma el laboratorio
     [ "$STAGE" = links ] || { kill "$LAB_RELEASE_PROCESS" 2>/dev/null; clone_machine "$BASE/lab28-$STAGE"; CLONE_REAL="$(cd "$LAB_TREE" && pwd -P)"; N0="$(hook_count)"; printf '%s' "$LAB_TREE" | harness config set paths.maintained >/dev/null 2>&1; }
   done
@@ -265,6 +267,14 @@ if suite_part 1 && runs T28; then
   if hook_cmds | grep '\.tycon/state/harness/bootstrap\.js' >/dev/null && ! hook_cmds | grep '\.tycon-pipeline/harness/bootstrap\.js' >/dev/null; then
     ok "la línea de arranque nombra ~/.tycon/state/harness/ y no la carpeta de siempre"
   else bad "la línea de arranque tras la mudanza y un arranque: $(hook_cmds | grep bootstrap | tr '\n' ' ')"; fi
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+
+  # ── (1b) cortada, y el arranque no la puede completar: la deshace, y el aviso del corte sale ──
+  clone_machine "$BASE/lab28u"
+  TYCON_MIGRATE_DIE_AT=links harness migrate --to-home >/dev/null 2>&1
+  OUT="$(TYCON_MIGRATE_FAIL_AFTER=personal harness startup 2>&1)"; RC=$?
+  [ ! -e "$(JOURNAL)" ] && [ "$(state "d['sources'][0].get('kind','tree')")" = tree ] && ok "cortada y sin poder completarla: el arranque la deshizo" || bad_startup "no la deshizo: rc $RC" "$OUT"
+  case "$(state "d.get('notice')")" in *"un cambio del arnés se cortó (copia "*", migrate, "*) ok "…y el aviso del corte sale" ;; *) bad "deshecha, y sin el aviso del corte: $(state "d.get('notice')")" ;; esac
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 
   # ── (2) camino feliz entero, sin cortes: el estado se escribe al final y la salida cuenta ──
