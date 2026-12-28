@@ -283,3 +283,16 @@ test('C11 ListaDelPase_LlevaLosManifiestos: package.json cambiado entra en los a
   const sello = git('rev-parse', 'HEAD^{tree}');
   assert.deepEqual(require(FROZEN).archivosDeCodigo(repo, base, sello), { files: ['web/package.json'] });
 });
+
+// 🔴 Falla con: la regla de manifiestos de la lista del pase distinta de la que pide el pase (risk-paths.js), o la lista
+// del pase cargando risk-paths.js (arrastra las firmas y la ventana del dueño a la imagen del sitio)
+test('C13 ManifiestosDelPase_ComoLosDelRiesgo: frozen-tree dice lo mismo que esManifiesto y no carga risk-paths.js', () => {
+  const ft = require(FROZEN);
+  const RP = require(path.join(__dirname, '..', 'lib', 'risk-paths.js'));
+  const nombres = ['package.json', 'web/package.json', 'web\\package.json', 'Package.JSON', 'package-lock.json', 'src/App.csproj',
+    'csproj', 'requirements.txt', 'requirements-dev.txt', 'req/requirements.in', 'pyproject.toml', 'go.mod', 'go.sum', 'Gemfile',
+    'Gemfile.lock', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'app/build.gradle', 'settings.gradle', 'a.js', '', 'docs/package.json.md'];
+  for (const n of nombres) assert.equal(ft.esManifiestoDelPase(n), RP.esManifiesto(n), `«${n}»`);
+  const texto = fs.readFileSync(FROZEN, 'utf8');
+  assert.ok(!/require\(\s*'\.\/risk-paths\.js'\s*\)/.test(texto), 'frozen-tree.js no pide risk-paths.js');
+});

@@ -185,7 +185,7 @@ function baseDelPase(repo) {
  * Los archivos de código del cambio congelado de `repo`, relativos a él: lo distinto entre la base y el sello (lo
  * commiteado, lo que no y lo nuevo, porque el sello lo tiene todo), sin lo borrado, que no está en la copia. Código es
  * lo que cuenta el portón del pase: lo de lib/code-files.js, con lo que sume la organización, más `.sql` y los
- * manifiestos de dependencias (`esManifiesto` de risk-paths.js), que piden el pase por sí solos. Sin base no
+ * manifiestos de dependencias (`esManifiestoDelPase`), que piden el pase por sí solos. Sin base no
  * se sabe qué cambió, y cuenta todo el código del sello: un repo con código y sin base frena de más, nunca de menos.
  * `{ files }` o `{ error }` en una línea.
  */
@@ -194,9 +194,14 @@ function archivosDeCodigo(repo, base, sello) {
   if (!r.ok) return { error: `${path.basename(repo)}: no pude leer el cambio (${unaLinea(r.err)})` };
   const { isCode } = require('./code-files.js');
   const extra = require('./stack-config.js').orgExtra();
-  const { esManifiesto } = require('./risk-paths.js');
-  return { files: r.crudo.split('\0').filter((f) => f && (isCode(f, { extra }) || /\.sql$/i.test(f) || esManifiesto(f))) };
+  return { files: r.crudo.split('\0').filter((f) => f && (isCode(f, { extra }) || /\.sql$/i.test(f) || esManifiestoDelPase(f))) };
 }
+
+// La misma regla que `esManifiesto` de risk-paths.js, que pide el pase por un manifiesto de dependencias. Va copiada y
+// no pedida porque risk-paths.js carga media herramienta (las firmas, la ventana del dueño) y este archivo lo carga el
+// sitio de la organización; tests/adversarial-copied-data.test.js frena si las dos dejan de decir lo mismo.
+const RE_MANIFIESTO_DEL_PASE = /^(package\.json|.+\.csproj|requirements[^/]*\.txt|pyproject\.toml|go\.mod|Gemfile|pom\.xml|build\.gradle[^/]*)$/i;
+const esManifiestoDelPase = (rel) => RE_MANIFIESTO_DEL_PASE.test(path.posix.basename(String(rel || '').replace(/\\/g, '/')));
 
 /**
  * Cuántos archivos muestra el diff de `repo` entre `base` y `sello` (sin sello, contra el árbol de trabajo), sin
@@ -1650,7 +1655,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 module.exports = {
   choqueResuelto,
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, archivosEnElDiff, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, barrerCorridasCerradas, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, vueltasDelMarcador, vueltaSelladaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, esManifiestoDelPase, archivosEnElDiff, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, barrerCorridasCerradas, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, vueltasDelMarcador, vueltaSelladaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta, entradasDelArbol, entradaEnElArbol,
 };
 
