@@ -41,6 +41,9 @@
 #   T13 · Uninstall_LinksAndVersions_NeverThroughLink — uninstall quita los enlaces y versions/ sin borrar a través de un
 #         enlace: un marcador fuera de ~/.tycon al que apunta previous queda intacto; config.json se conserva.
 #   T14 · Doctor_LinksAndPending — doctor dice dónde apunta cada enlace, la conversión trabada y lo pendiente.
+#   T16 · StartupBack_RunningVersionKept_CleanedNext — una salud pendiente que sale en rojo al arrancar vuelve por el
+#         enlace y graba el estado: la limpieza no borra la versión deshecha, desde la que corre ese arranque (borrada,
+#         el arranque se caía sin grabar). El arranque siguiente sí la borra, y en versions/ quedan sólo los destinos.
 #
 # Laboratorio: scripts/tests/lib/harness-lab.sh. Nunca ~/.claude ni el checkout real. 🔴 Sin pipes sobre lo medido.
 #
@@ -660,6 +663,50 @@ if corre T15; then
   case "$out" in *"enlaces:"*) mal "doctor habla de enlaces sin la forma: $out" ;; *) ok "doctor no dice nada de enlaces" ;; esac
   case "$(cat "$(ESTADO)")" in *link_pending*|*link_convert*|*link_named*) mal "el estado trae campos de la forma con enlaces" ;; *) ok "el estado no trae campos nuevos" ;; esac
   fi
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── T16 ────────────────────────────────────────────
+if corre T16; then
+  echo "T16 · StartupBack_RunningVersionKept_CleanedNext — la vuelta atrás al arrancar no borra la versión que corre; la siguiente sí"
+  harness_lab_create "$BASE/lab16"
+  harness_lab_release_server
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  T="$(TYCON_DIR)"
+  harness_lab_publish_stable 2026.10.07.2
+  harness_release update --yes >/dev/null 2>&1
+  harness_lab_publish_stable 2026.10.07.3
+  harness_release update --yes >/dev/null 2>&1
+  [ "$(destino "$T/harness")" = "$T/versions/2026.10.07.3" ] && [ "$(destino "$T/previous")" = "$T/versions/2026.10.07.2" ] && ok "harness → .3 y previous → .2" || mal "no quedó en la .3: harness → $(destino "$T/harness")"
+  # el corte: la .3 con su salud pendiente, y un gancho suyo que ahora falla, así la salud retomada sale en rojo
+  printf 'process.exit(2);\n' > "$T/versions/2026.10.07.3/scripts/hooks/lab-hook.js"
+  python3 - "$(ESTADO)" <<'PY'
+import json, sys
+f = sys.argv[1]
+d = json.load(open(f, encoding='utf-8'))
+commit = [s for s in d['sources'] if s.get('kind') == 'release'][0]['commit']
+d['failed'] = {'commit': '2026.10.07.3', 'sources': {'harness': commit}, 'reason': 'interrupted', 'pending': 'health'}
+json.dump(d, open(f, 'w', encoding='utf-8'), indent=2)
+PY
+  : > "$(LOG)"
+  harness_lab_bootstrap startup >/dev/null 2>&1
+  # 🔴 sin el arreglo: la limpieza borraba versions/2026.10.07.3 con su programa corriendo, el arranque se caía
+  # («falla interna: Cannot find module …») y el estado seguía en la .3 con la salud pendiente
+  grep -q "falla interna" "$(LOG)" && mal "el arranque se cayó: $(grep "falla interna" "$(LOG)" | head -1 | cut -c1-220)" || ok "el arranque terminó sin falla interna"
+  [ "$(destino "$T/harness")" = "$T/versions/2026.10.07.2" ] && ok "harness → .2 otra vez" || mal "harness → $(destino "$T/harness")"
+  [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "el estado dice la .2" || mal "el estado dice $(estado "d['version']['number']")"
+  [ "$(estado "(d.get('failed') or {}).get('reason')")" = health ] && [ "$(estado "(d.get('failed') or {}).get('commit')")" = 2026.10.07.3 ] && ok "failed registra la .3 por la salud" || mal "failed: $(estado "d.get('failed')")"
+  [ -d "$T/versions/2026.10.07.3" ] && ok "la .3, desde la que corría el arranque, quedó para el siguiente" || mal "la .3 se borró con su programa corriendo"
+  # el arranque siguiente corre desde la .2: la .3 ya no corre y se borra; no se acumulan carpetas
+  harness_lab_bootstrap startup >/dev/null 2>&1
+  [ ! -e "$T/versions/2026.10.07.3" ] && ok "el arranque siguiente borró la .3" || mal "la .3 sigue en versions/ después del arranque siguiente: $(ls "$T/versions")"
+  sobran=""
+  for d in "$T"/versions/*; do
+    [ -e "$d" ] || continue
+    [ "$(native_path "$d")" = "$(destino "$T/harness")" ] || [ "$(native_path "$d")" = "$(destino "$T/previous")" ] || sobran="$sobran $(basename "$d")"
+  done
+  [ -z "$sobran" ] && ok "en versions/ quedan sólo los destinos de harness y previous" || mal "sobran en versions/:$sobran"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 
