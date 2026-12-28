@@ -84,7 +84,6 @@ la fila aplica.
 | Qué firmas le pide el arnés al dueño, cuáles se pueden delegar a la coordinadora y cuáles son sólo del dueño (`approvals.delegated_signing`, `approvals.owner_only`) | `guides/owner-signatures.md` |
 | Setup del grabador silencioso (instinct mining) + comando `/tycon-instincts` | `guides/integrations/instinct-mining.md` |
 | Bajar costo del pipeline TYCON (Haiku como executor, Opus como advisor on-demand) + flag `--cost-tier lean` + qué effort/modelo de sesión usar para una story (effort hint PIPE-C8) | `guides/harness-cost-tiering.md` |
-| Adoptar la "wiki por temas" en un repo de specs, o entender/arreglar el lint story↔wiki (`scripts/tools/lint-wiki.sh`) | `guides/wiki-topics.md` |
 | Un commit llegó a `main` sin pasar por los controles (otra máquina, la web de ADO, hooks salteados) | `guides/ci-gate.md` |
 | Escribir una story que **corrige, recalibra o extiende** otra (`followup_of:`) — qué causa declarar en `followup_reason:` | `scripts/metrics/rework-causes.json` + `story-format.md` |
 | La matriz da un criterio por corrido con evidencia de otra story · evidencia huérfana | `skills/tycon-pipeline/scripts/pipeline.js evidence-key --story <ruta>` |

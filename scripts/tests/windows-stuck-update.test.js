@@ -331,7 +331,7 @@ test('T18 HooksList_EverySupersededHook_CoveredByRetiredStub @gancho-retirado-sk
   });
   // retirados en octubre de 2026, cuando su skill se quedó sin carpeta `scripts/`: ninguna sesión abierta los llama ya.
   // Cerrada: un retiro nuevo no se suma acá, deja algún archivo en la carpeta.
-  const OLD_WITHOUT_STUB = ['skills/tycon-ado-story-wi/scripts/on-story-create.js', 'skills/tycon-story-work-item/scripts/on-story-create.js'];
+  const OLD_WITHOUT_STUB = ['skills/tycon-story-work-item/scripts/on-story-create.js'];
   assert.deepStrictEqual(noStub, OLD_WITHOUT_STUB, 'un gancho retirado de una skill que sigue tiene dónde dejar su archivo mínimo');
   assert.strictEqual(APPLY.retiredStubPath('tycon-pipeline/scripts/on-bash-write-after.js'), 'skills/tycon-pipeline/scripts/on-bash-write-after.js');
   assert.strictEqual(APPLY.retiredStubPath('scripts/hooks/gone.js'), 'scripts/hooks/gone.js');

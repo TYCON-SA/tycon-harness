@@ -57,7 +57,7 @@ const HUELLA = /@sha256:[0-9a-f]{64}$/;
 const PIEZA = 'scripts/ci/pull-pinned-image.sh';
 const LLAMA_A_LA_PIEZA = /(?:^|\/)pull-pinned-image\.sh$/;
 // sus listas: la principal, sus respaldos y de qué registros valen. El escáner tiene además ghcr.io, que no corta (T-2340)
-const FUENTES_DE_LA_PIEZA = [['PRINCIPAL', 'RESPALDOS', RESPALDOS], ['TRIVY', 'TRIVY_BACKUPS', new Set(['ghcr.io', ...RESPALDOS])]];
+const FUENTES_DE_LA_PIEZA = [{ main: 'PRINCIPAL', backups: 'RESPALDOS', allowed: RESPALDOS }, { main: 'TRIVY', backups: 'TRIVY_BACKUPS', allowed: new Set(['ghcr.io', ...RESPALDOS]) }];
 // una fuente con su registro escrito (`host.con.punto/…`): un nombre corto sería Docker Hub sin decirlo
 const CON_REGISTRO = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/[a-z0-9._/-]+$/;
 
@@ -610,7 +610,7 @@ function llamadasALaPieza(body) {
 function revisarPieza(texto) {
   const out = [];
   const renglonDe = (nombre) => (renglones(texto).find((l) => l.body.startsWith(`${nombre}=`)) || { n: 0 }).n;
-  for (const [main, backups, allowed] of FUENTES_DE_LA_PIEZA) {
+  for (const { main, backups, allowed } of FUENTES_DE_LA_PIEZA) {
     const principal = valoresDeVariable(texto, main);
     const respaldos = valoresDeVariable(texto, backups);
     if (principal.length !== 1 || !CON_REGISTRO.test(principal[0])) {
@@ -627,7 +627,7 @@ function revisarPieza(texto) {
   }
   // fuera de esas listas la pieza no nombra ningún registro: uno escrito en otro renglón no pasaría por el juicio
   for (const { n, body } of renglones(texto)) {
-    if (FUENTES_DE_LA_PIEZA.some(([main, backups]) => body.startsWith(`${main}=`) || body.startsWith(`${backups}=`))) continue;
+    if (FUENTES_DE_LA_PIEZA.some(({ main, backups }) => body.startsWith(`${main}=`) || body.startsWith(`${backups}=`))) continue;
     for (const m of body.matchAll(/(?:^|[\s"'=(])([a-z0-9-]+(?:\.[a-z0-9-]+)+\/[^\s"'$)]*)/g)) {
       out.push({ n, imagen: m[1], que: 'un registro escrito fuera de las listas de fuentes' });
     }

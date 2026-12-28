@@ -7,14 +7,14 @@ freno ni una prueba depende de que el modelo se acuerde, y eso falla justo cuand
 
 | | Cuántas |
 |---|---:|
-| Oraciones con «nunca» o «siempre» (84 archivos) | 849 |
+| Oraciones con «nunca» o «siempre» (83 archivos) | 847 |
 | Con un freno o una prueba nombrados en su párrafo | 359 |
 | Sólo con un revisor | 13 |
 | Sólo nombran una herramienta que no frena | 90 |
-| Sin nada a la vista | 387 |
-| **Sin freno ni prueba** | **490 (58 %)** |
-| Marcadas como regla (en mayúsculas, en negrita o al principio de la oración) | 230 |
-| **Marcadas como regla y sin freno ni prueba** | **123** |
+| Sin nada a la vista | 385 |
+| **Sin freno ni prueba** | **488 (58 %)** |
+| Marcadas como regla (en mayúsculas, en negrita o al principio de la oración) | 229 |
+| **Marcadas como regla y sin freno ni prueba** | **122** |
 | Marcadas «no es pauta» en su guía (se listan aparte, no cuentan) | 5 |
 
 El CLAUDE.md de la máquina del dueño, medido aparte con `--extra` (sólo los números: tiene datos personales): 14
@@ -150,7 +150,6 @@ solo» y «en una ejecución el agente commitea solo» vale la segunda.
 | `guides/definition-of-done.md` | 2 | 2 | 2 |
 | `guides/harness-cost-tiering.md` | 7 | 2 | 2 |
 | `guides/pieces/guides.md` | 2 | 2 | 2 |
-| `guides/wiki-topics.md` | 2 | 2 | 2 |
 | `scripts/setup/harness/team-stories/CLAUDE.md` | 2 | 2 | 2 |
 | `guides/pieces/metrics.md` | 10 | 8 | 1 |
 | `guides/pieces/machine.md` | 12 | 7 | 1 |
@@ -245,7 +244,6 @@ Primero las marcadas como regla (✱).
 | `guides/what-the-harness-does.md:120` | ✱ | Nunca al revés — así la historia no envejece mientras el código se le escapa. |
 | `guides/what-the-harness-does.md:499` | ✱ | O sea que el lint de encabezados, el de la wiki y el portón de paridad pueden estar escritos, documentados, adoptados… y **no ejecutarse nunca**. |
 | `guides/what-the-harness-does.md:539` | ✱ | **Por qué**: una story puede llegar a terminada con **toda la evidencia en regla** —smokes en navegador registrados, todos los ACs verificados, matriz verde, excepciones aprobadas— y sin que **ningún revisor la haya mirado nunca**. |
-| `guides/wiki-topics.md:67` | ✱ | **Copiar siempre esta versión; no reescribir el `grep -lE` ingenuo.** |
 | `guides/workflow-orchestration.md:41` | ✱ | Nunca improvisar sobre la marcha en tareas no triviales. |
 | `guides/workflow-orchestration.md:252` | ✱ | **El agente NUNCA commitea/pushea sin aprobación explícita en el paso 3**, aunque todos los advisors reporten OK. |
 | `guides/workflow-orchestration.md:583` | ✱ | La divergencia puede ser una decisión de implementación razonable, pero si **nunca vuelve al artefacto fuente**, las stories siguientes se construyen encima. |
@@ -491,7 +489,6 @@ Primero las marcadas como regla (✱).
 | `guides/what-the-harness-does.md:592` |  | Incluye un señuelo: un control que no debería activarse nunca — si se activa, el banco está matcheando cosas que no corresponden, y entonces **todos sus verdes no valen nada** \| |
 | `guides/what-the-harness-does.md:711` |  | ## Qué NO hace el arnés — la pregunta que siempre sigue |
 | `guides/what-the-harness-does.md:758` |  | Lo delicado lo aprobás siempre vos \| |
-| `guides/wiki-topics.md:78` |  | Se puede porque el onboarding del equipo clona el arnés en una ruta fija (`~/.claude/tycon-harness`) y el hook `SessionStart` le hace `git pull` en cada arranque, y porque un `pre-commit` corre siempre en local, nunca en CI. |
 | `guides/workflow-orchestration.md:236` |  | El shadow mode (advisors con el output a `.advisors/shadow-logs/` sin mostrarlo al dev) nunca entró en vigor: era parte de la governance formal que el equipo descartó (Camino B). |
 | `guides/workflow-orchestration.md:242` |  | No mostrar al dev 3 reportes separados — siempre consolidar. |
 | `guides/workflow-orchestration.md:337` |  | Por qué: si el dev (Claude) edita manualmente `status: review → done` en el frontmatter de la story Mary+GOLD, salteando el orchestrator `tycon-pipeline close N.M`, la entrada de horas queda en 0 segundos, el ADO WI nunca se cierra, y la… |

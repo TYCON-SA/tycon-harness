@@ -188,10 +188,6 @@
       "transform": "rutas-del-otro-repo"
     },
     {
-      "path": "skills/tycon-ado-story-wi/SKILL.md",
-      "transform": "skill-rename"
-    },
-    {
       "path": "skills/tycon-merge-to-main/steps/step-00-preflight.md",
       "transform": "rutas-del-otro-repo"
     },
