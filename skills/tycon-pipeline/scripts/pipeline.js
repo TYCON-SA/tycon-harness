@@ -195,7 +195,7 @@ function textoDeUso() {
     '       real y sugiere /model al user en el Arranque. NUNCA bloquea. `start` ya lo incluye.)\n' +
     '  node pipeline.js deep-review-gate --repo <dir> --story <spec.md> [--files ...]\n' +
     '                                  [--deep-review|--no-deep-review|--ultracode|--deep-review-opus|--deep-review-fable]\n' +
-    '       (Pase adversarial: ¿corre el pase adversarial reproduce-or-refute? Gate = risk-class NORMAL.\n' +
+    '       (Revisión a fondo: ¿corre el pase reproduce-or-refute? Gate = risk-class NORMAL.\n' +
     '       {run, model, model_reason, reason}. Modelo: sonnet default; story pesada → opus\n' +
     '       automático. Fable no se ofrece nunca: sólo corre con --deep-review-fable.\n' +
     '       Kill-switch: TYCON_NO_DEEP_REVIEW=1. Repo: .tycon/advisors.yaml deep_review:)\n' +

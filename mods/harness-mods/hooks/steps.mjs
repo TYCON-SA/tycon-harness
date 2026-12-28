@@ -13,7 +13,7 @@ export const STEPS = [
   { number: 5, id: 'implement', name: 'Implementar', old: ['4'] },
   { number: 6, id: 'run-tests', name: 'Correr las pruebas', old: ['4'] },
   { number: 7, id: 'reviewers', name: 'Revisores', old: ['5', '7b'] },
-  { number: 8, id: 'adversarial-pass', name: 'Pase adversarial', old: ['5b'], flag: 'deepReviewDone' },
+  { number: 8, id: 'adversarial-pass', name: 'Revisión a fondo', old: ['5b'], flag: 'deepReviewDone' },
   { number: 9, id: 'findings', name: 'Hallazgos', old: ['6', '7'] },
   { number: 10, id: 'live-check', name: 'Probar en vivo', old: ['7c'], flag: 'dodRuntimeChecked' },
   { number: 11, id: 'prepare-commit', name: 'Preparar el pull request', old: ['8'] },
