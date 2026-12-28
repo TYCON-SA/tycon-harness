@@ -252,6 +252,11 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // y los que sólo VALIDAN contra los modos: las reglas que suman controles (9.9) leen los ids de los modos para decir
   // si una regla nombra uno que existe, y la versión que pide la capa; no deciden nada por el modo de una corrida
   const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js')]);
+  // y el que los ESCRIBE a mano: pasa las opciones viejas del perfil a los modos. Lo corre quien mantiene el perfil y
+  // ninguna otra pieza lo nombra (`llaman`, abajo): no decide nada en una corrida
+  const CONVIERTE = path.join(ROOT, 'scripts', 'tools', 'convert-to-modes.js');
+  soloAnotan.add(CONVIERTE);
+  const llaman = [];
   const found = { 'work-modes': [], 'work-mode-choice': [] };
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -259,6 +264,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
       if (e.isDirectory()) { if (!SKIP.has(e.name) && !tests.includes(p)) walk(p); continue; }
       if (!/\.(c|m)?js$/.test(e.name) || soloAnotan.has(p)) continue;
       const src = fs.readFileSync(p, 'utf8');
+      if (src.includes('convert-to-modes')) llaman.push(path.relative(ROOT, p));
       for (const mod of Object.keys(found)) {
         if (p === path.join(ROOT, 'scripts', 'lib', `${mod}.js`)) continue;
         if (new RegExp(`(require\\s*\\(|import\\s*\\(|from\\s+)[^;\\n]*${mod}(\\.js)?['"\`]`).test(src)) found[mod].push(path.relative(ROOT, p).split(path.sep).join('/'));
@@ -266,6 +272,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
     }
   };
   walk(ROOT);
+  assert.deepEqual(llaman, [], 'el programa que convierte lo corre una persona: ninguna pieza lo llama');
   // leen los modos el registro de la elección, la corrida y el portón del modo (work-mode-gate.js, para verificar el
   // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
@@ -328,7 +335,8 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   walk(ROOT);
   // work-mode-gate.js (el portón de CI del modo, 9.6) lee la copia del registro para escribir «No tuvo: …» en el
   // pedido, como work-mode-choice.js: no es un freno que decida con el marcador
-  const PERMITIDOS = ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-modes.js', 'scripts/lib/work-mode-gate.js', 'skills/tycon-pipeline/scripts/lib/run-mode.js'];
+  // convert-to-modes.js mira las casillas para pasarles las opciones viejas del perfil: lo corre una persona (T23)
+  const PERMITIDOS = ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-modes.js', 'scripts/lib/work-mode-gate.js', 'scripts/tools/convert-to-modes.js', 'skills/tycon-pipeline/scripts/lib/run-mode.js'];
   assert.deepEqual(quienes.filter((f) => !PERMITIDOS.includes(f)), [], 'nadie más lee las casillas de un modo');
   const P = (f) => fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', f), 'utf8');
   const frenos = {
