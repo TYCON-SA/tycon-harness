@@ -60,11 +60,24 @@ const loQuitadoDe = (r) => {
     ...(quitado.length ? { quitado } : {}), ...(quitadoMas.archivos ? { quitado_mas: quitadoMas } : {}) }
 }
 const tieneQuitado = (r) => !!(r.borrados || r.quitado || r.borrados_mas || r.quitado_mas)
+// Lo quitado que no tiene la forma de la lista (una entrada de `quitado` que no es un objeto con su archivo, un borrado
+// que no es una ruta) son args armados a mano que se rompieron. Descartarlo en silencio dejaría a la lente de integración
+// sin saber que el cambio quitó código: el pase no se lanza y dice de qué repo es.
+const listaRota = (v, bien) => v !== undefined && (!Array.isArray(v) || v.some((x) => !bien(x)))
+const cuenta = (n) => Number.isInteger(n) && n >= 0
+const quitadoRoto = (r) => listaRota(r.quitado, (q) => !!q && typeof q === 'object' && typeof q.file === 'string' && !!q.file.trim())
+  || listaRota(r.borrados, (f) => typeof f === 'string' && !!f.trim())
+  || (r.borrados_mas !== undefined && !cuenta(r.borrados_mas))
+  || (r.quitado_mas !== undefined && !(r.quitado_mas && typeof r.quitado_mas === 'object' && cuenta(r.quitado_mas.archivos) && cuenta(r.quitado_mas.renglones)))
+const REPOS_CON_QUITADO_ROTO = (A && Array.isArray(A.repos)) ? A.repos.filter((r) => r && typeof r.repo === 'string' && quitadoRoto(r)).map((r) => r.repo.trim()) : []
+// Cuántos archivos muestra el diff de cada repo contra su base, contado por el programa (frozen-tree.js archivosEnElDiff,
+// en la lista del pase): contra él se compara lo que vio el cazador. Sin él, como antes: el cazador devuelve la base.
+const conteoDe = (n) => (Number.isInteger(n) && n >= 0 ? { archivos_en_el_diff: n } : {})
 const REPOS = (A && Array.isArray(A.repos))
   ? A.repos.filter((r) => r && typeof r.repo === 'string' && r.repo.trim() && Array.isArray(r.files))
-    .map((r) => ({ repo: r.repo.trim(), base: String(r.base || '').trim(), files: r.files, ...loQuitadoDe(r) }))
+    .map((r) => ({ repo: r.repo.trim(), base: String(r.base || '').trim(), files: r.files, ...conteoDe(r.archivos_en_el_diff), ...loQuitadoDe(r) }))
     .filter((r) => r.files.length || tieneQuitado(r))
-  : [{ repo: (A && A.repo) || '.', base: String((A && A.base) || '').trim(), files: (A && Array.isArray(A.files)) ? A.files : [] }]
+  : [{ repo: (A && A.repo) || '.', base: String((A && A.base) || '').trim(), files: (A && Array.isArray(A.files)) ? A.files : [], ...conteoDe(A && A.archivos_en_el_diff) }]
 const HAY_QUITADO = REPOS.some(tieneQuitado)
 const VARIOS = REPOS.length > 1
 const REPO = REPOS.length ? REPOS[0].repo : ((A && A.repo) || '.')
@@ -114,6 +127,15 @@ const COPIAS = (A && A.copias && typeof A.copias === 'object' && !Array.isArray(
 const copiaDe = (repo) => selloDe(repo) && typeof COPIAS[repo] === 'string' ? COPIAS[repo].trim() : ''
 const SELLO = selloDe(REPO)
 const COPIA = copiaDe(REPO)
+// Con el conteo de todos los repos, el cazador no copia ni la base ni su carpeta: dice cuántos archivos mostró su diff.
+// El número vale si el cazador mira lo mismo que contó el programa: la copia sellada (la lista del pase cuenta contra el
+// sello) o, en el camino corto, la carpeta viva (lo cuenta contra el árbol de trabajo y los args traen su huella, sin
+// sellos). Lanzado a mano con la lista y sin las copias, el cazador miraría la carpeta viva: se compara la base.
+const CON_CONTEO = REPOS.length > 0 && REPOS.every((r) => Number.isInteger(r.archivos_en_el_diff)
+  && (!!copiaDe(r.repo) || (!SELLOS && !!HUELLA.huella_del_carril)))
+// un repo sin conteo (git no contestó al armar la lista) apaga el conteo de todos: se dice, y se compara la base
+const REPOS_SIN_CONTEO = REPOS.filter((r) => !Number.isInteger(r.archivos_en_el_diff)).map((r) => r.repo)
+if (REPOS_SIN_CONTEO.length && REPOS_SIN_CONTEO.length < REPOS.length) log(`adversarial-verify: sin el conteo de archivos de ${REPOS_SIN_CONTEO.join(', ')}: los cazadores devuelven la base, como antes.`)
 // La herramienta del laboratorio de los cazadores (hunter-lab.js): la ruta la da `marker.js freeze-adversarial` en
 // `laboratorio`. Con ella el cazador arma su repo de prueba, guarda en él y corre sus pruebas sin escribir el comando de
 // git que los frenos de la sesión no saben ubicar, y el conteo de sus pruebas queda en un archivo. Sin ella, el pedido de
@@ -232,7 +254,13 @@ function avisoNoMedido(sinMedir, sinVeredicto, motivos, { plan = false } = {}) {
   if (sinMedir.length && motivos) partes.push(`${sinMedir.length} lente(s) SIN MEDIR (${sinMedir.map((l) => `${l}: ${motivos[l] || 'su cazador no contestó'}`).join('; ')})`)
   else if (sinMedir.length) partes.push(`${sinMedir.length} lente(s) SIN MEDIR (${sinMedir.join(', ')}): su cazador no contestó`)
   if (sinVeredicto) partes.push(`${sinVeredicto} hallazgo(s) SIN VEREDICTO: su verificador no contestó (el texto está en detalle)`)
-  return `adversarial-verify: 🔴 pase NO MEDIDO — ${partes.join('; ')}. No es verde ni «sin hallazgos»: relanzá el pase${plan ? ' (en la revisión del plan, con el corredor: no hay salida por carpeta)' : `, o ${SALIDA_APROBADA}`}.`
+  // con otras lentes medidas, se repiten sólo las que faltan. Reanudar la corrida no sirve: devuelve las mismas
+  // respuestas guardadas, también las que el guion rechazó, en 0 s
+  const parcial = !plan && !sinVeredicto && sinMedir.length > 0 && sinMedir.length < LENTES.length
+  const queHacer = parcial
+    ? `repetí sólo ${sinMedir.length === 1 ? 'esa lente' : 'esas lentes'}, con solo_lentes: ${JSON.stringify(sinMedir)} en los mismos args (step-08-adversarial-pass.md §«Pase no medido»), y no reanudes esta corrida: la reanudación devuelve las mismas respuestas guardadas, también las rechazadas`
+    : `relanzá el pase${plan ? ' (en la revisión del plan, con el corredor: no hay salida por carpeta)' : ''}`
+  return `adversarial-verify: 🔴 pase NO MEDIDO — ${partes.join('; ')}. No es verde ni «sin hallazgos»: ${queHacer}${plan ? '' : `, o ${SALIDA_APROBADA}`}.`
 }
 
 // Con varios repos, cada uno con su base, su copia (si hay) y sus archivos debajo.
@@ -415,10 +443,13 @@ const FINDINGS_SCHEMA_PLAN = {
 // dejó correr git (una sesión aislada en otra carpeta, un freno): la lente tampoco cuenta, pero con ese motivo y no con
 // «la base no existe». `no_cubierto`: lo que le quedó afuera a uno que sí corrió algo. `corridas`: cuántas veces corrió
 // algo; con 0 se lo relanza una vez. El modo plan sigue con FINDINGS_SCHEMA: sus cazadores leen y no corren nada.
+// Con el conteo del programa (CON_CONTEO), lo requerido es lo que vio: `archivos_en_el_diff`. Sin él, la base copiada,
+// como antes. La carpeta nunca: `guardo_la_prueba` dice que guardó, y quien anota mira la carpeta del programa en disco
+// (`probe_dir` se sigue aceptando si es la exacta).
 const HUNT_SCHEMA = {
   ...FINDINGS_SCHEMA,
-  properties: { ...FINDINGS_SCHEMA.properties, base: { type: 'string' }, base_existe: { type: 'boolean' }, git_rechazado: { type: 'string' }, probe_dir: { type: 'string' }, sin_medir: { type: 'string' }, no_cubierto: { type: 'string' }, corridas: { type: 'integer' } },
-  required: ['lens', 'base', 'probe_dir', 'findings'],
+  properties: { ...FINDINGS_SCHEMA.properties, base: { type: 'string' }, base_existe: { type: 'boolean' }, archivos_en_el_diff: { type: 'integer' }, guardo_la_prueba: { type: 'boolean' }, git_rechazado: { type: 'string' }, probe_dir: { type: 'string' }, sin_medir: { type: 'string' }, no_cubierto: { type: 'string' }, corridas: { type: 'integer' } },
+  required: ['lens', CON_CONTEO ? 'archivos_en_el_diff' : 'base', 'findings'],
 }
 // Con varios repos, cada hallazgo dice en qué repo está (`repo`, la ruta tal cual figura en el pedido), y el cazador
 // devuelve en `bases` la base de cada repo con lo que dijo git de ella, en vez de una sola `base`.
@@ -430,15 +461,19 @@ const HUNT_SCHEMA_VARIOS = {
     findings: { type: 'array', items: { ...ITEM_DEL_HALLAZGO, properties: { repo: { type: 'string' }, ...ITEM_DEL_HALLAZGO.properties }, required: ['repo', ...ITEM_DEL_HALLAZGO.required] } },
     bases: {
       type: 'array',
-      items: { type: 'object', additionalProperties: false, properties: { repo: { type: 'string' }, base: { type: 'string' }, base_existe: { type: 'boolean' } }, required: ['repo', 'base', 'base_existe'] },
+      // con el conteo, cada repo por su número en el pedido (`n`), sin copiar su ruta ni su base
+      items: CON_CONTEO
+        ? { type: 'object', additionalProperties: false, properties: { n: { type: 'integer' }, base_existe: { type: 'boolean' }, archivos_en_el_diff: { type: 'integer' } }, required: ['n', 'base_existe', 'archivos_en_el_diff'] }
+        : { type: 'object', additionalProperties: false, properties: { repo: { type: 'string' }, base: { type: 'string' }, base_existe: { type: 'boolean' } }, required: ['repo', 'base', 'base_existe'] },
     },
     git_rechazado: { type: 'string' },
+    guardo_la_prueba: { type: 'boolean' },
     probe_dir: { type: 'string' },
     sin_medir: { type: 'string' },
     no_cubierto: { type: 'string' },
     corridas: { type: 'integer' },
   },
-  required: ['lens', 'bases', 'probe_dir', 'findings'],
+  required: ['lens', 'bases', 'findings'],
 }
 
 // ¿La base que dijo el cazador es la pedida? Una es prefijo de la otra y la más corta tiene 7 o más caracteres.
@@ -479,10 +514,18 @@ ${COPIA ? `  git -C ${REPO} diff ${BASE} ${SELLO}
 viva, que puede haber cambiado después)` : `  git -C ${REPO} diff ${BASE}              (lo commiteado y lo modificado del árbol de trabajo, contra la base)
   git -C ${REPO} status --porcelain        (los archivos nuevos sin seguir, que el diff no muestra)`}
 Nunca compares contra \`main\`, \`master\` ni otra rama local: pueden estar atrasadas y mostrarte un cambio que no es el
-de la historia. Devolvé base = "${BASE}".
+de la historia. ${CON_CONTEO ? `${cuantoCambio(`  git -C ${cita(REPO)} diff --stat --stat-count=1 --no-renames ${BASE}${COPIA ? ` ${SELLO}` : ''}`)}
+Devolvé archivos_en_el_diff = el número del último renglón de ese comando (cuántos archivos cambiaron; 0 si no muestra
+nada).` : `Devolvé base = "${BASE}".`}
 
 ${pruebaDeLaCaza(dir)}`
 }
+
+// Con el conteo: lo que vio el cazador, no una copia. La base y su carpeta las pone el programa.
+const cuantoCambio = (comandos) => `CUÁNTO CAMBIÓ (lo que viste, no una copia): corré, tal cual,
+${comandos}
+No copies la base ni tu carpeta en la respuesta: el programa ya las sabe, y una letra mal copiada te dejaría la lente sin
+medir.`
 
 // Con varios repos (historia 8.330): un solo cazador por lente, que comprueba la base de cada repo en ese repo y caza en
 // todos, cada uno contra su base.
@@ -507,9 +550,12 @@ ${REPOS.map((r) => (copiaDe(r.repo)
     : `  git -C ${r.repo} diff ${r.base}              (lo commiteado y lo modificado del árbol de trabajo, contra su base)
   git -C ${r.repo} status --porcelain        (los archivos nuevos sin seguir, que el diff no muestra)`)).join('\n')}
 Nunca compares contra \`main\`, \`master\` ni otra rama local, ni un repo contra la base de otro: pueden mostrarte un
-cambio que no es el de la historia. Devolvé bases = una entrada por repo, con su ruta y su base tal cual figuran acá y lo
+cambio que no es el de la historia. ${CON_CONTEO ? `${cuantoCambio(REPOS.map((r, i) => `  (repo ${i + 1}) git -C ${cita(r.repo)} diff --stat --stat-count=1 --no-renames ${r.base}${copiaDe(r.repo) ? ` ${selloDe(r.repo)}` : ''}`).join('\n'))}
+Devolvé bases = una entrada por repo, con su número (el de arriba), lo que dijo git de su base y el número del último
+renglón de su comando (cuántos archivos cambiaron; 0 si no muestra nada):
+${REPOS.map((_r, i) => `  { "n": ${i + 1}, "base_existe": <true o false>, "archivos_en_el_diff": <número> }`).join('\n')}` : `Devolvé bases = una entrada por repo, con su ruta y su base tal cual figuran acá y lo
 que dijo git:
-${REPOS.map((r) => `  { "repo": "${r.repo}", "base": "${r.base}", "base_existe": <true o false> }`).join('\n')}
+${REPOS.map((r) => `  { "repo": "${r.repo}", "base": "${r.base}", "base_existe": <true o false> }`).join('\n')}`}
 
 CADA HALLAZGO DICE EN QUÉ REPO ESTÁ: repo = la ruta del repo tal cual figura arriba, y file relativo a ese repo.
 
@@ -531,7 +577,8 @@ LA PRUEBA QUE CORRISTE SE GUARDA SIEMPRE, CON HALLAZGOS O SIN ELLOS (obligatorio
    \`probe\` en lugar de \`test\`: cada corrida queda en ${dir}/runs.jsonl y el conteo en
    ${dir}/conteo-de-las-pruebas.json, y quien anota el pase los lee de ahí.` : ''}
 4. Tapá credenciales en lo que guardás: cadenas de conexión, contraseñas, tokens, claves → <REDACTED>.
-5. Devolvé probe_dir = "${dir}", también si encontraste hallazgos: un hallazgo no reemplaza la prueba de que buscaste.
+5. Devolvé guardo_la_prueba = true cuando esa carpeta tenga lo que corriste, también si encontraste hallazgos: un hallazgo
+   no reemplaza la prueba de que buscaste. La ruta no la copies: el programa ya la sabe.
 6. Devolvé corridas = cuántas veces corriste algo para esta lente (pruebas y sondas); 0 si sólo leíste.
 
 SI PROBASTE AL MENOS UN CASO DE LA LENTE y algo te quedó sin cubrir, la lente cuenta: devolvé tus findings y lo que no
@@ -1144,6 +1191,11 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
     ...(VERIFIERS === 'per_finding' && hallazgosP.length > TOPE_VERIFICAR_PLAN ? { fuera_del_tope: hallazgosP.length - TOPE_VERIFICAR_PLAN, tope_verificar: TOPE_VERIFICAR_PLAN } : {}) }
 }
 
+if (REPOS_CON_QUITADO_ROTO.length) {
+  const aviso = `adversarial-verify: 🔴 pase NO MEDIDO — lo quitado de ${REPOS_CON_QUITADO_ROTO.join(', ')} no tiene la forma de la lista del pase (cada entrada de «quitado» es un objeto con su archivo, cada «borrado» una ruta): pasá los repos tal cual los dan frozen-tree.js lista-del-pase o marker.js freeze-adversarial --adhoc, sin rearmarlos. No se lanzó ningún cazador.`
+  log(aviso)
+  return conSellos({ confirmed: [], all_lenses: [], lentes: [], lentes_sin_medir: [], detalle: [], medido: false, aviso })
+}
 // Sin archivos de código en ningún repo no hay qué auditar, aunque el cambio haya quitado código: las lentes leen los
 // archivos del diff, y lo quitado es un dato más de una de ellas, no un pase propio.
 if (FILES.length === 0) {
@@ -1176,9 +1228,28 @@ if (!BASE_VALIDA) {
 // anota el resultado comprueba la base con git en el repo (lib/adversarial-verdict.js).
 if (LENTES.length > VENTANA_CAZA) log(`adversarial-verify: ${LENTES.length} lentes, de a ${VENTANA_CAZA} cazadores vivos (TYCON_HUNTERS_WINDOW): las demás esperan su lugar.`)
 const gitRechazado = (h) => typeof h.git_rechazado === 'string' && !!h.git_rechazado.trim()
+// Con varios repos, lo que dijo el cazador de cada uno: con el conteo, por su número en el pedido; sin él, por su ruta.
+const entradaDelRepo = (h, i) => (Array.isArray(h.bases) ? h.bases : [])
+  .find((b) => b && (CON_CONTEO ? Number(b.n) === i + 1 : b.repo === REPOS[i].repo)) || null
 // Con varios repos, los repos cuya base el cazador dijo que no está.
-const sinBaseDeVarios = (h) => REPOS.filter((r) => (Array.isArray(h.bases) ? h.bases : []).some((b) => b && b.repo === r.repo && b.base_existe === false))
+const sinBaseDeVarios = (h) => REPOS.filter((_r, i) => { const b = entradaDelRepo(h, i); return !!b && b.base_existe === false })
 const dijoSinBase = (h) => !!h && !gitRechazado(h) && (VARIOS ? sinBaseDeVarios(h).length > 0 : h.base_existe === false)
+// Con el conteo: los repos cuyo diff, según el cazador, no tiene los archivos que contó el programa. Un número distinto
+// es que miró otra cosa (otra rama, otra base, la carpeta viva en vez del sello), o que contó mal: se relanza una vez.
+const cuentaDistinta = (dicho, r) => dicho === undefined || dicho === null || Number(dicho) !== r.archivos_en_el_diff
+const otroDiffDeVarios = (h) => REPOS.filter((r, i) => { const b = entradaDelRepo(h, i); return !!b && b.base_existe !== false && cuentaDistinta(b.archivos_en_el_diff, r) })
+const dijoOtroDiff = (h) => CON_CONTEO && !!h && Array.isArray(h.findings) && !gitRechazado(h) && !dijoSinBase(h)
+  && (VARIOS ? otroDiffDeVarios(h).length > 0 : cuentaDistinta(h.archivos_en_el_diff, REPOS[0]))
+const otraVezOtroDiff = (h) => {
+  const repos = VARIOS ? otroDiffDeVarios(h) : [REPOS[0]]
+  return `
+
+SEGUNDA VEZ: en tu vuelta anterior el diff que dijiste no tiene los archivos del cambio de la historia (el programa los
+contó). Puede que hayas comparado contra otra cosa: una rama, otra base, la carpeta viva en vez del sello. Corré de
+nuevo, tal cual, y revisá el cambio que muestra ese diff:
+${repos.map((r) => `  ${VARIOS ? `(repo ${REPOS.indexOf(r) + 1}) ` : ''}git -C ${cita(r.repo)} diff --stat --stat-count=1 --no-renames ${r.base}${copiaDe(r.repo) ? ` ${selloDe(r.repo)}` : ''}`).join('\n')}
+Devolvé archivos_en_el_diff con el número del último renglón de lo que muestre, sin ajustarlo.`
+}
 const otraVezSinBase = (h) => (VARIOS ? `
 
 SEGUNDA VEZ: en tu vuelta anterior dijiste que la base de ${sinBaseDeVarios(h).map((r) => r.repo).join(', ')} no está en
@@ -1204,7 +1275,7 @@ const textoDelCazador = (t) => {
 // Un cazador que dice que no corrió nada (sólo leyó el diff) se relanza una vez, a él solo: repetir el pase entero por eso
 // cuesta lo mismo que el pase. Uno que corrió algo no se relanza aunque diga `sin_medir`: lo que corrió lo mira en disco
 // quien anota el resultado. Con hallazgos tampoco: cada uno tiene su verificador, y otra vuelta los perdería.
-const soloLeyo = (h) => !!h && !gitRechazado(h) && !dijoSinBase(h) && Array.isArray(h.findings) && !h.findings.length
+const soloLeyo = (h) => !!h && !gitRechazado(h) && !dijoSinBase(h) && !dijoOtroDiff(h) && Array.isArray(h.findings) && !h.findings.length
   && (h.corridas === 0 || (!!textoDelCazador(h.sin_medir) && !(h.corridas > 0)))
 const otraVezSoloLeyo = (h) => `
 
@@ -1227,6 +1298,8 @@ const hunts = await parallel(
   LENTES.map((lens) => () =>
     cazar(lens).then((h) => {
       if (dijoSinBase(h)) return cazar(lens, otraVezSinBase(h)).then((h2) => ({ lens: lens.key, hunt: h2, otraVez: true }))
+      // un diff que no es el del pase se relanza acá, en la misma corrida: reanudarla devolvería esta misma respuesta
+      if (dijoOtroDiff(h)) return cazar(lens, otraVezOtroDiff(h)).then((h2) => ({ lens: lens.key, hunt: h2, otraVez: true }))
       // si la segunda vuelta no contesta, queda lo que dijo la primera: sin medir, con su motivo
       if (soloLeyo(h)) return cazar(lens, otraVezSoloLeyo(h)).then((h2) => ({ lens: lens.key, hunt: h2 || h, repitio: true }))
       return { lens: lens.key, hunt: h }
@@ -1239,38 +1312,47 @@ const hunts = await parallel(
 // se leería como «cero hallazgos»: un pase con todos los cazadores muertos saldría «6 lentes limpias» sin haber revisado nada. Una lente vale
 // `medida` sólo con una respuesta que trae su lista de hallazgos (vacía o no); si no, `sin-medir`.
 // 🔴 Y UN CAZADOR VIVO QUE NO MIDIÓ TAMPOCO. Contestar `findings: []` no prueba que se haya mirado el cambio: la lente
-// vale además sólo si comparó contra la base pedida y, sin hallazgos, nombró la carpeta de su prueba. Que esa prueba
-// exista lo mira en disco quien anota el resultado (lib/adversarial-verdict.js): la caja no lee archivos.
+// vale además sólo si miró el cambio de la historia y, con hallazgos o sin ellos, guardó su prueba. Con el conteo del
+// programa, «miró el cambio» es que su diff mostró los archivos que contó el programa; sin él, que devolvió la base
+// pedida. Que esa prueba exista lo mira en disco quien anota el resultado (lib/adversarial-verdict.js): la caja no lee
+// archivos.
+// Las dos carpetas enteras se comparan pasadas a `/`: en Windows el cazador puede nombrar la suya con `\`. El pasaje va
+// acá porque la caja no tiene `require` para usar `slashPath` de lib/path-resolver.js
+const conBarras = (p) => String(p).split('\\').join('/').replace(/\/+$/, '')
+// ¿Dijo que guardó su prueba? `guardo_la_prueba`, o la carpeta exacta (la respuesta de antes). La carpeta del resultado
+// es siempre la del programa: una ruta mal copiada no le quita la lente, y quien anota la mira en disco.
+const guardoLaPrueba = (key, h) => h.guardo_la_prueba === true
+  || (h.guardo_la_prueba === undefined && typeof h.probe_dir === 'string' && conBarras(h.probe_dir) === conBarras(carpetaDeCaza(key)))
 function juzgarLente(key, r) {
   const h = r && r.hunt
-  if (!h || !Array.isArray(h.findings) || typeof h.probe_dir !== 'string') return { motivo: 'su cazador no contestó' }
+  if (!h || !Array.isArray(h.findings)) return { motivo: 'su cazador no contestó' }
   // la herramienta no dejó correr git: no se sabe si la base existe, y el motivo es ése
   if (gitRechazado(h)) {
     return { motivo: `git no pudo correr en esta sesión (${h.git_rechazado.replace(/\s+/g, ' ').trim().slice(0, 160)}): no hubo contra qué comparar` }
   }
   const veces = r.otraVez ? 'dijo dos veces' : 'dijo'
+  const diffDistinto = (dicho, x) => `${VARIOS ? `en ${x.repo} ` : ''}su diff mostró ${dicho ?? '(nada)'} archivo(s) y el del pase tiene ${x.archivos_en_el_diff}${r.otraVez ? ', dos veces' : ''}: no miró el cambio de la historia`
   if (VARIOS) {
     // cada repo, contra su base: con uno solo comparado contra otra cosa, la lente no midió el cambio de ese repo
-    const bases = Array.isArray(h.bases) ? h.bases : []
-    for (const x of REPOS) {
-      const b = bases.find((y) => y && y.repo === x.repo)
-      if (!b || !coincideBase(b.base, x.base)) return { motivo: `en ${x.repo} comparó contra ${(b && b.base) || '(nada)'}, no contra ${x.base}` }
+    for (const [i, x] of REPOS.entries()) {
+      const b = entradaDelRepo(h, i)
+      if (CON_CONTEO ? !b : (!b || !coincideBase(b.base, x.base))) return { motivo: CON_CONTEO ? `en ${x.repo} no dijo qué mostró su diff` : `en ${x.repo} comparó contra ${(b && b.base) || '(nada)'}, no contra ${x.base}` }
     }
     const falta = sinBaseDeVarios(h)[0]
     if (falta) return { motivo: `su cazador ${veces} que la base ${falta.base} no existe en ${falta.repo}: no hubo contra qué comparar`, sinBase: { repo: falta.repo, base: falta.base } }
+    const otro = CON_CONTEO ? otroDiffDeVarios(h)[0] : null
+    if (otro) return { motivo: diffDistinto(entradaDelRepo(h, REPOS.indexOf(otro)).archivos_en_el_diff, otro) }
   } else {
-    if (!coincideBase(h.base, BASE)) return { motivo: `comparó contra ${h.base || '(nada)'}, no contra ${BASE}` }
+    if (!CON_CONTEO && !coincideBase(h.base, BASE)) return { motivo: `comparó contra ${h.base || '(nada)'}, no contra ${BASE}` }
     // una base que no está en el repo: el diff falla y «sin hallazgos» no midió nada. Se anota dónde y cuál, para que
     // quien anota el resultado la busque con git y diga si de verdad falta
     if (h.base_existe === false) {
       return { motivo: `su cazador ${veces} que la base ${BASE} no existe en el repo: no hubo contra qué comparar`, sinBase: { repo: REPO, base: BASE } }
     }
+    if (CON_CONTEO && cuentaDistinta(h.archivos_en_el_diff, REPOS[0])) return { motivo: diffDistinto(h.archivos_en_el_diff, REPOS[0]) }
   }
-  // con hallazgos o sin ellos: un hallazgo, refutado o confirmado, no reemplaza la prueba de que buscó. Las dos carpetas
-  // enteras se comparan pasadas a `/`: en Windows el cazador puede nombrar la suya con `\`. El pasaje va acá porque la
-  // caja no tiene `require` para usar `slashPath` de lib/path-resolver.js
-  const conBarras = (p) => String(p).split('\\').join('/').replace(/\/+$/, '')
-  const guardo = conBarras(h.probe_dir) === conBarras(carpetaDeCaza(key))
+  // con hallazgos o sin ellos: un hallazgo, refutado o confirmado, no reemplaza la prueba de que buscó
+  const guardo = guardoLaPrueba(key, h)
   // «no medí, por esto» es un resultado válido: acá queda sin medir con su motivo, nunca limpia. Si en su carpeta hay algo
   // corrido en este pase lo mira en disco quien anota el resultado, y entonces cuenta medida con ese motivo a la vista
   // (`dijo`; lib/adversarial-verdict.js lenteSegunLoCorrido): la caja no lee archivos
@@ -1283,10 +1365,15 @@ const lentes = LENTES.map((lens, i) => {
   const r = hunts[i]
   const j = juzgarLente(lens.key, r)
   const h = r && r.hunt
-  const base = h && typeof h.base === 'string' ? h.base : null
-  // con varios repos, la base que dijo de cada uno
-  const bases = VARIOS && h && Array.isArray(h.bases) ? { bases: h.bases } : {}
-  const probeDir = h && typeof h.probe_dir === 'string' ? h.probe_dir : null
+  // con el conteo, la base es la del programa; sin él, la que dijo el cazador (como antes)
+  const base = CON_CONTEO ? (VARIOS ? null : BASE) : (h && typeof h.base === 'string' ? h.base : null)
+  // con varios repos, la base de cada uno: con el conteo, la del programa con lo que dijo el cazador; sin él, lo que dijo
+  const bases = !VARIOS || !h ? {}
+    : CON_CONTEO ? { bases: REPOS.map((x, k) => { const b = entradaDelRepo(h, k)
+      return { repo: x.repo, base: x.base, ...(b ? { base_existe: b.base_existe, archivos_en_el_diff: b.archivos_en_el_diff } : {}) } }) }
+      : Array.isArray(h.bases) ? { bases: h.bases } : {}
+  // la carpeta de la prueba es la del programa cuando dijo que guardó; si no, la que nombró (o ninguna)
+  const probeDir = h && guardoLaPrueba(lens.key, h) ? carpetaDeCaza(lens.key) : (h && typeof h.probe_dir === 'string' ? h.probe_dir : null)
   const otraVez = r && r.otraVez ? { otra_vez: true } : {}
   // por defecto, sin medir: sube a medida sólo con el juicio aprobado. Una limpia pasa después por la prueba en disco
   // (lib/adversarial-verdict.js comprobarLentes: workflow-lite antes de escribir, el control de antes de editar y el cierre)

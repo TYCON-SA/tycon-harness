@@ -63,6 +63,26 @@ function git(repo, args, timeout = 5000) {
 }
 const primeraLinea = (e) => String((e && (e.stderr || e.message)) || e).split('\n').find((l) => l.trim()) || 'git no contestó';
 
+// Las rutas que se le pasan a git en una sola llamada (T-2368): con miles, git compara cada una contra cada archivo (el
+// tiempo crece al cuadrado) y, pasado el tope de la línea de comandos (unos 32 mil caracteres en Windows), ni arranca. Van
+// por tandas a los comandos que contestan ruta por ruta: juntar las tandas da lo mismo que una sola llamada.
+const TANDA_MAX_LETRAS = 24000;
+function porTandas(rutas) {
+  const tandas = [];
+  let tanda = [];
+  let letras = 0;
+  for (const r of rutas) {
+    const n = String(r).length + 1;
+    if (tanda.length && letras + n > TANDA_MAX_LETRAS) { tandas.push(tanda); tanda = []; letras = 0; }
+    tanda.push(r);
+    letras += n;
+  }
+  if (tanda.length) tandas.push(tanda);
+  return tandas;
+}
+/** `git <args> -- <rutas>` por tandas, con la salida de cada una unida por `sep`. Sin rutas no llama a git. */
+const gitPorTandas = (repo, args, rutas, sep) => porTandas(rutas).map((t) => git(repo, [...args, '--', ...t])).join(sep);
+
 // La respuesta de cada carpeta, para todo el proceso: el freno del commit pregunta por las mismas carpetas cientos de
 // veces, desde llamadas que no comparten `ubicados` (684 llamadas a git en un camino corto grande, 17 s de sus 20). Se
 // reusa mientras la carpeta `.git` más cercana siga siendo la misma, que se mira en el disco sin llamar a git: un
@@ -95,6 +115,35 @@ function gitSinSubirALaTemporal(d, args) {
   return R.gitOrThrow(d, args, { timeout: 5000, env: { ...entornoDeGit(), GIT_CEILING_DIRECTORIES: techo }, maxBuffer: SALIDA_MAX }).trim();
 }
 
+const esTecho = (d) => techosDeLaTemporal().split(path.delimiter).some((t) => t && R.samePath(t, d));
+
+// Lo que hace que git trate a una carpeta distinto que a la de arriba al buscar su repo: su propia entrada `.git`, o que
+// ella misma pueda ser la carpeta de un repo (git la reconoce por HEAD, objects y refs; un worktree, por commondir y gitdir).
+const DE_UN_REPO = ['.git', 'HEAD', 'objects', 'refs', 'commondir', 'gitdir'];
+const hay = (p) => { try { fs.lstatSync(p); return true; } catch (e) { if (e.code === 'ENOENT') return false; throw e; } };
+
+/**
+ * La respuesta de la carpeta de arriba, si git va a dar la misma para `d`, o null (T-2368). Git busca el repo subiendo
+ * de carpeta en carpeta: desde una carpeta sin nada de un repo (`DE_UN_REPO`) sigue igual que desde la de arriba, salvo
+ * que la de arriba sea un techo, que esté en otro disco o que el entorno le diga a git dónde está el repo. Se sube por la
+ * ruta real, como git. Un repo cuya raíz no contiene a `d` (un `core.worktree` de otro lado) también pregunta. Sin esto,
+ * una carpeta de datos sin ignorar, con miles de subcarpetas, lanzaba un git por cada una: 2.000 carpetas, 48 s.
+ */
+function deLaMadre(d) {
+  const e = entornoDeGit();
+  if (e.GIT_DIR || e.GIT_WORK_TREE || e.GIT_COMMON_DIR || (!techosDeLaTemporal() && e.GIT_CEILING_DIRECTORIES)) return null;
+  try {
+    const real = fs.realpathSync(d);
+    const madre = path.dirname(real);
+    if (madre === real || esTecho(madre) || DE_UN_REPO.some((n) => hay(path.join(real, n)))) return null;
+    if (fs.statSync(real).dev !== fs.statSync(madre).dev) return null;
+    const u = ubicar(madre);
+    // un git que no contestó arriba no contesta abajo: es la misma búsqueda. Tampoco se guarda, y la próxima vuelve a preguntar
+    if (u.fuera || u.falla) return u;
+    return u.raiz && R.isInside(real, u.raiz) ? u : null;
+  } catch (_) { return null; }
+}
+
 /**
  * `{ raiz }` con la raíz real del repo de una ruta; `{ fuera: true }` si la ruta no está en un repo (la carpeta temporal
  * de la sesión, por ejemplo); `{ falla }` si git no contestó. La respuesta de cada carpeta que existe se guarda y se
@@ -112,12 +161,10 @@ function ubicar(p, ubicados) {
     if (ubicados) ubicados.set(d, recordada.u);
     return recordada.u;
   }
-  let u;
   // git mira igual la carpeta de la que arranca aunque sea un techo: la raíz de la temporal misma (un archivo suelto ahí, o
   // un laboratorio ya borrado, sube hasta ella) no es de ningún repo, sin preguntarle
-  if (techosDeLaTemporal().split(path.delimiter).some((t) => t && R.samePath(t, d))) {
-    u = { fuera: true };
-  } else {
+  let u = esTecho(d) ? { fuera: true } : deLaMadre(d);
+  if (!u) {
     try { u = { raiz: fs.realpathSync(gitSinSubirALaTemporal(d, ['rev-parse', '--show-toplevel'])) }; } catch (e) {
       const err = String((e && (e.stderr || e.message)) || e);
       // adentro de `.git` o de un repo pelado no hay árbol de trabajo: tampoco hay nada que medir
@@ -521,17 +568,22 @@ function idDelCarril(adhoc) {
   return partes.every((x) => !x) ? null : crypto.createHash('sha256').update(partes.join('\0')).digest('hex').slice(0, 16);
 }
 
-/** El contenido de cada ruta en el índice y en el disco: `{ rel: { indice, disco } }` (null: no está). */
-function contenidosDe(repo, rels) {
+/**
+ * El contenido de cada ruta en el índice y en el disco: `{ rel: { indice, disco } }` (null: no está). `sinSeguir`: las que
+ * la medida vio sin seguimiento, que no están en el índice y no se le preguntan (T-2368).
+ */
+function contenidosDe(repo, rels, sinSeguir = []) {
   const indice = new Map();
-  for (const l of git(repo, ['-c', 'core.quotepath=false', '--literal-pathspecs', 'ls-files', '-s', '-z', '--', ...rels]).split('\0')) {
+  const noSeguidas = new Set(sinSeguir);
+  const enElIndice = rels.filter((r) => !noSeguidas.has(r));
+  for (const l of gitPorTandas(repo, ['-c', 'core.quotepath=false', '--literal-pathspecs', 'ls-files', '-s', '-z'], enElIndice, '\0').split('\0')) {
     const m = /^\d+ ([0-9a-f]+) 0\t(.*)$/s.exec(l);
     if (m) indice.set(m[2], m[1]);
   }
   const enDisco = rels.filter((r) => {
     try { return fs.statSync(path.join(repo, r)).isFile(); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false; throw e; }
   });
-  const hashes = enDisco.length ? git(repo, ['hash-object', '--', ...enDisco]).split('\n') : [];
+  const hashes = enDisco.length ? gitPorTandas(repo, ['hash-object'], enDisco, '\n').split('\n') : [];
   if (hashes.length !== enDisco.length) throw new Error('git hash-object no devolvió un contenido por archivo');
   const disco = new Map(enDisco.map((r, i) => [r, hashes[i]]));
   return Object.fromEntries(rels.map((r) => [r, { indice: indice.get(r) || null, disco: disco.get(r) || null }]));
@@ -565,7 +617,7 @@ function anotarGuardadoDelCarril({ adhoc, medida, repo, dir = estadoDelArnes(), 
       const huella = module.exports.huellaDelCarril(adhoc, medida);
       return constanciaVigente(adhoc.revisores, adhoc, medida, { huella }) && constanciaVigente(adhoc.pase, adhoc, medida, { huella });
     })();
-    const renglon = { ts: ahora, repo: rutaReal(repo), rama, base: e.base.sha, carril: idDelCarril(adhoc), marca: !!(adhoc && adhoc.riesgoAlto), revisado, archivos: contenidosDe(repo, rels) };
+    const renglon = { ts: ahora, repo: rutaReal(repo), rama, base: e.base.sha, carril: idDelCarril(adhoc), marca: !!(adhoc && adhoc.riesgoAlto), revisado, archivos: contenidosDe(repo, rels, e.sinSeguir || []) };
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(path.join(dir, GUARDADOS), `${JSON.stringify(renglon)}\n`);
     return { anotado: true };
@@ -740,7 +792,7 @@ function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), has
     const blobsDe = (sha) => {
       if (!blobs.has(sha)) {
         const rels = [...new Set(guardados.flatMap((x) => Object.keys(x.archivos)))];
-        blobs.set(sha, new Map(git(repo, ['-c', 'core.quotepath=false', '--literal-pathspecs', 'ls-tree', '-r', '-z', sha, '--', ...rels])
+        blobs.set(sha, new Map(gitPorTandas(repo, ['-c', 'core.quotepath=false', '--literal-pathspecs', 'ls-tree', '-r', '-z', sha], rels, '\0')
           .split('\0').map((l) => /^\d+ blob ([0-9a-f]+)\t(.*)$/s.exec(l)).filter(Boolean).map((m) => [m[2], m[1]])));
       }
       return blobs.get(sha);
@@ -1398,10 +1450,12 @@ function compararConElSello(sello, adhoc, m) {
     const anotado = (m.porRepo[repo].anotados || []).find((rel) => cuentaParaLaHuella(repo, rel));
     if (anotado) return { error: `${anotado}: git no lo compara (ignorado o con bandera del índice)` };
     // el sello copia el índice: un archivo del carril con una bandera del índice esconde lo que tiene en el disco
-    const rutas = porRepo[repo];
+    // lo sin seguimiento no está en el índice: no tiene bandera, y no se le pregunta (T-2368)
+    const noSeguidas = new Set(m.porRepo[repo].sinSeguir || []);
+    const rutas = porRepo[repo].filter((r) => !noSeguidas.has(r));
     if (rutas.length) {
       let etiquetas;
-      try { etiquetas = git(repo, ['--literal-pathspecs', 'ls-files', '-v', '-z', '--', ...rutas]).split('\0').filter(Boolean); } catch (e) { return { error: primeraLinea(e) }; }
+      try { etiquetas = gitPorTandas(repo, ['--literal-pathspecs', 'ls-files', '-v', '-z'], rutas, '\0').split('\0').filter(Boolean); } catch (e) { return { error: primeraLinea(e) }; }
       const conBandera = etiquetas.find((l) => CON_BANDERA.test(l));
       if (conBandera) return { error: `${conBandera.slice(2)}: tiene una bandera del índice, el sello no ve lo que hay en el disco` };
     }
@@ -1574,7 +1628,7 @@ function datosAlAbrir(a, repos, { cargar, medir } = {}) {
   return fuertes.length ? { huella: ss.huella(fuertes), hallazgos: fuertes } : { huella: null, hallazgos: [] };
 }
 
-module.exports = { datosAlAbrir, traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
+module.exports = { datosAlAbrir, porTandas, traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
   anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, reposDeLaLista, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, ramaPrincipal, copiasQueSeReemplazan,
   guardarAlCambiarDeCopia, recuperarDeLaCopia, olvidarDeLaCopia, estanteDe,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };

@@ -859,3 +859,61 @@ test('T710-8 · SplitMachine_CutCopy_StillSplitAndRetried: una copia cortada a m
   assert.strictEqual(c.H.healSplitFixedCopy(c.ctx, c.state, () => {}), true, 'el arranque la completa');
   assert.ok(fs.existsSync(path.join(c.own, 'program', 'harness.js')));
 });
+
+// ─── T-2371: la actualización cortada entre refrescar la copia fija y grabar el estado ─────────────────────────────────
+// Con la salud en verde, copyBootstrap pone la copia de la versión nueva y borra los módulos que ésta ya no trae; recién
+// después se graba el estado con la lista nueva. Cortada en ese hueco, el estado del disco dice «salud pendiente» con la
+// lista vieja: el arranque siguiente corre la salud, el doctor de la versión nueva daba «copia fija incompleta» por el
+// módulo retirado, y la máquina volvía sola a la versión anterior (y quedaba ahí: la siguiente fallaba por lo mismo).
+
+/** La copia fija entera de este árbol y el estado como queda en el corte: salud pendiente y, en la lista, un módulo que
+ *  el árbol ya no trae y que la copia ya no tiene. */
+function cutAfterRefresh(name, { pending = true } = {}) {
+  const H = require(path.join(RAIZ, 'scripts', 'setup', 'harness.js'));
+  const home = path.join(BASE, `${name}-${++n}`);
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const ctx = { home, env: { HOME: home } };
+  const state = { bootstrap: null, tree: RAIZ };
+  H.copyBootstrap(ctx, RAIZ, state, { version: '2026.12.28.1' });
+  state.bootstrap.sha256['program/harness/lab-retired.js'] = 'a'.repeat(64);
+  if (pending) state.failed = { commit: '2026.12.28.1', reason: 'interrupted', pending: 'health' };
+  return { H, ctx, state };
+}
+
+test('T2371-1 · CutAfterRefresh_PendingHealth_RetiredModuleIsNotMissing: con la salud pendiente, el módulo que la versión nueva ya no trae no cuenta como faltante', () => {
+  const c = cutAfterRefresh('t2371-retirado');
+  const bs = c.H.bootstrapStatus(c.ctx, RAIZ, c.state);
+  assert.deepStrictEqual(bs.missing, [], `no falta nada que la versión nueva traiga: ${bs.missing.join(', ')}`);
+  assert.deepStrictEqual(bs.retired, ['program/harness/lab-retired.js'], 'lo dice aparte, como retirado');
+});
+
+test('T2371-2 · CutAfterRefresh_PendingHealth_FileTheTreeHasStillMissing: con la salud pendiente, un archivo que la versión nueva sí trae y falta sigue faltando', () => {
+  const c = cutAfterRefresh('t2371-incompleta');
+  const dir = c.H.bootstrapStatus(c.ctx, RAIZ, c.state).dir;
+  fs.rmSync(path.join(dir, 'program', 'harness', 'report.js'));
+  fs.rmSync(path.join(dir, 'bootstrap.js'));
+  const bs = c.H.bootstrapStatus(c.ctx, RAIZ, c.state);
+  assert.deepStrictEqual(bs.missing.sort(), ['bootstrap.js', 'program/harness/report.js'], `la copia de verdad incompleta sigue en rojo: ${bs.missing.join(', ')}`);
+  assert.deepStrictEqual(bs.retired, ['program/harness/lab-retired.js']);
+});
+
+test('T2371-4 · CutAfterRefresh_PendingHealth_StartupFileNeverRetired: un archivo de arranque que falta sigue faltando aunque la versión juzgada no lo traiga', () => {
+  const c = cutAfterRefresh('t2371-arranque');
+  // un árbol de juguete sin el respaldo de PowerShell: el archivo no está ni en el árbol ni en la copia
+  const tree = path.join(BASE, `t2371-arbol-${++n}`);
+  fs.mkdirSync(path.join(tree, 'scripts', 'setup'), { recursive: true });
+  fs.cpSync(path.join(RAIZ, 'scripts', 'setup', 'harness'), path.join(tree, 'scripts', 'setup', 'harness'), { recursive: true });
+  fs.copyFileSync(path.join(RAIZ, 'scripts', 'setup', 'harness.js'), path.join(tree, 'scripts', 'setup', 'harness.js'));
+  fs.rmSync(path.join(tree, 'scripts', 'setup', 'harness', 'bootstrap-fallback.ps1'));
+  fs.rmSync(path.join(c.H.bootstrapStatus(c.ctx, tree, c.state).dir, 'bootstrap-fallback.ps1'));
+  const bs = c.H.bootstrapStatus(c.ctx, tree, c.state);
+  assert.ok(bs.missing.includes('bootstrap-fallback.ps1'), `los de arranque nunca se dan por retirados: ${JSON.stringify(bs)}`);
+  assert.ok(!bs.retired.includes('bootstrap-fallback.ps1'));
+});
+
+test('T2371-3 · RetiredModule_WithoutPendingHealth_StillMissing: sin una salud pendiente, lo registrado que falta sigue faltando (como siempre)', () => {
+  const c = cutAfterRefresh('t2371-sin-pendiente', { pending: false });
+  const bs = c.H.bootstrapStatus(c.ctx, RAIZ, c.state);
+  assert.deepStrictEqual(bs.missing, ['program/harness/lab-retired.js']);
+  assert.deepStrictEqual(bs.retired, []);
+});
