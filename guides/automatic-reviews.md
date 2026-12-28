@@ -51,6 +51,16 @@ Los resultados:
 | «sin veredicto» | Le llega al dueño con «no se pudo revisar: <motivo>». Si el plan o la historia cambiaron mientras corría, se reintenta una sola vez, con todos los cambios juntos. De la historia cuenta lo que define la construcción: su registro de después, «Ajustes después de la firma» y el `status` no la cambian; ante la duda, cuenta la historia entera |
 | Se eligió no revisar | Aprueba el dueño, y el cuadro dice «sin revisión» |
 
+### Con un modo de trabajo
+
+Con un modo de trabajo, quién aprueba el plan y qué lentes corren los dice el modo, no `plan_review.routine_approval` ni
+`plan_review.lenses`. Va a una persona, en este orden, si: el modo no tiene «Revisar el plan»; una regla pide que el plan
+lo apruebe una persona, o no se pudo medir; el modo tiene prendida «lo aprueba una persona»; o la máquina lo pide
+(`TYCON_PLAN_ROUTINE_APPROVAL=person`). Si no, lo aprueba el «aprobado» de la revisión. Un cambio que toca producción,
+la base de datos o quién ve qué va siempre a una persona: ninguna casilla del modo ni una regla editada lo cambian. Las
+lentes son las casillas de «Revisar el plan» del modo. El tope de rechazos sigue el mismo orden que las vueltas de
+revisores: el repo, el modo, la organización y el de fábrica. Sin modo, todo como arriba, hasta el día de salida.
+
 ### Qué garantiza la revisión que lanza la propia sesión
 
 Sin coordinadora, el «aprobado» de la revisión que lanza la propia sesión aprueba un plan de rutina. Lo que garantiza:

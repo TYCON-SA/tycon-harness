@@ -512,9 +512,18 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   const parte = parteDe(marker, storyTexto);
   const delicate = delicadaDe(marker, { story: storyFile, repo: marker.repoPath, planText: plan.texto, batch: batchDe(parte) });
   const cfg = configUsada(config);
-  // la revisión de la propia sesión firma una rutina con `review`; un plan delicado nunca (lo aprueba una persona): ahí
-  // informa
-  const informativa = propia && (delicate.value || cfg.plan_review.routine_approval !== 'review');
+  // la revisión de la propia sesión firma el plan que puede aprobar la revisión (approverOf); el que aprueba una persona
+  // nunca: ahí informa
+  const aprobador = module.exports.approverOf({ marker, storyFile, planText: plan.texto, batch: batchDe(parte), config, delicate });
+  const informativa = propia && aprobador.quien === 'persona';
+  // con modo de trabajo, las miradas son las casillas de «Revisar el plan» del modo; sin modo, las de la organización
+  let lenses = cfg.plan_review.lenses.slice();
+  if (marker.workMode) {
+    let delModo;
+    try { delModo = miradasDelModo(marker); } catch (e) { return no(`no pude leer las miradas de «Revisar el plan» del modo (${String((e && e.message) || e).split('\n')[0]})`); }
+    if (!delModo.length) return no(`el modo de esta corrida (${marker.workMode.nombre || marker.workMode.id}) no tiene ninguna mirada prendida en «Revisar el plan»: sin miradas la revisión no revisa nada`);
+    lenses = delModo;
+  }
   // el número al azar que ata el resultado del pase a esta revisión: un resultado sin él, o con el de otra, no se anota
   const numero = crypto.randomBytes(16).toString('hex');
   const corte = cfg.review.blocking_severity;
@@ -530,7 +539,7 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   const args = { modo: 'plan', repo: marker.repoPath || path.dirname(storyFile), storyTexto, planTexto: plan.texto, ...delModo, runDir: plan.runDir, pedido: numero,
     // el cambio de la historia va aparte: lo juzga su propia lente (`cambio-de-historia`), no se lee como parte de la historia
     ...(revalida ? { cambioDeHistoria: require('./story-revalidation.js').textoDelCambio(revalida.cambios) } : {}),
-    lenses: cfg.plan_review.lenses.slice(), verifiers: cfg.review_runner.verifiers, blocking_severity: corte, ...(parte ? { parte } : {}),
+    lenses, verifiers: cfg.review_runner.verifiers, blocking_severity: corte, ...(parte ? { parte } : {}),
     // los hallazgos de las vueltas anteriores de esta historia, con su número: el revisor marca el que sigue sin resolver
     ...(() => { const previos = previosDe(estado, String(marker.storyId), historiaDe(marker)); return previos.length ? { previos } : {}; })() };
   const pedido = {
@@ -557,7 +566,7 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   // el resultado de la revisión anterior, antes de que el corredor lo pise: si no se puede guardar, se dice y se sigue
   try { guardarResultado(estado, lanza, dest); } catch (e) { process.stderr.write(`⚠️  no pude guardar con fecha el resultado de la revisión anterior (${e.code || e.message}): el corredor lo va a pisar\n`); }
   try { guardarUso(estado, lanza, dest); } catch (e) { process.stderr.write(`⚠️  no pude guardar con fecha el consumo de la revisión anterior (${e.code || e.message}): el corredor lo va a pisar\n`); }
-  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, destino: dest, ...(delJuez ? { juez: delJuez } : {}) };
+  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, aprobador, destino: dest, ...(delJuez ? { juez: delJuez } : {}) };
 }
 
 /**
@@ -1294,9 +1303,13 @@ function rechazosSeguidos({ estado, destino, corrida, problemas }) {
  * `.tycon/advisors.yaml` commiteado del repo manda; si no lo trae o no se puede leer, el de la organización.
  */
 function topeDeRechazos(cfg, repo, marker = null) {
-  // con modo de trabajo, el tope de «Revisar el plan» del modo es la única fuente (lib/run-mode.js)
-  const delModo = require('./run-mode.js').capOf(marker, 'plan-review');
-  if (delModo) return delModo.value;
+  // con modo de trabajo, el mismo orden que las vueltas de revisores (review-rounds.js topeSinMaquina): el repo, el tope
+  // de «Revisar el plan» del modo, la organización y el de fábrica. Un valor del repo que no se usa se dice
+  if (marker && marker.workMode) {
+    const t = require('./review-rounds.js').topeSinMaquina({ repo, marker, paso: 'plan-review' });
+    for (const p of t.problems || []) process.stderr.write(`⚠️  ${p}\n`);
+    return t.value;
+  }
   if (repo) {
     try {
       const RR = require('./review-rounds.js');
@@ -1386,14 +1399,94 @@ function lineaDelCuadroSola({ estado, destino, marker, config }) {
  * `computeDelicate`). Con la historia ilegible, delicada. Lo usan `antesDeAprobar` y `planParaDelegar`: el desvío a la
  * coordinadora y owner-next miden igual que la firma.
  */
-function medirElPlan(marker) {
+function medirElPlan(marker, { config } = {}) {
   const plan = planDe(marker);
   const storyFile = storyDe(marker);
   let storyTexto = null;
   try { storyTexto = fs.readFileSync(storyFile, 'utf8'); } catch (_) { storyTexto = null; }
   const parte = parteDe(marker, storyTexto);
   const delicate = delicadaDe(marker, { story: storyFile, repo: marker.repoPath, planText: plan.texto || '', batch: batchDe(parte) });
-  return { plan, storyFile, storyTexto, parte, delicate };
+  const aprobador = module.exports.approverOf({ marker, storyFile: storyTexto == null ? null : storyFile,
+    planText: plan.error ? null : (plan.texto || ''), batch: batchDe(parte), config, delicate });
+  return { plan, storyFile, storyTexto, parte, delicate, aprobador };
+}
+
+// lo que ninguna casilla del modo ni una regla editada apaga: producción, borrar datos y cambiar quién ve qué
+const SIEMPRE_UNA_PERSONA = Object.freeze(['produccion', 'base-de-datos', 'permisos']);
+const unaPersona = (fuente, motivo, extra = {}) => ({ quien: 'persona', fuente, motivo, ...extra });
+
+/**
+ * Quién aprueba el plan de la corrida de `marker`: `{ quien: 'persona' | 'revision', fuente, motivo }`. Es el único lugar
+ * que lo decide; `preparar`, `antesDeAprobar`, `planParaDelegar` y `accionDelPlan` le preguntan a ella.
+ *
+ * Sin modo de trabajo, lo de hoy: una historia delicada (`delicada`), `plan_review.routine_approval: person` de la
+ * organización (`organizacion`) o de la máquina (`maquina`), y si no la revisión. Con modo, el primero que aplica:
+ *   1. el modo no tiene «Revisar el plan»                          → persona (`sin-revisar-el-plan`)
+ *   2. una regla que pide el plan de una persona, o sin medir       → persona (`regla:<id>` o `no-medido`)
+ *   3. la casilla «lo aprueba una persona» prendida, o que falta    → persona (`modo`)
+ *   4. TYCON_PLAN_ROUTINE_APPROVAL=person en la máquina             → persona (`maquina`)
+ *   5. ninguna                                                      → la revisión (`modo`)
+ * Producción, base de datos y permisos van a una persona aunque la regla diga otra cosa. Sin poder leer la historia o el
+ * plan, una persona (`no-medido`): sin medir, nunca la revisión. `sinReglas` saltea la fila 2 (lo usa rule-check.js para no
+ * llamarse en círculo); `delicate` y `evaluar` evitan medir dos veces y los inyectan las pruebas.
+ */
+function approverOf({ marker, storyFile = null, planText = null, batch, config, delicate = null, sinReglas = false, evaluar = null, log } = {}) {
+  if (!marker || !marker.workMode) {
+    let d = delicate;
+    if (!d) {
+      try { d = delicadaDe(marker, { story: storyFile || (marker ? storyDe(marker) : null), repo: marker && marker.repoPath, planText: planText || '', ...(batch ? { batch } : {}) }); } catch (e) {
+        d = { value: true, reason: `no pude saber si es delicada (${String((e && e.message) || e).split('\n')[0]})` };
+      }
+    }
+    if (d.value) return unaPersona('delicada', d.reason || 'historia delicada');
+    const cfg = configUsada(config);
+    if (cfg.plan_review.routine_approval !== 'review') {
+      // la variable de la máquina sólo cuenta sin configuración inyectada: ahí la organización sola decía `review`
+      const deLaOrg = config ? cfg : policy().normalize(configDeLaOrganizacion().raw || {}).values;
+      return unaPersona(deLaOrg.plan_review.routine_approval !== 'review' ? 'organizacion' : 'maquina', PIDE_EL_CLICK(cfg));
+    }
+    return { quien: 'revision', fuente: 'organizacion', motivo: 'plan de rutina: lo aprueba el «aprobado» de la revisión automática' };
+  }
+  const wm = marker.workMode;
+  const sinRevision = sinRevisionDelModo(marker);
+  if (sinRevision) return unaPersona('sin-revisar-el-plan', sinRevision);
+  if (planText == null || !storyFile) return unaPersona('no-medido', `no pude leer ${!storyFile ? 'la historia' : 'el plan'} de la corrida: sin medir, el plan lo aprueba una persona`);
+  if (!sinReglas) {
+    let res;
+    try {
+      res = evaluar ? evaluar({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos })
+        : require('./rule-check.js').evaluate({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos });
+    } catch (e) { return unaPersona('no-medido', `no pude medir las reglas (${String((e && e.message) || e).split('\n')[0]}): el plan lo aprueba una persona`); }
+    const deUna = ((res && res.hits) || []).filter((h) => !h.regla || SIEMPRE_UNA_PERSONA.includes(h.regla) || (h.adds || []).includes('human-plan'));
+    if (deUna.length) {
+      const h = deUna.find((x) => x.regla && SIEMPRE_UNA_PERSONA.includes(x.regla)) || deUna.find((x) => !x.regla) || deUna[0];
+      const motivo = h.regla ? `lo exige la regla ${h.nombre || h.regla}${h.archivo ? ` (${h.archivo})` : ''}`
+        : `no medido (${String(h.por || '').replace(/^no pude saber: /, '')}): el plan lo aprueba una persona`;
+      return unaPersona(h.regla ? `regla:${h.regla}` : 'no-medido', motivo, { reglas: deUna.map((x) => x.regla) });
+    }
+  }
+  let porPersona;
+  try { porPersona = require('./run-mode.js').checkOn(marker, 'by_person', log ? { log } : undefined); } catch (e) {
+    return unaPersona('no-medido', `no pude leer la casilla «lo aprueba una persona» del modo (${String((e && e.message) || e).split('\n')[0]}): el plan lo aprueba una persona`);
+  }
+  if (porPersona !== false) return unaPersona('modo', `el modo ${wm.nombre || wm.id} pide una persona`);
+  if (process.env.TYCON_PLAN_ROUTINE_APPROVAL === 'person') return unaPersona('maquina', 'la máquina pide el click (TYCON_PLAN_ROUTINE_APPROVAL=person)');
+  return { quien: 'revision', fuente: 'modo', motivo: `el modo ${wm.nombre || wm.id} lo deja a la revisión automática` };
+}
+
+/** `approverOf` medido con el marcador (el plan, la historia y la parte de la corrida). */
+function aprobadorDe(marker, { config } = {}) {
+  let m;
+  try { m = medirElPlan(marker, { config }); } catch (e) { return unaPersona('no-medido', `no pude medir el plan (${String((e && e.message) || e).split('\n')[0]})`); }
+  return m.aprobador;
+}
+
+/** Las miradas de «Revisar el plan» que corren en una corrida con modo (sus casillas, en el orden de PLAN_LENSES); sin modo, null. */
+function miradasDelModo(marker, { log } = {}) {
+  if (!marker || !marker.workMode) return null;
+  const casillas = require('./run-facts.js').MODE_CHECKS.filter((c) => c.step === 'plan-review' && c.lens);
+  const prendidas = new Set(casillas.filter((c) => require('./run-mode.js').checkOn(marker, c.id, log ? { log } : undefined) !== false).map((c) => c.lens));
+  return policy().PLAN_LENSES.filter((l) => prendidas.has(l));
 }
 
 const PLAN_DE_UNA_PERSONA = 'el plan de una historia delicada lo aprueba una persona';
@@ -1413,7 +1506,10 @@ function planParaDelegar({ estado, destino } = {}) {
   let m;
   try { m = medirElPlan(marker); } catch (e) { return sinSaber(`no pude medir su historia (${e.message})`); }
   if (m.plan.error) return sinSaber(`no pude leer su plan (${m.plan.error})`);
-  return m.delicate.value ? no(`${PLAN_DE_UNA_PERSONA} (${m.delicate.reason})`) : null;
+  // sin modo, como siempre: sólo la delicada no va a la coordinadora (la rutina con `person` la frena antesDeAprobar);
+  // con modo, todo lo que approverOf manda a una persona, con su motivo
+  if (!marker.workMode) return m.aprobador.fuente === 'delicada' ? no(`${PLAN_DE_UNA_PERSONA} (${m.aprobador.motivo})`) : null;
+  return m.aprobador.quien === 'persona' ? no(`el plan lo aprueba una persona: ${m.aprobador.motivo}`) : null;
 }
 
 /**
@@ -1425,13 +1521,15 @@ function planParaDelegar({ estado, destino } = {}) {
  * freno de la firma.
  */
 function antesDeAprobar({ estado, firmante, destino, marker, config, delegacion, home }) {
-  const { plan, storyTexto, parte, delicate } = medirElPlan(marker);
-  // un plan delicado lo aprueba una persona, con su click o su «aprobado» (o en su terminal): ni la revisión de la propia
-  // sesión, ni la coordinadora por delegación, ni el arnés como trámite. El perfil no lo cambia: `plan-approval:delicada`
-  // en approvals.delegated_signing no lo vuelve trámite ni lo delega
-  if (delicate.value) return no(`plan delicado (nivel 2): lo aprueba el dev con su click o su «aprobado», no la revisión ni la delegación (${delicate.reason})`);
-  const cfg = configUsada(config);
-  if (cfg.plan_review.routine_approval !== 'review') return no(`${PIDE_EL_CLICK(cfg)}: ${ESPERA}`);
+  const { plan, storyTexto, parte, delicate, aprobador } = medirElPlan(marker, { config });
+  // un plan que aprueba una persona (approverOf), con su click o su «aprobado» (o en su terminal): ni la revisión de la
+  // propia sesión, ni la coordinadora por delegación, ni el arnés como trámite. El perfil no lo cambia:
+  // `plan-approval:delicada` en approvals.delegated_signing no lo vuelve trámite ni lo delega
+  if (aprobador.quien === 'persona') {
+    if (aprobador.fuente === 'delicada') return no(`plan delicado (nivel 2): lo aprueba el dev con su click o su «aprobado», no la revisión ni la delegación (${aprobador.motivo})`);
+    if (aprobador.fuente === 'organizacion' || (aprobador.fuente === 'maquina' && !marker.workMode)) return no(`${aprobador.motivo}: ${ESPERA}`);
+    return no(`el plan lo aprueba una persona: ${aprobador.motivo}`);
+  }
   const malEscrita = problemaDelAprobador(config);
   if (malEscrita) return no(`la configuración de quién aprueba tiene un problema (${malEscrita}): ${ESPERA}`);
   if (delegacion) {
@@ -1578,6 +1676,8 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
   let storyTexto = '';
   try { storyTexto = fs.readFileSync(storyDe(marker), 'utf8'); } catch (_) { storyTexto = ''; }
   const delicate = delicadaDe(marker, { story: storyDe(marker), repo: marker.repoPath, planText: plan.texto, batch: batchDe(parteDe(marker, storyTexto)) });
+  const aprobador = module.exports.approverOf({ marker, storyFile: storyTexto ? storyDe(marker) : null, planText: plan.texto,
+    batch: batchDe(parteDe(marker, storyTexto)), config, delicate });
   // lo que no se pudo leer se decide del lado conservador (sin coordinadora, dueño presente) y se dice en el motivo
   const avisos = [];
   // la coordinadora cuenta sólo si atiende: viva y tomando el pedido a tiempo (si no, la sesión no queda esperándola)
@@ -1592,8 +1692,8 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
   const sinRegistro = [];
   const pregunta = preguntasAbiertas({ estado, problemas: sinRegistro }).find((p) => p.sesion === sesion && p.kind === 'plan' && p.huella === huellaPlan);
   const away = P.ownerAway({ mark: marca, askedAt: pregunta ? Date.parse(pregunta.ts) : null, now: ahora, minutes: cfg.plan_review.owner_away_minutes });
-  const r = P.planReview({ delicate: delicate.value, coordinator: hayCoordinadora, ownerAway: away.away, config: cfg });
-  const out = { ...r, delicate: delicate.value, ownerAway: away, huellaPlan };
+  const r = P.planReview({ delicate: delicate.value, coordinator: hayCoordinadora, ownerAway: away.away, config: cfg, persona: aprobador.quien === 'persona' });
+  const out = { ...r, delicate: delicate.value, ownerAway: away, huellaPlan, aprobador };
   if (atiende.motivo) { out.reason = `${out.reason}; ${atiende.motivo}`; out.sinCoordinadora = atiende.motivo; }
   if (sinRegistro.length) avisos.push(sinRegistro[0]);
   if (avisos.length) { out.reason = `${out.reason} (${avisos.join('; ')})`; out.problems = avisos; }
@@ -1730,6 +1830,7 @@ module.exports = {
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
   textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
+  approverOf, aprobadorDe, miradasDelModo, SIEMPRE_UNA_PERSONA,
   cambioQueSoloResponde, juezPorElCorredor, cambioDelPlan, GUION_DEL_JUEZ,
 };
 

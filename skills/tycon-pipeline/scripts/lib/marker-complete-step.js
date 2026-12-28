@@ -702,7 +702,15 @@ function cierreAprobarElPlan(c) {
       // un plan delicado que aprobó la coordinadora por delegación (`plan-approval:delicada`): el cierre no lo reabre por delicado
       ...(porRevision && revision.delicate && revision.delicate.value === true ? { delicada: true } : {}), ...firmaPlan.constancia,
       ...(reemplaza ? { reemplaza: reemplazada(planPrevia) } : {}) };
-    appendLog('gates.log', { name: 'plan-approval', status: 'ok', story: marker.storyId, mode: marker.planApproval.mode, text: marker.planApproval.text, ...firmaPlan.constancia });
+    // con modo de trabajo, quién aprobó de verdad (la revisión, también firmada por la coordinadora, o una persona) y por
+    // qué lo pedía approverOf: de acá sale el renglón del pedido (work-mode-choice.js prLine)
+    let quienAprobo = {};
+    if (marker.workMode) {
+      let fuente;
+      try { fuente = require('./plan-review.js').aprobadorDe(marker).fuente; } catch (_e) { fuente = 'no-medido'; }
+      quienAprobo = { aprobador: porRevision ? 'revision' : 'persona', fuente };
+    }
+    appendLog('gates.log', { name: 'plan-approval', status: 'ok', story: marker.storyId, mode: marker.planApproval.mode, text: marker.planApproval.text, ...quienAprobo, ...firmaPlan.constancia });
     // `--approved` sin `--approved-by` ni `--delegated-by` queda automática «sin nombrar»; por la revisión, automática a
     // nombre de la revisión. La maqueta la aprueba quien aprobó el plan, en el mismo comando.
     // con su click, su «aprobado» o «firmo» en su terminal, aprobó la persona: a nombre del usuario de la máquina, porque
