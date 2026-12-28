@@ -838,7 +838,8 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   assert.strictEqual(neg.decision, 'deny', neg.texto);
   const cambio = (command, o = {}) => sinTocar(reemplazo, () => od.enVezDeNegar({ evento: evDe(command, o.extra), texto: o.texto === undefined ? neg.texto : o.texto,
     casa: reemplazo.casa, env: o.env || ENV, plataforma: o.plataforma || 'win32', inyectado: inyectado(reemplazo) }));
-  const SHOW = `node "${path.join(RAIZ, 'scripts', 'lib', 'owner-decisions.js').split(path.sep).join('/')}" show --`;
+  const rutaDeShow = path.join(RAIZ, 'scripts', 'lib', 'owner-decisions.js').split(path.sep).join('/');
+  const SHOW = `node ${/^[\w./:@=,+-]+$/.test(rutaDeShow) ? rutaDeShow : `'${rutaDeShow}'`} show --`;
   assert.deepStrictEqual(cambio(firmaCmd), { comando: `${SHOW} complete-step approve-plan --approved 'dale, con la maqueta'` });
   // el comando que el pedido le da para después del click, corrido sin el click: otra vez el pedido del cuadro
   const despuesDelClick = od.cuadroAntesDelComando({ palabras: ['complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'], casa: reemplazo.casa, cwd: reemplazo.casa, sesion: 'ses-a', plataforma: 'win32', inyectado: inyectado(reemplazo) }).comando;
@@ -854,6 +855,9 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
     'una versión anterior': cambio(firmaCmd, { env: { AI_AGENT: 'claude-code_2-1-325_agent' } }),
     'otra negativa': cambio(firmaCmd, { texto: '🛑 TYCON safety-guard BLOCK [ESC-C1] otra regla' }),
     'la negativa sin el cuadro': cambio(firmaCmd, { texto: neg.texto.replace(/mostrale AskUserQuestion/g, '') }),
+    'la negativa con la pregunta de otro cuadro': cambio(firmaCmd, { texto: neg.texto.split(neg.cuadro.pregunta).join('¿Otra pregunta?') }),
+    'un guion con ; en la ruta': cambio(`node a;b/marker.js complete-step approve-plan --approved 'dale, con la maqueta'`),
+    'un guion con $ en la ruta': cambio(`node $H/marker.js complete-step approve-plan --approved 'dale, con la maqueta'`),
     'con && después': cambio(`${firmaCmd} && rm -rf x`),
     'con ; después': cambio(`${firmaCmd}; ls`),
     'con una tubería': cambio(`${firmaCmd} | tail -5`),

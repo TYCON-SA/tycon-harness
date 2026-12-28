@@ -1169,6 +1169,8 @@ test('PreBash_Windows_LaNegativaConCuadro_SeCambiaPorSuPedido_ConCualquierDudaNi
   assert.deepStrictEqual(h.updatedInput, { command: 'node "/h/owner-decisions.js" show -- adhoc set x', description: 'abrir el camino' }, 'el resto del pedido queda igual');
   assert.match(h.permissionDecisionReason, /no ejecuta la firma ni deja un permiso/);
   assert.strictEqual(JSON.parse(r.stdout).systemMessage, 'aviso de b', 'los avisos de los demás frenos siguen');
+  const conContexto = responder([negativa, pasa('/h/e.js', JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'contexto de e' } }))], o());
+  assert.strictEqual(JSON.parse(conContexto.stdout).hookSpecificOutput.additionalContext, 'contexto de e', 'el contexto de los demás frenos sigue');
   assert.strictEqual(vistos[0].texto, negativa.stderr, 'decide con el texto de la negativa');
   assert.strictEqual(vistos[0].plataforma, 'win32');
   // la negativa en JSON (la forma de Windows) también
@@ -1184,13 +1186,14 @@ test('PreBash_Windows_LaNegativaConCuadro_SeCambiaPorSuPedido_ConCualquierDudaNi
     'la consulta dice que no': responder([negativa], o({ cambiar: () => null })),
     'la consulta se cae': responder([negativa], o({ cambiar: () => { throw new Error('se cayó'); } })),
     'un evento que no se lee': responder([negativa], o({ input: '{roto' })),
+    'un freno que corta la sesión': responder([negativa, pasa('/h/d.js', JSON.stringify({ continue: false, stopReason: 'paro' }))], o()),
   };
   for (const [caso, x] of Object.entries(casos)) {
     if (caso === 'fuera de Windows') assert.strictEqual(x.code, 2, caso);
     else assert.ok(negoComoHoy(x), `${caso}: la negativa de siempre (${x.stdout})`);
   }
   const estadoDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
-  assert.match(fs.readFileSync(path.join(estadoDir, 'hook-errors.log'), 'utf8'), /el pedido del cuadro en lugar de la negativa se cayó \(se cayó\): queda la negativa/);
+  assert.match(fs.readFileSync(path.join(estadoDir, 'hook-errors.log'), 'utf8'), /pre-bash FRENÓ POR FALLA: el pedido del cuadro en lugar de la negativa se cayó \(se cayó\): queda la negativa/);
   // lo que no se niega no pasa por la consulta
   vistos.length = 0;
   assert.deepStrictEqual(responder([pasa('/h/a.js')], o()), { code: 0, stdout: '', stderr: '' });

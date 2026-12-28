@@ -234,7 +234,7 @@ function responder(results, o) {
     if (r.code === 0 && !/"permissionDecision":"deny"/.test(r.stdout)) return r;
     return cuadroEnVezDeNegar(results, o) || r;
   } catch (e) {
-    anotar(stateDirOf(o.home), `el pedido del cuadro en lugar de la negativa se cayó (${String(e && e.message).split('\n')[0].slice(0, 200)}): queda la negativa`);
+    anotar(stateDirOf(o.home), `el pedido del cuadro en lugar de la negativa se cayó (${String(e && e.message).split('\n')[0].slice(0, 200)}): queda la negativa`, true);
     return r;
   }
 }

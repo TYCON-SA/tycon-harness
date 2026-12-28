@@ -581,7 +581,8 @@ function enVezDeNegar({ evento = {}, texto = '', casa, env = process.env, plataf
   if (!version || V.isOlder(version, CAMBIA_DESDE)) return null;
   const comando = String((evento.tool_input || {}).command || '');
   const m = /^[ \t]*node[ \t]+("[^"]+"|'[^']+'|[^\s'"]+)[ \t]+([^\r\n]+)$/.exec(comando);
-  if (!m) return null;
+  // la ruta del guion, sin nada que el shell lea como otro comando, una variable o un patrón
+  if (!m || /[;&|<>$`!()*?{}[\]\r\n]/.test(m[1])) return null;
   const guion = path.basename(m[1].replace(/^["']|["']$/g, '').replace(/\\/g, '/'));
   if (guion !== 'marker.js' && guion !== 'pipeline.js') return null;
   const palabras = palabrasDe(m[2]);
@@ -592,7 +593,7 @@ function enVezDeNegar({ evento = {}, texto = '', casa, env = process.env, plataf
   const r = cuadroAntesDelComando({ palabras, casa, cwd: evento.cwd, sesion: evento.session_id, plataforma, inyectado });
   if (!r.ok || !r.cuadro || !r.cuadro.pregunta) return null;
   if (!String(texto).includes('mostrale AskUserQuestion') || !String(texto).includes(r.cuadro.pregunta)) return null;
-  return { comando: `node "${conBarras(path.join(__dirname, 'owner-decisions.js'))}" show -- ${sinBordes(m[2])}` };
+  return { comando: `node ${citar(conBarras(path.join(__dirname, 'owner-decisions.js')))} show -- ${sinBordes(m[2])}` };
 }
 
 /**
