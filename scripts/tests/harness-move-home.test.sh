@@ -69,6 +69,42 @@ state() { j "$(STATE_FILE)" "$1"; }
 LOG() { if [ -d "$LAB_HOME/.tycon/state" ]; then printf '%s' "$LAB_HOME/.tycon/state/harness/startup.log"; else printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; fi; }
 JOURNAL() { printf '%s' "$LAB_HOME/.tycon/migrate.json"; }
 NEW_TREE() { printf '%s' "$LAB_HOME/.tycon/harness"; }
+# Por qué un arranque no terminó la mudanza: `harness.js startup` sale 0 aunque no haya podido, y el motivo queda sólo en
+# startup.log. Primer renglón: quién tiene el candado y lo último del registro; después, las últimas líneas del registro.
+# Sin el token del candado ni el contenido del diario, y con las llaves tapadas.
+why_startup() {
+  # el guion va por la entrada: en Windows, Git Bash reescribe los argumentos que parecen rutas
+  node - "$ROOT" "$(LOG)" "$LAB_HOME" 2>&1 <<'JS'
+    const fs = require("fs"); const os = require("os"); const path = require("path");
+    const [root, log, home] = process.argv.slice(2);
+    // la casa de juguete va como «~»: con la ruta entera, el motivo no entra en lo que guarda el resumen de la CI
+    const short = (l) => [home, home.replace(/\//g, "\\")].reduce((t, h) => t.split(h).join("~"), l);
+    const { redactShapes } = require(path.join(root, "scripts/lib/provider-secret-shapes.js"));
+    // tapa las llaves antes de mostrar el registro
+    const safe = (l) => redactShapes(l).replace(/github_pat_\w+/g, "***").replace(/:\/\/[^\s\/]*@/g, "://***@");
+    const L = require(path.join(root, "scripts/setup/harness/lock.js"));
+    const dir = path.join(path.dirname(log), "harness.lock");
+    let lock = "libre";
+    try {
+      const since = fs.statSync(dir).mtime.toISOString();
+      const o = L.readOwner(dir);
+      lock = o ? `del pid ${o.pid} (${o.host && o.host !== os.hostname() ? "de otra máquina" : L.ownerIsDead(o) ? "muerto" : "vivo"}), de las ${since}` : `sin dueño legible, de las ${since}`;
+    } catch (e) { if (e.code !== "ENOENT") lock = `no lo pude leer (${e.code || e.message})`; }
+    let lines; let problem = "vacío";
+    try { lines = fs.readFileSync(log, "utf8").split(/\r?\n/).filter((l) => l.trim()).slice(-12).map((l) => short(safe(l)).slice(0, 400)); }
+    catch (e) { lines = []; problem = `no lo pude leer (${e.code || e.message})`; }
+    console.log(`candado ${lock} · startup.log: ${lines.length ? lines[lines.length - 1].slice(0, 160) : problem}`);
+    for (const l of lines) console.log(`       registro: ${l}`);
+JS
+}
+# bad_startup <qué falló> [<más>]: como `bad`, con el motivo del arranque en el mismo renglón (el resumen de la CI guarda
+# sólo el comienzo de cada renglón MAL) y el registro debajo, una vez por arranque
+SHOWN_LOG=""
+bad_startup() {
+  local why; why="$(why_startup)"
+  bad "$1 — ${why%%$'\n'*}${2:+ — $2}"
+  case "$why" in *$'\n'*) [ "${why#*$'\n'}" = "$SHOWN_LOG" ] || { SHOWN_LOG="${why#*$'\n'}"; printf '%s\n' "$SHOWN_LOG"; } ;; esac
+}
 # a dónde apunta un enlace (vacío si no es un enlace); en Windows, en la forma de $BASE (`C:/…`)
 link_to() { local d; d="$(readlink "$1" 2>/dev/null)" || return 0; native_path "$d"; }
 # todos los comandos de hooks de settings.json, uno por línea (todos los eventos)
@@ -183,9 +219,9 @@ if suite_part 1 && runs T28; then
     [ "$RC" = 137 ] && ok "cortada justo después de «${STAGE}» (rc 137, como un kill -9)" || bad "el corte en ${STAGE} no cortó: rc ${RC}: ${OUT}"
     [ -f "$(JOURNAL)" ] && ok "…el diario quedó (etapa $(j "$(JOURNAL)" "d['stage']"))" || bad "sin diario tras el corte en $STAGE"
     OUT="$(harness startup 2>&1)"; RC=$?
-    [ "$RC" = 0 ] && ok "el arranque siguiente sale 0" || bad "el arranque tras el corte en $STAGE: rc $RC: $OUT"
-    [ ! -e "$(JOURNAL)" ] && ok "…y el diario se cerró" || bad "el diario sigue tras el arranque (etapa $(j "$(JOURNAL)" "d['stage']"))"
-    [ "$(state "d['sources'][0]['kind']")" = release ] && ok "…la máquina quedó release (la mudanza se completó)" || bad "tras el corte en $STAGE la máquina no quedó release: $(cat "$(STATE_FILE)" 2>/dev/null | head -c 300)"
+    [ "$RC" = 0 ] && ok "el arranque siguiente sale 0" || bad_startup "el arranque tras el corte en $STAGE: rc $RC" "$OUT"
+    [ ! -e "$(JOURNAL)" ] && ok "…y el diario se cerró" || bad_startup "el diario sigue tras el arranque (etapa $(j "$(JOURNAL)" "d['stage']"))"
+    [ "$(state "d['sources'][0]['kind']")" = release ] && ok "…la máquina quedó release (la mudanza se completó)" || bad_startup "tras el corte en $STAGE la máquina no quedó release" "$(cat "$(STATE_FILE)" 2>/dev/null | head -c 300)"
     grep -q "mudanza" "$(LOG)" && ok "…y el registro lo cuenta" || bad "el registro no habla de la mudanza"
     # la máquina vuelve a ser un clon para el corte siguiente: se rearma el laboratorio
     [ "$STAGE" = links ] || { kill "$LAB_RELEASE_PROCESS" 2>/dev/null; clone_machine "$BASE/lab28-$STAGE"; CLONE_REAL="$(cd "$LAB_TREE" && pwd -P)"; N0="$(hook_count)"; printf '%s' "$LAB_TREE" | harness config set paths.maintained >/dev/null 2>&1; }
@@ -264,8 +300,8 @@ if suite_part 1 && runs T28; then
   OUT="$(TYCON_MIGRATE_DIE_AT=start harness migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 137 ] && [ -f "$(JOURNAL)" ] && ok "cortada en «start»: el diario quedó" || bad "el corte en start: rc $RC, diario $([ -f "$(JOURNAL)" ] && echo sí || echo no)"
   OUT="$(harness startup 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && ok "el arranque siguiente sale 0" || bad "arranque tras el corte en start: rc $RC: $OUT"
-  [ ! -e "$(JOURNAL)" ] && [ ! -e "$LAB_HOME/.tycon/state" ] && [ ! -e "$(NEW_TREE)" ] && ok "…deshizo: sin diario, sin ~/.tycon/state, sin ~/.tycon/harness" || bad "no deshizo: $(cd "$LAB_HOME" && find .tycon 2>/dev/null | head -8 | tr '\n' ' ')"
+  [ "$RC" = 0 ] && ok "el arranque siguiente sale 0" || bad_startup "arranque tras el corte en start: rc $RC" "$OUT"
+  [ ! -e "$(JOURNAL)" ] && [ ! -e "$LAB_HOME/.tycon/state" ] && [ ! -e "$(NEW_TREE)" ] && ok "…deshizo: sin diario, sin ~/.tycon/state, sin ~/.tycon/harness" || bad_startup "no deshizo" "$(cd "$LAB_HOME" && find .tycon 2>/dev/null | head -8 | tr '\n' ' ')"
   [ "$(j "$(OLD_STATE)" "d['sources'][0].get('kind','tree')")" != release ] && [ -d "$LAB_HOME/.claude/.tycon-pipeline" ] && [ ! -L "$LAB_HOME/.claude/.tycon-pipeline" ] && ok "…la máquina sigue siendo un clon, con su estado donde estaba" || bad "la máquina no volvió a ser un clon"
   grep -q "mudanza.*desh" "$(LOG)" && ok "…y el registro dice que deshizo" || bad "el registro no dice que deshizo: $(grep mudanza "$(LOG)" | head -3)"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
@@ -325,7 +361,7 @@ if suite_part 1 && runs T28x; then
   OUT="$(TYCON_MIGRATE_DIE_AT=personal harness migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 137 ] && [ "$(j "$(JOURNAL)" "d['stage']")" = personal ] && ok "cortada justo después de «personal» (rc 137, diario en personal)" || bad "el corte en personal: rc $RC, etapa $(j "$(JOURNAL)" "d['stage']" 2>/dev/null): $OUT"
   OUT="$(harness startup 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && [ ! -e "$(JOURNAL)" ] && [ "$(state "d['sources'][0]['kind']")" = release ] && ok "el arranque siguiente completa la mudanza (release, sin diario)" || bad "el arranque tras el corte en personal: rc $RC, diario $([ -e "$(JOURNAL)" ] && echo sí || echo no): $OUT"
+  [ "$RC" = 0 ] && [ ! -e "$(JOURNAL)" ] && [ "$(state "d['sources'][0]['kind']")" = release ] && ok "el arranque siguiente completa la mudanza (release, sin diario)" || bad_startup "el arranque tras el corte en personal: rc $RC, diario $([ -e "$(JOURNAL)" ] && echo sí || echo no)" "$OUT"
   check_personal_active() { # lo personal como carpetas reales con el mismo contenido; el arnés al lado como enlaces por entrada
     [ -d "$LAB_HOME/.claude/skills" ] && [ ! -L "$LAB_HOME/.claude/skills" ] && [ -d "$LAB_HOME/.claude/agents" ] && [ ! -L "$LAB_HOME/.claude/agents" ] && ok "~/.claude/skills y ~/.claude/agents son carpetas reales" || bad "skills/agents no son carpetas reales: $(ls -ld "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents" 2>&1 | tr '\n' ' ')"
     for e in skills/mi-skill skills/.trash skills/lab-own skills/lab-third-party agents/mi-agente.md; do
@@ -366,7 +402,7 @@ if suite_part 1 && runs T28x; then
   # crear la carpeta → la mudanza COMPLETA sin pisarlo: lo personal de ese lado queda en la carpeta apartada y lo dice
   rm -f "$LAB_HOME/.claude/skills"; printf 'un archivo en el lugar de skills\n' > "$LAB_HOME/.claude/skills"
   OUT="$(harness startup 2>&1)"; RC=$?
-  [ ! -e "$(JOURNAL)" ] && ok "el arranque cerró el diario (completó o deshizo)" || bad "quedó el diario tras el arranque: $(cat "$(JOURNAL)" | head -c 300)"
+  [ ! -e "$(JOURNAL)" ] && ok "el arranque cerró el diario (completó o deshizo)" || bad_startup "quedó el diario tras el arranque (etapa $(j "$(JOURNAL)" "d['stage']"))"
   if [ "$(state "d['sources'][0]['kind']")" = release ]; then
     [ -f "$LAB_HOME/.claude/skills" ] && ok "con un archivo en el lugar de skills la mudanza completó sin pisarlo (lo personal de skills queda en la carpeta apartada y lo dice)" || bad "el archivo en el lugar de skills fue pisado"
     grep -q "no es una carpeta: lo personal de skills queda" "$(LOG)" && ok "…y el registro lo dice" || bad "el registro no dice que skills no es una carpeta: $(grep -i personal "$(LOG)" | head -3)"
