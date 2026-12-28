@@ -618,19 +618,20 @@ function prLine(o = {}) {
   const { aceptados } = read({ ...o, tanda: undefined });
   if (!aceptados.length) return { code: 1, lines: ['Modo de trabajo: sin registro'] };
   const vig = vigentesDe(aceptados).map((r) => withFullCopy(r));
+  const tandas = vig.map((r) => r.tanda);
+  // quién aprobó el plan, sólo si algún modo vigente tiene «Aprobar el plan»; lo que sumó cada regla, siempre
+  const conAprobacion = vig.some((r) => require(path.join(LIB, 'run-mode.js')).stepsFor(r.copia).includes('approve-plan'));
+  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion });
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
     const sin = pasosQueNoTiene(r.copia);
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
-    lines.push(...casillasQueNoTiene(r.copia));
+    lines.push(...casillasQueNoTiene(r.copia, { porRegla: plan.porRegla.get(r.tanda == null ? null : String(r.tanda)) || null }));
     lines.push(...miradasQueCorren(r.copia));
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
-  const tandas = vig.map((r) => r.tanda);
-  // quién aprobó el plan, sólo si algún modo vigente tiene «Aprobar el plan»; lo que sumó cada regla, siempre
-  const conAprobacion = vig.some((r) => require(path.join(LIB, 'run-mode.js')).stepsFor(r.copia).includes('approve-plan'));
-  lines.push(...lineasDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion }));
+  lines.push(...plan.lineas);
   lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
   lines.push(...lineasDeControles({ repo: real(o.repo || process.cwd()), casa: casaDe(o) }));
   // las acciones extra (lib/extra-actions.js): sólo si el modo de alguna tanda las tiene
@@ -643,17 +644,22 @@ function prLine(o = {}) {
 
 /**
  * Las casillas apagadas de los pasos que el modo tiene («Controles que este modo no tiene») y, en un modo sin historia,
- * las que necesitan una («No aplican sin historia»), con su nombre (lib/run-mode.js `checksOf`).
+ * las que necesitan una («No aplican sin historia»), con su nombre (lib/run-mode.js `checksOf`). Con `porRegla` (una
+ * regla pidió una persona para aprobar el plan), «lo aprueba una persona» apagada sale en su propio renglón, con la regla.
  */
-function casillasQueNoTiene(copia) {
+function casillasQueNoTiene(copia, { porRegla = null } = {}) {
   const RM = require(path.join(LIB, 'run-mode.js'));
   const pasos = new Set(RM.stepsFor(copia));
   const casillas = RM.checksOf(copia);
   const out = [];
   // las miradas de «Revisar el plan» apagadas no son controles que falten: el renglón dice cuáles corrieron
   const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
-  const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso) && !mirada.has(c.id)).map((c) => c.nombre);
+  let sinPersona = false;
+  const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso) && !mirada.has(c.id))
+    .filter((c) => !(porRegla && c.id === 'by_person' && (sinPersona = true))).map((c) => c.nombre);
   if (apagadas.length) out.push(`Controles que este modo no tiene: ${apagadas.join(', ')}`);
+  // que se entienda sin el renglón de quién aprobó: el modo no la pide, la regla sí
+  if (sinPersona) out.push(`Este modo no pide una persona para aprobar el plan; acá la pide ${porRegla.replace(/^lo exige /, '')}`);
   const noAplican = casillas.filter((c) => c.estado === 'no-aplica').map((c) => c.nombre);
   if (noAplican.length) out.push(`No aplican sin historia: ${noAplican.join(', ')}`);
   return out;
@@ -686,14 +692,16 @@ function porQueAprobo(l) {
 /**
  * De `gates.log` de esta máquina, por repo y rama: quién aprobó el plan (el último `plan-approval` con `aprobador` de cada
  * tanda e historia, si `conAprobacion`) y lo que sumaron las reglas (`rule-added`), un renglón por regla y control. Nunca
- * de lo que escribe el agente.
+ * de lo que escribe el agente. → `{ lineas, porRegla }`: `porRegla`, por tanda, el motivo de la regla que pidió una
+ * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga.
  */
-function lineasDelPlan({ repo, tandas, casa, conAprobacion = true }) {
-  const noMedido = (motivo) => [conAprobacion ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`];
+function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
+  const porRegla = new Map();
+  const noMedido = (motivo) => ({ lineas: [conAprobacion ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`], porRegla });
   let texto;
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (e) {
     // sin registro todavía no hay nada que una regla haya sumado; ilegible, no se sabe, y se dice
-    if (!conAprobacion && e && e.code === 'ENOENT') return [];
+    if (!conAprobacion && e && e.code === 'ENOENT') return { lineas: [], porRegla };
     return noMedido('no pude leer el registro de esta máquina');
   }
   // sin una rama con nombre, los renglones de otra corrida del mismo repo se confundirían con los de ésta
@@ -725,6 +733,9 @@ function lineasDelPlan({ repo, tandas, casa, conAprobacion = true }) {
       reglas.set(clave, r);
     }
   }
+  for (const l of aprobaciones.values()) {
+    if (l.aprobador === 'persona' && /^regla:/.test(String(l.fuente || ''))) porRegla.set(l.tanda == null ? null : String(l.tanda), una(porQueAprobo(l), 200));
+  }
   const out = [];
   if (conAprobacion) {
     const varias = new Set([...aprobaciones.values()].map((l) => l.story || '')).size > 1;
@@ -737,7 +748,7 @@ function lineasDelPlan({ repo, tandas, casa, conAprobacion = true }) {
     const donde = r.archivos.length ? `, por ${r.archivos[0]}${r.archivos.length > 1 ? ` y ${r.archivos.length - 1} más` : ''}` : '';
     out.push(`Se sumó: ${r.que.replace(/^([^:]+): /, '$1 — ')}${donde}`);
   }
-  return out;
+  return { lineas: out, porRegla };
 }
 
 // los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)
