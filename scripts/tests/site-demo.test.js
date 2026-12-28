@@ -804,6 +804,13 @@ test('2.76-Demo_Idioma_SoloCookie', async () => {
   const h = await arrancarDemo();
   const listar = (d) => { const out = []; const rec = (x) => { for (const e of fs.readdirSync(x, { withFileTypes: true })) { const p = path.join(x, e.name); if (e.isDirectory()) rec(p); else out.push(`${path.relative(d, p)}:${fs.statSync(p).mtimeMs}:${fs.statSync(p).size}`); } }; rec(d); return out.sort(); };
   try {
+    // al arrancar, la vista de Ejecuciones se arma de fondo y deja su marca en el disco mientras arma: la foto de «antes»
+    // se saca con ese armado terminado (registrado, sin marca y con la vista guardada en su lugar), así lo que se compara
+    // es sólo lo que hace elegir el idioma
+    const armadoTerminado = () => h.registro.some((l) => /ejecuciones: (vista armada|no se pudo armar la vista)/.test(l))
+      && !fs.existsSync(path.join(h.dir, 'runs-building'))
+      && !fs.readdirSync(h.dir).some((n) => n.startsWith('runs-view.json.tmp-'));
+    assert.ok(await esperarA(armadoTerminado, 60000), `el armado de Ejecuciones no terminó: ${h.registro.join(' | ')}`);
     const antes = listar(h.dir);
     const r = await h.pedir('/idioma', { method: 'POST', headers: { ...MISMO_ORIGEN, ...FORM }, body: 'idioma=en&volver=%2Fproyectos' });
     assert.strictEqual(r.status, 303);
