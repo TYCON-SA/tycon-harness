@@ -137,12 +137,17 @@ function declaraSerStory(txt, rel) {
  * el skill (el juez de la evidencia tampoco corre, y lo dice), queda la lectura vieja, sin el comentario de YAML.
  */
 let lectorDelSkill;
+/** Una biblioteca del skill del pipeline, desde la carpeta de skills que resuelve skills-dir.js; si no está, tira. */
+function delSkill(nombre) {
+  const skills = require(path.join(__dirname, '..', 'lib', 'skills-dir.js')).resolveSkillsDirs().skills;
+  return require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', nombre));
+}
+
 function escalar(fm, clave) {
   if (lectorDelSkill === undefined) {
     let motivo = 'el skill no exporta fmScalar (¿un clon viejo?)';
     try {
-      const skills = require(path.join(__dirname, '..', 'lib', 'skills-dir.js')).resolveSkillsDirs().skills;
-      lectorDelSkill = require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', 'story-discovery.js')).fmScalar || null;
+      lectorDelSkill = delSkill('story-discovery.js').fmScalar || null;
     } catch (e) { lectorDelSkill = null; motivo = `no cargó (${(e && (e.code || e.message)) || e})`; }
     // lo dice una vez: con la lectura vieja, una historia con `status: done   # nota` no se revisa, y el «✅ ninguna
     // story pasa…» no lo diría
@@ -453,8 +458,7 @@ function autoriaPorGit({ repo, refNuevo, refViejo, carpetas, fechar = fechaDeCar
 let evidenceKeyLib = null;
 let evidenceKeyFalta = null;
 try {
-  const skills = require(path.join(__dirname, '..', 'lib', 'skills-dir.js')).resolveSkillsDirs().skills;
-  evidenceKeyLib = require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', 'evidence-key.js'));
+  evidenceKeyLib = delSkill('evidence-key.js');
 } catch (e) { evidenceKeyFalta = e.message; }
 
 /** El prefijo de la evidencia de cierre: `<clave>-`, o null si la clave no se puede decidir (no hay evidencia). */
@@ -650,8 +654,7 @@ function revisarAutoria(repo, storyId, storyPath) {
 let approvalsLib = null;
 let approvalsFalta = null;
 try {
-  const skills = require(path.join(__dirname, '..', 'lib', 'skills-dir.js')).resolveSkillsDirs().skills;
-  approvalsLib = require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', 'approvals.js'));
+  approvalsLib = delSkill('approvals.js');
 } catch (e) { approvalsFalta = e.message; }
 
 // La constancia del dueño de una exención, en el repo: un renglón de `.tycon/exemptions.jsonl` o un archivo de
@@ -669,16 +672,107 @@ function tieneConstanciaDeExencion(texto, story, campo, archivo) {
 // `ref` vacío es el índice (`--staged`): la carpeta se lista en el árbol de `write-tree`, porque `ls-tree` no acepta
 // una referencia vacía y su error se leería como «no hay constancia».
 const CARPETA_DE_EXENCIONES = '.tycon/exemptions';
-function constanciasDeExencionesEn(repo, ref) {
+function constanciasDeExencionesEn(repo, ref, { leer = (r) => contenidoEn(repo, ref, r), alFallar = () => {} } = {}) {
   let nombres = [];
   try {
     const arbol = ref || git(repo, ['write-tree']).trim();
     nombres = git(repo, ['ls-tree', '-z', '--full-tree', '--name-only', arbol, '--', `${CARPETA_DE_EXENCIONES}/`]).split('\0')
       .filter((r) => path.posix.dirname(r) === CARPETA_DE_EXENCIONES && /\.json$/i.test(r)).sort();
-  } catch (_e) { nombres = []; }
-  const textos = [CONSTANCIAS_DE_EXENCIONES, ...nombres].map((r) => contenidoEn(repo, ref, r)).filter((t) => t);
+  } catch (_e) { nombres = []; alFallar(`las constancias de ${ref || 'el índice'}`); }
+  const textos = [CONSTANCIAS_DE_EXENCIONES, ...nombres].map(leer).filter((t) => t);
   return textos.length ? textos.map((t) => (t.endsWith('\n') ? t : `${t}\n`)).join('') : null;
 }
+// (10) La llave del dev (decisión 341): lo que el pedido afloja con la configuración del repo, y quién lo decidió. No
+// frena nunca: aflojar es potestad del dev, y el pedido lo dice. Con la constancia de su firma (`aflojar-el-repo`, que
+// anota lib/exemptions.js del skill en la misma carpeta), «lo decidió el dev con su click» (o con su firma por otra vía
+// de una persona, que se nombra); sin ella, «escrito fuera del asistente». Sacar lo que el repo sumaba no pide firma y se nombra igual. Qué afloja lo dice lib/config-lint.js del skill.
+const CAMPO_DE_LA_LLAVE = 'aflojar-el-repo';
+function revisarAflojados({ repo, base, staged }) {
+  let CL;
+  try {
+    CL = delSkill('config-lint.js');
+  } catch (e) { return { aflojados: [], aviso: `no pude cargar el lector de la configuración del repo (${e.message}): lo que el pedido afloja no se midió` }; }
+  let de = staged ? 'HEAD' : base;
+  let nombres = '';
+  try {
+    // con -z, git da cada ruta tal cual, separada por un cero: sin él, una ruta con letras fuera de ASCII sale entre comillas
+    if (staged) nombres = git(repo, ['diff', '--cached', '--name-only', '-z']);
+    else {
+      try { de = git(repo, ['merge-base', base, 'HEAD']).trim() || base; } catch (_e) { de = base; }
+      nombres = git(repo, ['diff', '--name-only', '-z', de, 'HEAD']);
+    }
+  } catch (_e) { return { aflojados: [], aviso: 'no pude leer el diff: lo que el pedido afloja no se midió' }; }
+  const rels = nombres.split('\0').filter((f) => f && CL.esArchivoQueAfloja(f));
+  if (!rels.length) return { aflojados: [] };
+  const nuevo = staged ? '' : 'HEAD';
+  // «no está» no es «no pude leerlo»: con git caído, el pedido dice que no se midió entero en vez de callar lo aflojado
+  const fallas = [];
+  const leer = (ref) => (rel) => {
+    try { return git(repo, ['show', `${ref}:${rel}`]); } catch (_e) {
+      let esta = true;
+      try { esta = !!String(ref ? git(repo, ['ls-tree', '--name-only', ref, '--', rel]) : git(repo, ['ls-files', '--cached', '--', rel])).trim(); } catch (_e2) { /* no se sabe: cuenta como falla */ }
+      if (esta) fallas.push(`${ref || 'el índice'}:${rel}`);
+      return null;
+    }
+  };
+  const alFallar = (que) => fallas.push(que);
+  // sólo las constancias que trae este pedido, y sólo las del click del dev con su cuadro: una de antes no firma lo que
+  // se suma ahora, y una escrita sin la persona no dice «lo decidió el dev»
+  const deAntes = new Set(String(constanciasDeExencionesEn(repo, de, { leer: leer(de), alFallar }) || '').split('\n').filter(Boolean));
+  const nuevas = String(constanciasDeExencionesEn(repo, nuevo, { leer: leer(nuevo), alFallar }) || '').split('\n').filter((l) => l && !deAntes.has(l));
+  // como en revisarAprobaciones: un cuadro ya usado en la base, o el mismo en dos firmas del pedido, no cuenta
+  const delPedido = new Map();
+  for (const l of nuevas) {
+    const c = (objetoDe(l) || {}).cuadro;
+    if (c && typeof c === 'object' && typeof c.aprobacion === 'string') delPedido.set(c.aprobacion, [...(delPedido.get(c.aprobacion) || []), { firma: c.firma, aprobada_en: c.aprobada_en }]);
+  }
+  let enLaBase = new Set();
+  try { enLaBase = aprobacionesDeLaBase(repo, historialDe({ repo, base, staged })).enLaBase || new Set(); } catch (_e) { alFallar('las aprobaciones de la base'); }
+  const firmados = nuevas.flatMap((l) => {
+    // un renglón que no es JSON no es una constancia; una verificación que se cae sí se avisa
+    let o;
+    try { o = JSON.parse(l); } catch (_e) { return []; }
+    try {
+      return o && o.campo === CAMPO_DE_LA_LLAVE && SRA.VIAS.includes(o.via)
+        && SRA.verificar({ ruta: `${CARPETA_DE_EXENCIONES}/llave.json`, texto: l, aprobacionesDeLaBase: enLaBase, delPedido }).ok === true ? [o] : [];
+    } catch (_e) {
+      fallas.push('una constancia de la llave');
+      return [];
+    }
+  });
+  // cada valor que afloja (cada ítem de una lista) tiene que estar en una constancia del pedido de ese archivo y esa clave
+  const firmadoEn = (rel, c) => String(c.valor).split(', ').every((v) => firmados.some((f) => f.archivo === rel && f.clave === c.clave && String(f.valor).split(', ').includes(v)));
+  // lo que la organización pide siempre y el renglón apaga (decisión 354): lo anotó la constancia; sin ella, se mira acá
+  let politica;
+  const pideSiempre = () => {
+    if (politica === undefined) {
+      // sin ella el aflojado igual sale; lo que se pierde es la nota de lo que la organización pide siempre, y se avisa
+      try { politica = CL.politicaDeLaOrganizacion(); } catch (_e) { politica = null; fallas.push('la política de la organización'); }
+    }
+    return politica === 'always' ? PIDE_SIEMPRE : null;
+  };
+  const aflojados = rels.flatMap((rel) => CL.cambiosDeControl({ archivo: rel, viejo: leer(de)(rel), nuevo: leer(nuevo)(rel) })
+    .map((c) => {
+      if (c.tipo !== 'afloja') return { ...c, archivo: rel, decidio: null };
+      const firma = firmadoEn(rel, c) ? firmados.find((f) => f.archivo === rel && f.clave === c.clave) : null;
+      // lo que la organización pide siempre es un valor fijo: el texto de la constancia no llega al pedido
+      const deLaOrg = (firma && firma.de_la_organizacion === PIDE_SIEMPRE && PIDE_SIEMPRE) || (c.clave === 'deep_review' ? pideSiempre() : null);
+      return { ...c, archivo: rel, decidio: firma ? firma.via : 'fuera-del-asistente', ...(deLaOrg ? { de_la_organizacion: deLaOrg } : {}) };
+    }));
+  return { aflojados, ...(fallas.length ? { aviso: `no pude leer ${fallas.join(', ')}: lo que el pedido afloja puede no estar entero` } : {}) };
+}
+const PIDE_SIEMPRE = 'deep_review.default: always';
+// Un renglón por cambio, para la salida y el resumen del pedido; lo que viene del repo, en un renglón y sin marcas
+// (en el resumen del pedido, en markdown: sin enlaces, menciones, tablas ni los separadores de este renglón; el guion
+// bajo queda, que entre letras no cambia nada y es parte de los nombres de las claves)
+// una dirección suelta tampoco se vuelve enlace: un espacio de ancho cero la corta
+const unRenglon = (v) => String(v).replace(/[\r\n]+/g, ' ').replace(/[`<>]|::/g, '').replace(/[·—]/g, '-')
+  .replace(/[[\]()|@#!~*\\]/g, '\\$&').replace(/:\/\//g, ':/\u200b/').replace(/\bwww\./gi, (w) => `${w.slice(0, 3)}\u200b.`)
+  .slice(0, 200);
+const renglonDeAflojado = (a) => (a.tipo === 'afloja'
+  ? `· ${unRenglon(a.clave)}: ${unRenglon(a.valor)} — afloja ${a.control}${a.de_la_organizacion ? ` · apaga en este repo algo que la organización pide siempre (${a.de_la_organizacion})` : ''} · ${a.decidio === 'click' ? 'lo decidió el dev con su click' : SRA.VIAS.includes(a.decidio) ? `lo decidió el dev con su firma (${a.decidio})` : 'escrito fuera del asistente, sin firma'}`
+  : `· ${unRenglon(a.clave)}: ${unRenglon(a.valor)} — saca lo que el repo sumaba (${a.control}) · vuelve a lo de fábrica, sin firma`);
+
 // el `story:` como lo anota el gancho: sin comillas ni comentario
 const idDeLaConstancia = (id) => String(id || '').replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '');
 
@@ -962,9 +1056,7 @@ function revisarIndiceDeMemoria(repo, base, staged) {
 /** Las bibliotecas del skill que usa la evidencia atada, o `{ error }`. */
 function reglaDelJuez() {
   try {
-    const skills = require(path.join(__dirname, '..', 'lib', 'skills-dir.js')).resolveSkillsDirs().skills;
-    const lib = (nombre) => require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', nombre));
-    return { juez: lib('evidence-vs-commit.js'), declarados: lib('test-scope.js'), codigo: lib('code-files.js'), historias: lib('story-discovery.js') };
+    return { juez: delSkill('evidence-vs-commit.js'), declarados: delSkill('test-scope.js'), codigo: delSkill('code-files.js'), historias: delSkill('story-discovery.js') };
   } catch (e) {
     return { error: String((e && e.code) || (e && e.message) || e).split('\n')[0] };
   }
@@ -1818,7 +1910,11 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
     verificacion.push({ story: null, chequeo: 'modo-de-trabajo', nivel: NIVELES.REGISTRO, detalle: `en ${fase}` });
   }
 
-  return { hallazgos, avisos, revisadas, aprobaciones, verificacion, exenciones, archivos: files.length, ...(mudanzas.length ? { mudanzas } : {}), ...(mem && mem.engram ? { engram: mem.engram } : {}), ...(modo ? { modo } : {}) };
+  // (10) lo que el pedido afloja con la configuración del repo: se dice, no frena
+  const afl = revisarAflojados({ repo, base, staged });
+  if (afl.aviso) avisos.push({ regla: 'aflojados-no-medido', archivo: '.tycon/', mensaje: afl.aviso });
+
+  return { hallazgos, avisos, revisadas, aprobaciones, verificacion, exenciones, archivos: files.length, ...(afl.aflojados.length ? { aflojados: afl.aflojados } : {}),...(mudanzas.length ? { mudanzas } : {}), ...(mem && mem.engram ? { engram: mem.engram } : {}), ...(modo ? { modo } : {}) };
 }
 
 // ── selftest ────────────────────────────────────────────────────────────────────────────────────
@@ -2320,6 +2416,12 @@ function main() {
     const delModo = [...r.hallazgos, ...(r.avisos || [])].filter((h) => /^modo-/.test(h.regla));
     try { fs.writeFileSync(resumenEn, WMG.resumen(r.modo, delModo)); } catch (e) { console.error(`⚠ tycon-ci-gate: no pude escribir el resumen del modo en ${resumenEn} (${e.code || e.message})`); }
   }
+  // lo que el pedido afloja con la configuración del repo, en la salida y en el resumen del pedido (decisión 341)
+  const aflojados = (r.aflojados || []).map(renglonDeAflojado);
+  if (aflojados.length && resumenEn) {
+    try { fs.appendFileSync(resumenEn, `\n### Controles del repo que cambia este pedido\n\n${aflojados.join('\n')}\n`); } catch (e) { console.error(`⚠ tycon-ci-gate: no pude escribir en el resumen lo que el pedido afloja (${e.code || e.message})`); }
+  }
+  if (aflojados.length && !process.argv.includes('--json')) console.log(`tycon-ci-gate: el pedido cambia controles del repo con su configuración (no frena: lo decide el dev):\n${aflojados.map((l) => `   ${l}`).join('\n')}`);
 
   if (process.argv.includes('--json')) {
     console.log(JSON.stringify({ repo, base: staged ? 'HEAD' : base, staged, ...r }, null, 2));
@@ -2503,4 +2605,4 @@ if (require.main === module) process.exitCode = main();
 // `mdDelDiff` y `contenidoEn` se exportan para que `cierre-recortado` T12 pueda
 // EJECUTARLAS en vez de comparar sus bytes contra `main`. Comparar texto no distingue una mejora
 // de un deterioro: cualquier cambio sale rojo.
-module.exports = { EXEMPT_REASON_FROM, STRICT_EVIDENCE_FROM, EVIDENCE_BOUND_FROM, evidenciaDeclaraFail, fechaDeCarpeta, NIVELES, nivelDelExamen, nivelDeBusqueda, nivelDelIndice, razonDe, llaveFrena, revisar, revisarAprobaciones, frontmatter, declaraSerStory, escalar, hayEvidencia, prefijoDeEvidencia, runDirsDeStory, validarRoster, advisoresEnFindings, FUENTES_SINTETICAS, esEvidenciaDeCierre, NO_ES_EVIDENCIA_DE_CIERRE, ES_EVIDENCIA_ADEMAS, mdDelDiff, contenidoEn, revisarConstancias, RUTAS_DEL_CATALOGO, REGLA_DEL_CUADRO };
+module.exports = { renglonDeAflojado, EXEMPT_REASON_FROM, STRICT_EVIDENCE_FROM, EVIDENCE_BOUND_FROM, evidenciaDeclaraFail, fechaDeCarpeta, NIVELES, nivelDelExamen, nivelDeBusqueda, nivelDelIndice, razonDe, llaveFrena, revisar, revisarAprobaciones, frontmatter, declaraSerStory, escalar, hayEvidencia, prefijoDeEvidencia, runDirsDeStory, validarRoster, advisoresEnFindings, FUENTES_SINTETICAS, esEvidenciaDeCierre, NO_ES_EVIDENCIA_DE_CIERRE, ES_EVIDENCIA_ADEMAS, mdDelDiff, contenidoEn, revisarConstancias, RUTAS_DEL_CATALOGO, REGLA_DEL_CUADRO };

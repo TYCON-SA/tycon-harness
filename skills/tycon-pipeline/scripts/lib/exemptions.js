@@ -117,10 +117,27 @@ function anotar(repoRoot, { story, campo, archivo, via, sesion, ts = new Date().
   carpetaDeFirmas().escribir(repoRoot, RUTA, linea, { reemplaza: sra && aprobacion ? (o) => mismo(o) && !o.cuadro : null });
 }
 
+// La llave del dev (decisión 341): el renglón de la configuración del repo que afloja un control, firmado por el dev con
+// su click sobre ese archivo. Va a la misma carpeta, sin `story`: ninguna exención lo lee como suyo, los frenos de
+// escritura ya no lo dejan escribir a mano, y el portón de CI lo junta con lo que el pedido afloja (`decidio: click`)
+const CAMPO_DE_LA_LLAVE = 'aflojar-el-repo';
+function anotarAflojado(repoRoot, { archivo, clave, valor, via, sesion, ts = new Date().toISOString(), aprobacion = null, deLaOrg = null, avisar = (t) => process.stderr.write(t) }) {
+  // `de_la_organizacion`: lo que la organización pedía siempre y este renglón apaga en el repo (decisión 354)
+  let linea = { campo: CAMPO_DE_LA_LLAVE, archivo, clave, valor: String(valor), via, sesion, ts, ...(deLaOrg ? { de_la_organizacion: deLaOrg } : {}) };
+  let sra = null;
+  let porQue = '';
+  try { sra = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signed-record-approval.js')); } catch (e) { sra = null; porQue = (e && e.message) || String(e); }
+  if (sra && aprobacion) linea = sra.conCuadro(linea, aprobacion);
+  else if (sra) avisar(`⚠️ la constancia de ${clave} en ${archivo} ${sra.SIN_CUADRO}\n`);
+  // sin el lector del cuadro la constancia va sin él, y la CI la lee como escrita fuera del asistente: se dice
+  else avisar(`⚠️ la constancia de ${clave} en ${archivo} va sin el cuadro del dev: no pude cargar su lector (${porQue}); la CI la va a leer como escrita fuera del asistente\n`);
+  carpetaDeFirmas().escribir(repoRoot, RUTA, linea);
+}
+
 // un archivo por firma, al lado (lib/signed-record-folder.js)
 const carpetaDeFirmas = () => require('./signed-record-folder.js');
 
 /** El texto de las constancias en el disco de `repoRoot`: el archivo viejo y cada firma de la carpeta. */
 const leerConstancias = (repoRoot) => carpetaDeFirmas().leer(repoRoot, RUTA);
 
-module.exports = { RUTA, leerConstancias, EXENCIONES, encabezadoAncho, esHistoriaAncha, lectoresDe, esExencionNueva, nuevas, idDe, tieneConstancia, faltan, nombraExencion, mensajeDeFalta, anotar };
+module.exports = { RUTA, CAMPO_DE_LA_LLAVE, anotarAflojado, leerConstancias,EXENCIONES, encabezadoAncho, esHistoriaAncha, lectoresDe, esExencionNueva, nuevas, idDe, tieneConstancia, faltan, nombraExencion, mensajeDeFalta, anotar };
