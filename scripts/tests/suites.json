@@ -3941,6 +3941,12 @@
       "requiere": []
     },
     {
+      "__nota": "la revisión a fondo se llama igual en el paso, el cartel, el sitio y los avisos, y lo guardado con el nombre viejo se sigue reconociendo; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/one-step-name.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/office-page.test.js",
       "requiere": []

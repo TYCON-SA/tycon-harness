@@ -167,7 +167,7 @@ test('T10 StopGate_LineaDePendientes_DelModo @story-9.7 @ac-6', () => {
   const linea = S.stepNames(S.pendingSteps(m));
   assert.match(linea, /Revisores/);
   assert.match(linea, /Preparar el pull request/);
-  assert.doesNotMatch(linea, /Pase adversarial|Probar en vivo/);
+  assert.doesNotMatch(linea, /Revisión a fondo|Probar en vivo/);
 });
 
 test('T11 StoryGate_PlanPendiente_SegunElModo @story-9.7 @ac-8', () => {
@@ -573,7 +573,7 @@ test('T22 PrLine_PasosQueNoTuvoYSumados @story-9.7 @ac-20', () => {
   const prLine = (o = {}) => WMC.prLine({ repo: E.dir, casa: E.casa, ...o });
   // sin gates.log legible: no medido
   let r = prLine();
-  assert.ok(r.lines.some((l) => l === 'Pasos que este modo no tiene: Revisar el plan, Pase adversarial, Probar en vivo'), r.lines.join('\n'));
+  assert.ok(r.lines.some((l) => l === 'Pasos que este modo no tiene: Revisar el plan, Revisión a fondo, Probar en vivo'), r.lines.join('\n'));
   assert.ok(r.lines.includes('Lo que sumó el núcleo: no medido en esta máquina'));
   // con renglones del núcleo: los de la rama, no los de otra
   // la carpeta del estado que resuelve el arnés para esa casa (crear otra cambiaría dónde se leen las aprobaciones)
@@ -616,7 +616,7 @@ function listaParaPreparar(E, sid, { sinHallazgos = false } = {}) {
     encoding: 'utf8', input: '[]', cwd: E.dir, env: { ...process.env, HOME: E.casa, USERPROFILE: E.casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '' } });
   assert.equal(w.status, 0, w.stderr + w.stdout);
 }
-const FRENOS_DE_BANDERA = /Pase adversarial|pase adversarial|Probar en vivo|dodRuntimeChecked|deepReviewDone/;
+const FRENOS_DE_BANDERA = /Revisión a fondo|pase adversarial|Probar en vivo|dodRuntimeChecked|deepReviewDone/;
 
 test('T7 PrepareCommit_SinLosPasosDelModo_Cierra @story-9.7 @ac-5', () => {
   const E = entorno();

@@ -30,7 +30,7 @@
 
 export const meta = {
   name: 'adversarial-verify',
-  description: 'Pase adversarial reproduce-or-refute sobre el diff (6 lentes de correctitud, cada finding reproducido por un skeptic) — paso «Pase adversarial» del tycon-pipeline',
+  description: 'Revisión a fondo reproduce-or-refute sobre el diff (6 lentes de correctitud, cada finding reproducido por un skeptic) — paso «Revisión a fondo» del tycon-pipeline',
   phases: [
     { title: 'Hunt', detail: 'una lente por dimensión de correctitud; cada hunter lee el código real + corre probes' },
     { title: 'Verify', detail: 'un skeptic independiente debe REPRODUCIR cada finding con un probe (default REFUTED)' },

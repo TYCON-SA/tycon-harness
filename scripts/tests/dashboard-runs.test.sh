@@ -1432,8 +1432,8 @@ volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T06:10:00.000Z","name":"
 J="$(modelo_json "${T}/r")"
 python3 -c "
 import json,sys; m=json.loads(sys.argv[1]); c=m['corridas'][0]; n=m['controles_nombres']
-assert n['adversarial-skip']=='pase adversarial (salteado por el portón)', n.get('adversarial-skip')
-assert n['adversarial-result-gate']=='pase adversarial con su resultado (paso «Pase adversarial»)', n.get('adversarial-result-gate')
+assert n['adversarial-skip']=='revisión a fondo (salteada por el portón)', n.get('adversarial-skip')
+assert n['adversarial-result-gate']=='revisión a fondo con su resultado (paso «Revisión a fondo»)', n.get('adversarial-result-gate')
 ev={e['control']:e for e in c['eventos']}
 assert ev['adversarial-skip']['cls']=='paso' and 'forzado' in (ev['adversarial-skip']['nota'] or ''), ev['adversarial-skip']
 assert ev['adversarial-result-gate']['cls']=='freno', ev['adversarial-result-gate']

@@ -598,16 +598,16 @@ function pintarFichaDeLaPagina() {
 }
 
 test('T12 OfficePage_RenglonModo @story-9.18 @ac-12 — la ficha dice el modo y tacha lo que no hace; sin modo, como siempre', () => {
-  const pasos = [['Arranque', true], ['Implementar', false], ['Pase adversarial', false], ['Hallazgos', false]].map(([name, done]) => ({ name, done }));
+  const pasos = [['Arranque', true], ['Implementar', false], ['Revisión a fondo', false], ['Hallazgos', false]].map(([name, done]) => ({ name, done }));
   const dibujo = (a) => {
     const box = pintarFichaDeLaPagina()(a);
     return { titulo: textOf(all(box, (n) => n.tag === 'summary')[0]), pasos: all(box, (n) => n.tag === 'li').map((n) => [n.className, textOf(n)]), tachados: all(box, (n) => n.tag === 's').map(textOf) };
   };
   assert.deepStrictEqual(dibujo({ pasos }), { titulo: 'Pasos de la ejecución', tachados: [],
-    pasos: [['done', '✓Arranque'], ['now', '▸Implementar'], ['', '·Pase adversarial'], ['', '·Hallazgos']] });
+    pasos: [['done', '✓Arranque'], ['now', '▸Implementar'], ['', '·Revisión a fondo'], ['', '·Hallazgos']] });
   const conModo = pasos.map((p, i) => (i === 1 || i === 2 ? { ...p, skipped: true } : p));
-  assert.deepStrictEqual(dibujo({ pasos: conModo, modo: 'Mejora' }), { titulo: 'Pasos de la ejecución · Mejora', tachados: ['Implementar', 'Pase adversarial'],
-    pasos: [['done', '✓Arranque'], ['', '—Implementar · salteado por el modo'], ['', '—Pase adversarial · salteado por el modo'], ['now', '▸Hallazgos']] });
+  assert.deepStrictEqual(dibujo({ pasos: conModo, modo: 'Mejora' }), { titulo: 'Pasos de la ejecución · Mejora', tachados: ['Implementar', 'Revisión a fondo'],
+    pasos: [['done', '✓Arranque'], ['', '—Implementar · salteado por el modo'], ['', '—Revisión a fondo · salteado por el modo'], ['now', '▸Hallazgos']] });
   const ficha = fichaDeLaPagina();
   assert.strictEqual(ficha({ nombre: 'Sand', titulo: 'x', modo: 'Mejora' }, false).Modo, 'Mejora');
   assert.strictEqual('Modo' in ficha({ nombre: 'Sand', titulo: 'x' }, true), false);

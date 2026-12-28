@@ -36,7 +36,7 @@ const TABLA = [
   [5, 'implement', 'Implementar', 'step-05-implement.md'],
   [6, 'run-tests', 'Correr las pruebas', 'step-06-run-tests.md'],
   [7, 'reviewers', 'Revisores', 'step-07-reviewers.md'],
-  [8, 'adversarial-pass', 'Pase adversarial', 'step-08-adversarial-pass.md'],
+  [8, 'adversarial-pass', 'Revisión a fondo', 'step-08-adversarial-pass.md'],
   [9, 'findings', 'Hallazgos', 'step-09-findings.md'],
   [10, 'live-check', 'Probar en vivo', 'step-10-live-check.md'],
   [11, 'prepare-commit', 'Preparar el pull request', 'step-11-prepare-commit.md'],
@@ -209,7 +209,7 @@ test('T9 CompleteStep_OldMarkerUntilRetireDate @story-7.23 @ac-7 — el marcador
   assert.strictEqual(m.stepScheme, undefined, 'el marcador viejo no se reescribe a mitad de ejecución');
   const n = next(E, 's-t9');
   assert.strictEqual(n.next_step, 'adversarial-pass', 'next traduce el resto con la equivalencia');
-  assert.strictEqual(n.step_name, 'Pase adversarial');
+  assert.strictEqual(n.step_name, 'Revisión a fondo');
   // la fecha de retiro, por la función pura
   const T = S();
   const mv = viejo(base, [0, 1, 2, 3, 4]);
