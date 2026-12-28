@@ -234,6 +234,27 @@ test('T45 ApproverOf_ConModo_LaOrganizacionSacaUnaRegla_HoyNoCambiaNada @story-9
   assert.deepEqual([conPerfil.quien, conPerfil.fuente], [sinPerfil.quien, sinPerfil.fuente]);
 });
 
+test('T46 ApproverOf_ConModo_LaConfiguracionDeLaOrganizacionRota_UnaPersona @story-9.10 @ac-6', () => {
+  // si no se sabe qué pide la organización, el plan no queda a la revisión: una persona, «no medido»
+  const modo = conCasilla(marcador('new-feature'), 'by_person', false);
+  const malEscrita = PR.approverOf(base(modo, { evaluar: sinReglas, config: { plan_review: { routine_approval: 'cualquiera' } } }));
+  assert.deepEqual([malEscrita.quien, malEscrita.fuente], ['persona', 'no-medido']);
+  // el archivo que no se lee va por el mismo control (problemaDelAprobador, el de antesDeAprobar): el motivo lo nombra
+  assert.match(malEscrita.motivo, /plan_review\.routine_approval/);
+});
+
+test('T47 AccionDelPlan_DiceSiLaRevisionCorrio @story-9.10 @ac-13', () => {
+  // sin una revisión de este plan: no corrió
+  const { estado, m } = corrida('ses-c');
+  const sin = PR.accionDelPlan({ estado, sesion: 'ses-c', marker: m, config: CONFIG, home: LAB.home });
+  assert.strictEqual(sin.corrio, false, JSON.stringify(sin));
+  // sin poder leer el registro: no se sabe
+  const roto = corrida('ses-d');
+  fs.mkdirSync(path.join(roto.estado, 'gates.log'), { recursive: true });
+  const noSe = PR.accionDelPlan({ estado: roto.estado, sesion: 'ses-d', marker: roto.m, config: CONFIG, home: LAB.home });
+  assert.strictEqual(noSe.corrio, null, JSON.stringify(noSe));
+});
+
 test('T7 ApproverOf_SinModo_ComoHoy @story-9.10 @ac-7', () => {
   const m = { storyId: '1.1', repoPath: path.join(LAB.dir, 'repo'), storyPath: path.join(LAB.dir, 'repo', 's.md') };
   const delicada = PR.approverOf({ marker: m, config: CONFIG, delicate: { value: true, reason: 'riesgo-alto-por: seguridad' } });

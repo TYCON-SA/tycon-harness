@@ -1492,10 +1492,11 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
   }
   if (porPersona !== false) return unaPersona('modo', `el modo ${wm.nombre || wm.id} pide una persona`);
   // la organización que pide siempre una persona manda sobre el modo: con modo no se pide menos que hoy
+  // si no se sabe qué pide (un valor mal escrito, el archivo que no se lee), tampoco: una persona
   let cfgOrg;
-  try { cfgOrg = config ? configUsada(config) : policy().normalize(configDeLaOrganizacion().raw || {}).values; } catch (e) {
-    return unaPersona('no-medido', `no pude leer si la organización pide una persona (${String((e && e.message) || e).split('\n')[0]}): el plan lo aprueba una persona`);
-  }
+  let rota;
+  try { rota = problemaDelAprobador(config); cfgOrg = configUsada(config); } catch (e) { rota = String((e && e.message) || e).split('\n')[0]; }
+  if (rota) return unaPersona('no-medido', `no pude saber si la organización pide una persona (${rota}): el plan lo aprueba una persona`);
   if (cfgOrg.plan_review.routine_approval !== 'review') return unaPersona('organizacion', PIDE_EL_CLICK(cfgOrg));
   if (process.env.TYCON_PLAN_ROUTINE_APPROVAL === 'person') return unaPersona('maquina', 'la máquina pide el click (TYCON_PLAN_ROUTINE_APPROVAL=person)');
   return { quien: 'revision', fuente: 'modo', motivo: `el modo ${wm.nombre || wm.id} lo deja a la revisión automática` };
@@ -1744,17 +1745,19 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
   if (avisos.length) { out.reason = `${out.reason} (${avisos.join('; ')})`; out.problems = avisos; }
   // sin el registro no se sabe si se eligió seguir ni se cuentan los rechazos o los cambios del plan, que son los topes
   // que llevan el caso al dueño: llega al dueño ahora, sin relanzar
-  if (sinRegistro.length) return { ...out, alDueno: { llega: true, motivo: `${sinRegistro[0]}: lo decide una persona` } };
+  if (sinRegistro.length) return { ...out, corrio: null, alDueno: { llega: true, motivo: `${sinRegistro[0]}: lo decide una persona` } };
   // en una corrida adoptada cuentan también la revisión, los rechazos y la elección de seguir de la sesión anterior
   const destinos = sesionesDeLaCorrida(sesion, marker);
   // las dos sesiones juntas: manda la última respuesta, no cualquier «seguir» de una de ellas
-  if (eligioSeguir({ estado, destino: destinos, huellaPlan })) return { ...out, decision: 'skip', reason: 'se eligió seguir sin revisión para este plan' };
+  if (eligioSeguir({ estado, destino: destinos, huellaPlan })) return { ...out, corrio: false, decision: 'skip', reason: 'se eligió seguir sin revisión para este plan' };
   const c = ultimaDeLaCorrida({ estado, destinos, corrida: corridaDe(marker) }) || ultimaDelDestino({ estado, destino: sesion });
   // con coordinadora, una informativa no tapa la revisión que ella tiene que lanzar; la de la propia sesión que puede
   // firmar (rutina con `review`) sí cuenta: aprueba en los dos casos
   const informativa = !!c && c.informativa === true;
   const revisado = c && c.huellas && c.huellas.plan === huellaPlan && mismaCorrida(c.corrida, corridaDe(marker))
     && !(hayCoordinadora && informativa && r.approves === 'coordinator');
+  // `corrio`: si una revisión corrió sobre este plan (el pedido lo dice cuando la sumó una regla); null si no se sabe
+  out.corrio = Boolean(revisado);
   if (revisado && c.veredicto === 'rechazado') {
     // rechazado: la sesión corrige y vuelve a cerrar el plan; llega al dueño con O5 en sí o al tope de rechazos seguidos
     const n = rechazosSeguidos({ estado, destino: destinos, corrida: corridaDe(marker) });
