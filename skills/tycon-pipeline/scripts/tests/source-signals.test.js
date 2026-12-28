@@ -676,3 +676,82 @@ test('Signals_MuchosSinSeguir_RutasPorTandas_UnaLecturaPorArchivo_MismosHallazgo
   assert.strictEqual(lecturas.size, 301, 'cada generado se lee');
   assert.deepStrictEqual([...new Set(lecturas.values())], [1], 'una sola vez');
 });
+
+// 🔴 Falla con: un repo que está dentro de este (con commits o sin) o un enlace a una carpeta, leídos como un archivo
+// (EISDIR): el control quedaba «no pude medir» y el guardado frenaba sin salida. Ahora avisa con su nombre y deja
+// seguir; lo demás del repo se sigue mirando (T-2368).
+test('Signals_RepoAdentroOEnlaceACarpeta_AvisaConSuNombre_YNoFrena (T-2368)', (t) => {
+  const d = repo(t);
+  const conCommits = path.join(d, 'vendor-con');
+  fs.mkdirSync(conCommits);
+  sh(conCommits, 'init', '-q', '-b', 'main');
+  escribir(conCommits, 'x.ts', 'executeQuery("x");\n');
+  sh(conCommits, 'add', '-A');
+  sh(conCommits, 'commit', '-q', '-m', 'c');
+  const sinCommits = path.join(d, 'vendor-sin');
+  fs.mkdirSync(sinCommits);
+  sh(sinCommits, 'init', '-q');
+  escribir(sinCommits, 'x.ts', 'executeQuery("x");\n');
+  const fuera = tmp(t, 'datos-fuera-');
+  escribir(fuera, 'w.ts', 'executeQuery("x");\n');
+  fs.symlinkSync(fuera, path.join(d, 'enlace'), 'junction');
+  escribir(d, 'src/a.tsx', 'executeQuery("y");\n');
+  const r = buscar(carril([d]));
+  assert.deepStrictEqual(r.fallas, [], 'ninguno deja la medición incompleta');
+  assert.deepStrictEqual(fuertes(r).map((h) => h.file), ['src/a.tsx'], 'lo de este repo se sigue mirando');
+  for (const nombre of ['vendor-con', 'vendor-sin']) {
+    assert.ok(r.avisos.some((a) => a.includes(`${nombre} es otro repo dentro de`)), `avisa el repo ${nombre}: ${JSON.stringify(r.avisos)}`);
+  }
+  assert.ok(r.avisos.some((a) => a.includes('enlace es un enlace a otra carpeta')), `avisa el enlace: ${JSON.stringify(r.avisos)}`);
+});
+
+// El límite de lo aprobado: sólo el repo de adentro y el enlace a una carpeta avisan. Un archivo sin seguimiento que no
+// se puede leer sigue dejando la medición incompleta, como hoy (T-2368).
+test('Signals_OtroArchivoQueNoSeLee_SigueSinMedir (T-2368)', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'sin permisos de lectura que quitar' }, (t) => {
+  const d = repo(t);
+  escribir(d, 'src/cerrado.ts', 'executeQuery("x");\n');
+  fs.chmodSync(path.join(d, 'src/cerrado.ts'), 0o000);
+  let r;
+  try { r = buscar(carril([d])); } finally { fs.chmodSync(path.join(d, 'src/cerrado.ts'), 0o644); }
+  assert.strictEqual(r.fallas.length, 1, JSON.stringify(r.fallas));
+  assert.match(r.fallas[0], /no pude leer src\/cerrado\.ts .*EACCES/);
+});
+
+// El límite, en lo que se parece: un enlace a un ARCHIVO se lee como siempre (por el enlace), y un enlace roto no es una
+// carpeta. Ninguno de los dos avisa como «otro repo» o «enlace a otra carpeta» (T-2368).
+test('Signals_EnlaceAArchivoOEnlaceRoto_NoSonCarpetas (T-2368)', { skip: process.platform === 'win32' && 'enlaces a archivos sin permiso de administrador' }, (t) => {
+  const d = repo(t);
+  const fuera = tmp(t, 'datos-fuera-');
+  escribir(fuera, 'w.ts', 'executeQuery("x");\n');
+  fs.symlinkSync(path.join(fuera, 'w.ts'), path.join(d, 'enlace.ts'));
+  fs.symlinkSync(path.join(fuera, 'no-existe'), path.join(d, 'roto.ts'));
+  const r = buscar(carril([d]));
+  assert.deepStrictEqual(fuertes(r).map((h) => h.file), ['enlace.ts'], 'el enlace a un archivo se lee');
+  assert.ok(!r.avisos.some((a) => /otro repo dentro de|enlace a otra carpeta/.test(a)), JSON.stringify(r.avisos));
+});
+
+// El límite, en lo que se parece a un repo: una carpeta con un `.git` que no es un repo (vacío o con otra cosa) no es
+// otro repo. Git lista sus archivos y se leen como siempre. Y un archivo de un repo de adentro sumado a mano no entra
+// en este: git no lo prepara (T-2368).
+test('Signals_GitQueNoEsRepo_SeLeeComoSiempre_YLoDeAdentroNoSeGuarda (T-2368)', (t) => {
+  const d = repo(t);
+  escribir(d, 'basura/.git', 'esto no es un repo\n');
+  escribir(d, 'basura/a.ts', 'executeQuery("x");\n');
+  escribir(d, 'vacio/.git', '');
+  escribir(d, 'vacio/a.ts', 'executeQuery("x");\n');
+  const r = buscar(carril([d]));
+  assert.deepStrictEqual(r.fallas, [], JSON.stringify(r.fallas));
+  assert.deepStrictEqual(fuertes(r).map((h) => h.file).sort(), ['basura/a.ts', 'vacio/a.ts'], 'sus archivos se leen');
+  assert.ok(!r.avisos.some((a) => /otro repo dentro de/.test(a)), JSON.stringify(r.avisos));
+  // un archivo del repo de adentro sumado a mano: git no lo guarda en este (contesta bien y no prepara nada), así que
+  // sigue siendo una carpeta de otro repo y se avisa
+  const adentro = path.join(d, 'vendor');
+  fs.mkdirSync(adentro);
+  sh(adentro, 'init', '-q');
+  escribir(adentro, 'x.ts', 'executeQuery("x");\n');
+  spawnSync('git', ['-C', d, 'add', 'vendor/x.ts'], { encoding: 'utf8' });
+  assert.ok(!sh(d, 'diff', '--cached', '--name-only').split('\n').includes('vendor/x.ts'), 'git no lo prepara');
+  const r2 = buscar(carril([d]));
+  assert.deepStrictEqual(r2.fallas, [], JSON.stringify(r2.fallas));
+  assert.ok(r2.avisos.some((a) => a.includes('vendor es otro repo dentro de')), JSON.stringify(r2.avisos));
+});
