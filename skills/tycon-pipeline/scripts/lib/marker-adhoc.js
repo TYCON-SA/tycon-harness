@@ -1649,7 +1649,7 @@ function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, f
   if (!modo) return { modoDelCarril: null };
   // lo delegado que no puede llevar un modo sin historia no abre, salvo sobre uno de historia completa: es el arnés de hoy
   if (!modo.ok) return { modoDelCarril: null, ...(modo.negado && modo.historia !== 'full' ? { negado: {} } : {}), texto: `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}` };
-  const registrado = `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}`;
+  const registrado = `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}${modo.aviso ? ` — ${modo.aviso}` : ''}`;
   const leido = marcarComoHoy(leer());
   if (!abre(leido)) return { modoDelCarril: null, negado: leido, texto: registrado };
   // lo que queda en el carril, dicho: el registro solo no dice si el camino corto lleva el modo
