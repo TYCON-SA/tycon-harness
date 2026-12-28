@@ -210,14 +210,28 @@ test('T7 MarkerClear_LocalChoice_ClosesWithoutPr @T-2382', (t) => {
   fs.mkdirSync(path.dirname(activo), { recursive: true });
   const runDir = path.join(repo, '.advisors', 'pipeline-runs', 'resta__9.9');
   fs.mkdirSync(runDir, { recursive: true });
+  const otro = repoConCommit(c, 'otro');
   fs.writeFileSync(activo, JSON.stringify({ storyId: '9.9', sessionId: SES, storyPath: story, repoPath: repo, runDir, startedAt: new Date(Date.now() - 3600000).toISOString(),
-    stepScheme: 2, iterations: {}, checks: {}, stepsCompleted: pasos, stepsPending: [], deepReviewDone: true, dodRuntimeChecked: true, fileEvents: [{ path: path.join(repo, 'b.txt'), ts: new Date().toISOString() }] }));
+    stepScheme: 2, iterations: {}, checks: {}, stepsCompleted: pasos, stepsPending: [], deepReviewDone: true, dodRuntimeChecked: true,
+    fileEvents: [{ path: path.join(repo, 'b.txt'), ts: new Date().toISOString() }, { path: path.join(otro.repo, 'b.txt'), ts: new Date().toISOString() }] }));
   const env = { ...c.env, CLAUDE_CODE_SESSION_ID: SES, TYCON_LANE_LLM: '0', TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off' };
   const clear = () => spawnSync(process.execPath, [MARKER, 'clear'], { cwd: repo, env, input: '', encoding: 'utf8', windowsHide: true, timeout: 60000 });
   const sinEleccion = clear();
   assert.strictEqual(sinEleccion.status, 2, sinEleccion.stderr);
-  assert.match(sinEleccion.stderr, /producto tiene commits de la corrida y sin pedido anotado/);
+  assert.match(sinEleccion.stderr, /clear: producto, otro tienen commits de la corrida y sin pedido anotado/);
   clickDelGancho(c, KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question, KL.OPCION_LOCAL);
+  // la elección es de un repo: el otro, con commits sin pedido, sigue pidiéndolo
+  const unoSolo = clear();
+  assert.strictEqual(unoSolo.status, 2, unoSolo.stderr);
+  assert.match(unoSolo.stderr, /clear: otro tiene commits de la corrida y sin pedido anotado/);
+  clickDelGancho(c, KL.pregunta({ repo: otro.repo, sesion: SES, casa: c.home }).cuadro.questions[0].question, KL.OPCION_LOCAL);
+  // un commit encima del elegido vuelve a pedir pedido; sin él, no
+  fs.writeFileSync(path.join(repo, 'd.txt'), 'después\n');
+  c.git(repo, ['add', 'd.txt']); c.git(repo, ['commit', '-qm', 'después de elegir']);
+  const encima = clear();
+  assert.strictEqual(encima.status, 2, encima.stderr);
+  assert.match(encima.stderr, /clear: producto tiene commits de la corrida y sin pedido anotado/);
+  c.git(repo, ['reset', '-q', '--hard', sha]);
   const conEleccion = clear();
   assert.strictEqual(conEleccion.status, 0, conEleccion.stderr);
   assert.match(conEleccion.stderr, new RegExp(`producto: queda sólo en local, como eligió la persona en el cuadro \\(historia @ ${sha.slice(0, 7)}\\)`));
@@ -231,8 +245,16 @@ test('T8 Wip_ShowsLocalChoiceUntilPushed @T-2382', (t) => {
   const { buildWip } = require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
   const foto = () => buildWip({ home: c.home, projectsDir: path.join(c.dir, 'sin-proyectos'), sessionsDir: path.join(c.dir, 'sin-sesiones') }).text;
   assert.match(foto(), /Quedaron sólo en local, porque lo eligió la persona: 1\n- repos\/producto → historia @ [0-9a-f]{7}/);
+  // con otro commit encima, el elegido sigue sin subir: se sigue mostrando
+  fs.writeFileSync(path.join(repo, 'd.txt'), 'después\n');
+  c.git(repo, ['add', '-A']); c.git(repo, ['commit', '-qm', 'encima']);
+  assert.match(foto(), /Quedaron sólo en local, porque lo eligió la persona: 1/);
   c.git(repo, ['push', '-q', 'origin', 'historia']);
   assert.doesNotMatch(foto(), /Quedaron sólo en local/, 'subido, ya no se muestra');
+  // el registro que no se lee no rompe /wip ni inventa elecciones
+  fs.rmSync(KL.archivoElecciones(c.home));
+  fs.mkdirSync(KL.archivoElecciones(c.home));
+  assert.doesNotMatch(foto(), /Quedaron sólo en local/);
 });
 
 test('T10 KeepLocal_ExpiredBrokenLinesAndOtherPathSpelling @T-2382', (t) => {
@@ -244,6 +266,19 @@ test('T10 KeepLocal_ExpiredBrokenLinesAndOtherPathSpelling @T-2382', (t) => {
   const vencida = KL.alClick({ casa: c.home, sesion: SES, respuestas: [[q, KL.OPCION_LOCAL]], ahora: armado + 25 * 3600 * 1000 });
   assert.deepStrictEqual(vencida.anotadas, []);
   assert.match(vencida.avisos.join('\n'), /no quedó anotado \(la propuesta venció\)/);
+  // sin propuesta con ese código, con la rama borrada o sin poder escribir: no anota y lo dice
+  const sinPropuesta = q.replace(KL.SELLO.exec(q)[1], 'a'.repeat(12));
+  assert.match(KL.alClick({ casa: c.home, sesion: SES, respuestas: [[sinPropuesta, KL.OPCION_LOCAL]] }).avisos.join('\n'), /no quedó anotado \(no hay propuesta con ese código\)/);
+  const qBorrada = KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question;
+  c.git(repo, ['checkout', '-q', 'main']); c.git(repo, ['branch', '-q', '-m', 'historia', 'historia-aparte']);
+  assert.match(KL.alClick({ casa: c.home, sesion: SES, respuestas: [[qBorrada, KL.OPCION_LOCAL]] }).avisos.join('\n'), /no quedó anotado \(no pude leer la rama historia\)/);
+  c.git(repo, ['branch', '-q', '-m', 'historia-aparte', 'historia']); c.git(repo, ['checkout', '-q', 'historia']);
+  const qSinLugar = KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question;
+  fs.mkdirSync(path.dirname(path.dirname(KL.archivoElecciones(c.home))), { recursive: true });
+  fs.writeFileSync(path.dirname(KL.archivoElecciones(c.home)), 'no es carpeta');
+  assert.match(KL.alClick({ casa: c.home, sesion: SES, respuestas: [[qSinLugar, KL.OPCION_LOCAL]] }).avisos.join('\n'), /no quedó anotado \(no se pudo escribir/);
+  fs.rmSync(path.dirname(KL.archivoElecciones(c.home)));
+  assert.deepStrictEqual(KL.elecciones({ casa: c.home }), []);
   // un renglón roto o con un sha que no es sha se saltea sin perder las demás elecciones
   const q2 = KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question;
   assert.strictEqual(KL.alClick({ casa: c.home, sesion: SES, respuestas: [[q2, KL.OPCION_LOCAL]] }).anotadas.length, 1);
