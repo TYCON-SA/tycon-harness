@@ -1441,6 +1441,74 @@ function deSaltearLaCola(comando, cwd) {
     queHace, fuente: queHace.join('\n') };
 }
 
+// la forma exacta del guion que publica y vota un pedido del repo que entra sólo con el sí del dueño
+const FORMA_DEL_GUION_PRIVADO = 'el comando del guion va solo y en su forma exacta, con el prefijo: node <ruta>/publish-private-pr.js --repo <clave> --id <n>';
+
+/**
+ * La clave del repo y el número del comando del guion, leídos como los lee la consola (con o sin comillas en cada
+ * palabra): `{ clave, numero }`, null si el comando no nombra el guion, o `{ error }` si lo nombra en otra forma (con algo
+ * después, en una tubería, con una variable): el cuadro genérico dejaría firmar sin ver el riesgo.
+ */
+function comandoDelGuionPrivado(comando) {
+  const texto = String(comando == null ? '' : comando).trim();
+  if (!/publish-private-pr\.js/.test(texto)) return null;
+  const palabras = texto.split(/\s+/).map((w) => (/^(['"])(.*)\1$/.exec(w) || [null, null, w])[2]);
+  const i = palabras.findIndex((w) => /(^|\/)publish-private-pr\.js$/.test(w));
+  const [o1, clave, o2, numero, ...resto] = palabras.slice(i + 1);
+  const bien = i >= 1 && /^(\S*\/)?node$/.test(palabras[i - 1]) && palabras.slice(0, i - 1).every((w) => w === 'TYCON_PRIVATE_PR_PUBLISH=1')
+    && o1 === '--repo' && /^\w+$/.test(clave || '') && o2 === '--id' && /^[1-9]\d*$/.test(numero || '') && !resto.length
+    && !palabras.some((w) => /["'`$|&;<>()\\]/.test(w));
+  return bien ? { clave, numero } : { error: FORMA_DEL_GUION_PRIVADO };
+}
+
+/** Una operación de la capa de plataforma, esperando su respuesta (el cuadro se arma sin promesas). */
+function deLaPlataforma(op, repo, args, env) {
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'platform', 'platform.js'), op, '--repo', JSON.stringify(repo), '--args', JSON.stringify(args)],
+    { env, encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  try { return JSON.parse(r.stdout); } catch (_) { return { ok: false, detail: String(r.stderr || r.error || 'la plataforma no contestó').split('\n')[0] }; }
+}
+
+/**
+ * Un pedido del repo que entra sólo con el sí del dueño, como se firma: `{ repo, titulo, riesgo, commit, vota, origen }`
+ * o `{ error }`. El repo es su clave en team-repos.json; el riesgo, el renglón «Riesgo:» de la descripción tal cual (null
+ * si no lo trae); `vota`, si la regla de su rama pide al menos un voto (sin poder leerla, sí: un voto de más no hace
+ * daño donde no se pide). Lo lee también el guion que lo publica.
+ */
+function pedidoPrivado(clave, numero, env = process.env) {
+  let repo = null;
+  try {
+    const tree = require('./platform/platform.js').teamTree({ env });
+    repo = JSON.parse(fs.readFileSync(path.join(tree, 'team-repos.json'), 'utf8').replace(/^﻿/, ''))[clave] || null;
+  } catch (_) { repo = null; }
+  if (!repo || !repo.platform || !repo.repo) return { error: `team-repos.json no declara el repo «${clave}»` };
+  const p = deLaPlataforma('change-request.read', repo, { number: Number(numero) }, env);
+  const v = p && p.ok ? p.value : null;
+  if (!v || !v.headCommit) return { error: `no pude leer el pedido ${numero} en la plataforma (${(p && p.detail) || 'sin su último commit'})` };
+  const regla = deLaPlataforma('branch-rules.read', repo, {}, env);
+  const a = regla && regla.ok ? regla.value.approval : null;
+  // el título en un renglón: un salto de línea adentro se leería como otro renglón del cuadro
+  return { repo, titulo: String(v.title || '').replace(/\s+/g, ' ').trim(), riesgo: (/^[ \t]*Riesgo:[ \t]*(\S.*?)\s*$/m.exec(v.description || '') || [])[1] || null, commit: v.headCommit,
+    vota: !(regla && regla.ok) || Boolean(a && a.enabled && a.blocking && a.minimum > 0), origen: v.sourceBranch };
+}
+
+/**
+ * Publicar y votar un pedido del repo que entra sólo con el sí del dueño, con su guion: el repo, el número, el título y
+ * el riesgo. El último commit entra en la fuente: con otro commit es otro cuadro, y el click dado al anterior no vale.
+ * Sin el renglón «Riesgo:», o sin poder leer el pedido, no hay cuadro. Los dos comandos de antes (publicar y votar a
+ * mano) siguen con el cuadro de siempre.
+ */
+function delPedidoPrivado(comando) {
+  const c = comandoDelGuionPrivado(comando);
+  if (!c) return null;
+  const p = c.error ? c : pedidoPrivado(c.clave, c.numero);
+  if (p.error) return { error: `${p.error}: sin eso no hay cuadro` };
+  if (!p.riesgo) return { error: `el pedido ${c.numero} no trae un renglón «Riesgo:» en su descripción: escribilo en el pedido y pedí la firma de nuevo` };
+  const queHace = [`${p.repo.repo} ${c.numero}: «${p.titulo}»`, `Riesgo: ${p.riesgo}`];
+  return { que: p.vota ? 'publicar y votar este pedido' : 'publicar este pedido', queHace, todoQueHace: true,
+    // sólo la regla que pide un voto lo vuelve a pedir con un commit nuevo: sin ella, el cuadro no lo promete
+    siSaleMal: `entra a main y se revierte con otro pedido${p.vota ? '. Vale para lo que tiene ahora: si alguien le suma un cambio, hay que aprobar de nuevo' : ''}`, fuente: [...queHace, `commit ${p.commit}`].join('\n') };
+}
+
 // Un cuadro, un recorrido de las historias: buscar el plan y la línea de su revisión preguntan la clave de la historia
 // por separado, y cada pregunta recorría el repo entero (T-1771)
 function partesDe(o = {}) {
@@ -1458,6 +1526,7 @@ function partesDeLaFirma({ firma, palabras, comando, cwd, marcador, estado, dest
   if (firma === 'escape:external-pr') return delPedidoDeAfuera(palabras, cwd, casa, comando);
   if (firma === 'escape:origin-change') return delCambioDeOrigin(comando);
   if (firma === 'escape:global-git-config') return delCambioDeLaConfigGlobal(comando);
+  if (firma === 'escape:TYCON_PRIVATE_PR_PUBLISH') return delPedidoPrivado(comando);
   if (!palabras) return null;
   if (firma === 'plan-approval') return palabras[1] === 'approve-mockup' ? deLaMaqueta(palabras, marcador) : delPlan(palabras, marcador, { estado, destino });
   if (firma === 'control-change' || firma === 'refresh-after-main') return deControles(palabras, cwd, estado);
@@ -1473,4 +1542,4 @@ function partesDeLaFirma({ firma, palabras, comando, cwd, marcador, estado, dest
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, sobreQueActua, resumenDelGuardado, destinoDelPush, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, esListaSinTerminar, LISTA_SIN_TERMINAR, sinRelojEncima, explicacionDe, riesgoQueCuenta, ramasCompartidas, entradasFueraDeLaPunta };
+module.exports = { RETIRAR_OTRA, partesDe, pedidoPrivado, sobreQueActua, resumenDelGuardado, destinoDelPush, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, esListaSinTerminar, LISTA_SIN_TERMINAR, sinRelojEncima, explicacionDe, riesgoQueCuenta, ramasCompartidas, entradasFueraDeLaPunta };

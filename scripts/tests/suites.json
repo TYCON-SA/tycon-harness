@@ -5795,6 +5795,12 @@
       "requiere": []
     },
     {
+      "__nota": "Publicar y votar con una sola firma un pedido del repo que entra sólo con el sí del dueño (integrations/azure-devops/scripts/publish-private-pr.js), contra el az de mentira: vota sólo si la regla de la rama lo pide, sin el prefijo no toca nada, no borra una rama compartida; y el cuadro de la firma (signature-sources.js): el repo, el número, el título y el riesgo escrito, sin cuadro si falta el riesgo o no se lee el pedido, y otro cuadro con otro commit.",
+      "raiz": "arnes",
+      "ruta": "tests/private-pr-publish.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El análisis de seguridad (code scanning) de cada pedido abierto de GitHub, como lo lee el conector, con una llamada de mentira: sin su control, en rojo, corriendo, con alertas abiertas o sin poder leerse nunca es verde; la regla de la rama dice si lo exige.",
       "raiz": "arnes",
       "ruta": "tests/github-code-scanning.test.js",

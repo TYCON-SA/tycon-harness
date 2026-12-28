@@ -30,7 +30,7 @@
 #   TYCON_AZ_GARBAGE=<paso>[:<patrón>][,…]  ese paso sale 0 con texto que no es JSON
 # Pasos: version identidad wiql wi revisiones estados categorias campos grupo miembros equipo iteracion crear comentario actualizar prs lote
 #        grupos-agentes pedidos-agentes (la cola de la organización)
-#        pr-listar pr-crear pr-actualizar pr-ver (los pedidos de cambio de un repo: `repos pr list|create|update|show`;
+#        pr-listar pr-crear pr-actualizar pr-ver pr-votar (los pedidos de cambio de un repo: `repos pr list|create|update|show|set-vote`;
 #        `--draft` en create y update deja el pedido en borrador, `--auto-complete false` le saca el auto-completar)
 #        repo-ver politicas (la regla de aprobación de una rama: `repos show` y `repos policy list`)
 #
@@ -170,6 +170,7 @@ else if (tiene('repos', 'pr', 'list')) paso = 'pr-listar';
 else if (tiene('repos', 'pr', 'create')) paso = 'pr-crear';
 else if (tiene('repos', 'pr', 'update')) paso = 'pr-actualizar';
 else if (tiene('repos', 'pr', 'show')) paso = 'pr-ver';
+else if (tiene('repos', 'pr', 'set-vote')) paso = 'pr-votar';
 else if (tiene('repos', 'policy', 'list')) paso = 'politicas';
 else if (tiene('repos', 'policy', 'approver-count', 'create')) paso = 'politica-crear';
 else if (args[0] === 'repos' && args[1] === 'show') paso = 'repo-ver';
@@ -370,6 +371,8 @@ if (/^pr-/.test(paso)) {
     if (arg('--draft') !== undefined && process.env.TYCON_AZ_PR_DRAFT_IGNORED !== '1') p.isDraft = arg('--draft') === 'true';
     guardar(); out(conUrl(p));
   }
+  // `set-vote`: anota el voto en el pedido
+  if (paso === 'pr-votar') { p.votos = [...(p.votos || []), arg('--vote')]; guardar(); out({ vote: arg('--vote') === 'approve' ? 10 : 0 }); }
   // `show --query "{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage}"`: lo que verifica el paso
   if (/ac:autoCompleteSetBy\.id/.test(String(arg('--query') || ''))) {
     out({ ac: (p.autoCompleteSetBy && p.autoCompleteSetBy.id) || null, msg: p.completionOptions.mergeCommitMessage || null, ...(/draft:isDraft/.test(arg('--query')) ? { draft: p.isDraft === true } : {}) });
