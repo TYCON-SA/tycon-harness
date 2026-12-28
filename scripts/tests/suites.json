@@ -3941,6 +3941,12 @@
       "requiere": []
     },
     {
+      "__nota": "la revisión a fondo se llama igual en el paso, el cartel, el sitio y los avisos, y lo guardado con el nombre viejo se sigue reconociendo; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/one-step-name.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/office-page.test.js",
       "requiere": []
@@ -4777,6 +4783,12 @@
       "requiere": []
     },
     {
+      "__nota": "«Solo dejarlo local» elegido con el click en el cuadro de guardar queda anotado con su commit y su rama: el aviso de trabajo sin subir lo dice una vez sin retener el cierre, el cierre de la ejecución no pide pedido y /wip lo muestra hasta que se suba; sin elección, con un commit encima o en otra rama, todo sigue como siempre.",
+      "raiz": "arnes",
+      "ruta": "tests/keep-local-choice.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.54: el aviso de contexto. Avisa al cruzar el umbral de tokens y cada 100 mil más; /clear y compactar lo vuelven a cero; máquina sobre organización sobre fábrica; lo que no puede medir lo dice. Nunca frena.",
       "raiz": "arnes",
       "ruta": "tests/context-size-notice.test.js",
@@ -5435,9 +5447,21 @@
       "requiere": []
     },
     {
-      "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las diez de fábrica, la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
+      "__nota": "Historia 9.24: desde qué día deciden los modos de trabajo en cada repo (scripts/lib/modes-launch.js): sin fechas nadie ve nada, la fecha prevista de los productos no prende nada, una fecha mal puesta se frena, y el aviso del arranque sale una vez por día en la máquina. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las nueve de fábrica (sin tamano, decisión 353), la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.9, tanda b (la versión corta): rule-check.js le pone nombre al riesgo alto de hoy (computeDelicate con historia, riesgoDeArchivos sin ella), dice qué controles le faltan al modo y anota aparte lo que los detectores verían de más, que nunca se suma; lo sumado sobrevive a un cambio de modo sin duplicarse con el núcleo; el cierre mide el diff real. Repos y estado en temporales. Segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/rule-check.test.js",
       "requiere": []
     },
     {
@@ -5771,7 +5795,7 @@
       "requiere": []
     },
     {
-      "__nota": "La regla de aprobación de main: la lectura de la capa (branch-rules.read), el conector de Azure DevOps contra el az de mentira, el comando que la juzga (scripts/tools/branch-approval.js: sirve, falta, no sirve con cada falta, no medido) y el aviso de harness.js doctor con y sin --fetch, nunca en rojo.",
+      "__nota": "La regla de aprobación de main: la lectura de la capa (branch-rules.read), el conector de Azure DevOps contra el az de mentira, el comando que la juzga (scripts/tools/branch-approval.js: sirve, falta, no sirve con cada falta, no medido) y el aviso de harness.js doctor con y sin --fetch, nunca en rojo. Y el alta de un producto (integrations/azure-devops/scripts/ensure-branch-approval.js): la pone donde falta en todos los repos del proyecto, no toca la que sirve ni la floja, y sin main o sin respuesta de Azure no es verde.",
       "raiz": "arnes",
       "ruta": "tests/branch-approval.test.js",
       "requiere": []

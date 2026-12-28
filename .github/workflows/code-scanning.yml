@@ -42,7 +42,9 @@ jobs:
         # los mismos lenguajes que analizaba la configuración de fábrica; los tres se analizan sin compilar
         language: [actions, javascript-typescript, python]
     steps:
+      # 20 minutos: lo normal son segundos, y una descarga colgada no espera el tope del trabajo entero (T-2416)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 20
         with:
           persist-credentials: false
       # T-737: si este commit sólo suma una constancia y la punta anterior salió verde, la calidad ya medida vale y el

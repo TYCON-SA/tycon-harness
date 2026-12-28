@@ -187,6 +187,12 @@
       ]
     },
     {
+      "why": "la elección «Solo dejarlo local» del cuadro de guardar (T-2382): el cierre del marcador la carga para no pedir pedido y el gancho de los clicks la anota; editarla dejaría al agente dar por elegido lo que la persona no eligió",
+      "paths": [
+        "scripts/lib/keep-local-choice.js"
+      ]
+    },
+    {
       "why": "el corte de la sesión en un punto de control: el marcador lo carga en `cut` y en `adopt-session`, y decide si se corta",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/session-cut.js"
@@ -328,6 +334,13 @@
       "why": "las expresiones del riesgo alto de hoy (rutas sensibles, portón, producción, concurrencia, controles del arnés): las cargan pipeline-risk.js y risk-paths.js, y editarlas cambia qué cambio pide revisores y plan con persona (9.9)",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/topics.js"
+      ]
+    },
+    {
+      "why": "qué regla pide cada control y qué pasos le suma a la corrida (rule-check.js, que cargan el marcador y el pipeline), con lo que suma cada regla de fábrica (work-rules.js): editarlos dejaría al agente sacarse los revisores o el pase que pide el riesgo alto",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/rule-check.js",
+        "scripts/lib/work-rules.js"
       ]
     },
     {

@@ -9,7 +9,8 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  *
  * La ficha propone y nunca ejecuta: no escribe nada ni corre la acción. Lo que no se sabe con certeza dice
  * «sin dato (<motivo>)». El riesgo es la cuenta con que el arnés decide quién aprueba el plan (`computeDelicate`, con la
- * historia, el plan escrito y la tanda), y corre en un proceso aparte para poder cortarla a tiempo.
+ * historia, el plan escrito y la tanda), y corre en un proceso aparte para poder cortarla a tiempo. Con modo de trabajo
+ * dice también qué reglas lo piden: «delicada (Base de datos)».
  *
  * CLI interna: node owner-wait-card.js --risk  (el marcador por la entrada estándar; imprime el resultado en JSON)
  */
@@ -42,7 +43,6 @@ function markerOf(stateDir, sid) {
 
 /** La cuenta del riesgo, sobre la historia, el plan y la tanda de la corrida. Corre en el proceso de `--risk`. */
 function computeRisk(marker) {
-  const scripts = path.dirname(LIB);
   const review = require(path.join(LIB, 'plan-review.js'));
   const story = storyOf(marker);
   const plan = review.planDe(marker);
@@ -50,7 +50,8 @@ function computeRisk(marker) {
   let storyText = '';
   try { storyText = fs.readFileSync(story, 'utf8'); } catch (_) { storyText = ''; }
   const part = review.parteDe(marker, storyText);
-  const risk = require(path.join(scripts, 'pipeline.js')).computeDelicate({
+  // con modo de trabajo, también qué reglas lo piden (rule-check.js); el veredicto es el de computeDelicate
+  const risk = require(path.join(LIB, 'rule-check.js')).delicada(marker, {
     story, repo: marker.repoPath, planText: plan.texto || '', batch: part && part.valida ? part.nombre : undefined,
   });
   // el plan sólo puede sumar: sin él, o vacío, «delicada» vale y «de rutina» todavía no se sabe
@@ -78,7 +79,8 @@ function riskOfRun(marker, budget, now = Date.now()) {
   if (d.unknown) return sinDato(d.unknown);
   if (d.rule === 'no-pude-saber') return sinDato('la cuenta no pudo saberlo');
   if (typeof d.value !== 'boolean') return sinDato('la cuenta del riesgo no se pudo leer');
-  const riesgo = d.value ? 'delicada' : 'de rutina';
+  const reglas = d.value && Array.isArray(d.reglas) ? [...new Set(d.reglas.map((h) => h && h.nombre).filter(Boolean))] : [];
+  const riesgo = d.value ? (reglas.length ? `delicada (${reglas.join(', ')})` : 'delicada') : 'de rutina';
   known.set(key, { riesgo, at: now });
   return riesgo;
 }

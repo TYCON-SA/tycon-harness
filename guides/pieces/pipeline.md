@@ -140,13 +140,23 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-rules.js — las reglas que suman controles
 
-**Qué es:** Las reglas «si el cambio toca este tema, en estos modos, suma estos controles», como dato de `team-repos.json` (`work_rules`). Sin la sección valen las diez de fábrica; una de fábrica nueva llega sugerida y una borrada no vuelve. `convert` pasa las carpetas de hoy a reglas.
+**Qué es:** Las reglas «si el cambio toca este tema, en estos modos, suma estos controles», como dato de `team-repos.json` (`work_rules`). Sin la sección valen las nueve de fábrica; una de fábrica nueva llega sugerida y una borrada no vuelve. `convert` pasa las carpetas de hoy a reglas.
 
 **Por qué existe:** Para que haya una sola forma de marcar riesgo, que la organización ve y cambia, en lugar de «delicada» y el riesgo alto del camino corto por separado.
 
-**Quién la usa:** Nadie en la corrida: queda apagada hasta la salida de los modos (9.24).
+**Quién la usa:** `rule-check.js`, para el nombre de cada regla; la corrida no lee todavía las de la organización.
 
 **Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`) y `work-rules-checks.test.js` (`convert` y el lector de `concurrency_paths:`)
+
+## skills/tycon-pipeline/scripts/lib/rule-check.js — qué regla pide cada control
+
+**Qué es:** Le pone nombre al riesgo alto de hoy: con historia lo decide `computeDelicate`, sin historia `riesgoDeArchivos`, y esta pieza dice qué regla lo pide, por qué archivo y qué controles le faltan al modo. Lo que los temas verían de más va aparte (`sombra`) y nunca se suma.
+
+**Por qué existe:** Para que una persona vea «revisores y pase: lo pide la regla Base de datos, por x.sql» sin que cambie lo que se pide.
+
+**Quién la usa:** Con modo de trabajo: el cierre de los pasos (`workMode.sumados`, que la oficina lee con `renglones`), la revisión del plan, el portón del pase, el cierre de la tanda y la ficha de espera. Sin modo, nadie.
+
+**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/rule-check.test.js`
 
 ## scripts/tools/risk-vs-topics.js — lo que la regla de hoy marca y los temas no
 
@@ -167,6 +177,16 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Quién la usa:** las entradas, detrás de `LIVE`; `choose`, `record-process` y `copy-to`, detrás de la fase de `work-mode-gate.js`.
 
 **Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `ci-gate-work-mode.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
+
+## scripts/lib/modes-launch.js — desde qué día deciden los modos en cada repo
+
+**Qué es:** Las fechas en que se prenden los modos de trabajo, una para los repos del arnés y otra para los productos, y el aviso que las anuncia. **Apagado:** las tres fechas están en `null`, y nadie ve nada. Cambiar una es cambiar su renglón.
+
+**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario. Por eso la fecha prevista sólo alimenta el aviso: aunque pase, no prende nada.
+
+**Quién la usa:** el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
+
+**Dónde se prueba:** `scripts/tests/modes-launch.test.js`
 
 ## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
 

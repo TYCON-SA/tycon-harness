@@ -76,6 +76,10 @@
     "*   1. el id de la definición con `az pipelines list --name` (busca por PREFIJO): se queda con la de nombre igual;",
     "*   2. hasta `ventana` corridas (`az pipelines runs list --top`, sin filtrar por estado: las en curso dicen «pendiente»),"
   ],
+  "integrations/azure-devops/scripts/ensure-branch-approval.js": [
+    "*   az repos list --project <proyecto> --org <org> -o json",
+    "*   az repos policy approver-count create --repository-id <id> --branch <rama> --minimum-approver-count 1"
+  ],
   "guides/integrations/ado-in-the-core.en.md": [
     "**Best-effort validation**: if the auto-derivation produces a path, once per session check that the iteration exists (`az boards iteration project list --project <p>`). If it does NOT exist, fall back to the backlog + a warning to the dev. Do NOT block the WI creation.",
     "**Why**: with `ado_iteration_path: \"\"` in the config, a WI lands in the backlog (`IterationPath=<proyecto>`) even if the story has `sprint: <N>` in the frontmatter, and it has to be moved by hand with `az boards work-item update --iteration \"<proyecto>\\Sprint <N>\"`. Resolving the IterationPath from the story's sprint closes that gap.",

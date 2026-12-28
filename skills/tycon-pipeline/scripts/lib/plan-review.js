@@ -163,6 +163,8 @@ const no = (motivo) => ({ codigo: 2, motivo });
 // el resultado es el de esta revisión: trae el número del pedido
 const esDeLaRevision = (resultado, pedido) => !!(resultado && pedido && pedido.numero && resultado.pedido === pedido.numero);
 const pipeline = () => require('../pipeline.js');
+// «delicada» como hoy; con modo de trabajo, el motivo dice qué regla pide el plan aprobado por una persona (rule-check.js)
+const delicadaDe = (marker, args) => require('./rule-check.js').delicada(marker, args);
 const policy = () => require('./review-policy.js');
 const RAIZ = path.join(__dirname, '..', '..', '..', '..');
 
@@ -508,7 +510,7 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   try { storyTexto = fs.readFileSync(storyFile, 'utf8'); } catch (e) { return no(`no pude leer la story de la corrida (${storyFile}: ${e.code || e.message})`); }
   // la parte: el revisor la ve con su lista, y la delicada se mide con ella si vale
   const parte = parteDe(marker, storyTexto);
-  const delicate = pipeline().computeDelicate({ story: storyFile, repo: marker.repoPath, planText: plan.texto, batch: batchDe(parte) });
+  const delicate = delicadaDe(marker, { story: storyFile, repo: marker.repoPath, planText: plan.texto, batch: batchDe(parte) });
   const cfg = configUsada(config);
   // la revisión de la propia sesión firma una rutina con `review`; un plan delicado nunca (lo aprueba una persona): ahí
   // informa
@@ -1015,7 +1017,7 @@ function cambioQueSoloResponde({ lanza, destino, estado, marker, juez }) {
   const parte = parteDe(marker, storyTexto);
   if (!mismaParte(c.parte, parte)) return fallo('la parte o su lista también cambiaron');
   let delicate;
-  try { delicate = pipeline().computeDelicate({ story: storyDe(marker), repo: marker.repoPath, planText: plan.texto, batch: batchDe(parte) }); } catch (_) { delicate = { value: true }; }
+  try { delicate = delicadaDe(marker, { story: storyDe(marker), repo: marker.repoPath, planText: plan.texto, batch: batchDe(parte) }); } catch (_) { delicate = { value: true }; }
   if (delicate.value !== c.delicate.value) return fallo('el cambio vuelve delicada a la historia');
   // el juicio es contra el plan que revisó el pase (su huella): un «cambia» anotado no se vuelve a preguntar, ni con el plan
   // retocado ni repitiendo el pase sobre el mismo plan revisado
@@ -1350,7 +1352,7 @@ function lineaDelCuadroSola({ estado, destino, marker, config }) {
   const deEsta = destinos.map((d) => ultimaDelDestino({ estado, destino: d })).filter((c) => c && c.veredicto && mismaCorrida(c.corrida, corrida))
     .sort((a, b) => Date.parse(b.hora) - Date.parse(a.hora))[0] || null;
   if (!deEsta) {
-    const delicate = pipeline().computeDelicate({ story: storyDe(marker), repo: marker.repoPath, planText: plan.texto || '' });
+    const delicate = delicadaDe(marker, { story: storyDe(marker), repo: marker.repoPath, planText: plan.texto || '' });
     if (!delicate.value && cfg.plan_review.routine === 'never') return { linea: 'sin revisión (el perfil no revisa)', detalle: [] };
     return { linea: 'sin revisión (todavía no corrió sobre este plan)', detalle: [] };
   }
@@ -1390,7 +1392,7 @@ function medirElPlan(marker) {
   let storyTexto = null;
   try { storyTexto = fs.readFileSync(storyFile, 'utf8'); } catch (_) { storyTexto = null; }
   const parte = parteDe(marker, storyTexto);
-  const delicate = pipeline().computeDelicate({ story: storyFile, repo: marker.repoPath, planText: plan.texto || '', batch: batchDe(parte) });
+  const delicate = delicadaDe(marker, { story: storyFile, repo: marker.repoPath, planText: plan.texto || '', batch: batchDe(parte) });
   return { plan, storyFile, storyTexto, parte, delicate };
 }
 
@@ -1503,7 +1505,7 @@ function revisionEnContra({ estado, destino, marker }) {
   // sin poder saber si es delicada, cuenta como delicada
   let delicada;
   try {
-    delicada = pipeline().computeDelicate({ story: storyFile, repo: marker.repoPath, planText: plan.texto || '', batch: batchDe(parteDe(marker, storyTexto)) }).value !== false;
+    delicada = delicadaDe(marker, { story: storyFile, repo: marker.repoPath, planText: plan.texto || '', batch: batchDe(parteDe(marker, storyTexto)) }).value !== false;
   } catch (_) { delicada = true; }
   if (!delicada) return null;
   if (problemas.length) return no(`plan delicado y no pude leer sus revisiones (${problemas[0]}): no sé si alguna está en contra`);
@@ -1535,7 +1537,7 @@ function rutinaParaDelegar({ marker = null, story = null, repo = null } = {}) {
     }
     batch = batchDe(parteDe(marker, storyTexto));
   }
-  const delicate = pipeline().computeDelicate({ story: storyFile, repo: repo || (marker && marker.repoPath) || undefined, planText: planTexto, batch });
+  const delicate = delicadaDe(marker, { story: storyFile, repo: repo || (marker && marker.repoPath) || undefined, planText: planTexto, batch });
   return delicate.value ? no(`historia delicada (nivel 2): por delegación no se firma; la firma una persona (${delicate.reason})`) : null;
 }
 
@@ -1575,7 +1577,7 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
   const huellaPlan = sha(plan.texto);
   let storyTexto = '';
   try { storyTexto = fs.readFileSync(storyDe(marker), 'utf8'); } catch (_) { storyTexto = ''; }
-  const delicate = pipeline().computeDelicate({ story: storyDe(marker), repo: marker.repoPath, planText: plan.texto, batch: batchDe(parteDe(marker, storyTexto)) });
+  const delicate = delicadaDe(marker, { story: storyDe(marker), repo: marker.repoPath, planText: plan.texto, batch: batchDe(parteDe(marker, storyTexto)) });
   // lo que no se pudo leer se decide del lado conservador (sin coordinadora, dueño presente) y se dice en el motivo
   const avisos = [];
   // la coordinadora cuenta sólo si atiende: viva y tomando el pedido a tiempo (si no, la sesión no queda esperándola)

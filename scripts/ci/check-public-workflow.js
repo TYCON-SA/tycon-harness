@@ -165,6 +165,7 @@ const VERDICT_JOB = [
   '      checks: read',
   '    steps:',
   '      - uses: actions/checkout@SHA',
+  '        timeout-minutes: 20',
   '        with:',
   '          fetch-depth: 0',
   '          persist-credentials: false',

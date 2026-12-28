@@ -4,9 +4,9 @@
  * work-rules.js — las reglas que suman controles: «si el cambio toca <tema>, en estos modos, suma <controles>» (@story-9.9).
  *
  * Qué es. Una regla es un dato del perfil del equipo: la sección `work_rules` de `team-repos.json`, un objeto
- * `{ <id>: <regla> }`, como `work_modes`. Sin la sección valen las diez de fábrica (`FACTORY_RULES`), aplicadas: cubren
- * todo lo que hoy es riesgo alto («delicada» y el riesgo alto del camino corto) y una regla de tamaño para Cambio chico y
- * Urgencia. La clave hermana `work_rules_factory_baseline` lista los ids de fábrica que la organización ya vio: una regla
+ * `{ <id>: <regla> }`, como `work_modes`. Sin la sección valen las nueve de fábrica (`FACTORY_RULES`), aplicadas: cubren
+ * todo lo que hoy es riesgo alto («delicada» y el riesgo alto del camino corto). El tamaño no es regla de fábrica: el
+ * tope de archivos del camino corto sigue frenando por su cuenta y no suma revisores. La clave hermana `work_rules_factory_baseline` lista los ids de fábrica que la organización ya vio: una regla
  * de fábrica nueva que no está ahí llega sugerida (no suma nada hasta que alguien la aplica), y una borrada
  * (`state: removed`) no vuelve.
  *
@@ -20,8 +20,9 @@
  * otra forma las descarta y el archivo sigue valiendo. Cada regla la valida este archivo: una regla rota queda afuera
  * con su problema y las demás siguen; si tenía el id de una de fábrica, vale la de fábrica.
  *
- * Nada del arnés actúa según las reglas todavía: hasta la salida de los modos (9.24) las leen sus pruebas, esta línea de
- * comandos y el sitio. La corrida y el camino corto las van a usar con un modo registrado.
+ * Las reglas todavía no deciden nada: hasta la salida de los modos (9.24) las leen sus pruebas, esta línea de comandos y
+ * el sitio, y rule-check.js toma de las de fábrica sólo el nombre y lo que suma cada una (lo que se pide lo sigue
+ * decidiendo el riesgo alto de hoy).
  *
  *   readRules({ tree }) → { all, applied, suggested, removed, problems }
  *   validateRule(rule, { key, topics, modes }) → [<problema>, …]
@@ -76,7 +77,6 @@ const FACTORY_RULES = Object.freeze([
   fabrica('dependencias', 'Dependencias', 'dependencies'),
   fabrica('concurrencia', 'Concurrencia', 'concurrency'),
   fabrica('declarada', 'Declarada por la historia', 'declared', { adds: ['human-plan'] }),
-  fabrica('tamano', 'Tamaño', 'size', { params: { maxFiles: 6 }, modes: ['small-change', 'urgent'], adds: ['reviewers'], skippable: true }),
 ].map(congelar));
 const FACTORY_IDS = Object.freeze(FACTORY_RULES.map((r) => r.id));
 
@@ -191,7 +191,7 @@ function readSection(tree) {
 
 /**
  * Las reglas de la organización de `tree` (por defecto, el árbol de este arnés): `all` con su estado, `applied`,
- * `suggested`, `removed` y los problemas. Nunca tira y, sin sección, deja las diez de fábrica aplicadas.
+ * `suggested`, `removed` y los problemas. Nunca tira y, sin sección, deja las nueve de fábrica aplicadas.
  */
 function readRules({ tree = ROOT } = {}) {
   const { section, baseline, problems } = readSection(tree);
@@ -433,7 +433,7 @@ function main(argv, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => 
 }
 
 module.exports = {
-  VERSION, RULE_KEYS, ADDS, STATES, SOURCES, FACTORY_RULES, FACTORY_IDS, validateRule, readRules, appliesToMode, convert, main,
+  VERSION, RULE_KEYS, ADDS, STATES, SOURCES, FACTORY_RULES, FACTORY_IDS, validateRule, readRules, appliesToMode, convert, slug, main,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

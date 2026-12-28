@@ -1772,12 +1772,13 @@ function buildWip(opts = {}) {
   // los repos de las corridas con fila: /office los reconoce al preguntar por un pedido que nombra el tablero
   const runRepos = [...new Set([...pipeRows.values()].map(({ m }) => m.repoPath).filter((p) => typeof p === 'string' && path.isAbsolute(p)))];
   const retired = retiredNow(home, nowMs, sessions, unreadable);
+  const keepLocal = keepLocalNow(home, nowMs, unreadable);
   const freeSlots = freeSlotsNow(sdir, nowMs, unreadable);
   const review = reviewNow(sdir, nowMs);
   // dos trabajos vivos que declaran el mismo archivo: un renglón de aviso, sin frenar ni ordenar (shared-files.js)
   const overlaps = overlapsNow(sdir, sessions, home);
-  const text = render(rows, free, noData, idle, halfway, unreadable, internal, notes, freeNotes, extra.map((x) => x.stepLine || null)) + renderOverlaps(overlaps) + renderRetired(retired) + renderFreeSlots(freeSlots) + renderReview(review);
-  return { review, overlaps, testSids, rows, details, extra, free, freeSids, freeStatus, idle, halfway, halfwayItems, halfwayReadAt: (gitCtx.memory && gitCtx.memory.halfwayReadAt) || nowMs, unreadable, wanted, runRepos, internal, retired, freeSlots, mainFixers: Object.fromEntries(fixers), text };
+  const text = render(rows, free, noData, idle, halfway, unreadable, internal, notes, freeNotes, extra.map((x) => x.stepLine || null)) + renderOverlaps(overlaps) + renderRetired(retired) + renderKeepLocal(keepLocal) + renderFreeSlots(freeSlots) + renderReview(review);
+  return { review, overlaps, testSids, keepLocal, rows, details, extra, free, freeSids, freeStatus, idle, halfway, halfwayItems, halfwayReadAt: (gitCtx.memory && gitCtx.memory.halfwayReadAt) || nowMs, unreadable, wanted, runRepos, internal, retired, freeSlots, mainFixers: Object.fromEntries(fixers), text };
 }
 
 /** Los renglones de «mismo archivo» de los trabajos con sesión viva, con el nombre visible de cada sesión. Nunca tira. */
@@ -1841,6 +1842,43 @@ function renderRetired(retired) {
   if (!retired || !retired.length) return '';
   const waited = (x) => (x.waited ? `, esperando ${shown(x.waited, 160)}` : ', sin anotar qué esperaba');
   return `\n\nCerradas por Claude Code:\n${retired.map((x) => `- ${shown(x.session, 40)}: la cerró Claude Code (${shown(x.reason, 40)}), quieta ${x.idleMin} min${waited(x)} — claude respawn ${x.short}`).join('\n')}`;
+}
+
+// Los commits que la persona eligió dejar sólo en su máquina, en el cuadro de guardar (scripts/lib/keep-local-choice.js),
+// mientras no estén en el remoto: lo que queda en local se recuerda menos. Uno por repo y rama, el más nuevo, hasta 10.
+// Un registro que no se lee se dice en `unreadable`; un repo que ya no está, o un commit que git no encuentra, no sale.
+const KEEP_LOCAL_DAYS = 60;
+function keepLocalNow(home, nowMs, unreadable) {
+  let lista;
+  try { lista = require(path.join(ROOT, 'scripts', 'lib', 'keep-local-choice.js')).elecciones({ casa: home }); } catch (e) {
+    unreadable.push(`los commits que quedaron sólo en local (${shown((e && e.message) || e)})`);
+    return [];
+  }
+  const porRama = new Map();
+  // la última elección de cada rama pasa al final: así la más nueva entra primero en el tope de 10
+  for (const c of lista) {
+    if (nowMs - (Date.parse(c.ts) || 0) > KEEP_LOCAL_DAYS * 86400000) continue;
+    porRama.delete(`${c.repo}|${c.rama}`);
+    porRama.set(`${c.repo}|${c.rama}`, c);
+  }
+  const out = [];
+  for (const c of [...porRama.values()].reverse()) {
+    if (out.length >= 10) break;
+    if (!fs.existsSync(c.repo)) continue;
+    // vacío: el commit ya está en un remoto; con error, git no lo encuentra
+    const r = gitNow(c.repo, ['rev-list', '-n', '1', c.sha, '--not', '--remotes'], GIT_MS);
+    if (!r.out) continue;
+    // la rama ya no lo lleva (se reescribió el commit o se borró la rama): lo elegido no es lo que hay
+    const base = gitNow(c.repo, ['merge-base', c.sha, `refs/heads/${c.rama}`], GIT_MS);
+    if (base.out !== c.sha) continue;
+    out.push(c);
+  }
+  return out;
+}
+function renderKeepLocal(list) {
+  if (!list.length) return '';
+  const lugar = (p) => `${path.basename(path.dirname(p))}/${path.basename(p)}`;
+  return `\n\nQuedaron sólo en local, porque lo eligió la persona: ${list.length}\n${list.map((c) => `- ${shown(lugar(c.repo), 80)} → ${shown(c.rama, 80)} @ ${c.sha.slice(0, 7)}: desde el ${String(c.ts).slice(0, 10)}, sesión ${shown(String(c.sesion), 8)}`).join('\n')}`;
 }
 
 // De prueba es la sesión que lanzó otra sesión: ninguna de las de verdad desciende de otra. El árbol de procesos sólo se lee si
