@@ -314,6 +314,35 @@ test('T42 RuleCheck_AlCerrar_SubcarpetaHistoriaYPapeleo @story-9.9 @ac-18', () =
   const mh = marcador('small-change', { repoPath: H.dir, storyPath: otra, extra: { baseSha: baseH } });
   assert.equal(RC.alCerrar(mh, { paso: 'prepare-commit', log: sinRegistro }), mh, 'ni la historia ni el papeleo suman');
 
+  // el papeleo adentro de la subcarpeta de la corrida tampoco suma
+  fs.mkdirSync(path.join(R.dir, 'app', '.advisors', 'pipeline-runs', 'r1'), { recursive: true });
+  fs.writeFileSync(path.join(R.dir, 'app', '.advisors', 'pipeline-runs', 'r1', 'security-reviewer.json'), '{}\n');
+  const baseApp = git(R.dir, 'rev-parse', 'HEAD');
+  const mApp = marcador('small-change', { repoPath: path.join(R.dir, 'app'), storyPath: R.story, extra: { baseSha: baseApp } });
+  assert.equal(RC.alCerrar(mApp, { paso: 'prepare-commit', log: sinRegistro }), mApp, 'el papeleo de la subcarpeta no suma');
+
+  // la carpeta de la corrida nombrada por un enlace: las reglas que declara el repo disparan igual
+  const E = repo({ declara: ['README.md'], yaml: 'deep_review_always_paths:\n  - src/Plugins/**\n' });
+  const baseE = git(E.dir, 'rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(E.dir, 'src', 'Plugins'), { recursive: true });
+  fs.writeFileSync(path.join(E.dir, 'src', 'Plugins', 'A.cs'), 'class A {}\n');
+  const enlace = path.join(tmp('rc-enlace-'), 'repo');
+  // en Windows, un enlace de carpeta sin permisos de administrador es un «junction»
+  fs.symlinkSync(E.dir, enlace, process.platform === 'win32' ? 'junction' : 'dir');
+  const me = marcador('small-change', { repoPath: enlace, storyPath: path.join(enlace, 'specs', 'story-1.1-prueba.md'), extra: { baseSha: baseE } });
+  const porEnlace = RC.alCerrar(me, { paso: 'prepare-commit', log: sinRegistro });
+  assert.ok(porEnlace.workMode.sumados && porEnlace.workMode.sumados.some((x) => x.paso === 'reviewers' && /^superficie-/.test(x.regla)),
+    JSON.stringify(porEnlace.workMode.sumados || null));
+
+  // sólo cambió la historia: lo que ahora declara se vuelve a leer
+  const S2 = repo({ declara: ['README.md'] });
+  const baseS = git(S2.dir, 'rev-parse', 'HEAD');
+  fs.writeFileSync(S2.story, fs.readFileSync(S2.story, 'utf8').replace('status: ready-for-dev', 'status: ready-for-dev\nriesgo_alto_por: [plata]'));
+  const ms = marcador('small-change', { repoPath: S2.dir, storyPath: S2.story, extra: { baseSha: baseS } });
+  const soloHistoria = RC.alCerrar(ms, { paso: 'prepare-commit', log: sinRegistro });
+  assert.ok(soloHistoria.workMode.sumados && soloHistoria.workMode.sumados.some((x) => x.paso === 'reviewers' && x.regla === 'pagos'),
+    JSON.stringify(soloHistoria.workMode.sumados || null));
+
   // «concurrency_paths» en el nombre de un archivo no es la carpeta declarada: la regla de fábrica, con el pase
   const C = repo({ declara: ['src/concurrency_paths_reader.cs'], archivos: { 'src/concurrency_paths_reader.cs': 'using System.Threading;\nclass R { SemaphoreSlim s = new SemaphoreSlim(1); }\n' } });
   const c = RC.evaluate({ story: C.story, repo: C.dir, pasos: pasosDe('small-change') });

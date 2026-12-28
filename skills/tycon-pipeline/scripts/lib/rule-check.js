@@ -209,9 +209,10 @@ function sumar(marker, res, { log = gatesLog, step = null } = {}) {
 }
 
 /**
- * Los archivos que cambió la corrida contra `marker.baseSha` (pruebas incluidas, también lo sin guardar), absolutos, o
- * `{ error }`. git da las rutas desde la raíz del repo, y la corrida puede estar en una subcarpeta: se leen desde la raíz.
- * Como en el cierre de la tanda, no cuentan el papeleo del arnés (la evidencia, la memoria) ni la propia historia.
+ * Los archivos que cambió la corrida contra `marker.baseSha` (pruebas incluidas, también lo sin guardar), o `{ error }`:
+ * `{ files, historiaCambio }`. git da las rutas desde la raíz del repo, y la corrida puede estar en una subcarpeta: se
+ * leen desde la raíz y salen relativas a la carpeta de la corrida (lo de afuera, con su ruta real). Como en el cierre de
+ * la tanda, no cuentan el papeleo del arnés (la evidencia, la memoria) ni la propia historia, que se vuelve a leer aparte.
  */
 function archivosDeLaCorrida(marker, story) {
   if (!marker.baseSha || !marker.repoPath) return { error: 'la corrida no guardó su base (baseSha)' };
@@ -234,9 +235,21 @@ function archivosDeLaCorrida(marker, story) {
     // con la ruta real: git da la raíz resuelta y la historia puede venir por un enlace (en macOS, /var y /private/var)
     const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
     const laHistoria = story ? real(story) : null;
-    const files = rels.filter((rel) => !esPapeleo(rel)).map((rel) => path.join(raiz, rel))
-      .filter((abs) => !laHistoria || real(abs) !== laHistoria);
-    return { files };
+    // cada ruta, relativa a la carpeta de la corrida (como la declara la historia), aunque se la nombre por un enlace;
+    // lo de afuera de esa carpeta va con su ruta real
+    const repoReal = real(String(marker.repoPath));
+    const files = [];
+    let historiaCambio = false;
+    for (const rel of rels) {
+      const abs = path.join(raiz, rel);
+      if (laHistoria && real(abs) === laHistoria) { historiaCambio = true; continue; }
+      const deLaCorrida = path.relative(repoReal, abs);
+      const adentro = Boolean(deLaCorrida) && !deLaCorrida.startsWith('..') && !path.isAbsolute(deLaCorrida);
+      const comoRuta = adentro ? deLaCorrida.split(path.sep).join('/') : null;
+      if (esPapeleo(rel) || (comoRuta && esPapeleo(comoRuta))) continue;
+      files.push(comoRuta || abs);
+    }
+    return { files, historiaCambio };
   } catch (e) { return { error: `no pude listar el diff de la corrida (${e.message})` }; }
 }
 
@@ -252,7 +265,8 @@ function alCerrar(marker, { paso, log = gatesLog } = {}) {
     res = d.error ? { hits: [{ regla: null, nombre: 'no medido', archivo: null, por: `no pude saber: ${d.error}`, adds: [...FULL] }],
       adds: FULL.filter((c) => c !== 'human-plan' && !pasos.includes(c)) }
       : evaluate({ story, repo: marker.repoPath, files: d.files.length ? d.files : null, pasos });
-    if (!d.error && !d.files.length) return marker;
+    // sin archivos, sólo si la historia tampoco cambió: lo que declara (riesgo_alto_por, sensible) se vuelve a leer
+    if (!d.error && !d.files.length && !d.historiaCambio) return marker;
   } else res = evaluate({ story, repo: marker.repoPath, pasos });
   return sumar(marker, res, { log, step: paso });
 }
