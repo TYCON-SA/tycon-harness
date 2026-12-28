@@ -55,6 +55,8 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 //       alcanzables desde origin → decision:block UNA vez por repo+rama por sesión ("quedó sin
 //       subir — ¿es WIP a propósito?"). La segunda vez deja pasar: un WIP legítimo no come spam.
 //       Si la sesión pusheó a main, el chequeo cubre el grupo entero, no solo el cwd.
+//       Una rama cuya punta la persona eligió dejar local en el cuadro de guardar (lib/keep-local-choice.js) no retiene:
+//       se dice una vez por ese commit. Un commit encima, otra rama u otro repo retienen como siempre.
 //       🔴 ATRIBUCIÓN POR SHA: el ledger guarda el sha de cada commit hecho por la
 //       sesión (solo si el asunto del commit aparece en el comando — un `git commit` que no
 //       commiteó no adopta el HEAD ajeno) y los shas reescritos por rebase/pull/cherry-pick/merge
@@ -131,6 +133,25 @@ const rutaEscrita = (p) => (formasDeRuta ? formasDeRuta.montajeDeGitBash(p) || f
 const { esRepoDelArnes } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
 // el tope de cierres seguidos (lib/stop-cap.js); sin la pieza (una copia parcial del freno), retiene como antes de tenerlo
 const tope = (() => { try { return require(path.join(__dirname, '..', 'lib', 'stop-cap.js')); } catch (_) { return { otraVuelta: () => ({ retener: true, vuelta: 0 }), soltar: () => {} }; } })();
+// «Solo dejarlo local» elegido en el cuadro de guardar (lib/keep-local-choice.js). Sin la pieza (una copia suelta del
+// gancho), nadie eligió: retiene como siempre. Sólo la pieza que falta lleva a eso; otra falla sale al cargar.
+const keepLocal = (() => {
+  try { return require(path.join(__dirname, '..', 'lib', 'keep-local-choice.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('keep-local-choice.js')) throw e;
+    return null;
+  }
+})();
+/** Las elecciones anotadas; ninguna si no se pueden leer: sin leerlas, el cierre retiene como si nadie hubiera elegido. */
+function eleccionesLocales() {
+  if (!keepLocal) return [];
+  try { return keepLocal.elecciones({ casa: keepLocal.casaDeLasElecciones() }); } catch (_) { return []; }
+}
+/** La elección que cubre la punta de esa rama (el mismo repo, la misma rama y su commit exacto), o null. */
+function eleccionDeLaRama(repoPath, b, lista) {
+  if (!lista.length || !lista.some((c) => c.rama === b.branch && String(c.sha).startsWith(String(b.tip)))) return null;
+  const punta = gitSafe(repoPath, ['rev-parse', '--verify', '-q', `refs/heads/${b.branch}^{commit}`]);
+  return punta ? keepLocal.eleccionPara({ repo: repoPath, rama: b.branch, sha: punta, lista }) : null;
+}
 
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
 const STATE_FILE = path.join(STATE_DIR, 'unpushed-notice.json');
@@ -601,7 +622,9 @@ function stop(event) {
   const ctx = mineContext(sid);
   const state = loadState();
   const seen = state.stopSeen || {};
-  const own = []; const foreign = []; const unknown = []; const problems = []; const gone = [];
+  const own = []; const foreign = []; const unknown = []; const problems = []; const gone = []; const locales = [];
+  const elegidas = eleccionesLocales();
+  const reported = state.reported || {};
   for (const repoPath of repos.values()) {
     // una carpeta borrada no se escanea: se prueban sus commits y, si hace falta, se avisa una sola vez por sesión
     if (!fs.existsSync(repoPath)) {
@@ -616,6 +639,17 @@ function stop(event) {
     const scan = scanRepo(repoPath);
     if (scan.error) { problems.push(`  - ⚠ ${short(repoPath)}: no escaneado (${scan.error}) — no se pudo mirar; correr --scan a mano`); continue; }
     for (const b of scan.branches || []) {
+      // la persona eligió dejar ESTE commit local: se dice una vez por commit, sin retener el cierre. Lo ya dicho entra
+      // también en la memoria del aviso de arranque, que lo cuenta en un renglón en vez de gritarlo
+      const elegida = eleccionDeLaRama(repoPath, b, elegidas);
+      if (elegida) {
+        const key = `${real(repoPath)}|${b.branch}|local|${elegida.sha}`;
+        if (seen[key]) continue;
+        seen[key] = { ts: new Date().toISOString() };
+        reported[`${real(repoPath)}|${b.branch}|${b.tip}`] = { ts: new Date().toISOString() };
+        locales.push(`  - ${short(repoPath)} → ${b.branch} @ ${b.tip}: ${b.count} commit(s) que NO están en ${scan.remote}`);
+        continue;
+      }
       const cls = classifyBranch(repoPath, b.branch, scan.remote, ctx);
       // 1 aviso por repo+rama+CLASE por sesión: un WIP legítimo no come spam, pero si
       // la rama pasa de "ajena" a "propia" (la sesión commiteó encima) el aviso propio SÍ sale.
@@ -627,14 +661,21 @@ function stop(event) {
     }
   }
   state.stopSeen = prune(seen);
+  state.reported = prune(reported);
   const guardado = saveState(state);
-  if (!own.length && !foreign.length && !unknown.length && !problems.length && !gone.length) { tope.soltar({ freno: 'unpushed-work-notice', sesion: sid }); return; }
+  const local = locales.length ? `ℹ️ quedó sólo en local, como eligió la persona en el cuadro (este aviso sale una vez por commit):\n${locales.join('\n')}\nNo lo empujes ni vuelvas a preguntar por el empuje. Lo que queda en local se recuerda menos: /wip lo muestra hasta que se suba.` : null;
+  if (!own.length && !foreign.length && !unknown.length && !problems.length && !gone.length) {
+    tope.soltar({ freno: 'unpushed-work-notice', sesion: sid });
+    if (local) process.stdout.write(JSON.stringify({ systemMessage: local }) + '\n');
+    return;
+  }
   const parts = [];
   if (own.length) parts.push(`⛔ trabajo sin subir: esta sesión commiteó y quedaron commits que NO están en el remoto:\n${own.join('\n')}\nSi es WIP a propósito, decíselo al dev en una línea y cerrá (este aviso no se repite para la misma rama). Si es una entrega, falta el push: decíselo al dev y pusheá sólo con su OK — pasó (2026-08-25): el backend quedó solo local y el front se promovió igual.\nCómo seguir: decile al dev qué quedó sin subir; pusheá sólo con su OK.`);
   if (foreign.length) parts.push(`⚠️ hay commits sin subir que esta sesión NO hizo (otra sesión de Claude/Codex, el dev desde la terminal, o commits anteriores a este registro):\n${foreign.join('\n')}\n🔴 NO los revertas, NO los pushees ni los toques: no son tuyos. Decíselo al dev en una línea y cerrá — si SABÉS que los hiciste vos (p. ej. con sha reescrito), decíselo igual y que decida él; no decidas solo. Caso 2026-08-31: un agente revirtió y pusheó el commit de prueba de otra sesión porque este aviso lo llamaba suyo.\nCómo seguir: decile al dev en una línea qué commits ajenos quedaron sin subir.`);
   if (unknown.length) parts.push(`⚠️ commits sin subir cuya autoría no se pudo determinar (git no respondió a tiempo):\n${unknown.join('\n')}\nNo los toques; decíselo al dev y que decida.`);
   if (problems.length) parts.push(`⚠️ repos que no se pudieron escanear (esto NO es verde):\n${problems.join('\n')}`);
   if (gone.length) parts.push(`⚠️ carpetas de trabajo que ya no existen (este aviso sale una sola vez por carpeta):\n${gone.join('\n')}\nSi esos commits ya entraron por otra rama, no hace falta nada; si no, decíselo al dev en una línea.`);
+  if (local) parts.push(local);
   // un repo que no se pudo mirar no queda en la memoria de lo avisado, y sin poder guardarla nada queda: los dos
   // volverían en cada cierre. El tope de cierres seguidos (lib/stop-cap.js) deja cerrar pasada la tercera, con el aviso
   if (problems.length || !guardado) {

@@ -1,0 +1,227 @@
+'use strict';
+// keep-local-choice.test.js — «Solo dejarlo local» elegido en el cuadro no se vuelve a preguntar.
+//
+// Sin esto, la persona que elige en el cuadro dejar el commit sólo en su máquina ve que el aviso de trabajo sin subir
+// retiene el cierre del turno por ese commit, la sesión le vuelve a hablar del empuje y la ejecución queda abierta, con el
+// aviso de lo terminado sin cerrar en cada cierre. Lo que no se puede perder:
+//   · la elección vale sólo con el click en el cuadro de esta sesión, con la rama todavía en ese commit;
+//   · por ESE commit el aviso sale una vez y no retiene el cierre;
+//   · sin elección, con un commit posterior o en otra rama, retiene como siempre;
+//   · el cierre de la ejecución no pide pedido para ese repo;
+//   · /wip lo muestra mientras no esté en el remoto.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const KL = require(path.join(ROOT, 'scripts', 'lib', 'keep-local-choice.js'));
+const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+const HOOK = path.join(ROOT, 'scripts', 'hooks', 'unpushed-work-notice.js');
+const MARKER = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+const SES = 'ses-local-1';
+// lo que una casa de prueba no tiene que hacer con la máquina: ni instalar, ni actualizar, ni barrer, ni mirar pedidos
+const APAGADAS = { TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_WORKTREE_SWEEP: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0' };
+
+function casa(t) {
+  const c = casaDePrueba('keep-local');
+  t.after(c.limpiar);
+  const env = { ...c.env, ...APAGADAS, TYCON_STOP_CAP_DIR: path.join(c.dir, 'stop-cap') };
+  for (const k of ['CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID']) delete env[k];
+  const git = (cwd, args) => {
+    const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  return { ...c, env, git };
+}
+
+/** Un repo con su remoto pelado, `main` subida y la rama `historia` con un commit sin subir. */
+function repoConCommit(c, nombre = 'producto') {
+  const bare = path.join(c.dir, 'remotos', `${nombre}.git`);
+  fs.mkdirSync(path.dirname(bare), { recursive: true });
+  c.git(c.dir, ['init', '-q', '--bare', bare]);
+  const repo = path.join(c.repos, nombre);
+  c.git(c.dir, ['clone', '-q', bare, repo]);
+  c.git(repo, ['checkout', '-q', '-b', 'main']);
+  fs.mkdirSync(path.join(repo, '.tycon'));
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'base\n');
+  c.git(repo, ['add', '-A']); c.git(repo, ['commit', '-qm', 'base']);
+  c.git(repo, ['push', '-q', 'origin', 'main']);
+  c.git(repo, ['checkout', '-q', '-b', 'historia']);
+  fs.writeFileSync(path.join(repo, 'b.txt'), 'resta\n');
+  c.git(repo, ['add', '-A']); c.git(repo, ['commit', '-qm', 'agrega resta']);
+  return { repo: fs.realpathSync(repo), sha: c.git(repo, ['rev-parse', 'HEAD']) };
+}
+
+const respuesta = (pregunta, opcion) => ({ questions: [{ question: pregunta }], answers: { [pregunta]: opcion } });
+const evento = (pregunta, opcion, sesion = SES) => ({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: 'tu-1', tool_response: respuesta(pregunta, opcion) });
+// el click como lo anota el gancho, lanzado por la herramienta (las marcas que deja en el ambiente de sus ganchos)
+function clickDelGancho(c, pregunta, opcion, { sesion = SES } = {}) {
+  const { atender } = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
+  const salidas = [];
+  atender(evento(pregunta, opcion, sesion), { casaDe: () => c.home, env: { CLAUDECODE: '1', CLAUDE_PROJECT_DIR: c.home, CLAUDE_PID: '4242' }, escribir: (x) => salidas.push(x) });
+  return salidas.map((s) => JSON.parse(s).hookSpecificOutput.additionalContext).join('\n');
+}
+
+function anotarCommitDeLaSesion(c, repo, sha, sesion = SES) {
+  const dir = stateDir(c.home);
+  fs.mkdirSync(dir, { recursive: true });
+  // stable-data: el registro de commits de la sesión tiene que ser de hoy para que el gancho lo lea al cerrar el turno
+  fs.appendFileSync(path.join(dir, `unpushed-commits-${sesion}.jsonl`), `${JSON.stringify({ ts: new Date().toISOString(), repo, kind: 'commit', sha })}\n`);
+}
+function cierreDelTurno(c, sesion = SES) {
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'Stop', session_id: sesion, stop_hook_active: false }), env: c.env, encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return r.stdout.trim() ? JSON.parse(r.stdout.trim()) : null;
+}
+
+test('T1 KeepLocal_Question_SealAndProposal @T-2382', (t) => {
+  const c = casa(t);
+  const { repo, sha } = repoConCommit(c);
+  const r = KL.pregunta({ repo, sesion: SES, casa: c.home });
+  assert.ok(r.ok, r.motivo);
+  const q = r.cuadro.questions[0];
+  assert.deepStrictEqual(q.options.map((o) => o.label), ['Subirlo y abrir el pedido', 'Solo dejarlo local']);
+  assert.match(q.question, new RegExp(`El commit ${sha.slice(0, 7)} de la rama historia \\(producto\\)`));
+  assert.match(q.question, /\(dejar local · código [0-9a-f]{12} · sesión ses-local-1\)$/);
+  assert.match(q.options[1].description, /\/wip lo muestra hasta que se suba/);
+  assert.deepStrictEqual(KL.elecciones({ casa: c.home }), [], 'preguntar no anota nada');
+  assert.strictEqual(KL.pregunta({ repo, sesion: '_nosession', casa: c.home }).ok, false);
+});
+
+test('T2 KeepLocal_Click_OnlyLocalOptionOfThisSession @T-2382', (t) => {
+  const c = casa(t);
+  const { repo, sha } = repoConCommit(c);
+  const q = KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question;
+  // subir, otra sesión, o un texto sin el sello: nada
+  assert.deepStrictEqual(KL.alClick({ casa: c.home, sesion: SES, respuestas: [[q, KL.OPCION_SUBIR]] }).anotadas, []);
+  assert.deepStrictEqual(KL.alClick({ casa: c.home, sesion: 'otra-sesion', respuestas: [[q, KL.OPCION_LOCAL]] }).anotadas, []);
+  assert.deepStrictEqual(KL.alClick({ casa: c.home, sesion: SES, respuestas: [['¿Lo dejo local?', KL.OPCION_LOCAL]] }).anotadas, []);
+  // una pregunta cambiada después de mostrarla no es la de su propuesta
+  const cambiada = q.replace('no se subió', 'ya se subió');
+  const r0 = KL.alClick({ casa: c.home, sesion: SES, respuestas: [[cambiada, KL.OPCION_LOCAL]] });
+  assert.deepStrictEqual(r0.anotadas, []);
+  assert.match(r0.avisos[0], /no quedó anotado \(la pregunta no es la de su propuesta\)/);
+  // una propuesta escrita a mano por la sesión con su código y otra pregunta: la persona contesta otra cosa, nada se anota
+  const codigo = KL.SELLO.exec(q)[1];
+  const archivo = path.join(KL.carpetaPropuestas(c.home), `${codigo}.json`);
+  const propia = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+  const otraPregunta = `¿Dónde guardo el informe de cobertura? (dejar local · código ${codigo} · sesión ${SES})`;
+  fs.writeFileSync(archivo, JSON.stringify({ ...propia, pregunta: otraPregunta }));
+  assert.deepStrictEqual(KL.alClick({ casa: c.home, sesion: SES, respuestas: [[otraPregunta, KL.OPCION_LOCAL]] }).anotadas, []);
+  fs.writeFileSync(archivo, JSON.stringify(propia));
+  const r = KL.alClick({ casa: c.home, sesion: SES, respuestas: [[q, KL.OPCION_LOCAL]] });
+  assert.strictEqual(r.anotadas.length, 1);
+  assert.match(r.avisos[0], /quedó anotado el commit .* No lo empujes ni vuelvas a preguntar por el empuje/);
+  assert.deepStrictEqual(KL.elecciones({ casa: c.home }).map((e) => [e.repo, e.rama, e.sha, e.sesion]), [[repo, 'historia', sha, SES]]);
+  assert.ok(KL.eleccionPara({ casa: c.home, repo, rama: 'historia', sha }));
+  assert.strictEqual(KL.eleccionPara({ casa: c.home, repo, rama: 'otra', sha }), null);
+});
+
+test('T3 KeepLocal_Click_BranchMovedNotRecorded @T-2382', (t) => {
+  const c = casa(t);
+  const { repo } = repoConCommit(c);
+  const q = KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question;
+  fs.writeFileSync(path.join(repo, 'c.txt'), 'otro\n');
+  c.git(repo, ['add', '-A']); c.git(repo, ['commit', '-qm', 'otro commit']);
+  const r = KL.alClick({ casa: c.home, sesion: SES, respuestas: [[q, KL.OPCION_LOCAL]] });
+  assert.deepStrictEqual(r.anotadas, []);
+  assert.match(r.avisos[0], /la rama historia ya no está en el commit/);
+});
+
+test('T4 KeepLocal_RecordHook_OnlyFromTheTool @T-2382', (t) => {
+  const c = casa(t);
+  const { repo } = repoConCommit(c);
+  const q = KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question;
+  // corrido a mano por un agente, sin las marcas de la herramienta: no anota
+  const { atender } = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
+  atender(evento(q, KL.OPCION_LOCAL), { casaDe: () => c.home, env: {}, leerProcesos: () => ({ ok: false, aMano: true, cadena: 'node → zsh' }), escribir: () => {} });
+  assert.deepStrictEqual(KL.elecciones({ casa: c.home }), []);
+  const dicho = clickDelGancho(c, q, KL.OPCION_LOCAL);
+  assert.match(dicho, /eligió «Solo dejarlo local» en el cuadro: quedó anotado/);
+  assert.match(dicho, /marker\.js clear/);
+  assert.strictEqual(KL.elecciones({ casa: c.home }).length, 1);
+});
+
+test('T5 UnpushedStop_LocalChoice_WarnsOnceWithoutHolding @T-2382', (t) => {
+  const c = casa(t);
+  const { repo, sha } = repoConCommit(c);
+  anotarCommitDeLaSesion(c, repo, sha);
+  clickDelGancho(c, KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question, KL.OPCION_LOCAL);
+  const primero = cierreDelTurno(c);
+  assert.ok(primero, 'el primer cierre avisa');
+  assert.strictEqual(primero.decision, undefined, `no retiene el cierre: ${JSON.stringify(primero)}`);
+  assert.match(primero.systemMessage, /quedó sólo en local, como eligió la persona en el cuadro/);
+  assert.match(primero.systemMessage, new RegExp(`historia @ ${sha.slice(0, 7)}`));
+  assert.match(primero.systemMessage, /\/wip/);
+  assert.strictEqual(cierreDelTurno(c), null, 'el segundo cierre no repite el aviso');
+});
+
+test('T6 UnpushedStop_NoChoiceLaterCommitOtherBranch_HoldsAsToday @T-2382', (t) => {
+  const c = casa(t);
+  // sin elección: retiene
+  const a = repoConCommit(c, 'sin-eleccion');
+  anotarCommitDeLaSesion(c, a.repo, a.sha, 'ses-a');
+  assert.strictEqual(cierreDelTurno(c, 'ses-a').decision, 'block');
+  // con elección y un commit posterior: retiene
+  const b = repoConCommit(c, 'posterior');
+  clickDelGancho(c, KL.pregunta({ repo: b.repo, sesion: 'ses-b', casa: c.home }).cuadro.questions[0].question, KL.OPCION_LOCAL, { sesion: 'ses-b' });
+  fs.writeFileSync(path.join(b.repo, 'd.txt'), 'después\n');
+  c.git(b.repo, ['add', '-A']); c.git(b.repo, ['commit', '-qm', 'después de elegir']);
+  anotarCommitDeLaSesion(c, b.repo, c.git(b.repo, ['rev-parse', 'HEAD']), 'ses-b');
+  const despues = cierreDelTurno(c, 'ses-b');
+  assert.strictEqual(despues.decision, 'block');
+  assert.match(despues.reason, /esta sesión commiteó/);
+  // con elección en una rama y un commit de la sesión en otra: retiene por la otra
+  const d = repoConCommit(c, 'otra-rama');
+  clickDelGancho(c, KL.pregunta({ repo: d.repo, sesion: 'ses-d', casa: c.home }).cuadro.questions[0].question, KL.OPCION_LOCAL, { sesion: 'ses-d' });
+  c.git(d.repo, ['checkout', '-q', '-b', 'otra', 'main']);
+  fs.writeFileSync(path.join(d.repo, 'e.txt'), 'otra\n');
+  c.git(d.repo, ['add', '-A']); c.git(d.repo, ['commit', '-qm', 'en otra rama']);
+  anotarCommitDeLaSesion(c, d.repo, c.git(d.repo, ['rev-parse', 'HEAD']), 'ses-d');
+  const otra = cierreDelTurno(c, 'ses-d');
+  assert.strictEqual(otra.decision, 'block');
+  assert.match(otra.reason, / otra @/);
+  assert.match(otra.reason, /quedó sólo en local/, 'la elegida se dice aparte, una vez');
+});
+
+test('T7 MarkerClear_LocalChoice_ClosesWithoutPr @T-2382', (t) => {
+  const c = casa(t);
+  const { repo, sha } = repoConCommit(c);
+  fs.mkdirSync(claudeDir(c.home), { recursive: true });
+  fs.symlinkSync(ROOT, path.join(claudeDir(c.home), 'agent-skills'));
+  fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
+  const story = path.join(repo, 'specs', 'story-9.9-resta.md');
+  fs.writeFileSync(story, '---\nstory: "9.9"\ntitle: "la resta"\nstatus: review\n---\n# Story 9.9\n');
+  const pasos = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'];
+  const activo = path.join(stateDir(c.home), 'active', `${SES}.json`);
+  fs.mkdirSync(path.dirname(activo), { recursive: true });
+  const runDir = path.join(repo, '.advisors', 'pipeline-runs', 'resta__9.9');
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(activo, JSON.stringify({ storyId: '9.9', sessionId: SES, storyPath: story, repoPath: repo, runDir, startedAt: new Date(Date.now() - 3600000).toISOString(),
+    stepScheme: 2, iterations: {}, checks: {}, stepsCompleted: pasos, stepsPending: [], deepReviewDone: true, dodRuntimeChecked: true, fileEvents: [{ path: path.join(repo, 'b.txt'), ts: new Date().toISOString() }] }));
+  const env = { ...c.env, CLAUDE_CODE_SESSION_ID: SES, TYCON_LANE_LLM: '0', TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off' };
+  const clear = () => spawnSync(process.execPath, [MARKER, 'clear'], { cwd: repo, env, input: '', encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  const sinEleccion = clear();
+  assert.strictEqual(sinEleccion.status, 2, sinEleccion.stderr);
+  assert.match(sinEleccion.stderr, /producto tiene commits de la corrida y sin pedido anotado/);
+  clickDelGancho(c, KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question, KL.OPCION_LOCAL);
+  const conEleccion = clear();
+  assert.strictEqual(conEleccion.status, 0, conEleccion.stderr);
+  assert.match(conEleccion.stderr, new RegExp(`producto: queda sólo en local, como eligió la persona en el cuadro \\(historia @ ${sha.slice(0, 7)}\\)`));
+  assert.ok(!fs.existsSync(activo), 'la ejecución quedó cerrada');
+});
+
+test('T8 Wip_ShowsLocalChoiceUntilPushed @T-2382', (t) => {
+  const c = casa(t);
+  const { repo } = repoConCommit(c);
+  clickDelGancho(c, KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question, KL.OPCION_LOCAL);
+  const { buildWip } = require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
+  const foto = () => buildWip({ home: c.home, projectsDir: path.join(c.dir, 'sin-proyectos'), sessionsDir: path.join(c.dir, 'sin-sesiones') }).text;
+  assert.match(foto(), /Quedaron sólo en local, porque lo eligió la persona: 1\n- repos\/producto → historia @ [0-9a-f]{7}/);
+  c.git(repo, ['push', '-q', 'origin', 'historia']);
+  assert.doesNotMatch(foto(), /Quedaron sólo en local/, 'subido, ya no se muestra');
+});

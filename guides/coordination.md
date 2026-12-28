@@ -1169,6 +1169,12 @@ ni falla por esto. En los repos del arnés, con una coordinadora viva, el result
 rojo) no sale por los canales: queda en `gates.log` con `aviso: 'cuidador'`, y la coordinadora lo recibe del cuidador
 de pedidos. Sin coordinadora viva, o con un repo de un producto entre los del camino corto, avisa como siempre.
 
+**Dejarlo local, también en un camino corto.** Si vas a preguntarle a la persona si se sube el commit, el cuadro es el
+que imprime `scripts/lib/keep-local-choice.js question --repo <carpeta>`, tal cual; si no ibas a preguntar, no preguntes.
+Con «Solo dejarlo local» elegido en ese cuadro, el aviso de trabajo sin subir lo dice una vez al cerrar el turno, sin
+retenerlo, y /wip lo muestra hasta que se suba. Un «dejalo local» escrito no cuenta, y un commit nuevo encima, otra
+rama u otro repo vuelven a pedir el empuje como siempre.
+
 **Los revisores de un arreglo no ensanchan su alcance.** Desde la segunda vuelta de revisores, lo que encuentran fuera de
 las líneas que cambió el arreglo pasa a seguimiento (`deuda: fuera-del-arreglo`) y no abre otra vuelta; un crítico
 también, y sale primero.
