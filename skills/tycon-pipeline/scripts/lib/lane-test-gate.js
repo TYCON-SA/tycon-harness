@@ -40,6 +40,80 @@ function tocadoDe(resultado) {
   return { porArchivo, sinDatos, sinCruce, ...(typeof cov.touched_lines_pct === 'number' ? { porcentaje: cov.touched_lines_pct } : {}) };
 }
 
+// decisión 345: lo que una prueba simula cuenta como probado, y una pantalla que el repo no mide o que no tiene pruebas
+// no se exige. Las pruebas se buscan en la copia (también las nuevas sin agregar), por el nombre de su archivo
+const PRUEBAS = ['*Test*.cs', '*test*.cs', '*.test.*', '*.spec.*', '*__tests__*'];
+const PANTALLA = /\.(tsx|jsx|vue|svelte|cshtml|razor)$/i;
+// .NET: un doble o una base de prueba; Jest y Vitest: el acceso simulado
+const DOBLE_NET = 'Mock<|Substitute\\.For|Fake|UseInMemoryDatabase|Sqlite|Testcontainers|MsSqlContainer';
+const DOBLE_JS = "jest\\.mock\\(|vi\\.mock\\(|['\"]msw(/|['\"])";
+const TOPE_DE_ARCHIVOS = 50;
+const aRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// el código de un proyecto de pantallas (su package.json más cercano usa un framework de pantallas) es parte de la pantalla
+const DE_PANTALLAS = /^(react|react-dom|vue|svelte|@angular\/core|next|preact|solid-js)$/;
+const CODIGO_JS = /\.[cm]?[jt]sx?$/i;
+
+/**
+ * ¿El package.json más cercano a `f`, sin salir de `repo`, usa un framework de pantallas? Uno que no se lee, no; una ruta
+ * absoluta o que sube de carpeta, tampoco: no se mira afuera del repo.
+ */
+function deUnProyectoDePantallas(repo, f) {
+  if (path.isAbsolute(f) || f.split(/[\\/]/).includes('..')) return false;
+  for (let d = path.dirname(f); ; d = path.dirname(d)) {
+    let pkg = null;
+    try { pkg = JSON.parse(fs.readFileSync(path.join(repo, d, 'package.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') return false; }
+    if (pkg) return [pkg.dependencies, pkg.devDependencies, pkg.peerDependencies].some((x) => x && typeof x === 'object' && Object.keys(x).some((k) => DE_PANTALLAS.test(k)));
+    if (d === '.' || d === path.dirname(d)) return false;
+  }
+}
+
+/**
+ * Lo no cubierto de `tocado` que no se exige: `{ simuladas, noExigidas, sinSaber }`. `simuladas`: el archivo .cs cuya
+ * clase o interfaz nombra una prueba con un doble o una base de prueba, o el módulo que una prueba importa y cuyo acceso
+ * simula. `noExigidas`: la pantalla sin datos de cobertura o que ninguna prueba importa, y el código sin datos de un
+ * proyecto de pantallas. `sinSaber`: por qué no se pudo leer las pruebas; entonces no se sabe, y la decisión lo deja
+ * escrito sin anotar ningún archivo. Mira hasta `TOPE_DE_ARCHIVOS`: los que pasan el tope se anotan como siempre. Sólo
+ * lee con `git grep` y los package.json. Nunca tira.
+ */
+function loQueNoSeExige({ repo, tocado } = {}) {
+  const t = tocado && typeof tocado === 'object' ? tocado : {};
+  const porArchivo = t.porArchivo && typeof t.porArchivo === 'object' ? t.porArchivo : {};
+  const sinCubrir = Object.keys(porArchivo).filter((f) => (Number(porArchivo[f].medibles) || 0) > 0 && (Number(porArchivo[f].cubiertas) || 0) === 0);
+  const sinDatos = Array.isArray(t.sinDatos) ? t.sinDatos.map(String) : [];
+  const candidatos = [...new Set([...sinCubrir, ...sinDatos])].sort().slice(0, TOPE_DE_ARCHIVOS);
+  const r = { simuladas: [], noExigidas: [], sinSaber: null };
+  if (!candidatos.length) return r;
+  // `git grep -l` sale con 1 si no encontró nada; con otro código no se pudo leer. Con `-z`, cada ruta tal cual y
+  // separada por un nulo: sin él, git cita la ruta con una tilde o una eñe y la segunda búsqueda no la encuentra
+  const { runGit } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const grep = (args, en = PRUEBAS) => {
+    const g = runGit(repo, ['grep', '-l', '-z', '-I', '--untracked', ...args, '--', ...en], { timeout: 30000, maxBuffer: 64 * 1024 * 1024 });
+    if (g.error || (g.status !== 0 && g.status !== 1)) throw new Error(`no pude leer las pruebas de ${path.basename(String(repo))} (${g.err.split('\n')[0] || `salió con ${g.status}`})`);
+    return g.ok ? g.out.split('\0').filter(Boolean) : [];
+  };
+  try {
+    for (const f of candidatos) {
+      const net = /\.cs$/i.test(f);
+      // en .NET, la clase: lo de antes del primer punto (`Servicio.Parte.cs` es la clase parcial `Servicio`); si no, el
+      // módulo sin su extensión (`api.service.ts` se importa como `./api.service`)
+      const nombre = net ? path.basename(f).split('.')[0] : path.basename(f).replace(/\.[^.]*$/, '');
+      if (!nombre) continue;
+      if (sinDatos.includes(f) && CODIGO_JS.test(f) && deUnProyectoDePantallas(repo, f)) { r.noExigidas.push(f); continue; }
+      if (PANTALLA.test(f)) {
+        const importan = sinDatos.includes(f) ? [] : grep(['-E', `[/'"]${aRegex(nombre)}(\\.[a-z]+)?['"]`]);
+        if (!importan.length) r.noExigidas.push(f);
+        continue;
+      }
+      // el nombre, como texto literal; las pruebas que lo nombran, como rutas literales (un `[` en el nombre no es patrón)
+      const nombran = net ? grep(['-w', '-F', '-e', nombre, '-e', `I${nombre}`]) : grep(['-E', `[/'"]${aRegex(nombre)}(\\.[cm]?[jt]sx?)?['"]`]);
+      if (nombran.length && grep(['-E', net ? DOBLE_NET : DOBLE_JS], nombran.map((p) => `:(literal)${p}`)).length) r.simuladas.push(f);
+    }
+  } catch (e) {
+    return { simuladas: [], noExigidas: [], sinSaber: e.message };
+  }
+  return r;
+}
+
 /** La base del carril para el repo, si quedó anotada con un commit; si no, el portón busca la suya. */
 function baseDelCarril(carril, repo, mismoRepo = (a, b) => a === b) {
   const bases = (carril && carril.bases) || {};
@@ -87,7 +161,7 @@ function correr({ repo, base = null, porton = PORTON, lanzamiento = {} } = {}) {
     if (fs.statSync(informe).mtimeMs !== antes) resultado = JSON.parse(fs.readFileSync(informe, 'utf8'));
   } catch (_) { resultado = null; }
   const tocado = resultado ? tocadoDe(resultado) : { porArchivo: {}, sinDatos: [], sinCruce: `el portón no dejó su informe (salió con ${codigo})` };
-  return { codigo, salida, tocado };
+  return { codigo, salida, tocado: { ...tocado, ...loQueNoSeExige({ repo, tocado }) } };
 }
 
-module.exports = { correr, tocadoDe, baseDelCarril, lanzamientoDelPorton, PORTON };
+module.exports = { correr, tocadoDe, loQueNoSeExige, baseDelCarril, lanzamientoDelPorton, PORTON };

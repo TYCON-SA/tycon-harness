@@ -453,7 +453,21 @@ function buscarEnRepo(repo, rels, { sha, cambios = [], senales, git = gitPorDefe
     // lo sin seguimiento se mira archivo por archivo, sin juntar sus líneas: una carpeta generada sin ignorar (un giga de
     // texto) no queda entera en memoria (T-2368). Sus hallazgos van después de los del diff, como siempre
     const deLoNuevo = [];
+    // git lista un repo que está dentro de este (con commits o sin) como `carpeta/`, y un enlace a una carpeta como un
+    // archivo más. Lo de adentro no es de este repo y git no lo guarda en él: se avisa con su nombre y no se lee (T-2368).
+    // Cualquier otra cosa que no se pueda leer sigue dejando la medición incompleta
+    const otraCarpeta = (rel) => {
+      if (!sinSeguirDeGit.has(rel)) return null;
+      const abs = path.join(repo, rel);
+      try {
+        if (rel.endsWith('/')) { fs.lstatSync(path.join(abs, '.git')); return 'repo'; }
+        return fs.lstatSync(abs).isSymbolicLink() && fs.statSync(abs).isDirectory() ? 'enlace' : null;
+      } catch (_) { return null; }
+    };
     for (const rel of rels.filter((r) => sinSeguirDeGit.has(r) || !sha)) {
+      const otra = otraCarpeta(rel);
+      if (otra === 'repo') { avisos.push(`${quien}: ${rel.replace(/\/$/, '')} es otro repo dentro de ${repo}: no se revisaron sus archivos (git no los guarda en este repo)`); continue; }
+      if (otra === 'enlace') { avisos.push(`${quien}: ${rel} es un enlace a otra carpeta, dentro de ${repo}: no se revisaron sus archivos (git no los guarda en este repo)`); continue; }
       let txt;
       try {
         const bytes = fs.readFileSync(path.join(repo, rel));

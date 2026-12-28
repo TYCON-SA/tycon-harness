@@ -1444,11 +1444,13 @@ function cmdAdhoc(sub, payloadJson) {
     // el modo de trabajo (scripts/lib/work-mode-choice.js, detrás de su LIVE: apagado hasta la salida de los modos), con la
     // vía de la firma y antes de escribir el carril. La carpeta del cambio es la de la sesión destino (o la de --repo)
     const trasLaFirma = modoTrasLaFirma({ WMC: cargarWMC(), ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
-      firma: { via, automatica: !!r.automatica }, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: !!existing });
+      firma: { via, automatica: !!r.automatica }, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: !!existing });
     if (trasLaFirma.negado) {
       if (trasLaFirma.texto) console.error(trasLaFirma.texto);
-      appendLog('gates.log', { name: 'adhoc-mode', status: 'denied', reason: 'modo-con-historia', modo: trasLaFirma.negado.workMode.id, destino, via });
-      console.error(`marker.js adhoc set: el modo ${trasLaFirma.negado.workMode.nombre} lleva historia: arrancá la corrida con \`pipeline.js start\`. No abrí el camino corto.`);
+      // sin `workMode`: la delegación no puso ninguno, y el texto de arriba ya dijo por qué
+      const { workMode } = trasLaFirma.negado;
+      appendLog('gates.log', { name: 'adhoc-mode', status: 'denied', reason: workMode ? 'modo-con-historia' : 'delegado-sin-modo', ...(workMode ? { modo: workMode.id } : {}), destino, via });
+      console.error(`marker.js adhoc set: ${workMode ? `el modo ${workMode.nombre} lleva historia: arrancá la corrida con \`pipeline.js start\`` : 'esto lo abre una persona, o va con historia (`pipeline.js start`)'}. No abrí el camino corto.`);
       process.exit(2);
     }
     const modoAbierto = trasLaFirma.modoDelCarril;
@@ -1609,10 +1611,11 @@ const controlesQuePide = (copia) => Object.keys((copia && copia.steps) || {})
  * El modo de trabajo del camino corto que se abre. El cuadro lo ve y lo contesta la sesión que corre el comando, también
  * con `--for-session`: el gancho anota el click con esa sesión, así que el registro se busca con ella y no con la destino.
  * Ofrece sólo los modos sin historia: uno con historia no abre el camino corto, y elegirlo gastaba la firma. `firma` es
- * la vía de la firma de abrir (`{ via, automatica }`). `soloConClick`: no registra sin el click de una persona (un carril
- * que ya estaba abierto: ampliarlo no elige un modo por nadie).
+ * la vía de la firma de abrir (`{ via, automatica }`) y `why` el motivo del arreglo, que queda de nota si nadie eligió:
+ * con una firma delegada y la persona ausente, el registro va en un modo sin historia. `soloConClick`: no registra sin el
+ * click de una persona (un carril que ya estaba abierto: ampliarlo no elige un modo por nadie).
  */
-function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, soloConClick = false }) {
+function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null, soloConClick = false }) {
   if (!WMC) return null;
   let modos = null;
   // un registro sin la lista de los modos (otra versión) arma el cuadro sin filtrar, como antes de la lista
@@ -1624,22 +1627,28 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, soloConClic
   }
   // el click es de quien contestó el cuadro (quienLlama); la ficha de la prioridad, de la sesión que trabaja el cambio
   return WMC.atEntry({ live: WMC.LIVE, repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}),
-    ...(firma ? { firma } : {}), ...(modos ? { modos, porque: CUADRO_SIN_HISTORIA } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
+    ...(firma ? { firma, why } : {}), ...(modos ? { modos, porque: CUADRO_SIN_HISTORIA } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
 }
 
 /**
  * El modo después de la firma y antes de escribir el carril: registra el de la rama si todavía no tiene uno y lo lee.
  * El arreglo de un rojo de CI no lo mira. Devuelve `{ modoDelCarril, texto?, negado? }`: `negado`, el modo de historia
- * corta que quedó registrado, y el carril no se escribe. Uno de historia completa abre como hoy, sin modo.
+ * corta que quedó registrado (vacío si la delegación no pudo poner uno), y el carril no se escribe. Uno de historia
+ * completa abre como hoy, sin modo.
  */
-function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, firma, leer, soloConClick = false }) {
+function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, firma, why, leer, soloConClick = false }) {
   if (ciRojo) return { modoDelCarril: null };
-  if (yaElegido) return { modoDelCarril: yaElegido };
   // la sesión que corre el comando; en la terminal de la persona, sin sesión propia, la del pedido
   const quienLlama = propia && propia !== '_nosession' ? propia : sid;
-  const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, soloConClick });
+  if (yaElegido) {
+    // al abrir por delegación, otra tanda de la rama puede tener un modo con historia: uno de historia completa abre como hoy
+    const noBaja = WMC && firma && firma.via === 'delegacion' && !soloConClick ? WMC.delegacionNoBaja({ live: WMC.LIVE, repo, sesion: quienLlama }) : null;
+    return noBaja && noBaja.historia !== 'full' ? { modoDelCarril: null, negado: {}, texto: `modo de trabajo: ${noBaja.motivo}` } : { modoDelCarril: yaElegido };
+  }
+  const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, why, soloConClick });
   if (!modo) return { modoDelCarril: null };
-  if (!modo.ok) return { modoDelCarril: null, texto: `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}` };
+  // lo delegado que no puede llevar un modo sin historia no abre, salvo sobre uno de historia completa: es el arnés de hoy
+  if (!modo.ok) return { modoDelCarril: null, ...(modo.negado && modo.historia !== 'full' ? { negado: {} } : {}), texto: `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}` };
   const registrado = `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}`;
   const leido = marcarComoHoy(leer());
   if (!abre(leido)) return { modoDelCarril: null, negado: leido, texto: registrado };
@@ -1682,8 +1691,8 @@ function modoParaAbrir({ ciRojo, actual, otraCopia, leer }) {
   return marcarComoHoy(leer());
 }
 
-// lo que todavía decide el dueño: si el predeterminado que eligió el registro sin persona (de noche) abre el camino corto
-// como hoy. Un «no» es poner false: ese registro se niega como uno de historia corta
+// el predeterminado que queda sin persona y sin una firma delegada abre el camino corto como hoy. Un «no» es poner false:
+// ese registro se niega como uno de historia corta
 const SIN_PERSONA_ABRE_COMO_HOY = true;
 /**
  * Un modo de historia completa («Funcionalidad nueva», el predeterminado) es el arnés de hoy (criterio 2): el camino corto

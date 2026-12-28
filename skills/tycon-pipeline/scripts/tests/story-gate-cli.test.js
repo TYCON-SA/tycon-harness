@@ -1457,7 +1457,22 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
   const carpeta = path.join(arriba, 'trabajo');
   fs.mkdirSync(carpeta);
   const work = '../../trabajo';
-  const parteReal = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'metrics', 'owner-cost.js');
+  // el parte de verdad corre desde una copia del arnés con su main: el freno da por leídos los módulos del arnés que carga
+  // sólo si están en main. El arnés de la prueba no sirve: su main depende del clon (el árbol del nocturno pone el
+  // público en un commit local). La otra copia no tiene main, y con ella el mismo parte frena
+  const HC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'harness-copy.js'));
+  const conMain = path.join(HC.harnessCopy(), 'skills', 'tycon-pipeline', 'scripts');
+  const sinMain = (() => {
+    const c = HC.makeCopy();
+    // sin las variables de git del ambiente: desde un gancho, GIT_DIR llevaría el borrado al repo de verdad
+    const env = { ...process.env };
+    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
+    execFileSync('git', ['-C', c, 'update-ref', '-d', 'refs/remotes/origin/main'], { stdio: 'pipe', env });
+    assert.notStrictEqual(spawnSync('git', ['-C', c, 'rev-parse', '-q', '--verify', 'refs/remotes/origin/main'], { env }).status, 0, 'la copia quedó sin main');
+    return path.join(c, 'skills', 'tycon-pipeline', 'scripts');
+  })();
+  const parteReal = path.join(conMain, '..', '..', '..', 'scripts', 'metrics', 'owner-cost.js');
+  const parteSinMain = path.join(sinMain, '..', '..', '..', 'scripts', 'metrics', 'owner-cost.js');
   // las opciones como las lee owner-cost.js: cada valor por `v()`, el destino en `a.out`
   const opciones = (cuerpo, destino) => "const fs = require('fs');\nconst path = require('path');\nfunction parseArgs(argv) {\n"
     + "  const a = { repos: [], out: null };\n  for (let i = 0; i < argv.length; i++) {\n    const k = argv[i];\n"
@@ -1583,11 +1598,13 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
       + "args.__dict__.update(out=os.path.join(args.repo, 'scripts', 'x'))\nopen(args.out, 'w').write('x')\n",
   };
   for (const [name, text] of Object.entries(scripts)) fs.writeFileSync(path.join(carpeta, name), text);
-  const consola = (command) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
+  // el freno sale del arnés de la prueba, o del de una copia (`scripts`): el parte de verdad se mide con el freno de la
+  // copia de donde sale, que es el árbol cuyo main mira
+  const consola = (command, scripts = SCRIPTS) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(scripts, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
   const result = {};
   // la clave, entera: cortada, dos comandos con la misma ruta larga quedaban en una y el segundo tapaba al primero
-  const cuenta = (cmd, esperado) => {
-    const frena = !consola(cmd).pasa;
+  const cuenta = (cmd, esperado, scripts = SCRIPTS) => {
+    const frena = !consola(cmd, scripts).pasa;
     result[cmd.split(work).join('W').split(clon).join('CLON').replace(/\s+/g, ' ')] = frena === (esperado === 'frena') ? esperado : (frena ? 'FRENA' : 'PASA');
   };
   for (const cmd of [
@@ -1603,11 +1620,18 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
     // ordena los archivos de la salida, así que adentro de una ruta no cuenta como una opción que escribe
     `node ${work}/lee-git.js --repo ${clon} --since 2026-12-19 --out ${work}/g.txt`,
     `node ${work}/lee-git.js --repo ${clon} --out ${carpeta}/g.txt`,
-    // el parte de verdad, que carga sus módulos del arnés: el caso 17 y el 16
-    `node ${parteReal} --repo . --since 2026-12-19 --until 2026-12-21`,
-    `node ${parteReal} --repo ../clon --since 2026-12-19 --until 2026-12-21 --out ${work}/parte-real.md`,
-    `node ${parteReal} --repo ${clon} --since 2026-12-19 --until 2026-12-21 --out ${carpeta}/parte-real.md`,
   ]) cuenta(cmd, 'pasa');
+  // el parte de verdad, que carga sus módulos del arnés: el caso 17 y el 16. Pasa con el arnés en main; sin main, lo que
+  // carga no está revisado y el mismo comando frena
+  for (const [parte, scripts, esperado] of [[parteReal, conMain, 'pasa'], [parteSinMain, sinMain, 'frena']]) {
+    for (const cmd of [
+      `node ${parte} --repo . --since 2026-12-19 --until 2026-12-21`,
+      `node ${parte} --repo ../clon --since 2026-12-19 --until 2026-12-21 --out ${work}/parte-real.md`,
+      `node ${parte} --repo ${clon} --since 2026-12-19 --until 2026-12-21 --out ${carpeta}/parte-real.md`,
+    ]) cuenta(cmd, esperado, scripts);
+  }
+  // sin main frena por lo que el lector no ve, no por otra cosa (el freno sin cargar, el guion que no está)
+  assert.match(String(consola(`node ${parteSinMain} --repo . --since 2026-12-19`, sinMain).block || ''), /lector de destinos no ve/);
   for (const cmd of [
     // python no entra en la excepción: ningún guion que destraba es de python
     `python3 ${work}/parte.py --repo . --out ${work}/parte.txt`,

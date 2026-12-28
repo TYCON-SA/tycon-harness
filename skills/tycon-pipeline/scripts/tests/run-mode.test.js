@@ -192,11 +192,16 @@ test('T15 Topes_Revisores_DelModo @story-9.7 @ac-14', () => {
   const casa = tmp('rm-casa-');
   const urgencia = marcador({ copia: fabrica('urgent') });
   const fn = marcador({ copia: fabrica('new-feature') });
-  assert.deepEqual(RR.tope({ repo: dir, home: casa, marker: urgencia }), { value: 1, source: 'modo', problems: [] });
-  assert.equal(RR.tope({ repo: dir, home: casa, marker: fn }).value, 3);
-  assert.equal(RR.tope({ repo: dir, home: casa, marker: fn }).source, 'modo');
+  // lo que el dev puso en su repo le gana al modo (T-2396)
+  assert.deepEqual(RR.tope({ repo: dir, home: casa, marker: urgencia }), { value: 5, source: 'repo', problems: [] });
+  assert.deepEqual(RR.tope({ repo: dir, home: casa, marker: fn }), { value: 5, source: 'repo', problems: [] });
   assert.equal(RR.tope({ repo: dir, home: casa, marker: marcador() }).value, 5, 'sin workMode, el del repo como hoy');
-  assert.equal(RR.topeSinMaquina({ repo: dir, home: casa, marker: urgencia }).value, 1, 'el renglón de run-lines lee el mismo');
+  // sin ajuste en el repo, el del modo
+  const { dir: sinAjuste } = repoDePrueba();
+  assert.deepEqual(RR.tope({ repo: sinAjuste, home: casa, marker: urgencia }), { value: 1, source: 'modo', problems: [] });
+  assert.equal(RR.tope({ repo: sinAjuste, home: casa, marker: fn }).value, 3);
+  assert.equal(RR.tope({ repo: sinAjuste, home: casa, marker: fn }).source, 'modo');
+  assert.equal(RR.topeSinMaquina({ repo: sinAjuste, home: casa, marker: urgencia }).value, 1, 'el renglón de run-lines lee el mismo');
   // los seis lectores le pasan el marcador: se mira en su código
   const lectores = {
     'lib/pipeline-advisor-context.js': /rr\.tope\(\{[^}]*marker:/,
@@ -327,7 +332,13 @@ test('T5 PipelineStart_ConRegistro_PendientesDelModo @story-9.7 @ac-3', () => {
 test('T13 PipelineStart_ModoSinHistoria_NoArranca @story-9.7 @ac-12', () => {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
-  const r = E.arrancar('s-t13');
+  let r = E.arrancar('s-t13');
+  if (WMC.LIVE) {
+    // con la llave prendida, un registro sin historia vuelve a ofrecer el cuadro: la persona contesta «Cambio chico»
+    const q = JSON.parse(r.stdout).pauses.find((x) => x.id === 'modo-sin-elegir').cuadro.questions[0].question;
+    clickear(E.casa, 's-t13', q, 'Cambio chico', Date.now());
+    r = E.arrancar('s-t13');
+  }
   const out = JSON.parse(r.stdout);
   const p = (out.pauses || []).find((x) => x.id === 'modo-sin-historia');
   assert.ok(p, r.stdout);
@@ -844,9 +855,18 @@ test('T33 Constancia_CierreDespuesDelMerge @story-9.7 @ac-7 @ac-32', () => {
   fs.rmSync(G.activo('s-t33c'), { force: true });
   // la historia quedó in-progress sin corrida: se reabre como la reabre una persona, y arranca otra corrida
   fs.writeFileSync(G.story, fs.readFileSync(G.story, 'utf8').replace(/^status: in-progress$/m, 'status: ready-for-dev'));
-  const otra = G.arrancar('s-t33d');
-  assert.equal(otra.status, 0, otra.stderr + otra.stdout);
-  assert.equal(fs.existsSync(lugarG.file), false, 'sin modo, el arranque la borra');
+  let otra = G.arrancar('s-t33d');
+  if (WMC.LIVE) {
+    // con la llave prendida, el arranque sin registro pide el modo: la persona contesta otro que el de la constancia vieja
+    const q = JSON.parse(otra.stdout).pauses.find((x) => x.id === 'modo-sin-elegir').cuadro.questions[0].question;
+    clickear(G.casa, 's-t33d', q, 'Funcionalidad nueva', Date.now());
+    otra = G.arrancar('s-t33d');
+    assert.equal(otra.status, 0, otra.stderr + otra.stdout);
+    assert.notEqual(fs.existsSync(lugarG.file) && fs.readFileSync(lugarG.file, 'utf8'), guardada, 'el arranque no deja la constancia vieja');
+  } else {
+    assert.equal(otra.status, 0, otra.stderr + otra.stdout);
+    assert.equal(fs.existsSync(lugarG.file), false, 'sin modo, el arranque la borra');
+  }
   fs.mkdirSync(path.dirname(lugarG.file), { recursive: true });
   fs.writeFileSync(lugarG.file, guardada);
   assert.match(RM.checkStamp(G.leer('s-t33d')) || '', /constancia del modo/, 'repuesta, el cierre frena');

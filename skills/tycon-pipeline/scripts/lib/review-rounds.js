@@ -8,9 +8,10 @@
  * vuelta extra no es trámite ni se delega.
  *
  *   · `tope({ repo, env, home, stateDir })`: `{ value, source, problems }`. `review.max_rounds` del repo
- *     (`.tycon/advisors.yaml`, lo commiteado: bajar el tope afloja y aflojar exige commit) › la organización
- *     (`review.max_rounds` de team-repos.json, que se edita en el sitio) › 3. Un valor fuera de 1 a 6 no se usa y lo dice.
- *     Vale para la revisión del plan y para la del código. No hay ajuste por máquina.
+ *     (`.tycon/advisors.yaml`, lo commiteado: bajar el tope afloja y aflojar exige commit) › el modo de trabajo de la
+ *     corrida › la organización (`review.max_rounds` de team-repos.json, que se edita en el sitio) › 3. Un valor fuera de
+ *     1 a 6 no se usa y lo dice. `topeSinMaquina({ …, paso: 'plan-review' })` da el mismo orden para la revisión del
+ *     plan. No hay ajuste por máquina.
  *   · `clase(regla, { prefijos })`: 'seguridad' | 'datos' | null.
  *   · `abiertos(hallazgos, opts)`: los hallazgos abiertos o diferidos, con `bloquea` en los críticos de esas clases.
  *   · `vueltas(marker)`: cuántas vueltas lanzaron revisores.
@@ -102,12 +103,12 @@ function ajusteViejoDeLaMaquina({ home, stateDir }) {
   return `${path.join(dir, ARCHIVO_MAQUINA)}: el ajuste del tope por máquina ya no existe y se ignora; el tope lo fijan la organización (review.max_rounds en el sitio) y el repo (.tycon/advisors.yaml). Podés borrar el archivo`;
 }
 /**
- * El tope: el del modo de trabajo de la corrida (`marker.workMode`, lib/run-mode.js), que es la única fuente cuando
- * está; si no, el repo › la organización › 3.
+ * El tope de `paso` ('reviewers' o 'plan-review'): el repo › el modo de trabajo de la corrida (`marker.workMode`,
+ * lib/run-mode.js) › la organización › 3. Lo que el dev puso en su repo, commiteado, le gana al modo; la organización
+ * no, porque su valor ya lo llevan los modos (lo pasa el programa que convierte a modos). Con modo y sin ajuste del
+ * repo, el del modo; sin modo, el de la organización.
  */
-function topeSinMaquina({ repo, env, home, marker = null }) {
-  const delModo = require('./run-mode.js').capOf(marker, 'reviewers');
-  if (delModo) return { ...delModo, problems: [] };
+function topeSinMaquina({ repo, env, home, marker = null, paso = 'reviewers' }) {
   const problems = [];
   if (repo) {
     let txt = null;
@@ -122,6 +123,8 @@ function topeSinMaquina({ repo, env, home, marker = null }) {
       problems.push(`review.max_rounds de .tycon/advisors.yaml: tiene que ser un entero de ${MINIMO} a ${MAXIMO} (es ${JSON.stringify(v)}); no se usa`);
     }
   }
+  const delModo = require('./run-mode.js').capOf(marker, paso);
+  if (delModo) return { ...delModo, problems };
   const org = deLaOrganizacion({ env, home });
   problems.push(...org.problems);
   if (org.review && org.review.max_rounds !== undefined) {

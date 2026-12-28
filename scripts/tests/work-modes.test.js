@@ -251,7 +251,10 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // arrancar una ejecución
   // y los que sólo VALIDAN contra los modos: las reglas que suman controles (9.9) leen los ids de los modos para decir
   // si una regla nombra uno que existe, y la versión que pide la capa; no deciden nada por el modo de una corrida
-  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js')]);
+  // y los que sólo MUESTRAN los modos: la pestaña «Cómo trabaja» del sitio (9.18, criterio 14) los lee para decir qué
+  // pasos hace cada uno, detrás de su LIVE; no decide nada de una corrida
+  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js'),
+    path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'how-it-works.js')]);
   // y el que los ESCRIBE a mano: pasa las opciones viejas del perfil a los modos. Lo corre quien mantiene el perfil y
   // ninguna otra pieza lo nombra (`llaman`, abajo): no decide nada en una corrida
   const CONVIERTE = path.join(ROOT, 'scripts', 'tools', 'convert-to-modes.js');
@@ -532,6 +535,18 @@ test('WorkModes_PasosDelModo_SalenDeLaTablaDePasos — los mismos pasos, nombres
   // cada paso de la tabla de la ejecución que un modo corre sale de algún paso del modo; Hallazgos, sólo con una revisión
   const corridos = new Set(WM.MODE_STEPS.flatMap((s) => s.runs));
   assert.deepEqual(STEPS.map((s) => s.id).filter((id) => !corridos.has(id)), []);
+});
+
+test('T34 WorkModes_AccionEnPasoApagado @story-9.14 @ac-34', () => {
+  // con el paso apagado nada corre su acción: el modo no vale, en vez de prometer una que nunca corre
+  for (const momento of ['before', 'after']) {
+    const m = conAccion('improvement', 'approve-plan', momento, [{ action: 'p/a', stop_on_fail: true }]);
+    assert.deepEqual(WM.validateMode(m, { key: 'improvement' }), [], 'prendido, vale');
+    m.steps['approve-plan'].on = false;
+    assert.ok(WM.validateMode(m, { key: 'improvement' }).some((p) => p.includes('steps.approve-plan.actions: el paso está apagado: no lleva acciones extra')));
+  }
+  const sinAcciones = factory('improvement'); sinAcciones.steps['approve-plan'].on = false;
+  assert.ok(!WM.validateMode(sinAcciones, { key: 'improvement' }).some((p) => /acciones extra/.test(p)), 'apagado y sin acciones, nada que decir');
 });
 
 test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {
