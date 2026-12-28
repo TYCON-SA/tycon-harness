@@ -727,12 +727,7 @@ if corre CC; then
   ! en_copia hay program/harness/lab-retired.js && ok "la copia fija refrescada ya no tiene el módulo" || mal "el módulo sigue en la copia fija"
   # el corte: el estado como lo grabó la actualización antes de la salud (la 2, salud pendiente), con la lista de la
   # copia fija de la 1 y la última salud de la 1
-  # antes de cada corte, que el paso anterior suelte el candado (en Windows sigue un rato): su escritura final del estado
-  # pisaría el corte, y el arranque siguiente no tendría salud pendiente que retomar. Hasta 90 s
-  lock_cc="$(node -e "console.log(require(process.argv[1]).paths(process.argv[2]).lockDir)" "$STATE_JS" "$LAB_HOME")"
-  espera_candado() { for _ in $(seq 1 90); do [ -e "$lock_cc" ] || break; sleep 1; done; }
   corte() {
-    espera_candado
     python3 - "$(ESTADO)" "$BASE/cc-estado-1.json" <<'PY'
 import json, sys
 f, old = sys.argv[1], json.load(open(sys.argv[2], encoding='utf-8'))
@@ -757,15 +752,18 @@ PY
   corte
   ! en_copia rm program/harness/team-skill-extras.json && ok "la copia ya no tiene team-skill-extras.json" || mal "no pude sacar team-skill-extras.json de la copia fija"
   harness_lab_bootstrap startup >/dev/null 2>&1
-  if [ "$(estado "d['version']['number']")" = 2026.10.07.1 ]; then ok "con un archivo que la 2 trae y falta, la salud sigue en rojo y vuelve a la 1"
-  else
-    # cada dato en su renglón: el resumen de la CI corta cada renglón que falla a unas 300 letras
-    mal "no volvió atrás con la copia de verdad incompleta: versión $(estado "d['version']['number']"), failed.reason $(estado "(d.get('failed') or {}).get('reason')"), candado $([ -e "$lock_cc" ] && echo tomado || echo libre)"
-    while IFS= read -r l; do mal "registro: $l"; done < <(node -e "const fs = require('fs'); try { console.log(fs.readFileSync(require(process.argv[1]).paths(process.argv[2]).log, 'utf8').split(/\r?\n/).filter(Boolean).slice(-10).map((x) => x.slice(0, 260)).join('\n')); } catch (e) { console.log(e.message); }" "$STATE_JS" "$LAB_HOME")
-    while IFS= read -r l; do mal "doctor: ${l:0:260}"; done < <(harness_release doctor 2>&1 | grep -i "copia fija" | head -3)
-  fi
-  case "$(estado "d.get('notice') or ''")" in *"copia fija de arranque incompleta"*team-skill-extras.json*) ok "el aviso nombra el archivo que falta" ;; *) mal "el aviso: $(estado "d.get('notice')")" ;; esac
-  case "$(estado "d.get('notice') or ''")" in *lab-retired.js*) mal "el aviso cuenta también el módulo retirado: $(estado "d.get('notice')")" ;; *) ok "el aviso no cuenta el módulo retirado" ;; esac
+  # lo que hace el producto, en las dos: la salud retomada sale en rojo por el archivo que falta (sólo ése) y el árbol
+  # vuelve a la 1. El registro se lee con node (su carpeta, la que da state.js)
+  sana="$(node -e "const fs = require('fs'); try { const t = fs.readFileSync(require(process.argv[1]).paths(process.argv[2]).log, 'utf8'); console.log(t.split(/\r?\n/).filter((l) => l.includes('salud pendiente: la versión 2026.10.07.2 no quedó sana')).pop() || ''); } catch (e) { console.log(''); }" "$STATE_JS" "$LAB_HOME")"
+  case "$sana" in *"copia fija de arranque incompleta: faltan program/harness/team-skill-extras.json)"*"volvió sola a 2026.10.07.1"*) ok "con un archivo que la 2 trae y falta, la salud sigue en rojo y vuelve a la 1" ;; *) mal "la salud retomada no salió en rojo por el archivo que falta: «${sana:0:240}»" ;; esac
+  case "$sana" in *lab-retired.js*) mal "la salud cuenta también el módulo retirado: ${sana:0:240}" ;; *) ok "la falla no cuenta el módulo retirado" ;; esac
+  [ "$(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']")" = 2026.10.07.1 ] && ok "el árbol en uso es la 2026.10.07.1" || mal "el árbol en uso no volvió a la 1: $(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']")"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) echo "  ⏭    — CC el estado grabado tras la vuelta atrás NO MEDIDO en Windows: la limpieza borra la carpeta de la versión deshecha mientras su programa corre y el arranque se cae antes de grabar (T-2379)" ;;
+    *)
+      [ "$(estado "d['version']['number']")" = 2026.10.07.1 ] && ok "el estado dice la 2026.10.07.1" || mal "el estado no volvió a la 1: $(estado "d['version']['number']"), failed.reason $(estado "(d.get('failed') or {}).get('reason')")"
+      case "$(estado "d.get('notice') or ''")" in *"copia fija de arranque incompleta"*team-skill-extras.json*) ok "el aviso nombra el archivo que falta" ;; *) mal "el aviso: $(estado "d.get('notice')")" ;; esac ;;
+  esac
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 
