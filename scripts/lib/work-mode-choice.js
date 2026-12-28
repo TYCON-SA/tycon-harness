@@ -29,8 +29,7 @@
  *   · Subir de modo (el nuevo tiene prendido todo lo que tenía el vigente) vale siempre; bajar, sólo antes de programar.
  *   · Un registro se acepta sólo con su cuadro en el registro de aprobaciones de ESTA máquina: uno traído de otra rama u
  *     otra máquina sale rechazado. La CI todavía no lo verifica.
- *   · Un registro sin persona no tapa el modo que eligió una persona. Si pide menos que el predeterminado de hoy, al entrar
- *     se vuelve a preguntar.
+ *   · Un registro sin persona no tapa el modo que eligió una persona.
  *   · Lo que la coordinadora dejó elegido para una carpeta vale 12 horas, y sólo para el trabajo de esa rama.
  *   · Un registro que no se puede leer no es «sin modo»: se dice.
  *   · Con menos de dos modos activos no hay nada que elegir: ni cuadro ni registro.
@@ -368,8 +367,7 @@ function deOtraRama(repo, pendiente, cambio) {
  * para esta carpeta; el click de la persona (o la constancia de Codex) en el cuadro de `askFor`; con `sigueVigente` (las
  * entradas), el modo que la rama ya tiene, sin escribir otro registro; sin persona presente, el predeterminado.
  * `{ ok, archivo, registro, aviso? }` (`aviso`: la elección que se descartó sin la persona, o un registro ilegible) o
- * `{ ok: false, motivo, sinClick?, porque?, negado?, historia? }`: con `sinClick`, falta una respuesta que valga (`porque`
- * va en la pregunta); con `negado`, la delegación no pone un modo (`historia`, la del que la rama ya tiene).
+ * `{ ok: false, motivo, sinClick?, negado?, historia? }`: con `sinClick`, falta una respuesta que valga; con `negado`, la delegación no pone un modo (`historia`, la del que la rama ya tiene).
  */
 function record(o = {}) {
   if (!on(o)) return { ok: false, motivo: APAGADO };
@@ -404,16 +402,10 @@ function record(o = {}) {
   // un click anterior al modo vigente no es una elección nueva, salvo que ése sea el predeterminado que se puso sin la persona
   const anterior = (x) => Boolean(vig) && vig.como !== 'sin-persona' && Date.parse(x.ts) < Date.parse(vig.en);
   const ajeno = o.sigueVigente === true && deLaRama.rechazados.map((x) => ({ reg: leerJson(x.archivo), porque: x.motivo })).find(({ reg: x }) => deEste(x) && !(vig && Date.parse(x.en) <= Date.parse(vig.en)));
-  // un predeterminado puesto sin la persona que pide menos que el de hoy no alcanza para seguir: ella lee en la misma
-  // pregunta por qué se le pregunta otra vez, y lo que elija se compara con el de hoy
-  const menos = o.sigueVigente === true && vig && vig.como === 'sin-persona' && vig.copia.default === true && !sube(def, vig.copia)
-    ? `el modo que trae esta rama no lo eligió nadie, y pide menos que «${def.name}»` : null;
-  const porque = menos ? `Te lo preguntamos otra vez porque ${menos}` : o.porque;
-  const piso = menos ? def : vig && vig.copia;
   const causa = o.presencia && typeof o.presencia === 'object' && 'causa' in o.presencia ? o.presencia.causa : sinPersonaDe({ casa, sesion, ahora });
   // un modo sin historia no sirve para arrancar una historia: con la persona presente se vuelve a preguntar, y el que puso
   // una delegación no lo eligió nadie
-  const sigue = o.sigueVigente === true && vig && !menos && (o.historia == null || vig.copia.story !== 'none' || (causa && vig.sin_persona_por !== DELEGACION));
+  const sigue = o.sigueVigente === true && vig && (o.historia == null || vig.copia.story !== 'none' || (causa && vig.sin_persona_por !== DELEGACION));
   // los 30 minutos del click se midieron hasta el open, que dejó la pendiente con su hora: una sesión que tarda en
   // arrancar no pierde la elección, hasta las 12 horas. La pendiente la escribe sólo openChoice (la carpeta del estado no
   // se toca a mano)
@@ -424,7 +416,7 @@ function record(o = {}) {
   if (p && p.ok && !viejo && pasada) p = { ok: false, motivo: `la elección «${una(p.click.respuesta, 60)}» venció sin usarse: la sesión se abrió hace más de ${VENCE_TAREA_MIN / 60} horas` };
   const pedido = p && p.ok && !viejo ? delNombre(activos, p.click.respuesta) : null;
   // por qué no vale la elección más nueva: con la persona presente se vuelve a preguntar, aunque la rama ya tenga modo
-  let motivo = ajeno ? `la rama tiene un modo que esta máquina no puede dar por elegido: ${una(ajeno.porque, 120)}` : menos || (!vig && noLei) || SIN_ELEGIR;
+  let motivo = ajeno ? `la rama tiene un modo que esta máquina no puede dar por elegido: ${una(ajeno.porque, 120)}` : (!vig && noLei) || SIN_ELEGIR;
   if (p && !pedido && !viejo) motivo = p.ok ? `«${una(p.click.respuesta, 60)}» no es un modo activo: valen ${nombres(activos)}` : p.motivo;
   // la propuesta sin persona vale mientras la persona siga ausente: si volvió antes de que arranque la sesión, se
   // descarta y la elección va por su cuadro. Tampoco vale si la rama ya tiene modo. La elección vencida o sin un modo
@@ -434,7 +426,7 @@ function record(o = {}) {
     pendiente = null;
   }
   // el click vale también si la persona se fue después de contestar: `presente` arma el mismo cuadro para buscarlo
-  const c = sesion ? askFor({ ...o, porque, casa, live: true, cambio, tanda, presente: true }) : {};
+  const c = sesion ? askFor({ ...o, casa, live: true, cambio, tanda, presente: true }) : {};
   const click = sesion ? clickDe(casa, sesion, c.pregunta, ahora) : null;
   const term = click || !sesion ? null : terminalDe(casa, sesion, c.sello, ahora);
   const contestado = [click || term].find((x) => x && !anterior(x));
@@ -482,7 +474,7 @@ function record(o = {}) {
     const nota = o.proposal ? `la coordinadora habría propuesto «${una(o.proposal, 60)}»${o.why ? `: ${una(o.why, 200)}` : ''}` : null;
     reg = { ...vacio, modo: def.id, nombre: def.name, como: 'sin-persona', eligio: null, nota, sin_persona_por: causa, sesion: causa === 'proceso' ? null : sesion, copia: def };
   } else {
-    if (!r) return { ok: false, motivo, sinClick: true, porque };
+    if (!r) return { ok: false, motivo, sinClick: true };
     reg = { ...vacio, modo: elegido.id, nombre: elegido.name, como: click ? 'click' : 'terminal', eligio: devDe(repo), copia: elegido };
     gastar = { click: r, via: click ? 'click' : 'terminal' };
   }
@@ -490,14 +482,14 @@ function record(o = {}) {
   reg.huella_modo = huellaModo(reg.copia);
 
   // subir vale siempre; bajar, sólo sin código
-  if (piso && !sube(piso, reg.copia)) {
+  if (vig && !sube(vig.copia, reg.copia)) {
     const f = primerCodigo(repo, o.base);
-    if (f && f.ciego) return { ok: false, motivo: `bajar de modo sólo vale antes de programar, y no pude mirar el código del cambio (${f.ciego}). El vigente sigue siendo «${piso.name}»` };
+    if (f && f.ciego) return { ok: false, motivo: `bajar de modo sólo vale antes de programar, y no pude mirar el código del cambio (${f.ciego}). El vigente sigue siendo «${vig.nombre}»` };
     // rechazada no espera: la pendiente la tomaría el cambio siguiente de esta carpeta, y el click volvería a rechazarse o
     // a darse por vencido en cada entrada. Se gastan también los de antes en el mismo cuadro: la persona ya los reemplazó
     if (f && gastar && gastar.pendiente) soltar(gastar.pendiente);
     else if (f && gastar) for (let x = gastar.click; x && oa().consumir(casa, x, { ahora, firma: FIRMA, sesion }).ok;) x = sinUsar();
-    if (f) return { ok: false, motivo: `${BAJAR} (${una(f, 120)}). El vigente sigue siendo «${piso.name}»` };
+    if (f) return { ok: false, motivo: `${BAJAR} (${una(f, 120)}). El vigente sigue siendo «${vig.nombre}»` };
   }
 
   const ordenado = Object.fromEntries(CLAVES.filter((k) => k !== 'cuadro').map((k) => [k, reg[k] === undefined ? null : reg[k]]));
@@ -1182,7 +1174,7 @@ function atEntry(o = {}) {
   if (!on(o)) return null;
   const r = record({ ...o, sigueVigente: true });
   if (r.ok || !r.sinClick) return r;
-  const c = askFor({ ...o, porque: r.porque });
+  const c = askFor(o);
   if (c && c.sinModos) return { ok: false, motivo: c.motivo };
   if (c && c.sinPersona) return record({ ...o, presencia: { causa: c.sinPersona } });
   // Codex no tiene el cuadro: la persona elige en su terminal, con el mismo sello

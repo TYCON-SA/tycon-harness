@@ -1967,42 +1967,33 @@ test('T40 WorkModeChoice_RecordProcess_NoTapaElModoQueEligioUnaPersona', () => {
   assert.equal(proceso({ cambio: 'wt/otra', destino }).ok, true);
 });
 
-test('T41 WorkModeChoice_SinPersonaQuePideMenosQueElPredeterminado_SePreguntaOtraVez', () => {
+test('T41 WorkModeChoice_SinPersonaQuePideMenosQueElPredeterminado_SigueYNoPregunta', () => {
   const casa = tmp('wmc-casa-');
   const tree = perfil();
   const dir = repo();
   const escrito = WMC.recordProcess({ repo: dir, cambio: 'wt/a', destino: DIR_MODO(dir), casa, tree, ahora: hace(10), fase: 'freno' });
-  const entrar = (o = {}) => WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', ...o }));
-  assert.equal(entrar().registro.nombre, 'Funcionalidad nueva', 'el predeterminado de hoy vale');
+  // el predeterminado de cuando se escribió pedía menos que el de hoy
   const reg = JSON.parse(fs.readFileSync(escrito.archivo, 'utf8'));
   fs.rmSync(escrito.archivo);
   reg.copia.steps.reviewers.on = false;
   reg.huella_modo = sha(SRA.canonico(reg.copia));
   fs.writeFileSync(path.join(DIR_MODO(dir), 'x.json'), JSON.stringify(reg));
-  // la persona lee por qué, en la misma pregunta; su respuesta vale y no se vuelve a preguntar
-  const { cuadro } = entrar();
-  assert.match(cuadro.pregunta, /^¿Con qué modo de trabajo va el cambio wt\/a\? Te lo preguntamos otra vez porque el modo que trae esta rama no lo eligió nadie, y pide menos que «Funcionalidad nueva»\. Queda registrado con el cambio\./);
-  assert.equal(cuadro.questions[0].question, cuadro.pregunta);
-  clickear(casa, 'ses-1', cuadro.pregunta, 'Mejora');
-  assert.equal(entrar().registro.nombre, 'Mejora');
-  assert.equal(entrar({ ahora: AHORA + 60000 }).registro.nombre, 'Mejora');
-  // el que quedó atrás no traba la copia al otro repo de la corrida
-  const otro = repo();
-  fs.writeFileSync(path.join(otro, 'a.js'), '1\n');
-  const copia = WMC.copyTo({ from: dir, repo: otro, casa, tree, fase: 'aviso' });
-  assert.deepEqual([copia.code, copia.copiados.length], [0, 2], copia.motivo);
-  // sin la persona, el predeterminado de hoy, y se dice
-  for (const f of archivos(dir)) if (f !== 'x.json') fs.rmSync(path.join(DIR_MODO(dir), f));
-  const solo = entrar({ sesion: null });
-  assert.equal(solo.registro.copia.steps.reviewers.on, true);
-  assert.match(solo.aviso, /el modo que trae esta rama no lo eligió nadie, y pide menos que «Funcionalidad nueva»/);
-  // con código escrito se compara con el predeterminado de hoy: elegir otro que pida menos es bajar
-  fs.rmSync(solo.archivo);
+  const entrar = (o = {}) => WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', ...o }));
+  // la rama sigue con el suyo: ni pregunta ni escribe otro, con la persona o sin ella, también en el camino corto con código
+  const sigue = (o, que) => {
+    const r = entrar(o);
+    assert.deepEqual([r.ok, r.cuadro, r.aviso, r.registro && r.registro.huella_modo], [true, undefined, undefined, reg.huella_modo], `${que}: ${r.motivo}`);
+    assert.deepEqual(archivos(dir), ['x.json'], que);
+  };
+  sigue({}, 'con la persona');
+  sigue({ sesion: null }, 'sin la persona');
   fs.writeFileSync(path.join(dir, 'a.js'), '1\n');
-  clickear(casa, 'ses-1', cuadro.pregunta, 'Cambio chico', { ahora: AHORA + 60000 });
-  const bajar = entrar({ ahora: AHORA + 120000 });
-  assert.equal(bajar.ok, false);
-  assert.match(bajar.motivo, /el cambio ya tiene código \(a\.js\)\. El vigente sigue siendo «Funcionalidad nueva»/);
+  sigue({}, 'con código');
+  sigue({ modos: ['small-change'], porque: 'Sin historia' }, 'en el camino corto');
+  // el pedido dice que no lo eligió nadie, y una persona lo sube cuando quiera
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /^Modo de trabajo: Funcionalidad nueva · predeterminado, sin persona presente \(proceso\) · /);
+  assert.equal(elegir({ casa, dir, tree, respuesta: 'Funcionalidad nueva', ahora: AHORA }).ok, true);
+  assert.equal(WMC.read({ repo: dir, casa }).vigente.como, 'click');
 });
 
 test('T42 WorkModeChoice_PrimerCodigo_ElNombreTalCual', () => {
