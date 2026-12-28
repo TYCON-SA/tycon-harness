@@ -51,7 +51,7 @@ function modeloDeLaRevision(marker, { casa, runDir, env = process.env } = {}) {
     // los avisos (el techo, el máximo sin pedido) se dicen: la revisión del plan no pasa por la salida de otro comando
     for (const w of warnings) process.stderr.write(`⚠️  revisión del plan: ${w.message}\n`);
     const err = runDir ? SR.writeLaunches(runDir, [SR.launchRow(l)]) : null;
-    if (err) process.stderr.write(`⚠️  no pude anotar el lanzamiento de la revisión del plan (${err}): el pedido va a decir «sin lanzamientos anotados»\n`);
+    if (err) process.stderr.write(`⚠️  no pude anotar el lanzamiento de la revisión del plan (${err}): el pedido no lo va a mostrar\n`);
     return l.disponible === true ? { model: l.model, ...(l.effort ? { effort: l.effort } : {}) } : { model: MODELO };
   } catch (e) {
     process.stderr.write(`⚠️  el modo de la ejecución está en el marcador, pero no pude resolver el modelo de la revisión del plan (${String((e && e.message) || e).split('\n')[0]}): va como hoy (${MODELO})\n`);
@@ -1430,8 +1430,9 @@ const unaPersona = (fuente, motivo, extra = {}) => ({ quien: 'persona', fuente, 
  *      informativa, como hoy sin modos la trae toda historia delicada
  *   2. el modo no tiene «Revisar el plan»                          → persona (`sin-revisar-el-plan`)
  *   3. la casilla «lo aprueba una persona» prendida, o que falta    → persona (`modo`)
- *   4. TYCON_PLAN_ROUTINE_APPROVAL=person en la máquina             → persona (`maquina`)
- *   5. ninguna                                                      → la revisión (`modo`)
+ *   4. `plan_review.routine_approval: person` de la organización     → persona (`organizacion`): manda sobre el modo
+ *   5. TYCON_PLAN_ROUTINE_APPROVAL=person en la máquina             → persona (`maquina`)
+ *   6. ninguna                                                      → la revisión (`modo`)
  * Producción, base de datos y permisos van a una persona aunque la regla diga otra cosa. Sin poder leer la historia o el
  * plan, una persona (`no-medido`): sin medir, nunca la revisión. `delicate` y
  * `evaluar` evitan medir dos veces y los inyectan las pruebas.
@@ -1490,6 +1491,12 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
     return unaPersona('no-medido', `no pude leer la casilla «lo aprueba una persona» del modo (${String((e && e.message) || e).split('\n')[0]}): el plan lo aprueba una persona`);
   }
   if (porPersona !== false) return unaPersona('modo', `el modo ${wm.nombre || wm.id} pide una persona`);
+  // la organización que pide siempre una persona manda sobre el modo: con modo no se pide menos que hoy
+  let cfgOrg;
+  try { cfgOrg = config ? configUsada(config) : policy().normalize(configDeLaOrganizacion().raw || {}).values; } catch (e) {
+    return unaPersona('no-medido', `no pude leer si la organización pide una persona (${String((e && e.message) || e).split('\n')[0]}): el plan lo aprueba una persona`);
+  }
+  if (cfgOrg.plan_review.routine_approval !== 'review') return unaPersona('organizacion', PIDE_EL_CLICK(cfgOrg));
   if (process.env.TYCON_PLAN_ROUTINE_APPROVAL === 'person') return unaPersona('maquina', 'la máquina pide el click (TYCON_PLAN_ROUTINE_APPROVAL=person)');
   return { quien: 'revision', fuente: 'modo', motivo: `el modo ${wm.nombre || wm.id} lo deja a la revisión automática` };
 }
