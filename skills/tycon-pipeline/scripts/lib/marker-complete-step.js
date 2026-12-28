@@ -342,6 +342,11 @@ function cierreOrdenDelModo(c) {
     for (const paso of ['run-tests', 'prepare-commit']) {
       if (ids.includes(paso)) s = RMODE.nucleo(s, { log: (l) => appendLog('gates.log', l), step: paso });
     }
+    // las reglas (rule-check.js): lo que hoy pide el riesgo alto y el modo no tiene, con la regla que lo pide. Se mide lo
+    // declarado al cerrar el arranque y el diff real al cerrar «Preparar»
+    for (const paso of ['start', 'prepare-commit']) {
+      if (ids.includes(paso)) s = require('./rule-check.js').alCerrar(s, { paso, log: (l) => appendLog('gates.log', l) });
+    }
     if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
     marker.stepsPending = s.stepsPending;
   }
