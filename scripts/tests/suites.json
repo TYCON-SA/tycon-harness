@@ -3941,6 +3941,12 @@
       "requiere": []
     },
     {
+      "__nota": "la revisión a fondo se llama igual en el paso, el cartel, el sitio y los avisos, y lo guardado con el nombre viejo se sigue reconociendo; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/one-step-name.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/office-page.test.js",
       "requiere": []
@@ -5432,6 +5438,12 @@
       "__nota": "el programa que pasa las opciones viejas del perfil a los modos de trabajo (scripts/tools/convert-to-modes.js): qué escribe cada opción, lo que dice en vez de inventar, que nunca borra, que dos veces da lo mismo y que el recorrido no cambia. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/convert-to-modes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: desde qué día deciden los modos de trabajo en cada repo (scripts/lib/modes-launch.js): sin fechas nadie ve nada, la fecha prevista de los productos no prende nada, una fecha mal puesta se frena, y el aviso del arranque sale una vez por día en la máquina. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch.test.js",
       "requiere": []
     },
     {

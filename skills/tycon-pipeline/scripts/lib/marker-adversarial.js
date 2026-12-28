@@ -234,7 +234,7 @@ function cmdMarkAdversarialLaunched(runId, stepRaw) {
     console.error(
       `marker.js mark-adversarial-launched: el pase adversarial YA se lanzó en esta sesión ` +
       `(runId ${marker.adversarial.runId}, step ${marker.adversarial.launchedAtStep}). ` +
-      `Corre UNA vez por corrida — el join es el paso «Pase adversarial», no un re-lanzamiento. ` +
+      `Corre UNA vez por corrida — el join es el paso «Revisión a fondo», no un re-lanzamiento. ` +
       `Si el relanzamiento es legítimo (no-op por files vacío / diff stale), usá --relaunch (queda en bypass.log).`
     );
     process.exit(2);

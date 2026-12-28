@@ -144,6 +144,7 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [scripts/tools/risk-vs-topics.js — lo que la regla de hoy marca y los temas no](pieces/pipeline.md#scriptstoolsrisk-vs-topicsjs--lo-que-la-regla-de-hoy-marca-y-los-temas-no)
 - [scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar](pieces/pipeline.md#scriptslibwork-mode-choicejs--el-modo-que-elige-el-dev-al-encargar)
 - [scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI](pieces/pipeline.md#scriptslibwork-mode-gatejs--el-modo-de-cada-pedido-en-el-portón-de-ci)
+- [scripts/lib/modes-launch.js — desde qué día deciden los modos en cada repo](pieces/pipeline.md#scriptslibmodes-launchjs--desde-qué-día-deciden-los-modos-en-cada-repo)
 - [scripts/lib/work-priority.js — la prioridad de un modo](pieces/pipeline.md#scriptslibwork-priorityjs--la-prioridad-de-un-modo)
 - [skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo](pieces/pipeline.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)
 - [skills/tycon-pipeline/scripts/lib/lane-test-gate.js — las pruebas del camino corto con un modo](pieces/pipeline.md#skillstycon-pipelinescriptsliblane-test-gatejs--las-pruebas-del-camino-corto-con-un-modo)

@@ -6894,7 +6894,7 @@ test('DeepReviewDefault_EditableOnSite_NoOff @story-7.54 @ac-6 — la política 
   // 🔴 rojo: la sección no existe, el selector ofrece «off», o un off se propone sin el motivo de la firma.
   const s = ORG.seccionPorId('paseAdversarial');
   assert.ok(s, 'hay una sección del pase adversarial');
-  assert.deepStrictEqual([s.titulo, s.archivo, s.repo, s.lector, s.claves, s.idCorto], ['Pase adversarial', 'team-repos.json', 'perfil', 'team-repos.js', ['deep_review'], 'repos']);
+  assert.deepStrictEqual([s.titulo, s.archivo, s.repo, s.lector, s.claves, s.idCorto], ['Revisión a fondo', 'team-repos.json', 'perfil', 'team-repos.js', ['deep_review'], 'repos']);
   const rev = (dr) => ORG.revisar({ seccion: 'paseAdversarial', texto: ORG.formatJson(TR_BASE), borrador: { deep_review: dr }, lectores: { 'team-repos.js': TR } });
   for (const v of ['always', 'auto']) {
     const bien = rev({ default: v });

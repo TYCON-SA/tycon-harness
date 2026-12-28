@@ -533,12 +533,9 @@ test('T16 HarnessSign_WorkMode_Terminal @story-9.5 @ac-19', () => {
   const c = WMC.askFor(base({ casa, tree, sesion: 'codex-1', cambio: 'wt/a' }));
   const preguntas = [];
   const terminal = { windows: false, hay: () => true, preguntar: (q) => { preguntas.push(q); return '2'; } };
-  // apagado de fábrica: la terminal no pregunta nada
-  const apagado = firma.workMode({ casa, session: 'codex-1', seal: c.sello, tree, tty: terminal, origen: () => ({ ok: true }), ahora: hace(1) });
-  assert.equal(apagado.code, 2);
-  assert.match(apagado.lines.join('\n'), /apagad/);
-  assert.equal(preguntas.length, 0);
-  const r = firma.workMode({ casa, session: 'codex-1', seal: c.sello, tree, tty: terminal, origen: () => ({ ok: true }), ahora: hace(1), signer: 'el-dev', live: true });
+  // con los modos apagados anda igual: un pedido que espera su modo se destraba aunque la fecha se haya sacado
+  assert.equal(WMC.LIVE, false);
+  const r = firma.workMode({ casa, session: 'codex-1', seal: c.sello, tree, tty: terminal, origen: () => ({ ok: true }), ahora: hace(1), signer: 'el-dev' });
   assert.equal(r.code, 0, r.lines.join('\n'));
   assert.match(preguntas[0], /1\. Funcionalidad nueva \(predeterminado\)/);
   assert.match(preguntas[0], /2\. Mejora/);

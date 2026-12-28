@@ -2,7 +2,7 @@
 
 **Objetivo**: un solo paso: (1) juntar los outputs de los revisores en un informe, (2) escribir `findings.json` con `pipeline.js write-findings`, y (3) frenar para la persona SÓLO si hay críticos. Aquí NO corre nada nuevo: es lógica del orquestador. Las dos partes de abajo («El informe» y «La decisión») eran antes dos pasos.
 
-> ⏱️ **Espera humana**: este paso mide cuánto se esperó a una persona, y sólo cuenta cuando de verdad pregunta (la anota sola el Stop-hook o la pregunta). Antes de presentar los hallazgos: cerrá «Pase adversarial» y consultá `pipeline.js next`. Si se presenta primero y se cierra el anterior después, la espera queda contada como trabajo del paso anterior.
+> ⏱️ **Espera humana**: este paso mide cuánto se esperó a una persona, y sólo cuenta cuando de verdad pregunta (la anota sola el Stop-hook o la pregunta). Antes de presentar los hallazgos: cerrá «Revisión a fondo» y consultá `pipeline.js next`. Si se presenta primero y se cierra el anterior después, la espera queda contada como trabajo del paso anterior.
 
 > 🔴 **Con el pase lanzado, «Hallazgos» espera su resultado.** Lo que el pase confirma va a este informe: `complete-step
 > findings` frena mientras el pase lanzado no tenga su resultado anotado (`mark-adversarial-result --result`) o lo tenga
@@ -14,7 +14,7 @@
 ## Inputs
 
 - `advisor_reports[]`: lista de reportes individuales de «Revisores»
-- `adversarial_confirmed[]` (si «Pase adversarial» corrió): los findings CONFIRMED del pase reproduce-or-refute. Se
+- `adversarial_confirmed[]` (si «Revisión a fondo» corrió): los findings CONFIRMED del pase reproduce-or-refute. Se
   foldean al reporte como una "fuente" más: cada uno se cita `[adversarial-verify:<lens>]` con `file:line` +
   `summary` + el `repro` observado. La gravedad del verificador decide con el corte de la organización
   (`review.blocking_severity`, de fábrica `bug`): en el corte o por encima cuenta como **CRITICAL de correctitud**, por
