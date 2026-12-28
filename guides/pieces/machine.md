@@ -314,7 +314,7 @@ _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
 
 _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
 
-**Qué es:** Es un plugin de Claude Code que dibuja arriba del prompt en qué paso va la corrida del pipeline, con los comandos `/pipeline` y `/mods`.
+**Qué es:** Es un plugin de Claude Code que dibuja arriba del prompt en qué paso va la corrida del pipeline, con los comandos `/pipeline` y `/mods`. Con un modo de trabajo, cuenta sólo los pasos de ese modo y lo nombra («paso 5 de 9 · Mejora»); `/pipeline` da los demás como salteados por el modo.
 
 **Por qué existe:** El cartel vivía en una sola Mac, sin repo ni pruebas, y se perdió. Los pasos son una copia de `STEP_SEQUENCE` de `pipeline.js`.
 

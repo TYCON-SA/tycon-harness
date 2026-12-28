@@ -759,3 +759,14 @@ test('WorkModes_MaquinaAtrasada_CasillaFutura_SeIgnora @story-9.10 @ac-19', () =
   for (const f of WM.FACTORY_MODES) assert.deepEqual(WM.stepsOf(deLaOrg(r, f.id)), WM.stepsOf(f), f.id);
   assert.deepEqual(r.ignored, WM.FACTORY_MODES.map((f) => ({ modo: f.id, ruta: 'steps.run-tests.checks.casilla_futura' })));
 });
+
+test('WorkModes_Precio_LaFrase @story-9.18 @ac-20 — la lista de lo que no trae se lee bien con cero, uno, dos y más', () => {
+  const line = (off) => { const m = factory('new-feature'); for (const id of off) m.steps[id].on = false; return WM.priceLine(m).split(' · ')[1]; };
+  assert.equal(line([]), undefined);
+  assert.equal(line(['live-check']), 'no trae Probar en vivo');
+  assert.equal(line(['adversarial-pass', 'live-check']), 'no trae Revisión a fondo ni Probar en vivo');
+  assert.equal(line(['reviewers', 'adversarial-pass', 'live-check']), 'no trae Revisores automáticos, Revisión a fondo ni Probar en vivo');
+  // la prioridad se dice en el modo que la tiene, también en uno propio de la organización
+  const says = (id, priority) => WM.priceLine({ ...factory(id), priority }).startsWith('pasa primero en la fila · ');
+  assert.deepEqual([says('urgent', true), says('urgent', false), says('improvement', true)], [true, false, true]);
+});

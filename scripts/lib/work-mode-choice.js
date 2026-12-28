@@ -130,11 +130,14 @@ function sinPersonaDe({ casa, sesion, ahora }) {
 
 // --- el cuadro -------------------------------------------------------------------------------------------------------
 
+/** Para qué conviene un modo, si lo dice, y lo que cuesta: la misma frase en el cuadro y en la terminal de Codex. */
+const precioDe = (modo) => [typeof modo.purpose === 'string' ? una(modo.purpose.replace(/\p{Cc}|\p{Cf}/gu, ' '), 160) : null, require('./work-modes.js').priceLine(modo)].filter(Boolean).join(' · ');
+
 function opcionesDe(activos, { primero = null, porque = null } = {}) {
   const orden = primero ? [primero, ...activos.filter((m) => m !== primero)] : activos;
   const opciones = orden.slice(0, MAX_OPCIONES).map((m) => ({
     label: m.name,
-    description: [m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === activos[0] ? '(predeterminado)' : null, m.story === 'full' ? 'con historia completa' : m.story === 'short' ? 'con historia corta' : 'sin historia']
+    description: [m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === activos[0] ? '(predeterminado)' : null, m.story === 'full' ? 'con historia completa' : m.story === 'short' ? 'con historia corta' : 'sin historia', precioDe(m)]
       .filter(Boolean).join(' · '),
   }));
   if (orden.length > MAX_OPCIONES) {
@@ -1121,6 +1124,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, withFullCopy };
+module.exports = { LIVE, precioDe, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, withFullCopy };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

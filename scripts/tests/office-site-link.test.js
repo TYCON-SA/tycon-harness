@@ -307,7 +307,7 @@ function richFoto() {
     rows: ['Alfa', 'Beta', 'Gama', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Kappa'].map((name) => row(name)),
     details: [{ sid: 's1', status: 'busy' }, { sid: 's2', status: 'busy' }, { sid: 's3', status: 'busy' }, { sid: 's4', status: 'waiting_for_permission' }, { sid: 's5', status: 'idle', statusAt: nowMs - 60000 }, { sid: 's6', status: 'busy' }, { sid: 's7', status: 'busy' }, { sid: 's8', status: 'busy' }],
     extra: [
-      { kind: 'pipeline', title: '7.1 · La historia', batch: 'A-la-tanda', storyId: '7.1', steps: [step], current: 'run-tests', progress: 40, endAt: nowMs - 60000, promisedAt: nowMs - 120000, late: true, meanwhile: 'Revisa otra cosa' },
+      { kind: 'pipeline', title: '7.1 · La historia', batch: 'A-la-tanda', storyId: '7.1', steps: [step, { id: 'live-check', name: 'Probar en vivo', done: false, skipped: true }], mode: 'Mejora', current: 'run-tests', progress: 40, endAt: nowMs - 60000, promisedAt: nowMs - 120000, late: true, meanwhile: 'Revisa otra cosa' },
       { kind: 'entering', title: '7.2 · Otra', storyId: '7.2', endAt: nowMs - 60000 },
       { kind: 'loose', text: 'Un arreglo suelto' },
       { kind: 'pipeline', title: '7.3 · La que pide', storyId: '7.3', steps: [step], current: 'run-tests', stepLine: '● Correr las pruebas — en curso desde las 11:40' },
@@ -411,7 +411,7 @@ test('T1 Foto_LaMismaQueLaOficinaLocal: viaja sólo lo que lee la página; la li
     ['foto', foto, FIELDS, (k) => k !== 'items' && (readBy('DATA')(k) || k === 'temasTablero' || k === 'archivos')],
     ['agents', allOf(foto.agents), FIELDS.agents.of.fields, readBy('a|x')],
     ['fin', foto.agents[0].fin, FIELDS.agents.of.fields.fin.fields, readBy('f')],
-    ['pasos', foto.agents[0].pasos[0], FIELDS.agents.of.fields.pasos.of.fields, readBy('p')],
+    ['pasos', allOf(foto.agents[0].pasos), FIELDS.agents.of.fields.pasos.of.fields, readBy('p')],
     ['kanban', foto.kanban, FIELDS.kanban.fields, readBy('k|K')],
     ['columnas', allOf(foto.kanban.columnas), FIELDS.kanban.fields.columnas.of.fields, readBy('c', fn('renderBoard'))],
     ['tarjetas', allOf(cards), FIELDS.kanban.fields.columnas.of.fields.tarjetas.of.fields, readBy('i|r', cardsSrc)],
@@ -473,7 +473,9 @@ test('T1 Foto_LaMismaQueLaOficinaLocal: viaja sólo lo que lee la página; la li
   assert.deepStrictEqual(Object.keys(sent.agents[0]).filter((k) => !(k in FIELDS.agents.of.fields)), []);
   assert.strictEqual(sent.agents[0].nombre, foto.agents[0].nombre);
   assert.deepStrictEqual(sent.agents[0].fin, foto.agents[0].fin);
-  assert.deepStrictEqual(sent.agents[0].pasos, [{ name: 'Correr pruebas', done: false }]);
+  // con modo de trabajo, viajan su nombre y qué pasos saltea (historia 9.18, criterio 11)
+  assert.deepStrictEqual(sent.agents[0].pasos, [{ name: 'Correr pruebas', done: false }, { name: 'Probar en vivo', done: false, skipped: true }]);
+  assert.strictEqual(sent.agents[0].modo, 'Mejora');
   assert.deepStrictEqual(sent.meta.puestos, foto.meta.puestos);
   assert.strictEqual(sent.meta.sitio, 'https://acme.example');
   // el umbral de «callada» viaja: sin él, el sitio usaría el suyo y marcaría distinto que la oficina local

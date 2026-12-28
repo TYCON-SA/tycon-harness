@@ -15,6 +15,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -97,6 +98,21 @@ test('Secretos_SeDetectanYSalenEnmascarados', () => {
   for (const valor of ['AbCdEfGhIjKlMnOpQrStUv', 'a1B2a1B2a1B2', 'xxxxxxxxxxxxxxxxxxxx', 'AAAAAAAAAAAAAAAAAAAA', 'SuperSecreta123', '0123456789abcdef0123']) {
     assert.ok(!r.out.includes(valor), `el informe no puede mostrar «${valor}» entero`);
   }
+});
+
+test('Secretos_LaClaveConGuionesAdentroSeTomaEntera', () => {
+  // `sanear` (scripts/metrics/tokens-digest.js) tapa los registros con estas formas antes que con ninguna otra: la que
+  // corta la clave en un guion deja el resto a la vista. Las claves se arman en el momento, siempre las mismas.
+  // 🔴 Falla con: una forma que no acepta «-» o «_» en el cuerpo de la clave.
+  const { sanear } = require('../metrics/tokens-digest.js');
+  const cuerpo = (i) => ['a', 'b'].map((x) => crypto.createHash('sha512').update(`${x}${i}`).digest('base64url')).join('');
+  const sinTapar = [];
+  for (let i = 0; i < 5000; i++) {
+    if (sanear(`clave sk-${'proj'}-${cuerpo(i)} fin`) !== 'clave <oculto> fin') sinTapar.push(i);
+  }
+  assert.deepStrictEqual(sinTapar, [], 'ninguna deja un pedazo a la vista');
+  const { dir, cfgPath } = sandbox({ 'a.md': `clave sk-${'proj'}-${cuerpo(1)}\nel prefijo sk-proj- suelto, y task-proj-migration-of-the-database\n` }, CFG);
+  assert.deepStrictEqual(correrJson(dir, cfgPath).json.hallazgos.map((h) => h.linea), [1]);
 });
 
 test('RutaDeMaquina_PersonaSiPlaceholderNo', () => {

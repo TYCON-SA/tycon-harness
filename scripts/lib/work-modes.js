@@ -34,6 +34,7 @@
  *   completeMode(mode, { key }) → { mode, completed: [{ ruta, valor }], ignored: [{ ruta }], problems }
  *   validateMode(mode, { key }) → [<problema>, …], los del modo ya completado
  *   stepsOf(mode) → los ids de `steps.js` que corren en ese modo, en su orden
+ *   priceLine(mode)     lo que cuesta el modo, en una frase
  *
  * Línea de comandos:
  *   node scripts/lib/work-modes.js check [--tree <carpeta>]   los modos activos, el predeterminado, lo completado, lo ignorado y los problemas
@@ -325,6 +326,17 @@ function stepsOf(mode) {
   return STEPS.map((s) => s.id).filter((id) => running.has(id));
 }
 
+/**
+ * Lo que cuesta un modo ya completado, en una frase: «9 pasos · no trae Revisar el plan, Revisión a fondo ni Probar en
+ * vivo». Un modo con prioridad lo dice primero.
+ */
+function priceLine(mode) {
+  const missing = MODE_STEPS.filter((s) => CONTROL_STEPS.includes(s.id) && mode.steps[s.id].on !== true).map((s) => s.name);
+  const last = missing.length - 1;
+  const not = last > 0 ? `${missing.slice(0, last).join(', ')} ni ${missing[last]}` : missing[0];
+  return [...(mode.priority ? ['pasa primero en la fila'] : []), `${stepsOf(mode).length} pasos`, ...(not ? [`no trae ${not}`] : [])].join(' · ');
+}
+
 const withSource = (mode, source) => ({ ...clone(mode), source });
 const factoryResult = (problems) => {
   const all = FACTORY_MODES.map((m) => withSource(m, 'factory'));
@@ -510,7 +522,7 @@ function main(argv) {
 module.exports = {
   VERSION, MODE_KEYS, STEP_KEYS, STORY_VALUES, EFFORTS, MODE_STEPS, MODE_CHECKS, STEP_IDS, FACTORY_MODES, DEFAULT_ID,
   CONTROL_STEPS, ACTION_MOMENTS, ACTIONS_MAX,
-  completeMode, validateMode, readModes, stepsOf, layerRequires,
+  completeMode, validateMode, readModes, stepsOf, priceLine, layerRequires,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

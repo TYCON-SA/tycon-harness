@@ -560,6 +560,54 @@ test('T16 HarnessSign_WorkMode_Terminal @story-9.5 @ac-19', () => {
   assert.equal(oa.leerSesion(casa2, 'codex-1').length, 0);
 });
 
+const PRECIOS = {
+  'Funcionalidad nueva': '11 pasos',
+  Mejora: '9 pasos · no trae Revisar el plan, Revisión a fondo ni Probar en vivo',
+  'Cambio chico': '4 pasos · no trae Revisar la historia, Revisar el plan, Revisores automáticos, Revisión a fondo ni Probar en vivo',
+  Urgencia: 'pasa primero en la fila · 4 pasos · no trae Revisar la historia, Revisar el plan, Revisores automáticos, Revisión a fondo ni Probar en vivo',
+};
+
+test('T18 Cuadro_Precio @story-9.18 @ac-20 — cada opción dice lo que cuesta el modo y, si la trae, primero para qué conviene', () => {
+  const casa = tmp('wmc-casa-');
+  const opciones = (tree) => Object.fromEntries(WMC.askFor(base({ casa, tree, sesion: 'ses-1', cambio: 'wt/a' })).questions[0].options.map((o) => [o.label, o.description]));
+  assert.deepEqual(opciones(perfil()), {
+    'Funcionalidad nueva': `(predeterminado) · con historia completa · ${PRECIOS['Funcionalidad nueva']}`,
+    Mejora: `con historia corta · ${PRECIOS.Mejora}`,
+    'Cambio chico': `sin historia · ${PRECIOS['Cambio chico']}`,
+    Urgencia: `sin historia · ${PRECIOS.Urgencia}`,
+  });
+  // con la frase del perfil, va antes del precio, en un solo renglón
+  const conFrase = perfil({ improvement: { ...fabrica('improvement'), purpose: 'Para cambiar algo\nque ya anda' } });
+  assert.equal(opciones(conFrase).Mejora, `con historia corta · Para cambiar algo que ya anda · ${PRECIOS.Mejora}`);
+  // una frase que no es texto no sale, y una con caracteres de control sale sin ellos: también va a la terminal
+  assert.equal(WMC.precioDe({ ...fabrica('improvement'), purpose: { a: 1 } }), PRECIOS.Mejora);
+  assert.equal(WMC.precioDe({ ...fabrica('improvement'), purpose: 'Para\u001b[31m algo' }), `Para [31m algo · ${PRECIOS.Mejora}`);
+  // el cuadro de una propuesta dice lo mismo, y lo lee del mismo perfil
+  const p = WMC.proposeModes(base({ casa, tree: conFrase, sesion: 'coord', tasks: [{ task: 'Una tarea', mode: 'improvement', why: 'porque sí' }] }));
+  assert.equal(p.ok, true, p.motivo);
+  assert.equal(p.cuadros[0].questions[0].options[0].description, `Propuesto: porque sí · con historia corta · Para cambiar algo que ya anda · ${PRECIOS.Mejora}`);
+  // apagado: ni cuadro ni precio
+  assert.equal(WMC.askFor(base({ live: false, casa, tree: perfil(), sesion: 'ses-1', cambio: 'wt/a' })), null);
+});
+
+test('T19 TerminalDeCodex_MismoTexto @story-9.18 @ac-21 — la terminal dice de cada modo la misma frase que el cuadro', () => {
+  const firma = require(path.join(ROOT, 'scripts', 'lib', 'harness' + '-sign.js'));
+  const casa = tmp('wmc-casa-');
+  const tree = perfil({ improvement: { ...fabrica('improvement'), purpose: 'Para cambiar algo que ya anda' } });
+  const c = WMC.askFor(base({ casa, tree, sesion: 'codex-1', cambio: 'wt/a' }));
+  const preguntas = [];
+  const terminal = { windows: false, hay: () => true, preguntar: (q) => { preguntas.push(q); return ''; } };
+  firma.workMode({ casa, session: 'codex-1', seal: c.sello, tree, tty: terminal, origen: () => ({ ok: true }), ahora: hace(1), live: true });
+  const renglones = preguntas[0].split('\n').filter((l) => /^ {2}\d\. /.test(l));
+  assert.deepEqual(renglones, [
+    `  1. Funcionalidad nueva (predeterminado) — ${PRECIOS['Funcionalidad nueva']}`,
+    `  2. Mejora — Para cambiar algo que ya anda · ${PRECIOS.Mejora}`,
+    `  3. Cambio chico — ${PRECIOS['Cambio chico']}`,
+    `  4. Urgencia — ${PRECIOS.Urgencia}`]);
+  // y lo que va después del nombre es, letra por letra, el final de la opción del cuadro
+  for (const [i, o] of c.questions[0].options.entries()) assert.ok(o.description.endsWith(renglones[i].split(' — ')[1]), o.label);
+});
+
 test('T17 WorkModeChoice_PrLine @story-9.5 @ac-20', () => {
   const tree = perfil();
   const pr = (dir, casa) => spawnSync(process.execPath, [CLI, 'pr-line', '--repo', dir], { encoding: 'utf8', env: { ...process.env, HOME: casa }, windowsHide: true });
