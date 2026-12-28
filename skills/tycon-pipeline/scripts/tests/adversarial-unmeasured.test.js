@@ -849,8 +849,10 @@ test('T4 8.215-LimpiaSinPrueba_SinMedir @story-8.215 @ac-4', () => {
   assert.match(ls[a].motivo, /no guardó la prueba/);
   assert.equal(ls[b].estado, 'sin-medir');
   assert.match(ls[b].motivo, /no guardó la prueba/);
+  // sin la carpeta y sin guardo_la_prueba: la carpeta ya no es obligatoria en la respuesta (la pone el programa), así que
+  // contestó, pero no dijo que guardó su prueba (adversarial-copied-data.test.js)
   assert.equal(ls[c].estado, 'sin-medir');
-  assert.match(ls[c].motivo, /no contestó/);
+  assert.match(ls[c].motivo, /no guardó la prueba/);
   // la carpeta de otra lente real, o la suya bajo otra corrida, tampoco vale: se compara la carpeta entera
   assert.equal(ls[d].estado, 'sin-medir');
   assert.match(ls[d].motivo, /no guardó la prueba/);

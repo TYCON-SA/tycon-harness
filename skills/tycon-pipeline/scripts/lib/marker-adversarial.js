@@ -174,7 +174,13 @@ function argsDelPaseDelCarril(marker) {
     // pedido otra vez sobre el mismo cambio (para repetir una lente) no las toca: lo medido por las demás sigue valiendo
     avisarApartadas(require('./adversarial-verdict.js').apartarPruebas(carpetaDelPaseDelCarril(repos)), 'freeze-adversarial --adhoc');
   }
-  process.stdout.write(JSON.stringify({ repos, laboratorio: rutaDelLaboratorio(), runDir: carpetaDelPaseDelCarril(repos), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
+  // cuántos archivos muestra el diff de cada repo contra su base, como lo ve el cazador (sin sello: el árbol de trabajo).
+  // Con él, el cazador no copia la base: dice lo que vio. Se cuenta ahora, no al lanzar, y no se guarda en el carril
+  const conConteo = repos.map((r) => {
+    const n = r.base ? ft.archivosEnElDiff(r.repo, r.base) : null;
+    return Number.isInteger(n) ? { ...r, archivos_en_el_diff: n } : r;
+  });
+  process.stdout.write(JSON.stringify({ repos: conConteo, laboratorio: rutaDelLaboratorio(), runDir: carpetaDelPaseDelCarril(repos), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
 }
 
 /**

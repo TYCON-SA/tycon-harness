@@ -210,6 +210,26 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)
 
+## skills/tycon-pipeline/scripts/lib/lane-test-gate.js — las pruebas del camino corto con un modo
+
+**Qué es:** En un camino corto abierto con un modo sin historia («Cambio chico», «Urgencia»), `marker.js adhoc test` sin comando corre el portón de pruebas sobre lo tocado, con la base del camino corto, y anota en él qué líneas cambiadas pasaron por una prueba. Lo que traiga la sesión en su entorno (una base, un alcance, otra salida) no le llega al portón. **Apagada hasta la salida de los modos (9.24).**
+
+**Por qué existe:** Para que en un cambio sin historia las pruebas no las elija la sesión, y quede escrito si alguna pasa por lo que cambió.
+
+**Quién la usa:** `marker.js adhoc test`.
+
+**Dónde se prueba:** `run-mode-adhoc.test.js` del pipeline
+
+## skills/tycon-pipeline/scripts/lib/adhoc-touched-tests.js — qué hace el guardado si las pruebas no pasan por lo tocado
+
+**Qué es:** Lee lo que anotó `adhoc test` y dice si hay archivos tocados sin pruebas que pasen por sus líneas, o sin medir. Lo que hace el freno de guardar con eso se decide acá, en un solo renglón: anotarlo y guardar, o no guardar. De entrada, anotar. **Apagada hasta la salida de los modos (9.24).**
+
+**Por qué existe:** Para que la decisión del dueño sobre anotar o frenar viva en un solo lugar y cambie sin tocar el freno.
+
+**Quién la usa:** el freno de guardar (`save-brake.js`).
+
+**Dónde se prueba:** `run-mode-adhoc.test.js` del pipeline
+
 ## skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué
 
 **Qué es:** Quién hace cada paso del modo (la máquina, una persona, un agente o la sesión) y con qué nivel y esfuerzo se lanza cada agente del arnés, con el techo y sin máximos automáticos. **Apagada hasta la salida de los modos (9.24).**
