@@ -1925,6 +1925,15 @@ test('T15 HowItWorks_PasosDelModo @story-9.18 @ac-15 — cada paso dice si el mo
   TAB().elegirModo(doc, 'new-feature');
   assert.ok(doc.paso('validate-story').bloques.every((b) => !b.hidden) && doc.enlace('validate-story').style.textDecoration === '', 'otro modo lo vuelve a abrir');
   assert.doesNotMatch(TAB().elegirModo.toString(), /fetch|XMLHttpRequest|pedir\(/, 'el cambio de modo no va al servidor');
+  assert.ok(lineaDe(html, 'plan', 'new-feature').includes(TXT('modos.loHace')), 'el paso que el modo hace dice «este modo lo hace»');
+  // con el predeterminado de respaldo, dos modos comparten id: el guion los distingue por su clave
+  const resp = pagina(conModos(perfilModos({ modos: { ...MODOS_ORG, 'revision-liviana': { ...MODO_LIVIANO, default: false } } })));
+  assert.match(seccionDe(resp, 'validate-story'), /data-fuera="[^"]*revision-liviana[^"]*"/);
+  const d2 = documentoDe(resp);
+  TAB().elegirModo(d2, 'new-feature~factory');
+  assert.ok(d2.modos.filter((p) => p.modo === 'new-feature~factory').every((p) => !p.hidden) && d2.modos.filter((p) => p.modo === 'new-feature~organization').every((p) => p.hidden), 'sólo las líneas del de respaldo');
+  TAB().elegirModo(d2, 'revision-liviana');
+  assert.ok(d2.paso('validate-story').bloques.every((b) => b.hidden), 'Revisión liviana pliega «Validar la historia»');
 });
 
 // un documento de juguete con lo que mira elegirModo: las líneas de cada modo, las secciones con `data-fuera` y sus
@@ -1968,6 +1977,18 @@ test('T16 HowItWorks_AccionesExtra @story-9.18 @ac-16 — «Antes:» y «Despué
   const arbol = carpeta({ 'packs/acme-pagos/pack.json': { ...PAQUETE([]), extraActions: [{ id: 'otra', name: 'Otra', run: ['node', 'otra.js'] }] } });
   const doble = HIW().buildModel({ treeDir: ROOT, profileDir: perfilModos(), packsTreeDir: arbol, live: true });
   assert.deepStrictEqual(doble.modos.list.find((x) => x.id === 'revision-liviana').steps.plan.before[0], { ref: 'acme-pagos/avisar', name: 'Avisar al canal', stopOnFail: true, why: null });
+  // el id repetido, la acción mal escrita y el paquete sin esa acción, cada una con su motivo
+  const perfilCon2 = (acciones) => carpeta(perfilCon({ repos: REPOS_MODOS(MODOS_ORG), paquete: { ...PAQUETE(), extraActions: acciones } }));
+  const antesDelPlan = (perfil) => conModos(perfil).modos.list.find((x) => x.id === 'revision-liviana').steps.plan.before[0];
+  assert.deepStrictEqual(antesDelPlan(perfilCon2([{ id: 'avisar', name: 'A', run: ['a'] }, { id: 'avisar', name: 'B', run: ['b'] }])).why, { key: 'repeated', pack: 'acme-pagos' });
+  const malEscrita = perfilCon2([{ id: 'avisar', name: 'x'.repeat(5000), run: ['a'] }]);
+  const mal = antesDelPlan(malEscrita);
+  assert.strictEqual(mal.why.key, 'invalid');
+  assert.strictEqual(mal.name, 'acme-pagos/avisar', 'el nombre de una acción mal escrita no se muestra: sale su referencia');
+  assert.ok(lineaDe(pagina(conModos(malEscrita)), 'plan', 'revision-liviana').includes(esc(TX().t('es', 'modos.motivo.invalid', { detalle: mal.why.detail }))), 'su motivo, en la página');
+  assert.deepStrictEqual(antesDelPlan(perfilCon2([{ id: 'otra', name: 'Otra', run: ['a'] }])).why, { key: 'missing' }, 'el paquete está y la acción no');
+  // cada motivo posible tiene su texto, en los dos idiomas: ninguno sale crudo en la página
+  for (const key of ['missing', 'broken', 'repeated', 'invalid', 'inactive']) for (const idioma of ['es', 'en']) assert.ok(TX().TEXTOS[`modos.motivo.${key}`] && TX().TEXTOS[`modos.motivo.${key}`][idioma], `modos.motivo.${key} en ${idioma}`);
 });
 
 test('T17 HowItWorks_SubirDeNivel @story-9.18 @ac-17 @ac-18 — las reglas que le suman controles a cada modo, con su motivo si no se leen', () => {

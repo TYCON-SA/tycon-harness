@@ -449,7 +449,7 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
     const mal = crudas.length === 1 ? EA.actionProblem(crudas[0]) : null;
     const why = !p ? { key: 'missing' } : p.problems.length ? { key: 'broken', pack, detail: p.problems[0] } : !crudas.length ? { key: 'missing' } : crudas.length > 1 ? { key: 'repeated', pack }
       : mal ? { key: 'invalid', detail: mal } : activos && !activos.includes(pack) ? { key: 'inactive', pack } : null;
-    return { ref: row.action, name: crudas[0] && typeof crudas[0].name === 'string' && crudas[0].name.trim() ? crudas[0].name : row.action, stopOnFail: row.stop_on_fail === true, why };
+    return { ref: row.action, name: crudas.length === 1 && !mal ? crudas[0].name : row.action, stopOnFail: row.stop_on_fail === true, why };
   };
   // el predeterminado primero, como en el cuadro de la ejecución, aunque sea el de fábrica de respaldo y no esté activo
   const esDefault = (m) => m.id === leidos.default.id && (m.source || 'factory') === (leidos.default.source || 'factory');
@@ -471,7 +471,9 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
     const key = ids.indexOf(m.id) === ids.lastIndexOf(m.id) ? m.id : `${m.id}~${m.source || 'factory'}`;
     return { id: m.id, key, name: m.name, source: m.source || 'factory', default: i === 0, steps, rises };
   });
-  return { list, problems: [...leidos.problems, ...(rulesError ? [] : reglas.problems)], rulesError };
+  // sin las rutas de esta máquina, como los demás problemas de la página
+  const limpio = (t) => withoutAbsolutePaths(t, [profileDir, CODE]);
+  return { list, problems: [...leidos.problems, ...(rulesError ? [] : reglas.problems)].map(limpio), rulesError: rulesError && limpio(rulesError) };
 }
 
 // ── el modelo ──
