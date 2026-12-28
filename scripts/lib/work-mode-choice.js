@@ -570,9 +570,14 @@ function prLine(o = {}) {
     const sin = pasosQueNoTiene(r.copia);
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
     lines.push(...casillasQueNoTiene(r.copia));
+    lines.push(...miradasQueCorren(r.copia));
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
   const tandas = vig.map((r) => r.tanda);
+  // quién aprobó el plan, sólo si algún modo vigente tiene «Aprobar el plan»
+  if (vig.some((r) => require(path.join(LIB, 'run-mode.js')).stepsFor(r.copia).includes('approve-plan'))) {
+    lines.push(...lineasDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
+  }
   lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
   lines.push(...lineasDeControles({ repo: real(o.repo || process.cwd()), casa: casaDe(o) }));
   // las acciones extra (lib/extra-actions.js): sólo si el modo de alguna tanda las tiene
@@ -592,11 +597,71 @@ function casillasQueNoTiene(copia) {
   const pasos = new Set(RM.stepsFor(copia));
   const casillas = RM.checksOf(copia);
   const out = [];
-  const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso)).map((c) => c.nombre);
+  // las miradas de «Revisar el plan» apagadas no son controles que falten: el renglón dice cuáles corrieron
+  const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
+  const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso) && !mirada.has(c.id)).map((c) => c.nombre);
   if (apagadas.length) out.push(`Controles que este modo no tiene: ${apagadas.join(', ')}`);
   const noAplican = casillas.filter((c) => c.estado === 'no-aplica').map((c) => c.nombre);
   if (noAplican.length) out.push(`No aplican sin historia: ${noAplican.join(', ')}`);
   return out;
+}
+
+/** «Qué miró la revisión del plan: …», las casillas de mirada prendidas de un modo con «Revisar el plan». */
+function miradasQueCorren(copia) {
+  const RM = require(path.join(LIB, 'run-mode.js'));
+  const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
+  // «Revisar el plan» no es un paso de la corrida: es una parte del modo, prendida en `steps['plan-review'].on`
+  const revisa = !!(copia && copia.steps && copia.steps['plan-review'] && copia.steps['plan-review'].on === true);
+  if (!mirada.size || !revisa) return [];
+  const corren = RM.checksOf(copia).filter((c) => mirada.has(c.id) && c.estado === 'si').map((c) => c.nombre);
+  return [`Qué miró la revisión del plan: ${corren.length ? corren.join(', ') : 'nada'}`];
+}
+
+// por qué aprobó quien aprobó, en palabras de la persona que lee el pedido (la `fuente` de approverOf, plan-review.js)
+function porQueAprobo(l) {
+  const f = String(l.fuente || '');
+  if (f.startsWith('regla:')) return l.por || `lo exige la regla ${f.slice(6)}`;
+  if (f === 'modo') return l.aprobador === 'revision' ? 'lo elige el modo' : 'el modo pide una persona';
+  if (f === 'sin-revisar-el-plan') return 'el modo no revisa el plan';
+  if (f === 'maquina') return 'esta máquina pide una persona';
+  if (f === 'no-medido') return 'no se pudo medir quién tenía que aprobarlo';
+  return 'sin motivo anotado';
+}
+
+/**
+ * De `gates.log` de esta máquina, por repo y rama: quién aprobó el plan (el último `plan-approval` de cada tanda con
+ * `aprobador`) y lo que sumaron las reglas (`rule-added`), un renglón por cada uno. Nunca de lo que escribe el agente.
+ */
+function lineasDelPlan({ repo, tandas, casa }) {
+  let texto;
+  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) {
+    return ['Aprobación del plan: no medido (no pude leer el registro de esta máquina)'];
+  }
+  const rama = ramaDe(repo);
+  const { nativeRecord } = rutas();
+  const aprobaciones = new Map();
+  // un renglón por paso y regla: el primer archivo y cuántos más, para que no crezca
+  const reglas = new Map();
+  for (const t of texto.split('\n')) {
+    let l;
+    try { l = JSON.parse(t); } catch (_) { continue; }
+    l = nativeRecord(l);
+    if (!l || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
+    const tanda = l.tanda == null ? null : String(l.tanda);
+    if (tanda != null && !tandas.includes(tanda)) continue;
+    if (l.name === 'plan-approval' && l.status === 'ok' && l.aprobador) aprobaciones.set(tanda, l);
+    if (l.name === 'rule-added' && l.renglon) {
+      const clave = l.regla ? `${l.paso}\0${l.regla}` : `\0${l.renglon}`;
+      const r = reglas.get(clave) || { renglon: String(l.renglon), archivos: new Set() };
+      if (l.archivo) r.archivos.add(l.archivo);
+      reglas.set(clave, r);
+    }
+  }
+  const out = aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan: ${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'}`
+    + ` · ${porQueAprobo(l)}`) : ['Aprobación del plan: no medido (no hay registro de la aprobación en esta rama)'];
+  // «Revisores: lo pide la regla X, por a.cs» (rule-check.js renglon) → «Se sumó: Revisores — lo pide la regla X, por a.cs y 2 más»
+  const sumadas = [...reglas.values()].map((r) => `Se sumó: ${r.renglon.replace(/^([^:]+): /, '$1 — ')}${r.archivos.size > 1 ? ` y ${r.archivos.size - 1} más` : ''}`);
+  return [...out, ...sumadas];
 }
 
 // los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)

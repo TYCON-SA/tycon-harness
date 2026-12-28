@@ -1563,3 +1563,69 @@ test('WorkModes_Apagado_UnModoIncompletoNoCambiaNada @story-9.10 @ac-18', () => 
   };
   assert.deepEqual(ver(perfil({ improvement: incompleto })), ver(perfil()));
 });
+
+test('T14 PrLine_QuienAproboElPlan @story-9.10 @ac-14', () => {
+  const tree = perfil();
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree, respuesta: 'Mejora' }).ok, true);
+  const lineas = () => WMC.prLine({ repo: dir, casa }).lines;
+  // sin gates.log: no medido
+  assert.ok(lineas().includes('Aprobación del plan: no medido (no pude leer el registro de esta máquina)'), lineas().join('\n'));
+  const estado = stateDir(casa);
+  fs.mkdirSync(estado, { recursive: true });
+  const repoReal = fs.realpathSync(dir);
+  const log = (filas) => fs.writeFileSync(path.join(estado, 'gates.log'), filas.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  // con gates.log y sin el renglón con `aprobador`: no medido
+  log([{ name: 'plan-approval', status: 'ok', story: '1.1', mode: 'revision', repo: repoReal, rama: 'wt/a', tanda: null }]);
+  assert.ok(lineas().includes('Aprobación del plan: no medido (no hay registro de la aprobación en esta rama)'), lineas().join('\n'));
+  // la revisión, porque lo elige el modo; lo de otra rama no cuenta
+  log([
+    { name: 'plan-approval', status: 'ok', story: '1.1', mode: 'revision', aprobador: 'revision', fuente: 'modo', repo: repoReal, rama: 'wt/a', tanda: null },
+    { name: 'plan-approval', status: 'ok', story: '1.1', mode: 'user', aprobador: 'persona', fuente: 'maquina', repo: repoReal, rama: 'wt/otra', tanda: null },
+  ]);
+  assert.ok(lineas().includes('Aprobó el plan: la revisión automática (aprobado) · lo elige el modo'), lineas().join('\n'));
+  assert.ok(!lineas().some((l) => l.includes('esta máquina')), 'nada de otra rama');
+  // una persona por una regla, con lo que la regla sumó
+  log([
+    { name: 'plan-approval', status: 'ok', story: '1.1', mode: 'user', aprobador: 'persona', fuente: 'regla:pagos', por: 'lo exige la regla Pagos (src/payment/Cobro.cs)', repo: repoReal, rama: 'wt/a', tanda: null },
+    { name: 'rule-added', status: 'ok', repo: repoReal, rama: 'wt/a', tanda: null, paso: 'reviewers', regla: 'pagos', archivo: 'src/payment/Cobro.cs', renglon: 'Revisores: lo pide la regla Pagos, por src/payment/Cobro.cs' },
+    // la misma regla por otros dos archivos: un solo renglón, con cuántos más
+    { name: 'rule-added', status: 'ok', repo: repoReal, rama: 'wt/a', tanda: null, paso: 'reviewers', regla: 'pagos', archivo: 'src/payment/Pago.cs', renglon: 'Revisores: lo pide la regla Pagos, por src/payment/Pago.cs' },
+    { name: 'rule-added', status: 'ok', repo: repoReal, rama: 'wt/a', tanda: null, paso: 'reviewers', regla: 'pagos', archivo: 'src/payment/Caja.cs', renglon: 'Revisores: lo pide la regla Pagos, por src/payment/Caja.cs' },
+  ]);
+  assert.ok(lineas().includes('Aprobó el plan: una persona · lo exige la regla Pagos (src/payment/Cobro.cs)'), lineas().join('\n'));
+  assert.ok(lineas().includes('Se sumó: Revisores — lo pide la regla Pagos, por src/payment/Cobro.cs y 2 más'), lineas().join('\n'));
+  assert.equal(lineas().filter((l) => l.startsWith('Se sumó:')).length, 1, 'un renglón por regla');
+  // un modo sin «Aprobar el plan» no dice nada del plan
+  const casaC = tmp('wmc-casa-');
+  const dirC = repo();
+  assert.equal(elegir({ casa: casaC, dir: dirC, tree, respuesta: 'Cambio chico' }).ok, true);
+  const RM = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
+  if (!RM.stepsFor(fabrica('small-change')).includes('approve-plan')) {
+    assert.ok(!WMC.prLine({ repo: dirC, casa: casaC }).lines.some((l) => /^(Aprobó el plan|Aprobación del plan)/.test(l)));
+  }
+});
+
+test('T25 PrLine_QueMiroLaRevisionDelPlan @story-9.10 @ac-25', () => {
+  const tree = perfil();
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree, respuesta: 'Funcionalidad nueva' }).ok, true);
+  const lineas = WMC.prLine({ repo: dir, casa }).lines;
+  // de fábrica, Funcionalidad nueva mira las suposiciones falsas y lo demasiado complicado (las casillas de la parte 1)
+  const miradas = WM.MODE_CHECKS.filter((c) => c.lens);
+  assert.equal(miradas.length, 5, 'las cinco casillas de mirada');
+  const linea = lineas.find((l) => l.startsWith('Qué miró la revisión del plan: '));
+  assert.ok(linea, lineas.join('\n'));
+  const prendidas = miradas.filter((c) => ['suposicion_falsa', 'demasiado_complicado'].includes(c.id)).map((c) => c.name);
+  for (const n of prendidas) assert.ok(linea.includes(n), `${n} en «${linea}»`);
+  // las miradas apagadas no son controles que falten
+  const falta = lineas.find((l) => /no tiene|apagad/i.test(l)) || '';
+  for (const c of miradas.filter((x) => !['suposicion_falsa', 'demasiado_complicado'].includes(x.id))) assert.ok(!falta.includes(c.name), `${c.name} no falta`);
+  // Mejora no revisa el plan: sin el renglón
+  const casaM = tmp('wmc-casa-');
+  const dirM = repo();
+  assert.equal(elegir({ casa: casaM, dir: dirM, tree, respuesta: 'Mejora' }).ok, true);
+  assert.ok(!WMC.prLine({ repo: dirM, casa: casaM }).lines.some((l) => l.startsWith('Qué miró la revisión del plan')));
+});
