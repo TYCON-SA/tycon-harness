@@ -1538,7 +1538,7 @@ function cmdAdhoc(sub, payloadJson) {
       ...(ciRojo ? { ciRojo: { pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre } } : {}),
       ...(copiasReemplazadas ? { otraCopia: copiasReemplazadas } : {}),
       // abrió como hoy con un modo que pide historia: cuál y quién lo eligió, para contarlo
-      // (o sin historia, con revisores o pase prendidos: `pide` dice cuáles)
+      // (o sin historia, con pasos que el camino corto no corre: `pide` dice cuáles)
       ...(modoAbierto && modoAbierto.comoHoy ? { abrioConHistoria: { modo: modoAbierto.workMode.id, como: modoAbierto.como,
         ...(modoAbierto.pide ? { pide: modoAbierto.pide } : {}) } } : {}) });
     // el arreglo de un rojo de CI queda también entre las firmas, con su pedido, su control y sus archivos
@@ -1595,13 +1595,15 @@ function cargarWMC() {
 }
 
 // el renglón del cuadro de un camino corto, que ofrece sólo los modos sin historia
-const CUADRO_SIN_HISTORIA = 'En un camino corto van sólo los modos sin historia y sin revisores ni pase: los demás se empiezan como historia, con pipeline.js start';
+const CUADRO_SIN_HISTORIA = 'En un camino corto van sólo los modos sin historia que no prenden pasos que el camino corto no corre (revisores, pase, plan, prueba en vivo): los demás se empiezan como historia, con pipeline.js start';
 /**
- * Los controles de un modo que el camino corto todavía no pide: revisores y pase adversarial. Un modo sin historia que
- * los prende abre como hoy, sin modo, y lo anota: el carril no dice que un modo pasó controles que no pasaron.
+ * Los pasos que el camino corto corre de verdad. Un modo sin historia que prende otro (revisores, pase, plan, prueba en
+ * vivo, o uno que se sume después) abre como hoy, sin modo, y lo anota: el carril no dice que un modo pasó pasos que no
+ * pasaron. Es la lista de los que corre, no la de los que faltan, para que un paso nuevo no se cuele.
  */
-const CONTROLES_DEL_MODO = Object.freeze(['reviewers', 'adversarial-pass']);
-const controlesQuePide = (copia) => CONTROLES_DEL_MODO.filter((id) => !!(copia && copia.steps && copia.steps[id] && copia.steps[id].on === true));
+const PASOS_DEL_CAMINO_CORTO = Object.freeze(['start', 'implement', 'run-tests', 'prepare-commit']);
+const controlesQuePide = (copia) => Object.keys((copia && copia.steps) || {})
+  .filter((id) => !PASOS_DEL_CAMINO_CORTO.includes(id) && copia.steps[id] && copia.steps[id].on === true).sort();
 
 /**
  * El modo de trabajo del camino corto que se abre. El cuadro lo ve y lo contesta la sesión que corre el comando, también
@@ -1643,7 +1645,7 @@ function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, f
   if (!abre(leido)) return { modoDelCarril: null, negado: leido, texto: registrado };
   // lo que queda en el carril, dicho: el registro solo no dice si el camino corto lleva el modo
   const enElCarril = !leido ? 'no lo leo en la rama: el camino corto abre sin modo'
-    : leido.comoHoy && leido.pide ? `pide ${leido.pide.join(' y ')}, que el camino corto todavía no pide: abre como hoy, sin modo, y queda anotado`
+    : leido.comoHoy && leido.pide ? `pide ${leido.pide.join(' y ')}, que el camino corto no corre: abre como hoy, sin modo, y queda anotado`
       : leido.comoHoy ? 'pide historia: el camino corto abre como hoy, sin modo, y queda anotado' : 'el camino corto lo lleva';
   return { modoDelCarril: leido || null, texto: `${registrado} — ${enElCarril}` };
 }
@@ -1663,7 +1665,7 @@ function modoDeLaRama(repo) {
   const reg = RM.modeOf({ repo, log });
   if (!reg || !reg.copia) return null;
   const historia = reg.copia.story || 'full';
-  // los controles que el camino corto no pide cuentan sólo en un modo sin historia: uno con historia ya abre como hoy
+  // los pasos que el camino corto no corre cuentan sólo en un modo sin historia: uno con historia ya abre como hoy
   const pide = historia === 'none' ? controlesQuePide(reg.copia) : [];
   return { workMode: RM.workModeOf(reg, { log }), historia, como: reg.como || null, ...(pide.length ? { pide } : {}) };
 }
@@ -1688,7 +1690,7 @@ const SIN_PERSONA_ABRE_COMO_HOY = true;
  * abre como sin registro, sin modo en el carril, y lo anota (`comoHoy`). Uno de historia corta («Mejora») no lo abre.
  */
 function marcarComoHoy(m) {
-  // sin historia con revisores o pase prendidos (`pide`): abre como hoy, lo haya elegido quien sea
+  // sin historia con pasos que el camino corto no corre (`pide`): abre como hoy, lo haya elegido quien sea
   if (m && m.historia === 'none' && m.pide) return { ...m, comoHoy: true };
   if (!m || m.historia !== 'full' || (m.como === 'sin-persona' && !SIN_PERSONA_ABRE_COMO_HOY)) return m;
   return { ...m, comoHoy: true };

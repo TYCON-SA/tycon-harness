@@ -456,6 +456,27 @@ test('T24a AdhocSet_ModoSinHistoriaConRevisores_AbreComoHoy @story-9.7 @ac-24', 
   assert.equal(carrilDe(h, 's24a').workMode, undefined, 'el carril no lleva un modo cuyos revisores no pasan');
   assert.deepEqual(adhocLog(h).find((l) => l.kind === 'ADHOC_SET').abrioConHistoria, { modo: 'reviewed-change', como: 'click', pide: ['reviewers'] });
 });
+test('T24d AdhocSet_ModoSinHistoriaConPlanYPruebaEnVivo_AbreComoHoy @story-9.7 @ac-24', () => {
+  // el carril lleva el modo sólo si todos sus pasos prendidos son los que el camino corto corre: el plan y la prueba en
+  // vivo tampoco corren ahí, aunque no sean revisores ni pase
+  const raiz = tmp('t24d-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  elegir(cuentaDe(h), dir, 'Cambio planeado', 'ses-rma', perfil(modoSinHistoriaCon('planned-change', 'Cambio planeado', ['plan', 'live-check'])));
+  const r = pedir(h, 's24d', dir, PEDIDO);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(carrilDe(h, 's24d').workMode, undefined, 'el carril no lleva un modo cuyos pasos no corren');
+  assert.deepEqual(adhocLog(h).find((l) => l.kind === 'ADHOC_SET').abrioConHistoria, { modo: 'planned-change', como: 'click', pide: ['live-check', 'plan'] });
+  // y el cuadro no ofrece un modo con pasos de más, sea cual sea el paso
+  const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
+  const visto = [];
+  const activos = () => [{ id: 'small-change', story: 'none', steps: { start: { on: true }, implement: { on: true } } },
+    { id: 'planned-change', story: 'none', steps: { start: { on: true }, plan: { on: true } } },
+    { id: 'checked-change', story: 'none', steps: { 'live-check': { on: true } } }];
+  const fake = { LIVE: true, modosActivos: activos, atEntry: (o) => { visto.push(o); return { ok: false, motivo: 'falta elegir' }; } };
+  MA.modoTrasLaFirma({ WMC: fake, ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null, leer: () => null });
+  assert.deepEqual(visto[0].modos, ['small-change']);
+});
 test('T24b ModoSinHistoriaConPase_NoDependeDeQuienElige_NiSeOfrece @story-9.7 @ac-24', () => {
   const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
   const visto = [];
@@ -469,7 +490,7 @@ test('T24b ModoSinHistoriaConPase_NoDependeDeQuienElige_NiSeOfrece @story-9.7 @a
   // elegido sin persona también abre como hoy: no depende de la respuesta del dueño sobre la noche
   assert.equal(r.negado, undefined);
   assert.equal(r.modoDelCarril.comoHoy, true);
-  assert.match(r.texto, /pide adversarial-pass, que el camino corto todavía no pide: abre como hoy, sin modo, y queda anotado/);
+  assert.match(r.texto, /pide adversarial-pass, que el camino corto no corre: abre como hoy, sin modo, y queda anotado/);
 });
 test('T24c AdhocSet_RepetirDespuesDelClick_ModoSinHistoriaConRevisores_NoLoSuma @story-9.7 @ac-24', () => {
   // si el cuadro llegara a ofrecer un modo sin historia que en su copia prende revisores (aquí, una lectura de los modos
@@ -609,13 +630,13 @@ test('T10b AdhocSet_RepetirDespuesDelClick_RegistraElModo @story-9.7 @ac-23', ()
 
 test('T10d AdhocSet_RepetirDespuesDelClick_ModoConHistoria_NoLoSuma @story-9.7 @ac-22', () => {
   // si el cuadro llegara a ofrecer un modo de historia corta (aquí, una lectura de los modos que lo da por «sin
-  // historia» y sin revisores ni pase), repetir el pedido después del click lo registra pero no lo suma al carril: sale 2
-  // y el carril queda igual
+  // historia» y con sólo los pasos del camino corto), repetir el pedido después del click lo registra pero no lo suma al
+  // carril: sale 2 y el carril queda igual
   const raiz = tmp('t10d-');
   const h = tmp('home-');
   const dir = repo(raiz);
   const torcido = path.join(raiz, 'modos-torcidos.js');
-  const apagar = '(s) => ({ ...s, reviewers: { ...s.reviewers, on: false }, "adversarial-pass": { ...s["adversarial-pass"], on: false } })';
+  const apagar = `(s) => Object.fromEntries(Object.entries(s).map(([id, p]) => [id, ${JSON.stringify(['start', 'implement', 'run-tests', 'prepare-commit'])}.includes(id) ? p : { ...p, on: false }]))`;
   fs.writeFileSync(torcido, `'use strict';\nconst W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});\nW.LIVE = true;\nconst leer = W.modosActivos;\nconst apagar = ${apagar};\nW.modosActivos = (t) => leer(t).map((m) => (m.id === 'improvement' ? { ...m, story: 'none', steps: apagar(m.steps) } : m));\n`);
   const primero = pedir(h, 's10d', dir, PEDIDO, { preload: [torcido] });
   assert.equal(primero.status, 0, primero.stderr);
