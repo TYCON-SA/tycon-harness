@@ -642,3 +642,37 @@ test('T33 LeerTexto_PorSuMarca_Utf8Utf16YLatin1_ConNulosSinMarcaNoSeSabe (T-2144
   assert.strictEqual(leerTexto(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0x0d])), null);
   assert.strictEqual(leerTexto(Buffer.alloc(0)), '');
 });
+
+// 🔴 Falla con: la búsqueda que le pasa a git todas las rutas sin seguimiento en una llamada (T-2368): git compara cada
+// una contra cada archivo, y pasado el tope de la línea de comandos ni arranca, y el control queda «sin medir». Con una
+// carpeta generada sin ignorar (49 mil archivos), el chequeo previo de `adhoc set` no terminaba en los 50 s del freno.
+test('Signals_MuchosSinSeguir_RutasPorTandas_UnaLecturaPorArchivo_MismosHallazgos (T-2368)', (t) => {
+  const d = repo(t);
+  const largo = 'x'.repeat(90);
+  const generados = Array.from({ length: 300 }, (_, i) => `generado/${largo}${i}.ts`);
+  for (const g of generados) escribir(d, g, 'export const n = 1;\n');
+  escribir(d, generados[7], 'export const n = 1;\nexecuteQuery("x");\n');
+  escribir(d, 'generado/datos.json', '{"executeQuery(": 1}\n');
+  const cp = require('child_process');
+  const originales = { execFileSync: cp.execFileSync, spawnSync: cp.spawnSync };
+  let mayor = 0;
+  for (const k of Object.keys(originales)) {
+    cp[k] = function (file, args, ...rest) {
+      if (file === 'git' && Array.isArray(args) && args.includes('--')) mayor = Math.max(mayor, args.slice(args.indexOf('--') + 1).reduce((n, a) => n + String(a).length + 1, 0));
+      return originales[k].call(this, file, args, ...rest);
+    };
+  }
+  const leer = fs.readFileSync;
+  const lecturas = new Map();
+  fs.readFileSync = function (p, ...rest) {
+    if (typeof p === 'string' && p.includes(`${path.sep}generado${path.sep}`)) lecturas.set(p, (lecturas.get(p) || 0) + 1);
+    return leer.call(this, p, ...rest);
+  };
+  t.after(() => { Object.assign(cp, originales); fs.readFileSync = leer; });
+  const r = buscar(carril([d]));
+  assert.deepStrictEqual(r.fallas, []);
+  assert.ok(mayor <= 24000, `ninguna llamada a git pasa las 24 mil letras de rutas: ${mayor}`);
+  assert.deepStrictEqual(fuertes(r).map((h) => [h.id, h.file, h.line]), [['proceso', generados[7], 2]], 'la señal del generado, y nada en el .json que ninguna señal mira');
+  assert.strictEqual(lecturas.size, 301, 'cada generado se lee');
+  assert.deepStrictEqual([...new Set(lecturas.values())], [1], 'una sola vez');
+});
