@@ -3602,19 +3602,35 @@ function copiaDelCarrilParaElComando(io, dir, sid, a) {
 // ── el camino rápido de riesgo alto ─────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * El nombre de la regla que pide los revisores y el pase (rule-check.js, el mismo que ve la corrida): «Secretos»,
+ * «Base de datos». Sin nombre, el id del riesgo de hoy: el freno frena igual.
+ */
+function nombreDeLaRegla(regla, archivo, motivo) {
+  try {
+    let repo = null;
+    try { repo = require('./adhoc-base.js').raizDe(archivo); } catch (_) { /* sin repo, el nombre sin él */ }
+    const rel = (repo && require('./path-resolver.js').relativeInside(repo, archivo)) || archivo;
+    const hits = require('./rule-check.js').nombrar({ value: true, rule: regla, reason: motivo || '', file: rel }, { repo });
+    const nombres = [...new Set(hits.map((h) => h.nombre).filter(Boolean))];
+    if (nombres.length) return nombres.map((n) => `«${n}»`).join(' y ');
+  } catch (_) { /* sin nombre, el id */ }
+  return `«${regla}»`;
+}
+
+/**
  * El texto del freno cuando faltan los revisores y el pase, en los dos perfiles: en un producto lo lee el dev («vos») y
  * no nombra las piezas de la capa de mantenimiento; en el arnés dice «constancia», que es lo que se escribe.
  */
-function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null, porque = [] }) {
+function textoFaltanRevisoresYPase({ harness, regla, archivo, motivo = null, choques = null, porque = [] }) {
   const gate = require('./story-gate.js');
   const marker = gate.MARKER_JS;
   const pipeline = require('./home-command.js').homePath(gate.MARKER_REL.replace(/marker\.js$/, 'pipeline.js'));
-  const que = `${archivo} (regla: ${regla})`;
+  const que = `${nombreDeLaRegla(regla, archivo, motivo)}, por ${archivo}`;
   // lo único que vence las constancias es un choque con main resuelto a mano: se revisa sólo lo resuelto (T-883)
   if (choques && choques.length) {
     const lista = require('./adhoc-base.js').choquesEnTexto(choques);
     return [
-      `🔒 GUARDAR: falta revisar el choque con main resuelto a mano. Este camino rápido toca una ruta de riesgo alto: ${que}.`,
+      `🔒 GUARDAR: falta revisar el choque con main resuelto a mano. Este camino rápido toca lo que pide la regla ${que}.`,
       `  Lo revisado sigue valiendo; lo único que nadie vio es lo resuelto: ${lista}.`,
       `   node ${pipeline} advisors --adhoc --conflict   → lanzá los revisores que devuelve, mirando esos renglones; después: node ${pipeline} check-count --adhoc`,
       harness ? '  Esa vuelta renueva las constancias de los revisores y del pase. No hace falta volver a correr el pase.'
@@ -3627,7 +3643,7 @@ function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null, po
     ? '  Si el pase encontró algo: arreglalo, sumá su prueba y recién después anotá el resultado; anotar antes de arreglar vence la constancia y pide el pase otra vez.'
     : '  Si el pase encontró algo: arreglalo, sumá su prueba y recién después anotá el resultado; si anotás antes, el arreglo te hace repetir el pase.';
   return (harness ? [
-    `🔒 GUARDAR: faltan los revisores y el pase. Este camino rápido toca una ruta de riesgo alto: ${que}.`,
+    `🔒 GUARDAR: faltan los revisores y el pase. Los pide la regla ${que}.`,
     ...noValen,
     '  Antes de guardar corren los revisores y el pase adversarial sobre el diff del camino rápido contra su base, y quedan',
     '  sus dos constancias en el registro del carril (sin ok firmado: con las dos, guardar sigue como siempre).',
@@ -3639,7 +3655,7 @@ function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null, po
     '  Un cambio de código después de las constancias las vence. Si no lo abrió una persona, este camino rápido no se',
     '  delega: pedíselo a una persona, o escribí la historia que lo lleva.',
   ] : [
-    `🔒 GUARDAR: faltan los revisores y el pase. Este cambio toca una ruta de riesgo alto: ${que}.`,
+    `🔒 GUARDAR: faltan los revisores y el pase. Los pide la regla ${que}.`,
     ...noValen,
     '  Antes de guardar, corré vos los revisores y el pase adversarial sobre lo que cambió; el arnés anota que corrieron',
     '  y después guardás como siempre, con tu sí.',
@@ -3859,7 +3875,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid
     return { texto: `🔒 GUARDAR: no pude medir si este camino corto toca una ruta de riesgo alto (${e.message}). Sin medir no guarda: arreglá eso y repetí el comando.` };
   }
   const harness = (() => { try { return io.isHarnessRepo(marca.archivo); } catch (_) { return true; } })();
-  return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo, choques, porque }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
+  return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo, motivo: marca.motivo, choques, porque }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
 }
 
 /** El riesgo alto de un repo que no es del carril, en un comando que no se lee entero. */
