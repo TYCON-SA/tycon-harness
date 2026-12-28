@@ -235,6 +235,27 @@ test('T8 Wip_ShowsLocalChoiceUntilPushed @T-2382', (t) => {
   assert.doesNotMatch(foto(), /Quedaron sólo en local/, 'subido, ya no se muestra');
 });
 
+test('T10 KeepLocal_ExpiredBrokenLinesAndOtherPathSpelling @T-2382', (t) => {
+  const c = casa(t);
+  const { repo, sha } = repoConCommit(c);
+  // una propuesta de hace más de un día no anota, y lo dice
+  const armado = Date.parse('2026-01-01T00:00:00Z');
+  const q = KL.pregunta({ repo, sesion: SES, casa: c.home, ahora: armado }).cuadro.questions[0].question;
+  const vencida = KL.alClick({ casa: c.home, sesion: SES, respuestas: [[q, KL.OPCION_LOCAL]], ahora: armado + 25 * 3600 * 1000 });
+  assert.deepStrictEqual(vencida.anotadas, []);
+  assert.match(vencida.avisos.join('\n'), /no quedó anotado \(la propuesta venció\)/);
+  // un renglón roto o con un sha que no es sha se saltea sin perder las demás elecciones
+  const q2 = KL.pregunta({ repo, sesion: SES, casa: c.home }).cuadro.questions[0].question;
+  assert.strictEqual(KL.alClick({ casa: c.home, sesion: SES, respuestas: [[q2, KL.OPCION_LOCAL]] }).anotadas.length, 1);
+  fs.appendFileSync(KL.archivoElecciones(c.home), `{"repo":"${repo}","rama":"historia","sha":"nosha"}\n{"repo":\n`);
+  assert.strictEqual(KL.elecciones({ casa: c.home }).length, 1, 'los renglones rotos no cuentan y la buena sigue');
+  // el mismo repo escrito por otro camino (un enlace a la carpeta) es el mismo repo
+  const enlace = path.join(c.dir, 'enlace-al-repo');
+  fs.symlinkSync(repo, enlace, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.ok(KL.eleccionPara({ casa: c.home, repo: enlace, rama: 'historia', sha }), 'por el enlace');
+  assert.strictEqual(KL.eleccionPara({ casa: c.home, repo: path.join(c.dir, 'otro'), rama: 'historia', sha }), null, 'otra carpeta no');
+});
+
 test('T9 KeepLocal_NoClick_NoChoice @T-2382', (t) => {
   const c = casa(t);
   const { repo } = repoConCommit(c);
