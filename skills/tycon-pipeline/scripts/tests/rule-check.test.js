@@ -401,3 +401,19 @@ test('T43 RuleCheck_AlCerrar_SinMedirCuentaComoDisparado @story-9.9 @ac-18 @ac-1
   assert.ok(sumados.some((x) => x.regla === 'pagos'), JSON.stringify(sumados));
   assert.ok(!sumados.some((x) => /story-1\.1/.test(String(x.archivo || ''))), 'la historia no es un archivo de la corrida');
 });
+
+test('T44 RuleCheck_NombreConParentesisYListaEnUnRenglon @story-9.9 @ac-30', () => {
+  // con historia, el motivo de hoy empieza con la ruta: « (» o «: » en el nombre no cortan el archivo ni cambian la regla
+  for (const [rel, regla] of [['db/migrations/0042 (copia).sql', 'base-de-datos'], ['src/my (auth).js', 'permisos']]) {
+    const R = repo({ declara: [rel] });
+    const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('small-change') });
+    assert.deepEqual(r.hits.map((h) => [h.regla, h.archivo]), [[regla, rel]], rel);
+  }
+  // una lista en un renglón no suma una regla «declarada» de más
+  for (const [arriba, reglas] of [[['sensible: [produccion]'], ['produccion']], [['sensible: [seguridad, plata]'], ['permisos', 'pagos']],
+    [['riesgo_alto_por: ["plata"]'], ['pagos']]]) {
+    const R = repo({ declara: ['README.md'], arriba });
+    const r = RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('small-change') });
+    assert.deepEqual(r.hits.map((h) => h.regla).sort(), [...reglas].sort(), arriba[0]);
+  }
+});

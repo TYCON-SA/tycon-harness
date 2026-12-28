@@ -14,7 +14,7 @@
  *       por regla; `adds`: los controles que pide alguna regla y el modo no tiene (`reviewers`, `adversarial-pass`,
  *       `human-plan`); `noAplica`: los que no aplican (el plan en un modo sin plan); `unmeasured`: lo que no se pudo medir;
  *       `sombra`: [{ regla, tema, archivo, texto, sumaria }], lo que los detectores verían de más.
- *   nombrar(hoy, { story, repo })  los hits de un veredicto de hoy
+ *   nombrar(hoy, { story, repo, files })  los hits de un veredicto de hoy
  *   renglon(hit, controles)     el renglón para una persona: «revisores y pase: lo pide la regla Base de datos, por x.sql»
  *   delicada(marker, args)      `computeDelicate`; con modo, el motivo dice la regla y el archivo
  *   sumar(marker, res, o)       el marcador con lo que falta en `workMode.sumados` y en `pasos` (sólo de `adds`)
@@ -55,11 +55,20 @@ function gatesLog(obj) {
   } catch (_) { /* un registro que no se escribe no frena la corrida */ }
 }
 
-/** El archivo de un veredicto de hoy: `file` de riesgoDeArchivos, o lo primero del motivo de computeDelicate. */
-function archivoDe(hoy) {
+// lo que sigue a la ruta en un motivo de computeDelicate
+const TRAS_LA_RUTA = / \(| empieza a nombrar | usa hilos| está en |: /;
+
+/**
+ * El archivo de un veredicto de hoy: `file` de riesgoDeArchivos, o lo primero del motivo de computeDelicate. El motivo
+ * empieza con la ruta, que puede traer « (» o «: »: entre los archivos conocidos (`candidatos`), el más largo con el que
+ * empieza; si ninguno, el corte por la frase que sigue.
+ */
+function archivoDe(hoy, candidatos = []) {
   if (hoy.file) return hoy.file;
   const det = String(hoy.reason || '').slice(String(hoy.rule).length + 2);
-  return det.split(/ \(| empieza a nombrar | usa hilos| está en |: /)[0].trim() || null;
+  const conocido = candidatos.filter((c) => c && det.startsWith(c) && (det.length === c.length || det.slice(c.length).search(TRAS_LA_RUTA) === 0))
+    .sort((a, b) => b.length - a.length)[0];
+  return conocido || det.split(TRAS_LA_RUTA)[0].trim() || null;
 }
 
 /** Los valores que declara la historia en el motivo de hoy (`riesgo_alto_por:` o `sensible:`), y la lista de YAML de arriba. */
@@ -71,13 +80,15 @@ function valoresDeclarados(hoy, story) {
   if (hoy.rule === 'sensible' && story && /la story declara/.test(por)) {
     try { valores.push(...require('./pipeline-risk.js').parseFrontmatterList(fs.readFileSync(story, 'utf8'), 'sensible')); } catch (_) { /* con el del motivo alcanza */ }
   }
-  return [...new Set(valores.map((v) => String(v).trim().toLowerCase()).filter(Boolean))];
+  // una lista en un renglón (`[plata, seguridad]`) o con comillas: cada valor sin sus corchetes ni sus comillas
+  return [...new Set(valores.map((v) => String(v).replace(/^[\s[\]"']+|[\s[\]"']+$/g, '').toLowerCase()).filter(Boolean))];
 }
 
 /** Los hits de un veredicto de hoy: el motivo con su regla y el archivo que la disparó. Sin veredicto, []. */
-function nombrar(hoy, { story = null, repo = null } = {}) {
+function nombrar(hoy, { story = null, repo = null, files = null } = {}) {
   if (!hoy || !hoy.value) return [];
-  const archivo = archivoDe(hoy);
+  const conocidos = [...(files || []), ...(repo && files ? relativas(files, repo) : []), ...(story && !hoy.file ? declarados(story) : [])];
+  const archivo = archivoDe(hoy, conocidos.map(String));
   const por = String(hoy.reason || '');
   const deRepo = (pre) => `${pre}-${WR().slug(path.basename(path.resolve(repo || '.')))}`;
   const hit = (regla, o = {}) => {
@@ -157,7 +168,7 @@ function evaluate({ story = null, repo = null, files = null, planText = '', batc
       ? require('./pipeline-risk.js').computeDelicate({ story, repo, planText, ...(batch ? { batch } : {}), ...(files && files.length ? { files } : {}) })
       : require('./risk-paths.js').riesgoDeArchivos(files || [], { repo, carril: 'corto', base });
   } catch (e) { hoy = { value: true, rule: 'no-pude-saber', reason: `no pude saber: ${String((e && e.message) || e).split('\n')[0]}` }; }
-  const hits = nombrar(hoy, { story, repo });
+  const hits = nombrar(hoy, { story, repo, files });
   const delModo = new Set(pasos || []);
   const pedidos = [...new Set(hits.flatMap((h) => h.adds))];
   const conPlan = delModo.has('approve-plan');
@@ -182,7 +193,7 @@ function renglon(hit, controles = hit.adds) {
 function delicada(marker, args) {
   const r = require('./pipeline-risk.js').computeDelicate(args);
   if (!marker || !marker.workMode || !r || !r.value) return r;
-  const hits = nombrar(r, { story: args && args.story, repo: args && args.repo });
+  const hits = nombrar(r, { story: args && args.story, repo: args && args.repo, files: args && args.files });
   return { ...r, reglas: hits, reason: hits.map((h) => renglon(h, ['human-plan'])).join('; ') };
 }
 
