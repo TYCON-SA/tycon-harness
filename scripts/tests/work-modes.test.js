@@ -606,7 +606,8 @@ test('T17 WorkModes_ValorQueCuida_Declarado @story-9.10 @ac-17', () => {
   // cada clave: un modo propio que no escribe nada queda entero y vale
   const vacio = WM.completeMode({}, { key: 'propio' });
   assert.deepEqual(vacio.problems, []);
-  assert.deepEqual(Object.keys(vacio.mode).sort(), [...WM.MODE_KEYS].sort());
+  // la frase es optativa: un modo propio sin la suya no la recibe
+  assert.deepEqual(Object.keys(vacio.mode).sort(), WM.MODE_KEYS.filter((k) => k !== 'purpose').sort());
   for (const s of WM.STEP_IDS) {
     assert.deepEqual(Object.keys(vacio.mode.steps[s]).sort(), [...WM.STEP_KEYS].sort(), s);
     const { checks, ...paso } = vacio.mode.steps[s];
@@ -617,8 +618,10 @@ test('T17 WorkModes_ValorQueCuida_Declarado @story-9.10 @ac-17', () => {
   assert.ok(steps);
   assert.deepEqual(claves, { version: 1, id: 'propio', name: 'propio', default: false, archived: false, delegate: false, priority: false, story: 'full' });
   assert.deepEqual(onChecks(vacio.mode), WM.MODE_CHECKS.map((c) => c.id), 'las casillas, prendidas');
-  // y uno de fábrica que no escribe nada es el de fábrica
-  for (const m of WM.FACTORY_MODES) assert.deepEqual(WM.completeMode({}, { key: m.id }).mode, factory(m.id), m.id);
+  // y uno de fábrica que no escribe nada es el de fábrica, salvo la frase: la de fábrica no se completa (una copia
+  // guardada sin frase no cambia al leerla, ni su huella)
+  const sinFrase = (id) => { const f = factory(id); delete f.purpose; return f; };
+  for (const m of WM.FACTORY_MODES) assert.deepEqual(WM.completeMode({}, { key: m.id }).mode, sinFrase(m.id), m.id);
 });
 
 test('T18 WorkModes_LoQueFalta_EntraCompletado @story-9.10 @ac-18', () => {
@@ -818,12 +821,33 @@ const says = (m) => ({ person: byPerson(m), lenses: lensesOn(m) });
 
 test('T1 WorkModes_ByPerson_CasillaDelPaso @story-9.10 @ac-1', () => {
   assert.deepEqual(checksIn('approve-plan').map((c) => [c.id, c.name, c.cuida]), [['by_person', 'lo aprueba una persona', true]]);
-  assert.deepEqual(WM.MODE_KEYS, ['version', 'id', 'name', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
+  assert.deepEqual(WM.MODE_KEYS, ['version', 'id', 'name', 'purpose', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
   assert.deepEqual(WM.STEP_KEYS, ['on', 'checks', 'max_rounds', 'level', 'effort', 'actions']);
 });
 
 test('T2 WorkModes_Fabrica_ByPerson @story-9.10 @ac-2', () => {
   assert.deepEqual(WM.FACTORY_MODES.map((m) => [m.id, byPerson(m)]), [['new-feature', false], ['improvement', true], ['small-change', false], ['urgent', false]]);
+});
+
+test('WorkModes_Fabrica_FraseDePara @story-9.18 — cada modo de fábrica dice para qué conviene; la del modo propio se conserva', () => {
+  assert.deepEqual(WM.FACTORY_MODES.map((m) => [m.id, m.purpose]), [
+    ['new-feature', 'Para algo nuevo que va a usar alguien.'],
+    ['improvement', 'Para mejorar algo que ya existe y ya se usa.'],
+    ['small-change', 'Para un arreglo chico que no necesita historia.'],
+    ['urgent', 'Para algo roto que no puede esperar: pasa primero.'],
+  ]);
+  for (const m of WM.FACTORY_MODES) {
+    const c = WM.completeMode(JSON.parse(JSON.stringify(m)));
+    assert.deepEqual([c.problems, c.ignored, c.completed], [[], [], []], m.id);
+  }
+  // la frase que escribió la organización queda; un modo con el id de fábrica y sin frase no toma la de fábrica
+  const propia = WM.completeMode({ ...JSON.parse(JSON.stringify(WM.FACTORY_MODES[1])), purpose: 'La nuestra.' });
+  assert.equal(propia.mode.purpose, 'La nuestra.');
+  const sinFrase = JSON.parse(JSON.stringify(WM.FACTORY_MODES[1]));
+  delete sinFrase.purpose;
+  const c = WM.completeMode(sinFrase);
+  assert.equal('purpose' in c.mode, false);
+  assert.deepEqual(c.completed, []);
 });
 
 // 🔴 Falla con: un modo de fábrica que dice otra cosa que la que hace hoy una corrida con ese modo.

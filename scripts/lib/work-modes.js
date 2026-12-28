@@ -52,7 +52,10 @@ const { steps: STEPS } = require(path.join(PIPELINE_LIB, 'steps.json'));
 const { LEVELS } = require(path.join(PIPELINE_LIB, 'models.js'));
 
 const VERSION = 1;
-const MODE_KEYS = Object.freeze(['version', 'id', 'name', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
+// `purpose`: para qué conviene el modo, en una frase (la leen el cuadro, la terminal de Codex y la página de los modos).
+// Es opcional y no se completa: un modo de la organización sin la suya no toma la de fábrica
+const MODE_KEYS = Object.freeze(['version', 'id', 'name', 'purpose', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
+const SIN_COMPLETAR = Object.freeze(['steps', 'purpose']);
 const STEP_KEYS = Object.freeze(['on', 'checks', 'max_rounds', 'level', 'effort', 'actions']);
 const STORY_VALUES = Object.freeze(['full', 'short', 'none']);
 const EFFORTS = Object.freeze(['low', 'medium', 'high', 'max']);
@@ -96,7 +99,7 @@ const deepFreeze = (o) => {
 };
 
 /** Un modo de fábrica: `on` es la lista de pasos que no son del núcleo y van prendidos; `checks`, las casillas prendidas. */
-function factoryMode({ id, name, isDefault = false, story, delegate, priority = false, on, checks, rounds = 3, tuned = {} }) {
+function factoryMode({ id, name, purpose, isDefault = false, story, delegate, priority = false, on, checks, rounds = 3, tuned = {} }) {
   const steps = {};
   for (const s of MODE_STEPS) {
     const t = tuned[s.id] || {};
@@ -109,7 +112,7 @@ function factoryMode({ id, name, isDefault = false, story, delegate, priority = 
       actions: { before: [], after: [] },
     };
   }
-  return { version: VERSION, id, name, default: isDefault, archived: false, delegate, priority, story, steps };
+  return { version: VERSION, id, name, purpose, default: isDefault, archived: false, delegate, priority, story, steps };
 }
 
 const ALL_OPTIONAL_STEPS = MODE_STEPS.filter((s) => !s.core).map((s) => s.id);
@@ -120,18 +123,18 @@ const conCiFix = (id, checks) => (CI_FIX_EN.includes(id) ? [...checks, 'ci_fix']
 /** Los cuatro de fábrica, en el orden en que se ofrecen. `new-feature` es el de más controles y el predeterminado. */
 const FACTORY_MODES = deepFreeze([
   factoryMode({
-    id: 'new-feature', name: 'Funcionalidad nueva', isDefault: true, story: 'full', delegate: true,
+    id: 'new-feature', name: 'Funcionalidad nueva', purpose: 'Para algo nuevo que va a usar alguien.', isDefault: true, story: 'full', delegate: true,
     on: ALL_OPTIONAL_STEPS,
     checks: conCiFix('new-feature', ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'final_summary']),
     tuned: { 'plan-review': { level: 'strong', effort: 'high' }, 'adversarial-pass': { level: 'max', effort: 'high' } },
   }),
   factoryMode({
-    id: 'improvement', name: 'Mejora', story: 'short', delegate: true,
+    id: 'improvement', name: 'Mejora', purpose: 'Para mejorar algo que ya existe y ya se usa.', story: 'short', delegate: true,
     on: ['validate-story', 'plan', 'approve-plan', 'reviewers'],
     checks: conCiFix('improvement', ['by_person', 'tests_first', 'mutation', 'final_summary']),
   }),
-  factoryMode({ id: 'small-change', name: 'Cambio chico', story: 'none', delegate: false, on: [], checks: conCiFix('small-change', ['final_summary']) }),
-  factoryMode({ id: 'urgent', name: 'Urgencia', story: 'none', delegate: false, priority: true, on: [], checks: conCiFix('urgent', []), rounds: 1 }),
+  factoryMode({ id: 'small-change', name: 'Cambio chico', purpose: 'Para un arreglo chico que no necesita historia.', story: 'none', delegate: false, on: [], checks: conCiFix('small-change', ['final_summary']) }),
+  factoryMode({ id: 'urgent', name: 'Urgencia', purpose: 'Para algo roto que no puede esperar: pasa primero.', story: 'none', delegate: false, priority: true, on: [], checks: conCiFix('urgent', []), rounds: 1 }),
 ]);
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -176,7 +179,7 @@ function completeMode(mode, { key } = {}) {
 
   ignore(out, MODE_KEYS, '');
   const base = factory || { ...CARE.mode, id, name: id };
-  for (const k of MODE_KEYS) if (k !== 'steps') fill(out, k, k, base[k]);
+  for (const k of MODE_KEYS) if (!SIN_COMPLETAR.includes(k)) fill(out, k, k, base[k]);
   if (out.steps === undefined) out.steps = {};
   if (isObject(out.steps)) {
     ignore(out.steps, STEP_IDS, 'steps.');

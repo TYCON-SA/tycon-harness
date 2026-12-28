@@ -567,15 +567,27 @@ const PRECIOS = {
   Urgencia: 'pasa primero en la fila · 4 pasos · no trae Revisar la historia, Revisar el plan, Revisores automáticos, Revisión a fondo ni Probar en vivo',
 };
 
+const FRASES = {
+  'Funcionalidad nueva': 'Para algo nuevo que va a usar alguien.',
+  Mejora: 'Para mejorar algo que ya existe y ya se usa.',
+  'Cambio chico': 'Para un arreglo chico que no necesita historia.',
+  Urgencia: 'Para algo roto que no puede esperar: pasa primero.',
+};
+
 test('T18 Cuadro_Precio @story-9.18 @ac-20 — cada opción dice lo que cuesta el modo y, si la trae, primero para qué conviene', () => {
   const casa = tmp('wmc-casa-');
   const opciones = (tree) => Object.fromEntries(WMC.askFor(base({ casa, tree, sesion: 'ses-1', cambio: 'wt/a' })).questions[0].options.map((o) => [o.label, o.description]));
+  // los de fábrica traen su frase, antes del precio
   assert.deepEqual(opciones(perfil()), {
-    'Funcionalidad nueva': `(predeterminado) · con historia completa · ${PRECIOS['Funcionalidad nueva']}`,
-    Mejora: `con historia corta · ${PRECIOS.Mejora}`,
-    'Cambio chico': `sin historia · ${PRECIOS['Cambio chico']}`,
-    Urgencia: `sin historia · ${PRECIOS.Urgencia}`,
+    'Funcionalidad nueva': `(predeterminado) · con historia completa · ${FRASES['Funcionalidad nueva']} · ${PRECIOS['Funcionalidad nueva']}`,
+    Mejora: `con historia corta · ${FRASES.Mejora} · ${PRECIOS.Mejora}`,
+    'Cambio chico': `sin historia · ${FRASES['Cambio chico']} · ${PRECIOS['Cambio chico']}`,
+    Urgencia: `sin historia · ${FRASES.Urgencia} · ${PRECIOS.Urgencia}`,
   });
+  // un modo propio sin frase no toma la de fábrica: sale sólo el precio
+  const sinFrase = { ...fabrica('improvement') };
+  delete sinFrase.purpose;
+  assert.equal(opciones(perfil({ improvement: sinFrase })).Mejora, `con historia corta · ${PRECIOS.Mejora}`);
   // con la frase del perfil, va antes del precio, en un solo renglón
   const conFrase = perfil({ improvement: { ...fabrica('improvement'), purpose: 'Para cambiar algo\nque ya anda' } });
   assert.equal(opciones(conFrase).Mejora, `con historia corta · Para cambiar algo que ya anda · ${PRECIOS.Mejora}`);
@@ -614,10 +626,10 @@ test('T19 TerminalDeCodex_MismoTexto @story-9.18 @ac-21 — la terminal dice de 
   firma.workMode({ casa, session: 'codex-1', seal: c.sello, tree, tty: terminal, origen: () => ({ ok: true }), ahora: hace(1), live: true });
   const renglones = preguntas[0].split('\n').filter((l) => /^ {2}\d\. /.test(l));
   assert.deepEqual(renglones, [
-    `  1. Funcionalidad nueva (predeterminado) — ${PRECIOS['Funcionalidad nueva']}`,
+    `  1. Funcionalidad nueva (predeterminado) — ${FRASES['Funcionalidad nueva']} · ${PRECIOS['Funcionalidad nueva']}`,
     `  2. Mejora — Para cambiar algo que ya anda · ${PRECIOS.Mejora}`,
-    `  3. Cambio chico — ${PRECIOS['Cambio chico']}`,
-    `  4. Urgencia — ${PRECIOS.Urgencia}`]);
+    `  3. Cambio chico — ${FRASES['Cambio chico']} · ${PRECIOS['Cambio chico']}`,
+    `  4. Urgencia — ${FRASES.Urgencia} · ${PRECIOS.Urgencia}`]);
   // y lo que va después del nombre es, letra por letra, el final de la opción del cuadro
   for (const [i, o] of c.questions[0].options.entries()) assert.ok(o.description.endsWith(renglones[i].split(' — ')[1]), o.label);
 });
