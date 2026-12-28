@@ -1441,10 +1441,12 @@ function deSaltearLaCola(comando, cwd) {
     queHace, fuente: queHace.join('\n') };
 }
 
-// el guion que publica y vota un pedido del repo que entra sólo con el sí del dueño: el de este arnés, no una copia de
-// otra carpeta, que correría otro código con el click dado a este cuadro
-const GUION_PRIVADO = path.join(__dirname, '..', '..', 'integrations', 'azure-devops', 'scripts', 'publish-private-pr.js');
-const FORMA_DEL_GUION_PRIVADO = `el comando del guion va solo y en su forma exacta, con el prefijo: node ${GUION_PRIVADO} --repo <clave> --id <n>`;
+// el guion que publica y vota un pedido del repo que entra sólo con el sí del dueño: el del conector de este arnés, no
+// una copia de otra carpeta, que correría otro código con el click dado a este cuadro
+const INTEGRACIONES = path.join(__dirname, '..', '..', 'integrations');
+const esGuionPrivado = (w) => path.basename(w) === 'publish-private-pr.js' && path.basename(path.dirname(w)) === 'scripts'
+  && path.dirname(path.dirname(path.dirname(w))) === INTEGRACIONES && fs.existsSync(w);
+const FORMA_DEL_GUION_PRIVADO = `el comando del guion va solo y en su forma exacta, con el prefijo: node ${INTEGRACIONES}/<conector>/scripts/publish-private-pr.js --repo <clave> --id <n>`;
 
 /**
  * La clave del repo y el número del comando del guion, leídos como los lee la consola (con o sin comillas en cada
@@ -1457,7 +1459,7 @@ function comandoDelGuionPrivado(comando) {
   const palabras = texto.split(/\s+/).map((w) => (/^(['"])(.*)\1$/.exec(w) || [null, null, w])[2]);
   const i = palabras.findIndex((w) => /(^|\/)publish-private-pr\.js$/.test(w));
   const [o1, clave, o2, numero, ...resto] = palabras.slice(i + 1);
-  const bien = i >= 1 && palabras[i] === GUION_PRIVADO && palabras[i - 1] === 'node' && palabras.slice(0, i - 1).every((w) => w === 'TYCON_PRIVATE_PR_PUBLISH=1')
+  const bien = i >= 1 && esGuionPrivado(palabras[i]) && palabras[i - 1] === 'node' && palabras.slice(0, i - 1).every((w) => w === 'TYCON_PRIVATE_PR_PUBLISH=1')
     && o1 === '--repo' && /^\w+$/.test(clave || '') && o2 === '--id' && /^[1-9]\d*$/.test(numero || '') && !resto.length
     && !palabras.some((w) => /["'`$|&;<>()\\]/.test(w));
   return bien ? { clave, numero } : { error: FORMA_DEL_GUION_PRIVADO };
