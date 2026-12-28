@@ -417,3 +417,24 @@ test('T44 RuleCheck_NombreConParentesisYListaEnUnRenglon @story-9.9 @ac-30', () 
     assert.deepEqual(r.hits.map((h) => h.regla).sort(), [...reglas].sort(), arriba[0]);
   }
 });
+
+test('T45 Sombra_DelCarril_ConSuHuella_YNuncaTira @story-9.9 @ac-27', () => {
+  // un archivo de bloqueo solo: la sombra lo ve y nadie lo pide
+  const R = repo({ archivos: { 'package-lock.json': '{}\n' } });
+  const carril = { workMode: { pasos: pasosDe('small-change') } };
+  const r = RC.delCarril(carril, { huella: 'h1', porRepo: { [R.dir]: ['package-lock.json'] } });
+  assert.equal(r.huella, 'h1', 'va con la huella de lo probado');
+  assert.deepEqual(r.sombra.map((x) => x.regla), ['dependencias']);
+  assert.deepEqual(r.nombres, [], 'la sombra nunca entra en lo que se pide');
+  // un carril sin nada de más: sombra vacía
+  assert.deepEqual(RC.delCarril(carril, { porRepo: { [R.dir]: ['README.md'] } }).sombra, []);
+  // sin la lista del carril, no medido: no es un carril limpio
+  const sinLista = RC.delCarril(carril, { porRepo: {}, sinMedida: 'no pude listar' });
+  assert.deepEqual(sinLista.sombra.map((x) => x.texto), ['no medido: no pude listar']);
+  // con un carril que no se puede medir, `adhoc test` no se cae: devuelve algo, con la huella
+  for (const raro of [{}, { allowedFiles: 'no-es-lista' }, null]) {
+    const x = RC.alProbarElCarril(raro, { huella: 'h2' });
+    assert.equal(x.huella, 'h2');
+    assert.ok(Array.isArray(x.sombra) && Array.isArray(x.nombres));
+  }
+});

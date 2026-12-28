@@ -20,6 +20,7 @@
  *   sumar(marker, res, o)       el marcador con lo que falta en `workMode.sumados` y en `pasos` (sólo de `adds`)
  *   alCerrar(marker, o)         `sumar` sobre lo declarado (al cerrar el arranque) o sobre el diff real (al cerrar «Preparar»)
  *   renglones(marker)           los renglones de lo sumado, para una pantalla: [{ paso, regla, archivo, texto }]
+ *   delCarril(carril, o)        la sombra del camino corto en `adhoc test`: al carril y una vez por regla al registro
  *
  * Las reglas de la organización y el arreglo sin click entran por el tema de cada hit (`tema`): esta pieza no las lee
  * todavía.
@@ -294,4 +295,39 @@ function renglones(marker) {
   return s.map((x) => ({ paso: x.paso, regla: x.regla, archivo: x.archivo, texto: x.texto }));
 }
 
-module.exports = { evaluate, nombrar, renglon, delicada, sumar, alCerrar, renglones, MOTIVOS, DE_LO_DECLARADO };
+/**
+ * La sombra del camino corto, al correr `adhoc test`: lo que las reglas verían de más sobre los archivos del carril
+ * (`porRepo`: { repo: [rutas relativas] }). Nunca pide nada: va al carril con la huella de lo probado. `nombres` son las
+ * reglas de lo que hoy se pide, para que el freno de guardar las nombre. Devuelve `{ huella, sombra, nombres }`.
+ */
+function delCarril(carril, { huella = null, porRepo = {}, sinMedida = null } = {}) {
+  const wm = carril && carril.workMode;
+  const pasos = wm && Array.isArray(wm.pasos) ? wm.pasos : [...FULL];
+  // sin la lista del carril, la sombra no midió: se anota así, no como un carril sin nada de más
+  const sombra = sinMedida ? [{ regla: null, tema: null, archivo: null, texto: `no medido: ${sinMedida}`, sumaria: [] }] : [];
+  const nombres = [];
+  for (const [repo, files] of Object.entries(porRepo || {})) {
+    if (!files || !files.length) continue;
+    let r;
+    try { r = evaluate({ repo, files, pasos }); } catch (e) {
+      r = { hits: [], sombra: [{ regla: null, tema: null, archivo: null, texto: `no medido: ${e.message}`, sumaria: [] }] };
+    }
+    for (const h of r.hits) if (h.regla) nombres.push({ regla: h.regla, nombre: h.nombre, archivo: h.archivo });
+    for (const x of r.sombra) sombra.push(x);
+  }
+  return { huella, sombra, nombres };
+}
+
+/** `delCarril` con los archivos del carril como los mide su huella (adhoc-base.js). Nunca tira: sin medida, `no-medido`. */
+function alProbarElCarril(carril, { huella = null } = {}) {
+  let porRepo;
+  try {
+    const AB = require('./adhoc-base.js');
+    porRepo = AB.rutasDe(AB.medirLoPropio(carril), carril, { como: 'todo', repos: AB.reposDelCarril(carril) });
+  } catch (e) {
+    return delCarril(carril, { huella, porRepo: {}, sinMedida: e.message });
+  }
+  return delCarril(carril, { huella, porRepo });
+}
+
+module.exports = { evaluate, nombrar, renglon, delicada, sumar, alCerrar, renglones, delCarril, alProbarElCarril, MOTIVOS, DE_LO_DECLARADO };
