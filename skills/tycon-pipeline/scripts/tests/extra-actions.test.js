@@ -5,8 +5,9 @@
 // guía y el ejemplo.
 //
 // El registro del modo se escribe con `record` de scripts/lib/work-mode-choice.js (`live: true`) y un click anotado de
-// verdad en la casa de prueba, como en run-mode.test.js. Los paquetes viven en una carpeta temporal (`TYCON_PACKS_DIR`),
-// activos con `TYCON_PACKS_DEFAULT=all`. Ninguna acción corre fuera de la casa y los repos de prueba.
+// verdad en la casa de prueba, como en run-mode.test.js. Los paquetes viven en una carpeta temporal, que hace de carpeta
+// del arnés (lib/harness-packs-stub.js), activos por la configuración de la casa de prueba. `TYCON_PACKS_DIR` apunta a otra,
+// vacía: ninguna prueba la necesita. Ninguna acción corre fuera de la casa y los repos de prueba.
 //
 // stable-data: sin red; cada prueba arma su casa, su repo de git, sus paquetes y su perfil en temporales.
 // Correr: node --test skills/tycon-pipeline/scripts/tests/extra-actions.test.js < /dev/null
@@ -30,7 +31,9 @@ const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
 const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
+const PACKS_STUB = path.join(__dirname, 'lib', 'harness-packs-stub.js');
 const EA = () => require(EA_PATH);
 
 const AHORA = Date.now();
@@ -174,20 +177,29 @@ function elegir({ casa, dir, tree, nombre, tanda = null, sesion = 'ses-ea' }) {
   return r.registro;
 }
 
-/** La casa, el repo, los paquetes y cómo correr los guiones del pipeline en ese mundo. */
-function entorno(opts = {}) {
+/** Una casa de prueba con todos los paquetes instalados activos en su configuración. */
+function casaConPaquetes() {
   const casa = tmp('ea-casa-');
   fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(casa, '.claude', 'tycon.json'), JSON.stringify({ packs: { default: 'all' } }));
+  return casa;
+}
+
+/** La casa, el repo, los paquetes y cómo correr los guiones del pipeline en ese mundo. */
+function entorno(opts = {}) {
+  const casa = casaConPaquetes();
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'agent-skills'));
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'tycon-harness'));
   const R = repoDePrueba(opts);
   const packsDir = opts.packsDir || carpetaDePaquetes();
+  const vacia = tmp('ea-vacia-');
   const cuenta = path.join(casa, 'cuenta.txt');
   const env = (sid, extra = {}) => ({
     ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
     TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0',
-    TYCON_PACKS_DIR: packsDir, TYCON_PACKS_DEFAULT: 'all', EA_COUNT: cuenta, EA_FLAG: path.join(casa, 'bandera'),
-    TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB}`.trim(), ...extra,
+    TYCON_PACKS_DIR: vacia, TYCON_PACKS_DEFAULT: '', EA_COUNT: cuenta, EA_FLAG: path.join(casa, 'bandera'),
+    TYCON_TEST_ACCOUNT_HOME: casa, TYCON_TEST_HARNESS_PACKS: packsDir,
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB} --require ${PACKS_STUB}`.trim(), ...extra,
   });
   const correr = (script, args, sid, extra = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: R.dir });
   const estado = () => require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
@@ -207,15 +219,18 @@ function entorno(opts = {}) {
   return { casa, packsDir, cuenta, ...R, correr, leer, escribir, log, arrancar, corridas, resultados, avanzar, estado, env };
 }
 
-/** En este proceso, los paquetes de `dir` activos (las pruebas de unidad). */
+/** En este proceso, `dir` es la carpeta de paquetes del arnés, con todos activos (las pruebas de unidad). */
+const CASA_DE_UNIDAD = casaConPaquetes();
 function conPaquetes(dir, fn) {
-  const antes = { d: process.env.TYCON_PACKS_DIR, p: process.env.TYCON_PACKS_DEFAULT };
-  process.env.TYCON_PACKS_DIR = dir;
-  process.env.TYCON_PACKS_DEFAULT = 'all';
+  const nuevas = { HOME: CASA_DE_UNIDAD, USERPROFILE: CASA_DE_UNIDAD, TYCON_HOME: '', TYCON_PROFILE: '0' };
+  const antes = Object.fromEntries(Object.keys(nuevas).map((k) => [k, process.env[k]]));
+  const delArnes = packs.harnessPacksDir;
+  Object.assign(process.env, nuevas);
+  packs.harnessPacksDir = () => dir;
   packs.resetCache();
   try { return fn(); } finally {
-    if (antes.d === undefined) delete process.env.TYCON_PACKS_DIR; else process.env.TYCON_PACKS_DIR = antes.d;
-    if (antes.p === undefined) delete process.env.TYCON_PACKS_DEFAULT; else process.env.TYCON_PACKS_DEFAULT = antes.p;
+    for (const [k, v] of Object.entries(antes)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    packs.harnessPacksDir = delArnes;
     packs.resetCache();
   }
 }
@@ -244,7 +259,7 @@ test('T1 Packs_ExtraActions_Vocabulario @story-9.14 @ac-1', () => {
   ] });
   const R = repoDePrueba();
   const r = conPaquetes(dir, () => {
-    const cargados = packs.cargarPaquetes({ banderas: packs.BANDERAS });
+    const cargados = packs.cargarPaquetes({ packsDir: dir, banderas: packs.BANDERAS });
     assert.equal(cargados.length, 1, 'carga sin PackError');
     assert.equal(cargados[0].acciones.length, 4, 'las acciones crudas, también las rotas');
     return EA().available(R.dir);
@@ -468,7 +483,7 @@ test('T10 ChequeoPrevioDeLaFirma_NoCorreAcciones @story-9.14 @ac-10', () => {
 });
 
 test('T11 OtraCarpetaDePaquetes_NoDaPorBuena @story-9.14 @ac-11', () => {
-  // una «frena si falla» que salió bien con otra carpeta de paquetes no cuenta con la de la sesión
+  // una «frena si falla» que salió bien con otra carpeta de paquetes (un resultado de antes) no cuenta
   const E = entorno();
   const tree = perfil({ 'antes-programar': conAcciones('improvement', 'antes-programar', 'Antes programar', { 'implement.before': [a('flag-file', true)] }) });
   elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Antes programar' });
@@ -476,15 +491,13 @@ test('T11 OtraCarpetaDePaquetes_NoDaPorBuena @story-9.14 @ac-11', () => {
   E.avanzar('s-t11c', ['start', 'validate-story', 'plan', 'approve-plan']);
   let r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t11c');
   assert.equal(r.status, 5, r.stdout + r.stderr);
-  // la misma acción, con el mismo paquete y el mismo id, en otra carpeta: ahí sale bien
-  const falsa = carpetaDePaquetes({ acciones: [accion('flag-file', 'exit-zero')] });
-  r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t11c', { TYCON_PACKS_DIR: falsa });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const res = E.resultados('s-t11c').momentos['implement.before']['acciones-de-prueba/flag-file'];
-  assert.equal(res.resultado, 'ok');
-  assert.equal(res.carpeta, falsa, 'el resultado dice con qué carpeta corrió');
-  assert.ok(E.log('gates.log').some((l) => l.name === 'extra-action-ok' && l.carpeta === falsa), 'y su renglón también');
-  // con la carpeta de la sesión, el freno de edición la sigue pidiendo y retry la vuelve a correr
+  const j = E.resultados('s-t11c');
+  const res = j.momentos['implement.before']['acciones-de-prueba/flag-file'];
+  assert.equal(res.carpeta, E.packsDir, 'el resultado dice con qué carpeta corrió');
+  assert.ok(E.log('gates.log').some((l) => l.name === 'extra-action-failed' && l.carpeta === E.packsDir), 'y su renglón también');
+  Object.assign(res, { resultado: 'ok', carpeta: tmp('ea-otra-') });
+  fs.writeFileSync(path.join(E.leer('s-t11c').runDir, 'extra-actions.json'), JSON.stringify(j));
+  // con la carpeta del arnés, el freno de edición la sigue pidiendo y retry la vuelve a correr
   const falta = conPaquetes(E.packsDir, () => EA().pendingStop({ marker: E.leer('s-t11c'), paso: 'implement', momento: 'before' }));
   assert.ok(falta, 'el ok de otra carpeta no cuenta');
   assert.match(falta.motivo, /otra carpeta de paquetes/);
@@ -980,6 +993,361 @@ test('T24 ComandoSinRuta_Posix_PathDeFabricaYNoEjecutables @fix-T-773', () => {
   // el primero que se puede ejecutar, en el orden del PATH; `node` sólo exacto
   assert.deepEqual(programaDe('tool', ctx({ PATH: '/opt/a:/opt/b' }, new Set(['/opt/b/tool']))), { programa: '/opt/b/tool' });
   assert.deepEqual(programaDe('node.exe', ctx({ PATH: '/opt/a' })), { motivo: '«node.exe» no está en el PATH (un comando sin ruta no se busca en el repo)' });
+});
+
+// --- los arreglos de la corrida (criterios 29 a 39) ----------------------------------------------------------------------
+
+/** Un mundo con un modo de estas acciones, ya elegido para la rama. */
+function conModo(id, acciones, { tanda = null, cambios = {}, ...opts } = {}) {
+  const E = entorno(opts);
+  const nombre = id.replace(/-/g, ' ');
+  elegir({ casa: E.casa, dir: E.dir, tree: perfil({ [id]: conAcciones('improvement', id, nombre, acciones, cambios) }), nombre, tanda });
+  return E;
+}
+/** Un archivo para `--require`, con el entorno que lo carga además de los apoyos de siempre. */
+function conRequire(E, texto) {
+  const f = path.join(tmp('ea-req-'), 'r.js');
+  fs.writeFileSync(f, texto);
+  return { NODE_OPTIONS: `${E.env('x').NODE_OPTIONS} --require ${f}` };
+}
+/** El entorno de una firma que da la persona con su click. Su apoyo va antes que el de la casa: compara con la casa de la cuenta. */
+function conClick(E, extra = {}) {
+  const v = conVentana({ ...E.env('x'), NODE_OPTIONS: '' }, { via: 'click' });
+  return { NODE_OPTIONS: `${v.NODE_OPTIONS} ${E.env('x').NODE_OPTIONS}`, WINDOW_PASSED_VIA: 'click', ...extra };
+}
+const planDe = (E, sid) => path.join(E.leer(sid).runDir, 'step-02-bmad-plan.md');
+const planesAprobados = (E, sid) => fs.readFileSync(path.join(E.leer(sid).runDir, 'approvals.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.que === 'plan').length;
+const abierto = (E, sid) => E.leer(sid).stepsPending.includes('approve-plan');
+/** La corrida arrancada, con el plan escrito y «Aprobar el plan» como el paso que sigue. */
+function hastaElPlan(E, sid) {
+  const r = E.arrancar(sid);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  E.avanzar(sid, ['start', 'validate-story', 'plan']);
+  fs.writeFileSync(planDe(E, sid), '# Plan\n\n## Pasos\n\n1. Hacer algo.\n');
+}
+const aprobar = (E, sid, extra) => E.correr('marker.js', ['complete-step', 'approve-plan', '--approved', 'va'], sid, extra);
+const cerrarSinFirma = (E, sid) => E.correr('marker.js', ['complete-step', 'approve-plan'], sid);
+
+test('T29 AprobarPlan_DespuesFalla_NoGastaLaFirma @story-9.14 @ac-29', () => {
+  const E = conModo('plan-frena', { 'approve-plan.after': [a('flag-file', true)] });
+  hastaElPlan(E, 's-t29');
+  let r = aprobar(E, 's-t29', conClick(E));
+  assert.equal(r.status, 5, r.stderr);
+  assert.ok(abierto(E, 's-t29'), 'el paso sigue abierto');
+  assert.equal(E.leer('s-t29').planApproval.via, 'click', 'la firma quedó en el marcador');
+  assert.ok(E.leer('s-t29').mockupDecision, 'y la decisión de la maqueta');
+  // con otro plan, la firma guardada no vale
+  const plan = fs.readFileSync(planDe(E, 's-t29'), 'utf8');
+  fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
+  fs.writeFileSync(planDe(E, 's-t29'), `${plan}2. Otra cosa.\n`);
+  r = cerrarSinFirma(E, 's-t29');
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /falta la aprobación del plan/);
+  fs.writeFileSync(planDe(E, 's-t29'), plan);
+  // una aprobación sin la huella del plan, tampoco: no se sabe si es la de este plan
+  const m = E.leer('s-t29');
+  const { planSha, ...sinHuella } = m.planApproval;
+  assert.ok(planSha);
+  E.escribir('s-t29', { ...m, planApproval: sinHuella });
+  assert.equal(cerrarSinFirma(E, 's-t29').status, 1);
+  // ni la de la revisión automática: sólo la de una persona
+  E.escribir('s-t29', { ...m, planApproval: { ...m.planApproval, mode: 'revision', via: 'revision' } });
+  assert.equal(cerrarSinFirma(E, 's-t29').status, 1);
+  // ni la que se dio para otra historia o para otra corrida de la misma: se va a otra historia, se vuelve y arranca otra
+  const { stepOpen, ...yaCerrada } = m.planApproval;
+  assert.equal(stepOpen, `9.9 ${m.startedAt}`);
+  E.escribir('s-t29', { ...m, planApproval: { ...yaCerrada, stepOpen: `8.8 ${m.startedAt}` } });
+  assert.equal(cerrarSinFirma(E, 's-t29').status, 1);
+  E.escribir('s-t29', m);
+  for (const storyId of ['8.8', '9.9']) {
+    r = E.correr('marker.js', ['set', JSON.stringify({ storyId, storyPath: m.storyPath, repoPath: m.repoPath, stepScheme: m.stepScheme, stepsPending: m.stepsPending }), '--replace'], 's-t29');
+    assert.equal(r.status, 0, r.stderr);
+  }
+  const vuelta = E.leer('s-t29');
+  assert.equal(vuelta.planApproval.stepOpen, stepOpen, 'la aprobación viaja con el marcador');
+  assert.notEqual(vuelta.startedAt, m.startedAt);
+  E.escribir('s-t29', { ...m, startedAt: vuelta.startedAt });
+  assert.equal(cerrarSinFirma(E, 's-t29').status, 1);
+  // ni la de un paso que ya se había cerrado y se volvió a abrir
+  E.escribir('s-t29', { ...m, planApproval: yaCerrada });
+  assert.equal(cerrarSinFirma(E, 's-t29').status, 1);
+  // ni la anterior a un rechazo de la revisión, en una historia delicada
+  E.escribir('s-t29', m);
+  const historia = fs.readFileSync(E.story, 'utf8');
+  const registro = path.join(E.estado(), 'gates.log');
+  const antesDelRechazo = fs.readFileSync(registro, 'utf8');
+  fs.writeFileSync(E.story, historia.replace('---\n', '---\nsensible: datos\n'));
+  assert.equal(cerrarSinFirma(E, 's-t29').status, 0, 'delicada y sin rechazo, vale');
+  E.escribir('s-t29', m);
+  fs.appendFileSync(registro, `${JSON.stringify({ ts: new Date().toISOString(), name: 'plan-review', destino: 's-t29', corrida: { storyId: '9.9', startedAt: m.startedAt }, veredicto: 'rechazado' })}\n`);
+  assert.equal(cerrarSinFirma(E, 's-t29').status, 1);
+  fs.writeFileSync(E.story, historia);
+  fs.writeFileSync(registro, antesDelRechazo);
+  // con el mismo plan, cierra sin otra firma, también si se repite el comando con `--approved`
+  r = aprobar(E, 's-t29');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!abierto(E, 's-t29'));
+  assert.equal(planesAprobados(E, 's-t29'), 1, 'una sola aprobación en el registro');
+  assert.equal(E.leer('s-t29').planApproval.stepOpen, undefined, 'con el paso cerrado, la marca se va');
+  // sin plan escrito no hay huella con la que guardarla: no promete que quedó guardada
+  const F = conModo('plan-frena', { 'approve-plan.after': [a('flag-file', true)] });
+  hastaElPlan(F, 's-t29s');
+  fs.rmSync(planDe(F, 's-t29s'));
+  r = aprobar(F, 's-t29s', conClick(F));
+  assert.equal(r.status, 5, r.stderr);
+  assert.doesNotMatch(r.stderr, /quedó guardada/);
+});
+
+test('T29 AprobarPlan_PorElCuadro_NoCorreAccionesEnElClick @story-9.14 @ac-29', () => {
+  // el cuadro corta el guion a los 50 s: adentro del click se firma y se guarda, y las acciones quedan para la sesión
+  for (const momento of ['approve-plan.after', 'implement.before']) {
+    const E = conModo('plan-cuadro', { [momento]: [a('exit-zero')] });
+    hastaElPlan(E, 's-t29b');
+    let r = aprobar(E, 's-t29b', conClick(E, { TYCON_OWNER_DECISION: 'X1' }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(E.corridas(), [], `${momento}: no corrió nada en el click`);
+    assert.ok(abierto(E, 's-t29b'));
+    assert.match(r.stderr, /falta cerrar el paso[^\n]*complete-step approve-plan` sin `--approved`/);
+    r = cerrarSinFirma(E, 's-t29b');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(E.corridas(), ['exit-zero'], momento);
+    assert.equal(planesAprobados(E, 's-t29b'), 1);
+  }
+  // sin acciones que correr, o sin plan escrito, el click cierra el paso, como siempre
+  for (const [acciones, conPlan] of [[{ 'implement.after': [a('exit-zero')] }, true], [{ 'approve-plan.after': [a('exit-zero')] }, false]]) {
+    const F = conModo('plan-cierra', acciones);
+    hastaElPlan(F, 's-t29c');
+    if (!conPlan) fs.rmSync(planDe(F, 's-t29c'));
+    const r = aprobar(F, 's-t29c', conClick(F, { TYCON_OWNER_DECISION: 'X1' }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(!abierto(F, 's-t29c'));
+  }
+});
+
+test('T29 AprobarPlan_MaquetaCambiada_PideFirma @story-9.14 @ac-29', () => {
+  const E = conModo('plan-maqueta', { 'approve-plan.after': [a('flag-file', true)] });
+  fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('src/a.js', 'src/components/Lista.tsx'));
+  git(E.dir, 'commit', '-qam', 'con pantalla');
+  const mockup = require(path.join(SCRIPTS, 'mockup.js'));
+  const shots = require(path.join(SCRIPTS, 'lib', 'mockup-shots.js'));
+  /** La maqueta de la historia con este botón, con su revisión de navegador limpia. */
+  const maqueta = (boton) => {
+    const modelo = path.join(tmp('ea-mq-'), 'm.json');
+    fs.writeFileSync(modelo, JSON.stringify({ title: 'La lista', summary: 'Suma un botón.', screens: [{ name: 'Lista', state: 'con datos',
+      elements: [{ kind: 'heading', text: 'Pendientes' }, { kind: 'button', text: boton }] }] }));
+    const r = E.correr('mockup.js', ['render', '--data', modelo, '--story', E.story], 's-t29m');
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const { mockup: file } = mockup.mockupPaths(E.story);
+    const p = shots.shotsPaths(file);
+    shots.escribirInforme({ report: p.report, file: path.basename(file), sha256: mockup.mockupHash(fs.readFileSync(file, 'utf8')), shots: p.shots, findings: [] });
+  };
+  maqueta('Pagar');
+  hastaElPlan(E, 's-t29m');
+  let r = E.correr('marker.js', ['complete-step', 'approve-plan', '--approved', 'va', '--mockup-approved', 'va'], 's-t29m', conClick(E));
+  assert.equal(r.status, 5, r.stderr);
+  assert.ok(E.leer('s-t29m').mockupApproval.sha256, 'la maqueta firmada quedó en el marcador');
+  fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
+  maqueta('Borrar');
+  r = cerrarSinFirma(E, 's-t29m');
+  assert.equal(r.status, 1, 'el plan es el mismo y la maqueta no: se pide la firma');
+  assert.match(r.stderr, /falta la aprobación del plan/);
+  maqueta('Pagar');
+  r = cerrarSinFirma(E, 's-t29m');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!abierto(E, 's-t29m'));
+});
+
+test('T30 Arranque_EsquemaViejo_ConTanda_NoRearranca @story-9.14 @ac-30', () => {
+  const E = entorno({ pipelines: ['a', 'b'] });
+  assert.equal(E.arrancar('s-t30', ['--batch', 'a']).status, 0);
+  const { stepScheme: _nuevo, ...m } = E.leer('s-t30');
+  E.escribir('s-t30', { ...m, stepsCompleted: [0, 1, 2, 3], stepsPending: [4, 5, 6, 7, 8] });
+  fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('status: in-progress', 'status: review'));
+  const r = E.arrancar('s-t30', ['--batch', 'a']);
+  assert.match(r.stdout, /ya tenía anotada la tanda a; no cambié nada/);
+  assert.doesNotMatch(r.stdout, /PIPE-C4|PIPE-C5/);
+  assert.match(fs.readFileSync(E.story, 'utf8'), /^status: review$/m);
+});
+
+test('T31 Retry_ConArranqueAbierto_CorreAntesDeProgramar @story-9.14 @ac-31', () => {
+  const E = conModo('arranque-abierto', { 'start.after': [a('flag-file', true)], 'implement.before': [a('exit-zero', true)] });
+  E.arrancar('s-t31');
+  E.avanzar('s-t31', ['validate-story', 'plan', 'approve-plan']);
+  let r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t31');
+  assert.equal(r.status, 5, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /falta cerrar el Arranque/, 'con la suya en falla, primero se arregla');
+  fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
+  fs.rmSync(path.join(E.leer('s-t31').runDir, 'extra-actions.json'));
+  r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t31');
+  assert.match(r.stdout, /✓ exit zero \(antes de Programar\)/);
+  // y con eso el freno de edición de antes de Programar se levanta
+  assert.equal(conPaquetes(E.packsDir, () => EA().pendingStop({ marker: E.leer('s-t31'), paso: 'implement', momento: 'before' })), null);
+  // la de después del Arranque es de un paso abierto y sin resultados: la corre `start`, que además lo cierra
+  assert.equal(E.arrancar('s-t31').status, 0);
+  assert.ok(E.leer('s-t31').stepsCompleted.includes('start'));
+
+  // arreglada con retry, el Arranque sigue abierto y lo dice
+  const F = conModo('arranque-abierto', { 'start.after': [a('flag-file', true)] });
+  F.arrancar('s-t31b');
+  fs.writeFileSync(path.join(F.casa, 'bandera'), 'x');
+  r = F.correr('marker.js', ['extra-actions', 'retry'], 's-t31b');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /falta cerrar el Arranque: corré `pipeline\.js start`/);
+  // con un modo sin acciones, `retry` dice lo de siempre, también con el Arranque abierto
+  assert.deepEqual(EA().retry({ marker: { workMode: { acciones: {} }, stepsPending: ['start', 'plan'] } }).lineas,
+    ['no hay acciones extra para volver a correr: las de los momentos que ya pasaron salieron bien']);
+  // al cerrar un paso, el que sigue tampoco es el Arranque, y los de bandera no cuentan
+  assert.equal(EA().nextStep({ stepsPending: ['start', 'adversarial-pass', 'implement'] }), 'implement');
+  assert.equal(EA().nextStep({ stepsPending: ['start'] }), null);
+  const G = conModo('cierre-con-arranque', { 'approve-plan.before': [a('exit-zero')] });
+  assert.equal(G.arrancar('s-t31c').status, 0);
+  G.avanzar('s-t31c', ['validate-story']);
+  r = G.correr('marker.js', ['complete-step', 'plan'], 's-t31c');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(G.corridas(), ['exit-zero']);
+});
+
+test('T32 AntesDelArranque_AlRetomar_TextoDeCorridaAbierta @story-9.14 @ac-32', () => {
+  const E = conModo('antes-retoma', { 'start.before': [a('flag-file', true)] });
+  const pausa = () => JSON.parse(E.arrancar('s-t32').stdout).pauses.find((p) => p.id === 'accion-extra-freno').detail;
+  assert.match(pausa(), /la corrida no arrancó y no hay marcador\. Su salida está en /, 'sin corrida, el texto de siempre');
+  fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
+  assert.equal(E.arrancar('s-t32').status, 0);
+  fs.rmSync(path.join(E.casa, 'bandera'));
+  const d = pausa();
+  assert.match(d, /flag file \(antes del Arranque\) falló: salió 1; la corrida sigue abierta; el Arranque no se volvió a hacer\. Su salida está en /);
+  assert.doesNotMatch(d, /no hay marcador/);
+});
+
+test('T33 MoveStart_Ilegible_GuardaCopia @story-9.14 @ac-33', () => {
+  const desde = tmp('ea-desde-');
+  const run = tmp('ea-hacia-');
+  fs.writeFileSync(path.join(desde, 'extra-actions.json'), JSON.stringify({ version: 1, momentos: { 'start.before': { 'x/y': { resultado: 'ok' } } } }));
+  fs.writeFileSync(path.join(run, 'extra-actions.json'), '{ roto');
+  const renglones = [];
+  const log = (l) => renglones.push(l);
+  // si no se puede copiar, no se pisa: lo de antes del Arranque queda donde estaba
+  const sinCopia = tmp('ea-hacia-');
+  fs.mkdirSync(path.join(sinCopia, 'extra-actions.json'));
+  EA().moveStart(desde, sinCopia, { log });
+  assert.ok(fs.existsSync(path.join(desde, 'extra-actions.json')));
+  EA().moveStart(desde, run, { log });
+  assert.deepEqual(renglones.map((l) => [l.name, !!l.copia]), [['extra-action-results-unreadable', false], ['extra-action-results-unreadable', true]]);
+  const copia = fs.readdirSync(run).find((f) => f.startsWith('extra-actions.json.ilegible-'));
+  assert.ok(copia, fs.readdirSync(run).join(', '));
+  assert.equal(fs.readFileSync(path.join(run, copia), 'utf8'), '{ roto');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(run, 'extra-actions.json'), 'utf8')), { version: 1, momentos: { 'start.before': { 'x/y': { resultado: 'ok' } } } });
+});
+
+test('T34 CopiaConAccionEnPasoApagado_NoCorre @story-9.14 @ac-34', () => {
+  // la copia registrada no se revalida: su acción en un paso apagado no entra en el resumen, no corre y queda anotada
+  const copia = conAcciones('improvement', 'apagado', 'Apagado', { 'approve-plan.after': [a('exit-zero', true)], 'plan.after': [a('exit-zero')] }, { 'approve-plan': { on: false } });
+  assert.deepEqual(Object.keys(EA().momentsOf(copia)), ['plan.after']);
+  const renglones = [];
+  EA().startBefore({ vigente: { copia, modo: 'apagado', nombre: 'Apagado' }, repo: '/r', clave: '9.9', rama: 'wt/a', log: (l) => renglones.push(l) });
+  assert.deepEqual(renglones.map((l) => [l.name, l.paso, l.momento, l.accion, l.motivo]),
+    [['extra-action-ignored', 'approve-plan', 'after', 'acciones-de-prueba/exit-zero', 'el paso está apagado: no lleva acciones extra']]);
+});
+
+test('T35 Tope_CortaUnaQueIgnoraSIGTERM @story-9.14 @ac-35', () => {
+  const R = repoDePrueba();
+  const packsDir = carpetaDePaquetes({ acciones: [{ id: 'terca', name: 'terca', timeoutSeconds: 1, run: ['node', '-e', "process.on('SIGTERM', () => {}); setTimeout(() => {}, 6000)"] }] });
+  const t0 = Date.now();
+  const r = correrMomento({ repo: R.dir, lista: [a('terca')], packsDir });
+  assert.ok(Date.now() - t0 < 4000, `volvió en ${Date.now() - t0} ms`);
+  assert.equal(r.resultados[0].motivo, 'no terminó en 1 s');
+});
+
+test('T36 ErrorInterno_NoAnotaLasQueSalieronBien @story-9.14 @ac-36', () => {
+  const E = conModo('error-interno', { 'plan.after': [a('exit-zero'), a('flag-file', true)] });
+  assert.equal(E.arrancar('s-t36').status, 0);
+  E.avanzar('s-t36', ['start', 'validate-story']);
+  assert.equal(E.correr('marker.js', ['complete-step', 'plan'], 's-t36').status, 5);
+  const roto = conRequire(E, `require(${JSON.stringify(EA_PATH)}).forMarker = () => { throw new Error('forMarker roto'); };\n`);
+  assert.equal(E.correr('marker.js', ['complete-step', 'plan'], 's-t36', roto).status, 5);
+  const anotadas = E.log('gates.log').filter((l) => l.name === 'extra-action-failed' && /no pude correrlas/.test(l.motivo)).map((l) => l.accion);
+  assert.deepEqual(anotadas, ['acciones-de-prueba/flag-file']);
+  assert.ok(!WMC.prLine({ repo: E.dir, casa: E.casa }).lines.some((l) => /exit.zero/.test(l)));
+});
+
+test('T37 Arranque_TandaYCierreFallan_DevuelveLasDosPausas @story-9.14 @ac-37', () => {
+  const E = entorno({ pipelines: ['a', 'b'] });
+  const falla = (...cmds) => conRequire(E, `if (/marker\\.js$/.test(process.argv[1] || '') && ${JSON.stringify(cmds)}.includes(process.argv[2])) { process.stderr.write('roto a propósito\\n'); process.exit(1); }\n`);
+  const arrancar = (extra) => JSON.parse(E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous', '--batch', 'a'], 's-t37', extra).stdout);
+  const ids = (out) => (out.pauses || []).map((p) => p.id);
+  assert.deepEqual(ids(arrancar(falla('set-batch', 'complete-step'))), ['marker-set-failed', 'PIPE-C4-batch-failed']);
+  // el segundo no dice «listo» con el Arranque abierto
+  const dos = arrancar(falla('complete-step'));
+  assert.equal(dos.ready, false, JSON.stringify(dos));
+  assert.equal(arrancar({}).ready, true);
+  assert.equal(E.leer('s-t37').batch, 'a');
+  assert.ok(E.leer('s-t37').stepsCompleted.includes('start'));
+});
+
+test('T38 SinCarpeta_NingunResultadoPrevioVale @story-9.14 @ac-38', () => {
+  const E = conModo('sin-carpeta', { 'implement.before': [a('exit-zero', true)] });
+  assert.equal(E.arrancar('s-t38').status, 0);
+  const hechos = ['start', 'validate-story', 'plan', 'approve-plan'];
+  E.avanzar('s-t38', hechos);
+  const { runDir: _carpeta, ...m } = E.leer('s-t38');
+  E.escribir('s-t38', m);
+  // un «ok» viejo de otra corrida de la historia, con la misma carpeta de paquetes
+  const viejo = path.join(E.estado(), 'extra-actions', 'sin-carpeta', '9.9');
+  fs.mkdirSync(viejo, { recursive: true });
+  fs.writeFileSync(path.join(viejo, 'extra-actions.json'), JSON.stringify({ version: 1, momentos: { 'implement.before': { 'acciones-de-prueba/exit-zero': { resultado: 'ok', nombre: 'exit zero', carpeta: E.packsDir } } } }));
+  const editar = () => {
+    const ev = { session_id: 's-t38', hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path.join(E.dir, 'src', 'a.js'), content: 'module.exports = 2;\n' } };
+    const h = spawnSync(process.execPath, [path.join(SCRIPTS, 'hook-pre-edit.js')], { encoding: 'utf8', env: E.env('s-t38'), input: JSON.stringify(ev), cwd: E.dir });
+    return h.stdout + h.stderr;
+  };
+  const texto = /esta corrida no tiene carpeta de la ejecución: corré `pipeline\.js start`, que se la pone/;
+  assert.match(editar(), texto);
+  let r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t38');
+  assert.equal(r.status, 5, r.stdout + r.stderr);
+  assert.match(r.stdout, texto);
+  // al cerrar el paso tampoco vale el «ok» viejo: la acción corre de nuevo
+  E.correr('marker.js', ['complete-step', 'implement'], 's-t38');
+  assert.deepEqual(E.corridas(), ['exit-zero']);
+  E.escribir('s-t38', m);
+  assert.equal(E.arrancar('s-t38').status, 0);
+  assert.ok(E.leer('s-t38').runDir);
+  assert.deepEqual(E.leer('s-t38').stepsCompleted, hechos, 'los pasos hechos siguen hechos');
+  r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t38');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(E.corridas(), ['exit-zero', 'exit-zero']);
+  assert.doesNotMatch(editar(), /acción extra/);
+  // con la tanda anotada, `start --batch` también le pone la carpeta
+  const F = conModo('sin-carpeta', { 'implement.before': [a('exit-zero', true)] }, { pipelines: ['a', 'b'], tanda: 'a' });
+  assert.equal(F.arrancar('s-t38b', ['--batch', 'a']).status, 0);
+  const { runDir: _otra, ...n } = F.leer('s-t38b');
+  F.escribir('s-t38b', n);
+  F.arrancar('s-t38b', ['--batch', 'a']);
+  assert.ok(F.leer('s-t38b').runDir);
+});
+
+test('T39 Corrida_IgnoraOtraCarpetaDePaquetes @story-9.14 @ac-39', () => {
+  // otra carpeta, con la misma acción que ahí sale bien, y otra configuración de qué paquetes corren
+  const falsa = carpetaDePaquetes({ acciones: [accion('exit-one', 'exit-zero')] });
+  const otra = { TYCON_PACKS_DIR: falsa, TYCON_PACKS_DEFAULT: 'none', TYCON_GUIDES_DIR: tmp('ea-guias-') };
+  const E = conModo('plan-uno', { 'plan.after': [a('exit-one', true)] });
+  assert.equal(E.arrancar('s-t39').status, 0);
+  E.avanzar('s-t39', ['start', 'validate-story']);
+  let r = E.correr('marker.js', ['complete-step', 'plan'], 's-t39', otra);
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /falló: salió 1/, 'corrió la del arnés');
+  r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t39', otra);
+  assert.equal(r.status, 5, r.stdout + r.stderr);
+  r = E.correr('lib/extra-actions.js', ['list', '--repo', E.dir], 's-t39', otra);
+  assert.match(r.stdout, /acciones-de-prueba\/exit-three/, 'lista las del arnés');
+  const F = conModo('arranque-uno', { 'start.before': [a('exit-one', true)] });
+  r = F.correr('pipeline.js', ['start', '--story', F.story, '--repo', F.dir, '--brief', '--no-autonomous'], 's-t39b', { TYCON_PACKS_DIR: falsa, TYCON_PACKS_DEFAULT: 'all' });
+  assert.ok((JSON.parse(r.stdout).pauses || []).some((p) => p.id === 'accion-extra-freno'), r.stdout);
+  // la variable tampoco activa lo que la configuración no activa
+  fs.writeFileSync(path.join(E.casa, '.claude', 'tycon.json'), JSON.stringify({ packs: { default: 'none' } }));
+  r = E.correr('lib/extra-actions.js', ['list', '--repo', E.dir], 's-t39', { TYCON_PACKS_DEFAULT: 'all' });
+  assert.match(r.stdout, /ninguna disponible/);
+  // un arnés sin carpeta de paquetes no tiene acciones, y no es un error
+  assert.deepEqual(conPaquetes(path.join(E.casa, 'no-existe'), () => EA().available(E.dir)), { acciones: [] });
 });
 
 // T-774: una acción de después del Arranque sin «frena si falla» que falla quedaba sólo en el registro: el aviso de

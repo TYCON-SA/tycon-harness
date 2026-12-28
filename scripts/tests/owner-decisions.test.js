@@ -151,6 +151,19 @@ test('alClick con «Sí, aprobar»: toma la decisión una vez, corre su guion co
   assert.match(otra[0], /no se aplicó/);
 });
 
+test('alClick: «No hace falta correr nada» sale sólo si el guion no dijo que falta cerrar el paso', (t) => {
+  // lo que dice «Aprobar el plan» cuando su modo tiene acciones extra por correr (marker-complete-step.js)
+  const falta = '{\n}\nLa aprobación quedó guardada y falta cerrar el paso, que corre sus acciones extra: `marker.js complete-step approve-plan` sin `--approved`.';
+  for (const [dijo, nada] of [['plan aprobado', true], [falta, false]]) {
+    const casa = casaNueva(t);
+    const r = pedir(casa);
+    clickDelGancho(casa, r.pregunta);
+    const [aviso] = od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => ({ ok: true, status: 0, salida: dijo }) });
+    assert.equal(/No hace falta correr nada/.test(aviso), nada, aviso);
+    assert.equal(/falta cerrar el paso/.test(aviso), !nada, aviso);
+  }
+});
+
 test('alClick con «No»: la cierra como negada y no corre nada', (t) => {
   const casa = casaNueva(t);
   const r = pedir(casa);

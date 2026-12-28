@@ -483,6 +483,18 @@ test('WorkModes_PasosDelModo_SalenDeLaTablaDePasos — los mismos pasos, nombres
   assert.deepEqual(STEPS.map((s) => s.id).filter((id) => !corridos.has(id)), []);
 });
 
+test('T34 WorkModes_AccionEnPasoApagado @story-9.14 @ac-34', () => {
+  // con el paso apagado nada corre su acción: el modo no vale, en vez de prometer una que nunca corre
+  for (const momento of ['before', 'after']) {
+    const m = conAccion('improvement', 'approve-plan', momento, [{ action: 'p/a', stop_on_fail: true }]);
+    assert.deepEqual(WM.validateMode(m, { key: 'improvement' }), [], 'prendido, vale');
+    m.steps['approve-plan'].on = false;
+    assert.ok(WM.validateMode(m, { key: 'improvement' }).some((p) => p.includes('steps.approve-plan.actions: el paso está apagado: no lleva acciones extra')));
+  }
+  const sinAcciones = factory('improvement'); sinAcciones.steps['approve-plan'].on = false;
+  assert.ok(!WM.validateMode(sinAcciones, { key: 'improvement' }).some((p) => /acciones extra/.test(p)), 'apagado y sin acciones, nada que decir');
+});
+
 test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {
   for (const malo of ['node x.js', '../x', 'pack sin barra', 'p/', '/a', 'P/a', 'p/a/b']) {
     const ps = WM.validateMode(conAccion('improvement', 'plan', 'after', [{ action: malo }]), { key: 'improvement' });

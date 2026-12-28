@@ -407,7 +407,7 @@ function alClick({ casa, sesion, salida, herramienta, correr = correrElGuion, co
     if (estadoDe(casa, s.codigo) !== 'pendiente' || !marcar(casa, s.codigo, 'tomada', { herramienta: herramienta || null, gancho: pid, clickDe: sesion })) { no(`ya estaba ${estadoDe(casa, s.codigo)}`); continue; }
     const r = correr({ casa, d });
     const dijo = String(r.salida || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(-4).join(' · ').slice(0, 600);
-    if (r.ok) { marcar(casa, s.codigo, 'aplicada'); avisos.push(`Decisión ${s.codigo} aplicada con el click de la persona: ${dijo || 'listo'}. No hace falta correr nada.${pasale}`); }
+    if (r.ok) { marcar(casa, s.codigo, 'aplicada'); avisos.push(`Decisión ${s.codigo} aplicada con el click de la persona: ${dijo || 'listo'}.${/falta cerrar el paso/.test(dijo) ? '' : ' No hace falta correr nada.'}${pasale}`); }
     else { marcar(casa, s.codigo, 'fallida', { motivo: dijo }); no(`su guion salió ${r.status}${dijo ? ` (${dijo})` : ''}`); }
   }
   return avisos;
