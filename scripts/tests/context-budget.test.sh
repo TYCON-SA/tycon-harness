@@ -337,7 +337,7 @@ fi
 rm -rf "$H2"
 
 # ── T17 · R2_Tools_MovedRequiresAndManifests ──────────────────────────────────────
-# Las seis utilidades viven en scripts/tools/. Lo que las nombra por ruta tiene que seguirlas, o se rompe en silencio:
+# Las cinco utilidades viven en scripts/tools/. Lo que las nombra por ruta tiene que seguirlas, o se rompe en silencio:
 # harness-audit las importa y las invoca (su «Catalog Integrity» corre rules-distill.js; si no lo encuentra, la
 # categoría entera pasa a un único rojo «no corre» y el resto de la auditoría sigue verde), los manifiestos de la
 # publicación las nombran (el `target` de las derivadas y la excepción por archivo del detector), y una excepción que
@@ -352,10 +352,10 @@ for CAND in "${TYCON_AGENTS_DIR:-}" "${T17SK%/skills}/agents" "$HOME/.claude/age
 done
 [ -n "$T17AG" ] && ln -sfn "$T17AG" "$H6/.claude/agents" && ln -sfn "$(dirname "$T17AG")" "$H6/.claude/agent-skills"
 FALTAN=""
-for f in context-budget.js lint-wiki.sh release-notes-parity.js rules-distill.js tycon-backfill-followups.js tycon-worktree.sh; do
+for f in context-budget.js release-notes-parity.js rules-distill.js tycon-backfill-followups.js tycon-worktree.sh; do
   [ -f "$RAIZ/scripts/tools/$f" ] || FALTAN="$FALTAN $f"
 done
-[ -z "$FALTAN" ] && ok "T17 R2_Tools_MovedRequiresAndManifests — las seis viven en scripts/tools/" \
+[ -z "$FALTAN" ] && ok "T17 R2_Tools_MovedRequiresAndManifests — las cinco viven en scripts/tools/" \
   || mal "T17 R2_Tools_MovedRequiresAndManifests — faltan en scripts/tools/:$FALTAN"
 T17HA=$(HOME="$H6" TYCON_NO_NIGHTLY_EXAM=1 node "$RAIZ/scripts/lib/harness-audit.js" --json 2>/dev/null | python3 -c "
 import json,sys

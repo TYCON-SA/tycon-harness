@@ -7,7 +7,7 @@
 # vive sólo en la documentación y las N copias se desincronizan solas. Si DODRT-C8 suma
 # la sección "## Tests corridos" y un repo la tiene y otro no, la regla bloquea al segundo
 # por un detalle del script, no por su calidad.
-# Mismo patrón que `lint-story-frontmatter.js` / `lint-wiki.sh`: el script vive UNA vez en
+# Mismo patrón que `lint-story-frontmatter.js`: el script vive UNA vez en
 # el harness y cada repo lo referencia; lo específico del proyecto viaja por configuración.
 #
 # Uso (contrato de tycon-pipeline): e2e-gate.sh <frontend-dir> <ruta-de-la-story.md | story-id> <evidence-dir> [spec-filter...]

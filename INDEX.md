@@ -93,7 +93,6 @@ la fila aplica.
 | Qué firmas le pide el arnés al dueño, cuáles se pueden delegar a la coordinadora y cuáles son sólo del dueño (`approvals.delegated_signing`, `approvals.owner_only`) | `guides/owner-signatures.md` |
 | Setup del grabador silencioso (instinct mining) + comando `/tycon-instincts` | `guides/integrations/instinct-mining.md` |
 | Bajar costo del pipeline TYCON (Haiku como executor, Opus como advisor on-demand) + flag `--cost-tier lean` + qué effort/modelo de sesión usar para una story (effort hint PIPE-C8) | `guides/harness-cost-tiering.md` |
-| Adoptar la "wiki por temas" en un repo de specs, o entender/arreglar el lint story↔wiki (`scripts/tools/lint-wiki.sh`) | `guides/wiki-topics.md` |
 | Un commit llegó a `main` sin pasar por los controles (otra máquina, la web de ADO, hooks salteados) · adoptar el portón de CI en un repo · entender por qué el portón pide el **registro de autoría** (quién implementó, quiénes revisaron) | `guides/ci-gate.md` |
 | Mudar historias ya cerradas de un repo a otro sin que el portón pida otra vez sus firmas (el manifiesto de la mudanza) | `guides/ci-gate.md` §«La mudanza de historias de otro repo» + `node scripts/tools/story-move-manifest.js` (cabecera) |
 | Apareció «dev atrasada en …» o «dev con trabajo trabado en …» al arrancar · la persona dijo que sí a poner `dev` al día · «dev: no sé si está al día» | `guides/git-commit-conventions.md` §«Poner `dev` al día» + `scripts/hooks/dev-behind-main-notice.js` (cabecera) |
