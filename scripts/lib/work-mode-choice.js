@@ -625,7 +625,7 @@ function prLine(o = {}) {
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
-    const sin = pasosQueNoTiene(r.copia);
+    const sin = pasosQueNoTiene(r.copia, { sumados: (plan.sumados && plan.sumados.get(r.tanda == null ? null : String(r.tanda))) || null });
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
     lines.push(...casillasQueNoTiene(r.copia, { porRegla: plan.porRegla.get(r.tanda == null ? null : String(r.tanda)) || null }));
     lines.push(...miradasQueCorren(r.copia));
@@ -694,7 +694,8 @@ function porQueAprobo(l) {
  * De `gates.log` de esta máquina, por repo y rama: quién aprobó el plan (el último `plan-approval` con `aprobador` de cada
  * tanda e historia, si `conAprobacion`) y lo que sumaron las reglas (`rule-added`), un renglón por regla y control. Nunca
  * de lo que escribe el agente. → `{ lineas, porRegla }`: `porRegla`, por tanda, el motivo de la regla que pidió una
- * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga.
+ * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga;
+ * `sumados`, por tanda, los pasos que sumó una regla (sin registro legible, no viene).
  */
 function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
   const porRegla = new Map();
@@ -710,9 +711,14 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
   if (!rama || rama === 'HEAD') return noMedido('la copia no está en una rama con nombre');
   const { nativeRecord } = rutas();
   const aprobaciones = new Map();
-  // un renglón por regla y control: «revisores» se anota una vez por paso (Revisores y Hallazgos) con el mismo texto, y
-  // varios archivos dan el primero y cuántos más
+  // un renglón por regla y motivo, con los pasos que sumó por el nombre que les dan las pantallas (steps.js): «revisores»
+  // se anota una vez por paso (Revisores y Hallazgos), y sólo se nombran los pasos de un modo. Varios archivos dan el
+  // primero y cuántos más
   const reglas = new Map();
+  const S = require(path.join(LIB, 'steps.js'));
+  const deModo = new Set(require('./work-modes.js').MODE_STEPS.map((s) => s.id));
+  // por tanda, los pasos que sumó una regla: el pedido no los cuenta entre los que el modo no tiene
+  const sumados = new Map();
   for (const t of texto.split('\n')) {
     let l;
     try { l = JSON.parse(t); } catch (_) { continue; }
@@ -726,9 +732,16 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
     if (l.name === 'plan-approval' && l.status === 'ok' && l.aprobador) aprobaciones.set(`${tanda}\0${l.story || ''}`, l);
     if (l.name === 'rule-added' && l.renglon) {
       // el texto del registro, en un renglón: un nombre de archivo con un salto de línea no arma un renglón falso
-      const que = una(String(l.renglon).replace(/, por .*$/, ''), 160) + (sinRama ? ' (rama sin anotar)' : '');
-      const clave = `${l.regla || ''}\0${que}`;
-      const r = reglas.get(clave) || { que, archivos: [] };
+      // «pase: lo pide la regla X, por a.sql» (rule-check.js renglon): el control antes de los dos puntos, el motivo después
+      const sinArchivo = una(String(l.renglon).replace(/, por .*$/, ''), 160);
+      const corte = sinArchivo.match(/^([^:]+): (.*)$/);
+      const motivo = (corte ? corte[2] : sinArchivo) + (sinRama ? ' (rama sin anotar)' : '');
+      const clave = `${l.regla || ''}\0${motivo}`;
+      const r = reglas.get(clave) || { motivo, controles: [], pasos: [], archivos: [] };
+      if (corte && !r.controles.includes(corte[1])) r.controles.push(corte[1]);
+      const paso = l.paso && deModo.has(String(l.paso)) && S.byId(String(l.paso)) ? String(l.paso) : null;
+      if (paso && !r.pasos.includes(paso)) r.pasos.push(paso);
+      if (paso) sumados.set(tanda, new Set([...(sumados.get(tanda) || []), paso]));
       const archivo = l.archivo ? una(l.archivo, 160) : null;
       if (archivo && !r.archivos.includes(archivo)) r.archivos.push(archivo);
       reglas.set(clave, r);
@@ -744,12 +757,13 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
       + `${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'} · ${una(porQueAprobo(l), 200)}`)
       : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama']));
   }
-  // «revisores: lo pide la regla X, por a.cs» (rule-check.js renglon) → «Se sumó: revisores — lo pide la regla X, por a.cs y 2 más»
+  // → «Se sumó: Revisión a fondo — lo pide la regla X, por a.sql y 2 más»; un renglón sin el paso anotado, con su control
   for (const r of reglas.values()) {
     const donde = r.archivos.length ? `, por ${r.archivos[0]}${r.archivos.length > 1 ? ` y ${r.archivos.length - 1} más` : ''}` : '';
-    out.push(`Se sumó: ${r.que.replace(/^([^:]+): /, '$1 — ')}${donde}`);
+    const que = r.pasos.length ? r.pasos.map((p) => S.byId(p).name).join(', ') : r.controles.join(', ');
+    out.push(`Se sumó: ${que ? `${que} — ` : ''}${r.motivo}${donde}`);
   }
-  return { lineas: out, porRegla };
+  return { lineas: out, porRegla, sumados };
 }
 
 // los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)
@@ -952,11 +966,14 @@ function lineasDeAcciones({ repo, tandas, casa, cuando }) {
   return out;
 }
 
-/** Los pasos apagados de la copia, sin el núcleo, con el nombre de la corrida (steps.js) o, si no corre uno propio, el del modo. */
-function pasosQueNoTiene(copia) {
+/**
+ * Los pasos apagados de la copia, sin el núcleo, con el nombre de la corrida (steps.js) o, si no corre uno propio, el del
+ * modo. `sumados`: los que sumó una regla en la corrida, que el pedido dice en su «Se sumó» y no acá.
+ */
+function pasosQueNoTiene(copia, { sumados = null } = {}) {
   const WM = require('./work-modes.js');
   const S = require(path.join(LIB, 'steps.js'));
-  return WM.MODE_STEPS.filter((s) => !s.core && !(copia && copia.steps && copia.steps[s.id] && copia.steps[s.id].on === true))
+  return WM.MODE_STEPS.filter((s) => !s.core && !(copia && copia.steps && copia.steps[s.id] && copia.steps[s.id].on === true) && !(sumados && sumados.has(s.id)))
     .map((s) => (S.byId(s.id) ? S.byId(s.id).name : s.name));
 }
 

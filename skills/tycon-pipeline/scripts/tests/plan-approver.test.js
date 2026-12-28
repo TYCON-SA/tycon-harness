@@ -467,7 +467,9 @@ test('T41 ViajeDeVersion_ElPedidoSigueNombrandoLaRegla @story-9.10 @ac-13', (t) 
   assert.strictEqual(tar.status, 0, tar.stderr);
   const MR = require('./lib/mode-run.js');
   const MIGRACION = 'db/migrations/0042-alta.sql';
-  const RENGLON = `Se sumó: pase — lo pide la regla Base de datos, por ${MIGRACION}`;
+  // el paso, con el nombre que le dan las pantallas (steps.js), no con otro escrito acá
+  const PASO = S.byId('adversarial-pass').name;
+  const RENGLON = `Se sumó: ${PASO} — lo pide la regla Base de datos, por ${MIGRACION}`;
   const salida = (r) => `[${r.status}] ${r.stdout}${r.stderr}`;
   try {
     const E = MR.entorno({ modos: { 'modo-viaje': MR.modo('improvement', 'modo-viaje', 'Modo del viaje') }, nombre: 'Modo del viaje' });
@@ -505,6 +507,8 @@ test('T41 ViajeDeVersion_ElPedidoSigueNombrandoLaRegla @story-9.10 @ac-13', (t) 
     const lineas = pr.lines;
     assert.ok(lineas.includes(RENGLON), salida(linea));
     assert.strictEqual(lineas.filter((l) => l.startsWith('Se sumó:')).length, 1, lineas.join('\n'));
+    // el modo no lo trae, pero la corrida lo sumó: no se dice primero que no está
+    assert.ok(!lineas.some((l) => l.startsWith('Pasos que este modo no tiene') && l.includes(PASO)), lineas.join('\n'));
     // el portón de la CI acepta el pedido con ese texto: el registro del modo va en la rama y el renglón coincide
     git(E.dir, 'add', '.tycon/work-mode-choices');
     git(E.dir, 'commit', '-q', '-m', 'el modo de la corrida');

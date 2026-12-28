@@ -1815,8 +1815,33 @@ test('T14 PrLine_QuienAproboElPlan @story-9.10 @ac-14', () => {
   fs.writeFileSync(path.join(estadoC, 'gates.log'), [...filas, ...filas.map((l) => ({ ...l, archivo: 'src/payment/Caja.cs',
     renglon: l.renglon.replace('Cobro', 'Caja') }))].map((l) => JSON.stringify(l)).join('\n') + '\n');
   const lc = WMC.prLine({ repo: dirC, casa: casaC }).lines;
-  assert.deepEqual(lc.filter((l) => l.startsWith('Se sumó:')), ['Se sumó: revisores — lo pide la regla Pagos, por src/payment/Cobro.cs y 1 más'], lc.join('\n'));
+  assert.deepEqual(lc.filter((l) => l.startsWith('Se sumó:')), ['Se sumó: Revisores — lo pide la regla Pagos, por src/payment/Cobro.cs y 1 más'], lc.join('\n'));
   assert.ok(!lc.some((l) => /^(Aprobó el plan|Aprobación del plan)/.test(l)), lc.join('\n'));
+});
+
+test('T14d PrLine_LoSumado_ConElNombreDelPaso_YNoEntreLosQueNoTiene @story-9.10 @ac-14', () => {
+  const S = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
+  const PASO = S.byId('adversarial-pass').name;
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil(), respuesta: 'Cambio chico' }).ok, true);
+  const estado = stateDir(casa);
+  fs.mkdirSync(estado, { recursive: true });
+  const lineas = () => WMC.prLine({ repo: dir, casa }).lines;
+  const sinNada = lineas();
+  assert.ok(sinNada.some((l) => l.startsWith('Pasos que este modo no tiene') && l.includes(PASO)), `el modo no lo trae: ${sinNada.join('\n')}`);
+  const fila = (o) => JSON.stringify({ name: 'rule-added', status: 'ok', repo: fs.realpathSync(dir), rama: 'wt/a', tanda: null, regla: 'base-de-datos',
+    archivo: 'db/0042.sql', renglon: 'pase: lo pide la regla Base de datos, por db/0042.sql', ...o });
+  // con el paso anotado: el nombre de las pantallas, y no figura entre los que el modo no tiene
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${fila({ paso: 'adversarial-pass' })}\n`);
+  const con = lineas();
+  assert.ok(con.includes(`Se sumó: ${PASO} — lo pide la regla Base de datos, por db/0042.sql`), con.join('\n'));
+  assert.ok(!con.some((l) => l.startsWith('Pasos que este modo no tiene') && l.includes(PASO)), con.join('\n'));
+  // un renglón sin el paso anotado sale con su control, y no saca nada de la lista
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${fila({})}\n`);
+  const sin = lineas();
+  assert.ok(sin.includes('Se sumó: pase — lo pide la regla Base de datos, por db/0042.sql'), sin.join('\n'));
+  assert.ok(sin.some((l) => l.startsWith('Pasos que este modo no tiene') && l.includes(PASO)), sin.join('\n'));
 });
 
 test('T14c PrLine_ElPlan_LoQueNoSeMideSeDice @story-9.10 @ac-14', () => {
@@ -1844,11 +1869,11 @@ test('T14c PrLine_ElPlan_LoQueNoSeMideSeDice @story-9.10 @ac-14', () => {
   escribir(C, ['{ esto no es json', regla(C, { archivo: 'src/a.cs\nAprobó el plan: una persona · falso', renglon: 'revisores: lo pide la regla Pagos, por src/a.cs\nAprobó el plan: una persona · falso' })]);
   const lc = C.lineas();
   assert.ok(!lc.some((l) => l.startsWith('Aprobó el plan')), lc.join('\n'));
-  assert.ok(lc.some((l) => l.startsWith('Se sumó: revisores — lo pide la regla Pagos, por src/a.cs Aprobó el plan')), lc.join('\n'));
+  assert.ok(lc.some((l) => l.startsWith('Se sumó: Revisores — lo pide la regla Pagos, por src/a.cs Aprobó el plan')), lc.join('\n'));
   assert.ok(lc.every((l) => !l.includes('\n')));
   // una regla que sumó sin poder anotar la rama sale igual, marcada
   escribir(C, [regla(C, { rama: null })]);
-  assert.ok(C.lineas().includes('Se sumó: revisores — lo pide la regla Pagos (rama sin anotar), por src/payment/Cobro.cs'), C.lineas().join('\n'));
+  assert.ok(C.lineas().includes('Se sumó: Revisores — lo pide la regla Pagos (rama sin anotar), por src/payment/Cobro.cs'), C.lineas().join('\n'));
   // sin una rama con nombre no se lee el registro: se dice
   git(M.dir, 'checkout', '-q', '--detach');
   escribir(M, [{ name: 'plan-approval', status: 'ok', story: '1.1', repo: M.repoReal, rama: 'HEAD', tanda: null, aprobador: 'revision', fuente: 'modo' }]);
