@@ -1460,7 +1460,10 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
     const deUna = ((res && res.hits) || []).filter((h) => !h.regla || SIEMPRE_UNA_PERSONA.includes(h.regla) || (h.adds || []).includes('human-plan'));
     if (deUna.length) {
       const h = deUna.find((x) => x.regla && SIEMPRE_UNA_PERSONA.includes(x.regla)) || deUna.find((x) => !x.regla) || deUna[0];
-      const motivo = h.regla ? `lo exige la regla ${h.nombre || h.regla}${h.archivo ? ` (${h.archivo})` : ''}`
+      // con varios archivos, el primero y cuántos más: el motivo va entero al renglón del pedido
+      const suyos = [...new Set(deUna.filter((x) => x.regla === h.regla && x.archivo).map((x) => x.archivo))];
+      const donde = suyos.length ? ` (${suyos[0]}${suyos.length > 1 ? ` y ${suyos.length - 1} más` : ''})` : '';
+      const motivo = h.regla ? `lo exige la regla ${h.nombre || h.regla}${donde}`
         : `no medido (${String(h.por || '').replace(/^no pude saber: /, '')}): el plan lo aprueba una persona`;
       return unaPersona(h.regla ? `regla:${h.regla}` : 'no-medido', motivo, { reglas: deUna.map((x) => x.regla) });
     }

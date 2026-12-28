@@ -96,6 +96,10 @@ test('T6c ApproverOf_ReglaDeLasTresGanaAOtra @story-9.10 @ac-13', () => {
   const r = PR.approverOf(base(marcador('new-feature'), { evaluar: () => ({ ...sinReglas(), hits: [hit('pagos', ['human-plan']), hit('produccion', ['reviewers'])] }) }));
   assert.equal(r.fuente, 'regla:produccion');
   assert.deepEqual(r.reglas, ['pagos', 'produccion']);
+  // la misma regla por varios archivos: el primero y cuántos más, para que el renglón del pedido no crezca
+  const varios = PR.approverOf(base(marcador('new-feature'), { evaluar: () => ({ ...sinReglas(),
+    hits: [hit('produccion', ['reviewers'], 'deploy/a.yml'), hit('produccion', ['reviewers'], 'deploy/b.yml'), hit('produccion', ['reviewers'], 'deploy/c.yml')] }) }));
+  assert.equal(varios.motivo, 'lo exige la regla produccion (deploy/a.yml y 2 más)');
 });
 
 // ── la tabla, con modo ─────────────────────────────────────────────────────────────────────────────────────────────
