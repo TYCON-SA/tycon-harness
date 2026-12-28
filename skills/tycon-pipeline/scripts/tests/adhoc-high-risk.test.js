@@ -1383,11 +1383,19 @@ test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
   }
   // 🔴 Falla con: los guiones que despliegan a producción fuera de lo grave: sin carril, su edición pasaba y la frenaba
   // recién el guardar (T-1561)
-  const sinCarril = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js')).controlGraveSinCarril;
-  for (const rel of ['scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh']) {
-    const r = sinCarril(path.join(arnes, rel));
-    assert.ok(r && r.value, `${rel} sin carril: ${JSON.stringify(r)}`);
-  }
+  // La regla sólo mira los repos del arnés, y para saber cuál lo es carga el criterio del arnés instalado en la máquina.
+  // Una máquina sin el arnés instalado (el agente de la CI de noche) decide por el nombre de la carpeta, y la carpeta del
+  // checkout no lo nombra. Por eso se pregunta en otro proceso, con el criterio de ESTE árbol (TYCON_GUIDES_DIR): mide
+  // el código que se prueba y no depende de lo que tenga instalado la máquina.
+  const despliegue = ['scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh'];
+  // el código del otro proceso es fijo: la biblioteca, el árbol y las rutas le llegan como argumentos
+  const pregunta = spawnSync(process.execPath, ['-e',
+    'const [lib, raiz, ...rutas] = process.argv.slice(1); const s = require(lib);'
+    + ' process.stdout.write(JSON.stringify(rutas.map((rel) => s.controlGraveSinCarril(require("path").join(raiz, rel)))));',
+    path.join(SCRIPTS, 'lib', 'story-gate-io.js'), arnes, ...despliegue],
+  { encoding: 'utf8', env: { ...process.env, TYCON_GUIDES_DIR: arnes } });
+  assert.strictEqual(pregunta.status, 0, pregunta.stderr);
+  JSON.parse(pregunta.stdout).forEach((r, i) => assert.ok(r && r.value, `${despliegue[i]} sin carril: ${JSON.stringify(r)}`));
   // lo que salió de lo grave: en la historia sigue siendo de los controles, en el camino corto no
   for (const rel of ['scripts/hooks/pr-auto-complete-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {
     assert.equal(riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null }).rule, 'controles', `${rel} en la historia`);
@@ -2600,6 +2608,61 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
     const ya = producto(t, { 'tools/permisos.sql': PERMISOS, 'azure-pipelines.yml': 'steps:\n- script: sqlcmd -i tools/permisos.sql\n' });
     const yml2 = escribir(ya, 'azure-pipelines.yml', 'steps:\n- script: sqlcmd -i tools/permisos.sql\n- script: dotnet build src\n');
     assert.notStrictEqual(RP().riesgoDeArchivos([yml2], { repo: ya, carril: 'corto' }).rule, 'porton-instalador-migracion');
+  });
+
+  // el producto del caso real, sin su nombre: las migraciones en BD/, y un .sql de prueba en tests/…/Fixtures/
+  const CON_CARPETAS = {
+    'BD/20260101-Cuotas/001-alta-cuotas.sql': 'CREATE TABLE dbo.Cuotas (Id int);\n',
+    'tests/Ventas.Tests/Fixtures/cuotas.sql': 'INSERT INTO dbo.Cuotas VALUES (1);\n',
+  };
+  // lo que pide el camino corto por un archivo nuevo del cambio, sólo con ese archivo
+  const pideConUnArchivo = (d, rel, contenido) => RP().riesgoDeArchivos([escribir(d, rel, contenido)], { repo: d, carril: 'corto' }).rule;
+
+  // 🔴 Falla con: la regla inversa toma una palabra suelta por la carpeta de un .sql: una prueba nueva que dice «INSERT
+  // rechazado por BD» en un comentario pide revisores y pase
+  test('T2356-1 ReglaInversa_LaPalabraSuelta_NoNombraLaCarpeta (T-2356)', (t) => {
+    const d = producto(t, CON_CARPETAS);
+    const sueltas = [
+      ['tests/Ventas.Tests/CuotasTests.cs', '// clave repetida: INSERT rechazado por BD\nclass CuotasTests {}\n'],
+      ['tests/Ventas.Tests/MensajesTests.cs', 'class MensajesTests { void T() { Assert.Fail("Error de BD al grabar la cuota"); } }\n'],
+      ['src/Cuotas.cs', '/// <summary>Cuenta las cuotas sin tocar la BD.</summary>\nclass Cuotas { int tests = 3; }\n'],
+      ['src/web/pantalla.tsx', 'export const titulo = "Ejecuciones de tests";\n'],
+      // el límite escrito en risk-paths.js: en código, un comando con la carpeta suelta dentro de un texto no cuenta
+      ['tools/deploy.js', 'execSync("cp -r BD out");\n'],
+    ];
+    for (const [rel, c] of sueltas) assert.notStrictEqual(pideConUnArchivo(d, rel, c), 'porton-instalador-migracion', rel);
+  });
+
+  // 🔴 Falla con: lo que de verdad nombra un .sql deja de pedir revisores (el nombre, un comodín, la carpeta como ruta con
+  // cualquiera de las dos barras, o como el texto entero), o un archivo que no es código fuente deja de contar la palabra
+  test('T2356-2 ReglaInversa_LoQueNombraDeVerdad_SiguePidiendo (T-2356)', (t) => {
+    const d = producto(t, CON_CARPETAS);
+    const nombran = [
+      ['tests/Ventas.Tests/AltaTests.cs', 'class AltaTests { const string Migracion = "001-alta-cuotas.sql"; }\n'],
+      ['src/Migrador.cs', 'class Migrador { string[] M() => Directory.GetFiles(raiz, "*.sql"); }\n'],
+      ['src/Rutas.cs', 'class Rutas { string Dir(string raiz) => raiz + "/BD"; }\n'],
+      ['src/RutasDeWindows.cs', 'class RutasDeWindows { string Dir(string raiz) => raiz + "\\\\BD\\\\"; }\n'],
+      ['src/RutaLiteral.cs', 'class RutaLiteral { string Dir = @"..\\BD"; }\n'],
+      ['src/Carpeta.cs', 'class Carpeta { string Dir(string raiz) => Path.Combine(raiz, "BD"); }\n'],
+      ['src/Fixtures.cs', 'class Fixtures { string Dir(string raiz) => Path.Combine(raiz, "tests", "Ventas.Tests", "Fixtures"); }\n'],
+      ['src/web/carga.ts', 'export const dir = `BD`;\n'],
+      ['src/DosTramos.cs', 'class DosTramos { string Dir = Path.Combine(raiz, "tests/Ventas.Tests"); }\n'],
+      ['Dockerfile', 'FROM x\nCOPY BD /app/scripts\n'],
+      ['ops/run.sh', 'cp -r BD "$DEST"\n'],
+      // lo que no es código fuente cuenta la palabra suelta como siempre
+      ['.github/workflows/deploy.yml', 'jobs:\n  db:\n    steps:\n    - run: flyway -locations=filesystem:BD migrate\n      working-directory: BD\n'],
+      ['docker/Dockerfile.db', 'FROM x\nADD BD /docker-entrypoint-initdb.d\n'],
+      ['package.json', '{ "scripts": { "migrar": "dbmate --migrations-dir BD up" } }\n'],
+      ['docker-compose.yml', 'services:\n  db:\n    environment:\n      SQL_DIR: BD\n'],
+    ];
+    for (const [rel, c] of nombran) assert.strictEqual(pideConUnArchivo(d, rel, c), 'porton-instalador-migracion', rel);
+  });
+
+  // 🔴 Falla con: un archivo con la palabra suelta en la base, que en el cambio escribe la ruta, no cuenta como nuevo (la
+  // base se mide con la misma regla que el cambio)
+  test('T2356-3 ReglaInversa_DeLaPalabraALaRuta_EsNuevo (T-2356)', (t) => {
+    const d = producto(t, { ...CON_CARPETAS, 'src/Notas.cs': '// la BD de prueba\nclass Notas {}\n' });
+    assert.strictEqual(pideConUnArchivo(d, 'src/Notas.cs', '// la BD de prueba\nclass Notas { string Dir = "../BD/"; }\n'), 'porton-instalador-migracion');
   });
 
   test('T2136-6 SqlSuelto_BorrarSinCondicion_LoSigueViendoElControlDeDatos (T-2136 §1)', (t) => {

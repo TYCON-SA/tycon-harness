@@ -477,7 +477,28 @@ function harnessWithCheapChecks() {
   const dir = harness();
   fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
   // en Windows, una unión: un enlace simbólico a carpeta pide permisos de administrador
-  for (const d of ['publishing', 'lib']) fs.symlinkSync(path.join(ROOT, 'scripts', d), path.join(dir, 'scripts', d), process.platform === 'win32' ? 'junction' : 'dir');
+  const linkDir = (from, to) => fs.symlinkSync(from, to, process.platform === 'win32' ? 'junction' : 'dir');
+  linkDir(path.join(ROOT, 'scripts', 'lib'), path.join(dir, 'scripts', 'lib'));
+  // scripts/publishing, entrada por entrada y en la forma publicada: sin la lista de denegación ni la tabla de
+  // reemplazos, que nunca se publican. Una copia propia del árbol que las trae haría que el control de nombres nuevos
+  // no sepa qué se publica, y el laboratorio mediría eso en vez del examen. Cada entrada es un enlace: el guion
+  // resuelve a sus vecinos de verdad (../ci, ../setup), como con la carpeta enlazada
+  const src = path.join(ROOT, 'scripts', 'publishing');
+  const pub = path.join(dir, 'scripts', 'publishing');
+  fs.mkdirSync(pub);
+  try {
+    for (const e of fs.readdirSync(src)) {
+      if (/^(denylist|replacements).*\.json$/.test(e)) continue;
+      const from = path.join(src, e);
+      if (fs.statSync(from).isDirectory()) linkDir(from, path.join(pub, e));
+      else fs.symlinkSync(from, path.join(pub, e), 'file');
+    }
+  } catch (e) {
+    // Windows sin permiso para enlazar un archivo: la carpeta entera (el árbol público no trae esas dos tablas)
+    if (e.code !== 'EPERM') throw e;
+    fs.rmSync(pub, { recursive: true, force: true });
+    linkDir(src, pub);
+  }
   return dir;
 }
 /** Un corredor que deja una marca si lo llamaron. */

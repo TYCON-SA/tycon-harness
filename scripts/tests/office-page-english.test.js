@@ -313,3 +313,12 @@ test('T-claro LightTheme_StateTextsReadable — rótulo, paso actual y pendiente
     }
   }
 });
+
+test('T12b Mode_InEnglish @story-9.18 @ac-12 — el renglón del modo, los pasos salteados y los modos de fábrica, en inglés', () => {
+  const { EN, traducir } = block({ source: 'local', browser: 'en-US' });
+  assert.strictEqual(traducir('Pasos de la ejecución · Mejora'), 'Steps of the run · Improvement');
+  assert.strictEqual(traducir(' · salteado por el modo'), ' · skipped by the mode');
+  assert.strictEqual(traducir('Modo'), 'Mode');
+  const { FACTORY_MODES } = require(path.join(__dirname, '..', 'lib', 'work-modes.js'));
+  assert.deepStrictEqual(FACTORY_MODES.map((m) => m.name).filter((n) => !EN[n]), [], 'modos de fábrica sin su nombre en inglés');
+});

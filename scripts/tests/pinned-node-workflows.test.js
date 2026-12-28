@@ -96,12 +96,20 @@ function looseInGithub(text, prefix) {
   return out;
 }
 
+/**
+ * La plantilla de un árbol que trae sus propios pipelines y pone el público encima (una copia propia del árbol): instala
+ * Node igual que la del público, con la versión que leyó de la lista oficial. Sólo vale si lo hace así (lo mira T2).
+ */
+const OWN_TEMPLATE = 'pipelines/templates/pinned-node.yml';
+const INSTALLS_READ_VERSION = /^ {2}- task: UseNode@1\n {4}inputs:\n {6}version: '\$\(HARNESS_NODE_VERSION\)'$/m;
+
 /** Lo que instala un Node fuera de la plantilla en un pipeline de Azure: `[{ line, why }]`. */
 function looseInAzure(text, rel) {
   const out = [];
+  const template = rel === TEMPLATE || (rel === OWN_TEMPLATE && INSTALLS_READ_VERSION.test(text));
   text.split('\n').forEach((raw, i) => {
     if (/^\s*#/.test(raw)) return;
-    if (/^\s*-?\s*task:\s*(UseNode|NodeTool)@/.test(raw) && rel !== TEMPLATE) out.push({ line: i + 1, why: `instala Node fuera de ${TEMPLATE}: ${raw.trim()}` });
+    if (/^\s*-?\s*task:\s*(UseNode|NodeTool)@/.test(raw) && !template) out.push({ line: i + 1, why: `instala Node fuera de ${TEMPLATE}: ${raw.trim()}` });
     if (/\bnodeVersion\b/.test(raw)) out.push({ line: i + 1, why: `una versión de Node por parámetro: ${raw.trim()}` });
   });
   return out;
@@ -193,7 +201,7 @@ test('T2 AzurePipelines_InstallNodeOnlyThroughTheTemplate: UseNode sólo en pinn
     const loose = looseInAzure(read(rel), rel);
     assert.deepStrictEqual(loose, [], `${rel}:\n${loose.map((l) => `  línea ${l.line}: ${l.why}`).join('\n')}`);
   }
-  assert.match(read(TEMPLATE), /^ {2}- task: UseNode@1\n {4}inputs:\n {6}version: '\$\(HARNESS_NODE_VERSION\)'$/m, 'la plantilla instala la versión que leyó');
+  assert.match(read(TEMPLATE), INSTALLS_READ_VERSION, 'la plantilla instala la versión que leyó');
   assert.match(read('pipelines/operations/templates/fetch-harness.yml'), /^ {2}- template: pinned-node\.yml$/m, 'fetch-harness.yml instala el Node fijo');
   assert.doesNotMatch(read('pipelines/operations/templates/fetch-harness.yml'), /^parameters:/m, 'fetch-harness.yml no recibe una versión de Node');
   // los modelos de Azure (no la carpeta github/ ni las plantillas): si corren node, lo instalan con la plantilla

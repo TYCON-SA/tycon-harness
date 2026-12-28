@@ -237,7 +237,9 @@ test('T14 Pipeline_HasTheNewJobs @story-8.300 @ac-1 @ac-2 @ac-4', { skip: SIN_PR
   const y = yaml();
   assert.match(y, /vmImage: 'macOS-latest'/);
   assert.match(y, /vmImage: 'windows-latest'/);
-  assert.strictEqual((y.match(/runner\.js --tool both --only-not-on linux --baseline check --json/g) || []).length, 2);
+  // Linux y la Mac corren el banco entero; Windows, sólo lo que Linux no mide
+  assert.strictEqual((y.match(/runner\.js --tool both --only-not-on linux --baseline check --json/g) || []).length, 1, 'sólo Windows corre lo que Linux no mide');
+  assert.strictEqual((y.match(/runner\.js --tool both --baseline check --json/g) || []).length, 2, 'Linux y la Mac corren el banco entero');
   assert.ok((y.match(/CODIGO=\$\{PIPESTATUS\[0\]\}/g) || []).length >= 4, 'Linux, macOS, Windows y el paso que junta');
   assert.match(y, /merge-reports\.js --base [^\n]*--add [^\n]*--add /);
   const juntar_ = y.indexOf('merge-reports.js --base');

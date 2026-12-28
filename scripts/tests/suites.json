@@ -295,12 +295,6 @@
       "census": true
     },
     {
-      "__nota": "el aviso del pedido cuando un archivo que los casos del banco copian a mano suma una dependencia que no copian (scripts/ci/bench-copied-deps.js): avisa con el caso y la dependencia, no avisa lo copiado, lo viejo ni lo de un try, y nunca frena. Árboles de juguete con su propio git; sin red.",
-      "raiz": "arnes",
-      "ruta": "tests/bench-copied-deps.test.js",
-      "requiere": []
-    },
-    {
       "raiz": "arnes",
       "ruta": "tests/core-pack-names.test.js",
       "requiere": []
@@ -373,8 +367,42 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/nightly-dependencies.test.sh (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
       "raiz": "arnes",
-      "ruta": "tests/nightly-dependencies.test.sh",
+      "ruta": "tests/nightly-dependencies.p1.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/nightly/**",
+        "scripts/ci/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/nightly-dependencies.test.sh (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "raiz": "arnes",
+      "ruta": "tests/nightly-dependencies.p2.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/nightly/**",
+        "scripts/ci/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/nightly-dependencies.test.sh (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "raiz": "arnes",
+      "ruta": "tests/nightly-dependencies.p3.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/nightly/**",
+        "scripts/ci/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/nightly-dependencies.test.sh (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "raiz": "arnes",
+      "ruta": "tests/nightly-dependencies.p4.test.sh",
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/nightly/**",
@@ -5460,6 +5488,12 @@
       "__nota": "Historia 9.8: los controles de adentro de cada paso, con una casilla sí/no por modo (tycon-pipeline/scripts/lib/run-mode.js checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor): pruebas primero, mutantes, cobertura mínima, revisión de la historia, matriz por criterio, guía para el tester y prueba a mano; las banderas no apagan una casilla prendida; el renglón del pedido. Sin registro, todo como hoy. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode-checks.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Un modo con historia no abre; uno sin historia queda escrito en el carril y lo conserva aunque se saque el registro; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode-adhoc.test.js",
       "requiere": []
     },
     {

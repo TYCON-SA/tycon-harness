@@ -188,14 +188,6 @@
         "until": "la medición final de la story 8.22 (tramo H)"
       }
     },
-    "nightly-dependencies.test.sh": {
-      "exception": {
-        "signed_by": "el dueño del arnés",
-        "date": "2026-10-07",
-        "why": "Se partió en dos y se volvió atrás: legacy-names-c1.test.js exige ver su entrada entera en suites.json, y las legacy-names-* no se tocan hasta su retiro. Con las partes sumaba las mismas verificaciones.",
-        "until": "el retiro de las suites legacy-names-* (story 8.15)"
-      }
-    },
     "work-items.test.sh": {
       "exception": {
         "signed_by": "el dueño del arnés",

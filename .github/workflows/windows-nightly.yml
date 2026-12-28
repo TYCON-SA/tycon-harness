@@ -13,7 +13,8 @@
 # podido correr un escenario entero también es rojo. El ensayo del instalador es rojo si no se pudo ensayar o
 # si encontró algo que rompe el trabajo del dev o pierde un control; lo demás va en su resumen.
 #
-# Sólo lee el repo: no sube nada, no usa secretos y el checkout no deja la credencial guardada. Corre a la hora fija y
+# Sólo lee el repo: no usa secretos y el checkout no deja la credencial guardada. Lo único que sube es el resumen de cada
+# parte de las suites (qué dio rojo y cuánto tardó), que ya sale entero en su registro. Corre a la hora fija y
 # a mano (`workflow_dispatch`, sólo quien puede escribir en el repo), nunca en un pedido.
 #
 # Lo controla scripts/ci/check-public-workflow.js (`--windows-nightly`): cuándo corre, los permisos y el checkout. Qué partes
@@ -101,6 +102,20 @@ jobs:
           if ("$env:SCENARIO" -like 'suites-*') { npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint }
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block
           exit $LASTEXITCODE
+      # la plataforma publica el registro y las anotaciones recién cuando el trabajo cierra: si la máquina se traba en la
+      # limpieza del checkout, se pierde qué prueba dio rojo. Este archivo queda guardado antes. A un archivo subido nadie le
+      # tapa los secretos: va sólo el resumen de las suites, que ya sale entero en el registro (el de brakes-by-shell trae de
+      # más las salidas de los frenos). Si la subida falla, el color de la parte no cambia
+      - name: El resumen de esta parte, antes de la limpieza
+        if: ${{ !cancelled() && startsWith(matrix.scenario, 'suites-') }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-pr/windows-pr.json
+          if-no-files-found: warn
+          retention-days: 7
   # El ensayo del instalador: el bundle de este checkout y `rehearse.js` encima. `all` es el alta y la actualización;
   # `waiver`, las firmas del dueño por terminal; `old-node`, un Node más viejo que el piso; `npx`, el instalador por npx.
   # Sin setup-node a propósito: se ensaya con el Node que trae la máquina, como un dev
@@ -227,3 +242,14 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block --suites "$env:SUITES"
           exit $LASTEXITCODE
+      # el mismo paso que en `scenarios`: una parcial lo prueba igual que la noche
+      - name: El resumen de esta parte, antes de la limpieza
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-pr/windows-pr.json
+          if-no-files-found: warn
+          retention-days: 7

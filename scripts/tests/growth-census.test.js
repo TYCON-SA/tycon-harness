@@ -61,14 +61,35 @@ function lab(t, files = {}, ceilings = {}) {
 const run = (repo, ...args) => spawnSync(process.execPath, [SCRIPT, '--root', repo, ...args], { encoding: 'utf8' });
 const numbered = (n, prefix) => Array.from({ length: n }, (_, i) => `${prefix}(${i});`).join('\n');
 
+/**
+ * En el árbol armado (una copia propia del árbol con el público encima: trae `.tycon/internal-forms.json`), el código
+ * que trajo el público: lo que el commit local de la superposición agregó o cambió. Los techos son del arnés que se
+ * publica; lo que esa copia tiene sólo para ella no es ese arnés. Fuera del árbol armado, null: se cuenta todo.
+ * Límite: un archivo del público idéntico al que ya traía la copia no sale en ese commit y no se cuenta; en el árbol
+ * público, que cuenta todo en cada pedido, sí.
+ * Un árbol armado cuyo último commit no es el de la superposición falla: sin él no se sabe qué es del público.
+ */
+function publicCodeOfAssembledTree() {
+  if (!fs.existsSync(path.join(ROOT, '.tycon', 'internal-forms.json'))) return null;
+  const subject = git(ROOT, 'log', '-1', '--format=%s').stdout.trim();
+  assert.match(subject, /^arnés de GitHub [0-9a-f]{40} sobre la punta /, `el árbol armado no termina en el commit de la superposición («${subject}»): no sé qué trajo el público`);
+  const r = git(ROOT, 'diff', '--name-only', '--no-renames', '--diff-filter=AM', '-z', 'HEAD^', 'HEAD');
+  assert.strictEqual(r.status, 0, `no pude leer lo que trajo el público: ${r.stderr}`);
+  return new Set(r.stdout.split('\0').filter(Boolean));
+}
+
 let real = null;
 /** El censo del árbol real, contado una sola vez porque tarda segundos: `counts`, `ceilings` y las rutas que leyó. */
 function realCensus() {
   if (real) return real;
   const files = new Set();
   const { readFileSync } = fs;
+  const publicCode = publicCodeOfAssembledTree();
   fs.readFileSync = (file, ...rest) => {
-    if (typeof file === 'string') files.add(path.relative(ROOT, file).split(path.sep).join('/'));
+    const rel = typeof file === 'string' ? path.relative(ROOT, file).split(path.sep).join('/') : null;
+    if (rel) files.add(rel);
+    // el código que no trajo el público se lee vacío: no suma renglones, copias, funciones ni cargas
+    if (publicCode && rel && /\.(js|cjs|mjs|sh|ps1)$/.test(rel) && !publicCode.has(rel)) return '';
     return readFileSync(file, ...rest);
   };
   try { real = { counts: census.count(ROOT), ceilings: census.readCeilings(ROOT), files: [...files] }; } finally { fs.readFileSync = readFileSync; }
@@ -79,6 +100,20 @@ test('Arbol_NingunContadorPasaSuTecho — el arnés real no crece: subir un tech
   const { over, under } = census.compare(realCensus().counts, realCensus().ceilings);
   for (const line of under) t.diagnostic(`se puede bajar (node scripts/ci/growth-census.js --lower): ${line}`);
   assert.deepStrictEqual(over, [], 'el arnés creció: sacá o juntá algo en este mismo pedido');
+});
+
+test('TechoSubido_VuelveConElRetiro — sin guiones de productos en scripts/ci, el techo de renglones no puede quedar por encima de 472209', () => {
+  // sin la lista del retiro tampoco quedan guiones: el rojo tiene que pedir el techo, no un módulo que falta
+  const list = path.join(ROOT, 'scripts', 'ci', 'product-scripts-retire.js');
+  const SCRIPTS = fs.existsSync(list) ? require(list).SCRIPTS : [];
+  const pending = (left, { ceiling, margin }) => left.length === 0 && (ceiling > 472209 || margin > 2000);
+  // mira lo que hay en el árbol, no la fecha: el que saca los guiones devuelve el lugar en ese mismo pedido
+  assert.strictEqual(pending([], { ceiling: 472210, margin: 2000 }), true);
+  assert.strictEqual(pending([], { ceiling: 472209, margin: 2001 }), true);
+  assert.strictEqual(pending([], { ceiling: 472209, margin: 2000 }), false);
+  assert.strictEqual(pending(['run-base.sh'], { ceiling: 480000, margin: 9000 }), false);
+  const left = SCRIPTS.filter((n) => fs.existsSync(path.join(ROOT, 'scripts', 'ci', n)));
+  assert.strictEqual(pending(left, realCensus().ceilings['code-lines']), false, `los guiones ya salieron: en ${census.CEILINGS}, «code-lines» vuelve a 472209 con margen 2000`);
 });
 
 test('Censo_LaneCoversAlcanza — los renglones «lane-covers:» de esta suite cubren cada archivo que el censo lee', () => {
@@ -171,6 +206,7 @@ test('Comando_Salidas — 0 dentro, 1 pasado con el nombre del contador, 2 si no
   const over = run(lab(t, {}, { controls: 0 }));
   assert.strictEqual(over.status, 1, over.stderr);
   assert.match(over.stderr, /controls \(controles del inventario\): 1, y su techo es 0/);
+  assert.match(over.stdout, /techo +0 +libres +-1 .*controles del inventario/);
   const blind = lab(t);
   fs.rmSync(path.join(blind, 'scripts', 'setup', 'hooks-list.json'));
   const r = run(blind);
