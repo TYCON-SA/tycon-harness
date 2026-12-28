@@ -56,6 +56,9 @@ llega a la persona como cuadro y el permiso de un solo uso de producción.
 
 1. El freno niega el comando y arma el cuadro con su sello. En Windows, `owner-decisions.js show` muestra ese mismo
    cuadro antes del comando, sin negar ni escribir nada (`Show`): la pregunta es la misma, y el resto del camino no cambia.
+   `show -- <comando>` hace lo mismo con cualquier firma de marker.js o pipeline.js. En Windows, la entrada de los
+   frenos de consola (pre-bash.js) cambia por ese pedido el comando de una firma que sólo el freno de seguridad negaría
+   con el cuadro: el modelo no cambia, porque `show` es la misma consulta sin efectos y el comando sin click sigue negado.
 2. El dueño contesta «Sí, aprobar». El gancho del click lo anota como **libre**.
 3. La sesión repite el comando. El freno **vence** el pedido anterior sin usar y le devuelve su click, una sola vez.
    Después gasta un click libre de la huella vigente y escribe el **pedido**.
@@ -422,6 +425,12 @@ falla y no graba nada. `Fix` es el arranque del #3422: `harness/` más nueva que
 - **El arreglo vale desde que la versión que se instala lo trae**: el arranque que retoma el corte corre el código de
   `harness/`, el de la versión nueva.
 - **Fuera del modelo:** el corte de la vuelta atrás misma, y una versión que se corta y además no arranca.
+- **También fuera: la copia fija y su lista (T-2371).** Con la salud en verde, la actualización refresca la copia fija,
+  borra los módulos que la versión nueva ya no trae y recién después graba la lista nueva. Cortada en ese hueco, la
+  salud retomada leía la lista vieja, daba la copia por incompleta y volvía a la versión anterior. La máquina quedaba
+  ahí: la versión siguiente fallaba por lo mismo. `NoFalseMark` no lo veía porque el modelo no tiene la copia. Desde
+  T-2371, con la salud pendiente, el doctor no cuenta como faltante lo que la versión juzgada ya no trae. Lo que sí trae
+  y falta sigue dando falla. Lo prueba el caso CC de `harness-release.test.sh`.
 - **El candado que reintenta (#3418)** no cambia ningún paso: tomar el candado sigue siendo un paso que pasa o no.
 
 ## 15. La actualización del freno de producción (`GuardUpdate.tla`)

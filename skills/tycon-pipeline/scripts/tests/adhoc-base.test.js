@@ -820,3 +820,162 @@ test('HuellaDelCarril_RutaEscritaComoGitBash_MismaHuellaQueLaNativa (10.25 D3)',
     assert.strictEqual(base().huellaDelCarril(escrito, base().medirLoPropio(escrito)), a, `forma ${nombre}, con la medida de afuera`);
   }
 });
+
+// ── Una carpeta sin seguimiento con miles de archivos (T-2368) ──────────────────────────────────────────────────────────
+//
+// Una carpeta de datos o de salida sin ignorar: el chequeo previo de `adhoc set` preguntaba a git por cada carpeta, y le
+// pasaba todas las rutas juntas. 49 mil archivos dejaban el pedido sin anotar: el freno cortaba a los 50 s.
+
+// Un proceso aparte con la memoria de `ubicar` vacía: cuenta los git que buscan la raíz y devuelve lo que contestó para
+// cada ruta, en el orden dado
+function ubicarEnUnProceso(rutas, env = process.env) {
+  const probe = [
+    "const cp = require('child_process');",
+    'const original = cp.execFileSync;',
+    'let calls = 0;',
+    "cp.execFileSync = function (file, args, ...rest) { if (file === 'git' && args.includes('--show-toplevel')) calls += 1; return original.call(this, file, args, ...rest); };",
+    'const [lib, lista] = process.argv.slice(1);',
+    'const AB = require(lib);',
+    'const answers = JSON.parse(lista).map((p) => AB.ubicar(p));',
+    'console.log(JSON.stringify({ calls, answers }));',
+  ].join('\n');
+  const r = spawnSync(process.execPath, ['-e', probe, ADHOC_BASE, JSON.stringify(rutas)], { encoding: 'utf8', windowsHide: true, env });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim().split('\n').pop());
+}
+
+// 🔴 Falla con: `ubicar` que lanza un git por cada carpeta, aunque ninguna tenga nada de un repo: 40 carpetas, 40 git.
+test('Ubicar_MuchasCarpetasSinSeguir_UnGitPorRepo (T-2368)', (t) => {
+  const repo = tmp(t, 'muchas-carpetas-');
+  sh(repo, 'init', '-q');
+  const rutas = Array.from({ length: 40 }, (_, i) => escribir(repo, `datos/d${i}/sub/f${i}.json`));
+  const out = ubicarEnUnProceso(rutas);
+  assert.strictEqual(out.calls, 1, `un git para el repo, no uno por carpeta: ${out.calls}`);
+  assert.deepStrictEqual([...new Set(out.answers.map((a) => a.raiz))], [repo], 'todas del mismo repo');
+});
+
+// La respuesta heredada de la carpeta de arriba es la de git, en todo lo que cambia la búsqueda: un repo anidado con y sin
+// commits, una copia de trabajo aparte adentro, un repo pelado sin seguimiento, la carpeta `.git` misma, un enlace a una
+// carpeta de otro repo y una carpeta fuera de todo repo. Se pregunta en los dos órdenes: de arriba abajo y al revés.
+test('Ubicar_HeredaDeLaCarpetaDeArriba_MismaRespuestaQueGit (T-2368)', (t) => {
+  const lab = tmp(t, 'hereda-');
+  const repo = path.join(lab, 'repo');
+  fs.mkdirSync(repo);
+  sh(repo, 'init', '-q', '-b', 'main');
+  escribir(repo, 'LEEME.md');
+  sh(repo, 'add', '-A');
+  sh(repo, 'commit', '-q', '-m', 'base');
+  const otro = path.join(lab, 'otro');
+  fs.mkdirSync(path.join(otro, 'sub'), { recursive: true });
+  sh(otro, 'init', '-q');
+  escribir(otro, 'sub/w.js');
+  // (no `con`: en Windows es un nombre reservado y la carpeta no se crea)
+  const con = path.join(repo, 'con-commits');
+  fs.mkdirSync(con);
+  sh(con, 'init', '-q', '-b', 'main');
+  escribir(con, 'x/y.js');
+  sh(con, 'add', '-A');
+  sh(con, 'commit', '-q', '-m', 'c');
+  const sin = path.join(repo, 'sin');
+  fs.mkdirSync(sin);
+  sh(sin, 'init', '-q');
+  escribir(sin, 'x/y.js');
+  sh(repo, 'worktree', 'add', '-q', '-b', 'otra', path.join(repo, 'copia'));
+  escribir(repo, 'copia/z/q.js');
+  spawnSync('git', ['init', '-q', '--bare', path.join(repo, 'datos', 'pelado.git')], { encoding: 'utf8', windowsHide: true });
+  fs.symlinkSync(path.join(otro, 'sub'), path.join(repo, 'datos', 'enlace'), 'junction');
+  const rutas = [
+    escribir(repo, 'datos/a/b/c/f.js'), path.join(repo, 'datos', 'a', 'b'), path.join(con, 'x', 'y.js'), path.join(con, 'x'), path.join(sin, 'x', 'y.js'),
+    path.join(repo, 'copia', 'z', 'q.js'), path.join(repo, 'datos', 'pelado.git', 'description'), path.join(repo, 'datos', 'pelado.git', 'objects', 'info'),
+    path.join(repo, 'datos', 'pelado.git', 'hooks'), path.join(repo, '.git', 'info', 'exclude'), path.join(repo, '.git', 'objects', 'info'),
+    path.join(repo, 'datos', 'enlace', 'w.js'), path.join(repo, 'datos', 'enlace'), escribir(lab, 'suelto/a/b.txt'), path.join(lab, 'suelto', 'a'),
+  ];
+  // lo que contesta git desde la carpeta de cada ruta, con la temporal del sistema como techo, como `ubicar`
+  const techo = [os.tmpdir(), fs.realpathSync(os.tmpdir())].join(path.delimiter);
+  const deGit = (p) => {
+    const d = fs.statSync(p).isDirectory() ? p : path.dirname(p);
+    const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: d, encoding: 'utf8', windowsHide: true, env: { ...process.env, GIT_CEILING_DIRECTORIES: techo, LC_ALL: 'C' } });
+    if (r.status === 0) return { raiz: fs.realpathSync(r.stdout.trim()) };
+    assert.match(r.stderr, /not a git repository|must be run in a work tree/, `${p}: ${r.stderr}`);
+    return { fuera: true };
+  };
+  const esperado = rutas.map(deGit);
+  // el laboratorio tiene cada caso: tres repos distintos y rutas fuera de todo repo
+  assert.ok(esperado.some((e) => e.raiz === fs.realpathSync(sin)) && esperado.some((e) => e.raiz === fs.realpathSync(otro)) && esperado.some((e) => e.fuera), JSON.stringify(esperado));
+  assert.deepStrictEqual(ubicarEnUnProceso(rutas).answers, esperado, 'de arriba abajo');
+  assert.deepStrictEqual(ubicarEnUnProceso([...rutas].reverse()).answers, [...esperado].reverse(), 'de abajo arriba');
+});
+
+// 🔴 Falla con: la herencia con GIT_DIR y GIT_WORK_TREE en el entorno. Ahí la respuesta de git no sigue las carpetas: la
+// copia de trabajo es la que dice la variable, no la del `.git` de arriba. Cada carpeta le pregunta a git.
+test('Ubicar_ConVariablesDeGit_NoHereda_PreguntaPorCarpeta (T-2368)', (t) => {
+  const repo = tmp(t, 'variables-');
+  sh(repo, 'init', '-q');
+  const otro = tmp(t, 'variables-otro-');
+  sh(otro, 'init', '-q');
+  const rutas = [escribir(repo, 'sub/a/b/f.js'), escribir(repo, 'sub/a/g.js'), escribir(repo, 'sub/h.js')];
+  const env = { ...process.env, GIT_DIR: path.join(otro, '.git'), GIT_WORK_TREE: path.join(repo, 'sub') };
+  const out = ubicarEnUnProceso(rutas, env);
+  assert.strictEqual(out.calls, 3, `un git por carpeta con las variables puestas: ${out.calls}`);
+  assert.deepStrictEqual(out.answers.map((a) => a.raiz), rutas.map(() => fs.realpathSync(path.join(repo, 'sub'))), 'lo que dice git con esas variables');
+  // GIT_COMMON_DIR, igual
+  const comun = ubicarEnUnProceso(rutas, { ...process.env, GIT_COMMON_DIR: path.join(otro, '.git') });
+  assert.strictEqual(comun.calls, 3, `con GIT_COMMON_DIR, también: ${comun.calls}`);
+});
+
+// Las tandas: sin rutas, ninguna (no se llama a git, que sin rutas listaría todo); con rutas, las mismas y en el mismo
+// orden, cada tanda debajo del tope
+test('PorTandas_SinRutasNinguna_ConRutasLasMismasEnOrden (T-2368)', () => {
+  const { porTandas } = base();
+  assert.deepStrictEqual(porTandas([]), []);
+  const rutas = Array.from({ length: 700 }, (_, i) => `carpeta/${'y'.repeat(80)}${i}.js`);
+  const tandas = porTandas(rutas);
+  assert.ok(tandas.length > 1, `más de una tanda: ${tandas.length}`);
+  assert.deepStrictEqual(tandas.flat(), rutas, 'las mismas, en el mismo orden');
+  for (const tanda of tandas) assert.ok(tanda.length && tanda.reduce((n, r) => n + r.length + 1, 0) <= 24000, 'cada tanda, debajo del tope y no vacía');
+});
+
+// Lo que se le pasa a git en una llamada, en letras de rutas (lo que va después de `--`): el mayor de este proceso
+function letrasPorLlamada(t) {
+  const cp = require('child_process');
+  const originales = { execFileSync: cp.execFileSync, spawnSync: cp.spawnSync };
+  const visto = { mayor: 0 };
+  for (const k of Object.keys(originales)) {
+    cp[k] = function (file, args, ...rest) {
+      if (file === 'git' && Array.isArray(args) && args.includes('--')) {
+        const letras = args.slice(args.indexOf('--') + 1).reduce((n, a) => n + String(a).length + 1, 0);
+        visto.mayor = Math.max(visto.mayor, letras);
+      }
+      return originales[k].call(this, file, args, ...rest);
+    };
+  }
+  t.after(() => Object.assign(cp, originales));
+  return visto;
+}
+
+// 🔴 Falla con: la constancia del guardado y la comparación con el sello que le pasan a git todas las rutas sin seguimiento
+// en una llamada: 300 rutas largas pasan las 24 mil letras (en Windows, con más, git ni arranca).
+test('ConstanciasDelCarril_MuchosSinSeguir_RutasPorTandas_MismoContenido (T-2368)', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  escribir(d, 'src/a.js', '// el arreglo\n');
+  const largo = 'x'.repeat(90);
+  const generados = Array.from({ length: 300 }, (_, i) => `generado/${largo}${i}.json`);
+  for (const g of generados) escribir(d, g, `{"n":"${g}"}\n`);
+  carril(h, d, { allowedFiles: [path.join(d, 'src', 'a.js')] });
+  const adhoc = leerCarril(h);
+  const m = base().medirLoPropio(adhoc);
+  assert.strictEqual(m.fallas.length, 0, JSON.stringify(m.fallas));
+  const visto = letrasPorLlamada(t);
+  const dir = tmp(t, 'guardados-');
+  assert.deepStrictEqual(base().anotarGuardadoDelCarril({ adhoc, medida: m, repo: d, dir }), { anotado: true });
+  const { sello } = base().constanciaDelCarril(adhoc, m);
+  assert.deepStrictEqual(base().loQueVenceDesdeElSello(sello, adhoc, m), { distintos: [], choques: [] });
+  assert.ok(visto.mayor <= 24000, `ninguna llamada pasa las 24 mil letras de rutas: ${visto.mayor}`);
+  // y lo anotado es lo de siempre: cada generado, fuera del índice, con el contenido que tiene en el disco
+  const archivos = JSON.parse(fs.readFileSync(path.join(dir, 'carril-guardados.jsonl'), 'utf8').trim()).archivos;
+  for (const g of [generados[0], generados[299]]) {
+    assert.deepStrictEqual(archivos[g], { indice: null, disco: sh(d, 'hash-object', '--', g) }, g);
+  }
+  assert.strictEqual(generados.filter((g) => archivos[g]).length, 300, 'los 300');
+});

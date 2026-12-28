@@ -58,7 +58,8 @@ test('T1 Freno_WindowsPowerShell_SinCuadroNiAprobado @story-8.319 @ac-1', () => 
   const sh = ofrece(GUION_SH, { evento: ps, firmas: ['control-change'] });
   for (const [que, t] of [['plan', plan], ['escape', esc], ['.sh', sh]]) {
     assert.ok(t, `${que}: en Windows PowerShell hay texto`);
-    assert.doesNotMatch(t, /cuadro|aprobado/i, `${que}: ${t}`);
+    // sin la ruta del repo: la carpeta de una copia puede llevar esas palabras en su nombre
+    assert.doesNotMatch(t.split(shellPath(RAIZ)).join('<repo>').split(RAIZ).join('<repo>'), /cuadro|aprobado/i, `${que}: ${t}`);
     assert.match(t, /terminal/, que);
   }
   assert.match(plan, /consola Bash de Git/, 'la firma que pasa en Windows: por Bash de Git o la terminal');
@@ -730,6 +731,35 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   assert.strictEqual(alMismo.decision, 'deny', alMismo.texto);
   assert.deepStrictEqual(deShow.cuadro, alMismo.cuadro, 'el cuadro de show es el del freno al comando que show dice');
 
+  // `show -- <comando>`, sin el tipo: el mismo cuadro, el mismo comando, y nada escrito ni permitido. Después, el comando
+  // sin el click se niega igual, con ese cuadro: show no corrió nada ni dejó un permiso
+  // 🔴 mutación: elegir siempre marker.js → la vuelta extra o los revisores sin ver arman otro comando que el de su firma
+  const porComando = newHome();
+  const deComando = sinTocar(porComando, () => od.cuadroAntesDelComando({ palabras: ['complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'],
+    casa: porComando.casa, cwd: porComando.casa, sesion: 'ses-a', plataforma: 'win32', inyectado: inyectado(porComando) }));
+  assert.strictEqual(deComando.ok, true, deComando.motivo);
+  assert.strictEqual(deComando.comando, deShow.comando, 'el mismo comando que con el tipo');
+  assert.deepStrictEqual(deComando.cuadro, deShow.cuadro, 'el mismo cuadro que con el tipo');
+  const sinClick = ow.decidir({ pedido: { evento: evento(deComando.comando, { permission_mode: 'default', cwd: porComando.casa }), escapes: [], casa: porComando.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(porComando) });
+  assert.strictEqual(sinClick.decision, 'deny', 'sin el click, el comando se niega igual');
+  assert.deepStrictEqual(sinClick.cuadro, deComando.cuadro);
+  // el guion sale de la primera palabra: pipeline.js para las suyas, marker.js para lo demás
+  const guionDe = (palabras) => od.cuadroAntesDelComando({ palabras, casa: porComando.casa, cwd: porComando.casa, sesion: 'bad id', plataforma: 'win32' }).comando;
+  assert.match(guionDe(['smart-reloop', '--extra-round']), /\/pipeline\.js smart-reloop --extra-round$/);
+  assert.match(guionDe(['check-count', '--trust-ran']), /\/pipeline\.js check-count --trust-ran$/);
+  assert.match(guionDe(['adhoc', 'allow-data-change', '--why', 'y']), /\/marker\.js adhoc allow-data-change --why y$/);
+  assert.match(guionDe(['approve-save']), /\/marker\.js approve-save$/);
+  // un comando que no es una firma: lo dice, no hay cuadro, sale 0, y no propone otro comando que el de la sesión
+  const noFirma = sinTocar(porComando, () => od.cuadroAntesDelComando({ palabras: ['ls', '-la'], casa: porComando.casa, cwd: porComando.casa, sesion: 'ses-a', plataforma: 'win32', inyectado: inyectado(porComando) }));
+  assert.deepStrictEqual([noFirma.ok, noFirma.falla, noFirma.cuadro], [false, undefined, undefined]);
+  const textoLs = od.textoDeShow(noFirma);
+  assert.strictEqual(textoLs.codigo, 0);
+  assert.match(textoLs.salida, /^No hace falta pedir el cuadro antes: el freno no lo negaría con el cuadro en esta pestaña\. Corré tu comando como siempre, solo/);
+  assert.doesNotMatch(textoLs.salida, /AskUserQuestion|marker\.js/);
+  // sin comando después de «--», una falla con el ejemplo
+  const vacio = od.cuadroAntesDelComando({ palabras: [], casa: porComando.casa, sesion: 'ses-a', plataforma: 'win32' });
+  assert.deepStrictEqual([vacio.ok, vacio.falla, od.textoDeShow(vacio).codigo], [false, true, 2]);
+
   // el click a ese cuadro: el comando de siempre pasa por el freno entero, y la aprobación se gasta ahí
   const clickAl = (pregunta) => ({ cuadro }) => (cuadro.pregunta === pregunta ? { ok: true, via: 'click', aprobacion: { id: 'c'.repeat(64), sesion: 'ses-a', ts: new Date(AHORA).toISOString() } } : NO_CLICK);
   const conClick = newHome();
@@ -795,6 +825,80 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   } finally { sl2.llave = llave; }
   const ls = sinTocar(raro, () => ow.cuadroSinEfectos({ pedido: { evento: evento('ls -la', { permission_mode: 'default', cwd: raro.casa }), casa: raro.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(raro) }));
   assert.deepStrictEqual([ls.ok, ls.falla, ls.motivo], [false, undefined, 'el freno no lo negaría con el cuadro en esta pestaña']);
+  // En lugar de la negativa en rojo, el pedido del cuadro (pre-bash.js): el comando de la firma cambia por su `show`, que
+  // no ejecuta nada. Repetirlo sin el click vuelve a dar el pedido del cuadro, nunca un permiso; con cualquier duda, nada.
+  // 🔴 mutación: no mirar el texto de la negativa → otra negativa (otra regla) se cambia por un cuadro que no la resuelve
+  // 🔴 mutación: aceptar un comando compuesto → `… && rm x` se cambia por un show que arrastra el resto
+  const reemplazo = newHome();
+  const ENV = { AI_AGENT: 'claude-code_2-1-332_agent' };
+  const firmaCmd = `node ${MARKER} complete-step approve-plan --approved 'dale, con la maqueta'`;
+  const evDe = (command, extra = {}) => evento(command, { permission_mode: 'default', cwd: reemplazo.casa, ...extra });
+  const negativaDe = (command) => ow.decidir({ pedido: { evento: evDe(command), escapes: [], casa: reemplazo.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(reemplazo) });
+  const neg = negativaDe(firmaCmd);
+  assert.strictEqual(neg.decision, 'deny', neg.texto);
+  const cambio = (command, o = {}) => sinTocar(reemplazo, () => od.enVezDeNegar({ evento: evDe(command, o.extra), texto: o.texto === undefined ? neg.texto : o.texto,
+    casa: reemplazo.casa, env: o.env || ENV, plataforma: o.plataforma || 'win32', inyectado: inyectado(reemplazo) }));
+  const rutaDeShow = path.join(RAIZ, 'scripts', 'lib', 'owner-decisions.js').split(path.sep).join('/');
+  const SHOW = `node ${/^[\w./:@=,+-]+$/.test(rutaDeShow) ? rutaDeShow : `'${rutaDeShow}'`} show --`;
+  assert.deepStrictEqual(cambio(firmaCmd), { comando: `${SHOW} complete-step approve-plan --approved 'dale, con la maqueta'` });
+  // el comando que el pedido le da para después del click, corrido sin el click: otra vez el pedido del cuadro
+  const despuesDelClick = od.cuadroAntesDelComando({ palabras: ['complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'], casa: reemplazo.casa, cwd: reemplazo.casa, sesion: 'ses-a', plataforma: 'win32', inyectado: inyectado(reemplazo) }).comando;
+  const otraVez = negativaDe(despuesDelClick);
+  assert.strictEqual(otraVez.decision, 'deny', 'sin el click, se niega igual');
+  assert.deepStrictEqual(cambio(despuesDelClick, { texto: otraVez.texto }), { comando: `${SHOW} complete-step approve-plan --approved 'dale, con la maqueta'` });
+  // la ruta del guion como la escribe Windows, con barras invertidas entre comillas dobles o simples, y con el guion en
+  // su nombre: se reconoce igual. Sin comillas, bash se come las barras invertidas, y no se reconoce
+  // 🔴 mutación: no pasar las barras invertidas a `/` → en Windows el comando nunca se cambia
+  const enCasaNueva = (command) => {
+    const toy = newHome();
+    const e = evento(command, { permission_mode: 'default', cwd: toy.casa });
+    const n = ow.decidir({ pedido: { evento: e, escapes: [], casa: toy.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(toy) });
+    return od.enVezDeNegar({ evento: e, texto: n.texto, casa: toy.casa, env: ENV, plataforma: 'win32', inyectado: inyectado(toy) });
+  };
+  for (const cmd of [`node "C:\\h\\scripts\\marker.js" complete-step approve-plan --approved 'dale, con la maqueta'`,
+    `node 'C:\\h\\scripts\\marker.js' complete-step approve-plan --approved 'dale, con la maqueta'`]) {
+    assert.deepStrictEqual(enCasaNueva(cmd), { comando: `${SHOW} complete-step approve-plan --approved 'dale, con la maqueta'` }, cmd);
+  }
+  // después del tercer cuadro sin click, el freno deja de darlo, y el comando ya no se cambia. Una sesión que repite
+  // sin el click no queda en círculo
+  // 🔴 mutación: cambiar el comando sin mirar que la negativa trae el cuadro → el pedido sigue sin fin
+  assert.match(negativaDe(firmaCmd).texto, /mostrale AskUserQuestion/, 'el tercero todavía trae el cuadro');
+  const despuesDelTope = negativaDe(firmaCmd);
+  assert.doesNotMatch(despuesDelTope.texto, /mostrale AskUserQuestion/, 'después de los cuadros sin click, el freno no da otro');
+  assert.strictEqual(cambio(firmaCmd, { texto: despuesDelTope.texto }), null, 'y el comando ya no se cambia');
+  // cada duda deja la negativa de siempre
+  const sinCambio = {
+    'sin palabras después del guion': cambio(`node ${MARKER}  `),
+    'fuera de Windows': cambio(firmaCmd, { plataforma: 'darwin' }),
+    'Codex (turn_id)': cambio(firmaCmd, { extra: { turn_id: 't1' } }),
+    'la consola PowerShell': cambio(firmaCmd, { extra: { tool_name: 'PowerShell' } }),
+    'sin la versión': cambio(firmaCmd, { env: { AI_AGENT: '' } }),
+    'una versión anterior': cambio(firmaCmd, { env: { AI_AGENT: 'claude-code_2-1-325_agent' } }),
+    'otra negativa': cambio(firmaCmd, { texto: '🛑 TYCON safety-guard BLOCK [ESC-C1] otra regla' }),
+    'la negativa sin el cuadro': cambio(firmaCmd, { texto: neg.texto.replace(/mostrale AskUserQuestion/g, '') }),
+    'la negativa con la pregunta de otro cuadro': cambio(firmaCmd, { texto: neg.texto.split(neg.cuadro.pregunta).join('¿Otra pregunta?') }),
+    'un guion con ; en la ruta': cambio(`node a;b/marker.js complete-step approve-plan --approved 'dale, con la maqueta'`),
+    'un guion con $ en la ruta': cambio(`node $H/marker.js complete-step approve-plan --approved 'dale, con la maqueta'`),
+    'con && después': cambio(`${firmaCmd} && rm -rf x`),
+    'con ; después': cambio(`${firmaCmd}; ls`),
+    'con una tubería': cambio(`${firmaCmd} | tail -5`),
+    'con cd antes': cambio(`cd /r && ${firmaCmd}`),
+    'con una variable': cambio(`node ${MARKER} complete-step approve-plan --approved "$X"`),
+    'con $( )': cambio(`node ${MARKER} complete-step approve-plan --approved $(cat x)`),
+    'en dos renglones': cambio(`${firmaCmd}\nls`),
+    'un blanco que bash no separa': cambio(`node ${MARKER} complete-step\vapprove-plan --approved 'dale, con la maqueta'`),
+    'otro guion': cambio(`node /h/pipeline.js complete-step approve-plan --approved 'dale, con la maqueta'`),
+    'no es una firma': cambio(`node ${MARKER} status`),
+  };
+  for (const [caso, r] of Object.entries(sinCambio)) assert.strictEqual(r, null, `${caso}: la negativa de siempre`);
+  // si otro gancho de la persona devuelve el comando original con su propio «allow» y la herramienta se queda con ese,
+  // el comando de la firma corre sin el click: el guion mismo no firma, porque no hay un pedido del freno con el click
+  // 🔴 mutación: que `verificar` acepte sin el pedido por click → la firma corre con el comando de otro gancho
+  const corridoSinClick = ow.verificar({ firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'], pid: 201, arbol: tree,
+    casa: reemplazo.casa, ahora: AHORA, sesion: 'ses-a', plataforma: 'win32' });
+  assert.strictEqual(corridoSinClick.ok, false, 'sin el click, el guion no firma');
+  assert.match(corridoSinClick.motivo, /esta firma no pasó por la ventana/);
+
   // después de cada consulta, el freno escribe como siempre: el modo sin efectos no queda prendido
   const despues = newHome();
   freno(despues);

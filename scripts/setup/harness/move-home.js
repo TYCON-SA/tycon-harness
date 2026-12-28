@@ -594,7 +594,8 @@ function stageStateMoved(ctx, j, log) {
   if (!lexists(p.newStateDir)) fs.mkdirSync(p.newStateDir, { recursive: true });
   if (!lexists(p.oldStateDir)) { linkDir(p.newStateDir, p.oldStateDir, ctx.platform); log(`mudanza: ${p.oldStateDir} queda como enlace a ${p.newStateDir}`); }
   const oldBackups = path.join(p.newStateDir, 'harness', 'backups');
-  if (isRealDir(oldBackups) && !lexists(p.newBackups)) { moveDir(oldBackups, p.newBackups); j.backupsMoved = true; log(`mudanza: las copias de seguridad en ${p.newBackups}`); }
+  // al diario ANTES de moverlas: cortada en el medio, el deshacer sabe que tiene que devolverlas
+  if (isRealDir(oldBackups) && !lexists(p.newBackups)) { j.backupsMoved = true; writeJson(journalPath(ctx), j, 0o600); moveDir(oldBackups, p.newBackups); log(`mudanza: las copias de seguridad en ${p.newBackups}`); }
 }
 
 /** ¿La configuración vieja está por fundir? Existe y no es ya un enlace a la propia (una mudanza anterior la dejó así). */
@@ -1327,13 +1328,28 @@ function migrate(ctx, H, { log = null, auto = false, state: given = null } = {})
 }
 
 /**
+ * Una mudanza que se cortó y terminó igual deja abierta su copia de seguridad, y el arranque diría que un cambio se cortó:
+ * se cierra, y con ella las de cortes anteriores. Sólo la suya: a la versión que el estado dice mudada y tomada antes de
+ * terminar. Sin su «después» (`created: false`): lo que hay ahora en el disco puede traer cambios de la persona, y una
+ * vuelta atrás los pisaría.
+ */
+function closeEndedCopy(ctx, H, log) {
+  const { state } = S.read(ctx.home);
+  const m = state && state.migrate_home;
+  if (!m || m.status !== 'done') return;
+  const SN = require('./snapshot.js');
+  const c = SN.list(ctx.home).find(({ manifest: f }) => SN.isOpen(f) && f.reason === 'migrate' && f.to === m.version && f.at <= m.at);
+  if (c) H.finishSnapshot(ctx, { dir: c.dir, created: false }, log, { closedBy: 'migrate', rewroteAll: true, supersede: true });
+}
+
+/**
  * La reparación del arranque (dentro del candado): con un diario presente, completa si la versión ya quedó instalada en
  * harness/, deshace si no. `{ repaired: boolean, lines: string[] }`.
  */
 function repair(ctx, H, { log = null } = {}) {
   const j = readJournal(ctx);
-  if (!j) return { repaired: false, lines: [] };
   const realLog = (l) => { if (log) log(l); else R.log(ctx.home, l); };
+  if (!j) { closeEndedCopy(ctx, H, realLog); return { repaired: false, lines: [] }; }
   const own = ownOf(ctx);
   // un cambio de versión a medias (swap.json): primero lo repara release.js, como siempre
   if (lexists(own.journal) || lexists(own.linkJournal)) REL.repair(ctx, { log: realLog });
@@ -1351,6 +1367,7 @@ function repair(ctx, H, { log = null } = {}) {
     if (back.status === 'ok') { const notice = markFailed(back.state, r.reason); R.setNotice(back.state, notice); S.write(ctx.home, back.state); return { repaired: true, lines: [notice] }; }
     return { repaired: true, lines: [`la mudanza no se pudo completar (${r.reason}) y se deshizo`] };
   }
+  closeEndedCopy(ctx, H, realLog);
   return { repaired: true, lines: [`mudanza completada en el arranque: ${r.lines[0]}`] };
 }
 
