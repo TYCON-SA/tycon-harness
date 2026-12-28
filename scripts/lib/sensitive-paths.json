@@ -179,6 +179,12 @@
       ]
     },
     {
+      "why": "la elección «Solo dejarlo local» del cuadro de guardar (T-2382): el cierre del marcador la carga para no pedir pedido y el gancho de los clicks la anota; editarla dejaría al agente dar por elegido lo que la persona no eligió",
+      "paths": [
+        "scripts/lib/keep-local-choice.js"
+      ]
+    },
+    {
       "why": "el corte de la sesión en un punto de control: el marcador lo carga en `cut` y en `adopt-session`, y decide si se corta",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/session-cut.js"
