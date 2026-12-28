@@ -731,16 +731,17 @@ if corre CC; then
   instala latest
   [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
   # la carpeta de la copia fija se la pide al arnés (la que mira doctor; en Windows no es la del registro), y lo que se
-  # mira o se borra ahí lo hace node con esa ruta como argumento: Git Bash no traduce una ruta de Windows dentro del texto
+  # mira o se borra ahí lo hace node con esa ruta como argumento: Git Bash no traduce una ruta de Windows dentro del texto.
+  # Dice «si» o «no» (si el archivo está después); un error (no cargó, o borrar algo que no estaba) no dice ninguna de las dos
   STATE_JS="$LAB_HOME/.tycon/harness/scripts/setup/harness/state.js"
-  en_copia() { node -e 'const fs = require("fs"), p = require("path"); const f = p.join(require(process.argv[1]).paths(process.argv[2]).bootstrapDir, process.argv[4]); if (process.argv[3] === "rm") fs.rmSync(f); process.exit(fs.existsSync(f) ? 0 : 1);' "$STATE_JS" "$LAB_HOME" "$1" "$2"; }
-  en_copia hay program/harness/lab-retired.js && ok "la copia fija de la 1 trae el módulo" || mal "la copia fija de la 1 no trae el módulo: el caso no mide nada"
+  en_copia() { node -e 'const fs = require("fs"), p = require("path"); const f = p.join(require(process.argv[1]).paths(process.argv[2]).bootstrapDir, process.argv[4]); if (process.argv[3] === "rm") fs.rmSync(f); console.log(fs.existsSync(f) ? "si" : "no");' "$STATE_JS" "$LAB_HOME" "$1" "$2" 2>&1; }
+  [ "$(en_copia hay program/harness/lab-retired.js)" = si ] && ok "la copia fija de la 1 trae el módulo" || mal "la copia fija de la 1 no trae el módulo: el caso no mide nada"
   cp "$(ESTADO)" "$BASE/cc-estado-1.json"
   autor_cambia 'require("fs").rmSync(process.argv[1] + "/scripts/setup/harness/lab-retired.js");' || mal "no pude sacar el módulo de la 2"
   harness_lab_publish_stable 2026.10.07.2
   out="$(harness_release update --yes 2>&1)"; rc=$?
   [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "actualizada a 2026.10.07.2" || mal "update salió $rc: $out"
-  ! en_copia hay program/harness/lab-retired.js && ok "la copia fija refrescada ya no tiene el módulo" || mal "el módulo sigue en la copia fija"
+  [ "$(en_copia hay program/harness/lab-retired.js)" = no ] && ok "la copia fija refrescada ya no tiene el módulo" || mal "el módulo sigue en la copia fija"
   corte
   [ "$(estado "'program/harness/lab-retired.js' in d['bootstrap']['sha256']")" = True ] && ok "el corte armado: salud pendiente y la lista de la 1" || mal "no pude armar el corte"
   harness_lab_bootstrap startup >/dev/null 2>&1
@@ -752,7 +753,8 @@ if corre CC; then
   [ "$rc" = 0 ] && ok "doctor sin rojos después" || mal "doctor salió $rc: $(printf '%s\n' "$out" | grep -v '✓' | head -4)"
   # el límite: el mismo corte con un archivo que la 2 SÍ trae y falta en la copia sigue siendo una copia incompleta.
   corte
-  ! en_copia rm program/harness/team-skill-extras.json && ok "la copia ya no tiene team-skill-extras.json" || mal "no pude sacar team-skill-extras.json de la copia fija"
+  quita="$(en_copia rm program/harness/team-skill-extras.json)"
+  [ "$quita" = no ] && ok "la copia ya no tiene team-skill-extras.json" || mal "no pude sacar team-skill-extras.json de la copia fija: ${quita:0:200}"
   harness_lab_bootstrap startup >/dev/null 2>&1
   # lo que hace el producto, en las dos: la salud retomada sale en rojo por el archivo que falta (sólo ése) y el árbol
   # vuelve a la 1. El registro se lee con node (su carpeta, la que da state.js)
