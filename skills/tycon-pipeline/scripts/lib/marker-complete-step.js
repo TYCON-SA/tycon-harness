@@ -765,7 +765,13 @@ function cierreAprobarElPlan(c) {
       let por = null;
       try {
         const PRV = require('./plan-review.js');
-        ({ fuente, por } = PRV.fuenteDeLoAprobado(PRV.aprobadorDe(marker), porRevision ? 'revision' : 'persona'));
+        const ap = PRV.aprobadorDe(marker);
+        ({ fuente, por } = PRV.fuenteDeLoAprobado(ap, porRevision ? 'revision' : 'persona'));
+        // la revisión del plan que sumó una regla en un modo sin «Revisar el plan» queda como lo demás que suman: el
+        // pedido la nombra con su regla
+        if (ap.sumaRevision) {
+          marker.workMode = require('./rule-check.js').sumarRevisionDelPlan(marker, ap.sumaRevision, { log: (l) => appendLog('gates.log', l) }).workMode;
+        }
       } catch (_e) { fuente = 'no-medido'; }
       // con el repo y la rama de la corrida, que es lo que lee el renglón del pedido de ese repo
       let rama = null;

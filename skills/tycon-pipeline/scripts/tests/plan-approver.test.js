@@ -105,9 +105,24 @@ test('T6c ApproverOf_ReglaDeLasTresGanaAOtra @story-9.10 @ac-13', () => {
 // ── la tabla, con modo ─────────────────────────────────────────────────────────────────────────────────────────────
 
 test('T6 ApproverOf_ConModo_LaTabla @story-9.10 @ac-6', () => {
-  // 1: sin «Revisar el plan» (Mejora)
-  const mejora = PR.approverOf(base(marcador('improvement'), { evaluar: () => { throw new Error('no se mide'); } }));
-  assert.deepEqual([mejora.quien, mejora.fuente], ['persona', 'sin-revisar-el-plan']);
+  // 1: sin «Revisar el plan» (Mejora): sin regla, una persona por el modo; con una regla, o sin medir, una persona por la
+  // regla, y la regla le suma la revisión informativa
+  const mejora = PR.approverOf(base(marcador('improvement'), { evaluar: sinReglas }));
+  assert.deepEqual([mejora.quien, mejora.fuente, mejora.sumaRevision], ['persona', 'sin-revisar-el-plan', undefined]);
+  const mejoraConRegla = PR.approverOf(base(marcador('improvement'), { evaluar: () => ({ ...sinReglas(), hits: [hit('pagos', ['reviewers', 'human-plan'], 'src/pagos/Cobro.cs')] }) }));
+  assert.deepEqual([mejoraConRegla.fuente, mejoraConRegla.sumaRevision], ['regla:pagos', { regla: 'pagos', nombre: 'pagos', archivo: 'src/pagos/Cobro.cs', por: 'prueba' }]);
+  const mejoraSinMedir = PR.approverOf(base(marcador('improvement'), { evaluar: () => { throw new Error('no se mide'); } }));
+  assert.deepEqual([mejoraSinMedir.fuente, mejoraSinMedir.sumaRevision.por], ['no-medido', 'no pude saber: no se mide']);
+  // las nueve de fábrica la suman: hoy, sin modos, cada una hace delicada la historia y la delicada trae la revisión
+  const WR = require(path.join(RAIZ, 'scripts', 'lib', 'work-rules.js'));
+  assert.strictEqual(WR.FACTORY_RULES.length, 9);
+  for (const r of WR.FACTORY_RULES) {
+    const ap = PR.approverOf(base(marcador('improvement'), { evaluar: () => ({ ...sinReglas(), hits: [hit(r.id, [...r.adds], 'a.txt')] }) }));
+    assert.deepEqual([ap.fuente, ap.sumaRevision && ap.sumaRevision.regla], [`regla:${r.id}`, r.id], r.id);
+  }
+  // con «Revisar el plan» en el modo, no hay nada que sumar
+  const nfConRegla = PR.approverOf(base(marcador('new-feature'), { evaluar: () => ({ ...sinReglas(), hits: [hit('pagos', ['human-plan'])] }) }));
+  assert.strictEqual(nfConRegla.sumaRevision, undefined);
   // 2: una regla que pide el plan de una persona; una sin medir
   const nf = marcador('new-feature');
   const regla = PR.approverOf(base(nf, { evaluar: () => ({ ...sinReglas(), hits: [hit('pagos', ['reviewers', 'human-plan'], 'src/pagos/Cobro.cs')] }) }));
@@ -449,6 +464,91 @@ test('T40 CierreDeAprobarElPlan_DePuntaAPunta @story-9.10 @ac-6 @ac-13 @ac-14', 
     // sin modo: el aviso de hoy, letra por letra
     const H = caso({ migracion: true, conModo: false });
     assert.ok(H.preparada.stderr.includes('ℹ️  revisión informativa (la story es delicada o la organización pide el click): informa, y el plan lo firma una persona.'), H.preparada.stderr);
+  } finally { MR.limpiar(); }
+});
+
+// 🔴 Falla con: «Mejora» (sin «Revisar el plan») con un archivo de una de las reglas que no pide lo mismo que hoy, sin
+// modos: el aviso al pedir la aprobación no dice lanzar la revisión, la revisión no se puede preparar, el click sin ella se
+// frena, o el pedido dice «el modo no revisa el plan» y no nombra la regla. O una sin regla que la lanza o la pregunta.
+test('T43 Mejora_UnaReglaSumaLaRevisionInformativa_ComoHoySinModos @story-9.10 @ac-13 @ac-15', () => {
+  const MR = require('./lib/mode-run.js');
+  const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+  const PIPE = require(path.join(SCRIPTS, 'pipeline.js'));
+  const VENTANA = path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js');
+  const PLAN_E2E = '# Plan\n\n## Qué hace\n\nCambia el valor que exporta src/a.js y suma su prueba.\n\n## Archivos\n\n- src/a.js\n\n## Pasos\n\n'
+    + '1. Cambiar el valor de src/a.js.\n2. Agregar la prueba del valor nuevo.\n';
+  const APROBADO = { modo: 'plan', medido: true, confirmed: [], hallazgos_sin_veredicto: 0, a_verificar_aparte: 0, lentes_sin_medir: [] };
+  const salida = (r) => `[${r.status}] ${r.stdout}${r.stderr}`;
+  // `archivo`: la historia lo declara y el plan lo nombra · `revisar`: la sesión lanza la revisión antes de pedir el click
+  const caso = ({ conModo = true, archivo = null, revisar = false }) => {
+    const E = conModo ? MR.entorno({ modos: { 'modo-mejora': MR.modo('improvement', 'modo-mejora', 'Mejora de prueba') }, nombre: 'Mejora de prueba' }) : MR.entorno();
+    MR.llave({ dir: E.casa, prendida: conModo });
+    const sid = 's-mejora';
+    const conLlave = `${E.env(sid).NODE_OPTIONS} --require ${path.join(E.casa, `llave-de-los-modos-${conModo ? 'prendida' : 'apagada'}.js`)}`;
+    const correr = (script, args, extra = {}) => E.correr(script, args, sid, { env: { NODE_OPTIONS: conLlave, ...extra } });
+    if (archivo) fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', `  - src/a.js\n  - ${archivo}`));
+    const inicio = correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous']);
+    assert.strictEqual(inicio.status, 0, salida(inicio));
+    const m = E.leer(sid);
+    E.escribir(sid, { ...m, stepsCompleted: [...m.stepsCompleted, 'validate-story', 'plan'], stepsPending: m.stepsPending.filter((s) => !['validate-story', 'plan'].includes(s)) });
+    const planFile = path.join(PIPE.resolveRunDir(E.dir, '9.9', true, E.story), 'step-02-bmad-plan.md');
+    fs.mkdirSync(path.dirname(planFile), { recursive: true });
+    fs.writeFileSync(planFile, archivo ? `${PLAN_E2E.replace('- src/a.js', `- src/a.js\n- ${archivo}`)}3. Agregar ${archivo}.\n` : PLAN_E2E);
+    const preparada = correr('marker.js', ['plan-review']);
+    if (revisar) {
+      assert.strictEqual(preparada.status, 0, salida(preparada));
+      const resultado = path.join(E.estado(), 'plan-review', sid, `${sid}.resultado.json`);
+      fs.writeFileSync(resultado, JSON.stringify({ ...APROBADO, pedido: JSON.parse(preparada.stdout).args.pedido }));
+      const anotada = correr('marker.js', ['plan-review', '--result', resultado, '--model', 'opus']);
+      assert.strictEqual(anotada.status, 0, salida(anotada));
+    }
+    // pedir la aprobación sin --approved: el aviso de qué toca con la revisión y el pedido del click
+    const solo = correr('marker.js', ['complete-step', 'approve-plan']);
+    const click = () => correr('marker.js', ['complete-step', 'approve-plan', '--approved', 'dale, seguí'], { NODE_OPTIONS: `--require ${VENTANA} ${conLlave}`, WINDOW_PASSED_VIA: 'click' });
+    const delPedido = () => { WMC.LIVE = true; try { return WMC.prLine({ repo: E.dir, casa: E.casa }).lines; } finally { WMC.LIVE = false; } };
+    return { preparada, solo, click, delPedido };
+  };
+  // lo que dice el aviso al pedir la aprobación: run, ask o skip
+  const aviso = (r) => ((r.stderr || '').match(/ℹ️ {2}revisión del plan: (\w+)/) || [null, null])[1];
+  try {
+    for (const [archivo, regla] of [['database/migrations/001_agregar_columna.sql', 'Base de datos'], ['src/auth/permisos.js', 'Permisos'],
+      ['.tycon/production.json', 'Producción']]) {
+      // hoy, sin modos: la historia es delicada, el aviso dice lanzar la revisión y el click sin ella pasa
+      const H = caso({ conModo: false, archivo });
+      assert.strictEqual(H.preparada.status, 0, `${archivo}: ${salida(H.preparada)}`);
+      assert.notStrictEqual(H.solo.status, 0, salida(H.solo));
+      const hc = H.click();
+      assert.strictEqual(hc.status, 0, `${archivo}: ${salida(hc)}`);
+      assert.strictEqual(aviso(hc), 'run', `${archivo}: ${salida(hc)}`);
+      // «Mejora» pide lo mismo: el mismo aviso, la revisión se puede preparar (informa) y un solo click sin ella pasa
+      const M = caso({ archivo });
+      assert.strictEqual(M.preparada.status, 0, `${archivo}: ${salida(M.preparada)}`);
+      assert.ok(M.preparada.stderr.includes(`informa, y el plan lo firma una persona — lo exige la regla ${regla} (${archivo}).`), salida(M.preparada));
+      assert.deepStrictEqual(JSON.parse(M.preparada.stdout).args.lenses, JSON.parse(H.preparada.stdout).args.lenses, `${archivo}: las miradas de hoy`);
+      assert.notStrictEqual(M.solo.status, 0, salida(M.solo));
+      assert.ok(M.solo.stderr.includes('falta la aprobación del plan') && H.solo.stderr.includes('falta la aprobación del plan'), `${salida(M.solo)}\n${salida(H.solo)}`);
+      const mc = M.click();
+      assert.strictEqual(mc.status, 0, `${archivo}: ${salida(mc)}`);
+      assert.strictEqual(aviso(mc), aviso(hc), `${archivo}: ${salida(mc)}`);
+      // el pedido nombra la regla, también como lo que sumó, y no dice que el modo no revisa el plan
+      const pedido = M.delPedido();
+      assert.ok(pedido.includes(`Aprobó el plan: una persona · lo exige la regla ${regla} (${archivo})`), pedido.join('\n'));
+      assert.ok(pedido.some((l) => l.startsWith('Se sumó: ') && l.includes('Revisar el plan') && l.endsWith(`lo pide la regla ${regla}, por ${archivo}`)), pedido.join('\n'));
+      assert.ok(!pedido.some((l) => /el modo no revisa el plan/.test(l)), pedido.join('\n'));
+      assert.ok(!pedido.some((l) => l.startsWith('Pasos que este modo no tiene') && l.includes('Revisar el plan')), pedido.join('\n'));
+    }
+    // sin ninguna regla, el aviso respeta el modo: ni lanzar ni preguntar, y la revisión no se prepara
+    const T = caso({});
+    assert.notStrictEqual(T.preparada.status, 0, salida(T.preparada));
+    assert.match(salida(T.preparada), /no tiene Revisar el plan/);
+    const tc = T.click();
+    assert.strictEqual(tc.status, 0, salida(tc));
+    assert.ok(!['run', 'ask'].includes(aviso(tc)), salida(tc));
+    assert.ok(T.delPedido().includes('Aprobó el plan: una persona · el modo no revisa el plan'), T.delPedido().join('\n'));
+    // con la revisión lanzada y aprobada, el click igual: informa
+    const R = caso({ archivo: 'database/migrations/001_agregar_columna.sql', revisar: true });
+    const rc = R.click();
+    assert.strictEqual(rc.status, 0, salida(rc));
   } finally { MR.limpiar(); }
 });
 

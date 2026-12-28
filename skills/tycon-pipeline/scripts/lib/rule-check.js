@@ -18,6 +18,7 @@
  *   renglon(hit, controles)     el renglón para una persona: «revisores y pase: lo pide la regla Base de datos, por x.sql»
  *   delicada(marker, args)      `computeDelicate`; con modo, el motivo dice la regla y el archivo
  *   sumar(marker, res, o)       el marcador con lo que falta en `workMode.sumados` y en `pasos` (sólo de `adds`)
+ *   sumarRevisionDelPlan(m, s, o) la revisión del plan que una regla suma a un modo sin «Revisar el plan», en `sumados`
  *   alCerrar(marker, o)         `sumar` sobre lo declarado (al cerrar el arranque) o sobre el diff real (al cerrar «Preparar»)
  *   renglones(marker)           los renglones de lo sumado, para una pantalla: [{ paso, regla, archivo, texto }]
  *
@@ -34,7 +35,8 @@ const T = () => require('./topics.js');
 
 // el paso de la corrida que hace cada control; que el plan lo apruebe una persona no es un paso (lo decide plan-review.js)
 const PASOS_DEL_CONTROL = Object.freeze({ reviewers: ['reviewers', 'findings'], 'adversarial-pass': ['adversarial-pass'], 'live-check': ['live-check'] });
-const DICHO = Object.freeze({ reviewers: 'revisores', 'adversarial-pass': 'pase', 'live-check': 'probar en vivo', 'human-plan': 'el plan lo aprueba una persona' });
+const DICHO = Object.freeze({ reviewers: 'revisores', 'adversarial-pass': 'pase', 'live-check': 'probar en vivo', 'human-plan': 'el plan lo aprueba una persona',
+  'plan-review': 'revisión del plan' });
 const FULL = Object.freeze(['reviewers', 'adversarial-pass', 'human-plan']);
 // lo que declara la historia, con su regla; cualquier otro valor no vacío es `declarada`
 const DE_LO_DECLARADO = Object.freeze({ seguridad: 'permisos', produccion: 'produccion', plata: 'pagos', 'dependencia-nueva': 'dependencias' });
@@ -291,10 +293,30 @@ function alCerrar(marker, { paso, log = gatesLog } = {}) {
   return sumar(marker, res, { log, step: paso });
 }
 
+/**
+ * La revisión del plan que una regla le sumó a un modo sin «Revisar el plan» (plan-review.js approverOf `sumaRevision`:
+ * `{ regla, nombre, archivo, por }`): el marcador con su renglón en `workMode.sumados` y su `rule-added` en gates.log,
+ * como lo demás que suman las reglas, para que el pedido la nombre. No entra en `pasos` ni en los pendientes: la revisión
+ * del plan es parte de «Aprobar el plan», no un paso. Una vez por corrida.
+ */
+function sumarRevisionDelPlan(marker, suma, { log = gatesLog, step = 'approve-plan' } = {}) {
+  const wm = marker && marker.workMode;
+  if (!wm || !suma) return marker;
+  const previos = Array.isArray(wm.sumados) ? wm.sumados : [];
+  if (previos.some((s) => s.paso === 'plan-review')) return marker;
+  const h = { regla: suma.regla || null, nombre: suma.nombre || suma.regla || 'no medido', archivo: suma.archivo || null, por: suma.por || 'no pude saber' };
+  const texto = renglon(h, ['plan-review']);
+  let rama = null;
+  try { rama = require('./run-mode.js').branchOf(marker.repoPath); } catch (_) { rama = null; }
+  log({ name: 'rule-added', status: 'ok', repo: marker.repoPath || null, rama, tanda: wm.tanda == null ? null : wm.tanda, step, paso: 'plan-review',
+    regla: h.regla, archivo: h.archivo, renglon: texto });
+  return { ...marker, workMode: { ...wm, sumados: [...previos, { paso: 'plan-review', regla: h.regla, nombre: h.nombre, archivo: h.archivo, por: step, texto }] } };
+}
+
 /** Los renglones de lo que sumaron las reglas en la corrida, para una pantalla: no se recalcula nada. */
 function renglones(marker) {
   const s = marker && marker.workMode && Array.isArray(marker.workMode.sumados) ? marker.workMode.sumados : [];
   return s.map((x) => ({ paso: x.paso, regla: x.regla, archivo: x.archivo, texto: x.texto }));
 }
 
-module.exports = { evaluate, nombrar, renglon, delicada, sumar, alCerrar, renglones, MOTIVOS, DE_LO_DECLARADO };
+module.exports = { evaluate, nombrar, renglon, delicada, sumar, sumarRevisionDelPlan, alCerrar, renglones, MOTIVOS, DE_LO_DECLARADO };
