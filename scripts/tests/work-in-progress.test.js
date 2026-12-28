@@ -2280,3 +2280,22 @@ test('T941 ReadPrs_EntroSinCommits_SeRelee @T-941 — uno que entró sin sus com
   await W.readPrs(otros, { cacheFile, run: sinCommits, clock });
   assert.deepStrictEqual(pedidos.filter((n) => n === 6), [6, 6], 'sin los commits se relee a los 5 minutos');
 });
+
+test('T11 Wip_ModoEnLaFoto @story-9.18 @ac-11 — con modo, la foto lo nombra, marca lo que saltea y el avance cuenta sólo sus pasos', () => {
+  const m = toyMachine();
+  const pasos = ['start', 'implement', 'run-tests', 'prepare-commit'];
+  const fields = { stepsCompleted: ['start', 'implement', 'run-tests'], stepsPending: ['prepare-commit'], lastTouch: NOW };
+  marker(m, 'conmodo0-1', hecha(m, '5.9', minsBeforeNow(10), { ...fields, workMode: { id: 'small-change', nombre: 'Cambio chico', pasos } }));
+  session(m, process.pid, 'conmodo0-1', 'con');
+  const x = run(m).extra[0];
+  assert.strictEqual(x.mode, 'Cambio chico');
+  assert.deepStrictEqual([x.current, x.progress], ['prepare-commit', 75]);
+  assert.strictEqual(x.steps.length, 11);
+  assert.deepStrictEqual(x.steps.filter((s) => !s.skipped).map((s) => s.id), pasos);
+  // el mismo marcador sin modo: los once, y ninguna clave nueva
+  marker(m, 'conmodo0-1', hecha(m, '5.9', minsBeforeNow(10), fields));
+  const hoy = run(m).extra[0];
+  assert.strictEqual('mode' in hoy, false);
+  assert.ok(hoy.steps.every((s) => !('skipped' in s)));
+  assert.strictEqual(hoy.current, 'validate-story');
+});

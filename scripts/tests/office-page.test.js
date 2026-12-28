@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const {
   OFFICE, PAGE_CODE, NOW, STEPS, run, BOARD, mixedOffice, wip, toyHome, collectWith, pageClock, buildOffice,
-  page, importMap, MODULES, stateDir, openFile, deskSlots, drawKanban, buildTables
+  page, importMap, MODULES, stateDir, openFile, deskSlots, drawKanban, buildTables, tinyDom, all, textOf
 } = require('./lib/office-fixtures.js');
 
 test('T24 Oficina_EstadoNuevo_EnLaLista @story-8.195 @ac-24 — «cerrar» está en AGENT_STATES y en la página, con su texto', () => {
@@ -581,6 +581,36 @@ test('T13 Office_PanelSinDatos_SinDato @story-8.234 @ac-13 — sin historia, mod
   const vieja = ficha({ ...sola, historia: 'De una foto vieja' }, true);
   assert.strictEqual(vieja['De la historia'], 'De una foto vieja');
   assert.strictEqual('Historia' in vieja, false);
+});
+
+// ── Los pasos con el modo de trabajo ─────────────────────────────────────────────────────────────────────────────
+
+/** `pintarFicha` de la página con el DOM mínimo: los renglones y el plegable de los pasos de una sesión. */
+function pintarFichaDeLaPagina() {
+  const html = page({ agents: [], items: [], kanban: null, meta: null });
+  const desde = html.indexOf('function pintarFicha(');
+  const src = html.slice(desde, html.indexOf('\nfunction ', desde + 1));
+  const elSrc = /const el=(\([^\n]*\});\n/.exec(html)[1];
+  const { document } = tinyDom();
+  document.createTextNode = (t) => ({ tag: '#text', textContent: String(t), children: [] });
+  const pintar = new Function('document', 'ficha', 'fuenteCharla', 'fuenteLocal', 'pedidoDeCharla', `const el=${elSrc}; ${src.split('\n// ')[0]}; return pintarFicha;`)(document, () => [], null, () => ({}), () => null);
+  return (a) => { const box = document.createElement('div'); pintar(a, box, true); return box; };
+}
+
+test('T12 OfficePage_RenglonModo @story-9.18 @ac-12 — la ficha dice el modo y tacha lo que no hace; sin modo, como siempre', () => {
+  const pasos = [['Arranque', true], ['Implementar', false], ['Pase adversarial', false], ['Hallazgos', false]].map(([name, done]) => ({ name, done }));
+  const dibujo = (a) => {
+    const box = pintarFichaDeLaPagina()(a);
+    return { titulo: textOf(all(box, (n) => n.tag === 'summary')[0]), pasos: all(box, (n) => n.tag === 'li').map((n) => [n.className, textOf(n)]), tachados: all(box, (n) => n.tag === 's').map(textOf) };
+  };
+  assert.deepStrictEqual(dibujo({ pasos }), { titulo: 'Pasos de la ejecución', tachados: [],
+    pasos: [['done', '✓Arranque'], ['now', '▸Implementar'], ['', '·Pase adversarial'], ['', '·Hallazgos']] });
+  const conModo = pasos.map((p, i) => (i === 1 || i === 2 ? { ...p, skipped: true } : p));
+  assert.deepStrictEqual(dibujo({ pasos: conModo, modo: 'Mejora' }), { titulo: 'Pasos de la ejecución · Mejora', tachados: ['Implementar', 'Pase adversarial'],
+    pasos: [['done', '✓Arranque'], ['', '—Implementar · salteado por el modo'], ['', '—Pase adversarial · salteado por el modo'], ['now', '▸Hallazgos']] });
+  const ficha = fichaDeLaPagina();
+  assert.strictEqual(ficha({ nombre: 'Sand', titulo: 'x', modo: 'Mejora' }, false).Modo, 'Mejora');
+  assert.strictEqual('Modo' in ficha({ nombre: 'Sand', titulo: 'x' }, true), false);
 });
 
 // ── The racks: memory and processor with their leds ─────────────────────────────────────────────────────────────────
