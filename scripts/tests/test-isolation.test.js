@@ -626,6 +626,42 @@ test('T-2420 CambioDeCasa_RealHomeYaCargado_TambienDaLaDePrueba', () => {
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
+// 🔴 mutación: que el cambio de casa no mire si la prueba cambió os.userInfo después de él → la prueba que arma su propia
+//    cuenta así (signature-list.test.js, `linea`) lee la casa vacía de la suite: la lista de firmas sale apagada, y en el
+//    mismo proceso real-home.js y os.userInfo dan dos casas distintas. Lo cambiado antes de él no cuenta.
+test('T-2420 CambioDeCasa_LaPruebaArmaSuCuenta_GanaLaDeLaPrueba', () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-cuenta-')));
+  try {
+    const casa = path.join(raiz, 'cuenta');
+    const suya = path.join(raiz, 'suya');
+    fs.mkdirSync(casa);
+    fs.mkdirSync(suya);
+    const realHome = path.join(RAIZ, 'scripts', 'lib', 'real-home.js').replace(/\\/g, '/');
+    const stub = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'account-home-stub.js').replace(/\\/g, '/');
+    const arma = path.join(raiz, 'arma su cuenta.js');
+    fs.writeFileSync(arma, `require('os').userInfo = () => ({ homedir: ${JSON.stringify(suya)} });\n`);
+    const guion = "const os = require('os'); const r = require(" + JSON.stringify(realHome) + ");"
+      + ' console.log(JSON.stringify({ sinQuien: r.casaDeLaCuenta(), usuario: os.userInfo().homedir }));';
+    const pideStub = `--require "${stub}"`;
+    const pideArma = `--require "${arma.replace(/\\/g, '/')}"`;
+    const correr = (nodeOptions, args = []) => {
+      const r = spawnSync(process.execPath, [...args, '-e', guion], { encoding: 'utf8', windowsHide: true,
+        env: { ...process.env, TMPDIR: raiz, TEMP: raiz, TMP: raiz, TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: nodeOptions } });
+      try { return JSON.parse(r.stdout); } catch (_) { return assert.fail(`${r.stdout}${r.stderr}`); }
+    };
+    // con -r, que Node carga después de NODE_OPTIONS: la de la prueba, igual que os.userInfo
+    const conR = correr(pideStub, ['-r', arma]);
+    assert.strictEqual(LAB.real(conR.sinQuien), LAB.real(suya), 'la cuenta que arma la prueba con -r gana');
+    assert.strictEqual(conR.sinQuien, conR.usuario, 'una sola casa de la cuenta en el proceso');
+    // detrás en NODE_OPTIONS: también
+    assert.strictEqual(LAB.real(correr(`${pideStub} ${pideArma}`).sinQuien), LAB.real(suya), 'detrás en NODE_OPTIONS gana');
+    // antes del cambio de casa es la base de usuarios del sistema: sigue la casa de la suite
+    assert.strictEqual(LAB.real(correr(`${pideArma} ${pideStub}`).sinQuien), LAB.real(casa), 'lo cambiado antes no cuenta');
+    // sin cambiar nada: la casa de la suite
+    assert.strictEqual(LAB.real(correr(pideStub).sinQuien), LAB.real(casa));
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
 // 🔴 mutación: pedir el cambio de casa aunque no esté al lado (una copia de lab-home.js sola) → ningún Node de la suite
 //    arranca, por un --require que no carga; o callar cuando no se puede armar la casa → la suite cae en la casa real
 //    sin que nadie lo vea; o sumar el pedido otra vez → NODE_OPTIONS crece en cada suite anidada.

@@ -14,6 +14,11 @@
  * `os.userInfo()` queda como está: las redes que frenan a una prueba que escribe la casa real lo miran a él, o le
  * preguntan a real-home.js con `{ userInfo: os.userInfo }`, y ven la casa verdadera.
  *
+ * La prueba que arma su propia cuenta cambiando `os.userInfo` después de esta pieza (un `-r` o un `--require` que va
+ * detrás en NODE_OPTIONS) gana: la respuesta vuelve a ser la de real-home.js, que mira ese cambio. Si no, la casa vacía
+ * de la suite le pisaría la suya, y en un mismo proceso habría dos casas de la cuenta: la que lee real-home.js y la que
+ * lee quien mira `os.userInfo`. Lo cambiado antes de esta pieza es la base de usuarios del sistema, y no cuenta.
+ *
  * Sólo con una casa de prueba: la carpeta tiene que estar dentro de la carpeta temporal del sistema; si no, no cambia
  * nada. Ningún guion fuera de las carpetas de pruebas lo nombra.
  */
@@ -27,12 +32,14 @@ const REAL_HOME = /[\\/]scripts[\\/]lib[\\/]real-home\.js$/;
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 const casa = process.env.TYCON_TEST_ACCOUNT_HOME;
 const temporal = real(os.tmpdir());
+// la base de usuarios como estaba al cargar esta pieza: si después es otra, la cambió la prueba
+const userInfoAlCargar = os.userInfo;
 
 /** Cambia la respuesta de un real-home.js ya cargado; una vez por copia. */
 function envolver(e) {
   if (!e || typeof e.casaDeLaCuenta !== 'function' || e.casaDeLaCuenta[MARCA]) return;
   const verdadera = e.casaDeLaCuenta;
-  e.casaDeLaCuenta = function casaDeLaCuenta(o) { return o && o.userInfo ? verdadera(o) : casa; };
+  e.casaDeLaCuenta = function casaDeLaCuenta(o) { return (o && o.userInfo) || os.userInfo !== userInfoAlCargar ? verdadera(o) : casa; };
   e.casaDeLaCuenta[MARCA] = true;
 }
 
