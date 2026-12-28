@@ -752,6 +752,13 @@ function cierreAprobarElPlan(c) {
       : (approved || 'firmado en la terminal');
     // la huella del plan aprobado: con ella, anotar la parte después no lo reabre si no cambió (set-batch)
     const planSha = huellaDelPlan(marker).sha;
+    // con modo, quién pedía approverOf se mide antes de anotar la aprobación: con ella anotada, el plan que volvió a una
+    // persona al guardar ya no espera, y el pedido perdería por qué aprobó una persona
+    let aprobadorAntes = null;
+    let aprobadorError = null;
+    if (marker.workMode) {
+      try { aprobadorAntes = require('./plan-review.js').aprobadorDe(marker); } catch (e) { aprobadorError = String((e && e.message) || e).split('\n')[0]; }
+    }
     marker.planApproval = { mode: porRevision ? 'revision' : 'user', text: textoPlan, at: at3, ...(planSha ? { planSha } : {}),
       ...(porRevision ? { revision: { id: revision.id, veredicto: revision.veredicto, modelo: revision.modelo, lanzo: revision.lanzo } } : {}),
       // un plan delicado que aprobó la coordinadora por delegación (`plan-approval:delicada`): el cierre no lo reabre por delicado
@@ -764,15 +771,22 @@ function cierreAprobarElPlan(c) {
       let fuente;
       let por = null;
       try {
-        const PRV = require('./plan-review.js');
-        const ap = PRV.aprobadorDe(marker);
-        ({ fuente, por } = PRV.fuenteDeLoAprobado(ap, porRevision ? 'revision' : 'persona'));
-        // la revisión del plan que sumó una regla en un modo sin «Revisar el plan» queda como lo demás que suman: el
-        // pedido la nombra con su regla
-        if (ap.sumaRevision) {
-          marker.workMode = require('./rule-check.js').sumarRevisionDelPlan(marker, ap.sumaRevision, { log: (l) => appendLog('gates.log', l) }).workMode;
+        if (!aprobadorAntes) throw new Error(aprobadorError || 'no pude medir quién aprobaba');
+        ({ fuente, por } = require('./plan-review.js').fuenteDeLoAprobado(aprobadorAntes, porRevision ? 'revision' : 'persona'));
+      } catch (e) {
+        fuente = 'no-medido';
+        appendLog('gates.log', { name: 'plan-approval-source', status: 'error', story: marker.storyId, error: String((e && e.message) || e).split('\n')[0] });
+      }
+      // la revisión del plan que sumó una regla en un modo sin «Revisar el plan» queda como lo demás que suman: el pedido
+      // la nombra con su regla. Si no se puede anotar, se dice, y quién aprobó queda como se midió
+      if (aprobadorAntes && aprobadorAntes.sumaRevision) {
+        try {
+          marker.workMode = require('./rule-check.js').sumarRevisionDelPlan(marker, aprobadorAntes.sumaRevision, { log: (l) => appendLog('gates.log', l) }).workMode;
+        } catch (e) {
+          appendLog('gates.log', { name: 'rule-added', status: 'error', story: marker.storyId, paso: 'plan-review', error: String((e && e.message) || e).split('\n')[0] });
+          console.error(`⚠️  no pude anotar la revisión del plan que sumó la regla (${String((e && e.message) || e).split('\n')[0]}): el pedido no la va a nombrar`);
         }
-      } catch (_e) { fuente = 'no-medido'; }
+      }
       // con el repo y la rama de la corrida, que es lo que lee el renglón del pedido de ese repo
       let rama = null;
       try { rama = require('./run-mode.js').branchOf(marker.repoPath); } catch (_e) { rama = null; }

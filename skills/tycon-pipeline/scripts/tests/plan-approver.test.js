@@ -460,6 +460,9 @@ test('T40 CierreDeAprobarElPlan_DePuntaAPunta @story-9.10 @ac-6 @ac-13 @ac-14', 
       assert.strictEqual(conClick.status, 0, `${callado}: ${salida(conClick)}`);
       assert.ok((S.marcador().stepsCompleted || []).map(String).includes('approve-plan'), `${callado}: ${JSON.stringify(S.marcador().stepsCompleted)}`);
       assert.strictEqual(S.guardar(callado), null, callado);
+      // y el pedido dice por qué aprobó una persona: el plan volvió a ella al guardar, no «aprobó sin esperar»
+      assert.deepStrictEqual(S.aprobaciones().map((l) => [l.aprobador, l.fuente]).slice(-1), [['persona', 'cierre']], callado);
+      assert.ok(S.delPedido().includes('Aprobó el plan: una persona · el diff entero salió delicado al guardar'), `${callado}: ${S.delPedido().join('\n')}`);
     }
     // sin modo: el aviso de hoy, letra por letra
     const H = caso({ migracion: true, conModo: false });
