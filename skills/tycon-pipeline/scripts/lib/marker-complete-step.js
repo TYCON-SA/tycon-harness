@@ -1016,9 +1016,29 @@ function cierreCorrerLasPruebas(c) {
   }
 }
 
+/**
+ * «Hallazgos» con el pase lanzado: lo que el pase confirma va a «Hallazgos», así que no se cierra mientras el pase lanzado
+ * no tenga su resultado (o lo tenga no medido). Sólo frena cerrar «Hallazgos»: «Preparar» sigue con el pase en curso
+ * (bloqueoDelPaseAdversarial), y el abandono o el salteo firmado pasan como hoy (veredictoPaseAdversarial). Sin pase
+ * lanzado no mira: el portón todavía puede saltearlo.
+ */
+function bloqueoDeHallazgosSinElPase(c) {
+  const { marker, n, controles } = c;
+  if (!controles.has('findings-close') || !marker.adversarial || !require('./run-mode.js').has(marker, 'adversarial-pass')) return;
+  const v = veredictoPaseAdversarial(marker);
+  appendLog('gates.log', { name: 'findings-pass', status: v.veredicto === 'paso' ? 'ok' : 'blocked', motivo: v.motivo, story: marker.storyId || null, step: n, runId: v.runId || null });
+  if (v.veredicto === 'paso') return;
+  const que = v.motivo === 'pase-no-medido' ? 'tiene un resultado no medido (repetí las lentes que faltan, §«Pase no medido»)'
+    : `todavía no tiene su resultado anotado (${v.motivo})`;
+  console.error(`marker.js complete-step ${n} BLOQUEADO — el pase adversarial (${v.runId || 'sin runId'}, ${v.launchedAt}) ${que}: lo que confirme va a «Hallazgos». ` +
+    `Esperá su notificación y anotalo con marker.js mark-adversarial-result --result <archivo>; después cerrá «Hallazgos». Los demás pasos pueden seguir.`);
+  process.exit(1);
+}
+
 /** Hallazgos y «Preparar el pull request»: un crítico eximido lo decide una persona, y lo que reportaron los revisores está en findings.json. */
 function cierreHallazgosCriticos(c) {
   const { marker, n, controles } = c;
+  bloqueoDeHallazgosSinElPase(c);
   const RMODE = require('./run-mode.js');
   // ── Hallazgos y «Preparar el pull request» — un crítico lo decide una persona ──
   // Cada CRITICAL `waived` de findings.json tiene que tener su constancia (`waive-critical`, con el ok de una persona).

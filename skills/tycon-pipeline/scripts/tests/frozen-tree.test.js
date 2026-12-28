@@ -3099,7 +3099,8 @@ test('ListaDelPase_SinQuitarNada_SinCamposDeMas — un cambio que sólo agrega d
   fs.appendFileSync(path.join(r.repo, 'src', 'a.js'), 'module.exports.b = 2;\n');
   fs.writeFileSync(path.join(r.repo, 'src', 'nuevo.js'), 'module.exports = 3;\n');
   const sello = ft().seal(r.repo).tree;
-  assert.deepStrictEqual(ft().listaDelPase([{ repo: r.repo, sello, base }]).repos, [{ repo: r.repo, base, files: ['src/a.js', 'src/nuevo.js'] }]);
+  // archivos_en_el_diff no es de lo quitado: es el conteo con el que el guion sabe si el cazador miró este cambio
+  assert.deepStrictEqual(ft().listaDelPase([{ repo: r.repo, sello, base }]).repos, [{ repo: r.repo, base, files: ['src/a.js', 'src/nuevo.js'], archivos_en_el_diff: 2 }]);
 });
 
 test('ListaDelPase_SoloBorraCodigo_EntraConLoBorrado — un repo cuyo cambio sólo borra código entra a la lista; uno que sólo borra una nota, no', () => {
