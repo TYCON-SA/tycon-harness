@@ -263,15 +263,17 @@ function withFullCopy(reg, { log } = {}) {
  * comparan completos, y sólo lo que esta versión conoce: lo demás no corre. Con una copia mal formada no se puede
  * comparar, y cuenta como bajar.
  */
+const NO_CUENTAN_PARA_SUBIR = new Set(['final_summary', 'by_person']);
 function sube(vigente, nuevo) {
   const WM = require('./work-modes.js');
   const copias = [vigente, nuevo].map((c) => WM.completeMode(c));
   if (copias.some((c) => c.problems.length)) return false;
   const [v, n] = copias.map((c) => c.mode.steps);
   return WM.MODE_STEPS.every((s) => v[s.id].on !== true || n[s.id].on === true)
-    // el resumen final no controla nada (dos renglones del cierre), y una casilla `onlyData` todavía no decide nada: no
-    // cuentan para subir ni bajar de modo
-    && WM.MODE_CHECKS.filter((c) => c.id !== 'final_summary' && !c.onlyData).every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
+    // no cuentan para subir ni bajar de modo: el resumen final, que no controla nada (dos renglones del cierre); «lo
+    // aprueba una persona», porque pasar de Mejora a Funcionalidad nueva es subir, como hoy, y producción, base de datos y
+    // quién ve qué van igual a una persona (plan-review.js approverOf); y una casilla `onlyData`, que todavía no decide nada
+    && WM.MODE_CHECKS.filter((c) => !NO_CUENTAN_PARA_SUBIR.has(c.id) && !c.onlyData).every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
 }
 
 /**
@@ -636,7 +638,7 @@ function porQueAprobo(l) {
 function lineasDelPlan({ repo, tandas, casa }) {
   let texto;
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) {
-    return ['Aprobación del plan: no medido (no pude leer el registro de esta máquina)'];
+    return ['Aprobación del plan: no medido — no pude leer el registro de esta máquina'];
   }
   const rama = ramaDe(repo);
   const { nativeRecord } = rutas();
@@ -659,7 +661,7 @@ function lineasDelPlan({ repo, tandas, casa }) {
     }
   }
   const out = aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan: ${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'}`
-    + ` · ${porQueAprobo(l)}`) : ['Aprobación del plan: no medido (no hay registro de la aprobación en esta rama)'];
+    + ` · ${porQueAprobo(l)}`) : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama'];
   // «Revisores: lo pide la regla X, por a.cs» (rule-check.js renglon) → «Se sumó: Revisores — lo pide la regla X, por a.cs y 2 más»
   const sumadas = [...reglas.values()].map((r) => `Se sumó: ${r.renglon.replace(/^([^:]+): /, '$1 — ')}${r.archivos.size > 1 ? ` y ${r.archivos.size - 1} más` : ''}`);
   return [...out, ...sumadas];

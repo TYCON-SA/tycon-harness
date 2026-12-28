@@ -1535,10 +1535,13 @@ test('T21 WorkModeGate_LoCompletadoPrendido_CuentaYSeMuestra @story-9.10 @ac-21'
   assert.ok(WMG.resumen(v.modo).includes(dicho), WMG.resumen(v.modo));
   fs.writeFileSync(f, `${JSON.stringify(deOtraVersion(nuevo, (c) => { c.steps['paso-futuro'] = { on: true }; }))}\n`);
   assert.deepEqual(revisar().modo.noTuvo, [`${WMG.noTuvo(nuevo)} (lo escribió otra versión del arnés: no conozco steps.paso-futuro)`]);
-  // las casillas que todavía no deciden nada no se nombran: a un registro de antes no le cambian nada
+  // un registro de antes de «lo aprueba una persona» y las miradas: el portón lo acepta y dice cuáles completó, una por una
   fs.writeFileSync(f, `${JSON.stringify(deOtraVersion(nuevo, (c) => { c.steps['plan-review'].checks = {}; c.steps['approve-plan'].checks = {}; }))}\n`);
   const deAntes = revisar();
-  assert.deepEqual([deAntes.hallazgos, deAntes.modo.noTuvo], [[], [WMG.noTuvo(nuevo)]]);
+  const completadas = ['plan-review.checks.ac_sin_cubrir', 'plan-review.checks.suposicion_falsa', 'plan-review.checks.riesgo_sin_defensa',
+    'plan-review.checks.prueba_que_falta', 'plan-review.checks.demasiado_complicado', 'approve-plan.checks.by_person'].map((k) => `steps.${k}`);
+  assert.deepEqual([deAntes.hallazgos, deAntes.modo.noTuvo],
+    [[], [`${WMG.noTuvo(nuevo)} (lo escribió otra versión del arnés: completé ${completadas.join(', ')})`]]);
   // bajar se mide contra el vigente completo; con una copia mal formada no se puede medir, y cuenta como bajar
   const sinVivo = fabrica('new-feature');
   Object.assign(sinVivo.steps['live-check'], { on: false, checks: { criteria_matrix: false, tester_guide: false, manual_check: false } });
@@ -1575,14 +1578,14 @@ test('T14 PrLine_QuienAproboElPlan @story-9.10 @ac-14', () => {
   assert.equal(elegir({ casa, dir, tree, respuesta: 'Mejora' }).ok, true);
   const lineas = () => WMC.prLine({ repo: dir, casa }).lines;
   // sin gates.log: no medido
-  assert.ok(lineas().includes('Aprobación del plan: no medido (no pude leer el registro de esta máquina)'), lineas().join('\n'));
+  assert.ok(lineas().includes('Aprobación del plan: no medido — no pude leer el registro de esta máquina'), lineas().join('\n'));
   const estado = stateDir(casa);
   fs.mkdirSync(estado, { recursive: true });
   const repoReal = fs.realpathSync(dir);
   const log = (filas) => fs.writeFileSync(path.join(estado, 'gates.log'), filas.map((l) => JSON.stringify(l)).join('\n') + '\n');
   // con gates.log y sin el renglón con `aprobador`: no medido
   log([{ name: 'plan-approval', status: 'ok', story: '1.1', mode: 'revision', repo: repoReal, rama: 'wt/a', tanda: null }]);
-  assert.ok(lineas().includes('Aprobación del plan: no medido (no hay registro de la aprobación en esta rama)'), lineas().join('\n'));
+  assert.ok(lineas().includes('Aprobación del plan: no medido — no hay registro de la aprobación en esta rama'), lineas().join('\n'));
   // la revisión, porque lo elige el modo; lo de otra rama no cuenta
   log([
     { name: 'plan-approval', status: 'ok', story: '1.1', mode: 'revision', aprobador: 'revision', fuente: 'modo', repo: repoReal, rama: 'wt/a', tanda: null },
@@ -1632,4 +1635,29 @@ test('T25 PrLine_QueMiroLaRevisionDelPlan @story-9.10 @ac-25', () => {
   const dirM = repo();
   assert.equal(elegir({ casa: casaM, dir: dirM, tree, respuesta: 'Mejora' }).ok, true);
   assert.ok(!WMC.prLine({ repo: dirM, casa: casaM }).lines.some((l) => l.startsWith('Qué miró la revisión del plan')));
+});
+
+test('WorkModeChoice_LoApruebaUnaPersona_NoCuentaParaSubir @story-9.10 @ac-15', () => {
+  // Mejora la tiene prendida y Funcionalidad nueva apagada: pasar de una a otra sigue siendo subir, como hoy
+  assert.equal(fabrica('improvement').steps['approve-plan'].checks.by_person, true);
+  assert.equal(fabrica('new-feature').steps['approve-plan'].checks.by_person, false);
+  assert.equal(WMC.sube(fabrica('improvement'), fabrica('new-feature')), true);
+  const conPersona = fabrica('new-feature');
+  conPersona.steps['approve-plan'].checks.by_person = true;
+  assert.equal(WMC.sube(conPersona, fabrica('new-feature')), true, 'apagarla sola no es bajar');
+  // las otras casillas sí cuentan: apagar una mirada es bajar
+  const sinMirada = fabrica('new-feature');
+  sinMirada.steps['plan-review'].checks.suposicion_falsa = false;
+  assert.equal(WMC.sube(fabrica('new-feature'), sinMirada), false);
+  // y con «lo aprueba una persona» apagada, producción, base de datos y permisos van igual a una persona
+  const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+  const RM = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
+  const copia = fabrica('new-feature');
+  const wm = RM.workModeOf({ copia, modo: 'new-feature', nombre: copia.name, huella_modo: sha('new-feature'), tanda: null });
+  const m = { storyId: '1.1', stepsCompleted: ['start'], repoPath: null, storyPath: null, workMode: wm };
+  for (const regla of ['produccion', 'base-de-datos', 'permisos']) {
+    const r = PR.approverOf({ marker: m, storyFile: path.join(tmp('wmc-plan-'), 'historia.md'), planText: '# Plan\n', config: { plan_review: { routine_approval: 'review' } },
+      evaluar: () => ({ hits: [{ regla, nombre: regla, tema: null, archivo: 'x', por: 'prueba', adds: ['reviewers'] }], adds: [], noAplica: [], unmeasured: [], sombra: [] }) });
+    assert.deepEqual([r.quien, r.fuente], ['persona', `regla:${regla}`], regla);
+  }
 });
