@@ -32,6 +32,11 @@
 #   CA  · una actualización cortada después del cambio de carpetas y antes de grabar el estado: el arranque adopta la
 #         versión nueva que quedó en harness/, corre su salud y no marca como fallida a la anterior (el respaldo en
 #         shell sólo vuelve atrás; uno hacia adelante no es él).
+#   CC  · una actualización cortada después de refrescar la copia fija y antes de grabar el estado: la salud retomada no
+#         vuelve atrás por el módulo que la versión nueva ya no trae; un archivo que sí trae y falta sigue volviendo
+#         atrás (T-2371).
+#   CD  · una máquina ya trabada por ese corte con versiones que no lo toleran se destraba sola en la actualización a
+#         una que sí: queda en la nueva, sin nada fallido, con la lista de la copia fija al día y doctor sin rojos.
 #
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
@@ -39,7 +44,7 @@
 #   RB  · la vuelta atrás a mano quita los ganchos que sumó la versión deshecha (en Claude Code, en Codex y del
 #         registro) y deja los propios de la persona; la ida otra vez los registra una sola vez.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|CA|TT|RB]
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|CA|CC|CD|TT|RB]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -696,6 +701,113 @@ PY
   case "$(estado "d.get('notice') or ''")" in *"quedó a medias"*) mal "el aviso del corte sigue en el arranque siguiente: $(estado "d.get('notice')")" ;; *) ok "el arranque siguiente ya no lo repite" ;; esac
   out="$(harness doctor 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "doctor sin rojos después" || mal "doctor salió $rc: $(printf '%s\n' "$out" | grep -v '✓' | head -4)"
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── CC ─────────────────────────────────────────────
+# T-2371: una actualización cortada DESPUÉS de refrescar la copia fija (que ya borró el módulo que la versión nueva no
+# trae) y antes de grabar el estado con la lista nueva. El estado del disco dice «salud pendiente» con la lista vieja
+# corte: el estado como lo grabó la actualización antes de la salud (la 2, salud pendiente), con la lista de la copia
+# fija de la 1 y la última salud de la 1 (guardado en cc-estado-1.json después de instalar la 1)
+corte() {
+  python3 - "$(ESTADO)" "$BASE/cc-estado-1.json" <<'PY'
+import json, sys
+f, old = sys.argv[1], json.load(open(sys.argv[2], encoding='utf-8'))
+d = json.load(open(f, encoding='utf-8'))
+commit = [s for s in d['sources'] if s.get('kind') == 'release'][0]['commit']
+d['bootstrap'] = old['bootstrap']
+d['last_health_version'] = old.get('last_health_version')
+d['failed'] = {'commit': d['version']['number'], 'sources': {'harness': commit}, 'reason': 'interrupted', 'pending': 'health'}
+json.dump(d, open(f, 'w', encoding='utf-8'), indent=2)
+PY
+}
+if corre CC; then
+  echo "CC · una actualización cortada tras refrescar la copia fija: la salud retomada no vuelve atrás por el módulo retirado (T-2371)"
+  harness_lab_create "$BASE/labcc" || no_medido
+  harness_lab_release_server || no_medido
+  # la 1 trae un módulo de la copia fija que la 2 saca (como repoint.js en la 2026.12.28.1)
+  autor_cambia 'require("fs").writeFileSync(process.argv[1] + "/scripts/setup/harness/lab-retired.js", "module.exports = {};\n");' || mal "no pude sumar el módulo a la 1"
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
+  # la carpeta de la copia fija se la pide al arnés (la que mira doctor; en Windows no es la del registro), y lo que se
+  # mira o se borra ahí lo hace node con esa ruta como argumento: Git Bash no traduce una ruta de Windows dentro del texto.
+  # Dice «si» o «no» (si el archivo está después); un error (no cargó, o borrar algo que no estaba) no dice ninguna de las dos
+  STATE_JS="$LAB_HOME/.tycon/harness/scripts/setup/harness/state.js"
+  en_copia() { node -e 'const fs = require("fs"), p = require("path"); const f = p.join(require(process.argv[1]).paths(process.argv[2]).bootstrapDir, process.argv[4]); if (process.argv[3] === "rm") fs.rmSync(f); console.log(fs.existsSync(f) ? "si" : "no");' "$STATE_JS" "$LAB_HOME" "$1" "$2" 2>&1; }
+  [ "$(en_copia hay program/harness/lab-retired.js)" = si ] && ok "la copia fija de la 1 trae el módulo" || mal "la copia fija de la 1 no trae el módulo: el caso no mide nada"
+  cp "$(ESTADO)" "$BASE/cc-estado-1.json"
+  autor_cambia 'require("fs").rmSync(process.argv[1] + "/scripts/setup/harness/lab-retired.js");' || mal "no pude sacar el módulo de la 2"
+  harness_lab_publish_stable 2026.10.07.2
+  out="$(harness_release update --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "actualizada a 2026.10.07.2" || mal "update salió $rc: $out"
+  [ "$(en_copia hay program/harness/lab-retired.js)" = no ] && ok "la copia fija refrescada ya no tiene el módulo" || mal "el módulo sigue en la copia fija"
+  corte
+  [ "$(estado "'program/harness/lab-retired.js' in d['bootstrap']['sha256']")" = True ] && ok "el corte armado: salud pendiente y la lista de la 1" || mal "no pude armar el corte"
+  harness_lab_bootstrap startup >/dev/null 2>&1
+  # 🔴 mutación: sin el arreglo, la salud retomada daba «copia fija de arranque incompleta» y volvía a la 1
+  [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "el arranque retomó la salud y se quedó en la 2026.10.07.2" || mal "volvió a $(estado "d['version']['number']"): $(estado "d.get('notice')")"
+  [ "$(estado "d.get('failed')")" = None ] && ok "nada quedó como fallido" || mal "quedó como fallida: $(estado "d.get('failed')")"
+  [ "$(estado "'program/harness/lab-retired.js' in d['bootstrap']['sha256']")" = False ] && ok "la lista de la copia fija quedó la de la 2" || mal "la lista sigue nombrando el módulo retirado"
+  out="$(harness_release doctor 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "doctor sin rojos después" || mal "doctor salió $rc: $(printf '%s\n' "$out" | grep -v '✓' | head -4)"
+  # el límite: el mismo corte con un archivo que la 2 SÍ trae y falta en la copia sigue siendo una copia incompleta.
+  corte
+  quita="$(en_copia rm program/harness/team-skill-extras.json)"
+  [ "$quita" = no ] && ok "la copia ya no tiene team-skill-extras.json" || mal "no pude sacar team-skill-extras.json de la copia fija: ${quita:0:200}"
+  harness_lab_bootstrap startup >/dev/null 2>&1
+  # lo que hace el producto, en las dos: la salud retomada sale en rojo por el archivo que falta (sólo ése) y el árbol
+  # vuelve a la 1. El registro se lee con node (su carpeta, la que da state.js)
+  sana="$(node -e "const fs = require('fs'); try { const t = fs.readFileSync(require(process.argv[1]).paths(process.argv[2]).log, 'utf8'); console.log(t.split(/\r?\n/).filter((l) => l.includes('salud pendiente: la versión 2026.10.07.2 no quedó sana')).pop() || ''); } catch (e) { console.log(''); }" "$STATE_JS" "$LAB_HOME")"
+  case "$sana" in *"copia fija de arranque incompleta: faltan program/harness/team-skill-extras.json)"*"volvió sola a 2026.10.07.1"*) ok "con un archivo que la 2 trae y falta, la salud sigue en rojo y vuelve a la 1" ;; *) mal "la salud retomada no salió en rojo por el archivo que falta: «${sana:0:240}»" ;; esac
+  case "$sana" in *lab-retired.js*) mal "la salud cuenta también el módulo retirado: ${sana:0:240}" ;; *) ok "la falla no cuenta el módulo retirado" ;; esac
+  [ "$(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']")" = 2026.10.07.1 ] && ok "el árbol en uso es la 2026.10.07.1" || mal "el árbol en uso no volvió a la 1: $(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']")"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) echo "  ⏭    — CC el estado grabado tras la vuelta atrás NO MEDIDO en Windows: la limpieza borra la carpeta de la versión deshecha mientras su programa corre y el arranque se cae antes de grabar (T-2379)" ;;
+    *)
+      [ "$(estado "d['version']['number']")" = 2026.10.07.1 ] && ok "el estado dice la 2026.10.07.1" || mal "el estado no volvió a la 1: $(estado "d['version']['number']"), failed.reason $(estado "(d.get('failed') or {}).get('reason')")"
+      case "$(estado "d.get('notice') or ''")" in *"copia fija de arranque incompleta"*team-skill-extras.json*) ok "el aviso nombra el archivo que falta" ;; *) mal "el aviso: $(estado "d.get('notice')")" ;; esac ;;
+  esac
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── CD ─────────────────────────────────────────────
+# una máquina trabada por el corte, con versiones que no toleran el módulo retirado, se destraba sola al llegar una que sí
+if corre CD; then
+  echo "CD · una máquina ya trabada por el corte (con el código de antes) se destraba sola al llegar la versión con el arreglo (T-2371)"
+  harness_lab_create "$BASE/labcd" || no_medido
+  harness_lab_release_server || no_medido
+  # la 1 y la 2, sin el arreglo: el renglón de los retirados vuelve a no retirar nada. La 3 lo trae de nuevo. La 1
+  # trae además un módulo de la copia fija que la 2 saca
+  export CD_LINE="  const retired = state.failed && state.failed.pending === 'health' ? ids.filter((f) => !installed[f] && !inTree[f] && !BOOTSTRAP_FILES.includes(f)) : [];"
+  export CD_WITHOUT="  const retired = [];"
+  cd_cambia() { autor_cambia 'const fs = require("fs"), a = process.argv[1], f = a + "/scripts/setup/harness.js", m = a + "/scripts/setup/harness/lab-retired.js"; const t = fs.readFileSync(f, "utf8"); const [de, a2] = process.env.CD_DIR === "saca" ? [process.env.CD_LINE, process.env.CD_WITHOUT] : [process.env.CD_WITHOUT, process.env.CD_LINE]; if (!t.includes(de + "\n")) throw new Error("no encontré el renglón de los retirados"); fs.writeFileSync(f, t.replace(de + "\n", a2 + "\n")); if (process.env.CD_MOD === "suma") fs.writeFileSync(m, "module.exports = {};\n");'; }
+  CD_DIR=saca CD_MOD=suma cd_cambia || mal "no pude armar la 1 sin el arreglo"
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1 (sin el arreglo)" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
+  cp "$(ESTADO)" "$BASE/cc-estado-1.json"
+  autor_cambia 'require("fs").rmSync(process.argv[1] + "/scripts/setup/harness/lab-retired.js");' || mal "no pude sacar el módulo de la 2"
+  harness_lab_publish_stable 2026.10.07.2
+  out="$(harness_release update --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "actualizada a 2026.10.07.2 (sin el arreglo)" || mal "update salió $rc: $out"
+  # el corte y el arranque sin el arreglo: se traba en la 1. Un segundo arranque, como la sesión siguiente
+  corte
+  harness_lab_bootstrap startup >/dev/null 2>&1
+  harness_lab_bootstrap startup >/dev/null 2>&1
+  [ "$(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']")" = 2026.10.07.1 ] && ok "trabada: el árbol en uso volvió a la 2026.10.07.1" || mal "no se trabó: el árbol en uso es $(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']"); el caso no mide nada"
+  harness_release doctor >/dev/null 2>&1 && mal "trabada pero doctor sin rojos: el caso no mide nada" || ok "trabada: doctor en rojo"
+  # llega la 3, con el arreglo
+  CD_DIR=pone cd_cambia || mal "no pude armar la 3 con el arreglo"
+  harness_lab_publish_stable 2026.10.07.3
+  out="$(harness_release update --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "la actualización a la 3 salió 0" || mal "update a la 3 salió $rc: $(printf '%s' "$out" | head -3)"
+  [ "$(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']")" = 2026.10.07.3 ] && ok "el árbol en uso es la 2026.10.07.3" || mal "el árbol en uso es $(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']")"
+  [ "$(estado "d['version']['number']")" = 2026.10.07.3 ] && ok "el estado dice la 2026.10.07.3" || mal "el estado dice $(estado "d['version']['number']"), failed $(estado "(d.get('failed') or {}).get('reason')")"
+  [ "$(estado "d.get('failed')")" = None ] && ok "nada quedó como fallido" || mal "quedó como fallida: $(estado "d.get('failed')")"
+  [ "$(estado "'program/harness/lab-retired.js' in d['bootstrap']['sha256']")" = False ] && ok "la lista de la copia fija ya no nombra el módulo retirado" || mal "la lista sigue nombrando el módulo retirado"
+  out="$(harness_release doctor 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "doctor sin rojos: destrabada" || mal "doctor salió $rc: $(printf '%s\n' "$out" | grep '✗' | head -3)"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 
