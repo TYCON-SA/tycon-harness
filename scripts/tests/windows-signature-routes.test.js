@@ -824,40 +824,51 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   } finally { sl2.llave = llave; }
   const ls = sinTocar(raro, () => ow.cuadroSinEfectos({ pedido: { evento: evento('ls -la', { permission_mode: 'default', cwd: raro.casa }), casa: raro.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(raro) }));
   assert.deepStrictEqual([ls.ok, ls.falla, ls.motivo], [false, undefined, 'el freno no lo negaría con el cuadro en esta pestaña']);
+  // En lugar de la negativa en rojo, el pedido del cuadro (pre-bash.js): el comando de la firma cambia por su `show`, que
+  // no ejecuta nada. Repetirlo sin el click vuelve a dar el pedido del cuadro, nunca un permiso; con cualquier duda, nada.
+  // 🔴 mutación: no mirar el texto de la negativa → otra negativa (otra regla) se cambia por un cuadro que no la resuelve
+  // 🔴 mutación: aceptar un comando compuesto → `… && rm x` se cambia por un show que arrastra el resto
+  const reemplazo = newHome();
+  const ENV = { AI_AGENT: 'claude-code_2-1-332_agent' };
+  const firmaCmd = `node ${MARKER} complete-step approve-plan --approved 'dale, con la maqueta'`;
+  const evDe = (command, extra = {}) => evento(command, { permission_mode: 'default', cwd: reemplazo.casa, ...extra });
+  const negativaDe = (command) => ow.decidir({ pedido: { evento: evDe(command), escapes: [], casa: reemplazo.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(reemplazo) });
+  const neg = negativaDe(firmaCmd);
+  assert.strictEqual(neg.decision, 'deny', neg.texto);
+  const cambio = (command, o = {}) => sinTocar(reemplazo, () => od.enVezDeNegar({ evento: evDe(command, o.extra), texto: o.texto === undefined ? neg.texto : o.texto,
+    casa: reemplazo.casa, env: o.env || ENV, plataforma: o.plataforma || 'win32', inyectado: inyectado(reemplazo) }));
+  const SHOW = `node "${path.join(RAIZ, 'scripts', 'lib', 'owner-decisions.js').split(path.sep).join('/')}" show --`;
+  assert.deepStrictEqual(cambio(firmaCmd), { comando: `${SHOW} complete-step approve-plan --approved 'dale, con la maqueta'` });
+  // el comando que el pedido le da para después del click, corrido sin el click: otra vez el pedido del cuadro
+  const despuesDelClick = od.cuadroAntesDelComando({ palabras: ['complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'], casa: reemplazo.casa, cwd: reemplazo.casa, sesion: 'ses-a', plataforma: 'win32', inyectado: inyectado(reemplazo) }).comando;
+  const otraVez = negativaDe(despuesDelClick);
+  assert.strictEqual(otraVez.decision, 'deny', 'sin el click, se niega igual');
+  assert.deepStrictEqual(cambio(despuesDelClick, { texto: otraVez.texto }), { comando: `${SHOW} complete-step approve-plan --approved 'dale, con la maqueta'` });
+  // cada duda deja la negativa de siempre
+  const sinCambio = {
+    'fuera de Windows': cambio(firmaCmd, { plataforma: 'darwin' }),
+    'Codex (turn_id)': cambio(firmaCmd, { extra: { turn_id: 't1' } }),
+    'la consola PowerShell': cambio(firmaCmd, { extra: { tool_name: 'PowerShell' } }),
+    'sin la versión': cambio(firmaCmd, { env: { AI_AGENT: '' } }),
+    'una versión anterior': cambio(firmaCmd, { env: { AI_AGENT: 'claude-code_2-1-325_agent' } }),
+    'otra negativa': cambio(firmaCmd, { texto: '🛑 TYCON safety-guard BLOCK [ESC-C1] otra regla' }),
+    'la negativa sin el cuadro': cambio(firmaCmd, { texto: neg.texto.replace(/mostrale AskUserQuestion/g, '') }),
+    'con && después': cambio(`${firmaCmd} && rm -rf x`),
+    'con ; después': cambio(`${firmaCmd}; ls`),
+    'con una tubería': cambio(`${firmaCmd} | tail -5`),
+    'con cd antes': cambio(`cd /r && ${firmaCmd}`),
+    'con una variable': cambio(`node ${MARKER} complete-step approve-plan --approved "$X"`),
+    'con $( )': cambio(`node ${MARKER} complete-step approve-plan --approved $(cat x)`),
+    'en dos renglones': cambio(`${firmaCmd}\nls`),
+    'otro guion': cambio(`node /h/pipeline.js complete-step approve-plan --approved 'dale, con la maqueta'`),
+    'no es una firma': cambio(`node ${MARKER} status`),
+  };
+  for (const [caso, r] of Object.entries(sinCambio)) assert.strictEqual(r, null, `${caso}: la negativa de siempre`);
+
   // después de cada consulta, el freno escribe como siempre: el modo sin efectos no queda prendido
   const despues = newHome();
   freno(despues);
   assert.ok(fs.existsSync(path.join(estado(despues.casa), 'owner-window', 'cuadros-dados')), 'el freno anota su marca');
-});
-
-// El renglón del arranque: sólo en Windows, con el comando de `show` y su ruta; con la lista prendida y la coordinadora
-// viva no sale (el pedido va a su lista); una lista que no se lee no lo calla.
-// 🔴 mutación: no mirar la coordinadora → la sesión de la coordinadora recibe un renglón que no le sirve.
-test('T24 RenglonDeArranque_SoloEnWindows_SinLaListaDeLaCoordinadora', (t) => {
-  const od = require('../lib/owner-decisions.js');
-  const libre = casaNueva(t);
-  const donde = { arnes: COPIA, env: {} };
-  const r = od.renglonDeArranque({ casa: libre.casa, plataforma: 'win32', donde });
-  assert.match(r, /^En Windows, antes de un comando de marker\.js o pipeline\.js que firma la persona/);
-  assert.ok(r.includes(`node "${path.join(__dirname, '..', 'lib', 'owner-decisions.js').split(path.sep).join('/')}" show -- <ese comando sin node ni la ruta del guion>`), r);
-  assert.match(r, /con el «Sí», corré una vez el comando que dice, sin cambiarle nada; si no, corré el tuyo\.$/);
-  assert.doesNotMatch(r, /\n/, 'un solo renglón');
-  for (const plataforma of ['darwin', 'linux']) assert.strictEqual(od.renglonDeArranque({ casa: libre.casa, plataforma, donde }), null);
-  const conCoordinadora = casaNueva(t);
-  designar(conCoordinadora.casa);
-  sesion(conCoordinadora.casa, 'ses-coord');
-  assert.ok(sl.coordinadoraViva(conCoordinadora.casa, undefined, donde), 'la coordinadora está viva');
-  assert.strictEqual(od.renglonDeArranque({ casa: conCoordinadora.casa, plataforma: 'win32', donde }), null);
-  // la coordinadora designada que ya no vive: el pedido no va a su lista, y el renglón sale
-  const sinCoordinadora = casaNueva(t);
-  designar(sinCoordinadora.casa);
-  assert.ok(!sl.coordinadoraViva(sinCoordinadora.casa, undefined, donde), 'la coordinadora no vive');
-  assert.match(String(od.renglonDeArranque({ casa: sinCoordinadora.casa, plataforma: 'win32', donde })), /show --/);
-  const llave = sl.llave;
-  try {
-    sl.llave = () => { throw new Error('no cargó'); };
-    assert.match(String(od.renglonDeArranque({ casa: libre.casa, plataforma: 'win32', donde })), /show --/, 'sin poder leer la lista, sale igual');
-  } finally { sl.llave = llave; }
 });
 
 // La guarda del modo sin efectos va escritor por escritor (owner-window.js `sinEscribir`). Esta prueba lista cada función

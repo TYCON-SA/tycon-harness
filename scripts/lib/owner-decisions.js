@@ -20,7 +20,8 @@
  *               el freno anote nada (owner-window.js `cuadroSinEfectos`). Con el click, la sesión corre el comando de siempre una vez y
  *               el freno lo revisa entero: `show` no firma ni guarda nada, y no pasa por las decisiones con código.
  *               `show -- <comando>` hace lo mismo con cualquier firma de marker.js o pipeline.js (`cuadroAntesDelComando`),
- *               y el aviso de arranque de Windows se lo dice a la sesión (`renglonDeArranque`, coordination-notice.js).
+ *               En Windows, el freno de consola cambia por este pedido el comando de una firma que negaría con el cuadro
+ *               (scripts/hooks/pre-bash.js): la sesión recibe el cuadro sin la negativa, con cualquier modelo.
  *
  * Los arreglos del modelo de firmas (docs/signature-model, D1-D4):
  *   D1  una toma cuyo gancho ya no vive vence: sin guion arrancado vuelve a pendiente; con guion arrancado y muerto queda
@@ -542,21 +543,55 @@ function cuadroAntesDelComando({ palabras, casa, cwd, sesion, plataforma = proce
   return { ...alFreno({ ruta, args, casa, cwd, sesion, plataforma, inyectado }), porComando: true };
 }
 
-/**
- * El renglón del arranque, sólo en Windows: antes de una firma de la persona, `show -- <comando>`. Con la lista de
- * firmas prendida y la coordinadora viva no sale: el pedido va a su lista, y ahí no hay cuadro en esta pestaña. Una lista
- * que no se puede leer no lo calla: `show` dice lo que hay. `donde`: la carpeta del arnés y el ambiente, para las pruebas.
- */
-function renglonDeArranque({ casa, plataforma = process.platform, donde = {} } = {}) {
-  if (plataforma !== 'win32') return null;
-  try {
-    const L = require('./signature-list.js');
-    if (L.llave({ casa, ...donde }).encendida && L.coordinadoraViva(casa, undefined, donde)) return null;
-  } catch (_) { /* sin poder leer la lista, el renglón sale igual */ }
-  const show = `node ${citarDoble(conBarras(path.join(__dirname, 'owner-decisions.js')))} show --`;
-  return `En Windows, antes de un comando de marker.js o pipeline.js que firma la persona (abrir o ampliar el camino corto, allow-data-change, approve-save, aprobar el plan, una exención, un salteo), corré ${show} <ese comando sin node ni la ruta del guion> (por ejemplo «show -- adhoc set '{…}'»). Si imprime un cuadro, mostralo con AskUserQuestion tal cual y, con el «Sí», corré una vez el comando que dice, sin cambiarle nada; si no, corré el tuyo.`;
+// La versión de Claude Code desde la que el comando cambiado por un gancho se mantiene aunque otros ganchos miren el mismo
+const CAMBIA_DESDE = '2.1.326';
+// `node <guion> <palabras>`, cada palabra suelta, entre comillas simples o entre dobles sin nada que el shell expanda: sin
+// operadores, sin variables, sin un segundo comando
+const PALABRA = /^(?:[\w./:=+%-]+|'[^']*'|"[^"$`\\!]*")(?=\s|$)/;
+function palabrasDe(texto) {
+  const out = [];
+  let s = String(texto).trim();
+  while (s) {
+    const m = PALABRA.exec(s);
+    if (!m) return null;
+    const w = m[0];
+    out.push(w[0] === "'" || w[0] === '"' ? w.slice(1, -1) : w);
+    s = s.slice(w.length).trim();
+  }
+  return out;
 }
-const citarDoble = (w) => `"${String(w).replace(/(["\\$`])/g, '\\$1')}"`;
+
+/**
+ * En Windows, el comando de una firma que el freno de seguridad negaría con el cuadro se cambia por su `show -- <…>`: la
+ * sesión recibe el cuadro sin la negativa en rojo, con cualquier modelo y sin leer ninguna guía (scripts/hooks/pre-bash.js).
+ * Devuelve `{ comando }` con el pedido o null, y null también ante cualquier duda: entonces la negativa sigue como hoy.
+ * El comando de la firma nunca corre por acá: corre `show`, que no ejecuta nada ni deja un permiso, y con el click la
+ * sesión repite el comando, que el freno revisa entero. Sólo con todo esto:
+ *   · Windows y Claude Code (Codex trae `turn_id`) desde `CAMBIA_DESDE`, por la consola Bash;
+ *   · la negativa es una sola, la del freno de seguridad (`texto`), con el cuadro de esa misma pregunta;
+ *   · el comando es `node <marker.js|pipeline.js> <palabras>` solo, y `show` elige ese mismo guion;
+ *   · la consulta sin efectos da el cuadro (si no, `show` diría que no hace falta y la sesión volvería al rojo).
+ */
+function enVezDeNegar({ evento = {}, texto = '', casa, env = process.env, plataforma = process.platform, inyectado = {} } = {}) {
+  if (plataforma !== 'win32' || evento.turn_id || evento.tool_name !== 'Bash') return null;
+  const V = require('./claude-versions.js');
+  const version = V.runningVersion(env);
+  if (!version || V.isOlder(version, CAMBIA_DESDE)) return null;
+  const comando = String((evento.tool_input || {}).command || '');
+  const m = /^\s*node\s+("[^"]+"|'[^']+'|[^\s'"]+)\s+([\s\S]+)$/.exec(comando);
+  if (!m || /[\r\n]/.test(comando)) return null;
+  const guion = path.basename(m[1].replace(/^["']|["']$/g, '').replace(/\\/g, '/'));
+  if (guion !== 'marker.js' && guion !== 'pipeline.js') return null;
+  const palabras = palabrasDe(m[2]);
+  if (!palabras || !palabras.length) return null;
+  const t = Object.values(TIPOS).find((x) => conSuForma(x, palabras));
+  const elegido = path.basename(t ? rutaDelGuion(t) : (DE_PIPELINE.has(palabras[0]) ? 'pipeline.js' : 'marker.js'));
+  if (elegido !== guion) return null;
+  const r = cuadroAntesDelComando({ palabras, casa, cwd: evento.cwd, sesion: evento.session_id, plataforma, inyectado });
+  if (!r.ok || !r.cuadro || !r.cuadro.pregunta) return null;
+  if (!String(texto).includes('mostrale AskUserQuestion') || !String(texto).includes(r.cuadro.pregunta)) return null;
+  return { comando: `node "${conBarras(path.join(__dirname, 'owner-decisions.js'))}" show -- ${m[2].trim()}` };
+}
 
 /**
  * Lo que imprime `show`: el cuadro para AskUserQuestion y el comando que se corre con el click (sale 0), o el comando de
@@ -637,4 +672,4 @@ const SIN_ESTE_CAMINO = {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { PASE, TIPOS, cuerpoDeLaVentana, cuadroAntes, cuadroAntesDelComando, renglonDeArranque, textoDeShow, TOPE_TOMA_MS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, vencerToma, reabrir, estado, alClick, correrElGuion, paseDelGuion, aplicadaAlSalir, procesoVivo, main };
+module.exports = { PASE, TIPOS, cuerpoDeLaVentana, cuadroAntes, cuadroAntesDelComando, enVezDeNegar, palabrasDe, textoDeShow, TOPE_TOMA_MS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, vencerToma, reabrir, estado, alClick, correrElGuion, paseDelGuion, aplicadaAlSalir, procesoVivo, main };

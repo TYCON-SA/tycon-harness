@@ -228,13 +228,10 @@ test('Guide_RealHook_SessionStart: el gancho real se lo dice a la designada al c
   const dicho = hook({ session_id: COORD, source: 'compact' });
   assert.strictEqual(dicho.status, 0, dicho.stderr);
   assert.ok(dicho.stdout.includes(path.join(copy, 'guides', 'coordination.md')), `manda a leer la guía: ${dicho.stdout}`);
-  // en Windows, toda sesión recibe además el renglón del cuadro antes de la firma (owner-decisions.js `renglonDeArranque`)
-  const renglon = require(path.join(copy, 'scripts', 'lib', 'owner-decisions.js')).renglonDeArranque({ casa: t.home });
-  const soloElRenglon = renglon ? `<system-reminder>\n${renglon}\n</system-reminder>\n` : '';
   for (const event of [{ session_id: 'otra', source: 'compact' }, { session_id: COORD, source: 'startup' }, { session_id: 'otra', source: 'clear' }]) {
     const r = hook(event);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.strictEqual(r.stdout, soloElRenglon, JSON.stringify(event));
+    assert.strictEqual(r.stdout, '', JSON.stringify(event));
   }
   // after clearing, the hook hands over the title and the conversation: same title, how to get it back; another, nothing
   saved(t, COORD, 'Coordinadora');
@@ -242,24 +239,7 @@ test('Guide_RealHook_SessionStart: el gancho real se lo dice a la designada al c
   const perdida = hook({ session_id: 'nueva', source: 'clear', session_title: 'Coordinadora', transcript_path: transcript });
   assert.strictEqual(perdida.status, 0, perdida.stderr);
   assert.match(perdida.stdout, /era la coordinadora/);
-  assert.strictEqual(hook({ session_id: 'nueva', source: 'clear', session_title: 'Vecina', transcript_path: transcript }).stdout, soloElRenglon);
-});
-
-// El renglón del cuadro antes de la firma sale por este gancho al arrancar, compactar o limpiar: en Windows, en toda
-// sesión sin la lista de la coordinadora; en la Mac y en Linux, nunca. Con el aviso apagado, tampoco.
-// 🔴 mutación: sacar el renglón del gancho → en Windows la sesión no se entera de `show`.
-test('WindowsLine_RealHook_SessionStart: el renglón de show sólo en Windows, al arrancar y después de compactar', () => {
-  const t = toy({ designated: null });
-  const copy = copyWithProfile();
-  const env = cleanEnv(t);
-  const hook = (event, e = env) => spawnSync(process.execPath, [path.join(copy, 'scripts', 'hooks', 'coordination-notice.js')], { input: JSON.stringify({ hook_event_name: 'SessionStart', ...event }), encoding: 'utf8', env: e });
-  for (const source of ['startup', 'resume', 'compact', 'clear']) {
-    const r = hook({ session_id: 'ses-w', source });
-    assert.strictEqual(r.status, 0, r.stderr);
-    if (process.platform === 'win32') assert.match(r.stdout, /^<system-reminder>\nEn Windows, antes de un comando de marker\.js o pipeline\.js que firma la persona[^\n]*show -- [^\n]*\n<\/system-reminder>\n$/, source);
-    else assert.strictEqual(r.stdout, '', source);
-  }
-  assert.strictEqual(hook({ session_id: 'ses-w', source: 'startup' }, { ...env, TYCON_COORDINATION_NOTICE: '0' }).stdout, '');
+  assert.strictEqual(hook({ session_id: 'nueva', source: 'clear', session_title: 'Vecina', transcript_path: transcript }).stdout, '');
 });
 
 test('Guide_Designate_SaysToReadTheRules: al designarse, el comando real manda a leer la guía', () => {

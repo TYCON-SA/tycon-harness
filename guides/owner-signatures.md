@@ -550,13 +550,15 @@ En Windows firmás con un click en el cuadro de opciones o con un «aprobado» e
 consola Bash. El freno niega el comando la primera vez y le da al agente el cuadro para mostrarte; con tu click, el agente
 repite el mismo comando, tal cual: con otra cita u otro motivo es otro pedido, y te pide otro click.
 
-**El cuadro sale sin el renglón rojo de antes si el agente lo pide primero.** Al arrancar, y otra vez después de
-compactar o limpiar, el arnés le dice al agente que antes de una firma tuya corra `owner-decisions.js show -- <el
-comando, sin node ni la ruta del guion>` (por ejemplo `show -- adhoc set '{…}'`). `show` le pregunta al freno qué cuadro
-daría, sin correr el comando, sin anotar nada y sin dejar un permiso: te muestra ese cuadro y, con tu click, el agente
-corre una vez el comando que `show` le dio. Si el comando no pide una firma con cuadro, `show` lo dice y el agente corre
-el suyo. Si el agente no usa `show`, el freno niega como siempre, con el mismo cuadro. Con la coordinadora viva y la
-lista de firmas prendida, el arnés no se lo dice: el pedido va a su lista.
+**El cuadro sale sin el renglón rojo de antes.** Cuando el agente corre el comando de una firma tuya sin tu click, el
+freno no lo niega: lo cambia por `owner-decisions.js show -- <ese comando>`, que le pregunta al freno qué cuadro daría,
+sin correr el comando, sin anotar nada y sin dejar un permiso. El agente recibe el cuadro, te lo muestra y, con tu
+click, corre una vez el comando que `show` le dio, que el freno revisa entero. Sin tu click, ese comando vuelve a dar
+el cuadro, nunca un permiso. No depende del modelo: el agente no tiene que acordarse de nada. El freno sólo lo cambia
+con una versión de Claude Code que mantiene el comando cambiado aunque otros ganchos miren el mismo, por la consola Bash, con el comando de la firma solo (sin `&&`, `;`, tuberías ni
+variables) y cuando es lo único que lo niega. Con cualquier otra cosa niega como siempre, con el mismo cuadro. El agente
+también puede pedirlo antes, con `show -- <el comando, sin node ni la ruta del guion>` (por ejemplo
+`show -- adhoc set '{…}'`).
 
 **Si tu click no se pudo comprobar, el cuadro sale otra vez, no la terminal.** Una vez ofrecida, la terminal se sigue
 usando aunque el click ande, así que el freno no la ofrece en ese caso. El agente te muestra el mismo cuadro y te dice
