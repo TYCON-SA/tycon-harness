@@ -636,7 +636,7 @@ test('T10d AdhocSet_RepetirDespuesDelClick_ModoConHistoria_NoLoSuma @story-9.7 @
   const h = tmp('home-');
   const dir = repo(raiz);
   const torcido = path.join(raiz, 'modos-torcidos.js');
-  const apagar = `(s) => Object.fromEntries(Object.entries(s).map(([id, p]) => [id, ${JSON.stringify(['start', 'implement', 'run-tests', 'prepare-commit'])}.includes(id) ? p : { ...p, on: false }]))`;
+  const apagar = "(s) => Object.fromEntries(Object.entries(s).map(([id, p]) => [id, ['start', 'implement', 'run-tests', 'prepare-commit'].includes(id) ? p : { ...p, on: false }]))";
   fs.writeFileSync(torcido, `'use strict';\nconst W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});\nW.LIVE = true;\nconst leer = W.modosActivos;\nconst apagar = ${apagar};\nW.modosActivos = (t) => leer(t).map((m) => (m.id === 'improvement' ? { ...m, story: 'none', steps: apagar(m.steps) } : m));\n`);
   const primero = pedir(h, 's10d', dir, PEDIDO, { preload: [torcido] });
   assert.equal(primero.status, 0, primero.stderr);
