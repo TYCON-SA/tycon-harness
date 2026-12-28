@@ -1127,6 +1127,28 @@ test('RunMode_ModoMasExigente_LoElijaAlguienONo_Vale', () => {
   }
 });
 
+test('RunMode_PasoQueSumoUnaRegla_NoEsOtroModoNiLoHaceMasExigente', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  const anotado = [];
+  const de = (m) => RM.sync(m, { casa: E.casa, log: (l) => anotado.push(l.name) }).marker;
+  const RC = require(path.join(SCRIPTS, 'lib', 'rule-check.js'));
+  const antes = de(marcador({ hechos: ['start'], extra: { repoPath: E.dir } }));
+  const corrida = RC.sumar(antes, { adds: ['adversarial-pass'], hits: [{ regla: 'r', nombre: 'Una regla', archivo: 'src/a.js', por: 'files', adds: ['adversarial-pass'] }] }, { log: () => {} });
+  const sumado = corrida.workMode.sumados;
+  assert.deepEqual([antes.workMode.pasos.includes('adversarial-pass'), corrida.workMode.pasos.includes('adversarial-pass'), sumado.length], [false, true, 1]);
+  // el mismo modo con un paso más no es otro modo
+  anotado.length = 0;
+  const igual = de(corrida);
+  assert.deepEqual([igual.workMode.pasos, igual.workMode.sumados], [corrida.workMode.pasos, sumado]);
+  assert.deepEqual(anotado, []);
+  // uno sin persona que pide más que «Mejora» vale aunque no traiga ese paso, y el paso sigue
+  const { reg } = llegaSolo(E, { 'adversarial-pass': false });
+  const nuevo = de(corrida).workMode;
+  assert.deepEqual([nuevo.huella_modo, nuevo.pasos.includes('adversarial-pass'), nuevo.sumados], [reg.huella_modo, true, sumado]);
+  assert.deepEqual(anotado.filter((n) => /^mode-(changed|kept)$/.test(n)), ['mode-changed']);
+});
+
 test('RunMode_RegistroQueNoSePuedeLeerOComparar_SigueConElSuyo', () => {
   const armar = () => {
     const E = entorno();
