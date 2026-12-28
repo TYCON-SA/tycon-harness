@@ -767,13 +767,13 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
   const pre = path.join(T, 'fase.js');
   fs.writeFileSync(pre, `require(${JSON.stringify(path.join(J, 'scripts', 'lib', 'work-mode-gate.js'))}).MODE_GATE_FROM = ${JSON.stringify(EN_AVISO)};\n`);
   const casa = tmp('wmg-home-');
-  const correr = () => spawnSync('bash', ['scripts/ci/open-pr-per-finding.sh', '--platform', 'github', '--repo', OPS, '--queue', 'inbox/dependencies',
+  const correr = (env = {}) => spawnSync('bash', ['scripts/ci/open-pr-per-finding.sh', '--platform', 'github', '--repo', OPS, '--queue', 'inbox/dependencies',
     '--branch', 'dependencias', '--script', 'scripts/nightly/dependencies/nightly-dependencies.js', '--today', '2026-10-14'], {
     cwd: J, encoding: 'utf8', input: '', windowsHide: true,
     env: { ...ENV_GIT, HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
       TYCON_GH_CMD: path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js'), FAKE_GH_STATE: estado, FAKE_GH_LOG: log,
-      ...accountHome(casa, fase === 'aviso' ? `--require ${pre}` : '') },
+      ...accountHome(casa, fase === 'aviso' ? `--require ${pre}` : ''), ...env },
   });
   const rama = 'dependencias/aa11';
   const punta = () => { const r = spawnSync('git', ['-C', remoto, 'rev-parse', '-q', '--verify', `refs/heads/${rama}`], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
@@ -840,6 +840,10 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   const main = path.join(other, 'c');
   escribir(main, `${CARPETA}/${'0'.repeat(64)}.json`, git(n.remoto, 'show', `${n.rama}:${regs1[0]}`).replaceAll('aa11', 'bb22'));
   git(main, 'add', '-A'); git(main, 'commit', '-q', '-m', 'otro pedido de la noche'); git(main, 'push', '-q', 'origin', 'HEAD:main');
+  // y alguien empuja a la rama uno que no escribió la noche, con un nombre que ordena último: no viaja al pedido
+  git(main, 'fetch', '-q', 'origin', n.rama); git(main, 'checkout', '-q', '--detach', 'FETCH_HEAD');
+  escribir(main, `${CARPETA}/${'f'.repeat(64)}.json`, JSON.stringify({ ...reg1, como: 'click', eligio: 'otra', sin_persona_por: null }));
+  git(main, 'add', '-A'); git(main, 'commit', '-q', '-m', 'un registro ajeno'); git(main, 'push', '-q', 'origin', `HEAD:refs/heads/${n.rama}`);
   // la segunda noche retoma la misma rama: la rehace desde la base, abre el pedido y sigue un solo registro
   n.ajustar((st) => { st.no_pr_create = false; });
   n.armar();
@@ -858,6 +862,17 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.ok(!reglas(res).includes('modo-registro-cambiado'), JSON.stringify(res.hallazgos));
   assert.ok(!reglas(res).includes('modo-sin-registro'), JSON.stringify(res.hallazgos));
   assert.equal(res.modo.vigentes.length, 1, JSON.stringify(res.modo));
+
+  // la rama está y no se pudo bajar: lo avisa, porque el registro nuevo puede no ser el del texto del pedido
+  const corte = path.join(tmp('wmg-corte-'), 'git.sh');
+  fs.writeFileSync(corte, `git(){ case "$*" in "fetch -q origin refs/heads/${n.rama}") return 128;; esac; command git "$@"; }\n`);
+  const cut = nocheDelGuion({ fase: 'aviso' });
+  cut.ajustar((st) => { st.no_pr_create = true; });
+  cut.correr();
+  cut.ajustar((st) => { st.no_pr_create = false; });
+  cut.armar();
+  assert.match(cut.correr({ BASH_ENV: corte.split(path.sep).join('/') }).stderr, /no pude leer el registro del modo que ya tenía la rama dependencias\/aa11/);
+  assert.doesNotMatch(`${primera.stderr}${segunda.stderr}`, /no pude leer el registro del modo que ya tenía/, 'la primera vez la rama no existe, y no es una falla');
 
   // en `apagado`: el pedido se abre y la rama no trae nada nuevo
   const ap = nocheDelGuion({ fase: 'apagado' });

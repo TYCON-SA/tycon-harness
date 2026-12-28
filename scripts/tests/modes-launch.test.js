@@ -156,6 +156,12 @@ test('Notice_Productos_TextoAprobadoLetraPorLetra', () => withDates({ harness: '
     + 'Es una fecha prevista y se puede correr: si cambia, te llega otro aviso. Hasta ese día no cambia nada.');
 }));
 
+test('Notice_LasOtrasVariantes_TextoEntero', () => withDates({ harness: '2026-12-31', planned: '2027-01-05' }, () => {
+  const text = (r, day) => ML.notice(r, at(day)).text.split('\n').filter((l) => !l.startsWith('Qué trae cada modo: ')).join('\n');
+  assert.equal(text(HARNESS, '2026-12-31'), 'Modos de trabajo: desde el jueves 31/12, al empezar un trabajo en el arnés elegís en qué modo lo hacés. Es un click y seguís. Empezó la noche anterior, el miércoles 30/12 a las 21:00.');
+  assert.equal(text(PRODUCT, '2027-01-05'), 'Modos de trabajo: en los productos iban a empezar el martes 5/1 y la fecha se corrió. Por ahora no cambia nada. La fecha nueva te llega por acá.');
+}));
+
 test('Notice_LaGuia_SoloSiEsta', (t) => withDates({ harness: '2026-12-31', planned: '2027-01-05' }, () => {
   const { existsSync } = fs;
   t.after(() => { fs.existsSync = existsSync; });
@@ -182,9 +188,11 @@ test('Notice_LaHoraSaleDeLaZonaDeLaMaquina', (t) => withDates({ harness: '2026-1
 // ── el gancho ─────────────────────────────────────────────────────────────────────────────────
 
 const utc = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
-function runHook({ dates = {}, cwd, session = 'ses-1', home = tmp('modes-home-'), event = 'SessionStart', extra = {}, env = {} }) {
+function runHook({ dates = {}, pre: more = '', cwd, session = 'ses-1', home = tmp('modes-home-'), event = 'SessionStart', extra = {}, env = {} }) {
   const pre = path.join(tmp('modes-pre-'), 'dates.js');
-  fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(LIB)}), ${JSON.stringify(dates)});\n`);
+  // las tres fechas se fijan siempre: las del archivo cambian el día que se cargan
+  const all = { ...Object.fromEntries(NAMES.map((n) => [n, null])), ...dates };
+  fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(LIB)}), ${JSON.stringify(all)});\n${more}`);
   const r = spawnSync(process.execPath, ['-r', pre, HOOK], {
     input: JSON.stringify({ session_id: session, cwd, hook_event_name: event, ...extra }), encoding: 'utf8',
     env: { PATH: process.env.PATH, ...fakeHomeEnv(home), TYCON_HOME: path.join(home, '.tycon'), TYCON_PACKS_DIR: path.join(home, 'sin-paquetes'), TYCON_INTEGRATIONS_DIR: path.join(home, 'sin-integraciones'), TYCON_HARNESS_IDENTITIES: process.env.TYCON_HARNESS_IDENTITIES, ...env },
@@ -210,6 +218,10 @@ test('Hook_ConLaFecha_LoVeLaPersonaUnaVezPorDia', () => {
   const marks = Object.fromEntries(Object.keys(JSON.parse(fs.readFileSync(once, 'utf8'))).map((k) => [k, '2000-01-01']));
   fs.writeFileSync(once, JSON.stringify(marks));
   assert.match(runHook({ dates, cwd: PRODUCT, home: first.home, session: 'ses-3' }).out, /prevista/);
+  // con un solo modo activo no hay nada que elegir: los cuenta el gancho
+  const one = `require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'))}).readModes = () => ({ active: [{}] });\n`;
+  assert.doesNotMatch(runHook({ dates, cwd: PRODUCT, pre: one }).out, /modo/);
+  assert.doesNotMatch(runHook({ dates, cwd: PRODUCT, env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' } }).out, /modo/, 'la salida de `claude -p` la lee un programa');
   // una sesión que no lee nadie no lo dice ni lo gasta
   const background = runHook({ dates, cwd: PRODUCT, env: { CLAUDE_JOB_DIR: first.home } });
   assert.doesNotMatch(background.out, /modo/);
