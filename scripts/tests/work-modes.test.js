@@ -275,16 +275,11 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
     }
   };
   walk(ROOT);
-  // salvo el aviso del día en que se prenden los modos: su gancho cuenta, sin escribir, cuántos modos hay para elegir y
-  // cuántas opciones faltan pasar, y su texto (modes-launch.js) le nombra el programa a la persona
+  assert.deepEqual(llaman, [], 'el programa que convierte lo corre una persona: ninguna pieza lo llama');
+  // el aviso del día en que se prenden los modos los nombra una vez, para contar si hay más de uno que elegir
   const AVISO = 'scripts/hooks/extension-notices.js';
-  const TEXTO = 'scripts/lib/modes-launch.js';
-  assert.deepEqual(llaman.map((p) => p.split(path.sep).join('/')).sort(), [AVISO, TEXTO], 'el programa que convierte lo corre una persona: ninguna otra pieza lo nombra');
   const aviso = fs.readFileSync(path.join(ROOT, AVISO), 'utf8');
-  assert.deepEqual(aviso.split('\n').filter((l) => /require\(.*convert-to-modes/.test(l)).map((l) => l.trim()), ["const { convert, optionsOf } = require('../tools/convert-to-modes.js');"], 'toma la cuenta, no lo que escribe');
-  assert.match(aviso, /return convert\(.*\)\.writes;/, 'y sólo devuelve cuántas son');
-  assert.deepEqual(aviso.match(/readModes\(\)\.active\S*/g), ['readModes().active.length,', 'readModes().active).writes;'], 'los modos, sólo para contar');
-  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, TEXTO), 'utf8'), /require\([^)]*(convert-to-modes|work-modes)/, 'el texto no los carga');
+  assert.deepEqual(aviso.match(/^.*work-modes\.js.*$/gm).map((l) => l.replace(/^.*(\{ activeModes:)/, '$1').trim()), ["{ activeModes: () => require('../lib/work-modes.js').readModes().active.length });"], 'el aviso sólo cuenta los modos');
   // leen los modos el registro de la elección, la corrida y el portón del modo (work-mode-gate.js, para verificar el
   // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';

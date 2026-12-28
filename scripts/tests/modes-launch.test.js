@@ -149,17 +149,22 @@ test('Notice_Productos_ConElSi_YaNoDicePrevista', () => withDates({ harness: '20
   assert.equal(ML.notice(PRODUCT, at('2027-01-09')), null);
 }));
 
-test('Notice_OpcionesViejas_SoloSiHayYNoDiceQueAlgoDejaDeValer', () => withDates({ harness: '2026-12-31' }, () => {
-  assert.doesNotMatch(ML.notice(HARNESS, at('2026-12-31'), { oldOptions: () => 0 }).text, /opci/);
-  assert.match(ML.notice(HARNESS, at('2026-12-31'), { oldOptions: () => 2 }).text, /la configuración trae 2 opciones que con modos no deciden/);
-  assert.doesNotMatch(ML.notice(HARNESS, at('2026-12-31')).text, /variable|firma|deja de valer/);
-}));
-
 // el texto que aprobó el dueño: cambiar una letra pide su sí
 test('Notice_Productos_TextoAprobadoLetraPorLetra', () => withDates({ harness: '2026-12-31', planned: '2027-01-05' }, () => {
   assert.equal(ML.notice(PRODUCT, at('2026-12-31')).text.split('\n').filter((l) => !l.startsWith('Qué trae cada modo: ')).join('\n'),
     'Modos de trabajo: desde el martes 5/1, al empezar un trabajo en un producto vas a elegir en qué modo lo hacés. Es un click y seguís. Empieza la noche anterior, el lunes 4/1 a las 21:00.\n'
     + 'Es una fecha prevista y se puede correr: si cambia, te llega otro aviso. Hasta ese día no cambia nada.');
+}));
+
+test('Notice_LaGuia_SoloSiEsta', (t) => withDates({ harness: '2026-12-31', planned: '2027-01-05' }, () => {
+  const { existsSync } = fs;
+  t.after(() => { fs.existsSync = existsSync; });
+  const withGuide = (there) => {
+    fs.existsSync = (f) => (path.basename(String(f)) === 'work-modes.md' ? there : existsSync(f));
+    return ML.notice(PRODUCT, at('2026-12-31')).text.split('\n').slice(2);
+  };
+  assert.deepEqual(withGuide(true), ['Qué trae cada modo: ~/.claude/tycon-harness/guides/work-modes.md']);
+  assert.deepEqual(withGuide(false), []);
 }));
 
 test('Notice_ConUnSoloModo_NoHayNadaQueElegir', () => withDates({ harness: '2026-12-31' }, () => {

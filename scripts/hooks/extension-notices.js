@@ -96,27 +96,15 @@ const READ_BY_A_PERSON = ['cli', 'claude-vscode', 'claude-desktop', ''];
  * Lo que no se pudo mirar va a `errors`.
  */
 function modesNotice({ root, errors }) {
-  const cannot = (what, e) => { errors.push(`${what} (${String((e && e.message) || e).split('\n')[0].slice(0, 160)})`); };
   try {
     const file = path.join(__dirname, '..', 'lib', 'modes-launch.js');
     if (!fs.existsSync(file) || process.env.CLAUDE_JOB_DIR || !READ_BY_A_PERSON.includes(require('../lib/claude-versions.js').entrypointOf(process.env))) return '';
     const launch = require(file);
     // sin fechas no se le pregunta nada a git
     if (!launch.anyLive()) return '';
-    const n = launch.notice(root(), Date.now(), { activeModes: () => require('../lib/work-modes.js').readModes().active.length, oldOptions: () => { try { return oldOptions(); } catch (e) { cannot('no se pudieron contar las opciones que faltan pasar a los modos', e); return 0; } } });
+    const n = launch.notice(root(), Date.now(), { activeModes: () => require('../lib/work-modes.js').readModes().active.length });
     return n && require('../lib/startup-audience.js').oncePerDay({ key: n.key, stateDir: stateDirOf(os.homedir()) }) ? n.text : '';
-  } catch (e) { cannot('no se pudo mirar desde cuándo hay modos de trabajo', e); return ''; }
-}
-
-/** Cuántas opciones viejas de la organización todavía no están en sus modos (scripts/tools/convert-to-modes.js). */
-function oldOptions() {
-  const root = path.join(__dirname, '..', '..');
-  const file = path.join(root, 'team-repos.json');
-  if (!fs.existsSync(file)) return 0;
-  const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
-  const { convert, optionsOf } = require('../tools/convert-to-modes.js');
-  const manual = require(path.join(root, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'manual-checks.js')).prendida().prendida ? 'required' : undefined;
-  return convert(JSON.parse(text), optionsOf(require('../lib/team-repos.js').parse(text).data, manual), require('../lib/work-modes.js').readModes().active).writes;
+  } catch (e) { errors.push(`no se pudo mirar desde cuándo hay modos de trabajo (${String((e && e.message) || e).split('\n')[0].slice(0, 160)})`); return ''; }
 }
 
 function main() {

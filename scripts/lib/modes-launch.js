@@ -14,7 +14,7 @@
  *   phase(repo, hoy)   'antes' | 'aviso' | 'salida' (`hoy`: AAAA-MM-DD; sin él, el día de ahora)
  *   live(repo, hoy)    sólo en 'salida'
  *   anyLive(hoy)       ¿ya se prendió algún grupo? Para lo que no sabe en qué repo está
- *   notice(repo, ahora, { oldOptions, activeModes })   { key, text } o null
+ *   notice(repo, ahora, { activeModes })   { key, text } o null
  *   problems(fechas)   lo que está mal en las tres fechas, un renglón por cosa
  */
 const fs = require('fs');
@@ -66,10 +66,9 @@ function startHere(date, verb) {
 /**
  * El aviso de una sesión en `repo`, o null. En el arnés sale desde su fecha; en los productos, desde que se prende el
  * arnés, con la prevista hasta que haya una confirmada. Los dos, hasta tres días después. `key` cambia con la fecha: una
- * nueva es otro aviso. `oldOptions` cuenta las opciones viejas de la organización que todavía no están en sus modos, y
- * `activeModes`, los modos que se pueden elegir: los dos los lee quien llama.
+ * nueva es otro aviso. `activeModes` cuenta los modos que se pueden elegir: los lee quien llama.
  */
-function notice(repo, now = Date.now(), { oldOptions = () => 0, activeModes = () => 2 } = {}) {
+function notice(repo, now = Date.now(), { activeModes = () => 2 } = {}) {
   const today = utcDay(now);
   const { MODES_FROM_HARNESS: harness, MODES_FROM_PRODUCTS: products, MODES_PLANNED_PRODUCTS: planned } = module.exports;
   if (!repo || !anyLive(today)) return null;
@@ -87,8 +86,6 @@ function notice(repo, now = Date.now(), { oldOptions = () => 0, activeModes = ()
     lines.push(`Modos de trabajo: desde el ${dayOf(date)}, al empezar un trabajo en ${own ? 'el arnés' : 'un producto'} ${passed ? 'elegís' : 'vas a elegir'} en qué modo lo hacés. Es un click y seguís. ${startHere(date, passed ? 'Empezó' : 'Empieza')}`);
     if (!confirmed) lines.push('Es una fecha prevista y se puede correr: si cambia, te llega otro aviso. Hasta ese día no cambia nada.');
     if (fs.existsSync(path.join(__dirname, '..', '..', GUIDE))) lines.push(`Qué trae cada modo: ~/.claude/tycon-harness/${GUIDE}`);
-    const old = oldOptions();
-    if (old) lines.push(`Para quien mantiene el arnés: la configuración trae ${old === 1 ? '1 opción que con modos no decide' : `${old} opciones que con modos no deciden`}. Las muestra scripts/tools/convert-to-modes.js.`);
   }
   return { key: `modes-launch/${passed ? 'desde' : 'antes'}${confirmed ? '' : '-prevista'}/${date}`, text: lines.join('\n') };
 }
