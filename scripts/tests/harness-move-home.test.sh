@@ -80,7 +80,7 @@ why_startup() {
     // la casa de juguete va como «~»: con la ruta entera, el motivo no entra en lo que guarda el resumen de la CI
     const short = (l) => [home, home.replace(/\//g, "\\")].reduce((t, h) => t.split(h).join("~"), l);
     const { redactShapes } = require(path.join(root, "scripts/lib/provider-secret-shapes.js"));
-    // y las dos formas que redactShapes no conoce: el permiso nuevo de GitHub y la clave adentro de una dirección
+    // tapa las llaves antes de mostrar el registro
     const safe = (l) => redactShapes(l).replace(/github_pat_\w+/g, "***").replace(/:\/\/[^\s\/]*@/g, "://***@");
     const L = require(path.join(root, "scripts/setup/harness/lock.js"));
     const dir = path.join(path.dirname(log), "harness.lock");
