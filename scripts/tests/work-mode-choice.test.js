@@ -590,6 +590,20 @@ test('T18 Cuadro_Precio @story-9.18 @ac-20 — cada opción dice lo que cuesta e
   assert.equal(WMC.askFor(base({ live: false, casa, tree: perfil(), sesion: 'ses-1', cambio: 'wt/a' })), null);
 });
 
+test('Cuadro_LaMarcaDelPredeterminado_SoloEnElQueLoEs', () => {
+  const casa = tmp('wmc-casa-');
+  const marcados = (tree, modos) => WMC.askFor(base({ casa, tree, sesion: 'ses-1', cambio: 'wt/a', ...(modos ? { modos } : {}) })).questions[0].options
+    .filter((o) => o.description.includes('(predeterminado)')).map((o) => o.label);
+  // entre los que se muestran, esté primero o no; si el cuadro no lo ofrece, no la lleva ninguno
+  assert.deepEqual(marcados(perfil()), ['Funcionalidad nueva']);
+  assert.deepEqual(marcados(perfil(), ['small-change', 'new-feature']), ['Funcionalidad nueva']);
+  assert.deepEqual(marcados(perfil(), ['small-change', 'urgent']), []);
+  // el que eligió la organización; con dos marcados en el perfil vale el de fábrica, y la marca va sólo en él
+  const conDefault = (id, si) => ({ ...fabrica(id), default: si });
+  assert.deepEqual(marcados(perfil({ 'new-feature': conDefault('new-feature', false), improvement: conDefault('improvement', true) })), ['Mejora']);
+  assert.deepEqual(marcados(perfil({ improvement: conDefault('improvement', true) })), ['Funcionalidad nueva']);
+});
+
 test('T19 TerminalDeCodex_MismoTexto @story-9.18 @ac-21 — la terminal dice de cada modo la misma frase que el cuadro', () => {
   const firma = require(path.join(ROOT, 'scripts', 'lib', 'harness' + '-sign.js'));
   const casa = tmp('wmc-casa-');
@@ -1263,8 +1277,10 @@ test('RecordDelegado_NoBajaUnaRamaConHistoria', () => {
     assert.equal(archivos(o.repo).length, antes, caso);
   };
   for (const tanda of [null, 'b1']) {
-    const { casa, dir, tree } = deNoche();
-    assert.equal(elegir({ casa, dir, tree, tanda, ahora: hace(20) }).ok, true);
+    // la persona elige y después se va
+    const { casa, dir, tree } = deNoche({ ausente: false });
+    assert.equal(elegir({ casa, dir, tree, tanda, ahora: hace(20) }).registro.modo, 'improvement');
+    irse(casa);
     negado({ casa, repo: dir, tree }, `elegida en la tanda ${tanda}`);
     // en otra máquina el registro se rechaza, y cuenta igual
     const otra = tmp('wmc-casa-');
@@ -1280,6 +1296,28 @@ test('RecordDelegado_NoBajaUnaRamaConHistoria', () => {
   negado({ casa, repo: dir, tree, ahora: AHORA + 120000 }, 'después de la historia');
 });
 
+test('DelegacionNoBaja_LaMejoraDeCualquierTanda', () => {
+  for (const [tandaCompleta, tandaCorta] of [[null, 'b1'], ['b1', null]]) {
+    const { casa, dir, tree } = deNoche({ ausente: false });
+    const o = base({ casa, repo: dir, sesion: 'ses-1' });
+    assert.equal(elegir({ casa, dir, tree, tanda: tandaCompleta, respuesta: 'Funcionalidad nueva', ahora: hace(25) }).registro.modo, 'new-feature');
+    assert.equal(elegir({ casa, dir, tree, tanda: tandaCorta, ahora: hace(20) }).registro.modo, 'improvement');
+    // con la persona presente no hay nada que impedir
+    assert.equal(WMC.delegacionNoBaja(o), null);
+    irse(casa);
+    // la corta manda sobre la completa, en el orden que sea: con ella no se abre
+    assert.deepEqual([WMC.delegacionNoBaja(o).historia, abrirDelegado({ casa, repo: dir, tree }).historia], ['short', 'short']);
+    // con los modos apagados, tampoco
+    assert.equal(WMC.delegacionNoBaja({ ...o, live: false }), null);
+    // el nombre sale de un archivo del repo: a la terminal va sin caracteres de control
+    for (const f of archivos(dir)) {
+      const ruta = path.join(dir, '.tycon', 'work-mode-choices', f);
+      fs.writeFileSync(ruta, JSON.stringify({ ...JSON.parse(fs.readFileSync(ruta, 'utf8')), nombre: 'Me\u001b[31mjora' }));
+    }
+    assert.match(WMC.delegacionNoBaja(o).motivo, /«Me \[31mjora»/);
+  }
+});
+
 test('Rechazo_DelegacionSinSuFirma', () => {
   // sin la firma en esta máquina no se escribe, aunque quien llama diga que fue delegada
   for (const [caso, firma] of [
@@ -1288,6 +1326,7 @@ test('Rechazo_DelegacionSinSuFirma', () => {
     ['vieja', { ahora: AHORA - 121000 }],
     ['de después', { ahora: AHORA + 1000 }],
     ['de trámite, y dice que fue la coordinadora', { via: 'automatica' }],
+    ['de otra clase', { firma: 'save' }],
   ]) {
     const { casa, dir, tree } = deNoche({ firma });
     const antes = firmasDe(casa);

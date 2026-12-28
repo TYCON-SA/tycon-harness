@@ -74,6 +74,7 @@ const POCOS = (n) => `hay menos de dos modos activos (${n}): no hay nada que ele
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const una = (s, n) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const sinControles = (s) => String(s == null ? '' : s).replace(/\p{Cc}|\p{Cf}/gu, ' ');
 const on = (o) => (o && typeof o.live === 'boolean' ? o.live : LIVE);
 const ahoraDe = (o) => (o && o.ahora != null ? Number(o.ahora) : Date.now());
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
@@ -134,13 +135,14 @@ function sinPersonaDe({ casa, sesion, ahora }) {
 // --- el cuadro -------------------------------------------------------------------------------------------------------
 
 /** Para qué conviene un modo, si lo dice, y lo que cuesta: la misma frase en el cuadro y en la terminal de Codex. */
-const precioDe = (modo) => [typeof modo.purpose === 'string' ? una(modo.purpose.replace(/\p{Cc}|\p{Cf}/gu, ' '), 160) : null, require('./work-modes.js').priceLine(modo)].filter(Boolean).join(' · ');
+const precioDe = (modo) => [typeof modo.purpose === 'string' ? una(sinControles(modo.purpose), 160) : null, require('./work-modes.js').priceLine(modo)].filter(Boolean).join(' · ');
 
-function opcionesDe(activos, { primero = null, porque = null } = {}) {
+// `def`: el predeterminado; `activos` puede venir filtrada y no traerlo, y entonces no lleva la marca ninguno
+function opcionesDe(activos, { def = activos[0], primero = null, porque = null } = {}) {
   const orden = primero ? [primero, ...activos.filter((m) => m !== primero)] : activos;
   const opciones = orden.slice(0, MAX_OPCIONES).map((m) => ({
     label: m.name,
-    description: [m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === activos[0] ? '(predeterminado)' : null, m.story === 'full' ? 'con historia completa' : m.story === 'short' ? 'con historia corta' : 'sin historia', precioDe(m)]
+    description: [m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def ? '(predeterminado)' : null, m.story === 'full' ? 'con historia completa' : m.story === 'short' ? 'con historia corta' : 'sin historia', precioDe(m)]
       .filter(Boolean).join(' · '),
   }));
   if (orden.length > MAX_OPCIONES) {
@@ -176,7 +178,8 @@ function askFor(o = {}) {
   if (!on(o)) return null;
   const casa = casaDe(o);
   const sesion = sesionDe(o);
-  const activos = ofrecidos(modosDe(o.tree).activos, o);
+  const { def, activos: todos } = modosDe(o.tree);
+  const activos = ofrecidos(todos, o);
   if (activos.length < 2 && !Array.isArray(o.modos)) return { sinModos: true, motivo: POCOS(activos.length) };
   if (!activos.length) return { sinModos: true, motivo: 'ningún modo activo cumple lo que pide el cambio: no hay nada que ofrecer' };
   if (!sesion) return { sinPersona: 'proceso', motivo: 'sin sesión no hay quién haga click: no se arma el cuadro; corre el predeterminado, sin persona presente' };
@@ -190,7 +193,7 @@ function askFor(o = {}) {
   const objeto = historia ? `la historia ${historia}${tanda ? `, tanda ${tanda}` : ''}` : `el cambio ${cambio}`;
   const porque = o.porque ? ` ${una(o.porque, 240)}.` : '';
   const pregunta = `¿Con qué modo de trabajo va ${objeto}?${porque} Queda registrado con el cambio. (${sello})`;
-  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos) }], pregunta, sello };
+  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos, { def }) }], pregunta, sello };
 }
 
 // --- los clicks ------------------------------------------------------------------------------------------------------
@@ -344,7 +347,8 @@ function leerJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } ca
  * para esta carpeta; el click de la persona (o la constancia de Codex) en el cuadro de `askFor`; con `sigueVigente` (las
  * entradas), el modo que la rama ya tiene, sin escribir otro registro; sin persona presente, el predeterminado.
  * `{ ok, archivo, registro, aviso? }` (`aviso`: la elección que se descartó sin la persona) o `{ ok: false, motivo,
- * sinClick?, negado? }`: con `sinClick`, falta una respuesta que valga; con `negado`, el camino corto delegado no abre.
+ * sinClick?, negado?, historia? }`: con `sinClick`, falta una respuesta que valga; con `negado`, la delegación no pone un
+ * modo (`historia`, la del que la rama ya tiene).
  */
 function record(o = {}) {
   if (!on(o)) return { ok: false, motivo: APAGADO };
@@ -413,9 +417,8 @@ function record(o = {}) {
   const delegada = causa === 'owner-away' && Boolean(o.firma) && o.firma.via === 'delegacion' && !pedido && !r;
   const chico = delegada ? valen.find((m) => m.story === 'none' && m.priority !== true) : null;
   if (delegada) {
-    // de todas las tandas, y también lo que esta máquina no puede comprobar: lo pudo elegir una persona en otra
-    const conHistoria = [...vigentesDe(deLaRama.aceptados), ...deLaRama.rechazados.map((x) => leerJson(x.archivo))].find((x) => x && x.copia && x.copia.story !== 'none');
-    if (conHistoria) return { ok: false, negado: true, motivo: `la rama ya tiene «${una(conHistoria.nombre, 60)}», que lleva historia: una delegación no la baja` };
+    const noBaja = conHistoria(deLaRama);
+    if (noBaja) return { ok: false, negado: true, ...noBaja };
     if (!sigue && !chico) return { ok: false, negado: true, motivo: 'no hay un modo activo sin historia y sin prioridad: sin una persona no se abre' };
   }
   if (delegada && !sigue) {
@@ -592,6 +595,20 @@ function vigentesDe(aceptados) {
   for (const r of [...aceptados].sort((a, b) => Date.parse(a.en) - Date.parse(b.en))) porTanda.set(r.tanda, r);
   return [...porTanda.keys()].sort((a, b) => String(a).localeCompare(String(b))).map((t) => porTanda.get(t));
 }
+
+/**
+ * El modo con historia que la rama ya tiene, que una delegación no baja: `{ historia, motivo }`, o null. Mira todas las
+ * tandas y también lo que esta máquina no puede comprobar: lo pudo elegir una persona en otra. Uno de historia corta va
+ * antes que uno de historia completa, que abre como hoy.
+ */
+function conHistoria({ aceptados, rechazados }) {
+  const con = [...vigentesDe(aceptados), ...rechazados.map((x) => leerJson(x.archivo))].filter((x) => x && x.copia && x.copia.story !== 'none');
+  const r = con.find((x) => x.copia.story === 'short') || con[0];
+  return r ? { historia: r.copia.story || 'full', motivo: `la rama ya tiene «${una(sinControles(r.nombre), 60)}», que lleva historia: una delegación no la baja` } : null;
+}
+
+/** Con la persona ausente, lo que le impide a una delegación abrir en una rama que ya tiene un modo sin historia. Sólo lee. */
+const delegacionNoBaja = (o = {}) => (on(o) && sinPersonaDe({ casa: casaDe(o), sesion: sesionDe(o), ahora: ahoraDe(o) }) === 'owner-away' ? conHistoria(read({ repo: o.repo, casa: casaDe(o) })) : null);
 
 /** El renglón del modo para el pedido: uno, o uno por tanda. `{ code: 0, lines }`, o `{ code: 1 }` sin registro aceptado. */
 function prLine(o = {}) {
@@ -1158,6 +1175,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, precioDe, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, withFullCopy };
+module.exports = { LIVE, precioDe, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
