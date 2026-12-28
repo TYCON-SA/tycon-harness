@@ -730,6 +730,35 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   assert.strictEqual(alMismo.decision, 'deny', alMismo.texto);
   assert.deepStrictEqual(deShow.cuadro, alMismo.cuadro, 'el cuadro de show es el del freno al comando que show dice');
 
+  // `show -- <comando>`, sin el tipo: el mismo cuadro, el mismo comando, y nada escrito ni permitido. Después, el comando
+  // sin el click se niega igual, con ese cuadro: show no corrió nada ni dejó un permiso
+  // 🔴 mutación: elegir siempre marker.js → la vuelta extra o los revisores sin ver arman otro comando que el de su firma
+  const porComando = newHome();
+  const deComando = sinTocar(porComando, () => od.cuadroAntesDelComando({ palabras: ['complete-step', 'approve-plan', '--approved', 'dale, con la maqueta'],
+    casa: porComando.casa, cwd: porComando.casa, sesion: 'ses-a', plataforma: 'win32', inyectado: inyectado(porComando) }));
+  assert.strictEqual(deComando.ok, true, deComando.motivo);
+  assert.strictEqual(deComando.comando, deShow.comando, 'el mismo comando que con el tipo');
+  assert.deepStrictEqual(deComando.cuadro, deShow.cuadro, 'el mismo cuadro que con el tipo');
+  const sinClick = ow.decidir({ pedido: { evento: evento(deComando.comando, { permission_mode: 'default', cwd: porComando.casa }), escapes: [], casa: porComando.casa, plataforma: 'win32', ahora: AHORA }, inyectado: inyectado(porComando) });
+  assert.strictEqual(sinClick.decision, 'deny', 'sin el click, el comando se niega igual');
+  assert.deepStrictEqual(sinClick.cuadro, deComando.cuadro);
+  // el guion sale de la primera palabra: pipeline.js para las suyas, marker.js para lo demás
+  const guionDe = (palabras) => od.cuadroAntesDelComando({ palabras, casa: porComando.casa, cwd: porComando.casa, sesion: 'bad id', plataforma: 'win32' }).comando;
+  assert.match(guionDe(['smart-reloop', '--extra-round']), /\/pipeline\.js smart-reloop --extra-round$/);
+  assert.match(guionDe(['check-count', '--trust-ran']), /\/pipeline\.js check-count --trust-ran$/);
+  assert.match(guionDe(['adhoc', 'allow-data-change', '--why', 'y']), /\/marker\.js adhoc allow-data-change --why y$/);
+  assert.match(guionDe(['approve-save']), /\/marker\.js approve-save$/);
+  // un comando que no es una firma: lo dice, no hay cuadro, sale 0, y no propone otro comando que el de la sesión
+  const noFirma = sinTocar(porComando, () => od.cuadroAntesDelComando({ palabras: ['ls', '-la'], casa: porComando.casa, cwd: porComando.casa, sesion: 'ses-a', plataforma: 'win32', inyectado: inyectado(porComando) }));
+  assert.deepStrictEqual([noFirma.ok, noFirma.falla, noFirma.cuadro], [false, undefined, undefined]);
+  const textoLs = od.textoDeShow(noFirma);
+  assert.strictEqual(textoLs.codigo, 0);
+  assert.match(textoLs.salida, /^No hace falta pedir el cuadro antes: el freno no lo negaría con el cuadro en esta pestaña\. Corré tu comando como siempre, solo/);
+  assert.doesNotMatch(textoLs.salida, /AskUserQuestion|marker\.js/);
+  // sin comando después de «--», una falla con el ejemplo
+  const vacio = od.cuadroAntesDelComando({ palabras: [], casa: porComando.casa, sesion: 'ses-a', plataforma: 'win32' });
+  assert.deepStrictEqual([vacio.ok, vacio.falla, od.textoDeShow(vacio).codigo], [false, true, 2]);
+
   // el click a ese cuadro: el comando de siempre pasa por el freno entero, y la aprobación se gasta ahí
   const clickAl = (pregunta) => ({ cuadro }) => (cuadro.pregunta === pregunta ? { ok: true, via: 'click', aprobacion: { id: 'c'.repeat(64), sesion: 'ses-a', ts: new Date(AHORA).toISOString() } } : NO_CLICK);
   const conClick = newHome();
@@ -799,6 +828,36 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   const despues = newHome();
   freno(despues);
   assert.ok(fs.existsSync(path.join(estado(despues.casa), 'owner-window', 'cuadros-dados')), 'el freno anota su marca');
+});
+
+// El renglón del arranque: sólo en Windows, con el comando de `show` y su ruta; con la lista prendida y la coordinadora
+// viva no sale (el pedido va a su lista); una lista que no se lee no lo calla.
+// 🔴 mutación: no mirar la coordinadora → la sesión de la coordinadora recibe un renglón que no le sirve.
+test('T24 RenglonDeArranque_SoloEnWindows_SinLaListaDeLaCoordinadora', (t) => {
+  const od = require('../lib/owner-decisions.js');
+  const libre = casaNueva(t);
+  const donde = { arnes: COPIA, env: {} };
+  const r = od.renglonDeArranque({ casa: libre.casa, plataforma: 'win32', donde });
+  assert.match(r, /^En Windows, antes de un comando de marker\.js o pipeline\.js que firma la persona/);
+  assert.ok(r.includes(`node "${path.join(__dirname, '..', 'lib', 'owner-decisions.js').split(path.sep).join('/')}" show -- <ese comando sin node ni la ruta del guion>`), r);
+  assert.match(r, /con el «Sí», corré una vez el comando que dice, sin cambiarle nada; si no, corré el tuyo\.$/);
+  assert.doesNotMatch(r, /\n/, 'un solo renglón');
+  for (const plataforma of ['darwin', 'linux']) assert.strictEqual(od.renglonDeArranque({ casa: libre.casa, plataforma, donde }), null);
+  const conCoordinadora = casaNueva(t);
+  designar(conCoordinadora.casa);
+  sesion(conCoordinadora.casa, 'ses-coord');
+  assert.ok(sl.coordinadoraViva(conCoordinadora.casa, undefined, donde), 'la coordinadora está viva');
+  assert.strictEqual(od.renglonDeArranque({ casa: conCoordinadora.casa, plataforma: 'win32', donde }), null);
+  // la coordinadora designada que ya no vive: el pedido no va a su lista, y el renglón sale
+  const sinCoordinadora = casaNueva(t);
+  designar(sinCoordinadora.casa);
+  assert.ok(!sl.coordinadoraViva(sinCoordinadora.casa, undefined, donde), 'la coordinadora no vive');
+  assert.match(String(od.renglonDeArranque({ casa: sinCoordinadora.casa, plataforma: 'win32', donde })), /show --/);
+  const llave = sl.llave;
+  try {
+    sl.llave = () => { throw new Error('no cargó'); };
+    assert.match(String(od.renglonDeArranque({ casa: libre.casa, plataforma: 'win32', donde })), /show --/, 'sin poder leer la lista, sale igual');
+  } finally { sl.llave = llave; }
 });
 
 // La guarda del modo sin efectos va escritor por escritor (owner-window.js `sinEscribir`). Esta prueba lista cada función

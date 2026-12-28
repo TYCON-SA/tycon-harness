@@ -548,7 +548,15 @@ intención de una historia; las firmas de hoy siguen como están. En Codex el cl
 
 En Windows firmás con un click en el cuadro de opciones o con un «aprobado» escrito, si el agente corre la firma por su
 consola Bash. El freno niega el comando la primera vez y le da al agente el cuadro para mostrarte; con tu click, el agente
-repite el mismo comando.
+repite el mismo comando, tal cual: con otra cita u otro motivo es otro pedido, y te pide otro click.
+
+**El cuadro sale sin el renglón rojo de antes si el agente lo pide primero.** Al arrancar, y otra vez después de
+compactar o limpiar, el arnés le dice al agente que antes de una firma tuya corra `owner-decisions.js show -- <el
+comando, sin node ni la ruta del guion>` (por ejemplo `show -- adhoc set '{…}'`). `show` le pregunta al freno qué cuadro
+daría, sin correr el comando, sin anotar nada y sin dejar un permiso: te muestra ese cuadro y, con tu click, el agente
+corre una vez el comando que `show` le dio. Si el comando no pide una firma con cuadro, `show` lo dice y el agente corre
+el suyo. Si el agente no usa `show`, el freno niega como siempre, con el mismo cuadro. Con la coordinadora viva y la
+lista de firmas prendida, el arnés no se lo dice: el pedido va a su lista.
 
 **Si tu click no se pudo comprobar, el cuadro sale otra vez, no la terminal.** Una vez ofrecida, la terminal se sigue
 usando aunque el click ande, así que el freno no la ofrece en ese caso. El agente te muestra el mismo cuadro y te dice

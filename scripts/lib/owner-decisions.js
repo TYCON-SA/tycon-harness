@@ -19,6 +19,8 @@
  *   cuadroAntes → `show`: en Windows, el cuadro que daría el freno al comando de un tipo, antes de correrlo y sin que
  *               el freno anote nada (owner-window.js `cuadroSinEfectos`). Con el click, la sesión corre el comando de siempre una vez y
  *               el freno lo revisa entero: `show` no firma ni guarda nada, y no pasa por las decisiones con código.
+ *               `show -- <comando>` hace lo mismo con cualquier firma de marker.js o pipeline.js (`cuadroAntesDelComando`),
+ *               y el aviso de arranque de Windows se lo dice a la sesión (`renglonDeArranque`, coordination-notice.js).
  *
  * Los arreglos del modelo de firmas (docs/signature-model, D1-D4):
  *   D1  una toma cuyo gancho ya no vive vence: sin guion arrancado vuelve a pendiente; con guion arrancado y muerto queda
@@ -38,7 +40,8 @@
  * si cambió (otro criterio, otra historia), no firma.
  * El camino viejo de la firma sigue andando al lado.
  *
- * Uso: node owner-decisions.js show <tipo> -- <comando del guion> (ejemplos en `main`)
+ * Uso: node owner-decisions.js show -- <comando de una firma, sin node ni la ruta del guion>
+ *      node owner-decisions.js show <tipo> -- <comando del guion> (ejemplos en `main`)
  */
 'use strict';
 // lo mandan correr los pasos del pipeline (`show`, sólo en Windows): arranca por el piso de Node, como los demás
@@ -509,11 +512,51 @@ function cuadroAntes({ tipo, args, casa, cwd, sesion, plataforma = process.platf
   if (!t) return { ok: false, falla: true, motivo: `no conozco la decisión «${tipo}»; las que hay: ${Object.keys(TIPOS).join(', ')}` };
   args = (args || []).map(String);
   if (!conSuForma(t, args)) return { ok: false, falla: true, motivo: `el tipo ${tipo} es el comando ${t.guion} ${t.comando.join(' ')}` };
-  const comando = ['node', require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js')).driveSlashPath(rutaDelGuion(t)), ...args].map(citar).join(' ');
+  return alFreno({ ruta: rutaDelGuion(t), args, casa, cwd, sesion, plataforma, inyectado });
+}
+
+const conBarras = (ruta) => require(path.join(GUIONES, 'lib', 'path-shape.js')).driveSlashPath(ruta);
+
+/** El comando `node <guion> <palabras>`, con `/`, y lo que el freno daría en esta pestaña, sin efectos. */
+function alFreno({ ruta, args, casa, cwd, sesion, plataforma, inyectado }) {
+  const comando = ['node', conBarras(ruta), ...args].map(citar).join(' ');
   if (!SESION.test(String(sesion || ''))) return { ok: false, falla: true, comando, motivo: 'sin sesión no sé a qué pestaña va el cuadro' };
   const evento = { session_id: sesion, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando }, cwd: path.resolve(cwd || process.cwd()), permission_mode: 'default' };
   return { ...require('./owner-window.js').cuadroSinEfectos({ pedido: { evento, casa, plataforma }, inyectado }), comando };
 }
+
+// las firmas de pipeline.js: la vuelta extra y los revisores que el arnés no vio correr
+const DE_PIPELINE = new Set(['smart-reloop', 'check-count']);
+
+/**
+ * `show -- <palabras>`: el cuadro de cualquier firma de marker.js o pipeline.js, con el comando sin `node` ni la ruta del
+ * guion (el freno de seguridad lee toda mención de marker.js como una llamada). El guion sale de la primera palabra: el
+ * de un tipo de TIPOS si es su comando, pipeline.js para las suyas y marker.js para lo demás. Si el comando no pide una
+ * firma con cuadro en esta pestaña, el freno lo dice y no hay cuadro: `show` nunca corre el comando ni deja un permiso.
+ */
+function cuadroAntesDelComando({ palabras, casa, cwd, sesion, plataforma = process.platform, inyectado = {} } = {}) {
+  const args = (palabras || []).map(String);
+  if (!args.length) return { ok: false, falla: true, porComando: true, motivo: 'falta el comando después de «--» (por ejemplo: show -- adhoc set \'{…}\')' };
+  const t = Object.values(TIPOS).find((x) => conSuForma(x, args));
+  const ruta = t ? rutaDelGuion(t) : path.join(GUIONES, DE_PIPELINE.has(args[0]) ? 'pipeline.js' : 'marker.js');
+  return { ...alFreno({ ruta, args, casa, cwd, sesion, plataforma, inyectado }), porComando: true };
+}
+
+/**
+ * El renglón del arranque, sólo en Windows: antes de una firma de la persona, `show -- <comando>`. Con la lista de
+ * firmas prendida y la coordinadora viva no sale: el pedido va a su lista, y ahí no hay cuadro en esta pestaña. Una lista
+ * que no se puede leer no lo calla: `show` dice lo que hay. `donde`: la carpeta del arnés y el ambiente, para las pruebas.
+ */
+function renglonDeArranque({ casa, plataforma = process.platform, donde = {} } = {}) {
+  if (plataforma !== 'win32') return null;
+  try {
+    const L = require('./signature-list.js');
+    if (L.llave({ casa, ...donde }).encendida && L.coordinadoraViva(casa, undefined, donde)) return null;
+  } catch (_) { /* sin poder leer la lista, el renglón sale igual */ }
+  const show = `node ${citarDoble(conBarras(path.join(__dirname, 'owner-decisions.js')))} show --`;
+  return `En Windows, antes de un comando de marker.js o pipeline.js que firma la persona (abrir o ampliar el camino corto, allow-data-change, approve-save, aprobar el plan, una exención, un salteo), corré ${show} <ese comando sin node ni la ruta del guion> (por ejemplo «show -- adhoc set '{…}'»). Si imprime un cuadro, mostralo con AskUserQuestion tal cual y, con el «Sí», corré una vez el comando que dice, sin cambiarle nada; si no, corré el tuyo.`;
+}
+const citarDoble = (w) => `"${String(w).replace(/(["\\$`])/g, '\\$1')}"`;
 
 /**
  * Lo que imprime `show`: el cuadro para AskUserQuestion y el comando que se corre con el click (sale 0), o el comando de
@@ -521,7 +564,10 @@ function cuadroAntes({ tipo, args, casa, cwd, sesion, plataforma = process.platf
  * otro renglón rojo antes de la firma. Lo que no se pudo mirar sale 2, por la de errores, con el mismo consejo.
  */
 function textoDeShow(r) {
-  const deSiempre = `Corré el comando de siempre${r.comando ? `, solo: ${r.comando}` : ''}; si pide una firma, el freno da su cuadro.\n`;
+  // con `show -- <comando>`, el comando que se arma lleva un guion elegido por su primera palabra: si no hay cuadro,
+  // se corre el que la sesión iba a correr, no ese
+  const deSiempre = r.porComando ? 'Corré tu comando como siempre, solo; si pide una firma, el freno da su cuadro.\n'
+    : `Corré el comando de siempre${r.comando ? `, solo: ${r.comando}` : ''}; si pide una firma, el freno da su cuadro.\n`;
   if (!r.ok && r.falla) return { codigo: 2, salida: `No pude preparar el cuadro antes: ${r.motivo}. ${deSiempre}` };
   if (!r.ok) return { codigo: 0, salida: `No hace falta pedir el cuadro antes: ${r.motivo}. ${deSiempre}` };
   const oa = OA();
@@ -540,10 +586,12 @@ function textoDeShow(r) {
 
 function main(argv) {
   const [accion, tipo, sep] = argv;
-  if (accion === 'show' && tipo && sep === '--') {
+  // `show -- <comando>` (cualquier firma) o `show <tipo> -- <comando de su guion>`
+  if (accion === 'show' && (tipo === '--' || (tipo && sep === '--'))) {
     let antes;
     try {
-      antes = cuadroAntes({ tipo, args: argv.slice(3), casa: require('./real-home.js').casaDeLaCuenta(), cwd: process.cwd(), sesion: process.env.CLAUDE_CODE_SESSION_ID });
+      const donde = { casa: require('./real-home.js').casaDeLaCuenta(), cwd: process.cwd(), sesion: process.env.CLAUDE_CODE_SESSION_ID };
+      antes = tipo === '--' ? cuadroAntesDelComando({ palabras: argv.slice(2), ...donde }) : cuadroAntes({ tipo, args: argv.slice(3), ...donde });
     } catch (err) { antes = { ok: false, falla: true, motivo: `se cayó al armarlo (${String((err && err.message) || err).split('\n')[0].slice(0, 200)})` }; }
     const r = textoDeShow(antes);
     // un cuadro que espera un click: PowerShell arranca mientras la persona lo lee (owner-window.js `despertarPowerShell`)
@@ -559,7 +607,8 @@ function main(argv) {
   }
   if (accion !== 'request' || !tipo || sep !== '--') {
     process.stderr.write([
-      'Uso: node owner-decisions.js show <tipo> -- <el comando de su guion, sin la ruta del guion>',
+      'Uso: node owner-decisions.js show -- <el comando de una firma, sin node ni la ruta del guion>',
+      '     node owner-decisions.js show <tipo> -- <el comando de su guion, sin la ruta del guion>',
       '     node owner-decisions.js status <código>',
       '     (request ya no muestra cuadros: el click de una decisión no firma por ese camino)',
       `Los tipos: ${Object.entries(TIPOS).map(([k, t]) => `${k} (${t.guion} ${t.comando.join(' ')})`).join(', ')}. Por ejemplo:`,
@@ -588,4 +637,4 @@ const SIN_ESTE_CAMINO = {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { PASE, TIPOS, cuerpoDeLaVentana, cuadroAntes, textoDeShow, TOPE_TOMA_MS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, vencerToma, reabrir, estado, alClick, correrElGuion, paseDelGuion, aplicadaAlSalir, procesoVivo, main };
+module.exports = { PASE, TIPOS, cuerpoDeLaVentana, cuadroAntes, cuadroAntesDelComando, renglonDeArranque, textoDeShow, TOPE_TOMA_MS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, vencerToma, reabrir, estado, alClick, correrElGuion, paseDelGuion, aplicadaAlSalir, procesoVivo, main };

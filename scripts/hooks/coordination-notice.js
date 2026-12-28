@@ -19,6 +19,9 @@
  * vuelve sólo si cambia; después de compactar o limpiar, otra vez (T-1028). Sin coordinadora
  * designada, o en otra sesión, el hook calla. El
  * tope no abre conversaciones; la lista mira la de esta sesión, sólo en una de fondo, para no contar su encargo como la persona.
+ * En Windows, al arrancar, compactar o limpiar, toda sesión recibe un renglón: antes de una firma de la persona, el
+ * cuadro se pide con `owner-decisions.js show -- <comando>` (sin la negativa del freno primero); con la lista de firmas
+ * prendida y la coordinadora viva, no sale.
  * Un error propio nunca frena el turno. Opt-out: TYCON_COORDINATION_NOTICE=0
  */
 
@@ -84,6 +87,12 @@ function main() {
     // lo dicho antes de compactar o limpiar ya no está en la conversación: el próximo turno lo dice otra vez (T-1028)
     if ((event.source === 'compact' || event.source === 'clear') && typeof forgetSaidLines === 'function') forgetSaidLines({ sessionId, env: process.env });
     notices.push(guideNotice({ sessionId, env: process.env, source: event.source, title: event.session_title, transcript: event.transcript_path }));
+    // en Windows, en toda sesión: antes de una firma de la persona, `show -- <comando>` da el cuadro sin la negativa del
+    // freno. Sale también después de compactar o limpiar; con la lista y la coordinadora viva, no (owner-decisions.js)
+    try {
+      const home = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
+      notices.push(require(path.join(__dirname, '..', 'lib', 'owner-decisions.js')).renglonDeArranque({ casa: home }));
+    } catch (e) { process.stderr.write(`coordination-notice: el renglón del cuadro en Windows: ${String((e && e.message) || e).split('\n')[0]}\n`); }
   } else {
     // lo que la persona le escribe a esta sesión le llega a la coordinadora en su turno; esta sesión no ve nada. Codex no:
     // su mensaje no se puede confirmar en una conversación de Claude. Un error propio no frena el mensaje

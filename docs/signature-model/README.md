@@ -56,6 +56,8 @@ llega a la persona como cuadro y el permiso de un solo uso de producción.
 
 1. El freno niega el comando y arma el cuadro con su sello. En Windows, `owner-decisions.js show` muestra ese mismo
    cuadro antes del comando, sin negar ni escribir nada (`Show`): la pregunta es la misma, y el resto del camino no cambia.
+   `show -- <comando>` hace lo mismo con cualquier firma de marker.js o pipeline.js, y el aviso de arranque de Windows
+   le dice a la sesión que lo use.
 2. El dueño contesta «Sí, aprobar». El gancho del click lo anota como **libre**.
 3. La sesión repite el comando. El freno **vence** el pedido anterior sin usar y le devuelve su click, una sola vez.
    Después gasta un click libre de la huella vigente y escribe el **pedido**.
