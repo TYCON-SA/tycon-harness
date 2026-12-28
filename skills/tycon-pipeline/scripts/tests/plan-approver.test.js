@@ -302,3 +302,22 @@ test('T14b FuenteDeLoAprobado_QuienAproboDeVerdad @story-9.10 @ac-14', () => {
   // la revisión aprobó lo que pedía una persona: lo dice, con el motivo
   assert.deepEqual(PR.fuenteDeLoAprobado(regla, 'revision'), { fuente: 'revision-sin-persona', por: regla.motivo });
 });
+
+test('T6f ApproverOf_LoQueNoSeLee_UnaPersona @story-9.10 @ac-6', () => {
+  // la casilla «lo aprueba una persona» que no se deja leer: una persona, nunca la revisión
+  const original = RM.checkOn;
+  RM.checkOn = () => { throw new Error('casilla rota'); };
+  try {
+    const r = PR.approverOf(base(marcador('new-feature'), { evaluar: () => sinReglas() }));
+    assert.deepEqual([r.quien, r.fuente], ['persona', 'no-medido']);
+    assert.match(r.motivo, /casilla rota/);
+    // y preparar no lanza el pase con miradas que no pudo leer: lo dice
+    const { estado } = corrida('ses-f', { modo: 'new-feature' });
+    const p = PR.preparar({ lanza: 'ses-f', estado, config: CONFIG, home: LAB.home });
+    assert.notEqual(p.codigo, 0, JSON.stringify(p));
+    assert.match(JSON.stringify(p), /no pude leer las miradas/);
+  } finally { RM.checkOn = original; }
+  // el plan que no se puede medir: una persona
+  const sinMedir = PR.aprobadorDe(null);
+  assert.deepEqual([sinMedir.quien, sinMedir.fuente], ['persona', 'no-medido']);
+});
