@@ -1737,10 +1737,15 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   }
   // sin camino rápido ni historia, la regla del camino corto para la ruta (sólo en el repo del arnés da algo)
   const controlGrave = !adhoc && !(marker && marker.storyId) ? controlGraveSinCarril(abs) : null;
+  // el camino corto en un modo que trae plan: el código espera su aprobación (lib/storyless-plan.js). Sólo con código,
+  // sin historia abierta y con un carril firmado; sin modo con plan, null y nada cambia
+  const storylessPlan = adhoc && !(marker && marker.storyId) && gate.isCodeFile(abs)
+    ? require('./storyless-plan.js').frenoDeEdicion({ stateDir, numero: numero || sessionId, adhoc, abs }) : null;
+  if (storylessPlan && storylessPlan.aviso) appendLog(stateDir, 'gates.log', sessionId, { name: 'storyless-plan-mode', status: 'warning', file: abs, reason: storylessPlan.aviso });
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
-    extraActionStop, controlGrave, ...(delArnes ? { sensitiveCheck: () => false } : suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
+    extraActionStop, controlGrave, storylessPlan, ...(delArnes ? { sensitiveCheck: () => false } : suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
   });
   let pre = hipotetico(false);
   let esDelArnes = false;
@@ -1757,7 +1762,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
     // La regla del camino corto viaja igual: sin ella, la segunda cuenta caería en la regla de código y pasaría
     verdict = gate.computeStoryGate({
       filePath: abs, stateDir, homeDir: os.homedir(), ...repo, marker, adhoc, isHarness: esDelArnes,
-      realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo, extraActionStop, controlGrave,
+      realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo, extraActionStop, controlGrave, storylessPlan,
       ...(delArnes ? { sensitiveCheck: () => false } : {}), gateEnabled: gateEnabledForRepo(repo.repoRoot),
     });
   }
