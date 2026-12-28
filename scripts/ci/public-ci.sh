@@ -45,11 +45,6 @@
 #                          --root <root> --base <base> --tip <punta>: los casos, la línea de base y el corredor de la base
 #                          sobre los ganchos de la punta; un freno que se afloja pide la firma del dueño. Si la base todavía
 #                          no trae el guion (el pedido que lo introduce), no aplica y lo dice
-#   7d bench-copied-deps   sólo con --range: node scripts/ci/bench-copied-deps.js --range <rango>: un archivo que los casos
-#                          del banco copian a mano y que el pedido le suma una dependencia que esos casos no copian (el
-#                          banco de la base corre en la cola, no en el pedido). AVISA Y NUNCA FRENA: cada aviso sube como
-#                          `::warning::` del pedido, neutralizado; sin el guion o si falla, lo dice como aviso («no pude
-#                          medir») y sigue verde. Es la excepción declarada a «un paso que no pudo correr es rojo»
 #   7e fix-reproduces     sólo con --range y si algún commit del rango es un arreglo (su asunto empieza con «fix»): node
 #                          scripts/tools/fails-on-base.js --base <base> --head <punta>: las pruebas que el arreglo toca
 #                          tienen que fallar en la base y pasar con el cambio (T-513). AVISA Y NUNCA FRENA:
@@ -319,7 +314,6 @@ run_step() {
     # acerca a su tope se ve antes de dar rojo (T-1739). Las demás verdes no suben
     [ "${name}" != portable-suites ] || awk '/^✅ /{ g = $0; next } /^     ℹ /{ if (g != "") { print g; g = "" } print; next } { g = "" }' "${log}" | ci_neutral | sed 's/^/     /'
     # los avisos de estos pasos suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
-    [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != fix-reproduces ] || grep -E '^⚠️ fix-reproduces: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != modeled-files ] || grep -E '^⚠️ modeled-files: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != escape-expiry ] || grep -E '^⚠️ escape-expiry: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
@@ -868,14 +862,16 @@ bench_against_base() {
     echo "controls-bench-base: la base ${BASE_ARG} todavía no trae scripts/ci/bench-against-base.js: no aplica (lo mide desde el pedido siguiente)"
     return 0
   fi
-  # En un pedido corre sólo si el pedido cambia un gancho, una biblioteca o un caso del banco (fila 281): así su rojo y el
-  # comando de su firma se ven en el pedido, no recién en la cola. Lo demás lo mide la cola, donde corre siempre; una ruta
-  # que esta lista no nombra se sigue midiendo ahí. El evento lo pasa el ci.yml (TYCON_PUBLIC_CI_EVENT); sin él, corre.
+  # En un pedido corre sólo si el pedido cambia un gancho, una biblioteca o un caso del banco (fila 281), o un programa de
+  # las carpetas que los casos también copian a mano (herramientas, publicación, la noche, métricas y los ayudantes de las
+  # pruebas): así su rojo y el comando de su firma se ven en el pedido, no recién en la cola. Lo demás lo mide la cola,
+  # donde corre siempre; una ruta que esta lista no nombra se sigue midiendo ahí. El evento lo pasa el ci.yml
+  # (TYCON_PUBLIC_CI_EVENT); sin él, corre.
   if [ "${TYCON_PUBLIC_CI_EVENT:-}" = pull_request ]; then
     local cambia
     cambia="$(git -C "${ROOT}" diff --name-only --no-renames "${RANGE}" 2>/dev/null)" \
       || { echo "no pude correr: no pude leer qué cambia el pedido (${RANGE})"; return "${BLOCKED_EXIT}"; }
-    if ! printf '%s\n' "${cambia}" | grep -v '\.md$' | grep -E '^(scripts/(hooks|lib|production|controls-bench|setup)/|skills/|integrations/|adapters/|\.githooks/)' >/dev/null; then
+    if ! printf '%s\n' "${cambia}" | grep -v '\.md$' | grep -E '^(scripts/(hooks|lib|production|controls-bench|setup|tools|publishing|nightly|metrics|tests/lib)/|skills/|integrations/|adapters/|\.githooks/)' >/dev/null; then
       echo "controls-bench-base: el pedido no cambia ningún gancho, biblioteca ni caso del banco: en el pedido no corre, lo mide la cola"
       return 0
     fi
@@ -884,19 +880,6 @@ bench_against_base() {
   git -C "${ROOT}" show "${BASE_ARG}:scripts/ci/bench-against-base.js" > "${bab}" \
     || { echo "no pude correr: no pude sacar scripts/ci/bench-against-base.js de la base ${BASE_ARG}"; return "${BLOCKED_EXIT}"; }
   node "${bab}" --root "${ROOT}" --base "${BASE_ARG}" --tip "${RANGE_TIP}" --out "${OUT}/bench-base" < /dev/null
-}
-
-# ── las dependencias de lo que el banco copia a mano (sólo con --range) ──────────────────────────────────────────
-# El banco de la base no corre en un pedido (corre en la cola): si el pedido le suma a un archivo que un caso copia a mano
-# una dependencia que el caso no copia, el pedido da verde y se cae en la cola. scripts/ci/bench-copied-deps.js lo avisa
-# acá, sin sumar trabajos. Casos: scripts/tests/bench-copied-deps.test.js. Avisa y nunca frena.
-bench_copied_deps() {
-  local rc
-  if [ ! -f "${ROOT}/scripts/ci/bench-copied-deps.js" ]; then echo "⚠️ bench-copied-deps: no pude medir: falta scripts/ci/bench-copied-deps.js"; return 0; fi
-  if ! command -v node >/dev/null 2>&1; then echo "⚠️ bench-copied-deps: no pude medir: no encuentro node en el PATH"; return 0; fi
-  node "${ROOT}/scripts/ci/bench-copied-deps.js" --root "${ROOT}" --range "${RANGE}" < /dev/null; rc=$?
-  [ "${rc}" -eq 0 ] || echo "⚠️ bench-copied-deps: no pude medir: el guion salió ${rc}"
-  return 0
 }
 
 # ── el arreglo reproduce su defecto (sólo con --range) ──────────────────────────────────────────────────────────────
@@ -1026,7 +1009,6 @@ wants portable-suites && run_step portable-suites file scripts/tests/portable-su
 wants agent-skills-suites && run_step agent-skills-suites own scripts/tests/suites.json "bash node" agent_skills_suites
 wants controls-bench && run_step controls-bench own scripts/controls-bench/runner.js "node" controls_bench
 [ -z "${BASE_ARG}" ] || ! wants controls-bench-base || run_step controls-bench-base own "" "git node" bench_against_base
-[ "${WITH_RANGE}" -eq 0 ] || ! wants bench-copied-deps || run_step bench-copied-deps own "" "" bench_copied_deps
 [ "${WITH_RANGE}" -eq 0 ] || ! wants fix-reproduces || run_step fix-reproduces own "" "" fix_reproduces
 [ "${WITH_RANGE}" -eq 0 ] || ! wants modeled-files || run_step modeled-files own "" "" modeled_files
 # los escapes vencen (T-1484, T-1572): una variable que apaga un control o una suite excluida sin fecha, vencida, o
