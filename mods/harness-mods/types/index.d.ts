@@ -7,6 +7,8 @@ export type Run = {
   /** El título de la story (del marker o del frontmatter de su spec); `null` si no se encontró. */
   title?: string | null
   current: { id: string; name: string } | null
+  /** El nombre del modo de trabajo; `null` sin modo. `done` y `total` cuentan sólo los pasos que el modo hace. */
+  mode?: string | null
   done: number
   total: number
   minutesStep: number | null

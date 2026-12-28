@@ -21,11 +21,11 @@
 
     "signed-line-readers": { "ceiling": 9 },
 
-    "hook-files": { "ceiling": 77, "day4": 62 },
+    "hook-files": { "ceiling": 78, "day4": 62, "why": "sube en uno por un archivo que no hace nada: baja el día que se borre scripts/hooks/pending-outside-notice.js" },
 
     "startup-hooks": { "ceiling": 6, "day4": 15 },
 
-    "write-guards": { "ceiling": 1, "day4": 1 },
+    "write-guards": { "ceiling": 2, "day4": 1, "why": "sube en uno por un archivo que no hace nada: baja el día que se borre skills/tycon-pipeline/scripts/on-bash-write-after.js" },
 
     "write-guard-libraries": { "ceiling": 34, "day4": 30 },
 

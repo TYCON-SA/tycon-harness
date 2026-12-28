@@ -576,7 +576,7 @@ function workMode({ session, seal, tree, live, tty, origen, arbol, pid = process
     if (!o.ok) return no(2, `harness sign work-mode: ${o.motivo}`);
   }
   const visto = aLaVista(sello);
-  const lista = activos.map((m, i) => `  ${i + 1}. ${m.name}${i === 0 ? ' (predeterminado)' : ''}`).join('\n');
+  const lista = activos.map((m, i) => `  ${i + 1}. ${m.name}${i === 0 ? ' (predeterminado)' : ''} — ${WMC.precioDe(m)}`).join('\n');
   const que = `Modo de trabajo para lo que encarga la sesión de Codex ${sesion}.\nSello: ${visto.visto}${visto.raro ? '\n⚠️ El sello trae caracteres que no se ven: elegí sólo si sabés por qué están.' : ''}\n${lista}`;
   let respuesta;
   try { respuesta = String(t.preguntar(`\n${que}\n¿Qué número? (vacío: no elijo) `) || '').trim(); } catch (err) { return no(2, `harness sign work-mode: no pude leer tu terminal (${err.message})`); }

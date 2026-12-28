@@ -304,7 +304,7 @@ _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
 
 _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
 
-**What it is:** It is a Claude Code plugin that draws above the prompt which step the pipeline run is on, with the `/pipeline` and `/mods` commands.
+**What it is:** It is a Claude Code plugin that draws above the prompt which step the pipeline run is on, with the `/pipeline` and `/mods` commands. With a work mode, it counts only the steps of that mode and names it («paso 5 de 9 · Mejora»); `/pipeline` lists the others as skipped by the mode.
 
 **Why it exists:** The banner lived on a single Mac, without a repo or tests, and was lost. The steps are a copy of `STEP_SEQUENCE` from `pipeline.js`.
 

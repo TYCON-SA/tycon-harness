@@ -2,9 +2,9 @@
 'use strict';
 // provider-secret-shapes.js — las claves enteras con forma de proveedor, y el freno que no las deja entrar al arnés
 //
-// Las formas son las que el escaneo de secretos de GitHub reconoce (AWS, GitHub, Stripe, sk-, GitLab, Google, npm,
-// Slack, llave privada, JWT). Sólo la forma entera cuenta: «AKIA» suelto, o una clave armada por partes en el código
-// (`'AKIA' + '…'`), no.
+// Las formas son las que el escaneo de secretos de GitHub reconoce (AWS, GitHub, Stripe, sk-, Anthropic, OpenAI, GitLab,
+// Google, npm, Slack, llave privada, JWT). Sólo la forma entera cuenta: «AKIA» suelto, o una clave armada por partes en
+// el código (`'AKIA' + '…'`), no.
 //
 // Lo usan:
 //   · el borrador de errores de la puesta al día (`maintainers-sync.js#redact`), que tapa una clave sin palabra antes;
@@ -23,9 +23,13 @@ const { spawnGit } = require('./clean-git-env.js');
 
 const SHAPES = Object.freeze([
   ['AWS', /(?:AKIA|ASIA)[0-9A-Z]{16}/],
-  ['GitHub', /gh[pousr]_[A-Za-z0-9]{20,}/],
+  // la segunda pide un tramo largo sin «_»: el nombre de una variable no es una clave
+  ['GitHub', /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9]{20,}\w*/],
   ['Stripe', /sk_(?:live|test)_[A-Za-z0-9]{8,}/],
   ['sk-', /(?<![A-Za-z0-9])sk-[A-Za-z0-9]{16,}/],   // al empezar una palabra: «risk-assessment…» no es una clave
+  // la letra de un salto escapado (`\n` adentro de un JSON) no es parte de la palabra: la clave empieza ahí
+  ['Anthropic', /(?<![A-Za-z0-9](?<!\\[nrt]))sk-ant-[\w-]{20,}/],
+  ['OpenAI', /(?<![A-Za-z0-9](?<!\\[nrt]))sk-proj-[\w-]{20,}/],
   ['GitLab', /glpat-[\w-]{12,}/],
   ['Google', /AIza[\w-]{20,}/],
   ['npm', /npm_[A-Za-z0-9]{16,}/],
