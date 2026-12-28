@@ -520,3 +520,45 @@ test('T41 ViajeDeVersion_ElPedidoSigueNombrandoLaRegla @story-9.10 @ac-13', (t) 
     assert.strictEqual(res.linea, 'igual', porton.stdout);
   } finally { MR.limpiar(); }
 });
+
+// ── una corrida con el modo que nadie eligió: el predeterminado, puesto sin la persona ───────────────────────────────
+// 🔴 Falla con: «quién aprueba el plan» que no lee el modo de esa corrida (lo trata como sin modo, o pide una persona por
+// no saber), o un pedido que no dice que ese modo no lo eligió nadie.
+test('T42 ModoQueNadieEligio_QuienApruebaLeeElModoYElPedidoLoDice @story-9.10 @ac-6 @ac-14', () => {
+  const MR = require('./lib/mode-run.js');
+  const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+  const PIPE = require(path.join(SCRIPTS, 'pipeline.js'));
+  const salida = (r) => `[${r.status}] ${r.stdout}${r.stderr}`;
+  const PLAN_SIN = '# Plan\n\n## Qué hace\n\nCambia el valor que exporta src/a.js.\n\n## Archivos\n\n- src/a.js\n\n## Pasos\n\n1. Cambiar el valor de src/a.js.\n';
+  try {
+    const E = MR.entorno({ modos: { 'modo-otro': MR.modo('improvement', 'modo-otro', 'Otro modo') } });
+    MR.llave({ dir: E.casa, prendida: true });
+    const def = WM.FACTORY_MODES.find((m) => m.default);
+    // el registro sin persona, como lo deja un proceso que arranca sin nadie que conteste el cuadro
+    const r = WMC.record({ live: true, casa: E.casa, tree: E.tree, sesion: 's-nadie', cambio: E.rama, tanda: null, historia: '9.9', repo: E.dir, presencia: { causa: 'proceso' } });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual([r.registro.como, r.registro.nombre], ['sin-persona', def.name]);
+    const sid = 's-nadie';
+    const conLlave = `${E.env(sid).NODE_OPTIONS} --require ${path.join(E.casa, 'llave-de-los-modos-prendida.js')}`;
+    const env = E.env(sid, { env: { NODE_OPTIONS: conLlave } });
+    const inicio = E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous'], sid, { env: { NODE_OPTIONS: conLlave } });
+    assert.strictEqual(inicio.status, 0, salida(inicio));
+    const m = E.leer(sid);
+    assert.strictEqual(m.workMode && m.workMode.id, def.id, JSON.stringify(m.workMode));
+    // quién aprueba el plan lee el modo de la corrida: lo que dice el predeterminado, con su nombre
+    const planFile = path.join(PIPE.resolveRunDir(E.dir, '9.9', true, E.story), 'step-02-bmad-plan.md');
+    fs.mkdirSync(path.dirname(planFile), { recursive: true });
+    fs.writeFileSync(planFile, PLAN_SIN);
+    const ap = PR.approverOf({ marker: m, storyFile: E.story, planText: PLAN_SIN, config: CONFIG });
+    const pidePersona = def.steps['approve-plan'].checks.by_person !== false;
+    assert.deepEqual([ap.quien, ap.fuente], [pidePersona ? 'persona' : 'revision', 'modo'], JSON.stringify(ap));
+    assert.ok(ap.motivo.includes(def.name), ap.motivo);
+    // el pedido dice que ese modo no lo eligió nadie
+    const deLinea = `const r = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))}).prLine({ repo: ${JSON.stringify(E.dir)}, base: 'origin/main' }); `
+      + 'process.stdout.write(JSON.stringify(r));';
+    const linea = spawnSync(process.execPath, ['-e', deLinea], { encoding: 'utf8', env, cwd: E.dir, windowsHide: true, timeout: 120000 });
+    assert.strictEqual(linea.status, 0, salida(linea));
+    const pr = JSON.parse(linea.stdout);
+    assert.match(pr.lines[0], new RegExp(`^Modo de trabajo: ${def.name} · predeterminado, sin persona presente \\(proceso\\) · `), pr.lines.join('\n'));
+  } finally { MR.limpiar(); }
+});
