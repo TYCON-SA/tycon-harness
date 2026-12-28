@@ -82,7 +82,9 @@ test('Arbol_NingunContadorPasaSuTecho — el arnés real no crece: subir un tech
 });
 
 test('TechoSubido_VuelveConElRetiro — sin guiones de productos en scripts/ci, el techo de renglones no puede quedar por encima de 472209', () => {
-  const { SCRIPTS } = require(path.join(ROOT, 'scripts', 'ci', 'product-scripts-retire.js'));
+  // sin la lista del retiro tampoco quedan guiones: el rojo tiene que pedir el techo, no un módulo que falta
+  const list = path.join(ROOT, 'scripts', 'ci', 'product-scripts-retire.js');
+  const SCRIPTS = fs.existsSync(list) ? require(list).SCRIPTS : [];
   const pending = (left, { ceiling, margin }) => left.length === 0 && (ceiling > 472209 || margin > 2000);
   // mira lo que hay en el árbol, no la fecha: el que saca los guiones devuelve el lugar en ese mismo pedido
   assert.strictEqual(pending([], { ceiling: 472210, margin: 2000 }), true);
