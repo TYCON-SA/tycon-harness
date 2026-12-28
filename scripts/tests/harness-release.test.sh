@@ -32,6 +32,9 @@
 #   CA  · una actualización cortada después del cambio de carpetas y antes de grabar el estado: el arranque adopta la
 #         versión nueva que quedó en harness/, corre su salud y no marca como fallida a la anterior (el respaldo en
 #         shell sólo vuelve atrás; uno hacia adelante no es él).
+#   CC  · una actualización cortada después de refrescar la copia fija y antes de grabar el estado: la salud retomada no
+#         vuelve atrás por el módulo que la versión nueva ya no trae; un archivo que sí trae y falta sigue volviendo
+#         atrás (T-2371).
 #
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
@@ -39,7 +42,7 @@
 #   RB  · la vuelta atrás a mano quita los ganchos que sumó la versión deshecha (en Claude Code, en Codex y del
 #         registro) y deja los propios de la persona; la ida otra vez los registra una sola vez.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|CA|TT|RB]
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|CA|CC|TT|RB]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -696,6 +699,60 @@ PY
   case "$(estado "d.get('notice') or ''")" in *"quedó a medias"*) mal "el aviso del corte sigue en el arranque siguiente: $(estado "d.get('notice')")" ;; *) ok "el arranque siguiente ya no lo repite" ;; esac
   out="$(harness doctor 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "doctor sin rojos después" || mal "doctor salió $rc: $(printf '%s\n' "$out" | grep -v '✓' | head -4)"
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── CC ─────────────────────────────────────────────
+# T-2371: una actualización cortada DESPUÉS de refrescar la copia fija (que ya borró el módulo que la versión nueva no
+# trae) y antes de grabar el estado con la lista nueva. El estado del disco dice «salud pendiente» con la lista vieja
+if corre CC; then
+  echo "CC · una actualización cortada tras refrescar la copia fija: la salud retomada no vuelve atrás por el módulo retirado (T-2371)"
+  harness_lab_create "$BASE/labcc" || no_medido
+  harness_lab_release_server || no_medido
+  # la 1 trae un módulo de la copia fija que la 2 saca (como repoint.js en la 2026.12.28.1)
+  autor_cambia 'require("fs").writeFileSync(process.argv[1] + "/scripts/setup/harness/lab-retired.js", "module.exports = {};\n");' || mal "no pude sumar el módulo a la 1"
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
+  COPIA="$(dirname "$(LOG)")"
+  RETIRED="$COPIA/program/harness/lab-retired.js"
+  [ -f "$RETIRED" ] && ok "la copia fija de la 1 trae el módulo" || mal "la copia fija de la 1 no trae el módulo: el caso no mide nada"
+  cp "$(ESTADO)" "$BASE/cc-estado-1.json"
+  autor_cambia 'require("fs").rmSync(process.argv[1] + "/scripts/setup/harness/lab-retired.js");' || mal "no pude sacar el módulo de la 2"
+  harness_lab_publish_stable 2026.10.07.2
+  out="$(harness_release update --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "actualizada a 2026.10.07.2" || mal "update salió $rc: $out"
+  [ ! -e "$RETIRED" ] && ok "la copia fija refrescada ya no tiene el módulo" || mal "el módulo sigue en la copia fija"
+  # el corte: el estado como lo grabó la actualización antes de la salud (la 2, salud pendiente), con la lista de la
+  # copia fija de la 1 y la última salud de la 1
+  corte() {
+    python3 - "$(ESTADO)" "$BASE/cc-estado-1.json" <<'PY'
+import json, sys
+f, old = sys.argv[1], json.load(open(sys.argv[2], encoding='utf-8'))
+d = json.load(open(f, encoding='utf-8'))
+commit = [s for s in d['sources'] if s.get('kind') == 'release'][0]['commit']
+d['bootstrap'] = old['bootstrap']
+d['last_health_version'] = old.get('last_health_version')
+d['failed'] = {'commit': d['version']['number'], 'sources': {'harness': commit}, 'reason': 'interrupted', 'pending': 'health'}
+json.dump(d, open(f, 'w', encoding='utf-8'), indent=2)
+PY
+  }
+  corte
+  [ "$(estado "'program/harness/lab-retired.js' in d['bootstrap']['sha256']")" = True ] && ok "el corte armado: salud pendiente y la lista de la 1" || mal "no pude armar el corte"
+  harness_lab_bootstrap startup >/dev/null 2>&1
+  # 🔴 mutación: sin el arreglo, la salud retomada daba «copia fija de arranque incompleta» y volvía a la 1
+  [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "el arranque retomó la salud y se quedó en la 2026.10.07.2" || mal "volvió a $(estado "d['version']['number']"): $(estado "d.get('notice')")"
+  [ "$(estado "d.get('failed')")" = None ] && ok "nada quedó como fallido" || mal "quedó como fallida: $(estado "d.get('failed')")"
+  [ "$(estado "'program/harness/lab-retired.js' in d['bootstrap']['sha256']")" = False ] && ok "la lista de la copia fija quedó la de la 2" || mal "la lista sigue nombrando el módulo retirado"
+  out="$(harness_release doctor 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "doctor sin rojos después" || mal "doctor salió $rc: $(printf '%s\n' "$out" | grep -v '✓' | head -4)"
+  # el límite: el mismo corte con un archivo que la 2 SÍ trae y falta en la copia sigue siendo una copia incompleta
+  corte
+  rm -f "$COPIA/program/harness/team-skill-extras.json"
+  harness_lab_bootstrap startup >/dev/null 2>&1
+  [ "$(estado "d['version']['number']")" = 2026.10.07.1 ] && ok "con un archivo que la 2 trae y falta, la salud sigue en rojo y vuelve a la 1" || mal "no volvió atrás con la copia de verdad incompleta: versión $(estado "d['version']['number']")"
+  case "$(estado "d.get('notice') or ''")" in *"copia fija de arranque incompleta"*team-skill-extras.json*) ok "el aviso nombra el archivo que falta" ;; *) mal "el aviso: $(estado "d.get('notice')")" ;; esac
+  case "$(estado "d.get('notice') or ''")" in *lab-retired.js*) mal "el aviso cuenta también el módulo retirado: $(estado "d.get('notice')")" ;; *) ok "el aviso no cuenta el módulo retirado" ;; esac
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

@@ -1822,7 +1822,13 @@ function bootstrapStatus(ctx, tree, state) {
   const ids = [...new Set([...BOOTSTRAP_FILES, ...Object.keys(registered).filter((k) => registered[k])])];
   const installed = {};
   for (const f of ids) { const p = path.join(bootstrapDir, f); installed[f] = fs.existsSync(p) ? sha256(p) : null; }
-  const missing = ids.filter((f) => !installed[f]);
+  // retirado: con la salud pendiente, un archivo de la lista que la versión que se juzga ya no trae y que la copia ya no
+  // tiene. Es el corte entre refrescar la copia (copyBootstrap borra lo que la versión nueva no trae) y grabar la lista
+  // nueva (T-2371): contarlo como faltante daba la salud por roja y la máquina volvía sola a la versión anterior, y ahí
+  // quedaba. Los tres de arranque y lo que la versión nueva sí trae siguen faltando: eso es una copia incompleta de verdad
+  const pending = Boolean(state.failed && state.failed.pending === 'health');
+  const retired = pending ? ids.filter((f) => !installed[f] && !inTree[f] && !BOOTSTRAP_FILES.includes(f)) : [];
+  const missing = ids.filter((f) => !installed[f] && !retired.includes(f));
   const vsState = ids.filter((f) => installed[f] && registered[f] && installed[f] !== registered[f]);
   // vieja respecto del árbol: un archivo distinto, o uno que el árbol trae y la copia todavía no (una versión con el
   // programa sobre una copia fija vieja). Los finales de línea no cuentan: la
@@ -1830,7 +1836,12 @@ function bootstrapStatus(ctx, tree, state) {
   // propósito sólo tras una salud en verde — sin esto, doctor la daría «vieja» en cada sesión con el mismo contenido.
   const srcOf = Object.fromEntries(fixedCopyFiles(tree).map((f) => [f.id, f.src]));
   const vsTree = Object.keys(inTree).filter((f) => inTree[f] && (installed[f] === undefined ? !fs.existsSync(path.join(bootstrapDir, f)) : installed[f] && installed[f] !== inTree[f] && !sameTextIgnoringEol(path.join(bootstrapDir, f), srcOf[f])));
-  return { missing, vsState, vsTree, dir: bootstrapDir, split: Boolean(split) };
+  return { missing, retired, vsState, vsTree, dir: bootstrapDir, split: Boolean(split) };
+}
+
+/** El aviso de doctor de los archivos retirados de `bootstrapStatus`: no es una falla, es el corte de T-2371. */
+function retiredFixedCopyText(retired) {
+  return `copia fija de arranque: el estado todavía nombra ${retired.join(', ')}, que la versión que se está juzgando ya no trae y la copia ya no tiene (una actualización cortada después de refrescar la copia); la lista se pone al día al terminar la comprobación de salud`;
 }
 
 /** El `@import` de ~/.claude/CLAUDE.md, una sola vez. Con `backup` (quien llama no tiene la copia del mecanismo), un
@@ -3810,6 +3821,7 @@ function cmdDoctor(ctx) {
     }
     { const t = R.updateFailureText(R.readUpdateFailure(ctx.home)); if (t) add('warn', t); }
     const bs = bootstrapStatus(ctx, tree, state);
+    if (bs.retired.length) add('warn', retiredFixedCopyText(bs.retired));
     if (bs.missing.length) add('fail', `copia fija de arranque incompleta: faltan ${bs.missing.join(', ')}`);
     else if (bs.split) add('warn', splitNotice(ctx, bs.dir));
     else if (bs.vsState.length) add('warn', `copia fija de arranque distinta de lo registrado: ${bs.vsState.join(', ')}`);
@@ -3987,6 +3999,7 @@ function cmdDoctor(ctx) {
   } catch (e) { add('warn', `copias de seguridad: no pude mirarlas (${e.message})`); }
   // la copia fija de arranque
   const b = bootstrapStatus(ctx, tree, state);
+  if (b.retired.length) add('warn', retiredFixedCopyText(b.retired));
   if (b.missing.length) add('fail', `copia fija de arranque incompleta: faltan ${b.missing.join(', ')} en ${b.dir} (harness.js install la repone)`);
   else if (b.split) add('warn', splitNotice(ctx, b.dir));
   // con una actualización a medias (salud pendiente o en curso) la copia fija puede ser la de la versión que se juzga y
