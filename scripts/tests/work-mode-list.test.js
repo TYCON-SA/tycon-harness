@@ -198,14 +198,30 @@ test('WorkModeList_Orden_SinPistas: sin nada que lo distinga, el predeterminado 
   }
 });
 
-test('WorkModeList_Orden_ConHistoria: un modo sin historia no le saca el lugar a uno que la lleva', () => {
-  const texts = orgMode('textos', 'Textos de pantalla', { from: 'small-change', purpose: 'Para cambiar palabras.' });
-  const env = makeEnv(20, [SCREEN(), texts]);
-  const first = labels(enter(env, { historia: '4.12', pedido: REQUEST }).cuadro).slice(0, 3);
-  assert.deepEqual(first, ['Pantalla o formulario', 'Funcionalidad nueva', 'Mejora']);
-  // sigue en la lista: se ofrece todo, y elegirlo dice por dónde seguir, como hoy
-  const { result } = openList(env, { historia: '4.12', pedido: REQUEST });
-  assert.ok(rows(result.lista).some((r) => r.name === 'Textos de pantalla'));
+test('WorkModeList_Orden_HayaHistoriaONo: los mismos modos, en el mismo orden y con el mismo texto', () => {
+  const texts = orgMode('textos', 'Textos de pantalla', { from: 'small-change', purpose: 'Para corregir palabras.' });
+  const seen = [null, '4.12'].map((historia) => {
+    const { box, result } = openList(makeEnv(20, [SCREEN(), texts]), { historia, pedido: REQUEST });
+    assert.doesNotMatch(JSON.stringify(box.questions[0].options) + result.lista, /(con|sin) historia/, 'el cuadro no ordena ni explica por la historia');
+    return { options: box.questions[0].options, list: result.lista };
+  });
+  assert.deepEqual(seen[0], seen[1]);
+  assert.deepEqual(seen[0].options.slice(0, 3).map((o) => o.label), ['Pantalla o formulario', 'Textos de pantalla', 'Funcionalidad nueva']);
+});
+
+test('WorkModeList_Orden_PalabrasVacias: lo que dice cualquier pedido no acerca ningún modo ni sale como porqué', () => {
+  const prices = orgMode('precios', 'Cambio de precios', { purpose: 'Para algo nuevo que hay que cambiar.' });
+  const env = makeEnv(20, [prices, SCREEN()]);
+  for (const pedido of ['para', 'cambio', 'algo', 'nuevo', 'Un cambio nuevo para algo', 'CAMBIOS NUEVOS']) {
+    const { options } = enter(env, { pedido }).cuadro.questions[0];
+    assert.equal(options[3].label, 'Ver los demás (17)');
+    assert.deepEqual(options.slice(0, 3).map((o) => o.label), ['Funcionalidad nueva', 'Mejora', 'Cambio chico'], pedido);
+    assert.doesNotMatch(JSON.stringify(options), /Va con tu pedido/, pedido);
+  }
+  // al lado de una palabra que sí distingue, el porqué nombra sólo ésa
+  const [first] = enter(env, { pedido: 'Un cambio nuevo para la pantalla' }).cuadro.questions[0].options;
+  assert.equal(first.label, 'Pantalla o formulario');
+  assert.deepEqual(first.description.match(/«[^»]+»/g), ['«pantalla»']);
 });
 
 // --- lo que escribe la persona ---------------------------------------------------------------------------------------
@@ -279,7 +295,7 @@ test('WorkModeList_SinFrase: el renglón queda con su nombre y lo que cuesta, si
   const env = makeEnv(7, [orgMode('mudo', 'Modo sin frase')]);
   const { result } = openList(env);
   const row = rows(result.lista).find((r) => r.name === 'Modo sin frase');
-  assert.match(row.rest, /^ — con historia corta · 9 pasos$/);
+  assert.match(row.rest, /^ — 9 pasos$/);
   assert.doesNotMatch(result.lista, /undefined|null|· ·|— ·/);
 });
 
