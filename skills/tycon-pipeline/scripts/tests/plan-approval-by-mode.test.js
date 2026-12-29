@@ -68,8 +68,8 @@ function corrida(sid, nombre) {
 }
 
 /** Lo que el cierre encuentra mal, sin lanzar el guion: `[{ corrida, regla, detalle, abierta }]`. */
-function faltas(C, { marker = C.E.leer(C.sid), maquetaAprobada = false } = {}) {
-  const r = pipeline.aprobacionesEnElRepoDeLaStory({ runDir: C.runDir, storyPath: C.E.story, storyId: '9.9', codeRepo: C.E.dir, maquetaAprobada, marker });
+function faltas(C, { marker = C.E.leer(C.sid), maquetaAprobada = false, runDir = C.runDir } = {}) {
+  const r = pipeline.aprobacionesEnElRepoDeLaStory({ runDir, storyPath: C.E.story, storyId: '9.9', codeRepo: C.E.dir, maquetaAprobada, marker });
   assert.equal(r.medido, true, r.motivo);
   return r.faltas;
 }
@@ -107,6 +107,7 @@ test('T1 ModoSinPlan_ConRevisoresSumados_Cierra', () => {
   assert.ok(pasos.includes('reviewers') && !pasos.includes('plan'), pasos.join(', '));
   const r = preparar(C);
   assert.equal(r.freno.status, 'ok', r.stderr);
+  assert.deepEqual([r.freno.perdonadas, r.freno.modo], [[SIN_REGISTRO], 'chico-con-historia'], 'queda anotado qué no se pidió y por qué modo');
   assert.equal(r.status, 0, `cierra: ${r.stderr}`);
 });
 
@@ -160,6 +161,11 @@ test('T6 ModoSinPlan_CorridaVieja_FrenaPorLaVieja', () => {
   fs.mkdirSync(vieja);
   fs.writeFileSync(path.join(vieja, 'review-roster.json'), JSON.stringify(ROSTER));
   assert.deepEqual(faltas(C).map((f) => [f.corrida, f.regla, f.abierta]), [[path.basename(vieja), SIN_REGISTRO, false]]);
+  // sin la carpeta de la abierta, la regla sin marcador da la vieja: no por eso se le perdona
+  fs.rmSync(C.runDir, { recursive: true });
+  const otra = pipeline.resolveRunDir(C.E.dir, '9.9', false, C.E.story, { marker: C.E.leer('s-pm6') });
+  assert.equal(path.basename(otra), path.basename(vieja));
+  assert.deepEqual(faltas(C, { runDir: otra }).map((f) => [f.corrida, f.regla]), [[path.basename(vieja), SIN_REGISTRO]]);
 });
 
 // 🔴 Falla con: una regla que afloja el portón y el cierre sigue pidiendo, o al revés.

@@ -1537,7 +1537,8 @@ function bloqueoDeLasAprobaciones(c) {
       }
       console.error('   Si la story se cerró sin pipeline, la exención de los revisores (`advisors_exempt`) la decide la persona, con su firma sobre la historia.');
     } else {
-      appendLog('gates.log', { name: 'approvals-story-repo', status: 'ok', story: marker.storyId || null, step: 8, proyecciones: r.proyecciones.length });
+      appendLog('gates.log', { name: 'approvals-story-repo', status: 'ok', story: marker.storyId || null, step: 8, proyecciones: r.proyecciones.length,
+        ...(r.perdonadas.length ? { perdonadas: r.perdonadas, modo: marker.workMode.id } : {}) });
     }
   }
   return bloqueoAprobaciones;
