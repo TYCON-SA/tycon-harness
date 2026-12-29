@@ -107,6 +107,9 @@ const esTrozoDeMemoria = (rel) => rel === INDICE_DE_MEMORIA || new RegExp(`^${ME
 const EXENCIONES_DE_RUNTIME = '.tycon/runtime-waivers.jsonl';
 // …y su carpeta, un archivo por firma (T-515)
 const CARPETA_DE_EXENCIONES_DE_RUNTIME = '.tycon/runtime-waivers';
+// el registro del modo de trabajo de la rama (scripts/lib/work-mode-choice.js), que escribe sólo el arnés: un `.json` hijo
+// directo de su carpeta. Es una sola regla para la lista del camino corto y para el cierre de una historia
+const MODO_DE_LA_RAMA = /^\.tycon\/work-mode-choices\/[^/]+\.json$/;
 const CONFIGURACION = /^(package(-lock)?|npm-shrinkwrap|tsconfig[\w.-]*|jsconfig)\.json$/;
 // un informe de la carpeta qa/: un `.md` hijo directo de una carpeta `qa`, en cualquier nivel
 const ES_INFORME_DE_QA = /(^|\/)qa\/[^/]+\.md$/;
@@ -1279,4 +1282,4 @@ function ramaPrincipal(repo) {
 // la base de cada repo: `origin/<su rama principal>`
 function BASE(repo) { return `origin/${ramaPrincipal(repo).rama}`; }
 
-module.exports = { ramaPrincipal, FIRMA:'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria,sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, copiaElIndiceReal, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, SIGUE_EN_WINDOWS, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+module.exports = { MODO_DE_LA_RAMA, ramaPrincipal, FIRMA:'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria,sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, copiaElIndiceReal, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, SIGUE_EN_WINDOWS, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };

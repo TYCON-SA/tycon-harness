@@ -335,6 +335,51 @@ test('T1722 Cierre_LaConstanciaDeControlesFirmada_NoSobra', () => {
   fs.rmSync(c.home, { recursive: true, force: true });
 });
 
+// 🔴 Falla con: el registro del modo de trabajo, que escribe el arnés con el click de la persona, frenado como «cambio sin
+// declarar» cuando se escribió después de arrancar (el trabajo se abrió antes de que hubiera modos, o cambió de modo),
+// esté commiteado o no: la salida que da el freno, revertirlo, borra lo que eligió la persona. Uno que el arranque ya
+// tenía, cambiado o borrado, el de otra rama, uno que no se llama como su contenido, otro archivo en esas carpetas y un
+// enlace siguen contando. Y uno que el arnés no da por bueno, también preparado con `git add`: la CI no lo distingue.
+test('Cierre_ElRegistroDelModo_NoSobra @story-9.24', (t) => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = corral({ modificar: ['src/a.ts'] });
+  const poner = (rel, t = '{}\n') => { fs.mkdirSync(path.dirname(path.join(c.repo, rel)), { recursive: true }); fs.writeFileSync(path.join(c.repo, rel), t); return rel; };
+  // como lo escribe el arnés, con la huella del contenido por nombre; `bueno`: el click de la persona está en esta máquina
+  const buenos = [];
+  t.mock.method(require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')), 'read', () => ({ aceptados: buenos }));
+  const conSuNombre = (reg, { carpeta = '.tycon/work-mode-choices', bueno = true } = {}) => {
+    if (bueno) buenos.push(reg);
+    const renglon = JSON.stringify(reg);
+    return poner(`${carpeta}/${require(path.join(SCRIPTS, 'lib', 'signed-record-folder.js')).nombreDe(renglon)}`, `${renglon}\n`);
+  };
+  const cambio = git(c.repo, 'rev-parse', '--abbrev-ref', 'HEAD');
+  const [cambiado, borrado] = [conSuNombre({ cambio, n: 1 }), conSuNombre({ cambio, n: 2 })];
+  git(c.repo, 'add', '-A');
+  git(c.repo, 'commit', '-q', '-m', 'arranque con registros');
+  const baseSha = git(c.repo, 'rev-parse', 'HEAD');
+  poner(cambiado, '{"modo":"otro"}\n');
+  fs.rmSync(path.join(c.repo, borrado));
+  const commiteado = conSuNombre({ cambio, n: 3 });
+  git(c.repo, 'add', commiteado);
+  git(c.repo, 'commit', '-q', '-m', 'el modo');
+  const sinCommitear = conSuNombre({ cambio, n: 4 });
+  const inventado = conSuNombre({ cambio, n: 8 }, { bueno: false });
+  git(c.repo, 'add', inventado);
+  const cuentan = [conSuNombre({ cambio, n: 7 }, { bueno: false }), inventado, cambiado, borrado, poner('.tycon/otro.json'), poner('.tycon/work-mode-choices/nota.md'), poner('.tycon/work-mode-choices/sub/x.json'),
+    conSuNombre({ cambio: 'otra', n: 5 }), poner('.tycon/work-mode-choices/mano.json', `{"cambio":"${cambio}"}\n`)];
+  const enlace = `.tycon/work-mode-choices/${'5'.repeat(64)}.json`;
+  try { fs.symlinkSync(path.join(c.repo, 'src', 'a.ts'), path.join(c.repo, enlace)); cuentan.push(enlace); } catch (_) { /* sin permiso para enlaces */ }
+  const medir = (o = {}) => uc.computeUndeclared({ repo: c.repo, baseSha, storyPath: c.storyPath, ...o });
+  const r = medir();
+  assert.deepEqual(r.sobra, cuentan.sort(), 'sólo los dos registros nuevos dejan de contar');
+  assert.match(r.avisos.join('\n'), /registro\(s\) del modo de trabajo \(no cuenta\(n\)\)/);
+  assert.ok([commiteado, sinCommitear].every((f) => r.avisos.join('\n').includes(f)), r.avisos.join('\n'));
+  // la ejecución en una subcarpeta: una carpeta con ese nombre adentro no es la del repo
+  const adentro = conSuNombre({ cambio, n: 6 }, { carpeta: 'src/.tycon/work-mode-choices' });
+  assert.ok(medir({ repo: path.join(c.repo, 'src') }).sobra.includes(adentro.slice('src/'.length)));
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
 // 🔴 Falla con: una constancia que ya estaba guardada al arrancar, editada después en un campo que su hash no cubre (la
 // ficha), eximida porque conserva su nombre; o la ejecución en una subcarpeta del repo, que eximiría una carpeta con el
 // nombre de la de constancias que no es la del repo (T-1722).
