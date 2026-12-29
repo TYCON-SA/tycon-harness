@@ -140,7 +140,8 @@ function huella(base, files, ctx) {
 function temporalDelSistema() {
   if (process.platform === 'win32') {
     // la que Windows le da a la cuenta, no la de TEMP o TMP
-    try { return path.join(require('../../lib/real-home.js').casaDeLaCuenta(), 'AppData', 'Local', 'Temp'); } catch (_e) { return os.tmpdir(); }
+    // la de la cuenta verdadera: con el cambio de casa de las pruebas, real-home.js sin decir a quién da la de prueba
+    try { return path.join(require('../../lib/real-home.js').casaDeLaCuenta({ userInfo: os.userInfo }), 'AppData', 'Local', 'Temp'); } catch (_e) { return os.tmpdir(); }
   }
   if (process.platform === 'darwin') {
     try {

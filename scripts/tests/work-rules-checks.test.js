@@ -53,7 +53,7 @@ function cli(args) {
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 const FULL = ['reviewers', 'adversarial-pass', 'human-plan'];
-const convertida = (id, repo, params, adds = ['reviewers', 'human-plan']) => ({ version: 1, id, name: `Concurrencia de ${repo}`, topic: 'folder',
+const convertida = (id, repo, params, adds = FULL) => ({ version: 1, id, name: `Concurrencia de ${repo}`, topic: 'folder',
   params, modes: 'all', adds, skippable: false, state: 'applied', source: 'converted' });
 
 // 🔴 Falla con: la huella que depende del orden de las claves o de las entradas, o una huella tan floja que no ve un glob distinto.
@@ -79,7 +79,7 @@ test('T13 WorkRules_Convertir_CadaReglaSuCopia @story-9.26 @ac-11', () => {
   for (const r of Object.values(a.salida.work_rules)) r.adds.push('live-check');
   const b = WR().convert({ tree, repos: [uno] });
   assert.deepEqual(b.salida.work_rules['superficie-uno'].adds, FULL);
-  assert.deepEqual(b.salida.work_rules['concurrencia-uno'].adds, ['reviewers', 'human-plan']);
+  assert.deepEqual(b.salida.work_rules['concurrencia-uno'].adds, FULL);
   assert.deepEqual(b.salida.work_rules['base-de-datos'].adds, FULL);
   for (const r of WR().FACTORY_RULES) assert.ok(!r.adds.includes('live-check'), r.id);
 });

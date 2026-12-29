@@ -49,6 +49,18 @@ function hashTree(dir) {
   })(dir);
   return out.join('\n');
 }
+/** Lo que cambió entre dos fotos de hashTree: «+ ruta» que apareció, «- ruta» que ya no está, «~ ruta» con otro contenido. */
+function treeChanges(before, after) {
+  const files = (photo) => new Map(photo.split('\n').filter(Boolean).map((l) => [l.slice(0, l.lastIndexOf(':')), l.slice(l.lastIndexOf(':') + 1)]));
+  const [a, b] = [files(before), files(after)];
+  return [...new Set([...a.keys(), ...b.keys()])].sort()
+    .flatMap((p) => (!a.has(p) ? [`+ ${p}`] : !b.has(p) ? [`- ${p}`] : a.get(p) !== b.get(p) ? [`~ ${p}`] : []));
+}
+/** Dos fotos iguales; si no, la falla nombra cada archivo que cambió. */
+function assertSameTree(before, after, label) {
+  const changes = treeChanges(before, after);
+  assert.deepStrictEqual(changes, [], `${label}: cambió ${changes.join(' · ')}`);
+}
 
 /** Una máquina de juguete: el repo de guías con sus hooks, las skills, una HOME y una lista propia. */
 function lab(t, { list, files, settings } = {}) {
@@ -284,7 +296,7 @@ test('T35 ApplyHooks_NoChangeNoRewrite_AtomicWithBackup_CheckWritesNothing_Repor
   const before = hashTree(L.home);
   const c = run(L, ['--check']);
   assert.strictEqual(c.status, 0, c.stderr);
-  assert.strictEqual(hashTree(L.home), before, '--check no escribe');
+  assertSameTree(before, hashTree(L.home), '--check no escribe');
   assert.match(c.report, /^ADDED:2$/m);
   // primera corrida: escribe, con copia
   const pieces = path.join(L.base, 'pieces.tsv');
@@ -2098,8 +2110,11 @@ function cloneLab(t, branch) {
   const tree = path.dirname(path.dirname(L.hooksDir));
   const env = { PATH: process.env.PATH, HOME: L.home, USERPROFILE: L.home, GIT_CONFIG_GLOBAL: path.join(L.base, 'no-config'), GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'lab', GIT_AUTHOR_EMAIL: 'lab@example.invalid', GIT_COMMITTER_NAME: 'lab', GIT_COMMITTER_EMAIL: 'lab@example.invalid' };
+  // sin el mantenimiento automático: después de cada commit git deja corriendo de fondo uno que crea y borra
+  // `.git/objects/maintenance.lock`, y cae entre las dos fotos de un árbol. Sólo en el armado: lo que lance el
+  // aplicador, con su git, sigue a la vista de la foto.
   const git = (...args) => {
-    const r = spawnSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: tree, env, encoding: 'utf8', windowsHide: true });
+    const r = spawnSync('git', ['-c', 'core.autocrlf=false', '-c', 'maintenance.auto=false', ...args], { cwd: tree, env, encoding: 'utf8', windowsHide: true });
     assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
     return r.stdout.trim();
   };
@@ -2177,14 +2192,15 @@ test('RetiredHook_WorkClone_NothingChanges_ByteByByte @T-2282', (t) => {
     const before = hashTree(tree);
     const r = run(L);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.strictEqual(hashTree(tree), before, branch);
+    assertSameTree(before, hashTree(tree), branch);
   }
   const { L, tree, git } = cloneLab(t, 'tycon/installed');
   const copy = path.join(L.base, 'copy');
   git('worktree', 'add', '-q', '-b', 'otra', copy);
   const before = [hashTree(copy), hashTree(tree)];
   assert.deepStrictEqual(mod.writeRetiredHookStubs(copy, RETIRED_IN_CLONE), []);
-  assert.deepStrictEqual([hashTree(copy), hashTree(tree)], before, 'una copia de trabajo del clon instalado');
+  assertSameTree(before[0], hashTree(copy), 'una copia de trabajo del clon instalado');
+  assertSameTree(before[1], hashTree(tree), 'el clon instalado, desde su copia de trabajo');
 });
 
 // 🔴 Falla con: que lo del clon cambie algo en una instalación que no lo es: un archivo de más en la versión bajada, un

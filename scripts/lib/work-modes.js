@@ -34,7 +34,7 @@
  *   completeMode(mode, { key }) → { mode, completed: [{ ruta, valor }], ignored: [{ ruta }], problems }
  *   validateMode(mode, { key }) → [<problema>, …], los del modo ya completado
  *   stepsOf(mode) → los ids de `steps.js` que corren en ese modo, en su orden
- *   priceLine(mode)     lo que cuesta el modo, en una frase
+ *   priceLine(mode, o)  lo que cuesta el modo, en una frase (`conLaFila: false` calla «pasa primero en la fila»)
  *
  * Línea de comandos:
  *   node scripts/lib/work-modes.js check [--tree <carpeta>]   los modos activos, el predeterminado, lo completado, lo ignorado y los problemas
@@ -52,7 +52,10 @@ const { steps: STEPS } = require(path.join(PIPELINE_LIB, 'steps.json'));
 const { LEVELS } = require(path.join(PIPELINE_LIB, 'models.js'));
 
 const VERSION = 1;
-const MODE_KEYS = Object.freeze(['version', 'id', 'name', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
+// `purpose`: para qué conviene el modo, en una frase (la leen el cuadro, la terminal de Codex y la página de los modos).
+// Es opcional y no se completa: un modo de la organización sin la suya no toma la de fábrica
+const MODE_KEYS = Object.freeze(['version', 'id', 'name', 'purpose', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
+const SIN_COMPLETAR = Object.freeze(['steps', 'purpose']);
 const STEP_KEYS = Object.freeze(['on', 'checks', 'max_rounds', 'level', 'effort', 'actions']);
 const STORY_VALUES = Object.freeze(['full', 'short', 'none']);
 const EFFORTS = Object.freeze(['low', 'medium', 'high', 'max']);
@@ -85,7 +88,7 @@ const ACTIONS_MAX = 5;
 const ACTION_ROW_KEYS = Object.freeze(['action', 'stop_on_fail']);
 const ACTION_REF_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-// Los controles de adentro de un paso (las nueve casillas) viven con lo que lee una corrida, en run-facts.js: el freno
+// Los controles de adentro de un paso (las casillas) viven con lo que lee una corrida, en run-facts.js: el freno
 // que pregunta si una casilla corre los necesita sin subir hasta acá. Es el mismo objeto.
 const { MODE_CHECKS } = require(path.join(PIPELINE_LIB, 'run-facts.js'));
 const checksOfStep = (stepId) => MODE_CHECKS.filter((c) => c.step === stepId).map((c) => c.id);
@@ -96,7 +99,7 @@ const deepFreeze = (o) => {
 };
 
 /** Un modo de fábrica: `on` es la lista de pasos que no son del núcleo y van prendidos; `checks`, las casillas prendidas. */
-function factoryMode({ id, name, isDefault = false, story, delegate, priority = false, on, checks, rounds = 3, tuned = {} }) {
+function factoryMode({ id, name, purpose, isDefault = false, story, delegate, priority = false, on, checks, rounds = 3, tuned = {} }) {
   const steps = {};
   for (const s of MODE_STEPS) {
     const t = tuned[s.id] || {};
@@ -109,7 +112,7 @@ function factoryMode({ id, name, isDefault = false, story, delegate, priority = 
       actions: { before: [], after: [] },
     };
   }
-  return { version: VERSION, id, name, default: isDefault, archived: false, delegate, priority, story, steps };
+  return { version: VERSION, id, name, purpose, default: isDefault, archived: false, delegate, priority, story, steps };
 }
 
 const ALL_OPTIONAL_STEPS = MODE_STEPS.filter((s) => !s.core).map((s) => s.id);
@@ -120,18 +123,18 @@ const conCiFix = (id, checks) => (CI_FIX_EN.includes(id) ? [...checks, 'ci_fix']
 /** Los cuatro de fábrica, en el orden en que se ofrecen. `new-feature` es el de más controles y el predeterminado. */
 const FACTORY_MODES = deepFreeze([
   factoryMode({
-    id: 'new-feature', name: 'Funcionalidad nueva', isDefault: true, story: 'full', delegate: true,
+    id: 'new-feature', name: 'Funcionalidad nueva', purpose: 'Para algo nuevo que va a usar alguien.', isDefault: true, story: 'full', delegate: true,
     on: ALL_OPTIONAL_STEPS,
-    checks: conCiFix('new-feature', ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'final_summary']),
+    checks: conCiFix('new-feature', ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'final_summary']),
     tuned: { 'plan-review': { level: 'strong', effort: 'high' }, 'adversarial-pass': { level: 'max', effort: 'high' } },
   }),
   factoryMode({
-    id: 'improvement', name: 'Mejora', story: 'short', delegate: true,
+    id: 'improvement', name: 'Mejora', purpose: 'Para mejorar algo que ya existe y ya se usa.', story: 'short', delegate: true,
     on: ['validate-story', 'plan', 'approve-plan', 'reviewers'],
-    checks: conCiFix('improvement', ['tests_first', 'mutation', 'final_summary']),
+    checks: conCiFix('improvement', ['by_person', 'tests_first', 'mutation', 'final_summary']),
   }),
-  factoryMode({ id: 'small-change', name: 'Cambio chico', story: 'none', delegate: false, on: [], checks: conCiFix('small-change', ['final_summary']) }),
-  factoryMode({ id: 'urgent', name: 'Urgencia', story: 'none', delegate: false, priority: true, on: [], checks: conCiFix('urgent', []), rounds: 1 }),
+  factoryMode({ id: 'small-change', name: 'Cambio chico', purpose: 'Para un arreglo chico que no necesita historia.', story: 'none', delegate: false, on: [], checks: conCiFix('small-change', ['final_summary']) }),
+  factoryMode({ id: 'urgent', name: 'Urgencia', purpose: 'Para algo roto que no puede esperar: pasa primero.', story: 'none', delegate: false, priority: true, on: [], checks: conCiFix('urgent', []), rounds: 1 }),
 ]);
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -144,6 +147,17 @@ const CARE = deepFreeze({
   mode: { version: VERSION, default: false, archived: false, delegate: false, priority: false, story: 'full' },
   step: { max_rounds: 3, level: 'balanced', effort: 'medium', actions: { before: [], after: [] } },
 });
+
+/**
+ * Lo que vale una casilla que no escribe un modo con el id de uno de fábrica: lo de ese modo. Quién aprueba el plan y qué
+ * miradas lo revisan dependen de «Revisar el plan», que la organización pudo cambiar: sin revisión aprueba una persona, y
+ * con una que fábrica no trae corren las miradas del modo predeterminado.
+ */
+function factoryCheck(factory, c, reviewsPlan) {
+  if (c.id === 'by_person') return !reviewsPlan;
+  const from = c.lens && !factory.steps[c.step].on ? FACTORY_MODES[0] : factory;
+  return from.steps[c.step].checks[c.id];
+}
 
 /**
  * Una copia de `mode` con lo que le falta, lo que se completó, lo que esta versión no conoce y los problemas que quedan.
@@ -165,7 +179,7 @@ function completeMode(mode, { key } = {}) {
 
   ignore(out, MODE_KEYS, '');
   const base = factory || { ...CARE.mode, id, name: id };
-  for (const k of MODE_KEYS) if (k !== 'steps') fill(out, k, k, base[k]);
+  for (const k of MODE_KEYS) if (!SIN_COMPLETAR.includes(k)) fill(out, k, k, base[k]);
   if (out.steps === undefined) out.steps = {};
   if (isObject(out.steps)) {
     ignore(out.steps, STEP_IDS, 'steps.');
@@ -188,7 +202,7 @@ function completeMode(mode, { key } = {}) {
         ignore(step.checks, MODE_CHECKS.map((c) => c.id), `${at}.checks.`);
         for (const c of MODE_CHECKS.filter((x) => x.step === s.id)) {
           const canCheck = step.on === true && !noStory(c) && (!c.needsCheck || step.checks[c.needsCheck] === true);
-          fill(step.checks, c.id, `${at}.checks.${c.id}`, canCheck && (from ? from.checks[c.id] : c.cuida), list);
+          fill(step.checks, c.id, `${at}.checks.${c.id}`, canCheck && (factory ? factoryCheck(factory, c, isObject(out.steps['plan-review']) && out.steps['plan-review'].on === true) : c.cuida), list);
         }
       }
       if (whole) completed.push({ ruta: at, valor: step });
@@ -295,7 +309,10 @@ function actionProblems(stepId, { on, actions }, add) {
   if (alguna && on === false) add(at, 'el paso está apagado: no lleva acciones extra');
 }
 
-/** Los pasos y las casillas prendidos que necesitan algo apagado, y los pasos del núcleo apagados. */
+/**
+ * Los pasos y las casillas prendidos que necesitan algo apagado, los pasos del núcleo apagados, y un plan que nadie
+ * miraría: revisado sin ninguna mirada, o sin revisar y sin una persona que lo apruebe.
+ */
 function dependencyProblems(mode, label) {
   const out = [];
   const on = (id) => mode.steps[id].on === true;
@@ -317,6 +334,13 @@ function dependencyProblems(mode, label) {
       }
     }
   }
+  const lenses = MODE_CHECKS.filter((c) => c.lens);
+  if (on('plan-review') && !lenses.some((c) => mode.steps[c.step].checks[c.id] === true)) {
+    out.push(`${label}: steps.plan-review.checks: «Revisar el plan» sin ninguna mirada no revisa nada: prendé al menos una (${lenses.map((c) => c.id).join(', ')})`);
+  }
+  if (on('approve-plan') && !on('plan-review') && mode.steps['approve-plan'].checks.by_person !== true) {
+    out.push(`${label}: steps.approve-plan.checks.by_person: la revisión automática no puede aprobar un plan que el modo no revisa: prendé «Revisar el plan» (steps.plan-review.on) o «lo aprueba una persona» (by_person)`);
+  }
   return out;
 }
 
@@ -331,11 +355,11 @@ function stepsOf(mode) {
  * Lo que cuesta un modo ya completado, en una frase: «9 pasos · no trae Revisar el plan, Revisión a fondo ni Probar en
  * vivo». Un modo con prioridad lo dice primero.
  */
-function priceLine(mode) {
+function priceLine(mode, { conLaFila = true } = {}) {
   const missing = MODE_STEPS.filter((s) => CONTROL_STEPS.includes(s.id) && mode.steps[s.id].on !== true).map((s) => s.name);
   const last = missing.length - 1;
   const not = last > 0 ? `${missing.slice(0, last).join(', ')} ni ${missing[last]}` : missing[0];
-  return [...(mode.priority ? ['pasa primero en la fila'] : []), `${stepsOf(mode).length} pasos`, ...(not ? [`no trae ${not}`] : [])].join(' · ');
+  return [...(mode.priority && conLaFila ? ['pasa primero en la fila'] : []), `${stepsOf(mode).length} pasos`, ...(not ? [`no trae ${not}`] : [])].join(' · ');
 }
 
 const withSource = (mode, source) => ({ ...clone(mode), source });

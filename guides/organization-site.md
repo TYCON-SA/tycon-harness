@@ -514,6 +514,26 @@ a cargar la página:
 Los modos, las acciones y las reglas salen de los mismos lectores con que corre el arnés: la pestaña no los edita. Con
 los modos apagados, la pestaña es la de siempre.
 
+**Modos de trabajo, cada modo dibujado.** Con los modos prendidos, arriba del selector hay un enlace a una página aparte
+(`/como-trabaja/modos`), también sólo para quien mantiene. Arriba, los modos activos, con el predeterminado marcado; los
+archivados, aparte y plegados. En el medio, el modo elegido como una columna de tarjetas, una por paso y con el nombre de
+las pantallas:
+
+- Cada tarjeta dice quién hace el paso: el arnés, la sesión del dev, un agente aparte o una persona. «Aprobar el plan» es
+  la parada de la caja «El plan», debajo de «Armar el plan» y «Revisar el plan».
+- Un paso que el modo no hace queda en un renglón, apagado, con «no lo hace». Los cuatro que ningún modo saca llevan
+  candado. Un paso que una regla de tu organización le suma al modo sale punteado: «a veces, si toca algo delicado».
+- A la izquierda, las vueltas con su tope: «si hay errores, hasta 3 veces».
+
+Al tocar una tarjeta, al costado sale su ficha: qué hace, quién, sus vueltas, su nivel y esfuerzo donde los usa, qué
+controla adentro y sus acciones extra, como texto. Sin ficha abierta, al costado van los datos del modo: si lleva
+historia, si pasa primero en la fila, cuántos pasos hace, cuáles no trae y cuáles suma si toca algo delicado. Abajo, lo
+que en cualquier modo decide una persona.
+
+Sólo se mira: no hay nada para cambiar. Un modo roto se lista arriba con su motivo, y se arregla a mano en el repo del
+perfil. Sin el repo del perfil, la página dice lo mismo que Configuración y dibuja los cuatro de fábrica. Con los modos
+apagados, la página dice que están apagados.
+
 <!-- maintainers-only -->
 ### Horas y tokens
 

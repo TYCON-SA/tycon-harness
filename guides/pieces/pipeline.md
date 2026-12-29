@@ -150,13 +150,13 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/rule-check.js — qué regla pide cada control
 
-**Qué es:** Le pone nombre al riesgo alto de hoy: con historia lo decide `computeDelicate`, sin historia `riesgoDeArchivos`, y esta pieza dice qué regla lo pide, por qué archivo y qué controles le faltan al modo. Lo que los temas verían de más va aparte (`sombra`) y nunca se suma.
+**Qué es:** Le pone nombre al riesgo alto de hoy (`computeDelicate` con historia, `riesgoDeArchivos` sin ella): qué regla lo pide, por qué archivo y qué controles le faltan al modo. Lo que los temas verían de más va aparte (`sombra`) y nunca se suma.
 
-**Por qué existe:** Para que una persona vea «revisores y pase: lo pide la regla Base de datos, por x.sql» sin que cambie lo que se pide.
+**Por qué existe:** Para que una persona vea «lo pide la regla Base de datos, por x.sql» sin que cambie lo que se pide.
 
-**Quién la usa:** Con modo de trabajo: el cierre de los pasos (`workMode.sumados`, que la oficina lee con `renglones`), la revisión del plan, el portón del pase, el cierre de la tanda y la ficha de espera. Sin modo, nadie.
+**Quién la usa:** Con modo: el cierre de los pasos (`workMode.sumados`), la revisión del plan, el portón del pase, el cierre de la tanda y la ficha de espera. En el camino corto: `adhoc test` guarda la sombra en el carril y en el registro (`reglas-de-trabajo`); el freno de guardar nombra la regla.
 
-**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/rule-check.test.js`
+**Dónde se prueba:** `rule-check.test.js` y `save-brake-rules.test.js`, en `skills/tycon-pipeline/scripts/tests/`
 
 ## scripts/tools/risk-vs-topics.js — lo que la regla de hoy marca y los temas no
 
@@ -246,9 +246,19 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que un cambio sin historia pueda mostrar que se probó andando, y sobre qué código.
 
-**Quién la usa:** la sesión, a mano: `lane-live-check.js --pass-if '<qué tiene que pasar>' -- <comando>`.
+**Quién la usa:** la sesión, a mano: `lane-live-check.js --pass-if '<qué tiene que pasar>' -- <comando>`. La lee el freno de guardar (`mode-owed.js`).
 
 **Dónde se prueba:** `lane-live-check.test.js` del pipeline
+
+## skills/tycon-pipeline/scripts/lib/mode-owed.js — qué pide guardar por el modo del camino corto
+
+**Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y qué le falta. Cada cosa vale con su constancia, y cambiar código después la vence. Sin modo no pide nada; lo de riesgo alto se pide igual con cualquiera; la suspensión del perfil no la apaga. Lo que sin historia todavía no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la salida de los modos (9.24).**
+
+**Por qué existe:** Para que elegir un modo con revisores valga lo mismo con historia o sin ella.
+
+**Quién la usa:** el freno de guardar (`save-brake.js`) y los comandos de revisores del camino corto (`pipeline-lane.js`).
+
+**Dónde se prueba:** `mode-owed.test.js` del pipeline, y `mode-owed-save.json` en el banco de controles
 
 ## skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué
 

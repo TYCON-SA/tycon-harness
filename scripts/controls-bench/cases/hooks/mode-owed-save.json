@@ -1,0 +1,107 @@
+{
+  "__doc": "Lo que trae el modo de trabajo de un camino corto se pide al guardar (skills/tycon-pipeline/scripts/lib/mode-owed.js). El pase, la prueba en vivo, el riesgo alto y la suspensión los cubre mode-owed.test.js.",
+  "hooks": [
+    {
+      "hook": "on-pre-commit.js (lo que pide el modo del camino corto)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-pre-commit.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "modo-con-revisores-sin-constancia-frena",
+          "type": "must-block",
+          "_por_que": "el camino corto lleva un modo que trae los revisores, sin nada de riesgo alto: con las pruebas en verde y sin los revisores, no guarda, y dice qué modo lo pide y cómo se hace.",
+          "env": {
+            "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba",
+            "TYCON_PACKS_DEFAULT": "all"
+          },
+          "setup": [
+            "git init -q --bare -b main ../origen-modo.git && git init -q -b main . && git remote add origin ../origen-modo.git && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git push -q origin main && git remote set-head origin main && git checkout -q -b arreglo",
+            "mkdir -p src && echo x > src/a.js && git add -A",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); B=$(git rev-parse HEAD); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[\"%s/src/a.js\"],\"workMode\":{\"id\":\"improvement\",\"nombre\":\"Mejora\",\"huella_modo\":\"h\",\"en\":\"\",\"tanda\":null,\"pasos\":[\"start\",\"implement\",\"run-tests\",\"reviewers\",\"findings\",\"prepare-commit\"],\"topes\":{\"reviewers\":3,\"plan-review\":null,\"run-tests\":3},\"checks\":{}},\"bases\":{\"%s\":{\"sha\":\"%s\",\"traida\":true,\"ts\":\"%s\"}},\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$D\" \"$D\" \"$B\" \"$T\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-modo.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-modo\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "node -e 'const fs=require(\"fs\");const p=process.env.HOME+\"/.claude/.tycon-pipeline/adhoc/bench-modo.json\";const a=JSON.parse(fs.readFileSync(p,\"utf8\"));const c=require(process.env.SKILLS+\"/skills/tycon-pipeline/scripts/lib/adhoc-base.js\").constanciaDelCarril(a);const at=new Date().toISOString();a.pruebas={comando:\"npm test\",codigo:0,at,huella:c.huella,salida:\"ok\"};fs.writeFileSync(p,JSON.stringify(a));'",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
+          ],
+          "stdin": {
+            "session_id": "bench-modo",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m 'feat: x'"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "faltan los revisores",
+              "modo «Mejora»",
+              "advisors --adhoc"
+            ]
+          }
+        },
+        {
+          "id": "modo-con-revisores-con-constancia-pasa",
+          "type": "must-not-block",
+          "_por_que": "el mismo camino corto con los revisores hechos sobre lo que se guarda: el commit pasa.",
+          "env": {
+            "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba",
+            "TYCON_PACKS_DEFAULT": "all"
+          },
+          "setup": [
+            "git init -q --bare -b main ../origen-modo.git && git init -q -b main . && git remote add origin ../origen-modo.git && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git push -q origin main && git remote set-head origin main && git checkout -q -b arreglo",
+            "mkdir -p src && echo x > src/a.js && git add -A",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); B=$(git rev-parse HEAD); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[\"%s/src/a.js\"],\"workMode\":{\"id\":\"improvement\",\"nombre\":\"Mejora\",\"huella_modo\":\"h\",\"en\":\"\",\"tanda\":null,\"pasos\":[\"start\",\"implement\",\"run-tests\",\"reviewers\",\"findings\",\"prepare-commit\"],\"topes\":{\"reviewers\":3,\"plan-review\":null,\"run-tests\":3},\"checks\":{}},\"bases\":{\"%s\":{\"sha\":\"%s\",\"traida\":true,\"ts\":\"%s\"}},\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$D\" \"$D\" \"$B\" \"$T\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-modo.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-modo\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "node -e 'const fs=require(\"fs\");const p=process.env.HOME+\"/.claude/.tycon-pipeline/adhoc/bench-modo.json\";const a=JSON.parse(fs.readFileSync(p,\"utf8\"));const c=require(process.env.SKILLS+\"/skills/tycon-pipeline/scripts/lib/adhoc-base.js\").constanciaDelCarril(a);const at=new Date().toISOString();a.pruebas={comando:\"npm test\",codigo:0,at,huella:c.huella,salida:\"ok\"};a.revisores={...c,at,ran:[\"tycon-plugin-tests-coverage\"],expected:[\"tycon-plugin-tests-coverage\"]};fs.writeFileSync(p,JSON.stringify(a));'",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
+          ],
+          "stdin": {
+            "session_id": "bench-modo",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m 'feat: x'"
+            }
+          },
+          "expect": {
+            "exit": 0,
+            "stderr_not_re": [
+              "faltan los revisores"
+            ]
+          }
+        },
+        {
+          "id": "modo-con-revisores-codigo-cambiado-despues-frena",
+          "type": "must-block",
+          "_por_que": "con los revisores hechos, el código cambia y las pruebas corren otra vez: lo revisado ya no es lo que se guarda, y vuelve a pedirlos.",
+          "env": {
+            "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba",
+            "TYCON_PACKS_DEFAULT": "all"
+          },
+          "setup": [
+            "git init -q --bare -b main ../origen-modo.git && git init -q -b main . && git remote add origin ../origen-modo.git && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git push -q origin main && git remote set-head origin main && git checkout -q -b arreglo",
+            "mkdir -p src && echo x > src/a.js && git add -A",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); B=$(git rev-parse HEAD); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[\"%s/src/a.js\"],\"workMode\":{\"id\":\"improvement\",\"nombre\":\"Mejora\",\"huella_modo\":\"h\",\"en\":\"\",\"tanda\":null,\"pasos\":[\"start\",\"implement\",\"run-tests\",\"reviewers\",\"findings\",\"prepare-commit\"],\"topes\":{\"reviewers\":3,\"plan-review\":null,\"run-tests\":3},\"checks\":{}},\"bases\":{\"%s\":{\"sha\":\"%s\",\"traida\":true,\"ts\":\"%s\"}},\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$D\" \"$D\" \"$B\" \"$T\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-modo.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-modo\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "node -e 'const fs=require(\"fs\");const p=process.env.HOME+\"/.claude/.tycon-pipeline/adhoc/bench-modo.json\";const a=JSON.parse(fs.readFileSync(p,\"utf8\"));const c=require(process.env.SKILLS+\"/skills/tycon-pipeline/scripts/lib/adhoc-base.js\").constanciaDelCarril(a);const at=new Date().toISOString();a.pruebas={comando:\"npm test\",codigo:0,at,huella:c.huella,salida:\"ok\"};a.revisores={...c,at,ran:[\"tycon-plugin-tests-coverage\"],expected:[\"tycon-plugin-tests-coverage\"]};fs.writeFileSync(p,JSON.stringify(a));'",
+            "echo cambio > src/a.js && git add -A",
+            "node -e 'const fs=require(\"fs\");const p=process.env.HOME+\"/.claude/.tycon-pipeline/adhoc/bench-modo.json\";const a=JSON.parse(fs.readFileSync(p,\"utf8\"));const c=require(process.env.SKILLS+\"/skills/tycon-pipeline/scripts/lib/adhoc-base.js\").constanciaDelCarril(a);const at=new Date().toISOString();a.pruebas={comando:\"npm test\",codigo:0,at,huella:c.huella,salida:\"ok\"};fs.writeFileSync(p,JSON.stringify(a));'",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
+          ],
+          "stdin": {
+            "session_id": "bench-modo",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m 'feat: x'"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "faltan los revisores",
+              "modo «Mejora»",
+              "advisors --adhoc",
+              "no la reconozco"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

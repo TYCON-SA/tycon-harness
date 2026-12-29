@@ -129,7 +129,8 @@ test('CadaVezQueActua_LoAnota — programa, casa anterior y nueva, en un rengló
   for (const HOME of [CASA_A, CASA_B]) assert.strictEqual(spawnSync(process.execPath, [programa], { env: { ...env, HOME }, encoding: 'utf8' }).stdout.trim(), HOME);
   // con `-e`, lo que sigue al código es un argumento, no el nombre del programa
   assert.strictEqual(spawnSync(process.execPath, ['-e', DICE, 'un-argumento'], { env: { ...env, HOME: CASA_A }, encoding: 'utf8' }).stdout.trim(), CASA_A);
-  assert.deepStrictEqual(fs.readdirSync(dir), [], 'la carpeta de la suite queda como estaba');
+  // la casa de la cuenta que le arma el entorno a toda suite no es algo que anotó la pieza
+  assert.deepStrictEqual(fs.readdirSync(dir).filter((n) => n !== LAB.CUENTA_DE_LA_SUITE), [], 'la carpeta de la suite queda como estaba');
   const notas = fs.readFileSync(env.SUITE_HOME_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepStrictEqual(notas[1], { program: 'programa.js', from: REAL, to: CASA_B });
   const renglones = LAB.casasSeguidas(dir, 'tests/x.test.js');
@@ -343,7 +344,10 @@ test('MacYLinux_NadaCambia — ni una variable, ni lo que lee Node', () => {
     const dir = path.join(carpeta(`otra-${plataforma}`), 'tmp');
     fs.mkdirSync(dir);
     const env = LAB.entornoDeSuite({ PATH: '/bin', HOME: REAL, USERPROFILE: REAL }, dir, { plataforma });
-    assert.deepStrictEqual(Object.keys(env).sort(), ['HOME', 'NODE_DISABLE_COMPILE_CACHE', 'PATH', 'TEMP', 'TMP', 'TMPDIR', 'USERPROFILE'], plataforma);
+    // NODE_OPTIONS y TYCON_TEST_ACCOUNT_HOME son la casa de la cuenta de la suite, en todo sistema (test-isolation.test.js);
+    // la pieza que sigue a HOME no va
+    assert.deepStrictEqual(Object.keys(env).sort(), ['HOME', 'NODE_DISABLE_COMPILE_CACHE', 'NODE_OPTIONS', 'PATH', 'TEMP', 'TMP', 'TMPDIR', 'TYCON_TEST_ACCOUNT_HOME', 'USERPROFILE'], plataforma);
+    assert.doesNotMatch(env.NODE_OPTIONS, /suite-home-follow/, plataforma);
     assert.deepStrictEqual(LAB.casasSeguidas(dir, 'tests/x.test.js'), []);
   }
 });
