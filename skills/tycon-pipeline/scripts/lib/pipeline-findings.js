@@ -683,7 +683,7 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
     if (!marker || !marker.workMode || !approvals.POR_FALTA.has(regla)) return false;
     const suya = require('./run-dir.js').carpetaDelMarcador(marker, storyId, codeRepo, { create: false }).dir;
     if (!suya || !same(suya, runDir)) return false;
-    const { PERDONES } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'work-mode-gate.js'));
+    const { PERDONES } = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-gate.js'));
     const fila = PERDONES.find((x) => x.reglas.includes(regla));
     const perdona = !!fila && fila.apagados.every((paso) => !require('./run-mode.js').has(marker, paso));
     if (perdona) perdonadas.add(regla);
