@@ -20,6 +20,9 @@ const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 const oa = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
 const hook = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
+const { modoAlArrancar } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
+const { fakeHomeEnv } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
+const { cuentaDePrueba } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
 
 const NOW = Date.parse('2026-12-06T13:00:00Z');
 const ago = (min) => NOW - min * 60000;
@@ -137,7 +140,12 @@ for (const total of SIZES) {
     const env = makeEnv(total);
     const { box, result } = openList(env);
     assert.equal(result.ok, false);
-    assert.equal(result.cuadro, undefined, 'no se abre otro cuadro encima de la lista');
+    assert.equal(result.cuadro.questions, undefined, 'no se abre otro cuadro encima de la lista');
+    // lo que muestran las entradas es el motivo: trae la lista entera y cómo se sigue con lo que conteste
+    assert.ok(result.motivo.includes(result.lista), 'el motivo trae la lista');
+    assert.match(result.motivo, /work-mode-choice\.js" pick --seal "modo de trabajo · sesión ses-1 · código [0-9a-f]{12}" --answer /);
+    // una ejecución con historia no arranca: sin esta pausa, seguiría sin modo como si no faltara elegir
+    assert.equal(modoAlArrancar({ eleccion: result }).id, 'modo-sin-elegir');
     const list = rows(result.lista);
     assert.deepEqual(list.map((r) => r.n), Array.from({ length: total }, (_, i) => i + 1));
     const all = WM.readModes({ tree: env.tree }).active.map((m) => m.name);
@@ -295,7 +303,8 @@ test('WorkModeList_SinFrase: el renglón queda con su nombre y lo que cuesta, si
   const env = makeEnv(7, [orgMode('mudo', 'Modo sin frase')]);
   const { result } = openList(env);
   const row = rows(result.lista).find((r) => r.name === 'Modo sin frase');
-  assert.match(row.rest, /^ — 9 pasos$/);
+  const steps = WM.stepsOf(WM.readModes({ tree: env.tree }).active.find((m) => m.id === 'mudo')).length;
+  assert.equal(row.rest, ` — ${steps} pasos`);
   assert.doesNotMatch(result.lista, /undefined|null|· ·|— ·/);
 });
 
@@ -353,7 +362,40 @@ test('WorkModeList_EnOther: el nombre exacto elige, como hoy; un número o un no
   }
 });
 
-test('WorkModeList_LosModosCambiaron: un número de la lista de antes no lleva a otro modo', () => {
+test('WorkModeList_CambiarDeModo: `choose` da la misma lista, y sin el click sigue el modo de antes', () => {
+  const env = makeEnv(20);
+  const o = { live: true, ahora: NOW, casa: env.home, repo: env.dir, tree: env.tree, sesion: 'ses-1', base: 'main', packsDir: tmp('wml-packs-') };
+  const { pregunta, sello } = WMC.choose(o).cuadro;
+  answer(env, { [pregunta]: 'Mejora' }, { min: 9 });
+  assert.equal(WMC.choose({ ...o, ahora: ago(8) }).registro.nombre, 'Mejora');
+  answer(env, { [pregunta]: 'Ver los demás (17)' }, { min: 5 });
+  const asked = WMC.choose(o);
+  assert.equal(asked.ok, false);
+  assert.equal(asked.cuadro.questions, undefined);
+  assert.equal(rows(asked.lista).length, 20);
+  assert.equal(WMC.read({ repo: env.dir, casa: env.home }).vigente.nombre, 'Mejora', 'pedir la lista no cambia el modo');
+  const picked = pick(env, sello, 'funcionalidad nueva');
+  answer(env, { [picked.cuadro.questions[0].question]: 'Funcionalidad nueva' }, { min: 3 });
+  assert.equal(WMC.choose(o).registro.nombre, 'Funcionalidad nueva');
+});
+
+test('WorkModeList_LineaDeComandos: `pick` da el cuadro por la salida; lo que no existe se dice, sin elegir', () => {
+  const env = makeEnv(4);
+  // la línea de comandos lee el perfil de la máquina: la lista se guarda con los modos de fábrica y uno más, que ella no ve
+  const cli = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'), 'pick', ...args],
+    { encoding: 'utf8', windowsHide: true, env: { ...process.env, ...fakeHomeEnv(env.home), ...cuentaDePrueba(env.home), TYCON_PROFILE: '0' } });
+  const none = cli('--seal', 'modo de trabajo · sesión ses-1 · código 000000000000', '--answer', '5');
+  assert.equal(none.status, 1, none.stderr);
+  assert.match(none.stdout, /ese sello no es el de una lista .*Todavía no elegiste/);
+  const more = { ...env, tree: makeTree(5) };
+  const { seal } = openList(more);
+  const changed = cli('--seal', seal, '--answer', '1');
+  assert.equal(changed.status, 1, changed.stderr);
+  assert.match(changed.stdout, /los modos cambiaron/);
+  assertNothingChosen(env, 'la línea de comandos');
+});
+
+test('WorkModeList_LosModosCambiaron:un número de la lista de antes no lleva a otro modo', () => {
   const env = makeEnv(20);
   const { seal, result } = openList(env);
   const { name } = rows(result.lista)[4];
@@ -395,6 +437,7 @@ test('WorkModeList_Coordinadora: el propuesto va primero, la tarea contestada si
   assert.equal(open(0, makeRepo('wt/uno'), 6).ok, true, 'la contestada se abre');
   const pending = open(1, env.dir, 6);
   assert.equal(pending.ok, false);
+  assert.ok(pending.motivo.includes(pending.lista), 'la coordinadora la ve en lo que contesta `open`');
   const list = rows(pending.lista);
   assert.equal(list.length, 20);
   assert.equal(list[0].name, 'Urgencia');
