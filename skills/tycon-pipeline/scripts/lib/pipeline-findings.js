@@ -636,8 +636,12 @@ function projectRunToStoryRepo(runDir, storyPath) {
 // vuelve a proyectar y se vuelve a mirar: así se ponen al día las corridas que anotaron sólo en el repo del código. Con
 // la maqueta aprobada, la corrida abierta trae además su línea, también con un solo repo. Las carpetas son las que mira
 // el portón (`carpetasDeCorrida`: la raíz y las subcarpetas de primer nivel).
-// Devuelve { medido, motivo?, storyRepo, mismo, proyecciones, faltas: [{ corrida, dir, regla, detalle, abierta }] }.
-function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, maquetaAprobada, ref = 'origin/main' }) {
+// Con `marker`, el de la corrida abierta: si su modo de trabajo no tiene el paso del plan ni se le sumó, a ella no se le
+// pide el registro ni la aprobación del plan (`noLoTieneElModo`). Sin él, o sin modo, se piden siempre. A una corrida
+// vieja se le piden siempre, aunque el portón también se las perdone.
+// Devuelve { medido, motivo?, storyRepo, mismo, proyecciones, faltas: [{ corrida, dir, regla, detalle, abierta }],
+// perdonadas: [regla] }.
+function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, maquetaAprobada, marker = null, ref = 'origin/main' }) {
   const ec = require('./evidence-config.js');
   const approvals = require('./approvals.js');
   const storyRepo = storyPath ? ec.discoverRepoRoot(storyPath) : null;
@@ -671,6 +675,20 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
   const exenta = (() => {
     try { return /^advisors_exempt:\s*true\b/m.test((fs.readFileSync(storyPath, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || ''); } catch { return false; }
   })();
+  // Qué pasos apagados perdonan cada falta lo dice la tabla del portón (work-mode-gate.js `PERDONES`); si la corrida los
+  // tiene, `has`, que cuenta los sumados. Si la carpeta del marcador no está, `resolveRunDir` da otra de la historia: ésa
+  // no es la abierta y no se le perdona nada. Lo perdonado sale en `perdonadas`.
+  const perdonadas = new Set();
+  const noLoTieneElModo = (regla) => {
+    if (!marker || !marker.workMode || !approvals.POR_FALTA.has(regla)) return false;
+    const suya = require('./run-dir.js').carpetaDelMarcador(marker, storyId, codeRepo, { create: false }).dir;
+    if (!suya || !same(suya, runDir)) return false;
+    const { PERDONES } = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-gate.js'));
+    const fila = PERDONES.find((x) => x.reglas.includes(regla));
+    const perdona = !!fila && fila.apagados.every((paso) => !require('./run-mode.js').has(marker, paso));
+    if (perdona) perdonadas.add(regla);
+    return perdona;
+  };
   const juzgar = (dir, abiertaAca) => {
     let roster = null;
     const rosterPath = path.join(dir, 'review-roster.json');
@@ -683,7 +701,8 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
     const registro = approvals.leer(dir);
     // `advisors_exempt` perdona que falte el registro o el plan, como en el portón; un registro malo frena igual.
     const anterior = approvals.anteriorAlControl(dir, path.basename(dir), ref);
-    const p = approvals.problemasDelRegistro({ registro, roster, anterior }).filter((x) => !(exenta && approvals.POR_FALTA.has(x.regla))).slice(0, 1);
+    const p = approvals.problemasDelRegistro({ registro, roster, anterior })
+      .filter((x) => !(exenta && approvals.POR_FALTA.has(x.regla)) && !(abiertaAca && noLoTieneElModo(x.regla))).slice(0, 1);
     if (maquetaAprobada && abiertaAca && !p.length) {
       const m = approvals.faltaLaMaqueta(registro);
       if (m) p.push(m);
@@ -711,7 +730,7 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
     faltas.push({ corrida: abierta || '(sin carpeta de la corrida)', dir: null, regla: 'sin-aprobacion-de-la-maqueta',
       detalle: 'la maqueta se aprobó y la corrida no está en el repo de la story', abierta: true });
   }
-  return { medido: true, storyRepo, mismo, proyecciones, faltas };
+  return { medido: true, storyRepo, mismo, proyecciones, faltas, perdonadas: [...perdonadas] };
 }
 
 // Lo que la corrida no pudo medir, para que el informe de «Hallazgos» lo diga: el chequeo de dependencias
