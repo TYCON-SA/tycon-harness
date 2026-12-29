@@ -109,7 +109,7 @@ flowchart TB
     r1m --> r2["<b>Programar con la prueba primero</b><br/>al guardar, el arnés avisa si fue al revés"]
     r2 --> r3["<b>Correr sus pruebas</b>"]
     r3 --> r3c["<b>Validar contra la maqueta</b><br/>si tiene pantalla · el arnés compara los textos"]
-    r3c --> r4["<b>Revisores y pase adversarial</b><br/>sólo con riesgo alto"]
+    r3c --> r4["<b>Revisores y revisión a fondo</b><br/>sólo con riesgo alto"]
   end
   subgraph historia [" "]
     direction TB
@@ -120,7 +120,7 @@ flowchart TB
     h3m --> h4["<b>Programar con las pruebas primero</b>"]
     h4 --> h5["<b>Correr las pruebas</b>"]
     h5 --> h6["<b>Revisores</b><br/>elegidos según el cambio"]
-    h6 --> h7["<b>Pase adversarial</b><br/>no en una historia chica de riesgo bajo ni en sólo documentos o pruebas"]
+    h6 --> h7["<b>Revisión a fondo</b><br/>no en una historia chica de riesgo bajo ni en sólo documentos o pruebas"]
     h7 --> h8["<b>Probar en vivo, criterio por criterio</b><br/>👤 Vos firmás lo que no se pudo probar en vivo"]
     h8 --> hq["<b>Armar la guía de QA</b><br/>si se puede operar a mano · la arma el agente"]
     hq --> h9["<b>Validar contra la maqueta</b><br/>si tiene pantalla · el arnés compara los textos"]

@@ -151,7 +151,7 @@ use the normal mode.
   nothing.
 - `Workflow` tool: `agent(prompt, { isolation: 'worktree' })` — **expensive** (~200-500 ms of setup + disk per agent):
   use it ONLY when ≥2 agents **mutate files** in parallel (mass migrations, batch codemods). It does not apply to the
-  pipeline's reviewers nor to its adversarial pass: the hunters compile and run probes but do not edit the repo.
+  pipeline's reviewers nor to its deep review: the hunters compile and run probes but do not edit the repo.
 
 ---
 
