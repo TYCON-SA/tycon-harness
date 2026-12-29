@@ -35,20 +35,22 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
  */
 function vistaDe(m) {
   const d = m.drawing;
-  return { key: m.key, name: m.name, default: m.default, source: m.source, story: d.story, priority: d.priority, purpose: d.purpose,
+  return { key: m.key, name: m.name, default: m.default, archived: m.archived, source: m.source, story: d.story, priority: d.priority, purpose: d.purpose,
     steps: d.steps, rises: m.rises.map((r) => ({ name: r.name, adds: r.adds })), rules: d.rules };
 }
 
 /**
- * Lo que pide «Editar», para la sección `modos` de Configuración: los modos para dibujar y cuáles se pueden cambiar, los
- * niveles, los esfuerzos y el tope de la organización. `doc` es el team-repos.json que se va a cambiar, ya leído.
+ * Lo que pide «Editar», para la sección `modos` de Configuración: los modos para dibujar, también los archivados, cuáles se
+ * pueden cambiar y a qué volvería cada uno (`original`); las reglas que valen en un modo nuevo, los niveles, los esfuerzos
+ * y el tope de la organización. `doc` es el team-repos.json que se va a cambiar, ya leído.
  */
 function editData({ profileDir, doc }) {
   const MODELS = require(path.join(TREE, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'models.js'));
   const org = MODELS.toClaudeModels((doc && doc.models) || {});
-  const { list } = HIW().buildModel({ treeDir: TREE, profileDir, live: true }).modos;
-  return { modos: list.map((m) => ({ ...vistaDe(m), canEdit: CHANGES.editable(doc && doc.work_modes, m) })), levels: MODELS.LEVELS, efforts: MODELS.EFFORTS,
-    cap: { level: MODELS.levelOf(MODELS.ceilingOf(org)), effort: MODELS.effortCeilingOf(org) } };
+  const section = doc && doc.work_modes;
+  const { list, archived, rulesForAll } = HIW().buildModel({ treeDir: TREE, profileDir, live: true }).modos;
+  const modos = [...list, ...archived].map((m) => ({ ...vistaDe(m), canEdit: CHANGES.editable(section, m), original: m.original && CHANGES.restorable(section, m.id) ? vistaDe({ ...m, ...m.original }) : null }));
+  return { modos, rulesForAll, levels: MODELS.LEVELS, efforts: MODELS.EFFORTS, cap: { level: MODELS.levelOf(MODELS.ceilingOf(org)), effort: MODELS.effortCeilingOf(org) } };
 }
 
 /** Qué controles le suman las reglas a cada modo cuando se toca algo delicado: `{ <modo>: [<control>, …] }`. */
@@ -57,7 +59,8 @@ const addedByRules = (profileDir) => Object.fromEntries(HIW().buildModel({ treeD
 /**
  * El modo `m` dibujado: la columna de tarjetas y, al costado, los datos del modo o la ficha del paso `o.open`. `o.t(k, v)`
  * da los textos; `o.loops` dice dónde arranca cada vuelta; `o.base` es la dirección de la página. Con `o.editable`, cada
- * tarjeta suma su llave y `o.fields` (`drawFields`) pone los campos del costado; `o.side`, si viene, es el costado entero.
+ * tarjeta suma su llave, `o.fields` (`drawFields`) pone los campos del costado y `o.whole` (`drawWhole`), lo que se hace con
+ * el modo entero; `o.side`, si viene, es el costado entero.
  */
 function drawMode(m, o) {
   var t = o.t;
@@ -159,19 +162,67 @@ function drawMode(m, o) {
     lado = '<section class="wm-lado card" aria-labelledby="wm-modo-titulo"><h2 id="wm-modo-titulo">' + e(m.name) + '</h2>'
       + (o.editable ? o.fields(m, null, o) : m.purpose ? '<p class="wm-nota">' + e(m.purpose) + '</p>' : '')
       + (m.default ? '<p>' + e(t('editorModos.esPredeterminado')) + '</p>' : '')
-      + '<p class="wm-precio">' + e(precio) + '</p><p class="wm-nota">' + e(t(o.editable ? 'editorModos.tocaParaCambiar' : o.fixed ? 'editorModos.noSeEdita' : 'editorModos.tocaUnaTarjeta')) + '</p></section>';
+      + '<p class="wm-precio">' + e(precio) + '</p><p class="wm-nota">' + e(t(o.editable ? 'editorModos.tocaParaCambiar' : o.fixed ? 'editorModos.noSeEdita' : 'editorModos.tocaUnaTarjeta')) + '</p>' + (o.editable ? o.whole(m, o) : '') + '</section>';
   }
   return '<div class="wm-cuerpo">' + dibujo + lado + '</div>';
 }
 
-/** Las pestañas de los modos, con el predeterminado marcado y, en edición, los que cambiaste (`o.touched`). */
+/** La marca de un modo que cambiaste, o que es nuevo (`touched`: lo que se mandaría de él); vacío si no lo tocaste. */
+function drawMark(touched, t) {
+  return touched ? ' <span class="ct-chip wm-touched">' + esc(t(touched.copy_of ? 'editorModos.chipNuevo' : 'editorModos.cambiado')) + '</span>' : '';
+}
+
+/** Las pestañas de los modos que se ofrecen, con el predeterminado marcado; en edición, los que cambiaste (`o.touched`) y «+ Nuevo». */
 function drawTabs(list, selected, o) {
   var e = esc;
-  return list.map(function (m) {
+  return list.filter(function (m) { return !m.archived; }).map(function (m) {
     return '<a href="' + o.base + '?modo=' + encodeURIComponent(m.key) + '" data-modo="' + e(m.key) + '"' + (m.key === selected ? ' aria-current="page"' : '') + '>' + e(m.name)
-      + (m.default ? ' <span class="ct-chip">' + e(o.t('editorModos.predeterminado')) + '</span>' : '')
-      + (o.touched && o.touched[m.key] ? ' <span class="ct-chip wm-touched">' + e(o.t('editorModos.cambiado')) + '</span>' : '') + '</a>';
-  }).join('');
+      + (m.default ? ' <span class="ct-chip">' + e(o.t('editorModos.predeterminado')) + '</span>' : '') + drawMark((o.touched || {})[m.key], o.t) + '</a>';
+  }).join('') + (o.canAdd ? '<button type="button" id="wm-new">' + e(o.t('editorModos.nuevo')) + '</button>' : '');
+}
+
+/** Los modos archivados, plegados salvo `o.unfolded`; en edición (`o.touched`), con «Volver a ofrecerlo» en los que se pueden cambiar. */
+function drawArchived(list, o) {
+  var e = esc;
+  var gone = list.filter(function (m) { return m.archived; });
+  if (!gone.length) return '';
+  return '<details class="wm-archivados"' + (o.unfolded ? ' open' : '') + '><summary>' + e(o.t('editorModos.archivados', { n: gone.length })) + '</summary><ul>' + gone.map(function (m) {
+    return '<li>' + e(m.name) + (o.touched ? drawMark(o.touched[m.key], o.t) + (m.canEdit ? ' <button type="button" class="btn" data-offer="' + e(m.key) + '" aria-label="' + e(o.t('editorModos.volverAOfrecer') + ': ' + m.name) + '">' + e(o.t('editorModos.volverAOfrecer')) + '</button>' : '') : '') + '</li>';
+  }).join('') + '</ul></details>';
+}
+
+/** Por qué el modo `m` no se puede archivar (ni sacar, si es nuevo); vacío si se puede. */
+function keptBecause(m, list, t) {
+  var offered = list.filter(function (x) { return !x.archived; });
+  var others = offered.filter(function (x) { return x.key !== m.key; });
+  var reviewed = function (x) { return x.steps.some(function (s) { return s.id === 'reviewers' && s.on; }); };
+  if (!others.length) return t('editorModos.esElUnico');
+  if (m.default) return t('editorModos.esElDeSiempre');
+  return reviewed(m) && !others.some(reviewed) ? t('editorModos.esElUltimoRevisado', { paso: t('paso.reviewers') }) : '';
+}
+
+/** Lo que se hace con el modo entero: usarlo como predeterminado, volverlo al de fábrica y archivarlo, o por qué no. */
+function drawWhole(m, o) {
+  var t = o.t;
+  var isNew = Boolean(m.origin && m.origin.copy_of);
+  var why = keptBecause(m, o.list, t);
+  var button = function (action, key, off) { return '<button type="button" class="btn" data-action="' + action + '"' + (off ? ' disabled aria-describedby="wm-kept"' : '') + '>' + esc(t(key)) + '</button>'; };
+  return '<div class="wm-buttons wm-whole">' + (m.default ? '' : button('default', 'editorModos.usarPredeterminado')) + (m.original ? button('factory', 'editorModos.volverDeFabrica') : '')
+    + button('archive', isNew ? 'editorModos.sacarNuevo' : 'editorModos.archivar', why) + '</div>' + (why ? '<p class="wm-nota" id="wm-kept">' + esc(t('editorModos.noSeArchiva', { motivo: why })) + '</p>' : '');
+}
+
+/** Un modo nuevo: el nombre y de cuál se copia (`adding`). */
+function drawNew(adding, list, t) {
+  var e = esc;
+  var offered = list.filter(function (m) { return !m.archived; });
+  return '<section class="wm-lado card" aria-labelledby="wm-new-title"><h2 id="wm-new-title">' + e(t('editorModos.nuevoTitulo')) + '</h2><form id="wm-new-form">'
+    + '<p class="wm-field"><label for="wm-new-name">' + e(t('editorModos.nombre')) + '</label><input id="wm-new-name" data-new="name" maxlength="40" autocomplete="off" aria-describedby="wm-new-why" value="' + e(adding.name) + '"></p>'
+    + '<p class="wm-bad" id="wm-new-why" role="alert"></p>'
+    + '<p class="wm-field"><label for="wm-new-from">' + e(t('editorModos.copiarDe')) + '</label><select id="wm-new-from" data-new="from">' + offered.filter(function (m) { return m.canEdit; }).map(function (m) {
+      return '<option value="' + e(m.key) + '"' + (m.key === adding.from ? ' selected' : '') + '>' + e(m.name) + '</option>';
+    }).join('') + '</select><small>' + e(t('editorModos.copiarDeAyuda')) + '</small></p>'
+    + (offered.length > 3 ? '<p class="wm-nota">' + e(t('editorModos.masDeCuatro')) + '</p>' : '')
+    + '<div class="wm-buttons"><button type="submit" class="btn prim">' + e(t('editorModos.crear')) + '</button><button type="button" class="btn" data-action="back">' + e(t('editorModos.cancelar')) + '</button></div></form></section>';
 }
 
 /** Los campos del costado en edición: los del paso `s` o, sin él, los del modo. */
@@ -214,7 +265,10 @@ function drawFields(m, s, o) {
   return out;
 }
 
-/** Lo que dejó «Revisar» o «Enviar», para el costado: qué cambia en palabras, qué no deja enviar y los botones. */
+/**
+ * Lo que dejó «Revisar» o «Enviar», para el costado: qué cambia en palabras, qué no deja enviar y los botones. Con
+ * `r.restore` (el nombre de un modo) es la pregunta de «Volver al de fábrica»: lo que se perdería, antes de hacerlo.
+ */
 function drawReview(r, t) {
   var e = esc;
   var list = function (items) { return '<ul>' + items.map(function (x) { return '<li>' + e(x) + '</li>'; }).join('') + '</ul>'; };
@@ -222,7 +276,7 @@ function drawReview(r, t) {
   var removes = r.lines.slice(0, r.removes);
   var others = r.lines.slice(r.removes);
   var ready = r.texto && r.lines.length > 0;
-  return '<section class="wm-lado card" aria-labelledby="wm-changes"><h2 id="wm-changes" tabindex="-1">' + e(t('editorModos.queCambia')) + '</h2>'
+  return '<section class="wm-lado card" aria-labelledby="wm-changes"><h2 id="wm-changes" tabindex="-1">' + e(r.restore ? t('editorModos.volverTitulo', { modo: r.restore }) : t('editorModos.queCambia')) + '</h2>'
     + (r.message ? '<p class="wm-bad">' + e(r.message) + '</p>' : '')
     + (r.problems.length ? '<h3>' + e(t('editorModos.noSePuede')) + '</h3>' + list(r.problems) : '')
     + (removes.length ? '<div class="wm-removes"><h3>' + e(t(removes.length > 1 ? 'editorModos.seSacan' : 'editorModos.seSaca')) + '</h3>' + list(removes) + '</div>' : '')
@@ -230,9 +284,9 @@ function drawReview(r, t) {
     + r.conflicts.map(function (c) { return '<div class="wm-clash"><b>' + e(c.what) + '</b><p>' + e(t('editorModos.loTuyo', { valor: c.mine })) + '</p><p>' + e(t('editorModos.loDeAhora', { valor: c.theirs })) + '</p></div>'; }).join('')
     + (r.texto && !r.lines.length ? '<p>' + e(t('editorModos.nadaCambia')) + '</p>' : '')
     + r.notes.map(function (x) { return '<p class="wm-nota">' + e(x) + '</p>'; }).join('')
-    + (ready ? '<p class="wm-nota">' + e(r.can ? t(r.alone ? 'editorModos.seAplicaSolo' : 'editorModos.abreUnPedido') : t('editorModos.noSeEnvia', { motivo: r.why || '' })) + '</p>' : '')
-    + '<div class="wm-buttons">' + (ready && r.can ? button('send', 'editorModos.enviar', true) : '')
-    + (r.stale ? (r.conflicts.length ? button('mine', 'editorModos.dejarLoMio', false) : '') + button('theirs', 'editorModos.dejarLoDeAhora', false) : button('back', 'editorModos.seguirEditando', false)) + '</div></section>';
+    + (ready ? '<p class="wm-nota">' + e(r.restore ? t('editorModos.volverNota') : r.can ? t(r.alone ? 'editorModos.seAplicaSolo' : 'editorModos.abreUnPedido') : t('editorModos.noSeEnvia', { motivo: r.why || '' })) + '</p>' : '')
+    + '<div class="wm-buttons">' + (!ready ? '' : r.restore ? button('restore', 'editorModos.volverDeFabrica', true) : r.can ? button('send', 'editorModos.enviar', true) : '')
+    + (r.restore ? button('back', 'editorModos.cancelar', false) : r.stale ?(r.conflicts.length ? button('mine', 'editorModos.dejarLoMio', false) : '') + button('theirs', 'editorModos.dejarLoDeAhora', false) : button('back', 'editorModos.seguirEditando', false)) + '</div></section>';
 }
 
 /**
@@ -275,22 +329,31 @@ function settle(m) {
   m.rises = m.rules.map(function (r) { return { name: r.name, adds: r.adds.filter(lacks) }; }).filter(function (r) { return r.adds.length; });
 }
 
-/** Lo que cambió del modo entre lo que se leyó (`first`) y lo que se ve (`now`), para mandar; null si nada. */
+/**
+ * Lo que cambió del modo entre lo que se leyó (`first`) y lo que se ve (`now`), para mandar; null si nada. Uno nuevo o
+ * vuelto al de fábrica dice de dónde salió (`now.origin`: `copy_of` o `factory`).
+ */
 function changesOf(first, now) {
   var out = {};
   var steps = {};
   var plain = function (s) { return (s || '').trim(); };
-  if (plain(now.name) !== plain(first.name)) out.name = plain(now.name);
-  if (plain(now.purpose) !== plain(first.purpose)) out.purpose = plain(now.purpose);
-  if (now.priority !== first.priority) out.priority = now.priority;
+  // uno nuevo manda todo lo que se ve: si alguien cambia el otro mientras tanto, la copia sale igual como se veía
+  var differs = function (a, b) { return Boolean(now.origin && now.origin.copy_of) || a !== b; };
+  if (differs(plain(now.name), plain(first.name))) out.name = plain(now.name);
+  if (differs(plain(now.purpose), plain(first.purpose))) out.purpose = plain(now.purpose);
+  if (differs(now.priority, first.priority)) out.priority = now.priority;
+  if (now.archived !== first.archived) out.archived = now.archived;
+  // sólo el que se eligió: el que lo era deja de serlo al escribirlo
+  if (now.default && !first.default) out.default = true;
+  Object.keys(now.origin || {}).forEach(function (k) { out[k] = now.origin[k]; });
   now.steps.forEach(function (s, i) {
     var was = first.steps[i];
     var step = {};
-    if (s.on !== was.on) step.on = s.on;
+    if (differs(s.on, was.on)) step.on = s.on;
     if (s.on) {
-      [['rounds', 'max_rounds'], ['level', 'level'], ['effort', 'effort']].forEach(function (k) { if (s.asks[k[0]] !== was.asks[k[0]]) step[k[1]] = s.asks[k[0]]; });
+      [['rounds', 'max_rounds'], ['level', 'level'], ['effort', 'effort']].forEach(function (k) { if (s.asks[k[0]] && differs(s.asks[k[0]], was.asks[k[0]])) step[k[1]] = s.asks[k[0]]; });
       // un paso recién prendido manda todas sus casillas: tienen que quedar como se ven
-      s.checks.forEach(function (c, j) { if (c.state !== 'no-aplica' && (!was.on || c.state !== was.checks[j].state)) { step.checks = step.checks || {}; step.checks[c.id] = c.state === 'si'; } });
+      s.checks.forEach(function (c, j) { if (c.state !== 'no-aplica' && (!was.on || differs(c.state, was.checks[j].state))) { step.checks = step.checks || {}; step.checks[c.id] = c.state === 'si'; } });
     }
     if (Object.keys(step).length) steps[s.id] = step;
   });
@@ -304,14 +367,20 @@ function issuesOf(m, list, t) {
   var by = {};
   m.steps.forEach(function (s) { by[s.id] = s; });
   var none = function (s) { return !s.checks.some(function (c) { return c.state === 'si'; }); };
-  var plain = function (name) { return name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(); };
   if (by['plan-review'].on && none(by['plan-review'])) out.push(t('editorModos.problema.sinMirada', { modo: m.name, paso: t('paso.plan-review') }));
   // la revisión del plan se lanza al aprobarlo: sin ese paso no corre
   if (by['plan-review'].on && !by['approve-plan'].on) out.push(t('editorModos.problema.sinAprobar', { modo: m.name, paso: t('paso.plan-review'), otro: t('paso.approve-plan') }));
   if (by['approve-plan'].on && !by['plan-review'].on && none(by['approve-plan'])) out.push(t('editorModos.problema.sinNadie', { modo: m.name, paso: t('paso.plan-review') }));
-  if (!m.name.trim()) out.push(t('editorModos.problema.sinNombre'));
-  else if (list.some(function (x) { return x.key !== m.key && plain(x.name) === plain(m.name); })) out.push(t('editorModos.problema.nombreRepetido', { modo: m.name.trim() }));
-  return out;
+  return out.concat(nameIssue(m, list, t) || []);
+}
+
+/** Por qué un modo no se puede llamar así, o vacío: sin nombre, sin letras ni números, o igual a otro de los que se ofrecen. */
+function nameIssue(m, list, t) {
+  var plain = function (name) { return name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(); };
+  if (!plain(m.name)) return t('editorModos.problema.sinNombre');
+  if (!/[\p{L}\p{N}]/u.test(m.name)) return t('editorModos.problema.sinLetras');
+  var taken = !m.archived && list.some(function (x) { return x.key !== m.key && !x.archived && plain(x.name) === plain(m.name); });
+  return taken ? t('editorModos.problema.nombreRepetido', { modo: m.name.trim() }) : '';
 }
 
 /** El cuerpo de la página: los modos arriba, el dibujo, el costado y lo que rige siempre. Con `canEdit`, «Editar» y su barra. */
@@ -334,9 +403,9 @@ function renderPage(modos, { idioma, modo = null, paso = null, live = HIW().LIVE
     ...modos.problems.filter((p) => !modos.broken.some((b) => p.startsWith(`modo «${b.key}» no se usa`))).map((p) => `<p class="ct-error">${esc(p)}</p>`),
     ...(modos.rulesError ? [`<p class="ct-error">${esc(T('modos.reglasIlegibles', { motivo: modos.rulesError }))}</p>`] : []),
   ].join('');
-  const archivados = modos.archived.length ? `<details class="wm-archivados"><summary>${esc(T('editorModos.archivados', { n: modos.archived.length }))}</summary><ul>${modos.archived.map((a) => `<li>${esc(a.name)}</li>`).join('')}</ul></details>` : '';
-  const datos = JSON.stringify({ modos: lista, elegido: elegido.key, abierto }).replace(/</g, '\\u003c');
-  return `${SIMBOLOS}<div class="wm" data-base="${BASE}"><div class="wm-head">${pestanas}${editButton}</div>${archivados}${avisos}<div id="wm-vista">${drawMode(elegido, { t, open: abierto, loops: VUELTAS, base: BASE, editable: false })}</div>${editBar}`
+  const todos = [...lista, ...modos.archived.map(vistaDe)];
+  const datos = JSON.stringify({ modos: todos, elegido: elegido.key, abierto }).replace(/</g, '\\u003c');
+  return `${SIMBOLOS}<div class="wm" data-base="${BASE}"><div class="wm-head">${pestanas}${editButton}</div><div id="wm-archived">${drawArchived(todos, { t })}</div>${avisos}<div id="wm-vista">${drawMode(elegido, { t, open: abierto, loops: VUELTAS, base: BASE, editable: false })}</div>${editBar}`
     + `<p class="wm-siempre">🔒 <b>${esc(T('editorModos.siempre'))}</b> ${esc(T('editorModos.siempreQue'))}</p><p class="ct-fuente"><a href="/como-trabaja">${esc(T('editorModos.volver'))}</a></p></div>`
     + `<script type="application/json" id="wm-datos">${datos}</script>`;
 }
@@ -370,18 +439,29 @@ function runPage(TXT, LOOPS, window, trabajando) {
   var E = null;
   var byId = function (id) { return document.getElementById(id); };
   var copy = function (v) { return JSON.parse(JSON.stringify(v)); };
-  function modo() { for (var i = 0; i < D.modos.length; i++) if (D.modos[i].key === estado.modo) return D.modos[i]; return D.modos[0]; }
+  var modeAt = function (key) { return D.modos.filter(function (m) { return m.key === key; })[0]; };
+  // el modo a la vista: uno archivado no se abre
+  function modo() {
+    var offered = D.modos.filter(function (m) { return !m.archived; });
+    return offered.filter(function (m) { return m.key === estado.modo; })[0] || offered.filter(function (m) { return m.default; })[0] || offered[0];
+  }
   function edits() {
     var out = {};
-    if (E) D.modos.forEach(function (m) { var c = E.first[m.key] && changesOf(E.first[m.key], m); if (c) out[m.key] = c; });
+    if (E) D.modos.forEach(function (m) { var c = changesOf(m.from || E.first[m.key], m); if (c) out[m.key] = c; });
     return out;
   }
-  function tabs() { raiz.querySelector('.wm-modos').innerHTML = drawTabs(D.modos, modo().key, { t: t, base: base, touched: edits() }); }
+  function tabs() {
+    var box = byId('wm-archived'); var fold = box.querySelector('details');
+    var o = { t: t, base: base, touched: E && edits(), canAdd: Boolean(byId('wm-edit')), unfolded: Boolean(fold && fold.open) };
+    raiz.querySelector('.wm-modos').innerHTML = drawTabs(D.modos, modo().key, o);
+    box.innerHTML = drawArchived(D.modos, o);
+  }
   function pintar(foco) {
     var m = modo();
-    var reviewed = D.modos.filter(function (x) { return x.steps.some(function (s) { return s.id === 'reviewers' && s.on; }); });
+    var reviewed = D.modos.filter(function (x) { return !x.archived && x.steps.some(function (s) { return s.id === 'reviewers' && s.on; }); });
     vista.innerHTML = drawMode(m, { t: t, open: estado.abierto, loops: LOOPS, base: base, editable: Boolean(E && m.canEdit), fixed: Boolean(E && !m.canEdit), fields: drawFields,
-      levels: E && E.levels, efforts: E && E.efforts, cap: E && E.cap, lastReviewers: reviewed.length < 2, side: E && E.review ? drawReview(E.review, t) : null });
+      whole: drawWhole, list: D.modos, levels: E && E.levels, efforts: E && E.efforts, cap: E && E.cap, lastReviewers: reviewed.length < 2,
+      side: E && E.review ? drawReview(E.review, t) : E && E.adding ? drawNew(E.adding, D.modos, t) : null });
     window.history.replaceState(null, '', base + '?modo=' + encodeURIComponent(estado.modo) + (estado.abierto ? '&paso=' + encodeURIComponent(estado.abierto) : ''));
     tabs(); bar();
     var f = foco && vista.querySelector(foco); if (f) f.focus();
@@ -399,8 +479,8 @@ function runPage(TXT, LOOPS, window, trabajando) {
     byId('wm-status').className = issues.length ? 'wm-bad' : '';
     byId('wm-status').textContent = !E ? '' : issues.length ? issues.join(' ') : changed.length ? t('editorModos.cambiaste', { modos: changed.map(function (m) { return m.name; }).join(', ') }) : t('editorModos.sinCambios');
     byId('wm-review').disabled = waiting || !changed.length || issues.length > 0;
-    // con «Qué cambia» abierto, lo que sigue está ahí
-    byId('wm-review').hidden = Boolean(E && E.review);
+    // con «Qué cambia» o «Un modo nuevo» abierto, lo que sigue está ahí
+    byId('wm-review').hidden = Boolean(E && (E.review || E.adding));
     byId('wm-discard').disabled = waiting; byId('wm-discard').hidden = !changed.length;
     byId('wm-stop').disabled = waiting; byId('wm-stop').hidden = changed.length > 0;
     raiz.querySelector('.wm-edit').hidden = Boolean(E);
@@ -412,7 +492,7 @@ function runPage(TXT, LOOPS, window, trabajando) {
     bar();
   }
   // mientras se espera al sitio no se toca nada: lo que se cambie no entraría en lo que ya salió
-  function wait() { E.busy = true; say(''); vista.querySelectorAll('button, input, select, textarea').forEach(function (x) { x.disabled = true; }); }
+  function wait() { E.busy = true; say(''); raiz.querySelectorAll('.wm-modos button, #wm-archived button, #wm-vista :is(button, input, select, textarea)').forEach(function (x) { x.disabled = true; }); }
 
   function call(where, body) {
     var o = { headers: { Accept: 'application/json' } };
@@ -424,8 +504,8 @@ function runPage(TXT, LOOPS, window, trabajando) {
     }, noAnswer);
   }
 
-  // los modos como estaban al abrir la edición
-  function undo() { D.modos = D.modos.map(function (m) { return E.first[m.key] ? copy(E.first[m.key]) : m; }); }
+  // los modos como estaban al abrir la edición, sin los nuevos
+  function undo() { D.modos = D.modos.filter(function (m) { return E.first[m.key]; }).map(function (m) { return copy(E.first[m.key]); }); estado.modo = modo().key; }
   /** Abre la edición sobre lo que Configuración lee ahora; con `again`, le pide que lo vuelva a leer. */
   function openEdit(again) {
     byId('wm-edit').disabled = true;
@@ -441,9 +521,9 @@ function runPage(TXT, LOOPS, window, trabajando) {
       }
       var send = (r.proponer && r.proponer.perfil) || {};
       var first = {};
-      section.extras.modos.forEach(function (m) { if (m.canEdit) first[m.key] = copy(m); });
+      section.extras.modos.forEach(function (m) { first[m.key] = copy(m); });
       E = { first: first, texto: section.texto, oid: section.oid, levels: section.extras.levels, efforts: section.extras.efforts, cap: section.extras.cap,
-        review: null, busy: false, send: (send.porArchivo && send.porArchivo[section.archivo]) || send };
+        rulesForAll: section.extras.rulesForAll, review: null, adding: null, made: 0, busy: false, send: (send.porArchivo && send.porArchivo[section.archivo]) || send };
       D.modos = section.extras.modos;
       estado.modo = modo().key;
       say(''); pintar(null);
@@ -457,6 +537,46 @@ function runPage(TXT, LOOPS, window, trabajando) {
     say(also.length ? t(key, { cuales: also.join(', ') }) : '');
   }
 
+  /** Después de tocar un modo entero: se ve el modo `key`, con el foco en su pestaña y lo que pasó dicho en la barra. */
+  function moved(key, text) {
+    estado = { modo: key, abierto: null };
+    estado.modo = modo().key;
+    E.review = null; E.adding = null;
+    pintar(null); raiz.querySelector('[aria-current="page"]').focus();
+    say(text);
+  }
+  function startNew() {
+    var first = modo().canEdit ? modo() : D.modos.filter(function (m) { return m.canEdit && !m.archived; })[0];
+    E.review = null; E.adding = { name: '', from: first ? first.key : '' };
+    say(''); pintar('#wm-new-name');
+  }
+  /** El modo nuevo, copiado de como se ve ahora el otro. Lo que la página no muestra lo saca el sitio de ése (`copy_of`). */
+  function create() {
+    var source = modeAt(E.adding.from);
+    if (!source) { byId('wm-new-why').textContent = t('editorModos.problema.sinOrigen'); return; }
+    var made = Object.assign(copy(source), { key: '+' + (E.made + 1), name: E.adding.name.trim(), default: false, original: null, from: null,
+      rules: E.rulesForAll, origin: Object.assign({ copy_of: source.key }, source.origin) });
+    made.from = copy(made);
+    var issue = nameIssue(made, D.modos, t);
+    byId('wm-new-why').textContent = issue;
+    if (issue) { byId('wm-new-name').focus(); return; }
+    settle(made); D.modos.push(made); E.made += 1; E.adding = null;
+    estado = { modo: made.key, abierto: null };
+    // una regla que nombra sus modos no nombra a éste: lo que sumaba no corre acá
+    var gone = source.rules.filter(function (r) { return !made.rules.some(function (x) { return x.name === r.name; }); }).map(function (r) { return r.name; });
+    pintar('#wm-purpose');
+    say(t('editorModos.creado', { modo: made.name, de: source.name }) + (gone.length ? ' ' + t('editorModos.sinSusReglas', { reglas: gone.join(', ') }) : ''));
+  }
+  /** Vuelve el modo a la vista a lo de fábrica; conserva si es el predeterminado. */
+  function restore() {
+    var m = modo(); var first = E.first[m.key];
+    var from = Object.assign(copy(m.original), { default: first.default, archived: first.archived });
+    var back = Object.assign(copy(from), { default: m.default, archived: false, canEdit: true, original: null, origin: { factory: true }, from: from });
+    settle(back);
+    D.modos[D.modos.indexOf(m)] = back;
+    moved(back.key, t('editorModos.volvio', { modo: back.name }));
+  }
+
   /** Lo que contestó Configuración, para el costado. Cada revisión lleva su marca: repetir el envío no abre dos pedidos. */
   function reviewOf(r) {
     var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
@@ -466,10 +586,11 @@ function runPage(TXT, LOOPS, window, trabajando) {
       can: E.send.habilitado === true, why: E.send.motivo, alone: E.send.aplicaSolo === true,
       marca: Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('') };
   }
-  function show(r) { E.busy = false; E.review = reviewOf(r); say(''); pintar('#wm-changes'); }
-  function review() {
+  /** Muestra al costado lo que contestó Configuración; con `restore`, como la pregunta de volver ese modo al de fábrica. */
+  function show(r, restore) { E.busy = false; E.review = Object.assign(reviewOf(r), { restore: restore }); say(''); pintar('#wm-changes'); }
+  function review(changes, restore) {
     wait();
-    return call('/revisar', { seccion: 'modos', borrador: { edits: edits() }, oid: E.oid, base: E.texto || '' }).then(show);
+    return call('/revisar', { seccion: 'modos', borrador: { edits: changes }, oid: E.oid, base: E.texto || '' }).then(function (r) { show(r, restore); });
   }
   function send() {
     var marca = E.review.marca;
@@ -491,27 +612,44 @@ function runPage(TXT, LOOPS, window, trabajando) {
     });
   }
 
+  /** Cierra lo que está al costado y deja el foco en el botón que lo abrió. */
+  function goBack() {
+    var spot = E.adding ? '#wm-new' : E.review.restore ? '[data-action="factory"]' : '#wm-review';
+    E.review = null; E.adding = null; pintar(null); raiz.querySelector(spot).focus();
+  }
   function press(b) {
+    if (E && E.busy) return null;
     if (b.id === 'wm-edit') return openEdit(false);
-    if (!E || E.busy) return null;
-    var step = b.getAttribute('data-switch'); var action = b.getAttribute('data-action') || b.id;
+    if (b.id === 'wm-new') return (E ? Promise.resolve() : openEdit(false)).then(function () { if (E) startNew(); });
+    if (!E) return null;
+    var step = b.getAttribute('data-switch'); var action = b.getAttribute('data-action') || b.id; var offer = b.getAttribute('data-offer');
+    var m = modo(); var isNew = Boolean(m.origin && m.origin.copy_of);
     if (step) {
       var on = b.getAttribute('aria-checked') !== 'true';
       E.review = null;
       return touchedNow('[data-switch="' + step + '"]', changeStep(modo(), step, on).map(function (id) { return t('paso.' + id); }), on ? 'editorModos.tambienPrendio' : 'editorModos.tambienApago');
     }
-    if (action === 'wm-review' || action === 'mine') return review();
+    if (offer) { m = modeAt(offer); m.archived = false; return moved(offer, t('editorModos.vuelveAOfrecerse', { modo: m.name })); }
+    if (action === 'default') { D.modos.forEach(function (x) { x.default = x === m; }); return moved(m.key, t('editorModos.ahoraPredeterminado', { modo: m.name })); }
+    if (action === 'archive') {
+      // uno que todavía no se envió no tiene nada que conservar
+      if (isNew) D.modos.splice(D.modos.indexOf(m), 1); else m.archived = true;
+      return moved(null, t(isNew ? 'editorModos.sacado' : 'editorModos.archivadoDicho', { modo: m.name }));
+    }
+    if (action === 'factory') { var only = {}; only[m.key] = { factory: true }; return review(only, m.name); }
+    if (action === 'restore') return restore();
+    if (action === 'wm-review' || action === 'mine') return review(edits());
     if (action === 'send') return send();
     if (action === 'theirs') return openEdit(true);
     if (action === 'wm-stop') { say(''); return closeEdit(); }
-    if (action === 'back') { E.review = null; pintar(null); return byId('wm-review').focus(); }
+    if (action === 'back') return goBack();
     if (action === 'wm-discard') {
-      undo(); E.review = null; pintar(null); say(t('editorModos.descartado')); return byId('wm-stop').focus();
+      undo(); E.review = null; E.adding = null; pintar(null); say(t('editorModos.descartado')); return byId('wm-stop').focus();
     }
     return null;
   }
   // los botones que esperan al sitio, con lo que dicen mientras tanto
-  var WAITS = { 'wm-edit': 'editorModos.abriendo', theirs: 'editorModos.abriendo', 'wm-review': 'editorModos.revisando', mine: 'editorModos.revisando', send: 'editorModos.enviando' };
+  var WAITS = { 'wm-edit': 'editorModos.abriendo', 'wm-new': 'editorModos.abriendo', theirs: 'editorModos.abriendo', 'wm-review': 'editorModos.revisando', factory: 'editorModos.revisando', mine: 'editorModos.revisando', send: 'editorModos.enviando' };
   // si algo falla a mitad de una espera, la página vuelve a quedar en uso y lo dice; repetir un envío no abre dos pedidos
   function failed() { if (E) { E.busy = false; E.review = null; } byId('wm-edit').disabled = false; pintar(null); say(t('editorModos.sinRespuesta')); }
   raiz.addEventListener('click', function (ev) {
@@ -523,13 +661,14 @@ function runPage(TXT, LOOPS, window, trabajando) {
     if (!a.hasAttribute('data-modo') && !a.hasAttribute('data-cerrar') && !a.hasAttribute('data-paso')) return;
     ev.preventDefault();
     if (E && E.busy) return;
-    if (E) E.review = null;
+    if (E) { E.review = null; E.adding = null; }
     if (a.hasAttribute('data-modo')) { estado = { modo: a.getAttribute('data-modo'), abierto: null }; pintar(null); raiz.querySelector('[aria-current="page"]').focus(); return; }
     if (a.hasAttribute('data-cerrar')) { var era = estado.abierto; estado.abierto = null; pintar('[data-paso="' + era + '"]'); return; }
     estado.abierto = a.getAttribute('data-paso'); pintar('[data-cerrar]');
   });
   raiz.addEventListener('change', function (ev) {
     var x = ev.target; var field = x.getAttribute('data-field'); var check = x.getAttribute('data-check');
+    if (E && E.adding && x.getAttribute('data-new') === 'from') { E.adding.from = x.value; return; }
     if (!E || E.busy || (!field && !check) || field === 'name' || field === 'purpose') return;
     var s = modo().steps.filter(function (y) { return y.id === estado.abierto; })[0];
     var also = [];
@@ -541,18 +680,20 @@ function runPage(TXT, LOOPS, window, trabajando) {
   // lo escrito se toma letra por letra sin volver a dibujar el costado: el cursor queda donde estaba
   raiz.addEventListener('input', function (ev) {
     var field = ev.target.getAttribute('data-field');
+    if (E && E.adding && ev.target.getAttribute('data-new') === 'name') { E.adding.name = ev.target.value; byId('wm-new-why').textContent = ''; return; }
     if (!E || E.busy || (field !== 'name' && field !== 'purpose')) return;
     modo()[field] = ev.target.value;
     byId('wm-modo-titulo').textContent = modo().name;
     tabs(); say('');
   });
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && estado.abierto && !(E && (E.busy || E.review))) { var era = estado.abierto; estado.abierto = null; pintar('[data-paso="' + era + '"]'); } });
+  raiz.addEventListener('submit', function (ev) { ev.preventDefault(); if (E && E.adding && !E.busy) create(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && E && E.adding && !E.busy) goBack(); else if (ev.key === 'Escape' && estado.abierto && !(E && (E.busy || E.review))) { var era = estado.abierto; estado.abierto = null; pintar('[data-paso="' + era + '"]'); } });
   window.addEventListener('beforeunload', function (ev) { if (Object.keys(edits()).length) { ev.preventDefault(); ev.returnValue = ''; } });
-  bar();
+  tabs(); bar();
 }
 
 // las funciones que el guion lleva tal cual, además de `runPage`
-const SHIPPED = { esc, drawMode, drawTabs, drawFields, drawReview, changeStep, changeCheck, settle, changesOf, issuesOf };
+const SHIPPED = { esc, drawMode, drawMark, drawTabs, drawArchived, drawFields, keptBecause, drawWhole, drawNew, drawReview, changeStep, changeCheck, settle, changesOf, issuesOf, nameIssue };
 
 /** El guion de la página en un idioma. */
 function guion(idioma) {
