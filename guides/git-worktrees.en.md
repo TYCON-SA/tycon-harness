@@ -233,7 +233,7 @@ and a `.git` with unpushed commits, and the startup notice names it. A `.tar` is
 on a server.
 
 - See what it would remove, without deleting anything: `node <harness>/scripts/hooks/temp-sweep.js --copies`.
-- Rebuild a trimmed copy: the command is in its note, `COPIA-RECORTADA.md`.
+- Rebuild a trimmed copy: the commands are in its note, `COPIA-RECORTADA.md`.
 - A fix left in a copy is not lost, but nobody sees it there: commit it on your branch before you finish.
 
 ---

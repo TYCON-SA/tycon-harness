@@ -24,8 +24,8 @@ const { spawnSync } = require('child_process');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(REPO, 'scripts', 'hooks', 'disk-notice.js');
-const { loadHogs, hogsFor, run, noticeLine, measureSlow } = require(HOOK);
-const { stateDir, claudeDir } = require(path.join(REPO, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+const { loadHogs, hogsFor, run, noticeLine } = require(HOOK);
+const { stateDir } = require(path.join(REPO, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 
 const WIN = process.platform === 'win32';
 const GB = 1024 * 1024 * 1024;
@@ -131,36 +131,17 @@ test('T13 8.164-NoCorreNada @story-8.164 @ac-13 — el gancho muestra los comand
   assert.strictEqual(apagado.stdout, '');
 });
 
-// 🔴 Falla con: la carpeta que llenó el disco (las copias de las sesiones de fondo, con cientos de miles de archivos) no
-// entra en los 2 segundos del arranque, y el aviso nombra todo menos la causa
-test('T13b lo que no entra en el tope se mide de fondo: el arranque lo pide una vez y dice la última medición con su edad', async () => {
+// 🔴 Falla con: lo que llenó el disco (las carpetas de las sesiones de fondo, con cientos de miles de archivos) no entra en
+// los 2 segundos del arranque, y el aviso nombra todo menos la causa
+test('T13b las carpetas de las sesiones de fondo, que mide la pasada de fondo del barrido, se nombran con las demás', async () => {
   const L = lugar();
-  const { hogs, measure, llamadas } = juguete(L.home, { a: 6, b: 25 });
-  hogs[1].background = true;
-  let lanzadas = 0;
-  const arranque = (now) => run({ home: L.home, now, platform: process.platform, disk: disco(5), threshold: 15, hogs, measure, stateFile: L.state, launch: () => { lanzadas++; } });
-  const ahora = Date.now();
-  const r1 = await arranque(ahora);
-  assert.strictEqual(lanzadas, 1);
-  assert.deepStrictEqual(llamadas.map((p) => path.basename(p[0])), ['a'], 'el arranque no la mide');
-  assert.match(r1.line, /la cosa b no medido \(limpiar-b --all; se mide de fondo y sale en el próximo arranque\)/);
-  await measureSlow({ home: L.home, stateDir: L.base, hogs, measure });
-  const r2 = await arranque(Date.now());
-  assert.match(r2.line, /conocido: la cosa b 25 GB \(limpiar-b --all; medido hace menos de un minuto\) · la cosa a 6,0 GB/, 'la más grande va primero, también con la medición del día de las demás');
-  assert.strictEqual(lanzadas, 1, 'con una medición de recién no pide otra');
-  assert.match((await arranque(ahora + 4 * 3600 * 1000)).line, /medido hace 4 h/);
-  assert.strictEqual(lanzadas, 2, 'a las cuatro horas pide otra');
-  // el gancho como proceso: la lanza, y el arranque siguiente la dice
-  const M = lugar();
-  const jobs = path.join(claudeDir(M.home), 'jobs', 'aaaaaaaa', 'tmp');
-  fs.mkdirSync(jobs, { recursive: true });
-  fs.writeFileSync(path.join(jobs, 'dato'), 'x'.repeat(3 * 1024 * 1024));
-  const env = { ...process.env, HOME: M.home, USERPROFILE: M.home, TYCON_DISK_NOTICE_TEST_DISK: `${50 * GB}/${1000 * GB}`, TYCON_DISK_NOTICE: '', TYCON_EVAL_SANDBOX: '', TYCON_REPOS_ROOT: path.join(M.base, 'repos'), TYCON_PROFILE: path.join(M.base, 'sin-perfil.json') };
-  const gancho = () => spawnSync(process.execPath, [HOOK], { cwd: M.base, encoding: 'utf8', input: '{"source":"startup"}', env }).stdout;
-  assert.match(gancho(), /las carpetas de las sesiones de fondo no medido/);
-  const foto = path.join(stateDir(M.home), 'disk-notice-slow.json');
-  for (let i = 0; i < 200 && !fs.existsSync(foto); i++) await new Promise((r) => setTimeout(r, 100));
-  assert.match(gancho(), /las carpetas de las sesiones de fondo 3 MB/);
+  const { hogs, measure } = juguete(L.home, { a: 6 });
+  const arranque = () => run({ home: L.home, now: DIA, platform: process.platform, disk: disco(5), threshold: 15, hogs, measure, stateFile: L.state });
+  assert.doesNotMatch((await arranque()).line, /sesiones de fondo/, 'sin medir todavía, no se nombran');
+  fs.writeFileSync(path.join(L.base, 'temp-sweep-jobs.json'), JSON.stringify({ bytes: 25 * GB }));
+  assert.match((await arranque()).line, /conocido: las carpetas de las sesiones de fondo 25 GB \(.*claude rm <id>.*\) · la cosa a 6,0 GB/, 'la más grande va primero, también con la medición del día de las demás');
+  fs.writeFileSync(path.join(L.base, 'temp-sweep-jobs.json'), JSON.stringify({ bytes: null }));
+  assert.match((await arranque()).line, /las carpetas de las sesiones de fondo no medido/);
 });
 
 test('T14 8.164-ClavesDesdeElSitio @story-8.164 @ac-14 — las tres claves se proponen desde el sitio: dentro de rango quedan en el perfil y la máquina las pisa; fuera, no se guardan', () => {
@@ -202,9 +183,9 @@ test('T14 8.164-ClavesDesdeElSitio @story-8.164 @ac-14 — las tres claves se pr
 test('T15 8.164-PorSistema @story-8.164 @ac-15 — la lista conocida cambia por sistema: Windows sin Homebrew', () => {
   const hogs = loadHogs();
   const ids = (p) => hogsFor(p, hogs).map((h) => h.id);
-  assert.deepStrictEqual(ids('darwin'), ['browsers', 'docker', 'npm', 'nuget', 'homebrew', 'worktree-node-modules', 'background-sessions']);
-  assert.deepStrictEqual(ids('linux'), ['browsers', 'docker', 'npm', 'nuget', 'homebrew', 'worktree-node-modules', 'background-sessions']);
-  assert.deepStrictEqual(ids('win32'), ['browsers', 'docker', 'npm', 'nuget', 'worktree-node-modules', 'background-sessions']);
+  assert.deepStrictEqual(ids('darwin'), ['browsers', 'docker', 'npm', 'nuget', 'homebrew', 'worktree-node-modules']);
+  assert.deepStrictEqual(ids('linux'), ['browsers', 'docker', 'npm', 'nuget', 'homebrew', 'worktree-node-modules']);
+  assert.deepStrictEqual(ids('win32'), ['browsers', 'docker', 'npm', 'nuget', 'worktree-node-modules']);
   const de = (p, id) => hogsFor(p, hogs).find((h) => h.id === id).paths.join(' ');
   assert.match(de('darwin', 'browsers'), /Library\/Caches\/ms-playwright/);
   assert.match(de('linux', 'browsers'), /\.cache\/ms-playwright/);

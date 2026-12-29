@@ -18,9 +18,6 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Lo libre se mira en cada arranque. Las cosas de la lista se miden una vez por día, con un tope de 2 segundos cada
  * una, y el resto del día se repite esa medición. La que no se pudo medir sale «no medido», nunca 0; la que no está en
  * la máquina no se nombra.
- * Una cosa que no entra en ese tope (`background` en la lista: las carpetas de las sesiones de fondo, con cientos de miles
- * de archivos) se mide de fondo, a lo sumo cada 3 horas y sólo con el disco bajo: el arranque dice la última medición y de
- * cuándo es.
  *
  * ── LO QUE NUNCA HACE ────────────────────────────────────────────────────────────────────────────────────────────
  * Correr un comando de limpieza o borrar algo: nada de la lista es del arnés, y quien decide qué se borra es la persona.
@@ -39,9 +36,6 @@ const { spawn } = require('child_process');
 const HOGS_FILE = path.join(__dirname, 'disk-hogs.json');
 const STATE_NAME = 'disk-notice-last.json';
 const MEASURE_TIMEOUT_MS = 2 * 1000;
-const SLOW_NAME = 'disk-notice-slow';
-const SLOW_TIMEOUT_MS = 5 * 60 * 1000;
-const SLOW_FRESH_MS = 3 * 60 * 60 * 1000;
 const DEFAULT_PERCENT = 15;
 const SHOWN = 5;
 const GB = 1024 * 1024 * 1024;
@@ -59,19 +53,17 @@ function hogsFor(platform, hogs) {
     const paths = h && h.paths && Array.isArray(h.paths[platform]) ? h.paths[platform] : [];
     if (!paths.length) continue;
     const clean = typeof h.clean === 'string' ? h.clean : (h.clean && h.clean[platform]) || '';
-    out.push({ id: h.id, name: h.name, paths, clean, ...(h.background && { background: true }) });
+    out.push({ id: h.id, name: h.name, paths, clean });
   }
   return out;
 }
 
 /**
- * Las rutas que existen para una ruta de la lista: `~`, `%LOCALAPPDATA%`, `{claude}` (la carpeta de Claude Code) y
- * `{repos}` reemplazados, y un `*` dentro de un tramo buscado en su carpeta. Sin la raíz de los repos, una ruta con
- * `{repos}` no da ninguna.
+ * Las rutas que existen para una ruta de la lista: `~`, `%LOCALAPPDATA%` y `{repos}` reemplazados, y un `*` dentro de
+ * un tramo buscado en su carpeta. Sin la raíz de los repos, una ruta con `{repos}` no da ninguna.
  */
 function expand(p, { home, env = process.env, reposRoot = null }) {
   let s = p.replace(/^~(?=\/|$)/, home);
-  if (s.startsWith('{claude}')) s = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).claudeDir(home) + s.slice('{claude}'.length);
   s = s.replace(/%LOCALAPPDATA%/g, env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'));
   if (s.includes('{repos}')) { if (!reposRoot) return []; s = s.replace(/\{repos\}/g, reposRoot); }
   const parts = s.split(/[\\/]/);
@@ -111,7 +103,7 @@ function measureWalk(paths, timeoutMs) {
   let total = 0;
   const stack = paths.slice();
   while (stack.length) {
-    if (Date.now() >= deadline) return Promise.resolve(null);
+    if (Date.now() >= deadline) return null;
     const cur = stack.pop();
     let st;
     try { st = fs.lstatSync(cur); } catch (_) { continue; }
@@ -119,7 +111,7 @@ function measureWalk(paths, timeoutMs) {
     if (!st.isDirectory()) { total += st.size; continue; }
     try { for (const k of fs.readdirSync(cur)) stack.push(path.join(cur, k)); } catch (_) { /* no se deja leer: queda afuera */ }
   }
-  return Promise.resolve(total);
+  return total;
 }
 
 function defaultMeasure(platform) {
@@ -171,52 +163,33 @@ function noticeLine({ disk, threshold, items, measuredAt }) {
   return `⚠️ disco: quedan ${size(disk.free)} libres de ${size(disk.total)} (${pct} %), menos del ${threshold} %.${lista} Apagar: TYCON_DISK_NOTICE=0`;
 }
 
-/** Las cosas que se miden de fondo, con la última medición y su edad; lanza otra (`launch`) si ya es vieja. */
-function slowItems(present, { stateDir, now, launch }) {
-  if (!present.length) return [];
-  const { snapshot, ageText } = require('../lib/deferred-notice.js');
-  const last = snapshot.leerFoto(stateDir, SLOW_NAME);
-  const tried = snapshot.ultimoIntento(stateDir, SLOW_NAME);
-  if ((!last || now - last.ts > SLOW_FRESH_MS) && (!tried || now - tried > SLOW_TIMEOUT_MS)) launch();
-  return present.map((h) => {
-    const bytes = last && last.bytes ? last.bytes[h.id] : null;
-    return Number.isFinite(bytes) ? { ...h, bytes, clean: `${h.clean}; medido hace ${ageText(Math.max(0, now - last.ts))}` } : { ...h, bytes: null, clean: `${h.clean}; se mide de fondo y sale en el próximo arranque` };
-  });
-}
-
-/** La medición de fondo: una a la vez, y deja lo medido para el próximo arranque. */
-async function measureSlow({ home, stateDir, platform = process.platform, hogs, measure }) {
-  const { snapshot } = require('../lib/deferred-notice.js');
-  if (!snapshot.tomarCandado(stateDir, SLOW_NAME, SLOW_TIMEOUT_MS)) return;
-  try {
-    const present = hogsFor(platform, hogs).filter((h) => h.background).map((h) => ({ ...h, found: h.paths.flatMap((p) => expand(p, { home })) })).filter((h) => h.found.length);
-    const items = await measureAll(present, { measure: measure || defaultMeasure(platform), timeoutMs: SLOW_TIMEOUT_MS });
-    snapshot.guardarFoto(stateDir, SLOW_NAME, { bytes: Object.fromEntries(items.map((i) => [i.id, i.bytes])) });
-  } finally { snapshot.soltarCandado(stateDir, SLOW_NAME); }
-}
-
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; } }
+
+/** Las carpetas de las sesiones de fondo: tienen demasiados archivos para medirlas acá, y las mide la pasada de fondo de temp-sweep.js. */
+function sessionsItem(stateDir) {
+  const last = readJson(path.join(stateDir, 'temp-sweep-jobs.json'));
+  return last ? [{ id: 'background-sessions', name: 'las carpetas de las sesiones de fondo', bytes: last.bytes, clean: 'el arnés saca solo lo que ya está en un servidor de las terminadas hace más de dos días; lo demás se va con claude rm <id>, que borra la sesión' }] : [];
+}
 
 /**
  * El aviso de un arranque: `{ line, measured }`. `line` null con el disco por encima del umbral. Mide las cosas de la
  * lista sólo si hoy no se midieron (`stateFile` guarda la medición del día), salvo con `force`.
  */
-async function run({ home, env = process.env, now = Date.now(), platform = process.platform, disk, threshold = DEFAULT_PERCENT, hogs, measure, stateFile, reposRoot = null, timeoutMs = MEASURE_TIMEOUT_MS, force = false, launch = () => {} }) {
+async function run({ home, env = process.env, now = Date.now(), platform = process.platform, disk, threshold = DEFAULT_PERCENT, hogs, measure, stateFile, reposRoot = null, timeoutMs = MEASURE_TIMEOUT_MS, force = false }) {
   if (!disk || !(disk.total > 0) || (disk.free / disk.total) * 100 >= threshold) return { line: null, measured: false };
-  const all = hogsFor(platform, hogs)
-    .map((h) => ({ ...h, found: h.paths.flatMap((p) => expand(p, { home, env, reposRoot })) }))
-    .filter((h) => h.found.length);
-  const slow = slowItems(all.filter((h) => h.background), { stateDir: path.dirname(stateFile), now, launch });
   const prev = force ? null : readJson(stateFile);
   if (prev && prev.day === dayOf(now) && Array.isArray(prev.items)) {
-    return { line: noticeLine({ disk, threshold, items: [...prev.items, ...slow], measuredAt: Date.parse(prev.at) || now }), measured: false };
+    return { line: noticeLine({ disk, threshold, items: [...prev.items, ...sessionsItem(path.dirname(stateFile))], measuredAt: Date.parse(prev.at) || now }), measured: false };
   }
-  const items = await measureAll(all.filter((h) => !h.background), { measure: measure || defaultMeasure(platform), timeoutMs });
+  const present = hogsFor(platform, hogs)
+    .map((h) => ({ ...h, found: h.paths.flatMap((p) => expand(p, { home, env, reposRoot })) }))
+    .filter((h) => h.found.length);
+  const items = await measureAll(present, { measure: measure || defaultMeasure(platform), timeoutMs });
   try {
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
     fs.writeFileSync(stateFile, JSON.stringify({ day: dayOf(now), at: new Date(now).toISOString(), items }) + '\n');
   } catch (_) { /* sin dónde guardar: mañana se mide igual, y hoy cada arranque mide de nuevo */ }
-  return { line: noticeLine({ disk, threshold, items: [...items, ...slow], measuredAt: now }), measured: true };
+  return { line: noticeLine({ disk, threshold, items: [...items, ...sessionsItem(path.dirname(stateFile))], measuredAt: now }), measured: true };
 }
 
 /** El disco de la carpeta del usuario: `{ free, total }` en bytes, o null si no se pudo saber. */
@@ -249,14 +222,12 @@ function reposRootOf() {
 async function main() {
   if (process.env.TYCON_DISK_NOTICE === '0' || process.env.TYCON_EVAL_SANDBOX === '1') return;
   const home = os.homedir();
-  const { stateDir } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
-  if (process.argv.includes('--background')) { await measureSlow({ home, stateDir: stateDir(home), hogs: loadHogs() }); return; }
   const disk = diskOf(home);
   if (!disk) return;
   const pct = threshold();
   if ((disk.free / disk.total) * 100 >= pct) return;
-  const launch = () => require('../lib/deferred-notice.js').snapshot.lanzarDeFondo(stateDir(home), SLOW_NAME, __filename);
-  const r = await run({ home, disk, threshold: pct, hogs: loadHogs(), stateFile: path.join(stateDir(home), STATE_NAME), reposRoot: reposRootOf(), force: process.argv.includes('--force'), launch });
+  const { stateDir } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
+  const r = await run({ home, disk, threshold: pct, hogs: loadHogs(), stateFile: path.join(stateDir(home), STATE_NAME), reposRoot: reposRootOf(), force: process.argv.includes('--force') });
   if (r.line) process.stdout.write(r.line + '\n');
 }
 
@@ -271,4 +242,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { loadHogs, hogsFor, expand, measureAll, measureDu, measureWalk, measureSlow, noticeLine, run, diskOf, size, MEASURE_TIMEOUT_MS };
+module.exports = { loadHogs, hogsFor, expand, measureAll, measureDu, measureWalk, noticeLine, run, diskOf, size, MEASURE_TIMEOUT_MS };

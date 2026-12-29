@@ -1,5 +1,5 @@
 {
-  "__doc": "Lo que más suele llenar el disco de una máquina donde corre el arnés, con dónde vive en cada sistema y el comando que lo limpia. Lo lee scripts/hooks/disk-notice.js cuando el disco libre baja del umbral: mide cada cosa (una vez por día, con un tope de 2 segundos) y muestra las cinco que más ocupan con su comando. El arnés nunca corre esos comandos: nada de esta lista es suyo. Una organización puede sumar entradas. `paths`: por sistema (darwin, linux, win32); un sistema sin rutas no mide esa cosa. En una ruta, `~` es la carpeta del usuario, `%LOCALAPPDATA%` la de Windows, `{claude}` la de Claude Code, `{repos}` la raíz de los repos (scripts/lib/repos-root.js), y un `*` vale dentro de un solo tramo. `background`: no entra en los 2 segundos, se mide de fondo y el aviso dice la última medición. `clean`: el comando, igual en todos los sistemas o uno por sistema.",
+  "__doc": "Lo que más suele llenar el disco de una máquina donde corre el arnés, con dónde vive en cada sistema y el comando que lo limpia. Lo lee scripts/hooks/disk-notice.js cuando el disco libre baja del umbral: mide cada cosa (una vez por día, con un tope de 2 segundos) y muestra las cinco que más ocupan con su comando. El arnés nunca corre esos comandos: nada de esta lista es suyo. Una organización puede sumar entradas. `paths`: por sistema (darwin, linux, win32); un sistema sin rutas no mide esa cosa. En una ruta, `~` es la carpeta del usuario, `%LOCALAPPDATA%` la de Windows, `{repos}` la raíz de los repos (scripts/lib/repos-root.js), y un `*` vale dentro de un solo tramo. `clean`: el comando, igual en todos los sistemas o uno por sistema.",
   "hogs": [
     {
       "id": "browsers",
@@ -59,17 +59,6 @@
         "win32": ["{repos}/*--wt-*/node_modules"]
       },
       "clean": "git worktree remove <carpeta> en las que ya no usás"
-    },
-    {
-      "id": "background-sessions",
-      "name": "las carpetas de las sesiones de fondo",
-      "paths": {
-        "darwin": ["{claude}/jobs"],
-        "linux": ["{claude}/jobs"],
-        "win32": ["{claude}/jobs"]
-      },
-      "background": true,
-      "clean": "de las terminadas hace más de dos días, el arnés saca solo lo que ya está en un servidor; lo demás se va con claude rm <id>, que borra la sesión entera"
     }
   ]
 }

@@ -238,7 +238,7 @@ un `.git` con commits sin subir, y el aviso del arranque lo nombra. Un `.tar` se
 un servidor.
 
 - Ver qué sacaría, sin borrar nada: `node <arnés>/scripts/hooks/temp-sweep.js --copies`.
-- Rearmar una copia recortada: el comando está en su nota, `COPIA-RECORTADA.md`.
+- Rearmar una copia recortada: los comandos están en su nota, `COPIA-RECORTADA.md`.
 - Un arreglo que quedó en una copia no se pierde, pero ahí nadie lo ve: commitealo en tu rama antes de terminar.
 
 ---
