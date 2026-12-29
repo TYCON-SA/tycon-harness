@@ -377,7 +377,8 @@ test('Tooling_ScriptLaunch_ArgumentsArriveWhole_AndLeaveNoVariable @windows-laun
   fs.mkdirSync(dir);
   const script = path.join(dir, 'eco.sh');
   const seen = path.join(dir, 'llego');
-  fs.writeFileSync(script, 'printf \'%s\\0\' "$@" > "$SEEN"\nenv\nexit 7\n');
+  // del entorno sale sólo lo que se busca, nunca entero: si la prueba falla, su salida queda en el registro de la CI
+  fs.writeFileSync(script, 'printf \'%s\\0\' "$@" > "$SEEN"\nenv | grep -oE \'^SEEN=|BASH_SCRIPT_CALL|clave-9f3\'\nexit 7\n');
   const args = ['con espacio', 'com"illa', "d'a", '$HOME', '*', '?co.sh', '{a,b}', '~', '; echo no', '`id`', '', 'a\nb', '\\\\srv\\x', 'fin b\\', '/api/x', 'ñ', 'clave-9f3'];
   const l = portable.scriptLaunch(script, args, win);
   assert.strictEqual(l.error, null);
@@ -385,7 +386,7 @@ test('Tooling_ScriptLaunch_ArgumentsArriveWhole_AndLeaveNoVariable @windows-laun
   const r = spawnSync(l.file, l.args, { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 60000, env: { ...process.env, SEEN: seen, ...l.env } });
   assert.strictEqual(r.status, 7, `${r.stderr} ${r.error || ''}`);
   assert.deepStrictEqual(fs.readFileSync(seen, 'utf8').split('\0').slice(0, -1), args);
-  assert.doesNotMatch(r.stdout, /BASH_SCRIPT_CALL|clave-9f3/, 'el entorno del guion no trae los argumentos');
+  assert.strictEqual(r.stdout.trim(), 'SEEN=', 'el entorno del guion se leyó y no trae los argumentos');
   // lo que no entra no se lanza, ni con menos; sin bash de Git, tampoco
   const long = portable.scriptLaunch(script, ['x'.repeat(33000)], win);
   assert.strictEqual(long.file, null);
