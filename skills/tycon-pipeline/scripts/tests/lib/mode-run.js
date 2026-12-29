@@ -136,13 +136,14 @@ function modoPredeterminado({ casa, dir, sesion = 'ses-predeterminado', tree = n
 
 /**
  * Las tres fechas de los modos (modes-launch.js), todas pasadas (`on`) o todas vacías: `datesCode` es el renglón para un
- * guion, y `withModes` corre `fn` en este proceso con los modos prendidos y las deja como estaban.
+ * guion, y `withModes` corre `fn` en este proceso con los modos prendidos (o apagados, con `on` en false) y las deja como
+ * estaban.
  */
 const datesOf = (on) => { const d = on ? '2000-01-01' : null; return { MODES_FROM_HARNESS: d, MODES_FROM_PRODUCTS: d, MODES_PLANNED_PRODUCTS: d }; };
 const datesCode = (on) => `Object.assign(require(${JSON.stringify(ML_FILE)}), ${JSON.stringify(datesOf(on))});`;
-function withModes(fn) {
-  const before = Object.fromEntries(Object.keys(datesOf(true)).map((k) => [k, ML[k]]));
-  Object.assign(ML, datesOf(true));
+function withModes(fn, on = true) {
+  const before = Object.fromEntries(Object.keys(datesOf(on)).map((k) => [k, ML[k]]));
+  Object.assign(ML, datesOf(on));
   try { return fn(); } finally { Object.assign(ML, before); }
 }
 
@@ -154,7 +155,8 @@ function withModes(fn) {
 function llave({ dir, prendida }) {
   const f = path.join(dir, `llave-de-los-modos-${prendida ? 'prendida' : 'apagada'}.js`);
   fs.writeFileSync(f, `'use strict';\n${datesCode(prendida)}\n`);
-  return { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${f}`.trim() };
+  // entre comillas, por una carpeta temporal con espacios; adentro de ellas la barra invertida es un escape: va con `/`
+  return { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require "${f.replace(/\\/g, '/')}"`.trim() };
 }
 
 /**
