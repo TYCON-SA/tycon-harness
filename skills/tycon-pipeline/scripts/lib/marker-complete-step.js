@@ -1505,7 +1505,7 @@ function bloqueoDeLasAprobaciones(c) {
     try {
       const pl = require('../pipeline.js');
       const runDir = storyAbs ? pl.resolveRunDir(codeRepo, String(marker.storyId), false, storyAbs, { marker }) : null;
-      r = pl.aprobacionesEnElRepoDeLaStory({ runDir, storyPath: storyAbs, storyId: String(marker.storyId), codeRepo, maquetaAprobada: !!marker.mockupApproval });
+      r = pl.aprobacionesEnElRepoDeLaStory({ runDir, storyPath: storyAbs, storyId: String(marker.storyId), codeRepo, maquetaAprobada: !!marker.mockupApproval, marker });
       // el plan que viaja es la copia aprobada: si el borrador cambió después, se dice en una línea y no frena
       const planCambiado = runDir ? require('./approvals.js').avisoDelPlanCambiado(runDir) : null;
       if (planCambiado) {
