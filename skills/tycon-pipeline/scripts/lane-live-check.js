@@ -111,10 +111,11 @@ function main() {
   const antes = renglones(registro).length;
 
   const banderas = ['--pass-if', '--fail-if', '--capture'].filter((b) => o[b]).flatMap((b) => [b, o[b]]);
-  // en Windows, `bash` a secas puede ser el de WSL: runCheckLaunch busca el de Git
-  const l = require('./lib/portable-tools.js').runCheckLaunch(['bash', SMOKE, evidencia, clave, ...banderas, ...(o['--mutates'] ? ['--mutates'] : []), '--', ...comando]);
-  if (!l.file) fin(`${l.error}; no corrí nada.`, 2);
-  const r = spawnSync(l.file, l.args, { stdio: 'inherit', windowsHide: true });
+  const args = [evidencia, clave, ...banderas, ...(o['--mutates'] ? ['--mutates'] : []), '--', ...comando];
+  // el envoltorio corre como programa; en Windows, con el bash de Git: el primero del PATH puede ser el de WSL
+  const bash = process.platform === 'win32' ? require('./lib/portable-tools.js').gitBashFor({}) : null;
+  if (bash && !bash.path) fin(`en Windows hace falta el bash de Git for Windows (${bash.reason || 'sin motivo'}); no corrí nada.`, 2);
+  const r = spawnSync(bash ? bash.path : SMOKE, bash ? [SMOKE, ...args] : args, { stdio: 'inherit', windowsHide: true });
   const codigo = r.error ? 127 : (r.status === null ? 1 : r.status);
   const nuevo = renglones(registro)[antes];
   // sin renglón y con 2, el envoltorio no llegó a correr el comando y ya dijo por qué

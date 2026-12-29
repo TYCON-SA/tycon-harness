@@ -18,6 +18,7 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T12 lo que el registro de la máquina no confirma, o sin su salida guardada, no cuenta
  *   T13 lo que otra parte anota en el carril mientras se mide el código queda
  *   T14 un comando que no muestra nada no es pasar
+ *   T15 los argumentos del comando llegan enteros: espacios, comillas, `$` y `*`
  *
  * stable-data: crea repos de git y casas en carpetas temporales; nunca toca el repo real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/lane-live-check.test.js < /dev/null
@@ -43,7 +44,8 @@ const vale = (l) => { const c = carril(l); return c.enVivo.paso === true && base
 
 /** Un repo con su origen y una rama de trabajo, y un carril firmado con `src/a.js` tocado. */
 function lab(extra = {}, { firmado = true } = {}) {
-  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vivo-')));
+  // con un espacio y una comilla: la carpeta de la evidencia y la del repo llegan enteras al envoltorio
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vi vo'-")));
   const casa = path.join(raiz, 'casa');
   const dir = path.join(raiz, 'producto');
   const origen = path.join(raiz, 'origen.git');
@@ -224,4 +226,11 @@ test('T14 SinNadaQueVer_NoEsPasar', () => {
   const l = lab();
   assert.equal(correr(l, [...PASA, ...nodo('')]).status, 1);
   assert.match(carril(l).enVivo.motivo, /no mostró nada/);
+});
+
+test('T15 LosArgumentosDelComando_LleganEnteros', () => {
+  const l = lab();
+  const raros = ['con espacio', 'com"illa', "d'a", '$HOME', '*', '; echo no'];
+  assert.equal(correr(l, [...PASA, ...nodo("console.log('ARGS' + JSON.stringify(process.argv.slice(1)))"), ...raros]).status, 0);
+  assert.ok(fs.readFileSync(carril(l).enVivo.salida, 'utf8').includes(`ARGS${JSON.stringify(raros)}`));
 });
