@@ -156,10 +156,12 @@ if [ -n "$RELEASE" ]; then
   if ! command -v node >/dev/null 2>&1; then
     why="node no está en el PATH: no puedo saber si harness.js arranca; no vuelvo a ninguna versión; "
   elif ! node --check "$TREE/scripts/setup/harness.js" >/dev/null 2>&1 || [ ! -f "$TREE/scripts/setup/harness.js" ]; then
-    if [ -d "$OWN/previous" ]; then
+    if [ ! -e "$TREE" ] && lock_live; then
+      why="harness/ no está porque hay un cambio de versión en curso: no toco nada; "
+    elif [ -d "$OWN/previous" ]; then
       mkdir -p "$OWN/trash" 2>/dev/null
       _aside="$OWN/trash/failed-$(date -u +%Y%m%d-%H%M%S)"
-      if [ ! -e "$TREE" ] && ! lock_live && mv "$OWN/previous" "$TREE" 2>/dev/null; then _back="$TREE"; why="el arnés no estaba en el disco: volví a la versión anterior (previous → harness); "
+      if [ ! -e "$TREE" ] && mv "$OWN/previous" "$TREE" 2>/dev/null; then _back="$TREE"; why="el arnés no estaba en el disco: volví a la versión anterior (previous → harness); "
       elif mv "$TREE" "$_aside" 2>/dev/null && mv "$OWN/previous" "$TREE" 2>/dev/null; then why="harness.js no arrancaba: volví a la versión anterior (previous → harness; la rota en $_aside); "
       else why="harness.js no arranca y no pude volver a previous/; "; fi
     else

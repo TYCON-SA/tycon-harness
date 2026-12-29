@@ -227,8 +227,20 @@ test('OwnerWindow_ConsolaConOtraForma_LoDiceYQuedaAnotado @aviso-consola', (t) =
   assert.doesNotMatch(v.motivo, CAMBIO);
   assert.doesNotMatch(leer(), CAMBIO);
   // la consola de la herramienta con otra forma: el click no vale, se dice por qué y queda anotado sin la línea de comando
-  v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: nueva(cmd) }), casa, ahora: AHORA });
+  // y nombra la versión de la herramienta, que es la que hay que medir; si no la puede leer, lo dice
+  const conAgente = (agente) => {
+    const antes = process.env.AI_AGENT;
+    if (agente) process.env.AI_AGENT = agente; else delete process.env.AI_AGENT;
+    try { return ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: nueva(cmd) }), casa, ahora: AHORA }); } finally {
+      if (antes === undefined) delete process.env.AI_AGENT; else process.env.AI_AGENT = antes;
+    }
+  };
+  v = conAgente(null);
   assert.strictEqual(v.ok, false);
+  assert.match(v.motivo, /no pude leer qué versión de Claude Code/);
+  v = conAgente('claude-code_9-8-7_agent');
+  assert.strictEqual(v.ok, false);
+  assert.match(v.motivo, /Claude Code 9\.8\.7;/);
   assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
   assert.doesNotMatch(v.motivo, /terminal/, 'no le da la terminal a la sesión (T-453)');
   assert.match(v.motivo, /sí vale un click en el cuadro de opciones/, 'dice la vía que no mira la consola');

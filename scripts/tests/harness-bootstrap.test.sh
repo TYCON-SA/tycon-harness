@@ -614,10 +614,14 @@ for impl in sh ps1; do
     && ok "T40 · $impl: la anterior sin su ficha: la pone, el estado queda como estaba y el aviso se escribe" || bad "T40 · $impl: la anterior sin su ficha: estado $(version40), aviso: $(state_field notice | head -c 120)"
   preparar40 nada falta; correr40 "$impl"
   grep -q "$AVISO40" "$BASE/t40.out" && [ "$(version40)" = "2.0.0.1 c-2.0.0.1" ] && ok "T40 · $impl: falta y no hay anterior: lo avisa" || bad "T40 · $impl: sin anterior no avisó: $(head -c 200 "$BASE/t40.out")"
-  preparar40 anterior falta; sleep 60 & DORMIDO=$!; VIVO=$DORMIDO; [ -z "$WIN" ] || VIVO="$(cat "/proc/$!/winpid" 2>/dev/null)"
-  mkdir -p "$HDIR/harness.lock"; printf '%s\n%s\nx\n' "$VIVO" "$(node -p 'require("os").hostname()')" > "$HDIR/harness.lock/pid"; printf '{ "stage": "harness-out", "incoming": "%s" }\n' "$OWN40/incoming/nada" > "$OWN40/swap.json"
-  correr40 "$impl"; kill "$DORMIDO" 2>/dev/null; wait "$DORMIDO" 2>/dev/null
-  [ ! -e "$OWN40/harness" ] && [ -d "$OWN40/previous" ] && ! grep -q "$AVISO40" "$BASE/t40.out" && ok "T40 · $impl: con una actualización en curso no toca nada ni avisa" || bad "T40 · $impl: tocó algo con el candado tomado: $(ls "$OWN40" | tr '\n' ' ')"
+  for diario in con sin; do   # con el diario del cambio, y antes de que se escriba: lo que se anota dice que hay un cambio en curso, no una falla
+    preparar40 anterior falta; sleep 60 & DORMIDO=$!; VIVO=$DORMIDO; [ -z "$WIN" ] || VIVO="$(cat "/proc/$!/winpid" 2>/dev/null)"
+    mkdir -p "$HDIR/harness.lock"; printf '%s\n%s\nx\n' "$VIVO" "$(node -p 'require("os").hostname()')" > "$HDIR/harness.lock/pid"
+    [ "$diario" = sin ] || printf '{ "stage": "harness-out", "incoming": "%s" }\n' "$OWN40/incoming/nada" > "$OWN40/swap.json"
+    correr40 "$impl"; kill "$DORMIDO" 2>/dev/null; wait "$DORMIDO" 2>/dev/null
+    [ ! -e "$OWN40/harness" ] && [ -d "$OWN40/previous" ] && [ ! -e "$OWN40/trash" ] && ! grep -q "$AVISO40" "$BASE/t40.out" && state_field notice | grep -q 'hay un cambio de versión en curso: no toco nada' \
+      && ok "T40 · $impl: con una actualización en curso, $diario diario, no toca nada ni avisa una falla" || bad "T40 · $impl: con el candado tomado, $diario diario: $(ls "$OWN40" | tr '\n' ' ') aviso: $(state_field notice | head -c 200)"
+  done
   preparar40 anterior rota; correr40 "$impl"
   grep -q 'la anterior' "$OWN40/harness/scripts/setup/harness.js" 2>/dev/null && [ "$(version40)" = "2.0.0.1 c-2.0.0.1" ] && ok "T40 · $impl: rota: vuelve a la anterior y el estado queda, para que esa versión cuente como fallida" || bad "T40 · $impl: rota: estado $(version40)"
   preparar40 anterior sana; correr40 "$impl"

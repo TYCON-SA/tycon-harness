@@ -256,6 +256,7 @@ test('T10 ReconocerConsola_FormaDesconocida_Niega @story-10.35 @ac-10', (t) => {
     const v = ow.verificar({ firma: 'manual-test', argv: [MARKER, 'mark-tested', '--acs', '3'], pid: 400, arbol, casa, ahora: AHORA, plataforma: 'win32', gitBash: () => ({ path: W_BIN }) });
     assert.strictEqual(v.ok, false);
     assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
+    assert.match(v.motivo, /\((?:Claude Code \d|no pude leer qué versión).*sí vale un click en el cuadro de opciones/, 'en Windows también nombra la versión y la vía que sí vale');
     assert.match(hookErrors(casa), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
     assert.doesNotMatch(hookErrors(casa), /mark-tested|CLAUDE_NUEVO/, 'sin la línea de comando');
     // una consola Bash de Git sin las marcas de la herramienta no es una forma nueva: el motivo de siempre, sin anotar
@@ -467,6 +468,8 @@ test('T12 ReconocerConsola_BashDesdeLa2_1_337', () => {
     assert.strictEqual(lee(l.replace('__cc_lib_kept=;', '__cc_lib_kepT=;'), 'mac', LINUX), null, 'el bloque con una letra cambiada');
     assert.strictEqual(lee(l.replace("&& eval 'node", "&& touch x && eval 'node"), 'mac', LINUX), null, 'un comando antes del eval');
     assert.strictEqual(lee(`${l}; touch x`, 'mac', LINUX), null, 'algo después del final');
+    assert.strictEqual(lee(l.replace(' failglob', ' failglob dotglob'), 'mac', LINUX), null, 'otra opción de bash detrás de failglob');
+    assert.strictEqual(lee(l.replace(' failglob', ' failglob failglob'), 'mac', LINUX), null, 'failglob repetido');
   }
   assert.strictEqual(lee(nube.replace('BUN_OPTIONS="', 'BUN_OPTIONS="./x.js '), 'mac', LINUX), null, 'el export con otra cosa');
 
@@ -479,6 +482,8 @@ test('T12 ReconocerConsola_BashDesdeLa2_1_337', () => {
     'los dos finales distintos': nueva.replace(/(pwd -P >\| \S+claude-)[0-9a-f]+/, '$1aaaa'),
     '_cc_keep a otra carpeta': nueva.replace(/_cc_keep=\S+/, '_cc_keep=/c/otra'),
     '_cc_keep con otra cosa': nueva.replace(/_cc_keep=(\S+)/, '_cc_keep=$1;touch'),
+    'otra opción de bash detrás de failglob': nueva.replace(' failglob', ' failglob dotglob'),
+    'failglob repetido': nueva.replace(' failglob', ' failglob failglob'),
     'un comando adentro de las llaves': nueva.replace('{ eval', '{ touch x; eval'),
     'algo después del final': `${nueva}; touch x`,
   })) {
