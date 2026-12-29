@@ -367,6 +367,36 @@ test('Tooling_SpawnTool_RealCmdRuns @windows-launch @fix-T-1118', (t) => {
   assert.ok(before.error || before.status !== 0, 'sin el ayudante el .cmd corrió: la prueba no mide nada');
 });
 
+// 🔴 Falla con: el guion va en la línea de comando del bash de Git, que en Windows la vuelve a leer: `d'a` llega `da` y `*`,
+// la lista de archivos; o la variable con los argumentos queda en el entorno del guion y de lo que lanza.
+test('Tooling_ScriptLaunch_ArgumentsArriveWhole_AndLeaveNoVariable @windows-launch', (t) => {
+  const bash = machineBash();
+  assert.ok(bash, 'no encontré el bash de Git: en Windows esta prueba tiene que correr');
+  const win = { platform: 'win32', findGitBash: () => ({ path: bash }) };
+  const dir = path.join(tempDir(t, 'guion-entero-'), "con espacio y d'a");
+  fs.mkdirSync(dir);
+  const script = path.join(dir, 'eco.sh');
+  const seen = path.join(dir, 'llego');
+  fs.writeFileSync(script, 'printf \'%s\\0\' "$@" > "$SEEN"\nenv\nexit 7\n');
+  const args = ['con espacio', 'com"illa', "d'a", '$HOME', '*', '?co.sh', '{a,b}', '~', '; echo no', '`id`', '', 'a\nb', '\\\\srv\\x', 'fin b\\', '/api/x', 'ñ', 'clave-9f3'];
+  const l = portable.scriptLaunch(script, args, win);
+  assert.strictEqual(l.error, null);
+  assert.ok(!l.args.join(' ').includes('clave-9f3'), 'los argumentos no van en la línea de comando');
+  const r = spawnSync(l.file, l.args, { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 60000, env: { ...process.env, SEEN: seen, ...l.env } });
+  assert.strictEqual(r.status, 7, `${r.stderr} ${r.error || ''}`);
+  assert.deepStrictEqual(fs.readFileSync(seen, 'utf8').split('\0').slice(0, -1), args);
+  assert.doesNotMatch(r.stdout, /BASH_SCRIPT_CALL|clave-9f3/, 'el entorno del guion no trae los argumentos');
+  // lo que no entra no se lanza, ni con menos; sin bash de Git, tampoco
+  const long = portable.scriptLaunch(script, ['x'.repeat(33000)], win);
+  assert.strictEqual(long.file, null);
+  assert.match(long.error, /los argumentos ocupan \d+ caracteres y en Windows entran 32000/);
+  const none = portable.scriptLaunch(script, args, { platform: 'win32', findGitBash: () => ({ path: null, reason: 'no está' }) });
+  assert.deepStrictEqual([none.file, none.env], [null, {}]);
+  assert.match(none.error, /hace falta el bash de Git for Windows \(no está\)/);
+  // fuera de Windows, el guion mismo y nada en el entorno
+  assert.deepStrictEqual(portable.scriptLaunch('/x/eco.sh', args, { platform: 'darwin' }), { file: '/x/eco.sh', args, env: {}, error: null });
+});
+
 // 🔴 Falla con: el aviso da «node D:\a\…\marker.js …» y en el bash de Git la ruta se deshace (cada `\` es un escape).
 test('Tooling_ConsolePath_CopiedCommandRunsInBash @windows-launch @fix-T-1116', (t) => {
   assert.strictEqual(portable.consolePath('D:\\a\\tycon\\marker.js', 'win32'), 'D:/a/tycon/marker.js');

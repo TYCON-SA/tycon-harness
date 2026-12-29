@@ -112,10 +112,10 @@ function main() {
 
   const banderas = ['--pass-if', '--fail-if', '--capture'].filter((b) => o[b]).flatMap((b) => [b, o[b]]);
   const args = [evidencia, clave, ...banderas, ...(o['--mutates'] ? ['--mutates'] : []), '--', ...comando];
-  // el envoltorio corre como programa; en Windows, con el bash de Git: el primero del PATH puede ser el de WSL
-  const bash = process.platform === 'win32' ? require('./lib/portable-tools.js').gitBashFor({}) : null;
-  if (bash && !bash.path) fin(`en Windows hace falta el bash de Git for Windows (${bash.reason || 'sin motivo'}); no corrí nada.`, 2);
-  const r = spawnSync(bash ? bash.path : SMOKE, bash ? [SMOKE, ...args] : args, { stdio: 'inherit', windowsHide: true });
+  // el envoltorio corre como programa; en Windows, con el bash de Git y los argumentos enteros
+  const lanzar = require('./lib/portable-tools.js').scriptLaunch(SMOKE, args);
+  if (!lanzar.file) fin(`${lanzar.error}; no corrí nada.`, 2);
+  const r = spawnSync(lanzar.file, lanzar.args, { stdio: 'inherit', windowsHide: true, env: { ...process.env, ...lanzar.env } });
   const codigo = r.error ? 127 : (r.status === null ? 1 : r.status);
   const nuevo = renglones(registro)[antes];
   // sin renglón y con 2, el envoltorio no llegó a correr el comando y ya dijo por qué

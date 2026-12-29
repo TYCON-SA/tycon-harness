@@ -230,7 +230,10 @@ test('T14 SinNadaQueVer_NoEsPasar', () => {
 
 test('T15 LosArgumentosDelComando_LleganEnteros', () => {
   const l = lab();
-  const raros = ['con espacio', 'com"illa', "d'a", '$HOME', '*', '; echo no'];
-  assert.equal(correr(l, [...PASA, ...nodo("console.log('ARGS' + JSON.stringify(process.argv.slice(1)))"), ...raros]).status, 0);
-  assert.ok(fs.readFileSync(carril(l).enVivo.salida, 'utf8').includes(`ARGS${JSON.stringify(raros)}`));
+  const raros = ['con espacio', 'com"illa', "d'a", '$HOME', '*', '; echo no', '', '\\\\srv\\x y', 'fin b\\', '{a,b}', '~', 'a\nb'];
+  const codigo = "console.log('ARGS' + JSON.stringify(process.argv.slice(1))); console.log('HEREDA' + ('BASH_SCRIPT_CALL' in process.env))";
+  assert.equal(correr(l, [...PASA, ...nodo(codigo), ...raros]).status, 0);
+  const salida = fs.readFileSync(carril(l).enVivo.salida, 'utf8');
+  assert.ok(salida.includes(`ARGS${JSON.stringify(raros)}`), salida);
+  assert.match(salida, /HEREDAfalse/, 'el comando no hereda la variable con los argumentos');
 });
