@@ -14,7 +14,7 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T7   un modo del camino corto que no se entiende no es «sin plan»: frena y dice cómo volver a abrirlo
  *   T8   sólo cuenta el modo del camino corto: el registro de la rama no decide
  *   T9   sin historia se miden dependencias nuevas y concurrencia
- *   T10  lo que todavía no corre sin historia sale de mode-owed.js (un doble acá); sin esa tabla, se dice que no se sabe
+ *   T10  lo que todavía no corre sin historia sale de mode-owed.js (un doble acá); si la tabla falla, se dice que no se sabe
  *   T11  con historia abierta, nada cambia: el freno mira la corrida y no el camino corto
  *   T12  el arreglo de un rojo de CI no lo mira
  *   T13  los topes del camino corto siguen: la lista cerrada y el cupo frenan aunque el plan esté aprobado
@@ -41,6 +41,8 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T34  la versión anterior no lee lo nuevo, y la carpeta de la revisión no estorba a las aprobaciones
  *   T35  rutas que andan en Windows (nombres de sesión y renglones \r\n)
  *   T36  el comando de verdad (marker.js plan-review sin corrida, y --result)
+ *   T37  sin veredicto no es «corrió» aunque el plan cambie; un pedido viejo de una corrida no gana; con corrida, el
+ *        mensaje de siempre; la aprobación y el cuadro sin plan nombran la revisión
  *
  * stable-data: cada prueba arma su casa, su repo de git y su estado en temporales; nunca toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/storyless-plan.test.js < /dev/null
@@ -189,8 +191,8 @@ test('T4 PlanSinAprobarFrena_AprobadoPorUnaPersonaPasa', () => {
   assert.equal(ap.planSha, sha(PLAN));
   assert.equal(ap.rama, 'wt/arreglo');
   // el renglón del pedido, con las palabras de una historia: limpio no nombra las medidas; otra rama no lo ve. «Revisar
-  // el plan» corre sin historia: dice si corrió, aunque la tabla de lo que no corre todavía la nombre
-  const doble = { noCorreSinHistoria: () => [{ id: 'plan-review', nombre: 'Revisar el plan' }, { id: 'live-check', nombre: 'Probar en vivo' }] };
+  // el plan» dice si corrió; lo que la tabla nombra, que todavía no corre
+  const doble = { noCorreSinHistoria: () => [{ id: 'live-check', nombre: 'Probar en vivo' }] };
   assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js', 'src/a.test.js'], owed: doble }),
     ['Aprobó el plan: una persona', 'Revisar el plan: no corrió (no se lanzó)', 'Probar en vivo: todavía no corre sin historia']);
   assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/otra', owed: doble }), []);
@@ -297,8 +299,7 @@ test('T9 SinHistoria_MideDependenciasYConcurrencia', () => {
 });
 
 test('T10 LoQueNoCorre_SaleDeModeOwed', () => {
-  // «Revisar el plan» ya corre sin historia: aunque la tabla la nombre, no sale como «todavía no corre»
-  const doble = { noCorreSinHistoria: () => [{ id: 'plan-review', nombre: 'Revisar el plan' }, { id: 'live-check', nombre: 'Probar en vivo' }] };
+  const doble = { noCorreSinHistoria: () => [{ id: 'live-check', nombre: 'Probar en vivo' }] };
   assert.deepEqual(SP.lineasDeLoQueNoCorre(SP.loQueNoCorre(modo(CON_PLAN), { owed: doble })), ['Probar en vivo: todavía no corre sin historia']);
   const roto = { noCorreSinHistoria: () => { throw new Error('tabla rota'); } };
   assert.match(SP.lineasDeLoQueNoCorre(SP.loQueNoCorre(modo(CON_PLAN), { owed: roto }))[0], /no pude saber qué no corre sin historia \(tabla rota\)/);
@@ -801,6 +802,39 @@ test('T36 RevisarElPlanSinHistoria_ElComandoDeVerdad', () => {
   assert.equal(anoto.status, 0, anoto.stdout + anoto.stderr);
   assert.match(anoto.stdout, /^revisión automática del plan del cambio sin historia \(sesión s36, informativa\): rechazado/);
   assert.match(anoto.stdout, /Es informativa: el plan lo firma una persona\./);
+});
+
+test('T37 RevisarElPlanSinHistoria_LoQueEncontroLaRevisionSuelta', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's37', dir, { workMode: modo(CON_PLAN) });
+  const f = escribirPlan(dir, 's37');
+  // 1. sin veredicto y después el plan cambia: sigue siendo «no corrió», nunca «corrió sobre otro plan»
+  revisarSinHistoria(estado, 's37', dir, null, { sinHerramienta: 'sin corredor' });
+  fs.appendFileSync(f, '- src/b.js\n');
+  const nota = notaDelCuadro(estado, 's37', dir);
+  assert.match(nota, /Revisar el plan: no corrió entera/);
+  assert.doesNotMatch(nota, /corrió sobre otro plan/);
+  fs.writeFileSync(f, PLAN);
+  // 2. un pedido viejo de una corrida que se cerró sin anotarse no le gana al del camino corto
+  const carpeta = path.join(estado, 'plan-review', 's37');
+  fs.writeFileSync(path.join(carpeta, 's37.pending.json'), JSON.stringify({ numero: 'a'.repeat(32), storyId: '9.99', corte: 'all', huellas: { plan: 'x', story: 'y' }, planFile: f, corrida: { storyId: '9.99', startedAt: 'antes' } }));
+  const c = revisarSinHistoria(estado, 's37', dir, null, { sinHerramienta: 'sin corredor' }).c;
+  assert.equal(c.sinHistoria.carril, 's37');
+  assert.ok(fs.existsSync(path.join(carpeta, 's37.pending.json')), 'el de la corrida queda como estaba');
+  // con una corrida abierta, un pedido sin historia viejo no se anota: el mensaje de siempre
+  fs.unlinkSync(path.join(carpeta, 's37.pending.json'));
+  PR().preparar({ lanza: 's37', estado, config: CONFIG(), cwd: dir });
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  fs.writeFileSync(path.join(estado, 'active', 's37.json'), JSON.stringify({ storyId: '9.99', repoPath: dir }));
+  assert.deepEqual(PR().anotar({ lanza: 's37', estado, resultado: { ...MEDIDO, pedido: 'b'.repeat(32) } }),
+    { codigo: 2, motivo: 'no hay una revisión preparada por esta sesión para s37: primero marker.js plan-review' });
+  fs.unlinkSync(path.join(estado, 'active', 's37.json'));
+  // 3. el mensaje de la aprobación y el cuadro sin plan también nombran «Revisar el plan»
+  const { r } = aprobarCon(estado, 's37', dir, 'click');
+  assert.ok(r.mensajes.some((l) => /Revisar el plan: no corrió entera/.test(l)), r.mensajes.join('\n'));
+  fs.unlinkSync(f);
+  assert.match(notaDelCuadro(estado, 's37', dir), /Revisar el plan: /);
 });
 
 test('T20 ElCuadroDeLaFirma_SinCorrida_MuestraElPlanDelCaminoCorto', () => {

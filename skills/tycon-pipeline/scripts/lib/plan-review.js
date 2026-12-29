@@ -884,15 +884,18 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
   const dest = destino || lanza;
   let fp = rutaPedido(estado, lanza, dest);
   let pedido;
-  // el de un cambio sin historia, si no hay el de una corrida o si el resultado es el suyo
+  // sin una corrida abierta, el pedido de un cambio sin historia manda sobre uno viejo de una corrida que se cerró; con una
+  // corrida abierta, el de siempre (prepararSinHistoria sólo prepara sin corrida)
   let sinH = null;
-  try { sinH = JSON.parse(fs.readFileSync(rutaPedidoSinHistoria(estado, lanza, dest), 'utf8')); } catch (_) { sinH = null; }
-  const esSinH = (p) => !!(p && p.sinHistoria && resultado && resultado.pedido === p.numero);
-  if (esSinH(sinH)) { pedido = sinH; fp = rutaPedidoSinHistoria(estado, lanza, dest); } else {
+  // un marcador que no se lee cuenta como corrida abierta: el de siempre
+  let conCorrida = true;
+  try { conCorrida = marcadorDe(estado, dest) !== null; } catch (_) { conCorrida = true; }
+  if (!conCorrida) {
+    try { sinH = JSON.parse(fs.readFileSync(rutaPedidoSinHistoria(estado, lanza, dest), 'utf8')); } catch (_) { sinH = null; }
+  }
+  if (sinH && sinH.sinHistoria) { pedido = sinH; fp = rutaPedidoSinHistoria(estado, lanza, dest); } else {
     try { pedido = JSON.parse(fs.readFileSync(fp, 'utf8')); } catch (e) {
-      if (e.code === 'ENOENT' && sinH && sinH.sinHistoria) { pedido = sinH; fp = rutaPedidoSinHistoria(estado, lanza, dest); } else {
-        return no(e.code === 'ENOENT' ? `no hay una revisión preparada por esta sesión para ${dest}: primero marker.js plan-review${dest === lanza ? '' : ` --for-session ${dest}`}` : `no pude leer el pedido de la revisión (${e.message})`);
-      }
+      return no(e.code === 'ENOENT' ? `no hay una revisión preparada por esta sesión para ${dest}: primero marker.js plan-review${dest === lanza ? '' : ` --for-session ${dest}`}` : `no pude leer el pedido de la revisión (${e.message})`);
     }
   }
   const corte = pedido.corte || 'all';

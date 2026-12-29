@@ -107,8 +107,9 @@ function estadoDeLaRevision({ stateDir, numero, workMode, firma, planSha }) {
   }
   if (!c || typeof c !== 'object') return R('no sé si corrió (su resultado no se puede leer)');
   if (((c.sinHistoria && c.sinHistoria.carrilFirmado) || null) !== (firma || null)) return R('no corrió en este camino corto (la que hay es de uno anterior)');
-  if (!planSha || !c.huellas || c.huellas.plan !== planSha) return R(`corrió sobre otro plan (${c.veredicto || 'sin veredicto'}): el plan cambió después`);
+  // sin veredicto primero: una revisión que no midió no «corrió», ni sobre este plan ni sobre otro
   if (!c.veredicto || c.veredicto === 'sin-veredicto') return R(`no corrió entera (${c.motivo || 'el pase no midió todo'})`);
+  if (!planSha || !c.huellas || c.huellas.plan !== planSha) return R(`corrió sobre otro plan (${c.veredicto}): el plan cambió después`);
   const hs = [...(Array.isArray(c.hallazgos) ? c.hallazgos : []), ...(Array.isArray(c.notas) ? c.notas : [])];
   const enUnRenglon = (t) => String(t || '').replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, LARGO_DE_UNA_OBSERVACION);
   const detalle = hs.slice(0, OBSERVACIONES_EN_EL_CUADRO).map((h) => `[${enUnRenglon(h && h.lente) || '?'}] ${enUnRenglon(h && h.resumen)}`);
@@ -272,13 +273,9 @@ function medirReglas({ repo, texto, adhoc, pasos = null }) {
  */
 function loQueNoCorre(workMode, { owed = null } = {}) {
   try {
-    // la tabla la escribe otro pedido: sin el archivo, se dice que no se sabe (nunca «corre»)
-    const archivo = path.join(__dirname, 'mode-owed.js');
-    if (!owed && !fs.existsSync(archivo)) return { error: 'falta lib/mode-owed.js' };
-    const m = owed || require(archivo);
+    const m = owed || require('./mode-owed.js');
     const r = m.noCorreSinHistoria(workMode);
-    // «Revisar el plan» ya corre sin historia: su renglón lo dice estadoDeLaRevision (corrió, no corrió o sobre otro plan)
-    return Array.isArray(r) ? r.filter((x) => !(x && x.id === 'plan-review')) : { error: 'mode-owed.js no devolvió una lista' };
+    return Array.isArray(r) ? r : { error: 'mode-owed.js no devolvió una lista' };
   } catch (e) { return { error: primera(e) }; }
 }
 const lineasDeLoQueNoCorre = (r) => (Array.isArray(r) ? r.map((x) => `${x.nombre}: todavía no corre sin historia`)
@@ -299,11 +296,11 @@ function partesDelCuadro({ estado, destino, cwd = null, cita = null, owed = null
   if (e.error) return { error: `${e.error}: no armo el cuadro sin saber si este cambio lleva plan` };
   if (!e.aplica) return null;
   const noCorre = lineasDeLoQueNoCorre(loQueNoCorre(e.modo, { owed }));
+  const rev = estadoDeLaRevision({ stateDir: estado, numero: el.numero, workMode: e.modo, firma: firmaDelCarril(el.carril), planSha: e.plan.sha || null });
   if (e.plan.texto == null) {
-    return { queHace: [`no encuentro el plan escrito en ${e.ruta}`], fuente: '', cita, nota: noCorre.join(' · ') };
+    return { queHace: [`no encuentro el plan escrito en ${e.ruta}`], fuente: '', cita, nota: [...(rev ? [rev.linea] : []), ...noCorre].join(' · ') };
   }
   const reglas = medirReglas({ repo: e.repo, texto: e.plan.texto, adhoc: el.carril, pasos: e.modo.pasos });
-  const rev = estadoDeLaRevision({ stateDir: estado, numero: el.numero, workMode: e.modo, firma: firmaDelCarril(el.carril), planSha: e.plan.sha });
   const extra = [`Sin historia (modo ${e.modo.nombre || e.modo.id}). Lo aprueba una persona.`, ...reglas.lineas, ...(rev ? [rev.linea, ...rev.detalle] : []), ...noCorre];
   const fuente = `${e.plan.texto}\n${extra.join('\n')}`;
   const s = SS().seccionesDelPlan(e.plan.texto);
@@ -391,7 +388,10 @@ function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = 
   log({ name: 'storyless-plan-approval', status: 'ok', carril: el.numero, repoPath: e.repo, rama: e.rama, modo: e.modo.id, planSha: huella.slice(0, 12), via,
     dependencias: reglas.dependencias, concurrencia: reglas.concurrencia });
   const noCorre = lineasDeLoQueNoCorre(loQueNoCorre(e.modo));
-  return { codigo: 0, mensajes: [`✅ plan del cambio sin historia aprobado por una persona (${via}): ya se puede programar.`, ...reglas.lineas.map((l) => `   ${l}`), ...noCorre.map((l) => `   ${l}`)] };
+  let rev = null;
+  try { rev = estadoDeLaRevision({ stateDir, numero: el.numero, workMode: e.modo, firma: firmaDelCarril(el.carril), planSha: huella }); } catch (err) { rev = { linea: `Revisar el plan: no sé si corrió (${primera(err)})` }; }
+  return { codigo: 0, mensajes: [`✅ plan del cambio sin historia aprobado por una persona (${via}): ya se puede programar.`, ...reglas.lineas.map((l) => `   ${l}`),
+    ...(rev ? [`   ${rev.linea}`] : []), ...noCorre.map((l) => `   ${l}`)] };
 }
 
 /**
