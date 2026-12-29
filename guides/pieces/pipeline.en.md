@@ -140,19 +140,19 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 ## scripts/lib/work-rules.js — the rules that add controls
 
-**What it is:** The rules «if the change touches this topic, in these modes, add these controls», as data in `team-repos.json` (`work_rules`). Without the section the ten factory rules apply; a new factory rule arrives suggested and a removed one does not come back. `convert` turns today's folders into rules.
+**What it is:** The rules «if the change touches this topic, in these modes, add these controls», as data in `team-repos.json` (`work_rules`). Without the section the nine factory rules apply; a new factory rule arrives suggested and a removed one does not come back. `convert` turns today's folders into rules.
 
-**Why it exists:** So there is a single way to mark risk, which the organization sees and changes, instead of «delicate» and the short path's high risk apart.
+A rule of the organization's own watches a folder, the screen or the size, and only adds: what the factory ones ask for is decided by today's risk. One that cannot be used is reported.
 
-**The organization's own rules:** a rule the organization writes (`source: org`) watches a folder, the screen or the size (how many files change in one repo), and adds its controls to a job with a mode. It never removes one: what the factory rules ask for is still decided by today's risk. The folder names its repo by name or, when two share it, with the project in front ("project/repo"). One that cannot be used is reported at the start.
+**Why it exists:** So there is a single way to mark risk, which the organization sees and changes.
 
-**Who uses it:** `rule-check.js`, for the name of each rule and what the organization's own rules add (`ownHits`); `mode-owed.js`, for what they add in the short path.
+**Who uses it:** `rule-check.js` with a story and `mode-owed.js` in the short path, for what the organization's own rules add.
 
-**Where it is tested:** `scripts/tests/work-rules.test.js` (also the shape of the section in `team-repos.json`) and `work-rules-checks.test.js` (`convert` and the `concurrency_paths:` reader)
+**Where it is tested:** `scripts/tests/work-rules.test.js` and `work-rules-checks.test.js`
 
 ## skills/tycon-pipeline/scripts/lib/rule-check.js — which rule asks for each control
 
-**What it is:** It names today's high risk (`computeDelicate` with a story, `riesgoDeArchivos` without one): which rule asks for it, because of which file, and which controls the mode is missing. It also adds what the organization's own rules ask for. What the topics would see on top goes apart (`sombra`, the shadow) and is never added.
+**What it is:** It names today's high risk (`computeDelicate` with a story, `riesgoDeArchivos` without one): which rule asks for it, because of which file, and what the mode is missing. It adds what the organization's own rules ask for. What the topics would see on top goes apart (`sombra`, the shadow).
 
 **Why it exists:** So a person sees "asked by the rule Database, because of x.sql" without changing what is asked.
 
