@@ -33,11 +33,14 @@
  *   · Lo que la coordinadora dejó elegido para una carpeta vale 12 horas, y sólo para el trabajo de esa rama.
  *   · Un registro que no se puede leer no es «sin modo»: se dice.
  *   · Con menos de dos modos activos no hay nada que elegir: ni cuadro ni registro.
+ *   · Con más de cuatro, el cuadro trae tres y «Ver los demás (N)», que da la lista entera para el chat. Ni ese click ni lo
+ *     que la persona escriba después eligen: elige el click sobre el nombre de un modo, en el cuadro que arma `pick`.
  *
  *   askFor({ tree, sesion, cambio, tanda, historia, casa, live }) → { questions, pregunta, sello } | { sinPersona, motivo } | null
  *   record({ repo, sesion, cambio, tanda, historia, tree, casa, live, base, proposal, why, firma }) → { ok, archivo } | { ok: false, motivo }
  *   read({ repo, base, tanda, casa }) → { aceptados, rechazados, vigente }
  *   prLine({ repo, base, casa }) → { code, lines }
+ *   pick({ casa, tree, sello, texto }) → { ok, cuadro } | { ok: false, motivo, lista? }   el cuadro con el modo que se escribió
  *   proposeModes({ tasks, tree, sesion, casa, live }) · openChoice({ tarea, coordinadora, name, cwd, casa, live })
  *   atEntry(...) — lo que llama cada entrada: la elección nueva; si no hay, el modo que la rama ya tiene; si no, el
  *   predeterminado sin persona presente, o el cuadro.
@@ -163,10 +166,6 @@ function opcionesDe(activos, { def = activos[0], primero = null, porque = null }
     description: [fraseDe(m), m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def ? '(predeterminado)' : null, historiaDe(m), soloPrecio(m)]
       .filter(Boolean).join(' · '),
   }));
-  if (orden.length > MAX_OPCIONES) {
-    const ult = opciones[opciones.length - 1];
-    ult.description = `${ult.description} · Otro modo: escribí su nombre exacto en «Other» (${orden.slice(MAX_OPCIONES).map((m) => m.name).join(', ')})`;
-  }
   return opciones;
 }
 
@@ -211,7 +210,129 @@ function askFor(o = {}) {
   const objeto = historia ? `la historia ${historia}${tanda ? `, tanda ${tanda}` : ''}` : `el cambio ${cambio}`;
   const porque = o.porque ? ` ${una(o.porque, 240)}.` : '';
   const pregunta = `¿Con qué modo de trabajo va ${objeto}?${porque} Queda registrado con el cambio. (${sello})`;
-  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos, { def }) }], pregunta, sello };
+  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesConLista(activos, { casa, pregunta, pedido: o.pedido || o.why, def }) }], pregunta, sello };
+}
+
+// --- la lista entera, cuando hay más modos de los que entran en el cuadro ----------------------------------------------
+
+const VER_LOS_DEMAS = 'Ver los demás';
+const EN_EL_CUADRO = MAX_OPCIONES - 1;
+const plano = (s) => String(s == null ? '' : s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const pideLaLista = (texto) => /^ver los demas(?: \(\d+\))?$/.test(plano(texto));
+
+// lo que dice cualquier pedido: no acerca un modo más que otro
+const PALABRAS_VACIAS = new Set(('para algo alguien nuevo nueva cambio cambia cambiar arreglo arreglar trabajo modo historia pedido tarea como cuando donde '
+  + 'desde hasta sobre entre cada todo toda otro otra este esta esto tiene tener hacer hace puede poder usar usan necesita existe primero esperar porque').split(' '));
+/** Una palabra como está, sin su «s» y sin su «es»: el plural y el singular se encuentran. */
+const formasDe = (w) => { const p = plano(w); return [p, p.replace(/s$/, ''), p.replace(/es$/, '')]; };
+const palabrasDe = (s) => (String(s == null ? '' : s).toLowerCase().match(/\p{L}{4,}/gu) || []).filter((w) => !formasDe(w).some((f) => PALABRAS_VACIAS.has(f)));
+
+/**
+ * Los modos en el orden de la lista: los tres del cuadro y los demás por el alfabeto. Los tres son el que propone la
+ * coordinadora (`primero`), los que comparten más palabras con el `pedido` y, si queda afuera, el predeterminado en el
+ * tercer lugar; sin nada que los distinga, el predeterminado y el orden del perfil. `coincide(modo)`: con qué palabras del
+ * pedido, en una frase, o null.
+ */
+function ordenDeLaLista(activos, { def, primero = null, pedido = null }) {
+  const pide = new Set(palabrasDe(pedido).flatMap(formasDe));
+  const comunes = new Map(activos.map((m) => [m, [...new Set(palabrasDe(`${m.name} ${m.purpose || ''}`).filter((w) => formasDe(w).some((f) => pide.has(f))))]]));
+  const puntos = (m) => (m === primero ? Infinity : comunes.get(m).length);
+  // `sort` conserva el orden de los iguales: con los mismos puntos, el predeterminado y después el del perfil
+  const tres = [...activos].sort((a, b) => (puntos(a) === puntos(b) ? Number(b === def) - Number(a === def) : puntos(b) - puntos(a))).slice(0, EN_EL_CUADRO);
+  if (activos.includes(def) && !tres.includes(def)) tres[tres.length - 1] = def;
+  const coincide = (m) => (m !== primero && comunes.get(m).length ? `Va con tu pedido: habla de ${comunes.get(m).slice(0, 2).map((w) => `«${w}»`).join(' y ')}.` : null);
+  return { orden: [...tres, ...activos.filter((m) => !tres.includes(m)).sort((a, b) => a.name.localeCompare(b.name, 'es'))], coincide };
+}
+
+/** Un renglón por modo, con la frase entera. `numero` da el de cada uno: en una parte de la lista, el que tiene en la entera. */
+function renglonesDeLaLista(modos, def, numero = (i) => i + 1) {
+  const { stepsOf } = require('./work-modes.js');
+  return modos.map((m, i) => {
+    const frase = typeof m.purpose === 'string' && m.purpose.trim() ? una(sinControles(m.purpose), Infinity).replace(/\.$/, '') : null;
+    const fila = m.priority === true && !yaLoDice(m, 'pasa primero') ? 'pasa primero en la fila' : null;
+    return `${numero(i)}. **${m.name}** — ${[frase, m === def ? 'es el predeterminado' : null, fila, `${stepsOf(m).length} pasos`].filter(Boolean).join(' · ')}`;
+  }).join('\n');
+}
+const COMO_SE_ELIGE = 'Escribí el número o el nombre del que querés.';
+
+/** Lo que hace el agente después de mostrar la lista: la persona contesta en el chat, y su click va en el cuadro de `pick`. */
+function despuesDeLaLista(sello) {
+  const { homeCommand } = require(path.join(LIB, 'home-command.js'));
+  return `Con lo que conteste, corré ${homeCommand('.tycon/harness/scripts/lib/work-mode-choice.js')} pick --seal "${sello}" --answer "<lo que escribió>", mostrá el cuadro que da y, con el click, volvé a entrar`;
+}
+
+const listaPath = (casa, codigo) => path.join(estadoModos(casa), 'lists', `${codigo}.json`);
+/**
+ * Las opciones del cuadro de `pregunta`. Con más modos de los que entran, tres y «Ver los demás (N)», y la lista entera
+ * queda en el estado de la máquina con el código del sello: la leen `pick`, el click que la pide y la terminal de Codex.
+ */
+function opcionesConLista(activos, { casa, pregunta, pedido = null, def = activos[0], primero = null, porque = null, ...resto }) {
+  if (activos.length <= MAX_OPCIONES) return opcionesDe(activos, { ...resto, def, primero, porque });
+  const { orden, coincide } = ordenDeLaLista(activos, { def, primero, pedido });
+  const texto = `Los ${orden.length} modos. Los tres primeros son los del cuadro; los demás van por orden alfabético.\n\n${renglonesDeLaLista(orden, def)}\n\n${COMO_SE_ELIGE}`;
+  const f = listaPath(casa, oa().selloDeModo(pregunta).codigo);
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, `${JSON.stringify({ pregunta, orden: orden.map((m) => ({ id: m.id, name: m.name, porque: coincide(m) })), texto, resto })}\n`);
+  } catch (_) { /* sin guardarla, el cuadro sale igual y el nombre exacto se puede escribir en «Other» */ }
+  return [...opcionesDe(orden.slice(0, EN_EL_CUADRO), { ...resto, def, primero, porque }).map((x, i) => ({ ...x, description: [coincide(orden[i]), x.description].filter(Boolean).join(' · ') })),
+    { label: `${VER_LOS_DEMAS} (${orden.length - EN_EL_CUADRO})`, description: `La lista entera de los ${orden.length}, numerada. Elegís por número o por nombre.` }];
+}
+/** La lista que quedó guardada con ese sello, o null. */
+function listaDe(casa, sello) {
+  const s = oa().selloDeModo(`(${sello})`);
+  const g = s && leerJson(listaPath(casa, s.codigo));
+  return g && Array.isArray(g.orden) && (oa().selloDeModo(g.pregunta) || {}).sello === s.sello ? g : null;
+}
+
+/**
+ * Lo que escribió la persona contra los nombres de la lista, en su orden: `{ hay: [<lugar>…], entero }` o `{ motivo }`.
+ * `entero`: un número de la lista o un nombre completo, que gana a los que lo contienen.
+ */
+function buscarEnLaLista(nombresDeLaLista, texto) {
+  const t = plano(texto);
+  const total = nombresDeLaLista.length;
+  if (/^\d+$/.test(t)) return Number(t) >= 1 && Number(t) <= total ? { hay: [Number(t) - 1], entero: true } : { motivo: `No hay un modo ${una(t, 12)}: la lista va del 1 al ${total}` };
+  if (!t) return { motivo: 'No escribió un número ni un nombre' };
+  const planos = nombresDeLaLista.map(plano);
+  if (planos.includes(t)) return { hay: [planos.indexOf(t)], entero: true };
+  const hay = planos.flatMap((n, i) => (n.includes(t) ? [i] : []));
+  return hay.length ? { hay, entero: false } : { motivo: `Ningún modo se llama «${una(texto, 60)}»` };
+}
+
+/**
+ * Lo que la persona escribió (`texto`) después de ver la lista del `sello`. No elige: arma el cuadro con el nombre del modo, o
+ * con los dos o tres que se parecen, y la misma pregunta de antes, para que el click valga como en el primero. Con más, los
+ * nombra con su número. `{ ok, cuadro }` o `{ ok: false, motivo, lista?, otra? }` (`otra`: puede escribir de nuevo).
+ */
+function pick(o = {}) {
+  const g = listaDe(casaDe(o), o.sello);
+  if (!g) return { ok: false, motivo: 'ese sello no es el de una lista de modos de esta máquina: volvé a entrar' };
+  const { def, activos } = modosDe(o.tree);
+  const orden = g.orden.map((x) => activos.find((m) => m.id === x.id && m.name === x.name));
+  if (orden.includes(undefined)) return { ok: false, motivo: 'los modos cambiaron desde que salió la lista: volvé a entrar' };
+  const { hay, motivo } = buscarEnLaLista(orden.map((m) => m.name), o.texto);
+  if (motivo) return { ok: false, motivo, otra: true };
+  const modos = hay.map((i) => orden[i]);
+  if (modos.length > EN_EL_CUADRO) return { ok: false, motivo: `Con «${una(o.texto, 60)}» hay ${modos.length}`, lista: `${renglonesDeLaLista(modos, def, (i) => hay[i] + 1)}\n\n${COMO_SE_ELIGE}` };
+  const options = [...opcionesDe(modos, { ...g.resto, def }).map((x, i) => ({ ...x, description: `Es el ${hay[i] + 1} de la lista. · ${x.description}` })), { label: VER_LOS_DEMAS, description: 'Vuelve a la lista entera.' }];
+  return { ok: true, cuadro: { questions: [{ question: g.pregunta, header: 'Modo', multiSelect: false, options }], pregunta: g.pregunta, sello: o.sello } };
+}
+
+/**
+ * Cómo sigue una respuesta del cuadro largo que todavía no elige: «Ver los demás», un número o un nombre a medias. Null si
+ * ese cuadro no tiene lista o si la respuesta es el nombre de un modo. Con algo que mostrar lleva `cuadro`, aunque sea sin
+ * preguntas: sin él, el arranque seguiría como si no faltara elegir (lib/run-mode.js `modoAlArrancar`).
+ */
+function sinElegir({ casa, tree, pregunta, respuesta }) {
+  const { sello } = oa().selloDeModo(pregunta) || {};
+  const g = sello ? listaDe(casa, sello) : null;
+  if (!g || g.orden.some((x) => igual(x.name, respuesta))) return null;
+  const conLista = (dice, lista) => ({ motivo: `${dice}. Escribí esta lista tal cual en el chat, sin abrir otro cuadro, y terminá el turno:\n\n${lista}\n\n${despuesDeLaLista(sello)}`, lista, cuadro: { sello } });
+  if (pideLaLista(respuesta)) return conLista('La persona pidió ver los demás modos', g.texto);
+  const r = pick({ casa, tree, sello, texto: respuesta });
+  if (r.ok) return { motivo: `«${una(respuesta, 60)}» no es el nombre entero de un modo. Mostrá este cuadro tal cual y volvé a entrar`, cuadro: r.cuadro };
+  return r.lista ? conLista(r.motivo, r.lista) : { motivo: r.motivo };
 }
 
 // --- los clicks ------------------------------------------------------------------------------------------------------
@@ -430,7 +551,7 @@ function record(o = {}) {
   // se toca a mano)
   const alAbrir = pendiente && Number.isFinite(Date.parse(pendiente.ts)) ? Date.parse(pendiente.ts) : ahora;
   const pasada = ahora - alAbrir > VENCE_TAREA_MIN * 60000;
-  let p = pend && fs.existsSync(pend) && !(pendiente && pendiente.sinPersona === true) ? propuestaElegida(casa, pendiente, alAbrir) : null;
+  let p = pend && fs.existsSync(pend) && !(pendiente && pendiente.sinPersona === true) ? propuestaElegida(casa, pendiente, alAbrir, o.tree) : null;
   const viejo = Boolean(p && p.ok) && anterior(p.click);
   if (p && p.ok && !viejo && pasada) p = { ok: false, motivo: `la elección «${una(p.click.respuesta, 60)}» venció sin usarse: la sesión se abrió hace más de ${VENCE_TAREA_MIN / 60} horas` };
   const pedido = p && p.ok && !viejo ? delNombre(activos, p.click.respuesta) : null;
@@ -493,7 +614,7 @@ function record(o = {}) {
     const nota = o.proposal ? `la coordinadora habría propuesto «${una(o.proposal, 60)}»${o.why ? `: ${una(o.why, 200)}` : ''}` : null;
     reg = { ...vacio, modo: def.id, nombre: def.name, como: 'sin-persona', eligio: null, nota, sin_persona_por: causa, sesion: causa === 'proceso' ? null : sesion, copia: def };
   } else {
-    if (!r) return { ok: false, motivo, sinClick: true };
+    if (!r) return { ok: false, motivo, ...(contestado && !elegido ? sinElegir({ casa, tree: o.tree, pregunta: c.pregunta, respuesta: texto }) : null), sinClick: true };
     reg = { ...vacio, modo: elegido.id, nombre: elegido.name, como: click ? 'click' : 'terminal', eligio: devDe(repo), copia: elegido };
     gastar = { click: r, via: click ? 'click' : 'terminal' };
   }
@@ -1113,7 +1234,7 @@ function choose(o = {}) {
   }
   const opciones = { ...o, repo, base, live: true, cambio: o.cambio || ramaDe(repo), modos, porque, presente: true, sinPendiente: true, presencia: { causa: null } };
   const r = record(opciones);
-  if (r.ok || !r.sinClick) return r;
+  if (r.ok || !r.sinClick || r.cuadro) return r;
   const c = askFor(opciones);
   if (!c || !c.questions) return { ok: false, motivo: (c && c.motivo) || SIN_ELEGIR };
   return { ok: false, motivo: `${r.motivo}. Mostrá este cuadro tal cual y volvé a correr choose`, cuadro: c };
@@ -1229,7 +1350,7 @@ function proposeModes(o = {}) {
     const id = sha(`${t.task}\n${hora}\n${i}`).slice(0, 12);
     const codigo = sha(sra().canonico({ tarea: id, task: t.task, mode: t.mode, why: t.why || null, modos: activos.map((m) => [m.id, m.name]) })).slice(0, 12);
     const pregunta = `¿Con qué modo de trabajo va «${una(t.task, 120)}»? (modo de trabajo · tarea ${id} · sesión ${sesion} · código ${codigo})`;
-    preguntas.push({ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos, { primero: propuesto, porque: t.why || 'sin porqué' }) });
+    preguntas.push({ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesConLista(activos, { casa, pregunta, pedido: t.task, primero: propuesto, porque: t.why || 'sin porqué' }) });
     const propuesta = { tarea: id, encargo: String(t.task), mode: t.mode, why: t.why || null, sesion, pregunta, ts: hora };
     const f = path.join(estadoModos(casa), 'proposals', `${id}.json`);
     fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -1247,14 +1368,16 @@ function proposeModes(o = {}) {
  * coordinadora que abre, o de otra si la tarea espera con su ficha y quien abre es la designada de ahora (`heredada`):
  * la tarea sigue al relevo (T-1403). El click se busca siempre en la pestaña donde el dev contestó.
  */
-function propuestaElegida(casa, pendiente, ahora) {
+function propuestaElegida(casa, pendiente, ahora, tree) {
   if (!pendiente || !/^[0-9a-f]{12}$/.test(String(pendiente.tarea || ''))) return { ok: false, motivo: NO_TAREA };
   const propuesta = leerJson(path.join(estadoModos(casa), 'proposals', `${pendiente.tarea}.json`));
   const deQuienAbre = propuesta && (propuesta.sesion === pendiente.coordinadora || (pendiente.heredada === true && pendiente.ventana_min === VENCE_TAREA_MIN));
   if (!deQuienAbre) return { ok: false, motivo: NO_TAREA };
   const ventana = pendiente.ventana_min === VENCE_TAREA_MIN ? VENCE_TAREA_MIN : VENCE_MIN;
   const click = clickDe(casa, propuesta.sesion, propuesta.pregunta, ahora, ventana);
-  return click ? { ok: true, propuesta, click } : { ok: false, motivo: NO_TAREA };
+  if (!click) return { ok: false, motivo: NO_TAREA };
+  const falta = sinElegir({ casa, tree, pregunta: propuesta.pregunta, respuesta: click.respuesta });
+  return falta ? { ok: false, ...falta } : { ok: true, propuesta, click };
 }
 
 /**
@@ -1272,7 +1395,7 @@ function openChoice(o = {}) {
   // acá (esto corre antes de lanzar): la borra `open` cuando la sesión arrancó
   const ventana = tareaConFicha(casa, o.tarea) ? VENCE_TAREA_MIN : VENCE_MIN;
   const heredada = o.designada === true;
-  const p = propuestaElegida(casa, { tarea: o.tarea, coordinadora: o.coordinadora, ventana_min: ventana, heredada }, ahora);
+  const p = propuestaElegida(casa, { tarea: o.tarea, coordinadora: o.coordinadora, ventana_min: ventana, heredada }, ahora, o.tree);
   if (!p.ok) return p;
   const f = pendientePath(casa, o.cwd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -1313,7 +1436,7 @@ function openProposal(o = {}) {
 function atEntry(o = {}) {
   if (!on(o)) return null;
   const r = record({ ...o, sigueVigente: true });
-  if (r.ok || !r.sinClick) return r;
+  if (r.ok || !r.sinClick || r.cuadro) return r;
   const c = askFor(o);
   if (c && c.sinModos) return { ok: false, motivo: c.motivo };
   if (c && c.sinPersona) return record({ ...o, presencia: { causa: c.sinPersona } });
@@ -1331,6 +1454,7 @@ function atEntry(o = {}) {
 const USO = [
   'uso: node scripts/lib/work-mode-choice.js pr-line --repo <repo> [--base <ref>]',
   '     node scripts/lib/work-mode-choice.js choose --repo <repo> [--base <ref>]',
+  '     node scripts/lib/work-mode-choice.js pick --seal "<sello>" --answer "<número o nombre>"',
   '     node scripts/lib/work-mode-choice.js record-process --repo <repo> --change <rama> --to <carpeta> [--base <ref>]',
   '     node scripts/lib/work-mode-choice.js copy-to --from <repo de la ejecución> --repo <otro repo> [--base <ref>]',
 ].join('\n');
@@ -1350,8 +1474,14 @@ function main(argv) {
     if (!sesion) { process.stderr.write('choose lo corre una sesión de Claude Code (desde Codex: harness.js sign work-mode en tu terminal)\n'); return 2; }
     const r = choose({ repo: val('--repo'), base: val('--base'), casa, sesion });
     if (r.ok) { process.stdout.write(`registrado «${r.registro.nombre}»: ${r.archivo}. Commitealo y empujalo a la rama del pedido.\n`); return 0; }
-    if (r.cuadro) { process.stdout.write(`${JSON.stringify({ questions: r.cuadro.questions })}\n`); process.stderr.write(`${r.motivo}\n`); return 3; }
+    if (r.cuadro) { if (r.cuadro.questions) process.stdout.write(`${JSON.stringify({ questions: r.cuadro.questions })}\n`); process.stderr.write(`${r.motivo}\n`); return 3; }
     process.stderr.write(`${r.motivo}\n`);
+    return 1;
+  }
+  if (cmd === 'pick' && val('--seal')) {
+    const r = pick({ casa, sello: val('--seal'), texto: val('--answer') });
+    if (r.ok) { process.stdout.write(`${JSON.stringify({ questions: r.cuadro.questions })}\n`); return 0; }
+    process.stdout.write(`${r.motivo}. Todavía no elegiste.${r.otra ? ' Escribí otro número, o el nombre.' : ''}${r.lista ? `\n\n${r.lista}` : ''}\n`);
     return 1;
   }
   if (cmd === 'record-process' && val('--repo')) {
@@ -1373,6 +1503,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
+module.exports = { LIVE, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, pick, sinElegir, listaDe, buscarEnLaLista, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

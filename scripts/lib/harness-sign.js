@@ -543,9 +543,9 @@ function anotarConstancia({ casa, sesion, sello, texto, ahora, signer, comando }
 
 /**
  * `sign work-mode`: el modo de trabajo que elige la persona para lo que encarga una sesión de Codex, dado en su terminal
- * (work-mode-choice.js). Lista los modos activos numerados, con el predeterminado marcado; la persona escribe el número.
- * Deja la marca de la terminal y el renglón, con el nombre del modo como texto y el sello del cuadro de la sesión: con
- * eso `record` escribe el registro con `como: 'terminal'`. Elegir el modo no es una firma: no va al registro común.
+ * (work-mode-choice.js). Lista los modos activos numerados, con el predeterminado marcado; la persona escribe el número o
+ * el nombre completo, y con otra cosa se le vuelve a preguntar. Deja la marca de la terminal y el renglón, con el nombre
+ * del modo como texto y el sello del cuadro de la sesión: con eso `record` escribe el registro con `como: 'terminal'`. Elegir el modo no es una firma: no va al registro común.
  * Anda también con los modos apagados, como `choose`: el sello sólo lo da una sesión que pide elegir, y un pedido que
  * quedó esperando su modo se destraba igual si la fecha se saca. Devuelve `{ code, lines }`: 0 anotado, 1 no eligió o no
  * se pudo anotar, 2 uso mal hecho, sin terminal o lanzado por la herramienta del agente o por Codex (nada escrito).
@@ -559,7 +559,12 @@ function workMode({ session, seal, tree, tty, origen, arbol, pid = process.pid, 
   if (!SESION.test(sesion)) return no(2, 'harness sign work-mode: --session lleva el id de la sesión de Codex que pide el modo (letras, números, «-» y «_»)');
   const delSello = require('./owner-approvals.js').selloDeModo(`(${sello})`);
   if (!delSello || delSello.sesion !== sesion) return no(2, `harness sign work-mode: --seal lleva el sello que muestra la sesión ${sesion} («modo de trabajo · sesión ${sesion} · código …»)`);
-  const activos = WMC.modosActivos(tree);
+  const todos = WMC.modosActivos(tree);
+  // con más modos de los que entran en un cuadro, el orden es el de la lista que guardó la entrada, con sus porqués
+  const lugares = (WMC.listaDe(casa || require('./real-home.js').casaDeLaCuenta(), sello) || { orden: [] }).orden;
+  const enOrden = lugares.map((x) => todos.find((m) => m.id === x.id && m.name === x.name));
+  const conOrden = enOrden.length > 0 && !enOrden.includes(undefined);
+  const activos = conOrden ? enOrden : todos;
   if (activos.length < 2) return no(2, 'harness sign work-mode: hay menos de dos modos activos: no hay nada que elegir');
   const t = tty || ttyDeVerdad();
   if (t.windows && t.enVentana && !t.enVentana()) {
@@ -574,14 +579,21 @@ function workMode({ session, seal, tree, tty, origen, arbol, pid = process.pid, 
     if (!o.ok) return no(2, `harness sign work-mode: ${o.motivo}`);
   }
   const visto = aLaVista(sello);
-  const lista = activos.map((m, i) => `  ${i + 1}. ${m.name}${i === 0 ? ' (predeterminado)' : ''} — ${WMC.precioDe(m)}`).join('\n');
+  const porque = (i) => (conOrden && lugares[i].porque ? `${aLaVista(lugares[i].porque).visto} ` : '');
+  const lista = activos.map((m, i) => `  ${i + 1}. ${m.name}${m === todos[0] ? ' (predeterminado)' : ''} — ${porque(i)}${WMC.precioDe(m)}`).join('\n');
   const que = `Modo de trabajo para lo que encarga la sesión de Codex ${sesion}.\nSello: ${visto.visto}${visto.raro ? '\n⚠️ El sello trae caracteres que no se ven: elegí sólo si sabés por qué están.' : ''}\n${lista}`;
-  let respuesta;
-  try { respuesta = String(t.preguntar(`\n${que}\n¿Qué número? (vacío: no elijo) `) || '').trim(); } catch (err) { return no(2, `harness sign work-mode: no pude leer tu terminal (${err.message})`); }
-  const n = /^\d+$/.test(respuesta) ? Number(respuesta) : NaN;
-  if (!(n >= 1 && n <= activos.length)) return no(1, respuesta ? `harness sign work-mode: «${una(respuesta, 20)}» no es un número de la lista: no se eligió` : 'harness sign work-mode: no se eligió');
-  const anotada = anotarConstancia({ casa, sesion, sello, texto: activos[n - 1].name, ahora, signer, comando: 'work-mode' });
-  return anotada.ok ? { code: 0, lines: [`✅ modo «${activos[n - 1].name}» anotado para la sesión ${sesion}: vale ${require('./owner-approvals.js').VENCE_MIN} minutos y una sola vez.`] } : no(1, anotada.motivo);
+  let elegido = null;
+  // lo que no es un número de la lista ni un nombre completo no elige: se dice y se vuelve a preguntar
+  for (let texto = que; !elegido;) {
+    let respuesta;
+    try { respuesta = String(t.preguntar(`\n${texto}\n¿Qué número o nombre? (vacío: no elijo) `) || '').trim(); } catch (err) { return no(2, `harness sign work-mode: no pude leer tu terminal (${err.message})`); }
+    if (!respuesta) return no(1, 'harness sign work-mode: no se eligió');
+    const b = WMC.buscarEnLaLista(activos.map((m) => m.name), respuesta);
+    if (b.entero) elegido = activos[b.hay[0]];
+    else texto = b.motivo ? `${b.motivo}.` : `Con «${una(respuesta, 40)}» hay ${b.hay.length}:\n${b.hay.map((i) => `  ${i + 1}. ${activos[i].name}`).join('\n')}`;
+  }
+  const anotada = anotarConstancia({ casa, sesion, sello, texto: elegido.name, ahora, signer, comando: 'work-mode' });
+  return anotada.ok ? { code: 0, lines: [`✅ modo «${elegido.name}» anotado para la sesión ${sesion}: vale ${require('./owner-approvals.js').VENCE_MIN} minutos y una sola vez.`] } : no(1, anotada.motivo);
 }
 
 function gastar(archivo, permiso, ahora) {

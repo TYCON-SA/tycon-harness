@@ -78,6 +78,8 @@ function fichasDeTareas(casa, registros, { live, tree } = {}) {
     try { propuesta = JSON.parse(fs.readFileSync(path.join(estado, `${m[1]}.json`), 'utf8')); } catch (e) { sinFicha(`su propuesta no se lee: ${e.code || e.message}`); continue; }
     // una pregunta que no es la de la propuesta (o de otra sesión) no es el click de esta tarea: no se dice nada
     if (!propuesta || propuesta.pregunta !== r.pregunta || propuesta.sesion !== r.sesion) continue;
+    // «Ver los demás», un número o un nombre a medias todavía no elige: la ficha sale con el click en el nombre
+    if (WMC.sinElegir({ casa, tree, pregunta: r.pregunta, respuesta: r.respuesta })) continue;
     if (!activos) activos = WMC.modosActivos(tree);
     const modo = activos.find((x) => String(x.name).trim().toLowerCase() === String(r.respuesta).trim().toLowerCase());
     if (!modo) { sinFicha(`el modo «${String(r.respuesta).slice(0, 60)}» ya no está entre los activos`); continue; }

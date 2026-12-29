@@ -358,10 +358,14 @@ test('T13 PipelineStart_ModoSinHistoria_NoArranca @story-9.7 @ac-12', () => {
   assert.ok(src.indexOf('eleccionDelModo({') < src.indexOf("[markerJs, 'set'") || src.indexOf('eleccionDelModo({') < src.indexOf('markerJs, \'set\''), 'la elección va antes del set del marcador');
 });
 
-/** Corre `fn` con los guiones que lanza viendo los modos prendidos, sin tocar el archivo: una precarga cambia su `LIVE`. */
-function conModosPrendidos(fn) {
+/**
+ * Corre `fn` con los guiones que lanza viendo los modos prendidos, sin tocar el archivo: una precarga cambia su `LIVE`. Con
+ * `tree`, la entrada lee los modos de esa carpeta y no los del perfil de la máquina.
+ */
+function conModosPrendidos(fn, { tree = null } = {}) {
   const pre = path.join(tmp('rm-live-'), 'live.js');
-  fs.writeFileSync(pre, `require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))}).LIVE = true;\n`);
+  fs.writeFileSync(pre, `const W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});\nW.LIVE = true;\n`
+    + (tree ? `const { atEntry } = W;\nW.atEntry = (o) => atEntry({ ...o, tree: ${JSON.stringify(tree)} });\n` : ''));
   const antes = process.env.NODE_OPTIONS;
   process.env.NODE_OPTIONS = `${antes || ''} --require ${JSON.stringify(pre)}`.trim();
   try { return fn(); } finally { if (antes === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = antes; }
@@ -410,6 +414,26 @@ test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
   const sola = start('s-t34');
   assert.equal(sola.status, 0, sola.stderr + sola.stdout);
   assert.match(sola.stdout, /MODO: registrado «Mejora» [^"]*«Rapidito» no es un modo/);
+});
+
+test('PipelineStart_MasDeCuatroModos: el cuadro va con el título de la historia, y pedir la lista no arranca sin modo', () => {
+  const E = entorno();
+  const propio = (id, name) => ({ ...con('improvement', id, name, {}), purpose: `Para ${name}.` });
+  const tree = perfil({ zona: propio('zona', 'Zona norte'), concepto: propio('concepto', 'Prueba de concepto') });
+  const pausa = () => {
+    const r = conModosPrendidos(() => E.arrancar('s-lista'), { tree });
+    assert.equal(r.status, 1, r.stderr + r.stdout);
+    return JSON.parse(r.stdout).pauses.find((x) => x.id === 'modo-sin-elegir');
+  };
+  // el título de la historia de prueba es «prueba»
+  const [q] = pausa().cuadro.questions;
+  assert.deepEqual(q.options.map((o) => o.label), ['Prueba de concepto', 'Funcionalidad nueva', 'Mejora', 'Ver los demás (3)']);
+  clickear(E.casa, 's-lista', q.question, 'Ver los demás (3)', Date.now());
+  const pedida = pausa();
+  assert.ok(pedida, 'sin elegir, la ejecución espera');
+  assert.equal(pedida.cuadro.questions, undefined);
+  assert.equal(pedida.detail.match(/^\d+\. \*\*/gm).length, 6, pedida.detail);
+  assert.equal(fs.existsSync(E.activo('s-lista')), false, 'sin marcador');
 });
 
 test('T35 PipelineStart_ModosApagados_SalidaDeHoy', () => {

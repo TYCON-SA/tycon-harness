@@ -428,6 +428,8 @@ test('WorkModeList_Coordinadora: el propuesto va primero, la tarea contestada si
   assert.equal(two.options.length, 4);
   assert.equal(two.options[0].label, 'Urgencia');
   assert.match(two.options[0].description, /Propuesto: porque dos/);
+  // el propuesto va primero, y la marca sigue siendo del predeterminado
+  assert.deepEqual(two.options.filter((o) => /\(predeterminado\)/.test(o.description)).map((o) => o.label), ['Funcionalidad nueva']);
   assert.equal(two.options[3].label, 'Ver los demás (17)');
   const records = answer(env, { [one.question]: 'Mejora', [two.question]: 'Ver los demás (17)' }, { min: 7, session: 'coord-1' });
   // la ficha de la prioridad: la de la tarea contestada, y ningún aviso de falla por la que pidió la lista
