@@ -170,7 +170,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. El cuadro es el mismo con historia o sin ella, y dice qué no corre sin una. Elegir otro cambia también los caminos cortos abiertos. Sin persona presente va el predeterminado, o uno sin historia por delegación; con un solo modo activo, ése. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, con historia o sin ella, y su registro: un archivo por elección en `.tycon/work-mode-choices/`, con el modo, su huella y el click. Sin persona presente va el predeterminado, o «Cambio chico» en un arreglo. Desde Codex, `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 
@@ -190,7 +190,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
 
-**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. Una historia se juzga con el modo que se eligió para ella y lo que le sumaron las reglas, no con el de un arreglo de la misma rama. Los pasos de un arreglo sin historia no los ve, y lo dice. **Apagado:** hasta la fecha del grupo del repo (`modes-launch.js`). Un pedido sin modo elegido no se frena por eso: el portón lo dice y le pide los mismos controles que siempre.
+**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. A una historia la juzga con el modo que se eligió para ella y lo que le sumaron las reglas. Un pedido sin modo elegido no se frena: lleva los controles de siempre. No ve los pasos de un arreglo sin historia, y lo dice. **Apagado:** hasta la fecha del grupo del repo (`modes-launch.js`).
 
 **Por qué existe:** Para que ningún pedido entre con un modo que nadie eligió.
 
