@@ -174,7 +174,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 
-**Quién la usa:** las entradas; `choose`, `record-process` y `copy-to`, según la fase de `work-mode-gate.js`; y el sitio, en los pedidos de «La configuración de cada repo» (`repo-proposal.js`).
+**Quién la usa:** las entradas y el sitio; `choose`, `record-process` y `copy-to`, según `work-mode-gate.js`.
 
 **Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `ci-gate-work-mode.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
 
