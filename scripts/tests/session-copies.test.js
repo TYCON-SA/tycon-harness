@@ -337,10 +337,12 @@ test('S8 en una copia que se recorta quedan los parches, también uno que está 
 
 test('S9 el `.git` con algo propio queda, con su contenido legible, y la nota dice por qué', () => {
   const commit = (dir, name) => { write(path.join(dir, name), `${name}\n`); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', name); };
+  let dropped = '';
   const cases = {
     'un commit sin subir': [(d) => commit(d, 'propio.js'), /1 commit/, (d) => git(d, 'show', 'HEAD:propio.js')],
     'commits en otra rama': [(d) => { git(d, 'checkout', '-q', '-b', 'otra'); commit(d, 'x.js'); commit(d, 'y.js'); git(d, 'checkout', '-q', 'main'); }, /2 commit/, (d) => git(d, 'show', 'otra:y.js')],
     'un commit suelto, que sólo está en el registro': [(d) => { git(d, 'checkout', '-q', '--detach'); commit(d, 'suelto.js'); git(d, 'checkout', '-q', 'main'); }, /1 commit/, (d) => git(d, 'show', 'HEAD@{1}:suelto.js')],
+    'un stash descartado, que ya nada nombra': [(d) => { write(path.join(d, 'src', 'a.js'), 'descartado\n'); git(d, 'stash'); dropped = git(d, 'rev-parse', 'stash'); git(d, 'stash', 'drop', '-q'); }, /2 commit\(s\) sueltos/, (d) => git(d, 'show', `${dropped}:src/a.js`)],
     'algo guardado con stash': [(d) => { write(path.join(d, 'src', 'a.js'), 'guardado\n'); git(d, 'stash'); }, /commit/, (d) => git(d, 'show', 'stash@{0}:src/a.js')],
     'algo preparado y después cambiado': [(d) => { write(path.join(d, 'src', 'a.js'), 'preparado\n'); git(d, 'add', '-A'); write(path.join(d, 'src', 'a.js'), 'cambiado\n'); }, /preparado/, (d) => git(d, 'show', ':src/a.js')],
     'una mezcla a medias': [(d) => write(path.join(d, '.git', 'MERGE_HEAD'), `${git(d, 'rev-parse', 'HEAD')}\n`), /MERGE_HEAD/, () => {}],
@@ -360,6 +362,15 @@ test('S9 el `.git` con algo propio queda, con su contenido legible, y la nota di
     legible(copy, L);
     assert.ok(!fs.existsSync(path.join(copy, 'src', 'b.js')), `${name}: lo subido se saca igual`);
   }
+});
+
+// 🔴 Falla con: `git clone` de una carpeta trae también los commits sueltos de ese clon, y por ellos ninguna copia se libera
+test('S9a un commit suelto que también está en el clon no se pierde, y la copia se va', () => {
+  const L = place();
+  git(L.clone, 'commit-tree', 'HEAD^{tree}', '-m', 'suelto');
+  const copy = cloned(L, 'copia');
+  pass(L);
+  assert.ok(!fs.existsSync(copy));
 });
 
 // 🔴 Falla con: la copia recortada, ya sin archivos que comparar, sale como «no sé de qué repo es» en cada pasada, y su
@@ -408,7 +419,7 @@ test('S9d la pasada sólo le hace a git preguntas que leen: nunca limpia ni junt
   const before = objects();
   const asked = new Set();
   assert.strictEqual(pass(L, { git: gitThat((a) => { asked.add(a.find((x) => !x.startsWith('--'))); return false; }) }).cleared.length, 3);
-  assert.deepStrictEqual([...asked].sort(), ['archive', 'config', 'hash-object', 'ls-files', 'rev-list', 'rev-parse']);
+  assert.deepStrictEqual([...asked].sort(), ['archive', 'cat-file', 'config', 'hash-object', 'ls-files', 'rev-list', 'rev-parse']);
   assert.deepStrictEqual(objects(), before);
 });
 

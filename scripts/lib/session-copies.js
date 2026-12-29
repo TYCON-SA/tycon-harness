@@ -24,9 +24,9 @@
  * ── QUÉ BORRA Y QUÉ QUEDA ────────────────────────────────────────────────────────────────────────────────────────
  *   · Un archivo de la copia se borra si su contenido está en un servidor. Lo demás queda en su lugar, y siempre un `.patch`,
  *     un `.diff`, un enlace y lo de `node_modules`.
- *   · La carpeta `.git` se borra si todos sus commits (también los de stash y los sueltos del registro) y lo preparado para
- *     el próximo están en un servidor, no tiene nada que no sea de git y ninguna otra copia ni clon de las sesiones usa sus objetos. El
- *     archivo `.git` de una carpeta de trabajo queda.
+ *   · La carpeta `.git` se borra si todos sus commits y lo preparado para el próximo están en un servidor (de los que ya
+ *     nada nombra, como un stash descartado, alcanza con que estén en el clon), no tiene nada que no sea de git, y ninguna
+ *     otra copia ni clon de las sesiones usa sus objetos. El archivo `.git` de una carpeta de trabajo queda.
  *   · Un `.tar` se borra si git lo vuelve a armar igual, byte por byte, desde un commit de la rama principal.
  *   · Una copia que sale de lo común queda entera, y se dice por qué: tiene otro repo adentro, no se deja leer, git no
  *     contesta, o ningún clon tiene la mitad de sus archivos y entonces no se sabe de qué repo es.
@@ -136,7 +136,7 @@ function borrowedUnder(dir) {
 }
 
 /** ¿Por qué hay que dejar la carpeta `.git` de una copia? null si se puede borrar. `kept`: las huellas de lo que queda. */
-function gitKeeps(dir, ids, kept, git) {
+function gitKeeps(dir, { repo, ids }, kept, git) {
   const own = path.join(dir, '.git');
   const foreign = fs.readdirSync(own).find((n) => !GIT_OWN.has(n)) || fs.readdirSync(own).includes('hooks') && fs.readdirSync(path.join(own, 'hooks')).find((n) => !n.endsWith('.sample'));
   // entre comillas y en un renglón: un nombre no puede agregarle renglones a la nota
@@ -146,6 +146,13 @@ function gitKeeps(dir, ids, kept, git) {
   if (commits === null || index === null) return MUTE;
   const missing = lines(commits).filter((c) => !ids.has(c)).length;
   if (missing) return `${missing} commit(s) que no están en la rama principal del servidor`;
+  // los que ya ninguna rama ni registro nombra (un stash descartado). Los que `git clone` trajo del clon siguen en él
+  const all = git(dir, ['cat-file', '--batch-all-objects', '--batch-check=%(objecttype) %(objectname)']);
+  const loose = lines(all).filter((l) => l.startsWith('commit ')).map((l) => l.slice(7)).filter((c) => !ids.has(c));
+  const found = loose.length ? git(repo, ['cat-file', '--batch-check'], { input: `${loose.join('\n')}\n` }) : '';
+  if (all === null || found === null) return MUTE;
+  const only = lines(found).filter((l) => l.endsWith(' missing')).length;
+  if (only) return `${only} commit(s) sueltos, que no están en el servidor ni en otro lado`;
   return lines(index).map((l) => l.split(/\s/)[1]).some((id) => !ids.has(id) && !kept.has(id)) ? 'tiene algo preparado para un commit que no está en el servidor' : null;
 }
 
@@ -171,7 +178,7 @@ function judge(copy, { clones, unread, lent, win, git }) {
   if (!clone || (!noted && (!count(clone) || count(clone) * 2 < own.length))) return { odd: `${unread}ninguno tiene la mitad de sus archivos: no sé de qué repo es` };
   const goes = (f) => f.id && clone.ids.has(f.id) && !PATCH.test(f.rel);
   const kept = mine.filter((f) => !goes(f));
-  const gitWhy = !copy.git ? null : gitKeeps(copy.path, clone.ids, new Set(kept.map((f) => f.id)), git) || (lent().some((p) => inside(p, copy.path)) ? 'otra carpeta usa sus objetos' : null);
+  const gitWhy = !copy.git ? null : gitKeeps(copy.path, clone, new Set(kept.map((f) => f.id)), git) || (lent().some((p) => inside(p, copy.path)) ? 'otra carpeta usa sus objetos' : null);
   if (gitWhy === MUTE) return { odd: MUTE };
   return {
     clone,
