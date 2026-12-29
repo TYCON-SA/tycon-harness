@@ -91,6 +91,14 @@ test('Verificador_SinRefutar_DiceReproducido', () => {
   assert.strictEqual(R().decide({ refuted: true, command: 'node p.js', output: 'no se da' }), 'refutado');
 });
 
+// 🔴 Sale rojo si el resumen que va a findings.json, que se sube, nombra el modelo del verificador en la nube.
+test('Resumen_EnLaNube_LlevaElNivelDelVerificador', () => {
+  const c = construir({});
+  assert.strictEqual(R().summary(c, {}).model, 'sonnet');
+  assert.strictEqual(R().summary(c, { CLAUDE_CODE_REMOTE: 'true' }).model, 'balanced');
+  assert.strictEqual(c.verifier.model, 'sonnet', 'la constancia entera, que no se sube, lo conserva');
+});
+
 // ── laboratorio de write-findings ───────────────────────────────────────────────────────────
 const RUN = '9.9-20261018120000';
 function lab() {

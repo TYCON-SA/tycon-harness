@@ -307,3 +307,22 @@ test('Roster_RevisorDeLaPruebaEnVivo_Firma @story-8.63 @ac-10', () => {
   assert.equal(w.status, 0, `${w.stdout}${w.stderr}`);
   fs.rmSync(base, { recursive: true, force: true });
 });
+
+// 🔴 Falla con: la constancia de la nube, que se sube al repo, con el nombre de un modelo (también el de una vuelta
+// anterior, hecha fuera de la nube)
+test('en la nube la constancia lleva el nivel de cada uno, nunca el modelo; afuera, el modelo', () => {
+  const lines = [linea('validador', { model: 'haiku' }), { event: 'step5-start', expected: ['a'], story: '9.4' }, linea('a', { model: 'opus' }), linea('b'), linea('c', { model: 'modelo-x' })];
+  const afuera = R.build({ lines, story: '9.4', sessionId: 's1', implementerModel: 'claude-sonnet-5-6', env: {}, agentsDir: '/no-esta' });
+  assert.equal(afuera.implementer.model, 'claude-sonnet-5-6');
+  assert.equal(afuera.reviewers[0].model, 'opus');
+  const nube = { CLAUDE_CODE_REMOTE: 'true' };
+  for (const previo of [undefined, afuera]) {
+    const r = R.build({ lines, story: '9.4', sessionId: 's1', implementerModel: 'claude-sonnet-5-6', env: nube, agentsDir: '/no-esta', previo });
+    assert.equal(r.implementer.model, 'balanced');
+    assert.deepEqual(r.reviewers.map((x) => [x.agent, x.model]), [['a', 'strong'], ['b', null], ['c', 'modelo sin nivel conocido']]);
+    assert.doesNotMatch(JSON.stringify(r), /opus|sonnet|haiku|claude|modelo-x/i);
+    assert.equal(R.validate(r).ok, true, JSON.stringify(R.validate(r)));
+  }
+  // lo que no se midió se sigue diciendo así: no es un modelo
+  assert.equal(R.build({ lines, story: '9.4', sessionId: 's1', implementerModel: R.NOT_MEASURED, env: nube }).implementer.model, R.NOT_MEASURED);
+});

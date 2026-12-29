@@ -174,7 +174,8 @@ Incluir:
 
 Siempre agregar (línea en blanco separada) el trailer `Co-Authored-By:` con **el modelo
 exacto que implementó**, tal como lo informa la sesión — bajo Codex, el modelo gpt que corresponda
-(regla canónica: `~/.claude/tycon-harness/guides/git-commit-conventions.md`). Nunca el de un ejemplo:
+(regla canónica: `~/.claude/tycon-harness/guides/git-commit-conventions.md`). Nunca el de un ejemplo. En la nube de Claude la sesión no
+puede nombrar el modelo en lo que se sube: la línea va como la da la herramienta, sin el modelo:
 
 ```
 Co-Authored-By: <modelo exacto de la sesión> <noreply@anthropic.com>
@@ -189,7 +190,7 @@ git commit -F <archivo del mensaje>
 ```
 
 Agrega `Harness-Story`, `Harness-Run` (la carpeta de la ejecución), `Harness-Model-Level` y, si la herramienta da el
-modelo concreto, `Harness-Model`. Sin ejecución de la sesión en ese repo no agrega nada. El freno del commit frena un
+modelo concreto, `Harness-Model`; en la nube de Claude, sólo el nivel. Sin ejecución de la sesión en ese repo no agrega nada. El freno del commit frena un
 commit de una ejecución sin esas líneas, o con otro valor, y dice este mismo comando.
 
 ## Acción
