@@ -137,6 +137,64 @@ test('Convert_PlanReviewAlways_PrendeRevisarElPlanEnLosModosConHistoria', () => 
   assert.equal(written({ plan_review: { routine: 'ask' } }).modes, undefined);
 });
 
+/** Las miradas prendidas de un modo ya completado, con el nombre que usa la opción vieja. */
+const lensesOf = (mode) => WM.MODE_CHECKS.filter((c) => c.lens && mode.steps[c.step].checks[c.id] === true).map((c) => c.lens);
+
+// 🔴 Falla con: la opción vieja de las miradas que no pasa a los modos, y desde que hay modos deja de valer sin aviso.
+test('Convert_Miradas_VanALosModosQueRevisanElPlan @story-9.10 @ac-27', () => {
+  // ninguna de las dos de fábrica: el modo no queda sin miradas en ningún momento
+  const one = written({ plan_review: { lenses: ['prueba-que-falta'] } });
+  assert.deepEqual(one.modes, { 'new-feature': step('plan-review', { checks: { prueba_que_falta: true, suposicion_falsa: false, demasiado_complicado: false } }) },
+    'sólo lo que cambia, y sólo en el modo que revisa el plan');
+  assert.match(one.out, /plan_review\.lenses: prueba-que-falta → «Funcionalidad nueva» · Revisar el plan: mirada: prueba que falta, prendida/);
+  assert.match(one.out, /mirada: suposición falsa, apagada \(hoy el modo dice mirada: suposición falsa, prendida\)/);
+  // cada lista posible queda igual en el modo de fábrica y en uno propio, que sin escribirlas las trae todas
+  const work_modes = { propio: { name: 'Propio' } };
+  for (const lenses of [...POLICY.PLAN_LENSES.map((l) => [l]), ['riesgo-sin-defensa', 'ac-sin-cubrir'], [...POLICY.PLAN_LENSES]]) {
+    const { active } = WM.readModes({ tree: written({ plan_review: { lenses }, work_modes }).dir });
+    for (const id of ['new-feature', 'propio']) assert.deepEqual(lensesOf(active.find((m) => m.id === id)), POLICY.PLAN_LENSES.filter((l) => lenses.includes(l)), `${id}: ${lenses}`);
+  }
+  // el paso que prende otra opción también las recibe
+  const { active } = WM.readModes({ tree: written({ plan_review: { routine: 'always', lenses: ['ac-sin-cubrir'] } }).dir });
+  assert.deepEqual(lensesOf(active.find((m) => m.id === 'improvement')), ['ac-sin-cubrir']);
+  // en un modo sin «Revisar el plan», la revisión que suma una regla sigue mirando lo de la opción
+  assert.match(one.out, /plan_review\.lenses: prueba-que-falta → en un modo sin «Revisar el plan», la revisión que suma una regla sigue mirando lo que dice la opción/);
+});
+
+test('Convert_Miradas_NoPisaLoQueElModoDice @story-9.10 @ac-27', () => {
+  const work_modes = { 'new-feature': step('plan-review', { checks: { suposicion_falsa: true, prueba_que_falta: false } }) };
+  const { modes, out } = written({ plan_review: { lenses: ['prueba-que-falta', 'ac-sin-cubrir'] }, work_modes });
+  assert.deepEqual(modes, { 'new-feature': step('plan-review', { checks: { suposicion_falsa: true, prueba_que_falta: false, ac_sin_cubrir: true, demasiado_complicado: false } }) });
+  assert.match(out, /la opción dice mirada: suposición falsa, apagada y el modo dice mirada: suposición falsa, prendida: manda el modo/);
+  assert.match(out, /la opción dice mirada: prueba que falta, prendida y el modo dice mirada: prueba que falta, apagada: manda el modo/);
+  // lo mismo dos veces no escribe nada nuevo
+  const { dir } = written({ plan_review: { lenses: ['prueba-que-falta'] } });
+  const after = bytes(dir);
+  assert.match(run(dir, '--write').out, /No hay nada que escribir/);
+  assert.deepEqual(bytes(dir), after);
+});
+
+test('Convert_Miradas_UnaListaQueNoVale_NoSeConvierteYLoDice @story-9.10 @ac-27', () => {
+  for (const lenses of [[], ['otra'], ['suposicion-falsa', 'suposicion-falsa'], 'suposicion-falsa']) {
+    const { modes, out } = written({ plan_review: { lenses } });
+    assert.equal(modes, undefined, JSON.stringify(lenses));
+    assert.match(out, /plan_review\.lenses: .*no se convierte/, JSON.stringify(lenses));
+  }
+});
+
+// 🔴 Falla con: un perfil sin la opción vieja que ve un renglón o un dato nuevo.
+test('Convert_SinLaOpcionDeMiradas_LaSalidaNoCambia @story-9.10 @ac-27', () => {
+  assert.equal(run(profile()).out, 'No hay nada que escribir: los modos quedan como están.\n');
+  assert.equal(run(profile({ plan_review: { routine: 'ask' } })).out, 'No hay nada que escribir: los modos quedan como están.\n');
+  assert.equal(run(profile({ deep_review: { default: 'always' }, work_modes: { improvement: step('adversarial-pass', { on: true, level: 'strong' }) } }, { 'team-layer.json': { requires: { harness: '>= 2027.01.01.1' } } })).out,
+    ['Las opciones viejas y en qué modo quedan:',
+      '  deep_review.default: always → «Funcionalidad nueva» · Revisión a fondo: prendido, ya está así',
+      '  deep_review.default: always → «Mejora» · Revisión a fondo: prendido, ya está así',
+      'Lo que no tiene un destino igual:',
+      '  la revisión a fondo de una historia común: hoy en nivel equilibrado → «Funcionalidad nueva», nivel potente; «Mejora», nivel potente',
+      'No hay nada que escribir: los modos quedan como están.', ''].join('\n'));
+});
+
 test('Convert_PasoQueNecesitaOtroApagado_NoLoPrendeYLoDice', () => {
   const work_modes = { corto: { name: 'Corto', story: 'short', steps: { plan: { on: false } } } };
   const dir = profile({ plan_review: { routine: 'always' }, work_modes });
@@ -158,7 +216,6 @@ test('Convert_SinDestinoIgual_LoDiceYNoInventa', () => {
     [{ models: { reviewers_reloop: 'economy' } }, /models\.reviewers_reloop/],
     [{ models: { adversarial: { heavy: 'strong' } } }, /models\.adversarial\.heavy/],
     [{ coverage: { min_touched_lines_pct: 80 } }, /coverage\.min_touched_lines_pct/],
-    [{ plan_review: { lenses: ['suposicion-falsa'] } }, /plan_review\.lenses/],
   ];
   for (const [extra, says] of cases) {
     const dir = profile(extra);

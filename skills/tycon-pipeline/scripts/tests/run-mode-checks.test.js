@@ -837,7 +837,7 @@ test('LasSeis_CuentanEnElPedidoYLaSubida @story-9.10 @ac-16 @ac-25', () => {
   assert.deepEqual(prendidas(E.leer('s-pedido')), ['suposicion_falsa', 'demasiado_complicado'], 'la corrida las guarda');
   // el pedido dice qué miró la revisión, y no lista las miradas apagadas como controles que faltan
   const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
-  assert.ok(lines.includes('Qué miró la revisión del plan: mirada: suposición falsa, mirada: demasiado complicado'), lines.join('\n'));
+  assert.ok(lines.includes('Qué miró la revisión del plan: no medido en esta máquina; el modo pide mirada: suposición falsa, mirada: demasiado complicado'), lines.join('\n'));
   const faltan = lines.find((l) => l.startsWith('Controles que este modo no tiene')) || '';
   for (const c of DEL_PLAN.filter((x) => x.lens)) assert.ok(!faltan.includes(c.name), faltan);
   assert.ok(faltan.includes('lo aprueba una persona'), faltan);

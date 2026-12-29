@@ -28,8 +28,11 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const LEVEL_TEXT = { economy: 'económico', balanced: 'equilibrado', strong: 'potente', max: 'máximo' };
 const levelText = (m) => `nivel ${LEVEL_TEXT[M.levelOf(m)]}`;
 const CONVERTED = ['review', 'models', 'deep_review', 'plan_review', 'coverage'];
+/** Las casillas de «Revisar el plan» que prenden una mirada; `lens` es su nombre en `plan_review.lenses`. */
+const LENSES = WM.MODE_CHECKS.filter((c) => c.lens);
 /** Cómo se dice el valor de cada dato de un paso. */
-const SAY = { on: (v) => (v ? 'prendido' : 'apagado'), max_rounds: (v) => (v === 1 ? '1 vuelta' : `${v} vueltas`), level: levelText, manual_check: (v) => `prueba a mano ${v ? 'prendida' : 'apagada'}` };
+const SAY = { on: (v) => (v ? 'prendido' : 'apagado'), max_rounds: (v) => (v === 1 ? '1 vuelta' : `${v} vueltas`), level: levelText, manual_check: (v) => `prueba a mano ${v ? 'prendida' : 'apagada'}`,
+  ...Object.fromEntries(LENSES.map((c) => [c.id, (v) => `${c.name}, ${v ? 'prendida' : 'apagada'}`])) };
 
 /** Las opciones viejas del perfil: `data` es lo que el lector del arnés acepta hoy; `manual`, `qa.manual_check`. */
 const optionsOf = (data, manual) => {
@@ -46,9 +49,14 @@ function rulesOf(o) {
   const has = (step) => (mode) => mode.steps[step].on === true;
   const withStory = (mode) => mode.story !== 'none';
   const level = (option, value, step, applies = has(step)) => ({ option, value, step, key: 'level', want: M.levelOf(value), applies });
+  const asked = o.plan.lenses || [];
+  // primero las que se prenden: apagando antes las otras, el modo quedaría sin ninguna mirada y no valdría
+  const lenses = [true, false].flatMap((want) => LENSES.filter((c) => asked.includes(c.lens) === want)
+    .map((c) => ({ option: 'plan_review.lenses', value: o.plan.lenses && asked.join(', '), step: c.step, key: c.id, check: true, want, applies: has(c.step) })));
   return [
     { option: 'deep_review.default', value: o.deep === 'always' ? o.deep : undefined, step: 'adversarial-pass', key: 'on', want: true, applies: withStory },
     { option: 'plan_review.routine', value: o.plan.routine === 'always' ? 'always' : undefined, step: 'plan-review', key: 'on', want: true, applies: withStory },
+    ...lenses,
     ...['reviewers', 'plan-review'].map((step) => ({ option: 'review.max_rounds', value: o.rounds, step, key: 'max_rounds', want: o.rounds, applies: has(step) })),
     level('models.reviewers', o.reviewers, 'reviewers'),
     level('models.adversarial.model', o.adversarial.model, 'adversarial-pass'),
@@ -104,7 +112,7 @@ function notesOf(o, modes) {
   if (o.manual === 'off' && asked.length) add('qa.manual_check', o.manual, `con modo sí se pide en ${asked.map((m) => `«${m.name}»`).join(', ')}: la casilla está prendida`);
   if (![undefined, 'off', 'required'].includes(o.manual)) add('qa.manual_check', o.manual, 'no es off ni required, y no se convierte');
   if (o.coverage !== undefined) add('coverage.min_touched_lines_pct', o.coverage, 'hoy sólo avisa y en un modo la casilla frena: no la prendo; si la querés, la prende quien edita el modo');
-  if (o.plan.lenses !== undefined) add('plan_review.lenses', o.plan.lenses.join(', '), 'un modo no elige qué mira la revisión del plan: sigue valiendo la opción');
+  if (o.plan.lenses !== undefined) add('plan_review.lenses', o.plan.lenses.join(', '), 'en un modo sin «Revisar el plan», la revisión que suma una regla sigue mirando lo que dice la opción');
   return out;
 }
 
