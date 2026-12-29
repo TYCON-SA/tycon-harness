@@ -20,6 +20,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const SO = require('../lib/save-ok.js');
+const MR = require('./lib/mode-run.js');
 
 const GIT_ENV = { GIT_AUTHOR_NAME: 'p', GIT_AUTHOR_EMAIL: 'p@p', GIT_COMMITTER_NAME: 'p', GIT_COMMITTER_EMAIL: 'p@p' };
 // Ningún paquete activo: estas pruebas miden el pre-commit del repo antes de la foto, no los controles de CI de los
@@ -86,9 +87,11 @@ test('8.242-PrepararElPedido_ControlesDelCommitAntesDeLaFoto (T29) @story-8.242 
 /**
  * Una ejecución de laboratorio que llega al cierre de «Preparar el pull request» con los portones de antes en verde (las
  * pruebas, la prueba en vivo con su humo, los hallazgos y el pase): sólo queda la foto. `ganchoLectura` es lo que hace
- * el pre-commit del repo en sólo lectura; `extra` pisa campos del marcador antes del cierre.
+ * el pre-commit del repo en sólo lectura; `extra` pisa campos del marcador antes del cierre. `fechas`, [al arrancar, al
+ * cerrar]: si los modos de trabajo están prendidos en cada momento, con la casa de prueba como la de la cuenta. `orden`: con
+ * qué opciones se cierra.
  */
-function cierrePorMarker(t, { ganchoLectura = 'exit 0', extra = {}, antes = null, previo = null } = {}) {
+function cierrePorMarker(t, { ganchoLectura = 'exit 0', extra = {}, antes = null, previo = null, fechas = null, orden = ['--out-of-order'] } = {}) {
   const SCRIPTS = path.join(__dirname, '..');
   const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
   const base = tmp(t, 'foto-cierre-');
@@ -111,8 +114,10 @@ function cierrePorMarker(t, { ganchoLectura = 'exit 0', extra = {}, antes = null
   gancho(t, d, `[ "\${TYCON_PRECOMMIT_READ_ONLY:-}" = 1 ] && { ${ganchoLectura}; }\nexit 0`);
   const env = { ...process.env, ...GIT_ENV, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 's-foto', TYCON_LANE_LLM: '0', TYCON_HOME: '', TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '' };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID']) delete env[k];
+  const conFechas = (prendida) => { if (fechas) Object.assign(env, MR.cuentaDePrueba(home, MR.llave({ dir: base, prendida }).NODE_OPTIONS)); };
+  conFechas(fechas && fechas[0]);
   const correr = (args, input = '') => spawnSync(process.execPath, args, { encoding: 'utf8', env, input, cwd: d });
-  if (previo) previo(d);
+  if (previo) previo(d, home);
   let r = correr([path.join(SCRIPTS, 'pipeline.js'), 'start', '--story', story, '--repo', d, '--brief']);
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   fs.writeFileSync(path.join(d, 'src', 'a.js'), '2\n');
@@ -128,12 +133,13 @@ function cierrePorMarker(t, { ganchoLectura = 'exit 0', extra = {}, antes = null
     checks: { tests: 'green', acmatrix: 'green', advisors: 'green' }, checksProvenance: { tests: 'run-check', acmatrix: 'run-check', advisors: 'run-check' },
   }, extra);
   fs.writeFileSync(activo, JSON.stringify(m));
-  if (antes) antes(d);
-  r = correr([path.join(SCRIPTS, 'marker.js'), 'complete-step', 'prepare-commit', '--out-of-order']);
+  if (antes) antes(d, home);
+  conFechas(fechas && fechas[1]);
+  r = correr([path.join(SCRIPTS, 'marker.js'), 'complete-step', 'prepare-commit', ...orden]);
   const marcador = JSON.parse(fs.readFileSync(activo, 'utf8'));
   let gates = [];
   try { gates = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { /* sin registro */ }
-  return { r, salida: `${r.stdout}\n${r.stderr}`, marcador, gates: gates.filter((g) => g.name === 'prepare-commit-controls'), repo: d, base };
+  return { r, salida: `${r.stdout}\n${r.stderr}`, marcador, gates: gates.filter((g) => g.name === 'prepare-commit-controls'), repo: d, base, home, correr };
 }
 
 // 🔴 Falla con: un cierre por `marker.js` que toma la foto aunque el pre-commit frenaría, que deja la foto vieja de un
@@ -188,6 +194,188 @@ test('T605-PrepararElPedido_SinSeguirEnLaFoto_NoCierraYLosNombra', { skip: proce
   // sumado al índice (va en el pedido): cierra, con el archivo en la foto
   const g = cierrePorMarker(t, { previo: (d) => fs.writeFileSync(path.join(d, 'nuevo.js'), '1\n'), antes: (d) => sh(d, 'add', 'nuevo.js') });
   assert.strictEqual(g.r.status, 0, g.salida);
+});
+
+// 🔴 Falla con: con los modos de trabajo prendidos, «Preparar» frenado por el registro del modo que escribió el arnés
+// («sin seguir de antes de arrancar» si se eligió antes, «sin declarar» si se eligió después), o cerrado sin ese registro
+// en el commit: el pedido saldría sin decir con qué modo se hizo.
+test('PrepararElPedido_ElRegistroDelModo_VaSoloEnElCommit @story-9.24', { skip: process.platform === 'win32' }, (t) => {
+  const elige = (nombre) => (d, home) => MR.elegir({ casa: home, dir: d, nombre });
+  const registros = (rutas) => rutas.split('\n').filter((f) => /^\.tycon\/work-mode-choices\/[^/]+\.json$/.test(f));
+  for (const [caso, cuantos, o] of [
+    ['elegido antes de arrancar, sin guardar', 1, { fechas: [true, true], previo: elige('Funcionalidad nueva') }],
+    ['abierto antes de prender, elige a mitad de camino', 1, { fechas: [false, true], antes: elige('Funcionalidad nueva') }],
+    ['cambia de modo a mitad de camino', 2, { fechas: [true, true], previo: elige('Mejora'), antes: elige('Funcionalidad nueva') }],
+    ['vuelve a elegir el mismo modo', 2, { fechas: [true, true], previo: elige('Mejora'), antes: elige('Mejora') }],
+    ['cambia de modo con el registro y la constancia ya en un commit', 2, { fechas: [true, true], previo: elige('Mejora'), antes: (d, home) => {
+      sh(d, 'add', '.tycon');
+      sh(d, 'commit', '-q', '-m', 'el modo');
+      elige('Funcionalidad nueva')(d, home);
+    } }],
+  ]) {
+    const c = cierrePorMarker(t, o);
+    assert.strictEqual(c.r.status, 0, `${caso}: ${c.salida}`);
+    assert.strictEqual(registros(sh(c.repo, 'ls-tree', '-r', '--name-only', c.marcador.prepareCommitHuellas[0].arbol)).length, cuantos, `${caso}: en la foto`);
+    sh(c.repo, 'commit', '-q', '-m', 'la historia');
+    assert.strictEqual(registros(sh(c.repo, 'ls-tree', '-r', '--name-only', 'HEAD')).length, cuantos, `${caso}: en el commit`);
+  }
+});
+
+// 🔴 Falla con: sumado al commit, o perdonado, un registro que no es de este trabajo o que no escribió el arnés: el de otra
+// rama, uno a mano (sin el click de la persona), y uno ya guardado que cambió. Con un registro que git no pudo sumar y el
+// cierre que sigue sin decirlo. O con el que se eligió en otra máquina frenado sin decir cómo seguir.
+test('PrepararElPedido_OtroRegistroDelModo_FrenaYNoSeSuma @story-9.24', { skip: process.platform === 'win32' }, (t) => {
+  const elige = (nombre) => (d, home) => MR.elegir({ casa: home, dir: d, nombre });
+  const carpeta = (d) => path.join(d, '.tycon', 'work-mode-choices');
+  const registros = (d) => fs.readdirSync(carpeta(d)).filter((f) => f.endsWith('.json'));
+  const preparados = (c) => sh(c.repo, 'diff', '--cached', '--name-only').split('\n').filter((f) => /^"?\.tycon\/work-mode-choices\/[^/]+\.json"?$/.test(f));
+  const enOtraRama = (d, home) => { sh(d, 'checkout', '-q', '-b', 'otra'); elige('Mejora')(d, home); sh(d, 'checkout', '-q', 'feat/x'); };
+  const otra = cierrePorMarker(t, { fechas: [true, true], previo: (d, home) => { enOtraRama(d, home); elige('Funcionalidad nueva')(d, home); } });
+  assert.strictEqual(otra.r.status, 2, otra.salida);
+  assert.match(otra.salida, /sin seguir de antes de arrancar.*work-mode-choices/);
+  assert.strictEqual(preparados(otra).length, 1, 'sólo el de esta rama se suma');
+  // con los modos prendidos y apagados. `*.json` es un registro bueno copiado con un nombre que git lee como «todos»
+  for (const prendidos of [true, false]) {
+    const mano = cierrePorMarker(t, { fechas: [prendidos, prendidos], previo: (d, home) => {
+      fs.mkdirSync(carpeta(d), { recursive: true });
+      if (prendidos) { elige('Funcionalidad nueva')(d, home); fs.copyFileSync(path.join(carpeta(d), registros(d)[0]), path.join(carpeta(d), '*.json')); }
+      fs.writeFileSync(path.join(carpeta(d), 'mano.json'), '{"cambio":"feat/x"}\n');
+    } });
+    assert.strictEqual(mano.r.status, 2, mano.salida);
+    assert.match(mano.salida, /sin seguir de antes de arrancar.*mano\.json/);
+    assert.ok(!preparados(mano).some((f) => f.includes('mano.json')), preparados(mano).join(', '));
+  }
+  // después de arrancar: el de otra rama, uno ya en un commit que cambia, y uno bien armado sin el click de la persona:
+  // suelto, el pedido saldría sin él y sin decirlo; preparado con `git add`, entraría y la CI no lo distingue
+  const guardadoYCambiado = (d) => { sh(d, 'add', '.tycon'); sh(d, 'commit', '-q', '-m', 'el modo'); fs.appendFileSync(path.join(carpeta(d), registros(d)[0]), '\n'); };
+  const sinElClick = (d) => {
+    const bueno = JSON.parse(fs.readFileSync(path.join(carpeta(d), registros(d)[0]), 'utf8'));
+    const renglon = JSON.stringify({ ...bueno, cuadro: { ...bueno.cuadro, aprobacion: 'inventada' } });
+    fs.writeFileSync(path.join(carpeta(d), require('../lib/signed-record-folder.js').nombreDe(renglon)), `${renglon}\n`);
+  };
+  const sinElClickPreparado = (d) => { const antes = registros(d); sinElClick(d); sh(d, 'add', '--', ...registros(d).filter((f) => !antes.includes(f)).map((f) => `.tycon/work-mode-choices/${f}`)); };
+  for (const [antes, ya] of [[enOtraRama, 0], [guardadoYCambiado, 0], [sinElClick, 0], [sinElClickPreparado, 1]]) {
+    const c = cierrePorMarker(t, { fechas: [true, true], previo: elige('Funcionalidad nueva'), antes });
+    assert.notStrictEqual(c.r.status, 0, `${antes.name}: ${c.salida}`);
+    assert.match(c.salida, /BLOQUEADO[^\n]*sin declarar[\s\S]*work-mode-choices/, antes.name);
+    assert.strictEqual(preparados(c).length, ya, antes.name);
+  }
+  // el modo elegido en otra máquina, que llega en un commit con el trabajo ya abierto acá: frena, y el cartel dice qué pasó
+  // y la salida, que no es revertirlo; sumado al File List de la historia, cierra y va en el pedido
+  let suyo = null;
+  const deOtraMaquina = cierrePorMarker(t, { fechas: [true, true], previo: elige('Funcionalidad nueva'), antes: (d) => {
+    const antes = registros(d);
+    sinElClick(d);
+    suyo = `.tycon/work-mode-choices/${registros(d).find((f) => !antes.includes(f))}`;
+    sh(d, 'add', '--', suyo);
+    sh(d, 'commit', '-q', '-m', 'el modo, elegido en la otra máquina');
+  } });
+  assert.notStrictEqual(deOtraMaquina.r.status, 0, deOtraMaquina.salida);
+  assert.match(deOtraMaquina.salida, /el modo se eligió en otra[^\n]*No lo reviertas[^\n]*sumalo al File List/);
+  fs.appendFileSync(path.join(deOtraMaquina.repo, 'specs', 'story-9.9-foto.md'), `\n## Dev Agent Record\n\n### File List\n\n- \`${suyo}\`\n`);
+  const otraVez = deOtraMaquina.correr([path.join(__dirname, '..', 'marker.js'), 'complete-step', 'prepare-commit', '--out-of-order']);
+  assert.strictEqual(otraVez.status, 0, otraVez.stderr);
+  const cerrado = JSON.parse(fs.readFileSync(path.join(deOtraMaquina.home, '.claude', '.tycon-pipeline', 'active', 's-foto.json'), 'utf8'));
+  assert.ok(sh(deOtraMaquina.repo, 'ls-tree', '-r', '--name-only', cerrado.prepareCommitHuellas[0].arbol).includes(suyo), 'en la foto del pedido');
+  // otro git tiene tomado lo que se prepara: el registro no entra al commit, y el cierre lo dice con su causa
+  const tomado = cierrePorMarker(t, { fechas: [true, true], previo: elige('Funcionalidad nueva'), antes: (d) => fs.writeFileSync(path.join(d, '.git', 'index.lock'), '') });
+  assert.strictEqual(tomado.r.status, 2, tomado.salida);
+  assert.match(tomado.salida, /no pude sumar al commit el modo de trabajo \(git add: .*index\.lock/);
+});
+
+// 🔴 Falla con: el modo de trabajo cambiado después de la vuelta de revisores contado como código sin revisar: «Preparar»
+// pediría otra vuelta, y los humos comparados con main vencerían, por lo que escribe el arnés. O con una constancia de otra
+// tanda de la historia tocada a mano que pasa: el cierre sólo corrige y mira la de la suya. Un registro que la vuelta ya
+// tenía, cambiado o borrado, la constancia de otra historia, un enlace y otro archivo ahí también cuentan.
+test('LoRevisado_ElModoCambiadoDespues_EsPapeleo @story-9.24', { skip: process.platform === 'win32' }, (t) => {
+  const c = cierrePorMarker(t, { fechas: [true, true], previo: (d, home) => MR.elegir({ casa: home, dir: d, nombre: 'Mejora' }) });
+  assert.strictEqual(c.r.status, 0, c.salida);
+  const storyAbs = path.join(c.repo, 'specs', 'story-9.9-foto.md');
+  const carpeta = path.join(c.repo, '.tycon', 'work-mode-choices');
+  const deCarpeta = (sub = '') => fs.readdirSync(path.join(carpeta, sub)).filter((f) => f.endsWith('.json')).map((f) => path.posix.join('.tycon/work-mode-choices', sub, f));
+  const [viejo] = deCarpeta();
+  const [constancia] = deCarpeta('historias');
+  const abs = path.join(c.repo, constancia);
+  const deOtraTanda = require('../lib/run-mode.js').stampPath({ storyPath: storyAbs, tanda: '2' }).file;
+  const otraTanda = path.relative(c.repo, deOtraTanda).split(path.sep).join('/');
+  fs.writeFileSync(deOtraTanda, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(abs, 'utf8')), tanda: '2' })}\n`);
+  const revisado = require('../lib/frozen-tree.js').seal(c.repo).tree;
+  // las dos comparaciones del cierre: contra lo que vieron los revisores, y si un humo comparado con main sigue valiendo
+  const loQueCambio = (batch = null) => {
+    const r = require('../lib/reviewed-diff.js').comparar({ marker: { ...c.marcador, batch }, v: { repos: [{ repo: c.repo, tree: revisado }] }, storyAbs, stateDir: c.base, cierre: null });
+    assert.ok(!r.error, r.error);
+    const humo = require('../lib/compare-previous.js').delCodigoDeAhora([{ resultado: 'igual', repo: c.repo, sello: revisado }], storyAbs, batch);
+    assert.deepStrictEqual([humo.vigentes.length, humo.sinComparar], [r.distintos.length ? 0 : 1, []], 'el humo vence por lo mismo');
+    return [r.distintos.map((x) => x.f).sort(), r.papeleo.sort()];
+  };
+  MR.elegir({ casa: c.home, dir: c.repo, nombre: 'Funcionalidad nueva' });
+  const n = c.correr([path.join(__dirname, '..', 'pipeline.js'), 'next']);
+  assert.strictEqual(n.status, 0, n.stderr + n.stdout);
+  const nuevo = deCarpeta().find((f) => f !== viejo);
+  assert.deepStrictEqual(loQueCambio(), [[], [constancia, nuevo].sort()]);
+  assert.deepStrictEqual(loQueCambio('2')[0], [constancia], 'al cerrar otra tanda, ésta es la ajena');
+  // el mismo modo, elegido otra vez: cada elección escribe un registro nuevo, nunca pisa uno
+  const laDeAntes = fs.readFileSync(abs, 'utf8');
+  MR.elegir({ casa: c.home, dir: c.repo, nombre: 'Funcionalidad nueva' });
+  assert.strictEqual(c.correr([path.join(__dirname, '..', 'pipeline.js'), 'next']).status, 0);
+  assert.notStrictEqual(fs.readFileSync(abs, 'utf8'), laDeAntes, 'la constancia se reescribe');
+  assert.deepStrictEqual(loQueCambio(), [[], [constancia, ...deCarpeta().filter((f) => f !== viejo)].sort()]);
+  assert.strictEqual(deCarpeta().length, 3);
+  // la de otra tanda, tocada a mano: sin «Probar en vivo», para que la historia pase a hecha sin probarla
+  const buena = fs.readFileSync(deOtraTanda, 'utf8');
+  fs.writeFileSync(deOtraTanda, `${JSON.stringify({ ...JSON.parse(buena), pasos: [] })}\n`);
+  assert.deepStrictEqual(loQueCambio()[0], [otraTanda]);
+  fs.writeFileSync(deOtraTanda, buena);
+  // el registro de antes, cambiado o borrado; la constancia de otra historia, un enlace y otro archivo en la carpeta
+  fs.appendFileSync(path.join(c.repo, viejo), '\n');
+  fs.writeFileSync(path.join(carpeta, 'historias', 'otra.json'), `${JSON.stringify({ ...JSON.parse(fs.readFileSync(abs, 'utf8')), historia: 'specs/story-1.1.md' })}\n`);
+  fs.symlinkSync(abs, path.join(carpeta, `${'a'.repeat(64)}.json`));
+  fs.writeFileSync(path.join(carpeta, 'nota.md'), 'x\n');
+  fs.copyFileSync(path.join(c.repo, nuevo), path.join(carpeta, 'mano.json'));
+  const otros = [`.tycon/work-mode-choices/${'a'.repeat(64)}.json`, '.tycon/work-mode-choices/historias/otra.json', '.tycon/work-mode-choices/mano.json', '.tycon/work-mode-choices/nota.md'];
+  assert.deepStrictEqual(loQueCambio()[0], [viejo, ...otros].sort());
+  fs.rmSync(path.join(c.repo, viejo));
+  assert.deepStrictEqual(loQueCambio()[0], [viejo, ...otros].sort());
+});
+
+// 🔴 Falla con: la constancia del modo de la historia, donde el portón lee qué controles pedir, tocada a mano y guardada en
+// el pedido. El cierre la reescribe como la escribe el arnés (run-mode.js `sync`); si no puede, porque el registro que la
+// respalda no se deja leer, frena (`checkStamp`).
+test('PrepararElPedido_ConstanciaDelModoTocadaAMano_NoLlegaAlPedido @story-9.24', { skip: process.platform === 'win32' }, (t) => {
+  const previo = (d, home) => MR.elegir({ casa: home, dir: d, nombre: 'Mejora' });
+  const carpeta = (d) => path.join(d, '.tycon', 'work-mode-choices');
+  const suya = (d) => path.join(carpeta(d), 'historias', fs.readdirSync(path.join(carpeta(d), 'historias'))[0]);
+  const menosPasos = (j) => ({ ...j, pasos: j.pasos.filter((p) => p !== 'reviewers') });
+  let buena = null;
+  for (const mano of [menosPasos, (j) => ({ ...j, nombre: 'Urgencia' }), (j) => ({ ...j, en: '2026-01-01T00:00:00.000Z' })]) {
+    const c = cierrePorMarker(t, { fechas: [true, true], previo, antes: (d) => { buena = fs.readFileSync(suya(d), 'utf8'); fs.writeFileSync(suya(d), `${JSON.stringify(mano(JSON.parse(buena)))}\n`); } });
+    assert.strictEqual(c.r.status, 0, c.salida);
+    const rel = path.relative(c.repo, suya(c.repo)).split(path.sep).join('/');
+    assert.strictEqual(sh(c.repo, 'show', `${c.marcador.prepareCommitHuellas[0].arbol}:${rel}`), buena.trim(), 'en la foto va la del arnés');
+  }
+  const sin = cierrePorMarker(t, { fechas: [true, true], previo, antes: (d) => {
+    for (const f of fs.readdirSync(carpeta(d)).filter((x) => x.endsWith('.json'))) fs.writeFileSync(path.join(carpeta(d), f), '{');
+    fs.writeFileSync(suya(d), `${JSON.stringify(menosPasos(JSON.parse(fs.readFileSync(suya(d), 'utf8'))))}\n`);
+  } });
+  assert.strictEqual(sin.r.status, 2, sin.salida);
+  assert.match(sin.salida, /la constancia del modo no vale/);
+  // antes de comparar lo que se guarda con lo revisado, que perdona la constancia: si alguien los da vuelta, nadie la mira
+  assert.match(cierrePorMarker(t).salida, /lo que se guarda con lo revisado/, 'esa comparación lo dice cuando corre');
+  assert.doesNotMatch(sin.salida, /lo que se guarda con lo revisado/);
+});
+
+// 🔴 Falla con: un modo cambiado a mitad de camino por uno que pide más, y «Preparar» cerrado sin lo que ese modo suma
+test('PrepararElPedido_ModoQuePideMas_NoCierraSinSusPasos @story-9.24', { skip: process.platform === 'win32' }, (t) => {
+  const elige = (nombre) => (d, home) => MR.elegir({ casa: home, dir: d, nombre });
+  const hechos = require('../lib/run-mode.js').stepsFor(MR.fabrica('improvement')).filter((p) => p !== 'prepare-commit');
+  const o = { fechas: [true, true], orden: [], previo: elige('Mejora'), extra: { stepsCompleted: hechos, stepsPending: ['prepare-commit'], adversarialSkip: undefined, dodRuntimeChecked: false, dodRuntimeEvidence: null } };
+  const igual = cierrePorMarker(t, o);
+  assert.strictEqual(igual.r.status, 0, igual.salida);
+  const mas = cierrePorMarker(t, { ...o, antes: elige('Funcionalidad nueva') });
+  assert.strictEqual(mas.r.status, 2, mas.salida);
+  assert.match(mas.salida, /el pase adversarial no está atendido/);
+  assert.match(mas.salida, /«Probar en vivo» no se ejecutó/);
+  assert.ok(!mas.marcador.stepsCompleted.includes('prepare-commit'), mas.salida);
 });
 
 // 🔴 Falla con: un hermano que la historia no toca, y que sólo tiene archivos sueltos de antes, frenando el cierre (el

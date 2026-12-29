@@ -155,7 +155,7 @@ function comparar({ marker, v, storyAbs, stateDir, cierre }) {
     let c;
     try {
       // `rel` ya es la ruta de la historia adentro del repo, con `/` (rutaDeLaHistoriaEn), o null
-      c = ft.changed(r.repo, r.tree, ahora.tree, { storyRel: rel || null,
+      c = ft.changed(r.repo, r.tree, ahora.tree, { storyRel: rel || null, tanda: marker.batch || null,
         mainAntes: r.mainBase || null, mainAhora: pm.sha || null, comentarios: conComentarios });
     } catch (e) { c = { error: String((e && e.message) || e).split('\n')[0] }; }
     if (c.error) return { error: `no pude comparar lo que se guarda con lo revisado (${c.error}).` };
