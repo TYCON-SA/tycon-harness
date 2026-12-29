@@ -21,38 +21,6 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-// MEDICIÓN TEMPORAL: sale en el commit siguiente. Cómo le llega cada argumento a un guion lanzado con el bash de Git (1) y
-// al programa que ese guion lanza (2), por tres caminos. Falla a propósito: el motivo de una roja sale entero en el registro
-{
-  const os = require('os');
-  const bash = process.platform === 'win32' ? require('../lib/git-bash.js').findGitBash({}).path : '/bin/bash';
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "me dir'-"));
-  fs.writeFileSync(path.join(dir, 'uno.txt'), '');
-  fs.writeFileSync(path.join(dir, 'g.sh'), '#!/usr/bin/env bash\nprintf \'%s\\0\' "$@" > "$OUT1"\n"$NODO" -e \'require("fs").writeFileSync(process.env.OUT2, process.argv.slice(1).join("\\0") + "\\0")\' -- "$@"\n');
-  const ARGS = ['con espacio', 'com"illa', "d'a", '$HOME', '*', '; echo no', '', 'C:\\a b\\c', '\\\\srv\\x y', 'fin\\', 'fin b\\', 'x\\"y', "d'a b\"c", 'uno*', '?no.txt', '[u]no.txt', '{a,b}', '~', '@uno.txt', 'ñ á', '%PATH%', '`id`', 'a\nb', '/api/x', '--u=/api', "console.log('a' + \"b c\")", "f(\"C:\\\\t\\\\vi vo'-x\\\\a.json\")"];
-  const cita = (a) => `'${a.replace(/'/g, "'\\''")}'`;
-  const guion = path.join(dir, 'g.sh');
-  const CAMINOS = {
-    directo: (a) => [[guion, a], {}],
-    noglob: (a) => [[guion, a], { MSYS: 'noglob' }],
-    ambiente: (a) => [['-c', 'eval "$LANZA"'], { LANZA: `unset LANZA; exec bash ${cita(guion.replace(/\\/g, '/'))} ${cita(a)}` }],
-  };
-  for (const [nombre, arma] of Object.entries(CAMINOS)) {
-    const mal = [];
-    ARGS.forEach((a, i) => {
-      const o1 = path.join(dir, `${nombre}${i}.1`); const o2 = path.join(dir, `${nombre}${i}.2`);
-      const [args, env] = arma(a);
-      const r = spawnSync(bash, args, { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env, OUT1: o1, OUT2: o2, NODO: process.execPath } });
-      const lee = (f) => { try { return JSON.stringify(fs.readFileSync(f, 'utf8').split('\0').slice(0, -1)); } catch (_) { return `sin archivo (${r.status} ${String(r.stderr).slice(0, 60)})`; } };
-      const [uno, dos] = [lee(o1), lee(o2)]; const va = JSON.stringify([a]);
-      if (uno !== va || dos !== va) mal.push(`${va} 1:${uno === va ? 'bien' : uno.slice(0, 70)} 2:${dos === va ? 'bien' : dos.slice(0, 70)}`);
-    });
-    for (let i = 0; i === 0 || i < mal.length; i += 5) {
-      test(`MEDIDA ${nombre} ${i}`, () => { throw new Error(`${mal.length} de ${ARGS.length} mal\n${mal.slice(i, i + 5).join('\n')}`); });
-    }
-  }
-}
-
 const MODULE = path.join(__dirname, '..', 'lib', 'git-bash.js');
 const { findGitBash, isWslLauncher, windowsGitNotice, ENV_VAR } = require(MODULE);
 
