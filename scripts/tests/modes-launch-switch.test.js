@@ -193,6 +193,38 @@ test('CiGate_FechaPorGrupo_AvisaYFrena @story-9.24 @ac-15', () => {
   });
 });
 
+test('CiGate_SoloConstancias_MiraLaFechaDelGrupo @story-9.24 @ac-3 @ac-15', () => {
+  // la pasada que mira sólo las constancias: la carpeta de los modos cuenta en el grupo prendido, y en el otro no
+  const record = { '.tycon/work-mode-choices/a.json': `${JSON.stringify({ version: 1, como: 'click', modo: 'improvement' })}\n` };
+  const on = '2000-01-01';
+  const home = tmp('modes-switch-home-');
+  const rules = (r, dates, where) => {
+    const pre = path.join(tmp('modes-switch-pre-'), 'dates.js');
+    fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(path.join(LIB, 'modes-launch.js'))}), ${JSON.stringify(dates)});\n`);
+    const p = spawnSync(process.execPath, ['-r', pre, path.join(ROOT, 'scripts', 'ci', 'tycon-ci-gate.js'), '--repo', r.dir, ...where, '--only-signed-records', '--json'],
+      { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), TYCON_CI_BASE: '' } });
+    const found = JSON.parse(p.stdout).hallazgos.map((h) => h.regla);
+    assert.equal(p.status, found.length ? 1 : 0, p.stderr);
+    return found;
+  };
+  const asks = [gate.REGLA_DEL_CUADRO];
+  for (const staged of [false, true]) {
+    const [harness, product] = [HARNESS_URL, PRODUCT_URL].map((url) => {
+      const r = repo(url);
+      if (!staged) return r.commit(record);
+      write(r.dir, record);
+      git(r.dir, 'add', '-A');
+      return r;
+    });
+    const both = (dates) => [harness, product].map((r) => rules(r, dates, staged ? ['--staged'] : ['--base', r.base]));
+    const how = staged ? 'antes del commit' : 'en el pedido';
+    assert.deepEqual(both({}), [[], []], `sin fechas, ${how}`);
+    assert.deepEqual(both({ MODES_FROM_HARNESS: on }), [asks, []], `el arnés prendido, ${how}`);
+    assert.deepEqual(both({ MODES_FROM_PRODUCTS: on }), [[], asks], `los productos prendidos, ${how}`);
+    assert.deepEqual(both({ MODES_FROM_HARNESS: on, MODES_FROM_PRODUCTS: on }), [asks, asks], `los dos, ${how}`);
+  }
+});
+
 test('Gate_SoloDocumentos_NoPideModo @story-9.24 @ac-15', () => {
   const docs = { 'specs/story-1.2-una.md': '# una\n', 'docs/fotos/a.png': 'x', '.specs/epic-1.md': '# e\n' };
   const asks = (files, steps) => gateSays(repo(PRODUCT_URL, { 'src/viejo.js': 'uno\ndos\ntres\n' }).commit(files, steps), '2027-01-05').frena;

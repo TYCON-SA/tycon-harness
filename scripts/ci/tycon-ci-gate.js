@@ -2381,9 +2381,9 @@ function autoprueba() {
   return bad ? 1 : 0;
 }
 
-/** `--only-signed-records`: la regla del cuadro sola, con la misma salida que en el portón entero. */
+/** `--only-signed-records`: la regla del cuadro sola, con la misma fase del repo y la misma salida que en el portón entero. */
 function soloConstancias({ repo, base, staged }) {
-  const c = revisarConstancias({ repo, base, staged });
+  const c = revisarConstancias({ repo, base, staged, fase: WMG.faseDelPorton({ repo }) });
   if (process.argv.includes('--json')) {
     console.log(JSON.stringify({ repo, base: staged ? 'HEAD' : base, staged, ...c }, null, 2));
     return c.hallazgos.length ? 1 : 0;
