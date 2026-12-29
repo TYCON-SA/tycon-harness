@@ -14,19 +14,13 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 const ORG = require(path.join(ROOT, 'scripts', 'lib', 'org-config.js'));
-const { spawnGit } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
+const { repoFiles } = require('./lib/repo-files.js');
 const { STEPS } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
 const CLI = path.join(ROOT, 'scripts', 'lib', 'work-modes.js');
 
-/**
- * Los archivos de código del repo como los ve git, sin los de `fuera`: lo guardado y lo nuevo sin guardar. Lo que git
- * ignora no es del repo, como lo que deja una revisión a fondo en `.advisors/`. `node_modules` y `.claude` tampoco,
- * aunque una máquina no los ignore.
- */
+/** Los archivos de código del repo, sin los de `fuera`. */
 function codigoDelRepo(fuera) {
-  const r = spawnGit(ROOT, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.js', '*.cjs', '*.mjs']);
-  assert.equal(r.status, 0, `git ls-files no contestó: ${r.stderr || r.error}`);
-  const archivos = [...new Set(r.stdout.split('\0'))].filter((f) => f && !/(^|\/)(node_modules|\.claude)\//.test(f) && !fuera.test(f) && fs.existsSync(path.join(ROOT, f)));
+  const archivos = repoFiles(ROOT, '*.js', '*.cjs', '*.mjs').filter((f) => !fuera.test(f));
   assert.ok(archivos.length > 300, `git listó ${archivos.length} archivos de código: así no se mira nada`);
   return archivos;
 }

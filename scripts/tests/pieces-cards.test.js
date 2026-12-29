@@ -19,7 +19,7 @@ const path = require('node:path');
 const { INDEX, piecesFiles, piecesText } = require('./lib/pieces-guide.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const { spawnGit } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
+const { repoFiles } = require('./lib/repo-files.js');
 const GUIDE = path.join(ROOT, INDEX);
 const DETAIL = path.join(ROOT, 'guides', 'maintaining', 'pieces-in-detail.md');
 const CEILING = 800;
@@ -91,11 +91,7 @@ test('T3 Pieces_AnchorsStillResolve', () => {
   for (const g of groups()) anchors[g.link] = new Set(sections(g.text).map((s) => slug(s.title)));
   const broken = [];
   let checks = 0;
-  // las guías como las ve git: lo que ignora, como una copia vieja en `scratchpad/`, no es del repo
-  const r = spawnGit(ROOT, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md']);
-  assert.equal(r.status, 0, `git ls-files no contestó: ${r.stderr || r.error}`);
-  for (const rel of new Set(r.stdout.split('\0'))) {
-    if (!rel || /(^|\/)(node_modules\/|\.)/.test(rel) || !fs.existsSync(path.join(ROOT, rel))) continue;
+  for (const rel of repoFiles(ROOT, '*.md').filter((f) => !/(^|\/)\./.test(f))) {
     for (const m of read(path.join(ROOT, rel)).matchAll(/\]\(([^)\s]*?(harness-pieces\.md|pieces-in-detail\.md|pieces\/[\w-]+\.md))#([^)\s]+)\)/g)) {
       checks++;
       const known = anchors[m[2]];
