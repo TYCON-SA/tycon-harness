@@ -56,7 +56,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
 
 // apagado hasta la salida de los modos: lo cambia un commit, nunca una variable
-const LIVE = false;
+const LIVE = true;
 const VERSION = 1;
 const CARPETA = path.join('.tycon', 'work-mode-choices');
 const FIRMA = 'work-mode';
