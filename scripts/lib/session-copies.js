@@ -32,11 +32,15 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *   · una rama de trabajo no cuenta: se puede borrar en el servidor y el clon no se entera;
  *   · un remoto que es una carpeta de la máquina no cuenta;
  *   · lo que dice la copia sobre su propio remoto no cuenta: un laboratorio puede haberlo cambiado para una prueba.
+ * Una copia se compara sólo con el clon de donde salió: el que conoce el commit donde está parada o, sin él, el que tiene
+ * al menos la mitad de sus archivos. Si no hay ninguno (un producto o una herramienta donde no trabajó ninguna sesión), no se
+ * sabe qué está subido: queda entera, y se dice.
  * No sale a la red. Un clon desactualizado, o un git que no contesta, hacen que se sepa menos, y entonces se borra menos.
  *
  * ── QUÉ BORRA Y QUÉ QUEDA ────────────────────────────────────────────────────────────────────────────────────────
- *   · Un archivo de la copia se borra si su contenido está en un servidor. Si no, queda en su lugar. Un `.patch` o un
- *     `.diff` queda siempre.
+ *   · Un archivo de la copia se borra si su contenido está en un servidor. Si no, queda en su lugar. Queda siempre un
+ *     `.patch`, un `.diff` y el archivo que git ve cambiado respecto del último commit, aunque ese contenido exista en otro
+ *     lado. En una copia sin ningún commit (`git init`) git ve todo cambiado, y vale sólo el contenido.
  *   · El `.git` se borra si todos sus commits están en un servidor (también los del registro de movimientos y los
  *     guardados con stash), lo preparado para el próximo commit está en un servidor o quedó en su lugar, no tiene adentro
  *     nada que no sea de git y ninguna otra carpeta depende de él. Si un repo de la copia tiene que quedar, quedan todos.
@@ -44,7 +48,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *   · Un `.tar` se borra entero si todo lo de adentro está en un servidor; si falta algo, queda entero. Se lee sin
  *     descomprimirlo en el disco.
  * Una copia recortada queda con una nota (`NOTE`) que dice cuándo, por qué y cómo rearmarla. La nota se escribe antes de
- * borrar el primer archivo: un corte a la mitad se rearma igual que una pasada completa.
+ * borrar el primer archivo: un corte a la mitad se rearma igual que una pasada completa. Una pasada que no llega a mirar todo
+ * dice por qué sesión seguir (`next`), y la próxima empieza ahí.
  *
  * Límites conocidos: borrar la carpeta de trabajo de un repo deja su anotación en ese repo, que git limpia solo; con un
  * `.git` se van su configuración local y lo que ya no alcanza ninguna rama ni registro; y no ve un clon de otra sesión
@@ -112,11 +117,10 @@ function mainBranches(repo, git) {
 }
 
 /**
- * Lo guardado en un servidor según los clones de `folders`: `{ ids, clones }`, con la huella de cada commit y de cada
- * contenido de sus ramas principales, y la carpeta de git de cada clon consultado.
+ * Lo guardado en un servidor según los clones de `folders`: por cada clon, `{ repo, tip, ids }`, su carpeta de git, el
+ * commit de cada rama principal contra la que se compara y la huella de todos los commits y contenidos de su historial.
  */
 function uploadedContents(folders, git) {
-  const ids = new Set([EMPTY]);
   const clones = [];
   const seen = new Set();
   for (const folder of new Set(folders)) {
@@ -126,25 +130,30 @@ function uploadedContents(folders, git) {
     seen.add(repo);
     const refs = mainBranches(repo, git);
     if (!refs.length) continue;
-    const all = git(repo, ['rev-list', '--objects', '--no-object-names', ...refs]);
-    if (!all.ok) continue;
-    clones.push(repo);
-    for (const id of lines(all.out)) ids.add(id);
+    // por commit y no por rama: una bajada en el medio movería la rama, y lo que se dice tiene que ser lo que se comparó
+    const tips = refs.map((ref) => ({ ref, commit: git(repo, ['rev-parse', '--verify', `${ref}^{commit}`]).out.trim() })).filter((t) => t.commit);
+    const all = tips.length ? git(repo, ['rev-list', '--objects', '--no-object-names', ...tips.map((t) => t.commit)]) : { ok: false };
+    if (all.ok) clones.push({ repo, tip: tips.map((t) => `${t.ref.replace(/^refs\/remotes\//, '')} ${t.commit}`).join(', '), ids: new Set([EMPTY, ...lines(all.out)]) });
   }
-  return { ids, clones };
+  return clones;
 }
 
-/** Cómo está guardado `buf`: `{ id }`, `{ id, crlf: true }` si está con los renglones de Unix, o null si es único. */
-function storedAs(buf, ids) {
+/**
+ * Las huellas con que git puede tener guardado `buf`: `{ id }`, y `unix`, la del mismo texto con los renglones de Unix. En
+ * Windows, git escribe los archivos con otros renglones que los que guarda; vale sólo si la vuelta da lo mismo.
+ */
+function printsOf(buf) {
   const id = blobId(buf);
-  if (ids.has(id)) return { id };
-  if (!buf.includes('\r\n')) return null;
-  // en Windows, git escribe los archivos con otros renglones que los que guarda. Vale sólo si la vuelta da lo mismo
+  if (!buf.includes('\r\n')) return { id };
   const text = buf.toString('latin1');
   const unix = text.replace(/\r\n/g, '\n');
-  if (unix.replace(/\n/g, '\r\n') !== text) return null;
-  const unixId = blobId(Buffer.from(unix, 'latin1'));
-  return ids.has(unixId) ? { id: unixId, crlf: true } : null;
+  return unix.replace(/\n/g, '\r\n') === text ? { id, unix: blobId(Buffer.from(unix, 'latin1')) } : { id };
+}
+
+/** Cómo está guardado algo con esas huellas: `{ id }`, `{ id, crlf: true }` con los renglones de Unix, o null si es único. */
+function storedAs(prints, ids) {
+  if (ids.has(prints.id)) return { id: prints.id };
+  return prints.unix && ids.has(prints.unix) ? { id: prints.unix, crlf: true } : null;
 }
 
 // ── Las sesiones ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -177,9 +186,9 @@ function finished(job, cutoff, life) {
 }
 
 /** Lo que hay en el `tmp` de una sesión: `{ folders, tars }`, sin enlaces, sin lo de otro ni carpetas donde otro escribe. */
-function contentsOf(jobsDir, id, uid) {
+function contentsOf(jobsDir, id, { uid, othersWrite }) {
   const out = { folders: [], tars: [] };
-  const mine = (st) => uid === null || (st.uid === uid && (st.mode & 0o022) === 0);
+  const mine = (st) => uid === null || (st.uid === uid && !othersWrite(st, uid));
   const tmp = path.join(jobsDir, id, 'tmp');
   try {
     if (![jobsDir, path.join(jobsDir, id), tmp].every((p) => { const st = fs.lstatSync(p); return st.isDirectory() && mine(st); })) return out;
@@ -194,14 +203,14 @@ function contentsOf(jobsDir, id, uid) {
 }
 
 /** ¿Hay alguna sesión terminada hace más que el plazo con algo en `tmp`? Es lo barato: lee las fichas y el primer nivel. */
-function hasWork(jobsDir, { now, idleMs = MIN_IDLE_MS, uid, life }) {
+function hasWork(jobsDir, { now, idleMs = MIN_IDLE_MS, uid, othersWrite, life }) {
   let ids;
   try { ids = fs.readdirSync(jobsDir).filter((n) => JOB_NAME.test(n)); } catch (_) { return false; }
   const cutoff = now - Math.max(idleMs, MIN_IDLE_MS);
   return ids.some((id) => {
     const j = readJob(jobsDir, id);
     if (j.problem || !finished(j, cutoff, life)) return false;
-    const c = contentsOf(jobsDir, id, uid);
+    const c = contentsOf(jobsDir, id, { uid, othersWrite });
     return c.folders.length + c.tars.length > 0;
   });
 }
@@ -234,7 +243,8 @@ function survey(top, deadline) {
     for (const k of kids) {
       const p = path.join(at.dir, k.name);
       const mine = own && k.name === '.git' ? own : repo;
-      if (k.isDirectory()) { stack.push({ dir: p, copy, repo: mine }); continue; }
+      // un paquete bajado trae a veces su `.gitignore`, y no es una copia de un repo
+      if (k.isDirectory()) { if (copy || k.name !== 'node_modules') stack.push({ dir: p, copy, repo: mine }); continue; }
       if (!copy) continue;
       let st;
       try { st = fs.lstatSync(p); } catch (_) { unread = unread || p; continue; }
@@ -266,8 +276,8 @@ function foreignIn(gitDir) {
 }
 
 /**
- * ¿Se puede borrar el `.git` de este repo? `{ head }` si se puede (el commit donde estaba, o null sin commits), `{ why }`
- * si guarda algo único, `{ unknown: true }` si git no contesta. `keptIds`: las huellas de los archivos que quedan.
+ * ¿Se puede borrar el `.git` de este repo? `{ why: null }` si se puede, `{ why }` si guarda algo único, `{ unknown: true }`
+ * si git no contesta. `keptIds`: las huellas de los archivos que quedan.
  */
 function judgeGit(repo, { git, ids, keptIds, copy, borrowed }) {
   if (repo.patch) return { why: 'tiene un parche adentro' };
@@ -281,11 +291,12 @@ function judgeGit(repo, { git, ids, keptIds, copy, borrowed }) {
     let foreign;
     try { foreign = foreignIn(own); } catch (_) { return { unknown: true }; }
     if (foreign) return { why: `tiene algo que no es de git: ${foreign}` };
-    if (borrowed.some((b) => inside(b, own) && !inside(repo.git, b))) return { why: 'otro clon usa sus objetos' };
+    if (borrowed.some((b) => inside(b, own))) return { why: 'otro clon usa sus objetos' };
   }
-  const commits = git(repo.dir, linked ? ['rev-list', 'HEAD'] : ['rev-list', '--all', '--reflog']);
-  if (!commits.ok) return { unknown: true };
-  const missing = lines(commits.out).filter((c) => !ids.has(c)).length;
+  // el registro de una carpeta de trabajo guarda también los commits sueltos donde estuvo parada antes
+  const commits = (linked ? [['rev-list', 'HEAD'], ['rev-list', '--walk-reflogs', 'HEAD']] : [['rev-list', '--all', '--reflog']]).map((args) => git(repo.dir, args));
+  if (commits.some((c) => !c.ok)) return { unknown: true };
+  const missing = new Set(commits.flatMap((c) => lines(c.out)).filter((c) => !ids.has(c))).size;
   if (missing) return { why: missing === 1 ? '1 commit sin subir' : `${missing} commits sin subir` };
   const index = git(repo.dir, ['ls-files', '--stage', '-z']);
   // un repo sin archivos no tiene índice, y git lo dice con un error
@@ -301,39 +312,87 @@ function judgeGit(repo, { git, ids, keptIds, copy, borrowed }) {
     try { folder = path.dirname(fs.readFileSync(path.join(own, 'worktrees', n, 'gitdir'), 'utf8').trim()); } catch (_) { return { unknown: true }; }
     if (!inside(folder, copy.path) && fs.existsSync(folder)) return { why: 'otra carpeta de trabajo depende de él' };
   }
-  const head = git(repo.dir, ['rev-parse', '--quiet', '--verify', 'HEAD']);
-  return { head: head.ok ? head.out.trim() : null };
+  return { why: null };
 }
 
 /**
- * Qué se borra de una copia y qué queda: `{ drop, gits, kept, keptGits, head }`, `{ unknown: motivo }` si git no contesta
- * sobre alguno de sus repos, o `{ timeout: true }`.
+ * Lo que git ve distinto del último commit de `repo`: `{ head, paths }`, con las rutas enteras; `head: null` si no tiene
+ * ningún commit (ahí no hay contra qué comparar) y `{ unknown: true }` si git no contesta.
  */
-function judge(copy, { git, ids, deadline, borrowed }) {
-  const drop = [];
-  const kept = [];
-  const keptIds = new Set();
+function changedIn(repo, git) {
+  const head = git(repo.dir, ['rev-parse', '--quiet', '--verify', 'HEAD']);
+  if (!head.ok) return head.status === 1 ? { head: null, paths: [] } : { unknown: true };
+  if (repo.git === repo.dir) return { head: head.out.trim(), paths: [] };
+  const r = git(repo.dir, ['status', '--porcelain', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all']);
+  return r.ok ? { head: head.out.trim(), paths: r.out.split('\0').filter(Boolean).map((l) => path.join(repo.dir, l.slice(3))) } : { unknown: true };
+}
+
+/**
+ * El clon de donde salió una copia, o null si no se sabe: el que conoce el commit donde está parada o, sin él, el que
+ * tiene al menos la mitad de sus archivos. Comparar con otro repo borraría lo poco que se repite entre todos (una licencia).
+ */
+function originOf(files, head, clones) {
+  const known = head && clones.find((c) => c.ids.has(head));
+  if (known) return known;
+  const own = files.filter((f) => f.st.size && !/(^|[\\/])node_modules[\\/]/.test(f.rel));
+  const count = (c) => own.filter((f) => f.prints && storedAs(f.prints, c.ids)).length;
+  const best = clones.map((c) => ({ c, n: count(c) })).sort((a, b) => b.n - a.n)[0];
+  return best && best.n > 0 && best.n * 2 >= own.length ? best.c : null;
+}
+
+/**
+ * Qué se borra de una copia y qué queda: `{ drop, gits, kept, keptGits, clone, head, branches, noCommits }`,
+ * `{ unknown: motivo }` si no se puede saber, o `{ timeout: true }`.
+ */
+function judge(copy, { git, clones, deadline, borrowed }) {
+  const mute = (r) => ({ unknown: `git no contesta en ${path.relative(copy.path, r.dir) || 'su raíz'}` });
+  const changed = new Set();
+  let root = null;
+  for (const r of copy.repos) {
+    const c = changedIn(r, git);
+    if (Date.now() >= deadline) return { timeout: true };
+    if (c.unknown) return mute(r);
+    for (const p of c.paths) changed.add(p);
+    if (r.dir === copy.path) root = { repo: r, head: c.head };
+  }
+  const files = [];
   for (const f of copy.files) {
     if (Date.now() >= deadline) return { timeout: true };
     const rel = path.relative(copy.path, f.path);
-    if (rel === NOTE || copy.repos.some((r) => r.git === f.path)) continue;
-    let buf = null;
-    try { buf = f.st.isSymbolicLink() ? Buffer.from(fs.readlinkSync(f.path)) : f.st.isFile() && f.st.size <= MAX_HASHED ? fs.readFileSync(f.path) : null; } catch (_) { /* no se lee: queda */ }
+    if (rel === NOTE) continue;
+    let prints = null;
+    try { prints = f.st.isSymbolicLink() ? printsOf(Buffer.from(fs.readlinkSync(f.path))) : f.st.isFile() && f.st.size <= MAX_HASHED ? printsOf(fs.readFileSync(f.path)) : null; } catch (_) { /* no se lee: queda */ }
+    files.push({ ...f, rel, prints });
+  }
+  const clone = originOf(files, root && root.head, clones);
+  if (!clone) return { unknown: 'no sé de qué repo es: ningún clon de las sesiones conoce su commit ni la mitad de sus archivos' };
+  const drop = [];
+  const kept = [];
+  const keptIds = new Set();
+  for (const f of files) {
     // un salto de línea en el nombre no entra en la nota
-    const stored = buf && !PATCH.test(rel) && !/[\r\n]/.test(rel) ? storedAs(buf, ids) : null;
-    if (stored) drop.push({ ...f, ...stored, rel }); else { kept.push(rel); if (buf) keptIds.add(blobId(buf)); }
+    const stored = f.prints && !changed.has(f.path) && !PATCH.test(f.rel) && !/[\r\n]/.test(f.rel) ? storedAs(f.prints, clone.ids) : null;
+    if (stored) drop.push({ ...f, ...stored }); else { kept.push(f.rel); if (f.prints) keptIds.add(f.prints.id); }
   }
-  const verdicts = [];
+  const keptGits = [];
   for (const r of copy.repos) {
+    const v = judgeGit(r, { git, ids: clone.ids, keptIds, copy, borrowed });
     if (Date.now() >= deadline) return { timeout: true };
-    const v = judgeGit(r, { git, ids, keptIds, copy, borrowed });
-    if (v.unknown) return { unknown: `git no contesta en ${path.relative(copy.path, r.dir) || 'su raíz'}` };
-    verdicts.push({ repo: r, ...v });
+    if (v.unknown) return mute(r);
+    if (v.why) keptGits.push({ path: path.relative(copy.path, r.git) || '.', why: v.why });
   }
-  // un repo puede guardar lo de otro (un submódulo, otra carpeta de trabajo): si uno queda, quedan todos
-  const keptGits = verdicts.filter((v) => v.why).map((v) => ({ path: path.relative(copy.path, v.repo.git) || '.', why: v.why }));
-  const root = verdicts.find((v) => v.repo.dir === copy.path);
-  return { drop, gits: keptGits.length ? [] : copy.repos, kept, keptGits, head: (root && root.head) || null };
+  const heads = root && root.head && root.repo.git !== copy.path && fs.lstatSync(root.repo.git).isDirectory() ? git(copy.path, ['for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads']) : { out: '' };
+  return {
+    drop,
+    kept,
+    keptGits,
+    // un repo puede guardar lo de otro (un submódulo, otra carpeta de trabajo): si uno queda, quedan todos
+    gits: keptGits.length ? [] : copy.repos,
+    clone,
+    head: root && root.head,
+    branches: lines(heads.out),
+    noCommits: Boolean(root) && !root.head,
+  };
 }
 
 // ── La nota y la vuelta ───────────────────────────────────────────────────────────────────────────────────────────
@@ -348,7 +407,7 @@ function noteEntries(folder) {
 }
 
 /** Escribe la nota de una copia que se va a recortar, con lo que ya decía una de antes. Entera o nada; tira si no puede. */
-function writeNote(copy, plan, { clones, now }) {
+function writeNote(copy, plan, now) {
   const entries = new Map(noteEntries(copy.path).map((e) => [e.rel, e]));
   for (const f of plan.drop) {
     const mode = f.st.isSymbolicLink() ? '120000' : (f.st.mode & 0o100) !== 0 ? '100755' : '100644';
@@ -363,8 +422,11 @@ function writeNote(copy, plan, { clones, now }) {
     '',
     `    node "${__filename}" rebuild "${copy.path}"`,
     '',
-    `El contenido sale de ${clones.join(' o de ')}. Si ya no está, cloná el repo de nuevo y agregá: --repo <carpeta del clon>`,
-    ...(plan.gits.length && plan.head ? ['', `Su carpeta .git también se sacó. Estaba en el commit ${plan.head}, que está en el servidor.`] : []),
+    `El contenido sale de ${plan.clone.repo}, rama ${plan.clone.tip}. Si ya no está, cloná el repo de nuevo y agregá: --repo <carpeta del clon>`,
+    '',
+    ...(plan.noCommits ? ['La copia no tenía ningún commit, y git no puede decir qué se cambió: quedó todo archivo cuyo contenido no está en la rama principal del servidor.', ''] : []),
+    ...plan.keptGits.map((g) => `Su carpeta ${g.path} quedó entera: ${g.why}.`),
+    ...(plan.gits.length && plan.head ? [`Su carpeta .git también se sacó. Estaba en el commit ${plan.head}, y todos sus commits están en el servidor. Sus ramas:`, '', ...plan.branches.map((b) => `    ${b}`)] : []),
     '',
     'Cada archivo que se sacó, con su huella de git:',
     '',
@@ -407,6 +469,8 @@ function rebuild(folder, { repos, git = gitIn }) {
     if (e.crlf) buf = Buffer.from(buf.toString('latin1').replace(/\n/g, '\r\n'), 'latin1');
     try {
       fs.mkdirSync(path.dirname(e.file), { recursive: true });
+      // un enlace en el medio puede llevar afuera de la copia
+      if (!inside(fs.realpathSync(path.dirname(e.file)), fs.realpathSync(folder))) throw new Error('afuera');
       if (e.mode === '120000') fs.symlinkSync(buf.toString('utf8'), e.file); else fs.writeFileSync(e.file, buf, { flag: 'wx', mode: e.mode === '100755' ? 0o755 : 0o644 });
       out.restored++;
     } catch (_) { out.missing.push(e.rel); }
@@ -415,8 +479,8 @@ function rebuild(folder, { repos, git = gitIn }) {
 }
 
 /** Borra lo que `judge` dijo y devuelve los bytes liberados. Con algo que queda, escribe antes la nota (tira si no puede). */
-function clear(copy, plan, { remove, win, deadline, clones, now }) {
-  if (plan.kept.length || plan.keptGits.length) writeNote(copy, plan, { clones, now });
+function clear(copy, plan, { remove, win, deadline, now }) {
+  if (plan.kept.length || plan.keptGits.length) writeNote(copy, plan, now);
   let freed = 0;
   const erase = (f) => {
     if (Date.now() >= deadline) return;
@@ -464,7 +528,7 @@ function paxPairs(buf) {
 }
 
 /**
- * Los archivos de un `.tar` que no están en un servidor: `{ missing }`, `{ problem }` si no se entiende entero, o
+ * Los archivos de un `.tar` cuyo contenido no está en `ids`: `{ missing }`, `{ problem }` si no se entiende entero, o
  * `{ timeout: true }`. Lee de a un archivo y no escribe nada en el disco.
  */
 function missingInTar(file, ids, deadline) {
@@ -509,7 +573,7 @@ function missingInTar(file, ids, deadline) {
       // una carpeta, o un nombre más para un archivo que ya pasó
       if (type === '5' || type === '1') continue;
       if (type !== '0' && type !== '\0' && type !== '2') return { problem: `trae algo que no es un archivo: ${name}` };
-      if (!storedAs(type === '2' ? Buffer.from(link) : body, ids)) missing.push(name);
+      if (!storedAs(printsOf(type === '2' ? Buffer.from(link) : body), ids)) missing.push(name);
     }
     return { problem: 'está cortado' };
   } catch (_) { return { problem: 'no se puede leer entero' }; } finally { fs.closeSync(fd); }
@@ -519,15 +583,16 @@ function missingInTar(file, ids, deadline) {
 
 /**
  * Mira las copias y los `.tar` de las sesiones terminadas y dice qué está en un servidor. Lo borra sólo con `erase: true`:
- *   `checked` cuántos miró; `cleared` `[{ path, bytes }]`, lo que se liberó de cada uno, o lo que se liberaría; `kept` `[{ path, files, why }]`, lo que
- *   quedó por ser único (rutas relativas) y los `.git` con su motivo; `unknown` `[{ path, why }]`, lo que no se pudo saber;
- *   `inUse`, `unsafe` y `pending`, cuántos; `blocked`, por qué no se miró ninguno.
+ *   `checked` cuántos miró; `cleared` `[{ path, bytes, against }]`, lo que se liberó de cada uno, o lo que se liberaría, y
+ *   contra qué clon, rama y commit se comprobó; `kept` `[{ path, files, why }]`, lo que quedó por ser único (rutas relativas) y
+ *   los `.git` con su motivo; `unknown` `[{ path, why }]`, lo que no se pudo saber; `inUse`, `unsafe` y `pending`, cuántos;
+ *   `blocked`, por qué no se miró ninguno; `next`, por qué sesión seguir si quedó algo sin mirar.
  * `life`: los rastros de vida (`alive`, `open`, `jobs`, `error`). `live()`: las rutas en uso ahora, o null si no se sabe.
- * `inspect`, `remove` y `free(ruta)` (en Windows, ¿ningún proceso la tiene?) son del barrido. `untrusted`: carpetas cuyos
- * clones no cuentan para saber qué está en un servidor (las temporales).
+ * `inspect`, `remove`, `othersWrite` y `free(ruta)` (en Windows, ¿ningún proceso la tiene?) son del barrido. `untrusted`:
+ * carpetas cuyos clones no cuentan para saber qué está en un servidor (las temporales). `from`: el `next` de la pasada anterior.
  */
-function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES, deadline, uid, life, live, erase = false, win, inspect, remove, free, untrusted = [], git = gitIn }) {
-  const res = { checked: 0, cleared: [], kept: [], unknown: [], inUse: 0, unsafe: 0, pending: 0, blocked: null };
+function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES, deadline, from = null, uid, life, live, erase = false, win, inspect, remove, free, othersWrite, untrusted = [], git = gitIn }) {
+  const res = { checked: 0, cleared: [], kept: [], unknown: [], inUse: 0, unsafe: 0, pending: 0, blocked: null, next: null };
   let ids;
   try { ids = fs.readdirSync(jobsDir).filter((n) => JOB_NAME.test(n)).sort(); } catch (e) {
     if (!e || e.code !== 'ENOENT') res.blocked = `no pude leer ${jobsDir} (${(e && e.code) || 'error'})`;
@@ -536,7 +601,9 @@ function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES,
   if (!ids.length) return res;
   if (life.error) { res.blocked = life.error; return res; }
   const cutoff = now - Math.max(idleMs, MIN_IDLE_MS);
-  const jobs = ids.map((id) => readJob(jobsDir, id));
+  // empieza por donde quedó la pasada anterior y da la vuelta: si no, las del final no se mirarían nunca
+  const start = Math.max(0, ids.findIndex((id) => from && id >= from));
+  const jobs = [...ids.slice(start), ...ids.slice(0, start)].map((id) => readJob(jobsDir, id));
   const places = jobs.flatMap((j) => j.places || []);
   const late = () => Date.now() >= deadline;
   const bounded = (repo, args, opts = {}) => (late() ? { ok: false, status: null, out: '' } : git(repo, args, { ...opts, cap: Math.min(GIT_CAP_MS, deadline - Date.now()) }));
@@ -555,32 +622,41 @@ function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES,
     if (!seenLive.list) return 'unknown';
     return seenLive.list.some((p) => inside(p, target)) || !free(target) ? 'in-use' : 'free';
   };
-  const act = (job, target, bytes, run) => {
+  const said = (clones) => clones.map((c) => `${c.repo}: ${c.tip}`);
+  const act = (job, target, bytes, against, run) => {
     if (!bytes) return;
-    if (erase !== true) { res.cleared.push({ path: target, bytes }); return; }
-    const now2 = stillFree(job, target);
-    if (now2 === 'in-use') { res.inUse++; return; }
-    if (now2 === 'unknown') { res.unknown.push({ path: target, why: 'no pude saber qué usan los procesos vivos' }); return; }
+    if (erase !== true) { res.cleared.push({ path: target, bytes, against }); return; }
+    const standing = stillFree(job, target);
+    if (standing === 'in-use') { res.inUse++; return; }
+    if (standing === 'unknown') { res.unknown.push({ path: target, why: 'no pude saber qué usan los procesos vivos' }); return; }
     let freed = 0;
     try { freed = run(); } catch (e) { res.unknown.push({ path: target, why: `no pude escribir su nota (${e.code || e.message})` }); return; }
-    if (freed) res.cleared.push({ path: target, bytes: freed }); else res.unknown.push({ path: target, why: 'no se dejó borrar' });
+    const cut = late();
+    if (cut) res.pending++;
+    if (freed) res.cleared.push({ path: target, bytes: freed, against }); else if (!cut) res.unknown.push({ path: target, why: 'no se dejó borrar' });
   };
+  // la próxima sigue por la primera que quedó con algo sin mirar, salvo que ésa haya tenido la pasada entera para ella: una
+  // sola carpeta enorme dejaría a las demás esperando siempre
+  const resume = (i) => { if (res.pending && !res.next) res.next = jobs[i === 0 ? Math.min(1, jobs.length - 1) : i].id; };
 
-  for (const job of jobs) {
+  for (const [i, job] of jobs.entries()) {
+    if (i) resume(i - 1);
     if (!job.problem && !finished(job, cutoff, life)) continue;
-    const { folders, tars } = contentsOf(jobsDir, job.id, uid);
+    const { folders, tars } = contentsOf(jobsDir, job.id, { uid, othersWrite });
     if (job.problem) { if (folders.length + tars.length) res.unknown.push({ path: path.join(jobsDir, job.id), why: job.problem }); continue; }
 
     for (const t of tars) {
       if (t.st.size < minBytes) continue;
       res.checked++;
       if (Math.max(t.st.mtimeMs, t.st.ctimeMs) > cutoff || places.some((p) => inside(p, t.path))) { res.inUse++; continue; }
-      const { ids: known } = onServer();
+      const clones = onServer();
+      const used = new Set();
+      const known = { has: (id) => { const c = clones.find((x) => x.ids.has(id)); if (c && id !== EMPTY) used.add(c); return Boolean(c); } };
       const r = late() ? { timeout: true } : missingInTar(t.path, known, deadline);
       if (r.timeout) { res.pending++; continue; }
       if (r.problem) { res.unknown.push({ path: t.path, why: r.problem }); continue; }
       if (r.missing.length) { res.kept.push({ path: t.path, files: r.missing, why: [] }); continue; }
-      act(job, t.path, t.st.size, () => {
+      act(job, t.path, t.st.size, said([...used]), () => {
         const st = fs.lstatSync(t.path);
         if (st.mtimeMs !== t.st.mtimeMs || st.ctimeMs !== t.st.ctimeMs || st.size !== t.st.size) return 0;
         try { fs.unlinkSync(t.path); } catch (_) { return 0; }
@@ -602,25 +678,23 @@ function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES,
       if (verdict === 'unsafe') { res.unsafe += big.length; continue; }
       if (verdict !== 'stale') { res.unknown.push({ path: top, why: 'no pude leer algo de adentro' }); continue; }
       for (const copy of big) {
-        const { ids: known, clones } = onServer();
-        const plan = judge(copy, { git: bounded, ids: known, deadline, borrowed });
+        const plan = judge(copy, { git: bounded, clones: onServer(), deadline, borrowed });
         if (plan.timeout || late()) { res.pending++; continue; }
         if (plan.unknown) { res.unknown.push({ path: copy.path, why: plan.unknown }); continue; }
         if (plan.kept.length || plan.keptGits.length) res.kept.push({ path: copy.path, files: plan.kept, why: plan.keptGits.map((g) => `${g.path}: ${g.why}`) });
         const bytes = [...plan.drop.map((f) => f.st.size), ...plan.gits.map((r) => r.bytes)].reduce((a, b) => a + b, 0);
-        act(job, copy.path, bytes, () => clear(copy, plan, { remove, win, deadline, clones, now: Date.now() }));
+        act(job, copy.path, bytes, said([plan.clone]), () => clear(copy, plan, { remove, win, deadline, now: Date.now() }));
       }
     }
   }
+  resume(jobs.length - 1);
   return res;
 }
 
-/** Los clones que nombra la nota de una copia recortada. */
+/** El clon que nombra la nota de una copia recortada, si sigue en su lugar. */
 function clonesInNote(folder) {
-  let text = '';
-  try { text = fs.readFileSync(path.join(folder, NOTE), 'utf8'); } catch (_) { return []; }
-  const m = /^El contenido sale de (.+)\. Si ya no está, /m.exec(text);
-  return m ? m[1].split(' o de ').filter((p) => fs.existsSync(p)) : [];
+  const m = /^El contenido sale de (.+?), rama /m.exec(fs.readFileSync(path.join(folder, NOTE), 'utf8'));
+  return m && fs.existsSync(m[1]) ? [m[1]] : [];
 }
 
 function main(argv) {

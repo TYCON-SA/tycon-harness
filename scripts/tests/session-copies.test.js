@@ -30,7 +30,7 @@ const REPO = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(REPO, 'scripts', 'hooks', 'temp-sweep.js');
 const LIB = path.join(REPO, 'scripts', 'lib', 'session-copies.js');
 const { claudeDir, stateDir } = require(path.join(REPO, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-const { inspect, remove } = require(HOOK);
+const { inspect, remove, othersWrite } = require(HOOK);
 const { sweepCopies, hasWork, rebuild, missingInTar, NOTE } = require(LIB);
 
 const WIN = process.platform === 'win32';
@@ -123,7 +123,7 @@ function cloned(L, name) {
 const LIFE = () => ({ alive: new Set(), open: new Set(), jobs: new Set(), error: null });
 /** La pasada tres días después, sin peso mínimo y con la marca de borrar. */
 function pass(L, extra = {}) {
-  return sweepCopies({ jobsDir: L.jobs, now: Date.now() + 72 * HOUR, minBytes: 1, deadline: Date.now() + 60 * 1000, uid: UID, life: LIFE(), live: () => [], erase: true, win: false, inspect, remove, free: () => true, ...extra });
+  return sweepCopies({ jobsDir: L.jobs, now: Date.now() + 72 * HOUR, minBytes: 1, deadline: Date.now() + 60 * 1000, uid: UID, life: LIFE(), live: () => [], erase: true, win: false, inspect, remove, othersWrite, free: () => true, ...extra });
 }
 
 test('S1 un archivo que no está en ningún servidor sobrevive siempre', () => {
@@ -156,11 +156,43 @@ test('S1 un archivo que no está en ningún servidor sobrevive siempre', () => {
     const left = contents(copy);
     for (const [n, text] of Object.entries(OWN)) assert.strictEqual(left[n], text, `${name}: ${n} queda como estaba`);
     assert.strictEqual(fs.existsSync(path.join(copy, 'src', 'b.js')), !c.knows, `${name}: ${JSON.stringify(res)}`);
+    if (!c.knows) {
+      assert.match(res.unknown[0].why, /no sé de qué repo es/, `${name}: se dice`);
+      assert.strictEqual(Object.keys(left).length, Object.keys({ ...UPLOADED, ...OWN }).length, `${name}: queda entera`);
+      continue;
+    }
     assert.strictEqual(res.kept.length, 1, `${name}: se dice`);
     for (const n of Object.keys(OWN)) assert.ok(res.kept[0].files.map((f) => f.split(path.sep).join('/')).includes(n), `${name}: nombra ${n}`);
   }
   // sin red da lo mismo: sólo se le pregunta a git por lo que ya está en la máquina
   assert.deepStrictEqual([...asked].filter((v) => !['config', 'symbolic-ref', 'rev-parse', 'rev-list', 'ls-files'].includes(v)), []);
+});
+
+test('S1b la copia de otro repo queda entera y se dice, aunque repita algún archivo con los que se conocen', () => {
+  const L = place({ files: { ...UPLOADED, LICENSE: 'la licencia que usan todos\n' } });
+  // un producto o una herramienta de afuera: lo único que comparte es la licencia
+  const other = { LICENSE: 'la licencia que usan todos\n', '.gitignore': 'build\n', 'main.c': 'int main;\n', 'util.c': 'int util;\n' };
+  const dir = path.join(L.tmp, 'afuera');
+  for (const [n, t] of Object.entries(other)) write(path.join(dir, n), t);
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'de otro');
+  git(dir, 'remote', 'add', 'origin', 'https://otro.example.invalid/x/y.git');
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const loose = path.join(L.tmp, 'afuera-sin-git');
+  for (const [n, t] of Object.entries(other)) write(path.join(loose, n), t);
+  if (!WIN) for (const d of [dir, loose]) fs.chmodSync(d, 0o700);
+  const res = pass(L);
+  assert.deepStrictEqual([contents(dir), contents(loose)], [other, other]);
+  assert.deepStrictEqual(res.cleared, []);
+  assert.strictEqual(res.unknown.filter((u) => /no sé de qué repo es/.test(u.why)).length, 2);
+  // si alguna sesión trabajó en un clon de ese repo, sí se sabe
+  const clone = path.join(L.base, 'su-clon');
+  git(L.base, 'clone', '-q', dir, clone);
+  git(clone, 'remote', 'set-url', 'origin', 'https://otro.example.invalid/x/y.git');
+  session(L, 'cccccccc', { cwd: clone });
+  assert.strictEqual(pass(L).cleared.length, 2);
+  assert.ok(!fs.existsSync(dir) && !fs.existsSync(loose));
 });
 
 test('S2 una copia cuyo propio remoto dice que todo está subido no convence: puede ser de un laboratorio', () => {
@@ -234,7 +266,11 @@ test('S5 sólo sesiones terminadas, hace más de dos días y sin nada vivo', () 
   assert.match(kept('sin poder leer las sesiones', null, { life: { ...LIFE(), error: 'no pude leer las sesiones' } }).blocked, /no pude leer/);
   assert.match(kept('con la ficha rota', (L) => { fs.writeFileSync(path.join(L.jobs, JOB, 'state.json'), '{ a medias'); }).unknown[0].why, /no pude leer su ficha/);
   assert.match(kept('con una ficha sin fecha', (L) => { session(L, JOB, { updatedAt: 'ayer' }); }).unknown[0].why, /no dice en qué estado/);
-  kept('con una ficha tocada después de lo que dice', (L) => { session(L, JOB, { updatedAt: '2020-01-01T00:00:00Z' }); }, { now: Date.now() + HOUR });
+  kept('con una ficha tocada después de lo que dice', (L) => {
+    session(L, JOB, { updatedAt: '2020-01-01T00:00:00Z' });
+    const recent = new Date(Date.now() + 71 * HOUR);
+    fs.utimesSync(path.join(L.jobs, JOB, 'state.json'), recent, recent);
+  });
   for (const state of ['done', 'stopped', 'failed']) {
     const L = place({ state });
     const copy = exported(L, 'copia');
@@ -290,6 +326,13 @@ test('S7 una carpeta que no se deja leer, un enlace y lo que otro alcanza no se 
   pass(L);
   assert.ok(fs.existsSync(path.join(copy, 'guides', 'leer.md')));
   fs.chmodSync(copy, 0o700);
+  // el `tmp` donde otro escribe: podría cambiar una carpeta por un enlace mientras se borra
+  fs.chmodSync(L.tmp, 0o777);
+  assert.strictEqual(pass(L).checked, 0);
+  fs.chmodSync(L.tmp, 0o700);
+  assert.ok(fs.existsSync(path.join(copy, 'guides', 'leer.md')));
+  // que escriba el grupo propio del usuario, el de su mismo número, no es que escriba otro
+  assert.deepStrictEqual([[0o775, 1000], [0o775, 20], [0o757, 1000], [0o755, 20]].map(([mode, gid]) => othersWrite({ mode, gid }, 1000)), [false, true, true, false]);
   // un `tmp` que es un enlace a otro lado
   const outside = path.join(L.base, 'afuera');
   fs.renameSync(L.tmp, outside);
@@ -313,6 +356,11 @@ test('S8 un parche no se borra nunca, tampoco uno que está en el servidor', () 
   const res = pass(L);
   assert.deepStrictEqual(Object.keys(contents(copy)).sort(), [NOTE, 'sub/y.DIFF', 'x.patch'].sort());
   assert.strictEqual(res.kept[0].files.length, 2);
+  // un parche propio adentro de una copia que se recorta
+  const trimmed = exported(L, 'recortada', { 'notas/arreglo.patch': '--- a/src/a.js\n+++ b/src/a.js\n' });
+  pass(L);
+  assert.deepStrictEqual(contents(trimmed)['notas/arreglo.patch'], '--- a/src/a.js\n+++ b/src/a.js\n');
+  assert.ok(!fs.existsSync(path.join(trimmed, 'src', 'a.js')));
   const dir = cloned(L, 'clon');
   write(path.join(dir, '.git', 'info', 'mio.patch'), 'parche\n');
   assert.match(pass(L).kept.find((k) => k.path === dir).why.join(), /parche adentro/);
@@ -345,6 +393,94 @@ test('S9 el `.git` con algo propio queda, con su contenido legible', () => {
     legible(copy, L);
     assert.ok(!fs.existsSync(path.join(copy, 'src', 'b.js')), `${name}: lo subido se saca igual`);
   }
+});
+
+test('S9b un archivo cambiado queda siempre, aunque ese contenido exista en el servidor; sin ningún commit, manda el contenido', () => {
+  const L = place({ files: { ...UPLOADED, 'src/viejo.js': 'uno, de otra época\n' } });
+  const copy = cloned(L, 'copia');
+  // todo lo de acá abajo tiene un contenido que está en el servidor: cambiado, agregado, preparado y movido
+  write(path.join(copy, 'src', 'a.js'), 'uno, de otra época\n');
+  write(path.join(copy, 'nuevo.js'), 'dos\n');
+  write(path.join(copy, 'carpeta', 'con espacio.js'), 'dos\n');
+  write(path.join(copy, 'src', 'preparado.js'), 'uno\n');
+  git(copy, 'add', 'src/preparado.js');
+  git(copy, 'mv', 'guides/leer.md', 'guides/movido.md');
+  const own = ['carpeta/con espacio.js', 'guides/movido.md', 'nuevo.js', 'src/a.js', 'src/preparado.js'];
+  const before = contents(copy);
+  const res = pass(L);
+  assert.deepStrictEqual(res.kept[0].files.map((f) => f.split(path.sep).join('/')).sort(), own, JSON.stringify(res));
+  const after = contents(copy);
+  assert.deepStrictEqual(Object.keys(after).sort(), [NOTE, ...own].sort());
+  for (const n of own) assert.strictEqual(after[n], before[n], n);
+  assert.ok(!fs.existsSync(path.join(copy, '.git')), 'sus commits están en el servidor');
+  // una carpeta de trabajo, igual
+  const linked = path.join(L.tmp, 'trabajo');
+  git(L.clone, 'worktree', 'add', '-q', '--detach', linked);
+  if (!WIN) fs.chmodSync(linked, 0o700);
+  write(path.join(linked, 'src', 'a.js'), 'uno, de otra época\n');
+  pass(L);
+  assert.deepStrictEqual(Object.keys(contents(linked)).sort(), [NOTE, 'src/a.js'].sort());
+  // `git init` y `git add`, sin commits: para git todo es nuevo, y no hay contra qué comparar
+  const init = exported(L, 'sin-commits', { 'propio.js': 'propio\n' });
+  git(init, 'init', '-q', '-b', 'main');
+  git(init, 'add', '-A');
+  pass(L);
+  assert.deepStrictEqual(Object.keys(contents(init)).sort(), [NOTE, 'propio.js'].sort());
+  // si git no puede decir qué cambió, la copia queda entera
+  const other = cloned(L, 'otra');
+  const refuses = (repo, args) => { const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: L.env, windowsHide: true }); return { ok: r.status === 0 && args[0] !== 'status', status: r.status, out: r.stdout }; };
+  assert.match(pass(L, { git: refuses }).unknown.find((u) => u.path === other).why, /git no contesta/);
+  assert.ok(fs.existsSync(path.join(other, 'src', 'b.js')));
+});
+
+test('S9c la nota dice en qué commit y en qué ramas estaba la copia, y por qué quedó su .git', () => {
+  const L = place();
+  const gone = cloned(L, 'copia');
+  git(gone, 'branch', 'wt/idea');
+  write(path.join(gone, 'propio.js'), 'propio\n');
+  const head = git(gone, 'rev-parse', 'HEAD');
+  const stays = cloned(L, 'con-historial');
+  git(stays, 'checkout', '-q', '-b', 'wt/propia');
+  write(path.join(stays, 'x.js'), 'x\n');
+  git(stays, 'add', '-A');
+  git(stays, 'commit', '-q', '-m', 'el por qué de este cambio');
+  pass(L);
+  assert.ok(!fs.existsSync(path.join(gone, '.git')));
+  const note = fs.readFileSync(path.join(gone, NOTE), 'utf8');
+  assert.ok(note.includes(`Estaba en el commit ${head}`) && note.includes(`wt/idea ${head}`) && note.includes(`main ${head}`), note);
+  assert.match(fs.readFileSync(path.join(stays, NOTE), 'utf8'), /Su carpeta \.git quedó entera: 1 commit sin subir\./);
+  assert.match(git(stays, 'log', '-1', '--format=%s', 'wt/propia'), /el por qué de este cambio/);
+  // con el .git adentro, git también la rearma
+  git(stays, 'checkout', '-q', '-f', 'wt/propia');
+  assert.strictEqual(contents(stays)['src/a.js'], 'uno\n');
+});
+
+test('S9d una pasada que no llega al final dice por dónde seguir, y la siguiente empieza ahí y da la vuelta', () => {
+  const L = place();
+  const ids = ['aaaaaaaa', 'bbbbbbbb', 'cccccccc'];
+  const copies = ids.map((id) => {
+    session(L, id);
+    const dir = path.join(L.jobs, id, 'tmp', 'copia');
+    for (const [n, t] of Object.entries(UPLOADED)) write(path.join(dir, n), t);
+    if (!WIN) fs.chmodSync(dir, 0o700);
+    return dir;
+  });
+  // el tiempo se acaba justo antes de borrar la copia de la sesión `at`
+  const cutAt = (at, from) => {
+    const clock = Date.now;
+    let over = false;
+    const gitCuts = (repo, args) => { const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: L.env, windowsHide: true }); return { ok: r.status === 0, status: r.status, out: r.stdout }; };
+    try {
+      Date.now = () => clock() + (over ? HOUR : 0);
+      return pass(L, { from, git: gitCuts, deadline: clock() + 60 * 1000, now: clock() + 72 * HOUR, free: (p) => { if (p === copies[at]) over = true; return true; } });
+    } finally { Date.now = clock; }
+  };
+  const first = cutAt(1, null);
+  assert.deepStrictEqual([first.cleared.map((c) => c.path), first.next], [[copies[0]], 'bbbbbbbb'], JSON.stringify(first));
+  assert.strictEqual(cutAt(1, 'bbbbbbbb').next, 'cccccccc', 'si la primera se come la pasada entera, la próxima sigue por la de al lado');
+  const last = pass(L, { from: 'cccccccc' });
+  assert.deepStrictEqual([last.cleared.map((c) => c.path), last.next], [[copies[2], copies[1]], null], 'empieza donde le dijeron y da la vuelta');
+  assert.strictEqual(pass(L, { from: 'ffffffff' }).next, null, 'una que ya no está no rompe nada');
 });
 
 test('S10 si git no contesta sobre un repo de la copia, la copia queda entera; si uno queda, quedan todos', () => {
@@ -382,6 +518,10 @@ test('S11 la carpeta de trabajo de un repo: limpia se va y el repo sigue sano; c
   git(linked, 'commit', '-q', '-m', 'suelto');
   assert.match(pass(L).kept[0].why.join(), /1 commit sin subir/);
   assert.strictEqual(git(linked, 'show', 'HEAD:suelto.js'), 'suelto');
+  // y aunque ya no esté parada ahí: el commit suelto sólo lo nombra su registro
+  git(linked, 'checkout', '-q', '-f', '--detach', 'main');
+  assert.match(pass(L).kept[0].why.join(), /1 commit sin subir/);
+  assert.strictEqual(git(linked, 'show', 'HEAD@{1}:suelto.js'), 'suelto');
   fs.rmSync(linked, { recursive: true, force: true });
   add();
   git(L.clone, 'worktree', 'lock', linked);
@@ -446,6 +586,23 @@ test('S13 una pasada cortada en cualquier punto se rearma igual, y la siguiente 
     delete last[NOTE];
     assert.deepStrictEqual(last, before, `corte ${cut}: y la nota sigue completa`);
   }
+});
+
+test('S13b una copia sin nada propio, cortada a la mitad, se reconoce y la próxima pasada la termina; un paquete bajado no es una copia', () => {
+  const L = place();
+  const copy = exported(L, 'copia');
+  write(path.join(L.tmp, 'laboratorio', 'node_modules', 'paquete', '.gitignore'), 'node_modules\n');
+  const original = fs.unlinkSync;
+  let done = 0;
+  try {
+    fs.unlinkSync = (p) => { if (String(p).startsWith(copy) && done++ >= 1) throw Object.assign(new Error('cortada'), { code: 'EIO' }); return original(p); };
+    pass(L);
+  } finally { fs.unlinkSync = original; }
+  assert.ok(fs.existsSync(path.join(copy, '.gitignore')), 'lo que dice que es una copia se borra al final');
+  const res = pass(L);
+  assert.ok(!fs.existsSync(copy));
+  assert.strictEqual(res.checked, 1, 'el paquete no se mira');
+  assert.ok(fs.existsSync(path.join(L.tmp, 'laboratorio', 'node_modules', 'paquete', '.gitignore')));
 });
 
 test('S14 sin poder escribir la nota no se borra nada; el archivo que cambió después de mirarlo queda', () => {
@@ -519,6 +676,10 @@ test('S15 un .tar se va sólo si todo lo de adentro está en un servidor; si no,
     pass(L, extra);
     assert.ok(fs.existsSync(tar), JSON.stringify(extra));
   }
+  const recent = new Date(Date.now() + 71 * HOUR);
+  fs.utimesSync(tar, recent, recent);
+  assert.strictEqual(pass(L).inUse, 1, 'el que cambió dentro del plazo');
+  assert.ok(fs.existsSync(tar));
   assert.deepStrictEqual(missingInTar(tar, new Set(), Date.now() - 1), { timeout: true });
   assert.strictEqual(pass(L, { minBytes: 5 * MB }).checked, 0, 'uno chico no se mira');
 });
@@ -536,7 +697,7 @@ test('S16 con el tiempo agotado no se borra nada y se cuenta como pendiente', ()
 
 test('S17 hasWork: sólo hay algo para mirar con una sesión terminada hace más que el plazo y algo en su tmp', () => {
   const L = place();
-  const at = { now: Date.now() + 72 * HOUR, uid: UID, life: LIFE() };
+  const at = { now: Date.now() + 72 * HOUR, uid: UID, othersWrite, life: LIFE() };
   assert.strictEqual(hasWork(L.jobs, at), false, 'sólo hay una nota suelta');
   exported(L, 'copia');
   assert.strictEqual(hasWork(L.jobs, at), true);
@@ -582,12 +743,31 @@ test('S19 --copies sólo lista: ni la copia, ni el sello, ni la nota; y lo dice'
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /^Sólo miré: no borré nada\.\n/);
   assert.match(r.stdout, /Se pueden sacar 6 MB, de 1: ya están en un servidor\./);
-  assert.match(r.stdout, /copia \(1 archivo: propio\.js\)/);
+  assert.match(r.stdout, /· queda: .*copia \(1 archivo: propio\.js\)/);
+  const main = git(L.clone, 'rev-parse', 'HEAD');
+  assert.match(r.stdout, new RegExp(`· sale: .*copia, 6 MB\\. Comprobado contra .*clone.*: origin/main ${main}`), 'dice contra qué commit');
   // ni pidiendo que fuerce la pasada
   const j = JSON.parse(hook(L, ['--copies', '--json', '--force', '--continuation']).stdout);
   assert.strictEqual(j.cleared.length, 1);
   assert.deepStrictEqual(contents(L.home), before);
   assert.ok(!fs.existsSync(path.join(stateDir(L.home), 'temp-sweep-last-run')));
+});
+
+test('S19b el gancho guarda por dónde seguir y la próxima pasada empieza ahí', () => {
+  const L = place({ files: HEAVY });
+  exported(L, 'copia', {}, HEAVY);
+  const next = path.join(stateDir(L.home), 'temp-sweep-copies.json');
+  // sin tiempo: lo que quedó sin mirar se anota
+  hook(L, ['--force', '--budget-seconds', '0'], { TYCON_TEMP_SWEEP_BACKGROUND: '0' });
+  assert.strictEqual(JSON.parse(fs.readFileSync(next, 'utf8')).next, JOB);
+  // dos sesiones, y la pasada empieza por la segunda
+  session(L, 'bbbbbbbb');
+  const other = path.join(L.jobs, 'bbbbbbbb', 'tmp', 'copia');
+  fs.cpSync(path.join(L.tmp, 'copia'), other, { recursive: true });
+  fs.writeFileSync(next, JSON.stringify({ ts: 1, next: 'bbbbbbbb' }));
+  const j = JSON.parse(hook(L, ['--force', '--json']).stdout);
+  assert.deepStrictEqual(j.copies.cleared.map((c) => path.basename(path.dirname(path.dirname(c.path)))), ['bbbbbbbb', JOB]);
+  assert.strictEqual(JSON.parse(fs.readFileSync(next, 'utf8')).next, null, 'llegó al final');
 });
 
 test('S20 con menos de 10 GB libres la pasada vuelve a la hora; con más, al día siguiente', () => {

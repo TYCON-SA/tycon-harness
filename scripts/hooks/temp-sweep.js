@@ -96,7 +96,8 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  * Uso:
  *   node scripts/hooks/temp-sweep.js                                   ← el hook de arranque
  *   node scripts/hooks/temp-sweep.js --force [--dry-run] [--json] [--budget-seconds <n>]
- *   node scripts/hooks/temp-sweep.js --copies [--json]                ← sólo lista qué se sacaría de las copias; nunca borra
+ *   node scripts/hooks/temp-sweep.js --copies [--json] [--budget-seconds <n>]   ← sólo lista qué se sacaría de las copias, y
+ *                                                                                contra qué commit lo comprobó; nunca borra
  *
  * Casos: scripts/tests/temp-sweep.test.js y, las copias, scripts/tests/session-copies.test.js
  */
@@ -145,6 +146,10 @@ const GIT_TIMEOUT_MS = 5 * 1000;
 const LOW_DISK_BYTES = 10 * 1024 * 1024 * 1024;
 // lo que dejó dicho la última pasada de fondo, en la carpeta del estado
 const BACKGROUND_NAME = 'temp-sweep-background';
+// por qué sesión sigue la próxima pasada de las copias, si la última no llegó al final
+const COPIES_NAME = 'temp-sweep-copies';
+// el listado a mano puede esperar más que una pasada: no tiene candado ni borra
+const MAX_LIST_MS = 3600 * 1000;
 const MAX_KEPT_FILES = 3;
 
 function kinds(text) { return [/[a-z]/, /[A-Z]/, /[0-9]/].filter((re) => re.test(text)).length; }
@@ -270,6 +275,12 @@ function livePaths({ win = WIN } = {}) {
 }
 
 /**
+ * ¿Otro usuario puede escribir ahí? En Linux cada usuario suele tener un grupo propio, con su mismo número, donde no hay
+ * nadie más: que ese grupo pueda escribir, como lo deja la configuración de fábrica de Ubuntu, no abre la puerta a otro.
+ */
+function othersWrite(st, uid) { return (st.mode & 0o002) !== 0 || ((st.mode & 0o020) !== 0 && st.gid !== uid); }
+
+/**
  * Qué se puede decir de una entrada, mirándola entera y sin seguir enlaces:
  *   'stale'    ni ella ni nada de adentro cambió después de `cutoff`, y no hay sockets;
  *   'in-use'   algo cambió, hay un socket, o desapareció mientras se miraba;
@@ -294,7 +305,7 @@ function inspect(entry, { cutoff, deadline, uid, dev }) {
     if (uid !== null) {
       // una entrada sin permisos para el grupo ni para otros no la alcanza nadie más: lo de adentro no hace falta mirarlo
       if (top) shared = (st.mode & 0o077) !== 0;
-      if (shared && (st.uid !== uid || (st.isDirectory() && (st.mode & 0o022) !== 0))) return 'unsafe';
+      if (shared && (st.uid !== uid || (st.isDirectory() && othersWrite(st, uid)))) return 'unsafe';
     }
     top = false;
     if (!st.isDirectory()) continue;
@@ -577,14 +588,18 @@ function names(list) {
   return list.length > MAX_NAMES ? `${shown} y ${list.length - MAX_NAMES} más` : shown;
 }
 
+/** Una copia de la que queda algo: qué archivos, si le quedan las dependencias y por qué quedó su `.git`. */
+function keptText(k) {
+  // las dependencias bajadas son miles de archivos: se nombran como una sola cosa
+  const own = k.files.filter((f) => !/(^|[\\/])node_modules[\\/]/.test(f));
+  const files = own.length ? [`${own.length} ${own.length === 1 ? 'archivo' : 'archivos'}: ${own.slice(0, MAX_KEPT_FILES).join(', ')}${own.length > MAX_KEPT_FILES ? '…' : ''}`] : [];
+  return `${k.path} (${[...files, ...(own.length < k.files.length ? ['sus node_modules'] : []), ...k.why].join('; ')})`;
+}
+
 /** Lo que se dice de las copias de las sesiones de fondo (`sweepCopies`); `erased`, si se borró o sólo se miró. */
 function copiesParts(c, erased) {
   const { size } = require('./disk-notice.js');
   const parts = [];
-  const keptText = (k) => {
-    const files = k.files.length ? [`${k.files.length} ${k.files.length === 1 ? 'archivo' : 'archivos'}: ${k.files.slice(0, MAX_KEPT_FILES).join(', ')}${k.files.length > MAX_KEPT_FILES ? '…' : ''}`] : [];
-    return `${k.path} (${[...files, ...k.why].join('; ')})`;
-  };
   if (c.cleared.length) parts.push(`copias de prueba de sesiones terminadas: ${erased ? 'saqué' : 'se pueden sacar'} ${size(c.cleared.reduce((n, x) => n + x.bytes, 0))} que ya están en un servidor, de ${c.cleared.length}`);
   if (c.kept.length) parts.push(`de ${c.kept.length} queda lo que no está en ningún servidor: ${names(c.kept.map(keptText))}`);
   if (c.unknown.length) parts.push(`copias de prueba que dejé como estaban: ${names(c.unknown.map((u) => `${u.path} (${u.why})`))}`);
@@ -670,11 +685,11 @@ function sandboxHome() {
 }
 
 /** Las copias de las sesiones de fondo: lo que dice `sweepCopies`, que borra sólo con `erase: true`. */
-function copiesPass(jobsDir, { now, days, life, budgetMs, sandbox, erase }) {
+function copiesPass(jobsDir, { now, days, life, budgetMs, sandbox, erase, from = null }) {
   const { sweepCopies } = require(path.join(__dirname, '..', 'lib', 'session-copies.js'));
   return sweepCopies({
-    jobsDir, now, idleMs: days * DAY_MS, deadline: Date.now() + budgetMs, uid: process.getuid ? process.getuid() : null, life, live: livePaths, erase,
-    win: WIN, inspect, remove, free: (p) => !WIN || heldOnWindows(p) === null,
+    jobsDir, now, idleMs: days * DAY_MS, deadline: Date.now() + budgetMs, from, uid: process.getuid ? process.getuid() : null, life, live: livePaths, erase,
+    win: WIN, inspect, remove, othersWrite, free: (p) => !WIN || heldOnWindows(p) === null,
     // un clon en una carpeta temporal es de un laboratorio; en una casa de prueba, todo lo es
     untrusted: sandbox ? [] : defaultRoots().map((p) => real(p) || p),
   });
@@ -688,7 +703,8 @@ function listCopies(json) {
   const none = { checked: 0, cleared: [], kept: [], unknown: [], inUse: 0, unsafe: 0, pending: 0, blocked: null };
   // la fecha pedida para las pruebas sólo vale en una casa de prueba
   const now = (sandbox && Date.parse(process.env.TYCON_TEMP_SWEEP_NOW || '')) || Date.now();
-  const c = jobsDir ? copiesPass(jobsDir, { now, days: sessionDays(), life: lifeSigns(home), budgetMs: MAX_BUDGET_MS, sandbox, erase: false }) : none;
+  const budgetMs = Math.min(Number(arg('--budget-seconds')) * 1000 || MAX_BUDGET_MS, MAX_LIST_MS);
+  const c = jobsDir ? copiesPass(jobsDir, { now, days: sessionDays(), life: lifeSigns(home), budgetMs, sandbox, erase: false }) : none;
   if (json) { process.stdout.write(JSON.stringify(c, null, 2) + '\n'); return 0; }
   const { size } = require('./disk-notice.js');
   const sum = (l) => size(l.reduce((n, x) => n + x.bytes, 0));
@@ -699,7 +715,9 @@ function listCopies(json) {
     `En ${c.kept.length} queda algo que no está en ningún servidor.`,
     `En uso o con cambios de hace poco: ${c.inUse}. De otro usuario: ${c.unsafe}. Sin terminar de mirar: ${c.pending}. Sin poder saber: ${c.unknown.length}.`,
     ...(c.blocked ? [`No miré ninguna: ${c.blocked}.`] : []),
-    ...copiesParts({ ...c, cleared: [], blocked: null }, false),
+    ...c.cleared.map((x) => `· sale: ${x.path}, ${size(x.bytes)}. Comprobado contra ${x.against.join(' y ')}`),
+    ...c.kept.map((k) => `· queda: ${keptText(k)}`),
+    ...c.unknown.map((u) => `· como está: ${u.path} (${u.why})`),
   ];
   process.stdout.write(out.join('\n') + '\n');
   return 0;
@@ -839,8 +857,14 @@ function sweepWithLock({ stamp, every, held, dryRun, json, notes }) {
   const later = Boolean(jobsDir) && stamped && continues && !process.argv.includes('--force');
   // la fecha pedida para las pruebas sólo vale en una casa de prueba: con la de la cuenta, el plazo es el de verdad
   const today = sandbox ? now : Date.now();
-  const copies = jobsDir && !later ? copiesPass(jobsDir, { now: today, days, life, budgetMs: budgetMs / 2, sandbox, erase: !dryRun }) : null;
-  const moreCopies = later && require(path.join(__dirname, '..', 'lib', 'session-copies.js')).hasWork(jobsDir, { now: today, idleMs: days * DAY_MS, uid: process.getuid ? process.getuid() : null, life });
+  let copies = null;
+  if (jobsDir && !later) {
+    const { snapshot } = require(path.join(__dirname, '..', 'lib', 'deferred-notice.js'));
+    const last = snapshot.leerFoto(path.dirname(stamp), COPIES_NAME);
+    copies = copiesPass(jobsDir, { now: today, days, life, budgetMs: budgetMs / 2, sandbox, erase: !dryRun, from: last && last.next });
+    if (!dryRun) snapshot.guardarFoto(path.dirname(stamp), COPIES_NAME, { next: copies.next });
+  }
+  const moreCopies = later && require(path.join(__dirname, '..', 'lib', 'session-copies.js')).hasWork(jobsDir, { now: today, idleMs: days * DAY_MS, uid: process.getuid ? process.getuid() : null, othersWrite, life });
   const agent = agentDir ? { name: path.basename(agentDir), days, life } : null;
   const res = sweep({ roots, hours, now, budgetMs: Math.max(0, budgetMs - (Date.now() - began)), dryRun, agent });
   const cut = res.pending || res.sessions.pending || (copies && copies.pending);
@@ -878,4 +902,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { LSOF_ARGS, sweep, looksRandom, defaultRoots, allowedRoots, livePaths, trusted, inspect, remove, startupLine, lifeSigns, unsavedWork, agentTempDir, fromProc, takeLock };
+module.exports = { LSOF_ARGS, sweep, looksRandom, defaultRoots, allowedRoots, livePaths, trusted, othersWrite, inspect, remove, startupLine, lifeSigns, unsavedWork, agentTempDir, fromProc, takeLock };
