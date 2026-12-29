@@ -33,6 +33,9 @@ const MAXIMOS = MR.modo('new-feature', 'prueba-maximos', 'Prueba máximos', {
   reviewers: { level: 'balanced', effort: 'max' }, 'adversarial-pass': { level: 'max', effort: 'max' }, 'validate-story': { level: 'balanced', effort: 'medium' },
 });
 
+/** Un entorno con los modos de trabajo apagados, sea cual sea el día (modes-launch.js): ahí se mide «sin modo, como hoy». */
+const conModosApagados = () => MR.entorno({ env: { NODE_OPTIONS: MR.cuentaDePrueba('', MR.llave({ dir: MR.tmp('sr-fechas-'), prendida: false }).NODE_OPTIONS).NODE_OPTIONS } });
+
 /** Todas las claves de un objeto, a cualquier profundidad. */
 function claves(o, out = new Set()) {
   if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { out.add(k); claves(v, out); }
@@ -61,7 +64,7 @@ async function opcionesDelFlujo(extra) {
 }
 
 test('T1 StepRunners_SinModo_ComoHoy @story-9.13 @ac-1', async () => {
-  const E = MR.entorno();
+  const E = conModosApagados();
   assert.equal(E.arrancar('s-t1').status, 0);
   assert.equal(E.leer('s-t1').workMode, undefined, 'sin registro no hay modo');
   const salidas = {
@@ -381,7 +384,7 @@ test('T10 AdvisorRun_AnotaEsfuerzoYPaso @story-9.13 @ac-10', () => {
   assert.equal(raro.esfuerzo_desconocido, true);
   assert.ok(!/Aprobado/.test(JSON.stringify(raro)), JSON.stringify(raro));
   // sin modo: esfuerzo null, sin paso, sin archivo de lanzamientos
-  const S = MR.entorno();
+  const S = conModosApagados();
   assert.equal(S.arrancar('s-t10b').status, 0);
   spawnSync(process.execPath, [path.join(MR.SCRIPTS, 'on-advisor-run.js')], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: 's-t10b', cwd: S.dir, tool_input: { subagent_type: 'tycon-plugin-security-basics', prompt: 'revisá' } }), encoding: 'utf8', env: S.env('s-t10b'),
