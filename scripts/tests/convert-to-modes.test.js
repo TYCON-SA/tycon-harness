@@ -63,7 +63,7 @@ test('Convert_SinWrite_MuestraYNoToca', () => {
   const before = bytes(dir);
   const r = run(dir);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /review\.max_rounds: 5 → «Funcionalidad nueva» · Revisores automáticos: 5 vueltas/);
+  assert.match(r.out, /review\.max_rounds: 5 → «Funcionalidad nueva» · Revisores: 5 vueltas/);
   assert.match(r.out, /No toqué nada/);
   assert.deepEqual(bytes(dir), before);
 });
@@ -97,7 +97,7 @@ test('Convert_Adversarial_VaALaRevisionAFondoYALaHistoria', () => {
   const { modes, out } = written({ models: { adversarial: { model: 'strong', story: 'strong' } } });
   assert.deepEqual(modes, { 'new-feature': { steps: { 'adversarial-pass': { level: 'strong' }, 'validate-story': { level: 'strong' } } } },
     '«Mejora» no tiene revisión a fondo ni revisión adversarial de la historia');
-  assert.match(out, /validador/, 'el nivel de «Revisar la historia» también lo usa el validador, y lo dice');
+  assert.match(out, /el nivel de «Validar la historia» también lo usa el validador/, 'y lo dice con el nombre del paso');
 });
 
 test('Convert_NivelMaximo_DiceQueEnUnModoLoPideElDev', () => {
@@ -226,7 +226,7 @@ test('Convert_UnDatoQueElModoDeclara_NoSePisaYMuestraLaDiferencia', () => {
   const now = read(dir).work_modes;
   assert.equal(now.improvement.steps.reviewers.max_rounds, 3);
   assert.deepEqual(now['new-feature'], work_modes['new-feature']);
-  assert.match(r.out, /«Mejora» · Revisores automáticos: la opción dice 5 vueltas y el modo dice 3 vueltas: manda el modo/);
+  assert.match(r.out, /«Mejora» · Revisores: la opción dice 5 vueltas y el modo dice 3 vueltas: manda el modo/);
   assert.deepEqual(now.improvement.steps['adversarial-pass'], { on: true }, 'lo que el modo no declara sí se suma');
 });
 

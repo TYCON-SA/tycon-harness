@@ -377,7 +377,7 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
 //    Va prendida en los cuatro: ningún modo pierde el arreglo sin click que hoy tiene.
 test('T1 WorkModes_CasillaCiFix @story-9.11 @ac-1 @ac-2', () => {
   const def = WM.MODE_CHECKS.find((c) => c.id === 'ci_fix');
-  assert.equal(def.step, 'prepare-commit', 'vive en «Guardar el cambio», un paso del núcleo');
+  assert.equal(def.step, 'prepare-commit', 'vive en «Preparar el pull request», un paso del núcleo');
   assert.equal(Boolean(def.needsStory), false, 'un modo sin historia también la tiene');
   assert.equal(def.needsCheck, undefined, 'no depende de otra casilla ni de los revisores');
   for (const id of ['new-feature', 'improvement', 'small-change', 'urgent']) {
@@ -521,23 +521,23 @@ test('T3 WorkModes_Actions_PasosDeControl @story-9.14 @ac-3', () => {
   }
 });
 
-test('WorkModes_PasosDelModo_SalenDeLaTablaDePasos — los mismos pasos, nombres y dependencias que antes de la tabla', () => {
+test('WorkModes_PasosDelModo_SalenDeLaTablaDePasos — los mismos pasos y dependencias que antes de la tabla, con los nombres de las pantallas', () => {
   // la lista de los modos sale de skills/tycon-pipeline/scripts/lib/steps.js (`mode`, `modePart`, `control`): sumar o
   // sacar un paso se hace ahí; esta es la lista de antes, escrita a mano, para que mudarla no cambie ningún modo
   // por el texto: también el orden de las claves, que ve quien la vuelca
   // `cuida`, el valor con que un paso entra en un modo que no lo escribe, lo mira WorkModes_ValorQueCuida_Declarado
   assert.equal(JSON.stringify(WM.MODE_STEPS, (k, v) => (k === 'cuida' ? undefined : v)), JSON.stringify([
     { id: 'start', name: 'Arranque', runs: ['start'], core: true },
-    { id: 'validate-story', name: 'Revisar la historia', runs: ['validate-story'], needsStory: true },
+    { id: 'validate-story', name: 'Validar la historia', runs: ['validate-story'], needsStory: true },
     { id: 'plan', name: 'Armar el plan', runs: ['plan'] },
     { id: 'plan-review', name: 'Revisar el plan', runs: [], needs: 'plan' },
     { id: 'approve-plan', name: 'Aprobar el plan', runs: ['approve-plan'], needs: 'plan' },
-    { id: 'implement', name: 'Programar', runs: ['implement'], core: true },
-    { id: 'run-tests', name: 'Correr las pruebas de lo tocado', runs: ['run-tests'], core: true },
-    { id: 'reviewers', name: 'Revisores automáticos', runs: ['reviewers', 'findings'] },
+    { id: 'implement', name: 'Implementar', runs: ['implement'], core: true },
+    { id: 'run-tests', name: 'Correr las pruebas', runs: ['run-tests'], core: true },
+    { id: 'reviewers', name: 'Revisores', runs: ['reviewers', 'findings'] },
     { id: 'adversarial-pass', name: 'Revisión a fondo', runs: ['adversarial-pass', 'findings'] },
     { id: 'live-check', name: 'Probar en vivo', runs: ['live-check'] },
-    { id: 'prepare-commit', name: 'Guardar el cambio', runs: ['prepare-commit'], core: true },
+    { id: 'prepare-commit', name: 'Preparar el pull request', runs: ['prepare-commit'], core: true },
   ]));
   assert.ok(Object.isFrozen(WM.MODE_STEPS) && WM.MODE_STEPS.every(Object.isFrozen), 'la lista y cada paso, congelados');
   // cada paso de la tabla de la ejecución que un modo corre sale de algún paso del modo; Hallazgos, sólo con una revisión
@@ -807,7 +807,7 @@ test('WorkModes_Precio_LaFrase @story-9.18 @ac-20 — la lista de lo que no trae
   assert.equal(line([]), undefined);
   assert.equal(line(['live-check']), 'no trae Probar en vivo');
   assert.equal(line(['adversarial-pass', 'live-check']), 'no trae Revisión a fondo ni Probar en vivo');
-  assert.equal(line(['reviewers', 'adversarial-pass', 'live-check']), 'no trae Revisores automáticos, Revisión a fondo ni Probar en vivo');
+  assert.equal(line(['reviewers', 'adversarial-pass', 'live-check']), 'no trae Revisores, Revisión a fondo ni Probar en vivo');
   // la prioridad se dice en el modo que la tiene, también en uno propio de la organización
   const says = (id, priority) => WM.priceLine({ ...factory(id), priority }).startsWith('pasa primero en la fila · ');
   assert.deepEqual([says('urgent', true), says('urgent', false), says('improvement', true)], [true, false, true]);
@@ -1013,7 +1013,7 @@ function guideProblems(text, lang, modes = WM.FACTORY_MODES) {
   same(`«${words.core}»`, quoted(words.core), WM.MODE_STEPS.filter((s) => s.core).map((s) => s.name));
   same(`«${words.withStory}»`, quoted(words.withStory).filter((n) => names.includes(n)), modes.filter((m) => m.story !== 'none').map((m) => m.name));
   same(`«${words.withoutStory}»`, quoted(words.withoutStory).filter((n) => names.includes(n)), modes.filter((m) => m.story === 'none').map((m) => m.name));
-  // las casillas de «Guardar el cambio»: cada una con su viñeta, que nombra los modos que la traen prendida
+  // las casillas de «Preparar el pull request»: cada una con su viñeta, que nombra los modos que la traen prendida
   for (const check of WM.MODE_CHECKS.filter((c) => c.step === 'prepare-commit')) {
     const bullet = `- «${check.name[0].toUpperCase()}${check.name.slice(1)}»`;
     if (!block(bullet)) { problems.push(`${words.file}: falta la viñeta ${bullet}`); continue; }
@@ -1038,7 +1038,7 @@ test('WorkModesDocs_Guia_UnValorDistinto_Falla @story-9.23 @ac-7 — una guía o
     ['sin prioridad', text.replace(/\| sí \|$/m, '| no |')],
     ['trae un control más', text.replace('| Revisar el plan, Revisión a fondo, Probar en vivo |', '| Revisar el plan, Probar en vivo |')],
     ['otro nombre', text.replace('| Cambio chico |', '| Cambio menor |')],
-    ['un paso fijo menos', text.replace('«Programar», ', '')],
+    ['un paso fijo menos', text.replace('«Implementar», ', '')],
     ['una quinta fila', text.replace('| Urgencia |', '| Prototipo | sin historia | 3 | — | no |\n| Urgencia |')],
     ['otro predeterminado', text.replace('«Funcionalidad nueva» es el predeterminado', '«Mejora» es el predeterminado')],
     ['un id de más', text.replace('o `urgent`', '`urgent` o `prototype`')],

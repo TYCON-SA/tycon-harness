@@ -206,10 +206,10 @@ con modo, cada agente que lanza el arnés pide los de su paso (`skills/tycon-pip
 
 | Paso | Quién lo hace | Nivel y esfuerzo |
 |---|---|---|
-| Arranque, correr las pruebas, guardar | la máquina | no usa modelo |
+| Arranque, Correr las pruebas, Preparar el pull request | la máquina | no usa modelo |
 | Aprobar el plan | una persona, o la revisión automática | sin selector |
-| Revisar la historia, revisar el plan, revisores, revisión a fondo | agentes del arnés | los del paso |
-| Armar el plan, programar, probar en vivo | la sesión del dev | lo fija el dev en su sesión |
+| Validar la historia, Revisar el plan, Revisores, Revisión a fondo | agentes del arnés | los del paso |
+| Armar el plan, Implementar, Probar en vivo | la sesión del dev | lo fija el dev en su sesión |
 
 - **El orden**: el pedido de la ejecución (`marker.js set-models`, las banderas de siempre) gana; después la excepción
   del revisor (`models.reviewer[<revisor>]` de la organización, y el revisor de alcance en potente); después el nivel
