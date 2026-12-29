@@ -7800,3 +7800,54 @@ test('A452 Buzon_LecturaPorPrefijo_CampoMalPuesto_CuerpoVacio — los bordes que
     sinSecreto(textos, FIRMA_SAS);
   });
 });
+
+// ── los modos de trabajo: un modo mal armado no se revisa ni se propone ──────────────────
+const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+const modo = (id, f = () => {}) => { const m = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((x) => x.id === id))); f(m); return m; };
+const conModos = (work_modes) => ({ ...TR_BASE, work_modes });
+const MAL_ARMADOS = [
+  ['aprobar el plan sin armarlo', { improvement: modo('improvement', (m) => { m.steps.plan.on = false; }) }, /necesita «plan»/],
+  ['un paso del núcleo apagado', { improvement: modo('improvement', (m) => { m.steps.implement.on = false; }) }, /es del núcleo: no se apaga/],
+  ['dos predeterminados', { improvement: modo('improvement', (m) => { m.default = true; }) }, /hay 2 modos predeterminados/],
+  ['un nombre repetido', { improvement: modo('improvement', (m) => { m.name = 'Urgencia'; }) }, /se llama igual que/],
+];
+
+// 🔴 Falla sin `problemasDeModos` en `revisarSeccion` («Revisar» lo da por bueno) o en `validarTexto` («Proponer» lo deja pasar)
+test('Modos_UnModoMalArmadoNoSeRevisaNiSePropone', async () => {
+  await conPerfil({ layer: capa(ORG.WORK_MODES_SINCE) }, async ({ revisar, proponer }) => {
+    for (const [que, wm, motivo] of MAL_ARMADOS) {
+      const r = await revisar('repos', conModos(wm));
+      assert.strictEqual(r.ok, false, que); assert.strictEqual(r.texto, null, que);
+      assert.deepStrictEqual([...new Set(r.problems.map((p) => p.path))], ['work_modes'], que);
+      assert.match(r.problems.map((p) => p.message).join('\n'), motivo, que);
+      const p = await proponer('repos', ORG.formatJson(conModos(wm)));
+      assert.strictEqual(p.ok, false, que); assert.match(p.message, motivo, que);
+    }
+  });
+});
+
+test('Modos_UnoSanoPasa', async () => {
+  await conPerfil({ layer: capa(ORG.WORK_MODES_SINCE) }, async ({ revisar, proponer }) => {
+    const r = await revisar('repos', conModos({ improvement: modo('improvement', (m) => { m.steps['live-check'].on = true; }) }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.problems));
+    assert.match((await proponer('repos', r.texto)).message, PASO_EL_PORTON);
+  });
+});
+
+// 🔴 Falla sin la comparación con la base: un modo roto a mano trabaría el cambio de la cobertura y el de otro modo
+test('Modos_UnoRotoAManoNoTrabaALosDemas', async () => {
+  const roto = modo('improvement', (m) => { m.steps.plan.on = false; });
+  await conPerfil({ repos: conModos({ improvement: roto }), layer: capa(ORG.WORK_MODES_SINCE) }, async ({ revisar, proponer }) => {
+    const otra = await revisar('cobertura', { coverage: { min_touched_lines_pct: 70 } });
+    assert.strictEqual(otra.ok, true, JSON.stringify(otra.problems));
+    assert.match((await proponer('cobertura', otra.texto)).message, PASO_EL_PORTON);
+    const sano = await revisar('repos', conModos({ improvement: roto, urgent: modo('urgent', (m) => { m.steps.reviewers.on = true; }) }));
+    assert.strictEqual(sano.ok, true, JSON.stringify(sano.problems));
+    const peor = await revisar('repos', conModos({ improvement: roto, urgent: modo('urgent', (m) => { m.steps.implement.on = false; }) }));
+    assert.strictEqual(peor.ok, false);
+    assert.strictEqual(peor.problems.length, 1, 'sólo el que agrega este cambio');
+    assert.match(peor.problems[0].message, /modo «urgent»/);
+    const arreglado = await revisar('repos', conModos({ improvement: modo('improvement') }));
+    assert.strictEqual(arreglado.ok, true, JSON.stringify(arreglado.problems));
+  });
+});

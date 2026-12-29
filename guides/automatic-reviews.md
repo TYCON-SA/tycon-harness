@@ -1,11 +1,11 @@
 # Las revisiones automáticas
 
-Antes de programar, un agente revisa el **plan** de la historia; después de programar, el **pase adversarial** ejecuta el
-código para buscarle defectos. Esta guía junta cuándo corre cada revisión, quién la lanza, con qué revisor, quién
+Antes de programar, un agente revisa el **plan** de la historia; después de programar, la **revisión a fondo** ejecuta
+el código para buscarle defectos. Esta guía junta cuándo corre cada revisión, quién la lanza, con qué revisor, quién
 aprueba, cuándo el dueño cuenta como ausente y cómo se configura. En inglés: [automatic-reviews.en.md](automatic-reviews.en.md).
 
 Todo se configura en el sitio de la organización, pestaña Configuración, «Cómo trabaja Claude» (secciones **Revisión del
-plan**, **Con qué corre la revisión**, **Pase adversarial** y **Vueltas de revisores**), y queda en `team-repos.json` del
+plan**, **Con qué corre la revisión**, **Revisión a fondo** y **Vueltas de revisores**), y queda en `team-repos.json` del
 repo del perfil. Un valor malo cae al de fábrica sólo en su clave, y se dice.
 
 ## Delicada o de rutina
@@ -66,7 +66,7 @@ revisores: el repo, el modo, la organización y el de fábrica. Sin modo, todo c
 Sin coordinadora, el «aprobado» de la revisión que lanza la propia sesión aprueba un plan de rutina. Lo que garantiza:
 
 - **Corre como otro proceso y con sus lentes**: `marker.js plan-review` devuelve el comando del corredor
-  (`workflow-lite.js` con el guion del pase), con el revisor, el modelo y las lentes de la organización. No es la
+  (`workflow-lite.js` con el guion de la revisión a fondo), con el revisor, el modelo y las lentes de la organización. No es la
   sesión que escribió el plan la que lo juzga.
 - **El veredicto queda atado a la versión exacta del plan y de la historia**: la preparación guarda sus huellas; si el plan
   cambia mientras corre, queda «sin veredicto», y al aprobar se vuelven a calcular las dos. Un plan, una historia o una
@@ -105,7 +105,7 @@ volver a pedir el click para todos los planes (`plan_review.routine_approval: pe
 delegación: todas las sesiones corren con el mismo usuario del sistema, así que el arnés cierra el camino fácil (la
 carpeta protegida y el resultado sólo del corredor), no una falsificación coordinada de la constancia y de los registros.
 
-## Matriz 2: la revisión del código (el pase adversarial)
+## Matriz 2: la revisión del código (la revisión a fondo)
 
 | | Cambio chico (hasta `deep_review.small_max_files` archivos de código, de fábrica 6) | Cambio grande |
 |---|---|---|
@@ -115,11 +115,11 @@ carpeta protegida y el resultado sólo del corredor), no una falsificación coor
 La lanza la propia sesión; la coordinadora sólo da el turno. Un cambio chico pero denso, o uno de riesgo NORMAL por
 otro criterio que el tamaño, cuenta como grande. Lo de siempre sigue ganando: la constancia firmada de saltear, el
 `always` del repo o de la organización, las banderas que lo fuerzan y la superficie compartida. Una ejecución de sólo
-documentación no tiene pase.
+documentación no tiene revisión a fondo.
 
 **El modo suspendido** (`approvals.suspended_until` del perfil del equipo, `guides/owner-signatures.md`, «El modo
-suspendido»): hasta su fecha, en los repos que nombra, el pase no corre en ningún cambio, tampoco en lo delicado ni con el
-`always` del repo o de la organización. Sólo lo corre un pedido explícito de la ejecución (`--deep-review`). En los demás
+suspendido»): hasta su fecha, en los repos que nombra, la revisión a fondo no corre en ningún cambio, tampoco en lo delicado
+ni con el `always` del repo o de la organización. Sólo la corre un pedido explícito de la ejecución (`--deep-review`). En los demás
 repos la matriz sigue igual.
 
 ## Matriz 3: con qué corre la revisión (las dos)

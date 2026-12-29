@@ -203,8 +203,8 @@ del tablero de la noche: la duración y los pasos de una ejecución (medianas) y
 Más abajo está **«Ejecución por ejecución»**: una fila por ejecución, de la más nueva a la más vieja. La barra de cada fila
 reparte el tiempo entre los pasos del pipeline, con los colores de la leyenda: Arranque, Validar la historia, Armar el
 plan, Aprobar el plan, Implementar, Correr las pruebas, Implementar + pruebas (las ejecuciones viejas, que los tenían
-juntos), Revisores, Hallazgos y Preparar el pull request. Son los pasos de Cómo trabaja, por nombre y sin número: el Pase
-adversarial va dentro de Revisores y Probar en vivo dentro de Hallazgos. «Sin marca» es un tramo que la ejecución no
+juntos), Revisores, Hallazgos y Preparar el pull request. Son los pasos de Cómo trabaja, por nombre y sin número: la Revisión
+a fondo va dentro de Revisores y Probar en vivo dentro de Hallazgos. «Sin marca» es un tramo que la ejecución no
 anotó.
 
 ![La leyenda de los pasos y la tabla «Ejecución por ejecución»](sitio-de-la-organizacion/capturas/corridas-leyenda.png)
@@ -1065,7 +1065,7 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
 - **Cómo contesta el agente**: el idioma, el estilo y el largo de las respuestas en todas las máquinas. Queda en
   `team-profile.json`, en el repo del perfil. Lo revisa quien mantiene.
 
-- **Qué modelo usa cada trabajo del pipeline**: el nivel de los revisores, del pase adversarial, de los ayudantes y de
+- **Qué modelo usa cada trabajo del pipeline**: el nivel de los revisores, de la revisión a fondo, de los ayudantes y de
   la sesión, en una tabla por grupo con el valor por defecto de cada trabajo al lado; «el por defecto» deja el que trae
   la versión instalada. Los niveles son cuatro: económico, equilibrado, potente y máximo (en el archivo, en inglés:
   `economy`, `balanced`, `strong`, `max`). Cada proveedor los traduce a sus modelos, y al costado de cada selector,
@@ -1123,7 +1123,7 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
 - **Los topes del camino corto**: cuántos archivos de implementación puede cambiar un arreglo rápido sin historia. Dos
   campos: lo que se abre sin una persona, la coordinadora por delegación o una pestaña sin permisos (de 1 a 6; sin valor,
   5), y hasta dónde alcanza la firma común (de 1 a 12; sin valor, 8): más pide el click aparte de la persona. Subir el
-  primero deja más archivos sin revisores ni pase adversarial cuando el riesgo es normal; subir el segundo saca el click
+  primero deja más archivos sin revisores ni revisión a fondo cuando el riesgo es normal; subir el segundo saca el click
   aparte en arreglos más grandes. Lo sensible, el riesgo alto y el aviso a la persona no cambian, y el primero no puede
   pasar del segundo. Un campo vacío saca la clave del perfil. **Esta sección nunca se aplica sola**, aunque la
   organización tenga prendida «Los cambios de quien mantiene el sitio»: abre el pedido y lo aprueba una persona que no sea quien lo
@@ -1171,7 +1171,7 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
 
 - **El pipeline**: si una ejecución ofrece cortar la sesión en «Aprobar el plan» y en «Hallazgos», los dos pasos que
   esperan a una persona. Con el corte, la espera no arrastra la conversación a cada turno: la sesión nueva arranca con
-  un aviso que dice qué ejecución retomar. Nunca se ofrece con un revisor, el pase adversarial o la revisión del plan en
+  un aviso que dice qué ejecución retomar. Nunca se ofrece con un revisor, la revisión a fondo o la revisión del plan en
   vuelo. Sin valor, `off`: la ejecución sigue en la misma sesión. Una máquina lo pisa con `TYCON_PIPELINE_CUT`. Queda en
   `team-profile.json` → `pipeline.cut_session`. Y si la ejecución escribe su comentario vivo (los pasos y cada criterio)
   en el pedido de cambio y en la tarjeta de la historia, uno solo que se edita en el lugar. Sin valor, `on`; con `off`

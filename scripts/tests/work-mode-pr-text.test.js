@@ -43,7 +43,7 @@ const inZone = (zone, reg) => {
 test('PrText_ModeloYEsfuerzo_SinRenglonesVacios', () => {
   assert.deepEqual(SR.prBlock({ copia: improvement, rows: [] }), [], 'sin ningún dato no sale el bloque');
   const row = SR.launchRow({ paso: 'reviewers', agente: 'tycon-plugin-security-basics', herramienta: 'claude', disponible: true, nivel: 'balanced', model: 'sonnet', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' });
-  assert.deepEqual(SR.prBlock({ copia: improvement, rows: [row] }), ['Modelo y esfuerzo:', '  · Revisores automáticos: equilibrado, esfuerzo medio'], 'sólo el paso con dato');
+  assert.deepEqual(SR.prBlock({ copia: improvement, rows: [row] }), ['Modelo y esfuerzo:', '  · Revisores: equilibrado, esfuerzo medio'], 'sólo el paso con dato');
 });
 
 test('PrText_ModeloYEsfuerzo_LoQueNoSePudoLeerSeDice', () => {
@@ -51,7 +51,7 @@ test('PrText_ModeloYEsfuerzo_LoQueNoSePudoLeerSeDice', () => {
   assert.match(none, /Modelo y esfuerzo: no medido \(archivo cortado\)/);
   const row = SR.launchRow({ paso: 'reviewers', agente: 'x', herramienta: 'claude', disponible: true, nivel: 'balanced', model: 'sonnet', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' });
   const some = SR.prBlock({ copia: improvement, rows: [row], problem: 'un renglón cortado' }).join('\n');
-  assert.match(some, /Revisores automáticos: equilibrado/);
+  assert.match(some, /Revisores: equilibrado/);
   assert.match(some, /un renglón cortado; puede faltar algún lanzamiento/);
 });
 

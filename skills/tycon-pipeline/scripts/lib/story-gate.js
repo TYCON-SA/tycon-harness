@@ -543,7 +543,7 @@ function computeStoryGate({
     if (extraActionStop && inStoryRepo) {
       return {
         action: 'block', kind: 'extra-action', accion: extraActionStop.ref || null,
-        reason: `falta la acción extra ${extraActionStop.nombre} antes de Programar: ${extraActionStop.motivo}; volvé a correrla con \`marker.js extra-actions retry\` o pedí a quien mantiene que la saque del modo`,
+        reason: `falta la acción extra ${extraActionStop.nombre} antes de Implementar: ${extraActionStop.motivo}; volvé a correrla con \`marker.js extra-actions retry\` o pedí a quien mantiene que la saque del modo`,
       };
     }
     return { action: 'pass', reason: 'pipeline activo (marker) — carril story' };
@@ -1011,10 +1011,10 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
   }
   if (r.kind === 'extra-action') {
     return [
-      `⛔ tycon-pipeline — FALTA UNA ACCIÓN EXTRA ANTES DE PROGRAMAR (story ${marker?.storyId || '?'})`,
+      `⛔ tycon-pipeline — FALTA UNA ACCIÓN EXTRA ANTES DE IMPLEMENTAR (story ${marker?.storyId || '?'})`,
       viaLine + '',
       `  Ibas a editar código (${f}), pero el modo de trabajo de esta corrida pide una acción «frena si falla» antes`,
-      '  de Programar, y no salió bien:',
+      '  de Implementar, y no salió bien:',
       `  ${r.reason}.`,
       '',
       '  La acción vive en un paquete revisado y la nombra el modo; el código espera a que salga bien.',
