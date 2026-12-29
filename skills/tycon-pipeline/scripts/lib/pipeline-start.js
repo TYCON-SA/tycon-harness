@@ -713,8 +713,9 @@ function computeStart(args) {
   if (faltasNoMedidas.length) actions.push(`Falta antes de arrancar: no pude mirar ${faltasNoMedidas.join(' ni ')}; no es «está todo»`);
 
   // El modo de trabajo de esta corrida (y de su tanda), ANTES de escribir el marcador: con el cuadro del modo sin
-  // contestar, o con un modo sin historia, la corrida no arranca (lib/run-mode.js `modoAlArrancar`). La elección está
-  // apagada hasta la salida de los modos (modes-launch.js); sin registro, nada cambia.
+  // contestar, o con un modo sin historia que no eligió una persona, la corrida no arranca (lib/run-mode.js
+  // `modoAlArrancar`). El vigente es el de esta historia, no el de un arreglo de la misma rama. La elección está apagada
+  // hasta la salida de los modos (modes-launch.js); sin registro, nada cambia.
   let modo = null;
   let modoVigente = null;
   if (!pauses.length) {
@@ -722,7 +723,7 @@ function computeStart(args) {
     const elegida = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: nombreTanda, historia: storyId });
     modo = elegida ? elegida.linea : null;
     const RMODE = require('./run-mode.js');
-    modoVigente = RMODE.modeOf({ repo, tanda: nombreTanda });
+    modoVigente = RMODE.modeOf({ repo, tanda: nombreTanda, historia: String(storyId), arranca: !propioDeEstaStory });
     const pausa = RMODE.modoAlArrancar({ eleccion: elegida ? elegida.r : null, vigente: modoVigente });
     if (pausa) pauses.push({ id: pausa.id, detail: pausa.detail, ...(pausa.cuadro ? { cuadro: pausa.cuadro } : {}) });
     // va ya, y no al final: si el arranque frena más abajo, la línea sale igual. Con el cuadro, lo dice la pausa

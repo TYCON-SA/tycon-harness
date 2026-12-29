@@ -7,16 +7,16 @@
  * agente con un `HOME` falso no fabrica aprobaciones. Una prueba que escribe el registro con su casa de prueba y
  * después lanza marker.js o pipeline.js necesita que el guion lea esa misma casa. Se carga con
  * `NODE_OPTIONS=--require <este archivo>` y `TYCON_TEST_ACCOUNT_HOME=<casa de prueba>` (los hijos lo heredan). El
- * entorno de cada suite (`entornoDeSuite` de scripts/lib/lab-home.js) lo carga con una casa vacía si la suite no trae
- * la suya: así ninguna prueba lee ni escribe la casa de la cuenta de quien la corre.
+ * entorno de cada suite (`entornoDeSuite` de scripts/lib/lab-home.js) lo carga con una casa nueva, donde la persona no
+ * está, si la suite no trae la suya: así ninguna prueba lee ni escribe la casa de la cuenta de quien la corre.
  *
  * Cambia sólo esa respuesta, y sólo cuando se pregunta sin decir a quién (`casaDeLaCuenta()` sin `userInfo`).
  * `os.userInfo()` queda como está: las redes que frenan a una prueba que escribe la casa real lo miran a él, o le
  * preguntan a real-home.js con `{ userInfo: os.userInfo }`, y ven la casa verdadera.
  *
  * La prueba que arma su propia cuenta cambiando `os.userInfo` después de esta pieza (un `-r` o un `--require` que va
- * detrás en NODE_OPTIONS) gana: la respuesta vuelve a ser la de real-home.js, que mira ese cambio. Si no, la casa vacía
- * de la suite le pisaría la suya, y en un mismo proceso habría dos casas de la cuenta: la que lee real-home.js y la que
+ * detrás en NODE_OPTIONS) gana: la respuesta vuelve a ser la de real-home.js, que mira ese cambio. Si no, la casa de
+ * la suite le pisaría la suya, y en un mismo proceso habría dos casas de la cuenta: la que lee real-home.js y la que
  * lee quien mira `os.userInfo`. Lo cambiado antes de esta pieza es la base de usuarios del sistema, y no cuenta.
  *
  * Sólo con una casa de prueba: la carpeta tiene que estar dentro de la carpeta temporal del sistema; si no, no cambia

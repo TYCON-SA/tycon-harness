@@ -7,8 +7,8 @@
  * imprime cada paso con la foto guardada en fixtures/modes-off-texts.json. La foto se sacó corriendo la versión
  * v2026.12.27.3 del arnés, la última antes de que los modos entraran en estos pasos.
  *
- * Qué pasos, y por qué sólo ésos: son los lugares donde los modos van a escribir algo cuando se prendan. Abrir la sesión
- * hoy no dice nada: ahí va a salir el aviso del día en que se prenden, y hasta ese día tiene que seguir callado. De cada
+ * Qué pasos, y por qué sólo ésos: son los lugares donde los modos escriben algo cuando están prendidos. Abrir la sesión
+ * con ellos apagados no dice nada: ahí sale el aviso del día en que se prenden. De cada
  * paso se fotografía todo lo que imprime, menos lo que no es de los modos (NOT_OURS y el renglón del rastro). Cambiar a
  * propósito otra frase de estos pasos también da rojo: se renueva la foto en el mismo pedido.
  *
@@ -104,9 +104,17 @@ function onlyOurs(id, stdout) {
   return JSON.stringify(j, null, 2);
 }
 
-/** Corre los pasos `only` del recorrido con los guiones de `harness` y devuelve `{ <paso>: { exit, lines } }`. */
-function walk(harness, only = STEPS) {
+/**
+ * Corre los pasos `only` del recorrido con los guiones de `harness` y devuelve `{ <paso>: { exit, lines } }`. Con los modos
+ * apagados, o con los productos prendidos desde `products`: las fechas del archivo cambian el día que se prenden.
+ */
+function walk(harness, only = STEPS, products = null) {
   const packs = onlyTheDataPack();
+  const launch = path.join(harness, 'scripts', 'lib', 'modes-launch.js');
+  const pre = path.join(tmp('foto-fechas-'), 'dates.js');
+  // una versión del arnés anterior a las fechas no trae ese archivo
+  fs.writeFileSync(pre, !fs.existsSync(launch) ? '' : `Object.assign(require(${JSON.stringify(launch)}), `
+    + `${JSON.stringify({ MODES_FROM_HARNESS: null, MODES_FROM_PRODUCTS: products, MODES_PLANNED_PRODUCTS: null })});\n`);
   return lab.conBase({}, ({ repos, git, entorno }) => {
     const repo = repos['Lab-Backend'];
     const home = entorno().HOME;
@@ -118,7 +126,7 @@ function walk(harness, only = STEPS) {
       const base = { ...entorno(), ...OFF, TMPDIR: root, TEMP: root, TMP: root, TYCON_PACKS_DIR: packs, TYCON_PACKS_DEFAULT: 'all', TYCON_TIME_TRACKING: 'none',
         CLAUDE_CODE_SESSION_ID: SESSION, TYCON_TEST_ACCOUNT_HOME: home };
       const e = signed ? conVentana(base, { via: 'click' }) : base;
-      return { ...e, NODE_OPTIONS: `${e.NODE_OPTIONS} --require ${JSON.stringify(ACCOUNT_HOME_STUB.replace(/\\/g, '/'))}` };
+      return { ...e, NODE_OPTIONS: [e.NODE_OPTIONS, ...[ACCOUNT_HOME_STUB, pre].map((f) => `--require ${JSON.stringify(f.replace(/\\/g, '/'))}`)].join(' ') };
     };
     const steps = {};
     const run = (id, script, args, { cwd = repo, event, signed = false } = {}) => {
@@ -219,10 +227,9 @@ if (process.argv.includes('--renew')) {
     change(copy, path.join('scripts', 'hooks', 'extension-notices.js'), 'function main() {', "function main() {\n  process.stdout.write('un aviso nuevo\\n');");
     const said = 'Lo que este camino corto va a pedir antes de guardar:';
     change(copy, path.join(PIPELINE, 'lib', 'marker-adhoc.js'), said, 'Otra frase:');
-    change(copy, path.join('scripts', 'lib', 'modes-launch.js'), 'const MODES_FROM_PRODUCTS = null;', "const MODES_FROM_PRODUCTS = '2000-01-01';");
     // sólo los pasos que cambian con los modos prendidos, y abrir la sesión: el recorrido entero de nuevo dobla el tiempo
     const only = ['abrir-sesion', 'abrir-camino-corto', 'arranque-del-pipeline'];
-    const changed = differences(photo, walk(copy, only), only);
+    const changed = differences(photo, walk(copy, only, '2000-01-01'), only);
     const has = (line) => assert.ok(changed.some((l) => (line instanceof RegExp ? line.test(l) : l === line)), `no vio ${line}:\n${changed.join('\n')}`);
     has('abrir-sesion: ahora dice: un aviso nuevo');
     has(`abrir-camino-corto: ya no dice: ${said}`);
@@ -234,7 +241,6 @@ if (process.argv.includes('--renew')) {
 
   test('ModosIncompletosEnElPerfil_AbrirLaSesionSigueCallado @story-9.10 @ac-20', () => {
     const copy = harnessCopy();
-    change(copy, path.join('scripts', 'lib', 'modes-launch.js'), 'const MODES_FROM_PRODUCTS = null;', "const MODES_FROM_PRODUCTS = '2000-01-01';");
     // un modo de la organización al que le falta un paso que esta versión conoce
     const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
     const mode = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'improvement')));
@@ -242,7 +248,7 @@ if (process.argv.includes('--renew')) {
     const azure = (repo) => ({ platform: 'azure', org: 'acme', project: 'P', repo });
     fs.writeFileSync(path.join(copy, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
       profile: azure('team-profile'), operations: azure('team-operations'), work_modes: { improvement: mode } }));
-    const open = () => walk(copy, ['abrir-sesion'])['abrir-sesion'];
+    const open = () => walk(copy, ['abrir-sesion'], '2000-01-01')['abrir-sesion'];
     assert.deepEqual(open(), { exit: 0, lines: [] });
     // y ese gancho lee ese perfil: si dijera lo que falta, se vería
     change(copy, path.join('scripts', 'hooks', 'extension-notices.js'), 'function main() {',

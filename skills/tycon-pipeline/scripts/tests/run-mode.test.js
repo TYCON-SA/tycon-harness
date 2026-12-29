@@ -330,26 +330,24 @@ test('T5 PipelineStart_ConRegistro_PendientesDelModo @story-9.7 @ac-3', () => {
   assert.deepEqual(m.stepsPending, MEJORA.filter((id) => id !== 'start'));
 });
 
-test('T13 PipelineStart_ModoSinHistoria_NoArranca @story-9.7 @ac-12', () => {
+test('T13 PipelineStart_ModoSinHistoria_ArrancaSiLoEligioUnaPersona @story-9.7 @ac-12', () => {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
-  let r = E.arrancar('s-t13');
-  if (WMC.LIVE) {
-    // con la llave prendida, un registro sin historia vuelve a ofrecer el cuadro: la persona contesta «Cambio chico»
-    const q = JSON.parse(r.stdout).pauses.find((x) => x.id === 'modo-sin-elegir').cuadro.questions[0].question;
-    clickear(E.casa, 's-t13', q, 'Cambio chico', Date.now());
-    r = E.arrancar('s-t13');
-  }
-  const out = JSON.parse(r.stdout);
-  const p = (out.pauses || []).find((x) => x.id === 'modo-sin-historia');
-  assert.ok(p, r.stdout);
-  assert.match(p.detail, /el modo Cambio chico no lleva historia: es el camino corto \(`marker\.js adhoc set`\)/);
-  assert.equal(fs.existsSync(E.activo('s-t13')), false, 'sin marcador');
+  const r = E.arrancar('s-t13');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const m = E.leer('s-t13');
+  assert.equal(m.workMode.id, 'small-change');
+  assert.deepEqual(m.stepsPending, ['implement', 'run-tests', 'prepare-commit']);
   // la decisión del arranque: el registro de antes, el recién escrito por la elección y el cuadro pendiente
-  const chico = { copia: fabrica('small-change'), nombre: 'Cambio chico' };
+  const chico = { copia: fabrica('small-change'), nombre: 'Cambio chico', como: 'click' };
+  const deNadie = { ...chico, como: 'sin-persona' };
   assert.equal(RM.modoAlArrancar({ eleccion: null, vigente: null }), null, 'sin modo: arranca como hoy');
-  assert.equal(RM.modoAlArrancar({ eleccion: null, vigente: chico }).id, 'modo-sin-historia');
-  assert.equal(RM.modoAlArrancar({ eleccion: { ok: true, registro: chico }, vigente: chico }).id, 'modo-sin-historia');
+  assert.equal(RM.modoAlArrancar({ eleccion: null, vigente: chico }), null);
+  assert.equal(RM.modoAlArrancar({ eleccion: { ok: true, registro: chico }, vigente: chico }), null);
+  // el que no eligió una persona no baja una historia
+  const no = RM.modoAlArrancar({ eleccion: { ok: true, registro: deNadie }, vigente: null });
+  assert.equal(no.id, 'modo-sin-historia');
+  assert.match(no.detail, /el modo Cambio chico no lleva historia y no lo eligió una persona/);
   const pend = RM.modoAlArrancar({ eleccion: { ok: false, motivo: 'falta el click', cuadro: { questions: [] } }, vigente: null });
   assert.equal(pend.id, 'modo-sin-elegir');
   assert.equal(pend.detail, 'falta el click', 'la indicación la trae el motivo: la pausa no la repite');
@@ -379,12 +377,6 @@ test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
   assert.equal(p.cuadro.questions[0].options.length, 4, r.stdout);
   assert.equal(r.stdout.match(/cuadro tal cual/g).length, 1, r.stdout);
   assert.equal(p.detail.match(/volvé a entrar/g).length, 1, p.detail);
-  // con un modo sin historia no arranca, y la vez siguiente vuelve a ofrecer el cuadro en vez de quedar sin salida
-  clickear(E.casa, 's-t34', p.cuadro.questions[0].question, 'Cambio chico', Date.now());
-  const chico = JSON.parse(start('s-t34').stdout);
-  assert.deepEqual(chico.pauses.map((x) => x.id), ['modo-sin-historia']);
-  assert.ok(chico.acciones.some((a) => /^MODO: registrado «Cambio chico»/.test(a)), 'la línea del modo sale aunque el arranque frene después');
-  assert.ok(JSON.parse(start('s-t34').stdout).pauses.find((x) => x.id === 'modo-sin-elegir').cuadro.questions);
   // con el click arranca, y volver a correr `start` no vuelve a preguntar
   clickear(E.casa, 's-t34', p.cuadro.questions[0].question, 'Funcionalidad nueva', Date.now());
   const con = start('s-t34');
@@ -609,6 +601,17 @@ test('T22 PrLine_PasosQueNoTuvoYSumados @story-9.7 @ac-20', () => {
     step: 'run-tests', log: (l) => fs.appendFileSync(path.join(estado, 'gates.log'), `${JSON.stringify(l)}\n`) });
   r = prLine();
   assert.ok(r.lines.includes(`Se sumaron por el núcleo: Revisores (migracion-destructiva: (${path.basename(hermano.dir)}) db/0042.sql)`), r.lines.join('\n'));
+  // el pedido se publica: una ruta de la máquina no sale en ningún renglón, y se sigue leyendo qué se sumó y por qué
+  const ajena = '/Users/dev/SourceCode/app/.tycon/x.json';
+  const largo = 'src/una-carpeta-de-nombre-largo/otra-carpeta-de-nombre-largo/el-archivo-que-lo-pidio.js';
+  fs.appendFileSync(path.join(estado, 'gates.log'), [
+    { name: 'mode-core-added', repo, rama, tanda: null, step: 'run-tests', motivo: `no pude medir: EACCES: permission denied, open '${ajena}'`, archivo: largo },
+    { name: 'mode-core-added', repo, rama, tanda: null, step: 'run-tests', motivo: 'sin-detector', archivo: ajena },
+    { name: 'untested-accepted', repo, rama, tanda: null, persona: 'Dev Uno', archivo: ajena, porque: `falló ${ajena}` },
+  ].map((l) => `${JSON.stringify(l)}\n`).join(''));
+  r = prLine();
+  assert.ok(!/Users|SourceCode/.test(r.lines.join('\n')), r.lines.join('\n'));
+  assert.ok(r.lines.some((l) => l.startsWith('Se sumaron por el núcleo: Revisores (no pude medir: EACCES: permission denied') && l.endsWith(`: ${largo})`)), r.lines.join('\n'));
   // Funcionalidad nueva: sin el renglón de los pasos
   const F = entorno();
   elegir({ casa: F.casa, dir: F.dir, nombre: 'Funcionalidad nueva' });
@@ -792,6 +795,32 @@ test('T14 Nucleo_SumaRevisores @story-9.7 @ac-13', () => {
   const SS = require(path.join(SCRIPTS, 'lib', 'source-signals.js'));
   assert.equal(typeof SS.buscar, 'function');
   assert.equal(SS.buscar.length, 2);
+});
+
+test('Constancia_LaHistoriaEnUnRepoQueSePublica_SaleSinNombre_YSigueValiendo', () => {
+  // la historia en un repo que se publica; el código y el registro, en uno que no
+  const E = entorno();
+  fs.mkdirSync(path.join(E.dir, 'scripts', 'setup'), { recursive: true });
+  fs.writeFileSync(path.join(E.dir, 'scripts', 'setup', 'public-remotes.json'), '{"remotes":[]}\n');
+  git(E.dir, 'add', '.');
+  git(E.dir, 'commit', '-q', '-m', 'la copia publicada');
+  const codigo = repoDePrueba();
+  const reg = elegir({ casa: E.casa, dir: codigo.dir, nombre: 'Mejora' });
+  assert.ok(reg.eligio && reg.sesion, 'el registro del código lleva el nombre');
+  const r = E.correr('pipeline.js', ['start', '--story', E.story, '--repo', codigo.dir, '--brief', '--no-autonomous'], 's-pub');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const { file } = RM.stampPath({ storyPath: E.story, tanda: null });
+  const texto = fs.readFileSync(file, 'utf8');
+  const copia = JSON.parse(texto).registro;
+  assert.deepEqual([copia.eligio, copia.sesion, copia.nota, copia.como], [null, null, null, 'click']);
+  assert.ok(!texto.includes(reg.eligio) && !texto.includes(reg.sesion), texto);
+  // las dos copias siguen siendo de la misma elección, y la constancia vale
+  assert.deepEqual([copia.en, copia.huella_modo, copia.cuadro.aprobacion], [reg.en, reg.huella_modo, reg.cuadro.aprobacion]);
+  assert.equal(RM.stampedSteps({ storyPath: E.story, tanda: null }).ok, true);
+  assert.equal(RM.checkStamp(E.leer('s-pub')), null);
+  // ponerla al día no la cambia
+  RM.stampAdded(E.leer('s-pub'));
+  assert.equal(fs.readFileSync(file, 'utf8'), texto);
 });
 
 test('T33 Constancia_CierreDespuesDelMerge @story-9.7 @ac-7 @ac-32', () => {

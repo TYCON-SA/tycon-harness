@@ -244,7 +244,7 @@ test('T54 RuleCheck_LoSumado_SobreviveALaVersionAnterior @story-9.9 @ac-18', () 
   const arbol = tmp('rc-vieja-');
   const tar = spawnSync('git', ['-C', RAIZ, 'archive', VIEJA, 'scripts/lib', 'scripts/setup', 'skills/tycon-pipeline/scripts/lib'], { env: sinGitDelPadre(), maxBuffer: 1 << 30 });
   assert.equal(tar.status, 0, String(tar.stderr));
-  const x = spawnSync('tar', ['-x', '-C', arbol], { input: tar.stdout });
+  const x = spawnSync('tar', ['-x'], { cwd: arbol, input: tar.stdout }); // sin `-C`: el tar de Git no abre `C:\…`
   assert.equal(x.status, 0, String(x.stderr));
   const RMV = require(path.join(arbol, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
   const WMCV = require(path.join(arbol, 'scripts', 'lib', 'work-mode-choice.js'));
