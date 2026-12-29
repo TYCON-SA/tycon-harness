@@ -41,6 +41,8 @@ const access = require('../access.js');
 const { esc } = require('../../nightly/dashboard/common.js');
 const { FICHAS: FICHAS_DEL_SITIO } = require('./cards.js');
 const views = require('../views.js');
+const MODES = require('../mode-changes.js');
+const PAGE = require('./work-modes-page.js');
 const TX = require('../texts.js');
 // los mensajes se arman en castellano (así los guarda el caché y los compara la página local) y se dicen en el idioma
 // del pedido al salir de cada ruta (texts.js, `traducirRespuesta`)
@@ -382,8 +384,9 @@ const ESPERA_REFRESCO_MS = 8 * 1000;
  * Inyectables (pruebas): `lectores`, `versionImagen`, `ahora`, `hoy`, `fetch`, `urlBase` (la dirección de la API de cada plataforma) y
  * `remotos` ({ operaciones, perfil }: la plataforma de cada repo cuando la dirección no la dice) y `esperaRefrescoMs`.
  * `demo` (el sitio demo, demo.js): Proponer, Invitar y Revocar revisan como siempre y muestran lo que pasaría, sin abrir nada.
+ * `liveModes`: si los modos de trabajo están prendidos (sin ellos, su sección sólo se mira).
  */
-function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy = null, lectores = {}, fetch = globalThis.fetch, urlBase = {}, remotos = {}, log = () => {}, esperaRefrescoMs = ESPERA_REFRESCO_MS, invitaciones = null, clavesDelRepo = ORG.CLAVES_DEL_REPO, urlDeProducto = ORG.urlDeRepo, demo = false, repoDeEjemplo = null, llaves = null }) {
+function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy = null, lectores = {}, fetch = globalThis.fetch, urlBase = {}, remotos = {}, log = () => {}, esperaRefrescoMs = ESPERA_REFRESCO_MS, invitaciones = null, clavesDelRepo = ORG.CLAVES_DEL_REPO, urlDeProducto = ORG.urlDeRepo, demo = false, repoDeEjemplo = null, llaves = null, liveModes = PAGE.isLive() }) {
   const dia = () => (hoy ? hoy() : new Date(ahora()).toISOString().slice(0, 10));
   const lector = (nombre) => ORG.loadReader(TREE, nombre, lectores);
   // los umbrales del arnés (los de la imagen): `{ thresholds, motivo }`; sin ellos, Umbrales no edita y lo dice
@@ -495,6 +498,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     // lo que el lector da aparte sin anular el archivo (un modelo mal escrito) se ve en su sección
     if (s.claves) v.problems.push(...ORG.problemasDeSeccion(s, parsed, null, null));
     v.borrador = s.claves === null ? clone(doc || { version: 1 }) : Object.fromEntries(s.claves.filter((k) => doc && doc[k] !== undefined).map((k) => [k, clone(doc[k])]));
+    if (s.id === 'modos' && (!liveModes || v.estado === 'nuevo')) { v.soloLectura = true; v.motivo = M(liveModes ? 'config.modosSinRepos' : 'config.modosApagados'); }
     if (s.id === 'sitio') v.campos = { url: Array.isArray(lec.SITE_KEYS) && lec.SITE_KEYS.includes('url') };
     // la marca es una parte de site que un lector anterior no conoce: la sección dice «todavía no sabe leer»
     if (s.id === 'organizacion' && !(Array.isArray(lec.SITE_KEYS) && lec.SITE_KEYS.includes('brand'))) return { ...base, estado: 'no_reader', motivo: M('config.noLeeMarca') };
@@ -969,8 +973,28 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     return sinSecretos(respuesta, secretos);
   }
 
+  /** El resumen de una propuesta. El de los modos dice además cuántas de sus primeras frases sacan un control (`saca`). */
+  function loQueCambia(s, antes, despues, ctx) {
+    const idioma = views.idiomaDe(ctx);
+    if (s.id !== 'modos') return { resumen: resumenDe(s, antes, despues, idioma) };
+    // sin poder leer qué suman las reglas, no se promete que un control vuelva en lo delicado
+    let added = {};
+    try { added = PAGE.addedByRules(clones().perfil.dir); } catch (e) { log(`configuración: no pude leer qué suman las reglas a los modos (${(e && e.message) || e})`); }
+    const d = MODES.describe(antes, despues, idioma, added);
+    return { resumen: d.lines, saca: d.removes };
+  }
+
+  /** La sección de los modos con lo que pide su página para editar: se arma al leer todo, no en cada revisión. */
+  function conModos(v) {
+    if (v.id !== 'modos' || v.soloLectura || v.problems.length || v.estado !== 'cargado') return v;
+    try { return { ...v, extras: PAGE.editData({ profileDir: clones().perfil.dir, doc: docDe(v.texto || '') }) }; } catch (e) {
+      log(`configuración: no pude armar los modos de trabajo para editar (${(e && e.message) || e})`);
+      return { ...v, soloLectura: true, motivo: M('config.modosSinArmar', { motivo: String((e && e.message) || e).split('\n')[0] }) };
+    }
+  }
+
   async function leerTodo() {
-    const secciones = ORG.SECCIONES.map(vista);
+    const secciones = ORG.SECCIONES.map(vista).map(conModos);
     const cl = clones();
     const opsDoc = cl.operaciones ? docDe((leerDe(cl.operaciones.dir, 'operations.json').texto) || '') : null;
     const machines = (opsDoc || fuentes.config() || {}).people;
@@ -1027,7 +1051,8 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
   function problemasDeModos(s, texto, base) {
     if (s.archivo !== 'team-repos.json') return [];
     const deAntes = new Set(typeof base === 'string' ? readModes({ text: base }).problems : []);
-    return readModes({ text: texto }).problems.filter((p) => !deAntes.has(p)).map((message) => ({ path: 'work_modes', message, sinCampo: true }));
+    const nuevos = readModes({ text: texto }).problems.filter((p) => !deAntes.has(p));
+    return [...nuevos, ...MODES.newProblems(docDe(base || ''), docDe(texto))].map((message) => ({ path: 'work_modes', message, sinCampo: true }));
   }
 
   function revisarSeccion(s, borradorIn, ctx, body = {}) {
@@ -1045,6 +1070,12 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     let borrador = clone(borradorIn);
     const problemas = [];
     let advertencia = null;
+    // la página de los modos manda lo que se tocó; acá se escribe sobre la sección del archivo
+    if (s.id === 'modos') {
+      const e = MODES.applyEdits((docDe(texto || '') || {}).work_modes, isObject(borrador) ? borrador.edits : null);
+      if (e.problems) return { ok: false, problems: e.problems.map((message) => ({ path: 'work_modes', message, sinCampo: true })), texto: null };
+      borrador = { work_modes: e.section };
+    }
     if (s.id === 'personas' && isObject(borrador) && borrador.accion === 'confirm') {
       const peopleDoc = clone(isObject(borrador.people) ? borrador.people : ((docDe(v.texto || '') || {}).people || {}));
       const { informados } = contextoPersonas(null);
@@ -1091,7 +1122,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     const bueno = r.ok && !problemas.length;
     // lo que cambia, para mostrarlo antes de proponer: la diferencia por renglones y el resumen en palabras
     const cambia = bueno && typeof r.texto === 'string';
-    const resumen = cambia ? resumenDe(s, docDe(texto || '') || {}, docDe(r.texto) || {}, views.idiomaDe(ctx)) : [];
+    const dicho = cambia ? loQueCambia(s, docDe(texto || '') || {}, docDe(r.texto) || {}, ctx) : { resumen: [] };
     // la diferencia por valor: el sitio reescribe el archivo en su formato, y eso se cuenta aparte (`forma`)
     const dif = cambia ? ORG.diferenciaDeJson(texto || '', r.texto) : { tramos: [], forma: 0 };
     // antes de confirmar: si el pedido también sube la versión que pide la capa, o por qué no se va a poder proponer
@@ -1104,7 +1135,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     // la versión sobre la que se armó el texto: la de la página, o la del sitio para lo que se arma siempre sobre la versión
     // de hoy («Confirmar máquina»). «Proponer» la necesita para comparar contra la misma
     const version = { texto, oid: texto === v.texto ? v.oid : body.oid };
-    return { ...r, ok: bueno, problems, texto: bueno ? r.texto : null, borrador, advertencia, aviso, resumen, diferencia: dif.tramos, forma: dif.forma, version };
+    return { ...r, ok: bueno, problems, texto: bueno ? r.texto : null, borrador, advertencia, aviso, ...dicho, diferencia: dif.tramos, forma: dif.forma, version };
   }
 
   /** El texto que llega a «Proponer» se vuelve a validar entero, con el lector de su archivo: nunca se confía en la pantalla. */
@@ -1209,7 +1240,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     // el sitio demo muestra lo que pasaría con lo ya revisado, sin abrir ningún pedido
     if (demo) {
       return { ok: true, codigo: 'demo', demo: true, message: M('config.demoPropuesta', { seccion: s.titulo, archivo: v.archivo, repo: s.repo }),
-        loQuePasaria: { repo: s.repo, archivo: v.archivo, diferencia: ORG.diferencia(base ? base.texto || '' : v.texto || '', texto), resumen: resumenDe(s, docDe(v.texto || '') || {}, docDe(texto) || {}, views.idiomaDe(ctx)) } };
+        loQuePasaria: { repo: s.repo, archivo: v.archivo, diferencia: ORG.diferencia(base ? base.texto || '' : v.texto || '', texto), ...loQueCambia(s, docDe(v.texto || '') || {}, docDe(texto) || {}, ctx) } };
     }
     let dir = s.repo === 'perfil' ? clones().perfil.dir : clones().operaciones.dir;
     // con la copia de operaciones la carpeta de la foto no tiene git y nunca se escribe: la propuesta trae main en
@@ -1228,8 +1259,10 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
       if (sube && sube.problema) return { ok: false, message: sube.problema };
       if (sube) archivos = [{ archivo: v.archivo, contenido: texto, oidEsperado: body.oid }, { archivo: sube.archivo, contenido: sube.contenido, oidEsperado: sube.oid }];
     }
+    // un cambio de los modos dice cuáles en el título: quien mira la lista de pedidos lo reconoce sin abrirlo
+    const titulo = s.id === 'modos' ? M('config.modosTitulo', { modos: limpiarLinea(MODES.describe(docDe((base ? base.texto : v.texto) || '') || {}, docDe(texto) || {}, 'es').names.join(', ')), correo: norm(ctx.sesion.email) }) : null;
     const r = await RP.proponer({
-      clon: dir, ...(archivos ? { archivos } : { archivo: v.archivo, contenido: texto, oidEsperado: body.oid }), idCorto: s.idCorto,
+      clon: dir, ...(archivos ? { archivos } : { archivo: v.archivo, contenido: texto, oidEsperado: body.oid }), idCorto: s.idCorto, titulo,
       secciones: [s.titulo], quien: norm(ctx.sesion.email), credencial: cred, remote, urlBase, exclusivo: fuentes.exclusivo || ((fn) => fn()),
       now: new Date(ahora()), fetch, log, aplicarSolo: aplicaSoloLaSeccion(s), marca: body.marca || null, alEntrar: alEntrarEn(fuentes, s.repo),
     });
@@ -1254,7 +1287,10 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     const m = ORG.reaplicar({ base: b.doc, mio: docDe(texto) || {}, actual });
     const seccion = { texto: punta.texto, oid: punta.oid, borrador: borradorDe(s, actual) };
     const borrador = borradorDe(s, m.doc);
-    if (m.conflictos.length) return { ok: false, codigo: 'se_pisan', message: M('config.sePisan'), conflictos: choquesDe(s, m.conflictos), borrador, seccion };
+    if (m.conflictos.length) {
+      const dicho = (c) => (s.id === 'modos' ? { dicho: MODES.conflictInWords(c, actual, views.idiomaDe(ctx)) } : {});
+      return { ok: false, codigo: 'se_pisan', message: M(s.id === 'modos' ? 'config.modosSePisan' : 'config.sePisan'), conflictos: choquesDe(s, m.conflictos).map((c) => ({ ...c, ...dicho(c) })), borrador, seccion };
+    }
     const r = revisarCon(s, punta.texto, clone(borrador));
     if (!r.ok || typeof r.texto !== 'string') return { ok: false, codigo: 'no_valida', message: M('config.reaplicadoNoValida', { detalle: (r.problems || []).map((p) => `${p.path || '(el archivo)'}: ${p.message}`).join(' · ') }), conflictos: [], borrador, seccion };
     const problema = validarTexto(s, r.texto, punta.texto);
@@ -1262,7 +1298,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     const dif = ORG.diferenciaDeJson(punta.texto || '', r.texto);
     return {
       ok: false, codigo: 'reaplicado', message: M('config.reaplicado'), texto: r.texto, borrador, seccion,
-      diferencia: dif.tramos, forma: dif.forma, resumen: resumenDe(s, actual, docDe(r.texto) || {}, views.idiomaDe(ctx)),
+      diferencia: dif.tramos, forma: dif.forma, ...loQueCambia(s, actual, docDe(r.texto) || {}, ctx),
     };
   }
 

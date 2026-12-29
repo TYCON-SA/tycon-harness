@@ -7851,3 +7851,16 @@ test('Modos_UnoRotoAManoNoTrabaALosDemas', async () => {
     assert.strictEqual(arreglado.ok, true, JSON.stringify(arreglado.problems));
   });
 });
+
+test('T21 Configuracion_SeccionModosConEnlace @story-9.16 @ac-22 — la sección dice su estado y lleva a la página; ni campos ni «Proponer»', async () => {
+  const s = ORG.seccionPorId('modos');
+  assert.deepStrictEqual([s.archivo, s.repo, s.lector, s.claves, s.idCorto], ['team-repos.json', 'perfil', 'team-repos.js', ['work_modes'], 'repos']);
+  for (const [extra, says] of [[{}, null], [{ soloLectura: true, motivo: 'todavía apagados' }, 'todavía apagados']]) {
+    const p = await pantallaFalsa([{ ...seccionPerfil('modos', {}), ...extra }]);
+    assert.strictEqual(p.error, null);
+    const nodes = p.todo(p.sec('modos'));
+    assert.ok(nodes.some((n) => n.tag === 'a' && n.attrs.href === '/como-trabaja/modos'), 'el enlace a su página');
+    assert.deepStrictEqual(nodes.filter((n) => ['button', 'input', 'select', 'textarea'].includes(n.tag)).map((n) => n.textContent), [], 'sin formulario propio');
+    if (says) assert.ok(p.textoDe('modos').includes(says), 'por qué no se puede cambiar todavía');
+  }
+});

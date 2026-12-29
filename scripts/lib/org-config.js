@@ -133,6 +133,8 @@ const SECCIONES = Object.freeze([
   Object.freeze({ id: 'estimaciones', titulo: 'Estimaciones', archivo: 'team-repos.json', repo: 'perfil', lector: 'team-repos.js', claves: ['estimates'], idCorto: 'repos', necesita: ['estimates'] }),
   // la tecnología de la organización: terminaciones que también son código, herramientas de prueba y las reglas
   Object.freeze({ id: 'tecnologia', titulo: 'Tu tecnología', archivo: 'team-repos.json', repo: 'perfil', lector: 'team-repos.js', claves: ['stack'], idCorto: 'repos', necesita: ['stack'] }),
+  // los modos de trabajo: se cambian desde su página, que usa las rutas de esta pestaña; acá, su estado y el enlace
+  Object.freeze({ id: 'modos', titulo: 'Modos de trabajo', archivo: 'team-repos.json', repo: 'perfil', lector: 'team-repos.js', claves: ['work_modes'], idCorto: 'repos', necesita: ['work_modes'] }),
 ]);
 const seccionPorId = (id) => SECCIONES.find((s) => s.id === id) || null;
 
@@ -1847,6 +1849,7 @@ ${trabajandoJs}
     conQueRevisa: { t: T('pantalla.conQueRevisaTitulo'), d: T('pantalla.conQueRevisaAyuda'), corto: T('pantalla.conQueRevisaTitulo') },
     estimaciones: { t: T('pantalla.estimaciones'), d: T('pantalla.estimacionesAyuda'), corto: T('pantalla.estimaciones') },
     tecnologia: { t: T('pantalla.tecTuTecnologia'), d: T('pantalla.tecLlegaATodasLasMaquinas'), corto: T('pantalla.tecTuTecnologia') },
+    modos: { t: T('pantalla.modosTitulo'), d: T('pantalla.modosAyuda'), corto: T('pantalla.modosTitulo') },
     respuesta: { t: T('pantalla.comoContestaClaude'), d: T('pantalla.elIdiomaElEstiloY'), corto: T('pantalla.comoContestaClaude') },
     aprobaciones: { t: T('pantalla.quienReenviaElOkTitulo'), d: T('pantalla.quienReenviaElOkDescripcion'), corto: T('pantalla.quienReenviaElOkTitulo') },
     direccionSitio: { t: T('pantalla.direccionSitioTitulo'), d: T('pantalla.direccionSitioDescripcion'), corto: T('pantalla.direccionSitioTitulo') },
@@ -1871,7 +1874,7 @@ ${trabajandoJs}
     aldia: { t: T('pantalla.comoSeActualizaElSitio'), d: T('pantalla.siElSitioSePone'), corto: T('pantalla.actualizacionDelSitio') },
   };
   // las pestañas, por tema: [id, nombre, secciones, tablas para mirar]. Se ve una por vez; el resumen de arriba, en todas
-  var PESTANAS = [['quien', T('pantalla.quienPuedeQue'), ['sitio', 'personas', 'responsables', 'aprobaciones', 'aplicar'], []], ['repos', T('pantalla.repos'), ['repos', 'despliegues', 'paridad', 'tecnologia', 'pedidos'], ['productos']], ['modelos', T('pantalla.modelosYTopes'), ['respuesta', 'modelos', 'estimaciones', 'caminoCorto', 'coordinacion', 'oficina', 'asignados', 'mantenimiento', 'umbrales'], []], ['merge', T('pantalla.reglasDeMerge'), ['pipeline', 'suites', 'cobertura', 'revision', 'revisionSemanal', 'pruebaAMano', 'interruptores', 'paseAdversarial', 'revisionDelPlan', 'conQueRevisa'], []], ['credenciales', T('pantalla.credenciales'), ['integraciones', 'ado', 'frenoProduccion'], []], ['avisos', T('pantalla.avisosYLaNoche'), ['canal', 'espera', 'contexto', 'fichas', 'hilos'], []], ['instalacion', T('pantalla.elSitioYLaInstalacion'), ['organizacion', 'direccionSitio', 'aldia', 'actualizacion', 'instalacion', 'paquetes'], ['contenido', 'versiones']]];
+  var PESTANAS = [['quien', T('pantalla.quienPuedeQue'), ['sitio', 'personas', 'responsables', 'aprobaciones', 'aplicar'], []], ['repos', T('pantalla.repos'), ['repos', 'despliegues', 'paridad', 'tecnologia', 'pedidos'], ['productos']], ['modelos', T('pantalla.modelosYTopes'), ['respuesta', 'modelos', 'estimaciones', 'caminoCorto', 'coordinacion', 'oficina', 'asignados', 'mantenimiento', 'umbrales'], []], ['merge', T('pantalla.reglasDeMerge'), ['modos', 'pipeline', 'suites', 'cobertura', 'revision', 'revisionSemanal', 'pruebaAMano', 'interruptores', 'paseAdversarial', 'revisionDelPlan', 'conQueRevisa'], []], ['credenciales', T('pantalla.credenciales'), ['integraciones', 'ado', 'frenoProduccion'], []], ['avisos', T('pantalla.avisosYLaNoche'), ['canal', 'espera', 'contexto', 'fichas', 'hilos'], []], ['instalacion', T('pantalla.elSitioYLaInstalacion'), ['organizacion', 'direccionSitio', 'aldia', 'actualizacion', 'instalacion', 'paquetes'], ['contenido', 'versiones']]];
   // las pestañas de antes, para que un enlace guardado siga abriendo la que hoy tiene lo suyo
   var PESTANA_VIEJA = { personas: 'quien', claude: 'modelos' };
   /** La pestaña de un ancla (#pestana-x, #seccion-x o una tabla para mirar); null si no es de ninguna. */
@@ -4491,7 +4494,8 @@ ${trabajandoJs}
       el('p', { class: 'sub-d', text: T('pantalla.tecIdiomaVacio') })));
     return box;
   }
-  var EDITORES = { pedidos: editorPedidos, tecnologia: editorTecnologia, fichas: editorFichas, organizacion: editorOrganizacion, espera: editorEspera, contexto: editorContexto, revisionSemanal: editorRevisionSemanal, paseAdversarial: editorPaseAdversarial, revisionDelPlan: editorRevisionDelPlan, conQueRevisa: editorConQueRevisa, cobertura: editorCobertura, revision: editorRevision, estimaciones: editorEstimaciones, respuesta: editorRespuesta, integraciones: editorIntegraciones, aprobaciones: editorAprobaciones, direccionSitio: editorDireccionSitio, pruebaAMano: editorPruebaAMano, interruptores: editorInterruptores, coordinacion: editorCoordinacion, caminoCorto: editorCaminoCorto, oficina: editorOficina, asignados: editorAsignados, mantenimiento: editorMantenimiento, pipeline: editorPipeline, frenoProduccion: editorFrenoProduccion, ado: editorAdo, actualizacion: editorActualizacion, instalacion: editorInstalacion, hilos: editorHilos, aplicar: editorAplicar, aldia: editorActualizacionSitio, suites: editorSuites, modelos: editorModelos, paquetes: editorPaquetes, repos: editorRepos, responsables: editorResponsables, despliegues: editorDespliegues, canal: editorCanal, personas: editorPersonas, sitio: editorSitio, umbrales: editorUmbrales, paridad: editorParidad };
+  function editorModos() { return el('p', {}, el('a', { href: '/como-trabaja/modos', text: T('pantalla.modosEnlace') })); }
+  var EDITORES = { modos: editorModos, pedidos: editorPedidos, tecnologia: editorTecnologia, fichas: editorFichas, organizacion: editorOrganizacion, espera: editorEspera, contexto: editorContexto, revisionSemanal: editorRevisionSemanal, paseAdversarial: editorPaseAdversarial, revisionDelPlan: editorRevisionDelPlan, conQueRevisa: editorConQueRevisa, cobertura: editorCobertura, revision: editorRevision, estimaciones: editorEstimaciones, respuesta: editorRespuesta, integraciones: editorIntegraciones, aprobaciones: editorAprobaciones, direccionSitio: editorDireccionSitio, pruebaAMano: editorPruebaAMano, interruptores: editorInterruptores, coordinacion: editorCoordinacion, caminoCorto: editorCaminoCorto, oficina: editorOficina, asignados: editorAsignados, mantenimiento: editorMantenimiento, pipeline: editorPipeline, frenoProduccion: editorFrenoProduccion, ado: editorAdo, actualizacion: editorActualizacion, instalacion: editorInstalacion, hilos: editorHilos, aplicar: editorAplicar, aldia: editorActualizacionSitio, suites: editorSuites, modelos: editorModelos, paquetes: editorPaquetes, repos: editorRepos, responsables: editorResponsables, despliegues: editorDespliegues, canal: editorCanal, personas: editorPersonas, sitio: editorSitio, umbrales: editorUmbrales, paridad: editorParidad };
 
   // los editores de suites y modelos arman objetos vacíos para tener dónde escribir: no se mandan. Una clave vacía en el
   // archivo pediría al perfil una versión más nueva sin cambiar nada
@@ -4779,7 +4783,7 @@ ${trabajandoJs}
       if (n.enlace) nota.appendChild(el('a', { href: n.enlace, text: T('pantalla.verElPedidoDeCambio') }));
       sec.appendChild(nota);
     }
-    if (!s.soloLectura && !bloqueada(s) && s.id !== 'paridad') {
+    if (!s.soloLectura && !bloqueada(s) && s.id !== 'paridad' && s.id !== 'modos') {
       var bar = el('div', { class: 'bar' }, botonQueTrabaja('revisar:' + s.id, T('pantalla.revisando'), { class: 'sec', text: T('pantalla.revisarCambios') }, function () { if (s.id === 'personas') S.fila = null; return revisarSeccion(s); }, { muestraSuError: true }));
       bar.appendChild(el('button', { class: 'sec', type: 'button', text: T('pantalla.descargar'), disabled: S.textos[s.id] ? undefined : 'disabled', title: S.textos[s.id] ? undefined : T('pantalla.descargarSePrende'), onclick: function () { descargar(s); } }));
       if (habilitado) bar.appendChild(el('button', { type: 'button', text: T('pantalla.proponerElCambio'), disabled: S.textos[s.id] ? undefined : 'disabled', onclick: function () { empezarAProponer(s); } }));

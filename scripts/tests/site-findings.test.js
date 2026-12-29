@@ -597,7 +597,7 @@ test('T71 Mantenimiento_QuePasoYMeta @story-2.79 @ac-72 — cada tarjeta cuenta 
     // sin casos, la cuenta y las fechas de la ficha
     const e1 = fila(j, 'ejecuciones', EJ1.id);
     assert.strictEqual(e1.meta, '4 veces · última vez 24/10');
-    assert.strictEqual(e1.que_paso, 'Entre el 21/10 y el 24/10, 4 ejecuciones terminaron sin el pase adversarial, la revisión que intenta romper lo que ya se aprobó.');
+    assert.strictEqual(e1.que_paso, 'Entre el 21/10 y el 24/10, 4 ejecuciones terminaron sin la revisión a fondo, la que intenta romper lo que ya se aprobó.');
     // el vigilante: sus números, su regla en llano, que ya había aparecido y cuánto tardó
     const v = fila(j, 'vigilante', 'vig-tres');
     assert.strictEqual(v.meta, 'acme · producción · 22/10');

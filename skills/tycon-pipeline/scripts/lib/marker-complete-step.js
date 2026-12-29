@@ -18,7 +18,7 @@ const {
   estado, firmaDelDueno, formasDeFirmarArchivo, fs, hermanosDeLaCorrida, PREVIO,
   homeCommand, huellaDelPlan, markerFilePath, markerScreenRule, markerStoryIsUi,
   mensajeDelPaseAdversarial, motivoDe, nn, nowIso, os, path, planDeLaCorrida,
-  planParaLaPersona, planVisto, porDe, quienDeLasOpciones, readMarker,
+  planEnLaConversacion, planParaLaPersona, planVisto, porDe, quienDeLasOpciones, readMarker,
   citaDe, conPersona, hechaSinPersona, modoDeLaFirma, quienDeLaMaqueta, reemplazada, soloLaPersona, aprobadaPorPersona, noPisaLaPersona,
   reposParaComparar, resolveStoryPath, signatureCommand, syncSessionState,
   testsNotMeasuredLine, veredictoPaseAdversarial, writeMarker,
@@ -220,6 +220,26 @@ function yaCerradoPorSuBandera(marker, nRaw) {
 function contextoDelCierre(nRaw, flags) {
   const marker = readMarker();
   if (!marker) {
+    // sin corrida, el plan de un cambio sin historia en un modo que lo trae (lib/storyless-plan.js): lo aprueba una persona
+    const opts = Array.isArray(flags) ? flags : [];
+    const i = opts.indexOf('--approved');
+    const sinHistoria = require('./storyless-plan.js').aprobar({ stateDir: STATE_DIR, sesion: estado.SID, paso: nRaw, cita: i >= 0 ? citaDe(opts[i + 1]) : null,
+      // en la terminal la persona nombra la sesión con --for-session (no tiene la suya): eso no es firmar para otra
+      enTerminal: opts.includes('--terminal'), paraOtra: !!(PEDIDA && PEDIDA !== PROPIA) && !opts.includes('--terminal'), log: (l) => appendLog('gates.log', l),
+      // ¿la persona vio el plan? La conversación la lee marker-shared.js (person-ok.js la cargan sólo piezas fijas)
+      conversacion: planEnLaConversacion,
+      // si la persona no vio el plan, la firma sale sola: el plan va por la salida normal antes, para mostrárselo
+      firmar: (resumen, antes) => firmaDelDueno('plan-approval', resumen, { antes: (via, reg) => {
+        const n = antes(via, reg);
+        if (n && Array.isArray(n.salida)) console.log(n.salida.join('\n'));
+        return n;
+      } }) });
+    if (sinHistoria) {
+      for (const l of sinHistoria.mensajes) (sinHistoria.codigo ? console.error : console.log)(sinHistoria.codigo ? `marker.js complete-step ${nRaw}: ${l}` : l);
+      // el plan para la persona va por la salida normal: lo que sale sólo por la de errores el agente no se lo pasa
+      if (Array.isArray(sinHistoria.salida)) console.log(sinHistoria.salida.join('\n'));
+      process.exit(sinHistoria.codigo);
+    }
     console.error('marker.js complete-step: no hay marker activo para esta sesión');
     process.exit(1);
   }

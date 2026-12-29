@@ -245,7 +245,7 @@ function cmdPlanReview(argv) {
   const c = pr.anotar({ lanza: PROPIA, destino, estado: STATE_DIR, resultado: res, sinHerramienta: sinHerramienta !== null ? (sinHerramienta || 'sin motivo') : null,
     noVale, modelo: val('--model') || 'opus', proveedor: val('--provider') || 'anthropic' });
   if (c.codigo) { console.error(`🔒 marker.js plan-review: ${c.motivo}`); process.exit(c.codigo); }
-  const lineas = [`revisión automática del plan de ${c.storyId} (sesión ${destino}${c.informativa ? ', informativa' : ''}): ${c.veredicto}${c.motivo ? ` — ${c.motivo}` : ''}`];
+  const lineas = [`revisión automática del plan ${c.sinHistoria ? 'del cambio sin historia' : `de ${c.storyId}`} (sesión ${destino}${c.informativa ? ', informativa' : ''}): ${c.veredicto}${c.motivo ? ` — ${c.motivo}` : ''}`];
   const renglon = (h) => `- ${h.numero ? `${h.numero} ` : ''}[${h.lente || '?'}${h.severidad ? `, ${h.severidad}` : ''}] ${h.resumen}${h.archivo && h.archivo !== 'plan' ? ` (${h.archivo}${h.linea ? `:${h.linea}` : ''})` : ''}`;
   // qué quedó resuelto, qué sigue y qué es nuevo desde la vuelta anterior; a la 3.ª con nuevos, la propuesta de partir
   const conv = pr.textoDeConvergencia(c.convergencia);

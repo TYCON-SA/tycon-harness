@@ -15,7 +15,7 @@
 
     "controls": { "ceiling": 32, "day4": 26 },
 
-    "signature-files": { "ceiling": 108 },
+    "signature-files": { "ceiling": 109, "why": "sube 1 por lib/storyless-plan.js, que decide quién aprueba el plan de un cambio sin historia: cambiarlo pide firma" },
 
     "signature-types": { "ceiling": 50, "day4": 42 },
 
@@ -33,7 +33,7 @@
 
     "command-reader-copies": { "ceiling": 1, "day4": 1 },
 
-    "upward-dependencies": { "ceiling": 241, "margin": 2 },
+    "upward-dependencies": { "ceiling": 242, "margin": 2, "why": "sube 1: el freno de edición (lib/story-gate-io.js) carga lib/storyless-plan.js para no dejar programar un cambio sin historia hasta que una persona apruebe su plan" },
 
     "unread-loads": { "ceiling": 356 },
 
