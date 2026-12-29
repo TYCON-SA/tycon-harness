@@ -11,7 +11,7 @@
 // stable-data: sin red; cada prueba arma su casa, su repo de git y su perfil en temporales.
 // Correr: node --test skills/tycon-pipeline/scripts/tests/run-mode.test.js < /dev/null
 
-const test = require('node:test');
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');

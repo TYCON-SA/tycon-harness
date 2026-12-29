@@ -640,6 +640,11 @@
       "parts": 6,
       "seconds": {}
     },
+    "run-mode.test.js": {
+      "__note": "Partida en 4 el 2026-12-29: entera pasó su tope de 1800 s en la noche de Windows (corrida 52608720577), con 70 pruebas. Van sin duraciones, por cantidad: 17 o 18 cada parte, y una prueba que se suma cae sola en alguna. Los 500 s de cada parte en suites-weights.json son ESTIMADOS hasta medirlas en Windows.",
+      "parts": 4,
+      "seconds": {}
+    },
     "bash-write-nested.test.js": {
       "__note": "Partida en 4 el 2026-12-25, cuando lanzaba un proceso por cada comando que juzga (en Windows la parte 1 llegaba a su tope de 600 s). Desde el 2026-12-29 llama al freno en su proceso y entera tarda menos que una de aquellas partes: van sin duraciones, por cantidad.",
       "parts": 4,
