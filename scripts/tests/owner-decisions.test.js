@@ -450,18 +450,20 @@ test('show por consola: si el freno tardó de más, sale 2, lo dice y manda a re
   const lib = path.join(__dirname, '..', 'lib');
   const lento = path.join(casa, 'windows-lento.js');
   const cortes = path.join(casa, 'cortes');
+  // las rutas le llegan por variables: el guion no lleva ninguna adentro
   fs.writeFileSync(lento, `Object.defineProperty(process, 'platform', { value: 'win32' });
+const { FAKE_CUTS_LOG, FAKE_ACCOUNT_HOME, FAKE_REAL_HOME_LIB } = process.env;
 const cp = require('child_process');
 const original = cp.spawnSync;
 cp.spawnSync = (programa, args, o) => {
   if (!/powershell\\.exe$/i.test(String(programa))) return original(programa, args, o);
   const r = original(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { ...o, timeout: Math.min(o.timeout, 300) });
-  require('fs').appendFileSync(${JSON.stringify(cortes)}, String(r.error && r.error.code) + '\\n');
+  require('fs').appendFileSync(FAKE_CUTS_LOG, String(r.error && r.error.code) + '\\n');
   return r;
 };
-require(${JSON.stringify(path.join(lib, 'real-home.js'))}).casaDeLaCuenta = () => ${JSON.stringify(casa)};
+require(FAKE_REAL_HOME_LIB).casaDeLaCuenta = () => FAKE_ACCOUNT_HOME;
 `);
-  const env = { ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: SES, TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0', TYCON_WORKTREE_SWEEP: '0' };
+  const env = { ...process.env, FAKE_CUTS_LOG: cortes, FAKE_ACCOUNT_HOME: casa, FAKE_REAL_HOME_LIB: path.join(lib, 'real-home.js'), HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: SES, TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0', TYCON_WORKTREE_SWEEP: '0' };
   for (const args of [['show', '--', ...ARGS], ['show', 'plan-approval', '--', 'complete-step', 'approve-plan', '--approved', 'dale']]) {
     const r = spawnSync(process.execPath, ['--require', lento, path.join(lib, 'owner-decisions.js'), ...args], { cwd: casa, env, encoding: 'utf8', windowsHide: true });
     assert.deepStrictEqual([r.status, r.stdout], [2, ''], `${args[1]}: ${r.stdout}${r.stderr}`);
