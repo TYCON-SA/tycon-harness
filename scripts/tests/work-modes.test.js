@@ -251,10 +251,11 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // arrancar una ejecución
   // y los que sólo VALIDAN contra los modos: las reglas que suman controles (9.9) leen los ids de los modos para decir
   // si una regla nombra uno que existe, y la versión que pide la capa; no deciden nada por el modo de una corrida
+  // la pestaña Configuración del sitio valida lo que se propone; no decide nada de una corrida
   // y los que sólo MUESTRAN los modos: la pestaña «Cómo trabaja» del sitio (9.18, criterio 14) los lee para decir qué
   // pasos hace cada uno, desde que se prende algún grupo; no decide nada de una corrida
   const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js'),
-    path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'how-it-works.js')]);
+    path.join(ROOT, 'scripts', 'site', 'tabs', 'config.js'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'how-it-works.js')]);
   // y el que los ESCRIBE a mano: pasa las opciones viejas del perfil a los modos. Lo corre quien mantiene el perfil y
   // ninguna otra pieza lo nombra (`llaman`, abajo): no decide nada en una corrida
   const CONVIERTE = path.join(ROOT, 'scripts', 'tools', 'convert-to-modes.js');
