@@ -28,14 +28,15 @@
       ]
     },
     {
-      "why": "el registro del modo de trabajo: escribe la elección del dev con el click que la eligió, y lo cargan el marcador y el pipeline al encargar; editarlo dejaría al agente elegir el modo por la persona. Y quien lo lee en la corrida (run-mode.js): decide qué pasos hace la corrida y qué frenos corren; editarlo dejaría al agente sacarse pasos. Y la tabla de los pasos (steps.json), de donde run-mode.js saca qué pasos no se apagan: editarla dejaría al agente sacarse pasos. Y lo que run-mode.js le pide a run-facts.js (si la corrida hace un paso, su tope y si una casilla corre): editarlo dejaría al agente apagar un paso o una casilla. Y en el camino corto con un modo sin historia, quien corre las pruebas de lo tocado (lane-test-gate.js) y quien decide qué hace el guardado cuando no pasan por lo tocado (adhoc-touched-tests.js): editarlos dejaría al agente elegir qué se mide o pasar de anotar a frenar, o al revés, sin la persona",
+      "why": "el registro del modo de trabajo: escribe la elección del dev con el click que la eligió, y lo cargan el marcador y el pipeline al encargar; editarlo dejaría al agente elegir el modo por la persona. Y quien lo lee en la corrida (run-mode.js): decide qué pasos hace la corrida y qué frenos corren; editarlo dejaría al agente sacarse pasos. Y la tabla de los pasos (steps.json), de donde run-mode.js saca qué pasos no se apagan: editarla dejaría al agente sacarse pasos. Y lo que run-mode.js le pide a run-facts.js (si la corrida hace un paso, su tope y si una casilla corre): editarlo dejaría al agente apagar un paso o una casilla. Y en el camino corto con un modo sin historia, quien corre las pruebas de lo tocado (lane-test-gate.js) y quien decide qué hace el guardado cuando no pasan por lo tocado (adhoc-touched-tests.js): editarlos dejaría al agente elegir qué se mide o pasar de anotar a frenar, o al revés, sin la persona. Y qué pide guardar por el modo del camino corto (mode-owed.js): editarlo dejaría al agente guardar sin los revisores, la revisión a fondo o la prueba en vivo que trae el modo",
       "paths": [
         "scripts/lib/work-mode-choice.js",
         "skills/tycon-pipeline/scripts/lib/run-mode.js",
         "skills/tycon-pipeline/scripts/lib/run-facts.js",
         "skills/tycon-pipeline/scripts/lib/steps.json",
         "skills/tycon-pipeline/scripts/lib/lane-test-gate.js",
-        "skills/tycon-pipeline/scripts/lib/adhoc-touched-tests.js"
+        "skills/tycon-pipeline/scripts/lib/adhoc-touched-tests.js",
+        "skills/tycon-pipeline/scripts/lib/mode-owed.js"
       ]
     },
     {

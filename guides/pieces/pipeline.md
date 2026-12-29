@@ -240,6 +240,16 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Dónde se prueba:** `run-mode-adhoc.test.js` del pipeline
 
+## skills/tycon-pipeline/scripts/lib/mode-owed.js — qué pide guardar por el modo del camino corto
+
+**Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y qué le falta. Cada cosa vale con su constancia, y cambiar código después la vence. Sin modo no pide nada; lo de riesgo alto se pide igual con cualquiera; la suspensión del perfil no la apaga. Lo que sin historia todavía no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la salida de los modos (9.24).**
+
+**Por qué existe:** Para que elegir un modo con revisores valga lo mismo con historia o sin ella.
+
+**Quién la usa:** el freno de guardar (`save-brake.js`) y los comandos de revisores del camino corto (`pipeline-lane.js`).
+
+**Dónde se prueba:** `mode-owed.test.js` del pipeline, y `mode-owed-save.json` en el banco de controles
+
 ## skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué
 
 **Qué es:** Quién hace cada paso del modo (la máquina, una persona, un agente o la sesión) y con qué nivel y esfuerzo se lanza cada agente del arnés, con el techo y sin máximos automáticos. **Apagada hasta la salida de los modos (9.24).**

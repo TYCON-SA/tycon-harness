@@ -195,7 +195,7 @@ function conCarril(h, sid, dir, extra = {}) {
   fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: sid })}\n`);
   return a;
 }
-const CAMBIO_CHICO = { id: 'small-change', nombre: 'Cambio chico', historia: 'none' };
+const CAMBIO_CHICO = { id: 'small-change', nombre: 'Cambio chico', historia: 'none', pasos: ['start', 'implement', 'run-tests', 'prepare-commit'] };
 const guardar = (dir, sid, h) => saveBrake.decidir({ command: 'git commit -m x', cwd: dir, sid, home: h });
 const SALIDA_VERDE = '✔ combo (1.2ms)\nℹ tests 1\nℹ pass 1\nℹ fail 0\n';
 const conTocado = (porArchivo, extra = {}) => ({ codigo: 0, salida: SALIDA_VERDE, tocado: { porArchivo, sinDatos: [], sinCruce: null, ...extra } });

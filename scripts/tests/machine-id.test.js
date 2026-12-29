@@ -132,7 +132,9 @@ test('8.116 T47 RealHome_IgnoraHomeYUserprofile', (t) => {
     fs.rmSync(falsa, { recursive: true, force: true });
   });
   assert.equal(os.homedir(), falsa, 'la prueba de verdad cambió HOME');
-  assert.equal(casaDeLaCuenta(), os.userInfo().homedir);
+  // diciendo a quién: en una suite, el cambio de casa de las pruebas hace que la pregunta sin decirlo dé la de prueba
+  assert.equal(casaDeLaCuenta({ userInfo: os.userInfo }), os.userInfo().homedir);
+  assert.notEqual(casaDeLaCuenta({ userInfo: os.userInfo }), falsa);
   assert.notEqual(casaDeLaCuenta(), falsa);
   assert.throws(() => casaDeLaCuenta({ userInfo: () => { throw new Error('sin cuenta'); } }), /casa de la cuenta.*sin cuenta/);
   assert.throws(() => casaDeLaCuenta({ userInfo: () => ({ homedir: '' }) }), /casa de la cuenta/);
