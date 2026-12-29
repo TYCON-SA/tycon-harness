@@ -7,8 +7,8 @@
  *
  * Cada aprobación sirve para UNA firma y UN comando. La pregunta del cuadro la arma el guion (`cuadroDe`: qué se aprueba,
  * qué pasa si sale mal y el sello «firma <id> · sesión <id> · código <huella del comando>»), el agente la muestra tal cual
- * y se compara entera; el último mensaje del agente antes de un «aprobado» tiene que traer el sello. Vence a los 30
- * minutos. Vale en la sesión donde se dio o en la coordinadora designada y confirmada, si su proceso sigue vivo. Gana a la
+ * y se compara entera; el último mensaje del agente antes de un «aprobado» tiene que traer el sello. No vence.
+ * Vale en la sesión donde se dio o en la coordinadora designada y confirmada, si su proceso sigue vivo. Gana a la
  * delegación: lo que la coordinadora no puede firmar por su cuenta (un plan delicado, un guardado que toca algo sensible)
  * pasa con la aprobación de la persona. Lo irreversible (owner-window.js `TERMINAL_SIEMPRE`) no la acepta.
  *
@@ -1004,8 +1004,24 @@ function enRaiz(raiz, sesion) {
  * lo traen; con `tope`, una que pasa del tope no se lee (`code: 'ETOPE'`).
  */
 const renglones = (ruta, opciones) => lector().leerRenglones(ruta, opciones);
-// desde el final: lo que confirma una aprobación suele estar cerca del final de la conversación
-const desdeElFinal = (ruta, opciones) => lector().leerDesdeElFinal(ruta, opciones);
+/**
+ * Desde el final: lo que confirma una aprobación suele estar cerca del final de la conversación. `leidas` es de una
+ * búsqueda: la segunda vez que pide la misma conversación, se lee entera y queda guardada. Los «aprobado» sin usar no
+ * vencen, y uno por uno volvían a leer cientos de MB. Cada uno mira lo mismo que vería leyendo el archivo.
+ */
+function desdeElFinal(ruta, { leidas = null, ...opciones }) {
+  if (!leidas || !leidas.has(ruta)) {
+    if (leidas) leidas.set(ruta, null);
+    return lector().leerDesdeElFinal(ruta, opciones);
+  }
+  if (!leidas.get(ruta)) leidas.set(ruta, renglones(ruta, { tope: opciones.tope }).reverse());
+  const juntados = [];
+  for (const r of leidas.get(ruta)) {
+    juntados.push(r);
+    if (opciones.hasta(juntados, r && typeof r.timestamp === 'string' ? Date.parse(r.timestamp) : NaN)) break;
+  }
+  return juntados.reverse();
+}
 
 const bloques = (r) => (r && r.message && Array.isArray(r.message.content) ? r.message.content : []);
 const textoDe = (r) => {
@@ -1047,7 +1063,7 @@ function controlRemotoDelProceso(casa, pid, sesion) {
  * El mensaje en la transcripción, tipeado por la persona a la hora del registro, después de un mensaje del agente que
  * trae el sello de la firma: `{ ok }` o `{ ok: false, motivo }`.
  */
-function mensajeEnLaTranscripcion(ruta, a, { sello, destino, pregunta } = {}) {
+function mensajeEnLaTranscripcion(ruta, a, { sello, destino, pregunta, leidas } = {}) {
   let rs;
   const t = String(a.texto || '').trim();
   // el «aprobado» necesita los renglones en orden: no se filtra, y una transcripción que pasa del tope no se lee. Desde
@@ -1056,16 +1072,19 @@ function mensajeEnLaTranscripcion(ruta, a, { sello, destino, pregunta } = {}) {
   // mensaje anterior de la persona: es donde termina lo que se mira antes del «aprobado»
   const limite = Date.parse(a.ts) - MARGEN_MS;
   const esElAprobado = (x) => x && x.type === 'user' && String(textoDe(x) || '').trim() === t && cerca(x, a.ts);
+  // `visto` se lleva de a un renglón: mirar de nuevo todos los juntados en cada uno crece al cuadrado cuando no está
+  let visto = false;
   let pasado = false;
   const hasta = (juntados, hora) => {
     const x = juntados[juntados.length - 1];
     if (!pasado) {
-      if (!(hora < limite) || !juntados.slice(0, -1).some(esElAprobado)) return false;
+      visto = visto || esElAprobado(x);
+      if (!(hora < limite) || !visto) return false;
       pasado = true;
     }
     return Boolean(x && ((x.type === 'user' && x.origin && x.origin.kind === 'human' && textoDe(x) !== null) || (x.type === 'assistant' && textoDe(x))));
   };
-  try { rs = desdeElFinal(ruta, { tope: true, hasta }); } catch (e) {
+  try { rs = desdeElFinal(ruta, { tope: true, hasta, leidas }); } catch (e) {
     if (e.code === 'ETOPE') return { ok: false, motivo: `la transcripción de esta pestaña pasa de ${lector().tamanoDelTope()}: un «aprobado» escrito no se puede confirmar; aprobá con el click del cuadro`, noLeida: true };
     return { ok: false, motivo: `no pude leer la transcripción (${e.code || e.message})`, noLeida: true };
   }
@@ -1247,6 +1266,19 @@ function nombraLaMismaFirmaYSesion(pregunta, sello) {
 }
 
 /**
+ * La negativa de un click que contestó otra pregunta, o null si contestó `pregunta`. Lo dice el registro, sin abrir la
+ * conversación: un click sin usar no vence, y cada firma mira todos los de la pestaña.
+ */
+function deOtraPregunta(a, { pregunta, sello, casa }) {
+  if (pregunta && a.pregunta === pregunta) return null;
+  // el renglón, sólo para un click a esta misma firma y sesión: uno a otra firma, o sin sello, no dice nada de ésta
+  if (nombraLaMismaFirmaYSesion(a.pregunta, sello)) anotarPreguntaDistinta({ casa, sello, sesion: a.sesion, esperada: pregunta, recibida: a.pregunta });
+  // con el mismo sello, la firma y lo que se firma son los mismos: lo que cambió es el texto
+  const mismoSello = !!pregunta && !!selloAlFinal(pregunta) && selloAlFinal(a.pregunta) === selloAlFinal(pregunta);
+  return { ok: false, motivo: mismoSello ? PREGUNTA_CAMBIADA : 'la pregunta del cuadro no es la que armó el guion para esta firma: el click fue a otra pregunta' };
+}
+
+/**
  * El cuadro en la transcripción: la pregunta es la que armó el guion, la respuesta es la del registro, a esa hora, y no la
  * dio un gancho. `{ ok }` o `{ ok: false, motivo }`.
  */
@@ -1276,14 +1308,9 @@ function clickEnLaTranscripcion(ruta, a, { pregunta, opciones, descripciones, se
   const dijo = respuestaDelCuadro(r.toolUseResult, { pregunta: a.pregunta });
   if (!dijo.ok) return { ok: false, motivo: `en la transcripción, ${dijo.motivo}` };
   if (dijo.pregunta !== a.pregunta || dijo.respuesta !== a.respuesta) return { ok: false, motivo: 'la respuesta del cuadro en la transcripción no es la del registro' };
-  if (!pregunta || dijo.pregunta !== pregunta) {
-    // el renglón, sólo para un click a esta misma firma y sesión: cada firma que se chequea mira todos los clicks recientes
-    // de la pestaña, y uno a otra firma, o sin sello, no dice nada de ésta
-    if (nombraLaMismaFirmaYSesion(dijo.pregunta, sello)) anotarPreguntaDistinta({ casa, sello, sesion: a.sesion, esperada: pregunta, recibida: dijo.pregunta });
-    // con el mismo sello, la firma y lo que se firma son los mismos: lo que cambió es el texto
-    const mismoSello = !!pregunta && !!selloAlFinal(pregunta) && selloAlFinal(dijo.pregunta) === selloAlFinal(pregunta);
-    return { ok: false, motivo: mismoSello ? PREGUNTA_CAMBIADA : 'la pregunta del cuadro no es la que armó el guion para esta firma: el click fue a otra pregunta' };
-  }
+  // la del registro ya es la de la conversación: falta que sea la de esta firma
+  const negada = deOtraPregunta(a, { pregunta, sello, casa });
+  if (negada) return negada;
   // con dos opciones que aprueban, la persona no tendría cómo decir que no
   const mostrada = ((r.toolUseResult && r.toolUseResult.questions) || []).find((q) => q && q.question === pregunta);
   const etiquetas = mostrada && Array.isArray(mostrada.options) ? mostrada.options.map((o) => o && o.label) : null;
@@ -1977,6 +2004,8 @@ function buscarEnLaSesion({ casa, sesion, destino = sesion, cuadro, coordinadora
   // una lectura que falló (la transcripción, la configuración, los procesos) no es una negativa: no se sabe. Cuenta si el
   // candidato es de esta firma o no se sabe de cuál es (un «aprobado» escrito); uno de otra firma no dice nada de ésta
   let noLeida = false;
+  // lo ya leído en esta búsqueda: dónde está la conversación de cada sesión, y sus renglones (`desdeElFinal`)
+  const leidas = new Map();
   const falla = (a, dicho, sinLeer = false) => {
     if (sinLeer && (deEstaFirma(a) || !selloDe(a))) noLeida = true;
     // sin motivo, igual cuenta: si no, un click de esta firma que falla callado deja «son de otras firmas»
@@ -1993,7 +2022,7 @@ function buscarEnLaSesion({ casa, sesion, destino = sesion, cuadro, coordinadora
       falla(a, t.motivo, t.noLeida);
       continue;
     }
-    const v = confirmarClick(a, { casa, sesion, cwd, cuadro, destino, herramienta, check,
+    const v = confirmarClick(a, { casa, sesion, cwd, cuadro, destino, herramienta, check, leidas,
       arbol: () => (leido === undefined ? (leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true })) : leido) });
     if (v && v.ok) return { ok: true, aprobacion: a, via: a.tipo, plataforma: plataformaDe(a) };
     falla(a, v && v.motivo, Boolean(v && v.noLeida));
@@ -2017,7 +2046,7 @@ function buscarEnLaSesion({ casa, sesion, destino = sesion, cuadro, coordinadora
  * `herramienta`: su proceso; `arbol`: una función que da los procesos de la máquina, leídos una sola vez. Devuelve lo que
  * dice `check`, o `{ ok: false, motivo, noLeida? }`.
  */
-function confirmarClick(a, { casa, sesion, cwd, cuadro, destino, herramienta, arbol, check = (x, ctx) => validarEnClaude(x, ctx) } = {}) {
+function confirmarClick(a, { casa, sesion, cwd, cuadro, destino, herramienta, arbol, leidas, check = (x, ctx) => validarEnClaude(x, ctx) } = {}) {
   let proceso = null;
   if (a.sesion !== sesion) {
     proceso = procesoQueLaAnoto({ a, arbol: arbol(), casa });
@@ -2029,7 +2058,7 @@ function confirmarClick(a, { casa, sesion, cwd, cuadro, destino, herramienta, ar
     if (!p) return leido ? { ok: false, motivo: 'no encontré el proceso de la herramienta entre los procesos de la máquina' } : { ok: false, motivo: 'no pude leer los procesos de la máquina', noLeida: true };
     proceso = { linea: p.comando };
   }
-  return check(a, { casa, cwd, cuadro, destino, linea: proceso && proceso.linea, cwdAprobacion: proceso && proceso.cwd });
+  return check(a, { casa, cwd, cuadro, destino, linea: proceso && proceso.linea, cwdAprobacion: proceso && proceso.cwd, leidas });
 }
 
 /**
@@ -2095,9 +2124,12 @@ function anotarEtapa(texto, env = process.env) {
  * `linea`: la del proceso de la herramienta que lo mostró. El «aprobado» sólo tiene que traer el sello: el texto lo
  * escribió el agente, y lo que lo ata a esta firma es el sello.
  */
-function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, banderas = null, cwdAprobacion, env, casaDelAmbiente, ruta: dada = null } = {}) {
+function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, banderas = null, cwdAprobacion, env, casaDelAmbiente, ruta: dada = null, leidas } = {}) {
+  const negada = a.tipo === 'mensaje' ? null : deOtraPregunta(a, { pregunta: cuadro.pregunta, sello: cuadro.sello, casa });
+  if (negada) return negada;
   // `ruta`: la conversación ya elegida (la que trae la respuesta, cuando la sesión está en dos carpetas)
-  const ruta = dada || transcripcionDe(casa, a.sesion);
+  const ruta = dada || (leidas && leidas.get(a.sesion)) || transcripcionDe(casa, a.sesion);
+  if (leidas) leidas.set(a.sesion, ruta);
   if (!ruta) {
     const otra = transcripcionEnOtraCasa(casa, a.sesion, { ...(env ? { env } : {}), ...(casaDelAmbiente !== undefined ? { casaDelAmbiente } : {}) });
     return { ok: false, motivo: otra || `no encontré la transcripción de la sesión ${a.sesion}`, noLeida: true };
@@ -2106,7 +2138,7 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   try { mb = fs.statSync(ruta).size / (1024 * 1024); } catch (_) { mb = null; }
   const tamano = mb === null ? '' : mb < 1 ? ', de menos de 1 MB' : `, de ${Math.round(mb)} MB`;
   anotarEtapa(`confirmando ${a.tipo === 'mensaje' ? 'el «aprobado»' : 'el click'} en la conversación de la sesión${tamano}`);
-  if (a.tipo === 'mensaje') return mensajeEnLaTranscripcion(ruta, a, { sello: cuadro.sello, destino, pregunta: cuadro.pregunta });
+  if (a.tipo === 'mensaje') return mensajeEnLaTranscripcion(ruta, a, { sello: cuadro.sello, destino, pregunta: cuadro.pregunta, leidas });
   for (const c of [...new Set([cwd, cwdAprobacion].filter(Boolean))]) {
     const e = escuchasDelCuadro({ casa, cwd: c, linea, banderas });
     if (e.ilegibles.length) return { ok: false, motivo: `no pude leer ${e.ilegibles[0]}, y sin leerla no sé si un gancho contestó el cuadro`, noLeida: true };
