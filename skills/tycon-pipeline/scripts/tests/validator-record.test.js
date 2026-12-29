@@ -116,18 +116,19 @@ function takeRequest(sid) {
 }
 const VALIDATED = [...escritura('w1'), validador('v1', `Validar ${RUTA}`), resultado('v1', 'limpio')];
 
-test('T10 ValidatorRecord_PedidoQueLlegaTarde_SeEspera: el renglón del pedido aparece después de la primera lectura', () => {
+/** Consulta con el pedido sin escribir. `onRead` corre antes de cada lectura: escribe el pedido en la que elige. */
+function withLateRequest(sid, records, onRead) {
   const pok = require(path.join(__dirname, '..', 'lib', 'person-ok.js'));
   const read = pok.leerConversacion;
-  // `onRead` corre antes de cada lectura: escribe el pedido en la que elige
-  const withLateRequest = (sid, records, onRead) => {
-    conversacion(sid, records);
-    const request = takeRequest(sid);
-    let reads = 0;
-    pok.leerConversacion = (o) => { reads += 1; onRead(reads, request, fileOf(sid)); return read(o); };
-    try { return { ...consulta(sid), reads }; } finally { pok.leerConversacion = read; }
-  };
-  const onThird = (n, request, file) => { if (n === 3) fs.appendFileSync(file, `${request}\n`); };
+  conversacion(sid, records);
+  const request = takeRequest(sid);
+  let reads = 0;
+  pok.leerConversacion = (o) => { reads += 1; onRead(reads, request, fileOf(sid)); return read(o); };
+  try { return { ...consulta(sid), reads }; } finally { pok.leerConversacion = read; }
+}
+const onThird = (n, request, file) => { if (n === 3) fs.appendFileSync(file, `${request}\n`); };
+
+test('T10 ValidatorRecord_PedidoQueLlegaTarde_SeEspera: el renglón del pedido aparece después de la primera lectura', () => {
   const late = withLateRequest('t10a', VALIDATED, onThird);
   assert.deepEqual([late.legible, late.hay, late.reads], [true, true, 3]);
   // sin validar, el pedido que llega tarde no abre nada: contesta que no hay, no que no pudo leerlo
@@ -158,6 +159,22 @@ test('T11 ValidatorRecord_PedidoQueNoAparece_NoSeSabe: contesta que no encontró
   // sin un pedido que buscar, la punta es el último registro
   const withoutId = ask({ pedido: undefined });
   assert.deepEqual([withoutId.hay, withoutId.requestMissing], [true, undefined]);
+});
+
+test('T12 ValidatorRecord_PrimerPlanoODeFondo_ValeIgual: con el informe en un mensaje aparte y el pedido escrito tarde, cuenta la respuesta de la llamada de las dos formas', () => {
+  // en primer plano la respuesta de la llamada no trae el informe: dice que llegó como mensaje, y el mensaje va después
+  const pointer = 'This agent\'s report was delivered to you as a message from "a1" (its SubagentHandback call). Read it there; it is not repeated here.';
+  const message = { type: 'attachment', timestamp: hace(1), attachment: { type: 'queued_command', prompt: '<agent-message from="a1">\n[Subagent hand-back] The report follows:\n  Veredicto: limpio\n</agent-message>' } };
+  const ack = 'Async agent launched successfully. agentId: a1';
+  const call = validador('v1', `Validar ${RUTA}`);
+  const late = (sid, records) => { const r = withLateRequest(sid, [...escritura('w1'), ...records], onThird); return [r.legible, r.hay]; };
+  assert.deepEqual(late('t12a', [call, resultado('v1', pointer), message]), [true, true], 'en primer plano');
+  assert.deepEqual(late('t12b', [call, resultado('v1', ack), message, fin('v1')]), [true, true], 'de fondo');
+  // el mensaje solo no es la respuesta de la llamada: sin su resultado, o de fondo sin el aviso de fin, no cuenta
+  assert.deepEqual(late('t12c', [call, message]), [true, false], 'sin el resultado de la llamada');
+  assert.deepEqual(late('t12d', [call, resultado('v1', ack), message]), [true, false], 'de fondo, sin terminar');
+  // y volver a escribir la historia después deja vieja la validación, como siempre
+  assert.deepEqual(late('t12e', [call, resultado('v1', pointer), message, ...escritura('w2')]), [true, false], 'reescrita después');
 });
 
 test('T5 ValidatorRecord_RutaComoLaNombraElAgente: absoluta, relativa al repo, con ~ o sólo el nombre', () => {
