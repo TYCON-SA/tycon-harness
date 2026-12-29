@@ -46,7 +46,7 @@ function conPruebas() {
 }
 const cerrar = (E, sid, paso) => {
   if (paso === 'run-tests') {
-    const g = spawnSync('bash', [path.join(SCRIPTS, 'test-gate.sh'), E.dir, E.story], { encoding: 'utf8', env: E.env(sid), cwd: E.dir });
+    const g = spawnSync('bash', [path.join(SCRIPTS, 'test-gate.sh'), E.dir, E.story], { encoding: 'utf8', env: { ...E.env(sid), TMPDIR: MR.tmp('sm-gate-') }, cwd: E.dir });
     assert.equal(g.status, 0, g.stdout + g.stderr);
   }
   return E.correr('marker.js', ['complete-step', paso], sid);

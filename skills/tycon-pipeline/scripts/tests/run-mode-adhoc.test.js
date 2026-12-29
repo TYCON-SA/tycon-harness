@@ -809,6 +809,26 @@ test('T42c AdhocSet_EligioYNoQuedo_NoAbre @story-9.7 @ac-22', () => {
   assert.ok(gates(h).some((g) => g.name === 'adhoc-mode' && g.reason === 'modo-ilegible'));
 });
 
+test('AdhocSet_ElUltimoElegidoIlegible_NoAbreConElAnterior_YElegirDeNuevoAbre', () => {
+  const raiz = tmp('ilegible-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  const prendidos = { preload: [modosPrendidos(raiz)] };
+  elegir(cuentaDe(h), dir, 'Cambio chico', 'ses-rma', perfil(), null);
+  const { archivo, registro } = elegir(cuentaDe(h), dir, 'Funcionalidad nueva', 'ses-rma', perfil(), null);
+  fs.writeFileSync(archivo, fs.readFileSync(archivo, 'utf8').slice(0, 40));
+  fs.utimesSync(archivo, new Date(registro.en), new Date(registro.en)); // el reloj de `elegir` va atrás del de la máquina
+  const r = pedir(h, 's-ileg', dir, PEDIDO, prendidos);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /no pude leer el modo de trabajo elegido \(no pude leer .+\): volvé a elegirlo/);
+  assert.equal(carrilDe(h, 's-ileg'), null, 'no abre con el de antes');
+  // lo que dice el mensaje alcanza: el roto sigue ahí, y el que se elige después manda
+  elegir(cuentaDe(h), dir, 'Mejora', 'ses-rma', perfil(), null);
+  const otra = pedir(h, 's-ileg', dir, PEDIDO, prendidos);
+  assert.equal(otra.status, 0, otra.stderr);
+  assert.equal(carrilDe(h, 's-ileg').workMode.nombre, 'Mejora');
+});
+
 test('T10 AdhocSet_ForSession_ElClickEsDeQuienLlama @story-9.7 @ac-23', () => {
   const raiz = tmp('t10-');
   const h = tmp('home-');

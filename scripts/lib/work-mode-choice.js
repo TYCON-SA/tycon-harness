@@ -99,11 +99,15 @@ const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa
 const rutas = () => require(path.join(LIB, 'path-resolver.js'));
 const estadoModos = (casa) => path.join(stateDir(casa), 'work-mode-choices');
 /**
- * ¿El repo se publica? Con la señal del control de nombres reales (new-names.js), que no deja commitear uno. Si no se puede
- * mirar, cuenta como publicado: el registro vale igual sin el nombre.
+ * ¿El repo se publica? Con la señal del control de nombres reales (new-names.js `isPublishedForm`), que no deja commitear uno:
+ * trae los remotos públicos y no la lista de nombres. Si no se puede mirar, cuenta como publicado: el registro vale igual sin
+ * el nombre.
  */
+const [PUBLIC_REMOTES, DENIED_NAMES] = ['scripts/setup/public-remotes.json', 'scripts/publishing/denylist.json'];
 function isPublishedRepo(repo) {
-  try { return require('../publishing/new-names.js').isPublishedForm(repo, []); } catch (_) { return true; }
+  const out = git(repo, ['ls-files', '-z', '--', PUBLIC_REMOTES, DENIED_NAMES]);
+  const files = String(out).split('\0');
+  return out == null || (files.includes(PUBLIC_REMOTES) && !files.includes(DENIED_NAMES));
 }
 /**
  * El registro como puede salir: en un repo que se publica, sin quién eligió, sin la sesión y sin la nota (texto libre, que
