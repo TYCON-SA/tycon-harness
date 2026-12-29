@@ -35,6 +35,8 @@ function git(args, env) {
 }
 const unaLinea = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || 'sin detalle';
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+// Los datos de la constancia del modo de trabajo de una historia que salen del modo elegido (run-mode.js `STAMP_KEYS`)
+const DATOS_DEL_MODO = ['version', 'historia', 'tanda', 'cambio', 'modo', 'nombre', 'huella_modo', 'pasos', 'registro', 'en'];
 // Hasta qué tamaño se lee qué cambió adentro de un archivo (lib/change-kind.js no tiene tope de tiempo)
 const TOPE_DEL_LECTOR = 256 * 1024;
 
@@ -1469,13 +1471,26 @@ function changed(repo, treeA, treeB, { storyRel, tanda, mainAntes = null, mainAh
   const chocado = (rel) => (!!mainAntes && !!mainAhora && mainAntes !== mainAhora
     ? choqueResuelto(repo, rel, { revisado: entrada(treeA, rel), antes: entrada(mainAntes, rel), main: entrada(mainAhora, rel), ahora: entrada(treeB, rel) }) : null);
   // lo que el arnés escribe del modo de trabajo cuando se elige, o se cambia, después de la vuelta: un registro nuevo de la
-  // rama, nombrado por su contenido (uno que ya estaba y cambió cuenta), y la constancia de la tanda de esta ejecución (`tanda`, null sin tandas; sin
-  // decirla, ninguna), con el nombre que le pone run-mode.js `stampPath`. Tocada a mano, el mismo cierre la corrige o la
-  // frena antes (`sync` la reescribe y `checkStamp` la mira); la de otra tanda, que ellos no miran, cuenta
+  // rama, nombrado por su contenido (uno que ya estaba y cambió cuenta), y la constancia de la tanda de esta ejecución
+  // (`tanda`, null sin tandas; sin decirla, ninguna), con el nombre que le pone run-mode.js `stampPath`. La de otra tanda
+  // cuenta. Y de la suya sólo se perdona que haya cambiado el modo elegido: cualquier otro dato (lo que sumaron las reglas,
+  // que el portón lee; la base; uno que el arnés agregue después) tiene que ser el que vieron los revisores. Una que recién
+  // aparece puede traer su base y nada más; una borrada cuenta
   const constancia = storyRel && tanda !== undefined
     && `.tycon/work-mode-choices/historias/${crypto.createHash('sha256').update(`${storyRel}\n${tanda == null ? '' : tanda}`).digest('hex').slice(0, 16)}.json`;
-  const delModo = (rel, meta) => meta[1] === '100644' && (rel === constancia || (meta[0] === '000000' && MODO_DE_LA_RAMA.test(rel)
-    && path.posix.basename(rel) === require('./signed-record-folder.js').nombreDe(String(leer(treeB, rel)).replace(/\n$/, ''))));
+  const cambioSoloElModo = (rel, nueva) => {
+    try {
+      const [a, b] = [nueva ? {} : JSON.parse(leer(treeA, rel)), JSON.parse(leer(treeB, rel))];
+      const resto = (c) => JSON.stringify(Object.keys(c).filter((k) => !DATOS_DEL_MODO.includes(k) && !(nueva && k === 'base')).sort().map((k) => [k, c[k]]));
+      return JSON.stringify(a.registro) !== JSON.stringify(b.registro) && resto(a) === resto(b);
+    } catch (_) { return false; }
+  };
+  const delModo = (rel, meta) => {
+    if (meta[1] !== '100644') return false;
+    const nuevo = meta[0] === '000000';
+    if (rel === constancia) return cambioSoloElModo(rel, nuevo);
+    return nuevo && MODO_DE_LA_RAMA.test(rel) && path.posix.basename(rel) === require('./signed-record-folder.js').nombreDe(String(leer(treeB, rel)).replace(/\n$/, ''));
+  };
   const mezclaLimpia = [];
   const choques = [];
   for (let i = 0; i + 1 < partes.length; i += 2) {
