@@ -843,6 +843,8 @@ JS
     # una ruta que arma una variable: del arnés por su nombre, o en una tarea que además nombra una carpeta del arnés
     task form.tyconvar /bin/sh -c '"${TYCON_HOME:-$HOME/.tycon}/harness/scripts/ci/moved.sh"'
     task form.rootvar /bin/sh -c "ROOT=$TASK_TREE; bash \$ROOT/scripts/ci/moved.sh"
+    task form.flag /bin/sh -c "cd -P -- $TASK_TREE &amp;&amp; bash scripts/ci/moved.sh"
+    task form.pushd /bin/bash -c "pushd $TASK_TREE &amp;&amp; bash scripts/ci/moved.sh"
     task form.glob /bin/sh -c "bash $TASK_TREE/scripts/*/moved.sh"
     task form.twice /bin/sh -c "bash $TASK_TREE/scripts/ci/moved.sh || bash $TASK_TREE/scripts/ci/moved.sh"
     task form.long /bin/bash "$TASK_TREE/scripts/$(node -e 'process.stdout.write("larga/".repeat(130))')moved.sh"
@@ -856,6 +858,8 @@ JS
     # ajenas: una carpeta que empieza igual, una ruta suelta sin carpeta de trabajo y una variable en una tarea sin nada del arnés
     task fine.neighbour /bin/bash "$TASK_HOME/.claude/agent-skills-otro/moved.sh"
     task fine.loose /bin/bash scripts/ci/moved.sh
+    # una dirección de red no es una ruta, tampoco con la carpeta de trabajo en el arnés
+    task fine.url /bin/sh -c "cd $TASK_TREE &amp;&amp; bash scripts/ci/present.sh https://example.invalid/app.js --from=https://example.invalid/b.js"
     task fine.variable /bin/sh -c 'cd "$OTRO" &amp;&amp; bash $OTRO/moved.sh'
     printf '<plist version="1.0"><dict><key>ProgramArguments</key><array><!-- <string>%s</string> --><string>%s</string></array></dict></plist>\n' \
       "$TASK_TREE/scripts/ci/moved.sh" "$TASK_TREE/scripts/ci/present.sh" > "$TASK_DIR/fine.comment.plist"
@@ -866,6 +870,7 @@ JS
       "form.program|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.workdir|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.denied|$TASK_TREE/scripts/closed/any.sh|$DENIED" \
       "form.skills|$TASK_HOME/.claude/agent-skills/skills/moved.sh|no existe" "form.infile|$TASK_TREE/scripts/ci/present.sh/moved.sh|no existe" \
       "form.tyconvar|\${TYCON_HOME:-|sin comprobar" "form.rootvar|\$ROOT/scripts/ci/moved.sh|sin comprobar" \
+      "form.flag|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.pushd|$TASK_TREE/scripts/ci/moved.sh|no existe" \
       "form.glob|$TASK_TREE/scripts/*/moved.sh|sin comprobar" "form.twice|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.long|$TASK_TREE/scripts/larga/larga/|no existe" \
       "form.control|renglon-falso/moved.sh|no existe" "form.huge|64 KB|sin comprobar" \
       "form.garbage|form.garbage.plist|sin comprobar" "form.binary|plutil|sin comprobar" "form.pipe|form.pipe.plist|sin comprobar"; do

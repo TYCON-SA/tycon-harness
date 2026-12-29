@@ -187,10 +187,14 @@ function taskPaths(xml, home) {
   const full = (word) => word.replace(/^[\w-]+=/, '').replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, () => home);
   // una ruta suelta vale desde la carpeta de la tarea (la raíz, si no dice una) o desde la del último `cd`
   let cwd = full(values.get('WorkingDirectory')[0] || '/').slice(0, TASK_PATH_MAX);
-  return words.map((word, i) => {
+  let entering = false;
+  return words.map((word) => {
     const named = full(word);
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(named)) return '';   // una dirección de red no es una ruta
     const p = path.posix.normalize(/^[/$]/.test(named) ? named : `${cwd}/${named}`);
-    if (words[i - 1] === 'cd') cwd = p.slice(0, TASK_PATH_MAX);
+    if (entering && word.startsWith('-')) return '';   // `cd -P <carpeta>`: la opción no es la carpeta
+    if (entering) cwd = p.slice(0, TASK_PATH_MAX);
+    entering = word === 'cd' || word === 'pushd';
     return p;
   });
 }
