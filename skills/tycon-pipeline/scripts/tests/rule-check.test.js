@@ -689,6 +689,197 @@ test('T51 LaVara_CadaMotivoDeHoy_NuncaPideMenos @story-9.9 @ac-4', () => {
   }
 });
 
+// ── las reglas propias de la organización ─────────────────────────────────────────────────────────────────────────
+
+/** Una regla propia que suma `adds`; `extra` cambia lo demás. */
+const ownRule = (id, topic, params, adds, extra = {}) => ({ version: 1, id, name: `Regla ${id}`, topic, params, modes: 'all', adds, skippable: false, state: 'applied', source: 'org', ...extra });
+/** Un perfil del equipo con las reglas de fábrica y estas otras. */
+function profile(...rules) {
+  const dir = tmp('rc-profile-');
+  const at = (name) => ({ platform: 'github', org: 'acme', repo: name });
+  fs.writeFileSync(path.join(dir, 'team-repos.json'), JSON.stringify({ version: 1, public: at('harness'), profile: at('team-profile'), operations: at('team-operations'),
+    work_rules: Object.fromEntries([...WR.FACTORY_RULES, ...rules].map((r) => [r.id, r])), work_rules_factory_baseline: [...WR.FACTORY_IDS] }));
+  return dir;
+}
+const byRule = (res) => res.hits.map((h) => [h.regla, h.archivo]);
+
+// 🔴 Falla con: la regla que escribió la organización se lee «aplicada» y la ejecución no la mira: no suma nada.
+test('T60 ReglaPropia_SumaPorCarpetaPantallaYTamano @story-9.17', () => {
+  const R = repo({ declara: ['src/cobros/total.tsx', 'src/otra.js'] });
+  const here = path.basename(R.dir);
+  const measure = (rule, files) => RC.evaluate({ ...(files ? { files } : { story: R.story }), repo: R.dir, pasos: pasosDe('small-change'), modeId: 'small-change', tree: profile(rule) });
+  const folder = ownRule('cobros', 'folder', [{ repo: here, glob: 'src/cobros/**' }], ['reviewers']);
+  const screen = ownRule('pantalla', 'screen', {}, ['live-check']);
+  const size = ownRule('grande', 'size', { maxFiles: 1 }, ['adversarial-pass']);
+  for (const files of [null, ['src/cobros/total.tsx', 'src/otra.js']]) {
+    const how = files ? 'sin historia' : 'con historia';
+    let r = measure(folder, files);
+    assert.deepEqual([byRule(r), r.adds], [[['cobros', 'src/cobros/total.tsx']], ['reviewers']], how);
+    r = measure(screen, files);
+    assert.deepEqual([byRule(r), r.adds], [[['pantalla', 'src/cobros/total.tsx']], ['live-check']], how);
+    r = measure(size, files);
+    assert.deepEqual([byRule(r), r.adds], [[['grande', null]], ['adversarial-pass']], how);
+  }
+  assert.deepEqual(measure(folder, ['src/otra.js']).hits, [], 'un cambio que no toca la carpeta no la dispara');
+  assert.deepEqual(measure(size, ['src/otra.js']).hits, [], 'hasta el tope no dispara');
+});
+
+test('T61 ReglaPropia_NuncaPideMenosQueHoy @story-9.17', () => {
+  const R = repo({ declara: ['db/migrations/0042-alta.sql', 'src/a.tsx'] });
+  const args = { story: R.story, repo: R.dir, pasos: pasosDe('improvement') };
+  const today = RC.evaluate(args);
+  const own = RC.evaluate({ ...args, modeId: 'improvement', tree: profile(ownRule('pantalla', 'screen', {}, ['adversarial-pass'])) });
+  assert.deepEqual(own.hits.slice(0, today.hits.length), today.hits, 'lo de hoy va igual y primero');
+  for (const c of today.adds) assert.ok(own.adds.includes(c), `sigue pidiendo ${c}`);
+  assert.deepEqual(own.sombra, today.sombra, 'la sombra no se achica por una regla propia');
+  // el paso que piden las dos se anota con la de hoy
+  const s = RC.sumar(marcador('improvement', { repoPath: R.dir, storyPath: R.story }), own, { log: sinRegistro });
+  assert.deepEqual(s.workMode.sumados.map((x) => [x.paso, x.regla]), [['adversarial-pass', 'base-de-datos']]);
+});
+
+test('T62 ReglaPropia_SoloLaAplicadaDeLaOrganizacion_EnSuModo @story-9.17', () => {
+  const R = repo({ declara: ['src/a.tsx'] });
+  const hits = (rule, modeId = 'small-change') => byRule(RC.evaluate({ story: R.story, repo: R.dir, pasos: pasosDe('small-change'), modeId, tree: profile(rule) }));
+  const rule = (extra) => ownRule('pantalla', 'screen', {}, ['reviewers'], extra);
+  assert.equal(hits(rule()).length, 1);
+  assert.deepEqual(hits(rule(), null), [], 'sin modo no pide nada');
+  assert.deepEqual(hits(rule({ modes: ['new-feature'] })), [], 'vale sólo en los modos que nombra');
+  assert.equal(hits(rule({ modes: ['small-change'] })).length, 1);
+  assert.deepEqual(hits(rule({ state: 'removed' })), []);
+  assert.deepEqual(hits(rule({ state: 'suggested' })), []);
+  assert.deepEqual(hits(rule({ source: 'converted' })), [], 'una convertida la decide el riesgo de hoy: contarla acá pediría de más en el camino corto');
+});
+
+// 🔴 Falla con: la carpeta de una máquina tiene otro nombre que el repo y la regla no vale ahí sin decirlo; o dos proyectos
+//    con un repo que se llama igual se pisan la regla.
+test('T63 ReglaPropia_ElRepoSeReconocePorSuOrigen @story-9.17', () => {
+  const R = repo({ declara: ['src/a.js'] });
+  const measure = (name, dir = R.dir) => RC.evaluate({ files: ['src/a.js'], repo: dir, pasos: pasosDe('small-change'), modeId: 'small-change',
+    tree: profile(ownRule('codigo', 'folder', [{ repo: name, glob: 'src/**' }], ['reviewers'])) });
+  const unknown = measure('Proyecto Uno/Backend');
+  assert.deepEqual(unknown.hits, []);
+  assert.match(unknown.unmeasured.join(), /regla «codigo»: no pude saber de qué repo es/, 'sin origen no se calla');
+  git(R.dir, 'remote', 'add', 'origin', 'https://dev.azure.com/acme/Proyecto%20Uno/_git/Backend');
+  for (const name of ['Proyecto Uno/Backend', 'proyecto uno/backend', 'Backend', 'acme/Backend', path.basename(R.dir)]) assert.equal(measure(name).hits.length, 1, name);
+  for (const name of ['Proyecto Dos/Backend', 'Frontend']) {
+    const r = measure(name);
+    assert.deepEqual([r.hits, r.unmeasured], [[], []], `${name}: es otro repo, y se sabe`);
+  }
+  // la corrida en una carpeta de adentro del repo: la regla la nombra a ella, o al repo con la ruta entera
+  fs.mkdirSync(path.join(R.dir, 'api', 'src'), { recursive: true });
+  const inside = path.join(R.dir, 'api');
+  const at = (name, glob) => RC.evaluate({ files: ['src/a.js'], repo: inside, pasos: pasosDe('small-change'), modeId: 'small-change', tree: profile(ownRule('codigo', 'folder', [{ repo: name, glob }], ['reviewers'])) }).hits.length;
+  assert.deepEqual([at('api', 'src/**'), at('Backend', 'api/src/**'), at('Backend', 'src/**')], [1, 1, 0]);
+  // una copia de trabajo es el mismo repo, con el nombre de su carpeta principal
+  const copyDir = path.join(tmp('rc-copy-'), 'otra-carpeta');
+  git(R.dir, 'worktree', 'add', '-q', '-b', 'wt/otra', copyDir);
+  assert.equal(measure(path.basename(R.dir), copyDir).hits.length, 1, 'la copia lleva el nombre de la principal');
+  // con git sin contestar no se sabe en qué parte del repo está: si nada cayó en la carpeta, se dice
+  const plain = tmp('rc-sin-git-');
+  const { ownHits } = require(path.join(RAIZ, 'scripts', 'lib', 'work-rules.js'));
+  const mute = (glob) => ownHits({ files: ['src/a.js'], repo: plain, modeId: 'small-change', tree: profile(ownRule('codigo', 'folder', [{ repo: path.basename(plain), glob }], ['reviewers'])) });
+  assert.equal(mute('src/**').hits.length, 1);
+  assert.match(mute('api/src/**').unmeasured.join(), /no pude saber de qué repo es/);
+});
+
+// 🔴 Falla con: el trabajo es en una carpeta de adentro del repo, el cambio toca otra, y la regla de esa otra no suma ni avisa.
+test('T68 ReglaPropia_MiraTodoElRepo_YDiceLoDeAfuera @story-9.17', () => {
+  const R = repo();
+  const baseSha = git(R.dir, 'rev-parse', 'HEAD');
+  const inside = path.join(R.dir, 'api');
+  fs.mkdirSync(path.join(R.dir, 'src', 'cobros'), { recursive: true });
+  fs.mkdirSync(inside);
+  fs.writeFileSync(path.join(R.dir, 'src', 'cobros', 'total.js'), '1;\n');
+  fs.writeFileSync(path.join(inside, 'b.js'), '1;\n');
+  const own = (glob) => ownRule('cobros', 'folder', [{ repo: path.basename(R.dir), glob }], ['reviewers']);
+  const close = (...rules) => RC.alCerrar(marcador('small-change', { repoPath: inside, storyPath: R.story, extra: { baseSha } }), { paso: 'prepare-commit', log: sinRegistro, tree: profile(...rules) });
+  assert.deepEqual(close(own('src/cobros/**')).workMode.sumados.map((x) => [x.paso, x.regla, x.archivo]), [['reviewers', 'cobros', '../src/cobros/total.js'], ['findings', 'cobros', '../src/cobros/total.js']]);
+  assert.ok((close(ownRule('grande', 'size', { maxFiles: 1 }, ['reviewers'])).workMode.sumados || []).length, 'el tamaño cuenta los dos archivos');
+  // una carpeta escrita sin comodines alcanza lo de adentro, y no a la que empieza igual
+  for (const [glob, n] of [['src/cobros/', 2], ['src/cobros', 2], ['src/cob', 0]]) assert.equal((close(own(glob)).workMode.sumados || []).length, n, glob);
+  // lo de otro repo no se mira, y se dice
+  const other = path.join(repo().dir, 'src', 'a.js');
+  const measure = (files, ...rules) => RC.evaluate({ files, repo: R.dir, pasos: pasosDe('small-change'), modeId: 'small-change', tree: profile(...rules) });
+  assert.match(measure(['src/a.js', '../Otro/src/a.js', other], own('src/**')).unmeasured.join(), /las reglas propias no miran \.\.\/Otro\/src\/a\.js y 1 más: queda afuera del repo de este trabajo/);
+  assert.deepEqual(measure(['src/a.js', other]).unmeasured, [], 'sin reglas propias, nada que decir');
+  // una regla que sólo pide el plan de una persona no suma en un modo sin plan
+  const plan = ownRule('codigo', 'folder', [{ repo: path.basename(R.dir), glob: 'src/**' }], ['human-plan']);
+  assert.match(measure(['src/a.js'], plan).unmeasured.join(), /regla «codigo»: no suma nada: pide que una persona apruebe el plan, y este modo no tiene plan/);
+  const withPlan = RC.evaluate({ files: ['src/a.js'], repo: R.dir, pasos: pasosDe('new-feature'), modeId: 'new-feature', tree: profile(plan) });
+  assert.deepEqual([withPlan.unmeasured, withPlan.adds], [[], ['human-plan']]);
+});
+
+test('T64 ReglaPropia_AlCerrar_SumaElPasoYLoDice @story-9.17', () => {
+  const R = repo({ declara: ['src/a.tsx'] });
+  const baseSha = git(R.dir, 'rev-parse', 'HEAD');
+  const tree = profile(ownRule('pantalla', 'screen', {}, ['live-check']), ownRule('cobros', 'folder', [{ repo: path.basename(R.dir), glob: 'src/cobros/**' }], ['reviewers']));
+  const lines = [];
+  const m = marcador('small-change', { repoPath: R.dir, storyPath: R.story, extra: { baseSha } });
+  const start = RC.alCerrar(m, { paso: 'start', log: (l) => lines.push(l), tree });
+  assert.deepEqual(start.workMode.sumados.map((x) => [x.paso, x.regla]), [['live-check', 'pantalla']]);
+  assert.ok(RM.has(start, 'live-check'), 'los controles del cierre ven la prueba en vivo: la piden');
+  assert.deepEqual(lines.map((l) => [l.name, l.renglon]), [['rule-added', 'probar en vivo: lo pide la regla Regla pantalla, por src/a.tsx']]);
+  // al preparar el pull request se mira lo que cambió de verdad, aunque la historia no lo haya declarado
+  fs.mkdirSync(path.join(R.dir, 'src', 'cobros'), { recursive: true });
+  fs.writeFileSync(path.join(R.dir, 'src', 'cobros', 'total.js'), '1;\n');
+  const end = RC.alCerrar(start, { paso: 'prepare-commit', log: sinRegistro, tree });
+  assert.deepEqual(end.workMode.sumados.map((x) => [x.paso, x.regla]), [['live-check', 'pantalla'], ['reviewers', 'cobros'], ['findings', 'cobros']]);
+  assert.ok(end.stepsPending.includes('reviewers'), 'el orden frena hasta que corran');
+  // sin poder medir el diff, también cuentan las propias
+  const blind = RC.alCerrar(marcador('small-change', { repoPath: R.dir, storyPath: R.story }), { paso: 'prepare-commit', log: sinRegistro, tree });
+  assert.deepEqual(blind.workMode.sumados.map((x) => [x.paso, x.regla]), [['reviewers', null], ['findings', null], ['adversarial-pass', null], ['live-check', null]]);
+  // y sin reglas propias, nada cambia
+  assert.equal(RC.alCerrar(m, { paso: 'start', log: sinRegistro, tree: profile() }), m);
+});
+
+/** Lo que `fn` escribe en la salida de error. */
+function stderrOf(fn) {
+  const out = [];
+  const write = process.stderr.write;
+  process.stderr.write = (t) => { out.push(String(t)); return true; };
+  try { fn(); } finally { process.stderr.write = write; }
+  return out.join('');
+}
+
+// 🔴 Falla con: al cerrar «Preparar», la persona lee «paso pendiente» y no qué regla lo pidió ni por qué archivo.
+test('T66 AlCerrarPreparar_DiceLaReglaYElArchivoDeLoQueFalta @story-9.9', () => {
+  const R = repo({ declara: ['README.md'] });
+  const baseSha = git(R.dir, 'rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(R.dir, 'db'), { recursive: true });
+  fs.writeFileSync(path.join(R.dir, 'db', '0042.sql'), 'insert into t values (1);\n');
+  const close = (extra) => {
+    let out;
+    const text = stderrOf(() => { out = RC.alCerrar(marcador('small-change', { repoPath: R.dir, storyPath: R.story, extra: { baseSha, ...extra } }), { paso: 'prepare-commit', log: sinRegistro, tree: profile() }); });
+    return { out, text };
+  };
+  const missing = close({});
+  assert.equal(missing.text.match(/falta hacer revisores: lo pide la regla Base de datos, por db\/0042\.sql/g).length, 1, 'una vez, aunque sume dos pasos');
+  assert.match(missing.text, /falta hacer pase: lo pide la regla Base de datos, por db\/0042\.sql/);
+  // con esos pasos hechos no hay nada que decir
+  assert.equal(close({ stepsCompleted: ['start', 'reviewers', 'findings'], deepReviewDone: true }).text, '');
+});
+
+test('T65 ReglaPropia_LaQueNoSePuedeUsar_SeDiceAlArrancar @story-9.17', () => {
+  const R = repo({ declara: ['src/a.js'] });
+  const m = marcador('small-change', { repoPath: R.dir, storyPath: R.story });
+  const said = (tree) => stderrOf(() => assert.equal(RC.alCerrar(m, { paso: 'start', log: sinRegistro, tree }), m, 'no suma nada'));
+  assert.match(said(profile(ownRule('cobros', 'payments', {}, ['reviewers']))), /⚠️ {2}reglas de trabajo: regla «cobros»: no suma nada: .* no el tema «payments»/);
+  assert.match(said(profile(ownRule('rota', 'folder', [], ['reviewers']))), /regla «rota» no se usa/);
+  const undeclared = repo();
+  assert.match(stderrOf(() => RC.alCerrar(marcador('small-change', { repoPath: undeclared.dir, storyPath: undeclared.story }), { paso: 'start', log: sinRegistro,
+    tree: profile(ownRule('rota', 'folder', [], ['reviewers'])) })), /regla «rota» no se usa/, 'también con una historia que no declara archivos');
+  // con el diff real también: la historia no declaró nada, y recién ahí se sabe que la regla no se puede medir
+  const changed = marcador('small-change', { repoPath: undeclared.dir, storyPath: undeclared.story, extra: { baseSha: git(undeclared.dir, 'rev-parse', 'HEAD') } });
+  fs.writeFileSync(path.join(undeclared.dir, 'nuevo.js'), '1;\n');
+  assert.match(stderrOf(() => RC.alCerrar(changed, { paso: 'prepare-commit', log: sinRegistro, tree: profile(ownRule('ajena', 'folder', [{ repo: 'Otro', glob: 'src/**' }], ['reviewers'])) })),
+    /regla «ajena»: no pude saber de qué repo es/);
+  const unreadable = tmp('rc-profile-roto-');
+  fs.writeFileSync(path.join(unreadable, 'team-repos.json'), '{');
+  assert.match(said(unreadable), /team-repos\.json no se pudo leer/);
+  assert.equal(said(profile()), '', 'sin nada que decir, callado');
+  assert.equal(said(profile(ownRule('pagos', 'no-existe', {}, ['reviewers']))), '', 'una de fábrica rota no es una propia: la decide el riesgo de hoy');
+});
+
 // 🔴 Falla con: los revisores que sumó el núcleo por un hallazgo fuerte se le atribuyen después a una regla (renglón en
 //    `sumados` y `rule-added` en el registro), o se dicen «no se sabe qué lo pidió». Lo puso el núcleo y lo dice el núcleo.
 test('T57 RuleCheck_LoDelNucleo_NoSeLoAtribuyeAUnaRegla @story-9.9 @ac-18', () => {

@@ -1550,8 +1550,7 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
   }
   let res;
   try {
-    res = evaluar ? evaluar({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos })
-      : require('./rule-check.js').evaluate({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos });
+    res = (evaluar || require('./rule-check.js').evaluate)({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos, modeId: wm.id });
   } catch (e) {
     const por = String((e && e.message) || e).split('\n')[0];
     return unaPersona('no-medido', `no pude medir las reglas (${por}): el plan lo aprueba una persona`,

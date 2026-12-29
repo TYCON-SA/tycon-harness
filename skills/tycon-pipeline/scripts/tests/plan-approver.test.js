@@ -92,6 +92,23 @@ test('T6b ApproverOf_ProduccionBorrarDatosPermisos_SiempreUnaPersona @story-9.10
   assert.notEqual(otra.fuente, 'regla:dependencias');
 });
 
+// 🔴 Falla con: la regla de la organización pide que una persona apruebe el plan, y el plan lo aprueba la revisión.
+test('T6g ApproverOf_ReglaPropia_PideUnaPersona @story-9.17', () => {
+  const WR = require(path.join(RAIZ, 'scripts', 'lib', 'work-rules.js'));
+  const R = repo({ declara: ['src/a.js'] });
+  const at = (name) => ({ platform: 'github', org: 'acme', repo: name });
+  const rule = { version: 1, id: 'codigo', name: 'Código', topic: 'folder', params: [{ repo: path.basename(R.dir), glob: 'src/**' }], modes: 'all', adds: ['human-plan'], skippable: false, state: 'applied', source: 'org' };
+  const tree = fs.mkdtempSync(path.join(LAB.dir, 'perfil-'));
+  fs.writeFileSync(path.join(tree, 'team-repos.json'), JSON.stringify({ version: 1, public: at('harness'), profile: at('team-profile'), operations: at('team-operations'),
+    work_rules: Object.fromEntries([...WR.FACTORY_RULES, rule].map((r) => [r.id, r])), work_rules_factory_baseline: [...WR.FACTORY_IDS] }));
+  const m = conCasilla(marcador('new-feature', { repoPath: R.dir, storyPath: R.story }), 'by_person', false);
+  const approver = (evaluar) => PR.approverOf(base(m, { storyFile: R.story, planText: '', evaluar }));
+  assert.equal(approver((o) => RC.evaluate(o)).quien, 'revision', 'sin la regla, el modo lo deja a la revisión');
+  const own = approver((o) => RC.evaluate({ ...o, tree }));
+  assert.deepEqual([own.quien, own.fuente], ['persona', 'regla:codigo']);
+  assert.match(own.motivo, /lo exige la regla Código \(src\/a\.js\)/);
+});
+
 test('T6c ApproverOf_ReglaDeLasTresGanaAOtra @story-9.10 @ac-13', () => {
   const r = PR.approverOf(base(marcador('new-feature'), { evaluar: () => ({ ...sinReglas(), hits: [hit('pagos', ['human-plan']), hit('produccion', ['reviewers'])] }) }));
   assert.equal(r.fuente, 'regla:produccion');

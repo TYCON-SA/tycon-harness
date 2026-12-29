@@ -144,13 +144,15 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Why it exists:** So there is a single way to mark risk, which the organization sees and changes, instead of «delicate» and the short path's high risk apart.
 
-**Who uses it:** `rule-check.js`, for the name of each rule; the run does not read the organization's rules yet.
+**The organization's own rules:** a rule the organization writes (`source: org`) watches a folder, the screen or the size (how many files change in one repo), and adds its controls to a job with a mode. It never removes one: what the factory rules ask for is still decided by today's risk. The folder names its repo by name or, when two share it, with the project in front ("project/repo"). One that cannot be used is reported at the start.
+
+**Who uses it:** `rule-check.js`, for the name of each rule and what the organization's own rules add (`ownHits`); `mode-owed.js`, for what they add in the short path.
 
 **Where it is tested:** `scripts/tests/work-rules.test.js` (also the shape of the section in `team-repos.json`) and `work-rules-checks.test.js` (`convert` and the `concurrency_paths:` reader)
 
 ## skills/tycon-pipeline/scripts/lib/rule-check.js — which rule asks for each control
 
-**What it is:** It names today's high risk (`computeDelicate` with a story, `riesgoDeArchivos` without one): which rule asks for it, because of which file, and which controls the mode is missing. What the topics would see on top goes apart (`sombra`, the shadow) and is never added.
+**What it is:** It names today's high risk (`computeDelicate` with a story, `riesgoDeArchivos` without one): which rule asks for it, because of which file, and which controls the mode is missing. It also adds what the organization's own rules ask for. What the topics would see on top goes apart (`sombra`, the shadow) and is never added.
 
 **Why it exists:** So a person sees "asked by the rule Database, because of x.sql" without changing what is asked.
 
