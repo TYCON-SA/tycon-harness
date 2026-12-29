@@ -599,9 +599,11 @@ function enVezDeNegar({ evento = {}, texto = '', casa, env = process.env, plataf
 /**
  * Lo que imprime `show`: el cuadro para AskUserQuestion y el comando que se corre con el click (sale 0), o el comando de
  * siempre. «No hace falta» también sale 0, por la salida normal: no es un error, y en Windows un código distinto sería
- * otro renglón rojo antes de la firma. Lo que no se pudo mirar sale 2, por la de errores, con el mismo consejo.
+ * otro renglón rojo antes de la firma. Lo que no se pudo mirar sale 2, por la de errores, con el mismo consejo; si el
+ * freno no terminó (`retry`), el consejo es repetir: no se sabe si la firma pide el cuadro.
  */
 function textoDeShow(r) {
+  if (!r.ok && r.retry) return { codigo: 2, salida: `El freno no terminó de mirar esta firma: ${r.motivo}. No quiere decir que no haga falta el cuadro, y no se firmó nada. Repetí el mismo comando, solo, cuando la máquina esté menos cargada; si pasa tres veces, decíselo a la persona con este texto.\n` };
   // con `show -- <comando>`, el comando que se arma lleva un guion elegido por su primera palabra: si no hay cuadro,
   // se corre el que la sesión iba a correr, no ese
   const deSiempre = r.porComando ? 'Corré tu comando como siempre, solo; si pide una firma, el freno da su cuadro. Si el freno lo vuelve a cambiar por este pedido, no lo repitas: decíselo a la persona con este texto.\n'
