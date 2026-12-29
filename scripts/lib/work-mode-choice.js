@@ -1479,7 +1479,7 @@ function copyTo(o = {}) {
       nombre = require(path.join(LIB, 'signed-record-folder.js')).nombreDe(JSON.stringify(limpio));
       texto = `${JSON.stringify(limpio)}\n`;
     }
-    const rel = path.join(CARPETA, nombre).split(path.sep).join('/');
+    const rel = require(path.join(LIB, 'path-shape.js')).slashPath(path.join(CARPETA, nombre));
     const destino = path.join(hacia, CARPETA, nombre);
     if (fs.existsSync(destino)) {
       if (fs.readFileSync(destino, 'utf8') !== texto) return { code: 1, motivo: `${destino} ya existe con otro contenido: no lo piso`, copiados };
