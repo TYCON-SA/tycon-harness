@@ -891,7 +891,10 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
   let conCorrida = true;
   try { conCorrida = marcadorDe(estado, dest) !== null; } catch (_) { conCorrida = true; }
   if (!conCorrida) {
-    try { sinH = JSON.parse(fs.readFileSync(rutaPedidoSinHistoria(estado, lanza, dest), 'utf8')); } catch (_) { sinH = null; }
+    try { sinH = JSON.parse(fs.readFileSync(rutaPedidoSinHistoria(estado, lanza, dest), 'utf8')); } catch (e) {
+      if (e.code !== 'ENOENT') return no(`no pude leer el pedido de la revisión del cambio sin historia (${e.code || e.message})`);
+      sinH = null;
+    }
   }
   if (sinH && sinH.sinHistoria) { pedido = sinH; fp = rutaPedidoSinHistoria(estado, lanza, dest); } else {
     try { pedido = JSON.parse(fs.readFileSync(fp, 'utf8')); } catch (e) {

@@ -101,6 +101,8 @@ const LARGO_DE_UNA_OBSERVACION = 200;
 function estadoDeLaRevision({ stateDir, numero, workMode, firma, planSha }) {
   if (!pideRevision(workMode)) return null;
   const R = (linea, detalle = [], vigente = false) => ({ linea: `Revisar el plan: ${linea}`, detalle, vigente });
+  // lo que escribe quien corre el comando (el motivo de --sin-herramienta) llega al cuadro y al pedido en un renglón
+  const enUnRenglon = (t) => String(t || '').replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, LARGO_DE_UNA_OBSERVACION);
   let c;
   try { c = JSON.parse(fs.readFileSync(reviewPath(stateDir, numero), 'utf8')); } catch (e) {
     return e.code === 'ENOENT' ? R('no corrió (no se lanzó)') : R(`no sé si corrió (no pude leer su resultado: ${e.code || primera(e)})`);
@@ -108,10 +110,9 @@ function estadoDeLaRevision({ stateDir, numero, workMode, firma, planSha }) {
   if (!c || typeof c !== 'object') return R('no sé si corrió (su resultado no se puede leer)');
   if (((c.sinHistoria && c.sinHistoria.carrilFirmado) || null) !== (firma || null)) return R('no corrió en este camino corto (la que hay es de uno anterior)');
   // sin veredicto primero: una revisión que no midió no «corrió», ni sobre este plan ni sobre otro
-  if (!c.veredicto || c.veredicto === 'sin-veredicto') return R(`no corrió entera (${c.motivo || 'el pase no midió todo'})`);
-  if (!planSha || !c.huellas || c.huellas.plan !== planSha) return R(`corrió sobre otro plan (${c.veredicto}): el plan cambió después`);
+  if (!c.veredicto || c.veredicto === 'sin-veredicto') return R(`no corrió entera (${enUnRenglon(c.motivo) || 'el pase no midió todo'})`);
+  if (!planSha || !c.huellas || c.huellas.plan !== planSha) return R(`corrió sobre otro plan (${enUnRenglon(c.veredicto)}): el plan cambió después`);
   const hs = [...(Array.isArray(c.hallazgos) ? c.hallazgos : []), ...(Array.isArray(c.notas) ? c.notas : [])];
-  const enUnRenglon = (t) => String(t || '').replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, LARGO_DE_UNA_OBSERVACION);
   const detalle = hs.slice(0, OBSERVACIONES_EN_EL_CUADRO).map((h) => `[${enUnRenglon(h && h.lente) || '?'}] ${enUnRenglon(h && h.resumen)}`);
   if (hs.length > OBSERVACIONES_EN_EL_CUADRO) detalle.push(`y ${hs.length - OBSERVACIONES_EN_EL_CUADRO} más`);
   const cuantas = hs.length ? `${hs.length} ${hs.length === 1 ? 'observación' : 'observaciones'}` : 'sin observaciones';
@@ -171,6 +172,8 @@ function estadoDelPlan({ stateDir, numero, adhoc, abs = null }) {
   let motivo = null;
   if (plan.error) motivo = `no pude leer el plan (${plan.error})`;
   else if (plan.texto == null || !plan.texto.trim()) motivo = 'falta el plan';
+  // sin la rama (git falló o la copia no está en una), una aprobación no se puede atar a este cambio: frena
+  else if (!rama || rama === 'HEAD') motivo = 'no pude leer la rama de la copia (git falló o no está en una rama con nombre)';
   else if (apError) motivo = `no pude leer su aprobación (${apError})`;
   else if (!ap) motivo = 'falta la aprobación del plan';
   else if (!VIAS_DE_PERSONA.includes(ap.via)) motivo = `la aprobación no es de una persona (${ap.via || 'sin vía'})`;
@@ -400,7 +403,7 @@ function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = 
  * rutas relativas que cambia el pedido) toque código que el plan no nombra: entonces lo dice y no dice «aprobó» a secas.
  * Dependencias nuevas y concurrencia, sólo si dieron algo o no se pudieron medir. Y lo que todavía no corre sin historia.
  */
-function lineasDelPedido({ stateDir, repo, rama, tocados = null, owed = null }) {
+function lineasDelPedido({ stateDir, repo, rama, tocados = null, sinTocados = null, owed = null }) {
   const dir = path.join(stateDir, CARPETA);
   let nombres = [];
   try { nombres = fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch (e) {
@@ -415,6 +418,12 @@ function lineasDelPedido({ stateDir, repo, rama, tocados = null, owed = null }) 
     if (ap && real(ap.repo || '') === real(repo) && (ap.rama || null) === (rama || null)) deEste.push(ap);
   }
   // una aprobación que no se lee puede ser la de este cambio: el pedido no calla, dice que no lo sabe
+  // sin la rama, no se sabe cuál es la de este cambio: si el repo tiene alguna, se dice
+  if (!rama || rama === 'HEAD') {
+    let delRepo = false;
+    for (const n of nombres) { try { const ap = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); delRepo = delRepo || real((ap && ap.repo) || '') === real(repo); } catch (_) { delRepo = true; } }
+    return delRepo ? ['Aprobó el plan: no se pudo leer la rama de la copia, así que no sé si hay un plan aprobado para este cambio'] : [];
+  }
   if (!deEste.length) return ilegibles ? [`Aprobó el plan: no se pudo leer quién (${ilegibles} aprobación(es) ilegible(s))`] : [];
   const ap = deEste.sort((a, b) => String(a.en).localeCompare(String(b.en))).pop();
   const ahora = ap.plan ? leerPlan(path.join(repo, ap.plan)) : { texto: null };
@@ -430,9 +439,11 @@ function lineasDelPedido({ stateDir, repo, rama, tocados = null, owed = null }) 
   }
   const nombrado = (f) => archivos.has(limpia(f)) || carpetas.some((c) => limpia(f).startsWith(c));
   const deMas = Array.isArray(tocados) ? tocados.filter((f) => codigo(f) && !nombrado(f)) : [];
-  const lineas = [ahora.sha !== ap.planSha ? 'Aprobó el plan: una persona, pero el plan cambió después: así no lo aprobó nadie'
-    : deMas.length ? `Aprobó el plan: una persona; el código toca además lo que el plan no nombra: ${deMas.join(', ')}`
-      : 'Aprobó el plan: una persona'];
+  const lineas = [!ap.plan || ahora.texto == null ? `Aprobó el plan: una persona, pero no pude leer el plan (${ahora.error || (ap.plan ? 'ya no está' : 'la aprobación no dice dónde está')})`
+    : ahora.sha !== ap.planSha ? 'Aprobó el plan: una persona, pero el plan cambió después: así no lo aprobó nadie'
+      : deMas.length ? `Aprobó el plan: una persona; el código toca además lo que el plan no nombra: ${deMas.join(', ')}`
+        : sinTocados ? `Aprobó el plan: una persona; no se pudo medir si el código toca lo que el plan no nombra (${sinTocados})`
+          : 'Aprobó el plan: una persona'];
   if (ilegibles) lineas.push(`además hay ${ilegibles} aprobación(es) que no se pudieron leer: puede que la última no sea esta`);
   const d = ap.dependencias || {};
   if (d.archivo) lineas.push(`cambia dependencias (${d.archivo})`);

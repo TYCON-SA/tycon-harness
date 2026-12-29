@@ -679,7 +679,9 @@ function prLine(o = {}) {
   const tandas = vig.map((r) => r.tanda);
   // quién aprobó el plan, sólo si algún modo vigente tiene «Aprobar el plan»; lo que sumó cada regla, siempre
   const conAprobacion = vig.some((r) => require(path.join(LIB, 'run-mode.js')).stepsFor(r.copia).includes('approve-plan'));
-  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion });
+  // un cambio sin historia con su plan aprobado lo dice su renglón: quién aprobó el plan sale una vez
+  const sinHistoria = lineasDelPlanSinHistoria({ repo: real(o.repo || process.cwd()), base: o.base, casa: casaDe(o) });
+  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion: conAprobacion && !sinHistoria.length });
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
@@ -689,8 +691,7 @@ function prLine(o = {}) {
     lines.push(...miradasQueCorren(r.copia));
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
-  lines.push(...plan.lineas);
-  lines.push(...lineasDelPlanSinHistoria({ repo: real(o.repo || process.cwd()), base: o.base, casa: casaDe(o) }));
+  lines.push(...plan.lineas, ...sinHistoria);
   // lo que llegó después y no le cambió el modo
   const demas = aceptados.filter((r) => vigentes.some((v) => v.tanda === r.tanda && Date.parse(v.en) < Date.parse(r.en)));
   lines.push(...new Set(demas.map((r) => noCuenta(`«${una(r.nombre, 60)}» no lo eligió una persona, y pide menos que el modo del cambio`))), ...sinLeer);
@@ -766,13 +767,14 @@ function porQueAprobo(l) {
  */
 function lineasDelPlanSinHistoria({ repo, base, casa }) {
   try {
-    const rama = ramaDe(repo);
-    if (!rama || rama === 'HEAD') return [];
+    // sin rama o sin diff, la pieza lo dice (sólo si hay una aprobación de este repo): no se calla
+    const rama = ramaDe(repo) || null;
     const b = baseDe(repo, base);
     const mb = b ? puntoComun(repo, b) : null;
     const diff = mb ? git(repo, ['diff', '--name-only', '-z', mb]) : null;
     const tocados = diff == null ? null : diff.split('\0').filter(Boolean);
-    return require(path.join(LIB, 'storyless-plan.js')).lineasDelPedido({ stateDir: stateDir(casa), repo, rama, tocados });
+    const sinTocados = diff != null ? null : !b ? 'no encontré la base' : !mb ? `git merge-base con ${b} falló` : 'git diff falló';
+    return require(path.join(LIB, 'storyless-plan.js')).lineasDelPedido({ stateDir: stateDir(casa), repo, rama, tocados, sinTocados });
   } catch (e) {
     return [`Aprobó el plan: no se pudo leer quién (${String((e && e.message) || e).split('\n')[0]})`];
   }

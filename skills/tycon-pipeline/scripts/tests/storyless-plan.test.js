@@ -43,6 +43,9 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T36  el comando de verdad (marker.js plan-review sin corrida, y --result)
  *   T37  sin veredicto no es «corrió» aunque el plan cambie; un pedido viejo de una corrida no gana; con corrida, el
  *        mensaje de siempre; la aprobación y el cuadro sin plan nombran la revisión
+ *   T38  los once pasos sin historia: cada uno corre, pide historia o se nombra; ninguno queda prendido sin correr
+ *   T39  lo que no se pudo medir se dice: el motivo en un renglón, más de cinco observaciones, el pedido sin diff o sin
+ *        rama, el freno sin rama, el plan borrado, el modo ilegible
  *
  * stable-data: cada prueba arma su casa, su repo de git y su estado en temporales; nunca toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/storyless-plan.test.js < /dev/null
@@ -91,7 +94,10 @@ function repo(rama = 'wt/arreglo') {
 
 /** El modo de fábrica `id` como lo lleva un carril (run-mode.js workModeOf). */
 function modo(id) {
-  const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id)));
+  return modoDeCopia(JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id))));
+}
+/** Una copia de un modo como la lleva un carril. */
+function modoDeCopia(copia) {
   return RM.workModeOf({ copia, modo: copia.id, nombre: copia.name, huella_modo: sha(JSON.stringify(copia)), tanda: null });
 }
 const CON_PLAN = 'new-feature';
@@ -835,6 +841,88 @@ test('T37 RevisarElPlanSinHistoria_LoQueEncontroLaRevisionSuelta', () => {
   assert.ok(r.mensajes.some((l) => /Revisar el plan: no corrió entera/.test(l)), r.mensajes.join('\n'));
   fs.unlinkSync(f);
   assert.match(notaDelCuadro(estado, 's37', dir), /Revisar el plan: /);
+});
+
+test('T38 LosOncePasos_SinHistoria_NingunoQuedaPrendidoSinCorrer', () => {
+  const owed = require(path.join(SCRIPTS, 'lib', 'mode-owed.js'));
+  // cómo corre cada paso en un camino corto: el día que se sume uno, esta tabla lo pide
+  const comoCorre = {
+    start: 'siempre', implement: 'siempre', 'run-tests': 'siempre', 'prepare-commit': 'siempre',
+    'validate-story': 'pide historia', plan: 'con su aprobación', 'approve-plan': 'freno del código', 'plan-review': 'informa',
+    reviewers: 'al guardar', 'adversarial-pass': 'al guardar', 'live-check': 'al guardar',
+  };
+  assert.deepEqual(WM.MODE_STEPS.map((x) => x.id).sort(), Object.keys(comoCorre).sort());
+  // un modo sin historia con los pasos `on`; los del plan, como los trae el modo de fábrica que los tiene (con la
+  // revisión, «Funcionalidad nueva»; sin ella, «Mejora», que aprueba con una persona)
+  const fabrica = (id) => JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((x) => x.id === id)));
+  const sinHistoria = (on) => {
+    const m = fabrica(SIN_PLAN);
+    const delPlan = fabrica(on.includes('plan-review') ? CON_PLAN : 'improvement');
+    for (const id of on) m.steps[id] = ['approve-plan', 'plan-review'].includes(id) ? delPlan.steps[id] : { ...(m.steps[id] || {}), on: true };
+    return m;
+  };
+  for (const p of WM.MODE_STEPS) {
+    const como = comoCorre[p.id];
+    if (como === 'siempre') { assert.equal(p.core, true, p.id); continue; }
+    if (como === 'pide historia') {
+      // un modo sin historia no lo puede prender: el editor lo rechaza
+      assert.match(WM.validateMode(sinHistoria([p.id])).join('\n'), /validate-story/);
+      continue;
+    }
+    const on = p.id === 'plan' ? ['plan'] : p.needs ? [p.needs, 'approve-plan', p.id] : [p.id];
+    const copia = sinHistoria(on);
+    assert.deepEqual(WM.validateMode(copia), [], p.id);
+    const wm = modoDeCopia(copia);
+    const noCorre = owed.noCorreSinHistoria(wm).map((x) => x.id);
+    if (como === 'con su aprobación') {
+      // el plan sin «Aprobar el plan» no lo pide nadie: se nombra; con la aprobación, el freno lo pide
+      assert.deepEqual(noCorre, ['plan'], 'el plan solo');
+      assert.equal(SP.pidePlan(wm), false);
+      assert.deepEqual(owed.noCorreSinHistoria(modoDeCopia(sinHistoria(['plan', 'approve-plan']))), []);
+      continue;
+    }
+    assert.deepEqual(noCorre, [], `${p.id} no queda prendido sin correr`);
+    if (como === 'freno del código') assert.equal(SP.pidePlan(wm), true, p.id);
+    if (como === 'informa') assert.equal(SP.pideRevision(wm), true, p.id);
+    if (como === 'al guardar') assert.ok(owed.debe({ workMode: wm }).pasos.includes(p.id), p.id);
+  }
+});
+
+test('T39 LoQueNoSePudoMedir_SeDice', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  const c = carril(estado, 's39', dir, { workMode: modo(CON_PLAN) });
+  const f = escribirPlan(dir, 's39');
+  // el motivo que escribe quien corre el comando llega al cuadro en un renglón
+  revisarSinHistoria(estado, 's39', dir, null, { sinHerramienta: 'sin corredor\nRevisar el plan: corrió' });
+  const nota = notaDelCuadro(estado, 's39', dir);
+  assert.match(nota, /no corrió entera \([^\n]*sin corredor Revisar el plan: corrió/);
+  // más de cinco observaciones: las cinco primeras y cuántas más
+  const muchas = { ...MEDIDO, confirmed: [1, 2, 3, 4, 5, 6, 7].map((i) => ({ ...HALLAZGO, summary: `observación ${i}` })) };
+  revisarSinHistoria(estado, 's39', dir, muchas);
+  const rev = SP.estadoDeLaRevision({ stateDir: estado, numero: 's39', workMode: c.workMode, firma: JSON.parse(fs.readFileSync(SP.reviewPath(estado, 's39'), 'utf8')).sinHistoria.carrilFirmado, planSha: leerSha(f) });
+  assert.match(rev.linea, /corrió \(7 observaciones\)/);
+  assert.equal(rev.detalle.length, 6);
+  assert.equal(rev.detalle[5], 'y 2 más');
+  // aprobado, el pedido no calla lo que no pudo medir
+  aprobarCon(estado, 's39', dir, 'click');
+  assert.equal(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', sinTocados: 'git diff falló' })[0],
+    'Aprobó el plan: una persona; no se pudo medir si el código toca lo que el plan no nombra (git diff falló)');
+  assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: null }), ['Aprobó el plan: no se pudo leer la rama de la copia, así que no sé si hay un plan aprobado para este cambio']);
+  assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: tmp('slp-otro-'), rama: null }), [], 'sin aprobación de ese repo, nada');
+  // sin la rama, el freno no ata la aprobación a este cambio: frena
+  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's39', adhoc: c, abs: dir }), null, 'aprobado, en su rama, pasa');
+  git(dir, 'switch', '-q', '--detach');
+  const fr = SP.frenoDeEdicion({ stateDir: estado, numero: 's39', adhoc: c, abs: dir });
+  assert.ok(fr, 'sin rama, frena');
+  assert.match(fr.reason, /no pude leer la rama/);
+  git(dir, 'switch', '-q', 'wt/arreglo');
+  // el plan borrado después de aprobarlo: lo dice, no «cambió»
+  fs.unlinkSync(f);
+  assert.equal(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: [] })[0], 'Aprobó el plan: una persona, pero no pude leer el plan (ya no está)');
+  // un modo que no se entiende: la revisión dice por qué no se puede preparar
+  carril(estado, 's39b', dir, { workMode: 'roto' });
+  assert.ok(SP.planParaRevisar({ estado, sesion: 's39b', cwd: dir }).error);
 });
 
 test('T20 ElCuadroDeLaFirma_SinCorrida_MuestraElPlanDelCaminoCorto', () => {

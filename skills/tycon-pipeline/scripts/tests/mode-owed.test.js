@@ -309,13 +309,20 @@ test('T11 Guardar_ModoIlegible_PideTodo', (t) => {
 });
 
 test('T12 NoCorreSinHistoria_LaUnicaLista', () => {
-  // el plan y «Revisar el plan» ya corren sin historia: la lista queda vacía para todos los modos de fábrica
+  // el plan con su aprobación y «Revisar el plan» ya corren sin historia: vacía para todos los modos de fábrica
   const espera = { 'new-feature': [], improvement: [], 'small-change': [], urgent: [] };
   for (const [id, lista] of Object.entries(espera)) {
     assert.deepEqual(pieza().noCorreSinHistoria(deFabrica(id)), lista, `${id}, la copia del modo`);
     assert.deepEqual(pieza().noCorreSinHistoria(escrito(deFabrica(id))), lista, `${id}, lo escrito en el carril`);
   }
   for (const nada of [null, undefined, 'roto', {}]) assert.deepEqual(pieza().noCorreSinHistoria(nada), []);
+  // un modo propio que arma el plan sin aprobarlo: sin historia nadie lo pide, y se nombra
+  const soloPlan = JSON.parse(JSON.stringify(deFabrica('small-change')));
+  soloPlan.steps.plan = { ...(soloPlan.steps.plan || {}), on: true };
+  assert.deepEqual(pieza().noCorreSinHistoria(soloPlan), [{ id: 'plan', nombre: 'Armar el plan' }], 'la copia del modo');
+  assert.deepEqual(pieza().noCorreSinHistoria(escrito(soloPlan)), [{ id: 'plan', nombre: 'Armar el plan' }], 'lo escrito en el carril');
+  // y se lee simple, con su frase
+  assert.equal(pieza().aviso({ workMode: escrito(soloPlan) }), 'Sin historia, este modo no pide el plan, porque nadie lo aprueba.');
 });
 
 // ── el nivel del modo y la suspensión, por los comandos ─────────────────────────────────────────────────────────────
