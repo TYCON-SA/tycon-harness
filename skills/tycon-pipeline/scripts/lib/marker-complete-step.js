@@ -423,7 +423,7 @@ function cierreAccionesDeAntes(c) {
       process.exit(5);
     }
   }
-  if (nuevo && !enElClick(c)) for (const id of ids) accionesExtra(marker, id, 'before', 'pendientes', n);
+  if (nuevo && !enElClick(c)) for (const id of ids) accionesAntesDeCerrar(marker, id, n);
 }
 
 /** «Armar el plan»: lo que el plan da por cierto del código, comprobado en el repo. */
@@ -536,8 +536,9 @@ function guardarLoFirmado(c) {
   const { marker, nuevo, n } = c;
   if (!marker.planApproval.planSha) return undefined;
   const ac = (nuevo && marker.workMode && marker.workMode.acciones) || {};
-  const sigue = require('./extra-actions.js').nextStep({ stepsPending: (marker.stepsPending || []).filter((s) => s !== 'approve-plan') });
-  if (!['approve-plan.before', 'approve-plan.after', `${sigue}.before`].some((k) => (ac[k] || []).length)) return undefined;
+  const EA = require('./extra-actions.js');
+  const sigue = EA.nextStep({ stepsPending: (marker.stepsPending || []).filter((s) => s !== 'approve-plan') });
+  if (![...EA.momentsBeforeClosing('approve-plan').map((x) => x.join('.')), 'approve-plan.after', `${sigue}.before`].some((k) => (ac[k] || []).length)) return undefined;
   marker.planApproval.stepOpen = estaCorrida(marker);
   marker.lastTouch = nowIso();
   writeMarker(marker);
@@ -875,7 +876,7 @@ function cierreAprobarElPlan(c) {
     }
     if (conPersona(firmaPlan.via)) return guardarLoFirmado(c);
     // sin persona no hay click que cuidar: las de antes, que `enElClick` dejó para después, corren acá
-    if (c.nuevo && enElClick(c)) accionesExtra(marker, 'approve-plan', 'before', 'pendientes', n);
+    if (c.nuevo && enElClick(c)) accionesAntesDeCerrar(marker, 'approve-plan', n);
   }
   return undefined;
 }
@@ -1927,10 +1928,7 @@ function anotarElPasoHecho(c) {
   process.stdout.write(JSON.stringify(marker, null, 2));
   // con el paso cerrado, las acciones de antes del paso que sigue, una sola vez por corrida: una falla avisa y no
   // reabre lo cerrado (lo que frena, lo frena al cerrar ese paso o al editar código antes de Programar)
-  if (nuevo) {
-    const sigue = require('./extra-actions.js').nextStep(marker);
-    if (sigue) accionesExtra(marker, sigue, 'before', 'sin-correr', n, { frena: false });
-  }
+  if (nuevo) for (const id of require('./extra-actions.js').startingSteps(marker)) accionesExtra(marker, id, 'before', 'sin-correr', n, { frena: false });
   if (nuevo) decirRenglonDelPaso(marker, paso);
   avisarContextoAlCerrar(ids);
 }
@@ -1949,6 +1947,11 @@ const CIERRES_DEL_PASO = [
 function cmdCompleteStep(nRaw, flags) {
   const c = contextoDelCierre(nRaw, flags);
   for (const cierre of CIERRES_DEL_PASO) if (cierre(c) === PASO_SIN_CERRAR) return;
+}
+
+/** Las que el cierre de `paso` corre primero (extra-actions.js `momentsBeforeClosing`), si no corrieron o si frenan y fallaron. */
+function accionesAntesDeCerrar(marker, paso, n) {
+  for (const [id, momento] of require('./extra-actions.js').momentsBeforeClosing(paso)) accionesExtra(marker, id, momento, 'pendientes', n);
 }
 
 /**
@@ -2016,5 +2019,5 @@ function decirRenglonDelPaso(marker, paso) {
 
 module.exports = {
   pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, frenarFiltrada, cmdCompleteStep, avisarContextoAlCerrar,
-  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto, CIERRES_DEL_PASO,
+  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto, CIERRES_DEL_PASO, accionesExtra,
 };

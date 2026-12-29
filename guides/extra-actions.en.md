@@ -7,8 +7,9 @@ Spanish: [extra-actions.md](extra-actions.md).
 ## What an extra action is
 
 A command that runs at a fixed moment of the run: before or after a step, at the root of the repo, with no shell in
-between. It decides nothing about the run: it does not approve, skip steps or change the code. If it fails, the failure
-is logged; if the mode says «stop on fail», the run waits until it succeeds.
+between. It is for sending a notice or talking to another system, not for touching the code. It decides nothing about
+the run either: it does not approve or skip steps. If it fails, the failure is logged; if the mode says «stop on fail»,
+the run waits until it succeeds.
 
 ## Where it lives
 
@@ -57,13 +58,11 @@ node skills/tycon-pipeline/scripts/lib/extra-actions.js list --repo <repo> [--js
 
 ## Which steps take one
 
-The steps that do the work: Start, Plan, Approve the plan, Implement and Prepare the pull request. Not the control steps
-(Validate the story, Review the plan, Run the tests, Reviewers, Deep review and Live check): an action there could touch
-what the control measures. Not a step the mode has turned off either: it would never run.
+Any of the eleven steps, in any mode. That includes the control steps: Validate the story, Review the plan, Run the
+tests, Reviewers, Deep review and Live check.
 
-A mode with an action on a control step or on a step that is off is not valid: the harness does not use it and says
-which step has the problem. If it changed a factory mode, the factory one stays. An old copy of the mode that still has
-one does not run it and logs it (`extra-action-ignored`).
+On a step the mode has turned off, the action stays in place and does not run: it runs once the step is turned on. The
+start of the run says which ones they are, and they are logged (`extra-action-ignored`).
 
 When each one runs:
 
@@ -71,6 +70,15 @@ When each one runs:
 - **After a step**: when it is closed, once its own checks pass, before it is marked done.
 - **Before a step**: when the previous one is closed, once per run. If it did not succeed, it runs again when that step
   is closed.
+
+Three steps do not close like the others:
+
+- **Review the plan** is part of «Approve the plan»: the actions before it run once the plan is written, and the ones
+  after it, when the plan is approved.
+- **Deep review**: the actions before it run right before preparing what it will look at, and the ones after it, with its
+  result. If the review is skipped because the change does not need it, they do not run.
+- **Live check**: the actions before it run when everything earlier is closed, and the ones after it, when the check
+  passed.
 
 If the run changes mode halfway, the actions of the current copy run; the ones that already succeeded are not repeated.
 

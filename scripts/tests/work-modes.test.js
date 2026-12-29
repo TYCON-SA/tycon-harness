@@ -510,15 +510,10 @@ test('T2 WorkModes_Actions_Forma @story-9.14 @ac-2', () => {
   assert.equal(r.active.find((m) => m.id === 'improvement').source, 'factory', 'vuelve el de fábrica');
 });
 
-test('T3 WorkModes_Actions_PasosDeControl @story-9.14 @ac-3', () => {
+test('T3 WorkModes_Actions_EnLosOncePasos @story-9.14 @ac-3', () => {
   assert.deepEqual([...WM.CONTROL_STEPS], ['validate-story', 'plan-review', 'run-tests', 'reviewers', 'adversarial-pass', 'live-check']);
-  for (const paso of WM.CONTROL_STEPS) {
-    const ps = WM.validateMode(conAccion('new-feature', paso, 'after', [{ action: 'p/a' }]), { key: 'new-feature' });
-    assert.ok(ps.some((p) => p.includes(`${paso}: es un paso de control: no lleva acciones extra`)), `${paso}: ${JSON.stringify(ps)}`);
-  }
-  const permitidos = WM.STEP_IDS.filter((s) => !WM.CONTROL_STEPS.includes(s));
-  assert.deepEqual(permitidos, ['start', 'plan', 'approve-plan', 'implement', 'prepare-commit']);
-  for (const paso of permitidos) {
+  assert.equal(WM.STEP_IDS.length, 11);
+  for (const paso of WM.STEP_IDS) {
     for (const momento of ['before', 'after']) {
       assert.deepEqual(WM.validateMode(conAccion('new-feature', paso, momento, [{ action: 'p/a', stop_on_fail: true }]), { key: 'new-feature' }), [], `${paso}.${momento}`);
     }
@@ -549,16 +544,15 @@ test('WorkModes_PasosDelModo_SalenDeLaTablaDePasos — los mismos pasos y depend
   assert.deepEqual(STEPS.map((s) => s.id).filter((id) => !corridos.has(id)), []);
 });
 
-test('T34 WorkModes_AccionEnPasoApagado @story-9.14 @ac-34', () => {
-  // con el paso apagado nada corre su acción: el modo no vale, en vez de prometer una que nunca corre
+test('T34 WorkModes_AccionEnPasoApagado_QuedaPuesta @story-9.14 @ac-34', () => {
+  // el modo sigue valiendo y conserva la acción: corre el día que el paso se prende
   for (const momento of ['before', 'after']) {
-    const m = conAccion('improvement', 'approve-plan', momento, [{ action: 'p/a', stop_on_fail: true }]);
-    assert.deepEqual(WM.validateMode(m, { key: 'improvement' }), [], 'prendido, vale');
-    m.steps['approve-plan'].on = false;
-    assert.ok(WM.validateMode(m, { key: 'improvement' }).some((p) => p.includes('steps.approve-plan.actions: el paso está apagado: no lleva acciones extra')));
+    const m = conAccion('improvement', 'live-check', momento, [{ action: 'p/a', stop_on_fail: true }]);
+    assert.equal(m.steps['live-check'].on, false, 'control: «Mejora» no prueba en vivo');
+    const r = WM.completeMode(m, { key: 'improvement' });
+    assert.deepEqual(r.problems, []);
+    assert.deepEqual(r.mode.steps['live-check'].actions[momento], [{ action: 'p/a', stop_on_fail: true }]);
   }
-  const sinAcciones = factory('improvement'); sinAcciones.steps['approve-plan'].on = false;
-  assert.ok(!WM.validateMode(sinAcciones, { key: 'improvement' }).some((p) => /acciones extra/.test(p)), 'apagado y sin acciones, nada que decir');
 });
 
 test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {

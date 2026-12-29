@@ -280,14 +280,14 @@ function problemsOf(mode, { key } = {}) {
 
 /**
  * Los problemas de las acciones extra de un paso: `{ before: [...], after: [...] }`, cada renglón
- * `{ action: "<paquete>/<id>", stop_on_fail?: true|false }`, sin repetidas ni más de ACTIONS_MAX por momento, y ninguna
- * en un paso de control ni en uno apagado. No mira si el paquete está instalado: eso depende de la máquina y se mide al correr.
+ * `{ action: "<paquete>/<id>", stop_on_fail?: true|false }`, sin repetidas ni más de ACTIONS_MAX por momento. Van en
+ * cualquier paso; las de uno apagado quedan puestas y corren cuando se prende. No mira si el paquete está instalado: eso
+ * depende de la máquina y se mide al correr.
  */
-function actionProblems(stepId, { on, actions }, add) {
+function actionProblems(stepId, { actions }, add) {
   const at = `steps.${stepId}.actions`;
   if (!isObject(actions)) { add(at, `tiene que ser un objeto con ${ACTION_MOMENTS.join(' y ')} (es ${show(actions)})`); return; }
   for (const k of Object.keys(actions)) if (!ACTION_MOMENTS.includes(k)) add(`${at}.${k}`, `clave desconocida (vale ${show(actions[k])})`);
-  let alguna = false;
   for (const momento of ACTION_MOMENTS) {
     const lista = actions[momento];
     const where = `${at}.${momento}`;
@@ -298,7 +298,6 @@ function actionProblems(stepId, { on, actions }, add) {
     lista.forEach((row, i) => {
       const w = `${where}[${i}]`;
       if (!isObject(row)) { add(w, `tiene que ser un objeto con action y, si hace falta, stop_on_fail (es ${show(row)})`); return; }
-      alguna = true;
       for (const k of Object.keys(row)) if (!ACTION_ROW_KEYS.includes(k)) add(`${w}.${k}`, `clave desconocida (vale ${show(row[k])})`);
       if (typeof row.action !== 'string' || !ACTION_REF_RE.test(row.action)) {
         add(`${w}.action`, `tiene que ser el nombre <paquete>/<id> de una acción, en minúsculas con guiones (es ${show(row.action)})`);
@@ -307,8 +306,6 @@ function actionProblems(stepId, { on, actions }, add) {
       if (row.stop_on_fail !== undefined && typeof row.stop_on_fail !== 'boolean') add(`${w}.stop_on_fail`, `tiene que ser true o false (es ${show(row.stop_on_fail)})`);
     });
   }
-  if (alguna && CONTROL_STEPS.includes(stepId)) add(at, `${stepId}: es un paso de control: no lleva acciones extra`);
-  if (alguna && on === false) add(at, 'el paso está apagado: no lleva acciones extra');
 }
 
 /**
