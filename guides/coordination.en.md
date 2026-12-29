@@ -285,9 +285,10 @@ it on the spot with `coordination.js close`. The one that handed its pull reques
 to get in (below, «The pull request is handed off when opened»). `stop` is only for the one that will be resumed soon: a
 stopped session leaves its temporary files on the disk and stays in the app's list.
 
-- **On closing, what was left unpushed is decided.** It is pushed, or discarded: the reason is written in the task and
-  then it is deleted, the branch too, because with the branch not in, `close` does not close. No old folder is left
-  without a decision.
+- **On closing, what was left unpushed is decided.** What is already in `main` is cleaned up without asking. What is
+  not is pushed or discarded. Discarding it is decided by the person, seeing what it contains: the coordinator proposes it
+  with its reason and deletes nothing before their yes. With the yes, the reason is written in the task and it is deleted,
+  the branch too, because with the branch not in, `close` does not close. No old folder is left without a decision.
 - **Stopped sessions are reviewed at the start of a coordination shift and at every change of coordinator.**
   `claude agents --json --all` shows them. Each one is closed with `coordination.js close --id <background id>`, or the
   reason not to is stated.

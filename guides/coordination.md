@@ -274,9 +274,10 @@ la cierra ahí mismo con `coordination.js close`. La que traspasó su pedido al 
 pedido se traspasa al abrirlo»). `stop` queda sólo para la que se va a retomar pronto: una sesión parada deja en el disco
 sus archivos temporales y sigue en la lista de la app.
 
-- **Al cerrar se decide lo que quedó sin subir.** Se sube, o se descarta: se anota el motivo en la ficha y
-  después se borra, también la rama, porque con la rama sin entrar `close` no cierra. Ninguna carpeta vieja queda sin
-  decisión.
+- **Al cerrar se decide lo que quedó sin subir.** Lo que ya está en `main` se limpia sin preguntar. Lo que no
+  está se sube o se descarta. Descartarlo lo decide la persona, viendo qué contiene: la coordinadora se lo propone con su
+  motivo y no borra nada antes de su sí. Con el sí, se anota el motivo en la ficha y se borra, también la rama, porque
+  con la rama sin entrar `close` no cierra. Ninguna carpeta vieja queda sin decisión.
 - **Las paradas se revisan al empezar la jornada de coordinación y en cada relevo.** `claude agents --json --all` las
   muestra. Cada una se cierra con `coordination.js close --id <id de fondo>`, o se dice por qué no.
 
