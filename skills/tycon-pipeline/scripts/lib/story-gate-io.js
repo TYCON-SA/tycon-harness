@@ -68,10 +68,12 @@ function defaultInstalledRoots() {
  * desarrollador, donde la copia es de quien la edita. Es lo instalado en una máquina con el arnés en un clon.
  */
 function installedCommit(arbol) {
+  // una fuente cuya carpeta ya no está no es esta copia, y no corta la búsqueda de las que siguen
+  const esEsta = (x) => { try { return fs.realpathSync.native(x.dir) === arbol; } catch { return false; } };
   try {
     const s = readJson(path.join(stateDirOf(os.homedir()), 'harness-state.json'));
-    return (s.mode === 'managed' && s.sources.find((x) => fs.realpathSync.native(x.dir) === arbol).commit) || null;
-  } catch { return null; }
+    return (s.mode === 'managed' && s.sources.find(esEsta).commit) || null;
+  } catch { return null; } // sin estado o sin esta copia: el freno sigue como sin instalación, que es frenar
 }
 
 const STALE_HOURS = 6; // mismo TTL que los markers ajenos en on-prompt.js

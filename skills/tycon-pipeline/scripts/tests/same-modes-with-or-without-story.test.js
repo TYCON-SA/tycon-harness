@@ -42,6 +42,9 @@ function conPruebas() {
   pon('test/a.test.js', "require('node:test')('T1 a @story-9.9 @ac-1', () => { require('node:assert').ok(require('fs').existsSync(`${__dirname}/../src/a.zig`)); });\n");
   git(E.dir, 'add', '-A');
   git(E.dir, 'commit', '-qm', 'base con pruebas');
+  // la base va en main: en la rama contaría como un cambio que nadie revisó
+  git(E.dir, 'branch', '-f', 'main', 'HEAD');
+  git(E.dir, 'push', '-q', 'origin', 'HEAD:main');
   return { ...E, pon };
 }
 const cerrar = (E, sid, paso) => {

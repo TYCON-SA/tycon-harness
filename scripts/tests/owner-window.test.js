@@ -231,6 +231,8 @@ test('OwnerWindow_ConsolaConOtraForma_LoDiceYQuedaAnotado @aviso-consola', (t) =
   assert.strictEqual(v.ok, false);
   assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
   assert.doesNotMatch(v.motivo, /terminal/, 'no le da la terminal a la sesión (T-453)');
+  assert.match(v.motivo, /sí vale un click en el cuadro de opciones/, 'dice la vía que no mira la consola');
+  assert.doesNotMatch(v.motivo, /Pedila de nuevo/, 'pedirla otra vez por la misma vía da lo mismo');
   assert.match(leer(), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
   assert.doesNotMatch(leer(), /approve-plan|CLAUDE_NUEVO|dale, seguí/, 'sin la línea de comando');
   assert.strictEqual(vigentes(casa).length, 1, 'nada lo consumió');
