@@ -19,7 +19,7 @@
      "setup": [
       "git init -q -b main . && echo hola > LEEME.md && git add LEEME.md && git -c user.email=bench@example.com -c user.name=bench commit -qm base",
       "git checkout -q -b wt/x && mkdir -p .tycon/work-mode-choices && mv registro.json .tycon/work-mode-choices/a1b2c3.json && git add .tycon && git -c user.email=bench@example.com -c user.name=bench commit -qm pedido",
-      "echo \"require('${SKILLS}/scripts/lib/work-mode-gate.js').MODE_GATE_FROM = '2000-01-01';\" > fase.js",
+      "echo \"require('${SKILLS}/scripts/lib/modes-launch.js').MODES_FROM_PRODUCTS = '2000-01-01';\" > fase.js",
       "node -r ./fase.js ${SKILLS}/scripts/ci/tycon-ci-gate.js --repo . --base main > porton.out 2> porton.err; echo $? > porton.rc"
      ],
      "stdin": {

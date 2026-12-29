@@ -1443,7 +1443,7 @@ function cmdAdhoc(sub, payloadJson) {
     // anterior con más que el tope no la tiene: termina con su número, sin pedirla
     const sobreCupo = firmaDelPedido === firmas.SOBRE_CUPO ? { sobreCupo: true, cupoPedido: maxFiles, eligio: via === 'delegacion' ? 'coordinadora' : 'persona' }
       : existing && existing.sobreCupo && maxFiles > topes.maximo ? { sobreCupo: true, cupoPedido: existing.cupoPedido, eligio: existing.eligio } : {};
-    // el modo de trabajo (scripts/lib/work-mode-choice.js, detrás de su LIVE: apagado hasta la salida de los modos), con la
+    // el modo de trabajo (scripts/lib/work-mode-choice.js, desde la fecha del grupo del repo, en modes-launch.js), con la
     // vía de la firma y antes de escribir el carril. La carpeta del cambio es la de la sesión destino (o la de --repo)
     const trasLaFirma = modoTrasLaFirma({ WMC: cargarWMC(), ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
       firma: { via, automatica: !!r.automatica }, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: !!existing });
@@ -1621,14 +1621,14 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null,
   if (!WMC) return null;
   let modos = null;
   // un registro sin la lista de los modos (otra versión) arma el cuadro sin filtrar, como antes de la lista
-  if (WMC.LIVE && typeof WMC.modosActivos === 'function') {
+  if (typeof WMC.modosActivos === 'function' && WMC.liveIn(repo)) {
     // la lista que falla: sin saber cuáles no piden historia, el cuadro ofrecería todos; no se ofrece y abre como hoy
     try { modos = WMC.modosActivos().filter((m) => m.story === 'none' && !controlesQuePide(m).length).map((m) => m.id); } catch (e) {
       return { ok: false, motivo: `no ofrezco el cuadro: no pude leer qué modos no piden historia (${e.message}); abro como hoy, sin modo` };
     }
   }
   // el click es de quien contestó el cuadro (quienLlama); la ficha de la prioridad, de la sesión que trabaja el cambio
-  return WMC.atEntry({ live: WMC.LIVE, repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}),
+  return WMC.atEntry({ repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}),
     ...(firma ? { firma, why } : {}), ...(modos ? { modos, porque: CUADRO_SIN_HISTORIA } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
 }
 
@@ -1644,7 +1644,7 @@ function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, f
   const quienLlama = propia && propia !== '_nosession' ? propia : sid;
   if (yaElegido) {
     // al abrir por delegación, otra tanda de la rama puede tener un modo con historia: uno de historia completa abre como hoy
-    const noBaja = WMC && firma && firma.via === 'delegacion' && !soloConClick ? WMC.delegacionNoBaja({ live: WMC.LIVE, repo, sesion: quienLlama }) : null;
+    const noBaja = WMC && firma && firma.via === 'delegacion' && !soloConClick ? WMC.delegacionNoBaja({ repo, sesion: quienLlama }) : null;
     return noBaja && noBaja.historia !== 'full' ? { modoDelCarril: null, negado: {}, texto: `modo de trabajo: ${noBaja.motivo}` } : { modoDelCarril: yaElegido };
   }
   const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, why, soloConClick });

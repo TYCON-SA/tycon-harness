@@ -170,11 +170,11 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado, o uno sin historia por delegación. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** `LIVE` es `false`.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado, o uno sin historia por delegación. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 
-**Quién la usa:** las entradas, detrás de `LIVE`; `choose`, `record-process` y `copy-to`, detrás de la fase de `work-mode-gate.js`.
+**Quién la usa:** las entradas; `choose`, `record-process` y `copy-to`, según la fase de `work-mode-gate.js`.
 
 **Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `ci-gate-work-mode.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
 
@@ -184,13 +184,13 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario. Por eso la fecha prevista sólo alimenta el aviso: aunque pase, no prende nada.
 
-**Quién la usa:** el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
+**Quién la usa:** la elección del modo (`work-mode-choice.js`), el portón (`work-mode-gate.js`), la pantalla de cómo trabaja el arnés y el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
 
-**Dónde se prueba:** `scripts/tests/modes-launch.test.js`
+**Dónde se prueba:** `modes-launch.test.js`, `modes-launch-switch.test.js` y `modes-launch-open-runs.test.js`
 
 ## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
 
-**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. **Apagado:** `MODE_GATE_FROM` es `null`.
+**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. **Apagado:** hasta la fecha del grupo del repo (`modes-launch.js`). Un pedido que sólo trae documentos no pide modo.
 
 **Por qué existe:** Para que ningún pedido entre con un modo que nadie eligió.
 
@@ -200,7 +200,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-priority.js — la prioridad de un modo
 
-**Qué es:** Lee las fichas de un modo con prioridad (una por cambio y tanda, otra por tarea sin sesión, 12 horas cada una): si una sesión o un pedido tiene prioridad y qué tareas esperan. **Apagado:** sin fichas (`LIVE` en `false`), todo como siempre.
+**Qué es:** Lee las fichas de un modo con prioridad (una por cambio y tanda, otra por tarea sin sesión, 12 horas cada una): si una sesión o un pedido tiene prioridad y qué tareas esperan. **Apagado:** sin fichas (los modos apagados), todo como siempre.
 
 **Por qué existe:** Para que una urgencia vaya primero en la próxima sesión, el turno pesado y la cola de main, sin cortar lo que ya corre.
 
