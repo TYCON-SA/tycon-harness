@@ -343,7 +343,7 @@ function computeStoryGate({
   filePath, stateDir, homeDir, repoRoot, repoHasTycon, repoHasStories, gateEnabled = true, marker, adhoc,
   isHarness, realFilePath = null, installedRoots = [], realStateDir = null, sensitiveCheck = null,
   adhocRepoRoot = null, riesgoAlto = null, listGateEnabled = true, batchList = null, grupo = null, extraActionStop = null,
-  controlGrave = null,
+  controlGrave = null, storylessPlan = null,
 }) {
   if (!filePath) return { action: 'pass', reason: 'sin file_path' };
   // la ruta real (por los enlaces) la resuelve el borde; sin ella, la escrita
@@ -558,6 +558,9 @@ function computeStoryGate({
 
   // ── Carril AD-HOC (hotfix / ajuste chico, sin story) ─────────────────────────────────────────
   if (adhoc && adhoc.reason) {
+    // el cambio sin historia en un modo que trae plan: el código espera a que una persona lo apruebe (lo mide el borde
+    // con lib/storyless-plan.js; aquí sólo llega el freno)
+    if (storylessPlan && storylessPlan.kind) return { action: 'block', kind: storylessPlan.kind, reason: storylessPlan.reason, salida: storylessPlan.salida || [] };
     const files = Array.isArray(adhoc.files) ? adhoc.files : [];
     const max = cupoDelCarril(adhoc);
     const already = files.some((f) => sameFile(f, filePath));
@@ -1008,6 +1011,16 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '',
       '  No hay escape por comando para este portón: la aprobación del plan es del user, no del agente.',
     ].join('\n');
+  }
+  if (r.kind === 'storyless-plan' || r.kind === 'storyless-mode-unread') {
+    return [
+      r.kind === 'storyless-plan' ? '⛔ camino corto — CÓDIGO ANTES DEL PLAN APROBADO (cambio sin historia)' : '⛔ camino corto — NO PUDE LEER EL MODO DE TRABAJO',
+      viaLine.replace(/\n$/, ''),
+      `  Ibas a editar código (${f}). ${r.reason}.`,
+      ...(r.kind === 'storyless-plan' ? ['  El modo de este cambio trae «Aprobar el plan»: sin historia también lo aprueba una persona antes del código.'] : []),
+      '',
+      ...(r.salida || []).map((l) => `  ${l}`),
+    ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'extra-action') {
     return [

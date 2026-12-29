@@ -733,7 +733,11 @@ function prLine(o = {}) {
   const tandas = vig.map((r) => r.tanda);
   // quién aprobó el plan, sólo si algún modo vigente tiene «Aprobar el plan»; lo que sumó cada regla, siempre
   const conAprobacion = vig.some((r) => require(path.join(LIB, 'run-mode.js')).stepsFor(r.copia).includes('approve-plan'));
-  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion });
+  // el plan de un arreglo sin historia en esta rama sale aparte, con su nombre; si no hay una aprobación con historia, el
+  // «no medido» de ésa no se suma: quién aprobó cada plan sale una vez
+  const sinHistoria = lineasDelPlanSinHistoria({ repo: real(o.repo || process.cwd()), base: o.base, casa: casaDe(o) })
+    .map((l, i) => (i === 0 ? `Arreglo sin historia en esta rama — ${l}` : l));
+  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: sinHistoria.length > 0 });
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
@@ -745,7 +749,7 @@ function prLine(o = {}) {
   }
   const antes = anterioresDe(aceptados).map((x) => renglonDe(x.registro));
   if (antes.length) lines.push('Antes, en esta rama:', ...antes);
-  lines.push(...plan.lineas);
+  lines.push(...plan.lineas, ...sinHistoria);
   // lo que llegó después y no le cambió el modo
   const demas = aceptados.filter((r) => vigentes.some((v) => v.tanda === r.tanda && Date.parse(v.en) < Date.parse(r.en)));
   lines.push(...new Set(demas.map((r) => noCuenta(`«${una(r.nombre, 60)}» no lo eligió una persona, y pide menos que el modo del cambio`))), ...sinLeer);
@@ -814,13 +818,34 @@ function porQueAprobo(l) {
  * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga;
  * `sumados`, por tanda, los pasos que sumó una regla (sin registro legible, no viene).
  */
-function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
+/**
+ * El plan de un cambio sin historia (tycon-pipeline/scripts/lib/storyless-plan.js lineasDelPedido), con las palabras de
+ * una historia: quién lo aprobó, si el código toca lo que el plan no nombra, dependencias, concurrencia y cómo quedó
+ * «Revisar el plan». [] sin su aprobación en esta máquina; si no se puede leer, se dice.
+ */
+function lineasDelPlanSinHistoria({ repo, base, casa }) {
+  try {
+    // sin rama o sin diff, la pieza lo dice (sólo si hay una aprobación de este repo): no se calla
+    const rama = ramaDe(repo) || null;
+    const b = baseDe(repo, base);
+    const mb = b ? puntoComun(repo, b) : null;
+    const diff = mb ? git(repo, ['diff', '--name-only', '-z', mb]) : null;
+    const tocados = diff == null ? null : diff.split('\0').filter(Boolean);
+    const sinTocados = diff != null ? null : !b ? 'no encontré la base' : !mb ? `git merge-base con ${b} falló` : 'git diff falló';
+    return require(path.join(LIB, 'storyless-plan.js')).lineasDelPedido({ stateDir: stateDir(casa), repo, rama, tocados, sinTocados });
+  } catch (e) {
+    return [`Aprobó el plan: no se pudo leer quién (${String((e && e.message) || e).split('\n')[0]})`];
+  }
+}
+
+function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false }) {
   const porRegla = new Map();
   const noMedido = (motivo) => ({ lineas: [conAprobacion ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`], porRegla });
   let texto;
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (e) {
-    // sin registro todavía no hay nada que una regla haya sumado; ilegible, no se sabe, y se dice
-    if (!conAprobacion && e && e.code === 'ENOENT') return { lineas: [], porRegla };
+    // sin registro todavía no hay nada que una regla haya sumado, ni una aprobación con historia al lado del arreglo;
+    // ilegible, no se sabe, y se dice
+    if ((!conAprobacion || hayArreglo) && e && e.code === 'ENOENT') return { lineas: [], porRegla };
     return noMedido('no pude leer el registro de esta máquina');
   }
   // sin una rama con nombre, los renglones de otra corrida del mismo repo se confundirían con los de ésta
@@ -880,7 +905,7 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
     const varias = new Set([...aprobaciones.values()].map((l) => l.story || '')).size > 1;
     out.push(...(aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan${varias && l.story ? ` (historia ${una(l.story, 40)})` : ''}: `
       + `${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'} · ${una(sinControles(porQueAprobo(l)), 200)}`)
-      : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama']));
+      : hayArreglo ? [] : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama']));
   }
   // → «Se sumó: Revisión a fondo — lo pide la regla X, por a.sql y 2 más»; un renglón sin el paso anotado, con su control
   for (const r of reglas.values()) {
