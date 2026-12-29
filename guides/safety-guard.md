@@ -179,7 +179,8 @@ que se niega) tienen también su clase, marcados `del_pipeline`.
 uno tiene una sola vuelta de hasta 60 s. Si no llega, el comando no corre y el cartel le pide al agente que lo repita una
 vez. Si el mismo comando vuelve a vencer en la media hora, le dice que la máquina está cargada y que no lo repita. En
 Windows, si los frenos ya tardaron más de 15 s, el cuadro de una firma llega con la negativa, sin preguntarle otra vez al
-freno.
+freno. Y la respuesta sale aunque un freno quede esperando: el programa que lanzó se corta apenas vence, y a una llamada
+que no vuelve no se la espera más de 5 s.
 
 Lo que el reloj no cubre: si a un freno lo matan desde afuera, o no arranca, el comando pasa. No se les pone
 `onFailure` a estos ganchos a propósito: viven en la carpeta del usuario, y una actualización a medias dejaría a todas

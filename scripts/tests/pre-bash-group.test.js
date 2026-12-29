@@ -884,6 +884,137 @@ test('T29 PreBash_Vencido_PrimeroPideRepetir_ALaSegundaDiceQueNo @fix-T-2140', (
   for (const now of [T0, T0 + 90000]) assert.match(String(cartel('git status', now, { home: sinCarpeta })).trim(), repetir);
 });
 
+/**
+ * La entrada de verdad con un freno, y los plazos del grupo acortados por una precarga. La salida es la que recibe la
+ * herramienta: un proceso que no sale se corta a los 25 s. `stuck`: los hilos vencidos cuentan como que no terminaron.
+ */
+function launchShort(L, file, plazoMs, { stuck = false } = {}) {
+  const corto = path.join(L.base, 'plazos-cortos.js');
+  fs.writeFileSync(corto, `const M = require('module');
+const cargar = M._load;
+M._load = function (p, ...r) {
+  const m = cargar.call(this, p, ...r);
+  if (!/pre-bash-group\\.js$/.test(String(p)) || m.corto) return m;
+  const run = m.run;
+  return Object.assign(m, { corto: true, run: (o) => run({ ...o, plazoMs: ${plazoMs}, relojMs: ${plazoMs} })${stuck ? ', lateThreadsEnded: async () => false' : ''} });
+};
+`);
+  // stable-data: el reloj sólo mide cuánto tardó en salir
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [LAUNCHER, ...argsOf([[file, 'Bash']])], { input: ev('Bash', 'touch x'), cwd: L.base, encoding: 'utf8', timeout: 25000, killSignal: 'SIGKILL', windowsHide: true,
+    env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks, NODE_OPTIONS: `--require "${corto.split(path.sep).join('/')}"` } });
+  const ms = Date.now() - t0;
+  assert.ok(!r.error && ms < 20000, `el gancho no salió: ${ms} ms (${r.error ? r.error.code : r.status})`);
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+const NEGATIVA_ENTERA = /on-bash-write-gate\.js no decidió a tiempo: el comando no corrió\..* una sola vez\.$/;
+
+// Un freno que espera un programa que no termina nunca vence y el grupo contesta, pero el proceso no puede salir mientras
+// su hilo siga en esa llamada: a los 600 s la herramienta corta el gancho y el comando corre sin mirar.
+// 🔴 mutación: sin el tope de lo que lanza el hilo (pre-bash-member.js) → el programa queda vivo.
+for (const [caso, nombre] of [['Frena', 'on-bash-write-gate.js'], ['Pasa', 'freno-sin-reloj.js']]) {
+  test(`T31 PreBash_ProgramaQueNoTermina_${caso}_ElGanchoSaleIgual @fix-T-2441`, (t) => {
+    const L = lab(t);
+    const pids = path.join(L.base, 'pids');
+    const lanzados = () => (fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+    t.after(() => { for (const p of lanzados()) try { process.kill(p, 'SIGKILL'); } catch { /* ya no está */ } });
+    // en su hilo lanza el programa y lo espera; aparte (el que al vencer pasa) contesta enseguida
+    const colgado = L.toy(nombre, `if (require('worker_threads').threadId === 0) process.exit(0);
+require('child_process').spawnSync(process.execPath, ['-e', ${JSON.stringify(`require('fs').appendFileSync(${JSON.stringify(pids)}, process.pid + '\\n'); setInterval(() => {}, 1000)`)}]);
+process.stderr.write('SIGUIO-DESPUES-DEL-CORTE\\n'); process.exit(0);`);
+    // 8 s: con la máquina cargada, arrancar el programa y anotar su número lleva varios
+    const r = launchShort(L, colgado, 8000);
+    assert.ok(lanzados().length > 0, `el freno lanzó el programa (sin esto, no hay nada que esperar): ${r.stderr}`);
+    if (caso === 'Frena') assert.match(String(blockText(r)).trim(), NEGATIVA_ENTERA, 'la negativa, entera');
+    else assert.deepStrictEqual([r.code, blockText(r)], [0, null], `lo que pasaba sigue pasando: ${r.stderr}`);
+    assert.doesNotMatch(r.stdout + r.stderr, /SIGUIO-DESPUES-DEL-CORTE/, 'cortado el programa, el hilo no sigue');
+    const vivo = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
+    assert.deepStrictEqual(lanzados().filter(vivo), [], 'el programa que lanzó el freno no queda vivo');
+  });
+}
+
+// El tope de lo que un hilo lanza y espera, en sus tres formas: lo que no vence pasa igual, el plazo propio más corto manda,
+// y lo cortado por el tope no contesta nada.
+// 🔴 mutación: tapar una sola de las tres → «siguió» con las otras dos.
+test('T33 CapLaunches_LasTresFormas_RespetanLoSuyoYNoSiguen @fix-T-2441', async () => {
+  const { Worker } = require('worker_threads');
+  const correr = (deadlineMs, cuerpo, esperaMs) => new Promise((ok) => {
+    const hilo = new Worker(`const { parentPort } = require('worker_threads');
+const cp = require('child_process');
+require(${JSON.stringify(GROUP)}).capLaunches(Date.now() + ${deadlineMs});
+const node = process.execPath;
+${cuerpo}`, { eval: true });
+    const dijo = [];
+    hilo.on('message', (m) => dijo.push(m));
+    hilo.on('error', (e) => dijo.push(`error: ${e.message}`));
+    setTimeout(() => hilo.terminate().then(() => ok(dijo)), esperaMs);
+  });
+  const dormir = "'setInterval(() => {}, 1000)'";
+  const [normal, propio, ...cortados] = await Promise.all([
+    correr(60000, `const o = { encoding: 'utf8', input: 'hola', windowsHide: true };
+const eco = ['-e', 'process.stdin.pipe(process.stdout)'];
+parentPort.postMessage([cp.spawnSync(node, eco, o).stdout, cp.execFileSync(node, eco, o), cp.execSync('echo hola', { encoding: 'utf8', windowsHide: true }).trim(), String(cp.execSync('echo hola')).trim(), cp.spawnSync(node, ['--version'], undefined).status]);`, 9000),
+    correr(60000, `const r = cp.spawnSync(node, ['-e', ${dormir}], { timeout: 200, windowsHide: true });
+let tiro = null; try { cp.execFileSync(node, ['-e', ${dormir}], { timeout: 200, windowsHide: true }); } catch (e) { tiro = e.code; }
+parentPort.postMessage([r.error.code, tiro]);`, 9000),
+    ...['cp.spawnSync(node, X)', 'cp.execFileSync(node, X)', `cp.execSync(${JSON.stringify(`"${process.execPath}" -e "setInterval(() => {}, 1000)"`)})`].map((llamada) =>
+      correr(500, `const X = ['-e', ${dormir}]; parentPort.postMessage('antes'); try { ${llamada}; } catch { /* sigue */ } parentPort.postMessage('siguió');`, 5000)),
+  ]);
+  assert.deepStrictEqual(normal, [['hola', 'hola', 'hola', 'hola', 0]], 'lo que no vence, igual que sin el tope');
+  assert.deepStrictEqual(propio, [['ETIMEDOUT', 'ETIMEDOUT']], 'el plazo propio más corto corta y el freno sigue');
+  assert.deepStrictEqual(cortados, [['antes'], ['antes'], ['antes']], 'cortado por el tope, el hilo no sigue');
+});
+
+// Una llamada que no vuelve y que no es un programa (acá, abrir una tubería sin nadie del otro lado) no se puede cortar:
+// el gancho sale igual, con la negativa entera y su código.
+// 🔴 mutación: salir sólo con `process.exit` → espera al hilo para siempre.
+test('T32 PreBash_LlamadaQueNoSeCorta_ElGanchoSaleIgual @fix-T-2441', { skip: (EN_WINDOWS || typeof process.execve !== 'function') && 'la tubería con nombre y el reemplazo del proceso son de Unix con un Node que lo trae' }, (t) => {
+  const L = lab(t);
+  const tuberia = path.join(L.base, 'tuberia');
+  assert.strictEqual(spawnSync('mkfifo', [tuberia]).status, 0);
+  const trabado = L.toy('on-bash-write-gate.js', `fs.openSync(${JSON.stringify(tuberia)}, 'r'); process.exit(0);`);
+  const r = launchShort(L, trabado, 1500);
+  assert.strictEqual(r.code, 2, r.stderr);
+  assert.match(String(blockText(r)).trim(), NEGATIVA_ENTERA, 'la negativa, entera');
+});
+
+// El hilo que no termina, sin esperar a uno de verdad: en cada sistema corre su salida de verdad (en Windows, el proceso
+// cortado y el padre que junta lo decidido).
+test('T32 PreBash_HiloQueNoTermina_LaNegativaLlegaEntera @fix-T-2441', (t) => {
+  const L = lab(t);
+  const r = launchShort(L, L.toy('on-bash-write-gate.js', 'setInterval(() => {}, 1000);'), 1500, { stuck: true });
+  assert.match(String(blockText(r)).trim(), NEGATIVA_ENTERA);
+  assert.deepStrictEqual(marksOf(L), ['on-bash-write-gate.js'], 'el freno no corre otra vez');
+});
+
+test('T32 PreBash_Salir_EnWindowsSeCortaSoloYElPadreLeeLoDecidido @fix-T-2441', async (t) => {
+  const L = lab(t);
+  const { leave, asChild } = require(LAUNCHER);
+  const pedidos = [];
+  const proc = { pid: 77, kill: (...a) => { pedidos.push(['kill', ...a]); }, execve: () => { pedidos.push(['execve']); }, exit: (c) => { pedidos.push(['exit', c]); } };
+  const salir = (ended, platform, con = proc) => leave(2, { groupPath: grupoDeJuguete(L, `hilos-${ended}`, { lateThreadsEnded: async () => ended }), platform, proc: con, home: L.home });
+  await salir(true, 'win32');
+  assert.deepStrictEqual([pedidos.splice(0), hookErrors(L)], [[['exit', 2]], ''], 'sin hilos trabados sale y no anota nada');
+  await salir(false, 'win32');
+  assert.deepStrictEqual(pedidos.splice(0), [['kill', 77, 'SIGKILL'], ['exit', 2]]);
+  assert.match(hookErrors(L), /pre-bash FRENÓ POR FALLA: un freno vencido sigue trabado en una llamada que no vuelve/, 'queda anotado');
+  // un Node que no puede reemplazar el proceso, o un reemplazo que falla: la salida de siempre
+  for (const execve of [undefined, () => { throw new Error('no'); }]) await salir(false, 'linux', { ...proc, execve });
+  assert.deepStrictEqual(pedidos.splice(0), [['exit', 2], ['exit', 2]]);
+  // el padre ve al hijo cortado y junta lo que ya se decidió, sin correr ningún freno otra vez
+  const freno = path.join(L.base, 'on-bash-write-gate.js');
+  const spawn = (node, args) => {
+    const dir = args[args.indexOf('--pre-bash-dir') + 1];
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '0.json'), JSON.stringify({ file: freno, code: null, stdout: '', stderr: '', how: 'grupo', timedOut: true, frenaAlVencer: true }));
+    return { status: 1, signal: null, stdout: '', stderr: '' };
+  };
+  const r = await asChild({ argv: ['node', LAUNCHER, ...argsOf([[freno, 'Bash']])], platform: 'win32', home: L.home, env: {}, cwd: L.base, readInput: () => ev('Bash', 'touch x'), spawn });
+  const h = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.strictEqual(h.permissionDecision, 'deny');
+  assert.match(h.permissionDecisionReason, NEGATIVA_ENTERA);
+});
+
 /** La ruta de un grupo de juguete: el de verdad con `cambios`, para el respaldo, que lo carga en este proceso con `require`. */
 function grupoDeJuguete(L, nombre, cambios) {
   const archivo = path.join(L.base, `${nombre}.js`);

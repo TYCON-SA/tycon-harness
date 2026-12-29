@@ -149,6 +149,42 @@ async function runApart(member, input, { env = process.env, cwd = process.cwd(),
   return Object.assign(await runProcess(node, [member.file], input, { env, cwd, ms }), { how: 'aparte' });
 }
 
+// la parada de cada hilo vencido: termina cuando el hilo sale de la llamada en la que esté
+const lateThreads = [];
+/** ¿Terminaron los hilos vencidos? Los espera hasta `ms`: `process.exit` no sale mientras quede uno (pre-bash.js `leave`). */
+const lateThreadsEnded = (ms) => Promise.race([Promise.all(lateThreads).then(() => true), new Promise((ok) => setTimeout(ok, ms, false))]);
+
+// cuánto después del plazo del freno se corta lo que lanzó y espera: el grupo ya contestó por él
+const CUT_AFTER_MS = 500;
+/**
+ * En el hilo de un freno: lo que lanza y espera (spawnSync, execSync, execFileSync) termina apenas después de `deadline`, su
+ * plazo en el grupo, o en el tope propio de la llamada si es más corto. Node corta sólo al programa que lanzó esa llamada.
+ * Cortado por este tope, el hilo no sigue: un programa cortado se leería como una respuesta vacía.
+ */
+function capLaunches(deadline) {
+  const capped = (original) => function cappedLaunch(...args) {
+    const left = Math.max(1, deadline + CUT_AFTER_MS - Date.now());
+    while (args.length > 1 && args[args.length - 1] === undefined) args.pop();
+    const last = args[args.length - 1];
+    const own = args.length > 1 && last !== null && typeof last === 'object' && !Array.isArray(last) ? args.pop() : {};
+    const mine = !(own.timeout > 0 && own.timeout <= left);
+    args.push(mine ? { ...own, timeout: left, killSignal: 'SIGKILL' } : own);
+    const stay = (e) => {
+      if (!mine || !e || e.code !== 'ETIMEDOUT') return;
+      const cell = new Int32Array(new SharedArrayBuffer(4));
+      for (;;) Atomics.wait(cell, 0, 0, 50); // de a ratos, para que el grupo lo pueda parar
+    };
+    let r;
+    try { r = original.apply(this, args); } catch (e) { stay(e); throw e; }
+    stay(r && r.error);
+    return r;
+  };
+  const cp = require('child_process');
+  cp.spawnSync = capped(cp.spawnSync);
+  cp.execSync = capped(cp.execSync);
+  cp.execFileSync = capped(cp.execFileSync);
+}
+
 /** Un freno en JS en su hilo: `{ code, stdout, stderr, how: 'grupo' }`, o `{ fallo, late }`: no decidió, y si fue por tiempo. */
 function runThread(member, input, { dir, idx, ms, env }) {
   return new Promise((resolve) => {
@@ -157,7 +193,7 @@ function runThread(member, input, { dir, idx, ms, env }) {
     try {
       // vacío al empezar: el envoltorio y los hilos que el freno cree le agregan, y nada de otro evento se mezcla
       fs.writeFileSync(outFile, '');
-      worker = new (require('worker_threads').Worker)(MEMBER, { workerData: { preBash: { member: member.file, input, outFile, nested: false } }, argv: [], env: Object.assign({}, env), stdout: true, stderr: true });
+      worker = new (require('worker_threads').Worker)(MEMBER, { workerData: { preBash: { member: member.file, input, outFile, deadline: Date.now() + ms, nested: false } }, argv: [], env: Object.assign({}, env), stdout: true, stderr: true });
     } catch (e) { resolve({ fallo: `no cargó en su hilo (${e.message})` }); return; }
     let thrown = null;
     let settled = false;
@@ -165,7 +201,7 @@ function runThread(member, input, { dir, idx, ms, env }) {
     // se lo pare, y esperarlo trababa al grupo entero
     const timer = setTimeout(() => {
       settled = true;
-      try { worker.terminate(); } catch { /* ya terminó */ }
+      try { lateThreads.push(worker.terminate()); } catch { /* ya terminó */ }
       resolve({ fallo: `no decidió en ${Math.round(ms / 1000)} s`, late: true });
     }, ms);
     worker.on('error', (e) => { thrown = e; });
@@ -227,4 +263,4 @@ async function run({ input, members, dir, stateDir, env = process.env, cwd = pro
   return Promise.all(runs);
 }
 
-module.exports = { run, runApart, select, toolOf, plazos, frenaVencido, SIN_TABLA, bashFor, PLAZO_DE_LA_HERRAMIENTA_MS };
+module.exports = { run, runApart, lateThreadsEnded, capLaunches, select, toolOf, plazos, frenaVencido, SIN_TABLA, bashFor, PLAZO_DE_LA_HERRAMIENTA_MS };

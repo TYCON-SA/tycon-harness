@@ -375,15 +375,35 @@ async function asChild({ argv = process.argv, platform = process.platform, home 
   }
 }
 
-module.exports = { parseArgs, combine, lateAgain, cuadroEnVezDeNegar, responder, fallback, leftBehind, main, asChild, CHILD_MARK, DIR_FLAG };
+// cuánto se espera a los hilos vencidos antes de salir igual: lo que lanzaron se corta apenas vence su plazo
+const LEAVE_MS = 5000;
+/**
+ * Sale con `code`, con la respuesta ya escrita. `process.exit` espera a todos los hilos: con uno trabado en una llamada que
+ * no vuelve no sale, la herramienta corta el gancho a los 600 s y el comando corre sin mirar. A ése no se lo espera: en
+ * Unix otro programa toma el lugar de este proceso y sale con el código, y en Windows el proceso se corta a sí mismo y el
+ * padre (`asChild`) lee en la carpeta del evento lo que ya se decidió.
+ */
+async function leave(code, { groupPath = GROUP_PATH, platform = process.platform, proc = process, home = os.homedir() } = {}) {
+  let ended = true;
+  try { ended = await require(groupPath).lateThreadsEnded(LEAVE_MS); } catch { /* sin el grupo no hay hilos que esperar */ }
+  if (!ended) {
+    anotar(stateDirOf(home), `un freno vencido sigue trabado en una llamada que no vuelve: el gancho sale sin esperarlo (salida ${code})`, code !== 0);
+    try {
+      if (platform === 'win32') proc.kill(proc.pid, 'SIGKILL');
+      else if (typeof proc.execve === 'function') proc.execve('/bin/sh', ['sh', '-c', `exit ${code}`], {});
+    } catch { /* queda la salida común */ }
+  }
+  proc.exit(code);
+}
+
+module.exports = { parseArgs, combine, lateAgain, cuadroEnVezDeNegar, responder, fallback, leftBehind, main, asChild, leave, CHILD_MARK, DIR_FLAG };
 
 if (require.main === module) {
   asChild().then((padre) => {
     if (!padre) return main({ argv: process.argv.slice(2).filter((a) => a !== CHILD_MARK) });
     return padre;
   }).then((r) => {
-    // la respuesta se escribe entera y se sale: un hilo de freno que venció trabado en una llamada que no vuelve dejaría
-    // al proceso abierto hasta que la herramienta lo corte (y entonces el comando pasaría)
+    // la respuesta se escribe entera y recién después se sale
     const escribir = (fd, s) => {
       if (!s) return;
       const b = Buffer.from(s);
@@ -391,8 +411,8 @@ if (require.main === module) {
       for (let i = 0; i < b.length;) { try { i += fs.writeSync(fd, b, i); } catch (e) { if (e.code !== 'EAGAIN') throw e; } }
     };
     try { escribir(1, r.stdout); escribir(2, r.stderr); } catch { /* sin a quién escribir */ }
-    process.exit(r.code);
-  }, (e) => {
+    return leave(r.code);
+  }).catch((e) => {
     process.stderr.write(`⛔ tycon: los frenos de consola no pudieron correr (${e && e.message}): por seguridad, el comando no sigue.\n`);
     process.exitCode = 2;
   });

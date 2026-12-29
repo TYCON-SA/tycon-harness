@@ -176,7 +176,8 @@ one stopped, by model, is shown by `scripts/metrics/controls-table.js`. The pipe
 (`scripts/hooks/pre-bash.js`), and each one gets a single pass of up to 60 s. If it does not make it, the command does not
 run and the message asks the agent to repeat it once. If the same command runs out of time again within half an hour, the
 message says the machine is loaded and not to repeat it. On Windows, if the brakes already took more than 15 s, the box
-for a signature arrives with the denial, without asking the brake again.
+for a signature arrives with the denial, without asking the brake again. And the answer goes out even if a brake is left
+waiting: the program it launched is cut as soon as its time is up, and a call that never returns is waited for 5 s at most.
 
 What the clock does not cover: if a brake is killed from outside, or does not start, the command passes. These hooks get
 no `onFailure` on purpose: they live in the user's folder, and a half-done update would leave every session on the
