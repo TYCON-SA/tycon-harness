@@ -6403,6 +6403,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.16: «Ver cambios» del sitio, quién cambió qué en los modos de trabajo. De la historia de git de un repo de juguete: a quién se le atribuye un cambio del sitio por cada forma de entrar a main, uno a mano, una reversión y un merge con dos personas; lo que no es un cambio; el archivo ilegible o borrado; una copia sin historia y el tope de lo que se mira. Que el sitio baja esa historia entera y no la pierde al proponer, y la página: sólo para quien mantiene, por modo, en los dos idiomas y nunca un 500. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-mode-log.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el editor de texto largo del sitio (static/long-text-editor.js): la vista previa escapada, qué cambió renglón por renglón contra el texto con que se abrió y la búsqueda sin mirar mayúsculas, con las posiciones del texto tal cual. Funciones puras, sin navegador ni red.",
       "raiz": "arnes",
       "ruta": "tests/long-text-editor.test.js",

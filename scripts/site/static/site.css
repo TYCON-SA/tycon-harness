@@ -873,6 +873,12 @@ table.horas td{min-width:13em}
 #wm-new-form{display:grid;gap:10px}
 .wm-bar p{margin:0}.wm-bar p:empty{display:none}
 #wm-said{color:var(--ink-2)}
+/* quién cambió qué en los modos */
+.wm-log{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:14px}
+.wm-log li.card{padding:14px 18px;display:grid;gap:8px}
+.wm-log p{margin:0}
+.wm-log ul{margin:0;padding-left:18px;display:grid;gap:4px}
+.wm-log h3{font-size:11.5px;letter-spacing:.05em;text-transform:uppercase}
 @media (max-width:760px){
   .wm-dibujo.editing{grid-template-columns:minmax(0,1fr)}
   .wm-bar{bottom:0;margin:0 -10px;border-radius:12px 12px 0 0}

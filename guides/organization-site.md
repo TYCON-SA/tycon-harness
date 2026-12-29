@@ -567,6 +567,17 @@ Si otra persona cambió otra cosa mientras editabas, el sitio junta los dos camb
 cambiaron lo mismo, muestra las dos versiones y elegís cuál queda. Con un pull request abierto sobre el mismo archivo no
 abre otro: da el enlace.
 
+**Ver quién cambió un modo.** Desde los datos de un modo, «Ver los cambios de este modo» abre otra página
+(`/como-trabaja/modos/cambios`), también sólo para quien mantiene. Dice quién lo cambió, cuándo entró y qué cambió, con
+las palabras de «Revisar»; lo que sacó un control va aparte. «Todos» muestra los de todos los modos.
+
+- El quién de un cambio hecho desde el sitio es el correo de quien lo pidió. El de uno hecho a mano en el repo del perfil
+  dice «a mano en el repo» y es el nombre con que esa persona guardó.
+- Sale de la historia de ese repo, que el sitio baja entera. Mira las últimas 200 veces que se guardó `team-repos.json`,
+  y un cambio nuevo aparece con la lectura siguiente.
+- No dice quién aprobó el pull request. Y quien puede escribir en ese repo podría poner el nombre de otra persona: sirve
+  para enterarse, no para controlar.
+
 <!-- maintainers-only -->
 ### Horas y tokens
 

@@ -75,6 +75,8 @@ function correr(cmd, args, { cwd, env, timeout = 180000 } = {}) {
     try { p = childProcess.spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (error) { resolve({ status: null, stdout: '', stderr: '', error }); return; }
     let stdout = ''; let stderr = ''; let error = null;
     const corte = setTimeout(() => { error = Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }); p.kill('SIGKILL'); }, timeout);
+    // sin esto, una letra con tilde partida entre dos trozos llega rota
+    p.stdout.setEncoding('utf8');
     p.stdout.on('data', (c) => { stdout += c; });
     p.stderr.on('data', (c) => { stderr += c; });
     p.on('error', (e) => { error = e; });
@@ -972,8 +974,10 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     return spawn(git, args, { cwd, env: require('../lib/clean-git-env.js').idiomaFijo(env), timeout: 180000 });
   }
 
-  /** Baja o pone al día un clon superficial de `main` (`url` en `dir`), con la cabecera `cab`. `nombre`: para el registro. */
-  async function actualizarClon({ url, dir, cab, nombre }) {
+  /** Baja o pone al día un clon de `main` (`url` en `dir`), con la cabecera `cab`; superficial, salvo con `historia`. `nombre`: para el registro. */
+  async function actualizarClon({ url, dir, cab, nombre, historia = false }) {
+    // el número más grande que acepta git trae la historia entera, también a un clon que quedó superficial al proponer
+    const depth = historia ? '2147483647' : '1';
     let hayClon = fs.existsSync(path.join(dir, '.git'));
     if (hayClon) {
       // 🔴 el clon de un disco persistente puede ser de OTRO repo (cambió la variable): se vuelve a clonar
@@ -982,8 +986,8 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     }
     const pasos = hayClon
       // `clean`: un archivo que el sitio puso en el clon (lo que acaba de escribir) y main ya no trae no queda suelto
-      ? [['-C', dir, 'fetch', '--depth', '1', '--no-tags', 'origin', 'main'], ['-C', dir, 'reset', '--hard', '-q', 'FETCH_HEAD'], ['-C', dir, 'clean', '-fdq']]
-      : [['clone', '-q', '--depth', '1', '--branch', 'main', '--single-branch', '--no-tags', url, dir]];
+      ? [['-C', dir, 'fetch', '--depth', depth, '--no-tags', 'origin', 'main'], ['-C', dir, 'reset', '--hard', '-q', 'FETCH_HEAD'], ['-C', dir, 'clean', '-fdq']]
+      : [['clone', '-q', '--depth', depth, '--branch', 'main', '--single-branch', '--no-tags', url, dir]];
     if (!hayClon) fs.rmSync(dir, { recursive: true, force: true });
     for (const args of pasos) {
       const r = await correrGit(args, cab, undefined, url);
@@ -1029,7 +1033,10 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
   async function actualizarPerfil() {
     if (!cfg.profileRepo || !cfg.profileCredencial || !cfg.profileCredencial.token) { st.perfil = { estado: 'sin_configurar', motivo: 'no configurado: faltan SITE_PROFILE_REPO y SITE_PROFILE_TOKEN' }; return; }
     const cab = `Basic ${Buffer.from(`x-access-token:${cfg.profileCredencial.token}`).toString('base64')}`;
-    const r = await actualizarClon({ url: cfg.profileRepo, dir: dirPerfil, cab, nombre: 'perfil del equipo' });
+    const r = await actualizarClon({ url: cfg.profileRepo, dir: dirPerfil, cab, nombre: 'perfil del equipo', historia: true });
+    // quién cambió los modos se lee acá, con el candado de los clones: proponer un cambio deja el clon sin historia
+    if (r.ok) st.modeLog = await require('./mode-log.js').readLog((args) => correrGit(['-C', dirPerfil, ...args], null, undefined, cfg.profileRepo));
+    if (r.ok && st.modeLog.problem) log(`perfil del equipo: no pude leer quién cambió los modos (${st.modeLog.problem})`);
     // el registro dice cada cambio: bajado la primera vez y cuando vuelve, y cada falla con su motivo (sin la credencial)
     if (r.ok) { if (st.perfil.estado !== 'medido') log('perfil del equipo: bajado'); st.perfil = { estado: 'medido', motivo: null }; ponerEscritos('perfil'); }
     else { log(r.motivo); st.perfil = { estado: r.estado, motivo: `el perfil del equipo no se pudo leer (${r.estado})` }; }
@@ -1490,7 +1497,7 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
      */
     clones: () => ({
       operaciones: !hayLectura() ? null : (conCopia ? { dir: clon, indice: st.copia.indice } : { dir: clon }),
-      perfil: cfg.profileRepo ? { dir: fs.existsSync(path.join(dirPerfil, '.git')) ? dirPerfil : null, estado: st.perfil.estado, motivo: st.perfil.motivo } : null,
+      perfil: cfg.profileRepo ? { dir: fs.existsSync(path.join(dirPerfil, '.git')) ? dirPerfil : null, estado: st.perfil.estado, motivo: st.perfil.motivo, modeLog: st.modeLog } : null,
     }),
     /** Con la copia: el clon aparte donde «Proponer» trae `main` (en el disco del contenedor, como los clones). */
     clonDeEscritura: conCopia ? () => prepararClonDeEscritura({ dir: path.join(raizClones, 'operaciones-escritura'), url: cfg.operationsRepo, git }) : undefined,

@@ -517,7 +517,7 @@ function drawingOf(m, { on, momentos, accion }) {
     steps: WM.MODE_STEPS.map((s) => {
       const r = corre[s.id];
       return {
-        id: s.id, on: prendido(s), core: Boolean(s.core), who: (prendidos[s.id] || {}).quien || null,
+        id: s.id, on: prendido(s), core: Boolean(s.core), runs: s.runs, who: (prendidos[s.id] || {}).quien || null,
         needs: s.needs || null, needsStory: Boolean(s.needsStory), whenOn: checksWhenOn(s.id),
         asks: { rounds: topesPrendidos[s.id] || null, level: (prendidos[s.id] || {}).nivel || null, effort: (prendidos[s.id] || {}).esfuerzo || null },
         level: r && r.nivel ? r.nivel : null, effort: r && r.esfuerzo ? r.esfuerzo : null, unavailable: r && typeof r.disponible === 'string' ? r.disponible : null,

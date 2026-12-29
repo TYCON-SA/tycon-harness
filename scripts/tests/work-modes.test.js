@@ -254,8 +254,8 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // la pestaña Configuración del sitio valida lo que se propone, y mode-changes.js escribe lo que se cambió en la página de
   // los modos; ninguno decide nada de una corrida
   // y los que sólo MUESTRAN los modos: la pestaña «Cómo trabaja» del sitio (9.18, criterio 14) los lee para decir qué
-  // pasos hace cada uno, desde que se prende algún grupo; no decide nada de una corrida
-  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js'),
+  // pasos hace cada uno, desde que se prende algún grupo, y mode-log.js, quién los cambió; no deciden nada de una corrida
+  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js'), path.join(ROOT, 'scripts', 'site', 'mode-log.js'),
     path.join(ROOT, 'scripts', 'site', 'tabs', 'config.js'), path.join(ROOT, 'scripts', 'site', 'mode-changes.js'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'how-it-works.js')]);
   // y el que los ESCRIBE a mano: pasa las opciones viejas del perfil a los modos. Lo corre quien mantiene el perfil y
   // ninguna otra pieza lo nombra (`llaman`, abajo): no decide nada en una corrida
