@@ -1894,17 +1894,26 @@ test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ 
 
 // ── lo que la rama ya traía llega solo a los revisores (branch-files.js), y se ve en pantalla ──
 
-/** Lo de la rama entra a `dev` por otro commit (`como`: aplastado o copiado), junto con lo de otro, y la rama lo trae. */
+/**
+ * Otra persona, desde su copia, mete en `dev` lo de la rama por otro commit (`como`: aplastado o copiado) y una migración
+ * suya; la rama lo trae. En otra copia, porque lo que se crea en la de la historia cuenta como propio.
+ */
 function entraADevPorOtroCommit(E, como) {
   const suyos = git(E.dir, 'rev-list', '--reverse', '--no-merges', `origin/dev..${E.rama}`).split('\n');
-  git(E.dir, 'checkout', '-q', '-B', 'integra', 'origin/dev');
+  const otra = { dir: tmp('mr-otra-') };
+  git(otra.dir, 'clone', '-q', '-b', 'dev', git(E.dir, 'remote', 'get-url', 'origin'), '.');
+  git(otra.dir, 'config', 'user.name', 'Dev Dos');
+  git(otra.dir, 'config', 'user.email', 'dos@example.com');
+  git(otra.dir, 'config', 'commit.gpgsign', 'false');
+  git(otra.dir, 'fetch', '-q', E.dir, `${E.rama}:de-la-rama`);
   if (como === 'aplastado') {
-    git(E.dir, 'merge', '-q', '--squash', E.rama);
-    git(E.dir, 'commit', '-q', '-m', 'todo junto');
-  } else git(E.dir, 'cherry-pick', '--allow-empty', ...suyos);
-  git(E.dir, 'push', '-q', 'origin', 'HEAD:dev');
-  git(E.dir, 'checkout', '-q', E.rama);
-  traerLoDeOtro(E, 'dev');
+    git(otra.dir, 'merge', '-q', '--squash', 'de-la-rama');
+    git(otra.dir, 'commit', '-q', '-m', 'todo junto');
+  } else git(otra.dir, 'cherry-pick', '--allow-empty', ...suyos);
+  guardar(otra, AJENA, 'ALTER TABLE u DROP COLUMN x;\n');
+  git(otra.dir, 'push', '-q', 'origin', 'HEAD:dev');
+  git(E.dir, 'fetch', '-q', 'origin');
+  git(E.dir, 'merge', '-q', '--no-ff', '--no-edit', 'origin/dev');
 }
 /** Una historia con su primera corrida hecha, en una rama que sale de `dev`; `propio`, si guardó código. */
 function corridaDesdeDev({ propio }) {
@@ -1925,7 +1934,9 @@ for (const como of ['aplastado', 'copiado']) {
     entraADevPorOtroCommit(E, como);
     const { m, dijo } = abrir(E, 's-dos');
     assert.ok(loQueVen(E, m).includes('src/propio.js'), loQueVen(E, m).join());
-    assert.match(dijo, /BASE: la rama ya traía .*src\/propio\.js/);
+    // el aviso cuenta sólo lo que se suma solo: lo que trajo dev va aparte
+    assert.match(dijo, /BASE: la rama ya traía 1 archivo\(s\) de antes de esta corrida \(src\/propio\.js\)/);
+    assert.match(dijo, /BASE: \d+ archivo\(s\) de antes de esta corrida no se suman solos.*0500-de-otro\.sql/);
   });
   test(`VueltaAAbrir_SoloLaHistoriaQueEntroADev_${como}_NoSumaLoDeOtro`, () => {
     const E = corridaDesdeDev({ propio: false });

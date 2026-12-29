@@ -886,6 +886,32 @@ test('ConModo_LoQueLlegaEnLaCorrida_Cuenta_AunqueSuCommitSeaDeAntes', () => {
   fs.rmSync(c.home, { recursive: true, force: true });
 });
 
+test('ConModo_MuchosArchivosDeAntes_NoSumanConsultasAGit', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const consultas = (cuantos) => {
+    const c = corral();
+    for (let i = 0; i < cuantos; i += 1) fs.writeFileSync(path.join(c.repo, 'src', `n${i}.js`), `${i};\n`);
+    git(c.repo, 'add', '-A');
+    git(c.repo, 'commit', '-q', '-m', 'lo de antes');
+    // con la hora de después del arranque, como en una copia recién hecha: la fecha no alcanza y se le pregunta a git
+    for (let i = 0; i < cuantos; i += 1) fs.utimesSync(path.join(c.repo, 'src', `n${i}.js`), new Date('2026-10-22T13:00:00.000Z'), new Date('2026-10-22T13:00:00.000Z'));
+    const startHead = git(c.repo, 'rev-parse', 'HEAD');
+    const traza = path.join(c.home, 'git.log');
+    const antes = process.env.GIT_TRACE;
+    process.env.GIT_TRACE = traza;
+    let r;
+    try { r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead }); } finally {
+      if (antes === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = antes;
+    }
+    assert.deepEqual(r.sobra, [], JSON.stringify(r));
+    const n = fs.readFileSync(traza, 'utf8').split('\n').filter((l) => /trace: built-in: git/.test(l)).length;
+    fs.rmSync(c.home, { recursive: true, force: true });
+    assert.ok(n > 0, 'la traza anotó las consultas');
+    return n;
+  };
+  assert.equal(consultas(12), consultas(2));
+});
+
 test('SinModo_LoGuardadoAntesDeArrancar_QuedaComoSiempre', () => {
   const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
   const c = conLoDeAntes();
