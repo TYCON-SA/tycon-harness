@@ -763,7 +763,18 @@ test('T56_ConfigSet_AFileAReaderRejects_IsNotLeftWritten', (t) => {
   // (1) un lector que no termina a tiempo cuando se le muestra el archivo nuevo
   const loop = 'const until = Date.now() + 20000; while (Date.now() < until) { /* no termina */ }';
   const hangs = reader('lector-colgado', `if (j.paths && j.paths.maintainers !== undefined) { ${loop} }`);
-  r = GA.setKeyChecked('paths.maintainers', fx.work, { env, readers: [{ label: 'un lector lento', file: hangs }], readerMs: 400 });
+  // El plazo corto corre sólo en la pregunta que el lector no contesta; las otras esperan hasta un minuto. Con el mismo
+  // plazo para todas, en una máquina cargada vencen también las que sí tienen respuesta, porque Node no llega a arrancar.
+  const shortOnlyWhen = (unanswered) => {
+    const cp = require('child_process');
+    const file = require.resolve(path.join(REPO, 'scripts', 'setup', 'harness', 'github-auth.js'));
+    const real = cp.spawnSync;
+    const paths = (o) => { try { return JSON.parse(fs.readFileSync(path.join(o.env.TYCON_HOME, 'config.json'), 'utf8')).paths || {}; } catch (_) { return {}; } };
+    cp.spawnSync = (cmd, args, o) => real(cmd, args, unanswered(paths(o)) ? o : { ...o, timeout: 60000 });
+    delete require.cache[file];
+    try { return require(file); } finally { cp.spawnSync = real; delete require.cache[file]; }
+  };
+  r = shortOnlyWhen((p) => p.maintainers !== undefined).setKeyChecked('paths.maintainers', fx.work, { env, readers: [{ label: 'un lector lento', file: hangs }], readerMs: 400 });
   assert.strictEqual(r.ok, true, JSON.stringify(r));
   assert.match(r.warning || '', /no pude comprobarlo con un lector lento \(no terminó a tiempo\)/);
   GA.setKeyChecked('paths.maintainers', null, { env });
@@ -790,7 +801,7 @@ test('T56_ConfigSet_AFileAReaderRejects_IsNotLeftWritten', (t) => {
   GA.setKeyChecked('paths.maintainers', null, { env });
   // (4) uno al que no se le pudo preguntar por el archivo de HOY y acepta el nuevo: también se dice
   const slowToday = reader('lector-lento-con-el-de-hoy', `if (raw && !(j.paths && j.paths.maintainers !== undefined)) { ${loop} }`);
-  r = GA.setKeyChecked('paths.maintainers', fx.work, { env, readers: [{ label: 'otro lector', file: slowToday }], readerMs: 400 });
+  r = shortOnlyWhen((p) => p.maintained !== undefined && p.maintainers === undefined).setKeyChecked('paths.maintainers', fx.work, { env, readers: [{ label: 'otro lector', file: slowToday }], readerMs: 400 });
   assert.strictEqual(r.ok, true, JSON.stringify(r));
   assert.match(r.warning || '', /otro lector acepta el archivo nuevo, pero no pude preguntarle por el de antes \(no terminó a tiempo\)/);
   GA.setKeyChecked('paths.maintainers', null, { env });
