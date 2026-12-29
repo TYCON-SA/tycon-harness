@@ -1283,23 +1283,22 @@ function cuentaDelCarril(adhoc, { repos = [], sinSeguir = false, medida, tempora
  * La huella del carril: el sha256 del contenido de sus archivos de código y de sus archivos de riesgo alto (una
  * migración, `.tycon/production.json`, un pipeline), en cada repo del carril. Con git caído empieza con `incompleta:` y
  * no vale como constancia: se midió con menos archivos. `medida`: la de esta vuelta (sin ella, mide). `repo`: sólo la
- * de ese repo del carril (las pruebas de un repo, `adhoc test --repo`). `todo`: cuenta un archivo de cualquier tipo (lo que
- * mira una acción extra), menos lo que escribe el arnés y lo suelto que no es del cambio, como una captura.
+ * de ese repo del carril (las pruebas de un repo, `adhoc test --repo`).
  */
-function huellaDelCarril(adhoc, medida, { repo = null, todo = false } = {}) {
+function huellaDelCarril(adhoc, medida, { repo = null } = {}) {
   // el carril con sus rutas en forma nativa, como lo lee el freno: en Windows la misma ruta escrita `/c/a`, `C:/a` o
   // `C:\a` da la misma huella, y git y el disco reciben una ruta que entienden
   adhoc = nativeRecord(adhoc);
-  const { isCodeFile, isControlApproval } = require('./story-gate.js');
+  const { isCodeFile } = require('./story-gate.js');
   const riskPaths = require('./risk-paths.js');
   const m = medida || module.exports.medirLoPropio(adhoc);
   const delCarril = reposDelCarril(adhoc).filter((r) => !repo || mismoRepo(r, repo));
-  const porRepo = rutasDe(m, adhoc, { como: todo ? 'riesgo' : 'todo', repos: delCarril });
+  const porRepo = rutasDe(m, adhoc, { como: 'todo', repos: delCarril });
   const h = crypto.createHash('sha256');
   for (const repo of Object.keys(porRepo).sort()) {
     for (const rel of porRepo[repo]) {
-      let cuenta = todo ? !(require('./adhoc-list.js').esPapeleo(rel) || isControlApproval(rel)) : isCodeFile(rel);
-      if (!cuenta && !todo) { try { cuenta = riskPaths.riesgoDeArchivos([rel], { repo }).value; } catch (_) { cuenta = true; } }
+      let cuenta = isCodeFile(rel);
+      if (!cuenta) { try { cuenta = riskPaths.riesgoDeArchivos([rel], { repo }).value; } catch (_) { cuenta = true; } }
       if (!cuenta) continue;
       let contenido;
       try { contenido = crypto.createHash('sha256').update(fs.readFileSync(path.join(repo, rel))).digest('hex'); } catch (_) { contenido = 'ausente'; }

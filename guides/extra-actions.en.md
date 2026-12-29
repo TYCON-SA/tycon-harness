@@ -130,6 +130,26 @@ closes the step.
 Each result records the packs folder it ran with, and a success counts only with that same folder: if the run goes on
 with a harness installed in another folder, the action counts as pending again.
 
+## In a change without a story
+
+A change without a story does not close steps: its actions run with one command, `marker.js adhoc actions`, at the start
+and before saving. Opening the change says how many the mode brings.
+
+- The ones before Implement always run, even if the change does not do that step.
+- The following ones run once something has changed. The ones after Run the tests, Reviewers, Deep review and Live check
+  wait until that is done.
+- The ones after Prepare the pull request run when the change is closed (`marker.js adhoc clear`), if something was
+  saved.
+
+Each one runs only once per change, even if the code changes later. One that failed is repeated until it succeeds. To
+review the code there are the reviewers and the CI. With «stop on fail», the change is not saved, or not closed, until
+it succeeds.
+
+If the mode turns time tracking on, the same command starts it, and it stops when the change is closed. If it turns the
+closing notice on, it is sent when the change is closed, if something was saved.
+
+In two cases none run: when fixing a red in the CI, and in a change that was opened without a mode.
+
 ## What the pull request says
 
 The mode line of the pull request adds «Acciones extra que no se pudieron hacer: <name> (<antes|después> de <step>):

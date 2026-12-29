@@ -2,26 +2,27 @@
 'use strict';
 require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
- * extra-actions-adhoc.test.js — las acciones extra de un modo de trabajo en un arreglo sin historia (lib/extra-actions.js).
+ * extra-actions-adhoc.test.js — las acciones extra, las horas y el aviso de cierre de un modo de trabajo en un arreglo sin
+ * historia (lib/extra-actions.js `laneMoments`, lib/mode-owed.js y `marker.js adhoc actions` y `adhoc clear`).
  *
- * Las que miran el comienzo corren una vez por arreglo; las que miran el cambio, en cada repo cambiado, y su resultado
- * vale mientras no cambie lo que se guarda, el modo ni la acción. La acción de prueba busca una clave escrita en los
- * archivos del repo, como la usaría una organización, y anota cada vez que corre.
+ * Cada acción corre una vez por arreglo, cuando le toca; una que falló se repite hasta que sale bien, y la que dice «frena
+ * si falla» no deja guardar. La acción de prueba anota cada vez que corre, y falla si el repo trae un archivo ROTO.
  *
  * stable-data: crea repos de git, una casa y un paquete en carpetas temporales; el reloj sólo fecha la apertura del
- * arreglo y ninguna aserción lo compara; nunca toca el repo real.
+ * arreglo y ninguna aserción lo compara; nunca toca el repo real. Los canales del aviso los contesta una pieza de prueba.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/extra-actions-adhoc.test.js < /dev/null
  */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
 const lib = (n) => path.join(SCRIPTS, 'lib', n);
-const { casaDePrueba } = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
+const compartida = (n) => path.join(RAIZ, 'scripts', 'lib', n);
+const { casaDePrueba } = require(compartida('lab-home.js'));
 
 // la casa de este archivo: la carpeta del estado y la configuración de los paquetes salen de ella
 const CASA = casaDePrueba('extra-actions-adhoc');
@@ -31,34 +32,39 @@ fs.mkdirSync(path.join(CASA.home, '.claude'), { recursive: true });
 fs.writeFileSync(path.join(CASA.home, '.claude', 'tycon.json'), JSON.stringify({ packs: { default: 'all' } }));
 
 const EA = require(lib('extra-actions.js'));
+const MO = require(lib('mode-owed.js'));
 const base = require(lib('adhoc-base.js'));
+const io = require(lib('story-gate-io.js'));
 const RM = require(lib('run-mode.js'));
 const packs = require(lib('packs.js'));
-const { FACTORY_MODES } = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
+const { FACTORY_MODES } = require(compartida('work-modes.js'));
+const ESTADO = require(lib('state-dir.js')).stateDir();
 
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
 const escribir = (dir, rel, txt) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, txt); return f; };
+const renglonesDe = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
 
-// la acción: falla si algún archivo del repo trae «CLAVE=»; anota su momento, su repo y lo que recibió
-const BUSCAR = `'use strict';
+const PAQUETES = path.join(CASA.tmp, 'paquetes'); // en la temporal: harness-packs-stub.js no toma otra carpeta
+const PAQUETE = path.join(PAQUETES, 'avisos');
+const IDS = ['uno', 'dos', 'tres', 'cuatro'];
+escribir(PAQUETE, 'pack.json', JSON.stringify({ name: 'avisos', description: 'paquete de prueba',
+  extraActions: IDS.map((id) => ({ id, name: `aviso ${id}`, run: ['node', 'TYCON_PACK_DIR/avisar.js', id] })) }));
+escribir(PAQUETE, 'avisar.js', `'use strict';
 const fs = require('fs');
 const path = require('path');
 const ctx = JSON.parse(fs.readFileSync(process.env.TYCON_ACTION_CONTEXT, 'utf8'));
 fs.appendFileSync(process.env.TEST_ACTION_LOG, JSON.stringify({ id: process.argv[2], ...ctx }) + '\\n');
-const mira = (d) => fs.readdirSync(d, { withFileTypes: true }).some((e) => e.name !== '.git'
-  && (e.isDirectory() ? mira(path.join(d, e.name)) : fs.readFileSync(path.join(d, e.name), 'utf8').includes('CLAVE=')));
-process.exit(mira(process.env.TYCON_REPO_DIR) ? 1 : 0);
-`;
-const PAQUETES = path.join(CASA.dir, 'paquetes');
-const PAQUETE = path.join(PAQUETES, 'buscador');
-const IDS = ['al-empezar', 'del-plan', 'antes-de-programar', 'buscar-claves', 'antes-de-guardar', 'al-terminar'];
-escribir(PAQUETE, 'pack.json', JSON.stringify({ name: 'buscador', description: 'paquete de prueba',
-  extraActions: IDS.map((id) => ({ id, name: id.replace(/-/g, ' '), run: ['node', 'TYCON_PACK_DIR/buscar.js', id] })) }));
-escribir(PAQUETE, 'buscar.js', BUSCAR);
+process.exit(fs.existsSync(path.join(process.env.TYCON_REPO_DIR, 'ROTO')) ? 1 : 0);
+`);
 packs.harnessPacksDir = () => PAQUETES;
+// los canales del aviso cuando corre el comando de verdad: anotan, y no hablan con nadie
+const CANALES = escribir(CASA.dir, 'canales.js', `'use strict';
+Object.assign(require(${JSON.stringify(compartida('notify.js'))}), { canalesListos: () => ({ canales: ['prueba'] }),
+  avisar: ({ texto }) => { require('fs').appendFileSync(process.env.TEST_NOTICE_LOG, JSON.stringify(texto) + '\\n'); return { resultados: [] }; } });
+`);
 
-const frena = (id) => ({ action: `buscador/${id}`, stop_on_fail: true });
-const avisa = (id) => ({ action: `buscador/${id}`, stop_on_fail: false });
+const frena = (id) => ({ action: `avisos/${id}`, stop_on_fail: true });
+const avisa = (id) => ({ action: `avisos/${id}`, stop_on_fail: false });
 
 let cuenta = 0;
 function repo(nombre) {
@@ -70,8 +76,6 @@ function repo(nombre) {
   execFileSync('git', ['init', '-q', '-b', 'main', dir], { windowsHide: true });
   git(dir, 'remote', 'add', 'origin', origen);
   escribir(dir, 'src/a.js', 'module.exports = 1;\n');
-  escribir(dir, 'datos.json', '{}\n');
-  escribir(dir, 'specs/nota.md', 'x\n');
   git(dir, 'add', '.');
   git(dir, 'commit', '-qm', 'base');
   git(dir, 'push', '-q', 'origin', 'main');
@@ -81,156 +85,146 @@ function repo(nombre) {
 }
 
 /** «Cambio chico» con las acciones `{ '<paso>.<momento>': [renglones] }` y los pasos de `prendidos`, como queda en el arreglo. */
-function modoCon(acciones, { prendidos = [], id = 'con-acciones' } = {}) {
-  const m = { ...JSON.parse(JSON.stringify(FACTORY_MODES.find((x) => x.id === 'small-change'))), id, name: 'Con acciones' };
+function modoCon(acciones, { prendidos = [], casillas = {} } = {}) {
+  const m = { ...JSON.parse(JSON.stringify(FACTORY_MODES.find((x) => x.id === 'small-change'))), id: 'con-acciones', name: 'Con acciones' };
   for (const p of prendidos) m.steps[p].on = true;
   for (const [clave, renglones] of Object.entries(acciones)) {
     const [paso, momento] = clave.split('.');
     m.steps[paso].actions[momento] = renglones;
   }
-  return RM.workModeOf({ copia: m, huella_modo: 'h', modo: m.id, nombre: m.name, en: '', tanda: null }, { log() {} });
+  const wm = RM.workModeOf({ copia: m, huella_modo: 'h', modo: m.id, nombre: m.name, en: '', tanda: null }, { log() {} });
+  return { ...wm, checks: { ...wm.checks, ...casillas } };
 }
 
-/** Un arreglo abierto en `repos`, cada uno con `src/a.js` cambiado, y cómo correr sus acciones y preguntar qué falta. */
+/** Un arreglo abierto en `nombres` repos, todavía sin cambios, y cómo correr sus acciones, preguntar qué falta y usar el comando. */
 function arreglo(acciones, { nombres = ['producto'], opciones = {}, extra = {} } = {}) {
   const repos = nombres.map(repo);
   const ts = new Date(Date.now() - 60000).toISOString();
-  const carril = { reason: `arreglo ${cuenta}`, allowedFiles: repos.flatMap((r) => ['src/a.js', 'datos.json', 'specs/nota.md'].map((f) => path.join(r, f))), files: [],
-    declaredAt: ts, firmadaEn: ts, llevaDesde: ts, cwd: repos[0], workMode: modoCon(acciones, opciones),
+  const carril = { reason: `arreglo ${cuenta}`, maxFiles: 5, allowedFiles: repos.map((r) => path.join(r, 'src', 'a.js')), files: [], lastTouch: new Date().toISOString(),
+    declaredAt: ts, firmadaEn: ts, llevaDesde: ts, cwd: repos[0], datos: 'sin-cambio', workMode: modoCon(acciones, opciones),
     bases: Object.fromEntries(repos.map((r) => [r, { sha: git(r, 'rev-parse', 'origin/main'), traida: true, origen: git(r, 'remote', 'get-url', 'origin') }])), ...extra };
   const registro = path.join(CASA.dir, `corridas-${cuenta}.jsonl`);
-  const renglones = [];
-  const corridas = () => { try { return fs.readFileSync(registro, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
-  const correr = (cuales = ['start', 'change']) => {
-    process.env.TEST_ACTION_LOG = registro;
-    return EA.laneRun({ carril, cuales, sesion: 'ses-1', log: (l) => renglones.push(l) });
+  const avisos = path.join(CASA.dir, `avisos-${cuenta}.jsonl`);
+  const sid = `ses-${cuenta}`;
+  const correr = (o) => { process.env.TEST_ACTION_LOG = registro; return EA.laneRun(carril, { ...o, log() {} }); };
+  const comando = (...args) => {
+    io.writeAdhoc(ESTADO, sid, io.carrilVigente(ESTADO, sid) || carril);
+    return spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), 'adhoc', ...args], { cwd: repos[0], encoding: 'utf8', input: '', windowsHide: true,
+      env: { ...process.env, CLAUDE_CODE_SESSION_ID: sid, TEST_ACTION_LOG: registro, TEST_NOTICE_LOG: avisos, TYCON_TEST_HARNESS_PACKS: PAQUETES, TYCON_TEST_ACCOUNT_HOME: CASA.home,
+        TYCON_TIME_TRACKING: 'clockify', // sólo dice qué tiene que hacer el agente: no sale a la red
+        NODE_OPTIONS: ['account-home-stub.js', 'harness-packs-stub.js'].map((f) => `--require ${path.join(__dirname, 'lib', f)}`).concat(`--require ${CANALES}`).join(' ') } });
   };
-  const falta = () => EA.laneOwed(carril);
-  const cambiar = (rel, txt, r = repos[0]) => { escribir(r, rel, txt); git(r, 'add', '-A'); };
-  for (const r of repos) cambiar('src/a.js', 'module.exports = 2;\n', r);
-  return { carril, dir: repos[0], repos, corridas, correr, falta, cambiar, renglones };
+  const cambiar = (txt = 'module.exports = 2;\n') => { for (const r of repos) { escribir(r, 'src/a.js', txt); git(r, 'add', '-A'); } };
+  return { carril, sid, dir: repos[0], repos, correr, comando, cambiar, corridas: () => renglonesDe(registro).map((c) => c.id), contextos: () => renglonesDe(registro), avisos: () => renglonesDe(avisos),
+    falta: () => EA.laneOwed(carril), abierto: () => Boolean(io.carrilVigente(ESTADO, sid)) };
 }
 
-test('T23 Carril_PasoQueNoHace_LaAccionCorreIgual @story-9.14 @ac-23', () => {
-  const e = arreglo({ 'implement.before': [frena('antes-de-programar')], 'plan.after': [avisa('del-plan')], 'start.after': [frena('al-empezar')] },
-    { opciones: { prendidos: ['plan'] } });
-  const r = e.correr(['start']);
-  assert.equal(r.frenada, null, r.lineas.join('\n'));
-  assert.deepEqual(e.corridas().map((c) => c.id), ['al-empezar', 'del-plan', 'antes-de-programar'], 'en el orden de los pasos');
-  assert.deepEqual(e.corridas().map((c) => [c.historia, c.modo.id, c.rama, c.sesion]), Array(3).fill([null, 'con-acciones', 'wt/arreglo', 'ses-1']));
-  assert.deepEqual(e.correr(['start']).lineas, [], 'la segunda vez no se repite ninguna');
-  assert.equal(e.corridas().length, 3);
-});
-
-test('T24 Carril_VariosRepos_UnaPorRepo @story-9.14 @ac-24', () => {
-  const e = arreglo({ 'start.before': [avisa('al-empezar')], 'implement.after': [frena('buscar-claves')] }, { nombres: ['producto', 'otro'] });
-  e.correr();
-  assert.deepEqual(e.corridas().map((c) => [c.id, path.basename(c.repo)]), [['al-empezar', 'producto'], ['buscar-claves', 'producto'], ['buscar-claves', 'otro']]);
-  assert.deepEqual(e.falta(), []);
-  // cambia uno: vence sólo el suyo
-  e.cambiar('src/a.js', 'module.exports = 3;\n', e.repos[1]);
-  assert.equal(e.falta().length, 1);
-  e.correr();
-  assert.deepEqual(e.corridas().slice(3).map((c) => path.basename(c.repo)), ['otro']);
-  // otro arreglo no toma sus resultados
-  assert.equal(EA.laneOwed({ ...e.carril, declaredAt: new Date().toISOString() }).length, 2);
-});
-
-test('T25 Carril_AccionQueFrena_FaltaHastaQueSaleBien @story-9.14 @ac-25', () => {
-  const e = arreglo({ 'implement.after': [frena('buscar-claves')], 'prepare-commit.before': [avisa('antes-de-guardar')] });
-  assert.deepEqual(e.falta(), [{ nombre: 'buscar claves (después de Implementar)', motivo: 'no corrió todavía' }], 'la que no frena no falta');
-  e.cambiar('datos.json', '{"x":"CLAVE=1"}\n');
+test('T23 Carril_PasoQueNoHace_LaAccionCorreIgual @story-9.14 @ac-23 @ac-45', () => {
+  const e = arreglo({ 'implement.before': [frena('tres')], 'plan.after': [avisa('dos')], 'start.after': [frena('uno')] }, { opciones: { prendidos: ['plan'] } });
   const r = e.correr();
-  assert.equal(r.frenada.nombre, 'buscar claves');
-  assert.deepEqual(e.corridas().map((c) => c.id), ['buscar-claves'], 'la que frena corta las que siguen');
-  assert.deepEqual(e.falta().map((f) => f.motivo), ['salió 1']);
-  e.cambiar('datos.json', '{}\n');
-  assert.equal(e.correr().frenada, null);
-  assert.deepEqual(e.falta(), []);
-  assert.deepEqual(e.renglones.map((l) => [l.name, l.accion, l.rama]), [['extra-action-failed', 'buscador/buscar-claves', 'wt/arreglo'],
-    ['extra-action-ok', 'buscador/buscar-claves', 'wt/arreglo'], ['extra-action-ok', 'buscador/antes-de-guardar', 'wt/arreglo']]);
+  assert.equal(r.frenada, null, r.lineas.join('\n'));
+  assert.deepEqual(e.corridas(), ['uno', 'dos', 'tres'], 'en el orden de los pasos');
+  assert.deepEqual(e.contextos().map((c) => [c.historia, c.modo.id, c.rama]), Array(3).fill([null, 'con-acciones', 'wt/arreglo']));
+  assert.deepEqual(e.correr().lineas, [], 'la segunda vez no se repite ninguna');
 });
 
-test('T27 Carril_ModoSinAcciones_NoMideNada @story-9.14 @ac-27', (t) => {
+test('T24 Carril_VariosRepos_UnaPorTrabajo @story-9.14 @ac-24', () => {
+  const e = arreglo({ 'start.before': [avisa('uno')], 'implement.after': [avisa('dos')], 'reviewers.before': [avisa('tres')], 'reviewers.after': [avisa('cuatro')] },
+    { nombres: ['producto', 'otro'], opciones: { prendidos: ['reviewers'] } });
+  e.correr();
+  assert.deepEqual(e.corridas(), ['uno'], 'sin cambios, sólo las de antes de «Implementar»');
+  e.cambiar();
+  e.correr();
+  assert.deepEqual(e.corridas(), ['uno', 'dos', 'tres'], 'una vez cada una, aunque cambien dos repos; la de después de los revisores espera');
+  e.carril.revisores = { at: 'x' };
+  e.correr();
+  assert.deepEqual(e.corridas(), ['uno', 'dos', 'tres', 'cuatro']);
+  assert.deepEqual(EA.laneMoments({ ...e.carril, declaredAt: new Date().toISOString() }).length, 4, 'otro arreglo no toma sus resultados');
+  // las de la revisión a fondo y las de «Probar en vivo», según lo que quedó anotado
+  const f = arreglo({ 'adversarial-pass.before': [avisa('uno')], 'adversarial-pass.after': [avisa('dos')], 'live-check.after': [avisa('tres')] }, { opciones: { prendidos: ['reviewers', 'adversarial-pass', 'live-check'] } });
+  f.cambiar();
+  const toca = (extra) => EA.laneMoments({ ...f.carril, ...extra }).map((x) => x.join('.'));
+  assert.deepEqual(toca({}), ['adversarial-pass.before']);
+  assert.deepEqual(toca({ pase: { at: 'x' }, enVivo: { paso: false } }), ['adversarial-pass.before', 'adversarial-pass.after']);
+  assert.deepEqual(toca({ pase: { salteado: true }, enVivo: { paso: true } }), ['live-check.after'], 'salteada, no corren');
+});
+
+test('T25 Carril_AccionQueFrena_NoGuardaHastaCorrerla @story-9.14 @ac-25', () => {
+  const e = arreglo({ 'implement.after': [frena('uno')], 'prepare-commit.before': [avisa('dos')] });
+  assert.equal(MO.freno(e.carril), null, 'sin cambios no hay qué guardar');
+  e.cambiar();
+  const texto = MO.freno(e.carril).texto;
+  assert.match(texto, /falta la acción extra avisos\/uno \(después de Implementar\)\. Lo pide el modo «Con acciones»/);
+  assert.match(texto, /no corrió todavía/);
+  assert.match(texto, /1\. node \S+marker\.js\S* adhoc actions/);
+  assert.doesNotMatch(texto, /avisos\/dos|hay que repetirlo/, 'la que no frena no falta, y nada vence al cambiar código');
+  const roto = escribir(e.dir, 'ROTO', 'x');
+  git(e.dir, 'add', '-A');
+  assert.equal(e.correr().frenada.nombre, 'aviso uno');
+  assert.deepEqual(e.corridas(), ['uno'], 'la que frena corta las que siguen');
+  assert.deepEqual(e.falta(), [{ nombre: 'aviso uno (después de Implementar)', motivo: 'salió 1' }]);
+  fs.rmSync(roto);
+  assert.equal(e.correr().frenada, null);
+  assert.equal(MO.freno(e.carril), null);
+});
+
+test('T43 Carril_CambiaElCodigo_NoSeRepite @story-9.14 @ac-43', () => {
+  const e = arreglo({ 'implement.before': [frena('uno')], 'implement.after': [frena('dos')] });
+  e.cambiar();
+  e.correr();
+  e.cambiar('module.exports = 9;\n');
+  assert.deepEqual(e.falta(), []);
+  e.correr();
+  assert.deepEqual(e.corridas(), ['uno', 'dos'], 'una vez por arreglo, aunque el código cambie después');
+});
+
+test('T27 Carril_ModoSinAcciones_NoMideNada @story-9.14 @ac-27 @ac-45', (t) => {
   const medir = base.medirLoPropio;
   t.after(() => { base.medirLoPropio = medir; });
   base.medirLoPropio = () => { throw new Error('no tenía que medir'); };
-  const conAcciones = modoCon({ 'implement.after': [frena('buscar-claves')] });
+  const conAcciones = modoCon({ 'implement.after': [frena('uno')] });
   for (const [que, carril] of [['sin arreglo', null], ['sin modo', { cwd: '.' }], ['un modo sin acciones', { cwd: '.', workMode: modoCon({}) }],
     ['el arreglo de un rojo de la CI', { cwd: '.', ciRojo: { pedido: 1 }, workMode: conAcciones }]]) {
-    assert.deepEqual(EA.laneOwed(carril), [], que);
-    assert.deepEqual(EA.laneRun({ carril, cuales: ['start', 'change', 'end'] }), { lineas: [], frenada: null }, que);
+    assert.deepEqual(EA.laneRun(carril, { cerrar: true }), { lineas: [], frenada: null }, que);
+    assert.deepEqual(MO.falta(carril), [], que);
   }
 });
 
-test('T43 Vigencia_CambiaLoQueSeGuarda_Vence @story-9.14 @ac-43', async (t) => {
-  const conBuscar = () => { const e = arreglo({ 'implement.after': [frena('buscar-claves')] }); e.correr(); assert.deepEqual(e.falta(), []); return e; };
-  const vencen = {
-    Vigencia_CambiaUnJson_Vence: (e) => e.cambiar('datos.json', '{"x":1}\n'),
-    Vigencia_CambiaUnMdDeSpecs_Vence: (e) => e.cambiar('specs/nota.md', 'y\n'),
-    Vigencia_OtroModo_Vence: (e) => { e.carril.workMode = modoCon({ 'implement.after': [frena('buscar-claves')] }, { id: 'otro' }); },
-    Vigencia_CambiaElPaquete_Vence: () => fs.appendFileSync(path.join(PAQUETE, 'buscar.js'), '// otra versión\n'),
-    Vigencia_NoSePuedeComparar_Vence: (e) => fs.renameSync(path.join(e.dir, '.git', 'HEAD'), path.join(e.dir, '.git', 'HEAD.x')),
-  };
-  for (const [nombre, hacer] of Object.entries(vencen)) {
-    await t.test(nombre, () => {
-      const e = conBuscar();
-      hacer(e);
-      const faltan = e.falta();
-      // sin poder medir, el freno de guardar frena antes por la medida
-      if (nombre === 'Vigencia_NoSePuedeComparar_Vence') { assert.ok(base.medirLoPropio(e.carril).fallas.length, 'la medida dice que falló'); return; }
-      assert.deepEqual(faltan.map((f) => f.motivo), ['lo que se guarda, el modo o la acción cambió después de correrla']);
-    });
-  }
-  await t.test('Vigencia_PreparadoDistintoDeLaCarpeta_Vence', () => {
-    const e = arreglo({ 'implement.after': [frena('buscar-claves')] });
-    escribir(e.dir, 'datos.json', '{"x":"CLAVE=1"}\n');
-    git(e.dir, 'add', 'datos.json');
-    escribir(e.dir, 'datos.json', '{"x":2}\n');
-    assert.equal(e.correr().frenada, null, 'en la carpeta la clave ya no está');
-    assert.match(e.falta()[0].motivo, /preparados que cambiaron después/);
-    git(e.dir, 'add', 'datos.json');
-    assert.deepEqual(e.falta(), []);
-  });
-  const siguen = {
-    Vigencia_CapturaSuelta_NoVence: (e) => escribir(e.dir, 'captura.txt', 'x'),
-    Vigencia_LoQueEscribeElArnes_NoVence: (e) => { escribir(e.dir, '.advisors/x.json', '{}'); escribir(e.dir, '.tycon/work-mode-choices/x.json', '{}'); escribir(e.dir, '.github/control-changes/x.json', '{}'); git(e.dir, 'add', '-A'); },
-    Vigencia_LoDeMain_NoVence: (e) => {
-      const otra = path.join(path.dirname(e.dir), 'otra');
-      execFileSync('git', ['clone', '-q', git(e.dir, 'remote', 'get-url', 'origin'), otra], { windowsHide: true });
-      escribir(otra, 'src/de-otro.js', '1;\n');
-      git(otra, 'add', '.');
-      git(otra, 'commit', '-qm', 'de otro pedido');
-      git(otra, 'push', '-q', 'origin', 'main');
-      git(e.dir, 'commit', '-qam', 'lo mío');
-      git(e.dir, 'fetch', '-q', 'origin');
-      git(e.dir, 'merge', '-q', '--no-edit', 'origin/main');
-      // el freno de guardar trae main otra vez antes de frenar
-      Object.assign(e.carril, base.conBasesAlDia(e.carril).adhoc);
-    },
-    Vigencia_GuardarEnDosPartes_NoVence: (e) => { git(e.dir, 'commit', '-qam', 'una parte'); },
-  };
-  for (const [nombre, hacer] of Object.entries(siguen)) {
-    await t.test(nombre, () => {
-      const e = conBuscar();
-      hacer(e);
-      assert.deepEqual(e.falta(), []);
-    });
-  }
+test('T26 AdhocActions_YClear_DePuntaAPunta @story-9.14 @story-9.15 @ac-22 @ac-26', () => {
+  const e = arreglo({ 'start.before': [avisa('uno')], 'prepare-commit.after': [frena('dos')] }, { opciones: { casillas: { time_tracking: true, close_notice: true } } });
+  let r = e.comando('actions');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /✓ aviso uno \(antes de Arranque\): salió bien/);
+  assert.match(r.stderr, new RegExp(`Horas: abrí la entrada .*«Story arreglo-[0-9a-f]{8} — ${e.carril.reason}»`));
+  r = e.comando('actions');
+  assert.match(r.stdout, /no hay acciones extra que correr ahora/);
+  assert.doesNotMatch(r.stderr, /Horas:/, 'las horas se abren una vez');
+  // con algo guardado, cerrar corre la de después; si frena y falla, sigue abierto y no avisa
+  e.cambiar();
+  git(e.dir, 'commit', '-qm', 'el arreglo');
+  escribir(e.dir, 'ROTO', 'x');
+  r = e.comando('clear');
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /✗ aviso dos \(después de Preparar el pull request\): salió 1[\s\S]*sigue abierto/);
+  assert.ok(e.abierto());
+  assert.doesNotMatch(r.stderr, /Horas:/);
+  assert.deepEqual(e.avisos(), []);
+  fs.rmSync(path.join(e.dir, 'ROTO'));
+  r = e.comando('clear');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!e.abierto());
+  assert.deepEqual(e.corridas(), ['uno', 'dos', 'dos']);
+  assert.match(r.stderr, /Horas: sumá las entradas/);
+  assert.deepEqual(e.avisos(), [`Arreglo sin historia · ${e.carril.reason}\nTerminado y guardado.`]);
 });
 
-test('T44 Vigencia_AntesDeProgramar_NoVence @story-9.14 @ac-44', () => {
-  const e = arreglo({ 'implement.before': [frena('antes-de-programar')] });
-  e.correr();
-  e.cambiar('src/a.js', 'module.exports = 9;\n');
-  assert.deepEqual(e.falta(), [], 'miró el comienzo: sigue valiendo');
-});
-
-test('T26 AdhocClear_SeGuardoAlgo @story-9.14 @ac-26', () => {
-  const e = arreglo({ 'prepare-commit.after': [avisa('al-terminar')] });
-  assert.equal(EA.laneSaved(e.carril), false, 'sin un commit propio');
-  git(e.dir, 'commit', '-qam', 'el arreglo');
-  assert.equal(EA.laneSaved(e.carril), true);
-  e.correr(['end']);
-  assert.deepEqual(e.corridas().map((c) => [c.id, c.paso, c.momento]), [['al-terminar', 'prepare-commit', 'after']]);
+test('T26b AdhocClear_SinGuardar_NiAccionesNiAviso @story-9.14 @story-9.15 @ac-26', () => {
+  const e = arreglo({ 'prepare-commit.after': [frena('uno')] }, { opciones: { casillas: { time_tracking: false, close_notice: true } } });
+  assert.match(e.comando('actions').stdout, /no hay acciones extra que correr ahora/);
+  e.cambiar();
+  const r = e.comando('clear');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!e.abierto());
+  assert.doesNotMatch(r.stderr, /Horas:/);
+  assert.deepEqual([e.corridas(), e.avisos()], [[], []], 'abandonado: ni acciones, ni horas, ni aviso');
 });

@@ -14,8 +14,7 @@
  *   · al cerrar un paso (marker-complete-step.js): las de antes de ese paso que no salieron bien, las de después, y,
  *     con el paso cerrado, las de antes del paso que sigue, una sola vez por corrida;
  *   · `marker.js extra-actions retry`: las de momentos ya pasados que no salieron bien, sin cerrar ni abrir pasos;
- *   · en un arreglo sin historia, `marker.js adhoc actions` y `adhoc clear` (`LANE_MOMENTS`). El freno de guardar pregunta
- *     por las que faltan (`laneOwed`, desde mode-owed.js) y no corre ninguna.
+ *   · en un arreglo sin historia, que no cierra pasos: `marker.js adhoc actions` y `adhoc clear` (`laneMoments`).
  *
  * Cómo corre: sin consola (la lista de palabras, sin shell), en la raíz del repo, `node` con el node de este proceso. En
  * las palabras se reemplazan TYCON_HARNESS_DIR, TYCON_REPO_DIR y TYCON_PACK_DIR; el entorno suma esas tres,
@@ -23,8 +22,8 @@
  * tanda, la historia y la sesión). Falla si sale distinto de 0, si no termina en su tope, si no está disponible para el
  * repo, o si cambió archivos del repo (`git status` entero antes y después, sin la carpeta de salida de la acción).
  *
- * Lo que queda: `extra-actions.json` en la carpeta de la ejecución, o en `<estado>/extra-actions/adhoc/<arreglo>/<repo>/` sin
- * historia (el último resultado de cada acción por paso y momento), la salida de cada una en `extra-actions/<paso>-<momento>-<paquete>.<id>.log`, y en `gates.log` un renglón
+ * Lo que queda: `extra-actions.json` en la carpeta de la ejecución (el último resultado de cada acción por paso y
+ * momento), la salida de cada una en `extra-actions/<paso>-<momento>-<paquete>.<id>.log`, y en `gates.log` un renglón
  * `extra-action-ok`, `extra-action-failed` o `extra-action-ignored`.
  *
  *   node extra-actions.js list --repo <repo> [--json]
@@ -33,7 +32,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { gitOut, isInside, runGit } = require('./path-resolver.js');
 
@@ -57,15 +55,13 @@ const primerRenglon = (e) => String((e && e.message) || e).split('\n')[0];
 function carpetaDePaquetes() { try { return real(require('./packs.js').harnessPacksDir()); } catch (_) { return null; } }
 /** ¿Salió bien con la carpeta de paquetes de ahora? Un «ok» con otra carpeta no cuenta. */
 const okVigente = (p, carpeta) => !!p && p.resultado === 'ok' && !!carpeta && p.carpeta === carpeta;
-/** Lo mismo y, si la acción mira el cambio (`marca`), que lo mirado sea lo de ahora. `null`, lo de ahora no se pudo medir: no vale. */
-const valeConSello = (p, carpeta, marca) => okVigente(p, carpeta) && (marca === undefined || (marca !== null && p.sello === marca));
-/** Un resultado en un renglón: «✓ Buscar claves (después de Implementar): salió bien». */
-const renglonDe = (x, paso, momento) => `${x.resultado === 'ok' ? '✓' : '✗'} ${x.nombre} (${cuando(paso, momento)}): ${x.resultado === 'ok' ? 'salió bien' : x.motivo}`;
 
 /** El nombre de un paso para la persona («Programar», «Armar el plan»). */
 function stepName(paso) { return RM.stepName(paso); }
 /** «antes de Programar», «después de Armar el plan». */
 const cuando = (paso, momento) => `${MOMENTO_TEXTO[momento] || momento} ${stepName(paso)}`;
+/** Un resultado en un renglón: «✓ Avisar al canal (después de Implementar): salió bien». */
+const renglonDe = (x, paso, momento) => `${x.resultado === 'ok' ? '✓' : '✗'} ${x.nombre} (${cuando(paso, momento)}): ${x.resultado === 'ok' ? 'salió bien' : x.motivo}`;
 const SIN_CARPETA = 'esta corrida no tiene carpeta de la ejecución: corré `pipeline.js start`, que se la pone';
 
 /** El paso que sigue en la corrida: el primero pendiente, sin contar el Arranque ni los de bandera; null si no queda ninguno. */
@@ -336,17 +332,13 @@ function correrUna({ accion, repo, out, logFile, contexto }) {
  * 'pendientes' (las que no corrieron, o una «frena si falla» que no salió bien) · 'sin-correr' (las que nunca corrieron). Escribe `resultsFile`,
  * la salida de cada una en `dir` y su renglón en `log`. Devuelve `{ resultados, frenada }`: `frenada`, la primera «frena
  * si falla» que no salió bien en este momento (también una de antes que no se volvió a correr), o null. Con `sinPrevios`,
- * ningún resultado anterior cuenta. `sello(accion)`: lo que miró la acción, que queda con su resultado (`valeConSello`).
+ * ningún resultado anterior cuenta.
  */
-function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}, log = RM.gatesLog, filtro = 'todas', soloPendientes = false, sinPrevios = false, sello = null }) {
+function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}, log = RM.gatesLog, filtro = 'todas', soloPendientes = false, sinPrevios = false }) {
   const filas = Array.isArray(lista) ? lista : [];
   const clave = `${paso}.${momento}`;
   const base = { repo: repo ? real(repo) : null, rama: contexto.rama == null ? null : contexto.rama, tanda: contexto.tanda == null ? null : String(contexto.tanda), paso, momento };
   if (!filas.length) return { resultados: [], frenada: null };
-  if (RM.controlSteps().includes(paso)) {
-    for (const f of filas) log({ name: 'extra-action-ignored', status: 'warning', ...base, accion: f.action, motivo: 'es un paso de control: no lleva acciones extra' });
-    return { resultados: [], frenada: null };
-  }
   const efectivo = soloPendientes ? 'no-ok' : filtro;
   const todos = sinPrevios ? { version: VERSION, momentos: {} } : leerResultados(resultsFile);
   const previos = todos.momentos[clave] || {};
@@ -362,8 +354,7 @@ function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}
     const nombre = accion ? accion.nombre : (previo && previo.nombre) || f.action;
     // una que quedó cortada porque frenó otra no corrió: vuelve a tocarle
     const nuncaCorrio = !previo || previo.resultado === 'no-corrio';
-    const marca = sello ? sello(accion) : undefined;
-    const bien = valeConSello(previo, carpeta, marca);
+    const bien = okVigente(previo, carpeta);
     const toca = efectivo === 'todas' ? true
       : efectivo === 'no-ok' ? !bien
         : efectivo === 'pendientes' ? nuncaCorrio || (stop && !bien)
@@ -387,7 +378,7 @@ function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}
     }
     // con la carpeta de paquetes con la que corrió: un «ok» vale sólo con esa misma carpeta (okVigente)
     const entrada = { resultado: res.resultado, nombre, stop_on_fail: stop, ...(res.motivo ? { motivo: res.motivo } : {}),
-      ...(res.resultado !== 'no-corrio' && accion && accion.disponible && !disp.error ? { log: logFile } : {}), carpeta, ...(marca ? { sello: marca } : {}), en: new Date().toISOString() };
+      ...(res.resultado !== 'no-corrio' && accion && accion.disponible && !disp.error ? { log: logFile } : {}), carpeta, en: new Date().toISOString() };
     previos[f.action] = entrada;
     resultados.push({ ref: f.action, ...entrada });
     if (res.resultado === 'ok') log({ name: 'extra-action-ok', status: 'ok', ...base, accion: f.action, nombre, carpeta });
@@ -451,7 +442,6 @@ function forMarker({ marker, paso, momento, filtro = 'todas', log = RM.gatesLog 
  */
 function pendingStop({ marker, paso, momento }) {
   if (!marker || !marker.workMode) return null;
-  if (RM.controlSteps().includes(paso)) return null;
   const lista = listaDe(marker, paso, momento).filter((f) => f.stop_on_fail === true);
   if (!lista.length) return null;
   const lugar = lugarDe(marker);
@@ -519,59 +509,47 @@ function retry({ marker, log = RM.gatesLog }) {
 
 // --- en un arreglo sin historia ----------------------------------------------------------------------------------------
 
-/**
- * Cuándo corre cada momento en un arreglo sin historia (el carril de `marker.js adhoc`), que no cierra pasos:
- *   · `start` mira el comienzo: una vez por arreglo, también las de un paso que el arreglo no hace;
- *   · `change` mira el cambio: en cada repo cambiado, y vale mientras no cambie lo que se guarda, el modo ni el paquete;
- *   · `end` va al cerrar, si se guardó algo.
- */
-const LANE_MOMENTS = Object.freeze({
-  start: ['start.before', 'start.after', 'plan.before', 'plan.after', 'approve-plan.before', 'approve-plan.after', 'implement.before'],
-  change: ['implement.after', 'prepare-commit.before'],
-  end: ['prepare-commit.after'],
-});
-
-/** La huella de lo que hay en una carpeta: cambia si cambia un archivo de adentro. */
-function contentOf(dir) {
-  const h = crypto.createHash('sha256');
-  for (const f of fs.readdirSync(dir, { recursive: true }).map(String).sort()) {
-    if (fs.statSync(path.join(dir, f)).isFile()) h.update(`${f}\0`).update(fs.readFileSync(path.join(dir, f)));
-  }
-  return h.digest('hex');
-}
+// dónde anota el arreglo (el carril de `marker.js adhoc`) que cada control quedó hecho: lo de después de él espera a eso
+const LANE_DONE = {
+  'run-tests': (c) => c.pruebas || c.pruebasPorRepo, reviewers: (c) => c.revisores,
+  'adversarial-pass': (c) => c.pase && !c.pase.salteado, 'live-check': (c) => c.enVivo && c.enVivo.paso === true,
+};
 
 /**
- * Los momentos de `cuales` que llena el modo del arreglo, cada uno en su repo: los argumentos de `runMoment`. Sin modo, sin
+ * Los momentos que le tocan ahora a un arreglo sin historia, en el orden de los pasos: `[[paso, momento]]`. Hasta antes de
+ * «Implementar», siempre; los que siguen, con algo cambiado; los de después de un control, con ese control hecho (de una
+ * revisión a fondo salteada, ninguno); el de después de «Preparar el pull request», sólo al `cerrar`. Sin modo, sin
  * acciones o en el arreglo de un rojo de la CI, ninguno, y no mide nada.
  */
-function laneSlots(carril, cuales, medida = null) {
-  const wm = (carril && !carril.ciRojo && carril.workMode) || {};
-  const claves = cuales.flatMap((c) => LANE_MOMENTS[c]).filter((k) => wm.acciones && wm.acciones[k]);
+function laneMoments(carril, { cerrar = false, medida = null } = {}) {
+  const claves = Object.keys((carril && !carril.ciRojo && carril.workMode && carril.workMode.acciones) || {}).map((k) => k.split('.'));
   if (!claves.length) return [];
+  const { STEPS } = require('./steps.js');
+  const lugar = (paso) => STEPS.findIndex((s) => s.id === paso || (s.modePart && s.modePart.id === paso));
   const base = require('./adhoc-base.js');
   const m = medida || base.medirLoPropio(carril);
-  const cambiados = Object.entries(base.rutasDe(m, carril, { como: 'riesgo' })).filter(([, rutas]) => rutas.length).map(([repo]) => repo);
-  const raiz = path.join(require('./state-dir.js').stateDir(), 'extra-actions', 'adhoc', String(base.idDelCarril(carril)));
-  return claves.flatMap((clave) => {
-    const [paso, momento] = clave.split('.');
-    const delCambio = LANE_MOMENTS.change.includes(clave);
-    return (delCambio ? cambiados : [base.raizDe(carril.cwd) || carril.cwd]).map((repo) => {
-      const dir = path.join(raiz, `${path.basename(repo)}-${crypto.createHash('sha256').update(repo).digest('hex').slice(0, 8)}`);
-      const huella = delCambio ? base.huellaDelCarril(carril, m, { repo, todo: true }) : null;
-      // una acción que viene con el arnés no tiene carpeta de paquete: su versión es la del arnés
-      const sello = delCambio ? (accion) => (base.huellaCompleta(huella) && accion ? `${huella} ${wm.id} ${accion.dir ? contentOf(accion.dir) : 'harness'}` : null) : null;
-      return { repo, paso, momento, lista: wm.acciones[clave], dir, resultsFile: path.join(dir, RESULTS), sello };
-    });
+  const cambio = m.fallas.length > 0 || Object.values(base.rutasDe(m, carril, { como: 'todo' })).some((rutas) => rutas.length);
+  return claves.filter(([paso, momento]) => {
+    if (cerrar || (paso === 'prepare-commit' && momento === 'after')) return cerrar && paso === 'prepare-commit' && momento === 'after';
+    if (lugar(paso) < lugar('implement') || (paso === 'implement' && momento === 'before')) return true;
+    if (paso === 'adversarial-pass' && carril.pase && carril.pase.salteado) return false;
+    return cambio && (momento === 'before' || !LANE_DONE[paso] || Boolean(LANE_DONE[paso](carril)));
   });
 }
 
-/** Corre en orden las de `cuales` que faltan o vencieron; una «frena si falla» que falla corta. `{ lineas, frenada }`. */
-function laneRun({ carril, cuales, sesion = null, log = RM.gatesLog }) {
+/** El arreglo con la forma de una corrida: sus acciones corren y se miran con las mismas funciones, una vez por arreglo. */
+function laneMarker(carril) {
+  const base = require('./adhoc-base.js');
+  return { workMode: carril.workMode, repoPath: base.raizDe(carril.cwd) || carril.cwd,
+    runDir: path.join(require('./state-dir.js').stateDir(), 'extra-actions', 'adhoc', String(base.idDelCarril(carril))) };
+}
+
+/** Corre las que le tocan ahora y no salieron bien; una «frena si falla» que falla corta. `{ lineas, frenada }`. */
+function laneRun(carril, { cerrar = false, log = RM.gatesLog } = {}) {
   const lineas = [];
-  for (const s of laneSlots(carril, cuales)) {
-    const contexto = { modo: { id: carril.workMode.id || null, nombre: carril.workMode.nombre || null }, rama: ramaDe(s.repo), sesion };
-    const { resultados, frenada } = runMoment({ ...s, contexto, log, filtro: 'no-ok' });
-    lineas.push(...resultados.map((x) => renglonDe(x, s.paso, s.momento)));
+  for (const [paso, momento] of laneMoments(carril, { cerrar })) {
+    const { resultados, frenada } = forMarker({ marker: laneMarker(carril), paso, momento, filtro: 'no-ok', log });
+    lineas.push(...resultados.map((x) => renglonDe(x, paso, momento)));
     if (frenada) return { lineas, frenada };
   }
   return { lineas, frenada: null };
@@ -579,26 +557,10 @@ function laneRun({ carril, cuales, sesion = null, log = RM.gatesLog }) {
 
 /** Las «frena si falla» que le faltan a un arreglo para guardar: `[{ nombre, motivo }]`. Sólo lee. */
 function laneOwed(carril, medida) {
-  const faltan = [];
-  const carpeta = carpetaDePaquetes();
-  for (const s of laneSlots(carril, ['start', 'change'], medida)) {
-    const frenan = s.lista.filter((f) => f.stop_on_fail === true);
-    if (!frenan.length) continue;
-    const previos = leerResultados(s.resultsFile).momentos[`${s.paso}.${s.momento}`] || {};
-    const acciones = available(s.repo).acciones;
-    // un archivo preparado y cambiado después: git guarda lo preparado, y la acción miró la carpeta
-    const aMedias = s.sello && (estadoDelRepo(s.repo, []) || []).some((l) => /^[MARC][MD]/.test(l));
-    for (const f of frenan) {
-      const p = previos[f.action];
-      const accion = acciones.find((a) => a.ref === f.action);
-      const vale = valeConSello(p, carpeta, s.sello ? s.sello(accion) : undefined);
-      if (vale && !aMedias) continue;
-      const motivo = vale ? 'hay archivos preparados que cambiaron después: preparalos de nuevo (git add)' : !p ? 'no corrió todavía'
-        : p.resultado === 'ok' ? 'lo que se guarda, el modo o la acción cambió después de correrla' : (p.motivo || 'no salió bien');
-      faltan.push({ nombre: `${accion ? accion.nombre : f.action} (${cuando(s.paso, s.momento)})`, motivo });
-    }
-  }
-  return faltan;
+  return laneMoments(carril, { medida }).map(([paso, momento]) => {
+    const p = pendingStop({ marker: laneMarker(carril), paso, momento });
+    return p && { nombre: `${p.nombre} (${cuando(paso, momento)})`, motivo: p.motivo };
+  }).filter(Boolean);
 }
 
 /** ¿Se guardó algo en el arreglo? Un commit propio en la rama de alguno de sus repos desde que se abrió. */
@@ -779,7 +741,7 @@ function main(argv) {
 module.exports = {
   VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, notOk, nextStep, retry,
   beforeStart, startBefore, moveStart, startStopPause, closeStart, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
-  ramaDe, programaDe, LANE_MOMENTS, laneRun, laneOwed, laneSaved,
+  ramaDe, programaDe, laneMoments, laneRun, laneOwed, laneSaved,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

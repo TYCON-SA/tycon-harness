@@ -133,6 +133,25 @@ paso.
 Cada resultado anota la carpeta de paquetes con la que corrió, y un «salió bien» vale sólo con esa misma carpeta: si la
 ejecución sigue con un arnés instalado en otra carpeta, la acción vuelve a contar como pendiente.
 
+## En un arreglo sin historia
+
+Un arreglo sin historia no cierra pasos: sus acciones corren con un comando, `marker.js adhoc actions`, al empezar y
+antes de guardar. Al abrir el arreglo se dice cuántas trae el modo.
+
+- Las de antes de Implementar corren siempre, aunque el arreglo no haga ese paso.
+- Las que siguen corren cuando ya hay algo cambiado. Las de después de Correr las pruebas, Revisores, Revisión a fondo y
+  Probar en vivo esperan a que eso esté hecho.
+- Las de después de Preparar el pull request corren al cerrar el arreglo (`marker.js adhoc clear`), si se guardó algo.
+
+Cada una corre una sola vez por arreglo, aunque el código cambie después. Una que falló se repite hasta que sale bien.
+Para revisar el código están los revisores y la CI. Con «frena si falla», el arreglo no se guarda, o no se cierra, hasta
+que salga bien.
+
+Si el modo prende las horas, el mismo comando abre el registro, y se cierra con el arreglo. Si prende el aviso de cierre,
+sale al cerrarlo, si se guardó algo.
+
+En dos casos no corre ninguna: en el arreglo de un rojo de la CI y en un arreglo que abrió sin modo.
+
 ## Qué queda en el pedido
 
 El renglón del modo en el pull request suma «Acciones extra que no se pudieron hacer: <nombre> (<antes|después> de

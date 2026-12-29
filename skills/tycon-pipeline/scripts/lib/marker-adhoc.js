@@ -64,6 +64,45 @@ function medirDatosAlAbrir({ allowedFiles, previo }) {
   return { bases: a.bases, avisos, medido: adhocBase.datosAlAbrir(a, repos) };
 }
 
+/** ¿El modo que lleva el carril prende esa casilla? El arreglo de un rojo de la CI no mira el modo. */
+const prendeElModo = (carril, casilla) => Boolean(carril && !carril.ciRojo && carril.workMode && carril.workMode.checks && carril.workMode.checks[casilla] === true);
+
+/**
+ * El registro de horas de un arreglo sin historia, si su modo lo prende y la organización eligió con qué: `start` al correr
+ * `adhoc actions`, `stop` al cerrarlo. Lo que tiene que hacer el agente se imprime. Nunca frena.
+ */
+function horasDelArreglo(evento, carril) {
+  if (!prendeElModo(carril, 'time_tracking')) return;
+  const r = require('child_process').spawnSync(process.execPath, [path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-signal.js'), evento,
+    '--story', `arreglo-${String(require('./adhoc-base.js').idDelCarril(carril)).slice(0, 8)}`, '--title', String(carril.reason), '--repo', String(carril.cwd), '--session', estado.SID],
+  { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    const { action } = JSON.parse(r.stdout);
+    if (action) console.error(`Horas: ${action}`);
+  } catch (e) { console.error(`⚠️  horas: no pude registrarlas (${r.error ? r.error.message : e.message})`); }
+}
+
+/** Las acciones extra del modo del carril, una por renglón: `[{ paso, momento, action, stop_on_fail }]`. */
+function accionesDelCarril(carril) {
+  return Object.entries((!carril.ciRojo && carril.workMode && carril.workMode.acciones) || {})
+    .flatMap(([clave, filas]) => { const [paso, momento] = clave.split('.'); return filas.map((f) => ({ paso, momento, ...f })); });
+}
+
+/**
+ * `adhoc actions`: corre las acciones extra que le tocan ahora al arreglo (extra-actions.js `laneMoments`) y, la primera
+ * vez, abre sus horas. Sale 5 si una «frena si falla» no salió bien: hasta que salga, no guarda.
+ */
+function cmdAdhocActions(io) {
+  const el = carrilDelComando(io, 'actions');
+  if (!el || !el.carril) { console.error('marker.js adhoc actions: esta sesión no tiene un camino corto abierto.'); process.exit(1); }
+  const { numero, carril } = el;
+  if (!carril.horas) horasDelArreglo('start', carril);
+  io.writeAdhoc(STATE_DIR, numero, { ...carril, ...(prendeElModo(carril, 'time_tracking') ? { horas: carril.horas || nowIso() } : {}), lastTouch: nowIso() });
+  const { lineas, frenada } = require('./extra-actions.js').laneRun(carril, { log: (l) => appendLog('gates.log', l) });
+  process.stdout.write(`${lineas.join('\n') || (accionesDelCarril(carril).length ? 'no hay acciones extra que correr ahora' : 'el modo de este camino corto no trae acciones extra')}\n`);
+  process.exit(frenada ? 5 : 0);
+}
+
 /**
  * Lo que el camino corto que se abre va a pedir antes de guardar, además de las pruebas, en un solo texto (T-2136): las
  * firmas y de quién, si pide revisores y pase, y por qué regla y qué archivo. El control de datos se mide con el cambio
@@ -80,6 +119,8 @@ function textoDeLoQuePide({ obj, riesgo, relLista, cwd }) {
   const MO = require('./mode-owed.js');
   const delModo = MO.debe(obj);
   const pide = delModo ? delModo.pasos.map(require('./run-mode.js').stepName) : [];
+  const acciones = accionesDelCarril(obj).length;
+  const corre = [...(acciones ? [`${acciones} ${acciones === 1 ? 'acción extra' : 'acciones extra'}`] : []), ...(prendeElModo(obj, 'time_tracking') ? ['el registro de horas'] : [])];
   const nombrados = `${deCodigo.slice(0, 4).join(', ')}${deCodigo.length > 4 ? ` y ${deCodigo.length - 4} más` : ''}`;
   const renglones = ['Lo que este camino corto va a pedir antes de guardar:',
     `· firmas: ${abrir}.${deCodigo.length ? ` Además, estos archivos los mira el control de datos (${nombrados}), y puede pedir un segundo click tuyo (adhoc allow-data-change) si no los puede medir o si cambian de dónde sale un dato o quién lo ve.` : ''}`,
@@ -88,6 +129,7 @@ function textoDeLoQuePide({ obj, riesgo, relLista, cwd }) {
       : `· revisores y pase: ${pide.length ? 'por riesgo ' : ''}no los pide, la lista no tiene nada de riesgo alto. Si al guardar la rama lleva algo de riesgo alto, el freno lo dice.`,
     ...(pide.length ? [`· por el modo «${delModo.modo}»: ${pide.join(', ')}.`] : []),
     ...(require('./storyless-plan.js').pidePlan(obj.workMode) ? [`· antes de tocar código, por el modo «${delModo.modo}»: un plan aprobado por una persona. El freno de edición dice dónde se escribe y cómo se aprueba.`] : []),
+    ...(corre.length ? [`· por el modo «${delModo.modo}»: ${corre.join(' y ')}. Corré ${require('./open-runs.js').markerEstable(os.homedir())} adhoc actions al empezar${acciones ? ' y antes de guardar' : ''}.`] : []),
     ...(MO.aviso(obj) ? [`· ${MO.aviso(obj)}`] : [])];
   return renglones.join('\n');
 }
@@ -774,6 +816,7 @@ function cmdAdhoc(sub, payloadJson) {
     console.error(`marker.js adhoc ci-wait: espero la compilación del pedido #${a.ciRojo.pedido} con ${pedidos[0].commit.slice(0, 12)}; con verde cierro el arreglo y aviso. El pedido no está listo hasta ese aviso.`);
     process.exit(0);
   }
+  if (sub === 'actions') return cmdAdhocActions(io);
   if (sub === 'allow-data-change') return cmdAdhocAllowDataChange(io);
   if (sub === 'allow-foreign-save') return cmdAdhocAllowForeignSave(io);
   if (sub === 'clear') {
@@ -808,6 +851,17 @@ function cmdAdhoc(sub, payloadJson) {
       }
       ({ numero: CARRIL, carril: existing } = el);
     }
+    // lo de después de «Preparar el pull request», sólo si el arreglo guardó algo: uno abandonado no corre ni avisa nada
+    const EA = require('./extra-actions.js');
+    const guardo = Boolean(existing && existing.workMode && !existing.ciRojo) && EA.laneSaved(existing);
+    if (guardo) {
+      const { lineas, frenada } = EA.laneRun(existing, { cerrar: true, log: (l) => appendLog('gates.log', l) });
+      for (const l of lineas) console.error(l);
+      if (frenada) {
+        console.error('marker.js adhoc clear: esa acción extra frena si falla: el camino corto sigue abierto. Arreglala y repetí adhoc clear, o pedí a quien mantiene los modos que la saque.');
+        process.exit(5);
+      }
+    }
     require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, CARRIL);
     try { io.borrarCarril(STATE_DIR, CARRIL); } catch (e) {
       // sólo «no existe» es estar cerrado: otro error deja el atajo abierto, y eso se dice
@@ -837,6 +891,10 @@ function cmdAdhoc(sub, payloadJson) {
           console.error(`marker.js adhoc clear: lancé de fondo la espera de la CI de esta rama (${ramas.map((x) => x.rama).join(', ')}); si tiene un pedido abierto y sale en rojo, aviso.`);
         }
       } catch (e) { console.error(`marker.js adhoc clear: no pude lanzar la espera de la CI de esta rama (${String(e && e.message || e).split('\n')[0]}); su pedido no está listo hasta ver su CI en verde.`); }
+    }
+    if (existing && existing.horas) horasDelArreglo('stop', existing);
+    if (guardo && prendeElModo(existing, 'close_notice')) {
+      require('./marker-lifecycle.js').avisarElCierre(() => require('./run-lines.js').noticeText({ storyId: 'Arreglo sin historia', title: existing.reason, final: 'Terminado y guardado.' }));
     }
     process.stdout.write('adhoc: cleared\n');
     process.exit(0);
@@ -1499,7 +1557,7 @@ function cmdAdhoc(sub, payloadJson) {
       ...(llevaElModo(modoAbierto) ? { workMode: modoAbierto.workMode } : {}),
       // las rutas anotadas, la marca de riesgo, las constancias y el pase en vuelo, con el motivo que sea: valen por su
       // huella, y declarar el carril de nuevo no las vence
-      ...(delMismoRepo ? Object.fromEntries(['rutas', 'riesgoAlto', 'revisoresEsperados', 'revisores', 'pase', 'paseLanzado', 'enVivo', 'pruebas', 'pruebasPorRepo']
+      ...(delMismoRepo ? Object.fromEntries(['rutas', 'riesgoAlto', 'revisoresEsperados', 'revisores', 'pase', 'paseLanzado', 'enVivo', 'pruebas', 'pruebasPorRepo', 'horas']
         .filter((k) => delMismoRepo[k] !== undefined).map((k) => [k, delMismoRepo[k]])) : {}),
       ...(!delMismoRepo ? Object.fromEntries(Object.entries(deVuelta).filter(([k]) => k !== 'files')) : {}),
     };
@@ -1546,6 +1604,13 @@ function cmdAdhoc(sub, payloadJson) {
       appendLog('gates.log', { name: 'adhoc-inherited', status: 'ok', repo: carpetaDeLaLista, rama: require('./run-mode.js').branchOf(carpetaDeLaLista), modo: modoAbierto.workMode.id, destino });
       console.error(`marker.js adhoc set: ${SIN_MODO_HEREDADO}`);
     }
+    // el pedido nombra las acciones extra que nadie corrió, hasta que corran; las que quizá no les toque, no
+    if (!existing) {
+      for (const f of accionesDelCarril(obj).filter((x) => x.paso !== 'adversarial-pass' && `${x.paso}.${x.momento}` !== 'prepare-commit.after')) {
+        appendLog('gates.log', { name: 'extra-action-not-run', status: 'warning', repo: carpetaDeLaLista, rama: require('./run-mode.js').branchOf(carpetaDeLaLista), tanda: null,
+          paso: f.paso, momento: f.momento, accion: f.action, nombre: f.action, motivo: 'falta correr marker.js adhoc actions', stop_on_fail: f.stop_on_fail === true });
+      }
+    }
     // el arreglo de un rojo de CI queda también entre las firmas, con su pedido, su control y sus archivos
     if (ciRojo) appendLog('gates.log', { name: 'ci-red-lane', status: 'open', pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre, via, files: relLista });
     if (!gateOn) appendLog('bypass.log', { kind: 'STORY_GATE_OFF_ADHOC', reason, cwd: process.cwd() });
@@ -1568,7 +1633,7 @@ function cmdAdhoc(sub, payloadJson) {
     if (ciRojo) console.error(`Arreglo del rojo de CI del pedido #${ciRojo.pedido}: sin plan ni revisores. Antes de guardar corre el control «${ciRojo.control}»; después de empujar, ${require('./open-runs.js').markerEstable(os.homedir())} adhoc ci-wait espera la compilación y cierra el arreglo con el verde.`);
     process.exit(0);
   }
-  console.error('marker.js adhoc: uso — adhoc set \'{"reason":"…","maxFiles":N,"mockup":"<ruta>","mockupApproved":"<quién y por qué vía>"}\' [--for-session <id>] [--terminal] | adhoc capture <imagen> | adhoc allow-data-change --changed "…" --recommends pasar|historia|descartar --why "…" | adhoc allow-foreign-save | adhoc until HH:MM | adhoc get | adhoc clear [--repo <copia>] | adhoc clear-orphan <sessionId>[~<copia>] [--only]');
+  console.error('marker.js adhoc: uso — adhoc set \'{"reason":"…","maxFiles":N,"mockup":"<ruta>","mockupApproved":"<quién y por qué vía>"}\' [--for-session <id>] [--terminal] | adhoc actions | adhoc capture <imagen> | adhoc allow-data-change --changed "…" --recommends pasar|historia|descartar --why "…" | adhoc allow-foreign-save | adhoc until HH:MM | adhoc get | adhoc clear [--repo <copia>] | adhoc clear-orphan <sessionId>[~<copia>] [--only]');
   process.exit(2);
 }
 
