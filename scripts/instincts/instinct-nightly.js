@@ -11,18 +11,22 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  * baja esos días, cuenta sin modelo lo que se repite en el equipo, deja afuera el ruido (también lo de una sola máquina
  * y lo de los repos del arnés), le pide al modelo de la noche que escriba cada propuesta en el idioma del equipo, y
  * deja un archivo por propuesta en `inbox/instincts/propuestas/<huella>.json` del repo de operaciones, que se decide en
- * la pestaña Aprendizajes del sitio. Lo que recomienda hacer con cada pendiente va aparte,
- * en `.dashboard/instincts/recomendaciones.json`: recomendar no reescribe ninguna propuesta, así no choca con un pull
- * request de decisiones abierto sobre ella.
+ * la pestaña Aprendizajes del sitio. Lo que recomienda hacer con cada una va aparte, en
+ * `.dashboard/instincts/recomendaciones.json`.
+ *
+ * El `estado` de una propuesta: `en_analisis` mientras le falta la regla o la recomendación (nadie la ve), `pendiente`
+ * cuando la noche recomienda aprobarla (es lo único que muestra la pestaña), `descartada` con su motivo cuando recomienda
+ * rechazarla, y `aprobada` o `rechazada` cuando la decide una persona.
  *
  * 🔴 «NO PUDE» NUNCA ES «NO HAY». Sin poder leer el buzón, sin ningún día bajado o con el perfil ilegible: no se llama
  *    al modelo, no se escribe ninguna propuesta, el informe del día dice `no_medido` con su motivo (de una lista
  *    cerrada: el texto de un error puede nombrar una máquina) y sale 1. Un conteo que no se midió es `null`, nunca 0.
  * 🔴 NADA QUE IDENTIFIQUE A UNA MÁQUINA O A UNA PERSONA en lo que se escribe: ni la carpeta, ni la sesión, ni un correo.
  *    Las máquinas se cuentan; lo que escribe el modelo y el patrón pasan por el saneado de la grabadora.
- * 🔴 LO DECIDIDO NO SE TOCA. Una propuesta con archivo no vuelve a pedirse; la noche sólo completa una `pendiente` que
- *    salió sin redacción. Una aprobada, una rechazada o una descartada quedan byte por byte.
- * 🔴 LO PENDIENTE NO SE DESCARTA SOLO. Lo decide una persona: la noche le recomienda rechazarlo, con su motivo.
+ * 🔴 LO DECIDIDO NO SE TOCA. Una aprobada o una rechazada quedan byte por byte. Una descartada tampoco vuelve, salvo que
+ *    su proyecto entre a la lista de los que piden sus reglas, que lo que era de una persona ya lo repitan dos, o que lo
+ *    que había dejado de repetirse antes de tener su regla se repita otra vez.
+ * 🔴 UNA FALLA NUNCA DESCARTA. Con el modelo caído o una respuesta que no se entiende, la propuesta espera a otra noche.
  * 🔴 SIN EL MODELO DE LA NOCHE, NINGÚN OTRO. Si `resolveNightly` no está listo, lo nuevo espera a otra noche, sin archivo.
  *
  * El umbral: 3 veces o más. En 2 personas distintas o más es «del equipo»; en una sola, «de una persona», que va aparte
@@ -31,7 +35,7 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  * no por máquina: la persona de una máquina es el `owner` (su correo de git) que declara su `registros/place.json` del
  * buzón; una máquina sin dueño legible cuenta como una persona y el informe la cuenta en `maquinas_sin_duenio`.
  *
- * Topes: el modelo escribe como mucho 20 propuestas por noche, primero las pendientes sin redacción y después las nuevas
+ * Topes: el modelo escribe como mucho 20 propuestas por noche, primero las que esperan sin redacción y después las nuevas
  * (en tandas de 15, el tope de `buildPrompt`), y recomienda como mucho 30. Una propuesta nueva nace redactada o descartada
  * con su motivo; las demás esperan, sin archivo, a la noche siguiente.
  *
@@ -73,6 +77,8 @@ const TOPE_RECOMENDAR = 30;
 const TANDA = 15;                 // el tope de buildPrompt
 const MIN_CONFIANZA = O.MIN_CONFIDENCE; // el mismo corte que dice la consigna de buildPrompt
 const PROPUESTAS = 'inbox/instincts/propuestas';
+const EN_ANALISIS = 'en_analisis';
+const YA_NO_ES_CANDIDATA = 'ya_no_es_candidata';
 const INFORMES = '.dashboard/instincts';
 const RECOMENDACIONES = `${INFORMES}/recomendaciones.json`;
 // las medidas de cada propuesta (T-567): lo que cuesta el patrón, si la regla afloja un control y, en las aprobadas, si
@@ -232,12 +238,13 @@ function leerProyectosConReglas(ops) {
 const esDeOtroProyecto = (redaccion, repo, proyectos) => Boolean(proyectos.claves && redaccion)
   && String(redaccion.scope || '').trim().toLowerCase() === 'project' && !proyectos.claves.has(nombreDeProyecto(repo));
 
-/** La regla por la que la noche recomienda rechazar una pendiente, o null. El orden es el de la historia: la primera que cae. */
+/** ¿La noche todavía la puede cambiar? Una `pendiente` también: pudo quedar así sin regla o sin recomendación. */
+const abierta = (p) => p.estado === EN_ANALISIS || p.estado === 'pendiente';
+
+/** La regla por la que la noche recomienda rechazar una propuesta abierta, o null. El orden es el de la historia: la primera que cae. */
 function reglaDePendiente(p, proyectos) {
-  // la que el modelo vio buena aunque la repitió una persona (T-658) no se recomienda rechazar porque la redacción del
-  // equipo no la convenció: eso ya lo sabía, y la decide una persona
-  const deLaRedaccion = p.rechazo_sugerido && Object.hasOwn(POR_QUE_REGLA, p.rechazo_sugerido.motivo)
-    && !(p.para_revisar && ['sin_propuesta', 'confianza'].includes(p.rechazo_sugerido.motivo));
+  // `rechazo_sugerido`: lo que la redacción ya contestó de una propuesta que quedó abierta
+  const deLaRedaccion = p.rechazo_sugerido && Object.hasOwn(POR_QUE_REGLA, p.rechazo_sugerido.motivo);
   return motivoDeRuido({ repo: p.repo, summary: p.patron })
     || (esDeOtroProyecto(p.redaccion, p.repo, proyectos) ? 'un_solo_proyecto' : null)
     || (deLaRedaccion ? p.rechazo_sugerido.motivo : null);
@@ -686,11 +693,12 @@ async function correrNoche(opts) {
   let yaPropuestas = 0;
   // los candidatos que se repiten en 2 o más máquinas, contados aparte para ver en qué filtro se pierden
   const deDos = { candidatos: 0, ya_propuestas: 0, ruido: Object.fromEntries(ORDEN_DEL_RUIDO.map((k) => [k, 0])), nuevos: 0 };
+  const antes = new Map([...existentes].map(([h, x]) => [h, x.p.estado]));
   for (const c of candidatos) {
-    // lo que el modelo descartó por ser de una persona vuelve a proponerse si ahora lo repite el equipo (T-658): no lo
-    // decidió una persona, y ya no es de una sola
-    if (existentes.has(c.huella) && c.alcance === 'equipo' && existentes.get(c.huella).p.estado === 'descartada' && existentes.get(c.huella).p.motivo_corto === 'una_persona') existentes.delete(c.huella);
-    const e = existentes.get(c.huella);
+    let e = existentes.get(c.huella);
+    // lo que la noche descartó cuando era de una persona se vuelve a mirar si ahora lo repite el equipo (T-658); lo que
+    // había dejado de repetirse, si se repite otra vez
+    if (e && e.p.estado === 'descartada' && ((c.alcance === 'equipo' && e.p.alcance === 'persona') || e.p.motivo_corto === YA_NO_ES_CANDIDATA)) { existentes.delete(c.huella); e = undefined; }
     const enDos = c.maquinas >= 2;
     if (enDos) deDos.candidatos++;
     // se juzga lo que guardaría la propuesta: lo filtrado no ocupa lugar en el tope ni queda en espera
@@ -703,9 +711,9 @@ async function correrNoche(opts) {
     }
     yaPropuestas++;
     if (enDos) deDos.ya_propuestas++;
-    if (e.p.estado === 'pendiente' && e.p.redaccion == null && !ruido && !e.p.rechazo_sugerido) aCompletar.push({ c, marcada: Boolean(e.p.para_revisar) });
+    if (abierta(e.p) && e.p.redaccion == null && !ruido && !e.p.rechazo_sugerido) aCompletar.push({ c, marcada: Boolean(e.p.para_revisar) });
   }
-  // primero lo que ya espera una decisión sin redacción, después lo nuevo del equipo y al final lo de una persona que quedó
+  // primero lo que ya espera sin redacción, después lo nuevo del equipo y al final lo de una persona que quedó
   // para revisar (T-658): son hasta 30 por noche y no le quitan el cupo de redacción al equipo. Lo nuevo de una persona va
   // a su revisión propia, con su tope
   const nuevosDeUna = nuevos.filter((c) => c.alcance === 'persona');
@@ -745,9 +753,11 @@ async function correrNoche(opts) {
     const texto = String(r.texto || '');
     const items = O.extractYamlArray(texto);
     const porIndice = new Map();
+    let rotas = 0;   // entradas que no se pueden usar: no se sabe qué quiso decir el modelo de los que faltan
     for (const inst of items) {
       const k = Number(inst.candidate_index);
-      if (Number.isInteger(k) && k >= 1 && k <= tanda.length && inst.trigger && inst.action && !porIndice.has(k)) porIndice.set(k, inst);
+      if (!(Number.isInteger(k) && k >= 1 && k <= tanda.length && inst.trigger && inst.action && Number.isFinite(parseFloat(inst.confidence)))) rotas++;
+      else if (!porIndice.has(k)) porIndice.set(k, inst);
     }
     // una respuesta sin ninguna propuesta que se pueda usar no es «el modelo no propuso nada» (eso es un «[]» explícito):
     // es un fallo, y la tanda se vuelve a pedir otra noche en vez de quedar descartada para siempre
@@ -756,9 +766,10 @@ async function correrNoche(opts) {
       for (const c of tanda) resultado.set(c.huella, { tipo: 'sin', causa: 'fallo' });
       continue;
     }
+    if (rotas) fallo('respuesta_ilegible');
     tanda.forEach((c, j) => {
       const inst = porIndice.get(j + 1);
-      if (!inst) { resultado.set(c.huella, { tipo: 'descartada', motivo: 'sin_propuesta' }); return; }
+      if (!inst) { resultado.set(c.huella, rotas ? { tipo: 'sin', causa: 'fallo' } : { tipo: 'descartada', motivo: 'sin_propuesta' }); return; }
       const conf = parseFloat(inst.confidence);
       if (!(conf >= MIN_CONFIANZA)) { resultado.set(c.huella, { tipo: 'descartada', motivo: 'confianza', inst }); return; }
       const hash = O.instinctHash(String(inst.trigger), String(inst.action));
@@ -802,9 +813,7 @@ async function correrNoche(opts) {
   const sinRedaccion = { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 };
   const sinCompletar = { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 };
   const enEsperaPor = { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 };
-  let nuevasEscritas = 0;
   let conRedaccion = 0;
-  let descartadas = 0;
   for (const c of elegibles) {
     let r = resultado.get(c.huella) || { tipo: 'sin', causa: sinModelo || 'tope' };
     const previa = existentes.get(c.huella);
@@ -812,14 +821,13 @@ async function correrNoche(opts) {
       (previa ? sinCompletar : enEsperaPor)[r.causa]++;
       continue;   // una pendiente sin redacción sigue como estaba, y una nueva espera a otra noche
     }
-    if (!previa && r.tipo === 'redactada' && esDeOtroProyecto(r.inst, c.repo, proyectos)) {
+    if (r.tipo === 'redactada' && esDeOtroProyecto(r.inst, c.repo, proyectos)) {
       r = { tipo: 'descartada', motivo: 'un_solo_proyecto', inst: r.inst };
       filtradas.un_solo_proyecto++;
     }
-    // sólo una propuesta nueva nace descartada: lo que ya estaba pendiente lo decide una persona
-    const descartada = r.tipo === 'descartada' && !previa;
+    const descartada = r.tipo === 'descartada';
     const p = {
-      huella: c.huella, estado: descartada ? 'descartada' : 'pendiente', herramienta: c.tool, repo: limpio(c.repo),
+      huella: c.huella, estado: descartada ? 'descartada' : EN_ANALISIS, herramienta: c.tool, repo: limpio(c.repo),
       patron: limpio(c.summary), veces: c.veces, maquinas: c.maquinas, personas: c.personas, alcance: c.alcance, desde: c.desde, hasta: c.hasta,
       propuesta_el: previa && previa.p.propuesta_el ? previa.p.propuesta_el : today,
       redaccion: r.inst ? redaccionDe(r.inst) : null,
@@ -833,16 +841,13 @@ async function correrNoche(opts) {
       p.motivo_corto = r.motivo;
       if (r.cita) p.cita = r.cita;
       if (r.hash) p.hash_coincide = r.hash;
-      descartadas++;
-    } else if (r.tipo === 'descartada') p.rechazo_sugerido = { motivo: r.motivo, cita: r.cita || null };
-    else conRedaccion++;
-    if (!previa) nuevasEscritas++;
+    } else conRedaccion++;
     escribirJson(path.join(dirPropuestas, `${c.huella}.json`), p);
   }
 
-  // lo nuevo de una persona (T-658): el modelo dice si vale que lo mire alguien. Lo bueno queda pendiente, sin redacción
-  // (la noche siguiente lo redacta, como toda pendiente sin redacción) y con `para_revisar`; lo demás, descartado con el
-  // porqué: lo miró el modelo, no se archiva sin mirar
+  // lo nuevo de una persona (T-658): el modelo dice si vale que lo mire alguien. Lo bueno queda en análisis, con
+  // `para_revisar`, y la noche siguiente lo redacta; lo demás, descartado con el porqué: lo miró el modelo, no se archiva
+  // sin mirar
   const deUna = await revisarDeUnaPersona({ candidatos: nuevosDeUna, noche, listo, sinModelo, llamar, env, limpio, sumar, fallo });
   let deUnaParaRevisar = 0;
   let deUnaDescartadas = 0;
@@ -851,29 +856,45 @@ async function correrNoche(opts) {
     if (!r) continue;
     const marcada = r.tipo === 'para_revisar';
     const p = {
-      huella: c.huella, estado: marcada ? 'pendiente' : 'descartada', herramienta: c.tool, repo: limpio(c.repo),
+      huella: c.huella, estado: marcada ? EN_ANALISIS : 'descartada', herramienta: c.tool, repo: limpio(c.repo),
       patron: limpio(c.summary), veces: c.veces, maquinas: c.maquinas, personas: c.personas, alcance: c.alcance, desde: c.desde, hasta: c.hasta,
       propuesta_el: today, redaccion: null, sin_redaccion: null, modelo: { provider: noche.provider, model: noche.model }, decision: null,
       ...(marcada ? { para_revisar: { porque: r.porque, el: today } } : { motivo_corto: 'una_persona', porque: r.porque }),
     };
-    if (marcada) deUnaParaRevisar++; else { deUnaDescartadas++; descartadas++; }
-    nuevasEscritas++;
+    if (marcada) deUnaParaRevisar++; else deUnaDescartadas++;
     escribirJson(path.join(dirPropuestas, `${c.huella}.json`), p);
   }
   for (const [k, n] of Object.entries(deUna.sinRevisar)) enEsperaPor[k] += n;
   const deUnaEnEspera = Object.values(deUna.sinRevisar).reduce((a, b) => a + b, 0);
 
-  // un proyecto que entró a la lista recupera lo que la noche le había descartado por esa regla
-  for (const { p, archivo } of existentes.values()) {
+  const esperanRegla = new Set(aCompletar.map((x) => x.c.huella));
+  for (const [huella, { p, archivo }] of existentes) {
+    // sin regla y sin ser ya candidata (dejó de repetirse, o es de un repo del arnés), nadie se la va a escribir: se
+    // descarta. Con el buzón a medias no se sabe, y espera
+    if (abierta(p) && p.redaccion == null && !esperanRegla.has(huella) && !informe.parcial && !reglaDePendiente(p, proyectos)) {
+      escribirJson(archivo, { ...p, estado: 'descartada', motivo_corto: YA_NO_ES_CANDIDATA, porque: 'Dejó de repetirse, o es trabajo sobre el arnés, antes de tener su regla.' });
+    }
+    // un proyecto que entró a la lista recupera lo que la noche le había descartado por esa regla
     if (p.estado !== 'descartada' || p.motivo_corto !== 'un_solo_proyecto' || !proyectos.claves || !proyectos.claves.has(nombreDeProyecto(p.repo))) continue;
-    const { motivo_corto: _motivo, ...resto } = p;
-    escribirJson(archivo, { ...resto, estado: 'pendiente' });
+    escribirJson(archivo, { ...p, estado: EN_ANALISIS, motivo_corto: undefined, porque: undefined });
   }
 
   const despues = leerPropuestas(dirPropuestas) || new Map();
-  const pendientes = [...despues].filter(([, x]) => x.p.estado === 'pendiente');
-  const porHuella = await recomendarPendientes({ pendientes, anteriores: leerRecomendacionesAnteriores(ops), proyectos, noche, listo, sinModelo, llamar, env, today, limpio, sumar, fallo });
+  const abiertas = [...despues].filter(([, x]) => abierta(x.p));
+  const porHuella = await recomendarPendientes({ pendientes: abiertas, anteriores: leerRecomendacionesAnteriores(ops), proyectos, noche, listo, sinModelo, llamar, env, today, limpio, sumar, fallo });
   escribirJson(path.join(ops, RECOMENDACIONES), { fecha: today, por_huella: porHuella });
+  // a la persona le llega sólo lo que la noche recomienda aprobar; lo que recomienda rechazar se descarta con su motivo, y
+  // lo que se quedó sin recomendación espera
+  for (const [huella, x] of abiertas) {
+    const r = porHuella[huella].recomendacion;
+    const estado = !r ? EN_ANALISIS : r.accion === ACCION_RECOMENDADA.approve ? 'pendiente' : 'descartada';
+    if (estado === x.p.estado) continue;
+    x.p = { ...x.p, estado, ...(estado === 'descartada' ? { motivo_corto: r.regla || 'modelo', porque: r.porque } : {}) };
+    escribirJson(x.archivo, x.p);
+  }
+  // las nuevas de esta noche son las que terminó de analizar: las que le llegan a la persona y las que descartó
+  const cuantas = (estado) => [...despues].filter(([h, x]) => x.p.estado === estado && antes.get(h) !== estado).length;
+  const descartadas = cuantas('descartada');
   // las medidas (T-567): de todas las propuestas que se deciden o se decidieron, con lo que la noche leyó del espejo
   escribirJson(path.join(ops, MEDIDAS), { fecha: today, ventana_dias: VENTANA_DIAS, dias_efecto: DIAS_EFECTO,
     por_huella: medirPropuestas({ lineas: espejo.lineas, propuestas: despues, today }) });
@@ -883,10 +904,10 @@ async function correrNoche(opts) {
     if (e.recomendacion) recomendadas[e.recomendacion.por]++; else sinRecomendacion[e.sin_recomendacion]++;
   }
   Object.assign(informe, {
-    estado: 'medido', motivo: null, candidatos: candidatos.length, ya_propuestas: yaPropuestas, nuevas: nuevasEscritas,
+    estado: 'medido', motivo: null, candidatos: candidatos.length, ya_propuestas: yaPropuestas, nuevas: cuantas('pendiente') + descartadas,
     en_espera: Object.values(enEsperaPor).reduce((a, b) => a + b, 0), en_espera_por: enEsperaPor, con_redaccion: conRedaccion,
     sin_redaccion: sinRedaccion, sin_completar: sinCompletar, descartadas, filtradas, recomendadas, sin_recomendacion: sinRecomendacion,
-    pendientes_total: pendientes.length, de_una_persona: { para_revisar: deUnaParaRevisar, descartadas: deUnaDescartadas, en_espera: deUnaEnEspera },
+    pendientes_total: abiertas.filter(([, x]) => x.p.estado === 'pendiente').length, de_una_persona: { para_revisar: deUnaParaRevisar, descartadas: deUnaDescartadas, en_espera: deUnaEnEspera },
     dos_o_mas_maquinas: embudoDeDos(deDos),
     tokens: tokens.informados ? { entrada: tokens.entrada, salida: tokens.salida } : null,
   });
