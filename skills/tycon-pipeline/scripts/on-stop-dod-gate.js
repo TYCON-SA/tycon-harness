@@ -107,7 +107,7 @@ function runInFlight(sessionId, now = Date.now()) {
 // Cierres con la misma medición que se dejan pasar por trabajo en marcha (`workInFlight`), como mucho, por medición: sin
 // este tope lanzar algo trivial en cada cierre no escalaría nunca. Una tarea de fondo viva deja pasar cada cierre mientras
 // corre (T-1185: una historia con humos de staging de 5 min esperaba sus propias tareas y se detenía a los 3 cierres);
-// una espera de turno, uno por espera. 12 alcanza para una tanda de humos y E2E de fondo sin dejar un bucle sin tope.
+// una espera de turno, uno por espera (con sólo las pruebas por repetir, `esperaQueVale`). 12 alcanza para una tanda de humos y E2E de fondo sin dejar un bucle sin tope.
 const MAX_FORGIVEN_PER_MEASURE = 12;
 // La misma tarea de fondo deja pasar como mucho estos cierres: una que no termina nunca (un servidor, un watcher) no
 // tapa el rojo hasta la hora de vida de la tarea.
@@ -155,10 +155,14 @@ function workInFlight(event, sessionId, now = Date.now()) {
     const alive = [...launched].filter(([, v]) => v.started && fresh(v.at)).sort((a, b) => b[1].at - a[1].at);
     if (alive.length) return { key: `fondo:${alive[0][0]}`, what: alive[0][1].what, since: new Date(alive[0][1].at).toISOString(), background: true };
   }
+  return turnWait(sessionId, now);
+}
+/** La espera de turno de la sesión en la fila, de menos de una hora, o null. */
+function turnWait(sessionId, now = Date.now()) {
   try {
     const ht = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'));
     const w = ht.readWait(os.homedir(), sessionId, now, { keep: true });
-    if (w && fresh(w.at)) return { key: `turno:${w.at}`, what: `la espera del turno (${w.what || 'ejecución grande'})`, since: new Date(w.at).toISOString() };
+    if (w && Number.isFinite(w.at) && now - w.at <= RUN_IN_FLIGHT_MAX_MS) return { key: `turno:${w.at}`, what: `la espera del turno (${w.what || 'ejecución grande'})`, since: new Date(w.at).toISOString() };
   } catch (_) { /* sin el turno (un árbol sin el arnés) no se sabe: cuenta como siempre */ }
   return null;
 }
@@ -166,6 +170,45 @@ function workInFlight(event, sessionId, now = Date.now()) {
 // Lo que se midió: el estado y la hora de cada control, la cantidad de pruebas en rojo y los fallos. Si es igual al de
 // la vuelta anterior, nada se volvió a correr: no hay vuelta nueva que juzgar.
 const measureOf = (marker, failedNow, failures) => JSON.stringify({ checks: marker.checks || {}, at: marker.checksAt || {}, failed: failedNow, failures });
+
+/**
+ * ¿El único rojo es el de `tests`, y es el de la vuelta anterior, aunque otro control se haya vuelto a medir? (T-1657)
+ * Lo que falta es repetir las pruebas. Con otro rojo, sin la hora de `tests` o sin la medición anterior legible, no.
+ */
+function soloFaltaRepetirPruebas(marker, failedNow, failures) {
+  const at = (marker.checksAt || {}).tests;
+  if (!at || failures.length !== 1 || !failures[0].startsWith('tests → ')) return false;
+  try {
+    const antes = JSON.parse(marker.lastMeasure);
+    return antes.at.tests === at && antes.checks.tests === marker.checks.tests && antes.failed === failedNow;
+  } catch (_) { return false; }
+}
+
+/**
+ * Los cierres ya perdonados con este mismo rojo de `tests`: `{ at, n, porEspera, fila }`. Van atados a la hora de `tests`:
+ * medir otro control, o que otro rojo aparezca y se vaya, no los renueva; sólo repetir las pruebas.
+ */
+function esperasDelRojo(marker) {
+  const at = marker.checksAt.tests;
+  const e = marker.testsWaits;
+  return e && e.at === at && Number.isInteger(e.n) && e.porEspera ? e : { at, n: 0, porEspera: {}, fila: null };
+}
+/** La espera de la sesión que todavía deja pasar un cierre con ese rojo: la fila, hasta una hora desde la primera; la tarea, sus cierres. */
+function esperaQueVale(e, work, sessionId, now = Date.now()) {
+  if (e.n >= MAX_FORGIVEN_PER_MEASURE) return null;
+  if (work && work.background && (e.porEspera[work.key] || 0) < MAX_FORGIVEN_PER_TASK) return work;
+  const fila = turnWait(sessionId, now);
+  return fila && now - Date.parse(e.fila || fila.since) <= RUN_IN_FLIGHT_MAX_MS && sigueEnLaFila(sessionId, fila, now) ? fila : null;
+}
+/** ¿Está en la fila del turno? Con su «arrancá» vencido o el turno de sesión conserva la nota, pero no espera. Sin poder mirarlo, no. */
+function sigueEnLaFila(sid, fila, now) {
+  try {
+    const ht = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'));
+    // `grantsWritten` lee un archivo roto como «ningún arrancá»: acá se lee antes, para no dar por buena esa duda
+    try { JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'coordination', 'suite-grant.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') return false; }
+    return ht.giveQueue({ suiteWaiting: [{ sid, since: Date.parse(fila.since) }], turnGrants: ht.grantsWritten({ home: os.homedir(), now }) }).length > 0;
+  } catch (_) { return false; }
+}
 
 function markerPath(sessionId) {
   const safe = String(sessionId || '_nosession').replace(/[/\\]/g, '_');
@@ -623,21 +666,42 @@ function main() {
   // La misma medición que la vuelta anterior (nada se volvió a correr): no es una vuelta nueva. No suma al tope ni a las
   // vueltas sin progreso; tres seguidas escalan, para que el rojo no quede sin mirar.
   const medida = measureOf(marker, failedNow, gate.failures);
-  if (last.length && marker.lastMeasure === medida) {
+  const misma = last.length > 0 && marker.lastMeasure === medida;
+  const faltaRepetir = last.length > 0 && soloFaltaRepetirPruebas(marker, failedNow, gate.failures);
+  if (misma || faltaRepetir) {
     // Con una tarea de fondo viva o una espera de turno, la sesión no está ociosa: este cierre pasa, hasta
     // MAX_FORGIVEN_PER_MEASURE por medición (T-449). La tarea de fondo, hasta MAX_FORGIVEN_PER_TASK cierres mientras
-    // siga viva (T-1185); la espera de turno, una vez por espera.
+    // siga viva (T-1185); la espera de turno, una vez por espera. Si sólo falta repetir las pruebas, también con otro
+    // control vuelto a medir, y la espera de turno mientras siga en la fila (T-1657, `esperaQueVale`). `lastMeasure` no se
+    // toca: sin la espera, el cierre siguiente se juzga como siempre.
     const work = workInFlight(event, sessionId);
-    const vecesEstaTarea = marker.waitedWork === work?.key ? (marker.waitedWorkCount || 1) : 0;
-    const otraVez = work && (work.background ? vecesEstaTarea < MAX_FORGIVEN_PER_TASK : vecesEstaTarea === 0);
-    if (otraVez && (marker.forgivenSameMeasure || 0) < MAX_FORGIVEN_PER_MEASURE) {
-      marker.waitedWorkCount = vecesEstaTarea + 1;
-      marker.waitedWork = work.key;
-      marker.forgivenSameMeasure = (marker.forgivenSameMeasure || 0) + 1;
+    let espera = null;
+    if (faltaRepetir) {
+      const e = esperasDelRojo(marker);
+      espera = esperaQueVale(e, work, sessionId);
+      if (espera) {
+        e.n += 1;
+        e.porEspera[espera.key] = (e.porEspera[espera.key] || 0) + 1;
+        if (!espera.background && !e.fila) e.fila = espera.since;
+        marker.testsWaits = e;
+      }
+    } else {
+      const vecesEstaTarea = marker.waitedWork === work?.key ? (marker.waitedWorkCount || 1) : 0;
+      const otraVez = work && (work.background ? vecesEstaTarea < MAX_FORGIVEN_PER_TASK : vecesEstaTarea === 0);
+      if (otraVez && (marker.forgivenSameMeasure || 0) < MAX_FORGIVEN_PER_MEASURE) {
+        espera = work;
+        marker.waitedWorkCount = vecesEstaTarea + 1;
+        marker.waitedWork = work.key;
+        marker.forgivenSameMeasure = (marker.forgivenSameMeasure || 0) + 1;
+      }
+    }
+    if (espera) {
       writeMarker(sessionId, marker);
-      toPerson = [toPerson, `El portón no mide todavía: ${work.what} sigue en marcha (desde ${work.since}). Se mide cuando vuelva a correr.`].filter(Boolean).join('\n');
+      toPerson = [toPerson, `El portón no mide todavía: ${espera.what} sigue en marcha (desde ${espera.since}). Se mide cuando vuelva a correr.`].filter(Boolean).join('\n');
       return allowStop();
     }
+  }
+  if (misma) {
     marker.sameMeasureStreak = (marker.sameMeasureStreak || 0) + 1;
     // con modo de trabajo, el tope es el de «Correr las pruebas de lo tocado» del modo (lib/run-mode.js)
     const delModo = require('./lib/run-mode.js').capOf(marker, 'run-tests');

@@ -1260,9 +1260,136 @@ test('T449c EsperaDeTurnoAnotada_NoDetiene @T-449', (t) => {
   fs.writeFileSync(path.join(fila, `${S}.json`), JSON.stringify({ sid: S, what: 'portón', at: Date.now() - 60000 }));
   const x = cierreCon(c, conversacion(c, []));
   assert.ok(!x.detenida, `esperando el turno, el cierre pasa: ${x.r.stdout}`);
-  // la misma espera no vale dos veces
+  // sin la hora de las pruebas no se sabe si falta sólo repetirlas: la misma espera no vale dos veces
   const y = cierreCon(c, conversacion(c, []));
   assert.ok(y.detenida, `la misma espera no se perdona dos veces: ${y.r.stdout}`);
+});
+
+// ── T-1657: el rojo de las pruebas sin repetir, con la sesión esperando el turno o con sus pruebas de fondo ────────
+// 18/12 y 19/12: con los rojos arreglados y las pruebas en la fila (o corriendo de fondo), medir otro control detenía
+// la autonomía y costaba una firma. 🔴 mutación: mirar la espera sólo con la medición idéntica vuelve a detener.
+const HORA_TESTS = '2026-12-18T10:00:00.000Z';
+const HORA_BUILD = '2026-12-18T10:30:00.000Z';
+/** El rojo de las pruebas de la vuelta anterior y, después, otro control vuelto a medir (`checks` y `at` lo cambian). */
+const otroControlMedido = ({ checks = {}, at = {}, ...extra } = {}) => conMedida({
+  checks: { tests: 'red:exit=1', build: 'green', ...checks }, checksAt: { tests: HORA_TESTS, build: HORA_BUILD, ...at },
+  lastMeasure: JSON.stringify({ checks: { tests: 'red:exit=1', build: 'green' }, at: { tests: HORA_TESTS, build: HORA_TESTS }, failed: null, failures: FALLOS }), ...extra });
+const enLaFila = (c, haceMs) => {
+  esperaDeTurno(c, 'portón');
+  fs.writeFileSync(path.join(c.estado, 'coordination', 'suite-waits', `${S}.json`), JSON.stringify({ sid: S, what: 'portón', at: Date.now() - haceMs }));
+};
+const pasa = (x, que) => { assert.ok(!x.detenida, `${que}: ${x.r.stdout}`); assert.notStrictEqual((x.out || {}).decision, 'block', `${que}: ${x.r.stdout}`); };
+/** Dejar cerrar el turno no deja guardar: con las pruebas en rojo, «Preparar el commit» sigue sin cerrarse. */
+const noDejaGuardar = (c) => {
+  assert.strictEqual(leerMarcador(c).checks.tests, 'red:exit=1');
+  const r = marker(c, ['complete-step', 'prepare-commit', '--out-of-order']);
+  assert.notStrictEqual(r.status, 0, r.stdout);
+  assert.match(r.stderr, /tests=red:exit=1/);
+};
+
+test('T1657a EnLaFila_OtroControlMedido_Pasa12Cierres_YNoDejaGuardar @T-1657', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, otroControlMedido());
+  enLaFila(c, 60000);
+  for (let i = 1; i <= 12; i++) {
+    // cada cierre con otro control vuelto a medir: no renueva el tope
+    const m = leerMarcador(c);
+    escribirMarcador(c, { ...m, checksAt: { ...m.checksAt, build: new Date(Date.parse(HORA_BUILD) + i * 1000).toISOString() } });
+    pasa(cierreCon(c, conversacion(c, [])), `cierre ${i} en la fila`);
+  }
+  noDejaGuardar(c);
+  assert.ok(cierreCon(c, conversacion(c, [])).detenida, 'pasados los 12, corta como siempre');
+});
+
+test('T1657b EnLaFila_MismaMedicion_Pasa12Cierres; con más de una hora, no @T-1657', (t) => {
+  const c = casaNueva(t);
+  const m = otroControlMedido({ at: { build: HORA_TESTS } });
+  escribirMarcador(c, { ...m, sameMeasureStreak: 2 });
+  enLaFila(c, 60000);
+  for (let i = 1; i <= 12; i++) pasa(cierreCon(c, conversacion(c, [])), `cierre ${i} con la misma medición`);
+  assert.ok(cierreCon(c, conversacion(c, [])).detenida, 'pasados los 12, cuenta y corta');
+  const d = casaNueva(t);
+  escribirMarcador(d, otroControlMedido());
+  enLaFila(d, 61 * 60000);
+  assert.ok(cierreCon(d, conversacion(d, [])).detenida, 'una espera de más de una hora no vale');
+});
+
+test('T1657c PruebasDeFondo_OtroControlMedido_Pasa3Cierres_YNoDejaGuardar @T-1657', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, otroControlMedido());
+  const conv = conversacion(c, [{ id: 'toolu_porton', at: haceSeg(120) }]);
+  for (let i = 1; i <= 3; i++) pasa(cierreCon(c, conv), `cierre ${i} con el portón de fondo`);
+  noDejaGuardar(c);
+  assert.ok(cierreCon(c, conv).detenida, 'la misma tarea no deja pasar más de 3 cierres');
+});
+
+// 🔴 mutación: borrar la cuenta con cada medición nueva deja pasar 60 cierres con una sola espera; atarla a la espera, y no
+// al rojo, la renueva saliendo de la fila y volviendo a entrar.
+test('T1657e LosTopes_NoSeRenuevan_ConOtroRojoQueVaYViene_NiVolviendoAAnotarse @T-1657', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, otroControlMedido({ lastFailures: ['tests → red:exit=1', 'lint → red:exit=1'], noProgressStreak: 0 }));
+  enLaFila(c, 60000);
+  const conv = conversacion(c, []);
+  let pasan = 0;
+  for (let i = 0; i < 40 && leerMarcador(c).autonomous; i++) {
+    const m = leerMarcador(c);
+    // cada 13 cierres otro control se pone en rojo y vuelve a verde, y la sesión se anota de nuevo en la fila
+    if (i % 13 === 12) { m.checks.build = 'red:exit=2'; enLaFila(c, 1000); } else m.checks.build = 'green';
+    m.checksAt.build = new Date(Date.parse(HORA_BUILD) + i * 1000).toISOString();
+    escribirMarcador(c, m);
+    const x = cierreCon(c, conv);
+    if (!x.detenida && (x.out || {}).decision !== 'block') pasan += 1;
+  }
+  assert.strictEqual(pasan, 12, 'doce cierres por rojo, no doce por medición');
+  assert.strictEqual(leerMarcador(c).autonomous, false, 'y después corta');
+  // la hora también cuenta desde la primera espera, aunque se anote de nuevo
+  const d = casaNueva(t);
+  escribirMarcador(d, otroControlMedido({ testsWaits: { at: HORA_TESTS, n: 2, porEspera: {}, fila: haceSeg(3700) } }));
+  enLaFila(d, 1000);
+  assert.ok(cierreCon(d, conversacion(d, [])).detenida, 'pasada la hora de la primera, corta');
+  // repetir las pruebas sí los renueva: la cuenta gastada era del rojo de antes. 🔴 mutación: no atarla a la hora de `tests`
+  const e = casaNueva(t);
+  escribirMarcador(e, otroControlMedido({ testsWaits: { at: '2026-12-18T09:00:00.000Z', n: 12, porEspera: {}, fila: haceSeg(3700) } }));
+  enLaFila(e, 60000);
+  pasa(cierreCon(e, conversacion(e, [])), 'con las pruebas repetidas');
+  assert.deepStrictEqual([leerMarcador(e).testsWaits.at, leerMarcador(e).testsWaits.n], [HORA_TESTS, 1]);
+});
+
+test('T1657f TareaDeFondoYaPerdonada_EnLaFila_Pasa @T-1657 — un servidor de fondo no tapa la espera del turno', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, otroControlMedido());
+  enLaFila(c, 60000);
+  const conv = conversacion(c, [{ id: 'toolu_servidor', at: haceSeg(600) }]);
+  for (let i = 1; i <= 12; i++) pasa(cierreCon(c, conv), `cierre ${i}`);
+  assert.ok(cierreCon(c, conv).detenida, 'los 12 son en total');
+});
+
+test('T1657d SinEspera_OIlegible_OConOtroRojo_OPruebasRepetidas_CortaComoSiempre @T-1657', (t) => {
+  const casos = {
+    'sin ninguna espera': {},
+    'la fila no se puede leer': { fila: '{ rota' },
+    'la conversación no se puede leer': { conv: 'no-esta.jsonl' },
+    'hay otro rojo además de las pruebas': { espera: true, checks: { build: 'red:exit=2' } },
+    'las pruebas se repitieron y siguen en rojo': { espera: true, at: { tests: HORA_BUILD } },
+    // la nota sigue escrita, pero ya no está en la fila. 🔴 mutación: mirar sólo la nota
+    'dejó vencer su «arrancá»': { espera: true, turno: { to: S, at: Date.now() - 30 * 60000, by: 'coord' } },
+    'tiene el turno de sesión': { espera: true, turno: { to: S, at: Date.now() - 50 * 60000, by: 'coord', wide: true, until: Date.now() + 3600000 } },
+    'los «arrancá» no se pueden leer': { espera: true, turno: '{ rota' },
+  };
+  for (const [que, { fila, conv, espera, turno, ...extra }] of Object.entries(casos)) {
+    const c = casaNueva(t);
+    escribirMarcador(c, otroControlMedido(extra));
+    if (espera || fila) enLaFila(c, turno ? 40 * 60000 : 60000);
+    if (turno) {
+      // la sesión, viva: sin eso su turno de sesión contaría como vencido
+      fs.mkdirSync(path.join(c.casa, '.claude', 'sessions'), { recursive: true });
+      fs.writeFileSync(path.join(c.casa, '.claude', 'sessions', `${S}.json`), JSON.stringify({ pid: process.pid, sessionId: S, name: 'Esta', status: 'busy', statusUpdatedAt: Date.now() }));
+      fs.writeFileSync(path.join(c.estado, 'coordination', 'suite-grant.json'), typeof turno === 'string' ? turno : JSON.stringify(turno));
+    }
+    if (fila) fs.writeFileSync(path.join(c.estado, 'coordination', 'suite-waits', `${S}.json`), fila);
+    const x = cierreCon(c, conv ? path.join(c.raiz, conv) : conversacion(c, []));
+    assert.ok(x.detenida, `${que}: ${x.r.stdout}`);
+  }
 });
 
 test('T449d TresCierresOciosos_SiguenDeteniendo @T-449', (t) => {

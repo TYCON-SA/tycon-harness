@@ -777,6 +777,10 @@ function waitWorked(home, sid, s, m, since, now, problems, name) {
 function gatesOf(home, now, problems) {
   try { return require('./heavy-turn.js').gatesRunning({ home, now, problems }); } catch (e) { problems.push(`los portones en curso (${e.message})`); return []; }
 }
+// Las que corren sin ocupar el turno ni frenar nada: sólo se muestran.
+function lightOf(home, now, problems) {
+  try { return require('./heavy-turn.js').lightRunning({ home, now, problems }).map((g) => ({ session: g.session ? label(g.session) : null, sid: g.sid || null, what: label(g.what), since: g.at })); } catch (e) { problems.push(`las suites livianas en curso (${e.message})`); return []; }
+}
 
 // Las ejecuciones grandes que corren, de la más vieja a la más nueva (los lugares del turno de heavy-turn.js). No poder
 // leerlas no frena el estado.
@@ -1619,6 +1623,11 @@ function status(opts = {}) {
       if (t) Object.defineProperty(row, 'turno', { value: t });
     }
   } catch (e) { problems.push(`quién de las quietas tiene el turno (${e.message})`); }
+  // la ocupada y callada que está en la fila con que se da el turno espera, no está trabada, y su renglón de la fila lo dice
+  // (T-1588). La que trabajó después de anotarse, dejó vencer su «arrancá» o tiene el turno de sesión no está: sigue saliendo
+  let enLaFila = new Set();
+  try { enLaFila = new Set(require('./heavy-turn.js').giveQueue({ suiteWaiting, turnGrants, now }, null).map((x) => x.sid)); } catch (e) { problems.push(`quién de las calladas está en la fila (${e.message})`); }
+  busySilent.splice(0, busySilent.length, ...busySilent.filter((b) => !enLaFila.has(b.sid)));
   // las corridas detenidas con plan firmado se buscan sólo con la fila del portón larga: es lo único que las nombra
   const stopped = suiteWaiting.filter((w) => !w.worked).length >= 2 ? stoppedRuns(home, now, markers, aliveSids, nameOf, problems) : null;
   // una designación anotada después de la confirmada no cuenta hasta que el dueño la confirme (historia 8.314): se dice
@@ -1676,7 +1685,7 @@ function status(opts = {}) {
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
     retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts), orphans: orphansOf(opts),
-    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, passLong, gates, turnReserve, turnGrant, turnGrants,
+    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, passLong, gates, light: lightOf(home, now, problems), turnReserve, turnGrant, turnGrants,
     signatures, plansWaiting: planWaits, pendingDesignation,
     // sin la configuración entera el tope es el de fábrica, sin la carpeta de las sesiones no se contó ninguna y sin el
     // registro de aperturas no se cuentan las recién abiertas: en los tres casos `capCheck` no sabe si hay lugar
@@ -1820,6 +1829,7 @@ function statusText(s) {
   const beside = h && h.kind === 'pass' ? `, al lado del pase de ${h.storyId ? `la ${h.storyId}` : 'una sesión sin story'}` : '';
   const gateCount = (g) => (g.suites != null && !String(g.what).startsWith(`${g.suites} suites`) ? `, ${g.suites} suites` : '');
   if (s.gates && s.gates.length) lines.push(`Portón acotado en curso: ${s.gates.map((g) => `${g.session || 'una sesión sin nombre'} (${g.what}${gateCount(g)}${beside}, desde las ${hhmm(g.since)})`).join(' · ')}`);
+  if (s.light && s.light.length) lines.push(`Pruebas en curso sin ocupar el turno: ${s.light.map(runText).join(' · ')}`);
   if (s.outsideWaiting && s.outsideWaiting.length) lines.push(`Esperan algo de afuera: ${s.outsideWaiting.map((w) => `${w.session} (${w.waitingFor})${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}${w.claim || ''}`).join(' · ')}`);
   if (s.suiteWaiting && s.suiteWaiting.length) lines.push(`Esperando turno de suite o portón: ${[...s.suiteWaiting].sort((a, b) => a.since - b.since).map((w) => `${w.session} desde las ${hhmm(w.since)}${w.what && PARA_UN_PASE.test(w.what) ? ` (${w.what})` : ''}${w.worked ? ' (trabajó después: ¿sigue esperando?)' : ''}`).join(' · ')}`);
   if (s.turnOutsideQueue && s.turnOutsideQueue.length) lines.push(`Nombran un turno en su espera y no están en la fila: ${s.turnOutsideQueue.map((w) => `${w.session} («${w.waitingFor}», desde las ${hhmm(w.since)})`).join(' · ')}`);
@@ -2628,9 +2638,10 @@ function configDelAviso(opts) {
 function reviewAskLines(opts, sid, now, problems = []) {
   const home = opts.home || require('os').homedir();
   const PR = require(path.join(SKILL_LIB, 'plan-review.js'));
-  // un registro ilegible no es «ninguna pregunta»: el motivo va a `problems`, y lo que sí se leyó sigue. La de una sesión cerrada sin nada que retomar ya no la contesta nadie: no sale
+  // un registro ilegible no es «ninguna pregunta»: el motivo va a `problems`, y lo que sí se leyó sigue. La de una sesión sin su ejecución abierta no se puede contestar (plan-review.js `huellaDe`): no sale (T-2328). Si no se puede mirar, sale
   const noLeido = [];
-  const abiertas = PR.preguntasAbiertas({ estado: stateDir(home), problemas: noLeido }).filter((p) => p.sesion !== sid && !signatureList.cerradaSinEjecucion(home, p.sesion));
+  const sinEjecucion = (s) => { try { fs.accessSync(path.join(stateDir(home), 'active', `${s}.json`)); return false; } catch (e) { return e.code === 'ENOENT'; } };
+  const abiertas = PR.preguntasAbiertas({ estado: stateDir(home), problemas: noLeido }).filter((p) => p.sesion !== sid && !sinEjecucion(p.sesion));
   for (const m of noLeido) problems.push(`las preguntas de revisar (${m}): puede haber alguna sin respuesta que no veo`);
   if (!abiertas.length) return [];
   const cfg = configDelAviso(opts);

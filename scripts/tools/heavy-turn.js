@@ -58,9 +58,9 @@
  *   release --extra-pass [--to <sesión>]        suelta el pase extra (el propio; el de otra, la coordinadora)
  *   passes [--json]                             cuántos pases ocupan la máquina, el tope, el piso y la memoria libre
  *   holder [--json]                         la ejecución grande más vieja que corre, o nadie
- *   holders [--json]                        las que corren, de la más vieja a la más nueva, y la reserva escrita (de
- *                                               quién, para qué, hasta cuándo o cuándo venció); el --json, sólo las que
- *                                               corren
+ *   holders [--json]                        lo que corre cada sesión, de cualquier tamaño (sin ocupar el turno, lo dice), y
+ *                                               la reserva escrita (de quién, para qué, hasta cuándo o cuándo venció); el
+ *                                               --json, sólo las ejecuciones grandes
  *
  * Con una coordinadora designada y viva, el turno libre no se toma solo: quien recibió un 77 queda en la fila
  * (`suite-waits/`) y lo toma sólo con el «arrancá» a su nombre (`suite-grant.json`, vence a los 10 min o con su sesión
@@ -1934,27 +1934,19 @@ function lightEnded({ home = require('os').homedir(), pid = process.pid } = {}) 
  * Los portones sin turno que corren: `[{ pid, sid, session, what, at }]`, del más viejo al más nuevo. Los de un proceso
  * que ya no vive, o de más de TURN_MAX_MS, se descartan (y se borran). Con `problems`, la carpeta que no se lee se anota.
  */
-function gatesRunning({ home = require('os').homedir(), now = Date.now(), problems = null } = {}) {
-  const dir = gatesDir(home);
+const gatesRunning = ({ home = require('os').homedir(), ...o } = {}) => runsIn(gatesDir(home), 'los portones en curso', o);
+/** Las suites livianas que corren, igual. Sólo se muestran: no frenan nada ni ocupan el turno. */
+const lightRunning = ({ home = require('os').homedir(), ...o } = {}) => runsIn(lightDirIn(stateDir(home)), 'las suites livianas en curso', o);
+function runsIn(dir, which, { now = Date.now(), problems = null } = {}) {
   let names;
   try { names = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)); } catch (e) {
-    if (e.code !== 'ENOENT' && problems) problems.push(`los portones en curso (${dir}) no se pueden leer (${e.code || oneLine(e.message)})`);
+    if (e.code !== 'ENOENT' && problems) problems.push(`${which} (${dir}) no se pueden leer (${e.code || oneLine(e.message)})`);
     return [];
   }
   const out = [];
-  // el del pase del relevo no tiene proceso: vale mientras viva su sesión. Si las sesiones no se pudieron leer todas (un
-  // archivo a medio escribir), la que no aparece cuenta, en la duda, como viva: como `uncertain` en heavyPassesInFlight
-  let sessions = null;
-  const unreadable = [];
-  const relayAlive = (sid) => {
-    if (!sessions) sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), unreadable, null);
-    const s = sid && sessions.get(String(sid));
-    return s ? s.alive : unreadable.length > 0;
-  };
   for (const n of names) {
     const t = readTurn(path.join(dir, n));
-    const relay = n.startsWith('relay-');
-    if (inForce(t, now) && (!relay || relayAlive(t.sid))) out.push(t);
+    if (inForce(t, now)) out.push(t);
     // una que no se pudo leer de un proceso vivo puede estar a medio publicar: se deja, y la próxima lectura la ve
     else if (!t && alive(Number(n.split('.')[0]))) continue;
     else { try { fs.unlinkSync(path.join(dir, n)); } catch { /* otro lo borró */ } }
@@ -2608,7 +2600,10 @@ function main(argv) {
     // el pase en vuelo también ocupa el turno: sin él, «nadie» con un pase corriendo (T-1214)
     let passes = [];
     try { passes = turnView({ home }).passes.filter((p) => !p.stale); } catch { /* sin poder mirarlos, quedan los demás */ }
-    const lines = [...all.map(describe), ...passes.map((p) => `pase adversarial de ${p.storyId ? `la ${oneLine(p.storyId)}` : 'una sesión sin story'} (${oneLine(p.session)}, desde las ${hhmmIso(p.since)})`), ...(rv ? [describeReserve(home, rv)] : []), ...extrasInForce({ home }).map((e) => describeExtra(home, e))];
+    // lo que corre sin ocupar el turno (de menos suites, o en modo suspendido) también se ve (T-1584, T-1590)
+    const problems = [];
+    const sinTurno = [...gatesRunning({ home, problems }), ...lightRunning({ home, problems })].map((g) => `${describe(g)}, sin ocupar el turno`);
+    const lines = [...all.map(describe), ...sinTurno, ...problems.map((p) => `no medido: ${p}`),...passes.map((p) => `pase adversarial de ${p.storyId ? `la ${oneLine(p.storyId)}` : 'una sesión sin story'} (${oneLine(p.session)}, desde las ${hhmmIso(p.since)})`), ...(rv ? [describeReserve(home, rv)] : []), ...extrasInForce({ home }).map((e) => describeExtra(home, e))];
     process.stdout.write(`${lines.length ? lines.join('\n') : 'nadie'}\n`);
     return 0;
   }
@@ -2618,6 +2613,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { capWait, productCap, capWaiters, CAP_WAIT_MS, CAP_BEAT_MS, CAP_RUN_FREE, CAP_DONT_RUN, capWaitsDir, turnQueue, giveQueue, priorityPassCeded, waitGrant,grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, heavyRunLimit, closedText, MAX_HEAVY_RUNS, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { capWait, productCap, capWaiters, CAP_WAIT_MS, CAP_BEAT_MS, CAP_RUN_FREE, CAP_DONT_RUN, capWaitsDir, turnQueue, giveQueue, priorityPassCeded, waitGrant,grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, heavyRunLimit, closedText, MAX_HEAVY_RUNS, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, lightRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

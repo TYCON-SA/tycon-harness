@@ -1383,6 +1383,7 @@ test('T56 CoordinationNotice_LasPreguntasDeRevisionSinRespuesta @story-8.221 @ac
   const t = toy();
   session(t, 's-a', 'Uno');
   const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+  marker(t, 's-a', { storyId: '9.9' }); // la pregunta nace en una ejecución abierta
   PR.anotarPregunta({ estado: t.state, sesion: 's-a', kind: 'plan', huella: 'h1', ahora: mins(5) });
   let n = C.capNotice(t.opts) || '';
   assert.match(n, /pregunta de revisar el plan de .*s-a.* sin respuesta hace 5 min/);
@@ -1414,10 +1415,10 @@ test('T56 CoordinationNotice_LasPreguntasDeRevisionSinRespuesta @story-8.221 @ac
   assert.match(n, /marca de ausente puesta.*dueño ausente.*routine_owner_away: review/);
 });
 
-// La pregunta de una sesión que se cerró sin nada que retomar se repetía en cada turno de la coordinadora (una, siete días
-// seguidos), pidiéndole revisar por una sesión que ya no existe. Ésa no sale; la de una sesión viva, la de una con su
-// ejecución abierta y la de una de fondo parada que se puede relanzar siguen saliendo.
-test('T56d CoordinationNotice_PreguntaDeUnaSesionCerrada_NoSale — sin sesión viva, ejecución ni forma de relanzarla, nadie la va a contestar', () => {
+// La pregunta de una sesión sin su ejecución abierta se repetía en cada turno de la coordinadora (una, ocho días seguidos),
+// y contestarla da error: «no tiene una ejecución abierta» (T-2328). 🔴 mutación: mirar si la sesión vive o se puede
+// relanzar, en vez de su ejecución, vuelve a mostrar la de una viva y la de una parada.
+test('T56d CoordinationNotice_PreguntaSinEjecucionAbierta_NoSale @T-2328 — sale sólo la que se puede contestar, y la que no se sabe', () => {
   const t = toy();
   const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
   session(t, 's-viva', 'Viva');
@@ -1425,26 +1426,64 @@ test('T56d CoordinationNotice_PreguntaDeUnaSesionCerrada_NoSale — sin sesión 
   const job = path.join(t.home, '.claude', 'jobs', 'parada-1');
   fs.mkdirSync(job, { recursive: true });
   fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ state: 'stopped', sessionId: 'parada-1234', cwd: t.root }));
-  // parada pero sin dónde relanzarla (su carpeta ya no está): tampoco la contesta nadie
-  const sinCarpeta = path.join(t.home, '.claude', 'jobs', 'perdida');
-  fs.mkdirSync(sinCarpeta, { recursive: true });
-  fs.writeFileSync(path.join(sinCarpeta, 'state.json'), JSON.stringify({ state: 'stopped', sessionId: 'perdida-5678', cwd: path.join(t.root, 'ya-no-esta') }));
-  // una ficha de trabajo de fondo que no se lee no es «cerrada»: la pregunta sigue saliendo
-  fs.mkdirSync(path.join(t.home, '.claude', 'jobs', 'ilegible'), { recursive: true });
-  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', 'ilegible', 'state.json'), '{ rota');
-  // ni una que su ficha dice que todavía anda
-  fs.mkdirSync(path.join(t.home, '.claude', 'jobs', 'andando-'), { recursive: true });
-  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', 'andando-', 'state.json'), JSON.stringify({ state: 'working', sessionId: 'andando-7' }));
-  fs.mkdirSync(path.join(t.home, '.claude', 'jobs', 'vaciaaa-'), { recursive: true });
-  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', 'vaciaaa-', 'state.json'), 'null');
-  for (const s of ['s-muerta', 's-viva', 's-corrida', 'parada-1234', 'perdida-5678', 'ilegible-9', 'andando-7', 'vaciaaa-8']) PR.anotarPregunta({ estado: t.state, sesion: s, kind: 'plan', huella: `h-${s}`, ahora: mins(5) });
+  // un marcador que no se entiende y uno que no se puede mirar no son «sin ejecución»: la pregunta sigue saliendo
+  fs.writeFileSync(path.join(t.state, 'active', 's-rota.json'), '{ rota');
+  fs.mkdirSync(path.join(t.state, 'active', 's-carpeta.json'));
+  for (const s of ['s-muerta', 's-viva', 'parada-1234', 's-corrida', 's-rota', 's-carpeta']) PR.anotarPregunta({ estado: t.state, sesion: s, kind: 'plan', huella: `h-${s}`, ahora: mins(5) });
   const n = C.reviewAskLines(t.opts, COORD, NOW, []).join('\n');
-  assert.doesNotMatch(n, /s-muerta/, 'la de la sesión cerrada no sale');
-  assert.doesNotMatch(n, /perdida-5678/, 'la de una parada sin carpeta no sale');
-  for (const s of ['s-viva', 's-corrida', 'parada-1234', 'ilegible-9', 'andando-7', 'vaciaaa-8']) assert.match(n, new RegExp(`revisar el plan de .*${s}`), `${s} sigue saliendo`);
-  // sin poder leer las sesiones no se sabe si se cerró: sale como antes
-  fs.rmSync(path.join(t.home, '.claude', 'sessions'), { recursive: true, force: true });
-  assert.match(C.reviewAskLines(t.opts, COORD, NOW, []).join('\n'), /revisar el plan de .*s-muerta/);
+  for (const s of ['s-muerta', 's-viva', 'parada-1234']) {
+    assert.doesNotMatch(n, new RegExp(s), `${s} no sale`);
+    assert.match(PR.huellaDe({ estado: t.state, sesion: s, kind: 'plan' }).motivo, /no tiene una ejecución abierta/, `${s}: no hay cómo contestarla`);
+  }
+  for (const s of ['s-corrida', 's-rota', 's-carpeta']) assert.match(n, new RegExp(`revisar el plan de .*${s}`), `${s} sigue saliendo`);
+});
+
+// La que espera su turno en la fila está ocupada y callada, y salía como «¿trabada?» (T-1588).
+// 🔴 mutación: no cruzar las calladas con la fila vuelve a mostrar a «EnFila».
+test('T1588 Status_CalladaEnLaFila_NoSaleTrabada @T-1588 — sigue a la vista en la fila; sin fila, o si no se puede leer, sale como siempre', () => {
+  const t = toy();
+  const dir = path.join(t.home, '.claude', 'projects', t.root.replace(/[^A-Za-z0-9-]/g, '-'));
+  fs.mkdirSync(dir, { recursive: true });
+  const fila = path.join(t.state, 'coordination', 'suite-waits');
+  fs.mkdirSync(fila, { recursive: true });
+  for (const [sid, name] of [['s-fila', 'EnFila'], ['s-sola', 'Sola'], ['s-rota', 'FilaRota']]) {
+    busy(t, sid, name, 90);
+    const f = path.join(dir, `${sid}.jsonl`);
+    fs.writeFileSync(f, `${JSON.stringify({ type: 'assistant', timestamp: new Date(mins(87)).toISOString(), message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'x' } }] } })}\n`);
+    fs.utimesSync(f, new Date(mins(87)), new Date(mins(87)));
+  }
+  fs.writeFileSync(path.join(fila, 's-fila.json'), JSON.stringify({ sid: 's-fila', what: 'portón', at: mins(30) }));
+  fs.writeFileSync(path.join(fila, 's-rota.json'), '{ rota');
+  const s = C.status(t.opts);
+  assert.deepStrictEqual(s.busySilent.map((b) => b.session).sort(), ['FilaRota', 'Sola']);
+  assert.match(C.statusText(s), /Esperando turno de suite o portón: EnFila desde/);
+  assert.ok(s.working.some((w) => w.session === 'EnFila'), 'sigue contando como trabajando');
+  // con su «arrancá» vencido sin tomarlo ya no está en la fila con que se da el turno: vuelve a salir
+  // 🔴 mutación: mirar toda espera anotada, y no esa fila, deja callada a la colgada con el turno dado
+  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-grant.json'), JSON.stringify({ to: 's-fila', at: mins(25), by: COORD }));
+  assert.ok(C.status(t.opts).busySilent.some((b) => b.session === 'EnFila'), 'con el «arrancá» vencido, sale');
+  // con el turno de sesión en la mano no espera nada: también sale. 🔴 mutación: `turnQueue` en vez de `giveQueue`
+  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-grant.json'), JSON.stringify({ to: 's-fila', at: mins(40), by: COORD, wide: true, until: mins(-60) }));
+  assert.ok(C.status(t.opts).busySilent.some((b) => b.session === 'EnFila'), 'con el turno de sesión, sale');
+  // y la que trabajó después de anotarse. 🔴 mutación: mirar `suiteWaiting` entera, sin sacar a la que trabajó
+  fs.rmSync(path.join(t.state, 'coordination', 'suite-grant.json'));
+  assert.ok(!C.status(t.opts).busySilent.some((b) => b.session === 'EnFila'), 'sin «arrancá», vuelve a estar en la fila');
+  fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'doing', 's-fila.json'), JSON.stringify({ text: 'probar', at: new Date(mins(170)).toISOString(), waitingFor: 'el turno de suite', waitingSince: new Date(mins(170)).toISOString(), waitingKind: 'turno' }));
+  const trabajo = C.status(t.opts);
+  assert.strictEqual(trabajo.suiteWaiting.find((w) => w.session === 'EnFila').worked, true);
+  assert.ok(trabajo.busySilent.some((b) => b.session === 'EnFila'), 'trabajó después de anotarse: sale');
+});
+
+// 🔴 mutación: esconder la pregunta ante cualquier error, y no sólo cuando la ejecución no está.
+test('T56e CoordinationNotice_NoSePuedeMirarLaEjecucion_SigueSaliendo @T-2328', POSIX_PERMS, () => {
+  const t = toy();
+  const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+  marker(t, 's-a', { storyId: '9.9' });
+  PR.anotarPregunta({ estado: t.state, sesion: 's-a', kind: 'plan', huella: 'h1', ahora: mins(5) });
+  const activas = path.join(t.state, 'active');
+  fs.chmodSync(activas, 0o000);
+  try { assert.match(C.reviewAskLines(t.opts, COORD, NOW, []).join('\n'), /revisar el plan de .*s-a/); } finally { fs.chmodSync(activas, 0o755); }
 });
 
 test('T56c CoordinationNotice_LaConfiguracionEsLaDelArbolDelAviso @fix-T-703 — los minutos de «dueño ausente» y la espera de la coordinadora salen del árbol que recibe el aviso, no del arnés instalado en la máquina', () => {
@@ -1456,6 +1495,7 @@ test('T56c CoordinationNotice_LaConfiguracionEsLaDelArbolDelAviso @fix-T-703 —
   fs.writeFileSync(path.join(t.arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
     profile: az('harness-team-profile'), operations: az('harness-team-operations'), plan_review: { owner_away_minutes: 30, coordinator_wait_minutes: 7 } }));
   const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+  marker(t, 's-a', { storyId: '9.9' }); // la pregunta nace en una ejecución abierta
   PR.anotarPregunta({ estado: t.state, sesion: 's-a', kind: 'plan', huella: 'h1', ahora: mins(5) });
   let n = C.capNotice({ ...t.opts, now: mins(5) + 21 * 60000 }) || '';
   assert.match(n, /sin respuesta hace 21 min \(el dueño cuenta como ausente a los 30\)/);
@@ -1472,6 +1512,7 @@ test('T56b CoordinationNotice_PreguntasYMarcaIlegibles_LoDice @def-8.281 — un 
   const t = toy();
   session(t, 's-a', 'Uno');
   const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+  marker(t, 's-a', { storyId: '9.9' }); // la pregunta nace en una ejecución abierta
   PR.anotarPregunta({ estado: t.state, sesion: 's-a', kind: 'plan', huella: 'h1', ahora: mins(5) });
   // la marca de ausente que no se puede leer: una carpeta en su lugar (en todo sistema). El dueño cuenta como presente
   fs.mkdirSync(path.join(t.state, 'owner-away.json'));
