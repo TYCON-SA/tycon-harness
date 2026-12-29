@@ -1049,6 +1049,86 @@ test('T7 Transcripcion_RenglonPosteriorConHoraVieja_ElAprobadoVale', (t) => {
   assert.ok(r.ok, r.motivo);
 });
 
+// Los clicks y los «aprobado» sin usar no vencen: la pestaña de una coordinadora junta decenas, y la primera vez que se
+// pide una firma se miran todos. Leer la conversación una vez por cada uno no terminaba antes que el reloj del freno.
+const anotarTodas = (casa, filas) => { for (const f of filas) oa.anotar(casa, f); };
+const buscarAca = (casa) => oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, enLaLista: false });
+
+test('Buscar_MuchosClicksAOtrasPreguntas_NoAbreLaConversacion @T-2447', (t) => {
+  // 🔴 Falla con: comparar la pregunta recién después de buscar el cuadro en la conversación (una lectura por click).
+  const casa = casaNueva(t);
+  const otras = Array.from({ length: 30 }, (_, i) => ({ id: `toolu_v${i}`, q: i % 2 ? armar('extra-round', 'ses-b').pregunta : `¿Sigo con el paso ${i}?` }));
+  const ruta = transcripcion(casa, 'ses-a', [...otras.flatMap(({ id, q }) => [cuadro(id, q), respuesta(id, { pregunta: q })]), ...VIEJOS]);
+  anotarTodas(casa, otras.map(({ id, q }) => ({ ...click(id), pregunta: q })));
+  const leido = cuantoLee(t);
+  const r = buscarAca(casa);
+  assert.strictEqual(r.ok, false);
+  assert.match(r.motivo, /el click fue a otra pregunta/);
+  assert.strictEqual(leido(), 0, `leyó ${leido()} bytes para 30 clicks a otras preguntas`);
+  // un click a otra pregunta no vale, se lea o no la conversación: sin ella no es un «no se pudo leer»
+  fs.rmSync(ruta);
+  assert.strictEqual(buscarAca(casa).noLeida, undefined);
+  // uno a esta pregunta, sí: ahí no se sabe
+  oa.anotar(casa, click('toolu_1'));
+  assert.strictEqual(buscarAca(casa).noLeida, true);
+});
+
+test('Buscar_MuchosAprobadoViejos_UnaSolaLecturaEntera_YElQueValeSeEncuentra @T-2447', (t) => {
+  // 🔴 Falla con: leer la conversación una vez por cada «aprobado» sin usar.
+  const casa = casaNueva(t);
+  const viejos = Array.from({ length: 20 }, (_, i) => 900 - i * 10);
+  const ruta = transcripcion(casa, 'ses-a', [agente(PIDE, hace(1000)), tipeado('Aprobado', hace(999)),
+    ...viejos.flatMap((min) => [agente('¿Seguimos?', hace(min + 1)), tipeado('Aprobado', hace(min))]), ...VIEJOS]);
+  anotarTodas(casa, viejos.map((min) => mensaje('Aprobado', hace(min))));
+  const leido = cuantoLee(t);
+  assert.strictEqual(buscarAca(casa).ok, false);
+  const total = fs.statSync(ruta).size;
+  assert.ok(leido() < total * 2.2, `leyó ${leido()} bytes de ${total} para 20 «aprobado»`);
+  // el que vale es el más viejo de todos: se encuentra igual, detrás de los otros veinte
+  oa.anotar(casa, mensaje('Aprobado', hace(999)));
+  const r = buscarAca(casa);
+  assert.ok(r.ok, r.motivo);
+  assert.strictEqual(r.aprobacion.ts, hace(999));
+});
+
+test('Buscar_VariosAprobado_ConversacionQuePasaDelTope_NiegaAunqueAntesSeHayanMiradoClicks @T-2447', (t) => {
+  // 🔴 Falla con: que la lectura compartida se arme sin el tope: el segundo «aprobado» aprobaría lo que el primero niega.
+  const casa = casaNueva(t);
+  const GANCHO = { decision: 'accept', source: 'hook', reasonType: 'hook' };
+  transcripcion(casa, 'ses-a', [cuadro('toolu_1', PIDE, hace(9)), respuesta('toolu_1', { decision: GANCHO, ts: hace(8) }),
+    cuadro('toolu_2', PIDE, hace(7)), respuesta('toolu_2', { decision: GANCHO, ts: hace(6) }), agente(PIDE, hace(5)), tipeado('Aprobado', hace(4))]);
+  // dos clicks que no valen, el «aprobado» que vale y uno que no está: se miran los cuatro
+  anotarTodas(casa, [click('toolu_1', hace(8)), click('toolu_2', hace(6)), mensaje('Aprobado', hace(4)), mensaje('Apruebo', hace(1))]);
+  const bajoElTope = buscarAca(casa);
+  assert.ok(bajoElTope.ok, bajoElTope.motivo);
+  limite(t, { bytes: 10 });
+  const r = buscarAca(casa);
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.noLeida, true, r.motivo);
+});
+
+test('Transcripcion_AprobadoQueNoEsta_LaBusquedaNoCreceAlCuadrado @T-2447', (t) => {
+  // 🔴 Falla con: volver a mirar todos los renglones juntados en cada renglón viejo. Con 200 MB tardaba casi dos minutos.
+  const casa = casaNueva(t);
+  const N = 400;
+  transcripcion(casa, 'ses-a', Array.from({ length: N }, () => tipeado('Aprobado', hace(600))));
+  let miradas = 0;
+  const a = { tipo: 'mensaje', sesion: 'ses-a', texto: 'Aprobado', get ts() { miradas++; return hace(1); } };
+  assert.match(oa.validarEnClaude(a, CTX(casa)).motivo, /no está en la transcripción de la sesión a esa hora/);
+  assert.ok(miradas < N * 4, `comparó la hora ${miradas} veces con ${N} mensajes`);
+});
+
+test('Buscar_VariosAprobado_CadaUnoMiraLoMismoQueSolo @T-2447', (t) => {
+  // 🔴 Falla con: mirar la lectura compartida entera, sin cortar donde corta la lectura desde el final: aprobaría lo que
+  //    un «aprobado» solo no aprueba.
+  const casa = casaNueva(t);
+  transcripcion(casa, 'ses-a', [agente(PIDE, hace(10)), tipeado('Aprobado', hace(9)), agente('lo de antes, resumido', hace(600)),
+    agente('sigo con otra cosa', hace(8.5)), tipeado('Aprobado', hace(8)), agente('¿algo más?', hace(3)), tipeado('Aprobado', hace(2))]);
+  assert.strictEqual(oa.validarEnClaude(mensaje('Aprobado', hace(9)), CTX(casa)).ok, false);
+  anotarTodas(casa, [mensaje('Aprobado', hace(9)), mensaje('Aprobado', hace(2))]);
+  assert.strictEqual(buscarAca(casa).ok, false);
+});
+
 test('T8 AnotarEtapa_SoloEnElArchivoDelFrenoYSinSeguirEnlaces', (t) => {
   // 🔴 Falla con: escribir la etapa en cualquier ruta que traiga la variable, o seguir un enlace: el freno pisaría un
   //    archivo ajeno con su texto.

@@ -60,6 +60,12 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  * «sin rastro». Sin la carpeta de sesiones (una máquina sólo con Codex) tampoco. En Windows no se sabe dónde guarda
  * Claude Code lo de cada sesión: ahí esta parte no corre.
  *
+ * ── LAS COPIAS DE LAS SESIONES DE FONDO ──────────────────────────────────────────────────────────────────────────
+ * Las copias de repos que arma una sesión de fondo quedan en `<carpeta de Claude Code>/jobs/<id>/tmp`, en los tres sistemas.
+ * De las sesiones terminadas hace más de 48 horas (o de `maintenance.temp_days`, si es más) se borra lo que ya está guardado
+ * en un servidor; lo propio queda y se nombra. Las reglas, en scripts/lib/session-copies.js. Mirarlas lleva minutos: el
+ * arranque no lo hace, lo hace la continuación de fondo, y lo que hizo se dice una vez en el próximo arranque.
+ *
  * ── DÓNDE MIRA ───────────────────────────────────────────────────────────────────────────────────────────────────
  *   · macOS: la carpeta temporal del usuario, la que da `getconf`, y `/private/tmp`;
  *   · Linux: `/tmp`;
@@ -82,14 +88,15 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  *
  * Apagar: TYCON_TEMP_SWEEP=0. Sin la continuación de fondo (lo cortado espera una hora): TYCON_TEMP_SWEEP_BACKGROUND=0. Plazo en horas, de 1 para arriba: TYCON_TEMP_SWEEP_HOURS (24). Forzar la pasada de
  * hoy: --force. Probar sin borrar: --dry-run. Otro tope de tiempo, hasta 600 segundos, para una primera pasada con
- * mucho acumulado: --budget-seconds <n>. Para las pruebas, la fecha contra la que se mide el plazo:
+ * mucho acumulado: --budget-seconds <n>. Con menos de 10 GB libres, la pasada vuelve cada hora. Para las pruebas, la fecha contra la que se mide el plazo:
  * TYCON_TEMP_SWEEP_NOW. Fail-open: un hook de arranque nunca frena ni tira; si no pudo barrer, lo dice.
  *
  * Uso:
  *   node scripts/hooks/temp-sweep.js                                   ← el hook de arranque
  *   node scripts/hooks/temp-sweep.js --force [--dry-run] [--json] [--budget-seconds <n>]
+ *   node scripts/hooks/temp-sweep.js --copies                          ← sólo lista qué sacaría de las copias; nunca borra
  *
- * Casos: scripts/tests/temp-sweep.test.js
+ * Casos: scripts/tests/temp-sweep.test.js y, las copias, scripts/tests/session-copies.test.js
  */
 const fs = require('fs');
 const os = require('os');
@@ -132,6 +139,11 @@ const DAY_MS = 24 * HOUR_MS;
 // un `.git` hasta tres niveles abajo de la carpeta de una sesión: `scratchpad/<clon>/.git`
 const GIT_DEPTH = 3;
 const GIT_TIMEOUT_MS = 5 * 1000;
+// con menos que esto libre, la pasada vuelve cada hora
+const LOW_DISK_BYTES = 10 * 1024 * 1024 * 1024;
+// en la carpeta del estado: lo que hizo la última pasada de fondo, y lo que ocupan las carpetas de las sesiones de fondo
+const SAID_NAME = 'temp-sweep-background.txt';
+const JOBS_SIZE_NAME = 'temp-sweep-jobs.json';
 
 function kinds(text) { return [/[a-z]/, /[A-Z]/, /[0-9]/].filter((re) => re.test(text)).length; }
 
@@ -256,6 +268,12 @@ function livePaths({ win = WIN } = {}) {
 }
 
 /**
+ * ¿Otro usuario puede escribir ahí? En Linux cada usuario suele tener un grupo propio, con su mismo número, donde no hay
+ * nadie más: que ese grupo pueda escribir, como lo deja Ubuntu de fábrica, no abre la puerta a otro.
+ */
+function othersWrite(st, uid) { return (st.mode & 0o002) !== 0 || ((st.mode & 0o020) !== 0 && st.gid !== uid); }
+
+/**
  * Qué se puede decir de una entrada, mirándola entera y sin seguir enlaces:
  *   'stale'    ni ella ni nada de adentro cambió después de `cutoff`, y no hay sockets;
  *   'in-use'   algo cambió, hay un socket, o desapareció mientras se miraba;
@@ -280,7 +298,7 @@ function inspect(entry, { cutoff, deadline, uid, dev }) {
     if (uid !== null) {
       // una entrada sin permisos para el grupo ni para otros no la alcanza nadie más: lo de adentro no hace falta mirarlo
       if (top) shared = (st.mode & 0o077) !== 0;
-      if (shared && (st.uid !== uid || (st.isDirectory() && (st.mode & 0o022) !== 0))) return 'unsafe';
+      if (shared && (st.uid !== uid || (st.isDirectory() && othersWrite(st, uid)))) return 'unsafe';
     }
     top = false;
     if (!st.isDirectory()) continue;
@@ -321,19 +339,24 @@ function unlock(dir) {
   }
 }
 
+/** En Windows, le cambia el nombre a la entrada y se lo devuelve: null si nadie la tiene, o por qué no se puede borrar. */
+function heldOnWindows(entry) {
+  const probe = entry + PROBE_SUFFIX;
+  // el cambio de nombre pisaría sin avisar algo que ya se llame así
+  if (!gone(probe)) return 'failed';
+  try { fs.renameSync(entry, probe); } catch (e) { return ['EBUSY', 'EPERM', 'EACCES'].includes(e.code) ? 'in-use' : 'failed'; }
+  try { fs.renameSync(probe, entry); } catch (_) { return 'stranded'; }
+  return null;
+}
+
 /**
  * Borra la entrada: 'removed'; 'gone' si otro la borró antes; 'in-use' (Windows: un proceso la tiene abierta);
  * 'stranded' (Windows: quedó con el nombre de paso); 'failed'.
  */
 function remove(entry, { win = WIN } = {}) {
   if (gone(entry)) return 'gone';
-  if (win) {
-    const probe = entry + PROBE_SUFFIX;
-    // el cambio de nombre pisaría sin avisar algo que ya se llame así
-    if (!gone(probe)) return 'failed';
-    try { fs.renameSync(entry, probe); } catch (e) { return ['EBUSY', 'EPERM', 'EACCES'].includes(e.code) ? 'in-use' : 'failed'; }
-    try { fs.renameSync(probe, entry); } catch (_) { return 'stranded'; }
-  }
+  const held = win ? heldOnWindows(entry) : null;
+  if (held) return held;
   const rm = () => { try { fs.rmSync(entry, { recursive: true, force: true }); } catch (_) { /* lo dice gone() */ } };
   rm();
   if (!gone(entry)) { unlock(entry); rm(); }
@@ -353,13 +376,13 @@ function agentTempDir(uid = typeof process.getuid === 'function' ? process.getui
 }
 
 /**
- * Los rastros de vida de las sesiones del agente: `{ alive, open, error }`. `alive`: las sesiones con un archivo en la
- * carpeta de sesiones de Claude Code cuyo proceso vive; `open`: las que tienen un marcador del arnés abierto o
+ * Los rastros de vida de las sesiones del agente: `{ alive, jobs, open, error }`. `alive`: las sesiones con un archivo en la
+ * carpeta de sesiones de Claude Code cuyo proceso vive; `jobs`: el id de fondo de esas sesiones; `open`: las que tienen un marcador del arnés abierto o
  * estacionado. `error` dice qué no se pudo leer, y con un error no se borra ninguna carpeta de sesión.
  */
 function lifeSigns(home) {
   const { claudeDir, stateDir } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
-  const out = { alive: new Set(), open: new Set(), error: null };
+  const out = { alive: new Set(), jobs: new Set(), open: new Set(), error: null };
   const sdir = path.join(claudeDir(home), 'sessions');
   try {
     for (const f of fs.readdirSync(sdir).filter((n) => n.endsWith('.json'))) {
@@ -371,7 +394,7 @@ function lifeSigns(home) {
       }
       const pid = Number(s && s.pid);
       if (!s || typeof s.sessionId !== 'string' || !Number.isInteger(pid) || pid <= 0) throw new Error(`${f} no dice su sesión o su proceso`);
-      if (pidAlive(pid)) out.alive.add(s.sessionId);
+      if (pidAlive(pid)) { out.alive.add(s.sessionId); out.jobs.add(s.jobId); }
     }
   } catch (e) {
     out.error = `no pude leer las sesiones (${(e && (e.code || e.message)) || 'error'})`;
@@ -558,11 +581,23 @@ function names(list) {
   return list.length > MAX_NAMES ? `${shown} y ${list.length - MAX_NAMES} más` : shown;
 }
 
+/** Lo que se dice de las copias de las sesiones de fondo (`sweepCopies`). */
+function copiesParts(c, dryRun) {
+  const { size } = require('./disk-notice.js');
+  const kept = c.kept.map((k) => `${k.path} (${[...(k.files.length ? [`${k.files.length} archivos: ${k.files.slice(0, 3).join(', ')}`] : []), ...(k.why ? [`su .git ${k.why}`] : [])].join('; ')})`);
+  return [
+    ...(c.cleared.length ? [`copias de prueba de sesiones terminadas: ${dryRun ? 'sacaría' : 'saqué'} ${size(c.cleared.reduce((n, x) => n + x.bytes, 0))} que ya están en un servidor, de ${c.cleared.length}`] : []),
+    ...(kept.length ? [`queda lo propio de ${kept.length}: ${names(kept)}`] : []),
+    ...(c.whole.length ? [`copias de prueba que quedan enteras: ${names(c.whole.map((w) => `${w.path} (${w.why})`))}`] : []),
+    ...(c.blocked ? [`copias de prueba de las sesiones: no miré ninguna, ${c.blocked}`] : []),
+  ];
+}
+
 /**
  * La línea del arranque; null si no hay nada que decir. `notes`: lo que no se pudo usar tal como se pidió.
- * `sessionDays`: el plazo de las carpetas de sesión.
+ * `sessionDays`: el plazo de las carpetas de sesión. `copies`: lo que pasó con las copias de las sesiones de fondo.
  */
-function startupLine(res, { dryRun = false, hours = DEFAULT_HOURS, notes = [], sessionDays = DEFAULT_DAYS, background = false } = {}) {
+function startupLine(res, { dryRun = false, hours = DEFAULT_HOURS, notes = [], sessionDays = DEFAULT_DAYS, background = false, copies = null } = {}) {
   const parts = [];
   const s = res.sessions || { removed: [], failed: [], unsaved: [], unknown: 0, pending: 0, blocked: null };
   if (res.removed.length) parts.push(`${dryRun ? 'borraría' : 'borré'} ${res.removed.length} que nadie usa hace ${hours} h`);
@@ -573,12 +608,14 @@ function startupLine(res, { dryRun = false, hours = DEFAULT_HOURS, notes = [], s
   if (s.failed.length) parts.push(`carpetas de sesión que no se dejaron borrar: ${names(s.failed)}`);
   if (s.unknown) parts.push(`carpetas de sesión que dejé sin saber si están en uso o tienen trabajo: ${s.unknown}`);
   if (s.blocked) parts.push(`sesiones del agente: no borré ninguna, ${s.blocked}`);
-  const pending = res.pending + s.pending;
+  if (copies) parts.push(...copiesParts(copies, dryRun));
+  const pending = res.pending + s.pending + (copies ? copies.pending : 0);
   const after = background ? ': sigo de fondo, sin que la sesión espere' : ': vuelvo a pasar en la próxima sesión que arranque después de una hora';
   if (pending) parts.push(`${pending} quedaron sin mirar por el tope de tiempo${dryRun ? '' : after}`);
   if (res.skippedRoots.length) parts.push(`no miré ${names(res.skippedRoots)}: no es una carpeta que se pueda barrer`);
   parts.push(...notes);
-  return parts.length ? `temporales viejos: ${parts.join(' · ')}. Apagar: TYCON_TEMP_SWEEP=0` : null;
+  // siempre un renglón: el nombre de un archivo puede traer saltos, y esto lo lee una sesión al arrancar
+  return parts.length ? `temporales viejos: ${parts.join(' · ').replace(/\p{Cc}+/gu, ' ')}. Apagar: TYCON_TEMP_SWEEP=0` : null;
 }
 
 /** Lanza de fondo la pasada que sigue, suelta de la sesión; false si no se pudo lanzar. */
@@ -607,7 +644,39 @@ function sessionDays() {
   return DEFAULT_DAYS;
 }
 
+/** ¿El disco está casi lleno? Sin poder saberlo, no. */
+function lowDisk() { try { return require('./disk-notice.js').diskOf(os.homedir()).free < LOW_DISK_BYTES; } catch (_) { return false; } }
+
+/**
+ * ¿Ya hubo una pasada en este plazo? El plazo es un día, o una hora con el disco casi lleno. Un sello con fecha futura (el
+ * reloj se corrigió para atrás) cuenta como vencido.
+ */
+function recent(stamp) {
+  try { const age = Date.now() - fs.statSync(stamp).mtimeMs; return age >= 0 && age < (lowDisk() ? RETRY_MS : EVERY_MS); } catch (_) { return false; }
+}
+
+/** La carpeta de las sesiones de fondo de Claude Code, por su ruta real; null si no está. */
+function jobsFolder() { return real(path.join(require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).claudeDir(os.homedir()), 'jobs')); }
+
+/** Las copias de las sesiones de fondo: lo que dice `sweepCopies`, que borra sólo con `erase: true`; null si no hay. */
+function copiesPass({ erase, budgetMs }) {
+  const home = real(os.homedir());
+  const jobsDir = jobsFolder();
+  if (!jobsDir) return null;
+  const sandbox = require(path.join(__dirname, '..', 'lib', 'sandbox-home.js')).isSandboxHome();
+  // una casa de prueba no sale de ella, y sólo ahí vale la fecha pedida; con carpetas pedidas, se miran sólo ésas
+  if (sandbox ? !under(jobsDir, home) : process.env.TYCON_TEMP_SWEEP_ROOTS) return null;
+  return require(path.join(__dirname, '..', 'lib', 'session-copies.js')).sweepCopies({
+    jobsDir, now: (sandbox && Date.parse(process.env.TYCON_TEMP_SWEEP_NOW || '')) || Date.now(), idleMs: sessionDays() * DAY_MS, deadline: Date.now() + budgetMs,
+    uid: process.getuid ? process.getuid() : null, life: lifeSigns(home), live: livePaths, erase, win: WIN, inspect, remove, othersWrite, free: (p) => !WIN || heldOnWindows(p) === null,
+  });
+}
+
 function main() {
+  if (process.argv.includes('--copies')) {
+    process.stdout.write(JSON.stringify(copiesPass({ erase: false, budgetMs: MAX_BUDGET_MS }), null, 2) + '\n');
+    return 0;
+  }
   if (process.env.TYCON_TEMP_SWEEP === '0' || process.env.TYCON_EVAL_SANDBOX === '1') return 0;
   const dryRun = process.argv.includes('--dry-run');
   const json = process.argv.includes('--json');
@@ -616,8 +685,11 @@ function main() {
   const { stateDir } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
   const stamp = path.join(stateDir(os.homedir()), STAMP_NAME);
   if (!process.argv.includes('--force')) {
-    // un sello con fecha futura (el reloj se corrigió para atrás) cuenta como vencido
-    try { const age = Date.now() - fs.statSync(stamp).mtimeMs; if (age >= 0 && age < EVERY_MS) return 0; } catch (_) { /* sin sello: toca hoy */ }
+    // lo que hizo la pasada de fondo, una sola vez: de dos arranques juntos, lo dice el que logra borrar el archivo. Una
+    // consulta (--json, --dry-run) lo deja para el arranque
+    const said = path.join(path.dirname(stamp), SAID_NAME);
+    if (!json && !dryRun) try { const line = fs.readFileSync(said, 'utf8'); fs.unlinkSync(said); process.stdout.write(line); } catch (_) { /* nada que contar */ }
+    if (recent(stamp)) return 0;
   }
 
   // un barrido a la vez: dos sesiones que arrancan juntas (la coordinadora abre varias) ven el sello vencido y, sin el
@@ -658,9 +730,7 @@ function releaseLock(held) {
 
 function sweepWithLock({ stamp, held, dryRun, json, notes }) {
   // con el candado, el sello se mira de nuevo: otra sesión pudo barrer entre la primera mirada y el candado
-  if (!process.argv.includes('--force')) {
-    try { const age = Date.now() - fs.statSync(stamp).mtimeMs; if (age >= 0 && age < EVERY_MS) return 0; } catch (_) { /* sin sello: toca hoy */ }
-  }
+  if (!process.argv.includes('--force') && recent(stamp)) return 0;
   // el sello va antes de todo: si el barrido muere a mitad de camino no se repite en cada sesión, y otra sesión que
   // arranca a la vez ya lo encuentra
   let stamped = false;
@@ -722,20 +792,38 @@ function sweepWithLock({ stamp, held, dryRun, json, notes }) {
   const agentDir = sandbox && !process.env.TYCON_TEMP_SWEEP_ROOTS ? null : agentTempDir();
   const days = sessionDays();
   const agent = agentDir ? { name: path.basename(agentDir), days, life: lifeSigns(os.homedir()) } : null;
-  const res = sweep({ roots, hours, now, budgetMs, dryRun, agent });
+  const continuation = process.argv.includes('--continuation');
+  const continues = !continuation && process.env.TYCON_TEMP_SWEEP_BACKGROUND !== '0';
+  // las copias, con la mitad del tope y antes que lo demás, que pesa menos; en el arranque del día, sólo de fondo
+  const later = stamped && continues && !process.argv.includes('--force') && Boolean(jobsFolder());
+  const began = Date.now();
+  const copies = later ? null : copiesPass({ erase: !dryRun, budgetMs: budgetMs / 2 });
+  const res = sweep({ roots, hours, now, budgetMs: Math.max(0, budgetMs - (Date.now() - began)), dryRun, agent });
   let background = false;
-  if (stamped && (res.pending || res.sessions.pending)) {
-    // cortado por el tope: el sello se atrasa para que la próxima pasada sea en una hora y no mañana
-    try { const at = new Date(Date.now() - (EVERY_MS - RETRY_MS)); fs.utimesSync(stamp, at, at); } catch (_) { notes.push('no pude atrasar el sello: lo que quedó sin mirar espera a mañana'); }
+  if (stamped && (res.pending || res.sessions.pending || (copies && copies.pending))) {
+    // cortado por el tope: el sello se atrasa para que la próxima pasada sea en una hora y no mañana. Con el disco casi
+    // lleno ya es en una hora
+    if (!lowDisk()) try { const at = new Date(Date.now() - (EVERY_MS - RETRY_MS)); fs.utimesSync(stamp, at, at); } catch (_) { notes.push('no pude atrasar el sello: lo que quedó sin mirar espera a mañana'); }
     // y lo que quedó sigue de fondo, con el tope largo: con miles de entradas viejas, cada hora un arranque esperaba el
     // tope entero. La continuación sella el día al empezar y no lanza otra: si tampoco llega, el sello vuelve a una hora
     // la continuación toma el candado ella misma: éste se suelta antes de lanzarla
-    if (!process.argv.includes('--continuation') && process.env.TYCON_TEMP_SWEEP_BACKGROUND !== '0') { releaseLock(held); background = continueInBackground(); }
+    if (continues) { releaseLock(held); background = continueInBackground(); }
+  } else if (later) { releaseLock(held); continueInBackground(); }
+  const line = startupLine(res, { dryRun, hours, notes, sessionDays: days, background, copies });
+  if (continuation) {
+    // lo que ocupan esas carpetas, para el aviso de disco casi lleno (disk-notice.js), que en un arranque no llega a medirlas
+    try { fs.writeFileSync(path.join(path.dirname(stamp), JOBS_SIZE_NAME), JSON.stringify({ bytes: require('./disk-notice.js').measureWalk([jobsFolder()], MAX_BUDGET_MS / 5) })); } catch (_) { /* sin medir */ }
   }
-  const line = startupLine(res, { dryRun, hours, notes, sessionDays: days, background });
-  if (json) process.stdout.write(JSON.stringify({ dryRun, hours, sessionDays: days, roots, sandbox, notes, ...res }, null, 2) + '\n');
-  else if (line) process.stdout.write(line + '\n');
+  if (json) process.stdout.write(JSON.stringify({ dryRun, hours, sessionDays: days, roots, sandbox, notes, ...res, copies }, null, 2) + '\n');
+  else if (line) tell(line);
   return 0;
+}
+
+/** Dice una línea. De fondo no hay a quién decírsela: queda en la carpeta del estado y la dice el próximo arranque. */
+function tell(line) {
+  if (!process.argv.includes('--continuation')) { process.stdout.write(`${line}\n`); return; }
+  const { stateDir } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
+  fs.writeFileSync(path.join(stateDir(os.homedir()), SAID_NAME), `${line}\n`);
 }
 
 if (require.main === module) {
@@ -743,10 +831,11 @@ if (require.main === module) {
   try { main(); } catch (e) {
     const why = String((e && e.message) || e).split('\n')[0];
     try {
-      process.stdout.write(process.argv.includes('--json') ? `${JSON.stringify({ error: why })}\n` : `temporales viejos: el barrido falló (${why}). Apagar: TYCON_TEMP_SWEEP=0\n`);
+      if (process.argv.includes('--json')) process.stdout.write(`${JSON.stringify({ error: why })}\n`);
+      else tell(`temporales viejos: el barrido falló (${why}). Apagar: TYCON_TEMP_SWEEP=0`);
     } catch (_) { /* sin salida no hay a quién decírselo */ }
   }
   process.exit(0);
 }
 
-module.exports = { LSOF_ARGS, sweep, looksRandom, defaultRoots, allowedRoots, livePaths, trusted, inspect, remove, startupLine, lifeSigns, unsavedWork, agentTempDir, fromProc, takeLock };
+module.exports = { LSOF_ARGS, sweep, looksRandom, defaultRoots, allowedRoots, livePaths, trusted, othersWrite, inspect, remove, startupLine, lifeSigns, unsavedWork, agentTempDir, fromProc, takeLock };
