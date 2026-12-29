@@ -6379,6 +6379,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.16: cambiar un modo de trabajo desde el sitio. Lo que arrastra cada paso y cada casilla, por qué algo no se puede tocar, lo que se escribe en team-repos.json (sólo lo tocado, con los comentarios, los modos rotos y lo que esta versión no conoce) y que leerlo de nuevo da lo que se veía; las palabras de «Revisar», con lo que se pierde; el envío por Configuración con dos personas a la vez, siempre un modo con Revisores y un dev afuera; y el guion corrido sobre un documento de mentira. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-mode-changes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el editor de texto largo del sitio (static/long-text-editor.js): la vista previa escapada, qué cambió renglón por renglón contra el texto con que se abrió y la búsqueda sin mirar mayúsculas, con las posiciones del texto tal cual. Funciones puras, sin navegador ni red.",
       "raiz": "arnes",
       "ruta": "tests/long-text-editor.test.js",

@@ -511,8 +511,8 @@ a cargar la página:
 - Debajo de los pasos, **Puede subir de nivel si…**: cada regla de tu organización que le suma a ese modo un control que
   no tiene, y si es obligatoria o se puede saltear con firma. Si las reglas no se pueden leer, lo dice con el motivo.
 
-Los modos, las acciones y las reglas salen de los mismos lectores con que corre el arnés: la pestaña no los edita. Con
-los modos apagados, la pestaña es la de siempre.
+Los modos, las acciones y las reglas salen de los mismos lectores con que corre el arnés: la pestaña no los edita (los
+modos se cambian en su página, abajo). Con los modos apagados, la pestaña es la de siempre.
 
 **Modos de trabajo, cada modo dibujado.** Con los modos prendidos, arriba del selector hay un enlace a una página aparte
 (`/como-trabaja/modos`), también sólo para quien mantiene. Arriba, los modos activos, con el predeterminado marcado; los
@@ -526,13 +526,34 @@ las pantallas:
 - A la izquierda, las vueltas con su tope: «si hay errores, hasta 3 veces».
 
 Al tocar una tarjeta, al costado sale su ficha: qué hace, quién, sus vueltas, su nivel y esfuerzo donde los usa, qué
-controla adentro y sus acciones extra, como texto. Sin ficha abierta, al costado van los datos del modo: si lleva
-historia, si pasa primero en la fila, cuántos pasos hace, cuáles no trae y cuáles suma si toca algo delicado. Abajo, lo
-que en cualquier modo decide una persona.
+controla adentro y sus acciones extra, como texto. Sin ficha abierta, al costado van los datos del modo: si pasa primero
+en la fila, cuántos pasos hace, cuáles no trae y cuáles suma si toca algo delicado. Abajo, lo que en cualquier modo
+decide una persona.
 
-Sólo se mira: no hay nada para cambiar. Un modo roto se lista arriba con su motivo, y se arregla a mano en el repo del
-perfil. Sin el repo del perfil, la página dice lo mismo que Configuración y dibuja los cuatro de fábrica. Con los modos
-apagados, la página dice que están apagados.
+Un modo roto se lista arriba con su motivo, y se arregla a mano en el repo del perfil. Sin el repo del perfil, la página
+dice lo mismo que Configuración y dibuja los cuatro de fábrica. Con los modos apagados, la página dice que están
+apagados.
+
+**Cambiar un modo.** Con «Editar», cada tarjeta suma una llave para prender o apagar ese paso, y la ficha deja cambiar
+qué controla adentro, cuántas veces vuelve, el modelo y el esfuerzo. En los datos del modo se cambian el nombre, para qué
+conviene (lo que lee el dev al elegirlo) y si pasa primero en la fila. Se pueden cambiar varios modos juntos.
+
+- Al apagar un paso se apaga lo que lo necesita, y la barra de abajo lo dice. Al prenderlo de nuevo, vuelve como estaba.
+- Lo que no se puede tocar está gris y dice por qué: un paso que necesita otro, o un modelo que pasa el tope de la
+  organización. Los pasos con candado no tienen llave.
+- «Aprobar el plan» deja elegir entre una persona y la revisión automática. Producción, borrar datos y quién ve qué van
+  siempre a una persona.
+- Un plan que nadie miraría no se puede enviar, y la barra dice qué falta. Siempre tiene que quedar un modo con
+  «Revisores»: al último no se le puede apagar.
+- «Arreglar la verificación sola» se ve y se guarda, pero todavía no funciona.
+
+«Revisar» dice en palabras qué cambia. Lo que saca un control va primero y aparte, con lo que se pierde. «Enviar» abre un
+pull request en el repo del perfil, o lo aplica solo si la organización lo eligió, con el mismo camino y los mismos
+permisos que Configuración. Se guarda sólo lo que cambiaste: lo demás del modo sigue mejorando con el arnés.
+
+Si otra persona cambió otra cosa mientras editabas, el sitio junta los dos cambios y pide confirmar de nuevo. Si
+cambiaron lo mismo, muestra las dos versiones y elegís cuál queda. Con un pull request abierto sobre el mismo archivo no
+abre otro: da el enlace.
 
 <!-- maintainers-only -->
 ### Horas y tokens
@@ -1164,6 +1185,9 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
 ![Modelos y topes](sitio-de-la-organizacion/capturas/configuracion-claude.png)
 
 ### Reglas de merge
+
+- **Modos de trabajo**: el enlace a la página donde se ven y se cambian (`/como-trabaja/modos`, en «Cómo trabaja»). Acá
+  no hay campos: sólo si se puede cambiar o por qué no. Queda en `team-repos.json` → `work_modes`, en el repo del perfil.
 
 - **El pipeline**: si una ejecución ofrece cortar la sesión en «Aprobar el plan» y en «Hallazgos», los dos pasos que
   esperan a una persona. Con el corte, la espera no arrastra la conversación a cada turno: la sesión nueva arranca con

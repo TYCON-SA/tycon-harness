@@ -794,7 +794,7 @@ table.horas td{min-width:13em}
 .wm-tarjeta,.wm-parada{grid-column:3;position:relative;z-index:1;display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px 8px;align-items:center;padding:9px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink);text-decoration:none;box-shadow:var(--shadow)}
 .wm-tarjeta::before,.wm-parada::before{content:"";position:absolute;left:50%;top:-19px;height:18px;border-left:1.5px solid var(--line-strong)}
 .wm-tarjeta::after,.wm-parada::after{content:"";position:absolute;left:calc(50% - 4px);top:-7px;border-top:6px solid var(--line-strong);border-left:4px solid transparent;border-right:4px solid transparent}
-.wm-tarjeta[data-paso="start"]::before,.wm-tarjeta[data-paso="start"]::after{display:none}
+.wm-tarjeta[data-paso="start"]::before,.wm-tarjeta[data-paso="start"]::after,.wm-tarjeta.de-start::before,.wm-tarjeta.de-start::after{display:none}
 .wm-tarjeta:hover,.wm-parada:hover{border-color:var(--ink-2)}
 .wm-tarjeta.abierta,.wm-parada.abierta{outline:2px solid var(--wm-sesion);outline-offset:1px}
 .wm-tarjeta.apagada,.wm-parada.apagada{background:transparent;box-shadow:none;color:var(--muted)}
@@ -829,7 +829,49 @@ table.horas td{min-width:13em}
 .wm-oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .wm-siempre{margin:0;padding:10px 14px;border-top:1px solid var(--line);font-size:14px}
 .wm-aviso{padding:16px 18px;display:grid;gap:8px}
+/* la edición: cada tarjeta con su llave, los campos del costado, lo que dice «Revisar» y la barra de abajo */
+.wm [hidden]{display:none}
+.wm-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.wm .btn{cursor:pointer}.wm .btn.prim{background:var(--ink);color:var(--page);border-color:var(--ink);font-weight:600}
+.wm .btn[disabled]{opacity:.45;cursor:not-allowed}
+.wm-edit .btn,.wm-buttons .btn{padding:7px 14px;font-size:13.5px;min-height:38px}
+.wm button:focus-visible,.wm input:focus-visible,.wm select:focus-visible,.wm textarea:focus-visible,.wm h2:focus-visible{outline:3px solid var(--wm-sesion);outline-offset:2px}
+.wm-touched{border-color:var(--wm-v);color:var(--wm-v)}
+/* sin la columna de la derecha, el nombre del paso entra al lado de su llave */
+.wm-dibujo.editing{grid-template-columns:7rem 7rem minmax(0,20rem)}
+.wm-dibujo .with-switch,.wm-dibujo .with-switch.apagada:not(.sumada){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0;padding:0}
+.wm-open{display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px 8px;align-items:center;padding:9px 6px 9px 12px;color:inherit;text-decoration:none;border-radius:10px}
+.wm-dibujo .with-switch.apagada:not(.sumada) .wm-open{padding-block:7px}
+.wm-dibujo .with-switch.apagada:not(.sumada) .wm-ic{width:20px;height:20px}
+.wm-switch{position:relative;width:40px;height:24px;margin:0 12px 0 4px;padding:0;border:1.5px solid var(--ink-3);border-radius:99px;background:var(--surface-2);cursor:pointer}
+.wm-switch::before{content:"";position:absolute;inset:-11px -12px}
+.wm-switch::after{content:"";position:absolute;left:3px;top:3px;width:15px;height:15px;border-radius:50%;background:var(--ink-3);transition:transform .12s}
+.wm-switch[aria-checked="true"]{background:var(--wm-agente);border-color:var(--wm-agente)}
+.wm-switch[aria-checked="true"]::after{background:var(--surface);transform:translateX(16px)}
+.wm-switch[disabled]{opacity:.4;cursor:not-allowed}
+.wm-field{display:grid;gap:4px}
+.wm-lado legend{padding:0}
+.wm-field label,.wm-lado legend{font-size:12.5px;font-weight:700;color:var(--ink-2)}
+.wm-field input,.wm-field select,.wm-field textarea{width:100%;box-sizing:border-box;min-height:38px;padding:7px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);resize:vertical}
+.wm-lado small{display:block;font-size:12.5px;color:var(--muted)}
+.wm-lado fieldset{margin:4px 0;padding:0;border:0;display:grid;gap:2px;min-width:0}
+.wm-tick{display:grid;grid-template-columns:20px minmax(0,1fr);gap:9px;align-items:start;padding:5px 0;cursor:pointer}
+.wm-tick input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--wm-agente)}
+.wm-tick:has(input:disabled){color:var(--muted);cursor:default}
+.wm-lado ul{margin:0;padding-left:18px;display:grid;gap:6px}
+.wm-lado .wm-casillas{padding:0;gap:4px}
+.wm-bad{color:var(--wm-v);font-weight:600}
+.wm-removes{display:grid;gap:6px;padding:10px 12px;border:1.5px solid var(--wm-v);border-radius:10px}
+.wm-removes h3{margin:0;color:var(--wm-v)}
+.wm-clash{display:grid;gap:2px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:10px}
+.wm-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.wm-bar{position:sticky;bottom:10px;z-index:5;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--surface);border:1px solid var(--line-strong);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.14);font-size:14px}
+.wm-bar p{margin:0}.wm-bar p:empty{display:none}
+#wm-said{color:var(--ink-2)}
 @media (max-width:760px){
+  .wm-dibujo.editing{grid-template-columns:minmax(0,1fr)}
+  .wm-bar{bottom:0;margin:0 -10px;border-radius:12px 12px 0 0}
+  .wm-bar .btn{flex:1 1 auto}
   .wm-cuerpo{grid-template-columns:minmax(0,1fr)}
   .wm-lado{position:static}
   .wm-dibujo{grid-template-columns:minmax(0,1fr);padding:14px 10px}
