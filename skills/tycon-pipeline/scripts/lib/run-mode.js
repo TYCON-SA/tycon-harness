@@ -24,7 +24,7 @@
  *   has(marker, paso)                 ¿la corrida hace ese paso? (sin modo: sí)
  *   checkOn(marker, casilla)          ¿corre la casilla? true/false con modo, null sin modo (el freno hace lo de hoy)
  *   checkOnStamp({ storyPath, marker, casilla })  lo mismo al pasar a `done`: la corrida viva o la constancia de cada tanda
- *   checksOf(copia)                   las casillas que ya deciden algo, con su estado (si, no, no-aplica), para mostrarlas
+ *   checksOf(copia, { conHistoria })  las casillas que ya deciden algo, con su estado (si, no, no-aplica), para mostrarlas
  *   flagCheck(marker, casilla, bandera)  { accion: 'refuse' | 'redundant' | null, texto }: una bandera de salteo frente a la casilla
  *   qaGuideModeFor(marker, modoDelRepo)  el modo de la guía para el tester (auto, off, always) con la casilla
  *   modeOf({ repo, tanda, casa })     el registro vigente aceptado, o null
@@ -52,6 +52,7 @@ const IDS = S.STEPS.map((s) => s.id);
 const isFlag = (id) => Boolean(S.byId(id) && S.byId(id).flag);
 const STAMP_DIR = path.join('.tycon', 'work-mode-choices', 'historias');
 const STAMP_VERSION = 1;
+// `sumados`, sólo si hay: los pasos que se le sumaron a la corrida y el modo no trae. Los lee el portón (work-mode-gate.js)
 const STAMP_KEYS = Object.freeze(['version', 'historia', 'tanda', 'cambio', 'modo', 'nombre', 'huella_modo', 'pasos', 'registro', 'en']);
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const ordered = (ids) => IDS.filter((id) => ids.includes(id));
@@ -186,12 +187,14 @@ function checkOnStamp({ storyPath, marker = null, casilla, log = gatesLog } = {}
   return prendida;
 }
 
-/** Las casillas de una copia que ya deciden algo, en el orden de `MODE_CHECKS`, con su estado (`si`, `no`, `no-aplica`). */
-function checksOf(copia) {
+/**
+ * Las casillas de una copia que ya deciden algo, en el orden de `MODE_CHECKS`, con su estado (`si`, `no`, `no-aplica`). Las
+ * que necesitan una historia no aplican si no la hubo (`conHistoria`); sin ese dato, si el modo no la lleva.
+ */
+function checksOf(copia, { conHistoria = !noHistoria(copia) } = {}) {
   const valores = checksOfCopia(copia);
-  const sinHistoria = noHistoria(copia);
   return WM().MODE_CHECKS.filter((c) => !c.onlyData).map((c) => ({ id: c.id, nombre: c.name, paso: c.step,
-    estado: sinHistoria && c.needsStory ? 'no-aplica' : (valores[c.id] ? 'si' : 'no') }));
+    estado: !conHistoria && c.needsStory ? 'no-aplica' : (valores[c.id] ? 'si' : 'no') }));
 }
 
 /**
@@ -246,21 +249,25 @@ function modeOf(o) {
  * Con `corrida` (el `workMode` que ya tiene) y su registro perdido o ilegible, `SIGUE`: ni uno sin persona ni uno
  * de antes le cambian el modo. El que una persona elige después, sí. Lo que no contó queda en `mode-kept`.
  *
- * Con `conHistoria`, los modos sin historia no cuentan: son de un arreglo por el camino corto en la misma rama.
+ * Con `historia`, sólo los que valen para ella (`paraLaHistoria`): el de un arreglo de la misma rama no se lo baja.
+ * `arranca`: la corrida todavía no cerró ningún paso.
+ *
+ * Con `alAbrir` (un arreglo sin historia), uno ilegible escrito después del que vale cuenta como no poder leer: puede ser el
+ * que la persona acaba de elegir. El que se elige después manda, aunque el roto siga ahí.
  */
 const SIGUE = 'sigue';
-function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = null, conHistoria = false } = {}) {
+function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = null, historia = null, arranca = false, alAbrir = false } = {}) {
   if (!repo) return null;
   const t = tanda == null ? null : String(tanda);
   const queda = (modo, motivo) => log({ name: 'mode-kept', status: 'warning', repo, tanda: t, modo, motivo });
   try {
     const r = WMC().read({ repo, tanda: t, ...(casa ? { casa } : {}) });
     const todos = (r && r.aceptados) || [];
-    const aceptados = todos.filter((x) => !(conHistoria && noHistoria(x && x.copia)));
+    const aceptados = historia ? paraLaHistoria(todos, { historia, corrida, arranca }) : todos;
     const roto = ((r && r.rechazados) || []).find((x) => x.ilegible);
     if (!aceptados.length) {
       if (roto) throw new Error(`no pude leer ${path.basename(roto.archivo)}`);
-      if (corrida && todos.length) throw new Error('su registro no está, y el que hay es de un modo sin historia');
+      if (corrida && todos.length) throw new Error('su registro no está, y el que hay es de un arreglo sin historia');
       return null;
     }
     const rama = branchOf(repo);
@@ -269,6 +276,8 @@ function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = nul
       log({ name: 'mode-other-branch', status: 'warning', repo, rama: rama || null, tanda: t, otros: aceptados.length - deLaRama.length });
     }
     const [vale = null] = WMC().vigentesDe(deLaRama);
+    const masNuevo = alAbrir && WMC().ilegibleDespues(r.rechazados, vale);
+    if (masNuevo) throw new Error(`no pude leer ${path.basename(masNuevo.archivo)}`);
     if (corrida && (vale || roto) && !deLaRama.some((x) => x.huella_modo === corrida.huella_modo)
       && (!vale || vale.como === 'sin-persona' || Date.parse(vale.en) < Date.parse(corrida.en))) {
       queda(corrida.id, roto ? `no pude leer ${path.basename(roto.archivo)}` : 'su registro no está, y el que hay no lo eligió una persona o es de antes');
@@ -276,12 +285,28 @@ function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = nul
     }
     if (corrida && vale && roto) queda(vale.modo, `no pude leer ${path.basename(roto.archivo)}`);
     if (vale && vale !== deLaRama[deLaRama.length - 1]) queda(vale.modo, 'llegó uno que no eligió una persona y pide menos');
+    if (vale && todos.some((x) => !aceptados.includes(x) && x.cambio === rama && Date.parse(x.en) > Date.parse(vale.en))) queda(vale.modo, 'el de un arreglo de la misma rama pide menos, y no es el de la historia');
     return vale;
   } catch (e) {
     if (corrida) { queda(corrida.id, String((e && e.message) || e).split('\n')[0]); return SIGUE; }
     log({ name: 'mode-read-failed', status: 'warning', repo, tanda: t, error: String((e && e.message) || e).split('\n')[0] });
     return null;
   }
+}
+
+/**
+ * De los registros de la rama, los que valen para `historia`: los que se eligieron con ella, el que ya lleva la corrida, y de
+ * los demás, los de antes y los que piden al menos lo mismo. Si ninguno es de ella, un modo sin historia es de un arreglo o de
+ * otra, y no cuenta. Salvo para la que `arranca` en una rama que empezó sin historia: sigue con el que ya eligió la persona, si
+ * es lo único que hay.
+ */
+function paraLaHistoria(todos, { historia, corrida, arranca }) {
+  const valen = todos.filter((x) => !(noHistoria(x.copia) && (x.como === 'sin-persona' || (x.historia && x.historia !== historia))));
+  const suyos = valen.filter((x) => x.historia === historia || (corrida && x.en === corrida.en && x.huella_modo === corrida.huella_modo));
+  const [suyo] = WMC().vigentesDe(suyos);
+  if (suyo) return valen.filter((x) => suyos.includes(x) || Date.parse(x.en) < Date.parse(suyo.en) || WMC().sube(suyo.copia, x.copia));
+  const conHistoria = valen.filter((x) => !noHistoria(x.copia));
+  return conHistoria.length || !arranca ? conHistoria : valen;
 }
 
 /**
@@ -295,7 +320,8 @@ function sync(marker, o = {}) {
   const antes = marker.workMode || null;
   // una parte nueva de la historia trae su propio modo: no se compara con el de la anterior
   const corrida = antes && (antes.tanda == null ? null : antes.tanda) === tanda ? antes : null;
-  const reg = writtenRecord({ repo: marker.repoPath, tanda, casa: o.casa, log, corrida, conHistoria: Boolean(marker.storyId) });
+  const reg = writtenRecord({ repo: marker.repoPath, tanda, casa: o.casa, log, corrida, historia: marker.storyId ? String(marker.storyId) : null,
+    arranca: !antes && !(marker.stepsCompleted || []).length });
   const hechos = new Set((marker.stepsCompleted || []).map(String));
   const out = { ...marker };
   const actuales = (out.stepsPending || []).map(String);
@@ -312,7 +338,7 @@ function sync(marker, o = {}) {
     return { marker: out, entraron, salieron: [] };
   }
   const wm = reg === SIGUE ? { ...antes } : workModeOf(reg, { log });
-  const nucleo = antes && Array.isArray(antes.nucleo) ? antes.nucleo : [];
+  const nucleo = antes ? [...new Set([...(Array.isArray(antes.nucleo) ? antes.nucleo : []), ...stampedAdds(marker)])] : [];
   if (nucleo.length) { wm.nucleo = nucleo; wm.pasos = ordered([...wm.pasos, ...nucleo]); }
   // lo que sumaron las reglas (rule-check.js) se conserva con el modo nuevo, como el núcleo
   if (antes && Array.isArray(antes.delNucleo) && antes.delNucleo.length) wm.delNucleo = antes.delNucleo;
@@ -349,14 +375,18 @@ function anotarAccionesSinCorrer(marker, apagados, donde, log) {
   }
 }
 
-/** Si el modo no lleva historia, o el cuadro del modo sigue sin contestar, la pausa del arranque; si no, null. */
+/**
+ * Si el cuadro del modo sigue sin contestar, o el modo no lleva historia y no lo eligió una persona, la pausa del arranque;
+ * si no, null. Una persona puede hacer una historia con cualquier modo.
+ */
 function modoAlArrancar({ eleccion = null, vigente = null } = {}) {
   if (eleccion && !eleccion.ok && eleccion.cuadro) {
     return { id: 'modo-sin-elegir', detail: eleccion.motivo, cuadro: eleccion.cuadro };
   }
   const reg = (eleccion && eleccion.ok && eleccion.registro) || vigente;
-  if (noHistoria(reg && reg.copia)) {
-    return { id: 'modo-sin-historia', detail: `el modo ${reg.nombre} no lleva historia: es el camino corto (\`marker.js adhoc set\`)` };
+  // el único modo activo no se puede volver a elegir: la historia corre con todos los controles
+  if (noHistoria(reg && reg.copia) && reg.como === 'sin-persona' && reg.sin_persona_por !== 'only-mode') {
+    return { id: 'modo-sin-historia', detail: `el modo ${reg.nombre} no lleva historia y no lo eligió una persona: elegilo en el cuadro, o andá por el camino corto (\`marker.js adhoc set\`)` };
   }
   return null;
 }
@@ -416,7 +446,8 @@ function addCore(marker, hallazgos, { log = gatesLog, step = null } = {}) {
     log({ name: 'mode-core-added', status: 'ok', repo: marker.repoPath, rama, tanda: wm.tanda == null ? null : wm.tanda,
       step, motivo: h.id, archivo: hermano ? `(${path.basename(hermano)}) ${h.file}` : h.file, ...(hermano ? { repo_del_archivo: hermano } : {}) });
   }
-  return out;
+  // la constancia lo dice ya: los revisores la sellan con lo sumado, y «Preparar» no la reescribe después del sello
+  return stampAdded(out, { log });
 }
 
 /** El marcador con los revisores sumados si el cambio de la corrida tiene una señal fuerte (o no se puede medir). */
@@ -468,9 +499,10 @@ function stampPath({ storyPath, tanda = null } = {}) {
   return { repo, rel, file };
 }
 
-function stampOf(lugar, reg) {
+function stampOf(lugar, reg, { nucleo } = {}) {
   return { version: STAMP_VERSION, historia: lugar.rel, tanda: reg.tanda == null ? null : String(reg.tanda), cambio: reg.cambio,
-    modo: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, pasos: stepsFor(WMC().withFullCopy(reg).copia), registro: reg, en: reg.en };
+    modo: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, pasos: stepsFor(WMC().withFullCopy(reg).copia), registro: reg, en: reg.en,
+    ...(Array.isArray(nucleo) && nucleo.length ? { sumados: ordered(nucleo) } : {}) };
 }
 
 function writeStamp(marker, reg, { log = gatesLog } = {}) {
@@ -481,7 +513,9 @@ function writeStamp(marker, reg, { log = gatesLog } = {}) {
       if (fs.existsSync(lugar.file)) fs.rmSync(lugar.file, { force: true });
       return;
     }
-    const texto = `${JSON.stringify(stampOf(lugar, reg))}\n`;
+    // la historia puede estar en un repo que se publica y el registro venir de uno que no
+    const copia = WMC().publishableRecord(reg, { published: WMC().isPublishedRepo(lugar.repo) });
+    const texto = `${JSON.stringify(stampOf(lugar, copia, marker.workMode))}\n`;
     let actual = null;
     try { actual = fs.readFileSync(lugar.file, 'utf8'); } catch (_) { actual = null; }
     if (actual === texto) return;
@@ -490,6 +524,29 @@ function writeStamp(marker, reg, { log = gatesLog } = {}) {
   } catch (e) {
     log({ name: 'mode-stamp-failed', status: 'warning', archivo: lugar.file, error: String((e && e.code) || (e && e.message) || e) });
   }
+}
+
+/**
+ * Los pasos que la constancia de esta corrida dice que se sumaron. «Preparar» los anota ahí aunque frene, y entonces el
+ * marcador no se guarda: sin volver a tomarlos, la vuelta que sigue sellaría una constancia sin ellos y no cerraría nunca.
+ */
+function stampedAdds(marker) {
+  const lugar = stampPath({ storyPath: marker.storyPath, tanda: marker.batch == null ? null : marker.batch });
+  try {
+    const { sumados } = JSON.parse(fs.readFileSync(lugar.file, 'utf8'));
+    const ids = Array.isArray(sumados) ? sumados.filter((id) => IDS.includes(id)) : [];
+    // los revisores van siempre con «Hallazgos»: con uno solo, el núcleo ya no sumaría el otro
+    return ids.includes('reviewers') ? [...ids, 'findings'] : ids;
+  } catch (_) { return []; } // sin constancia legible, «Preparar» los vuelve a medir y a sumar
+}
+
+/** El marcador, con su constancia puesta al día con lo que se le acaba de sumar: si «Preparar» frena, el marcador no se guarda. */
+function stampAdded(marker, { log = gatesLog } = {}) {
+  const lugar = stampPath({ storyPath: marker.storyPath, tanda: marker.batch == null ? null : marker.batch });
+  let c = null;
+  try { c = JSON.parse(fs.readFileSync(lugar.file, 'utf8')); } catch (_) { c = null; }
+  if (c && c.registro) writeStamp(marker, c.registro, { log });
+  return marker;
 }
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -503,7 +560,7 @@ function stampedSteps({ storyPath, tanda = null } = {}) {
   }
   const no = (motivo) => ({ ok: false, motivo, archivo: lugar.file });
   if (!c || typeof c !== 'object' || Array.isArray(c)) return no('la constancia no es un objeto');
-  const claves = Object.keys(c);
+  const claves = Object.keys(c).filter((k) => k !== 'sumados');
   if (claves.length !== STAMP_KEYS.length || !STAMP_KEYS.every((k) => claves.includes(k))) return no('las claves no son las de la constancia');
   if (c.version !== STAMP_VERSION) return no('la versión no es la de la constancia');
   if (c.historia !== lugar.rel) return no('la constancia es de otra historia');
@@ -603,6 +660,6 @@ function liveCheckOff({ storyPath, marker = null, log = gatesLog } = {}) {
 module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar, pideModo,
   checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
-  buscarEnCorrida, addCore, nucleo, stampPath, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
-  controlSteps, stepName,
+  buscarEnCorrida, addCore, nucleo, stampPath, stampAdded, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
+  controlSteps, stepName, paraLaHistoria,
 };

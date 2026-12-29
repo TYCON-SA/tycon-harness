@@ -57,13 +57,26 @@ exit 0
 }
 function escribirEjecutable(p, txt) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); fs.chmodSync(p, 0o755); }
 
-// borrar el laboratorio reintenta: en Linux, con varias suites a la vez, el borrado de una carpeta recién vaciada puede
-// contestar «no está vacía» (ENOTEMPTY) y el caso salía rojo con sus aserciones ya pasadas
-const borrar = (dir) => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+// borrar el laboratorio mira que la carpeta ya no esté: en Linux, si algo de adentro cambia mientras borra, rmSync puede
+// contestar «no está vacía» (ENOTEMPTY) o volver sin error y dejarla. La pausa va acá porque el `retryDelay` de Node, con
+// menos de un segundo, no espera. Si en dos segundos no se va, el rojo dice qué quedó
+function borrar(dir) {
+  let error = 'sin error';
+  for (let i = 0; i < 20 && fs.existsSync(dir); i++) {
+    if (i) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { error = e.message; }
+  }
+  if (fs.existsSync(dir)) assert.fail(`no se pudo borrar ${dir} (${error}): queda ${fs.readdirSync(dir, { recursive: true }).slice(0, 10).join(', ')}`);
+}
 
 // lo que abre cada caso se cierra al terminar el caso, aunque un assert falle antes de su s.close() o su limpiar()
 const abiertos = new Set();
-afterEach(() => { for (const cerrar of abiertos) cerrar(); abiertos.clear(); });
+afterEach(() => {
+  const cierres = [...abiertos];
+  abiertos.clear();   // antes de cerrar: un cierre que falla pone en rojo su caso, no los que siguen
+  const fallas = cierres.flatMap((cerrar) => { try { cerrar(); return []; } catch (e) { return [e]; } });
+  if (fallas.length) throw fallas[0];
+});
 
 function lab({ procesos = '', casa = 'home', wal = false, sinSyncId = false } = {}) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'engup-'));

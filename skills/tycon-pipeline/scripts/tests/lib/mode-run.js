@@ -96,11 +96,11 @@ function clickear(casa, sesion, pregunta, respuesta, ahora) {
 }
 let reloj = Date.now() - 50 * 60000;
 /** El registro del modo `nombre` en la rama de `dir` (y en su `tanda`), como lo deja la entrada con el cuadro prendido. */
-function elegir({ casa, dir, tree, nombre, sesion = 'ses-mr', tanda = null }) {
+function elegir({ casa, dir, tree, nombre, sesion = 'ses-mr', historia = '9.9', tanda = null }) {
   reloj += 60000;
   const ahora = reloj;
   const cambio = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
-  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia: '9.9', repo: dir };
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia, repo: dir };
   const c = WMC.askFor(o);
   clickear(casa, sesion, c.pregunta, nombre, ahora - 30000);
   const r = WMC.record(o);

@@ -955,9 +955,12 @@ if [ -f "$CHECKS" ] && grep -q 'pre-commit-checks' "$DISPATCHER" 2>/dev/null; th
   fi
   rm -rf "$T"
 
-  # C-36 · con los modos de trabajo prendidos: sin modo elegido el commit no se crea, y con el modo elegido entra. El
-  # laboratorio suma lo que scripts/lib/work-modes.js carga del pipeline: sin eso el portón se cae antes de juzgar y el
-  # commit tampoco se crea. Por eso se asserta la regla que frenó, no sólo que frenó. Va con un .md: es cuando corre el portón
+  # C-36 · con los modos de trabajo prendidos: sin modo elegido el commit entra y dice que va sin modo; con el registro
+  # cortado o cambiado a mano no se crea, y dice por qué; con el registro como lo dejó el click, entra. El laboratorio suma
+  # lo que scripts/lib/work-modes.js carga del pipeline: sin eso el portón se cae antes de juzgar y el commit tampoco se
+  # crea. Por eso se asserta lo que dijo, no sólo si entró. Va con un .md: al guardar, el portón corre sólo si el commit
+  # trae un .md o una constancia firmada; un registro roto sin nada de eso lo frena la CI
+  # 🔴 mutación: frenar al que no eligió, callar que va sin modo, o tratar un registro roto como si no hubiera ninguno
   T=$(mktemp -d); mount_union "$T"; mode_dates "$T" "'2000-01-01'"
   mkdir -p "$T/repo/skills/tycon-pipeline/scripts/lib"
   cp "$RAIZ/skills/tycon-pipeline/scripts/lib/"{steps.json,models.js,run-facts.js} "$T/repo/skills/tycon-pipeline/scripts/lib/"
@@ -965,19 +968,33 @@ if [ -f "$CHECKS" ] && grep -q 'pre-commit-checks' "$DISPATCHER" 2>/dev/null; th
       && git checkout -q -b wt/x && echo 'x' > example.md && git add example.md )
   ANTES=$(cuantos "$T")
   RC=$(commitear "$T" "sin modo elegido")
-  if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q "modo-sin-registro" "$T/out.txt"; then
-    ok "C-36 con los modos prendidos y sin modo elegido: el commit NO se crea y dice que falta el modo (exit $RC)"
+  if [ "$RC" = "0" ] && [ "$(cuantos "$T")" = "$((ANTES + 1))" ] && grep -q 'Sin modo elegido: se le piden los mismos controles que siempre' "$T/out.txt"; then
+    ok "C-36 con los modos prendidos y sin modo elegido: el commit entra y dice que va sin modo (exit 0)"
   else
-    mal "C-36 sin modo elegido: exit $RC · commits ${ANTES}→$(cuantos "$T") — entró, o frenó por otra cosa"; grep -v '^ℹ' "$T/out.txt" | tail -14
+    mal "C-36 sin modo elegido: exit $RC · commits ${ANTES}→$(cuantos "$T") — no entró, o no dijo que va sin modo"; grep -v '^ℹ' "$T/out.txt" | tail -14
   fi
   node -e 'require(process.argv[1]).fixedDates({ on: true, casa: process.argv[2], dir: process.argv[3], keyDir: process.argv[2] })' \
     "$RAIZ/skills/tycon-pipeline/scripts/tests/lib/mode-run.js" "$T/casa" "$T/repo"
-  ( cd "$T/repo" && git add .tycon/work-mode-choices )
+  CHOICE=$(ls "$T/repo/.tycon/work-mode-choices/"*.json); cp "$CHOICE" "$T/choice.json"
+  echo 'y' >> "$T/repo/example.md"
+  ANTES=$(cuantos "$T")
+  for HOW in cortado "cambiado a mano"; do
+    if [ "$HOW" = cortado ]; then head -c 80 "$T/choice.json" > "$CHOICE"
+    else sed 's/"nombre":"[^"]*"/"nombre":"Otro modo"/' "$T/choice.json" > "$CHOICE"; fi
+    ( cd "$T/repo" && git add example.md .tycon/work-mode-choices )
+    RC=$(commitear "$T" "con el registro $HOW")
+    if ! cmp -s "$CHOICE" "$T/choice.json" && [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q 'modo-registro-rechazado' "$T/out.txt" && ! grep -q 'Sin modo elegido' "$T/out.txt"; then
+      ok "C-36 con el registro del modo $HOW: el commit NO se crea y dice que el registro no vale (exit $RC)"
+    else
+      mal "C-36 con el registro del modo $HOW: exit $RC · commits ${ANTES}→$(cuantos "$T") — entró, frenó por otra cosa o el registro quedó igual"; grep -v '^ℹ' "$T/out.txt" | tail -14
+    fi
+  done
+  cp "$T/choice.json" "$CHOICE"; ( cd "$T/repo" && git add .tycon/work-mode-choices )
   RC=$(commitear "$T" "con el modo elegido")
-  if [ "$RC" = "0" ] && [ "$(cuantos "$T")" = "$((ANTES + 1))" ]; then
+  if [ "$RC" = "0" ] && [ "$(cuantos "$T")" = "$((ANTES + 1))" ] && ! grep -q 'Sin modo elegido' "$T/out.txt"; then
     ok "C-36 el espejo: con el modo elegido en el mismo commit, entra (exit 0)"
   else
-    mal "C-36 con el modo elegido: exit $RC · commits ${ANTES}→$(cuantos "$T") — no entró"; grep -v '^ℹ' "$T/out.txt" | tail -14
+    mal "C-36 con el modo elegido: exit $RC · commits ${ANTES}→$(cuantos "$T") — no entró, o dijo que va sin modo"; grep -v '^ℹ' "$T/out.txt" | tail -14
   fi
   rm -rf "$T"
 

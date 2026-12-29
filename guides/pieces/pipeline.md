@@ -170,7 +170,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado, o uno sin historia por delegación. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, con historia o sin ella, y su registro: un archivo por elección en `.tycon/work-mode-choices/`, con el modo, su huella y el click. Sin persona presente va el predeterminado, o «Cambio chico» en un arreglo. Desde Codex, `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 
@@ -190,7 +190,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
 
-**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. **Apagado:** hasta la fecha del grupo del repo (`modes-launch.js`). Un pedido que sólo trae documentos no pide modo.
+**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. A una historia la juzga con el modo que se eligió para ella y lo que le sumaron las reglas. Un pedido sin modo elegido no se frena: lleva los controles de siempre. No ve los pasos de un arreglo sin historia, y lo dice. **Apagado:** hasta la fecha del grupo del repo (`modes-launch.js`).
 
 **Por qué existe:** Para que ningún pedido entre con un modo que nadie eligió.
 
@@ -222,7 +222,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/lane-test-gate.js — las pruebas del camino corto con un modo
 
-**Qué es:** En un camino corto abierto con un modo sin historia («Cambio chico», «Urgencia»), `marker.js adhoc test` sin comando corre el portón de pruebas sobre lo tocado, con la base del camino corto, y anota en él qué líneas cambiadas pasaron por una prueba. Lo que traiga la sesión en su entorno (una base, un alcance, otra salida) no le llega al portón. **Apagada hasta la salida de los modos (9.24).**
+**Qué es:** En un camino corto abierto con un modo, `marker.js adhoc test` sin comando corre el portón de pruebas sobre lo tocado, con la base del camino corto, y anota en él qué líneas cambiadas pasaron por una prueba. Lo que traiga la sesión en su entorno (una base, un alcance, otra salida) no le llega al portón. **Apagada hasta la salida de los modos (9.24).**
 
 **Por qué existe:** Para que en un cambio sin historia las pruebas no las elija la sesión, y quede escrito si alguna pasa por lo que cambió.
 

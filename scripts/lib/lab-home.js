@@ -252,7 +252,7 @@ function mktempDeMac(dir) {
  * que queda gana al leerlas. En Mac, además, el `mktemp` que mira TMPDIR va primero en el PATH. La caché de compilación
  * de Node va apagada: `npm` la prende y la deja en la carpeta temporal, cientos de archivos que no son de la suite.
  * En Windows, además, cada Node de la suite carga la pieza que hace que USERPROFILE siga a HOME (`seguirLaCasa`). Y la
- * suite que no trae su casa de la cuenta de prueba recibe una vacía (`cuentaDeLaSuite`).
+ * suite que no trae su casa de la cuenta de prueba recibe una donde la persona no está (`cuentaDeLaSuite`).
  */
 function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
   const out = { ...env };
@@ -277,11 +277,14 @@ function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
 // La casa de la cuenta de una suite, adentro de su carpeta temporal: el cambio de casa sólo la acepta ahí.
 const CUENTA_DE_LA_SUITE = '.casa-de-la-cuenta';
 /**
- * Si la suite no trae su casa de la cuenta de prueba (`TYCON_TEST_ACCOUNT_HOME`), le suma a `env` una vacía en la carpeta
- * de la suite y la carga del cambio de casa de las pruebas (account-home-stub.js). Sin esto, el registro del modo de
- * trabajo de una prueba que abre una ejecución lee la marca de ausente y escribe en el estado de la cuenta de quien la
- * corre. La que trae la suite no se pisa. Sin el cambio de casa al lado, o sin la regla de rutas (una copia de este
- * archivo sola), no se pide.
+ * Si la suite no trae su casa de la cuenta de prueba (`TYCON_TEST_ACCOUNT_HOME`), le suma a `env` una en la carpeta de la
+ * suite y la carga del cambio de casa de las pruebas (account-home-stub.js). Sin esto, el registro del modo de trabajo de
+ * una prueba que abre una ejecución lee la marca de ausente y escribe en el estado de la cuenta de quien la corre.
+ *
+ * En esa casa hay una sola cosa: la marca de que la persona no está (owner-away.js). Con los modos de trabajo prendidos,
+ * el trabajo que abre la prueba registra solo el predeterminado, sin esperar un click. La prueba que mira qué pasa con la
+ * persona presente trae su casa, sin la marca: la que trae la suite no se pisa. Sin el cambio de casa al lado, o sin la
+ * regla de rutas (una copia de este archivo sola), no se pide.
  */
 function cuentaDeLaSuite(env, dir) {
   if (env.TYCON_TEST_ACCOUNT_HOME) return;
@@ -289,7 +292,11 @@ function cuentaDeLaSuite(env, dir) {
   const reglaDeRutas = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
   if (!fs.existsSync(stub) || !fs.existsSync(reglaDeRutas)) return;
   const casa = path.join(dir, CUENTA_DE_LA_SUITE);
-  try { fs.mkdirSync(casa, { recursive: true }); } catch (e) {
+  try {
+    const estado = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(casa);
+    fs.mkdirSync(estado, { recursive: true });
+    fs.writeFileSync(path.join(estado, 'owner-away.json'), JSON.stringify({ setAt: new Date().toISOString(), quien: 'la casa de prueba', frase: 'me voy' }));
+  } catch (e) {
     // sin la casa, la suite corre como antes de esta pieza: se dice, para que una suite que mira la casa real no se lea
     // como aislada
     process.stderr.write(`lab-home: no pude armar la casa de la cuenta de la suite en ${casa} (${(e && e.message) || e}): la suite corre sin ella\n`);

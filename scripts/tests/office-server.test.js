@@ -62,7 +62,7 @@ function toy({ withAdhoc = true } = {}) {
 // el proceso de la oficina carga el sustituto antes que nada, delante de lo que cada caso le pida cargar
 const withWatch = (options) => (REAL_WATCH ? options : [`--require ${JSON.stringify(STEADY_WATCH)}`, options].filter(Boolean).join(' '));
 const envOf = (home, more = {}) => {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_LINK: '0', ...more };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_LINK: '0', TYCON_STUCK_PR_NOTICE: '', ...more };
   const options = withWatch(env.NODE_OPTIONS);
   if (options) env.NODE_OPTIONS = options;
   return env;

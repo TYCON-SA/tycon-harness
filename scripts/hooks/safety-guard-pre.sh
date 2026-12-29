@@ -19,8 +19,7 @@
 #   - Opt-in vía hook registrado (la guía explica cómo activarlo).
 #   - Una sola salida, la emergencia: al frenar, este freno guarda el texto exacto que leyó como un pedido con número;
 #     la persona lo firma en su terminal (`harness.js sign emergency --reason "<por qué>" --request <número>`,
-#     lib/harness-sign.js), o en Claude Code con un click en el cuadro que pide la sesión (`owner-decisions.js request
-#     emergency`), y el freno deja pasar ese texto exacto una vez, por 30 minutos. `TYCON_SAFETY_OFF=1`, en el
+#     lib/harness-sign.js), y el freno deja pasar ese texto exacto una vez, por 30 minutos. `TYCON_SAFETY_OFF=1`, en el
 #     ambiente o como prefijo del comando, ya no apaga nada: el cartel lo dice.
 #   - Off completo: remové el hook de settings.json.
 #   - Log de bloqueos en safety-guard.log, en la carpeta de los registros sueltos (scripts/lib/state-dir.sh), para
@@ -563,18 +562,14 @@ ow_vencer() {
 
 ESC_MOTIVO_VAR=""
 
-# cartel_emergencia — cómo se saltea el freno: la emergencia, que la persona firma en su terminal, o en Claude Code con
-# un click en el cuadro que pide la sesión, con el número del pedido que dejó este freno (el texto exacto que leyó;
-# nadie lo retipea).
+# cartel_emergencia — cómo se saltea el freno: la emergencia, que la persona firma sólo en su terminal, con el número del
+# pedido que dejó este freno (el texto exacto que leyó; nadie lo retipea).
 cartel_emergencia() {
   # la ruta del harness.js de este mismo árbol (el lugar del arnés no se escribe a mano: harness-place-names.json)
-  local hjs odjs
+  local hjs
   hjs="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/setup/harness.js" || hjs="harness.js"
-  odjs="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/lib/owner-decisions.js" || odjs="owner-decisions.js"
-  echo "Saltear este freno lo decide la persona, no el agente: firma la emergencia en su terminal, con el número de este pedido,"
+  echo "Saltear este freno lo decide la persona, no el agente: firma la emergencia en su terminal (no tiene cuadro: no se da con un click), con el número de este pedido,"
   echo "  node \"$hjs\" sign emergency --reason \"<por qué>\" --request ${EMERGENCIA_PEDIDO:-<número>}"
-  echo "o, en Claude Code, con un click en el cuadro que pide la sesión:"
-  echo "  node \"$odjs\" request emergency -- emergency --reason \"<por qué>\" --request ${EMERGENCIA_PEDIDO:-<número>}"
   echo "y después se repite el mismo comando, sin cambiarle nada. Vale una vez, por 30 minutos."
   if [[ -z "$EMERGENCIA_PEDIDO" ]]; then echo "(No pude dejar el pedido: sin número, la emergencia no se puede firmar para este comando.)"; fi
 }
@@ -1056,8 +1051,7 @@ if [[ "$_c3_firma" == 1 || "$_c3_lib" == 1 ]] && [[ "$CMD" == *"<<"* ]] && _sin_
   shopt -u nocasematch
 fi
 if { [[ "$_c3_firma" == 1 ]] && ! _solo_nombra_la_firma; } || { [[ "$_c3_lib" == 1 ]] && ! _firma_solo_lee; }; then
-  ESC_CARTEL="Esto lo corre la persona en su terminal, no el agente: explicale qué hay que firmar y por qué, y el comando exacto.
-En Claude Code la emergencia también se firma con un click: la sesión pide el cuadro con owner-decisions.js request emergency (scripts/lib del arnés)."
+  ESC_CARTEL="Esto lo corre la persona en su terminal, no el agente: explicale qué hay que firmar y por qué, y el comando exacto. La emergencia no tiene cuadro: no se da con un click."
   block "ESC-C3" \
     "Firmar con harness.js sign, o usar la biblioteca de la emergencia, lo hace la persona en su terminal: un agente no, ni abriéndose una terminal propia." \
     "Si un freno te para, mostrale a la persona el comando y el cartel: la emergencia la firma ella. ¿Sólo escribías un texto que la nombra (una guía, un encargo)? Usá la herramienta de edición, o cat > /ruta/absoluta/archivo.md con el delimitador del heredoc entre comillas, en un comando que no corra nada más. ¿Sólo leías? La biblioteca se lee con un grep, cat o head suelto, sin bucle, variable ni programa que la cargue, o con la herramienta de lectura. La frase de la firma puede ir en un comando que sólo lee en los repos del arnés; en otro repo, no: buscá otro pedazo del texto. Un bucle o un programa que las nombra frena a propósito."

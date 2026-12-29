@@ -23,6 +23,8 @@ const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
 const { windowsShim } = require('./lib/fake-tool.js');
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 const { labHouse } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+// las lecturas en proceso miran el interruptor del aviso en este ambiente: una casa de prueba lo trae en 0
+delete process.env.TYCON_STUCK_PR_NOTICE;
 const HARNESS_URL = 'https://dev.azure.com/acme/Harness/_git/harness';
 const HACE_61 = () => new Date(Date.now() - 61 * 60000).toISOString();
 

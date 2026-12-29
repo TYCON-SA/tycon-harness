@@ -22,12 +22,19 @@ const CASOS = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'controls-
 const H = 'specs/story-1.1.md';
 const HISTORIA = /HISTORIA ESCRITA POR CONSOLA/;
 
-/** Un repo de juguete con una historia, un borrador y una HOME propia: el registro de errores no es el de la máquina. */
+// Una casa de juguete para todo el archivo, puesta antes de cargar el freno: él calcula la carpeta del estado al cargar.
+// Sin las variables del arnés ni de Codex, como lo lanza `suelto`. El banco (T15) corre con el ambiente de antes: ahí
+// puede venir qué clon de las skills se mide.
+const AMBIENTE = { ...process.env };
+const home =fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'freno-anidados-casa-')));
+for (const k of Object.keys(process.env)) if (/^(TYCON_|CODEX_)/.test(k)) delete process.env[k];
+Object.assign(process.env, { HOME: home, USERPROFILE: home, TYCON_NO_RUN_CHANGE: '1' });
+const gate = require(GATE);
+
+/** Un repo de juguete con una historia y un borrador, y la casa de juguete: el registro de errores no es el de la máquina. */
 function corral() {
   const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'freno-anidados-')));
-  const home = path.join(raiz, 'home');
   const dir = path.join(raiz, 'repo');
-  fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
   fs.mkdirSync(path.join(dir, '.tycon'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'specs'), { recursive: true });
@@ -37,16 +44,19 @@ function corral() {
   return { raiz, home, dir };
 }
 
-/** El freno de verdad, en su proceso: la salida, lo que dijo y lo que quedó en su registro de errores. */
-function correr({ home, dir }, command, env = {}, sesion = 's-anidados') {
+const evento = (dir, command, extra = {}) => ({ tool_name: 'Bash', session_id: 's-anidados', cwd: dir, tool_input: { command }, ...extra });
+
+/** El freno de verdad, en este proceso: la salida que daría y lo que diría. T0 lo compara con `suelto`. */
+function correr({ dir }, command) {
+  const r = gate.handle(evento(dir, command));
+  return { salida: r && r.block ? 2 : 0, stderr: String((r && r.block) || '') };
+}
+
+/** El freno como lo lanza la herramienta, en su proceso: la salida, lo que dijo y lo que quedó en su registro de errores. */
+function suelto({ dir }, command, { env = {}, ...extra } = {}) {
   const log = path.join(home, '.claude', '.tycon-pipeline', 'hook-errors.log');
   fs.rmSync(log, { force: true });
-  const base = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_|CODEX_)/.test(k)) base[k] = v;
-  const r = spawnSync(process.execPath, [GATE], {
-    input: JSON.stringify({ tool_name: 'Bash', session_id: sesion, cwd: dir, tool_input: { command } }),
-    env: { ...base, HOME: home, USERPROFILE: home, TYCON_NO_RUN_CHANGE: '1', ...env }, encoding: 'utf8', timeout: 15000,
-  });
+  const r = spawnSync(process.execPath, [GATE], { input: JSON.stringify(evento(dir, command, extra)), env: { ...process.env, ...env }, encoding: 'utf8', timeout: 15000 });
   return { salida: r.status, stderr: String(r.stderr), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
 }
 
@@ -65,6 +75,28 @@ function pasa(c, command) {
 }
 
 const anidado = (k, adentro) => { let s = adentro; for (let i = 0; i < k; i++) s = `echo $(${s})`; return s; };
+
+// T0 EnElProceso_IgualQueSuelto
+// 🔴 Falla con: un freno que decide o dice otra cosa cuando la prueba lo llama en su proceso que cuando lo lanza la
+//    herramienta. Las demás pruebas lo llaman en su proceso: un proceso por comando tardaba más de un minuto por parte.
+test('T0 EnElProceso_IgualQueSuelto — cada familia sale con la misma salida y el mismo texto que lanzada sola', () => {
+  const c = corral();
+  const frenan = [`rm ${H}`, `echo $(rm ${H})`, `sh -c 'rm ${H}'`, `if true; then rm ${H}; fi`, `cat <<'EOF'\nEOF\nrm ${H}\nEOF`,
+    "find specs -name '*.md' | xargs rm", `pwsh -Command '((cp README.md ${H}))'`, `for ((i=0;i<1;i++)) do rm ${H}; done`, `rm $(: # x\n) ${H}`,
+    anidado(5, `rm ${H}`), 'sed -i s/a/b/ specs/story-1.{1,2}.md'];
+  // uno que pasa por familia: suelto, el freno sale 2 si una pieza que carga al decidir está rota; en el proceso no se ve
+  const pasan = [`cat ${H}`, `(( 2 > 1 )) && echo x > notas.txt`, `git commit -m "usar rm ${H}"`, `for ((i=0;i<3;i++)) do echo $i; done`,
+    `sh -c 'cat ${H}'`, "find specs -name '*.md' | xargs grep -l x", `cat <<'EOF'\nEOF\ncat ${H}`, "pwsh -Command 'Get-Content README.md'",
+    'f() { ls "$@"; }; f specs', 'for f in $(find specs -name \'*.md\'); do ls "$f"; done'];
+  for (const [cmds, salida] of [[frenan, 2], [pasan, 0]]) {
+    for (const cmd of cmds) {
+      const solo = suelto(c, cmd);
+      // la casa de juguete no tiene el arnés instalado: cada proceso lo avisa una vez, delante del motivo
+      const dijo = solo.stderr.replace(/^⚠️ tycon: no encuentro el arnés [^\n]*\n/, '');
+      assert.deepStrictEqual([correr(c, cmd), solo.salida, solo.log], [{ salida, stderr: dijo }, salida, ''], JSON.stringify(cmd));
+    }
+  }
+});
 
 // T1 Nested_Substitution_Blocks
 // 🔴 Falla con: `destinosBorrados` y el editor en el lugar leyendo sólo los tramos de arriba: en `echo $(rm x)` el
@@ -154,7 +186,7 @@ test('T8 Nested_DepthLimit', () => {
 // T9 Nested_Unclosed_DoesNotThrow
 // 🔴 Falla con: buscar el cierre del `$(` sin cuidar el final del texto.
 test('T9 Nested_Unclosed_DoesNotThrow', () => {
-  const r = correr(corral(), `echo $(rm ${H}`);
+  const r = suelto(corral(), `echo $(rm ${H}`);
   assert.strictEqual(r.log, '', 'sin renglón en hook-errors.log');
   assert.ok([0, 2].includes(r.salida));
 });
@@ -242,24 +274,27 @@ function conEjecucion() {
 test('T14 Nested_SwitchOff_AndOpenRun', () => {
   const c = corral();
   for (const cmd of [`rm ${H}`, `{ rm ${H}; }`, `echo $(rm ${H})`, `sh -c 'rm ${H}'`]) {
-    assert.strictEqual(correr(c, cmd, { TYCON_STORY_SKILL_GATE: 'off' }).salida, correr(c, `rm ${H}`, { TYCON_STORY_SKILL_GATE: 'off' }).salida, cmd);
+    const env = { TYCON_STORY_SKILL_GATE: 'off' };
+    assert.strictEqual(suelto(c, cmd, { env }).salida, suelto(c, `rm ${H}`, { env }).salida, cmd);
   }
   const e = conEjecucion();
   const resultados = [];
   for (const cmd of ['git rm -q src/a.ts', '{ git rm -q src/a.ts; }']) {
     const leer = e.marcador('s-run');
-    const r = correr(e, cmd, {}, 's-run');
+    const r = suelto(e, cmd, { session_id: 's-run' });
     resultados.push({ salida: r.salida, touched: leer() });
   }
   assert.deepStrictEqual(resultados[1], resultados[0], 'git rm de un declarado: la misma salida y la misma ruta en filesTouched');
   assert.deepStrictEqual(resultados[0].touched, [fs.realpathSync(path.join(e.dir, 'src', 'a.ts'))]);
   e.marcador('s-run');
-  const directo = correr(e, 'rm src/a.ts', {}, 's-run');
-  const grupo = correr(e, '{ rm src/a.ts; }', {}, 's-run');
+  const directo = suelto(e, 'rm src/a.ts', { session_id: 's-run' });
+  const grupo = suelto(e, '{ rm src/a.ts; }', { session_id: 's-run' });
   assert.strictEqual(grupo.salida, directo.salida, 'rm de código seguido: la misma salida');
   assert.strictEqual(directo.salida, 2);
   assert.strictEqual(grupo.stderr.split('\n').slice(0, 4).join('\n').replace(/\{ |; \}/g, ''),
     directo.stderr.split('\n').slice(0, 4).join('\n'), 'el mismo mensaje');
+  // la casa es de todo el archivo: la ejecución abierta no queda para las que siguen
+  fs.rmSync(path.join(home, '.claude', '.tycon-pipeline', 'active'), { recursive: true });
 });
 
 const SHELLS = ['sh', 'bash', 'zsh', 'dash', 'ksh'];
@@ -810,7 +845,7 @@ test('T15 Bench_FrenoComandosAnidados', () => {
   assert.ok(ids.length >= 8 && ids.every((id) => id.startsWith('anidado-')), 'un caso por forma, todos con su prefijo');
   // el reporte va a una carpeta propia: en el árbol lo vería cambiar otra suite que corre a la vez
   const reporte = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'anidados-banco-')), 'reporte.json');
-  const r = spawnSync(process.execPath, [BENCH, '--tool', 'claude', '--only', 'on-bash-write-gate.js::anidado-', '--json', reporte], { encoding: 'utf8', timeout: 300000 });
+  const r = spawnSync(process.execPath, [BENCH, '--tool', 'claude', '--only', 'on-bash-write-gate.js::anidado-', '--json', reporte], { env: AMBIENTE, encoding: 'utf8', timeout: 300000 });
   assert.strictEqual(r.status, 0, `${r.stdout.slice(-2000)}\n${r.stderr.slice(-2000)}`);
   assert.match(r.stdout, new RegExp(`✅ ${ids.length} corridos · 0 rojos · .*0 NO MEDIDOS`), r.stdout.slice(-1500));
 });
@@ -1130,13 +1165,8 @@ test('T48 CuentaSinPesos_NoEsUnDestino @A213 — el > de (( … )) compara; lo q
   ]) frena(c, cmd);
   // en PowerShell (y en lo que corre Monitor) `((x > f))` escribe: la cuenta se lee así sólo en la herramienta Bash
   for (const herramienta of ['PowerShell', 'Monitor']) {
-    const base = {};
-    for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_|CODEX_)/.test(k)) base[k] = v;
-    const r = spawnSync(process.execPath, [GATE], {
-      input: JSON.stringify({ tool_name: herramienta, session_id: 's-anidados', cwd: c.dir, tool_input: { command: `(( x > ${H} ))` } }),
-      env: { ...base, HOME: c.home, USERPROFILE: c.home, TYCON_NO_RUN_CHANGE: '1' }, encoding: 'utf8', timeout: 15000,
-    });
-    assert.strictEqual(r.status, 2, `frena en ${herramienta}\n${r.stderr}`);
+    const r = suelto(c, `(( x > ${H} ))`, { tool_name: herramienta });
+    assert.strictEqual(r.salida, 2, `frena en ${herramienta}\n${r.stderr}`);
   }
 });
 
@@ -1182,13 +1212,8 @@ test('T50 CuentaQueElShellNoLee_SeLeeComoComando @A227 — corchete suelto, here
   const r0 = correr(enEstado, `(( a[1] > 2 )) && echo x > ${fuera}`);
   assert.strictEqual(r0.salida, 0, `pasa con corchetes parejos\n${r0.stderr}`);
   // en Codex la cuenta no se lee así
-  const base = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_|CODEX_)/.test(k)) base[k] = v;
-  const r = spawnSync(process.execPath, [GATE], {
-    input: JSON.stringify({ tool_name: 'Bash', turn_id: 't-1', session_id: 's-anidados', cwd: estado, tool_input: { command: `((x > nota.txt)); echo x > ${fuera}` } }),
-    env: { ...base, HOME: c.home, USERPROFILE: c.home, TYCON_NO_RUN_CHANGE: '1' }, encoding: 'utf8', timeout: 15000,
-  });
-  assert.strictEqual(r.status, 2, `frena en Codex\n${r.stderr}`);
+  const r = suelto(enEstado, `((x > nota.txt)); echo x > ${fuera}`, { turn_id: 't-1' });
+  assert.strictEqual(r.salida, 2, `frena en Codex\n${r.stderr}`);
 });
 
 // T49 PowerShellConComando_Y_ForDeCuentaSinPuntoYComa @A216
