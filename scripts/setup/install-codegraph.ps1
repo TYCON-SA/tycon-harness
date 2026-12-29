@@ -236,15 +236,16 @@ Write-Host ""
 # 'claude mcp add' usa scope 'local' por defecto (per-proyecto, machine-only,
 # guardado en ~/.claude.json). NO se pasa --scope: algunos builds del CLI lo
 # rechazan, y 'local' ya es lo que queremos.
-# Se usa 'serve --path' (forma larga): el '-p' corto colisiona con el flag
-# global '-p/--print' del CLI 'claude' y rompe el parseo del subcomando.
+# Un repo suelto va sin '--path': el registro vale para todas sus copias de
+# trabajo, y con ruta fija consultarian el indice de otra rama. Un contenedor
+# lo lleva en forma larga: el '-p' corto colisiona con '-p/--print' de 'claude'.
 Write-Host "-> Registrando MCP server(s) en Claude Code (scope local = solo esta maquina)..."
 if ($Mode -eq "repo") {
     $repoPath = $Repos[0]
     Push-Location -LiteralPath $repoPath
     try {
         claude mcp remove codegraph 2>$null | Out-Null
-        & claude mcp add codegraph -- $CodegraphBin serve --mcp --path $repoPath | Out-Null
+        & claude mcp add codegraph -- $CodegraphBin serve --mcp | Out-Null
     }
     finally { Pop-Location }
     Write-Host "   + 'codegraph' -> $repoPath"

@@ -444,12 +444,38 @@
           "setup": [
             "git init -q -b main .",
             "echo '{}' > package.json",
-            "mkdir -p .codegraph && touch .codegraph/.tycon-setup-done"
+            "mkdir -p .codegraph && touch .codegraph/.tycon-setup-done .git/info/codegraph-registered"
           ],
           "stdin": {
             "source": "startup"
           },
           "expect": {}
+        },
+        {
+          "id": "copia-de-trabajo-no-arma-indice",
+          "type": "must-stay-quiet",
+          "__why": "Caso (2026-12-29): cada copia de trabajo armaba su índice, 500 MB cada una, y el disco de una máquina con ocho sesiones se llenó. La carpeta del caso es una copia del repo que está en la casa de prueba: el gancho registra el servidor y no arma nada.",
+          "setup": [
+            "mkdir -p $SANDBOX_HOME/bin",
+            "git init -q -b main $SANDBOX_HOME/principal && git -C $SANDBOX_HOME/principal -c user.name=lab -c user.email=lab@example.invalid commit -q --allow-empty -m x",
+            "git -C $SANDBOX_HOME/principal worktree add -q -b copia \"$PWD\"",
+            "printf '#!/bin/sh\\nif [ \"$1\" = init ]; then mkdir -p .codegraph; fi\\nexit 0\\n' > $SANDBOX_HOME/bin/codegraph && chmod +x $SANDBOX_HOME/bin/codegraph",
+            "printf '#!/bin/sh\\nexit 0\\n' > $SANDBOX_HOME/bin/claude && chmod +x $SANDBOX_HOME/bin/claude"
+          ],
+          "env": {
+            "PATH": "${SANDBOX_HOME}/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+          },
+          "stdin": {
+            "source": "startup"
+          },
+          "expect": {
+            "file_exists": [
+              "${SANDBOX_HOME}/principal/.git/info/codegraph-registered"
+            ],
+            "file_absent": [
+              "${FIXTURE}/.codegraph"
+            ]
+          }
         },
         {
           "id": "configura-repo-nuevo-con-stubs",

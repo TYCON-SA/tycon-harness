@@ -158,14 +158,15 @@ echo
 # 'claude mcp add' usa scope 'local' por defecto (per-proyecto, machine-only,
 # guardado en ~/.claude.json). NO se pasa --scope: algunos builds del CLI lo
 # rechazan, y 'local' ya es lo que queremos.
-# Se usa 'serve --path' (forma larga): el '-p' corto colisiona con el flag
-# global '-p/--print' del CLI 'claude' y rompe el parseo del subcomando.
+# Un repo suelto va sin '--path': el registro vale para todas sus copias de
+# trabajo, y con ruta fija consultarian el indice de otra rama. Un contenedor
+# lo lleva en forma larga: el '-p' corto colisiona con '-p/--print' de 'claude'.
 echo "→ Registrando MCP server(s) en Claude Code (scope local = solo esta maquina)..."
 if [ "$MODE" = "repo" ]; then
   repo="${REPOS[0]}"
   ( cd "$repo"
     claude mcp remove codegraph >/dev/null 2>&1 || true
-    claude mcp add codegraph -- "$CODEGRAPH_BIN" serve --mcp --path "$repo" >/dev/null )
+    claude mcp add codegraph -- "$CODEGRAPH_BIN" serve --mcp >/dev/null )
   echo "  + 'codegraph' → $repo"
   REGDIR="$repo"
 else

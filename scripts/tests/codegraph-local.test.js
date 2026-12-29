@@ -1,7 +1,8 @@
 'use strict';
 // codegraph-local.test.js — CodeGraph leaves nothing to commit in a shared repo and says what it leaves on: the index goes
 // to git's local exclude (never to .gitignore), the pipeline's hint names the harness installer, --no-auto removes the
-// session hook, and the closing text and the plan line say what the automatic mode does.
+// session hook, and the closing text and the plan line say what the automatic mode does. A worktree builds no index of its
+// own, the registration carries no path, and opening and closing a session in a worktree stays under a disk cap.
 // Nothing reads the real HOME: homes, repos and binaries are toys.
 
 const test = require('node:test');
@@ -57,14 +58,20 @@ test('T1 Hook_ExcludeYNoGitignore @story-8.75.1 @ac-1: el gancho deja .codegraph
   }
 });
 
-test('T2 Hook_WorktreeYUnaVez @story-8.75.1 @ac-1: en un worktree va al exclude que git usa, una sola vez', { skip: onWindows }, () => {
-  const main = repo();
+// A worktree of `main`, beside it.
+function worktreeOf(main, name = 'otra') {
   const wt = path.join(tmp('cgl-wt-'), 'wt');
-  execFileSync('git', ['-C', main, 'worktree', 'add', '-q', '-b', 'otra', wt]);
+  execFileSync('git', ['-C', main, 'worktree', 'add', '-q', '-b', name, wt]);
+  return wt;
+}
+
+test('T2 Hook_WorktreeYUnaVez @story-8.75.1 @ac-1: en un worktree con índice propio va al exclude que git usa, una sola vez', { skip: onWindows }, () => {
+  const wt = worktreeOf(repo());
   const bin = fakeBin();
   const home = tmp('cgl-home-');
+  fs.mkdirSync(path.join(wt, '.codegraph'));
   runHook(wt, bin, home);
-  fs.rmSync(path.join(wt, '.codegraph', '.tycon-setup-done'), { force: true });
+  fs.rmSync(path.join(wt, '.codegraph', '.tycon-setup-done'));
   runHook(wt, bin, home);
   assert.strictEqual((excludeOf(wt).match(/^\.codegraph\/$/gm) || []).length, 1, excludeOf(wt));
   assert.strictEqual(execFileSync('git', ['-C', wt, 'status', '--porcelain'], { encoding: 'utf8' }), '');
@@ -261,4 +268,127 @@ test('T12 InstallerSh_ToolOnlyWithoutConsoleCli: con --tool-only, el instalador 
   const r = spawnSync('bash', [INSTALLER, '--tool-only', '--no-auto'], { cwd: home, env: closedEnv(bin, home), encoding: 'utf8', input: '' });
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.doesNotMatch(`${r.stdout}${r.stderr}`, /no esta en PATH/);
+});
+
+// ── worktrees: no index of their own, and one registration that serves every worktree of the repo ────────────────────
+// The toy codegraph writes a 5 MB index (a real one takes about 500 MB) and both programs log how they were called.
+const INDEX_BYTES = 5 * 1024 * 1024;
+function loggingBin() {
+  const bin = tmp('cgl-bin-');
+  const log = path.join(bin, 'calls.txt');
+  fs.writeFileSync(log, '');
+  fs.writeFileSync(path.join(bin, 'codegraph'), `#!/bin/sh\necho "codegraph $*" >> "${log}"\n[ "$1" = init ] && mkdir -p "$3/.codegraph" && head -c ${INDEX_BYTES} /dev/zero > "$3/.codegraph/codegraph.db"\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "claude $*" >> "${log}"\nexit 0\n`, { mode: 0o755 });
+  const calls = () => { const t = fs.readFileSync(log, 'utf8'); fs.writeFileSync(log, ''); return t; };
+  return { bin, calls };
+}
+const hasIndex = (dir) => fs.existsSync(path.join(dir, '.codegraph'));
+const VARIANTS = [['sh', runHookClosed, false], ['ps1', runHookPs1, !PWSH_BIN && 'sin pwsh']];
+
+for (const [name, run, skip] of VARIANTS) {
+  test(`T13 Hook_WorktreeNoArmaIndice (${name}): una copia de trabajo no arma su índice, y el registro no lleva la ruta de ninguna`, { skip: onWindows || skip }, () => {
+    // 🔴 rojo si: cada copia arma el suyo (500 MB cada una), o el registro, que Claude Code comparte entre las copias de un
+    // repo, lleva la ruta de una: las demás contestan con el código de otra rama
+    const home = tmp('cgl-home-');
+    const { bin, calls } = loggingBin();
+    const main = repo();
+    const wt = worktreeOf(main);
+    const nested = path.join(main, '.claude', 'worktrees', 'adentro');
+    execFileSync('git', ['-C', main, 'worktree', 'add', '-q', '-b', 'adentro', nested]);
+    run(wt, bin, home);
+    assert.strictEqual(hasIndex(wt), false, 'la copia queda sin índice');
+    const first = calls();
+    assert.match(first, /claude mcp add codegraph -- \S+ serve --mcp\n/);
+    assert.doesNotMatch(first, /--path|codegraph init/);
+    run(wt, bin, home);
+    run(nested, bin, home);
+    assert.strictEqual(hasIndex(nested), false, 'tampoco la que vive adentro del clon');
+    assert.strictEqual(calls(), '', 'ya registrado: las demás copias salen al instante');
+    // the main checkout keeps its own index
+    run(main, bin, home);
+    assert.ok(marker(main), 'el clon principal arma el suyo');
+    assert.match(calls(), /codegraph init/);
+    // a worktree whose person ran `codegraph init` keeps using its own
+    fs.mkdirSync(path.join(wt, '.codegraph'));
+    run(wt, bin, home);
+    assert.ok(marker(wt), 'la que tiene el suyo, armado por la persona, lo conserva');
+    assert.doesNotMatch(calls(), /--path|codegraph init/);
+  });
+
+  test(`T14 Hook_RegistroViejoSeCorrige (${name}): un repo ya preparado, con el registro de antes, se registra una vez sin ruta y sin volver a indexar`, { skip: onWindows || skip }, () => {
+    const home = tmp('cgl-home-');
+    const { bin, calls } = loggingBin();
+    const main = repo();
+    fs.mkdirSync(path.join(main, '.codegraph'));
+    fs.writeFileSync(path.join(main, '.codegraph', '.tycon-setup-done'), '');
+    // a session without the claude CLI (Codex) registers nothing, so the correction stays pending
+    run(main, binWithClaude(null), home);
+    run(main, bin, home);
+    const once = calls();
+    assert.match(once, /claude mcp add codegraph -- \S+ serve --mcp\n/);
+    assert.doesNotMatch(once, /--path|codegraph init/);
+    run(main, bin, home);
+    assert.strictEqual(calls(), '', 'la segunda vez, nada');
+    assert.strictEqual(execFileSync('git', ['-C', main, 'status', '--porcelain'], { encoding: 'utf8' }), '', 'nada para subir');
+  });
+}
+
+for (const [name, launch, flag, skip] of [
+  ['sh', ['bash', INSTALLER, '--no-auto'], { repo: '--repo', container: '--container' }, false],
+  ['ps1', [PWSH_BIN, '-NoProfile', '-NonInteractive', '-File', INSTALLER_PS1, '-NoAuto'], { repo: '-Repo', container: '-Container' }, !PWSH_BIN && 'sin pwsh'],
+]) {
+  test(`T15 Instalador_RegistroSinRuta (${name}): el instalador registra un repo suelto sin ruta; los de un contenedor la llevan`, { skip: onWindows || skip }, () => {
+    const { bin, calls } = loggingBin();
+    fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+    fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const install = (mode, dir) => {
+      const r = spawnSync(launch[0], [...launch.slice(1), flag[mode], dir], { cwd: dir, env: closedEnv(bin, tmp('cgl-home-')), encoding: 'utf8', input: '' });
+      assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+      return calls();
+    };
+    assert.match(install('repo', repo()), /claude mcp add codegraph -- \S+ serve --mcp\n/);
+    const container = tmp('cgl-cont-');
+    fs.mkdirSync(path.join(container, 'uno'));
+    fs.writeFileSync(path.join(container, 'uno', 'package.json'), '{}\n');
+    assert.match(install('container', container), /claude mcp add codegraph-uno -- \S+ serve --mcp --path \S+uno\n/);
+  });
+}
+
+// What a session leaves on disk: the start and end hooks of the harness list, plus the CodeGraph one, in a toy worktree.
+const SESSION_CAP = 1024 * 1024;
+const sizeOf = (dir) => fs.readdirSync(dir, { withFileTypes: true, recursive: true }).filter((e) => e.isFile())
+  .reduce((n, e) => { try { return n + fs.statSync(path.join(e.parentPath, e.name)).size; } catch (_) { return n; } }, 0);
+
+test('T16 Sesion_NoLlenaElDisco: abrir y cerrar una sesión en una copia de trabajo deja menos de 1 MB', { skip: onWindows }, () => {
+  // 🔴 rojo si: un gancho de arranque o de cierre deja en la copia, en el repo o en la casa algo que crece con cada sesión
+  const home = tmp('cgl-home-');
+  const { bin } = loggingBin();
+  const main = repo();
+  const wt = worktreeOf(main);
+  const total = () => sizeOf(home) + sizeOf(main) + sizeOf(wt);
+  const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json'), 'utf8')).hooks
+    .filter((h) => !h.asyncRewake && /^@tcg:.+\.js$/.test(h.spec));
+  const before = total();
+  const grew = {};
+  const measure = (label, fn) => { const was = total(); fn(); const n = total() - was; if (n > 0) grew[label] = n; };
+  const fire = (event) => {
+    const list = hooks.filter((h) => h.event === event);
+    assert.ok(list.length, `la lista trae ganchos de ${event}`);
+    for (const h of list) {
+      measure(h.spec, () => {
+        const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'hooks', h.spec.slice('@tcg:'.length))], { cwd: wt, env: { ...closedEnv(bin, home), USERPROFILE: home }, encoding: 'utf8', timeout: 60000, input: JSON.stringify({ session_id: 'cgl-1', cwd: wt, hook_event_name: event, source: 'startup' }) });
+        assert.strictEqual(r.status, 0, `${h.spec}: ${r.stderr}`);
+      });
+    }
+  };
+  fire('SessionStart');
+  measure('codegraph-session-hook.sh', () => runHookClosed(wt, bin, home));
+  const opened = total() - before;
+  assert.ok(opened < SESSION_CAP, `al abrir quedaron ${opened} bytes: ${JSON.stringify(grew)}`);
+  fire('SessionEnd');
+  const closed = total() - before;
+  assert.ok(closed < SESSION_CAP, `al cerrar quedaron ${closed} bytes: ${JSON.stringify(grew)}`);
+  // the measure sees an index when there is one: the main checkout builds its own and goes over the cap
+  runHookClosed(main, bin, home);
+  assert.ok(total() - before > SESSION_CAP, 'la medición ve los 5 MB del índice del clon principal');
 });
