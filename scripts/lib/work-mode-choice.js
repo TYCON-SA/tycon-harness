@@ -982,7 +982,9 @@ function queMiroLaRevision(r, { aceptados, revision }) {
     if (estado === 'no') return 'nada, la revisión no corrió';
     if (estado === 'sin-veredicto') return 'no terminó, quedó sin veredicto';
     const deEntonces = estado === 'si' && vigentesDe(aceptados.filter((x) => Date.parse(x.en) <= Date.parse(en))).find((x) => deLaTanda(x) === deLaTanda(r));
-    return deEntonces ? miradasDe(withFullCopy(deEntonces).copia) : noMedido;
+    const copia = deEntonces && withFullCopy(deEntonces).copia;
+    // al modo de entonces la revisión se la sumó una regla: qué miró no lo dice el modo
+    return copia && copia.steps['plan-review'].on === true ? miradasDe(copia) : noMedido;
   };
   const historias = revision ? revision(deLaTanda(r)) : [];
   if (!historias.length) return [`Qué miró la revisión del plan: ${noMedido}`];
@@ -996,12 +998,14 @@ const DEMORA_DE_LA_APERTURA_MS = 60000;
  * revisión, lanzada (`plan-review-launch`) y anotada (`plan-review`), y las aperturas de corridas (`run-open`):
  * `{ story, estado: 'si' | 'no' | 'sin-veredicto' | 'no-medido', en }`. Las revisiones no llevan el repo ni la rama: se atan
  * por la sesión, la historia y la corrida, que empezó antes de esta aprobación y después de la de otra tanda. No se sabe, y se
- * dice así, si la corrida se volvió a abrir después de la revisión (puede ser otra o la misma retomada), o si la revisión de
- * esa historia es de otra sesión desde que se eligió el modo (`desde`): la corrida pudo cambiar de sesión.
+ * dice así, si la corrida se volvió a abrir después de la revisión (puede ser otra o la misma retomada), si la revisión de
+ * esa historia es de otra sesión desde que se eligió el modo (`desde`: la corrida pudo cambiar de sesión), si un renglón de
+ * la historia tiene una fecha ilegible, o si falta el veredicto y hay un renglón cortado que podía serlo (`cortado`).
  */
-function revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde }) {
+function revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado }) {
   const t = (x) => Date.parse(x);
   const empezo = (v) => t((v.corrida && v.corrida.startedAt) || v.ts);
+  const sinFecha = [a, ...aprobadas, ...revisiones, ...aperturas].some((x) => String(x.story) === String(a.story) && Number.isNaN(empezo(x)));
   const antes = Math.max(0, ...aprobadas.filter((x) => x.sessionId === a.sessionId && x.story === a.story && x.tanda !== a.tanda && t(x.ts) < t(a.ts)).map((x) => t(x.ts)));
   const deLaHistoria = revisiones.filter((v) => String(v.story) === String(a.story) && empezo(v) <= t(a.ts) && empezo(v) >= antes);
   const propias = deLaHistoria.filter((v) => a.sessionId && v.destino === a.sessionId);
@@ -1011,11 +1015,12 @@ function revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde }) {
   const da = (estado, en = null) => ({ story: a.story || null, estado, en });
   // la que aprobó el plan corrió, aunque su renglón no esté
   if (a.aprobador === 'revision') return da('si', a.ts);
-  if (propias.length && ultima < abierta - DEMORA_DE_LA_APERTURA_MS) return da('no-medido');
+  if (sinFecha || (propias.length && ultima < abierta - DEMORA_DE_LA_APERTURA_MS)) return da('no-medido');
   const conVeredicto = deLaCorrida.filter((v) => v.name === 'plan-review' && v.veredicto !== 'sin-veredicto').pop();
   if (conVeredicto) return da('si', conVeredicto.ts);
+  if (cortado) return da('no-medido');
   if (propias.length) return da('sin-veredicto');
-  return da(!a.sessionId || deLaHistoria.some((v) => t(v.ts) >= desde) ? 'no-medido' : 'no');
+  return da(!a.sessionId || deLaHistoria.some((v) => !(t(v.ts) < desde)) ? 'no-medido' : 'no');
 }
 
 // por qué aprobó quien aprobó, en palabras de la persona que lee el pedido (la `fuente` de approverOf, plan-review.js)
@@ -1089,10 +1094,15 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo 
   const salteada = new Map();
   const revisiones = [];
   const aperturas = [];
+  // un renglón que no se puede leer no dice de cuándo es: lo dice el que le sigue. `cortado`, si hay uno desde que se eligió el modo
+  let cortado = false;
+  let ilegible = false;
   for (const t of texto.split('\n')) {
     let l;
-    try { l = JSON.parse(t); } catch (_) { continue; }
+    try { l = JSON.parse(t); } catch (_) { ilegible = ilegible || t.trim() !== ''; continue; }
     l = nativeRecord(l);
+    if (ilegible && l && !(Date.parse(l.ts) < desde)) cortado = true;
+    ilegible = false;
     if (l && ['plan-review', 'plan-review-launch'].includes(l.name) && l.status === 'ok') revisiones.push(l);
     if (l && l.name === 'run-open') aperturas.push(l);
     if (!l || !l.repo || real(l.repo) !== repo) continue;
@@ -1142,7 +1152,7 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo 
     out.push(`Se sumó: ${que ? `${que} — ` : ''}${r.motivo}${donde}${r.nota ? ` · ${r.nota}` : ''}`);
   }
   const aprobadas = [...aprobaciones.values()];
-  const revision = (tanda) => aprobadas.filter((a) => (a.tanda == null ? null : String(a.tanda)) === tanda).map((a) => revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde }));
+  const revision = (tanda) => aprobadas.filter((a) => (a.tanda == null ? null : String(a.tanda)) === tanda).map((a) => revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado: cortado || ilegible }));
   return { lineas: out, porRegla, sumados, revision };
 }
 

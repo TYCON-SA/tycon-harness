@@ -239,6 +239,57 @@ test('PrText_LaRevisionDelPlan_PorTandaYConElModoDeEntonces @story-9.10 @ac-25',
   before.review(-2, { started: -3 });
   before.approval(6);
   assert.deepEqual(before.said(), [UNMEASURED]);
+
+  // la rama pasó, después de la revisión, a un modo propio que mira todo: lo que corrió es lo del modo de entonces
+  const changed = reviewedBranch();
+  changed.review(0.5, { started: 0.2 });
+  const own = MR.elegir({ casa: changed.casa, dir: changed.dir, tree: MR.perfil({ propio: { name: 'Propio' } }), nombre: 'Propio' });
+  assert.equal(own.copia.steps['plan-review'].checks.ac_sin_cubrir, true, 'el modo nuevo tiene otras miradas');
+  changed.approval(6);
+  assert.deepEqual(changed.said(), [LENSES]);
+
+  // dos historias en la misma rama: cada una con lo suyo
+  const two = reviewedBranch();
+  two.review(5);
+  two.approval(6);
+  two.approval(7, { story: '9.8' });
+  assert.deepEqual(two.said(), [`Qué miró la revisión del plan (historia 9.9): ${LENSES}`, 'Qué miró la revisión del plan (historia 9.8): nada, la revisión no corrió']);
+});
+
+// 🔴 Falla con: «nada» de una revisión que una regla le sumó a un modo que no la tenía, y «no corrió» o «no terminó» cuando el
+// registro tiene un renglón cortado o una fecha que no se puede leer: podía ser el de la revisión.
+test('PrText_LaRevisionDelPlan_LoQueNoSePuedeLeer_EsNoMedido @story-9.10 @ac-25', () => {
+  const added = reviewedBranch('Mejora');
+  assert.notEqual(added.record.copia.steps['plan-review'].on, true, 'el modo no revisa el plan');
+  added.review(0.5, { started: 0.2 });
+  chosen(added, 'Funcionalidad nueva');
+  added.approval(6);
+  assert.deepEqual(added.said(), [UNMEASURED], 'la sumó una regla: qué miró no lo dice el modo');
+
+  const cut = reviewedBranch();
+  const broken = () => fs.appendFileSync(cut.file, '{"name":"plan-rev\n');
+  cut.approval(-60, { story: '9.7', rama: 'wt/otra' });
+  broken();
+  cut.approval(-50, { story: '9.7', rama: 'wt/otra' });
+  cut.approval(6);
+  assert.deepEqual(cut.said(), ['nada, la revisión no corrió'], 'un renglón cortado de antes de elegir el modo no cuenta');
+  broken();
+  assert.deepEqual(cut.said(), [UNMEASURED], 'el último renglón, cortado');
+  cut.launch(5);
+  assert.deepEqual(cut.said(), [UNMEASURED], 'podía ser el veredicto');
+  cut.review(7);
+  assert.deepEqual(cut.said(), [LENSES], 'con el veredicto a la vista, no hay duda');
+
+  for (const [what, write] of [
+    ['la aprobación', (E) => E.approval(6, { ts: 'ayer' })],
+    ['el inicio de la corrida', (E) => { E.review(5, { corrida: { storyId: '9.9', startedAt: 'ayer' } }); E.approval(6); }],
+    ['la revisión', (E) => { E.review(5, { ts: 'ayer', corrida: undefined }); E.approval(6); }],
+    ['la apertura', (E) => { E.review(5); fs.appendFileSync(E.file, `${JSON.stringify({ ts: 'ayer', name: 'run-open', sesion: 's-1', story: '9.9' })}\n`); E.approval(6); }],
+  ]) {
+    const E = reviewedBranch();
+    write(E);
+    assert.deepEqual(E.said(), [UNMEASURED], `una fecha ilegible en ${what}`);
+  }
 });
 
 // 🔴 Falla con: el portón que compara el renglón de las miradas, o un pedido abierto con el texto de antes que deja de pasar.

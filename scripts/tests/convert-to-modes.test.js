@@ -167,6 +167,11 @@ test('Convert_Miradas_NoPisaLoQueElModoDice @story-9.10 @ac-27', () => {
   assert.deepEqual(modes, { 'new-feature': step('plan-review', { checks: { suposicion_falsa: true, prueba_que_falta: false, ac_sin_cubrir: true, demasiado_complicado: false } }) });
   assert.match(out, /la opción dice mirada: suposición falsa, apagada y el modo dice mirada: suposición falsa, prendida: manda el modo/);
   assert.match(out, /la opción dice mirada: prueba que falta, prendida y el modo dice mirada: prueba que falta, apagada: manda el modo/);
+  // el modo apaga la única que pide la opción: no queda sin miradas, y dice cuál no pudo apagar
+  const only = written({ plan_review: { lenses: ['prueba-que-falta'] }, work_modes: { 'new-feature': step('plan-review', { checks: { prueba_que_falta: false } }) } });
+  assert.deepEqual(only.modes, { 'new-feature': step('plan-review', { checks: { prueba_que_falta: false, suposicion_falsa: false } }) });
+  assert.match(only.out, /prueba que falta, prendida y el modo dice mirada: prueba que falta, apagada: manda el modo/);
+  assert.match(only.out, /Revisar el plan: no se puede: /);
   // lo mismo dos veces no escribe nada nuevo
   const { dir } = written({ plan_review: { lenses: ['prueba-que-falta'] } });
   const after = bytes(dir);
