@@ -28,7 +28,7 @@
 #         («T24 (portada)»): los tres bloques y la forma de cada requisito, contra la portada real y contra entradas
 #         mal formadas; y lo que el escenario del núcleo hace con la copia servida y con el estado («T26
 #         (laboratorio)»): leer la versión estampada, servir una versión nueva y soltar el sello de la última mirada,
-#         sobre copias y un estado de juguete.
+#         sobre copias y un estado de juguete; y qué puede decir un hook al arrancar.
 #   T36 · la portada SIN git, en Linux: el bloque `install:unattended`, tal cual salvo la dirección de raw, contra un
 #         GitHub de juguete dentro del contenedor, con un PATH sin git y una sola herramienta (sólo Claude Code, sólo
 #         Codex): instala la versión publicada, enchufa sólo esa herramienta y `doctor` sin rojos (scenarios/release.sh).
@@ -314,6 +314,38 @@ version_selfcheck() {
      && [ "${r_plain}" -eq 0 ] && [ ! -e "${d}/expected-plain.txt" ] && [ "${r_broken}" -eq 1 ] && [ ! -e "${d}/expected-broken.txt" ]; then
     ok "T26 (laboratorio) el número que el contenedor tiene que ver es el del version.json de la copia; el espejo: sin el archivo no deja ninguno (adentro sale NO MEDIDO) y uno ilegible es un rojo"
   else no "T26 (laboratorio) el número que el contenedor tiene que ver: salió ${r_shape} con «$(cat "${d}/expected-public.txt" 2> /dev/null)» (esperado 2031.02.03.4); sin version.json, ${r_plain} (esperado 0 y ningún archivo); ilegible, ${r_broken} (esperado 1 y ningún archivo)"; fi
+}
+
+# startup_selfcheck — qué puede decir un hook de arranque (startup_quiet, de lib.sh), probado sin docker: el hook de verdad
+# corre en un repo vacío con las fechas de cada caso, y su salida se juzga con las mismas fechas.
+# casa-de-prueba: cada caso usa una casa vacía bajo la carpeta temporal de la prueba, donde el hook anota que ya avisó hoy.
+# 🔴 sin startup_quiet, la línea sale en rojo con «command not found» (salida 127 en cada caso).
+startup_selfcheck() {
+  local d="${T}/startup" CLONE="${ROOT}" got="" c
+  mkdir -p "${d}/repo" && lab_git -C "${d}/repo" init -q
+  # sin las variables de quien corre: varias le hacen decir otra cosa al hook, o lo callan
+  own_env() { local v; for v in CLAUDE_JOB_DIR CLAUDE_CODE_ENTRYPOINT $(compgen -v TYCON_); do unset "${v}"; done; export HOME="${d}/home-$1" NODE_OPTIONS="--require ${d}/$1.js"; }
+  # las fechas de cada caso: el arnés prendido hoy con la fecha prevista de los productos, prendido sin ella, y apagados
+  node -e '
+    const fs = require("fs"); const [d, root] = process.argv.slice(1);
+    const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+    for (const [name, harness, planned] of [["planned", day(0), day(5)], ["unplanned", day(0), null], ["off", null, null]]) {
+      const dates = { MODES_FROM_HARNESS: harness, MODES_FROM_PRODUCTS: null, MODES_PLANNED_PRODUCTS: planned };
+      fs.writeFileSync(`${d}/${name}.js`, `Object.assign(require(${JSON.stringify(`${root}/scripts/lib/modes-launch.js`)}), ${JSON.stringify(dates)});\n`);
+    }' "${d}" "${ROOT}"
+  for c in planned unplanned off; do
+    mkdir -p "${d}/home-${c}"
+    ( own_env "${c}"; cd "${d}/repo" && printf '{"source":"startup"}' | TYCON_PACKS_DEFAULT=none node "${ROOT}/scripts/hooks/extension-notices.js" ) > "${d}/${c}.out" 2>&1
+  done
+  echo 'otro texto cualquiera' > "${d}/other.out"
+  { cat "${d}/planned.out"; echo 'y algo más'; } > "${d}/more.out"
+  # <fechas>:<salida>: las tres primeras son lo que dijo el hook con sus propias fechas; el resto se tiene que rechazar
+  for c in planned:planned unplanned:unplanned off:off planned:other planned:more unplanned:planned unplanned:other off:planned off:other; do
+    ( own_env "${c%:*}"; startup_quiet "${d}/${c#*:}.out" "${d}/repo" ) > /dev/null 2>&1; got="${got}$? "
+  done
+  if [ "${got}" = "0 0 0 1 1 1 1 1 1 " ] && grep -q '^{"systemMessage":"Modos de trabajo: ' "${d}/planned.out" && [ ! -s "${d}/unplanned.out" ] && [ ! -s "${d}/off.out" ]; then
+    ok "T26 (laboratorio) al arrancar se acepta el aviso de los modos de trabajo y sólo ése; el espejo: otro texto, ése con algo más, o ése el día que no le toca (sin fecha prevista, o con los modos apagados) es un rojo"
+  else no "T26 (laboratorio) lo que se acepta al arrancar dio [${got}] (esperado [0 0 0 1 1 1 1 1 1 ]); el hook dijo «$(head -c 160 "${d}/planned.out" | tr '\n' ' ')» con fecha prevista, «$(head -c 80 "${d}/unplanned.out")» sin ella y «$(head -c 80 "${d}/off.out")» apagado"; fi
 }
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -786,7 +818,7 @@ FAKE
   if [ "${rc}" -ne 0 ] && [ "${n}" = 6 ] && grep -q '^❌ clean-machine: idx-mixed — falló (exit 1)' <<< "${out}" && grep -q 'not found' <<< "${out}" && ! grep -q 'ambiente' <<< "${out}"; then ok "T24 (índice) si una fuente dice que no está y otra corta, el rojo es del cambio, con el «no está» a la vista"
   else no "T24 (índice) una fuente sin la imagen y otra cortando: salió ${rc} tras ${n} consulta(s) (esperadas 6) — $(printf '%s' "${out}" | grep '❌' | head -n 1)"; fi
 }
-if [ "${TYCON_CLEAN_MACHINE_INNER:-}" != 1 ] && [ "${KEEP}" -eq 0 ]; then t34; cover_selfcheck; version_selfcheck; pull_selfcheck; index_selfcheck; fi
+if [ "${TYCON_CLEAN_MACHINE_INNER:-}" != 1 ] && [ "${KEEP}" -eq 0 ]; then t34; cover_selfcheck; version_selfcheck; startup_selfcheck; pull_selfcheck; index_selfcheck; fi
 
 # ── compuerta 3 · política: ¿le toca medir? ──────────────────────────────────────────────────────────────────
 POLICY_WHY=""
