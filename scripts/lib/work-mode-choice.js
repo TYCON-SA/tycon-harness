@@ -77,6 +77,7 @@ const POCOS = (n) => `hay menos de dos modos activos (${n}): no hay nada que ele
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const una = (s, n) => { const t = String(s == null ? '' : s).replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const sinControles = (s) => String(s == null ? '' : s).replace(/\p{Cc}|\p{Cf}/gu, ' ');
 const on = (o) => (o && typeof o.live === 'boolean' ? o.live : LIVE);
 const ahoraDe = (o) => (o && o.ahora != null ? Number(o.ahora) : Date.now());
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
@@ -136,15 +137,30 @@ function sinPersonaDe({ casa, sesion, ahora }) {
 
 // --- el cuadro -------------------------------------------------------------------------------------------------------
 
-/** Para qué conviene un modo, si lo dice, y lo que cuesta: la misma frase en el cuadro y en la terminal de Codex. */
-const precioDe = (modo) => [typeof modo.purpose === 'string' ? una(modo.purpose, 160) : null, require('./work-modes.js').priceLine(modo)].filter(Boolean).join(' · ');
+/** Para qué conviene un modo, en un renglón y sin caracteres de control, o null si no lo dice. */
+const fraseDe = (modo) => (typeof modo.purpose === 'string' && modo.purpose.trim() ? una(sinControles(modo.purpose), 160) : null);
+/**
+ * ¿La frase del modo es la de fábrica y ya dice `que`? Entonces el cuadro no lo repite: «pasa primero» en «Urgencia»,
+ * «historia» en «Cambio chico». La frase de la organización puede no contarlo, y con ella todo se dice.
+ */
+const yaLoDice = (modo, que) => {
+  const fabrica = require('./work-modes.js').FACTORY_MODES.find((m) => m.id === modo.id);
+  return Boolean(fabrica) && typeof modo.purpose === 'string' && modo.purpose === fabrica.purpose && fabrica.purpose.includes(que);
+};
+const soloPrecio = (modo) => require('./work-modes.js').priceLine(modo, { conLaFila: !yaLoDice(modo, 'pasa primero') });
+/** Para qué conviene un modo, si lo dice, y lo que cuesta: lo que la terminal de Codex dice al lado del nombre. */
+const precioDe = (modo) => [fraseDe(modo), soloPrecio(modo)].filter(Boolean).join(' · ');
+/** «con historia completa», «con historia corta» o «sin historia»; nada si la frase de fábrica ya lo dice. */
+const historiaDe = (modo) => (yaLoDice(modo, 'historia') ? null
+  : modo.story === 'full' ? 'con historia completa' : modo.story === 'short' ? 'con historia corta' : 'sin historia');
 
 // `def`: el predeterminado; `activos` puede venir filtrada y no traerlo, y entonces no lleva la marca ninguno
 function opcionesDe(activos, { def = activos[0], primero = null, porque = null } = {}) {
   const orden = primero ? [primero, ...activos.filter((m) => m !== primero)] : activos;
   const opciones = orden.slice(0, MAX_OPCIONES).map((m) => ({
     label: m.name,
-    description: [m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def ? '(predeterminado)' : null, m.story === 'full' ? 'con historia completa' : m.story === 'short' ? 'con historia corta' : 'sin historia', precioDe(m)]
+    // la frase primero: es lo que se lee sin desplegar la opción
+    description: [fraseDe(m), m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def ? '(predeterminado)' : null, historiaDe(m), soloPrecio(m)]
       .filter(Boolean).join(' · '),
   }));
   if (orden.length > MAX_OPCIONES) {
@@ -276,14 +292,17 @@ function withFullCopy(reg, { log } = {}) {
  * comparan completos, y sólo lo que esta versión conoce: lo demás no corre. Con una copia mal formada no se puede
  * comparar, y cuenta como bajar.
  */
+const NO_CUENTAN_PARA_SUBIR = new Set(['final_summary', 'by_person']);
 function sube(vigente, nuevo) {
   const WM = require('./work-modes.js');
   const copias = [vigente, nuevo].map((c) => WM.completeMode(c));
   if (copias.some((c) => c.problems.length)) return false;
   const [v, n] = copias.map((c) => c.mode.steps);
   return WM.MODE_STEPS.every((s) => v[s.id].on !== true || n[s.id].on === true)
-    // el resumen final no controla nada (dos renglones del cierre): no cuenta para subir ni bajar de modo
-    && WM.MODE_CHECKS.filter((c) => c.id !== 'final_summary').every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
+    // no cuentan para subir ni bajar de modo: el resumen final, que no controla nada (dos renglones del cierre); «lo
+    // aprueba una persona», porque pasar de Mejora a Funcionalidad nueva es subir, como hoy, y producción, base de datos y
+    // quién ve qué van igual a una persona (plan-review.js approverOf); y una casilla `onlyData`, que todavía no decide nada
+    && WM.MODE_CHECKS.filter((c) => !NO_CUENTAN_PARA_SUBIR.has(c.id) && !c.onlyData).every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
 }
 
 /**
@@ -657,18 +676,23 @@ function prLine(o = {}) {
   if (!aceptados.length) return { code: 1, lines: ['Modo de trabajo: sin registro', ...sinLeer] };
   const vigentes = vigentesDe(aceptados);
   const vig = vigentes.map((r) => withFullCopy(r));
+  const tandas = vig.map((r) => r.tanda);
+  // quién aprobó el plan, sólo si algún modo vigente tiene «Aprobar el plan»; lo que sumó cada regla, siempre
+  const conAprobacion = vig.some((r) => require(path.join(LIB, 'run-mode.js')).stepsFor(r.copia).includes('approve-plan'));
+  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion });
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
-    const sin = pasosQueNoTiene(r.copia);
+    const sin = pasosQueNoTiene(r.copia, { sumados: (plan.sumados && plan.sumados.get(r.tanda == null ? null : String(r.tanda))) || null });
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
-    lines.push(...casillasQueNoTiene(r.copia));
+    lines.push(...casillasQueNoTiene(r.copia, { porRegla: plan.porRegla.get(r.tanda == null ? null : String(r.tanda)) || null }));
+    lines.push(...miradasQueCorren(r.copia));
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
+  lines.push(...plan.lineas);
   // lo que llegó después y no le cambió el modo
   const demas = aceptados.filter((r) => vigentes.some((v) => v.tanda === r.tanda && Date.parse(v.en) < Date.parse(r.en)));
   lines.push(...new Set(demas.map((r) => noCuenta(`«${una(r.nombre, 60)}» no lo eligió una persona, y pide menos que el modo del cambio`))), ...sinLeer);
-  const tandas = vig.map((r) => r.tanda);
   lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
   lines.push(...lineasDeControles({ repo: real(o.repo || process.cwd()), casa: casaDe(o) }));
   // las acciones extra (lib/extra-actions.js): las del modo, y las que tenía el de antes y no corrieron
@@ -680,18 +704,131 @@ function prLine(o = {}) {
 
 /**
  * Las casillas apagadas de los pasos que el modo tiene («Controles que este modo no tiene») y, en un modo sin historia,
- * las que necesitan una («No aplican sin historia»), con su nombre (lib/run-mode.js `checksOf`).
+ * las que necesitan una («No aplican sin historia»), con su nombre (lib/run-mode.js `checksOf`). Con `porRegla` (una
+ * regla pidió una persona para aprobar el plan), «lo aprueba una persona» apagada sale en su propio renglón, con la regla.
  */
-function casillasQueNoTiene(copia) {
+function casillasQueNoTiene(copia, { porRegla = null } = {}) {
   const RM = require(path.join(LIB, 'run-mode.js'));
   const pasos = new Set(RM.stepsFor(copia));
   const casillas = RM.checksOf(copia);
   const out = [];
-  const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso)).map((c) => c.nombre);
+  // las miradas de «Revisar el plan» apagadas no son controles que falten: el renglón dice cuáles corrieron
+  const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
+  let sinPersona = false;
+  const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso) && !mirada.has(c.id))
+    .filter((c) => !(porRegla && c.id === 'by_person' && (sinPersona = true))).map((c) => c.nombre);
   if (apagadas.length) out.push(`Controles que este modo no tiene: ${apagadas.join(', ')}`);
+  // que se entienda sin el renglón de quién aprobó: el modo no la pide, la regla sí
+  if (sinPersona) out.push(`Este modo no pide una persona para aprobar el plan; acá la pide ${porRegla.replace(/^lo exige /, '')}`);
   const noAplican = casillas.filter((c) => c.estado === 'no-aplica').map((c) => c.nombre);
   if (noAplican.length) out.push(`No aplican sin historia: ${noAplican.join(', ')}`);
   return out;
+}
+
+/** «Qué miró la revisión del plan: …», las casillas de mirada prendidas de un modo con «Revisar el plan». */
+function miradasQueCorren(copia) {
+  const RM = require(path.join(LIB, 'run-mode.js'));
+  const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
+  // «Revisar el plan» no es un paso de la corrida: es una parte del modo, prendida en `steps['plan-review'].on`
+  const revisa = !!(copia && copia.steps && copia.steps['plan-review'] && copia.steps['plan-review'].on === true);
+  if (!mirada.size || !revisa) return [];
+  const corren = RM.checksOf(copia).filter((c) => mirada.has(c.id) && c.estado === 'si').map((c) => c.nombre);
+  return [`Qué miró la revisión del plan: ${corren.length ? corren.join(', ') : 'nada'}`];
+}
+
+// por qué aprobó quien aprobó, en palabras de la persona que lee el pedido (la `fuente` de approverOf, plan-review.js)
+function porQueAprobo(l) {
+  const f = String(l.fuente || '');
+  if (f.startsWith('regla:')) return l.por || `lo exige la regla ${f.slice(6)}`;
+  if (f === 'modo') return l.aprobador === 'revision' ? 'lo elige el modo' : 'el modo pide una persona';
+  if (f === 'sin-revisar-el-plan') return 'el modo no revisa el plan';
+  if (f === 'cierre') return 'el diff entero salió delicado al guardar';
+  if (f === 'organizacion') return 'la organización pide una persona';
+  if (f === 'maquina') return 'esta máquina pide una persona';
+  if (f === 'no-medido') return 'no se pudo medir quién tenía que aprobarlo';
+  if (f === 'persona-sin-esperar') return 'aprobó sin esperar la revisión, que el modo dejaba';
+  if (f === 'revision-sin-persona') return `ojo: se pedía una persona${l.por ? ` (${l.por})` : ''}`;
+  return 'sin motivo anotado';
+}
+
+/**
+ * De `gates.log` de esta máquina, por repo y rama: quién aprobó el plan (el último `plan-approval` con `aprobador` de cada
+ * tanda e historia, si `conAprobacion`) y lo que sumaron las reglas (`rule-added`), un renglón por regla y control. Nunca
+ * de lo que escribe el agente. → `{ lineas, porRegla }`: `porRegla`, por tanda, el motivo de la regla que pidió una
+ * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga;
+ * `sumados`, por tanda, los pasos que sumó una regla (sin registro legible, no viene).
+ */
+function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
+  const porRegla = new Map();
+  const noMedido = (motivo) => ({ lineas: [conAprobacion ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`], porRegla });
+  let texto;
+  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (e) {
+    // sin registro todavía no hay nada que una regla haya sumado; ilegible, no se sabe, y se dice
+    if (!conAprobacion && e && e.code === 'ENOENT') return { lineas: [], porRegla };
+    return noMedido('no pude leer el registro de esta máquina');
+  }
+  // sin una rama con nombre, los renglones de otra corrida del mismo repo se confundirían con los de ésta
+  const rama = ramaDe(repo);
+  if (!rama || rama === 'HEAD') return noMedido('la copia no está en una rama con nombre');
+  const { nativeRecord } = rutas();
+  const aprobaciones = new Map();
+  // un renglón por regla y motivo, con los pasos que sumó por el nombre que les dan las pantallas (steps.js): «revisores»
+  // se anota una vez por paso (Revisores y Hallazgos), y sólo se nombran los pasos de un modo. Varios archivos dan el
+  // primero y cuántos más
+  const reglas = new Map();
+  const S = require(path.join(LIB, 'steps.js'));
+  // el nombre de cada paso, el de las pantallas; «Revisar el plan» es parte de «Aprobar el plan» y lleva el suyo del modo
+  const nombreDelPaso = new Map(require('./work-modes.js').MODE_STEPS.map((s) => [s.id, S.byId(s.id) ? S.byId(s.id).name : s.name]));
+  // por tanda, los pasos que sumó una regla: el pedido no los cuenta entre los que el modo no tiene
+  const sumados = new Map();
+  for (const t of texto.split('\n')) {
+    let l;
+    try { l = JSON.parse(t); } catch (_) { continue; }
+    l = nativeRecord(l);
+    if (!l || !l.repo || real(l.repo) !== repo) continue;
+    // una regla que sumó sin poder anotar la rama sale igual, marcada: callarla escondería un control
+    const sinRama = l.name === 'rule-added' && l.rama == null;
+    if (l.rama !== rama && !sinRama) continue;
+    const tanda = l.tanda == null ? null : String(l.tanda);
+    if (tanda != null && !tandas.includes(tanda)) continue;
+    if (l.name === 'plan-approval' && l.status === 'ok' && l.aprobador) aprobaciones.set(`${tanda}\0${l.story || ''}`, l);
+    if (l.name === 'rule-added' && l.renglon) {
+      // el texto del registro, en un renglón y sin caracteres de control: un nombre de archivo con un salto de línea no
+      // arma un renglón falso, ni uno con un escape le cambia la terminal a quien lo lee
+      // «pase: lo pide la regla X, por a.sql» (rule-check.js renglon): el control antes de los dos puntos, el motivo después
+      const sinArchivo = una(sinControles(String(l.renglon).replace(/, por .*$/, '')), 160);
+      const corte = sinArchivo.match(/^([^:]+): (.*)$/);
+      const motivo = (corte ? corte[2] : sinArchivo) + (sinRama ? ' (rama sin anotar)' : '');
+      // lo sumado que no corrió (o que no se supo) va en su propio renglón y lo dice: no se junta con lo que sí corrió
+      const nota = l.corrio === false ? 'no corrió' : l.corrio === null ? 'no se pudo saber si corrió' : null;
+      const clave = `${l.regla || ''}\0${motivo}\0${nota || ''}`;
+      const r = reglas.get(clave) || { motivo, nota, controles: [], pasos: [], archivos: [] };
+      if (corte && !r.controles.includes(corte[1])) r.controles.push(corte[1]);
+      const paso = l.paso && nombreDelPaso.has(String(l.paso)) ? String(l.paso) : null;
+      if (paso && !r.pasos.includes(paso)) r.pasos.push(paso);
+      if (paso) sumados.set(tanda, new Set([...(sumados.get(tanda) || []), paso]));
+      const archivo = l.archivo ? una(sinControles(l.archivo), 160) : null;
+      if (archivo && !r.archivos.includes(archivo)) r.archivos.push(archivo);
+      reglas.set(clave, r);
+    }
+  }
+  for (const l of aprobaciones.values()) {
+    if (l.aprobador === 'persona' && /^regla:/.test(String(l.fuente || ''))) porRegla.set(l.tanda == null ? null : String(l.tanda), una(sinControles(porQueAprobo(l)), 200));
+  }
+  const out = [];
+  if (conAprobacion) {
+    const varias = new Set([...aprobaciones.values()].map((l) => l.story || '')).size > 1;
+    out.push(...(aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan${varias && l.story ? ` (historia ${una(l.story, 40)})` : ''}: `
+      + `${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'} · ${una(sinControles(porQueAprobo(l)), 200)}`)
+      : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama']));
+  }
+  // → «Se sumó: Revisión a fondo — lo pide la regla X, por a.sql y 2 más»; un renglón sin el paso anotado, con su control
+  for (const r of reglas.values()) {
+    const donde = r.archivos.length ? `, por ${r.archivos[0]}${r.archivos.length > 1 ? ` y ${r.archivos.length - 1} más` : ''}` : '';
+    const que = r.pasos.length ? r.pasos.map((p) => nombreDelPaso.get(p)).join(', ') : r.controles.join(', ');
+    out.push(`Se sumó: ${que ? `${que} — ` : ''}${r.motivo}${donde}${r.nota ? ` · ${r.nota}` : ''}`);
+  }
+  return { lineas: out, porRegla, sumados };
 }
 
 // los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)
@@ -895,11 +1032,14 @@ function lineasDeAcciones({ repo, tandas, casa, cuando, lleva }) {
   return out;
 }
 
-/** Los pasos apagados de la copia, sin el núcleo, con el nombre de la corrida (steps.js) o, si no corre uno propio, el del modo. */
-function pasosQueNoTiene(copia) {
+/**
+ * Los pasos apagados de la copia, sin el núcleo, con el nombre de la corrida (steps.js) o, si no corre uno propio, el del
+ * modo. `sumados`: los que sumó una regla en la corrida, que el pedido dice en su «Se sumó» y no acá.
+ */
+function pasosQueNoTiene(copia, { sumados = null } = {}) {
   const WM = require('./work-modes.js');
   const S = require(path.join(LIB, 'steps.js'));
-  return WM.MODE_STEPS.filter((s) => !s.core && !(copia && copia.steps && copia.steps[s.id] && copia.steps[s.id].on === true))
+  return WM.MODE_STEPS.filter((s) => !s.core && !(copia && copia.steps && copia.steps[s.id] && copia.steps[s.id].on === true) && !(sumados && sumados.has(s.id)))
     .map((s) => (S.byId(s.id) ? S.byId(s.id).name : s.name));
 }
 
@@ -1233,6 +1373,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, precioDe, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
+module.exports = { LIVE, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

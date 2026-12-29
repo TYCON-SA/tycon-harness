@@ -5465,6 +5465,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.10, tanda b: quién aprueba el plan (approverOf de plan-review.js). Sin modo, lo de hoy; con modo, sin «Revisar el plan», una regla, la casilla «lo aprueba una persona», la máquina o la revisión; producción, base de datos y permisos siempre a una persona; las miradas del modo y el tope de rechazos con el repo primero. Repos y estado en temporales. Segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-approver.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.9, tanda b, parte 2: el freno de guardar del camino corto nombra la regla que pide los revisores y el pase (Base de datos, Producción, Controles del arnés) y el archivo, en vez de «ruta de riesgo alto»; una regla sin nombre frena igual con su id. Sin disco ni git. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-rules.test.js",

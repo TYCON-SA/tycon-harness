@@ -147,13 +147,14 @@ function normalize(raw) {
 const nombreViejo = (raw) => isObject(raw) && isObject(raw.plan_review) && raw.plan_review.coordinator_approves !== undefined && raw.plan_review.routine_approval === undefined;
 
 // quién aprueba el plan: una delicada o `person`, el dueño; una rutina con `review`, la revisión, que firma la
-// coordinadora si la hay o la propia sesión si no
-const aprobador = (delicate, coordinator, c) => (delicate || c.routine_approval !== 'review' ? 'owner' : coordinator ? 'coordinator' : 'session');
+// coordinadora si la hay o la propia sesión si no. `persona` (lo que dijo approverOf de plan-review.js) manda cuando viene
+const aprobador = (delicate, coordinator, c, persona) => ((persona === undefined ? delicate || c.routine_approval !== 'review' : persona)
+  ? 'owner' : coordinator ? 'coordinator' : 'session');
 
-/** Matriz 1: la revisión del plan. `config` es la salida de `normalize(...).values`. */
-function planReview({ delicate, coordinator, ownerAway, config }) {
+/** Matriz 1: la revisión del plan. `config` es la salida de `normalize(...).values`; `persona`, la de approverOf. */
+function planReview({ delicate, coordinator, ownerAway, config, persona }) {
   const c = config.plan_review;
-  const approves = aprobador(delicate, coordinator, c);
+  const approves = aprobador(delicate, coordinator, c, persona);
   const asker = coordinator ? 'coordinator' : 'session';
   const conPregunta = (porQue) => {
     if (!ownerAway) return { decision: 'ask', approves, asker, reason: `${porQue}: se le pregunta a la persona` };
