@@ -831,6 +831,9 @@ installer registers the same controls as the bash one, and what stays out is dec
 - **Health and bash.** On Windows it checks the syntax of a `.sh` hook with Git's bash (the first one on the PATH can be
   the WSL launcher); if it does not find it, it warns «sin comprobar» (unchecked) and does not fail. A `.sh` with `\r\n` is a health NOTICE,
   not a red: the `\r\n` is on the clone's disk and rolling back the update does not fix it.
+- **Scheduled tasks, on Mac only.** On the downloaded version, `doctor` warns if a task in `~/Library/LaunchAgents` calls
+  a harness script that no longer exists: which task it is and which path it looks for. It is never a red, it does not fix
+  it, and someone else's task is not named. Windows tasks are not checked, and on a machine with a clone the notice stays in `startup.log`.
 - **The first update that brings this.** The health of the previous version judges it, and that one did not know how to use Git's bash.
   That is why `harness.js` passes the applier `TYCON_HARNESS_GIT_BASH_HEALTH=1`; without it (an earlier `harness.js` launched it),
   the `.ps1` leaves the `.sh` hooks for the next run and says so. Until the next startup, on Windows
