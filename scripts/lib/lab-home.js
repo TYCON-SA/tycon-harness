@@ -289,7 +289,13 @@ function cuentaDeLaSuite(env, dir) {
   const reglaDeRutas = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
   if (!fs.existsSync(stub) || !fs.existsSync(reglaDeRutas)) return;
   const casa = path.join(dir, CUENTA_DE_LA_SUITE);
-  try { fs.mkdirSync(casa, { recursive: true }); } catch (e) {
+  try {
+    // en esa casa la persona no está (la marca de owner-away.js): un trabajo que abre la suite registra solo el modo
+    // predeterminado. Una prueba que mira qué pasa con la persona presente trae su propia casa
+    const estado = require(path.join(path.dirname(reglaDeRutas), 'state-dir.js')).stateDir(casa);
+    fs.mkdirSync(estado, { recursive: true });
+    fs.writeFileSync(path.join(estado, require('./owner-away.js').ARCHIVO), JSON.stringify({ setAt: new Date().toISOString(), quien: 'la casa de prueba', frase: 'me voy' }));
+  } catch (e) {
     // sin la casa, la suite corre como antes de esta pieza: se dice, para que una suite que mira la casa real no se lea
     // como aislada
     process.stderr.write(`lab-home: no pude armar la casa de la cuenta de la suite en ${casa} (${(e && e.message) || e}): la suite corre sin ella\n`);
