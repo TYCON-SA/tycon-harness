@@ -98,11 +98,11 @@ function clickear(casa, sesion, pregunta, respuesta, ahora) {
 }
 let reloj = AHORA - 50 * 60000;
 /** El registro del modo de `nombre` en la rama, como lo deja la entrada con el cuadro prendido. */
-function elegir({ casa, dir, tree = perfil(), nombre, tanda = null, sesion = 'ses-rm' }) {
+function elegir({ casa, dir, tree = perfil(), nombre, tanda = null, sesion = 'ses-rm', historia = '9.9' }) {
   reloj += 60000;
   const ahora = reloj;
   const cambio = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
-  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia: '9.9', repo: dir };
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia, repo: dir };
   const c = WMC.askFor(o);
   clickear(casa, sesion, c.pregunta, nombre, ahora - 30000);
   const r = WMC.record(o);
@@ -1293,6 +1293,427 @@ test('RunMode_RegistroQueNoSePuedeLeerOComparar_SigueConElSuyo', () => {
   const c = armar();
   fs.writeFileSync(path.join(path.dirname(c.suyo), 'nuevo.json'), '<<<<<<< HEAD');
   sigue(c, 'uno más nuevo');
+});
+
+// --- una historia vuelta a abrir: se revisa entera, y conserva su modo y lo que se le sumó -------------------------------
+
+const MIGRACION = 'database/migrations/0099.sql';
+const LOS_TRES = ['reviewers', 'findings', 'adversarial-pass'];
+/** Guarda `rel` en la rama, como lo hace una persona. */
+function guardar(E, rel, texto) {
+  fs.mkdirSync(path.dirname(path.join(E.dir, rel)), { recursive: true });
+  fs.writeFileSync(path.join(E.dir, rel), texto);
+  git(E.dir, 'add', '-A');
+  git(E.dir, 'commit', '-q', '-m', rel);
+}
+const migrar = (E) => guardar(E, MIGRACION, 'ALTER TABLE t DROP COLUMN email;\n');
+/** La corrida se suelta y la historia vuelve a su estado inicial. */
+function reabrir(E, sid) {
+  const c = E.correr('marker.js', ['clear'], sid);
+  assert.equal(c.status, 0, c.stderr);
+  fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace(/^status: .*$/m, 'status: ready-for-dev'));
+  git(E.dir, 'add', '-A');
+  git(E.dir, 'commit', '-q', '--allow-empty', '-m', 'la historia vuelve');
+}
+/** Abre la corrida y devuelve su marcador y lo que dijo el arranque. */
+function abrir(E, sid) {
+  const r = E.arrancar(sid);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  return { m: E.leer(sid), dijo: r.stdout };
+}
+const cabeza = (E) => git(E.dir, 'rev-parse', 'HEAD');
+const archivoDeLaConstancia = (E) => RM.stampPath({ storyPath: E.story, tanda: null }).file;
+const constanciaDe = (E) => JSON.parse(fs.readFileSync(archivoDeLaConstancia(E), 'utf8'));
+/** Los archivos del diff que reciben los revisores: miden desde la misma base que la regla. */
+function loQueVen(E, m) {
+  const b = require(path.join(SCRIPTS, 'lib', 'coverage-base.js')).resolver({ repo: E.dir, env: {}, marker: m });
+  return git(E.dir, 'diff', '--name-only', b.ref).split('\n').filter(Boolean);
+}
+/** La corrida después de lo que se le suma al cerrar «Preparar»: las señales y las reglas, como marker-complete-step.js. */
+const alPreparar = (m) => {
+  const o = { log: () => {} };
+  return require(path.join(SCRIPTS, 'lib', 'rule-check.js')).alCerrar(RM.nucleo(m, { ...o, step: 'prepare-commit' }), { ...o, paso: 'prepare-commit' });
+};
+// el pase a fondo es un paso de bandera: va en los del modo, no en los pendientes
+const pideLosTres = (m) => LOS_TRES.every((p) => m.workMode.pasos.includes(p)) && ['reviewers', 'findings'].every((p) => m.stepsPending.includes(p));
+
+for (const rama of ['wt/a', 'dev']) {
+  // en `dev`, además, con lo guardado ya empujado: ahí sólo lo sabe la base de la primera corrida
+  test(`VueltaAAbrir_LoGuardadoAntesDeSumarNada_SeRevisa: ${rama}`, () => {
+    const E = entorno({ rama });
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    guardar(E, 'NOTAS.md', 'el modo\n');
+    if (rama === 'dev') git(E.dir, 'push', '-q', 'origin', 'dev');
+    const primera = abrir(E, 's-uno').m;
+    migrar(E);
+    reabrir(E, 's-uno');
+    if (rama === 'dev') git(E.dir, 'push', '-q', 'origin', 'dev');
+    const { m, dijo } = abrir(E, 's-dos');
+    assert.notEqual(m.baseSha, cabeza(E), 'no mide desde lo último');
+    assert.ok(loQueVen(E, m).includes(MIGRACION), 'los revisores reciben la migración');
+    assert.ok(pideLosTres(alPreparar(m)), 'y se piden');
+    assert.match(dijo, /BASE: la rama ya traía .*0099\.sql/);
+    assert.equal(constanciaDe(E).base, primera.baseSha, 'la constancia sigue con la base de la primera');
+  });
+}
+
+test('VueltaAAbrir_LoQueTrajoMain_NoCuenta', () => {
+  const E = entorno({ rama: 'dev' });
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  const primera = abrir(E, 's-uno').m;
+  migrar(E);
+  reabrir(E, 's-uno');
+  // entra otro cambio a main, y la rama lo trae
+  git(E.dir, 'checkout', '-q', 'main');
+  guardar(E, 'src/de-main.js', 'module.exports = 2;\n');
+  git(E.dir, 'push', '-q', 'origin', 'main');
+  git(E.dir, 'checkout', '-q', 'dev');
+  git(E.dir, 'merge', '-q', '--no-edit', 'main');
+  git(E.dir, 'push', '-q', 'origin', 'dev');
+  const { m } = abrir(E, 's-dos');
+  const ve = loQueVen(E, m);
+  assert.ok(ve.includes(MIGRACION), ve.join());
+  assert.ok(!ve.includes('src/de-main.js'), ve.join());
+  assert.notEqual(m.baseSha, primera.baseSha, 'mide desde después de main');
+  assert.equal(constanciaDe(E).base, primera.baseSha, 'y la constancia sigue con la de la primera');
+  // con los revisores ya hechos, otro modo cambia el modo de la constancia, y ni la base ni lo sumado
+  const conLosTres = alPreparar(m);
+  RM.stampAdded(conLosTres, { log: () => {} });
+  const { sumados } = constanciaDe(E);
+  E.escribir('s-dos', { ...conLosTres, stepsCompleted: [...conLosTres.stepsCompleted, 'reviewers', 'findings'], stepsPending: conLosTres.stepsPending.filter((p) => !['reviewers', 'findings'].includes(p)) });
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Urgencia' });
+  E.siguiente('s-dos');
+  const c = constanciaDe(E);
+  assert.deepEqual([c.nombre, c.base, c.sumados], ['Urgencia', primera.baseSha, sumados]);
+  assert.ok(!E.leer('s-dos').stepsPending.includes('reviewers'), 'lo hecho no se vuelve a pedir');
+});
+
+test('VueltaAAbrir_SoloLaHistoriaYSusConstancias_NoSonUnCambio', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  abrir(E, 's-uno');
+  reabrir(E, 's-uno');
+  const { m, dijo } = abrir(E, 's-dos');
+  assert.equal(m.baseSha, cabeza(E));
+  assert.doesNotMatch(dijo, /BASE:/);
+});
+
+test('VueltaAAbrir_CadaTanda_ConSuBase', () => {
+  // en `dev` con todo empujado: lo de antes lo sabe sólo la constancia de esa tanda
+  const E = entorno({ rama: 'dev', pipelines: ['a', 'b'] });
+  for (const tanda of ['a', 'b']) elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico', tanda });
+  const conTanda = (sid, t) => { const r = E.arrancar(sid, ['--batch', t]); assert.equal(r.status, 0, r.stderr + r.stdout); return E.leer(sid); };
+  const primera = conTanda('s-uno', 'a');
+  migrar(E);
+  reabrir(E, 's-uno');
+  git(E.dir, 'push', '-q', 'origin', 'dev');
+  const dos = conTanda('s-dos', 'a');
+  assert.ok(loQueVen(E, dos).includes(MIGRACION), 'la tanda que se vuelve a abrir');
+  assert.equal(JSON.parse(fs.readFileSync(RM.stampPath({ storyPath: E.story, tanda: 'a' }).file, 'utf8')).base, primera.baseSha);
+  reabrir(E, 's-dos');
+  git(E.dir, 'push', '-q', 'origin', 'dev');
+  assert.equal(conTanda('s-tres', 'b').baseSha, cabeza(E), 'la que nunca corrió no hereda la de la otra');
+});
+
+test('VueltaAAbrir_ConLaConstanciaIlegible_LoDice', () => {
+  const E = entorno({ rama: 'dev' });
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  abrir(E, 's-uno');
+  fs.writeFileSync(archivoDeLaConstancia(E), '<<<<<<< HEAD\n');
+  reabrir(E, 's-uno');
+  git(E.dir, 'push', '-q', 'origin', 'dev');
+  const { m, dijo } = abrir(E, 's-dos');
+  assert.equal(m.baseSha, cabeza(E));
+  assert.match(dijo, /BASE: no pude leer la constancia de la corrida anterior: /);
+  assert.equal(constanciaDe(E).base, cabeza(E), 'y la corrida la vuelve a escribir');
+});
+
+test('VueltaAAbrir_LoSumado_Sigue_AunqueSeElijaOtroModo_YEnOtraRamaEmpiezaLimpia', () => {
+  for (const otro of [null, 'Urgencia']) {
+    const E = entorno();
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    const m = abrir(E, 's-uno').m;
+    const RC = require(path.join(SCRIPTS, 'lib', 'rule-check.js'));
+    const hit = { regla: 'r', nombre: 'Una regla', archivo: 'src/a.js', por: 'files', adds: ['adversarial-pass'] };
+    RM.stampAdded(RC.sumar(m, { adds: ['adversarial-pass'], hits: [hit] }, { log: () => {} }), { log: () => {} });
+    const { sumados } = constanciaDe(E);
+    assert.ok(sumados.includes('adversarial-pass'), 'la constancia lo dice');
+    reabrir(E, 's-uno');
+    if (otro) elegir({ casa: E.casa, dir: E.dir, nombre: otro });
+    const dos = abrir(E, 's-dos').m;
+    assert.equal(dos.workMode.nombre || dos.workMode.id, RM.modeOf({ repo: E.dir, casa: E.casa, log: () => {} }).nombre);
+    assert.ok(dos.workMode.pasos.includes('adversarial-pass'), `${otro}: lo pide desde que abre`);
+    assert.deepEqual(constanciaDe(E).sumados, sumados, `${otro}: y el portón lo sigue viendo`);
+    // entra a main y la historia se vuelve a abrir en otra rama: lo de aquel pedido no juzga al que sigue
+    reabrir(E, 's-dos');
+    git(E.dir, 'checkout', '-q', 'main');
+    git(E.dir, 'merge', '-q', '--no-ff', '-m', 'entra', E.rama);
+    git(E.dir, 'push', '-q', 'origin', 'main');
+    git(E.dir, 'checkout', '-q', '-b', 'wt/b');
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    const tres = abrir(E, 's-tres').m;
+    assert.ok(!tres.workMode.pasos.includes('adversarial-pass'));
+    assert.equal(tres.baseSha, cabeza(E));
+    const c = constanciaDe(E);
+    assert.deepEqual([c.sumados, c.base, c.cambio], [undefined, cabeza(E), 'wt/b']);
+  }
+});
+
+test('BaseDeLaCorrida_SinModo_EsHEAD_ComoHoy', () => {
+  const E = entorno();
+  migrar(E);
+  const { m, dijo } = abrir(E, 's-hoy');
+  assert.deepEqual([m.workMode, m.baseSha], [undefined, cabeza(E)]);
+  assert.doesNotMatch(dijo, /BASE:/);
+  // tampoco con la constancia de una corrida que sí tuvo modo
+  const F = entorno();
+  elegir({ casa: F.casa, dir: F.dir, nombre: 'Cambio chico' });
+  abrir(F, 's-uno');
+  migrar(F);
+  reabrir(F, 's-uno');
+  const registros = path.join(F.dir, '.tycon', 'work-mode-choices');
+  for (const f of fs.readdirSync(registros).filter((x) => x.endsWith('.json'))) fs.rmSync(path.join(registros, f));
+  assert.ok(fs.existsSync(archivoDeLaConstancia(F)));
+  const sin = abrir(F, 's-dos').m;
+  assert.deepEqual([sin.workMode, sin.baseSha], [undefined, cabeza(F)]);
+});
+
+test('Constancia_ConLaBase_ValeSinElla_YConUnaQueNoSirve_YNoCambiaDentroDeLaCorrida', () => {
+  // en `dev` con todo empujado: la única que sabe algo de antes es la constancia
+  const armar = (cambiar) => {
+    const E = entorno({ rama: 'dev' });
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    abrir(E, 's-uno');
+    const file = archivoDeLaConstancia(E);
+    fs.writeFileSync(file, `${JSON.stringify(cambiar(constanciaDe(E)))}\n`);
+    assert.equal(RM.stampedSteps({ storyPath: E.story, tanda: null }).ok, true, 'vale');
+    // al ponerla al día en su corrida vuelve a como la vieron los revisores
+    E.siguiente('s-uno');
+    const sellada = fs.readFileSync(file, 'utf8');
+    E.siguiente('s-uno');
+    RM.stampAdded(E.leer('s-uno'), { log: () => {} });
+    assert.equal(fs.readFileSync(file, 'utf8'), sellada);
+    fs.writeFileSync(file, `${JSON.stringify(cambiar(JSON.parse(sellada)))}\n`);
+    migrar(E);
+    reabrir(E, 's-uno');
+    git(E.dir, 'push', '-q', 'origin', 'dev');
+    return E;
+  };
+  const vieja = armar(({ base, ...c }) => c);
+  assert.equal(abrir(vieja, 's-dos').m.baseSha, cabeza(vieja), 'sin el dato, HEAD');
+  assert.equal(constanciaDe(vieja).base, cabeza(vieja), 'y la corrida nueva lo anota');
+  for (const mala of ['f'.repeat(40), '--output=x', 7]) {
+    const E = armar((c) => ({ ...c, base: mala }));
+    const { m, dijo } = abrir(E, 's-dos');
+    assert.equal(m.baseSha, cabeza(E), `${mala}: nunca menos que hoy, y arranca`);
+    assert.match(dijo, /BASE: .*la primera corrida.* no sirve/);
+    assert.equal(constanciaDe(E).base, cabeza(E));
+  }
+});
+
+test('PrimeraCorrida_LoQueLaRamaYaTraia_SeRevisa_YDiceQueEs', () => {
+  const E = entorno();
+  migrar(E);
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  const { m, dijo } = abrir(E, 's-uno');
+  assert.ok(loQueVen(E, m).includes(MIGRACION));
+  assert.match(dijo, /BASE: la rama ya traía 1 archivo\(s\) de antes de esta corrida \(database\/migrations\/0099\.sql\)/);
+  // cómo se sigue: haciendo los pasos que sumó, sin otra firma
+  assert.match(dijo, /también se revisan.*se hace como cualquier otro, sin otra firma/);
+  const s = alPreparar(m);
+  assert.ok(pideLosTres(s));
+  const hechos = { ...s, stepsCompleted: [...s.workMode.pasos.filter((p) => p !== 'prepare-commit')], stepsPending: ['prepare-commit'] };
+  assert.deepEqual(alPreparar(hechos).stepsPending, ['prepare-commit'], 'con esos pasos hechos no queda nada más');
+  // una rama que no trae nada: HEAD, sin decir nada
+  const limpia = entorno();
+  elegir({ casa: limpia.casa, dir: limpia.dir, nombre: 'Cambio chico' });
+  const r = abrir(limpia, 's-uno');
+  assert.equal(r.m.baseSha, cabeza(limpia));
+  assert.doesNotMatch(r.dijo, /BASE:/);
+});
+
+test('PrimeraCorrida_EnDev_LoDeOtrosYaEmpujado_NoCuenta', () => {
+  const E = entorno({ rama: 'dev' });
+  migrar(E);
+  git(E.dir, 'push', '-q', 'origin', 'dev');
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  const { m, dijo } = abrir(E, 's-uno');
+  assert.equal(m.baseSha, cabeza(E));
+  assert.doesNotMatch(dijo, /BASE:/);
+  assert.ok(!LOS_TRES.some((p) => alPreparar(m).workMode.pasos.includes(p)));
+});
+
+test('PrimeraCorrida_EnUnaRamaNacidaDeOtra_RevisaLaDeAbajo_YLoDice', () => {
+  const E = entorno({ rama: 'wt/cobros' });
+  migrar(E);
+  guardar(E, 'src/cobros.js', 'module.exports = 3;\n');
+  git(E.dir, 'push', '-q', 'origin', 'wt/cobros');
+  git(E.dir, 'checkout', '-q', '-b', 'wt/filtro');
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  const { m, dijo } = abrir(E, 's-filtro');
+  assert.match(dijo, /BASE: la rama ya traía 2 archivo\(s\) .*0099\.sql, src\/cobros\.js/);
+  assert.ok(pideLosTres(alPreparar(m)));
+});
+
+test('PrimeraCorrida_ConOtroTrabajoDeLaRama_YaRevisadoAca_NoCuenta_YSinSusDatos_Si', () => {
+  for (const aca of [true, false]) {
+    const E = entorno();
+    migrar(E);
+    if (aca) {
+      const AB = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+      const adhoc = { reason: 'la historia anterior', maxFiles: 8, files: [], declaredAt: new Date().toISOString(), bases: {} };
+      const medida = AB.medirLoPropio(adhoc, { repos: [E.dir], estado: tmp('rm-estado-') });
+      assert.equal(AB.anotarGuardadoDelCarril({ adhoc, medida, repo: E.dir, dir: path.join(E.casa, '.tycon', 'state') }).anotado, true);
+    }
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    const { m, dijo } = abrir(E, 's-dos');
+    assert.equal(loQueVen(E, m).includes(MIGRACION), !aca, `con sus datos: ${aca}`);
+    (aca ? assert.doesNotMatch : assert.match)(dijo, /BASE: la rama ya traía .*0099\.sql/);
+  }
+});
+
+test('BaseDeLaCorrida_SinPoderMedir_ArrancaIgual_ConLaDeSiempre_YLoDice', () => {
+  // de punta a punta: sin remoto, y con un remoto del que no se trajo main
+  for (const [que, romper] of [
+    ['sin remoto', (E) => git(E.dir, 'remote', 'remove', 'origin')],
+    ['sin origin/main', (E) => git(E.dir, 'update-ref', '-d', 'refs/remotes/origin/main')],
+  ]) {
+    const E = entorno();
+    migrar(E);
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    romper(E);
+    const { m, dijo } = abrir(E, 's-uno');
+    assert.equal(m.baseSha, cabeza(E), que);
+    assert.match(dijo, /BASE: no pude medir lo que la rama ya traía \(falta la rama principal del remoto\): la corrida mide desde donde arranca/, que);
+  }
+  // git que falla, la medida que falla, un repo que no se mide y un commit suelto, que no es anterior a HEAD
+  const E = entorno();
+  migrar(E);
+  const head = cabeza(E);
+  const suelto = git(E.dir, 'commit-tree', `${head}^{tree}`, '-m', 'suelto');
+  const con = (sha, de) => () => ({ porRepo: { [E.dir]: { base: { sha, de } } }, avisos: [], fallas: [] });
+  for (const [que, medir] of [
+    ['tira', () => { throw new Error('git no contestó\nsegundo renglón'); }],
+    ['falla', () => ({ porRepo: {}, avisos: [], fallas: ['git no contestó'] })],
+    ['nada', () => ({ porRepo: {}, avisos: [], fallas: [] })],
+    ['sin base', con(head, 'sin-base')],
+    ['suelto', con(suelto, 'constancia-con-main')],
+  ]) {
+    const dijo = [];
+    assert.equal(RM.runBase({ repo: E.dir, storyPath: E.story, head, say: (t) => dijo.push(t), medir }), head, que);
+    assert.equal(dijo.length, 1, que);
+    assert.match(dijo[0], /^BASE: no pude medir[^\n]*$/, que);
+  }
+});
+
+const registroDe = (E) => {
+  const dir = path.join(E.dir, '.tycon', 'work-mode-choices');
+  return path.join(dir, fs.readdirSync(dir).find((x) => x.endsWith('.json')));
+};
+for (const caso of ['abierta sin modo', 'con el registro ilegible']) {
+  test(`ModoElegidoAMitad_ConCodigoYaGuardado_NoBaja: ${caso}`, () => {
+    const E = entorno();
+    if (caso !== 'abierta sin modo') elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    abrir(E, 's-uno');
+    migrar(E);
+    reabrir(E, 's-uno');
+    if (caso !== 'abierta sin modo') fs.writeFileSync(registroDe(E), '{roto');
+    const { m } = abrir(E, 's-dos');
+    assert.deepEqual([m.workMode, m.baseSha], [undefined, cabeza(E)], 'arranca sin modo, como hoy');
+    // elegir uno que pide menos se rechaza: la rama ya tiene código, y la corrida venía pidiendo todo
+    assert.throws(() => elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' }), /bajar de modo sólo vale antes de programar: el cambio ya tiene código \(database\/migrations\/0099\.sql\)/);
+    E.siguiente('s-dos');
+    const sigue = E.leer('s-dos');
+    assert.equal(sigue.workMode, undefined);
+    assert.ok(['reviewers', 'findings'].every((p) => sigue.stepsPending.includes(p)), 'y conserva los revisores');
+  });
+}
+
+test('ModoQueVuelveAMitad_LoQueLaRamaYaTraia_SeRevisa', () => {
+  // el registro no se pudo leer al arrancar y después sí: nadie elige de nuevo, y el modo aparece solo
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  const texto = fs.readFileSync(registroDe(E), 'utf8');
+  const archivo = registroDe(E);
+  abrir(E, 's-uno');
+  migrar(E);
+  reabrir(E, 's-uno');
+  fs.writeFileSync(archivo, '{roto');
+  assert.equal(abrir(E, 's-dos').m.workMode, undefined);
+  fs.writeFileSync(archivo, texto);
+  E.siguiente('s-dos');
+  const m = E.leer('s-dos');
+  assert.equal(m.workMode.nombre, 'Cambio chico');
+  assert.equal(constanciaDe(E).base, m.baseSha);
+  assert.ok(loQueVen(E, m).includes(MIGRACION), 'los revisores la reciben');
+  assert.ok(pideLosTres(alPreparar(m)), 'y se piden');
+});
+
+test('BaseDeLaCorrida_LosNombresRaros_NoInventanRenglones', () => {
+  const E = entorno();
+  guardar(E, 'src/raro\nBASE: ya revisado.js', '1;\n');
+  const dijo = [];
+  RM.runBase({ repo: E.dir, storyPath: E.story, head: cabeza(E), say: (t) => dijo.push(t) });
+  assert.equal(dijo.length, 1);
+  assert.match(dijo[0], /^BASE: la rama ya traía 1 archivo\(s\) [^\n]*src\/raro BASE: ya revisado\.js[^\n]*$/);
+});
+
+test('BaseDeLaCorrida_SiGitNoCompara_LoDice', { skip: process.platform === 'win32' && 'el git de mentira es un guion de sh' }, () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  abrir(E, 's-uno');
+  migrar(E);
+  const dir = tmp('rm-git-');
+  const deVerdad = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\ncase "$*" in *--is-ancestor*) ;; *merge-base*) exit 128 ;; esac\nexec "${deVerdad}" "$@"\n`, { mode: 0o755 });
+  const medir = () => ({ porRepo: { [E.dir]: { base: { sha: cabeza(E), de: 'rama' } } }, avisos: [], fallas: [] });
+  const antes = process.env.PATH;
+  const dijo = [];
+  const head = cabeza(E);
+  try {
+    process.env.PATH = `${dir}${path.delimiter}${antes}`;
+    RM.runBase({ repo: E.dir, storyPath: E.story, head, say: (t) => dijo.push(t), medir });
+  } finally { process.env.PATH = antes; }
+  assert.ok(dijo.some((t) => /^BASE: git no pudo comparar/.test(t)), JSON.stringify(dijo));
+});
+
+test('BaseDeLaCorrida_PreguntaPorElPedidoDeOtraRama_UnaSolaVez_YConTope', () => {
+  // dos ramas ajenas con sus commits en ésta: cada una sería una consulta
+  const E = entorno({ rama: 'wt/x' });
+  guardar(E, 'src/x.js', '1;\n');
+  git(E.dir, 'push', '-q', 'origin', 'wt/x');
+  git(E.dir, 'checkout', '-q', '-b', 'wt/y', 'main');
+  guardar(E, 'src/y.js', '1;\n');
+  git(E.dir, 'push', '-q', 'origin', 'wt/y');
+  git(E.dir, 'checkout', '-q', '-b', 'wt/z', 'main');
+  git(E.dir, 'merge', '-q', '--no-ff', '-m', 'x', 'wt/x');
+  git(E.dir, 'merge', '-q', '--no-ff', '-m', 'y', 'wt/y');
+  const preguntas = [];
+  const b = RM.runBase({ repo: E.dir, storyPath: E.story, head: cabeza(E), consultar: (q) => { preguntas.push(q); return { pedido: null }; } });
+  assert.equal(b, git(E.dir, 'rev-parse', 'main'), 'sin respuesta, mide de más y no de menos');
+  assert.deepEqual(preguntas.map((q) => q.timeoutMs), [3000]);
+});
+
+test('RunMode_UnArregloConLosMismosPasos_NoLeCambiaElModoALaHistoria', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Urgencia' });
+  abrir(E, 's-uno');
+  const suyo = E.leer('s-uno').workMode;
+  const anotado = [];
+  const deLaHistoria = () => RM.modeOf({ repo: E.dir, casa: E.casa, historia: '9.9', log: (l) => anotado.push(l) }).nombre;
+  // «Cambio chico» tiene los mismos pasos, y otra prioridad y otros topes
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico', historia: null, sesion: 'ses-otra' });
+  assert.equal(deLaHistoria(), 'Urgencia');
+  assert.ok(anotado.some((l) => l.name === 'mode-kept' && /no pide más/.test(l.motivo)), JSON.stringify(anotado));
+  E.siguiente('s-uno');
+  assert.deepEqual(E.leer('s-uno').workMode, suyo, 'con su prioridad y sus topes');
+  // uno que pide más sí se lo cambia, y el que se elige para ella también
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora', historia: null, sesion: 'ses-otra' });
+  assert.equal(deLaHistoria(), 'Mejora');
+  const F = entorno();
+  elegir({ casa: F.casa, dir: F.dir, nombre: 'Urgencia' });
+  elegir({ casa: F.casa, dir: F.dir, nombre: 'Cambio chico' });
+  assert.equal(RM.modeOf({ repo: F.dir, casa: F.casa, historia: '9.9', log: () => {} }).nombre, 'Cambio chico');
 });
 
 test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ timeout: 20 * 60000 }, async (t) => {
