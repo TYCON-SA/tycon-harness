@@ -523,7 +523,7 @@ function record(o = {}) {
   reg.huella_modo = huellaModo(reg.copia);
 
   // subir vale siempre; bajar, sólo sin código. Una historia abierta sin modo venía pidiendo lo del predeterminado
-  const deAntes = sinModo ? { copia: def, dice: `La corrida venía pidiendo lo de «${def.name}»` } : vig && { copia: vig.copia, dice: `El vigente sigue siendo «${vig.nombre}»` };
+  const deAntes = sinModo ? { copia: def, dice: `La ejecución venía pidiendo lo de «${def.name}»` } : vig && { copia: vig.copia, dice: `El vigente sigue siendo «${vig.nombre}»` };
   if (deAntes && !sube(deAntes.copia, reg.copia)) {
     const f = primerCodigo(repo, o.base);
     if (f && f.ciego) return { ok: false, motivo: `bajar de modo sólo vale antes de programar, y no pude mirar el código del cambio (${f.ciego}). ${deAntes.dice}` };
