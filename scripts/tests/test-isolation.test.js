@@ -19,6 +19,9 @@ const { spawnSync } = require('child_process');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const LAB = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
+const AWAY = require(path.join(RAIZ, 'scripts', 'lib', 'owner-away.js'));
+const { sinPersonaDe } = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+const { stateDir } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 // lo que hay en la carpeta de una suite, sin la casa de la cuenta que le arma el entorno (no es algo que dejó)
 const deLaSuite = (dir) => fs.readdirSync(dir).filter((n) => n !== LAB.CUENTA_DE_LA_SUITE);
 
@@ -576,14 +579,18 @@ function suiteConCasaVerdadera(env = {}) {
 // 🔴 mutación: que el entorno de la suite no arme su casa de la cuenta → con la llave de los modos prendida, el registro
 //    del modo de una prueba sin la suya lee la marca de ausente y escribe en el estado real de la máquina (T-2420).
 //    Y que lab-home.js pregunte sin decir a quién → las dos redes miran la casa de la suite y dejan pasar una prueba que
-//    escribe la verdadera.
-test('T-2420 EntornoDeSuite_CasaDeLaCuentaVacia_YLasRedesSiguenMirandoLaVerdadera', () => {
+//    escribe la verdadera. Y que la casa nazca con algo más que la marca de que la persona no está, o sin ella, o con una
+//    que owner-away.js no lee → una prueba hereda un estado que no pidió, o cada trabajo que abre espera un click.
+test('T-2420 EntornoDeSuite_CasaDeLaCuentaSoloConLaMarcaDeAusente_YLasRedesSiguenMirandoLaVerdadera', () => {
   const s = suiteConCasaVerdadera();
   try {
     assert.ok(s.visto, `${s.r.stdout}${s.r.stderr}`);
     const cuenta = s.e.TYCON_TEST_ACCOUNT_HOME;
     assert.ok(cuenta && LAB.adentro(cuenta, s.dir) && fs.statSync(cuenta).isDirectory(), `la casa de la cuenta va adentro de la carpeta de la suite: ${cuenta}`);
-    assert.deepStrictEqual(fs.readdirSync(cuenta), [], 'vacía');
+    // la carpeta del estado y la marca, y nada más: cada tramo de su ruta es una entrada
+    const marca = path.relative(cuenta, path.join(stateDir(cuenta), AWAY.ARCHIVO)).split(path.sep);
+    assert.deepStrictEqual(fs.readdirSync(cuenta, { recursive: true }).sort(), marca.map((_, i) => path.join(...marca.slice(0, i + 1))), 'sólo la marca de que la persona no está');
+    assert.strictEqual(sinPersonaDe({ casa: cuenta, sesion: 's-1' }), 'owner-away', 'el registro del modo lee que la persona no está');
     assert.strictEqual(LAB.real(s.visto.cuenta), LAB.real(cuenta), 'el registro del modo lee la casa de la suite, no la verdadera');
     assert.strictEqual(LAB.real(s.visto.verdadera), LAB.real(s.verdadera), 'lab-home.js sigue sabiendo cuál es la verdadera');
     assert.ok(s.visto.sobreLoReal, 'pruebaSobreLoReal sigue frenando el estado de la casa verdadera');
@@ -627,7 +634,7 @@ test('T-2420 CambioDeCasa_RealHomeYaCargado_TambienDaLaDePrueba', () => {
 });
 
 // 🔴 mutación: que el cambio de casa no mire si la prueba cambió os.userInfo después de él → la prueba que arma su propia
-//    cuenta así (signature-list.test.js, `linea`) lee la casa vacía de la suite: la lista de firmas sale apagada, y en el
+//    cuenta así (signature-list.test.js, `linea`) lee la casa de la suite: la lista de firmas sale apagada, y en el
 //    mismo proceso real-home.js y os.userInfo dan dos casas distintas. Lo cambiado antes de él no cuenta.
 test('T-2420 CambioDeCasa_LaPruebaArmaSuCuenta_GanaLaDeLaPrueba', () => {
   const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-cuenta-')));
@@ -701,13 +708,16 @@ test('T-2420 CuentaDeLaSuite_SinElCambioAlLado_SinCarpeta_YConElPedidoYaPuesto',
 });
 
 // 🔴 mutación: pisar la casa de la cuenta que trae la suite → una prueba que escribió el click del modo en su casa de
-//    prueba ya no lo encuentra (mode-run.js, cuentaDePrueba).
-test('T-2420 EntornoDeSuite_ConLaSuya_NoLaPisa', () => {
+//    prueba ya no lo encuentra (mode-run.js, cuentaDePrueba). O ponerle también la marca de ausente → la prueba que mira
+//    qué pasa con la persona presente mide el camino de la persona que no está.
+test('T-2420 EntornoDeSuite_ConLaSuya_NoLaPisa_YLaPersonaEsta', () => {
   const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-cuenta-')));
   try {
     const suya = path.join(raiz, 'suya');
     const e = LAB.entornoDeSuite({ PATH: process.env.PATH, TYCON_TEST_ACCOUNT_HOME: suya, NODE_OPTIONS: '--require x.js' }, path.join(raiz, 'suite'));
     assert.strictEqual(e.TYCON_TEST_ACCOUNT_HOME, suya);
     assert.doesNotMatch(e.NODE_OPTIONS, /account-home-stub/);
+    assert.strictEqual(fs.existsSync(suya), false, 'en la casa que trae la suite no se escribe nada');
+    assert.strictEqual(sinPersonaDe({ casa: suya, sesion: 's-1' }), null, 'en la casa que trae la suite la persona está');
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
