@@ -1275,7 +1275,7 @@ else
   altered "clase 15: un tabulador" "plain-form" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes:\t90");'
   altered "clase 15: un carácter de control" "plain-form" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes: 90\u0007");'
   altered "clase 16: el job public-ci con los textos sueltos y sin fallar" "aggregate-job" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "echo \"${r} success exit 1\"");'
-  altered "clase 17: fetch-depth 0 fuera de with" "permissions" 'return t.replace("        with:\n          fetch-depth: 0\n          persist-credentials: false\n", "        env:\n          fetch-depth: 0\n");'
+  altered "clase 17: fetch-depth 0 fuera de with" "permissions" 'return t.replace("        with:\n          fetch-depth: 0\n          persist-credentials: false\n", "          fetch-depth: 0\n");'
   altered "clase 20: exit 1 sólo dentro de un echo" "aggregate-job" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "[ \"${r}\" = \"success\" ] || echo \"exit 1\"");'
   # lo que el pase dejó «a verificar aparte» (otra regla u otro mecanismo que el de su clase)
   altered "aparte: un uses por rama dentro de una lista en estilo flujo" "plain-form uses-by-sha" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, steps: [uses: evil/action@main] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, extra]");'

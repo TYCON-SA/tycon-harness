@@ -241,6 +241,18 @@ make_example_repo() {
     && git -C "$1" -c user.name=lab -c user.email=lab@example.com commit -q -m 'el repo de ejemplo'
 }
 
+# startup_quiet <salida de un gancho de arranque> <repo> → 0 si no dijo nada, o si dijo sólo el aviso de los modos de
+# trabajo, con el texto exacto que hoy da scripts/lib/modes-launch.js para ese repo. Cualquier otra cosa: 1
+startup_quiet() {
+  [ -s "$1" ] || return 0
+  node -e '
+    const [out, repo, root] = process.argv.slice(1);
+    const activeModes = () => require(`${root}/scripts/lib/work-modes.js`).readModes().active.length;
+    const n = require(`${root}/scripts/lib/modes-launch.js`).notice(repo, undefined, { activeModes });
+    const want = n && JSON.stringify({ systemMessage: n.text, hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: n.text } });
+    process.exit(want && require("fs").readFileSync(out, "utf8").trim() === want ? 0 : 1);' "$1" "$2" "${CLONE}"
+}
+
 # ── T26: lo que deja `install:core` (común a las dos variantes; los enlaces los mira cada escenario) ───────────
 check_install() { # <T> [minimal|full] — el perfil que tiene que haber quedado (por defecto full)
   local t="$1" profile="${2:-full}" v n cmd rc noisy f first url_cfg url_get want
@@ -302,7 +314,8 @@ check_install() { # <T> [minimal|full] — el perfil que tiene que haber quedado
   if [ "${rc}" -ne 0 ]; then no "${t} install-tycon-hooks.sh --check salió ${rc} (se cayó antes de terminar la revisión): $(tail -n 2 "${OUT_DIR}/check.out" | tr '\n' ' ')"
   elif grep -q -e '🔴 TYCON hooks —' -e 'hooks faltan' "${OUT_DIR}/check.out"; then no "${t} install-tycon-hooks.sh --check dice que faltan cosas: $(grep -e '🔴 TYCON hooks —' -e 'hooks faltan' "${OUT_DIR}/check.out" | head -n 2 | tr '\n' ' ')"
   else ok "${t} install-tycon-hooks.sh --check sale 0 y no trae ninguna línea de faltantes"; fi
-  # cada hook de arranque, una vez, con el payload de su evento y desde un repo vacío: no imprime nada
+  # cada hook de arranque, una vez, con el payload de su evento y desde un repo vacío: no imprime nada, salvo el aviso de
+  # los modos de trabajo los días que le toca (startup_quiet)
   mkdir -p /tmp/empty-repo && git -C /tmp/empty-repo init -q
   node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
     for (const m of (s.hooks && s.hooks.SessionStart) || []) for (const h of m.hooks || []) if (h.command) console.log(h.command);' \
@@ -311,11 +324,11 @@ check_install() { # <T> [minimal|full] — el perfil que tiene que haber quedado
   if [ "${n:-0}" -gt 0 ]; then
     while IFS= read -r cmd; do
       ( cd /tmp/empty-repo && printf '{"source":"startup"}' | bash -c "${cmd}" ) > "${OUT_DIR}/hook.out" 2>&1; rc=$?
-      if [ "${rc}" -ne 0 ] || [ -s "${OUT_DIR}/hook.out" ]; then
+      if [ "${rc}" -ne 0 ] || ! startup_quiet "${OUT_DIR}/hook.out" /tmp/empty-repo; then
         noisy=$((noisy + 1)); no "${t} un hook de arranque habló o falló (exit ${rc}): ${cmd:0:140} → $(head -c 300 "${OUT_DIR}/hook.out" | tr '\n' ' ')"
       fi
     done < "${OUT_DIR}/startup-hooks.txt"
-    [ "${noisy}" -eq 0 ] && ok "${t} los ${n} hooks de arranque corren una vez y no imprimen nada"
+    [ "${noisy}" -eq 0 ] && ok "${t} los ${n} hooks de arranque corren una vez y no imprimen nada (o sólo el aviso de los modos de trabajo, si hoy le toca)"
   else no "${t} no hay ningún hook de arranque en ~/.claude/settings.json"; fi
   # la configuración: las ocho integraciones apagadas
   node "${HARNESS_LINK}/scripts/lib/tycon-config.js" explain > "${OUT_DIR}/explain.out" 2>&1; rc=$?
