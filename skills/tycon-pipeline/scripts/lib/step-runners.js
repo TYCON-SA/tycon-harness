@@ -291,7 +291,6 @@ const launchRow = (l) => ({ paso: l.paso, agente: l.agente, herramienta: l.herra
 
 const LEVEL_TEXT = Object.freeze({ economy: 'económico', balanced: 'equilibrado', strong: 'potente', max: 'máximo' });
 const EFFORT_TEXT = Object.freeze({ low: 'bajo', medium: 'medio', high: 'alto', max: 'máximo', xhigh: 'máximo' });
-const SESSION_DONE = 'lo fijó el dev en su sesión (esfuerzo: no se sabe)';
 const NOT_HERE = Object.freeze({
   codex: 'no disponible en Codex: modelo del despliegue, esfuerzo de Codex',
   cursor: 'no disponible en Cursor: el modelo y el esfuerzo los eligió Cursor',
@@ -340,17 +339,15 @@ function lanzadoDe(row, hookLines, rows = [row]) {
 }
 
 /**
- * El bloque «Modelo y esfuerzo:» del pedido: un renglón por paso prendido que no sea de la máquina ni de una persona.
+ * El bloque «Modelo y esfuerzo:» del pedido: un renglón por paso prendido del que se sepa algo, sin los de la máquina ni
+ * los de una persona. Un paso sin dato no sale, y sin ningún dato el bloque viene vacío.
  * `rows`: los de `models-launched.jsonl` de la ejecución; `hookLines`: el registro del gancho de esa sesión; `problem`:
- * el de `readLaunches` (el archivo no se pudo leer entero). Nunca dice que corrió con algo que el arnés no lanzó, ni
- * «sin lanzamientos anotados» cuando no pudo leerlos.
+ * el de `readLaunches` (el archivo no se pudo leer entero). Nunca dice que corrió con algo que el arnés no lanzó, y lo que
+ * no se pudo leer se dice: no es lo mismo que no haber datos.
  */
 function prBlock({ copia, tool = 'claude', rows = [], hookLines = [], problem = null }) {
   const lines = ['Modelo y esfuerzo:'];
-  const sinRenglones = problem ? `no medido (${problem})` : 'sin lanzamientos anotados';
-  // sin herramienta (no hay lanzamientos anotados de los que sacarla), los pasos de agente dicen «sin lanzamientos
-  // anotados»: lo que diga el renglón no depende de quién lo arma
-  const conocida = tool != null;
+  if (problem && !rows.length) return [`Modelo y esfuerzo: no medido (${problem})`];
   const t = toolOk(tool);
   // un revisor que Codex lanzó sin -m (reviewers-run lo anota después) reemplaza el renglón anterior del mismo revisor:
   // el nivel que había dado `advisors` no corrió
@@ -369,16 +366,12 @@ function prBlock({ copia, tool = 'claude', rows = [], hookLines = [], problem = 
   for (const r of runnersFor(copia, { tool: t })) {
     if (r.quien === 'maquina' || r.quien === 'persona') continue;
     const delPaso = rows.filter((x) => x && x.paso === r.paso && !reemplazados.has(x));
-    let texto;
-    if (r.quien === 'sesion' || (r.quien === 'ayudante' && !delPaso.length)) texto = SESSION_DONE;
-    else if (!conocida && !delPaso.length) texto = sinRenglones;
-    else if (!delPaso.length) texto = r.disponible !== true ? (NOT_HERE[t] || String(r.disponible)) : sinRenglones;
-    else texto = [...new Set(delPaso.map((x) => textoDe(x, delPaso)))].join('; ');
-    lines.push(`  · ${r.nombre}: ${texto}`);
+    if (!delPaso.length) continue;
+    lines.push(`  · ${r.nombre}: ${[...new Set(delPaso.map((x) => textoDe(x, delPaso)))].join('; ')}`);
   }
   // con renglones leídos y otros rotos, lo leído se muestra y lo que faltó se dice
-  if (problem && rows.length) lines.push(`  · ojo: ${problem}; puede faltar algún lanzamiento`);
-  return lines;
+  if (problem) lines.push(`  · ojo: ${problem}; puede faltar algún lanzamiento`);
+  return lines.length > 1 ? lines : [];
 }
 
 module.exports = {

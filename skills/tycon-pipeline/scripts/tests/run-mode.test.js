@@ -27,6 +27,7 @@ const WM = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
 const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
 const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
+const { datesCode } = require('./lib/mode-run.js');
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
 
@@ -358,10 +359,10 @@ test('T13 PipelineStart_ModoSinHistoria_NoArranca @story-9.7 @ac-12', () => {
   assert.ok(src.indexOf('eleccionDelModo({') < src.indexOf("[markerJs, 'set'") || src.indexOf('eleccionDelModo({') < src.indexOf('markerJs, \'set\''), 'la elección va antes del set del marcador');
 });
 
-/** Corre `fn` con los guiones que lanza viendo los modos prendidos, sin tocar el archivo: una precarga cambia su `LIVE`. */
+/** Corre `fn` con los guiones que lanza viendo los modos prendidos, sin tocar el archivo: una precarga pone las fechas. */
 function conModosPrendidos(fn) {
   const pre = path.join(tmp('rm-live-'), 'live.js');
-  fs.writeFileSync(pre, `require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))}).LIVE = true;\n`);
+  fs.writeFileSync(pre, `${datesCode(true)}\n`);
   const antes = process.env.NODE_OPTIONS;
   process.env.NODE_OPTIONS = `${antes || ''} --require ${JSON.stringify(pre)}`.trim();
   try { return fn(); } finally { if (antes === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = antes; }
