@@ -29,6 +29,7 @@
  *                                         revisión no correría)
  *   editable(section, mode)               ¿este modo de la lista se puede cambiar desde la página?
  *   restorable(section, id)               ¿volver este modo a lo de fábrica cambia algo?
+ *   TAKES[<paso>].on | .off               ¿el arnés acepta acciones extra en ese paso, prendido o apagado?
  */
 const WM = require('../lib/work-modes.js');
 const { slug } = require('../lib/work-rules.js');
@@ -74,10 +75,17 @@ function unknownField(edit) {
   return null;
 }
 
-/** De un paso apagado, sus casillas y sus acciones no se escriben: se sacan, y el lector las da por apagadas. */
-const goesOff = (seen, [first, id, field]) => first === 'steps' && seen.steps[id].on !== true && ['checks', 'actions'].includes(field);
+/** En qué pasos acepta el arnés una acción extra, prendidos (`on`) y apagados (`off`). Contesta su validador: acá no hay otra lista. */
+const TAKES = Object.fromEntries(WM.STEP_IDS.map((id) => [id, Object.fromEntries([['on', true], ['off', false]].map(([k, on]) => {
+  const mode = copy(WM.FACTORY_MODES[0]);
+  Object.assign(mode.steps[id], { on, actions: { before: [{ action: 'a/a' }], after: [] } });
+  return [k, !WM.validateMode(mode, { key: mode.id }).some((p) => p.includes(`steps.${id}.actions`))];
+}))]));
 
-/** El modo como se ve en la página: el de ahora con lo tocado encima. Un paso apagado no lleva casillas ni acciones. */
+/** De un paso apagado, sus casillas no se escriben (ni sus acciones, si el arnés no las acepta ahí): se sacan, y el lector las da por apagadas. */
+const goesOff = (seen, [first, id, field]) => first === 'steps' && seen.steps[id].on !== true && (field === 'checks' || (field === 'actions' && !TAKES[id].off));
+
+/** El modo como se ve en la página: el de ahora con lo tocado encima. Un paso apagado no lleva casillas. */
 function asSeen(current, edit) {
   const out = copy(current);
   for (const k of [...MODE_FIELDS, 'default', 'archived']) if (own(edit, k)) out[k] = edit[k];
@@ -86,7 +94,7 @@ function asSeen(current, edit) {
     Object.assign(out.steps[id].checks, step.checks);
   }
   for (const id of WM.STEP_IDS.filter((x) => out.steps[x].on !== true)) {
-    out.steps[id].actions = { before: [], after: [] };
+    if (!TAKES[id].off) out.steps[id].actions = { before: [], after: [] };
     for (const c of WM.MODE_CHECKS) if (c.step === id) out.steps[id].checks[c.id] = false;
   }
   return out;
@@ -224,13 +232,17 @@ function loss(id, mode, added, T) {
   return back ? T('editorModos.salvoDelicado', { frase: text }) : `${text}.`;
 }
 
-/** Lo que cambia en las acciones de un paso, en frases: `{ removes, others }`. Sacar una que frena, o que deje de frenar, es sacar un control. */
+/**
+ * Lo que cambia en las acciones de un paso, en frases: `{ removes, others }`. Sacar una que frena, o que deje de frenar, es
+ * sacar un control; en un paso apagado no corre, y la frase lo dice.
+ */
 function actionLines(path, was, mode, actionNames, T) {
   const out = { removes: [], others: [] };
+  const off = (m) => m.steps[path[1]].on === false;
   const rows = (m) => WM.ACTION_MOMENTS.flatMap((w) => at(m, path)[w].map((a) => ({ id: `${w} ${a.action}`, stops: a.stop_on_fail === true,
-    words: { modo: was.name, accion: actionNames[a.action] || a.action, cuando: T(`editorModos.accion.${w}`, { paso: T(`paso.${path[1]}`) }) } })));
+    words: { modo: was.name, accion: actionNames[a.action] || a.action, cuando: T(`editorModos.accion.${w}`, { paso: T(`paso.${path[1]}`) }) + (off(m) ? T('editorModos.cuandoEstePrendido') : '') } })));
   const [had, has] = [was, mode].map(rows);
-  const add = (removes, key, a) => (removes ? out.removes : out.others).push(T(`editorModos.${key}`, a.words));
+  const add = (removes, key, a) => (removes && !off(was) ? out.removes : out.others).push(T(`editorModos.${key}`, a.words));
   for (const a of had) if (!has.some((x) => x.id === a.id)) add(a.stops, 'cambioSacaAccion', a);
   for (const a of has) {
     const old = had.find((x) => x.id === a.id);
@@ -259,7 +271,7 @@ function describe(before, after, lang, added = {}, actionNames = {}) {
     const lacks = WM.CONTROL_STEPS.filter((id) => then.default.steps[id].on === true && now.default.steps[id].on !== true);
     const line = T('editorModos.cambioPredeterminado', { antes: then.default.name, ahora: now.default.name });
     // una acción que frena también es un control que el nuevo puede no traer
-    const brakes = (m) => WM.STEP_IDS.flatMap((id) => Object.values(m.steps[id].actions).flat()).filter((a) => a.stop_on_fail === true).map((a) => a.action);
+    const brakes = (m) => WM.STEP_IDS.filter((id) => m.steps[id].on === true).flatMap((id) => Object.values(m.steps[id].actions).flat()).filter((a) => a.stop_on_fail === true).map((a) => a.action);
     const missing = [...lacks.map((id) => T(`paso.${id}`)), ...[...new Set(brakes(then.default))].filter((x) => !brakes(now.default).includes(x)).map((x) => `«${actionNames[x] || x}»`)];
     if (missing.length) removes.push(T('editorModos.cambioPredeterminadoSin', { frase: line, pasos: missing.join(', ') })); else others.push(line);
   }
@@ -289,10 +301,13 @@ function describe(before, after, lang, added = {}, actionNames = {}) {
         continue;
       }
       let line = T('editorModos.cambio', { modo: was.name, que: what, antes: say(at(was, p)), despues: say(at(mode, p)) });
+      // las acciones que ya estaban puestas en un paso que se prende o se apaga: dejan de correr con él, o vuelven
+      const stay = field === 'on' ? WM.ACTION_MOMENTS.flatMap((w) => was.steps[id].actions[w].filter((a) => mode.steps[id].actions[w].some((x) => x.action === a.action))) : [];
+      const stayNames = stay.map((a) => `«${actionNames[a.action] || a.action}»`);
       if (field === 'on' && mode.steps[id].on === true) {
-        const checks = WM.MODE_CHECKS.filter((c) => c.step === id && mode.steps[id].checks[c.id] === true).map((c) => inside(T(`editorModos.casilla.${c.id}`)));
+        const checks = [...WM.MODE_CHECKS.filter((c) => c.step === id && mode.steps[id].checks[c.id] === true).map((c) => inside(T(`editorModos.casilla.${c.id}`))), ...stayNames];
         if (checks.length) line = T('editorModos.cambioCon', { frase: line, casillas: checks.join('; ') });
-      }
+      } else if (stay.length) (stay.some((a) => a.stop_on_fail === true) ? removes : others).push(T('editorModos.cambioAccionesQuietas', { modo: was.name, paso: what, acciones: stayNames.join(', ') }));
       if (field === 'on' && mode.steps[id].on !== true) line = `${line}. ${loss(id, mode, added[mode.id] || [], T)}`;
       (isRemoval(p, at(was, p), at(mode, p)) ? removes : others).push(line);
     }
@@ -309,4 +324,4 @@ function conflictInWords({ camino, tuyo, ahora }, doc, lang, actionNames) {
   return { what: id ? `${mode ? mode.name : id}: ${what}` : TX.t(lang, 'pantalla.modosTitulo'), mine: say(tuyo), theirs: say(ahora) };
 }
 
-module.exports = { applyEdits, describe, conflictInWords, newProblems, editable, restorable };
+module.exports = { applyEdits, describe, conflictInWords, newProblems, editable, restorable, TAKES };

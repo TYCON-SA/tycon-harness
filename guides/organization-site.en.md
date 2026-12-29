@@ -504,8 +504,8 @@ and the problem is shown above the selector. When you pick a mode, without reloa
   Implement, Run the tests and Prepare the pull request say "always", with a lock: no mode removes them.
 - "Approve the plan" says whether the mode brings the automatic plan review.
 - **Before:** and **After:** name the mode's extra actions on that step, with "stops if it fails" where it applies. One
-  that cannot run says why: it is in no pack, or its pack is not active or has problems. The steps that review or test
-  carry no actions. On a step the mode skips, its actions say "they do not run".
+  that cannot run says why: it is in no pack, or its pack is not active or has problems. On a step the mode skips, its
+  actions say "they do not run".
 - Below the steps, **It can step up if…**: each rule of your organization that adds a control the mode does not have,
   and whether it is required or can be skipped with a signature. If the rules cannot be read, it says so with the reason.
 
@@ -522,7 +522,9 @@ ones, apart and folded. In the middle, the chosen mode as a column of cards, one
   lock. A step that one of your organization's rules adds to the mode is dashed: "sometimes, if it touches something
   sensitive".
 - On the left, the loops with their limit: "if there are errors, up to 3 times".
-- Extra actions go on the card of their step: whether they run before or after, and whether they stop when they fail.
+- Extra actions are not steps: they carry a bolt and hang from their step's card, the ones before above it and the ones
+  after below it, in the order they run. They say whether they stop when they fail. Tapping one shows the ones in that
+  spot on the side.
 
 Touching a card shows its details on the side: what it does, who runs it, its loops, its level and effort where it uses
 them, what it checks inside and its extra actions. With no card open, the side shows the mode's data: whether it
@@ -547,9 +549,10 @@ changed together.
   "Reviewers": the last one cannot be turned off.
 - "Fix the verification on its own" is shown and saved, but it does not work yet.
 
-**Picking the extra actions of a step.** Also with "Edit", in the details of Start, Draft the plan, Approve the plan,
-Implement and Prepare the pull request: what runs before and what runs after, among the ones the packs bring
-([extra-actions.en.md](extra-actions.en.md)), and whether it stops when it fails. The steps that review or test carry none.
+**Picking the extra actions of a step.** Also with "Edit": there is a "+" between two steps. Tapping it lets you pick, on the
+side, what runs after the one above and what runs before the one below, among the ones the packs bring
+([extra-actions.en.md](extra-actions.en.md)), and whether it stops when it fails. The harness, not the page, says which
+steps can carry them. The ones on a step that is off stay in place and run when it is turned on.
 
 - The page picks them, it does not write them. If there are none, it gives you the sentence to ask your coding agent for one.
 - One that cannot be added is grayed out, with the reason. One the mode already had and cannot be found stays in place, and

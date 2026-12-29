@@ -425,8 +425,8 @@ function readPacks({ treeDir, packsDir, origin, agentsDir = path.join(treeDir, '
 /**
  * Los modos del selector: los activos del clon del perfil (sin clon, los de fábrica), el predeterminado primero. De cada
  * paso del recorrido, si el modo lo hace (`core`, `on` u `off`, con `stepsFor`, la cuenta de la ejecución), la revisión
- * automática del plan en «Aprobar el plan» y, fuera de los pasos de control, las acciones extra con su nombre y por qué no
- * está disponible una (`why`). `rises`: las reglas aplicadas en el modo que le suman controles que no tiene. Sólo dice lo
+ * automática del plan en «Aprobar el plan» y las acciones extra puestas, con su nombre y por qué no está disponible una
+ * (`why`). `rises`: las reglas aplicadas en el modo que le suman controles que no tiene. Sólo dice lo
  * que leen los lectores del arnés: no decide pasos.
  */
 function readWorkModes({ profileDir, packs, activos, stepIds }) {
@@ -460,11 +460,12 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
   const armar = (m) => {
     const pasos = new Set(RM.stepsFor(m));
     const on = (id) => Boolean(m.steps[id] && m.steps[id].on === true);
-    const momentos = EA.momentsOf(m);
+    // también las de un paso apagado: quedan puestas y corren cuando se prende
+    const momentos = { ...EA.momentsOf(m), ...EA.momentsOf(m, { apagados: true }) };
     const steps = Object.fromEntries(stepIds.map((id) => [id, {
       state: RM.CORE.includes(id) ? 'core' : pasos.has(id) ? 'on' : 'off',
       ...(id === 'approve-plan' ? { planReview: on('plan-review') } : {}),
-      ...(WM.CONTROL_STEPS.includes(id) ? {} : { before: (momentos[`${id}.before`] || []).map(accion), after: (momentos[`${id}.after`] || []).map(accion) }),
+      ...(WM.CONTROL_STEPS.includes(id) && !momentos[`${id}.before`] && !momentos[`${id}.after`] ? {} : { before: (momentos[`${id}.before`] || []).map(accion), after: (momentos[`${id}.after`] || []).map(accion) }),
     }]));
     // la aprobación del plan por una persona le falta al modo que aprueba el plan sólo con la revisión automática
     const falta = (add) => (add === 'human-plan' ? on('plan-review') && !on('approve-plan') : !pasos.has(add));
@@ -520,14 +521,13 @@ function drawingOf(m, { on, momentos, accion }) {
     steps: WM.MODE_STEPS.map((s) => {
       const r = corre[s.id];
       return {
-        id: s.id, on: prendido(s), core: Boolean(s.core), control: WM.CONTROL_STEPS.includes(s.id), who: (prendidos[s.id] || {}).quien || null,
+        id: s.id, on: prendido(s), core: Boolean(s.core), who: (prendidos[s.id] || {}).quien || null,
         needs: s.needs || null, needsStory: Boolean(s.needsStory), whenOn: checksWhenOn(s.id),
         asks: { rounds: topesPrendidos[s.id] || null, level: (prendidos[s.id] || {}).nivel || null, effort: (prendidos[s.id] || {}).esfuerzo || null },
         level: r && r.nivel ? r.nivel : null, effort: r && r.esfuerzo ? r.esfuerzo : null, unavailable: r && typeof r.disponible === 'string' ? r.disponible : null,
         rounds: Object.prototype.hasOwnProperty.call(topes, s.id) && prendido(s) ? topes[s.id] : null,
         checks: casillas.filter((c) => c.paso === s.id).map((c) => ({ id: c.id, name: c.nombre, state: c.estado, needsCheck: (WM.MODE_CHECKS.find((x) => x.id === c.id) || {}).needsCheck || null })),
-        before: WM.CONTROL_STEPS.includes(s.id) ? [] : (momentos[`${s.id}.before`] || []).map(accion),
-        after: WM.CONTROL_STEPS.includes(s.id) ? [] : (momentos[`${s.id}.after`] || []).map(accion),
+        before: (momentos[`${s.id}.before`] || []).map(accion), after: (momentos[`${s.id}.after`] || []).map(accion),
       };
     }),
   };

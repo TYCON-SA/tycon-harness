@@ -303,7 +303,9 @@ test('Guion_NuevoYPredeterminado @story-9.16 @ac-23 @ac-24 @ac-25 — «+ Nuevo�
   await b.press({ id: 'wm-review' });
   const { steps, ...rest } = b.requests[1].body.borrador.edits['+1'];
   assert.deepStrictEqual([Object.keys(b.requests[1].body.borrador.edits), rest], [['+1'], { name: 'Prototipo', purpose: 'Para probar una idea.', priority: false, default: true, copy_of: 'small-change' }]);
-  assert.deepStrictEqual([steps.reviewers, steps.plan], [{ on: true, max_rounds: 3, level: 'balanced', effort: 'medium' }, { on: false }]);
+  // las acciones van en el pedido donde el arnés las acepta (site-mode-actions.test.js); acá, lo demás del paso
+  const [reviewers, plan] = [steps.reviewers, steps.plan].map(({ actions: _, ...step }) => step);
+  assert.deepStrictEqual([reviewers, plan], [{ on: true, max_rounds: 3, level: 'balanced', effort: 'medium' }, { on: false }]);
   assert.deepStrictEqual(readAll(apply(undefined, b.requests[1].body.borrador.edits)).default.id, 'prototipo');
   // descartar lo saca, y vuelve el predeterminado
   await b.press({ 'data-action': 'back' });

@@ -187,14 +187,16 @@ test('T18 Revisar_EscribeSoloLoQueCambia @story-9.16 @ac-18 — sólo lo tocado,
   assert.deepStrictEqual(written.section.improvement, { steps: { 'plan-review': { on: true, checks: { suposicion_falsa: true, demasiado_complicado: true } }, 'approve-plan': { checks: { by_person: true } } },
     purpose: 'Para mejorar algo que ya existe y ya se usa.' });
   assert.strictEqual(checkOf(written.reread, 'approve-plan', 'by_person'), 'si');
-  // un paso con una acción se apaga sin ella: la acción no puede quedar en un paso apagado
+  // un paso con una acción se apaga: queda puesta sólo si el arnés la acepta en un paso apagado, y de las dos formas se dice
   const action = { before: [{ action: 'acme-pagos/avisar', stop_on_fail: true }], after: [] };
   const withAction = { improvement: { steps: { plan: { on: true, actions: action } } } };
   const off = copy(screenOf(withAction).mode('improvement'));
   changeStep(off, 'plan', false);
   const cut = write(withAction, screenOf(withAction).mode('improvement'), off).section;
-  assert.deepStrictEqual(cut.improvement.steps.plan, { on: false });
-  assert.ok(CHANGES.describe({ ...BASE, work_modes: withAction }, { ...BASE, work_modes: cut }, 'es').lines.includes(T('editorModos.cambioSacaAccion', { modo: 'Mejora', accion: 'acme-pagos/avisar', cuando: T('editorModos.accion.before', { paso: 'Armar el plan' }) })), 'y se dice');
+  const stays = CHANGES.TAKES.plan.off;
+  assert.deepStrictEqual(cut.improvement.steps.plan, stays ? { on: false, actions: action } : { on: false });
+  assert.ok(CHANGES.describe({ ...BASE, work_modes: withAction }, { ...BASE, work_modes: cut }, 'es').lines.includes(stays ? T('editorModos.cambioAccionesQuietas', { modo: 'Mejora', paso: 'Armar el plan', acciones: '«acme-pagos/avisar»' })
+    : T('editorModos.cambioSacaAccion', { modo: 'Mejora', accion: 'acme-pagos/avisar', cuando: T('editorModos.accion.before', { paso: 'Armar el plan' }) })), 'y se dice');
 });
 
 test('T18b Revisar_IdaYVuelta @story-9.16 @ac-18 — cada paso y cada casilla de los cuatro modos, tocado, guardado y leído, da lo que se veía', () => {

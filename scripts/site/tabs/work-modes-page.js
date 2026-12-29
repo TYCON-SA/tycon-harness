@@ -36,7 +36,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 function vistaDe(m) {
   const d = m.drawing;
   return { key: m.key, name: m.name, default: m.default, archived: m.archived, source: m.source, story: d.story, priority: d.priority, purpose: d.purpose,
-    steps: d.steps, rises: m.rises.map((r) => ({ name: r.name, adds: r.adds })), rules: d.rules };
+    steps: d.steps.map((s) => ({ ...s, takes: CHANGES.TAKES[s.id] })), rises: m.rises.map((r) => ({ name: r.name, adds: r.adds })), rules: d.rules };
 }
 
 /**
@@ -80,9 +80,23 @@ function drawMode(m, o) {
     if (s.needs && !porId[s.needs].on) return t('editorModos.falta', { que: nombre(s.needs) });
     return s.on && s.id === 'reviewers' && o.lastReviewers ? t('editorModos.ultimoConRevisores') : '';
   };
-  var actionOf = function (a, key) { return '<span class="wm-action' + (a.why ? ' off' : '') + '">' + e(t('editorModos.' + key, { nombre: a.name })) + (a.stopOnFail ? ' · <b>' + e(t('modos.frena')) + '</b>' : '') + '</span>'; };
+  // los lugares del hueco `n`, el de arriba del paso `n`: después del paso anterior y antes de ése. `takes`: si ahí se puede
+  // poner una acción; lo contesta el arnés (TAKES en mode-changes.js), no esta página
+  var placesOf = function (n) {
+    return [[m.steps[n - 1], 'after'], [m.steps[n], 'before']].filter(function (x) { return x[0]; }).map(function (x) {
+      return { step: x[0], when: x[1], rows: x[0][x[1]], takes: x[0].takes[x[0].on ? 'on' : 'off'] };
+    });
+  };
+  // lo que va en un hueco: las acciones de arriba, el «+» y las de abajo
+  var where = function (p) { return t('editorModos.accion.' + p.when, { paso: nombre(p.step.id) }); };
+  var inGap = function (n, clase, fila, adentro) {
+    var open = o.open === '@' + n;
+    return '<a class="' + clase + (open ? ' abierta' : '') + '" style="grid-row:' + fila + '" href="' + e(href('@' + n)) + '" data-paso="@' + n + '"' + (open ? ' aria-current="true"' : '') + adentro + '</a>';
+  };
+  var actionBox = function (a, p) {
+    return '>' + icono('accion') + '<span><b>' + e(a.name) + '</b><small aria-hidden="true">' + e(t('editorModos.' + p.when)) + '</small><span class="wm-oculto"> ' + e(where(p) + (p.step.on ? '' : t('editorModos.cuandoEstePrendido'))) + '</span>' + (a.why ? ' <small>· ' + e(t('editorModos.noEstaDisponible')) + '</small>' : '') + (a.stopOnFail ? ' <small class="stops">· ' + e(t('modos.frena')) + '</small>' : '') + '</span>';
+  };
   var card = function (s, clase, fila, adentro) {
-    if (s.on) adentro += s.before.map(function (a) { return actionOf(a, 'antes'); }).join('') + s.after.map(function (a) { return actionOf(a, 'despues'); }).join('') + (o.editable && !s.control && o.actions.length ? '<span class="wm-more">' + e(t('editorModos.masAccion')) + '</span>' : '');
     var abre = ' href="' + e(href(s.id)) + '" data-paso="' + e(s.id) + '"' + (o.open === s.id ? ' aria-current="true"' : '') + '>' + adentro;
     if (!o.editable) return '<a class="' + clase + '" style="grid-row:' + fila + '"' + abre + '</a>';
     // en edición la tarjeta es una caja con dos cosas adentro: el enlace a su ficha y su llave
@@ -100,9 +114,26 @@ function drawMode(m, o) {
     var linea = vueltaTexto(s) ? '<span class="wm-vuelta-linea">↺ ' + e(vueltaTexto(s)) + '</span>' : '';
     return card(s, clase, fila, icono(s.who) + '<span class="wm-nom">' + e(nombre(s.id)) + (s.core ? ' <span class="wm-candado" aria-hidden="true">🔒</span><span class="wm-oculto">' + e(t('editorModos.candado')) + '</span>' : '') + '</span><span class="wm-quien">' + e(t('editorModos.quien.' + s.who)) + '</span>' + estado(s) + linea);
   };
-  // las filas de la columna: «Aprobar el plan» es la parada de la caja «El plan», debajo de sus dos tarjetas
-  var orden = m.steps.map(function (s) { return s.id; });
-  var fila = {}; orden.forEach(function (id, i) { fila[id] = i + 1; });
+  // las filas de la columna: arriba de cada paso, su hueco, con cada acción pegada al paso del que es. «Aprobar el plan» es la
+  // parada de la caja «El plan», debajo de sus dos tarjetas
+  var fila = {}; var r = 0;
+  var gaps = m.steps.concat([null]).map(function (s, n) {
+    var places = placesOf(n);
+    var boxes = function (when) {
+      return places.filter(function (p) { return p.when === when; }).map(function (p) {
+        return p.rows.map(function (a, i) { r += 1; return inGap(n, 'wm-accion ' + when + (p.step.on ? '' : ' quieta') + (a.why ? ' off' : '') + (p.step.id === 'plan' && when === 'before' && !i ? ' primera' : ''), r, actionBox(a, p)); }).join('');
+      }).join('');
+    };
+    var out = boxes('after');
+    var free = places.filter(function (p) { return p.takes; });
+    if (o.editable && free.length) {
+      r += 1;
+      out += inGap(n, 'wm-mas', r, ' aria-label="' + e(t('editorModos.masAccion', { donde: free.map(where).join(', ') })) + '">+<span class="wm-word"> ' + e(t('editorModos.masPalabra')) + '</span><span class="wm-tip">' + e(t('editorModos.masAca')) + '</span>');
+    }
+    out += boxes('before');
+    if (s) { r += 1; fila[s.id] = r; }
+    return out;
+  });
   var cuerpo = [];
   Object.keys(o.loops).forEach(function (id, i) {
     var s = porId[id];
@@ -114,17 +145,22 @@ function drawMode(m, o) {
   var parada = ap ? card(ap, 'wm-parada' + (ap.on ? '' : ' apagada') + (paradaSumada ? ' sumada' : '') + (o.open === ap.id ? ' abierta' : ''), fila[ap.id], icono(ap.who) + '<span class="wm-nom">' + e(nombre(ap.id)) + '</span>'
     + (ap.on ? '<span class="wm-quien">' + e(t(ap.checks.some(function (c) { return c.id === 'by_person' && c.state !== 'si'; }) ? 'editorModos.paradaRevision' : 'editorModos.parada')) + '</span>'
       : '<span class="wm-quien">' + e(t('editorModos.quien.' + ap.who)) + '</span>' + estado(ap))) : '';
-  if (porId.plan && ap) cuerpo.push('<div class="wm-caja" style="grid-row:' + fila.plan + '/' + (fila[ap.id] + 1) + '"><span>' + e(t('editorModos.elPlan')) + '</span></div>');
-  m.steps.forEach(function (s) {
-    if (s.id === 'approve-plan') { cuerpo.push(parada); return; }
-    cuerpo.push(tarjeta(s, fila[s.id], s.id === 'plan' || s.id === 'plan-review' ? ' en-caja' + (s.id === 'plan' ? ' primera' : '') : ''));
+  if (porId.plan && ap) cuerpo.push('<div class="wm-caja" style="grid-row:' + (fila.plan - porId.plan.before.length) + '/' + (fila[ap.id] + ap.after.length + 1) + '"><span>' + e(t('editorModos.elPlan')) + '</span></div>');
+  m.steps.forEach(function (s, n) {
+    cuerpo.push(gaps[n], s.id === 'approve-plan' ? parada : tarjeta(s, fila[s.id], s.id === 'plan' || s.id === 'plan-review' ? ' en-caja' + (s.id === 'plan' && !s.before.length ? ' primera' : '') : ''));
   });
-  var dibujo = '<div class="wm-dibujo' + (o.editable ? ' editing' : '') + '" role="group" aria-label="' + e(t('editorModos.dibujoDe', { modo: m.name })) + '">' + cuerpo.join('') + '</div>';
+  cuerpo.push(gaps[m.steps.length]);
+  var dibujo ='<div class="wm-dibujo' + (o.editable ? ' editing' : '') + '" role="group" aria-label="' + e(t('editorModos.dibujoDe', { modo: m.name })) + '">' + cuerpo.join('') + '</div>';
 
   // al costado: lo que mande `o.side`, la ficha del paso abierto o los datos del modo
   var lado;
   var abierto = o.open && porId[o.open];
+  var hueco = o.open && o.open[0] === '@' ? placesOf(Number(o.open.slice(1))).filter(function (p) { return p.rows.length || (o.editable && p.takes); }) : [];
+  var ficha = function (titulo, adentro) {
+    return '<section class="wm-lado card" id="wm-ficha" aria-labelledby="wm-ficha-titulo"><div class="wm-ficha-cab"><h2 id="wm-ficha-titulo">' + e(titulo) + '</h2><a class="btn" href="' + e(href(null)) + '" data-cerrar="' + e(o.open) + '">' + e(t('editorModos.cerrar')) + '</a></div>' + adentro + '</section>';
+  };
   if (o.side) lado = o.side;
+  else if (hueco.length) lado = ficha(t('editorModos.accionesTitulo'), drawActions(hueco, o));
   else if (abierto) {
     var s = abierto;
     var filas = [];
@@ -150,11 +186,11 @@ function drawMode(m, o) {
       }).join('') + '</ul>');
     }
     var acciones = function (lista, clave) { return lista.map(function (a) { return '<li>' + e(t(clave, { nombre: a.name })) + '</li>'; }).join(''); };
-    var acc = s.on && !o.editable ? acciones(s.before, 'editorModos.antes') + acciones(s.after, 'editorModos.despues') : '';
-    if (acc) filas.push('<h3>' + e(t('editorModos.acciones')) + '</h3><ul class="wm-casillas">' + acc + '</ul>');
+    var acc = acciones(s.before, 'editorModos.antes') + acciones(s.after, 'editorModos.despues');
+    if (acc) filas.push('<h3>' + e(t('editorModos.acciones')) + '</h3><ul class="wm-casillas">' + acc + '</ul>' + (s.on ? '' : '<p class="wm-nota">' + e(t('editorModos.accionesApagado')) + '</p>'));
     var reglas = sumado(s.id === 'approve-plan' ? 'human-plan' : s.id);
     if (!s.on && reglas.length) filas.push('<p class="wm-nota">' + e(t('editorModos.aVeces', { regla: reglas.join(', ') })) + '</p>');
-    lado = '<section class="wm-lado card" id="wm-ficha" aria-labelledby="wm-ficha-titulo"><div class="wm-ficha-cab"><h2 id="wm-ficha-titulo">' + e(nombre(s.id)) + '</h2><a class="btn" href="' + e(href(null)) + '" data-cerrar="' + e(s.id) + '">' + e(t('editorModos.cerrar')) + '</a></div>' + filas.join('') + '</section>';
+    lado = ficha(nombre(s.id), filas.join(''));
   } else {
     // lo que no trae, y aparte lo que suman las reglas si toca algo delicado: igual que dicen las tarjetas
     var lista = function (ids, y) { var n = ids.map(nombre); return n.length > 1 ? n.slice(0, -1).join(', ') + ' ' + y + ' ' + n[n.length - 1] : n[0]; };
@@ -267,30 +303,32 @@ function drawFields(m, s, o) {
   if (s.asks.rounds) out += pick('rounds', t('editorModos.vueltasCampo'), s.asks.rounds, [1, 2, 3, 4, 5, 6].map(function (n) { return [n, String(n), false]; }), '');
   if (s.asks.level) out += pick('level', t('editorModos.modelo'), s.asks.level, upTo(o.levels, o.cap.level, 'pantalla.nivel.'), s.asks.level === 'max' ? t('editorModos.maximoAyuda') : '');
   if (s.asks.effort) out += pick('effort', t('editorModos.esfuerzoCampo'), s.asks.effort, upTo(o.efforts, o.cap.effort, 'editorModos.esfuerzo.'), s.asks.effort === 'max' ? t('editorModos.esfuerzoMaximoAyuda') : '');
-  return out + (s.control ? '<p class="wm-nota">' + e(t('editorModos.accionesNoVan')) + '</p>' : drawActions(s, o.actions, t, tick));
+  return out;
 }
 
-/** Las acciones de un paso que las lleva, en edición: por momento, las puestas (con «frena si falla» y «Sacar») y la lista para agregar. */
-function drawActions(s, actions, t, tick) {
-  var e = esc;
+/** Las acciones extra de un hueco (`placesOf`), por lugar, en el orden en que corren; en edición, con «frena si falla», «Sacar» y la lista para agregar. */
+function drawActions(places, o) {
+  var e = esc; var t = o.t; var actions = o.editable ? o.actions : [];
   var why = function (a) { return t('modos.motivo.' + a.why.key, { paquete: a.why.pack || '', detalle: a.why.detail || '' }); };
   var groupOf = function (a) { return t(a.origin === 'harness' ? 'editorModos.delArnes' : 'editorModos.delPaquete', { paquete: a.pack }); };
   var groups = actions.map(groupOf).filter(function (p, i, all) { return all.indexOf(p) === i; });
-  var title = '<h3>' + e(t('editorModos.accionesTitulo')) + '</h3>';
-  var howTo = actions.length ? '' : '<p>' + e(t('editorModos.accionesNinguna')) + '</p><p class="wm-say">' + e(t('editorModos.accionesFrase')) + '</p><p class="wm-nota">' + e(t('editorModos.accionesDespues')) + '</p>';
-  if (!actions.length && !s.before.length && !s.after.length) return title + howTo;
-  return title + ['before', 'after'].map(function (when) {
-    var label = t('editorModos.accion.' + when, { paso: t('paso.' + s.id) });
-    var rows = s[when].map(function (a, i) {
-      return '<li><b>' + e(a.name) + '</b><button type="button" class="btn" data-drop="' + when + ':' + i + '" aria-label="' + e(t('editorModos.sacarAccion') + ': ' + a.name) + '">' + e(t('editorModos.sacarAccion')) + '</button>' + (a.why ? '<small class="wm-bad">' + e(t('editorModos.noDisponible', { motivo: why(a) })) + '</small>' : '')
-        + tick('type="checkbox" data-stops="' + when + ':' + i + '"', a.stopOnFail, false, t('editorModos.frenaSiFalla'), a.stopOnFail ? t('editorModos.frenaAyuda', { paquete: a.ref.split('/')[0] }) : '') + '</li>';
+  var howTo = !o.editable || actions.length ? '' : '<p>' + e(t('editorModos.accionesNinguna')) + '</p><p class="wm-say">' + e(t('editorModos.accionesFrase')) + '</p><p class="wm-nota">' + e(t('editorModos.accionesDespues')) + '</p>';
+  if (howTo && !places.some(function (p) { return p.rows.length; })) return howTo;
+  return places.map(function (p) {
+    var at = p.step.id + ':' + p.when; var id = 'wm-add-' + p.step.id + '-' + p.when;
+    var label = t('editorModos.accion.' + p.when, { paso: t('paso.' + p.step.id) });
+    var rows = p.rows.map(function (a, i) {
+      return '<li><b>' + e(a.name) + '</b>' + (o.editable ? '<button type="button" class="btn" data-drop="' + at + ':' + i + '" aria-label="' + e(t('editorModos.sacarAccion') + ': ' + a.name) + '">' + e(t('editorModos.sacarAccion')) + '</button>' : '')
+        + (a.why ? '<small class="wm-bad">' + e(t('editorModos.noDisponible', { motivo: why(a) })) + '</small>' : '')
+        + (o.editable ? '<label class="wm-tick"><input type="checkbox" data-stops="' + at + ':' + i + '"' + (a.stopOnFail ? ' checked' : '') + '><span>' + e(t('editorModos.frenaSiFalla')) + '</span></label>' : '')
+        + (a.stopOnFail ? '<small>' + e((o.editable ? '' : t('editorModos.frenaSiFalla') + '. ') + t('editorModos.frenaAyuda', { paquete: a.ref.split('/')[0] })) + '</small>' : '') + '</li>';
     }).join('');
-    var options = groups.map(function (p) {
-      var free = actions.filter(function (a) { return groupOf(a) === p && !s[when].some(function (x) { return x.ref === a.ref; }); });
-      return !free.length ? '' : '<optgroup label="' + e(p) + '">' + free.map(function (a) { return '<option value="' + e(a.ref) + '"' + (a.why ? ' disabled' : '') + '>' + e(a.name + (a.why ? ' (' + t('editorModos.noEstaDisponible') + ')' : '')) + '</option>'; }).join('') + '</optgroup>';
+    var options = !p.takes ? '' : groups.map(function (g) {
+      var free = actions.filter(function (a) { return groupOf(a) === g && !p.rows.some(function (x) { return x.ref === a.ref; }); });
+      return !free.length ? '' : '<optgroup label="' + e(g) + '">' + free.map(function (a) { return '<option value="' + e(a.ref) + '"' + (a.why ? ' disabled' : '') + '>' + e(a.name + (a.why ? ' (' + t('editorModos.noEstaDisponible') + ')' : '')) + '</option>'; }).join('') + '</optgroup>';
     }).join('');
-    return '<div class="wm-actions"><label for="wm-add-' + when + '">' + e(label.charAt(0).toUpperCase() + label.slice(1)) + '</label>' + (rows ? '<ul>' + rows + '</ul>' : '')
-      + (s[when].length >= 5 ? '<small>' + e(t('editorModos.accionesLleno', { n: 5 })) + '</small>' : options ? '<div class="wm-add"><select id="wm-add-' + when + '"><option value="">' + e(t('editorModos.elegiAccion')) + '</option>' + options + '</select><button type="button" class="btn" data-add="' + when + '">' + e(t('editorModos.agregarAccion')) + '</button></div>' : '') + '</div>';
+    return '<div class="wm-actions"><label' + (options && p.rows.length < 5 ? ' for="' + id + '"' : '') + '>' + e(label.charAt(0).toUpperCase() + label.slice(1)) + '</label>' + (p.step.on ? '' : '<small>' + e(t('editorModos.accionesApagado')) + '</small>') + (rows ? '<ul>' + rows + '</ul>' : '')
+      + (options && p.rows.length >= 5 ? '<small>' + e(t('editorModos.accionesLleno', { n: 5 })) + '</small>' : options ? '<div class="wm-add"><select id="' + id + '"><option value="">' + e(t('editorModos.elegiAccion')) + '</option>' + options + '</select><button type="button" class="btn" data-add="' + at + '">' + e(t('editorModos.agregarAccion')) + '</button></div>' : '') + '</div>';
   }).join('') + actions.filter(function (a) { return a.why; }).map(function (a) { return '<p class="wm-nota">' + e(t('editorModos.porQueNo', { accion: a.name, motivo: why(a) })) + '</p>'; }).join('') + '<p class="wm-nota">' + e(t('editorModos.accionesAyuda')) + '</p>' + howTo;
 }
 
@@ -379,10 +417,10 @@ function changesOf(first, now) {
     var was = first.steps[i];
     var step = {};
     if (differs(s.on, was.on)) step.on = s.on;
+    var rows = function (x) { return ['before', 'after'].map(function (w) { return x[w].map(function (a) { return { action: a.ref, stop_on_fail: a.stopOnFail }; }); }); };
+    if (s.takes[s.on ? 'on' : 'off'] && differs(JSON.stringify(rows(s)), JSON.stringify(rows(was)))) step.actions = { before: rows(s)[0], after: rows(s)[1] };
     if (s.on) {
       [['rounds', 'max_rounds'], ['level', 'level'], ['effort', 'effort']].forEach(function (k) { if (s.asks[k[0]] && differs(s.asks[k[0]], was.asks[k[0]])) step[k[1]] = s.asks[k[0]]; });
-      var rows = function (x) { return ['before', 'after'].map(function (w) { return x[w].map(function (a) { return { action: a.ref, stop_on_fail: a.stopOnFail }; }); }); };
-      if (!s.control && differs(JSON.stringify(rows(s)), JSON.stringify(rows(was)))) step.actions = { before: rows(s)[0], after: rows(s)[1] };
       // un paso recién prendido manda todas sus casillas: tienen que quedar como se ven
       s.checks.forEach(function (c, j) { if (c.state !== 'no-aplica' && (!was.on || differs(c.state, was.checks[j].state))) { step.checks = step.checks || {}; step.checks[c.id] = c.state === 'si'; } });
     }
@@ -421,7 +459,7 @@ function renderPage(modos, { idioma, modo = null, paso = null, live = HIW().LIVE
   if (!live) return `<section class="card wm-aviso"><p>${esc(T('editorModos.apagados'))}</p><p><a href="/como-trabaja">${esc(T('editorModos.volver'))}</a></p></section>`;
   const lista = modos.list.map(vistaDe);
   const elegido = lista.find((m) => m.key === modo) || lista[0];
-  const abierto = elegido.steps.some((s) => s.id === paso) ? paso : null;
+  const abierto = elegido.steps.some((s) => s.id === paso) || /^@(0|[1-9]\d?)$/.test(paso) ? paso : null;
   const pestanas = `<nav class="wm-modos" aria-label="${esc(T('editorModos.modos'))}">${drawTabs(lista, elegido.key, { t, base: BASE })}</nav>`;
   // «Editar» y la barra los muestra el guion: sin él no harían nada
   const button = (id, key, main) => `<button type="button" class="btn${main ? ' prim' : ''}" id="${id}">${esc(T(key))}</button>`;
@@ -446,7 +484,8 @@ const SIMBOLOS = '<svg width="0" height="0" style="position:absolute" aria-hidde
   + '<symbol id="wm-maquina" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6h10v10H6zM9 2.5v3.5M13 2.5v3.5M9 16v3.5M13 16v3.5M2.5 9H6M2.5 13H6M16 9h3.5M16 13h3.5"/></symbol>'
   + '<symbol id="wm-sesion" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h16v13H3zM6.5 8.5l3 2.5-3 2.5M12 14h3.5"/></symbol>'
   + '<symbol id="wm-agente" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="9.5" r="6.2"/><path d="M14.2 14.2l4.6 4.6M6.9 9.6l1.9 1.9 3.3-3.6"/></symbol>'
-  + '<symbol id="wm-persona" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="7.2" r="3.7"/><path d="M3.8 19c.6-3.7 3.5-5.3 7.2-5.3s6.6 1.6 7.2 5.3"/></symbol></svg>';
+  + '<symbol id="wm-persona" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="7.2" r="3.7"/><path d="M3.8 19c.6-3.7 3.5-5.3 7.2-5.3s6.6 1.6 7.2 5.3"/></symbol>'
+  + '<symbol id="wm-accion" viewBox="0 0 22 22" fill="currentColor"><path d="M12.8 2 4.2 12.6h5.6L8.6 20l9.2-11.2h-6z"/></symbol></svg>';
 
 /** Los textos que usa el guion: los de la página y los nombres de los pasos y de los niveles. */
 function textosDelGuion(idioma) {
@@ -476,6 +515,8 @@ function runPage(TXT, LOOPS, window, trabajando) {
     var offered = D.modos.filter(function (m) { return !m.archived; });
     return offered.filter(function (m) { return m.key === estado.modo; })[0] || offered.filter(function (m) { return m.default; })[0] || offered[0];
   }
+  /** Las acciones de un lugar del modo a la vista: `[<paso>, 'before' | 'after']`. */
+  function rowsAt(at) { return modo().steps.filter(function (s) { return s.id === at[0]; })[0][at[1]]; }
   function edits() {
     var out = {};
     if (E) D.modos.forEach(function (m) { var c = changesOf(m.from || E.first[m.key], m); if (c) out[m.key] = c; });
@@ -662,12 +703,11 @@ function runPage(TXT, LOOPS, window, trabajando) {
     }
     var add = b.getAttribute('data-add'); var drop = b.getAttribute('data-drop');
     if (add || drop) {
-      var rows = m.steps.filter(function (s) { return s.id === estado.abierto; })[0];
-      var when = add || drop.split(':')[0];
-      var picked = add && E.actions.filter(function (a) { return a.ref === byId('wm-add-' + add).value; })[0];
-      if (add && !picked) return byId('wm-add-' + add).focus();
-      if (add) rows[when].push(Object.assign(copy(picked), { stopOnFail: false })); else rows[when].splice(Number(drop.split(':')[1]), 1);
-      return touchedNow(add ? '[data-stops="' + when + ':' + (rows[when].length - 1) + '"]' : '#wm-add-' + when, []);
+      var at = (add || drop).split(':'); var rows = rowsAt(at); var list = 'wm-add-' + at[0] + '-' + at[1];
+      var picked = add && E.actions.filter(function (a) { return a.ref === byId(list).value; })[0];
+      if (add && !picked) return byId(list).focus();
+      if (add) rows.push(Object.assign(copy(picked), { stopOnFail: false })); else rows.splice(Number(at[2]), 1);
+      return touchedNow(add ? '[data-stops="' + add + ':' + (rows.length - 1) + '"]' : '#' + list, []);
     }
     if (offer) { m = modeAt(offer); m.archived = false; return moved(offer, t('editorModos.vuelveAOfrecerse', { modo: m.name })); }
     if (action === 'default') { D.modos.forEach(function (x) { x.default = x === m; }); return moved(m.key, t('editorModos.ahoraPredeterminado', { modo: m.name })); }
@@ -712,7 +752,7 @@ function runPage(TXT, LOOPS, window, trabajando) {
     if (!E || E.busy || (!field && !check && !stops) || field === 'name' || field === 'purpose') return;
     var s = modo().steps.filter(function (y) { return y.id === estado.abierto; })[0];
     var also = [];
-    if (stops) { s[stops.split(':')[0]][Number(stops.split(':')[1])].stopOnFail = x.checked; return touchedNow('[data-stops="' + stops + '"]', []); }
+    if (stops) { rowsAt(stops.split(':'))[Number(stops.split(':')[2])].stopOnFail = x.checked; return touchedNow('[data-stops="' + stops + '"]', []); }
     if (check) also = changeCheck(s, check, x.type === 'radio' ? x.value === 'si' : x.checked);
     else if (field === 'priority') modo().priority = x.checked;
     else s.asks[field] = field === 'rounds' ? Number(x.value) : x.value;

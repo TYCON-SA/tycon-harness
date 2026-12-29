@@ -506,8 +506,8 @@ a cargar la página:
   Correr las pruebas y Preparar el pull request dicen «siempre», con candado: ningún modo los saca.
 - «Aprobar el plan» dice si el modo trae la revisión automática del plan.
 - **Antes:** y **Después:** nombran las acciones extra del modo en ese paso, con «frena si falla» si corresponde. Una que
-  no se puede correr dice por qué: no está en ningún paquete, su paquete no está activo o tiene problemas. Los pasos que
-  revisan o prueban no llevan acciones. En un paso que el modo no hace, sus acciones dicen «no corren».
+  no se puede correr dice por qué: no está en ningún paquete, su paquete no está activo o tiene problemas. En un paso que
+  el modo no hace, sus acciones dicen «no corren».
 - Debajo de los pasos, **Puede subir de nivel si…**: cada regla de tu organización que le suma a ese modo un control que
   no tiene, y si es obligatoria o se puede saltear con firma. Si las reglas no se pueden leer, lo dice con el motivo.
 
@@ -524,7 +524,8 @@ las pantallas:
 - Un paso que el modo no hace queda en un renglón, apagado, con «no lo hace». Los cuatro que ningún modo saca llevan
   candado. Un paso que una regla de tu organización le suma al modo sale punteado: «a veces, si toca algo delicado».
 - A la izquierda, las vueltas con su tope: «si hay errores, hasta 3 veces».
-- Las acciones extra van en la tarjeta de su paso: si corren antes o después, y si frenan cuando fallan.
+- Las acciones extra no son pasos: llevan un rayo y cuelgan de la tarjeta de su paso, las de antes arriba y las de después
+  abajo, en el orden en que corren. Dicen si frenan cuando fallan. Al tocar una, al costado salen las de ese lugar.
 
 Al tocar una tarjeta, al costado sale su ficha: qué hace, quién, sus vueltas, su nivel y esfuerzo donde los usa, qué
 controla adentro y sus acciones extra. Sin ficha abierta, al costado van los datos del modo: si pasa primero
@@ -548,9 +549,10 @@ conviene (lo que lee el dev al elegirlo) y si pasa primero en la fila. Se pueden
   «Revisores»: al último no se le puede apagar.
 - «Arreglar la verificación sola» se ve y se guarda, pero todavía no funciona.
 
-**Elegir las acciones extra de un paso.** También con «Editar», en la ficha de Arranque, Armar el plan, Aprobar el plan,
-Implementar y Preparar el pull request: qué corre antes y qué corre después, entre las que traen los paquetes
-([extra-actions.md](extra-actions.md)), y si frena cuando falla. Los pasos que revisan o prueban no llevan.
+**Elegir las acciones extra de un paso.** También con «Editar»: entre dos pasos hay un «+». Al tocarlo, al costado se elige
+qué corre después del de arriba y qué corre antes del de abajo, entre las que traen los paquetes
+([extra-actions.md](extra-actions.md)), y si frena cuando falla. En qué pasos se pueden poner lo dice el arnés, no la
+página. Las de un paso apagado quedan puestas y corren cuando se prende.
 
 - La página las elige, no las escribe. Si no hay ninguna, da la frase para pedírsela a tu agente de código.
 - Una que no se puede poner sale en gris, con el motivo. Una que el modo ya tenía y no se encuentra queda en su lugar, y
