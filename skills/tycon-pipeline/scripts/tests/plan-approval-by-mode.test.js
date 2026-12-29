@@ -34,6 +34,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+// la casa de prueba, antes de cargar el arnés: lo que se mide en este proceso no lee la configuración ni el estado de quien
+// la corre, y los guiones no heredan sus variables
+const CASA = require('../../../../scripts/lib/lab-home.js').casaDePrueba('plan-approval-by-mode');
+for (const k of Object.keys(process.env)) if (!(k in CASA.env)) delete process.env[k];
+Object.assign(process.env, CASA.env);
 const MR = require('./lib/mode-run.js');
 
 const { RAIZ, SCRIPTS, git, modo } = MR;
@@ -49,14 +54,12 @@ const WMC = require(path.join(LIB, 'work-mode-choice.js'));
 const DS = require(path.join(LIB, 'delegated-signing.js'));
 const DR = require(path.join(LIB, 'delegation-routing.js'));
 const OA = require(path.join(LIB, 'owner-approvals.js'));
-const AWAY = require(path.join(LIB, 'owner-away.js'));
 const ow = require(path.join(LIB, 'owner-window.js'));
 const sl = require(path.join(LIB, 'signature-list.js'));
-const COORDINACION = require(path.join(RAIZ, 'scripts', 'tools', 'coordination.js'));
 const LAB = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'product-lab.js'));
 const VENTANA = path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js');
 const { arbolDelFreno } = require(VENTANA);
-test.after(() => MR.limpiar());
+test.after(() => { MR.limpiar(); CASA.limpiar(); });
 
 const SIN_REGISTRO = 'sin-registro-de-aprobaciones';
 const SIN_PLAN = 'sin-aprobacion-del-plan';
@@ -333,7 +336,7 @@ function cierraSoloConElAprobado(sid, firma) {
   const { planApproval } = E.leer(sid);
   assert.match(JSON.stringify(planApproval), new RegExp(`aprobado-con-notas.*lanzada por la sesión ${firma}`));
   const lineas = lineasDelPedido(E);
-  assert.ok(lineas.some((l) => /^Aprobó el plan: la revisión automática \(.+\) · lo elige el modo$/.test(l)), lineas.join('\n'));
+  assert.ok(lineas.some((l) => l === 'Aprobó el plan: la revisión automática (aprobado) · lo elige el modo'), lineas.join('\n'));
 }
 test('T10 LaPropiaSesion_CierraSoloConElAprobadoDeLaRevision @story-9.10 @ac-9 @ac-10', () => cierraSoloConElAprobado('s-pm10', 's-pm10'));
 test('T11 LaCoordinadora_CierraSoloConElAprobado_YElPedidoLoDice @story-9.10 @ac-9 @ac-10 @ac-14', () => cierraSoloConElAprobado('s-pm11', COORD));
@@ -426,12 +429,10 @@ test('T13 PersonaAusente_EsperaEnSuLista_YLaOtraSigue @story-9.10 @ac-12', { ski
   assert.ok(pedida.texto.includes(motivo), pedida.texto);
   // lo que ve la coordinadora con owner-next: es de la persona, y no se le muestra a quien no está
   assert.deepEqual([sigue.tipo, sigue.firma, sigue.destino], ['firma', 'plan-approval', 's-espera'], JSON.stringify(sigue));
-  const marca = AWAY.get({ estado: E.estado() }).mark;
-  assert.ok(marca, 'la persona sigue ausente');
-  const texto = COORDINACION.ownerNextText(sigue, COORD, null, marca);
-  assert.match(texto, /El dueño está ausente .*: no muestres el cuadro de opciones/);
-  assert.doesNotMatch(texto, /AskUserQuestion/);
-  assert.match(COORDINACION.ownerNextPlans({ home: E.casa, sesion: COORD }).join('\n'), /s-espera.*espera su aprobación.*lo aprueba la persona/);
+  // `owner-next` de verdad: lee solo que la persona no está. Lo corre la sesión del renglón, que también lo ve
+  const pasada = ok(E.correr('../../../scripts/tools/coordination.js', ['owner-next'], 's-espera')).stdout;
+  assert.ok(pasada.includes(`Renglón ${sigue.id}. El dueño está ausente`), `${sigue.id}: ${pasada}`);
+  assert.doesNotMatch(pasada, /AskUserQuestion/);
   assert.equal(aprobado(E, 's-espera'), false);
 
   // la otra corrida, de rutina, la aprueba su revisión con la persona ausente
