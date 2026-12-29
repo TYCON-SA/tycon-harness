@@ -440,6 +440,39 @@ test('show por consola: «no hace falta» sale 0 por la salida normal; una falla
   assert.deepStrictEqual(err, ['No pude preparar el cuadro antes: se cayó al armarlo (sin casa). Corré el comando de siempre; si pide una firma, el freno da su cuadro.\n']);
 });
 
+// En Windows, con la máquina cargada, la lectura de procesos vence y el freno no llega a saber si daría el cuadro. `show`
+// lo dice como una falla y manda a repetir. Corre el subcomando de verdad, con un PowerShell de mentira que no termina
+// nunca: lo corta el plazo que le pone el freno, acortado
+// 🔴 mutación: sacar el renglón de `procesos-ilegibles` de `cuadroSinEfectos` → «No hace falta» y sale 0
+test('show por consola: si el freno tardó de más, sale 2, lo dice y manda a repetir; nunca «no hace falta»', (t) => {
+  const casa = casaNueva(t);
+  const { spawnSync } = require('child_process');
+  const lib = path.join(__dirname, '..', 'lib');
+  const lento = path.join(casa, 'windows-lento.js');
+  const cortes = path.join(casa, 'cortes');
+  fs.writeFileSync(lento, `Object.defineProperty(process, 'platform', { value: 'win32' });
+const cp = require('child_process');
+const original = cp.spawnSync;
+cp.spawnSync = (programa, args, o) => {
+  if (!/powershell\\.exe$/i.test(String(programa))) return original(programa, args, o);
+  const r = original(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { ...o, timeout: Math.min(o.timeout, 300) });
+  require('fs').appendFileSync(${JSON.stringify(cortes)}, String(r.error && r.error.code) + '\\n');
+  return r;
+};
+require(${JSON.stringify(path.join(lib, 'real-home.js'))}).casaDeLaCuenta = () => ${JSON.stringify(casa)};
+`);
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: SES, TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0', TYCON_WORKTREE_SWEEP: '0' };
+  for (const args of [['show', '--', ...ARGS], ['show', 'plan-approval', '--', 'complete-step', 'approve-plan', '--approved', 'dale']]) {
+    const r = spawnSync(process.execPath, ['--require', lento, path.join(lib, 'owner-decisions.js'), ...args], { cwd: casa, env, encoding: 'utf8', windowsHide: true });
+    assert.deepStrictEqual([r.status, r.stdout], [2, ''], `${args[1]}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /^El freno no terminó de mirar esta firma: tardó de más en leer los procesos de la máquina, o no los pudo leer\./);
+    assert.match(r.stderr, /No quiere decir que no haga falta el cuadro, y no se firmó nada\. Repetí el mismo comando, solo, cuando la máquina esté menos cargada/);
+    // el consejo de siempre diría lo contrario: que no lo repita
+    assert.doesNotMatch(r.stderr, /[Nn]o hace falta|no lo repitas|como siempre/);
+  }
+  assert.deepStrictEqual(fs.readFileSync(cortes, 'utf8').split('\n').filter(Boolean), ['ETIMEDOUT', 'ETIMEDOUT'], 'una lectura por pedido, cortada por su plazo');
+});
+
 test('exigir con el pase: firma por click, sin ventana ni huella, y el segundo intento se niega', (t) => {
   const casa = casaNueva(t);
   const r = pedir(casa, { cwd: process.cwd() });

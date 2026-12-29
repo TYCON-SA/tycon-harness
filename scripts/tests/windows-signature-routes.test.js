@@ -905,6 +905,27 @@ test('T22 Show_CuadroAntesDelComando_ElDelFreno_SinEscribir', (t) => {
   assert.ok(fs.existsSync(path.join(estado(despues.casa), 'owner-window', 'cuadros-dados')), 'el freno anota su marca');
 });
 
+// Sin los procesos de la máquina (la lectura venció con la máquina cargada), el freno niega antes de saber si daría el
+// cuadro. La consulta sin efectos lo cuenta como una falla que se repite, no como otra respuesta del freno.
+// 🔴 mutación: sacar el renglón de `procesos-ilegibles` de `cuadroSinEfectos` → `falla` y `retry` quedan sin poner.
+test('T24 Show_SinLeerLosProcesos_EsUnaFallaQueSeRepite', (t) => {
+  const toy = casaNueva(t);
+  const od = require('../lib/owner-decisions.js');
+  const inyectado = { arbol: null, gitBash: CON_GIT, lista: { arnes: toy.arnes, env: {} }, env: {}, topes: { delegado: 5, maximo: 8 } };
+  const ev = evento(PLAN, { permission_mode: 'default', cwd: toy.casa });
+  const pedido = { evento: ev, casa: toy.casa, plataforma: 'win32', ahora: AHORA };
+  const antes = fotoDeLaCasa(toy.raiz);
+  const r = ow.cuadroSinEfectos({ pedido, inyectado });
+  assert.deepStrictEqual([r.ok, r.falla, r.retry], [false, true, true], JSON.stringify(r));
+  assert.strictEqual(od.textoDeShow({ ...r, porComando: true }).codigo, 2);
+  // la misma causa con la que el freno niega ese comando: la consulta no la adivina
+  const negativa = ow.decidir({ pedido: { ...pedido, escapes: [] }, inyectado });
+  assert.deepStrictEqual([negativa.decision, negativa.motivo], ['deny', 'procesos-ilegibles'], negativa.texto);
+  // y el comando de la firma no se cambia por el pedido del cuadro: queda la negativa, que ya dice que se repita
+  assert.strictEqual(od.enVezDeNegar({ evento: ev, texto: negativa.texto, casa: toy.casa, env: { AI_AGENT: 'claude-code_2-1-332_agent' }, plataforma: 'win32', inyectado }), null);
+  assert.deepStrictEqual(fotoDeLaCasa(toy.raiz), antes, 'no escribió nada');
+});
+
 // La guarda del modo sin efectos va escritor por escritor (owner-window.js `sinEscribir`). Esta prueba lista cada función
 // del freno que escribe, lanza un proceso o gasta y devuelve aprobaciones: cada una tiene la guarda antes de hacerlo, o
 // está acá con el motivo por el que no la necesita. Una función nueva que escribe sin estar en ninguna de las dos listas
