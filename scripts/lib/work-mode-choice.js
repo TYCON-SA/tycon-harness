@@ -348,6 +348,9 @@ function sube(vigente, nuevo) {
     && WM.MODE_CHECKS.filter((c) => !NO_CUENTAN_PARA_SUBIR.has(c.id) && !c.onlyData).every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
 }
 
+/** ¿`nuevo` pide más que `vigente`? Con los mismos pasos y casillas, no. */
+const pideMas = (vigente, nuevo) => sube(vigente, nuevo) && !sube(nuevo, vigente);
+
 /**
  * ¿En `p` cambió sólo lo que escribe el arranque de una corrida, en el disco y en lo preparado? En el `.gitignore`, los
  * renglones que agrega al final (`ignore`: es el del repo): con uno propio, el archivo cuenta. En una historia fuera de
@@ -1389,7 +1392,7 @@ function delCaminoCorto({ r, repo, casa, sesion }) {
  * salteados). Lo corre una persona en una sesión parada en la rama del pedido: mide el núcleo de datos, arma el cuadro
  * (sólo los modos con revisores si el cambio toca el núcleo) y, con el click ya dado, escribe el registro. Con la corrida de
  * una historia en marcha en la sesión, el modo es el de esa historia; si no, el de un cambio sin historia, y si la rama
- * tiene una que pide más lo dice (`aviso`). Funciona con los modos apagados. `{ ok, archivo, registro }`, `{ ok: false, motivo, cuadro }` (mostrar el cuadro y volver a correrlo) o
+ * tiene una y este modo no pide más, dice que sigue con el suyo (`aviso`). Funciona con los modos apagados. `{ ok, archivo, registro }`, `{ ok: false, motivo, cuadro }` (mostrar el cuadro y volver a correrlo) o
  * `{ ok: false, motivo }`.
  */
 function choose(o = {}) {
@@ -1410,7 +1413,9 @@ function choose(o = {}) {
   const opciones = { ...o, ...corridaEnMarcha({ repo, base, casa, sesion: sesionDe(o) }), casa, repo, base, live: true, cambio: o.cambio || ramaDe(repo), modos, porque, presente: true, sinPendiente: true, deLaRama: liveIn(repo), presencia: { causa: null } };
   const r = record(opciones);
   const suyo = r.ok && !r.registro.historia ? vigentesDe(read({ repo, base, casa, tanda: null }).aceptados.filter((x) => x.historia))[0] : null;
-  if (suyo && !sube(suyo.copia, r.registro.copia)) r.aviso = `la historia ${una(suyo.historia, 40)} sigue con «${una(suyo.nombre, 60)}», que pide más: para cambiarle el modo, corré choose desde la sesión que la lleva`;
+  if (suyo && suyo.huella_modo !== r.registro.huella_modo && !pideMas(suyo.copia, r.registro.copia)) {
+    r.aviso = `la historia ${una(suyo.historia, 40)} sigue con «${una(suyo.nombre, 60)}», que ${sube(suyo.copia, r.registro.copia) ? 'tiene los mismos pasos' : 'pide más'}: para cambiarle el modo, corré choose desde la sesión que la lleva`;
+  }
   const deCaminos = r.ok ? delCaminoCorto({ r, repo, casa, sesion: sesionDe(o) }) : [];
   if (deCaminos.length) r.aviso = [r.aviso, ...deCaminos].filter(Boolean).join('\n');
   if (r.ok || !r.sinClick) return r;
@@ -1686,6 +1691,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
+module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, una, pideMas, onlyFromStart, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

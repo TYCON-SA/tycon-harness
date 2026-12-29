@@ -933,6 +933,25 @@ test('CambioChicoAUrgencia_ConCodigo_SePuede @story-9.11 @ac-4', () => {
   assert.equal(WMC.read({ repo: dir, casa }).vigente.nombre, 'Urgencia');
 });
 
+test('Choose_ParaUnArreglo_DiceQueLaHistoriaSigueConElSuyo_TambienConLosMismosPasos', () => {
+  const avisoDe = (deLaHistoria, delArreglo) => {
+    const casa = tmp('wmc-casa-');
+    const dir = repo();
+    const o = { casa, repo: dir, tree: perfil(), sesion: 'ses-1', ahora: AHORA };
+    assert.equal(elegir({ casa, dir, tree: o.tree, historia: '9.9', respuesta: deLaHistoria, ahora: hace(20) }).ok, true);
+    clickear(casa, 'ses-1', choose(o).cuadro.pregunta, delArreglo);
+    const r = choose(o);
+    assert.equal(r.ok, true, r.motivo);
+    assert.equal(r.registro.nombre, delArreglo);
+    return r.aviso;
+  };
+  assert.match(avisoDe('Urgencia', 'Cambio chico'), /^la historia 9\.9 sigue con «Urgencia», que tiene los mismos pasos: para cambiarle el modo, corré choose desde la sesión que la lleva$/);
+  assert.match(avisoDe('Mejora', 'Cambio chico'), /^la historia 9\.9 sigue con «Mejora», que pide más: /);
+  // el que pide más se lo cambia, y con el mismo modo no hay nada que decir
+  assert.doesNotMatch(String(avisoDe('Cambio chico', 'Mejora')), /sigue con/);
+  assert.doesNotMatch(String(avisoDe('Mejora', 'Mejora')), /sigue con/);
+});
+
 test('T26 WorkModeChoice_AtEntry_ModoYaElegido_NoPregunta', () => {
   const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
   const tree = perfil();
