@@ -10,14 +10,12 @@
 // Qué deja: por cada freno, apenas termina, su resultado en `<carpeta del evento>/<n>.json`
 // ({ file, code, stdout, stderr, how }): si el grupo se cae a mitad, lo que ya terminó no vuelve a correr.
 // Plazo de cada freno: su reloj propio de la política de fallas más un margen, o su plazo del instalador, o el de la
-// herramienta (600 s). Al vencer, o si su hilo no carga, tira o termina sin código, se lo lanza aparte como hoy y vale
-// lo que decida así; queda su línea FAILED en hook-errors.log. En su hilo, un freno con reloj propio (lib/gate-clock.js)
-// no lo arranca: el reloj sólo corre en el hilo principal. Por eso, si no decide en su hilo, aparte le toca el tope de los
-// relojes (50 s, el máximo que acepta su variable) más el margen, y decide su reloj, como hoy, aunque la variable lo
-// haya alargado.
-// Si aparte tampoco contesta a tiempo (colgado, o su reloj ya decidió y con la máquina cargada no alcanzó a salir), el
-// grupo hace lo que el freno hace al vencer su reloj: frena. Dejarlo pasar sería correr el comando sin mirarlo. La tabla
-// dice el que al vencer decide de otro modo (`al_vencer`).
+// herramienta (600 s). En su hilo, un freno con reloj propio (lib/gate-clock.js) no lo arranca: el reloj sólo corre en el
+// hilo principal. Por eso el grupo le da el tope de los relojes (50 s, el máximo que acepta su variable) más el margen, y
+// al vencer hace lo que hace su reloj: frena. No lo corre otra vez: con la máquina cargada la segunda vuelta casi siempre
+// vence también, y la persona espera el doble. Dejarlo pasar sería correr el comando sin mirarlo.
+// El freno que al vencer deja pasar (la tabla lo dice: `al_vencer`), el que no tiene reloj, y el que no carga en su hilo,
+// tira o termina sin código, se lanza aparte y vale lo que decida así; queda su línea FAILED en hook-errors.log.
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -151,7 +149,7 @@ async function runApart(member, input, { env = process.env, cwd = process.cwd(),
   return Object.assign(await runProcess(node, [member.file], input, { env, cwd, ms }), { how: 'aparte' });
 }
 
-/** Un freno en JS en su hilo: `{ code, stdout, stderr, how: 'grupo' }`, o `{ fallo }` si hay que lanzarlo aparte. */
+/** Un freno en JS en su hilo: `{ code, stdout, stderr, how: 'grupo' }`, o `{ fallo, late }`: no decidió, y si fue por tiempo. */
 function runThread(member, input, { dir, idx, ms, env }) {
   return new Promise((resolve) => {
     const outFile = path.join(dir, `${idx}.out.jsonl`);
@@ -168,7 +166,7 @@ function runThread(member, input, { dir, idx, ms, env }) {
     const timer = setTimeout(() => {
       settled = true;
       try { worker.terminate(); } catch { /* ya terminó */ }
-      resolve({ fallo: `no decidió en ${Math.round(ms / 1000)} s` });
+      resolve({ fallo: `no decidió en ${Math.round(ms / 1000)} s`, late: true });
     }, ms);
     worker.on('error', (e) => { thrown = e; });
     worker.on('exit', (code) => {
@@ -208,11 +206,13 @@ async function run({ input, members, dir, stateDir, env = process.env, cwd = pro
     let r;
     if (/\.sh$/i.test(m.file)) r = await runApart(m, input, { env, cwd, ms, platform, findBash });
     else {
-      const t = await runThread(m, input, { dir, idx, ms, env });
-      if (t.fallo) {
+      // al que tiene reloj propio le toca el tope de los relojes: su variable lo puede alargar más que la tabla
+      if (p.reloj) espero = Math.max(ms, relojMs);
+      const t = await runThread(m, input, { dir, idx, ms: espero, env });
+      // el que venció y al vencer frena, frena acá; el que dejaría pasar corre aparte antes, por si ahí lo frena
+      if (t.late && p.reloj && frenaVencido(p, m, input)) r = { code: null, timedOut: true, how: 'grupo' };
+      else if (t.fallo) {
         anotarFalla(stateDir, nombre, `${t.fallo}: lo corro aparte`);
-        // aparte, un freno con reloj propio lo arranca: le toca el tope de los relojes, para que decida su reloj
-        espero = p.reloj ? Math.max(ms, relojMs) : ms;
         r = await runApart(m, input, { env, cwd, ms: espero, platform, findBash });
       } else r = t;
     }

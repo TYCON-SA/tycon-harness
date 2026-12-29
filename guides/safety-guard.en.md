@@ -172,6 +172,12 @@ decides. It lives, with its reason and its review date, in `scripts/metrics/cont
 one stopped, by model, is shown by `scripts/metrics/controls-table.js`. The pipeline checks that stop (a `marker.js` or
 `pipeline.js` command that refuses) also have their class, marked `del_pipeline`.
 
+**A brake that runs out of time does not start over.** In Claude Code the brakes run together
+(`scripts/hooks/pre-bash.js`), and each one gets a single pass of up to 60 s. If it does not make it, the command does not
+run and the message asks the agent to repeat it once. If the same command runs out of time again within half an hour, the
+message says the machine is loaded and not to repeat it. On Windows, if the brakes already took more than 15 s, the box
+for a signature arrives with the denial, without asking the brake again.
+
 What the clock does not cover: if a brake is killed from outside, or does not start, the command passes. These hooks get
 no `onFailure` on purpose: they live in the user's folder, and a half-done update would leave every session on the
 machine without a shell. In `on-bash-write-gate.js`, on Windows or with a Node without `process.execve`, an analysis
