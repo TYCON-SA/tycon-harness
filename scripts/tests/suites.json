@@ -5453,6 +5453,24 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.24: las fechas son la única llave de los modos de trabajo: la entrada y el portón de la CI deciden por el grupo del repo, ninguna variable cambia la fecha ni el grupo, y un pedido que sólo trae documentos no pide modo. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-switch.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: el texto del modo en el pedido: sin renglones vacíos, la hora en la zona de quien eligió, los nombres simples, los dos modos de una rama que cambió y la revisión a fondo que no corrió. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-mode-pr-text.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: una corrida o un camino corto abierto antes de la fecha de los modos no pierde lo hecho ni termina pidiendo menos, y sacar la fecha no traba lo que quedó a medio hacer. Unos 30 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/modes-launch-open-runs.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las nueve de fábrica (sin tamano, decisión 353), la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-rules.test.js",
@@ -5546,6 +5564,12 @@
       "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Un modo con historia no abre; uno sin historia queda escrito en el carril y lo conserva aunque se saque el registro; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode-adhoc.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Probar en vivo un cambio sin historia (tycon-pipeline/scripts/lane-live-check.js): la constancia queda en el carril atada a su código y deja de valer si cambia; no cuentan una corrida roja, una que no midió, una que sólo corre pruebas ni una que simula el servidor; sin firma o sin lo que tiene que pasar, no corre. Unos 40 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/lane-live-check.test.js",
       "requiere": []
     },
     {

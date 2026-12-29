@@ -170,11 +170,11 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado, o uno sin historia por delegación. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** `LIVE` es `false`.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado, o uno sin historia por delegación. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 
-**Quién la usa:** las entradas, detrás de `LIVE`; `choose`, `record-process` y `copy-to`, detrás de la fase de `work-mode-gate.js`.
+**Quién la usa:** las entradas; `choose`, `record-process` y `copy-to`, según la fase de `work-mode-gate.js`.
 
 **Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `ci-gate-work-mode.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
 
@@ -184,13 +184,13 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario. Por eso la fecha prevista sólo alimenta el aviso: aunque pase, no prende nada.
 
-**Quién la usa:** el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
+**Quién la usa:** la elección del modo (`work-mode-choice.js`), el portón (`work-mode-gate.js`), la pantalla de cómo trabaja el arnés y el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
 
-**Dónde se prueba:** `scripts/tests/modes-launch.test.js`
+**Dónde se prueba:** `modes-launch.test.js`, `modes-launch-switch.test.js` y `modes-launch-open-runs.test.js`
 
 ## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
 
-**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. **Apagado:** `MODE_GATE_FROM` es `null`.
+**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. **Apagado:** hasta la fecha del grupo del repo (`modes-launch.js`). Un pedido que sólo trae documentos no pide modo.
 
 **Por qué existe:** Para que ningún pedido entre con un modo que nadie eligió.
 
@@ -200,7 +200,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-priority.js — la prioridad de un modo
 
-**Qué es:** Lee las fichas de un modo con prioridad (una por cambio y tanda, otra por tarea sin sesión, 12 horas cada una): si una sesión o un pedido tiene prioridad y qué tareas esperan. **Apagado:** sin fichas (`LIVE` en `false`), todo como siempre.
+**Qué es:** Lee las fichas de un modo con prioridad (una por cambio y tanda, otra por tarea sin sesión, 12 horas cada una): si una sesión o un pedido tiene prioridad y qué tareas esperan. **Apagado:** sin fichas (los modos apagados), todo como siempre.
 
 **Por qué existe:** Para que una urgencia vaya primero en la próxima sesión, el turno pesado y la cola de main, sin cortar lo que ya corre.
 
@@ -240,6 +240,16 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Dónde se prueba:** `run-mode-adhoc.test.js` del pipeline
 
+## skills/tycon-pipeline/scripts/lane-live-check.js — probar en vivo un cambio sin historia
+
+**Qué es:** En un camino corto firmado, corre el comando que prueba la aplicación con el mismo envoltorio que una historia (`smoke-run.sh`) y anota en el camino corto si pasó, atado a su código: si el código cambia, deja de valer. No cuenta correr sólo pruebas automáticas ni simular el servidor. Lo que pide criterios de una historia (la matriz, la guía para el tester, la prueba a mano) no corre, y lo dice.
+
+**Por qué existe:** Para que un cambio sin historia pueda mostrar que se probó andando, y sobre qué código.
+
+**Quién la usa:** la sesión, a mano: `lane-live-check.js --pass-if '<qué tiene que pasar>' -- <comando>`. La lee el freno de guardar (`mode-owed.js`).
+
+**Dónde se prueba:** `lane-live-check.test.js` del pipeline
+
 ## skills/tycon-pipeline/scripts/lib/mode-owed.js — qué pide guardar por el modo del camino corto
 
 **Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y qué le falta. Cada cosa vale con su constancia, y cambiar código después la vence. Sin modo no pide nada; lo de riesgo alto se pide igual con cualquiera; la suspensión del perfil no la apaga. Lo que sin historia todavía no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la salida de los modos (9.24).**
@@ -264,7 +274,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/extra-actions.js — acciones extra antes y después de un paso
 
-**Qué es:** Corre las acciones de un paquete que el modo pide antes o después de un paso: sin consola, con su tope, y falla si sale distinto de 0, no termina, no está disponible o cambia archivos del repo. Con «frena si falla», la corrida espera. Sin modo, nada.
+**Qué es:** Corre las acciones que el modo pide antes o después de un paso prendido, siempre de un paquete instalado. Falla si sale distinto de 0, no termina, no está disponible o cambia archivos del repo. Con «frena si falla», la ejecución espera; la firma del plan ya guardada vale.
 
 **Por qué existe:** Para que una organización sume sus pasos propios a la corrida sin tocar el arnés, desde un paquete revisado. Apagada hasta la salida de los modos (9.24): sin un modo elegido, no corre nada.
 

@@ -363,7 +363,7 @@ make you immune to repeating it. Fresh adversarial eyes are the only layer that 
 catches that kind of problem so far.
 
 **Why the story pipeline does NOT need this**: it already has it — the Step 5 advisors and the
-pipeline's adversarial pass are exactly this layer. The hole this rule closes is touching the
+pipeline's deep review are exactly this layer. The hole this rule closes is touching the
 HARNESS outside the pipeline, which is how work is done in these two repos.
 
 How it runs: the round runs in the background (6-8 min), the confirmed findings are applied before the

@@ -155,7 +155,7 @@ puede checkoutear esa branch → usar el modo normal.
   auto-removido si no cambió nada.
 - Tool `Workflow`: `agent(prompt, { isolation: 'worktree' })` — **caro** (~200-500ms de
   setup + disco por agente): usarlo SOLO cuando ≥2 agentes **mutan archivos** en paralelo
-  (migraciones masivas, codemods por lote). No aplica a los revisores ni al pase adversarial del pipeline: los
+  (migraciones masivas, codemods por lote). No aplica a los revisores ni a la revisión a fondo del pipeline: los
   hunters compilan y corren probes pero no editan el repo.
 
 ---

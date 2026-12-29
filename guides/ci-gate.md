@@ -582,11 +582,17 @@ registro lo escribe el arnés con el click de la persona al encargar, un archivo
 
 ### Las tres fases
 
-| `MODE_GATE_FROM` | Fase | Qué hace |
+La fecha es la del grupo del repo en `scripts/lib/modes-launch.js`: una para los repos del arnés y otra para los
+productos. Un repo que no se reconoce va con los productos. El día empieza a las 00:00 de la hora universal.
+
+| La fecha del grupo | Fase | Qué hace |
 |---|---|---|
-| `null` (hoy) | apagado | No lee la carpeta: la salida y el código de salida son los de antes |
-| una fecha, y hoy es antes | aviso | Muestra el modo y lo que no tuvo, y avisa lo que falta; no frena por el modo ni perdona nada |
-| una fecha, y hoy es ese día o después | freno | Frena lo que falta y deja de pedir lo que el modo no tiene |
+| `null` (hoy), o faltan más de tres días | apagado | No lee la carpeta: la salida y el código de salida son los de antes |
+| faltan tres días o menos (sólo en los productos) | aviso | Muestra el modo y lo que no tuvo, y avisa lo que falta; no frena por el modo ni perdona nada |
+| hoy es ese día o después | freno | Frena lo que falta y deja de pedir lo que el modo no tiene |
+
+Un pedido que sólo trae documentos no pide modo: todo lo que cambia está en `specs/`, `.specs/` o `docs/`, con extensión
+de documento, de imagen o de datos. Un archivo movido cuenta por sus dos lados.
 
 La fecha la pone un commit con su constancia de cambio de control. Ninguna variable ni opción de la línea de comandos
 cambia la fase.
@@ -607,7 +613,8 @@ Un registro que la base ya tenía no se cambia ni se borra: para cambiar de modo
 ### La línea del pedido y el resumen
 
 «Preparar el pull request» pone primero, en el texto del pedido, los renglones de `work-mode-choice.js pr-line` (la
-hora en UTC). La plantilla de cada plataforma le pasa ese texto al portón (`--pr-body`) y publica el resumen
+hora, en la zona de quien eligió, que queda en el registro; uno sin zona sale en UTC). Si la rama cambió de modo, el
+texto nombra también el de antes; lo que se pide lo decide sólo el vigente. La plantilla de cada plataforma le pasa ese texto al portón (`--pr-body`) y publica el resumen
 (`--summary`). Sin el texto, el portón dice «el texto del pedido no llegó al portón: la línea no se comparó», y no frena
 por eso. Cuando la ejecución cambió más de un repo, el mismo paso copia el registro a cada uno con `work-mode-choice.js
 copy-to`: el portón de cada pedido mira sólo su repo.
@@ -619,7 +626,7 @@ Sólo en freno, y sólo si todos los modos vigentes del pedido tienen el paso ap
 | Paso apagado | Deja de pedir |
 |---|---|
 | Probar en vivo | La evidencia de cierre y la evidencia atada al cambio |
-| Revisores automáticos y Revisión a fondo, los dos | El registro de autoría |
+| Revisores y Revisión a fondo, los dos | El registro de autoría |
 | Armar el plan | El registro de aprobaciones y su línea del plan |
 
 Perdona que algo FALTE. Lo que está y es malo frena en todo modo: un registro de autoría donde quien implementó revisa,

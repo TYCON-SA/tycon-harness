@@ -145,9 +145,9 @@ frena y lo dice.
 El escape `TYCON_FULL_SUITE=1` vale cuando acompaña al comando de pruebas: como prefijo, con `env`, exportado o con
 `$env:` antes en el mismo comando. Nombrarlo en un texto (un `echo`, un mensaje de commit) no lo usa.
 
-Además, con el pase adversarial de la ejecución corriendo, la sesión no corre pruebas, ni acotadas ni `node --test`:
+Además, con la revisión a fondo de la ejecución corriendo, la sesión no corre pruebas, ni acotadas ni `node --test`:
 los cazadores corren las suyas en ese rato, y una sesión que corre las propias les quita la máquina hasta que la
-herramienta los corta y sus lentes quedan sin medir. Se espera la notificación del pase. El mismo freno lo mide en
+herramienta los corta y sus lentes quedan sin medir. Se espera la notificación de esa revisión. El mismo freno lo mide en
 sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frenar, hasta que una persona decida.
 
 ## Las suites del arnés: cuántas a la vez, cuáles corren y cuáles son las lentas

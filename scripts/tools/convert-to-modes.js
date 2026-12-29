@@ -97,7 +97,7 @@ function notesOf(o, modes) {
   }
   if (o.reloop) add('models.reviewers_reloop', o.reloop, 'un modo tiene un solo nivel para todas las vueltas de revisores');
   if (o.adversarial.heavy) add('models.adversarial.heavy', o.adversarial.heavy, 'un modo no distingue una historia pesada');
-  if (o.adversarial.story) add('models.adversarial.story', o.adversarial.story, 'en un modo, el nivel de «Revisar la historia» también lo usa el validador de la historia');
+  if (o.adversarial.story) add('models.adversarial.story', o.adversarial.story, 'en un modo, el nivel de «Validar la historia» también lo usa el validador de la historia');
   if ([o.reviewers, o.adversarial.model, o.adversarial.story].some((m) => M.levelOf(m) === 'max')) out.push('nivel máximo → en un modo lo pide el dev cada vez; sin ese pedido, corre en potente');
   if (o.manual === 'required') add('qa.manual_check', o.manual, 'en un modo sin «Probar en vivo» o sin guía para el tester no se pide la prueba a mano');
   const asked = modes.filter((m) => m.steps['live-check'].on && m.steps['live-check'].checks.manual_check);

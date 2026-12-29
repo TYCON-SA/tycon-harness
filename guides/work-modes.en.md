@@ -18,8 +18,8 @@ Four come out of the box. Their names are in Spanish, as the harness shows them:
 |---|---|---|---|---|
 | Funcionalidad nueva (new feature) | full | 11 | — | no |
 | Mejora (improvement) | short | 9 | Revisar el plan (plan review), Revisión a fondo (deep review), Probar en vivo (live check) | no |
-| Cambio chico (small change) | none | 4 | Revisar la historia (story review), Revisar el plan (plan review), Revisores automáticos (automatic reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | no |
-| Urgencia (urgent) | none | 4 | Revisar la historia (story review), Revisar el plan (plan review), Revisores automáticos (automatic reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | yes |
+| Cambio chico (small change) | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | no |
+| Urgencia (urgent) | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | yes |
 
 The steps are the ones the choice box counts. «Funcionalidad nueva» is the default: it comes first in the box, and it
 is the one that runs when nobody is there to choose.
@@ -32,10 +32,10 @@ One example of each:
 - **Urgencia:** a small change that cannot wait. An error that blocks users today. With a coordinator on the machine
   (the session that hands out work to the others), its work goes first in the queue.
 
-**In every mode:** «Arranque» (start), «Programar» (coding), «Correr las pruebas de lo tocado» (running the tests of
-what changed) and «Guardar el cambio» (saving the change).
+**In every mode:** «Arranque» (start), «Implementar» (implementing), «Correr las pruebas» (running the tests) and
+«Preparar el pull request» (preparing the pull request).
 
-Besides the steps, a mode turns small checks on or off inside each step. Two belong to «Guardar el cambio»:
+Besides the steps, a mode turns small checks on or off inside each step. Two belong to «Preparar el pull request»:
 
 - «Resumen con lo difícil de deshacer» (summary of what is hard to undo): when work with a story closes, the assistant
   adds two lines: what is hardest to undo and what it decided without asking you. It comes on in «Funcionalidad

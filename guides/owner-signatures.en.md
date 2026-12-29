@@ -31,7 +31,7 @@ harness sessions and product sessions, on any machine, with no list of machines.
 - **The lists change only in the team profile**, with a pull request to that repo. An organization that wants to give a
   signature back to the person removes it from `approvals.delegated_signing` or adds it to `approvals.owner_only`.
 - **What stays with a person**: changing the controls (`control-change`), what cannot be undone and production (all of
-  level 3, with the emergency), turning off a guard or skipping the tests or the adversarial pass (all of
+  level 3, with the emergency), turning off a guard or skipping the tests or the deep review (all of
   `approvals.owner_only`: `TYCON_NEW_NAMES`, `TYCON_TEST_GATE`, `DOD_BYPASS`, `adversarial-skip`, `no-deep-review` and
   the rest), skipping «tests first» in a run (`atdd-skip`), and naming or removing the coordinator. None of those goes
   out on its own even if a profile lists it.
@@ -53,7 +53,7 @@ harness sessions and product sessions, on any machine, with no list of machines.
   daily report counts it, and the coordinator names it to the owner in the chat. Without that line it does not open. Once
   open, the session writes and saves the sensitive files its list names, by the same measure and with no need for the
   suspended mode; a sensitive file the list does not name stays blocked. The
-  list, the tests, the reviewers and the pass stay the same, and the owner still signs the entry to main. When in doubt
+  list, the tests, the reviewers and the deep review stay the same, and the owner still signs the entry to main. When in doubt
   (a repo it cannot place, an unreadable `team-repos.json`, a list mixed with a product, a risk it could not measure), a
   person opens it. Nothing changes in a product. From 6 to 8 code files, a person opens it in the harness too.
 - **The first extra round of reviewers past the cap goes without a signature**, if there is something to review and
@@ -72,7 +72,7 @@ coordinator's name it would serve nobody. The notice names the session working i
 ## The dev's key: loosening a repo's control
 
 A repo can loosen some controls with a line of its configuration: the brakes on editing code or writing stories without
-the tool (`pipeline.story_gate`, `pipeline.story_skill_gate`), the adversarial pass for the whole repo
+the tool (`pipeline.story_gate`, `pipeline.story_skill_gate`), the deep review for the whole repo
 (`deep_review: auto`), the exceptions of the browser tests and the reviewers (`business_endpoint_excludes`,
 `auto_waive`) and the save notices (`.tycon/atdd-gate` or `.tycon/story-evidence-gate` set to `off`).
 
@@ -83,7 +83,7 @@ the tool (`pipeline.story_gate`, `pipeline.story_skill_gate`), the adversarial p
 - **The pull request always says it.** Each line that loosens a control shows in the pull request summary, with who
   decided it: the dev with a click (or with their signature, naming the way, where there is no click), or written
   outside the assistant. If it turns off something the organization always
-  asks for (the pass with `deep_review.default: always`), it says that too. It does not stop the pull request.
+  asks for (the deep review with `deep_review.default: always`), it says that too. It does not stop the pull request.
 - **Turning it back on asks nothing.** Removing the line, or removing something the repo added, needs no signature; the
   pull request names it anyway.
 - **Production, deleting data and who sees what are not loosened with the key.** None of those keys touch them, and a

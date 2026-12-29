@@ -219,7 +219,7 @@ if (process.argv.includes('--renew')) {
     change(copy, path.join('scripts', 'hooks', 'extension-notices.js'), 'function main() {', "function main() {\n  process.stdout.write('un aviso nuevo\\n');");
     const said = 'Lo que este camino corto va a pedir antes de guardar:';
     change(copy, path.join(PIPELINE, 'lib', 'marker-adhoc.js'), said, 'Otra frase:');
-    change(copy, path.join('scripts', 'lib', 'work-mode-choice.js'), 'const LIVE = false;', 'const LIVE = true;');
+    change(copy, path.join('scripts', 'lib', 'modes-launch.js'), 'const MODES_FROM_PRODUCTS = null;', "const MODES_FROM_PRODUCTS = '2000-01-01';");
     // sólo los pasos que cambian con los modos prendidos, y abrir la sesión: el recorrido entero de nuevo dobla el tiempo
     const only = ['abrir-sesion', 'abrir-camino-corto', 'arranque-del-pipeline'];
     const changed = differences(photo, walk(copy, only), only);
@@ -234,7 +234,7 @@ if (process.argv.includes('--renew')) {
 
   test('ModosIncompletosEnElPerfil_AbrirLaSesionSigueCallado @story-9.10 @ac-20', () => {
     const copy = harnessCopy();
-    change(copy, path.join('scripts', 'lib', 'work-mode-choice.js'), 'const LIVE = false;', 'const LIVE = true;');
+    change(copy, path.join('scripts', 'lib', 'modes-launch.js'), 'const MODES_FROM_PRODUCTS = null;', "const MODES_FROM_PRODUCTS = '2000-01-01';");
     // un modo de la organización al que le falta un paso que esta versión conoce
     const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
     const mode = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'improvement')));
