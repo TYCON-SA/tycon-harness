@@ -1449,7 +1449,7 @@ function desdeCuando(repo) {
   return d ? `desde el ${d}` : 'desde la fecha de salida';
 }
 
-function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody = null }) {
+function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody = null, deAfuera = false }) {
   const hallazgos = [];
   const avisos = [];
   const revisadas = [];
@@ -1899,7 +1899,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
   let modo = null;
   if (fase !== 'apagado') {
     const usadas = aprobacionesDeLaBase(repo, historialDe({ repo, base, staged }));
-    const m = WMG.revisarModo({ repo, base, staged, fase, prBody, aprobacionesDeLaBase: usadas.enLaBase, sinHistorial: usadas.error });
+    const m = WMG.revisarModo({ repo, base, staged, fase, prBody, deAfuera, aprobacionesDeLaBase: usadas.enLaBase, sinHistorial: usadas.error });
     modo = m.modo;
     const desde = desdeCuando(repo);
     for (const h of m.hallazgos) {
@@ -1908,10 +1908,16 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
     }
     // en freno, el modo deja de pedir lo que falta y todos los vigentes tienen apagado; lo que está y es malo, no
     if (fase === 'freno') {
-      const pedido = (h) => !(h.story && WMG.perdona(h.regla, m.vigentes));
-      const sacados = [...hallazgos.filter((h) => !pedido(h)), ...avisos.filter((h) => !pedido(h))];
-      modo.perdonados = sacados.map((h) => `${h.regla}: ${h.archivo}`);
-      for (const lista of [hallazgos, avisos]) { const quedan = lista.filter(pedido); lista.length = 0; lista.push(...quedan); }
+      modo.perdonados = [];
+      for (const lista of [hallazgos, avisos]) {
+        const quedan = lista.filter((h) => {
+          const j = h.story ? WMG.juzgar(h, m.vigentes, { repo, base, staged, aceptados: m.aceptados }) : { perdona: false };
+          if (j.perdona) modo.perdonados.push(WMG.seguro(`${h.regla}: ${h.archivo}${j.nota ? ` — ${j.nota}` : ''}`));
+          else if (j.nota) h.mensaje += ` ${j.nota}`;
+          return !j.perdona;
+        });
+        lista.length = 0; lista.push(...quedan);
+      }
     }
     verificacion.push({ story: null, chequeo: 'modo-de-trabajo', nivel: NIVELES.REGISTRO, detalle: `en ${fase}` });
   }
@@ -2417,7 +2423,8 @@ function main() {
   // el texto del pedido (lo trae la plantilla de cada plataforma, que lo lee aparte) y el resumen de la compilación
   const prBody = arg('--pr-body', null);
   const resumenEn = arg('--summary', null);
-  const r = revisar({ repo, base, staged, prBody });
+  // la CI marca un pedido que viene de una copia ajena del repo (un fork): `true` o `1`. Cualquier otro valor es de la casa
+  const r = revisar({ repo, base, staged, prBody, deAfuera: /^(true|1)$/.test(process.env.TYCON_FROM_FORK || '') });
   if (r.modo && resumenEn) {
     const delModo = [...r.hallazgos, ...(r.avisos || [])].filter((h) => /^modo-/.test(h.regla));
     try { fs.writeFileSync(resumenEn, WMG.resumen(r.modo, delModo)); } catch (e) { console.error(`⚠ tycon-ci-gate: no pude escribir el resumen del modo en ${resumenEn} (${e.code || e.message})`); }
@@ -2435,8 +2442,9 @@ function main() {
   }
   if (r.modo) {
     console.log(`tycon-ci-gate: modo de trabajo (${r.modo.fase}; nivel: ${r.modo.verificacion}, la CI no ve el registro de aprobaciones de la máquina):`);
-    r.modo.renglones.forEach((l, i) => { console.log(`   ${l}`); console.log(`     ${r.modo.noTuvo[i]}`); });
-    if (!r.modo.renglones.length) console.log(`   ${r.modo.sinModo || 'sin registro del modo aceptado'}`);
+    r.modo.renglones.forEach((l, i) => { console.log(`   ${l}`); console.log(`     ${r.modo.noTuvo[i]}`); if (r.modo.sinComprobar[i]) console.log(`     ${r.modo.sinComprobar[i]}`); });
+    if (r.modo.deAfuera || !r.modo.renglones.length) console.log(`   ${r.modo.deAfuera || r.modo.sinModo || 'sin registro del modo aceptado'}`);
+    for (const p of r.modo.perdonados || []) console.log(`   No se pide ${p}`);
     if (r.modo.linea === 'no-comparada') console.log(`   ${WMG.SIN_CUERPO}`);
     const avisosDelModo = (r.avisos || []).filter((h) => /^modo-/.test(h.regla));
     if (avisosDelModo.length) {

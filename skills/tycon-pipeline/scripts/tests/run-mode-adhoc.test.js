@@ -4,12 +4,15 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
 /**
  * run-mode-adhoc.test.js — el camino corto con el modo de trabajo (@story-9.7, tanda b, etapa 2).
  *
- *   T22  un registro de un modo con historia («Mejora») no abre el camino corto y no escribe el carril
+ *   T22  un modo con historia elegido para el arreglo («Mejora», «Funcionalidad nueva») abre y queda en el carril; dice qué no corre
+ *   T22b el que se eligió para la historia de la rama no: abre como hoy, sin modo, y se dice
  *   T23  uno sin historia («Cambio chico») abre y deja el modo escrito en el carril
+ *   T24  lo mismo con uno de la organización, traiga los pasos que traiga
  *   T7c  el arreglo de un rojo de CI no mira el modo (9.11, criterio 7)
- *   T42  el modo se registra después de la firma, con su vía, y antes de escribir el carril; con historia, no lo escribe
+ *   T42  el modo se registra después de la firma, con su vía, y antes de escribir el carril; T42c: si una persona eligió y no se
+ *        pudo guardar o leer, no abre
  *   T10  con --for-session, el click del cuadro es de la sesión que corre el comando; T10b: repetir el pedido después
- *        del click registra el modo, y el cuadro ofrece sólo los modos sin historia; T10c: ampliar un carril viejo sin
+ *        del click registra el modo, y el cuadro ofrece todos los modos; T10c: ampliar un carril viejo sin
  *        la persona no elige un modo
  *   T9   el segundo arreglo de la rama abre: el registro del modo no cuenta como archivo fuera de la lista
  *   T26  con modo, `adhoc test` sin comando corre el portón con la base del carril y anota lo tocado; con un comando
@@ -106,10 +109,10 @@ function modoSinHistoriaCon(id, nombre, prendidos) {
 // reloj: el click del modo vence a los minutos y el guion lo mira contra la hora de la máquina; no mide cuánto tarda nada
 let reloj = Date.now() - 50 * 60000;
 /** El registro aceptado del modo `nombre` en la rama, con el click anotado como lo anota el gancho. */
-function elegir(casa, dir, nombre, sesion = 'ses-rma', tree = perfil(), tanda = null) {
+function elegir(casa, dir, nombre, sesion = 'ses-rma', tree = perfil(), tanda = null, historia = null) {
   reloj += 60000;
   const ahora = reloj;
-  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda, historia: null, repo: dir };
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda, historia, repo: dir };
   const c = WMC.askFor(o);
   const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: `toolu_${sha(c.pregunta + nombre + ahora).slice(0, 6)}`, tool_response: { answers: { [c.pregunta]: nombre } } };
   for (const r of registrosDe(evento, { ahora: ahora - 30000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
@@ -163,15 +166,11 @@ function modosPrendidos(raiz) {
   fs.writeFileSync(f, `'use strict';\n${datesCode(true)}\n`);
   return f;
 }
-/**
- * El click en el cuadro que arma `adhoc set` (sólo los modos sin historia, con su renglón), anotado como lo anota el
- * gancho para `sesion`, sin registrar nada todavía.
- */
-function clickDelCuadro(casa, dir, nombre, sesion, modos = WMC.modosActivos(perfil()).filter((m) => m.story === 'none').map((m) => m.id)) {
+/** El click en el cuadro que arma `adhoc set`, anotado como lo anota el gancho para `sesion`, sin registrar nada todavía. */
+function clickDelCuadro(casa, dir, nombre, sesion) {
   const ahora = Date.now();
   const tree = perfil();
-  const { CUADRO_SIN_HISTORIA } = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
-  const c = WMC.askFor({ live: true, ahora, presencia: null, casa, tree, sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda: null, historia: null, repo: dir, modos, porque: CUADRO_SIN_HISTORIA });
+  const c = WMC.askFor({ live: true, ahora, presencia: null, casa, tree, sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda: null, historia: null, repo: dir });
   const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: `toolu_${sha(c.pregunta + nombre + ahora).slice(0, 6)}`, tool_response: { answers: { [c.pregunta]: nombre } } };
   for (const r of registrosDe(evento, { ahora: ahora - 5000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
 }
@@ -470,15 +469,32 @@ test('T38a Carril_LaDecisionNoCargaNadaDeArriba @story-9.7', () => {
 
 // --- abrir --------------------------------------------------------------------------------------------------------
 
-test('T22 AdhocSet_ModoConHistoria_NoAbre @story-9.7 @ac-22', () => {
+test('T22 AdhocSet_ModoConHistoria_AbreConEl_YDiceLoQueVaAPedir @story-9.7 @ac-22', () => {
   const raiz = tmp('t22-');
-  const h = tmp('home-');
-  const dir = repo(raiz);
-  elegir(cuentaDe(h), dir, 'Mejora');
-  const r = pedir(h, 's22', dir, { reason: 'arreglo del combo de clientes', datos: 'sin-cambio', allowedFiles: ['src/a.js'] });
-  assert.notEqual(r.status, 0, r.stderr);
-  assert.match(r.stderr, /el modo Mejora lleva historia: arrancá la corrida con `pipeline\.js start`/);
-  assert.equal(carrilDe(h, 's22'), null, 'no escribe el carril');
+  for (const [nombre, id] of [['Mejora', 'improvement'], ['Funcionalidad nueva', 'new-feature']]) {
+    const h = tmp('home-');
+    const dir = repo(raiz, id);
+    elegir(cuentaDe(h), dir, nombre);
+    const r = pedir(h, 's22', dir, PEDIDO);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, new RegExp(`antes de tocar código, por el modo «${nombre}»: un plan aprobado por una persona`));
+    assert.match(r.stderr, new RegExp(`por el modo «${nombre}»: Revisores`), 'al abrir dice lo que va a pedir');
+    assert.equal(carrilDe(h, 's22').workMode.id, id);
+    assert.equal(adhocLog(h).find((l) => l.kind === 'ADHOC_SET').abrioConHistoria, undefined);
+    // ampliar no lo borra, ni la prueba en vivo ya hecha
+    const f = path.join(estadoDe(h), 'adhoc', 's22.json');
+    const antes = { ...carrilDe(h, 's22'), enVivo: { paso: true, huella: 'x' } };
+    fs.writeFileSync(f, JSON.stringify(antes));
+    const mas = pedir(h, 's22', dir, { ...PEDIDO, allowedFiles: ['src/a.js', 'src/b.js'] });
+    assert.equal(mas.status, 0, mas.stderr);
+    const c = carrilDe(h, 's22');
+    assert.deepEqual([c.workMode, c.enVivo], [antes.workMode, antes.enVivo]);
+    assert.equal(c.allowedFiles.length, 2);
+    // el pedido lo dice con los nombres del cuadro
+    const lineas = WMC.prLine({ repo: dir, casa: cuentaDe(h) }).lines;
+    assert.ok(lineas.includes('Aprobar el plan: falta, nadie aprobó un plan para este arreglo'), lineas.join('\n'));
+    assert.ok(!lineas.some((l) => /^Aprobación del plan|^Qué miró/.test(l)), lineas.join('\n'));
+  }
 });
 
 test('T23 AdhocSet_ModoSinHistoria_ElModoQuedaEnElCarril @story-9.7 @ac-23', () => {
@@ -507,7 +523,7 @@ test('T7c AdhocSet_RojoDeCI_NoMiraElModo @story-9.11 @ac-7', () => {
   assert.deepEqual(marcadorAdhoc.modoParaAbrir({ ciRojo: null, actual: null, otraCopia: false, leer: () => mejora }), mejora);
   // el carril que ya estaba abierto en esta copia conserva el suyo, también sin modo
   assert.equal(marcadorAdhoc.modoParaAbrir({ ciRojo: null, actual: { reason: 'x' }, otraCopia: false, leer }), null);
-  assert.deepEqual(marcadorAdhoc.modoParaAbrir({ ciRojo: null, actual: { workMode: CAMBIO_CHICO }, otraCopia: false, leer }), { workMode: CAMBIO_CHICO, historia: 'none' });
+  assert.deepEqual(marcadorAdhoc.modoParaAbrir({ ciRojo: null, actual: { workMode: CAMBIO_CHICO }, otraCopia: false, leer }), { workMode: CAMBIO_CHICO });
 });
 
 // --- el registro del modo al abrir: después de la firma y antes de escribir el carril ------------------------------
@@ -515,71 +531,53 @@ test('T7c AdhocSet_RojoDeCI_NoMiraElModo @story-9.11 @ac-7', () => {
 test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
   const visto = [];
-  const activos = () => [{ id: 'new-feature', story: 'full' }, { id: 'improvement', story: 'short' }, { id: 'small-change', story: 'none' }];
-  const fake = (registro, modosActivos = activos) => ({ liveIn: () => true, modosActivos, delegacionNoBaja: () => null, atEntry: (o) => { visto.push(o); return registro; } });
+  const fake = (registro) => ({ liveIn: () => true, delegacionNoBaja: () => null, atEntry: (o) => { visto.push(o); return registro; } });
   const sinHistoria = { workMode: CAMBIO_CHICO, historia: 'none' };
-  const comun = { repo: '/r', propia: 'ses-coord', sid: 'ses-d', destino: 'ses-d', firma: { via: 'delegacion', automatica: true } };
+  const comun = { repo: '/r', propia: 'ses-coord', sid: 'ses-d', destino: 'ses-d', ciRojo: null, yaElegido: null, firma: { via: 'delegacion', automatica: true } };
+  const abrir = (registro, leido, o = {}) => MA.modoTrasLaFirma({ ...comun, WMC: fake(registro), leer: () => leido, ...o });
   // registra con la vía de la firma y la sesión que corre el comando (la que ve el cuadro), y el carril lleva lo leído
-  const r = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'Cambio chico' } }), ciRojo: null, yaElegido: null, leer: () => sinHistoria });
+  const r = abrir({ ok: true, registro: { nombre: 'Cambio chico' } }, sinHistoria);
   assert.deepEqual(r.modoDelCarril, sinHistoria);
-  assert.equal(visto[0].sesion, 'ses-coord');
-  assert.equal(visto[0].sesionDeTrabajo, 'ses-d');
-  assert.deepEqual(visto[0].firma, { via: 'delegacion', automatica: true });
+  assert.deepEqual([visto[0].sesion, visto[0].sesionDeTrabajo, visto[0].firma], ['ses-coord', 'ses-d', { via: 'delegacion', automatica: true }]);
   assert.equal(visto[0].presente, undefined, 'al abrir, la persona ausente cuenta');
-  assert.deepEqual(visto[0].modos, ['small-change'], 'el cuadro ofrece sólo los modos sin historia');
-  assert.match(r.texto, /el camino corto lo lleva/);
+  assert.equal(visto[0].modos, undefined, 'el cuadro ofrece todos los modos');
+  assert.match(r.texto, /registrado «Cambio chico» — el camino corto lo lleva/);
   // un carril que ya estaba: sólo con el click
-  MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: false, motivo: 'falta elegir' }), ciRojo: null, yaElegido: null, soloConClick: true, leer: () => null });
-  assert.equal(visto[1].presente, true);
-  assert.deepEqual(visto[1].presencia, { causa: null });
-  visto.length = 0;
-  assert.match(r.texto, /registrado «Cambio chico»/);
+  abrir({ ok: false, motivo: 'falta elegir' }, null, { soloConClick: true });
+  assert.deepEqual([visto[1].presente, visto[1].presencia], [true, { causa: null }]);
   // en la terminal de la persona, sin sesión propia, la del pedido (como hoy)
-  MA.modoTrasLaFirma({ ...comun, propia: '_nosession', WMC: fake({ ok: true, registro: { nombre: 'x' } }), ciRojo: null, yaElegido: null, leer: () => sinHistoria });
-  assert.equal(visto[0].sesion, 'ses-d');
-  // registrado el predeterminado, de historia completa: abre como hoy, sin modo
-  const nueva = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'Funcionalidad nueva' } }), ciRojo: null, yaElegido: null, leer: () => ({ workMode: { id: 'new-feature' }, historia: 'full' }) });
-  assert.equal(nueva.modoDelCarril.comoHoy, true, 'abre como hoy, y el carril lo anota');
-  assert.equal(nueva.negado, undefined);
-  assert.match(nueva.texto, /pide historia: el camino corto abre como hoy, sin modo/);
-  // registrado pero sin leerlo en la rama: lo dice, y abre sin modo
-  const sinLeer = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'Cambio chico' } }), ciRojo: null, yaElegido: null, leer: () => null });
-  assert.equal(sinLeer.modoDelCarril, null);
-  assert.match(sinLeer.texto, /no lo leo en la rama: el camino corto abre sin modo/);
-  // la elección que se descartó sin la persona se dice, también si el modo no abre el camino corto
-  const conAviso = (historia) => MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'x' }, aviso: 'la elección «Urgencia» venció' }), ciRojo: null, yaElegido: null, leer: () => ({ workMode: CAMBIO_CHICO, historia }) }).texto;
-  assert.match(conAviso('none'), /registrado «x» — la elección «Urgencia» venció — el camino corto lo lleva/);
-  assert.match(conAviso('short'), /la elección «Urgencia» venció/);
-  // sin saber qué modos no piden historia no se ofrece el cuadro (ofrecería todos), y lo dice
-  const antes = visto.length;
-  const sinModos = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true }, () => { throw new Error('perfil roto'); }), ciRojo: null, yaElegido: null, leer: () => sinHistoria });
-  assert.equal(visto.length, antes, 'no llama al registro');
-  assert.equal(sinModos.modoDelCarril, null);
-  assert.match(sinModos.texto, /no ofrezco el cuadro: no pude leer qué modos no piden historia \(perfil roto\)/);
-  // un registro sin la lista de los modos (otra versión, o el doble de otras pruebas): el cuadro sin filtrar, como antes
-  const sinLista = { liveIn: () => true, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Cambio chico' } }; } };
-  const n0 = visto.length;
-  assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: sinLista, ciRojo: null, yaElegido: null, leer: () => sinHistoria }).modoDelCarril, sinHistoria);
-  assert.equal(visto.length, n0 + 1);
-  assert.equal(visto[n0].modos, undefined);
-  // uno de historia corta: se niega, sin carril
-  const mejora = { workMode: { id: 'improvement', nombre: 'Mejora' }, historia: 'short' };
-  assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true, registro: { nombre: 'Mejora' } }), ciRojo: null, yaElegido: null, leer: () => mejora }).negado, mejora);
+  abrir({ ok: true, registro: { nombre: 'x' } }, sinHistoria, { propia: '_nosession' });
+  assert.equal(visto[2].sesion, 'ses-d');
+  // uno con historia que eligió una persona para este cambio: lo lleva, corto o completo
+  for (const historia of ['short', 'full']) {
+    const elegido = { workMode: { id: 'x', nombre: 'X' }, historia, como: 'click' };
+    assert.deepEqual(abrir({ ok: true, registro: { nombre: 'X' } }, elegido).modoDelCarril, elegido);
+  }
+  // el predeterminado que quedó sin persona, y el de la historia de la rama: como hoy, sin modo, y lo dice
+  const nadie = abrir({ ok: true, registro: { nombre: 'Funcionalidad nueva' } }, { workMode: { id: 'new-feature' }, historia: 'full', como: 'sin-persona' });
+  assert.equal(nadie.modoDelCarril.comoHoy, true);
+  assert.match(nadie.texto, /nadie lo eligió: el camino corto abre como hoy, sin modo/);
+  const heredado = abrir({ ok: true, registro: { nombre: 'Mejora' } }, { workMode: { id: 'improvement' }, historia: 'short', como: 'click', heredado: true });
+  assert.equal(heredado.modoDelCarril.comoHoy, true);
+  assert.match(heredado.texto, /sin modo: la rama ya tenía el de su historia/);
+  // la elección que se descartó sin la persona se dice
+  assert.match(abrir({ ok: true, registro: { nombre: 'x' }, aviso: 'la elección «Urgencia» venció' }, sinHistoria).texto, /registrado «x» — la elección «Urgencia» venció — el camino corto lo lleva/);
   // sin click todavía: el cuadro, y el carril abre sin modo
-  const cuadro = MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: false, motivo: 'falta elegir', cuadro: { questions: [1] } }), ciRojo: null, yaElegido: null, leer: () => { throw new Error('no lee'); } });
-  assert.equal(cuadro.modoDelCarril, null);
+  const cuadro = abrir({ ok: false, motivo: 'falta elegir', cuadro: { questions: [1] } }, null, { leer: () => { throw new Error('no lee'); } });
+  assert.deepEqual([cuadro.modoDelCarril, cuadro.negado], [null, undefined]);
   assert.match(cuadro.texto, /cuadro/);
   // con un modo ya elegido (en el carril o en la rama) no registra otro; el rojo de CI no lo mira; apagado, nada
   const n = visto.length;
-  assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true }), ciRojo: null, yaElegido: sinHistoria, leer: () => null }).modoDelCarril, sinHistoria);
-  assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: fake({ ok: true }), ciRojo: { pedido: 17 }, yaElegido: null, leer: () => sinHistoria }), { modoDelCarril: null });
+  assert.deepEqual(abrir({ ok: true }, null, { yaElegido: sinHistoria }).modoDelCarril, sinHistoria);
+  assert.deepEqual(abrir({ ok: true }, sinHistoria, { ciRojo: { pedido: 17 } }), { modoDelCarril: null });
   assert.equal(visto.length, n, 'ni con un modo elegido ni en el rojo de CI pasa por el registro');
-  // elegido uno sin historia, otra tanda con uno de historia corta no deja abrir por delegación; de historia completa, sí
-  const conOtra = (historia, o = {}) => MA.modoTrasLaFirma({ ...comun, WMC: { ...fake({ ok: true }), delegacionNoBaja: () => ({ historia, motivo: 'la rama ya tiene otro' }) }, ciRojo: null, yaElegido: sinHistoria, leer: () => null, ...o });
-  assert.deepEqual(conOtra('short'), { modoDelCarril: null, negado: {}, texto: 'modo de trabajo: la rama ya tiene otro' });
+  // por delegación no baja lo que la rama ya tiene: de historia corta no abre; de historia completa, como hoy
+  const conOtra = (historia, o = {}) => abrir({ ok: true }, null, { yaElegido: sinHistoria, WMC: { ...fake({ ok: true }), delegacionNoBaja: () => ({ historia, motivo: 'la rama ya tiene otro' }) }, ...o });
+  assert.deepEqual(conOtra('short'), { modoDelCarril: null, negado: { reason: 'delegado-sin-modo' }, texto: 'modo de trabajo: la rama ya tiene otro' });
   assert.deepEqual(conOtra('full'), { modoDelCarril: sinHistoria });
+  assert.equal(conOtra('full', { yaElegido: { workMode: { id: 'new-feature' }, historia: 'full', como: 'click' } }).modoDelCarril.comoHoy, true);
   assert.deepEqual(conOtra('short', { firma: { via: 'click', automatica: false } }), { modoDelCarril: sinHistoria });
-  assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: null, ciRojo: null, yaElegido: null, leer: () => sinHistoria }), { modoDelCarril: null });
+  assert.deepEqual(abrir(null, sinHistoria, { WMC: null }), { modoDelCarril: null });
 });
 
 /** La marca de la persona ausente en la casa de la cuenta, donde la busca el registro del modo. */
@@ -729,84 +727,25 @@ test('AdhocSet_CiRed_NoTocaElModo', () => {
   assert.deepEqual(registrosDelModo(dir), []);
 });
 
-test('T24a AdhocSet_ModoSinHistoriaConRevisores_AbreComoHoy @story-9.7 @ac-24', () => {
-  // un modo de la organización sin historia con revisores prendidos: el camino corto todavía no los pide, así que abre
-  // como hoy, sin modo en el carril, y anota qué pedía el modo
-  const raiz = tmp('t24a-');
-  const h = tmp('home-');
-  const dir = repo(raiz);
-  elegir(cuentaDe(h), dir, 'Cambio revisado', 'ses-rma', perfil(modoSinHistoriaCon('reviewed-change', 'Cambio revisado', ['reviewers'])));
-  const r = pedir(h, 's24a', dir, PEDIDO);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(carrilDe(h, 's24a').workMode, undefined, 'el carril no lleva un modo cuyos revisores no pasan');
-  assert.deepEqual(adhocLog(h).find((l) => l.kind === 'ADHOC_SET').abrioConHistoria, { modo: 'reviewed-change', como: 'click', pide: ['reviewers'] });
-});
-test('T24d AdhocSet_ModoSinHistoriaConPlanYPruebaEnVivo_AbreComoHoy @story-9.7 @ac-24', () => {
-  // el carril lleva el modo sólo si todos sus pasos prendidos son los que el camino corto corre: el plan y la prueba en
-  // vivo tampoco corren ahí, aunque no sean revisores ni pase
-  const raiz = tmp('t24d-');
-  const h = tmp('home-');
-  const dir = repo(raiz);
-  elegir(cuentaDe(h), dir, 'Cambio planeado', 'ses-rma', perfil(modoSinHistoriaCon('planned-change', 'Cambio planeado', ['plan', 'live-check'])));
-  const r = pedir(h, 's24d', dir, PEDIDO);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(carrilDe(h, 's24d').workMode, undefined, 'el carril no lleva un modo cuyos pasos no corren');
-  assert.deepEqual(adhocLog(h).find((l) => l.kind === 'ADHOC_SET').abrioConHistoria, { modo: 'planned-change', como: 'click', pide: ['live-check', 'plan'] });
-  // y el cuadro no ofrece un modo con pasos de más, sea cual sea el paso
-  const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
-  const visto = [];
-  const activos = () => [{ id: 'small-change', story: 'none', steps: { start: { on: true }, implement: { on: true } } },
-    { id: 'planned-change', story: 'none', steps: { start: { on: true }, plan: { on: true } } },
-    { id: 'checked-change', story: 'none', steps: { 'live-check': { on: true } } }];
-  const fake = { liveIn: () => true, modosActivos: activos, atEntry: (o) => { visto.push(o); return { ok: false, motivo: 'falta elegir' }; } };
-  MA.modoTrasLaFirma({ WMC: fake, ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null, leer: () => null });
-  assert.deepEqual(visto[0].modos, ['small-change']);
-});
-test('T24b ModoSinHistoriaConPase_NoDependeDeQuienElige_NiSeOfrece @story-9.7 @ac-24', () => {
-  const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
-  const visto = [];
-  const conPase = { workMode: { id: 'reviewed-change', nombre: 'Cambio revisado' }, historia: 'none', como: 'sin-persona', pide: ['adversarial-pass'] };
-  const activos = () => [{ id: 'new-feature', story: 'full' }, { id: 'small-change', story: 'none', steps: { reviewers: { on: false } } },
-    { id: 'reviewed-change', story: 'none', steps: { 'adversarial-pass': { on: true } } }];
-  const fake = { liveIn: () => true, modosActivos: activos, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Cambio revisado' } }; } };
-  const r = MA.modoTrasLaFirma({ WMC: fake, ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null, leer: () => conPase });
-  // el cuadro no lo ofrece: elegirlo gastaría el click en un modo que el camino corto no lleva
-  assert.deepEqual(visto[0].modos, ['small-change']);
-  // elegido sin persona también abre como hoy: no depende de la respuesta del dueño sobre la noche
-  assert.equal(r.negado, undefined);
-  assert.equal(r.modoDelCarril.comoHoy, true);
-  assert.match(r.texto, /pide adversarial-pass, que el camino corto no corre: abre como hoy, sin modo, y queda anotado/);
-});
-test('T24c AdhocSet_RepetirDespuesDelClick_ModoSinHistoriaConRevisores_NoLoSuma @story-9.7 @ac-24', () => {
-  // si el cuadro llegara a ofrecer un modo sin historia que en su copia prende revisores (aquí, una lectura de los modos
-  // que los muestra apagados), repetir el pedido después del click lo registra pero el carril sigue sin modo
-  const raiz = tmp('t24c-');
-  const h = tmp('home-');
-  const dir = repo(raiz);
-  const torcido = path.join(raiz, 'urgencia-con-revisores.js');
-  const conRevisores = (on) => `(m) => (m && m.id === 'urgent' ? { ...m, steps: { ...m.steps, reviewers: { ...m.steps.reviewers, on: ${on} } } } : m)`;
-  fs.writeFileSync(torcido, [
-    "'use strict';",
-    `const WM = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'))});`,
-    `const prender = ${conRevisores(true)};`,
-    'const leerModos = WM.readModes;',
-    'WM.readModes = (o) => { const x = leerModos(o); return { ...x, all: x.all.map(prender), active: x.active.map(prender), default: prender(x.default) }; };',
-    `const W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});`,
-    datesCode(true),
-    `const apagar = ${conRevisores(false)};`,
-    'const leer = W.modosActivos;',
-    'W.modosActivos = (t) => leer(t).map(apagar);',
-    '',
-  ].join('\n'));
-  const primero = pedir(h, 's24c', dir, PEDIDO, { preload: [torcido] });
-  assert.equal(primero.status, 0, primero.stderr);
-  const antes = carrilDe(h, 's24c');
-  clickDelCuadro(cuentaDe(h), dir, 'Urgencia', 's24c', ['small-change', 'urgent']);
-  const otra = pedir(h, 's24c', dir, PEDIDO, { preload: [torcido] });
-  assert.equal(otra.status, 0, otra.stderr);
-  assert.equal(registrosDelModo(dir).length, 1, 'el click quedó registrado');
-  assert.match(otra.stderr, /no cambié nada/);
-  assert.deepEqual(carrilDe(h, 's24c'), antes, 'el carril no suma un modo cuyos revisores no pasan');
+test('T24 AdhocSet_ModoDeLaOrganizacion_AbreConEl @story-9.7 @ac-24', () => {
+  // un modo de la organización sin historia, con los pasos que tenga prendidos: el carril lo lleva y guardar los pide
+  const raiz = tmp('t24-');
+  for (const pasos of [['reviewers'], ['plan', 'live-check'], ['adversarial-pass']]) {
+    const h = tmp('home-');
+    const dir = repo(raiz, `p-${pasos[0]}`);
+    elegir(cuentaDe(h), dir, 'Cambio propio', 'ses-rma', perfil(modoSinHistoriaCon('own-change', 'Cambio propio', pasos)));
+    const r = pedir(h, 's24', dir, PEDIDO);
+    assert.equal(r.status, 0, r.stderr);
+    const c = carrilDe(h, 's24');
+    assert.equal(c.workMode.id, 'own-change');
+    for (const p of pasos) assert.ok(c.workMode.pasos.includes(p), `${p}: ${c.workMode.pasos}`);
+    // el plan sin «Aprobar el plan» no lo pide nadie, y se dice
+    assert.equal(/Sin historia, este modo no pide el plan, porque nadie lo aprueba/.test(r.stderr), pasos.includes('plan'), r.stderr);
+    assert.doesNotMatch(r.stderr, /antes de tocar código/);
+    const lineas = WMC.prLine({ repo: dir, casa: cuentaDe(h) }).lines;
+    assert.equal(lineas.includes('Sin historia no corre: Armar el plan'), pasos.includes('plan'), lineas.join('\n'));
+    assert.ok(!lineas.some((l) => l.startsWith('Aprobar el plan: falta')), lineas.join('\n'));
+  }
 });
 test('T42b AdhocSet_ModosPrendidos_SinPersona_ElPredeterminado_AbreComoHoy @story-9.7 @ac-2 @ac-22', () => {
   const raiz = tmp('t42b-');
@@ -824,44 +763,50 @@ test('T42b AdhocSet_ModosPrendidos_SinPersona_ElPredeterminado_AbreComoHoy @stor
   assert.deepEqual(adhocLog(h).find((l) => l.kind === 'ADHOC_SET').abrioConHistoria, { modo: 'new-feature', como: 'sin-persona' });
 });
 
-test('T22b AdhocSet_FuncionalidadNueva_AbreComoSinRegistro @story-9.7 @ac-2', () => {
+test('T22b AdhocSet_ElModoDeLaHistoria_AbreComoHoy_YLoDice @story-9.7 @ac-2', () => {
   const raiz = tmp('t22b-');
-  const h = tmp('home-');
-  const dir = repo(raiz);
-  elegir(cuentaDe(h), dir, 'Funcionalidad nueva');
-  const r = pedir(h, 's22b', dir, PEDIDO);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(carrilDe(h, 's22b').workMode, undefined, 'el predeterminado es el camino corto de hoy');
-  // la anotación del carril dice que abrió con un modo que pide historia, y quién lo eligió: para contarlo
-  const abierto = adhocLog(h).find((l) => l.kind === 'ADHOC_SET');
-  assert.deepEqual(abierto.abrioConHistoria, { modo: 'new-feature', como: 'click' });
+  for (const [nombre, id] of [['Funcionalidad nueva', 'new-feature'], ['Mejora', 'improvement'], ['Cambio chico', 'small-change']]) {
+    const h = tmp('home-');
+    const dir = repo(raiz, id);
+    elegir(cuentaDe(h), dir, nombre, 'ses-rma', perfil(), null, '9.9');
+    const r = pedir(h, 's22b', dir, PEDIDO);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /sin modo: la rama ya tenía el de su historia/);
+    assert.equal(carrilDe(h, 's22b').workMode, undefined, 'el camino corto de hoy');
+    // para contarlo: con qué modo de la rama abrió, y que era el de su historia
+    const abierto = adhocLog(h).find((l) => l.kind === 'ADHOC_SET');
+    assert.deepEqual(abierto.abrioConHistoria, { modo: id, como: 'click', heredado: true });
+    // el guion anota en la carpeta de estado de su casa, y el pedido lee la de la cuenta: acá son dos carpetas
+    const deLaCuenta = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(cuentaDe(h));
+    fs.mkdirSync(deLaCuenta, { recursive: true });
+    fs.copyFileSync(path.join(estadoDe(h), 'gates.log'), path.join(deLaCuenta, 'gates.log'));
+    const lineas = WMC.prLine({ repo: dir, casa: cuentaDe(h) }).lines;
+    assert.ok(lineas.includes('Arreglo sin historia en esta rama — sin modo: la rama ya tenía el de su historia'), lineas.join('\n'));
+  }
 });
 
-test('T42c Noche_LaRespuestaNoEsUnRenglon @story-9.7 @ac-22', () => {
-  // lo que decide el dueño mañana: si el predeterminado elegido sin persona abre como hoy. «No» es un renglón
-  const MA_JS = path.join(SCRIPTS, 'lib', 'marker-adhoc.js');
-  const Module = require('module');
-  const fuente = fs.readFileSync(MA_JS, 'utf8');
-  const RENGLON = /^const SIN_PERSONA_ABRE_COMO_HOY = true;$/m;
-  assert.equal((fuente.match(new RegExp(RENGLON.source, 'gm')) || []).length, 1, 'la respuesta del dueño es un solo renglón');
-  const conNo = new Module(MA_JS, module);
-  conNo.filename = MA_JS;
-  conNo.paths = Module._nodeModulePaths(path.dirname(MA_JS));
-  // compilado aparte: no entra en require.cache
-  conNo._compile(fuente.replace(RENGLON, 'const SIN_PERSONA_ABRE_COMO_HOY = false;'), MA_JS);
-  const MA = require(MA_JS);
-  const fake = { liveIn: () => true, modosActivos: () => [], atEntry: () => ({ ok: true, registro: { nombre: 'Funcionalidad nueva' } }) };
-  const comun = { WMC: fake, ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null };
-  const sinPersona = { workMode: { id: 'new-feature', nombre: 'Funcionalidad nueva' }, historia: 'full', como: 'sin-persona' };
-  const porClick = { ...sinPersona, como: 'click' };
-  // hoy («sí»): abre como hoy, con la marca para la anotación
-  assert.equal(MA.modoTrasLaFirma({ ...comun, leer: () => sinPersona }).modoDelCarril.comoHoy, true);
-  // con «no»: el elegido sin persona se niega; el que eligió una persona sigue abriendo como hoy (criterio 2)
-  assert.deepEqual(conNo.exports.modoTrasLaFirma({ ...comun, leer: () => sinPersona }).negado, sinPersona);
-  assert.equal(conNo.exports.modoTrasLaFirma({ ...comun, leer: () => porClick }).modoDelCarril.comoHoy, true);
-  // un modo sin historia con revisores, elegido sin persona, abre como hoy también con «no»: no es el predeterminado
-  const conRevisores = { workMode: { id: 'reviewed-change' }, historia: 'none', como: 'sin-persona', pide: ['reviewers'] };
-  assert.equal(conNo.exports.modoTrasLaFirma({ ...comun, leer: () => conRevisores }).modoDelCarril.comoHoy, true);
+test('T42c AdhocSet_EligioYNoQuedo_NoAbre @story-9.7 @ac-22', () => {
+  const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
+  const comun = { ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null };
+  const abrir = (registro, leido) => MA.modoTrasLaFirma({ ...comun, WMC: { atEntry: () => registro }, leer: () => leido });
+  // eligió, y no se pudo escribir; eligió, y no se puede leer; y no aparece
+  assert.deepEqual(abrir({ ok: false, motivo: 'disco lleno', elegido: 'Mejora' }).negado, { reason: 'modo-sin-guardar', motivo: 'disco lleno' });
+  assert.deepEqual(abrir({ ok: true, registro: { nombre: 'Mejora' } }, { ilegible: 'archivo cortado' }).negado, { reason: 'modo-ilegible', motivo: 'archivo cortado' });
+  assert.equal(abrir({ ok: true, registro: { nombre: 'Mejora' } }, null).negado.reason, 'modo-ilegible');
+  // nadie eligió: abre como hoy
+  assert.equal(abrir({ ok: false, motivo: 'no pude leer el perfil' }).negado, undefined);
+  // de punta a punta: la carpeta del registro no se puede leer ni escribir. No abre y dice cómo seguir
+  const raiz = tmp('t42c-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  const prendidos = { preload: [modosPrendidos(raiz)] };
+  clickDelCuadro(cuentaDe(h), dir, 'Mejora', 's42c');
+  fs.writeFileSync(path.join(dir, '.tycon', 'work-mode-choices'), 'no es una carpeta');
+  const r = pedir(h, 's42c', dir, PEDIDO, prendidos);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /no pude leer el modo de trabajo elegido \(.+\): volvé a elegirlo con `work-mode-choice\.js choose` y repetí este comando\. No abrí el camino corto\./);
+  assert.equal(carrilDe(h, 's42c'), null);
+  assert.ok(gates(h).some((g) => g.name === 'adhoc-mode' && g.reason === 'modo-ilegible'));
 });
 
 test('T10 AdhocSet_ForSession_ElClickEsDeQuienLlama @story-9.7 @ac-23', () => {
@@ -899,10 +844,10 @@ test('T10b AdhocSet_RepetirDespuesDelClick_RegistraElModo @story-9.7 @ac-23', ()
   const primero = pedir(h, 's10b', dir, PEDIDO, { preload: [prendidos] });
   assert.equal(primero.status, 0, primero.stderr);
   assert.equal(carrilDe(h, 's10b').workMode, undefined, 'sin click, abre sin modo');
-  // el cuadro ofrece sólo los modos sin historia, y dice que los demás se empiezan como historia
+  // el cuadro ofrece los mismos modos que una historia; en los de fábrica todo corre también sin ella
   const cuadro = JSON.parse(primero.stderr.split('— cuadro: ')[1].split('\n')[0]);
-  assert.deepEqual(cuadro.questions[0].options.map((o) => o.label).sort(), ['Cambio chico', 'Urgencia']);
-  assert.match(cuadro.questions[0].question, /los demás se empiezan como historia/);
+  assert.deepEqual(cuadro.questions[0].options.map((o) => o.label), ['Funcionalidad nueva', 'Mejora', 'Cambio chico', 'Urgencia']);
+  assert.ok(cuadro.questions[0].options.every((o) => !/Sin historia no corre/.test(o.description)));
   clickDelCuadro(cuentaDe(h), dir, 'Cambio chico', 's10b');
   const otra = pedir(h, 's10b', dir, PEDIDO, { preload: [prendidos] });
   assert.equal(otra.status, 0, otra.stderr);
@@ -911,26 +856,6 @@ test('T10b AdhocSet_RepetirDespuesDelClick_RegistraElModo @story-9.7 @ac-23', ()
   const tercera = pedir(h, 's10b', dir, PEDIDO, { preload: [prendidos] });
   assert.equal(tercera.status, 0, tercera.stderr);
   assert.equal(registrosDelModo(dir).length, 1);
-});
-
-test('T10d AdhocSet_RepetirDespuesDelClick_ModoConHistoria_NoLoSuma @story-9.7 @ac-22', () => {
-  // si el cuadro llegara a ofrecer un modo de historia corta (aquí, una lectura de los modos que lo da por «sin
-  // historia» y con sólo los pasos del camino corto), repetir el pedido después del click lo registra pero no lo suma al
-  // carril: sale 2 y el carril queda igual
-  const raiz = tmp('t10d-');
-  const h = tmp('home-');
-  const dir = repo(raiz);
-  const torcido = path.join(raiz, 'modos-torcidos.js');
-  const apagar = "(s) => Object.fromEntries(Object.entries(s).map(([id, p]) => [id, ['start', 'implement', 'run-tests', 'prepare-commit'].includes(id) ? p : { ...p, on: false }]))";
-  fs.writeFileSync(torcido, `'use strict';\nconst W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});\n${datesCode(true)}\nconst leer = W.modosActivos;\nconst apagar = ${apagar};\nW.modosActivos = (t) => leer(t).map((m) => (m.id === 'improvement' ? { ...m, story: 'none', steps: apagar(m.steps) } : m));\n`);
-  const primero = pedir(h, 's10d', dir, PEDIDO, { preload: [torcido] });
-  assert.equal(primero.status, 0, primero.stderr);
-  const antes = carrilDe(h, 's10d');
-  clickDelCuadro(cuentaDe(h), dir, 'Mejora', 's10d', ['improvement', 'small-change', 'urgent']);
-  const otra = pedir(h, 's10d', dir, PEDIDO, { preload: [torcido] });
-  assert.equal(otra.status, 2, otra.stderr);
-  assert.match(otra.stderr, /el modo Mejora lleva historia: este camino corto sigue sin modo/);
-  assert.deepEqual(carrilDe(h, 's10d'), antes, 'el carril no cambia');
 });
 
 test('T10c AdhocSet_CarrilViejo_AmpliarSinPersona_NoEligeUnModo @story-9.7 @story-9.24', () => {
@@ -956,10 +881,10 @@ test('Carril_SinModo_GuardaYEsperaEnElPedido @story-9.24 @ac-27', () => {
   assert.doesNotMatch(abrir('s24'), /modo de trabajo/, 'sin la fecha no pregunta');
   const antes = carrilDe(h, 's24');
   const prendidos = { preload: [modosPrendidos(raiz)] };
-  // con la persona, el cuadro sale con «Cambio chico» primero y el arreglo sigue abierto igual
+  // con la persona, sale el cuadro entero y el arreglo sigue abierto igual
   const dicho = abrir('s24', prendidos);
   const q = JSON.parse(dicho.match(/cuadro: (\{.*\})/)[1]).questions[0];
-  assert.equal(q.options[0].label, 'Cambio chico');
+  assert.equal(q.options.length, 4);
   assert.deepEqual(carrilDe(h, 's24'), antes);
   // sin la persona no elige solo
   const estadoDeLaCuenta = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(cuentaDe(h));
@@ -1002,7 +927,7 @@ test('Carril_ComoHoyConModoRegistrado_NoVuelveAPreguntar @story-9.24 @ac-27', ()
   const raiz = tmp('t24-');
   const h = tmp('home-');
   const dir = repo(raiz);
-  elegir(cuentaDe(h), dir, 'Funcionalidad nueva');
+  elegir(cuentaDe(h), dir, 'Funcionalidad nueva', 'ses-rma', perfil(), null, '9.9');
   const prendidos = { preload: [modosPrendidos(raiz)] };
   for (const vez of ['al abrir', 'al repetirlo']) {
     const r = pedir(h, 's24', dir, PEDIDO, prendidos);
@@ -1063,6 +988,34 @@ test('T26 AdhocTest_ConModo_CorreElPortonYAnotaLoTocado @story-9.7 @ac-26 @ac-34
   assert.match(p.huella, /^[0-9a-f]{64}$/);
   const g = guardar(dir, 's26', h);
   assert.ok(!(g && (g.texto || g.pregunta)), JSON.stringify(g));
+});
+
+test('AdhocTest_LaListaQueSeAmpliaMientrasMide_NoSePierde', () => {
+  // medir las reglas tarda: si en el medio se amplía la lista, lo que queda es la lista nueva, con la corrida anotada
+  const raiz = tmp('race-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  conCarril(h, 's-race', dir, { workMode: CAMBIO_CHICO });
+  informe(dir, conTocado({ 'src/a.js': { cubiertas: 1, medibles: 1 } }));
+  const carril = path.join(estadoDe(h), 'adhoc', 's-race.json');
+  const enElMedio = path.join(raiz, 'amplia-en-el-medio.js');
+  fs.writeFileSync(enElMedio, [
+    "'use strict';",
+    "const fs = require('fs');",
+    `const m = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'rule-check.js'))});`,
+    `const f = ${JSON.stringify(carril)};`,
+    'm.alProbarElCarril = () => {',
+    "  const c = JSON.parse(fs.readFileSync(f, 'utf8'));",
+    "  fs.writeFileSync(f, JSON.stringify({ ...c, allowedFiles: [...c.allowedFiles, 'nuevo.js'], firmadaEn: 'la-nueva' }));",
+    '  return { medido: true };',
+    '};',
+    '',
+  ].join('\n'));
+  const r = marker(h, 's-race', ['adhoc', 'test'], dir, { preload: [portonFalso(raiz), enElMedio] });
+  assert.equal(r.status, 0, r.stderr);
+  const c = carrilDe(h, 's-race');
+  assert.deepEqual([c.allowedFiles.length, c.allowedFiles[1], c.firmadaEn], [2, 'nuevo.js', 'la-nueva']);
+  assert.deepEqual([c.pruebas.codigo, c.reglas], [0, { medido: true }]);
 });
 
 test('T26d Guardar_PortonSinPruebas_DiceLaSalidaConElComandoDelDev @story-9.7 @ac-26', () => {
@@ -1373,4 +1326,249 @@ test('T31 SinModo_ElCaminoCortoDeHoy @story-9.7 @ac-31', () => {
   const g = guardar(dir, 's31', h);
   assert.ok(!(g && (g.texto || g.pregunta)), JSON.stringify(g));
   assert.equal(gates(h).filter((x) => x.name === 'touched-tests').length, 0);
+});
+
+// ── cambiar de modo con el camino corto abierto ────────────────────────────────────────────────────────────────────
+
+const RM = require(path.join(SCRIPTS, 'lib', 'run-mode.js'));
+const IO = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
+/** Una casa con el modo `nombre` elegido para el arreglo; `llevar(sid, extra)` le abre un camino corto que lo lleva, y `cambiar(nombre)` hace `choose` con el click. */
+function conModoElegido(raiz, nombre) {
+  const h = tmp('home-');
+  fs.mkdirSync(path.join(estadoDe(h), 'adhoc'), { recursive: true });
+  const dir = repo(raiz, `p-${path.basename(h)}`);
+  const reg = elegir(h, dir, nombre).registro;
+  const llevar = (sid, extra = {}) => conCarril(h, sid, dir, { workMode: RM.workModeOf(reg), ...extra });
+  const base = { casa: h, repo: dir, sesion: 's1', tree: perfil(), packsDir: tmp('packs-') };
+  const cambiar = (otro) => {
+    const cuadro = WMC.choose(base).cuadro;
+    const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 's1', tool_use_id: `toolu_${sha(otro + Date.now()).slice(0, 6)}`, tool_response: { answers: { [cuadro.pregunta]: otro } } };
+    for (const x of registrosDe(evento, { ahora: Date.now() })) oa.anotar(h, { ...x, herramienta: { pid: 4242, inicio: 'x' } });
+    return WMC.choose(base);
+  };
+  const lineas = () => WMC.prLine({ repo: dir, casa: h }).lines;
+  return { h, dir, reg, llevar, cambiar, lineas, base };
+}
+const sinCodigo = (dir) => { git(dir, 'checkout', '-q', 'origin/main', '--', 'src/a.js'); };
+
+test('CambiarDeModo_Subir_CambiaLosCaminosAbiertos_YPideLoNuevo', () => {
+  const E = conModoElegido(tmp('subir-'), 'Cambio chico');
+  E.llevar('s1');
+  E.llevar('s2', { reason: 'el otro arreglo' });
+  E.llevar('s3', { reason: 'el que no tiene modo', workMode: undefined });
+  E.llevar('s4', { ciRojo: { pedido: 1 } });
+  E.llevar('s5', { trabajo: { clave: 'x', repo: E.dir, rama: 'wt/otra' } });
+  const antes = Object.fromEntries(['s1', 's2', 's3', 's4', 's5'].map((s) => [s, carrilDe(E.h, s)]));
+  assert.doesNotMatch(E.lineas().join('\n'), /^Falta|no medido, el camino/m, 'un modo sin esos pasos no dice que falten');
+  const r = E.cambiar('Mejora');
+  assert.equal(r.ok, true, r.motivo);
+  for (const s of ['s1', 's2']) {
+    const c = carrilDe(E.h, s);
+    assert.equal(c.workMode.id, 'improvement', s);
+    assert.deepEqual({ ...c, workMode: null }, { ...antes[s], workMode: null }, 'lo demás del camino corto no cambia');
+  }
+  for (const s of ['s3', 's4', 's5']) assert.deepEqual(carrilDe(E.h, s), antes[s], s);
+  assert.match(r.aviso, /también cambió el del arreglo «arreglo del combo de clientes»$/m);
+  assert.match(r.aviso, /también cambió el del arreglo «el otro arreglo», de otra sesión/);
+  assert.match(r.aviso, /«el que no tiene modo», de otra sesión sigue sin modo; para que lo lleve, repetí su `adhoc set`/);
+  assert.match(r.aviso, /^Falta: .*Revisores/m);
+  assert.match(E.lineas().join('\n'), /^Falta: .*Revisores/m);
+  assert.deepEqual(gates(E.h).filter((x) => x.name === 'adhoc-mode-changed').map((x) => [x.a, x.caminos]), [['improvement', ['s1', 's2']]]);
+  assert.match(String((guardar(E.dir, 's1', E.h) || {}).texto), /GUARDAR/, 'guardar pide lo del modo nuevo');
+});
+
+test('CambiarDeModo_Bajar_SoloSinCodigo_YNoPierdeLoQueSumoUnaRegla', () => {
+  const E = conModoElegido(tmp('bajar-'), 'Funcionalidad nueva');
+  E.llevar('s1');
+  const antes = carrilDe(E.h, 's1');
+  const no = E.cambiar('Mejora');
+  assert.equal(no.ok, false);
+  assert.match(no.motivo, /src\/a\.js/);
+  assert.deepEqual(carrilDe(E.h, 's1'), antes);
+  assert.equal(registrosDelModo(E.dir).length, 1, 'el registro tampoco cambia');
+  // sin código, baja; lo que sumó una regla y el núcleo se conserva, y un modo que no se entiende también se cambia
+  sinCodigo(E.dir);
+  const io = { ...antes, workMode: { ...antes.workMode, sumados: [{ paso: 'adversarial-pass', regla: 'x' }], nucleo: ['reviewers'] } };
+  IO.writeAdhoc(estadoDe(E.h), 's1', io);
+  IO.writeAdhoc(estadoDe(E.h), 's2', { ...antes, workMode: { id: 'otro' } });
+  fs.appendFileSync(path.join(estadoDe(E.h), 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'adhoc-lane-signed', status: 'ok', destino: 's2' })}\n`);
+  const si = E.cambiar('Cambio chico');
+  assert.equal(si.ok, true, si.motivo);
+  const c = carrilDe(E.h, 's1');
+  assert.equal(c.workMode.id, 'small-change');
+  assert.ok(c.workMode.pasos.includes('reviewers') && c.workMode.pasos.includes('adversarial-pass'), c.workMode.pasos.join());
+  assert.deepEqual([c.workMode.sumados, c.workMode.nucleo], [io.workMode.sumados, ['reviewers']]);
+  assert.equal(carrilDe(E.h, 's2').workMode.id, 'small-change');
+  assert.ok(!carrilDe(E.h, 's2').workMode.pasos.includes('reviewers'));
+});
+
+test('CambiarDeModo_Bajar_ConCodigoEnElOtroRepo_SeNiega', () => {
+  const raiz = tmp('otro-');
+  const E = conModoElegido(raiz, 'Mejora');
+  const otro = repo(raiz, 'hermano');
+  const a = E.llevar('s1', { allowedFiles: [path.join(E.dir, 'src', 'a.js'), path.join(otro, 'src', 'a.js')] });
+  sinCodigo(E.dir);
+  fs.writeFileSync(path.join(otro, 'src', 'a.js'), 'module.exports = 3;\n');
+  const antes = carrilDe(E.h, 's1');
+  const no = E.cambiar('Cambio chico');
+  assert.equal(no.ok, false);
+  assert.match(no.motivo, /hermano\/src\/a\.js/);
+  assert.deepEqual(carrilDe(E.h, 's1'), antes);
+  git(otro, 'checkout', '-q', '--', 'src/a.js');
+  assert.equal(E.cambiar('Cambio chico').ok, true, a);
+});
+
+test('CambiarDeModo_SiUnoNoSePuedeEscribir_NoCambiaNinguno', (t) => {
+  const E = conModoElegido(tmp('falla-'), 'Cambio chico');
+  E.llevar('s1');
+  E.llevar('s2');
+  const antes = ['s1', 's2'].map((s) => carrilDe(E.h, s));
+  const real = IO.writeAdhoc;
+  t.after(() => { IO.writeAdhoc = real; });
+  IO.writeAdhoc = (dir, numero, obj) => { if (numero === 's2') throw Object.assign(new Error('sin permiso'), { code: 'EACCES' }); return real(dir, numero, obj); };
+  const no = E.cambiar('Mejora');
+  assert.equal(no.ok, false);
+  assert.match(no.motivo, /no pude pasar el modo al camino corto \(EACCES\): volvé a correr choose/);
+  assert.equal(no.elegido, 'Mejora', 'quien llama sabe que una persona eligió');
+  assert.deepEqual(['s1', 's2'].map((s) => carrilDe(E.h, s)), antes);
+  assert.equal(registrosDelModo(E.dir).length, 1);
+  // el click sigue sin usar: repetir alcanza, sin volver a preguntar
+  IO.writeAdhoc = real;
+  const si = WMC.choose(E.base);
+  assert.equal(si.ok, true, si.motivo);
+  assert.deepEqual(['s1', 's2'].map((s) => carrilDe(E.h, s).workMode.id), ['improvement', 'improvement']);
+});
+
+test('CambiarDeModo_UnCaminoCortoQueNoSeLee_SeDice', () => {
+  const E = conModoElegido(tmp('roto-'), 'Cambio chico');
+  E.llevar('s1');
+  fs.writeFileSync(path.join(estadoDe(E.h), 'adhoc', 's-roto.json'), '{ "reason": ');
+  const r = E.cambiar('Mejora');
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(carrilDe(E.h, 's1').workMode.id, 'improvement');
+  assert.match(r.aviso, /no pude leer el camino corto s-roto\.json: si es de esta rama, su modo no cambió y su código no se miró/);
+  // el pedido también lo dice, y no que el camino ya está cerrado
+  const dice = () => E.lineas().filter((l) => /no medido/.test(l) && /Revisores/.test(l)).join('\n');
+  assert.match(dice(), /no medido en 1 camino\(s\) corto\(s\) de esta máquina que no se pudieron leer$/);
+  fs.unlinkSync(path.join(estadoDe(E.h), 'adhoc', 's1.json'));
+  assert.doesNotMatch(dice(), /ya está cerrado/);
+  // sin poder listarlos, el motivo no sale: trae rutas de la máquina, y el texto del pedido se publica
+  fs.rmSync(path.join(estadoDe(E.h), 'adhoc'), { recursive: true });
+  fs.symlinkSync('adhoc', path.join(estadoDe(E.h), 'adhoc'));
+  assert.match(dice(), /no medido, no se pudieron leer los caminos cortos de esta máquina$/);
+  assert.ok(!dice().includes(estadoDe(E.h)), dice());
+});
+
+test('CambiarDeModo_ConUnaHistoriaEnMarcha_ElDelArregloNoCambia', () => {
+  const E = conModoElegido(tmp('historia-'), 'Cambio chico');
+  E.llevar('s1');
+  const antes = carrilDe(E.h, 's1');
+  fs.mkdirSync(path.join(estadoDe(E.h), 'active'), { recursive: true });
+  fs.writeFileSync(path.join(estadoDe(E.h), 'active', 's1.json'), JSON.stringify({ storyId: '9.9', repoPath: E.dir, workMode: { id: 'x' } }));
+  const r = E.cambiar('Mejora');
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(r.registro.historia, '9.9');
+  assert.deepEqual(carrilDe(E.h, 's1'), antes);
+  assert.match(r.aviso, /es el de la historia 9\.9: el del arreglo «arreglo del combo de clientes» no cambia/);
+});
+
+test('SubirDeModo_DespuesDelUltimoGuardado_ElPedidoDiceLoQueFalta', () => {
+  const E = conModoElegido(tmp('ultimo-'), 'Cambio chico');
+  E.llevar('s1');
+  git(E.dir, 'add', '.');
+  commitear(E.dir, 'el arreglo');
+  const cuerpo = path.join(tmp('cuerpo-'), 'pedido.md');
+  fs.writeFileSync(cuerpo, `${E.lineas().join('\n')}\n`);
+  // el camino corto ya se cerró, y después la persona sube el modo
+  fs.unlinkSync(path.join(estadoDe(E.h), 'adhoc', 's1.json'));
+  const r = E.cambiar('Mejora');
+  assert.equal(r.ok, true, r.motivo);
+  assert.match(r.aviso, /Revisores.*: no medido, el camino corto ya está cerrado/);
+  assert.match(r.aviso, /abrí un camino corto con `marker\.js adhoc set`/);
+  git(E.dir, 'add', '.');
+  commitear(E.dir, 'el modo nuevo');
+  const porton = () => require(path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js')).revisar({ repo: E.dir, base: git(E.dir, 'rev-parse', 'origin/main'), hoy: new Date().toISOString().slice(0, 10), modeGate: 'freno', prBody: cuerpo });
+  assert.ok(porton().hallazgos.some((x) => x.regla === 'modo-linea-distinta'), 'el texto de antes no es el del registro');
+  fs.writeFileSync(cuerpo, `${E.lineas().join('\n')}\n`);
+  assert.match(fs.readFileSync(cuerpo, 'utf8'), /Revisores.*: no medido, el camino corto ya está cerrado/);
+  const bien = porton();
+  assert.ok(!bien.hallazgos.some((x) => /^modo-/.test(x.regla)), JSON.stringify(bien.hallazgos));
+  assert.match(bien.modo.sinComprobar[0], /no se comprueban acá/);
+});
+
+test('SubirDeModo_ConTodoHecho_NoDiceQueFalta', () => {
+  const E = conModoElegido(tmp('hecho-'), 'Mejora');
+  E.llevar('s1');
+  assert.match(E.lineas().join('\n'), /^Falta: /m);
+  const B = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+  const c = carrilDe(E.h, 's1');
+  const sello = { ...B.constanciaDelCarril(c), at: new Date().toISOString() };
+  IO.writeAdhoc(estadoDe(E.h), 's1', { ...c, revisores: sello, pase: sello, enVivo: { ...sello, paso: true } });
+  assert.doesNotMatch(E.lineas().join('\n'), /^Falta: |no medido, el camino/m);
+});
+
+test('ModosApagadosPorFecha_ElArregloAbiertoConModo_SiguePidiendoLoSuyo', () => {
+  const E = conModoElegido(tmp('apagado-'), 'Funcionalidad nueva');
+  E.llevar('s1');
+  const c = carrilDe(E.h, 's1');
+  // las pruebas en verde sobre lo de ahora: lo único que falta es lo del modo
+  const B = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+  IO.writeAdhoc(estadoDe(E.h), 's1', { ...c, pruebas: { codigo: 0, cuantas: 1, salida: SALIDA_VERDE, comando: 'node --test', huella: B.huellaDelCarril(c), at: new Date().toISOString() } });
+  assert.equal(WMC.LIVE, false, 'las fechas están vacías');
+  const t = String((guardar(E.dir, 's1', E.h) || {}).texto);
+  for (const falta of ['los revisores', 'la revisión a fondo', 'la prueba en vivo']) assert.ok(t.includes(falta), `${falta}: ${t}`);
+});
+
+test('LoQueNoCorreSinHistoria_SaleDeUnaSolaLista', (t) => {
+  // con un paso inventado en la lista, lo nombran el cuadro y el pedido; con la lista vacía, ninguno agrega un renglón
+  const E = conModoElegido(tmp('lista-'), 'Mejora');
+  const MO = require(path.join(SCRIPTS, 'lib', 'mode-owed.js'));
+  const real = MO.noCorreSinHistoria;
+  t.after(() => { MO.noCorreSinHistoria = real; });
+  const cuadro = () => WMC.askFor({ live: true, casa: E.h, sesion: 's9', cambio: 'wt/x', tree: perfil() }).questions[0].options.map((x) => x.description).join('\n');
+  MO.noCorreSinHistoria = () => [{ id: 'x', nombre: 'Paso inventado' }];
+  assert.match(cuadro(), /Sin historia no corre: Paso inventado/);
+  assert.ok(E.lineas().includes('Sin historia no corre: Paso inventado'), E.lineas().join('\n'));
+  MO.noCorreSinHistoria = () => [];
+  assert.doesNotMatch(`${cuadro()}\n${E.lineas().join('\n')}`, /Sin historia no corre/);
+});
+
+// ── un solo modo activo ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** Lo que se carga antes del guion: la organización con un solo modo activo, `id`. */
+function unSoloModo(raiz, id) {
+  const { FACTORY_MODES } = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
+  const tree = perfil(Object.fromEntries(FACTORY_MODES.map((m) => [m.id, { ...JSON.parse(JSON.stringify(m)), archived: m.id !== id, default: m.id === id }])));
+  const f = path.join(raiz, `solo-${id}.js`);
+  const wm = JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
+  fs.writeFileSync(f, `'use strict';\nconst W = require(${wm});\nconst de = W.readModes;\nW.readModes = (o = {}) => de({ ...o, tree: o.tree || ${JSON.stringify(tree)} });\n`);
+  return f;
+}
+
+test('UnSoloModoActivo_ElArregloAbreConEl_ConPersonaYDeNoche', () => {
+  const raiz = tmp('unico-');
+  for (const id of ['small-change', 'improvement', 'new-feature']) {
+    for (const deNocheAbre of [false, true]) {
+      const caso = `${id}, ${deNocheAbre ? 'delegado' : 'con una persona'}`;
+      const h = tmp('home-');
+      const dir = repo(raiz, `u-${id}-${deNocheAbre}`);
+      if (deNocheAbre) deNoche(h);
+      const r = pedir(h, 's-uno', dir, deNocheAbre ? DE_NOCHE : PEDIDO, { preload: [avisoEntregado(raiz), modosPrendidos(raiz), unSoloModo(raiz, id)],
+        ...(deNocheAbre ? { ventana: { delegadaPor: 'ses-coord' } } : {}) });
+      assert.equal(r.status, 0, `${caso}: ${r.stderr}`);
+      assert.equal(carrilDe(h, 's-uno').workMode.id, id, caso);
+      assert.equal(elRegistro(dir).sin_persona_por, 'only-mode', caso);
+      const W = carrilDe(h, 's-uno').workMode;
+      // sin historia, el plan lo aprueba siempre una persona, también en un modo que con historia lo deja a la revisión
+      const espera = deNocheAbre && W.pasos.includes('approve-plan');
+      assert.equal(/su plan va a esperar a que lo apruebe una persona/.test(r.stderr), espera, `${caso}: ${r.stderr}`);
+      if (id !== 'small-change') assert.ok(W.pasos.includes('approve-plan'), 'el caso que espera a una persona se prueba');
+    }
+  }
+});
+
+test('UnSoloModoActivo_UnoSinHistoria_LaHistoriaArrancaSinPausa', () => {
+  const reg = { nombre: 'Cambio chico', copia: { story: 'none' }, como: 'sin-persona' };
+  assert.equal(RM.modoAlArrancar({ vigente: { ...reg, sin_persona_por: 'only-mode' } }), null);
+  assert.equal(RM.modoAlArrancar({ vigente: { ...reg, sin_persona_por: 'delegacion' } }).id, 'modo-sin-historia');
 });

@@ -109,11 +109,11 @@ function clickear(casa, sesion, pregunta, respuesta, ahora) {
 }
 let reloj = AHORA - 50 * 60000;
 /** El registro del modo de `nombre` en la rama, como lo deja la entrada con el cuadro prendido. */
-function elegir({ casa, dir, tree = perfil(), nombre, tanda = null, sesion = 'ses-rmc' }) {
+function elegir({ casa, dir, tree = perfil(), nombre, tanda = null, sesion = 'ses-rmc', historia = '9.9' }) {
   reloj += 60000;
   const ahora = reloj;
   const cambio = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
-  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia: '9.9', repo: dir };
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia, repo: dir };
   const c = WMC.askFor(o);
   clickear(casa, sesion, c.pregunta, nombre, ahora - 30000);
   const r = WMC.record(o);
@@ -146,7 +146,7 @@ function entorno(opts = {}) {
   const escribir = (sid, m) => fs.writeFileSync(activo(sid), JSON.stringify(m));
   const log = (f) => { try { return fs.readFileSync(path.join(estado(), f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
   const arrancar = (sid, extra = []) => correr('pipeline.js', ['start', '--story', R.story, '--repo', R.dir, '--brief', '--no-autonomous', ...extra], sid);
-  const elegirAca = (nombre) => elegir({ casa, dir: R.dir, nombre });
+  const elegirAca = (nombre, o = {}) => elegir({ casa, dir: R.dir, nombre, ...o });
   return { casa, ...R, env, correr, leer, escribir, log, arrancar, activo, estado, elegirAca };
 }
 /** El marcador listo para cerrar `paso`: los anteriores del modo hechos. */
@@ -739,11 +739,15 @@ test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
   assert.deepEqual(chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id), orden.filter((id) => !sinHistoriaTambien.includes(id)));
   assert.equal(chico.find((c) => c.id === 'coverage_min').estado, 'no');
   assert.equal(RM.checksOf(MODOS_ORG['chico-con-cobertura']).find((c) => c.id === 'coverage_min').estado, 'si');
+  // lo que no aplica sale de si hubo historia, no del modo
+  const deEstado = (copia, conHistoria) => RM.checksOf(copia, { conHistoria }).filter((c) => c.estado === 'no-aplica').map((c) => c.id);
+  assert.deepEqual(deEstado(fabrica('small-change'), true), []);
+  assert.deepEqual(deEstado(fabrica('improvement'), false), chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id));
   const mejora = RM.checksOf(fabrica('improvement'));
   assert.ok(!mejora.some((c) => c.estado === 'no-aplica'), 'un modo con historia no tiene no-aplica');
   assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary']);
   const E = entorno();
-  E.elegirAca('Cambio chico');
+  E.elegirAca('Cambio chico', { historia: null });
   const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
   const noAplican = lines.find((l) => l.startsWith('No aplican sin historia: '));
   assert.equal(noAplican, `No aplican sin historia: ${chico.filter((c) => c.estado === 'no-aplica').map((c) => c.nombre).join(', ')}`, lines.join('\n'));
