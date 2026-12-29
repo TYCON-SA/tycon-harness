@@ -1446,6 +1446,61 @@ test('PlanReview_ElTopeDeRechazosEsElDelRepoYCuentaLasInformativas (T49) @story-
   assert.strictEqual(b.alDueno.llega, true);
 });
 
+test('PlanReview_ConHistoria_ElCaminoCortoSinCorridaNoCambiaNada (plan sin historia) — antes contra después: con una corrida, la revisión es la misma aunque la sesión tenga un camino corto con plan', (t) => {
+  const RM = require(path.join(SCRIPTS, 'lib', 'run-mode.js'));
+  const WM = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
+  const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'new-feature')));
+  const modoConRevision = RM.workModeOf({ copia, modo: copia.id, nombre: copia.name, huella_modo: sha(JSON.stringify(copia)), tanda: null });
+  const correr = (conCaminoCorto) => {
+    const lab = laboratorio(t, { designada: null });
+    if (conCaminoCorto) {
+      // la misma sesión con un camino corto en un modo que trae «Revisar el plan», su plan, y un pedido sin historia viejo
+      fs.mkdirSync(path.join(lab.estado, 'adhoc'), { recursive: true });
+      fs.writeFileSync(path.join(lab.estado, 'adhoc', `${DESTINO}.json`), JSON.stringify({ reason: 'arreglo', allowedFiles: [], files: [], declaredAt: '2026-12-28T00:00:00.000Z',
+        cwd: lab.repo, workMode: modoConRevision }));
+      const planSin = path.join(lab.repo, '.advisors', 'pipeline-runs', `adhoc-${DESTINO}`, 'step-02-bmad-plan.md');
+      fs.mkdirSync(path.dirname(planSin), { recursive: true });
+      fs.writeFileSync(planSin, '# Plan\n\n## Qué hace\n\n- otra cosa\n\n## Archivos\n\n- src/x.js\n');
+      fs.mkdirSync(path.join(lab.estado, 'plan-review', DESTINO), { recursive: true });
+      fs.writeFileSync(path.join(lab.estado, 'plan-review', DESTINO, `${DESTINO}.storyless.pending.json`), JSON.stringify({ numero: 'f'.repeat(32), sinHistoria: { carril: DESTINO } }));
+    }
+    lab.siLaPersonaLoPide();
+    const p = PR().preparar({ lanza: DESTINO, estado: lab.estado, home: lab.home, config: PIDE_CLICK(), cwd: lab.repo });
+    assert.strictEqual(p.codigo, 0, p.motivo);
+    const c = PR().anotar({ lanza: DESTINO, estado: lab.estado, resultado: { ...RECHAZADO, pedido: p.args.pedido }, modelo: 'opus' });
+    // lo que cambia de un laboratorio a otro: los números al azar, las horas y la carpeta de la corrida (lleva la hora)
+    const azar = new Set(['pedido', 'numero', 'hora', 'id', 'ts', 'huella', 'startedAt']);
+    // la carpeta, como queda escrita en JSON: en Windows, con la barra invertida doble
+    const base = JSON.stringify(lab.base).slice(1, -1);
+    const sinAzar = (o) => JSON.parse(JSON.stringify(o).split(base).join('<base>').replace(/pipeline-runs(\\\\|\/)9\.91-\d+/g, 'pipeline-runs$19.91-<hora>'), (k, v) => (azar.has(k) ? undefined : v));
+    return { preparo: sinAzar(p), anoto: sinAzar(c), renglones: lab.gates().map((g) => g.name), constancia: fs.existsSync(lab.constancia(DESTINO)) };
+  };
+  const antes = correr(false);
+  const despues = correr(true);
+  assert.deepStrictEqual(despues, antes);
+  assert.strictEqual(antes.constancia, true);
+  assert.ok(!antes.renglones.some((n) => /storyless/.test(n)));
+});
+
+test('PlanReview_ElTopeMalEscritoLlegaAlCuadro (T-2413) — un review.max_rounds que no vale se ve en el cuadro de la persona; uno bueno no cambia nada', (t) => {
+  const config = cfgCon({ plan_review: { routine: 'always' } });
+  const conTope = (valor) => {
+    const lab = laboratorio(t);
+    fs.mkdirSync(path.join(lab.repo, '.tycon'), { recursive: true });
+    fs.writeFileSync(path.join(lab.repo, '.tycon', 'advisors.yaml'), `review:\n  max_rounds: ${valor}\n`);
+    execFileSync('git', ['-C', lab.repo, 'add', '.tycon/advisors.yaml'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', lab.repo, 'commit', '-qm', 'tope del repo'], { stdio: 'ignore' });
+    lab.revisar(RECHAZADO);
+    return PR().lineaDelCuadro({ estado: lab.estado, destino: DESTINO, marker: markerDe(lab), config });
+  };
+  const mal = conTope('muchas');
+  assert.strictEqual(mal.linea, 'revisado, rechazado 1 vez');
+  assert.ok(mal.detalle.some((l) => /^aviso: review\.max_rounds de .+ vale «muchas»/.test(l)), mal.detalle.join('\n'));
+  const bien = conTope(2);
+  assert.strictEqual(bien.linea, 'revisado, rechazado 1 vez');
+  assert.ok(!bien.detalle.some((l) => /^aviso:/.test(l)), 'con el tope bien escrito, el cuadro de siempre');
+});
+
 test('PlanReview_LaInformativaNoTapaLaRevisionDeLaCoordinadora (T25) @story-8.221 @ac-20 — designada después, le toca lanzar la suya', (t) => {
   const lab = laboratorio(t, { designada: null });
   informativa(lab, APROBADO, PIDE_CLICK());

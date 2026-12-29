@@ -5567,6 +5567,12 @@
       "requiere": []
     },
     {
+      "__nota": "El plan de un cambio sin historia (tycon-pipeline/scripts/lib/storyless-plan.js): en un modo que trae «Aprobar el plan», el camino corto no deja escribir código hasta que una persona lo aprueba; sin modo, el freno decide como antes; la delegación no aprueba; el plan que cambia vuelve a frenar; el registro del modo ilegible frena a la vista; se miden dependencias y concurrencia. Unos 10 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/storyless-plan.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Probar en vivo un cambio sin historia (tycon-pipeline/scripts/lane-live-check.js): la constancia queda en el carril atada a su código y deja de valer si cambia; no cuentan una corrida roja, una que no midió, una que sólo corre pruebas ni una que simula el servidor; sin firma o sin lo que tiene que pasar, no corre. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lane-live-check.test.js",
