@@ -51,17 +51,19 @@ Ningún modo apaga esto:
 
 ## Cómo se elige
 
-Pedís el trabajo como siempre, y cómo lo pedís depende de si el modo lleva historia:
+Pedís el trabajo como siempre, y cómo lo pedís depende de si tiene una historia:
 
-- **Con historia** («Funcionalidad nueva» y «Mejora»): el trabajo arranca desde una historia. Si todavía no la tenés,
-  pedile al asistente que la escriba («creá una historia para …»), y después: «implementemos la story
-  specs/story-3-2.md».
-- **Sin historia** («Cambio chico» y «Urgencia»): lo pedís directo, por ejemplo «arreglá el texto del botón Guardar».
+- **Con historia**, lo usual en dos modos («Funcionalidad nueva» y «Mejora»): el trabajo arranca desde una historia. Si
+  todavía no la tenés, pedile al asistente que la escriba («creá una historia para …»), y después: «implementemos la
+  story specs/story-3-2.md».
+- **Sin historia**, lo usual en los otros dos («Cambio chico» y «Urgencia»): lo pedís directo, por ejemplo «arreglá el
+  texto del botón Guardar».
 
 Al arrancar, el arnés muestra un cuadro: «¿Con qué modo de trabajo va…?», con cada modo y lo que cuesta. Hacés click en
-uno. El asistente no puede elegir por vos, y la elección queda guardada con el cambio. Para un trabajo sin historia,
-el cuadro ofrece sólo los modos sin historia; si para una historia elegís uno sin historia, el arnés frena y te dice
-por dónde seguir.
+uno. El asistente no puede elegir por vos, y la elección queda guardada con el cambio. El cuadro ofrece los mismos modos
+con historia o sin ella. Sin historia, lo que la necesita no corre: lo dicen cada opción y el texto del pedido. Si el
+trabajo empezó sin historia y después tiene una, sigue con el modo que elegiste. Una historia también puede ir en
+«Cambio chico» o «Urgencia», sólo si lo elegís vos: si el cambio toca algo delicado, los revisores se suman igual.
 
 - **En Codex** no hay cuadro. La sesión te muestra su sello (un código que ata tu elección a esa sesión), y en tu
   terminal corrés
@@ -72,13 +74,22 @@ por dónde seguir.
   `open … --proposal <id> --why "<porqué>"` deja su propuesta anotada, y corre el predeterminado.
 - **Sin nadie para elegir,** como un trabajo de la noche, corre el predeterminado. Un arreglo sin historia que la
   coordinadora abre por tu delegación va en «Cambio chico», y el pedido lo dice.
-- **Con un solo modo,** no hay nada que elegir: no sale el cuadro.
+- **Con un solo modo activo,** no sale el cuadro: queda registrado ése, y el pedido dice que era el único. Nadie comprueba
+  que lo fuera, y por eso no baja ningún control del portón. Una rama que ya tenía otro modo lo conserva.
+- **Un pedido sin modo elegido** no se frena por eso. El portón lo dice y le pide los mismos controles que siempre.
 
 **Cambiar de modo.** Pedile al asistente que lo cambie: corre
 `node <arnés>/scripts/lib/work-mode-choice.js choose --repo <repo>` y vuelve el cuadro. Pasar a un modo que trae todo
-lo del actual, y más, vale siempre. Pasar a cualquier otro vale sólo antes de que haya código.
+lo del actual, y más, vale siempre. Pasar a cualquier otro vale sólo antes de que haya código. Un arreglo sin historia que
+esté abierto cambia con él, también el de otra sesión en la misma carpeta, y la próxima vez que se guarda se pide lo nuevo.
+Si el arreglo ya se cerró, el pedido dice qué pasos quedaron sin medir. Lo que elegís para un arreglo no le baja el modo a
+la historia de la misma rama.
+
+**Un pedido de afuera.** A un pedido que viene de una copia ajena del repo no se le pide modo, y se le piden los mismos
+controles que siempre. Si trae un modo, no le baja ninguno.
 
 **El pedido lo dice.** Su texto arranca con un renglón como «Modo de trabajo: Mejora · eligió <dev> (click) · <fecha>».
+En un repo público, ni el archivo ni el pedido llevan tu nombre: dicen «eligió la persona».
 
 ## Dónde se configura
 
@@ -95,9 +106,9 @@ trabaja», la página «Modos de trabajo» ([organization-site.md](organization-
 predeterminado todavía se escribe a mano.
 
 En cada modo, cada paso dice si va, qué controles corre adentro, cuántas vueltas de revisión tiene y con qué nivel de
-modelo. Si un repo fija sus vueltas en `review.max_rounds`, mandan las del repo. Un modo sin historia que además
-prende revisores, plan, revisión a fondo o prueba en vivo todavía no anda: ese arreglo se abre sin modo, como hoy, y
-esos pasos no corren. Para revisar lo escrito antes de proponerlo:
+modelo. Si un repo fija sus vueltas en `review.max_rounds`, mandan las del repo. Un arreglo sin
+historia también pide los revisores, la revisión a fondo y la prueba en vivo que traiga su modo; y si trae «Aprobar el
+plan», antes de tocar código te muestra un plan para que lo apruebes. Para revisar lo escrito antes de proponerlo:
 `node <arnés>/scripts/lib/work-modes.js check --tree <clon del perfil>`.
 
 Para seguir: las acciones propias que un modo corre antes o después de un paso, en

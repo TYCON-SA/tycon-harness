@@ -310,7 +310,7 @@ function alCerrar(marker, { paso, log = gatesLog } = {}) {
     // sin archivos, sólo si la historia tampoco cambió: lo que declara (riesgo_alto_por, sensible) se vuelve a leer
     if (!d.error && !d.files.length && !d.historiaCambio) return marker;
   } else res = evaluate({ story, repo: marker.repoPath, pasos });
-  return sumar(marker, res, { log, step: paso });
+  return require('./run-mode.js').stampAdded(sumar(marker, res, { log, step: paso }), { log });
 }
 
 /**

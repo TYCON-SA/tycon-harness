@@ -5453,7 +5453,7 @@
       "requiere": []
     },
     {
-      "__nota": "Historia 9.24: las fechas son la única llave de los modos de trabajo: la entrada y el portón de la CI deciden por el grupo del repo, ninguna variable cambia la fecha ni el grupo, y un pedido que sólo trae documentos no pide modo. Segundos.",
+      "__nota": "Historia 9.24: las fechas son la única llave de los modos de trabajo: la entrada y el portón de la CI deciden por el grupo del repo, ninguna variable cambia la fecha ni el grupo, y un pedido sin modo elegido no se frena por eso. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/modes-launch-switch.test.js",
       "requiere": []
@@ -5561,7 +5561,13 @@
       "requiere": []
     },
     {
-      "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Un modo con historia no abre; uno sin historia queda escrito en el carril y lo conserva aunque se saque el registro; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
+      "__nota": "Los mismos modos de trabajo con o sin historia: una persona hace una historia con cualquier modo y llega a done y pasa el portón; nadie más la baja; lo delicado suma sus controles; la historia se juzga y arranca con el modo que se eligió para ella, no con el de un arreglo de la misma rama; el cambio que empezó sin historia no vuelve a preguntar. Unos 3 min.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/same-modes-with-or-without-story.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Abre con cualquier modo elegido para el arreglo, que queda escrito en el carril y lo conserva aunque se saque el registro; elegir otro cambia los caminos abiertos, a todos o a ninguno; con un solo modo activo abre con ése; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode-adhoc.test.js",
       "requiere": []
