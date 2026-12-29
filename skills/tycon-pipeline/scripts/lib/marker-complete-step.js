@@ -1332,6 +1332,7 @@ function cierreCambiosSinDeclarar(c) {
     // una historia que no se encuentra no es «nada declarado»: la ruta llega igual y el control dice que no la leyó
     storyPath: resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null, registrados,
     consola: consola.lineas, consolaProblemas: consola.problemas, consolaApagada: process.env.TYCON_NO_RUN_CHANGE === '1',
+    conModo: !!marker.workMode, startHead: (marker.workMode && marker.workMode.startHead) || null,
   });
   for (const a of r.avisos) console.error(`⚠️  complete-step ${n}: ${a}`);
   if (!r.medido) {

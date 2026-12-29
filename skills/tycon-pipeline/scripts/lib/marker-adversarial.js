@@ -443,11 +443,15 @@ function cmdMarkAdversarialSkipped(argsGate) {
   }
   // Se cuentan como los cuenta `parseArgs` de pipeline.js: todos los `--files`, cortando en un argumento
   // vacío o que empieza con `--`. Si no, el número anotado no es el que midió el portón.
-  let archivos = 0;
+  const nombrados = [];
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] !== '--files') continue;
-    while (args[i + 1] && !String(args[i + 1]).startsWith('--')) { archivos += 1; i += 1; }
+    while (args[i + 1] && !String(args[i + 1]).startsWith('--')) { nombrados.push(String(args[i + 1])); i += 1; }
   }
+  // y con lo que la rama ya traía, que el portón suma solo a los nombrados: la misma cuenta, sin repetir sus avisos
+  const pedido = { repo: args[args.indexOf('--repo') + 1], story, files: nombrados };
+  require('./branch-files.js').addBranchFiles(pedido, { cmd: 'deep-review-gate', marker, say: () => {} });
+  const archivos = pedido.files.length;
   const abandonado = !!lanzado;
   if (abandonado && !gate.adversarial_skip) {
     console.error('marker.js mark-adversarial-skipped: el pase ya se lanzó y el portón no trae la constancia firmada: no se abandona. No se anotó nada.');
