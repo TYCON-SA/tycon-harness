@@ -124,14 +124,15 @@ function computeSpecStaleness(fm, hoyMs) {
 }
 
 /**
- * El modo de trabajo al arrancar (scripts/lib/work-mode-choice.js `atEntry`), detrás de su `LIVE`: apagado no hace nada
- * y devuelve null. Prendido, `{ linea, r }`: la línea para las acciones (el modo registrado, o el cuadro que hay que
- * mostrar) y la respuesta de `atEntry`, que decide si la corrida arranca (lib/run-mode.js `modoAlArrancar`).
+ * El modo de trabajo al arrancar (scripts/lib/work-mode-choice.js `atEntry`), desde la fecha del grupo del repo
+ * (modes-launch.js): apagado no hace nada y devuelve null. Prendido, `{ linea, r }`: la línea para las acciones (el modo
+ * registrado, o el cuadro que hay que mostrar) y la respuesta de `atEntry`, que decide si la corrida arranca
+ * (lib/run-mode.js `modoAlArrancar`).
  */
 function eleccionDelModo(o) {
   let WMC;
   try { WMC = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { return null; }
-  const r = WMC.atEntry({ live: WMC.LIVE, ...o });
+  const r = WMC.atEntry(o);
   if (!r) return null;
   if (r.ok) return { r, linea: `MODO: registrado «${r.registro.nombre}» (${path.basename(r.archivo)})${r.motivo_ficha ? ` — ${r.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}${r.aviso ? ` — ${r.aviso}` : ''}` };
   return { r, linea: `MODO: ${r.motivo}${r.cuadro && r.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: r.cuadro.questions })}` : ''}` };
@@ -713,7 +714,7 @@ function computeStart(args) {
 
   // El modo de trabajo de esta corrida (y de su tanda), ANTES de escribir el marcador: con el cuadro del modo sin
   // contestar, o con un modo sin historia, la corrida no arranca (lib/run-mode.js `modoAlArrancar`). La elección está
-  // apagada hasta la salida de los modos (el LIVE de work-mode-choice.js); sin registro, nada cambia.
+  // apagada hasta la salida de los modos (modes-launch.js); sin registro, nada cambia.
   let modo = null;
   let modoVigente = null;
   if (!pauses.length) {

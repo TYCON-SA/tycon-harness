@@ -94,7 +94,7 @@ function elegir({ casa, dir, tree, sesion = 'ses-1', cambio = 'wt/a', tanda = nu
 }
 const archivos = (dir) => { try { return fs.readdirSync(path.join(dir, '.tycon', 'work-mode-choices')).filter((f) => f.endsWith('.json')); } catch (_) { return []; } };
 const leerUno = (dir) => JSON.parse(fs.readFileSync(path.join(dir, '.tycon', 'work-mode-choices', archivos(dir)[0]), 'utf8'));
-const CLAVES = ['version', 'cambio', 'tanda', 'modo', 'nombre', 'como', 'eligio', 'propuso', 'nota', 'sin_persona_por', 'copia', 'huella_modo', 'sesion', 'en', 'cuadro'];
+const CLAVES = ['version', 'cambio', 'tanda', 'modo', 'nombre', 'como', 'eligio', 'propuso', 'nota', 'sin_persona_por', 'copia', 'huella_modo', 'sesion', 'en', 'zona', 'cuadro'];
 
 test('T1 WorkModeChoice_Cuadro_ModosYSello @story-9.5 @ac-1', () => {
   const casa = tmp('wmc-casa-');
@@ -429,11 +429,11 @@ test('T25 WorkModeChoice_ForSession_LaSesionQueVeElCuadro @story-9.5 @ac-15', ()
   // `adhoc set --for-session`: el cuadro lo ve y lo contesta la sesión que llama, así que el registro se busca con ella
   const { modoAlAbrir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'marker-adhoc.js'));
   const visto = [];
-  const fake = { LIVE: true, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Mejora' } }; } };
+  const fake = { liveIn: () => true, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Mejora' } }; } };
   modoAlAbrir({ WMC: fake, repo: '/r', quienLlama: 's1', destino: 's2' });
   assert.equal(visto.length, 1);
   assert.equal(visto[0].sesion, 's1', 'la sesión que ve el cuadro, no la destino');
-  assert.equal(visto[0].live, true);
+  assert.deepEqual([visto[0].repo, 'live' in visto[0]], ['/r', false], 'decide la fecha del grupo del repo');
   assert.equal(modoAlAbrir({ WMC: null, repo: '/r', quienLlama: 's1', destino: 's2' }), null, 'sin el módulo no pide nada');
 });
 
@@ -664,8 +664,8 @@ test('T17 WorkModeChoice_PrLine @story-9.5 @ac-20', () => {
   assert.equal(elegir({ casa, dir, tree }).ok, true);
   const c = WMC.prLine({ repo: dir, casa });
   assert.equal(c.code, 0);
-  // la hora en UTC: la máquina que arma el pedido y la CI que lo compara pueden estar en zonas distintas
-  assert.match(c.lines[0], /^Modo de trabajo: Mejora · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  // la hora, en la zona que guardó el registro: la máquina que arma el pedido y la CI que lo compara pueden estar en otras
+  assert.match(c.lines[0], /^Modo de trabajo: Mejora · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\(hora de [^)]+\))$/);
   // propuesta
   const casaP = tmp('wmc-casa-');
   const p = propuestaContestada({ casa: casaP, tree, respuestas: ['Mejora'] });
@@ -712,10 +712,11 @@ test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', () => {
   // ninguna variable de la máquina lo prende
   const r = spawnSync(process.execPath, ['-e', `process.stdout.write(String(require(${JSON.stringify(CLI)}).LIVE))`], { encoding: 'utf8', env: { ...process.env, TYCON_WORK_MODES: '1', TYCON_WORK_MODE_LIVE: '1', LIVE: 'true' } });
   assert.equal(r.stdout, 'false');
-  // las tres entradas llaman con `live: WMC.LIVE`, nunca con algo de la línea de comandos
+  // las dos entradas que saben el repo no pasan `live`: decide la fecha de su grupo. La coordinadora, con `WMC.LIVE`.
+  // Ninguna, con algo de la línea de comandos
   for (const rel of ['skills/tycon-pipeline/scripts/lib/pipeline-start.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'scripts/tools/coordination.js']) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    assert.match(src, /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
+    assert.deepEqual([...new Set(src.match(/\blive:\s*WMC\.\w+/g))], rel.endsWith('coordination.js') ? ['live: WMC.LIVE'] : [], rel);
     assert.doesNotMatch(src, /live:\s*(?:args|opts|f|process)\b/, `${rel}: nada de afuera prende el cuadro`);
   }
   // `open --mode-choice` con el cuadro apagado no abre nada
@@ -921,7 +922,7 @@ test('T26 WorkModeChoice_AtEntry_ModoYaElegido_NoPregunta', () => {
   assert.deepEqual(fs.readdirSync(vigentes).map((f) => JSON.parse(fs.readFileSync(path.join(vigentes, f), 'utf8')).sesion), ['ses-2']);
   // un segundo arreglo rápido en la misma rama
   const { modoAlAbrir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'marker-adhoc.js'));
-  const prendido = { LIVE: true, atEntry: (o) => WMC.atEntry(base({ ...o, casa, tree })) };
+  const prendido = { liveIn: () => true, atEntry: (o) => WMC.atEntry(base({ ...o, casa, tree })) };
   sigueMejora(modoAlAbrir({ WMC: prendido, repo: dir, quienLlama: 'ses-3', destino: 'ses-3' }), 'el segundo arreglo rápido');
   // abierto por otra: la prioridad es de la sesión que lo trabaja, no de la que lo abre
   sigueMejora(modoAlAbrir({ WMC: prendido, repo: dir, quienLlama: 'coord-1', destino: 'ses-4' }), 'el arreglo rápido delegado');
@@ -1243,7 +1244,7 @@ test('RecordDelegado_DuenoAusente_ModoSinHistoria', () => {
   assert.deepEqual(Object.keys(reg).sort(), CLAVES.filter((k) => k !== 'cuadro').sort());
   assert.deepEqual([reg.modo, reg.como, reg.eligio, reg.propuso, reg.sin_persona_por, reg.sesion, reg.nota],
     ['small-change', 'sin-persona', null, 'coordinadora', 'delegacion', 'ses-trabajo', 'el freno lee mal una ruta']);
-  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /^Modo de trabajo: Cambio chico · lo abrió la coordinadora por tu delegación · 2026-12-06 13:00 UTC$/);
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /^Modo de trabajo: Cambio chico · lo abrió la coordinadora por tu delegación · 2026-12-0[67] \d{2}:\d{2} (UTC|\(hora de [^)]+\))$/);
   // el segundo arreglo de la rama usa el que ya está
   firmarCarril(casa, { ahora: AHORA + 59000 });
   const otra = abrirDelegado({ casa, repo: dir, tree, ahora: AHORA + 60000 });
@@ -1520,9 +1521,8 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     assert.match(texto, /Revisores automáticos: equilibrado, esfuerzo medio/);
     assert.match(texto, /Revisión a fondo: potente, esfuerzo alto \(el modo pedía máximo\)/);
     assert.match(texto, /Revisar la historia: equilibrado, esfuerzo medio \(lo vio el gancho; el arnés había dado económico, esfuerzo bajo\)/);
-    assert.match(texto, /Revisar el plan: sin lanzamientos anotados/);
-    assert.match(texto, /Probar en vivo: lo fijó el dev en su sesión \(esfuerzo: no se sabe\)/);
-    assert.match(texto, /Programar: lo fijó el dev en su sesión \(esfuerzo: no se sabe\)/, 'sin lanzamiento del ayudante, lo hizo la sesión');
+    assert.doesNotMatch(texto, /Revisar el plan:/, 'un paso sin lanzamientos no ocupa un renglón');
+    assert.doesNotMatch(texto, /Probar en vivo:|Programar:/, 'lo que hizo la sesión no tiene dato');
     assert.ok(!/Arranque|Aprobar el plan|Guardar el cambio|Correr las pruebas/.test(lines.slice(i).join('\n')), 'ni la máquina ni la persona');
     assert.ok(!/corrió con/.test(texto));
     // un revisor en dos vueltas con modelos distintos: cada renglón se cruza con el lanzamiento de su vuelta
@@ -1551,9 +1551,9 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     // el marcador de otra tanda, o de otra historia que la rama no tocó, no presta sus lanzamientos
     const m0 = E.leer('s-prline');
     E.escribir('s-prline', { ...m0, workMode: { ...m0.workMode, tanda: 'otra-tanda' } });
-    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
     E.escribir('s-prline', { ...m0, storyPath: path.join(E.dir, 'specs', 'story-9.8-otra.md') });
-    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
     E.escribir('s-prline', m0);
     assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: equilibrado, esfuerzo medio/);
     // T-796: en un hermano que la corrida tocó, con el registro copiado, el renglón ve los lanzamientos de la corrida
@@ -1566,24 +1566,23 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     E.escribir('s-prline', { ...m0, filesTouched: [...(m0.filesTouched || []), path.join(hermano.dir, 'src', 'a.js')] });
     const enHermano = WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n');
     assert.match(enHermano, /Revisores automáticos: equilibrado, esfuerzo medio/);
-    assert.ok(!/sin lanzamientos anotados/.test(enHermano.split('\n').filter((l) => /Revisores automáticos/.test(l)).join('\n')), enHermano);
     // el marcador de otra historia que tocó el hermano, y que su rama no cambió, no presta sus lanzamientos
     E.escribir('s-prline', { ...m0, storyPath: path.join(E.dir, 'specs', 'story-9.8-otra.md'), filesTouched: [path.join(hermano.dir, 'src', 'a.js')] });
-    assert.match(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
     // un archivo de una copia anidada dentro del hermano (un worktree) es de esa copia, no del hermano
     const anidada = path.join(hermano.dir, '.claude', 'worktrees', 'x');
     fs.mkdirSync(anidada, { recursive: true });
     fs.writeFileSync(path.join(anidada, '.git'), 'gitdir: /no/existe\n');
     fs.writeFileSync(path.join(anidada, 'b.js'), '1\n');
     E.escribir('s-prline', { ...m0, filesTouched: [path.join(anidada, 'b.js')] });
-    assert.match(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
     fs.rmSync(path.join(hermano.dir, '.claude'), { recursive: true, force: true });
     // un archivo del hermano que esta rama no cambió (otra corrida lo tocó en otra rama) no presta los lanzamientos
     E.escribir('s-prline', { ...m0, filesTouched: [path.join(hermano.dir, '.tycon', 'advisors.yaml')] });
-    assert.match(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
     // un hermano que la corrida no tocó no toma prestados los lanzamientos
     E.escribir('s-prline', m0);
-    assert.match(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
     // en el repo de la corrida, el marcador propio sigue mandando
     assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: equilibrado, esfuerzo medio/);
     // un esfuerzo desconocido en el registro del gancho no llega al pedido (SEC-W8)
@@ -1601,32 +1600,38 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     fs.rmSync(registro);
     fs.mkdirSync(registro);
     assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /ojo: .*no pude leer el registro del gancho \(EISDIR\)/);
-    // el archivo que está y no se puede leer: «no medido», nunca «sin lanzamientos anotados»
+    // el archivo que está y no se puede leer: «no medido», nunca callado
     fs.rmSync(archivo);
     fs.mkdirSync(archivo);
     const ilegible = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
-    assert.match(ilegible, /Revisar la historia: no medido \(no pude leer models-launched\.jsonl/);
-    assert.ok(!/sin lanzamientos anotados/.test(ilegible), ilegible);
+    assert.match(ilegible, /Modelo y esfuerzo: no medido \(no pude leer models-launched\.jsonl/);
     assert.deepEqual(SR.readLaunches(path.join(E.dir, 'no-existe')), { rows: [], problem: null });
+    // la carpeta de las corridas está y no se puede leer: tampoco se calla
+    const corridas = path.dirname(runDir);
+    fs.renameSync(corridas, `${corridas}-aparte`);
+    fs.writeFileSync(corridas, 'no es una carpeta\n');
+    const sinCorridas = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
+    assert.match(sinCorridas, /Modelo y esfuerzo: no medido \(no pude leer la carpeta de la ejecución[;)]/);
+    assert.ok(!sinCorridas.includes(path.basename(E.dir)), 'sin rutas de la máquina: el texto se publica');
   } finally { MR13().limpiar(); }
 });
 
 test('T11b WorkModeChoice_PrLine_SinMarcador_NoDependeDeQuienLoCorre @story-9.13 @ac-11', () => {
   try {
-    // un registro sin corrida viva: «sin lanzamientos anotados», corra el renglón quien lo corra
+    // un registro sin corrida viva: no hay nada que mostrar, corra el renglón quien lo corra
     const E = MR13().entorno({ modos: {}, nombre: 'Funcionalidad nueva' });
     for (const env of [{ CLAUDE_CODE_SESSION_ID: 'x' }, { CODEX_SESSION_ID: 'x' }]) {
       const texto = WMC.prLine({ repo: E.dir, casa: E.casa, env }).lines.join('\n');
-      assert.match(texto, /Revisar la historia: sin lanzamientos anotados/, JSON.stringify(env));
+      assert.doesNotMatch(texto, /Modelo y esfuerzo/, JSON.stringify(env));
       assert.ok(!/no disponible en/.test(texto), texto);
     }
-    // un marcador ilegible pudo ser el de la rama: «no medido», no «sin lanzamientos anotados»
+    // un marcador ilegible pudo ser el de la rama: «no medido», no callado
     // la carpeta del estado que usa el arnés (crear otra la mudaría y perdería las aprobaciones del registro)
     const estado = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(E.casa);
     fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
     fs.writeFileSync(path.join(estado, 'active', 'roto.json'), '{roto');
     const conRoto = WMC.prLine({ repo: E.dir, casa: E.casa, env: { CLAUDE_CODE_SESSION_ID: 'x' } }).lines.join('\n');
-    assert.match(conRoto, /Revisar la historia: no medido \(1 marcador de ejecución ilegible\)/);
+    assert.match(conRoto, /Modelo y esfuerzo: no medido \(1 marcador de ejecución ilegible\)/);
   } finally { MR13().limpiar(); }
 });
 
@@ -1638,7 +1643,7 @@ test('T12 WorkModeChoice_PrLine_Cursor @story-9.13 @ac-12', () => {
       fila13({ paso: 'adversarial-pass', agente: 'adversarial-verify', herramienta: 'cursor', disponible: nd }),
     ] });
     const texto = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
-    for (const paso of ['Revisar la historia', 'Revisar el plan', 'Revisores automáticos', 'Revisión a fondo']) {
+    for (const paso of ['Revisores automáticos', 'Revisión a fondo']) {
       assert.match(texto, new RegExp(`${paso}: no disponible en Cursor: el modelo y el esfuerzo los eligió Cursor`), paso);
     }
     assert.ok(!/equilibrado|potente|económico/.test(texto), 'sin inventar un nivel');

@@ -335,6 +335,12 @@ function cierreOrdenDelModo(c) {
   // modo, que nunca pide un paso que el modo no tiene
   const RMODE = require('./run-mode.js');
   if (nuevo) {
+    // una corrida abierta sin modo, en un repo que ya los tiene: el paso no avanza hasta que se elija
+    const sinModo = RMODE.pideModo(marker, { sesion: estado.SID, log: (l) => appendLog('gates.log', l) });
+    if (sinModo) {
+      console.error(`marker.js complete-step ${n}: falta el modo de trabajo de esta corrida. ${sinModo.detail}${sinModo.cuadro && sinModo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: sinModo.cuadro.questions })}` : ''}`);
+      process.exit(1);
+    }
     let s = RMODE.sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
     // el núcleo: al cerrar las pruebas, un cambio que toca quién ve qué dato, borra datos o no se puede medir trae de
     // vuelta a los revisores aunque el modo no los tenga. Se vuelve a medir al cerrar «Preparar»: lo cambiado después
