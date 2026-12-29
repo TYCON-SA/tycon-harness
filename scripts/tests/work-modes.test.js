@@ -251,11 +251,12 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // arrancar una ejecución
   // y los que sólo VALIDAN contra los modos: las reglas que suman controles (9.9) leen los ids de los modos para decir
   // si una regla nombra uno que existe, y la versión que pide la capa; no deciden nada por el modo de una corrida
-  // la pestaña Configuración del sitio valida lo que se propone; no decide nada de una corrida
+  // la pestaña Configuración del sitio valida lo que se propone, y mode-changes.js escribe lo que se cambió en la página de
+  // los modos; ninguno decide nada de una corrida
   // y los que sólo MUESTRAN los modos: la pestaña «Cómo trabaja» del sitio (9.18, criterio 14) los lee para decir qué
   // pasos hace cada uno, detrás de su LIVE; no decide nada de una corrida
   const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js'),
-    path.join(ROOT, 'scripts', 'site', 'tabs', 'config.js'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'how-it-works.js')]);
+    path.join(ROOT, 'scripts', 'site', 'tabs', 'config.js'), path.join(ROOT, 'scripts', 'site', 'mode-changes.js'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'how-it-works.js')]);
   // y el que los ESCRIBE a mano: pasa las opciones viejas del perfil a los modos. Lo corre quien mantiene el perfil y
   // ninguna otra pieza lo nombra (`llaman`, abajo): no decide nada en una corrida
   const CONVIERTE = path.join(ROOT, 'scripts', 'tools', 'convert-to-modes.js');
@@ -345,7 +346,8 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   // work-mode-gate.js (el portón de CI del modo, 9.6) lee la copia del registro para escribir «No tuvo: …» en el
   // pedido, como work-mode-choice.js: no es un freno que decida con el marcador
   // convert-to-modes.js mira las casillas para pasarles las opciones viejas del perfil: lo corre una persona (T23)
-  const PERMITIDOS = ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-modes.js', 'scripts/lib/work-mode-gate.js', 'scripts/tools/convert-to-modes.js', 'skills/tycon-pipeline/scripts/lib/run-mode.js'];
+  // mode-changes.js escribe las que quien mantiene cambió en la página de los modos: no decide nada de una corrida
+  const PERMITIDOS = ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-modes.js', 'scripts/lib/work-mode-gate.js', 'scripts/site/mode-changes.js', 'scripts/tools/convert-to-modes.js', 'skills/tycon-pipeline/scripts/lib/run-mode.js'];
   assert.deepEqual(quienes.filter((f) => !PERMITIDOS.includes(f)), [], 'nadie más lee las casillas de un modo');
   const P = (f) => fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', f), 'utf8');
   const frenos = {
@@ -580,6 +582,8 @@ test('T28 WorkModes_LectoresDeLasAcciones @story-9.14 @ac-28', () => {
       if (rel === 'build/deploy-shared-skills.js') continue;
       // `actions` de otra cosa que un modo: los permisos de un espacio de seguridad de Azure DevOps
       if (rel === 'integrations/azure-devops/scripts/grant-new-product-permissions.js') continue;
+      // no las corre: vacía las de un paso que se apaga desde la página de los modos, y las nombra al revisar
+      if (rel === 'scripts/site/mode-changes.js') continue;
       const src = fs.readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       if (/\.actions\b|\[['"]actions['"]\]/.test(src)) lectores.push(rel);
     }

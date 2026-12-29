@@ -96,6 +96,10 @@ the box apply. The organization can:
 - choose which one is the default;
 - archive one: it is no longer offered and keeps what already happened with it.
 
+With work modes on, maintainers change them from the organization site, without writing the file: under "How it works",
+the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Adding one, archiving it or picking the
+default is still written by hand.
+
 In each mode, each step says whether it runs, which checks run inside it, how many review rounds it has and at which
 model level. If a repo sets its own rounds in `review.max_rounds`, the repo's rounds rule. A mode without a story
 that also turns on reviewers, the plan, the deep review or the live check does not work yet: that fix opens without a

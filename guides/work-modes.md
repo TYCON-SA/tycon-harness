@@ -89,6 +89,10 @@ cuatro de fábrica. La organización puede:
 - elegir cuál es el predeterminado;
 - archivar uno: deja de ofrecerse y conserva lo que ya pasó con él.
 
+Con los modos prendidos, quien mantiene los cambia desde el sitio de la organización, sin escribir el archivo: en «Cómo
+trabaja», la página «Modos de trabajo» ([organization-site.md](organization-site.md)). Sumar uno, archivarlo o elegir el
+predeterminado todavía se escribe a mano.
+
 En cada modo, cada paso dice si va, qué controles corre adentro, cuántas vueltas de revisión tiene y con qué nivel de
 modelo. Si un repo fija sus vueltas en `review.max_rounds`, mandan las del repo. Un modo sin historia que además
 prende revisores, plan, revisión a fondo o prueba en vivo todavía no anda: ese arreglo se abre sin modo, como hoy, y
