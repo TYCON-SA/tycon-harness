@@ -660,7 +660,7 @@ function read(o = {}) {
 /** Por qué no vale la `zona` de un registro, o null (también si no la trae). */
 function malaZona(reg) {
   if (!('zona' in reg)) return null;
-  try { if (typeof reg.zona === 'string' && reg.zona && new Intl.DateTimeFormat('en-US', { timeZone: reg.zona })) return null; } catch (_) { /* no existe */ }
+  try { if (typeof reg.zona === 'string' && reg.zona) { new Intl.DateTimeFormat('en-US', { timeZone: reg.zona }).format(0); return null; } } catch (_) { /* no existe */ }
   return 'la zona horaria no es una que exista';
 }
 /**
