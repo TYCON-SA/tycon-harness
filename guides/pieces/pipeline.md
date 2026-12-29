@@ -240,6 +240,16 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Dónde se prueba:** `run-mode-adhoc.test.js` del pipeline
 
+## skills/tycon-pipeline/scripts/lane-live-check.js — probar en vivo un cambio sin historia
+
+**Qué es:** En un camino corto firmado, corre el comando que prueba la aplicación con el mismo envoltorio que una historia (`smoke-run.sh`) y anota en el camino corto si pasó, atado a su código: si el código cambia, deja de valer. No cuenta correr sólo pruebas automáticas ni simular el servidor. Lo que pide criterios de una historia (la matriz, la guía para el tester, la prueba a mano) no corre, y lo dice.
+
+**Por qué existe:** Para que un cambio sin historia pueda mostrar que se probó andando, y sobre qué código.
+
+**Quién la usa:** la sesión, a mano: `lane-live-check.js --pass-if '<qué tiene que pasar>' -- <comando>`. La lee el freno de guardar (`mode-owed.js`).
+
+**Dónde se prueba:** `lane-live-check.test.js` del pipeline
+
 ## skills/tycon-pipeline/scripts/lib/mode-owed.js — qué pide guardar por el modo del camino corto
 
 **Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y qué le falta. Cada cosa vale con su constancia, y cambiar código después la vence. Sin modo no pide nada; lo de riesgo alto se pide igual con cualquiera; la suspensión del perfil no la apaga. Lo que sin historia todavía no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la salida de los modos (9.24).**
