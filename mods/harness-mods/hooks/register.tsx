@@ -10,7 +10,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { Snapshot } from '../types'
-import { readRun, readRunError, boardParts, storyPathOf, specTitle, pipelineTable, progressText, warnKey, waitingToast, stickyWaiting, addWarned, stateDirs, NO_RUN_TEXT } from './run.mjs'
+import { readRun, readRunError, boardParts, storyPathOf, specTitle, pipelineTable, progressText, warnKey, waitingToast, stickyWaiting, addWarned, addedText, announceAdded, stateDirs, NO_RUN_TEXT } from './run.mjs'
 import { runModsCommand, isActive, isShown } from './mods.mjs'
 
 const BOARD = 'pipeline-board'
@@ -36,13 +36,17 @@ function detailLines(snap: Snapshot): string[] {
   return [`${story}${run.title ? ` · ${run.title}` : ''}`, step, ...rest, '', ...pipelineTable(run).split('\n')]
 }
 
+// el nombre de una regla o la ruta de un archivo en markdown, tal como se escriben: `src/__init__.py`, sin negrita ni enlaces
+const escapeMarkdown = (s: string) => s.replace(/[\\`*_[\]<>!~]/g, '\\$&')
+
 /** El detalle en markdown: la tabla de pasos se dibuja como tabla y cada dato va en su renglón. */
 function detailMarkdown(snap: Snapshot): string {
   const blocks: string[][] = [[]]
   for (const l of detailLines(snap)) l === '' ? blocks.push([]) : blocks[blocks.length - 1].push(l)
   return blocks
     .filter((b) => b.length)
-    .map((b, i) => (b.every((l) => l.startsWith('|')) ? b.join('\n') : b.map((l, j) => (i === 0 && j === 0 ? `**${l}**` : l)).join('  \n')))
+    // el «+» de un paso sumado, al empezar el renglón, armaría una viñeta
+    .map((b, i) => (b.every((l) => l.startsWith('|')) ? b.join('\n') : b.map((l, j) => (i === 0 && j === 0 ? `**${l}**` : l.startsWith('+ ') ? `\\${escapeMarkdown(l)}` : l)).join('  \n')))
     .join('\n\n')
 }
 
@@ -145,6 +149,12 @@ async function refresh($: any): Promise<void> {
     await update($, warned, (w) => { const r = addWarned(w, key); added = r.added; return r.list })
     if (added) $.ui.toast(waitingToast(run))
   }
+  // los pasos que sumó una regla, cada uno una vez: al reiniciar Claude Code se avisan una vez más
+  if (run && (run as any).added) {
+    let toasts: string[] = []
+    await update($, warned, (w) => { const r = announceAdded(w, run); toasts = r.toasts; return r.list })
+    for (const text of toasts) $.ui.toast(text)
+  }
 }
 
 /** `refresh` sin promesas sueltas: un error queda en la foto (/pipeline lo muestra) en vez de perderse. */
@@ -233,9 +243,10 @@ export const register: Register = on => {
     const SIZE = sizeFor(e.surface)
     const run = snap.run
     const { step } = boardParts(run, snap.context ?? undefined)
-    // un renglón corto: story, paso, avance y total; el resto va en la ventana del detalle
+    // un renglón corto: story, paso, avance, lo que sumó una regla y total; el resto va en la ventana del detalle
     const warnings = ((run as any).warnings || []).length
-    const compact = [progressText(run), (run as any).totalText ?? `${run.minutesTotal ?? '—'} min`, ...(warnings ? [`⚠ ${warnings}`] : [])]
+    const added = e.surface === 'terminal' ? addedText(run) : addedText(run).map(escapeMarkdown)
+    const compact = [progressText(run), ...added, (run as any).totalText ?? `${run.minutesTotal ?? '—'} min`, ...(warnings ? [`⚠ ${warnings}`] : [])]
     const open = await read($, expanded)
     const showDetail = async () => {
       // donde no hay ventanas (la extensión de VS Code), el detalle se despliega bajo el renglón

@@ -24,7 +24,7 @@ const MARKER = JSON.stringify({
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 3, bodyColumns: 160 } as any
 const RUN = { origin: { kind: 'composer' }, presentation: {} } as any
 
-function world(on: any, files: Record<string, string>, store: Record<string, unknown> = {}, env: Record<string, string> = { HOME }) {
+function world(on: any, files: Record<string, string>, store: Record<string, unknown> = {}, env: Record<string, string> = { HOME }, toasts: unknown[] = []) {
   mock.env(on, env)
   mock.store(on, store)
   mock.clock(on, { now: T0 + 40 * 60000 })
@@ -34,7 +34,7 @@ function world(on: any, files: Record<string, string>, store: Record<string, unk
   on('session.id', () => ({ value: SESSION }))
   on('session.usage', () => ({ value: { context: { percent: 21, window: 200000 } } }))
   on('command.register', (_$: any, e: any) => ({ value: { command: e.name } }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_$: any, e: any) => { toasts.push(e); return { value: undefined } })
   on('fs.exists', (_$: any, e: any) => ({ value: e.path in files }))
   on('fs.read', (_$: any, e: any) => (e.path in files ? { value: files[e.path] } : { deny: `ENOENT: ${e.path}` }))
   // lo que dibuja el motor cuando el plugin no muestra nada
@@ -226,4 +226,49 @@ test('sin paso abierto, dice qué espera: los pedidos abiertos de la story', asy
   const n = asked.length
   await $.command.run({ command: 'pipeline', args: '', ...RUN })
   expect(asked.length).toBe(n)
+})
+
+// una corrida con modo de trabajo a la que una regla le sumó un paso
+const ADDED = JSON.stringify({
+  storyId: '9.18', stepScheme: 2, startedAt: at(0), autonomous: true, stepsCompleted: ['start'], stepsPending: ['implement', 'run-tests', 'prepare-commit'],
+  workMode: {
+    id: 'small-change', nombre: 'Cambio chico', pasos: ['start', 'implement', 'run-tests', 'adversarial-pass', 'prepare-commit'],
+    sumados: [{ paso: 'adversarial-pass', regla: 'base-de-datos', nombre: 'Base de datos', archivo: 'db/0042.sql' }],
+  },
+})
+const ADDED_TOAST = 'Story 9.18: se sumó Revisión a fondo — Base de datos (db/0042.sql)'
+const textsOf = (toasts: unknown[]) => toasts.map((e) => JSON.stringify(e)).filter((t) => t.includes('se sum'))
+
+test('un paso sumado por una regla: va en el renglón y se avisa una sola vez, en todos los refrescos', async ($, on) => {
+  const toasts: unknown[] = []
+  world(on, { [MARKER_PATH]: ADDED }, {}, { HOME }, toasts)
+  await start($)
+  const ui = await mount($)
+  expect(await ui.find({ type: 'Text', text: /paso 2 de 5 · Cambio chico · \+ Revisión a fondo: Base de datos \(db\/0042\.sql\) · / })).toBeDefined()
+  await $.command.run({ command: 'pipeline', args: '', ...RUN })
+  await $.command.run({ command: 'pipeline', args: '', ...RUN })
+  expect(textsOf(toasts).length).toBe(1)
+  expect(textsOf(toasts)[0]).toContain(ADDED_TOAST)
+  // en el detalle, el «+» de adelante no arma una viñeta
+  const md = await (await mountDetail($)).find({ type: 'Markdown', key: 'detail-md' } as any)
+  expect(String((md!.props as any).text)).toContain('\n\\+ Revisión a fondo: Base de datos')
+})
+
+test('la ruta de un paso sumado se ve tal como es: en markdown no arma negrita ni enlaces', async ($, on) => {
+  world(on, { [MARKER_PATH]: ADDED.replace('db/0042.sql', 'src/__init__[a](b).py') })
+  const safe = '\\+ Revisión a fondo: Base de datos (src/\\_\\_init\\_\\_\\[a\\](b).py)'
+  await $.session.start({ cwd: HOME, surface: 'vscode', isInteractive: true })
+  const board = await (await $.ui.mount({ plugin: 'harness-mods', surface: 'vscode', component: 'AbovePrompt', props: PROPS })).find({ type: 'Markdown', key: 'board' } as any)
+  expect(String((board!.props as any).text)).toContain(` · ${safe.slice(1)} · `)
+  const md = await (await mountDetail($)).find({ type: 'Markdown', key: 'detail-md' } as any)
+  expect(String((md!.props as any).text)).toContain(`\n${safe}`)
+})
+
+test('al reiniciar Claude Code, un paso sumado ya avisado se avisa a lo sumo una vez más', async ($, on) => {
+  // cada prueba es una carga nueva del cartel: la corrida de la prueba de arriba, después de reiniciar
+  const toasts: unknown[] = []
+  world(on, { [MARKER_PATH]: ADDED }, {}, { HOME }, toasts)
+  await start($)
+  for (let i = 0; i < 3; i += 1) await $.command.run({ command: 'pipeline', args: '', ...RUN })
+  expect(textsOf(toasts).length).toBe(1)
 })

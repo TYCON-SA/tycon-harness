@@ -583,13 +583,51 @@ const promisedOf = (m) => {
   return Number.isFinite(t) && Number.isFinite(min) && min > 0 ? t + min * 60000 : null;
 };
 
+// Quién sumó cada paso que el modo no trae: `Map(paso → nombre de la regla)`, de lo que la corrida ya anotó (`sumados` de
+// rule-check.js; `delNucleo` y `nucleo` de run-mode.js). Sin una regla que nombrar, el motivo. Es la misma cuenta del
+// cartel (`addedSteps` de mods/harness-mods/hooks/run.mjs), y harness-mods.test.js frena si se separan. La ruta del archivo
+// que disparó la regla no va: esta foto viaja al sitio de la organización.
+const UNKNOWN_REASON = 'no se sabe qué lo pidió';
+function addedReasons(m) {
+  const out = new Map();
+  const wm = m && m.workMode;
+  if (!wm || typeof wm !== 'object') return out;
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const oneLine = (v) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}|\s]+/gu, ' ').trim() : '');
+  const put = (step, why) => { if (!out.has(step)) out.set(step, why); };
+  for (const s of list(wm.sumados)) if (s && typeof s === 'object') put(s.paso, s.regla === null ? 'no se pudo medir el cambio' : (s.regla && oneLine(s.nombre)) || oneLine(s.regla) || UNKNOWN_REASON);
+  // el control fijo anota siempre «Hallazgos» junto con «Revisores»; en un modo que trae la revisión a fondo ya estaba
+  const deep = 'adversarial-pass';
+  const ownFindings = has(m, deep) && !out.has(deep) && !list(wm.nucleo).includes(deep);
+  const added = (ids) => list(ids).filter((id) => !(id === 'findings' && ownFindings));
+  for (const id of added(wm.delNucleo)) put(id, 'control fijo del arnés');
+  for (const id of added(wm.nucleo)) put(id, UNKNOWN_REASON);
+  return out;
+}
+
 // Los pasos de una corrida, en orden, con los hechos marcados: para quien la dibuja (el comando /office). Con modo de
-// trabajo (`workMode`), los que el modo no hace van con `skipped` y no cuentan: ni para el avance ni como el que sigue.
+// trabajo (`workMode`), los que el modo no hace van con `skipped` y no cuentan: ni para el avance ni como el que sigue. El
+// que sumó una regla lleva su nombre en `added` (y en `addedPart`, la parte del paso que se sumó). `number` y `total`: el
+// paso en curso entre los que cuentan, y cuántos son.
 function stagesOf(m) {
-  const steps = STEPS.map((s) => ({ id: s.id, name: s.name, done: isDone(m, s.id), ...(has(m, s.id) ? {} : { skipped: true }) }));
+  const reasons = addedReasons(m);
+  const steps = STEPS.map((s) => {
+    if (!has(m, s.id)) return { id: s.id, name: s.name, done: isDone(m, s.id), skipped: true };
+    const part = s.modePart && reasons.has(s.modePart.id) ? s.modePart : null;
+    const added = reasons.get(part ? part.id : s.id);
+    return { id: s.id, name: s.name, done: isDone(m, s.id), ...(added ? { added, ...(part ? { addedPart: part.name } : {}) } : {}) };
+  });
   const own = steps.filter((s) => !s.skipped);
   const current = own.find((s) => !s.done);
-  return { steps, current: current ? current.id : null, progress: Math.round((100 * own.filter((s) => s.done).length) / own.length), ...(m.workMode && m.workMode.nombre ? { mode: m.workMode.nombre } : {}) };
+  return { steps, current: current ? current.id : null, progress: Math.round((100 * own.filter((s) => s.done).length) / own.length),
+    number: current ? own.indexOf(current) + 1 : null, total: own.length, ...(m.workMode && m.workMode.nombre ? { mode: m.workMode.nombre } : {}) };
+}
+// Los de la foto, sin el número ni el total: la página ya los cuenta con `pasos`.
+function photoStagesOf(m) {
+  const stages = stagesOf(m);
+  delete stages.number;
+  delete stages.total;
+  return stages;
 }
 const MAIN_BRANCHES = ['main', 'master'];
 const PER_QUERY_MS = 15000;
@@ -1455,7 +1493,7 @@ function buildWip(opts = {}) {
     const step = mark || entering || saveText || openText || (closed ? 'Terminó' : stateOf((schemeOf(m) === 2 && pendingSteps(m)[0]) || m.stepsPending[0]));
     const work = `${m.storyId || '?'} · ${cut(title, TITLE_MAX)}`;
     const label = liveName(sid);
-    const stages = stagesOf(m);
+    const stages = photoStagesOf(m);
     if (label) {
       const entry = storyEntry(m, gitCtx);
       pipeRows.set(sid, { i: rows.length, m });
@@ -1516,7 +1554,7 @@ function buildWip(opts = {}) {
     const info = {};
     const end = closedEnd(entering, m, storyEntry(m, gitCtx), nowMs, info);
     addRow({ work: `${m.storyId || '?'} · ${cut(title, TITLE_MAX)}`, state: entering, end, session: liveName(sid), folder: folderOf(sid, m.repoPath) }, sid,
-      { kind: entering.startsWith(STALLED) ? 'stalled' : 'entering', storyId: m.storyId ? String(m.storyId) : null, title, batch: storyBatch(m.storyPath), endAt: info.at == null ? null : info.at, late: Boolean(info.late), promisedAt: promisedOf(m), closedAt: closedAtOf(m), ...stagesOf(m) });
+      { kind: entering.startsWith(STALLED) ? 'stalled' : 'entering', storyId: m.storyId ? String(m.storyId) : null, title, batch: storyBatch(m.storyPath), endAt: info.at == null ? null : info.at, late: Boolean(info.late), promisedAt: promisedOf(m), closedAt: closedAtOf(m), ...photoStagesOf(m) });
   }
 
   if (stale) unreadable.push(`${stale} marcador(es) sin tocar hace más de 24 h: no cuentan (marker.js list-all los descarta)`);

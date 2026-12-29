@@ -68,6 +68,73 @@ function ownSteps(m) {
   return { mode: m.workMode.nombre || null, steps: STEPS.filter((s) => m.workMode.pasos.includes(s.id)).map((s, i) => ({ ...s, number: i + 1 })) };
 }
 
+/**
+ * Los textos de lo que se le sumó a la corrida, todos acá. La oficina dice lo mismo desde work-in-progress.js y
+ * office/page.js; harness-mods.test.js frena si los tres motivos sin regla se separan.
+ */
+const ADDED_TEXT = {
+  core: 'control fijo del arnés',
+  unmeasured: 'no se pudo medir el cambio',
+  unknown: 'no se sabe qué lo pidió',
+  state: (a) => (a.part ? `sumado ${a.part}: ${a.who}` : `sumado: ${a.who}`),
+  board: (names, a) => `+ ${names.join(', ')}: ${a.who}${a.file ? ` (${a.file})` : ''}`,
+  toast: (storyId, names, a) => `Story ${storyId}: ${names.length > 1 ? 'se sumaron' : 'se sumó'} ${names.join(', ')} — ${a.who}${a.file ? ` (${a.file})` : ''}`,
+};
+// la revisión del plan es parte de «Aprobar el plan», no un paso de la tabla
+const PLAN_REVIEW = { id: 'plan-review', host: 'approve-plan', name: 'Revisar el plan' };
+// un nombre o una ruta en un renglón: sin saltos ni la barra que parte la tabla
+const oneLine = (v) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}|\s]+/gu, ' ').trim() : '');
+
+/**
+ * Qué sumó cada paso que el modo no trae, en el orden de la tabla: `[{ id, name, who, file, part?, key }]`. Se lee de lo
+ * que la corrida ya anotó: `sumados` (rule-check.js), `delNucleo` y `nucleo` (run-mode.js). `key`, la del aviso de una
+ * vez: con el arranque, para que otra corrida de la misma historia avise lo suyo.
+ */
+function addedSteps(m, steps) {
+  if (!isObj(m.workMode)) return [];
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const reasons = new Map();
+  for (const s of list(m.workMode.sumados)) {
+    if (isObj(s) && !reasons.has(s.paso)) reasons.set(s.paso, { who: s.regla === null ? ADDED_TEXT.unmeasured : (s.regla && oneLine(s.nombre)) || oneLine(s.regla) || ADDED_TEXT.unknown, file: oneLine(s.archivo) || null });
+  }
+  // el control fijo anota siempre «Hallazgos» junto con «Revisores»; en un modo que trae la revisión a fondo ya estaba
+  const deep = 'adversarial-pass';
+  const ownFindings = steps.some((s) => s.id === deep) && !reasons.has(deep) && !list(m.workMode.nucleo).includes(deep);
+  const isNew = (id) => !reasons.has(id) && !(id === 'findings' && ownFindings);
+  for (const id of list(m.workMode.delNucleo)) if (isNew(id)) reasons.set(id, { who: ADDED_TEXT.core, file: null });
+  for (const id of list(m.workMode.nucleo)) if (isNew(id)) reasons.set(id, { who: ADDED_TEXT.unknown, file: null });
+  const key = (id) => `${m.storyId}:${m.startedAt || ''}:${id}`;
+  return steps.flatMap((s) => [
+    ...(s.id === PLAN_REVIEW.host && reasons.has(PLAN_REVIEW.id) ? [{ id: s.id, name: PLAN_REVIEW.name, ...reasons.get(PLAN_REVIEW.id), part: PLAN_REVIEW.name, key: key(PLAN_REVIEW.id) }] : []),
+    ...(reasons.has(s.id) ? [{ id: s.id, name: s.name, ...reasons.get(s.id), key: key(s.id) }] : []),
+  ]);
+}
+
+/** Lo sumado, junto por motivo y archivo: `[{ names, first }]`. */
+function byReason(added) {
+  const groups = new Map();
+  for (const a of added || []) {
+    const k = `${a.who}\n${a.file || ''}`;
+    if (!groups.has(k)) groups.set(k, { names: [], first: a });
+    groups.get(k).names.push(a.name);
+  }
+  return [...groups.values()];
+}
+
+/** Los pedazos del renglón con lo que se sumó, uno por regla: «+ Revisores, Hallazgos: Base de datos (db/0042.sql)». */
+export const addedText = (run) => byReason(run.added).map((g) => ADDED_TEXT.board(g.names, g.first));
+
+/**
+ * El aviso de una vez de cada paso sumado: `{ list, toasts }`. `list` son las claves ya avisadas, con las nuevas al
+ * final; `toasts`, un texto por regla con los pasos que todavía no se avisaron.
+ */
+export function announceAdded(list, run) {
+  const known = Array.isArray(list) ? list.filter((x) => typeof x === 'string') : [];
+  const fresh = ((run && run.added) || []).filter((a) => !known.includes(a.key));
+  if (!fresh.length) return { list: known, toasts: [] };
+  return { list: [...known, ...fresh.map((a) => a.key)], toasts: byReason(fresh).map((g) => ADDED_TEXT.toast(run.storyId, g.names, g.first)) };
+}
+
 /** 2 (pasos por nombre), 1 (el marker viejo, por número) o `null` (ninguno de los dos). */
 function schemeOf(m) {
   const listas = [m.stepsCompleted, m.stepsPending].filter((l) => l !== undefined);
@@ -234,6 +301,7 @@ export function readRun(text, now) {
 
   const warnings = (Array.isArray(m.startWarnings) ? m.startWarnings : [])
     .filter((w) => w && START_PART_FAILED[w.part]).map((w) => `Arranque: hecho, con aviso: ${START_PART_FAILED[w.part]}`);
+  const added = addedSteps(m, steps);
   const rows = STEPS.map((step) => {
     const s = steps.find((x) => x.id === step.id);
     if (!s) return { id: step.id, number: null, name: step.name, state: SKIPPED_TEXT, minutes: null };
@@ -241,7 +309,8 @@ export function readRun(text, now) {
     const state = done ? (s.id === 'start' && warnings.length ? 'hecho, con aviso' : 'hecho')
       : s.id === 'reviewers' && reloop ? 'falta otra vuelta'
         : current && current.id === s.id ? 'corriendo' : startOf(s.id) !== null ? 'empezado, sin terminar' : 'pendiente';
-    return { id: s.id, number: s.number, name: s.id === 'reviewers' && round ? `${s.name} (vuelta ${round})` : s.name, state, minutes: minutes(startOf(s.id), stopOf(s.id)) };
+    const reasons = added.filter((a) => a.id === s.id).map((a) => ` · ${ADDED_TEXT.state(a)}`).join('');
+    return { id: s.id, number: s.number, name: s.id === 'reviewers' && round ? `${s.name} (vuelta ${round})` : s.name, state: `${state}${reasons}`, minutes: minutes(startOf(s.id), stopOf(s.id)) };
   });
 
   // espera a la persona: la bandera, «Aprobar el plan» sin modo autónomo, o «Hallazgos» cuando de verdad preguntó y
@@ -255,6 +324,7 @@ export function readRun(text, now) {
     title: typeof m.storyTitle === 'string' && m.storyTitle.trim() !== '' ? m.storyTitle.trim() : null,
     current: current ? { id: current.id, name: nameOf(current), number: current.number } : null,
     mode,
+    ...(added.length ? { added } : {}),
     done: steps.filter((s) => finished(s.id)).length,
     total: steps.length,
     // con otra vuelta, desde el primer cambio sin revisar; con «Preparar el pull request» pedido otra vez, desde el último
@@ -322,6 +392,7 @@ export function boardParts(run, contextPercent) {
   const pct = typeof contextPercent === 'number' && Number.isFinite(contextPercent) ? Math.round(contextPercent) : null;
   const rest = [
     progressText(run),
+    ...addedText(run),
     `${show(run.minutesStep)} min en este paso`,
     `${run.totalText || `${show(run.minutesTotal)} min`} en total`,
     `contexto usado ${show(pct)} %`,

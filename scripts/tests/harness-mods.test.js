@@ -807,7 +807,7 @@ test('T7 Board_IgualQueLaOficina @story-9.18 @ac-4 @ac-11 — el mismo marcador 
 });
 
 test('T2 Pantallas_SinModo_ComoHoy @story-9.18 @ac-2 @ac-19 — sin modo, el cartel, /pipeline y la foto de la oficina son los de siempre', async () => {
-  const { readRun, boardLine, pipelineTable } = await mod('run.mjs');
+  const { readRun, boardLine, pipelineTable, announceAdded } = await mod('run.mjs');
   const { stagesOf } = require(path.join(RAIZ, 'scripts', 'tools', 'work-in-progress.js'));
   const m = markerWithMode('new-feature', [...UNTIL_PLAN, 'implement', 'run-tests']);
   delete m.workMode;
@@ -816,9 +816,120 @@ test('T2 Pantallas_SinModo_ComoHoy @story-9.18 @ac-2 @ac-19 — sin modo, el car
   const table = pipelineTable(run);
   assert.match(table, /^Story 9\.18 — Revisores · paso 7 de 11 · 40 min en total\n/);
   assert.match(table, /\| 7\. Revisores \| corriendo \| — \|\n\| 8\. Revisión a fondo \| pendiente \| — \|/);
-  assert.doesNotMatch(table, /salteado/);
+  assert.doesNotMatch(table, /salteado|sumado/);
+  // ni un dato de más en la corrida, y ningún aviso de un paso sumado
+  assert.ok(!('added' in run) && run.rows.every((r) => Object.keys(r).join() === 'id,number,name,state,minutes'), JSON.stringify(run.rows[0]));
+  assert.deepStrictEqual(announceAdded([], run), { list: [], toasts: [] });
   const photo = stagesOf(m);
-  assert.deepStrictEqual(Object.keys(photo), ['steps', 'current', 'progress']);
+  assert.deepStrictEqual(Object.keys(photo), ['steps', 'current', 'progress', 'number', 'total']);
   assert.ok(photo.steps.length === 11 && photo.steps.every((s) => Object.keys(s).join() === 'id,name,done'), JSON.stringify(photo.steps));
-  assert.deepStrictEqual([photo.current, photo.progress], ['reviewers', 55]);
+  assert.deepStrictEqual([photo.current, photo.progress, photo.number, photo.total], ['reviewers', 55, 7, 11]);
+});
+
+const RULE_CHECK = () => require(path.join(PIPE_LIB, 'rule-check.js'));
+/** El marcador con lo que suma una regla, escrito por rule-check.js como en una corrida. */
+function withRule(m, controls, { id = 'base-de-datos', name = 'Base de datos', file = 'db/0042.sql' } = {}) {
+  const hit = { regla: id, nombre: name, archivo: file, por: 'la prueba', adds: controls };
+  return RULE_CHECK().sumar(m, { hits: [hit], adds: controls }, { log() {}, step: 'start' });
+}
+const withPlanReview = (m) => RULE_CHECK().sumarRevisionDelPlan(m, { regla: 'pagos', nombre: 'Pagos', archivo: 'src/Cobro.cs', por: 'la prueba' }, { log() {} });
+/** Un modo propio con «Revisión a fondo» y sin «Revisores»: ya trae «Hallazgos», y el control fijo le suma los revisores. */
+function deepWithoutReviewers() {
+  const m = markerWithMode('small-change', ['start']);
+  const pasos = ['start', 'implement', 'run-tests', 'adversarial-pass', 'findings', 'prepare-commit'];
+  return require(path.join(PIPE_LIB, 'run-mode.js')).addCore({ ...m, workMode: { ...m.workMode, pasos } }, [{ id: 'pagos', strength: 'strong', file: 'src/Cobro.cs' }], { log() {} });
+}
+const withoutReasonsOfCore = (m) => ({ ...m, workMode: Object.fromEntries(Object.entries(m.workMode).filter(([k]) => k !== 'delNucleo')) });
+/** El mismo marcador sin sus motivos, como lo deja una versión anterior del arnés. */
+function withoutReasons(m) {
+  const { sumados, ...workMode } = m.workMode;
+  assert.ok(sumados.length);
+  return { ...m, workMode };
+}
+const rowsOf = (table) => table.split('\n').slice(4).map((l) => l.split(' | ').slice(0, 2).join(' | '));
+
+test('T3 Board_QuienSumoCadaPaso @story-9.18 @ac-3 @ac-5 @ac-6 — el cartel y /pipeline nombran la regla que sumó cada paso', async () => {
+  const { readRun, boardLine, pipelineTable } = await mod('run.mjs');
+  const deep = readRun(JSON.stringify(withRule(markerWithMode('improvement', UNTIL_PLAN), ['adversarial-pass'])), NOW);
+  assert.match(boardLine(deep, 10), /^Story 9\.18 · Implementar · paso 5 de 10 · Mejora · \+ Revisión a fondo: Base de datos \(db\/0042\.sql\) · /);
+  assert.deepStrictEqual(rowsOf(pipelineTable(deep)).slice(6, 9),
+    ['| 7. Revisores | pendiente', '| 8. Revisión a fondo | pendiente · sumado: Base de datos', '| 9. Hallazgos | pendiente']);
+  // los dos pasos que suma una regla van en un solo pedazo
+  const small = readRun(JSON.stringify(withRule(markerWithMode('small-change', ['start']), ['reviewers'])), NOW);
+  assert.match(boardLine(small, 10), / · paso 2 de 6 · Cambio chico · \+ Revisores, Hallazgos: Base de datos \(db\/0042\.sql\) · /);
+  // la revisión del plan no es un paso: va en «Aprobar el plan» y no cambia la cuenta
+  const review = readRun(JSON.stringify(withPlanReview(markerWithMode('improvement', UNTIL_PLAN))), NOW);
+  assert.match(boardLine(review, 10), / · paso 5 de 9 · Mejora · \+ Revisar el plan: Pagos \(src\/Cobro\.cs\) · /);
+  assert.strictEqual(rowsOf(pipelineTable(review))[3], '| 4. Aprobar el plan | hecho · sumado Revisar el plan: Pagos');
+});
+
+test('T3b Board_SumadoSinRegla @story-9.18 @ac-3 — sin una regla que nombrar, se dice el motivo sin inventarla', async () => {
+  const { readRun, boardLine } = await mod('run.mjs');
+  const small = markerWithMode('small-change', ['start']);
+  const line = (m) => boardLine(readRun(JSON.stringify(m), NOW), 10);
+  assert.match(line(markerWithMode('small-change', ['start'], { core: true })), / · \+ Revisores, Hallazgos: control fijo del arnés · /);
+  assert.match(line(withRule(small, ['reviewers'], { id: null, name: 'no medido', file: null })), / · \+ Revisores, Hallazgos: no se pudo medir el cambio · /);
+  assert.match(line(withoutReasons(withRule(small, ['reviewers']))), / · \+ Revisores, Hallazgos: no se sabe qué lo pidió · /);
+  // «Hallazgos» no es sumado si el modo ya lo traía; si la revisión a fondo la sumó una regla, sí
+  assert.match(line(deepWithoutReviewers()), / · \+ Revisores: control fijo del arnés · /);
+  assert.match(line(withoutReasonsOfCore(deepWithoutReviewers())), / · \+ Revisores: no se sabe qué lo pidió · /);
+  const byRule = require(path.join(PIPE_LIB, 'run-mode.js')).addCore(withRule(small, ['adversarial-pass']), [{ id: 'pagos', strength: 'strong', file: 'src/Cobro.cs' }], { log() {} });
+  assert.match(line(byRule), / · \+ Revisores, Hallazgos: control fijo del arnés · \+ Revisión a fondo: Base de datos \(db\/0042\.sql\) · /);
+  // una regla sin su nombre anotado va con su id; un renglón sin la regla no es «no medido»
+  const noted = (s) => ({ ...small, workMode: { ...withRule(small, ['reviewers']).workMode, sumados: ['reviewers', 'findings'].map((paso) => ({ paso, ...s })) } });
+  assert.match(line(noted({ regla: 'facturas' })), / · \+ Revisores, Hallazgos: facturas · /);
+  assert.match(line(noted({})), / · \+ Revisores, Hallazgos: no se sabe qué lo pidió · /);
+  // un nombre con saltos o barras no rompe el renglón ni la tabla, y un marcador dañado se lee igual
+  const odd = withRule(small, ['reviewers'], { name: 'Datos | uno\nrenglón' });
+  odd.workMode.sumados.push(null, 7, { paso: 'no-existe', regla: 'x' });
+  assert.match(line(odd), / · \+ Revisores, Hallazgos: Datos uno renglón \(db\/0042\.sql\) · /);
+  assert.match(line({ ...odd, workMode: { ...odd.workMode, sumados: 'roto', nucleo: 3, delNucleo: {} } }), / · paso 2 de 6 · Cambio chico · \d+ min/);
+});
+
+test('T7b Board_SumadosIgualQueLaOficina @story-9.18 @ac-1 @ac-3 @ac-11 — el cartel y la oficina atribuyen igual cada paso, con el mismo número y total', async () => {
+  const { readRun } = await mod('run.mjs');
+  const { stagesOf } = require(path.join(RAIZ, 'scripts', 'tools', 'work-in-progress.js'));
+  let attributed = 0;
+  for (const id of ['new-feature', 'improvement', 'small-change', 'urgent']) {
+    const base = markerWithMode(id, ['start']);
+    const core = markerWithMode(id, ['start'], { core: true });
+    const ruled = withRule(base, ['reviewers', 'adversarial-pass']);
+    const markers = [base, core, ruled, withRule(core, ['adversarial-pass']), withPlanReview(base),
+      withRule(base, ['reviewers'], { id: null, name: 'no medido', file: null }), withRule(base, ['reviewers', 'live-check'], { name: 'Datos | uno\nrenglón' }),
+      deepWithoutReviewers(), withRule(withoutReasonsOfCore(deepWithoutReviewers()), ['live-check'])];
+    if (ruled !== base) markers.push(withoutReasons(ruled));
+    // una regla dañada, que no es texto: el motivo es desconocido en los dos
+    markers.push(withRule(base, ['reviewers'], { id: 7, name: 9 }));
+    // y sin su nombre, o sin la regla
+    for (const s of [{ regla: 'facturas' }, {}]) markers.push({ ...ruled, workMode: { ...ruled.workMode, sumados: ['reviewers', 'findings'].map((paso) => ({ paso, ...s })) } });
+    for (const m of markers) {
+      const run = readRun(JSON.stringify(m), NOW);
+      const office = stagesOf(m);
+      const board = (run.added || []).map((a) => [a.id, a.who, a.part || null]);
+      const label = JSON.stringify(m.workMode);
+      assert.deepStrictEqual(office.steps.filter((s) => s.added).map((s) => [s.id, s.added, s.addedPart || null]), board, label);
+      assert.deepStrictEqual([office.number, office.total], [run.current.number, run.total], label);
+      // la ruta del archivo que disparó la regla se ve sólo en el cartel de la máquina
+      assert.ok(!JSON.stringify(office).includes('.sql') && !JSON.stringify(office).includes('.cs'), label);
+      attributed += board.length;
+    }
+  }
+  assert.ok(attributed > 20, `se compararon ${attributed} pasos sumados`);
+});
+
+test('T8 Board_AvisoDeSumado_UnaVez @story-9.18 @ac-7 — cada paso sumado se avisa una sola vez por corrida; los de una regla, juntos', async () => {
+  const { readRun, announceAdded } = await mod('run.mjs');
+  const read = (m) => readRun(JSON.stringify(m), NOW);
+  const one = withRule(markerWithMode('small-change', ['start']), ['reviewers']);
+  const first = announceAdded([], read(one));
+  assert.deepStrictEqual(first.toasts, ['Story 9.18: se sumaron Revisores, Hallazgos — Base de datos (db/0042.sql)']);
+  assert.deepStrictEqual(announceAdded(first.list, read(one)), { list: first.list, toasts: [] });
+  // un paso nuevo se avisa solo; a uno ya avisado que cambia de motivo no se lo repite
+  const two = announceAdded(first.list, read(withRule(one, ['adversarial-pass'], { id: 'pagos', name: 'Pagos', file: null })));
+  assert.deepStrictEqual(two.toasts, ['Story 9.18: se sumó Revisión a fondo — Pagos']);
+  assert.deepStrictEqual(announceAdded(first.list, read(withoutReasons(one))).toasts, []);
+  // otra corrida de la misma historia avisa lo suyo, y lo que anotó «te espera» en la misma lista queda
+  assert.strictEqual(announceAdded(first.list, read({ ...one, startedAt: at(5) })).toasts.length, 1);
+  assert.deepStrictEqual(announceAdded(['te espera'], read(one)).list, ['te espera', ...first.list]);
+  assert.deepStrictEqual(announceAdded(null, null), { list: [], toasts: [] });
 });

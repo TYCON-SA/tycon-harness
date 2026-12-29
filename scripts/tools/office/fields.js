@@ -87,7 +87,7 @@ const FIELDS = {
   agents: list(record({
     nombre: text, estado: oneOf(AGENT_STATES), comoTrabaja: text, titulo: text, historia: text, historiaTitulo: text, tarea: text, encargo: text, haciendo: text, renglon: text, haciendoAhora: text, agentesAhora: text, ultimaAccion: action,
     espera: text, parada: text, callada: text, mientras: text, mientrasEstado: oneOf(AGENT_STATES), enPausa: text,
-    fin: END, horaPorque: text, estimadaIso: hour, avance: number, carpeta: folder, modo: text, pasos: list(record({ name: text, done: flag, skipped: flag })), novedadMs: number, sinPid: flag,
+    fin: END, horaPorque: text, estimadaIso: hour, avance: number, carpeta: folder, modo: text, pasos: list(record({ name: text, done: flag, skipped: flag, added: text, addedPart: text })), novedadMs: number, sinPid: flag,
     // a quién espera la mano levantada, y con qué modelo (corto, y el completo para el title) y qué esfuerzo corre la sesión
     ficha: WAIT_CARD, mano: oneOf(HANDS), manoEtiqueta: text, manoPor: text, modelo: text, modeloCompleto: text, esfuerzo: text,
   })),
@@ -154,6 +154,7 @@ const LOCAL_ONLY = Object.freeze({
   orden: 'el orden de los escritorios es el de la lista `agents`, que viaja en ese orden',
   // los de un lugar solo de la foto van con su ruta: el mismo nombre en otro lugar sí viaja
   'agents.pasos.id': 'la página dibuja cada paso por su nombre y por si está hecho; el identificador del paso no se muestra',
+  'agents.pasos.addedFile': 'la ruta del archivo por el que una regla sumó el paso se ve sólo en el cartel de esta máquina: al sitio van la regla y el paso',
   'kanban.anteriores': 'lo terminado otros días llega ya armado en `tablas`, que viaja',
   'kanban.columnas.tarjetas.cls': 'el color de la hora de una tarjeta lo calcula la página desde `hora`; la clase no se usa',
   'tablero.actualizado': 'la hora en que se escribió el tablero llega en `kanban.escrito`, que viaja',
