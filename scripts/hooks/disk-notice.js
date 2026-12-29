@@ -65,11 +65,13 @@ function hogsFor(platform, hogs) {
 }
 
 /**
- * Las rutas que existen para una ruta de la lista: `~`, `%LOCALAPPDATA%` y `{repos}` reemplazados, y un `*` dentro de
- * un tramo buscado en su carpeta. Sin la raíz de los repos, una ruta con `{repos}` no da ninguna.
+ * Las rutas que existen para una ruta de la lista: `~`, `%LOCALAPPDATA%`, `{claude}` (la carpeta de Claude Code) y
+ * `{repos}` reemplazados, y un `*` dentro de un tramo buscado en su carpeta. Sin la raíz de los repos, una ruta con
+ * `{repos}` no da ninguna.
  */
 function expand(p, { home, env = process.env, reposRoot = null }) {
   let s = p.replace(/^~(?=\/|$)/, home);
+  if (s.startsWith('{claude}')) s = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).claudeDir(home) + s.slice('{claude}'.length);
   s = s.replace(/%LOCALAPPDATA%/g, env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'));
   if (s.includes('{repos}')) { if (!reposRoot) return []; s = s.replace(/\{repos\}/g, reposRoot); }
   const parts = s.split(/[\\/]/);

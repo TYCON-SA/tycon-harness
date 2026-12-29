@@ -25,7 +25,7 @@ const { spawnSync } = require('child_process');
 const REPO = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(REPO, 'scripts', 'hooks', 'disk-notice.js');
 const { loadHogs, hogsFor, run, noticeLine, measureSlow } = require(HOOK);
-const { stateDir } = require(path.join(REPO, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+const { stateDir, claudeDir } = require(path.join(REPO, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 
 const WIN = process.platform === 'win32';
 const GB = 1024 * 1024 * 1024;
@@ -152,7 +152,7 @@ test('T13b lo que no entra en el tope se mide de fondo: el arranque lo pide una 
   assert.strictEqual(lanzadas, 2, 'a las cuatro horas pide otra');
   // el gancho como proceso: la lanza, y el arranque siguiente la dice
   const M = lugar();
-  const jobs = path.join(M.home, '.claude', 'jobs', 'aaaaaaaa', 'tmp');
+  const jobs = path.join(claudeDir(M.home), 'jobs', 'aaaaaaaa', 'tmp');
   fs.mkdirSync(jobs, { recursive: true });
   fs.writeFileSync(path.join(jobs, 'dato'), 'x'.repeat(3 * 1024 * 1024));
   const env = { ...process.env, HOME: M.home, USERPROFILE: M.home, TYCON_DISK_NOTICE_TEST_DISK: `${50 * GB}/${1000 * GB}`, TYCON_DISK_NOTICE: '', TYCON_EVAL_SANDBOX: '', TYCON_REPOS_ROOT: path.join(M.base, 'repos'), TYCON_PROFILE: path.join(M.base, 'sin-perfil.json') };

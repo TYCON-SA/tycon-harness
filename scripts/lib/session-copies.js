@@ -27,7 +27,7 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *   · ningún proceso vivo la usa, y no es la carpeta de trabajo de una sesión que se puede retomar.
  *
  * ── QUÉ ESTÁ GUARDADO EN UN SERVIDOR ─────────────────────────────────────────────────────────────────────────────
- * Un contenido cuya huella, calculada como la calcula git, está en la historia de la rama principal de un remoto de
+ * Un contenido cuya huella, calculada como la calcula git, está en el historial de la rama principal de un remoto de
  * servidor, según los clones donde trabajaron las sesiones. Lo demás se trata como único:
  *   · una rama de trabajo no cuenta: se puede borrar en el servidor y el clon no se entera;
  *   · un remoto que es una carpeta de la máquina no cuenta;
@@ -69,7 +69,7 @@ const MIN_IDLE_MS = 48 * 60 * 60 * 1000;
 const MIN_BYTES = 5 * 1024 * 1024;
 // un archivo más grande queda: para calcular su huella hay que tenerlo entero en memoria
 const MAX_HASHED = 256 * 1024 * 1024;
-// leer la historia entera de un repo grande tarda decenas de segundos
+// leer el historial entero de un repo grande tarda decenas de segundos
 const GIT_CAP_MS = 2 * 60 * 1000;
 const GIT_BUFFER = 1024 * 1024 * 1024;
 const LIVE_FRESH_MS = 15 * 1000;
