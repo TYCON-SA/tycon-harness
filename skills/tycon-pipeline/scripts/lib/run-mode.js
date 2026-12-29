@@ -370,16 +370,11 @@ function modoAlArrancar({ eleccion = null, vigente = null } = {}) {
  */
 function pideModo(marker, { sesion, log = gatesLog } = {}) {
   if (!marker || !marker.storyId || marker.workMode || marker.stepScheme !== S.SCHEME || !marker.repoPath || !(marker.stepsPending || []).length) return null;
-  const o = { repo: marker.repoPath, sesion, tanda: marker.batch == null ? null : String(marker.batch), historia: marker.storyId, corridaAbierta: true,
+  const o = { repo: marker.repoPath, sesion, tanda: marker.batch == null ? null : String(marker.batch), historia: marker.storyId,
     ...(marker.autonomous === true ? { presencia: { causa: 'proceso' } } : {}) };
   const noPude = (porque) => process.stderr.write(`⚠️  no pude pedir el modo de trabajo de esta corrida (${porque}): sigue con los pasos que tenía\n`);
   try {
-    let r = WMC().atEntry(o);
-    if (r && r.noBaja) {
-      const { motivo } = r;
-      r = WMC().atEntry(o);
-      if (r && r.cuadro) r = { ...r, motivo: `${motivo}. ${r.motivo}` };
-    }
+    const r = WMC().atEntry(o);
     if (r && !r.ok && !r.cuadro && !r.sinModos) noPude(r.motivo);
     return modoAlArrancar({ eleccion: r });
   } catch (e) {

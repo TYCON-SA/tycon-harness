@@ -121,7 +121,10 @@ test('ModesSwitch_NingunaVariableCambiaElGrupoNiLaFecha @story-9.24 @ac-4', () =
     return r.stdout;
   };
   assert.equal(run({}), 'salida antes');
-  for (const env of [{ TYCON_HARNESS_IDENTITIES: PRODUCT_URL }, { MODES_FROM_PRODUCTS: '2000-01-01' }, { MODES_FROM_HARNESS: '2999-01-01' }, { TYCON_MODES_FROM: '2000-01-01' }]) {
+  // una carpeta propia del arnés que declara el producto como su clon de mantenimiento
+  const ownHome = tmp('modes-switch-home-');
+  write(ownHome, { 'config.json': JSON.stringify({ paths: { maintainers: PRODUCT.dir } }) });
+  for (const env of [{ TYCON_HOME: ownHome },{ TYCON_HARNESS_IDENTITIES: PRODUCT_URL }, { MODES_FROM_PRODUCTS: '2000-01-01' }, { MODES_FROM_HARNESS: '2999-01-01' }, { TYCON_MODES_FROM: '2000-01-01' }]) {
     assert.equal(run(env), 'salida antes', JSON.stringify(env));
   }
 });

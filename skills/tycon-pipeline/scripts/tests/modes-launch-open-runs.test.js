@@ -148,6 +148,50 @@ test('OpenRuns_ConCodigoEscrito_NoBajaDeLoQuePedia @story-9.24 @ac-25', () => {
   assert.equal(E.leer('s-baja').workMode.id, 'new-feature');
 });
 
+test('OpenRuns_VolverAEntrarConCodigoEscrito_TampocoBaja @story-9.24 @ac-25', () => {
+  const E = openStory('s-reabre');
+  const antes = E.leer('s-reabre');
+  fs.writeFileSync(path.join(E.dir, 'src', 'a.js'), 'module.exports = 3;\n');
+  const entrar = () => E.json(E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous'], 's-reabre', dates(E, true)));
+  const cuadro = (r) => (r.pauses || []).find((x) => x.id === 'modo-sin-elegir');
+  const elegir = (p, nombre) => MR.clickear(E.casa, 's-reabre', p.cuadro.questions[0].question, nombre, Date.now());
+  elegir(cuadro(entrar()), 'Mejora');
+  const otra = cuadro(entrar());
+  assert.ok(otra, 'vuelve a preguntar');
+  assert.match(otra.detail, /bajar de modo sólo vale antes de programar/);
+  assert.equal(E.leer('s-reabre').workMode, undefined);
+  assert.deepEqual(E.leer('s-reabre').stepsPending, antes.stepsPending);
+  elegir(otra, 'Funcionalidad nueva');
+  assert.equal(cuadro(entrar()), undefined);
+  assert.equal(E.leer('s-reabre').workMode.id, 'new-feature');
+});
+
+test('OpenRuns_HistoriaQueRecienArranca_ValeElModoQueElija @story-9.24 @ac-25', () => {
+  // sin marcador no hay nada empezado: aunque la carpeta ya tenga un cambio, el freno de arriba no la alcanza
+  const E = MR.entorno();
+  fs.writeFileSync(path.join(E.dir, 'src', 'a.js'), 'module.exports = 3;\n');
+  const entrar = () => E.json(E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous'], 's-nueva', dates(E, true)));
+  const cuadro = (r) => (r.pauses || []).find((x) => x.id === 'modo-sin-elegir');
+  MR.clickear(E.casa, 's-nueva', cuadro(entrar()).cuadro.questions[0].question, 'Mejora', Date.now());
+  assert.equal(cuadro(entrar()), undefined);
+  assert.deepEqual(WMC.read({ repo: E.dir, casa: E.casa }).aceptados.map((x) => x.modo), ['improvement']);
+});
+
+test('OpenRuns_Choose_ConUnaHistoriaAbiertaSinModo_TampocoBaja @story-9.24 @ac-25', () => {
+  const E = openStory('s-choose');
+  fs.writeFileSync(path.join(E.dir, 'src', 'a.js'), 'module.exports = 3;\n');
+  // lo corre otra sesión, parada en la misma rama
+  const choose = () => WMC.choose({ repo: E.dir, casa: E.casa, sesion: 's-otra' });
+  const click = (r, nombre) => MR.clickear(E.casa, 's-otra', r.cuadro.questions[0].question, nombre, Date.now());
+  click(choose(), 'Mejora');
+  const r = choose();
+  assert.equal(r.ok, false, JSON.stringify(r.registro && r.registro.nombre));
+  assert.match(r.motivo, /bajar de modo sólo vale antes de programar/);
+  assert.deepEqual(WMC.read({ repo: E.dir, casa: E.casa }).aceptados, []);
+  click(choose(), 'Funcionalidad nueva');
+  assert.equal(choose().ok, true);
+});
+
 test('OpenRuns_Autonoma_SigueConElPredeterminado @story-9.24 @ac-26', () => {
   const E = openStory('s-auto');
   E.escribir('s-auto', { ...E.leer('s-auto'), autonomous: true });

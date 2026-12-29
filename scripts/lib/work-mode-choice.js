@@ -387,6 +387,21 @@ function deOtraRama(repo, pendiente, cambio) {
 }
 
 /**
+ * ¿Hay una historia ya empezada en `repo` cuyo marcador no tiene modo (se abrió antes de la fecha)? Con `historia` (el
+ * arranque y cada paso), ésa; con `deLaRama` (`choose`), la de esta rama. Acá se separan los dos casos: una historia que
+ * recién arranca no tiene marcador y vale el modo que elija la persona; una empezada sin modo no baja con código escrito.
+ * El camino corto no la mira: su modo no se lo lleva la historia. Un marcador que no se lee no dice de qué repo es.
+ */
+function historiaAbiertaSinModo({ repo, casa, base, historia, deLaRama }) {
+  if (historia == null && !deLaRama) return false;
+  const dir = path.join(stateDir(casa), 'active');
+  let archivos;
+  try { archivos = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (_) { return false; }
+  return archivos.map((f) => rutas().nativeRecord(leerJson(path.join(dir, f)))).some((m) => m && m.storyId && !m.workMode && m.repoPath
+    && real(m.repoPath) === repo && (historia == null ? historiaDeLaRama(repo, m, base) : String(m.storyId) === String(historia)));
+}
+
+/**
  * Escribe el registro de la elección de `cambio` en el repo. En orden: la elección pendiente que dejó la coordinadora
  * para esta carpeta; el click de la persona (o la constancia de Codex) en el cuadro de `askFor`; con `sigueVigente` (las
  * entradas), el modo que la rama ya tiene, sin escribir otro registro; sin persona presente, el predeterminado.
@@ -430,7 +445,8 @@ function record(o = {}) {
   // un modo sin historia no sirve para arrancar una historia: con la persona presente se vuelve a preguntar, y el que puso
   // una delegación no lo eligió nadie
   const sinHistoria = Boolean(vig) && vig.copia.story === 'none';
-  const sigue = o.sigueVigente === true && vig && !(o.corridaAbierta && sinHistoria) && (o.historia == null || vig.copia.story !== 'none' || (causa && vig.sin_persona_por !== DELEGACION));
+  const sinModo = historiaAbiertaSinModo({ ...o, repo, casa }) && (!vig || sinHistoria);
+  const sigue = o.sigueVigente === true && vig && !sinModo && (o.historia == null || vig.copia.story !== 'none' || (causa && vig.sin_persona_por !== DELEGACION));
   // los 30 minutos del click se midieron hasta el open, que dejó la pendiente con su hora: una sesión que tarda en
   // arrancar no pierde la elección, hasta las 12 horas. La pendiente la escribe sólo openChoice (la carpeta del estado no
   // se toca a mano)
@@ -506,8 +522,8 @@ function record(o = {}) {
   reg.copia = JSON.parse(JSON.stringify(reg.copia));
   reg.huella_modo = huellaModo(reg.copia);
 
-  // subir vale siempre; bajar, sólo sin código. Una corrida abierta sin modo venía pidiendo lo del predeterminado
-  const deAntes = o.corridaAbierta && (!vig || sinHistoria) ? { copia: def, dice: `La corrida venía pidiendo lo de «${def.name}»` } : vig && { copia: vig.copia, dice: `El vigente sigue siendo «${vig.nombre}»` };
+  // subir vale siempre; bajar, sólo sin código. Una historia abierta sin modo venía pidiendo lo del predeterminado
+  const deAntes = sinModo ? { copia: def, dice: `La corrida venía pidiendo lo de «${def.name}»` } : vig && { copia: vig.copia, dice: `El vigente sigue siendo «${vig.nombre}»` };
   if (deAntes && !sube(deAntes.copia, reg.copia)) {
     const f = primerCodigo(repo, o.base);
     if (f && f.ciego) return { ok: false, motivo: `bajar de modo sólo vale antes de programar, y no pude mirar el código del cambio (${f.ciego}). ${deAntes.dice}` };
@@ -515,7 +531,7 @@ function record(o = {}) {
     // a darse por vencido en cada entrada. Se gastan también los de antes en el mismo cuadro: la persona ya los reemplazó
     if (f && gastar && gastar.pendiente) soltar(gastar.pendiente);
     else if (f && gastar) for (let x = gastar.click; x && oa().consumir(casa, x, { ahora, firma: FIRMA, sesion }).ok;) x = sinUsar();
-    if (f) return { ok: false, noBaja: true, motivo: `${BAJAR} (${una(f, 120)}). ${deAntes.dice}` };
+    if (f) return { ok: false, sinModo, motivo: `${BAJAR} (${una(f, 120)}). ${deAntes.dice}` };
   }
 
   const ordenado = Object.fromEntries(CLAVES.filter((k) => k !== 'cuadro').map((k) => [k, reg[k] === undefined ? null : reg[k]]));
@@ -1157,7 +1173,7 @@ function choose(o = {}) {
       ? `No pude medir si el cambio toca de dónde sale un dato (${n.ciego}): sólo los modos con revisores`
       : `El cambio toca ${n.archivo} (${n.says}): sólo los modos con revisores`;
   }
-  const opciones = { ...o, repo, base, live: true, cambio: o.cambio || ramaDe(repo), modos, porque, presente: true, sinPendiente: true, presencia: { causa: null } };
+  const opciones = { ...o, repo, base, live: true, cambio: o.cambio || ramaDe(repo), modos, porque, presente: true, sinPendiente: true, deLaRama: true, presencia: { causa: null } };
   const r = record(opciones);
   if (r.ok || !r.sinClick) return r;
   const c = askFor(opciones);
@@ -1358,7 +1374,10 @@ function openProposal(o = {}) {
  */
 function atEntry(o = {}) {
   if (!on(o)) return null;
-  const r = record({ ...o, sigueVigente: true });
+  let r = record({ ...o, sigueVigente: true });
+  // el click que le bajaba el modo a una historia abierta ya se gastó: se vuelve a preguntar, con el porqué
+  const antes = r.sinModo ? `${r.motivo}. ` : '';
+  if (antes) r = record({ ...o, sigueVigente: true });
   if (r.ok || !r.sinClick) return r;
   const c = askFor(o);
   if (c && c.sinModos) return { ok: false, motivo: c.motivo };
@@ -1367,9 +1386,9 @@ function atEntry(o = {}) {
   if (c && require('./hook-ask.js').esCodex(null)) {
     const { homeCommand } = require(path.join(LIB, 'home-command.js'));
     const comando = `${homeCommand('.tycon/harness/scripts/setup/harness.js')} sign work-mode --session ${o.sesion} --seal "${c.sello}"`;
-    return { ok: false, motivo: `${r.motivo}. En Codex el modo se elige en tu terminal (valen ${nombres(ofrecidos(modosDe(o.tree).activos, o))}): ${comando} — y después volvé a entrar`, cuadro: { sello: c.sello, comando } };
+    return { ok: false, motivo: `${antes}${r.motivo}. En Codex el modo se elige en tu terminal (valen ${nombres(ofrecidos(modosDe(o.tree).activos, o))}): ${comando} — y después volvé a entrar`, cuadro: { sello: c.sello, comando } };
   }
-  return { ok: false, motivo: `${r.motivo}. Mostrá este cuadro tal cual y volvé a entrar`, cuadro: c };
+  return { ok: false, motivo: `${antes}${r.motivo}. Mostrá este cuadro tal cual y volvé a entrar`, cuadro: c };
 }
 
 // --- línea de comandos -----------------------------------------------------------------------------------------------

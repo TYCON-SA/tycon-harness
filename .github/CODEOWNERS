@@ -212,6 +212,7 @@
 /scripts/lib/merge-metrics.js @TYCON-SA/harness-owners
 /scripts/lib/meter-backup.sh @TYCON-SA/harness-owners
 /scripts/lib/model-nickname.js @TYCON-SA/harness-owners
+/scripts/lib/modes-launch.js @TYCON-SA/harness-owners
 /scripts/lib/night-data.js @TYCON-SA/harness-owners
 /scripts/lib/nightly-call.js @TYCON-SA/harness-owners
 /scripts/lib/nightly-model.js @TYCON-SA/harness-owners

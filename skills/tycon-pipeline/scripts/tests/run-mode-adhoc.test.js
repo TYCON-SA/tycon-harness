@@ -972,14 +972,17 @@ test('Carril_SinModo_GuardaYEsperaEnElPedido @story-9.24 @ac-27', () => {
 test('Carril_SinModo_SePruebaSeGuardaYSeCierraIgual @story-9.24 @ac-27', (t) => {
   // el mismo camino corto sin modo, sin la fecha y con la fecha pasada: da lo mismo en cada paso
   const ML = require(path.join(RAIZ, 'scripts', 'lib', 'modes-launch.js'));
-  const deFabrica = ML.MODES_FROM_PRODUCTS;
-  t.after(() => { ML.MODES_FROM_PRODUCTS = deFabrica; });
+  const deFabrica = { ...ML };
+  t.after(() => { Object.assign(ML, deFabrica); });
   const recorrer = (on) => {
     const raiz = tmp('t24-');
     const h = tmp('home-');
     const dir = repo(raiz);
-    const o = on ? { preload: [modosPrendidos(raiz)] } : {};
-    ML.MODES_FROM_PRODUCTS = on ? '2000-01-01' : null;
+    // las fechas se fijan en los dos casos, en los guiones y en este proceso: no dependen de las de fábrica
+    const fechas = path.join(raiz, 'fechas.js');
+    fs.writeFileSync(fechas, `'use strict';\n${datesCode(on)}\n`);
+    const o = { preload: [fechas] };
+    Object.assign(ML, { MODES_FROM_HARNESS: null, MODES_FROM_PRODUCTS: on ? '2000-01-01' : null });
     conCarril(h, 's24', dir);
     const pruebas = marker(h, 's24', ['adhoc', 'test', '--', process.execPath, '-e', 'console.log("ℹ tests 1\\nℹ pass 1")'], dir, o);
     assert.equal(pruebas.status, 0, pruebas.stderr);

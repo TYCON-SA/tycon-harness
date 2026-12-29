@@ -43,7 +43,7 @@ const reached = (from, today) => from != null && (!isDate(from) || today >= from
 function isHarness(repo) {
   if (!repo) return false;
   const HR = require('./harness-repo.js');
-  return HR.esRepoDelArnes(repo, { env: { ...process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '' } });
+  return HR.esRepoDelArnes(repo, { env: { ...process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '', TYCON_HOME: undefined } });
 }
 /** La fecha del grupo de `repo`, o null. */
 const dateOf = (repo) => module.exports[isHarness(repo) ? 'MODES_FROM_HARNESS' : 'MODES_FROM_PRODUCTS'];
