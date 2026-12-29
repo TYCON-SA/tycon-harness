@@ -399,7 +399,7 @@ test('T8 CiGateWorkMode_MuestraElModo @story-9.6 @ac-5', () => {
   assert.equal(res.modo.verificacion, 'ejecución registrada');
   assert.ok(Array.isArray(res.modo.rechazados) && Array.isArray(res.modo.faltantes));
   const noTuvo = res.modo.noTuvo[0];
-  for (const nombre of ['Revisores automáticos', 'Revisión a fondo', 'Probar en vivo', 'Armar el plan', 'pruebas antes del código', 'chequeo de mutantes']) {
+  for (const nombre of ['Validar la historia', 'Revisores', 'Revisión a fondo', 'Probar en vivo', 'Armar el plan', 'pruebas antes del código', 'chequeo de mutantes']) {
     assert.ok(noTuvo.includes(nombre), `«No tuvo» nombra ${nombre}: ${noTuvo}`);
   }
   const d = consola(r, EN_AVISO);

@@ -17,6 +17,10 @@ paquete del perfil del equipo, pasa por el mismo pedido y la misma revisión que
 los repos donde ese paquete está activo (`packs.default` y la lista `packs:` de `.tycon/advisors.yaml`). Un repo no
 suma acciones propias. El modo, en `work_modes` de `team-repos.json`, sólo la nombra.
 
+En una ejecución corre siempre lo instalado: el paquete que está en la carpeta `packs` del arnés de esa máquina. Ni
+`TYCON_PACKS_DIR` ni `TYCON_PACKS_DEFAULT` cambian qué acción corre, y la lista `packs:` del repo se lee de lo
+commiteado.
+
 Un paquete que trae acciones no necesita revisores. El perfil del equipo no lleva programas sueltos: el comando va en el
 mismo `pack.json` (`node -e "…"`), o llama a un guion que ya está en el arnés o en el repo.
 
@@ -54,10 +58,14 @@ node skills/tycon-pipeline/scripts/lib/extra-actions.js list --repo <repo> [--js
 
 ## En qué pasos va
 
-En los pasos que hacen el trabajo: Arranque, Armar el plan, Aprobar el plan, Programar y Guardar el cambio. No en los
-de control (Revisar la historia, Revisar el plan, Correr las pruebas, Revisores automáticos, Revisión a fondo y Probar
-en vivo): una acción ahí podría tocar lo que el control mide. Un modo con una acción en un paso de control es un modo
-roto; una copia vieja que la traiga igual no la corre y lo anota (`extra-action-ignored`).
+En los pasos que hacen el trabajo: Arranque, Armar el plan, Aprobar el plan, Implementar y Preparar el pull request. No
+en los de control (Validar la historia, Revisar el plan, Correr las pruebas, Revisores, Revisión a fondo y Probar en
+vivo): una acción ahí podría tocar lo que el control mide. Tampoco en un paso que el modo tiene apagado: no correría
+nunca.
+
+Un modo con una acción en un paso de control o en uno apagado no vale: el arnés no lo usa y dice en qué paso está el
+problema. Si cambiaba uno de fábrica, queda el de fábrica. Una copia vieja del modo que la traiga igual no la corre y lo
+anota (`extra-action-ignored`).
 
 Cuándo corre cada una:
 
@@ -102,15 +110,28 @@ Con `"stop_on_fail": true`, una falla no deja seguir:
 
 - antes del Arranque, la corrida no arranca y no queda marcador;
 - después del Arranque, el Arranque queda abierto con el marcador puesto, y ningún otro paso se cierra hasta que salga
-  bien (se destraba volviendo a correr `pipeline.js start`);
+  bien;
 - después de un paso, el paso no se cierra;
-- antes de Programar, no se puede editar código.
+- antes de Implementar, no se puede editar código.
 
 Las siguientes del mismo momento no corren («no corrió: frenó <nombre>»). Para destrabar, se arregla la acción y se
 vuelve a cerrar el paso (o a correr `pipeline.js start`), o se corre `marker.js extra-actions retry`, que vuelve a
 correr las de los momentos ya pasados que no salieron bien, sin cerrar ni abrir pasos. Sin «frena si falla», la falla
-se anota y la corrida sigue. Cada resultado anota la carpeta de paquetes con la que corrió, y un «salió bien» vale sólo
-con esa misma carpeta: con otra (`TYCON_PACKS_DIR`), la acción vuelve a contar como pendiente.
+se anota y la corrida sigue.
+
+**Después del Arranque**, `retry` levanta el freno y no cierra el Arranque: los demás pasos ya se pueden cerrar, y falta
+correr `pipeline.js start`, que lo cierra. El mismo `retry` lo dice.
+
+**La aprobación del plan se conserva.** Si una persona ya aprobó el plan escrito y falla una acción de después de
+«Aprobar el plan», la aprobación queda guardada para esa ejecución. Con la acción arreglada, el paso se cierra otra vez
+sin `--approved`. Se vuelve a pedir si cambia el plan o la maqueta, o si una revisión posterior del plan lo rechaza.
+
+Una acción de antes de «Aprobar el plan» corre antes de guardar la aprobación: si falla, el plan se vuelve a aprobar. La
+excepción es el click en el cuadro, que guarda la aprobación primero y deja las acciones para cuando la sesión cierra el
+paso.
+
+Cada resultado anota la carpeta de paquetes con la que corrió, y un «salió bien» vale sólo con esa misma carpeta: si la
+ejecución sigue con un arnés instalado en otra carpeta, la acción vuelve a contar como pendiente.
 
 ## Qué queda en el pedido
 

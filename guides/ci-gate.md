@@ -619,7 +619,7 @@ Sólo en freno, y sólo si todos los modos vigentes del pedido tienen el paso ap
 | Paso apagado | Deja de pedir |
 |---|---|
 | Probar en vivo | La evidencia de cierre y la evidencia atada al cambio |
-| Revisores automáticos y Revisión a fondo, los dos | El registro de autoría |
+| Revisores y Revisión a fondo, los dos | El registro de autoría |
 | Armar el plan | El registro de aprobaciones y su línea del plan |
 
 Perdona que algo FALTE. Lo que está y es malo frena en todo modo: un registro de autoría donde quien implementó revisa,

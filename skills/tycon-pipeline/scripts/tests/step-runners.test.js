@@ -282,7 +282,7 @@ test('T9 Models_EsfuerzoMaximo_PideAlDev @story-9.13 @ac-9', () => {
   for (const r of a.j.all) assert.equal(a.j.reviewer_models[r].effort, 'high', r);
   const aviso = (a.j.models_warnings || []).find((w) => /esfuerzo máximo/.test(w));
   assert.ok(aviso, JSON.stringify(a.j.models_warnings));
-  assert.match(aviso, /Revisores automáticos/);
+  assert.match(aviso, /Revisores/);
   assert.match(aviso, /Revisión a fondo/);
   assert.match(aviso, /marker\.js set-effort max/);
   let g = gate(E, 's-t9');
@@ -398,7 +398,7 @@ test('T13 StepRunners_PasoApagadoNoAparece @story-9.13 @ac-2 @ac-11', () => {
   assert.ok(!chico.some((x) => ['reviewers', 'adversarial-pass', 'validate-story', 'plan-review'].includes(x.paso)));
   const lines = SR.prBlock({ copia: MR.fabrica('small-change'), tool: 'claude', rows: [], hookLines: [] });
   assert.ok(!lines.some((l) => /Revisores|Revisión a fondo/.test(l)), lines.join('\n'));
-  assert.ok(lines.some((l) => /Programar: lo fijó el dev en su sesión \(esfuerzo: no se sabe\)/.test(l)), lines.join('\n'));
+  assert.ok(lines.some((l) => /Implementar: lo fijó el dev en su sesión \(esfuerzo: no se sabe\)/.test(l)), lines.join('\n'));
 });
 
 test('T14 StepRunners_ListasSalenDeLaTabla_MismosValores @T-2235 @pasos-2: quién hace cada paso, qué lanza y cómo se sube salen de steps.json, con los valores de antes', () => {

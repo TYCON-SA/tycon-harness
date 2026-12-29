@@ -620,7 +620,7 @@ Only in freno, and only if every mode in force in the pull request has the step 
 | Step turned off | Stops asking for |
 |---|---|
 | Live check | The closing evidence and the evidence tied to the change |
-| Automatic reviewers and Deep review, both | The authorship record |
+| Reviewers and Deep review, both | The authorship record |
 | Make the plan | The approvals record and its plan line |
 
 It forgives that something is MISSING. What is there and is bad blocks in every mode: an authorship record where
