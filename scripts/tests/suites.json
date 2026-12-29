@@ -6391,6 +6391,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.16: elegir y sacar las acciones extra de un modo de trabajo desde el sitio. La lista de las que traen los paquetes, con las que no se pueden poner y su motivo; cómo conseguir una si no hay ninguna; dónde no van; lo que se escribe, y que una que no se encuentra se conserva; sacar una que frena se dice como sacar un control; un modo nuevo nombra las suyas; dos personas a la vez; y el guion corrido sobre un documento de mentira. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-mode-actions.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el editor de texto largo del sitio (static/long-text-editor.js): la vista previa escapada, qué cambió renglón por renglón contra el texto con que se abrió y la búsqueda sin mirar mayúsculas, con las posiciones del texto tal cual. Funciones puras, sin navegador ni red.",
       "raiz": "arnes",
       "ruta": "tests/long-text-editor.test.js",

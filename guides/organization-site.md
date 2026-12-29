@@ -524,9 +524,10 @@ las pantallas:
 - Un paso que el modo no hace queda en un renglón, apagado, con «no lo hace». Los cuatro que ningún modo saca llevan
   candado. Un paso que una regla de tu organización le suma al modo sale punteado: «a veces, si toca algo delicado».
 - A la izquierda, las vueltas con su tope: «si hay errores, hasta 3 veces».
+- Las acciones extra van en la tarjeta de su paso: si corren antes o después, y si frenan cuando fallan.
 
 Al tocar una tarjeta, al costado sale su ficha: qué hace, quién, sus vueltas, su nivel y esfuerzo donde los usa, qué
-controla adentro y sus acciones extra, como texto. Sin ficha abierta, al costado van los datos del modo: si pasa primero
+controla adentro y sus acciones extra. Sin ficha abierta, al costado van los datos del modo: si pasa primero
 en la fila, cuántos pasos hace, cuáles no trae y cuáles suma si toca algo delicado. Abajo, lo que en cualquier modo
 decide una persona.
 
@@ -546,6 +547,17 @@ conviene (lo que lee el dev al elegirlo) y si pasa primero en la fila. Se pueden
 - Un plan que nadie miraría no se puede enviar, y la barra dice qué falta. Siempre tiene que quedar un modo con
   «Revisores»: al último no se le puede apagar.
 - «Arreglar la verificación sola» se ve y se guarda, pero todavía no funciona.
+
+**Elegir las acciones extra de un paso.** También con «Editar», en la ficha de Arranque, Armar el plan, Aprobar el plan,
+Implementar y Preparar el pull request: qué corre antes y qué corre después, entre las que traen los paquetes
+([extra-actions.md](extra-actions.md)), y si frena cuando falla. Los pasos que revisan o prueban no llevan.
+
+- La página las elige, no las escribe. Si no hay ninguna, da la frase para pedírsela a tu agente de código.
+- Una que no se puede poner sale en gris, con el motivo. Una que el modo ya tenía y no se encuentra queda en su lugar, y
+  lo dice.
+- En un repo que no usa el paquete de la acción, no corre y el pull request lo dice; con «frena si falla», el trabajo se
+  frena ahí.
+- Sacar una que frena, o que deje de frenar, cuenta como sacar un control: «Revisar» lo pone primero.
 
 **Crear, archivar y elegir el predeterminado.** También con «Editar», y se manda junto con lo demás:
 

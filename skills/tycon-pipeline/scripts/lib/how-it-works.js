@@ -485,7 +485,10 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
   const broken = leidos.problems.map((p) => /^modo «([^»]+)» no se usa(?: \(queda el de fábrica\))?: ([\s\S]+)$/.exec(p)).filter(Boolean).map((x) => ({ key: x[1], reason: limpio(x[2]) }));
   // las que valen en cualquier modo, también en uno que todavía no existe: una que nombra sus modos no
   const rulesForAll = reglas.applied.filter((r) => r.modes === 'all').map((r) => ({ name: r.name, adds: [...r.adds] }));
-  return { list, broken, archived: archivados.map(armar), rulesForAll, problems: [...leidos.problems, ...reglas.problems.filter((p) => p !== rulesError)].map(limpio), rulesError: rulesError && limpio(rulesError) };
+  // las que se pueden poner en un paso, también las que no están disponibles, con su motivo; una repetida sale una vez
+  const actions = packs.flatMap((p) => p.extraActions.map((a) => ({ ...(a && typeof a.id === 'string' ? accion({ action: `${p.name}/${a.id}` }) : { ref: `${p.name}/?`, name: `${p.name}/?`, why: { key: 'invalid', detail: EA.actionProblem(a) } }), pack: p.name, origin: p.origin })))
+    .filter((a, i, all) => all.findIndex((x) => x.ref === a.ref) === i);
+  return { list, broken, archived: archivados.map(armar), rulesForAll, actions, problems: [...leidos.problems, ...reglas.problems.filter((p) => p !== rulesError)].map(limpio), rulesError: rulesError && limpio(rulesError) };
 }
 
 /**
@@ -517,7 +520,7 @@ function drawingOf(m, { on, momentos, accion }) {
     steps: WM.MODE_STEPS.map((s) => {
       const r = corre[s.id];
       return {
-        id: s.id, on: prendido(s), core: Boolean(s.core), who: (prendidos[s.id] || {}).quien || null,
+        id: s.id, on: prendido(s), core: Boolean(s.core), control: WM.CONTROL_STEPS.includes(s.id), who: (prendidos[s.id] || {}).quien || null,
         needs: s.needs || null, needsStory: Boolean(s.needsStory), whenOn: checksWhenOn(s.id),
         asks: { rounds: topesPrendidos[s.id] || null, level: (prendidos[s.id] || {}).nivel || null, effort: (prendidos[s.id] || {}).esfuerzo || null },
         level: r && r.nivel ? r.nivel : null, effort: r && r.esfuerzo ? r.esfuerzo : null, unavailable: r && typeof r.disponible === 'string' ? r.disponible : null,

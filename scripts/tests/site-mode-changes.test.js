@@ -194,7 +194,7 @@ test('T18 Revisar_EscribeSoloLoQueCambia @story-9.16 @ac-18 — sólo lo tocado,
   changeStep(off, 'plan', false);
   const cut = write(withAction, screenOf(withAction).mode('improvement'), off).section;
   assert.deepStrictEqual(cut.improvement.steps.plan, { on: false });
-  assert.ok(CHANGES.describe({ ...BASE, work_modes: withAction }, { ...BASE, work_modes: cut }, 'es').lines.includes(T('editorModos.cambioSacaAccion', { modo: 'Mejora', accion: 'acme-pagos/avisar', que: 'Armar el plan' })), 'y se dice');
+  assert.ok(CHANGES.describe({ ...BASE, work_modes: withAction }, { ...BASE, work_modes: cut }, 'es').lines.includes(T('editorModos.cambioSacaAccion', { modo: 'Mejora', accion: 'acme-pagos/avisar', cuando: T('editorModos.accion.before', { paso: 'Armar el plan' }) })), 'y se dice');
 });
 
 test('T18b Revisar_IdaYVuelta @story-9.16 @ac-18 — cada paso y cada casilla de los cuatro modos, tocado, guardado y leído, da lo que se veía', () => {

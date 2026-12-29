@@ -91,8 +91,8 @@ cuatro de fábrica. La organización puede:
 - archivar uno: deja de ofrecerse y conserva lo que ya pasó con él.
 
 Con los modos prendidos, quien mantiene hace todo eso desde el sitio de la organización, sin escribir el archivo: en «Cómo
-trabaja», la página «Modos de trabajo» ([organization-site.md](organization-site.md)). Si un modo lleva historia y sus
-acciones extra todavía se escriben a mano.
+trabaja», la página «Modos de trabajo» ([organization-site.md](organization-site.md)). Ahí también se eligen sus acciones
+extra. Si un modo lleva historia todavía se escribe a mano.
 
 En cada modo, cada paso dice si va, qué controles corre adentro, cuántas vueltas de revisión tiene y con qué nivel de
 modelo. Si un repo fija sus vueltas en `review.max_rounds`, mandan las del repo. Un modo sin historia que además

@@ -973,14 +973,18 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     return sinSecretos(respuesta, secretos);
   }
 
+  /** Qué suman las reglas a cada modo y cómo se llama cada acción; sin poder leerlo, vacíos: las frases salen sin eso. */
+  function palabrasDeLosModos() {
+    try { return PAGE.forWords(clones().perfil.dir); } catch (e) { log(`configuración: no pude leer las reglas ni las acciones de los modos (${(e && e.message) || e})`); return { added: {}, names: {} }; }
+  }
+
   /** El resumen de una propuesta. El de los modos dice además cuántas de sus primeras frases sacan un control (`saca`). */
   function loQueCambia(s, antes, despues, ctx) {
     const idioma = views.idiomaDe(ctx);
     if (s.id !== 'modos') return { resumen: resumenDe(s, antes, despues, idioma) };
     // sin poder leer qué suman las reglas, no se promete que un control vuelva en lo delicado
-    let added = {};
-    try { added = PAGE.addedByRules(clones().perfil.dir); } catch (e) { log(`configuración: no pude leer qué suman las reglas a los modos (${(e && e.message) || e})`); }
-    const d = MODES.describe(antes, despues, idioma, added);
+    const { added, names } = palabrasDeLosModos();
+    const d = MODES.describe(antes, despues, idioma, added, names);
     return { resumen: d.lines, saca: d.removes };
   }
 
@@ -1288,7 +1292,8 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     const seccion = { texto: punta.texto, oid: punta.oid, borrador: borradorDe(s, actual) };
     const borrador = borradorDe(s, m.doc);
     if (m.conflictos.length) {
-      const dicho = (c) => (s.id === 'modos' ? { dicho: MODES.conflictInWords(c, actual, views.idiomaDe(ctx)) } : {});
+      const names = s.id === 'modos' ? palabrasDeLosModos().names : {};
+      const dicho = (c) => (s.id === 'modos' ? { dicho: MODES.conflictInWords(c, actual, views.idiomaDe(ctx), names) } : {});
       return { ok: false, codigo: 'se_pisan', message: M(s.id === 'modos' ? 'config.modosSePisan' : 'config.sePisan'), conflictos: choquesDe(s, m.conflictos).map((c) => ({ ...c, ...dicho(c) })), borrador, seccion };
     }
     const r = revisarCon(s, punta.texto, clone(borrador));

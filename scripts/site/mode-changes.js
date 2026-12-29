@@ -18,9 +18,12 @@
  *
  *   applyEdits(section, edits)            { section } o { problems: [<texto>] }; `edits`: { <modo>: { name, purpose, priority, steps,
  *                                         archived, default, factory, copy_of } }
- *   describe(before, after, lang, added)  { lines, removes, names }: las frases, primero las que sacan un control (`removes` dice
- *                                         cuántas); `added`: los controles que suman las reglas a cada modo si toca algo delicado
- *   conflictInWords(conflict, doc, lang)  un valor que cambiaron dos personas: { what, mine, theirs }
+ *   describe(before, after, lang, added, actionNames)
+ *                                         { lines, removes, names }: las frases, primero las que sacan un control (`removes` dice
+ *                                         cuántas); `added`: los controles que suman las reglas a cada modo si toca algo delicado;
+ *                                         `actionNames`: cómo se llama cada acción extra (sin él, va su referencia)
+ *   conflictInWords(conflict, doc, lang, actionNames)
+ *                                         un valor que cambiaron dos personas: { what, mine, theirs }
  *   newProblems(before, after)            lo que el cambio agrega y el lector de los modos no marca: ningún modo con Revisores,
  *                                         el predeterminado que rige archivado, o un plan que se revisa y no se aprueba (esa
  *                                         revisión no correría)
@@ -36,7 +39,7 @@ const ID_MAX = 40;
 const MODE_FIELDS = ['name', 'purpose', 'priority'];
 // lo que toca al modo entero, con el valor que se acepta: el predeterminado no se destilda, se elige otro
 const WHOLE = { archived: (v) => typeof v === 'boolean', default: (v) => v === true, factory: (v) => v === true, copy_of: (v) => typeof v === 'string' };
-const STEP_FIELDS = ['on', 'max_rounds', 'level', 'effort'];
+const STEP_FIELDS = ['on', 'max_rounds', 'level', 'effort', 'actions'];
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (o, k) => isObject(o) && Object.prototype.hasOwnProperty.call(o, k);
 const copy = (v) => JSON.parse(JSON.stringify(v));
@@ -47,7 +50,7 @@ const M = (key, values) => TX.t('es', key, values);
 
 /** Los datos de un modo que esta versión conoce, cada uno con su ruta: los del modo y, por paso, los suyos y sus casillas. */
 const PATHS = [...WM.MODE_KEYS.filter((k) => k !== 'steps').map((k) => [k]),
-  ...WM.STEP_IDS.flatMap((id) => [...STEP_FIELDS, 'actions'].map((k) => ['steps', id, k])),
+  ...WM.STEP_IDS.flatMap((id) => STEP_FIELDS.map((k) => ['steps', id, k])),
   ...WM.MODE_CHECKS.map((c) => ['steps', c.step, 'checks', c.id])];
 
 function put(o, keys, value) {
@@ -64,7 +67,7 @@ function unknownField(edit) {
   if (own(edit, 'purpose') && (typeof edit.purpose !== 'string' || [...edit.purpose].length > PURPOSE_MAX)) return 'purpose';
   for (const [id, step] of Object.entries(edit.steps || {})) {
     if (!WM.STEP_IDS.includes(id) || !isObject(step) || (own(step, 'checks') && !isObject(step.checks))) return id;
-    const odd = Object.keys(step).find((k) => k !== 'checks' && !STEP_FIELDS.includes(k))
+    const odd = Object.keys(step).find((k) => (k === 'actions' ? !WM.ACTION_MOMENTS.every((w) => isObject(step[k]) && Array.isArray(step[k][w])) : k !== 'checks' && !STEP_FIELDS.includes(k)))
       || Object.keys(step.checks || {}).find((c) => !WM.MODE_CHECKS.some((x) => x.id === c && x.step === id));
     if (odd) return `${id}.${odd}`;
   }
@@ -177,7 +180,7 @@ function newProblems(before, after) {
 const inside = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** Qué es un dato de un modo y cómo se dice un valor suyo, con los nombres de la página. */
-function inWords(path, lang) {
+function inWords(path, lang, actionNames = {}) {
   const T = (k, v) => TX.t(lang, k, v);
   const named = (k, v) => (TX.TEXTOS[k] ? T(k, v) : null);
   const raw = (v) => (v === undefined ? T('pantalla.sacado') : isObject(v) ? T('editorModos.conCambios') : String(v));
@@ -198,6 +201,8 @@ function inWords(path, lang) {
   if (field === 'max_rounds') return { what: `${step}: ${T('editorModos.vueltas')}`, say: raw };
   if (field === 'level') return { what: `${step}: ${T('editorModos.nivelDe')}`, say: (v) => named(`pantalla.nivel.${v}`) || raw(v) };
   if (field === 'effort') return { what: `${step}: ${T('editorModos.esfuerzoDe')}`, say: (v) => named(`editorModos.esfuerzo.${v}`) || raw(v) };
+  const list = (rows) => (Array.isArray(rows) ? rows.filter(isObject).map((a) => (a.stop_on_fail ? T('editorModos.accionFrena', { accion: actionNames[a.action] || a.action }) : actionNames[a.action] || a.action)).join(', ') || T('editorModos.ninguna') : raw(rows));
+  if (check) return { what: T(`editorModos.accion.${check}`, { paso: step }), say: list };
   return { what: `${step}: ${T('editorModos.accionesDe')}`, say: raw };
 }
 
@@ -219,8 +224,27 @@ function loss(id, mode, added, T) {
   return back ? T('editorModos.salvoDelicado', { frase: text }) : `${text}.`;
 }
 
+/** Lo que cambia en las acciones de un paso, en frases: `{ removes, others }`. Sacar una que frena, o que deje de frenar, es sacar un control. */
+function actionLines(path, was, mode, actionNames, T) {
+  const out = { removes: [], others: [] };
+  const rows = (m) => WM.ACTION_MOMENTS.flatMap((w) => at(m, path)[w].map((a) => ({ id: `${w} ${a.action}`, stops: a.stop_on_fail === true,
+    words: { modo: was.name, accion: actionNames[a.action] || a.action, cuando: T(`editorModos.accion.${w}`, { paso: T(`paso.${path[1]}`) }) } })));
+  const [had, has] = [was, mode].map(rows);
+  const add = (removes, key, a) => (removes ? out.removes : out.others).push(T(`editorModos.${key}`, a.words));
+  for (const a of had) if (!has.some((x) => x.id === a.id)) add(a.stops, 'cambioSacaAccion', a);
+  for (const a of has) {
+    const old = had.find((x) => x.id === a.id);
+    if (!old) add(false, a.stops ? 'cambioSumaAccionFrena' : 'cambioSumaAccion', a);
+    else if (old.stops !== a.stops) add(old.stops, old.stops ? 'cambioYaNoFrena' : 'cambioAhoraFrena', a);
+  }
+  // el orden importa: una que frena corta a las que siguen
+  const kept = (list, other) => list.map((x) => x.id).filter((id) => other.some((x) => x.id === id));
+  if (!same(kept(had, has), kept(has, had))) out.others.push(T('editorModos.cambioOrdenAcciones', { modo: was.name, paso: T(`paso.${path[1]}`) }));
+  return out;
+}
+
 /** Las frases de lo que cambia en los modos entre dos archivos ya leídos: lo que de verdad cambia, no lo que se escribió. */
-function describe(before, after, lang, added = {}) {
+function describe(before, after, lang, added = {}, actionNames = {}) {
   const T = (k, v) => TX.t(lang, k, v);
   const [then, now] = [before, after].map(modesOf);
   const old = new Map(then.all.map((m) => [m.id, m]));
@@ -234,13 +258,18 @@ function describe(before, after, lang, added = {}) {
     names.add(now.default.name);
     const lacks = WM.CONTROL_STEPS.filter((id) => then.default.steps[id].on === true && now.default.steps[id].on !== true);
     const line = T('editorModos.cambioPredeterminado', { antes: then.default.name, ahora: now.default.name });
-    if (lacks.length) removes.push(T('editorModos.cambioPredeterminadoSin', { frase: line, pasos: stepNames(lacks) })); else others.push(line);
+    // una acción que frena también es un control que el nuevo puede no traer
+    const brakes = (m) => WM.STEP_IDS.flatMap((id) => Object.values(m.steps[id].actions).flat()).filter((a) => a.stop_on_fail === true).map((a) => a.action);
+    const missing = [...lacks.map((id) => T(`paso.${id}`)), ...[...new Set(brakes(then.default))].filter((x) => !brakes(now.default).includes(x)).map((x) => `«${actionNames[x] || x}»`)];
+    if (missing.length) removes.push(T('editorModos.cambioPredeterminadoSin', { frase: line, pasos: missing.join(', ') })); else others.push(line);
   }
   for (const mode of now.all) {
     const was = old.get(mode.id);
     if (!was) {
       names.add(mode.name);
       others.push(T('editorModos.cambioNuevo', { modo: mode.name, pasos: stepNames(WM.STEP_IDS.filter((id) => mode.steps[id].on === true)) }));
+      const none = { name: mode.name, steps: Object.fromEntries(WM.STEP_IDS.map((id) => [id, { actions: { before: [], after: [] } }])) };
+      for (const id of WM.STEP_IDS) others.push(...actionLines(['steps', id, 'actions'], none, mode, actionNames, T).others);
       continue;
     }
     const changed = PATHS.filter((p) => p[0] !== 'default' && !same(at(was, p), at(mode, p)));
@@ -255,7 +284,8 @@ function describe(before, after, lang, added = {}) {
       if (turned && field === 'checks') continue;
       const { what, say } = inWords(p, lang);
       if (field === 'actions') {
-        for (const a of Object.values(at(was, p)).flat()) others.push(T('editorModos.cambioSacaAccion', { modo: was.name, accion: a.action, que: inWords(['steps', id, 'on'], lang).what }));
+        const said = actionLines(p, was, mode, actionNames, T);
+        removes.push(...said.removes); others.push(...said.others);
         continue;
       }
       let line = T('editorModos.cambio', { modo: was.name, que: what, antes: say(at(was, p)), despues: say(at(mode, p)) });
@@ -271,10 +301,10 @@ function describe(before, after, lang, added = {}) {
   return { lines: [...removes, ...others], removes: removes.length, names: [...names] };
 }
 
-function conflictInWords({ camino, tuyo, ahora }, doc, lang) {
+function conflictInWords({ camino, tuyo, ahora }, doc, lang, actionNames) {
   const [, id, ...path] = camino;
   const mode = modesOf(doc).all.find((m) => m.id === id);
-  const { what, say } = inWords(path, lang);
+  const { what, say } = inWords(path, lang, actionNames);
   // sin modo, el choque es sobre la sección entera
   return { what: id ? `${mode ? mode.name : id}: ${what}` : TX.t(lang, 'pantalla.modosTitulo'), mine: say(tuyo), theirs: say(ahora) };
 }

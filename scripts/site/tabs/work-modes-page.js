@@ -3,8 +3,8 @@
  * La página «Modos de trabajo» del sitio de la organización, para quien mantiene: cada modo dibujado como una columna de
  * tarjetas, con la ficha del paso tocado y los datos del modo al costado. Se llega desde «Cómo trabaja».
  *
- * «Editar» deja prender y apagar pasos y casillas, y cambiar el nombre, la frase, las vueltas y el modelo. La página no
- * guarda nada: «Revisar» y «Enviar» van por las rutas de Configuración (tabs/config.js, la sección `modos`), con su
+ * «Editar» deja prender y apagar pasos y casillas, cambiar el nombre, la frase, las vueltas y el modelo, y elegir las
+ * acciones extra de un paso entre las que traen los paquetes. La página no guarda nada: «Revisar» y «Enviar» van por las rutas de Configuración (tabs/config.js, la sección `modos`), con su
  * defensa, su pedido y su mezcla de dos cambios. Se manda sólo lo tocado; mode-changes.js lo pasa al archivo.
  *
  * Los datos salen del lector de «Cómo trabaja» (skills/tycon-pipeline/scripts/lib/how-it-works.js, `readWorkModes`), que
@@ -41,20 +41,23 @@ function vistaDe(m) {
 
 /**
  * Lo que pide «Editar», para la sección `modos` de Configuración: los modos para dibujar, también los archivados, cuáles se
- * pueden cambiar y a qué volvería cada uno (`original`); las reglas que valen en un modo nuevo, los niveles, los esfuerzos
- * y el tope de la organización. `doc` es el team-repos.json que se va a cambiar, ya leído.
+ * pueden cambiar y a qué volvería cada uno (`original`); las reglas que valen en un modo nuevo, las acciones extra de los
+ * paquetes, los niveles, los esfuerzos y el tope de la organización. `doc` es el team-repos.json que se va a cambiar, ya leído.
  */
 function editData({ profileDir, doc }) {
   const MODELS = require(path.join(TREE, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'models.js'));
   const org = MODELS.toClaudeModels((doc && doc.models) || {});
   const section = doc && doc.work_modes;
-  const { list, archived, rulesForAll } = HIW().buildModel({ treeDir: TREE, profileDir, live: true }).modos;
+  const { list, archived, rulesForAll, actions } = HIW().buildModel({ treeDir: TREE, profileDir, live: true }).modos;
   const modos = [...list, ...archived].map((m) => ({ ...vistaDe(m), canEdit: CHANGES.editable(section, m), original: m.original && CHANGES.restorable(section, m.id) ? vistaDe({ ...m, ...m.original }) : null }));
-  return { modos, rulesForAll, levels: MODELS.LEVELS, efforts: MODELS.EFFORTS, cap: { level: MODELS.levelOf(MODELS.ceilingOf(org)), effort: MODELS.effortCeilingOf(org) } };
+  return { modos, rulesForAll, actions, levels: MODELS.LEVELS, efforts: MODELS.EFFORTS, cap: { level: MODELS.levelOf(MODELS.ceilingOf(org)), effort: MODELS.effortCeilingOf(org) } };
 }
 
-/** Qué controles le suman las reglas a cada modo cuando se toca algo delicado: `{ <modo>: [<control>, …] }`. */
-const addedByRules = (profileDir) => Object.fromEntries(HIW().buildModel({ treeDir: TREE, profileDir, live: true }).modos.list.map((m) => [m.id, m.drawing.rules.flatMap((r) => r.adds)]));
+/** Para decir un cambio: `added`, qué controles le suman las reglas a cada modo si toca algo delicado; `names`, el nombre de cada acción. */
+function forWords(profileDir) {
+  const { list, actions } = HIW().buildModel({ treeDir: TREE, profileDir, live: true }).modos;
+  return { added: Object.fromEntries(list.map((m) => [m.id, m.drawing.rules.flatMap((r) => r.adds)])), names: Object.fromEntries(actions.map((a) => [a.ref, a.name])) };
+}
 
 /**
  * El modo `m` dibujado: la columna de tarjetas y, al costado, los datos del modo o la ficha del paso `o.open`. `o.t(k, v)`
@@ -77,7 +80,9 @@ function drawMode(m, o) {
     if (s.needs && !porId[s.needs].on) return t('editorModos.falta', { que: nombre(s.needs) });
     return s.on && s.id === 'reviewers' && o.lastReviewers ? t('editorModos.ultimoConRevisores') : '';
   };
+  var actionOf = function (a, key) { return '<span class="wm-action' + (a.why ? ' off' : '') + '">' + e(t('editorModos.' + key, { nombre: a.name })) + (a.stopOnFail ? ' · <b>' + e(t('modos.frena')) + '</b>' : '') + '</span>'; };
   var card = function (s, clase, fila, adentro) {
+    if (s.on) adentro += s.before.map(function (a) { return actionOf(a, 'antes'); }).join('') + s.after.map(function (a) { return actionOf(a, 'despues'); }).join('') + (o.editable && !s.control && o.actions.length ? '<span class="wm-more">' + e(t('editorModos.masAccion')) + '</span>' : '');
     var abre = ' href="' + e(href(s.id)) + '" data-paso="' + e(s.id) + '"' + (o.open === s.id ? ' aria-current="true"' : '') + '>' + adentro;
     if (!o.editable) return '<a class="' + clase + '" style="grid-row:' + fila + '"' + abre + '</a>';
     // en edición la tarjeta es una caja con dos cosas adentro: el enlace a su ficha y su llave
@@ -145,7 +150,7 @@ function drawMode(m, o) {
       }).join('') + '</ul>');
     }
     var acciones = function (lista, clave) { return lista.map(function (a) { return '<li>' + e(t(clave, { nombre: a.name })) + '</li>'; }).join(''); };
-    var acc = s.on ? acciones(s.before, 'editorModos.antes') + acciones(s.after, 'editorModos.despues') : '';
+    var acc = s.on && !o.editable ? acciones(s.before, 'editorModos.antes') + acciones(s.after, 'editorModos.despues') : '';
     if (acc) filas.push('<h3>' + e(t('editorModos.acciones')) + '</h3><ul class="wm-casillas">' + acc + '</ul>');
     var reglas = sumado(s.id === 'approve-plan' ? 'human-plan' : s.id);
     if (!s.on && reglas.length) filas.push('<p class="wm-nota">' + e(t('editorModos.aVeces', { regla: reglas.join(', ') })) + '</p>');
@@ -262,7 +267,31 @@ function drawFields(m, s, o) {
   if (s.asks.rounds) out += pick('rounds', t('editorModos.vueltasCampo'), s.asks.rounds, [1, 2, 3, 4, 5, 6].map(function (n) { return [n, String(n), false]; }), '');
   if (s.asks.level) out += pick('level', t('editorModos.modelo'), s.asks.level, upTo(o.levels, o.cap.level, 'pantalla.nivel.'), s.asks.level === 'max' ? t('editorModos.maximoAyuda') : '');
   if (s.asks.effort) out += pick('effort', t('editorModos.esfuerzoCampo'), s.asks.effort, upTo(o.efforts, o.cap.effort, 'editorModos.esfuerzo.'), s.asks.effort === 'max' ? t('editorModos.esfuerzoMaximoAyuda') : '');
-  return out;
+  return out + (s.control ? '<p class="wm-nota">' + e(t('editorModos.accionesNoVan')) + '</p>' : drawActions(s, o.actions, t, tick));
+}
+
+/** Las acciones de un paso que las lleva, en edición: por momento, las puestas (con «frena si falla» y «Sacar») y la lista para agregar. */
+function drawActions(s, actions, t, tick) {
+  var e = esc;
+  var why = function (a) { return t('modos.motivo.' + a.why.key, { paquete: a.why.pack || '', detalle: a.why.detail || '' }); };
+  var groupOf = function (a) { return t(a.origin === 'harness' ? 'editorModos.delArnes' : 'editorModos.delPaquete', { paquete: a.pack }); };
+  var groups = actions.map(groupOf).filter(function (p, i, all) { return all.indexOf(p) === i; });
+  var title = '<h3>' + e(t('editorModos.accionesTitulo')) + '</h3>';
+  var howTo = actions.length ? '' : '<p>' + e(t('editorModos.accionesNinguna')) + '</p><p class="wm-say">' + e(t('editorModos.accionesFrase')) + '</p><p class="wm-nota">' + e(t('editorModos.accionesDespues')) + '</p>';
+  if (!actions.length && !s.before.length && !s.after.length) return title + howTo;
+  return title + ['before', 'after'].map(function (when) {
+    var label = t('editorModos.accion.' + when, { paso: t('paso.' + s.id) });
+    var rows = s[when].map(function (a, i) {
+      return '<li><b>' + e(a.name) + '</b><button type="button" class="btn" data-drop="' + when + ':' + i + '" aria-label="' + e(t('editorModos.sacarAccion') + ': ' + a.name) + '">' + e(t('editorModos.sacarAccion')) + '</button>' + (a.why ? '<small class="wm-bad">' + e(t('editorModos.noDisponible', { motivo: why(a) })) + '</small>' : '')
+        + tick('type="checkbox" data-stops="' + when + ':' + i + '"', a.stopOnFail, false, t('editorModos.frenaSiFalla'), a.stopOnFail ? t('editorModos.frenaAyuda', { paquete: a.ref.split('/')[0] }) : '') + '</li>';
+    }).join('');
+    var options = groups.map(function (p) {
+      var free = actions.filter(function (a) { return groupOf(a) === p && !s[when].some(function (x) { return x.ref === a.ref; }); });
+      return !free.length ? '' : '<optgroup label="' + e(p) + '">' + free.map(function (a) { return '<option value="' + e(a.ref) + '"' + (a.why ? ' disabled' : '') + '>' + e(a.name + (a.why ? ' (' + t('editorModos.noEstaDisponible') + ')' : '')) + '</option>'; }).join('') + '</optgroup>';
+    }).join('');
+    return '<div class="wm-actions"><label for="wm-add-' + when + '">' + e(label.charAt(0).toUpperCase() + label.slice(1)) + '</label>' + (rows ? '<ul>' + rows + '</ul>' : '')
+      + (s[when].length >= 5 ? '<small>' + e(t('editorModos.accionesLleno', { n: 5 })) + '</small>' : options ? '<div class="wm-add"><select id="wm-add-' + when + '"><option value="">' + e(t('editorModos.elegiAccion')) + '</option>' + options + '</select><button type="button" class="btn" data-add="' + when + '">' + e(t('editorModos.agregarAccion')) + '</button></div>' : '') + '</div>';
+  }).join('') + actions.filter(function (a) { return a.why; }).map(function (a) { return '<p class="wm-nota">' + e(t('editorModos.porQueNo', { accion: a.name, motivo: why(a) })) + '</p>'; }).join('') + '<p class="wm-nota">' + e(t('editorModos.accionesAyuda')) + '</p>' + howTo;
 }
 
 /**
@@ -352,6 +381,8 @@ function changesOf(first, now) {
     if (differs(s.on, was.on)) step.on = s.on;
     if (s.on) {
       [['rounds', 'max_rounds'], ['level', 'level'], ['effort', 'effort']].forEach(function (k) { if (s.asks[k[0]] && differs(s.asks[k[0]], was.asks[k[0]])) step[k[1]] = s.asks[k[0]]; });
+      var rows = function (x) { return ['before', 'after'].map(function (w) { return x[w].map(function (a) { return { action: a.ref, stop_on_fail: a.stopOnFail }; }); }); };
+      if (!s.control && differs(JSON.stringify(rows(s)), JSON.stringify(rows(was)))) step.actions = { before: rows(s)[0], after: rows(s)[1] };
       // un paso recién prendido manda todas sus casillas: tienen que quedar como se ven
       s.checks.forEach(function (c, j) { if (c.state !== 'no-aplica' && (!was.on || differs(c.state, was.checks[j].state))) { step.checks = step.checks || {}; step.checks[c.id] = c.state === 'si'; } });
     }
@@ -419,7 +450,7 @@ const SIMBOLOS = '<svg width="0" height="0" style="position:absolute" aria-hidde
 
 /** Los textos que usa el guion: los de la página y los nombres de los pasos y de los niveles. */
 function textosDelGuion(idioma) {
-  const claves = Object.keys(TX.TEXTOS).filter((k) => k.startsWith('editorModos.') || k.startsWith('paso.') || k.startsWith('pantalla.nivel.'));
+  const claves = Object.keys(TX.TEXTOS).filter((k) => k.startsWith('editorModos.') || k.startsWith('paso.') || k.startsWith('pantalla.nivel.') || k.startsWith('modos.motivo.') || k === 'modos.frena');
   return Object.fromEntries(claves.map((k) => [k, TX.t(idioma, k)]));
 }
 
@@ -460,11 +491,11 @@ function runPage(TXT, LOOPS, window, trabajando) {
     var m = modo();
     var reviewed = D.modos.filter(function (x) { return !x.archived && x.steps.some(function (s) { return s.id === 'reviewers' && s.on; }); });
     vista.innerHTML = drawMode(m, { t: t, open: estado.abierto, loops: LOOPS, base: base, editable: Boolean(E && m.canEdit), fixed: Boolean(E && !m.canEdit), fields: drawFields,
-      whole: drawWhole, list: D.modos, levels: E && E.levels, efforts: E && E.efforts, cap: E && E.cap, lastReviewers: reviewed.length < 2,
+      whole: drawWhole, list: D.modos, levels: E && E.levels, efforts: E && E.efforts, cap: E && E.cap, actions: E && E.actions, lastReviewers: reviewed.length < 2,
       side: E && E.review ? drawReview(E.review, t) : E && E.adding ? drawNew(E.adding, D.modos, t) : null });
     window.history.replaceState(null, '', base + '?modo=' + encodeURIComponent(estado.modo) + (estado.abierto ? '&paso=' + encodeURIComponent(estado.abierto) : ''));
     tabs(); bar();
-    var f = foco && vista.querySelector(foco); if (f) f.focus();
+    var f = foco && (vista.querySelector(foco) || vista.querySelector('[data-cerrar]')); if (f) f.focus();
   }
 
   /** La barra de abajo: qué modos cambiaste, qué falta para poder enviarlos y los botones. */
@@ -522,7 +553,7 @@ function runPage(TXT, LOOPS, window, trabajando) {
       var send = (r.proponer && r.proponer.perfil) || {};
       var first = {};
       section.extras.modos.forEach(function (m) { first[m.key] = copy(m); });
-      E = { first: first, texto: section.texto, oid: section.oid, levels: section.extras.levels, efforts: section.extras.efforts, cap: section.extras.cap,
+      E = { first: first, texto: section.texto, oid: section.oid, levels: section.extras.levels, efforts: section.extras.efforts, cap: section.extras.cap, actions: section.extras.actions,
         rulesForAll: section.extras.rulesForAll, review: null, adding: null, made: 0, busy: false, send: (send.porArchivo && send.porArchivo[section.archivo]) || send };
       D.modos = section.extras.modos;
       estado.modo = modo().key;
@@ -629,6 +660,15 @@ function runPage(TXT, LOOPS, window, trabajando) {
       E.review = null;
       return touchedNow('[data-switch="' + step + '"]', changeStep(modo(), step, on).map(function (id) { return t('paso.' + id); }), on ? 'editorModos.tambienPrendio' : 'editorModos.tambienApago');
     }
+    var add = b.getAttribute('data-add'); var drop = b.getAttribute('data-drop');
+    if (add || drop) {
+      var rows = m.steps.filter(function (s) { return s.id === estado.abierto; })[0];
+      var when = add || drop.split(':')[0];
+      var picked = add && E.actions.filter(function (a) { return a.ref === byId('wm-add-' + add).value; })[0];
+      if (add && !picked) return byId('wm-add-' + add).focus();
+      if (add) rows[when].push(Object.assign(copy(picked), { stopOnFail: false })); else rows[when].splice(Number(drop.split(':')[1]), 1);
+      return touchedNow(add ? '[data-stops="' + when + ':' + (rows[when].length - 1) + '"]' : '#wm-add-' + when, []);
+    }
     if (offer) { m = modeAt(offer); m.archived = false; return moved(offer, t('editorModos.vuelveAOfrecerse', { modo: m.name })); }
     if (action === 'default') { D.modos.forEach(function (x) { x.default = x === m; }); return moved(m.key, t('editorModos.ahoraPredeterminado', { modo: m.name })); }
     if (action === 'archive') {
@@ -667,11 +707,12 @@ function runPage(TXT, LOOPS, window, trabajando) {
     estado.abierto = a.getAttribute('data-paso'); pintar('[data-cerrar]');
   });
   raiz.addEventListener('change', function (ev) {
-    var x = ev.target; var field = x.getAttribute('data-field'); var check = x.getAttribute('data-check');
+    var x = ev.target; var field = x.getAttribute('data-field'); var check = x.getAttribute('data-check'); var stops = x.getAttribute('data-stops');
     if (E && E.adding && x.getAttribute('data-new') === 'from') { E.adding.from = x.value; return; }
-    if (!E || E.busy || (!field && !check) || field === 'name' || field === 'purpose') return;
+    if (!E || E.busy || (!field && !check && !stops) || field === 'name' || field === 'purpose') return;
     var s = modo().steps.filter(function (y) { return y.id === estado.abierto; })[0];
     var also = [];
+    if (stops) { s[stops.split(':')[0]][Number(stops.split(':')[1])].stopOnFail = x.checked; return touchedNow('[data-stops="' + stops + '"]', []); }
     if (check) also = changeCheck(s, check, x.type === 'radio' ? x.value === 'si' : x.checked);
     else if (field === 'priority') modo().priority = x.checked;
     else s.asks[field] = field === 'rounds' ? Number(x.value) : x.value;
@@ -693,7 +734,7 @@ function runPage(TXT, LOOPS, window, trabajando) {
 }
 
 // las funciones que el guion lleva tal cual, además de `runPage`
-const SHIPPED = { esc, drawMode, drawMark, drawTabs, drawArchived, drawFields, keptBecause, drawWhole, drawNew, drawReview, changeStep, changeCheck, settle, changesOf, issuesOf, nameIssue };
+const SHIPPED = { esc, drawMode, drawMark, drawTabs, drawArchived, drawFields, drawActions, keptBecause, drawWhole, drawNew, drawReview, changeStep, changeCheck, settle, changesOf, issuesOf, nameIssue };
 
 /** El guion de la página en un idioma. */
 function guion(idioma) {
@@ -740,4 +781,4 @@ function crearRutas({ cfg, fuentes, log = () => {}, live = HIW().LIVE }) {
 
 const isLive = () => HIW().LIVE === true;
 
-module.exports = { crearRutas, renderPage, drawMode, vistaDe, editData, addedByRules, isLive, guion, textosDelGuion, BASE, VUELTAS, SHIPPED };
+module.exports = { crearRutas, renderPage, drawMode, vistaDe, editData, forWords, isLive, guion, textosDelGuion, BASE, VUELTAS, SHIPPED };

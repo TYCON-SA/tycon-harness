@@ -871,6 +871,15 @@ table.horas td{min-width:13em}
 .wm-archivados li+li{margin-top:6px}
 .wm-whole{margin-top:4px;padding-top:12px;border-top:1px solid var(--line)}
 #wm-new-form{display:grid;gap:10px}
+.wm-action,.wm-more{grid-column:2;font-size:12.5px;color:var(--ink-2);padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2)}
+.wm-action b{color:var(--wm-v)}.wm-action.off{text-decoration:line-through;color:var(--muted)}
+.wm-more{justify-self:start;border-style:dashed;border-color:var(--line-strong);background:none;font-weight:600}
+.wm-actions{display:grid;gap:6px;padding-top:6px}.wm-actions>label{font-size:12.5px;font-weight:700;color:var(--ink-2)}
+.wm-lado .wm-actions ul{list-style:none;padding:0;gap:8px}
+.wm-actions li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:center;padding:8px 10px;border:1px solid var(--line-strong);border-radius:9px}
+.wm-actions li .wm-tick,.wm-actions li small.wm-bad{grid-column:1/-1}.wm-actions .btn{padding:5px 11px;font-size:13px;min-height:34px}
+.wm-say{padding:8px 10px;border:1px dashed var(--line-strong);border-radius:8px;background:var(--surface-2);font-size:13px;user-select:all}
+.wm-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.wm-add select{min-width:0;min-height:38px;padding:7px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink)}
 .wm-bar p{margin:0}.wm-bar p:empty{display:none}
 #wm-said{color:var(--ink-2)}
 @media (max-width:760px){

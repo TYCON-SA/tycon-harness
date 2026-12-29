@@ -72,12 +72,10 @@ test('T22b Nuevo_CopiaLoQueSeVe @story-9.16 @ac-23 — de un modo con cambios si
   assert.deepStrictEqual([edit.copy_of, edit.name, edit.steps['live-check'].on], ['improvement', 'Prototipo', true]);
   const after = apply(undefined, { '+1': edit });
   assert.deepStrictEqual([Object.keys(after), byId(after, 'prototipo').steps['live-check'].on, byId(after, 'improvement').steps['live-check'].on], [['prototipo'], true, false]);
-  // si otra persona cambia el otro mientras tanto, la copia sale como se veía, y con las acciones del otro
+  // si otra persona cambia el otro mientras tanto, la copia sale como se veía, también en sus acciones
   const theirs = { improvement: { purpose: 'Otra cosa.', priority: true, steps: { reviewers: { max_rounds: 1, level: 'max' }, plan: { on: true, actions: ACTION }, implement: { checks: { tests_first: false } }, 'approve-plan': { on: false } } } };
   const late = byId(apply(theirs, { '+1': edit }), 'prototipo');
-  const { plan: { actions, ...plan }, ...steps } = late.steps;
-  const { plan: { actions: _, ...planBefore }, ...stepsBefore } = byId(after, 'prototipo').steps;
-  assert.deepStrictEqual([late.purpose, late.priority, plan, steps, actions], [first.purpose, false, planBefore, stepsBefore, ACTION]);
+  assert.deepStrictEqual([late.purpose, late.priority, late.steps], [first.purpose, false, byId(after, 'prototipo').steps]);
   // copiado del que se acaba de volver al de fábrica
   const changed = { improvement: { name: 'Retoque', steps: { reviewers: { on: false } } } };
   const both = apply(changed, { '+1': { copy_of: 'improvement', factory: true, name: 'Otro' } });
@@ -221,9 +219,9 @@ test('T17b Revisar_ElModoEnteroEnPalabras @story-9.16 @ac-17 @ac-25 @ac-26 @ac-2
   assert.deepStrictEqual([say({ improvement: { default: true }, 'new-feature': { default: false } }, { 'new-feature': { default: true } }).removes], [0]);
   // volver al de fábrica dice qué se pierde, también las notas
   const back = say({ improvement: { __porque: 'x', name: 'Retoque', story: 'none', delegate: false, steps: { 'validate-story': { on: false }, 'live-check': { on: true }, plan: { on: true, actions: ACTION } } } }, { improvement: { factory: true } });
-  assert.deepStrictEqual(back.lines, ['Retoque: Probar en vivo, de prendido a apagado. No se pide probar el cambio funcionando antes de guardarlo.', 'Retoque: Nombre, de «Retoque» a «Mejora»',
+  assert.deepStrictEqual(back.lines, ['Retoque: antes de «Armar el plan» ya no corre «acme-pagos/avisar».', 'Retoque: Probar en vivo, de prendido a apagado. No se pide probar el cambio funcionando antes de guardarlo.', 'Retoque: Nombre, de «Retoque» a «Mejora»',
     'Retoque: Para qué conviene, de (vacío) a «Para mejorar algo que ya existe y ya se usa.»', 'Retoque: le pasa la programación a un ayudante, de no a sí', 'Retoque: historia, de sin historia a corta',
-    'Retoque: Validar la historia, de apagado a prendido', 'Retoque: Armar el plan pierde la acción «acme-pagos/avisar»', 'Retoque: Implementar: pruebas antes del código, de apagada a prendida',
+    'Retoque: Validar la historia, de apagado a prendido', 'Retoque: Implementar: pruebas antes del código, de apagada a prendida',
     'Retoque: Correr las pruebas: chequeo de mutantes, de apagada a prendida', 'Retoque: se borra también lo que el archivo tenía anotado en ese modo y esta página no muestra.']);
   assert.deepStrictEqual(say({ urgent: { archived: true } }, { urgent: { archived: false }, '+1': { copy_of: 'urgent', name: 'X' }, 'small-change': { archived: true }, improvement: { default: true } }, 'en').lines,
     ['Default, from «Funcionalidad nueva» to «Mejora». Whatever runs with nobody present will use it. It lacks controls the previous one had: Review the plan, Adversarial pass, Try it live.',

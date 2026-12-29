@@ -47,7 +47,7 @@ const stepOf = (m, id) => m.steps.find((s) => s.id === id);
 
 /** El dibujo en edición de un modo, con el paso `open` abierto. */
 const drawn = (screen, m, open = null, more = {}, lang = 'es') => PAGE.drawMode(m, { t: words(lang), open, loops: PAGE.VUELTAS, base: PAGE.BASE, editable: true, fields: PAGE.SHIPPED.drawFields, whole: PAGE.SHIPPED.drawWhole,
-  list: screen.modos, levels: screen.levels, efforts: screen.efforts, cap: screen.cap, lastReviewers: false, ...more });
+  list: screen.modos, levels: screen.levels, efforts: screen.efforts, cap: screen.cap, actions: screen.actions, lastReviewers: false, ...more });
 
 const WRITE = `w-${crypto.randomBytes(6).toString('hex')}`;
 const HEADER = `Basic ${Buffer.from(`x-access-token:${WRITE}`).toString('base64')}`;
@@ -122,7 +122,7 @@ function browser({ screen, answers, lang = 'es', mode = 'improvement' }) {
     submit: async () => { listeners.submit({ target: node({ id: 'wm-new-form' }), preventDefault() {} }); await wait(); },
     change: async (attrs, more) => { listeners.change({ target: node(attrs, more) }); await wait(); }, type: async (attrs, value) => { listeners.input({ target: node(attrs, { value }) }); await wait(); } };
 }
-const answerOf = (screen, more = {}) => ({ ok: true, secciones: [{ id: 'modos', archivo: 'team-repos.json', estado: 'cargado', soloLectura: false, problems: [], texto: ORG.formatJson(screen.doc), oid: 'b'.repeat(40), extras: { modos: screen.modos, rulesForAll: screen.rulesForAll, levels: screen.levels, efforts: screen.efforts, cap: screen.cap } }],
+const answerOf = (screen, more = {}) => ({ ok: true, secciones: [{ id: 'modos', archivo: 'team-repos.json', estado: 'cargado', soloLectura: false, problems: [], texto: ORG.formatJson(screen.doc), oid: 'b'.repeat(40), extras: { modos: screen.modos, rulesForAll: screen.rulesForAll, levels: screen.levels, efforts: screen.efforts, cap: screen.cap, actions: screen.actions } }],
   proponer: { perfil: { habilitado: true, porArchivo: { 'team-repos.json': { habilitado: true, aplicaSolo: false } } } }, ...more });
 
 module.exports = { ROOT, BASE, LEAD, DEV, T, words, copy, tmp, docOf, screenOf, stepOf, drawn, withSite, browser, answerOf };

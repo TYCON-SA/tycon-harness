@@ -522,9 +522,10 @@ ones, apart and folded. In the middle, the chosen mode as a column of cards, one
   lock. A step that one of your organization's rules adds to the mode is dashed: "sometimes, if it touches something
   sensitive".
 - On the left, the loops with their limit: "if there are errors, up to 3 times".
+- Extra actions go on the card of their step: whether they run before or after, and whether they stop when they fail.
 
 Touching a card shows its details on the side: what it does, who runs it, its loops, its level and effort where it uses
-them, what it checks inside and its extra actions, as text. With no card open, the side shows the mode's data: whether it
+them, what it checks inside and its extra actions. With no card open, the side shows the mode's data: whether it
 goes first in the queue, how many steps it runs, which ones it leaves out and which ones it adds if it touches something
 sensitive. At the bottom, what a person decides in any mode.
 
@@ -545,6 +546,17 @@ changed together.
 - A plan nobody would look at cannot be sent, and the bar says what is missing. There must always be one mode with
   "Reviewers": the last one cannot be turned off.
 - "Fix the verification on its own" is shown and saved, but it does not work yet.
+
+**Picking the extra actions of a step.** Also with "Edit", in the details of Start, Draft the plan, Approve the plan,
+Implement and Prepare the pull request: what runs before and what runs after, among the ones the packs bring
+([extra-actions.en.md](extra-actions.en.md)), and whether it stops when it fails. The steps that review or test carry none.
+
+- The page picks them, it does not write them. If there are none, it gives you the sentence to ask your coding agent for one.
+- One that cannot be added is grayed out, with the reason. One the mode already had and cannot be found stays in place, and
+  the page says so.
+- In a repo that does not use the action's pack, it does not run and the pull request says so; with "stops if it fails", the
+  job stops there.
+- Removing one that stops, or making it no longer stop, counts as removing a control: "Review" puts it first.
 
 **Creating, archiving and picking the default.** Also with "Edit", and sent together with everything else:
 
