@@ -162,11 +162,17 @@ function archivosDelPlan({ texto, repo, adhoc, conLista = true }) {
   const ss = SS();
   const cuerpo = texto ? ss.seccion(texto, 'Archivos') : null;
   const delPlan = cuerpo ? require('./pipeline-risk.js').rutasDelPlan(cuerpo.join('\n')) : [];
+  // el lector común no toma un nombre suelto sin extensión conocida (go.mod, Gemfile, pom.xml): «## Archivos» lleva un
+  // archivo por renglón, así que su primera palabra también cuenta
+  for (const l of cuerpo || []) {
+    const p = String(l).replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').replace(/`/g, '').trim().split(/\s+/)[0] || '';
+    if (/\w/.test(p) && (/^[\w.@/\\-]+$/.test(p) && /[./\\]/.test(p) || require('./risk-paths.js').esManifiesto(p))) delPlan.push(p);
+  }
   const lista = conLista && adhoc && Array.isArray(adhoc.allowedFiles) ? adhoc.allowedFiles : [];
   const R = require('./path-resolver.js');
-  // una ruta absoluta fuera del repo no es del plan; una relativa queda como la escribió el plan
+  // una ruta absoluta fuera del repo no es del plan; una relativa, sin el «./» del principio
   const rel = (f) => {
-    if (!path.isAbsolute(f)) return R.slashPath(f);
+    if (!path.isAbsolute(f)) return R.slashPath(f).replace(/^(?:\.\/)+/, '') || null;
     return R.isInside(f, repo) ? R.slashPath(path.relative(repo, f)) : null;
   };
   return [...new Set([...delPlan, ...lista].map(rel).filter(Boolean))];
@@ -352,11 +358,21 @@ function lineasDelPedido({ stateDir, repo, rama, tocados = null, owed = null }) 
   const ap = deEste.sort((a, b) => String(a.en).localeCompare(String(b.en))).pop();
   const ahora = ap.plan ? leerPlan(path.join(repo, ap.plan)) : { texto: null };
   const codigo = (f) => require('./run-size.js').classifyFile(f).kind === 'code' && !require('./code-files.js').isTestFile(f);
-  const delPlan = new Set(ap.planArchivos || []);
-  const deMas = Array.isArray(tocados) ? tocados.filter((f) => codigo(f) && !delPlan.has(f)) : [];
+  // una ruta del plan nombra ese archivo o, si es una carpeta (termina en «/» o lo es en el repo), lo que está adentro
+  const limpia = (f) => String(f || '').replace(/^(?:\.\/)+/, '');
+  const carpetas = [];
+  const archivos = new Set();
+  for (const f of (ap.planArchivos || []).map(limpia).filter(Boolean)) {
+    let esCarpeta = f.endsWith('/');
+    if (!esCarpeta) { try { esCarpeta = fs.statSync(path.join(repo, f)).isDirectory(); } catch (_) { esCarpeta = false; } }
+    if (esCarpeta) carpetas.push(`${f.replace(/\/+$/, '')}/`); else archivos.add(f);
+  }
+  const nombrado = (f) => archivos.has(limpia(f)) || carpetas.some((c) => limpia(f).startsWith(c));
+  const deMas = Array.isArray(tocados) ? tocados.filter((f) => codigo(f) && !nombrado(f)) : [];
   const lineas = [ahora.sha !== ap.planSha ? 'Aprobó el plan: una persona, pero el plan cambió después: así no lo aprobó nadie'
     : deMas.length ? `Aprobó el plan: una persona; el código toca además lo que el plan no nombra: ${deMas.join(', ')}`
       : 'Aprobó el plan: una persona'];
+  if (ilegibles) lineas.push(`además hay ${ilegibles} aprobación(es) que no se pudieron leer: puede que la última no sea esta`);
   const d = ap.dependencias || {};
   if (d.archivo) lineas.push(`cambia dependencias (${d.archivo})`);
   else if (d.noPude) lineas.push('no se pudo medir si cambia dependencias');

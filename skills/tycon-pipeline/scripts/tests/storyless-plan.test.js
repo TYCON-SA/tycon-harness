@@ -543,6 +543,34 @@ test('T25 ModoConPlan_SinRepo_Frena', () => {
   assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's25b', adhoc: io.readAdhoc(estado, 's25b'), abs: f }), null);
 });
 
+test('T26 RutasDelPlan_ManifiestosSueltosCarpetasYPuntoBarra', () => {
+  const dir = repo();
+  // un archivo de dependencias suelto en la raíz, sin extensión conocida, cuenta (el pase lo encontró sin medir)
+  for (const m of ['go.mod', 'Gemfile', 'requirements.txt', 'pom.xml', 'build.gradle', 'pyproject.toml']) {
+    const r = SP.medirReglas({ repo: dir, texto: `# Plan\n\n## Qué hace\n\n- x\n\n## Archivos\n\n- ${m}\n`, adhoc: null });
+    assert.equal(r.dependencias.archivo, m, `${m} es un archivo de dependencias`);
+  }
+  // «./» del principio no cuenta
+  assert.deepEqual(SP.archivosDelPlan({ texto: '# Plan\n\n## Archivos\n\n- ./src/a.js\n', repo: dir, adhoc: null }), ['src/a.js']);
+  // el pedido: una carpeta del plan nombra lo que tiene adentro, y «./» no la vuelve otra ruta
+  for (const [i, renglon] of ['- src/', '- ./src/a.js', '- ./src/'].entries()) {
+    const estado = tmp('slp-estado-');
+    const sid = `s26-${i}`;
+    carril(estado, sid, dir, { workMode: modo(CON_PLAN) });
+    escribirPlan(dir, sid, `# Plan\n\n## Qué hace\n\n- cambia el combo\n\n## Archivos\n\n${renglon}\n`);
+    assert.equal(aprobarCon(estado, sid, dir, 'click').r.codigo, 0);
+    assert.equal(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js'] })[0], 'Aprobó el plan: una persona', `«${renglon}» nombra src/a.js`);
+    // y lo que está fuera de la carpeta sí se nombra
+    assert.match(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['lib/b.js'] })[0], /no nombra: lib\/b\.js/);
+    // una aprobación ilegible junto a la de este cambio: el pedido avisa que puede haber otra más nueva
+    if (i === 0) {
+      fs.writeFileSync(path.join(estado, 'storyless-plan', 'otra.json'), '{ roto');
+      assert.ok(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: [] }).some((l) => /1 aprobación\(es\) que no se pudieron leer/.test(l)));
+    }
+    fs.rmSync(SP.planPath(dir, sid), { force: true });
+  }
+});
+
 test('T20 ElCuadroDeLaFirma_SinCorrida_MuestraElPlanDelCaminoCorto', () => {
   const SS = require(path.join(RAIZ, 'scripts', 'lib', 'signature-sources.js'));
   const estado = tmp('slp-estado-');
