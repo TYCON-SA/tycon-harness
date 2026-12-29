@@ -161,7 +161,7 @@ function taskXml(file) {
   if (st.size > TASK_MAX_KB * 1024) throw new Error(`pesa más de ${TASK_MAX_KB} KB`);
   let xml = fs.readFileSync(file, 'utf8');
   if (!/^\s*</.test(xml) || !xml.includes('<plist') || xml.includes('<![CDATA[')) {
-    const r = spawnSync('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', file], { windowsHide: true, encoding: 'utf8', env: {}, timeout: TASK_READ_TIMEOUT_MS });
+    const r = spawnSync('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', file], { windowsHide: true, encoding: 'utf8', env: {}, timeout: TASK_READ_TIMEOUT_MS, maxBuffer: TASK_MAX_KB * 1024 });
     if (r.error || r.status !== 0) throw new Error(`plutil no lo pudo pasar a texto: ${r.error ? r.error.code : `salió ${r.status}`}`);
     xml = r.stdout;
   }

@@ -843,6 +843,9 @@ JS
     # una ruta que arma una variable: del arnés por su nombre, o en una tarea que además nombra una carpeta del arnés
     task form.tyconvar /bin/sh -c '"${TYCON_HOME:-$HOME/.tycon}/harness/scripts/ci/moved.sh"'
     task form.rootvar /bin/sh -c "ROOT=$TASK_TREE; bash \$ROOT/scripts/ci/moved.sh"
+    task form.glob /bin/sh -c "bash $TASK_TREE/scripts/*/moved.sh"
+    task form.twice /bin/sh -c "bash $TASK_TREE/scripts/ci/moved.sh || bash $TASK_TREE/scripts/ci/moved.sh"
+    task form.long /bin/bash "$TASK_TREE/scripts/$(node -e 'process.stdout.write("larga/".repeat(130))')moved.sh"
     # lo que escribió otro programa: caracteres que mueven la pantalla, y un archivo enorme con comentarios sin cerrar
     task form.control /bin/bash "$TASK_TREE/scripts/$(printf '\033c')"$'\n''renglon-falso/moved.sh'
     node -e 'require("fs").writeFileSync(process.argv[1], "<plist>" + "<!--".repeat(1024 * 1024))' "$TASK_DIR/form.huge.plist"
@@ -863,17 +866,19 @@ JS
       "form.program|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.workdir|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.denied|$TASK_TREE/scripts/closed/any.sh|$DENIED" \
       "form.skills|$TASK_HOME/.claude/agent-skills/skills/moved.sh|no existe" "form.infile|$TASK_TREE/scripts/ci/present.sh/moved.sh|no existe" \
       "form.tyconvar|\${TYCON_HOME:-|sin comprobar" "form.rootvar|\$ROOT/scripts/ci/moved.sh|sin comprobar" \
+      "form.glob|$TASK_TREE/scripts/*/moved.sh|sin comprobar" "form.twice|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.long|$TASK_TREE/scripts/larga/larga/|no existe" \
       "form.control|renglon-falso/moved.sh|no existe" "form.huge|64 KB|sin comprobar" \
       "form.garbage|form.garbage.plist|sin comprobar" "form.binary|plutil|sin comprobar" "form.pipe|form.pipe.plist|sin comprobar"; do
       NAME="${want%%|*}"; REST="${want#*|}"
       both "[('${REST%%|*}' in t and '${REST#*|}' in t) for t in l if '$NAME' in t] == [True]" && ok "TASKS $NAME: ${REST#*|}" || mal "TASKS $NAME (esperaba «${REST#*|}» con ${REST%%|*}): $(said)"
     done
     both "len(l) > 0 and not any('fine.' in t for t in l)" && [ "$(k "d['ok']")" = True ] && ok "TASKS lo sano, lo comentado y lo ajeno que se parece no salen" || mal "TASKS avisos de más: $(said)"
-    both "all(t.isprintable() for t in l)" && ok "TASKS cada aviso es un renglón, sin caracteres que muevan la pantalla" || mal "TASKS avisos con caracteres de control: $(said)"
+    both "all(t.isprintable() and len(t) <= 700 for t in l)" && ok "TASKS cada aviso es un renglón corto, sin caracteres que muevan la pantalla" || mal "TASKS avisos con caracteres de control o larguísimos: $(said)"
     chmod 755 "$TASK_TREE/scripts/closed"; rm -f "$TASK_DIR"/*.plist
     # 🔴 sin el tope de palabras o el del largo de la ruta, la memoria se agota y ese corte no se puede atajar: doctor muere
     task form.chain /bin/sh -c "$(node -e 'process.stdout.write("cd a; ".repeat(10000))')"
     node -e 'require("fs").writeFileSync(process.argv[1], `<plist><dict><key>WorkingDirectory</key><string>${("/" + "b".repeat(99)).repeat(550)}</string><key>ProgramArguments</key><array><string>sh</string><string>-c</string><string>${"a ".repeat(1990)}</string></array></dict></plist>`)' "$TASK_DIR/fine.workdir.plist"
+    task fine.nested /bin/sh -c "$(node -e 'process.stdout.write(`cd ${"b".repeat(59)};`.repeat(990))')"
     task lab.broken /bin/bash "$TASK_TREE/scripts/ci/moved.sh"
     OUT="$BASE/tasks/chain.json"; NODE_OPTIONS=--max-old-space-size=48 check_tasks "$OUT" darwin "$PATH"
     both "len(l) == 2 and 'form.chain: sin comprobar' in l[0] and '2000 palabras' in l[0] and 'lab.broken' in l[1]" \
