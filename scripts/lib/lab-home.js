@@ -366,36 +366,49 @@ function esDeLaSuite(renglon, dir) {
  * Los procesos vivos que lanzó la suite de `dir`: `[{ pid, cmd }]`, o null si en este sistema no se pueden ver. En Linux
  * se lee el ambiente de cada proceso en /proc; en Mac, el que muestra `ps -E` (el de los binarios del sistema, como
  * `sleep` o `/bin/bash`, no se ve; el de `node`, sí). En Windows no hay forma: null. Nunca cuenta al proceso que pregunta.
- * `leer` se inyecta en las pruebas: devuelve `[{ pid, cmd, env: [renglones KEY=valor] }]`.
+ * También null si se podían ver y esta vez no se pudo (`ps` prohibido en un entorno aislado): no es una lista vacía.
+ * `leer` se inyecta en las pruebas: devuelve `[{ pid, cmd, env: [renglones KEY=valor] }]`, null o `{ problema }`.
  */
 async function procesosDeLaSuite(dir, { plataforma = process.platform, leer = null, propio = process.pid } = {}) {
-  const lista = leer ? await leer() : await leerProcesos(plataforma);
-  if (!lista) return null;
-  return lista.filter((p) => p.pid !== propio && p.env.some((r) => esDeLaSuite(r, dir))).map(({ pid, cmd }) => ({ pid, cmd }));
+  return losDeLaSuite(leer ? await leer() : await leerProcesos(plataforma), dir, propio).vivos;
+}
+/** De lo leído, los de la suite de `dir`: `{ vivos, problema }`. `vivos` es null si no se pudieron ver. */
+function losDeLaSuite(leido, dir, propio = process.pid) {
+  if (!Array.isArray(leido)) return { vivos: null, problema: (leido && leido.problema) || null };
+  return { vivos: leido.filter((p) => p.pid !== propio && p.env.some((r) => esDeLaSuite(r, dir))).map(({ pid, cmd }) => ({ pid, cmd })), problema: null };
 }
 
-/** Los procesos del usuario con su ambiente, o null si este sistema no lo deja ver. */
+/** Los procesos del usuario con su ambiente, null si este sistema no tiene cómo verlos, o `{ problema }` si falló. */
 async function leerProcesos(plataforma) {
   if (plataforma === 'darwin') {
     const { execFile } = require('child_process');
-    const texto = await new Promise((ok) => execFile('ps', PS_ARGS, { maxBuffer: PS_MAX, windowsHide: true }, (e, so) => ok(e ? null : so)));
-    return texto === null ? null : deLaSalidaDePs(texto);
+    return new Promise((ok) => {
+      const alTerminar = (e, so) => ok(e ? psFallo(e) : deLaSalidaDePs(so));
+      // con `ps` prohibido por el sistema (EPERM), Node tira en el acto y no llama a la función
+      try { execFile('ps', PS_ARGS, { maxBuffer: PS_MAX, windowsHide: true }, alTerminar); } catch (e) { ok(psFallo(e)); }
+    });
   }
   return leerProcesosSync(plataforma);
 }
 const PS_ARGS = ['-Eww', '-x', '-o', 'pid=,command='];
 const PS_MAX = 256 * 1024 * 1024;
-// `ps -E` pega el ambiente después del comando, separado por espacios: cada palabra es un renglón posible
+/** Por qué no se pudo leer `ps`: el código del sistema (EPERM, ENOENT) o con qué salió. */
+function psFallo(e) {
+  if (typeof e.code === 'string') return { problema: `ps: ${e.code}` };
+  return { problema: `ps salió ${e.code ?? e.status ?? e.signal}` };
+}
+// `ps -E` pega el ambiente después del comando, separado por espacios: cada palabra es un renglón posible. El comando
+// termina en la primera palabra con forma `KEY=valor`: `cmd` va a los registros, limpio
 const deLaSalidaDePs = (texto) => texto.split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
-  .map((m) => ({ pid: Number(m[1]), cmd: m[2].slice(0, 200), env: m[2].split(/\s+/) }));
+  .map((m) => ({ pid: Number(m[1]), cmd: m[2].split(/\s+(?=[^\s=]+=)/)[0].slice(0, 200), env: m[2].split(/\s+/) }));
 /** Lo mismo, sin esperar: para el corredor que lanza sus suites con spawnSync. */
 function leerProcesosSync(plataforma) {
   if (plataforma === 'darwin') {
-    try { return deLaSalidaDePs(require('child_process').execFileSync('ps', PS_ARGS, { encoding: 'utf8', maxBuffer: PS_MAX, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { return null; }
+    try { return deLaSalidaDePs(require('child_process').execFileSync('ps', PS_ARGS, { encoding: 'utf8', maxBuffer: PS_MAX, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); } catch (e) { return psFallo(e); }
   }
   if (plataforma === 'linux') {
     let pids;
-    try { pids = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)); } catch { return null; }
+    try { pids = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)); } catch (e) { return { problema: `/proc: ${e.code || e.message}` }; }
     const out = [];
     for (const d of pids) {
       let env;
@@ -415,17 +428,21 @@ function leerProcesosSync(plataforma) {
  * fondo) borraba o escribía lo suyo antes o después de la medida según cuánto tardara. Con la espera, la medida es
  * siempre la de después de que todos terminaron. Pasado `tope` ms se cortan los que quedan (SIGKILL, sólo los que
  * todavía llevan la marca de esta suite) y se mide igual: `{ visto, esperados, ms, cortados }`. `visto` es false si el
- * sistema no deja ver los procesos: no se espera nada, como antes. `leer`, `dormir` y `matar` se inyectan en las pruebas.
+ * sistema no deja ver los procesos: no se espera ni se corta nada. Si los tenía que ver y no pudo, también en el medio de
+ * la espera, `problema` dice por qué: los que esperaba pueden seguir vivos. `leer`, `dormir` y `matar` se inyectan en las
+ * pruebas.
  */
 async function esperarALaSuite(dir, { tope = 10000, paso = 150, plataforma = process.platform, leer = null,
   dormir = (ms) => new Promise((ok) => setTimeout(ok, ms)), matar = (pid) => process.kill(pid, 'SIGKILL'), ahora = Date.now } = {}) {
+  const listar = async () => losDeLaSuite(leer ? await leer() : await leerProcesos(plataforma), dir);
   const t0 = ahora();
-  let vivos = await procesosDeLaSuite(dir, { plataforma, leer });
-  if (vivos === null) return { visto: false, esperados: [], ms: 0, cortados: [] };
+  let { vivos, problema } = await listar();
+  if (vivos === null) return sinVerlos(problema);
   const esperados = new Map(vivos.map((p) => [p.pid, p]));
   while (vivos.length && ahora() - t0 < tope) {
     await dormir(paso);
-    vivos = (await procesosDeLaSuite(dir, { plataforma, leer })) || [];
+    ({ vivos, problema } = await listar());
+    if (vivos === null) return sinVerlos(problema, [...esperados.values()], ahora() - t0);
     for (const p of vivos) if (!esperados.has(p.pid)) esperados.set(p.pid, p);
   }
   const cortados = [];
@@ -437,23 +454,26 @@ async function esperarALaSuite(dir, { tope = 10000, paso = 150, plataforma = pro
   return { visto: true, esperados: [...esperados.values()], ms: ahora() - t0, cortados };
 }
 
+/** El resultado de una espera que no pudo ver los procesos. Sin saber cuáles siguen vivos, no se corta ninguno. */
+function sinVerlos(problema, esperados = [], ms = 0) {
+  return { visto: false, esperados, ms, cortados: [], ...(problema ? { problema } : {}) };
+}
+
 /**
  * `esperarALaSuite` sin esperar con promesas, para el corredor que lanza sus suites con spawnSync: la misma espera, el
  * mismo tope y el mismo corte. `leer` devuelve la lista sin promesa; `dormir` duerme sin soltar el proceso.
  */
 function esperarALaSuiteSync(dir, { tope = 10000, paso = 150, plataforma = process.platform, leer = null,
   dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms), matar = (pid) => process.kill(pid, 'SIGKILL'), ahora = Date.now } = {}) {
-  const listar = () => {
-    const lista = leer ? leer() : leerProcesosSync(plataforma);
-    return lista ? lista.filter((p) => p.pid !== process.pid && p.env.some((r) => esDeLaSuite(r, dir))).map(({ pid, cmd }) => ({ pid, cmd })) : null;
-  };
+  const listar = () => losDeLaSuite(leer ? leer() : leerProcesosSync(plataforma), dir);
   const t0 = ahora();
-  let vivos = listar();
-  if (vivos === null) return { visto: false, esperados: [], ms: 0, cortados: [] };
+  let { vivos, problema } = listar();
+  if (vivos === null) return sinVerlos(problema);
   const esperados = new Map(vivos.map((p) => [p.pid, p]));
   while (vivos.length && ahora() - t0 < tope) {
     dormir(paso);
-    vivos = listar() || [];
+    ({ vivos, problema } = listar());
+    if (vivos === null) return sinVerlos(problema, [...esperados.values()], ahora() - t0);
     for (const p of vivos) if (!esperados.has(p.pid)) esperados.set(p.pid, p);
   }
   const cortados = [];
@@ -477,10 +497,20 @@ function topeDeEspera(env = process.env) {
   return WT.waitTime('suites.background_wait_ms', 10000, { env });
 }
 
-/** Lo que se esperó, en un renglón para la salida del corredor, o null si no hubo nada que esperar. */
+let sinVerDicho = false; // en la corrida: el sistema que no deja lanzar `ps` lo niega en cada suite, y se dice una vez
+/**
+ * Lo que se esperó, en un renglón para la salida del corredor, o null si no hubo nada que esperar. Si no se pudieron mirar
+ * los procesos, lo dice en la primera suite de la corrida; si dejó de poder en el medio de una espera, en cada una.
+ */
 function detalleDeLaEspera(e, ruta) {
+  if (e && e.problema && !e.esperados.length) {
+    if (sinVerDicho) return null;
+    sinVerDicho = true;
+    return `⚠️  no pude mirar los procesos (${e.problema}): no sé si las suites de esta ejecución dejan alguno vivo, y no esperé ni corté ninguno (lo digo una sola vez, en ${ruta})`;
+  }
   if (!e || !e.esperados.length) return null;
   const cuales = e.esperados.slice(0, 3).map((p) => p.cmd || `pid ${p.pid}`).join(' · ');
+  if (e.problema) return `⚠️  ${ruta}: esperaba ${e.esperados.length} proceso(s) de fondo de la suite y no pude volver a mirarlos (${e.problema}): no sé si terminaron, y no corté ninguno (${cuales})`;
   if (e.cortados.length) return `⚠️  ${ruta}: ${e.cortados.length} proceso(s) de fondo de la suite seguían vivos ${Math.round(e.ms / 1000)} s después de terminar: los corté antes de medir su carpeta temporal (${cuales})`;
   return `   ${ruta}: esperé ${e.esperados.length} proceso(s) de fondo de la suite (${e.ms} ms) antes de medir su carpeta temporal (${cuales})`;
 }
