@@ -238,9 +238,10 @@ test('T5 Senal_Bizuit_LasDeAntesYLaDeSql @story-9.3 @ac-1', (t) => {
 });
 
 // ── sin detector: no medido ─────────────────────────────────────────────────────────────────────────────────────────
-/** Los paquetes de fábrica de esta copia, activos por la organización, con el `cargar` de verdad. */
+/** El paquete que publica el arnés, activo por la organización, con el `cargar` de verdad. Por su nombre y no `all`: con los
+ *  del equipo al lado (el árbol armado del privado), sus detectores miden más terminaciones y suman señales. */
 function deFabrica(t) {
-  conEnv(t, { TYCON_PACKS_DIR: path.join(RAIZ, 'packs'), TYCON_PACKS_DEFAULT: 'all' });
+  conEnv(t, { TYCON_PACKS_DIR: path.join(RAIZ, 'packs'), TYCON_PACKS_DEFAULT: 'go' });
 }
 const frenar = (a, h, repos) => brake().frenoDeDatos(a, SID, h, repos, { sinSeguir: true });
 
