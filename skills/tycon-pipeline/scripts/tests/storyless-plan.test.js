@@ -33,6 +33,14 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T26  manifiestos sueltos en la raíz, carpetas del plan y «./»
  *   T27  el flujo entero: freno, plan, cuadro, firma real en otro proceso, freno otra vez, plan que cambia y pedido
  *   T28  una ruta del plan que sale del repo («../») no es del plan
+ *   T29  «Revisar el plan» sin historia corre, y el cuadro y el pedido lo muestran; su constancia va aparte
+ *   T30  el plan cambia o el camino corto es otro: la revisión queda vieja y el freno pide correrla de nuevo
+ *   T31  la revisión que no mide, sin herramienta o ilegible dice «no corrió»; el plan se aprueba igual
+ *   T32  una revisión «aprobado» no aprueba el plan
+ *   T33  sin «Revisar el plan» en el modo, o sin modo, no se prepara y nada cambia
+ *   T34  la versión anterior no lee lo nuevo, y la carpeta de la revisión no estorba a las aprobaciones
+ *   T35  rutas que andan en Windows (nombres de sesión y renglones \r\n)
+ *   T36  el comando de verdad (marker.js plan-review sin corrida, y --result)
  *
  * stable-data: cada prueba arma su casa, su repo de git y su estado en temporales; nunca toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/storyless-plan.test.js < /dev/null
@@ -180,10 +188,11 @@ test('T4 PlanSinAprobarFrena_AprobadoPorUnaPersonaPasa', () => {
   assert.equal(ap.via, 'click');
   assert.equal(ap.planSha, sha(PLAN));
   assert.equal(ap.rama, 'wt/arreglo');
-  // el renglón del pedido, con las palabras de una historia: limpio no nombra las medidas; otra rama no lo ve
-  const doble = { noCorreSinHistoria: () => [{ id: 'plan-review', nombre: 'Revisar el plan' }] };
+  // el renglón del pedido, con las palabras de una historia: limpio no nombra las medidas; otra rama no lo ve. «Revisar
+  // el plan» corre sin historia: dice si corrió, aunque la tabla de lo que no corre todavía la nombre
+  const doble = { noCorreSinHistoria: () => [{ id: 'plan-review', nombre: 'Revisar el plan' }, { id: 'live-check', nombre: 'Probar en vivo' }] };
   assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js', 'src/a.test.js'], owed: doble }),
-    ['Aprobó el plan: una persona', 'Revisar el plan: todavía no corre sin historia']);
+    ['Aprobó el plan: una persona', 'Revisar el plan: no corrió (no se lanzó)', 'Probar en vivo: todavía no corre sin historia']);
   assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/otra', owed: doble }), []);
   assert.deepEqual(SP.lineasDelPedido({ stateDir: tmp('slp-vacio-'), repo: dir, rama: 'wt/arreglo', owed: doble }), []);
 });
@@ -198,7 +207,8 @@ test('T17 ElPedidoNoDiceAproboDeOtroPlan', () => {
   const doble = { noCorreSinHistoria: () => [] };
   // el código tocó un archivo que el plan no nombra (dentro de la lista del camino corto): se dice
   const deMas = SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js', 'src/b.js'], owed: doble });
-  assert.deepEqual(deMas, ['Aprobó el plan: una persona; el código toca además lo que el plan no nombra: src/b.js', 'cambia dependencias (package.json)']);
+  assert.deepEqual(deMas, ['Aprobó el plan: una persona; el código toca además lo que el plan no nombra: src/b.js', 'cambia dependencias (package.json)',
+    'Revisar el plan: no corrió (no se lanzó)']);
   // el plan cambió después de aprobado: no dice «aprobó» a secas
   escribirPlan(dir, 's17', '## Qué hace\n\n- otra cosa\n\n## Archivos\n\n- src/a.js\n');
   assert.equal(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js'], owed: doble })[0],
@@ -287,8 +297,9 @@ test('T9 SinHistoria_MideDependenciasYConcurrencia', () => {
 });
 
 test('T10 LoQueNoCorre_SaleDeModeOwed', () => {
-  const doble = { noCorreSinHistoria: () => [{ id: 'plan-review', nombre: 'Revisar el plan' }] };
-  assert.deepEqual(SP.lineasDeLoQueNoCorre(SP.loQueNoCorre(modo(CON_PLAN), { owed: doble })), ['Revisar el plan: todavía no corre sin historia']);
+  // «Revisar el plan» ya corre sin historia: aunque la tabla la nombre, no sale como «todavía no corre»
+  const doble = { noCorreSinHistoria: () => [{ id: 'plan-review', nombre: 'Revisar el plan' }, { id: 'live-check', nombre: 'Probar en vivo' }] };
+  assert.deepEqual(SP.lineasDeLoQueNoCorre(SP.loQueNoCorre(modo(CON_PLAN), { owed: doble })), ['Probar en vivo: todavía no corre sin historia']);
   const roto = { noCorreSinHistoria: () => { throw new Error('tabla rota'); } };
   assert.match(SP.lineasDeLoQueNoCorre(SP.loQueNoCorre(modo(CON_PLAN), { owed: roto }))[0], /no pude saber qué no corre sin historia \(tabla rota\)/);
 });
@@ -329,14 +340,15 @@ test('T14 ElCuadro_MuestraQueHaceArchivosReglasYLoQueNoCorre', () => {
   const dir = repo();
   carril(estado, 's14', dir, { workMode: modo(CON_PLAN) });
   escribirPlan(dir, 's14');
-  const doble = { noCorreSinHistoria: () => [{ id: 'plan-review', nombre: 'Revisar el plan' }] };
+  const doble = { noCorreSinHistoria: () => [{ id: 'live-check', nombre: 'Probar en vivo' }] };
   const p = SP.partesDelCuadro({ estado, destino: 's14', cwd: dir, cita: 'sí, va', owed: doble });
   assert.deepEqual(p.queHace, ['cambia el combo de clientes']);
   assert.deepEqual(p.archivos, ['src/a.js']);
   assert.equal(p.cita, 'sí, va');
   assert.match(p.nota, /Lo aprueba una persona/);
   assert.match(p.nota, /dependencias nuevas: ninguna/);
-  assert.match(p.nota, /Revisar el plan: todavía no corre sin historia/);
+  assert.match(p.nota, /Probar en vivo: todavía no corre sin historia/);
+  assert.match(p.nota, /Revisar el plan: no corrió \(no se lanzó\)/);
   assert.ok(p.fuente.startsWith(PLAN), 'la huella del click cubre el plan entero');
   // sin modo con plan, el cuadro sigue como siempre
   carril(estado, 's14b', dir, { workMode: modo(SIN_PLAN) });
@@ -612,6 +624,183 @@ test('T28 RutaDelPlanQueSaleDelRepo_NoEsDelPlan', () => {
   assert.deepEqual(SP.archivosDelPlan({ texto, repo: dir, adhoc: null }), ['src/a.js']);
   // y un archivo de dependencias de afuera no cuenta como «cambia dependencias»
   assert.equal(SP.medirReglas({ repo: dir, texto, adhoc: null }).dependencias.archivo, null);
+});
+
+// ── «Revisar el plan» sin historia (plan-review.js con un camino corto sin corrida): informa, no frena ni aprueba ──
+const PR = () => require(path.join(SCRIPTS, 'lib', 'plan-review.js'));
+const CONFIG = () => require(path.join(SCRIPTS, 'lib', 'review-policy.js')).normalize({}).values;
+const HALLAZGO = { lens: 'suposicion-falsa', severity: 'bug', file: 'plan', summary: 'el plan supone\nun combo que no existe', confidence: 'high' };
+const MEDIDO = { modo: 'plan', medido: true, confirmed: [], hallazgos_sin_veredicto: 0, a_verificar_aparte: 0, lentes_sin_medir: [] };
+const CON_HALLAZGO = { ...MEDIDO, confirmed: [HALLAZGO] };
+const SIN_MEDIR = { ...MEDIDO, medido: false, lentes_sin_medir: ['suposicion-falsa'] };
+/** Prepara y anota la revisión del plan de la sesión sin corrida, en proceso, con el resultado del pase `resultado`. */
+function revisarSinHistoria(estado, sid, dir, resultado, { sinHerramienta = null } = {}) {
+  const p = PR().preparar({ lanza: sid, estado, config: CONFIG(), cwd: dir });
+  assert.equal(p.codigo, 0, p.motivo);
+  const c = PR().anotar({ lanza: sid, estado, resultado: resultado ? { ...resultado, pedido: p.args.pedido } : null, sinHerramienta });
+  return { p, c };
+}
+const notaDelCuadro = (estado, sid, dir) => SP.partesDelCuadro({ estado, destino: sid, cwd: dir }).nota;
+const leerSha = (f) => sha(fs.readFileSync(f, 'utf8'));
+
+test('T29 RevisarElPlanSinHistoria_CorreYElCuadroYElPedidoLaMuestran', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's29', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's29');
+  assert.match(notaDelCuadro(estado, 's29', dir), /Revisar el plan: no corrió \(no se lanzó\)/);
+  const { p, c } = revisarSinHistoria(estado, 's29', dir, CON_HALLAZGO);
+  // el mismo pase en modo plan, con el motivo del camino corto en lugar de la historia y las miradas del modo
+  assert.equal(p.informativa, true);
+  assert.equal(p.sinHistoria, true);
+  assert.equal(p.args.modo, 'plan');
+  assert.equal(p.args.planTexto, PLAN);
+  assert.match(p.args.storyTexto, /sin historia[\s\S]*arreglo del combo de clientes/);
+  assert.ok(p.args.lenses.length > 0);
+  assert.equal(c.veredicto, 'rechazado');
+  assert.equal(c.sinHistoria.carril, 's29');
+  // la constancia va junto a la aprobación del plan, no a la de una corrida; los renglones, con su nombre propio
+  assert.ok(fs.existsSync(SP.reviewPath(estado, 's29')));
+  assert.equal(fs.existsSync(PR().rutaConstancia(estado, 's29', 's29')), false);
+  const nombres = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).name);
+  assert.ok(nombres.includes('plan-review-storyless') && nombres.includes('plan-review-storyless-launch'));
+  assert.ok(!nombres.includes('plan-review') && !nombres.includes('plan-review-launch'));
+  // el cuadro: corrió, con la observación en un renglón
+  const nota = notaDelCuadro(estado, 's29', dir);
+  assert.match(nota, /Revisar el plan: corrió \(1 observación\); informa, no aprueba/);
+  assert.match(nota, /\[suposicion-falsa\] el plan supone un combo que no existe/);
+  // el pedido dice lo mismo
+  aprobarCon(estado, 's29', dir, 'click');
+  assert.ok(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo' }).includes('Revisar el plan: corrió (1 observación); informa, no aprueba'));
+});
+
+test('T30 RevisarElPlanSinHistoria_PlanCambiado_LaRevisionQuedaVieja', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's30', dir, { workMode: modo(CON_PLAN) });
+  const f = escribirPlan(dir, 's30');
+  const adhoc = () => io.readAdhoc(estado, 's30');
+  const a = path.join(dir, 'src', 'a.js');
+  // sin revisión, el freno le dice a la sesión que la corra antes de pedir la aprobación
+  assert.match(SP.frenoDeEdicion({ stateDir: estado, numero: 's30', adhoc: adhoc(), abs: a }).salida.join('\n'), /corré la revisión automática del plan/);
+  revisarSinHistoria(estado, 's30', dir, MEDIDO);
+  assert.match(notaDelCuadro(estado, 's30', dir), /Revisar el plan: corrió \(sin observaciones\)/);
+  assert.doesNotMatch(SP.frenoDeEdicion({ stateDir: estado, numero: 's30', adhoc: adhoc(), abs: a }).salida.join('\n'), /corré la revisión/);
+  fs.appendFileSync(f, '- src/b.js\n');
+  assert.match(notaDelCuadro(estado, 's30', dir), /Revisar el plan: corrió sobre otro plan \(aprobado\): el plan cambió después/);
+  assert.match(SP.frenoDeEdicion({ stateDir: estado, numero: 's30', adhoc: adhoc(), abs: a }).salida.join('\n'), /corré la revisión automática del plan/);
+  // la de un camino corto anterior con el mismo número tampoco vale
+  fs.writeFileSync(f, PLAN);
+  carril(estado, 's30', dir, { workMode: modo(CON_PLAN), declaredAt: '2026-12-29T23:00:00.000Z' });
+  assert.match(notaDelCuadro(estado, 's30', dir), /Revisar el plan: no corrió en este camino corto/);
+});
+
+test('T31 RevisarElPlanSinHistoria_QueFalla_DiceNoCorrioYSePuedeAprobarIgual', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's31', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's31');
+  revisarSinHistoria(estado, 's31', dir, SIN_MEDIR);
+  assert.match(notaDelCuadro(estado, 's31', dir), /Revisar el plan: no corrió entera \(el pase no midió todo\)/);
+  revisarSinHistoria(estado, 's31', dir, null, { sinHerramienta: 'sin corredor en esta máquina' });
+  assert.match(notaDelCuadro(estado, 's31', dir), /Revisar el plan: no corrió entera \(sin herramienta para correr el pase: sin corredor en esta máquina\)/);
+  // un resultado ilegible tampoco es «corrió»
+  fs.writeFileSync(SP.reviewPath(estado, 's31'), '{no es json');
+  assert.match(notaDelCuadro(estado, 's31', dir), /Revisar el plan: no sé si corrió/);
+  const { r } = aprobarCon(estado, 's31', dir, 'click');
+  assert.equal(r.codigo, 0, r.mensajes.join('\n'));
+  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's31', adhoc: io.readAdhoc(estado, 's31'), abs: path.join(dir, 'src', 'a.js') }), null);
+});
+
+test('T32 RevisarElPlanSinHistoria_UnAprobadoNoApruebaElPlan', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's32', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's32');
+  const { c } = revisarSinHistoria(estado, 's32', dir, MEDIDO);
+  assert.equal(c.veredicto, 'aprobado');
+  const adhoc = io.readAdhoc(estado, 's32');
+  const freno = SP.frenoDeEdicion({ stateDir: estado, numero: 's32', adhoc, abs: path.join(dir, 'src', 'a.js') });
+  assert.equal(freno.kind, SP.FRENO_PLAN);
+  assert.match(freno.reason, /«Aprobar el plan» sigue pendiente/);
+  assert.equal(SP.estadoDelPlan({ stateDir: estado, numero: 's32', adhoc }).vale, false);
+  assert.equal(fs.existsSync(SP.approvalPath(estado, 's32')), false);
+});
+
+test('T33 RevisarElPlanSinHistoria_SinElPasoEnElModo_NoCorreYNadaCambia', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  // «Mejora» trae «Aprobar el plan» con «Revisar el plan» apagado: la revisión no se prepara y el cuadro no la nombra
+  carril(estado, 's33', dir, { workMode: modo('improvement') });
+  escribirPlan(dir, 's33');
+  const p = PR().preparar({ lanza: 's33', estado, config: CONFIG(), cwd: dir });
+  assert.deepEqual(p, { codigo: 2, motivo: 'la sesión s33 no tiene una ejecución abierta' });
+  assert.doesNotMatch(notaDelCuadro(estado, 's33', dir), /Revisar el plan/);
+  assert.doesNotMatch(SP.frenoDeEdicion({ stateDir: estado, numero: 's33', adhoc: io.readAdhoc(estado, 's33'), abs: path.join(dir, 'src', 'a.js') }).salida.join('\n'), /revisión automática/);
+  // sin modo y sin camino corto, el mensaje de siempre; para otra sesión, también
+  carril(estado, 's33b', dir);
+  assert.deepEqual(PR().preparar({ lanza: 's33b', estado, config: CONFIG(), cwd: dir }), { codigo: 2, motivo: 'la sesión s33b no tiene una ejecución abierta' });
+  assert.deepEqual(PR().preparar({ lanza: 's33c', estado, config: CONFIG(), cwd: dir }), { codigo: 2, motivo: 'la sesión s33c no tiene una ejecución abierta' });
+  assert.equal(fs.existsSync(path.join(estado, 'plan-review')), false, 'no escribió nada');
+});
+
+test('T34 RevisarElPlanSinHistoria_LaVersionAnteriorNoLeeLoNuevoYNadaSeTraba', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's34', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's34');
+  const p = PR().preparar({ lanza: 's34', estado, config: CONFIG(), cwd: dir });
+  assert.equal(p.codigo, 0, p.motivo);
+  // el pedido preparado va con otro nombre: la versión anterior busca el de una corrida, no lo encuentra y lo dice
+  assert.equal(fs.existsSync(path.join(estado, 'plan-review', 's34', 's34.pending.json')), false);
+  assert.ok(fs.existsSync(path.join(estado, 'plan-review', 's34', 's34.storyless.pending.json')));
+  PR().anotar({ lanza: 's34', estado, resultado: { ...MEDIDO, pedido: p.args.pedido } });
+  // la constancia vive en una carpeta adentro: quien lee las aprobaciones (aun la versión anterior) la saltea
+  const { r } = aprobarCon(estado, 's34', dir, 'click');
+  assert.equal(r.codigo, 0, r.mensajes.join('\n'));
+  const lineas = SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo' });
+  assert.equal(lineas[0], 'Aprobó el plan: una persona');
+  assert.ok(!lineas.some((l) => /ilegible|no se pudieron leer/.test(l)), lineas.join('\n'));
+  assert.deepEqual(fs.readdirSync(path.join(estado, SP.CARPETA)).filter((n) => n.endsWith('.json')), ['s34.json']);
+});
+
+test('T35 RevisarElPlanSinHistoria_RutasQueAndanEnWindows', () => {
+  const estado = tmp('slp-estado-');
+  // un número de sesión con caracteres que Windows no acepta en un nombre: la ruta queda adentro de su carpeta
+  const r = SP.reviewPath(estado, 'a/b:c*d');
+  assert.equal(path.dirname(r), path.join(estado, SP.CARPETA, 'revision'));
+  assert.doesNotMatch(path.basename(r), /[/\\:*]/);
+  const dir = repo();
+  carril(estado, 's35', dir, { workMode: modo(CON_PLAN) });
+  const f = escribirPlan(dir, 's35');
+  const sh = SP.planParaRevisar({ estado, sesion: 's35', cwd: dir });
+  assert.equal(sh.plan.file, f);
+  assert.equal(sh.plan.runDir, path.dirname(f));
+  assert.equal(sha(sh.plan.texto), leerSha(f));
+  // con renglones de Windows el plan es el mismo texto que se revisa y la huella con la que se compara
+  fs.writeFileSync(f, PLAN.replace(/\n/g, '\r\n'));
+  revisarSinHistoria(estado, 's35', dir, MEDIDO);
+  assert.match(notaDelCuadro(estado, 's35', dir), /Revisar el plan: corrió \(sin observaciones\)/);
+});
+
+test('T36 RevisarElPlanSinHistoria_ElComandoDeVerdad', () => {
+  const h = tmp('slp-casa-');
+  const dir = repo();
+  const estado = estadoDe(h);
+  carril(estado, 's36', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's36');
+  const correr = (args) => spawnSync(process.execPath, [MARKER, 'plan-review', ...args], { cwd: dir, encoding: 'utf8', env: entorno(h, 's36'), windowsHide: true, input: '' });
+  const prep = correr([]);
+  assert.equal(prep.status, 0, prep.stdout + prep.stderr);
+  const p = JSON.parse(prep.stdout);
+  assert.equal(p.informativa, true);
+  assert.match(prep.stderr, /revisión informativa: informa, y el plan lo firma una persona — sin historia/);
+  const out = PR().rutaResultado(estado, 's36', 's36');
+  fs.writeFileSync(out, JSON.stringify({ ...CON_HALLAZGO, pedido: p.args.pedido }));
+  const anoto = correr(['--result', out]);
+  assert.equal(anoto.status, 0, anoto.stdout + anoto.stderr);
+  assert.match(anoto.stdout, /^revisión automática del plan del cambio sin historia \(sesión s36, informativa\): rechazado/);
+  assert.match(anoto.stdout, /Es informativa: el plan lo firma una persona\./);
 });
 
 test('T20 ElCuadroDeLaFirma_SinCorrida_MuestraElPlanDelCaminoCorto', () => {

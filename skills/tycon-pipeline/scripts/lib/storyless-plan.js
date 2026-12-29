@@ -81,6 +81,61 @@ const firmaDelCarril = (adhoc) => (adhoc && (adhoc.declaredAt || adhoc.firmadaEn
 
 /** ¿El modo trae «Aprobar el plan»? */
 const pidePlan = (wm) => !!(wm && Array.isArray(wm.pasos) && wm.pasos.includes('approve-plan'));
+/**
+ * ¿El modo trae además «Revisar el plan»? Como con historia (plan-review.js sinRevisionDelModo): la apaga su tope en null,
+ * no la lista de pasos. Sin historia sólo informa.
+ */
+const pideRevision = (wm) => pidePlan(wm) && !(wm.topes && wm.topes['plan-review'] === null);
+
+/** La constancia de «Revisar el plan» de un camino corto: en su carpeta, aparte de las aprobaciones. */
+function reviewPath(stateDir, numero) { return path.join(stateDir, CARPETA, 'revision', `${seguro(numero)}.json`); }
+const COMANDO_REVISAR = 'marker.js plan-review, el comando que devuelve y marker.js plan-review --result <resultado>';
+// cuántas observaciones de la revisión entran en el cuadro, y de qué largo
+const OBSERVACIONES_EN_EL_CUADRO = 5;
+const LARGO_DE_UNA_OBSERVACION = 200;
+
+/**
+ * Cómo quedó «Revisar el plan» de un cambio sin historia: null si el modo no la trae; si no, `{ linea, detalle, vigente }`.
+ * `vigente`: corrió entera sobre este plan, en este camino corto. Nunca dice «corrió» si no corrió sobre este plan.
+ */
+function estadoDeLaRevision({ stateDir, numero, workMode, firma, planSha }) {
+  if (!pideRevision(workMode)) return null;
+  const R = (linea, detalle = [], vigente = false) => ({ linea: `Revisar el plan: ${linea}`, detalle, vigente });
+  let c;
+  try { c = JSON.parse(fs.readFileSync(reviewPath(stateDir, numero), 'utf8')); } catch (e) {
+    return e.code === 'ENOENT' ? R('no corrió (no se lanzó)') : R(`no sé si corrió (no pude leer su resultado: ${e.code || primera(e)})`);
+  }
+  if (!c || typeof c !== 'object') return R('no sé si corrió (su resultado no se puede leer)');
+  if (((c.sinHistoria && c.sinHistoria.carrilFirmado) || null) !== (firma || null)) return R('no corrió en este camino corto (la que hay es de uno anterior)');
+  if (!planSha || !c.huellas || c.huellas.plan !== planSha) return R(`corrió sobre otro plan (${c.veredicto || 'sin veredicto'}): el plan cambió después`);
+  if (!c.veredicto || c.veredicto === 'sin-veredicto') return R(`no corrió entera (${c.motivo || 'el pase no midió todo'})`);
+  const hs = [...(Array.isArray(c.hallazgos) ? c.hallazgos : []), ...(Array.isArray(c.notas) ? c.notas : [])];
+  const enUnRenglon = (t) => String(t || '').replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, LARGO_DE_UNA_OBSERVACION);
+  const detalle = hs.slice(0, OBSERVACIONES_EN_EL_CUADRO).map((h) => `[${enUnRenglon(h && h.lente) || '?'}] ${enUnRenglon(h && h.resumen)}`);
+  if (hs.length > OBSERVACIONES_EN_EL_CUADRO) detalle.push(`y ${hs.length - OBSERVACIONES_EN_EL_CUADRO} más`);
+  const cuantas = hs.length ? `${hs.length} ${hs.length === 1 ? 'observación' : 'observaciones'}` : 'sin observaciones';
+  return R(`corrió (${cuantas}); informa, no aprueba`, detalle, true);
+}
+
+/**
+ * Lo que la revisión del plan (plan-review.js) necesita de una sesión sin corrida: null si no tiene un camino corto con
+ * un modo que trae «Revisar el plan»; `{ error }` si no se puede saber; si no, `{ numero, repo, modo, firma, motivo,
+ * plan: { file, texto, runDir } }`.
+ */
+function planParaRevisar({ estado, sesion, cwd = process.cwd() }) {
+  let el;
+  try { el = require('./story-gate-io.js').carrilDeLaSesion(estado, sesion, { cwd }); } catch (e) { return { error: `no pude leer el camino corto de la sesión (${primera(e)})` }; }
+  if (!el) return null;
+  if (el.problema) return { error: el.problema };
+  const m = modoDelCarril({ adhoc: el.carril });
+  if (m.error) return { error: m.error };
+  if (!pideRevision(m.workMode)) return null;
+  const e = estadoDelPlan({ stateDir: estado, numero: el.numero, adhoc: el.carril, abs: cwd ? path.join(cwd, '.') : null });
+  if (e.error) return { error: e.error };
+  if (e.plan.error) return { error: `no pude leer el plan (${e.ruta}: ${e.plan.error})` };
+  return { numero: String(el.numero), repo: e.repo, modo: e.modo, firma: firmaDelCarril(el.carril), motivo: String(el.carril.reason || ''),
+    plan: { file: e.ruta, texto: e.plan.texto, runDir: path.dirname(e.ruta) } };
+}
 
 function leerPlan(ruta) {
   try { const texto = fs.readFileSync(ruta, 'utf8'); return { texto, sha: sha(texto) }; } catch (e) {
@@ -150,10 +205,14 @@ function frenoDeEdicion({ stateDir, numero, adhoc, abs }) {
   if (!e.aplica || e.vale) return null;
   const nombre = e.modo.nombre || e.modo.id;
   const pendiente = e.motivo === 'falta el plan' ? '«Armar el plan» falta' : '«Aprobar el plan» sigue pendiente';
+  // con «Revisar el plan» en el modo y sin una revisión de este plan, la sesión la corre antes de pedir la aprobación
+  let rev = null;
+  if (e.plan.texto) { try { rev = estadoDeLaRevision({ stateDir, numero, workMode: e.modo, firma: firmaDelCarril(adhoc), planSha: e.plan.sha }); } catch (_) { rev = null; } }
+  const revisar = rev && !rev.vigente ? [`Antes de pedirla, corré la revisión automática del plan (sólo informa: no aprueba ni frena): ${COMANDO_REVISAR}. La persona ve el resultado en el cuadro.`] : [];
   const salida = e.motivo === 'falta el plan'
     ? [`Escribí el plan en ${e.ruta}, con «## Qué hace» (hasta 3 líneas llanas) y «## Archivos» (un archivo por renglón).`,
       `Mostráselo entero a la persona y pedí su aprobación: ${COMANDO_APROBAR}`]
-    : [`${e.motivo[0].toUpperCase()}${e.motivo.slice(1)}. Mostrale el plan (${e.ruta}) entero a la persona y pedí su aprobación: ${COMANDO_APROBAR}`];
+    : [...revisar, `${e.motivo[0].toUpperCase()}${e.motivo.slice(1)}. Mostrale el plan (${e.ruta}) entero a la persona y pedí su aprobación: ${COMANDO_APROBAR}`];
   return { kind: FRENO_PLAN, reason: `${pendiente} en el cambio sin historia (modo ${nombre}): ${e.motivo}`, salida };
 }
 
@@ -218,7 +277,8 @@ function loQueNoCorre(workMode, { owed = null } = {}) {
     if (!owed && !fs.existsSync(archivo)) return { error: 'falta lib/mode-owed.js' };
     const m = owed || require(archivo);
     const r = m.noCorreSinHistoria(workMode);
-    return Array.isArray(r) ? r : { error: 'mode-owed.js no devolvió una lista' };
+    // «Revisar el plan» ya corre sin historia: su renglón lo dice estadoDeLaRevision (corrió, no corrió o sobre otro plan)
+    return Array.isArray(r) ? r.filter((x) => !(x && x.id === 'plan-review')) : { error: 'mode-owed.js no devolvió una lista' };
   } catch (e) { return { error: primera(e) }; }
 }
 const lineasDeLoQueNoCorre = (r) => (Array.isArray(r) ? r.map((x) => `${x.nombre}: todavía no corre sin historia`)
@@ -243,7 +303,8 @@ function partesDelCuadro({ estado, destino, cwd = null, cita = null, owed = null
     return { queHace: [`no encuentro el plan escrito en ${e.ruta}`], fuente: '', cita, nota: noCorre.join(' · ') };
   }
   const reglas = medirReglas({ repo: e.repo, texto: e.plan.texto, adhoc: el.carril, pasos: e.modo.pasos });
-  const extra = [`Sin historia (modo ${e.modo.nombre || e.modo.id}). Lo aprueba una persona.`, ...reglas.lineas, ...noCorre];
+  const rev = estadoDeLaRevision({ stateDir: estado, numero: el.numero, workMode: e.modo, firma: firmaDelCarril(el.carril), planSha: e.plan.sha });
+  const extra = [`Sin historia (modo ${e.modo.nombre || e.modo.id}). Lo aprueba una persona.`, ...reglas.lineas, ...(rev ? [rev.linea, ...rev.detalle] : []), ...noCorre];
   const fuente = `${e.plan.texto}\n${extra.join('\n')}`;
   const s = SS().seccionesDelPlan(e.plan.texto);
   if (s.error) return { queHace: s.errores, completo: e.ruta, completoEnPalabras: EL_PLAN, fuente, cita, nota: extra.join(' · ') };
@@ -379,6 +440,10 @@ function lineasDelPedido({ stateDir, repo, rama, tocados = null, owed = null }) 
   const c = ap.concurrencia || {};
   if (c.archivo) lineas.push(`toca concurrencia (${c.archivo})`);
   else if (c.noPude) lineas.push('no se pudo medir si toca concurrencia');
+  // «Revisar el plan», con las mismas palabras que el cuadro
+  let rev = null;
+  try { rev = estadoDeLaRevision({ stateDir, numero: ap.carril, workMode: ap.workMode, firma: ap.carrilFirmado, planSha: ahora.sha }); } catch (e) { rev = { linea: `Revisar el plan: no sé si corrió (${primera(e)})` }; }
+  if (rev) lineas.push(rev.linea);
   return [...lineas, ...lineasDeLoQueNoCorre(loQueNoCorre(ap.workMode || ap.modo, { owed }))];
 }
 
@@ -386,5 +451,6 @@ module.exports = {
   lineasDelPedido,
   PLAN_FILE, CARPETA, FRENO_PLAN, FRENO_MODO, VIAS_DE_PERSONA, COMANDO_APROBAR,
   planPath, approvalPath, repoDelCarril, modoDelCarril, pidePlan, estadoDelPlan, frenoDeEdicion, archivosDelPlan, medirReglas,
+  pideRevision, reviewPath, estadoDeLaRevision, planParaRevisar, COMANDO_REVISAR,
   loQueNoCorre, lineasDeLoQueNoCorre, partesDelCuadro, aprobar,
 };

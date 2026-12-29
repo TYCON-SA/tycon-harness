@@ -283,6 +283,9 @@ function calcular(r, corte) {
 function carpetaDe(estado, lanza) { return path.join(estado, CARPETA, lanza); }
 function rutaConstancia(estado, lanza, destino) { return path.join(carpetaDe(estado, lanza), `${destino}.json`); }
 function rutaPedido(estado, lanza, destino) { return path.join(carpetaDe(estado, lanza), `${destino}.pending.json`); }
+// el pedido de la revisión de un cambio sin historia, aparte: una versión anterior no lo lee como el de una corrida
+function rutaPedidoSinHistoria(estado, lanza, destino) { return path.join(carpetaDe(estado, lanza), `${destino}.storyless.pending.json`); }
+const sinHistoria = () => require('./storyless-plan.js');
 
 function escribirDeUnaVez(archivo, texto) {
   fs.mkdirSync(path.dirname(archivo), { recursive: true });
@@ -454,7 +457,7 @@ const anotarRenglon = (estado, r, ahora = Date.now()) => {
  * plan: informativa sólo si no puede firmar (una story delicada, o `routine_approval: person`). Para otra sesión, sólo la
  * designada. Lanzar no pide la delegación: se mira al firmar. `designada()` y `config` se inyectan en las pruebas.
  */
-function preparar({ lanza, destino, estado, designada, config, juez = null, home = require('os').homedir() } = {}) {
+function preparar({ lanza, destino, estado, designada, config, juez = null, home = require('os').homedir(), cwd = process.cwd() } = {}) {
   if (!lanza || !SESION.test(lanza)) return no('falta la sesión que lanza la revisión');
   // de la propia sesión: decide el destino y que no se pide ser la designada; si es informativa se decide después
   const propia = !destino || destino === lanza;
@@ -467,7 +470,13 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   }
   let marker;
   try { marker = marcadorDe(estado, dest); } catch (e) { return no(e.message); }
-  if (!marker) return no(`la sesión ${dest} no tiene una ejecución abierta`);
+  if (!marker) {
+    // sin corrida, el camino corto de la propia sesión con un modo que trae «Revisar el plan»: la misma revisión, que sólo informa
+    const sh = propia ? sinHistoria().planParaRevisar({ estado, sesion: dest, cwd }) : null;
+    if (sh && sh.error) return no(`${sh.error}: no preparo la revisión del plan del cambio sin historia`);
+    if (!sh) return no(`la sesión ${dest} no tiene una ejecución abierta`);
+    return prepararSinHistoria({ lanza, dest, estado, config, sh });
+  }
   // sin «Revisar el plan» en el modo, sólo la que suma una regla (approverOf `sumaRevision`)
   const sinRevision = sinRevisionDelModo(marker);
   if (sinRevision && !module.exports.aprobadorDe(marker, { config }).sumaRevision) return no(sinRevision);
@@ -562,14 +571,63 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
       horas: { validacion: revalida.validacion.record ? revalida.validacion.record.hora : null, revision: revalida.revision.record ? revalida.revision.record.hora : null },
     } } : {}),
   };
-  escribirDeUnaVez(rutaPedido(estado, lanza, dest), `${JSON.stringify(pedido, null, 2)}\n`);
-  anotarRenglon(estado, { name: LANZADA, status: 'ok', sesion: lanza, destino: dest, story: String(marker.storyId), historia: historiaDe(marker), corrida: pedido.corrida, pedido: numero });
+  const argsFile = escribirElPedido({ estado, lanza, dest, pedido, args, ruta: rutaPedido(estado, lanza, dest),
+    renglon: { name: LANZADA, status: 'ok', sesion: lanza, destino: dest, story: String(marker.storyId), historia: historiaDe(marker), corrida: pedido.corrida, pedido: numero } });
+  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, aprobador, conModo: Boolean(marker.workMode), destino: dest, ...(delJuez ? { juez: delJuez } : {}) };
+}
+
+/** Escribe el pedido, su renglón y los args del pase, y guarda con fecha lo de la revisión anterior. Devuelve los args. */
+function escribirElPedido({ estado, lanza, dest, pedido, args, ruta, renglon }) {
+  escribirDeUnaVez(ruta, `${JSON.stringify(pedido, null, 2)}\n`);
+  anotarRenglon(estado, renglon);
   const argsFile = path.join(carpetaDe(estado, lanza), `${dest}.args.json`);
   escribirDeUnaVez(argsFile, `${JSON.stringify(args, null, 2)}\n`);
   // el resultado de la revisión anterior, antes de que el corredor lo pise: si no se puede guardar, se dice y se sigue
   try { guardarResultado(estado, lanza, dest); } catch (e) { process.stderr.write(`⚠️  no pude guardar con fecha el resultado de la revisión anterior (${e.code || e.message}): el corredor lo va a pisar\n`); }
   try { guardarUso(estado, lanza, dest); } catch (e) { process.stderr.write(`⚠️  no pude guardar con fecha el consumo de la revisión anterior (${e.code || e.message}): el corredor lo va a pisar\n`); }
-  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, aprobador, conModo: Boolean(marker.workMode), destino: dest, ...(delJuez ? { juez: delJuez } : {}) };
+  return argsFile;
+}
+
+// los renglones de la revisión de un cambio sin historia: con otro nombre, las cuentas de las corridas no los leen
+const LANZADA_SIN_HISTORIA = 'plan-review-storyless-launch';
+const REVISION_SIN_HISTORIA = 'plan-review-storyless';
+
+/**
+ * La revisión del plan de un cambio sin historia (storyless-plan.js planParaRevisar): el mismo pase en modo plan, con el
+ * motivo del camino corto en lugar de la historia. Sólo informa: sin historia el plan lo aprueba siempre una persona, y
+ * ni la delegación ni la coordinadora leen esta constancia. Sin la pregunta a la persona, el juez del cambio ni el tope
+ * de vueltas: son de una corrida, y esta revisión no aprueba ni frena.
+ */
+function prepararSinHistoria({ lanza, dest, estado, config, sh }) {
+  if (!sh.plan.texto || !sh.plan.texto.trim()) return no(`no hay plan que revisar en el cambio sin historia (${sh.plan.file})`);
+  const delCarril = { workMode: sh.modo, repoPath: sh.repo };
+  let lenses;
+  try { lenses = miradasDelModo(delCarril); } catch (e) { return no(`no pude leer las miradas de «Revisar el plan» del modo (${String((e && e.message) || e).split('\n')[0]})`); }
+  if (!lenses || !lenses.length) return no(`el modo de este cambio (${sh.modo.nombre || sh.modo.id}) no tiene ninguna mirada prendida en «Revisar el plan»: sin miradas la revisión no revisa nada`);
+  const cfg = configUsada(config);
+  const numero = crypto.randomBytes(16).toString('hex');
+  const corte = cfg.review.blocking_severity;
+  const storyTexto = `Cambio sin historia (camino corto): no hay historia ni criterios de aceptación. El motivo del cambio: ${sh.motivo}`;
+  const args = { modo: 'plan', repo: sh.repo, storyTexto, planTexto: sh.plan.texto, ...modeloDeLaRevision(delCarril, { runDir: sh.plan.runDir }), runDir: sh.plan.runDir,
+    pedido: numero, lenses, verifiers: cfg.review_runner.verifiers, blocking_severity: corte };
+  const pedido = { numero, lanzo: lanza, destino: dest, informativa: true, corte, corrida: { storyId: null, startedAt: sh.firma, carril: sh.numero }, storyId: null,
+    planFile: sh.plan.file, storyFile: null, planTexto: sh.plan.texto, huellas: { plan: sha(sh.plan.texto), story: null }, delicate: null, hora: new Date().toISOString(),
+    sinHistoria: { carril: sh.numero, carrilFirmado: sh.firma, repo: sh.repo } };
+  const argsFile = escribirElPedido({ estado, lanza, dest, pedido, args, ruta: rutaPedidoSinHistoria(estado, lanza, dest),
+    renglon: { name: LANZADA_SIN_HISTORIA, status: 'ok', sesion: lanza, destino: dest, carril: sh.numero, pedido: numero } });
+  return { codigo: 0, args, argsFile, pedido: rutaPedidoSinHistoria(estado, lanza, dest), delicate: null, informativa: true, conModo: true, destino: dest, sinHistoria: true,
+    aprobador: { quien: 'persona', motivo: 'sin historia, el plan lo aprueba siempre una persona' } };
+}
+
+/** La constancia de la revisión de un cambio sin historia: junto a la aprobación del plan del camino corto. */
+function anotarSinHistoria({ estado, lanza, dest, fp, pedido, constancia, ahora }) {
+  const c = { ...constancia, informativa: true, storyId: null, sinHistoria: pedido.sinHistoria };
+  const texto = `${JSON.stringify(c, null, 2)}\n`;
+  escribirDeUnaVez(sinHistoria().reviewPath(estado, pedido.sinHistoria.carril), texto);
+  try { fs.unlinkSync(fp); } catch (_) { /* ya no estaba */ }
+  anotarRenglon(estado, { name: REVISION_SIN_HISTORIA, status: 'ok', sesion: lanza, destino: dest, carril: pedido.sinHistoria.carril, veredicto: c.veredicto, motivo: c.motivo,
+    huella: sha(texto), huellaPlan: pedido.huellas.plan, hallazgos: c.hallazgos.length, notas: c.notas.length, informativa: true }, ahora);
+  return c;
 }
 
 /**
@@ -824,10 +882,18 @@ function previosDe(estado, storyId, historia) {
  */
 function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = null, modelo = MODELO, proveedor = 'anthropic', ahora = Date.now(), home = require('os').homedir() } = {}) {
   const dest = destino || lanza;
-  const fp = rutaPedido(estado, lanza, dest);
+  let fp = rutaPedido(estado, lanza, dest);
   let pedido;
-  try { pedido = JSON.parse(fs.readFileSync(fp, 'utf8')); } catch (e) {
-    return no(e.code === 'ENOENT' ? `no hay una revisión preparada por esta sesión para ${dest}: primero marker.js plan-review${dest === lanza ? '' : ` --for-session ${dest}`}` : `no pude leer el pedido de la revisión (${e.message})`);
+  // el de un cambio sin historia, si no hay el de una corrida o si el resultado es el suyo
+  let sinH = null;
+  try { sinH = JSON.parse(fs.readFileSync(rutaPedidoSinHistoria(estado, lanza, dest), 'utf8')); } catch (_) { sinH = null; }
+  const esSinH = (p) => !!(p && p.sinHistoria && resultado && resultado.pedido === p.numero);
+  if (esSinH(sinH)) { pedido = sinH; fp = rutaPedidoSinHistoria(estado, lanza, dest); } else {
+    try { pedido = JSON.parse(fs.readFileSync(fp, 'utf8')); } catch (e) {
+      if (e.code === 'ENOENT' && sinH && sinH.sinHistoria) { pedido = sinH; fp = rutaPedidoSinHistoria(estado, lanza, dest); } else {
+        return no(e.code === 'ENOENT' ? `no hay una revisión preparada por esta sesión para ${dest}: primero marker.js plan-review${dest === lanza ? '' : ` --for-session ${dest}`}` : `no pude leer el pedido de la revisión (${e.message})`);
+      }
+    }
   }
   const corte = pedido.corte || 'all';
   let veredicto = sinHerramienta ? 'sin-veredicto' : veredictoDe(resultado, corte);
@@ -892,6 +958,12 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
   const noFrenan = confirmados.filter((h) => !blocks(h.adjusted_severity || h.severity, corte));
   const hallazgos = frenan.map(aHallazgo);
   const notas = noFrenan.map(aHallazgo);
+  // sin historia: sin numeración ni revalidación, y la constancia va junto a la aprobación del plan del camino corto
+  if (pedido.sinHistoria) {
+    return anotarSinHistoria({ estado, lanza, dest, fp, pedido, ahora, constancia: { id, veredicto, motivo, hallazgos, notas, corte, modelo, proveedor,
+      hora: new Date(ahora).toISOString(), lanzo: lanza, destino: dest, corrida: pedido.corrida, huellas: pedido.huellas, uso, resultado_guardado: guardado,
+      ...(usoGuardado ? { uso_guardado: usoGuardado } : {}) } });
+  }
   // con veredicto, cada hallazgo y cada nota llevan su número de la historia, y la vuelta se compara con la anterior
   let convergencia = null;
   if (veredicto !== 'sin-veredicto') {
