@@ -876,6 +876,20 @@ test('T37 GuionDelArbolPropio_SoloLoVersionadoSinCambios_Pasa', () => {
   });
 });
 
+/** Un clon de juguete del arnés, con sus guiones y los de `extra`, en un commit: `{ clon, guiones, git }`. */
+function clonDelArnes(raiz, extra) {
+  const clon = fs.realpathSync(fs.mkdtempSync(path.join(raiz, 'clon-')));
+  const guiones = path.join(clon, 'skills', 'tycon-pipeline', 'scripts');
+  fs.cpSync(SCRIPTS, guiones, { recursive: true, filter: (s) => !/[\\/](?:tests|node_modules)$/.test(s) });
+  fs.cpSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib'), path.join(clon, 'scripts', 'lib'), { recursive: true });
+  for (const [n, t] of Object.entries(extra)) fs.writeFileSync(path.join(guiones, n), t);
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'b', GIT_AUTHOR_EMAIL: 'b@acme.test', GIT_COMMITTER_NAME: 'b', GIT_COMMITTER_EMAIL: 'b@acme.test' };
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
+  const git = (...a) => require('child_process').execFileSync('git', ['-C', clon, '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env }).trim();
+  git('init', '-q', '.'); git('add', '-A'); git('commit', '-q', '-m', 'base');
+  return { clon, guiones, git };
+}
+
 // T37b GuionDelArbolPropio_CommitLocalDeOtroArchivo_Pasa
 // Un commit que sólo está en el clon cuenta para los guiones que toca: el que no tocó sigue siendo el del servidor, y lo
 // que importa un guion se mira igual.
@@ -1012,6 +1026,66 @@ test('T37d GuionDelArbolPropio_EnUnaRamaDelServidorQueNoEsMain_Frena', () => {
     assert.equal(m.freno(), HISTORIA, 'con master como principal, una rama propia: frena');
     m.git('update-ref', 'refs/remotes/origin/master', 'HEAD');
     assert.equal(m.freno(), '', 'cuando entra a master: es del arnés');
+  });
+});
+
+// T37f GuionDelArbolPropio_VersionFijaInstalada_Pasa
+// Un clon de una sola versión, o un commit fijo en una máquina de CI, no trae main del servidor; y si alguien la trae, es
+// más nueva que lo instalado y no comparten historia. Vale el commit que anotó el instalador; uno hecho después en esa
+// copia, no.
+// 🔴 Falla con: pedir siempre main del servidor (el arnés frena sus propios guiones y doctor dice «todo en orden»), eximir
+//    cualquier copia sin main, o mirar el commit anotado en modo desarrollador, donde la copia es de quien la edita.
+test('T37f GuionDelArbolPropio_VersionFijaInstalada_Pasa', () => {
+  const { estado, repo, raiz } = corralConHistorias();
+  const { clon, guiones, git } = clonDelArnes(raiz, { 'orq-x.js': `require('fs').writeFileSync(${JSON.stringify(path.join(repo, 'specs', 'story-x.md'))}, 'x');\n` });
+  const casa = path.join(raiz, 'casa');
+  const delEstado = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
+  fs.mkdirSync(delEstado, { recursive: true });
+  const anotar = (commit, mode = 'managed') => fs.writeFileSync(path.join(delEstado, 'harness-state.json'), JSON.stringify({ mode, sources: [{ name: 'harness', dir: clon, commit }] }));
+  const instalado = git('rev-parse', 'HEAD');
+  conEnv({ ...ENV, HOME: casa, USERPROFILE: casa, TYCON_HOME: undefined }, () => {
+    const freno = () => tituloDe(require(path.join(guiones, 'on-bash-write-gate.js'))
+      .handle(ev(sh`node ${path.join(guiones, 'orq-x.js')}`, repo), { stateDir: estado, installedRoots: [] }));
+    assert.equal(freno(), HISTORIA, 'sin main y sin una instalación anotada: frena');
+    anotar(instalado);
+    assert.equal(freno(), '', 'el commit que anotó el instalador: es el arnés');
+    anotar(instalado, 'developer');
+    assert.equal(freno(), HISTORIA, 'en modo desarrollador la copia es de quien la edita: frena');
+    anotar(instalado);
+    fs.appendFileSync(path.join(guiones, 'orq-x.js'), '// cambiado\n');
+    assert.equal(freno(), HISTORIA, 'cambiado en la copia: frena');
+    git('commit', '-q', '-am', 'posterior');
+    assert.equal(freno(), HISTORIA, 'commiteado después de instalar: frena');
+    // main del servidor, bajada sin su historia: trae otra versión del guion y no contiene el commit instalado
+    git('update-ref', 'refs/remotes/origin/main', git('commit-tree', 'HEAD^{tree}', '-m', 'main'));
+    git('reset', '-q', '--hard', instalado);
+    assert.equal(freno(), '', 'con otra main a la vista, lo instalado sigue siendo el arnés');
+    anotar('0'.repeat(40));
+    assert.equal(freno(), HISTORIA, 'con esa main y otro commit anotado: frena');
+  });
+});
+
+// T37g RevisionDelPlan_ArnesEnUnClon_Pasa
+// El comando que el propio arnés da para revisar el plan corre dos guiones suyos y escribe el resultado en su estado. En un
+// clon no hay carpeta instalada por versión: se reconocen por ser del árbol del freno, como los demás.
+// 🔴 Falla con: comparar sólo contra las carpetas instaladas por versión (la historia no pasa del paso 4), o aceptar el
+//    guion de otra carpeta o uno cambiado en el clon.
+test('T37g RevisionDelPlan_ArnesEnUnClon_Pasa', () => {
+  const { estado, repo, raiz } = corralConHistorias();
+  const { guiones, git } = clonDelArnes(raiz, {});
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const ajena = path.join(raiz, 'ajena');
+  fs.mkdirSync(ajena);
+  for (const f of ['workflow-lite.js', 'adversarial-verify.workflow.js']) fs.copyFileSync(path.join(guiones, f), path.join(ajena, f));
+  const carpeta = path.join(estado, 'plan-review', 'ses-a');
+  fs.mkdirSync(carpeta, { recursive: true });
+  const comando = (dir) => sh`node ${path.join(dir, 'workflow-lite.js')} ${path.join(dir, 'adversarial-verify.workflow.js')} --args-file ${path.join(carpeta, 'ses-a.args.json')} --out ${path.join(carpeta, 'ses-a.resultado.json')}`;
+  conEnv(ENV, () => {
+    const freno = (dir) => tituloDe(require(path.join(guiones, 'on-bash-write-gate.js')).handle(ev(comando(dir), repo), { stateDir: estado, installedRoots: [] }));
+    assert.equal(freno(guiones), '', 'los dos guiones del árbol del freno: pasa');
+    assert.match(freno(ajena), /constancia de la revisión del plan/, 'los de otra carpeta: frena');
+    fs.appendFileSync(path.join(guiones, 'workflow-lite.js'), '// cambiado\n');
+    assert.match(freno(guiones), /constancia de la revisión del plan/, 'uno cambiado en el clon: frena');
   });
 });
 

@@ -62,6 +62,18 @@ function defaultInstalledRoots() {
   if (r.length) installedRootsMemo = r;
   return r;
 }
+
+/**
+ * El commit que el instalador anotó para la copia `arbol` (su ruta real), o null: sin estado, con otra copia o en modo
+ * desarrollador, donde la copia es de quien la edita. Es lo instalado en una máquina con el arnés en un clon.
+ */
+function installedCommit(arbol) {
+  try {
+    const s = readJson(path.join(stateDirOf(os.homedir()), 'harness-state.json'));
+    return (s.mode === 'managed' && s.sources.find((x) => fs.realpathSync.native(x.dir) === arbol).commit) || null;
+  } catch { return null; }
+}
+
 const STALE_HOURS = 6; // mismo TTL que los markers ajenos en on-prompt.js
 const DISCOVERY_BUDGET_MS = Number(process.env.TYCON_STORY_SCAN_BUDGET_MS) || 500;
 
@@ -1827,7 +1839,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
 module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
   waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, quienManda, esRepoDelCarril, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
-  repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, isProductRepo, defaultInstalledRoots, topesDelCaminoCorto,
+  repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, isProductRepo, defaultInstalledRoots, installedCommit, topesDelCaminoCorto,
   listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, rutasDondePuedeCaer, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
   // el almacén del camino corto (@story-10.34 B4)
   sesionDelNumero, archivoDelCarril, carpetaDelPase, carpetasQueVigilar, borrarCarril, carrilVigente, carrilesQueLleva, todosLosCarriles,
