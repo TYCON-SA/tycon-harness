@@ -67,16 +67,9 @@ each mode and what it costs. You click one. The assistant cannot choose for you,
 change. For work without a story, the box offers only the modes without a story; if you
 choose one without a story for a story, the harness stops and tells you how to go on.
 
-- **With more than four modes,** the box shows three and, in the fourth place, «Ver los demás (17)» (see the others),
-  with how many are left. The three are the ones that best fit your request: the ones that share a word with it, and the
-  box tells you which. The default is always among the three. If you click «Ver los demás», the whole list comes out in
-  the chat, numbered, with no limit. You type the number or the name, and a box shows you that mode so you can confirm it
-  with a click. What you type chooses nothing: the click does. If the number does not exist, it tells you how far the
-  list goes. If the name is incomplete, it shows you the ones that look like it.
 - **In Codex** there is no box. The session shows you its seal (a code that ties your choice to that session), and in
   your terminal you run
-  `harness.js sign work-mode --session <session> --seal "<seal>"`. The whole list comes out and you type the mode's
-  number or name: that already chooses it. If you make a mistake, it asks you again.
+  `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number.
 - **With a coordinator,** it proposes a mode for each task, with its reason:
   `coordination.js propose-modes --task "<task>" --mode <id> --why "<reason>"`. You see the box with the proposed one
   first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If you said
