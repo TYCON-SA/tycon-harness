@@ -22,11 +22,11 @@ const fs = require('fs');
 const path = require('path');
 
 // desde este día los modos deciden en los repos del arnés
-const MODES_FROM_HARNESS = null;
+const MODES_FROM_HARNESS = '2026-12-25';
 // desde este día los modos deciden en los productos: se pone sólo con las condiciones cumplidas
-const MODES_FROM_PRODUCTS = null;
+const MODES_FROM_PRODUCTS = '2026-12-28';
 // el día previsto para los productos: sólo lo dice el aviso, no prende nada
-const MODES_PLANNED_PRODUCTS = null;
+const MODES_PLANNED_PRODUCTS = '2026-12-28';
 
 const DAY = 86400000;
 const NOTICE_DAYS = 3; // los de aviso antes de prender los productos, y los que el aviso sigue después de cada fecha
