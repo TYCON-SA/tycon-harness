@@ -241,6 +241,11 @@ test('T46 ApproverOf_ConModo_LaConfiguracionDeLaOrganizacionRota_UnaPersona @sto
   assert.deepEqual([malEscrita.quien, malEscrita.fuente], ['persona', 'no-medido']);
   // el archivo que no se lee va por el mismo control (problemaDelAprobador, el de antesDeAprobar): el motivo lo nombra
   assert.match(malEscrita.motivo, /plan_review\.routine_approval/);
+  // y si leerla tira, tampoco se sabe: una persona, con lo que dijo la falla
+  // 🔴 mutación: sacar el `catch` de esa lectura → la falla corta la medida en vez de dejar el plan a una persona
+  const tira = PR.approverOf(base(modo, { evaluar: sinReglas, config: { get plan_review() { throw new Error('la configuración no se deja leer'); } } }));
+  assert.deepEqual([tira.quien, tira.fuente], ['persona', 'no-medido']);
+  assert.match(tira.motivo, /no pude saber si la organización pide una persona \(la configuración no se deja leer\)/);
 });
 
 test('T47 AccionDelPlan_DiceSiLaRevisionCorrio @story-9.10 @ac-13', () => {
@@ -253,6 +258,20 @@ test('T47 AccionDelPlan_DiceSiLaRevisionCorrio @story-9.10 @ac-13', () => {
   fs.mkdirSync(path.join(roto.estado, 'gates.log'), { recursive: true });
   const noSe = PR.accionDelPlan({ estado: roto.estado, sesion: 'ses-d', marker: roto.m, config: CONFIG, home: LAB.home });
   assert.strictEqual(noSe.corrio, null, JSON.stringify(noSe));
+  // con una revisión de este mismo plan: corrió
+  const con = corrida('ses-e');
+  const deEsta = () => PR.accionDelPlan({ estado: con.estado, sesion: 'ses-e', marker: con.m, config: CONFIG, home: LAB.home });
+  const pedida = PR.preparar({ lanza: 'ses-e', estado: con.estado, config: CONFIG, home: LAB.home });
+  assert.strictEqual(pedida.codigo, 0, JSON.stringify(pedida));
+  const anotada = PR.anotar({ lanza: 'ses-e', estado: con.estado, modelo: 'opus', proveedor: 'anthropic',
+    resultado: { modo: 'plan', medido: true, confirmed: [], hallazgos_sin_veredicto: 0, a_verificar_aparte: 0, lentes_sin_medir: [], pedido: pedida.args.pedido } });
+  assert.strictEqual(anotada.veredicto, 'aprobado', JSON.stringify(anotada));
+  const si = deEsta();
+  assert.deepStrictEqual([si.corrio, si.revisado], [true, 'aprobado'], JSON.stringify(si));
+  // con el plan cambiado después, esa revisión es de otra versión: sobre éste no corrió
+  // 🔴 mutación: dar por corrida cualquier revisión de la sesión → el plan cambiado sale con «corrió»
+  fs.appendFileSync(PR.planDe(con.m).file,'2. Sumar un renglón que nadie revisó.\n');
+  assert.strictEqual(deEsta().corrio, false);
 });
 
 test('T7 ApproverOf_SinModo_ComoHoy @story-9.10 @ac-7', () => {
@@ -468,7 +487,7 @@ test('T40 CierreDeAprobarElPlan_DePuntaAPunta @story-9.10 @ac-6 @ac-13 @ac-14', 
     const aprobaciones = () => fs.readFileSync(path.join(E.estado(), 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
       .filter((l) => l.name === 'plan-approval' && l.status === 'ok');
     // el renglón del pedido, con la llave prendida sólo mientras se arma
-    const delPedido = () => { WMC.LIVE = true; try { return WMC.prLine({ repo: E.dir, casa: E.casa }).lines; } finally { WMC.LIVE = false; } };
+    const delPedido = () => MR.withModes(() => WMC.prLine({ repo: E.dir, casa: E.casa }).lines);
     // la corrida escribe `rel` y quiere guardar: el freno del cierre (el mismo que corren el commit y «Preparar el pull
     // request») con la casa y la llave de este laboratorio
     const guardar = (rel) => {
@@ -590,7 +609,7 @@ test('T43 Mejora_UnaReglaSumaLaRevisionInformativa_ComoHoySinModos @story-9.10 @
     // pedir la aprobación sin --approved: el aviso de qué toca con la revisión y el pedido del click
     const solo = correr('marker.js', ['complete-step', 'approve-plan']);
     const click = () => correr('marker.js', ['complete-step', 'approve-plan', '--approved', 'dale, seguí'], { NODE_OPTIONS: `--require ${VENTANA} ${conLlave}`, WINDOW_PASSED_VIA: 'click' });
-    const delPedido = () => { WMC.LIVE = true; try { return WMC.prLine({ repo: E.dir, casa: E.casa }).lines; } finally { WMC.LIVE = false; } };
+    const delPedido = () => MR.withModes(() => WMC.prLine({ repo: E.dir, casa: E.casa }).lines);
     return { preparada, solo, click, delPedido };
   };
   // lo que dice el aviso al pedir la aprobación: run, ask o skip

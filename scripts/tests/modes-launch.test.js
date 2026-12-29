@@ -17,7 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
-const { fakeHomeEnv } = require('../../skills/tycon-pipeline/scripts/tests/lib/fake-home.js');
+const { fakeHomeEnv, conCarpetaPersonal } = require('../../skills/tycon-pipeline/scripts/tests/lib/fake-home.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'scripts', 'lib', 'modes-launch.js');
@@ -29,9 +29,9 @@ const FACTORY = Object.fromEntries(NAMES.map((n) => [n, ML[n]]));
 const temporary = [];
 process.on('exit', () => { for (const d of temporary) fs.rmSync(d, { recursive: true, force: true }); });
 function tmp(prefix) { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))); temporary.push(d); return d; }
-const HARNESS_URL = 'https://git.example/acme/harness.git';
+// el `origin` público del arnés: ninguna variable cambia qué repos son de su grupo
+const HARNESS_URL = require(path.join(ROOT, 'scripts', 'setup', 'public-remotes.json')).remotes[0];
 const PRIVATE_URL = 'https://git.example/acme/harness-private.git';
-process.env.TYCON_HARNESS_IDENTITIES = `${HARNESS_URL},${PRIVATE_URL}`;
 function repo(url) {
   const dir = path.join(tmp('modes-launch-'), 'repo');
   execFileSync('git', ['init', '-q', dir]);
@@ -106,12 +106,19 @@ test('ModesLaunch_FechaMalEscrita_NoApagaEnSilencio', () => withDates({ harness:
 
 test('ModesLaunch_VersionInstalada_ReconoceLosDosRepos', () => withDates({ harness: '2026-12-31' }, () => {
   assert.equal(ML.live(HARNESS, '2026-12-31'), true);
-  assert.equal(ML.live(repo(PRIVATE_URL), '2026-12-31'), true);
+  // el privado, por lo que declara la configuración de la máquina
+  const clone = repo(PRIVATE_URL);
+  const home = tmp('modes-machine-');
+  fs.mkdirSync(path.join(home, '.tycon'));
+  fs.writeFileSync(path.join(home, '.tycon', 'config.json'), JSON.stringify({ paths: { maintainers: clone } }));
+  conCarpetaPersonal(home, () => assert.equal(ML.live(clone, '2026-12-31'), true));
 }));
 
 test('ModesLaunch_NingunaVariableCambiaLaFase', () => {
+  // el entorno sólo se usa para vaciar las variables que cambian el grupo; que ninguna cambia nada lo prueba
+  // modes-launch-switch.test.js
   const src = fs.readFileSync(LIB, 'utf8');
-  assert.doesNotMatch(src, /process\.env/);
+  assert.deepEqual(src.match(/process\.env[^}]*/g), ["process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '', TYCON_HOME: undefined "]);
 });
 
 test('Notice_Arnes_ElDiaYLosTresSiguientes', () => withDates({ harness: '2026-12-31' }, () => {
@@ -195,7 +202,7 @@ function runHook({ dates = {}, pre: more = '', cwd, session = 'ses-1', home = tm
   fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(LIB)}), ${JSON.stringify(all)});\n${more}`);
   const r = spawnSync(process.execPath, ['-r', pre, HOOK], {
     input: JSON.stringify({ session_id: session, cwd, hook_event_name: event, ...extra }), encoding: 'utf8',
-    env: { PATH: process.env.PATH, ...fakeHomeEnv(home), TYCON_HOME: path.join(home, '.tycon'), TYCON_PACKS_DIR: path.join(home, 'sin-paquetes'), TYCON_INTEGRATIONS_DIR: path.join(home, 'sin-integraciones'), TYCON_HARNESS_IDENTITIES: process.env.TYCON_HARNESS_IDENTITIES, ...env },
+    env: { PATH: process.env.PATH, ...fakeHomeEnv(home), TYCON_HOME: path.join(home, '.tycon'), TYCON_PACKS_DIR: path.join(home, 'sin-paquetes'), TYCON_INTEGRATIONS_DIR: path.join(home, 'sin-integraciones'), ...env },
   });
   assert.equal(r.status, 0, r.stderr);
   return { out: r.stdout, home };
