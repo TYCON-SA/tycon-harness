@@ -17,8 +17,8 @@ Vienen cuatro de fábrica:
 |---|---|---|---|---|
 | Funcionalidad nueva | completa | 11 | — | no |
 | Mejora | corta | 9 | Revisar el plan, Revisión a fondo, Probar en vivo | no |
-| Cambio chico | sin historia | 4 | Revisar la historia, Revisar el plan, Revisores automáticos, Revisión a fondo, Probar en vivo | no |
-| Urgencia | sin historia | 4 | Revisar la historia, Revisar el plan, Revisores automáticos, Revisión a fondo, Probar en vivo | sí |
+| Cambio chico | sin historia | 4 | Validar la historia, Revisar el plan, Revisores, Revisión a fondo, Probar en vivo | no |
+| Urgencia | sin historia | 4 | Validar la historia, Revisar el plan, Revisores, Revisión a fondo, Probar en vivo | sí |
 
 Los pasos son los que cuenta el cuadro al elegir. «Funcionalidad nueva» es el predeterminado: sale primero en el cuadro,
 y es el que corre cuando no hay nadie para elegir.
@@ -31,9 +31,10 @@ Un ejemplo de cada uno:
 - **Urgencia:** un cambio chico que no puede esperar. Un error que frena a los usuarios hoy. Con una coordinadora en la
   máquina (la sesión que reparte el trabajo entre las demás), su trabajo pasa primero en la fila.
 
-**En todos los modos:** «Arranque», «Programar», «Correr las pruebas de lo tocado» y «Guardar el cambio».
+**En todos los modos:** «Arranque», «Implementar», «Correr las pruebas» y «Preparar el pull request».
 
-Además de los pasos, un modo prende o apaga controles chicos adentro de cada paso. Dos son de «Guardar el cambio»:
+Además de los pasos, un modo prende o apaga controles chicos adentro de cada paso. Dos son de «Preparar el pull
+request»:
 
 - «Resumen con lo difícil de deshacer»: al cerrar un trabajo con historia, el asistente suma dos renglones: lo más
   difícil de deshacer y lo que decidió sin preguntarte. Viene prendida en «Funcionalidad nueva», «Mejora» y «Cambio

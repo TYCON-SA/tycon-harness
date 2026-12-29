@@ -109,7 +109,7 @@ function has(marker, paso) {
  * todavía no decide nada, así que no se muestra ni cuenta para subir o bajar de modo (hoy ninguna la lleva).
  */
 const MODE_CHECKS = Object.freeze([
-  { id: 'story_review', name: 'revisión adversarial de la historia', step: 'validate-story', needsStory: true, cuida: true },
+  { id: 'story_review', name: 'segunda revisión de la historia', step: 'validate-story', needsStory: true, cuida: true },
   { id: 'ac_sin_cubrir', name: 'mirada: criterio sin cubrir', step: 'plan-review', lens: 'ac-sin-cubrir', cuida: true },
   { id: 'suposicion_falsa', name: 'mirada: suposición falsa', step: 'plan-review', lens: 'suposicion-falsa', cuida: true },
   { id: 'riesgo_sin_defensa', name: 'mirada: riesgo sin defensa', step: 'plan-review', lens: 'riesgo-sin-defensa', cuida: true },
@@ -120,7 +120,7 @@ const MODE_CHECKS = Object.freeze([
   { id: 'by_person', name: 'lo aprueba una persona', step: 'approve-plan', cuida: true },
   { id: 'tests_first', name: 'pruebas antes del código', step: 'implement', needsStory: true, cuida: true },
   { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests', needsStory: true, cuida: true },
-  { id: 'coverage_min', name: 'cobertura mínima que frena', step: 'run-tests', cuida: true },
+  { id: 'coverage_min', name: 'un mínimo de código probado', step: 'run-tests', cuida: true },
   { id: 'criteria_matrix', name: 'matriz por criterio', step: 'live-check', needsStory: true, cuida: true },
   { id: 'tester_guide', name: 'guía para el tester', step: 'live-check', needsStory: true, cuida: true },
   { id: 'manual_check', name: 'prueba a mano por una persona', step: 'live-check', needsStory: true, needsCheck: 'tester_guide', cuida: true },

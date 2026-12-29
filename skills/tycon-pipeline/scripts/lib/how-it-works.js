@@ -25,9 +25,9 @@ const PIPELINE_SCRIPTS = path.join('skills', 'tycon-pipeline', 'scripts');
 const HOOKS_LIST = path.join('scripts', 'setup', 'hooks-list.json');
 const EFFECTS = ['blocks', 'warns', 'records'];
 const EFFECT_RANK = { records: 0, warns: 1, blocks: 2 };
-// la sección de los modos de trabajo sale sólo con `live`; se prende el día de salida de los modos con esta constante,
+// la sección de los modos de trabajo sale sólo con `live`: desde que se prendió algún grupo de repos (modes-launch.js),
 // nunca con una variable ni con una opción de la línea de comandos
-const LIVE = false;
+const modesLive = () => require(path.join(CODE, 'scripts', 'lib', 'modes-launch.js')).anyLive();
 // una salida que niega la acción: la decisión de un hook (deny/block), un código de salida 2 o el `{ block }` de un hijo
 // de los despachadores
 const DENY_RX = /permissionDecision|['"]deny['"]|exit\(2\)|exitCode|\bexit 2\b|decision:\s*['"]block['"]|"decision":\s*"block"|\bblock:\s|\breturn 2\b/;
@@ -530,7 +530,7 @@ function drawingOf(m, { on, momentos, accion }) {
  * diciendo por qué); `packsTreeDir`: de dónde salen los paquetes del árbol (por defecto, el árbol). `live`: suma los
  * modos de trabajo (`modos`); sin él, el modelo no tiene esa clave.
  */
-function buildModel({ treeDir, profileDir = null, profileState = null, profileReason = null, packsTreeDir = null, live = LIVE }) {
+function buildModel({ treeDir, profileDir = null, profileState = null, profileReason = null, packsTreeDir = null, live = modesLive() }) {
   treeDir = path.resolve(treeDir);
   const PIPE = require(path.join(CODE, PIPELINE_SCRIPTS, 'pipeline.js'));
   const org = readOrg({ treeDir, profileDir });
@@ -640,4 +640,4 @@ function buildModel({ treeDir, profileDir = null, profileState = null, profileRe
   };
 }
 
-module.exports = { LIVE, readWorkModes, readSteps, citedGuides, readControls, controlProblems, STORY_CONDITIONALS, piezasDeLaHistoria, checkConditionals, readOrg, readPacks, agentsFolderOf, agentFileOf, withoutAbsolutePaths, buildModel, INTEGRATION_PIECES, PER_REPO_INTEGRATIONS, DENY_RX };
+module.exports = { get LIVE() { return modesLive(); }, readWorkModes, readSteps, citedGuides, readControls, controlProblems, STORY_CONDITIONALS, piezasDeLaHistoria, checkConditionals, readOrg, readPacks, agentsFolderOf, agentFileOf, withoutAbsolutePaths, buildModel, INTEGRATION_PIECES, PER_REPO_INTEGRATIONS, DENY_RX };

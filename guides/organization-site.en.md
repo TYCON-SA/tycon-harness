@@ -1102,7 +1102,7 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   lives in `team-profile.json`, in the profile repo. A maintainer reviews it.
 
 - **Which model each pipeline job uses**: the model of the reviewers, the
-  adversarial pass, the helpers and the session, as a level, in one table per group with each job's default next to it;
+  deep review, the helpers and the session, as a level, in one table per group with each job's default next to it;
   «the default» keeps the one the installed version comes with. There are four levels, written in the file as
   `economy`, `balanced`, `strong` and `max`. Each provider translates them to its own models,
   and a small line next to each selector says which: «Anthropic: sonnet · OpenAI: gpt-5.6-luna · Ollama: the dev’s · Cursor: the dev’s». A configuration saved with
@@ -1160,7 +1160,7 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
 - **The short path limits**: how many implementation files a quick fix without a story can change. Two fields: what
   opens without a person, the coordinator by delegation or a tab without permissions (1 to 6; empty means 5), and how far
   the regular signature goes (1 to 12; empty means 8): more needs the person's separate click. Raising the first leaves
-  more files without reviewers or the adversarial pass when the risk is normal; raising the second removes the separate
+  more files without reviewers or the deep review when the risk is normal; raising the second removes the separate
   click on larger fixes. Sensitive files, high risk and the notice to the person do not change, and the first cannot
   exceed the second. An empty field removes the key from the profile. **This section never applies by itself**, even if
   the organization has «The changes of a site maintainer» turned on: it opens the request and a person other than the one who
@@ -1215,7 +1215,7 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
 
 - **The pipeline**: whether a run offers to cut the session at «Approve the plan» and «Findings», the two steps that
   wait for a person. With the cut, the wait doesn't carry the conversation into every turn: the new session starts with
-  a notice that says which run to resume. It is never offered with a reviewer, the adversarial pass or the plan review
+  a notice that says which run to resume. It is never offered with a reviewer, the deep review or the plan review
   in flight. Empty means `off`: the run stays in the same session. A machine overrides it with `TYCON_PIPELINE_CUT`. It
   lives in `team-profile.json` → `pipeline.cut_session`. And whether the run writes its live comment (the steps and each
   criterion) on the change request and on the story's work item, one comment edited in place. Empty means `on`; `off`
@@ -1259,7 +1259,7 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   configuration of every machine as broken, not just this switch; the site does not let you propose it. It lives in
   `team-profile.json` → `switches`, in the profile repo.
 
-- **Adversarial pass**: when the pass that runs a story's code to hunt for defects runs. Automatic (the
+- **Adversarial pass** (the deep review): when the review that runs a story's code to hunt for defects runs. Automatic (the
   default): by risk, and always when the story touches one of the repo's brakes, security or data. Always: on every
   story. There is no option to turn it off: skipping it is signed by the owner on each story. A repo that asks for
   automatic in its `.tycon/advisors.yaml` (`deep_review: auto`) wins over «always». It lives in `team-repos.json` →

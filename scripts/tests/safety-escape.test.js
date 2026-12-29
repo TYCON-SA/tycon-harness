@@ -1770,7 +1770,7 @@ test('NodeInlineCode_OtherEscapesStillBlock', () => {
 test('NodeInlineCode_GuideSaysIt', () => {
   const guia = fs.readFileSync(path.join(RAIZ, 'guides', 'safety-guard.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(guia, /\*\*El código de `node -e` no es un guion\.\*\*/);
-  assert.match(guia, /apagar el pase pide la constancia que firma el dueño, y sin ella el pipeline lo corre igual/);
+  assert.match(guia, /apagar la revisión a fondo pide la constancia que firma el dueño, y sin ella el pipeline la corre igual/);
   assert.match(guia, /un `marker\.js clear`, `set-autonomous false`, `update-story-status … done`, `close-as-debt`, `set-check … --force-manual` o un `check-count --trust-ran`/);
   assert.doesNotMatch(guia, /Freno aceptado por duda: el código de `node -e`/);
 });

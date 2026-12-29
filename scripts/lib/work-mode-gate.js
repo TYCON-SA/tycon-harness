@@ -6,11 +6,13 @@
  * work-mode-choice.js con el click de la persona), los verifica sin la máquina que los escribió, muestra el modo con lo
  * que no tuvo, compara la línea «Modo de trabajo» del texto del pedido y dice qué controles deja de pedir el modo.
  *
- * Las tres fases, por una fecha. `MODE_GATE_FROM` en null: apagado, el portón no lee la carpeta y da lo mismo que antes.
- * Con una fecha: antes de ese día avisa lo que falta y no perdona nada; desde ese día frena lo que falta y deja de pedir
- * lo que el modo no tiene. La fecha la pone un commit, que pide la firma del dueño sólo si los controles de la base dan
- * rojo con el pedido; ninguna variable ni opción de la línea de comandos la cambia. Las pruebas la fijan dentro del
- * proceso con `module.exports.MODE_GATE_FROM`, o pasan la fase a `revisar({ modeGate })`.
+ * Las tres fases, por la fecha del grupo del repo (modes-launch.js). Sin fecha: apagado, el portón no lee la carpeta y da
+ * lo mismo que antes. En los días de aviso dice lo que falta y no perdona nada; desde la fecha frena lo que falta y deja
+ * de pedir lo que el modo no tiene. La fecha la pone un commit, que pide la firma del dueño sólo si los controles de la
+ * base dan rojo con el pedido; ninguna variable ni opción de la línea de comandos la cambia. Las pruebas la fijan dentro
+ * del proceso en modes-launch.js, o pasan la fase a `revisar({ modeGate })`.
+ *
+ * Un pedido que sólo trae documentos (`soloDocumentos`) no pide modo.
  *
  * Qué vale en la CI («ejecución registrada»). La CI no ve el registro de aprobaciones de la máquina: se fija que el
  * archivo tenga las claves del registro, que la copia del modo sea un modo válido y la de su huella, y que el cuadro
@@ -26,10 +28,11 @@
  * Límite: el registro no se ata a la rama ni al repo del pedido (`copy-to` lo copia tal cual a los otros repos de la
  * ejecución), así que un click real de otro pedido pegado en éste vale si su aprobación no está en la base de este repo.
  *
- *   faseDe({ from, hoy })                         'apagado' | 'aviso' | 'freno'
+ *   faseDe({ repo, hoy })                         'apagado' | 'aviso' | 'freno'
+ *   soloDocumentos({ repo, base, staged })        ¿todo lo que cambia el pedido son documentos?
  *   registrosDelPedido({ repo, base, staged })    los registros que el pedido agrega y los de la base que cambia
  *   verificarRegistro({ texto, ruta, aprobacionesDeLaBase, delPedido })   { ok, motivo?, registro? }
- *   noTuvo(registro) · compararLinea(cuerpo, esperados) · perdona(regla, vigentes)
+ *   noTuvo(registro) · compararLinea(cuerpo, esperados, deAntes) · perdona(regla, vigentes)
  *   revisarModo({ repo, base, staged, fase, prBody, aprobacionesDeLaBase })   lo que el portón muestra y decide
  *   resumen(modo, hallazgos)                      el markdown para el resumen de la compilación
  */
@@ -37,13 +40,14 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { spawnGit } = require('./clean-git-env.js');
 
-// apagado hasta la salida de los modos: lo cambia un commit, nunca una variable
-const MODE_GATE_FROM = null;
 const FASES = Object.freeze(['apagado', 'aviso', 'freno']);
 const VERIFICACION = 'ejecución registrada';
 const CARPETA = '.tycon/work-mode-choices';
 const ES_REGISTRO = /^\.tycon\/work-mode-choices\/[^/]+\.json$/i;
 const SIN_CUERPO = 'el texto del pedido no llegó al portón: la línea no se comparó';
+// los documentos de un pedido que no pide modo: lista cerrada, en las carpetas de historias y de documentos. Lo que está en
+// una carpeta con punto (`.tycon/`, `.advisors/`) o le da instrucciones a un agente no es un documento
+const ES_DOCUMENTO = /^(\.?specs|docs)\/(?!(.*\/)?\.)(.*\/)?(?!(SKILL|CLAUDE|AGENTS)\.md$)[^/]+\.(md|html|png|jpe?g|svg|txt|csv|json)$/i;
 const ARBOL_VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 const wmc = () => require('./work-mode-choice.js');
@@ -61,15 +65,17 @@ const SALTOS = new RegExp(`[\\r\\n${String.fromCharCode(0x2028, 0x2029)}]+`, 'g'
 const seguro = (t) => String(t == null ? '' : t).replace(SALTOS, ' ').replace(/#{2,}/g, '#').replace(/:{2,}/g, ':');
 const objeto = (t) => { try { const o = JSON.parse(String(t)); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (_) { return null; } };
 
-/** La fase del portón para el día `hoy` (AAAA-MM-DD, UTC). Una fecha que no se lee frena: nunca apaga en silencio. */
-function faseDe({ from = module.exports.MODE_GATE_FROM, hoy } = {}) {
-  if (from == null) return 'apagado';
-  const dia = hoy || new Date().toISOString().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(from))) return 'freno';
-  return dia < from ? 'aviso' : 'freno';
+/**
+ * La fase del portón para `repo` el día `hoy` (AAAA-MM-DD, UTC), por la fecha de su grupo (modes-launch.js). Sin `repo`
+ * (quien no lo sabe), en freno desde que se prendió algún grupo, y antes la de los productos.
+ */
+function faseDe({ repo, hoy } = {}) {
+  const ML = require('./modes-launch.js');
+  if (repo === undefined && ML.anyLive(hoy)) return 'freno';
+  return { antes: 'apagado', aviso: 'aviso', salida: 'freno' }[ML.phase(repo, hoy)];
 }
 /** La fase con que corre el portón: la de la opción de las pruebas, o la de la fecha. */
-const faseDelPorton = ({ modeGate, hoy } = {}) => (FASES.includes(modeGate) ? modeGate : faseDe({ hoy }));
+const faseDelPorton = ({ modeGate, repo, hoy } = {}) => (FASES.includes(modeGate) ? modeGate : faseDe({ repo, hoy }));
 
 function git(repo, args) {
   const r = spawnGit(String(repo), ['-c', 'core.quotepath=false', ...args], { timeout: 'none', maxBuffer: 64 * 1024 * 1024 });
@@ -109,6 +115,31 @@ function otrosPadres(repo) {
   } catch (_) { return []; }
 }
 
+/** Desde qué commit cuenta el pedido, y qué se compara con él: el índice (`staged`) o `HEAD`. */
+function rangoDelPedido({ repo, base, staged }) {
+  // antes del commit, lo de antes es donde la rama salió de su rama compartida: un registro que la rama ya commiteó
+  // sigue siendo del pedido, y el commit siguiente (la historia, una guía) no tiene que traer otro
+  if (staged) return ['--cached', baseDelCommit(repo) || ARBOL_VACIO];
+  if (!esCommit(repo, base)) throw new Error(`\`${String(base).slice(0, 80)}\` no es un commit de este repo`);
+  let viejo;
+  try { viejo = git(repo, ['merge-base', base, 'HEAD']).trim() || base; } catch (_) { viejo = base; }
+  return [viejo, 'HEAD'];
+}
+
+/**
+ * ¿Todo lo que cambia el pedido son documentos? Cuentan los dos lados de un archivo movido. Un pedido vacío, o uno que git
+ * no pudo listar, no es de documentos: pide modo.
+ */
+function soloDocumentos({ repo, base, staged }) {
+  const nombres = (args) => git(repo, ['diff', '--name-only', '--no-renames', '-z', ...args]).split('\0').filter(Boolean);
+  try {
+    let files = nombres(rangoDelPedido({ repo, base, staged }));
+    // al cerrar a mano un merge, lo que quedó igual que en el otro padre no es del pedido
+    if (staged) for (const p of otrosPadres(repo)) { const propios = new Set(nombres(['--cached', p])); files = files.filter((f) => propios.has(f)); }
+    return files.length > 0 && files.every((f) => ES_DOCUMENTO.test(f));
+  } catch (_) { return false; }
+}
+
 /**
  * Los registros del pedido: los archivos de la carpeta que agrega respecto del ancestro común con `base` (con `staged`,
  * los del índice que no están en `HEAD`), y los de la base que cambia o borra. `{ agregados: [{ ruta, texto }],
@@ -117,24 +148,9 @@ function otrosPadres(repo) {
 function registrosDelPedido({ repo, base, staged }) {
   const out = { agregados: [], cambiados: [], error: null };
   try {
-    let args;
-    let leer;
-    let padres = [];
-    if (staged) {
-      // antes del commit, lo de antes es donde la rama salió de su rama compartida: un registro que la rama ya commiteó
-      // sigue siendo del pedido, y el commit siguiente (la historia, una guía) no tiene que traer otro
-      const viejo = baseDelCommit(repo) || ARBOL_VACIO;
-      padres = otrosPadres(repo);
-      args = ['diff', '--cached', '--name-status', '--no-renames', '-z', viejo];
-      leer = (ruta) => git(repo, ['show', `:${ruta}`]);
-    } else {
-      if (!esCommit(repo, base)) { out.error = `\`${String(base).slice(0, 80)}\` no es un commit de este repo`; return out; }
-      let viejo;
-      try { viejo = git(repo, ['merge-base', base, 'HEAD']).trim() || base; } catch (_) { viejo = base; }
-      args = ['diff', '--name-status', '--no-renames', '-z', viejo, 'HEAD'];
-      leer = (ruta) => git(repo, ['show', `HEAD:${ruta}`]);
-    }
-    const partes = git(repo, [...args, '--', `:(icase)${CARPETA}/`]).split('\0');
+    const padres = staged ? otrosPadres(repo) : [];
+    const leer = (ruta) => git(repo, ['show', `${staged ? '' : 'HEAD'}:${ruta}`]);
+    const partes = git(repo, ['diff', '--name-status', '--no-renames', '-z', ...rangoDelPedido({ repo, base, staged }), '--', `:(icase)${CARPETA}/`]).split('\0');
     for (let i = 0; i + 1 < partes.length; i += 2) {
       const estado = partes[i].charAt(0);
       const ruta = partes[i + 1];
@@ -165,12 +181,13 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
   if (!reg) return no('no es un objeto JSON');
   const sinPersona = reg.como === 'sin-persona';
   const esperadas = sinPersona ? W.CLAVES.filter((k) => k !== 'cuadro') : W.CLAVES;
-  const de = Object.keys(reg).filter((k) => !esperadas.includes(k));
+  const de = Object.keys(reg).filter((k) => !esperadas.includes(k) && !W.CLAVES_OPCIONALES.includes(k));
   const faltan = esperadas.filter((k) => !(k in reg));
   if (de.length || faltan.length) return no(`las claves no son las del registro (${[...de.map((k) => `de más: ${k}`), ...faltan.map((k) => `falta: ${k}`)].join(', ')})`);
   if (reg.version !== W.VERSION || !W.COMOS.includes(reg.como)) return no('la versión o el «como» no son los de un registro');
   // la fecha decide cuál es el vigente de cada tanda: una que no se lee lo dejaría al azar
   if (typeof reg.en !== 'string' || !Number.isFinite(Date.parse(reg.en))) return no('la fecha del registro (`en`) no se lee');
+  if (W.malaZona(reg)) return no(W.malaZona(reg));
   if (!reg.copia || typeof reg.copia !== 'object' || Array.isArray(reg.copia)) return no('no trae la copia del modo');
   if (reg.huella_modo !== sha(sra().canonico(reg.copia))) return no('la huella del modo no es la de su copia');
   if (reg.copia.id !== reg.modo || reg.copia.name !== reg.nombre) return no('la copia no es la del modo registrado');
@@ -213,12 +230,14 @@ function noTuvo(reg) {
 
 /**
  * Los renglones «Modo de trabajo…» del texto del pedido contra los del registro (sin espacios al principio ni al
- * final). `{ estado: 'igual' | 'distinta' | 'sin-linea', distintas: [{ linea, esperado }] }`.
+ * final). `deAntes` son los de un modo que la rama tuvo y cambió, `[{ linea, vigente }]`: valen sólo al lado del renglón del
+ * modo que los reemplazó. `{ estado: 'igual' | 'distinta' | 'sin-linea', distintas: [{ linea, esperado }] }`.
  */
-function compararLinea(cuerpo, esperados) {
+function compararLinea(cuerpo, esperados, deAntes = []) {
   const validos = new Set(esperados.map((e) => e.trim()));
   const lineas = String(cuerpo || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => /^Modo de trabajo/.test(l));
   if (!lineas.length) return { estado: 'sin-linea', distintas: [] };
+  for (const a of deAntes) if (lineas.includes(a.vigente.trim())) validos.add(a.linea.trim());
   const distintas = lineas.filter((l) => !validos.has(l)).map((linea) => ({ linea, esperado: esperados.join(' / ') }));
   return { estado: distintas.length ? 'distinta' : 'igual', distintas };
 }
@@ -282,14 +301,15 @@ function revisarModo({ repo, base, staged, fase, prBody = null, aprobacionesDeLa
   }
   if (sinHistorial && aceptados.some((r) => r.cuadro)) decir('modo-registro-rechazado', CARPETA, `no se pudo ver si la aprobación de un registro ya se usó: ${sinHistorial}`);
   const vig = vigentes(aceptados);
-  if (!vig.length && !p.error) decir('modo-sin-registro', '(modo de trabajo)', `el pedido no trae ningún registro del modo de trabajo aceptado: nadie eligió con qué modo se hizo. ${ARREGLO}`);
+  const documentos = !vig.length && !p.error && !rechazados.length && soloDocumentos({ repo, base, staged });
+  if (!vig.length && !p.error && !documentos) decir('modo-sin-registro', '(modo de trabajo)', `el pedido no trae ningún registro del modo de trabajo aceptado: nadie eligió con qué modo se hizo. ${ARREGLO}`);
   const renglones = vig.map((r) => wmc().renglonDe(r));
   let linea = 'no-comparada';
   if (prBody) {
     let cuerpo = null;
     try { cuerpo = fs.readFileSync(prBody, 'utf8'); } catch (_) { cuerpo = null; }
     if (cuerpo !== null) {
-      const c = compararLinea(cuerpo, renglones);
+      const c = compararLinea(cuerpo, renglones, wmc().anterioresDe(aceptados).map((x) => ({ linea: wmc().renglonDe(x.registro), vigente: wmc().renglonDe(x.vigente) })));
       linea = c.estado;
       for (const d of c.distintas) decir('modo-linea-distinta', '(texto del pedido)', `el texto del pedido dice «${d.linea}» y el registro dice «${d.esperado || 'sin registro'}». Corregí el renglón con el que da \`node <arnés>/scripts/lib/work-mode-choice.js pr-line --repo <repo>\`.`);
     }
@@ -299,6 +319,7 @@ function revisarModo({ repo, base, staged, fase, prBody = null, aprobacionesDeLa
     vigentes: vig.map((r) => ({ nombre: seguro(r.nombre), modo: seguro(r.modo), tanda: r.tanda == null ? null : seguro(r.tanda), como: r.como })),
     rechazados,
     cambiados: p.cambiados,
+    ...(documentos ? { sinModo: 'sólo trae documentos: no pide modo' } : {}),
     faltantes: hallazgos.map((h) => `${h.regla}: ${h.archivo}`),
     // para mostrar: la comparación con el texto del pedido usó los renglones tal cual
     renglones: renglones.map(seguro),
@@ -314,7 +335,7 @@ function resumen(modo, hallazgos = []) {
   // el resumen se lee como markdown: el texto del registro sale literal, sin enlaces, imágenes ni etiquetas
   const md = (t) => seguro(t).replace(/[\\`*_[\]<>|!]/g, '\\$&');
   const out = ['### Modo de trabajo', ''];
-  if (!modo.renglones.length) out.push('Sin registro del modo aceptado.');
+  if (!modo.renglones.length) out.push(modo.sinModo ? 'Sólo trae documentos: no pide modo.' : 'Sin registro del modo aceptado.');
   modo.renglones.forEach((r, i) => { out.push(`- ${md(r)}`); out.push(`  - ${md(modo.noTuvo[i])}`); });
   if (modo.linea === 'no-comparada') out.push('', `_${SIN_CUERPO}._`);
   if (hallazgos.length) { out.push('', modo.fase === 'freno' ? '**Lo que frena:**' : '**Avisos (desde la fecha de salida, frenan):**'); for (const h of hallazgos) out.push(`- \`${h.regla}\` · ${md(h.archivo)}`); }
@@ -323,6 +344,6 @@ function resumen(modo, hallazgos = []) {
 }
 
 module.exports = {
-  MODE_GATE_FROM, FASES, VERIFICACION, CARPETA, ES_REGISTRO, SIN_CUERPO, PERDONES,
-  faseDe, faseDelPorton, baseDelCommit, registrosDelPedido, verificarRegistro, vigentes, noTuvo, compararLinea, perdona, revisarModo, resumen, seguro,
+  FASES, VERIFICACION, CARPETA, ES_REGISTRO, SIN_CUERPO, PERDONES,
+  faseDe, faseDelPorton, soloDocumentos, baseDelCommit, registrosDelPedido, verificarRegistro, vigentes, noTuvo, compararLinea, perdona, revisarModo, resumen, seguro,
 };
