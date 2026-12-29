@@ -118,7 +118,7 @@ pipeline, con su conexión al buzón y la llave del modelo, está en `pipelines/
   más es una propuesta **del equipo**; en una sola, **de una persona**, que la pestaña muestra aparte como «¿vale para
   todos?» y, si se aprueba, pasa a regla del equipo. Las nuevas de una persona no pasan por la redacción del equipo: el
   modelo las mira aparte, hasta 30 por noche y las más repetidas primero, y dice si es una buena idea aunque la haya
-  visto una sola persona. La buena queda pendiente, marcada «para revisar» con el porqué, y se redacta otra noche; la
+  visto una sola persona. La buena queda en análisis, marcada «para revisar» con el porqué, y se redacta otra noche; la
   que no, queda descartada con el porqué. Las que no entran, o que el modelo no contestó, esperan. Las personas y las máquinas se cuentan, nunca se nombran: el correo no sale de la noche, y una máquina sin
   dueño legible cuenta como una persona.
 - **Deja afuera el ruido**, antes de elegir qué redactar, con cinco reglas: un conteo sin lección (una herramienta que
@@ -134,19 +134,21 @@ pipeline, con su conexión al buzón y la llave del modelo, está en `pipelines/
   llamada es la única de la noche, `scripts/lib/nightly-call.js` (la usan también las fichas y los temas de la
   oficina), y la llave no sale nunca en lo que se escribe. Qué combinaciones hay y cómo se pasa de la forma vieja:
   `guides/organization-site.md`, la fila «El proceso de la noche». Como mucho 20 por noche, primero las
-  pendientes sin redacción y después las nuevas. Lo que el modelo escribe pasa por una revisión contra lo ya decidido y
+  que esperan sin redacción y después las nuevas. Lo que el modelo escribe pasa por una revisión contra lo ya decidido y
   el catálogo del arnés, y por el saneado de la grabadora.
 - **Una propuesta nueva nace redactada** o descartada con su motivo, en `inbox/instincts/propuestas/<huella>.json` del
   repo de operaciones. Lo que no llegó (por el tope, sin modelo, sin llave o con el modelo caído) espera sin archivo a otra
-  noche, y el informe lo cuenta por causa. Lo decidido no se vuelve a proponer ni se toca. Lo que ya estaba pendiente
-  tampoco se descarta solo: lo decide una persona.
-- **Recomienda aprobar o rechazar cada pendiente**, con su porqué, en `.dashboard/instincts/recomendaciones.json`. Lo que
+  noche, y el informe lo cuenta por causa. Lo que decidió una persona no se vuelve a proponer ni se toca.
+- **Recomienda aprobar o rechazar cada una**, con su porqué, en `.dashboard/instincts/recomendaciones.json`. Lo que
   cae en una regla se recomienda rechazar sin llamar al modelo; el resto lo recomienda el modelo, hasta 30 por noche, en
-  una llamada aparte de la que redacta. Recomendar no cambia ningún archivo de propuesta, así no choca con un pull request
-  de decisiones abierto.
+  una llamada aparte de la que redacta.
+- **A la persona le llega sólo lo que recomienda aprobar**, que queda `pendiente`. Lo que recomienda rechazar queda
+  `descartada`, guardada con su motivo, y no se vuelve a proponer; si era de una sola persona y después lo repiten dos,
+  se mira de nuevo. Lo que todavía no tiene su regla o su recomendación queda `en_analisis`: la pestaña no lo muestra,
+  pero dice cuántas son. Si deja de repetirse antes de tener su regla se descarta, y vuelve si se repite otra vez. Una falla del modelo nunca descarta: esa propuesta espera a otra noche.
 - **Un proyecto pide sus propias reglas** con su nombre en `proyectos-con-reglas.json`, en la carpeta `inbox/instincts/`
   del repo de operaciones (`{ "proyectos": ["<nombre de la carpeta del repo>"] }`), por pull request. Lo que la noche le había
-  descartado por esa regla vuelve a quedar pendiente.
+  descartado por esa regla se vuelve a analizar.
 - **El informe de la noche** queda en `.dashboard/instincts/` del repo de operaciones, con los tokens que informó el
   proveedor del modelo.
 - **El resumen de la mañana** suma la línea «aprendizajes: …» con las propuestas nuevas y las que esperan decisión, y

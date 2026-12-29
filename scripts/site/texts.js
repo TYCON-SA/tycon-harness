@@ -138,7 +138,7 @@ const TEXTOS = {
   'aprend.noMedido': { es: 'La última noche no pudo medir ({motivo}): no hay propuestas nuevas de esa noche.', en: 'The last night could not measure ({motivo}): there are no new proposals from that night.' },
   'aprend.sinPropuestas': { es: 'La noche todavía no propuso nada.', en: 'The night has not proposed anything yet.' },
   'aprend.sinPedidos': { es: 'No se pudo ver qué espera aprobación en los repos: hasta que la plataforma conteste, no se envía nada.', en: 'Could not see what is waiting for approval in the repos: nothing is sent until the platform answers.' },
-  'aprend.noche': { es: 'Última noche: {dia}, {estado}. Redactó {modelo}; quedaron {n} sin redactar. Dejó afuera {filtradas} por ruido.', en: 'Last night: {dia}, {estado}. Worded by {modelo}; {n} left without wording. Left out {filtradas} as noise.' },
+  'aprend.noche': { es: 'Última noche: {dia}, {estado}. Redactó {modelo}; esperan el análisis, sin mostrarse: {n}. Dejó afuera {filtradas} por ruido.', en: 'Last night: {dia}, {estado}. Worded by {modelo}; still being analyzed, not shown: {n}. Left out {filtradas} as noise.' },
   'aprend.recomiendaAprobar': { es: 'La noche recomienda aprobar.', en: 'The night recommends approving.' },
   'aprend.recomiendaRechazar': { es: 'La noche recomienda rechazar.', en: 'The night recommends rejecting.' },
   'aprend.propusoModelo': { es: 'Lo propuso el modelo que revisa cada noche.', en: 'Proposed by the model that reviews every night.' },
