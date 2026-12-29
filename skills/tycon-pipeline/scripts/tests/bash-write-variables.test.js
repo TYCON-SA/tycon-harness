@@ -1085,7 +1085,11 @@ test('T37g RevisionDelPlan_ArnesEnUnClon_Pasa', () => {
   for (const f of ['workflow-lite.js', 'adversarial-verify.workflow.js']) fs.copyFileSync(path.join(guiones, f), path.join(ajena, f));
   const carpeta = path.join(estado, 'plan-review', 'ses-a');
   fs.mkdirSync(carpeta, { recursive: true });
-  const comando = (dir) => sh`node ${path.join(dir, 'workflow-lite.js')} ${path.join(dir, 'adversarial-verify.workflow.js')} --args-file ${path.join(carpeta, 'ses-a.args.json')} --out ${path.join(carpeta, 'ses-a.resultado.json')}`;
+  // el comando lo arma la función del clon, como la usa marker.js: el freno lo acepta sólo en esa forma, que en Windows lleva
+  // las rutas con `\` entre comillas simples
+  const delClon = require(path.join(guiones, 'lib', 'plan-review.js')).comandoLite(path.join(carpeta, 'ses-a.args.json'), path.join(carpeta, 'ses-a.resultado.json'), { order: [], integration: { runners: {} } });
+  assert.ok(delClon.includes(path.join(guiones, 'workflow-lite.js')), 'nombra el guion del clon');
+  const comando = (dir) => delClon.split(guiones).join(dir);
   conEnv({ ...ENV, HOME: casa, USERPROFILE: casa, TYCON_HOME: undefined }, () => {
     const freno = (dir) => tituloDe(require(path.join(guiones, 'on-bash-write-gate.js')).handle(ev(comando(dir), repo), { stateDir: estado, installedRoots: [] }));
     assert.equal(freno(guiones), '', 'los dos guiones del árbol del freno: pasa');
