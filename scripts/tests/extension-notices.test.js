@@ -580,10 +580,21 @@ test('Ajustes_ConElAvisoDeLosModos_SalenLosDosEnteros', (t) => {
   const l = hookLab();
   t.after(() => fs.rmSync(l.base, { recursive: true, force: true }));
   const env = { [PREVIO]: VALOR };
-  // el gancho corre el día en que se prenden los modos, con el día puesto por la prueba: el aviso sale ese día y tres más
+  // el gancho corre el día en que se prenden los modos, con el día puesto por la prueba: el aviso sale ese día y tres más.
+  // El programa que lo pone es un texto fijo y lee los valores del .json de al lado: ningún valor se escribe como código
   const dia = '2026-12-06';
   const fechas = path.join(l.base, 'modes-launch-day.js');
-  fs.writeFileSync(fechas, `Date.now = () => ${Date.parse(`${dia}T13:00:00Z`)};\nObject.assign(require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'modes-launch.js'))}), ${JSON.stringify({ MODES_FROM_HARNESS: dia, MODES_FROM_PRODUCTS: dia, MODES_PLANNED_PRODUCTS: dia })});\n`);
+  fs.writeFileSync(path.join(l.base, 'modes-launch-day.json'), JSON.stringify({
+    now: Date.parse(`${dia}T13:00:00Z`),
+    lib: path.join(ROOT, 'scripts', 'lib', 'modes-launch.js'),
+    dates: { MODES_FROM_HARNESS: dia, MODES_FROM_PRODUCTS: dia, MODES_PLANNED_PRODUCTS: dia },
+  }));
+  fs.writeFileSync(fechas, [
+    "const values = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'modes-launch-day.json'), 'utf8'));",
+    'Date.now = () => values.now;',
+    'Object.assign(require(values.lib), values.dates);',
+    '',
+  ].join('\n'));
   const r = runHook(l, { env: { ...env, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${fechas}`.trim() } });
   assert.strictEqual(r.code, 0, r.err);
   const json = JSON.parse(r.out);
