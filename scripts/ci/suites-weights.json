@@ -507,8 +507,7 @@
       "heavy-suites.p1.test.js": 34,
       "heavy-suites.p2.test.js": 35,
       "heavy-suites.p3.test.js": 34,
-      "suite-parts.test.js": 25,
-      "time-budget.test.js": 4
+      "suite-parts.test.js": 25
     }
   },
   "github": {
