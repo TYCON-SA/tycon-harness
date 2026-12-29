@@ -15,6 +15,8 @@
 //  · Los hilos que el freno cree pasan por este mismo archivo: leen la misma entrada, anotan en el mismo archivo y ven
 //    sus valores verdaderos de hilo.
 //  · process.exit(n) termina sólo este hilo, con n: el grupo lo lee en el evento de salida del hilo.
+//  · Lo que el freno lanza y espera (spawnSync, execSync, execFileSync) termina, a más tardar, apenas vence su plazo en el
+//    grupo (pre-bash-group.js `capLaunches`): un hilo que espera a un programa que no termina nunca no deja salir al proceso.
 // Las formas de entrada y salida que se atienden las cuida scripts/tests/pre-bash-parity.test.js (T23): un freno que use
 // otra frena el commit.
 const fs = require('fs');
@@ -39,6 +41,8 @@ function anotar(canal, trozo) {
   else texto = String(trozo);
   escribirReal.call(fs, salidaFd, `${JSON.stringify([canal, texto])}\n`);
 }
+
+if (Number.isFinite(datos.deadline)) require('./pre-bash-group.js').capLaunches(datos.deadline);
 
 const esLaEntrada = (f) => f === 0 || f === '/dev/stdin';
 fs.readFileSync = function readFileSyncDelGrupo(archivo, ...resto) {
@@ -104,7 +108,7 @@ const HiloReal = wt.Worker;
 definir('Worker', class HiloDelGrupo extends HiloReal {
   constructor(archivo, opciones = {}) {
     const destino = archivo instanceof URL ? require('url').fileURLToPath(archivo) : String(archivo);
-    const propio = { member: destino, input: datos.input, outFile: datos.outFile, nested: true, realWorkerData: opciones.workerData === undefined ? null : opciones.workerData };
+    const propio = { member: destino, input: datos.input, outFile: datos.outFile, deadline: datos.deadline, nested: true, realWorkerData: opciones.workerData === undefined ? null : opciones.workerData };
     super(SELF, Object.assign({}, opciones, { workerData: { preBash: propio } }));
   }
 });
