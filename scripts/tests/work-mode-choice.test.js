@@ -2290,3 +2290,23 @@ test('T44 WorkModeChoice_AlEntrar_ElQueLlegaSoloNoTapaElElegido', () => {
   assert.deepEqual([r.ok, r.registro && r.registro.como], [true, 'click'], r.motivo);
   assert.equal(WMC.read({ repo: dir, casa }).vigente.como, 'click');
 });
+
+test('T45 WorkModeChoice_PrLine_ElPlanSinHistoriaSoloConSuAprobacion', () => {
+  const tree = perfil();
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree }).ok, true);
+  // sin la aprobación de un plan sin historia, el pedido es el de siempre: ni un renglón más
+  const antes = WMC.prLine({ repo: dir, casa }).lines;
+  assert.ok(!antes.some((l) => /^Aprobó el plan/.test(l)), antes.join('\n'));
+  const carpeta = path.join(stateDir(casa), 'storyless-plan');
+  fs.mkdirSync(carpeta, { recursive: true });
+  // la de otra rama no cuenta
+  fs.writeFileSync(path.join(carpeta, 'otra.json'), JSON.stringify({ repo: dir, rama: 'wt/otra', en: '2026-12-28T10:00:00Z', plan: null }));
+  assert.deepEqual(WMC.prLine({ repo: dir, casa }).lines, antes);
+  // la de esta rama suma su renglón, con las palabras de una historia
+  fs.writeFileSync(path.join(carpeta, 'esta.json'), JSON.stringify({ repo: dir, rama: 'wt/a', en: '2026-12-28T11:00:00Z', plan: null }));
+  const despues = WMC.prLine({ repo: dir, casa }).lines;
+  assert.ok(despues.includes('Aprobó el plan: una persona'), despues.join('\n'));
+  assert.deepEqual(despues.filter((l) => !/^Aprobó el plan/.test(l)), antes);
+});

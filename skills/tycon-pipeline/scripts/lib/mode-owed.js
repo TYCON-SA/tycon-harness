@@ -9,7 +9,7 @@
  *
  * Sin modo no debe nada. El arreglo de un rojo de CI no mira el modo. Un modo que no se entiende debe todo. La
  * suspensión del perfil no cuenta acá, y un pase salteado por ella no cumple. Lo que el modo trae y sin historia todavía
- * no corre (el plan) se nombra y no frena.
+ * no corre se nombra y no frena (hoy nada: el plan y su revisión ya corren, lib/storyless-plan.js).
  *
  *   noCorreSinHistoria(modo)  [{ id, nombre }]: la única lista de lo que falta; la leen el cuadro, el pedido y el freno
  *   debe(carril)              { id, modo, pasos: [<paso>…], noCorre: [{ id, nombre }…] } o null
@@ -31,10 +31,8 @@ const EXIGIDOS = Object.freeze([
  * Lo que un modo puede traer y sin historia todavía no corre, un renglón por cosa: el día que corra, se saca su renglón y
  * deja de nombrarse en el cuadro, en el pedido y en el freno.
  */
-const TODAVIA_NO = Object.freeze([
-  { id: 'plan', nombre: 'Armar y aprobar el plan', pasos: ['plan', 'approve-plan'] },
-  { id: 'plan-review', nombre: 'Revisar el plan', pasos: ['plan-review'] },
-]);
+// el plan y «Revisar el plan» ya corren sin historia (lib/storyless-plan.js): sus renglones se sacaron
+const TODAVIA_NO = Object.freeze([]);
 
 /**
  * Qué trae `modo` que sin historia todavía no corre: `[{ id, nombre }]`, en el orden de la ejecución, o `[]`. `modo` es la

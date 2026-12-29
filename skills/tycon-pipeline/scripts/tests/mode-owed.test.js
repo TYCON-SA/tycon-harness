@@ -234,15 +234,17 @@ test('T6 Guardar_ConLaSuspension_ElModoPideIgual', (t) => {
   assert.equal(e.texto(), null);
 });
 
-test('T7 Guardar_LoQueSinHistoriaNoCorre_SeNombraYNoFrena', (t) => {
+test('T7 Guardar_ElPlanYSuRevisionYaCorrenSinHistoria_NoSeNombranNiFrenan', (t) => {
+  // el plan y «Revisar el plan» corren sin historia (lib/storyless-plan.js): ni frenan acá ni se nombran como «no corre»
   const e = escenario(t, 't7', escrito(modoCon(['plan', 'approve-plan', 'plan-review'].filter((p) => modoCon().steps[p]))));
   assert.equal(e.texto(), null, 'el plan no frena');
   const aviso = e.decidir();
-  assert.match((aviso && aviso.aviso) || '', /«Armar y aprobar el plan».*sin historia todavía/);
-  assert.match(e.decidir('gh pr create --fill').pregunta, /sin historia todavía/);
-  // cuando frena por otra cosa, el texto también lo dice
+  assert.doesNotMatch((aviso && aviso.aviso) || '', /sin historia todavía/);
+  assert.doesNotMatch(String((e.decidir('gh pr create --fill') || {}).pregunta || ''), /sin historia todavía/);
+  // cuando frena por otra cosa, el texto tampoco lo nombra
   const m = escenario(t, 't7b', escrito(deFabrica('improvement')));
-  assert.match(m.texto() || '', /«Armar y aprobar el plan».*no corre sin historia todavía/);
+  assert.match(m.texto() || '', /los revisores/);
+  assert.doesNotMatch(m.texto() || '', /no corre sin historia todavía/);
 });
 
 test('T8 Guardar_RojoDeCI_NoMiraElModo', (t) => {
@@ -307,9 +309,8 @@ test('T11 Guardar_ModoIlegible_PideTodo', (t) => {
 });
 
 test('T12 NoCorreSinHistoria_LaUnicaLista', () => {
-  const plan = { id: 'plan', nombre: 'Armar y aprobar el plan' };
-  const revisar = { id: 'plan-review', nombre: 'Revisar el plan' };
-  const espera = { 'new-feature': [plan, revisar], improvement: [plan], 'small-change': [], urgent: [] };
+  // el plan y «Revisar el plan» ya corren sin historia: la lista queda vacía para todos los modos de fábrica
+  const espera = { 'new-feature': [], improvement: [], 'small-change': [], urgent: [] };
   for (const [id, lista] of Object.entries(espera)) {
     assert.deepEqual(pieza().noCorreSinHistoria(deFabrica(id)), lista, `${id}, la copia del modo`);
     assert.deepEqual(pieza().noCorreSinHistoria(escrito(deFabrica(id))), lista, `${id}, lo escrito en el carril`);

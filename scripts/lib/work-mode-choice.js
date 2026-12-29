@@ -690,6 +690,7 @@ function prLine(o = {}) {
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
   lines.push(...plan.lineas);
+  lines.push(...lineasDelPlanSinHistoria({ repo: real(o.repo || process.cwd()), base: o.base, casa: casaDe(o) }));
   // lo que llegó después y no le cambió el modo
   const demas = aceptados.filter((r) => vigentes.some((v) => v.tanda === r.tanda && Date.parse(v.en) < Date.parse(r.en)));
   lines.push(...new Set(demas.map((r) => noCuenta(`«${una(r.nombre, 60)}» no lo eligió una persona, y pide menos que el modo del cambio`))), ...sinLeer);
@@ -758,6 +759,25 @@ function porQueAprobo(l) {
  * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga;
  * `sumados`, por tanda, los pasos que sumó una regla (sin registro legible, no viene).
  */
+/**
+ * El plan de un cambio sin historia (tycon-pipeline/scripts/lib/storyless-plan.js lineasDelPedido), con las palabras de
+ * una historia: quién lo aprobó, si el código toca lo que el plan no nombra, dependencias, concurrencia y cómo quedó
+ * «Revisar el plan». [] sin su aprobación en esta máquina; si no se puede leer, se dice.
+ */
+function lineasDelPlanSinHistoria({ repo, base, casa }) {
+  try {
+    const rama = ramaDe(repo);
+    if (!rama || rama === 'HEAD') return [];
+    const b = baseDe(repo, base);
+    const mb = b ? puntoComun(repo, b) : null;
+    const diff = mb ? git(repo, ['diff', '--name-only', '-z', mb]) : null;
+    const tocados = diff == null ? null : diff.split('\0').filter(Boolean);
+    return require(path.join(LIB, 'storyless-plan.js')).lineasDelPedido({ stateDir: stateDir(casa), repo, rama, tocados });
+  } catch (e) {
+    return [`Aprobó el plan: no se pudo leer quién (${String((e && e.message) || e).split('\n')[0]})`];
+  }
+}
+
 function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
   const porRegla = new Map();
   const noMedido = (motivo) => ({ lineas: [conAprobacion ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`], porRegla });
