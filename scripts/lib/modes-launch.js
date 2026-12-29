@@ -13,6 +13,7 @@
  *
  *   phase(repo, hoy)   'antes' | 'aviso' | 'salida' (`hoy`: AAAA-MM-DD; sin él, el día de ahora)
  *   live(repo, hoy)    sólo en 'salida'
+ *   dateOf(repo)       la fecha de su grupo, o null
  *   anyLive(hoy)       ¿ya se prendió algún grupo? Para lo que no sabe en qué repo está
  *   notice(repo, ahora, { activeModes })   { key, text } o null
  *   problems(fechas)   lo que está mal en las tres fechas, un renglón por cosa
@@ -38,7 +39,14 @@ const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && Number.isFinite(s
 const plus = (date, days) => utcDay(startOf(date) + days * DAY);
 // una fecha que no se lee cuenta como pasada: nunca apaga en silencio
 const reached = (from, today) => from != null && (!isDate(from) || today >= from);
-const isHarness = (repo) => Boolean(repo) && require('./harness-repo.js').esRepoDelArnes(repo);
+// el grupo sale del `origin` del repo: las variables que en otros controles cambian qué repos son del arnés, acá no cuentan
+function isHarness(repo) {
+  if (!repo) return false;
+  const HR = require('./harness-repo.js');
+  return HR.esRepoDelArnes(repo, { env: { ...process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '', TYCON_HOME: undefined } });
+}
+/** La fecha del grupo de `repo`, o null. */
+const dateOf = (repo) => module.exports[isHarness(repo) ? 'MODES_FROM_HARNESS' : 'MODES_FROM_PRODUCTS'];
 
 function phase(repo, today = utcDay(Date.now())) {
   const { MODES_FROM_HARNESS: harness, MODES_FROM_PRODUCTS: products } = module.exports;
@@ -85,7 +93,7 @@ function notice(repo, now = Date.now(), { activeModes = () => 2 } = {}) {
   } else {
     lines.push(`Modos de trabajo: desde el ${dayOf(date)}, al empezar un trabajo en ${own ? 'el arnés' : 'un producto'} ${passed ? 'elegís' : 'vas a elegir'} en qué modo lo hacés. Es un click y seguís. ${startHere(date, passed ? 'Empezó' : 'Empieza')}`);
     if (!confirmed) lines.push('Es una fecha prevista y se puede correr: si cambia, te llega otro aviso. Hasta ese día no cambia nada.');
-    if (fs.existsSync(path.join(__dirname, '..', '..', GUIDE))) lines.push(`Qué trae cada modo: ${require('../setup/harness/tycon-home.js').placePath('~').split(path.sep).join('/')}/${GUIDE}`);
+    if (fs.existsSync(path.join(__dirname, '..', '..', GUIDE))) lines.push(`Qué trae cada modo: ${require('../../skills/tycon-pipeline/scripts/lib/path-shape.js').slashPath(require('../setup/harness/tycon-home.js').placePath('~'))}/${GUIDE}`);
   }
   return { key: `modes-launch/${passed ? 'desde' : 'antes'}${confirmed ? '' : '-prevista'}/${date}`, text: lines.join('\n') };
 }
@@ -100,4 +108,4 @@ function problems(dates) {
   return out;
 }
 
-module.exports = { MODES_FROM_HARNESS, MODES_FROM_PRODUCTS, MODES_PLANNED_PRODUCTS, phase, live, anyLive, notice, problems };
+module.exports = { MODES_FROM_HARNESS, MODES_FROM_PRODUCTS, MODES_PLANNED_PRODUCTS, phase, live, dateOf, anyLive, notice, problems };
