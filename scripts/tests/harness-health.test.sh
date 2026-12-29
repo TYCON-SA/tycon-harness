@@ -808,7 +808,7 @@ JS
     task lab.locked /bin/bash "$TASK_TREE/scripts/ci/moved.sh"; chmod 000 "$TASK_DIR/lab.locked.plist"
     # como root el permiso no frena: pasa a ser una carpeta
     if [ -r "$TASK_DIR/lab.locked.plist" ]; then rm -f "$TASK_DIR/lab.locked.plist"; mkdir "$TASK_DIR/lab.locked.plist"; fi
-    BEFORE="$(ls -l "$TASK_DIR"; shasum -a 256 "$TASK_DIR/lab.broken.plist")"
+    BEFORE="$(ls -l "$TASK_DIR"; shasum -a 256 "$TASK_DIR"/*.plist 2>/dev/null)"
     OUT="$BASE/tasks/a.json"; check_tasks "$OUT" darwin "$PATH"
     both "sum('lab.broken' in t and '$TASK_TREE/scripts/ci/moved.sh' in t and 'no existe' in t for t in l) == 1" \
       && ok "TASKS una tarea que llama a un guion del arnés que no está: la salud y doctor dicen cuál es y qué ruta busca" || mal "TASKS tarea rota: $(said)"
@@ -817,9 +817,11 @@ JS
     both "not any('lab.healthy' in t for t in l)" && ok "TASKS la tarea sana no sale (tampoco por su registro, que todavía no existe)" || mal "TASKS la tarea sana salió: $(said)"
     both "not any('lab.foreign' in t or 'otra-cosa' in t for t in l)" && ok "TASKS una tarea ajena no se nombra, aunque esté rota" || mal "TASKS nombró la ajena: $(said)"
     both "sum('lab.locked' in t and 'sin comprobar' in t for t in l) == 1" && ok "TASKS una que no se puede leer es «sin comprobar»" || mal "TASKS la ilegible: $(said)"
-    [ "$(ls -l "$TASK_DIR"; shasum -a 256 "$TASK_DIR/lab.broken.plist")" = "$BEFORE" ] && ok "TASKS ninguna tarea se corrigió ni se borró" || mal "TASKS cambió la carpeta de las tareas: $(ls -l "$TASK_DIR")"
-    OUT="$BASE/tasks/linux.json"; check_tasks "$OUT" linux "$PATH"
-    [ "$(k "d['health'] + d['doctor']")" = "[]" ] && ok "TASKS fuera de la Mac no se mira nada" || mal "TASKS en Linux: $(said)"
+    [ "$(ls -l "$TASK_DIR"; shasum -a 256 "$TASK_DIR"/*.plist 2>/dev/null)" = "$BEFORE" ] && ok "TASKS ninguna tarea se corrigió ni se borró" || mal "TASKS cambió la carpeta de las tareas: $(ls -l "$TASK_DIR")"
+    for PLAT in linux win32; do
+      OUT="$BASE/tasks/$PLAT.json"; check_tasks "$OUT" "$PLAT" "$PATH"
+      [ "$(k "d['health'] + d['doctor']")" = "[]" ] && ok "TASKS fuera de la Mac no se mira nada ($PLAT)" || mal "TASKS en $PLAT: $(said)"
+    done
     if [ -d "$TASK_DIR/lab.locked.plist" ]; then rmdir "$TASK_DIR/lab.locked.plist"; else chmod 644 "$TASK_DIR/lab.locked.plist"; fi
     rm -f "$TASK_DIR"/*.plist
 
@@ -836,10 +838,22 @@ JS
     # un guion en una carpeta sin permiso no es «no existe» (como root el permiso no frena, y ahí sí se sabe que no está)
     mkdir -p "$TASK_TREE/scripts/closed"; chmod 000 "$TASK_TREE/scripts/closed"; DENIED="sin comprobar"; [ -x "$TASK_TREE/scripts/closed" ] && DENIED="no existe"
     task form.denied /bin/bash "$TASK_TREE/scripts/closed/any.sh"
+    task form.skills /bin/bash "$TASK_HOME/.claude/agent-skills/skills/moved.sh"
+    task form.infile /bin/bash "$TASK_TREE/scripts/ci/present.sh/moved.sh"
+    # una ruta que arma una variable: del arnés por su nombre, o en una tarea que además nombra una carpeta del arnés
+    task form.tyconvar /bin/sh -c '"${TYCON_HOME:-$HOME/.tycon}/harness/scripts/ci/moved.sh"'
+    task form.rootvar /bin/sh -c "ROOT=$TASK_TREE; bash \$ROOT/scripts/ci/moved.sh"
+    # lo que escribió otro programa: caracteres que mueven la pantalla, y un archivo enorme con comentarios sin cerrar
+    task form.control /bin/bash "$TASK_TREE/scripts/$(printf '\033c')"$'\n''renglon-falso/moved.sh'
+    node -e 'require("fs").writeFileSync(process.argv[1], "<plist>" + "<!--".repeat(1024 * 1024))' "$TASK_DIR/form.huge.plist"
     printf 'esto no es una tarea\n' > "$TASK_DIR/form.garbage.plist"
     printf 'bplist00\001' > "$TASK_DIR/form.binary.plist"
     mkfifo "$TASK_DIR/form.pipe.plist"
     task fine.command /bin/sh -c "cd '$TASK_TREE' &amp;&amp; bash scripts/ci/present.sh &amp;&amp; ~/.tycon/harness/scripts/ci/present.sh"
+    # ajenas: una carpeta que empieza igual, una ruta suelta sin carpeta de trabajo y una variable en una tarea sin nada del arnés
+    task fine.neighbour /bin/bash "$TASK_HOME/.claude/agent-skills-otro/moved.sh"
+    task fine.loose /bin/bash scripts/ci/moved.sh
+    task fine.variable /bin/sh -c 'cd "$OTRO" &amp;&amp; bash $OTRO/moved.sh'
     printf '<plist version="1.0"><dict><key>ProgramArguments</key><array><!-- <string>%s</string> --><string>%s</string></array></dict></plist>\n' \
       "$TASK_TREE/scripts/ci/moved.sh" "$TASK_TREE/scripts/ci/present.sh" > "$TASK_DIR/fine.comment.plist"
     OUT="$BASE/tasks/b.json"; check_tasks "$OUT" darwin /nonexistent
@@ -847,18 +861,31 @@ JS
       "form.cd|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.node|$TASK_HOME/.tycon/node/current/bin/node|no existe" \
       "form.option|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.variable|\$KIND|sin comprobar" \
       "form.program|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.workdir|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.denied|$TASK_TREE/scripts/closed/any.sh|$DENIED" \
+      "form.skills|$TASK_HOME/.claude/agent-skills/skills/moved.sh|no existe" "form.infile|$TASK_TREE/scripts/ci/present.sh/moved.sh|no existe" \
+      "form.tyconvar|\${TYCON_HOME:-|sin comprobar" "form.rootvar|\$ROOT/scripts/ci/moved.sh|sin comprobar" \
+      "form.control|renglon-falso/moved.sh|no existe" "form.huge|64 KB|sin comprobar" \
       "form.garbage|form.garbage.plist|sin comprobar" "form.binary|plutil|sin comprobar" "form.pipe|form.pipe.plist|sin comprobar"; do
       NAME="${want%%|*}"; REST="${want#*|}"
       both "[('${REST%%|*}' in t and '${REST#*|}' in t) for t in l if '$NAME' in t] == [True]" && ok "TASKS $NAME: ${REST#*|}" || mal "TASKS $NAME (esperaba «${REST#*|}» con ${REST%%|*}): $(said)"
     done
-    both "len(l) > 0 and not any('fine.' in t for t in l)" && [ "$(k "d['ok']")" = True ] && ok "TASKS un comando entero con guiones que están, y uno comentado, no salen" || mal "TASKS avisos de más: $(said)"
+    both "len(l) > 0 and not any('fine.' in t for t in l)" && [ "$(k "d['ok']")" = True ] && ok "TASKS lo sano, lo comentado y lo ajeno que se parece no salen" || mal "TASKS avisos de más: $(said)"
+    both "all(t.isprintable() for t in l)" && ok "TASKS cada aviso es un renglón, sin caracteres que muevan la pantalla" || mal "TASKS avisos con caracteres de control: $(said)"
     chmod 755 "$TASK_TREE/scripts/closed"; rm -f "$TASK_DIR"/*.plist
+    # 🔴 sin el tope de palabras o el del largo de la ruta, la memoria se agota y ese corte no se puede atajar: doctor muere
+    task form.chain /bin/sh -c "$(node -e 'process.stdout.write("cd a; ".repeat(10000))')"
+    node -e 'require("fs").writeFileSync(process.argv[1], `<plist><dict><key>WorkingDirectory</key><string>${("/" + "b".repeat(99)).repeat(550)}</string><key>ProgramArguments</key><array><string>sh</string><string>-c</string><string>${"a ".repeat(1990)}</string></array></dict></plist>`)' "$TASK_DIR/fine.workdir.plist"
+    task lab.broken /bin/bash "$TASK_TREE/scripts/ci/moved.sh"
+    OUT="$BASE/tasks/chain.json"; NODE_OPTIONS=--max-old-space-size=48 check_tasks "$OUT" darwin "$PATH"
+    both "len(l) == 2 and 'form.chain: sin comprobar' in l[0] and '2000 palabras' in l[0] and 'lab.broken' in l[1]" \
+      && ok "TASKS una tarea hecha para agotar la memoria no corta nada, y las demás se miran igual" || mal "TASKS memoria: $(said)"
+    rm -f "$TASK_DIR"/*.plist
 
-    # (c) una tarea en formato binario se lee con plutil, que trae la Mac
-    if command -v plutil >/dev/null 2>&1; then
-      task form.converted /bin/bash "$TASK_TREE/scripts/ci/moved.sh"; plutil -convert binary1 "$TASK_DIR/form.converted.plist"
-      OUT="$BASE/tasks/c.json"; check_tasks "$OUT" darwin "$PATH"
-      both "[('$TASK_TREE/scripts/ci/moved.sh' in t and 'no existe' in t) for t in l] == [True]" && ok "TASKS una tarea en formato binario se lee igual" || mal "TASKS binaria: $(said)"
+    # (c) una tarea en formato binario o con CDATA se lee con el plutil de la Mac, aunque no esté en el PATH
+    if [ -x /usr/bin/plutil ]; then
+      task form.converted /bin/bash "$TASK_TREE/scripts/ci/moved.sh"; /usr/bin/plutil -convert binary1 "$TASK_DIR/form.converted.plist"
+      printf '<plist version="1.0"><dict><key>Program</key><string><![CDATA[%s]]></string></dict></plist>\n' "$TASK_TREE/scripts/ci/moved.sh" > "$TASK_DIR/form.cdata.plist"
+      OUT="$BASE/tasks/c.json"; check_tasks "$OUT" darwin /nonexistent
+      both "[('$TASK_TREE/scripts/ci/moved.sh' in t and 'no existe' in t) for t in l] == [True, True]" && ok "TASKS una tarea en formato binario, y una con CDATA, se leen igual" || mal "TASKS binaria o con CDATA: $(said)"
       rm -f "$TASK_DIR"/*.plist
     fi
 
