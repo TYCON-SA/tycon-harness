@@ -233,7 +233,8 @@
           "internal-history",
           "session-cap-guard",
           "pre-push-repo-rules",
-          "on-bash-write-gate"
+          "on-bash-write-gate",
+          "reglas-de-trabajo"
         ]
       },
       "frenos_escapes": {

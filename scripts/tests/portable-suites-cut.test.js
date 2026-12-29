@@ -309,3 +309,59 @@ test('T8 AvancePorDescriptor_UnRenglonPorSuite @fix-T-1207 — quien lanza el co
   assert.strictEqual(code, 0, salida);
   assert.deepStrictEqual(fs.readFileSync(archivo, 'utf8').trim().split('\n').map((l) => l.replace(/\(\d+s\)/, '(Ns)')), ['[1/2] ✅ a.test.sh (Ns)', '[2/2] ✅ b.test.sh (Ns)']);
 });
+
+/**
+ * Una suite cuyo nieto se va de su grupo de procesos (un `spawn` con `detached`) y se queda con la salida de la suite.
+ * El nieto es un node, que lleva la carpeta temporal de la suite en su ambiente: así lo encuentra el corredor también en
+ * Mac (`ps -E` no muestra el ambiente de los programas del sistema). Anota su pid y, si nadie lo corta, a los 120 s
+ * anota que terminó solo y sale.
+ */
+function conNietoFuera(final) {
+  const j = juguete();
+  const nieto = path.join(j.root, 'nieto.js');
+  fs.writeFileSync(nieto, [
+    "const fs = require('fs');",
+    'fs.writeFileSync(process.argv[2], String(process.pid));',
+    "setTimeout(() => { fs.writeFileSync(process.argv[3], 'solo'); process.exit(0); }, 120000);",
+    '',
+  ].join('\n'));
+  const lanza = "require('child_process').spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'inherit' }).unref()";
+  fs.writeFileSync(path.join(j.root, 'scripts', 'tests', 'duerme.test.sh'), [
+    `node -e ${JSON.stringify(lanza)} ${JSON.stringify(nieto)} ${JSON.stringify(path.join(j.pids, 'nieto'))} ${JSON.stringify(path.join(j.pids, 'solo'))}`,
+    'echo "el nieto quedó en otro grupo"',
+    ...final,
+  ].join('\n'));
+  return j;
+}
+const SIN_ARRANQUES_DE_FONDO = { TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_GUARD_AUTO_UPDATE: '0', TYCON_WORKTREE_SWEEP: '0', TYCON_STUCK_PR_NOTICE: '0', TYCON_OFFICE_LINK: '0' };
+
+async function correrConNietoFuera(t, final, extra) {
+  const j = conNietoFuera(final);
+  const c = lanzar(j, { ...SIN_ARRANQUES_DE_FONDO, ...extra });
+  const nieto = () => leerPid(path.join(j.pids, 'nieto'));
+  t.after(() => {
+    const x = nieto(); if (x && vivo(x)) try { process.kill(x, 'SIGKILL'); } catch { /* ya murió */ }
+    try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
+    fs.rmSync(j.root, { recursive: true, force: true });
+  });
+  await mientrasCorra(c, () => false);
+  assert.ok(termino(c), `la corrida siguió esperando la salida que retenía el nieto:\n${c.salida()}`);
+  assert.ok(nieto(), `el nieto no arrancó:\n${c.salida()}`);
+  assert.ok(!fs.existsSync(path.join(j.pids, 'solo')), `la corrida esperó a que el nieto terminara solo: el corte no la terminó\n${c.salida()}`);
+  assert.ok(!vivoDeVerdad(nieto()), 'el nieto que retenía la salida quedó vivo');
+  assert.notStrictEqual(c.p.exitCode, 0, 'una suite cortada con la salida retenida no es verde');
+  return c.salida();
+}
+
+test('T9 TopeConUnNietoFueraDelGrupo_CortaYDaRojoConElNombre @fix-T-2424 — el tope termina aunque la salida la retenga otro grupo', { skip: SIN_GRUPOS }, async (t) => {
+  // 🔴 mutación: sacar el cierre forzado de `matar` en el corredor: el tope mata el grupo de la suite y espera la salida,
+  // que el nieto retiene, hasta que el nieto termina solo (la corrida colgada de la CI).
+  const salida = await correrConNietoFuera(t, ['sleep 600'], { TYCON_PORTABLE_CAP_MS: '10000', TYCON_PORTABLE_EXIT_GRACE_MS: '1000' });
+  assert.match(salida, /❌ duerme\.test\.sh — se agotó el tope de 10s[^\n]*fuera de su grupo retenía la salida: node \(pid \d+\)/);
+});
+
+test('T10 SalidaRetenidaPorUnNietoFueraDelGrupo_CortaYDaRojoConElNombre @fix-T-2424 — la espera después de salir también termina', { skip: SIN_GRUPOS }, async (t) => {
+  // 🔴 mutación: la misma que T9: la suite salió 0, pasa la gracia, se mata su grupo y la salida sigue abierta.
+  const salida = await correrConNietoFuera(t, ['exit 0'], { TYCON_PORTABLE_CAP_MS: '600000', TYCON_PORTABLE_EXIT_GRACE_MS: '1000' });
+  assert.match(salida, /❌ duerme\.test\.sh — terminó \(exit 0\) pero 1s después su salida seguía abierta; la retenían: [^\n]*fuera de su grupo retenía la salida: node \(pid \d+\)/);
+});

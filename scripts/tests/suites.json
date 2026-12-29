@@ -4783,6 +4783,12 @@
       "requiere": []
     },
     {
+      "__nota": "«Solo dejarlo local» elegido con el click en el cuadro de guardar queda anotado con su commit y su rama: el aviso de trabajo sin subir lo dice una vez sin retener el cierre, el cierre de la ejecución no pide pedido y /wip lo muestra hasta que se suba; sin elección, con un commit encima o en otra rama, todo sigue como siempre.",
+      "raiz": "arnes",
+      "ruta": "tests/keep-local-choice.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.54: el aviso de contexto. Avisa al cruzar el umbral de tokens y cada 100 mil más; /clear y compactar lo vuelven a cero; máquina sobre organización sobre fábrica; lo que no puede medir lo dice. Nunca frena.",
       "raiz": "arnes",
       "ruta": "tests/context-size-notice.test.js",
@@ -5456,6 +5462,18 @@
       "__nota": "Historia 9.9, tanda b (la versión corta): rule-check.js le pone nombre al riesgo alto de hoy (computeDelicate con historia, riesgoDeArchivos sin ella), dice qué controles le faltan al modo y anota aparte lo que los detectores verían de más, que nunca se suma; lo sumado sobrevive a un cambio de modo sin duplicarse con el núcleo; el cierre mide el diff real. Repos y estado en temporales. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/rule-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.10, tanda b: quién aprueba el plan (approverOf de plan-review.js). Sin modo, lo de hoy; con modo, sin «Revisar el plan», una regla, la casilla «lo aprueba una persona», la máquina o la revisión; producción, base de datos y permisos siempre a una persona; las miradas del modo y el tope de rechazos con el repo primero. Repos y estado en temporales. Segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-approver.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.9, tanda b, parte 2: el freno de guardar del camino corto nombra la regla que pide los revisores y el pase (Base de datos, Producción, Controles del arnés) y el archivo, en vez de «ruta de riesgo alto»; una regla sin nombre frena igual con su id. Sin disco ni git. Segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-rules.test.js",
       "requiere": []
     },
     {
@@ -6322,6 +6340,12 @@
       "__nota": "la pestaña «Cómo trabaja» del sitio de la organización: el recorrido de una historia armado con las mismas fuentes con que corre el arnés (la tabla de pasos, el cálculo de revisores, la lista de controles y los despachadores, los paquetes, los lectores de configuración y las funciones que deciden cada pieza «según la historia»), que frena si una fuente y la pantalla se separan; los revisores de la organización revisados con el lector de paquetes y propuestos en un solo pedido con versiones firmadas; sólo para quien mantiene; textos en los dos idiomas. Levanta el servidor del sitio con sesiones reales del emisor local, repos git locales por HTTP y un GitHub falso en el proceso; sin red.",
       "raiz": "arnes",
       "ruta": "tests/how-it-works.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 9.16: la página «Modos de trabajo» del sitio, cada modo dibujado con los datos del lector de «Cómo trabaja»: los pasos de MODE_STEPS en orden con los nombres de las pantallas, lo apagado y los candados, las vueltas con su tope, lo que suman las reglas, la ficha de cada paso (sin lo que sólo se guarda, sin «delega»), los datos del modo, el estado del perfil como Configuración, el modo roto y la sección ilegible, la misma función de dibujo en el servidor y en el navegador, los dos idiomas; sólo para quien mantiene y apagada con los modos. Levanta el servidor del sitio con sesiones reales del emisor local; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-work-modes.test.js",
       "requiere": []
     },
     {

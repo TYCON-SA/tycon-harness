@@ -52,6 +52,16 @@ large. The results:
 | «no verdict» | It reaches the owner with «could not review: <reason>». If the plan or the story changed while it ran, it is retried only once, with all the changes together. From the story, what defines the build counts: its later record, «Ajustes después de la firma» and the `status` do not change it; when in doubt, the whole story counts |
 | Chose not to review | The owner approves, and the box says «no review» |
 
+### With a work mode
+
+With a work mode, who approves the plan and which lenses run are set by the mode, not by `plan_review.routine_approval`
+or `plan_review.lenses`. It goes to a person, in this order, if: the mode has no «Revisar el plan»; a rule asks for the
+plan to be approved by a person, or could not be measured; the mode has «lo aprueba una persona» on; or the machine asks
+for it (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Otherwise the review's «approved» approves it. A change that touches
+production, the database or who sees what always goes to a person: no mode checkbox and no edited rule changes that. The
+lenses are the mode's «Revisar el plan» checkboxes. The rejection cap follows the same order as the reviewer rounds: the
+repo, the mode, the organization and the built-in value. Without a mode, everything as above, until release day.
+
 ### What the review the session launches itself guarantees
 
 Without a coordinator, the «approved» of the review the session launches itself approves a routine plan. What it
