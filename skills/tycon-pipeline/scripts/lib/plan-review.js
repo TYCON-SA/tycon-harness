@@ -888,7 +888,7 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
   // corrida abierta, el de siempre (prepararSinHistoria sólo prepara sin corrida)
   let sinH = null;
   // un marcador que no se lee cuenta como corrida abierta: el de siempre
-  let conCorrida = true;
+  let conCorrida;
   try { conCorrida = marcadorDe(estado, dest) !== null; } catch (_) { conCorrida = true; }
   if (!conCorrida) {
     try { sinH = JSON.parse(fs.readFileSync(rutaPedidoSinHistoria(estado, lanza, dest), 'utf8')); } catch (e) {
