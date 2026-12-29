@@ -108,12 +108,25 @@ function orgDeepReview(opts = {}) {
   }
 }
 
-/** Lo que la línea de comandos le pasa a las funciones que deciden: la configuración, el pedido y el modo de la corrida. */
-function conModelosDeLaCorrida(args) {
+/**
+ * Lo que la línea de comandos le pasa a las funciones que deciden: la configuración, el pedido y el modo de la corrida.
+ * `carril`: el camino corto para el que se decide; si lleva un modo, el modo es el suyo y no el de la corrida.
+ */
+function conModelosDeLaCorrida(args, { carril = null } = {}) {
   const politica = orgDeepReview();
   const marker = readSessionMarker();
   return { ...args, orgModels: orgModels(), modelRequests: pedidosDeModelos(marker), orgDeepReview: politica.value, orgDeepReviewProblem: politica.problem,
-    modo: modoDeLaCorrida(marker), ...revisionDeLaOrganizacion(), suspension: suspensionDelPerfil() };
+    modo: modoDeLaCorrida(marcadorDelCarril(carril) || marker), ...revisionDeLaOrganizacion(), suspension: suspensionDelPerfil() };
+}
+
+/**
+ * El modo de un camino corto en la forma que lee `modoDeLaCorrida`, con la copia del repo donde se eligió; null sin modo
+ * o en el arreglo de un rojo de CI, que no lo mira. `deCarril`: sus avisos no van al marcador de la corrida.
+ */
+function marcadorDelCarril(carril) {
+  if (!carril || !carril.workMode || carril.ciRojo) return null;
+  const copia = require('./story-gate-io.js').copiaPrincipal(carril);
+  return { workMode: carril.workMode, repoPath: (copia && copia.real) || carril.cwd || null, deCarril: true };
 }
 
 /** El modo suspendido del perfil del equipo (scripts/lib/suspension.js); en un clon sin esa biblioteca, no rige. */
@@ -149,7 +162,7 @@ function avisarUnaVez(marker, key, texto) {
   try {
     if (Array.isArray(marker && marker.modelsWarned) && marker.modelsWarned.includes(key)) return;
     process.stderr.write(`⚠️  ${texto}\n`);
-    if (marker) { marker.modelsWarned = [...(marker.modelsWarned || []), key]; anotarModelosAvisados([key]); }
+    if (marker) { marker.modelsWarned = [...(marker.modelsWarned || []), key]; if (!marker.deCarril) anotarModelosAvisados([key]); }
   } catch (_) { /* un aviso que no sale no frena la corrida */ }
 }
 
@@ -181,7 +194,7 @@ function anotarLanzamientos(modo, launches) {
     const runDir = require('./run-dir.js').resolveRunDir(repo, String(m.storyId), true, storyAbs, { marker: m });
     const SR = require('./step-runners.js');
     const err = SR.writeLaunches(runDir, launches.map(SR.launchRow));
-    if (err) process.stderr.write(`⚠️  no pude anotar los lanzamientos del modo (${err}): el pedido va a decir «sin lanzamientos anotados»\n`);
+    if (err) process.stderr.write(`⚠️  no pude anotar los lanzamientos del modo (${err}): el pedido no lo va a mostrar\n`);
   } catch (e) {
     process.stderr.write(`⚠️  no pude anotar los lanzamientos del modo (${String((e && e.message) || e).split('\n')[0]})\n`);
   }
@@ -325,4 +338,4 @@ function equivalenciasDeModelos() {
   catch (_) { return {}; }
 }
 
-module.exports = { orgModels, orgDeepReview, revisionDeLaOrganizacion, computeModelHint, pedidosDeModelos, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, anotarLanzamientos };
+module.exports = { orgModels, orgDeepReview, revisionDeLaOrganizacion, computeModelHint, pedidosDeModelos, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, marcadorDelCarril, anotarLanzamientos };

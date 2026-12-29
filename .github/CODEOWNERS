@@ -212,6 +212,7 @@
 /scripts/lib/merge-metrics.js @TYCON-SA/harness-owners
 /scripts/lib/meter-backup.sh @TYCON-SA/harness-owners
 /scripts/lib/model-nickname.js @TYCON-SA/harness-owners
+/scripts/lib/modes-launch.js @TYCON-SA/harness-owners
 /scripts/lib/night-data.js @TYCON-SA/harness-owners
 /scripts/lib/nightly-call.js @TYCON-SA/harness-owners
 /scripts/lib/nightly-model.js @TYCON-SA/harness-owners
@@ -656,6 +657,7 @@
 /skills/tycon-pipeline/scripts/lib/marker-steps.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/match-glob.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/mockup-shots.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/mode-owed.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/models.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/mutation-gate.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/mutation-mutants-cs.js @TYCON-SA/harness-owners

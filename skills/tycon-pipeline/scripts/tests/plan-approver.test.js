@@ -468,7 +468,7 @@ test('T40 CierreDeAprobarElPlan_DePuntaAPunta @story-9.10 @ac-6 @ac-13 @ac-14', 
     const aprobaciones = () => fs.readFileSync(path.join(E.estado(), 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
       .filter((l) => l.name === 'plan-approval' && l.status === 'ok');
     // el renglón del pedido, con la llave prendida sólo mientras se arma
-    const delPedido = () => { WMC.LIVE = true; try { return WMC.prLine({ repo: E.dir, casa: E.casa }).lines; } finally { WMC.LIVE = false; } };
+    const delPedido = () => MR.withModes(() => WMC.prLine({ repo: E.dir, casa: E.casa }).lines);
     // la corrida escribe `rel` y quiere guardar: el freno del cierre (el mismo que corren el commit y «Preparar el pull
     // request») con la casa y la llave de este laboratorio
     const guardar = (rel) => {
@@ -590,7 +590,7 @@ test('T43 Mejora_UnaReglaSumaLaRevisionInformativa_ComoHoySinModos @story-9.10 @
     // pedir la aprobación sin --approved: el aviso de qué toca con la revisión y el pedido del click
     const solo = correr('marker.js', ['complete-step', 'approve-plan']);
     const click = () => correr('marker.js', ['complete-step', 'approve-plan', '--approved', 'dale, seguí'], { NODE_OPTIONS: `--require ${VENTANA} ${conLlave}`, WINDOW_PASSED_VIA: 'click' });
-    const delPedido = () => { WMC.LIVE = true; try { return WMC.prLine({ repo: E.dir, casa: E.casa }).lines; } finally { WMC.LIVE = false; } };
+    const delPedido = () => MR.withModes(() => WMC.prLine({ repo: E.dir, casa: E.casa }).lines);
     return { preparada, solo, click, delPedido };
   };
   // lo que dice el aviso al pedir la aprobación: run, ask o skip

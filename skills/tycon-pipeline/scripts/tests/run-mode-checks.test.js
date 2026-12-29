@@ -688,7 +688,7 @@ test('T17 PrLine_ControlesQueNoTuvo @story-9.8 @ac-15', () => {
   E.elegirAca('Mejora');
   const prLine = () => WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
   let lines = prLine();
-  assert.ok(lines.includes('Controles que este modo no tiene: revisión adversarial de la historia, cobertura mínima que frena'), lines.join('\n'));
+  assert.ok(lines.includes('Controles que este modo no tiene: segunda revisión de la historia, un mínimo de código probado'), lines.join('\n'));
   assert.ok(lines.includes('Controles medidos: no medido en esta máquina'), lines.join('\n'));
   const estado = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(E.casa);
   fs.mkdirSync(estado, { recursive: true });
@@ -699,7 +699,7 @@ test('T17 PrLine_ControlesQueNoTuvo @story-9.8 @ac-15', () => {
     { name: 'mutation', status: 'warn-no-mutants', repo, repo_corrida: repo, rama: 'wt/otra', reason: 'otra rama' },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   lines = prLine();
-  assert.ok(lines.includes('cobertura mínima que frena: no medido (sin lcov)'), lines.join('\n'));
+  assert.ok(lines.includes('un mínimo de código probado: no medido (sin lcov)'), lines.join('\n'));
   assert.ok(lines.includes('Mutantes que sobrevivieron: 2 de 5'), lines.join('\n'));
   assert.ok(!lines.some((l) => l.includes('otra rama')), 'ninguno de otra rama');
   // lo que cuenta es el ÚLTIMO chequeo de cada repo medido: uno posterior limpio borra los sobrevivientes y el «no
@@ -725,7 +725,7 @@ test('T17 PrLine_ControlesQueNoTuvo @story-9.8 @ac-15', () => {
   F.elegirAca('Funcionalidad nueva');
   const fl = WMC.prLine({ repo: F.dir, casa: F.casa }).lines;
   // «lo aprueba una persona» apagada es un control que el modo no tiene; las miradas apagadas no (dice cuáles corrieron)
-  assert.ok(fl.includes('Controles que este modo no tiene: lo aprueba una persona, cobertura mínima que frena, prueba a mano por una persona'), fl.join('\n'));
+  assert.ok(fl.includes('Controles que este modo no tiene: lo aprueba una persona, un mínimo de código probado, prueba a mano por una persona'), fl.join('\n'));
 });
 
 test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
@@ -748,7 +748,7 @@ test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
   const noAplican = lines.find((l) => l.startsWith('No aplican sin historia: '));
   assert.equal(noAplican, `No aplican sin historia: ${chico.filter((c) => c.estado === 'no-aplica').map((c) => c.nombre).join(', ')}`, lines.join('\n'));
   // las seis que no aplican no se cuentan como controles que no tiene; la cobertura mínima apagada, sí
-  assert.ok(lines.includes('Controles que este modo no tiene: cobertura mínima que frena'), lines.join('\n'));
+  assert.ok(lines.includes('Controles que este modo no tiene: un mínimo de código probado'), lines.join('\n'));
 });
 
 // T3 ChecksOf_CiFix

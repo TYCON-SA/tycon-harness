@@ -712,7 +712,8 @@ test('T57 RuleCheck_LoDelNucleo_NoSeLoAtribuyeAUnaRegla @story-9.9 @ac-18', () =
   const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
   const original = WMC.read;
   try {
-    const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((x) => x.id === 'small-change')));
+    // un modo sin revisores y con historia corta: uno sin historia es de un arreglo de la rama, y la historia no lo toma
+    const copia = { ...JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((x) => x.id === 'small-change'))), story: 'short' };
     WMC.read = () => ({ aceptados: [{ modo: 'small-change', nombre: copia.name, huella_modo: 'h-chica-57', tanda: null, cambio: 'main', copia }] });
     const R = repo();
     const cambiado = RM.sync({ ...conNucleo, stepScheme: S.SCHEME, repoPath: R.dir }, { log: sinRegistro }).marker;

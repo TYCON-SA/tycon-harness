@@ -16,6 +16,12 @@ const {
 const { homeCommand, pipelineRel } = require('./home-command.js');
 const { isInside, slashPath, gitOut, gitOrThrow } = require('./path-resolver.js');
 
+/** Dónde corre la corrida, como en los demás renglones de `gates.log` que lee el texto del pedido; sin corrida, nada. */
+function dondeCorre(marker) {
+  if (!marker || !marker.repoPath) return {};
+  return { repo: marker.repoPath, rama: require('./run-mode.js').branchOf(marker.repoPath), tanda: marker.batch == null ? null : String(marker.batch) };
+}
+
 // Estado estructurado del pase adversarial
 // cuando se lanza TEMPRANO (al cierre de «Correr las pruebas», en paralelo con los revisores).
 //
@@ -459,7 +465,7 @@ function cmdMarkAdversarialSkipped(argsGate) {
   fresco.lastTouch = at;
   writeMarker(fresco);
   appendLog('gates.log', {
-    name: 'adversarial-skip', status: 'ok', storyId: marker.storyId, motivo: salteo.motivo,
+    name: 'adversarial-skip', status: 'ok', storyId: marker.storyId, ...dondeCorre(marker), motivo: salteo.motivo,
     archivos, abandonado, runId, ...(salteo.firmado ? { firmado: salteo.firmado } : {}),
   });
   // El registro de autoría lo dice, se haya escrito antes o se escriba después.
@@ -879,7 +885,7 @@ function cmdMarkAdversarialResult(countRaw) {
     ...(alReloop ? { hermanos_al_reloop: alReloop.map((x) => ({ repo: x.repo, files: x.files })) } : {}),
   };
   if (alReloop) appendLog('gates.log', { name: 'frozen-sibling', status: 'al-re-loop', quien: 'mark-adversarial-result', storyId, repos: pase.hermanos_al_reloop });
-  appendLog('gates.log', { name: 'adversarial-pass', storyId, ...pase });
+  appendLog('gates.log', { name: 'adversarial-pass', storyId, ...(tipo === '5b' ? dondeCorre(corrida) : {}), ...pase });
   if (corrida) {
     corrida.adversarialPasses = [...(corrida.adversarialPasses || []), { ts: nowIso(), ...pase }];
     // El resultado del pase CIERRA el pase, en la misma escritura que la entrada nueva: no hay un

@@ -55,6 +55,7 @@ const laneGate = require(LANE);
 const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
 const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
+const { datesCode } = require('./lib/mode-run.js');
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const { sinLaMaquina } = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
 const CUENTA = path.join(__dirname, 'lib', 'account-home-stub.js');
@@ -159,7 +160,7 @@ function pedir(h, sid, dir, pedido, o = {}) {
 /** El archivo que se carga antes del guion y prende los modos (la fecha de salida, 9.24): en el arnés siguen apagados. */
 function modosPrendidos(raiz) {
   const f = path.join(raiz, 'modos-prendidos.js');
-  fs.writeFileSync(f, `'use strict';\nrequire(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))}).LIVE = true;\n`);
+  fs.writeFileSync(f, `'use strict';\n${datesCode(true)}\n`);
   return f;
 }
 /**
@@ -194,7 +195,7 @@ function conCarril(h, sid, dir, extra = {}) {
   fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: sid })}\n`);
   return a;
 }
-const CAMBIO_CHICO = { id: 'small-change', nombre: 'Cambio chico', historia: 'none' };
+const CAMBIO_CHICO = { id: 'small-change', nombre: 'Cambio chico', historia: 'none', pasos: ['start', 'implement', 'run-tests', 'prepare-commit'] };
 const guardar = (dir, sid, h) => saveBrake.decidir({ command: 'git commit -m x', cwd: dir, sid, home: h });
 const SALIDA_VERDE = '✔ combo (1.2ms)\nℹ tests 1\nℹ pass 1\nℹ fail 0\n';
 const conTocado = (porArchivo, extra = {}) => ({ codigo: 0, salida: SALIDA_VERDE, tocado: { porArchivo, sinDatos: [], sinCruce: null, ...extra } });
@@ -515,7 +516,7 @@ test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   const MA = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
   const visto = [];
   const activos = () => [{ id: 'new-feature', story: 'full' }, { id: 'improvement', story: 'short' }, { id: 'small-change', story: 'none' }];
-  const fake = (registro, modosActivos = activos) => ({ LIVE: true, modosActivos, delegacionNoBaja: () => null, atEntry: (o) => { visto.push(o); return registro; } });
+  const fake = (registro, modosActivos = activos) => ({ liveIn: () => true, modosActivos, delegacionNoBaja: () => null, atEntry: (o) => { visto.push(o); return registro; } });
   const sinHistoria = { workMode: CAMBIO_CHICO, historia: 'none' };
   const comun = { repo: '/r', propia: 'ses-coord', sid: 'ses-d', destino: 'ses-d', firma: { via: 'delegacion', automatica: true } };
   // registra con la vía de la firma y la sesión que corre el comando (la que ve el cuadro), y el carril lleva lo leído
@@ -556,7 +557,7 @@ test('T42 AdhocSet_ElModoSeRegistraConLaViaDeLaFirma @story-9.7 @ac-22', () => {
   assert.equal(sinModos.modoDelCarril, null);
   assert.match(sinModos.texto, /no ofrezco el cuadro: no pude leer qué modos no piden historia \(perfil roto\)/);
   // un registro sin la lista de los modos (otra versión, o el doble de otras pruebas): el cuadro sin filtrar, como antes
-  const sinLista = { LIVE: true, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Cambio chico' } }; } };
+  const sinLista = { liveIn: () => true, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Cambio chico' } }; } };
   const n0 = visto.length;
   assert.deepEqual(MA.modoTrasLaFirma({ ...comun, WMC: sinLista, ciRojo: null, yaElegido: null, leer: () => sinHistoria }).modoDelCarril, sinHistoria);
   assert.equal(visto.length, n0 + 1);
@@ -720,7 +721,7 @@ test('AdhocSet_CiRed_NoTocaElModo', () => {
   const guion = [
     `const MA = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'))});`,
     `const W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});`,
-    'W.LIVE = true;',
+    datesCode(true),
     `for (const via of ['propia', 'delegacion']) MA.modoTrasLaFirma({ WMC: W, ciRojo: { pedido: 17 }, yaElegido: null, repo: ${JSON.stringify(dir)}, propia: 's', sid: 's', destino: 's', firma: { via, automatica: false }, leer: () => null });`,
   ].join('\n');
   const x = spawnSync(process.execPath, ['-e', guion], { cwd: dir, encoding: 'utf8', env: entorno(h, 's'), windowsHide: true, input: '' });
@@ -757,7 +758,7 @@ test('T24d AdhocSet_ModoSinHistoriaConPlanYPruebaEnVivo_AbreComoHoy @story-9.7 @
   const activos = () => [{ id: 'small-change', story: 'none', steps: { start: { on: true }, implement: { on: true } } },
     { id: 'planned-change', story: 'none', steps: { start: { on: true }, plan: { on: true } } },
     { id: 'checked-change', story: 'none', steps: { 'live-check': { on: true } } }];
-  const fake = { LIVE: true, modosActivos: activos, atEntry: (o) => { visto.push(o); return { ok: false, motivo: 'falta elegir' }; } };
+  const fake = { liveIn: () => true, modosActivos: activos, atEntry: (o) => { visto.push(o); return { ok: false, motivo: 'falta elegir' }; } };
   MA.modoTrasLaFirma({ WMC: fake, ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null, leer: () => null });
   assert.deepEqual(visto[0].modos, ['small-change']);
 });
@@ -767,7 +768,7 @@ test('T24b ModoSinHistoriaConPase_NoDependeDeQuienElige_NiSeOfrece @story-9.7 @a
   const conPase = { workMode: { id: 'reviewed-change', nombre: 'Cambio revisado' }, historia: 'none', como: 'sin-persona', pide: ['adversarial-pass'] };
   const activos = () => [{ id: 'new-feature', story: 'full' }, { id: 'small-change', story: 'none', steps: { reviewers: { on: false } } },
     { id: 'reviewed-change', story: 'none', steps: { 'adversarial-pass': { on: true } } }];
-  const fake = { LIVE: true, modosActivos: activos, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Cambio revisado' } }; } };
+  const fake = { liveIn: () => true, modosActivos: activos, atEntry: (o) => { visto.push(o); return { ok: true, registro: { nombre: 'Cambio revisado' } }; } };
   const r = MA.modoTrasLaFirma({ WMC: fake, ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null, leer: () => conPase });
   // el cuadro no lo ofrece: elegirlo gastaría el click en un modo que el camino corto no lleva
   assert.deepEqual(visto[0].modos, ['small-change']);
@@ -791,7 +792,7 @@ test('T24c AdhocSet_RepetirDespuesDelClick_ModoSinHistoriaConRevisores_NoLoSuma 
     'const leerModos = WM.readModes;',
     'WM.readModes = (o) => { const x = leerModos(o); return { ...x, all: x.all.map(prender), active: x.active.map(prender), default: prender(x.default) }; };',
     `const W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});`,
-    'W.LIVE = true;',
+    datesCode(true),
     `const apagar = ${conRevisores(false)};`,
     'const leer = W.modosActivos;',
     'W.modosActivos = (t) => leer(t).map(apagar);',
@@ -849,7 +850,7 @@ test('T42c Noche_LaRespuestaNoEsUnRenglon @story-9.7 @ac-22', () => {
   // compilado aparte: no entra en require.cache
   conNo._compile(fuente.replace(RENGLON, 'const SIN_PERSONA_ABRE_COMO_HOY = false;'), MA_JS);
   const MA = require(MA_JS);
-  const fake = { LIVE: true, modosActivos: () => [], atEntry: () => ({ ok: true, registro: { nombre: 'Funcionalidad nueva' } }) };
+  const fake = { liveIn: () => true, modosActivos: () => [], atEntry: () => ({ ok: true, registro: { nombre: 'Funcionalidad nueva' } }) };
   const comun = { WMC: fake, ciRojo: null, yaElegido: null, repo: '/r', propia: 's', sid: 's', destino: 's', firma: null };
   const sinPersona = { workMode: { id: 'new-feature', nombre: 'Funcionalidad nueva' }, historia: 'full', como: 'sin-persona' };
   const porClick = { ...sinPersona, como: 'click' };
@@ -874,7 +875,7 @@ test('T10 AdhocSet_ForSession_ElClickEsDeQuienLlama @story-9.7 @ac-23', () => {
     const guion = [
       `const MA = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'))});`,
       `const W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});`,
-      'W.LIVE = true;',
+      datesCode(true),
       `const r = MA.modoTrasLaFirma({ WMC: W, ciRojo: null, yaElegido: null, repo: ${JSON.stringify(dir)}, propia: ${JSON.stringify(propia)}, sid: 'ses-d', destino: 'ses-d', firma: { via: 'delegacion', automatica: false }, leer: () => null });`,
       'process.stdout.write(JSON.stringify(r));',
     ].join('\n');
@@ -921,7 +922,7 @@ test('T10d AdhocSet_RepetirDespuesDelClick_ModoConHistoria_NoLoSuma @story-9.7 @
   const dir = repo(raiz);
   const torcido = path.join(raiz, 'modos-torcidos.js');
   const apagar = "(s) => Object.fromEntries(Object.entries(s).map(([id, p]) => [id, ['start', 'implement', 'run-tests', 'prepare-commit'].includes(id) ? p : { ...p, on: false }]))";
-  fs.writeFileSync(torcido, `'use strict';\nconst W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});\nW.LIVE = true;\nconst leer = W.modosActivos;\nconst apagar = ${apagar};\nW.modosActivos = (t) => leer(t).map((m) => (m.id === 'improvement' ? { ...m, story: 'none', steps: apagar(m.steps) } : m));\n`);
+  fs.writeFileSync(torcido, `'use strict';\nconst W = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))});\n${datesCode(true)}\nconst leer = W.modosActivos;\nconst apagar = ${apagar};\nW.modosActivos = (t) => leer(t).map((m) => (m.id === 'improvement' ? { ...m, story: 'none', steps: apagar(m.steps) } : m));\n`);
   const primero = pedir(h, 's10d', dir, PEDIDO, { preload: [torcido] });
   assert.equal(primero.status, 0, primero.stderr);
   const antes = carrilDe(h, 's10d');
@@ -946,6 +947,71 @@ test('T10c AdhocSet_CarrilViejo_AmpliarSinPersona_NoEligeUnModo @story-9.7 @stor
   assert.deepEqual(registrosDelModo(dir), [], 'ampliar no elige un modo por nadie');
 });
 
+test('Carril_SinModo_GuardaYEsperaEnElPedido @story-9.24 @ac-27', () => {
+  // abierto antes de la fecha, sin modo; la fecha llega con el arreglo a medio hacer
+  const raiz = tmp('t24-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  const abrir = (sid, o) => { const r = pedir(h, sid, dir, PEDIDO, o); assert.equal(r.status, 0, r.stderr); return r.stderr; };
+  assert.doesNotMatch(abrir('s24'), /modo de trabajo/, 'sin la fecha no pregunta');
+  const antes = carrilDe(h, 's24');
+  const prendidos = { preload: [modosPrendidos(raiz)] };
+  // con la persona, el cuadro sale con «Cambio chico» primero y el arreglo sigue abierto igual
+  const dicho = abrir('s24', prendidos);
+  const q = JSON.parse(dicho.match(/cuadro: (\{.*\})/)[1]).questions[0];
+  assert.equal(q.options[0].label, 'Cambio chico');
+  assert.deepEqual(carrilDe(h, 's24'), antes);
+  // sin la persona no elige solo
+  const estadoDeLaCuenta = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(cuentaDe(h));
+  const ausencia = require(path.join(RAIZ, 'scripts', 'lib', 'owner-away.js')).set({ estado: estadoDeLaCuenta, quien: 'coord', frase: 'me voy', ahora: Date.now() });
+  assert.ok(ausencia);
+  abrir('s24', prendidos);
+  assert.deepEqual(carrilDe(h, 's24'), antes);
+  assert.deepEqual(registrosDelModo(dir), [], 'nadie eligió: lo espera el pedido');
+});
+test('Carril_SinModo_SePruebaSeGuardaYSeCierraIgual @story-9.24 @ac-27', (t) => {
+  // el mismo camino corto sin modo, sin la fecha y con la fecha pasada: da lo mismo en cada paso
+  const ML = require(path.join(RAIZ, 'scripts', 'lib', 'modes-launch.js'));
+  const deFabrica = { ...ML };
+  t.after(() => { Object.assign(ML, deFabrica); });
+  const recorrer = (on) => {
+    const raiz = tmp('t24-');
+    const h = tmp('home-');
+    const dir = repo(raiz);
+    // las fechas se fijan en los dos casos, en los guiones y en este proceso: no dependen de las de fábrica
+    const fechas = path.join(raiz, 'fechas.js');
+    fs.writeFileSync(fechas, `'use strict';\n${datesCode(on)}\n`);
+    const o = { preload: [fechas] };
+    Object.assign(ML, { MODES_FROM_HARNESS: null, MODES_FROM_PRODUCTS: on ? '2000-01-01' : null });
+    conCarril(h, 's24', dir);
+    const pruebas = marker(h, 's24', ['adhoc', 'test', '--', process.execPath, '-e', 'console.log("ℹ tests 1\\nℹ pass 1")'], dir, o);
+    assert.equal(pruebas.status, 0, pruebas.stderr);
+    const g = guardar(dir, 's24', h);
+    assert.ok(!(g && g.texto), `guarda: ${JSON.stringify(g)}`);
+    commitear(dir, 'el arreglo');
+    const cierre = marker(h, 's24', ['adhoc', 'clear'], dir, o);
+    assert.equal(cierre.status, 0, cierre.stderr);
+    assert.equal(carrilDe(h, 's24'), null, 'cerrado');
+    assert.doesNotMatch(pruebas.stderr + cierre.stderr, /modo de trabajo/);
+    assert.deepEqual(registrosDelModo(dir), []);
+    return Boolean(g && g.pregunta);
+  };
+  assert.equal(recorrer(true), recorrer(false), 'guardar pregunta lo mismo que hoy');
+});
+test('Carril_ComoHoyConModoRegistrado_NoVuelveAPreguntar @story-9.24 @ac-27', () => {
+  const raiz = tmp('t24-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  elegir(cuentaDe(h), dir, 'Funcionalidad nueva');
+  const prendidos = { preload: [modosPrendidos(raiz)] };
+  for (const vez of ['al abrir', 'al repetirlo']) {
+    const r = pedir(h, 's24', dir, PEDIDO, prendidos);
+    assert.equal(r.status, 0, `${vez}: ${r.stderr}`);
+    assert.doesNotMatch(r.stderr, /cuadro: \{/, vez);
+  }
+  assert.equal(carrilDe(h, 's24').workMode, undefined, 'abre como hoy, sin modo');
+  assert.equal(registrosDelModo(dir).length, 1);
+});
 test('T9 AdhocSet_SegundoArregloDeLaRama_Abre @story-9.7', () => {
   const raiz = tmp('t9-');
   const h = tmp('home-');

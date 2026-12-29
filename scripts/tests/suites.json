@@ -5453,6 +5453,24 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.24: las fechas son la única llave de los modos de trabajo: la entrada y el portón de la CI deciden por el grupo del repo, ninguna variable cambia la fecha ni el grupo, y un pedido que sólo trae documentos no pide modo. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-switch.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: el texto del modo en el pedido: sin renglones vacíos, la hora en la zona de quien eligió, los nombres simples, los dos modos de una rama que cambió y la revisión a fondo que no corrió. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-mode-pr-text.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: una corrida o un camino corto abierto antes de la fecha de los modos no pierde lo hecho ni termina pidiendo menos, y sacar la fecha no traba lo que quedó a medio hacer. Unos 30 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/modes-launch-open-runs.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las nueve de fábrica (sin tamano, decisión 353), la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-rules.test.js",
@@ -5546,6 +5564,12 @@
       "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Un modo con historia no abre; uno sin historia queda escrito en el carril y lo conserva aunque se saque el registro; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode-adhoc.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "En un camino corto, guardar pide lo que trae su modo (tycon-pipeline/scripts/lib/mode-owed.js): los revisores, la revisión a fondo y la prueba en vivo, con su constancia y sobre lo que se guarda; lo de riesgo alto, igual que siempre; la suspensión del perfil no los apaga; lo que sin historia no corre se nombra y no frena; advisors y deep-review-gate con --adhoc dan el nivel del modo. Unos 40 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mode-owed.test.js",
       "requiere": []
     },
     {
