@@ -422,6 +422,8 @@ function cmdMarkAdversarialSkipped(argsGate) {
     console.error('  «No pude mirar» no es «se puede saltear»: arreglá la llamada (los --files del diff, partidos) y repetí. No se anotó nada.');
     process.exit(2);
   }
+  // lo que avisó al medir (un archivo que no pudo sumar) se ve también acá: el salteo sale de esa cuenta
+  process.stderr.write(r.stderr || '');
   // «preguntar» y «esperar» no son un salteo: el pase queda pendiente hasta que alguien conteste la pregunta
   if (gate.run === false && (gate.decision === 'ask' || gate.decision === 'wait')) {
     console.error(`marker.js mark-adversarial-skipped: el portón no saltea el pase, ${gate.decision === 'ask' ? 'pide preguntarle a la persona' : 'pide esperar a la persona'} — ${gate.reason || '(sin reason)'}`);
@@ -448,7 +450,7 @@ function cmdMarkAdversarialSkipped(argsGate) {
     if (args[i] !== '--files') continue;
     while (args[i + 1] && !String(args[i + 1]).startsWith('--')) { nombrados.push(String(args[i + 1])); i += 1; }
   }
-  // y con lo que la rama ya traía, que el portón suma solo a los nombrados: la misma cuenta, sin repetir sus avisos
+  // y con lo que la rama ya traía, que el portón suma solo a los nombrados: la misma cuenta; sus avisos ya salieron arriba
   const pedido = { repo: args[args.indexOf('--repo') + 1], story, files: nombrados };
   require('./branch-files.js').addBranchFiles(pedido, { cmd: 'deep-review-gate', marker, say: () => {} });
   const archivos = pedido.files.length;

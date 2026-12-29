@@ -15,10 +15,10 @@
  *   · la historia, el papeleo del arnés y los renglones que el arranque agrega al `.gitignore`;
  *   · un borrado: los revisores frenan con una ruta que no está. Se dice.
  *
- * Sin modo, con `--adhoc`, sin `--files`, o con el marcador de otra historia o de otro repo, la lista queda como vino y no
- * se llama a git. Si git no puede listar, se dice y se sigue con lo nombrado.
+ * Sin modo, con `--adhoc`, sin `--files`, o con el marcador de otra historia, la lista queda como vino y no se llama a
+ * git. Si git no puede listar, se dice y se sigue con lo nombrado.
  * Límites: un commit propio empujado a `dev` desde otra copia no se distingue de uno ajeno, y sus archivos se nombran en el
- * aviso; en un repo hermano no se suma nada, porque `baseSha` es de un solo repo.
+ * aviso; en un repo hermano, o en otra copia del mismo, no se suma nada, porque `baseSha` es de una sola carpeta: se dice.
  */
 const fs = require('fs');
 const path = require('path');
@@ -30,7 +30,9 @@ const DEV = { ref: 'refs/remotes/origin/dev', short: 'origin/dev' };
 const SHOWN = 5;
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
-const sample = (l) => `${l.slice(0, SHOWN).join(', ')}${l.length > SHOWN ? ` y ${l.length - SHOWN} más` : ''}`;
+// un nombre puede traer un salto de línea o códigos de la terminal: en el aviso va limpio
+const clean = (f) => require('../../../../scripts/lib/work-mode-choice.js').una(f, 120);
+const sample = (l) => `${l.slice(0, SHOWN).map(clean).join(', ')}${l.length > SHOWN ? ` y ${l.length - SHOWN} más` : ''}`;
 
 /** La salida de git, o un error con su primer renglón. Sin el monitor de archivos del repo, que es un programa. */
 function git(cwd, args) {
@@ -39,7 +41,7 @@ function git(cwd, args) {
   if (r.status !== 0) throw new Error(String(r.stderr || '').trim().split('\n')[0] || `git ${args[0]} salió ${r.status}`);
   return String(r.stdout);
 }
-const names = (root, args) => git(root, [...args, '-z', '--name-only', '--no-renames']).split('\0').map((x) => x.trim()).filter(Boolean);
+const names = (root, args) => git(root, [...args, '-z', '--name-only', '--no-renames']).split('\0').filter(Boolean);
 const exists = (root, ref) => spawnGit(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { timeout: 60000 }).status === 0;
 
 /**
@@ -124,7 +126,10 @@ function addBranchFiles(args, { cmd, marker, say }) {
   if (args.story && String(require('./pipeline-shared.js').deriveStoryId(story)) !== String(marker.storyId)) return;
   try {
     const root = real(git(marker.repoPath, ['rev-parse', '--show-toplevel']).trim());
-    if (real(git(args.repo, ['rev-parse', '--show-toplevel']).trim()) !== root) return;
+    if (real(git(args.repo, ['rev-parse', '--show-toplevel']).trim()) !== root) {
+      say('no miro lo que la rama ya traía: la base de la corrida es de otra carpeta. Lo de antes de la corrida en ésta, nombralo en --files');
+      return;
+    }
     const { files, foreign, notices } = branchFiles({ root, base: String(marker.baseSha), story });
     for (const n of notices) say(n);
     const named = new Set(args.files.map((f) => real(path.resolve(args.repo, f))));

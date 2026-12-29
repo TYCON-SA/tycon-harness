@@ -1979,6 +1979,15 @@ for (const caso of ['sin modo y elige después', 'registro ilegible que vuelve']
   });
 }
 
+test('ModoQueApareceEnNext_ConLosRevisoresYaHechos_DiceQueHayQueRelanzarlos', () => {
+  const E = entorno();
+  migrar(E);
+  const { m } = abrir(E, 's-uno');
+  E.escribir('s-uno', { ...m, stepsCompleted: [...m.stepsCompleted, 'reviewers'], stepsPending: m.stepsPending.filter((p) => p !== 'reviewers') });
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  assert.match(E.siguiente('s-uno').r.stderr, /BASE: los revisores de esta corrida ya habían pasado: .*--force-full-reloop/);
+});
+
 test('CorridaQueArrancaConModo_AnotaDondeEstabaLaRama', () => {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
@@ -1998,4 +2007,12 @@ test('BaseDeLaCorrida_UnBorrado_NoSeAnunciaComoQueSeSumaSolo', () => {
   RM.runBase({ repo: E.dir, storyPath: E.story, head: cabeza(E), say: (t) => dijo.push(t) });
   assert.match(dijo.find((t) => /ya traía 1 archivo\(s\)/.test(t)) || '', /0099\.sql/, dijo.join('\n'));
   assert.match(dijo.find((t) => /1 archivo\(s\) de antes de esta corrida no se suman solos/.test(t)) || '', /src\/a\.js/, dijo.join('\n'));
+  // sin poder separarlos no se promete nada
+  const BF = require('../lib/branch-files.js');
+  const deVerdad = BF.branchFiles;
+  BF.branchFiles = () => { throw new Error('git no contestó'); };
+  dijo.length = 0;
+  try { RM.runBase({ repo: E.dir, storyPath: E.story, head: cabeza(E), say: (t) => dijo.push(t) }); } finally { BF.branchFiles = deVerdad; }
+  assert.match(dijo.join('\n'), /ya traía 2 archivo\(s\).*no pude saber cuáles se suman solos \(git no contestó\)/);
+  assert.doesNotMatch(dijo.join('\n'), /sin nombrarlos/);
 });

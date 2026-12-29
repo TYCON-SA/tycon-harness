@@ -473,8 +473,9 @@ function cmdNext(cmd, args) {
   // lo que avisa al salir bien también es para la persona: qué traía ya la rama, si el modo aparece con la corrida abierta
   if (!sync.error && sync.status === 0) process.stderr.write(sync.stderr || '');
   else {
-    const detalle = String(sync.stderr || (sync.error && sync.error.message) || '').trim().split('\n')[0] || `salió ${sync.status}`;
-    process.stderr.write(`next: no pude sincronizar el modo de trabajo de la corrida (${detalle})\n`);
+    // entero: el primer renglón puede ser un aviso, y no la causa
+    const porque = (sync.error && sync.error.message) || (sync.signal ? `lo cortó ${sync.signal}` : `salió ${sync.status}`);
+    process.stderr.write(`next: no pude sincronizar el modo de trabajo de la corrida (${porque})\n${sync.stderr || ''}`);
   }
   const result = computeNext();
   if (sinModo && !result.error) {

@@ -173,14 +173,20 @@ const lineas = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter
 /**
  * → `(f) => ¿f está igual que en startHead, el commit donde estaba la rama al arrancar?` También un borrado que sigue
  * borrado. La fecha no alcanza: en una copia recién hecha es la de la copia, y la de un commit no dice cuándo llegó a la
- * rama. Sin ese commit, o si git no contesta, ninguno. Son dos consultas para todos los archivos.
+ * rama. Tampoco lo que guardó la corrida, aunque en el disco se haya vuelto atrás: el commit lo lleva. Sin `startHead`, o
+ * si git no contesta, ninguno. Son tres consultas para todos los archivos.
  */
-function comoAlArrancar(repo, startHead) {
+function comoAlArrancar(repo, startHead, avisos) {
   if (!startHead) return () => false;
-  const [estaban, cambiaron] = [['ls-tree', '-r', '-z', '--name-only', startHead], ['diff', '-z', '--name-only', '--no-renames', '--relative', startHead]]
-    .map((args) => { const r = git(repo, args, 64 * 1024 * 1024); return r.error ? null : new Set(r.out.split('\0')); });
-  if (!estaban || !cambiaron) return () => false;
-  return (f) => estaban.has(f) === enDisco(path.join(repo, f)) && !cambiaron.has(f);
+  const diff = ['diff', '-z', '--name-only', '--no-renames', '--relative', startHead];
+  const pedidas = [['ls-tree', '-r', '-z', '--name-only', startHead], diff, [...diff, 'HEAD']].map((args) => git(repo, args, 64 * 1024 * 1024));
+  const falla = pedidas.find((r) => r.error);
+  if (falla) {
+    avisos.push(`no pude comparar con el commit donde arrancó la corrida (${falla.error}): lo que la rama ya traía puede salir como sin declarar`);
+    return () => false;
+  }
+  const [estaban, enElDisco, guardados] = pedidas.map((r) => new Set(r.out.split('\0')));
+  return (f) => estaban.has(f) === enDisco(path.join(repo, f)) && !enElDisco.has(f) && !guardados.has(f);
 }
 const enDisco = (abs) => { try { fs.lstatSync(abs); return true; } catch (_) { return false; } };
 
@@ -254,7 +260,7 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   const historiaRel = storyPath ? relDe(path.resolve(storyPath)) : null;
   const desde = Date.parse(startedAt || '');
   // un archivo que ya estaba así antes de arrancar: su última escritura es anterior al arranque
-  const igual = comoAlArrancar(repo, conModo ? startHead : null);
+  const igual = comoAlArrancar(repo, conModo ? startHead : null, avisos);
   const previo = (f) => {
     if (!Number.isFinite(desde)) return false;
     try { if (fs.statSync(path.join(repoReal, f)).mtimeMs < desde) return true; } catch (_) { /* borrado: no tiene fecha */ }
@@ -293,7 +299,7 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   const deLaRama = conModo && previos.length ? traidosPorLaRama({ repo, baseSha, storyPath, avisos }) : new Set();
   const [revisados, yaBorrados] = [true, false].map((esta) => previos.filter((f) => deLaRama.has(f) && enDisco(path.join(repoReal, f)) === esta));
   const sinContar = previos.filter((f) => !deLaRama.has(f));
-  if (revisados.length) avisos.push(`ya venía(n) en la rama antes de esta corrida: también se revisa(n): ${revisados.join(', ')}`);
+  if (revisados.length) avisos.push(`ya venía(n) en la rama antes de esta corrida: también se revisa(n), se suma(n) solo(s) al lanzar los revisores: ${revisados.join(', ')}`);
   if (yaBorrados.length) avisos.push(`ya venía(n) borrado(s) en la rama antes de esta corrida (no les llega(n) solo(s) a los revisores): ${yaBorrados.join(', ')}`);
   if (sinContar.length) avisos.push(`ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): ${sinContar.join(', ')}`);
   const tocadosPorConsola = new Set(consola.filter((l) => l && l.path).map((l) => relDe(l.path)).filter(Boolean));

@@ -670,13 +670,18 @@ function runBase({ repo, storyPath, tanda = null, head, say = () => {}, medir = 
   // lo que se va a sumar solo lo dice la misma regla que lo suma: un borrado no, ni lo que llegó de otros
   let suman = traia;
   let aparte = [];
+  let noSepara = null;
   try {
     const root = rootOf(repo) || repo;
     const { files } = require('./branch-files.js').branchFiles({ root, base, story: storyPath });
     suman = traia.filter((f) => files.includes(f) && fs.existsSync(path.join(root, f)));
     aparte = traia.filter((f) => !suman.includes(f));
-  } catch (_) { /* al lanzar los revisores se vuelve a medir, y se dice */ }
+  } catch (e) { noSepara = WMC().una(String((e && e.message) || e).split('\n')[0], 200); }
   const muestra = (l) => `${l.slice(0, 5).map((f) => WMC().una(f, 120)).join(', ')}${l.length > 5 ? '…' : ''}`;
+  if (noSepara) {
+    say(`BASE: la rama ya traía ${traia.length} archivo(s) de antes de esta corrida (${muestra(traia)}), y no pude saber cuáles se suman solos (${noSepara}): al lanzar los revisores, mirá cuáles suma y nombrá el resto en \`--files\``);
+    return base;
+  }
   if (aparte.length) say(`BASE: ${aparte.length} archivo(s) de antes de esta corrida no se suman solos, por borrados o por llegar de otra rama (${muestra(aparte)}): si son de la historia, nombralos en \`--files\``);
   if (!suman.length) return base;
   say(`BASE: la rama ya traía ${suman.length} archivo(s) de antes de esta corrida (${muestra(suman)}${suman.length > 5 ? ` la lista entera: \`${lista}\`` : ''}): ${comoSeRevisan}. Si suman un paso, se hace como cualquier otro, sin otra firma`);

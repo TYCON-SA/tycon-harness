@@ -881,6 +881,17 @@ test('ConModo_LoQueLlegaEnLaCorrida_Cuenta_AunqueSuCommitSeaDeAntes', () => {
   execFileSync('git', ['-C', c.repo, 'commit', '-q', '-m', 'de otra rama'], { env: { ...process.env, ...GIT_ENV,
     GIT_AUTHOR_DATE: '2026-10-22T09:00:00Z', GIT_COMMITTER_DATE: '2026-10-22T09:00:00Z' } });
   assert.deepEqual(sobra(), ['tarde.js']);
+  // guardado en la corrida y vuelto atrás sólo en el disco: el commit lo lleva
+  fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE y;\n');
+  git(c.repo, 'commit', '-q', '-am', 'cambia la migración');
+  fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE x;\n');
+  assert.deepEqual(sobra(), ['database/007_baja.sql', 'tarde.js']);
+  git(c.repo, 'reset', '-q', '--hard', 'HEAD~1');
+  fs.utimesSync(path.join(c.repo, 'database', '007_baja.sql'), new Date('2026-10-22T11:00:00.000Z'), new Date('2026-10-22T11:00:00.000Z'));
+  // si git no puede comparar, frena como siempre y se dice por qué
+  const roto = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead: 'f'.repeat(40) });
+  assert.deepEqual(roto.sobra, ['package.json', 'tarde.js']);
+  assert.ok(roto.avisos.some((a) => /no pude comparar con el commit donde arrancó la corrida/.test(a)), JSON.stringify(roto.avisos));
   // sin saber dónde estaba la rama al arrancar, nada pasa por igual
   assert.deepEqual(sobra({ startHead: null }), ['package.json', 'tarde.js']);
   fs.rmSync(c.home, { recursive: true, force: true });
@@ -921,7 +932,7 @@ test('SinModo_LoGuardadoAntesDeArrancar_QuedaComoSiempre', () => {
   fs.rmSync(c.home, { recursive: true, force: true });
 });
 
-test('ConModo_ElCierreLoPasa', { skip: process.platform === 'win32' }, (t) => {
+test('ConModo_ElCierreLoPasa', (t) => {
   const MR = require('./lib/mode-run.js');
   const c = conLoDeAntes();
   t.after(() => fs.rmSync(c.home, { recursive: true, force: true }));

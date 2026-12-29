@@ -206,6 +206,29 @@ test('EnDev_LoPropioQueEntroAplastado_SeSuma_TambienDesdeOtraCopia', (t) => {
   assert.match(enOtra.avisos, /no sumo 1 archivo.*009_de_otro\.sql/, 'lo de otros sigue afuera');
 });
 
+test('TroncalDeclarada_LoQueTrajo_NoSeSuma', (t) => {
+  const c = corral(t);
+  // se lee del commit de la base: declarada después, valdría desde la corrida siguiente
+  const base = guardar(c.repo, 'la troncal del repo', { '.tycon/advisors.yaml': 'trunk_branch: staging\n' });
+  const sha = otroEmpuja(c, 'staging', base, { 'database/010_de_staging.sql': 'DROP TABLE Otra;\n' });
+  guardar(c.repo, 'lo propio', { 'database/011_propia.sql': 'DROP TABLE Mia;\n' });
+  git(c.repo, 'merge', '-q', '--no-edit', sha);
+  const { files } = completar(c, ['src/a.js'], { marker: { baseSha: base } });
+  assert.ok(files.includes('database/011_propia.sql'), files.join());
+  assert.ok(!files.includes('database/010_de_staging.sql'), files.join());
+});
+
+test('SinRegistroDeLaCopia_NoDescuentaNada_YLoDice', (t) => {
+  const c = corral(t);
+  const sha = otroEmpuja(c, 'main', c.base, { 'database/008_ajena.sql': 'DROP TABLE Otra;\n' });
+  git(c.repo, 'merge', '-q', '--no-edit', sha);
+  // los dos: sin el de HEAD, git contesta con el de la rama
+  for (const f of ['HEAD', 'refs/heads/feature/baja']) fs.writeFileSync(path.join(c.repo, '.git', 'logs', f), '');
+  const r = completar(c, ['src/a.js']);
+  assert.ok(r.files.includes('database/008_ajena.sql'), 'de más, y no de menos');
+  assert.match(r.avisos, /no descuento lo que trajeron origin\/main.*reflog/);
+});
+
 // ── no cambia nada ───────────────────────────────────────────────────────────
 
 test('SinModo_LaListaQuedaComoVino', (t) => {
@@ -238,7 +261,9 @@ test('OtraHistoria_UOtroRepo_LaListaQuedaComoVino', (t) => {
   const otro = path.join(c.home, 'otro');
   fs.mkdirSync(otro);
   git(otro, 'init', '-q', '-b', 'main');
-  assert.deepEqual(completar(c, ['src/a.js'], { marker: { repoPath: otro } }), { files: ['src/a.js'], avisos: '' });
+  const r = completar(c, ['src/a.js'], { marker: { repoPath: otro } });
+  assert.deepEqual(r.files, ['src/a.js']);
+  assert.match(r.avisos, /la base de la corrida es de otra carpeta/);
 });
 
 test('ListaMalPartida_SigueFrenando', (t) => {
@@ -270,6 +295,23 @@ test('Borrado_NoSeSuma_YSeDice', (t) => {
   assert.match(r.stderr, /borrado.*README\.md/s);
 });
 
+test('Gitignore_SoloLosRenglonesDelArranque_NoSeSuma_UnoPropioSi', (t) => {
+  const c = corral(t);
+  guardar(c.repo, 'los del arranque', { '.gitignore': '# del arranque\n.advisors/\n' });
+  assert.ok(!completar(c, ['src/a.js']).files.includes('.gitignore'));
+  guardar(c.repo, 'uno propio', { '.gitignore': '# del arranque\n.advisors/\n*.pem\n' });
+  assert.ok(completar(c, ['src/a.js']).files.includes('.gitignore'));
+});
+
+test('NombresRaros_SeSumanEnteros_YElAvisoLosMuestraEnUnRenglon', (t) => {
+  const c = corral(t);
+  const raros = ['src/uno\nfalso aviso.js', 'src/termina en espacio '];
+  guardar(c.repo, 'raros', Object.fromEntries(raros.map((f) => [f, '1;\n'])));
+  const r = completar(c, ['src/a.js']);
+  for (const f of raros) assert.ok(r.files.includes(f), JSON.stringify(r.files));
+  assert.equal(r.avisos.split('\n').length, 1, r.avisos);
+});
+
 test('LaHistoriaYElPapeleo_NoSeSuman', (t) => {
   const c = corral(t);
   fs.appendFileSync(c.story, '\nun renglón\n');
@@ -286,7 +328,7 @@ const lineas = (c, ls) => {
 };
 
 /** La segunda vuelta con un arreglo en src/a.js, después de una primera que lanzó a todos los revisores del set. */
-function segundaVuelta(c, files, { baseMovida = null } = {}) {
+function segundaVuelta(c, files, { baseMovida = null, alLanzar = false } = {}) {
   marcador(c);
   const { set } = revisores(c, ['src/a.js', MIGRACION, E2E]);
   const t0 = Date.parse('2026-10-22T12:00:00.000Z');
@@ -294,7 +336,8 @@ function segundaVuelta(c, files, { baseMovida = null } = {}) {
   const real = path.join(c.repo, 'src', 'a.js');
   for (const f of [MIGRACION, E2E]) fs.utimesSync(path.join(c.repo, f), t0 / 1000 - 100, t0 / 1000 - 100);
   escribir(c.repo, 'src/a.js', 'module.exports = 3;\n');
-  marcador(c, { startedAt: ts(-60), fileEvents: [{ path: real, ts: ts(300) }], iterations: { 1: { ts: ts(60), filesSnapshot: [real] } },
+  marcador(c, { startedAt: ts(-60), fileEvents: [{ path: real, ts: ts(300) }], iterations: alLanzar ? {} : { 1: { ts: ts(60), filesSnapshot: [real] } },
+    ...(alLanzar ? { fotosAlLanzar: { 1: { ts: ts(60), filesSnapshot: [real], story: '9.9' } } } : {}),
     ...(baseMovida === null ? {} : { workMode: { id: 'prueba', nombre: 'Prueba', pasos: ['implement', 'reviewers', 'findings', 'prepare-commit'], baseMovedAt: ts(baseMovida) } }) });
   lineas(c, [{ ts: ts(0), event: 'step5-start', iter: 1, expected: set.all, mode: 'advisors', story: '9.9' },
     ...set.all.map((advisor, i) => ({ ts: ts(5 + i), advisor, story: '9.9' })),
@@ -318,6 +361,7 @@ test('SegundaVuelta_ConLaBaseMovidaDespuesDeLaPrimera_PideATodos', (t) => {
   const despues = segundaVuelta(corral(t), ['src/a.js'], { baseMovida: 120 });
   assert.equal(despues.mode, 'force-full-reloop');
   assert.ok(despues.rerun.includes(REVISOR_E2E), 'nadie había visto lo que la rama ya traía');
+  assert.equal(segundaVuelta(corral(t), ['src/a.js'], { baseMovida: 120, alLanzar: true }).mode, 'force-full-reloop', 'también con la foto del lanzamiento');
   const antes = segundaVuelta(corral(t), ['src/a.js'], { baseMovida: 0 });
   assert.equal(antes.mode, 'smart-reloop', 'la primera vuelta ya lo tuvo');
 });
@@ -369,6 +413,7 @@ test('SalteoDelPase_AnotaLosArchivosQueMidioElPorton', (t) => {
   const acme = (r) => ({ platform: 'github', org: 'acme', repo: r });
   fs.writeFileSync(path.join(arbol, 'team-repos.json'), JSON.stringify({ version: 1, public: acme('harness'), profile: acme('team-profile'),
     operations: acme('team-operations'), deep_review: { small_routine_day: 'skip' } }));
+  let dijo = '';
   const saltear = (extra) => {
     marcador(c, { baseSha: git(c.repo, 'rev-parse', 'HEAD~1'), stepsCompleted: ['start', 'implement', 'run-tests'], stepScheme: 2, ...extra });
     const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), 'mark-adversarial-skipped', '--files', 'src/a.js'], {
@@ -377,12 +422,15 @@ test('SalteoDelPase_AnotaLosArchivosQueMidioElPorton', (t) => {
         TYCON_PROFILE: '0', TYCON_LANE_LLM: '0', TYCON_GUIDES_DIR: arbol },
     });
     assert.equal(r.status, 0, r.stderr);
+    dijo = r.stderr;
     return JSON.parse(r.stdout).archivos;
   };
   guardar(c.repo, 'otro de antes, chico', { 'src/b.js': 'module.exports = 1;\n', 'src/a.js': 'module.exports = 1;\n' });
   escribir(c.repo, 'src/a.js', 'module.exports = 2;\n');
   assert.equal(saltear({}), 2, 'el nombrado y el que ya venía');
   assert.equal(saltear({ stepsCompleted: ['start', 'implement'] }), 2, 'también si el portón no dejó su cuenta en el marcador');
+  assert.equal(saltear({ baseSha: 'f'.repeat(40) }), 1);
+  assert.match(dijo, /no pude listar lo que la rama ya traía/, 'si midió de menos, se ve al anotar el salteo');
   assert.equal(saltear(sinModo), 1, 'sin modo, el nombrado');
 });
 
