@@ -394,7 +394,7 @@ model that does not use that tool launched none: `check-count` had nothing to co
 **Claude Code**: the reviewers go with `Agent(...)` and the `on-advisor-run.js` hook records them. No changes.
 
 **Codex**: the step runs `pipeline.js reviewers-run` (`lib/codex-reviewers.js`): each reviewer of the set is a separate
-`codex exec -p <revisor>` process, with input closed, the same window (4; 2 with the adversarial pass in flight) and the
+`codex exec -p <revisor>` process, with input closed, the same window (4; 2 with the deep review in flight) and the
 model of the marker's session (`start --codex-session`). When each one finishes it leaves the same record as the hook
 (`recordLaunch`, shared), plus `launcher`, `exit` and `report`; `check-count` only counts the ones that exited 0 with their
 report. Cases: `skills/tycon-pipeline/scripts/tests/codex-reviewers.test.js`.
