@@ -58,3 +58,15 @@ ese id escrito a la vista:
 Con el id armado por la terminal (`-f id="$ID"`, o metido adentro de la consulta: `"…{id:\"$id\"}…"`), o en un bucle
 de varios pedidos, el freno de los merges no lo puede leer y la frena a propósito. Después se confirma con
 `isInMergeQueue` por GraphQL (regla 1).
+
+## 6. Donde `gh pr` no anda: la API
+
+`gh pr` y `gh issue` usan GraphQL. En la nube de Claude los dos contestan 403 («GitHub GraphQL is not available»), con
+cualquier credencial: repetirlos no sirve. Ahí el pedido se abre y se lee por la API, que sí anda en el repo conectado:
+
+    gh api repos/<dueño>/<repo>/pulls -f title='<título>' -f head='<rama>' -f base='<rama de destino>' -F body=@'<archivo del texto>' --jq '.number, .html_url'
+    gh api repos/<dueño>/<repo>/pulls/<n> --jq '.state, .head.sha, .merged'
+
+El dueño y el repo van escritos tal cual. El primero es abrir un pedido como cualquier otro: lleva la misma aprobación que
+`gh pr create`. Sus controles se leen con `gh api repos/<dueño>/<repo>/commits/<sha>/check-runs`. Lo que existe sólo en
+GraphQL (la cola de merge, la entrada automática) desde ahí no se puede leer ni pedir: se dice, no se da por hecho.

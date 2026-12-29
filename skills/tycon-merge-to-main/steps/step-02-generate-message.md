@@ -125,7 +125,8 @@ Siempre, con **el o los modelos que implementaron**, según los trailers `Co-Aut
 commits que entran en el merge — la sesión que mergea no es la que implementó (bajo Codex, el modelo
 gpt que corresponda — regla canónica: `~/.claude/tycon-harness/guides/git-commit-conventions.md`).
 Si ningún commit del rango trae la línea, va el modelo de la sesión que arma el mensaje, y se avisa
-en una línea en el preview. Nunca el de un ejemplo:
+en una línea en el preview. Nunca el de un ejemplo. Un commit de la nube de Claude trae la línea sin el modelo: se copia
+como está, y un merge armado ahí tampoco lo nombra:
 ```
 Co-Authored-By: <modelo que implementó, según los commits> <noreply@anthropic.com>
 ```

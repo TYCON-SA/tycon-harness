@@ -277,6 +277,7 @@ function implementerModel({ marker, transcriptPath } = {}) {
  * @param {string} o.story         story del marker (filtra: una sesión puede tocar varias)
  * @param {string} o.sessionId     sesión que implementó (la principal — los spawns son suyos)
  * @param {string} [o.implementerModel]
+ * @param {object} [o.env]  el ambiente que dice si acá se puede nombrar el modelo (models.js `publicName`)
  * @param {string} [o.headSha]
  * @param {string} [o.agentsDir]
  * @param {object} [o.previo]      roster anterior, para mergear en el re-loop
@@ -427,6 +428,10 @@ function build(o) {
     ? adversarialDe(o.adversarialSkip)
     : (o.previo && o.previo.adversarial && o.previo.adversarial.salteado ? o.previo.adversarial : null);
   if (salteo) roster.adversarial = salteo;
+  // esta constancia se sube al repo: cada modelo sale como se puede nombrar acá, también los de una vuelta anterior
+  const nombrar = (x) => (x && x.model && x.model !== NOT_MEASURED ? { ...x, model: require('./models.js').publicName(x.model, o.env) } : x);
+  roster.implementer = nombrar(roster.implementer);
+  for (const lista of ['reviewers', 'agentes_previos']) if (roster[lista]) roster[lista] = roster[lista].map(nombrar);
   return roster;
 }
 
