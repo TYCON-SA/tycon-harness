@@ -99,7 +99,7 @@ test('T3 SacarWorktree_LaLecturaDeLaCopiaNoCorreNadaSuyo — commiteada pasa, ca
   assert.deepStrictEqual(fs.readdirSync(testigos), [], 'leer la copia no corrió nada de su configuración');
 });
 
-test('T4 SacarWorktree_ConstanciaBorradaFrena_SoloFinDeLineaPasa — como lo decía git status', () => {
+test('T4 SacarWorktree_ConstanciaBorradaPasa_SoloFinDeLineaPasa — la que sigue en el commit no se pierde', () => {
   const lab = laboratorio();
   lab.git(lab.wt, 'add', '-A');
   lab.git(lab.wt, 'commit', '-qm', 'la constancia');
@@ -111,10 +111,12 @@ test('T4 SacarWorktree_ConstanciaBorradaFrena_SoloFinDeLineaPasa — como lo dec
   assert.ok((decidir(lab, `git worktree remove ${lab.wt}`) || {}).block, 'otro fin de línea sin conversión: frena');
   lab.git(lab.repo, 'config', 'core.autocrlf', 'true');
   assert.ok(!(decidir(lab, `git worktree remove ${lab.wt}`) || {}).block, 'sólo cambia el fin de línea: pasa');
-  // borrada de la copia y todavía en el commit: frena, como antes
+  // borrada de la copia y todavía en el commit: sacar la carpeta no pierde la firma. Otra, nueva, al lado: frena
   fs.rmSync(constancia);
+  assert.ok(!(decidir(lab, `rm -rf ${lab.wt}`) || {}).block, 'borrada, y sigue en el commit: pasa');
+  fs.writeFileSync(path.join(lab.wt, '.github', 'control-changes', 'nueva.json'), '{}\n');
   const r = decidir(lab, `rm -rf ${lab.wt}`);
-  assert.ok(r && r.block && /abc\.json/.test(r.block), `borrada: frena (${r && r.block})`);
+  assert.ok(r && r.block && /nueva\.json/.test(r.block) && !/abc\.json/.test(r.block), `una nueva al lado de la borrada: frena sólo por la nueva (${r && r.block})`);
 });
 
 test('T5 SacarWorktree_LoDelIndiceFrena_LoIgnoradoNo — como lo decía git status', () => {
@@ -134,6 +136,9 @@ test('T5 SacarWorktree_LoDelIndiceFrena_LoIgnoradoNo — como lo decía git stat
   fs.writeFileSync(constancia, '{"firma":"del dueño"}\n');
   const r2 = decidir(otra, `rm -rf ${otra.wt}`);
   assert.ok(r2 && r2.block && /abc\.json/.test(r2.block), `otra versión en el índice: frena (${r2 && r2.block})`);
+  // sacada sólo del índice: el disco y el último commit la tienen, sacar la carpeta no la pierde
+  otra.git(otra.wt, 'rm', '-q', '-f', '--cached', '.github/control-changes/abc.json');
+  assert.ok(!(decidir(otra, `rm -rf ${otra.wt}`) || {}).block, 'sacada del índice, y sigue en el commit: pasa');
   // una que git ignora no se commitea: no frena
   const ign = laboratorio();
   fs.rmSync(path.join(ign.wt, '.github'), { recursive: true });
@@ -143,6 +148,29 @@ test('T5 SacarWorktree_LoDelIndiceFrena_LoIgnoradoNo — como lo decía git stat
   fs.mkdirSync(path.join(ign.wt, '.tycon', 'exemptions'), { recursive: true });
   fs.writeFileSync(path.join(ign.wt, '.tycon', 'exemptions', 'x.json'), '{}\n');
   assert.ok(!(decidir(ign, `git worktree remove ${ign.wt}`) || {}).block, 'ignorada: pasa');
+});
+
+// 🔴 Falla con: contar como un cambio sin guardar la constancia que falta en el disco y sigue en el último commit: un clon
+//    bajado sin sus archivos no se podía pasar a otro commit ni borrar.
+test('T7 ClonSinArchivos_SeUsaYSeBorra — la constancia que falta en el disco no pasa a ningún lado; una nueva, sí', () => {
+  const lab = laboratorio();
+  lab.git(lab.wt, 'add', '-A');
+  lab.git(lab.wt, 'commit', '-qm', 'la constancia');
+  fs.writeFileSync(path.join(lab.wt, 'a.txt'), '2\n');
+  lab.git(lab.wt, 'commit', '-qam', 'otro cambio');
+  const clon = path.join(lab.raiz, 'clon');
+  lab.git(lab.raiz, 'clone', '-q', '--shared', '--no-checkout', '--branch', 'wt/x', lab.repo, clon);
+  assert.deepStrictEqual(fs.readdirSync(clon), ['.git'], 'el clon no tiene archivos');
+  for (const cmd of [`git -C ${clon} checkout -q --detach HEAD~1`, `git -C ${clon} switch -q --detach HEAD~1`, `rm -rf ${clon}`]) {
+    assert.ok(!(decidir(lab, cmd) || {}).block, `${cmd}: pasa`);
+  }
+  // una constancia nueva en ese clon es una firma que sólo está ahí
+  fs.mkdirSync(path.join(clon, '.github', 'control-changes'), { recursive: true });
+  fs.writeFileSync(path.join(clon, '.github', 'control-changes', 'nueva.json'), '{}\n');
+  for (const cmd of [`git -C ${clon} checkout -q --detach HEAD~1`, `rm -rf ${clon}`]) {
+    const r = decidir(lab, cmd);
+    assert.ok(r && r.block && /nueva\.json/.test(r.block) && !/abc\.json/.test(r.block), `${cmd}: frena por la nueva (${r && r.block})`);
+  }
 });
 
 test('T6 SacarCarpeta_SoloLaRaizDeUnRepoTieneConstancias — repo sin commits y enlace frenan; .git falso o subcarpeta no', () => {

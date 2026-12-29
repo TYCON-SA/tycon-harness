@@ -2,11 +2,8 @@
 /**
  * bash-gate-records.js — una parte de on-bash-write-gate.js, el freno de escrituras por consola.
  *
- * Responsabilidad: lo que el comando toca de las historias, las constancias (con su huella) y la coordinadora.
- *
- * El código viene de on-bash-write-gate.js tal cual, salvo dos reescrituras mecánicas: los `require` locales van
- * relativos a esta carpeta, y las rutas que salían de la carpeta de los guiones suben un nivel más. Cada parte carga
- * sólo las de abajo (la red primero; el despachador, todas).
+ * Responsabilidad: lo que el comando toca de las historias, las constancias (con su huella) y la coordinadora. Cada parte
+ * carga sólo las de abajo (la red primero; el despachador, todas).
  */
 
 const fs = require('fs');
@@ -14,15 +11,6 @@ const os = require('os');
 const path = require('path');
 const { NEVER_CODE_SEGMENTS } = require('./story-gate.js');
 const { resolveSessionId } = require('./session-id.js');
-// ── variables del comando ─────────────────────────────────────
-// `SP=<scratchpad>; python3 -c "open('$SP/x.cs','w')"` sale frenado como «EDICIÓN INVISIBLE»: el destino se resuelve
-// tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
-// Las variables las expande `lib/command-vars.js`: con el valor que tenían EN ESE PUNTO del comando, y si el comando no
-// las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
-// define) queda «sin resolver»: se resuelve como siempre (del lado seguro: si cae en el repo, frena) y queda marcado,
-// para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
-// (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
-// da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta, sinComillasPegadas } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
@@ -33,9 +21,9 @@ const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-
 const SH_TEST = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
 const { vuelveDeLaPapelera } = require('./bash-gate-constancy-names.js');
-const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
-const { carpetasDelGit, gitSinRepoEn, raizDelRepo, repoDeOtroLadoEn, unirCarpetas } = require('./bash-gate-git-batch.js');
-const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos, TEXTOS: TA } = require('./bash-gate-targets.js');
+const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { gitCalls, gitSinRepoEn, raizDelRepo, repoDeOtroLadoEn } = require('./bash-gate-git-batch.js');
+const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, scriptsInline, tramos, TEXTOS: TA } = require('./bash-gate-targets.js');
 const { anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { cdSinResolver, conLosCdDeSiempre, destinosDeLaCoordinadora, destinosResueltos, palabrasDelBucleSiFueraSoloSeLee, sinMayoresQueNoRedirigen } = require('./bash-gate-scripts.js');
 
@@ -1085,126 +1073,71 @@ function constanciasSinHuella(event, opts = {}) {
   const huellas = require('./control-change-prints.js');
   const stateDir = opts.stateDir || require('./story-gate-io.js').DEFAULT_STATE_DIR;
   const sesion = nativePath(event?.cwd || process.cwd());
-  const carpetasDe = (texto, hasta = Infinity) => carpetasDelGit(texto, sesion, hasta);
-  // dos lecturas juntas: la del texto anidado y la del comando que lo lleva
-  const unir = unirCarpetas;
   const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`;
   const frena = (texto) => {
     try { require('./story-gate-io.js').appendLog(stateDir, 'gates.log', resolveSessionId(event?.session_id), { name: 'story-gate', status: 'blocked', kind: 'constancia-sin-huella', via, reason: texto.split('\n')[0] }); } catch { /* el registro no traba el freno */ }
     return { block: `${texto}\n` };
   };
   const vistos = new Set();
-  // también lo que corre adentro (`bash -c "git commit …"`, `$(…)`), lo que corre otro programa (un heredoc a un shell)
-  // y el comando con los renglones partidos con `\` juntados
-  const plano = String(cmd).replace(/\\\r?\n/g, ' ');
-  const textos = [...new Set([String(cmd), plano, ...comandosAnidados(String(cmd)).slice(1), ...comandosPorOtroPrograma(String(cmd), sesion)])];
   const sinMirar = (que, sub) => frena(`🔒 CONSTANCIA SIN MIRAR — no pude resolver la carpeta de \`${que}\` antes de \`git ${sub}\`: no sé qué repo commitea o empuja ni si lleva una constancia sin firmar. Escribí la ruta sin variables.`);
-  const externo = quitarCuerposDeHeredoc(String(cmd));
-  for (const texto of textos) {
-    // un texto anidado (`$(git push)`, `bash -c "…"`, un `-exec`) corre también en las carpetas del comando que lo lleva,
-    // hasta donde aparece
-    const anidado = texto !== String(cmd) && texto !== plano;
-    const dondeAparece = anidado ? externo.indexOf(String(texto)) : -1;
-    const leido = quitarCuerposDeHeredoc(String(texto));
-    let cursor = 0;
-    for (const tramo of tramos(texto)) {
-      const p = leido.indexOf(tramo, cursor);
-      const fin = p < 0 ? Infinity : p + tramo.length;
-      if (p >= 0) cursor = fin;
-      // sin el comentario del final (`git push # x` no empuja `x`), sin el `env` de delante (`env -C repo git push`), sin
-      // las redirecciones (`2>&1` o `> salida.txt` no son parte de lo que se empuja) y sin el `)` que cierra un grupo; la
-      // palabra vacía de `-C ""` queda (git la toma como «acá»)
-      const enTramo = posicionesFueraDeComillas(String(tramo));
-      let corte = String(tramo).length;
-      if (typeof enTramo.esComentario === 'function') for (let k = 0; k < corte; k++) if (enTramo.esComentario(k)) corte = k;
-      const w = palabras(sinPalabrasDelShell(pelarEnv(String(tramo).slice(0, corte)).resto.replace(REDIRECCION, ' '))).map(sinCierreDeGrupo).filter((x, k, a) => x !== '' || a[k - 1] === '-C');
-      if (nombreDeComando(w[0]) !== 'git') continue;
-      const lectura = unir(carpetasDe(texto, fin), anidado ? carpetasDe(String(cmd), dondeAparece < 0 ? Infinity : dondeAparece) : null);
-      const carpetas = lectura.carpetas;
-      let dirs = carpetas;
-      let fija = false;
-      const pendientes = [];
-      let i = 1;
-      while (i < w.length && /^-/.test(w[i])) {
-        const pegada = /^-C(.+)$/.exec(w[i]);
-        if ((w[i] === '-C' && w[i + 1] !== undefined) || pegada) {
-          const crudo = pegada ? pegada[1] : w[i + 1];
-          const ruta = expandirRuta(texto, crudo);
-          // una carpeta que no se resuelve no se puede mirar: frena
-          if (ruta.sinResolver.length) return frena(`🔒 CONSTANCIA SIN MIRAR — no pude resolver la carpeta de \`git -C ${crudo}\`: no sé qué repo commitea o empuja ni si lleva una constancia sin firmar. Escribí la ruta sin variables.`);
-          dirs = dirs.map((d) => resolveTarget(ruta.valor, d, process.platform, { homeVariable: true }));
-          fija = fija || path.isAbsolute(String(ruta.valor));
-          i += pegada ? 1 : 2; continue;
-        }
-        // `--work-tree` y `--git-dir`, pegados o aparte, nombran un repo más para mirar (el del `.git` es la carpeta que lo
-        // tiene); la carpeta de trabajo sigue: `git --git-dir=<otro> add -A` toma los archivos de acá
-        // (`--git-dir="$X"` llega partido en `--git-dir=` y el valor: el `=` vacío toma la palabra que sigue)
-        const repoPor = /^--(work-tree|git-dir)(?:=(.*))?$/.exec(w[i]);
-        if (repoPor) {
-          const valor = repoPor[2] || w[i + 1];
-          if (valor !== undefined) pendientes.push([repoPor[1], valor]);
-          i += repoPor[2] ? 1 : 2;
-          continue;
-        }
-        // las opciones de git que llevan su valor en la palabra que sigue; `-c user.name="AB"` llega partido en
-        // `user.name=` y el valor, que también es de la opción
-        if (w[i] === '-c' && /=$/.test(w[i + 1] || '') && w[i + 2] !== undefined && w[i + 2] !== 'commit' && w[i + 2] !== 'push') { i += 3; continue; }
-        if (/^(?:-c|--namespace|--super-prefix|--attr-source|--config-env|--exec-path)$/.test(w[i])) { i += 2; continue; }
-        i++;
+  const COMMIT_OR_PUSH = new Set(['commit', 'push']);
+  for (const { texto, w, i, sub, fija, sinVer, repos, lectura, ...g } of gitCalls(cmd, sesion, COMMIT_OR_PUSH)) {
+    // una carpeta que no se resuelve no se puede mirar: frena un commit, un empuje y un subcomando que no se ve; un
+    // `git -C "$r" show` no lleva nada
+    if (sinVer) return sinMirar(sinVer, sub);
+    if (!COMMIT_OR_PUSH.has(sub)) continue;
+    let { dirs } = g;
+    // `--work-tree` y `--git-dir`, pegados o aparte, nombran un repo más para mirar (el del `.git` es la carpeta que lo
+    // tiene); la carpeta de trabajo sigue: `git --git-dir=<otro> add -A` toma los archivos de acá
+    for (const [cual, valor] of repos) {
+      const ruta = expandirRuta(texto, valor);
+      if (ruta.sinResolver.length) return sinMirar(`git --${cual} ${valor}`, sub);
+      const abs = resolveTarget(ruta.valor, lectura.carpetas[0], process.platform, { homeVariable: true });
+      dirs = [...dirs, cual === 'git-dir' && path.basename(abs) === '.git' ? path.dirname(abs) : abs];
+    }
+    if (!fija && lectura.demasiadas) return frena(`🔒 CONSTANCIA SIN MIRAR — el comando cambia de carpeta más de ${TOPE_DE_CARPETAS_DE_CD} veces antes de \`git ${sub}\`: no sé en qué repo corre ni si lleva una constancia sin firmar. Partilo en comandos más cortos.`);
+    if (!fija && lectura.sinResolver.length) return sinMirar(lectura.sinResolver[0], sub);
+    // lo que se empuja: sin refspec, la rama de HEAD; con `--all`/`--mirror`/`--branches` (también abreviadas) o un
+    // comodín, todas; si no, el origen de cada refspec. Borrar una rama remota no empuja nada
+    let refs = ['HEAD'];
+    if (sub === 'push') {
+      const resto = w.slice(i + 1);
+      const posicionales = [];
+      let remotoPorOpcion = false;
+      let borra = false;
+      for (let k = 0; k < resto.length; k++) {
+        const x = resto[k];
+        if (/^(?:-o|--push-option|--repo|--receive-pack|--exec)$/.test(x)) { if (x === '--repo') remotoPorOpcion = true; k++; continue; }
+        if (/^--repo=/.test(x)) { remotoPorOpcion = true; continue; }
+        if (x === '-d' || /^--del(?:e(?:t(?:e)?)?)?$/.test(x)) { borra = true; continue; }
+        if (x.startsWith('-')) continue;
+        posicionales.push(x);
       }
-      const sub = w[i];
-      if (sub !== 'commit' && sub !== 'push') continue;
-      for (const [cual, valor] of pendientes) {
-        const ruta = expandirRuta(texto, valor);
-        if (ruta.sinResolver.length) return sinMirar(`git --${cual} ${valor}`, sub);
-        const abs = resolveTarget(ruta.valor, carpetas[0], process.platform, { homeVariable: true });
-        dirs = [...dirs, cual === 'git-dir' && path.basename(abs) === '.git' ? path.dirname(abs) : abs];
+      const todas = resto.some((x) => /^--(?:al|all|mir|mirr|mirro|mirror|br|bra|bran|branc|branch|branche|branches)$/.test(x));
+      const especificaciones = [];
+      const lista = remotoPorOpcion ? posicionales : posicionales.slice(1);
+      for (let k = 0; k < lista.length; k++) {
+        if (lista[k] === 'tag' && lista[k + 1]) { especificaciones.push(`refs/tags/${lista[++k]}`); continue; }
+        // un destino con una variable vale lo asignado; uno que no se resuelve (`$(…)`) puede ser cualquier rama
+        const ex = expandirRuta(texto, lista[k]);
+        const origen = (ex.sinResolver.length ? '*' : String(ex.valor)).replace(/^\+/, '').split(':')[0];
+        if (origen) especificaciones.push(/\*/.test(origen) ? '*' : origen);
       }
-      if (!fija && lectura.demasiadas) return frena(`🔒 CONSTANCIA SIN MIRAR — el comando cambia de carpeta más de ${TOPE_DE_CARPETAS_DE_CD} veces antes de \`git ${sub}\`: no sé en qué repo corre ni si lleva una constancia sin firmar. Partilo en comandos más cortos.`);
-      if (!fija && lectura.sinResolver.length) return sinMirar(lectura.sinResolver[0], sub);
-      // lo que se empuja: sin refspec, la rama de HEAD; con `--all`/`--mirror`/`--branches` (también abreviadas) o un
-      // comodín, todas; si no, el origen de cada refspec. Borrar una rama remota no empuja nada
-      let refs = ['HEAD'];
-      if (sub === 'push') {
-        const resto = w.slice(i + 1);
-        const posicionales = [];
-        let remotoPorOpcion = false;
-        let borra = false;
-        for (let k = 0; k < resto.length; k++) {
-          const x = resto[k];
-          if (/^(?:-o|--push-option|--repo|--receive-pack|--exec)$/.test(x)) { if (x === '--repo') remotoPorOpcion = true; k++; continue; }
-          if (/^--repo=/.test(x)) { remotoPorOpcion = true; continue; }
-          if (x === '-d' || /^--del(?:e(?:t(?:e)?)?)?$/.test(x)) { borra = true; continue; }
-          if (x.startsWith('-')) continue;
-          posicionales.push(x);
-        }
-        const todas = resto.some((x) => /^--(?:al|all|mir|mirr|mirro|mirror|br|bra|bran|branc|branch|branche|branches)$/.test(x));
-        const especificaciones = [];
-        const lista = remotoPorOpcion ? posicionales : posicionales.slice(1);
-        for (let k = 0; k < lista.length; k++) {
-          if (lista[k] === 'tag' && lista[k + 1]) { especificaciones.push(`refs/tags/${lista[++k]}`); continue; }
-          // un destino con una variable vale lo asignado; uno que no se resuelve (`$(…)`) puede ser cualquier rama
-          const ex = expandirRuta(texto, lista[k]);
-          const origen = (ex.sinResolver.length ? '*' : String(ex.valor)).replace(/^\+/, '').split(':')[0];
-          if (origen) especificaciones.push(/\*/.test(origen) ? '*' : origen);
-        }
-        if (todas || especificaciones.includes('*')) refs = ['*'];
-        else if (borra) refs = [];
-        else if (especificaciones.length) refs = especificaciones;
-        else if (lista.length) refs = [];
-        if (!refs.length) continue;
-      }
-      for (const dir of dirs) {
-        const clave = `${dir}\0${sub}\0${refs.join(',')}`;
-        if (vistos.has(clave)) continue;
-        vistos.add(clave);
-        const cartel = huellas.frenoDe({ dir, cuando: sub, stateDir, refs });
-        if (cartel) return frena(cartel);
-      }
+      if (todas || especificaciones.includes('*')) refs = ['*'];
+      else if (borra) refs = [];
+      else if (especificaciones.length) refs = especificaciones;
+      else if (lista.length) refs = [];
+      if (!refs.length) continue;
+    }
+    for (const dir of dirs) {
+      const clave = `${dir}\0${sub}\0${refs.join(',')}`;
+      if (vistos.has(clave)) continue;
+      vistos.add(clave);
+      const cartel = huellas.frenoDe({ dir, cuando: sub, stateDir, refs });
+      if (cartel) return frena(cartel);
     }
   }
   return null;
 }
-
 
 module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, vuelveDeLaPapelera, forDelShell: TA.forDelShell };

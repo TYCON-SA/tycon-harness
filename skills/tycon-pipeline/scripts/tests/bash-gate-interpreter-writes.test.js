@@ -46,9 +46,9 @@ function clonDelArnes() {
 
 /**
  * Lo que decide el freno para `command` en `cwd`, en un proceso hijo con su casa. `carril`: un camino rápido firmado con
- * esa lista de archivos (o sin firma, con `sinFirma`).
+ * esa lista de archivos (o sin firma, con `sinFirma`). `gate`: el freno de otro arnés, por ejemplo uno instalado.
  */
-function consola(tcg, cwd, command, { carril = null, sinFirma = false } = {}) {
+function consola(tcg, cwd, command, { carril = null, sinFirma = false, gate = GATE } = {}) {
   const casa = casaDePrueba('t1894');
   const st = path.join(casa.home, 'st');
   if (carril) {
@@ -60,7 +60,7 @@ function consola(tcg, cwd, command, { carril = null, sinFirma = false } = {}) {
     fs.writeFileSync(f, JSON.stringify({ reason: 'arreglo de prueba', datos: 'sin-cambio', maxFiles: 5, files: [], allowedFiles: carril, declaredAt: ts, lastTouch: ts, ...(sinFirma ? {} : { firmadaEn: ts }) }));
     if (!sinFirma) fs.appendFileSync(path.join(st, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: 's-h' })}\n`);
   }
-  const codigo = `const b=require(${JSON.stringify(GATE)});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`;
+  const codigo = `const b=require(${JSON.stringify(gate)});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`;
   const r = spawnSync(process.execPath, ['-e', codigo, cwd, command, st], {
     encoding: 'utf8', env: { ...casa.env, TYCON_GUIDES_DIR: tcg, TCG: '' },
   });
@@ -319,6 +319,113 @@ test('T-2230 Cartel_ProgramaQueElInstaladoTrae_DiceComoRepetirlo — @ficha-T-22
   const [foreign] = decisiones(clon, [`node ${path.join(other, both).replace(/\\/g, '/')}`], [installed]);
   assert.match(foreign, GRAVE);
   assert.doesNotMatch(foreign, /arnés instalado:/);
+});
+
+// ── T-2345: un comando que sólo lee no frena por no saber dónde escribe ──────────────────────────────────────────────
+
+// 🔴 Falla con: contar como una escritura cualquier programa que lance otro, también el que sólo pregunta algo a git
+test('T-2345 Interprete_SoloLanzaLectores_Pasa — @ficha-T-2345', () => {
+  const tcg = tcgDeMentira();
+  const clon = clonDelArnes();
+  const leen = [
+    `node -e "console.log(require('child_process').execFileSync('git', ['show', 'HEAD:${CONTROL}'], { encoding: 'utf8' }).length)"`,
+    heredoc('node', "const { spawnSync } = require('child_process');\nconst r = spawnSync('git', ['log', '--oneline', '-5'], { encoding: 'utf8' });\nconsole.log(r.stdout);"),
+    heredoc('python3', "import subprocess\nprint(subprocess.run(['git', 'diff', '--stat'], capture_output=True, text=True).stdout)"),
+    heredoc('python3', "import subprocess\nprint(subprocess.check_output('git log --oneline', shell=True))"),
+    heredoc('node', "const { execSync, execFileSync } = require('node:child_process');\nconst git = (...a) => execFileSync('git', ['-C', dir, ...a]);\nconsole.log(git('rev-parse', 'HEAD'), execSync('git -C .. --no-pager grep -c x'), /a/.exec('a'));"),
+  ];
+  for (const cmd of leen) assert.deepStrictEqual(consola(tcg, clon, cmd), { pasa: true }, cmd);
+  const enDuda = [
+    // un programa que cambia algo, otro guion, uno que no se ve cuál es y un texto que corre como código
+    heredoc('node', "require('child_process').execFileSync('git', ['checkout', 'x', '--', '.']);"),
+    // un git que cambia algo, en una lista o en la orden entera, junto a uno que lee, y uno que no se ve qué hace
+    heredoc('python3', "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', 'x'])"),
+    heredoc('python3', "import subprocess\nsubprocess.run(['git', 'log'])\nsubprocess.run(['git', 'rm', '-f', 'a.js'])"),
+    heredoc('node', "const { spawnSync } = require('child_process');\nspawnSync('git', ['rev-parse', 'HEAD']);\nspawnSync('git', ['hash-object', '-w', f]);"),
+    heredoc('node', "const { spawnSync } = require('child_process');\nspawnSync('git', ['log']);\nspawnSync('git', ['checkout-index', '-a', '-f']);"),
+    heredoc('node', "require('child_process').execSync('git add -A');"),
+    heredoc('node', "require('child_process').execSync('git -C .. update-ref refs/heads/x HEAD');"),
+    heredoc('node', "require('child_process').execFileSync('git', ['log', '--output=a.js']);"),
+    heredoc('node', "require('child_process').execSync('git filter-branch HEAD');"),
+    heredoc('node', "require('child_process').execFileSync('git', argumentos);"),
+    heredoc('python3', "import subprocess, runpy\nsubprocess.run(['git', 'log'])\nrunpy.run_path('prog.py')"),
+    // en otro lenguaje hay más formas de lanzar algo que las que se leen
+    heredoc('ruby', "system('git show HEAD:a'); %x(rm docs/x.md)"),
+    heredoc('node', "require('child_process').execSync('git show HEAD:a > b');"),
+    heredoc('node', "require('child_process').execFileSync('cp', [a, b]);"),
+    heredoc('node', "require('child_process').execFileSync('node', ['aplicar.js']);"),
+    // un lector primero y después otro programa, en la misma orden
+    heredoc('node', "require('child_process').execSync('git ls-files scripts/hooks | xargs rm');"),
+    heredoc('node', "require('child_process').execSync('ls scripts/hooks\\ntouch scripts/hooks/x.js');"),
+    heredoc('python3', "import subprocess\nsubprocess.run('git ls-files scripts/hooks | xargs touch', shell=True)"),
+    heredoc('node', 'require(\'child_process\').execFileSync(process.argv[2], []);'),
+    heredoc('node', "const cp = require('child_process');\ncp.execFileSync('git', ['log']);\ncp.execFileSync(programa, []);"),
+    heredoc('python3', "import subprocess\nsubprocess.run(['git', 'log'])\nexec(open('prog.py').read())"),
+    // lee con git y además escribe a una ruta que no se lee
+    heredoc('node', "const s = require('child_process').execFileSync('git', ['show', 'HEAD:a']);\nrequire('fs').writeFileSync(destino, s);"),
+    heredoc('node', "const { writeFileSync: w } = require('fs');\nw(destino, require('child_process').execFileSync('git', ['show', 'HEAD:a']));"),
+    heredoc('python3', "import subprocess\ns = subprocess.check_output(['git', 'show', 'HEAD:a'])\nopen(destino, 'wb').write(s)"),
+  ];
+  for (const cmd of enDuda) assert.match(consola(tcg, clon, cmd).block || '', GRAVE, cmd);
+});
+
+// 🔴 Falla con: contar lo que cargan y nombran los programas del repo como si el comando lo escribiera, o con dejar pasar
+//    un programa nuevo o cambiado, el que sólo es igual al main de su propia copia (la escribe quien corre el comando), o
+//    el control que le pasan a uno que no cambió
+test('T-2345 ProgramaDelRepo_CuentaPorLosArchivosQueLePasan — @ficha-T-2345', () => {
+  const tcg = tcgDeMentira();
+  const clon = clonDelArnes();
+  const instalado = fs.mkdtempSync(path.join(os.tmpdir(), 'instalado-'));
+  const gate = path.join(instalado, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
+  const raiz = path.join(SCRIPTS, '..', '..', '..');
+  fs.cpSync(SCRIPTS, path.dirname(gate), { recursive: true, filter: (s) => !/[\\/](?:tests|node_modules)$/.test(s) });
+  for (const d of ['lib', 'setup/harness']) fs.cpSync(path.join(raiz, 'scripts', d), path.join(instalado, 'scripts', d), { recursive: true });
+  const pon = (rel, texto, donde = clon) => { fs.mkdirSync(path.dirname(path.join(donde, rel)), { recursive: true }); fs.writeFileSync(path.join(donde, rel), texto); };
+  const git = (...a) => execFileSync('git', ['-C', clon, '-c', 'maintenance.auto=false', '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', ...a], { stdio: 'ignore' });
+  const programas = {
+    'scripts/lib/guarda.js': `const fs = require('fs'); const path = require('path');\nexports.guardar = (x) => fs.writeFileSync(path.join(__dirname, '..', 'hooks', 'prod-access-guard.js'), x);\n`,
+    'scripts/tools/listar.js': "require('../lib/guarda.js');\nconsole.log('lista');\n",
+    'scripts/tools/pasar.js': "const fs = require('fs');\nfs.writeFileSync(process.argv[2], 'x');\n",
+    'scripts/tests/listar.test.js': "require('../tools/listar.js');\n",
+    'scripts/tools/copiar.sh': 'cp "$1" "$2"\n',
+  };
+  for (const [rel, texto] of Object.entries(programas)) pon(rel, texto);
+  const leen = ['node scripts/tools/listar.js', 'node scripts/tools/listar.js list | head -3', 'node scripts/tools/listar.js --root .', 'node --test scripts/tests/listar.test.js',
+    'for t in a b; do node scripts/tools/listar.js "$t"; done'];
+  const frenan = (cuando) => { for (const cmd of leen) assert.match(consola(tcg, clon, cmd, { gate }).block || '', GRAVE, `${cuando}: ${cmd}`); };
+  git('add', '-A');
+  git('commit', '-qm', 'programas');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  frenan('igual sólo al main de su copia');
+  for (const [rel, texto] of Object.entries(programas)) pon(rel, texto, instalado);
+  for (const cmd of leen) assert.deepStrictEqual(consola(tcg, clon, cmd, { gate }), { pasa: true }, cmd);
+  // la segunda mirada que falla no borra lo que encontró la primera
+  const { graveFueraDelLector } = require(path.join(path.dirname(gate), 'lib', 'bash-gate-signed-folders.js'));
+  const control = path.join(clon, CONTROL);
+  assert.equal(graveFueraDelLector({ cmd: '', cwd: clon, guionesDeShell: [], dondeCae: () => [], primeraGrave: (l) => (l.includes(control) ? control : null),
+    porNombre: [{ abs: [control], g: { archivo: path.join(clon, 'scripts/tools/listar.js') }, args: 'no es una lista' }] }), control);
+  // el control que le pasan a un programa que escribe donde le dicen, y el guion de otra carpeta que carga uno del repo
+  const afuera = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'afuera-')), 'propio.js');
+  fs.writeFileSync(afuera, `require(${JSON.stringify(path.join(clon, 'scripts/lib/guarda.js'))});\nrequire('fs').writeFileSync(${JSON.stringify(path.join(clon, CONTROL))}, 'x');\n`);
+  for (const cmd of [`node scripts/tools/pasar.js ${CONTROL}`, `bash scripts/tools/copiar.sh docs/nota.js ${CONTROL}`,
+    `bash scripts/tools/copiar.sh docs/nota.js ${path.dirname(CONTROL)}/`, `node ${afuera.replace(/\\/g, '/')}`]) assert.match(consola(tcg, clon, cmd, { gate }).block || '', GRAVE, cmd);
+  // cambiado sin commitear, vuelve a contar lo que hace
+  fs.appendFileSync(path.join(clon, 'scripts/lib/guarda.js'), '// otra cosa\n');
+  frenan('cambiado');
+});
+
+// 🔴 Falla con: frenar un `git -C "$r" show` porque el comando nombra «commit» o «push» en otro lado, o con dejar pasar un
+//    commit, un empuje o un subcomando que no se ve en una carpeta que no se resuelve
+test('T-2345 GitEnUnaCarpetaSinResolver_FrenaSiGuardaOEmpuja — @ficha-T-2345', () => {
+  const tcg = tcgDeMentira();
+  const clon = clonDelArnes();
+  const SIN_MIRAR = /CONSTANCIA SIN MIRAR/;
+  for (const cmd of ['for r in $(ls); do git -C "$r" show HEAD:a.yml | grep -n "git push"; done', 'git -C "$r" log --grep commit']) {
+    assert.deepStrictEqual(consola(tcg, clon, cmd), { pasa: true }, cmd);
+  }
+  for (const cmd of ['git -C "$r" commit -qm x', 'for r in $(ls); do git -C "$r" push -q; done', 'git -C "$r" "$orden" # commit', 'bash -c \'git -C "$r" commit -qm x\'']) {
+    assert.match(consola(tcg, clon, cmd).block || '', SIN_MIRAR, cmd);
+  }
 });
 
 // 🔴 Falla con: que una falla al armar el final del cartel corte el freno o pase callada (T-2230)

@@ -868,8 +868,8 @@ const VECINOS = new Set([...LEE_ARCHIVOS, 'sed', 'git', 'node', 'nodejs', 'cd', 
   'sleep', 'date', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'tee', 'basename', 'dirname', 'realpath']);
 /**
  * ¿Ningún tramo del comando, ni de lo que corre adentro de él, puede cambiar qué programa corre un nombre? Cada uno es un
- * programa de `VECINOS` o una variable suelta que no es del shell. Lee programas, no texto: un `function` o un `f()`
- * entre comillas es lo que se busca, no una función.
+ * programa de `VECINOS`, uno que arma o borra una carpeta de trabajo, o una variable suelta que no es del shell. Lee
+ * programas, no texto: un `function` o un `f()` entre comillas es lo que se busca, no una función.
  */
 function comandoNoTocaElShell(cmd, hondo = 0) {
   const mc = require('./marker-command.js');
@@ -882,7 +882,7 @@ function comandoNoTocaElShell(cmd, hondo = 0) {
     if (asignada) return w.length === 1 && !VARIABLE_DEL_SHELL.test(asignada[1]);
     if (!w[0].literal || !programaDelSistema(w[0].texto)) return false;
     const prog = nombreDeComando(w[0].texto);
-    return VECINOS.has(prog) && !(prog === 'printf' && w[1] && w[1].texto === '-v');
+    return (VECINOS.has(prog) || /^(?:mkdir|rm|tar|du|df)$/.test(prog)) && !(prog === 'printf' && w[1] && w[1].texto === '-v');
   });
 }
 

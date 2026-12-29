@@ -503,115 +503,142 @@ function vuelvenALaBase(dir, raiz, fuente, rutas, destinos) {
  * rama.
  */
 function escriturasDeGit(cmd, sesion) {
-  const { expandirRuta, palabras, REDIRECCION, nombreDeComando, pelarEnv, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, quitarCuerposDeHeredoc, tramos, comandosAnidados, comandosPorOtroPrograma } = partes();
+  const { expandirRuta, resolveTarget } = partes();
   const destinos = new Set();
   // lo que alguna lectura escribe con otro contenido que el del último commit (`aLaBase` es el resto)
   const noBase = new Set();
   const ilegibles = [];
-  const plano = String(cmd).replace(/\\\r?\n/g, ' ');
-  const textos = [...new Set([String(cmd), plano, ...comandosAnidados(String(cmd)).slice(1), ...comandosPorOtroPrograma(String(cmd), sesion)])];
-  const externo = quitarCuerposDeHeredoc(String(cmd));
   const ESCRIBEN = new Set(['apply', 'am', 'checkout', 'restore']);
-  for (const texto of textos) {
-    const anidado = texto !== String(cmd) && texto !== plano;
-    const dondeAparece = anidado ? externo.indexOf(String(texto)) : -1;
-    const leido = quitarCuerposDeHeredoc(String(texto));
-    let cursor = 0;
-    // también lo que va de fondo con un `&` suelto: es otro comando, como después de un `;`. Se juzgan dos lecturas: el
-    // corte en todo `&`, y si da otra cosa, el que deja entero un `&` entre comillas (`"docs/a&b.md"`: el corte en todo
-    // `&` recortaba la ruta y el archivo real no se juzgaba). Con las dos, una comilla mal leída (dentro de comillas
-    // invertidas, por ejemplo) no puede esconder un comando: el corte de siempre lo sigue viendo
-    const deFondo = (x) => {
-      const fueraDeComillas = posicionesFueraDeComillas(String(x));
-      const piezas = [];
-      let desde = 0;
-      for (const m of String(x).matchAll(/(?<![&>|])&(?![&>])/g)) {
-        if (!fueraDeComillas(m.index)) continue;
-        piezas.push(x.slice(desde, m.index));
-        desde = m.index + 1;
-      }
-      piezas.push(x.slice(desde));
-      return piezas;
-    };
-    // la que respeta comillas lee también el `&` escapado con barra fuera de comillas (`a\&b.md`) como parte de la
-    // palabra: se marca con dos letras que no corta nadie, del mismo largo, y vuelve a ser `&` en cada palabra
-    const enTodoAmpersand = tramos(texto).flatMap((x) => x.split(/(?<![&>|])&(?![&>])/));
-    const conComillas = tramos(conAmpersandEscapado(texto)).flatMap(deFondo);
-    const leidoConEscapes = conAmpersandEscapado(leido);
-    const pasadas = JSON.stringify(conComillas) === JSON.stringify(enTodoAmpersand) ? [enTodoAmpersand] : [enTodoAmpersand, conComillas];
-    // cada lectura busca sus tramos en el texto desde el principio
-    for (const [primero, tramo, pasada] of pasadas.flatMap((pasada, n) => pasada.map((t, j) => [j === 0, t, n]))) {
-      if (primero) cursor = 0;
-      const p = (pasada === 1 ? leidoConEscapes : leido).indexOf(tramo, cursor);
-      const fin = p < 0 ? Infinity : p + tramo.length;
-      if (p >= 0) cursor = fin;
-      const enTramo = posicionesFueraDeComillas(String(tramo));
-      let corte = String(tramo).length;
-      if (typeof enTramo.esComentario === 'function') for (let k = 0; k < corte; k++) if (enTramo.esComentario(k)) corte = k;
-      const w = palabras(sinPalabrasDelShell(pelarEnv(String(tramo).slice(0, corte)).resto.replace(REDIRECCION, ' '))).map(sinCierreDeGrupo)
-        .map((x) => x.split(AMPERSAND).join('&')).filter((x, k, a) => x !== '' || a[k - 1] === '-C');
-      if (nombreDeComando(w[0]) !== 'git' || !w.some((x) => ESCRIBEN.has(x))) continue;
-      const lectura = unirCarpetas(carpetasDelGit(texto, sesion, fin), anidado ? carpetasDelGit(String(cmd), sesion, dondeAparece < 0 ? Infinity : dondeAparece) : null);
-      let dirs = lectura.carpetas;
-      let fija = false;
-      let trabajo = null;
-      let sinVer = null;
-      // el repo que llega de otro lado (`--git-dir`, `--work-tree`, `-c`): no es el de la carpeta
-      let repoDeOtroLado = false;
-      let i = 1;
-      while (i < w.length && /^-/.test(w[i])) {
-        if (/^(?:-c|--git-dir|--work-tree)(?:=|$)/.test(w[i])) repoDeOtroLado = true;
-        const pegada = /^-C(.+)$/.exec(w[i]);
-        if ((w[i] === '-C' && w[i + 1] !== undefined) || pegada) {
-          const crudo = pegada ? pegada[1] : w[i + 1];
-          const ruta = expandirRuta(texto, crudo);
-          if (ruta.sinResolver.length) sinVer = `git -C ${crudo}`;
-          else { dirs = dirs.map((d) => resolveTarget(ruta.valor, d, process.platform, { homeVariable: true })); fija = fija || path.isAbsolute(String(ruta.valor)); }
-          i += pegada ? 1 : 2; continue;
-        }
-        const repoPor = /^--(work-tree|git-dir)(?:=(.*))?$/.exec(w[i]);
-        if (repoPor) {
-          const valor = repoPor[2] || w[i + 1];
-          if (repoPor[1] === 'work-tree' && valor !== undefined) {
-            const ruta = expandirRuta(texto, valor);
-            if (ruta.sinResolver.length) sinVer = `git --work-tree ${valor}`; else trabajo = ruta.valor;
-          }
-          i += repoPor[2] ? 1 : 2; continue;
-        }
-        if (w[i] === '-c' && /=$/.test(w[i + 1] || '') && w[i + 2] !== undefined && !ESCRIBEN.has(w[i + 2])) { i += 3; continue; }
-        if (/^(?:-c|--namespace|--super-prefix|--attr-source|--config-env|--exec-path)$/.test(w[i])) { i += 2; continue; }
-        i++;
-      }
-      const sub = w[i];
-      if (!ESCRIBEN.has(sub)) continue;
-      // lo que se muestra y lo que leen los lectores del parche, con el `\&` como se escribió
-      const comoSeEscribio = String(tramo).split(AMPERSAND).join('\\&');
-      if (sinVer) { ilegibles.push(`${comoSeEscribio.trim()} (no pude resolver la carpeta de \`${sinVer}\`)`); continue; }
-      if (!fija && !trabajo && (lectura.demasiadas || lectura.sinResolver.length)) { ilegibles.push(`${comoSeEscribio.trim()} (no sé en qué carpeta corre)`); continue; }
-      if (trabajo) dirs = dirs.map((d) => resolveTarget(trabajo, d, process.platform, { homeVariable: true }));
-      // el lector de palabras corta en una comilla que abre en medio de una palabra (`--source='x'`, `:!'a "'`), y bash
-      // no: lo que lee ya no es lo que corre git, y una opción puede quedar adentro de una ruta (T-1325)
-      // (desde la orden de git: una comilla del prefijo de ambiente o de una opción, `LANG="C"`, `-c k="v"`, no toca las rutas)
-      const delTramo = String(tramo).slice(0, corte);
-      const desdeLaOrden = delTramo.search(new RegExp(`(?:^|\\s)${sub}(?=\\s|$)`));
-      if (sub !== 'apply' && sub !== 'am' && comillaEnMedio(desdeLaOrden < 0 ? delTramo : delTramo.slice(desdeLaOrden))) {
-        ilegibles.push(`${comoSeEscribio.trim()} (una comilla en medio de una palabra)`);
-        continue;
-      }
-      const args = w.slice(i + 1);
-      for (const dir of [...new Set(dirs)]) {
-        // checkout, restore y am en una carpeta sin repo no escriben nada ahí, si el comando corre en otra que sí es un
-        // repo (T-1752). apply sí: fuera de un repo hace lo mismo que patch
-        if (sub !== 'apply' && gitSinRepoEn(dir, dirs, cmd, repoDeOtroLado, tramo)) continue;
-        const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, comoSeEscribio, lectura.carpetas) : archivosDeReponer(sub, args, dir, comoSeEscribio);
-        // con `--work-tree` el contenido del commit va a otra copia: ahí no es volver a su base
-        const base = new Set(!trabajo && Array.isArray(r.aLaBase) ? r.aLaBase : []);
-        for (const d of r.destinos) { destinos.add(d); if (!base.has(d)) noBase.add(d); }
-        ilegibles.push(...r.ilegibles);
-      }
+  for (const { texto, tramo, delTramo, w, i, sub, fija, repos, lectura, ...g } of gitCalls(cmd, sesion, ESCRIBEN, splitWithBackground)) {
+    if (!ESCRIBEN.has(sub)) continue;
+    let { dirs, sinVer } = g;
+    let trabajo = null;
+    for (const [cual, valor] of repos) {
+      if (cual !== 'work-tree') continue;
+      const ruta = expandirRuta(texto, valor);
+      if (ruta.sinResolver.length) sinVer = `git --work-tree ${valor}`; else trabajo = ruta.valor;
+    }
+    // el repo que llega de otro lado (`--git-dir`, `--work-tree`, `-c`): no es el de la carpeta
+    const repoDeOtroLado = w.slice(1, i).some((x) => /^(?:-c|--git-dir|--work-tree)(?:=|$)/.test(x));
+    // lo que se muestra y lo que leen los lectores del parche, con el `\&` como se escribió
+    const comoSeEscribio = String(tramo).split(AMPERSAND).join('\\&');
+    if (sinVer) { ilegibles.push(`${comoSeEscribio.trim()} (no pude resolver la carpeta de \`${sinVer}\`)`); continue; }
+    if (!fija && !trabajo && (lectura.demasiadas || lectura.sinResolver.length)) { ilegibles.push(`${comoSeEscribio.trim()} (no sé en qué carpeta corre)`); continue; }
+    if (trabajo) dirs = dirs.map((d) => resolveTarget(trabajo, d, process.platform, { homeVariable: true }));
+    // el lector de palabras corta en una comilla que abre en medio de una palabra (`--source='x'`, `:!'a "'`), y bash
+    // no: lo que lee ya no es lo que corre git, y una opción puede quedar adentro de una ruta (T-1325)
+    // (desde la orden de git: una comilla del prefijo de ambiente o de una opción, `LANG="C"`, `-c k="v"`, no toca las rutas)
+    const desdeLaOrden = delTramo.search(new RegExp(`(?:^|\\s)${sub}(?=\\s|$)`));
+    if (sub !== 'apply' && sub !== 'am' && comillaEnMedio(desdeLaOrden < 0 ? delTramo : delTramo.slice(desdeLaOrden))) {
+      ilegibles.push(`${comoSeEscribio.trim()} (una comilla en medio de una palabra)`);
+      continue;
+    }
+    const args = w.slice(i + 1);
+    for (const dir of [...new Set(dirs)]) {
+      // checkout, restore y am en una carpeta sin repo no escriben nada ahí, si el comando corre en otra que sí es un
+      // repo (T-1752). apply sí: fuera de un repo hace lo mismo que patch
+      if (sub !== 'apply' && gitSinRepoEn(dir, dirs, cmd, repoDeOtroLado, tramo)) continue;
+      const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, comoSeEscribio, lectura.carpetas) : archivosDeReponer(sub, args, dir, comoSeEscribio);
+      // con `--work-tree` el contenido del commit va a otra copia: ahí no es volver a su base
+      const base = new Set(!trabajo && Array.isArray(r.aLaBase) ? r.aLaBase : []);
+      for (const d of r.destinos) { destinos.add(d); if (!base.has(d)) noBase.add(d); }
+      ilegibles.push(...r.ilegibles);
     }
   }
   return { destinos: [...destinos], ilegibles: [...new Set(ilegibles)], aLaBase: [...destinos].filter((d) => !noBase.has(d)) };
+}
+
+/**
+ * Los git que corre un comando, de a uno: el que va a la vista, el partido en renglones con `\` y el anidado (`bash -c`,
+ * `$(…)`, un `-exec`, un heredoc a un shell), que corre también en las carpetas del comando que lo lleva, hasta donde
+ * aparece. `w` son sus palabras, sin el comentario del final (`git push # x` no empuja `x`), el `env` de delante, las
+ * redirecciones ni el `)` que cierra un grupo; la vacía de `-C ""` queda: git la toma como «acá». `w[i]` es el
+ * subcomando `sub`, uno de `subs` o uno que no se ve (`git $x`); `dirs`, dónde corre con su `-C` (`fija`, si es una ruta
+ * entera; `sinVer`, el que no se resuelve); `repos`, sus `--work-tree` y `--git-dir`. `split(texto, sinHeredocs)` da las
+ * lecturas del texto: `[[tramos, el texto donde se buscan]]`.
+ */
+function* gitCalls(cmd, sesion, subs, split = (texto, leido) => [[partes().tramos(texto), leido]]) {
+  const { expandirRuta, palabras, REDIRECCION, nombreDeComando, pelarEnv, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, quitarCuerposDeHeredoc, comandosAnidados, comandosPorOtroPrograma } = partes();
+  const plano = String(cmd).replace(/\\\r?\n/g, ' ');
+  const externo = quitarCuerposDeHeredoc(String(cmd));
+  for (const texto of new Set([String(cmd), plano, ...comandosAnidados(String(cmd)).slice(1), ...comandosPorOtroPrograma(String(cmd), sesion)])) {
+    const dondeAparece = texto !== String(cmd) && texto !== plano ? externo.indexOf(String(texto)) : null;
+    // cada lectura busca sus tramos en el texto desde el principio
+    for (const [lista, leido] of split(texto, quitarCuerposDeHeredoc(String(texto)))) {
+      let cursor = 0;
+      for (const tramo of lista) {
+        const p = leido.indexOf(tramo, cursor);
+        const fin = p < 0 ? Infinity : p + tramo.length;
+        if (p >= 0) cursor = fin;
+        const enTramo = posicionesFueraDeComillas(String(tramo));
+        let corte = String(tramo).length;
+        if (typeof enTramo.esComentario === 'function') for (let k = 0; k < corte; k++) if (enTramo.esComentario(k)) corte = k;
+        const delTramo = String(tramo).slice(0, corte);
+        const w = palabras(sinPalabrasDelShell(pelarEnv(delTramo).resto.replace(REDIRECCION, ' '))).map(sinCierreDeGrupo)
+          .map((x) => x.split(AMPERSAND).join('&')).filter((x, k, a) => x !== '' || a[k - 1] === '-C');
+        if (nombreDeComando(w[0]) !== 'git') continue;
+        const conC = [];
+        const repos = [];
+        let i = 1;
+        while (i < w.length && /^-/.test(w[i])) {
+          const pegada = /^-C(.+)$/.exec(w[i]);
+          if ((w[i] === '-C' && w[i + 1] !== undefined) || pegada) { conC.push(pegada ? pegada[1] : w[i + 1]); i += pegada ? 1 : 2; continue; }
+          // (`--git-dir="$X"` llega partido en `--git-dir=` y el valor: el `=` vacío toma la palabra que sigue)
+          const repoPor = /^--(work-tree|git-dir)(?:=(.*))?$/.exec(w[i]);
+          if (repoPor) {
+            const valor = repoPor[2] || w[i + 1];
+            if (valor !== undefined) repos.push([repoPor[1], valor]);
+            i += repoPor[2] ? 1 : 2; continue;
+          }
+          // las opciones de git que llevan su valor en la palabra que sigue; `-c user.name="AB"` llega partido en
+          // `user.name=` y el valor, que también es de la opción
+          if (w[i] === '-c' && /=$/.test(w[i + 1] || '') && w[i + 2] !== undefined && !subs.has(w[i + 2])) { i += 3; continue; }
+          i += /^(?:-c|--namespace|--super-prefix|--attr-source|--config-env|--exec-path)$/.test(w[i]) ? 2 : 1;
+        }
+        const sub = w[i];
+        if (!subs.has(sub) && !/^[$`]/.test(sub || '')) continue;
+        const lectura = unirCarpetas(carpetasDelGit(texto, sesion, fin), dondeAparece === null ? null : carpetasDelGit(String(cmd), sesion, dondeAparece < 0 ? Infinity : dondeAparece));
+        let dirs = lectura.carpetas;
+        let fija = false;
+        let sinVer = null;
+        for (const crudo of conC) {
+          const ruta = expandirRuta(texto, crudo);
+          if (ruta.sinResolver.length) { sinVer = `git -C ${crudo}`; continue; }
+          dirs = dirs.map((d) => resolveTarget(ruta.valor, d, process.platform, { homeVariable: true }));
+          fija = fija || path.isAbsolute(String(ruta.valor));
+        }
+        yield { texto, tramo, delTramo, w, i, sub, dirs, fija, sinVer, repos, lectura };
+      }
+    }
+  }
+}
+
+/**
+ * Las lecturas de un texto que corta también en un `&` suelto (lo que va de fondo es otro comando, como después de un
+ * `;`): el corte en todo `&`, y si da otra cosa, el que deja entero un `&` entre comillas (`"docs/a&b.md"`: el corte en
+ * todo `&` recortaba la ruta y el archivo real no se juzgaba). Con las dos, una comilla mal leída (dentro de comillas
+ * invertidas, por ejemplo) no puede esconder un comando: el corte de siempre lo sigue viendo. La que respeta comillas lee
+ * también el `&` escapado con barra fuera de comillas (`a\&b.md`) como parte de la palabra: se marca con dos letras que
+ * no corta nadie, del mismo largo, y vuelve a ser `&` en cada palabra.
+ */
+function splitWithBackground(texto, leido) {
+  const { posicionesFueraDeComillas, tramos } = partes();
+  const deFondo = (x) => {
+    const fueraDeComillas = posicionesFueraDeComillas(String(x));
+    const piezas = [];
+    let desde = 0;
+    for (const m of String(x).matchAll(/(?<![&>|])&(?![&>])/g)) {
+      if (!fueraDeComillas(m.index)) continue;
+      piezas.push(x.slice(desde, m.index));
+      desde = m.index + 1;
+    }
+    piezas.push(x.slice(desde));
+    return piezas;
+  };
+  const enTodoAmpersand = tramos(texto).flatMap((x) => x.split(/(?<![&>|])&(?![&>])/));
+  const conComillas = tramos(conAmpersandEscapado(texto)).flatMap(deFondo);
+  return JSON.stringify(conComillas) === JSON.stringify(enTodoAmpersand) ? [[enTodoAmpersand, leido]]
+    : [[enTodoAmpersand, leido], [conComillas, conAmpersandEscapado(leido)]];
 }
 
 // lo que reemplaza un `\&` (dos letras: el texto queda del mismo largo) mientras se parten los tramos y las palabras
@@ -694,7 +721,7 @@ function archivosDeParche(sub, args, dir, cmd, tramo, carpetasDelShell = []) {
   let strip = 1;
   const parches = [];
   // las opciones con el valor en la palabra siguiente (`--exclude b.txt`): ese valor no es un parche
-  // (también abreviadas, como las acepta git: `--excl b.txt`)
+  // (también abreviadas, como las acepta git)
   for (let k = 0; k < args.length; k++) {
     const x = args[k];
     if (OPCION.test(x)) { directorio = x.includes('=') ? x.slice(x.indexOf('=') + 1) : (args[++k] || ''); continue; }
@@ -920,4 +947,4 @@ function pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, registrarFalla 
   } catch (e) { registrarFalla(e); return ''; }
 }
 
-module.exports = { gitSinRepoEn, repoDeOtroLadoEn, formaSimpleDeReponer, pistaDeReponerSolo, raizDeTrabajo, versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };
+module.exports = { gitSinRepoEn, repoDeOtroLadoEn, formaSimpleDeReponer, pistaDeReponerSolo, raizDeTrabajo, versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, gitCalls, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };

@@ -217,12 +217,7 @@ if (require.main === module && !isMainThread && workerData && workerData.modo ==
 const { isCodeFile, isManifestFile } = require('./lib/story-gate.js');
 const { resolveSessionId } = require('./lib/session-id.js');
 // ── variables del comando ─────────────────────────────────────
-// Las variables las expande `lib/command-vars.js`: con el valor que tenían EN ESE PUNTO del comando, y si el comando no
-// las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
-// define) queda «sin resolver»: se resuelve como siempre (del lado seguro: si cae en el repo, frena) y queda marcado,
-// para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
-// (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
-// da rutas falsas — la cabecera de command-vars.js dice por qué.)
+// (cómo se expanden y qué queda «sin resolver», en la cabecera de lib/bash-gate-expansions.js)
 const { expandirRuta } = require('./lib/command-vars.js');
 // las partes, después del manejador de fallas del arranque y de la carpeta del estado: una que no carga frena con su
 // nombre y deja su renglón, como un `require` de arriba del freno entero
@@ -579,7 +574,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       // (lo pegado con `=` a una opción que escribe, también)
       const comoDestino = (escritos.armadosSinSaber ? [...g.argv, ...valoresQueEscriben(g.argv)] : []).map(resolver).filter((r) => !soloValores || !carpetaConAlgo(r));
       const abs = [...escritos.rutas.map(resolver), ...comoDestino, ...rutasArmadasDelGuion(g, aqui, cmd, escritos.armadosSinSaber && (soloValores ? 'archivos' : true))];
-      porNombre.push({ abs });
+      porNombre.push({ abs, g, args: comoDestino });
       const constancia = abs.find((p) => signedRecordKind(p) !== null || signedRecordKind(installedTree.realPath(p) || p) !== null);
       if (constancia) {
         const sg = require('./lib/story-gate.js');

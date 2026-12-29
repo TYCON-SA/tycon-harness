@@ -143,7 +143,7 @@ function codigosDeLaLectura(lectura) {
  */
 function motivoDeDuda(c, { destinosArmados }) {
   const codigo = String(c.codigo || '');
-  if (c.correShell || CORRE_CODIGO.test(codigo)) return `el código de ${c.interprete} puede correr comandos o código que el freno no lee`;
+  if ((c.correShell || CORRE_CODIGO.test(codigo)) && !(/^(?:node|python)/.test(c.interprete) && onlyLaunchesReaders(codigo))) return `el código de ${c.interprete} puede correr comandos o código que el freno no lee`;
   if (OTRAS_FORMAS_DE_ESCRIBIR.test(codigo)) return `el código de ${c.interprete} escribe con una forma cuyo destino el freno no lee`;
   const sinLeer = destinosArmados('', [{ script: codigo, argv: c.argv || [] }]).filter((a) => !a.literal && !(a.literales && a.literales.length));
   if (sinLeer.length) return `el código de ${c.interprete} escribe a una ruta que no se puede leer (${String(sinLeer[0].expr).slice(0, 60)})`;
@@ -159,6 +159,34 @@ function rutasCitadas(codigo) {
     if (out.size >= 2000) break;
   }
   return [...out];
+}
+
+// cada llamada que lanza un programa o corre un texto como código, con su primer argumento si está citado
+const LAUNCHES = /(?:(?<![\w$.])(?:exec|execfile|eval|system)|\b(?:subprocess|os)\s*\.\s*(?:run|call|system|popen)|\b(?:execSync|execFileSync|execFile|spawnSync|spawn|Popen|check_output|check_call|getoutput))\s*\(\s*\[?\s*(?:(['"`])((?:\\.|(?!\1)[^\\])*)\1)?/g;
+// los nombres de lo que lanza, sin su llamada (`const { spawnSync } = require('child_process')`)
+const LAUNCHER_NAMES = /\b(?:child_process|subprocess|exec(?:File)?(?:Sync)?|spawn(?:Sync)?)\b(?!\s*\()/g;
+// lo que cambia algo o corre otro guion, dicho en los textos del programa
+const CHANGES = /(?:^|[\s;&|])(?:checkout|restore|apply|am|merge|reset|stash|rebase|cherry-pick|revert|clean|pull|switch|worktree|clone|commit|push|--ou\S*|node|python[\d.]*|bash|zsh|sh|perl|ruby|osascript)(?=\s|$)/;
+
+/**
+ * ¿Lo único que lanza el programa (de node o python) son lectores a la vista (`git show`, `grep`), y no trae ninguna forma de escribir? Ése no
+ * escribe nada. De git se tiene que ver algún subcomando, y todo el que se ve tiene que leer. Un programa que no se ve cuál
+ * es, otro guion, un texto que corre como código o una orden con más de un programa (`git ls-files | xargs rm`) siguen en duda.
+ */
+function onlyLaunchesReaders(codigo) {
+  const { LECTORES_DE_XARGS, algunOpenEscribe } = require('./bash-gate-expansions.js');
+  const { LA_RED_ESCRIBE, guionEscribe } = require('./bash-gate-net.js');
+  const { GIT_QUE_LEE } = require('./bash-gate-script-values.js');
+  const { spawnGit } = require('./path-resolver.js');
+  const lanza = [...codigo.matchAll(LAUNCHES)].map((m) => (/[|;&<>\n]|\\n|\$\(/.test(m[2] || '') ? null : String(m[2] || '').trim().split(/\s+/)[0]));
+  const textos = [...codigo.matchAll(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2]);
+  // los subcomandos: de la orden escrita entera (`git -C x show y`), o de una lista (`['git', 'show', y]`), los que conoce git
+  const deGit = lanza.includes('git') ? String(spawnGit(null, ['--list-cmds=builtins,main'], { timeout: 5000 }).stdout || '').split(/\s+/).filter(Boolean) : null;
+  const subs = textos.flatMap((t) => (/^\s*git\s+(?:-C\s+\S+\s+|--?[a-z-]+\s+)*(\S+)/.exec(t) || [])[1] || (deGit && deGit.includes(t.trim()) ? t.trim() : []));
+  if (deGit && !(deGit.length && subs.length && subs.every((s) => s === 'grep' || GIT_QUE_LEE.test(s)))) return false;
+  return lanza.length > 0 && lanza.every((p) => p === 'git' || LECTORES_DE_XARGS.has(p)) && ![CHANGES, LA_RED_ESCRIBE].some((re) => re.test(textos.join(' ')))
+    && !CORRE_CODIGO.test(codigo.replace(LAUNCHES, ' ').replace(LAUNCHER_NAMES, ' '))
+    && !guionEscribe(codigo) && !algunOpenEscribe(codigo) && !OTRAS_FORMAS_DE_ESCRIBIR.test(codigo) && !/writeFile|appendFile|createWriteStream/.test(codigo);
 }
 
 // las letras de opción de perl y ruby: las que traen el código (en la palabra siguiente, si van al final del grupo), las

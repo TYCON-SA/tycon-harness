@@ -103,22 +103,22 @@ function repoPropio(dir) {
  * De `archivos` (rutas relativas a `copia`), los que no están en el último commit de esa copia o tienen otro contenido;
  * null si git no pudo leer ese commit. Compara los bytes con el objeto de git sin pedirle a git que lea la copia: así no
  * corre ningún filtro de sus atributos. Con `finDeLinea`, un archivo que sólo cambia `\n` por `\r\n` (una copia con
- * `core.autocrlf`) cuenta como igual.
+ * `core.autocrlf`) cuenta como igual. `bajo`: las carpetas donde se busca, para no nombrarle a git archivo por archivo.
  */
 function distintasDeHead(copia, archivos, { finDeLinea = false, bajo = null } = {}) {
-  if (!archivos.length && !bajo) return [];
+  if (!archivos.length) return [];
   const { gitEnCopiaAjena } = require(CLEAN_GIT);
   const r = gitEnCopiaAjena(copia, ['--literal-pathspecs', 'ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--', ...(bajo || archivos.map(barra))], { timeout: 5000 });
   if (!r.ok) return null;
   const deGit = new Map();
   for (const e of String(r.raw).split('\0')) {
-    // también los enlaces y submódulos: no son un archivo como el del disco, pero borrados cuentan
-    const m = /^(\d{6}) (?:blob|commit) ([0-9a-f]{40}|[0-9a-f]{64})\t([^]+)$/.exec(e);
-    if (m) deGit.set(m[3], /^100(?:644|755)$/.test(m[1]) ? m[2] : '');
+    // los enlaces y submódulos no: no son un archivo como el del disco
+    const m = /^100(?:644|755) blob ([0-9a-f]{40}|[0-9a-f]{64})\t([^]+)$/.exec(e);
+    if (m) deGit.set(m[2], m[1]);
   }
   const huella = (id, datos) => require('crypto').createHash(id.length === 64 ? 'sha256' : 'sha1')
     .update(`blob ${datos.length}\0`).update(datos).digest('hex');
-  const distintas = archivos.filter((rel) => {
+  return archivos.filter((rel) => {
     const id = deGit.get(barra(rel));
     if (!id) return true;
     let datos;
@@ -126,15 +126,12 @@ function distintasDeHead(copia, archivos, { finDeLinea = false, bajo = null } = 
     if (huella(id, datos) === id) return false;
     return !(finDeLinea && datos.includes('\r\n') && huella(id, Buffer.from(datos.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')) === id);
   });
-  // con `bajo`, también las del commit que ya no están en la copia
-  const enLaCopia = new Set(archivos.map(barra));
-  return bajo ? [...distintas, ...[...deGit.keys()].filter((k) => !enLaCopia.has(k))] : distintas;
 }
 
 /**
  * Las constancias de una copia de trabajo que no son las de su último commit, bajo `lugares` (rutas relativas, con «/»):
- * nuevas, cambiadas, borradas, o que no se pueden leer (un enlace, una carpeta de más de 5000 entradas). Si no se puede
- * leer el commit, todas las que hay.
+ * nuevas, cambiadas, o que no se pueden leer (un enlace, una carpeta de más de 5000 entradas). Una que falta en el disco y
+ * sigue en ese commit no: sacar la carpeta no la pierde. Si no se puede leer el commit, todas las que hay.
  */
 function sinCommitear(dir, lugares) {
   if (!fs.existsSync(path.join(dir, '.git'))) return [];
@@ -167,7 +164,7 @@ function sinCommitear(dir, lugares) {
   const autocrlf = /^(?:true|yes|on|1)$/i.test(gitEnCopiaAjena(dir, ['config', '--get', 'core.autocrlf'], { timeout: 5000 }).out);
   const distintas = distintasDeHead(dir, propias, { finDeLinea: autocrlf, bajo: lugares });
   // lo que el índice tiene distinto del commit: agregada y borrada del disco, o firmada otra vez y vuelta atrás
-  const enElIndice = leer(['diff-index', '--cached', '--name-only', '-z', '--no-ext-diff', '--no-textconv', 'HEAD']);
+  const enElIndice = leer(['diff-index', '--cached', '--name-only', '--diff-filter=d', '-z', '--no-ext-diff', '--no-textconv', 'HEAD']);
   if (!distintas) return [...raras, ...propias];
   if (!enElIndice.ok) return [...new Set([...raras, ...propias, ...distintas])];
   return [...new Set([...raras, ...distintas, ...String(enElIndice.raw).split('\0').filter(Boolean)])];

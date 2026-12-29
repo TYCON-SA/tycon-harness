@@ -203,6 +203,30 @@ test('T8 BigScript_GitAdd_OnlyNamesIt', () => {
   assert.strictEqual(frenoDeComando('git -c alias.add=!./scripts/marker.js add scripts/marker.js'), FRENO, 'con una opción de git antes, `add` puede ser otra cosa');
 });
 
+// T8b BigScript_GitThatReads_OnlyNamesIt
+// 🔴 Falla con: contar como que corre el guion que nombra un `git grep`, un `git archive` u otro git que sólo lee, también
+//    en otra carpeta o junto a un `mkdir`. Con una opción que abre lo que encuentra en un programa, o que puede llegar en
+//    una variable o entre llaves, sigue contando.
+test('T8b BigScript_GitThatReads_OnlyNamesIt', () => {
+  for (const cmd of ['git grep -n story -- scripts/marker.js', "git grep -nE 'a{2}|story' HEAD -- scripts/marker.js ':!**/tests/**' | cut -c1-80",
+    'git grep -c story -- scripts/mar*.js', 'git -C . grep -n story -- scripts/marker.js', 'git -C . diff --stat HEAD~1 -- scripts/marker.js',
+    'git show HEAD:README.md | head -3; git blame -- scripts/marker.js', 'git ls-tree HEAD scripts/marker.js; git rev-parse HEAD:scripts/marker.js; git cat-file -t HEAD','git ls-files -- scripts/marker.js; git rev-list -1 HEAD -- scripts/marker.js',
+    'mkdir -p /tmp/x; git archive -o /tmp/x/a.tar HEAD scripts/marker.js README.md; tar -tf /tmp/x/a.tar; du -sh /tmp/x; df -h / | tail -1',
+    'rm -f /tmp/x/a.tar; cat scripts/marker.js | wc -l']) {
+    assert.strictEqual(frenoDeComando(cmd), '', cmd);
+  }
+  for (const cmd of ['git grep -Onode story -- scripts/marker.js', 'git grep -nOnode story -- scripts/marker.js',
+    'git grep --open-files-in-pager=node story -- scripts/marker.js', 'git grep --op=node story -- scripts/marker.js',
+    'X=-Onode; git grep $X story -- scripts/marker.js', 'git grep {-Onode,-e} story -- scripts/marker.js',
+    'git archive --remote=. --exec=./scripts/marker.js HEAD ./scripts/marker.js', 'git archive --remote=. --ex=./scripts/marker.js HEAD ./scripts/marker.js',
+    'git show --output=a.txt HEAD -- ./scripts/marker.js', 'git -C . log --output a.txt -- ./scripts/marker.js', 'git toString ./scripts/marker.js',
+    'X=". bisect run"; git -C $X log ./scripts/marker.js', 'git bisect run ./scripts/marker.js specs/x.md', 'git grep -n story -- README.md; ./scripts/marker.js specs/x.md',
+    'git grep -n story -- README.md & ./scripts/marker.js specs/x.md', 'git grep -l story -- scripts/marker.js | xargs -n1 node',
+    'git grep "$(./scripts/marker.js specs/x.md)" -- README.md', 'mkdir -p /tmp/x; ./scripts/marker.js specs/x.md']) {
+    assert.strictEqual(frenoDeComando(cmd), FRENO, cmd);
+  }
+});
+
 // T9 BigScript_RunCheckOfReadOnlyList_OnlyNamesIt
 // 🔴 Falla con: frenar la forma que pide el cartel de `complete-step reviewers`, o eximir de más: otro programa detrás del
 //    `--`, un `marker.js` que no es el instalado, o la vuelta extra de revisores.

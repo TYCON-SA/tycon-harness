@@ -127,6 +127,21 @@ test('FrenoLectorComun_LoQueHoyFrenaDeMas — se lee bien y no es una duda', (t)
   }
 });
 
+// 🔴 Falla con: tomar por un guardado un contenedor que no guarda, porque lleva una opción que el lector no conoce; o dejar
+// de dudar de esa opción cuando el comando nombra un guardado, que puede ser lo que corre el contenedor.
+test('FrenoLectorComun_OpcionDeDockerQueNoConoce — es una duda sólo si el comando nombra un guardado', (t) => {
+  const { leer } = lab(t);
+  for (const cmd of ['docker run -d --name x --memory 2g --memory-swap 2g --stop-timeout 3 -w /work --entrypoint sleep imagen:1 1800 | cut -c1-12',
+    'docker run --read-only imagen:1 bash /work/x.sh; docker exec x bash /work/y.sh ps', 'podman run --stop-timeout 2 imagen:1 node x.js']) {
+    const r = leer(cmd);
+    assert.deepStrictEqual({ cs: r.cs, dudas: r.dudas }, { cs: [], dudas: [] }, `«${cmd}» no guarda ni es una duda`);
+  }
+  for (const cmd of ['docker run --memory-swap 2g imagen:1 git push origin main', "docker run --stop-timeout 3 imagen:1 sh -c 'cd /w && git commit -m x'",
+    'docker run --stop-timeout 3 imagen:1 bash /x.sh; git push', 'docker run --stop-timeout 3 $IMAGEN bash /x.sh']) {
+    assert.ok(leer(cmd).dudas.length, `«${cmd}» es una duda`);
+  }
+});
+
 // 🔴 Falla con: un envoltorio que corre el programa en otra carpeta leído en la del shell (el push de otro repo decidido
 // sobre la rama de este), el `-c` de `flock` antes del candado sin leer, el `)` de un comentario que cierra una
 // sustitución, o un `#` pegado a la comilla invertida que cierra leído como comentario (lo que sigue, sin leer).

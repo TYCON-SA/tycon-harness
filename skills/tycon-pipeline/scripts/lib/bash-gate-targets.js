@@ -1547,8 +1547,15 @@ function esteGuion(arg, guion, cwd) {
   } catch { return false; }
 }
 const gitQueLee = (w) => ['status', 'diff', 'log'].includes(w[1] && w[1].texto) && !w.some((x) => /^--output\b/.test(x.texto));
-// `git add` guarda el guion que nombra, no lo corre (no vale para decir que el comando sólo lee)
-const gitQueNombra = (w) => gitQueLee(w) || (w[1] && w[1].texto) === 'add';
+// los que guardan o leen el guion que nombran y no lo corren (no vale para decir que el comando sólo lee), también en
+// otra carpeta (`git -C x grep`). Con una variable o unas llaves no: pueden traer la opción que lo corre (`git grep -Onode`)
+const GIT_RUNS_IT = { grep: /^(?:-[A-Za-z]*O|--op)/, archive: /^--e/ };
+const gitQueNombra = (w) => {
+  if (gitQueLee(w) || (w[1] && w[1].texto) === 'add') return true;
+  const sub = (w[w[1] && w[1].texto === '-C' ? 3 : 1] || {}).texto;
+  return (Object.hasOwn(GIT_RUNS_IT, String(sub)) || require('./bash-gate-script-values.js').GIT_QUE_LEE.test(sub))
+    && w.every((x) => (x.literal || !/[$`{]/.test(x.texto)) && !(GIT_RUNS_IT[sub] || /^--ou/).test(x.texto));
+};
 
 /**
  * ¿Este `sed` sólo lee? El de GNU corre lo que le pide `e`, también sobre las líneas del archivo (`sed e ./x`), y lee las

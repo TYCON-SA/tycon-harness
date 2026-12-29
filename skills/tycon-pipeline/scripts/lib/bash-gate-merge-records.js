@@ -254,12 +254,13 @@ function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
     if (sub === 'apply' || sub === 'pop') comparar('HEAD', sueltas[1] || 'stash@{0}', sueltas[1] || 'stash@{0}');
     else if (sub === 'branch') comparar('HEAD', sueltas[2] || 'stash@{0}', sueltas[2] || 'stash@{0}');
   } else if (c === 'git switch' || c === 'git checkout') {
-    // cambiar de rama lleva lo que no está commiteado: una constancia suelta pasaría a la otra rama
+    // cambiar de rama lleva lo que no está commiteado: una constancia suelta pasaría a la otra rama. La que falta en el
+    // disco (un clon sin archivos) no pasa a ningún lado: sigue en el último commit
     if (rutas.length || (c === 'git checkout' && args.includes('--'))) return out;
     const destino = creada.length ? (sueltas[0] || 'HEAD') : sueltas[0];
     const sha = destino ? commit(destino) : null;
     if (!sha || sha === commit('HEAD')) return out;
-    const sueltasDelArbol = [...(git(['diff', '--name-only', '--no-renames', 'HEAD']) || '').split(/\r?\n/), ...(git(['ls-files', '--others', '--exclude-standard']) || '').split(/\r?\n/)]
+    const sueltasDelArbol = [...(git(['diff', '--name-only', '--no-renames', '--diff-filter=d', 'HEAD']) || '').split(/\r?\n/), ...(git(['ls-files', '--others', '--exclude-standard']) || '').split(/\r?\n/)]
       .filter(Boolean).filter((p) => isControlApproval(p));
     for (const p of [...new Set(sueltasDelArbol)]) {
       const ahora = (git(['hash-object', '--', p]) || '').trim() || null;

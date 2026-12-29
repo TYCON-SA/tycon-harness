@@ -414,8 +414,10 @@ function porComando(command, cuerpo, depth = 0, ctx = nuevoCtx([process.cwd()], 
     else siCuentan.add(duda);
   }
   for (const d of siCuentan) noCuentan.delete(d);
-  // las dudas del lector que quedan: las de un texto que corre `bash -c` o `eval` las saca el freno si lo lee como hoy
-  const pendientes = r.dudas.filter((d) => !noCuentan.has(d) && !CORRE_COMANDOS_EN_SU_CODIGO.test(d));
+  // las dudas del lector que quedan: las de un texto que corre `bash -c` o `eval` las saca el freno si lo lee como hoy.
+  // Una opción de docker que el lector no conoce es una duda sólo si el comando nombra un guardado
+  const sinDuda = (d) => noCuentan.has(d) || CORRE_COMANDOS_EN_SU_CODIGO.test(d) || (/^una opción de \S+ que no se conoce/.test(d) && !nombraUnGuardado([texto]));
+  const pendientes = r.dudas.filter((d) => !sinDuda(d));
   const quitarDuda = (d) => { const i = pendientes.indexOf(d); if (i < 0) return false; pendientes.splice(i, 1); return true; };
   // la definición de una función: lo que corre al llamarla no se lee (tampoco la de zsh que cambia qué corre un nombre:
   // `functions[g]=…`, `commands[git]=…`, `aliases[g]=…`). También adentro de una sustitución; la de un texto que corre

@@ -31,7 +31,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { expandirRuta } = require('./command-vars.js');
-const { BORRA_O_MUEVE, GUION_TOPE, PREFIJO, expandirLlaves, nativePath, palabras } = require('./bash-gate-words.js');
+const { BORRA_O_MUEVE, GUION_TOPE, PREFIJO, expandirLlaves, igualAMainDelArbolPropio, nativePath, palabras } = require('./bash-gate-words.js');
 const { expandirComodin, nombreDeComando, palabrasEnteras, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCdDeConstancias, origenesMovidos, quitarCuerposDeHeredoc, tramos } = require('./bash-gate-targets.js');
 const { comandosAnidados } = require('./bash-gate-commands.js');
@@ -90,17 +90,22 @@ function alcanzadas(ruta) {
   return CARPETAS.filter((c) => fs.existsSync(path.join(tycon, c)) || fs.existsSync(path.join(tycon, `${c}.jsonl`)));
 }
 
+/** El lugar del subcomando de un `git` partido en palabras, y la carpeta que juntan sus `-C` (o null): `[i, base]`. */
+function gitSubcommandAt(words) {
+  let i = 1;
+  let base = null;
+  while (i < words.length && words[i].startsWith('-')) {
+    if (words[i] === '-C') base = base ? `${base}/${words[i + 1]}` : words[i + 1];
+    i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(words[i]) ? 2 : 1;
+  }
+  return [i, base];
+}
+
 /** Los orígenes de `git mv` y lo que saca `git rm` (con `--cached` también: lo saca del commit). */
 function deGit(tramo) {
   const words = palabras(tramo.trim().replace(PREFIJO, '')).filter((w) => w !== '');
   if (nombreDeComando(words[0]) !== 'git') return [];
-  let i = 1;
-  let base = null;
-  while (i < words.length && words[i].startsWith('-')) {
-    if (words[i] === '-C') { base = base ? `${base}/${words[i + 1]}` : words[i + 1]; i += 2; continue; }
-    if (['-c', '--git-dir', '--work-tree', '--namespace'].includes(words[i])) { i += 2; continue; }
-    i++;
-  }
+  const [i, base] = gitSubcommandAt(words);
   const sub = words[i];
   if (sub !== 'rm' && sub !== 'mv') return [];
   // un ensayo (`-n`, `--dry-run`) no borra ni mueve nada
@@ -359,13 +364,7 @@ function rutasQueElLectorNoVe(cmd, cwd, guionesDeShell = []) {
       const programa = path.basename(String(words[0] || '')).toLowerCase();
       // `git [-C <carpeta>] mv <origen>… <destino>`: el destino se escribe y los orígenes dejan de estar
       if (programa === 'git') {
-        let i = 1;
-        let base = null;
-        while (i < words.length && words[i].startsWith('-')) {
-          if (words[i] === '-C') { base = base ? `${base}/${words[i + 1]}` : words[i + 1]; i += 2; continue; }
-          if (['-c', '--git-dir', '--work-tree', '--namespace'].includes(words[i])) { i += 2; continue; }
-          i++;
-        }
+        const [i, base] = gitSubcommandAt(words);
         if (words[i] === 'mv') for (const w of words.slice(i + 1)) if (!w.startsWith('-')) sumar(base ? `${base}/${w}` : w, carpeta);
       }
       // `find [-H|-L|…] <carpeta>… <expresión>` con un `-exec`/`-execdir`/`-ok` (cualquiera de ellos) que no sólo lee, o
@@ -637,28 +636,9 @@ function rutasPorPiezas(texto, bases, archivo) {
   for (const base of bases) for (const primera of ['.', '..', ...listar(base).map((e) => e.name.toLowerCase())]) {
     for (const suelta of porPrimera.get(primera) || []) armadas.add(resolveTarget(suelta, base, process.platform, { homeVariable: true }));
   }
-  const nombres = new Set();
-  // en minúsculas: en Mac y Windows `Scripts/Hooks` es la misma carpeta
-  for (const m of t.matchAll(/(?<=['"`/\\])[\w.@+-]+(?=['"`/\\])/g)) nombres.add(m[0].toLowerCase());
+  const nombres = namesIn(t);
   // los archivos que hay bajo esas carpetas y están nombrados, bajando sólo por carpetas nombradas
-  const bajar = (raices) => {
-    const hay = new Set();
-    const vistas = new Set();
-    const pendientes = [...raices];
-    while (pendientes.length) {
-      const carpeta = pendientes.pop();
-      const real = realPath(carpeta) || carpeta;
-      if (vistas.has(real)) continue;
-      if (vistas.size >= TOPE_DE_CARPETAS) { for (const b of raices) hay.add(b); break; }
-      vistas.add(real);
-      for (const e of listar(carpeta)) {
-        if (!nombres.has(e.name.toLowerCase())) continue;
-        const p = path.join(carpeta, e.name);
-        if (e.isDirectory() || (e.isSymbolicLink() && esCarpeta(p))) pendientes.push(p); else hay.add(p);
-      }
-    }
-    return [...hay];
-  };
+  const bajar = (raices) => descendByNames(nombres, raices, raices, listar);
   const desdeLasBases = bajar(bases);
   // desde su carpeta, un `..` nombrado sube uno: `path.join(__dirname, ...partes)` con `partes = ['..', …]` (T-1714)
   const desdeLaSuya = rutasDesdeSuCarpeta(t, archivo, (raices) => bajar(nombres.has('..') ? [...raices, ...raices.map((r) => path.dirname(r))] : raices));
@@ -673,8 +653,29 @@ function rutasPorPiezas(texto, bases, archivo) {
  * desde donde corren, desde el repo, desde su carpeta y desde cada argumento); `guionesDeShell`, los de shell que corre
  * (de uno grande, las rutas que nombra a la vista: cualquier renglón puede escribir). `dondeCae(raw, carpeta)` da las rutas
  * absolutas donde puede caer un destino crudo.
+ * Si da una, se mira otra vez sin lo que los programas del repo cargan y nombran: uno igual al de main (`pending.js list`,
+ * una prueba, los módulos que carga un guion) cuenta sólo por los archivos que le pasan. Lo que escribe por su cuenta ya
+ * se revisó, y el freno de guardar mira lo que queda. Uno nuevo o cambiado cuenta como siempre, y si esta segunda mirada
+ * falla vale la primera.
  */
-function graveFueraDelLector({ cmd, cwd, guionesDeShell, porNombre, primeraGrave, dondeCae }) {
+function graveFueraDelLector(o) {
+  const grave = graveInOnePass(o);
+  if (!grave) return grave;
+  try {
+    // contra el arnés del freno, nunca contra el `origin/main` de la copia: ésa la escribe quien corre el comando
+    const memo = { porRuta: new Map() };
+    const isReviewed = (g) => Boolean(g) && igualAMainDelArbolPropio(realPath(g.archivo) || g.archivo, memo);
+    const argsOf = (g, aqui) => (g.argv || []).map((a) => resolveTarget(String(a), aqui || o.cwd, process.platform, { homeVariable: true }));
+    // la raíz de una copia es desde dónde mira el programa, no un destino; una carpeta de adentro sí puede serlo
+    const withoutRoots = (abs) => ({ abs: abs.filter((a) => !esCarpeta(a) || raizOLaMisma(a) !== a) });
+    return graveInOnePass({ ...o,
+      guionesDeShell: o.guionesDeShell.filter((g) => !isReviewed(g)),
+      porNombre: [...o.porNombre.map((p) => (isReviewed(p.g) ? withoutRoots(p.args || argsOf(p.g, p.aqui)) : p)),
+        ...o.guionesDeShell.filter(isReviewed).map((g) => withoutRoots(argsOf(g, g.carpeta)))] });
+  } catch (e) { require('./bash-gate-net.js').logHookError(e); return grave; }
+}
+
+function graveInOnePass({ cmd, cwd, guionesDeShell, porNombre, primeraGrave, dondeCae }) {
   const abs = [];
   const grandes = [];
   const nombradas = (texto, base, opciones) => { for (const r of rutasNombradasEnTexto(texto, 5000, opciones)) abs.push(resolveTarget(r, base, process.platform, { homeVariable: true })); };
@@ -822,22 +823,33 @@ const subir = (x) => (x.includes(SIN_LEER) ? path.dirname(x.slice(0, x.indexOf(S
  * mirar no pasa callado (T-1714).
  */
 function bajarPorNombres(texto, raices) {
-  const nombres = new Set();
-  for (const m of String(texto).matchAll(/(?<=['"`/\\])[\w.@+-]+(?=['"`/\\])/g)) nombres.add(m[0].toLowerCase());
+  const nombres = namesIn(texto);
+  // una carpeta que no se deja listar cuenta ella misma
+  const cerradas = [];
+  const listar = (carpeta) => {
+    try { return fs.readdirSync(carpeta, { withFileTypes: true }); } catch (e) { if (!['ENOENT', 'ENOTDIR'].includes(e.code)) cerradas.push(carpeta); return []; }
+  };
+  // un `..` nombrado puede subir uno desde la carpeta conocida
+  const desde = raices.filter(esCarpeta).flatMap((r) => (nombres.has('..') ? [r, path.dirname(r)] : [r]));
+  const hay = descendByNames(nombres, desde, raices, listar);
+  return [...new Set([...raices.filter((r) => !esCarpeta(r)), ...hay, ...cerradas])];
+}
+
+// los nombres escritos entre comillas o barras, en minúsculas: en Mac y Windows `Scripts/Hooks` es la misma carpeta
+const namesIn = (texto) => new Set([...String(texto).matchAll(/(?<=['"`/\\])[\w.@+-]+(?=['"`/\\])/g)].map((m) => m[0].toLowerCase()));
+
+/** Los archivos nombrados que hay bajando de `desde` sólo por carpetas nombradas. Con más del tope, cuentan `raices`. */
+function descendByNames(nombres, desde, raices, listar) {
   const hay = new Set();
   const vistas = new Set();
-  const pendientes = [];
-  // un `..` nombrado puede subir uno desde la carpeta conocida
-  for (const r of raices) if (esCarpeta(r)) pendientes.push(r, ...(nombres.has('..') ? [path.dirname(r)] : [])); else hay.add(r);
+  const pendientes = [...desde];
   while (pendientes.length) {
     const carpeta = pendientes.pop();
     const real = realPath(carpeta) || carpeta;
     if (vistas.has(real)) continue;
     if (vistas.size >= TOPE_DE_CARPETAS) { for (const r of raices) hay.add(r); break; }
     vistas.add(real);
-    let entradas = [];
-    try { entradas = fs.readdirSync(carpeta, { withFileTypes: true }); } catch (e) { if (!['ENOENT', 'ENOTDIR'].includes(e.code)) hay.add(carpeta); }
-    for (const e of entradas) {
+    for (const e of listar(carpeta)) {
       if (!nombres.has(e.name.toLowerCase())) continue;
       const p = path.join(carpeta, e.name);
       if (e.isDirectory() || (e.isSymbolicLink() && esCarpeta(p))) pendientes.push(p); else hay.add(p);
