@@ -1385,11 +1385,11 @@ function huellaDeLaMaqueta(html) {
   return require('crypto').createHash('sha256').update(String(html).replace(/\r\n/g, '\n'), 'utf8').digest('hex');
 }
 
-function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = null, comentarios = false } = {}) {
+function changed(repo, treeA, treeB, { storyRel, tanda, mainAntes = null, mainAhora = null, comentarios = false } = {}) {
   if (treeA === treeB) return { files: [], papeleo: [], deMain: [], ...(comentarios ? { comentarios: [] } : {}) };
   const d = git(['-C', repo, 'diff-tree', '-r', '-z', '--no-renames', treeA, treeB]);
   if (!d.ok) return { error: `no pude comparar ${repo} entre ${treeA} y ${treeB}: ${unaLinea(d.err)}` };
-  const { esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria } = require('./save-ok.js');
+  const { MODO_DE_LA_RAMA, esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria } = require('./save-ok.js');
   const partes = d.crudo.split('\0');
   const files = [];
   const papeleo = [];
@@ -1468,6 +1468,14 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
     && fusionLimpia(repo, rel, { revisado: entrada(treeA, rel), antes: entrada(mainAntes, rel), main: entrada(mainAhora, rel), ahora: entrada(treeB, rel) });
   const chocado = (rel) => (!!mainAntes && !!mainAhora && mainAntes !== mainAhora
     ? choqueResuelto(repo, rel, { revisado: entrada(treeA, rel), antes: entrada(mainAntes, rel), main: entrada(mainAhora, rel), ahora: entrada(treeB, rel) }) : null);
+  // lo que el arnés escribe del modo de trabajo cuando se elige, o se cambia, después de la vuelta: un registro nuevo de la
+  // rama, nombrado por su contenido (uno que ya estaba y cambió cuenta), y la constancia de la tanda de esta ejecución (`tanda`, null sin tandas; sin
+  // decirla, ninguna), con el nombre que le pone run-mode.js `stampPath`. Tocada a mano, el mismo cierre la corrige o la
+  // frena antes (`sync` la reescribe y `checkStamp` la mira); la de otra tanda, que ellos no miran, cuenta
+  const constancia = storyRel && tanda !== undefined
+    && `.tycon/work-mode-choices/historias/${crypto.createHash('sha256').update(`${storyRel}\n${tanda == null ? '' : tanda}`).digest('hex').slice(0, 16)}.json`;
+  const delModo = (rel, meta) => meta[1] === '100644' && (rel === constancia || (meta[0] === '000000' && MODO_DE_LA_RAMA.test(rel)
+    && path.posix.basename(rel) === require('./signed-record-folder.js').nombreDe(String(leer(treeB, rel)).replace(/\n$/, ''))));
   const mezclaLimpia = [];
   const choques = [];
   for (let i = 0; i + 1 < partes.length; i += 2) {
@@ -1499,7 +1507,7 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
         || (informesDeLaHistoria.has(rel) && comunEnLosDos(meta))
         || (!!maqueta && maqueta.es(rel) && comunEnLosDos(meta) && maquetaVigente())
         || esEvidenciaEnVivo(repo, rel) || esCapturaDelPorton(repo, rel)
-        || (modo !== '120000' && esGuionEnVivo(repo, rel));
+        || (modo !== '120000' && esGuionEnVivo(repo, rel)) || delModo(rel, meta);
     }
     if (esPapeleo) papeleo.push(rel);
     else if (trajoMain(rel, rel === estadoDelSprint && storyRel ? (t) => sinRenglonDeLaHistoria(t, claveDeLaHistoria(leer(treeB, storyRel)) || '\0') : undefined)) deMain.push(rel);
