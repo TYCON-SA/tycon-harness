@@ -561,10 +561,9 @@ function workMode({ session, seal, tree, tty, origen, arbol, pid = process.pid, 
   if (!delSello || delSello.sesion !== sesion) return no(2, `harness sign work-mode: --seal lleva el sello que muestra la sesión ${sesion} («modo de trabajo · sesión ${sesion} · código …»)`);
   const todos = WMC.modosActivos(tree);
   // con más modos de los que entran en un cuadro, el orden es el de la lista que guardó la entrada, con sus porqués
-  const lugares = (WMC.listaDe(casa || require('./real-home.js').casaDeLaCuenta(), sello) || { orden: [] }).orden;
-  const enOrden = lugares.map((x) => todos.find((m) => m.id === x.id && m.name === x.name));
-  const conOrden = enOrden.length > 0 && !enOrden.includes(undefined);
-  const activos = conOrden ? enOrden : todos;
+  const guardada = WMC.listaDe(casa || require('./real-home.js').casaDeLaCuenta(), sello);
+  const enOrden = WMC.modosDeLaLista(guardada, todos);
+  const activos = enOrden || todos;
   if (activos.length < 2) return no(2, 'harness sign work-mode: hay menos de dos modos activos: no hay nada que elegir');
   const t = tty || ttyDeVerdad();
   if (t.windows && t.enVentana && !t.enVentana()) {
@@ -579,7 +578,7 @@ function workMode({ session, seal, tree, tty, origen, arbol, pid = process.pid, 
     if (!o.ok) return no(2, `harness sign work-mode: ${o.motivo}`);
   }
   const visto = aLaVista(sello);
-  const porque = (i) => (conOrden && lugares[i].porque ? `${aLaVista(lugares[i].porque).visto} ` : '');
+  const porque = (i) => (enOrden && guardada.orden[i].porque ? `${aLaVista(guardada.orden[i].porque).visto} ` : '');
   const lista = activos.map((m, i) => `  ${i + 1}. ${m.name}${m === todos[0] ? ' (predeterminado)' : ''} — ${porque(i)}${WMC.precioDe(m)}`).join('\n');
   const que = `Modo de trabajo para lo que encarga la sesión de Codex ${sesion}.\nSello: ${visto.visto}${visto.raro ? '\n⚠️ El sello trae caracteres que no se ven: elegí sólo si sabés por qué están.' : ''}\n${lista}`;
   let elegido = null;

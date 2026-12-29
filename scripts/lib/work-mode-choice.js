@@ -262,15 +262,30 @@ function despuesDeLaLista(sello) {
 }
 
 const listaPath = (casa, codigo) => path.join(estadoModos(casa), 'lists', `${codigo}.json`);
+/** La lista que quedó guardada con ese sello, o null. */
+function listaDe(casa, sello) {
+  const s = oa().selloDeModo(`(${sello})`);
+  const g = s && leerJson(listaPath(casa, s.codigo));
+  return g && Array.isArray(g.orden) && (oa().selloDeModo(g.pregunta) || {}).sello === s.sello ? g : null;
+}
+/** Los modos de una lista guardada, en su orden, o null sin lista o si el perfil cambió desde entonces. */
+function modosDeLaLista(g, activos) {
+  const orden = (g ? g.orden : []).map((x) => activos.find((m) => m.id === x.id && m.name === x.name));
+  return orden.length && !orden.includes(undefined) ? orden : null;
+}
 /**
  * Las opciones del cuadro de `pregunta`. Con más modos de los que entran, tres y «Ver los demás (N)», y la lista entera
  * queda en el estado de la máquina con el código del sello: la leen `pick`, el click que la pide y la terminal de Codex.
+ * Sin `pedido` (un camino corto ya abierto no lo repite), vale el orden de la lista que ya salió para esa pregunta.
  */
 function opcionesConLista(activos, { casa, pregunta, pedido = null, def = activos[0], primero = null, porque = null, ...resto }) {
   if (activos.length <= MAX_OPCIONES) return opcionesDe(activos, { ...resto, def, primero, porque });
-  const { orden, coincide } = ordenDeLaLista(activos, { def, primero, pedido });
-  const texto = `Los ${orden.length} modos. Los tres primeros son los del cuadro; los demás van por orden alfabético.\n\n${renglonesDeLaLista(orden, def)}\n\n${COMO_SE_ELIGE}`;
-  const f = listaPath(casa, oa().selloDeModo(pregunta).codigo);
+  const { sello, codigo } = oa().selloDeModo(pregunta);
+  const previa = pedido ? null : listaDe(casa, sello);
+  const antes = modosDeLaLista(previa, activos);
+  const { orden, coincide } = antes ? { orden: antes, coincide: (m) => previa.orden[antes.indexOf(m)].porque } : ordenDeLaLista(activos, { def, primero, pedido });
+  const texto =`Los ${orden.length} modos. Los tres primeros son los del cuadro; los demás van por orden alfabético.\n\n${renglonesDeLaLista(orden, def)}\n\n${COMO_SE_ELIGE}`;
+  const f = listaPath(casa, codigo);
   try {
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, `${JSON.stringify({ pregunta, orden: orden.map((m) => ({ id: m.id, name: m.name, porque: coincide(m) })), texto, resto })}\n`);
@@ -278,26 +293,23 @@ function opcionesConLista(activos, { casa, pregunta, pedido = null, def = activo
   return [...opcionesDe(orden.slice(0, EN_EL_CUADRO), { ...resto, def, primero, porque }).map((x, i) => ({ ...x, description: [coincide(orden[i]), x.description].filter(Boolean).join(' · ') })),
     { label: `${VER_LOS_DEMAS} (${orden.length - EN_EL_CUADRO})`, description: `La lista entera de los ${orden.length}, numerada. Elegís por número o por nombre.` }];
 }
-/** La lista que quedó guardada con ese sello, o null. */
-function listaDe(casa, sello) {
-  const s = oa().selloDeModo(`(${sello})`);
-  const g = s && leerJson(listaPath(casa, s.codigo));
-  return g && Array.isArray(g.orden) && (oa().selloDeModo(g.pregunta) || {}).sello === s.sello ? g : null;
-}
 
 /**
  * Lo que escribió la persona contra los nombres de la lista, en su orden: `{ hay: [<lugar>…], entero }` o `{ motivo }`.
- * `entero`: un número de la lista o un nombre completo, que gana a los que lo contienen.
+ * `entero`: un número de la lista o un nombre completo, que gana a los que lo contienen. Las tildes cuentan primero: dos
+ * modos pueden diferenciarse sólo en una, y sin ella son dos que se parecen.
  */
 function buscarEnLaLista(nombresDeLaLista, texto) {
   const t = plano(texto);
   const total = nombresDeLaLista.length;
-  if (/^\d+$/.test(t)) return Number(t) >= 1 && Number(t) <= total ? { hay: [Number(t) - 1], entero: true } : { motivo: `No hay un modo ${una(t, 12)}: la lista va del 1 al ${total}` };
   if (!t) return { motivo: 'No escribió un número ni un nombre' };
-  const planos = nombresDeLaLista.map(plano);
-  if (planos.includes(t)) return { hay: [planos.indexOf(t)], entero: true };
-  const hay = planos.flatMap((n, i) => (n.includes(t) ? [i] : []));
-  return hay.length ? { hay, entero: false } : { motivo: `Ningún modo se llama «${una(texto, 60)}»` };
+  if (/^\d+$/.test(t) && Number(t) >= 1 && Number(t) <= total) return { hay: [Number(t) - 1], entero: true };
+  const lugares = (coincide) => nombresDeLaLista.flatMap((n, i) => (coincide(n) ? [i] : []));
+  const [hay = []] = [lugares((n) => igual(n, texto)), lugares((n) => plano(n) === t)].filter((x) => x.length);
+  if (hay.length === 1) return { hay, entero: true };
+  if (/^\d+$/.test(t)) return { motivo: `No hay un modo ${una(t, 12)}: la lista va del 1 al ${total}` };
+  const parecidos = hay.length ? hay : lugares((n) => plano(n).includes(t));
+  return parecidos.length ? { hay: parecidos, entero: false } : { motivo: `Ningún modo se llama «${una(texto, 60)}»` };
 }
 
 /**
@@ -309,8 +321,8 @@ function pick(o = {}) {
   const g = listaDe(casaDe(o), o.sello);
   if (!g) return { ok: false, motivo: 'ese sello no es el de una lista de modos de esta máquina: volvé a entrar' };
   const { def, activos } = modosDe(o.tree);
-  const orden = g.orden.map((x) => activos.find((m) => m.id === x.id && m.name === x.name));
-  if (orden.includes(undefined)) return { ok: false, motivo: 'los modos cambiaron desde que salió la lista: volvé a entrar' };
+  const orden = modosDeLaLista(g, activos);
+  if (!orden) return { ok: false, motivo: 'los modos cambiaron desde que salió la lista: volvé a entrar' };
   const { hay, motivo } = buscarEnLaLista(orden.map((m) => m.name), o.texto);
   if (motivo) return { ok: false, motivo, otra: true };
   const modos = hay.map((i) => orden[i]);
@@ -1503,6 +1515,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, pick, sinElegir, listaDe, buscarEnLaLista, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
+module.exports = { LIVE, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, pick, sinElegir, listaDe, modosDeLaLista, buscarEnLaLista, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

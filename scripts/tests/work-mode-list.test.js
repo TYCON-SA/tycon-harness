@@ -264,7 +264,27 @@ test('WorkModeList_DosNombresParecidos: a medias salen los dos; el nombre entero
   assert.equal(enter(env).registro.modo, 'seguridad-menor');
 });
 
-test('WorkModeList_MuchosParecidos: con más de tres salen todos con su número, sin cuadro y sin recorte', () => {
+test('WorkModeList_SoloCambiaLaTilde: el nombre escrito con su tilde es ése, y sin distinguirlos salen los dos', () => {
+  const env = makeEnv(20, [orgMode('sin-tilde', 'Migracion', { purpose: 'Para una.' }), orgMode('con-tilde', 'Migración', { purpose: 'Para otra.' })]);
+  const { seal } = openList(env);
+  for (const [text, name] of [['Migración', 'Migración'], ['migracion', 'Migracion'], ['MIGRACIÓN', 'Migración']]) {
+    assert.deepEqual(labels(pick(env, seal, text).cuadro), [name, 'Ver los demás'], text);
+  }
+  // en la terminal de Codex lo escrito ya elige: con dos iguales sin la tilde, no es un nombre completo
+  assert.deepEqual(WMC.buscarEnLaLista(['Migración', 'Migracíon', 'Otro'], 'migracion'), { hay: [0, 1], entero: false });
+  assert.deepEqual(WMC.buscarEnLaLista(['Uno', '2030'], '2030'), { hay: [1], entero: true }, 'un nombre de números que no es un número de la lista');
+});
+
+test('WorkModeList_CaminoCortoAbierto: al volver a entrar sin el motivo, la lista sigue el orden del cuadro que se vio', () => {
+  const env = makeEnv(20, [SCREEN(), REPORT()]);
+  const box = enter(env, { why: REQUEST }).cuadro;
+  answer(env, { [box.pregunta]: 'Ver los demás (17)' });
+  const { lista } = enter(env);
+  assert.deepEqual(rows(lista).slice(0, 3).map((r) => r.name), labels(box).slice(0, 3));
+  assert.deepEqual(enter({ ...env, home: tmp('wml-home-') }).cuadro.questions[0].options.length, 4, 'sin una lista de antes, el cuadro sale igual');
+});
+
+test('WorkModeList_MuchosParecidos:con más de tres salen todos con su número, sin cuadro y sin recorte', () => {
   const env = makeEnv(40);
   const { seal, result } = openList(env);
   const numbers = new Map(rows(result.lista).map((r) => [r.name, r.n]));
