@@ -273,7 +273,7 @@ test('GuidedTeam_LabRun_ToyAzure_StacksTheLayer', { skip: SKIP }, () => {
   assert.ok(onboarding, 'lo que sigue corre sobre la instalación del alta (la prueba anterior)');
   const s = readJson(L.stepFile(onboarding.out, 'onboarding'));
   const team = s.facts.variants.guided.team;
-  assert.deepStrictEqual(team.commands.map((c) => [c.text, c.exit]), [['harness.js config set azure.token', 0], ['harness.js install --version latest --team <team-url> --yes', 0]]);
+  assert.deepStrictEqual(team.commands.map((c) => [c.text, c.exit]), [['harness.js config set azure.token', 0], ['harness.js install --version latest --team <team-url> --defaults --yes', 0]]);
   // el estado dice de qué repo y qué commit es la capa, y el árbol la trae apilada
   assert.deepStrictEqual([team.state.host, team.state.repo, /^[0-9a-f]{40}$/.test(team.state.commit), team.stacked.commit === team.state.commit, team.stacked.profile_in_tree], ['azure', TL.TEAM_URL, true, true, true]);
   assert.strictEqual(team.state.commit, s.facts.toy_servers.azure.team_commit, 'el commit del repo del equipo de juguete');
