@@ -89,7 +89,7 @@ test('T4 CodeScanning_Permissions_Exact @story-8.331 @ac-3 @ac-6', () => {
 // 🔴 Falla con: una acción fijada por un tag que alguien puede mover.
 test('T5 CodeScanning_UsesBySha @story-8.331 @ac-3 @ac-6', () => {
   const usos = text().match(/^ {6}- uses: .+$/gm) || [];
-  assert.strictEqual(usos.length, 3, usos.join('\n'));
+  assert.strictEqual(usos.length, 5, `la descarga del código, hasta tres veces, init y analyze:\n${usos.join('\n')}`);
   for (const u of usos) assert.match(u, /@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, u);
   // el sha y el tag salen del workflow: Dependabot los cambia cada mes y la prueba no se queda atrás
   const init = /\/init@[0-9a-f]{40} # v\d+\.\d+\.\d+/.exec(text());
@@ -128,6 +128,11 @@ test('T8 CodeScanning_Shape_Evasions @story-8.331 @ac-5 @ac-6', () => {
     ['    timeout-minutes: 60\n', '\ttimeout-minutes: 60\n'],
   ];
   for (const [from, to] of evasiones) assert.ok(broken(from, to).includes('plain-form'), `no la frena la forma: ${JSON.stringify(to)}`);
+  // la descarga del código va copiada a la letra: con otra cosa ahí, algo corre antes del paso que decide (T-2416)
+  const third = "        if: steps.code-2.outcome == 'failure'\n        timeout-minutes: 3\n";
+  for (const [from, to] of [[third, `        continue-on-error: true\n${third}`], ['          mkdir "${GITHUB_WORKSPACE}"\n', '          mkdir "${GITHUB_WORKSPACE}"\n          true\n']]) {
+    assert.ok(broken(from, to).includes('fast-path'), `la descarga cambiada pasa: ${JSON.stringify(to)}`);
+  }
   // el análisis no lleva configuración propia: con ella se le puede decir que no mire una carpeta
   assert.ok(!/^ *(config-file|config|queries|packs):/m.test(text()));
   // una acción local la nombra su regla

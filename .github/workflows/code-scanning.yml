@@ -42,12 +42,41 @@ jobs:
         # los mismos lenguajes que analizaba la configuración de fábrica; los tres se analizan sin compilar
         language: [actions, javascript-typescript, python]
     steps:
-      # la descarga que se queda muda se corta y se reintenta, como en `checks` de ci.yml (T-2416)
+      # la descarga del código, hasta tres veces, como en `checks` de ci.yml (T-2416)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 10
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 1000
-          GIT_HTTP_LOW_SPEED_TIME: 60
+        id: code-1
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 1 no bajó el código
+        if: steps.code-1.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 1 falló o no terminó, va el 2 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-1"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: code-2
+        if: steps.code-1.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 2 no bajó el código
+        if: steps.code-2.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 2 falló o no terminó, va el 3 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-2"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.code-2.outcome == 'failure'
+        timeout-minutes: 3
         with:
           persist-credentials: false
       # T-737: si este commit sólo suma una constancia y la punta anterior salió verde, la calidad ya medida vale y el

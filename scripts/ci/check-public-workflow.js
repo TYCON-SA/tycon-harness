@@ -35,7 +35,8 @@
  *                        comandos y usa sólo acciones de la plataforma, y todo checkout suelta la credencial (`persist-credentials: false`), salvo los de la tabla
  *   aggregate-job        el chequeo `public-ci` sale sólo del trabajo de ese nombre de ci.yml, que va copiado entero (la
  *                        calidad del pedido y el veredicto) y espera por lo menos a `MUST_WAIT`. `continue-on-error`, sólo
- *                        en los pasos de la cobertura (en todos los flujos, menos en el análisis, que no lo mira)
+ *                        en los pasos de la cobertura y en los dos primeros intentos de bajar el código en ci.yml, con sus
+ *                        cinco pasos copiados a la letra (en todos los flujos, menos en el análisis, que no lo mira)
  * Las de ci.yml:
  *   base-controls        el paso de `checks` que corre los controles DE LA BASE va copiado entero, y la matriz trae esa parte
  *   fast-path            el paso que decide si se hereda el verde de la punta anterior va copiado, sale de la base y corre
@@ -153,6 +154,34 @@ const SCANNING_READER = / && steps\.heredar\.outputs\.hereda != 'si'$/;
 const INHERIT_WORDS = /ci-fast-path|steps\s*\.\s*heredar\b|\bhereda\b|\bINHERIT\b/;
 const INHERIT_ENV = '          INHERIT: ${{ steps.heredar.outputs.hereda }}';
 const INHERIT_GUARD = 'if ($env:INHERIT -eq \'si\') { Write-Output "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0 }';
+/**
+ * Los cinco pasos que bajan el código, hasta tres veces (T-2416). Los dos primeros intentos son los únicos pasos, fuera de los
+ * de la cobertura, que pueden fallar sin poner rojo el trabajo, y sólo copiados a la letra: el tercero no puede.
+ */
+const CHECKOUT_TRIES = [1, 2, 3].flatMap((n) => {
+  const again = n > 1 ? [`        if: steps.code-${n - 1}.outcome == 'failure'`] : [];
+  return [
+    ...(n > 1 ? [
+      `      - name: Una carpeta nueva, porque el intento ${n - 1} no bajó el código`,
+      ...again,
+      '        shell: bash',
+      '        working-directory: ${{ runner.temp }}',
+      '        run: |',
+      `          echo "::warning::descarga del código: el intento ${n - 1} falló o no terminó, va el ${n} en una carpeta nueva"`,
+      '          rm -f git-credentials-*.config', // la credencial que un intento cortado deja en la carpeta temporal
+      `          mv "\${GITHUB_WORKSPACE}" "\${RUNNER_TEMP}/stuck-checkout-${n - 1}"`,
+      '          mkdir "${GITHUB_WORKSPACE}"',
+    ] : []),
+    '      - uses: actions/checkout@SHA',
+    ...(n < 3 ? [`        id: code-${n}`] : []),
+    ...again,
+    ...(n < 3 ? ['        continue-on-error: true'] : []),
+    '        timeout-minutes: 3',
+    '        with:',
+    '          fetch-depth: 0',
+    '          persist-credentials: false',
+  ];
+});
 /** El trabajo `public-ci` de ci.yml, sin su `needs:`: la calidad del pedido (T-862) y el veredicto. */
 const VERDICT_JOB = [
   '  public-ci:',
@@ -164,14 +193,7 @@ const VERDICT_JOB = [
   '      actions: read',
   '      checks: read',
   '    steps:',
-  '      - uses: actions/checkout@SHA',
-  '        timeout-minutes: 10',
-  '        env:',
-  '          GIT_HTTP_LOW_SPEED_LIMIT: 1000',
-  '          GIT_HTTP_LOW_SPEED_TIME: 60',
-  '        with:',
-  '          fetch-depth: 0',
-  '          persist-credentials: false',
+  ...CHECKOUT_TRIES,
   ...inheritStep('public-ci'),
   '      - name: Calidad del pedido',
   '        id: calidad',
@@ -437,6 +459,15 @@ function differs(f, have, copy) {
 }
 const CHANGE_BOTH = 'Si el cambio es a propósito, cambiá la copia de scripts/ci/check-public-workflow.js en el mismo commit';
 
+/** Los pasos de `job` que son la descarga del código copiada a la letra, o ninguno. El análisis baja un solo commit. */
+function checkoutTries(f, job, mode) {
+  const steps = stepsOf(job);
+  const from = steps.findIndex((s) => s.id === 'code-1');
+  const tries = from < 0 ? [] : steps.slice(from, from + 5);
+  const copy = mode === 'scanning' ? CHECKOUT_TRIES.filter((l) => !l.includes('fetch-depth')) : CHECKOUT_TRIES;
+  return differs(f, tries.flatMap((s) => codeRows(f, s)), copy) ? [] : tries;
+}
+
 /** Los pasos que pueden llevar el token propio: deciden con un guion de la base, o no corren código del repo. */
 function tokenSteps(f, mode) {
   if (mode === 'tagger') return [...stepsOf(jobOf(f, 'plan')), ...stepsOf(jobOf(f, 'tag'))].filter((s) => [PLAN_STEP.run, RELEASE_RUN].includes(s.run));
@@ -537,8 +568,9 @@ const COMMON_RULES = [
       if (twin) return `el trabajo \`${twin[0]}\` se mostraría con el nombre del chequeo exigido, o se lo cambia: \`public-ci\` sale sólo del trabajo \`public-ci\` de ci.yml, sin otro nombre`;
       // un paso que tapa su rojo pone verde la noche o la prueba corta, y de ese verde sale una versión
       for (const [id, j] of mode === 'scanning' ? [] : jobsOf(f)) {
-        const quiet = mode === 'ci' && COVERAGE_JOBS.includes(id) ? null : stepsOf(j).find((s) => 'continue-on-error' in s && !/^actions\/upload-artifact@/.test(usesOf(s)));
-        if (quiet) return `un paso de \`${id}\` deja pasar su rojo (\`continue-on-error\`, línea ${codeRows(f, quiet)[0] + 1}): eso va sólo en los de la cobertura de ci.yml`;
+        const tries = mode === 'ci' ? checkoutTries(f, j, mode) : [];
+        const quiet = mode === 'ci' && COVERAGE_JOBS.includes(id) ? null : stepsOf(j).find((s) => 'continue-on-error' in s && !tries.includes(s) && !/^actions\/upload-artifact@/.test(usesOf(s)));
+        if (quiet) return `un paso de \`${id}\` deja pasar su rojo (\`continue-on-error\`, línea ${codeRows(f, quiet)[0] + 1}): eso va sólo en los de la cobertura de ci.yml y en los dos primeros intentos de bajar el código, con sus cinco pasos copiados. ${CHANGE_BOTH}`;
       }
       if (mode !== 'ci') return null;
       const job = jobOf(f, 'public-ci');
@@ -575,7 +607,8 @@ const CI_RULES = [
         if (k < 0) return `el trabajo \`${id}\` no tiene el paso que decide si se hereda (\`id: heredar\`)`;
         const problem = differs(f, codeRows(f, steps[k]), inheritStep(id));
         if (problem) return `el paso de \`${id}\` que decide si se hereda va copiado: ${problem}. ${CHANGE_BOTH}`;
-        if (steps.slice(0, k).some((s) => ('run' in s ? differs(f, codeRows(f, s), NODE_STEP) : !/^actions\/(?:checkout|setup-node)@/.test(usesOf(s))))) return `en \`${id}\` corre algo antes del paso que decide si se hereda`;
+        const tries = checkoutTries(f, jobOf(f, id), 'ci');
+        if (steps.slice(0, k).filter((s) => !tries.includes(s)).some((s) => ('run' in s ? differs(f, codeRows(f, s), NODE_STEP) : !/^actions\/(?:checkout|setup-node)@/.test(usesOf(s))))) return `en \`${id}\` corre algo antes del paso que decide si se hereda`;
         for (const r of codeRows(f, steps[k])) own.add(r);
       }
       const reader = stepsOf(jobOf(f, 'windows-pr')).find((s) => isMap(s.env) && 'INHERIT' in s.env);
@@ -595,7 +628,8 @@ const SCANNING_RULES = [{
     if (k < 0) return 'el trabajo `analyze` no tiene el paso que decide si se hereda la calidad (`id: heredar`)';
     const problem = differs(f, codeRows(f, steps[k]), SCANNING_INHERIT_STEP);
     if (problem) return `el paso de \`analyze\` que decide si se hereda la calidad va copiado: ${problem}. ${CHANGE_BOTH}`;
-    if (steps.slice(0, k).some((s) => !/^actions\/checkout@/.test(usesOf(s)))) return 'en `analyze` corre algo antes del paso que decide si se hereda la calidad';
+    const tries = checkoutTries(f, jobOf(f, 'analyze'), 'scanning');
+    if (steps.slice(0, k).some((s) => !tries.includes(s))) return 'en `analyze` corre algo más que la descarga del código, copiada a la letra, antes del paso que decide si se hereda la calidad';
     const own = new Set(codeRows(f, steps[k]));
     const readers = f.rows.flatMap((l, r) => (!NOT_CODE.test(l) && !own.has(r) && INHERIT_WORDS.test(l) ? [r] : []));
     return readers.length === 1 && /^ {8}if: /.test(f.rows[readers[0]]) && SCANNING_READER.test(f.rows[readers[0]]) ? null : `la salida del paso que decide se lee una sola vez, en el aviso de calidad (línea ${at(readers) || 'ninguna'})`;
