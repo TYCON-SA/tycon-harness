@@ -469,7 +469,9 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
     const rises = reglas.applied.filter((r) => WR.appliesToMode(r, m.id)).map((r) => ({ id: r.id, name: r.name, adds: r.adds.filter(falta), skippable: r.skippable === true })).filter((r) => r.adds.length);
     // la clave de la página: el id, o id~origen si el de respaldo comparte id con un modo de la organización
     const key = ids.indexOf(m.id) === ids.lastIndexOf(m.id) ? m.id : `${m.id}~${m.source || 'factory'}`;
-    return { id: m.id, key, name: m.name, source: m.source || 'factory', default: i === 0, steps, rises, drawing: drawingOf(m, { on, momentos, accion }) };
+    // todo lo que suman sus reglas, también lo que el modo ya trae: quien lo cambia ve qué suman si apaga ese paso
+    const rules = reglas.applied.filter((r) => WR.appliesToMode(r, m.id)).map((r) => ({ name: r.name, adds: [...r.adds] }));
+    return { id: m.id, key, name: m.name, source: m.source || 'factory', default: i === 0, steps, rises, drawing: { ...drawingOf(m, { on, momentos, accion }), rules } };
   });
   // sin las rutas de esta máquina, como los demás problemas de la página
   const limpio = (t) => withoutAbsolutePaths(t, [profileDir, CODE]);
@@ -483,6 +485,9 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
  * Lo que dibuja el editor de modos de un modo: sus datos, el precio y cada paso del modo (los de `MODE_STEPS`, con «Revisar
  * el plan») con si lo hace, quién lo hace, su nivel y esfuerzo donde los usa, sus vueltas, sus casillas que ya deciden algo
  * y las acciones que trae. Quién hace cada paso sale de step-runners.js con «delega» apagado: hoy ningún ayudante programa.
+ *
+ * Para cambiarlo, además: qué necesita cada paso y cada casilla (`needs`, `needsStory`, `needsCheck`), las vueltas, el
+ * nivel y el esfuerzo que tendría prendido (`asks`) y las casillas con que lo completa el lector al prenderlo (`whenOn`).
  */
 function drawingOf(m, { on, momentos, accion }) {
   const WM = require(path.join(CODE, 'scripts', 'lib', 'work-modes.js'));
@@ -491,9 +496,11 @@ function drawingOf(m, { on, momentos, accion }) {
   const sinDelegar = { ...m, delegate: false };
   // quién haría cada paso aunque esté apagado: la tarjeta apagada también lo dice
   const todos = { ...sinDelegar, steps: Object.fromEntries(Object.entries(m.steps).map(([id, st]) => [id, { ...st, on: true }])) };
-  const quien = Object.fromEntries(SR.runnersFor(todos).map((r) => [r.paso, r.quien]));
+  const prendidos = Object.fromEntries(SR.runnersFor(todos).map((r) => [r.paso, r]));
   const corre = Object.fromEntries(SR.runnersFor(sinDelegar).map((r) => [r.paso, r]));
   const topes = RM.topesOf(m);
+  const topesPrendidos = RM.topesOf(todos);
+  const checksWhenOn = (id) => RM.checksOf(WM.completeMode({ ...m, steps: { ...m.steps, [id]: { on: true } } }, { key: m.id }).mode).filter((c) => c.paso === id && c.estado === 'si').map((c) => c.id);
   // una casilla que sólo se guarda no decide nada todavía: no se muestra
   const soloDato = new Set(WM.MODE_CHECKS.filter((c) => c.onlyData).map((c) => c.id));
   const casillas = RM.checksOf(m).filter((c) => !soloDato.has(c.id));
@@ -503,10 +510,12 @@ function drawingOf(m, { on, momentos, accion }) {
     steps: WM.MODE_STEPS.map((s) => {
       const r = corre[s.id];
       return {
-        id: s.id, on: prendido(s), core: Boolean(s.core), who: quien[s.id] || null,
+        id: s.id, on: prendido(s), core: Boolean(s.core), who: (prendidos[s.id] || {}).quien || null,
+        needs: s.needs || null, needsStory: Boolean(s.needsStory), whenOn: checksWhenOn(s.id),
+        asks: { rounds: topesPrendidos[s.id] || null, level: (prendidos[s.id] || {}).nivel || null, effort: (prendidos[s.id] || {}).esfuerzo || null },
         level: r && r.nivel ? r.nivel : null, effort: r && r.esfuerzo ? r.esfuerzo : null, unavailable: r && typeof r.disponible === 'string' ? r.disponible : null,
         rounds: Object.prototype.hasOwnProperty.call(topes, s.id) && prendido(s) ? topes[s.id] : null,
-        checks: casillas.filter((c) => c.paso === s.id).map((c) => ({ id: c.id, name: c.nombre, state: c.estado })),
+        checks: casillas.filter((c) => c.paso === s.id).map((c) => ({ id: c.id, name: c.nombre, state: c.estado, needsCheck: (WM.MODE_CHECKS.find((x) => x.id === c.id) || {}).needsCheck || null })),
         before: WM.CONTROL_STEPS.includes(s.id) ? [] : (momentos[`${s.id}.before`] || []).map(accion),
         after: WM.CONTROL_STEPS.includes(s.id) ? [] : (momentos[`${s.id}.after`] || []).map(accion),
       };
