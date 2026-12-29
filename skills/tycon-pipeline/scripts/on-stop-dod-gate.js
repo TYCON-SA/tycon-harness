@@ -204,9 +204,7 @@ function esperaQueVale(e, work, sessionId, now = Date.now()) {
 function sigueEnLaFila(sid, fila, now) {
   try {
     const ht = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'));
-    // `grantsWritten` lee un archivo roto como «ningún arrancá»: acá se lee antes, para no dar por buena esa duda
-    try { JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'coordination', 'suite-grant.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') return false; }
-    return ht.giveQueue({ suiteWaiting: [{ sid, since: Date.parse(fila.since) }], turnGrants: ht.grantsWritten({ home: os.homedir(), now }) }).length > 0;
+    return !ht.grantsUnreadable() && ht.giveQueue({ suiteWaiting: [{ sid, since: Date.parse(fila.since) }], turnGrants: ht.grantsWritten({ home: os.homedir(), now }) }).length > 0;
   } catch (_) { return false; }
 }
 

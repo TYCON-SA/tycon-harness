@@ -1297,6 +1297,9 @@ test('T1657a EnLaFila_OtroControlMedido_Pasa12Cierres_YNoDejaGuardar @T-1657', (
     escribirMarcador(c, { ...m, checksAt: { ...m.checksAt, build: new Date(Date.parse(HORA_BUILD) + i * 1000).toISOString() } });
     pasa(cierreCon(c, conversacion(c, [])), `cierre ${i} en la fila`);
   }
+  // la hora de la primera espera queda anotada: de ella cuenta la hora de tope (T1657e). 🔴 mutación: no guardarla
+  const anotada = JSON.parse(fs.readFileSync(path.join(c.estado, 'coordination', 'suite-waits', `${S}.json`), 'utf8')).at;
+  assert.strictEqual(leerMarcador(c).testsWaits.fila, new Date(anotada).toISOString());
   noDejaGuardar(c);
   assert.ok(cierreCon(c, conversacion(c, [])).detenida, 'pasados los 12, corta como siempre');
 });

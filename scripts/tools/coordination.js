@@ -778,8 +778,8 @@ function gatesOf(home, now, problems) {
   try { return require('./heavy-turn.js').gatesRunning({ home, now, problems }); } catch (e) { problems.push(`los portones en curso (${e.message})`); return []; }
 }
 // Las que corren sin ocupar el turno ni frenar nada: sólo se muestran.
-function lightOf(home, now, problems) {
-  try { return require('./heavy-turn.js').lightRunning({ home, now, problems }).map((g) => ({ session: g.session ? label(g.session) : null, sid: g.sid || null, what: label(g.what), since: g.at })); } catch (e) { problems.push(`las suites livianas en curso (${e.message})`); return []; }
+function lightOf(home, now, unread) {
+  try { return require('./heavy-turn.js').lightRunning({ home, now, problems: unread, unread }).map((g) => ({ session: g.session ? label(g.session) : null, sid: g.sid || null, what: label(g.what), since: g.at })); } catch (e) { unread.push(`las suites livianas en curso (${e.message})`); return []; }
 }
 
 // Las ejecuciones grandes que corren, de la más vieja a la más nueva (los lugares del turno de heavy-turn.js). No poder
@@ -1626,7 +1626,13 @@ function status(opts = {}) {
   // la ocupada y callada que está en la fila con que se da el turno espera, no está trabada, y su renglón de la fila lo dice
   // (T-1588). La que trabajó después de anotarse, dejó vencer su «arrancá» o tiene el turno de sesión no está: sigue saliendo
   let enLaFila = new Set();
-  try { enLaFila = new Set(require('./heavy-turn.js').giveQueue({ suiteWaiting, turnGrants, now }, null).map((x) => x.sid)); } catch (e) { problems.push(`quién de las calladas está en la fila (${e.message})`); }
+  // lo que no se pudo leer y sólo afecta lo que se muestra: va aparte de `problems`, que apaga los frenos de la coordinadora
+  const unread = [];
+  try {
+    const HT = require('./heavy-turn.js');
+    if (HT.grantsUnreadable({ home })) throw new Error('el archivo de los «arrancá» no se puede leer');
+    enLaFila = new Set(HT.giveQueue({ suiteWaiting, turnGrants, now }, null).map((x) => x.sid));
+  } catch (e) { unread.push(`quién de las calladas está en la fila (${e.message})`); }
   busySilent.splice(0, busySilent.length, ...busySilent.filter((b) => !enLaFila.has(b.sid)));
   // las corridas detenidas con plan firmado se buscan sólo con la fila del portón larga: es lo único que las nombra
   const stopped = suiteWaiting.filter((w) => !w.worked).length >= 2 ? stoppedRuns(home, now, markers, aliveSids, nameOf, problems) : null;
@@ -1685,7 +1691,7 @@ function status(opts = {}) {
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
     retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts), orphans: orphansOf(opts),
-    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, passLong, gates, light: lightOf(home, now, problems), turnReserve, turnGrant, turnGrants,
+    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, passLong, gates, light: lightOf(home, now, unread), unread, turnReserve, turnGrant, turnGrants,
     signatures, plansWaiting: planWaits, pendingDesignation,
     // sin la configuración entera el tope es el de fábrica, sin la carpeta de las sesiones no se contó ninguna y sin el
     // registro de aperturas no se cuentan las recién abiertas: en los tres casos `capCheck` no sabe si hay lugar
@@ -1844,6 +1850,7 @@ function statusText(s) {
   if (s.pendingDesignation) lines.push(`Designación sin confirmar: la sesión ${label(s.pendingDesignation.sesion)} la anotó a las ${hhmm(s.pendingDesignation.ts)} y no cuenta hasta que el dueño la confirme`);
   lines.push(`Sin nombre puesto por una persona: ${s.unnamed.length ? s.unnamed.join(', ') : 'ninguna'}`);
   if (s.problems.length) lines.push(`No se pudo leer: ${oneLine(s.problems.join(' · ')).slice(0, 300)}`);
+  if (s.unread && s.unread.length) lines.push(`No se pudo mostrar: ${oneLine(s.unread.join(' · ')).slice(0, 300)}`);
   return lines.join('\n');
 }
 

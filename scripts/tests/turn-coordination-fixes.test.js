@@ -186,8 +186,20 @@ test('TCF5 holders y el estado muestran lo que corre sin ocupar el turno, y eso 
   fs.writeFileSync(muerta, JSON.stringify({ pid: Number(path.basename(muerta, '.json')), sid: 's-ana', session: 'Ana', what: 'vieja', at: Date.now() }));
   assert.doesNotMatch(holders(), /vieja/);
   assert.strictEqual(fs.existsSync(muerta), false);
-  // 🔴 mutación: callar la carpeta que no se lee dice «nadie» con corridas en marcha
-  HT.release({ home: m.home, pid: process.pid });
+  // 🔴 mutación: callar la anotación rota de un proceso vivo, o la carpeta que no se lee, dice «nadie» con algo en marcha
+  const rota = path.join(path.dirname(muerta), `${process.pid}.json`);
+  fs.writeFileSync(rota, '{ rota');
+  assert.match(holders(), new RegExp(`no medido: las suites livianas en curso: ${process.pid}\\.json no se puede leer`));
+  assert.strictEqual(fs.existsSync(rota), true, 'no se borra: su proceso vive');
+  // la rota de un proceso que ya no vive se borra callada. 🔴 mutación: no mirar si vive la deja para siempre
+  fs.writeFileSync(muerta, '{ rota');
+  assert.doesNotMatch(holders(), new RegExp(path.basename(muerta)));
+  assert.strictEqual(fs.existsSync(muerta), false);
+  // el estado lo dice sin sumarlo a `problems`, que apaga los frenos de la coordinadora
+  const conRota = C.status({ home: m.home, arnes: m.arnes, env: envOf(COORD), sessionId: COORD });
+  assert.match(conRota.unread.join('\n'), /las suites livianas en curso: \d+\.json no se puede leer/);
+  assert.match(C.statusText(conRota), /No se pudo mostrar: las suites livianas en curso/);
+  assert.doesNotMatch(conRota.problems.join('\n'), /las suites livianas en curso/);
   fs.rmSync(path.dirname(muerta), { recursive: true });
   fs.writeFileSync(path.dirname(muerta), 'no es una carpeta');
   assert.match(holders(), /no medido: las suites livianas en curso .* no se pueden leer/);

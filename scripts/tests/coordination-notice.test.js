@@ -1465,6 +1465,13 @@ test('T1588 Status_CalladaEnLaFila_NoSaleTrabada @T-1588 — sigue a la vista en
   // con el turno de sesión en la mano no espera nada: también sale. 🔴 mutación: `turnQueue` en vez de `giveQueue`
   fs.writeFileSync(path.join(t.state, 'coordination', 'suite-grant.json'), JSON.stringify({ to: 's-fila', at: mins(40), by: COORD, wide: true, until: mins(-60) }));
   assert.ok(C.status(t.opts).busySilent.some((b) => b.session === 'EnFila'), 'con el turno de sesión, sale');
+  // con ese archivo roto no se sabe: sale, y se dice. 🔴 mutación: leerlo como «ningún arrancá» la calla
+  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-grant.json'), '{ rota');
+  const roto = C.status(t.opts);
+  assert.ok(roto.busySilent.some((b) => b.session === 'EnFila'), 'con los «arrancá» ilegibles, sale');
+  assert.match(roto.unread.join('\n'), /quién de las calladas está en la fila \(el archivo de los «arrancá» no se puede leer\)/);
+  // 🔴 mutación: decirlo en `problems` apaga los frenos de cierre de la coordinadora (fillCheck e idleCheck, «estado-ilegible»)
+  assert.deepStrictEqual(roto.problems, s.problems, 'no suma un problema del estado');
   // y la que trabajó después de anotarse. 🔴 mutación: mirar `suiteWaiting` entera, sin sacar a la que trabajó
   fs.rmSync(path.join(t.state, 'coordination', 'suite-grant.json'));
   assert.ok(!C.status(t.opts).busySilent.some((b) => b.session === 'EnFila'), 'sin «arrancá», vuelve a estar en la fila');
