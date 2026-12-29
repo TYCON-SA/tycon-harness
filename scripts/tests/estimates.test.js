@@ -21,6 +21,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CLI = path.join(ROOT, 'scripts', 'lib', 'estimates.js');
+const { fixedDates } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
 const CLAVES = ['v', 'nivel', 'epica', 'historia', 'valor', 'min', 'max', 'unidad', 'supuestos', 'propuesto', 'base', 'quien', 'confirmo', 'ejecucion', 'cuando'];
 const REGISTRO = path.join('.tycon', 'estimates.jsonl');
 
@@ -680,8 +681,9 @@ function estimFueraDeLista(valor, ruta = '$', rutas = []) {
   return fuera;
 }
 
-test('T35 SinNada_IgualQueHoy @story-2.75 @ac-32', () => {
-  // 🔴 rojo: una organización sin `estimates` y un repo sin registro ven algo de estimaciones que AC 32 no lista
+// lo que ve una organización sin `estimates` en un repo sin registro, sin los modos de trabajo o con uno elegido: las dos
+// fechas las fija la prueba, no el arnés
+function sinNada({ conModo }) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 't35-sin-nada-'));
   const rutas = rutasDeLaMaquina(base);
   try {
@@ -708,7 +710,8 @@ test('T35 SinNada_IgualQueHoy @story-2.75 @ac-32', () => {
     git('add', '.');
     git('commit', '-qm', 'inicio');
     const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 't35-sin-nada', TYCON_LANE_LLM: '0',
-      TYCON_HOME: '', TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '' };
+      TYCON_HOME: '', TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '',
+      ...fixedDates({ on: conModo, casa: home, dir: repo, keyDir: base }) };
     const pipeline = (args) => {
       const r = spawnSync(process.execPath, [path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js'), ...args],
         { encoding: 'utf8', env, input: '', cwd: repo });
@@ -719,6 +722,7 @@ test('T35 SinNada_IgualQueHoy @story-2.75 @ac-32', () => {
     // el pipeline: el arranque (lo breve y lo completo) y el set de revisores
     const breve = pipeline(['start', '--story', story, '--repo', repo, '--brief']);
     const completo = JSON.parse(fs.readFileSync(breve.completo, 'utf8'));
+    assert.strictEqual(JSON.stringify(completo).includes('MODO: registrado'), conModo, 'la corrida arrancó con el modo, o sin él, como dice el caso');
     const revisores = pipeline(['advisors', '--repo', repo, '--story', story, '--files', path.join(repo, 'src', 'a.js')]);
     for (const [nombre, salida] of [['start --brief', breve], ['start', completo], ['advisors', revisores]]) {
       assert.deepStrictEqual(estimFueraDeLista(salida, '$', rutas), [], `${nombre}: nombra estimaciones que AC 32 no lista`);
@@ -761,7 +765,13 @@ test('T35 SinNada_IgualQueHoy @story-2.75 @ac-32', () => {
     assert.deepStrictEqual(estimFueraDeLista({ packs_dir: `${clon}/packs` }, '$', [clon]), []);
     assert.deepStrictEqual(estimFueraDeLista({ nota: `${clon}/packs: estimado a ojo` }, '$', [clon]), ['$.nota: <ruta>/packs: estimado a ojo']);
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
-});
+}
+
+// 🔴 rojo: una organización sin `estimates` y un repo sin registro ven algo de estimaciones que AC 32 no lista
+test('T35 SinNada_IgualQueHoy @story-2.75 @ac-32', () => sinNada({ conModo: false }));
+
+// 🔴 rojo: con los modos prendidos, el arranque o los revisores suman algo de estimaciones que AC 32 no lista
+test('T35 ConModoElegido_TampocoSumaEstimaciones @story-2.75 @ac-32', () => sinNada({ conModo: true }));
 
 test('T35 CarpetaConElNombre_NoDaRojo @story-2.75 @ac-32', () => {
   // 🔴 rojo: con la carpeta temporal llamada como la historia, T35 sale roja sin que el código cambie

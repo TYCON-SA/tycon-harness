@@ -57,6 +57,14 @@ status: draft
 # Story 9.9 — de juguete
 '
 
+# mode_dates <T> <valor> — las tres fechas de los modos de trabajo en la copia de $T (scripts/lib/modes-launch.js): `null` es
+# apagado. Si alguna no quedó en ese valor (el archivo cambió de forma), corta: el laboratorio mediría otra cosa.
+mode_dates() {
+  local dates="$1/repo/scripts/lib/modes-launch.js"
+  sed -E "s/^(const MODES_(FROM_HARNESS|FROM_PRODUCTS|PLANNED_PRODUCTS) = ).*;/\1$2;/" "$RAIZ/scripts/lib/modes-launch.js" > "$dates"
+  [ "$(grep -cE "^const MODES_[A-Z_]+ = $2;" "$dates")" = 3 ] || { echo "  MAL  — no pude fijar las fechas de los modos en el laboratorio"; exit 1; }
+}
+
 # ── El laboratorio: la MISMA cadena que en la máquina del dev ─────────────────────────────────
 #   core.hooksPath global → pre-commit global (el delegador) → .githooks/pre-commit del repo
 montar() {
@@ -67,6 +75,9 @@ montar() {
   cp "$HOOK_REPO" "$T/repo/.githooks/pre-commit"; chmod +x "$T/repo/.githooks/pre-commit"
   # el lint de stories vive en scripts/lib/: viaja con la carpeta
   cp -R "$RAIZ/scripts/lib" "$RAIZ/scripts/metrics" "$RAIZ/scripts/ci" "$T/repo/scripts/" 2>/dev/null
+  # la suite mide la cadena de los ganchos, no los modos de trabajo: en el laboratorio sus fechas van apagadas, sean las que
+  # sean las del arnés. Con las fechas prendidas mide C-36
+  mode_dates "$T" null
   # los registros de scripts/ci, en su versión publicada (scripts/publishing/synthetic/): una copia propia del árbol los
   # trae con sus datos, y sus claves contarían como «ya existía» para el freno de nombres en castellano (C-16)
   local s
@@ -941,6 +952,32 @@ if [ -f "$CHECKS" ] && grep -q 'pre-commit-checks' "$DISPATCHER" 2>/dev/null; th
     ok "C-33 T5 frena la parte de skills: el commit NO se crea, con su mensaje y el nombre de la skill"
   else
     mal "C-33 T5 skill ajena: exit $RC · commits ${ANTES}→$(cuantos "$T") — el commit entró o no dijo qué"; sed -n '1,12p' "$T/out.txt"
+  fi
+  rm -rf "$T"
+
+  # C-36 · con los modos de trabajo prendidos: sin modo elegido el commit no se crea, y con el modo elegido entra. El
+  # laboratorio suma lo que scripts/lib/work-modes.js carga del pipeline: sin eso el portón se cae antes de juzgar y el
+  # commit tampoco se crea. Por eso se asserta la regla que frenó, no sólo que frenó. Va con un .md: es cuando corre el portón
+  T=$(mktemp -d); mount_union "$T"; mode_dates "$T" "'2000-01-01'"
+  mkdir -p "$T/repo/skills/tycon-pipeline/scripts/lib"
+  cp "$RAIZ/skills/tycon-pipeline/scripts/lib/"{steps.json,models.js,run-facts.js} "$T/repo/skills/tycon-pipeline/scripts/lib/"
+  ( cd "$T/repo" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "los modos prendidos" \
+      && git checkout -q -b wt/x && echo 'x' > example.md && git add example.md )
+  ANTES=$(cuantos "$T")
+  RC=$(commitear "$T" "sin modo elegido")
+  if [ "$RC" != "0" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q "modo-sin-registro" "$T/out.txt"; then
+    ok "C-36 con los modos prendidos y sin modo elegido: el commit NO se crea y dice que falta el modo (exit $RC)"
+  else
+    mal "C-36 sin modo elegido: exit $RC · commits ${ANTES}→$(cuantos "$T") — entró, o frenó por otra cosa"; grep -v '^ℹ' "$T/out.txt" | tail -14
+  fi
+  node -e 'require(process.argv[1]).fixedDates({ on: true, casa: process.argv[2], dir: process.argv[3], keyDir: process.argv[2] })' \
+    "$RAIZ/skills/tycon-pipeline/scripts/tests/lib/mode-run.js" "$T/casa" "$T/repo"
+  ( cd "$T/repo" && git add .tycon/work-mode-choices )
+  RC=$(commitear "$T" "con el modo elegido")
+  if [ "$RC" = "0" ] && [ "$(cuantos "$T")" = "$((ANTES + 1))" ]; then
+    ok "C-36 el espejo: con el modo elegido en el mismo commit, entra (exit 0)"
+  else
+    mal "C-36 con el modo elegido: exit $RC · commits ${ANTES}→$(cuantos "$T") — no entró"; grep -v '^ℹ' "$T/out.txt" | tail -14
   fi
   rm -rf "$T"
 
