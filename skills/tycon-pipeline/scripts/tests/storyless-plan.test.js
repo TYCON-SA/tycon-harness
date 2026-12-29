@@ -30,6 +30,9 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T23  el freno real (story-gate-io evaluate) frena con el plan pendiente y deja pasar aprobado
  *   T24  las ramas de aprobar que no aprueban (sin cita, sin secciones, plan que cambia, vía sin persona, otro repo) y el «ya aprobó»
  *   T25  un modo con plan y un repo que no se encuentra frena: git que falla no es «sin plan»
+ *   T26  manifiestos sueltos en la raíz, carpetas del plan y «./»
+ *   T27  el flujo entero: freno, plan, cuadro, firma real en otro proceso, freno otra vez, plan que cambia y pedido
+ *   T28  una ruta del plan que sale del repo («../») no es del plan
  *
  * stable-data: cada prueba arma su casa, su repo de git y su estado en temporales; nunca toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/storyless-plan.test.js < /dev/null
@@ -569,6 +572,46 @@ test('T26 RutasDelPlan_ManifiestosSueltosCarpetasYPuntoBarra', () => {
     }
     fs.rmSync(SP.planPath(dir, sid), { force: true });
   }
+});
+
+test('T27 ElFlujoEntero_FrenoPlanCuadroFirmaRealYPedido', () => {
+  // de punta a punta, como lo vive la persona: el freno real, el plan, el cuadro, la firma en otro proceso por la
+  // ventana, el freno otra vez, el plan que cambia y lo que dice el pedido
+  const SS = require(path.join(RAIZ, 'scripts', 'lib', 'signature-sources.js'));
+  const h = tmp('slp-casa-');
+  const dir = repo();
+  const estado = estadoDe(h);
+  const a = path.join(dir, 'src', 'a.js');
+  carril(estado, 's27', dir, { workMode: modo(CON_PLAN) });
+  const freno = () => io.evaluate({ filePath: a, sessionId: 's27', cwd: dir, stateDir: estado, installedRoots: [] }).verdict;
+  // 1. sin plan, el código frena y la salida dice dónde escribirlo
+  const v1 = freno();
+  assert.equal(v1.kind, 'storyless-plan');
+  assert.match(v1.reason, /«Armar el plan» falta/);
+  // 2. con el plan, el cuadro lo muestra y el código sigue frenado hasta la firma
+  escribirPlan(dir, 's27');
+  const palabras = ['complete-step', 'approve-plan', '--approved', 'sí, va'];
+  const cuadro = SS.partesDe({ firma: 'plan-approval', palabras, cwd: dir, marcador: null, estado, destino: 's27' });
+  assert.deepEqual(cuadro.queHace, ['cambia el combo de clientes']);
+  assert.match(freno().reason, /«Aprobar el plan» sigue pendiente/);
+  // 3. la firma de verdad, en otro proceso: marker.js con la ventana de permiso
+  const r = spawnSync(process.execPath, [MARKER, ...palabras], { cwd: dir, encoding: 'utf8', env: conVentana(entorno(h, 's27')), windowsHide: true, input: '' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  // 4. aprobado, el freno deja pasar y el pedido lo dice
+  assert.notEqual(freno().kind, 'storyless-plan');
+  assert.equal(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js'] })[0], 'Aprobó el plan: una persona');
+  // 5. el plan cambia después: el código vuelve a frenar y el pedido no dice «aprobó» a secas
+  escribirPlan(dir, 's27', `${PLAN}- src/b.js\n`);
+  assert.match(freno().reason, /el plan cambió desde que se aprobó/);
+  assert.match(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: ['src/a.js'] })[0], /el plan cambió después/);
+});
+
+test('T28 RutaDelPlanQueSaleDelRepo_NoEsDelPlan', () => {
+  const dir = repo();
+  const texto = '# Plan\n\n## Archivos\n\n- ../otro/package.json\n- src/../../fuera.js\n- src/a.js\n';
+  assert.deepEqual(SP.archivosDelPlan({ texto, repo: dir, adhoc: null }), ['src/a.js']);
+  // y un archivo de dependencias de afuera no cuenta como «cambia dependencias»
+  assert.equal(SP.medirReglas({ repo: dir, texto, adhoc: null }).dependencias.archivo, null);
 });
 
 test('T20 ElCuadroDeLaFirma_SinCorrida_MuestraElPlanDelCaminoCorto', () => {

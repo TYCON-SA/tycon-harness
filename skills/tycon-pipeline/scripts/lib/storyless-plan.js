@@ -170,9 +170,9 @@ function archivosDelPlan({ texto, repo, adhoc, conLista = true }) {
   }
   const lista = conLista && adhoc && Array.isArray(adhoc.allowedFiles) ? adhoc.allowedFiles : [];
   const R = require('./path-resolver.js');
-  // una ruta absoluta fuera del repo no es del plan; una relativa, sin el «./» del principio
+  // una ruta fuera del repo no es del plan, tampoco una relativa que sale con «../»; una relativa, sin el «./» del principio
   const rel = (f) => {
-    if (!path.isAbsolute(f)) return R.slashPath(f).replace(/^(?:\.\/)+/, '') || null;
+    if (!path.isAbsolute(f)) return R.isInside(path.resolve(repo, f), repo) ? R.slashPath(f).replace(/^(?:\.\/)+/, '') || null : null;
     return R.isInside(f, repo) ? R.slashPath(path.relative(repo, f)) : null;
   };
   return [...new Set([...delPlan, ...lista].map(rel).filter(Boolean))];
