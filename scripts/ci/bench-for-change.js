@@ -62,6 +62,13 @@ const PRE_PUSH_SUITES = [
   'scripts/tests/home-command.test.js',
   'scripts/tests/platform-texts.test.js',
   'scripts/tests/brakes-path-shape.test.js',
+  'scripts/tests/quality-on-touch.test.js',
+  'scripts/tests/growth-census.test.js',
+  'scripts/tests/slow-suites-goal.test.js',
+  'scripts/tests/team-log-citations.test.js',
+  'scripts/tests/pieces-cards.test.js',
+  'scripts/tests/script-output.test.js',
+  'scripts/tests/escape-expiry.test.js',
 ];
 
 /** Carpetas de `scripts/tests/` que el código del banco lee: nada de adentro se saltea. */
