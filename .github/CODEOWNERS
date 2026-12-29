@@ -462,6 +462,7 @@
 /scripts/site/deploy/update-site.js @TYCON-SA/harness-owners
 /scripts/site/language.js @TYCON-SA/harness-owners
 /scripts/site/latest-release.js @TYCON-SA/harness-owners
+/scripts/site/mode-changes.js @TYCON-SA/harness-owners
 /scripts/site/oidc.js @TYCON-SA/harness-owners
 /scripts/site/operations-copy.js @TYCON-SA/harness-owners
 /scripts/site/session.js @TYCON-SA/harness-owners
@@ -473,6 +474,7 @@
 /scripts/site/tabs/findings.js @TYCON-SA/harness-owners
 /scripts/site/tabs/how-it-works.js @TYCON-SA/harness-owners
 /scripts/site/tabs/runs.js @TYCON-SA/harness-owners
+/scripts/site/tabs/work-modes-page.js @TYCON-SA/harness-owners
 /scripts/site/tabs/workdays.js @TYCON-SA/harness-owners
 /scripts/site/texts.js @TYCON-SA/harness-owners
 /scripts/site/views.js @TYCON-SA/harness-owners

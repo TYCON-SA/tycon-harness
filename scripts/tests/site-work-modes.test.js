@@ -297,11 +297,11 @@ test('T10 Ficha_NoPrometeLoQueNoHace @story-9.16 @ac-10 — lo que sólo se guar
   for (const s of liv.drawing.steps) assert.doesNotMatch(sinMarcas(dibujo(org, 'revision-liviana', s.id)), /deleg/i, `${s.id}: ninguna mención a delegar`);
 });
 
-test('T11 Panel_DatosDelModoYLoDeSiempre @story-9.16 @ac-11 — nombre, frase, historia, si pasa primero, sus pasos; abajo, lo de siempre', () => {
+test('T11 Panel_DatosDelModoYLoDeSiempre @story-9.16 @ac-11 — nombre, frase, si pasa primero, sus pasos; abajo, lo de siempre', () => {
   const { modos } = modelo(null);
   const urgencia = sinMarcas(dibujo(modos, 'urgent'));
   assert.ok(urgencia.includes(T('editorModos.pasaPrimero')), 'Urgencia pasa primero en la fila');
-  assert.ok(urgencia.includes(T('editorModos.historia.none')), 'sin historia');
+  assert.doesNotMatch(urgencia, /[Cc]on historia|[Ss]in historia/, 'el panel no habla de si hay historia');
   const prendidos = modos.list.find((x) => x.key === 'urgent').drawing.steps.filter((s) => s.on).length;
   assert.ok(urgencia.includes(T('editorModos.nPasos', { n: prendidos })), 'la cuenta es la de las tarjetas prendidas');
   assert.ok(sinMarcas(dibujo(modos, 'new-feature')).includes(T('editorModos.esPredeterminado')), 'el predeterminado lo dice');
