@@ -100,11 +100,13 @@ function leerAprobacion(stateDir, numero) {
  * persona, para este plan (su huella), este repo y esta rama.
  */
 function estadoDelPlan({ stateDir, numero, adhoc, abs = null }) {
-  const repo = repoDelCarril(adhoc, abs);
-  if (!repo) return { aplica: false };
+  // el modo primero: viene en el carril y no necesita el repo. Un modo con plan y un repo que no se encuentra frena, no
+  // deja pasar: git que falla no es «sin plan»
   const m = modoDelCarril({ adhoc });
-  if (m.error) return { error: `no pude leer el modo de trabajo de la rama (${m.error})`, repo };
+  if (m.error) return { error: `no pude leer el modo de trabajo de la rama (${m.error})` };
   if (!pidePlan(m.workMode)) return { aplica: false };
+  const repo = repoDelCarril(adhoc, abs);
+  if (!repo) return { error: `no encuentro el repo del camino corto (${(adhoc && adhoc.cwd) || 'sin copia'})`, sinRepo: true };
   let rama = null;
   try { rama = RM().branchOf(repo); } catch (_) { rama = null; }
   const ruta = planPath(repo, numero);
@@ -134,6 +136,11 @@ function frenoDeEdicion({ stateDir, numero, adhoc, abs }) {
   if (!adhoc || !adhoc.reason || adhoc.ciRojo) return null;
   let e;
   try { e = estadoDelPlan({ stateDir, numero, adhoc, abs }); } catch (err) { e = { error: `no pude saber si este cambio lleva plan (${primera(err)})` }; }
+  if (e.error && e.sinRepo) {
+    return { kind: FRENO_PLAN, reason: e.error,
+      salida: [`${e.error}: sin el repo no sé dónde está el plan de este cambio sin historia, así que el código sigue frenado.`,
+        'Revisá que la copia del camino corto exista y sea un repo de git. Si se movió, el camino corto se cierra y se abre otra vez desde la copia, y eso lo firma la persona.'] };
+  }
   if (e.error) {
     return { kind: FRENO_MODO, reason: e.error,
       salida: [`${e.error}: sin saber el modo, no sé si este cambio sin historia lleva plan.`,
@@ -334,12 +341,14 @@ function lineasDelPedido({ stateDir, repo, rama, tocados = null, owed = null }) 
     return [`Aprobó el plan: no se pudo leer quién (${e.code || primera(e)})`];
   }
   const deEste = [];
+  let ilegibles = 0;
   for (const n of nombres) {
     let ap;
-    try { ap = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch (_) { continue; }
+    try { ap = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch (_) { ilegibles += 1; continue; }
     if (ap && real(ap.repo || '') === real(repo) && (ap.rama || null) === (rama || null)) deEste.push(ap);
   }
-  if (!deEste.length) return [];
+  // una aprobación que no se lee puede ser la de este cambio: el pedido no calla, dice que no lo sabe
+  if (!deEste.length) return ilegibles ? [`Aprobó el plan: no se pudo leer quién (${ilegibles} aprobación(es) ilegible(s))`] : [];
   const ap = deEste.sort((a, b) => String(a.en).localeCompare(String(b.en))).pop();
   const ahora = ap.plan ? leerPlan(path.join(repo, ap.plan)) : { texto: null };
   const codigo = (f) => require('./run-size.js').classifyFile(f).kind === 'code' && !require('./code-files.js').isTestFile(f);

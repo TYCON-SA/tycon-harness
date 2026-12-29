@@ -27,6 +27,9 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T20  el cuadro de la firma, sin corrida, muestra el plan del camino corto
  *   T21  un camino corto cerrado y abierto otra vez con el mismo número no hereda la aprobación; ampliarlo, sí
  *   T22  sin ver el plan no se aprueba (ventana, «aprobado» escrito, terminal) y el mensaje lo muestra entero; por el cuadro, sí
+ *   T23  el freno real (story-gate-io evaluate) frena con el plan pendiente y deja pasar aprobado
+ *   T24  las ramas de aprobar que no aprueban (sin cita, sin secciones, plan que cambia, vía sin persona, otro repo) y el «ya aprobó»
+ *   T25  un modo con plan y un repo que no se encuentra frena: git que falla no es «sin plan»
  *
  * stable-data: cada prueba arma su casa, su repo de git y su estado en temporales; nunca toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/storyless-plan.test.js < /dev/null
@@ -466,6 +469,78 @@ test('T22 SinVerElPlan_NoSeAprueba_YElMensajeLoMuestra', () => {
   assert.match(rd.mensajes[0], /no tengo cómo saber si la persona vio el plan/);
   // y la lectura de la conversación la carga quien llama, no esta pieza (person-ok.js la cargan sólo piezas fijas)
   assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'lib', 'storyless-plan.js'), 'utf8'), /require\([^)]*person-ok/);
+});
+
+test('T23 ElFrenoReal_ConPlanPendiente_FrenaYAprobadoPasa', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  const a = path.join(dir, 'src', 'a.js');
+  carril(estado, 's23', dir, { workMode: modo(CON_PLAN) });
+  const real = () => io.evaluate({ filePath: a, sessionId: 's23', cwd: dir, stateDir: estado, installedRoots: [] });
+  // el borde de verdad (story-gate-io), no la condición repetida en la prueba
+  assert.equal(real().verdict.kind, 'storyless-plan');
+  escribirPlan(dir, 's23');
+  assert.equal(real().verdict.kind, 'storyless-plan', 'con el plan escrito y sin aprobar, sigue frenado');
+  assert.equal(aprobarCon(estado, 's23', dir, 'click').r.codigo, 0);
+  assert.notEqual(real().verdict.kind, 'storyless-plan', 'aprobado, el plan no frena');
+  // sin modo, el freno real no mira el plan
+  const otro = tmp('slp-estado-');
+  carril(otro, 's23b', dir);
+  assert.notEqual(io.evaluate({ filePath: a, sessionId: 's23b', cwd: dir, stateDir: otro, installedRoots: [] }).verdict.kind, 'storyless-plan');
+});
+
+test('T24 Aprobar_LasRamasQueNoApruebanYElYaAprobado', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's24', dir, { workMode: modo(CON_PLAN) });
+  // sin la cita y sin la terminal: no hay aprobación que pedir
+  escribirPlan(dir, 's24');
+  assert.match(aprobarCon(estado, 's24', dir, 'click', { cita: null }).r.mensajes[0], /falta la aprobación de la persona/);
+  // un plan sin sus secciones no se aprueba
+  escribirPlan(dir, 's24', '# Plan\n\nhago cosas\n');
+  assert.equal(aprobarCon(estado, 's24', dir, 'click').r.codigo, 1);
+  // el plan que cambia mientras se pide la firma no se aprueba
+  escribirPlan(dir, 's24');
+  // (la firma de verdad sale con lo que contesta el chequeo previo: acá se mira esa respuesta)
+  let cambio = null;
+  SP.aprobar({ stateDir: estado, sesion: 's24', paso: 'approve-plan', cita: 'sí', cwd: dir, conversacion: () => ({ legible: true, mostrado: true }),
+    firmar: (_r, antes) => { escribirPlan(dir, 's24', `${PLAN}- src/b.js\n`); cambio = antes('click'); return cambio && cambio.codigo ? { negada: cambio } : { via: 'click' }; } });
+  assert.equal(cambio && cambio.codigo, 1);
+  assert.match(cambio.motivo, /el plan cambió mientras se pedía la firma/);
+  assert.equal(fs.existsSync(SP.approvalPath(estado, 's24')), false);
+  // el chequeo previo niega solo una vía sin persona, antes de gastar el pedido
+  escribirPlan(dir, 's24');
+  let previo = null;
+  SP.aprobar({ stateDir: estado, sesion: 's24', paso: 'approve-plan', cita: 'sí', cwd: dir, conversacion: () => ({ legible: true, mostrado: true }),
+    firmar: (_r, antes) => { previo = antes('delegacion'); return { via: 'click' }; } });
+  assert.equal(previo && previo.codigo, 2, 'el chequeo previo niega la delegación');
+  // aprobado y sin cambios: no se pide otra firma
+  fs.rmSync(SP.approvalPath(estado, 's24'), { force: true });
+  assert.equal(aprobarCon(estado, 's24', dir, 'click').r.codigo, 0);
+  const otraVez = aprobarCon(estado, 's24', dir, 'click');
+  assert.equal(otraVez.llamada, null, 'no se pide otra firma');
+  assert.match(otraVez.r.mensajes[0], /ya lo aprobó una persona/);
+  // una aprobación de otro repo no vale
+  const ap = JSON.parse(fs.readFileSync(SP.approvalPath(estado, 's24'), 'utf8'));
+  fs.writeFileSync(SP.approvalPath(estado, 's24'), JSON.stringify({ ...ap, repo: tmp('slp-otro-') }));
+  assert.match(decidir(estado, 's24', dir, path.join(dir, 'src', 'a.js')).reason, /de otro repo o de otra rama/);
+});
+
+test('T25 ModoConPlan_SinRepo_Frena', () => {
+  const estado = tmp('slp-estado-');
+  const suelto = tmp('slp-suelto-'); // no es un repo de git
+  const f = path.join(suelto, 'a.js');
+  carril(estado, 's25', suelto, { workMode: modo(CON_PLAN), cwd: path.join(suelto, 'no-existe') });
+  const v = SP.frenoDeEdicion({ stateDir: estado, numero: 's25', adhoc: io.readAdhoc(estado, 's25'), abs: f });
+  assert.equal(v && v.kind, 'storyless-plan', 'git que no encuentra el repo no es «sin plan»');
+  assert.match(v.reason, /no encuentro el repo del camino corto/);
+  // una aprobación que no se lee: el pedido dice que no sabe quién aprobó, no calla
+  fs.mkdirSync(path.join(estado, 'storyless-plan'), { recursive: true });
+  fs.writeFileSync(SP.approvalPath(estado, 's25'), '{ roto');
+  assert.deepEqual(SP.lineasDelPedido({ stateDir: estado, repo: suelto, rama: 'wt/x' }), ['Aprobó el plan: no se pudo leer quién (1 aprobación(es) ilegible(s))']);
+  // sin modo con plan, sin repo sigue como hoy
+  carril(estado, 's25b', suelto, { cwd: path.join(suelto, 'no-existe') });
+  assert.equal(SP.frenoDeEdicion({ stateDir: estado, numero: 's25b', adhoc: io.readAdhoc(estado, 's25b'), abs: f }), null);
 });
 
 test('T20 ElCuadroDeLaFirma_SinCorrida_MuestraElPlanDelCaminoCorto', () => {
