@@ -181,15 +181,31 @@ test('OpenRuns_Choose_ConUnaHistoriaAbiertaSinModo_TampocoBaja @story-9.24 @ac-2
   const E = openStory('s-choose');
   fs.writeFileSync(path.join(E.dir, 'src', 'a.js'), 'module.exports = 3;\n');
   // lo corre otra sesión, parada en la misma rama
-  const choose = () => WMC.choose({ repo: E.dir, casa: E.casa, sesion: 's-otra' });
+  const choose = (repo = E.dir) => MR.withModes(() => WMC.choose({ repo, casa: E.casa, sesion: 's-otra' }));
   const click = (r, nombre) => MR.clickear(E.casa, 's-otra', r.cuadro.questions[0].question, nombre, Date.now());
-  click(choose(), 'Mejora');
-  const r = choose();
-  assert.equal(r.ok, false, JSON.stringify(r.registro && r.registro.nombre));
-  assert.match(r.motivo, /bajar de modo sólo vale antes de programar/);
-  assert.deepEqual(WMC.read({ repo: E.dir, casa: E.casa }).aceptados, []);
+  // también con la carpeta escrita con otras mayúsculas, donde el disco no las distingue
+  const otraCaja = path.join(path.dirname(E.dir), path.basename(E.dir).toUpperCase());
+  assert.notEqual(otraCaja, E.dir);
+  for (const carpeta of fs.existsSync(otraCaja) ? [E.dir, otraCaja] : [E.dir]) {
+    click(choose(carpeta), 'Mejora');
+    const r = choose(carpeta);
+    assert.equal(r.ok, false, `${carpeta}: ${r.registro && r.registro.nombre}`);
+    assert.match(r.motivo, /bajar de modo sólo vale antes de programar/);
+    assert.deepEqual(WMC.read({ repo: E.dir, casa: E.casa }).aceptados, []);
+  }
   click(choose(), 'Funcionalidad nueva');
   assert.equal(choose().ok, true);
+});
+
+test('OpenRuns_Choose_SinFechas_EligeComoHoy @story-9.24 @ac-31', () => {
+  // con los modos apagados `choose` destraba un pedido como siempre: la historia abierta no lo frena
+  const E = openStory('s-choose-hoy');
+  fs.writeFileSync(path.join(E.dir, 'src', 'a.js'), 'module.exports = 3;\n');
+  const choose = () => WMC.choose({ repo: E.dir, casa: E.casa, sesion: 's-otra' });
+  MR.clickear(E.casa, 's-otra', choose().cuadro.questions[0].question, 'Mejora', Date.now());
+  const r = choose();
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(r.registro.modo, 'improvement');
 });
 
 test('OpenRuns_Autonoma_SigueConElPredeterminado @story-9.24 @ac-26', () => {

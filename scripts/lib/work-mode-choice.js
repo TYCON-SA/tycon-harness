@@ -388,8 +388,9 @@ function deOtraRama(repo, pendiente, cambio) {
 
 /**
  * ¿Hay una historia ya empezada en `repo` cuyo marcador no tiene modo (se abrió antes de la fecha)? Con `historia` (el
- * arranque y cada paso), ésa; con `deLaRama` (`choose`), la de esta rama. Acá se separan los dos casos: una historia que
- * recién arranca no tiene marcador y vale el modo que elija la persona; una empezada sin modo no baja con código escrito.
+ * arranque y cada paso), ésa; con `deLaRama` (`choose`, con los modos prendidos), la de esta rama. Acá se separan los dos
+ * casos: una historia que recién arranca no tiene marcador y vale el modo que elija la persona; una empezada sin modo no
+ * baja con código escrito.
  * El camino corto no la mira: su modo no se lo lleva la historia. Un marcador que no se lee no dice de qué repo es.
  */
 function historiaAbiertaSinModo({ repo, casa, base, historia, deLaRama }) {
@@ -398,7 +399,7 @@ function historiaAbiertaSinModo({ repo, casa, base, historia, deLaRama }) {
   let archivos;
   try { archivos = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (_) { return false; }
   return archivos.map((f) => rutas().nativeRecord(leerJson(path.join(dir, f)))).some((m) => m && m.storyId && !m.workMode && m.repoPath
-    && real(m.repoPath) === repo && (historia == null ? historiaDeLaRama(repo, m, base) : String(m.storyId) === String(historia)));
+    && rutas().samePath(real(m.repoPath), repo) && (historia == null ? historiaDeLaRama(repo, m, base) : String(m.storyId) === String(historia)));
 }
 
 /**
@@ -1173,7 +1174,7 @@ function choose(o = {}) {
       ? `No pude medir si el cambio toca de dónde sale un dato (${n.ciego}): sólo los modos con revisores`
       : `El cambio toca ${n.archivo} (${n.says}): sólo los modos con revisores`;
   }
-  const opciones = { ...o, repo, base, live: true, cambio: o.cambio || ramaDe(repo), modos, porque, presente: true, sinPendiente: true, deLaRama: true, presencia: { causa: null } };
+  const opciones = { ...o, repo, base, live: true, cambio: o.cambio || ramaDe(repo), modos, porque, presente: true, sinPendiente: true, deLaRama: liveIn(repo), presencia: { causa: null } };
   const r = record(opciones);
   if (r.ok || !r.sinClick) return r;
   const c = askFor(opciones);
