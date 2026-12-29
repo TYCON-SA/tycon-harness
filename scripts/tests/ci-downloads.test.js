@@ -854,8 +854,10 @@ test('T30 CiCheckout_OwnTimeout @ficha-T-2416', () => {
 // Lo que hace actions/checkout cuando git falla al bajar: tres intentos, con hasta 20 s entre uno y otro
 const CHECKOUT_TRIES = 3;
 const CHECKOUT_WAIT_S = 20;
+// bytes por segundo: con mucho menos, una conexión casi muda no se corta; con mucho más, se corta una lenta y sana
+const SPEED_LIMIT = 1000;
 /** Los renglones de los checkout sin el corte por velocidad, o cuyos intentos no entran en el tope de su paso. */
-const waitsForever = (text) => checkoutSteps(text).filter(({ cap, speed }) => !(speed.LIMIT > 0 && speed.TIME > 0
+const waitsForever = (text) => checkoutSteps(text).filter(({ cap, speed }) => !(speed.LIMIT === SPEED_LIMIT && speed.TIME > 0
   && cap * 60 > CHECKOUT_TRIES * speed.TIME + (CHECKOUT_TRIES - 1) * CHECKOUT_WAIT_S)).map((c) => c.line);
 
 // 🔴 Falla con: un checkout sin una de las dos variables o con ellas fuera de su `env:`, o con un corte tan largo que el
@@ -873,9 +875,9 @@ test('T31 CiCheckout_MutedDownloadFails @ficha-T-2416', () => {
         const at = rows.findIndex((row, i) => i >= c.line && row.includes(`GIT_HTTP_LOW_SPEED_${name}: `));
         const without = rows.filter((_, i) => i !== at).join('\n');
         assert.deepStrictEqual(waitsForever(without), [c.line], `${rel}: el checkout ${k + 1} sin ${name}`);
-        if (name === 'LIMIT') continue;
-        rows[at] = `          GIT_HTTP_LOW_SPEED_TIME: ${c.cap * 20}`;
-        assert.deepStrictEqual(waitsForever(rows.join('\n')), [c.line], `${rel}: el checkout ${k + 1} con un corte que no deja lugar a los tres intentos`);
+        // un límite que no corta una conexión casi muda, o un plazo que no deja lugar a los tres intentos
+        rows[at] = `          GIT_HTTP_LOW_SPEED_${name}: ${name === 'LIMIT' ? 1 : c.cap * 20}`;
+        assert.deepStrictEqual(waitsForever(rows.join('\n')), [c.line], `${rel}: el checkout ${k + 1} con ${rows[at].trim()}`);
       }
     });
   }
@@ -940,7 +942,7 @@ test('T32 MutedDownload_CutAndRetried @ficha-T-2416', async (t) => {
     p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code) => { clearTimeout(clock); done({ code, err, waited }); });
   });
-  const cut = (seconds) => ({ GIT_HTTP_LOW_SPEED_LIMIT: '1000', GIT_HTTP_LOW_SPEED_TIME: seconds });
+  const cut = (seconds) => ({ GIT_HTTP_LOW_SPEED_LIMIT: String(SPEED_LIMIT), GIT_HTTP_LOW_SPEED_TIME: seconds });
   const alone = await download({}, 3000);
   assert.ok(alone.waited, `sin el corte, la descarga muda no espera: esta prueba no mide nada (${alone.err})`);
   // en una máquina cargada git puede cortar antes, esperando la primera respuesta: también es una conexión muda
