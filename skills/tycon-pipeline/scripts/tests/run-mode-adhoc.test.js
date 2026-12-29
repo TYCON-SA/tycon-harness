@@ -58,7 +58,7 @@ const laneGate = require(LANE);
 const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
 const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
-const { datesCode } = require('./lib/mode-run.js');
+const { datesCode, withModes } = require('./lib/mode-run.js');
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const { sinLaMaquina } = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
 const CUENTA = path.join(__dirname, 'lib', 'account-home-stub.js');
@@ -160,12 +160,13 @@ function pedir(h, sid, dir, pedido, o = {}) {
   const env = conVentana({ ...entorno(h, sid, o), TYCON_REPOS_ROOT: repos }, o.ventana);
   return spawnSync(process.execPath, [MARKER, 'adhoc', 'set', JSON.stringify(pedido), ...(o.args || [])], { cwd: dir, encoding: 'utf8', env, windowsHide: true });
 }
-/** El archivo que se carga antes del guion y prende los modos (la fecha de salida, 9.24): en el arnés siguen apagados. */
-function modosPrendidos(raiz) {
-  const f = path.join(raiz, 'modos-prendidos.js');
-  fs.writeFileSync(f, `'use strict';\n${datesCode(true)}\n`);
+/** El archivo que se carga antes del guion y prende los modos (o los apaga, con `on` en false), sea cual sea el día. */
+function modosPrendidos(raiz, on = true) {
+  const f = path.join(raiz, `modos-${on ? 'prendidos' : 'apagados'}.js`);
+  fs.writeFileSync(f, `'use strict';\n${datesCode(on)}\n`);
   return f;
 }
+const modosApagados = (raiz) => modosPrendidos(raiz, false);
 /** El click en el cuadro que arma `adhoc set`, anotado como lo anota el gancho para `sesion`, sin registrar nada todavía. */
 function clickDelCuadro(casa, dir, nombre, sesion) {
   const ahora = Date.now();
@@ -641,7 +642,7 @@ test('AdhocSet_Delegado_Apagado_NadaCambia', () => {
   const h = tmp('home-');
   const dir = repo(raiz);
   deNoche(h);
-  const r = pedir(h, 's-noche', dir, DE_NOCHE, { preload: [avisoEntregado(raiz)], ventana: { delegadaPor: 'ses-coord' } });
+  const r = pedir(h, 's-noche', dir, DE_NOCHE, { preload: [avisoEntregado(raiz), modosApagados(raiz)], ventana: { delegadaPor: 'ses-coord' } });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /modo de trabajo/);
   assert.equal(carrilDe(h, 's-noche').workMode, undefined);
@@ -706,7 +707,7 @@ test('AdhocSet_Delegado_MejoraEnOtraTanda_NoAbreElSegundo', () => {
   assert.match(r.stderr, /la rama ya tiene «Mejora», que lleva historia/);
   assert.equal(carrilDe(h, 's-otra'), null);
   // apagados, el registro de la rama sigue valiendo como sin esto
-  const apagado = pedir(h, 's-otra', dir, DE_NOCHE, { ...o, preload: [avisoEntregado(raiz)] });
+  const apagado = pedir(h, 's-otra', dir, DE_NOCHE, { ...o, preload: [avisoEntregado(raiz), modosApagados(raiz)] });
   assert.equal(apagado.status, 0, apagado.stderr);
   assert.equal(carrilDe(h, 's-otra').workMode.id, 'small-change');
 });
@@ -912,7 +913,7 @@ test('Carril_SinModo_GuardaYEsperaEnElPedido @story-9.24 @ac-27', () => {
   const h = tmp('home-');
   const dir = repo(raiz);
   const abrir = (sid, o) => { const r = pedir(h, sid, dir, PEDIDO, o); assert.equal(r.status, 0, r.stderr); return r.stderr; };
-  assert.doesNotMatch(abrir('s24'), /modo de trabajo/, 'sin la fecha no pregunta');
+  assert.doesNotMatch(abrir('s24', { preload: [modosApagados(raiz)] }), /modo de trabajo/, 'sin la fecha no pregunta');
   const antes = carrilDe(h, 's24');
   const prendidos = { preload: [modosPrendidos(raiz)] };
   // con la persona, sale el cuadro entero y el arreglo sigue abierto igual
@@ -1548,8 +1549,10 @@ test('ModosApagadosPorFecha_ElArregloAbiertoConModo_SiguePidiendoLoSuyo', () => 
   // las pruebas en verde sobre lo de ahora: lo único que falta es lo del modo
   const B = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
   IO.writeAdhoc(estadoDe(E.h), 's1', { ...c, pruebas: { codigo: 0, cuantas: 1, salida: SALIDA_VERDE, comando: 'node --test', huella: B.huellaDelCarril(c), at: new Date().toISOString() } });
-  assert.equal(WMC.LIVE, false, 'las fechas están vacías');
-  const t = String((guardar(E.dir, 's1', E.h) || {}).texto);
+  const t = withModes(() => {
+    assert.equal(WMC.LIVE, false, 'las fechas están vacías');
+    return String((guardar(E.dir, 's1', E.h) || {}).texto);
+  }, false);
   for (const falta of ['los revisores', 'la revisión a fondo', 'la prueba en vivo']) assert.ok(t.includes(falta), `${falta}: ${t}`);
 });
 
