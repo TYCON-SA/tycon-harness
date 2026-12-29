@@ -39,7 +39,7 @@ const DIA_MS = 86400000;
 const CONSTANTE = /^\s*const ([A-Z][A-Z0-9_]*)\s*=\s*'(\d{4}-\d{2}-\d{2})(?:T[0-9:.]+Z)?';/;
 const NO_ES_PLAZO = /VERSION|^API$|FIJO/;
 const TOPE_SUITE_MS = 10 * 60 * 1000;
-const LEJOS = '9999-12-31';
+const LEJOS = `9999-12-31`; // con acentos graves: entre comillas, CONSTANTE la tomaría por un corte corrido sin reponer
 
 const esPrueba = (f) => /(^|\/)tests?\//.test(f) || /\.test\.(js|sh)$/.test(f) || /(^|\/)fixtures\//.test(f);
 const esCodigo = (f) => (/\.(js|mjs|cjs|sh)$/.test(f) || /(^|\/)\.githooks\//.test(f)) && !/(^|\/)vendor\//.test(f) && !esPrueba(f);

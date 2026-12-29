@@ -307,8 +307,9 @@ function juzgar(h, vigentesDelPedido, { repo, base, staged, aceptados }) {
   if (!pide && p.conConstancia && !(suyos.length && suyos.every((m) => m.vale))) return { perdona: false, nota: `No está la constancia del modo con que corrió la historia (${CARPETA}/historias/), o no es de un modo elegido en este pedido: sin ella no se sabe si traía revisores. Si corrió con un modo que no los trae, commiteá esa constancia.` };
   if (!pide) return { perdona: true, nota: p.dice || null };
   if (pide.ilegible) return { perdona: false, nota: seguro(`No pude leer la constancia ${pide.ilegible}: se pide todo.`) };
-  const sumados = Array.isArray(pide.sumados) && pide.sumados.length ? `, y se le sumó ${pide.sumados.map(require('../../skills/tycon-pipeline/scripts/lib/run-mode.js').stepName).join(', ')}` : '';
-  return { perdona: false, nota: seguro(`La historia va con «${pide.nombre}»${sumados}: se le pide lo de ese modo, no lo del último de la rama.`) };
+  // sólo los que un modo nombra: «Hallazgos» va siempre con «Revisores»
+  const sumados = wm().MODE_STEPS.filter((s) => Array.isArray(pide.sumados) && pide.sumados.includes(s.id)).map((s) => s.name).join(', ');
+  return { perdona: false, nota: seguro(`La historia va con «${pide.nombre}»${sumados && `, y se le sumó ${sumados}`}: se le pide lo de ese modo, no lo del último de la rama.`) };
 }
 
 const ARREGLO = 'Cómo se elige: desde una sesión de Claude Code parada en la rama del pedido, `node <arnés>/scripts/lib/work-mode-choice.js choose --repo <repo> --base origin/<destino>`; desde Codex, en tu terminal, `harness.js sign work-mode`. El archivo que queda en `.tycon/work-mode-choices/` se commitea y se empuja a la rama del pedido.';

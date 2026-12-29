@@ -53,10 +53,11 @@ Ningún modo apaga esto:
 
 Pedís el trabajo como siempre, y cómo lo pedís depende de si tiene una historia:
 
-- **Con historia** (lo usual en «Funcionalidad nueva» y «Mejora»): el trabajo arranca desde una historia. Si todavía no la tenés,
-  pedile al asistente que la escriba («creá una historia para …»), y después: «implementemos la story
-  specs/story-3-2.md».
-- **Sin historia** (lo usual en «Cambio chico» y «Urgencia»): lo pedís directo, por ejemplo «arreglá el texto del botón Guardar».
+- **Con historia**, lo usual en dos modos («Funcionalidad nueva» y «Mejora»): el trabajo arranca desde una historia. Si
+  todavía no la tenés, pedile al asistente que la escriba («creá una historia para …»), y después: «implementemos la
+  story specs/story-3-2.md».
+- **Sin historia**, lo usual en los otros dos («Cambio chico» y «Urgencia»): lo pedís directo, por ejemplo «arreglá el
+  texto del botón Guardar».
 
 Al arrancar, el arnés muestra un cuadro: «¿Con qué modo de trabajo va…?», con cada modo y lo que cuesta. Hacés click en
 uno. El asistente no puede elegir por vos, y la elección queda guardada con el cambio. El cuadro ofrece los mismos modos

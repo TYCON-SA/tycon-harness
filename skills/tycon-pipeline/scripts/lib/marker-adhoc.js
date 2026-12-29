@@ -1670,7 +1670,7 @@ function modoDeLaRama(repo) {
   let ilegible = null;
   const log = (o) => { appendLog('gates.log', o); if (o && o.name === 'mode-read-failed') ilegible = o.error; };
   const RM = require('./run-mode.js');
-  const reg = RM.modeOf({ repo, log });
+  const reg = RM.modeOf({ repo, log, alAbrir: true });
   if (ilegible) return { ilegible };
   if (!reg || !reg.copia) return null;
   return { workMode: RM.workModeOf(reg, { log }), historia: reg.copia.story || 'full', como: reg.como || null, unico: reg.sin_persona_por === 'only-mode', heredado: Boolean(reg.historia) };

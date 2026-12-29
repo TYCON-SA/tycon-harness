@@ -5591,6 +5591,12 @@
       "requiere": []
     },
     {
+      "__nota": "«Preparar el pull request» pide la aprobación del plan según el modo de trabajo (tycon-pipeline/scripts/lib/pipeline-findings.js aprobacionesEnElRepoDeLaStory): sin el paso del plan no la pide; con el plan en el modo o sumado, sin modo, con un registro ilegible o en una corrida vieja, frena; y contesta lo mismo que el portón de la CI sobre el mismo caso. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-approval-by-mode.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",
@@ -8116,6 +8122,12 @@
       "__nota": "scripts/hooks/temp-sweep.js, el barrido diario de las carpetas temporales viejas. Sobre una carpeta de prueba dentro de una carpeta temporal de verdad: borra la carpeta y el archivo viejos con sufijo al azar; deja el nombre que escribe una persona (palabra, fecha, versión) y los de otras aplicaciones; deja lo que cambió dentro del plazo (también por fecha de cambio), lo que tiene un socket, la carpeta de trabajo de un proceso vivo y la que tiene un archivo abierto (con un Node de verdad lanzado ahí), lo de otro usuario, los enlaces, la entrada que otro alcanza con una carpeta donde otro escribe y la que tiene una carpeta ilegible que se deja atravesar; no mira una raíz donde cualquiera escribe sin sticky ni una ruta fuera de las carpetas temporales; sin la lista de procesos vivos no borra; lo que no se deja borrar se nombra; el camino de Windows (cambio de nombre y vuelta) se ejercita en cualquier plataforma; con el tope agotado cuenta pendientes. El gancho como proceso, con un HOME de prueba por caso: dice su línea, sella el día y calla al segundo arranque, --force pasa de nuevo, un sello futuro cuenta como vencido, cortado por el tope vuelve en una hora, los dos interruptores no tocan nada, los valores que no valen se dicen, y suelto (sin la librería del sello) no barre y lo dice. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/temp-sweep.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/lib/session-copies.js y su lugar en scripts/hooks/temp-sweep.js: de las copias de prueba de una sesión de fondo terminada se borra sólo lo que está en un servidor. En una casa de prueba, con sesiones de mentira y un clon con un remoto inventado: un archivo que no está en ningún servidor sobrevive siempre (sin clones, con el clon viejo o roto, con git que no contesta, con un remoto que es una carpeta, con una rama de trabajo, con un remoto fingido); el estado de la sesión, el plazo y los procesos vivos; los parches; el .git con algo propio, caso por caso; los .tar; la nota que rearma la copia, también cortada en cada punto; sin la marca de borrar sólo lista. El gancho como proceso: no espera, lo hace de fondo, lo dice una vez y con menos de 10 GB libres vuelve a la hora. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/session-copies.test.js",
       "requiere": []
     },
     {

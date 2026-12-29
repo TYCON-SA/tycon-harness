@@ -110,6 +110,19 @@ test('T1 GraceDeadlines_List_FindsTheCoreDeadlines — encuentra los plazos de v
   assert.ok(p.every((x) => !/(^|\/)tests?\//.test(x.archivo)), 'las pruebas no tienen plazos');
 });
 
+// 🔴 Falla con: el programa se toma a sí mismo por un corte sin reponer (la fecha lejana es una constante suya) y no mide
+//    nada; o, para no verse, saltea su archivo entero. Con una copia: `check` corre fechas en el árbol de verdad.
+test('T11 GraceDeadlines_ItsOwnFile_IsNotAMovedCutoff — su propia constante no cuenta, y un corte corrido ahí sí', (t) => {
+  const dir = repoDeJuguete(t);
+  const copia = path.join(dir, 'scripts', 'tools', 'grace-deadlines.js');
+  fs.mkdirSync(path.dirname(copia), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'tools', 'grace-deadlines.js'), copia);
+  execFileSync('git', ['add', '-A'], { cwd: dir });
+  assert.deepStrictEqual(G.cortesSinReponer(dir), []);
+  fs.appendFileSync(copia, "const TOY_FROM = '9999-12-31';\n");
+  assert.match(G.cortesSinReponer(dir).join(), /^scripts\/tools\/grace-deadlines\.js:\d+ \(TOY_FROM\)$/);
+});
+
 test('T2 GraceDeadlines_Check_NamesWhatBreaks — nombra las suites que usan la fecha del día, en Node y en el shell', async (t) => {
   const dir = repoDeJuguete(t);
   assert.deepStrictEqual(G.plazos(dir).map((x) => [x.nombre, x.fecha]), [['TOY_FROM', '2030-01-10']]);

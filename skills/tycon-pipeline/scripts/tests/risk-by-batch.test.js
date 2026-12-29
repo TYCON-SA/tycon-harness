@@ -15,6 +15,7 @@
  *   T10 el `sensible:` de arriba marca todas las partes
  *   T11 sin el de arriba, el de una parte marca sólo esa
  *   T13 el pase, su modelo, la revisión de la historia y el tamaño de la corrida, por la historia entera
+ *   T13b lo mismo con los modos de trabajo prendidos y el modo elegido (los demás casos, con las fechas apagadas)
  *   T15 sin parte, como hoy
  *   T16 la revisión del plan lleva la parte y la huella de su lista; si cambian, la aprobación delegada se niega
  *   T34 una parte con un archivo de código de otra parte abierta: inválida; una guía compartida: válida
@@ -34,6 +35,7 @@ const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const pipeline = require(path.join(SCRIPTS, 'pipeline.js'));
 const scope = require(path.join(SCRIPTS, 'lib', 'batch-scope.js'));
+const { fixedDates } = require('./lib/mode-run.js');
 
 const FRENO = 'skills/tycon-pipeline/scripts/lib/story-gate.js';
 const A = 'A-la-guia';
@@ -72,15 +74,18 @@ function repo(texto = historia({ partes: PARTES })) {
 
 // ── la parte, validada ──────────────────────────────────────────────────────────────────────────
 
-function entorno(texto) {
+// sin `conModo`, con las fechas de los modos apagadas; con él, prendidas y con el modo ya elegido para la historia y para
+// su parte A (cada tanda elige el suyo)
+function entorno(texto, { conModo = false } = {}) {
   const { dir, story } = repo(texto);
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'home-')));
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.symlinkSync(RAIZ, path.join(home, '.claude', 'agent-skills'));
   fs.symlinkSync(RAIZ, path.join(home, '.claude', 'tycon-harness'));
   execFileSync('git', ['-C', dir, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-q', '--allow-empty', '-m', 'inicio']);
+  const fechas = fixedDates({ on: conModo, casa: home, dir, keyDir: home, batches: [null, A] });
   const env = (sid) => ({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
-    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '' });
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', ...fechas });
   const correr = (script, args, sid) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid), input: '', cwd: dir });
   const dirEstado = () => [path.join(home, '.tycon', 'state'), path.join(home, '.claude', '.tycon-pipeline')].find((d) => fs.existsSync(path.join(d, 'active')));
   const leer = (sid) => JSON.parse(fs.readFileSync(path.join(dirEstado(), 'active', `${sid}.json`), 'utf8'));
@@ -220,7 +225,7 @@ test('T11 Sensible_DeLaParte_SoloEsa — @story-8.168 @ac-5', () => {
 
 // ── el pase, el modelo y la revisión de la historia: por la historia entera ───────────────────────
 
-test('T13 Pase_PorLaHistoriaEntera_ComoHoy — @story-8.168 @ac-6', () => {
+function pasePorLaHistoriaEntera({ conModo }) {
   const salidas = (E, sid) => {
     const json = (args) => { const r = E.correr('pipeline.js', args, sid); return r.stdout.trim() ? JSON.parse(r.stdout) : { status: r.status, err: r.stderr.slice(0, 200) }; };
     const sinHora = (o) => JSON.parse(JSON.stringify(o, (k, v) => (/^(ts|at|hora|generatedAt)$/.test(k) ? undefined : v)));
@@ -231,10 +236,13 @@ test('T13 Pase_PorLaHistoriaEntera_ComoHoy — @story-8.168 @ac-6', () => {
     };
   };
   // la misma corrida, antes y después de anotar la parte (una historia tiene una sola corrida abierta)
-  const E = entorno();
+  const E = entorno(undefined, { conModo });
   E.arrancar('s13');
   const rc = () => JSON.parse(E.correr('pipeline.js', ['risk-class', '--story', E.story, '--repo', E.dir], 's13').stdout);
+  // con modo, un aviso sale una sola vez por corrida (el techo del nivel): se dice acá, así se compara lo que queda
+  if (conModo) salidas(E, 's13');
   const antes = salidas(E, 's13');
+  assert.strictEqual(antes.historia.model_origin === 'mode', conModo, 'el modelo de la revisión de la historia sale del modo sólo si hay uno');
   assert.strictEqual(rc().risk, 'NORMAL');
   assert.strictEqual(E.correr('marker.js', ['set-batch', A], 's13').status, 0);
   assert.deepStrictEqual(salidas(E, 's13'), antes);
@@ -244,7 +252,9 @@ test('T13 Pase_PorLaHistoriaEntera_ComoHoy — @story-8.168 @ac-6', () => {
   assert.deepStrictEqual(con.batch, { name: A, valid: true });
   // el tamaño que miden el pase y los revisores (sin parte) no cambia
   assert.deepStrictEqual(pipeline.computeRunSize({ story: E.story, repo: E.dir }), pipeline.computeRunSize({ story: E.story, repo: E.dir, batch: undefined }));
-});
+}
+test('T13 Pase_PorLaHistoriaEntera_ComoHoy — @story-8.168 @ac-6', () => pasePorLaHistoriaEntera({ conModo: false }));
+test('T13b Pase_PorLaHistoriaEntera_ConModoElegido — @story-8.168 @ac-6', () => pasePorLaHistoriaEntera({ conModo: true }));
 
 test('T15 SinParte_ComoHoy — @story-8.168 @ac-7', () => {
   for (const texto of [historia({ partes: [] }), historia({ partes: PARTES })]) {

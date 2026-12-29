@@ -251,9 +251,12 @@ function modeOf(o) {
  *
  * Con `historia`, sólo los que valen para ella (`paraLaHistoria`): el de un arreglo de la misma rama no se lo baja.
  * `arranca`: la corrida todavía no cerró ningún paso.
+ *
+ * Con `alAbrir` (un arreglo sin historia), uno ilegible escrito después del que vale cuenta como no poder leer: puede ser el
+ * que la persona acaba de elegir. El que se elige después manda, aunque el roto siga ahí.
  */
 const SIGUE = 'sigue';
-function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = null, historia = null, arranca = false } = {}) {
+function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = null, historia = null, arranca = false, alAbrir = false } = {}) {
   if (!repo) return null;
   const t = tanda == null ? null : String(tanda);
   const queda = (modo, motivo) => log({ name: 'mode-kept', status: 'warning', repo, tanda: t, modo, motivo });
@@ -273,6 +276,8 @@ function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = nul
       log({ name: 'mode-other-branch', status: 'warning', repo, rama: rama || null, tanda: t, otros: aceptados.length - deLaRama.length });
     }
     const [vale = null] = WMC().vigentesDe(deLaRama);
+    const masNuevo = alAbrir && WMC().ilegibleDespues(r.rechazados, vale);
+    if (masNuevo) throw new Error(`no pude leer ${path.basename(masNuevo.archivo)}`);
     if (corrida && (vale || roto) && !deLaRama.some((x) => x.huella_modo === corrida.huella_modo)
       && (!vale || vale.como === 'sin-persona' || Date.parse(vale.en) < Date.parse(corrida.en))) {
       queda(corrida.id, roto ? `no pude leer ${path.basename(roto.archivo)}` : 'su registro no está, y el que hay no lo eligió una persona o es de antes');

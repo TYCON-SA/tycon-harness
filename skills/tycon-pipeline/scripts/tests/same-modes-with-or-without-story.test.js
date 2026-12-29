@@ -46,7 +46,7 @@ function conPruebas() {
 }
 const cerrar = (E, sid, paso) => {
   if (paso === 'run-tests') {
-    const g = spawnSync('bash', [path.join(SCRIPTS, 'test-gate.sh'), E.dir, E.story], { encoding: 'utf8', env: E.env(sid), cwd: E.dir });
+    const g = spawnSync('bash', [path.join(SCRIPTS, 'test-gate.sh'), E.dir, E.story], { encoding: 'utf8', env: { ...E.env(sid), TMPDIR: MR.tmp('sm-gate-') }, cwd: E.dir });
     assert.equal(g.status, 0, g.stdout + g.stderr);
   }
   return E.correr('marker.js', ['complete-step', paso], sid);
@@ -110,7 +110,8 @@ test('Historia_EnUnModoSinHistoria_LoDelicadoSumaSusControles_YElPortonLosVe', (
   assert.ok(h, 'el portón pide los revisores');
   const dicho = h.mensaje.match(/La historia va con «Cambio chico», y se le sumó ([^:]*):/);
   assert.ok(dicho, h.mensaje);
-  assert.deepEqual(dicho[1].split(', '), constancia(E).sumados.map(RM.stepName), 'cada paso con el nombre de las pantallas');
+  // «Hallazgos» no es un paso que un modo prenda: va siempre con «Revisores», y nombrarlo no dice nada más
+  assert.deepEqual(dicho[1].split(', '), constancia(E).sumados.filter((s) => s !== 'findings').map(RM.stepName), 'cada paso con el nombre de las pantallas');
 });
 
 /** Una vuelta de revisores sellada y cerrada, sin hallazgos: lo que hace la corrida antes de «Preparar». */

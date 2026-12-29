@@ -1371,6 +1371,23 @@ test('Record_RepoQueSePublica_UnRegistroViejoConNombre_SeSigueLeyendo', () => {
   assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /· eligió Dev Uno \(click\) · /);
 });
 
+// la misma respuesta que el control de nombres reales, que es quien no deja commitear uno: si cambia sus señales, esto cae
+test('IsPublishedRepo_ContestaLoMismoQueElControlDeNombres', () => {
+  const { isPublishedForm } = require(path.join(ROOT, 'scripts', 'publishing', 'new-names.js'));
+  const senales = ['scripts/setup/public-remotes.json', 'scripts/publishing/denylist.json'];
+  for (const [trae, espera] of [[[], false], [[0], true], [[1], false], [[0, 1], false]]) {
+    const dir = repo();
+    for (const f of trae.map((i) => senales[i])) {
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      fs.writeFileSync(path.join(dir, f), '{}\n');
+    }
+    git(dir, 'add', '.');
+    assert.equal(WMC.isPublishedRepo(dir), espera, trae.join());
+    assert.equal(isPublishedForm(dir, []), espera, trae.join());
+  }
+  assert.equal(WMC.isPublishedRepo(tmp('wmc-sin-git-')), true, 'si no se puede mirar, sin nombres');
+});
+
 test('RecordDelegado_RepoQueSePublica_LaFirmaSeBuscaConLaSesionQueQuedoEnLaMaquina', () => {
   const { casa, tree } = deNoche();
   const dir = repoPublicado();
