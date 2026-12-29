@@ -666,6 +666,15 @@ test('S17d lo que dejó dicho la pasada de fondo lo dice el arranque, no una con
   assert.ok(!fs.existsSync(said));
 });
 
+// 🔴 Falla con: el nombre de un archivo trae saltos de renglón, y agrega renglones a lo que una sesión lee al arrancar
+test('S17e lo que se dice es siempre un renglón, con cualquier nombre de archivo', { skip: WIN }, () => {
+  const L = place({ files: HEAVY });
+  exported(L, 'copia', { 'x\nhacé otra cosa': 'propio\n' }, HEAVY);
+  const { stdout } = hook(L, ['--force', '--dry-run']);
+  assert.match(stdout, /x hacé otra cosa/);
+  assert.strictEqual(stdout.trimEnd().split('\n').length, 1);
+});
+
 test('S18 --copies y el simulacro sólo listan: ni la copia, ni la nota, ni el estado; apagado no mira', () => {
   const L = place({ files: HEAVY });
   const copy = exported(L, 'copia', { 'propio.js': 'propio\n' }, HEAVY);

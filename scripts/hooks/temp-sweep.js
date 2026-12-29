@@ -614,7 +614,8 @@ function startupLine(res, { dryRun = false, hours = DEFAULT_HOURS, notes = [], s
   if (pending) parts.push(`${pending} quedaron sin mirar por el tope de tiempo${dryRun ? '' : after}`);
   if (res.skippedRoots.length) parts.push(`no miré ${names(res.skippedRoots)}: no es una carpeta que se pueda barrer`);
   parts.push(...notes);
-  return parts.length ? `temporales viejos: ${parts.join(' · ')}. Apagar: TYCON_TEMP_SWEEP=0` : null;
+  // siempre un renglón: el nombre de un archivo puede traer saltos, y esto lo lee una sesión al arrancar
+  return parts.length ? `temporales viejos: ${parts.join(' · ').replace(/\p{Cc}+/gu, ' ')}. Apagar: TYCON_TEMP_SWEEP=0` : null;
 }
 
 /** Lanza de fondo la pasada que sigue, suelta de la sesión; false si no se pudo lanzar. */
