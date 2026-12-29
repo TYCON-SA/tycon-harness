@@ -134,6 +134,8 @@ test('Migracion_Nombrada_NoSeDuplica', (t) => {
 
 test('TodosLosComandosDeLaLista_RecibenLaMisma', (t) => {
   const c = corral(t);
+  // una prueba salteada, que `mech-check` señala si el archivo le llega
+  guardar(c.repo, 'saltea una prueba', { [E2E]: "test.skip('alta', async () => {});\n" });
   marcador(c);
   for (const cmd of ['advisors', 'mech-check', 'check-count', 'deep-review-gate']) {
     const r = correr(c, cmd, ['src/a.js']);
