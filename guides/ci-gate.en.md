@@ -584,11 +584,17 @@ harness writes the record with the person's click when the task is assigned, one
 
 ### The three phases
 
-| `MODE_GATE_FROM` | Phase | What it does |
+The date is the one of the repo's group in `scripts/lib/modes-launch.js`: one for the harness repos and another for the
+products. A repo that is not recognized goes with the products. The day starts at 00:00 universal time.
+
+| The group's date | Phase | What it does |
 |---|---|---|
-| `null` (today) | apagado (off) | It does not read the folder: the output and the exit code are the ones from before |
-| a date, and today is earlier | aviso (warn) | It shows the mode and what it lacked, and warns about what is missing; it neither blocks over the mode nor forgives anything |
-| a date, and today is that day or later | freno (block) | It blocks what is missing and stops asking for what the mode does not have |
+| `null` (today), or more than three days away | apagado (off) | It does not read the folder: the output and the exit code are the ones from before |
+| three days away or less (products only) | aviso (warn) | It shows the mode and what it lacked, and warns about what is missing; it neither blocks over the mode nor forgives anything |
+| today is that day or later | freno (block) | It blocks what is missing and stops asking for what the mode does not have |
+
+A pull request that only brings documents does not ask for a mode: everything it changes is in `specs/`, `.specs/` or
+`docs/`, with a document, image or data extension. A moved file counts on both sides.
 
 The date is set by a commit with its control-change record. No variable or command-line option changes the phase.
 
@@ -608,7 +614,8 @@ A record the base already had is neither changed nor deleted: to change modes, c
 ### The pull request's line and the summary
 
 «Prepare the pull request» puts first, in the pull request's text, the lines from `work-mode-choice.js pr-line` (the
-time in UTC). Each platform's template passes that text to the gate (`--pr-body`) and publishes the summary
+time, in the time zone of whoever chose, which is kept in the record; one without a zone shows UTC). If the branch
+changed modes, the text also names the previous one; only the one in force decides what is asked. Each platform's template passes that text to the gate (`--pr-body`) and publishes the summary
 (`--summary`). Without the text, the gate says «el texto del pedido no llegó al portón: la línea no se comparó» (the
 line was not compared), and does not block over it. When the run changed more than one repo, the same step copies the
 record to each one with `work-mode-choice.js copy-to`: each pull request's gate looks only at its own repo.

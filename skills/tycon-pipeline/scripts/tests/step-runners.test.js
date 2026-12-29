@@ -397,8 +397,7 @@ test('T13 StepRunners_PasoApagadoNoAparece @story-9.13 @ac-2 @ac-11', () => {
   const chico = SR.runnersFor(MR.fabrica('small-change'), { tool: 'claude' });
   assert.ok(!chico.some((x) => ['reviewers', 'adversarial-pass', 'validate-story', 'plan-review'].includes(x.paso)));
   const lines = SR.prBlock({ copia: MR.fabrica('small-change'), tool: 'claude', rows: [], hookLines: [] });
-  assert.ok(!lines.some((l) => /Revisores|Revisión a fondo/.test(l)), lines.join('\n'));
-  assert.ok(lines.some((l) => /Implementar: lo fijó el dev en su sesión \(esfuerzo: no se sabe\)/.test(l)), lines.join('\n'));
+  assert.deepEqual(lines, [], 'sin ningún dato no sale el bloque');
 });
 
 test('T14 StepRunners_ListasSalenDeLaTabla_MismosValores @T-2235 @pasos-2: quién hace cada paso, qué lanza y cómo se sube salen de steps.json, con los valores de antes', () => {

@@ -25,6 +25,8 @@ const oa = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
 const WMG = () => require(WMG_FILE);
+const ML_FILE = path.join(ROOT, 'scripts', 'lib', 'modes-launch.js');
+const ML = require(ML_FILE);
 // El registro del modo anota su ficha de prioridad en la casa de la CUENTA (scripts/lib/real-home.js), no en la de HOME:
 // un guion lanzado aparte con sólo HOME cambiado escribe en la casa real. Con esto lee la casa de prueba como la de la
 // cuenta (account-home-stub.js); `base` es lo que ya traía NODE_OPTIONS. La ruta va con `/`: entre comillas, la barra
@@ -163,12 +165,14 @@ const correr = (r, o = {}) => gate.revisar({ repo: r.dir, base: r.base, hoy: HOY
 const reglas = (res, de = 'hallazgos') => (res[de] || []).map((h) => h.regla);
 const todas = (res) => [...reglas(res), ...reglas(res, 'avisos')];
 
+/** El renglón que fija la fecha de los productos dentro de un proceso (modes-launch.js). */
+const datesCode = (fecha, file = ML_FILE) => `require(${JSON.stringify(file)}).MODES_FROM_PRODUCTS = ${JSON.stringify(fecha)};\n`;
 /** El portón por la consola, con la fecha de salida fijada dentro de su proceso (como `MODO` de la regla del cuadro). */
 function consola(r, fecha, args = [], cwdArgs = ['--base', r.base]) {
   const pre = [];
   if (fecha !== undefined) {
     const f = path.join(tmp('wmg-pre-'), 'fase.js');
-    fs.writeFileSync(f, `require(${JSON.stringify(WMG_FILE)}).MODE_GATE_FROM = ${JSON.stringify(fecha)};\n`);
+    fs.writeFileSync(f, datesCode(fecha));
     pre.push('-r', f);
   }
   const home = tmp('wmg-home-');
@@ -177,14 +181,15 @@ function consola(r, fecha, args = [], cwdArgs = ['--base', r.base]) {
   try { j = JSON.parse(p.stdout); } catch (_) { j = null; }
   return { code: p.status, j, salida: `${p.stdout}${p.stderr}` };
 }
-const EN_AVISO = '2999-01-01';
+// dentro de los tres días de aviso, contados desde hoy: la consola mira el reloj
+const EN_AVISO = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
 const EN_FRENO = '2000-01-01';
 const sinModo = (lista) => (lista || []).filter((h) => !/^modo-/.test(h.regla)).map((h) => `${h.regla}|${h.archivo}`).sort();
 
 // ── apagado ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('T1 CiGateWorkMode_Apagado_IgualQueMain @story-9.6 @ac-1 @ac-4', () => {
-  assert.equal(WMG().MODE_GATE_FROM, null, 'la fecha de salida nace en null');
+  assert.deepEqual([ML.MODES_FROM_HARNESS, ML.MODES_FROM_PRODUCTS], [null, null], 'las fechas nacen en null');
   const r = repo();
   r.commit(historiaPelada(), 'la historia');
   const antes = consola(r, undefined, ['--json']);
@@ -212,7 +217,7 @@ test('T1 CiGateWorkMode_Apagado_IgualQueMain @story-9.6 @ac-1 @ac-4', () => {
   assert.ok(staged.j && !('modo' in staged.j));
   assert.ok(!todas(staged.j).includes(gate.REGLA_DEL_CUADRO));
   // ninguna variable cambia la fase
-  for (const v of ['TYCON_MODE_GATE_FROM', 'MODE_GATE_FROM', 'TYCON_MODE_GATE']) {
+  for (const v of ['TYCON_MODE_GATE_FROM', 'MODES_FROM_PRODUCTS', 'TYCON_MODE_GATE']) {
     const p = spawnSync(process.execPath, [GATE, '--repo', r.dir, '--base', r.base, '--json'], { encoding: 'utf8', env: { ...process.env, [v]: EN_FRENO } });
     assert.ok(!('modo' in JSON.parse(p.stdout)), `${v} no cambia la fase`);
   }
@@ -220,11 +225,14 @@ test('T1 CiGateWorkMode_Apagado_IgualQueMain @story-9.6 @ac-1 @ac-4', () => {
 
 test('T2 CiGateWorkMode_Fase_PorFecha @story-9.6 @ac-1 @ac-11', () => {
   const { faseDe } = WMG();
-  assert.equal(faseDe({ from: null, hoy: HOY }), 'apagado');
-  assert.equal(faseDe({ from: '2026-12-07', hoy: HOY }), 'aviso');
-  assert.equal(faseDe({ from: HOY, hoy: HOY }), 'freno');
-  assert.equal(faseDe({ from: '2026-12-01', hoy: HOY }), 'freno');
-  assert.equal(faseDe({ hoy: HOY }), 'apagado', 'sin from, la constante');
+  const r = repo();
+  const con = (fecha, o = { repo: r.dir }) => { const antes = ML.MODES_FROM_PRODUCTS; ML.MODES_FROM_PRODUCTS = fecha; try { return faseDe({ hoy: HOY, ...o }); } finally { ML.MODES_FROM_PRODUCTS = antes; } };
+  assert.equal(con(null), 'apagado');
+  assert.equal(con('2026-12-07'), 'aviso');
+  assert.equal(con(HOY), 'freno');
+  assert.equal(con('2026-12-01'), 'freno');
+  // quien no sabe en qué repo está: en freno desde que se prendió algún grupo, y antes la de los productos
+  assert.deepEqual([con(null, {}), con('2026-12-07', {}), con(HOY, {})], ['apagado', 'aviso', 'freno']);
 });
 
 // ── qué registro vale en la CI ──────────────────────────────────────────────────────────────────────────────────────
@@ -323,7 +331,7 @@ test('T5 WorkModeGate_SoloLoQueAgregaElPedido @story-9.6 @ac-2', () => {
   r5.commit(enCarpeta(ajeno), 'otro pedido en dev');
   git(r5.dir, 'push', '-q', 'origin', 'dev');
   git(r5.dir, 'checkout', '-q', '-b', 'wt/desde-dev');
-  escribir(r5.dir, 'docs/b.md', 'x\n'); git(r5.dir, 'add', '-A');
+  escribir(r5.dir, 'src/b.js', 'x\n'); git(r5.dir, 'add', '-A');
   const res5 = gate.revisar({ repo: r5.dir, staged: true, hoy: HOY, modeGate: 'freno' });
   assert.deepEqual(res5.modo.vigentes, [], 'el registro de dev es de otro pedido');
   assert.ok(reglas(res5).includes('modo-sin-registro'));
@@ -394,7 +402,7 @@ test('T8 CiGateWorkMode_MuestraElModo @story-9.6 @ac-5', () => {
   r.commit(enCarpeta(chico));
   const res = correr(r, { modeGate: 'aviso' });
   assert.deepEqual(res.modo.renglones, [WMC.renglonDe(chico.registro)]);
-  assert.match(res.modo.renglones[0], /^Modo de trabajo: Cambio chico · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  assert.match(res.modo.renglones[0], /^Modo de trabajo: Cambio chico · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\(hora de [^)]+\))$/);
   assert.equal(res.modo.fase, 'aviso');
   assert.equal(res.modo.verificacion, 'ejecución registrada');
   assert.ok(Array.isArray(res.modo.rechazados) && Array.isArray(res.modo.faltantes));
@@ -746,7 +754,7 @@ test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', (t) => {
 /**
  * Una noche de dependencias en GitHub con el guion de verdad, armada como `open-pr-per-finding-github.test.sh`: un repo
  * de operaciones (bare) con la ficha `aa11` en `pending/`, el árbol de la noche (lo del arnés que usa y los datos de
- * `main` en un commit local, sólo `main` traído) y el `gh` de mentira. `fase: 'aviso'` fija `MODE_GATE_FROM` con un `--require` en
+ * `main` en un commit local, sólo `main` traído) y el `gh` de mentira. `fase: 'aviso'` fija la fecha de los productos con un `--require` en
  * `NODE_OPTIONS` sobre la copia de la biblioteca del árbol; `modos` es la sección `work_modes` del `team-repos.json` del
  * árbol. `correr()` corre una noche y `armar()` rehace el árbol (la noche siguiente).
  */
@@ -791,7 +799,7 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
   };
   armar();
   const pre = path.join(T, 'fase.js');
-  fs.writeFileSync(pre, `require(${JSON.stringify(path.join(J, 'scripts', 'lib', 'work-mode-gate.js'))}).MODE_GATE_FROM = ${JSON.stringify(EN_AVISO)};\n`);
+  fs.writeFileSync(pre, datesCode(EN_AVISO, path.join(J, 'scripts', 'lib', 'modes-launch.js')));
   const casa = tmp('wmg-home-');
   const correr = (env = {}) => spawnSync('bash', ['scripts/ci/open-pr-per-finding.sh', '--platform', 'github', '--repo', OPS, '--queue', 'inbox/dependencies',
     '--branch', 'dependencias', '--script', 'scripts/nightly/dependencies/nightly-dependencies.js', '--today', '2026-10-14'], {
@@ -823,7 +831,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   const r = repo({ rama: 'vigilante/abc' });
   git(r.dir, 'checkout', '-q', '--detach');
   const destino = tmp('wmg-destino-');
-  const fijar = (fecha) => { const f = path.join(tmp('wmg-pre-'), 'f.js'); fs.writeFileSync(f, `require(${JSON.stringify(WMG_FILE)}).MODE_GATE_FROM = ${JSON.stringify(fecha)};\n`); return f; };
+  const fijar = (fecha) => { const f = path.join(tmp('wmg-pre-'), 'f.js'); fs.writeFileSync(f, datesCode(fecha)); return f; };
   const home = tmp('wmg-home-');
   const correrOrden = (pre) => spawnSync(process.execPath, [...(pre ? ['-r', pre] : []), WMC_FILE, 'record-process', '--repo', r.dir, '--change', 'vigilante/abc', '--to', destino],
     { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, ...accountHome(home, process.env.NODE_OPTIONS || '') } });
