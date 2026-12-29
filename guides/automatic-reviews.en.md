@@ -1,11 +1,11 @@
 # The automatic reviews
 
-Before coding, an agent reviews the story's **plan**; after coding, the **adversarial pass** runs the code to hunt for
+Before coding, an agent reviews the story's **plan**; after coding, the **deep review** runs the code to hunt for
 defects. This guide puts together when each review runs, who launches it, with what reviewer, who approves, when the
 owner counts as away and how it is configured. In Spanish: [automatic-reviews.md](automatic-reviews.md).
 
 Everything is configured on the organization site, Configuration tab, «How Claude works» (sections **Plan review**,
-**What runs the review**, **Adversarial pass** and **Reviewer rounds**), and it lives in `team-repos.json` of the
+**What runs the review**, **Adversarial pass**, which is the deep review, and **Reviewer rounds**), and it lives in `team-repos.json` of the
 profile repo. A bad value falls back to the built-in only in its key, and it is said.
 
 ## Delicate or routine
@@ -68,7 +68,7 @@ Without a coordinator, the «approved» of the review the session launches itsel
 guarantees:
 
 - **It runs as another process and with its lenses**: `marker.js plan-review` returns the runner's command
-  (`workflow-lite.js` with the pass script), with the organization's reviewer, model and lenses. It is not the session
+  (`workflow-lite.js` with the deep review script), with the organization's reviewer, model and lenses. It is not the session
   that wrote the plan that judges it.
 - **The verdict is tied to the exact version of the plan and the story**: the preparation keeps their fingerprints; if
   the plan changes while it runs, it ends with «no verdict», and both are computed again on approval. A plan, a story or
@@ -107,7 +107,7 @@ ask for the click on every plan again (`plan_review.routine_approval: person`). 
 every session runs as the same system user, so the harness closes the easy path (the protected folder and the result
 only from the runner), not a coordinated forgery of the record and of the logs.
 
-## Matrix 2: the code review (the adversarial pass)
+## Matrix 2: the code review (the deep review)
 
 | | Small change (up to `deep_review.small_max_files` code files, built-in 6) | Large change |
 |---|---|---|
@@ -116,7 +116,7 @@ only from the runner), not a coordinated forgery of the record and of the logs.
 
 The session itself launches it; the coordinator only gives the turn. A small but dense change, or one of NORMAL risk
 for a reason other than size, counts as large. What always won still wins: the signed skip record, the repo's or the
-organization's `always`, the flags that force it and the shared surface. A documentation-only run has no pass.
+organization's `always`, the flags that force it and the shared surface. A documentation-only run has no deep review.
 
 ## Matrix 3: what runs the review (both)
 

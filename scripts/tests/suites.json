@@ -5573,6 +5573,12 @@
       "requiere": []
     },
     {
+      "__nota": "Probar en vivo un cambio sin historia (tycon-pipeline/scripts/lane-live-check.js): la constancia queda en el carril atada a su código y deja de valer si cambia; no cuentan una corrida roja, una que no midió, una que sólo corre pruebas ni una que simula el servidor; sin firma o sin lo que tiene que pasar, no corre. Unos 40 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/lane-live-check.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "En un camino corto, guardar pide lo que trae su modo (tycon-pipeline/scripts/lib/mode-owed.js): los revisores, la revisión a fondo y la prueba en vivo, con su constancia y sobre lo que se guarda; lo de riesgo alto, igual que siempre; la suspensión del perfil no los apaga; lo que sin historia no corre se nombra y no frena; advisors y deep-review-gate con --adhoc dan el nivel del modo. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/mode-owed.test.js",

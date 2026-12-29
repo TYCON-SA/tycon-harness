@@ -382,8 +382,8 @@ Seis reglas de la coordinadora, para cualquier organización:
   el mismo orden que `coordination.max_working`: la variable (`TYCON_COORDINATION_MAX_STORIES_IN_CYCLE`), la máquina
   (`tycon-config.js set`) y el perfil del equipo. `coordination.js status` lo muestra con su origen. Hoy es una regla
   que cumple la coordinadora: ningún freno la mide.
-- **Las sesiones lanzan lo pesado directo, y el arnés decide.** Una sesión que tiene que correr las pruebas o el pase
-  los lanza sin pedirle permiso a la coordinadora: el arnés dice si hay lugar (el turno de la máquina) y, si no, cuándo
+- **Las sesiones lanzan lo pesado directo, y el arnés decide.** Una sesión que tiene que correr las pruebas o la
+  revisión a fondo las lanza sin pedirle permiso a la coordinadora: el arnés dice si hay lugar (el turno de la máquina) y, si no, cuándo
   volver. La coordinadora no da turnos: sólo avisa cuando se libera el lugar.
 - **Al dueño, un mensaje por hora con lo suyo; lo que frena, al instante.** Lo que espera su firma o su decisión sin
   frenar a nadie va junto, en un mensaje por hora. Lo que frena el trabajo (una firma sin la cual una sesión no sigue,
@@ -400,7 +400,7 @@ Seis reglas de la coordinadora, para cualquier organización:
   coordinadora: cuando una sesión anota que espera su pedido (la CI, la cola, que entre o que lo encolen), el aviso de
   cada turno dice una vez «dejó su ficha en un pedido: no le des otra; cuando entre, cerrala». Si esa sesión anota
   después otra ficha (otro número T-n en `marker.js doing`), lo dice también. A esa sesión no se le ofrece trabajo
-  liviano, y el freno de nadie quieto no la cuenta. La espera de un turno, un pase, los revisores, el borrador o la fila
+  liviano, y el freno de nadie quieto no la cuenta. La espera de un turno, una revisión a fondo (un pase), los revisores, el borrador o la fila
   de empujes no cuenta, porque la ficha todavía no está lista; tampoco la de una firma, del dueño o de una decisión,
   aunque nombre el pedido. Si después la sesión pasa a esperar una firma o vuelve a trabajar (la CI salió roja), cuenta
   otra vez como las demás. Avisa, no frena. Lo lee del registro de `marker.js doing` del último día y de la nota de
@@ -442,7 +442,7 @@ ninguna otra sesión lo ve. Se apaga con `TYCON_COORDINATION_NOTICE=0`.
 El mismo aviso trae dos cosas más:
 
 - **Las sesiones de fondo quietas.** Una sesión de fondo que lleva más de 15 minutos sin trabajar sale como «X está
-  quieta hace N min: cerrala o dale trabajo». No sale la que espera su pase adversarial, la que anotó hace poco qué hace
+  quieta hace N min: cerrala o dale trabajo». No sale la que espera su revisión a fondo (su pase), la que anotó hace poco qué hace
   (`marker.js doing`) ni la que tiene la suite completa de la máquina. Una espera anotada (`--waiting-for`) la calla sólo
   media hora desde que empezó a esperar: una sesión esperó así 7 h 40 min a un agente trabado y nadie se enteró. La espera
   de turno o de afuera (la CI, la cola) no sale como quieta, porque ya tiene su propio aviso. Tampoco la que anotó que
@@ -499,9 +499,9 @@ sigue con el motivo, por ejemplo `Congelada: se retoma después del cierre de a�
 hasta que se saca el renglón; con fecha, deja de valer el día siguiente. Mientras vale, ni el freno ni `keep-free`
 nombran sus historias.
 
-## Lo pesado, con turno: la suite completa y los pases adversariales
+## Lo pesado, con turno: la suite completa y las revisiones a fondo
 
-En la máquina corren **varios pases adversariales a la vez, según su memoria** (abajo, «Varios pases a la vez: el pase
+En la máquina corren **varias revisiones a fondo a la vez, según su memoria** (cada una es un pase; abajo, «Varios pases a la vez: el pase
 extra»), y nunca al lado de una ejecución grande de pruebas (el portón completo, de 100 suites o más, o las portables). De ejecuciones grandes corren hasta **dos ejecuciones grandes** a la vez,
 la segunda sólo con memoria libre (abajo). Los cazadores y verificadores del pase corren sus sondas en la máquina, no en la
 nube: un pase y una suite grande juntos agotaron la memoria y Claude Code cerró sesiones. Los revisores, el banco y el
@@ -596,7 +596,7 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   empuje sale sin medirlas. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
   de siempre: el portón en espera toma el turno libre.
 - **La reserva, para lo que no pide turno.** Llevan turno las cosas que cargan la máquina: la tanda de revisores del
-  pipeline, el pase adversarial, el banco y las suites. Una revisión suelta de Fable no lo lleva: es un solo agente con
+  pipeline, la revisión a fondo, el banco y las suites. Una revisión suelta de Fable no lo lleva: es un solo agente con
   un modelo remoto y no carga la máquina, así que se lanza directo, sin reserva y sin pedírselo a la coordinadora. Se
   lanza con `subagent_type: tycon-single-review`, que arranca sin el `CLAUDE.md` (unos 15 mil tokens en vez de 65 mil). La
   tanda de revisores y el pase los lanza la coordinadora y no tienen un proceso que tome el turno. Antes de lanzarlos, `heavy-turn.js reserve --for "<qué>"` toma el turno a nombre de eso: un portón
@@ -694,8 +694,8 @@ que Claude Code ya cerró sale en «Cerradas por Claude Code» con lo que espera
 ### Los procesos del usuario
 
 Cada usuario tiene un tope de procesos (en macOS, `kern.maxprocperuid`; en la Mac mini, 2666). Con el tope no arranca
-ningún comando: ni los ganchos ni los frenos. Pasó el 23/11 a las 05:45, con varios pases
-adversariales a la vez y una prueba colgada, y se cayó el MCP de Telegram. `coordination.js status` cuenta los procesos del usuario (`ps -U`): desde el
+ningún comando: ni los ganchos ni los frenos. Pasó el 23/11 a las 05:45, con varias revisiones
+a fondo a la vez y una prueba colgada, y se cayó el MCP de Telegram. `coordination.js status` cuenta los procesos del usuario (`ps -U`): desde el
 70 % del tope dice cuántos hay y de cuánto es el tope. Qué hacer: antes de lanzar algo pesado (un pase, mutantes, una
 suite), pedí que frenen los pases y los guiones de fondo que no hacen falta. Si no se pueden contar (otra plataforma, un
 comando que falla) dice «no medidos» y no supone nada; si `ps` no arranca por falta de procesos, dice que está en el
@@ -722,8 +722,8 @@ cuatro lugares:
   designada de ahora, y sólo ella las abre o las descarta: otra sesión no abre nada mientras una espera. La tarea sigue
   al relevo: la que el dueño eligió en la pestaña de una coordinadora anterior es de la designada nueva, que la abre;
   la anterior ya no. Sin designada, ninguna frena y vencen solas.
-- **El turno pesado.** El «arrancá» y la reserva sólo van para la sesión con prioridad más vieja de la fila; el turno del
-  pase adversarial también. Una sesión con prioridad que debe su pase y lleva una hora quieta cede el turno, como las
+- **El turno pesado.** El «arrancá» y la reserva sólo van para la sesión con prioridad más vieja de la fila; el turno de
+  la revisión a fondo también. Una sesión con prioridad que debe su pase y lleva una hora quieta cede el turno, como las
   otras esperas: no pierde la prioridad, y cuando vuelve a moverse recupera el primer lugar. La hora corre sólo con el
   turno libre para ella: esperar a que termine otra no le cuenta.
 - **La cola de main** (los repos que declara el arnés). Un pedido con prioridad listo se avisa ya, sin esperar los 10
@@ -763,7 +763,7 @@ una, la coordinadora:
   **El plan que aprueba es el de una parte**: si la ejecución anotó su tanda (`set-batch`) y la parte vale (con su
   `files:` o, sin `files:`, con los archivos que la historia le ata a la tanda más los que no ata a ninguna), la delicada
   se mide por la parte, y el plan queda atado a su lista: editar código fuera de ella frena, y al cerrar se mide el diff
-  entero; si sale delicado, el plan vuelve al dueño. El pase adversarial sigue por la historia entera.
+  entero; si sale delicado, el plan vuelve al dueño. La revisión a fondo sigue por la historia entera.
 - **Da el turno del pase del código.** Del código no lanza nada: con el dueño ausente, contesta en su nombre la pregunta
   cuya celda dice `review` (`review-answer --for-session`, con «dueño ausente» como motivo), y el pase lo lanza la
   propia sesión con su turno, como siempre. Si la celda dice `skip`, lo anota con `--by-profile`: el guion comprueba
@@ -1100,13 +1100,13 @@ cuentan para el cupo.
 
 **Una sesión, una copia a la vez.** Cada sesión tiene un solo camino corto. Abrirlo en otra copia (otro worktree del
 mismo repo, u otro repo) reemplaza el de la anterior, y lo hecho allá se pierde: los archivos tocados, las pruebas, los
-revisores y el pase. Por eso un segundo arreglo va a otra sesión, o espera a que el primero se guarde y se cierre. Uno
+revisores y la revisión a fondo. Por eso un segundo arreglo va a otra sesión, o espera a que el primero se guarde y se cierre. Uno
 detrás del otro anda bien; intercalarlos obliga a repetir todo. `adhoc set` avisa antes de la firma cuando cambia de
 copia, con lo que se pierde.
 
 **Con una ejecución abierta, manda lo que se firmó después.** Si la sesión tiene su ejecución del pipeline abierta y la
 persona le abre un camino corto con su firma después, en el repo de la ejecución, manda el camino corto: guardar, los
-revisores y el pase con `--adhoc` y las líneas de rastro del commit se juzgan por el carril, sin cerrar los pasos que
+revisores y la revisión a fondo con `--adhoc` y las líneas de rastro del commit se juzgan por el carril, sin cerrar los pasos que
 la ejecución ya no va a cerrar. Es lo que pasa cuando una tanda cambia al modo ágil. No la reemplaza un camino corto de
 antes de la ejecución, de otro repo (también el de su historia) ni uno abierto sin la firma de una persona (por
 delegación, por el aviso de una pestaña sin permisos o el arreglo de un rojo de CI). Lo que se guarda en un repo de la
@@ -1154,8 +1154,8 @@ aprueba una persona, o vos si el perfil la tiene en `delegated_signing`. Abre s�
 la punta en el commit que dio rojo, hasta 3 archivos del repo del pedido (pruebas incluidas), sin lo sensible, sin la
 compilación ni la carpeta `.tycon/` del repo, sin ninguna ruta de riesgo alto (la misma lista que frena la delegación:
 migraciones y `.sql`, claves, autorización, pagos, producción, instalador y ganchos; ni con el click de una persona: va
-por el camino corto común, con revisores y pase), y con el control que falló declarado para correr en local (sin él, va
-por el camino corto de siempre). No pide plan, revisores ni pase:
+por el camino corto común, con revisores y revisión a fondo), y con el control que falló declarado para correr en local (sin él, va
+por el camino corto de siempre). No pide plan, revisores ni revisión a fondo:
 antes de guardar corren otra vez todos los controles de CI que el repo declara en local, y las pruebas tocadas. Un
 pedido tiene hasta 2 arreglos por este carril (volver a abrirlo sobre el carril abierto también cuenta) y hasta 3
 archivos entre todos; los cuenta un registro por pedido que sobrevive al cierre, y si no se puede leer, no abre. Un
@@ -1182,8 +1182,8 @@ también, y sale primero.
 
 **Una ejecución abierta cuyo arreglo ya entró a main por otro lado** (un commit del dueño, otro pedido) se cierra con
 `marker.js clear --replaced-by <commit>`. El arnés lee main del servidor y comprueba que el commit está ahí, que es
-posterior al arranque de la ejecución y que toca todos los archivos que ella editó en ese repo: si es así, la cierra `reemplazada`, sin el
-pase, los pasos ni la firma que le faltaban. Si no lo puede comprobar, no cierra así y queda la salida de siempre (la
+posterior al arranque de la ejecución y que toca todos los archivos que ella editó en ese repo: si es así, la cierra `reemplazada`, sin la
+revisión a fondo, los pasos ni la firma que le faltaban. Si no lo puede comprobar, no cierra así y queda la salida de siempre (la
 firma de cerrar la ejecución). Una ejecución detenida, que espera la decisión del dueño, la sigue cerrando él.
 
 **Un cambio de los datos no es camino corto.** Al abrir, la sesión responde si el cambio cambia de dónde sale un dato o
@@ -1233,12 +1233,12 @@ de pedir revisores, porque arreglarlo después cambia lo revisado. En el repo de
 que frena nombres de plataforma nuevos en el núcleo.
 
 **En el camino corto de riesgo alto, Fable revisa primero.** En el repo del arnés, la revisión de Fable corre antes de
-los revisores y del pase, y lo que pide se arregla ahí. Un arreglo hecho después de las dos constancias las vence, y no
-hay firma que deje guardarlo sin otra vuelta de revisores y pase. Un arreglo posterior en otro carril, ya guardado el
-primero, se mide desde lo ya revisado, aunque el pase haya dejado su papeleo sin commitear en la carpeta.
+los revisores y de la revisión a fondo, y lo que pide se arregla ahí. Un arreglo hecho después de las dos constancias las vence, y no
+hay firma que deje guardarlo sin otra vuelta de revisores y revisión a fondo. Un arreglo posterior en otro carril, ya guardado el
+primero, se mide desde lo ya revisado, aunque la revisión a fondo haya dejado su papeleo sin commitear en la carpeta.
 
 **Un guardado ajeno, con el carril esperando sus revisores, pide el click.** Mientras un camino corto de riesgo alto espera
-sus revisores y el pase, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril
+sus revisores y la revisión a fondo, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril
 y se puede ver entero, el freno anota el pedido y le da a la sesión `marker.js adhoc allow-foreign-save`. Ese comando
 pide la firma `adhoc-lane:guardado-ajeno`. El cuadro dice a qué servidor, repo y rama empuja, cuántos hooks y ajustes de
 la máquina corren al guardar, y el commit. Lo entero (el comando, los archivos del commit o los commits del push, cada
@@ -1252,7 +1252,7 @@ puede tocar la rama del carril: un guardado del carril, un pedido, su propia rut
 programas, un hook que no es del repo, una carpeta de hooks de la máquina que no es la que instala el arnés (o con un hook
 de más, cambiado, o con el `.local` de un hook que ese guardado corre), un push a un servidor que es esta máquina, una
 clave de la configuración del repo que corre un programa, o un comando de más de 160 caracteres o con caracteres que no se
-ven. Ahí, corré los revisores y el pase del carril. Otra carpeta cuyo commit movería la rama del carril (las referencias
+ven. Ahí, corré los revisores y la revisión a fondo del carril. Otra carpeta cuyo commit movería la rama del carril (las referencias
 enlazadas, o un worktree forzado sobre la misma rama) es el carril. Lo ajeno que el carril deja pasar se decide como fuera
 del carril: el commit pasa y el empuje pregunta.
 
@@ -1729,9 +1729,9 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
 - **Lo pesado, con turno.** El banco de controles y el examen de revisores corren de a uno en la máquina, y el turno se
   le pide a la coordinadora. La suite completa y el portón completo también piden turno, y corren hasta dos a la vez si la
   memoria libre está en el piso (40 % si nadie lo cambia) o arriba; debajo, o sin poder medirla, de a uno. La coordinadora
-  da el «arrancá» de la segunda cuando su aviso dice que hay lugar, también al lado de la reserva de otra sesión. La suite completa y el pase, que no van juntos, además
-  los frena el arnés (arriba, «Lo pesado, con turno»). Un portón de 40 suites o menos no pide turno: el arnés lo deja
-  correr al lado del pase, o lo hace esperar. La historia que el dueño marcó como prioridad pasa adelante en la fila. Por qué: más de
+  da el «arrancá» de la segunda cuando su aviso dice que hay lugar, también al lado de la reserva de otra sesión. La suite completa y la revisión a fondo, que no van juntas, además
+  las frena el arnés (arriba, «Lo pesado, con turno»). Un portón de 40 suites o menos no pide turno: el arnés lo deja
+  correr al lado de la revisión a fondo, o lo hace esperar. La historia que el dueño marcó como prioridad pasa adelante en la fila. Por qué: más de
   lo que la memoria aguanta satura la máquina, todos tardan más y Claude Code cierra sesiones.
 - **Antes de aprobar un pedido ajeno, se mira el diff.** Y un ok que cubre archivos sensibles que nadie revisó no se da:
   primero se separan. Por qué: aprobar sin mirar es firmar lo que no se vio.
@@ -1795,7 +1795,7 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   ve lo que encontró junto con el plan. Por qué: quien arma el plan no ve sus propios supuestos.
 - **Los temporales de una sesión y de sus revisores van con `mktemp` dentro de su propio scratchpad.** El encargo al
   revisor lo dice (si la herramienta no da scratchpad, `mktemp -d` a secas): nunca un prefijo común en `/tmp`, nunca
-  un `rm -rf` con comodín. El laboratorio del pase adversarial sigue su propia regla. Por qué: un revisor que limpió
+  un `rm -rf` con comodín. El laboratorio de la revisión a fondo sigue su propia regla. Por qué: un revisor que limpió
   `/tmp/rev-*/` borró las carpetas de la revisión de otra sesión.
 - **Lo que la coordinadora afirma, lo comprobó; si no, dice «no lo comprobé».** Antes de proponer sacar o cambiar algo,
   mide si se usa. Por qué: una afirmación falsa le cuesta al dueño una decisión mal tomada.
@@ -1804,7 +1804,7 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
 - **Ante la duda, el trabajo se hace en la misma sesión.** Un subagente se lanza sólo con un motivo nombrado: trabajo
   en paralelo real, o una búsqueda grande cuyo resultado alcanza con un resumen. Nunca se parte una tarea en pruebas,
   documentación y código. Vale para la coordinadora y para cada sesión, y el encargo a una sesión no le pide partir
-  así su trabajo. Las revisiones siguen igual: la de Fable, el pase adversarial y los revisores del pipeline. Por qué:
+  así su trabajo. Las revisiones siguen igual: la de Fable, la revisión a fondo y los revisores del pipeline. Por qué:
   cada subagente carga las instrucciones de arranque enteras antes de leer nada, y una tarea partida en tres agentes
   paga ese arranque tres veces y pierde el hilo entre las partes. El detalle de los motivos: `workflow-orchestration.md`
   §2.2.
@@ -1867,7 +1867,7 @@ la de un producto. Cada una, con su porqué.
 | No abrir más cuando lo que espera la revisión de la persona llega a su tope | aviso | `open` y el freno de sesiones de fondo abren igual, lo dicen y anotan el renglón `review-cap`; lo no medido no frena. Pasa a freno con un commit, cuando los renglones lo justifiquen. |
 | Con la fila de la suite larga no se abren sesiones para programar | nadie | Qué trabajo pide suite es criterio; `status` muestra quién espera turno. |
 | Una suite completa por vez | freno | El corredor de las suites y las portables enteras no arrancan con el turno de otro proceso vivo, y dicen quién lo tiene. Una suite que alguien corre por otro camino no la ve. |
-| Pases adversariales de a uno | freno | El portón del pase sale 3 y `next` pide esperar con otro en vuelo. En una ejecución, lanzar el pase sin consultar el portón no lo frena nada. El de una sesión sin ejecución (un arreglo rápido) lo frena `agile-pass-turn.js` si no tiene el turno, pero no queda anotado como en vuelo. Pasada una hora, sólo avisa. |
+| Revisiones a fondo de a una | freno | El portón de la revisión sale 3 y `next` pide esperar con otra en vuelo. En una ejecución, lanzarla sin consultar el portón no lo frena nada. La de una sesión sin ejecución (un arreglo rápido) la frena `agile-pass-turn.js` si no tiene el turno, pero no queda anotada como en vuelo. Pasada una hora, sólo avisa. |
 | Las sesiones de fondo quietas se cierran o reciben trabajo | aviso | El aviso de cada turno de la coordinadora, pasados 15 minutos. |
 | Una sesión se cierra sin nada pendiente | freno | `close` no cierra si falta algo o si no pudo mirarlo. `claude stop` y `claude rm` a mano no pasan por él, y otro worktree que haya dejado la sesión no lo ve. |
 | Un pedido listo no queda sin encolar | aviso | El aviso de cada turno de la coordinadora, pasados 10 minutos, y el del arranque. Sólo en GitHub. |
@@ -1884,7 +1884,7 @@ la de un producto. Cada una, con su porqué.
 | Un número de historia nunca solo | nadie | Va en los mensajes, que no pasan por un control de texto. |
 | Una pestaña que no pide permisos no firma por la ventana | freno | El freno de la ventana niega la firma y dice cómo aprobarla con un click o un «aprobado»; lo que no los acepta, con el comando de la terminal. Que la vía diga «delegación» lo confirma la coordinadora. |
 | Un arreglo rápido con pantalla lleva maqueta y captura | freno | El freno de guardar no pasa sin las tres cosas, ni si no pudo medir. Mira la fecha de la captura, no qué muestra. |
-| Lo pesado de a uno, con turno | nadie | La suite completa, el pase adversarial, el portón acotado al lado del pase y la segunda ejecución grande (con su piso de memoria) tienen su freno (arriba); el banco, el examen y el portón completo sin pase no. |
+| Lo pesado de a uno, con turno | nadie | La suite completa, la revisión a fondo, el portón acotado al lado de ella y la segunda ejecución grande (con su piso de memoria) tienen su freno (arriba); el banco, el examen y el portón completo sin revisión a fondo no. |
 | Mirar el diff antes de aprobar un pedido ajeno | nadie | Es criterio de quien aprueba. |
 | Una sesión que espera anota qué hace | nadie | Lo anota la sesión con `marker.js doing --waiting-for`; un aviso se lo recuerda, y nada la obliga. |
 | Comprobar que un pedido sigue en la cola | nadie | Mirarlo cada turno sería preguntarle a la red todo el tiempo. |

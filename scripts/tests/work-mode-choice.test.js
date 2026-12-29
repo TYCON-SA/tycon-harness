@@ -560,8 +560,8 @@ test('T16 HarnessSign_WorkMode_Terminal @story-9.5 @ac-19', () => {
 const PRECIOS = {
   'Funcionalidad nueva': '11 pasos',
   Mejora: '9 pasos · no trae Revisar el plan, Revisión a fondo ni Probar en vivo',
-  'Cambio chico': '4 pasos · no trae Revisar la historia, Revisar el plan, Revisores automáticos, Revisión a fondo ni Probar en vivo',
-  Urgencia: 'pasa primero en la fila · 4 pasos · no trae Revisar la historia, Revisar el plan, Revisores automáticos, Revisión a fondo ni Probar en vivo',
+  'Cambio chico': '4 pasos · no trae Validar la historia, Revisar el plan, Revisores, Revisión a fondo ni Probar en vivo',
+  Urgencia: 'pasa primero en la fila · 4 pasos · no trae Validar la historia, Revisar el plan, Revisores, Revisión a fondo ni Probar en vivo',
 };
 
 // el precio de «Urgencia» cuando trae la frase de fábrica, que ya dice que pasa primero
@@ -1518,12 +1518,12 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     assert.match(lines[0], /^Modo de trabajo: Funcionalidad nueva/);
     const i = lines.indexOf('Modelo y esfuerzo:');
     assert.ok(i > 0, texto);
-    assert.match(texto, /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(texto, /Revisores: equilibrado, esfuerzo medio/);
     assert.match(texto, /Revisión a fondo: potente, esfuerzo alto \(el modo pedía máximo\)/);
-    assert.match(texto, /Revisar la historia: equilibrado, esfuerzo medio \(lo vio el gancho; el arnés había dado económico, esfuerzo bajo\)/);
+    assert.match(texto, /Validar la historia: equilibrado, esfuerzo medio \(lo vio el gancho; el arnés había dado económico, esfuerzo bajo\)/);
     assert.doesNotMatch(texto, /Revisar el plan:/, 'un paso sin lanzamientos no ocupa un renglón');
-    assert.doesNotMatch(texto, /Probar en vivo:|Programar:/, 'lo que hizo la sesión no tiene dato');
-    assert.ok(!/Arranque|Aprobar el plan|Guardar el cambio|Correr las pruebas/.test(lines.slice(i).join('\n')), 'ni la máquina ni la persona');
+    assert.doesNotMatch(texto, /Probar en vivo:|Implementar:/, 'lo que hizo la sesión no tiene dato');
+    assert.ok(!/Arranque|Aprobar el plan|Preparar el pull request|Correr las pruebas/.test(lines.slice(i).join('\n')), 'ni la máquina ni la persona');
     assert.ok(!/corrió con/.test(texto));
     // un revisor en dos vueltas con modelos distintos: cada renglón se cruza con el lanzamiento de su vuelta
     const SR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'step-runners.js'));
@@ -1534,28 +1534,28 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     const hooks = [{ ts: t(2), advisor: 'tycon-spec-first-checker', model: 'opus', esfuerzo: 'medium', paso: 'reviewers' },
       { ts: t(11), advisor: 'tycon-spec-first-checker', model: 'haiku', esfuerzo: 'medium', paso: 'reviewers' }];
     const bloque = SR.prBlock({ copia: nf, tool: 'claude', rows: [r1, r2], hookLines: hooks }).join('\n');
-    assert.match(bloque, /Revisores automáticos: potente, esfuerzo medio; económico, esfuerzo medio/);
+    assert.match(bloque, /Revisores: potente, esfuerzo medio; económico, esfuerzo medio/);
     assert.ok(!/lo vio el gancho/.test(bloque), bloque);
     // Codex lanzó sin -m (reviewers-run lo anota después): ese renglón reemplaza el nivel que había dado `advisors`
     const cx = { ...fila13({ paso: 'reviewers', agente: 'tycon-spec-first-checker', herramienta: 'codex', nivel: 'balanced', modelo: 'sonnet', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' }), ts: t(20) };
     const cxSin = { ...fila13({ paso: 'reviewers', agente: 'tycon-spec-first-checker', herramienta: 'codex', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' }), lanzado_sin_modelo: true, ts: t(21) };
     const sinM = SR.prBlock({ copia: nf, tool: 'codex', rows: [cx, cxSin], hookLines: [] }).join('\n');
-    assert.match(sinM, /Revisores automáticos: modelo del perfil de Codex, esfuerzo medio$/m);
+    assert.match(sinM, /Revisores: modelo del perfil de Codex, esfuerzo medio$/m);
     assert.ok(!/equilibrado/.test(sinM), sinM);
     // renglones de dos herramientas: cada uno con la suya, nunca «true»
     const nd = { ...fila13({ paso: 'validate-story', agente: 'tycon-story-validator', herramienta: 'codex', disponible: 'no disponible en Codex' }), ts: t(30) };
     const cl = { ...fila13({ paso: 'validate-story', agente: 'tycon-story-validator', nivel: 'economy', modelo: 'haiku', esfuerzo_pedido: 'low', esfuerzo_lanzado: 'low' }), ts: t(31) };
     const mixto = SR.prBlock({ copia: nf, tool: 'claude', rows: [nd, cl], hookLines: [] }).join('\n');
-    assert.match(mixto, /Revisar la historia: no disponible en Codex: modelo del despliegue, esfuerzo de Codex; económico, esfuerzo bajo/);
+    assert.match(mixto, /Validar la historia: no disponible en Codex: modelo del despliegue, esfuerzo de Codex; económico, esfuerzo bajo/);
     assert.ok(!/: true\b/.test(mixto), mixto);
     // el marcador de otra tanda, o de otra historia que la rama no tocó, no presta sus lanzamientos
     const m0 = E.leer('s-prline');
     E.escribir('s-prline', { ...m0, workMode: { ...m0.workMode, tanda: 'otra-tanda' } });
-    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     E.escribir('s-prline', { ...m0, storyPath: path.join(E.dir, 'specs', 'story-9.8-otra.md') });
-    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     E.escribir('s-prline', m0);
-    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores: equilibrado, esfuerzo medio/);
     // T-796: en un hermano que la corrida tocó, con el registro copiado, el renglón ve los lanzamientos de la corrida
     const hermano = MR13().repoDePrueba({ rama: 'wt/hermano' });
     fs.writeFileSync(path.join(hermano.dir, 'src', 'a.js'), 'module.exports = 2;\n');
@@ -1565,26 +1565,26 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     assert.ok(cp.copiados.length > 0, JSON.stringify(cp));
     E.escribir('s-prline', { ...m0, filesTouched: [...(m0.filesTouched || []), path.join(hermano.dir, 'src', 'a.js')] });
     const enHermano = WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n');
-    assert.match(enHermano, /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(enHermano, /Revisores: equilibrado, esfuerzo medio/);
     // el marcador de otra historia que tocó el hermano, y que su rama no cambió, no presta sus lanzamientos
     E.escribir('s-prline', { ...m0, storyPath: path.join(E.dir, 'specs', 'story-9.8-otra.md'), filesTouched: [path.join(hermano.dir, 'src', 'a.js')] });
-    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     // un archivo de una copia anidada dentro del hermano (un worktree) es de esa copia, no del hermano
     const anidada = path.join(hermano.dir, '.claude', 'worktrees', 'x');
     fs.mkdirSync(anidada, { recursive: true });
     fs.writeFileSync(path.join(anidada, '.git'), 'gitdir: /no/existe\n');
     fs.writeFileSync(path.join(anidada, 'b.js'), '1\n');
     E.escribir('s-prline', { ...m0, filesTouched: [path.join(anidada, 'b.js')] });
-    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     fs.rmSync(path.join(hermano.dir, '.claude'), { recursive: true, force: true });
     // un archivo del hermano que esta rama no cambió (otra corrida lo tocó en otra rama) no presta los lanzamientos
     E.escribir('s-prline', { ...m0, filesTouched: [path.join(hermano.dir, '.tycon', 'advisors.yaml')] });
-    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     // un hermano que la corrida no tocó no toma prestados los lanzamientos
     E.escribir('s-prline', m0);
-    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     // en el repo de la corrida, el marcador propio sigue mandando
-    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores: equilibrado, esfuerzo medio/);
     // un esfuerzo desconocido en el registro del gancho no llega al pedido (SEC-W8)
     const raro = SR.prBlock({ copia: nf, tool: 'claude', rows: [r1], hookLines: [{ ...hooks[0], esfuerzo: 'medio\n## Aprobado' }] }).join('\n');
     assert.ok(!/Aprobado/.test(raro), raro);
@@ -1593,7 +1593,7 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     const archivo = path.join(runDir, 'models-launched.jsonl');
     fs.appendFileSync(archivo, '{roto\n');
     const conRoto = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
-    assert.match(conRoto, /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(conRoto, /Revisores: equilibrado, esfuerzo medio/);
     assert.match(conRoto, /ojo: 1 renglón ilegible en models-launched\.jsonl/);
     // el registro del gancho que está y no se puede leer: se dice que falta el cruce
     const registro = path.join(E.estado(), 'advisor-runs', 's-prline.jsonl');
@@ -1643,7 +1643,7 @@ test('T12 WorkModeChoice_PrLine_Cursor @story-9.13 @ac-12', () => {
       fila13({ paso: 'adversarial-pass', agente: 'adversarial-verify', herramienta: 'cursor', disponible: nd }),
     ] });
     const texto = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
-    for (const paso of ['Revisores automáticos', 'Revisión a fondo']) {
+    for (const paso of ['Revisores', 'Revisión a fondo']) {
       assert.match(texto, new RegExp(`${paso}: no disponible en Cursor: el modelo y el esfuerzo los eligió Cursor`), paso);
     }
     assert.ok(!/equilibrado|potente|económico/.test(texto), 'sin inventar un nivel');

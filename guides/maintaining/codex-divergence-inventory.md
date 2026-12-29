@@ -394,7 +394,7 @@ modelo que no usa esa herramienta no lanzaba ninguno: `check-count` no tenía qu
 **Claude Code**: los revisores van con `Agent(...)` y los anota el gancho `on-advisor-run.js`. Sin cambios.
 
 **Codex**: el paso corre `pipeline.js reviewers-run` (`lib/codex-reviewers.js`): cada revisor del set es un proceso
-`codex exec -p <revisor>` aparte, con la entrada cerrada, la misma ventana (4; 2 con el pase adversarial en vuelo) y el
+`codex exec -p <revisor>` aparte, con la entrada cerrada, la misma ventana (4; 2 con la revisión a fondo en vuelo) y el
 modelo de la sesión del marcador (`start --codex-session`). Al terminar cada uno deja la misma constancia que el gancho
 (`recordLaunch`, compartida), más `launcher`, `exit` y `report`; `check-count` sólo cuenta los que salieron 0 con su
 reporte. Casos: `skills/tycon-pipeline/scripts/tests/codex-reviewers.test.js`.

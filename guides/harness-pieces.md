@@ -150,6 +150,7 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [skills/tycon-pipeline/scripts/lib/lane-test-gate.js — las pruebas del camino corto con un modo](pieces/pipeline.md#skillstycon-pipelinescriptsliblane-test-gatejs--las-pruebas-del-camino-corto-con-un-modo)
 - [skills/tycon-pipeline/scripts/lib/adhoc-touched-tests.js — qué hace el guardado si las pruebas no pasan por lo tocado](pieces/pipeline.md#skillstycon-pipelinescriptslibadhoc-touched-testsjs--qué-hace-el-guardado-si-las-pruebas-no-pasan-por-lo-tocado)
 - [skills/tycon-pipeline/scripts/lib/mode-owed.js — qué pide guardar por el modo del camino corto](pieces/pipeline.md#skillstycon-pipelinescriptslibmode-owedjs--qué-pide-guardar-por-el-modo-del-camino-corto)
+- [skills/tycon-pipeline/scripts/lane-live-check.js — probar en vivo un cambio sin historia](pieces/pipeline.md#skillstycon-pipelinescriptslane-live-checkjs--probar-en-vivo-un-cambio-sin-historia)
 - [skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué](pieces/pipeline.md#skillstycon-pipelinescriptslibstep-runnersjs--quién-hace-cada-paso-y-con-qué)
 - [skills/tycon-pipeline/scripts/lib/extra-actions.js — acciones extra antes y después de un paso](pieces/pipeline.md#skillstycon-pipelinescriptslibextra-actionsjs--acciones-extra-antes-y-después-de-un-paso)
 - [skills/tycon-pipeline/scripts/lib/edit-check.js — el chequeo de después de cada edición](pieces/pipeline.md#skillstycon-pipelinescriptslibedit-checkjs--el-chequeo-de-después-de-cada-edición)
