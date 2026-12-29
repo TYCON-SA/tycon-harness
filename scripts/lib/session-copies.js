@@ -123,14 +123,24 @@ function copiesIn(top) {
 /** Las carpetas de objetos que un repo toma prestadas de otros (`git clone --shared`). */
 function borrowedBy(gitDir) {
   const objects = path.join(gitDir, 'objects');
-  try { return lines(fs.readFileSync(path.join(objects, 'info', 'alternates'), 'utf8')).map((l) => path.resolve(objects, l)); } catch (_) { return []; }
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
+  try { return lines(fs.readFileSync(path.join(objects, 'info', 'alternates'), 'utf8')).map((l) => real(path.resolve(objects, l))); } catch (_) { return []; }
+}
+
+/** Lo mismo, de todos los repos que hay en una carpeta, a cualquier altura (también los que no tienen archivos, `--bare`). */
+function borrowedUnder(dir) {
+  let kids = [];
+  try { kids = fs.readdirSync(dir, { withFileTypes: true }).filter((k) => k.isDirectory()); } catch (_) { /* se fue, o no se deja leer */ }
+  if (kids.some((k) => k.name === 'objects') && kids.some((k) => k.name === 'refs')) return borrowedBy(dir);
+  return kids.filter((k) => k.name !== 'node_modules').flatMap((k) => borrowedUnder(path.join(dir, k.name)));
 }
 
 /** ¿Por qué hay que dejar la carpeta `.git` de una copia? null si se puede borrar. `kept`: las huellas de lo que queda. */
 function gitKeeps(dir, ids, kept, git) {
   const own = path.join(dir, '.git');
   const foreign = fs.readdirSync(own).find((n) => !GIT_OWN.has(n)) || fs.readdirSync(own).includes('hooks') && fs.readdirSync(path.join(own, 'hooks')).find((n) => !n.endsWith('.sample'));
-  if (foreign) return `tiene algo que no es de git: ${foreign}`;
+  // entre comillas y en un renglón: un nombre no puede agregarle renglones a la nota
+  if (foreign) return `tiene algo que no es de git: ${JSON.stringify(foreign)}`;
   const commits = git(dir, ['rev-list', '--all', '--reflog']);
   const index = git(dir, ['ls-files', '--stage']);
   if (commits === null || index === null) return MUTE;
@@ -161,7 +171,7 @@ function judge(copy, { clones, unread, lent, win, git }) {
   if (!clone || (!noted && (!count(clone) || count(clone) * 2 < own.length))) return { odd: `${unread}ninguno tiene la mitad de sus archivos: no sé de qué repo es` };
   const goes = (f) => f.id && clone.ids.has(f.id) && !PATCH.test(f.rel);
   const kept = mine.filter((f) => !goes(f));
-  const gitWhy = !copy.git ? null : lent.some((p) => inside(p, copy.path)) ? 'otra carpeta usa sus objetos' : gitKeeps(copy.path, clone.ids, new Set(kept.map((f) => f.id)), git);
+  const gitWhy = !copy.git ? null : gitKeeps(copy.path, clone.ids, new Set(kept.map((f) => f.id)), git) || (lent().some((p) => inside(p, copy.path)) ? 'otra carpeta usa sus objetos' : null);
   if (gitWhy === MUTE) return { odd: MUTE };
   return {
     clone,
@@ -240,15 +250,17 @@ function rebuiltFrom(file, clones, git) {
  */
 function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES, deadline, uid, life, live, erase = false, win, inspect, remove, free, othersWrite, git = gitIn }) {
   const res = { cleared: [], kept: [], whole: [], inUse: 0, pending: 0, blocked: life.error };
-  const jobs = fs.readdirSync(jobsDir).filter((n) => JOB_NAME.test(n)).sort().map((id) => readJob(jobsDir, id));
-  if (life.error) return res;
+  let ids = [];
+  try { ids = fs.readdirSync(jobsDir); } catch (e) { res.blocked = `no pude leer ${jobsDir} (${e.code})`; }
+  if (res.blocked) return res;
+  const jobs = ids.filter((n) => JOB_NAME.test(n)).sort().map((id) => readJob(jobsDir, id));
   const cutoff = now - Math.max(idleMs, MIN_IDLE_MS);
   const ended = (j) => ENDED.has(j.state) && j.at !== null && j.at <= cutoff && !life.jobs.has(j.id) && !j.sessions.some((s) => life.alive.has(s) || life.open.has(s));
   const own = (st) => uid === null || (st.uid === uid && !othersWrite(st, uid));
   const cwds = jobs.flatMap((j) => j.cwds);
   let clones = null;
   let unread = '';
-  let lent = [];
+  let lent = null;
   const act = (job, target, bytes, clone, run) => {
     if (!bytes) return;
     if (erase === true) {
@@ -289,8 +301,9 @@ function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES,
         clones = all.filter((c) => c.ids);
         const broken = all.filter((c) => !c.ids).map((c) => c.repo).join(' ni ');
         unread = broken ? `no pude leer el clon ${broken}; de los demás, ` : 'de los clones de las sesiones, ';
-        const inTmp = jobs.flatMap((j) => { const dir = path.join(jobsDir, j.id, 'tmp'); try { return fs.readdirSync(dir).map((n) => path.join(dir, n, '.git')); } catch (_) { return []; } });
-        lent = [...inTmp, ...all.map((c) => c.repo)].flatMap(borrowedBy);
+        // recorrer todas las carpetas cuesta: se hace una vez, y sólo si hay un `.git` para borrar
+        let found = null;
+        lent = () => { found = found || [...jobs.flatMap((j) => borrowedUnder(path.join(jobsDir, j.id, 'tmp'))), ...all.flatMap((c) => borrowedBy(c.repo))]; return found; };
       }
       if (tar) {
         const clone = rebuiltFrom(top, clones, git);

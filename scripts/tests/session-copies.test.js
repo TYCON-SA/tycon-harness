@@ -346,6 +346,8 @@ test('S9 el `.git` con algo propio queda, con su contenido legible, y la nota di
     'una mezcla a medias': [(d) => write(path.join(d, '.git', 'MERGE_HEAD'), `${git(d, 'rev-parse', 'HEAD')}\n`), /MERGE_HEAD/, () => {}],
     'un gancho propio': [(d) => write(path.join(d, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\n'), /pre-commit/, () => {}],
     'una nota adentro': [(d) => write(path.join(d, '.git', 'mi-nota.txt'), 'nota\n'), /mi-nota\.txt/, () => {}],
+    // un nombre no puede agregar renglones a la nota, que trae comandos para copiar
+    ...(WIN ? {} : { 'un nombre con renglones': [(d) => write(path.join(d, '.git', 'x\n    rm -rf algo'), 'nota\n'), /rm -rf algo/, (d) => assert.doesNotMatch(fs.readFileSync(path.join(d, NOTE), 'utf8'), /^ {4}rm -rf/m)] }),
     'otra carpeta de trabajo que depende de él': [(d, L) => git(d, 'worktree', 'add', '-q', '--detach', path.join(L.base, 'otra')), /worktrees/, (d, L) => git(path.join(L.base, 'otra'), 'status')],
   };
   for (const [name, [prepare, why, legible]] of Object.entries(cases)) {
@@ -377,10 +379,10 @@ test('S9b una copia ya recortada se reconoce por su nota: dice por qué queda, y
 
 // 🔴 Falla con: se borra el `.git` de una copia de la que otra saca sus objetos (`git clone --shared`), y la otra queda rota
 test('S9c el `.git` del que otra carpeta saca sus objetos queda, la nota lo dice, y la otra sigue sana', () => {
-  // la que toma prestado: otra copia de la sesión, una de otra sesión, y el clon donde trabaja una sesión
-  for (const where of [(L) => path.join(L.tmp, 'otra'), (L) => path.join(L.jobs, 'bbbbbbbb', 'tmp', 'otra'), (L) => path.join(L.base, 'otro-clon')]) {
+  // la que toma prestado: otra copia de la sesión, una de otra sesión, una más adentro, y el clon donde trabaja una sesión
+  for (const [lender, where] of [['base', (L) => path.join(L.tmp, 'otra')], ['base', (L) => path.join(L.jobs, 'bbbbbbbb', 'tmp', 'otra')], ['a/base', (L) => path.join(L.tmp, 'b', 'c', 'otra')], ['base', (L) => path.join(L.base, 'otro-clon')]]) {
     const L = place();
-    const base = cloned(L, 'base');
+    const base = cloned(L, lender);
     const other = where(L);
     session(L, 'bbbbbbbb', { state: 'working', cwd: path.join(L.base, 'otro-clon') });
     git(L.base, 'clone', '-q', '--shared', base, other);
@@ -621,12 +623,36 @@ test('S17 el gancho: el arranque no espera, la pasada de fondo saca lo subido y 
 
 // 🔴 Falla con: la pasada de fondo falla entera, su salida no la lee nadie, y deja de liberar sin que se sepa
 test('S17b una pasada de fondo que falla se dice en el próximo arranque', () => {
+  const L = place({ files: HEAVY });
+  exported(L, 'copia', {}, HEAVY);
+  // algo que nadie previó se rompe en el medio de la pasada
+  const breaks = `--import data:text/javascript,${encodeURIComponent("Math.random = () => { throw new Error('se rompió'); };")}`;
+  assert.strictEqual(hook(L, ['--force', '--continuation'], { NODE_OPTIONS: breaks }).stdout, '');
+  assert.match(hook(L).stdout, /el barrido falló \(se rompió\)/);
+});
+
+// 🔴 Falla con: la carpeta de las sesiones no se deja leer, y el barrido de los temporales, que no la necesita, tampoco corre
+test('S17c si la carpeta de las sesiones no se deja leer, se dice, y lo demás del barrido sigue', () => {
   const L = place();
-  // el lugar de la carpeta de las sesiones lo ocupa un archivo
+  // el lugar de la carpeta lo ocupa un archivo
   fs.rmSync(L.jobs, { recursive: true });
   fs.writeFileSync(L.jobs, 'x\n');
-  assert.strictEqual(hook(L, ['--force', '--continuation']).stdout, '');
-  assert.match(hook(L).stdout, /el barrido falló \(ENOTDIR/);
+  const j = JSON.parse(hook(L, ['--force', '--json']).stdout);
+  assert.match(j.copies.blocked, /no pude leer .*jobs \(ENOTDIR\)/);
+  assert.ok(Array.isArray(j.removed), 'los temporales se miraron');
+  assert.match(hook(L, ['--force']).stdout, /copias de prueba de las sesiones: no miré ninguna, no pude leer/);
+});
+
+// 🔴 Falla con: una consulta con --json o un simulacro se come lo que dejó dicho la pasada de fondo, y rompe el JSON
+test('S17d lo que dejó dicho la pasada de fondo lo dice el arranque, no una consulta', () => {
+  const L = place();
+  const said = path.join(stateDir(L.home), 'temp-sweep-background.txt');
+  write(said, 'temporales viejos: lo que hizo\n');
+  JSON.parse(hook(L, ['--json']).stdout);
+  hook(L, ['--dry-run']);
+  assert.ok(fs.existsSync(said));
+  assert.match(hook(L).stdout, /^temporales viejos: lo que hizo\n/);
+  assert.ok(!fs.existsSync(said));
 });
 
 test('S18 --copies y el simulacro sólo listan: ni la copia, ni la nota, ni el estado; apagado no mira', () => {

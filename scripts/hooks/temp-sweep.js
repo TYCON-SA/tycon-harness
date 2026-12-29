@@ -684,9 +684,10 @@ function main() {
   const { stateDir } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
   const stamp = path.join(stateDir(os.homedir()), STAMP_NAME);
   if (!process.argv.includes('--force')) {
-    // lo que hizo la pasada de fondo, una sola vez: de dos arranques juntos, lo dice el que logra borrar el archivo
+    // lo que hizo la pasada de fondo, una sola vez: de dos arranques juntos, lo dice el que logra borrar el archivo. Una
+    // consulta (--json, --dry-run) lo deja para el arranque
     const said = path.join(path.dirname(stamp), SAID_NAME);
-    try { const line = fs.readFileSync(said, 'utf8'); fs.unlinkSync(said); process.stdout.write(line); } catch (_) { /* nada que contar */ }
+    if (!json && !dryRun) try { const line = fs.readFileSync(said, 'utf8'); fs.unlinkSync(said); process.stdout.write(line); } catch (_) { /* nada que contar */ }
     if (recent(stamp)) return 0;
   }
 
