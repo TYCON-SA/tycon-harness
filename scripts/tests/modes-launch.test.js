@@ -17,7 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
-const { fakeHomeEnv } = require('../../skills/tycon-pipeline/scripts/tests/lib/fake-home.js');
+const { fakeHomeEnv, conCarpetaPersonal } = require('../../skills/tycon-pipeline/scripts/tests/lib/fake-home.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'scripts', 'lib', 'modes-launch.js');
@@ -109,17 +109,16 @@ test('ModesLaunch_VersionInstalada_ReconoceLosDosRepos', () => withDates({ harne
   // el privado, por lo que declara la configuración de la máquina
   const clone = repo(PRIVATE_URL);
   const home = tmp('modes-machine-');
-  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ paths: { maintainers: clone } }));
-  const before = process.env.TYCON_HOME;
-  process.env.TYCON_HOME = home;
-  try { assert.equal(ML.live(clone, '2026-12-31'), true); } finally { if (before === undefined) delete process.env.TYCON_HOME; else process.env.TYCON_HOME = before; }
+  fs.mkdirSync(path.join(home, '.tycon'));
+  fs.writeFileSync(path.join(home, '.tycon', 'config.json'), JSON.stringify({ paths: { maintainers: clone } }));
+  conCarpetaPersonal(home, () => assert.equal(ML.live(clone, '2026-12-31'), true));
 }));
 
 test('ModesLaunch_NingunaVariableCambiaLaFase', () => {
   // el entorno sólo se usa para vaciar las variables que cambian el grupo; que ninguna cambia nada lo prueba
   // modes-launch-switch.test.js
   const src = fs.readFileSync(LIB, 'utf8');
-  assert.deepEqual(src.match(/process\.env[^}]*/g), ["process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '' "]);
+  assert.deepEqual(src.match(/process\.env[^}]*/g), ["process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '', TYCON_HOME: undefined "]);
 });
 
 test('Notice_Arnes_ElDiaYLosTresSiguientes', () => withDates({ harness: '2026-12-31' }, () => {
