@@ -17,6 +17,9 @@ pack's `pack.json`, goes through the same pull request and review as a reviewer 
 that pack is active (`packs.default` and the `packs:` list in `.tycon/advisors.yaml`). A repo does not add its own
 actions. The mode, in `work_modes` of `team-repos.json`, only names it.
 
+A run always uses what is installed: the pack in the `packs` folder of that machine's harness. Neither `TYCON_PACKS_DIR`
+nor `TYCON_PACKS_DEFAULT` changes which action runs, and the repo's `packs:` list is read from what is committed.
+
 A pack that brings actions does not need reviewers. The team profile carries no loose programs: the command goes in the
 same `pack.json` (`node -e "…"`), or calls a script already in the harness or in the repo.
 
@@ -54,10 +57,13 @@ node skills/tycon-pipeline/scripts/lib/extra-actions.js list --repo <repo> [--js
 
 ## Which steps take one
 
-The steps that do the work: Start, Plan, Approve the plan, Implement and Save the change. Not the control steps
-(Review the story, Review the plan, Run the tests, Automatic reviewers, In-depth review and Live check): an action there
-could touch what the control measures. A mode with an action on a control step is a broken mode; an old copy that still
-has one does not run it and logs it (`extra-action-ignored`).
+The steps that do the work: Start, Plan, Approve the plan, Implement and Prepare the pull request. Not the control steps
+(Validate the story, Review the plan, Run the tests, Reviewers, Deep review and Live check): an action there could touch
+what the control measures. Not a step the mode has turned off either: it would never run.
+
+A mode with an action on a control step or on a step that is off is not valid: the harness does not use it and says
+which step has the problem. If it changed a factory mode, the factory one stays. An old copy of the mode that still has
+one does not run it and logs it (`extra-action-ignored`).
 
 When each one runs:
 
@@ -101,16 +107,28 @@ file as a record. To run a failed one again, `marker.js extra-actions retry`.
 With `"stop_on_fail": true`, a failure does not let the run go on:
 
 - before Start, the run does not start and no marker is left;
-- after Start, Start stays open with the marker in place, and no other step closes until it succeeds (run
-  `pipeline.js start` again to unblock it);
+- after Start, Start stays open with the marker in place, and no other step closes until it succeeds;
 - after a step, the step is not closed;
 - before Implement, code cannot be edited.
 
 The following actions of the same moment do not run («no corrió: frenó <name>»). To unblock, fix the action and close
 the step again (or run `pipeline.js start` again), or run `marker.js extra-actions retry`, which reruns the actions of
 past moments that did not succeed, without closing or opening steps. Without «stop on fail», the failure is logged and
-the run goes on. Each result records the packs folder it ran with, and a success counts only with that same folder: with
-another one (`TYCON_PACKS_DIR`), the action counts as pending again.
+the run goes on.
+
+**After Start**, `retry` lifts the stop and does not close Start: the other steps can be closed, and `pipeline.js start`
+still has to run to close it. `retry` itself says so.
+
+**The plan's approval is kept.** If a person already approved the written plan and an action after «Approve the plan»
+fails, the approval stays saved for that run. Once the action is fixed, close the step again without `--approved`. It is
+asked for again if the plan or the mockup changes, or if a later review of the plan rejects it.
+
+An action before «Approve the plan» runs before the approval is saved: if it fails, the plan has to be approved again.
+The exception is the click in the choice box, which saves the approval first and leaves the actions for when the session
+closes the step.
+
+Each result records the packs folder it ran with, and a success counts only with that same folder: if the run goes on
+with a harness installed in another folder, the action counts as pending again.
 
 ## What the pull request says
 

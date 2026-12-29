@@ -575,7 +575,7 @@ test('T10 Antes_DelPasoQueSigue_UnaVez @story-9.14 @ac-10', () => {
   assert.doesNotMatch(r.stderr, /acción extra/);
   assert.equal(E.corridas().filter((x) => x === 'flag-file').length, 3, 'no se repitió después de salir bien');
 
-  // el ciclo entero con un paso que cierra solo: antes de Programar, en un modo sin «Aprobar el plan»
+  // el ciclo entero con un paso que cierra solo: antes de Implementar, en un modo sin «Aprobar el plan»
   const F = entorno();
   const tree2 = perfil({ 'sin-aprobar': conAcciones('improvement', 'sin-aprobar', 'Sin aprobar', { 'implement.before': [a('flag-file', true)] }, { 'approve-plan': { on: false, checks: {} } }) });
   elegir({ casa: F.casa, dir: F.dir, tree: tree2, nombre: 'Sin aprobar' });
@@ -608,7 +608,7 @@ test('T10 Antes_DelPasoQueSigue_UnaVez @story-9.14 @ac-10', () => {
   H.avanzar('s-t10d', ['start', 'validate-story', 'plan', 'approve-plan']);
   r = H.correr('marker.js', ['extra-actions', 'retry'], 's-t10d');
   assert.equal(r.status, 5, r.stdout + r.stderr);
-  assert.match(r.stdout, /✗ flag file \(antes de Programar\): salió 1/);
+  assert.match(r.stdout, /✗ flag file \(antes de Implementar\): salió 1/);
   assert.doesNotMatch(r.stdout, /salieron bien/);
   r = H.correr('marker.js', ['extra-actions', 'retry'], 's-t10d');
   assert.equal(r.status, 5, 'sigue fallando: sigue saliendo 5');
@@ -628,11 +628,13 @@ test('T11 FrenoDeEdicion_AntesDeProgramar @story-9.14 @ac-11', () => {
   const frena = gate.computeStoryGate({ ...base, extraActionStop: { nombre: 'Avisar al equipo', motivo: 'salió 1' } });
   assert.equal(frena.action, 'block');
   assert.equal(frena.kind, 'extra-action');
-  assert.match(frena.reason, /falta la acción extra Avisar al equipo antes de Programar: salió 1; volvé a correrla con `marker\.js extra-actions retry` o pedí a quien mantiene que la saque del modo/);
+  assert.match(frena.reason, /falta la acción extra Avisar al equipo antes de Implementar: salió 1; volvé a correrla con `marker\.js extra-actions retry` o pedí a quien mantiene que la saque del modo/);
+  const cartel = gate.blockMessage(frena, { filePath: base.filePath, repoRoot: '/r', marker, via: 'Edit' });
+  assert.match(cartel, /FALTA UNA ACCIÓN EXTRA ANTES DE IMPLEMENTAR \(story 9\.9\)[\s\S]*antes\n {2}de Implementar, y no salió bien:/, 'el cartel nombra el paso como las pantallas');
   assert.equal(gate.computeStoryGate({ ...base, extraActionStop: null }).action, 'pass', 'bien: pasa');
   const hoy = gate.computeStoryGate(base);
   assert.equal(hoy.action, 'pass', 'sin acción, como hoy');
-  // el borde le pasa al freno lo que falta: la «frena si falla» de antes de Programar sin salir bien
+  // el borde le pasa al freno lo que falta: la «frena si falla» de antes de Implementar sin salir bien
   const runDir = tmp('ea-gate-');
   const conModo = { ...marker, runDir, workMode: { id: 'x', nombre: 'X', pasos: [], acciones: { 'implement.before': [a('exit-one', true)] } } };
   const falta = EA().pendingStop({ marker: conModo, paso: 'implement', momento: 'before' });
@@ -857,8 +859,8 @@ test('T18 PrLine_AccionesQueNoSePudieron @story-9.14 @ac-18', () => {
   const conRuta = lines.find((l) => /Con ruta/.test(l));
   assert.ok(conRuta, lines.join('\n'));
   assert.ok(!conRuta.includes(E.casa) && !conRuta.includes('carpeta-x') && !conRuta.includes('0a1b2c3d'), conRuta);
-  assert.ok(lines.includes('Acciones extra que no se pudieron hacer: Anotar el paso (después de Guardar el cambio): no terminó en 10 s'), lines.join('\n'));
-  assert.ok(lines.includes('Acciones extra sin correr: Sin correr (después de Programar)'), lines.join('\n'));
+  assert.ok(lines.includes('Acciones extra que no se pudieron hacer: Anotar el paso (después de Preparar el pull request): no terminó en 10 s'), lines.join('\n'));
+  assert.ok(lines.includes('Acciones extra sin correr: Sin correr (después de Implementar)'), lines.join('\n'));
   assert.ok(!lines.some((l) => /De otra rama|Se arregló/.test(l)), 'ni la de otra rama ni la arreglada');
   assert.ok(!lines.includes('Acciones extra: no medido en esta máquina'));
   // un modo sin acciones no suma nada
@@ -1179,8 +1181,8 @@ test('T31 Retry_ConArranqueAbierto_CorreAntesDeProgramar @story-9.14 @ac-31', ()
   fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
   fs.rmSync(path.join(E.leer('s-t31').runDir, 'extra-actions.json'));
   r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t31');
-  assert.match(r.stdout, /✓ exit zero \(antes de Programar\)/);
-  // y con eso el freno de edición de antes de Programar se levanta
+  assert.match(r.stdout, /✓ exit zero \(antes de Implementar\)/);
+  // y con eso el freno de edición de antes de Implementar se levanta
   assert.equal(conPaquetes(E.packsDir, () => EA().pendingStop({ marker: E.leer('s-t31'), paso: 'implement', momento: 'before' })), null);
   // la de después del Arranque es de un paso abierto y sin resultados: la corre `start`, que además lo cierra
   assert.equal(E.arrancar('s-t31').status, 0);

@@ -274,7 +274,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/extra-actions.js — acciones extra antes y después de un paso
 
-**Qué es:** Corre las acciones de un paquete que el modo pide antes o después de un paso: sin consola, con su tope, y falla si sale distinto de 0, no termina, no está disponible o cambia archivos del repo. Con «frena si falla», la corrida espera. Sin modo, nada.
+**Qué es:** Corre las acciones que el modo pide antes o después de un paso prendido, siempre de un paquete instalado. Falla si sale distinto de 0, no termina, no está disponible o cambia archivos del repo. Con «frena si falla», la ejecución espera; la firma del plan ya guardada vale.
 
 **Por qué existe:** Para que una organización sume sus pasos propios a la corrida sin tocar el arnés, desde un paquete revisado. Apagada hasta la salida de los modos (9.24): sin un modo elegido, no corre nada.
 
