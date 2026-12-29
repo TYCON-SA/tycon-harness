@@ -557,7 +557,8 @@ el cuadro, nunca un permiso. No depende del modelo: el agente no tiene que acord
 con una versión de Claude Code que mantiene el comando cambiado aunque otros ganchos miren el mismo, por la consola Bash, con el comando de la firma solo (sin `&&`, `;`, tuberías ni
 variables) y cuando es lo único que lo niega. Con cualquier otra cosa niega como siempre, con el mismo cuadro. El agente
 también puede pedirlo antes, con `show -- <el comando, sin node ni la ruta del guion>` (por ejemplo
-`show -- adhoc set '{…}'`).
+`show -- adhoc set '{…}'`). Si la máquina está tan cargada que el freno no termina de mirar, `show` lo dice, sale 2 y el
+agente repite el comando: nunca contesta que el cuadro no hace falta.
 
 **Si tu click no se pudo comprobar, el cuadro sale otra vez, no la terminal.** Una vez ofrecida, la terminal se sigue
 usando aunque el click ande, así que el freno no la ofrece en ese caso. El agente te muestra el mismo cuadro y te dice
