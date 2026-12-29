@@ -217,10 +217,12 @@ function entorno() {
   const stateDir = path.join(home, '.claude', '.tycon-pipeline');
   const runDir = path.join(repo, '.advisors', 'pipeline-runs', 'renglones__9.9-20261116100000');
   fs.mkdirSync(runDir, { recursive: true });
+  // la casa de la cuenta que le arma el corredor a la suite (lab-home.js) se queda: sin ella, los guiones leerían la de
+  // quien corre la prueba. Con los modos de trabajo prendidos, de ahí sale también el modo de la corrida
   const limpio = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_|TELEGRAM_|CLAUDE_)/.test(k)) limpio[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_(?!TEST_ACCOUNT_HOME$)|TELEGRAM_|CLAUDE_)/.test(k)) limpio[k] = v;
   const env = (sid, extra) => ({ ...limpio, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', ...(extra || {}) });
-  const correr = (args, sid, extra) => spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: repo, timeout: 60000 });
+  const correr =(args, sid, extra) => spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: repo, timeout: 60000 });
   // sin bloquear: el Telegram falso vive en este mismo proceso y tiene que poder contestar
   const correrAsync = (args, sid, extra) => new Promise((resolve) => {
     const h = spawn(process.execPath, [path.join(SCRIPTS, 'marker.js'), ...args], { env: env(sid, extra), cwd: repo, stdio: ['ignore', 'pipe', 'pipe'] });

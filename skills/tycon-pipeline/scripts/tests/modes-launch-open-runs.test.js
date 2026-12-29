@@ -201,7 +201,7 @@ test('OpenRuns_Choose_SinFechas_EligeComoHoy @story-9.24 @ac-31', () => {
   // con los modos apagados `choose` destraba un pedido como siempre: la historia abierta no lo frena
   const E = openStory('s-choose-hoy');
   fs.writeFileSync(path.join(E.dir, 'src', 'a.js'), 'module.exports = 3;\n');
-  const choose = () => WMC.choose({ repo: E.dir, casa: E.casa, sesion: 's-otra' });
+  const choose = () => MR.withModes(() => WMC.choose({ repo: E.dir, casa: E.casa, sesion: 's-otra' }), false);
   MR.clickear(E.casa, 's-otra', choose().cuadro.questions[0].question, 'Mejora', Date.now());
   const r = choose();
   assert.equal(r.ok, true, r.motivo);

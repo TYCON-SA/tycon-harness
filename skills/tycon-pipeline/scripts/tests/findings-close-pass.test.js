@@ -34,7 +34,9 @@ const at = (seg) => new Date(Date.now() + seg * 1000).toISOString();
 
 /** Un repo con una historia, una casa propia y un marcador en «Hallazgos», con `extra` en el marcador. */
 function lab(t, extra = {}) {
-  const casa = casaDePrueba('fcp');
+  // con su propia casa de la cuenta: la que trae la suite queda afuera de la carpeta temporal de esta casa, y ahí no vale
+  const { TYCON_TEST_ACCOUNT_HOME: _deLaSuite, ...deAfuera } = process.env;
+  const casa = casaDePrueba('fcp', { env: deAfuera });
   t.after(casa.limpiar);
   const repo = path.join(casa.repos, 'repo');
   const home = casa.home;

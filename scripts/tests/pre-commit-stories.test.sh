@@ -66,6 +66,11 @@ montar() {
   cp -R "$RAIZ/scripts/lib" "$T/repo/scripts/" 2>/dev/null
   cp -R "$RAIZ/scripts/metrics" "$T/repo/scripts/" 2>/dev/null
   cp -R "$RAIZ/scripts/ci" "$T/repo/scripts/" 2>/dev/null   # el portón, para C-06/C-07
+  # la suite mide el lint y el cierre de las historias, no los modos de trabajo: en el banco sus tres fechas van apagadas,
+  # sean las que sean las del arnés (con las fechas prendidas, el mismo gancho lo mide C-36 de githook-livefire.test.sh)
+  local dates="$T/repo/scripts/lib/modes-launch.js"
+  sed -E 's/^(const MODES_(FROM_HARNESS|FROM_PRODUCTS|PLANNED_PRODUCTS) = ).*;/\1null;/' "$RAIZ/scripts/lib/modes-launch.js" > "$dates"
+  [ "$(grep -cE '^const MODES_[A-Z_]+ = null;' "$dates")" = 3 ] || { echo "  MAL  — no pude apagar las fechas de los modos en el banco"; exit 1; }
   git init -q -b main "$T/repo"
   ( cd "$T/repo" && git -c user.email=b@b -c user.name=b commit -q --allow-empty -m base )
 }

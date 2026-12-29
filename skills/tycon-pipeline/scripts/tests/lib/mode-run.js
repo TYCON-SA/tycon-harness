@@ -95,12 +95,12 @@ function clickear(casa, sesion, pregunta, respuesta, ahora) {
   for (const r of registrosDe(evento, { ahora })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
 }
 let reloj = Date.now() - 50 * 60000;
-/** El registro del modo `nombre` en la rama de `dir`, como lo deja la entrada con el cuadro prendido. */
-function elegir({ casa, dir, tree, nombre, sesion = 'ses-mr', historia = '9.9' }) {
+/** El registro del modo `nombre` en la rama de `dir` (y en su `tanda`), como lo deja la entrada con el cuadro prendido. */
+function elegir({ casa, dir, tree, nombre, sesion = 'ses-mr', historia = '9.9', tanda = null }) {
   reloj += 60000;
   const ahora = reloj;
   const cambio = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
-  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda: null, historia, repo: dir };
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia, repo: dir };
   const c = WMC.askFor(o);
   clickear(casa, sesion, c.pregunta, nombre, ahora - 30000);
   const r = WMC.record(o);
@@ -136,13 +136,14 @@ function modoPredeterminado({ casa, dir, sesion = 'ses-predeterminado', tree = n
 
 /**
  * Las tres fechas de los modos (modes-launch.js), todas pasadas (`on`) o todas vacías: `datesCode` es el renglón para un
- * guion, y `withModes` corre `fn` en este proceso con los modos prendidos y las deja como estaban.
+ * guion, y `withModes` corre `fn` en este proceso con los modos prendidos (o apagados, con `on` en false) y las deja como
+ * estaban.
  */
 const datesOf = (on) => { const d = on ? '2000-01-01' : null; return { MODES_FROM_HARNESS: d, MODES_FROM_PRODUCTS: d, MODES_PLANNED_PRODUCTS: d }; };
 const datesCode = (on) => `Object.assign(require(${JSON.stringify(ML_FILE)}), ${JSON.stringify(datesOf(on))});`;
-function withModes(fn) {
-  const before = Object.fromEntries(Object.keys(datesOf(true)).map((k) => [k, ML[k]]));
-  Object.assign(ML, datesOf(true));
+function withModes(fn, on = true) {
+  const before = Object.fromEntries(Object.keys(datesOf(on)).map((k) => [k, ML[k]]));
+  Object.assign(ML, datesOf(on));
   try { return fn(); } finally { Object.assign(ML, before); }
 }
 
@@ -154,7 +155,22 @@ function withModes(fn) {
 function llave({ dir, prendida }) {
   const f = path.join(dir, `llave-de-los-modos-${prendida ? 'prendida' : 'apagada'}.js`);
   fs.writeFileSync(f, `'use strict';\n${datesCode(prendida)}\n`);
-  return { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${f}`.trim() };
+  // entre comillas, por una carpeta temporal con espacios; adentro de ellas la barra invertida es un escape: va con `/`
+  return { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require "${f.replace(/\\/g, '/')}"`.trim() };
+}
+
+/**
+ * Para una prueba que mide lo mismo sin modos y con ellos, sin depender de las fechas que tenga el arnés. Con `on: false`,
+ * las fechas quedan en apagado. Con `on: true`, prendidas y con el modo predeterminado ya elegido por la persona en la
+ * rama de `dir`: uno por cada tanda de `batches` (`null` es la historia sin tanda), porque cada tanda elige el suyo.
+ * → el `env` de los guiones que lanza la prueba. El archivo de la llave queda en `keyDir`.
+ */
+function fixedDates({ on, casa, dir, keyDir, batches = [null] }) {
+  const { NODE_OPTIONS } = llave({ dir: keyDir, prendida: on });
+  if (!on) return { NODE_OPTIONS };
+  const def = WM.FACTORY_MODES.find((m) => m.default);
+  for (const tanda of batches) elegir({ casa, dir, tree: null, nombre: def.name, tanda });
+  return cuentaDePrueba(casa, NODE_OPTIONS);
 }
 
 /**
@@ -226,4 +242,4 @@ function codexDeMentira(E, sid, revisores, { conSet = true } = {}) {
   return { r, argv };
 }
 
-module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, cuentaDePrueba, modoPredeterminado, datesCode, withModes, llave, entorno, codexDeMentira, limpiar };
+module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, cuentaDePrueba, modoPredeterminado, datesCode, withModes, llave, fixedDates, entorno, codexDeMentira, limpiar };
