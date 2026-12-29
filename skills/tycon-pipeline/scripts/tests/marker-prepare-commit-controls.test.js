@@ -299,12 +299,14 @@ test('LoRevisado_ElModoCambiadoDespues_EsPapeleo @story-9.24', { skip: process.p
   const deOtraTanda = require('../lib/run-mode.js').stampPath({ storyPath: storyAbs, tanda: '2' }).file;
   const otraTanda = path.relative(c.repo, deOtraTanda).split(path.sep).join('/');
   fs.writeFileSync(deOtraTanda, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(abs, 'utf8')), tanda: '2' })}\n`);
-  const revisado = require('../lib/frozen-tree.js').seal(c.repo).tree;
+  const sellar = () => require('../lib/frozen-tree.js').seal(c.repo).tree;
+  const revisado = sellar();
+  const laDeLaVuelta = JSON.parse(fs.readFileSync(abs, 'utf8'));
   // las dos comparaciones del cierre: contra lo que vieron los revisores, y si un humo comparado con main sigue valiendo
-  const loQueCambio = (batch = null) => {
-    const r = require('../lib/reviewed-diff.js').comparar({ marker: { ...c.marcador, batch }, v: { repos: [{ repo: c.repo, tree: revisado }] }, storyAbs, stateDir: c.base, cierre: null });
+  const loQueCambio = (batch = null, sello = revisado) => {
+    const r = require('../lib/reviewed-diff.js').comparar({ marker: { ...c.marcador, batch }, v: { repos: [{ repo: c.repo, tree: sello }] }, storyAbs, stateDir: c.base, cierre: null });
     assert.ok(!r.error, r.error);
-    const humo = require('../lib/compare-previous.js').delCodigoDeAhora([{ resultado: 'igual', repo: c.repo, sello: revisado }], storyAbs, batch);
+    const humo = require('../lib/compare-previous.js').delCodigoDeAhora([{ resultado: 'igual', repo: c.repo, sello }], storyAbs, batch);
     assert.deepStrictEqual([humo.vigentes.length, humo.sinComparar], [r.distintos.length ? 0 : 1, []], 'el humo vence por lo mismo');
     return [r.distintos.map((x) => x.f).sort(), r.papeleo.sort()];
   };
@@ -321,6 +323,40 @@ test('LoRevisado_ElModoCambiadoDespues_EsPapeleo @story-9.24', { skip: process.p
   assert.notStrictEqual(fs.readFileSync(abs, 'utf8'), laDeAntes, 'la constancia se reescribe');
   assert.deepStrictEqual(loQueCambio(), [[], [constancia, ...deCarpeta().filter((f) => f !== viejo)].sort()]);
   assert.strictEqual(deCarpeta().length, 3);
+  // de la suya sólo se perdona el modo elegido: cuentan lo que sumaron las reglas, la base, un dato que el arnés todavía no
+  // escribe, el mismo modo con otros pasos, que no se pueda leer y que ya no esté
+  const deAhora = JSON.parse(fs.readFileSync(abs, 'utf8'));
+  const dejar = (j) => fs.writeFileSync(abs, `${JSON.stringify(j)}\n`);
+  const base = 'b'.repeat(40);
+  for (const [que, j] of [['sumados', { ...deAhora, sumados: ['reviewers', 'findings'] }], ['base', { ...deAhora, base }], ['un dato inventado', { ...deAhora, inventado: 1 }],
+    ['el mismo modo, tocada', { ...laDeLaVuelta, pasos: [] }], ['ilegible', '{']]) {
+    if (j === '{') fs.writeFileSync(abs, j); else dejar(j);
+    assert.ok(loQueCambio()[0].includes(constancia), que);
+  }
+  const rota = sellar(); // la última del recorrido, la ilegible: así la vieron los revisores
+  dejar(deAhora);
+  assert.deepStrictEqual(loQueCambio(null, rota), [[constancia], []], 'ilegible en lo que vieron los revisores');
+  fs.chmodSync(abs, 0o755);
+  assert.ok(loQueCambio()[0].includes(constancia), 'con permiso de ejecución');
+  fs.rmSync(abs);
+  assert.ok(loQueCambio()[0].includes(constancia), 'borrada');
+  // la que recién aparece puede traer su base; ni lo que sumaron las reglas ni un dato inventado
+  const sinElla = sellar();
+  fs.symlinkSync(path.join(c.repo, nuevo), abs);
+  assert.deepStrictEqual(loQueCambio(null, sinElla), [[constancia], []], 'un enlace');
+  fs.rmSync(abs);
+  const { registro: _r, ...sinRegistro } = deAhora;
+  for (const [que, j, cuenta] of [['nueva', deAhora, false], ['nueva con base', { ...deAhora, base }, false], ['nueva con sumados', { ...deAhora, base, sumados: ['reviewers', 'findings'] }, true],
+    ['nueva con un dato inventado', { ...deAhora, inventado: 1 }, true], ['nueva sin su registro', sinRegistro, true]]) {
+    dejar(j);
+    assert.deepStrictEqual(loQueCambio(null, sinElla), cuenta ? [[constancia], []] : [[], [constancia]], que);
+  }
+  // con la misma base y lo mismo sumado, cambiar el modo sigue sin pedir otra vuelta
+  dejar({ ...laDeLaVuelta, sumados: ['reviewers', 'findings'], base });
+  const conDatos = sellar();
+  dejar({ ...deAhora, sumados: ['reviewers', 'findings'], base });
+  assert.deepStrictEqual(loQueCambio(null, conDatos), [[], [constancia]]);
+  dejar(deAhora);
   // la de otra tanda, tocada a mano: sin «Probar en vivo», para que la historia pase a hecha sin probarla
   const buena = fs.readFileSync(deOtraTanda, 'utf8');
   fs.writeFileSync(deOtraTanda, `${JSON.stringify({ ...JSON.parse(buena), pasos: [] })}\n`);
@@ -339,8 +375,8 @@ test('LoRevisado_ElModoCambiadoDespues_EsPapeleo @story-9.24', { skip: process.p
 });
 
 // 🔴 Falla con: la constancia del modo de la historia, donde el portón lee qué controles pedir, tocada a mano y guardada en
-// el pedido. El cierre la reescribe como la escribe el arnés (run-mode.js `sync`); si no puede, porque el registro que la
-// respalda no se deja leer, frena (`checkStamp`).
+// el pedido. El cierre la reescribe como la escribe el arnés (run-mode.js `sync`); si no puede, porque ni ella ni el
+// registro que la respalda se dejan leer, frena (`checkStamp`).
 test('PrepararElPedido_ConstanciaDelModoTocadaAMano_NoLlegaAlPedido @story-9.24', { skip: process.platform === 'win32' }, (t) => {
   const previo = (d, home) => MR.elegir({ casa: home, dir: d, nombre: 'Mejora' });
   const carpeta = (d) => path.join(d, '.tycon', 'work-mode-choices');
@@ -355,7 +391,7 @@ test('PrepararElPedido_ConstanciaDelModoTocadaAMano_NoLlegaAlPedido @story-9.24'
   }
   const sin = cierrePorMarker(t, { fechas: [true, true], previo, antes: (d) => {
     for (const f of fs.readdirSync(carpeta(d)).filter((x) => x.endsWith('.json'))) fs.writeFileSync(path.join(carpeta(d), f), '{');
-    fs.writeFileSync(suya(d), `${JSON.stringify(menosPasos(JSON.parse(fs.readFileSync(suya(d), 'utf8'))))}\n`);
+    fs.writeFileSync(suya(d), '{');
   } });
   assert.strictEqual(sin.r.status, 2, sin.salida);
   assert.match(sin.salida, /la constancia del modo no vale/);
