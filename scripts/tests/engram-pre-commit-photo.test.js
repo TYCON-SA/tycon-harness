@@ -156,14 +156,15 @@ function repoConMemoria(nombre, { indice = 'local' } = {}) {
     `[ -f '${pendiente}' ] || exit 0`,
     `id=$(cat '${pendiente}'); rm '${pendiente}'`,
     'cp .engram/chunks/viejo.jsonl.gz ".engram/chunks/$id.jsonl.gz"',
-    `sed "s/]}\\$/,${entrada('$id').replace(/"/g, '\\"')}]}/" .engram/manifest.json > '${dir}/indice'`,
+    // la entrada va tal cual entre comillas simples; sólo el nombre del trozo sale de ellas
+    `sed 's/]}$/,${entrada(`'"$id"'`)}]}/' .engram/manifest.json > '${dir}/indice'`,
     `cat '${dir}/indice' > .engram/manifest.json`,
   ].join('\n'));
   return {
     repo, en, trozo, manifiesto,
     guardarMemoria: (id) => fs.writeFileSync(pendiente, id),
     exportó: () => !fs.existsSync(pendiente),
-    preparado: () => git(repo, 'diff', '--cached', '--name-status').split('\n').filter(Boolean).map((l) => l.replace('\t', ' ')).sort(),
+    preparado: () => git(repo, 'diff', '--cached', '--name-status').split('\n').filter(Boolean).map((l) => l.split('\t').join(' ')).sort(),
     gancho(comando) {
       const r = spawnSync('bash', [HOOK], {
         cwd: repo, encoding: 'utf8', timeout: 90000, killSignal: 'SIGKILL', windowsHide: true, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: comando } }),
