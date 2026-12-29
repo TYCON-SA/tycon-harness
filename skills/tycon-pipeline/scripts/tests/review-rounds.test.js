@@ -1083,3 +1083,132 @@ test('CuartaVueltaDelPlan_LaFirmaDeOtraTanda_NoLaContesta @T-1709', () => {
   escribir(lanzada, lanzada, lanzada, { name: 'extra-round-signed', status: 'ok', story: '9.8', via: 'click', sesion: 'a', destino: 'a' });
   assert.deepEqual([falta('a'), falta('b'), falta('a2', { adoptedFrom: 'a' })], [false, true, false]);
 });
+
+// ── La foto de la vuelta que tarda (T-2142) ───────────────────────────────────────────────────────────────────────────
+//
+// El gancho que anota los lanzamientos toma la foto de la vuelta al lanzar el último revisor. Con repos grandes y la
+// máquina cargada tarda más de lo que el gancho espera: la foto tiene que terminar igual, sin pisar lo que la corrida
+// anotó mientras tanto, y una vuelta sin foto se dice «no medido», nunca 0. El git de estas pruebas se queda esperando en
+// la comprobación de la copia congelada (su único `add -A`) hasta que la prueba lo suelta.
+
+const HOOK = path.join(SCRIPTS, 'on-advisor-run.js');
+const { spawn } = require('child_process');
+const SIN_SH = { skip: process.platform === 'win32' && 'el git de prueba es un guion de sh' };
+const { esperarHasta } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'time-budget.js'));
+
+/** Una corrida con la vuelta 1 pedida de verdad (sellada, congelada y con su foto al lanzar) y ningún revisor lanzado. */
+function vueltaPedida(opts = {}) {
+  const lab = laboratorio(opts);
+  const codigo = path.join(lab.repo, 'src', 'a.js');
+  fs.writeFileSync(codigo, '// cambio\n');
+  const v = lab.cmd(PIPELINE, ['advisors', '--iter', '1', '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js']);
+  assert.equal(v.status, 0, v.stderr);
+  const revisores = JSON.parse(v.stdout).all;
+  assert.ok(revisores.length > 1, 'la vuelta tiene más de un revisor');
+  const lanzar = (advisor, envExtra = {}) => spawnSync(process.execPath, [HOOK], { encoding: 'utf8', cwd: lab.repo, env: { ...lab.env, ...envExtra },
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: SID, cwd: lab.repo, tool_input: { subagent_type: advisor, prompt: 'x' } }) });
+  const marcador = () => JSON.parse(fs.readFileSync(lab.markerFile, 'utf8'));
+  const sellos = () => fs.readFileSync(path.join(lab.state, 'advisor-runs', `${SID}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((d) => d.event === 'auto-snapshot');
+  const linea = () => lab.cmd(PIPELINE, ['review-rounds', '--story', lab.story, '--repo', lab.repo]).stdout;
+  const json = () => JSON.parse(lab.cmd(PIPELINE, ['review-rounds', '--story', lab.story, '--repo', lab.repo, '--json']).stdout);
+  return { lab, codigo, revisores, lanzar, marcador, sellos, linea, json };
+}
+
+/** Un git que en `add -A` avisa que llegó y espera a que la prueba lo suelte (o un minuto, para no quedar colgado). */
+function gitQueEspera() {
+  const dir = tmp('rr-git-');
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(dir, 'git'), ['#!/bin/sh', `case " $* " in *" add -A "*) : > "${dir}/llego"; i=0`,
+    `  while [ ! -f "${dir}/seguir" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done;; esac`, `exec "${real}" "$@"`, ''].join('\n'), { mode: 0o755 });
+  return { env: { PATH: `${dir}${path.delimiter}${process.env.PATH}` }, llego: () => fs.existsSync(path.join(dir, 'llego')), soltar: () => fs.writeFileSync(path.join(dir, 'seguir'), '') };
+}
+
+/** La vuelta 1 con todos sus revisores lanzados y su foto tomándose: `enElMedio` corre con la copia a medio comprobar. */
+async function fotoConAlgoEnElMedio(enElMedio) {
+  const v = vueltaPedida();
+  for (const a of v.revisores) v.lanzar(a, { TYCON_AUTO_SNAPSHOT: '0' });
+  const g = gitQueEspera();
+  const p = spawn(process.execPath, [MARKER, 'snapshot-iter', '1'], { cwd: v.lab.repo, env: { ...v.lab.env, ...g.env }, stdio: 'ignore' });
+  const salida = new Promise((r) => { p.on('exit', r); });
+  try { await esperarHasta(g.llego, { que: 'la foto llega a comprobar la copia', tope: 60000 }); enElMedio(v); } finally { g.soltar(); }
+  return { v, salida: await salida };
+}
+
+// 🔴 Falla con: el gancho que corta la foto a los 10 segundos y calla. La vuelta quedaba sin foto y el conteo decía 0.
+test('Foto_QueTarda_TerminaDeFondoYMientrasDiceNoMedido @T-2142', SIN_SH, async () => {
+  const v = vueltaPedida();
+  for (const a of v.revisores.slice(0, -1)) assert.equal(v.lanzar(a).status, 0);
+  assert.match(v.linea(), /^0 vueltas de revisores/, 'a medio lanzar no es una vuelta sin foto');
+  const g = gitQueEspera();
+  try {
+    const r = v.lanzar(v.revisores[v.revisores.length - 1], g.env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout + r.stderr, /foto/, 'que siga de fondo no se avisa');
+    assert.deepEqual(v.sellos().map((s) => s.foto), ['de-fondo'], 'queda en el registro');
+    assert.deepEqual(Object.keys(v.marcador().iterations), []);
+    assert.match(v.linea(), /^Vueltas de revisores: no medido, falta la foto de una \(tope 2\); quedó abierto: nada\./);
+    // otro lanzamiento mientras tanto no toma otra foto
+    v.lanzar('Explore', g.env);
+    assert.equal(v.sellos().length, 1);
+  } finally { g.soltar(); }
+  await esperarHasta(() => v.marcador().iterations['1'], { que: 'la foto termina de fondo', tope: 60000 });
+  assert.match(v.linea(), /^1 vuelta de revisores \(tope 2\)/);
+});
+
+// 🔴 Falla con: una foto que se da por buena con código editado después del último revisor, mientras se tomaba.
+test('Foto_CodigoEditadoMientrasSeToma_SeRechaza @T-2142', SIN_SH, async () => {
+  const { v, salida } = await fotoConAlgoEnElMedio(({ codigo }) => fs.writeFileSync(codigo, '// arreglo que nadie revisó\n'));
+  assert.equal(salida, 2);
+  assert.equal(v.marcador().iterations['1'], undefined);
+  assert.ok(gates(v.lab).some((g) => g.name === 'advisors-iter' && g.foto === 'rechazada'), 'el motivo queda en gates.log');
+  assert.equal(v.json().vueltas, null, 'rechazada también es una vuelta sin foto: no medido');
+});
+
+// 🔴 Falla con: la foto que guarda el marcador que leyó al empezar y borra lo que la corrida anotó en el medio.
+test('Foto_NoPisaLoAnotadoMientrasSeToma @T-2142', SIN_SH, async () => {
+  const { v, salida } = await fotoConAlgoEnElMedio(({ lab, marcador }) => fs.writeFileSync(lab.markerFile, JSON.stringify({ ...marcador(), checks: { build: 'green' } })));
+  assert.equal(salida, 0);
+  assert.ok(v.marcador().iterations['1'], 'la foto quedó');
+  assert.deepEqual(v.marcador().checks, { build: 'green' });
+});
+
+// 🔴 Falla con: la foto que termina después del cierre y revive el marcador de la corrida cerrada, o se anota en otra.
+test('Foto_CorridaCerradaOCambiadaMientrasSeToma_NoEscribe @T-2142', SIN_SH, async () => {
+  const cerrada = await fotoConAlgoEnElMedio(({ lab }) => fs.unlinkSync(lab.markerFile));
+  assert.equal(cerrada.salida, 1);
+  assert.equal(fs.existsSync(cerrada.v.lab.markerFile), false);
+  const otra = await fotoConAlgoEnElMedio(({ lab, marcador }) => fs.writeFileSync(lab.markerFile, JSON.stringify({ ...marcador(), startedAt: new Date().toISOString() })));
+  assert.equal(otra.salida, 1);
+  assert.deepEqual(otra.v.marcador().iterations, {});
+});
+
+// 🔴 Falla con: un «no medido» que entra en la cuenta del tope como 0. Con el registro de vueltas servidas ilegible, el
+// tope se decide con las fotos que hay: tiene que negar lo mismo que antes, y dejar pasar lo mismo.
+test('Vueltas_NoMedido_NoCambiaLoQueDecideElTope @T-2142', () => {
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const v = vueltaPedida();
+  for (const a of v.revisores) v.lanzar(a, { TYCON_AUTO_SNAPSHOT: '0' });
+  assert.equal(v.json().vueltas, null);
+  const freno = () => spawnSync(process.execPath, [path.join(SCRIPTS, 'on-advisor-cap.js')], { encoding: 'utf8', cwd: v.lab.repo, env: v.lab.env,
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: SID, cwd: v.lab.repo, tool_input: { subagent_type: v.revisores[0], prompt: 'x' } }) });
+  assert.equal(freno().status, 0, 'por debajo del tope, pasa como siempre');
+  for (const n of [2, 3]) v.lab.foto(n);
+  fs.writeFileSync(path.join(v.lab.run, 'rethink', 'served.json'), '{ roto');
+  assert.equal(rr.vueltas(v.marcador()), 2, 'la cuenta que decide sigue siendo la de las fotos');
+  const r = freno();
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stdout + r.stderr, /ya hizo 2 vueltas/);
+});
+
+// 🔴 Falla con: el renglón del paso o el renglón final que dicen 0 o «null» en vez de no medido.
+test('Vueltas_NoMedido_EnLosRenglones @T-2142', () => {
+  const RL = require(path.join(SCRIPTS, 'lib', 'run-lines.js'));
+  const v = vueltaPedida({ findings: [hallazgo('SEC-C1', 'CRITICAL', 'open')] });
+  for (const a of v.revisores) v.lanzar(a, { TYCON_AUTO_SNAPSHOT: '0' });
+  const marker = { ...v.marcador(), runDir: v.lab.run };
+  const texto = RL.lines({ marker, runDir: v.lab.run, stateDir: v.lab.state }).map((l) => l.text).join('\n');
+  assert.match(texto, /vuelta no medida de 2: SEC-C1/);
+  assert.match(RL.final({ dump: { marker }, runDir: v.lab.run, stateDir: v.lab.state }), /vueltas no medidas/);
+  // con la corrida ya cerrada el registro de la vuelta no está: no se sabe si se lanzó entera, y no se dice 0
+  assert.match(RL.final({ dump: { marker }, runDir: v.lab.run, stateDir: tmp('rr-vacio-') }), /vueltas no medidas/);
+});

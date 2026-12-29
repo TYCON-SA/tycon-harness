@@ -14,7 +14,9 @@
  *     plan. No hay ajuste por máquina.
  *   · `clase(regla, { prefijos })`: 'seguridad' | 'datos' | null.
  *   · `abiertos(hallazgos, opts)`: los hallazgos abiertos o diferidos, con `bloquea` en los críticos de esas clases.
- *   · `vueltas(marker)`: cuántas vueltas lanzaron revisores.
+ *   · `vueltas(marker)`: cuántas vueltas lanzaron revisores, por sus fotos. Con ésta se decide el tope.
+ *   · `vueltasMedidas(marker, { stateDir, sid })`: la misma cuenta para mostrar, o null («no medido») si a una vuelta
+ *     lanzada le falta la foto. No se usa para decidir: un null sumaría como 0.
  *   · `extras({ stateDir, story, sesiones, desde })`: las vueltas extra que autorizó una persona (`extra-round` en gates.log).
  *   · `deLaCorrida(marker, sid)`: `{ sesiones, desde }`, lo que separa los renglones de una corrida de los de otra corrida
  *     de la misma historia. Lo lleva todo el que lee el registro de las vueltas.
@@ -190,6 +192,20 @@ function hallazgosDe(runDir) {
 function vueltas(marker) {
   return Object.keys((marker && marker.iterations) || {}).filter((k) => Number.isInteger(Number(k)) && Number(k) >= 1).length;
 }
+/**
+ * La cuenta de `vueltas` para mostrar. null si una vuelta sellada de esta historia no tiene su foto y todos sus revisores
+ * se lanzaron (la foto sigue tomándose, se rechazó o se cayó), o si no se puede saber: no medido no es 0. Una vuelta
+ * pedida y sin lanzar entera no es una vuelta sin foto.
+ */
+function vueltasMedidas(marker, { stateDir = require('./state-dir.js').stateDir(os.homedir()), sid = (marker && marker.sessionId) || '' } = {}) {
+  const alLanzar = (marker && marker.fotosAlLanzar) || {};
+  const sinFoto = Object.keys(alLanzar).filter((n) => !lanzada(marker, n) && String(alLanzar[n] && alLanzar[n].story) === String(marker.storyId || null));
+  try {
+    const { vueltaSelladaDelMarcador } = require('./frozen-tree.js');
+    if (sinFoto.some((n) => !vueltaSelladaDelMarcador(stateDir, marker, sid, `rev-iter${n}`) || rondaVistaEntera({ stateDir, sid, marker, n: Number(n) }))) return null;
+  } catch (_) { return null; }
+  return vueltas(marker);
+}
 /** ¿La vuelta N llegó a lanzar revisores? */
 function lanzada(marker, n) { return !!(marker && marker.iterations && marker.iterations[n]); }
 
@@ -320,16 +336,17 @@ function resumen(lista) {
   return lista.map((a) => `${a.regla}${a.file ? ` en ${a.file}` : ''}${a.deuda === 'preexistente' ? ' (preexistente)' : ''}${a.resumen ? ` — ${a.resumen}` : ''}`);
 }
 
-/** La línea del cierre. Con `noMirado` (no se pudieron leer los hallazgos) no dice «nada»: dice que no se pudo mirar. */
+/** La línea del cierre. Con `n` null, las vueltas no se midieron. Con `noMirado` (no se pudieron leer los hallazgos) no dice «nada»: dice que no se pudo mirar. */
 function linea({ n, max, abiertos: ab, noMirado }) {
-  if (noMirado) return `${n} ${n === 1 ? 'vuelta' : 'vueltas'} de revisores (tope ${max}); lo abierto no lo pude mirar: ${noMirado}.`;
+  const cuantas = n === null ? `Vueltas de revisores: no medido, falta la foto de una (tope ${max})` : `${n} ${n === 1 ? 'vuelta' : 'vueltas'} de revisores (tope ${max})`;
+  if (noMirado) return `${cuantas}; lo abierto no lo pude mirar: ${noMirado}.`;
   const lista = ab || [];
   const bloq = lista.filter((a) => a.bloquea);
   const deuda = lista.filter((a) => !a.bloquea);
   const partes = [];
   if (bloq.length) partes.push(`${bloq.length} crítico(s) de seguridad, de datos o preexistente(s) sin decidir (${bloq.map((a) => a.regla).join(', ')})`);
   if (deuda.length) partes.push(`${deuda.length} como deuda (${deuda.map((a) => a.regla).join(', ')})`);
-  return `${n} ${n === 1 ? 'vuelta' : 'vueltas'} de revisores (tope ${max}); quedó abierto: ${partes.length ? partes.join('; ') : 'nada'}.`;
+  return `${cuantas}; quedó abierto: ${partes.length ? partes.join('; ') : 'nada'}.`;
 }
 
-module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, lanzada, deLaCorrida, extras, primeraExtraDeLaCorrida, vueltasDeMain, fotoDeLaVuelta, rondaVistaEntera, avisoDelTope, juezDeLaVuelta, resumen, linea };
+module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, vueltasMedidas, lanzada, deLaCorrida, extras, primeraExtraDeLaCorrida, vueltasDeMain, fotoDeLaVuelta, rondaVistaEntera, avisoDelTope, juezDeLaVuelta, resumen, linea };

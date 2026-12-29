@@ -32,14 +32,26 @@ function cmdSnapshotIter(nRaw, flags) {
     console.error('marker.js snapshot-iter: N debe ser entero >= 1');
     process.exit(2);
   }
-  const marker = readMarker();
+  let marker = readMarker();
   if (!marker) {
     console.error('marker.js snapshot-iter: no hay marker activo para esta sesión');
     process.exit(1);
   }
   // el sello de la vuelta es el de su lanzamiento: la foto lo copia, nunca lo recalcula sobre la carpeta viva
   const congelada = vueltaCongeladaComprobada('revisores', 'snapshot-iter');
-  marker.iterations = marker.iterations || {};
+  // Comprobar las copias tarda, y la foto puede seguir de fondo con la corrida andando: el marcador se vuelve a leer
+  // después de eso y antes de guardar, para no pisar lo que se anotó en el medio. Si la corrida se cerró o es otra, no
+  // hay dónde guardar la foto: escribirla reviviría la cerrada o le daría a la nueva una vuelta que no lanzó
+  const releer = () => {
+    const m = readMarker();
+    if (!m || String(m.storyId) !== String(marker.storyId) || m.startedAt !== marker.startedAt) {
+      console.error(`marker.js snapshot-iter ${n}: la corrida se cerró o cambió mientras se tomaba la foto; no la guardo.`);
+      process.exit(1);
+    }
+    m.iterations = m.iterations || {};
+    return m;
+  };
+  marker = releer();
   // Los probes transitorios del pase adversarial NO entran a la foto: son archivos `__probe*`/`_probe_*`
   // que nadie escribió y se borran solos. Contaminan el insumo del re-loop y hacen parecer sano un
   // registro ciego. Convención de nombres: la guía del paso «Pase adversarial».
@@ -83,6 +95,7 @@ function cmdSnapshotIter(nRaw, flags) {
   const selloDeLaVuelta = congelada && congelada.etiqueta === `rev-iter${n}` ? Date.parse(congelada.ts) : NaN;
   const escribir = (ts0) => {
     const ts = Number.isFinite(selloDeLaVuelta) && Date.parse(ts0) > selloDeLaVuelta ? new Date(selloDeLaVuelta).toISOString() : ts0;
+    marker = releer();
     marker.iterations[String(n)] = {
       ts,
       filesSnapshot: foto,
