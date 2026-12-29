@@ -686,7 +686,9 @@ function listCopies(json) {
   const sandbox = sandboxHome();
   const jobsDir = jobsFolder(home, sandbox);
   const none = { checked: 0, cleared: [], kept: [], unknown: [], inUse: 0, unsafe: 0, pending: 0, blocked: null };
-  const c = jobsDir ? copiesPass(jobsDir, { now: Date.now(), days: sessionDays(), life: lifeSigns(home), budgetMs: MAX_BUDGET_MS, sandbox, erase: false }) : none;
+  // la fecha pedida para las pruebas sólo vale en una casa de prueba
+  const now = (sandbox && Date.parse(process.env.TYCON_TEMP_SWEEP_NOW || '')) || Date.now();
+  const c = jobsDir ? copiesPass(jobsDir, { now, days: sessionDays(), life: lifeSigns(home), budgetMs: MAX_BUDGET_MS, sandbox, erase: false }) : none;
   if (json) { process.stdout.write(JSON.stringify(c, null, 2) + '\n'); return 0; }
   const { size } = require('./disk-notice.js');
   const sum = (l) => size(l.reduce((n, x) => n + x.bytes, 0));

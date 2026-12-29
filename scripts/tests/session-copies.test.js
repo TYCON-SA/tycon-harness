@@ -577,13 +577,15 @@ test('S18 el gancho: el arranque no espera, la pasada de fondo saca lo subido, y
 test('S19 --copies sólo lista: ni la copia, ni el sello, ni la nota; y lo dice', () => {
   const L = place({ files: HEAVY });
   exported(L, 'copia', { 'propio.js': 'propio\n' }, HEAVY);
-  // sin poder correr la fecha del plazo, la sesión se envejece: su ficha, y lo de la copia no cambia de fecha en la función
   const before = contents(L.home);
   const r = hook(L, ['--copies']);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /^Sólo miré: no borré nada\.\n/);
-  const j = JSON.parse(hook(L, ['--copies', '--json', '--force']).stdout);
-  assert.deepStrictEqual(j.cleared, [], 'de una sesión de recién no hay nada para sacar');
+  assert.match(r.stdout, /Se pueden sacar 6 MB, de 1: ya están en un servidor\./);
+  assert.match(r.stdout, /copia \(1 archivo: propio\.js\)/);
+  // ni pidiendo que fuerce la pasada
+  const j = JSON.parse(hook(L, ['--copies', '--json', '--force', '--continuation']).stdout);
+  assert.strictEqual(j.cleared.length, 1);
   assert.deepStrictEqual(contents(L.home), before);
   assert.ok(!fs.existsSync(path.join(stateDir(L.home), 'temp-sweep-last-run')));
 });
