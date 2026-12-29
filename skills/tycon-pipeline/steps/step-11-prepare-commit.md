@@ -33,7 +33,10 @@ El comando frena en código lo siguiente (no hace falta repetir la verificación
   nunca: el pedido se trabaría al final. Sale 2 y los nombra. Decidí cada uno: si va en el pedido, `git add <archivo>`;
   si no va, el exclude de la copia (el mensaje da su ruta: en un worktree no es `.git/info/exclude`) o el
   `.gitignore`, o sacarlo de la copia. Un repo sin commits no se mira. Lo sin seguir que escribió la ejecución lo
-  mira el control de lo no declarado, y el `.gitignore` del propio arranque no cuenta.
+  mira el control de lo no declarado, y el `.gitignore` del propio arranque no cuenta. El registro del modo de trabajo de
+  la rama y la constancia de la historia (`.tycon/work-mode-choices/`) los suma al commit este paso y lo dice: no hay que
+  agregarlos a mano, ni declararlos, ni pedir otra vuelta de revisores por ellos. No suma el de otra rama ni uno escrito
+  a mano: ésos siguen la regla de arriba.
 - **Lo que se guarda no es lo revisado** (`reviewed-tree-mismatch`, después del anterior; no se abre con
   `--out-of-order`): sella cada repo de la última vuelta de revisores (nunca el del pase) y lo compara con el sello de
   esa vuelta. Cualquier archivo distinto frena, también una prueba o un texto, salvo el papeleo: el que no cuenta para
