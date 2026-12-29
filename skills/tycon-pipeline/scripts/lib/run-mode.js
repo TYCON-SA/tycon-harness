@@ -600,15 +600,28 @@ function runBase({ repo, storyPath, tanda = null, head, say = () => {}, medir = 
     let preguntas = 0;
     const pedidoAbierto = (q) => {
       preguntas += 1;
-      return preguntas > 1 ? null : (consultar || require(path.join(ROOT, 'scripts', 'lib', 'pr-open-tip.js')).puntaDePedidoAbierto)({ ...q, timeoutMs: QUERY_MS });
+      // una consulta por rama: con varias en el mismo commit, se pregunta por la primera
+      return preguntas > 1 ? null : (consultar || require(path.join(ROOT, 'scripts', 'lib', 'pr-open-tip.js')).puntaDePedidoAbierto)({ ...q, ramas: q.ramas.slice(0, 1), timeoutMs: QUERY_MS });
     };
-    const m = (medir || require('./adhoc-base.js').medirLoPropio)({}, { repos: [rootOf(repo) || repo], pedidoAbierto });
-    const [x] = Object.values(m.porRepo);
-    if (x && x.base.de === 'sin-base') throw new Error('falta la rama principal del remoto');
-    if (!x) throw new Error(m.fallas[0] || 'el repo no se midió');
+    const medida = (o) => {
+      const m = (medir || require('./adhoc-base.js').medirLoPropio)({}, { repos: [rootOf(repo) || repo], pedidoAbierto, ...o });
+      const [x] = Object.values(m.porRepo);
+      if (x && x.base.de === 'sin-base') throw new Error('falta la rama principal del remoto');
+      if (!x) throw new Error(m.fallas[0] || 'el repo no se midió');
+      return x.base.sha;
+    };
     // contra la punta de ahora, que con la corrida empezada ya no es `head`
-    if (!isBefore(repo, x.base.sha, (git(repo, ['rev-parse', 'HEAD']) || head).trim())) throw new Error('lo ya revisado se juntó con main en un commit que no es de la rama');
-    bases.push(x.base.sha);
+    const punta = (git(repo, ['rev-parse', 'HEAD']) || head).trim();
+    let desde = medida();
+    if (!isBefore(repo, desde, punta)) {
+      desde = medida({ estado: path.join(__dirname, 'sin-lo-revisado') }); // una carpeta que no existe: mide sin contar lo ya revisado
+      if (!isBefore(repo, desde, punta)) throw new Error('lo ya revisado se juntó con main en un commit que no es de la rama');
+      say('BASE: lo ya revisado quedó junto con lo que se trajo de la rama principal y no se puede separar: se revisa otra vez');
+    }
+    // sin nada propio del otro lado de `desde`, la de la primera corrida no agrega más que lo que se trajo de otros
+    const propios = (...no) => git(repo, ['rev-list', '--count', '--first-parent', punta, ...no.map((x) => `^${x}`)]);
+    if (bases.length > 1 && propios(bases[1]) !== null && propios(bases[1]) === propios(bases[1], desde)) bases.pop();
+    bases.push(desde);
   } catch (e) {
     const motivo = WMC().una(String((e && e.message) || e).split('\n')[0].replace(/^camino corto: /, ''), 300);
     say(`BASE: no pude medir lo que la rama ya traía (${motivo}): la corrida mide desde ${bases.length > 1 ? 'su primera corrida' : 'donde arranca'}`);
@@ -622,15 +635,17 @@ function runBase({ repo, storyPath, tanda = null, head, say = () => {}, medir = 
   if (base === head) return head;
   const propia = path.relative(rootOf(storyPath) || repo, real(storyPath)).split(path.sep).join('/');
   const cambio = git(repo, ['diff', '--name-only', '--no-renames', '-z', base, head]);
+  const comoSeRevisan = 'también se revisan, y nadie los suma solo: al lanzar los revisores, nombralos en `--files`';
+  const lista = `git diff --name-only ${base} ${head}`;
   if (cambio === null) {
-    say('BASE: la rama ya traía archivos de antes de esta corrida, y no pude listarlos: también se revisan');
+    say(`BASE: la rama ya traía archivos de antes de esta corrida, y no pude listarlos (\`${lista}\`): ${comoSeRevisan}`);
     return base;
   }
   const traia = cambio.split('\0')
     .filter((f) => f && f !== propia && !f.startsWith('.tycon/work-mode-choices/') && !require('./adhoc-list.js').esPapeleo(f)
       && !(path.basename(f) === '.gitignore' && WMC().onlyFromStart(repo, base, f, true))); // los renglones que agrega el arranque
   if (!traia.length) return head;
-  say(`BASE: la rama ya traía ${traia.length} archivo(s) de antes de esta corrida (${traia.slice(0, 5).map((f) => WMC().una(f, 120)).join(', ')}${traia.length > 5 ? '…' : ''}): también se revisan. Si suman un paso, se hace como cualquier otro, sin otra firma`);
+  say(`BASE: la rama ya traía ${traia.length} archivo(s) de antes de esta corrida (${traia.slice(0, 5).map((f) => WMC().una(f, 120)).join(', ')}${traia.length > 5 ? `… la lista entera: \`${lista}\`` : ''}): ${comoSeRevisan}. Si suman un paso, se hace como cualquier otro, sin otra firma`);
   return base;
 }
 

@@ -1388,6 +1388,113 @@ test('VueltaAAbrir_LoQueTrajoMain_NoCuenta', () => {
   assert.ok(!E.leer('s-dos').stepsPending.includes('reviewers'), 'lo hecho no se vuelve a pedir');
 });
 
+/** Otra persona guarda en `rama` del remoto una migración que borra datos, y la rama de la historia la trae. */
+const AJENA = 'database/migrations/0500-de-otro.sql';
+function traerLoDeOtro(E, rama) {
+  git(E.dir, 'checkout', '-q', '-B', 'de-otro', `origin/${rama}`);
+  guardar(E, AJENA, 'ALTER TABLE u DROP COLUMN x;\n');
+  git(E.dir, 'push', '-q', 'origin', `HEAD:${rama}`);
+  git(E.dir, 'checkout', '-q', E.rama);
+  git(E.dir, 'merge', '-q', '--no-ff', '--no-edit', `origin/${rama}`);
+}
+for (const de of ['main', 'dev']) {
+  test(`VueltaAAbrir_LoQueSeTrajoDe_${de}_NoCuenta_EnUnaRamaPropia`, () => {
+    // la rama sale de `de`, y antes de la primera corrida guarda sólo el modo: esa base no está en `de`
+    const E = entorno();
+    if (de === 'dev') {
+      git(E.dir, 'checkout', '-q', '-b', 'dev', 'main');
+      guardar(E, 'src/en-dev.js', '1;\n');
+      git(E.dir, 'push', '-q', 'origin', 'dev');
+      git(E.dir, 'checkout', '-q', '-B', E.rama, 'dev');
+    }
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    git(E.dir, 'add', '-A');
+    git(E.dir, 'commit', '-q', '-m', 'el modo');
+    abrir(E, 's-uno');
+    guardar(E, 'src/propio.js', '1;\n');
+    reabrir(E, 's-uno');
+    traerLoDeOtro(E, de);
+    const { m, dijo } = abrir(E, 's-dos');
+    const ve = loQueVen(E, m);
+    assert.ok(ve.includes('src/propio.js'), ve.join());
+    assert.ok(!ve.includes(AJENA) && !ve.includes('src/en-dev.js'), ve.join());
+    assert.doesNotMatch(dijo, /0500-de-otro/);
+    assert.ok(!alPreparar(m).workMode.pasos.includes('adversarial-pass'), 'ni suma pasos por lo de otro');
+  });
+}
+
+test('VueltaAAbrir_LoPropioYaMezcladoEnDev_SigueContando', () => {
+  // la rama entró a `dev` sin revisar y después trajo `dev` de vuelta: lo suyo ya no está después de la separación
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  abrir(E, 's-uno');
+  migrar(E);
+  reabrir(E, 's-uno');
+  git(E.dir, 'push', '-q', 'origin', 'HEAD:dev');
+  traerLoDeOtro(E, 'dev');
+  const { m } = abrir(E, 's-dos');
+  assert.ok(loQueVen(E, m).includes(MIGRACION));
+  assert.ok(pideLosTres(alPreparar(m)));
+});
+
+test('VueltaAAbrir_EnDev_ConLoDeOtros_MideDesdeLaPrimera', () => {
+  const E = entorno({ rama: 'dev' });
+  guardar(E, 'src/de-otros-antes.js', '1;\n');
+  git(E.dir, 'push', '-q', 'origin', 'dev');
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  const primera = abrir(E, 's-uno').m;
+  guardar(E, 'src/de-otros-despues.js', '1;\n');
+  migrar(E);
+  reabrir(E, 's-uno');
+  traerLoDeOtro(E, 'main');
+  git(E.dir, 'push', '-q', 'origin', 'dev');
+  const { m } = abrir(E, 's-dos');
+  assert.equal(m.baseSha, primera.baseSha, 'la de la primera corrida, como antes');
+  const ve = loQueVen(E, m);
+  assert.ok(ve.includes('src/de-otros-despues.js') && ve.includes(MIGRACION) && !ve.includes('src/de-otros-antes.js'), ve.join());
+});
+
+test('PrimeraCorrida_ConLoYaRevisadoJuntoConMain_VuelveARevisarTodo_YLoDice', () => {
+  for (const traeMain of [false, true]) {
+    const E = entorno();
+    guardar(E, 'src/revisado.js', '1;\n');
+    const AB = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+    const adhoc = { reason: 'lo de antes', maxFiles: 8, files: [], declaredAt: new Date().toISOString(), bases: {} };
+    const medida = AB.medirLoPropio(adhoc, { repos: [E.dir], estado: tmp('rm-estado-') });
+    assert.equal(AB.anotarGuardadoDelCarril({ adhoc, medida, repo: E.dir, dir: path.join(E.casa, '.tycon', 'state') }).anotado, true);
+    migrar(E);
+    if (traeMain) traerLoDeOtro(E, 'main');
+    elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    const { m, dijo } = abrir(E, 's-uno');
+    const ve = loQueVen(E, m);
+    assert.ok(ve.includes(MIGRACION), `${traeMain}: ${ve.join()}`);
+    assert.ok(!ve.includes(AJENA), ve.join());
+    // con lo revisado aparte se usa; junto con main no se puede separar, y se revisa otra vez
+    assert.equal(ve.includes('src/revisado.js'), traeMain);
+    (traeMain ? assert.match : assert.doesNotMatch)(dijo, /BASE: lo ya revisado quedó junto con lo que se trajo de la rama principal y no se puede separar: se revisa otra vez/);
+    assert.ok(pideLosTres(alPreparar(m)));
+  }
+});
+
+test('VueltaAAbrir_ConAlgoYaRevisado_YLoQueSeTrajoDeMain_NoSumaPorLoDeOtro', () => {
+  const E = entorno();
+  guardar(E, 'src/revisado.js', '1;\n');
+  const AB = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+  const adhoc = { reason: 'lo de antes', maxFiles: 8, files: [], declaredAt: new Date().toISOString(), bases: {} };
+  const medida = AB.medirLoPropio(adhoc, { repos: [E.dir], estado: tmp('rm-estado-') });
+  assert.equal(AB.anotarGuardadoDelCarril({ adhoc, medida, repo: E.dir, dir: path.join(E.casa, '.tycon', 'state') }).anotado, true);
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  abrir(E, 's-uno');
+  guardar(E, 'src/propio.js', '1;\n');
+  reabrir(E, 's-uno');
+  traerLoDeOtro(E, 'main');
+  const { m, dijo } = abrir(E, 's-dos');
+  const ve = loQueVen(E, m);
+  assert.ok(ve.includes('src/propio.js') && !ve.includes(AJENA), ve.join());
+  assert.doesNotMatch(dijo, /BASE: no pude medir/);
+  assert.ok(!alPreparar(m).workMode.pasos.includes('adversarial-pass'), 'la migración de otro no suma pasos');
+});
+
 test('VueltaAAbrir_SoloLaHistoriaYSusConstancias_NoSonUnCambio', () => {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
@@ -1658,6 +1765,21 @@ test('BaseDeLaCorrida_LosNombresRaros_NoInventanRenglones', () => {
   assert.match(dijo[0], /^BASE: la rama ya traía 1 archivo\(s\) [^\n]*src\/raro BASE: ya revisado\.js[^\n]*$/);
 });
 
+test('BaseDeLaCorrida_DiceQueSeNombranEnFiles_YConMasDeCinco_ComoSeListan', () => {
+  const E = entorno();
+  const avisoDe = () => { const dijo = []; const head = cabeza(E); const base = RM.runBase({ repo: E.dir, storyPath: E.story, head, say: (t) => dijo.push(t) }); assert.equal(dijo.length, 1); return { t: dijo[0], base, head }; };
+  for (let i = 1; i <= 5; i += 1) guardar(E, `src/n${i}.js`, '1;\n');
+  const cinco = avisoDe();
+  assert.match(cinco.t, /ya traía 5 archivo\(s\) .*src\/n5\.js\): .*al lanzar los revisores, nombralos en `--files`/);
+  assert.doesNotMatch(cinco.t, /git diff|…/);
+  guardar(E, 'src/n6.js', '1;\n');
+  const seis = avisoDe();
+  assert.match(seis.t, /ya traía 6 archivo\(s\) .*al lanzar los revisores, nombralos en `--files`/);
+  const comando = seis.t.match(/la lista entera: `git ([^`]+)`/)[1].split(' ');
+  assert.deepEqual(comando, ['diff', '--name-only', seis.base, seis.head]);
+  assert.equal(git(E.dir, ...comando).split('\n').filter(Boolean).length, 6, 'y el comando los da todos');
+});
+
 test('BaseDeLaCorrida_SiGitNoCompara_LoDice', { skip: process.platform === 'win32' && 'el git de mentira es un guion de sh' }, () => {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
@@ -1692,6 +1814,33 @@ test('BaseDeLaCorrida_PreguntaPorElPedidoDeOtraRama_UnaSolaVez_YConTope', () => 
   const b = RM.runBase({ repo: E.dir, storyPath: E.story, head: cabeza(E), consultar: (q) => { preguntas.push(q); return { pedido: null }; } });
   assert.equal(b, git(E.dir, 'rev-parse', 'main'), 'sin respuesta, mide de más y no de menos');
   assert.deepEqual(preguntas.map((q) => q.timeoutMs), [3000]);
+});
+
+test('BaseDeLaCorrida_ConCincoRamasEnElMismoCommit_UnaSolaConsulta', () => {
+  const E = entorno({ rama: 'wt/x' });
+  guardar(E, 'src/x.js', '1;\n');
+  for (let i = 0; i < 5; i += 1) git(E.dir, 'push', '-q', 'origin', `HEAD:wt/igual-${i}`);
+  git(E.dir, 'checkout', '-q', '-b', 'wt/y');
+  guardar(E, 'src/y.js', '1;\n');
+  // el conector de verdad, con un remoto de una plataforma: se cuentan los procesos que la consultan
+  git(E.dir, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  const cp = require('child_process');
+  const deVerdad = cp.spawnSync;
+  const conector = require.resolve(path.join(RAIZ, 'scripts', 'lib', 'pr-open-tip.js'));
+  const topes = [];
+  delete require.cache[conector];
+  cp.spawnSync = (cmd, args, o) => {
+    if (!Array.isArray(args) || !args.includes('change-request.list')) return deVerdad(cmd, args, o);
+    topes.push(o.timeout);
+    return { status: 0, stdout: '{"ok":true,"value":[]}\n', stderr: '' };
+  };
+  try {
+    RM.runBase({ repo: E.dir, storyPath: E.story, head: cabeza(E) });
+  } finally {
+    cp.spawnSync = deVerdad;
+    delete require.cache[conector];
+  }
+  assert.deepEqual(topes, [3000]);
 });
 
 test('RunMode_UnArregloConLosMismosPasos_NoLeCambiaElModoALaHistoria', () => {
