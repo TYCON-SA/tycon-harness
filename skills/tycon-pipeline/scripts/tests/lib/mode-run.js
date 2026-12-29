@@ -23,6 +23,8 @@ const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const WM = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
 const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
 const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
+const ML_FILE = path.join(RAIZ, 'scripts', 'lib', 'modes-launch.js');
+const ML = require(ML_FILE);
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const { windowsShim } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'fake-tool.js'));
@@ -133,13 +135,25 @@ function modoPredeterminado({ casa, dir, sesion = 'ses-predeterminado', tree = n
 }
 
 /**
+ * Las tres fechas de los modos (modes-launch.js), todas pasadas (`on`) o todas vacías: `datesCode` es el renglón para un
+ * guion, y `withModes` corre `fn` en este proceso con los modos prendidos y las deja como estaban.
+ */
+const datesOf = (on) => { const d = on ? '2000-01-01' : null; return { MODES_FROM_HARNESS: d, MODES_FROM_PRODUCTS: d, MODES_PLANNED_PRODUCTS: d }; };
+const datesCode = (on) => `Object.assign(require(${JSON.stringify(ML_FILE)}), ${JSON.stringify(datesOf(on))});`;
+function withModes(fn) {
+  const before = Object.fromEntries(Object.keys(datesOf(true)).map((k) => [k, ML[k]]));
+  Object.assign(ML, datesOf(true));
+  try { return fn(); } finally { Object.assign(ML, before); }
+}
+
+/**
  * La llave de los modos para los guiones que lanza una prueba, sin importar cómo está guardada: escribe en `dir` el
  * archivo que se carga antes de cada guion y la deja en `prendida`. Sirve para abrir algo con una llave y seguirlo con
  * la otra. → el `env` que va en el entorno de esos guiones.
  */
 function llave({ dir, prendida }) {
   const f = path.join(dir, `llave-de-los-modos-${prendida ? 'prendida' : 'apagada'}.js`);
-  fs.writeFileSync(f, `'use strict';\nrequire(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'))}).LIVE = ${prendida ? 'true' : 'false'};\n`);
+  fs.writeFileSync(f, `'use strict';\n${datesCode(prendida)}\n`);
   return { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${f}`.trim() };
 }
 
@@ -212,4 +226,4 @@ function codexDeMentira(E, sid, revisores, { conSet = true } = {}) {
   return { r, argv };
 }
 
-module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, cuentaDePrueba, modoPredeterminado, llave, entorno, codexDeMentira, limpiar };
+module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, cuentaDePrueba, modoPredeterminado, datesCode, withModes, llave, entorno, codexDeMentira, limpiar };

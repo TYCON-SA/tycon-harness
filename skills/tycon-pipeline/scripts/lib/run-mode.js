@@ -29,6 +29,7 @@
  *   qaGuideModeFor(marker, modoDelRepo)  el modo de la guía para el tester (auto, off, always) con la casilla
  *   modeOf({ repo, tanda, casa })     el registro vigente aceptado, o null
  *   sync(marker, o)                   { marker, entraron, salieron }: el marcador con el modo del registro, y la constancia
+ *   pideModo(marker, { sesion })      la pausa de una corrida abierta sin modo cuando su repo ya los tiene, o null
  *   modoAlArrancar({ eleccion, vigente })  la pausa del arranque (`modo-sin-historia`, `modo-sin-elegir`) o null
  *   buscarEnCorrida(o, senales)       las señales del núcleo en el diff de la corrida (source-signals.js)
  *   nucleo(marker, { log, step })     el marcador con los revisores sumados por el núcleo, si hace falta
@@ -244,18 +245,22 @@ function modeOf(o) {
  *
  * Con `corrida` (el `workMode` que ya tiene) y su registro perdido o ilegible, `SIGUE`: ni uno sin persona ni uno
  * de antes le cambian el modo. El que una persona elige después, sí. Lo que no contó queda en `mode-kept`.
+ *
+ * Con `conHistoria`, los modos sin historia no cuentan: son de un arreglo por el camino corto en la misma rama.
  */
 const SIGUE = 'sigue';
-function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = null } = {}) {
+function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = null, conHistoria = false } = {}) {
   if (!repo) return null;
   const t = tanda == null ? null : String(tanda);
   const queda = (modo, motivo) => log({ name: 'mode-kept', status: 'warning', repo, tanda: t, modo, motivo });
   try {
     const r = WMC().read({ repo, tanda: t, ...(casa ? { casa } : {}) });
-    const aceptados = (r && Array.isArray(r.aceptados)) ? r.aceptados : [];
+    const todos = (r && r.aceptados) || [];
+    const aceptados = todos.filter((x) => !(conHistoria && noHistoria(x && x.copia)));
     const roto = ((r && r.rechazados) || []).find((x) => x.ilegible);
     if (!aceptados.length) {
       if (roto) throw new Error(`no pude leer ${path.basename(roto.archivo)}`);
+      if (corrida && todos.length) throw new Error('su registro no está, y el que hay es de un modo sin historia');
       return null;
     }
     const rama = branchOf(repo);
@@ -290,7 +295,7 @@ function sync(marker, o = {}) {
   const antes = marker.workMode || null;
   // una parte nueva de la historia trae su propio modo: no se compara con el de la anterior
   const corrida = antes && (antes.tanda == null ? null : antes.tanda) === tanda ? antes : null;
-  const reg = writtenRecord({ repo: marker.repoPath, tanda, casa: o.casa, log, corrida });
+  const reg = writtenRecord({ repo: marker.repoPath, tanda, casa: o.casa, log, corrida, conHistoria: Boolean(marker.storyId) });
   const hechos = new Set((marker.stepsCompleted || []).map(String));
   const out = { ...marker };
   const actuales = (out.stepsPending || []).map(String);
@@ -354,6 +359,35 @@ function modoAlArrancar({ eleccion = null, vigente = null } = {}) {
     return { id: 'modo-sin-historia', detail: `el modo ${reg.nombre} no lleva historia: es el camino corto (\`marker.js adhoc set\`)` };
   }
   return null;
+}
+
+/**
+ * Una corrida con historia que se abrió sin modo, en un repo que ya los tiene (modes-launch.js): la elección que falta, o
+ * null si no falta nada. Con la persona, el cuadro de siempre; en una corrida autónoma o con la persona ausente, queda
+ * registrado el predeterminado. Lo hecho no se toca: el modo lo suma `sync`, que se llama después. Hasta acá la corrida
+ * pedía lo del predeterminado: con código ya escrito, uno que pide menos no vale y se vuelve a preguntar. Si no se pudo
+ * pedir, la corrida sigue con los pasos que tenía y se dice por qué.
+ */
+function pideModo(marker, { sesion, log = gatesLog } = {}) {
+  if (!marker || !marker.storyId || marker.workMode || marker.stepScheme !== S.SCHEME || !marker.repoPath || !(marker.stepsPending || []).length) return null;
+  const o = { repo: marker.repoPath, sesion, tanda: marker.batch == null ? null : String(marker.batch), historia: marker.storyId, corridaAbierta: true,
+    ...(marker.autonomous === true ? { presencia: { causa: 'proceso' } } : {}) };
+  const noPude = (porque) => process.stderr.write(`⚠️  no pude pedir el modo de trabajo de esta corrida (${porque}): sigue con los pasos que tenía\n`);
+  try {
+    let r = WMC().atEntry(o);
+    if (r && r.noBaja) {
+      const { motivo } = r;
+      r = WMC().atEntry(o);
+      if (r && r.cuadro) r = { ...r, motivo: `${motivo}. ${r.motivo}` };
+    }
+    if (r && !r.ok && !r.cuadro && !r.sinModos) noPude(r.motivo);
+    return modoAlArrancar({ eleccion: r });
+  } catch (e) {
+    const error = String((e && e.message) || e).split('\n')[0];
+    noPude(error);
+    log({ name: 'mode-read-failed', status: 'warning', repo: marker.repoPath, tanda: o.tanda, error });
+    return null;
+  }
 }
 function noHistoria(copia) { return Boolean(copia && copia.story === 'none'); }
 
@@ -572,7 +606,7 @@ function liveCheckOff({ storyPath, marker = null, log = gatesLog } = {}) {
 }
 
 module.exports = {
-  CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar,
+  CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar, pideModo,
   checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
   buscarEnCorrida, addCore, nucleo, stampPath, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
   controlSteps, stepName,

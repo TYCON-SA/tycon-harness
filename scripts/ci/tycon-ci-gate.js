@@ -1443,6 +1443,12 @@ const SM = require(path.join(__dirname, '..', 'lib', 'story-move.js'));
 // y la lectura en bytes que ella pide (`encoding: 'buffer'`) se traduce a la de la función única de git
 const gitDe = (repo) => (args, { encoding, ...opts } = {}) => git(repo, args, { ...opts, binary: encoding === 'buffer' });
 
+/** Desde cuándo frena el modo de trabajo en este repo, para los avisos. */
+function desdeCuando(repo) {
+  const d = require('../lib/modes-launch.js').dateOf(repo);
+  return d ? `desde el ${d}` : 'desde la fecha de salida';
+}
+
 function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody = null }) {
   const hallazgos = [];
   const avisos = [];
@@ -1450,8 +1456,8 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
   const aprobaciones = [];
   const verificacion = [];
   const exenciones = [];
-  // (9) la fase del portón del modo: la de su fecha (MODE_GATE_FROM), o la que pasan las pruebas
-  const fase = WMG.faseDelPorton({ modeGate, hoy });
+  // (9) la fase del portón del modo: la de la fecha de su grupo (modes-launch.js), o la que pasan las pruebas
+  const fase = WMG.faseDelPorton({ modeGate, repo, hoy });
   // (7) se mira antes que las historias: con la base ilegible, lo que dice sale igual junto al error
   const cuadros = revisarConstancias({ repo, base, staged, fase });
   const { files, error } = mdDelDiff(repo, base, staged);
@@ -1895,7 +1901,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
     const usadas = aprobacionesDeLaBase(repo, historialDe({ repo, base, staged }));
     const m = WMG.revisarModo({ repo, base, staged, fase, prBody, aprobacionesDeLaBase: usadas.enLaBase, sinHistorial: usadas.error });
     modo = m.modo;
-    const desde = WMG.MODE_GATE_FROM ? `desde el ${WMG.MODE_GATE_FROM}` : 'desde la fecha de salida';
+    const desde = desdeCuando(repo);
     for (const h of m.hallazgos) {
       if (fase === 'freno') hallazgos.push(h);
       else avisos.push({ ...h, mensaje: `${h.mensaje} Hoy avisa; ${desde}, frena.` });
@@ -2430,11 +2436,11 @@ function main() {
   if (r.modo) {
     console.log(`tycon-ci-gate: modo de trabajo (${r.modo.fase}; nivel: ${r.modo.verificacion}, la CI no ve el registro de aprobaciones de la máquina):`);
     r.modo.renglones.forEach((l, i) => { console.log(`   ${l}`); console.log(`     ${r.modo.noTuvo[i]}`); });
-    if (!r.modo.renglones.length) console.log('   sin registro del modo aceptado');
+    if (!r.modo.renglones.length) console.log(`   ${r.modo.sinModo || 'sin registro del modo aceptado'}`);
     if (r.modo.linea === 'no-comparada') console.log(`   ${WMG.SIN_CUERPO}`);
     const avisosDelModo = (r.avisos || []).filter((h) => /^modo-/.test(h.regla));
     if (avisosDelModo.length) {
-      console.error(`\n⚠️  AVISO — el modo de trabajo del pedido (avisa; ${WMG.MODE_GATE_FROM ? `desde el ${WMG.MODE_GATE_FROM}` : 'desde la fecha de salida'}, frena):`);
+      console.error(`\n⚠️  AVISO — el modo de trabajo del pedido (avisa; ${desdeCuando(repo)}, frena):`);
       for (const h of avisosDelModo) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
     }
   }
