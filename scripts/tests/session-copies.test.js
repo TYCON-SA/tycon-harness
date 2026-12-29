@@ -164,6 +164,22 @@ test('S1 un archivo que no está en ningún servidor sobrevive siempre', () => {
   assert.deepStrictEqual([...asked].filter((v) => !['config', 'rev-parse', 'rev-list', 'ls-files', 'hash-object'].includes(v)), []);
 });
 
+// 🔴 Falla con: a un clon le faltan objetos viejos, y sus copias salen como «no sé de qué repo es», que manda a buscar mal
+test('S1b un clon que no se puede leer entero se nombra, no se toca, y los demás siguen sirviendo', () => {
+  const L = place();
+  const copy = exported(L, 'copia');
+  const other = place({ files: { '.gitignore': 'x\n', 'otro.js': 'otro repo\n' } });
+  session(L, 'bbbbbbbb', { cwd: other.clone });
+  const fine = exported(L, 'del-otro', {}, { '.gitignore': 'x\n', 'otro.js': 'otro repo\n' });
+  const tree = git(L.clone, 'rev-parse', 'HEAD^{tree}');
+  fs.rmSync(path.join(L.clone, '.git', 'objects', tree.slice(0, 2), tree.slice(2)), { force: true });
+  const res = pass(L);
+  assert.deepStrictEqual(res.whole.map((w) => w.path), [copy]);
+  assert.ok(res.whole[0].why.startsWith(`no pude leer el clon ${git(L.clone, 'rev-parse', '--path-format=absolute', '--git-common-dir')}`), res.whole[0].why);
+  assert.deepStrictEqual(contents(copy), UPLOADED);
+  assert.ok(!fs.existsSync(fine));
+});
+
 test('S2 la copia de otro repo queda entera y se dice, aunque repita algún archivo y diga que está subida', () => {
   const L = place({ files: { ...UPLOADED, LICENSE: 'la licencia que usan todos\n' } });
   const other = { LICENSE: 'la licencia que usan todos\n', '.gitignore': 'build\n', 'main.c': 'int main;\n', 'util.c': 'int util;\n' };
@@ -360,18 +376,38 @@ test('S9b una copia ya recortada se reconoce por su nota: dice por qué queda, y
 });
 
 // 🔴 Falla con: se borra el `.git` de una copia de la que otra saca sus objetos (`git clone --shared`), y la otra queda rota
-test('S9c el `.git` del que otra copia saca sus objetos queda, y la otra sigue sana', () => {
+test('S9c el `.git` del que otra carpeta saca sus objetos queda, la nota lo dice, y la otra sigue sana', () => {
+  // la que toma prestado: otra copia de la sesión, una de otra sesión, y el clon donde trabaja una sesión
+  for (const where of [(L) => path.join(L.tmp, 'otra'), (L) => path.join(L.jobs, 'bbbbbbbb', 'tmp', 'otra'), (L) => path.join(L.base, 'otro-clon')]) {
+    const L = place();
+    const base = cloned(L, 'base');
+    const other = where(L);
+    session(L, 'bbbbbbbb', { state: 'working', cwd: path.join(L.base, 'otro-clon') });
+    git(L.base, 'clone', '-q', '--shared', base, other);
+    if (!WIN) fs.chmodSync(other, 0o700);
+    git(other, 'remote', 'set-url', 'origin', 'https://servidor.example.invalid/acme/app.git');
+    write(path.join(other, 'propio.js'), 'propio\n');
+    git(other, 'add', '-A');
+    git(other, 'commit', '-q', '-m', 'propio');
+    for (let i = 0; i < 2; i++) assert.match(String((pass(L).kept.find((k) => k.path === base) || {}).why), /otra carpeta usa sus objetos/, other);
+    assert.match(fs.readFileSync(path.join(base, NOTE), 'utf8'), /Su carpeta \.git quedó entera: otra carpeta usa sus objetos/);
+    git(other, 'fsck');
+    assert.strictEqual(git(other, 'show', 'HEAD:propio.js'), 'propio');
+  }
+});
+
+// 🔴 Falla con: la pasada limpia los objetos de un repo (gc, prune, repack), y deja incompleto al que los toma prestados
+test('S9d la pasada sólo le hace a git preguntas que leen: nunca limpia ni junta los objetos de un repo', () => {
   const L = place();
-  const base = cloned(L, 'base');
-  const other = path.join(L.tmp, 'otra');
-  git(L.base, 'clone', '-q', '--shared', base, other);
-  if (!WIN) fs.chmodSync(other, 0o700);
-  write(path.join(other, 'propio.js'), 'propio\n');
-  git(other, 'add', '-A');
-  git(other, 'commit', '-q', '-m', 'propio');
-  for (let i = 0; i < 2; i++) assert.match(pass(L).kept.find((k) => k.path === base).why, /otra copia usa sus objetos/);
-  git(other, 'fsck');
-  assert.strictEqual(git(other, 'show', 'HEAD:propio.js'), 'propio');
+  cloned(L, 'clon');
+  exported(L, 'copia', { 'propio.js': 'propio\n' });
+  git(L.clone, 'archive', '--format=tar', '-o', path.join(L.tmp, 'todo.tar'), 'HEAD', 'src');
+  const objects = () => fs.readdirSync(path.join(L.clone, '.git', 'objects'), { recursive: true }).sort();
+  const before = objects();
+  const asked = new Set();
+  assert.strictEqual(pass(L, { git: gitThat((a) => { asked.add(a.find((x) => !x.startsWith('--'))); return false; }) }).cleared.length, 3);
+  assert.deepStrictEqual([...asked].sort(), ['archive', 'config', 'hash-object', 'ls-files', 'rev-list', 'rev-parse']);
+  assert.deepStrictEqual(objects(), before);
 });
 
 test('S10 lo que sale de lo común queda entero y se dice: otro repo adentro, un parche en el .git, un git que no contesta', () => {
@@ -495,7 +531,7 @@ test('S15 un .tar se va sólo si git lo vuelve a armar igual desde la rama princ
   const cases = { 'con un archivo cambiado': changed, 'con algo después del final': Buffer.concat([good, Buffer.from('propio')]), 'cortado': good.subarray(0, 3000), 'que no es un .tar': Buffer.from('esto no es un paquete\n'.repeat(100)) };
   for (const [name, buf] of Object.entries(cases)) {
     fs.writeFileSync(tar, buf);
-    assert.match(pass(L).whole[0].why, /no lo vuelve a armar igual/, name);
+    assert.match(pass(L).whole[0].why, /ninguno lo vuelve a armar igual/, name);
     assert.ok(fs.readFileSync(tar).equals(buf), `${name}: queda entero`);
   }
   // de un commit que no está en la rama principal
