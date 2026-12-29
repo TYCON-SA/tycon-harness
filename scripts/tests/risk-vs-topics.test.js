@@ -316,7 +316,7 @@ test('T1c RiskVsTopics_Binario_PorSuRuta @story-9.26 @ac-1', () => {
 });
 
 // 🔴 Falla con: saltear el primer commit, o compararlo con un padre que no tiene: sus archivos y sus renglones salen de
-// compararlo contra el árbol vacío.
+// compararlo contra el árbol vacío. También con perderlos, sin decirlo, donde git no muestra el primer commit.
 test('T1d RiskVsTopics_PrimerCommit_ContraElArbolVacio @story-9.26 @ac-1', () => {
   const dir = path.join(tmp('risk-vs-topics-'), 'app');
   fs.mkdirSync(dir);
@@ -324,5 +324,9 @@ test('T1d RiskVsTopics_PrimerCommit_ContraElArbolVacio @story-9.26 @ac-1', () =>
   // la regla de hoy marca los dos por su ruta; al segundo lo marca un tema del paquete go, por un renglón
   const primero = commit(dir, { 'src/auth/vacio.go': 'var x = 1\n', 'src/auth/consulta.go': 'q := "SELECT name FROM users WHERE user_id = 1"\n' });
   assert.equal(git(dir, 'rev-list', '--count', 'HEAD'), '1');
-  assert.deepEqual(medido(dir, { TYCON_PACKS_DIR: path.join(ROOT, 'packs'), TYCON_PACKS_DEFAULT: 'go' }), { commits: 1, casos: [['A', 'src/auth/vacio.go', primero]] });
+  // con log.showroot en false, git no muestra los archivos del primer commit: la medición da lo mismo
+  for (const muestra of ['true', 'false']) {
+    git(dir, 'config', 'log.showroot', muestra);
+    assert.deepEqual(medido(dir, { TYCON_PACKS_DIR: path.join(ROOT, 'packs'), TYCON_PACKS_DEFAULT: 'go' }), { commits: 1, casos: [['A', 'src/auth/vacio.go', primero]] }, `log.showroot=${muestra}`);
+  }
 });
