@@ -71,9 +71,9 @@ function contents(dir) {
 const UPLOADED = { '.gitignore': 'node_modules\n', 'src/a.js': 'uno\n', 'src/b.js': 'dos\n', 'guides/leer.md': '# leer\n' };
 
 /** Una casa de prueba nueva: el clon donde trabajó la sesión, con `files` en la rama principal del servidor, y una sesión terminada. */
-function place({ files = UPLOADED } = {}) {
+function place({ files = UPLOADED, name = 'clone' } = {}) {
   const { dir: base, home, env } = newHouse();
-  const clone = path.join(base, 'clone');
+  const clone = path.join(base, name);
   fs.mkdirSync(clone, { recursive: true });
   git(clone, 'init', '-q', '-b', 'main');
   for (const [name, text] of Object.entries(files)) write(path.join(clone, name), text);
@@ -452,7 +452,8 @@ test('S12 la nota alcanza para rearmar la copia igual, también cortada en cualq
     return out;
   };
   for (const cut of [0, 1, 3, Infinity]) {
-    const L = place({ files });
+    // la ruta del clon va en los comandos: lo que parezca un comando adentro de ella no se corre
+    const L = place({ files, name: cut === 3 ? "el 'clon' $(touch hecho)" : 'clone' });
     const copy = exported(L, 'copia', { 'propio.js': 'propio\n' }, files);
     if (!WIN) fs.chmodSync(path.join(copy, 'correr.sh'), 0o755);
     const before = contents(copy);
@@ -576,6 +577,19 @@ test('S16 con el tiempo agotado no se borra nada, y con pasadas que alcanzan par
   assert.strictEqual(left(), 0);
 });
 
+// 🔴 Falla con: una copia que falla al mirarla (se fue mientras tanto, no se deja leer) corta la pasada entera, y las demás
+// no se liberan nunca
+test('S16b una copia que falla no corta la pasada: se nombra con su motivo, y las demás se sacan', () => {
+  const L = place();
+  const bad = exported(L, 'a-mala');
+  const good = exported(L, 'b-buena');
+  const git2 = gitThat(() => false);
+  const res = pass(L, { git: (repo, args, o) => { if (repo === bad) throw Object.assign(new Error('se fue'), { code: 'ENOENT' }); return git2(repo, args, o); } });
+  assert.deepStrictEqual([res.whole.map((w) => w.path), fs.existsSync(good)], [[bad], false]);
+  assert.match(res.whole[0].why, /falló al mirarla \(ENOENT\)/);
+  assert.deepStrictEqual(contents(bad), UPLOADED);
+});
+
 // ── el gancho como proceso ───────────────────────────────────────────────────────────────────────────────────────
 
 const HEAVY = { ...UPLOADED, 'grande.txt': 'renglón de relleno\n'.repeat(330000) };
@@ -593,14 +607,26 @@ test('S17 el gancho: el arranque no espera, la pasada de fondo saca lo subido y 
   const copy = exported(L, 'copia', { 'propio.js': 'propio\n' }, HEAVY);
   const first = hook(L);
   assert.deepStrictEqual([first.status, first.stdout], [0, ''], first.stderr);
+  // lo último que escribe la pasada de fondo es lo que va a decir
+  const said = path.join(stateDir(L.home), 'temp-sweep-background.txt');
+  for (let i = 0; i < 300 && !(fs.existsSync(said) && fs.statSync(said).size); i++) wait(100);
   const size = path.join(stateDir(L.home), 'temp-sweep-jobs.json');
-  for (let i = 0; i < 300 && !fs.existsSync(size); i++) wait(100);
   assert.deepStrictEqual(Object.keys(contents(copy)).sort(), [NOTE, 'propio.js']);
   assert.ok(JSON.parse(fs.readFileSync(size, 'utf8')).bytes > 0, 'lo que ocupan las sesiones, para el aviso de disco');
   const second = hook(L);
   assert.match(second.stdout, /copias de prueba de sesiones terminadas: saqué 6 MB que ya están en un servidor, de 1/);
   assert.match(second.stdout, /queda lo propio de 1: .*copia \(1 archivos: propio\.js\)/);
   assert.strictEqual(hook(L).stdout, '', 'una sola vez');
+});
+
+// 🔴 Falla con: la pasada de fondo falla entera, su salida no la lee nadie, y deja de liberar sin que se sepa
+test('S17b una pasada de fondo que falla se dice en el próximo arranque', () => {
+  const L = place();
+  // el lugar de la carpeta de las sesiones lo ocupa un archivo
+  fs.rmSync(L.jobs, { recursive: true });
+  fs.writeFileSync(L.jobs, 'x\n');
+  assert.strictEqual(hook(L, ['--force', '--continuation']).stdout, '');
+  assert.match(hook(L).stdout, /el barrido falló \(ENOTDIR/);
 });
 
 test('S18 --copies y el simulacro sólo listan: ni la copia, ni la nota, ni el estado; apagado no mira', () => {

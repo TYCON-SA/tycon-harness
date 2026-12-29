@@ -139,6 +139,8 @@ function gitKeeps(dir, ids, kept, git) {
   return lines(index).map((l) => l.split(/\s/)[1]).some((id) => !ids.has(id) && !kept.has(id)) ? 'tiene algo preparado para un commit que no está en el servidor' : null;
 }
 
+// la ruta va en un comando que corre una persona: entre comillas simples, nada de adentro se lee como otra cosa
+const gitDirOf = (clone) => `GIT_DIR='${clone.repo.replace(/'/g, "'\\''")}'`;
 const readNote = (dir) => { try { return fs.readFileSync(path.join(dir, NOTE), 'utf8'); } catch (_) { return ''; } };
 
 /** Qué se borra de una copia y qué queda: `{ clone, drop, kept, gitWhy, head }`, o `{ odd }`, por qué queda entera. */
@@ -154,7 +156,7 @@ function judge(copy, { clones, unread, lent, win, git }) {
   plain.forEach((f, i) => { f.id = ids[i]; });
   const count = (c) => plain.filter((f) => c.ids.has(f.id)).length;
   // una ya recortada dice en su nota de qué clon salió: le queda sólo lo propio, y no hay archivos con qué reconocerla
-  const noted = clones.find((c) => readNote(copy.path).includes(`GIT_DIR="${c.repo}"`));
+  const noted = clones.find((c) => readNote(copy.path).includes(gitDirOf(c)));
   const clone = noted || clones.slice().sort((a, b) => count(b) - count(a))[0];
   if (!clone || (!noted && (!count(clone) || count(clone) * 2 < own.length))) return { odd: `${unread}ninguno tiene la mitad de sus archivos: no sé de qué repo es` };
   const goes = (f) => f.id && clone.ids.has(f.id) && !PATCH.test(f.rel);
@@ -180,7 +182,7 @@ El barrido del arnés sacó de esta carpeta, el ${new Date().toISOString().slice
 
 Para rearmarla, en una consola parada en esta carpeta (en Windows, Git Bash). No pisa ningún archivo:
 
-    export GIT_DIR="${plan.clone.repo}" GIT_WORK_TREE="$PWD" GIT_INDEX_FILE="$PWD/rearmar.tmp"
+    export ${gitDirOf(plan.clone)} GIT_WORK_TREE="$PWD" GIT_INDEX_FILE="$PWD/rearmar.tmp"
     grep -E '^100(644|755) ' ${NOTE} | git update-index --index-info
     git checkout-index --all
     rm -f rearmar.tmp; unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -270,7 +272,8 @@ function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES,
     const tmp = path.join(jobsDir, job.id, 'tmp');
     let names = [];
     try { if ([jobsDir, path.dirname(tmp), tmp].every((p) => { const st = fs.lstatSync(p); return st.isDirectory() && own(st); })) names = fs.readdirSync(tmp); } catch (_) { /* sin `tmp` */ }
-    for (const top of names.map((n) => path.join(tmp, n))) {
+    // una copia que falla (se fue mientras se la miraba, no se deja leer) se nombra, y la pasada sigue con las demás
+    for (const top of names.map((n) => path.join(tmp, n))) try {
       const st = fs.lstatSync(top, { throwIfNoEntry: false });
       const tar = Boolean(st) && st.isFile() && /\.tar$/i.test(top) && st.size >= minBytes && st.size <= MAX_BYTES;
       if (!st || !own(st) || (!tar && !st.isDirectory())) continue;
@@ -302,7 +305,7 @@ function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES,
         if (plan.kept.length || plan.gitWhy) res.kept.push({ path: copy.path, files: plan.kept, why: plan.gitWhy });
         act(job, copy.path, plan.drop.reduce((n, f) => n + f.st.size, plan.gitWhy ? 0 : copy.gitBytes), plan.clone, () => clear(copy, plan, { remove, win }));
       }
-    }
+    } catch (e) { res.whole.push({ path: top, why: `falló al mirarla (${e.code || e.message})` }); }
   }
   return res;
 }

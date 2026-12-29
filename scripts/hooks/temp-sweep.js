@@ -809,15 +809,19 @@ function sweepWithLock({ stamp, held, dryRun, json, notes }) {
   } else if (later) { releaseLock(held); continueInBackground(); }
   const line = startupLine(res, { dryRun, hours, notes, sessionDays: days, background, copies });
   if (continuation) {
-    // de fondo no hay a quién decírselo: lo dice el próximo arranque. Y se mide lo que ocupan esas carpetas, para el aviso
-    // de disco casi lleno (disk-notice.js), que en un arranque no llega a medirlas
-    const state = path.dirname(stamp);
-    try { if (line) fs.writeFileSync(path.join(state, SAID_NAME), `${line}\n`); } catch (_) { /* no se dice */ }
-    try { fs.writeFileSync(path.join(state, JOBS_SIZE_NAME), JSON.stringify({ bytes: require('./disk-notice.js').measureWalk([jobsFolder()], MAX_BUDGET_MS / 5) })); } catch (_) { /* sin medir */ }
+    // lo que ocupan esas carpetas, para el aviso de disco casi lleno (disk-notice.js), que en un arranque no llega a medirlas
+    try { fs.writeFileSync(path.join(path.dirname(stamp), JOBS_SIZE_NAME), JSON.stringify({ bytes: require('./disk-notice.js').measureWalk([jobsFolder()], MAX_BUDGET_MS / 5) })); } catch (_) { /* sin medir */ }
   }
   if (json) process.stdout.write(JSON.stringify({ dryRun, hours, sessionDays: days, roots, sandbox, notes, ...res, copies }, null, 2) + '\n');
-  else if (line) process.stdout.write(line + '\n');
+  else if (line) tell(line);
   return 0;
+}
+
+/** Dice una línea. De fondo no hay a quién decírsela: queda en la carpeta del estado y la dice el próximo arranque. */
+function tell(line) {
+  if (!process.argv.includes('--continuation')) { process.stdout.write(`${line}\n`); return; }
+  const { stateDir } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
+  fs.writeFileSync(path.join(stateDir(os.homedir()), SAID_NAME), `${line}\n`);
 }
 
 if (require.main === module) {
@@ -825,7 +829,8 @@ if (require.main === module) {
   try { main(); } catch (e) {
     const why = String((e && e.message) || e).split('\n')[0];
     try {
-      process.stdout.write(process.argv.includes('--json') ? `${JSON.stringify({ error: why })}\n` : `temporales viejos: el barrido falló (${why}). Apagar: TYCON_TEMP_SWEEP=0\n`);
+      if (process.argv.includes('--json')) process.stdout.write(`${JSON.stringify({ error: why })}\n`);
+      else tell(`temporales viejos: el barrido falló (${why}). Apagar: TYCON_TEMP_SWEEP=0`);
     } catch (_) { /* sin salida no hay a quién decírselo */ }
   }
   process.exit(0);
