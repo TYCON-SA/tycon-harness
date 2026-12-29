@@ -776,7 +776,7 @@ test('T13 PreBash_OwnClock_DecidesApart_HungThreadDoesNotHold @story-10.27 @ac-1
   const policy = new Map([['con-reloj.js', { ms: 1000, frenaAlVencer: false, reloj: true }]]);
   const stateDir = path.join(L.home, 'estado');
   const env = { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks };
-  const [r] = await group.run({ input: ev('Bash'), members: [{ file: conReloj, matcher: 'Bash' }], dir: path.join(L.base, 'e1'), stateDir, env, policy, relojMs: 10000 });
+  const [r] = await group.run({ input: ev('Bash'), members: [{ file: conReloj, matcher: 'Bash' }], dir: path.join(L.base, 'e1'), stateDir, env, policy, relojMs: 7000 });
   assert.strictEqual(r.code, 2, JSON.stringify(r));
   assert.match(r.stderr, /DECIDIO-SU-RELOJ/);
   assert.strictEqual(r.how, 'aparte');
@@ -801,20 +801,21 @@ const FRENAN_AL_VENCER = ['on-bash-write-gate.js', 'on-pre-commit.js', 'pr-auto-
 const textoDe = (r) => blockText({ code: r.code, stdout: r.stdout, stderr: r.stderr });
 for (const [caso, cuerpo] of [
   ['Colgado', 'setInterval(() => {}, 1000);'],
-  ['ContestaTarde', "if (require('worker_threads').threadId === 0) { process.stderr.write('FRENO-TARDE\\n'); setTimeout(() => process.exit(2), 20000); } else setInterval(() => {}, 1000);"],
+  // se cae en su hilo, y aparte escribe que frena pero no alcanza a salir
+  ['ContestaTardeAparte', "if (require('worker_threads').threadId !== 0) throw new Error('en su hilo no'); process.stderr.write('FRENO-TARDE\\n'); setTimeout(() => process.exit(2), 20000);"],
 ]) {
   test(`T28 PreBash_CortadoPorElGrupo_${caso}_Frena @fix-T-1696`, async (t) => {
     const L = lab(t);
     const group = require(GROUP);
     const { combine } = require(LAUNCHER);
     const stateDir = path.join(L.home, 'estado');
-    // de a cuatro: cada uno corre en su hilo y después aparte
+    // de a cuatro, cada uno en su hilo
     for (let i = 0; i < FRENAN_AL_VENCER.length; i += 4) {
       const members = FRENAN_AL_VENCER.slice(i, i + 4).map((n) => ({ file: L.toy(n, cuerpo), matcher: 'Bash' }));
       const results = await group.run({ input: ev('Bash', 'touch x'), members, dir: path.join(L.base, `e${i}`), stateDir, env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, plazoMs: 600, relojMs: 1500 });
       for (const r of results) {
         const nombre = path.basename(r.file);
-        assert.ok(r.timedOut, `${nombre}: lo cortó el grupo`);
+        assert.deepStrictEqual([r.timedOut, r.how], [true, caso === 'Colgado' ? 'grupo' : 'aparte'], `${nombre}: lo cortó el grupo`);
         const texto = textoDe(combine([r], { platform: process.platform }));
         assert.ok(texto, `${nombre}: cortado por tiempo, frena`);
         assert.ok(texto.includes(`${nombre} no decidió a tiempo`), 'dice cuál');
@@ -827,17 +828,191 @@ for (const [caso, cuerpo] of [
   });
 }
 
-// 🔴 Falla con: frenar por vencer en el hilo sin correrlo aparte. Pasa seguido y casi siempre aparte decide: en una máquina,
-// 37 de 37 demoras de 60 s en el grupo.
-test('T28 PreBash_VenceEnSuHilo_AparteDecide_ValeLoQueDecide @fix-T-1696', async (t) => {
+// 🔴 Falla con: correr otra vez, entero, al freno con reloj propio que venció en su hilo. La persona espera 60 s y hasta 50
+// más, y casi siempre la segunda vuelta también vence (medido en una máquina: 41 de 52).
+test('T28 PreBash_VenceEnSuHilo_FrenaAhi_NoCorreOtraVez @fix-T-2140', async (t) => {
   const L = lab(t);
   const group = require(GROUP);
   const { combine } = require(LAUNCHER);
+  // aparte dejaría pasar: si corriera otra vez, el comando pasaría
   const lento = L.toy('on-bash-write-gate.js', "if (require('worker_threads').threadId !== 0) setInterval(() => {}, 1000); else process.exit(0);");
-  const [r] = await group.run({ input: ev('Bash', 'touch x'), members: [{ file: lento, matcher: 'Bash' }], dir: path.join(L.base, 'e'), stateDir: path.join(L.home, 'estado'), env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, plazoMs: 600, relojMs: 30000 });
-  assert.strictEqual(r.how, 'aparte');
-  assert.strictEqual(r.code, 0, JSON.stringify(r));
-  assert.deepStrictEqual(combine([r], { platform: process.platform }), { code: 0, stdout: '', stderr: '' }, 'el comando pasa, sin cartel');
+  const stateDir = path.join(L.home, 'estado');
+  const correr = (dir, extra) => group.run({ input: ev('Bash', 'touch x'), members: [{ file: lento, matcher: 'Bash' }], dir: path.join(L.base, dir), stateDir, env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, ...extra });
+  const [r] = await correr('e1', { plazoMs: 600, relojMs: 1500 });
+  assert.deepStrictEqual([r.code, r.timedOut, r.how], [null, true, 'grupo'], JSON.stringify(r));
+  assert.deepStrictEqual(marksOf(L), ['on-bash-write-gate.js'], 'corrió una sola vez');
+  assert.match(String(textoDe(combine([r], { platform: process.platform }))), /no decidió a tiempo: el comando no corrió/);
+  // su única vuelta llega al tope de los relojes: la variable de un freno lo puede alargar más que su plazo de la tabla
+  assert.match(fs.readFileSync(path.join(stateDir, 'hook-errors.log'), 'utf8'), /on-bash-write-gate\.js FRENÓ POR FALLA: .*no decidió en 2 s y frena, como al vencer su reloj/);
+  // el que se cae en su hilo no venció: corre aparte y vale lo que decide ahí, como antes
+  const seCae = L.toy('session-cap-guard.js', "if (require('worker_threads').threadId !== 0) throw new Error('en su hilo no'); process.exit(0);");
+  const [c] = await group.run({ input: ev('Bash', 'touch x'), members: [{ file: seCae, matcher: 'Bash' }], dir: path.join(L.base, 'e2'), stateDir, env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks } });
+  assert.deepStrictEqual([c.code, c.how], [0, 'aparte'], JSON.stringify(c));
+});
+
+// El cartel del vencido le pide a quien corre el comando que lo repita una vez. Si el mismo comando vuelve a vencer, dice
+// otra cosa: que la máquina está cargada y que no lo repita.
+// 🔴 mutación: no anotar el vencido → la segunda vez pide repetir otra vez, y la sesión queda en círculo.
+test('T29 PreBash_Vencido_PrimeroPideRepetir_ALaSegundaDiceQueNo @fix-T-2140', (t) => {
+  const L = lab(t);
+  const { responder } = require(LAUNCHER);
+  const vencido = { file: '/h/on-bash-write-gate.js', code: null, timedOut: true, frenaAlVencer: true, stdout: '', stderr: '' };
+  // stable-data: la hora se le pasa a cada pedido
+  const T0 = Date.parse('2026-12-28T12:00:00.000Z');
+  const cartel = (command, now, o = {}) => textoDe(responder([{ ...vencido, ...o.r }], { input: ev('Bash', command), env: {}, platform: process.platform, home: o.home || L.home, now }));
+  const repetir = /tardé de más, el freno on-bash-write-gate\.js no decidió a tiempo: el comando no corrió\. Fue por tiempo, no por lo que hace el comando\. Repetí el comando vos, tal cual y una sola vez\.$/;
+  const noRepetir = /otra vez tardé de más, el freno on-bash-write-gate\.js no decidió a tiempo: el comando no corrió\. La máquina está muy cargada: no lo repitas ahora\. Seguí con algo que no use la consola, o esperá a que terminen las pruebas y las otras sesiones\. Si lo necesitás ya, decíselo a la persona\.$/;
+  const primero = String(cartel('git status', T0)).trim();
+  assert.match(primero, repetir);
+  assert.strictEqual(primero.split('\n').length, 1, 'en un renglón');
+  // dos agentes de la misma sesión con el mismo comando a la vez: ninguno lo repitió todavía
+  assert.match(String(cartel('git status', T0 + 5000)).trim(), repetir);
+  assert.match(String(cartel('git status', T0 + 90000)).trim(), noRepetir);
+  // la misma vez contestada de nuevo (en Windows, el padre de un grupo que se cortó al salir) dice lo mismo
+  assert.match(String(cartel('git status', T0 + 90050)).trim(), noRepetir);
+  assert.match(String(cartel('git status', T0 + 180000)).trim(), noRepetir, 'y la tercera también');
+  // otro comando es otra cuenta, y media hora después el mismo empieza de nuevo
+  assert.match(String(cartel('git log', T0 + 180000)).trim(), repetir);
+  assert.match(String(cartel('git status', T0 + 180000 + 29 * 60000)).trim(), noRepetir);
+  assert.match(String(cartel('git status', T0 + 180000 + 60 * 60000)).trim(), repetir);
+  // el que vence y pasa no lleva cartel de repetir ni cuenta
+  assert.strictEqual(cartel('otro', T0, { r: { frenaAlVencer: false } }), null);
+  assert.match(String(cartel('otro', T0 + 90000)).trim(), repetir);
+  // sin dónde anotarlo, frena igual y pide repetir una sola vez
+  const sinCarpeta = path.join(L.base, 'casa-archivo');
+  fs.writeFileSync(sinCarpeta, '');
+  for (const now of [T0, T0 + 90000]) assert.match(String(cartel('git status', now, { home: sinCarpeta })).trim(), repetir);
+});
+
+/**
+ * La entrada de verdad con un freno, y los plazos del grupo acortados por una precarga. La salida es la que recibe la
+ * herramienta: un proceso que no sale se corta a los 25 s. `stuck`: los hilos vencidos cuentan como que no terminaron.
+ */
+function launchShort(L, file, plazoMs, { stuck = false } = {}) {
+  const corto = path.join(L.base, 'plazos-cortos.js');
+  fs.writeFileSync(corto, `const M = require('module');
+const cargar = M._load;
+M._load = function (p, ...r) {
+  const m = cargar.call(this, p, ...r);
+  if (!/pre-bash-group\\.js$/.test(String(p)) || m.corto) return m;
+  const run = m.run;
+  return Object.assign(m, { corto: true, run: (o) => run({ ...o, plazoMs: ${plazoMs}, relojMs: ${plazoMs} })${stuck ? ', lateThreadsEnded: async () => false' : ''} });
+};
+`);
+  // stable-data: el reloj sólo mide cuánto tardó en salir
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [LAUNCHER, ...argsOf([[file, 'Bash']])], { input: ev('Bash', 'touch x'), cwd: L.base, encoding: 'utf8', timeout: 25000, killSignal: 'SIGKILL', windowsHide: true,
+    env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks, NODE_OPTIONS: `--require "${corto.split(path.sep).join('/')}"` } });
+  const ms = Date.now() - t0;
+  assert.ok(!r.error && ms < 20000, `el gancho no salió: ${ms} ms (${r.error ? r.error.code : r.status})`);
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+const NEGATIVA_ENTERA = /on-bash-write-gate\.js no decidió a tiempo: el comando no corrió\..* una sola vez\.$/;
+
+// Un freno que espera un programa que no termina nunca vence y el grupo contesta, pero el proceso no puede salir mientras
+// su hilo siga en esa llamada: a los 600 s la herramienta corta el gancho y el comando corre sin mirar.
+// 🔴 mutación: sin el tope de lo que lanza el hilo (pre-bash-member.js) → el programa queda vivo.
+for (const [caso, nombre] of [['Frena', 'on-bash-write-gate.js'], ['Pasa', 'freno-sin-reloj.js']]) {
+  test(`T31 PreBash_ProgramaQueNoTermina_${caso}_ElGanchoSaleIgual @fix-T-2441`, (t) => {
+    const L = lab(t);
+    const pids = path.join(L.base, 'pids');
+    const lanzados = () => (fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+    t.after(() => { for (const p of lanzados()) try { process.kill(p, 'SIGKILL'); } catch { /* ya no está */ } });
+    // en su hilo lanza el programa y lo espera; aparte (el que al vencer pasa) contesta enseguida
+    const colgado = L.toy(nombre, `if (require('worker_threads').threadId === 0) process.exit(0);
+require('child_process').spawnSync(process.execPath, ['-e', ${JSON.stringify(`require('fs').appendFileSync(${JSON.stringify(pids)}, process.pid + '\\n'); setInterval(() => {}, 1000)`)}]);
+process.stderr.write('SIGUIO-DESPUES-DEL-CORTE\\n'); process.exit(0);`);
+    // 8 s: con la máquina cargada, arrancar el programa y anotar su número lleva varios
+    const r = launchShort(L, colgado, 8000);
+    assert.ok(lanzados().length > 0, `el freno lanzó el programa (sin esto, no hay nada que esperar): ${r.stderr}`);
+    if (caso === 'Frena') assert.match(String(blockText(r)).trim(), NEGATIVA_ENTERA, 'la negativa, entera');
+    else assert.deepStrictEqual([r.code, blockText(r)], [0, null], `lo que pasaba sigue pasando: ${r.stderr}`);
+    assert.doesNotMatch(r.stdout + r.stderr, /SIGUIO-DESPUES-DEL-CORTE/, 'cortado el programa, el hilo no sigue');
+    const vivo = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
+    assert.deepStrictEqual(lanzados().filter(vivo), [], 'el programa que lanzó el freno no queda vivo');
+  });
+}
+
+// El tope de lo que un hilo lanza y espera, en sus tres formas: lo que no vence pasa igual, el plazo propio más corto manda,
+// y lo cortado por el tope no contesta nada.
+// 🔴 mutación: tapar una sola de las tres → «siguió» con las otras dos.
+test('T33 CapLaunches_LasTresFormas_RespetanLoSuyoYNoSiguen @fix-T-2441', async () => {
+  const { Worker } = require('worker_threads');
+  const correr = (deadlineMs, cuerpo, esperaMs) => new Promise((ok) => {
+    const hilo = new Worker(`const { parentPort } = require('worker_threads');
+const cp = require('child_process');
+require(${JSON.stringify(GROUP)}).capLaunches(Date.now() + ${deadlineMs});
+const node = process.execPath;
+${cuerpo}`, { eval: true });
+    const dijo = [];
+    hilo.on('message', (m) => dijo.push(m));
+    hilo.on('error', (e) => dijo.push(`error: ${e.message}`));
+    setTimeout(() => hilo.terminate().then(() => ok(dijo)), esperaMs);
+  });
+  const dormir = "'setInterval(() => {}, 1000)'";
+  const [normal, propio, ...cortados] = await Promise.all([
+    correr(60000, `const o = { encoding: 'utf8', input: 'hola', windowsHide: true };
+const eco = ['-e', 'process.stdin.pipe(process.stdout)'];
+parentPort.postMessage([cp.spawnSync(node, eco, o).stdout, cp.execFileSync(node, eco, o), cp.execSync('echo hola', { encoding: 'utf8', windowsHide: true }).trim(), String(cp.execSync('echo hola')).trim(), cp.spawnSync(node, ['--version'], undefined).status]);`, 9000),
+    correr(60000, `const r = cp.spawnSync(node, ['-e', ${dormir}], { timeout: 200, windowsHide: true });
+let tiro = null; try { cp.execFileSync(node, ['-e', ${dormir}], { timeout: 200, windowsHide: true }); } catch (e) { tiro = e.code; }
+parentPort.postMessage([r.error.code, tiro]);`, 9000),
+    ...['cp.spawnSync(node, X)', 'cp.execFileSync(node, X)', `cp.execSync(${JSON.stringify(`"${process.execPath}" -e "setInterval(() => {}, 1000)"`)})`].map((llamada) =>
+      correr(500, `const X = ['-e', ${dormir}]; parentPort.postMessage('antes'); try { ${llamada}; } catch { /* sigue */ } parentPort.postMessage('siguió');`, 5000)),
+  ]);
+  assert.deepStrictEqual(normal, [['hola', 'hola', 'hola', 'hola', 0]], 'lo que no vence, igual que sin el tope');
+  assert.deepStrictEqual(propio, [['ETIMEDOUT', 'ETIMEDOUT']], 'el plazo propio más corto corta y el freno sigue');
+  assert.deepStrictEqual(cortados, [['antes'], ['antes'], ['antes']], 'cortado por el tope, el hilo no sigue');
+});
+
+// Una llamada que no vuelve y que no es un programa (acá, abrir una tubería sin nadie del otro lado) no se puede cortar:
+// el gancho sale igual, con la negativa entera y su código.
+// 🔴 mutación: salir sólo con `process.exit` → espera al hilo para siempre.
+test('T32 PreBash_LlamadaQueNoSeCorta_ElGanchoSaleIgual @fix-T-2441', { skip: (EN_WINDOWS || typeof process.execve !== 'function') && 'la tubería con nombre y el reemplazo del proceso son de Unix con un Node que lo trae' }, (t) => {
+  const L = lab(t);
+  const tuberia = path.join(L.base, 'tuberia');
+  assert.strictEqual(spawnSync('mkfifo', [tuberia]).status, 0);
+  const trabado = L.toy('on-bash-write-gate.js', `fs.openSync(${JSON.stringify(tuberia)}, 'r'); process.exit(0);`);
+  const r = launchShort(L, trabado, 1500);
+  assert.strictEqual(r.code, 2, r.stderr);
+  assert.match(String(blockText(r)).trim(), NEGATIVA_ENTERA, 'la negativa, entera');
+});
+
+// El hilo que no termina, sin esperar a uno de verdad: en cada sistema corre su salida de verdad (en Windows, el proceso
+// cortado y el padre que junta lo decidido).
+test('T32 PreBash_HiloQueNoTermina_LaNegativaLlegaEntera @fix-T-2441', (t) => {
+  const L = lab(t);
+  const r = launchShort(L, L.toy('on-bash-write-gate.js', 'setInterval(() => {}, 1000);'), 1500, { stuck: true });
+  assert.match(String(blockText(r)).trim(), NEGATIVA_ENTERA);
+  assert.deepStrictEqual(marksOf(L), ['on-bash-write-gate.js'], 'el freno no corre otra vez');
+});
+
+test('T32 PreBash_Salir_EnWindowsSeCortaSoloYElPadreLeeLoDecidido @fix-T-2441', async (t) => {
+  const L = lab(t);
+  const { leave, asChild } = require(LAUNCHER);
+  const pedidos = [];
+  const proc = { pid: 77, kill: (...a) => { pedidos.push(['kill', ...a]); }, execve: () => { pedidos.push(['execve']); }, exit: (c) => { pedidos.push(['exit', c]); } };
+  const salir = (ended, platform, con = proc) => leave(2, { groupPath: grupoDeJuguete(L, `hilos-${ended}`, { lateThreadsEnded: async () => ended }), platform, proc: con, home: L.home });
+  await salir(true, 'win32');
+  assert.deepStrictEqual([pedidos.splice(0), hookErrors(L)], [[['exit', 2]], ''], 'sin hilos trabados sale y no anota nada');
+  await salir(false, 'win32');
+  assert.deepStrictEqual(pedidos.splice(0), [['kill', 77, 'SIGKILL'], ['exit', 2]]);
+  assert.match(hookErrors(L), /pre-bash FRENÓ POR FALLA: un freno vencido sigue trabado en una llamada que no vuelve/, 'queda anotado');
+  // un Node que no puede reemplazar el proceso, o un reemplazo que falla: la salida de siempre
+  for (const execve of [undefined, () => { throw new Error('no'); }]) await salir(false, 'linux', { ...proc, execve });
+  assert.deepStrictEqual(pedidos.splice(0), [['exit', 2], ['exit', 2]]);
+  // el padre ve al hijo cortado y junta lo que ya se decidió, sin correr ningún freno otra vez
+  const freno = path.join(L.base, 'on-bash-write-gate.js');
+  const spawn = (node, args) => {
+    const dir = args[args.indexOf('--pre-bash-dir') + 1];
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '0.json'), JSON.stringify({ file: freno, code: null, stdout: '', stderr: '', how: 'grupo', timedOut: true, frenaAlVencer: true }));
+    return { status: 1, signal: null, stdout: '', stderr: '' };
+  };
+  const r = await asChild({ argv: ['node', LAUNCHER, ...argsOf([[freno, 'Bash']])], platform: 'win32', home: L.home, env: {}, cwd: L.base, readInput: () => ev('Bash', 'touch x'), spawn });
+  const h = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.strictEqual(h.permissionDecision, 'deny');
+  assert.match(h.permissionDecisionReason, NEGATIVA_ENTERA);
 });
 
 /** La ruta de un grupo de juguete: el de verdad con `cambios`, para el respaldo, que lo carga en este proceso con `require`. */
@@ -855,17 +1030,18 @@ test('T28 PreBash_PublicacionCortada_FrenaSoloEnSuTerreno @fix-T-1696', async (t
   const group = require(GROUP);
   const { combine, asChild } = require(LAUNCHER);
   const guion = path.join(ROOT, 'scripts', 'hooks', 'public-push-guard.js');
-  const correr = async (command, n) => {
+  const correr = async (command, n, how) => {
     const [r] = await group.run({ input: ev('Bash', command), members: [{ file: guion, matcher: 'Bash' }], dir: path.join(L.base, n), stateDir: path.join(L.home, 'estado'), env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home) }, plazoMs: 1, relojMs: 1 });
-    assert.ok(r.timedOut, JSON.stringify(r));
+    // lo que al vencer frena, frena ahí; lo que al vencer pasa corre aparte antes, por si ahí lo frena
+    assert.deepStrictEqual([r.timedOut, r.how], [true, how], JSON.stringify(r));
     return combine([r], { platform: process.platform });
   };
-  assert.match(String(textoDe(await correr('gh pr create --title t --body b', 'p1'))), /no decidió a tiempo/);
-  const fuera = await correr('ls -la', 'p2');
+  assert.match(String(textoDe(await correr('gh pr create --title t --body b', 'p1', 'grupo'))), /no decidió a tiempo/);
+  const fuera = await correr('ls -la', 'p2', 'aparte');
   assert.strictEqual(textoDe(fuera), null, 'lo que no publica pasa');
   assert.match(JSON.parse(fuera.stdout).systemMessage, /no decidió a tiempo y pasa/, 'y lo dice');
   // con un texto muy largo no se pregunta por el terreno (tardaría más que el plazo): frena
-  assert.match(String(textoDe(await correr(`echo ${'a '.repeat(20000)}`, 'p3'))), /no decidió a tiempo/);
+  assert.match(String(textoDe(await correr(`echo ${'a '.repeat(20000)}`, 'p3', 'grupo'))), /no decidió a tiempo/);
   // aparte, sin el grupo, la misma regla
   const vence = grupoDeJuguete(L, 'vence', { runApart: async () => ({ code: null, stdout: '', stderr: '', timedOut: true }) });
   const aparte = (command) => asChild({ argv: ['node', LAUNCHER, ...argsOf([[guion, 'Bash']])], platform: 'win32', home: L.home, env: {}, cwd: L.base, readInput: () => ev('Bash', command), groupPath: vence, spawn: () => ({ status: 1, signal: null }) });
@@ -1198,4 +1374,30 @@ test('PreBash_Windows_LaNegativaConCuadro_SeCambiaPorSuPedido_ConCualquierDudaNi
   vistos.length = 0;
   assert.deepStrictEqual(responder([pasa('/h/a.js')], o()), { code: 0, stdout: '', stderr: '' });
   assert.strictEqual(vistos.length, 0);
+});
+
+// Con la máquina cargada, cambiar la negativa por el pedido del cuadro hace la misma consulta del freno dos veces más: una
+// en el gancho y otra en el pedido. Si los frenos ya tardaron más de 15 s, queda la negativa, que ya trae el cuadro.
+// 🔴 mutación: no mirar cuánto tardaron → el gancho pregunta otra vez y la persona espera el doble.
+test('T30 PreBash_Windows_SiLosFrenosYaTardaron_NoPreguntaDeNuevo @fix-T-2140', async (t) => {
+  const L = lab(t);
+  const { main } = require(LAUNCHER);
+  const decisions = require(path.join(ROOT, 'scripts', 'lib', 'owner-decisions.js'));
+  const negativa = { file: '/h/scripts/hooks/safety-guard-pre.sh', code: 2, stdout: '', stderr: '🛑 BLOCK [ESC-C3] … mostrale AskUserQuestion …' };
+  const grupo = grupoDeJuguete(L, 'niega', { run: async () => [negativa] });
+  const original = decisions.enVezDeNegar;
+  t.after(() => { decisions.enVezDeNegar = original; });
+  let preguntas = 0;
+  decisions.enVezDeNegar = () => { preguntas += 1; return { comando: 'node "/h/owner-decisions.js" show -- adhoc set x' }; };
+  // stable-data: el reloj es de mentira: la primera lectura es el arranque, y la segunda, cuando los frenos terminaron
+  const correr = async (tardaron) => {
+    const horas = [1000, 1000 + tardaron];
+    const r = await main({ argv: [], env: {}, cwd: L.base, platform: 'win32', home: L.home, groupPath: grupo, readInput: () => ev('Bash', 'node /h/marker.js adhoc set x'), now: () => horas.shift() });
+    return JSON.parse(r.stdout).hookSpecificOutput;
+  };
+  for (const tardaron of [0, 3000, 15000]) assert.strictEqual((await correr(tardaron)).permissionDecision, 'allow', `${tardaron} ms: como siempre`);
+  assert.strictEqual(preguntas, 3);
+  const tarde = await correr(15001);
+  assert.deepStrictEqual([tarde.permissionDecision, tarde.permissionDecisionReason], ['deny', negativa.stderr], 'la negativa con su cuadro');
+  assert.strictEqual(preguntas, 3, 'sin preguntar otra vez');
 });
