@@ -447,8 +447,8 @@ test('la capa desde la carpeta padre sin ningún hijo con ese origin queda sin u
   const lab = laboratorio();
   const r = lab.pedido(CAPA_BACKEND, padre);
   assert.deepStrictEqual(lab.entradas(), []);
-  assert.strictEqual(r.status, 2);
-  assert.match(r.stderr, /no pude resolver a qué repo fue/);
+  assert.strictEqual(r.status, 0, 'el pedido sólo se abrió: se avisa, y no sale como error');
+  assert.match(r.stdout, /no pude resolver a qué repo fue/);
 });
 
 test('la capa desde la carpeta padre con dos hijos con ese origin queda sin ubicar', () => {
@@ -456,8 +456,8 @@ test('la capa desde la carpeta padre con dos hijos con ese origin queda sin ubic
   const lab = laboratorio();
   const r = lab.pedido(CAPA_BACKEND, padre);
   assert.deepStrictEqual(lab.entradas(), []);
-  assert.strictEqual(r.status, 2);
-  assert.match(r.stderr, /no pude resolver a qué repo fue/);
+  assert.strictEqual(r.status, 0, 'el pedido sólo se abrió: se avisa, y no sale como error');
+  assert.match(r.stdout, /no pude resolver a qué repo fue/);
 });
 
 test('la capa con cd al repo hijo sigue anotando ese repo', () => {
@@ -510,5 +510,6 @@ test('gh sin --repo desde la carpeta padre queda sin ubicar', () => {
   const lab = laboratorio();
   const r = lab.pedido('gh pr create --base main --head dev --title t --body-file cuerpo.md', padre);
   assert.deepStrictEqual(lab.entradas(), []);
-  assert.strictEqual(r.status, 2);
+  assert.strictEqual(r.status, 0, 'el pedido sólo se abrió: se avisa, y no sale como error');
+  assert.match(r.stdout, /no pude resolver a qué repo fue/);
 });
