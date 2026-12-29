@@ -385,9 +385,9 @@ function fotosCompletas({ ahora, hoy, ayer, archivos }) {
     'inbox/watcher/promoted/v2.yaml': fichaVig('v2', 206, 'util', 'goteo', '', 'producto-y'),
   });
   const CYCLE = require('../../nightly/findings/cycle.js');
-  const ej1 = { ...CYCLE.nuevaFicha({ fuente: 'ejecuciones', causa: 'RR-ESCAPE:TYCON_NO_DEEP_REVIEW', nombre: 'Se saltó el pase adversarial', hoy: ayer }),
+  const ej1 = { ...CYCLE.nuevaFicha({ fuente: 'ejecuciones', causa: 'RR-ESCAPE:TYCON_NO_DEEP_REVIEW', nombre: 'Se saltó la revisión a fondo', hoy: ayer }),
     ultima_vez: hoy, apariciones: 3, propuesta: { accion: 'arreglar', razon: 'Pasa en la mitad de las ejecuciones de la semana' },
-    analisis: { recomendacion: 'arreglar', por_que_pasa: 'Se apagó con la variable de escape en 3 de las 6 ejecuciones de la semana, siempre en la misma máquina', por_que_recomienda: 'sin el pase adversarial los errores llegan a la revisión humana', arreglo: 'que el escape pida el ok de una persona y quede anotado', autor: 'modelo', modelo: 'sonnet', el: hoy } };
+    analisis: { recomendacion: 'arreglar', por_que_pasa: 'Se apagó con la variable de escape en 3 de las 6 ejecuciones de la semana, siempre en la misma máquina', por_que_recomienda: 'sin la revisión a fondo los errores llegan a la revisión humana', arreglo: 'que el escape pida el ok de una persona y quede anotado', autor: 'modelo', modelo: 'sonnet', el: hoy } };
   const ej2 = { ...CYCLE.nuevaFicha({ fuente: 'ejecuciones', causa: 'RR-CIERRE:incoherente', nombre: 'cerrada con pendientes', hoy: ayer }), veredicto: 'arreglo', pedido: 5004 };
   f[`inbox/runs-review/pending/${ej1.id}.yaml`] = CYCLE.serializar(ej1);
   f[`inbox/runs-review/promoted/${ej2.id}.yaml`] = CYCLE.serializar(ej2);
@@ -556,7 +556,7 @@ Un renglón por hallazgo: regla, archivo y línea, y qué cambiar. Sin hallazgos
 function oficinasDeEjemplo(ahora = Date.now()) {
   const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const fin = (min) => ({ hora: hhmm(ahora + min * 60000), dif: '', cls: 'ontime' });
-  const PASOS = ['Arranque', 'Validar la historia', 'Armar el plan', 'Aprobar el plan', 'Implementar', 'Correr las pruebas', 'Revisores', 'Pase adversarial', 'Hallazgos', 'Probar en vivo', 'Preparar el pull request'];
+  const PASOS = ['Arranque', 'Validar la historia', 'Armar el plan', 'Aprobar el plan', 'Implementar', 'Correr las pruebas', 'Revisores', 'Revisión a fondo', 'Hallazgos', 'Probar en vivo', 'Preparar el pull request'];
   const pasos = (hechos) => PASOS.map((name, i) => ({ name, done: i < hechos }));
   const sesion = (nombre, estado, extra = {}) => ({ nombre, estado, ...extra });
   const foto = (agents) => ({

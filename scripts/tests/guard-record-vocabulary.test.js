@@ -39,8 +39,10 @@ const { SIGNATURES } = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'
 // Los valores que la prueba no puede leer: reglas y veredictos que el freno decide en el momento y pasa en una
 // variable. Si sube, el valor nuevo tiene que ser literal (o quedar contado acá, con
 // el motivo en el pedido); si baja, se baja este número. El 33 es la firma pedida de una negativa de la ventana
-// (safety-guard-pre.sh, block): sale de la ventana y guard-record.js la anota sólo si es de su lista cerrada.
-const NO_LEIDOS = 33;
+// (safety-guard-pre.sh, block): sale de la ventana y guard-record.js la anota sólo si es de su lista cerrada. El 34 es
+// la regla de trabajo que anota la sombra del camino corto (rule-check.js): las reglas de la organización no son una
+// lista fija, y guard-record.js anota «otra» lo que no tiene la forma de un id.
+const NO_LEIDOS = 34;
 
 const CARPETAS = ['scripts', 'skills', 'integrations', '.githooks'];
 const AFUERA = /(^|\/)(tests?|fixtures|node_modules|cases|guard-libs|\.bench)(\/|$)/;

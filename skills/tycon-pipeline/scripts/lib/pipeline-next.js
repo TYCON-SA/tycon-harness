@@ -63,7 +63,7 @@ function accionDelPase(marker, story, { sidNow, nextStep } = {}) {
     return {
       pending_action: {
         kind: 'relanzar-pase-no-medido',
-        message: `el pase adversarial quedó NO MEDIDO (${p.motivo_no_medido || 'no revisó todo'}; resultado en ${p.resultado || '?'}): relanzalo en su paso («Pase adversarial») y anotalo con mark-adversarial-launched <runId> 5b --relaunch. Si Codex no contesta y no hay herramienta Workflow: ${SALIDA_APROBADA}.`,
+        message: `la revisión a fondo quedó NO MEDIDA (${p.motivo_no_medido || 'no revisó todo'}; resultado en ${p.resultado || '?'}): relanzala en su paso («Revisión a fondo») y anotala con mark-adversarial-launched <runId> 5b --relaunch. Si Codex no contesta y no hay herramienta Workflow: ${SALIDA_APROBADA}.`,
       },
     };
   }
@@ -106,7 +106,7 @@ function accionDelPase(marker, story, { sidNow, nextStep } = {}) {
 
   const gate = marker.adversarialGate && typeof marker.adversarialGate === 'object' ? marker.adversarialGate : null;
   if (gate && gate.early_launch === false) {
-    return { adversarial_note: `lanzamiento temprano APAGADO para esta ejecución (${gate.early_origin || 'TYCON_5B_EARLY=0'}): el pase se lanza en su paso («Pase adversarial»)` };
+    return { adversarial_note: `lanzamiento temprano APAGADO para esta ejecución (${gate.early_origin || 'TYCON_5B_EARLY=0'}): la revisión se lanza en su paso («Revisión a fondo»)` };
   }
   const yo = path.join(estadoPipeline.SCRIPTS_DIR, 'pipeline.js');
   if (!gate || typeof gate.run !== 'boolean') {
@@ -252,7 +252,7 @@ function computeNext() {
 
   // El estado del pase adversarial viaja en el
   // comando canónico "¿qué sigue?" — el cap de ventana del paso de revisores y el JOIN de 3 ramas del
-  // el paso «Pase adversarial» dependen de él, y sin esto habría que acordarse de un `marker.js get` extra.
+  // el paso «Revisión a fondo» dependen de él, y sin esto habría que acordarse de un `marker.js get` extra.
   const adv = marker.adversarial || null;
   const sidNow = resolveSessionId();
   const advIsOurs = adv ? adv.sessionId === sidNow : null;

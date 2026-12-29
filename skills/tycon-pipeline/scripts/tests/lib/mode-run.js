@@ -107,6 +107,16 @@ function elegir({ casa, dir, tree, nombre, sesion = 'ses-mr' }) {
 }
 
 /**
+ * Lo que lleva en el entorno un guion que lanza una prueba para que tome `casa` como la casa de la cuenta
+ * (account-home-stub.js), con la llave de los modos prendida o apagada y con modo elegido o sin él. Sin esto, el registro
+ * del modo de trabajo lee la marca de ausente y escribe sus registros en la casa real de quien corre la prueba.
+ * `nodeOptions` es lo que el guion ya carga (la llave, por ejemplo): se conserva. → `{ TYCON_TEST_ACCOUNT_HOME, NODE_OPTIONS }`.
+ */
+function cuentaDePrueba(casa, nodeOptions = process.env.NODE_OPTIONS) {
+  return { TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `${nodeOptions || ''} --require ${STUB}`.trim() };
+}
+
+/**
  * Para las pruebas que no son de los modos: con la llave de los modos prendida, cada entrada (`pipeline.js start`,
  * `marker.js adhoc set`, `coordination.js open`) pregunta el modo y la prueba se frenaría ahí. Deja registrado en la rama
  * de `dir` el modo predeterminado de fábrica («Funcionalidad nueva», el arnés de hoy), con el click de la persona en
@@ -119,7 +129,7 @@ function modoPredeterminado({ casa, dir, sesion = 'ses-predeterminado', tree = n
   if (!WMC.LIVE) return { registro: null, env: {} };
   const def = WM.FACTORY_MODES.find((m) => m.default);
   const registro = elegir({ casa, dir, tree, nombre: def.name, sesion });
-  return { registro, env: { TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB}`.trim() } };
+  return { registro, env: cuentaDePrueba(casa) };
 }
 
 /**
@@ -202,4 +212,4 @@ function codexDeMentira(E, sid, revisores, { conSet = true } = {}) {
   return { r, argv };
 }
 
-module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, modoPredeterminado, llave, entorno, codexDeMentira, limpiar };
+module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, cuentaDePrueba, modoPredeterminado, llave, entorno, codexDeMentira, limpiar };

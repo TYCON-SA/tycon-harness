@@ -703,7 +703,9 @@ function cmdAdhoc(sub, payloadJson) {
     const unSoloRepo = !repo || adhocBase.reposDelCarril(ahora).length <= 1;
     if (!repo && adhocBase.reposDelCarril(ahora).length > 1) console.error('⚠ marker.js adhoc test: este camino corto es de varios repos: para guardar cuenta la corrida de cada repo con código, con --repo <Nombre>.');
     // correr las pruebas es trabajar en el carril: lo renueva, como editar uno de sus archivos (T-1562)
-    io.writeAdhoc(STATE_DIR, CARRIL, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo, lastTouch: nowIso() });
+    // lo que las reglas verían de más (rule-check.js): queda en el carril con la huella de lo probado; nunca pide nada
+    const reglas = require('./rule-check.js').alProbarElCarril(ahora, { huella, sesion: estado.SID });
+    io.writeAdhoc(STATE_DIR, CARRIL, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo, reglas, lastTouch: nowIso() });
     appendLog('adhoc.log', { kind: 'ADHOC_TEST', comando: pruebas.comando, codigo, huella, ...(repo ? { repo } : {}) });
     // un comando que sale 0 sin correr ninguna prueba no es verde (@story-9.3): sale 1, y el freno de guardar no guarda
     const cuantas = pruebas.cuantas;
@@ -1649,7 +1651,7 @@ function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, f
   if (!modo) return { modoDelCarril: null };
   // lo delegado que no puede llevar un modo sin historia no abre, salvo sobre uno de historia completa: es el arnés de hoy
   if (!modo.ok) return { modoDelCarril: null, ...(modo.negado && modo.historia !== 'full' ? { negado: {} } : {}), texto: `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}` };
-  const registrado = `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}`;
+  const registrado = `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}${modo.aviso ? ` — ${modo.aviso}` : ''}`;
   const leido = marcarComoHoy(leer());
   if (!abre(leido)) return { modoDelCarril: null, negado: leido, texto: registrado };
   // lo que queda en el carril, dicho: el registro solo no dice si el camino corto lleva el modo

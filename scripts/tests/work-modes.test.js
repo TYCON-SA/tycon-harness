@@ -276,6 +276,10 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   };
   walk(ROOT);
   assert.deepEqual(llaman, [], 'el programa que convierte lo corre una persona: ninguna pieza lo llama');
+  // el aviso del día en que se prenden los modos los nombra una vez, para contar si hay más de uno que elegir
+  const AVISO = 'scripts/hooks/extension-notices.js';
+  const aviso = fs.readFileSync(path.join(ROOT, AVISO), 'utf8');
+  assert.deepEqual(aviso.match(/^.*work-modes\.js.*$/gm).map((l) => l.replace(/^.*(\{ activeModes:)/, '$1').trim()), ["{ activeModes: () => require('../lib/work-modes.js').readModes().active.length });"], 'el aviso sólo cuenta los modos');
   // leen los modos el registro de la elección, la corrida y el portón del modo (work-mode-gate.js, para verificar el
   // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
@@ -283,7 +287,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // step-runners.js lee de work-modes.js sólo la tabla de pasos (MODE_STEPS); el modo de la corrida lo toma de
   // run-mode.js (`modeOf`), es decir del registro aceptado
   const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
-  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo y quién hace cada paso (salvo los que sólo los anotan)');
+  assert.deepEqual(found['work-modes'].sort(), [AVISO, 'scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo, quién hace cada paso y el aviso (salvo los que sólo los anotan)');
   assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).MODE_GATE_FROM, null, 'el portón del modo está apagado de fábrica');
   const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
   assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
@@ -294,7 +298,8 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // y el gancho del cuadro, que deja la ficha de la tarea con prioridad, también detrás de LIVE
   const gancho = 'scripts/hooks/owner-approval-record.js';
   assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro y el portón del modo');
-  for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
+  // la elección en la terminal de Codex anda también con los modos apagados: el sello sólo lo da una sesión que la pide
+  for (const rel of entradas.slice(1)) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
   assert.match(fs.readFileSync(path.join(ROOT, gancho), 'utf8'), /typeof live === 'boolean' \? live : WMC\.LIVE\b/, `${gancho} escribe detrás de LIVE`);
   // run-mode.js lee el registro con `read`, que sólo devuelve registros aceptados (vigente sale de los aceptados)
   assert.match(fs.readFileSync(path.join(ROOT, RUN_MODE), 'utf8'), /\.read\(\{/, 'run-mode.js lee el modo por `read` del registro');
@@ -603,6 +608,12 @@ test('T17 WorkModes_ValorQueCuida_Declarado @story-9.10 @ac-17', () => {
   assert.deepEqual(sinValor(WM.MODE_STEPS), [], 'cada paso dice su valor que cuida (`cuida` en steps.json)');
   assert.deepEqual(sinValor(WM.MODE_CHECKS), [], 'cada casilla dice su valor que cuida');
   assert.deepEqual(sinValor([...WM.MODE_CHECKS, { id: 'casilla_de_prueba' }]), ['casilla_de_prueba'], 'una sin declarar se nombra');
+  // un paso sin el suyo en steps.json llega a esa cuenta: se le saca a uno, en memoria y en otro proceso
+  const sinUno = spawnSync(process.execPath, ['-e', `const [datos, modos] = process.argv.slice(1);
+    delete require(datos).steps.find((s) => s.id === 'live-check').mode.cuida;
+    console.log(JSON.stringify(require(modos).MODE_STEPS.filter((s) => typeof s.cuida !== 'boolean').map((s) => s.id)));`,
+  path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.json'), path.join(ROOT, 'scripts', 'lib', 'work-modes.js')], { encoding: 'utf8', windowsHide: true });
+  assert.equal(sinUno.stdout.trim(), '["live-check"]', sinUno.stderr);
   // cada clave: un modo propio que no escribe nada queda entero y vale
   const vacio = WM.completeMode({}, { key: 'propio' });
   assert.deepEqual(vacio.problems, []);
@@ -939,4 +950,140 @@ test('WorkModes_SacarALaPersonaDeLoDelicado_NoEntraCallado @story-9.10 @ac-13', 
   inventada.steps['approve-plan'].checks.production_without_person = true;
   assert.deepEqual(WM.readModes({ tree: withModes({ 'new-feature': inventada }) }).ignored,
     [{ modo: 'new-feature', ruta: 'steps.approve-plan.checks.production_without_person' }]);
+
+});
+
+// La guía de los modos (guides/work-modes.md y su inglés) cuenta los de fábrica en una tabla y nombra los pasos que
+// ningún modo apaga. Las dos cosas salen de los modos de acá: si cambia un modo de fábrica y no la guía, la prueba dice
+// qué renglón corregir.
+const GUIDE_WORDS = Object.freeze({
+  es: {
+    file: 'work-modes.md', story: { full: 'completa', short: 'corta', none: 'sin historia' }, yes: 'sí', no: 'no', core: '**En todos los modos:**',
+    header: '| Modo |', ids: '- cambiar uno de fábrica', isDefault: 'es el predeterminado', withStory: '- **Con historia**', withoutStory: '- **Sin historia**',
+  },
+  en: {
+    file: 'work-modes.en.md', story: { full: 'full', short: 'short', none: 'none' }, yes: 'yes', no: 'no', core: '**In every mode:**',
+    header: '| Mode |', ids: '- change one of the four', isDefault: 'is the default', withStory: '- **With a story**', withoutStory: '- **Without a story**',
+  },
+});
+const readGuide = (lang) => fs.readFileSync(path.join(ROOT, 'guides', GUIDE_WORDS[lang].file), 'utf8');
+// el texto de una celda sin negritas ni la traducción entre paréntesis del inglés
+const plainCell = (cell) => cell.replace(/\*\*/g, '').replace(/\s*\([^)]*\)/g, '').trim();
+/** Lo que la guía en `lang` dice distinto de `modes`: un renglón por diferencia, vacío si coinciden. */
+function guideProblems(text, lang, modes = WM.FACTORY_MODES) {
+  const words = GUIDE_WORDS[lang];
+  const problems = [];
+  const names = modes.map((m) => m.name);
+  const lines = text.split(/\r?\n/);
+  // las filas de la tabla de los modos: desde su encabezado, salteando el separador, hasta el primer renglón sin «|»
+  const header = lines.findIndex((line) => line.startsWith(words.header));
+  const tableLines = [];
+  for (let i = header + 2; header >= 0 && i < lines.length && lines[i].startsWith('|'); i++) tableLines.push(lines[i]);
+  const rows = tableLines.map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()));
+  if (rows.length !== modes.length) problems.push(`${words.file}: la tabla tiene ${rows.length} filas y los modos de fábrica son ${modes.length}`);
+  for (const cells of rows) {
+    if (!names.includes(plainCell(cells[0]))) problems.push(`${words.file}: la fila «${plainCell(cells[0])}» no es un modo de fábrica`);
+  }
+  for (const mode of modes) {
+    const found = rows.filter((cells) => plainCell(cells[0]) === mode.name);
+    if (found.length !== 1) { problems.push(`${words.file}: «${mode.name}» sale ${found.length} veces en la tabla, y va una`); continue; }
+    const [, story, steps, missing, priority] = found[0];
+    const wantMissing = WM.MODE_STEPS.filter((s) => WM.CONTROL_STEPS.includes(s.id) && mode.steps[s.id].on !== true).map((s) => s.name);
+    const gotMissing = missing === '—' ? [] : missing.split(',').map(plainCell);
+    const want = { story: words.story[mode.story], steps: String(WM.stepsOf(mode).length), missing: wantMissing.join(', ') || '—', priority: mode.priority ? words.yes : words.no };
+    const got = { story, steps, missing: gotMissing.join(', ') || '—', priority };
+    for (const key of Object.keys(want)) {
+      if (got[key] !== want[key]) problems.push(`${words.file}: «${mode.name}», columna ${key}: dice «${got[key]}» y el modo da «${want[key]}»`);
+    }
+  }
+  // el párrafo o la viñeta que empieza con `prefix`, hasta el renglón vacío o la viñeta siguiente
+  const block = (prefix) => {
+    const start = lines.findIndex((line) => line.startsWith(prefix));
+    if (start < 0) return '';
+    const end = lines.findIndex((line, i) => i > start && (!line.trim() || line.startsWith('- ')));
+    return lines.slice(start, end < 0 ? undefined : end).join(' ');
+  };
+  const quoted = (prefix) => [...block(prefix).matchAll(/«([^»]+)»/g)].map((m) => m[1].replace(/\s+/g, ' '));
+  const same = (what, got, want) => {
+    if (got.join(', ') !== want.join(', ')) problems.push(`${words.file}: ${what} dice ${got.join(', ') || 'nada'} y el código da ${want.join(', ') || 'nada'}`);
+  };
+  same(`«${words.core}»`, quoted(words.core), WM.MODE_STEPS.filter((s) => s.core).map((s) => s.name));
+  same(`«${words.withStory}»`, quoted(words.withStory).filter((n) => names.includes(n)), modes.filter((m) => m.story !== 'none').map((m) => m.name));
+  same(`«${words.withoutStory}»`, quoted(words.withoutStory).filter((n) => names.includes(n)), modes.filter((m) => m.story === 'none').map((m) => m.name));
+  // las casillas de «Guardar el cambio»: cada una con su viñeta, que nombra los modos que la traen prendida
+  for (const check of WM.MODE_CHECKS.filter((c) => c.step === 'prepare-commit')) {
+    const bullet = `- «${check.name[0].toUpperCase()}${check.name.slice(1)}»`;
+    if (!block(bullet)) { problems.push(`${words.file}: falta la viñeta ${bullet}`); continue; }
+    same(bullet, quoted(bullet).filter((n) => names.includes(n)), modes.filter((m) => m.steps[check.step].checks[check.id] === true).map((m) => m.name));
+  }
+  same(`«${words.ids}»`, [...block(words.ids).matchAll(/`([^`]+)`/g)].map((m) => m[1]), modes.map((m) => m.id));
+  const defaultLine = lines.find((line) => line.includes(words.isDefault)) || '';
+  const defaultMode = modes.find((m) => m.default === true);
+  if (!defaultMode || !defaultLine.includes(`«${defaultMode.name}»`)) problems.push(`${words.file}: el renglón «${words.isDefault}» no nombra al predeterminado del código`);
+  return problems;
+}
+
+test('T5 WorkModesDocs_Guia_ValoresDeFabrica @story-9.23 @ac-7 — la tabla y los pasos fijos de la guía, en los dos idiomas, salen de los modos de fábrica', () => {
+  for (const lang of Object.keys(GUIDE_WORDS)) assert.deepEqual(guideProblems(readGuide(lang), lang), [], lang);
+});
+
+test('WorkModesDocs_Guia_UnValorDistinto_Falla @story-9.23 @ac-7 — una guía o un modo de juguete con un valor cambiado dan un problema', () => {
+  const text = readGuide('es');
+  const toyGuides = [
+    ['un paso menos', text.replace('| Mejora | corta | 9 |', '| Mejora | corta | 8 |')],
+    ['otra historia', text.replace('| Mejora | corta |', '| Mejora | completa |')],
+    ['sin prioridad', text.replace(/\| sí \|$/m, '| no |')],
+    ['trae un control más', text.replace('| Revisar el plan, Revisión a fondo, Probar en vivo |', '| Revisar el plan, Probar en vivo |')],
+    ['otro nombre', text.replace('| Cambio chico |', '| Cambio menor |')],
+    ['un paso fijo menos', text.replace('«Programar», ', '')],
+    ['una quinta fila', text.replace('| Urgencia |', '| Prototipo | sin historia | 3 | — | no |\n| Urgencia |')],
+    ['otro predeterminado', text.replace('«Funcionalidad nueva» es el predeterminado', '«Mejora» es el predeterminado')],
+    ['un id de más', text.replace('o `urgent`', '`urgent` o `prototype`')],
+    ['la historia en otro modo', text.replace('(«Funcionalidad nueva» y «Mejora»)', '(«Funcionalidad nueva»)')],
+    ['una casilla en otro modo', text.replace('«Mejora» y «Cambio\n  chico». En un trabajo', '«Mejora». En un trabajo')],
+    ['sin la viñeta de una casilla', text.replace('- «Arreglar la verificación sola»', '- Arreglar la verificación sola')],
+    ['fines de renglón de Windows y una fila de más', text.replace(/\n/g, '\r\n').replace('| Urgencia |', '| Otro | sin historia | 4 | — | no |\r\n| Urgencia |')],
+  ];
+  // los mismos fines de renglón de Windows, sin otro cambio, no dan problemas
+  assert.deepEqual(guideProblems(text.replace(/\n/g, '\r\n'), 'es'), []);
+  for (const [what, toy] of toyGuides) {
+    assert.notEqual(toy, text, `la copia «${what}» no cambió nada`);
+    assert.ok(guideProblems(toy, 'es').length > 0, what);
+  }
+  // y del otro lado: un modo de fábrica de juguete que cambia y la guía que no
+  const toyModes = WM.FACTORY_MODES.map((m) => factory(m.id));
+  toyModes.find((m) => m.id === 'improvement').steps['adversarial-pass'].on = true;
+  for (const lang of Object.keys(GUIDE_WORDS)) assert.ok(guideProblems(readGuide(lang), lang, toyModes).length > 0, lang);
+});
+
+// El índice (INDEX.md) se carga en cada sesión. Con los modos apagados (LIVE en work-mode-choice.js) no nombra la guía de
+// los modos ni la de las acciones extra, que sólo corren con un modo elegido: el agente no le ofrece a un dev algo que
+// todavía no existe. El pedido que prende LIVE vuelve a poner los dos renglones, y esta prueba se los pide.
+const INDEX_GUIDES = Object.freeze([
+  { guide: 'guides/work-modes.md', pattern: /guides\/work-modes(?:\.en)?\.md/ },
+  { guide: 'guides/extra-actions.md', pattern: /guides\/extra-actions(?:\.en)?\.md/ },
+]);
+/** Lo que el índice dice de más (modos apagados) o de menos (prendidos): un renglón por diferencia, vacío si está bien. */
+function indexProblems(text, live) {
+  const problems = INDEX_GUIDES.filter(({ pattern }) => pattern.test(text) !== live)
+    .map(({ guide }) => (live ? `INDEX.md: con los modos prendidos falta el renglón de ${guide}` : `INDEX.md: nombra ${guide} con los modos apagados`));
+  if (!live && /\bmodos? de trabajo\b/i.test(text)) problems.push('INDEX.md: nombra los modos de trabajo con los modos apagados');
+  return problems;
+}
+
+test('WorkModesDocs_Indice_SoloConLosModosPrendidos — el índice nombra las guías de los modos sólo con LIVE prendido', () => {
+  const WMC = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
+  assert.deepEqual(indexProblems(fs.readFileSync(path.join(ROOT, 'INDEX.md'), 'utf8'), WMC.LIVE), []);
+});
+
+test('WorkModesDocs_Indice_DeJuguete — un índice con los renglones y los modos apagados, o sin ellos y prendidos, da problemas', () => {
+  const withRows = '| Qué hace cada modo de trabajo | `guides/work-modes.md` |\n| Una acción extra | `guides/extra-actions.md` |\n';
+  const without = '| Otra cosa | `guides/otra.md` |\n';
+  assert.deepEqual(indexProblems(withRows, true), []);
+  assert.deepEqual(indexProblems(without, false), []);
+  assert.equal(indexProblems(withRows, false).length, 3);
+  assert.equal(indexProblems(without, true).length, 2);
+  // la guía en inglés sola también cuenta, y la frase suelta también
+  assert.equal(indexProblems('| x | `guides/work-modes.en.md` |\n', false).length, 1);
+  assert.equal(indexProblems('| Elegir el modo de trabajo | `guides/otra.md` |\n', false).length, 1);
 });

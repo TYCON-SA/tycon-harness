@@ -33,7 +33,7 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(shotsAt, `${name}.png`), fullPage: true });
 }
 
-const PASOS = ['Arranque', 'Validar la historia', 'Armar el plan', 'Aprobar el plan', 'Implementar', 'Correr las pruebas', 'Revisores', 'Pase adversarial', 'Hallazgos', 'Probar en vivo', 'Preparar el pull request'];
+const PASOS = ['Arranque', 'Validar la historia', 'Armar el plan', 'Aprobar el plan', 'Implementar', 'Correr las pruebas', 'Revisores', 'Revisión a fondo', 'Hallazgos', 'Probar en vivo', 'Preparar el pull request'];
 const pasos = (n) => PASOS.map((name, i) => ({ name, done: i < n }));
 const sesion = (nombre, estado, extra = {}) => ({ nombre, estado, titulo: `Trabajo de ${nombre}`, haciendo: 'Va por sus pasos', fin: { hora: '18:30', dif: '', cls: 'ontime' }, avance: 45, pasos: pasos(5), ...extra });
 const foto = (agents) => ({ agents, meta: { actualizado: '16:40', teToca: [] }, rows: [], free: [], unreadable: [] });
@@ -106,7 +106,7 @@ async function delSitio(browser) {
     check(tapa === 'el encabezado', `al bajar, el encabezado tapa a las etiquetas (encima: ${tapa})`);
     await m.page.waitForFunction(() => document.querySelectorAll('.oficina canvas').length === 2, null, { timeout: ESPERA_MS });
     check(await salas(m.page) === 2, 'las dos oficinas tienen su sala en 3D');
-    check(await m.page.locator('.oficina[data-id="maquina-a"] .stats').innerText().then((t) => /4\s*sesiones/.test(t) && /1\s*trabajando/.test(t) && /1\s*esperan tu firma/.test(t) && /1\s*esperan o libres/.test(t) && /coordina\s*Coordinadora/.test(t)), 'el resumen de la oficina');
+    check(await m.page.locator('.oficina[data-id="maquina-a"] .stats').innerText().then((t) => /4\s*sesiones/.test(t) && /1\s*trabajando/.test(t) && /1\s*espera tu firma/.test(t) && /1\s*espera o está libre/.test(t) && /coordina\s*Coordinadora/.test(t)), 'el resumen de la oficina');
     check(await m.page.locator('.crewblock[data-id="maquina-a"] .card').count() === 4, 'debajo, las tarjetas de sus sesiones');
     check(await m.page.locator('.crewblock[data-id="maquina-a"] .card', { hasText: 'Atlas' }).innerText().then((t) => /Contexto\s*84k de 200k/.test(t) && /Incluye sus 2 agentes/.test(t)), 'la tarjeta trae los tokens de su oficina, como en la local');
     check(await m.page.locator('#oficinasVacio').isHidden(), 'con oficinas, no dice que no hay');

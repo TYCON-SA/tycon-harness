@@ -144,6 +144,12 @@ test('T6 ApproverOf_ConModo_LaTabla @story-9.10 @ac-6', () => {
   // 5: la revisión
   const revision = PR.approverOf(base(conCasilla(nf, 'by_person', false), { evaluar: sinReglas }));
   assert.deepEqual([revision.quien, revision.fuente], ['revision', 'modo']);
+  // la organización que pide siempre una persona (plan_review.routine_approval: person) manda sobre el modo que deja la
+  // revisión: con modo no se pide menos que hoy
+  const deLaOrg = PR.approverOf(base(conCasilla(nf, 'by_person', false), { evaluar: sinReglas, config: { plan_review: { routine_approval: 'person' } } }));
+  assert.deepEqual([deLaOrg.quien, deLaOrg.fuente], ['persona', 'organizacion']);
+  const sinModoDeLaOrg = PR.approverOf({ ...base({ storyId: '1.1' }, { config: { plan_review: { routine_approval: 'person' } } }), delicate: { value: false } });
+  assert.deepEqual([sinModoDeLaOrg.quien, sinModoDeLaOrg.fuente], ['persona', 'organizacion'], 'hoy, sin modos');
 });
 
 test('T6d ApproverOf_ConModo_SinMedir_UnaPersona @story-9.10 @ac-6', () => {
@@ -172,6 +178,82 @@ test('T6e ApproverOf_ConModo_ReglaDeVerdad @story-9.10 @ac-13', () => {
 });
 
 // ── sin modo, lo de hoy ────────────────────────────────────────────────────────────────────────────────────────────
+
+test('T44 ApproverOf_ConModo_LasOpcionesDeLaOrganizacion_NoPidenMenosQueHoy @story-9.10 @ac-6', () => {
+  // cada opción de plan_review de la organización, en una rutina sin reglas, con un modo que deja el plan a la revisión,
+  // contra lo de hoy sin modos (persona sin decir): la misma decisión, y si hoy aprueba una persona, con modo también
+  const modo = conCasilla(marcador('new-feature'), 'by_person', false);
+  const casos = [
+    ['de fábrica', {}],
+    ['routine_approval: person', { routine_approval: 'person' }],
+    ['su nombre viejo, coordinator_approves: false', { coordinator_approves: false }],
+    ['routine: always', { routine: 'always' }],
+    ['routine: never', { routine: 'never' }],
+    ['routine_owner_away: wait', { routine_owner_away: 'wait' }],
+    ['routine_owner_away: skip', { routine_owner_away: 'skip' }],
+    ['delicate: ask', { delicate: 'ask' }],
+  ];
+  for (const [nombre, plan_review] of casos) {
+    const cfg = RP.normalize({ plan_review }).values;
+    const ap = PR.approverOf(base(modo, { evaluar: sinReglas, config: { plan_review } }));
+    for (const coordinator of [true, false]) {
+      for (const ownerAway of [false, true]) {
+        const hoy = RP.planReview({ delicate: false, coordinator, ownerAway, config: cfg });
+        const conModo = RP.planReview({ delicate: false, coordinator, ownerAway, config: cfg, persona: ap.quien === 'persona' });
+        const donde = `${nombre}, coordinadora ${coordinator}, ausente ${ownerAway}`;
+        assert.strictEqual(conModo.decision, hoy.decision, donde);
+        if (hoy.approves === 'owner') assert.strictEqual(conModo.approves, 'owner', donde);
+      }
+    }
+  }
+  // y la de la organización dice por qué
+  const org = PR.approverOf(base(modo, { evaluar: sinReglas, config: { plan_review: { coordinator_approves: false } } }));
+  assert.deepEqual([org.quien, org.fuente], ['persona', 'organizacion']);
+});
+
+test('T45 ApproverOf_ConModo_LaOrganizacionSacaUnaRegla_HoyNoCambiaNada @story-9.10 @ac-6', () => {
+  // las reglas que la organización saca o limita todavía no deciden: quién aprueba mide con las de fábrica. Con
+  // base de datos sacada en el perfil, un archivo de migraciones sigue llevando el plan a una persona
+  const WR = require(path.join(RAIZ, 'scripts', 'lib', 'work-rules.js'));
+  const tree = tmp('pa-perfil-');
+  const work_rules = Object.fromEntries(WR.FACTORY_RULES.map((r) => [r.id, { ...JSON.parse(JSON.stringify(r)), ...(r.id === 'base-de-datos' ? { state: 'removed' } : {}) }]));
+  fs.writeFileSync(path.join(tree, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
+    profile: { platform: 'azure', org: 'acme', project: 'P', repo: 'team-profile' },
+    operations: { platform: 'azure', org: 'acme', project: 'P', repo: 'team-operations' }, work_rules, work_rules_factory_baseline: WR.FACTORY_RULES.map((r) => r.id) }, null, 2));
+  const leidas = WR.readRules({ tree });
+  assert.deepEqual([leidas.removed.map((r) => r.id), leidas.problems], [['base-de-datos'], []], 'el perfil de prueba se lee y la saca');
+  const repo = tmp('pa-repo-');
+  spawnSync('git', ['init', '-q', '-b', 'main', repo], { env: ENV_GIT });
+  const medir = () => PR.approverOf(base(marcador('new-feature'), {
+    evaluar: (args) => RC.evaluate({ ...args, story: null, files: ['database/migrations/001_agregar_columna.sql'], repo }),
+  }));
+  const antes = process.env.TYCON_GUIDES_DIR;
+  const sinPerfil = medir();
+  try { process.env.TYCON_GUIDES_DIR = tree; var conPerfil = medir(); } finally { if (antes === undefined) delete process.env.TYCON_GUIDES_DIR; else process.env.TYCON_GUIDES_DIR = antes; }
+  assert.deepEqual([sinPerfil.quien, sinPerfil.fuente], ['persona', 'regla:base-de-datos']);
+  assert.deepEqual([conPerfil.quien, conPerfil.fuente], [sinPerfil.quien, sinPerfil.fuente]);
+});
+
+test('T46 ApproverOf_ConModo_LaConfiguracionDeLaOrganizacionRota_UnaPersona @story-9.10 @ac-6', () => {
+  // si no se sabe qué pide la organización, el plan no queda a la revisión: una persona, «no medido»
+  const modo = conCasilla(marcador('new-feature'), 'by_person', false);
+  const malEscrita = PR.approverOf(base(modo, { evaluar: sinReglas, config: { plan_review: { routine_approval: 'cualquiera' } } }));
+  assert.deepEqual([malEscrita.quien, malEscrita.fuente], ['persona', 'no-medido']);
+  // el archivo que no se lee va por el mismo control (problemaDelAprobador, el de antesDeAprobar): el motivo lo nombra
+  assert.match(malEscrita.motivo, /plan_review\.routine_approval/);
+});
+
+test('T47 AccionDelPlan_DiceSiLaRevisionCorrio @story-9.10 @ac-13', () => {
+  // sin una revisión de este plan: no corrió
+  const { estado, m } = corrida('ses-c');
+  const sin = PR.accionDelPlan({ estado, sesion: 'ses-c', marker: m, config: CONFIG, home: LAB.home });
+  assert.strictEqual(sin.corrio, false, JSON.stringify(sin));
+  // sin poder leer el registro: no se sabe
+  const roto = corrida('ses-d');
+  fs.mkdirSync(path.join(roto.estado, 'gates.log'), { recursive: true });
+  const noSe = PR.accionDelPlan({ estado: roto.estado, sesion: 'ses-d', marker: roto.m, config: CONFIG, home: LAB.home });
+  assert.strictEqual(noSe.corrio, null, JSON.stringify(noSe));
+});
 
 test('T7 ApproverOf_SinModo_ComoHoy @story-9.10 @ac-7', () => {
   const m = { storyId: '1.1', repoPath: path.join(LAB.dir, 'repo'), storyPath: path.join(LAB.dir, 'repo', 's.md') };

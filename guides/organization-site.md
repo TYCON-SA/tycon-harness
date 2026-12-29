@@ -514,6 +514,26 @@ a cargar la página:
 Los modos, las acciones y las reglas salen de los mismos lectores con que corre el arnés: la pestaña no los edita. Con
 los modos apagados, la pestaña es la de siempre.
 
+**Modos de trabajo, cada modo dibujado.** Con los modos prendidos, arriba del selector hay un enlace a una página aparte
+(`/como-trabaja/modos`), también sólo para quien mantiene. Arriba, los modos activos, con el predeterminado marcado; los
+archivados, aparte y plegados. En el medio, el modo elegido como una columna de tarjetas, una por paso y con el nombre de
+las pantallas:
+
+- Cada tarjeta dice quién hace el paso: el arnés, la sesión del dev, un agente aparte o una persona. «Aprobar el plan» es
+  la parada de la caja «El plan», debajo de «Armar el plan» y «Revisar el plan».
+- Un paso que el modo no hace queda en un renglón, apagado, con «no lo hace». Los cuatro que ningún modo saca llevan
+  candado. Un paso que una regla de tu organización le suma al modo sale punteado: «a veces, si toca algo delicado».
+- A la izquierda, las vueltas con su tope: «si hay errores, hasta 3 veces».
+
+Al tocar una tarjeta, al costado sale su ficha: qué hace, quién, sus vueltas, su nivel y esfuerzo donde los usa, qué
+controla adentro y sus acciones extra, como texto. Sin ficha abierta, al costado van los datos del modo: si lleva
+historia, si pasa primero en la fila, cuántos pasos hace, cuáles no trae y cuáles suma si toca algo delicado. Abajo, lo
+que en cualquier modo decide una persona.
+
+Sólo se mira: no hay nada para cambiar. Un modo roto se lista arriba con su motivo, y se arregla a mano en el repo del
+perfil. Sin el repo del perfil, la página dice lo mismo que Configuración y dibuja los cuatro de fábrica. Con los modos
+apagados, la página dice que están apagados.
+
 <!-- maintainers-only -->
 ### Horas y tokens
 
@@ -1115,8 +1135,8 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
   letras sin acento, números, guion y guion bajo, hasta 40 caracteres y 200 nombres, sin repetidos; los renglones vacíos
   no cuentan. La revisa el mismo lector de la máquina antes de proponerla. Cada máquina puede cambiar las dos cosas para
   sí, y su lista gana sobre la del perfil. La carpeta donde quedan las firmas del dueño es de cada máquina y no se pone acá.
-  Debajo, **Pases adversariales a la vez**: cuántos como máximo (de 1 a 200; sin valor, según la memoria de cada máquina:
-  uno cada 8 GB) y con cuánta memoria libre la coordinadora da uno más, el pase extra (en %, de 1 a 100; sin valor, 40).
+  Debajo, **Revisiones a fondo a la vez**: cuántas como máximo (de 1 a 200; sin valor, según la memoria de cada máquina:
+  una cada 8 GB) y con cuánta memoria libre la coordinadora da una más, el pase extra (en %, de 1 a 100; sin valor, 40).
   Al lanzarlo, un pase extra espera si la memoria libre bajó de 30 %. Cada máquina puede cambiar los dos para sí. Son
   claves nuevas: el perfil tiene que pedir la versión del arnés que las lee, y la sección lo dice si falta.
   Queda en `team-profile.json` → `coordination.max_working`, `coordination.session_names`, `coordination.max_passes` y
@@ -1190,13 +1210,13 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
   éstos): el lector no lo entiende y da por rota la configuración entera de cada máquina, no sólo este interruptor; el
   sitio no deja proponerlo. Queda en `team-profile.json` → `switches`, en el repo del perfil.
 
-- **Pase adversarial**: cuándo corre el pase que ejecuta el código de una historia para buscarle defectos. Automático
+- **Revisión a fondo**: cuándo corre el pase que ejecuta el código de una historia para buscarle defectos. Automático
   (de fábrica): según el riesgo, y siempre que la historia toca un freno del repo, seguridad o datos. Siempre: en todas
   las historias. No hay opción para apagarlo: saltearlo lo firma el dueño en cada historia. Un repo que pide automático en
   su `.tycon/advisors.yaml` (`deep_review: auto`) gana sobre «siempre». Queda en `team-repos.json` → `deep_review`, en el
   repo del perfil. Lo revisa quien mantiene.
 
-- **Revisión del plan** y **Con qué corre la revisión**, y las opciones nuevas de **Pase adversarial** y de **Vueltas de
+- **Revisión del plan** y **Con qué corre la revisión**, y las opciones nuevas de **Revisión a fondo** y de **Vueltas de
   revisores**: las revisiones automáticas, del plan y del código. Cuándo corre cada una, quién la aprueba, con qué
   revisor y cuándo el dueño cuenta como ausente; la guía entera es `guides/automatic-reviews.md`. Quedan en
   `team-repos.json` → `plan_review`, `review_runner`, `deep_review` y `review`, en el repo del perfil; un valor malo cae

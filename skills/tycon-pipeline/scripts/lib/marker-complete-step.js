@@ -778,7 +778,7 @@ function cierreAprobarElPlan(c) {
       else {
         try {
           const a = require('./plan-review.js').accionDelPlan({ estado: STATE_DIR, sesion: estado.SID, marker, home: os.homedir() });
-          revisionCorrio = Boolean(a && a.revisado);
+          revisionCorrio = a && typeof a.corrio === 'boolean' ? a.corrio : null;
         } catch (_e) { revisionCorrio = null; }
       }
     }

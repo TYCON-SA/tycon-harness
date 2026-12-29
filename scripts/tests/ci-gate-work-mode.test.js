@@ -793,13 +793,13 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
   const pre = path.join(T, 'fase.js');
   fs.writeFileSync(pre, `require(${JSON.stringify(path.join(J, 'scripts', 'lib', 'work-mode-gate.js'))}).MODE_GATE_FROM = ${JSON.stringify(EN_AVISO)};\n`);
   const casa = tmp('wmg-home-');
-  const correr = () => spawnSync('bash', ['scripts/ci/open-pr-per-finding.sh', '--platform', 'github', '--repo', OPS, '--queue', 'inbox/dependencies',
+  const correr = (env = {}) => spawnSync('bash', ['scripts/ci/open-pr-per-finding.sh', '--platform', 'github', '--repo', OPS, '--queue', 'inbox/dependencies',
     '--branch', 'dependencias', '--script', 'scripts/nightly/dependencies/nightly-dependencies.js', '--today', '2026-10-14'], {
     cwd: J, encoding: 'utf8', input: '', windowsHide: true,
     env: { ...ENV_GIT, HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
       TYCON_GH_CMD: path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js'), FAKE_GH_STATE: estado, FAKE_GH_LOG: log,
-      ...accountHome(casa, fase === 'aviso' ? `--require ${pre}` : '') },
+      ...accountHome(casa, fase === 'aviso' ? `--require ${pre}` : ''), ...env },
   });
   const rama = 'dependencias/aa11';
   const punta = () => { const r = spawnSync('git', ['-C', remoto, 'rev-parse', '-q', '--verify', `refs/heads/${rama}`], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
@@ -807,11 +807,13 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
   const pedidos = () => (JSON.parse(fs.readFileSync(estado, 'utf8')).pulls[OPS] || []);
   const ajustar = (fn) => { const st = JSON.parse(fs.readFileSync(estado, 'utf8')); fn(st); fs.writeFileSync(estado, JSON.stringify(st)); };
   /** El portón sobre la rama del pedido, con `main` como base: una copia de trabajo de la rama, como la de la CI. */
-  const porton = () => {
+  const porton = (body = '') => {
     const c = path.join(tmp('wmg-pr-'), 'c');
+    const prBody = path.join(path.dirname(c), 'body.txt');
+    fs.writeFileSync(prBody, body);
     g(T, 'clone', '-q', remoto, c);
     g(c, 'checkout', '-q', rama);
-    return gate.revisar({ repo: c, base: g(c, 'rev-parse', 'origin/main'), hoy: HOY, modeGate: 'aviso' });
+    return gate.revisar({ repo: c, base: g(c, 'rev-parse', 'origin/main'), hoy: HOY, modeGate: 'aviso', prBody });
   };
   return { correr, armar, punta, registros, pedidos, ajustar, porton, remoto, rama, casa };
 }
@@ -858,6 +860,16 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(reg1.sin_persona_por, 'proceso');
   assert.equal(reg1.cambio, n.rama);
   const punta1 = n.punta();
+  // entre las dos entra a main otro pedido de la noche con su registro, casi igual: git no lo puede tomar por el de ésta
+  const other = tmp('wmg-otro-');
+  git(other, 'clone', '-q', n.remoto, 'c');
+  const main = path.join(other, 'c');
+  escribir(main, `${CARPETA}/${'0'.repeat(64)}.json`, git(n.remoto, 'show', `${n.rama}:${regs1[0]}`).replaceAll('aa11', 'bb22'));
+  git(main, 'add', '-A'); git(main, 'commit', '-q', '-m', 'otro pedido de la noche'); git(main, 'push', '-q', 'origin', 'HEAD:main');
+  // y alguien empuja a la rama uno que no escribió la noche, con un nombre que ordena último: no viaja al pedido
+  git(main, 'fetch', '-q', 'origin', n.rama); git(main, 'checkout', '-q', '--detach', 'FETCH_HEAD');
+  escribir(main, `${CARPETA}/${'f'.repeat(64)}.json`, JSON.stringify({ ...reg1, como: 'click', eligio: 'otra', sin_persona_por: null }));
+  git(main, 'add', '-A'); git(main, 'commit', '-q', '-m', 'un registro ajeno'); git(main, 'push', '-q', 'origin', `HEAD:refs/heads/${n.rama}`);
   // la segunda noche retoma la misma rama: la rehace desde la base, abre el pedido y sigue un solo registro
   n.ajustar((st) => { st.no_pr_create = false; });
   n.armar();
@@ -866,14 +878,27 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(n.pedidos().length, 1, 'abre un pedido');
   assert.equal(n.pedidos()[0].head.ref, n.rama);
   assert.notEqual(n.punta(), punta1, 'la rama se rehizo');
-  const regs2 = n.registros();
-  assert.equal(regs2.length, 1, `uno solo en el commit nuevo: ${regs2.join(', ')}`);
+  const regs2 = n.registros().filter((x) => !n.registros('main').includes(x));
+  // el mismo de la primera noche: la rama se rehace también con el pedido ya abierto, y su texto lleva el renglón de ése
+  assert.deepEqual(regs2, regs1, 'rehacer la rama no cambia el registro');
   assert.equal(git(n.remoto, 'rev-list', '--count', `main..${n.rama}`), '1', 'rehecha desde la base: un commit sobre main');
   assert.ok(priorityCardsIn(n.casa).length >= 1, 'la ficha de prioridad del guion queda en la casa de prueba, no en la de la cuenta');
-  const res = n.porton();
+  const res = n.porton(n.pedidos()[0].body);
+  assert.equal(res.modo.linea, 'igual', `el texto del pedido dice el modo con que va: ${n.pedidos()[0].body}`);
   assert.ok(!reglas(res).includes('modo-registro-cambiado'), JSON.stringify(res.hallazgos));
   assert.ok(!reglas(res).includes('modo-sin-registro'), JSON.stringify(res.hallazgos));
   assert.equal(res.modo.vigentes.length, 1, JSON.stringify(res.modo));
+
+  // la rama está y no se pudo bajar: lo avisa, porque el registro nuevo puede no ser el del texto del pedido
+  const corte = path.join(tmp('wmg-corte-'), 'git.sh');
+  fs.writeFileSync(corte, `git(){ case "$*" in "fetch -q origin refs/heads/${n.rama}") return 128;; esac; command git "$@"; }\n`);
+  const cut = nocheDelGuion({ fase: 'aviso' });
+  cut.ajustar((st) => { st.no_pr_create = true; });
+  cut.correr();
+  cut.ajustar((st) => { st.no_pr_create = false; });
+  cut.armar();
+  assert.match(cut.correr({ BASH_ENV: corte.split(path.sep).join('/') }).stderr, /no pude leer el registro del modo que ya tenía la rama dependencias\/aa11/);
+  assert.doesNotMatch(`${primera.stderr}${segunda.stderr}`, /no pude leer el registro del modo que ya tenía/, 'la primera vez la rama no existe, y no es una falla');
 
   // en `apagado`: el pedido se abre y la rama no trae nada nuevo
   const ap = nocheDelGuion({ fase: 'apagado' });
@@ -881,6 +906,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(rAp.status, 0, `${rAp.stdout}${rAp.stderr}`);
   assert.equal(ap.pedidos().length, 1);
   assert.deepEqual(ap.registros(), [], 'en apagado no escribe nada');
+  assert.doesNotMatch(ap.pedidos()[0].body, /Modo de trabajo/);
 
   // con un solo modo activo: el pedido se abre sin registro, y el registro del guion lo dice
   const archivado = (id) => ({ ...fabrica(id), archived: true });

@@ -120,7 +120,7 @@ const SECCIONES = Object.freeze([
   // la revisión de la semana: si corre y sus dos topes (dólares por ejecución y caracteres de material)
   Object.freeze({ id: 'revisionSemanal', titulo: 'Revisión de la semana', archivo: 'team-repos.json', repo: 'perfil', lector: 'team-repos.js', claves: ['weekly_review'], idCorto: 'repos', necesita: ['weekly_review'] }),
   // la política del pase adversarial de la organización: always o auto, sin off (saltearlo lo firma el dueño)
-  Object.freeze({ id: 'paseAdversarial', titulo: 'Pase adversarial', archivo: 'team-repos.json', repo: 'perfil', lector: 'team-repos.js', claves: ['deep_review'], idCorto: 'repos', necesita: ['deep_review'] }),
+  Object.freeze({ id: 'paseAdversarial', titulo: 'Revisión a fondo', archivo: 'team-repos.json', repo: 'perfil', lector: 'team-repos.js', claves: ['deep_review'], idCorto: 'repos', necesita: ['deep_review'] }),
   // la revisión automática del plan: cuándo corre, quién aprueba, el dueño ausente y las lentes
   Object.freeze({ id: 'revisionDelPlan', titulo: 'Revisión del plan', archivo: 'team-repos.json', repo: 'perfil', lector: 'team-repos.js', claves: ['plan_review'], idCorto: 'repos', necesita: ['plan_review'] }),
   // con qué corre la revisión del plan y la del código: el revisor, el orden de respaldo, el comando propio y los verificadores

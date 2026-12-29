@@ -431,6 +431,9 @@ const TOPE_MS = Math.max(10000, Number(process.env.TYCON_PORTABLE_CAP_MS || 9000
 // corrida esperaba hasta el tope sin decir quién (A272: harness-release-links imprimió «todo en verde» y se agotaron los
 // 900 s). Pasado este margen desde que la suite terminó, se nombran los procesos de su grupo y se la corta en rojo.
 const GRACIA_MS = Math.max(1000, Number(process.env.TYCON_PORTABLE_EXIT_GRACE_MS || 30000));
+// Cuánto se espera, después de cortar el grupo de una suite, a que su salida se cierre sola antes de cerrarla (ver
+// `cerrarSiSigueAbierta`).
+const CIERRE_MS = 5000;
 // Los procesos que siguen vivos en el grupo de la suite: pid y nombre del programa, nunca su línea de comando (puede
 // traer un permiso). Los huérfanos conservan el grupo aunque su padre haya muerto.
 function vivosDelGrupo(pgid) {
@@ -729,7 +732,27 @@ function siguiente() {
     // vivo las retiene y el `close` no llegaría nunca)
     const matar = WIN
       ? () => { try { require('child_process').spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 }); } catch (_) { /* ya murió */ } try { p.stdout.destroy(); p.stderr.destroy(); } catch (_) { /* ya cerradas */ } }
-      : () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
+      : () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } cerrarSiSigueAbierta(); };
+    // Un nieto que se fue del grupo de la suite (un `spawn` con `detached`, `setsid`) no muere con el grupo y puede
+    // retener la salida: sin esto el `close` no llega nunca y la corrida queda colgada, en silencio y sin veredicto,
+    // aunque el tope haya vencido. Pasado CIERRE_MS del corte, se cortan por su número los procesos que llevan la carpeta
+    // temporal de esta suite, se nombran (sólo el programa, nunca su línea de comando) y se cierran sus salidas: el
+    // `close` llega y el veredicto es rojo con el nombre de la suite y de quién retenía la salida.
+    let cerrada = false, cierre = null, fuera = null;
+    function cerrarSiSigueAbierta() {
+      if (cierre || cerrada) return;
+      cierre = setTimeout(async () => {
+        if (cerrada) return;
+        let lista = null;
+        try { lista = await LAB.procesosDeLaSuite(casa.tmp); } catch (_) { lista = null; }
+        if (cerrada) return;
+        if (lista && lista.length) {
+          fuera = lista.map((x) => `${path.basename(String(x.cmd).trim().split(/\s+/)[0] || '?')} (pid ${x.pid})`).join(', ');
+          for (const x of lista) { try { process.kill(x.pid, 'SIGKILL'); } catch (_) { /* ya murió */ } }
+        } else fuera = lista ? 'ninguno a la vista' : 'en este sistema no se pueden ver';
+        try { p.stdout.destroy(); p.stderr.destroy(); } catch (_) { /* ya cerradas */ }
+      }, CIERRE_MS);
+    }
     let retenida = null, salioCon = null, gracia = null, cargaAlCortar = null;
     const timer = setTimeout(() => { agotado = true; cargaAlCortar = saturada(); retenida = retenida || vivosDelGrupo(p.pid); matar(); }, TOPE_MS);
     p.stdout.on('data', (d) => { salida += d; });
@@ -742,6 +765,9 @@ function siguiente() {
       // muerto el bash que lo lanzó (el tope del empuje), la suite pudo fallar sólo porque le borraron la copia: no es
       // un resultado, y corta ya en vez de esperar al vigía
       if (!padreVivo()) { cortar('el bash que me lanzó ya no está', 143); return; }
+      cerrada = true;
+      clearTimeout(cierre);
+      if (fuera !== null) retenida = `${retenida || 'ninguno a la vista'}; fuera de su grupo retenía la salida: ${fuera}`;
       clearTimeout(timer);
       clearTimeout(gracia);
       if (retenida !== null && !agotado) code = null;

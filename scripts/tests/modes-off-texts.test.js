@@ -231,4 +231,22 @@ if (process.argv.includes('--renew')) {
     has('arranque-del-pipeline: salía con 0 y ahora sale con 1');
     has(/^arranque-del-pipeline: ahora dice: .*modo/);
   });
+
+  test('ModosIncompletosEnElPerfil_AbrirLaSesionSigueCallado @story-9.10 @ac-20', () => {
+    const copy = harnessCopy();
+    change(copy, path.join('scripts', 'lib', 'work-mode-choice.js'), 'const LIVE = false;', 'const LIVE = true;');
+    // un modo de la organización al que le falta un paso que esta versión conoce
+    const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+    const mode = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'improvement')));
+    delete mode.steps['live-check'];
+    const azure = (repo) => ({ platform: 'azure', org: 'acme', project: 'P', repo });
+    fs.writeFileSync(path.join(copy, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
+      profile: azure('team-profile'), operations: azure('team-operations'), work_modes: { improvement: mode } }));
+    const open = () => walk(copy, ['abrir-sesion'])['abrir-sesion'];
+    assert.deepEqual(open(), { exit: 0, lines: [] });
+    // y ese gancho lee ese perfil: si dijera lo que falta, se vería
+    change(copy, path.join('scripts', 'hooks', 'extension-notices.js'), 'function main() {',
+      "function main() {\n  for (const c of require('../lib/work-modes.js').readModes().completed) process.stdout.write(`falta ${c.ruta}\\n`);");
+    assert.ok(open().lines.includes('falta steps.live-check'), 'el perfil de la copia es el incompleto');
+  });
 }
