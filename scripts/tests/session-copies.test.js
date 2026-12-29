@@ -273,7 +273,7 @@ test('S6 la carpeta en uso, la cambiada hace poco y la que otra sesión necesita
   session(L, JOB);
   // el archivo que cambió después de mirarlo queda, y lo demás se va
   pass(L, { live: () => { write(path.join(copy, 'src', 'a.js'), 'cambió recién\n'); return []; } });
-  assert.deepStrictEqual(contents(copy), { 'src/a.js': 'cambió recién\n' });
+  assert.deepStrictEqual([Object.keys(contents(copy)).sort(), contents(copy)['src/a.js']], [[NOTE, 'src/a.js'], 'cambió recién\n']);
 });
 
 test('S7 una carpeta que no se deja leer, un enlace y lo que otro alcanza no se tocan', { skip: WIN || ROOT_USER }, () => {
@@ -344,6 +344,36 @@ test('S9 el `.git` con algo propio queda, con su contenido legible, y la nota di
   }
 });
 
+// 🔴 Falla con: la copia recortada, ya sin archivos que comparar, sale como «no sé de qué repo es» en cada pasada, y su
+// `.git` no se libera ni cuando sus commits entran a la rama principal
+test('S9b una copia ya recortada se reconoce por su nota: dice por qué queda, y se va cuando sus commits entran a la rama principal', () => {
+  const L = place();
+  const copy = cloned(L, 'copia');
+  git(copy, 'commit', '-q', '--allow-empty', '-m', 'todavía no entró');
+  pass(L);
+  assert.deepStrictEqual(Object.keys(contents(copy)), [NOTE]);
+  const again = pass(L);
+  assert.deepStrictEqual([again.whole, again.kept.map((k) => [k.path, k.files, /1 commit/.test(k.why)])], [[], [[copy, [], true]]]);
+  git(L.clone, 'fetch', '-q', copy, 'main:refs/remotes/origin/main');
+  pass(L);
+  assert.ok(!fs.existsSync(copy));
+});
+
+// 🔴 Falla con: se borra el `.git` de una copia de la que otra saca sus objetos (`git clone --shared`), y la otra queda rota
+test('S9c el `.git` del que otra copia saca sus objetos queda, y la otra sigue sana', () => {
+  const L = place();
+  const base = cloned(L, 'base');
+  const other = path.join(L.tmp, 'otra');
+  git(L.base, 'clone', '-q', '--shared', base, other);
+  if (!WIN) fs.chmodSync(other, 0o700);
+  write(path.join(other, 'propio.js'), 'propio\n');
+  git(other, 'add', '-A');
+  git(other, 'commit', '-q', '-m', 'propio');
+  for (let i = 0; i < 2; i++) assert.match(pass(L).kept.find((k) => k.path === base).why, /otra copia usa sus objetos/);
+  git(other, 'fsck');
+  assert.strictEqual(git(other, 'show', 'HEAD:propio.js'), 'propio');
+});
+
 test('S10 lo que sale de lo común queda entero y se dice: otro repo adentro, un parche en el .git, un git que no contesta', () => {
   const cases = {
     'otro repo adentro': [(d) => { fs.mkdirSync(path.join(d, 'adentro')); git(path.join(d, 'adentro'), 'init', '-q'); }, /otro repo adentro/],
@@ -408,7 +438,7 @@ test('S12 la nota alcanza para rearmar la copia igual, también cortada en cualq
   }
 });
 
-test('S13 una copia sin nada propio, cortada a la mitad, se reconoce y la próxima pasada la termina; sin poder escribir la nota no se borra nada', () => {
+test('S13 una copia sin nada propio, cortada a la mitad, tiene su nota y la próxima pasada la termina; sin poder escribir la nota no se borra nada', () => {
   const L = place();
   const copy = exported(L, 'copia');
   const original = fs.unlinkSync;
@@ -417,7 +447,8 @@ test('S13 una copia sin nada propio, cortada a la mitad, se reconoce y la próxi
     fs.unlinkSync = (p) => { if (String(p).startsWith(copy) && done++ >= 1) throw Object.assign(new Error('cortada'), { code: 'EIO' }); return original(p); };
     pass(L);
   } finally { fs.unlinkSync = original; }
-  assert.ok(fs.existsSync(path.join(copy, '.gitignore')), 'lo que dice que es una copia se borra al final');
+  assert.match(contents(copy)[NOTE], /Para rearmarla/);
+  assert.strictEqual(Object.keys(contents(copy)).length, 4, 'salió uno de los cuatro archivos, y está la nota');
   pass(L);
   assert.ok(!fs.existsSync(copy));
   // el lugar de la nota lo ocupa una carpeta
@@ -427,11 +458,25 @@ test('S13 una copia sin nada propio, cortada a la mitad, se reconoce y la próxi
   assert.deepStrictEqual(contents(other), before);
 });
 
-test('S14 en Windows git escribe los archivos con otros renglones: también se reconocen', () => {
-  const L = place({ files: { ...UPLOADED, '.gitattributes': '* text=auto\n' } });
-  const copy = exported(L, 'copia', { '.gitattributes': '* text=auto\n', 'src/a.js': 'uno\r\n', 'src/propio.js': 'propio\r\n' });
+// 🔴 Falla con: en Mac y Linux, un archivo con renglones de Windows se da por subido porque git, al guardarlo, los cambia
+test('S14 en Windows git escribe los archivos con otros renglones, y se reconocen; en los otros sistemas, ese archivo es propio', () => {
+  for (const [win, own] of [[true, ['src/propio.js']], [false, ['src/a.js', 'src/propio.js']]]) {
+    const L = place({ files: { ...UPLOADED, '.gitattributes': '* text=auto\n' } });
+    const copy = exported(L, 'copia', { '.gitattributes': '* text=auto\n', 'src/a.js': 'uno\r\n', 'src/propio.js': 'propio\r\n' });
+    pass(L, { win });
+    assert.deepStrictEqual(Object.keys(contents(copy)).sort(), [NOTE, ...own].sort());
+  }
+});
+
+// 🔴 Falla con: git le saca las comillas a un nombre que empieza con ellas, contesta la huella de otro archivo, y el propio se borra
+test('S14b un nombre que git lee de otra forma no se confunde con el de un archivo subido', { skip: WIN }, () => {
+  const L = place({ files: { ...UPLOADED, 'a.js': 'subido\n' } });
+  const own = { '"a.js"': 'propio, con comillas en el nombre\n', 'dos\nrenglones.js': 'propio\n' };
+  const copy = exported(L, 'copia', { 'a.js': 'subido\n', ...own });
   pass(L);
-  assert.deepStrictEqual(Object.keys(contents(copy)).sort(), [NOTE, 'src/propio.js'].sort());
+  const left = contents(copy);
+  delete left[NOTE];
+  assert.deepStrictEqual(left, own);
 });
 
 test('S15 un .tar se va sólo si git lo vuelve a armar igual desde la rama principal; si no, queda y se dice', () => {

@@ -813,7 +813,7 @@ function sweepWithLock({ stamp, held, dryRun, json, notes }) {
     // de disco casi lleno (disk-notice.js), que en un arranque no llega a medirlas
     const state = path.dirname(stamp);
     try { if (line) fs.writeFileSync(path.join(state, SAID_NAME), `${line}\n`); } catch (_) { /* no se dice */ }
-    try { fs.writeFileSync(path.join(state, JOBS_SIZE_NAME), JSON.stringify({ bytes: require('./disk-notice.js').measureWalk([jobsFolder()], MAX_BUDGET_MS / 2) })); } catch (_) { /* sin medir */ }
+    try { fs.writeFileSync(path.join(state, JOBS_SIZE_NAME), JSON.stringify({ bytes: require('./disk-notice.js').measureWalk([jobsFolder()], MAX_BUDGET_MS / 5) })); } catch (_) { /* sin medir */ }
   }
   if (json) process.stdout.write(JSON.stringify({ dryRun, hours, sessionDays: days, roots, sandbox, notes, ...res, copies }, null, 2) + '\n');
   else if (line) process.stdout.write(line + '\n');

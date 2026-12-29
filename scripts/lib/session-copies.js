@@ -25,7 +25,8 @@
  *   · Un archivo de la copia se borra si su contenido está en un servidor. Lo demás queda en su lugar, y siempre un `.patch`,
  *     un `.diff`, un enlace y lo de `node_modules`.
  *   · La carpeta `.git` se borra si todos sus commits (también los de stash y los sueltos del registro) y lo preparado para
- *     el próximo están en un servidor, y no tiene nada que no sea de git. El archivo `.git` de una carpeta de trabajo queda.
+ *     el próximo están en un servidor, no tiene nada que no sea de git y ninguna otra copia de la sesión usa sus objetos. El
+ *     archivo `.git` de una carpeta de trabajo queda.
  *   · Un `.tar` se borra si git lo vuelve a armar igual, byte por byte, desde un commit de la rama principal.
  *   · Una copia que sale de lo común queda entera, y se dice por qué: tiene otro repo adentro, no se deja leer, git no
  *     contesta, o ningún clon tiene la mitad de sus archivos y entonces no se sabe de qué repo es.
@@ -131,22 +132,27 @@ function gitKeeps(dir, ids, kept, git) {
   return lines(index).map((l) => l.split(/\s/)[1]).some((id) => !ids.has(id) && !kept.has(id)) ? 'tiene algo preparado para un commit que no está en el servidor' : null;
 }
 
+const readNote = (dir) => { try { return fs.readFileSync(path.join(dir, NOTE), 'utf8'); } catch (_) { return ''; } };
+
 /** Qué se borra de una copia y qué queda: `{ clone, drop, kept, gitWhy, head }`, o `{ odd }`, por qué queda entera. */
-function judge(copy, clones, git) {
+function judge(copy, { clones, lent, win, git }) {
   if (copy.odd) return copy;
   const mine = copy.files.filter((f) => f.rel !== NOTE);
   const own = mine.filter((f) => !/(^|[\\/])node_modules[\\/]/.test(f.rel));
-  // la huella la saca git, con los renglones que guarda (en Windows los escribe distintos) y los atributos de la copia
-  const plain = own.filter((f) => f.st.isFile() && !/[\r\n]/.test(f.rel));
-  const ids = clones.length && plain.length ? lines(git(copy.path, [`--git-dir=${clones[0].repo}`, `--work-tree=${copy.path}`, 'hash-object', '--stdin-paths'], { input: `${plain.map((f) => f.rel).join('\n')}\n` })) : [];
+  // un nombre con saltos de renglón o que empieza con comillas, git lo lee de otra forma: ese archivo queda. En Windows git
+  // escribe los archivos con otros renglones que los que guarda, y la huella se saca con los que guarda
+  const plain = own.filter((f) => f.st.isFile() && !/[\r\n]|^"/.test(f.rel));
+  const ids = clones.length && plain.length ? lines(git(copy.path, [`--git-dir=${clones[0].repo}`, `--work-tree=${copy.path}`, 'hash-object', '--stdin-paths', ...(win ? [] : ['--no-filters'])], { input: `${plain.map((f) => f.rel).join('\n')}\n` })) : [];
   if (ids.length !== plain.length) return { odd: 'git no pudo calcular la huella de sus archivos' };
   plain.forEach((f, i) => { f.id = ids[i]; });
   const count = (c) => plain.filter((f) => c.ids.has(f.id)).length;
-  const clone = clones.slice().sort((a, b) => count(b) - count(a))[0];
-  if (!clone || !count(clone) || count(clone) * 2 < own.length) return { odd: 'no sé de qué repo es: ningún clon de las sesiones tiene la mitad de sus archivos' };
+  // una ya recortada dice en su nota de qué clon salió: le queda sólo lo propio, y no hay archivos con qué reconocerla
+  const noted = clones.find((c) => readNote(copy.path).includes(`GIT_DIR="${c.repo}"`));
+  const clone = noted || clones.slice().sort((a, b) => count(b) - count(a))[0];
+  if (!clone || (!noted && (!count(clone) || count(clone) * 2 < own.length))) return { odd: 'no sé de qué repo es: ningún clon de las sesiones tiene la mitad de sus archivos' };
   const goes = (f) => f.id && clone.ids.has(f.id) && !PATCH.test(f.rel);
   const kept = mine.filter((f) => !goes(f));
-  const gitWhy = copy.git ? gitKeeps(copy.path, clone.ids, new Set(kept.map((f) => f.id)), git) : null;
+  const gitWhy = !copy.git ? null : lent.some((p) => inside(p, copy.path)) ? 'otra copia usa sus objetos' : gitKeeps(copy.path, clone.ids, new Set(kept.map((f) => f.id)), git);
   if (gitWhy === MUTE) return { odd: MUTE };
   return {
     clone,
@@ -160,7 +166,7 @@ function judge(copy, clones, git) {
 /** Escribe la nota de una copia que se va a recortar, con lo que ya decía una de antes. Entera o nada; tira si no puede. */
 function writeNote(copy, plan) {
   const file = path.join(copy.path, NOTE);
-  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter((l) => /^100(644|755) /.test(l)) : [];
+  const before = lines(readNote(copy.path)).filter((l) => /^100(644|755) /.test(l));
   const text = `# Copia recortada
 
 El barrido del arnés sacó de esta carpeta, el ${new Date().toISOString().slice(0, 10)}, lo que ya está guardado en un servidor. Lo que no está en ninguno quedó en su lugar.${plan.head ? ` Estaba en el commit ${plan.head}.` : ''}${plan.gitWhy ? ` Su carpeta .git quedó entera: ${plan.gitWhy}.` : ''}
@@ -181,10 +187,10 @@ ${[...before, ...plan.drop.map((f) => `${f.st.mode & 0o100 ? '100755' : '100644'
   try { fs.writeFileSync(`${file}.tmp`, text); fs.renameSync(`${file}.tmp`, file); } finally { fs.rmSync(`${file}.tmp`, { force: true }); }
 }
 
-/** Borra lo que dijo `judge` y devuelve los bytes liberados. Con algo que queda, antes escribe la nota (tira si no puede). */
+/** Borra lo que dijo `judge` y devuelve los bytes liberados. Antes escribe la nota; con algo propio, tira si no puede. */
 function clear(copy, plan, { remove, win }) {
-  const all = !plan.kept.length && !plan.gitWhy && !fs.lstatSync(path.join(copy.path, '.git'), { throwIfNoEntry: false })?.isFile();
-  if (!all) writeNote(copy, plan);
+  // con el disco lleno la nota puede no entrar: si no hay nada propio, se sigue igual, que es lo que hace lugar
+  try { writeNote(copy, plan); } catch (e) { if (plan.kept.length || plan.gitWhy || e.code !== 'ENOSPC') throw e; }
   let freed = 0;
   const erase = (f) => {
     const st = fs.lstatSync(f.path, { throwIfNoEntry: false });
@@ -192,12 +198,12 @@ function clear(copy, plan, { remove, win }) {
     if (!st || st.mtimeMs !== f.st.mtimeMs || st.ctimeMs !== f.st.ctimeMs || st.size !== f.st.size) return;
     try { fs.unlinkSync(f.path); freed += st.size; } catch (_) { /* no se deja borrar: queda */ }
   };
-  // lo que dice que es una copia va al final: si la pasada se corta, la próxima la reconoce y sigue
-  plan.drop.filter((f) => !COPY_MARKS.includes(f.rel)).forEach(erase);
+  plan.drop.forEach(erase);
   if (copy.git && !plan.gitWhy && remove(path.join(copy.path, '.git'), { win }) === 'removed') freed += copy.gitBytes;
-  plan.drop.filter((f) => COPY_MARKS.includes(f.rel)).forEach(erase);
-  if (all) fs.rmSync(path.join(copy.path, NOTE), { force: true });
-  for (const d of copy.dirs.reverse()) { try { fs.rmdirSync(d); } catch (_) { /* tiene algo */ } }
+  const prune = (d) => { try { fs.rmdirSync(d); } catch (_) { /* tiene algo */ } };
+  copy.dirs.slice(1).reverse().forEach(prune);
+  // si no quedó nada más que la nota, se va también
+  if (fs.readdirSync(copy.path).every((n) => n === NOTE)) { fs.rmSync(path.join(copy.path, NOTE), { force: true }); prune(copy.path); }
   return freed;
 }
 
@@ -255,6 +261,8 @@ function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES,
     const tmp = path.join(jobsDir, job.id, 'tmp');
     let names = [];
     try { if ([jobsDir, path.dirname(tmp), tmp].every((p) => { const st = fs.lstatSync(p); return st.isDirectory() && own(st); })) names = fs.readdirSync(tmp); } catch (_) { /* sin `tmp` */ }
+    // las carpetas de objetos que otra copia toma prestadas (`git clone --shared`)
+    const lent = names.flatMap((n) => { try { return lines(fs.readFileSync(path.join(tmp, n, '.git', 'objects', 'info', 'alternates'), 'utf8')); } catch (_) { return []; } });
     for (const top of names.map((n) => path.join(tmp, n))) {
       const st = fs.lstatSync(top, { throwIfNoEntry: false });
       const tar = Boolean(st) && st.isFile() && /\.tar$/i.test(top) && st.size >= minBytes && st.size <= MAX_BYTES;
@@ -275,7 +283,7 @@ function sweepCopies({ jobsDir, now, idleMs = MIN_IDLE_MS, minBytes = MIN_BYTES,
       }
       for (const copy of copies) {
         if (Date.now() >= deadline) { res.pending++; continue; }
-        const plan = judge(copy, clones, git);
+        const plan = judge(copy, { clones, lent, win, git });
         if (plan.odd) { res.whole.push({ path: copy.path, why: plan.odd }); continue; }
         if (plan.kept.length || plan.gitWhy) res.kept.push({ path: copy.path, files: plan.kept, why: plan.gitWhy });
         act(job, copy.path, plan.drop.reduce((n, f) => n + f.st.size, plan.gitWhy ? 0 : copy.gitBytes), plan.clone, () => clear(copy, plan, { remove, win }));
