@@ -17,7 +17,6 @@ const vm = require('vm');
 const { execFile } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-const HIW = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'how-it-works.js'));
 const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 const ORG = require(path.join(ROOT, 'scripts', 'lib', 'org-config.js'));
 const PAGE = require(path.join(ROOT, 'scripts', 'site', 'tabs', 'work-modes-page.js'));
