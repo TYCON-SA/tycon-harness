@@ -1041,7 +1041,8 @@ test('T37f GuionDelArbolPropio_VersionFijaInstalada_Pasa', () => {
   const casa = path.join(raiz, 'casa');
   const delEstado = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
   fs.mkdirSync(delEstado, { recursive: true });
-  const anotar = (commit, mode = 'managed') => fs.writeFileSync(path.join(delEstado, 'harness-state.json'), JSON.stringify({ mode, sources: [{ name: 'harness', dir: clon, commit }] }));
+  const anotar = (commit, mode = 'managed', dir = clon) => fs.writeFileSync(path.join(delEstado, 'harness-state.json'),
+    JSON.stringify({ mode, sources: [{ name: 'agent_skills', dir: path.join(raiz, 'ya-no-esta'), commit }, { name: 'harness', dir, commit }] }));
   const instalado = git('rev-parse', 'HEAD');
   conEnv({ ...ENV, HOME: casa, USERPROFILE: casa, TYCON_HOME: undefined }, () => {
     const freno = () => tituloDe(require(path.join(guiones, 'on-bash-write-gate.js'))
@@ -1049,6 +1050,8 @@ test('T37f GuionDelArbolPropio_VersionFijaInstalada_Pasa', () => {
     assert.equal(freno(), HISTORIA, 'sin main y sin una instalación anotada: frena');
     anotar(instalado);
     assert.equal(freno(), '', 'el commit que anotó el instalador: es el arnés');
+    anotar(instalado, 'managed', repo);
+    assert.equal(freno(), HISTORIA, 'lo anotado es de otra carpeta: frena');
     anotar(instalado, 'developer');
     assert.equal(freno(), HISTORIA, 'en modo desarrollador la copia es de quien la edita: frena');
     anotar(instalado);
@@ -1072,18 +1075,26 @@ test('T37f GuionDelArbolPropio_VersionFijaInstalada_Pasa', () => {
 //    guion de otra carpeta o uno cambiado en el clon.
 test('T37g RevisionDelPlan_ArnesEnUnClon_Pasa', () => {
   const { estado, repo, raiz } = corralConHistorias();
-  const { guiones, git } = clonDelArnes(raiz, {});
+  const { clon, guiones, git } = clonDelArnes(raiz, {});
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const casa = path.join(raiz, 'casa');
+  const delEstado = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
+  fs.mkdirSync(delEstado, { recursive: true });
   const ajena = path.join(raiz, 'ajena');
   fs.mkdirSync(ajena);
   for (const f of ['workflow-lite.js', 'adversarial-verify.workflow.js']) fs.copyFileSync(path.join(guiones, f), path.join(ajena, f));
   const carpeta = path.join(estado, 'plan-review', 'ses-a');
   fs.mkdirSync(carpeta, { recursive: true });
   const comando = (dir) => sh`node ${path.join(dir, 'workflow-lite.js')} ${path.join(dir, 'adversarial-verify.workflow.js')} --args-file ${path.join(carpeta, 'ses-a.args.json')} --out ${path.join(carpeta, 'ses-a.resultado.json')}`;
-  conEnv(ENV, () => {
+  conEnv({ ...ENV, HOME: casa, USERPROFILE: casa, TYCON_HOME: undefined }, () => {
     const freno = (dir) => tituloDe(require(path.join(guiones, 'on-bash-write-gate.js')).handle(ev(comando(dir), repo), { stateDir: estado, installedRoots: [] }));
     assert.equal(freno(guiones), '', 'los dos guiones del árbol del freno: pasa');
     assert.match(freno(ajena), /constancia de la revisión del plan/, 'los de otra carpeta: frena');
+    // sin main del servidor, como el clon de una sola versión: vale por el commit anotado
+    git('update-ref', '-d', 'refs/remotes/origin/main');
+    assert.match(freno(guiones), /constancia de la revisión del plan/, 'sin main y sin una instalación anotada: frena');
+    fs.writeFileSync(path.join(delEstado, 'harness-state.json'), JSON.stringify({ mode: 'managed', sources: [{ name: 'harness', dir: clon, commit: git('rev-parse', 'HEAD') }] }));
+    assert.equal(freno(guiones), '', 'sin main y con el commit que anotó el instalador: pasa');
     fs.appendFileSync(path.join(guiones, 'workflow-lite.js'), '// cambiado\n');
     assert.match(freno(guiones), /constancia de la revisión del plan/, 'uno cambiado en el clon: frena');
   });

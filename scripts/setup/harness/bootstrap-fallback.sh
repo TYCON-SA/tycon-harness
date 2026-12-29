@@ -159,7 +159,8 @@ if [ -n "$RELEASE" ]; then
     if [ -d "$OWN/previous" ]; then
       mkdir -p "$OWN/trash" 2>/dev/null
       _aside="$OWN/trash/failed-$(date -u +%Y%m%d-%H%M%S)"
-      if mv "$TREE" "$_aside" 2>/dev/null && mv "$OWN/previous" "$TREE" 2>/dev/null; then why="harness.js no arrancaba: volví a la versión anterior (previous → harness; la rota en $_aside); "
+      if [ ! -e "$TREE" ] && ! lock_live && mv "$OWN/previous" "$TREE" 2>/dev/null; then _back="$TREE"; why="el arnés no estaba en el disco: volví a la versión anterior (previous → harness); "
+      elif mv "$TREE" "$_aside" 2>/dev/null && mv "$OWN/previous" "$TREE" 2>/dev/null; then why="harness.js no arrancaba: volví a la versión anterior (previous → harness; la rota en $_aside); "
       else why="harness.js no arranca y no pude volver a previous/; "; fi
     else
       why="harness.js no arranca y no hay versión anterior: volvé a instalar con node <copia>/scripts/setup/harness.js install --version latest; "
@@ -268,7 +269,15 @@ const fs = require("fs"), f = process.argv[1], text = process.argv[2];
 try {
   const s = JSON.parse(fs.readFileSync(f, "utf8")); if (!s || typeof s !== "object") process.exit(0);
   s.notice = text + " — mirá " + process.argv[3] + " y corré harness.js doctor";
+  // volvió a la anterior porque la de ahora no estaba, no porque fallara: el estado dice la que quedó, y el arranque
+  // siguiente baja la última. Sin esto la daría por fallida y no la reintentaría
+  if (process.argv[4]) try {
+    const m = JSON.parse(fs.readFileSync(process.argv[4] + "/.tycon-release.json", "utf8")), r = s.sources.find((x) => x && x.kind === "release");
+    if (m.commit && m.version && r && s.version) { Object.assign(r, { ref: m.ref || r.ref, commit: m.commit, tree: m.tree, version: m.version }); s.version.number = m.version; }
+  } catch (e) { /* sin la ficha de esa versión, el estado queda como estaba y el aviso se escribe igual */ }
   const tmp = f + "." + process.pid + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(s, null, 2) + "\n"); fs.renameSync(tmp, f);
-} catch (e) { /* el aviso nunca frena el arranque */ }' "$STATE" "$line" "$LOG" >/dev/null 2>&1
+} catch (e) { /* el aviso nunca frena el arranque */ }' "$STATE" "$line" "$LOG" "${_back:-}" >/dev/null 2>&1
 fi
+# el árbol sigue sin estar y nadie lo está cambiando: el aviso del estado lo da un gancho que vive en él, así que se dice acá
+[ -d "${TREE:-/nada}/scripts" ] || lock_live || printf '%s\n' '{"systemMessage":"El arnés no está en el disco: sus frenos no corren. Reinstalalo en una terminal: npx @tyconsa/harness@latest"}'
 exit 0

@@ -585,6 +585,46 @@ nodo23 healthy; : > "$USO23"; TYCON_HARNESS_NODE=0 node "$HDIR/bootstrap.js" sta
 [ ! -s "$USO23" ] && ok "T23 · apagado: no usa el Node del arnés" || bad "T23 · apagado: lo usó"
 rm -rf "$N23"
 
+# ─── T40 · Respaldo_SinLaCarpetaDelArnes ─────────────────────────────────────────────────────────────────────────────
+# Con la versión bajada, la carpeta del arnés falta: con la anterior al lado, el respaldo la pone y el estado dice ésa (el
+# arranque siguiente baja la última: si dijera la que falta, la daría por fallida); sin ella, lo avisa por la salida, porque
+# el aviso del estado lo muestra un gancho que vive en esa carpeta. Falta también por un instante mientras otra
+# sesión actualiza: con el candado tomado no se toca nada ni se avisa.
+OWN40="$LAB_HOME/.tycon"; STATE40="$BASE/state-40.json"; cp "$STATE" "$STATE40"
+arbol40() { # arbol40 <carpeta> <versión> <harness.js>
+  mkdir -p "$1/scripts/setup"; printf '%s\n' "$3" > "$1/scripts/setup/harness.js"; printf 'exit 0\n' > "$1/scripts/install-tycon-hooks.sh"; printf 'exit 0\n' > "$1/scripts/install-tycon-hooks.ps1"
+  printf '{ "version": "%s", "commit": "c-%s", "tree": "t-%s", "ref": "main", "files": [] }\n' "$2" "$2" "$2" > "$1/.tycon-release.json"
+}
+preparar40() { # preparar40 <anterior|nada> <falta|sana|rota>
+  rm -rf "$OWN40/harness" "$OWN40/previous" "$OWN40/trash" "$OWN40/swap.json" "$HDIR/harness.lock"; mkdir -p "$OWN40" "$HDIR"
+  printf '{ "schema": 1, "mode": "managed", "version": { "number": "2.0.0.1" }, "notice": null, "sources": [ { "name": "harness", "kind": "release", "ref": "main", "commit": "c-2.0.0.1", "tree": "t-2.0.0.1", "version": "2.0.0.1" } ] }\n' > "$STATE"
+  [ "$1" = anterior ] && arbol40 "$OWN40/previous" 1.0.0.1 '// la anterior'
+  case "$2" in sana) arbol40 "$OWN40/harness" 2.0.0.1 '// la de ahora' ;; rota) arbol40 "$OWN40/harness" 2.0.0.1 'esto no compila (' ;; esac
+}
+version40() { node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(s.version.number+" "+s.sources[0].commit)' "$STATE"; }
+correr40() { if [ "$1" = ps1 ]; then run_ps1 "$BASE/t40.out" TYCON_NO_AUTOINSTALL=1; else TYCON_NO_AUTOINSTALL=1 bash "$HDIR/bootstrap-fallback.sh" > "$BASE/t40.out" 2>&1; fi; }
+AVISO40='"systemMessage"'
+for impl in sh ps1; do
+  if [ "$impl" = ps1 ] && ! command -v pwsh >/dev/null 2>&1; then echo "⏭ harness-bootstrap: NO MEDIDO — T40 en bootstrap-fallback.ps1 por ejecución: no hay pwsh en esta máquina"; continue; fi
+  preparar40 anterior falta; correr40 "$impl"
+  grep -q 'la anterior' "$OWN40/harness/scripts/setup/harness.js" 2>/dev/null && [ "$(version40)" = "1.0.0.1 c-1.0.0.1" ] && ! grep -q "$AVISO40" "$BASE/t40.out" \
+    && ok "T40 · $impl: falta y hay anterior: la pone y el estado dice ésa" || bad "T40 · $impl: falta y hay anterior: $(ls "$OWN40" | tr '\n' ' ') estado $(version40)"
+  preparar40 anterior falta; rm "$OWN40/previous/.tycon-release.json"; correr40 "$impl"
+  grep -q 'la anterior' "$OWN40/harness/scripts/setup/harness.js" 2>/dev/null && [ "$(version40)" = "2.0.0.1 c-2.0.0.1" ] && state_field notice | grep -q 'volví a la versión anterior' \
+    && ok "T40 · $impl: la anterior sin su ficha: la pone, el estado queda como estaba y el aviso se escribe" || bad "T40 · $impl: la anterior sin su ficha: estado $(version40), aviso: $(state_field notice | head -c 120)"
+  preparar40 nada falta; correr40 "$impl"
+  grep -q "$AVISO40" "$BASE/t40.out" && [ "$(version40)" = "2.0.0.1 c-2.0.0.1" ] && ok "T40 · $impl: falta y no hay anterior: lo avisa" || bad "T40 · $impl: sin anterior no avisó: $(head -c 200 "$BASE/t40.out")"
+  preparar40 anterior falta; sleep 60 & DORMIDO=$!; VIVO=$DORMIDO; [ -z "$WIN" ] || VIVO="$(cat "/proc/$!/winpid" 2>/dev/null)"
+  mkdir -p "$HDIR/harness.lock"; printf '%s\n%s\nx\n' "$VIVO" "$(node -p 'require("os").hostname()')" > "$HDIR/harness.lock/pid"; printf '{ "stage": "harness-out", "incoming": "%s" }\n' "$OWN40/incoming/nada" > "$OWN40/swap.json"
+  correr40 "$impl"; kill "$DORMIDO" 2>/dev/null; wait "$DORMIDO" 2>/dev/null
+  [ ! -e "$OWN40/harness" ] && [ -d "$OWN40/previous" ] && ! grep -q "$AVISO40" "$BASE/t40.out" && ok "T40 · $impl: con una actualización en curso no toca nada ni avisa" || bad "T40 · $impl: tocó algo con el candado tomado: $(ls "$OWN40" | tr '\n' ' ')"
+  preparar40 anterior rota; correr40 "$impl"
+  grep -q 'la anterior' "$OWN40/harness/scripts/setup/harness.js" 2>/dev/null && [ "$(version40)" = "2.0.0.1 c-2.0.0.1" ] && ok "T40 · $impl: rota: vuelve a la anterior y el estado queda, para que esa versión cuente como fallida" || bad "T40 · $impl: rota: estado $(version40)"
+  preparar40 anterior sana; correr40 "$impl"
+  grep -q 'la de ahora' "$OWN40/harness/scripts/setup/harness.js" && ! grep -q "$AVISO40" "$BASE/t40.out" && ok "T40 · $impl: sana: no toca nada ni avisa" || bad "T40 · $impl: tocó una sana"
+done
+rm -rf "$OWN40/harness" "$OWN40/previous" "$OWN40/trash" "$OWN40/swap.json" "$HDIR/harness.lock"; cp "$STATE40" "$STATE"
+
 # ─── cierre ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 if [ "$FALLAS" -eq 0 ]; then echo "harness-bootstrap: todo verde"; exit 0; fi
 echo "harness-bootstrap: $FALLAS fallas"; exit 1
