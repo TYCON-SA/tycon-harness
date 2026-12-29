@@ -294,7 +294,7 @@ function cuentaDeLaSuite(env, dir) {
     // predeterminado. Una prueba que mira qué pasa con la persona presente trae su propia casa
     const estado = require(path.join(path.dirname(reglaDeRutas), 'state-dir.js')).stateDir(casa);
     fs.mkdirSync(estado, { recursive: true });
-    fs.writeFileSync(path.join(estado, require('./owner-away.js').ARCHIVO), JSON.stringify({ setAt: new Date().toISOString(), quien: 'la casa de prueba', frase: 'me voy' }));
+    fs.writeFileSync(path.join(estado, 'owner-away.json'), JSON.stringify({ setAt: new Date().toISOString(), quien: 'la casa de prueba', frase: 'me voy' }));
   } catch (e) {
     // sin la casa, la suite corre como antes de esta pieza: se dice, para que una suite que mira la casa real no se lea
     // como aislada
