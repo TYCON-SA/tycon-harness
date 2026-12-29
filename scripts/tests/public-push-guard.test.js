@@ -2718,6 +2718,49 @@ test('PublicPushGuard_WithoutPathRule_DecidesAsWithIt @story-10.25 — sin la re
   }
 });
 
+// 🔴 Falla con: un git que no contesta deja al freno esperando sin fin (T-1824), o su silencio se lee como una respuesta
+// («no tiene origin», «no es un repo») y sale algo que nadie miró.
+test('T95 GitQueNoContesta_ElFrenoVuelveASuTope_YLoDice', { skip: process.platform === 'win32' ? 'el git de mentira es un guion de sh' : false }, (t) => {
+  const fx = lab(t);
+  const script = path.join(fx.harness, 'scripts/hooks/public-push-guard.js');
+  // el tope, más corto en la copia del laboratorio: se mide que corte y qué dice, no cuánto espera de fábrica
+  fs.writeFileSync(script, fs.readFileSync(script, 'utf8').replace(/const LOCAL_GIT_MS = \d+/, 'const LOCAL_GIT_MS = 1000'));
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: cleanEnv() }).stdout.trim();
+  // contesta todo como siempre, menos la pregunta que nombra `question`: ésa se queda callada un minuto
+  const mute = (name, question) => {
+    const bin = path.join(fx.root, name);
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *'${question}'*) exec sleep 60 ;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+    return { PATH: `${bin}${path.delimiter}${cleanEnv().PATH}` };
+  };
+  commitOn(fx, 'limpia', { 'guides/nueva.md': 'una guía nueva\n' }, 'docs: una guía nueva');
+
+  // a dónde va una carpeta local: callado no es «no tiene origin», que dejaría salir el empuje sin mirarlo
+  const noOrigin = mute('sin-origin', 'remote.origin.url');
+  const push = guard(fx, branchLine(fx, 'limpia'), { url: fx.localUrl, env: noOrigin });
+  assert.strictEqual(push.status, 2, push.all);
+  assert.strictEqual(push.json.verdict, 'blind', push.all);
+  assert.match(push.json.reason, /no pude leer a dónde lleva el remoto: git no contestó en 1 s/);
+  assert.match(guard(fx, branchLine(fx, 'limpia'), { url: fx.localUrl, env: noOrigin, args: [] }).stderr, /EMPUJE FRENADO — no pude mirar lo que este empuje publica: .*git no contestó/);
+
+  // en qué repo está parado: el pedido que se mira en la validación, y el `gh` que publica
+  const noRepo = mute('sin-repo', '--show-toplevel');
+  const range = rangeGuard(fx, { branch: 'pedido', title: 'docs: una guía', body: '', env: noRepo });
+  assert.strictEqual(range.status, 2, range.all);
+  assert.match(range.json.reason, /no pude leer en qué repo estoy: git no contestó en 1 s/);
+  const gh = spawnSync(process.execPath, [script], {
+    cwd: fx.work, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'gh pr create --title "limpio" --body "un cuerpo"' }, cwd: fx.work }), encoding: 'utf8',
+    env: labEnv(fx, { TYCON_PUBLISH_DENYLIST: fx.list, ...noRepo }),
+  });
+  assert.strictEqual(gh.status, 2, gh.stderr);
+  assert.match(gh.stderr, /FRENADO — no pude mirar lo que publica: .*git no contestó en 1 s/);
+
+  // y `status`, fuera de un repo: no sabe si el gancho está puesto, y no dice que no está
+  const status = spawnSync(process.execPath, [script, 'status'], { cwd: fx.root, encoding: 'utf8', env: labEnv(fx, { TYCON_PUBLISH_DENYLIST: fx.list, ...mute('sin-hooks', 'core.hooksPath') }) });
+  assert.strictEqual(status.status, 1, status.stdout + status.stderr);
+  assert.match(status.stdout, /no sé si está puesto — no pude leer la carpeta global de hooks de git \(git no contestó\)/);
+});
+
 test('T94 IdOpacoDeUnPedido_NoEsTexto_ElNombreAdentroDeUnTextoSigueFrenando', (t) => {
   // El identificador opaco de GitHub de un pedido (`PR_kw…`, en un campo `…Id`) o el sha de un campo `…Oid` son letras al
   // azar: pueden formar una sigla corta de la lista sin nombrar a nadie, y encolar un pedido por GraphQL frenaba. No se

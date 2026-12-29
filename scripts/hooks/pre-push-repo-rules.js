@@ -59,7 +59,8 @@
  * si no, en una copia temporal (`git worktree add --detach`) que se borra al terminar. Una suite que no viaja en ese
  * commit se saltea y lo dice. Tope total de 90 s, que crece con la carga de la máquina hasta 360 s (`capFor`).
  *
- * Salida: 0 deja salir · 1 frena (una regla en rojo, el tope, o no se pudo medir: lo que no se midió no es verde).
+ * Salida: 0 deja salir · 1 frena (una regla en rojo, el tope, o no se pudo medir: lo que no se midió no es verde). Un git
+ * que no contesta en ese mismo tope tampoco se midió.
  * No hay variable para saltearlo; `TYCON_PRE_PUSH_RULES_CAP_MS` fija el tope, para las pruebas.
  *
  * LAS PRUEBAS DE LO TOCADO. Con las reglas en verde, en la misma copia corre `scripts/tools/test-changed.js --pre-push`
@@ -206,9 +207,18 @@ function frenar(texto) {
   console.error(`⛔ EMPUJE FRENADO — ${texto}`);
   return 1;
 }
+const gitLib = () => require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
+/** Lo que git contestó, con el tope de las reglas. Sin respuesta, tira: leído como «no es un commit» o «no trae las
+ *  reglas», su silencio dejaría salir el empuje sin medir. */
 function git(cwd, args) {
-  return require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).spawnGit(cwd, args, { timeout: 'none' });
+  const r = gitLib().spawnGit(cwd, args, { timeout: CAP_MS });
+  if (r.status === null) throw new Error(`git ${args[0]} ${r.error && r.error.code === 'ETIMEDOUT' ? `no contestó en ${topeDicho()}` : `no corrió (${r.error ? r.error.message : r.signal})`}`);
+  return r;
 }
+/** Un `git worktree` con tope: git lanza otros procesos para armar la copia, y al vencer se cortan todos. */
+const gitWorktree = (repo, args, timeout) => gitLib().spawnGitCuttingTree(['-C', repo, 'worktree', ...args], { encoding: 'utf8', timeout });
+// lo que se espera a git para borrar la copia: si no contesta, la carpeta se borra igual
+const CLEANUP_MS = Math.min(CAP_MS, 30000);
 
 /**
  * Una copia temporal de ese commit, siempre: el árbol de trabajo nunca dice con certeza lo mismo que el commit (lo
@@ -223,14 +233,14 @@ function lugarPara(repo, sha) {
     throw new Error(`no pude armar la copia temporal del commit ${sha.slice(0, 8)}: ${e.message}`);
   }
   const borrar = () => {
-    git(repo, ['worktree', 'remove', '--force', dir]);
+    gitWorktree(repo, ['remove', '--force', dir], CLEANUP_MS);
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* ya no está */ }
-    git(repo, ['worktree', 'prune']);
+    gitWorktree(repo, ['prune'], CLEANUP_MS);
   };
-  const r = git(repo, ['worktree', 'add', '--detach', '--quiet', dir, sha]);
+  const r = gitWorktree(repo, ['add', '--detach', '--quiet', dir, sha], CAP_MS);
   if (r.status !== 0) {
     borrar();
-    throw new Error(`no pude armar la copia temporal del commit ${sha.slice(0, 8)}: ${(r.stderr || '').trim().split('\n').pop()}`);
+    throw new Error(`no pude armar la copia temporal del commit ${sha.slice(0, 8)}: ${r.timedOut ? `git worktree no contestó en ${topeDicho()}` : (r.stderr || '').trim().split('\n').pop()}`);
   }
   decir(`corro las reglas en una copia temporal del commit que viaja (${sha.slice(0, 8)}).`);
   return { dir, borrar };
@@ -371,6 +381,11 @@ function main(argv) {
   }
   // un corte (Ctrl-C) mata a la suite que corre; el proceso sigue hasta borrar la copia y después frena
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { cortado = true; });
+  try { return measurePushed(repo, lines); } catch (e) { return frenar(`no pude correr las reglas del repo: ${e.message}`); }
+}
+
+/** Las reglas y las pruebas de lo tocado, sobre cada commit que viaja: 0 deja salir, 1 frena. Tira si algo no se pudo medir. */
+function measurePushed(repo, lines) {
   git(repo, ['worktree', 'prune']);   // registros de copias de un corte anterior cuya carpeta ya no está
   const shas = commitsPorArbol(repo, lines);
   const deadline = Date.now() + CAP_MS;
@@ -378,8 +393,7 @@ function main(argv) {
   for (const sha of shas) {
     // un commit que no trae ninguna de las reglas ni el comando no tiene nada que correr: sale callado, sin armar la copia
     if (![...SUITES, TEST_CHANGED].some((s) => git(repo, ['cat-file', '-e', `${sha}:${s}`]).status === 0)) continue;
-    let lugar;
-    try { lugar = lugarPara(repo, sha); } catch (e) { return frenar(e.message); }
+    const lugar = lugarPara(repo, sha);
     try {
       const motivo = correrReglas(lugar.dir, deadline);
       if (motivo) return frenar(motivo);

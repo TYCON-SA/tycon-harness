@@ -34,6 +34,7 @@ const SUITES = [
   'scripts/tests/env-switches.test.js',
 ];
 const { casaDePrueba } = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
+const { esperarHastaSync } = require('./lib/time-budget.js');
 const { CASES, casesInFile } = require(path.join(RAIZ, 'scripts', 'hooks', 'pre-push-repo-rules.js'));
 const TODAS_VERDES = `${SUITES.length} de ${SUITES.length} en verde`;
 const VERDE = 'console.log("todo en orden");\n';
@@ -178,6 +179,34 @@ test('T8 PrePushRules_TempCopyFails_Stops — si la copia temporal no se arma, f
   const r = correr(lab, { env: { TMPDIR: path.join(lab.T, 'no-existe'), TMP: path.join(lab.T, 'no-existe'), TEMP: path.join(lab.T, 'no-existe') } });
   assert.notStrictEqual(r.code, 0, 'sin copia temporal no se midió nada y salió igual');
   assert.match(r.err, /copia temporal/);
+});
+
+// 🔴 Falla con: un git que no contesta deja el empuje esperando sin fin (T-1589), o su silencio se lee como «no es un
+//    commit» o «no trae las reglas» y el empuje sale sin medir; o al cortarlo queda vivo lo que git había lanzado.
+test('T30 PrePushRules_GitHangs_StopsAtItsCapAndSaysIt — un git que no contesta frena al tope, con el motivo, y no deja nada corriendo', { skip: process.platform === 'win32' ? 'el git de mentira es un guion de sh' : false }, (t) => {
+  const lab = laboratorio(t);
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  // contesta todo como siempre, menos lo que nombra `pregunta`: ahí lanza un proceso y se queda esperándolo
+  const mudo = (nombre, pregunta) => {
+    escribir(lab.T, `${nombre}/git`, `#!/bin/sh\ncase "$*" in *'${pregunta}'*) sleep 60 & echo $! > "$HOME/${nombre}.pid"; wait ;; esac\nexec '${real}' "$@"\n`);
+    fs.chmodSync(path.join(lab.T, nombre, 'git'), 0o755);
+    const r = correr(lab, { env: { TYCON_PRE_PUSH_RULES_CAP_MS: '4000', PATH: `${path.join(lab.T, nombre)}${path.delimiter}${process.env.PATH}` } });
+    const pid = Number(fs.readFileSync(path.join(lab.casa, `${nombre}.pid`), 'utf8'));
+    t.after(() => { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya terminó */ } });
+    return { ...r, pid };
+  };
+  for (const [nombre, pregunta] of [['commit', '^{commit}'], ['reglas', 'cat-file -e']]) {
+    const r = mudo(nombre, pregunta);
+    assert.strictEqual(r.code, 1, `«${pregunta}» sin respuesta y el empuje salió\n${r.err}`);
+    assert.match(r.err, /EMPUJE FRENADO — no pude correr las reglas del repo: git (rev-parse|cat-file) no contestó en 4 s/);
+  }
+  // armar la copia es lo que tarda y lo que git reparte en otros procesos: se corta con todo lo que lanzó
+  const copia = mudo('copia', 'worktree add');
+  assert.strictEqual(copia.code, 1, copia.err);
+  assert.match(copia.err, /no pude armar la copia temporal del commit [0-9a-f]{8}: git worktree no contestó en 4 s/);
+  const sigue = () => { try { process.kill(copia.pid, 0); return true; } catch (_) { return false; } };
+  esperarHastaSync(() => !sigue(), { que: 'que termine lo que git había lanzado', tope: 10000 });
+  assert.deepStrictEqual(fs.readdirSync(lab.tmp).filter((n) => n.startsWith('tycon-reglas-')), [], 'quedó la copia temporal');
 });
 
 test('T10 PrePushRules_NoSuiteTravels_StaysQuiet — ninguna de las cuatro viaja: sale 0 sin una línea', (t) => {
