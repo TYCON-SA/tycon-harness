@@ -6379,6 +6379,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.16: lo que se hace con un modo de trabajo entero desde el sitio. Uno nuevo copiado de otro, escrito entero, con su id y su nombre; archivar sin borrar y volver a ofrecerlo; siempre un solo predeterminado, de cualquier punto de partida; volver uno al de fábrica con lo que se pierde dicho antes; por qué no se archiva el predeterminado, el único que queda ni el último con Revisores; las palabras de «Revisar» en los dos idiomas; dos personas a la vez; el guion corrido sobre un documento de mentira, y que el cuadro donde elige el dev no trae el archivado. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-mode-lifecycle.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el editor de texto largo del sitio (static/long-text-editor.js): la vista previa escapada, qué cambió renglón por renglón contra el texto con que se abrió y la búsqueda sin mirar mayúsculas, con las posiciones del texto tal cual. Funciones puras, sin navegador ni red.",
       "raiz": "arnes",
       "ruta": "tests/long-text-editor.test.js",
