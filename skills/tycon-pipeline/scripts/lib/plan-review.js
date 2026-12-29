@@ -1305,12 +1305,14 @@ function rechazosSeguidos({ estado, destino, corrida, problemas }) {
  * El tope de rechazos seguidos: el mismo número que las vueltas de revisores del código. El `review.max_rounds` del
  * `.tycon/advisors.yaml` commiteado del repo manda; si no lo trae o no se puede leer, el de la organización.
  */
-function topeDeRechazos(cfg, repo, marker = null) {
+function topeDeRechazos(cfg, repo, marker = null, avisos = null) {
+  // un valor del repo que no se usa se dice: en la consola de la sesión, o en `avisos` para el cuadro de la persona
+  const decir = (m) => (Array.isArray(avisos) ? avisos.push(m) : process.stderr.write(`⚠️  ${m}\n`));
   // con modo de trabajo, el mismo orden que las vueltas de revisores (review-rounds.js topeSinMaquina): el repo, el tope
-  // de «Revisar el plan» del modo, la organización y el de fábrica. Un valor del repo que no se usa se dice
+  // de «Revisar el plan» del modo, la organización y el de fábrica
   if (marker && marker.workMode) {
     const t = require('./review-rounds.js').topeSinMaquina({ repo, marker, paso: 'plan-review' });
-    for (const p of t.problems || []) process.stderr.write(`⚠️  ${p}\n`);
+    for (const p of t.problems || []) decir(p);
     return t.value;
   }
   if (repo) {
@@ -1319,11 +1321,11 @@ function topeDeRechazos(cfg, repo, marker = null) {
       const v = RR.delYaml(require('./config-source.js').leerCommiteado(repo));
       const n = Number(v);
       if (v !== undefined && Number.isInteger(n) && n >= RR.MINIMO && n <= RR.MAXIMO) return n;
-      if (v !== undefined) process.stderr.write(`⚠️  review.max_rounds de ${repo} vale «${String(v).slice(0, 40)}», que no es un número entre ${RR.MINIMO} y ${RR.MAXIMO}: vale el de la organización (${cfg.review.max_rounds}).\n`);
+      if (v !== undefined) decir(`review.max_rounds de ${repo} vale «${String(v).slice(0, 40)}», que no es un número entre ${RR.MINIMO} y ${RR.MAXIMO}: vale el de la organización (${cfg.review.max_rounds}).`);
     } catch (e) {
       // sin el ajuste del repo vale el de la organización, el mismo que usan las vueltas del código; se dice, porque el
       // número del repo puede ser otro
-      process.stderr.write(`⚠️  no pude leer review.max_rounds de ${repo} (${String((e && e.message) || e).split('\n')[0]}): vale el de la organización (${cfg.review.max_rounds}).\n`);
+      decir(`no pude leer review.max_rounds de ${repo} (${String((e && e.message) || e).split('\n')[0]}): vale el de la organización (${cfg.review.max_rounds}).`);
     }
   }
   return cfg.review.max_rounds;
@@ -1379,7 +1381,10 @@ function lineaDelCuadroSola({ estado, destino, marker, config }) {
   if (deEsta.veredicto === 'sin-veredicto') return { linea: `no se pudo revisar: ${deEsta.motivo || 'el pase no midió todo'}`, detalle: [] };
   if (deEsta.veredicto === 'rechazado') {
     const n = rechazosSeguidos({ estado, destino: destinos, corrida });
-    return { linea: `revisado, rechazado ${n} ${n === 1 ? 'vez' : 'veces seguidas'}`, detalle: lista(deEsta.hallazgos) };
+    // un tope de rechazos mal escrito en el repo: la persona lo ve acá, no sólo la consola de la sesión
+    const avisos = [];
+    try { topeDeRechazos(cfg, marker.repoPath, marker, avisos); } catch (_) { /* sin el tope, el cuadro dice lo de siempre */ }
+    return { linea: `revisado, rechazado ${n} ${n === 1 ? 'vez' : 'veces seguidas'}`, detalle: [...lista(deEsta.hallazgos), ...avisos.map((a) => `aviso: ${a}`)] };
   }
   const corregidos = hallazgosCorregidos({ estado, destino: destinos, corrida });
   const base = corregidos ? `revisado, ${corregidos} hallazgos corregidos` : 'revisado, sin hallazgos';

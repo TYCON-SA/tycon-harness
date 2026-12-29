@@ -1446,6 +1446,25 @@ test('PlanReview_ElTopeDeRechazosEsElDelRepoYCuentaLasInformativas (T49) @story-
   assert.strictEqual(b.alDueno.llega, true);
 });
 
+test('PlanReview_ElTopeMalEscritoLlegaAlCuadro (T-2413) — un review.max_rounds que no vale se ve en el cuadro de la persona; uno bueno no cambia nada', (t) => {
+  const config = cfgCon({ plan_review: { routine: 'always' } });
+  const conTope = (valor) => {
+    const lab = laboratorio(t);
+    fs.mkdirSync(path.join(lab.repo, '.tycon'), { recursive: true });
+    fs.writeFileSync(path.join(lab.repo, '.tycon', 'advisors.yaml'), `review:\n  max_rounds: ${valor}\n`);
+    execFileSync('git', ['-C', lab.repo, 'add', '.tycon/advisors.yaml'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', lab.repo, 'commit', '-qm', 'tope del repo'], { stdio: 'ignore' });
+    lab.revisar(RECHAZADO);
+    return PR().lineaDelCuadro({ estado: lab.estado, destino: DESTINO, marker: markerDe(lab), config });
+  };
+  const mal = conTope('muchas');
+  assert.strictEqual(mal.linea, 'revisado, rechazado 1 vez');
+  assert.ok(mal.detalle.some((l) => /^aviso: review\.max_rounds de .+ vale «muchas»/.test(l)), mal.detalle.join('\n'));
+  const bien = conTope(2);
+  assert.strictEqual(bien.linea, 'revisado, rechazado 1 vez');
+  assert.ok(!bien.detalle.some((l) => /^aviso:/.test(l)), 'con el tope bien escrito, el cuadro de siempre');
+});
+
 test('PlanReview_LaInformativaNoTapaLaRevisionDeLaCoordinadora (T25) @story-8.221 @ac-20 — designada después, le toca lanzar la suya', (t) => {
   const lab = laboratorio(t, { designada: null });
   informativa(lab, APROBADO, PIDE_CLICK());
