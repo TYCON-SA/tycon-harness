@@ -25,16 +25,21 @@ const SB = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 
 test.after(() => LAB.limpiar());
 
+// el repo del carril y un archivo suyo, con la ruta entera del sistema: en Windows `/r/x.js` es del disco R
+const R = path.resolve('/r');
+const en = (f) => path.join(R, f);
+
 test('T20 SaveBrake_CaminoCorto_NombraLaReglaYElArchivo @story-9.9 @ac-20', () => {
   const casos = [
     // la migración del portón: la regla de la base de datos
-    { regla: 'porton-instalador-migracion', archivo: '/r/database/migrations/0042.sql', nombre: '«Base de datos»' },
-    { regla: 'produccion', archivo: '/r/scripts/hooks/install-guard.sh', nombre: '«Producción»' },
-    { regla: 'controles', archivo: '/r/scripts/ci/run-base-controls.sh', nombre: '«Controles del arnés»' },
+    { regla: 'porton-instalador-migracion', f: 'database/migrations/0042.sql', nombre: '«Base de datos»' },
+    { regla: 'produccion', f: 'scripts/hooks/install-guard.sh', nombre: '«Producción»' },
+    { regla: 'controles', f: 'scripts/ci/run-base-controls.sh', nombre: '«Controles del arnés»' },
   ];
   // los nombres, como los deja `adhoc test` en el carril (rule-check.js delCarril): rutas relativas al repo
-  const nombres = casos.map((c) => ({ regla: c.regla, nombre: c.nombre.slice(1, -1), archivo: c.archivo.replace(/^\/r\//, ''), repo: '/r' }));
-  for (const { regla, archivo, nombre } of casos) {
+  const nombres = casos.map((c) => ({ regla: c.regla, nombre: c.nombre.slice(1, -1), archivo: c.f, repo: R }));
+  for (const { regla, f, nombre } of casos) {
+    const archivo = en(f);
     for (const harness of [true, false]) {
       const t = SB.textoFaltanRevisoresYPase({ harness, regla, archivo, nombres });
       assert.match(t, /faltan los revisores y el pase/, t);
@@ -46,24 +51,26 @@ test('T20 SaveBrake_CaminoCorto_NombraLaReglaYElArchivo @story-9.9 @ac-20', () =
 });
 
 test('T46 SaveBrake_ElChoqueTambienNombraLaRegla @story-9.9 @ac-20', () => {
-  const t = SB.textoFaltanRevisoresYPase({ harness: true, regla: 'produccion', archivo: '/r/scripts/hooks/install-guard.sh',
-    nombres: [{ regla: 'produccion', nombre: 'Producción', archivo: 'scripts/hooks/install-guard.sh', repo: '/r' }],
-    choques: [{ repo: '/r', f: 'scripts/hooks/install-guard.sh', renglones: [{ desde: 3, hasta: 5 }] }] });
+  const f = 'scripts/hooks/install-guard.sh';
+  const t = SB.textoFaltanRevisoresYPase({ harness: true, regla: 'produccion', archivo: en(f),
+    nombres: [{ regla: 'produccion', nombre: 'Producción', archivo: f, repo: R }],
+    choques: [{ repo: R, f, renglones: [{ desde: 3, hasta: 5 }] }] });
   assert.match(t, /falta revisar el choque con main resuelto a mano/, t);
-  assert.ok(t.includes('toca lo que pide la regla «Producción», por /r/scripts/hooks/install-guard.sh.'), t);
+  assert.ok(t.includes(`toca lo que pide la regla «Producción», por ${en(f)}.`), t);
   assert.doesNotMatch(t, /ruta de riesgo alto/, t);
 });
 
 test('T47 SaveBrake_ReglaSinNombre_FrenaIgualConElId @story-9.9 @ac-20', () => {
   // un riesgo que rule-check no sabe nombrar: el freno sale igual, con el id de hoy
-  const t = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'una-regla-nueva', archivo: '/r/x.js' });
-  assert.ok(t.includes('Los pide la regla «una-regla-nueva», por /r/x.js.'), t);
+  const x = en('x.js');
+  const t = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'una-regla-nueva', archivo: x });
+  assert.ok(t.includes(`Los pide la regla «una-regla-nueva», por ${x}.`), t);
   // el nombre de otro archivo del carril no se le pega a éste
-  const otro = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'produccion', archivo: '/r/x.js', nombres: [{ regla: 'base-de-datos', nombre: 'Base de datos', archivo: 'db/x.sql', repo: '/r' }] });
-  assert.ok(otro.includes('Los pide la regla «produccion», por /r/x.js.'), otro);
+  const otro = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'produccion', archivo: x, nombres: [{ regla: 'base-de-datos', nombre: 'Base de datos', archivo: 'db/x.sql', repo: R }] });
+  assert.ok(otro.includes(`Los pide la regla «produccion», por ${x}.`), otro);
   // ni el del mismo archivo en otro repo
-  const otroRepo = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'produccion', archivo: '/r/x.js', nombres: [{ regla: 'produccion', nombre: 'Producción', archivo: 'x.js', repo: '/otro' }] });
-  assert.ok(otroRepo.includes('Los pide la regla «produccion», por /r/x.js.'), otroRepo);
+  const otroRepo = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'produccion', archivo: x, nombres: [{ regla: 'produccion', nombre: 'Producción', archivo: 'x.js', repo: path.resolve('/otro') }] });
+  assert.ok(otroRepo.includes(`Los pide la regla «produccion», por ${x}.`), otroRepo);
 });
 
 // 🔴 Falla con: «Los pide la regla «no medido», por <carpeta>»: lo que no se pudo medir no es una regla.
@@ -79,13 +86,13 @@ test('T53 SaveBrake_NoMedido_NoEsUnaRegla @story-9.9 @ac-20', () => {
 //    entero aunque mida miles de letras; o el freno nombra con lo que dejó una prueba anterior del carril.
 test('T56 SaveBrake_NombreDeLaRegla_UnRenglonYVigente @story-9.9 @ac-20', () => {
   const largo = `Datos\npersonales ${'x'.repeat(200)}`;
-  const t = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'org', archivo: '/r/x.js', nombres: [{ regla: 'org', nombre: largo, archivo: 'x.js', repo: '/r' }] });
+  const t = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'org', archivo: en('x.js'), nombres: [{ regla: 'org', nombre: largo, archivo: 'x.js', repo: R }] });
   const nombre = (t.match(/la regla «([^»]*)»/) || [])[1] || '';
   assert.ok(nombre.startsWith('Datos personales x'), t);
   assert.ok(!/\n/.test(nombre) && nombre.length === 80 && nombre.endsWith('…'), `${nombre.length}: ${nombre}`);
   // el recorte no parte una letra de dos mitades (un emoji justo en el corte)
   const emoji = `${'a'.repeat(78)}🔒🔒🔒`;
-  const te = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'org', archivo: '/r/x.js', nombres: [{ regla: 'org', nombre: emoji, archivo: 'x.js', repo: '/r' }] });
+  const te = SB.textoFaltanRevisoresYPase({ harness: false, regla: 'org', archivo: en('x.js'), nombres: [{ regla: 'org', nombre: emoji, archivo: 'x.js', repo: R }] });
   const cortado = (te.match(/la regla «([^»]*)»/) || [])[1] || '';
   assert.equal(cortado, `${'a'.repeat(78)}🔒…`);
   assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cortado), 'sin una mitad suelta');

@@ -306,6 +306,11 @@ test('T13 · el freno de seguridad deja pasar el comando firmado, tal cual y una
   const m = /harness\.js" sign emergency --reason "<por qué>" --request ([0-9a-f]{8})/.exec(r.stderr);
   assert.ok(m, `el cartel no da el número: ${r.stderr}`);
   assert.strictEqual(freno(firmado).stderr.includes(`--request ${m[1]}`), true, 'repetirlo reusa el mismo número');
+  // la emergencia va sólo en la terminal: ningún cartel ofrece un cuadro ni un click, que no la firman (T-2351)
+  for (const cartel of [r.stderr, freno('node harness.js sign emergency x').stderr]) {
+    assert.match(cartel, /no tiene cuadro: no se da con un click/);
+    assert.doesNotMatch(cartel, /request emergency|también se firma con un click/);
+  }
   const tty = terminal();
   assert.ok(fs.existsSync(path.join(sign.carpetaPedidos(home), `${m[1]}.json`)), 'el pedido queda en la casa del freno');
   assert.strictEqual(sign.sign({ id: 'emergency', reason: 'limpiar la carpeta de la prueba', request: m[1], casaDelPedido: home, tty, append: reg.append, signer: 'prueba', levels: {}, origen: DE_LA_PERSONA }).code, 0);
