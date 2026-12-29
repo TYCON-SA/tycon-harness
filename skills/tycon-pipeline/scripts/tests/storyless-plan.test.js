@@ -21,6 +21,10 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T14  el cuadro de la firma muestra «Qué hace», los archivos, las reglas y lo que no corre
  *   T15  la aprobación vive en su propia carpeta: los carriles de la sesión siguen siendo los mismos (la vuelta atrás)
  *   T16  de punta a punta: complete-step approve-plan sin corrida aprueba con la ventana, y por delegación no
+ *   T17  el pedido no dice «aprobó» de un plan que cambió, y nombra el código que el plan no nombra
+ *   T18  un camino corto abierto con la versión de antes (sin el modo) sigue «sin modo» al actualizar
+ *   T19  en la terminal la persona aprueba nombrando la sesión
+ *   T20  el cuadro de la firma, sin corrida, muestra el plan del camino corto
  *
  * stable-data: cada prueba arma su casa, su repo de git y su estado en temporales; nunca toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/storyless-plan.test.js < /dev/null
@@ -399,4 +403,22 @@ test('T19 EnLaTerminal_LaPersonaApruebaNombrandoLaSesion', () => {
   const ap = JSON.parse(fs.readFileSync(SP.approvalPath(estado, 's19'), 'utf8'));
   assert.equal(ap.via, 'terminal');
   assert.equal(ap.cita, 'firmado en la terminal');
+});
+
+test('T20 ElCuadroDeLaFirma_SinCorrida_MuestraElPlanDelCaminoCorto', () => {
+  const SS = require(path.join(RAIZ, 'scripts', 'lib', 'signature-sources.js'));
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's20', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's20');
+  const palabras = ['complete-step', 'approve-plan', '--approved', 'sí, va'];
+  const p = SS.partesDe({ firma: 'plan-approval', palabras, cwd: dir, marcador: null, estado, destino: 's20' });
+  assert.deepEqual(p.queHace, ['cambia el combo de clientes']);
+  assert.deepEqual(p.archivos, ['src/a.js']);
+  assert.equal(p.cita, 'sí, va');
+  assert.match(p.nota, /Sin historia \(modo .+\)\. Lo aprueba una persona\./);
+  // sin modo con plan, el cuadro de siempre: sin corrida no hay plan que mostrar
+  carril(estado, 's20b', dir);
+  const siempre = SS.partesDe({ firma: 'plan-approval', palabras, cwd: dir, marcador: null, estado, destino: 's20b' });
+  assert.doesNotMatch(String(siempre && siempre.nota), /Sin historia/);
 });

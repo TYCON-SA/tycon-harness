@@ -148,8 +148,13 @@ function archivosDelPlan({ texto, repo, adhoc, conLista = true }) {
   const cuerpo = texto ? ss.seccion(texto, 'Archivos') : null;
   const delPlan = cuerpo ? require('./pipeline-risk.js').rutasDelPlan(cuerpo.join('\n')) : [];
   const lista = conLista && adhoc && Array.isArray(adhoc.allowedFiles) ? adhoc.allowedFiles : [];
-  const rel = (f) => { const p = path.isAbsolute(f) ? path.relative(repo, f) : f; return p.split(path.sep).join('/'); };
-  return [...new Set([...delPlan, ...lista].map(rel).filter((f) => f && !f.startsWith('..')))];
+  const R = require('./path-resolver.js');
+  // una ruta absoluta fuera del repo no es del plan; una relativa queda como la escribió el plan
+  const rel = (f) => {
+    if (!path.isAbsolute(f)) return R.slashPath(f);
+    return R.isInside(f, repo) ? R.slashPath(path.relative(repo, f)) : null;
+  };
+  return [...new Set([...delPlan, ...lista].map(rel).filter(Boolean))];
 }
 
 /**

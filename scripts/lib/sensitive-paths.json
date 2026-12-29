@@ -395,6 +395,12 @@
         "**/team-repos.json",
         "team-repos.json"
       ]
+    },
+    {
+      "why": "el plan de un cambio sin historia (storyless-plan.js): decide si el camino corto deja escribir código y quién aprueba su plan; editarlo dejaría al agente aprobarse el plan o saltearlo",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/storyless-plan.js"
+      ]
     }
   ],
   "requires_sensitive": [
