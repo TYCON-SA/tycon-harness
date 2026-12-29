@@ -9,7 +9,7 @@
  *
  * Sin modo no debe nada. El arreglo de un rojo de CI no mira el modo. Un modo que no se entiende debe todo. La
  * suspensión del perfil no cuenta acá, y un pase salteado por ella no cumple. Lo que el modo trae y sin historia todavía
- * no corre (el plan) se nombra y no frena.
+ * no corre se nombra y no frena (el plan armado sin «Aprobar el plan»: con la aprobación, corre en lib/storyless-plan.js).
  *
  *   noCorreSinHistoria(modo)  [{ id, nombre }]: la única lista de lo que falta; la leen el cuadro, el pedido y el freno
  *   debe(carril)              { id, modo, pasos: [<paso>…], noCorre: [{ id, nombre }…] } o null
@@ -31,9 +31,10 @@ const EXIGIDOS = Object.freeze([
  * Lo que un modo puede traer y sin historia todavía no corre, un renglón por cosa: el día que corra, se saca su renglón y
  * deja de nombrarse en el cuadro, en el pedido y en el freno.
  */
+// el plan con «Aprobar el plan» y «Revisar el plan» ya corren sin historia (lib/storyless-plan.js); sin la aprobación,
+// el plan no lo pide nadie: `salvo`, los pasos con los que el renglón no va
 const TODAVIA_NO = Object.freeze([
-  { id: 'plan', nombre: 'Armar y aprobar el plan', pasos: ['plan', 'approve-plan'] },
-  { id: 'plan-review', nombre: 'Revisar el plan', pasos: ['plan-review'] },
+  { id: 'plan', nombre: 'Armar el plan', pasos: ['plan'], salvo: ['approve-plan'], frase: 'Sin historia, este modo no pide el plan, porque nadie lo aprueba.' },
 ]);
 
 /**
@@ -47,7 +48,7 @@ function noCorreSinHistoria(modo) {
     // «Revisar el plan» vive adentro de «Aprobar el plan»: no está entre los `pasos`, y el modo lo dice en su tope
     return (Array.isArray(m.pasos) && m.pasos.includes(paso)) || (paso === 'plan-review' && Boolean(m.topes) && m.topes[paso] != null);
   };
-  return TODAVIA_NO.filter((x) => x.pasos.some(trae)).map(({ id, nombre }) => ({ id, nombre }));
+  return TODAVIA_NO.filter((x) => x.pasos.some(trae) && !(x.salvo || []).some(trae)).map(({ id, nombre }) => ({ id, nombre }));
 }
 
 function debe(carril) {
@@ -119,7 +120,11 @@ function comoSeHace(faltan) {
 function aviso(carril) {
   const d = debe(carril);
   if (!d || !d.noCorre.length) return null;
-  return `El modo «${d.modo}» trae ${enLista(d.noCorre.map((n) => `«${n.nombre}»`))}: ${d.noCorre.length > 1 ? 'no corren' : 'no corre'} sin historia todavía.`;
+  // un renglón con su propia frase la dice; los demás, la de siempre
+  const frase = (n) => (TODAVIA_NO.find((x) => x.id === n.id) || {}).frase || null;
+  const sin = d.noCorre.filter((n) => !frase(n));
+  return [...(sin.length ? [`El modo «${d.modo}» trae ${enLista(sin.map((n) => `«${n.nombre}»`))}: ${sin.length > 1 ? 'no corren' : 'no corre'} sin historia todavía.`] : []),
+    ...d.noCorre.map(frase).filter(Boolean)].join(' ');
 }
 
 function freno(carril, medida) {

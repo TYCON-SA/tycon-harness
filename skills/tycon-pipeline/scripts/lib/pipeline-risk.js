@@ -486,4 +486,6 @@ function tocaSuperficieCompartida(repo, files) {
   return null;
 }
 
-module.exports = { frenosDelManifiesto, parseFrontmatterList, computeRiskClass, computeDelicate, tocaSuperficieCompartida, computeRunSize, runSizeDelMarcador, repoDeLaStory, runSizeLib, deepReviewAlwaysPaths };
+module.exports = { frenosDelManifiesto, parseFrontmatterList, computeRiskClass, computeDelicate, tocaSuperficieCompartida, computeRunSize, runSizeDelMarcador, repoDeLaStory, runSizeLib, deepReviewAlwaysPaths,
+  // las mismas medidas para el plan de un cambio sin historia (lib/storyless-plan.js)
+  rutasDelPlan, concurrenciaDelAlcance };

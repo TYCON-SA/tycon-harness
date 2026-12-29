@@ -632,6 +632,14 @@
     "ganchos": [],
     "del_pipeline": true
   },
+  "storyless-plan-approval": {
+    "tipo": "exigencia",
+    "motivo": "Protege la firma de una persona: el plan de un cambio sin historia, en un modo que trae «Aprobar el plan», lo aprueba sólo una persona que lo vio; la delegación, la coordinadora y la revisión automática no lo aprueban.",
+    "review_before": "2027-12-29",
+    "estado": "propuesta",
+    "ganchos": [],
+    "del_pipeline": true
+  },
   "mutation": {
     "tipo": "exigencia",
     "motivo": "Protege la constancia de pruebas: el chequeo de mutantes frena el cierre cuando las pruebas de la historia no cazan los mutantes de su código.",
