@@ -34,8 +34,9 @@ const MODELO = 'opus';
 
 /**
  * El modelo (y, con modo de trabajo, el esfuerzo) de la revisión del plan de la corrida de `marker`: `{ model }` como
- * siempre; con modo, el nivel y el esfuerzo del paso «Revisar el plan» (lib/step-runners.js), y `{ model }` de siempre si
- * la herramienta no los deja fijar. Con `runDir`, el lanzamiento queda en su `models-launched.jsonl`. Nunca tira.
+ * siempre; con modo, el nivel y el esfuerzo del paso «Revisar el plan» (lib/step-runners.js), y `{ model, disponible }`,
+ * con el modelo de siempre y el motivo, si la herramienta no los deja fijar. Con `runDir`, el lanzamiento queda en su
+ * `models-launched.jsonl`. Nunca tira.
  * opts: casa (la de la cuenta, para leer el registro del modo) · runDir · env.
  */
 function modeloDeLaRevision(marker, { casa, runDir, env = process.env } = {}) {
@@ -48,11 +49,11 @@ function modeloDeLaRevision(marker, { casa, runDir, env = process.env } = {}) {
     const warnings = [];
     const l = SR.resolveStep({ copia: modo.copia, step: 'plan-review', type: 'workflow', agent: 'adversarial-verify', tool: modo.tool,
       org: pm.orgModels({ env }).data, requests: pm.pedidosDeModelos(marker), effortRequest: modo.effortRequest, warnings });
-    // los avisos (el techo, el máximo sin pedido) se dicen: la revisión del plan no pasa por la salida de otro comando
-    for (const w of warnings) process.stderr.write(`⚠️  revisión del plan: ${w.message}\n`);
+    // los avisos (el techo, el máximo sin pedido) que la corrida no dijo todavía: no pasan por la salida de otro comando
+    for (const w of pm.avisosSinDecir(marker, warnings)) process.stderr.write(`⚠️  revisión del plan: ${w.message}\n`);
     const err = runDir ? SR.writeLaunches(runDir, [SR.launchRow(l)]) : null;
     if (err) process.stderr.write(`⚠️  no pude anotar el lanzamiento de la revisión del plan (${err}): el pedido no lo va a mostrar\n`);
-    return l.disponible === true ? { model: l.model, ...(l.effort ? { effort: l.effort } : {}) } : { model: MODELO };
+    return l.disponible === true ? { model: l.model, ...(l.effort ? { effort: l.effort } : {}) } : { model: MODELO, disponible: l.disponible };
   } catch (e) {
     process.stderr.write(`⚠️  el modo de la ejecución está en el marcador, pero no pude resolver el modelo de la revisión del plan (${String((e && e.message) || e).split('\n')[0]}): va como hoy (${MODELO})\n`);
     return { model: MODELO };
@@ -547,7 +548,7 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
     if (pr.aplica) revalida = pr;
   } catch (_) { revalida = null; }
   // con modo de trabajo, el nivel y el esfuerzo del paso «Revisar el plan»; sin modo, el modelo de siempre
-  const delModo = sumada ? { model: MODELO } : modeloDeLaRevision(marker, { runDir: plan.runDir });
+  const { disponible, ...delModo } = sumada ? { model: MODELO } : modeloDeLaRevision(marker, { runDir: plan.runDir });
   const args = { modo: 'plan', repo: marker.repoPath || path.dirname(storyFile), storyTexto, planTexto: plan.texto, ...delModo, runDir: plan.runDir, pedido: numero,
     // el cambio de la historia va aparte: lo juzga su propia lente (`cambio-de-historia`), no se lee como parte de la historia
     ...(revalida ? { cambioDeHistoria: require('./story-revalidation.js').textoDelCambio(revalida.cambios) } : {}),
@@ -573,7 +574,7 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   };
   const argsFile = escribirElPedido({ estado, lanza, dest, pedido, args, ruta: rutaPedido(estado, lanza, dest),
     renglon: { name: LANZADA, status: 'ok', sesion: lanza, destino: dest, story: String(marker.storyId), historia: historiaDe(marker), corrida: pedido.corrida, pedido: numero } });
-  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, aprobador, conModo: Boolean(marker.workMode), destino: dest, ...(delJuez ? { juez: delJuez } : {}) };
+  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, aprobador, conModo: Boolean(marker.workMode), destino: dest, ...(disponible ? { disponible } : {}), ...(delJuez ? { juez: delJuez } : {}) };
 }
 
 /** Escribe el pedido, su renglón y los args del pase, y guarda con fecha lo de la revisión anterior. Devuelve los args. */
@@ -608,14 +609,15 @@ function prepararSinHistoria({ lanza, dest, estado, config, sh }) {
   const numero = crypto.randomBytes(16).toString('hex');
   const corte = cfg.review.blocking_severity;
   const storyTexto = `Cambio sin historia (camino corto): no hay historia ni criterios de aceptación. El motivo del cambio: ${sh.motivo}`;
-  const args = { modo: 'plan', repo: sh.repo, storyTexto, planTexto: sh.plan.texto, ...modeloDeLaRevision(delCarril, { runDir: sh.plan.runDir }), runDir: sh.plan.runDir,
+  const { disponible, ...delModo } = modeloDeLaRevision(delCarril, { runDir: sh.plan.runDir });
+  const args = { modo: 'plan', repo: sh.repo, storyTexto, planTexto: sh.plan.texto, ...delModo, runDir: sh.plan.runDir,
     pedido: numero, lenses, verifiers: cfg.review_runner.verifiers, blocking_severity: corte };
   const pedido = { numero, lanzo: lanza, destino: dest, informativa: true, corte, corrida: { storyId: null, startedAt: sh.firma, carril: sh.numero }, storyId: null,
     planFile: sh.plan.file, storyFile: null, planTexto: sh.plan.texto, huellas: { plan: sha(sh.plan.texto), story: null }, delicate: null, hora: new Date().toISOString(),
     sinHistoria: { carril: sh.numero, carrilFirmado: sh.firma, repo: sh.repo } };
   const argsFile = escribirElPedido({ estado, lanza, dest, pedido, args, ruta: rutaPedidoSinHistoria(estado, lanza, dest),
     renglon: { name: LANZADA_SIN_HISTORIA, status: 'ok', sesion: lanza, destino: dest, carril: sh.numero, pedido: numero } });
-  return { codigo: 0, args, argsFile, pedido: rutaPedidoSinHistoria(estado, lanza, dest), delicate: null, informativa: true, conModo: true, destino: dest, sinHistoria: true,
+  return { codigo: 0, args, argsFile, pedido: rutaPedidoSinHistoria(estado, lanza, dest), delicate: null, informativa: true, conModo: true, destino: dest, sinHistoria: true, ...(disponible ? { disponible } : {}),
     aprobador: { quien: 'persona', motivo: 'sin historia, el plan lo aprueba siempre una persona' } };
 }
 
