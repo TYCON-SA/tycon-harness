@@ -109,7 +109,7 @@ flowchart TB
     r1m --> r2["<b>Code with the test first</b><br/>at saving, the harness warns if it was reversed"]
     r2 --> r3["<b>Run its tests</b>"]
     r3 --> r3c["<b>Validate against the mockup</b><br/>if it has a screen · the harness compares the texts"]
-    r3c --> r4["<b>Reviewers and adversarial pass</b><br/>only with high risk"]
+    r3c --> r4["<b>Reviewers and deep review</b><br/>only with high risk"]
   end
   subgraph historia [" "]
     direction TB
@@ -120,7 +120,7 @@ flowchart TB
     h3m --> h4["<b>Code with the tests first</b>"]
     h4 --> h5["<b>Run the tests</b>"]
     h5 --> h6["<b>Reviewers</b><br/>picked based on the change"]
-    h6 --> h7["<b>Adversarial pass</b><br/>not on a small low-risk story, nor on docs or tests only"]
+    h6 --> h7["<b>Deep review</b><br/>not on a small low-risk story, nor on docs or tests only"]
     h7 --> h8["<b>Live check, criterion by criterion</b><br/>👤 You sign what could not be tested live"]
     h8 --> hq["<b>Build the QA guide</b><br/>if it can be operated by hand · by the agent"]
     hq --> h9["<b>Validate against the mockup</b><br/>if it has a screen · the harness compares the texts"]

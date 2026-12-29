@@ -3092,7 +3092,8 @@ function decidir(opciones = {}) {
  * freno lo negaría con el cuadro en esta misma pestaña (`negativaSinVentana`, sin ser una sesión de fondo). Cualquier
  * otra respuesta, o una escritura que el freno habría hecho antes, es «corré el comando como siempre»: la respuesta es la
  * del freno, no una copia. El renglón de la lista y la marca del cuadro ya dado no se escriben: con la lista apagada o
- * sin coordinadora, el renglón no cambia la respuesta, y la marca cambia el texto de la negativa, no el cuadro.
+ * sin coordinadora, el renglón no cambia la respuesta, y la marca cambia el texto de la negativa, no el cuadro. Lo que no
+ * se pudo mirar lleva `falla`, y si el freno no terminó, también `retry`: se repite, porque no se sabe si daría el cuadro.
  */
 function cuadroSinEfectos(opciones = {}) {
   const { pedido, inyectado } = enDosObjetos(opciones);
@@ -3132,6 +3133,8 @@ function cuadroSinEfectos(opciones = {}) {
   }
   if (intentos.length) return no(`el freno escribiría antes del cuadro (${intentos[0]})`);
   if (error) return no(`no pude consultar al freno (${una(error.message, 200)})`, true);
+  // sin los procesos (la lectura vence con la máquina cargada) el freno niega antes de saber si daría el cuadro: se repite
+  if (r && r.motivo === 'procesos-ilegibles') return { ...no('tardó de más en leer los procesos de la máquina, o no los pudo leer', true), retry: true };
   if (!visto || visto.respuesta !== r || visto.deFondo || r.decision !== 'deny' || !r.cuadro || r.cuadro.error || !/mostrale AskUserQuestion/.test(String(r.texto || ''))) {
     return no('el freno no lo negaría con el cuadro en esta pestaña');
   }

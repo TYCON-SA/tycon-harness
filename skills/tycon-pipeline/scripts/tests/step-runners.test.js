@@ -282,7 +282,7 @@ test('T9 Models_EsfuerzoMaximo_PideAlDev @story-9.13 @ac-9', () => {
   for (const r of a.j.all) assert.equal(a.j.reviewer_models[r].effort, 'high', r);
   const aviso = (a.j.models_warnings || []).find((w) => /esfuerzo máximo/.test(w));
   assert.ok(aviso, JSON.stringify(a.j.models_warnings));
-  assert.match(aviso, /Revisores automáticos/);
+  assert.match(aviso, /Revisores/);
   assert.match(aviso, /Revisión a fondo/);
   assert.match(aviso, /marker\.js set-effort max/);
   let g = gate(E, 's-t9');

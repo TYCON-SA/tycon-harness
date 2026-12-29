@@ -32,6 +32,7 @@ const path = require('path');
 const { spawnGit } = require('../../lib/clean-git-env.js');
 const ORG = require('../../lib/org-config.js');
 const RP = require('../../lib/repo-proposal.js');
+const { readModes } = require('../../lib/work-modes.js');
 const MKC = require('../../metrics/mailbox-key-check.js');
 /** La llave de subida del depósito de las ejecuciones (el buzón de las máquinas), en el perfil del equipo. */
 const ARCHIVO_DEL_BUZON = 'scripts/metrics/corridas-buzon.json';
@@ -1019,6 +1020,16 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
   const choquesDe = (s, conflictos) => conflictos.map((c) => ({ ...c, camino: s.id === 'umbrales' && c.camino[0] === 'thresholds' ? c.camino.slice(1) : c.camino }));
   const revisarCon = (s, texto, borrador) => ORG.revisar({ seccion: s, texto, borrador, lectores: { [s.lector]: lector(s.lector) }, arnes: { thresholds: arnes().thresholds }, hoy: dia(), tree: TREE });
 
+  /**
+   * Los problemas de los modos de trabajo que agrega un cambio de team-repos.json (el lector del archivo sólo mira la
+   * forma de la sección). Los que ya estaban en la base no cuentan: un modo roto a mano no traba el cambio de otra cosa.
+   */
+  function problemasDeModos(s, texto, base) {
+    if (s.archivo !== 'team-repos.json') return [];
+    const deAntes = new Set(typeof base === 'string' ? readModes({ text: base }).problems : []);
+    return readModes({ text: texto }).problems.filter((p) => !deAntes.has(p)).map((message) => ({ path: 'work_modes', message, sinCampo: true }));
+  }
+
   function revisarSeccion(s, borradorIn, ctx, body = {}) {
     const v = vista(s);
     if (['no_reader', 'no_configurado', 'bajando', 'ilegible'].includes(v.estado) || v.soloLectura) return { ok: false, problems: [{ path: '', message: v.motivo, sinCampo: true }], texto: null };
@@ -1075,6 +1086,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
       }
     }
     const r = revisarCon(s, texto, borrador);
+    if (r.ok) problemas.push(...problemasDeModos(s, r.texto, texto));
     const problems = [...problemas, ...r.problems];
     const bueno = r.ok && !problemas.length;
     // lo que cambia, para mostrarlo antes de proponer: la diferencia por renglones y el resumen en palabras
@@ -1116,6 +1128,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     if (!r.ok) return M('config.lectorRechaza', { detalle: (r.problems || []).map((p) => `${p.path || '(el archivo)'}: ${p.message}`).join(' · ') });
     // el lector da por bueno un archivo con un modelo mal escrito (lo pone aparte): la sección que lo cambia no lo propone
     const aparte = ORG.problemasDeSeccion(s, r, docDe(actualTexto || ''), doc);
+    if (!aparte.length) aparte.push(...problemasDeModos(s, texto, actualTexto));
     if (aparte.length) return M('config.lectorRechazaParte', { detalle: aparte.map((p) => `${p.path}: ${p.message}`).join(' · ') });
     if (s.archivo === 'operations.json' && isObject(doc.site) && Array.isArray(doc.site.maintainers) && !doc.site.maintainers.length) return M('config.listaVacia');
     if (s.archivo === 'operations.json' && isObject(doc.site) && Array.isArray(doc.site.access) && !mantenedoresDe(doc.site).length) return SIN_MANTENEDORES;
