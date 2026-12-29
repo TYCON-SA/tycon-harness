@@ -25,6 +25,8 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T18  un camino corto abierto con la versión de antes (sin el modo) sigue «sin modo» al actualizar
  *   T19  en la terminal la persona aprueba nombrando la sesión
  *   T20  el cuadro de la firma, sin corrida, muestra el plan del camino corto
+ *   T21  un camino corto cerrado y abierto otra vez con el mismo número no hereda la aprobación; ampliarlo, sí
+ *   T22  sin ver el plan no se aprueba (ventana, «aprobado» escrito, terminal) y el mensaje lo muestra entero; por el cuadro, sí
  *
  * stable-data: cada prueba arma su casa, su repo de git y su estado en temporales; nunca toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/storyless-plan.test.js < /dev/null
@@ -101,7 +103,7 @@ function escribirPlan(dir, numero, texto = PLAN) {
 /** Aprobar en proceso con la firma que devuelve `via` (y que pasa por `antes`, como la ventana). */
 function aprobarCon(estado, sid, dir, via, o = {}) {
   let llamada = null;
-  const r = SP.aprobar({ stateDir: estado, sesion: sid, paso: 'approve-plan', cita: 'sí, va', cwd: dir, ...o,
+  const r = SP.aprobar({ stateDir: estado, sesion: sid, paso: 'approve-plan', cita: 'sí, va', cwd: dir, conversacion: () => ({ legible: true, mostrado: true }), ...o,
     firmar: (resumen, antes) => {
       llamada = { resumen };
       const n = antes(via);
@@ -305,12 +307,14 @@ test('T12 RojoDeCI_NoLoMira', () => {
 test('T13 LosTopesSiguen_ConElPlanAprobado', () => {
   const estado = tmp('slp-estado-');
   const dir = repo();
-  carril(estado, 's13', dir, { workMode: modo(CON_PLAN) });
+  // el mismo camino corto (misma apertura), ampliado con otra firma: la aprobación sigue valiendo
+  const declaredAt = '2026-12-28T10:00:00.000Z';
+  carril(estado, 's13', dir, { workMode: modo(CON_PLAN), declaredAt, firmadaEn: declaredAt });
   escribirPlan(dir, 's13');
   assert.equal(aprobarCon(estado, 's13', dir, 'click').r.codigo, 0);
   assert.equal(decidir(estado, 's13', dir, path.join(dir, 'src', 'fuera.js')).kind, 'adhoc-out-of-list');
   const lleno = Array.from({ length: 5 }, (_, i) => path.join(dir, 'src', `x${i}.js`));
-  carril(estado, 's13', dir, { workMode: modo(CON_PLAN), allowedFiles: [...lleno, path.join(dir, 'src', 'a.js')], files: lleno });
+  carril(estado, 's13', dir, { workMode: modo(CON_PLAN), declaredAt, firmadaEn: '2026-12-28T11:00:00.000Z', allowedFiles: [...lleno, path.join(dir, 'src', 'a.js')], files: lleno });
   assert.equal(decidir(estado, 's13', dir, path.join(dir, 'src', 'a.js')).kind, 'adhoc-cap');
 });
 
@@ -403,6 +407,65 @@ test('T19 EnLaTerminal_LaPersonaApruebaNombrandoLaSesion', () => {
   const ap = JSON.parse(fs.readFileSync(SP.approvalPath(estado, 's19'), 'utf8'));
   assert.equal(ap.via, 'terminal');
   assert.equal(ap.cita, 'firmado en la terminal');
+});
+
+test('T21 CaminoCortoCerradoYAbiertoOtraVez_LaAprobacionAnteriorNoSirve', () => {
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  const a = path.join(dir, 'src', 'a.js');
+  carril(estado, 's21', dir, { workMode: modo(CON_PLAN), declaredAt: '2026-12-28T10:00:00.000Z' });
+  escribirPlan(dir, 's21');
+  assert.equal(aprobarCon(estado, 's21', dir, 'click').r.codigo, 0);
+  assert.equal(decidir(estado, 's21', dir, a).action, 'pass');
+  // adhoc clear y otro camino corto con el mismo número: el plan viejo sigue en la carpeta, la aprobación no le sirve
+  carril(estado, 's21', dir, { workMode: modo(CON_PLAN), declaredAt: '2026-12-28T12:00:00.000Z' });
+  const v = decidir(estado, 's21', dir, a);
+  assert.equal(v.kind, 'storyless-plan');
+  assert.match(v.reason, /de un camino corto anterior/);
+  // y aprobarlo otra vez lo pide de nuevo a una persona, no dice «ya lo aprobó»
+  assert.equal(aprobarCon(estado, 's21', dir, 'click').r.codigo, 0);
+  assert.equal(decidir(estado, 's21', dir, a).action, 'pass');
+});
+
+test('T22 SinVerElPlan_NoSeAprueba_YElMensajeLoMuestra', () => {
+  const noLoVio = () => ({ legible: true, mostrado: false });
+  for (const via of ['mensaje', 'ventana', 'terminal']) {
+    const estado = tmp('slp-estado-');
+    const dir = repo();
+    carril(estado, 's22', dir, { workMode: modo(CON_PLAN) });
+    escribirPlan(dir, 's22');
+    const log = [];
+    const { r } = aprobarCon(estado, 's22', dir, via, { conversacion: noLoVio, log: (l) => log.push(l) });
+    assert.equal(r.codigo, 1, `${via}: sin ver el plan no se aprueba`);
+    assert.match(r.mensajes[0], /la persona no vio el plan/);
+    assert.ok(r.salida.join('\n').includes(PLAN.trim()), `${via}: el mensaje muestra el plan entero`);
+    assert.match(r.salida.join('\n'), /complete-step approve-plan --approved/);
+    assert.equal(fs.existsSync(SP.approvalPath(estado, 's22')), false);
+    assert.ok(log.some((l) => l.status === 'blocked'), 'queda anotado');
+  }
+  // por el cuadro, el plan está a la vista: se aprueba aunque no esté en la conversación
+  const estado = tmp('slp-estado-');
+  const dir = repo();
+  carril(estado, 's22b', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's22b');
+  assert.equal(aprobarCon(estado, 's22b', dir, 'click', { conversacion: noLoVio }).r.codigo, 0);
+  // una conversación que no se lee no frena, como con historia, pero queda anotado
+  const otro = tmp('slp-estado-');
+  carril(otro, 's22c', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's22c');
+  const log = [];
+  const r = aprobarCon(otro, 's22c', dir, 'ventana', { conversacion: () => ({ legible: false, motivo: 'otra herramienta' }), log: (l) => log.push(l) }).r;
+  assert.equal(r.codigo, 0);
+  assert.ok(log.some((l) => l.status === 'skipped' && /no pude saber si la persona vio el plan \(otra herramienta\)/.test(l.motivo)));
+  // sin la lectura de la conversación (quien llama no la pasó) no se aprueba: no se adivina
+  const sinLectura = tmp('slp-estado-');
+  carril(sinLectura, 's22d', dir, { workMode: modo(CON_PLAN) });
+  escribirPlan(dir, 's22d');
+  const rd = aprobarCon(sinLectura, 's22d', dir, 'ventana', { conversacion: null }).r;
+  assert.equal(rd.codigo, 1);
+  assert.match(rd.mensajes[0], /no tengo cómo saber si la persona vio el plan/);
+  // y la lectura de la conversación la carga quien llama, no esta pieza (person-ok.js la cargan sólo piezas fijas)
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'lib', 'storyless-plan.js'), 'utf8'), /require\([^)]*person-ok/);
 });
 
 test('T20 ElCuadroDeLaFirma_SinCorrida_MuestraElPlanDelCaminoCorto', () => {

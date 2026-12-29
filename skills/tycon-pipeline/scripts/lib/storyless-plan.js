@@ -73,6 +73,12 @@ function modoDelCarril({ adhoc }) {
   return { workMode: wm, fuente: 'carril' };
 }
 
+/**
+ * Cuándo se abrió el camino corto: lo distingue de otro que se abra después con el mismo número. Ampliarlo con otra firma
+ * cambia `firmadaEn` y no `declaredAt` (marker-adhoc.js), así que ampliar no vence la aprobación del plan.
+ */
+const firmaDelCarril = (adhoc) => (adhoc && (adhoc.declaredAt || adhoc.firmadaEn)) || null;
+
 /** ¿El modo trae «Aprobar el plan»? */
 const pidePlan = (wm) => !!(wm && Array.isArray(wm.pasos) && wm.pasos.includes('approve-plan'));
 
@@ -112,6 +118,8 @@ function estadoDelPlan({ stateDir, numero, adhoc, abs = null }) {
   else if (!VIAS_DE_PERSONA.includes(ap.via)) motivo = `la aprobación no es de una persona (${ap.via || 'sin vía'})`;
   else if (ap.planSha !== plan.sha) motivo = 'el plan cambió desde que se aprobó';
   else if (real(ap.repo || '') !== real(repo) || (ap.rama || null) !== rama) motivo = 'la aprobación es de otro repo o de otra rama';
+  // el camino corto cerrado y abierto otra vez con el mismo número es otro cambio: la aprobación del anterior no le sirve
+  else if ((ap.carrilFirmado || null) !== firmaDelCarril(adhoc)) motivo = 'la aprobación es de un camino corto anterior';
   return { aplica: true, repo, rama, modo: m.workMode, fuenteDelModo: m.fuente, ruta, plan, aprobacion: ap, vale: !motivo, motivo };
 }
 
@@ -245,7 +253,31 @@ function escribir(archivo, datos) {
  *                            proceso si no la hay
  *   paraOtra               → la firma se pidió para otra sesión (--for-session): no; el plan lo aprueba la persona en la suya
  */
-function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = false, cwd = process.cwd(), firmar, log = () => {}, ahora = Date.now() }) {
+/**
+ * ¿La persona vio el plan antes de aprobarlo por `via`? Como con historia (marker-shared.js `planVisto`): el cuadro de la
+ * firma lo muestra («Qué hace» y los archivos); por la ventana, un «aprobado» escrito o la terminal, tiene que estar en
+ * lo que el agente le escribió (person-ok.js). Null si lo vio; si no, `{ motivo, salida }` con el plan entero para
+ * mostrarle. Una conversación que no se lee no frena, como con historia, pero queda anotado.
+ */
+function planALaVista(via, texto, { conversacion = null, log = () => {} } = {}) {
+  if (via === 'click') return null;
+  // la lectura la pasa quien llama (marker-shared.js `planEnLaConversacion`): person-ok.js la cargan sólo piezas fijas
+  if (typeof conversacion !== 'function') return { motivo: 'no tengo cómo saber si la persona vio el plan: no se aprueba', salida: null };
+  let v;
+  try { v = conversacion(texto); } catch (e) { v = { legible: false, motivo: primera(e) }; }
+  if (!v || !v.legible) {
+    log({ name: 'storyless-plan-approval', status: 'skipped', motivo: `no pude saber si la persona vio el plan (${(v && v.motivo) || 'sin detalle'})` });
+    return null;
+  }
+  if (v.mostrado) return null;
+  return {
+    motivo: 'la persona no vio el plan: no está en lo que le escribiste. Mostráselo entero (abajo) y volvé a pedir su aprobación',
+    salida: ['Mostrale esto a la persona, en un mensaje tuyo, antes de pedir su aprobación (el plan entero, tal cual):', '', texto.trim(), '',
+      `Después: ${COMANDO_APROBAR}`],
+  };
+}
+
+function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = false, cwd = process.cwd(), firmar, log = () => {}, ahora = Date.now(), conversacion = null }) {
   if (!['approve-plan', '3'].includes(String(paso))) return null;
   const io = require('./story-gate-io.js');
   let el;
@@ -263,21 +295,24 @@ function aprobar({ stateDir, sesion, paso, cita, enTerminal = false, paraOtra = 
   if (!cita && !enTerminal) return no(1, `falta la aprobación de la persona: ${COMANDO_APROBAR}`);
   if (e.vale) return { codigo: 0, mensajes: ['ℹ️  el plan ya lo aprobó una persona y no cambió: no se pide otra firma.'] };
   const huella = e.plan.sha;
-  // antes de gastar el pedido: sólo una persona, y sobre el mismo plan que se mostró
+  // antes de gastar el pedido: sólo una persona, sobre el mismo plan, y que lo haya visto
+  let sinVer = null;
   const antes = (via) => {
     if (!VIAS_DE_PERSONA.includes(via)) return { codigo: 2, motivo: `el plan de un cambio sin historia lo aprueba una persona con su click (llegó por ${via || 'otra vía'}): ni la delegación, ni la coordinadora, ni la revisión automática` };
     const ahoraPlan = leerPlan(e.ruta);
     if (ahoraPlan.sha !== huella) return { codigo: 1, motivo: 'el plan cambió mientras se pedía la firma: mostráselo de nuevo y volvé a pedirla' };
-    return null;
+    sinVer = planALaVista(via, e.plan.texto, { conversacion, log });
+    return sinVer ? { codigo: 1, motivo: sinVer.motivo, salida: sinVer.salida } : null;
   };
   const f = firmar(`plan del cambio sin historia «${el.carril.reason}»${cita ? `: ${cita}` : ''}`, antes);
+  if (sinVer) return { ...no(1, sinVer.motivo), salida: sinVer.salida };
   const via = f && (f.via || (f.constancia && f.constancia.via));
   if (!VIAS_DE_PERSONA.includes(via)) return no(2, `la firma llegó por ${via || 'otra vía'}, no de una persona: no se aprobó nada`);
   const reglas = medirReglas({ repo: e.repo, texto: e.plan.texto, adhoc: el.carril, pasos: e.modo.pasos });
   const datos = { version: 1, carril: el.numero, repo: e.repo, rama: e.rama, modo: { id: e.modo.id, nombre: e.modo.nombre || null, huella_modo: e.modo.huella_modo || null },
     planSha: huella, plan: path.relative(e.repo, e.ruta).split(path.sep).join('/'), via, cita: cita || (enTerminal ? 'firmado en la terminal' : null),
     planArchivos: archivosDelPlan({ texto: e.plan.texto, repo: e.repo, adhoc: el.carril, conLista: false }), workMode: e.modo, dependencias: reglas.dependencias, concurrencia: reglas.concurrencia,
-    reglas: reglas.lineas, en: new Date(ahora).toISOString(), sesion };
+    carrilFirmado: firmaDelCarril(el.carril), reglas: reglas.lineas, en: new Date(ahora).toISOString(), sesion };
   try { escribir(approvalPath(stateDir, el.numero), datos); } catch (err) { return no(1, `no pude guardar la aprobación del plan (${err.code || primera(err)}): el código sigue frenado`); }
   log({ name: 'storyless-plan-approval', status: 'ok', carril: el.numero, repoPath: e.repo, rama: e.rama, modo: e.modo.id, planSha: huella.slice(0, 12), via,
     dependencias: reglas.dependencias, concurrencia: reglas.concurrencia });
