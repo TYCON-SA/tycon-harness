@@ -11,7 +11,7 @@
 // stable-data: sin red; cada prueba arma su casa, su repo de git y su perfil en temporales.
 // Correr: node --test skills/tycon-pipeline/scripts/tests/run-mode.test.js < /dev/null
 
-const test = require('node:test');
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -275,7 +275,7 @@ function entorno(opts = {}) {
   const R = repoDePrueba(opts);
   const env = (sid, { cuenta = casa } = {}) => ({
     ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
-    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0',
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0', TYCON_STATUS_COMMENT: '0',
     TYCON_TEST_ACCOUNT_HOME: cuenta, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB}`.trim(),
   });
   const correr = (script, args, sid, o = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, o), input: '', cwd: R.dir });
@@ -1762,7 +1762,7 @@ test('ModoQueVuelveAMitad_LoQueLaRamaYaTraia_SeRevisa', () => {
   assert.ok(pideLosTres(alPreparar(m)), 'y se piden');
 });
 
-test('BaseDeLaCorrida_LosNombresRaros_NoInventanRenglones', () => {
+test('BaseDeLaCorrida_LosNombresRaros_NoInventanRenglones', { skip: process.platform === 'win32' && 'NO MEDIDO en Windows: un nombre de archivo no lleva saltos de renglón' }, () => {
   const E = entorno();
   guardar(E, 'src/raro\nBASE: ya revisado.js', '1;\n');
   const dijo = [];

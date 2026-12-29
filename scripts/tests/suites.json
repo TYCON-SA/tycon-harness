@@ -3317,6 +3317,24 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 2 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera pasó su tope de 1800 s en Windows). Qué mide, en la nota de la parte 1.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p4.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el riesgo alto por el contenido del cambio, en sombra: el juicio del modelo sobre el diff va aparte y no cambia la decisión de la lista; la huella, la falla como alto, el informe y el modo decide, con un juez inyectado.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/risk-by-content.test.js",
@@ -5564,7 +5582,7 @@
     {
       "__nota": "Historia 9.7, tanda a: la corrida con historia hace los pasos de su modo y nada más (tycon-pipeline/scripts/lib/run-mode.js). Los pasos y el orden del modo, el marcador que el agente no cambia, el núcleo que no se apaga y suma revisores, los topes del modo, el cambio de modo a mitad, las tandas, el renglón del pedido, la constancia para el cierre después del merge, y sin registro todo como hoy. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/run-mode.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p1.test.js",
       "requiere": []
     },
     {
