@@ -69,11 +69,12 @@ const join = (parts) => parts.map((s) => String(s).trim()).filter(Boolean).join(
 /**
  * La respuesta del grupo a partir de los resultados, en el orden de la línea: `{ code, stdout, stderr }`.
  * Un freno vencido cuya política frena al vencer (`frenaAlVencer`) cuenta como uno que frenó, y el cartel dice que fue por
- * tiempo y qué hacer. Uno que murió sin código (no arrancó o lo mató una señal) va por `frenaAlMorir` (sin ese dato, por
- * la de vencer); si no frena, pasa como hoy un gancho suelto que no corre, pero con su aviso: de afuera no se confunde con
- * uno que dejó pasar.
+ * tiempo y le pide al agente que repita el comando una vez; si ese comando ya había vencido (`again`, lo dice `lateAgain`),
+ * que no lo repita. Uno que murió sin código (no arrancó o lo mató una señal) va por `frenaAlMorir` (sin ese dato, por la
+ * de vencer); si no frena, pasa como hoy un gancho suelto que no corre, pero con su aviso: de afuera no se confunde con uno
+ * que dejó pasar.
  */
-function combine(results, { platform = process.platform } = {}) {
+function combine(results, { platform = process.platform, again = false } = {}) {
   const avisosDe = (r) => {
     const j = jsonOf(r.stdout);
     const out = [];
@@ -94,10 +95,13 @@ function combine(results, { platform = process.platform } = {}) {
   };
   const murio = (r) => r.code === null && !r.timedOut;
   const frena = (r) => r.code === 2 || (r.timedOut && r.frenaAlVencer) || (murio(r) && (r.frenaAlMorir === undefined ? r.frenaAlVencer : r.frenaAlMorir));
+  const vencido = (r) => `⛔ tycon: ${again ? 'otra vez ' : ''}tardé de más, el freno ${path.basename(r.file)} no decidió a tiempo: el comando no corrió. ${again
+    ? 'La máquina está muy cargada: no lo repitas ahora. Seguí con algo que no use la consola, o esperá a que terminen las pruebas y las otras sesiones. Si lo necesitás ya, decíselo a la persona.'
+    : 'Fue por tiempo, no por lo que hace el comando. Repetí el comando vos, tal cual y una sola vez.'}`;
   const frenaron = results.filter(frena);
   if (frenaron.length) {
     const texto = join([
-      ...frenaron.map((r) => (r.timedOut && r.code !== 2 ? `⛔ tycon: el freno ${path.basename(r.file)} no decidió a tiempo: el comando no corrió. Fue por tiempo, no por lo que hace el comando; suele pasar con la máquina muy cargada. Repetí el comando; si se repite, decíselo a la persona.` : murio(r) ? `⛔ tycon: el freno ${path.basename(r.file)} no pudo correr y su regla es frenar: el comando no corre.` : (String(r.stderr || '').trim() || `⛔ tycon: el freno ${path.basename(r.file)} frenó este comando, sin decir el motivo.`))),
+      ...frenaron.map((r) => (r.timedOut && r.code !== 2 ? vencido(r) : murio(r) ? `⛔ tycon: el freno ${path.basename(r.file)} no pudo correr y su regla es frenar: el comando no corre.` : (String(r.stderr || '').trim() || `⛔ tycon: el freno ${path.basename(r.file)} frenó este comando, sin decir el motivo.`))),
       ...results.filter((r) => !frena(r)).map(negoEnJson).filter(Boolean),
       ...results.filter((r) => !frena(r)).flatMap(avisosDe),
     ]);
@@ -136,6 +140,36 @@ function combine(results, { platform = process.platform } = {}) {
   if (mensajes.length) out.systemMessage = join(mensajes);
   if (cont) Object.assign(out, cont);
   return { code: 0, stdout: `${JSON.stringify(out)}\n`, stderr: '' };
+}
+
+// cuánto se recuerda que un comando venció: pasado ese tiempo, el cartel vuelve a pedir que se repita
+const LATE_MS = 30 * 60 * 1000;
+// uno repetido tarda en vencer lo mismo que el primero: el que vence antes es otro agente de la sesión corriendo a la vez
+const LATE_AGAIN_FROM_MS = 20 * 1000;
+/**
+ * ¿Este mismo comando ya había vencido en esta sesión? Anota esta vez, con un archivo por comando (sin el comando) en la
+ * carpeta del estado, y saca los viejos. Sin poder leer el evento o la marca cuenta como la primera: ese cartel pide
+ * repetir una sola vez.
+ */
+function lateAgain(results, { input, stateDir, now = Date.now() }) {
+  if (!results.some((r) => r && r.timedOut && r.code !== 2 && r.frenaAlVencer)) return false;
+  const dir = path.join(stateDir, 'pre-bash-late');
+  const age = (f) => { try { return now - fs.statSync(path.join(dir, f)).mtimeMs; } catch { return NaN; } };
+  try {
+    const e = JSON.parse(input);
+    const name = require('crypto').createHash('sha256').update(JSON.stringify([e.session_id, e.tool_input.command])).digest('hex').slice(0, 32);
+    const last = age(name);
+    // la marca guarda qué se contestó: a la misma vez, contestada de nuevo, le toca lo mismo
+    const again = last < LATE_AGAIN_FROM_MS ? fs.readFileSync(path.join(dir, name), 'utf8') === 'again' : last < LATE_MS;
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of fs.readdirSync(dir)) if (age(f) >= LATE_MS) fs.rmSync(path.join(dir, f), { force: true });
+    fs.writeFileSync(path.join(dir, name), again ? 'again' : '');
+    fs.utimesSync(path.join(dir, name), new Date(now), new Date(now));
+    return again;
+  } catch (e) {
+    anotar(stateDir, `no pude anotar que este comando venció (${String(e && e.message).split('\n')[0].slice(0, 200)}): si vuelve a vencer, el cartel pide repetirlo otra vez`, true);
+    return false;
+  }
 }
 
 /** Los resultados que el grupo dejó en la carpeta del evento, por posición en la línea. */
@@ -196,15 +230,18 @@ function apartSinGrupo(member, input, { env, cwd, platform }) {
   });
 }
 
+// lo que pueden haber tardado los frenos para que valga la pena cambiar la negativa: en una máquina normal tardan mucho menos
+const ASK_AGAIN_WITHIN_MS = 15000;
 /**
  * En Windows, en lugar de la negativa en rojo con el cuadro de una firma, el pedido de ese cuadro: el comando cambia por
  * su `owner-decisions.js show -- <…>`, que corre sin ejecutar la firma ni dejar un permiso (owner-decisions.js
  * `enVezDeNegar` decide si se puede). Sólo con una única negativa, la del freno de seguridad, con todos los frenos
  * corridos y ninguno que pida otra decisión; los avisos de los demás van igual. Null ante cualquier duda: la negativa
- * de siempre.
+ * de siempre. También si los frenos ya tardaron (`elapsedMs`): cambiarla hace la misma consulta dos veces más, una acá y
+ * otra en el pedido (con la máquina cargada, 120 s hasta ver el cuadro), y la negativa ya lo trae.
  */
-function cuadroEnVezDeNegar(results, { input, env, platform, home, cambiar }) {
-  if (platform !== 'win32' || results.some((r) => !r || r.code === null || r.timedOut)) return null;
+function cuadroEnVezDeNegar(results, { input, env, platform, home, cambiar, elapsedMs = 0 }) {
+  if (platform !== 'win32' || elapsedMs > ASK_AGAIN_WITHIN_MS || results.some((r) => !r || r.code === null || r.timedOut)) return null;
   const negoJson = (r) => ((jsonOf(r.stdout) || {}).hookSpecificOutput || {}).permissionDecision === 'deny';
   const negaron = results.filter((r) => r.code === 2 || negoJson(r));
   if (negaron.length !== 1 || path.basename(negaron[0].file) !== 'safety-guard-pre.sh') return null;
@@ -229,7 +266,7 @@ function cuadroEnVezDeNegar(results, { input, env, platform, home, cambiar }) {
 
 /** La respuesta juntada, o en Windows el pedido del cuadro en lugar de su negativa; un error acá deja la negativa. */
 function responder(results, o) {
-  const r = combine(results, { platform: o.platform });
+  const r = combine(results, { platform: o.platform, again: lateAgain(results, { input: o.input, stateDir: stateDirOf(o.home), now: o.now }) });
   try {
     if (r.code === 0 && !/"permissionDecision":"deny"/.test(r.stdout)) return r;
     return cuadroEnVezDeNegar(results, o) || r;
@@ -273,10 +310,11 @@ async function runApartAndCombine({ input, members, dir, stateDir, env, cwd, pla
   const results = await fallback({ input, members, dir, env, cwd, platform, apart });
   for (const r of results) if (r && r.code === null) anotar(stateDir, r.timedOut ? `el freno ${path.basename(r.file)} no decidió a tiempo aparte ${r.frenaAlVencer ? 'y frena' : 'y pasa'}` : `el freno ${path.basename(r.file)} no pudo correr aparte (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)})`, Boolean(r.timedOut && r.frenaAlVencer));
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ }
-  return combine(results, { platform });
+  return combine(results, { platform, again: lateAgain(results, { input, stateDir }) });
 }
 
-async function main({ argv = process.argv.slice(2), env = process.env, cwd = process.cwd(), platform = process.platform, home = os.homedir(), groupPath = GROUP_PATH, readInput = () => fs.readFileSync(0, 'utf8') } = {}) {
+async function main({ argv = process.argv.slice(2), env = process.env, cwd = process.cwd(), platform = process.platform, home = os.homedir(), groupPath = GROUP_PATH, readInput = () => fs.readFileSync(0, 'utf8'), now = Date.now } = {}) {
+  const started = now();
   let input = '';
   try { input = readInput(); } catch { input = ''; }
   const members = parseArgs(argv);
@@ -293,7 +331,7 @@ async function main({ argv = process.argv.slice(2), env = process.env, cwd = pro
   // la carpeta que eligió el padre (Windows) la borra él: si este hijo se cae al salir, ahí lee lo que ya se decidió
   if (!dirOf(argv)) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ } }
   // un grupo caído no llega acá: por el respaldo, la negativa queda como siempre
-  return responder(results, { input, env, platform, home });
+  return responder(results, { input, env, platform, home, elapsedMs: now() - started });
 }
 
 // El argumento con que el padre lanza al grupo en Windows (`asChild`): con él, este proceso ya es el hijo.
@@ -337,15 +375,35 @@ async function asChild({ argv = process.argv, platform = process.platform, home 
   }
 }
 
-module.exports = { parseArgs, combine, cuadroEnVezDeNegar, responder, fallback, leftBehind, main, asChild, CHILD_MARK, DIR_FLAG };
+// cuánto se espera a los hilos vencidos antes de salir igual: lo que lanzaron se corta apenas vence su plazo
+const LEAVE_MS = 5000;
+/**
+ * Sale con `code`, con la respuesta ya escrita. `process.exit` espera a todos los hilos: con uno trabado en una llamada que
+ * no vuelve no sale, la herramienta corta el gancho a los 600 s y el comando corre sin mirar. A ése no se lo espera: en
+ * Unix otro programa toma el lugar de este proceso y sale con el código, y en Windows el proceso se corta a sí mismo y el
+ * padre (`asChild`) lee en la carpeta del evento lo que ya se decidió.
+ */
+async function leave(code, { groupPath = GROUP_PATH, platform = process.platform, proc = process, home = os.homedir() } = {}) {
+  let ended = true;
+  try { ended = await require(groupPath).lateThreadsEnded(LEAVE_MS); } catch { /* sin el grupo no hay hilos que esperar */ }
+  if (!ended) {
+    anotar(stateDirOf(home), `un freno vencido sigue trabado en una llamada que no vuelve: el gancho sale sin esperarlo (salida ${code})`, code !== 0);
+    try {
+      if (platform === 'win32') proc.kill(proc.pid, 'SIGKILL');
+      else if (typeof proc.execve === 'function') proc.execve('/bin/sh', ['sh', '-c', `exit ${code}`], {});
+    } catch { /* queda la salida común */ }
+  }
+  proc.exit(code);
+}
+
+module.exports = { parseArgs, combine, lateAgain, cuadroEnVezDeNegar, responder, fallback, leftBehind, main, asChild, leave, CHILD_MARK, DIR_FLAG };
 
 if (require.main === module) {
   asChild().then((padre) => {
     if (!padre) return main({ argv: process.argv.slice(2).filter((a) => a !== CHILD_MARK) });
     return padre;
   }).then((r) => {
-    // la respuesta se escribe entera y se sale: un hilo de freno que venció trabado en una llamada que no vuelve dejaría
-    // al proceso abierto hasta que la herramienta lo corte (y entonces el comando pasaría)
+    // la respuesta se escribe entera y recién después se sale
     const escribir = (fd, s) => {
       if (!s) return;
       const b = Buffer.from(s);
@@ -353,8 +411,8 @@ if (require.main === module) {
       for (let i = 0; i < b.length;) { try { i += fs.writeSync(fd, b, i); } catch (e) { if (e.code !== 'EAGAIN') throw e; } }
     };
     try { escribir(1, r.stdout); escribir(2, r.stderr); } catch { /* sin a quién escribir */ }
-    process.exit(r.code);
-  }, (e) => {
+    return leave(r.code);
+  }).catch((e) => {
     process.stderr.write(`⛔ tycon: los frenos de consola no pudieron correr (${e && e.message}): por seguridad, el comando no sigue.\n`);
     process.exitCode = 2;
   });
