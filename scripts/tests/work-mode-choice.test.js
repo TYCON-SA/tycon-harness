@@ -2296,21 +2296,27 @@ test('T45 WorkModeChoice_PrLine_ElPlanSinHistoriaSoloConSuAprobacion', () => {
   const casa = tmp('wmc-casa-');
   const dir = repo();
   assert.equal(elegir({ casa, dir, tree }).ok, true);
+  const lineas = () => WMC.prLine({ repo: dir, casa }).lines;
+  const delPlan = (ls) => ls.filter((l) => /Aprobó el plan|^Aprobación del plan/.test(l));
   // sin la aprobación de un plan sin historia, el pedido es el de siempre: ni un renglón más
-  const antes = WMC.prLine({ repo: dir, casa }).lines;
-  assert.ok(!antes.some((l) => /^Aprobó el plan/.test(l)), antes.join('\n'));
-  assert.ok(antes.some((l) => /^Aprobación del plan: no medido/.test(l)), antes.join('\n'));
-  const carpeta = path.join(stateDir(casa), 'storyless-plan');
+  const antes = lineas();
+  assert.deepEqual(delPlan(antes), ['Aprobación del plan: no medido — no pude leer el registro de esta máquina']);
+  const estado = stateDir(casa);
+  const carpeta = path.join(estado, 'storyless-plan');
   fs.mkdirSync(carpeta, { recursive: true });
   // la de otra rama no cuenta
   fs.writeFileSync(path.join(carpeta, 'otra.json'), JSON.stringify({ repo: dir, rama: 'wt/otra', en: '2026-12-28T10:00:00Z', plan: null }));
-  assert.deepEqual(WMC.prLine({ repo: dir, casa }).lines, antes);
-  // la de esta rama suma su renglón, con las palabras de una historia
+  assert.deepEqual(lineas(), antes);
+  // sólo el arreglo: su renglón, una vez, con su nombre; sin registro, no hay una aprobación con historia que nombrar
   fs.writeFileSync(path.join(carpeta, 'esta.json'), JSON.stringify({ repo: dir, rama: 'wt/a', en: '2026-12-28T11:00:00Z', plan: null }));
-  const despues = WMC.prLine({ repo: dir, casa }).lines;
-  // sin el plan escrito en la aprobación, lo dice; tampoco calla que no pudo medir lo que toca el código
-  assert.ok(despues.includes('Aprobó el plan: una persona, pero no pude leer el plan (la aprobación no dice dónde está)'), despues.join('\n'));
-  // quién aprobó el plan sale una sola vez: el «no medido» de la aprobación con historia se va
-  assert.equal(despues.filter((l) => /^Aprobó el plan|^Aprobación del plan/.test(l)).length, 1, despues.join('\n'));
-  assert.deepEqual(despues.filter((l) => !/^Aprobó el plan/.test(l)), antes.filter((l) => !/^Aprobación del plan/.test(l)));
+  const arreglo = 'Arreglo sin historia en esta rama — Aprobó el plan: una persona, pero no pude leer el plan (la aprobación no dice dónde está)';
+  assert.deepEqual(delPlan(lineas()), [arreglo]);
+  assert.deepEqual(lineas().filter((l) => !/Aprobó el plan|^Aprobación del plan/.test(l)), antes.filter((l) => !/^Aprobación del plan/.test(l)));
+  // los dos, una historia y un arreglo en la misma rama: son dos planes y salen los dos
+  const repoReal = fs.realpathSync(dir);
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${JSON.stringify({ name: 'plan-approval', status: 'ok', story: '1.1', repo: repoReal, rama: 'wt/a', tanda: null, aprobador: 'persona', fuente: 'maquina' })}\n`);
+  assert.deepEqual(delPlan(lineas()), ['Aprobó el plan: una persona · esta máquina pide una persona', arreglo]);
+  // sólo la historia: como siempre
+  fs.unlinkSync(path.join(carpeta, 'esta.json'));
+  assert.deepEqual(delPlan(lineas()), ['Aprobó el plan: una persona · esta máquina pide una persona']);
 });

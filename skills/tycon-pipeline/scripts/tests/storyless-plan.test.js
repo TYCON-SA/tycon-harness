@@ -674,11 +674,11 @@ test('T29 RevisarElPlanSinHistoria_CorreYElCuadroYElPedidoLaMuestran', () => {
   assert.ok(!nombres.includes('plan-review') && !nombres.includes('plan-review-launch'));
   // el cuadro: corrió, con la observación en un renglón
   const nota = notaDelCuadro(estado, 's29', dir);
-  assert.match(nota, /Revisar el plan: corrió \(1 observación\); informa, no aprueba/);
+  assert.match(nota, /Revisar el plan: corrió \(rechazado, 1 observación\); informa, no aprueba/);
   assert.match(nota, /\[suposicion-falsa\] el plan supone un combo que no existe/);
   // el pedido dice lo mismo
   aprobarCon(estado, 's29', dir, 'click');
-  assert.ok(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo' }).includes('Revisar el plan: corrió (1 observación); informa, no aprueba'));
+  assert.ok(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo' }).includes('Revisar el plan: corrió (rechazado, 1 observación); informa, no aprueba'));
 });
 
 test('T30 RevisarElPlanSinHistoria_PlanCambiado_LaRevisionQuedaVieja', () => {
@@ -691,7 +691,7 @@ test('T30 RevisarElPlanSinHistoria_PlanCambiado_LaRevisionQuedaVieja', () => {
   // sin revisión, el freno le dice a la sesión que la corra antes de pedir la aprobación
   assert.match(SP.frenoDeEdicion({ stateDir: estado, numero: 's30', adhoc: adhoc(), abs: a }).salida.join('\n'), /corré la revisión automática del plan/);
   revisarSinHistoria(estado, 's30', dir, MEDIDO);
-  assert.match(notaDelCuadro(estado, 's30', dir), /Revisar el plan: corrió \(sin observaciones\)/);
+  assert.match(notaDelCuadro(estado, 's30', dir), /Revisar el plan: corrió \(aprobado, sin observaciones\)/);
   assert.doesNotMatch(SP.frenoDeEdicion({ stateDir: estado, numero: 's30', adhoc: adhoc(), abs: a }).salida.join('\n'), /corré la revisión/);
   fs.appendFileSync(f, '- src/b.js\n');
   assert.match(notaDelCuadro(estado, 's30', dir), /Revisar el plan: corrió sobre otro plan \(aprobado\): el plan cambió después/);
@@ -787,7 +787,7 @@ test('T35 RevisarElPlanSinHistoria_RutasQueAndanEnWindows', () => {
   // con renglones de Windows el plan es el mismo texto que se revisa y la huella con la que se compara
   fs.writeFileSync(f, PLAN.replace(/\n/g, '\r\n'));
   revisarSinHistoria(estado, 's35', dir, MEDIDO);
-  assert.match(notaDelCuadro(estado, 's35', dir), /Revisar el plan: corrió \(sin observaciones\)/);
+  assert.match(notaDelCuadro(estado, 's35', dir), /Revisar el plan: corrió \(aprobado, sin observaciones\)/);
 });
 
 test('T36 RevisarElPlanSinHistoria_ElComandoDeVerdad', () => {
@@ -901,7 +901,7 @@ test('T39 LoQueNoSePudoMedir_SeDice', () => {
   const muchas = { ...MEDIDO, confirmed: [1, 2, 3, 4, 5, 6, 7].map((i) => ({ ...HALLAZGO, summary: `observación ${i}` })) };
   revisarSinHistoria(estado, 's39', dir, muchas);
   const rev = SP.estadoDeLaRevision({ stateDir: estado, numero: 's39', workMode: c.workMode, firma: JSON.parse(fs.readFileSync(SP.reviewPath(estado, 's39'), 'utf8')).sinHistoria.carrilFirmado, planSha: leerSha(f) });
-  assert.match(rev.linea, /corrió \(7 observaciones\)/);
+  assert.match(rev.linea, /corrió \(rechazado, 7 observaciones\)/);
   assert.equal(rev.detalle.length, 6);
   assert.equal(rev.detalle[5], 'y 2 más');
   // aprobado, el pedido no calla lo que no pudo medir
@@ -920,6 +920,15 @@ test('T39 LoQueNoSePudoMedir_SeDice', () => {
   // el plan borrado después de aprobarlo: lo dice, no «cambió»
   fs.unlinkSync(f);
   assert.equal(SP.lineasDelPedido({ stateDir: estado, repo: dir, rama: 'wt/arreglo', tocados: [] })[0], 'Aprobó el plan: una persona, pero no pude leer el plan (ya no está)');
+  // un veredicto que no se conoce no es «corrió»: lo dice, y no vale
+  const constancia = SP.reviewPath(estado, 's39');
+  const guardada = JSON.parse(fs.readFileSync(constancia, 'utf8'));
+  fs.writeFileSync(constancia, JSON.stringify({ ...guardada, veredicto: 'cualquiera' }));
+  const raro = SP.estadoDeLaRevision({ stateDir: estado, numero: 's39', workMode: c.workMode, firma: guardada.sinHistoria.carrilFirmado, planSha: guardada.huellas.plan });
+  assert.equal(raro.linea, 'Revisar el plan: no sé cómo terminó (veredicto «cualquiera»)');
+  assert.equal(raro.vigente, false);
+  // varios archivos en un renglón del plan, separados por coma: todos cuentan, también los sin extensión conocida
+  assert.deepEqual(SP.archivosDelPlan({ texto: '# Plan\n\n## Archivos\n\n- go.mod, main.go\n- app.rb; lib/b.rb\n', repo: dir }).sort(), ['app.rb', 'go.mod', 'lib/b.rb', 'main.go']);
   // un modo que no se entiende: la revisión dice por qué no se puede preparar
   carril(estado, 's39b', dir, { workMode: 'roto' });
   assert.ok(SP.planParaRevisar({ estado, sesion: 's39b', cwd: dir }).error);

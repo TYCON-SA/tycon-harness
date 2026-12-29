@@ -116,7 +116,10 @@ function estadoDeLaRevision({ stateDir, numero, workMode, firma, planSha }) {
   const detalle = hs.slice(0, OBSERVACIONES_EN_EL_CUADRO).map((h) => `[${enUnRenglon(h && h.lente) || '?'}] ${enUnRenglon(h && h.resumen)}`);
   if (hs.length > OBSERVACIONES_EN_EL_CUADRO) detalle.push(`y ${hs.length - OBSERVACIONES_EN_EL_CUADRO} más`);
   const cuantas = hs.length ? `${hs.length} ${hs.length === 1 ? 'observación' : 'observaciones'}` : 'sin observaciones';
-  return R(`corrió (${cuantas}); informa, no aprueba`, detalle, true);
+  // cómo terminó, con sus palabras; uno que no se conoce no es «corrió»
+  const COMO = { aprobado: 'aprobado', 'aprobado-con-notas': 'aprobado con notas', rechazado: 'rechazado' };
+  if (!COMO[c.veredicto]) return R(`no sé cómo terminó (veredicto «${enUnRenglon(c.veredicto)}»)`, detalle);
+  return R(`corrió (${COMO[c.veredicto]}, ${cuantas}); informa, no aprueba`, detalle, true);
 }
 
 /**
@@ -225,11 +228,14 @@ function archivosDelPlan({ texto, repo, adhoc, conLista = true }) {
   const ss = SS();
   const cuerpo = texto ? ss.seccion(texto, 'Archivos') : null;
   const delPlan = cuerpo ? require('./pipeline-risk.js').rutasDelPlan(cuerpo.join('\n')) : [];
-  // el lector común no toma un nombre suelto sin extensión conocida (go.mod, Gemfile, pom.xml): «## Archivos» lleva un
-  // archivo por renglón, así que su primera palabra también cuenta
+  // el lector común no toma un nombre suelto sin extensión conocida (go.mod, Gemfile, pom.xml): en «## Archivos» la
+  // primera palabra de cada renglón cuenta, y la de cada parte si el renglón junta varios con coma o punto y coma
   for (const l of cuerpo || []) {
-    const p = String(l).replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').replace(/`/g, '').trim().split(/\s+/)[0] || '';
-    if (/\w/.test(p) && (/^[\w.@/\\-]+$/.test(p) && /[./\\]/.test(p) || require('./risk-paths.js').esManifiesto(p))) delPlan.push(p);
+    const limpio = String(l).replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').replace(/`/g, '').trim();
+    for (const parte of limpio.split(/[,;]/)) {
+      const p = parte.trim().split(/\s+/)[0] || '';
+      if (/\w/.test(p) && (/^[\w.@/\\-]+$/.test(p) && /[./\\]/.test(p) || require('./risk-paths.js').esManifiesto(p))) delPlan.push(p);
+    }
   }
   const lista = conLista && adhoc && Array.isArray(adhoc.allowedFiles) ? adhoc.allowedFiles : [];
   const R = require('./path-resolver.js');

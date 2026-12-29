@@ -679,9 +679,11 @@ function prLine(o = {}) {
   const tandas = vig.map((r) => r.tanda);
   // quién aprobó el plan, sólo si algún modo vigente tiene «Aprobar el plan»; lo que sumó cada regla, siempre
   const conAprobacion = vig.some((r) => require(path.join(LIB, 'run-mode.js')).stepsFor(r.copia).includes('approve-plan'));
-  // un cambio sin historia con su plan aprobado lo dice su renglón: quién aprobó el plan sale una vez
-  const sinHistoria = lineasDelPlanSinHistoria({ repo: real(o.repo || process.cwd()), base: o.base, casa: casaDe(o) });
-  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion: conAprobacion && !sinHistoria.length });
+  // el plan de un arreglo sin historia en esta rama sale aparte, con su nombre; si no hay una aprobación con historia, el
+  // «no medido» de ésa no se suma: quién aprobó cada plan sale una vez
+  const sinHistoria = lineasDelPlanSinHistoria({ repo: real(o.repo || process.cwd()), base: o.base, casa: casaDe(o) })
+    .map((l, i) => (i === 0 ? `Arreglo sin historia en esta rama — ${l}` : l));
+  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: sinHistoria.length > 0 });
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
@@ -780,13 +782,14 @@ function lineasDelPlanSinHistoria({ repo, base, casa }) {
   }
 }
 
-function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
+function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false }) {
   const porRegla = new Map();
   const noMedido = (motivo) => ({ lineas: [conAprobacion ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`], porRegla });
   let texto;
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (e) {
-    // sin registro todavía no hay nada que una regla haya sumado; ilegible, no se sabe, y se dice
-    if (!conAprobacion && e && e.code === 'ENOENT') return { lineas: [], porRegla };
+    // sin registro todavía no hay nada que una regla haya sumado, ni una aprobación con historia al lado del arreglo;
+    // ilegible, no se sabe, y se dice
+    if ((!conAprobacion || hayArreglo) && e && e.code === 'ENOENT') return { lineas: [], porRegla };
     return noMedido('no pude leer el registro de esta máquina');
   }
   // sin una rama con nombre, los renglones de otra corrida del mismo repo se confundirían con los de ésta
@@ -842,7 +845,7 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true }) {
     const varias = new Set([...aprobaciones.values()].map((l) => l.story || '')).size > 1;
     out.push(...(aprobaciones.size ? [...aprobaciones.values()].map((l) => `Aprobó el plan${varias && l.story ? ` (historia ${una(l.story, 40)})` : ''}: `
       + `${l.aprobador === 'revision' ? 'la revisión automática (aprobado)' : 'una persona'} · ${una(sinControles(porQueAprobo(l)), 200)}`)
-      : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama']));
+      : hayArreglo ? [] : ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama']));
   }
   // → «Se sumó: Revisión a fondo — lo pide la regla X, por a.sql y 2 más»; un renglón sin el paso anotado, con su control
   for (const r of reglas.values()) {
