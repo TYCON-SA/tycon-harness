@@ -16,12 +16,13 @@
  * misma regla que la huella de guardar (`save-ok.js esPapeleoDeLaHuella`), y sale como aviso con la cuenta.
  * La constancia de un cambio de controles que escribe la firma de una persona tampoco cuenta, si está entera y se llama
  * por su huella (`constanciaFirmada`); sale como aviso.
+ * El registro nuevo del modo de trabajo, que escribe el arnés con el click de la persona, tampoco (`registroDelModo`).
  * Sin commit de arranque o sin git, no se mide y se dice: «no pude mirar» no es «no sobra nada».
  */
 const fs = require('fs');
 const path = require('path');
 const { parseDeclaredFiles } = require('./test-scope.js');
-const { esPapeleoDeLaHuella } = require('./save-ok.js');
+const { esPapeleoDeLaHuella, MODO_DE_LA_RAMA } = require('./save-ok.js');
 const { trunkOf } = require('./trunk-branch.js');
 const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
@@ -95,18 +96,19 @@ function generadosDelArnes(storyPath) {
  * de su contenido, como los escribe `escribir`. Otro archivo ahí, o uno editado a mano, sigue contando (T-1202).
  */
 function firmaDelArnes(repoReal, rel) {
-  const SRF = require('./signed-record-folder.js');
-  const carpeta = path.posix.dirname(rel);
-  if (!Object.values(SRF.CARPETAS).includes(carpeta)) return false;
+  if (!Object.values(require('./signed-record-folder.js').CARPETAS).includes(path.posix.dirname(rel))) return false;
+  return nombradoPorSuContenido(path.join(repoReal, rel)) !== null;
+}
+/** Lo que dice un archivo común que el arnés escribió con la huella de su contenido por nombre, o null si no es así. */
+function nombradoPorSuContenido(abs) {
   try {
-    const abs = path.join(repoReal, rel);
-    if (fs.lstatSync(abs).isSymbolicLink()) return false;
+    if (!fs.lstatSync(abs).isFile()) return null;
     const texto = fs.readFileSync(abs, 'utf8');
-    if (!texto.endsWith('\n')) return false;
+    if (!texto.endsWith('\n')) return null;
     const renglon = texto.slice(0, -1);
-    JSON.parse(renglon);
-    return path.posix.basename(rel) === SRF.nombreDe(renglon);
-  } catch (_) { return false; }
+    const dice = JSON.parse(renglon);
+    return path.basename(abs) === require('./signed-record-folder.js').nombreDe(renglon) ? dice : null;
+  } catch (_) { return null; }
 }
 
 /**
@@ -124,9 +126,30 @@ function constanciaFirmada(repo, repoReal, baseSha, prefijo, rel) {
     const abs = path.join(repoReal, rel);
     if (!fs.lstatSync(abs).isFile() || !CCP.constanciaEntera(enElRepo, fs.readFileSync(abs, 'utf8'))) return false;
   } catch (_) { return false; }
-  // nueva: el arranque no la tiene (git contesta que no está); si git no contesta, cuenta
+  return noEstabaAlArrancar(repo, baseSha, enElRepo);
+}
+/** ¿El commit de arranque no tiene `enElRepo` (git contesta que no está)? Si git no contesta, no: el archivo cuenta. */
+function noEstabaAlArrancar(repo, baseSha, enElRepo) {
   const t = git(repo, ['ls-tree', '--name-only', '--full-tree', baseSha, '--', enElRepo]);
   return !t.error && lineas(t.out).length === 0;
+}
+
+/**
+ * ¿`rel` es un registro nuevo del modo de trabajo (scripts/lib/work-mode-choice.js)? La misma regla que el camino corto
+ * (save-ok.js `MODO_DE_LA_RAMA`), un `.json` hijo directo de su carpeta, y además nombrado por su contenido, que el commit
+ * de arranque no tenía, de la rama de ahora y que el arnés da por bueno (`read`: con el click de la persona en esta
+ * máquina). Es el que «Preparar» suma al commit (marker-complete-step.js): otro perdonado quedaría afuera del pedido, o
+ * entraría uno inventado, que la CI no distingue. Uno de antes, cambiado o borrado, sigue contando.
+ */
+function registroDelModo(repo, repoReal, baseSha, prefijo, rel) {
+  const enElRepo = `${prefijo}${rel}`;
+  const reg = MODO_DE_LA_RAMA.test(enElRepo) && nombradoPorSuContenido(path.join(repoReal, rel));
+  if (!reg || reg.cambio !== lineas(git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']).out)[0]) return false;
+  try {
+    const { aceptados } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')).read({ repo });
+    if (!aceptados.some((r) => JSON.stringify(r) === JSON.stringify(reg))) return false;
+  } catch (_) { return false; } // sin poder leer las firmas de esta máquina, cuenta
+  return noEstabaAlArrancar(repo, baseSha, enElRepo);
 }
 
 function lockDeclarado(rel, declarados) {
@@ -226,9 +249,11 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   // las constancias de un cambio de controles que escribió la firma de una persona: nadie las edita a mano
   const prefijo = git(repo, ['rev-parse', '--show-prefix']);
   const constancias = prefijo.error ? [] : cambiados.filter((f) => constanciaFirmada(repo, repoReal, baseSha, toPosix(prefijo.out.trim()), f));
-  if (prefijo.error) avisos.push(`no pude ubicar la carpeta de la ejecución en su repo (${prefijo.error}): las constancias de cambio de control cuentan`);
+  const modos = prefijo.error ? [] : cambiados.filter((f) => registroDelModo(repo, repoReal, baseSha, toPosix(prefijo.out.trim()), f));
+  if (prefijo.error) avisos.push(`no pude ubicar la carpeta de la ejecución en su repo (${prefijo.error}): las constancias de cambio de control y los registros del modo cuentan`);
   if (constancias.length) avisos.push(`constancia(s) de cambio de control firmada(s) (no cuenta(n)): ${constancias.join(', ')}`);
-  const sinDeclarar = cambiados.filter((f) => !f.split('/').includes('.advisors') && f !== historiaRel && !memoria.includes(f) && !generados.has(f) && !firmas.includes(f) && !constancias.includes(f)
+  if (modos.length) avisos.push(`registro(s) del modo de trabajo (no cuenta(n)): ${modos.join(', ')}`);
+  const sinDeclarar = cambiados.filter((f) => !f.split('/').includes('.advisors') && f !== historiaRel && !memoria.includes(f) && !generados.has(f) && !firmas.includes(f) && !constancias.includes(f) && !modos.includes(f)
     && !declarados.has(f) && !lockDeclarado(f, declarados) && !(path.posix.basename(f) === '.gitignore' && gitignoreDelArranque(repo, baseSha)));
   const previos = sinDeclarar.filter(previo).sort();
   if (previos.length) avisos.push(`ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): ${previos.join(', ')}`);

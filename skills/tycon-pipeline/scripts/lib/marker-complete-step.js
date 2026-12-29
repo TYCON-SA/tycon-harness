@@ -191,6 +191,43 @@ function sinSeguirEnLaFoto(huellas, startedAt, { tocados = null } = {}) {
     + ` Decidí cada uno: si va en el pedido, \`git add <archivo>\`; si no va, agregalo al exclude de la copia (la ruta va arriba) o al .gitignore, o sacalo de la copia. Después volvé a cerrar «Preparar el pull request».`;
 }
 
+/**
+ * Suma al commit que se prepara lo que el arnés escribió del modo de trabajo y nadie agregó: el registro de la rama
+ * (`.tycon/work-mode-choices/`) y la constancia de la historia (lib/run-mode.js). Va en el pedido, que sin eso no dice con
+ * qué modo se hizo. Mira el repo de la ejecución y el de la historia. Sólo suma un registro que el arnés da por bueno
+ * (work-mode-choice.js `read`: con el click de la persona): uno escrito a mano, el de otra rama y uno que ya estaba
+ * guardado y cambió siguen como estaban, para los otros controles. Devuelve lo que sumó; si git no puede, tira.
+ */
+function sumarElModoAlCommit(marker) {
+  const { runGit, sameFile } = require('./path-resolver.js');
+  const { MODO_DE_LA_RAMA, raizDe } = require('./save-ok.js');
+  const lugar = require('./run-mode.js').stampPath({ storyPath: resolveStoryPath(marker.storyPath, marker), tanda: marker.batch == null ? null : marker.batch });
+  const sumado = [];
+  for (const raiz of new Set([marker.repoPath, lugar && lugar.repo].filter(Boolean).map((p) => raizDe(p)).filter(Boolean))) {
+    const rama = runGit(raiz, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    const estado = runGit(raiz, ['status', '--porcelain', '-z', '-uall', '--', '.tycon/work-mode-choices']);
+    if (!rama.ok) continue; // un repo sin commits: no hay a qué sumar
+    if (!estado.ok) throw new Error(`git status: ${estado.err}`);
+    if (!estado.raw) continue;
+    const buenos = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')).read({ repo: raiz }).aceptados
+      .filter((r) => r.cambio === rama.out).map((r) => JSON.stringify(r));
+    const suyos = estado.raw.split('\0').map((l) => l.slice(3)).filter((f) => {
+      try {
+        const abs = path.join(raiz, f);
+        if (!fs.lstatSync(abs).isFile()) return false;
+        if (lugar && sameFile(lugar.file, abs)) return true;
+        return MODO_DE_LA_RAMA.test(f) && buenos.includes(JSON.stringify(JSON.parse(fs.readFileSync(abs, 'utf8'))));
+      } catch (_) { return false; }
+    });
+    if (!suyos.length) continue;
+    // los nombres tal cual: sin esto git lee un `*` como «todos»
+    const suma = runGit(raiz, ['--literal-pathspecs', 'add', '--', ...suyos]);
+    if (!suma.ok) throw new Error(`git add: ${suma.err}`);
+    sumado.push(...suyos);
+  }
+  return sumado;
+}
+
 
 /**
  * Un paso que se cierra con su bandera (el pase adversarial, «Probar en vivo») y ya la tiene, vigente en ESTA ejecución:
@@ -1306,6 +1343,9 @@ function cierreCambiosSinDeclarar(c) {
     for (const f of r.sobra) console.error(`   · ${f}`);
     console.error('   Si son parte de la historia, sumalos al File List del Dev Agent Record (o a files_to_modify); si no, revertilos.');
     console.error('   Un lock cuenta como declarado cuando su manifiesto lo está.');
+    if (r.sobra.some((f) => require('./save-ok.js').MODO_DE_LA_RAMA.test(f))) {
+      console.error('   El registro del modo de trabajo (.tycon/work-mode-choices/) no lo reconoce esta máquina: casi siempre es porque el modo se eligió en otra, con este trabajo ya abierto acá. No lo reviertas, que borra lo que eligió la persona: sumalo al File List de la historia y volvé a cerrar el paso.');
+    }
     process.exit(1);
   } else {
     appendLog('gates.log', { name: 'undeclared-changes', action: 'verde', story: marker.storyId || null, deletes: r.borrados.length });
@@ -1833,12 +1873,16 @@ function cierreFotoDelPedido(c) {
     delete marker.riskScore;
     const so = require('./save-ok.js');
     let foto;
+    let noPude = 'sumar al commit el modo de trabajo';
     try {
+      const modo = sumarElModoAlCommit(marker);
+      if (modo.length) console.error(`ℹ️  complete-step ${n}: sumé al commit lo del modo de trabajo: ${modo.join(', ')}`);
+      noPude = 'ubicar los repos de la corrida para la foto del pull request';
       const repos = so.reposDeLaCorrida({ marker, hermanos: hermanosDeLaCorrida(marker) });
       // con la historia, los controles del privado encuentran el público de la rama que la nombra (save-ok.js)
       foto = repos.length ? so.fotoDelPedido({ repos, story: resolveStoryPath(marker.storyPath, marker) || null, sesion: estado.SID || null }) : { codigo: 2, motivo: 'no pude ubicar los repos de la corrida para la foto del pull request (ninguno)' };
     } catch (e) {
-      foto = { codigo: 2, motivo: `no pude ubicar los repos de la corrida para la foto del pull request (${e.message})` };
+      foto = { codigo: 2, motivo: `no pude ${noPude} (${e.message})` };
     }
     // un archivo sin seguir que entraría en la foto: el remoto no lo va a tener nunca si nadie lo commitea, y el freno de
     // guardar lo descubre recién al abrir el pedido. La sesión lo decide ahora (T-605)
