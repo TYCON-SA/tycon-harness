@@ -829,6 +829,20 @@ test('AdhocSet_ElUltimoElegidoIlegible_NoAbreConElAnterior_YElegirDeNuevoAbre', 
   assert.equal(carrilDe(h, 's-ileg').workMode.nombre, 'Mejora');
 });
 
+test('AdhocSet_ElElegidoIlegible_YElSanoEsDeOtraRama_NoAbreSinModo', () => {
+  const raiz = tmp('ilegible-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  elegir(cuentaDe(h), dir, 'Mejora', 'ses-rma', perfil(), null);
+  git(dir, 'checkout', '-q', '-b', 'wt/otra');
+  const { archivo } = elegir(cuentaDe(h), dir, 'Funcionalidad nueva', 'ses-rma', perfil(), null);
+  fs.writeFileSync(archivo, fs.readFileSync(archivo, 'utf8').slice(0, 40));
+  const r = pedir(h, 's-otra', dir, PEDIDO, { preload: [modosPrendidos(raiz)] });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /no pude leer el modo de trabajo elegido/);
+  assert.equal(carrilDe(h, 's-otra'), null);
+});
+
 test('T10 AdhocSet_ForSession_ElClickEsDeQuienLlama @story-9.7 @ac-23', () => {
   const raiz = tmp('t10-');
   const h = tmp('home-');
@@ -1585,6 +1599,23 @@ test('UnSoloModoActivo_ElArregloAbreConEl_ConPersonaYDeNoche', () => {
       if (id !== 'small-change') assert.ok(W.pasos.includes('approve-plan'), 'el caso que espera a una persona se prueba');
     }
   }
+});
+
+test('UnSoloModoActivo_UnRegistroIlegiblePosterior_LoQueDiceElMensajeLoDestraba', () => {
+  const raiz = tmp('unico-');
+  const h = tmp('home-');
+  const dir = repo(raiz);
+  elegir(cuentaDe(h), dir, 'Mejora', 'ses-rma', perfil(), null);
+  fs.writeFileSync(path.join(dir, '.tycon', 'work-mode-choices', 'cortado.json'), '{"version":');
+  const o = { preload: [modosPrendidos(raiz), unSoloModo(raiz, 'improvement')] };
+  const r = pedir(h, 's-rot', dir, PEDIDO, o);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /volvé a elegirlo con `work-mode-choice\.js choose` y repetí este comando/);
+  const c = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'), 'choose', '--repo', dir], { cwd: dir, encoding: 'utf8', env: entorno(h, 's-rot', o), windowsHide: true });
+  assert.equal(c.status, 0, c.stderr + c.stdout);
+  const otra = pedir(h, 's-rot', dir, PEDIDO, o);
+  assert.equal(otra.status, 0, otra.stderr);
+  assert.equal(carrilDe(h, 's-rot').workMode.nombre, 'Mejora');
 });
 
 test('UnSoloModoActivo_UnoSinHistoria_LaHistoriaArrancaSinPausa', () => {

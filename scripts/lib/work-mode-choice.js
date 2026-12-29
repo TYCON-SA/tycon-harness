@@ -535,7 +535,8 @@ function record(o = {}) {
   // puso una delegación no lo eligió nadie, y con la persona presente se vuelve a preguntar
   const sinHistoria = Boolean(vig) && vig.copia.story === 'none';
   const sinModo = historiaAbiertaSinModo({ ...o, repo, casa }) && (!vig || sinHistoria);
-  const sigue = vig && (unico || (o.sigueVigente === true && !sinModo)) && (o.historia == null || !sinHistoria
+  // con un solo modo, elegirlo de nuevo no escribe otro registro, salvo que uno ilegible posterior tape al que vale
+  const sigue = vig && ((unico && (o.sigueVigente === true || !ilegibleDespues(deLaRama.rechazados, vig))) || (o.sigueVigente === true && !sinModo)) && (o.historia == null || !sinHistoria
     || (vig.como === 'sin-persona' ? (causa || unico) && vig.sin_persona_por !== DELEGACION : !vig.historia || vig.historia === String(o.historia)));
   // los 30 minutos del click se midieron hasta el open, que dejó la pendiente con su hora: una sesión que tarda en
   // arrancar no pierde la elección, hasta las 12 horas. La pendiente la escribe sólo openChoice (la carpeta del estado no
@@ -804,6 +805,9 @@ function quien(r) {
 }
 /** El renglón de un registro: el mismo texto en el pedido (`prLine`) y en el portón de CI (work-mode-gate.js). */
 const renglonDe = (r) => `Modo de trabajo${r.tanda == null ? '' : `, tanda ${r.tanda}`}: ${r.nombre}${r.copia && r.copia.priority === true ? ' (con prioridad)' : ''} · ${quien(r)} · ${fecha(r)}`;
+const escritoEn = (f) => { try { return fs.statSync(f).mtimeMs; } catch (_) { return Infinity; } };
+/** El registro ilegible escrito después de `vale` (o cualquiera, sin uno que valga): puede ser el que la persona acaba de elegir. */
+const ilegibleDespues = (rechazados, vale) => rechazados.find((x) => x.ilegible && (!vale || escritoEn(x.archivo) >= Date.parse(vale.en))) || null;
 /**
  * El vigente de cada tanda, ordenado por tanda: el de `en` más reciente, salvo uno sin persona que pide menos que el que ya
  * tenía el cambio (o no se puede comparar): bajar lo decide una persona. Lo usan la corrida, el pedido y el portón de CI.
@@ -1682,6 +1686,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
+module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

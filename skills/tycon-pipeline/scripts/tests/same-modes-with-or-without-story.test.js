@@ -110,7 +110,8 @@ test('Historia_EnUnModoSinHistoria_LoDelicadoSumaSusControles_YElPortonLosVe', (
   assert.ok(h, 'el portón pide los revisores');
   const dicho = h.mensaje.match(/La historia va con «Cambio chico», y se le sumó ([^:]*):/);
   assert.ok(dicho, h.mensaje);
-  assert.deepEqual(dicho[1].split(', '), constancia(E).sumados.map(RM.stepName), 'cada paso con el nombre de las pantallas');
+  // «Hallazgos» no es un paso que un modo prenda: va siempre con «Revisores», y nombrarlo no dice nada más
+  assert.deepEqual(dicho[1].split(', '), constancia(E).sumados.filter((s) => s !== 'findings').map(RM.stepName), 'cada paso con el nombre de las pantallas');
 });
 
 /** Una vuelta de revisores sellada y cerrada, sin hallazgos: lo que hace la corrida antes de «Preparar». */

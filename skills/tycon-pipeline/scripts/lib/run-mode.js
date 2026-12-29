@@ -256,7 +256,6 @@ function modeOf(o) {
  * que la persona acaba de elegir. El que se elige después manda, aunque el roto siga ahí.
  */
 const SIGUE = 'sigue';
-const escritoEn = (f) => { try { return fs.statSync(f).mtimeMs; } catch (_) { return Infinity; } };
 function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = null, historia = null, arranca = false, alAbrir = false } = {}) {
   if (!repo) return null;
   const t = tanda == null ? null : String(tanda);
@@ -277,7 +276,7 @@ function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = nul
       log({ name: 'mode-other-branch', status: 'warning', repo, rama: rama || null, tanda: t, otros: aceptados.length - deLaRama.length });
     }
     const [vale = null] = WMC().vigentesDe(deLaRama);
-    const masNuevo = alAbrir && r.rechazados.find((x) => x.ilegible && (!vale || escritoEn(x.archivo) >= Date.parse(vale.en)));
+    const masNuevo = alAbrir && WMC().ilegibleDespues(r.rechazados, vale);
     if (masNuevo) throw new Error(`no pude leer ${path.basename(masNuevo.archivo)}`);
     if (corrida && (vale || roto) && !deLaRama.some((x) => x.huella_modo === corrida.huella_modo)
       && (!vale || vale.como === 'sin-persona' || Date.parse(vale.en) < Date.parse(corrida.en))) {
