@@ -53,7 +53,9 @@ It runs in the background: it does not slow down the tool. It records one line p
 line has `ts`, `session_id` (8 characters), `tool`, `project`, `summary` (what the tool received, sanitized) and
 `status`. It also has `repo` (the repo folder relative to the repos root, or to home if it is outside) and `origin` (the
 host and the organization of the `origin` remote, without the repo name or credentials). The four Azure forms give
-`dev.azure.com/<org>`, and GitHub gives `github.com/<dueño>`. Outside a repo, both are `null`.
+`dev.azure.com/<org>`, and GitHub gives `github.com/<dueño>`. Outside a repo, both are `null`. If the folder is in
+`~/.tycon/state/`, a month's file is deleted automatically 62 days after its last line: the one that proposes reads the
+current month and the previous one. Anywhere else it is not deleted.
 
 With the integration turned on, the first session on each machine says once what is recorded, where it is uploaded and
 how to opt out. It leaves a stamp (`instincts-notice.json`, in the harness state folder). If a machine still has

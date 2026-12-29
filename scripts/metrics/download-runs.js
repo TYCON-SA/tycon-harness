@@ -38,7 +38,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * `download-runs-no-permission.seal`, en la misma carpeta.
  *
  * Uso:
- *   node scripts/metrics/download-runs.js [--json] [--budget-ms N] [--no-threads] [--instincts] [--merges-to <dir>]
+ *   node scripts/metrics/download-runs.js [--json] [--budget-ms N] [--threads-since <fecha>] [--instincts] [--merges-to <dir>]
  *   node scripts/metrics/download-runs.js --overwrites-report [--json]
  *   node scripts/metrics/download-runs.js --harness-node-report [--json]
  *   node scripts/metrics/download-runs.js --bmad7-report [--json]
@@ -51,10 +51,10 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   (los archivos se bajan de a 8 a la vez, por fases: huellas de las oficinas, registros, coberturas y corridas; `bajar({ concurrencia })` lo
  *   cambia; de a uno, la primera pasada de un espejo vacío no entraría en el tope del sitio). Entre los que vuelan a la
  *   vez no se piden más de 128 MB del listado (`TOPE_EN_VUELO`; `bajar({ topeEnVueloBytes })` lo cambia)
- *   --no-threads: baja los registros y los volcados, NUNCA los hilos ni los cambios de git
- *   (`*.hilo.jsonl.gz`, `*.cambio.json.gz`: traen código de todos los repos); los cuenta en
- *   `omitidos`. Lo usa el nocturno del tablero: la página no usa las conversaciones —prompts, rutas, código de
- *   clientes— y el agente de Azure no tiene por qué tenerlas.
+ *   Sin opciones, o con --no-threads: baja los registros y los volcados, NUNCA los hilos ni los cambios de git
+ *   (`*.hilo.jsonl.gz`, `*.cambio.json.gz`: traen código de todos los repos, y pesan gigas); los cuenta en `omitidos`. El
+ *   que quedó de otra pasada se borra a los 7 días de bajado, si el buzón lo tiene igual (en una máquina, no en el sitio).
+ *   --no-threads gana sobre --threads-since: lo pasa el nocturno del tablero, que no tiene por qué tener conversaciones.
  *
  *   --threads-since <AAAA-MM-DD>: baja los hilos y los cambios de git sólo de las corridas cuyo nombre
  *   (`<story>-<AAAA-MM-DD>T<hhmm>`, o `<story>-<AAAAMMDDhhmmss>-sin-cerrar`) es de esa fecha o posterior; los
@@ -119,7 +119,7 @@ const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
 const { spawnSync } = require('child_process');
-const { leerConfig, integracionBuzon, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, urlBase, huellaDeCorridas, FORMA_MAQUINA, FORMA_CODIGO, FORMA_ARCHIVO, FORMA_REGISTRO, FORMA_INSTINTO, FORMA_JORNADA, FORMA_VERSION, REGISTROS, X_MS_VERSION } = require('./upload-runs.js');
+const { leerConfig, integracionBuzon, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, urlBase, huellaDeCorridas, FORMA_MAQUINA, FORMA_CODIGO, FORMA_ARCHIVO, FORMA_REGISTRO, FORMA_INSTINTO, FORMA_JORNADA, FORMA_VERSION, REGISTROS, X_MS_VERSION, soltarCopia, decirSoltadas } = require('./upload-runs.js');
 
 // el nombre del archivo de métricas de un merge, el que escribe retro-heartbeat.js
 const FORMA_MERGE = /^metrics-[A-Za-z0-9._-]+\.json$/;
@@ -1031,6 +1031,13 @@ async function bajar(opts = {}) {
   // lo que se hace con un JUEGO por eso va primero y con su propio tope: con más de 20 archivos grandes no se callaría
   const avisosDeJuego = [];
   const avisarJuego = (texto) => { if (avisosDeJuego.length < 20) avisosDeJuego.push(texto); };
+  // Una conversación que esta pasada no baja y quedó de una anterior es una copia: se borra a la semana de bajada, y sólo si
+  // tiene la huella que el buzón acaba de listar. En el disco del sitio no: ahí cada mirada se cobra, y ya guarda resúmenes.
+  const soltadas = { n: 0, bytes: 0, fallas: 0 };
+  const omitir = (b, forma) => {
+    res.omitidos += 1;
+    if (!delSitio && b.md5) soltarCopia(path.join(dirBuzon, forma.maquina, forma.archivo), 7, 'md5', 'base64', b.md5, soltadas);
+  };
   for (const b of listado) {
     const forma = formaDelNombre(b.nombre);
     // un blob que el almacén marca `codificado` llega transformado y nunca casa con el listado: contarlo como no bajado
@@ -1051,10 +1058,8 @@ async function bajar(opts = {}) {
       continue;
     }
     if (soloHuellas && tipoDelBlob(forma) !== 'huella') { res.omitidos += 1; continue; }
-    // Sin hilos ni se mira el disco — la conversación no se baja.
-    // `--no-threads` es «bajá lo que la página necesita»: el hilo y el cambio de git traen código de todos los
-    // repos y el nocturno del tablero no los usa. De TODAS sus versiones.
-    if (sinHilos && /\.(hilo\.jsonl|cambio\.json)\.gz$/.test(forma.archivo)) { res.omitidos += 1; continue; }
+    // El hilo y el cambio de git traen código de todos los repos: sin pedirlos no bajan. De TODAS sus versiones.
+    if (sinHilos && /\.(hilo\.jsonl|cambio\.json)\.gz$/.test(forma.archivo)) { omitir(b, forma); continue; }
     // Con `hilosDesde`, una conversación o un cambio de una ejecución anterior a esa fecha no se baja. Un nombre sin
     // fecha legible se baja: no se sabe de cuándo es.
     // Las dos formas de nombre que sube upload-runs.js: `<story>-<AAAA-MM-DD>T<hhmm>` y, la de una sin cerrar,
@@ -1063,7 +1068,7 @@ async function bajar(opts = {}) {
       const f = /-(\d{4}-\d{2}-\d{2})T\d{4}\.(hilo\.jsonl|cambio\.json)\.gz$/.exec(forma.archivo);
       const s = f ? null : /-(\d{4})(\d{2})(\d{2})\d{6}-sin-cerrar\.(hilo\.jsonl|cambio\.json)\.gz$/.exec(forma.archivo);
       const dia = f ? f[1] : s ? `${s[1]}-${s[2]}-${s[3]}` : null;
-      if (dia && dia < hilosDesde) { res.omitidos += 1; continue; }
+      if (dia && dia < hilosDesde) { omitir(b, forma); continue; }
     }
     // los días de instintos traen comandos: se bajan sólo con `--instincts` (el que propone); sin la opción se
     // cuentan una vez por carpeta y día, no por versión
@@ -1085,6 +1090,7 @@ async function bajar(opts = {}) {
     }
   }
   res.omitidos += instintosOmitidos.size;
+  decirSoltadas(soltadas, 'bajados hace más de 7 días: el buzón los tiene iguales', log);
   const elegidos = [];
   for (const lista of porClave.values()) {
     lista.sort((x, y) => ((x.forma.version || '') < (y.forma.version || '') ? -1 : 1));
@@ -1420,7 +1426,7 @@ async function bajar(opts = {}) {
     if (malos.length) res.no_bajados = malos;
     return fin(1, 'parcial', `${[...noLeidos, ...malos].length} archivo(s) no se pudieron bajar o comparar: ${[...noLeidos, ...malos].slice(0, 3).join(', ')}${res.bajados ? ` — ${res.bajados} sí bajaron` : ''}`);
   }
-  const omitidos = res.omitidos ? ` · ${res.omitidos} conversación(es) omitida(s) (--no-threads)` : '';
+  const omitidos = res.omitidos ? ` · ${res.omitidos} conversación(es) omitida(s) (se piden con --threads-since <fecha>)` : '';
   // El corte es a propósito (el tope de tiempo de la pasada, el de conversaciones del sitio): lo bajado queda en el espejo
   // y la pasada siguiente sigue desde ahí. Se dice con su motivo, y la línea de comandos no sale 0 (codigoDeSalida)
   if (res.sin_tiempo > 0) {
@@ -1455,7 +1461,7 @@ if (require.main === module) {
   const accion = args.includes('--bmad7-report') ? informeBmad7 : args.includes('--harness-node-report') ? informeNodePropio : args.includes('--overwrites-report') ? informeDeReescrituras : bajar;
   accion({
     budgetMs: budget !== undefined ? Number(budget) : undefined,
-    sinHilos: args.includes('--no-threads'),
+    sinHilos: args.includes('--no-threads') || !args.includes('--threads-since'),   // las conversaciones se piden: pesan gigas
     // sin valor llega vacío, y con otra opción detrás llega esa opción: `bajar()` rechaza las dos (no son una fecha),
     // así nunca se apaga el filtro en silencio
     hilosDesde: args.includes('--threads-since') ? (valor('--threads-since') || '') : undefined,

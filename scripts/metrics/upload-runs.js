@@ -21,7 +21,8 @@
  *      · qué ya subió lo recuerda un REGISTRO LOCAL (`~/.tycon/state/mailbox-uploads.json`:
  *        tamaño, mtime, sha256, blob y versión por archivo), que se anota archivo por archivo y SÓLO después de que
  *        el servicio confirmó con 201. Un corte a mitad nunca queda como «subido».
- *    Retención sin vencimiento: el buzón guarda la conversación entera.
+ *    Retención sin vencimiento: el buzón guarda la conversación entera; la máquina borra a los 30 días la que
+ *    ya subió (`soltarCopia`), así que quien cambia de buzón tiene que copiar el viejo: ésas no se vuelven a subir.
  *
  * 🔴 NINGUNA DIRECCIÓN VIAJA CON SU CREDENCIAL. Todo lo que sube pasa antes por `sinCredencialesEnDirecciones`, que
  *    tapa lo que va entre `://` y `@` (`usuario:clave@`, `clave@`) y deja el resto del archivo byte por byte: el hilo trae
@@ -1255,6 +1256,23 @@ function archivosDelRegistro(dir) {
   return fs.readdirSync(dir).filter((f) => FORMA_ARCHIVO.test(f)).sort();
 }
 
+/** Borra un archivo que también está en el buzón: sólo con más de `dias` días y si, leído ahora, tiene esa huella. La usa también la bajada. */
+function soltarCopia(ruta, dias, algoritmo, codificacion, huella, cuenta) {
+  try {
+    if (Date.now() - fs.statSync(ruta).mtimeMs < dias * 86400000) return;
+    const cuerpo = fs.readFileSync(ruta);
+    if (crypto.createHash(algoritmo).update(cuerpo).digest(codificacion) !== huella) return;
+    fs.rmSync(ruta);
+    cuenta.n += 1; cuenta.bytes += cuerpo.length;
+  } catch (e) { if (e.code !== 'ENOENT') cuenta.fallas += 1; }
+}
+function decirSoltadas({ n, bytes, fallas }, cuales, log) {
+  if (!n && !fallas) return;
+  const linea = `borré ${n} conversación(es) y cambio(s) de git, ${Math.round(bytes / 1048576)} MB, ${cuales}${fallas ? ` · ${fallas} no se dejaron leer o borrar` : ''}`;
+  log(linea);   // y a un archivo: corrida a mano, lo que dice `log` sólo sale por la pantalla
+  try { fs.appendFileSync(path.join(CASA_PIPELINE, 'old-copies.log'), `${new Date().toISOString()} ${linea}\n`); } catch (e) { log(`no pude anotar lo que borré en old-copies.log (${e.code || e.message})`); }
+}
+
 /**
  * La huella de la clave de la oficina de esta máquina y el archivo que la lleva al buzón (`{ fingerprint, publicKey }`), o
  * null si la máquina todavía no tiene clave. Un archivo que está y no sirve devuelve `{ problema }`: la aprobación de la
@@ -1640,13 +1658,18 @@ async function subir(opts = {}) {
   // un archivo del juego ya confirmado que cambió NO se vuelve a mandar a su nombre: el juego se
   // da por roto en esta pasada y se re-prepara (la pasada siguiente lo sube entero bajo otra versión).
   const juegosRotos = new Set();
+  // La conversación y el cambio de git se borran de acá a los 30 días, si tienen la huella que se anotó cuando el buzón
+  // confirmó su subida (la llave no lee: no hay otra comprobación). El volcado `.json`, con los pasos y los tiempos, queda.
+  const soltadas = { n: 0, bytes: 0, fallas: 0 };
   for (const { dir, f, clave, blob, juego: suJuego, conVersion, aVersion, merge } of entradas) {
     const local = path.join(dir, f);
     let st;
     try { st = fs.statSync(local); } catch (e) { if (e.code !== 'ENOENT') noLeidos.push(`${f} (${e.code || e.message})`); continue; }
     if (!st.isFile()) continue;
     const prev = registro.archivos[clave];
-    if (prev && prev.size === st.size && Math.floor(prev.mtimeMs) === Math.floor(st.mtimeMs)) continue;
+    const yaSubido = prev && prev.size === st.size && Math.floor(prev.mtimeMs) === Math.floor(st.mtimeMs);
+    if (yaSubido && dir === origen && f.endsWith('.gz') && !opts.dryRun) soltarCopia(local, 30, 'sha256', 'hex', prev.sha256, soltadas);
+    if (yaSubido) continue;
     let cuerpo;
     try { cuerpo = fs.readFileSync(local); } catch (e) { noLeidos.push(`${f} (${e.code || e.message})`); continue; }
     const sha256 = crypto.createHash('sha256').update(cuerpo).digest('hex');
@@ -1672,6 +1695,7 @@ async function subir(opts = {}) {
     }
     pendientes.push({ f, dir, clave, blob, aVersion, merge, version: null, previa: null, juego: suJuego || null, mtimeMs: st.mtimeMs, size: cuerpo.length, sha256 });
   }
+  decirSoltadas(soltadas, 'de esta máquina, de hace más de 30 días: el buzón confirmó su subida', log);
   // la huella de la oficina va en su propio archivo, uno por huella: no pasa por la cola de los volcados ni tiene versiones
   const blobOficina = oficina ? `${maquina}/office-keys/${oficina.fingerprint}.json` : null;
   const huellaPendiente = Boolean(oficina) && !registro.archivos[blobOficina];
@@ -1915,7 +1939,7 @@ async function chequearSoloCrear(opts = {}) {
   return fin(1, 'no_medido', `no medido: ningún blob confirmado de esta máquina tiene todavía su archivo local con el mismo sha256 (${candidatos.length} anotado(s)): no se manda nada distinto de lo confirmado`);
 }
 
-module.exports = { bmadFacts, validarLlaveLeida, sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, prodOriginForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
+module.exports = { soltarCopia, decirSoltadas, bmadFacts, validarLlaveLeida, sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, prodOriginForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

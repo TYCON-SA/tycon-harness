@@ -1933,5 +1933,47 @@ done
 ANTES=$(puts "${T}/b"); subir "${T}" "${T}/h" "maq-a"
 [ "${RC}" -eq 0 ] && [ "$(puts "${T}/b")" = "${ANTES}" ] && ok "Cuenta nueva: la pasada siguiente no sube nada (recuerda lo del buzón nuevo)" || mal "Cuenta nueva: la pasada siguiente subió $(( $(puts "${T}/b") - ANTES )) archivo(s)"
 
+# ── ConversacionSubida_SeBorraALos30Dias · la copia de esta máquina sale cuando el buzón ya confirmó la suya ──
+# 🔴 Atrapa: borrar sin mirar la huella anotada (se pierde una que cambió y no se subió), borrar una sin anotar, una de este
+#    mes o el volcado, borrar en un ensayo (--dry-run), o que la pasada siguiente falle o suba algo por la que falta.
+envejecer() { node -e 'const t = Date.now() / 1000 - Number(process.argv[1]) * 86400; for (const f of process.argv.slice(2)) require("fs").utimesSync(f, t, t)' "$@"; }
+# la carpeta del estado, desde antes de la primera pasada: con ella recién creada, una pasada del medio sube algo más
+ANOTADO="$(node -e 'const d = require(process.argv[1]).stateDir(require("os").homedir()); require("fs").mkdirSync(d, { recursive: true }); process.stdout.write(require("path").join(d, "old-copies.log"))' "${RAIZ}/scripts/setup/harness/tycon-home.js")"
+T="${BASE}/a-los-30"; buzon "${T}/b"; config "${T}/cfg.json"
+for c in vieja cambiada reciente; do corrida "${T}/h" "${c}-2026-10-01T0900" 2000; done
+gzip -c < "${T}/h/vieja-2026-10-01T0900.json" > "${T}/h/vieja-2026-10-01T0900.cambio.json.gz"
+envejecer 31 "${T}/h"/*; envejecer 29 "${T}/h/reciente-2026-10-01T0900.hilo.jsonl.gz"
+subir "${T}" "${T}/h" "maq-a"
+[ "${RC}" -eq 0 ] && [ "$(ls "${T}/h" | wc -l | tr -d ' ')" = "7" ] && ! grep -q 'borré' "${T}/err.txt" \
+  && ok "A los 30 días: lo que todavía no estaba subido se sube y queda" || mal "A los 30 días, primera pasada: rc=${RC} $(ls "${T}/h" | tr '\n' ' ') $(head -c 200 "${T}/err.txt")"
+# con el mismo peso y la misma fecha, otro contenido: la huella anotada ya no es la suya
+PESO="$(wc -c < "${T}/h/cambiada-2026-10-01T0900.hilo.jsonl.gz" | tr -d ' ')"
+FECHA="$(node -p 'require("fs").statSync(process.argv[1]).mtimeMs / 1000' "${T}/h/cambiada-2026-10-01T0900.hilo.jsonl.gz")"
+head -c "${PESO}" /dev/urandom > "${T}/h/cambiada-2026-10-01T0900.hilo.jsonl.gz"
+node -e 'require("fs").utimesSync(process.argv[1], Number(process.argv[2]), Number(process.argv[2]))' "${T}/h/cambiada-2026-10-01T0900.hilo.jsonl.gz" "${FECHA}"
+subir "${T}" "${T}/h" "maq-a" --dry-run
+[ "${RC}" -eq 0 ] && [ "$(ls "${T}/h" | wc -l | tr -d ' ')" = "7" ] && ok "A los 30 días: un ensayo no borra" || mal "A los 30 días, --dry-run: rc=${RC} $(ls "${T}/h" | tr '\n' ' ')"
+ANTES=$(puts "${T}/b"); subir "${T}" "${T}/h" "maq-a"
+QUEDAN="$(ls "${T}/h" | tr '\n' ' ')"
+[ "${RC}" -eq 0 ] && [ "${QUEDAN}" = "cambiada-2026-10-01T0900.hilo.jsonl.gz cambiada-2026-10-01T0900.json reciente-2026-10-01T0900.hilo.jsonl.gz reciente-2026-10-01T0900.json vieja-2026-10-01T0900.json " ] \
+  && [ -f "${T}/b/blobs/corridas/maq-a/vieja-2026-10-01T0900.hilo.jsonl.gz" ] && grep -q 'borré 2 conversación(es)' "${T}/err.txt" && [ "$(grep -c 'Z borré 2 conversación(es)' "${ANOTADO}")" = "1" ] \
+  && ok "A los 30 días: sale la conversación y el cambio ya subidos, y lo dice; la que cambió, la reciente y los volcados quedan" \
+  || mal "A los 30 días: rc=${RC} quedan: ${QUEDAN} · $(head -c 300 "${T}/err.txt")"
+subir "${T}" "${T}/h" "maq-a"
+[ "${RC}" -eq 0 ] && [ "$(puts "${T}/b")" = "${ANTES}" ] && ! grep -q 'borré' "${T}/err.txt" && ok "A los 30 días: la pasada siguiente no sube ni borra nada" \
+  || mal "A los 30 días, pasada siguiente: rc=${RC} subió $(( $(puts "${T}/b") - ANTES )) · $(head -c 200 "${T}/err.txt")"
+# 🔴 Atrapa: callar lo que no se dejó borrar, o que no se pudo anotar
+if node "${RAIZ}/scripts/tests/lib/no-access.js" frenan; then
+  corrida "${T}/h" "trabada-2026-10-01T0900" 2000; envejecer 31 "${T}/h"/trabada-*; subir "${T}" "${T}/h" "maq-a"
+  mv "${ANOTADO}" "${ANOTADO}.antes"; mkdir "${ANOTADO}"; node "${RAIZ}/scripts/tests/lib/no-access.js" sin-escritura "${T}/h"
+  subir "${T}" "${T}/h" "maq-a"; node "${RAIZ}/scripts/tests/lib/no-access.js" devolver "${T}/h" 755; rmdir "${ANOTADO}"; mv "${ANOTADO}.antes" "${ANOTADO}"
+  [ "${RC}" -eq 0 ] && [ -f "${T}/h/trabada-2026-10-01T0900.hilo.jsonl.gz" ] && grep -q 'borré 0 .* · 1 no se dejaron leer o borrar' "${T}/err.txt" && grep -q 'no pude anotar lo que borré' "${T}/err.txt" \
+    && ok "A los 30 días: la que no se deja borrar queda y se dice, y también que no se pudo anotar" || mal "A los 30 días, trabada: rc=${RC} $(head -c 400 "${T}/err.txt")"
+fi
+# sin el registro de subidas no hay con qué comprobar: no se borra
+corrida "${T}/h" "huerfana-2026-10-01T0900" 2000; subir "${T}" "${T}/h" "maq-a"; envejecer 31 "${T}/h"/huerfana-*; subir "${T}" "${T}/h" "maq-a"
+rm "${T}/estado/mailbox-uploads.json"; subir "${T}" "${T}/h" "maq-a"
+[ -f "${T}/h/huerfana-2026-10-01T0900.hilo.jsonl.gz" ] && ok "A los 30 días: sin el registro de subidas no borra nada" || mal "A los 30 días: borró sin registro (rc=${RC})"
+
 echo
 [ "${FALLOS}" -eq 0 ] && { echo "subir-corridas: todo verde"; exit 0; } || { echo "${FALLOS} fallo(s)"; exit 1; }

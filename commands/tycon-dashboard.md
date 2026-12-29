@@ -60,8 +60,12 @@ De fondo: `gh run watch "$RUN" --repo "$REPO" --exit-status < /dev/null > /dev/n
 
 ## 2 · La vista de corridas de todas las máquinas
 
+Baja las conversaciones de los últimos 30 días. De una ejecución más vieja la vista muestra los pasos, los tiempos y el
+consumo, sin los archivos que cambió: decilo sólo si la persona pregunta por una vieja, y volvé a bajar desde su fecha.
+
 ```bash
-node "$ARNES/scripts/metrics/download-runs.js" --json < /dev/null > "$DIR/bajada.json"; echo "rc=$?"
+DESDE="$(node -p 'new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)')"
+node "$ARNES/scripts/metrics/download-runs.js" --threads-since "$DESDE" --json < /dev/null > "$DIR/bajada.json"; echo "rc=$?"
 node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(r.completo, r.estado, r.motivo||"")' "$DIR/bajada.json"
 # la carpeta donde quedó lo bajado
 BUZON="$(node -e 'const p=require("path"),os=require("os");let s;try{s=require(process.argv[1]).stateDir(os.homedir())}catch(e){s=p.join(os.homedir(),".claude",".tycon-pipeline")}console.log(process.env.TYCON_MAILBOX_DIR||p.join(s,"corridas-buzon"))' "$ARNES/scripts/setup/harness/tycon-home.js")"
