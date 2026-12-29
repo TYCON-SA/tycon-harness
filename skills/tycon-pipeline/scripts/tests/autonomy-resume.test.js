@@ -1279,7 +1279,7 @@ const enLaFila = (c, haceMs) => {
   fs.writeFileSync(path.join(c.estado, 'coordination', 'suite-waits', `${S}.json`), JSON.stringify({ sid: S, what: 'portón', at: Date.now() - haceMs }));
 };
 const pasa = (x, que) => { assert.ok(!x.detenida, `${que}: ${x.r.stdout}`); assert.notStrictEqual((x.out || {}).decision, 'block', `${que}: ${x.r.stdout}`); };
-/** Dejar cerrar el turno no deja guardar: con las pruebas en rojo, «Preparar el commit» sigue sin cerrarse. */
+/** Dejar cerrar el turno no deja guardar: con las pruebas en rojo, el paso del commit (`prepare-commit`) sigue sin cerrarse. */
 const noDejaGuardar = (c) => {
   assert.strictEqual(leerMarcador(c).checks.tests, 'red:exit=1');
   const r = marker(c, ['complete-step', 'prepare-commit', '--out-of-order']);

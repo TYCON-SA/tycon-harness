@@ -760,19 +760,6 @@ function stoppedRuns(home, now, markers, alive, nameOf, problems) {
   return out.sort((a, b) => a.at - b.at);
 }
 
-// ¿La sesión trabajó después de anotar que espera turno? La misma regla que la oficina (`workedAfterWait`): tocó archivos,
-// su ejecución se movió, o está ocupada desde después. Se carga sólo con una espera anotada: el aviso de cada turno tiene tope.
-// Lo que no se pudo leer de la actividad se dice: sin eso, una sesión que trabajó saldría esperando turno.
-function waitWorked(home, sid, s, m, since, now, problems, name) {
-  const { workedAfterWait } = require('./office.js');
-  const { touchedField } = require('./work-in-progress.js');
-  const activityAt = m ? Date.parse(m.lastTouch) : NaN;
-  const unreadable = [];
-  const x = { waitingFor: 'turno', waitingSince: since, activityAt, ...touchedField(stateDir(home), sid, home, now, unreadable) };
-  if (unreadable.length) problems.push(`la actividad de ${name} (${oneLine(unreadable.join(' · ')).slice(0, 160)}): no sé si sigue esperando`);
-  return workedAfterWait(x, s && s.busy ? s.statusAt : undefined, s && s.status);
-}
-
 // Los portones sin turno que corren (heavy-turn.js los anota): la fila no da el «arrancá» encima de uno.
 function gatesOf(home, now, problems) {
   try { return require('./heavy-turn.js').gatesRunning({ home, now, problems }); } catch (e) { problems.push(`los portones en curso (${e.message})`); return []; }
@@ -1425,7 +1412,7 @@ function status(opts = {}) {
       if (since != null) {
         const held = require('./heavy-turn.js').readWait(home, sid, now, { keep: true });
         // qué espera lo dice su pedido en la fila: con eso se sabe si es un pase (una nota que lo nombra no es `isTurnWait`)
-        const row = { session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)), ...(held && held.what ? { what: label(held.what, 80) } : {}) };
+        const row = { session: nameOf(sid), sid, since, worked: require('./heavy-turn.js').waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)), ...(held && held.what ? { what: label(held.what, 80) } : {}) };
         // la nota de turno repetida no renueva su hora: la espera que `take` volvió a anotar dice que pidió de nuevo, y
         // con eso vuelve a la fila después de un «arrancá» vencido (turnQueue). No sale en --json
         if (held && held.at > since) Object.defineProperty(row, 'noted', { value: held.at });
@@ -1625,15 +1612,9 @@ function status(opts = {}) {
   } catch (e) { problems.push(`quién de las quietas tiene el turno (${e.message})`); }
   // la ocupada y callada que está en la fila con que se da el turno espera, no está trabada, y su renglón de la fila lo dice
   // (T-1588). La que trabajó después de anotarse, dejó vencer su «arrancá» o tiene el turno de sesión no está: sigue saliendo
-  let enLaFila = new Set();
   // lo que no se pudo leer y sólo afecta lo que se muestra: va aparte de `problems`, que apaga los frenos de la coordinadora
   const unread = [];
-  try {
-    const HT = require('./heavy-turn.js');
-    if (HT.grantsUnreadable({ home })) throw new Error('el archivo de los «arrancá» no se puede leer');
-    enLaFila = new Set(HT.giveQueue({ suiteWaiting, turnGrants, now }, null).map((x) => x.sid));
-  } catch (e) { unread.push(`quién de las calladas está en la fila (${e.message})`); }
-  busySilent.splice(0, busySilent.length, ...busySilent.filter((b) => !enLaFila.has(b.sid)));
+  try { busySilent.splice(0, busySilent.length, ...require('./heavy-turn.js').notQueued(busySilent, { home, suiteWaiting, turnGrants, now })); } catch (e) { unread.push(`quién de las calladas está en la fila (${e.message})`); }
   // las corridas detenidas con plan firmado se buscan sólo con la fila del portón larga: es lo único que las nombra
   const stopped = suiteWaiting.filter((w) => !w.worked).length >= 2 ? stoppedRuns(home, now, markers, aliveSids, nameOf, problems) : null;
   // una designación anotada después de la confirmada no cuenta hasta que el dueño la confirme (historia 8.314): se dice

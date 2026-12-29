@@ -1293,6 +1293,25 @@ function giveQueue(s, me) {
   const wide = new Set((s.turnGrants || []).filter((g) => g && g.inForce && g.wide).map((g) => g.to));
   return turnQueue(s, me, s.turnGrant).filter((x) => !wide.has(x.sid));
 }
+/** De `rows` (`{ sid }`), las que no están en esa fila. Tira si no se puede leer el archivo de los «arrancá»: sin él no se sabe. */
+function notQueued(rows, { home, suiteWaiting, turnGrants, now }) {
+  if (grantsUnreadable({ home })) throw new Error('el archivo de los «arrancá» no se puede leer');
+  const enLaFila = new Set(giveQueue({ suiteWaiting, turnGrants, now }, null).map((x) => x.sid));
+  return rows.filter((r) => !enLaFila.has(r.sid));
+}
+
+// ¿La sesión trabajó después de anotar que espera turno? La misma regla que la oficina (`workedAfterWait`): tocó archivos,
+// su ejecución se movió, o está ocupada desde después. Se carga sólo con una espera anotada: el aviso de cada turno tiene tope.
+// Lo que no se pudo leer de la actividad se dice: sin eso, una sesión que trabajó saldría esperando turno.
+function waitWorked(home, sid, s, m, since, now, problems, name) {
+  const { workedAfterWait } = require('./office.js');
+  const { touchedField } = require('./work-in-progress.js');
+  const activityAt = m ? Date.parse(m.lastTouch) : NaN;
+  const unreadable = [];
+  const x = { waitingFor: 'turno', waitingSince: since, activityAt, ...touchedField(stateDir(home), sid, home, now, unreadable) };
+  if (unreadable.length) problems.push(`la actividad de ${name} (${unreadable.join(' · ').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 160)}): no sé si sigue esperando`);
+  return workedAfterWait(x, s && s.busy ? s.statusAt : undefined, s && s.status);
+}
 
 /**
  * Las que van antes que `to` en la fila con que se da el turno, en orden (todas, si `to` no está en ella): `{ sid, session,
@@ -2614,6 +2633,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { capWait, productCap, capWaiters, CAP_WAIT_MS, CAP_BEAT_MS, CAP_RUN_FREE, CAP_DONT_RUN, capWaitsDir, turnQueue, giveQueue, priorityPassCeded, waitGrant,grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, heavyRunLimit, closedText, MAX_HEAVY_RUNS, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, grantsUnreadable, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, lightRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { capWait, productCap, capWaiters, CAP_WAIT_MS, CAP_BEAT_MS, CAP_RUN_FREE, CAP_DONT_RUN, capWaitsDir, turnQueue, giveQueue, notQueued, waitWorked, priorityPassCeded, waitGrant,grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, grantEnds, fits, SECOND_AUTO_MS, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, heavyRunLimit, closedText, MAX_HEAVY_RUNS, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, grantsUnreadable, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, lightRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
