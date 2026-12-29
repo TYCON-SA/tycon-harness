@@ -452,4 +452,11 @@ test('T27 Sitio_ElPedidoLlevaSuModo — con los modos prendidos, el pedido a un 
       });
     }
   } finally { [ML.MODES_FROM_PRODUCTS, RH.casaDeLaCuenta] = before; }
+  // los pedidos al perfil y a operaciones no lo llevan: de todo el sitio, lo pide sólo el que propone a un producto
+  const tabs = path.join(H.SITE, 'tabs');
+  const uses = fs.readdirSync(tabs).filter((f) => f.endsWith('.js')).flatMap((f) => (fs.readFileSync(path.join(tabs, f), 'utf8').match(/\bmodeRecord:/g) || []).map(() => f));
+  assert.deepStrictEqual(uses, ['config.js']);
+  const tab = fs.readFileSync(path.join(tabs, 'config.js'), 'utf8');
+  const at = tab.indexOf('modeRecord:');
+  assert.ok(at > tab.indexOf('async function proponerRepo(') && at < tab.indexOf('async function proponerBuzon('), 'y es el de cada repo');
 });

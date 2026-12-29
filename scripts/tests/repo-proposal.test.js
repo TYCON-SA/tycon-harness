@@ -940,15 +940,15 @@ function gateOn(m, rama) {
 }
 
 // 🔴 Falla con: el pedido del sitio a un repo donde corre el control del modo lleva sólo el archivo cambiado, y desde la
-//    fecha el control lo frena por no traer el registro de ningún modo.
-test('T45 Proponer_ConRegistroDelModo_PasaElControl_SinElFrena', { skip: SIN_BACKEND }, async () => {
+//    fecha el control lo ve sin ningún modo elegido.
+test('T45 Proponer_ConRegistroDelModo_ElPortonVeElModo', { skip: SIN_BACKEND }, async () => {
   await withDates({ products: '2026-10-01' }, async () => {
     for (const plataforma of ['azure', 'github']) {
       const m = await montar({ plataforma });
       try {
         const sin = await proponer(m.base());
         assert.deepStrictEqual(filesOf(m, sin.rama), ['operations.json'], 'el perfil y operaciones, que no lo piden, no suman nada');
-        assert.deepStrictEqual(gateOn(m, sin.rama).blocks, ['modo-sin-registro'], 'sin el registro, el control lo frena sólo por eso');
+        assert.deepStrictEqual(gateOn(m, sin.rama).mode.renglones, [], 'sin el registro, el control no ve ningún modo');
 
         const con = await proponer({ ...m.base(), idCorto: 'otro', modeRecord: {} });
         assert.strictEqual(con.ok, true, textoDe(con));
@@ -960,6 +960,7 @@ test('T45 Proponer_ConRegistroDelModo_PasaElControl_SinElFrena', { skip: SIN_BAC
         assert.deepStrictEqual([reg.modo, reg.como, reg.sin_persona_por, reg.eligio, reg.cambio, reg.en], ['new-feature', 'sin-persona', 'proceso', null, con.rama, AHORA.toISOString()]);
         const res = gateOn(m, con.rama);
         assert.deepStrictEqual(res.blocks, [], 'con el registro, pasa');
+        assert.deepStrictEqual(res.mode.renglones, [WMC.renglonDe(reg)], 'y el control ve el modo');
         assert.strictEqual(res.mode.linea, 'igual', 'el renglón del texto es el del registro');
         const lines = bodyOf(m).split('\n');
         assert.ok(lines.includes(WMC.renglonDe(reg)), bodyOf(m));
@@ -1003,6 +1004,12 @@ test('T47 Proponer_RegistroDelModo_ElPredeterminadoDeLaOrganizacion', { skip: SI
       assert.strictEqual(JSON.parse(m.r.archivoEn(res.rama, recordsOf(m, res.rama)[0])).nombre, 'Trabajo completo');
       assert.match(bodyOf(m), /^Modo de trabajo: Trabajo completo · /m);
       assert.deepStrictEqual(gateOn(m, res.rama).blocks, []);
+      // sin una copia del perfil va el de fábrica, y el registro del servidor lo dice; con ella, no
+      const factoryLines = () => m.registro.filter((l) => /lleva el modo de trabajo de fábrica/.test(l)).length;
+      assert.strictEqual(factoryLines(), 0, textoDe(m.registro));
+      const sin = await proponer({ ...m.base(), idCorto: 'otro', modeRecord: {} });
+      assert.strictEqual(JSON.parse(m.r.archivoEn(sin.rama, recordsOf(m, sin.rama)[0])).nombre, 'Funcionalidad nueva');
+      assert.strictEqual(factoryLines(), 1, textoDe(m.registro));
     });
   } finally { await m.cerrar(); }
 });
@@ -1017,9 +1024,9 @@ test('T48 Proponer_SinPoderEscribirElRegistro_AbreElPedidoYLoDice', { skip: SIN_
           WMC.recordProcess = broken;
           const res = await proponer({ ...m.base(), modeRecord: {} });
           assert.strictEqual(res.ok, true, textoDe(res));
-          assert.ok(res.enlace && res.message.startsWith('Pull request abierto, sin el registro del modo de trabajo'), res.message);
+          assert.ok(res.enlace && res.message.startsWith('Pull request abierto, sin su modo de trabajo: '), res.message);
           assert.deepStrictEqual(filesOf(m, res.rama), ['operations.json'], 'el cambio va igual');
-          assert.match(bodyOf(m), /^Este pull request va sin el registro del modo de trabajo: el sitio no lo pudo escribir \((no pude escribirlo|se cayó con \[credencial\])\)\./m);
+          assert.match(bodyOf(m), /^Este pull request va sin su modo de trabajo: el sitio no lo pudo anotar \((no pude escribirlo|se cayó con \[credencial\])\)\./m);
           assert.ok(m.registro.some((l) => /va sin el registro del modo de trabajo/.test(l)), textoDe(m.registro));
           assert.ok(!m.registro.join('\n').includes(TOKEN) && !bodyOf(m).includes(TOKEN), 'la credencial no sale');
           assert.deepStrictEqual(leftovers(), []);

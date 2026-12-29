@@ -974,8 +974,8 @@ the comments stay as they are. Without the file, the request creates it. Whoever
 be, to copy it and open the request by hand.
 
 From the day the work modes are turned on in any group of repos, the request adds one more file: the record of your
-organization's default mode, without a person. Without it, the request's control would block it. The text of the
-request says so. If the site cannot write it, it opens the request anyway and tells you its control may block it.
+organization's default mode, without a person. The text of the request says so. If the site cannot write it, it opens
+the request anyway and tells you it goes without its work mode.
 
 ![Repos](sitio-de-la-organizacion/capturas/configuracion-repos.png)
 

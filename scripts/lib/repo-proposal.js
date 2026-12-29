@@ -70,7 +70,7 @@ const TEXTOS = {
   'rp.noSubi': { es: 'no pude subir la rama {rama} ({error})', en: 'I could not push the {rama} branch ({error})' },
   'rp.noAbri': { es: 'El cambio subió a la rama {rama}, pero no pude abrir el pull request ({motivo}). Abrilo desde: {manual}', en: 'The change was pushed to the {rama} branch, but I could not open the request ({motivo}). Open it from: {manual}' },
   'rp.abierto': { es: 'Pull request abierto: {enlace}', en: 'Request opened: {enlace}' },
-  'rp.abiertoSinModo': { es: 'Pull request abierto, sin el registro del modo de trabajo: su control puede frenarlo. {enlace}', en: 'Request opened, without its work mode record: its control may block it. {enlace}' },
+  'rp.abiertoSinModo': { es: 'Pull request abierto, sin su modo de trabajo: el sitio no lo pudo anotar. {enlace}', en: 'Request opened, without its work mode: the site could not record it. {enlace}' },
   'rp.githubNoAprueba': { es: 'No se pudo aplicar solo: el repo pide una aprobación y no deja el auto-merge ({motivo}). El pull request queda para aprobar: {enlace}', en: 'It could not be applied automatically: the repository requires an approval and does not allow auto-merge ({motivo}). The request is waiting for approval: {enlace}' },
   'rp.githubAutoMerge': { es: 'El repo pide la aprobación de otra persona: el pull request quedó con auto-merge y entra solo en cuanto alguien lo apruebe y pasen sus chequeos: {enlace}', en: 'The repository requires someone else to approve: the request has auto-merge on and goes in as soon as someone approves it and its checks pass: {enlace}' },
   'rp.pipelineNoReconocido': { es: 'no reconozco el pipeline: el número de la definición en Azure DevOps (o proyecto/número si es de otro proyecto), o dueño/repo en GitHub', en: 'I do not recognize the pipeline: the definition number in Azure DevOps (or project/number if it is from another project), or owner/repo on GitHub' },
@@ -469,7 +469,7 @@ function cuerpoDelPedido({ secciones = [], quien, aplicarSolo = false, marca = n
   const resto = `Secciones cambiadas: ${secciones.length ? secciones.join(', ') : 'sin detallar'}. Pedido por ${quien || 'alguien'} desde el sitio.${aplicarSolo ? ' Lo aplica el sitio solo: la organización tiene prendida «los cambios de un mantenedor se aplican solos» (site.auto_apply en operations.json).' : ''}`;
   // el renglón del modo va solo y tal cual: el control del pedido lo compara con el del registro
   const mode = modeRecord.line ? `\n\n${modeRecord.line}\nEl registro del modo lo agrega el sitio: quien pidió el cambio eligió un ajuste, no un modo de trabajo. Si este repo todavía no usa los modos, ese archivo no cambia nada.`
-    : modeRecord.problem ? `\n\nEste pull request va sin el registro del modo de trabajo: el sitio no lo pudo escribir (${modeRecord.problem}). Si este repo ya usa los modos, su control lo frena hasta que una persona elija uno.` : '';
+    : modeRecord.problem ? `\n\nEste pull request va sin su modo de trabajo: el sitio no lo pudo anotar (${modeRecord.problem}).` : '';
   return `${marca ? `${LINEA_DE_MARCA}${marca}\n` : ''}${resto}${mode}`;
 }
 
@@ -736,6 +736,7 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
     const envCommit = { ...envIndice, ...AUTOR, GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha };
     const mode = modeRecord ? workModeRecord({ clon, rama, date: fechaDe(now), tree: modeRecord.tree }) : {};
     if (mode.problem) registrar(`propuesta de ${archivo}: va sin el registro del modo de trabajo (${mode.problem})`);
+    if (mode.file && !modeRecord.tree) registrar(`propuesta de ${archivo}: lleva el modo de trabajo de fábrica, sin una copia del perfil del equipo para leer el de la organización`);
     let sha;
     try {
       const pasos = [['read-tree', punta]];

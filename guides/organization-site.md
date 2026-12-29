@@ -957,8 +957,8 @@ crea. Lo propone quien mantiene el sitio, con `SITE_PRODUCTS_WRITE_TOKEN` (abajo
 lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano.
 
 Desde que los modos de trabajo se prenden en algún grupo de repos, el pedido suma un archivo más: el registro del modo
-predeterminado de tu organización, sin una persona. Sin él, el control del pedido lo frenaría. El texto del pedido lo
-dice. Si el sitio no lo puede escribir, abre el pedido igual y te avisa que su control puede frenarlo.
+predeterminado de tu organización, sin una persona. El texto del pedido lo dice. Si el sitio no lo puede escribir, abre
+el pedido igual y te avisa que va sin su modo de trabajo.
 
 ![Repos](sitio-de-la-organizacion/capturas/configuracion-repos.png)
 
