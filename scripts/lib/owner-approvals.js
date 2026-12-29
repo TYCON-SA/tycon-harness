@@ -1995,7 +1995,7 @@ function buscarEnLaSesion({ casa, sesion, destino = sesion, cuadro, coordinadora
     && String(selloAlFinal(a.pregunta) || '').startsWith(`${mismaFirma}código `) && selloAlFinal(a.pregunta) !== cuadro.sello);
   // no, si hay uno con el sello de esta firma: se valida, y su motivo dice por qué no vale
   if (cambio && !candidatas.some((a) => a.pregunta === cuadro.pregunta || deEstaFirma(a))) return { ok: false, motivo: LO_MOSTRADO_CAMBIO };
-  const check = validar || ((a, ctx) => validarEnClaude(a, ctx));
+  const check = validar || ((a, ctx) => (a.tipo === 'click' && deOtraPregunta(a, { ...cuadro, casa })) || validarEnClaude(a, ctx));
   let leido = arbol;
   // el motivo que se muestra es el de esta firma: el de un click a otra firma confunde al buscar la causa
   let propio = null;
@@ -2125,8 +2125,6 @@ function anotarEtapa(texto, env = process.env) {
  * escribió el agente, y lo que lo ata a esta firma es el sello.
  */
 function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, banderas = null, cwdAprobacion, env, casaDelAmbiente, ruta: dada = null, leidas } = {}) {
-  const negada = a.tipo === 'mensaje' ? null : deOtraPregunta(a, { pregunta: cuadro.pregunta, sello: cuadro.sello, casa });
-  if (negada) return negada;
   // `ruta`: la conversación ya elegida (la que trae la respuesta, cuando la sesión está en dos carpetas)
   const ruta = dada || (leidas && leidas.get(a.sesion)) || transcripcionDe(casa, a.sesion);
   if (leidas) leidas.set(a.sesion, ruta);

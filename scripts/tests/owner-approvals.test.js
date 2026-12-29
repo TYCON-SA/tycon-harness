@@ -1091,6 +1091,22 @@ test('Buscar_MuchosAprobadoViejos_UnaSolaLecturaEntera_YElQueValeSeEncuentra @T-
   assert.strictEqual(r.aprobacion.ts, hace(999));
 });
 
+test('Buscar_VariosAprobado_ConversacionQuePasaDelTope_NiegaAunqueAntesSeHayanMiradoClicks @T-2447', (t) => {
+  // 🔴 Falla con: que la lectura compartida se arme sin el tope: el segundo «aprobado» aprobaría lo que el primero niega.
+  const casa = casaNueva(t);
+  const GANCHO = { decision: 'accept', source: 'hook', reasonType: 'hook' };
+  transcripcion(casa, 'ses-a', [cuadro('toolu_1', PIDE, hace(9)), respuesta('toolu_1', { decision: GANCHO, ts: hace(8) }),
+    cuadro('toolu_2', PIDE, hace(7)), respuesta('toolu_2', { decision: GANCHO, ts: hace(6) }), agente(PIDE, hace(5)), tipeado('Aprobado', hace(4))]);
+  // dos clicks que no valen, el «aprobado» que vale y uno que no está: se miran los cuatro
+  anotarTodas(casa, [click('toolu_1', hace(8)), click('toolu_2', hace(6)), mensaje('Aprobado', hace(4)), mensaje('Apruebo', hace(1))]);
+  const bajoElTope = buscarAca(casa);
+  assert.ok(bajoElTope.ok, bajoElTope.motivo);
+  limite(t, { bytes: 10 });
+  const r = buscarAca(casa);
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.noLeida, true, r.motivo);
+});
+
 test('Transcripcion_AprobadoQueNoEsta_LaBusquedaNoCreceAlCuadrado @T-2447', (t) => {
   // 🔴 Falla con: volver a mirar todos los renglones juntados en cada renglón viejo. Con 200 MB tardaba casi dos minutos.
   const casa = casaNueva(t);

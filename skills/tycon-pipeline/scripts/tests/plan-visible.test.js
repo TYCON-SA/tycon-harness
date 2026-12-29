@@ -272,24 +272,26 @@ test('PlanVisible_ElCuadroConQueHaceYArchivos_Cuenta — el click vale con el cu
   assert.equal(cerrado, true);
 });
 
-test('PlanVisible_ConElClickEnElCuadro_NoLeeLaConversacion @T-2447 — puede pesar cientos de MB', (t) => {
+test('PlanVisible_ConElClickEnElCuadro_NoLeeLaConversacionEntera @T-2447 — puede pesar cientos de MB', (t) => {
   // 🔴 rojo: con la conversación leída antes de mirar si el cuadro ya mostró el plan
   const dir = tmp('plan-vis-lecturas-');
   const lecturas = path.join(dir, 'lecturas');
   const espia = path.join(dir, 'espia.js');
   // la ruta del registro le llega por una variable: el guion no lleva ninguna adentro
   fs.writeFileSync(espia, `const fs = require('fs'); const abre = fs.openSync;
-fs.openSync = (p, ...r) => { if (/s-sin-leer\\.jsonl$/.test(String(p))) fs.appendFileSync(process.env.FAKE_READS_LOG, 'x'); return abre(p, ...r); };\n`);
+fs.openSync = (p, ...r) => { if (/s-sin-leer\\.jsonl$/.test(String(p))) fs.appendFileSync(process.env.FAKE_READS_LOG, new Error(p).stack + '\\n'); return abre(p, ...r); };\n`);
   const antes = { NODE_OPTIONS: process.env.NODE_OPTIONS, FAKE_READS_LOG: process.env.FAKE_READS_LOG };
   t.after(() => { for (const [k, v] of Object.entries(antes)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
   process.env.FAKE_READS_LOG = lecturas;
   process.env.NODE_OPTIONS = `--require ${JSON.stringify(espia)}`;
   const { r, cerrado } = aprobarConPlan('s-sin-leer', `${QUE_HACE}\n${ARCHIVOS}`, 'click');
   assert.equal(cerrado, true, `${r.stdout}\n${r.stderr}`);
-  assert.equal(fs.existsSync(lecturas), false, 'leyó la conversación');
+  // la lee entera sólo person-ok.js; el nombre de la sesión sale de sus últimos 256 KB
+  const enteras = () => (fs.existsSync(lecturas) ? fs.readFileSync(lecturas, 'utf8') : '').split('\n').filter((l) => /leerConversacion/.test(l));
+  assert.deepEqual(enteras(), []);
   // el espía ve la lectura cuando hace falta: con un «aprobado» escrito, sí se mira la conversación
   aprobarConPlan('s-sin-leer', `${QUE_HACE}\n${ARCHIVOS}`, 'mensaje');
-  assert.equal(fs.existsSync(lecturas), true, 'el espía no vio la lectura');
+  assert.notEqual(enteras().length, 0, 'el espía no vio la lectura');
 });
 
 test('PlanVisible_SinElClickEnElCuadro_NoCuenta — un «aprobado» escrito o la ventana no muestran las secciones', () => {
