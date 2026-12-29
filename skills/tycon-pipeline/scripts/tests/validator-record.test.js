@@ -105,6 +105,61 @@ test('T4 ValidatorRecord_FueraDeLaCadena_NoCuenta: la llamada y su respuesta agr
   assert.equal(r.hay, false);
 });
 
+// Claude Code escribe el pedido en la conversación mientras el freno ya corre: el freno puede leerla antes que ese renglón
+const fileOf = (sid) => path.join(HOME, '.claude', 'projects', '-repo', `${sid}.jsonl`);
+/** Saca de la conversación el renglón del pedido que se juzga y lo devuelve. */
+function takeRequest(sid) {
+  const lines = fs.readFileSync(fileOf(sid), 'utf8').trimEnd().split('\n');
+  const request = lines.pop();
+  fs.writeFileSync(fileOf(sid), `${lines.join('\n')}\n`);
+  return request;
+}
+const VALIDATED = [...escritura('w1'), validador('v1', `Validar ${RUTA}`), resultado('v1', 'limpio')];
+
+test('T10 ValidatorRecord_PedidoQueLlegaTarde_SeEspera: el renglón del pedido aparece después de la primera lectura', () => {
+  const pok = require(path.join(__dirname, '..', 'lib', 'person-ok.js'));
+  const read = pok.leerConversacion;
+  // `onRead` corre antes de cada lectura: escribe el pedido en la que elige
+  const withLateRequest = (sid, records, onRead) => {
+    conversacion(sid, records);
+    const request = takeRequest(sid);
+    let reads = 0;
+    pok.leerConversacion = (o) => { reads += 1; onRead(reads, request, fileOf(sid)); return read(o); };
+    try { return { ...consulta(sid), reads }; } finally { pok.leerConversacion = read; }
+  };
+  const onThird = (n, request, file) => { if (n === 3) fs.appendFileSync(file, `${request}\n`); };
+  const late = withLateRequest('t10a', VALIDATED, onThird);
+  assert.deepEqual([late.legible, late.hay, late.reads], [true, true, 3]);
+  // sin validar, el pedido que llega tarde no abre nada: contesta que no hay, no que no pudo leerlo
+  const unvalidated = withLateRequest('t10b', escritura('w1'), onThird);
+  assert.deepEqual([unvalidated.legible, unvalidated.hay, unvalidated.requestMissing], [true, false, undefined]);
+  // a medio escribir todavía no cuenta: se espera al renglón entero
+  const partial = withLateRequest('t10c', VALIDATED, (n, request, file) => {
+    if (n === 1) fs.appendFileSync(file, request.slice(0, 40));
+    if (n === 3) fs.appendFileSync(file, `${request.slice(40)}\n`);
+  });
+  assert.deepEqual([partial.legible, partial.hay, partial.reads], [true, true, 3]);
+});
+
+test('T11 ValidatorRecord_PedidoQueNoAparece_NoSeSabe: contesta que no encontró el pedido, sin dar por buena la validación que ve', () => {
+  conversacion('t11', VALIDATED);
+  takeRequest('t11');
+  const ask = (extra) => vr.constancia({ sesion: 't11', ruta: RUTA, repoRoot: REPO, home: HOME, pedido: 'toolu_pedido', ...extra });
+  const missing = ask({ waitMs: 0 });
+  assert.deepEqual([missing.legible, missing.hay, missing.requestMissing], [false, false, true]);
+  assert.match(missing.motivo, /pedido/);
+  // con espera, la vuelve a leer antes de contestar que no lo encontró
+  const pok = require(path.join(__dirname, '..', 'lib', 'person-ok.js'));
+  const read = pok.leerConversacion;
+  let reads = 0;
+  pok.leerConversacion = (o) => { reads += 1; return read(o); };
+  try { assert.equal(ask({ waitMs: 120 }).requestMissing, true); } finally { pok.leerConversacion = read; }
+  assert.ok(reads > 1, `leyó ${reads} vez`);
+  // sin un pedido que buscar, la punta es el último registro
+  const withoutId = ask({ pedido: undefined });
+  assert.deepEqual([withoutId.hay, withoutId.requestMissing], [true, undefined]);
+});
+
 test('T5 ValidatorRecord_RutaComoLaNombraElAgente: absoluta, relativa al repo, con ~ o sólo el nombre', () => {
   for (const [sid, nombre] of [['t5a', RUTA], ['t5b', 'specs/story-4.2-cbu-de-los-gestores.md'], ['t5c', 'story-4.2-cbu-de-los-gestores.md']]) {
     conversacion(sid, [...escritura('w1'), validador('v1', `Validar la story en \`${nombre}\`.`), resultado('v1', 'limpio')]);
