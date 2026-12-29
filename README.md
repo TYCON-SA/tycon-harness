@@ -22,7 +22,7 @@ The harness takes each agent through a defined process, step by step, and no ste
 
 Not all approvals weigh the same. What can be undone can be approved by a coordinator agent, if the organization enables it. What is delicate is always approved by a person: what the harness recognizes as production, data or security, and any change that loosens a control.
 
-For a small change, the process provides a short path, with fewer steps. To control spending, each organization chooses the AI model for each task and can set the most expensive one the reviewers may use. The site shows how much each run consumed.
+That is the full route, and not every piece of work needs it. When asking for the work, the developer picks a work mode, which says which steps it takes: all of them for something new, fewer for a small fix. What the mode leaves out is written in the pull request, and if the change touches something delicate, the reviewers come back even if the mode does not bring them. To control spending, each organization chooses the AI model for each task and can set the most expensive one the reviewers may use. The site shows how much each run consumed.
 
 Once finished, the work moves on through the continuous integration and deployment pipeline. The harness brings ready-made pipelines for some platforms; for the others, it joins the one the organization already has. There it is built, the tests are run again and it is deployed to a test environment. In the pipelines the harness brings, production is reached only with a person's approval.
 
@@ -30,7 +30,7 @@ The harness works with GitHub, Azure DevOps and GitLab (the public one or a self
 
 And none of this depends on the model not forgetting or on the developer reminding it: the controls live outside the model. For example, if an agent tries to close a story without the evidence of its tests, the harness stops it on the machine. Before the work joins the code, the continuous integration pipeline verifies that the story carries the evidence of its tests and the record of who reviewed it. If a control has to be skipped, it is recorded and the person in charge sees it. Loosening a control is always approved by a person. And every night, the harness's controls are put to the test with examples built for that purpose: what each one has to stop and what it has to let through.
 
-So each piece of work that goes through the process is left with its story, its tests, which reviewers ran and who approved what was delicate. And what comes in through the short path, or directly outside the harness, is not lost: the site counts how many changes came in without a story. When a client asks how AI is used to work on their product, everything is recorded and can be shown. The stories, the evidence of the tests and the record of the reviewers are stored in the project's own repositories.
+So each piece of work that goes through the process is left with the mode it was done in, its story if it had one, its tests, which reviewers ran and who approved what was delicate. And what comes in without a story, or directly outside the harness, is not lost: the site counts how many changes came in that way. When a client asks how AI is used to work on their product, everything is recorded and can be shown. The stories, the evidence of the tests and the record of the reviewers are stored in the project's own repositories.
 
 Each organization adjusts it to its own measure: its rules, its reviewers and who approves what.
 
@@ -62,81 +62,77 @@ steps and the words it uses.
 ## How it works
 
 **The right measure.** When a product starts it is specified in full, once —product document, architecture, epics
-and stories—; then, story by story.
+and stories—; then, one piece of work at a time.
 
-- **Size decides: story or short path.** The question: is it something small? A fix or a new feature: you ask in one
-  sentence, and when it's done you know it came out right without checking a list.
-  - **It is small** if you ask for it in one sentence, knowing it came out right only takes looking at the result and
-    running the tests, and it is one topic, in one session, without waiting on anyone outside. Examples: "the province dropdown shows the full name instead of the abbreviation" or "a button that exports this table to Excel". It
-    goes by **short path**.
-  - **It is not small** if knowing it is complete takes a list of criteria, if it takes more than one session or if it
+**You pick a work mode.** A mode is the recipe of steps for a piece of work. At the start, the harness shows you a box
+with the modes and you pick one with a click. Four come ready to use, with their names in Spanish:
+
+| Mode | What it is for | What it brings |
+|---|---|---|
+| **Funcionalidad nueva** (new feature) | Something new that someone will use | Every step. It is the default |
+| **Mejora** (improvement) | Improving something that already exists and is already used | The plan and the reviewers; it leaves out the plan review, the deep review and the live check |
+| **Cambio chico** (small change) | A small fix that does not need a story | The implementation, the tests and the pull request |
+| **Urgencia** (urgent) | Something broken that cannot wait | The same as "Cambio chico"; with a coordinating session, it goes first in the queue |
+
+- **You pick the mode, never the agent.** A coordinating session proposes one, with its reason. If nobody is there to
+  pick, the default runs. Each organization can change these modes or add its own.
+- **Does it need a story?** The box offers the same modes with a story or without one; without a story, what needs one
+  does not run, and that is stated.
+  - **It does not** if you ask for it in one sentence, knowing it came out right only takes looking at the result and
+    running the tests, and it is one topic, in one session, without waiting on anyone outside. Examples: "the province dropdown shows the full name instead of the abbreviation" or "a button that exports this table to Excel".
+  - **It is worth one** if knowing it is complete takes a list of criteria, if it takes more than one session or if it
     waits on someone outside. Example: "the dropdown loads its options from the database and remembers the last
-    choice". It goes by **story**.
-  - **If it bundles several topics**, it is not small: it is several short paths, or a story.
-  - **Risk is another matter.** A small high-risk feature also goes by short path, and the person approves it.
-  - **Except for data.** A change to where a piece of data comes from, or who can see it, goes through a story, even a
+    choice".
+  - **If it bundles several topics**, it is several fixes, or a story.
+  - **Except for data.** A change to where a piece of data comes from, or who can see it, goes with a story, even a
     small one (permissions, roles, a process's own security), unless the owner lets it through with a click; when in
     doubt, a story.
-
-  **Who decides and who checks.** Whoever opens the work judges the size, but if you work with a coordinating session,
-  you do not decide alone: the short path is approved by the coordinating session or you. The harness enforces it:
-  - Without an open short path or a story, the harness **does not let you write code**.
-  - The short path has a **file cap**: one if the coordinating session approved it, another if you did. Each organization sets the caps; by default, 5 and 8. Past it, the harness
-    **closes it** and recommends a story. To stay on the short path, you ask with a separate click, which is recorded; the coordinating session cannot.
+- **What no mode turns off.**
+  - Without a story or an open fix, the harness **does not let you write code**.
+  - If the change touches something delicate, the reviewers and the deep review are added, even if the mode does not
+    bring them.
+  - A fix without a story goes by the **short path**, with its list of files and a **cap**: one if the coordinating
+    session opened it, another if you did. Each organization sets the caps; by default, 5 and 8. Past it, the harness
+    **closes it** and recommends a story. To go on anyway, you ask with a separate click, which is recorded; the coordinating session cannot.
 - **Risk decides who approves.**
   - **High risk** is when the change touches something sensitive in the repo, such as production, a migration or
     security. Also when it brings a decision for you or your organization: scope, security, a new dependency, money,
     customers or other people. When in doubt, high risk.
   - **The coordinating session** is an agent session your team can use to approve routine work; it is not a person.
-  - **Who approves what:** you always approve the delicate work. The rest goes as the diagram shows, and the
-    coordinating session tells you when it opens a short path. Without one, you approve its part.
+  - **Who approves what:** you always approve the delicate work. A routine plan is approved by whoever the mode says:
+    you, or the automatic review if it said "approved"; your organization can ask for it to always be a person. Without a story, you always approve the plan. The rest goes as
+    the diagram shows, and the coordinating session tells you when it opens a short path.
 - **Opening the pull request is a click or a written "Aprobado".** The agent commits and pushes its own branch on its
   own; the person approves the pull request, and every push to a shared branch, with the run's evidence in front. If
   your tab asks for permissions, the yes goes in the permission window. There is no signature and no command.
 
 The harness brakes, controls and control signatures belong to whoever maintains it. The detail:
-[The right measure](guides/what-the-harness-does.md#la-medida-justa-cuánto-papel-lleva-cada-cambio) (in Spanish).
+[Work modes](guides/work-modes.en.md).
 
 ```mermaid
 flowchart TB
-  pedir(["<b>Request</b><br/>👤 You"]) --> chico{"<b>Is it something small?</b>"}
-  chico -- "Yes · Short path" --> r1
-  chico -- "No · Story" --> h1
-  subgraph corto [" "]
-    direction TB
-    r1["<b>Open the lane</b><br/>🤖 the coordinating session: normal risk, up to its cap<br/>👤 You: high risk, up to the short path cap<br/>past the cap: the harness recommends a story, or a separate click from you"] --> r0m["<b>Build the mockup</b><br/>if it has a screen · by the agent"]
-    r0m --> r1m["<b>Approve the mockup</b><br/>if it has a screen · before building<br/>👤 You"]
-    r1m --> r2["<b>Code with the test first</b><br/>at saving, the harness warns if it was reversed"]
-    r2 --> r3["<b>Run its tests</b>"]
-    r3 --> r3c["<b>Validate against the mockup</b><br/>if it has a screen · the harness compares the texts"]
-    r3c --> r4["<b>Reviewers and deep review</b><br/>only with high risk"]
-  end
-  subgraph historia [" "]
-    direction TB
-    h1["<b>Validate the story</b>"] --> h2["<b>Build the plan</b>"]
-    h2 --> h2m["<b>Build the mockup</b><br/>if it has a screen · by the agent, with the plan"]
-    h2m --> h3["<b>Approve the plan</b><br/>🤖 the coordinating session: normal risk, if the automatic review said «approved»<br/>👤 You: high risk"]
-    h3 --> h3m["<b>Approve the mockup</b><br/>if it has a screen · together with the plan<br/>🤖 or 👤 You: whoever approves the plan"]
-    h3m --> h4["<b>Code with the tests first</b>"]
-    h4 --> h5["<b>Run the tests</b>"]
-    h5 --> h6["<b>Reviewers</b><br/>picked based on the change"]
-    h6 --> h7["<b>Deep review</b><br/>not on a small low-risk story, nor on docs or tests only"]
-    h7 --> h8["<b>Live check, criterion by criterion</b><br/>👤 You sign what could not be tested live"]
-    h8 --> hq["<b>Build the QA guide</b><br/>if it can be operated by hand · by the agent"]
-    hq --> h9["<b>Validate against the mockup</b><br/>if it has a screen · the harness compares the texts"]
-  end
-  r4 --> g1["<b>Save</b><br/>👤 You: a click in the box, or a written «Aprobado»<br/>with a screen, you check the captures against the mockup"]
-  h9 --> g1
-  g1 --> g2["<b>Pull request</b><br/>CI"]
-  g2 -- "Story" --> g3["<b>Move the story to «done»</b><br/>👤 You or QA, testing with the guide"]
-  hq -.-> g3
+  pedir(["<b>Request</b><br/>👤 You"]) --> modo["<b>Pick the work mode</b><br/>👤 You, with a click"]
+  modo --> hay{"<b>Does it have a story?</b>"}
+  hay -- "Yes" --> h1["<b>Validate the story</b><br/>in new feature and improvement"]
+  hay -- "No" --> r1["<b>Open the fix</b>, with its list of files<br/>🤖 the coordinating session: normal risk, up to its cap<br/>👤 You: high risk, up to the short path cap"]
+  h1 --> h3["<b>Build and approve the plan</b><br/>in new feature and improvement<br/>🤖 the automatic review: routine work, if the mode allows it<br/>👤 You: the delicate, what the mode leaves to you and every plan without a story"]
+  r1 --> h3
+  h3 --> h3m["<b>Approve the mockup</b><br/>if it has a screen · in every mode, before building"]
+  h3m --> h4["<b>Implement, with the tests first</b><br/>in every mode"]
+  h4 --> h5["<b>Run the tests</b><br/>in every mode"]
+  h5 --> h6["<b>Reviewers</b><br/>in new feature and improvement<br/>and in any mode, if it touches something delicate"]
+  h6 --> h7["<b>Deep review</b><br/>in new feature; if it is small and routine, it asks you<br/>and in any mode, if it touches something delicate"]
+  h7 --> h8["<b>Live check</b><br/>in new feature<br/>👤 You sign what could not be tested live"]
+  h8 --> g1["<b>Prepare the pull request</b><br/>in every mode<br/>👤 You: a click in the box, or a written «Aprobado»<br/>with a screen, you check the captures against the mockup"]
+  g1 --> g2["<b>Pull request</b><br/>states the mode and what did not run · CI"]
+  g2 -- "With a story" --> g3["<b>Move the story to «done»</b><br/>👤 You or QA"]
   classDef decide fill:#2f6fde,stroke:#1f4fa8,color:#ffffff
   classDef control fill:#F15A24,stroke:#b8410f,color:#ffffff
-  class pedir,r1,r1m,h3,h3m,g1,g3 decide
-  class r3c,r4,h4,h5,h6,h7,h8,h9,g2 control
+  class pedir,modo,r1,h3,h3m,g1,g3 decide
+  class h1,h4,h5,h6,h7,h8,g2 control
 ```
 
-<sub>🟦 Someone decides: 👤 **You** · 🤖 the coordinating session · 🟧 A control that is not skipped</sub>
+<sub>🟦 Someone decides: 👤 **You** · 🤖 the harness or the coordinating session · 🟧 A control · What the mode does not bring is skipped, and that is stated</sub>
 
 The checks are one part of the cycle: they guard every step. There are two ways to start it: [on your own, on your
 machine](#start-on-your-own), or [for your team](#for-teams).

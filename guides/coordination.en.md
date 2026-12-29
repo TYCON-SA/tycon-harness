@@ -114,6 +114,10 @@ opening it checks two things, in order, and if one fails it does not open and sa
 1. The name: only letters, digits, hyphen and underscore, and not used by another live session.
 2. The cap: if as many sessions as the cap are already working, it does not open.
 
+**The owner picks the mode of each task.** Where work modes are on, the coordinator proposes one per task, with its reason
+(`coordination.js propose-modes`); the owner picks with a click and the coordinator opens the session with
+`open … --mode-choice <task>`. How, in [Work modes](work-modes.en.md).
+
 **The names of new sessions.** Without `--name` (or with `--name auto`), `open` takes the first free name from
 `coordination.session_names`. Once the list runs out, it goes on with a number: `Tero-2`, `Hornero-2`, and then
 `Tero-3`. Without that setting it does not open and asks for the name, as always; that is why «auto» no longer works
@@ -718,7 +722,7 @@ count. If they can't be measured, it says «no medido».
 
 ## The priority of a mode
 
-**Off until the work modes ship.** A profile mode with `priority: true` (out of the box, Urgent) makes its work go
+It applies where work modes are on ([Work modes](work-modes.en.md)). A profile mode with `priority: true` (out of the box, Urgent) makes its work go
 first. The priority comes from the dev's choice: the mode record of each change, or the click in the `propose-modes`
 box for a task that has no session yet. It lasts 12 hours from the choice. It applies in four places:
 
@@ -763,7 +767,8 @@ the coordinator:
 - **Approves on the owner's behalf only with «approved»** on that same plan, with `plan_review.routine_approval` (O4)
   on `review` and `plan-approval` delegated. Without a coordinator, that same «approved» of the review the session
   launches itself approves the routine plan without a click: it is enough in both cases. With `person`, a routine plan
-  is always signed by a person. Rejected or without a verdict, the plan waits. A delicate plan, and its mockup, are signed
+  is always signed by a person, with any work mode. With `review` and a mode chosen, the mode says so: in «Mejora»
+  (improvement), for example, a person signs the plan. Rejected or without a verdict, the plan waits. A delicate plan, and its mockup, are signed
   only by the owner with a click or an «approved» (also in the coordinator's tab), even if the profile names
   `plan-approval:delicada`. From that tab the command carries the quote: `marker.js complete-step approve-plan
   --approved '<the person's quote>' --for-session <session>`; without it nothing is signed and no box is shown.

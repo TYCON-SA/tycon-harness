@@ -2,8 +2,8 @@
 
 En inglés: [work-modes.en.md](work-modes.en.md).
 
-> **Hoy están apagados.** El arnés todavía no pregunta el modo, y se trabaja como siempre. Se prenden en una fecha que
-> se avisa antes. Si el arnés no te preguntó el modo, donde trabajás todavía no están prendidos.
+> **Se prenden por grupo de repos,** en una fecha que se avisa antes. Si el arnés no te preguntó el modo, donde trabajás
+> todavía no están prendidos y se trabaja como siempre.
 
 ## Qué elegís y qué te cambia
 

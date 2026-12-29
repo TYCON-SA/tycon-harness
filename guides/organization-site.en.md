@@ -496,7 +496,7 @@ done by hand in the profile repo.
 **What to do:** if a piece is unclear or something is missing, "Suggest an improvement". If a pack of your organization
 says it cannot be used, it is fixed by hand in the profile repo: until then the harness does not load it either.
 
-**Work modes (off until the day work modes ship).** With work modes on, the tab adds a selector with your organization's
+**Work modes.** With work modes on, the tab adds a selector with your organization's
 active modes, the default first; without the profile repo, the four factory modes. A mode with a problem is not offered,
 and the problem is shown above the selector. When you pick a mode, without reloading the page:
 
@@ -882,7 +882,8 @@ The sections, in the order of the screen:
   applies"; otherwise it is the same as without a coordinator. \*\* The automatic review of the plan is launched by the
   coordinator or, without one, by the session itself, and it approves a routine plan only if it says "approved" (unless
   the organization asks for the click: option O4, `plan_review.routine_approval: person`); the plan of a sensitive story
-  is always approved by the dev. Why each routine is routine, and the notes, in
+  is always approved by the dev. On a change with a work mode, whether the review is enough is set by the mode, unless
+  O4 asks for a person: that one overrides it. Why each routine is routine, and the notes, in
   `guides/owner-signatures.md`.
 
   **Where it is configured**, all in this section:
@@ -1243,7 +1244,8 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   the automatic reviews, of the plan and of the code. When each one runs, who approves it, with what reviewer and when
   the owner counts as away; the whole guide is `guides/automatic-reviews.en.md`. They live in `team-repos.json` →
   `plan_review`, `review_runner`, `deep_review` and `review`, in the profile repo; a bad value falls back to the
-  built-in only in its key. A maintainer reviews it. The options:
+  built-in only in its key. A maintainer reviews it. On a change with a work mode, the mode says whether it has each
+  review, and replaces O18; O4 on `person` overrides the mode, and on `review` the mode decides; O15 applies only if neither the repo nor the mode sets the rounds. The options:
 
 | Option | What it does | Key | Values | Built-in | When to change it |
 |---|---|---|---|---|---|
