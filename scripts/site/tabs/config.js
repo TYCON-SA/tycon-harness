@@ -884,6 +884,8 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
       exclusivo: fuentes.exclusivo || ((fn) => fn()), now: new Date(ahora()), fetch, log, aplicarSolo: false, marca: body.marca || null,
       // un repo de producto no se aplica solo, y su sección lo lee de main cada vez que se abre: no hay nada que mostrar antes
       alEntrar: null,
+      // en estos repos corre el control del modo de trabajo, que en el perfil y en operaciones no corre
+      modeRecord: { tree: (clones().perfil || {}).dir || undefined },
     });
     if (r && r.ok) lecturasDeRepo.delete(e.id);
     if (r && r.codigo === 'cambio') { const { textoActual: _t, oidActual: _o, ...cambio } = r; return cambio; }

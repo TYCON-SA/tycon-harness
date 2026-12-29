@@ -12,7 +12,9 @@
  *
  * Y T29 2.28-Healthz_FrenadoSinUltimoBueno, y T39b Nucleo_SinNube_ArrancaSinVariablesDeNube.
  * T6b Imagen_TodoLoQueCargaElSitioEstaAdentro: lo que el sitio carga (sus módulos y los lectores de Configuración) está
- *     en lo que copia la imagen (si un lector queda afuera de la imagen, la sección dice «no sabe leer»).
+ *     en lo que copia la imagen (si un lector queda afuera de la imagen, la sección dice «no sabe leer»). Las cuatro
+ *     cargas que no usa van anotadas una por una en `UNUSED_LOADS`: T6c prueba que ninguna otra pasa, y T6d que el
+ *     registro del modo se escribe con sólo los archivos de la imagen.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -115,10 +117,26 @@ test('T6 Imagen_DockerfileSinPrivilegiosNiPruebas', () => {
 });
 
 /**
- * Todo lo que el sitio puede cargar, recorrido desde sus módulos y los lectores de Configuración: cada `require('./…')`
- * y cada `path.join(__dirname, '…')` que nombra un .js (también los que se cargan tarde, adentro de una función).
+ * Las cargas que el sitio no usa, de dos archivos que sí usa: con ellos escribe el registro del modo de trabajo de un
+ * pedido. El recorrido no las sigue. Cada una es UNA carga: otra en esos archivos, o la misma pedida desde un segundo
+ * lugar, se sigue como cualquiera, y una que ya no está en su archivo da rojo. Que el registro se escribe sin ellas lo
+ * prueba T6d con sólo los archivos de la imagen.
  */
-function cargaDelSitio() {
+const UNUSED_LOADS = [
+  { from: 'scripts/lib/work-mode-choice.js', to: 'scripts/lib/owner-approvals.js', fn: 'oa', why: 'busca y gasta el click de una persona: el sitio registra el modo sin una persona, y su clon no tiene en el disco ningún registro que mirar' },
+  { from: 'scripts/lib/work-mode-choice.js', to: 'scripts/lib/owner-away.js', fn: 'ausente', why: 'mira si la persona está ausente, y el sitio ya dice que el pedido lo abre un proceso' },
+  { from: 'scripts/lib/work-mode-choice.js', to: 'scripts/lib/harness-sign.js', fn: 'marcaVale', why: 'comprueba la firma que una persona dio en su terminal, y en el sitio no hay ninguna' },
+  { from: 'scripts/lib/work-priority.js', to: 'scripts/tools/coordination.js', fn: 'sesionViva', why: 'mira si una sesión de Codex sigue viva, y el sitio sólo anota la prioridad del cambio' },
+];
+
+/**
+ * Todo lo que el sitio puede cargar, recorrido desde sus módulos y los lectores de Configuración: cada `require('./…')`
+ * y cada `path.join(__dirname, '…')` que nombra un .js (también los que se cargan tarde, adentro de una función), salvo
+ * las de `UNUSED_LOADS`. `{ files, stale }`: `stale` son las excepciones que el recorrido no encontró. `read` lee un
+ * archivo: los casos le cambian el texto.
+ */
+function cargaDelSitio({ read = (f) => fs.readFileSync(f, 'utf8') } = {}) {
+  const skipped = new Set();
   const ORG = require(path.join(ROOT, 'scripts', 'lib', 'org-config.js'));
   const raices = [];
   const recorrerDir = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) recorrerDir(p); else if (e.name.endsWith('.js')) raices.push(p); } };
@@ -138,32 +156,90 @@ function cargaDelSitio() {
     const f = pila.pop();
     if (vistos.has(f)) continue;
     vistos.add(f);
-    const t = fs.readFileSync(f, 'utf8');
+    const t = read(f);
     const dir = path.dirname(f);
     const destinos = [];
     for (const m of t.matchAll(/require\(\s*'(\.{1,2}\/[^']+)'\s*\)/g)) destinos.push(path.resolve(dir, m[1]));
     for (const m of t.matchAll(/path\.join\(\s*__dirname\s*((?:,\s*'[^']*'\s*)+)\)/g)) destinos.push(path.resolve(dir, ...[...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1])));
     for (const d of destinos) {
       const js = fs.existsSync(d) && fs.statSync(d).isFile() ? d : (fs.existsSync(`${d}.js`) ? `${d}.js` : null);
-      if (js && js.endsWith('.js') && js.startsWith(ROOT + path.sep) && !js.includes(`${path.sep}tests${path.sep}`)) pila.push(js);
+      if (!js || !js.endsWith('.js') || !js.startsWith(ROOT + path.sep) || js.includes(`${path.sep}tests${path.sep}`)) continue;
+      const unused = UNUSED_LOADS.find((x) => x.from === fromRoot(f) && x.to === fromRoot(js));
+      if (unused && !skipped.has(unused)) skipped.add(unused);
+      else pila.push(js);
     }
   }
-  return [...vistos].map((f) => path.relative(ROOT, f).split(path.sep).join('/')).sort();
+  return { files: [...vistos].map(fromRoot).sort(), stale: UNUSED_LOADS.filter((x) => !skipped.has(x)) };
 }
+const fromRoot = (f) => path.relative(ROOT, f).split(path.sep).join('/');
 
-test('T6b Imagen_TodoLoQueCargaElSitioEstaAdentro — cada archivo que el sitio carga lo copia el Dockerfile y lo deja pasar su lista', () => {
+/** De `files`, los que el Dockerfile no copia (`notCopied`) y los que su lista no deja entrar (`notAllowed`). */
+function outsideTheImage(files) {
   const df = fs.readFileSync(path.join(SITE, 'Dockerfile'), 'utf8');
   const ign = fs.readFileSync(path.join(SITE, 'Dockerfile.dockerignore'), 'utf8');
   const aRegex = (pat) => new RegExp(`^${pat.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0000/g, '.*')}${pat.endsWith('/') ? '' : '$'}`);
   const copias = df.split('\n').filter((l) => /^COPY\s/.test(l)).flatMap((l) => l.trim().split(/\s+/).slice(1, -1)).filter((x) => !x.startsWith('--')).map(aRegex);
   const pasan = ign.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('!')).map((l) => aRegex(l.slice(1)));
-  const archivos = cargaDelSitio();
-  assert.ok(archivos.includes('scripts/site/server.js') && archivos.includes('scripts/ci/check-product-parity.js'), `el recorrido encuentra el servidor y el lector de la paridad: ${archivos.join(', ')}`);
-  const sinCopiar = archivos.filter((f) => !copias.some((r) => r.test(f)));
-  const sinPasar = archivos.filter((f) => !pasan.some((r) => r.test(f)));
-  // el mensaje nombra cada archivo: el control previo al empuje (pre-push-repo-rules.js) lo cita tal cual (T-958)
-  assert.deepStrictEqual(sinCopiar, [], `el sitio carga estos archivos y el Dockerfile no los copia: ${sinCopiar.join(', ')}`);
-  assert.deepStrictEqual(sinPasar, [], `el sitio carga estos archivos y Dockerfile.dockerignore no los deja entrar: ${sinPasar.join(', ')}`);
+  return { notCopied: files.filter((f) => !copias.some((r) => r.test(f))), notAllowed: files.filter((f) => !pasan.some((r) => r.test(f))) };
+}
+
+test('T6b Imagen_TodoLoQueCargaElSitioEstaAdentro — cada archivo que el sitio carga lo copia el Dockerfile y lo deja pasar su lista', () => {
+  const { files, stale } = cargaDelSitio();
+  assert.ok(files.includes('scripts/site/server.js') && files.includes('scripts/ci/check-product-parity.js'), `el recorrido encuentra el servidor y el lector de la paridad: ${files.join(', ')}`);
+  const { notCopied, notAllowed } = outsideTheImage(files);
+  // el mensaje nombra cada archivo: el control previo al empuje (pre-push-repo-rules.js) lo cita tal cual
+  assert.deepStrictEqual(notCopied, [], `el sitio carga estos archivos y el Dockerfile no los copia: ${notCopied.join(', ')}`);
+  assert.deepStrictEqual(notAllowed, [], `el sitio carga estos archivos y Dockerfile.dockerignore no los deja entrar: ${notAllowed.join(', ')}`);
+  assert.deepStrictEqual(stale, [], `UNUSED_LOADS nombra cargas que ya no están en su archivo: sacalas (${stale.map((x) => `${x.from} → ${x.to}`).join(', ')})`);
+});
+
+test('T6c Imagen_LasExcepcionesSonUnaPorUna — una carga nueva, la misma desde un segundo lugar y una que ya no está dan rojo', () => {
+  const choice = path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js');
+  const changed = (change) => cargaDelSitio({ read: (f) => { const t = fs.readFileSync(f, 'utf8'); if (f !== choice) return t; const out = change(t); assert.notStrictEqual(out, t, 'el caso cambia el archivo'); return out; } });
+  // cada excepción nombra la función que hace la carga: una sola vez en su archivo, y en esa función
+  for (const x of UNUSED_LOADS) {
+    const t = fs.readFileSync(path.join(ROOT, x.from), 'utf8');
+    const at = t.split('\n').findIndex((l) => l.includes(`${path.basename(x.to)}')`));
+    const start = t.split('\n').slice(0, at + 1).findLast((l) => /^(async )?function |^const \w+ = \(/.test(l)) || '';
+    assert.match(start, new RegExp(`^(async )?(function|const) ${x.fn}\\b`), `${x.from}: la carga de ${x.to} la hace «${x.fn}»`);
+  }
+  // una carga nueva, sin anotar
+  assert.ok(outsideTheImage(changed((t) => `${t}\nconst extra = () => require('../tools/pending.js');\n`).files).notCopied.includes('scripts/tools/pending.js'));
+  // una anotada, pedida además desde otra función: la segunda se sigue
+  assert.ok(outsideTheImage(changed((t) => `${t}\nconst extra = () => require('./owner-away.js');\n`).files).notCopied.length > 0);
+  // una anotada que ya no está
+  const gone = changed((t) => t.replace("require('./owner-away.js')", 'null'));
+  assert.deepStrictEqual(gone.stale.map((x) => x.to), ['scripts/lib/owner-away.js']);
+});
+
+test('T6d Imagen_ElRegistroDelModoSeEscribeConLoDeLaImagen — con una carpeta que sólo trae los archivos de la imagen, el sitio escribe el registro de un pedido', () => {
+  const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+  const { imageFiles } = require('./lib/image-files.js');
+  const house = casaDePrueba('site-image-record');
+  // con el ambiente de la casa, que no trae el repo de un gancho: el clon de juguete nunca es el repo de verdad
+  const git = (...a) => { const r = spawnSync('git', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: house.env }); assert.strictEqual(r.status, 0, r.stderr); return r.stdout; };
+  try {
+    const inTheImage = imageFiles(ROOT, git('-C', ROOT, 'ls-files', '-z').split('\0').filter(Boolean)).entran.filter((f) => /\.(js|json|cjs)$/.test(f));
+    for (const x of UNUSED_LOADS.filter((u) => u.to.startsWith('scripts/tools/'))) assert.ok(!inTheImage.includes(x.to), `${x.to} no está en la imagen`);
+    const app = path.join(house.dir, 'app');
+    for (const f of inTheImage) { fs.mkdirSync(path.dirname(path.join(app, f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), path.join(app, f)); }
+    const clon = path.join(house.dir, 'clon');
+    git('init', '-q', clon);
+    git('-C', clon, 'remote', 'add', 'origin', 'https://github.com/acme/app.git');
+    const before = fs.readdirSync(house.home, { recursive: true });
+    const code = 'const [app, clon] = process.argv.slice(1); const lib = (f) => require(require("path").join(app, "scripts", "lib", f));'
+      + 'lib("modes-launch.js").MODES_FROM_PRODUCTS = "2026-10-01";'
+      + 'process.stdout.write(JSON.stringify(lib("repo-proposal.js").workModeRecord({ clon, rama: "team-config/x", date: new Date("2026-10-16T10:20:30Z") })));';
+    const r = spawnSync(process.execPath, ['-e', code, app, clon], { cwd: house.dir, encoding: 'utf8', windowsHide: true, env: { ...house.env, TYCON_SKILLS_DIR: path.join(app, 'skills'), TYCON_GUIDES_DIR: app } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.strictEqual(out.problem, undefined, out.problem);
+    assert.match(out.file.archivo, /^\.tycon\/work-mode-choices\/[0-9a-f]{64}\.json$/);
+    assert.strictEqual(JSON.parse(out.file.contenido).cambio, 'team-config/x');
+    assert.match(out.line, /^Modo de trabajo: /);
+    assert.deepStrictEqual(fs.readdirSync(house.home, { recursive: true }), before, 'nada queda en la carpeta personal');
+    assert.deepStrictEqual(fs.readdirSync(clon), ['.git'], 'ni en el clon');
+  } finally { house.limpiar(); }
 });
 
 test('T7 Codigo_SinValoresDeUnaOrganizacion', () => {

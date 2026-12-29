@@ -641,7 +641,8 @@ de Claude Code parada en la rama del pedido: `node <arnés>/scripts/lib/work-mod
 origin/<destino>`. Mide antes el núcleo de datos sobre lo que la rama cambia: si toca de dónde sale un dato, ofrece sólo
 los modos con revisores. Desde Codex, la persona lo firma en su propia terminal con la firma `work-mode` del arnés.
 El archivo que queda se commitea y se empuja a la rama. Los pedidos que abre la noche llevan su registro
-sin persona (`work-mode-choice.js record-process`, desde `open-pr-per-finding.sh`).
+sin persona (`work-mode-choice.js record-process`, desde `open-pr-per-finding.sh`). También los que abre el sitio en
+«La configuración de cada repo» (`repo-proposal.js`), desde que los modos se prenden en algún grupo de repos.
 
 ### Lo que no protege (el modo)
 

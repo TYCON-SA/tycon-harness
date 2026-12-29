@@ -7,6 +7,7 @@
  *   T21 Sitio_SeccionPorRepo_Generica            T24 Sitio_ElRestoDelYamlQuedaIgual
  *   T22 Sitio_FilaMalEscrita_NoSePropone         T25 Sitio_ValidaIgualQueElArnes
  *   T23 Sitio_ProponeElPedido                    T26 Sitio_SecretoDeProductos_SoloPedidos
+ *   T27 Sitio_ElPedidoLlevaSuModo
  *
  * Sin red: el repo del producto es un repo git local por HTTP (lib/git-http-repo.js) y la API de GitHub un servidor
  * falso en el proceso (lib/fake-github-api.js). Correos y repos inventados.
@@ -87,7 +88,7 @@ const ARCHIVOS_APP = { [YAML]: YAML_BASE, 'src/legacy/a.js': '// viejo\n', 'src/
  * El sitio con la pestaña, un repo de producto `acme/app` por HTTP con su GitHub de juguete, `acme/web` que no se puede
  * traer y `acme/profile` (el perfil, que no es de producto). `fn` recibe los ayudantes.
  */
-async function conRepo({ archivos = ARCHIVOS_APP, autoApply = false, sinSecreto = false, opciones = {} } = {}, fn) {
+async function conRepo({ archivos = ARCHIVOS_APP, autoApply = false, sinSecreto = false, workModes = null, opciones = {} } = {}, fn) {
   let api; let r; let emisor; let h;
   try {
     api = await arrancarGithubFalso({ owner: 'acme', repo: 'app' });
@@ -96,8 +97,8 @@ async function conRepo({ archivos = ARCHIVOS_APP, autoApply = false, sinSecreto 
     r = await crearRepoHttp({ raiz, nombre: 'app.git', archivos, cabecera: CAB });
     const opsDoc = { version: 1, owners: { default: LEAD }, site: { maintainers: [LEAD], ...(autoApply ? { auto_apply: true } : {}) } };
     const ops = clon({ 'operations.json': opsDoc, 'scripts/nightly/dependencies/repos.json': { repos: [{ producto: 'App', github: 'acme/app' }, { producto: 'Web', github: 'acme/web' }, { producto: 'Perfil', github: 'acme/profile' }] } });
-    const perfil = clon({ 'team-repos.json': { version: 1, public: GH('harness'), profile: GH('profile'), operations: GH('ops') } });
-    const fuentes = H.fuentesFijas({ config: opsDoc, personas: { informados: null, repos: null } });
+    const perfil = clon({ 'team-repos.json': { version: 1, public: GH('harness'), profile: GH('profile'), operations: GH('ops'), ...(workModes ? { work_modes: workModes } : {}) } });
+    const fuentes =H.fuentesFijas({ config: opsDoc, personas: { informados: null, repos: null } });
     fuentes.clones = () => ({ operaciones: { dir: ops }, perfil: { dir: perfil } });
     fuentes.dirBuzon = tmp('site-repo-config-buzon-');
     fuentes.exclusivo = (f) => f();
@@ -412,4 +413,43 @@ test('T26 Sitio_SecretoDeProductos_SoloPedidos — con auto_apply prendido igual
     assert.strictEqual(api.st.pedidos.length, 1);
     assert.ok(!api.st.pedidos[0].merged_at, 'el pedido queda abierto');
   });
+});
+
+// ── T27 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('T27 Sitio_ElPedidoLlevaSuModo — con los modos prendidos, el pedido a un producto lleva el registro del predeterminado de la organización; apagados, sólo el archivo', { skip: SIN_BACKEND, timeout: 90000 }, async () => {
+  const ML = require(path.join(ROOT, 'scripts', 'lib', 'modes-launch.js'));
+  const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+  const RH = require(path.join(ROOT, 'scripts', 'lib', 'real-home.js'));
+  const { ES_REGISTRO, verificarRegistro } = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
+  const own = { ...JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === WM.DEFAULT_ID))), name: 'Trabajo completo' };
+  const before = [ML.MODES_FROM_PRODUCTS, RH.casaDeLaCuenta];
+  // la carpeta personal del servidor no se toca: quien la pida se queda sin respuesta
+  RH.casaDeLaCuenta = () => { throw new Error('el sitio no anota nada en la carpeta personal del servidor'); };
+  try {
+    for (const from of [null, '2026-10-01']) {
+      ML.MODES_FROM_PRODUCTS = from;
+      await conRepo({ workModes: { [WM.DEFAULT_ID]: own } }, async ({ repoDe, post, idDe, r, api }) => {
+        const id = await idDe('app');
+        const app = (await repoDe(id)).json;
+        const prop = (await post('repo/proponer', { id, clave: 'deprecated', valor: { ...deprecatedDe(app).valor, edit: 'block' }, oid: app.oid })).json;
+        assert.strictEqual(prop.ok, true, JSON.stringify(prop));
+        assert.match(prop.message, /^Pull request abierto: /);
+        const rama = r.empujes.at(-1).ref.replace('refs/heads/', '');
+        const files = g(r.bare, 'diff-tree', '--no-commit-id', '--name-only', '-r', rama).split('\n');
+        const body = api.llamadas.filter((l) => l.method === 'POST' && /\/pulls$/.test(l.ruta)).at(-1).cuerpo.body;
+        if (!from) {
+          assert.deepStrictEqual(files, [YAML], 'apagados, el pedido es el de siempre');
+          assert.doesNotMatch(body, /modo de trabajo/i);
+          return;
+        }
+        const [record, ...rest] = files.filter((f) => f !== YAML);
+        assert.ok(files.includes(YAML) && ES_REGISTRO.test(record) && !rest.length, JSON.stringify(files));
+        const reg = JSON.parse(r.archivoEn(rama, record));
+        assert.deepStrictEqual([reg.nombre, reg.como, reg.sin_persona_por, reg.cambio], ['Trabajo completo', 'sin-persona', 'proceso', rama]);
+        assert.strictEqual(verificarRegistro({ texto: r.archivoEn(rama, record) }).ok, true);
+        assert.match(body, /^Modo de trabajo: Trabajo completo · /m);
+      });
+    }
+  } finally { [ML.MODES_FROM_PRODUCTS, RH.casaDeLaCuenta] = before; }
 });

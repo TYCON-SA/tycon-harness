@@ -70,6 +70,7 @@ const TEXTOS = {
   'rp.noSubi': { es: 'no pude subir la rama {rama} ({error})', en: 'I could not push the {rama} branch ({error})' },
   'rp.noAbri': { es: 'El cambio subió a la rama {rama}, pero no pude abrir el pull request ({motivo}). Abrilo desde: {manual}', en: 'The change was pushed to the {rama} branch, but I could not open the request ({motivo}). Open it from: {manual}' },
   'rp.abierto': { es: 'Pull request abierto: {enlace}', en: 'Request opened: {enlace}' },
+  'rp.abiertoSinModo': { es: 'Pull request abierto, sin el registro del modo de trabajo: su control puede frenarlo. {enlace}', en: 'Request opened, without its work mode record: its control may block it. {enlace}' },
   'rp.githubNoAprueba': { es: 'No se pudo aplicar solo: el repo pide una aprobación y no deja el auto-merge ({motivo}). El pull request queda para aprobar: {enlace}', en: 'It could not be applied automatically: the repository requires an approval and does not allow auto-merge ({motivo}). The request is waiting for approval: {enlace}' },
   'rp.githubAutoMerge': { es: 'El repo pide la aprobación de otra persona: el pull request quedó con auto-merge y entra solo en cuanto alguien lo apruebe y pasen sus chequeos: {enlace}', en: 'The repository requires someone else to approve: the request has auto-merge on and goes in as soon as someone approves it and its checks pass: {enlace}' },
   'rp.pipelineNoReconocido': { es: 'no reconozco el pipeline: el número de la definición en Azure DevOps (o proyecto/número si es de otro proyecto), o dueño/repo en GitHub', en: 'I do not recognize the pipeline: the definition number in Azure DevOps (or project/number if it is from another project), or owner/repo on GitHub' },
@@ -462,10 +463,36 @@ const lineasDe = (cuerpo) => String(cuerpo || '').split('\n').map((l) => l.repla
 /**
  * El cuerpo del pedido. La marca de la propuesta va en la PRIMERA línea: Azure DevOps corta la descripción al listar
  * pedidos y una marca al final se perdería con un cuerpo largo; quien busca el pedido por su marca la lee de ahí.
+ * `modeRecord`: lo que dio `workModeRecord`, para decir con qué modo va el pedido, o que va sin su registro.
  */
-function cuerpoDelPedido({ secciones = [], quien, aplicarSolo = false, marca = null }) {
+function cuerpoDelPedido({ secciones = [], quien, aplicarSolo = false, marca = null, modeRecord = {} }) {
   const resto = `Secciones cambiadas: ${secciones.length ? secciones.join(', ') : 'sin detallar'}. Pedido por ${quien || 'alguien'} desde el sitio.${aplicarSolo ? ' Lo aplica el sitio solo: la organización tiene prendida «los cambios de un mantenedor se aplican solos» (site.auto_apply en operations.json).' : ''}`;
-  return marca ? `${LINEA_DE_MARCA}${marca}\n${resto}` : resto;
+  // el renglón del modo va solo y tal cual: el control del pedido lo compara con el del registro
+  const mode = modeRecord.line ? `\n\n${modeRecord.line}\nEl registro del modo lo agrega el sitio: quien pidió el cambio eligió un ajuste, no un modo de trabajo. Si este repo todavía no usa los modos, ese archivo no cambia nada.`
+    : modeRecord.problem ? `\n\nEste pull request va sin el registro del modo de trabajo: el sitio no lo pudo escribir (${modeRecord.problem}). Si este repo ya usa los modos, su control lo frena hasta que una persona elija uno.` : '';
+  return `${marca ? `${LINEA_DE_MARCA}${marca}\n` : ''}${resto}${mode}`;
+}
+
+/**
+ * El registro del modo de trabajo de un pedido a un repo donde corre el control del modo: el predeterminado de `tree` (la
+ * carpeta del perfil del equipo; sin ella, el de fábrica), abierto por un proceso, como en los pedidos de la noche. Se
+ * escribe desde que los modos se prendieron en algún grupo de repos, sin preguntar en cuál está éste: el sitio no lo
+ * puede saber, y donde siguen apagados el control no mira ese archivo. `{ file, line }`, el archivo para el commit y su
+ * renglón para el texto; `{ problem }` si no se pudo escribir; `{}` con los modos apagados.
+ */
+function workModeRecord({ clon, rama, date, tree }) {
+  let box = null;
+  try {
+    const gate = require('./work-mode-gate.js');
+    const choice = require('./work-mode-choice.js');
+    box = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-proposal-mode-'));
+    // `casa` temporal: lo que el registro anota de más en la carpeta personal no queda en la del servidor
+    const r = choice.recordProcess({ repo: clon, cambio: rama, destino: path.join(box, 'record'), casa: path.join(box, 'home'), tree, ahora: date.getTime(), fase: gate.faseDe({ hoy: date.toISOString().slice(0, 10) }) });
+    if (r.apagado) return {};
+    if (!r.ok) throw new Error(r.motivo);
+    return { file: { archivo: `${gate.CARPETA}/${path.basename(r.archivo)}`, contenido: fs.readFileSync(r.archivo, 'utf8') }, line: choice.renglonDe(r.registro) };
+  } catch (e) { return { problem: String((e && (e.code || e.message)) || 'error').replace(/\s+/g, ' ').slice(0, 200) }; }
+  finally { try { if (box) fs.rmSync(box, { recursive: true, force: true }); } catch { /* una carpeta temporal que no se borra no frena el pedido */ } }
 }
 
 /**
@@ -633,9 +660,11 @@ function enlaceManual(remote, rama) {
  * `alEntrar(archivos)` corre cuando el cambio entró en main (`aplicado`), fuera del candado, con
  * `[{ archivo, contenido, antes }]` (`antes`: la versión que se pisó): el sitio lo usa para mostrar lo escrito en el
  * momento (`escrito` de scripts/site/sources.js). Si falla, se dice en el registro y la respuesta no cambia.
+ * `modeRecord: { tree }`, sólo para un repo donde corre el control del modo de trabajo: suma al mismo commit el registro
+ * de `workModeRecord` y su renglón al texto. Si no se puede escribir, el pedido se abre igual y lo dice.
  * `esperar(ms)` se inyecta para las pruebas.
  */
-async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, archivos: varios = null, idCorto, secciones = [], quien, credencial, remote, urlBase, exclusivo = (fn) => fn(), now, git = 'git', fetch: f, log = () => {}, aplicarSolo = false, marca = null, titulo: tituloPropio = null, alEntrar = null, esperar = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, archivos: varios = null, idCorto, secciones = [], quien, credencial, remote, urlBase, exclusivo = (fn) => fn(), now, git = 'git', fetch: f, log = () => {}, aplicarSolo = false, marca = null, titulo: tituloPropio = null, alEntrar = null, modeRecord = null, esperar = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   if (!remote || (remote.platform !== 'azure' && remote.platform !== 'github')) return { ok: false, codigo: 'plataforma_desconocida', message: M('rp.sinPlataforma') };
   const cred = credenciales(credencial);
   if (!cred.git || !cred.api) return { ok: false, codigo: 'sin_credencial', message: M('rp.sinCredencial') };
@@ -705,10 +734,12 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
     const envIndice = { ...env, GIT_INDEX_FILE: indice };
     const fecha = fechaDe(now).toISOString();
     const envCommit = { ...envIndice, ...AUTOR, GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha };
+    const mode = modeRecord ? workModeRecord({ clon, rama, date: fechaDe(now), tree: modeRecord.tree }) : {};
+    if (mode.problem) registrar(`propuesta de ${archivo}: va sin el registro del modo de trabajo (${mode.problem})`);
     let sha;
     try {
       const pasos = [['read-tree', punta]];
-      for (const x of lista) {
+      for (const x of mode.file ? [...lista, mode.file] : lista) {
         const blob = await correr(['hash-object', '-w', '--stdin'], { cwd: clon, env, input: x.contenido });
         if (blob.status !== 0) return { ok: false, codigo: 'git', message: M('rp.noGuarde', { error: fallaGit(blob, 'git hash-object') }) };
         pasos.push(['update-index', '--add', '--cacheinfo', `100644,${String(blob.stdout).trim()},${x.archivo}`]);
@@ -736,7 +767,7 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
 
     // 6. el pedido (uno por archivo, con las secciones)
     // con la opción de aplicar solo, el pedido dice quién lo pidió y que lo aplica el sitio (el registro de quién lo hizo)
-    const cuerpo = cuerpoDelPedido({ secciones, quien, aplicarSolo, marca });
+    const cuerpo = cuerpoDelPedido({ secciones, quien, aplicarSolo, marca, modeRecord: { ...mode, problem: mode.problem && tapar(mode.problem, secretos) } });
     const pedido = await abrirPedido({ remote, cred, urlBase, rama, titulo, cuerpo, fetch: f, secretos });
     if (!pedido.ok) {
       const manual = enlaceManual(remote, rama);
@@ -744,7 +775,7 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
       return { ok: false, codigo: 'pedido_no_abierto', rama, manual, message: M('rp.noAbri', { rama, motivo: tapar(pedido.motivo, secretos), manual }) };
     }
     registrar(`propuesta de ${archivo}: pedido abierto ${pedido.enlace}`);
-    if (!aplicarSolo) return { ok: true, rama, enlace: pedido.enlace, message: M('rp.abierto', { enlace: pedido.enlace }) };
+    if (!aplicarSolo) return { ok: true, rama, enlace: pedido.enlace, message: M(mode.problem ? 'rp.abiertoSinModo' : 'rp.abierto', { enlace: pedido.enlace }) };
     const aplicado = remote.platform === 'github'
       ? await aplicarEnGithub({ remote, cred, urlBase, fetch: f, secretos, pedido, sha, titulo, rama })
       : await aplicarPedido({ remote, cred, urlBase, fetch: f, secretos, pedido, sha, titulo, quien, rama, esperar });
@@ -1009,4 +1040,4 @@ async function camposDelTipo({ tipo, ...opts }) {
 }
 
 module.exports = {
-  TEXTOS, remoteOf, stagesPropuestos, pipelinesDelProyecto, tiposDePedido, camposDelTipo, dondeLeerPedidos, porQueNoSeLeenPedidos, nombreDeOrganizacion, enlaceArchivo, politicaDeRevision, pedidoAbierto, pedidosAbiertos, archivosDelPedido, estadoDelPedido, destinoDeTareas, enlaceDeTarea, esRamaDe, pedidoDeMarca, cuerpoDelPedido, FORMA_DE_MARCA, proponer, leerDeMain, leerArchivosDeMain, correrGit, enlaceManual, stamp, NO_PERMISSION, TIPO_REVISORES_AZURE };
+  TEXTOS, remoteOf, stagesPropuestos, pipelinesDelProyecto, tiposDePedido, camposDelTipo, dondeLeerPedidos, porQueNoSeLeenPedidos, nombreDeOrganizacion, enlaceArchivo, politicaDeRevision, pedidoAbierto, pedidosAbiertos, archivosDelPedido, estadoDelPedido, destinoDeTareas, enlaceDeTarea, esRamaDe, pedidoDeMarca, cuerpoDelPedido, workModeRecord, FORMA_DE_MARCA, proponer, leerDeMain, leerArchivosDeMain, correrGit, enlaceManual, stamp, NO_PERMISSION, TIPO_REVISORES_AZURE };
