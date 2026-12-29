@@ -49,9 +49,11 @@ const linea = (que) => `${JSON.stringify({ que, cuando: '2026-12-06T12:00:00Z', 
 const ROSTER = { version: 1, story: '9.9', implementer: { kind: 'sesion-principal', session_id: 's1' },
   reviewers: [{ agent: 'tycon-plugin-security-basics', kind: 'subagente', model: 'opus' }], iterations: 1, registro_aprobaciones: 1 };
 
+/** El entorno de una corrida sin modo: con las fechas de los modos apagadas, porque prendidas el arranque pide elegir uno. */
+const sinModos = () => ({ NODE_OPTIONS: MR.cuentaDePrueba('', MR.llave({ dir: MR.tmp('pm-fechas-'), prendida: false }).NODE_OPTIONS).NODE_OPTIONS });
 /** Una corrida abierta en el modo `nombre` (o sin modo), que llegó a los revisores: su carpeta y su lista de revisores. */
 function corrida(sid, nombre) {
-  const E = MR.entorno({ modos: MODOS, nombre });
+  const E = MR.entorno({ modos: MODOS, nombre, env: nombre ? {} : sinModos() });
   if (nombre) { git(E.dir, 'add', '.tycon'); git(E.dir, 'commit', '-q', '-m', 'el modo de la rama'); }
   const a = E.arrancar(sid);
   assert.equal(a.status, 0, a.stderr + a.stdout);

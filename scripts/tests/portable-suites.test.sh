@@ -633,6 +633,16 @@ function motivosNode(renglones) {
 // lanzando suites y reteniendo memoria. Al recibir la señal, o al quedar sin el bash que lo lanzó, mata el grupo de
 // cada suite en curso y sale sin lanzar otra.
 const enCurso = new Map();
+// Lo que está corriendo, en un renglón de `running.txt` de la carpeta de la CI pública: la salida de este guion va a un
+// archivo hasta el final, y una parte lenta o cortada a mano no decía qué corría (T-2448). public-ci.sh lo muestra cada
+// minuto. Segundos que no avanzan entre dos renglones dicen que el que reparte está trabado, no una suite. No poder
+// escribirlo no cambia el veredicto.
+const RUNNING_FILE = process.env.TYCON_PUBLIC_CI_OUT ? path.join(process.env.TYCON_PUBLIC_CI_OUT, 'running.txt') : '';
+function writeRunning() {
+  const names = [...enCurso.values()].map((x) => `${x.s} (${seg(Date.now() - x.t0)})`);
+  try { fs.writeFileSync(RUNNING_FILE, `${TOTAL - cola.length - names.length} de ${TOTAL} · corren: ${names.join(', ')}\n`); } catch (_) { /* es sólo un aviso */ }
+}
+if (RUNNING_FILE) setInterval(writeRunning, 5000).unref();
 function cortar(motivo, codigo) {
   const sinTerminar = [...enCurso.values()].map((x) => ({ s: x.s, ms: Date.now() - x.t0 }));
   for (const p of enCurso.keys()) {
