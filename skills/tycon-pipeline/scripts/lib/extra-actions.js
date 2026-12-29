@@ -63,7 +63,7 @@ function stepName(paso) { return RM.stepName(paso); }
 /** «antes de Programar», «después de Armar el plan». */
 const cuando = (paso, momento) => `${MOMENTO_TEXTO[momento] || momento} ${stepName(paso)}`;
 const APAGADO = 'el paso está apagado en este modo: corre cuando se prenda';
-const SIN_CARPETA ='esta corrida no tiene carpeta de la ejecución: corré `pipeline.js start`, que se la pone';
+const SIN_CARPETA = 'esta corrida no tiene carpeta de la ejecución: corré `pipeline.js start`, que se la pone';
 
 /** El paso que sigue en la corrida: el primero pendiente, sin contar el Arranque ni los de bandera; null si no queda ninguno. */
 function nextStep(marker) {
