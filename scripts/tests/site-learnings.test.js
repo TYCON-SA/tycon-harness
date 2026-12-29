@@ -192,7 +192,7 @@ test('T8 4.13-Tab_ListsPendingWithNumbersAndSuggestion @story-4.13 @ac-9 @ac-10 
     assert.strictEqual(m.noche.fecha, '2026-11-16');
     assert.strictEqual(m.noche.estado, 'medido');
     assert.match(m.noche.modelo, /gemma4:31b/);
-    assert.strictEqual(m.noche.sinRedactar, 1);
+    assert.strictEqual(m.noche.enAnalisis, null, 'el informe no lo midió y ninguna espera con archivo');
     // el historial: 30 días, sin la decidida hace 31 o más
     assert.deepStrictEqual(m.historial.map((x) => x.huella).sort(), [H4, H5]);
     const h4 = m.historial.find((x) => x.huella === H4);
@@ -908,17 +908,37 @@ test('T16 4.14-Send_UpTo200_201Is400 @story-4.14 @ac-16 — 200 decisiones en un
   });
 });
 
-test('T17 4.14-NightLine_ShowsFilteredCount @story-4.14 @ac-17 — la línea de la noche dice cuánto dejó afuera y qué quedó sin redactar', async () => {
-  const informe = { ...INFORME, sin_redaccion: { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 }, filtradas: { conteo_sin_leccion: 2, carpeta_de_trabajo: 4, ruta_de_una_maquina: 1, un_solo_proyecto: null },
-    en_espera_por: { tope: 9, fallo: 1, sin_modelo: 0, sin_llave: 2 } };
+test('T17 4.14-NightLine_ShowsFilteredCount @story-4.14 @ac-17 — la línea de la noche dice cuánto dejó afuera y cuántas esperan el análisis', async () => {
+  const informe = { ...INFORME, filtradas: { conteo_sin_leccion: 2, carpeta_de_trabajo: 4, ruta_de_una_maquina: 1, un_solo_proyecto: null }, en_espera: 12 };
   await conSitio({ ops: { '.dashboard/instincts/instintos-2026-11-16.json': json(informe) } }, async ({ pagina, seccion }) => {
     const s = seccion((await pagina()).texto);
     assert.match(s, /Dejó afuera 7 por ruido/);
-    assert.match(s, /quedaron 3 sin redactar/, 'cuenta las que esperan por llave, modelo o falla, no las del tope');
+    assert.match(s, /esperan el análisis, sin mostrarse: 12\./, 'las que esperan sin archivo');
   });
-  await conSitio({}, async ({ pagina, seccion }) => assert.match(seccion((await pagina()).texto), /Dejó afuera \? por ruido/));
-  const { sin_redaccion: _s, ...sinClaves } = INFORME;
-  await conSitio({ ops: { '.dashboard/instincts/instintos-2026-11-16.json': json(sinClaves) } }, async ({ pagina, seccion }) => assert.match(seccion((await pagina()).texto), /quedaron \? sin redactar/));
+  await conSitio({}, async ({ pagina, seccion }) => {
+    const s = seccion((await pagina()).texto);
+    assert.match(s, /Dejó afuera \? por ruido/);
+    assert.match(s, /sin mostrarse: \?\./, 'lo que no se midió no es 0');
+  });
+});
+
+// T-2437: lo que la noche no terminó de analizar no se muestra, no suma en el menú y no se puede decidir; se dice cuántas son
+// 🔴 Falla con: mostrar o contar una `en_analisis`, dejar decidirla, o callar cuántas esperan (también si la noche no midió).
+test('T2437f Tab_InAnalysis_NotShownNotCounted_SaysHowMany @T-2437', async () => {
+  const ESPERA = { [`inbox/instincts/propuestas/${H6}.json`]: json(prop(H6, { estado: 'en_analisis' })), [`inbox/instincts/propuestas/${H7}.json`]: json(prop(H7, { estado: 'en_analisis', redaccion: REGLA('cuando x', 'hacer y') })) };
+  await conSitio({ ops: { ...ESPERA, '.dashboard/instincts/instintos-2026-11-16.json': json({ ...INFORME, en_espera: 3 }) } }, async ({ h, lead, pagina, modelo, seccion, enviar, apiOps }) => {
+    assert.deepStrictEqual(cuerpo(await modelo()).pendientes.map((p) => p.huella), [H2, H1, H3]);
+    const s = seccion((await pagina()).texto);
+    assert.ok(!s.includes(H6) && !s.includes(H7), 'ninguna de las dos se muestra');
+    assert.match(s, /sin mostrarse: 5\./, 'dos con archivo y tres sin archivo');
+    assert.ok((await h.pedir('/', { cookie: lead })).texto.includes('Aprendizajes (3)'), 'el menú no las cuenta');
+    const r = cuerpo(await enviar({ marca: MARCA(), decisiones: [{ huella: H7, accion: 'reject', motivo: 'ruido' }] }));
+    assert.strictEqual(r.codigo, 'nada_que_enviar');
+    assert.strictEqual(apiOps.st.pedidos.length, 0);
+  });
+  await conSitio({ ops: { ...ESPERA, '.dashboard/instincts/instintos-2026-11-16.json': json({ ...INFORME, estado: 'no_medido', motivo: 'sin_dias', en_espera: null }) } }, async ({ pagina, seccion }) => {
+    assert.match(seccion((await pagina()).texto), /sin mostrarse: 2\./, 'una noche que no midió no las calla');
+  });
 });
 
 // E1-E3 en un navegador de verdad: el cliente de la pestaña sólo se puede medir ahí. Playwright no es una dependencia del

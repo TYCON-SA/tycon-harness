@@ -124,7 +124,7 @@ installed, with its connection to the mailbox and the model's key, is in `pipeli
   more it is a **team** proposal; with a single one, a **one-person** proposal, which the tab shows apart as «good for
   everyone?» and, if approved, becomes a team rule. New one-person proposals do not go through the team drafting: the
   model looks at them apart, up to 30 per night with the most repeated first, and says whether it is a good idea even
-  though a single person saw it. A good one stays pending, marked «to review» with the reason, and is drafted another
+  though a single person saw it. A good one stays in analysis, marked «to review» with the reason, and is drafted another
   night; the others are discarded with the reason. The ones that do not get in, or that the model did not answer, wait.
   People and machines are counted, never named: the email does not leave the night, and a machine with no readable
   owner counts as one person.
@@ -142,19 +142,24 @@ installed, with its connection to the mailbox and the model's key, is in `pipeli
   the night, `scripts/lib/nightly-call.js` (the finding cards and the office topics use it too), and the key never shows
   up in what is written. Which combinations exist and how to move from the old form: `guides/organization-site.en.md`,
   the «nightly process» row. At most 20 per night, first the
-  pending ones without wording and then the new ones. What the model writes goes through a review against what was
+  ones waiting without wording and then the new ones. What the model writes goes through a review against what was
   already decided and the harness catalog, and through the recorder's sanitizing.
 - **A new proposal is born written** or discarded with its reason, in `inbox/instincts/propuestas/<huella>.json` in the
   operations repo. What did not make it (because of the cap, without a model, without a key or with the model down) waits
-  without a file for another night, and the report counts it by cause. What was decided is not proposed again or
-  touched. What was already pending is not discarded on its own either: a person decides it.
-- **It recommends approving or rejecting each pending one**, with its reason, in
+  without a file for another night, and the report counts it by cause. What a person decided is not proposed again
+  or touched.
+- **It recommends approving or rejecting each one**, with its reason, in
   `.dashboard/instincts/recomendaciones.json`. What falls under a rule is recommended for rejection without calling the
-  model; the model recommends the rest, up to 30 per night, in a call separate from the one that writes. Recommending
-  does not change any proposal file, so it does not conflict with an open decisions pull request.
+  model; the model recommends the rest, up to 30 per night, in a call separate from the one that writes.
+- **Only what it recommends approving reaches a person**, as `pendiente` (pending). What it recommends rejecting becomes
+  `descartada` (discarded), kept with its reason, and is not proposed again; if it came from a single person and two
+  people repeat it later, it is looked at again. What still lacks its rule or its recommendation stays `en_analisis` (in
+  analysis): the tab does not show it, but says how many there are. If it stops repeating before it has its rule, it is discarded, and
+  comes back if it repeats again. A model failure never discards: that proposal waits
+  for another night.
 - **A project asks for its own rules** with its name in `proyectos-con-reglas.json`, in the instincts mailbox folder of
   the operations repo (`{ "proyectos": ["<nombre de la carpeta del repo>"] }`), by pull request. What the nightly
-  processes had discarded for it because of that rule goes back to pending.
+  processes had discarded for it because of that rule is analyzed again.
 - **The nightly report** stays in `.dashboard/instincts/` of the operations repo, with the tokens the model provider
   reported.
 - **The morning summary** adds the line «aprendizajes: …» (learnings: …) with the new proposals and those waiting for

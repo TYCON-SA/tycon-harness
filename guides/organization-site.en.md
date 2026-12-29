@@ -305,16 +305,17 @@ explanation.
 **What it answers:** what does the team do over and over that is worth turning into a rule for everyone?
 
 Only for **maintainers**. Every night, the team instincts review counts what keeps repeating across the machines (those
-with learnings turned on in the team profile) and leaves one proposal per pattern in the operations repo. Next to the
-name, in the menu, is how many are waiting for your decision, for example "Learnings (3)".
+with learnings turned on in the team profile) and leaves one proposal per pattern in the operations repo. Only what
+that review finished analyzing and recommends approving reaches you, with its rule written; what it recommends rejecting
+is discarded with its reason. Next to the name, in the menu, is how many are waiting for your decision, for example
+"Learnings (3)".
 
-**What you see.** At the top, the last night: the day, whether it measured, which model wrote the wording, how many were
-left without wording and how many it left out as noise. Below, the proposals to decide, first those seen on more machines
+**What you see.** At the top, the last night: the day, whether it measured, which model wrote the wording, how many are
+still being analyzed, not shown, and how many it left out as noise. If the ones being analyzed grow night after night,
+the review is not finishing: check whether the nightly model answers. Below, the proposals to decide, first those seen on more machines
 and then those that repeat more. Each card says what repeats (the tool, the pattern and the repo), on how many machines,
-how many times and between which days, and the suggested rule with its confidence, or "no wording" and why. It also says
-whether the night recommends approving or rejecting it and why, with the recommended button **highlighted**, as in
-Maintenance: the reason comes from a fixed rule or from the model that reviews every night, and with no recommendation,
-the card says why. It never says which machine or which person did it. If the proposal suggests a harness piece (a reviewer, a skill, a hook or a guide), the card has **Propose
+how many times and between which days, and the suggested rule with its confidence. It also says why the
+model that reviews every night recommends approving it, with the recommended button **highlighted**, as in Maintenance. It never says which machine or which person did it. If the proposal suggests a harness piece (a reviewer, a skill, a hook or a guide), the card has **Propose
 to the harness**, which opens a new issue on the public repo with the draft written: you send it, with your account. At
 the bottom, closed at first, the history of the last 30 days: who decided, when, the approved text or the reason for the
 rejection. Each approved one says whether it is **in the profile** or **did not reach the profile** (for example,
@@ -323,10 +324,9 @@ request again.
 
 **How you decide.** As in Maintenance: you mark **Approve** or **Reject** on each card (the marks stay in the browser)
 and at the end **Send for approval**. Approve opens the suggested rule so you can correct it: what goes to the team is
-the text you confirm, in one line. A proposal without wording asks you to write it. Reject asks for a reason, in one
-line. To decide many at once, **Follow the recommendations** marks each card with what the night recommends (the approval
-with its rule and the rejection with its reason, both editable). With each card's **Select** box, or **Select all for** a
-rule, you gather several, and **Reject the selected ones** marks them with one reason. None of this sends anything: you
+the text you confirm, in one line. Reject asks for a reason, in one line. To decide many at once, **Follow the
+recommendations** marks each card to approve, with its rule editable. With each card's **Select** box you gather several,
+and **Reject the selected ones** marks them with one reason. None of this sends anything: you
 review and only then **Send for approval**, up to 200 decisions at a time. Sending opens at most two requests:
 
 1. with approved ones, one to the profile repo, which adds each rule to the `team-learnings.md` block of a pack the
