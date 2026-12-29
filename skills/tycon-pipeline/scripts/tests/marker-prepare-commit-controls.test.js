@@ -275,7 +275,8 @@ test('PrepararElPedido_OtroRegistroDelModo_FrenaYNoSeSuma @story-9.24', { skip: 
   fs.appendFileSync(path.join(deOtraMaquina.repo, 'specs', 'story-9.9-foto.md'), `\n## Dev Agent Record\n\n### File List\n\n- \`${suyo}\`\n`);
   const otraVez = deOtraMaquina.correr([path.join(__dirname, '..', 'marker.js'), 'complete-step', 'prepare-commit', '--out-of-order']);
   assert.strictEqual(otraVez.status, 0, otraVez.stderr);
-  assert.ok(sh(deOtraMaquina.repo, 'ls-tree', '-r', '--name-only', 'HEAD').includes(suyo));
+  const cerrado = JSON.parse(fs.readFileSync(path.join(deOtraMaquina.home, '.claude', '.tycon-pipeline', 'active', 's-foto.json'), 'utf8'));
+  assert.ok(sh(deOtraMaquina.repo, 'ls-tree', '-r', '--name-only', cerrado.prepareCommitHuellas[0].arbol).includes(suyo), 'en la foto del pedido');
   // otro git tiene tomado lo que se prepara: el registro no entra al commit, y el cierre lo dice con su causa
   const tomado = cierrePorMarker(t, { fechas: [true, true], previo: elige('Funcionalidad nueva'), antes: (d) => fs.writeFileSync(path.join(d, '.git', 'index.lock'), '') });
   assert.strictEqual(tomado.r.status, 2, tomado.salida);
