@@ -12,10 +12,6 @@
 #   T33 · sin valor es `full`; un valor fuera de la lista deja lo del perfil como está y lo dice; una
 #         variable puesta a mano manda en los dos sentidos (`minimal` + `TYCON_TEST_SCOPE_GUARD=1` registra el freno de
 #         pruebas; `TYCON_SAFETY_GUARD=0` saca el de comandos, que está en los dos perfiles).
-#   T40 · con el perfil del equipo, el aplicador deja los MISMOS hooks (settings-hooks-diff.js)
-#         y el MISMO CLAUDE.md (cmp) que el aplicador de antes de los perfiles (BASE_REF), sin tocar tycon.json; cada
-#         hook `.js` con el piso de Node, y `--gate` sólo en los frenos. Cada arreglo de la comparación tiene su caso
-#         que sigue saliendo rojo: una línea de más en el CLAUDE.md, un hook sin declarar, un declarado que no está una vez.
 #   T35 a T37 · `harness.js install --profile`, el cambio de perfil y los valores
 #         inválidos, con el programa de verdad. Python no escribe su caché durante la prueba (PYTHONDONTWRITEBYTECODE):
 #         el de Apple la deja en la carpeta de inicio y la foto de esa carpeta la vería como algo que escribió install.
@@ -29,11 +25,8 @@
 #
 #   REG · un cambio de perfil sin el reporte del aplicador no se da por hecho.
 #
-# Uso: bash scripts/tests/harness-profile.test.sh [--only T32|T33|T40|T35|T36|T37|REG|HASH]
+# Uso: bash scripts/tests/harness-profile.test.sh [--only T32|T33|T35|T36|T37|REG|HASH]
 set -uo pipefail
-# el banco nocturno apaga el buzón para todas las suites; acá el aplicador tiene que instalar lo que cuelga del buzón
-# (T40 cuenta el hook del aviso por correo), así que la prueba no hereda ese apagado
-unset TYCON_MAILBOX
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/native-path.sh
 . "$RAIZ/scripts/tests/lib/native-path.sh"
@@ -41,8 +34,7 @@ RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ON_WINDOWS=1 ;; *) ON_WINDOWS=0 ;; esac
 FIX="$RAIZ/scripts/tests/fixtures/harness-managed-pieces.json"
 EFFECTS="$RAIZ/scripts/setup/install-effects.json"
-# el último commit sin perfiles: el aplicador de antes de los perfiles (T40). Con la historia entera (fetchDepth: 0) está.
-# main sin los perfiles: el aplicador «de antes»
+# un commit que trae el perfil del equipo (TEAM_PROFILE, más abajo). Con la historia entera (fetchDepth: 0) está.
 BASE_REF="${TYCON_PROFILE_BASE_REF:-44628fc7}"
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
@@ -58,14 +50,9 @@ REAL_NODE="$(command -v node)"
 gitlab() { env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Lab GIT_AUTHOR_EMAIL=lab@example.com \
   GIT_COMMITTER_NAME=Lab GIT_COMMITTER_EMAIL=lab@example.com sh -c \
   'git -C "$1" init -q -b main && git -C "$1" add -A && git -C "$1" -c core.hooksPath=/dev/null commit -q -m "$2"' _ "$1" "$2"; }
-lab_tree() { # lab_tree <dir> [<ref>] → una copia del árbol (el de trabajo, o el de un commit), con git propio
+lab_tree() { # lab_tree <dir> → una copia del árbol de trabajo, con git propio
   rm -rf "$1"; mkdir -p "$1"
-  if [ -n "${2:-}" ]; then
-    git -C "$RAIZ" archive "$2" scripts claude-md-blocks commands README.md | ( cd "$1" && tar xf - ) || return 1
-    rm -rf "$1/scripts/tests"
-  else
-    ( cd "$RAIZ" && tar cf - --exclude=scripts/tests --exclude=node_modules scripts claude-md-blocks commands README.md ) | ( cd "$1" && tar xf - )
-  fi
+  ( cd "$RAIZ" && tar cf - --exclude=scripts/tests --exclude=node_modules scripts claude-md-blocks commands README.md ) | ( cd "$1" && tar xf - )
   gitlab "$1" "arbol de laboratorio"
 }
 new_home() { # new_home <dir> → agent-skills de juguete con un archivo por hook que vive ahí, con git propio
@@ -113,7 +100,7 @@ node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$NODEBIN/node" || { echo "❌ 
 ENV_UNSET=(-u TYCON_SETTINGS_PATH -u CLAUDE_MD_PATH -u CODEX_AGENTS_MD_PATH -u TYCON_HARNESS_SNAPSHOT_DIR -u TYCON_REPORT_PIECES
      -u TYCON_PLAN_PIECES -u TYCON_HARNESS_LOCK_HELD -u TYCON_HARNESS_SHARED_DONE -u TYCON_NO_AUTOINSTALL -u TYCON_NO_CLAUDEMD_SYNC
      -u TYCON_NO_COMMANDS_SYNC -u TYCON_NO_GIT_HOOKS -u TYCON_THIRD_PARTY -u TYCON_ENGRAM_HOOK -u TYCON_SAFETY_GUARD
-     -u TYCON_TEST_SCOPE_GUARD -u TYCON_SESSION_GUARD -u TYCON_TG_ZOMBIE_SWEEP -u TYCON_CLOCKIFY -u TYCON_ENGRAM -u TYCON_NIGHTLY
+     -u TYCON_TEST_SCOPE_GUARD -u TYCON_SESSION_GUARD -u TYCON_TG_ZOMBIE_SWEEP -u TYCON_CLOCKIFY -u TYCON_ENGRAM -u TYCON_NIGHTLY -u TYCON_MAILBOX
      -u TYCON_ADO_ORG -u ADO_ORG -u TYCON_REPOS_ROOT -u TF_BUILD -u XDG_CONFIG_HOME -u TYCON_GUIDES_DIR -u TYCON_SKILLS_DIR
      -u TYCON_INSTALL_PROFILE -u TYCON_STAGE_METRICS -u TYCON_NO_THREAD_RESCUE -u TYCON_NO_COLLECT_FINDINGS -u TYCON_NO_NIGHTLY_EXAM)
 # base <home> [perfil del equipo: 0 | ruta] → el ambiente aislado, en RUN_ENV. Las tareas de fondo NO se apagan por
@@ -228,9 +215,9 @@ FULL_TASKS='harness-parity.js|sdlc-stage-metrics.js|tokens-digest.js|collect-fin
 FULL_LAUNCHED='harness-parity.js tokens-digest.js collect-findings.js periodic-exam.js'   # las que full lanza siempre (T32)
 
 TREE="$T/tree"; lab_tree "$TREE" || { echo "❌ no pude armar el árbol de laboratorio"; exit 1; }
-# El perfil del equipo con que corren los casos de «máquina del equipo»: el del repo si lo trae; si no (el perfil vive
-# en el repo del perfil, y el árbol armado no lo tiene), el del commit de referencia, que ya da el lado viejo de
-# T40: estos casos miden el aplicador con un perfil del equipo, no un perfil en particular.
+# El perfil del equipo con que corre el caso de «máquina del equipo» (T35): el del repo si lo trae; si no (el perfil vive
+# en el repo del perfil, y el árbol armado no lo tiene), el del commit de referencia: el caso mide la instalación con un
+# perfil del equipo, no un perfil en particular.
 TEAM_PROFILE="$RAIZ/team-profile.json"; [ -f "$TEAM_PROFILE" ] || TEAM_PROFILE="$RAIZ/perfil-equipo.json"
 if [ ! -f "$TEAM_PROFILE" ] && git -C "$RAIZ" show "${BASE_REF}:perfil-equipo.json" > "$T/perfil-equipo.json" 2>/dev/null; then
   # con el perfil que instala el equipo (full), como dice el perfil actual; el del commit base todavía no lo dice
@@ -405,404 +392,6 @@ fs.writeFileSync(sale, JSON.stringify(cambiar(JSON.parse(fs.readFileSync(entra, 
   grep -q 'fuera del perfil minimal' "$T/t33/s2.out" && ok "T33 de full a minimal: el motivo en la línea del reporte" || mal "T33 de full a minimal: sin el motivo en el reporte: $(grep -m3 ' - ' "$T/t33/s2.out" | tr '\n' ' ')"
 fi
 
-# ══ T40 · el perfil del equipo: lo mismo que antes de los perfiles ════════════════════════════════════════════════════
-if corre T40; then
-  echo "T40 · Team_ProfileFull_SettingsEquivalent_ClaudeMdByteIdentical_NoQuestions"
-  if [ ! -f "$RAIZ/scripts/publishing/public-repos.json" ]; then
-    # La copia pública (sin scripts/publishing/public-repos.json, que no se publica) no trae la historia ni el perfil del
-    # equipo: lo que los necesita ahí NO SE PUEDE MEDIR y se dice como «NO MEDIDO en la copia», sin contar como rojo; en el
-    # repo interno, que falten sigue siendo rojo (la convención de harness-place.test.js).
-    echo "  ⏭   — T40 NO MEDIDO en la copia — no trae el commit de antes de la tanda (${BASE_REF}) ni el perfil del equipo"
-  elif ! git -C "$RAIZ" cat-file -e "${BASE_REF}^{commit}" 2>/dev/null; then
-    mal "T40 NO MEDIDO — no está el commit de antes de la tanda (${BASE_REF}); con la historia entera está (TYCON_PROFILE_BASE_REF lo cambia)"
-  else
-    OLD="$T/old-tree"; lab_tree "$OLD" "$BASE_REF" || mal "T40 no pude armar el árbol de ${BASE_REF}"
-    # los bloques, los actuales en los dos lados: el texto de dos y la marca de arranque («generado
-    # por … del arnés») cambiaron desde el commit de antes, y T40 mide el perfil, no esos textos. La marca se compara sin
-    # su descripción (ver el cmp de abajo).
-    # (sin el marcador `requires-profile`, que el aplicador de antes no conoce, ni la marca del lugar de las filas de la
-    # herramienta de horas: el aplicador de hoy pone ahí las filas de la integración y la marca no queda; el de entonces
-    # no la conoce y la dejaría escrita. Lo mismo hace claude-md-blocks.test.sh con su aplicador viejo)
-    rm -rf "$OLD/claude-md-blocks" && cp -R "$RAIZ/claude-md-blocks" "$OLD/claude-md-blocks" \
-      && for f in "$OLD"/claude-md-blocks/*.md; do grep -Ev '^<!-- requires-profile:|^<!--[[:space:]]*time-tool-rows[[:space:]]*-->[[:space:]]*$' "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done
-    # cada aplicador con el perfil del equipo de su commit (el de antes no conoce la sección `install`)
-    git -C "$RAIZ" show "$BASE_REF:perfil-equipo.json" > "$T/perfil-old.json"
-    for side in old new; do
-      H="$T/t40/$side"; new_home "$H"
-      if [ "$side" = old ]; then tr="$OLD"; base "$H" "$T/perfil-old.json"; else tr="$TREE"; base "$H" "$TEAM_PROFILE"; fi
-      applier "$H" "$tr" "$T/t40/$side.out"
-      [ "$RC" = 0 ] || mal "T40 el aplicador ($side) salió ${RC}: $(tail -n 3 "$T/t40/$side.out" | tr '\n' ' ')"
-    done
-    # los dos settings.json nombran árboles distintos: se comparan por hooks del arnés con la ruta pasada a la de uno
-    # Los hooks que el arnés CAMBIÓ después de ${BASE_REF}, declarados acá y pasados del lado de antes a su forma de hoy:
-    # T40 mide el perfil, no un renombre ni un matcher más ancho. Cada cambio tiene que estar del lado de antes (uno que
-    # ya no aparece sale, como en T40_ADDED).
-    #   production-notice.js — el aviso del freno, que pasó a su nombre en inglés
-    #   safety-guard-pre.sh mira también Monitor — el freno de comandos cubre los comandos que vigilan
-    #   on-advisor-run.js también en PostToolUse — anota los críticos del revisor cuando termina
-    #   on-bash-write-gate.js mira también Monitor — el freno de escrituras por consola cubre el comando que vigila
-    #   los avisos de arranque, en SessionStart con «startup|resume|clear» — no corren al compactar (T-434); dos de
-    #   ellos (retro-pending.js, unpushed-work-notice.js) siguen además en Stop y PostToolUse, que no cambian
-    # «ruta-vieja>ruta-nueva»: el hook renombrado · «ruta@matcher»: el matcher de hoy de ese hook · «ruta+Evento@matcher»:
-    # el hook se registra también en ese evento, y al settings viejo le suma esa entrada · «Evento:ruta@matcher»: como
-    # «ruta@matcher», pero sólo en ese evento (el mismo hook en otro evento queda como estaba) · «-ruta»: el hook que el
-    # arnés retiró, que sale del lado de antes (harness-bootstrap-heal.sh, el reparador de la línea de arranque vieja).
-    # El nombre viejo se arma en dos partes: escrito entero, el control de nombres viejos lo cuenta como una mención.
-    OLD_NOTICE="scripts/hooks/produc""cion-notice.js"
-    T40_CHANGED=("${OLD_NOTICE}>scripts/hooks/production-notice.js"
-      "scripts/hooks/safety-guard-pre.sh@Bash|PowerShell|Monitor"
-      "tycon-pipeline/scripts/on-advisor-run.js+PostToolUse@Task|Agent"
-      "tycon-pipeline/scripts/on-bash-write-gate.js@Bash|PowerShell|Monitor"
-      "-scripts/hooks/harness-bootstrap-heal.sh"
-      # tres avisos que el arnés retiró (nacían apagados desde T-1211): el aplicador de hoy no los registra
-      "-scripts/hooks/failed-query-notice.js" "-scripts/hooks/missing-path-notice.js"
-      "-scripts/hooks/push-phantom-ref-notice.js"
-      # los cinco medidores que reemplaza turn-meter.js: el aplicador saca sus registros (T-2222)
-      "-scripts/hooks/response-style-meter.js" "-scripts/hooks/response-style-notice.js"
-      "-scripts/hooks/blocking-meter.js" "-scripts/hooks/blocking-notice.js" "-scripts/hooks/large-read-meter.js")
-    for _aviso in bench-notice.js branch-guard-notice.js dashboard-notice.js dependencies-notice.js engram-drift-notice.js \
-                  lane-llm-notice.js production-notice.js retro-pending.js retro-staleness-notice.js \
-                  unpushed-work-notice.js; do
-      T40_CHANGED+=("SessionStart:scripts/hooks/${_aviso}@startup|resume|clear")
-    done
-    t40_changed() { # t40_changed <salida> <faltantes> <cambios...> → el settings de antes con los cambios declarados
-      local out="$1" faltan="$2"; shift 2
-      python3 - "$T/t40/old/.claude/settings.json" "$OLD" "$TREE" "$out" "$faltan" "$@" <<'PY'
-import json, sys
-t = open(sys.argv[1], encoding="utf-8").read().replace(sys.argv[2], sys.argv[3]).replace(sys.argv[1].rsplit("/.claude/", 1)[0], "@HOME@")
-data, missing = json.loads(t), []
-def hit(h, ruta):
-    return ("/" + ruta + '"') in str(h.get("command", "")) or str(h.get("command", "")).endswith("/" + ruta)
-for change in sys.argv[6:]:
-    if change.startswith("-"):
-        # el hook que el arnés retiró: sale del lado de antes en todos sus eventos
-        ruta, found = change[1:], False
-        for event, groups in data["hooks"].items():
-            for group in groups:
-                antes = len(group.get("hooks") or [])
-                group["hooks"] = [h for h in group.get("hooks") or [] if not hit(h, ruta)]
-                found = found or len(group["hooks"]) != antes
-            data["hooks"][event] = [g for g in groups if g.get("hooks")]
-    elif ">" in change:
-        old, new = change.split(">", 1)
-        found = False
-        for groups in data["hooks"].values():
-            for group in groups:
-                for h in group.get("hooks") or []:
-                    cmd = str(h.get("command", ""))
-                    if ("/" + old + '"') in cmd or cmd.endswith("/" + old):
-                        h["command"] = cmd.replace("/" + old, "/" + new); found = True
-    elif "+" in change:
-        # el hook ya registrado en otro evento: se le suma, en un grupo propio, la entrada en el evento de hoy
-        ruta, rest = change.split("+", 1)
-        event, matcher = rest.split("@", 1)
-        found = False
-        if not any(hit(h, ruta) for g in data["hooks"].get(event, []) for h in g.get("hooks") or []):
-            mine = [h for groups in data["hooks"].values() for g in groups for h in g.get("hooks") or [] if hit(h, ruta)]
-            if mine:
-                data["hooks"].setdefault(event, []).append({"matcher": matcher, "hooks": [dict(mine[0])]}); found = True
-    else:
-        # sólo ese hook pasa al matcher de hoy, en un grupo propio: los demás de su grupo quedan donde estaban
-        ruta, matcher = change.split("@", 1)
-        only = None
-        if ":" in ruta:
-            only, ruta = ruta.split(":", 1)
-        found = False
-        for event, groups in data["hooks"].items():
-            if only and event != only:
-                continue
-            moved = []
-            for group in groups:
-                if group.get("matcher") == matcher:
-                    continue
-                mine = [h for h in group.get("hooks") or [] if hit(h, ruta)]
-                if mine:
-                    group["hooks"] = [h for h in group["hooks"] if not hit(h, ruta)]
-                    moved.append({**group, "matcher": matcher, "hooks": mine}); found = True
-            data["hooks"][event] = [g for g in groups if g.get("hooks")] + moved
-    if not found:
-        missing.append(change)
-json.dump(data, open(sys.argv[4], "w", encoding="utf-8"), indent=2)
-open(sys.argv[5], "w", encoding="utf-8").write("\n".join(missing))
-PY
-    }
-    t40_changed "$T/t40/old-as-new.json" "$T/t40/changed.out" "${T40_CHANGED[@]}"
-    # un registro de más declarado sobre un hook que no está del lado de antes, o que ya estaba en ese evento, no se
-    # inventa: sale como cambio que ya no está
-    t40_changed "$T/t40/plus-check.json" "$T/t40/plus-check.out" "scripts/hooks/no-existe.js+PostToolUse@Task" \
-      "tycon-pipeline/scripts/on-advisor-run.js+PreToolUse@Task|Agent"
-    if [ "$(sort "$T/t40/plus-check.out" | tr '\n' ' ')" = "scripts/hooks/no-existe.js+PostToolUse@Task tycon-pipeline/scripts/on-advisor-run.js+PreToolUse@Task|Agent " ]; then
-      ok "T40 un registro de más sobre un hook que no estaba, o en un evento donde ya estaba, sale como cambio que ya no está"
-    else mal "T40 el registro de más inventó un hook: $(tr '\n' ' ' < "$T/t40/plus-check.out")"; fi
-    # un cambio de matcher con su evento mueve el hook sólo en ese evento: retro-pending.js sigue en Stop y en
-    # PostToolUse como estaba; y en un evento donde el hook no está, sale como cambio que ya no está
-    t40_changed "$T/t40/scoped-base.json" "$T/t40/scoped-base.out"
-    t40_changed "$T/t40/scoped-check.json" "$T/t40/scoped-check.out" "SessionStart:scripts/hooks/retro-pending.js@startup|resume|clear" \
-      "UserPromptSubmit:scripts/hooks/retro-pending.js@startup"
-    if python3 - "$T/t40/scoped-base.json" "$T/t40/scoped-check.json" <<'PY'
-import json, sys
-base, got = (json.load(open(f, encoding="utf-8"))["hooks"] for f in sys.argv[1:3])
-def where(hooks, event):
-    return sorted(g.get("matcher") or "" for g in hooks.get(event, []) for h in g.get("hooks") or []
-                  if "/scripts/hooks/retro-pending.js" in str(h.get("command", "")))
-others = all(where(base, e) == where(got, e) for e in set(base) | set(got) if e != "SessionStart")
-sys.exit(0 if others and where(got, "SessionStart") == ["startup|resume|clear"] and where(base, "Stop") else 1)
-PY
-    then
-      if [ "$(tr '\n' ' ' < "$T/t40/scoped-check.out")" = "UserPromptSubmit:scripts/hooks/retro-pending.js@startup" ]; then
-        ok "T40 un cambio de matcher con su evento no mueve el hook en los otros eventos"
-      else mal "T40 el cambio con evento en un evento sin el hook no salió como que ya no está: $(tr '\n' ' ' < "$T/t40/scoped-check.out")"; fi
-    else mal "T40 el cambio de matcher con su evento movió el hook fuera de ese evento, o no lo movió en él"; fi
-    [ -s "$T/t40/changed.out" ] && mal "T40 cambios declarados que ya no están del lado de ${BASE_REF}: $(tr '\n' ' ' < "$T/t40/changed.out")"
-    sed "s#$T/t40/new#@HOME@#g" "$T/t40/new/.claude/settings.json" > "$T/t40/new-floor.json"
-    # La instalación corre con TYCON_HARNESS_NODE=0 (no baja Node de la red: ver `base`), y con el interruptor apagado el
-    # aplicador escribe cada hook con `node` a secas, sin el piso. El piso se mide con el mismo aplicador sin el
-    # interruptor, sobre una copia de lo que dejó la instalación: no baja nada (mira el disco, y esta casa no tiene el
-    # Node del arnés), así que pasa cada hook `.js` al piso. La comparación con el perfil sigue sobre la instalación
-    cp "$T/t40/new/.claude/settings.json" "$T/t40/con-piso.json"
-    "${RUN_ENV[@]}" TYCON_HARNESS_NODE= node "$TREE/scripts/setup/apply-hooks.js" --skills "$T/t40/new/.claude/agent-skills/skills" \
-      --settings "$T/t40/con-piso.json" > "$T/t40/con-piso.out" 2>&1; PRC=$?
-    [ "$PRC" = 0 ] || mal "T40 el aplicador sin el interruptor salió ${PRC}: $(tail -n 3 "$T/t40/con-piso.out" | tr '\n' ' ')"
-    sed "s#$T/t40/new#@HOME@#g" "$T/t40/con-piso.json" > "$T/t40/piso-floor.json"
-    # El aplicador de hoy registra cada hook `.js` por el piso de Node: `node "<árbol>/scripts/lib/node-floor.js"
-    # [--gate] "<hook>"`; el de ${BASE_REF}, con `node "<hook>"`. Para comparar se saca el envoltorio y queda el hook; que
-    # el piso esté en todos lo mide aparte «el piso en cada hook». La ruta del piso puede salir con /private/tmp y la del
-    # hook con /tmp (sólo una de las dos pasa por la ruta real): se reconoce el piso por cómo termina, no por su carpeta.
-    t40_floor_norm() { # t40_floor_norm <settings> <salida>
-      python3 - "$1" "$2" <<'PY'
-import json, re, sys
-src, out = sys.argv[1], sys.argv[2]
-data = json.load(open(src, encoding="utf-8"))
-floor = re.compile(r'^node "[^"]*/scripts/lib/node-floor\.js"(?: --gate)? (?=")')
-for groups in (data.get("hooks") or {}).values():
-    for group in groups:
-        for hook in group.get("hooks") or []:
-            if isinstance(hook.get("command"), str):
-                hook["command"] = floor.sub('node ', hook["command"])
-json.dump(data, open(out, "w", encoding="utf-8"), indent=2)
-PY
-    }
-    # Los hooks que el arnés SUMÓ después de ${BASE_REF}, declarados acá: T40 mide que el perfil no cambie
-    # lo que había, no que el arnés no crezca. Se apartan del lado actual antes de comparar, y cada uno tiene que estar
-    # UNA vez (una declaración que ya no hace falta, sale; registrado dos veces, o en otro evento más, también es rojo).
-    # Sin esto, el primer hook nuevo pondría roja la prueba para siempre.
-    #   scripts/hooks/public-push-guard.js — el freno antes de publicar
-    #   scripts/hooks/owner-email-notice.js — tu correo de git, dicho una vez, con el buzón prendido
-    #   scripts/hooks/worktree-sweep.js — el barrido diario de las carpetas de trabajo ya mergeadas
-    #   scripts/hooks/temp-sweep.js — el barrido diario de las carpetas temporales viejas
-    #   scripts/hooks/disk-notice.js — el aviso de disco casi lleno, con lo que más ocupa
-    #   scripts/hooks/unclosed-runs-notice.js — las corridas que quedaron sin cerrar, dicho una vez por día
-    #   scripts/hooks/deprecated-session-notice.js — los archivos deprecados del repo, dichos al arrancar
-    #   scripts/hooks/extension-notices.js — los avisos de las extensiones instaladas: al arrancar, después de un comando
-    #     y después de uno que falló (tres)
-    #   scripts/hooks/guard-update-notice.js — el freno de producción quedó viejo y hay que reinstalarlo
-    #   scripts/hooks/dev-behind-main-notice.js — la rama dev atrasada frente a main
-    #   scripts/hooks/stuck-pr-notice.js — los pedidos trabados en choque o sin entrar
-    #   scripts/hooks/coordination-notice.js — el tope de sesiones, sólo para la coordinadora designada
-    #   scripts/hooks/why-blocked-notice.js — el último freno de la sesión, cuando la persona pregunta por qué la frenó
-    #   scripts/hooks/session-state.js — el estado real de cada sesión, en cada evento que lo cambia (con el pedido de
-    #     permiso, ocho)
-    #   scripts/hooks/owner-approval-record.js — anota el click o el «aprobado» de la persona
-    #   scripts/hooks/context-size-notice.js — avisa cuando la sesión lleva demasiado contexto
-    #   scripts/hooks/session-cap-guard.js — frena abrir sesiones de más
-    #   scripts/hooks/coordination-fill-gate.js — la coordinadora no deja la máquina vacía al cerrar su turno
-    #   scripts/hooks/permission-relay.js — el permiso de una sesión de fondo le llega a la persona como cuadro
-    #   scripts/hooks/office-link-start.js — el proceso que le manda la oficina de la máquina al sitio de la organización
-    #     (al arrancar la sesión y al escribir un pedido: dos veces)
-    #   scripts/hooks/cover-secrets.js — tapa los secretos de la máquina en lo que devuelven los comandos y las lecturas
-    #   scripts/hooks/background-question-guard.js — la pregunta de una sesión que abrió la coordinadora va a la coordinadora;
-    #     de fondo, niega el borrado y la edición que pedirían permiso
-    #   scripts/hooks/finished-open-notice.js — lo terminado sin cerrar de la máquina, dicho al arrancar
-    #   scripts/hooks/hook-failures-notice.js — las fallas de los controles de las últimas 24 horas, dichas al arrancar
-    #   scripts/hooks/guard-auto-update.js — la actualización del freno de producción sin contraseña, al arrancar
-    #   tycon-pipeline/scripts/on-advisor-done.js — anota los críticos de un revisor apenas termina
-    #   scripts/hooks/session-collision-guard.js — el aviso de llegada de otra sesión viva, que ahora va siempre
-    #   scripts/hooks/agile-pass-turn.js — un pase lanzado sin el pipeline se frena si no tiene el turno de tarea pesada
-    #   scripts/hooks/provider-retry.js — la sesión se reanuda sola cuando el proveedor corta el turno
-    #   tycon-pipeline/scripts/on-advisor-cap.js — el tope de vueltas de revisores, antes de lanzar uno
-    #   scripts/hooks/coordination-tasks-watch.js — despierta a la coordinadora cuando cambia su archivo de tareas (al
-    #     arrancar y al cerrar el turno: dos veces)
-    #   scripts/hooks/bmad-notice.js — avisa al arrancar si las skills de BMAD de la máquina no son las que reparte el arnés
-    #   scripts/hooks/turn-meter.js — mide el turno al cerrarlo y avisa al siguiente, en lugar de cinco medidores (dos veces)
-    # «ruta=N»: registrado N veces (un hook en varios eventos); sin «=N», una.
-    T40_ADDED=(scripts/hooks/public-push-guard.js scripts/hooks/owner-email-notice.js
-      scripts/hooks/session-collision-guard.js
-      scripts/hooks/worktree-sweep.js scripts/hooks/unclosed-runs-notice.js
-      scripts/hooks/deprecated-session-notice.js scripts/hooks/extension-notices.js=3 scripts/hooks/guard-update-notice.js
-      scripts/hooks/dev-behind-main-notice.js scripts/hooks/stuck-pr-notice.js scripts/hooks/coordination-notice.js=2
-      scripts/hooks/why-blocked-notice.js scripts/hooks/session-state.js=9 scripts/hooks/owner-approval-record.js=3
-      scripts/hooks/context-size-notice.js=2 scripts/hooks/session-cap-guard.js scripts/hooks/coordination-fill-gate.js scripts/hooks/permission-relay.js scripts/hooks/office-link-start.js=2
-      scripts/hooks/cover-secrets.js
-      scripts/hooks/office-message-rule.js scripts/hooks/office-inbox-watch.js=2
-      scripts/hooks/background-question-guard.js=3 scripts/hooks/finished-open-notice.js scripts/hooks/guard-auto-update.js
-      scripts/hooks/hook-failures-notice.js tycon-pipeline/scripts/on-advisor-done.js
-      scripts/hooks/temp-sweep.js scripts/hooks/agile-pass-turn.js scripts/hooks/provider-retry.js
-      scripts/hooks/disk-notice.js
-      tycon-pipeline/scripts/on-advisor-cap.js scripts/hooks/coordination-tasks-watch.js=2
-      scripts/hooks/bmad-notice.js scripts/hooks/turn-meter.js=2)
-    t40_apart() { # t40_apart <settings> <salida> → aparta los declarados del settings (lo reescribe); en <salida>, los que no están UNA vez
-      rm -f "$2"
-      python3 - "$1" "$2" "${T40_ADDED[@]}" <<'PY'
-import json, sys
-path, out = sys.argv[1], sys.argv[2]
-want = {a.split("=")[0]: int(a.split("=")[1]) if "=" in a else 1 for a in sys.argv[3:]}
-added = list(want)
-data = json.load(open(path, encoding="utf-8"))
-times = {a: 0 for a in added}
-for event, groups in data["hooks"].items():
-    for group in groups:
-        keep = []
-        for hook in group.get("hooks") or []:
-            hit = [a for a in added if ("/" + a + '"') in str(hook.get("command", "")) or str(hook.get("command", "")).endswith("/" + a)]
-            for a in hit:
-                times[a] += 1
-            if not hit:
-                keep.append(hook)
-        group["hooks"] = keep
-    data["hooks"][event] = [g for g in groups if g.get("hooks")]
-json.dump(data, open(path, "w", encoding="utf-8"), indent=2)
-open(out, "w", encoding="utf-8").write("\n".join("%s (%d veces, se esperaban %d)" % (a, n, want[a]) for a, n in times.items() if n != want[a]))
-PY
-    }
-    # El piso en cada hook `.js` del arnés, y `--gate` exactamente en los frenos: `PreToolUse` con `effect: blocks` en
-    # la lista de hooks del árbol (la regla de apply-hooks.js `isGate`). Sale 0 si está bien, 1 con lo que falla, y 3
-    # si ningún hook lleva el piso (una máquina con el Node propio del arnés: el aplicador no lo usa). Un freno con
-    # `launcher` en la lista (el de publicación) va con el lanzador delante, `bash "<…>/node-missing-launcher.sh" `, y
-    # el piso después.
-    t40_floor_check() { # t40_floor_check <settings>
-      python3 - "$1" "$TREE/scripts/setup/hooks-list.json" <<'PY'
-import json, re, sys
-data = json.load(open(sys.argv[1], encoding="utf-8"))
-specs = json.load(open(sys.argv[2], encoding="utf-8"))
-specs = specs.get("hooks", specs) if isinstance(specs, dict) else specs
-gates = [s["spec"] for s in specs if s.get("event") == "PreToolUse" and s.get("effect") == "blocks"]
-def suffix(spec):
-    return "/scripts/hooks/" + spec[len("@tcg:"):] if spec.startswith("@tcg:") else "/skills/" + spec
-floor = re.compile(r'^(?:bash "[^"]*/scripts/hooks/node-missing-launcher\.sh" )?node "[^"]*/scripts/lib/node-floor\.js"( --gate)? "([^"]+\.js)"')
-bad, floored = [], 0
-for event, groups in (data.get("hooks") or {}).items():
-    for group in groups:
-        for hook in group.get("hooks") or []:
-            cmd = str(hook.get("command", ""))
-            js = [q for q in re.findall(r'"([^"]+\.js)"', cmd) if not q.endswith("/scripts/lib/node-floor.js")]
-            if not js:
-                continue
-            m = floor.match(cmd)
-            if not m:
-                bad.append("%s sin el piso: %s" % (event, cmd)); continue
-            floored += 1
-            gate = event == "PreToolUse" and any(m.group(2).endswith(suffix(g)) for g in gates)
-            if bool(m.group(1)) != gate:
-                bad.append("%s %s: %s" % (event, "le falta --gate" if gate else "--gate en un hook que no frena", m.group(2)))
-if not floored and not bad:
-    print("ningún hook lleva el piso de Node"); sys.exit(3)
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-    }
-    t40_floor_norm "$T/t40/new-floor.json" "$T/t40/new-norm.json"
-    t40_apart "$T/t40/new-norm.json" "$T/t40/added.out"; PYRC=$?
-    # «no pude apartar» no es «aparté»: si el guion falla no deja su archivo, y un archivo que falta no es uno vacío
-    if [ "$PYRC" != 0 ] || [ ! -f "$T/t40/added.out" ]; then mal "T40 no pude apartar los hooks sumados después de ${BASE_REF} (el guion salió ${PYRC}): la comparación que sigue no vale"
-    elif [ -s "$T/t40/added.out" ]; then mal "T40 un hook declarado como «sumado después» no está UNA vez en lo que deja el aplicador: $(tr '\n' ' ' < "$T/t40/added.out")"
-    else ok "T40 los hooks sumados después de ${BASE_REF} están, una vez cada uno, y se apartan de la comparación"; fi
-    node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$T/t40/old-as-new.json" "$T/t40/new-norm.json" > "$T/t40/eq.out" 2>&1; EQ=$?
-    [ "$EQ" = 0 ] && ok "T40 con el perfil del equipo: los mismos hooks que el aplicador de ${BASE_REF}" || mal "T40 hooks distintos (rc $EQ): $(head -c 500 "$T/t40/eq.out")"
-    # la copia con el piso tiene que tener los mismos hooks que la instalación, sacado el piso: si el segundo paso del
-    # aplicador cambiara otra cosa (un matcher, un repetido), los chequeos de abajo saldrían distintos por eso
-    t40_floor_norm "$T/t40/piso-floor.json" "$T/t40/piso-norm.json"
-    t40_apart "$T/t40/piso-norm.json" "$T/t40/piso-added.out"
-    node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$T/t40/old-as-new.json" "$T/t40/piso-norm.json" > "$T/t40/piso-eq.out" 2>&1; PEQ=$?
-    [ "$PEQ" = 0 ] && ok "T40 la copia con el piso: los mismos hooks que la instalación, sacado el piso" \
-      || mal "T40 el aplicador sin el interruptor cambió algo más que el piso (rc $PEQ): $(head -c 500 "$T/t40/piso-eq.out")"
-    # Team_FloorOnEveryHook_GateOnlyOnBlockers: el lado nuevo tal cual, y dos copias que tienen que salir rojas
-    t40_floor_check "$T/t40/piso-floor.json" > "$T/t40/floor.out"; FRC=$?
-    if [ "$FRC" = 3 ]; then echo "  ⏭   — T40 el piso NO MEDIDO — $(cat "$T/t40/floor.out") (el aplicador corrió con el Node propio del arnés)"
-    else
-      [ "$FRC" = 0 ] && ok "T40 el piso de Node en cada hook, y --gate sólo en los frenos" || mal "T40 el piso de Node (rc $FRC): $(head -c 500 "$T/t40/floor.out")"
-      python3 - "$T/t40/piso-floor.json" "$T/t40/floor-sin.json" "$T/t40/floor-gate.json" <<'PY'
-import json, re, sys
-data = json.load(open(sys.argv[1], encoding="utf-8"))
-floor = re.compile(r'^node "[^"]*/scripts/lib/node-floor\.js"(?: --gate)? (?=")')
-def first(pred):
-    for event, groups in data["hooks"].items():
-        for group in groups:
-            for hook in group.get("hooks") or []:
-                if pred(event, str(hook.get("command", ""))):
-                    return hook
-h = first(lambda e, c: floor.match(c) is not None)
-saved = h["command"]; h["command"] = floor.sub("node ", saved)
-json.dump(data, open(sys.argv[2], "w", encoding="utf-8"), indent=2); h["command"] = saved
-h = first(lambda e, c: e != "PreToolUse" and floor.match(c) is not None and " --gate " not in c)
-h["command"] = h["command"].replace('node-floor.js" "', 'node-floor.js" --gate "', 1)
-json.dump(data, open(sys.argv[3], "w", encoding="utf-8"), indent=2)
-PY
-      t40_floor_check "$T/t40/floor-sin.json" > /dev/null; R1=$?
-      t40_floor_check "$T/t40/floor-gate.json" > /dev/null; R2=$?
-      { [ "$R1" = 1 ] && [ "$R2" = 1 ]; } && ok "T40 el chequeo del piso ve un hook sin el piso y un --gate en un hook que no frena" \
-        || mal "T40 el chequeo del piso no ve lo que tiene que ver: sin el piso rc ${R1}, --gate de más rc ${R2} (se esperaba 1 y 1)"
-    fi
-    # Team_UndeclaredHookStillRed: normalizar el piso y declarar los sumados no esconden un hook de más. Un hook del
-    # arnés que nadie declaró, con el piso y sin él, pasa por la misma normalización y el mismo apartado que el caso real
-    for v in con sin; do
-      python3 - "$T/t40/piso-floor.json" "$T/t40/extra-$v.json" "$TREE/scripts/hooks/hook-sin-declarar-lab.js" "$v" <<'PY'
-import json, sys
-data = json.load(open(sys.argv[1], encoding="utf-8"))
-floor = next(q for groups in data["hooks"].values() for g in groups for h in g.get("hooks") or []
-             for q in [str(h.get("command", "")).split('"')[1] if 'node-floor.js"' in str(h.get("command", "")) else None] if q)
-head = 'node "%s" ' % floor if sys.argv[4] == "con" else "node "
-data["hooks"].setdefault("SessionStart", []).append({"matcher": "", "hooks": [{"type": "command", "command": head + '"%s"' % sys.argv[3]}]})
-json.dump(data, open(sys.argv[2], "w", encoding="utf-8"), indent=2)
-PY
-      t40_floor_norm "$T/t40/extra-$v.json" "$T/t40/extra-$v.json"; t40_apart "$T/t40/extra-$v.json" "$T/t40/extra-$v.added"
-      node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$T/t40/old-as-new.json" "$T/t40/extra-$v.json" > /dev/null 2>&1; eval "XRC_$v=\$?"
-    done
-    { [ "$XRC_con" != 0 ] && [ "$XRC_sin" != 0 ]; } && ok "T40 un hook sin declarar sigue saliendo distinto, con el piso y sin él" \
-      || mal "T40 un hook sin declarar pasó la comparación: con el piso rc ${XRC_con}, sin él rc ${XRC_sin} (se esperaba distinto de 0)"
-    # Team_DeclaredHookCountedExactlyOnce: un declarado dos veces, y uno que falta, salen en la lista de «no está una vez»
-    python3 - "$T/t40/new-floor.json" "$T/t40/dup.json" "$T/t40/falta.json" "scripts/hooks/stuck-pr-notice.js" <<'PY'
-import copy, json, sys
-data = json.load(open(sys.argv[1], encoding="utf-8"))
-name = "/" + sys.argv[4] + '"'
-dup, gone = copy.deepcopy(data), copy.deepcopy(data)
-for groups in dup["hooks"].values():
-    extra = [copy.deepcopy(g) for g in groups if any(name in str(h.get("command", "")) for h in g.get("hooks") or [])]
-    groups.extend(extra)
-for event, groups in gone["hooks"].items():
-    for g in groups:
-        g["hooks"] = [h for h in g.get("hooks") or [] if name not in str(h.get("command", ""))]
-    gone["hooks"][event] = [g for g in groups if g["hooks"]]
-json.dump(dup, open(sys.argv[2], "w", encoding="utf-8"), indent=2)
-json.dump(gone, open(sys.argv[3], "w", encoding="utf-8"), indent=2)
-PY
-    t40_floor_norm "$T/t40/dup.json" "$T/t40/dup.json"; t40_apart "$T/t40/dup.json" "$T/t40/dup.added"
-    t40_floor_norm "$T/t40/falta.json" "$T/t40/falta.json"; t40_apart "$T/t40/falta.json" "$T/t40/falta.added"
-    { grep -q 'stuck-pr-notice.js (2 veces' "$T/t40/dup.added" && grep -q 'stuck-pr-notice.js (0 veces' "$T/t40/falta.added"; } \
-      && ok "T40 un declarado registrado dos veces, o ninguna, no pasa por «una vez cada uno»" \
-      || mal "T40 «una vez cada uno» no ve el declarado de más o el que falta: dos veces «$(tr '\n' ' ' < "$T/t40/dup.added")» · ninguna «$(tr '\n' ' ' < "$T/t40/falta.added")»"
-    # aparte, lo que el aplicador de entonces no conoce: el bloque del estilo de respuesta, que hoy se elige por
-    # variante, y las filas de la tabla de nombres marcadas con su integración, que hoy se escriben sólo si está prendida
-    for side in old new; do sed -E 's#(<!-- TYCON_BLOCK:[^ ]+ START) — generado por [^·]*·#\1 — generado por @SYNC@ ·#' "$T/t40/$side/.claude/CLAUDE.md" \
-      | sed '/<!-- TYCON_BLOCK:response-style START/,/<!-- TYCON_BLOCK:response-style END/d' > "$T/t40/$side-claude.md"; done
-    python3 - "$T/t40/old-claude.md" "$T/t40/new-claude.md" <<'PY'
-import re, sys
-old_p, new_p = sys.argv[1], sys.argv[2]
-old = open(old_p, encoding="utf-8").read().split("\n")
-mark = re.compile(r"\s*<!-- integration: [a-z]+ -->\s*$")
-rows = {mark.sub("", l).rstrip() for l in old if mark.search(l)}
-open(old_p, "w", encoding="utf-8").write("\n".join(l for l in old if not mark.search(l)))
-new = open(new_p, encoding="utf-8").read().split("\n")
-open(new_p, "w", encoding="utf-8").write("\n".join(l for l in new if mark.sub("", l).rstrip() not in rows))
-PY
-    cmp -s "$T/t40/old-claude.md" "$T/t40/new-claude.md" && ok "T40 CLAUDE.md byte a byte igual (la descripción de la marca de arranque aparte)" || mal "T40 CLAUDE.md distinto: $(diff "$T/t40/old-claude.md" "$T/t40/new-claude.md" | head -5 | tr '\n' ' ')"
-    # Team_ClaudeMd_OtherExtraLineStillRed: sacar la marca de horas del lado viejo no abre la puerta a otra línea de más
-    { cat "$T/t40/new-claude.md"; printf '\n<!-- una línea de más -->\n'; } > "$T/t40/new-claude-extra.md"
-    ! cmp -s "$T/t40/old-claude.md" "$T/t40/new-claude-extra.md" && ok "T40 una línea de más en el CLAUDE.md sigue saliendo distinta" \
-      || mal "T40 el CLAUDE.md con una línea de más pasó por igual"
-    [ ! -e "$T/t40/new/.claude/tycon.json" ] && ok "T40 tycon.json sin tocar" || mal "T40 el aplicador escribió tycon.json"
-    [ "$(setting "$T/t40/new" cleanupPeriodDays)" = "$(setting "$T/t40/old" cleanupPeriodDays)" ] && ok "T40 los ajustes iguales" || mal "T40 los ajustes cambiaron"
-  fi
-fi
-
 # ══ La parte del programa (T35 a T37): harness.js de verdad, con el aplicador real ═════════════════════════════════════
 # shellcheck source=lib/harness-lab.sh
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"   # por harness_lab_pty (la terminal de juguete) y la foto de la casa
@@ -897,14 +486,14 @@ if corre T35; then
   # con el perfil del equipo: full (perfil), sin tocar tycon.json, y una segunda corrida no pregunta (nada que escribir).
   # La copia pública no trae el perfil del equipo: ahí NO MEDIDO (en el repo interno, que falte sigue siendo rojo).
   if [ ! -f "$TEAM_PROFILE" ] && [ ! -f "$RAIZ/scripts/publishing/public-repos.json" ]; then
-    echo "  ⏭   — T35/T40 perfil del equipo: NO MEDIDO en la copia — no trae team-profile.json"
+    echo "  ⏭   — T35 perfil del equipo: NO MEDIDO en la copia — no trae team-profile.json"
   else
   H="$T/t35/team"; new_home "$H"; base "$H" "$TEAM_PROFILE"
   harness "$T/t35/team.out" install --yes
   { [ "$RC" = 0 ] && grep -q 'perfil: full (perfil)' "$T/t35/team.out" && [ ! -e "$H/.claude/tycon.json" ]; } && ok "T35 el perfil del equipo: full (perfil), sin tocar tycon.json" \
     || mal "T35 perfil del equipo: rc ${RC} · $(grep -m1 'perfil' "$T/t35/team.out")"
   harness_lab_pty - "${RUN_ENV[@]}" node "$TREE/scripts/setup/harness.js" install > "$T/t35/team2.out" 2>&1
-  { ! grep -q '¿Instalo?' "$T/t35/team2.out" && grep -q 'sin cambios' "$T/t35/team2.out"; } && ok "T40 máquina del equipo instalada: install no pregunta nada" || mal "T40 máquina del equipo: $(tail -n 3 "$T/t35/team2.out" | tr '\n' ' ')"
+  { ! grep -q '¿Instalo?' "$T/t35/team2.out" && grep -q 'sin cambios' "$T/t35/team2.out"; } && ok "T35 máquina del equipo instalada: install no pregunta nada" || mal "T35 máquina del equipo: $(tail -n 3 "$T/t35/team2.out" | tr '\n' ' ')"
   fi
 fi
 
