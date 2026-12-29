@@ -199,13 +199,13 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
 /** El vigente de cada tanda (el de `en` más reciente), en el orden del renglón del pedido. */
 const vigentes = (aceptados) => wmc().vigentesDe(aceptados);
 
-/** Lo que el modo no tuvo: sus pasos apagados y las casillas que «Funcionalidad nueva» prende, ya deciden algo y él apaga. */
+/** Lo que el modo no tuvo: sus pasos apagados y los controles que «Funcionalidad nueva» prende, ya deciden algo y él apaga. */
 function noTuvo(reg) {
   const { MODE_STEPS, MODE_CHECKS, FACTORY_MODES, DEFAULT_ID } = wm();
   const pasos = (reg.copia && reg.copia.steps) || {};
   const completo = FACTORY_MODES.find((m) => m.id === DEFAULT_ID);
   const fuera = MODE_STEPS.filter((s) => !(pasos[s.id] && pasos[s.id].on === true)).map((s) => s.name);
-  const casillas = MODE_CHECKS.filter((c) => !c.onlyData && completo.steps[c.step].checks[c.id] === true && pasos[c.step] && pasos[c.step].on === true
+  const casillas = MODE_CHECKS.filter((c) => !c.onlyData && !c.integration && completo.steps[c.step].checks[c.id] === true && pasos[c.step] && pasos[c.step].on === true
     && !(pasos[c.step].checks && pasos[c.step].checks[c.id] === true)).map((c) => c.name);
   const todo = [...fuera, ...casillas];
   return `No tuvo: ${todo.length ? todo.join(', ') : 'nada'}`;

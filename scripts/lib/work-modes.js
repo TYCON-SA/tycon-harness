@@ -98,6 +98,8 @@ const deepFreeze = (o) => {
   return o;
 };
 
+// las integraciones van prendidas en los modos de fábrica con historia: es lo que hace una ejecución sin modo
+const INTEGRATIONS = MODE_CHECKS.filter((c) => c.integration).map((c) => c.id);
 /** Un modo de fábrica: `on` es la lista de pasos que no son del núcleo y van prendidos; `checks`, las casillas prendidas. */
 function factoryMode({ id, name, purpose, isDefault = false, story, delegate, priority = false, on, checks, rounds = 3, tuned = {} }) {
   const steps = {};
@@ -105,7 +107,7 @@ function factoryMode({ id, name, purpose, isDefault = false, story, delegate, pr
     const t = tuned[s.id] || {};
     steps[s.id] = {
       on: Boolean(s.core || on.includes(s.id)),
-      checks: Object.fromEntries(checksOfStep(s.id).map((c) => [c, checks.includes(c)])),
+      checks: Object.fromEntries(checksOfStep(s.id).map((c) => [c, checks.includes(c) || (story !== 'none' && INTEGRATIONS.includes(c))])),
       max_rounds: rounds,
       level: t.level || 'balanced',
       effort: t.effort || 'medium',

@@ -144,6 +144,35 @@ this machine's log, it says «Acciones extra: no medido en esta máquina».
 - It does not run in a tool hook: it runs inside the run's commands, the same on Windows, Linux and Mac, in Claude Code
   and in Codex.
 
+## Integrations are not extra actions
+
+Four things the harness already does with your organization's tools are turned on or off in each mode, like its other
+options ([work-modes.en.md](work-modes.en.md)):
+
+| Option of the mode | Step |
+|---|---|
+| «Abrir el registro de horas» (start time tracking) | Start |
+| «Pasar la tarjeta a activa» (move the card to active) | Start |
+| «Avisar el cierre» (send a notice when it closes) | Prepare the pull request |
+| «Comentario con el estado en el pedido» (status comment on the pull request) | Prepare the pull request |
+
+- The mode says whether they run. Which tool, platform or channel they use is set by the organization, as always.
+- What a machine turns off stays off on that machine, even if the mode turns it on.
+- If one fails, the work goes on and closes anyway: they have no «stop on fail».
+- For now they run only in work with a story.
+
+The others do not depend on the mode, because they do not run before or after a step:
+
+| Integration | When it runs |
+|---|---|
+| Creating the card | When the story is written, before starting |
+| Closing the card and the time entry | When the story is closed, after the merge |
+| Compiling the SQL | On every commit |
+| The check on the forms' tests | In the product's CI |
+| The project memory | The agent uses it when planning and when finishing |
+| The notice that a session is waiting for a person | When the session waits, at any moment |
+| The notices about signatures, CI and the coordinator | When what they report happens |
+
 ## How to try it
 
 Once, outside a run, with a test context:

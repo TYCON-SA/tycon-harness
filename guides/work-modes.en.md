@@ -44,6 +44,16 @@ Besides the steps, a mode turns small checks on or off inside each step. Two bel
   «Cambio chico» and «Urgencia», but it does not work yet. A red in the pull request's verification (the CI) is fixed
   as today, with any mode.
 
+And four turn your organization's tools on or off. They check nothing: if one fails, the work goes on and closes anyway.
+For now they run only with a story, and they come on in «Funcionalidad nueva» and «Mejora»:
+
+- «Abrir el registro de horas» (start time tracking) and «Pasar la tarjeta a activa» (move the card to active), in
+  «Arranque».
+- «Avisar el cierre» (send a notice when it closes): the message that the work is done, through each machine's channel.
+  It comes on in «Funcionalidad nueva» and «Mejora».
+- «Comentario con el estado en el pedido» (status comment on the pull request): the one updated on every step. It comes
+  on in «Funcionalidad nueva» and «Mejora».
+
 No mode turns this off:
 
 - If the change touches something sensitive (database, permissions, secrets, payments, production, dependencies,

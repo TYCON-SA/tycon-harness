@@ -58,20 +58,21 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   const rounds = (m) => [...new Set(WM.STEP_IDS.map((s) => m.steps[s].max_rounds))];
   const tuning = (m) => Object.fromEntries(WM.STEP_IDS.map((s) => [s, `${m.steps[s].level}/${m.steps[s].effort}`]));
   const flat = (except = {}) => Object.fromEntries(WM.STEP_IDS.map((s) => [s, except[s] || 'balanced/medium']));
+  const integraciones = ['time_tracking', 'card_active', 'close_notice', 'status_comment'];
 
   const nf = factory('new-feature');
   assert.deepEqual([nf.story, nf.delegate, nf.priority, nf.default], ['full', true, false, true]);
   assert.deepEqual(onSteps(nf), WM.STEP_IDS, 'funcionalidad nueva: todos los pasos');
   assert.deepEqual(rounds(nf), [3]);
   assert.deepEqual(tuning(nf), flat({ 'plan-review': 'strong/high', 'adversarial-pass': 'max/high' }));
-  assert.deepEqual(onChecks(nf), ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary']);
+  assert.deepEqual(onChecks(nf), ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary', ...integraciones]);
 
   const im = factory('improvement');
   assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', true, false, false]);
   assert.deepEqual(onSteps(im), ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit']);
   assert.deepEqual(rounds(im), [3]);
   assert.deepEqual(tuning(im), flat());
-  assert.deepEqual(onChecks(im), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary']);
+  assert.deepEqual(onChecks(im), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary', ...integraciones]);
 
   const sc = factory('small-change');
   assert.deepEqual([sc.story, sc.delegate, sc.priority, sc.default], ['none', false, false, false]);
@@ -371,7 +372,8 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
     ['ac_sin_cubrir', 'plan-review'], ['suposicion_falsa', 'plan-review'], ['riesgo_sin_defensa', 'plan-review'], ['prueba_que_falta', 'plan-review'],
     ['demasiado_complicado', 'plan-review'], ['by_person', 'approve-plan'], ['tests_first', 'implement'], ['mutation', 'run-tests'],
     ['coverage_min', 'run-tests'], ['criteria_matrix', 'live-check'], ['tester_guide', 'live-check'], ['manual_check', 'live-check'],
-    ['ci_fix', 'prepare-commit'], ['final_summary', 'prepare-commit']]);
+    ['ci_fix', 'prepare-commit'], ['final_summary', 'prepare-commit'],
+    ['time_tracking', 'start'], ['card_active', 'start'], ['close_notice', 'prepare-commit'], ['status_comment', 'prepare-commit']]);
 });
 
 // T1 WorkModes_CasillaCiFix

@@ -42,6 +42,15 @@ request»:
 - «Arreglar la verificación sola»: viene prendida en «Funcionalidad nueva», «Mejora», «Cambio chico» y «Urgencia», pero
   todavía no funciona. Un rojo en la verificación del pedido (la CI) se arregla como hoy, con cualquier modo.
 
+Y cuatro prenden o apagan las herramientas de tu organización. No controlan nada: si una falla, el trabajo sigue y se
+cierra igual. Por ahora corren sólo con historia, y vienen prendidas en «Funcionalidad nueva» y «Mejora»:
+
+- «Abrir el registro de horas» y «Pasar la tarjeta a activa», en «Arranque».
+- «Avisar el cierre»: el mensaje de que el trabajo terminó, por el canal de cada máquina. Prendida en «Funcionalidad
+  nueva» y «Mejora».
+- «Comentario con el estado en el pedido»: el que se actualiza con cada paso. Prendida en «Funcionalidad nueva» y
+  «Mejora».
+
 Ningún modo apaga esto:
 
 - Si el cambio toca algo delicado (base de datos, permisos, secretos, pagos, producción, dependencias, procesos en

@@ -147,6 +147,35 @@ renglón. Sin el registro de esta máquina, dice «Acciones extra: no medido en 
 - No corre en un gancho de la herramienta: corre dentro de los comandos de la corrida, igual en Windows, Linux y Mac,
   en Claude Code y en Codex.
 
+## Las integraciones no son acciones extra
+
+Cuatro cosas que el arnés ya hace con las herramientas de tu organización se prenden o se apagan en cada modo, como sus
+demás opciones ([work-modes.md](work-modes.md)):
+
+| Opción del modo | Paso |
+|---|---|
+| Abrir el registro de horas | Arranque |
+| Pasar la tarjeta a activa | Arranque |
+| Avisar el cierre | Preparar el pull request |
+| Comentario con el estado en el pedido | Preparar el pull request |
+
+- El modo dice si corren. Con qué herramienta, plataforma o canal lo dice la organización, como siempre.
+- Lo que una máquina apaga sigue apagado ahí, aunque el modo lo prenda.
+- Si una falla, el trabajo sigue y se cierra igual: no llevan «frena si falla».
+- Todavía corren sólo en un trabajo con historia.
+
+Las demás no dependen del modo, porque no corren antes ni después de un paso:
+
+| Integración | Cuándo corre |
+|---|---|
+| Crear la tarjeta | Al escribir la historia, antes de arrancar |
+| Cerrar la tarjeta y las horas | Al cerrar la historia, después del merge |
+| Compilar el SQL | En cada commit |
+| El control de las pruebas de los formularios | En la CI del producto |
+| La memoria del proyecto | La usa el agente al armar el plan y al terminar |
+| El aviso de que una sesión espera a una persona | Cuando la sesión espera, en cualquier momento |
+| Los avisos de firmas, de la CI y de la coordinadora | Cuando pasa lo que avisan |
+
 ## Cómo se prueba
 
 Una vez, fuera de una corrida, con un contexto de prueba:
