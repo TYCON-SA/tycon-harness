@@ -114,16 +114,31 @@ test('T4 MachineChrome_NoNetwork — la página intenta salir de siete maneras y
 
 test('T5 MachineChrome_NeverEnds_Timeout — una página que no termina se corta con su motivo y no deja nada corriendo', REAL, async () => {
   const before = profiles();
-  const browser = await MC.load().chromium.launch({ timeout: 4000 });
+  const browser = await MC.load().chromium.launch({ timeout: 10000 });
   const p = await browser.newPage(VIEW);
-  await assert.rejects(p.goto(page('sinfin.html', '<p>x</p><script>while (true) {}</script>')), /no terminó en 4 s/);
-  await assert.rejects(p.evaluate(() => 1), /no terminó en 4 s/, 'después del corte tampoco queda esperando');
+  await assert.rejects(p.goto(page('sinfin.html', '<p>x</p><script>while (true) {}</script>')), /no terminó en 10 s/);
+  await assert.rejects(p.evaluate(() => 1), /no terminó en 10 s/, 'después del corte tampoco queda esperando');
   await browser.close();
   assert.deepStrictEqual(profiles(), before);
   // ni Chrome ni sus hijos: todos llevan en su línea la carpeta de este archivo de prueba. En Windows no hay `pgrep`; ahí
   // lo dice el perfil borrado, que con un proceso vivo no se deja borrar
   const alive = spawnSync('pgrep', ['-f', `user-data-dir=${os.tmpdir()}`], { encoding: 'utf8', timeout: 10000 });
   if (!alive.error) assert.strictEqual(alive.stdout.trim(), '', 'quedó algo corriendo');
+});
+
+// 🔴 Falla con: en una máquina de Windows recién hecha, la primera vez que se abre Chrome no contesta nunca y las
+// siguientes sí. Acá lo hace un guion que la primera vez se queda quieto
+test('T8 MachineChrome_FirstTimeHangs_OpensAgain — si no contesta al abrirse, se lo corta y se abre otra vez', { ...REAL, skip: NO_CHROME || (process.platform === 'win32' && 'un guion no se lanza como programa') }, async () => {
+  const before = profiles();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'primera-'));
+  const bin = path.join(dir, 'chrome');
+  fs.writeFileSync(bin, `#!/bin/sh\nif [ ! -f '${dir}/ya' ]; then touch '${dir}/ya'; exec sleep 300; fi\nexec '${MC.find()}' "$@"\n`, { mode: 0o755 });
+  const browser = await MC.load({ bin }).chromium.launch({ timeout: 16000 });
+  try {
+    const p = await browser.newPage(VIEW);
+    assert.strictEqual(await p.evaluate(() => 1 + 1), 2);
+  } finally { await browser.close(); }
+  assert.deepStrictEqual(profiles(), before, 'tampoco queda el perfil del que se cortó');
 });
 
 test('T6 MachineChrome_DoesNotStart_SaysWhy — un programa que no es Chrome, que no está o que contesta cualquier cosa da error en vez de esperar', { timeout: 60000 }, async () => {
