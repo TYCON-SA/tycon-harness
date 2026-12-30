@@ -110,6 +110,31 @@ test('T4 MachineChrome_NoNetwork — la página intenta salir de siete maneras y
   calls.close();
 });
 
+// 🔴 Falla con: una página que queda esperando un pedido que nadie contestó, o que alguien cierre su cartel
+test('T7 MachineChrome_AnswersTheRequests — contesta quien la abre, sin red; un cartel o una respuesta que falla no la cuelgan', { ...REAL, timeout: 60000 }, async () => {
+  const browser = await MC.load().chromium.launch({ timeout: 20000 });
+  try {
+    const p = await browser.newPage(VIEW);
+    const asked = [];
+    await p.route('**/*', (route) => {
+      const r = route.request();
+      const name = new URL(r.url()).pathname;
+      asked.push(`${r.method()} ${r.resourceType()} ${name}`);
+      if (name === '/falla') throw new Error('quien contesta falló');
+      if (name === '/dato.json') return route.fulfill({ status: 200, contentType: 'application/json', body: Buffer.from('{"que":"ñandú"}') });
+      if (name !== '/') return route.fulfill({ status: 404, contentType: 'text/plain', body: '' });
+      return route.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><meta charset="utf-8"><script>
+        alert('hola');
+        window.got = Promise.all([fetch('/dato.json').then((x) => x.json()), fetch('/nada').then((x) => x.status), fetch('/falla', { method: 'POST' }).catch(() => 'negado')]);
+      </script>` });
+    });
+    await p.goto('https://page.invalid/');
+    assert.deepStrictEqual(await p.evaluate(() => globalThis.got), [{ que: 'ñandú' }, 404, 'negado']);
+    // un `fetch` lo llama «xhr» o «fetch» según la versión de Chrome
+    assert.deepStrictEqual(asked.filter((x) => !/favicon/.test(x)).map((x) => x.replace(/ (xhr|fetch) /, ' dato ')).sort(), ['GET dato /dato.json', 'GET dato /nada', 'GET document /', 'POST dato /falla']);
+  } finally { await browser.close(); }
+});
+
 test('T5 MachineChrome_NeverEnds_Timeout — una página que no termina se corta con su motivo y no deja nada corriendo', REAL, async () => {
   const before = profiles();
   const browser = await MC.load().chromium.launch({ timeout: 10000 });

@@ -18,7 +18,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  * frontmatter). El texto de cada criterio va sólo si la historia vive en el mismo repo que el pedido.
  *
  * Apagado: TYCON_STATUS_COMMENT=0 en la sesión, o `pipeline.status_comment: off` en la configuración (la de la
- * organización, en el perfil del equipo, o la de la máquina). Una configuración que no se puede leer no lo apaga.
+ * organización, en el perfil del equipo, o la de la máquina), o la casilla `status_comment` del modo de trabajo de la
+ * ejecución. Una configuración que no se puede leer no lo apaga.
  *
  * La matriz por criterio cuesta lo que una medida entera: se mide sólo con `--measure` (al medirla de verdad y al cerrar)
  * y queda guardada en status-comment.json; al cerrar un paso se usa la última.
@@ -158,7 +159,7 @@ const COPIA_VIEJA_MS = 24 * 60 * 60 * 1000;
  */
 function launch({ marker, final = null, measure = false, env = process.env } = {}) {
   try {
-    if (!marker || !marker.runDir || !fs.existsSync(marker.runDir) || apagado({ env })) return;
+    if (!marker || !marker.runDir || !fs.existsSync(marker.runDir) || apagado({ env }) || require('./run-mode.js').checkOn(marker, 'status_comment') === false) return;
     const { spawn } = require('child_process');
     const dir = path.join(require('./state-dir.js').stateDir(os.homedir()), COPIAS);
     fs.mkdirSync(dir, { recursive: true });
