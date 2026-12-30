@@ -5615,7 +5615,7 @@
       "requiere": []
     },
     {
-      "__nota": "La corrida abierta lleva un modo sin plan y el portón de la CI pide igual su aprobación (al modo no lo eligió una persona, u otra parte de la historia sí lleva plan): el cierre (tycon-pipeline/scripts/lib/pipeline-findings.js porQueElPortonPideElPlan) frena por lo mismo, dice por qué, y las salidas que nombra andan. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
+      "__nota": "La corrida abierta lleva un modo sin plan y el portón de la CI pide igual su aprobación (al modo no lo eligió una persona, u otra parte de la historia sí lleva plan): el cierre (tycon-pipeline/scripts/lib/pipeline-findings.js porQueElPortonPideElPlan) frena por lo mismo, dice por qué, y las salidas que nombra andan. Con los guiones reales en una casa de prueba, entre uno y dos minutos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/close-and-gate-plan.test.js",
       "requiere": []

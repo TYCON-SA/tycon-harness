@@ -10,9 +10,11 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T2   una historia en dos partes, la otra con plan: frena; con la firma de una persona, no
  *   T3   la otra parte ya entró en `main` o en `dev` y ésta sigue en la misma rama: no frena
  *   T4   la otra parte va sin plan y se le sumó, o su constancia no se lee: frena
- *   T5   el único modo activo: la salida es sólo la firma, porque no hay qué elegir
+ *   T5   el único modo activo: la salida es sólo la firma, porque no hay qué elegir; con pantalla, suma la maqueta
  *   T6   sin una persona y con la otra parte con plan, o la otra sin persona: no ofrece elegir el modo, que no alcanzaría
  *   T7   la historia en otro repo, que trae el modo de la otra parte: frena
+ *   T9   en la rama hay además un modo que no es de ninguna parte, sin una persona o con plan: frena y lo nombra
+ *   T8el modo puesto sin una persona, y en la misma rama un click posterior para otra historia: frena; elegido para ésta, no
  *
  * stable-data: sin red; cada caso arma su casa, su perfil y su repo de git en temporales. El reloj es el de la máquina
  * porque el click del modo se mira contra él; ninguna aserción compara contra una fecha.
@@ -92,7 +94,7 @@ function losDos(C, destino = 'main') {
 }
 const FRENAN = { cierre: [FALTA], porton: [FALTA] };
 const NO_FRENAN = { cierre: [], porton: [] };
-const FIRMAR = 'la sesión corre el comando de abajo y la persona aprueba en la ventana o el cuadro que aparece (si la historia tiene pantalla, con su maqueta).';
+const ROJO = ', y el pedido saldría en rojo. Salida: que la persona apruebe el plan con el comando de abajo.';
 
 /** «Preparar el pull request» con el guion de verdad y todo lo demás hecho: su renglón de esa falta, o null si no frena por ella. */
 function renglonDelCierre({ E, sid, runDir }) {
@@ -114,9 +116,9 @@ test('T1 PredeterminadoSinPlanSinPersona_FrenaYElegirloLoAbre', () => {
   sinPersona(E);
   const C = abrir(E, 's-cg1');
   const texto = renglonDelCierre(C);
-  const [antes, guion, repo, despues] = texto.split(/`node (.+work-mode-choice\.js) choose --repo (.+?)`/);
-  assert.equal(antes, 'falta la aprobación del plan, y el portón la pide aunque «Sin plan» no lleve plan. Es porque ese modo lo puso el arnés y no lo eligió una persona. Salida: la sesión corre ');
-  assert.equal(despues, ` y muestra el cuadro que devuelve, donde la persona elige el modo; o ${FIRMAR}`);
+  const [antes, guion, repo, despues] = texto.split(/`node "(.+work-mode-choice\.js)" choose --repo "(.+?)"`/);
+  assert.equal(antes, 'falta aprobar el plan. El modo «Sin plan» no lo pide, pero lo puso el arnés y no una persona: así, el pedido saldría en rojo. Dos salidas: que la persona elija el modo (la sesión corre ');
+  assert.equal(despues, ' y muestra el cuadro) o que apruebe el plan con el comando de abajo.');
   assert.equal(fs.realpathSync(repo), E.dir);
   const elige = spawnSync(process.execPath, [guion, 'choose', '--repo', repo], { encoding: 'utf8', env: E.env('s-cg1'), cwd: E.dir });
   assert.equal(elige.status, 3, elige.stderr);
@@ -139,7 +141,7 @@ for (const segunda of ['Sin plan', 'Cambio chico']) {
     assert.notEqual(A.runDir, B.runDir);
     const [f, ...mas] = faltasDelCierre(B);
     assert.deepEqual(mas, []);
-    assert.equal(f.detalle, `falta la aprobación del plan, y el portón la pide aunque «${segunda}» no lleve plan. Es porque en la misma rama la parte «a» va con «Mejora», que sí lo lleva, y el portón mira todos los modos de la rama. Salida: ${FIRMAR}`);
+    assert.equal(f.detalle, `falta aprobar el plan. «${segunda}» no lo pide, pero la parte «a» de esta historia va con «Mejora», que sí${ROJO}`);
     assert.deepEqual(losDos(B), FRENAN);
     // «Cambio chico» no trae revisores y su cierre pide otras cosas: el guion entero, con el modo propio
     if (segunda === 'Sin plan') assert.equal(renglonDelCierre(B), f.detalle, 'el guion, con el click en su máquina, dice lo mismo');
@@ -159,8 +161,19 @@ for (const destino of ['main', 'dev']) {
     git(E.dir, 'add', '-A');
     git(E.dir, 'commit', '-q', '-m', 'la parte a');
     git(E.dir, 'push', '-q', 'origin', `HEAD:refs/heads/${destino}`);
+    // en Windows, git puede dejarla con otros fines de línea que los de la base
+    const { file } = RM.stampPath({ storyPath: E.story, tanda: 'a' });
+    const constancia = fs.readFileSync(file, 'utf8');
     MR.elegir({ casa: E.casa, dir: E.dir, tree: E.tree, nombre: 'Sin plan', tanda: 'b' });
-    assert.deepEqual(losDos(abrir(E, 's-cg3b', ['--batch', 'b']), destino), NO_FRENAN);
+    const B = abrir(E, 's-cg3b', ['--batch', 'b']);
+    fs.writeFileSync(file, constancia.replace(/\n/g, '\r\n'));
+    assert.deepEqual(faltasDelCierre(B), []);
+    // la que el pedido cambia vuelve a contar, y el nombre que trae no le da órdenes a la terminal
+    const c = JSON.parse(constancia);
+    fs.writeFileSync(file, JSON.stringify({ ...c, registro: { ...c.registro, nombre: 'Mejora\n\u001b[2J' } }));
+    assert.match(faltasDelCierre(B)[0].detalle, /la parte «a» de esta historia va con «Mejora {2}\[2J», que sí,/);
+    fs.writeFileSync(file, constancia);
+    assert.deepEqual(losDos(B, destino), NO_FRENAN);
   });
 }
 
@@ -173,9 +186,14 @@ test('T4 ALaOtraParteSeLeSumoElPlan_Frena', () => {
   const { file } = RM.stampPath({ storyPath: E.story, tanda: 'a' });
   const constancia = fs.readFileSync(file, 'utf8');
   fs.writeFileSync(file, constancia.slice(0, 40));
-  assert.match(faltasDelCierre(B)[0].detalle, /no se puede leer la constancia del modo de otra parte \([0-9a-f]+\.json\)\. Salida: la sesión corre el comando de abajo/);
+  assert.match(faltasDelCierre(B)[0].detalle, / no se puede leer la constancia de un modo \([0-9a-f]+\.json\), y el pedido/);
+  const historia = fs.readFileSync(E.story, 'utf8');
+  assert.deepEqual(losDos(B), FRENAN);
+  fs.writeFileSync(E.story, historia);
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(constancia), sumados: ['plan', 'approve-plan'] }));
-  assert.match(faltasDelCierre(B)[0].detalle, /la parte «a» va con «Sin plan», y se le sumó el plan, y el portón/);
+  assert.ok(faltasDelCierre(B)[0].detalle.endsWith(` a la parte «a» de esta historia se le sumó el plan${ROJO}`));
+  // la parte que se saca de la lista de la historia deja su constancia, y el portón la cuenta igual
+  fs.writeFileSync(E.story, historia.replace('  - name: a\n    status: pending\n', ''));
   assert.deepEqual(losDos(B), FRENAN);
 });
 
@@ -184,31 +202,86 @@ test('T5 UnicoModoActivo_LaSalidaEsLaFirma', () => {
   const w = WMC.record({ live: true, presencia: null, casa: E.casa, tree: E.tree, sesion: 'ses-mr', cambio: E.rama, tanda: null, historia: '9.9', repo: E.dir });
   assert.equal(w.registro && w.registro.sin_persona_por, 'only-mode', w.motivo);
   const C = abrir(E, 's-cg5');
-  assert.ok(faltasDelCierre(C)[0].detalle.endsWith(`Es porque ese modo lo puso el arnés y no lo eligió una persona. Salida: ${FIRMAR}`));
+  const texto = 'falta aprobar el plan. El modo «Sin plan» no lo pide, pero lo puso el arnés y no una persona: así, el pedido saldría en rojo. Salida: que la persona apruebe el plan con el comando de abajo.';
+  assert.equal(faltasDelCierre(C)[0].detalle, texto);
+  // con pantalla, el mismo comando pide además la maqueta
+  const historia = fs.readFileSync(E.story, 'utf8');
+  fs.writeFileSync(E.story, historia.replace('- src/a.js', '- src/a.tsx'));
+  assert.equal(faltasDelCierre(C)[0].detalle, `${texto} Con su maqueta.`);
+  fs.writeFileSync(E.story, historia);
   assert.deepEqual(losDos(C), FRENAN);
 });
 
 test('T6 SinPersonaYLaOtraParteConPlan_NoOfreceElegirElModo', () => {
-  const E = enPartes('Mejora', null, PREDETERMINADO);
-  sinPersona(E, 'b');
-  const [f] = faltasDelCierre(abrir(E, 's-cg6', ['--batch', 'b']));
-  assert.match(f.detalle, /la parte «a» va con «Mejora», que sí lo lleva/);
+  const E = enPartes(null, 'Mejora', PREDETERMINADO);
+  sinPersona(E, 'a');
+  const deE = abrir(E, 's-cg6', ['--batch', 'a']);
+  const [f] = faltasDelCierre(deE);
+  assert.match(f.detalle, /la parte «b» de esta historia va con «Mejora», que sí,/);
   assert.doesNotMatch(f.detalle, /choose/, 'elegirlo no alcanzaría');
   // el que puso el arnés es el de la otra parte: `choose` elegiría para ésta
   const F = enPartes(null, 'Sin plan', PREDETERMINADO);
   sinPersona(F, 'a');
-  const [g] = faltasDelCierre(abrir(F, 's-cg6f', ['--batch', 'b']));
-  assert.ok(g.detalle.endsWith(`Es porque el modo de la parte «a» lo puso el arnés y no lo eligió una persona. Salida: ${FIRMAR}`), g.detalle);
+  const deF = abrir(F, 's-cg6f', ['--batch', 'b']);
+  const [g] = faltasDelCierre(deF);
+  assert.ok(g.detalle.endsWith(` el modo de la parte «a» de esta historia lo puso el arnés y no una persona${ROJO}`), g.detalle);
+  // y la parte con plan puede ser de otra historia de la misma rama
+  const H = enPartes(null, 'Sin plan');
+  MR.elegir({ casa: H.casa, dir: H.dir, tree: H.tree, nombre: 'Mejora', tanda: 'a', historia: '8.8' });
+  const deH = abrir(H, 's-cg6h', ['--batch', 'b']);
+  const [h] = faltasDelCierre(deH);
+  assert.ok(h.detalle.endsWith(` la parte «a» de la historia 8.8 va con «Mejora», que sí${ROJO}`), h.detalle);
+  // el que se eligió para ésta cuenta aunque un click posterior, para otra, sea el último de esa parte
+  const K = enPartes('Mejora', 'Sin plan');
+  MR.elegir({ casa: K.casa, dir: K.dir, tree: K.tree, nombre: 'Sin plan', tanda: 'a', historia: '8.8' });
+  const deK = abrir(K, 's-cg6k', ['--batch', 'b']);
+  assert.ok(faltasDelCierre(deK)[0].detalle.endsWith(` la parte «a» de esta historia va con «Mejora», que sí${ROJO}`));
+  for (const C of [deE, deF, deH, deK]) assert.deepEqual(losDos(C), FRENAN, C.sid);
 });
 
-test('T7 LaHistoriaEnOtroRepoConLaOtraParte_Frena', () => {
-  const E = MR.entorno({ modos: MODOS });
-  const D = MR.repoDePrueba();
-  enDos(D.story);
-  MR.elegir({ casa: E.casa, dir: D.dir, tree: E.tree, nombre: 'Mejora', tanda: 'a' });
-  MR.elegir({ casa: E.casa, dir: E.dir, tree: E.tree, nombre: 'Sin plan', tanda: 'b' });
-  const X = { ...E, docs: D.dir, story: D.story, arrancar: (sid, extra) => E.correr('pipeline.js', ['start', '--story', D.story, '--repo', E.dir, '--brief', '--no-autonomous', ...extra], sid) };
-  const C = abrir(X, 's-cg7', ['--batch', 'b']);
-  assert.match(faltasDelCierre(C)[0].detalle, /la parte «a» va con «Mejora», que sí lo lleva/);
+test('T9 UnModoDeLaRamaSinParte_FrenaYLoNombra', () => {
+  const E = enPartes(null, 'Sin plan', PREDETERMINADO);
+  sinPersona(E);
+  const C = abrir(E, 's-cg9', ['--batch', 'b']);
+  assert.ok(faltasDelCierre(C)[0].detalle.endsWith(` otro modo de la rama lo puso el arnés y no una persona${ROJO}`));
+  // la historia corrió antes sin partes, y a esa corrida se le sumó el plan
+  const constancia = (tanda) => RM.stampPath({ storyPath: E.story, tanda }).file;
+  const c = JSON.parse(fs.readFileSync(constancia('b'), 'utf8'));
+  fs.writeFileSync(constancia(null), JSON.stringify({ ...c, tanda: null, registro: { ...c.registro, tanda: null }, sumados: ['plan'] }));
+  assert.ok(faltasDelCierre(C)[0].detalle.endsWith(` en la misma rama también está «Sin plan», con el plan sumado${ROJO}`));
+  fs.rmSync(constancia(null));
+  MR.elegir({ casa: E.casa, dir: E.dir, tree: E.tree, nombre: 'Mejora' });
+  assert.ok(faltasDelCierre(C)[0].detalle.endsWith(` en la misma rama también está «Mejora», que sí${ROJO}`));
   assert.deepEqual(losDos(C), FRENAN);
 });
+
+test('T8 SinPersonaYUnClickPosteriorParaOtraHistoria_FrenaYElegirloLoAbre', () => {
+  const E = MR.entorno({ modos: PREDETERMINADO });
+  sinPersona(E);
+  const C = abrir(E, 's-cg8');
+  // el vigente de la rama pasa a ser uno que eligió una persona, pero no para esta historia
+  MR.elegir({ casa: E.casa, dir: E.dir, tree: E.tree, nombre: 'Sin plan', historia: '8.8' });
+  assert.match(renglonDelCierre(C) || '', /lo puso el arnés y no una persona: así, .* choose --repo /);
+  const historia = fs.readFileSync(E.story, 'utf8');
+  assert.deepEqual(losDos(C), FRENAN);
+  fs.writeFileSync(E.story, historia);
+  MR.elegir({ casa: E.casa, dir: E.dir, tree: E.tree, nombre: 'Sin plan' });
+  assert.equal(renglonDelCierre(C), null, 'con el que la persona eligió para ella, cierra');
+  assert.deepEqual(losDos(C), NO_FRENAN);
+});
+
+for (const donde of ['de la historia', 'del código']) {
+  test(`T7 LaHistoriaEnOtroRepoConLaOtraParte_Frena (elegida en el repo ${donde})`, () => {
+    const E = MR.entorno({ modos: MODOS });
+    const D = MR.repoDePrueba();
+    enDos(D.story);
+    MR.elegir({ casa: E.casa, dir: donde === 'de la historia' ? D.dir : E.dir, tree: E.tree, nombre: 'Mejora', tanda: 'a' });
+    MR.elegir({ casa: E.casa, dir: E.dir, tree: E.tree, nombre: 'Sin plan', tanda: 'b' });
+    const X = { ...E, docs: D.dir, story: D.story, arrancar: (sid, extra) => E.correr('pipeline.js', ['start', '--story', D.story, '--repo', E.dir, '--brief', '--no-autonomous', ...extra], sid) };
+    const C = abrir(X, 's-cg7', ['--batch', 'b']);
+    assert.match(faltasDelCierre(C)[0].detalle, /la parte «a» de esta historia va con «Mejora», que sí,/);
+    // al abrir el pedido, los registros del código se copian al repo de la historia (`copyTo`), que es el que mira el portón
+    fs.cpSync(path.join(E.dir, WMC.CARPETA), path.join(D.dir, WMC.CARPETA), { recursive: true });
+    assert.deepEqual(losDos(C), FRENAN);
+  });
+}

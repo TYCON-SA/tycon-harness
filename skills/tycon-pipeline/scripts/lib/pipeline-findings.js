@@ -632,9 +632,8 @@ function projectRunToStoryRepo(runDir, storyPath) {
 }
 
 /**
- * El modo de la corrida no tiene el plan: por qué el portón pide igual su aprobación (`regla`), o null si no la pide. El
- * portón la perdona sólo si la perdonan todos los modos del pedido: el vigente de cada parte, y el de las otras partes con
- * lo que se les sumó (su constancia). Devuelve el texto para la persona: qué frena, por qué y la salida.
+ * El modo de la corrida no tiene el plan: el texto para la persona si el portón pide igual su aprobación (`regla`), o null.
+ * El portón la perdona sólo si la perdonan todos: el modo vigente de cada parte y el de cada constancia de la historia.
  */
 function porQueElPortonPideElPlan({ marker, storyPath, regla }) {
   const WMC = harnessLib('work-mode-choice.js');
@@ -643,37 +642,50 @@ function porQueElPortonPideElPlan({ marker, storyPath, regla }) {
   const { runGit } = require('./path-resolver.js');
   const propia = marker.batch == null ? null : String(marker.batch);
   // lo pide el portón del repo de la historia: a él van además los registros del repo del código
-  const { repo: suRepo } = RM.stampPath({ storyPath, tanda: propia });
-  const vigentes = WMC.vigentesDe([...new Set([fs.realpathSync(marker.repoPath), suRepo])].flatMap((repo) => {
+  const { repo: suRepo, rel } = RM.stampPath({ storyPath, tanda: propia });
+  const puntos = (id) => String(id).replace(/[^a-z0-9]+/gi, '.');
+  const deOtra = (r) => r.historia && puntos(r.historia) !== puntos(marker.storyId);
+  const registros = [...new Set([fs.realpathSync(marker.repoPath), suRepo])].flatMap((repo) => {
     const { aceptados, rechazados } = WMC.read({ repo, base: WMG.baseDelCommit(repo) });
-    // el que se eligió en otra máquina: acá no está su click, pero el portón no lo mira y lo cuenta
-    const deOtraMaquina = rechazados.filter((x) => !x.ilegible).map((x) => WMG.verificarRegistro({ texto: readText(x.archivo) })).filter((v) => v.ok).map((v) => v.registro);
-    return [...aceptados.map((r) => WMC.withFullCopy(r)), ...deOtraMaquina];
-  }));
-  const base = WMG.baseDelCommit(suRepo);
-  const otrasPartes = [null, ...RM.tandasDe(storyPath)].filter((t) => t !== propia).flatMap((tanda) => {
-    const { file } = RM.stampPath({ storyPath, tanda });
-    if (!exists(file)) return [];
-    const texto = readText(file);
-    // la que ya está en la base es de una parte que entró en otro pedido: el portón no la cuenta
-    if (runGit(suRepo, ['show', `${base}:${path.relative(suRepo, file).split(path.sep).join('/')}`]).raw === texto) return [];
-    try { const c = JSON.parse(texto); return [{ ...WMC.withFullCopy(c.registro), sumados: c.sumados }]; } catch { return [{ ilegible: path.basename(file) }]; }
+    // el que se eligió en otra máquina no tiene acá su click, y el portón lo cuenta igual
+    const deOtraMaquina = rechazados.filter((x) => !x.ilegible).map((x) => WMG.verificarRegistro({ texto: readText(x.archivo) })).filter((v) => v.ok);
+    return [...aceptados.map((r) => WMC.withFullCopy(r)), ...deOtraMaquina.map((v) => v.registro)];
   });
-  const piden = [...vigentes, ...otrasPartes].filter((m) => !WMG.perdona(regla, [m]));
+  // y los elegidos para esta historia, aunque un click posterior para otra los haya reemplazado
+  const vigentes = [registros, registros.filter((r) => r.historia && !deOtra(r))].flatMap((rs) => WMC.vigentesDe(rs));
+  // las constancias, como en work-mode-gate.js `modosDeLaHistoria`: las de esta historia y las que no se leen. Si el pedido
+  // trae alguna, no cuentan las que están igual en la base (sin mirar los fines de línea, que en Windows cambian)
+  const base = WMG.baseDelCommit(suRepo);
+  const carpeta = path.join(suRepo, RM.STAMP_DIR);
+  const deLaHistoria = (exists(carpeta) ? fs.readdirSync(carpeta) : []).filter((f) => f.endsWith('.json')).map((f) => {
+    const texto = readText(path.join(carpeta, f)).replace(/\r/g, '');
+    try { return { f, texto, c: JSON.parse(texto) }; } catch { return { f, texto, c: null }; }
+  }).filter(({ c }) => !c || c.historia === rel);
+  const delPedido = deLaHistoria.filter(({ f, texto }) => !texto || runGit(carpeta, ['show', `${base}:./${f}`]).raw.replace(/\r/g, '') !== texto);
+  const constancias = (delPedido.some((x) => x.c) ? delPedido : deLaHistoria).map(({ f, c }) => {
+    try { return { ...WMC.withFullCopy(c.registro), sumados: c.sumados }; } catch { return { ilegible: f }; }
+  });
+  const piden = [...vigentes, ...constancias].filter((m) => !WMG.perdona(regla, [m]));
   if (!piden.length) return null;
   // primero el que lleva plan: elegir el otro modo no alcanzaría
   const leFaltaLaPersona = (m) => WMG.perdona(regla, [{ ...m, como: 'click' }]);
   const pide = piden.find((m) => !leFaltaLaPersona(m)) || piden[0];
   const suya = pide.tanda == null ? null : String(pide.tanda);
-  const parte = suya !== propia && suya !== null ? `la parte «${suya}»` : null;
-  const frena = `falta la aprobación del plan, y el portón la pide aunque «${marker.workMode.nombre}» no lleve plan.`;
-  const firmar = 'la sesión corre el comando de abajo y la persona aprueba en la ventana o el cuadro que aparece (si la historia tiene pantalla, con su maqueta)';
-  if (pide.ilegible) return `${frena} Es porque no se puede leer la constancia del modo de otra parte (${pide.ilegible}). Salida: ${firmar}.`;
-  if (!leFaltaLaPersona(pide)) return `${frena} Es porque en la misma rama ${parte ? `${parte} va con` : 'también está'} «${pide.nombre}», ${(pide.sumados || []).includes('plan') ? 'y se le sumó el plan' : 'que sí lo lleva'}, y el portón mira todos los modos de la rama. Salida: ${firmar}.`;
-  // `choose` elige para la corrida en marcha: el modo de otra parte no lo cambia, y con un solo modo no hay qué elegir
-  const elegir = suya === propia && pide.sin_persona_por !== 'only-mode'
-    ? `la sesión corre \`node ${path.join(require('./state-dir.js').installedSkillsDir(), 'scripts', 'lib', 'work-mode-choice.js')} choose --repo ${marker.repoPath}\` y muestra el cuadro que devuelve, donde la persona elige el modo; o ` : '';
-  return `${frena} Es porque ${suya === propia ? 'ese modo' : parte ? `el modo de ${parte}` : 'otro modo de la rama'} lo puso el arnés y no lo eligió una persona. Salida: ${elegir}${firmar}.`;
+  const parte = suya !== propia && suya !== null ? `la parte «${suya}» de ${deOtra(pide) ? `la historia ${pide.historia}` : 'esta historia'}` : null;
+  const noLoPide = `«${marker.workMode.nombre}» no lo pide, pero`;
+  const aprobar = `apruebe el plan con el comando de abajo.${require('./ui-signal.js').storyTouchesUi(readText(storyPath), suRepo) ? ' Con su maqueta.' : ''}`;
+  const porOtro = (causa) => `falta aprobar el plan. ${noLoPide} ${causa}, y el pedido saldría en rojo. Salida: que la persona ${aprobar}`;
+  if (pide.ilegible) return porOtro(`no se puede leer la constancia de un modo (${pide.ilegible})`);
+  if (!leFaltaLaPersona(pide)) {
+    const sumado = (pide.sumados || []).includes('plan');
+    if (parte) return porOtro(sumado ? `a ${parte} se le sumó el plan` : `${parte} va con «${pide.nombre}», que sí`);
+    return porOtro(`en la misma rama también está «${pide.nombre}», ${sumado ? 'con el plan sumado' : 'que sí'}`);
+  }
+  if (suya !== propia) return porOtro(`${parte ? `el modo de ${parte}` : 'otro modo de la rama'} lo puso el arnés y no una persona`);
+  // `choose` elige para la corrida en marcha; con un solo modo activo no hay qué elegir
+  const salida = pide.sin_persona_por === 'only-mode' ? 'Salida: que la persona'
+    : `Dos salidas: que la persona elija el modo (la sesión corre \`node "${path.join(require('./state-dir.js').installedSkillsDir(), 'scripts', 'lib', 'work-mode-choice.js')}" choose --repo "${marker.repoPath}"\` y muestra el cuadro) o que`;
+  return `falta aprobar el plan. El modo ${noLoPide} lo puso el arnés y no una persona: así, el pedido saldría en rojo. ${salida} ${aprobar}`;
 }
 
 // ── El cierre mira las aprobaciones donde las mira el portón ────────────────
@@ -684,9 +696,9 @@ function porQueElPortonPideElPlan({ marker, storyPath, regla }) {
 // la maqueta aprobada, la corrida abierta trae además su línea, también con un solo repo. Las carpetas son las que mira
 // el portón (`carpetasDeCorrida`: la raíz y las subcarpetas de primer nivel).
 // Con `marker`, el de la corrida abierta: si su modo de trabajo no tiene el paso del plan ni se le sumó, a ella no se le
-// pide el registro ni la aprobación del plan (`noLoTieneElModo`), salvo que el portón los pida por otro modo del pedido o
-// porque nadie eligió ése (`porQueElPortonPideElPlan`). Sin él, o sin modo, se piden siempre. A una corrida
-// vieja se le piden siempre, aunque el portón también se las perdone.
+// pide el registro ni la aprobación del plan (`noLoTieneElModo`), salvo que el portón los pida igual
+// (`porQueElPortonPideElPlan`). Sin él, o sin modo, se piden siempre. A una corrida vieja, también, aunque el portón
+// se las perdone.
 // Devuelve { medido, motivo?, storyRepo, mismo, proyecciones, faltas: [{ corrida, dir, regla, detalle, abierta }],
 // perdonadas: [regla] }.
 function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, maquetaAprobada, marker = null, ref = 'origin/main' }) {
@@ -725,8 +737,8 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
   })();
   // Qué pasos apagados perdonan cada falta lo dice la tabla del portón (work-mode-gate.js `PERDONES`); si la corrida los
   // tiene, `has`, que cuenta los sumados. Si la carpeta del marcador no está, `resolveRunDir` da otra de la historia: ésa
-  // no es la abierta y no se le perdona nada. Lo perdonado sale en `perdonadas`; lo que el modo no tiene y el portón pide
-  // igual, con ese porqué en `detalle`.
+  // no es la abierta y no se le perdona nada. Lo perdonado sale en `perdonadas`; lo que el portón pide igual, con su porqué
+  // en `detalle`.
   const perdonadas = new Set();
   const noLoTieneElModo = (falta) => {
     const { regla } = falta;
@@ -737,7 +749,8 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
     const fila = PERDONES.find((x) => x.reglas.includes(regla));
     if (!fila || !fila.apagados.every((paso) => !require('./run-mode.js').has(marker, paso))) return false;
     const porque = porQueElPortonPideElPlan({ marker, storyPath, regla });
-    if (porque) { falta.detalle = porque; return false; }
+    // trae nombres de archivos de la rama: sin caracteres de control
+    if (porque) { falta.detalle = porque.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' '); return false; }
     perdonadas.add(regla);
     return true;
   };
