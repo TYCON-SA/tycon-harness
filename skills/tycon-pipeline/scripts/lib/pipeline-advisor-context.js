@@ -1036,8 +1036,8 @@ function esperaALaRevisionAFondo(marcador) {
 // resto del pipeline (`resolveRunDir`); sin story o sin carpeta no hay nota posible. Ante la duda, frena.
 // `vueltaChica`: el re-loop ya calculó que desde la última vuelta sólo cambiaron textos. Esa vuelta pasa el tope sin firma
 // y no pide la nota de repensar: no es un arreglo que se repite. `sinCodigo`: la vuelta no trae código ni revisores que
-// lanzar; se cierra sola, sin tope, sin firma y sin nota.
-function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = null, vueltaDeMain = false, anotarDespues = false } = {}) {
+// lanzar; se cierra sola, sin tope, sin firma y sin nota. `sinRevisores`: la vuelta no lanza a ninguno, se cierre o no.
+function rethinkGate(args, { vueltaChica = false, sinCodigo = false, sinRevisores = sinCodigo, baseIter = null, vueltaDeMain = false, anotarDespues = false } = {}) {
   const rt = require('./rethink.js');
   // La vuelta que vale es la MAYOR entre la que declara quien llama, la que cuenta el marcador (las fotos de iteración
   // guardadas: la última + 1, o el `iter` que lleve alguna) y la de la propia carpeta de la corrida: si ya se sirvió alguna
@@ -1143,8 +1143,10 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   const ultimaLanzada = ultima > 0 && (!deEstaCorrida || rr.lanzada(marcador, ultima)
     || (movidaDesde(servidaEn, marcador, storyId, repoAbs, { soloRevisores: !enElTope }) && !extraSinRevisores(ultima, marcador, storyId)));
   const iter = ultima > 0 ? Math.max(pedida, ultimaLanzada ? ultima + 1 : ultima) : pedida;
-  // la segunda es la que sigue a una sola vuelta hecha: una ejecución que ya pidió la suya no cambia de orden en el medio
-  const espera = deEstaCorrida && iter > 1 && !sinCodigo && Math.max(ultima, delMarcador - 1) === 1 ? esperaALaRevisionAFondo(marcador) : null;
+  // la segunda es la que sigue a una sola vuelta hecha, y espera si lanza revisores: una que no lanza a nadie dice qué
+  // sigue abierto sin esperar, y no cuenta como hecha aunque se haya servido
+  const hechas = Math.max(ultimaLanzada ? ultima : ultima - 1, delMarcador - 1);
+  const espera = deEstaCorrida && iter > 1 && !sinRevisores && hechas === 1 ? esperaALaRevisionAFondo(marcador) : null;
   if (espera) return espera;
   // El tope de vueltas: más allá, sólo una vuelta extra que autorizó una persona.
   const bloqueoDelTope = topeDeVueltas({ args, iter, rr, marcador, runDir, repoAbs, storyId, vueltaChica, sinCodigo, baseIter, vueltaDeMain });

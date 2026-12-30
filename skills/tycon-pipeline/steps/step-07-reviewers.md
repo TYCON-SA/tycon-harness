@@ -604,7 +604,8 @@ Una prueba o un texto no piden otra vuelta: lo decide `lib/reloop-code.js`. Una 
 `smart-reloop` y `advisors` no devuelven el set de la vuelta 2 hasta que su resultado esté anotado: salen con 3 y dicen
 qué falta (lanzarla, esperar su resultado o relanzarla). Lo que encuentre se arregla junto con lo de la vuelta 1, y la
 vuelta 2 mira todo de una vez. Mientras tanto se arregla lo que ya se sabe; esperar no gasta la vuelta ni pide firma. La
-vuelta 1 sale siempre sin esperar. Con el lanzamiento temprano apagado, la vuelta 2 espera sólo si ya se lanzó.
+vuelta 1 sale siempre sin esperar. Con el lanzamiento temprano apagado, la vuelta 2 espera sólo si ya se lanzó. Una vuelta
+que no lanza revisores (la vuelta sin código) no espera.
 
 La decisión queda escrita en el marcador (`otraVuelta`: la vuelta, los archivos y desde cuándo) en cada cambio y cada cierre de paso, y el cartel la lee: dice «falta revisar lo cambiado después de los revisores (vuelta N, M archivos)» y cuenta los minutos desde el primer cambio sin revisar.
 

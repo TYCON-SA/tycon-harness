@@ -42,7 +42,6 @@ function followupKey(f) {
 }
 function renderFollowupItem(nf, checked) {
   const loc = nf.file ? `\`${nf.file}${nf.line ? ':' + nf.line : ''}\`` : '(sin archivo)';
-  // todo aviso lleva su marca, también cuando no se sabe
   const marca = nf.severity === 'WARNING' ? ` <!-- sensitive=${nf.sensitive === null ? 'unknown' : (nf.sensitive ? 'yes' : 'no')} -->` : '';
   return `- [${checked ? 'x' : ' '}] **[${nf.severity}]** ${nf.ruleId} — ${loc} — ${nf.summary}${marca} <!-- fkey:${nf.ruleId}|${nf.file || '?'} -->`;
 }
@@ -87,11 +86,9 @@ function parseFollowupsSection(content) {
   }
   return { hIdx, end, items };
 }
-// ¿Frena al retomar la historia? Un aviso (WARNING) anotado no, si quien lo anotó dijo que no es de seguridad, de quién ve
-// qué dato ni de producción (`sensitive: false`). Ante la duda, frena: sin esa marca, con un texto o una ruta que la imita
-// (el renglón lleva dos comentarios justos, la marca y la clave), o con una regla que frena, ella o la crítica de su tema
-// (review-rounds.js `clase`, con los `prefijos` de la organización; sin poder leerlos, también frena). Un crítico sin
-// tildar, eximido o no, frena siempre.
+// ¿Frena al retomar la historia? Un aviso (WARNING) anotado no, si quien lo anotó dijo que no es delicado (`sensitive:
+// false`). Ante la duda, frena: sin la marca, con un texto que la imita (el renglón lleva dos comentarios justos), con una
+// regla que frena, ella o la crítica de su tema, o sin poder leer los `prefijos`. Un crítico sin tildar frena siempre.
 function frenaAlRetomar(item, prefijos) {
   if (item.checked) return false;
   if (prefijos.problems.length || item.raw.split('<!--').length !== 3 || !/^- \[ \]\s\*\*\[WARNING\]\*\*\s.*<!--\s*sensitive=no\s*-->\s*<!--\s*fkey:/.test(item.raw)) return true;

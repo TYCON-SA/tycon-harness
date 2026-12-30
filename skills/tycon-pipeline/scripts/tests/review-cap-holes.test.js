@@ -431,10 +431,23 @@ test('RoundOrder_FirstRound_NeverWaits (T26)', () => {
 });
 
 test('RoundOrder_RunAlreadyPastSecondRound_KeepsOldOrder (T27)', () => {
-  // también si una de las dos cuentas quedó corta: la segunda ya se pidió
+  // también si una de las dos cuentas quedó corta: la segunda ya lanzó revisores
   for (const cuentas of [{ fotos: [1, 2], servidas: [1, 2] }, { fotos: [1, 2], servidas: [1] }, { fotos: [1], servidas: [1, 2] }]) {
-    const r = pedir(conPorton({ adversarial: LANZADO }, cuentas), 3);
+    const lab = conPorton({ adversarial: LANZADO }, cuentas);
+    lab.registro([{ ts: HACE(500), event: 'step5-start', expected: ['tycon-plugin-security-basics'], iter: 2, story: '9.8', repo: lab.repo },
+      { ts: HACE(400), advisor: 'tycon-plugin-security-basics', repo: lab.repo, story: '9.8' }]);
+    const r = pedir(lab, 3);
     assert.equal(r.status, 0, `${JSON.stringify(cuentas)}: ${r.stderr}`);
+  }
+});
+
+test('RoundOrder_RoundThatLaunchedNobody_DoesNotCountAsTheSecond (T36)', () => {
+  // 🔴 Falla con: dar por hecha la segunda porque se sirvió una sin revisores que lanzar; la de los arreglos saldría sin esperar
+  for (const iter of [2, 3]) {
+    const lab = conPorton({ adversarial: LANZADO }, { fotos: [1], servidas: [1, 2] });
+    const r = pedir(lab, iter);
+    assert.equal(r.status, 3, `--iter ${iter}: ${r.stdout.slice(0, 200)}`);
+    assert.match(r.stderr, /espera a la revisión a fondo/);
   }
 });
 
