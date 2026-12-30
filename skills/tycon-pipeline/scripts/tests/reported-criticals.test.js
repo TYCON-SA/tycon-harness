@@ -1604,6 +1604,22 @@ test('Preexistentes_ElPedidoLoEnsenia — el paso de revisores y el pedido de Co
   assert.match(skill, /D\.i\.3[^\n]*\n?[^\n]*preexistente/, 'la regla D.i.3 no nombra lo preexistente');
 });
 
+test('Avisos_SeAnotanYSeSigue — B.ii, D.i.3 y el paso «Hallazgos» mandan lo mismo con un aviso que no frena', () => {
+  // 🔴 Falla con: D.i.3 pidiendo otra vuelta por cualquier WARNING del cambio, mientras B.ii lo deja seguir anotado
+  const leer = (f) => fs.readFileSync(path.join(SCRIPTS, '..', f), 'utf8');
+  const skill = leer('SKILL.md');
+  const regla = (id) => skill.slice(skill.indexOf(`**${id}`)).split(/\n\s*- \*\*/)[0].replace(/\s+/g, ' ');
+  const paso = leer(path.join('steps', 'step-09-findings.md')).replace(/\s+/g, ' ');
+  const EXCEPCION = /de seguridad, de quién ve qué dato o de producción/;
+  for (const [nombre, texto] of [['B.ii', regla('B.ii')], ['step-09', paso]]) {
+    assert.match(texto, /se anota en la historia y se sigue, sin tocar código/, `${nombre} no dice que el aviso se anota y se sigue`);
+    assert.match(texto, EXCEPCION, `${nombre} no dice qué avisos se arreglan ya`);
+  }
+  assert.match(regla('D.i.3'), /re-loop por CRITICAL o un WARNING que B\.ii manda arreglar ya/);
+  assert.doesNotMatch(regla('D.i.3'), /WARNING dentro del diff/);
+  assert.match(paso, /"disposition": "deferred"[^.]*write-followups/, 'el paso no dice con qué se anota');
+});
+
 test('Preexistentes_LaMarcaEsDeSuRevisor — dos hallazgos de la misma regla y uno solo marcado por su revisor: el otro queda abierto', () => {
   const rc = rcLib();
   const OTRO_REV = 'tycon-silent-failure-hunter';

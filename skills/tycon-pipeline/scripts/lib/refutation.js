@@ -184,12 +184,15 @@ function commandForSummary(command) {
   return s.length > COMMAND_SUMMARY_MAX ? `${s.slice(0, COMMAND_SUMMARY_MAX - 1)}…` : s;
 }
 
-/** Lo que `findings.json` guarda de la constancia: lo suficiente para medir, nada de la salida y el comando acotado. */
-function summary(c) {
+/**
+ * Lo que `findings.json` guarda de la constancia: lo suficiente para medir, nada de la salida y el comando acotado. Se sube
+ * al repo: el modelo va como se puede nombrar en `env` (models.js `publicName`).
+ */
+function summary(c, env = process.env) {
   return {
     verdict: c.verdict,
     verifier: c.verifier.agent,
-    model: c.verifier.model,
+    model: require('./models.js').publicName(c.verifier.model, env),
     command: commandForSummary(c.command),
     output_sha256: c.output_sha256,
   };
