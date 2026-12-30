@@ -12,7 +12,7 @@
  *     de la base y no tocó ningún commit creado en esta copia. Es la regla de «Preparar el pull request»
  *     (undeclared-changes.js `entradosPorMain`), leída de los commits y de una vez: esa va archivo por archivo, y acá
  *     corre en cada comando;
- *   · la historia, el papeleo del arnés (adhoc-list.js), la carpeta de los modos de trabajo y los renglones que el arranque
+ *   · la historia, el papeleo del arnés (adhoc-list.js), la constancia del modo de trabajo y los renglones que el arranque
  *     agrega al `.gitignore`;
  *   · un borrado o un enlace sin destino: los revisores frenan con una ruta que no se abre. Se dice.
  *
@@ -29,7 +29,7 @@ const { spawnGit, relativeInside } = require('./path-resolver.js');
 const COMMANDS = ['advisors', 'smart-reloop', 'check-count', 'mech-check', 'deep-review-gate'];
 const DEV = { ref: 'refs/remotes/origin/dev', short: 'origin/dev' };
 const SHOWN = 5;
-const MODES_DIR = '.tycon/work-mode-choices/';
+const MODE_STAMP = /^\.tycon\/work-mode-choices\/historias\/[^/]+\.json$/;
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 // la carpeta resuelta y el nombre como vino: un enlace no es su destino, y un borrado también tiene lugar
@@ -80,7 +80,7 @@ function branchFiles({ root, base, story }) {
   const { esPapeleo } = require('./adhoc-list.js');
   const { gitignoreDelArranque } = require('./undeclared-changes.js');
   const storyReal = story ? real(story) : null;
-  let files = names(root, ['diff', base, 'HEAD']).filter((f) => !esPapeleo(f) && !f.startsWith(MODES_DIR) && real(path.join(root, f)) !== storyReal
+  let files = names(root, ['diff', base, 'HEAD']).filter((f) => !esPapeleo(f) && !MODE_STAMP.test(f) && real(path.join(root, f)) !== storyReal
     && !(f === '.gitignore' && gitignoreDelArranque(root, base)));
   const notices = [];
   let foreign = [];
@@ -127,9 +127,6 @@ function lastRoundAt(marker, iter) {
 function addBranchFiles(args, { cmd, marker, say }) {
   if (!COMMANDS.includes(cmd) || args.adhoc || !args.files.length) return;
   if (!marker || !marker.workMode || !marker.baseSha || !marker.repoPath) return;
-  // una lista mal partida por la terminal es un solo argumento: con otro al lado, su freno no la reconoce. Con
-  // --allow-missing-files puede ser el nombre de un borrado
-  if (!args.allowMissingFiles && require('./pipeline-deep-review.js').detectarWordSplit(args)) return;
   const story = args.story ? path.resolve(args.repo, args.story) : marker.storyPath;
   if (args.story && String(require('./pipeline-shared.js').deriveStoryId(story)) !== String(marker.storyId)) return;
   try {
@@ -139,9 +136,12 @@ function addBranchFiles(args, { cmd, marker, say }) {
       return;
     }
     const { files, foreign, notices } = branchFiles({ root, base: String(marker.baseSha), story });
-    for (const n of notices) say(n);
     const named = new Set(args.files.map((f) => place(path.resolve(args.repo, f))));
     const missing = files.filter((f) => !named.has(place(path.join(root, f))));
+    // una lista mal partida por la terminal es un solo argumento: con otro al lado, su freno no la reconoce. Si es el nombre
+    // de un archivo de la rama (un borrado con espacios), no es una lista
+    if (missing.length === files.length && require('./pipeline-deep-review.js').detectarWordSplit(args)) return;
+    for (const n of notices) say(n);
     const added = missing.filter((f) => fs.existsSync(path.join(root, f)));
     const deleted = missing.filter((f) => !added.includes(f));
     const repo = real(args.repo);

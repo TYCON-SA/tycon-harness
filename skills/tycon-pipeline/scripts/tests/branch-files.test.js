@@ -272,6 +272,9 @@ test('ListaMalPartida_SigueFrenando', (t) => {
   const r = correr(c, 'deep-review-gate', ['src/a.js README.md']);
   assert.equal(r.status, 2, r.stdout);
   assert.match(r.stderr, /UN SOLO argumento con espacios/);
+  const conBorrados = correr(c, 'deep-review-gate', ['src/a.js README.md'], { extra: ['--allow-missing-files'] });
+  assert.equal(conBorrados.status, 2, conBorrados.stdout);
+  assert.match(conBorrados.stderr, /UN SOLO argumento con espacios/);
 });
 
 // ── lo que no se puede sumar se dice ─────────────────────────────────────────
@@ -358,8 +361,10 @@ test('SoloUnBorradoConEspacioNombrado_ElRestoSeSuma', (t) => {
 
 test('LaConstanciaDelModo_NoSeSuma', (t) => {
   const c = corral(t);
-  guardar(c.repo, 'la constancia', { '.tycon/work-mode-choices/historias/0123456789abcdef.json': '{}\n' });
-  assert.deepEqual([...completar(c, ['src/a.js']).files].sort(), ['src/a.js', MIGRACION, E2E].sort());
+  // cualquier otra cosa puesta en esa carpeta sí
+  const otro = '.tycon/work-mode-choices/historias/guion.sh';
+  guardar(c.repo, 'la constancia', { '.tycon/work-mode-choices/historias/0123456789abcdef.json': '{}\n', [otro]: 'echo\n' });
+  assert.deepEqual([...completar(c, ['src/a.js']).files].sort(), ['src/a.js', MIGRACION, E2E, otro].sort());
 });
 
 test('LaHistoriaYElPapeleo_NoSeSuman', (t) => {

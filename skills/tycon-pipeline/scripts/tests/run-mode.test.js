@@ -1955,6 +1955,25 @@ for (const como of ['aplastado', 'copiado']) {
   });
 }
 
+test('VueltaAAbrir_ConCommitsFirmados_LoPropioQueEntroADev_SeRevisa', { skip: process.platform === 'win32' && 'el firmador de mentira es un guion de sh' }, () => {
+  // un firmador de mentira: al firmar devuelve una firma, y al comprobarla escribe un renglón, como el de verdad
+  const firmador = path.join(tmp('mr-firma-'), 'firmador.sh');
+  fs.writeFileSync(firmador, ['#!/bin/sh', 'cat >/dev/null', 'case "$*" in',
+    "  *--verify*) echo 'firma buena de prueba' >&2; echo '[GNUPG:] GOODSIG 0123456789ABCDEF prueba';;",
+    "  *) echo '[GNUPG:] SIG_CREATED D' >&2; echo '-----BEGIN PGP SIGNATURE-----'; echo; echo prueba; echo '-----END PGP SIGNATURE-----';;",
+    'esac', ''].join('\n'), { mode: 0o755 });
+  const E = corridaDesdeDev({ propio: false });
+  git(E.dir, 'config', 'gpg.program', firmador);
+  git(E.dir, 'config', 'commit.gpgsign', 'true');
+  guardar(E, 'src/propio.js', '1;\n');
+  git(E.dir, 'config', 'commit.gpgsign', 'false');
+  entraADevPorOtroCommit(E, 'aplastado');
+  git(E.dir, 'config', 'log.showSignature', 'true');
+  assert.match(git(E.dir, 'log', '--no-merges', '--format=', `origin/dev..${E.rama}`), /firma buena/, 'este git muestra la firma');
+  const { m } = abrir(E, 's-dos');
+  assert.ok(loQueVen(E, m).includes('src/propio.js'), loQueVen(E, m).join());
+});
+
 test('VueltaAAbrir_LoDeUnaRamaSecundaria_QueEntroADevAplastado_SeRevisa', () => {
   const E = corridaDesdeDev({ propio: true, secundaria: true });
   entraADevPorOtroCommit(E, 'aplastado');
@@ -1984,6 +2003,7 @@ for (const caso of ['sin modo y elige después', 'registro ilegible que vuelve']
     assert.ok(Date.parse(m.workMode.baseMovedAt), 'y cuándo se movió la base');
     assert.ok(j, 'la salida sigue siendo sólo el JSON');
     assert.match(r.stderr, /BASE: la rama ya traía 1 archivo\(s\) .*0099\.sql.*también se revisan/);
+    assert.doesNotMatch(r.stderr, /ya habían pasado/, 'los revisores todavía no corrieron');
     const lanza = E.correr('pipeline.js', ['advisors', '--repo', E.dir, '--story', E.story, '--files', 'src/a.js'], 's-dos');
     assert.equal(lanza.status, 0, lanza.stderr);
     assert.match(lanza.stderr, /sumo 1 archivo\(s\) .*0099\.sql/);
