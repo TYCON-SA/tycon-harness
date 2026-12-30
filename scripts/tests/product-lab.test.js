@@ -88,17 +88,19 @@ async function deAVarias(tareas) {
 }
 
 /**
- * El proceso de al lado. Los casos sueltos sobre un arnés de juguete no dependen de las otras pruebas: se piden al cargar
- * el archivo (`pedirCaso`, `pedirPasada`), corren uno detrás de otro en UN proceso más, con su propia base, mientras éste
- * hace las pasadas y las pruebas de siempre, y las pruebas que los miran van al final del archivo. Sin eso la suite no entra
- * en su tope en Windows, donde cada caso tarda unos diez segundos. Con un solo proceso permitido, corren al llegar a ellas.
+ * El proceso de al lado. Los casos sueltos sobre un arnés de juguete, o sobre el real si no se dan `guiones`, no dependen
+ * de las otras pruebas: se piden al cargar el archivo (`pedirCaso`, `pedirPasada`), corren uno detrás de otro en UN proceso
+ * más, con su propia base, mientras éste hace las pasadas y las pruebas de siempre, y las pruebas que los miran van al final
+ * del archivo. Sin eso la suite no entra en su tope en Windows, donde cada caso tarda unos diez segundos. Con un solo
+ * proceso permitido, corren al llegar a ellas.
  */
 const pedidos = [];
-const pedirCaso = (caso, guiones, opciones = {}) => pedidos.push({ guiones, args: { solo: [caso], ...opciones } }) - 1;
+const pedirCaso = (caso, guiones = null, opciones = {}) => pedidos.push({ guiones, args: { solo: [caso], ...opciones } }) - 1;
 const pedirPasada = (guiones) => pedidos.push({ guiones, pasada: true }) - 1;
+// un archivo y no `node -e`: sin un guion principal, la ventana de las pruebas (window-passed.js) cree que la precargaron
 const DE_AL_LADO = `const fs = require('fs');
 const lab = require(${JSON.stringify(LAB)});
-const [, lista, salida] = process.argv;
+const [, , lista, salida] = process.argv;
 const corre = ({ pasada, args }) => (pasada
   ? { status: require('child_process').spawnSync(process.execPath, [${JSON.stringify(LAB)}, '--harness', args.harness, '--json'], { stdio: 'ignore' }).status }
   : lab.correrCasos(args).resultados);
@@ -106,10 +108,11 @@ fs.writeFileSync(salida, JSON.stringify(JSON.parse(fs.readFileSync(lista, 'utf8'
 let alLado = null;
 function lanzarAlLado() {
   if (alLado) return alLado;
-  const [lista, salida] = ['lista.json', 'salida.json'].map((n) => path.join(carpeta(), n));
-  fs.writeFileSync(lista, JSON.stringify(pedidos.map(({ guiones, pasada, args }) => ({ pasada, args: { ...args, harness: juguete(guiones), tmp: carpeta() } }))));
+  const [guion, lista, salida] = ['al-lado.js', 'lista.json', 'salida.json'].map((n) => path.join(carpeta(), n));
+  fs.writeFileSync(guion, DE_AL_LADO);
+  fs.writeFileSync(lista, JSON.stringify(pedidos.map(({ guiones, pasada, args }) => ({ pasada, args: { ...args, harness: guiones ? juguete(guiones) : RAIZ, tmp: carpeta() } }))));
   alLado = new Promise((resolve) => {
-    const p = spawn(process.execPath, ['-e', DE_AL_LADO, lista, salida], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    const p = spawn(process.execPath, [guion, lista, salida], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     let err = '';
     p.stderr.on('data', (d) => { err += d; });
     p.on('error', (e) => { err += e.message; });
@@ -856,6 +859,15 @@ test('T46 Lab_ClientesDeRed_NoMedido @story-8.193 @ac-31', async () => {
     assert.strictEqual(r.estado, 'no-medido', cmd);
     assert.match(r.motivo, new RegExp(`\\b${cmd}\\b`));
   }
+});
+
+// 🔴 Falla con: un arreglo en «Cambio chico» que toca una migración se guarda sin revisores ni pase porque su modo no los
+//    trae; el freno no dice qué regla lo pide o por qué archivo; o el modo pide algo distinto que el camino corto sin modo.
+const [MIGRACION_SIN_MODO, MIGRACION_EN_CHICO, SUELTO_EN_CHICO] = ['migracion-sin-modo', 'migracion-en-cambio-chico', 'sql-suelto-en-cambio-chico'].map((id) => pedirCaso(id));
+test('T65 Caso_CambioChico_PideLoQuePideSinModo @story-9.9 @ac-26', async () => {
+  const [sinModo, enChico, suelto] = await Promise.all([MIGRACION_SIN_MODO, MIGRACION_EN_CHICO, SUELTO_EN_CHICO].map(casoPedido));
+  for (const r of [sinModo, enChico, suelto]) assert.strictEqual(r.estado, 'ok', `${r.id}: ${r.estado} — ${r.motivo}`);
+  assert.strictEqual(enChico.detalle.guardar.dijo, sinModo.detalle.guardar.dijo, 'con el modo, el freno dice otra cosa que sin él');
 });
 
 // Al final del archivo, con todos los casos ya pedidos: node corre este gancho apenas se registra.

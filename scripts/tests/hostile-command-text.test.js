@@ -128,16 +128,19 @@ function corral(t) {
     const r = conEntrada(entrada, (stdio) => spawnSync(process.execPath, [guion], {
       stdio, cwd: repo, env: { ...env, ...extra }, encoding: 'utf8', timeout: TOPE_MS * 3, killSignal: 'SIGKILL', maxBuffer: 1 << 24,
     }));
-    return { ms: performance.now() - ini, status: r.status, signal: r.signal };
+    return { ms: performance.now() - ini, status: r.status, signal: r.signal, stderr: r.stderr };
   };
   return { correr };
 }
+
+/** Cómo salió el freno y qué dijo: un rojo que sólo trae el número no distingue una decisión de una caída. */
+const dijo = (r) => `salió ${r.status} (${r.signal}) y dijo: ${String(r.stderr || '').replace(/\s+/g, ' ').trim().slice(0, 300) || 'nada'}`;
 
 test('T10d HostileText_WriteGate_DecidesWithinItsClock @story-8.308 @ac-10 — el freno entero sale 2 dentro de su reloj, acortado para la prueba', (t) => {
   const c = corral(t);
   for (const [forma, texto] of Object.entries(FORMAS)) {
     const r = c.correr(GATE, `rm specs/story-1.1.md\n${texto}`, { TYCON_BASH_GATE_TIMEOUT_S: '2' });
-    assert.strictEqual(r.status, 2, `${forma}: salió ${r.status} (${r.signal})`);
+    assert.strictEqual(r.status, 2, `${forma}: ${dijo(r)}`);
     assert.ok(r.ms < TOPE_MS, `${forma}: tardó ${r.ms} ms`);
   }
 });
@@ -145,15 +148,19 @@ test('T10d HostileText_WriteGate_DecidesWithinItsClock @story-8.308 @ac-10 — e
 test('T10f HostileText_ManyPipes_LooksAtMore @story-8.308 @ac-10 — con demasiadas tuberías nada cuenta como texto citado', (t) => {
   const c = corral(t);
   const citado = 'grep "sed -i s/a/b/ specs/story-1.1.md" README.md';
-  assert.strictEqual(c.correr(GATE, citado).status, 0, 'citado en un buscador, pasa');
-  assert.strictEqual(c.correr(GATE, `${citado} | sh`).status, 2, 'con la salida yendo a un shell, frena');
-  assert.strictEqual(c.correr(GATE, `${citado}${' | cat'.repeat(10)}`).status, 0, 'unas tuberías comunes no cambian nada');
-  assert.strictEqual(c.correr(GATE, `${citado}${' | cat'.repeat(600)}`).status, 2, 'pasado el tope mira de más');
+  const sale = (command, status, que) => {
+    const r = c.correr(GATE, command);
+    assert.strictEqual(r.status, status, `${que}; ${dijo(r)}`);
+  };
+  sale(citado, 0, 'citado en un buscador, pasa');
+  sale(`${citado} | sh`, 2, 'con la salida yendo a un shell, frena');
+  sale(`${citado}${' | cat'.repeat(10)}`, 0, 'unas tuberías comunes no cambian nada');
+  sale(`${citado}${' | cat'.repeat(600)}`, 2, 'pasado el tope mira de más');
 });
 
 test('T10g HostileText_PipeRuns_AnswerInTime @story-8.308 @ac-10 — una tira de tuberías no multiplica la búsqueda del shell', (t) => {
   const r = corral(t).correr(GATE, `rm specs/story-1.1.md\n${llenar('!|').slice(0, 4000)}`);
-  assert.strictEqual(r.status, 2, `salió ${r.status} (${r.signal})`);
+  assert.strictEqual(r.status, 2, dijo(r));
   assert.ok(r.ms < TOPE_MS, `tardó ${r.ms} ms`);
 });
 
@@ -161,7 +168,7 @@ test('T10e HostileText_ProductionGuard_StillBlocks @story-8.308 @ac-10 — el fr
   const c = corral(t);
   for (const [forma, texto] of Object.entries(FORMAS)) {
     const r = c.correr(GUARD, `sqlcmd -S prod-b.database.windows.net -Q "select 1"\n${texto}`);
-    assert.strictEqual(r.status, 2, `${forma}: salió ${r.status} (${r.signal})`);
+    assert.strictEqual(r.status, 2, `${forma}: ${dijo(r)}`);
     assert.ok(r.ms < TOPE_MS, `${forma}: tardó ${r.ms} ms`);
   }
 });

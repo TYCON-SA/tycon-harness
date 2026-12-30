@@ -1347,6 +1347,9 @@ test('2.60-T11 FrasesDeLaCasa_CadaRama @story-2.60 @ac-1 @ac-3 — los tramos fu
   fs.writeFileSync(ch.rutaDeHilo(path.join(dir, 'c.json')), 'x');
   frases.push(ch.cambiosDeCorrida(v, {}, { sanear: (x) => x }).motivo, ch.leerCambioDeGit(v).motivo,
     ch.leerCambioDeGit(path.join(dir, 'b.json')).motivo, ch.cambiosDeCorrida(path.join(dir, 'c.json'), {}, {}).motivo);
+  // sin la copia, el motivo dice también que pudo borrarse por antigüedad; la frase de antes, guardada, se traduce igual
+  assert.match(ch.leerCambioDeGit(path.join(dir, 'b.json')).motivo, /o su copia ya se borró por antigüedad\)$/);
+  frases.push('esta ejecución no tiene el cambio de git guardado (es de antes de que se guardara, o el archivador no lo pudo armar)');
   // los módulos de la vista que faltan: una copia sin scripts/metrics ni changes.js
   const copia = tmp('site-runs-sin-modulos-');
   const dash = path.join(copia, 'scripts', 'nightly', 'dashboard');

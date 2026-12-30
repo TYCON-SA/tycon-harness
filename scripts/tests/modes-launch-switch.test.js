@@ -95,7 +95,7 @@ test('ModesSwitch_SinSaberElRepo_AlcanzaConUnaDeLasDosFechas @story-9.24 @ac-3',
     });
   }
   withDates({ harness: '2999-01-01' }, () => assert.deepEqual([WMG.faseDe(), WMC.LIVE], ['apagado', false]));
-  assert.deepEqual([WMG.faseDe(), WMC.LIVE], ['apagado', false], 'sin fechas, nada');
+  withDates({}, () => assert.deepEqual([WMG.faseDe(), WMC.LIVE], ['apagado', false], 'sin fechas, nada'));
 });
 
 test('ModesSwitch_FechaMalEscrita_ElPortonFrena @story-9.24 @ac-2', () => withDates({ harness: '31/12/2026' }, () => {
@@ -203,7 +203,7 @@ test('CiGate_SoloConstancias_MiraLaFechaDelGrupo @story-9.24 @ac-3 @ac-15', () =
   const home = tmp('modes-switch-home-');
   const rules = (r, dates, where) => {
     const pre = path.join(tmp('modes-switch-pre-'), 'dates.js');
-    fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(path.join(LIB, 'modes-launch.js'))}), ${JSON.stringify(dates)});\n`);
+    fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(path.join(LIB, 'modes-launch.js'))}), ${JSON.stringify({ MODES_FROM_HARNESS: null, MODES_FROM_PRODUCTS: null, ...dates })});\n`);
     const p = spawnSync(process.execPath, ['-r', pre, path.join(ROOT, 'scripts', 'ci', 'tycon-ci-gate.js'), '--repo', r.dir, ...where, '--only-signed-records', '--json'],
       { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), TYCON_CI_BASE: '' } });
     const found = JSON.parse(p.stdout).hallazgos.map((h) => h.regla);

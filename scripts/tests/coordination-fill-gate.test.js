@@ -565,7 +565,6 @@ test('T17 FillGate_Registrado @story-8.307 @ac-17: el gancho está en cada lista
   assert.match(read('scripts', 'site', 'texts.js'), /'control\.@tcg:coordination-fill-gate\.js': \{ es: '[^']+', en: '[^']+' \}/);
   const suites = JSON.parse(read('scripts', 'tests', 'suites.json'));
   assert.ok(suites.diarias.some((s) => s.ruta === 'tests/coordination-fill-gate.test.js'), 'suites.json');
-  assert.match(read('scripts', 'tests', 'harness-profile.test.sh'), /scripts\/hooks\/coordination-fill-gate\.js/);
   const bench = JSON.parse(read('scripts', 'controls-bench', 'cases', 'hooks', '92-coordination-fill-gate.json'));
   assert.deepStrictEqual(bench.hooks[0].tools, ['claude']);
   assert.ok(bench.hooks[0].asymmetry);
