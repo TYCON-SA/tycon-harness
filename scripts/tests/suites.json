@@ -3557,8 +3557,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-access-guard.test.sh (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh): el índice, las formas de nombrar un servidor y la forma canónica de la puerta.",
       "raiz": "arnes",
-      "ruta": "tests/prod-access-guard.test.sh",
+      "ruta": "tests/prod-access-guard.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-access-guard.test.sh: el secuestro de la puerta, las fallas propias del freno, los nombres como los lee el shell y el contenido que sólo se escribe a un archivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-access-guard.test.sh: los casos del pase adversarial, el cuadro que muestra la consulta, los lectores que corren otro programa, lo que dice la guía y la puerta de fondo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-access-guard.test.sh: los agujeros y los frenos falsos, cada uno con su par inofensivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p4.test.sh",
       "requiere": []
     },
     {
