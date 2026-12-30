@@ -54,9 +54,11 @@ function cerrar({ raiz, estado }) {
 
 const VERDE = {
   checks: { tests: 'green', advisors: 'green' },
-  stepsPending: ['prepare-commit'],
-  stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers'],
+  stepsPending: [],
+  stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit'],
 };
+// todo en verde y lo único que falta es «Preparar el pull request»
+const SIN_PREPARAR = { ...VERDE, stepsPending: ['prepare-commit'], stepsCompleted: VERDE.stepsCompleted.filter((p) => p !== 'prepare-commit') };
 const escape = (min, extra = {}) => ({ ts: hace(min), freno: 'safety-guard', regla: 'ESC-C3', veredicto: 'escape', via: 'persona', sesion: SID, escape: 'cerrar-la-ejecucion', ...extra });
 
 test('T9 RunClose_Verde_Completa @story-8.92 — todo en verde y el pase cerrado: completa; sin medir lo nombra', () => {
@@ -236,6 +238,49 @@ test('T25 8.215-CerrarLaEjecucion_SinTurno_PideFrase @story-8.215 @ac-11', () =>
   assert.deepStrictEqual(lector(corral(TODO_HECHO, []), `${MK} clear`).frena, [], 'el caso de control: con las pruebas en verde, no frena');
   const v = lector(corral(SIN_TURNO, []), `${MK} clear`);
   assert.deepStrictEqual(v.frena.map((f) => f[0]), ['cerrar la ejecución'], 'cerrar con las pruebas sin medir pide la frase, como con un rojo');
+});
+
+// ───────────── «Preparar el pull request» pendiente ─────────────
+// 🔴 Falla con: contar como sin correr sólo los pasos anteriores a «Preparar». Con ese paso pendiente y en rojo (su rojo
+// queda en gates.log, no en los controles del marcador), `clear` cerraba sin firma y la ejecución quedaba «completa».
+
+test('T14 RunCloseGate_PrepararPendiente_PideLaFirma @ficha-T-2257 — cerrar con «Preparar el pull request» pendiente pide la firma; pasar la historia a revisión, no', () => {
+  const frena = (marcador, cmd) => lector(corral(marcador), cmd).frena.map((f) => f[0]);
+  // el marcador sin esquema, el nuevo, el viejo (por número) y el de un modo que lo perdió de su lista
+  const formas = {
+    'sin esquema': SIN_PREPARAR,
+    nuevo: { ...SIN_PREPARAR, stepScheme: 2, deepReviewDone: true, dodRuntimeChecked: true },
+    viejo: { ...VERDE, stepsPending: ['8', '9'], stepsCompleted: ['0', '1', '2', '3', '4', '5', '6', '7'], deepReviewDone: true, dodRuntimeChecked: true },
+    modo: { ...VERDE, stepScheme: 2, stepsCompleted: ['start', 'implement', 'run-tests'], workMode: { id: 'chico', pasos: ['start', 'implement', 'run-tests', 'prepare-commit'] } },
+  };
+  for (const [forma, marcador] of Object.entries(formas)) {
+    for (const cmd of [`${MK} clear`, `${MK} clear-session ${SID}`]) assert.deepStrictEqual(frena(marcador, cmd), ['cerrar la ejecución'], `${forma}: ${cmd}`);
+    // la historia pasa a revisión alrededor de ese paso: que sea lo único pendiente no pide la firma
+    for (const estado of ['review', 'done']) assert.deepStrictEqual(frena(marcador, `${MK} update-story-status specs/story-9-9.md ${estado}`), [], `${forma}: ${estado}`);
+  }
+  // con el paso hecho, cerrar no pide nada
+  assert.deepStrictEqual(frena(VERDE, `${MK} clear`), []);
+  // la de otra sesión, igual que la propia
+  assert.deepStrictEqual(lector(conOtra(corral(VERDE), SIN_PREPARAR), `${MK} clear-session ${OTRA}`).frena, [['cerrar la ejecución', 'clear-session', OTRA]]);
+  // con algo más pendiente, pasarla a revisión sigue pidiendo la firma
+  const conAlgoMas = {
+    rojo: { ...SIN_PREPARAR, checks: { tests: 'red:exit=1' } },
+    'sin turno': { ...SIN_PREPARAR, checks: { tests: 'sin-turno' } },
+    'otro paso': { ...SIN_PREPARAR, stepsPending: ['reviewers', 'prepare-commit'] },
+    'pase colgado': { ...SIN_PREPARAR, adversarial: { launchedAtStep: 'implement', runId: 'r1', sessionId: SID, launchedAt: hace(30) } },
+    detenida: { ...SIN_PREPARAR, needs_human: true },
+  };
+  for (const [que, marcador] of Object.entries(conAlgoMas)) {
+    assert.deepStrictEqual(frena(marcador, `${MK} update-story-status specs/story-9-9.md review`), ['cerrar la ejecución'], que);
+  }
+});
+
+test('T15 RunClose_PrepararPendiente_Abortada @ficha-T-2257 — cerrada con ese paso pendiente queda abortada, con su motivo y quién lo autorizó', () => {
+  const sola = cerrar(corral(SIN_PREPARAR));
+  assert.deepStrictEqual([sola.cierre.estado, sola.cierre.via, sola.gates[0].estado], ['abortada', 'sin-registro', 'abortada']);
+  assert.match(sola.cierre.motivo, /^sin correr: prepare-commit;/);
+  const firmada = cerrar(corral(SIN_PREPARAR, [escape(1)]));
+  assert.deepStrictEqual([firmada.cierre.estado, firmada.cierre.via, firmada.cierre.motivo], ['abortada', 'persona', 'sin correr: prepare-commit']);
 });
 
 // ───────────── Cerrar la ejecución de otra sesión ─────────────
