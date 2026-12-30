@@ -3,8 +3,8 @@
 En inglés: [work-modes.en.md](work-modes.en.md).
 
 > **Desde cuándo.** En los repos del arnés ya están prendidos. En los productos, todavía no: la fecha se avisa
-> antes, y mientras tanto se trabaja como siempre. Si el arnés no te preguntó el modo, donde trabajás todavía no están
-> prendidos.
+> antes, y mientras tanto se trabaja como siempre; en la nube de Claude, tu equipo los puede prender antes. Si el arnés no
+> te preguntó el modo, donde trabajás todavía no están prendidos.
 
 ## Qué elegís y qué te cambia
 
@@ -70,9 +70,10 @@ trabajo empezó sin historia y después tiene una, sigue con el modo que elegist
   terminal corrés
   `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Escribís el número del modo.
 - **Con una coordinadora,** ella propone un modo para cada tarea, con su porqué:
-  `coordination.js propose-modes --task "<encargo>" --mode <id> --why "<porqué>"`. Vos ves el cuadro con el propuesto
-  primero y elegís; ella abre la sesión con `coordination.js open … --mode-choice <tarea>`. Si avisaste que no estás,
-  `open … --proposal <id> --why "<porqué>"` deja su propuesta anotada, y corre el predeterminado.
+  `coordination.js propose-modes --task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>"`. Vos ves el cuadro con
+  el propuesto primero y elegís; ella abre la sesión con `coordination.js open … --mode-choice <tarea>`. Si avisaste que
+  no estás, `open … --proposal <id> --why "<porqué>"` deja su propuesta anotada, y corre el predeterminado. En un repo
+  donde los modos todavía no están prendidos no propone nada, y la sesión se abre sin modo.
 - **Sin nadie para elegir,** como un trabajo de la noche, corre el predeterminado. Un arreglo sin historia que la
   coordinadora abre por tu delegación va en «Cambio chico», y el pedido lo dice.
 - **Con un solo modo activo,** no sale el cuadro: queda registrado ése, y el pedido dice que era el único. Nadie comprueba
@@ -105,6 +106,12 @@ cuatro de fábrica. La organización puede:
 Con los modos prendidos, quien mantiene los cambia desde el sitio de la organización, sin escribir el archivo: en «Cómo
 trabaja», la página «Modos de trabajo» ([organization-site.md](organization-site.md)). Sumar uno, archivarlo o elegir el
 predeterminado todavía se escribe a mano.
+
+**Sólo en la nube de Claude.** Con `"modes_in_cloud": true` en `team-repos.json`, los productos usan los modos en las
+sesiones que corren en la nube de Claude, sin esperar su fecha. En las máquinas del equipo no cambia nada. Con otro valor
+que no sea `true` o `false` siguen apagados, y la sesión lo dice al arrancar. Escribila cuando todas las máquinas tengan
+la versión 2026.12.30.4 del arnés o una más nueva: una anterior no la conoce y descarta el archivo entero. Si el producto
+tiene el portón del arnés en su CI, ese portón sigue con la fecha ([ci-gate.md](ci-gate.md), «Las tres fases»).
 
 En cada modo, cada paso dice si va, qué controles corre adentro, cuántas vueltas de revisión tiene y con qué nivel de
 modelo. Si un repo fija sus vueltas en `review.max_rounds`, mandan las del repo. Un arreglo sin

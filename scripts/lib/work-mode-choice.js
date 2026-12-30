@@ -10,9 +10,10 @@
  * no llena la respuesta del cuadro, y la carpeta del repo y la del estado no se escriben a mano (story-gate.js,
  * bash-gate-commands.js).
  *
- * Cuándo decide. Desde la fecha del grupo del repo (modes-launch.js, la única llave): `liveIn(repo)`. Quien no sabe el
- * repo (el gancho del click, la coordinadora) mira `LIVE`: si ya se prendió algún grupo. Ninguna variable ni opción de la
- * línea de comandos lo cambia: sólo la opción `live` de las funciones, que usan las pruebas y el laboratorio.
+ * Cuándo decide. Desde la fecha del grupo del repo (modes-launch.js, la única llave): `liveIn(repo)`. El gancho del click
+ * no sabe el repo y mira `LIVE`: si ya se prendió algún grupo. La coordinadora mira las dos: `LIVE`, y la fecha del repo de
+ * cada tarea (`proposalRefusal`, `openRefusal`). Ninguna variable ni opción de la línea de comandos lo cambia: sólo la
+ * opción `live` de las funciones, que usan las pruebas y el laboratorio.
  *
  * El registro (un `.json` por elección, con el nombre sacado de su contenido, como signed-record-folder.js): `version`,
  * `cambio` (la rama), `tanda` (la de `pipeline.js start --batch`, o null), `modo` y `nombre`, `como` (`click`,
@@ -1550,6 +1551,36 @@ const COMPARTIDAS = /^(main|master|dev|release\/.+)$/;
 
 // --- la coordinadora -------------------------------------------------------------------------------------------------
 
+// Los modos se prenden por grupo de repos: decide la fecha del repo de la tarea, no la del arnés. Donde están apagados, la
+// sesión nueva no mira el modo elegido, y una tarea con prioridad traba la fila hasta que alguien la descarta
+const SIN_PRENDER = 'los modos de trabajo todavía no están prendidos';
+const repoName = (repo) => una(path.basename(path.resolve(String(repo))), 60);
+
+/**
+ * Por qué no se propone un modo para estas tareas (`{ task, repo }`), con la forma de `proposeModes`, o null. Alcanza con
+ * una: así la tanda no queda a medias. Una sin repo cuenta como de un producto, los últimos en prenderse.
+ */
+function proposalRefusal(tasks) {
+  for (const { task, repo } of Array.isArray(tasks) ? tasks : []) {
+    if (repo && !fs.existsSync(String(repo))) return { ok: false, motivo: `No encuentro la carpeta de --repo «${una(repo, 160)}»: no propongo nada.` };
+    if (liveIn(repo)) continue;
+    return { ok: false, motivo: repo ? `En «${repoName(repo)}» ${SIN_PRENDER}: no propongo nada ni anoto la tarea. Abrila sin --mode-choice.`
+      : `Falta --repo en «${una(task, 120)}»: sin saber en qué repo va no sé si ahí los modos están prendidos. No propongo nada.` };
+  }
+  return null;
+}
+
+/**
+ * Por qué `coordination.js open` no abre con `flag` (`--mode-choice` o `--proposal`) una sesión en `repo`, o null. Una
+ * carpeta que falta o no existe la rechaza `open`. Si la tarea ya tiene su ficha, dice cómo sacarla de la fila: con «si»,
+ * porque la ficha no dice de qué repo es y la carpeta puede estar mal elegida.
+ */
+function openRefusal({ flag, repo, tarea, casa }) {
+  if (!repo || !fs.existsSync(repo) || liveIn(repo)) return null;
+  const ficha = tareaConFicha(casa, tarea) ? ` Si su tarea es de «${repoName(repo)}», descartala antes: coordination.js drop-mode-task ${tarea} --why "…".` : '';
+  return `${flag}: en «${repoName(repo)}» ${SIN_PRENDER}: no la abrí. Abrila sin ${flag}.${ficha}`;
+}
+
 /**
  * Los cuadros de la coordinadora para varias tareas: una pregunta por tarea (de a cuatro por cuadro), con el modo
  * propuesto primero y su porqué. Cada tarea lleva su id (los primeros 12 del sha256 del encargo, la hora del cuadro y su lugar en la tanda) en
@@ -1561,7 +1592,7 @@ function proposeModes(o = {}) {
   const sesion = sesionDe(o);
   if (!sesion || !/^[\w-]+$/.test(String(sesion))) return { ok: false, motivo: 'propose-modes lo corre una sesión: no sé cuál es ésta' };
   const tasks = Array.isArray(o.tasks) ? o.tasks : [];
-  if (!tasks.length) return { ok: false, motivo: 'falta al menos una tarea (--task "<encargo>" --mode <id> --why "<porqué>")' };
+  if (!tasks.length) return { ok: false, motivo: 'falta al menos una tarea (--task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>")' };
   if (ausente(casa, ahoraDe(o))) return { ok: false, sinPersona: 'owner-away', motivo: AUSENTE };
   const { activos } = modosDe(o.tree);
   if (activos.length < 2) return { ok: false, sinModos: true, motivo: POCOS(activos.length) };
@@ -1723,6 +1754,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, una, pideMas, onlyFromStart, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
+module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, una, pideMas, onlyFromStart, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, proposalRefusal, openRefusal, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
