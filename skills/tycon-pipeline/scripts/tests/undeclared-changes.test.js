@@ -898,8 +898,45 @@ test('ConModo_LoQueLlegaEnLaCorrida_Cuenta_AunqueSuCommitSeaDeAntes', () => {
   const roto = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead: 'f'.repeat(40) });
   assert.deepEqual(roto.sobra, ['package.json', 'tarde.js']);
   assert.ok(roto.avisos.some((a) => /no pude comparar con el commit donde arrancó la corrida/.test(a)), JSON.stringify(roto.avisos));
+  // lo que no es un hash no llega a git, que lo leería como una opción: frena igual y se dice
+  const escrito = path.join(c.home, 'escrito-por-git');
+  const opcion = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead: `--output=${escrito}` });
+  assert.ok(!fs.existsSync(escrito), 'git no escribió nada');
+  assert.deepEqual(opcion.sobra, ['package.json', 'tarde.js']);
+  assert.ok(opcion.avisos.some((a) => /no es un hash/.test(a)), JSON.stringify(opcion.avisos));
   // sin saber dónde estaba la rama al arrancar, nada pasa por igual
   assert.deepEqual(sobra({ startHead: null }), ['package.json', 'tarde.js']);
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('ConModo_LoQueLlegoDeDev_YLoQueNoSePudoSeparar_NoSeAnuncianComoRevisados', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const BF = require(path.join(SCRIPTS, 'lib', 'branch-files.js'));
+  const c = conLoDeAntes();
+  // lo guarda otra persona desde su copia, entra por dev y la rama lo trae antes de arrancar
+  const otra = path.join(c.home, 'otra');
+  git(c.home, 'clone', '-q', c.repo, otra);
+  fs.writeFileSync(path.join(otra, 'de-otro.sql'), 'DROP TABLE z;\n');
+  git(otra, 'add', '-A');
+  git(otra, 'commit', '-q', '-m', 'lo de otro');
+  git(c.repo, 'fetch', '-q', otra, 'HEAD');
+  git(c.repo, 'update-ref', 'refs/remotes/origin/dev', 'FETCH_HEAD');
+  git(c.repo, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
+  const medir = () => uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead: git(c.repo, 'rev-parse', 'HEAD') });
+  const aviso = (r, re) => r.avisos.find((a) => re.test(a)) || '';
+  const r = medir();
+  assert.deepEqual(r.sobra, [], JSON.stringify(r));
+  assert.match(aviso(r, /también se revisa\(n\)/), /007_baja\.sql/);
+  assert.doesNotMatch(aviso(r, /también se revisa\(n\)/), /de-otro/);
+  assert.match(aviso(r, /no cuenta\(n\) como de esta ejecución/), /de-otro\.sql/);
+  // sin poder separarlos no se promete que alguien los mira
+  const deVerdad = BF.branchFiles;
+  BF.branchFiles = () => { throw new Error('git no contestó'); };
+  let sinSeparar;
+  try { sinSeparar = medir(); } finally { BF.branchFiles = deVerdad; }
+  assert.ok(aviso(sinSeparar, /no pude separar lo que la rama ya traía \(git no contestó\)/), JSON.stringify(sinSeparar.avisos));
+  assert.equal(aviso(sinSeparar, /también se revisa\(n\)/), '');
+  assert.match(aviso(sinSeparar, /no cuenta\(n\) como de esta ejecución/), /007_baja\.sql/);
   fs.rmSync(c.home, { recursive: true, force: true });
 });
 

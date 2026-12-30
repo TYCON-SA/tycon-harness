@@ -35,8 +35,10 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 // la carpeta resuelta y el nombre como vino: un enlace no es su destino, y un borrado también tiene lugar
 const place = (p) => path.join(real(path.dirname(p)), path.basename(p));
 // un nombre puede traer un salto de línea o códigos de la terminal: en el aviso va limpio
-const clean = (f) => require('../../../../scripts/lib/work-mode-choice.js').una(f, 120);
-const sample = (l) => `${l.slice(0, SHOWN).map(clean).join(', ')}${l.length > SHOWN ? ` y ${l.length - SHOWN} más` : ''}`;
+const clean = (f, max = 120) => require('../../../../scripts/lib/work-mode-choice.js').una(f, max);
+const sample = (l) => `${l.slice(0, SHOWN).map((f) => clean(f)).join(', ')}${l.length > SHOWN ? ` y ${l.length - SHOWN} más` : ''}`;
+// un nombre que empieza con guion, suelto en la lista de argumentos, se lee como una opción
+const asArgument = (f) => (f.startsWith('-') ? `./${f}` : f);
 
 /**
  * La salida de git, o un error con su primer renglón. Sin el monitor de archivos del repo, que es un programa, y sin la
@@ -141,11 +143,11 @@ function addBranchFiles(args, { cmd, marker, say }) {
     // una lista mal partida por la terminal es un solo argumento: con otro al lado, su freno no la reconoce. Si es el nombre
     // de un archivo de la rama (un borrado con espacios), no es una lista
     if (missing.length === files.length && require('./pipeline-deep-review.js').detectarWordSplit(args)) return;
-    for (const n of notices) say(n);
+    for (const n of notices) say(clean(n, 400)); // puede citar lo que el repo escribió en su configuración
     const added = missing.filter((f) => fs.existsSync(path.join(root, f)));
     const deleted = missing.filter((f) => !added.includes(f));
     const repo = real(args.repo);
-    args.files.push(...added.map((f) => relativeInside(repo, path.join(root, f)) || path.join(root, f)));
+    args.files.push(...added.map((f) => asArgument(relativeInside(repo, path.join(root, f)) || path.join(root, f))));
     if (added.length) say(`sumo ${added.length} archivo(s) que la rama trae desde la base de la corrida y no estaban en --files: ${sample(added)}`);
     if (deleted.length) say(`la rama trae ${deleted.length} archivo(s) borrado(s) o enlaces sin destino, que no sumo: ${sample(deleted)}. Para que los miren, nombralos con --allow-missing-files`);
     const others = foreign.filter((x) => !named.has(place(path.join(root, x.file))));

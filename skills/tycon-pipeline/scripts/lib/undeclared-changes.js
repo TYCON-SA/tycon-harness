@@ -174,10 +174,15 @@ const lineas = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter
  * → `(f) => ¿f está igual que en startHead, el commit donde estaba la rama al arrancar?` También un borrado que sigue
  * borrado. La fecha no alcanza: en una copia recién hecha es la de la copia, y la de un commit no dice cuándo llegó a la
  * rama. Tampoco lo que guardó o preparó la corrida, aunque en el disco se haya vuelto atrás: el commit lo lleva. Sin
- * `startHead`, o si git no contesta, ninguno. Son cinco consultas para todos los archivos.
+ * `startHead`, si no es un hash (git lo leería como una opción) o si git no contesta, ninguno. Son cinco consultas para
+ * todos los archivos.
  */
 function comoAlArrancar(repo, startHead, baseSha, avisos) {
   if (!startHead) return () => false;
+  if (!/^[0-9a-f]{40,64}$/i.test(String(startHead))) {
+    avisos.push('no pude comparar con el commit donde arrancó la corrida (el que anotó no es un hash): lo que la rama ya traía puede salir como sin declarar');
+    return () => false;
+  }
   const diff = ['diff', '-z', '--name-only', '--no-renames', '--relative', startHead];
   const arbol = ['ls-tree', '-r', '-z', '--name-only'];
   const pedidas = [[...arbol, startHead], [...arbol, baseSha], diff, [...diff, 'HEAD'], [...diff, '--cached']].map((args) => git(repo, args, 64 * 1024 * 1024));

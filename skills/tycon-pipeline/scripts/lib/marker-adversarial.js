@@ -422,8 +422,6 @@ function cmdMarkAdversarialSkipped(argsGate) {
     console.error('  «No pude mirar» no es «se puede saltear»: arreglá la llamada (los --files del diff, partidos) y repetí. No se anotó nada.');
     process.exit(2);
   }
-  // lo que avisó al medir (un archivo que no pudo sumar) se ve también acá: el salteo sale de esa cuenta
-  process.stderr.write(r.stderr || '');
   // «preguntar» y «esperar» no son un salteo: el pase queda pendiente hasta que alguien conteste la pregunta
   if (gate.run === false && (gate.decision === 'ask' || gate.decision === 'wait')) {
     console.error(`marker.js mark-adversarial-skipped: el portón no saltea el pase, ${gate.decision === 'ask' ? 'pide preguntarle a la persona' : 'pide esperar a la persona'} — ${gate.reason || '(sin reason)'}`);
@@ -443,6 +441,8 @@ function cmdMarkAdversarialSkipped(argsGate) {
     console.error('  No se anotó el salteo (el veredicto del portón sí queda en la corrida: `next` pide el lanzamiento).');
     process.exit(2);
   }
+  // lo que avisó al medir (un archivo que no pudo sumar) se ve también acá: el salteo sale de esa cuenta
+  process.stderr.write(r.stderr || '');
   // Se cuentan como los cuenta `parseArgs` de pipeline.js: todos los `--files`, cortando en un argumento
   // vacío o que empieza con `--`. Si no, el número anotado no es el que midió el portón.
   const nombrados = [];
@@ -450,9 +450,11 @@ function cmdMarkAdversarialSkipped(argsGate) {
     if (args[i] !== '--files') continue;
     while (args[i + 1] && !String(args[i + 1]).startsWith('--')) { nombrados.push(String(args[i + 1])); i += 1; }
   }
-  // y con lo que la rama ya traía, que el portón suma solo a los nombrados: la misma cuenta; sus avisos ya salieron arriba
+  // y con lo que la rama ya traía, que el portón suma solo a los nombrados: la misma cuenta. Lo que avisó el portón ya
+  // salió arriba; lo que aparece recién en esta medición (git no contestó) se dice, porque el número anotado sale de acá
   const pedido = { repo: args[args.indexOf('--repo') + 1], story, files: nombrados };
-  require('./branch-files.js').addBranchFiles(pedido, { cmd: 'deep-review-gate', marker, say: () => {} });
+  require('./branch-files.js').addBranchFiles(pedido, { cmd: 'deep-review-gate', marker,
+    say: (t) => { if (!String(r.stderr || '').includes(t)) console.error(`marker.js mark-adversarial-skipped: al contar los archivos del salteo, ${t}`); } });
   const archivos = pedido.files.length;
   const abandonado = !!lanzado;
   if (abandonado && !gate.adversarial_skip) {

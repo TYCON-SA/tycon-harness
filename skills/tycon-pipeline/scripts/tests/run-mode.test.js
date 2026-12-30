@@ -1997,11 +1997,11 @@ for (const caso of ['sin modo y elige después', 'registro ilegible que vuelve']
     const archivo = conRegistro && registroDe(E);
     const texto = conRegistro && fs.readFileSync(archivo, 'utf8');
     if (conRegistro) fs.writeFileSync(archivo, '{roto');
-    const alArrancar = abrir(E, 's-dos').m;
+    const alArrancar = abrirSinModo(E, 's-dos').m;
     assert.equal(alArrancar.workMode, undefined);
     if (conRegistro) fs.writeFileSync(archivo, texto);
     else elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
-    const { r, j } = E.siguiente('s-dos');
+    const { r, j } = seguirConModos(E, 's-dos');
     const m = E.leer('s-dos');
     assert.ok(m.workMode, 'el modo apareció');
     assert.notEqual(m.baseSha, alArrancar.baseSha, 'mide desde más atrás');
@@ -2015,7 +2015,9 @@ for (const caso of ['sin modo y elige después', 'registro ilegible que vuelve']
     assert.match(lanza.stderr, /sumo 1 archivo\(s\) .*0099\.sql/);
     assert.match(fs.readFileSync(JSON.parse(lanza.stdout).context_file, 'utf8'), /0099\.sql/);
     // ya con el modo, no se repite, y lo del arranque se conserva
-    assert.doesNotMatch(E.siguiente('s-dos').r.stderr, /BASE:/);
+    const otraVez = seguirConModos(E, 's-dos');
+    assert.ok(otraVez.j, `contestó: ${otraVez.r.stderr}`);
+    assert.doesNotMatch(otraVez.r.stderr, /BASE:/);
     const { startHead, baseMovedAt } = E.leer('s-dos').workMode;
     assert.deepEqual([startHead, baseMovedAt], [m.workMode.startHead, m.workMode.baseMovedAt]);
   });
@@ -2024,10 +2026,33 @@ for (const caso of ['sin modo y elige después', 'registro ilegible que vuelve']
 test('ModoQueApareceEnNext_ConLosRevisoresYaHechos_DiceQueHayQueRelanzarlos', () => {
   const E = entorno();
   migrar(E);
-  const { m } = abrir(E, 's-uno');
+  const { m } = abrirSinModo(E, 's-uno');
   E.escribir('s-uno', { ...m, stepsCompleted: [...m.stepsCompleted, 'reviewers'], stepsPending: m.stepsPending.filter((p) => p !== 'reviewers') });
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
-  assert.match(E.siguiente('s-uno').r.stderr, /BASE: los revisores de esta corrida ya habían pasado: .*--force-full-reloop/);
+  assert.match(seguirConModos(E, 's-uno').r.stderr, /BASE: los revisores de esta corrida ya habían pasado: .*--force-full-reloop/);
+});
+
+test('ModoQueApareceEnNext_SinNadaDeAntes_LaBaseNoSeMueve_YNoPideRelanzar', () => {
+  const E = entorno();
+  const { m } = abrirSinModo(E, 's-uno');
+  E.escribir('s-uno', { ...m, stepsCompleted: [...m.stepsCompleted, 'reviewers'], stepsPending: m.stepsPending.filter((p) => p !== 'reviewers') });
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  const { r, j } = seguirConModos(E, 's-uno');
+  assert.ok(j, r.stderr);
+  assert.doesNotMatch(r.stderr, /BASE:/);
+  const despues = E.leer('s-uno');
+  assert.ok(despues.workMode, 'el modo apareció');
+  assert.deepEqual([despues.baseSha, despues.workMode.baseMovedAt], [m.baseSha, undefined]);
+});
+
+test('VueltaAAbrir_SiGitNoDiceQueFalta_RevisaDeMas', () => {
+  const E = corridaDesdeDev({ propio: false });
+  entraADevPorOtroCommit(E, 'aplastado');
+  // con esa fecha mal escrita, `git log` no contesta y las demás consultas sí
+  git(E.dir, 'config', 'log.date', 'no-es-un-formato');
+  assert.throws(() => git(E.dir, 'log', '-1'), 'este git rechaza el formato');
+  const { m } = abrir(E, 's-dos');
+  assert.notEqual(m.baseSha, cabeza(E), 'conserva la base de la primera corrida');
 });
 
 test('CorridaQueArrancaConModo_AnotaDondeEstabaLaRama', () => {

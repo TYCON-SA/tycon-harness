@@ -229,6 +229,46 @@ test('SinRegistroDeLaCopia_NoDescuentaNada_YLoDice', (t) => {
   assert.match(r.avisos, /no descuento lo que trajeron origin\/main.*reflog/);
 });
 
+test('TroncalQueNoSePuedeUsar_NoDescuentaNada_YLoDiceLimpio', (t) => {
+  const c = corral(t);
+  const base = guardar(c.repo, 'una troncal mal escrita', { '.tycon/advisors.yaml': 'trunk_branch: mala\u001b[31m rama\n' });
+  git(c.repo, 'merge', '-q', '--no-edit', otroEmpuja(c, 'main', base, { 'database/008_ajena.sql': 'DROP TABLE Otra;\n' }));
+  const r = completar(c, ['src/a.js'], { marker: { baseSha: base } });
+  assert.ok(r.files.includes('database/008_ajena.sql'), 'de más, y no de menos');
+  assert.match(r.avisos, /no descuento lo que entró por la rama troncal: .*no es un nombre de rama/);
+  assert.ok(!r.avisos.includes('\u001b'), 'sin códigos de la terminal');
+});
+
+test('MainSinHistoriaEnComun_NoDescuentaNada_YLoDice', (t) => {
+  const c = corral(t);
+  git(c.repo, 'update-ref', 'refs/remotes/origin/main', git(c.repo, 'commit-tree', '-m', 'suelto', git(c.repo, 'rev-parse', `${c.base}^{tree}`)));
+  const r = completar(c, ['src/a.js']);
+  assert.deepEqual([...r.files].sort(), ['src/a.js', MIGRACION, E2E].sort());
+  assert.match(r.avisos, /no descuento lo que trajo origin\/main \(/);
+});
+
+// ── cómo se escribe lo que se suma ───────────────────────────────────────────
+
+test('RepoNombradoPorUnaSubcarpeta_LasRutasSeAbrenDesdeAhi', (t) => {
+  const c = corral(t);
+  guardar(c.repo, 'otro de antes', { 'src/otro.js': '1;\n' });
+  const src = path.join(c.repo, 'src');
+  const { files } = completar(c, ['a.js'], { args: { repo: src } });
+  // el nombrado no se repite, y los de afuera van con la ruta entera
+  assert.deepEqual([...files].sort(), ['a.js', 'otro.js', path.join(c.repo, MIGRACION), path.join(c.repo, E2E)].sort());
+  for (const f of files) assert.ok(fs.existsSync(path.resolve(src, f)), f);
+});
+
+test('UnNombreQueEmpiezaConGuion_NoSeLeeComoOpcion', (t) => {
+  const c = corral(t);
+  guardar(c.repo, 'nombres con forma de opción', { '--no-deep-review': '1;\n', '-x.js': '1;\n' });
+  const { files } = completar(c, ['src/a.js']);
+  assert.ok(files.includes('./--no-deep-review') && files.includes('./-x.js'), files.join());
+  assert.ok(!files.some((f) => f.startsWith('-')), files.join());
+  // ya nombrado así, no se repite
+  assert.deepEqual(completar(c, files).files, files);
+});
+
 // ── no cambia nada ───────────────────────────────────────────────────────────
 
 test('SinModo_LaListaQuedaComoVino', (t) => {
@@ -469,12 +509,12 @@ test('SalteoDelPase_AnotaLosArchivosQueMidioElPorton', (t) => {
   fs.writeFileSync(path.join(arbol, 'team-repos.json'), JSON.stringify({ version: 1, public: acme('harness'), profile: acme('team-profile'),
     operations: acme('team-operations'), deep_review: { small_routine_day: 'skip' } }));
   let dijo = '';
-  const saltear = (extra) => {
+  const saltear = (extra, env = {}) => {
     marcador(c, { baseSha: git(c.repo, 'rev-parse', 'HEAD~1'), stepsCompleted: ['start', 'implement', 'run-tests'], stepScheme: 2, ...extra });
     const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), 'mark-adversarial-skipped', '--files', 'src/a.js'], {
       cwd: c.repo, encoding: 'utf8', timeout: 120000,
       env: { ...process.env, ...fakeHomeEnv(c.home), CLAUDE_CODE_SESSION_ID: SID, TYCON_SESSION_ID: SID, TYCON_HOME: '', TYCON_PACKS_DEFAULT: 'none',
-        TYCON_PROFILE: '0', TYCON_LANE_LLM: '0', TYCON_GUIDES_DIR: arbol },
+        TYCON_PROFILE: '0', TYCON_LANE_LLM: '0', TYCON_GUIDES_DIR: arbol, ...env },
     });
     assert.equal(r.status, 0, r.stderr);
     dijo = r.stderr;
@@ -485,8 +525,15 @@ test('SalteoDelPase_AnotaLosArchivosQueMidioElPorton', (t) => {
   assert.equal(saltear({}), 2, 'el nombrado y el que ya venía');
   assert.equal(saltear({ stepsCompleted: ['start', 'implement'] }), 2, 'también si el portón no dejó su cuenta en el marcador');
   assert.equal(saltear({ baseSha: 'f'.repeat(40) }), 1);
-  assert.match(dijo, /no pude listar lo que la rama ya traía/, 'si midió de menos, se ve al anotar el salteo');
+  assert.equal(dijo.match(/no pude listar lo que la rama ya traía/g).length, 1, `si midió de menos, se ve al anotar el salteo, una vez: ${dijo}`);
   assert.equal(saltear(sinModo), 1, 'sin modo, el nombrado');
+  // git le falla sólo a quien anota, después de que el portón midió bien: el número sale corto, y se dice
+  const falla = path.join(c.home, 'git-falla.js');
+  fs.writeFileSync(falla, ["const cp = require('child_process');", 'const deVerdad = cp.spawnSync;',
+    "if (/marker\\.js$/.test(process.argv[1] || '')) cp.spawnSync = (p, a, ...o) => (Array.isArray(a) && a.includes('--is-ancestor') && a.includes('core.fsmonitor=false')",
+    "  ? { status: 128, stdout: '', stderr: 'fatal: git no contestó' } : deVerdad(p, a, ...o));", ''].join('\n'));
+  assert.equal(saltear({}, { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(falla)}`.trim() }), 1);
+  assert.match(dijo, /al contar los archivos del salteo, no pude listar lo que la rama ya traía \(fatal: git no contestó\)/);
 });
 
 // ── la misma regla que «Preparar el pull request» ────────────────────────────
