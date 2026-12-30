@@ -180,11 +180,13 @@ function computeNext() {
   const fm = parseFrontmatterPipeline(story);
 
   // Las partes opcionales del Arranque: el aviso de trabajo, si la organización eligió una herramienta de horas
-  // (`harnessTimeTool` es null si no se sabe: ahí se pide, como antes); el pedido en ADO, si la story lo trae.
+  // (`harnessTimeTool` es null si no se sabe: ahí se pide, como antes); el pedido en ADO, si la story lo trae. Un modo de
+  // trabajo puede apagar cada una (`checkOn` da null sin modo: se piden).
   const timeTool = harnessTimeTool();
+  const modeAsks = (check) => require('./run-mode.js').checkOn(marker, check) !== false;
   const startParts = STEPS_TABLE.startPartsPending(marker, {
-    'time-tracking': timeTool === null || timeTool.chosen === true,
-    ado: !!(story && require(path.join(packsLib.raizAgentSkills(), 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(fm)),
+    'time-tracking': (timeTool === null || timeTool.chosen === true) && modeAsks('time_tracking'),
+    ado: modeAsks('card_active') && !!(story && require(path.join(packsLib.raizAgentSkills(), 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(fm)),
   });
   const warnings = STEPS_TABLE.startWarningLines(marker);
 

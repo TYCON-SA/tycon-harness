@@ -74,6 +74,8 @@ function repo(nombre) {
   git(d, 'config', 'user.email', 'prueba@example.com');
   git(d, 'config', 'user.name', 'Prueba');
   git(d, 'config', 'commit.gpgsign', 'false');
+  // en Windows `git` (sin las GIT_*) lee la configuración del sistema y el lector no: con ésta, los dos ven los mismos renglones
+  git(d, 'config', 'core.autocrlf', 'false');
   escribir(d, 'README.md', 'base\n');
   git(d, 'add', '.');
   git(d, 'commit', '-q', '-m', 'base');

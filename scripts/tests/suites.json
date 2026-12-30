@@ -3164,6 +3164,12 @@
       "requiere": []
     },
     {
+      "__nota": "Cómo se ve una página antes de un cambio y cómo se ve ahora (lib/live-example.js): la forma del archivo que lee otro programa, los números de las dos versiones, sólo lo que se ve, las personas inventadas, la duda por alguien de verdad, y el motivo de lo que no se pudo armar. Proyectos de juguete con su origin desnudo, sin red. Donde no hay Chrome, las que lo abren se saltean con constancia.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/live-example.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.167 (T12-T16, T24-T28, T31, T34): los candidatos, el freno de «Preparar el pull request», la exención firmada y la cobertura por declaración. Repos de juguete, la firma por la ventana de prueba, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/compare-previous-gate.test.js",
@@ -5501,6 +5507,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.24: lo que no cambia con la fecha de los modos de trabajo: abrir un trabajo y la matriz de un producto de prueba, el freno de producción y el de lo que no se deshace, los revisores de lo que cambia quién ve qué dato o borra datos, y la CI. Cada uno antes de la fecha, en los días de aviso y con la fecha cumplida. Unos 40 s.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-phases.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.24: el texto del modo en el pedido: sin renglones vacíos, la hora en la zona de quien eligió, los nombres simples, los dos modos de una rama que cambió y la revisión a fondo que no corrió. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-mode-pr-text.test.js",
@@ -5661,6 +5673,12 @@
       "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Las integraciones según el modo de trabajo: las horas, la tarjeta, el aviso de cierre y el comentario del pedido corren igual sin modo y con un modo de fábrica con historia, y ninguna con sus casillas apagadas (tycon-pipeline/scripts/lib/run-facts.js, pipeline-next.js, marker-lifecycle.js, status-comment-writer.js). Ejecuciones de verdad en una casa de prueba. Cerca de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/integrations-by-mode.test.js",
       "requiere": []
     },
     {

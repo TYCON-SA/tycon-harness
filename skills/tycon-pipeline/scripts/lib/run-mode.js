@@ -128,9 +128,6 @@ function workModeOf(registro, { log } = {}) {
   return wm;
 }
 
-/** Los pasos de control de los modos (work-modes.js): no llevan acciones extra. */
-function controlSteps() { return WM().CONTROL_STEPS; }
-
 /** El nombre de un paso para la persona: el del modo («Programar»), o el de steps.js si el modo no lo tiene. */
 function stepName(id) {
   const m = WM().MODE_STEPS.find((s) => s.id === id);
@@ -851,6 +848,6 @@ module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar, pideModo,
   checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
   buscarEnCorrida, addCore, nucleo, runBase, stampPath, stampAdded, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
-  controlSteps, stepName, paraLaHistoria,
+  stepName, paraLaHistoria,
   modoQuePide,
 };

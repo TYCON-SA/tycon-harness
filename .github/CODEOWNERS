@@ -647,6 +647,7 @@
 /skills/tycon-pipeline/scripts/lib/layer-probe.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/ledger-honesty.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/ledger-visible.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/live-example.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/main-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/manual-checks.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/marker-adhoc.js @TYCON-SA/harness-owners

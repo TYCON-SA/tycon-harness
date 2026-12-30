@@ -58,6 +58,7 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   const rounds = (m) => [...new Set(WM.STEP_IDS.map((s) => m.steps[s].max_rounds))];
   const tuning = (m) => Object.fromEntries(WM.STEP_IDS.map((s) => [s, `${m.steps[s].level}/${m.steps[s].effort}`]));
   const flat = (except = {}) => Object.fromEntries(WM.STEP_IDS.map((s) => [s, except[s] || 'balanced/medium']));
+  const integraciones = ['time_tracking', 'card_active', 'close_notice', 'status_comment'];
 
   // ningún modo de fábrica delega hasta tener pruebas que lo aconsejen; prenderla es de quien elige sus modos
   assert.deepEqual(WM.FACTORY_MODES.filter((m) => m.delegate).map((m) => m.id), [], 'de fábrica no delega ninguno @story-9.13');
@@ -66,28 +67,28 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   assert.deepEqual(onSteps(nf), WM.STEP_IDS, 'funcionalidad nueva: todos los pasos');
   assert.deepEqual(rounds(nf), [3]);
   assert.deepEqual(tuning(nf), flat({ 'plan-review': 'strong/high', 'adversarial-pass': 'max/high' }));
-  assert.deepEqual(onChecks(nf), ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary']);
+  assert.deepEqual(onChecks(nf), ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary', ...integraciones]);
 
   const im = factory('improvement');
   assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', false, false, false]);
   assert.deepEqual(onSteps(im), ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit']);
   assert.deepEqual(rounds(im), [3]);
   assert.deepEqual(tuning(im), flat());
-  assert.deepEqual(onChecks(im), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary']);
+  assert.deepEqual(onChecks(im), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary', ...integraciones]);
 
   const sc = factory('small-change');
   assert.deepEqual([sc.story, sc.delegate, sc.priority, sc.default], ['none', false, false, false]);
   assert.deepEqual(onSteps(sc), CORE);
   assert.deepEqual(rounds(sc), [3]);
   assert.deepEqual(tuning(sc), flat());
-  assert.deepEqual(onChecks(sc), ['ci_fix', 'final_summary']);
+  assert.deepEqual(onChecks(sc), ['ci_fix', 'final_summary', 'time_tracking'], 'sin historia, de las integraciones sólo las horas');
 
   const ur = factory('urgent');
   assert.deepEqual([ur.story, ur.delegate, ur.priority, ur.default], ['none', false, true, false]);
   assert.deepEqual(onSteps(ur), CORE);
   assert.deepEqual(rounds(ur), [1]);
   assert.deepEqual(tuning(ur), flat());
-  assert.deepEqual(onChecks(ur), ['ci_fix']);
+  assert.deepEqual(onChecks(ur), ['ci_fix', 'time_tracking']);
 });
 
 test('T3 WorkModes_FuncionalidadNueva_IgualAStepsJs @story-9.1 @ac-3', () => {
@@ -382,7 +383,8 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
     ['ac_sin_cubrir', 'plan-review'], ['suposicion_falsa', 'plan-review'], ['riesgo_sin_defensa', 'plan-review'], ['prueba_que_falta', 'plan-review'],
     ['demasiado_complicado', 'plan-review'], ['by_person', 'approve-plan'], ['tests_first', 'implement'], ['mutation', 'run-tests'],
     ['coverage_min', 'run-tests'], ['criteria_matrix', 'live-check'], ['tester_guide', 'live-check'], ['manual_check', 'live-check'],
-    ['ci_fix', 'prepare-commit'], ['final_summary', 'prepare-commit']]);
+    ['ci_fix', 'prepare-commit'], ['final_summary', 'prepare-commit'],
+    ['time_tracking', 'start'], ['card_active', 'start'], ['close_notice', 'prepare-commit'], ['status_comment', 'prepare-commit']]);
 });
 
 // T1 WorkModes_CasillaCiFix
@@ -519,15 +521,10 @@ test('T2 WorkModes_Actions_Forma @story-9.14 @ac-2', () => {
   assert.equal(r.active.find((m) => m.id === 'improvement').source, 'factory', 'vuelve el de fábrica');
 });
 
-test('T3 WorkModes_Actions_PasosDeControl @story-9.14 @ac-3', () => {
+test('T3 WorkModes_Actions_EnLosOncePasos @story-9.14 @ac-3', () => {
   assert.deepEqual([...WM.CONTROL_STEPS], ['validate-story', 'plan-review', 'run-tests', 'reviewers', 'adversarial-pass', 'live-check']);
-  for (const paso of WM.CONTROL_STEPS) {
-    const ps = WM.validateMode(conAccion('new-feature', paso, 'after', [{ action: 'p/a' }]), { key: 'new-feature' });
-    assert.ok(ps.some((p) => p.includes(`${paso}: es un paso de control: no lleva acciones extra`)), `${paso}: ${JSON.stringify(ps)}`);
-  }
-  const permitidos = WM.STEP_IDS.filter((s) => !WM.CONTROL_STEPS.includes(s));
-  assert.deepEqual(permitidos, ['start', 'plan', 'approve-plan', 'implement', 'prepare-commit']);
-  for (const paso of permitidos) {
+  assert.equal(WM.STEP_IDS.length, 11);
+  for (const paso of WM.STEP_IDS) {
     for (const momento of ['before', 'after']) {
       assert.deepEqual(WM.validateMode(conAccion('new-feature', paso, momento, [{ action: 'p/a', stop_on_fail: true }]), { key: 'new-feature' }), [], `${paso}.${momento}`);
     }
@@ -558,16 +555,15 @@ test('WorkModes_PasosDelModo_SalenDeLaTablaDePasos — los mismos pasos y depend
   assert.deepEqual(STEPS.map((s) => s.id).filter((id) => !corridos.has(id)), []);
 });
 
-test('T34 WorkModes_AccionEnPasoApagado @story-9.14 @ac-34', () => {
-  // con el paso apagado nada corre su acción: el modo no vale, en vez de prometer una que nunca corre
+test('T34 WorkModes_AccionEnPasoApagado_QuedaPuesta @story-9.14 @ac-34', () => {
+  // el modo sigue valiendo y conserva la acción: corre el día que el paso se prende
   for (const momento of ['before', 'after']) {
-    const m = conAccion('improvement', 'approve-plan', momento, [{ action: 'p/a', stop_on_fail: true }]);
-    assert.deepEqual(WM.validateMode(m, { key: 'improvement' }), [], 'prendido, vale');
-    m.steps['approve-plan'].on = false;
-    assert.ok(WM.validateMode(m, { key: 'improvement' }).some((p) => p.includes('steps.approve-plan.actions: el paso está apagado: no lleva acciones extra')));
+    const m = conAccion('improvement', 'live-check', momento, [{ action: 'p/a', stop_on_fail: true }]);
+    assert.equal(m.steps['live-check'].on, false, 'control: «Mejora» no prueba en vivo');
+    const r = WM.completeMode(m, { key: 'improvement' });
+    assert.deepEqual(r.problems, []);
+    assert.deepEqual(r.mode.steps['live-check'].actions[momento], [{ action: 'p/a', stop_on_fail: true }]);
   }
-  const sinAcciones = factory('improvement'); sinAcciones.steps['approve-plan'].on = false;
-  assert.ok(!WM.validateMode(sinAcciones, { key: 'improvement' }).some((p) => /acciones extra/.test(p)), 'apagado y sin acciones, nada que decir');
 });
 
 test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {
@@ -687,11 +683,22 @@ test('T18 WorkModes_LoQueElModoNoPuedeTener_EntraApagado @story-9.10 @ac-18', ()
   for (const s of ['validate-story', 'approve-plan', 'plan-review']) delete sinHistoria.steps[s];
   delete sinHistoria.steps['live-check'].checks.criteria_matrix;
   delete sinHistoria.steps['run-tests'].checks.mutation;
+  delete sinHistoria.steps.start.checks.time_tracking;
+  delete sinHistoria.steps['prepare-commit'].checks.close_notice;
   const c = WM.completeMode(sinHistoria, { key: 'propio' });
   assert.deepEqual(c.problems, []);
   assert.deepEqual(['validate-story', 'approve-plan', 'plan-review'].map((s) => c.mode.steps[s].on), [false, false, false], 'sin historia y sin plan');
   assert.equal(c.mode.steps['live-check'].checks.criteria_matrix, false, 'su paso está apagado');
   assert.equal(c.mode.steps['run-tests'].checks.mutation, false, 'necesita una historia');
+  assert.deepEqual([c.mode.steps.start.checks.time_tracking, c.mode.steps['prepare-commit'].checks.close_notice], [true, false], 'las integraciones, como en los de fábrica sin historia: sólo las horas');
+  // lo mismo con el nombre de uno de fábrica; y lo que el modo apaga a propósito queda apagado
+  for (const id of ['small-change', 'urgent']) {
+    const m = factory(id);
+    delete m.steps.start.checks.time_tracking;
+    assert.equal(WM.completeMode(m, { key: id }).mode.steps.start.checks.time_tracking, true, id);
+    m.steps.start.checks.time_tracking = false;
+    assert.equal(WM.completeMode(m, { key: id }).mode.steps.start.checks.time_tracking, false, `${id}, apagada a propósito`);
+  }
   const sinGuia = propio(); sinGuia.steps['live-check'].checks.tester_guide = false; delete sinGuia.steps['live-check'].checks.manual_check;
   assert.equal(WM.completeMode(sinGuia, { key: 'propio' }).mode.steps['live-check'].checks.manual_check, false, 'necesita la guía');
   // también con el nombre de uno de fábrica: «Mejora» sin plan no recibe «Aprobar el plan», que fábrica prende

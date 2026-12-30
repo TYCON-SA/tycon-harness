@@ -80,6 +80,12 @@ function cmdMarkDodRuntimeChecked(payloadJson) {
       process.exit(2);
     }
   }
+  // sus acciones extra, antes de anotarlo hecho: con una «frena si falla» en falla no se anota, y el comando se repite
+  if (wantsPass) {
+    const { accionesExtra } = require('./marker-complete-step.js');
+    accionesExtra(marker, 'live-check', 'before', 'pendientes', 'mark-dod-runtime-checked');
+    accionesExtra(marker, 'live-check', 'after', 'no-ok', 'mark-dod-runtime-checked');
+  }
   marker.dodRuntimeChecked = wantsPass;
   marker.dodRuntime = {
     verdict: payload.verdict,

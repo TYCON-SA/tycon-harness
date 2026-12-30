@@ -44,6 +44,7 @@ function dondeCorre(marker) {
  * comando frena: el pase no lee la carpeta viva.
  */
 function congelarPase(marker, etiqueta, quien) {
+  require('./marker-complete-step.js').accionesExtra(marker, 'adversarial-pass', 'before', 'pendientes', quien);
   const ft = require('./frozen-tree.js');
   // el pase mira también el código de los repos hermanos: se sellan con los de la vuelta
   const rutas = ft.reposDelPase({ story: resolveStoryPath(marker.storyPath, marker) || marker.storyPath, repo: marker.repoPath });
@@ -892,6 +893,10 @@ function cmdMarkAdversarialResult(countRaw) {
     head,
     ...(alReloop ? { hermanos_al_reloop: alReloop.map((x) => ({ repo: x.repo, files: x.files })) } : {}),
   };
+  // las de después, antes de anotarlo hecho: con una «frena si falla» en falla no se anota, y el comando se repite
+  if (tipo === '5b' && pase.veredicto !== 'no-medido') {
+    require('./marker-complete-step.js').accionesExtra(corrida, 'adversarial-pass', 'after', 'no-ok', 'mark-adversarial-result');
+  }
   if (alReloop) appendLog('gates.log', { name: 'frozen-sibling', status: 'al-re-loop', quien: 'mark-adversarial-result', storyId, repos: pase.hermanos_al_reloop });
   appendLog('gates.log', { name: 'adversarial-pass', storyId, ...(tipo === '5b' ? dondeCorre(corrida) : {}), ...pase });
   if (corrida) {
