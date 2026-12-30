@@ -60,12 +60,14 @@ function pickRunners({ order, mode, integration, customCommand }) {
 /**
  * La línea de comando de un corredor: `{ bin, args, env, input, cwd, shell: false, answer, outFile, effort }`. `input` dice
  * por dónde va el pedido: `stdin` (con su `stdin_arg` al final de `args`, si lo declara), `arg` (ya puesto al final de
- * `args` si se pasa `prompt`) o `env` (`TYCON_WFLITE_PROMPT`, que va siempre). Nunca por un shell: el comando propio
+ * `args` si se pasa `prompt`) o `env` (`TYCON_WFLITE_PROMPT`). Nunca por un shell: el comando propio
  * se parte en palabras. En Windows la línea topa en unos 32.000 caracteres y el pedido de la revisión del plan pesa
  * más: un corredor que puede leerlo de la entrada estándar lo recibe por ahí. `effort` es el esfuerzo que va en la línea
- * (`effortArgs`), o null si no se pidió o el corredor no lo recibe.
+ * (`effortArgs`), o null si no se pidió o el corredor no lo recibe. `lite` es el pedido de sistema de un agente que sólo
+ * contesta sobre lo que recibe: el corredor que declara `lite_args` corre sin herramientas y sin las instrucciones de la
+ * máquina, que son la mayor parte de lo que gasta una pregunta corta; el que no, corre como siempre.
  */
-function commandFor(name, runner, { model, effort, schema, schemaFile, outFile, cwd, customCommand, prompt } = {}) {
+function commandFor(name, runner, { model, effort, schema, schemaFile, outFile, cwd, customCommand, prompt, lite = null } = {}) {
   let bin;
   let args;
   if (runner.from_profile) {
@@ -80,7 +82,8 @@ function commandFor(name, runner, { model, effort, schema, schemaFile, outFile, 
   const esfuerzo = effortArgs(runner, effort);
   args.push(...esfuerzo.args);
   if (runner.settings_flag && isObject(runner.settings)) args.push(runner.settings_flag, JSON.stringify(runner.settings));
-  if (runner.tools_flag && Array.isArray(runner.tools) && runner.tools.length) args.push(runner.tools_flag, runner.tools.join(','));
+  if (lite && Array.isArray(runner.lite_args)) args.push(...runner.lite_args.map((x) => String(x).split('{lite}').join(lite)));
+  else if (runner.tools_flag && Array.isArray(runner.tools) && runner.tools.length) args.push(runner.tools_flag, runner.tools.join(','));
   if (schema && runner.schema_flag) args.push(runner.schema_flag, runner.schema_inline ? JSON.stringify(schema) : schemaFile);
   if (outFile && runner.output_flag) args.push(runner.output_flag, outFile);
   if (cwd && runner.cwd_flag) args.push(runner.cwd_flag, cwd);
@@ -188,12 +191,13 @@ function usageOf(usage) {
 }
 
 /**
- * Lo que contestó un corredor: `{ raw, structured, tokens, usage, failed, cause, limit }`; `usage`, el consumo por tipo. `raw` es el texto de la respuesta
+ * Lo que contestó un corredor: `{ raw, structured, tokens, usage, usd, failed, cause, limit }`; `usage`, el consumo por tipo;
+ * `usd`, lo que costó según el corredor (`cost_field`), o null si no lo dice. `raw` es el texto de la respuesta
  * (el que se parsea si no vino estructurada); `structured`, la respuesta ya con forma, si el corredor la da; `tokens`,
  * el uso o null; `failed`, si salió con error; `cause`, el último renglón del error, sin tapar (lo tapa quien la guarda).
  */
 function readAnswer(runner, { stdout = '', stderr = '', code = 0, fileText = null } = {}) {
-  const out = { raw: '', structured: null, tokens: null, usage: null, failed: code !== 0, cause: null, limit: false };
+  const out = { raw: '', structured: null, tokens: null, usage: null, usd: null, failed: code !== 0, cause: null, limit: false };
   if (runner.answer === 'stdout-json') {
     let j = null;
     try { j = JSON.parse(String(stdout).trim()); } catch (_) { j = null; }
@@ -203,6 +207,7 @@ function readAnswer(runner, { stdout = '', stderr = '', code = 0, fileText = nul
     } else {
       out.tokens = runner.usage_field ? tokensOf(j[runner.usage_field]) : null;
       out.usage = runner.usage_field ? usageOf(j[runner.usage_field]) : null;
+      out.usd = runner.cost_field && Number.isFinite(j[runner.cost_field]) ? j[runner.cost_field] : null;
       out.raw = runner.text_field && typeof j[runner.text_field] === 'string' ? j[runner.text_field] : '';
       out.structured = runner.answer_field && isObject(j[runner.answer_field]) ? j[runner.answer_field] : null;
       if (runner.error_field && j[runner.error_field] === true) {
