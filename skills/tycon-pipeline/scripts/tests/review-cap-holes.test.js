@@ -451,6 +451,36 @@ test('RoundOrder_RoundThatLaunchedNobody_DoesNotCountAsTheSecond (T36)', () => {
   }
 });
 
+test('RoundOrder_EmptyRoundAlonePasses_RealOneAfterItWaits (T37)', () => {
+  // con los ganchos de verdad: la vuelta vacía sola no traba nada; la que sigue, con un arreglo, espera y después sale
+  const lab = conPorton({ adversarial: LANZADO }, { fotos: [], servidas: [] });
+  const viejo = new Date(Date.now() - 900000);
+  fs.utimesSync(path.join(lab.repo, 'src', 'a.js'), viejo, viejo);
+  // sin lo editado en el marcador, el set sale entero y ninguna vuelta queda vacía
+  lab.marcador((m) => { m.filesTouched = [path.join(lab.repo, 'src', 'a.js')]; });
+  const primera = pedir(lab, 1, 'advisors');
+  assert.equal(primera.status, 0, primera.stderr);
+  for (const revisor of JSON.parse(primera.stdout).all) assert.equal(lab.hook(revisor).status, 0, revisor);
+  // un crítico sin nadie que lo confirme y un cambio de documentación: no lanza a nadie, y dice qué sigue abierto
+  fs.writeFileSync(path.join(lab.run, 'findings.json'), JSON.stringify([{ rule_id: 'SEC-C7', severity: 'CRITICAL', disposition: 'fixed', file: 'src/a.js', title: 'x' }]));
+  fs.writeFileSync(path.join(lab.repo, 'notas.md'), 'notas\n');
+  for (const vez of ['la vacía', 'la vacía otra vez']) {
+    const vacia = pedir(lab, 2);
+    assert.equal(vacia.status, 0, `${vez} quedó trabada: ${vacia.stderr}`);
+    const { rerun, mech_still_open: abiertos } = JSON.parse(vacia.stdout);
+    assert.deepEqual([rerun, (abiertos || []).map((c) => c.rule)], [[], ['SEC-C7']], vez);
+  }
+  assert.deepEqual(servidasDe(lab), [1, 2], 'la vacía quedó servida: es lo que se podía tomar por la segunda');
+  fs.writeFileSync(path.join(lab.repo, 'src', 'a.js'), '// arreglo\n');
+  const real = pedir(lab, 2);
+  assert.equal(real.status, 3, `la que lanza revisores salió sin esperar: ${real.stdout.slice(0, 200)}`);
+  assert.match(real.stderr, /espera a la revisión a fondo/);
+  lab.marcador((m) => { m.adversarialPasses = [RESULTADO()]; });
+  const despues = pedir(lab, 2);
+  assert.equal(despues.status, 0, despues.stderr);
+  assert.ok(JSON.parse(despues.stdout).rerun.length > 0, 'con el resultado, salen sus revisores');
+});
+
 // ── 6. La cuenta: una vuelta extra que no lanzó a nadie no se gasta ─────────────────────────────────────────────────
 
 /** La vuelta 4, extra y autorizada, servida hace diez minutos, con un archivo cambiado después; `lanzado`: su revisor. */
