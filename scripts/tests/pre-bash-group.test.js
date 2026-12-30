@@ -942,14 +942,14 @@ test('T33 CapLaunches_LasTresFormas_RespetanLoSuyoYNoSiguen @fix-T-2441', async 
   // antes de que `lab` borre la carpeta donde lo anotó
   let pids = null;
   t.after(() => { for (const p of fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').split(' ').filter(Boolean) : []) try { process.kill(Number(p), 'SIGKILL'); } catch { /* ya no está */ } });
-  pids = path.join(lab(t).base, 'pids').split(path.sep).join('/');
+  pids = path.join(lab(t).base, 'pids');
   // se para al hilo a los `esperaMs`, o apenas contesta si es lo único que se espera de él (`alContestar`)
   const correr = (deadlineMs, cuerpo, esperaMs, alContestar = false) => new Promise((ok) => {
     const hilo = new Worker(`const { parentPort } = require('worker_threads');
 const cp = require('child_process');
 require(${JSON.stringify(GROUP)}).capLaunches(Date.now() + ${deadlineMs});
 const node = process.execPath;
-${cuerpo}`, { eval: true });
+${cuerpo}`, { eval: true, env: { ...process.env, SURVIVORS: pids } });
     const dijo = [];
     const parar = () => { clearTimeout(reloj); hilo.terminate().then(() => ok(dijo)); };
     const reloj = setTimeout(parar, esperaMs);
@@ -967,7 +967,7 @@ parentPort.postMessage([cp.spawnSync(node, eco, o).stdout, cp.execFileSync(node,
     correr(60000, `const r = cp.spawnSync(node, ['-e', ${dormir}], { timeout: 200, windowsHide: true });
 let tiro = null; try { cp.execFileSync(node, ['-e', ${dormir}], { timeout: 200, windowsHide: true }); } catch (e) { tiro = e.code; }
 parentPort.postMessage([r.error.code, tiro]);`, 9000),
-    ...['cp.spawnSync(node, X)', 'cp.execFileSync(node, X)', `cp.execSync(${JSON.stringify(`"${process.execPath}" -e "require('fs').appendFileSync('${pids}', process.pid + ' '); setInterval(() => {}, 1000)"`)})`].map((llamada) =>
+    ...['cp.spawnSync(node, X)', 'cp.execFileSync(node, X)', `cp.execSync(${JSON.stringify(`"${process.execPath}" -e "require('fs').appendFileSync(process.env.SURVIVORS, process.pid + ' '); setInterval(() => {}, 1000)"`)})`].map((llamada) =>
       correr(500, `const X = ['-e', ${dormir}]; parentPort.postMessage('antes'); try { ${llamada}; } catch { /* sigue */ } parentPort.postMessage('siguió');`, 5000)),
   ]);
   assert.deepStrictEqual(normal, [['hola', 'hola', 'hola', 'hola', 0]], 'lo que no vence, igual que sin el tope');
