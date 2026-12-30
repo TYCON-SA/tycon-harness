@@ -19,10 +19,12 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  * Y quién aprueba el plan de una corrida con modo (lib/plan-review.js `approverOf`), hasta el cierre de «Aprobar el plan»:
  *
  *   T10  la propia sesión: rechazado o sin veredicto no cierra, aprobado con notas sí
- *   T11  lo mismo con la coordinadora por delegación, y el pedido dice quién aprobó y por qué
+ *   T11  lo mismo con la coordinadora, que firma sólo si el perfil del equipo le delega esa firma, y el pedido dice quién aprobó
  *   T12  toca una persona: frena, y el perfil que delega no la reemplaza
  *   T13  la persona ausente: el plan espera en su lista, sin cuadro, y la otra corrida sigue
  *   T14  en el producto de prueba, el mismo aprobador con modo y sin él
+ *   T15  lo que dice el pedido cuando aprobó una persona, y cuando no hay registro de quién aprobó
+ *   T16  en el producto de prueba, la corrida entera hasta aprobar el plan cierra igual con modo y sin él
  *
  * El registro del modo y la corrida son de verdad (tests/lib/mode-run.js).
  *
@@ -34,11 +36,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 // la casa de prueba, antes de cargar el arnés: lo que se mide en este proceso no lee la configuración ni el estado de quien
-// la corre, y los guiones no heredan sus variables
+// la corre
 const CASA = require('../../../../scripts/lib/lab-home.js').casaDePrueba('plan-approval-by-mode');
 for (const k of Object.keys(process.env)) if (!(k in CASA.env)) delete process.env[k];
 Object.assign(process.env, CASA.env);
+// las variables de la máquina que le cambian el aprobador a todo plan, y acá se mide lo que decide el modo: la que pide siempre
+// una persona, y las dos que señalan otro arnés, con la configuración de su organización
+for (const k of ['TYCON_PLAN_ROUTINE_APPROVAL', 'TYCON_GUIDES_DIR', 'TCG']) delete process.env[k];
 const MR = require('./lib/mode-run.js');
 
 const { RAIZ, SCRIPTS, git, modo } = MR;
@@ -52,13 +58,14 @@ const { stateDir } = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
 const LIB = path.join(RAIZ, 'scripts', 'lib');
 const WMC = require(path.join(LIB, 'work-mode-choice.js'));
 const DS = require(path.join(LIB, 'delegated-signing.js'));
+const TRAMITE = require(path.join(LIB, 'automatic-signing.js'));
 const DR = require(path.join(LIB, 'delegation-routing.js'));
 const OA = require(path.join(LIB, 'owner-approvals.js'));
 const ow = require(path.join(LIB, 'owner-window.js'));
 const sl = require(path.join(LIB, 'signature-list.js'));
 const LAB = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'product-lab.js'));
 const VENTANA = path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js');
-const { arbolDelFreno } = require(VENTANA);
+const { arbolDelFreno, arbolDelGuion } = require(VENTANA);
 test.after(() => { MR.limpiar(); CASA.limpiar(); });
 
 const SIN_REGISTRO = 'sin-registro-de-aprobaciones';
@@ -271,6 +278,23 @@ const RECHAZADO = { ...APROBADO, confirmed: [HALLAZGO] };
 const SIN_VEREDICTO = { ...APROBADO, medido: false, lentes_sin_medir: ['suposicion-falsa'] };
 const PLAN = '# Plan\n\n## Qué hace\n\nCambia el valor que exporta src/a.js.\n\n## Archivos\n\n- src/a.js\n\n## Pasos\n\n1. Cambiar el valor de src/a.js.\n';
 
+const HUELLA = 'a1b2c3d4e5f60718';
+/** El perfil que le delega a la coordinadora la aprobación del plan en esta máquina. */
+const PERFIL = { relay_session: 'coordinadora', delegated_signing: ['plan-approval'], owner_only: [], delegated_machines: [{ id: HUELLA, label: 'Máquina de prueba' }] };
+const huella = () => ({ huella: HUELLA });
+/** Las dos reglas que leen el perfil, con `perfil` por perfil del equipo: la delegación y la firma de trámite. */
+const delegacionCon = (perfil) => (o) => DS.delegaSinVentana({ ...o, perfil: () => perfil, huella });
+const tramiteCon = (perfil) => (ids, o) => TRAMITE.todasDeTramite(ids, { ...o, perfil: () => perfil });
+const delegacion = delegacionCon(PERFIL);
+const sinTramite = () => ({ ok: false, motivo: null });
+/** Los perfiles que no dejan a la coordinadora firmar el plan, con el motivo que da la regla de la delegación. */
+const NO_DELEGAN = [
+  ['no nombra la firma', { ...PERFIL, delegated_signing: ['compare-waiver'] }, /el perfil del equipo no delega «plan-approval»/],
+  ['la reserva para el dueño', { ...PERFIL, owner_only: ['plan-approval'] }, /«plan-approval» es sólo del dueño \(approvals\.owner_only\)/],
+];
+// la firma de trámite vale en cualquier máquina (automatic-signing.js); la de la coordinadora, sólo en las que nombra el perfil
+const NO_DELEGA_ACA = ['no nombra esta máquina', { ...PERFIL, delegated_machines: [{ id: 'ffffffffffffffff', label: 'Otra' }] }, /esta máquina no está en approvals\.delegated_machines/];
+
 const ok = (r) => { assert.equal(r.status, 0, r.stderr + r.stdout); return r; };
 /** El entorno con los modos prendidos y el registro de `nombre` en la rama, con la coordinadora designada y confirmada. */
 function conCoordinadora(nombre) {
@@ -283,15 +307,15 @@ function conCoordinadora(nombre) {
   fs.appendFileSync(path.join(E.estado(), 'gates.log'), `${JSON.stringify(d)}\n${JSON.stringify(DS.confirmationRecord(d, '2026-12-06T08:01:00.000Z'))}\n`);
   return E;
 }
-/** La corrida de `sid` abierta en el modo `nombre` y con el plan armado: le falta aprobarlo. `R`: el repo y la historia. */
-function conPlan(E, sid, nombre, R = E) {
+/** La corrida de `sid` abierta en el modo `nombre` (null: sin modo) y con el plan armado: le falta aprobarlo. `R`: el repo y la historia. */
+function conPlan(E, sid, nombre, R = E, plan = PLAN) {
   ok(E.correr('pipeline.js', ['start', '--story', R.story, '--repo', R.dir, '--brief', '--no-autonomous'], sid));
   const m = E.leer(sid);
-  assert.equal(m.workMode.nombre, nombre, 'el modo del marcador sale del registro');
+  assert.equal(m.workMode ? m.workMode.nombre : null, nombre, 'el modo del marcador sale del registro');
   const hechos = ['validate-story', 'plan'];
   E.escribir(sid, { ...m, stepsCompleted: [...m.stepsCompleted, ...hechos], stepsPending: m.stepsPending.filter((s) => !hechos.includes(s)) });
   const runDir = pipeline.resolveRunDir(R.dir, R.id || '9.9', true, R.story, { marker: m });
-  fs.writeFileSync(path.join(runDir, 'step-02-bmad-plan.md'), PLAN);
+  fs.writeFileSync(path.join(runDir, 'step-02-bmad-plan.md'), plan);
 }
 /** La revisión del plan de `sid` que lanza `lanza`, con ese resultado: lo que contesta al prepararla y al anotarla. */
 function revisar(E, lanza, sid, resultado) {
@@ -302,7 +326,10 @@ function revisar(E, lanza, sid, resultado) {
   const anotada = ok(E.correr('marker.js', ['plan-review', ...para, '--result', f, '--model', 'opus'], lanza));
   return { informativa: /revisión informativa/.test(preparada.stderr), motivo: preparada.stderr, anotada: anotada.stdout + anotada.stderr };
 }
-/** El cierre de «Aprobar el plan» sin nadie delante: el de la propia sesión, o el de la coordinadora por delegación. */
+/**
+ * El cierre de «Aprobar el plan» sin nadie delante: el de la propia sesión, o el de la coordinadora con la delegación dada
+ * por hecha, para ver que el guion se niega igual. Si el perfil la deja firmar lo mide `firmarDelegada`.
+ */
 function aprobar(E, firma, sid) {
   if (firma === sid) return E.correr('marker.js', ['complete-step', 'approve-plan'], sid);
   // la ventana de prueba se carga antes que el cambio de casa: si no, toma la casa de prueba por la de la cuenta
@@ -315,14 +342,61 @@ const aprobados = (E) => fs.readFileSync(path.join(E.estado(), 'gates.log'), 'ut
 const aprobado = (E, sid) => E.leer(sid).stepsCompleted.includes('approve-plan');
 const lineasDelPedido = (E) => MR.withModes(() => WMC.prLine({ repo: E.dir, casa: E.casa }).lines);
 
+const deLaCoordinadora = (sid) => ['complete-step', 'approve-plan', '--for-session', sid, '--approved', 'revisión'];
+const comandoDe = (args) => `node "${path.join(SCRIPTS, 'marker.js').replace(/\\/g, '/')}" ${args.join(' ')}`;
+/**
+ * Lo que contesta el freno cuando la coordinadora pide firmar el plan de `sid`, con `perfil` para las dos reglas que lo leen.
+ * `via`: `automatica`, como en una máquina de verdad, donde el trámite se mira primero; `delegacion`, con el trámite sin dar.
+ * La pestaña pregunta: en una que no pide permisos, el plan sale «hecho y avisado» sin mirar el perfil, y eso no se mide acá.
+ */
+function pedirDelegada(E, sid, perfil, via) {
+  fs.rmSync(ow.carpeta(E.casa), { recursive: true, force: true });
+  const evento = { session_id: COORD, tool_use_id: 'toolu_02', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comandoDe(deLaCoordinadora(sid)) }, cwd: E.dir, permission_mode: 'default' };
+  return ow.decidir({ evento, escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: E.casa, ahora: Date.now(), delegacion: delegacionCon(perfil), tramite: via === 'automatica' ? tramiteCon(perfil) : sinTramite,
+    huellaDeLaMaquina: huella, clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Lo aprobás vos' }) });
+}
+/** El guion que corre la coordinadora: comprueba de verdad que el freno le dejó la firma. */
+function correrDelegada(E, sid) {
+  const args = deLaCoordinadora(sid);
+  const arbol = { arbol: arbolDelGuion(E.casa, comandoDe(args), 'darwin'), pid: 301, ahora: Date.now(), plataforma: 'darwin' };
+  // como en `aprobar`: la ventana de prueba, antes que el cambio de casa
+  const env = { NODE_OPTIONS: `--require "${VENTANA.replace(/\\/g, '/')}" ${E.env(COORD).NODE_OPTIONS}`, WINDOW_PASSED_TREE: JSON.stringify(arbol) };
+  return E.correr('marker.js', args, COORD, { env });
+}
+/** La firma de la coordinadora entera: el freno la deja por `via`, con el perfil que la delega, y el guion firma. */
+function firmarDelegada(E, sid, via) {
+  const p = pedirDelegada(E, sid, PERFIL, via);
+  assert.deepEqual([p.decision, p.via], ['allow', via], p.texto);
+  return correrDelegada(E, sid);
+}
+/** Con un perfil que no se la delega, el freno pide una persona, y el guion corrido sin ella no firma. */
+function noFirmaSinPermiso(E, sid, via) {
+  for (const [caso, perfil, motivo] of via === 'delegacion' ? [...NO_DELEGAN, NO_DELEGA_ACA] : NO_DELEGAN) {
+    const p = pedirDelegada(E, sid, perfil, via);
+    assert.deepEqual([p.decision, p.via], ['ask', undefined], `${caso}: ${p.texto}`);
+    // el freno no dice por qué: lo dice la regla
+    const regla = delegacionCon(perfil)({ firma: 'plan-approval', sesion: COORD, destino: sid, home: E.casa, estado: E.estado() });
+    assert.equal(regla.ok, false, caso);
+    assert.match(regla.motivo, motivo, caso);
+    // lo que deja anotado el freno vale con el «sí» de una persona en la ventana, y acá no hay ninguna
+    fs.rmSync(ow.carpeta(E.casa), { recursive: true, force: true });
+    const r = correrDelegada(E, sid);
+    assert.notEqual(r.status, 0, caso);
+    assert.match(r.stderr, /esta firma no pasó por la ventana/, caso);
+    assert.deepEqual([aprobado(E, sid), aprobados(E)], [false, []], caso);
+  }
+}
+
 // 🔴 Falla con: un plan que la revisión rechazó, o que no pudo juzgar, se aprueba solo porque el modo no pide una persona;
-// la que aprueba con notas no alcanza; o el pedido no dice quién aprobó el plan, tampoco el que cerró la coordinadora.
-function cierraSoloConElAprobado(sid, firma) {
+// la que aprueba con notas no alcanza; la coordinadora firma sin que el perfil del equipo se lo permita; o el pedido no dice
+// quién aprobó el plan, tampoco el que cerró la coordinadora.
+function cierraSoloConElAprobado(sid, firma, via = null) {
   const E = conCoordinadora('Rutina');
   conPlan(E, sid, 'Rutina');
+  const cerrar = () => (firma === sid ? aprobar(E, firma, sid) : firmarDelegada(E, sid, via));
   for (const [resultado, veredicto] of [[RECHAZADO, 'rechazado'], [SIN_VEREDICTO, 'sin-veredicto']]) {
     revisar(E, firma, sid, resultado);
-    const r = aprobar(E, firma, sid);
+    const r = cerrar();
     assert.notEqual(r.status, 0, `${veredicto}: ${r.stderr}`);
     assert.match(r.stderr, new RegExp(`la revisión dijo ${veredicto}`));
     assert.deepEqual([aprobado(E, sid), aprobados(E)], [false, []], veredicto);
@@ -331,7 +405,9 @@ function cierraSoloConElAprobado(sid, firma) {
   const rev = revisar(E, firma, sid, CON_NOTAS);
   assert.equal(rev.informativa, false, rev.motivo);
   assert.match(rev.anotada, /aprobado-con-notas/);
-  ok(aprobar(E, firma, sid));
+  // la revisión ya lo aprobó: a la coordinadora sólo la puede frenar el perfil
+  if (firma !== sid) noFirmaSinPermiso(E, sid, via);
+  ok(cerrar());
   assert.deepEqual([aprobado(E, sid), aprobados(E)], [true, [['revision', 'modo']]]);
   const { planApproval } = E.leer(sid);
   assert.match(JSON.stringify(planApproval), new RegExp(`aprobado-con-notas.*lanzada por la sesión ${firma}`));
@@ -339,12 +415,10 @@ function cierraSoloConElAprobado(sid, firma) {
   assert.ok(lineas.some((l) => l === 'Aprobó el plan: la revisión automática (aprobado) · lo elige el modo'), lineas.join('\n'));
 }
 test('T10 LaPropiaSesion_CierraSoloConElAprobadoDeLaRevision @story-9.10 @ac-9 @ac-10', () => cierraSoloConElAprobado('s-pm10', 's-pm10'));
-test('T11 LaCoordinadora_CierraSoloConElAprobado_YElPedidoLoDice @story-9.10 @ac-9 @ac-10 @ac-14', () => cierraSoloConElAprobado('s-pm11', COORD));
+test('T11 LaCoordinadora_CierraSoloConElAprobadoYElPermisoDelPerfil_YElPedidoLoDice @story-9.10 @ac-9 @ac-10 @ac-14', () => {
+  for (const via of ['automatica', 'delegacion']) cierraSoloConElAprobado(`s-pm11-${via}`, COORD, via);
+});
 
-const HUELLA = 'a1b2c3d4e5f60718';
-/** El perfil que le delega a la coordinadora la aprobación del plan en esta máquina. */
-const PERFIL = { relay_session: 'coordinadora', delegated_signing: ['plan-approval'], owner_only: [], delegated_machines: [{ id: HUELLA, label: 'Máquina de prueba' }] };
-const delegacion = (o) => DS.delegaSinVentana({ ...o, perfil: () => PERFIL, huella: () => ({ huella: HUELLA }) });
 const PEDIR = `node "${path.join(SCRIPTS, 'marker.js').replace(/\\/g, '/')}" complete-step approve-plan --approved revisado`;
 
 /** Las sesiones abiertas (`{ <sesión>: <carpeta> }`) y la lista de firmas prendida. Devuelve el perfil que lee la lista. */
@@ -356,8 +430,25 @@ function conLista(E, sesiones) {
   fs.writeFileSync(path.join(E.casa, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' } }));
   const arnes = path.join(E.casa, 'perfil-del-equipo');
   fs.mkdirSync(arnes);
-  fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' } }));
+  const { relay_session, delegated_signing, delegated_machines } = PERFIL;
+  fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify({ approvals: { relay_session, delegated_signing, delegated_machines } }));
   return { arnes, env: {} };
+}
+// lo que se carga antes de un guion para que lea el perfil de prueba y la huella de prueba: los dos salen del árbol del arnés
+// y de la máquina, y ninguna variable los cambia. Lo que decide el guion con ellos es lo de siempre
+const CON_EL_PERFIL = `'use strict';
+const path = require('path');
+const { TEST_LIB_DIR, TEST_PROFILE_DIR, TEST_MACHINE_ID } = process.env;
+const config = require(path.join(TEST_LIB_DIR, 'tycon-config.js'));
+const { cargar } = config;
+config.cargar = (o = {}) => cargar({ ...o, arnes: TEST_PROFILE_DIR });
+require(path.join(TEST_LIB_DIR, 'machine-id.js')).huella = () => ({ huella: TEST_MACHINE_ID });
+`;
+/** El entorno de un guion que corre la coordinadora con el perfil de `lista` por perfil del equipo. */
+function conElPerfil(E, lista) {
+  const f = path.join(E.casa, 'con-el-perfil.js');
+  fs.writeFileSync(f, CON_EL_PERFIL);
+  return { NODE_OPTIONS: `${E.env(COORD).NODE_OPTIONS} --require "${f.replace(/\\/g, '/')}"`, TEST_LIB_DIR: LIB, TEST_PROFILE_DIR: lista.arnes, TEST_MACHINE_ID: HUELLA };
 }
 /** `fn` con la coordinadora confirmada por ese perfil, no por el del arnés que corre la prueba. */
 function conPerfil(lista, fn) {
@@ -420,7 +511,7 @@ test('T13 PersonaAusente_EsperaEnSuLista_YLaOtraSigue @story-9.10 @ac-12', { ski
   // la sesión pide la firma: el freno no abre un cuadro, la anota para la persona
   const evento = { session_id: 's-espera', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: PEDIR }, cwd: E.dir, permission_mode: 'default' };
   const { pedida, sigue } = conPerfil(lista, () => ({
-    pedida: ow.decidir({ evento, escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: E.casa, ahora: Date.now(), delegacion, clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Lo aprobás vos' }), lista }),
+    pedida: ow.decidir({ evento, escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: E.casa, ahora: Date.now(), delegacion, tramite: sinTramite, clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Lo aprobás vos' }), lista }),
     sigue: sl.siguiente({ casa: E.casa, sesion: COORD, ahora: Date.now(), delegacion, ...lista }),
   }));
   assert.equal(pedida.decision, 'deny', pedida.texto);
@@ -429,10 +520,18 @@ test('T13 PersonaAusente_EsperaEnSuLista_YLaOtraSigue @story-9.10 @ac-12', { ski
   assert.ok(pedida.texto.includes(motivo), pedida.texto);
   // lo que ve la coordinadora con owner-next: es de la persona, y no se le muestra a quien no está
   assert.deepEqual([sigue.tipo, sigue.firma, sigue.destino], ['firma', 'plan-approval', 's-espera'], JSON.stringify(sigue));
-  // `owner-next` de verdad: lee solo que la persona no está. Lo corre la sesión del renglón, que también lo ve
-  const pasada = ok(E.correr('../../../scripts/tools/coordination.js', ['owner-next'], 's-espera')).stdout;
-  assert.ok(pasada.includes(`Renglón ${sigue.id}. El dueño está ausente`), `${sigue.id}: ${pasada}`);
-  assert.doesNotMatch(pasada, /AskUserQuestion/);
+  // `owner-next` de verdad: lee solo que la persona no está. Lo corren la sesión del renglón y la coordinadora, ésta con el
+  // perfil que le delega la firma del plan en esta máquina: ni así se lleva el comando para firmarlo
+  const entorno = conElPerfil(E, lista);
+  const codigo = "const r = require(process.env.TEST_LIB_DIR + '/delegated-signing.js').delegaSinVentana(JSON.parse(process.argv[1])); process.stdout.write(JSON.stringify(r));";
+  const pregunta = JSON.stringify({ firma: 'plan-approval', sesion: COORD, destino: 's-espera', home: E.casa, estado: E.estado() });
+  const leido = ok(spawnSync(process.execPath, ['-e', codigo, pregunta], { encoding: 'utf8', env: E.env(COORD, { env: entorno }), cwd: E.dir, windowsHide: true, timeout: 120000 })).stdout;
+  assert.equal(JSON.parse(leido).ok, true, `el perfil de prueba le llega al guion y delega: ${leido}`);
+  for (const [quien, env] of [['s-espera', {}], [COORD, entorno]]) {
+    const pasada = ok(E.correr('../../../scripts/tools/coordination.js', ['owner-next'], quien, { env })).stdout;
+    assert.ok(pasada.includes(`Renglón ${sigue.id}. El dueño está ausente`), `${quien}, ${sigue.id}: ${pasada}`);
+    assert.doesNotMatch(pasada, /AskUserQuestion|--for-session/, quien);
+  }
   assert.equal(aprobado(E, 's-espera'), false);
 
   // la otra corrida, de rutina, la aprueba su revisión con la persona ausente
@@ -469,4 +568,68 @@ test('T14 ElMismoAprobador_ConYSinModo_EnElProductoDePrueba @story-9.10 @ac-16',
       assert.deepEqual([sin.quien, con.quien], [espera, espera], `${id}: sin modo, ${sin.motivo}; con modo, ${con.motivo}`);
     }
   });
+});
+
+/** El click de una persona en la ventana, que aprueba el plan de `sid`. */
+function conClick(E, sid) {
+  const env = { NODE_OPTIONS: `--require "${VENTANA.replace(/\\/g, '/')}" ${E.env(sid).NODE_OPTIONS}`, WINDOW_PASSED_VIA: 'click' };
+  return E.correr('marker.js', ['complete-step', 'approve-plan', '--approved', 'dale, seguí'], sid, { env });
+}
+
+// 🔴 Falla con: el pedido le atribuye a la revisión el plan que aprobó una persona, no dice la regla que la pidió, o da por
+// aprobado un plan por lo que escribió la sesión.
+test('T15 ElPedidoDice_CuandoAproboUnaPersona_YCuandoNoSeSabe @story-9.10 @ac-14', () => {
+  const PAGOS = 'src/payment/Cobro.cs';
+  const delPlan = (E) => lineasDelPedido(E).filter((l) => /^(Aprobó el|Aprobación del) plan/.test(l));
+  const NO_SE_SABE = ['Aprobación del plan: no medido — no hay registro de la aprobación en esta rama'];
+  for (const [sid, archivo, fuente, renglon] of [
+    // el modo la dejaba a la revisión y la persona aprobó antes: una persona siempre puede
+    ['s-pm15a', 'src/a.js', 'persona-sin-esperar', 'aprobó sin esperar la revisión, que el modo dejaba'],
+    ['s-pm15b', PAGOS, 'regla:pagos', `lo exige la regla Pagos (${PAGOS})`],
+  ]) {
+    const E = conCoordinadora('Rutina');
+    fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', `  - ${archivo}`));
+    conPlan(E, sid, 'Rutina', E, PLAN.replaceAll('src/a.js', archivo));
+    // lo que la sesión escribe en su marcador y en su corrida no es el registro de la aprobación
+    const antes = E.leer(sid);
+    const escrito = path.join(pipeline.resolveRunDir(E.dir, '9.9', true, E.story, { marker: antes }), approvals.FILE);
+    E.escribir(sid, { ...antes, planApproval: { mode: 'user', text: 'aprobado', at: '2026-12-06T12:00:00Z' } });
+    fs.writeFileSync(escrito, linea('plan'));
+    assert.deepEqual(delPlan(E), NO_SE_SABE);
+    E.escribir(sid, antes);
+    fs.rmSync(escrito);
+    ok(conClick(E, sid));
+    assert.deepEqual([aprobado(E, sid), aprobados(E), E.leer(sid).planApproval.mode], [true, [['persona', fuente]], 'user']);
+    assert.deepEqual(delPlan(E), [`Aprobó el plan: una persona · ${renglon}`]);
+  }
+});
+
+// 🔴 Falla con: la función que elige al aprobador contesta lo mismo con modo y sin él, y la corrida no: en rutina el modo de
+// fábrica pide una persona que sin modo no hace falta, o en lo delicado cierra sin ella.
+test('T16 LaCorridaCierraIgual_ConYSinModo_EnElProductoDePrueba @story-9.10 @ac-16', () => {
+  const FABRICA = MR.fabrica('new-feature').name;
+  const CASOS = [['7.1', 'src/Clientes/ClienteEndpoint.cs', 'revision'], ['7.2', 'database/migrations/001_columna.sql', 'user']];
+  for (const [id, archivo, espera] of CASOS) {
+    for (const nombre of [FABRICA, null]) {
+      LAB.conBase({ tmp: MR.tmp('pm-lab-') }, ({ repos }) => {
+        const donde = `${id}, ${nombre || 'sin modo'}`;
+        const dir = repos['Lab-Backend'];
+        const story = path.join(repos['Lab-Historias'], 'specs', 'cobranza', 'stories', `${id.replace('.', '-')}-caso.md`);
+        fs.writeFileSync(story, ['---', `story: "${id}"`, 'title: "caso"', 'status: ready-for-dev', 'files_to_modify:', `  - Lab-Backend/${archivo}`, '---', `# Story ${id}`, '',
+          '## Acceptance Criteria', '', '1. hace algo', '', '### Tests', '', '| # | Test |', '|---|---|', '| T1 | a |', '', '## Dev Agent Record', ''].join('\n'));
+        git(dir, 'checkout', '-q', '-b', `wt/${id}`);
+        const llave = MR.llave({ dir: MR.tmp('pm-llave-'), prendida: Boolean(nombre) }).NODE_OPTIONS;
+        const E = MR.entorno({ env: { NODE_OPTIONS: MR.cuentaDePrueba('', llave).NODE_OPTIONS } });
+        if (nombre) MR.elegir({ casa: E.casa, dir, tree: null, nombre, historia: id });
+        conPlan(E, 's-pm16', nombre, { dir, story, id }, PLAN.replaceAll('src/a.js', `Lab-Backend/${archivo}`));
+        const { informativa } = revisar(E, 's-pm16', 's-pm16', APROBADO);
+        const sola = espera === 'revision';
+        const r = aprobar(E, 's-pm16', 's-pm16');
+        assert.deepEqual([informativa, r.status === 0, aprobado(E, 's-pm16')], [!sola, sola, sola], `${donde}: ${r.stderr}`);
+        // lo delicado espera a una persona, y con ella cierra: nada más lo frenaba
+        if (!sola) ok(conClick(E, 's-pm16'));
+        assert.deepEqual([aprobado(E, 's-pm16'), E.leer('s-pm16').planApproval.mode], [true, espera], donde);
+      });
+    }
+  }
 });
