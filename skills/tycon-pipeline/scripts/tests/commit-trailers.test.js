@@ -193,6 +193,13 @@ test('T15 Freno_SinElModelo_AvisaYSigue: lo que falta es sólo Harness-Model; co
   assert.equal((falta.warn || '').split('\n').length, 1, 'un renglón');
   const otro = v(`feat: algo\n\n${cola}\nHarness-Model: claude-haiku-5-5`);
   assert.match(otro.block || '', /Harness-Model: claude-opus-5-5/, 'una línea falsa es peor que ninguna');
+  // otro modelo escrito de una forma que git igual lee, o fuera de la cola: no es «falta»
+  for (const forma of [`${cola}\nHarness-Model : claude-haiku-5-5`, `${cola}\n  harness-model: claude-haiku-5-5`, `Harness-Model: claude-haiku-5-5\n\n${cola}`]) {
+    assert.match(v(`feat: algo\n\n${forma}`).block || '', /Harness-Model: claude-opus-5-5/, forma);
+  }
+  // un mensaje que no se pudo leer puede traer cualquier cosa: con las otras tres en `--trailer`, frena
+  const ilegible = CT.verdictForCommit({ words: ['-F', '-', ...cola.split('\n').flatMap((l) => ['--trailer', l])], dir: j.repo, sessionId: SID, env: {}, stateDir: j.estado });
+  assert.match(ilegible.block || '', /no puedo leer el mensaje/);
   // sin otra línea además del modelo, frena y las nombra todas
   const sinNivel = v('feat: algo\n\nHarness-Story: 9.9\nHarness-Run: 9-9-20261205120000');
   assert.match(sinNivel.block || '', /Harness-Model-Level: strong · Harness-Model: claude-opus-5-5/);

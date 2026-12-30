@@ -67,6 +67,6 @@ cualquier credencial: repetirlos no sirve. Ahí el pedido se abre y se lee por l
     gh api repos/<dueño>/<repo>/pulls -f title='<título>' -f head='<rama>' -f base='<rama de destino>' -F body=@'<archivo del texto>' --jq '.number, .html_url'
     gh api repos/<dueño>/<repo>/pulls/<n> --jq '.state, .head.sha, .merged'
 
-El dueño y el repo van escritos tal cual. El primero es abrir un pedido como cualquier otro: lleva la misma aprobación que
-`gh pr create`. Sus controles se leen con `gh api repos/<dueño>/<repo>/commits/<sha>/check-runs`. Lo que existe sólo en
+El dueño y el repo van escritos tal cual. El primero abre un pedido y pasa por la misma ventana de permiso que
+`gh pr create`; en un repo donde los pedidos nacen en borrador, suma `-F draft=true`. Sus controles se leen con `gh api repos/<dueño>/<repo>/commits/<sha>/check-runs`. Lo que existe sólo en
 GraphQL (la cola de merge, la entrada automática) desde ahí no se puede leer ni pedir: se dice, no se da por hecho.

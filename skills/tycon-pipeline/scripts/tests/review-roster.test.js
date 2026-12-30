@@ -15,7 +15,7 @@ const R = require('../lib/review-roster.js');
 const linea = (advisor, extra = {}) => ({ ts: '2026-08-30T21:00:00Z', advisor, repo: '/r', story: '9.4', ...extra });
 
 test('arma el roster desde el ledger: revisores = subagentes, implementador = la sesión', () => {
-  const r = R.build({ lines: [linea('a', { model: 'opus' }), linea('b')], story: '9.4', sessionId: 's1' });
+  const r = R.build({ lines: [linea('a', { model: 'opus' }), linea('b')], story: '9.4', sessionId: 's1', env: {} });
   assert.equal(r.implementer.kind, 'sesion-principal');
   assert.equal(r.implementer.session_id, 's1');
   assert.deepEqual(r.reviewers.map((x) => x.agent), ['a', 'b']);

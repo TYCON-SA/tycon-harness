@@ -191,7 +191,8 @@ git commit -F <archivo del mensaje>
 
 Agrega `Harness-Story`, `Harness-Run` (la carpeta de la ejecución), `Harness-Model-Level` y, si la herramienta da el
 modelo concreto, `Harness-Model`; en la nube de Claude, sólo el nivel. Sin ejecución de la sesión en ese repo no agrega nada. El freno del commit frena un
-commit de una ejecución sin esas líneas, o con otro valor, y dice este mismo comando.
+commit de una ejecución sin esas líneas, o con otro valor, y dice este mismo comando; si falta sólo el nombre del modelo,
+avisa y sigue.
 
 ## Acción
 

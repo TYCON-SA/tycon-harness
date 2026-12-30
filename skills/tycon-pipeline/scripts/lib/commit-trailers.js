@@ -243,11 +243,15 @@ function messageFromCommitArgs(words, dir) {
   return { message, file, known: true };
 }
 
+// sólo espacios y tabuladores: con `\s`, un mensaje de miles de renglones en blanco tarda segundos
+const NOMBRA_UN_MODELO = new RegExp(`^[ \\t]*${KEYS.model}[ \\t]*[:=]`, 'im');
+
 /**
  * El veredicto del freno del commit para un `git commit` de la sesión: `{ block, warn }` (textos o null).
  * Con una ejecución del pipeline en ese repo y el mensaje sin sus líneas (o con otro valor), frena y dice el comando que
  * las agrega. Si lo único que falta es el nombre del modelo, avisa y el commit sigue: el nivel ya lo describe, y hay
- * lugares donde no se puede nombrar. En el camino rápido sólo avisa. Sin ejecución, nada.
+ * lugares donde no se puede nombrar. Eso vale sólo con el mensaje leído y sin otro `Harness-Model` escrito en ninguna
+ * forma (git acepta un espacio antes de los dos puntos): si no, frena. En el camino rápido sólo avisa. Sin ejecución, nada.
  */
 function verdictForCommit({ words, dir, sessionId, env = process.env, stateDir } = {}) {
   const repo = dir ? gitTop(dir) : null;
@@ -264,8 +268,7 @@ function verdictForCommit({ words, dir, sessionId, env = process.env, stateDir }
   else { faltan = missingIn(m.message, esperado.trailers); porque = 'al mensaje le faltan sus líneas de rastro'; }
   if (!faltan.length) return { block: null, warn: null, source: esperado.source };
   const como = `Escribí el mensaje en un archivo, agregale las líneas con: ${addCommand(m.file, repo)} — y commiteá con git commit -F <ese archivo>.`;
-  const dicho = parseTrailers(m.known ? m.message : m.trailersOnly);
-  const faltaSoloElModelo = faltan.every(([k]) => k === KEYS.model) && !dicho.some(([k]) => k.toLowerCase() === KEYS.model.toLowerCase());
+  const faltaSoloElModelo = m.known && faltan.every(([k]) => k === KEYS.model) && !NOMBRA_UN_MODELO.test(m.message);
   if (esperado.source === 'run' && faltaSoloElModelo) {
     return { block: null, warn: `rastro: el commit sigue sin nombrar el modelo (${lista(faltan)}). Para sumarlo: ${addCommand(m.file, repo)}`, source: 'run' };
   }
