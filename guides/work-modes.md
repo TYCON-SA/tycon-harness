@@ -70,9 +70,10 @@ trabajo empezó sin historia y después tiene una, sigue con el modo que elegist
   terminal corrés
   `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Escribís el número del modo.
 - **Con una coordinadora,** ella propone un modo para cada tarea, con su porqué:
-  `coordination.js propose-modes --task "<encargo>" --mode <id> --why "<porqué>"`. Vos ves el cuadro con el propuesto
-  primero y elegís; ella abre la sesión con `coordination.js open … --mode-choice <tarea>`. Si avisaste que no estás,
-  `open … --proposal <id> --why "<porqué>"` deja su propuesta anotada, y corre el predeterminado.
+  `coordination.js propose-modes --task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>"`. Vos ves el cuadro con
+  el propuesto primero y elegís; ella abre la sesión con `coordination.js open … --mode-choice <tarea>`. Si avisaste que
+  no estás, `open … --proposal <id> --why "<porqué>"` deja su propuesta anotada, y corre el predeterminado. En un repo
+  donde los modos todavía no están prendidos no propone nada, y la sesión se abre sin modo.
 - **Sin nadie para elegir,** como un trabajo de la noche, corre el predeterminado. Un arreglo sin historia que la
   coordinadora abre por tu delegación va en «Cambio chico», y el pedido lo dice.
 - **Con un solo modo activo,** no sale el cuadro: queda registrado ése, y el pedido dice que era el único. Nadie comprueba

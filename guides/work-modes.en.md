@@ -74,9 +74,10 @@ something sensitive, the reviewers are added anyway.
   your terminal you run
   `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number.
 - **With a coordinator,** it proposes a mode for each task, with its reason:
-  `coordination.js propose-modes --task "<task>" --mode <id> --why "<reason>"`. You see the box with the proposed one
-  first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If you said
-  you are away, `open … --proposal <id> --why "<reason>"` leaves its proposal noted, and the default runs.
+  `coordination.js propose-modes --task "<task>" --repo <folder> --mode <id> --why "<reason>"`. You see the box with the
+  proposed one first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If
+  you said you are away, `open … --proposal <id> --why "<reason>"` leaves its proposal noted, and the default runs. In a
+  repo where modes are not on yet it proposes nothing, and the session is opened without a mode.
 - **With nobody there to choose,** such as a nightly job, the default runs. A fix without a story that the
   coordinator opens on your delegation goes in «Cambio chico», and the pull request says so.
 - **With a single active mode,** no box shows up: that one is recorded, and the pull request says it was the only one.
