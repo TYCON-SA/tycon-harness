@@ -382,6 +382,69 @@ test('toca una pantalla y no tiene nada: no guarda, y dice qué falta y cómo se
   }
 });
 
+// Un carril que cambia una pantalla ya guardada en main: `de` pasa a `a`.
+const PANTALLA = 'export const Combo = ({ x }) => (\n  <div className="p-4">\n    <h1>Clientes</h1>\n    <button onClick={x}>Guardar</button>\n  </div>\n);\n';
+function cambiada(t, de, a, extra = {}) {
+  const r = repo(t);
+  const h = home(t);
+  escribir(r, 'src/Combo.tsx', PANTALLA);
+  git(r, 'add', 'src');
+  git(r, 'commit', '-qm', 'la pantalla');
+  git(r, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(r, 'checkout', '-q', '-b', 'arreglo');
+  const pantalla = escribir(r, 'src/Combo.tsx', PANTALLA.replace(de, a));
+  carril(h, { files: [pantalla], ...extra });
+  return { r, h, pantalla };
+}
+
+// 🔴 Falla con: un arreglo que sólo cambia un texto y no guarda hasta que alguien apruebe una maqueta.
+test('sólo cambian textos o estilos: no pide la maqueta y sí la captura; con ella guarda, y la pregunta y el registro lo dicen', (t) => {
+  const { r, h, pantalla } = cambiada(t, '<div className="p-4">\n    <h1>Clientes', '<div className="p-6">\n    <h1>Clientes activos');
+  const sinCaptura = delCarril(h);
+  assert.deepStrictEqual(sinCaptura.faltan, ['la captura de lo construido'], JSON.stringify(sinCaptura));
+  assert.ok(decidir(h, r).texto, 'sin la captura no guarda');
+  carril(h, { files: [pantalla], capture: { file: escribir(r, 'captura.png', PNG, MANANA) } });
+  const d = decidir(h, r);
+  assert.match(d.pregunta, /Maqueta: sin maqueta, porque sólo cambian textos, colores o estilos \(1 de texto, 1 de estilo\) · captura: .*captura\.png/);
+  assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /pantalla sin maqueta, porque sólo cambian textos/);
+});
+
+// 🔴 Falla con: un cambio de la pantalla que se cuela como si fuera de texto.
+test('cambia algo más que textos o estilos: pide la maqueta y dice dónde y qué cambió', (t) => {
+  for (const [de, a, dicho] of [
+    ['<h1>', '<h1 hidden>', /src\/Combo\.tsx, renglón 3: cambió algo que no es un texto ni un estilo/],
+    ['Guardar', 'Borrar', /renglón 4: el texto «Guardar» pasó a «Borrar», y es de un botón/],
+    ['p-4', 'p-4 hidden', /renglón 2: la clase «hidden»/],
+  ]) {
+    const { r, h } = cambiada(t, de, a);
+    const v = delCarril(h);
+    assert.match(v.faltan[0], dicho, JSON.stringify(v));
+    assert.match(v.faltan[0], /^la maqueta aprobada: /);
+    assert.match(decidir(h, r).texto, /la maqueta aprobada: cambió más que textos, colores o estilos/);
+  }
+});
+
+// 🔴 Falla con: una hoja de estilos que esconde algo, fuera de las carpetas de pantallas, al lado de un texto cambiado.
+test('un cambio de texto no tapa lo que otro archivo del carril le hace a la pantalla', (t) => {
+  const { r, h, pantalla } = cambiada(t, 'Clientes', 'Clientes activos');
+  carril(h, { files: [pantalla, escribir(r, 'estilos/global.css', '.a { display: none; }\n')] });
+  assert.match(delCarril(h).faltan[0], /^la maqueta aprobada: .*estilos\/global\.css/);
+  fs.rmSync(path.join(r, 'estilos', 'global.css'));
+  carril(h, { files: [pantalla, escribir(r, 'Api/Precio.cs')] });
+  assert.deepStrictEqual(delCarril(h).faltan, ['la captura de lo construido'], 'un archivo del servidor no es la pantalla');
+});
+
+test('sin saber contra qué comparar, o con la maqueta ya anotada, sigue como siempre', (t) => {
+  const { r, h, pantalla } = cambiada(t, 'Clientes', 'Clientes activos');
+  const m = maqueta(r);
+  carril(h, { files: [pantalla], mockup: conMaqueta(m), capture: { file: escribir(r, 'captura.png', PNG, MANANA) } });
+  assert.ok(delCarril(h).textosQueFaltan.total > 0, 'con una maqueta aprobada, lo construido se compara con ella');
+  const s = repo(t);
+  const h2 = home(t);
+  carril(h2, { files: [escribir(s, 'src/Combo.tsx', PANTALLA)] });
+  assert.match(delCarril(h2).faltan[0], /la maqueta aprobada: .*es un archivo nuevo/, 'una pantalla nueva la pide');
+});
+
 // 🔴 Falla con: un freno que le pide maqueta a un arreglo sin pantalla, o que cambia la pregunta de hoy.
 test('sin pantalla: pregunta como siempre, sin nombrar maqueta ni captura', (t) => {
   const r = repo(t);

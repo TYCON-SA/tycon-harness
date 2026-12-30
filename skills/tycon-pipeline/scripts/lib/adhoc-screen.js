@@ -14,6 +14,7 @@
  *
  * Qué es una pantalla lo dice el pipeline (`ui-signal.js`, con la regla `screen_test` de la organización), archivo por
  * archivo; una prueba no lo es. La captura vale si es más nueva que el último cambio de los archivos del carril.
+ * Sin maqueta anotada, no falta si en las pantallas sólo cambian textos, colores o estilos (`screen-change.js`); la captura sí.
  *
  * Con las dos, lo construido se compara con la maqueta (`compararConLaMaqueta`): compara textos, no el dibujo, y un texto
  * que ya existe en otra pantalla del repo pasa. Una diferencia se declara en `<maqueta>-diferencias.md`, al lado de ella.
@@ -127,12 +128,12 @@ function reglaDePantalla() {
   return require('./stack-config.js').orgRules().rules.screen_test.value;
 }
 
-// Lo que le falta a la maqueta y a la captura anotadas, cada cosa en una frase.
-function faltantes(adhoc, ultimaEdicion) {
+// Lo que le falta a la maqueta y a la captura anotadas, cada cosa en una frase. `cambio`: sin maqueta, lo que midió screen-change.js.
+function faltantes(adhoc, ultimaEdicion, cambio) {
   const faltan = [];
   const maqueta = adhoc.mockup;
-  if (!maqueta || typeof maqueta.file !== 'string' || !maqueta.approval) {
-    faltan.push('la maqueta aprobada');
+  if (cambio) {
+    if (cambio.problem) faltan.push(`la maqueta aprobada: cambió más que textos, colores o estilos, en ${enUnRenglon(cambio.problem)}`);
   } else {
     const m = problemaDeLaMaqueta(maqueta.file);
     if (m.problema) faltan.push(m.problema);
@@ -166,6 +167,11 @@ function fechaDelCambio(abs) {
 // maqueta; se sale nombrándola como prueba.
 const esPrueba = (rel) => /\.(test|spec|cy|stories)\.[^./]+$/i.test(rel) || /(^|\/)(__tests__|__mocks__|__fixtures__)\//i.test(rel)
   || /^((apps|packages)\/[^/]+\/)?(tests?|specs?|fixtures|e2e|cypress|playwright)\//i.test(rel);
+
+// Lo que no es una pantalla y puede cambiar lo que se ve en una: un estilo, código, textos en un .json o una imagen, fuera de
+// las carpetas del arnés, las historias y los documentos. También se compara, para saber si la maqueta no hace falta.
+const influyeEnLaPantalla = (rel) => /\.(css|scss|sass|less|[cm]?[jt]sx?|json|svg|html?)$|(^|\/)(src|app|public|assets|static)\/.+\.(png|jpe?g|gif|webp|avif|ico)$/i.test(rel)
+  && !/(^|\/)(\.[^/]+|specs|docs)\//.test(rel) && !esPrueba(rel);
 
 const TANDA_DE_PANTALLAS = 50;
 const MAS_NOMBRADOS = 5;
@@ -256,6 +262,7 @@ function revisar(adhoc, repos = [], medida) {
   const pantallas = [];
   // `pantallas` va al texto que lee la persona; la comparación abre las rutas tal cual
   const rutasDePantallas = [];
+  const contraSuBase = [];
   let ultimaEdicion = -Infinity;
   for (const repo of Object.keys(porRepo)) {
     for (const rel of porRepo[repo]) {
@@ -264,15 +271,20 @@ function revisar(adhoc, repos = [], medida) {
       const esPantalla = esDePantalla(rel, repo);
       // un worktree dentro de otro repo del carril muestra la misma pantalla en los dos
       if (esPantalla && !rutasDePantallas.includes(abs)) { pantallas.push(enUnRenglon(abs)); rutasDePantallas.push(abs); }
+      if (esPantalla || influyeEnLaPantalla(rel)) contraSuBase.push({ repo, rel, base: m.porRepo[repo].base.sha });
       if (!esPantalla && !isCodeFile(rel)) continue;
       ultimaEdicion = Math.max(ultimaEdicion, fechaDelCambio(abs));
     }
   }
   if (!pantallas.length) return { pantallas, faltan: [], mostrar: null, avisos };
   const dicha = (x) => (x && typeof x.file === 'string' ? enUnRenglon(x.file) : 'sin anotar');
-  const mostrar = `Maqueta: ${dicha(adhoc.mockup)} · captura: ${dicha(adhoc.capture)}.`;
-  const faltan = faltantes(adhoc, ultimaEdicion);
+  const maqueta = adhoc.mockup;
+  const cambio = !maqueta || typeof maqueta.file !== 'string' || !maqueta.approval ? require('./screen-change.js').screenChange(contraSuBase) : null;
+  const sinMaqueta = cambio && !cambio.problem ? `sin maqueta, porque sólo cambian textos, colores o estilos (${cambio.texts} de texto, ${cambio.styles} de estilo)` : null;
+  const mostrar = `Maqueta: ${sinMaqueta || dicha(maqueta)} · captura: ${dicha(adhoc.capture)}.`;
+  const faltan = faltantes(adhoc, ultimaEdicion, cambio);
   if (faltan.length) return { pantallas, faltan, mostrar, avisos };
+  if (sinMaqueta) return { pantallas, faltan, mostrar, registro: [`pantalla ${sinMaqueta}`], avisos };
   const c = compararConLaMaqueta(adhoc, rutasDePantallas, Object.keys(porRepo));
   if (c.sinMedir) return { sinMedir: c.sinMedir, deLaMaqueta: true };
   if (c.faltan.length) {
@@ -288,8 +300,9 @@ function revisar(adhoc, repos = [], medida) {
 /**
  * Las pantallas de la lista de un camino corto que se abre (rutas absolutas): con el mismo criterio que el freno de
  * guardar, para avisarlo antes de la firma (T-1218). Sin una pantalla no hay nada que avisar; si no se puede saber, tira.
+ * Con `loQueInfluye`, también lo que puede cambiar lo que se ve en una.
  */
-function pantallasDeLaLista(lista) {
+function pantallasDeLaLista(lista, { loQueInfluye = false } = {}) {
   const { fileTouchesUi } = require('./ui-signal.js');
   const { raizDe } = require('./adhoc-list.js');
   const regla = reglaDePantalla();
@@ -299,7 +312,7 @@ function pantallasDeLaLista(lista) {
     if (!repo) return false;
     const rel = path.relative(repo, abs).split(path.sep).join('/');
     if (!nombres.has(repo)) nombres.set(repo, nombreDelRepo(repo));
-    return !esPrueba(rel) && fileTouchesUi(rel, repo, regla, nombres.get(repo));
+    return !esPrueba(rel) && (fileTouchesUi(rel, repo, regla, nombres.get(repo)) || (loQueInfluye && influyeEnLaPantalla(rel)));
   });
 }
 

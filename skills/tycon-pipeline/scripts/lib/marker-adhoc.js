@@ -1270,7 +1270,7 @@ function cmdAdhoc(sub, payloadJson) {
     }
     if (pantallasSinMaqueta.length) {
       const nombradas = pantallasSinMaqueta.map((f) => enUnRenglon(LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)));
-      console.error(`⚠ marker.js adhoc set: la lista toca una pantalla (${nombradas.slice(0, 3).join(', ')}${nombradas.length > 3 ? ', …' : ''}) y no anota la maqueta: al guardar, el freno pide la maqueta aprobada y una captura de lo construido. Si la maqueta ya está aprobada, sumala a este mismo pedido ("mockup": "<ruta>", "mockupApproved": "<quién y por qué vía>") y entra en esta firma; anotarla después pide firmar de nuevo. El motivo, entero: «${enUnRenglon(reason)}».`);
+      console.error(`⚠ marker.js adhoc set: la lista toca una pantalla (${nombradas.slice(0, 3).join(', ')}${nombradas.length > 3 ? ', …' : ''}) y no anota la maqueta: al guardar, el freno pide la maqueta aprobada y una captura de lo construido (la maqueta no, si sólo cambian textos, colores o estilos). Si la maqueta ya está aprobada, sumala a este mismo pedido ("mockup": "<ruta>", "mockupApproved": "<quién y por qué vía>") y entra en esta firma; anotarla después pide firmar de nuevo. El motivo, entero: «${enUnRenglon(reason)}».`);
     }
     const conMaqueta = `${maqueta ? `, maqueta ${maqueta.file} aprobada por «${maqueta.approval}»` : ''}${pantallasSinMaqueta.length ? ', pantalla sin maqueta' : ''}${DATOS_TEXTO[datosDelCarril] ? `, ${DATOS_TEXTO[datosDelCarril]}` : ''}`;
     if (maqueta) console.error(`marker.js adhoc set: anota la maqueta ${enUnRenglon(maqueta.file)}, aprobada por «${enUnRenglon(maqueta.approval)}», con el motivo «${enUnRenglon(reason)}».`);

@@ -3269,6 +3269,12 @@
       "requiere": []
     },
     {
+      "__nota": "La maqueta no se pide si en la pantalla sólo cambian textos, colores o estilos (tycon-pipeline/scripts/lib/screen-change.js): 97 cambios de una librería inventada con la respuesta escrita antes de correrlo, el comparador sobre un repo de juguete, y una historia desde el renglón del plan hasta el cierre. Unos 10 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/screen-change.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.174: riesgo_alto_por en la historia y los archivos de dependencias cuentan como riesgo alto; el lint frena un valor fuera de la lista.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/owner-decision-risk.test.js",

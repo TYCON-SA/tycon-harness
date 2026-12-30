@@ -235,7 +235,8 @@ code file if no test was touched before; on a fast path, it warns on saving if i
 
 **5. If the change has a screen.** On both paths a mockup is approved before building: a file with the
 screen's real texts and where each thing goes. In a story whoever approves the plan approves it; on a fast path it is
-noted when the lane opens. On both, what was built is validated against the mockup.
+noted when the lane opens. On both, what was built is validated against the mockup. If only texts, colors or styles
+change on the screen, there is no mockup: the harness compares the screen before and after and, when in doubt, asks for it.
 
 The harness's brakes, controls and control signatures belong to whoever maintains it.
 

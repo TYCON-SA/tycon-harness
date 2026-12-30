@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
+/**
+ * screen-change.test.js — la maqueta no se pide si en la pantalla sólo cambian textos, colores o estilos; ante la duda, sí.
+ *
+ * Los casos de fixtures/screen-change/cases.json son de una librería que no existe. Su respuesta la escribió un revisor
+ * antes de correr el comparador, sin haberlo leído. Después, el comparador sobre un repo de juguete, y una historia
+ * desde «Aprobar el plan» hasta «Preparar el pull request». El camino corto se prueba en adhoc-screen.test.js.
+ *
+ * Correr: node --test skills/tycon-pipeline/scripts/tests/screen-change.test.js
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync, execFileSync } = require('child_process');
+
+process.env.TYCON_PACKS_DEFAULT = 'all';
+const SCRIPTS = path.join(__dirname, '..');
+const { conVentana } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { casaDePrueba } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'lab-home.js'));
+const { changeOf, screenChange } = require(path.join(SCRIPTS, 'lib', 'screen-change.js'));
+const { mockupStep8, textAndStyleInPlan } = require(path.join(SCRIPTS, 'mockup.js'));
+const CASES = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'screen-change', 'cases.json'), 'utf8'));
+
+const BASE = { tsx: CASES.base.tsx.join('\n'), css: CASES.base.css.join('\n') };
+const tmp = (pre) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), pre)));
+const ENV = { ...casaDePrueba('screen-change').env, GIT_AUTHOR_DATE: '2026-10-01T10:00:00Z', GIT_COMMITTER_DATE: '2026-10-01T10:00:00Z' };
+const git = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', env: ENV, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
+const put = (dir, rel, text) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+const tsx = (before, after, defined) => changeOf('src/pantallas/x.tsx', before, after, defined);
+/** Una pantalla mínima con `body` adentro, para los casos sueltos. */
+const screen = (body) => `export const X = ({ a, props }) => (\n  <main>\n    ${body}\n  </main>\n);\n`;
+const asks = (from, to) => Boolean(tsx(screen(from), screen(to)).problem);
+
+/** Un repo con la pantalla de los casos guardada en main, en una rama de trabajo. */
+function repo(files = {}) {
+  const d = tmp('pantalla-');
+  git(d, 'init', '-q', '-b', 'main');
+  for (const [rel, text] of Object.entries({ 'src/pantallas/Catalogo.tsx': BASE.tsx, 'src/pantallas/catalogo.css': BASE.css, ...files })) put(d, rel, text);
+  git(d, 'add', '.');
+  git(d, 'commit', '-qm', 'base');
+  git(d, 'checkout', '-q', '-b', 'cambio');
+  return d;
+}
+
+// ── los casos ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('T1 los casos están bien armados: cada reemplazo toca un solo lugar, y las respuestas nombran casos que existen', () => {
+  const ids = CASES.cases.map((c) => c.id);
+  assert.strictEqual(new Set(ids).size, ids.length, 'sin ids repetidos');
+  for (const c of CASES.cases) {
+    if (c.from !== undefined) assert.strictEqual(BASE[c.file || 'tsx'].split(c.from).length, 2, `${c.id}: «${c.from}» tiene que estar una sola vez`);
+  }
+  for (const id of [...CASES.answers.skips, ...CASES.answers.unseen]) assert.ok(ids.includes(id), id);
+});
+
+// 🔴 Falla con: un cambio de la pantalla que deja de pedir la maqueta, o uno de texto o estilo que la sigue pidiendo.
+for (const c of CASES.cases) {
+  const skips = CASES.answers.skips.includes(c.id);
+  test(`T2 ${c.id}: ${c.what} → ${skips ? 'no pide' : 'pide'}`, () => {
+    const kind = c.file || 'tsx';
+    const r = c.from === undefined ? changeOf(c.path, c.before, c.after)
+      : changeOf(`src/pantallas/x.${kind}`, BASE[kind], BASE[kind].replace(c.from, () => c.to), (name) => ((c.project || '').includes(`.${name} `) ? 'estilos.css' : null));
+    assert.strictEqual(Boolean(r.problem), !skips, JSON.stringify(r));
+    if (r.problem) assert.ok(Number.isInteger(r.line) && r.line > 0, 'dice el renglón');
+  });
+}
+
+test('T3 lo que no cambia no pide nada, y dice el renglón de lo que sí cambió', () => {
+  assert.deepStrictEqual(tsx(BASE.tsx, BASE.tsx), { texts: 0, styles: 0 });
+  const r = tsx(BASE.tsx, BASE.tsx.replace('<p>{aviso}</p>', '<p hidden>{aviso}</p>'));
+  assert.strictEqual(r.line, 17);
+  assert.deepStrictEqual(tsx(BASE.tsx, BASE.tsx.replace('Catálogo de la librería', 'Libros').replace('text-slate-900', 'text-slate-700')), { texts: 1, styles: 1 });
+});
+
+// ── leer sin equivocarse: lo que parece una etiqueta y no lo es, y lo que esconde código ────────────────────────────
+
+test('T4 una comparación, un tipo y una expresión regular no se leen como etiquetas: su cambio pide la maqueta', () => {
+  const code = 'const f = <T,>(x: T) => x;\nconst g = (a: number, b: number) => a < b && b > 3;\nconst r = /<p>uno<\\/p>/;\nconst n: Array<Map<string, number>> = [];\n';
+  const src = code + screen('<p>Hola</p>');
+  assert.deepStrictEqual(tsx(src, src.replace('Hola', 'Chau')), { texts: 1, styles: 0 }, 'lo lee entero');
+  for (const [from, to] of [['b > 3', 'b > 4'], ['a < b', 'b < a'], ['uno', 'dos'], ['string, number', 'string, string']]) {
+    assert.ok(tsx(src, src.replace(from, to)).problem, `${from} → ${to}`);
+  }
+});
+
+test('T5 el código adentro de una plantilla de texto, de un atributo o de una lista se compara', () => {
+  assert.ok(asks('<p title={`Hola ${a}`}>x1</p>', '<p title={`Chau ${a}`}>x1</p>'), 'la plantilla');
+  assert.ok(asks('<p>{`${a ? `si ${a}` : 1}`}</p>', '<p>{`${a ? `si ${a}` : 2}`}</p>'), 'una plantilla adentro de otra');
+  assert.ok(asks('<ul>{a.map((x) => <li key={x}>{x.uno}</li>)}</ul>', '<ul>{a.map((x) => <li key={x}>{x.dos}</li>)}</ul>'), 'una lista');
+  assert.ok(asks('<p>{a /* nota */}</p>', '<p>{!a /* nota */}</p>'), 'al lado de un comentario');
+});
+
+test('T6 un salto de renglón después de «return» cambia lo que hace el código: pide', () => {
+  const src = 'const X = () => {\n  return <p>Hola</p>;\n};\n';
+  assert.ok(tsx(src, src.replace('return <p>', 'return\n    <p>')).problem);
+});
+
+test('T7 un archivo que no se lee entero pide, y no se cae', () => {
+  for (const roto of ['<p>uno', '<p>uno</b>', '<p>{a</p>', "<p title='uno>x1</p>", '<p>a > b</p>', '<p>{`sin cerrar}</p>']) {
+    const r = tsx(screen('<p>uno</p>'), screen(roto));
+    assert.match(r.problem, /no lo pude leer entero/, roto);
+  }
+  const hondo = `${'<div>'.repeat(20000)}${'</div>'.repeat(20000)}`;
+  assert.ok(tsx(screen('<p>uno</p>'), screen(hondo)).problem, 'uno larguísimo tampoco se cae');
+  assert.ok(changeOf('a.css', '.a { color: #fff; }', '.a { color: #fff; }}').problem, 'una hoja con una llave de más');
+});
+
+// ── qué es un botón, sin mirar palabras ─────────────────────────────────────────────────────────────────────────────
+
+test('T8 el texto de algo que se toca no cambia de palabras, esté como esté armado', () => {
+  for (const con of [
+    (t) => `<button type="submit"><span><b>${t}</b></span></button>`,
+    (t) => `<a href="/x">${t}</a>`,
+    (t) => `<div onClick={a}><p>${t}</p></div>`,
+    (t) => `<p {...props}>${t}</p>`,
+    (t) => `<li role="button">${t}</li>`,
+    (t) => `<Tarjeta><span>${t}</span></Tarjeta>`,
+    (t) => `<Tarjeta><div><b>${t}</b></div></Tarjeta>`,
+    (t) => `<Enviar type="submit"><p>${t}</p></Enviar>`,
+    (t) => `<Menu.Opcion>${t}</Menu.Opcion>`,
+    (t) => `<Tarjeta pie={<span>${t}</span>}>{a}</Tarjeta>`,
+    (t) => `<button aria-label="${t}">{a}</button>`,
+    (t) => `<Boton title="${t}" />`,
+  ]) {
+    assert.ok(asks(con('Uno'), con('Otro')), con('Uno'));
+    assert.ok(!asks(con('Uno'), con('¡UNÓ!')), `mayúsculas, acentos y signos sí: ${con('Uno')}`);
+    assert.ok(asks(con('Uno 1'), con('UNO 1')), `con un número no se perdona nada: ${con('Uno')}`);
+  }
+});
+
+test('T22 lo que envuelve una página entera no vuelve botón a sus textos', () => {
+  for (const con of [(t) => `<Tema.Provider value={a}><section><p>${t}</p></section></Tema.Provider>`, (t) => `<Hoja value="cuenta"><p>${t}</p></Hoja>`, (t) => `<nav><div>${t}</div></nav>`,
+    (t) => `<form onSubmit={a}><label>${t}</label></form>`, (t) => `<Tarjeta><h2>${t}</h2></Tarjeta>`]) assert.ok(!asks(con('Uno'), con('Otro')), con('Uno'));
+});
+
+test('T9 una regla que no sabe de idiomas: el mismo resultado en cualquier alfabeto', () => {
+  for (const [uno, otro] of [['Нет', 'Да'], ['いいえ', 'はい'], ['Nein', 'Ja'], ['لا', 'نعم'], ['नहीं', 'हाँ']]) {
+    assert.ok(asks(`<button>${uno}</button>`, `<button>${otro}</button>`), `${uno} → ${otro}`);
+    assert.ok(!asks(`<p>${uno}</p>`, `<p>${otro}</p>`), `en un renglón común: ${uno} → ${otro}`);
+  }
+});
+
+test('T10 el texto de una etiqueta que es un dato, o que no conoce, no se perdona', () => {
+  for (const tag of ['option', 'textarea', 'title', 'style', 'mi-boton']) assert.ok(asks(`<${tag}>uno</${tag}>`, `<${tag}>UNO</${tag}>`), tag);
+});
+
+// ── los estilos que tapan a otros ───────────────────────────────────────────────────────────────────────────────────
+
+test('T11 un estilo que puede quedar tapado por otro, o que tapa a otro, pide', () => {
+  const css = (a, b) => Boolean(changeOf('a.css', a, b).problem);
+  assert.ok(css('.a { font: 0/0 a; font-size: 16px; }', '.a { font: 0/0 a; }'), 'sacar el tamaño deja la letra en cero');
+  assert.ok(css('.a { color: #333; }', '.a { color: transparent !important; color: #333; }'));
+  assert.ok(css('.a { color: #333; }', '.a { color: var(--nada); }'), 'una variable no se sabe qué vale');
+  assert.ok(css('.a { margin: 8px; }', '.a { margin: 900px; }'), 'un espacio enorme');
+  assert.ok(css('.a { font-size: 16px; }', '.a { font-size: 1px; }'), 'una letra que no se lee');
+  assert.ok(css('.a::before { content: "/*"; } .b { color: #fff; } .c::after { content: "*/"; }', '.a::before { content: "/*"; } .b { display: none; } .c::after { content: "*/"; }'), 'un texto que parece un comentario no tapa lo que hay en el medio');
+  assert.ok(!css('.a { font-size: 16px; border: 1px solid #ccc; }', '.a { font-size: 1.25rem; border: 2px dashed #ddd; }'));
+  assert.ok(asks("<p style={{ font: a, color: '#333' }}>x1</p>", "<p style={{ font: a, color: '#444' }}>x1</p>"), 'con código en el estilo, todo el estilo se compara');
+});
+
+// ── contra un repo ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('T12 los archivos del disco contra su commit: nombra el archivo, el renglón y qué cambió', () => {
+  const d = repo();
+  const base = git(d, 'rev-parse', 'HEAD');
+  const ver = (rel) => screenChange([{ repo: d, rel, base }]);
+  put(d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('Catálogo de la librería', 'Libros').replace(/\n/g, '\r\n'));
+  assert.deepStrictEqual(ver('src/pantallas/Catalogo.tsx'), { problem: null, texts: 1, styles: 0 }, 'los renglones de Windows no cuentan');
+  put(d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('text-slate-500', 'hidden'));
+  assert.match(ver('src/pantallas/Catalogo.tsx').problem, /^src\/pantallas\/Catalogo\.tsx, renglón 16: la clase «/);
+  put(d, 'src/pantallas/Nueva.tsx', screen('<p>Hola</p>'));
+  assert.match(ver('src/pantallas/Nueva.tsx').problem, /es un archivo nuevo/);
+  assert.match(screenChange([{ repo: d, rel: 'src/pantallas/catalogo.css', base: null }]).problem, /no pude leer el de antes/, 'sin saber contra qué comparar, pide');
+});
+
+// 🔴 Falla con: una clase de color que el proyecto usa para esconder.
+test('T13 una clase conocida que define el proyecto pide, esté o no guardada su hoja de estilos', () => {
+  for (const css of ['.text-red-500 { display: none; }', 'p.text-red-500{display:none}', '@media print { .text-red-500:hover { display: none } }']) {
+    const d = repo();
+    put(d, 'estilos/tapa.css', css);
+    put(d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('text-slate-500', 'text-red-500'));
+    const f = [{ repo: d, rel: 'src/pantallas/Catalogo.tsx', base: git(d, 'rev-parse', 'HEAD') }];
+    assert.match(screenChange(f).problem, /la define el proyecto \(estilos\/tapa\.css\)/, css);
+    put(d, 'estilos/tapa.css', '.text-red-500-suave { display: none; }');
+    assert.strictEqual(screenChange(f).problem, null, 'otra clase con un nombre parecido no cuenta');
+  }
+});
+
+// ── una historia: del renglón del plan a la comprobación ────────────────────────────────────────────────────────────
+
+const LINE = 'screen-change: text-and-style — el título dice «Libros»';
+function story(d, { creates = false } = {}) {
+  return put(d, 'specs/stories/story-1-1-x.md', ['---', 'story: "1.1"', 'title: "El título del catálogo"', 'status: in-progress', 'signed_for_sprint: 3',
+    ...(creates ? ['files_to_create:', '  - src/pantallas/Ficha.tsx'] : []), 'files_to_modify:', '  - src/pantallas/Catalogo.tsx', '---', '# S', '', '## Acceptance Criteria', '',
+    '1. **Given** un cliente **When** abre el catálogo **Then** lee «Libros».', '', '### Tests', '',
+    '| # | Test | AC | Nivel | Escenario | Resultado esperado |', '|---|---|---|---|---|---|', '| T1 | `Titulo_DiceLibros` | 1 | e2e | x | y |', ''].join('\n'));
+}
+/** Una corrida en «Aprobar el plan», con `plan` escrito. */
+function run(plan, opts) {
+  const { home, env } = casaDePrueba('screen-change');
+  const d = repo();
+  const s = story(d, opts);
+  const marker = (...args) => spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), ...args], { encoding: 'utf8', cwd: home, windowsHide: true,
+    env: conVentana({ ...env, CLAUDE_CODE_SESSION_ID: 'ses-textos', TYCON_LANE_LLM: '0' }) });
+  const r = marker('set', JSON.stringify({ storyId: '1.1', storyPath: s, repoPath: d, stepsCompleted: [0, 1, 2], stepsPending: [3, 4, 5, 6, 7, 8] }));
+  assert.strictEqual(r.status, 0, r.stderr);
+  const file = path.join(home, '.claude', '.tycon-pipeline', 'active', 'ses-textos.json');
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const runDir = require(path.join(SCRIPTS, 'pipeline.js')).resolveRunDir(d, '1.1', true, s, { marker: read() });
+  fs.writeFileSync(path.join(runDir, 'step-02-bmad-plan.md'), `# Plan\n\n## Qué hace\n\nCambia el título.\n\n${plan}\n`);
+  return { home, d, s, marker, read, file };
+}
+
+test('T14 con el renglón del plan, «Aprobar el plan» no pide la maqueta y lo deja anotado; sin él, la pide y dice cómo se declara', () => {
+  const con = run(LINE);
+  let r = con.marker('complete-step', '3', '--approved', 'dale');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /sin maqueta: el plan dice que en la pantalla sólo cambian textos, colores o estilos \(el título dice «Libros»\)/);
+  const m = con.read();
+  assert.strictEqual(m.mockupDecision.screen, true);
+  assert.strictEqual(m.mockupDecision.textAndStyle, 'el título dice «Libros»');
+  assert.strictEqual(m.mockupApproval, undefined, 'nadie aprobó una maqueta, y no se dice que sí');
+  const sin = run('Sólo cambia un texto.');
+  r = sin.marker('complete-step', '3', '--approved', 'dale');
+  assert.strictEqual(r.status, 1, r.stderr);
+  assert.match(r.stderr, /falta su maqueta/);
+  assert.match(r.stderr, /screen-change: text-and-style/);
+  assert.strictEqual(sin.read().planApproval, undefined);
+});
+
+test('T15 una historia que crea una pantalla no puede decir que sólo cambian textos', () => {
+  const x = run(LINE, { creates: true });
+  const r = x.marker('complete-step', '3', '--approved', 'dale');
+  assert.strictEqual(r.status, 1, r.stderr);
+  assert.match(r.stderr, /la story crea una pantalla/);
+  assert.strictEqual(x.read().planApproval, undefined);
+});
+
+test('T16 el renglón del plan se lee con guion, en una lista o entre comillas invertidas, y pide un motivo', () => {
+  const d = repo();
+  const s = story(d);
+  const dice = (line) => { const r = textAndStyleInPlan(put(d, 'plan.md', `# Plan\r\n\r\n${line}\r\n`), s); return r && r.what; };
+  for (const line of [LINE, `- ${LINE}`, `\`${LINE}\``, LINE.replace('—', '-')]) assert.strictEqual(dice(line), 'el título dice «Libros»', line);
+  for (const line of ['screen-change: text-and-style', 'screen-change: text-and-style —', 'screen-change: all — todo', 'Sin screen-change: text-and-style — no']) assert.strictEqual(dice(line), null, line);
+  assert.strictEqual(textAndStyleInPlan(path.join(d, 'no-esta.md'), s), null);
+});
+
+// 🔴 Falla con: un plan que dice «sólo textos» y una pantalla que cambió de verdad, que llega al pull request sin maqueta.
+test('T17 «Preparar el pull request» lo comprueba: si es cierto pasa y lo dice; si no, frena sin salida de emergencia y pide la maqueta', () => {
+  const x = run(LINE);
+  assert.strictEqual(x.marker('complete-step', '3', '--approved', 'dale').status, 0);
+  const m = { ...x.read(), stepsCompleted: [0, 1, 2, 3, 4, 5, 6, 7], stepsPending: [8] };
+  fs.writeFileSync(x.file, JSON.stringify(m));
+  put(x.d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('Catálogo de la librería', 'Libros'));
+  assert.deepStrictEqual([mockupStep8(m, x.s).block, mockupStep8(m, x.s).compare], [null, false]);
+  assert.match(mockupStep8(m, x.s).note, /1 de texto, 0 de estilo/);
+  assert.match(x.marker('complete-step', '8').stderr, /sin maqueta: en la pantalla sólo cambian textos/);
+  put(x.d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('{esAdmin && ', '{'));
+  const r = x.marker('complete-step', '8');
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.match(r.stderr, /y no es así\. En src\/pantallas\/Catalogo\.tsx, renglón 32: cambió algo que no es un texto ni un estilo/);
+  assert.match(r.stderr, /approve-mockup --approved/);
+  assert.match(r.stderr, /no se abre con DOD_BYPASS/);
+});
+
+test('T18 lo guardado antes en la misma rama también cuenta, y una pantalla que sólo trajo main no', () => {
+  const x = run(LINE);
+  assert.strictEqual(x.marker('complete-step', '3', '--approved', 'dale').status, 0);
+  const m = x.read();
+  git(x.d, 'checkout', '-q', 'main');
+  put(x.d, 'src/pantallas/DeOtro.tsx', screen('<p>Hola</p>'));
+  git(x.d, 'add', 'src'); git(x.d, 'commit', '-qm', 'otro trabajo');
+  git(x.d, 'checkout', '-q', 'cambio');
+  git(x.d, 'merge', '-q', '--no-edit', 'main');
+  assert.strictEqual(mockupStep8(m, x.s).block, null, 'la pantalla nueva es de main');
+  put(x.d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('<p>{aviso}</p>', ''));
+  git(x.d, 'commit', '-qam', 'saca el aviso');
+  assert.match(mockupStep8(m, x.s).block, /Catalogo\.tsx/, 'ya guardado, también se ve');
+});
+
+// 🔴 Falla con: un texto cambiado en la pantalla que tapa un cambio de verdad en otro archivo del mismo trabajo.
+test('T21 lo que cambia lo que se ve también se mide, esté donde esté; lo que no, no', () => {
+  const x = run(LINE);
+  assert.strictEqual(x.marker('complete-step', '3', '--approved', 'dale').status, 0);
+  const m = x.read();
+  put(x.d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('Catálogo de la librería', 'Libros'));
+  for (const [rel, text] of [['docs/guia.md', '# hola\n'], ['src/pantallas/Catalogo.test.tsx', 'x\n'], ['.tycon/x.json', '{}\n'], ['specs/qa/x.json', '{}\n'], ['Api/Precio.cs', 'x\n']]) put(x.d, rel, text);
+  assert.strictEqual(mockupStep8(m, x.s).block, null, 'documentos, pruebas, historias, el arnés y un servidor no son la pantalla');
+  for (const [rel, text] of [['estilos/global.css', '.a { display: none; }\n'], ['src/páginas/ficha.css', '.a { display: none; }\n'], ['estilos/tema.scss', '$a: 1;\n'], ['src/textos.ts', 'export const a = 1;\n'],
+    ['src/Vieja.js', 'export const a = 1;\n'], ['public/idiomas/es.json', '{"a":"b"}\n'], ['index.html', '<p>hola</p>\n'],['src/imagenes/logo.png', 'x\n']]) {
+    const f = put(x.d, rel, text);
+    assert.match(mockupStep8(m, x.s).block || 'no la pide', new RegExp(`En ${rel.includes('á') ? 'src/' : rel}`), rel);
+    fs.rmSync(f);
+  }
+});
+
+test('T19 sin poder medir contra main, pide la maqueta', () => {
+  const x = run(LINE);
+  assert.strictEqual(x.marker('complete-step', '3', '--approved', 'dale').status, 0);
+  git(x.d, 'branch', '-D', '-q', 'main');
+  assert.match(mockupStep8(x.read(), x.s).block, /no pude medir qué cambió/);
+});
+
+test('T20 el comando suelto contesta lo mismo: 0 si no pide maqueta, 1 si la pide', () => {
+  const d = repo();
+  const ver = () => spawnSync(process.execPath, [path.join(SCRIPTS, 'mockup.js'), 'screen-change', '--repo', d], { encoding: 'utf8', windowsHide: true });
+  put(d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('text-slate-900', 'text-slate-700'));
+  let r = ver();
+  assert.deepStrictEqual([r.status, /no pide maqueta/.test(r.stdout)], [0, true], r.stdout + r.stderr);
+  put(d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('text-slate-900', 'hidden'));
+  r = ver();
+  assert.deepStrictEqual([r.status, /pide maqueta — src\/pantallas\/Catalogo\.tsx, renglón 15/.test(r.stdout)], [1, true], r.stdout + r.stderr);
+});

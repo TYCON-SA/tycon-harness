@@ -235,7 +235,8 @@ archivo de código si antes no se tocó una prueba; en un camino rápido, avisa 
 
 **5. Si el cambio tiene pantalla.** En los dos caminos se aprueba una maqueta antes de construir: un archivo con los
 textos reales de la pantalla y dónde va cada cosa. En una historia la aprueba quien aprueba el plan; en un camino rápido se
-anota al abrir el carril. En los dos, lo construido se valida contra la maqueta.
+anota al abrir el carril. En los dos, lo construido se valida contra la maqueta. Si en la pantalla sólo cambian textos, colores
+o estilos, no lleva maqueta: el arnés compara la pantalla de antes con la de después y, ante la duda, la pide.
 
 Los frenos, los controles y las firmas de control del arnés son de quien lo mantiene.
 
