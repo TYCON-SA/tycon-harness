@@ -43,6 +43,20 @@ request»:
 - «Arreglar la verificación sola»: viene prendida en «Funcionalidad nueva», «Mejora», «Cambio chico» y «Urgencia», pero
   todavía no funciona. Un rojo en la verificación del pedido (la CI) se arregla como hoy, con cualquier modo.
 
+Y cuatro prenden o apagan las herramientas de tu organización. No controlan nada: si una falla, el trabajo sigue y se
+cierra igual. Por ahora corren sólo en un trabajo con historia, con cualquier modo que las prenda:
+
+- «Abrir el registro de horas», en «Arranque». Prendida en los cuatro modos. En «Cambio chico» y «Urgencia» es la única
+  de las cuatro que viene prendida.
+- «Pasar la tarjeta a activa», en «Arranque». Prendida en «Funcionalidad nueva» y «Mejora».
+- «Avisar el cierre»: el mensaje de que el trabajo terminó, por el canal de cada máquina. Prendida en «Funcionalidad
+  nueva» y «Mejora».
+- «Comentario con el estado en el pull request»: el que se actualiza con cada paso. Prendida en «Funcionalidad nueva» y
+  «Mejora».
+
+Un modo propio de tu organización, que no reemplaza a uno de fábrica, puede no nombrar alguna de las cuatro. Si es con
+historia, entra prendida; si es sin historia, entran prendidas sólo las horas. La que el modo apaga queda apagada.
+
 Ningún modo apaga esto:
 
 - Si el cambio toca algo delicado (base de datos, permisos, secretos, pagos, producción, dependencias, procesos en

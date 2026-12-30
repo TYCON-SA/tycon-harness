@@ -1906,6 +1906,12 @@ test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ 
     }
   };
   igualesConYSinRegistro();
+  // la primera pasada corre sin la fecha de los modos y la segunda con la fecha cumplida, y las dos midieron cada caso: dos
+  // «no medido» iguales no dicen nada. Que la fecha llega a los comandos lo muestra modes-launch-phases.test.js
+  await t.test('ProductLab_Salida_MismoRecorrido @story-9.24 @ac-14', () => {
+    const unmeasured = [...out.casos, ...out.conModo].filter((c) => c.estado === 'no-medido').map((c) => `${c.id}: ${c.motivo}`);
+    assert.deepEqual(unmeasured, []);
+  });
   // la misma corrida del laboratorio (son minutos): los casos no arrancan una corrida, así que muestra que el registro de
   // «Funcionalidad nueva» no cambia ningún caso; lo que hacen sus casillas se mira en el marcador que deja su copia
   await t.test('T2 ProductLab_FuncionalidadNueva_ConCasillas @story-9.8 @ac-2', () => {
@@ -1913,9 +1919,9 @@ test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ 
     const wm = RM.workModeOf({ copia: fabrica('new-feature'), modo: 'new-feature', nombre: 'Funcionalidad nueva', huella_modo: 'x', tanda: null });
     // prendidas las cinco que hoy corren y frenan; apagadas la cobertura (hoy sólo avisa) y la prueba a mano (apagada
     // en una organización sin `qa.manual_check`); y las dos de «Guardar el cambio», prendidas. Del plan, las dos miradas de
-    // hoy, y sin pedir a una persona en lo de rutina
+    // hoy, y sin pedir a una persona en lo de rutina. Las cuatro integraciones, prendidas: corren como sin modo
     assert.deepEqual(wm.checks, { story_review: true, ac_sin_cubrir: false, suposicion_falsa: true, riesgo_sin_defensa: false, prueba_que_falta: false,
       demasiado_complicado: true, by_person: false, tests_first: true, mutation: true, coverage_min: false, criteria_matrix: true, tester_guide: true, manual_check: false,
-      ci_fix: true, final_summary: true });
+      ci_fix: true, final_summary: true, time_tracking: true, card_active: true, close_notice: true, status_comment: true });
   });
 });

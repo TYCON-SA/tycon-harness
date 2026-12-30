@@ -77,10 +77,7 @@ const modeStep = (id, m, runs) => Object.freeze({ id, name: m.name, runs, ...(m.
 const MODE_STEPS = Object.freeze(STEPS.flatMap((s) => [...(s.modePart ? [modeStep(s.modePart.id, s.modePart, [])] : []),
   ...(s.mode ? [modeStep(s.id, s.mode, [s.id, ...(s.mode.alsoRuns || [])])] : [])]));
 const STEP_IDS = Object.freeze(MODE_STEPS.map((s) => s.id));
-/**
- * Los pasos de control (`control` en los datos): los que revisan o prueban lo hecho. No llevan acciones extra antes ni
- * después: una acción ahí podría tocar lo que el control mide.
- */
+/** Los pasos de control (`control` en los datos): los que revisan o prueban lo hecho. */
 const CONTROL_STEPS = Object.freeze(STEPS.flatMap((s) => [s.modePart, s]).filter((s) => s && s.control).map((s) => s.id));
 /** Las acciones extra de un paso: los dos momentos, el tope por momento, las claves de un renglón y la forma del nombre. */
 const ACTION_MOMENTS = Object.freeze(['before', 'after']);
@@ -98,6 +95,8 @@ const deepFreeze = (o) => {
   return o;
 };
 
+// las integraciones entran prendidas en un modo con historia, como en una ejecución sin modo; sin historia, sólo las horas
+const integrationsOf = (story) => MODE_CHECKS.filter((c) => c.integration && (story !== 'none' || c.withoutStory)).map((c) => c.id);
 /** Un modo de fábrica: `on` es la lista de pasos que no son del núcleo y van prendidos; `checks`, las casillas prendidas. */
 function factoryMode({ id, name, purpose, isDefault = false, story, delegate, priority = false, on, checks, rounds = 3, tuned = {} }) {
   const steps = {};
@@ -105,7 +104,7 @@ function factoryMode({ id, name, purpose, isDefault = false, story, delegate, pr
     const t = tuned[s.id] || {};
     steps[s.id] = {
       on: Boolean(s.core || on.includes(s.id)),
-      checks: Object.fromEntries(checksOfStep(s.id).map((c) => [c, checks.includes(c)])),
+      checks: Object.fromEntries(checksOfStep(s.id).map((c) => [c, checks.includes(c) || integrationsOf(story).includes(c)])),
       max_rounds: rounds,
       level: t.level || 'balanced',
       effort: t.effort || 'medium',
@@ -201,7 +200,7 @@ function completeMode(mode, { key } = {}) {
       if (isObject(step.checks)) {
         ignore(step.checks, MODE_CHECKS.map((c) => c.id), `${at}.checks.`);
         for (const c of MODE_CHECKS.filter((x) => x.step === s.id)) {
-          const canCheck = step.on === true && !noStory(c) && (!c.needsCheck || step.checks[c.needsCheck] === true);
+          const canCheck = step.on === true && !noStory(c) && (!c.integration || integrationsOf(out.story).includes(c.id)) && (!c.needsCheck || step.checks[c.needsCheck] === true);
           fill(step.checks, c.id, `${at}.checks.${c.id}`, canCheck && (factory ? factoryCheck(factory, c, isObject(out.steps['plan-review']) && out.steps['plan-review'].on === true) : c.cuida), list);
         }
       }
@@ -278,14 +277,14 @@ function problemsOf(mode, { key } = {}) {
 
 /**
  * Los problemas de las acciones extra de un paso: `{ before: [...], after: [...] }`, cada renglón
- * `{ action: "<paquete>/<id>", stop_on_fail?: true|false }`, sin repetidas ni más de ACTIONS_MAX por momento, y ninguna
- * en un paso de control ni en uno apagado. No mira si el paquete está instalado: eso depende de la máquina y se mide al correr.
+ * `{ action: "<paquete>/<id>", stop_on_fail?: true|false }`, sin repetidas ni más de ACTIONS_MAX por momento. Van en
+ * cualquier paso; las de uno apagado quedan puestas y corren cuando se prende. No mira si el paquete está instalado: eso
+ * depende de la máquina y se mide al correr.
  */
-function actionProblems(stepId, { on, actions }, add) {
+function actionProblems(stepId, { actions }, add) {
   const at = `steps.${stepId}.actions`;
   if (!isObject(actions)) { add(at, `tiene que ser un objeto con ${ACTION_MOMENTS.join(' y ')} (es ${show(actions)})`); return; }
   for (const k of Object.keys(actions)) if (!ACTION_MOMENTS.includes(k)) add(`${at}.${k}`, `clave desconocida (vale ${show(actions[k])})`);
-  let alguna = false;
   for (const momento of ACTION_MOMENTS) {
     const lista = actions[momento];
     const where = `${at}.${momento}`;
@@ -296,7 +295,6 @@ function actionProblems(stepId, { on, actions }, add) {
     lista.forEach((row, i) => {
       const w = `${where}[${i}]`;
       if (!isObject(row)) { add(w, `tiene que ser un objeto con action y, si hace falta, stop_on_fail (es ${show(row)})`); return; }
-      alguna = true;
       for (const k of Object.keys(row)) if (!ACTION_ROW_KEYS.includes(k)) add(`${w}.${k}`, `clave desconocida (vale ${show(row[k])})`);
       if (typeof row.action !== 'string' || !ACTION_REF_RE.test(row.action)) {
         add(`${w}.action`, `tiene que ser el nombre <paquete>/<id> de una acción, en minúsculas con guiones (es ${show(row.action)})`);
@@ -305,8 +303,6 @@ function actionProblems(stepId, { on, actions }, add) {
       if (row.stop_on_fail !== undefined && typeof row.stop_on_fail !== 'boolean') add(`${w}.stop_on_fail`, `tiene que ser true o false (es ${show(row.stop_on_fail)})`);
     });
   }
-  if (alguna && CONTROL_STEPS.includes(stepId)) add(at, `${stepId}: es un paso de control: no lleva acciones extra`);
-  if (alguna && on === false) add(at, 'el paso está apagado: no lleva acciones extra');
 }
 
 /**

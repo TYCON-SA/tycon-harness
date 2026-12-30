@@ -182,13 +182,13 @@ Una regla propia de la organización mira una carpeta, la pantalla o el tamaño,
 
 ## scripts/lib/modes-launch.js — desde qué día deciden los modos en cada repo
 
-**Qué es:** Las fechas en que se prenden los modos de trabajo, una para los repos del arnés y otra para los productos, y el aviso que las anuncia. **Apagado:** un grupo con su fecha en `null`. En la nube de Claude, los productos se prenden también con `modes_in_cloud` en el perfil del equipo.
+**Qué es:** Las fechas en que se prenden los modos, una para los repos del arnés y otra para los productos, y su aviso. **Apagado:** un grupo con su fecha en `null`. En la nube de Claude, los productos se prenden también con `modes_in_cloud`. `modes-launch.js open-runs` lista los trabajos abiertos sin modo: se mira antes de poner una fecha.
 
-**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario: la fecha prevista, aunque pase, no prende nada.
+**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario: la fecha prevista no prende nada.
 
-**Quién la usa:** la elección del modo (`work-mode-choice.js`), el portón (`work-mode-gate.js`), la pantalla de cómo trabaja el arnés y el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
+**Quién la usa:** la elección del modo (`work-mode-choice.js`), el portón (`work-mode-gate.js`), «Cómo trabaja» y `extension-notices.js`, que da el aviso una vez por día.
 
-**Dónde se prueba:** `modes-launch.test.js`, `modes-launch-switch.test.js` y `modes-launch-open-runs.test.js`
+**Dónde se prueba:** `modes-launch.test.js`, `modes-launch-switch.test.js`, `modes-launch-open-runs.test.js` y `modes-launch-phases.test.js`
 
 ## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
 
